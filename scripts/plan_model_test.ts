@@ -383,4 +383,16 @@ test("buildModel: 'לא היה ברור' מנוקה (בלי HTML ובלי מקף
   assert.equal(buildModel(clean, W, H).settings.checks.some((k) => k.code === "model_uncertain"), false);
 });
 
+test("buildModel: בלי כניסה שנקראה = אזהרה no_entrance, ועם כניסה אין", () => {
+  const base = {
+    rooms: [{ kind: "living", x1: 100, y1: 100, x2: 800, y2: 600 }, { kind: "bedroom", x1: 800, y1: 100, x2: 950, y2: 600 }],
+    walls: [{ kind: "exterior", x1: 100, y1: 100, x2: 950, y2: 100 }, { kind: "exterior", x1: 100, y1: 100, x2: 100, y2: 600 },
+      { kind: "interior", x1: 800, y1: 100, x2: 800, y2: 600 }, { kind: "exterior", x1: 100, y1: 600, x2: 950, y2: 600 }],
+    apartment_sqm: 100,
+  };
+  const has = (r: object) => buildModel(r, 1000, 1000).settings.checks.some((c) => c.code === "no_entrance");
+  assert.ok(has({ ...base, entrance: null }));
+  assert.ok(!has({ ...base, entrance: { x1: 400, y1: 600, x2: 460, y2: 600 } }));
+});
+
 console.log(`✓ ${passed} בדיקות של plan-model עברו`);

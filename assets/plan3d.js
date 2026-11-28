@@ -1334,7 +1334,7 @@ $('wTools').addEventListener('click',function(e){
       var from=Math.round(mid-wd/2);
       if(!free(from)){var cand=[w.a+big].concat(os.map(function(p){return p[2]+big}));from=null;for(var ci=0;ci<cand.length&&from===null;ci++)if(free(cand[ci]))from=cand[ci]}
       if(from===null){var nt=document.createElement('p');nt.className='note bad';nt.textContent='אין בקיר הזה מקום לפתח נוסף. קצרו או מחקו פתח קיים.';$('wTools').appendChild(nt);return}
-      (w.o=w.o||[]).push([a.charAt(1),from,from+wd])}
+      (w.o=w.o||[]).push([a.charAt(1),from,from+wd]);if(a==='od')dropChecks(['no_entrance'])}
   }else if(od){
     var pr=od.split(':'),o=w.o[+pr[0]],k=pr[1];if(!o)return;
     if(k==='m-'){o[1]-=big;o[2]-=big}else if(k==='m+'){o[1]+=big;o[2]+=big}
@@ -1566,6 +1566,7 @@ var CHECK_TEXT={
   scale_inconsistent:function(){return 'המידות הכתובות בתוכנית אינן עקביות. כיילו לפי מידה ידועה.'},
   walls_inferred:function(){return 'הקירות הפנימיים והדלתות שוחזרו מגבולות החדרים, כי לא נקראו מהתוכנית. השוו לתוכנית המקור.'},
   no_north:function(){return 'לא נמצא חץ צפון בתוכנית. הזינו את כיוון הצפון בלשונית "שמש".'},
+  no_entrance:function(){return 'דלת הכניסה לא נקראה מהתוכנית. הוסיפו דלת בקיר החיצוני בלשונית "קירות", כדי שההליכה בסיור תתחיל משם.'},
   rooms_mismatch:function(c){return 'ציינתם '+c.declared+' חדרים, והתוכנית נקראה עם '+c.found+'. בדקו שלא חסר חדר.'},
   model_uncertain:function(c){return 'לא היה ברור בקריאה: '+(Array.isArray(c.notes)?c.notes.join(' · '):'')+'. השוו לתוכנית המקור.'}
 };

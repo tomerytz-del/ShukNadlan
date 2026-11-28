@@ -40,7 +40,7 @@ python3 scripts/plan_wall_audit.py plan.jpg model.json --out diff.png
 
 מודל ראייה טועה בקואורדינטות. כל ערך נבדק, נחתך לגבולות התמונה, ומה שלא ברור **נזרק
 ונרשם** ב-`settings.checks` כקוד (`rooms_dropped`, `diagonal_walls`, `scale_estimated`,
-‏`scale_inconsistent`, `no_north`, `rooms_mismatch`, `model_uncertain`). העורך מנסח ומציג; לא כותבים כאן משפטים, כי משפט
+‏`scale_inconsistent`, `no_north`, `no_entrance`, `rooms_mismatch`, `model_uncertain`). העורך מנסח ומציג; לא כותבים כאן משפטים, כי משפט
 בתשובה אחת נעלם ברענון.
 
 * **הצהרות מהטופס (`hints`: שטח הדירה ומספר חדרים, רשות) לא נכנסות לפרומפט.** הן נקראות ב-`buildModel`:

@@ -39,6 +39,7 @@ export type PlanCheck =
   | { code: "scale_estimated"; source: "area" | "door" | "default" }
   | { code: "scale_inconsistent" }
   | { code: "no_north" }
+  | { code: "no_entrance" }
   | { code: "walls_inferred" }
   | { code: "rooms_mismatch"; declared: number; found: number }
   | { code: "model_uncertain"; notes: string[] };
@@ -589,6 +590,7 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
 
   // ---- דלת הכניסה: נכנסת לקיר הקרוב, ותווית "כניסה" בצד של הדירה (משם נפתח מבט ראשון) ----
   const en = boxPx(raw.entrance, W, H);
+  let entranceDone = false;
   if (en) {
     const hz = en.x2 - en.x1 >= en.y2 - en.y1, mid = hz ? (en.y1 + en.y2) / 2 : (en.x1 + en.x2) / 2;
     const lo = hz ? en.x1 : en.y1, hi = hz ? en.x2 : en.y2;
@@ -606,8 +608,11 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
       const inRoom = (x: number, y: number) => rooms.some((r) => !r.bal && r.r.some((q) => x > q[0] && x < q[2] && y > q[1] && y < q[3]));
       const side = [1, -1].find((sg) => (hz ? inRoom(c, line + sg * off) : inRoom(line + sg * off, c)));
       if (side) labels.push(hz ? ["כניסה", c, line + side * off] : ["כניסה", line + side * off, c]);
+      entranceDone = true;
     }
   }
+  // לא ניחוש: דלת חיצונית "קרובה" עלולה להיות דלת מרפסת. אומרים לבעלים להוסיף, וההליכה בסיור מתחילה ממרכז
+  if (!entranceDone) checks.push({ code: "no_entrance" });
 
   const northRaw = num(raw.north_deg);
   if (northRaw === null) checks.push({ code: "no_north" });
