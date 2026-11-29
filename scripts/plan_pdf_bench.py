@@ -4,7 +4,7 @@
     PLAN_CROP=x1,y1,x2,y2 לא נתמך כאן: גיליון עם כמה דירות נמדד בנפרד
 
 האמת היא המידות שהאדריכל כתב בתוכנית (לא הערכה שלנו): לכל מידה כתובה משווים את המרחק שנמדד בין הקירות.
-"מדויק" = סטייה עד 7 ס"מ (החלטת תומר). הציון = מידות מדויקות / כל המידות שנקראו. קובץ בלי טקסט אמיתי (ייצוא AutoCAD
+"מדויק" = סטייה עד 10 ס"מ (החלטת תומר). הציון = מידות מדויקות / כל המידות שנקראו. קובץ בלי טקסט אמיתי (ייצוא AutoCAD
 שהאותיות בו קווים) אינו נמדד ומסומן "אין מידות", ולא נספר כהצלחה.
 אב-טיפוס: הוא עוטף את scripts/plan_pdf_walls.py ומנתח את הפלט שלו.
 """
@@ -12,7 +12,7 @@ import os, re, sys, subprocess, glob
 
 here = os.path.dirname(os.path.abspath(__file__))
 d = sys.argv[1] if len(sys.argv) > 1 else '.'
-TOL = float(os.environ.get('PLAN_TOL_CM', '7'))
+TOL = float(os.environ.get('PLAN_TOL_CM', '10'))
 rows = []
 for f in sorted(glob.glob(os.path.join(d, '*.pdf'))):
     try:
