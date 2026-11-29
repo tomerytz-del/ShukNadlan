@@ -153,6 +153,9 @@ class Thresholds:
     # זמן עד הבייט הראשון. מעל זה השרת (או ה-CDN) הוא הצוואר, לא הדף.
     ttfb_warn_ms: int = 800
     ttfb_high_ms: int = 2_000
+    # דף שחצה את הסף נמדד עוד פעמיים, והממצא נשען על החציון של השלוש:
+    # הבקשה הראשונה לכתובת פוגשת צומת edge קר ואיטית פי 2-3 מהבאות.
+    ttfb_resamples: int = 2
     # זמן ההורדה המלא של המסמך.
     page_ms_warn: int = 2_500
     page_ms_high: int = 5_000
@@ -421,6 +424,8 @@ PUBLIC_RPC = {
                          "פעילה לקורס; ל-anon תמיד false; docs/exam-course.md",
     "property_map_enabled": "דף הנכס (property.js) - האם להציג מפה מדויקת",
     "property_planning_public": "דף הנכס - נתוני תכנון של נכס פעיל",
+    "agency_project_ids": "דף המשרד (assets/agency.js) - מזהי הפרויקטים החיים של חברות שמנהל/ת המשרד הוא/היא "
+                          "גם המשתמש/ת שלהן; קריאה בלבד; 20271126090000, docs/new-projects.md",
     "property_recent_deals": "דף הנכס (property.js) - עד 5 עסקאות רשמיות מאותו סוג ברדיוס "
                              "2,000 מ', רחוב בלבד, לנכס פעיל למכירה; 20271106130000, docs/cma.md",
     "property_visualizations_enabled": "דף הנכס - האם להציג הדמיות AI",
@@ -430,6 +435,9 @@ PUBLIC_RPC = {
     "city_id_for_name": "מזהה עיר לפי שם - נתון פומבי; check_function_grants.py",
     "city_price_table": "הדף /prices - מחיר חציוני לפי עיר וחדרים, צבירה בלבד ותא "
                         "מתחת ל-5 עסקאות מושתק; docs/city-prices.md",
+    "city_asking_price_table": "הדף /prices - מחיר חציוני מבוקש (מודעות יד2 ומדלן, דירות "
+                               "למכירה) לפי עיר וחדרים, צבירה בלבד ותא מתחת ל-5 מודעות "
+                               "מושתק; 20271127120000, docs/city-prices.md",
     "deal_settlement_page": "הדף /deals/{slug} - סיכום וחציון לפי חדרים, עסקאות בלי "
                             "מספר בית, גוש וחלקה; docs/settlement-deals.md",
     "deal_settlements_public": "האינדקס /deals וה-sitemap - יישובים פעילים ומספר "

@@ -26,6 +26,7 @@ import { choosePhotoTarget, clipTitle, photoContextText, type PhotoCandidate } f
 import { handleCsmMessage } from "./csm-chat.ts";
 import { runCsmMentorTips, runCsmNotify } from "./csm-notify.ts";
 import { offerButtonReply, runPropertyOffers } from "./property-offers.ts";
+import { matchFeedbackReply } from "./match-feedback.ts";
 import {
   answerBuildingDeveloperUnknown,
   markBuildingDeveloperDelivered,
@@ -82,6 +83,7 @@ import {
 } from "./inbound-kind.ts";
 import { peelShownMatches, stampShownMatches } from "./lookup_turn.ts";
 import { boardButtonLabelForUrl, boardUrlFromRowId } from "./board-listings.ts";
+import { demandButton, demandTokenFromRowId } from "./demand-matches.ts";
 import {
   abortedTurnPlan,
   CAS_ATTEMPTS,
@@ -156,6 +158,13 @@ import {
   findCatalogLinks,
   MAX_LINKS_PER_MESSAGE,
 } from "./catalog-link.ts";
+import { isMeetingOptOutText } from "./meeting-optout.ts";
+import { routeFlagOn } from "./agent-model.ts";
+import {
+  buildTimingRow, clearTurnClock, kindOfMessage, newTurnTiming, recordTurnTiming, setTurnClock,
+  takeTurnClock, textBurstWaitMs,
+} from "./turn-timing.ts";
+import { stopMeetingFollowups } from "./meeting-optout-run.ts";
 
 // ============================================================================
 // ‏Webhook של Meta WhatsApp Cloud API.
@@ -1804,6 +1813,33 @@ async function freshPendingImages(agentId: string): Promise<string[]> {
   return (data?.pending_images as string[]) || [];
 }
 
+/** חותמת התמונה הממתינה האחרונה. null אם אין חותמת או שהעמודה חסרה: נשאר חלון האלבום. */
+async function newestPendingImageAt(agentId: string): Promise<number | null> {
+  const { data, error } = await supabase.from("whatsapp_conversations")
+    .select("pending_image_at").eq("agent_id", agentId).maybeSingle();
+  if (error) return null;
+  const ats = (data?.pending_image_at as string[] | null) || [];
+  let newest = Number.NEGATIVE_INFINITY;
+  for (const stamp of ats) {
+    const n = Date.parse(String(stamp || ""));
+    if (Number.isFinite(n) && n > newest) newest = n;
+  }
+  return Number.isFinite(newest) ? newest : null;
+}
+
+/**
+ * שעון שנשאר אחרי תור בלי מודל (אלבום בלי טקסט) לא נצבע על ההודעה הבאה.
+ * אם בינתיים נכנס טקסט, השעון שלו נשאר: הוא כבר אוחד איתו.
+ */
+async function releaseOrphanClock(agentId: string): Promise<void> {
+  const { data, error } = await supabase.from("whatsapp_conversations")
+    .select("pending_texts").eq("agent_id", agentId).maybeSingle();
+  if (error) return;
+  const pending = (data?.pending_texts as string[] | null) || [];
+  if (pending.some((t) => String(t || "").trim())) return;
+  clearTurnClock(agentId);
+}
+
 /** מתי נכנסה הממתינה הוותיקה ביותר (מיגרציה 20270906090000), או null. */
 async function pendingImagesSince(agentId: string): Promise<number | null> {
   const { data } = await supabase.from("whatsapp_conversations")
@@ -2380,6 +2416,7 @@ async function handleOpenDemandClaim(agentId: string, from: string, rawId: strin
 }
 
 async function handleMessage(msg: Record<string, any>): Promise<void> {
+  const arrivedAt = Date.now();
   const from: string = msg.from;
   if (!from || !msg.id) return;
 
@@ -2522,6 +2559,20 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       });
       return;
     }
+    // מספר שקיבל 131050 וכותב לנו בעצמו שוב מקבל הודעות יזומות (whatsapp_optouts). "הסר"
+    // עצמה אינה משחררת, כדי שמי שחסום ומבקש להסיר לא ייפתח ויעצר בבת אחת.
+    if (!(msg.type === "text" && isMeetingOptOutText(msg.text?.body))) {
+      const { error: clearErr } = await supabase.rpc("whatsapp_optout_clear", { p_phone: from });
+      if (clearErr) console.error("optout clear failed", clearErr.message);
+    }
+    // "הסר" / "לא רלוונטי" מלקוח/ה או ליד שקיבל/ה פולואפ פגישה: עוצרים את ההודעות
+    // הממתינות ומעדכנים את הסוכן/ת. רק למי שאינו סוכן/ת (הענף הזה), ורק כשיש
+    // פגישה שנשלחה אליה הודעה; אחרת ההודעה ממשיכה לבוט כרגיל.
+    if (msg.type === "text" && isMeetingOptOutText(msg.text?.body)) {
+      const stopped = await stopMeetingFollowups(
+        supabase, from, (text: string) => reply(from, text, null, { customer: true }));
+      if (stopped) return;
+    }
     if (!publicBotEnabled) {
       await reply(from, UNKNOWN_SENDER_MSG, null, { customer: true });
       return;
@@ -2608,6 +2659,9 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
   // --- המרת ההודעה לקלט טקסטואלי/ויזואלי ל-LLM ---
   let userText = "";
   let newImageUrl: string | null = null;
+  // הורדה ותמלול של הקלטה, למדידת זמני התור (turn-timing.ts)
+  let transcribeMs: number | null = null;
+  let voiceKind = false;
 
   switch (msg.type) {
     case "text": {
@@ -2674,6 +2728,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       ));
 
       let file: { bytes: Uint8Array; mimeType: string };
+      const mediaStartedAt = Date.now();
       try {
         file = await downloadMedia(media.id);
       } catch (err) {
@@ -2701,6 +2756,8 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
           supabase, openaiKey, agentId: agent.id, bytes: file.bytes, mime: file.mimeType,
           fileName, call: !voiceNote,
         });
+        transcribeMs = Date.now() - mediaStartedAt;
+        voiceKind = voiceNote;
       } else {
         result = await documentToText(file.bytes, file.mimeType, fileName);
       }
@@ -2762,6 +2819,18 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
         }], agent.id);
         return;
       }
+      // שורת פוסט בפייסבוק מרשימת ההתאמות. הבחירה אינה "אני פונה": היא שולחת
+      // כפתור, והלחיצה עליו (דף /demand, ושם POST) היא התפיסה.
+      const demandToken = demandTokenFromRowId(buttonId);
+      if (demandToken) {
+        const button = demandButton(demandToken, SITE_BASE);
+        if (button) {
+          await sendOutbox(from, [{ kind: "cta", body: button.body, label: button.label, url: button.url }], agent.id);
+        } else {
+          await reply(from, "לא הצלחתי להכין את הקישור לפוסט. אפשר לפתוח אותו מהביקוש הפתוח ב-CRM.", agent.id);
+        }
+        return;
+      }
       const boardUrl = boardUrlFromRowId(buttonId);
       if (boardUrl) {
         await sendOutbox(from, [{
@@ -2803,6 +2872,18 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
           `ליד חדש, ליד שלא שובץ, סיור, תזכורת מהיומן והתראות אבטחה, תקציב ומערכת ממשיכים כרגיל. ` +
           `להחזרה: הכפתור, "${RESTORE_COMMAND}", או המסך התראות והודעות.`;
         await replyButtons(from, lessBody, [{ id: `nmore:${lessType}`, title: RESTORE_TITLE }], agent.id);
+        return;
+      }
+      // ‏"👍 רלוונטי" / "👎 לא רלוונטי" / "✅ סימון התאמות" על ריכוז ההתאמות
+      // (match-feedback.ts). המזהה נושא את ההתאמה, והתשובה קבועה ובלי מודל.
+      const matchFb = await matchFeedbackReply(supabase, agent.id, buttonId);
+      if (matchFb) {
+        if (matchFb.text) {
+          await reply(from, matchFb.text, agent.id);
+          rememberListingAction(conv, matchFb.text);
+          await saveConversation(agent.id, from, conv);
+        }
+        if (matchFb.outbox?.length) await sendOutbox(from, matchFb.outbox, agent.id);
         return;
       }
       // ‏"לנכס הקודם" / "נכס חדש" אחרי אלבום שפתח את השיחה (flushImageBatch)
@@ -2917,12 +2998,14 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     });
   const kick = () => kickPendingDrain(agent.id, 8);
 
+  setTurnClock(agent.id, { arrivedAt, transcribeMs, kind: kindOfMessage(msg.type, voiceKind) });
   const { data: mySeq, error: burstErr } = await supabase.rpc("whatsapp_burst_add", {
     p_agent_id: agent.id, p_phone: from, p_text: userText, p_image_url: newImageUrl,
   });
   if (burstErr) {
     console.error("burst add failed", burstErr);
     if (newImageUrl) {
+      clearTurnClock(agent.id);
       await reply(from, "לא הצלחתי לשמור את התמונה. אפשר לנסות לשלוח אותה שוב?", agent.id);
       return;
     }
@@ -2930,6 +3013,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     if (userText.trim()) {
       const queued = await requeueAgentTexts(agent.id, from, [userText]);
       if (!queued) {
+        clearTurnClock(agent.id);
         await reply(from, "לא הצלחתי לקלוט את ההודעה. אפשר לשלוח אותה שוב?", agent.id);
         return;
       }
@@ -2944,10 +3028,22 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     return;
   }
 
-  const typed = QUICK_BURST_TYPES.has(String(msg.type)) && !forwardedPrefix(msg) && !newImageUrl &&
-    !(await freshPendingImages(agent.id)).length;
+  const pendingNow = await freshPendingImages(agent.id);
+  const quickType = QUICK_BURST_TYPES.has(String(msg.type)) && !forwardedPrefix(msg) && !newImageUrl;
   const photo = msg.type === "image" && !forwardedPrefix(msg);
-  await sleep(typed ? QUICK_BURST_WAIT_MS : photo ? IMAGE_BURST_WAIT_MS : BURST_WAIT_MS);
+  // תמונות ממתינות ישנות אינן אלבום שנפתח עכשיו. טקסט לא מחכה בגללן 4 שניות.
+  // תמונה מהשניות האחרונות, מסמך, או הודעה מועברת - נשארים על החלון הארוך.
+  const burstMs = photo
+    ? IMAGE_BURST_WAIT_MS
+    : quickType
+    ? textBurstWaitMs({
+      quickMs: QUICK_BURST_WAIT_MS,
+      albumMs: BURST_WAIT_MS,
+      pendingImages: pendingNow.length,
+      newestImageAt: pendingNow.length ? await newestPendingImageAt(agent.id) : null,
+    })
+    : BURST_WAIT_MS;
+  await sleep(burstMs);
   const { data: nowSeq } = await supabase.rpc("whatsapp_burst_seq", { p_agent_id: agent.id });
   if (Number(nowSeq) !== Number(mySeq)) return; // הודעה מאוחרת יותר עונה על כל הרצף
 
@@ -2977,6 +3073,7 @@ async function playTextTurn(opts: {
   const { agent, from, conv } = opts;
   let turnText = opts.text;
   let turnImage = opts.image;
+  const timing = newTurnTiming();
   const catalog = await attachCatalogImage(agent.id, from, conv, turnText);
   if (catalog.image) turnImage = catalog.image;
   turnText = withCatalogNote(turnText, catalog.note);
@@ -2992,8 +3089,14 @@ async function playTextTurn(opts: {
   const mediaTurn = hasMediaBlock(turnText);
   let answer: string;
   const outbox: OutboxItem[] = [];
+  const clock = takeTurnClock(agent.id, timing.startedAt);
+  const logTiming = (outcome: "ok" | "error" | "aborted", sendMs?: number) =>
+    recordTurnTiming(supabase, buildTimingRow({
+      agentId: agent.id, outcome, timing, clock, turnStartedAt: timing.startedAt, sendMs,
+    }));
   try {
     answer = await runAgentTurn({
+      timing,
       supabase,
       agent,
       conv,
@@ -3005,6 +3108,7 @@ async function playTextTurn(opts: {
     });
   } catch (err) {
     if (opts.signal?.aborted || (err as { name?: string })?.name === "AbortError") {
+      await logTiming("aborted");
       if (abortedTurnPlan(conv.abortedToolNames || []) === "save") {
         await saveConversation(agent.id, from, conv);
         await reply(
@@ -3018,6 +3122,7 @@ async function playTextTurn(opts: {
       return "work";
     }
     console.error("agent turn failed", err);
+    await logTiming("error");
     if (opts.msgId) {
       await supabase.from("whatsapp_messages")
         .update({ error: String((err as Error)?.message || err) })
@@ -3027,7 +3132,9 @@ async function playTextTurn(opts: {
     return "work";
   }
   await saveConversation(agent.id, from, conv);
+  const sendStartedAt = Date.now();
   await reply(from, answer + (await profileNudge(agent.id, conv)), agent.id);
+  const sendMs = Date.now() - sendStartedAt;
   // האלבום עם הכיתוב הוצג. מסמנים את כולן, לא רק את הכתובת שנשלחה למודל.
   if (turnImage) {
     const shown = await pendingImagesForAsk(agent.id);
@@ -3035,6 +3142,8 @@ async function playTextTurn(opts: {
   }
   if (outbox.length) await sendOutbox(from, outbox, agent.id);
   await maybeFairUseNotice(agent, from);
+  // אחרי הכול, כדי שהכתיבה לא תעכב את הכפתורים. total_ms: מההודעה ועד סוף התור
+  await logTiming("ok", sendMs);
   return "work";
 }
 
@@ -3071,9 +3180,11 @@ async function playQueuedTurn(opts: {
       if (ask.length) {
         rememberAskedImages(imageAskSeen, opts.agent.id, ask);
         await flushImageBatch(opts.agent.id, opts.from, opts.conv, opts.conv.pending_images.length);
+        await releaseOrphanClock(opts.agent.id);
         return "work";
       }
     }
+    await releaseOrphanClock(opts.agent.id);
     return "idle";
   }
   if (opts.signal?.aborted) {
@@ -3658,7 +3769,7 @@ Deno.serve(async (req: Request) => {
       }
     };
     const results = await Promise.all([
-      ...(due.includes("gabriela_agent") ? [warm("gabriela_agent", async () => warmPromptCache(await cadenceButtonOn()))] : []),
+      ...(due.includes("gabriela_agent") ? [warm("gabriela_agent", async () => warmPromptCache(await cadenceButtonOn(), await routeFlagOn(supabase)))] : []),
       ...(due.includes("gabriela_public") ? [warm("gabriela_public", () => warmPublicPromptCache(supabase))] : []),
     ]);
     console.log("cache warm", JSON.stringify(results));

@@ -606,6 +606,11 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
      שם הן מספרות סיפור ולא רק שורה בטבלה. משרד בלי נכסים פעילים לא מקבל
      כאן מקטע ריק: המקטע כולו לא נוצר. */
   .props-sec{margin-top:30px;display:none}
+  .projects-sec{margin-top:30px}
+  .projects-sec .sec-note{margin:0 0 12px;font-size:.85rem;color:var(--ink-soft,#4a5878)}
+  .office-projects{display:grid;grid-template-columns:1fr;gap:14px}
+  @media(min-width:560px){.office-projects{grid-template-columns:repeat(2,1fr)}}
+  @media(min-width:900px){.office-projects{grid-template-columns:repeat(3,1fr)}}
   .props-sec.is-on{display:block}
 
   .prop-search{
@@ -1156,7 +1161,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   @media(max-width:520px){.sb-wa span{display:none}.sb-wa{width:46px;padding:11px 0}}
 
   .lightbox{position:fixed;inset:0;background:rgba(8,14,24,.95);display:none;align-items:center;justify-content:center;z-index:300;padding:20px}
-  .lightbox.open{display:flex;animation:dsFade .16s var(--ease-out)}
+  .lightbox{opacity:0;pointer-events:none;transition:opacity .15s var(--ease-out),display .15s allow-discrete}
+  .lightbox.open{display:flex;opacity:1;pointer-events:auto;animation:dsFade .16s var(--ease-out)}
   .lightbox figure{margin:0;max-width:min(920px,100%);max-height:100%;display:flex;flex-direction:column;gap:10px}
   .lightbox img{max-width:100%;max-height:76vh;object-fit:contain;border-radius:var(--radius-md);display:block;margin:0 auto}
   .lightbox figcaption{color:#F2F1EE;font-size:.86rem;text-align:center}
@@ -1342,6 +1348,18 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
            מכירה והשכרה יחד — ואחריהם נכסים מסחריים. אותו מנוע של דף הבית,
            ראו assets/prop-shelf.js. -->
       <div id="activeProps"></div>
+    </section>
+
+    <!-- ---------- פרויקטים חדשים של המשרד ----------
+         החברה היזמית של מנהל/ת המשרד (agency_project_ids). נפתח רק כשיש פרויקט חי.
+         הפרויקטים נבנים ב-JS עם ProjectCard, כמו בדף החברה היזמית. -->
+    <section class="projects-sec" id="officeProjectsSec" aria-labelledby="officeProjectsHeading" hidden>
+      <div class="sec-head">
+        <h2 id="officeProjectsHeading">פרויקטים חדשים של המשרד</h2>
+        <span id="officeProjectsCount"></span>
+      </div>
+      <p class="sec-note">פרויקטים של חברת היזמות או השיווק של המשרד. הרכישה ישירות מהיזם או מהמשווק, <b>ללא דמי תיווך</b>.</p>
+      <div class="office-projects" id="officeProjects"></div>
     </section>
 
     <!-- ---------- סיפורי הצלחה ועסקאות שנסגרו ---------- -->
@@ -1876,6 +1894,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <h4>חיפושים פופולריים</h4>
     <div class="footer-seo-links">
       <a href="/afula/דירות-3-חדרים">דירות 3 חדרים למכירה בעפולה</a>
+      <a href="/afula/דירות-4-חדרים">דירות 4 חדרים למכירה בעפולה</a>
+      <a href="/afula/דירות-5-חדרים">דירות 5 חדרים ומעלה למכירה בעפולה</a>
       <a href="/afula/בתים-פרטיים">בתים פרטיים למכירה בעפולה</a>
       <a href="/afula/דירות-גן">דירות גן למכירה בעפולה</a>
       <a href="/afula/נדלן-מסחרי">נדל״ן מסחרי בעפולה</a>

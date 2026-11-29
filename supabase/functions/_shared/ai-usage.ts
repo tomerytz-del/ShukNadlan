@@ -18,6 +18,7 @@
 
 export type AiFeature =
   | "gabriela_agent"
+  | "gabriela_agent_limited"
   | "gabriela_public"
   | "gabriela_agent_warm"
   | "gabriela_public_warm"
@@ -34,11 +35,15 @@ export type AiFeature =
   // אזור ההטמעה (docs/csm-adoption.md): מנטור ההטמעה, ניתוח הקלטות, וגבריאלה מול הצוות
   | "csm_mentor"
   | "csm_call"
+  | "csm_review"
+  | "csm_insights"
   | "gabriela_csm"
   // טיוטות תיאור לדפי השכונות (docs/neighborhood-pages.md)
   | "neighborhood_describe"
   // המנטור של מנהל/ת הפלטפורמה (office-coach?kind=platform, docs/coaches.md)
   | "platform_coach"
+  // קריאת תוכנית דירה לסיור התלת-ממדי (plan-model, docs/plan-3d-tour.md)
+  | "plan_read"
   // הדמיה שהוגשה מהמטמון בלי קריאה למודל (‏units = מספר התמונות) - כדי למדוד את שיעור הפגיעה
   | "viz_cache_hit";
 

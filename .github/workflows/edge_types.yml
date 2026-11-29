@@ -25,7 +25,10 @@ on:
       - "scripts/gabriela_quick_wins_test.ts"
       - "scripts/office_share_test.ts"
       - "scripts/gabriela_reply_style_test.ts"
+      - "scripts/gabriela_model_route_test.ts"
       - "scripts/gabriela_notif_digest_test.ts"
+      - "scripts/match_feedback_test.ts"
+      - "scripts/wa_agent_notify_priority_test.ts"
       - "scripts/office_coach_test.ts"
       - "scripts/meta_lead_alert_test.ts"
       - "scripts/wa_url_guard_test.ts"
@@ -36,6 +39,8 @@ on:
       - "scripts/lead_source_test.ts"
       - "scripts/ops_question_test.ts"
       - "scripts/board_listings_test.ts"
+      - "scripts/street_alias_test.ts"
+      - "scripts/plan_model_test.ts"
       - ".github/workflows/edge_types.yml"
   push:
     branches: [main]
@@ -50,7 +55,10 @@ on:
       - "scripts/gabriela_quick_wins_test.ts"
       - "scripts/office_share_test.ts"
       - "scripts/gabriela_reply_style_test.ts"
+      - "scripts/gabriela_model_route_test.ts"
       - "scripts/gabriela_notif_digest_test.ts"
+      - "scripts/match_feedback_test.ts"
+      - "scripts/wa_agent_notify_priority_test.ts"
       - "scripts/office_coach_test.ts"
       - "scripts/meta_lead_alert_test.ts"
       - "scripts/wa_url_guard_test.ts"
@@ -61,6 +69,8 @@ on:
       - "scripts/lead_source_test.ts"
       - "scripts/ops_question_test.ts"
       - "scripts/board_listings_test.ts"
+      - "scripts/street_alias_test.ts"
+      - "scripts/plan_model_test.ts"
       - ".github/workflows/edge_types.yml"
   workflow_dispatch:
 
@@ -107,6 +117,10 @@ jobs:
       - name: מודעות יד2 ומדלן בחיפוש של גבריאלה
         run: node --experimental-strip-types scripts/board_listings_test.ts
 
+      # קק״ל בעפולה → קרן קיימת לישראל, בלי לדרוס כינוי של עיר אחרת.
+      - name: כינוי רחוב קק״ל בעפולה
+        run: node --experimental-strip-types scripts/street_alias_test.ts
+
       # ‏קבלות ל-+costs (‏whatsapp-webhook/cost-mail.ts): העברה של הסוכן של
       # תומר ("מקור:", הקבלה ב-HTML), ומה שאינו הוצאה (‏docs/platform-costs.md).
       - name: קליטת קבלות לעלויות
@@ -134,8 +148,20 @@ jobs:
       - name: תשובות גבריאלה בלי עומס
         run: node --experimental-strip-types scripts/gabriela_reply_style_test.ts
 
+      # ניתוב Sonnet/Opus על טקסט קבוע, בלי מפתח ובלי קריאה למודל.
+      - name: ניתוב המודל של גבריאלה
+        run: node --experimental-strip-types scripts/gabriela_model_route_test.ts
+
       - name: תקציר התראות של גבריאלה
         run: node --experimental-strip-types scripts/gabriela_notif_digest_test.ts
+
+      # כפתורי רלוונטי / לא רלוונטי על ריכוז ההתאמות: מגבלות Meta, המזהים,
+      # והלחיצה שנתפסת לפני המודל (docs/client-matching.md, "משוב מהוואטסאפ").
+      - name: משוב על התאמות מהוואטסאפ
+        run: node --experimental-strip-types scripts/match_feedback_test.ts
+
+      - name: סדר תבניות, 131049 ותקציר לסוכנים
+        run: node --experimental-strip-types scripts/wa_agent_notify_priority_test.ts
 
       # ‏שלושת המאמנים (סוכן/ת, צוות, משרד): מה שיוצא למודל הוא אגרגטים
       # בלבד, ומה שנשמר הוא עד 3 צעדים בלי מקף ארוך, עם כפתור רק מהרשימה
@@ -177,3 +203,7 @@ jobs:
       # ומה שאינו מוכר נופל לברירת המחדל של הקורא.
       - name: מקורות ליד
         run: node --experimental-strip-types scripts/lead_source_test.ts
+
+      # קריאת תוכנית דירה לסיור התלת-ממדי: המרה למודל, קנה מידה והיפוך מראה (docs/plan-3d-tour.md)
+      - name: דגם דירה תלת-ממדי
+        run: node --experimental-strip-types scripts/plan_model_test.ts

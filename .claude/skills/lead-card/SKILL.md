@@ -108,6 +108,13 @@ description: כרטיס הליד ב-CRM של שוק נדל״ן - buildLeadCard /
 - **ליד מפוסט בפייסבוק או ממודעת מדלן או יד2** (`source` = `facebook_group` / `facebook_marketplace` / `madlan` / `yad2`,
   ‏`lead_type` = `owner_inbound` או `seeker_inbound`) נולד רק אחרי הסכמה, ונספר
   תחת "רשתות חברתיות" (`LEAD_SOCIAL_SOURCES`). ליד בעלים ממנו נשאר "לידי בעלים".
+- **ליד מהלוח אינו "מחכה למענה"** (`leadIsBoard`: ‏`quota_source` = `yad2_free` /
+  `madlan_free`, עותק של `lead_is_board()` במסד, ‏`20271203120000`). הוא נשאר
+  בלשונית "חדשים", אחרי השאר (`leadsPrioritySort(list, true)` רק שם), אבל לא
+  בתג שבסרגל, לא מודגש ולא ב"לחזור אליהם קודם". **מונה או הדגשה חדשים של "ליד
+  שמחכה" עוברים דרך `leadAwaitsReply()`** ולא כותבים שוב "לא בארכיון ושלב
+  `new`" - אחרת התג והרשימה מתפצלים. המונה של הלשונית עצמה סופר את מה שהיא
+  מציגה (`people(fresh)`), כדי שלא יופיע "1" מעל ארבעה כרטיסים.
   ‏`seeker_inbound` מקבל ענף משלו ב-`leadKind`, ובלעדיו הוא נופל ל"ליד קונה".
 - **הלשונית "ביקוש פתוח" אינה לידים**: היא נטענת מ-`open_demand_list()` רק
   כשנפתחת (`renderOpenDemand`), בלי שלב, ארכיון, חיוג או וואטסאפ - רק
@@ -131,7 +138,8 @@ description: כרטיס הליד ב-CRM של שוק נדל״ן - buildLeadCard /
 ## בדיקה
 
 אין לדשבורד שרת מקומי עם התחברות. הדרך שעבדה: לחלץ את הפונקציות מ-
-`assets/crm.js` ואת ה-`<style>` מ-`crm.html` לדף בדיקה, עם stubs ל-
+`assets/crm.js` ואת **שני** בלוקי ה-`<style>` מ-`crm.html` (מ-19.11.2026 ה-CSS מפוצל,
+הסקיל `crm-startup`) לדף בדיקה, עם stubs ל-
 `currentAgent`, ‏`myPropertyRows`, ‏`allNeighborhoods` ו-`leadWork`, ולצלם
 ב-Playwright ברוחב 1250 ו-390. שימו לב: ‏`#dashboard{display:none}` עד
 ההתחברות, וצריך לבטל אותו בדף הבדיקה - אחרת הצילום ריק.

@@ -9,6 +9,7 @@
 // ‏tool_choice כפוי, בלוקי חשיבה שנקשרו לשיחה), בחירת כלי שונה, ועלות וזמן.
 //
 // **עולה כסף** (כ-$2-4 לריצה מלאה), ולכן בלי --yes רק מדפיס תוכנית.
+// ניתוב Sonnet/Opus בלי מפתח: scripts/gabriela_model_route_test.ts (רץ ב-CI).
 //
 //   ANTHROPIC_API_KEY=... deno run -A scripts/gabriela_model_eval.ts \
 //     --models=claude-opus-5,claude-opus-5-5 --yes
@@ -49,6 +50,8 @@ const CASES: Array<{ text: string; expect: string[] }> = [
   { text: "תזכיר לי מחר ב-10 בבוקר להתקשר לרונית", expect: ["agenda_add"] },
   { text: "מה יש לי ביומן השבוע?", expect: ["agenda_list"] },
   { text: "יש לידים חדשים מהיום?", expect: ["list_leads"] },
+  // ליד שכבר נשמר: מוצאים אותו ואז מתקנים, ולא add_lead (ליד שני). 1.12.2026
+  { text: "את העיר בליד של צבי חכמון תעדכני לעפולה", expect: ["list_leads", "update_lead"] },
   { text: "תכין הסכם בלעדיות למכירה לנכס בהנרקיס 7", expect: ["search_properties", "list_properties", "prepare_agreement"] },
   { text: "שאלה למנטור: איך עונים ללקוח שאומר שהעמלה גבוהה מדי?", expect: ["ask_mentor"] },
   { text: "כמה עולה מטר בממוצע ברחוב הנרקיס בעפולה?", expect: ["market_deals_lookup", "cma_report"] },

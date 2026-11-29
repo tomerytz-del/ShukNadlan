@@ -762,7 +762,12 @@
       /* ‏"דירה ברחוב רום יעל עם ממד": זוהו סוג ומאפיין, והרחוב נזרק בשקט -
          החיפוש היה בכל האזור (21.10.2026). שם מקום שאינו שכונה, ושיש נכסים
          שהוא כתוב אצלם, הוא האזור. אחרת - הוא שם שלא זוהה (‏onAreaMiss). */
-      var cand = SC.areaCandidate(text, { exclude: [areas && areas.mainCity] });
+      var ex = { exclude: [areas && areas.mainCity] };
+      var cand = SC.areaCandidate(text, ex);
+      /* ‏bare ("חנות החשמל") - רק אם הוא רחוב או כתובת של נכס. בכותרת מספיק מילה כמו
+         "שקטה" ("דירה שקטה 4 חדרים") כדי לצמצם את החיפוש לנכס אחד. */
+      var bareCand = cand ? null : SC.areaCandidate(text, assign({ bare: true }, ex));
+      if (bareCand && props.some(function (p) { return SC.textHas([p.street, p.address].join(' '), bareCand); })) cand = bareCand;
       if (cand && filter(props, applyPatch(st, assign(patch, { area: 'text:' + cand })), ctx, 'price').length) {
         patch = assign(patch, { area: 'text:' + cand });
         fields = SLOT_ORDER.filter(function (sl) { return fields.indexOf(sl) >= 0 || sl === 'area'; });
@@ -984,6 +989,24 @@
     });
   }
 
+  /* דוגמאות לבעלי מקצוע (19.11.2026): בין דוגמאות הנכסים מוקלדות גם "עורך דין מקרקעין", "חברת ניקיון"
+     ו"יועץ משכנתאות", כדי שגולשים ידעו שאפשר לחפש גם אותם ולא רק נכסים. **אינן עוברות ב-parse()**:
+     הן אינן חיפוש נכסים, ו-PRO_INTENTS ב-home.js הוא שמזהה אותן. כל דוגמה כאן חייבת להיות מזוהה שם
+     (‏scripts/sentence_search_test.cjs מריץ את שני הצדדים), אחרת גולש/ת שמקליד/ה אותה מקבל/ת חיפוש נכסים
+     ריק. בלי עיר ובלי אזור: שוק אחר לא צריך שורה אחרת, ושם עיר כמו "בית שאן" מבטל זיהוי של תחום bare. */
+  var PRO_EXAMPLES = ['עורך דין מקרקעין', 'חברת ניקיון', 'יועץ משכנתאות', 'קבלן שיפוצים', 'הנדימן'];
+  function proExamplePhrases() { return PRO_EXAMPLES.slice(); }
+  /* משלבת את דוגמאות בעלי המקצוע בין דוגמאות הנכסים, בפיזור שווה ולא בזנב: כך הן מופיעות כבר בסבב הראשון,
+     ואין שתי דוגמאות מקצועיות ברצף כשיש מספיק דוגמאות נכסים. הראשונה תמיד נכס: זה מה שהשדה נועד לו. בלי דוגמאות נכסים (שוק ריק) - רק הן. */
+  function mixProExamples(base, pro) {
+    var l = [], bi = 0, pi = 0, total = base.length + pro.length;
+    for (var k = 0; k < total; k++) {
+      var wantPro = pi < pro.length && (bi >= base.length || pi < Math.floor((k + 1) * pro.length / total));
+      if (wantPro) l.push(pro[pi++]); else l.push(base[bi++]);
+    }
+    return l;
+  }
+
   /* ---------- הסינון המתקדם מהכתובת, לדף אחר (‏R5-5) ----------
      ‏/swipe מקבל את הכתובת של דף הבית ומחיל אותה כמו שהיא. אותם פרמטרים של
      ‏ADV_URL_PARAMS ב-home.js ואותם תנאים של applyAdvancedFilters - שינוי שם חייב
@@ -1081,7 +1104,7 @@
   }
 
   var Core = {
-    TYPES: TYPES, SHORT_MAX: SHORT_MAX, examplePhrases: examplePhrases, ROOM_BUCKETS: ROOM_BUCKETS, SLOT_ORDER: SLOT_ORDER, NEAR_KM: NEAR_KM,
+    TYPES: TYPES, SHORT_MAX: SHORT_MAX, examplePhrases: examplePhrases, proExamplePhrases: proExamplePhrases, mixProExamples: mixProExamples, ROOM_BUCKETS: ROOM_BUCKETS, SLOT_ORDER: SLOT_ORDER, NEAR_KM: NEAR_KM,
     typeDef: typeDef, roomsLabel: roomsLabel, priceLabel: priceLabel, priceScale: priceScale,
     defaultState: defaultState, norm: norm, deriveAreas: deriveAreas, findArea: findArea,
     areaLabel: areaLabel, matches: matches, filter: filter, applyPatch: applyPatch,
@@ -2027,7 +2050,7 @@
       var i = 0, timer = 0, running = false, visible = true;
 
       function list() {
-        var l = examplePhrases(areas, mq.matches);
+        var l = mixProExamples(examplePhrases(areas, mq.matches), proExamplePhrases());
         return l.length ? l : [mq.matches ? shortPlaceholder : longPlaceholder].filter(Boolean);
       }
       function blocked() {
@@ -2199,6 +2222,8 @@
         return JSON.stringify(st) === JSON.stringify(defaultState()) && !ctx.extra && !(input.value || '').trim();
       },
       describe: function () { return sentenceText(st, areas, ctx); },
+      /* מה שהוקלד בשדה החופשי ופורש (ריק אם החיפוש היה בבורר בלבד). למונה החיפושים. */
+      typed: function () { return parsedText; },
       close: function () { close(false); },
     };
   }

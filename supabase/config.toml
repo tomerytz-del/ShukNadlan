@@ -214,6 +214,9 @@ verify_jwt = false          # דף הפגישה ללקוח/ה: טוקן מהקי
 [functions.planning-link]
 verify_jwt = false          # דף הבדיקה התכנונית (/plan?k=) לסוכן/ת: הקישור מגבריאלה הוא ההרשאה (32 תווים, 7 ימים, תוצאה אחת)
 
+[functions.demand-claim]
+verify_jwt = false          # דף /demand?k=: הלחיצה על פוסט בביקוש הפתוח מסמנת "אני פונה". הקישור מגבריאלה הוא ההרשאה (32 תווים, 7 ימים, זוג סוכן/ת ופוסט), POST בלבד, והתקרה היומית ב-open_demand_claim_core. 401 על טוקן לא תקין
+
 [functions.cma-link]
 verify_jwt = false          # דף דוח ה-CMA (/cma?k=), גם ללקוח/ה: הקישור מגבריאלה הוא ההרשאה (32 תווים, 30 יום). קריאה בלבד, 401 על טוקן לא תקין
 
@@ -304,6 +307,9 @@ verify_jwt = true           # כלי בדיקה — מוגבל ל-is_platform_ad
 [functions.project-manage]
 verify_jwt = true           # ניהול פרויקטים של יזם — שלוש מהפעולות נוגעות בארנק
 
+[functions.plan-model]
+verify_jwt = true           # רכישת דגם דירה תלת-ממדי וקריאת התוכנית — מנכה ₪49 מהארנק, לסוכן/ת או ליזם מזוהים
+
 [functions.project-lead-purchase]
 verify_jwt = true           # רכישת ליד ממדף היזמים — פעולה שמעבירה כסף
 
@@ -341,6 +347,21 @@ verify_jwt = false
 # החיוב החודשי של בעלי מקצוע. נקרא מ-pg_cron בלבד, עם x-alert-cron-secret
 # (‏_shared/cron-auth.ts) — אין JWT של משתמש/ת לאמת.
 [functions.billing-renew]
+verify_jwt = false
+
+# תזכורות מדריך ההתחלה ליזמים (מייל, אחת ביום). נקרא מ-pg_cron בלבד, עם x-alert-cron-secret
+# (‏_shared/cron-auth.ts) — אין JWT של משתמש/ת לאמת.
+[functions.developer-onboarding-reminders]
+verify_jwt = false
+
+# תזכורות מדריך ההתחלה לבעלי מקצוע (מייל, אחת ביום). נקרא מ-pg_cron בלבד, עם x-alert-cron-secret
+# (‏_shared/cron-auth.ts) — אין JWT של משתמש/ת לאמת.
+[functions.professional-onboarding-reminders]
+verify_jwt = false
+
+# הסרה מתזכורות מדריך ההתחלה: נקראת מ-reminders-off.html (POST מהדפדפן) עם טוקן מקישור שבתחתית מייל, בלי כניסה.
+# ההרשאה היא חתימת hmac בטוקן (‏_shared/onboarding-unsub.ts), וביצוע רק ב-POST (סורקי קישורים פותחים כתובות).
+[functions.onboarding-reminders-unsubscribe]
 verify_jwt = false
 
 [functions.google-calendar-connect]

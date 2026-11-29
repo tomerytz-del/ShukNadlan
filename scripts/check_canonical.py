@@ -124,12 +124,19 @@ PRIVATE = {
     "meeting",
     # ‏דף הבדיקה התכנונית לסוכן/ת - קישור עם טוקן מגבריאלה (docs/govmap.md)
     "plan",
+    # ‏הסיור התלת-ממדי: צופה ועורך לפי ?m=, לא דף תוכן (docs/plan-3d-tour.md)
+    "tour3d",
+    # ‏דף הלחיצה על פוסט בביקוש הפתוח - קישור עם טוקן מגבריאלה (docs/scraped-leads.md)
+    "demand",
     # ‏דוח ה-CMA מגבריאלה - קישור עם טוקן (docs/cma.md, "הקישור לדוח")
     "cma",
     # דוח שבועי לבעל הנכס - קישור עם טוקן (docs/owner-report.md)
     "owner-report",
     # ‏אזור הלמידה של קורס ההכנה - תוכן בתשלום מאחורי כניסה (docs/exam-course.md)
     "learn",
+    # ‏הסרה מתזכורות מדריך ההתחלה - קישור עם טוקן חתום מתחתית מייל (docs/new-projects.md)
+    "reminders-off",
+    "manage-alerts",
     "neighborhood-boundary",
     "agreement",
     # ‏"נפתחים בקרוב" של שוק שעוד לא חי. מוגש תחת ‎/haifa‎ וחבריו,

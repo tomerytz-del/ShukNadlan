@@ -7,8 +7,10 @@ import {
 } from "./lead-alert.ts";
 import { clipWhatsappBody, showingCloseNotifyButton } from "../whatsapp-webhook/showing-match.ts";
 import { unpublishedNudgeButtons } from "../whatsapp-webhook/listing-actions.ts";
+import { matchDigestButtons, type MatchRow } from "../whatsapp-webhook/match-feedback.ts";
 import { paceRecipient, setPairReserve } from "../_shared/wa-pair-pace.ts";
 import { isLessKeptType, LESS_TITLE, parseLessButton, topicBreak } from "./notif-digest.ts";
+import { digestSummary, planTemplateSlots, templateTier } from "./template-priority.ts";
 import { burstText, collapseForSend, BURST_DIGEST_TYPE, guardEnabled } from "./burst-guard.ts";
 import {
   isShareOnlyBatch, separateShareEntries, shareDigestItems, textBodyHead, textBodyItemLine,
@@ -43,6 +45,8 @@ import {
   utilityTemplateMessage,
   clipUtf16,
   encodeNavId,
+  navIdOrBare,
+  parseNavId,
   OPEN_LEADS_PATH,
   withClick,
   withClickUrl,
@@ -565,12 +569,15 @@ function templateSummary(items: Item[], withUrls = true): string {
 
 async function loadDigestFlags(
   sb: { from: (table: string) => any },
-): Promise<{ less: boolean; topics: boolean; guardOn: boolean }> {
-  const off = { less: false, topics: false, guardOn: false };
+): Promise<{ less: boolean; topics: boolean; guardOn: boolean; matchFeedback: boolean }> {
+  const off = { less: false, topics: false, guardOn: false, matchFeedback: false };
   try {
     const { data, error } = await sb.from("pricing_config")
       .select("key, value")
-      .in("key", ["notif_digest_enabled", "notif_topic_group", "notification_burst_guard_enabled"]);
+      .in("key", [
+        "notif_digest_enabled", "notif_topic_group", "notification_burst_guard_enabled",
+        "match_feedback_buttons_enabled",
+      ]);
     if (error || !Array.isArray(data)) return off;
     const on = (key: string) => data.some((row: { key?: string; value?: unknown }) =>
       row.key === key && Number(row.value) === 1);
@@ -580,11 +587,45 @@ async function loadDigestFlags(
       less: digest,
       topics: digest && on("notif_topic_group"),
       guardOn: guardRow ? guardEnabled(guardRow.value) : false,
+      matchFeedback: on("match_feedback_buttons_enabled"),
     };
   } catch {
     return off;
   }
 }
+
+/**
+ * כפתורי משוב על ריכוז ההתאמות (match-feedback.ts), רק על סיכום שיוצא לבד
+ * ובתוך החלון. סיכום שכולו "נכס שלך מתאים ללקוח/ה של..." - בלי כפתורים.
+ * הכפתור השלישי פותח את הסיכום ב-CRM, כי כפתורי תשובה אינם מתערבבים עם cta_url.
+ * כל כשל - null, וההודעה יוצאת כמו קודם.
+ */
+async function matchFeedbackButtonsFor(
+  sb: { rpc: (fn: string, args: Record<string, unknown>) => any },
+  agentId: string,
+  items: Item[],
+): Promise<{ id: string; title: string }[] | null> {
+  if (items.length !== 1 || items[0].type !== "match_digest") return null;
+  const notificationId = String(items[0].id || "");
+  if (!notificationId) return null;
+  try {
+    const { data, error } = await sb.rpc("match_digest_alerts", {
+      p_agent: agentId, p_notification: notificationId, p_limit: 1,
+    });
+    if (error || !Array.isArray(data)) return null;
+    const buttons = matchDigestButtons(notificationId, data as MatchRow[]);
+    if (!buttons) return null;
+    // בלי כפתור ל-CRM אין להודעה דרך לפתוח את רשימת ההתאמות (כפתורי תשובה
+    // לא מתערבבים עם cta_url), ולכן בלי nav ההודעה יוצאת כמו קודם.
+    const path = itemPath(items[0]);
+    const nav = path ? navIdOrBare(path, "match_digest").id : null;
+    return nav ? [...buttons, { id: nav, title: MATCH_CRM_TITLE }] : null;
+  } catch {
+    return null;
+  }
+}
+
+const MATCH_CRM_TITLE = "📋 פתיחה ב-CRM";
 
 async function sendWhatsapp(
   to: string,
@@ -594,6 +635,7 @@ async function sendWhatsapp(
   lessType: string | null,
   topics = false,
   cadenceOn = false,
+  ownBtns: { id: string; title: string }[] | null = null,
 ): Promise<{ id: string | null; tokens: ClickRecord[] }> {
   if (!WA_TOKEN || !WA_PHONE_ID) throw new WhatsappError("whatsapp not configured", null);
   let tokens: ClickRecord[] = [];
@@ -606,7 +648,6 @@ async function sendWhatsapp(
 
   let payload: Record<string, unknown>;
   let soleBoard = false;
-  const nudgeBtns = mode === "template" ? null : nudgeReplyButtons(items);
 
   const embedded: { label: string; url: string }[] = [];
   const withoutUrls = (text: string) => {
@@ -751,25 +792,14 @@ async function sendWhatsapp(
         ],
       },
     };
-  } else if (nudgeBtns) {
-    // שלושה כפתורי תשובה על נכס אחד. אי אפשר לערבב אותם עם cta_url.
-    // "בלי תזכורת" נשאר בכרטיס ב-CRM: ל-Meta יש שלושה כפתורים.
+  } else if (ownBtns) {
+    // כפתורי תשובה שהפריט מביא בעצמו (תזכורת לנכס, משוב על התאמות). אי אפשר
+    // לערבב אותם עם cta_url, ולכן קישור ל-CRM הוא כפתור nav: בתוכם. הם גוברים
+    // על "פחות כאלה" ועל כפתור הקצב: ל-Meta יש שלושה.
     const body = clipWhatsappBody(withoutUrls(textBody(name, items, true, topics, false)) || WA_NO_BUTTON, 1024);
-    const buttons = nudgeBtns.map((b) => ({
-      type: "reply",
-      reply: { id: b.id, title: b.title },
-    }));
-    payload = {
-      messaging_product: "whatsapp",
-      recipient_type: "individual",
-      to,
-      type: "interactive",
-      interactive: {
-        type: "button",
-        body: { text: body },
-        action: { buttons },
-      },
-    };
+    const nav = ownBtns.map((b) => parseNavId(b.id)).find(Boolean);
+    if (nav) tokens = clickRecords({ kind: "single", path: nav, label: "" });
+    payload = replyButtonsMessage(to, body, ownBtns);
   } else if (mode !== "template" && (showingCloseNotifyButton(items) || lessType)) {
     const scn = showingCloseNotifyButton(items);
     // כפתור תשובה אחד. אי אפשר לערבב אותו עם cta_url, והקישור נשאר בגוף.
@@ -1089,7 +1119,22 @@ Deno.serve(async (req: Request) => {
   // ‏claim רושמת את שורות היומן **לפני** השליחה. נפילה מכאן והלאה משאירה
   // שורה עם status='pending' — "יצא, לא ידוע אם הגיע" — ולא אותן התראות
   // בסבב הבא.
+  //
+  // ‏זמן הקריאה נרשם תמיד: ב-pg_stat_statements הממוצע שלה 2.5 שניות, ובהרצה
+  // בודדת במסד היא לוקחת 115-170ms (20.11.2026). הפער הוא הקשר הקריאה
+  // (נעילה מייעצת מול שלושת ה-cron-ים, או שורות בפועל לשליחה), ורק מדידה
+  // כאן מבדילה ביניהם. מחפשים `notif_claim_ms` ביומני הפונקציה.
+  // ‏זו השהיית הקריאה כולה (PostgREST ורשת, לא רק ה-SQL): להשוות ל-
+  // ‏pg_stat_statements לפני שמאשימים נעילה. סבבים ריקים נרשמים בכוונה, כי
+  // ‏`rows: 0` עם `ms` גבוה הוא ההמתנה עצמה.
+  // ‏TODO(20.12.2026): להסיר כשנקבעה הסיבה (docs/notifications-center.md).
+  const claimT0 = Date.now();
   const { data: batch, error } = await sb.rpc("notification_push_claim", { p_limit: BATCH });
+  console.log("notif_claim_ms", JSON.stringify({
+    ms: Date.now() - claimT0,
+    rows: Array.isArray(batch) ? batch.length : 0,
+    ok: !error,
+  }));
   if (error) return json({ error: "db_error", detail: error.message }, 500);
   if (!batch || batch.length === 0) return json({ sent: 0, failed: 0, empty: true });
 
@@ -1255,13 +1300,42 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    // משבצת תבנית אחת. שורה 1 יוצאת לבד. ביקוש פתוח קודם לסיכום.
+    // מה שנדחה נרשם skipped_template_cap ונשאר לפעמון ולתקציר.
+    if (row.channel_mode === "template" && items.length) {
+      const ids = notifIdList(items);
+      const reclaim = !items.some((it) => templateTier(it.type) === 1)
+        && await templateIdsHeld(sb, row.agent_id, ids);
+      const plan = planTemplateSlots(items, { template: true, reclaim });
+      const tierRow = { log_id: String(row.log_id), agent_id: String(row.agent_id) };
+      if (!plan.send.length) {
+        await deferTemplateTier(sb, tierRow, [], items);
+        skipped++;
+        return;
+      }
+      if (plan.defer.length) {
+        const ok = await deferTemplateTier(sb, tierRow, plan.send, plan.defer);
+        if (!ok) {
+          skipped++;
+          return;
+        }
+        items = plan.send;
+      }
+      if (plan.digest) items = digestBellItems(items);
+    }
+
     if (items.some((it) => it.type === "open_demand" && it.id)) {
       items = await attachBoardActionUrls(sb, items);
     }
 
     try {
+      // כפתורי תשובה שהפריט מביא בעצמו: תזכורת לנכס שלא פורסם, או משוב על התאמות.
+      // משוב ההתאמות יושב על ההודעה הזו בלבד. סיבה נשאלת אחרי הלחיצה, לא
+      // בהודעה לכל התאמה. בתבנית (מחוץ לחלון) אין כפתורי תשובה ואין הודעה שנייה.
+      const ownBtns = row.channel_mode === "template" ? null : nudgeReplyButtons(items) ??
+        (digest.matchFeedback ? await matchFeedbackButtonsFor(sb, String(row.agent_id), items) : null);
       const sent = await sendWhatsapp(
-        row.phone_e164, row.display_name, items, row.channel_mode, lessType, digest.topics, cadenceOn,
+        row.phone_e164, row.display_name, items, row.channel_mode, lessType, digest.topics, cadenceOn, ownBtns,
       );
       waId = sent.id;
       tokens = sent.tokens;
@@ -1312,6 +1386,112 @@ Deno.serve(async (req: Request) => {
 
   return json({ sent, failed, skipped, processed: batch.length });
 });
+
+function digestBellItems(items: Item[]): Item[] {
+  return [{
+    type: "system",
+    title: digestSummary(items),
+    body: null,
+    action_path: "/crm?goto=bell",
+    ids: notifIdList(items),
+  }];
+}
+
+/** true כשכל המזהים כבר נעצרו בתקרה ב-72 השעות האחרונות. זו שליחת התקציר. */
+async function templateIdsHeld(
+  sb: { from: (table: string) => any },
+  agentId: string,
+  ids: string[],
+): Promise<boolean> {
+  if (!ids.length) return false;
+  const since = new Date(Date.now() - 72 * 3600 * 1000).toISOString();
+  const { data, error } = await sb.from("notification_push_log")
+    .select("notification_ids")
+    .eq("agent_id", agentId)
+    .eq("whatsapp_status", "skipped_template_cap")
+    .gt("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(80);
+  if (error || !Array.isArray(data)) return false;
+  const held = new Set<string>();
+  for (const row of data) {
+    const list = row?.notification_ids;
+    if (!Array.isArray(list)) continue;
+    for (const id of list) if (typeof id === "string") held.add(id);
+  }
+  return ids.every((id) => held.has(id));
+}
+
+/**
+ * מפצל שורת יומן: הגבוהה נשארת pending, הנמוכה נרשמת skipped_template_cap.
+ * false: אי אפשר להפריד, ולא שולחים כדי שלא לסמן גם את הנדחה כנשלח.
+ */
+async function deferTemplateTier(
+  sb: { from: (table: string) => any },
+  row: { log_id: string; agent_id: string },
+  send: Item[],
+  defer: Item[],
+): Promise<boolean> {
+  const sendIds = notifIdList(send);
+  const deferIds = notifIdList(defer);
+  const holdRow = async () => {
+    const { error } = await sb.from("notification_push_log").update({
+      whatsapp_status: "skipped_template_cap",
+      last_error: "skipped_template_cap",
+    }).eq("id", row.log_id).eq("whatsapp_status", "pending");
+    if (error) console.error("template tier hold failed", row.log_id, error.message);
+  };
+  if (!deferIds.length) return true;
+  if (!sendIds.length) {
+    await holdRow();
+    return false;
+  }
+  const { error: splitErr } = await sb.from("notification_push_log").update({
+    notification_ids: sendIds,
+    types: [...new Set(send.map((it) => it.type))],
+  }).eq("id", row.log_id).eq("whatsapp_status", "pending");
+  if (splitErr) {
+    console.error("template tier split failed", row.log_id, splitErr.message);
+    await holdRow();
+    return false;
+  }
+  const { error: parkErr } = await sb.from("notification_push_log").insert({
+    agent_id: row.agent_id,
+    notification_ids: deferIds,
+    types: [...new Set(defer.map((it) => it.type))],
+    channel_mode: "template",
+    whatsapp_status: "skipped_template_cap",
+    last_error: "skipped_template_cap",
+  });
+  if (parkErr) {
+    console.error("template tier park failed", row.log_id, parkErr.message);
+    await recordParkMiss(sb, row.log_id, parkErr.message || "park failed");
+  }
+  return true;
+}
+
+/** נראה בפאנל הבריאות. כשל הרישום לא עוצר את השורה הגבוהה. */
+async function recordParkMiss(
+  sb: { from: (table: string) => any },
+  logId: string,
+  message: string,
+): Promise<void> {
+  const now = new Date().toISOString();
+  const { error } = await sb.from("ops_findings").upsert({
+    key: "wa_template_tier_park",
+    area: "health",
+    code: "wa_template_tier_park",
+    severity: "low",
+    title: "פיצול תבנית וואטסאפ לא נרשם",
+    detail: `log ${logId}: ${message}`.slice(0, 500),
+    suggestion: "השורה הגבוהה יצאה. הנמוכה תחזור בסבב הבא אם לא נרשמה.",
+    metric: 1,
+    metric_unit: "count",
+    last_seen: now,
+    resolved_at: null,
+  }, { onConflict: "key" });
+  if (error) console.error("ops finding for template park failed", error.message);
+}
 
 // true: לשלוח. שגיאה או פונקציה חסרה לא בולעות את ההתראה.
 async function templateCapAllows(

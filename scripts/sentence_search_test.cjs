@@ -46,6 +46,28 @@ function afterParse(text, st) {
   return { st: next, fields: r.fields, slots: C.slotsFor(next, AREAS, CTX).map(s => s.value) };
 }
 
+test('רחוב בלי "ב": "חנות החשמל" מסננת לרחוב, לא לכל החנויות', () => {
+  const shops = [
+    P({ id: 's1', deal_type: 'rent', category: 'commercial', property_type: 'חנויות/שטח מסחרי', street: 'החשמל', address: 'החשמל 3', title: 'חנות, מרכז העיר החשמל 3 - 75 מ"ר' }),
+    P({ id: 's2', deal_type: 'rent', category: 'commercial', property_type: 'חנויות/שטח מסחרי', street: 'הרצל', address: 'הרצל 4', title: 'חנות ברחוב הרצל' }),
+  ];
+  const areas = C.deriveAreas(shops, []);
+  const ctx = { areaIndex: areas.index, marketLabel: 'עפולה והעמק' };
+  const st = C.defaultState();
+  ['חנות החשמל', 'חנות בחשמל', 'החשמל חנות להשכרה'].forEach((t) => {
+    const r = C.compileQuery(t, st, areas, shops, ctx, []);
+    const hits = shops.filter((p) => C.matches(p, C.applyPatch(st, r.patch), ctx)).map((p) => p.id);
+    assert.deepStrictEqual(hits, ['s1'], t);
+  });
+  // מילה שמופיעה רק בכותרת ("שקטה") אינה רחוב
+  shops.push(P({ id: 's3', deal_type: 'rent', category: 'commercial', property_type: 'חנויות/שטח מסחרי', street: 'הנרקיס', address: 'הנרקיס 1', title: 'חנות שקטה בלב העיר' }));
+  const quiet = C.compileQuery('חנות שקטה', st, areas, shops, ctx, []);
+  assert.ok(!('area' in quiet.patch));
+  // שם שאין לו נכסים אינו הופך לאזור ריק
+  const none = C.compileQuery('חנות זזזזז', st, areas, shops, ctx, []);
+  assert.ok(!('area' in none.patch));
+});
+
 test('האזורים נגזרים מהמלאי, והיישוב העיקרי אינו אזור', () => {
   const labels = AREAS.map(a => a.label);
   assert.ok(labels.includes('גבעת המורה'));
@@ -365,6 +387,48 @@ test('הדוגמאות המוקלדות: כולן עוברות ב-parse עם ל�
       if (short) assert.ok(p.length <= C.SHORT_MAX, p + ' ארוך מדי לנייד');
     });
   });
+});
+
+/* דוגמאות לבעלי מקצוע (19.11.2026). הן אינן עוברות ב-parse (אינן חיפוש נכסים), ולכן הבדיקה היא על
+   הצד השני: PRO_INTENTS ב-assets/home.js חייב לזהות כל אחת, ובלי להתבלבל עם חיפוש נכס. גולש/ת
+   שמקליד/ה דוגמה שהאתר עצמו הציע ולא מקבל/ת הצעה - זו הדוגמה שמלמדת שהחיפוש לא עובד. */
+test('דוגמאות בעלי המקצוע: כל אחת מזוהה ב-PRO_INTENTS, ונכנסות ללא תלות בשוק', () => {
+  const fs = require('fs');
+  const home = fs.readFileSync(path.join(__dirname, '..', 'assets', 'home.js'), 'utf8');
+  const i = home.indexOf('const PRO_INTENTS'), j = home.indexOf('(function searchExtras');
+  const k = home.indexOf('  function proOf(t){'), k2 = home.indexOf('  function show(html)');
+  assert.ok(i > 0 && j > i && k > j && k2 > k, 'לא נמצא PRO_INTENTS או proOf ב-home.js');
+  const proOf = new Function(home.slice(i, j) + home.slice(k, k2) + '; return proOf;')();
+  const list = C.proExamplePhrases();
+  assert.ok(list.length >= 3, JSON.stringify(list));
+  const types = [];
+  list.forEach(p => {
+    const hit = proOf(p);
+    assert.ok(hit, 'דוגמה שאינה מזוהה ב-PRO_INTENTS: ' + p);
+    types.push(hit.type);
+    assert.ok(!/[–—]/.test(p), p);
+    assert.ok(p.length <= C.SHORT_MAX, p + ' ארוך מדי לנייד');
+    assert.strictEqual(C.parse(p, C.defaultState(), AREAS).fields.length < 2, true, p + ' נקרא כחיפוש נכס');
+  });
+  assert.deepStrictEqual(types, ['real_estate_lawyer', 'cleaning', 'mortgage_advisor', 'contractor', 'contractor']);
+  // האיות הנפוץ "נקיון" (בלי יוד) מזוהה כמו הכתיב המלא
+  assert.ok(proOf('חברת נקיון'), 'חברת נקיון');
+});
+
+test('שילוב דוגמאות בעלי המקצוע: פיזור שווה, בלי רצף ובלי איבוד דוגמה', () => {
+  [false, true].forEach(short => {
+    const base = C.examplePhrases(AREAS, short), pro = C.proExamplePhrases();
+    const mixed = C.mixProExamples(base, pro);
+    assert.strictEqual(mixed.length, base.length + pro.length);
+    assert.deepStrictEqual(mixed.filter(x => base.includes(x)), base, 'סדר דוגמאות הנכסים נשמר');
+    assert.deepStrictEqual(mixed.filter(x => pro.includes(x)), pro, 'סדר דוגמאות המקצוע נשמר');
+    const isPro = mixed.map(x => pro.includes(x));
+    for (let i = 1; i < isPro.length; i++) assert.ok(!(isPro[i] && isPro[i - 1]), 'שתי דוגמאות מקצועיות ברצף: ' + JSON.stringify(mixed));
+    assert.strictEqual(isPro[0], false, 'הדוגמה הראשונה צריכה להיות נכס: ' + JSON.stringify(mixed));
+    assert.ok(isPro.indexOf(true) <= 2, 'הראשונה מופיעה רק מאוחר: ' + JSON.stringify(mixed));
+  });
+  assert.deepStrictEqual(C.mixProExamples([], ['a', 'b']), ['a', 'b']);
+  assert.deepStrictEqual(C.mixProExamples(['x'], []), ['x']);
 });
 
 test('הדוגמאות המוקלדות נבנות מהשוק ולא מקובעות לעפולה', () => {
