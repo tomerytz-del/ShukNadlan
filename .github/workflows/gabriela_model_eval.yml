@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       models:
-        description: "מודלים להשוואה, מופרדים בפסיק"
+        description: "מודלים להשוואה, מופרדים בפסיק. מודל@מאמץ (low, medium, high) משווה מאמץ: claude-opus-5-5@medium,claude-opus-5-5@low"
         default: "claude-opus-5,claude-opus-5-5"
         required: true
       confirm:
