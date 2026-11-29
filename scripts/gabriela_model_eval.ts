@@ -13,6 +13,7 @@
 //
 //   ANTHROPIC_API_KEY=... deno run -A scripts/gabriela_model_eval.ts \
 //     --models=claude-opus-5,claude-opus-5-5 --yes
+//   מאמץ מול מאמץ על אותו מודל: --models=claude-opus-5-5@medium,claude-opus-5-5@low
 //
 // מ-GitHub: workflow "גבריאלה - השוואת מודלים" (‏gabriela_model_eval.yml).
 // ============================================================================
@@ -29,6 +30,22 @@ const args = Object.fromEntries(
 const { tools, system } = evalPromptParts();
 const MODELS = String(args.models ?? "claude-opus-5,claude-opus-5-5").split(",").map((s) => s.trim()).filter(Boolean);
 const GO = args.yes === "true";
+
+/**
+ * "claude-opus-5-5@low" = אותו מודל במאמץ low. בלי @ - medium, כמו runAgentTurn. התווית (כולל ה-@) היא מה שמופיע בטבלה, והמחיר
+ * נקבע לפי המודל בלבד. כך משווים מאמץ מול מאמץ על אותו מודל, או מודל מול מודל, באותה ריצה (1.12.2026: p90 של
+ * גבריאלה נקבע לפי טוקני הפלט, ו-effort הוא המקום שבו מקצרים אותם).
+ */
+const EFFORTS = ["low", "medium", "high"] as const;
+type Effort = typeof EFFORTS[number];
+function parseVariant(label: string): { model: string; effort: Effort } {
+  const [model, effort = "medium"] = label.split("@");
+  if (!(EFFORTS as readonly string[]).includes(effort)) {
+    console.error(`מאמץ לא מוכר: ${effort} (low, medium או high)`);
+    Deno.exit(2);
+  }
+  return { model, effort: effort as Effort };
+}
 const MAX_ITER = 3;
 
 // מחירים לחישוב העלות - אותם של ai_model_prices (דולר למיליון)
@@ -62,7 +79,7 @@ const CASES: Array<{ text: string; expect: string[] }> = [
 
 type Row = {
   model: string; case: number; tools: string[]; ok: boolean; firstOk: boolean;
-  error?: string; usd: number; ms: number; calls: number; stop?: string; text?: string;
+  error?: string; usd: number; ms: number; calls: number; stop?: string; text?: string; outTokens: number;
 };
 
 function costOf(model: string, u: Record<string, number | undefined> & { cache_creation?: Record<string, number> }) {
@@ -73,19 +90,20 @@ function costOf(model: string, u: Record<string, number | undefined> & { cache_c
     (w - w1) * p.w5 + w1 * p.w1 + (u.output_tokens ?? 0) * p.out) / 1e6;
 }
 
-async function runCase(client: Anthropic, model: string, idx: number): Promise<Row> {
+async function runCase(client: Anthropic, label: string, idx: number): Promise<Row> {
+  const { model, effort } = parseVariant(label);
   const c = CASES[idx];
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: c.text }];
   const rolling = new RollingMarks();
-  const row: Row = { model, case: idx, tools: [], ok: true, firstOk: false, usd: 0, ms: 0, calls: 0 };
+  const row: Row = { model: label, case: idx, tools: [], ok: true, firstOk: false, usd: 0, ms: 0, calls: 0, outTokens: 0 };
   const t0 = performance.now();
   try {
     for (let i = 0; i < MAX_ITER; i++) {
-      // אותם פרמטרים כמו runAgentTurn: effort medium, ‏max_tokens 4096, ‏ttl של שעה
+      // אותם פרמטרים כמו runAgentTurn: effort (medium כברירת מחדל), ‏max_tokens 4096, ‏ttl של שעה
       const res = await client.messages.create({
         model,
         max_tokens: 4096,
-        output_config: { effort: "medium" },
+        output_config: { effort },
         system: [
           { type: "text", text: system, cache_control: { type: "ephemeral", ttl: "1h" } },
           { type: "text", text: "סביבת בדיקה: הסוכן/ת בדיקה, משרד בדיקה, עפולה. תוצאות הכלים מדומות." },
@@ -95,6 +113,7 @@ async function runCase(client: Anthropic, model: string, idx: number): Promise<R
       } as unknown as Anthropic.MessageCreateParamsNonStreaming);
       row.calls++;
       row.usd += costOf(model, res.usage as never);
+      row.outTokens += res.usage.output_tokens ?? 0;
       row.stop = res.stop_reason ?? undefined;
       const uses = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
       if (i === 0) {
@@ -147,13 +166,13 @@ for (const model of MODELS) {
   }
 }
 
-const lines = ["", "| מודל | הצליחו | בחירה ראשונה תקינה | עלות (בלי הראשונה) | עלות ממוצעת לבקשה | זמן ממוצע |", "| --- | --- | --- | --- | --- | --- |"];
+const lines = ["", "| מודל | הצליחו | בחירה ראשונה תקינה | עלות (בלי הראשונה) | עלות ממוצעת לבקשה | זמן ממוצע | טוקני פלט לבקשה |", "| --- | --- | --- | --- | --- | --- | --- |"];
 for (const model of MODELS) {
   const rs = rows.filter((r) => r.model === model);
   const warm = rs.slice(1);
   const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
   lines.push(`| ${model} | ${rs.filter((r) => r.ok).length}/${rs.length} | ${rs.filter((r) => r.firstOk).length}/${rs.length} | ` +
-    `$${warm.reduce((a, r) => a + r.usd, 0).toFixed(3)} | $${avg(warm.map((r) => r.usd)).toFixed(4)} | ${(avg(rs.map((r) => r.ms)) / 1000).toFixed(1)} ש' |`);
+    `$${warm.reduce((a, r) => a + r.usd, 0).toFixed(3)} | $${avg(warm.map((r) => r.usd)).toFixed(4)} | ${(avg(rs.map((r) => r.ms)) / 1000).toFixed(1)} ש' | ${Math.round(avg(rs.map((r) => r.outTokens)))} |`);
 }
 const diff = CASES.map((_, i) => {
   const per = MODELS.map((m) => rows.find((r) => r.model === m && r.case === i));
