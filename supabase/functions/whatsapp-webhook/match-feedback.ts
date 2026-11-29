@@ -5,10 +5,13 @@
 // הסיכום, כי הכותרת לבדה ("👍 רלוונטי") אינה אומרת על איזו התאמה עונים.
 //
 //   mfb:r:<alert>         רלוונטי
-//   mfb:n:<alert>         לא רלוונטי
+//   mfb:n:<alert>         לא רלוונטי -> רשימת סיבה (הודעה אחת, לא סיכום נוסף)
+//   mfb:b|a|z|o:<alert>   הסיבה: תקציב / אזור / זמן / אחר
 //   mfb:p:<alert>         בחירת התאמה מהרשימה -> שני הכפתורים עליה
 //   mfb:l:<notification>  סיכום עם כמה התאמות -> רשימה לבחירה
 //
+// הסיכום עצמו נשאר הודעה אחת. ארבע הסיבות לא נכנסות לשלושה כפתורי תשובה,
+// ולכן הן רשימה אחת אחרי הלחיצה, לא הודעה לכל התאמה.
 // אילו התאמות סיכום כיסה - notifications.match_alert_ids, שהסיכום כותב בעצמו.
 // הקובץ מיובא גם מ-notification-push, ולכן מה שהוא מייבא הוא טיפוסים או
 // photo-target.ts (בלי תלויות). ‏docs/client-matching.md, "משוב מהוואטסאפ".
@@ -22,15 +25,42 @@ export const MF_NOT_RELEVANT = "👎 לא רלוונטי";
 export const MF_MARK = "✅ סימון התאמות";
 export const MF_LIST_BUTTON = "בחירת התאמה";
 export const MF_LIST_SECTION = "התאמות מהסיכום";
+export const MF_REASON_BUTTON = "בחירת סיבה";
+export const MF_REASON_SECTION = "למה לא מתאים";
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const UUID_RE = new RegExp(`^${UUID}$`, "i");
-const BUTTON_RE = new RegExp(`^mfb:(r|n|p|l):(${UUID})$`, "i");
-const ACTIONS = { r: "relevant", n: "not_relevant", p: "pick", l: "list" } as const;
+const BUTTON_RE = new RegExp(`^mfb:(r|n|p|l|b|a|z|o):(${UUID})$`, "i");
+const ACTIONS = {
+  r: "relevant",
+  n: "not_relevant",
+  p: "pick",
+  l: "list",
+  b: "budget",
+  a: "area",
+  z: "timing",
+  o: "other",
+} as const;
+
+export const REASON_LABEL = {
+  budget: "תקציב",
+  area: "אזור",
+  timing: "זמן",
+  other: "אחר",
+} as const;
+
+const REASON_CODE = { budget: "b", area: "a", timing: "z", other: "o" } as const;
+
+export type MatchReason = keyof typeof REASON_LABEL;
 
 const IN_CRM = "ב-CRM, בהתראות ההתאמה";
 const GONE = "ההתאמה הזו כבר לא קיימת אצלך (הלקוח/ה או הנכס נסגרו או נמחקו).";
 const FAILED = `לא הצלחתי לשמור את הסימון. אפשר לסמן את ההתאמה ${IN_CRM}.`;
+const REASON_FAILED = "הסימון נשמר, אבל לא הצלחתי לשמור את הסיבה. אפשר ללחוץ שוב על הסיבה.";
+
+export function isMatchReason(action: string): action is MatchReason {
+  return action === "budget" || action === "area" || action === "timing" || action === "other";
+}
 
 export type MatchRow = {
   alert_id: string;
@@ -122,6 +152,66 @@ export function feedbackDoneText(
     : `הורדתי את "${what}" מההתאמות של ${who}. הוא לא יופיע שוב בסיכומים.`;
 }
 
+/** בלי כתובת ובלי טלפון בגוף. כותרת ריקה נופלת למילת ברירת המחדל. */
+function visible(raw: string | null, max: number, empty: string): string {
+  const cleaned = String(raw || "")
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/\bwa\.me\/\S+/gi, "")
+    .replace(/\+972[-\s]?\d[\d\s-]{6,}/g, "")
+    .replace(/\b0\d{1,2}[-\s]?\d{7}\b/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return empty;
+  return clipTitle(cleaned, max);
+}
+
+/**
+ * כמה הודעות וואטסאפ יוצאות על סיכום אחד שנשלח.
+ * תמיד אחת, גם כשיש שמונה התאמות: הכפתורים יושבים על אותה הודעה.
+ * שאלת הסיבה אינה נספרת כאן. היא יוצאת רק אחרי לחיצה.
+ */
+export function digestOutboundCount(
+  matchCount: number,
+  buttonsOn = true,
+): { messages: number; replyButtons: number } {
+  const n = Math.max(0, Math.floor(Number(matchCount) || 0));
+  if (!buttonsOn || n === 0) return { messages: 1, replyButtons: 0 };
+  return { messages: 1, replyButtons: (n === 1 ? 2 : 1) + 1 };
+}
+
+/** רשימה אחת אחרי "לא רלוונטי". ארבע סיבות, בלי הודעה נוספת. */
+export function reasonPrompt(
+  alertId: string,
+  row: { client_name: string | null; property_title: string | null },
+): MatchFeedbackOut | null {
+  if (!UUID_RE.test(alertId)) return null;
+  const id = alertId.toLowerCase();
+  const who = visible(row.client_name, 40, "הלקוח/ה");
+  const what = visible(row.property_title, 80, "הנכס");
+  const body = `הורדתי את "${what}" מההתאמות של ${who}. למה הוא לא מתאים?`;
+  return {
+    outbox: [{
+      kind: "list",
+      body: Array.from(body).length <= 1024 ? body : Array.from(body).slice(0, 1024).join(""),
+      button: MF_REASON_BUTTON,
+      section: MF_REASON_SECTION,
+      rows: (Object.keys(REASON_LABEL) as MatchReason[]).map((reason) => ({
+        id: `mfb:${REASON_CODE[reason]}:${id}`,
+        title: REASON_LABEL[reason],
+      })),
+    }],
+  };
+}
+
+export function reasonDoneText(
+  reason: MatchReason,
+  row: { client_name: string | null; property_title: string | null },
+): string {
+  const who = visible(row.client_name, 40, "הלקוח/ה");
+  const what = visible(row.property_title, 80, "הנכס");
+  return `שמרתי: ${REASON_LABEL[reason]}. "${what}" לא יופיע שוב בהתאמות של ${who}.`;
+}
+
 async function rpcRows<T>(supabase: SupabaseClient, fn: string, args: Record<string, unknown>): Promise<T[] | null> {
   const { data, error } = await supabase.rpc(fn, args);
   if (error) {
@@ -141,11 +231,27 @@ export async function matchFeedbackReply(
   if (!parsed) return null;
 
   if (parsed.action === "relevant" || parsed.action === "not_relevant") {
+    // שלושה ארגומנטים: החתימה הישנה. הסיבה נשמרת בלחיצה הבאה, ולא נמחקת כאן.
     const rows = await rpcRows<{ client_name: string | null; property_title: string | null }>(
       supabase, "match_feedback_set", { p_agent: agentId, p_alert: parsed.id, p_feedback: parsed.action },
     );
     if (rows == null) return { text: FAILED };
-    return { text: rows.length ? feedbackDoneText(parsed.action, rows[0]) : GONE };
+    if (!rows.length) return { text: GONE };
+    if (parsed.action === "relevant") return { text: feedbackDoneText("relevant", rows[0]) };
+    return reasonPrompt(parsed.id, rows[0]) || { text: FAILED };
+  }
+
+  if (isMatchReason(parsed.action)) {
+    const rows = await rpcRows<{ client_name: string | null; property_title: string | null }>(
+      supabase, "match_feedback_set", {
+        p_agent: agentId,
+        p_alert: parsed.id,
+        p_feedback: "not_relevant",
+        p_reason: parsed.action,
+      },
+    );
+    if (rows == null) return { text: REASON_FAILED };
+    return { text: rows.length ? reasonDoneText(parsed.action, rows[0]) : GONE };
   }
 
   if (parsed.action === "pick") {
