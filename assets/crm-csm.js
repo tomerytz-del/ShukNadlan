@@ -431,6 +431,7 @@ function csmCardHtml(r){
         <button type="button" class="btn btn-gold csm-card-main" data-csm-session="${escapeHtml(r.agent_id)}">${r.sessions ? 'פגישה נוספת' : 'פגישת הצלחה ראשונה'}</button>
         ${r.phone ? `${csmCallMenu(r)}
         <a class="btn btn-icon btn-wa" href="https://wa.me/${escapeHtml(csmWaDigits(r.phone))}" target="_blank" rel="noopener noreferrer" aria-label="וואטסאפ ל${who} (נפתח בלשונית חדשה)" title="וואטסאפ">${CSM_WA_SVG}</a>` : ''}
+        <button type="button" class="btn btn-icon btn-ghost" data-csm-agent-edit="${escapeHtml(r.agent_id)}" aria-label="עריכת פרטים והערות של ${who}" title="עריכת פרטים והערות">✏️</button>
         ${csmCtx().isStaff ? `<button type="button" class="btn btn-icon btn-ghost" data-csm-ev-new="${escapeHtml(r.agent_id)}" aria-label="קביעת פגישה עם ${who}" title="קביעת פגישה">📅</button>` : ''}
         ${csmCtx().isStaff && csmCallCounts[r.agent_id] ? `<button type="button" class="btn btn-ghost" data-csm-agent-calls="${escapeHtml(r.agent_id)}" aria-label="ההקלטות של ${who}">🎙 הקלטות של ${who} (${csmCallCounts[r.agent_id]})</button>` : ''}
       </div>
@@ -448,6 +449,7 @@ function csmContactHtml(r){
       <select data-csm-stage="${escapeHtml(r.agent_id)}">${opts}</select>
     </label>
     ${r.phone ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(csmPricingWa(r))}" target="_blank" rel="noopener noreferrer" aria-label="שליחת דף המסלולים ל${escapeHtml(r.display_name || 'סוכן/ת')} בוואטסאפ (נפתח בלשונית חדשה)">💬 שליחת המסלולים</a>` : '<div class="csm-card-meta">אין טלפון בכרטיס</div>'}
+    <button type="button" class="btn btn-ghost btn-sm" data-csm-agent-edit="${escapeHtml(r.agent_id)}">✏️ עריכת פרטים והערות</button>
     <dl>
       ${r.phone ? `<dt>טלפון</dt><dd><a href="tel:${escapeHtml(r.phone)}" dir="ltr">${escapeHtml(r.phone)}</a></dd>` : ''}
       ${r.email ? `<dt>מייל</dt><dd><a href="mailto:${escapeHtml(r.email)}" dir="ltr">${escapeHtml(r.email)}</a></dd>` : ''}
@@ -1838,6 +1840,141 @@ async function csmSaveSettings(){
 }
 
 // ?tab= מהקישור בהתראה בוואטסאפ (csm-page.js)
+/* ---------- עריכת פרטי סוכן/ת והערות ----------
+   שם, טלפון ומייל - csm_agent_update (agency_members אינה פתוחה לכתיבה לצוות).
+   מייל הקשר אינו מייל הכניסה: החשבון (auth.users) לא משתנה. הערות - csm_agent_notes,
+   נכתבות רק ב-csm_agent_note_add. החלון נבנה בזמן ריצה, כדי שיעבוד זהה ב-csm.html וב-crm.html. */
+const CSM_AGENT_EDIT_ERR = {
+  invalid_name:'צריך שם', invalid_email:'כתובת המייל אינה תקינה', invalid_phone:'מספר הטלפון אינו תקין',
+  phone_taken:'המספר הזה כבר רשום אצל סוכן/ת אחר/ת', phone_is_staff:'המספר הזה שייך לצוות ההטמעה',
+  agent_not_found:'הסוכן/ת לא נמצא/ה', invalid_note:'ההערה ריקה או ארוכה מדי'
+};
+let csmAgentEdit = null;   // { id, notes }
+
+function csmAgentEditModal(){
+  let m = document.getElementById('csmAgentEditModal');
+  if (m) return m;
+  m = document.createElement('div');
+  m.className = 'pm-overlay';
+  m.id = 'csmAgentEditModal';
+  m.setAttribute('role', 'dialog');
+  m.setAttribute('aria-modal', 'true');
+  m.setAttribute('aria-labelledby', 'csmAgentEditTitle');
+  m.style.display = 'none';
+  m.addEventListener('click', csmAgentEditClick);
+  document.body.appendChild(m);
+  return m;
+}
+
+function csmAgentNotesHtml(){
+  const notes = csmAgentEdit.notes;
+  if (notes === null) return '<div class="csm-hint">טוען הערות...</div>';
+  if (!notes.length) return '<div class="csm-hint">אין עדיין הערות.</div>';
+  return notes.map(n => `<div class="csm-note">
+      <div class="csm-card-meta">${escapeHtml(n.author_name || '')} · ${escapeHtml(new Date(n.created_at).toLocaleString('he-IL', { day:'numeric', month:'numeric', year:'2-digit', hour:'2-digit', minute:'2-digit' }))}
+        <button type="button" class="btn btn-ghost btn-sm" data-csm-note-del="${escapeHtml(n.id)}" aria-label="מחיקת ההערה">🗑</button></div>
+      <p>${escapeHtml(n.body).replace(/\n/g, '<br>')}</p>
+    </div>`).join('');
+}
+
+function csmPaintAgentEdit(){
+  const r = csmRows.find(x => x.agent_id === csmAgentEdit.id) || {};
+  const m = csmAgentEditModal();
+  m.innerHTML = `<div class="pm-card csm-session-card">
+    <div class="pm-title" id="csmAgentEditTitle">עריכת פרטים - ${escapeHtml(r.display_name || 'סוכן/ת')}</div>
+    <div class="field"><label for="csmAeName">שם</label>
+      <input id="csmAeName" type="text" maxlength="120" value="${escapeHtml(r.display_name || '')}"></div>
+    <div class="field"><label for="csmAePhone">טלפון</label>
+      <input id="csmAePhone" type="tel" dir="ltr" maxlength="30" value="${escapeHtml(r.phone || '')}"></div>
+    <div class="field"><label for="csmAeEmail">מייל</label>
+      <input id="csmAeEmail" type="email" dir="ltr" maxlength="200" value="${escapeHtml(r.email || '')}">
+      <div class="csm-hint">זה מייל הקשר בכרטיס. המייל שאיתו הסוכן/ת נכנס/ת למערכת לא משתנה.</div></div>
+    <div class="pm-actions">
+      <button type="button" class="btn btn-gold" data-csm-ae-save>שמירת הפרטים</button>
+    </div>
+    <div class="csm-part"><h3>הערות</h3>
+      <div class="field"><label for="csmAeNote">הערה חדשה</label>
+        <textarea id="csmAeNote" rows="3" maxlength="2000"></textarea></div>
+      <button type="button" class="btn btn-ghost btn-sm" data-csm-ae-note>הוספת הערה</button>
+      <div id="csmAeNotes">${csmAgentNotesHtml()}</div>
+    </div>
+    <div class="pm-actions"><button type="button" class="btn btn-ghost" data-csm-ae-close>סגירה</button></div>
+  </div>`;
+}
+
+async function csmLoadAgentNotes(){
+  const id = csmAgentEdit && csmAgentEdit.id;
+  const { data, error } = await sb.from('csm_agent_notes')
+    .select('id,body,author_name,created_at').eq('agent_id', id).order('created_at', { ascending:false }).limit(100);
+  if (!csmAgentEdit || csmAgentEdit.id !== id) return;
+  if (error) showToast('ההערות לא נטענו: ' + heErr(error));
+  csmAgentEdit.notes = error ? [] : (data || []);
+  const box = document.getElementById('csmAeNotes');
+  if (box) box.innerHTML = csmAgentNotesHtml();
+}
+
+function csmOpenAgentEdit(agentId){
+  if (!csmRows.some(r => r.agent_id === agentId)) return;
+  csmAgentEdit = { id: agentId, notes: null };
+  csmPaintAgentEdit();
+  const m = csmAgentEditModal();
+  m.style.display = 'flex';
+  m.scrollTop = 0;
+  csmLoadAgentNotes();
+}
+
+function csmCloseAgentEdit(){
+  const m = document.getElementById('csmAgentEditModal');
+  if (m) m.style.display = 'none';
+  csmAgentEdit = null;
+}
+
+async function csmSaveAgentEdit(btn){
+  const v = id => (document.getElementById(id) || {}).value || '';
+  btn.disabled = true;
+  const { data, error } = await sb.rpc('csm_agent_update', {
+    p_agent_id: csmAgentEdit.id, p_name: v('csmAeName'), p_phone: v('csmAePhone'), p_email: v('csmAeEmail') });
+  btn.disabled = false;
+  if (error || (data && data.error)){
+    showToast('לא נשמר: ' + (data && data.error ? (CSM_AGENT_EDIT_ERR[data.error] || data.error) : heErr(error)));
+    return;
+  }
+  showToast('הפרטים נשמרו');
+  csmCloseAgentEdit();
+  loadCsm(true);
+}
+
+async function csmAddAgentNote(btn){
+  const ta = document.getElementById('csmAeNote');
+  const body = ta ? ta.value.trim() : '';
+  if (!body){ showToast('כתבו הערה קודם'); return; }
+  btn.disabled = true;
+  const { data, error } = await sb.rpc('csm_agent_note_add', { p_agent_id: csmAgentEdit.id, p_body: body });
+  btn.disabled = false;
+  if (error || (data && data.error)){
+    showToast('ההערה לא נשמרה: ' + (data && data.error ? (CSM_AGENT_EDIT_ERR[data.error] || data.error) : heErr(error)));
+    return;
+  }
+  ta.value = '';
+  csmLoadAgentNotes();
+}
+
+async function csmAgentEditClick(e){
+  if (e.target === e.currentTarget || e.target.closest('[data-csm-ae-close]')){ csmCloseAgentEdit(); return; }
+  const save = e.target.closest('[data-csm-ae-save]');
+  if (save){ csmSaveAgentEdit(save); return; }
+  const add = e.target.closest('[data-csm-ae-note]');
+  if (add){ csmAddAgentNote(add); return; }
+  const del = e.target.closest('[data-csm-note-del]');
+  if (del){
+    if (!confirm('למחוק את ההערה?')) return;
+    del.disabled = true;
+    const { error } = await sb.from('csm_agent_notes').delete().eq('id', del.dataset.csmNoteDel);
+    if (error){ del.disabled = false; showToast('לא נמחקה: ' + heErr(error)); return; }
+    csmLoadAgentNotes();
+  }
+}
+
 function csmSetTab(tab){
   if (['today','pipeline','offices','mentor','calls','agenda','notifications','settings','feedback','stories','library','staff'].includes(tab)) csmTab = tab;
 }
@@ -1855,6 +1992,8 @@ function csmSetTab(tab){
     if (e.target.closest('[data-csm-refresh]')){ loadCsm(true); return; }
     const sf = e.target.closest('[data-csm-stage-filter]');
     if (sf){ csmStage = sf.dataset.csmStageFilter; csmRender(); return; }
+    const aed = e.target.closest('[data-csm-agent-edit]');
+    if (aed){ csmOpenAgentEdit(aed.dataset.csmAgentEdit); return; }
     const ses = e.target.closest('[data-csm-session]');
     if (ses){ csmOpenSession(ses.dataset.csmSession); return; }
     const mq = e.target.closest('[data-csm-mq]');
@@ -2228,6 +2367,8 @@ function csmSetTab(tab){
     try { await navigator.clipboard.writeText(copy.dataset.csmCopy); showToast('הועתק'); }
     catch (_){ showToast('ההעתקה נחסמה בדפדפן. אפשר לסמן את הטקסט ולהעתיק ידנית'); }
   });
+
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && csmAgentEdit) csmCloseAgentEdit(); });
 
   const modal = document.getElementById('csmSessionModal');
   if (modal){
