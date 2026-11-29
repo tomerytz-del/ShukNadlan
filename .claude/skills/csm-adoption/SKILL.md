@@ -94,12 +94,13 @@ description: אזור ההטמעה של שוק נדל״ן (/csm) - מנהלת ה
 
 ## 6ב. יומן השיחות: גם שיחה בלי הקלטה
 
-`csm_calls` מחזיקה **כל** שיחת טלפון, לא רק מוקלטת. שיחה שלא נענתה נכתבת ב-`csmLogUnanswered`
-(`twilio-voice`) עם `status = 'logged'` - מצב חמישי, בלי תמלול וניתוח, ש-`csm_calls_notify` לא מגיבה לו.
+`csm_calls` מחזיקה **כל** שיחת טלפון, לא רק מוקלטת. נכנסת נפתחת **עם הגעתה** (`csmIncoming`, `call_status = 'abandoned'`)
+ומתקדמת ב-`csmLeg` / `csmDial` / ההקלטה; שורה בלי הקלטה היא `status = 'logged'` - מצב חמישי, בלי תמלול וניתוח, ש-`csm_calls_notify` לא
+מגיבה לו. **לא להזיז את פתיחת השורה אחרי ה-`<Say>`**: מי שמנתק/ת בזמן ההודעה לא מייצר/ת שום אירוע אחר.
 
 - **צרכן חדש של `csm_calls` מסנן** (`status = 'done'` או `review is not null`); שורת `logged` בלי `analysis`
   תיראה לו כמו שיחה ריקה.
-- **תא קולי ממלא את השורה שכבר נרשמה** (אותו `CallSid`, ‏`audio_path is null`). מי שמחזיר ל-`csmProcessRecording`
+- **ההקלטה והתא הקולי ממלאים את השורה שכבר נפתחה** (‏`csmCallForRecording`: לפי ה-`CallSid`, ואם הוא של הרגל - לפי האם מ-Twilio; ‏`audio_path is null`). מי שמחזיר ל-`csmProcessRecording`
   את "ה-SID כבר קיים - לדלג" מאבד כל תא קולי, בשקט.
 - הכיוון והסטטוס ב-`direction` / `call_status`, נכתבים ב-`twilio-voice` בלבד; הכותרת "שיחה יוצאת ל-" היא גיבוי
   לשורות ישנות. סטטוס חדש - גם באילוץ, גם ב-`CSM_CALL_OUTCOME` וב-`csmCallMissed` ב-`crm-csm.js`.

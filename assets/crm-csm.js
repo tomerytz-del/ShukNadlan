@@ -633,7 +633,9 @@ const CSM_CALL_FILTERS = [['all', 'הכל'], ['inbound', 'נכנסות'], ['outb
 let csmCallSearch = '', csmCallSearchT = null;        // חיפוש חופשי בשורות שנטענו: כותרת, שם, טלפון, סיכום
 let csmCallFrom = '', csmCallTo = '';   // טווח תאריכים (YYYY-MM-DD) - מסונן במסד, לא רק ב-300 האחרונות
 let csmStaffNames = null;      // staff_id -> שם, לעמודת "בצוות" בפיקוח (csm_staff_list - מנהל/ת הפלטפורמה בלבד)
-const CSM_CALL_OUTCOME = { answered:['נענתה', 'seen'], no_answer:['לא נענתה', 'miss'], busy:['תפוס', 'miss'], failed:['השיחה נכשלה', 'miss'], voicemail:['תא קולי', 'rec'] };
+// abandoned: השורה נפתחת עם הגעת השיחה, ומי שנשאר/ה כך ניתק/ה בזמן ההודעה "השיחה מוקלטת" (twilio-voice, csmIncoming)
+const CSM_CALL_OUTCOME = { answered:['נענתה', 'seen'], no_answer:['לא נענתה', 'miss'], busy:['תפוס', 'miss'], failed:['השיחה נכשלה', 'miss'],
+  voicemail:['תא קולי', 'rec'], abandoned:['ניתק/ה לפני החיבור', 'miss'], ringing:['מצלצלת', ''] };
 
 function csmCallDirection(c){
   if (!c || c.source !== 'phone') return '';
@@ -643,7 +645,7 @@ function csmCallOutcome(c){
   if (!c || c.source !== 'phone') return '';
   return c.call_status || (c.voicemail ? 'voicemail' : 'answered');
 }
-const csmCallMissed = c => ['no_answer', 'busy', 'failed', 'voicemail'].includes(csmCallOutcome(c));
+const csmCallMissed = c => ['no_answer', 'busy', 'failed', 'voicemail', 'abandoned'].includes(csmCallOutcome(c));
 // ממתינה לחזרה: נכנסת שלא נענתה (גם עם תא קולי) ועוד לא סומן "חזרתי". ביוצאת אין למי לחזור
 const csmCallMissedIn = c => csmCallDirection(c) === 'inbound' && csmCallMissed(c);
 const csmCallAwaiting = c => csmCallMissedIn(c) && !c.returned_at;
@@ -899,7 +901,7 @@ function csmCallDetailHtml(c){
   const body = csmCallTabBody(c, tab);
   return `<div class="csm-call-detail">
     ${facts}
-    ${logged ? '<p class="csm-hint">השיחה לא נענתה, ולכן אין הקלטה, תמלול או סיכום.</p>' : csmAudioHtml(c)}
+    ${logged ? `<p class="csm-hint">${csmCallOutcome(c) === 'abandoned' ? 'המתקשר/ת ניתק/ה בזמן ההודעה "השיחה מוקלטת", לפני שהשיחה הגיעה אלייך' : csmCallOutcome(c) === 'answered' || csmCallOutcome(c) === 'ringing' ? 'ההקלטה עוד לא הגיעה' : 'השיחה לא נענתה'}, ולכן אין הקלטה, תמלול או סיכום.</p>` : csmAudioHtml(c)}
     ${tabBar}
     <div class="csm-tab-body" role="tabpanel">${body}</div>
     <div class="csm-call-actions csm-sticky">

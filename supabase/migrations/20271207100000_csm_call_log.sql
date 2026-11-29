@@ -33,7 +33,7 @@ do $$ begin
   end if;
   if not exists (select 1 from pg_constraint where conname = 'csm_calls_call_status_check') then
     alter table public.csm_calls add constraint csm_calls_call_status_check
-      check (call_status is null or call_status in ('answered', 'no_answer', 'busy', 'voicemail', 'failed'));
+      check (call_status is null or call_status in ('answered', 'no_answer', 'busy', 'voicemail', 'failed', 'ringing', 'abandoned'));
   end if;
   if exists (select 1 from pg_constraint where conname = 'csm_calls_status_check'
               and pg_get_constraintdef(oid) not like '%logged%') then
@@ -48,7 +48,7 @@ end $$;
 comment on column public.csm_calls.direction is
   'שיחת טלפון: inbound / outbound. null = הקלטה שהועלתה או הגיעה מוואטסאפ';
 comment on column public.csm_calls.call_status is
-  'מה קרה בשיחת הטלפון: answered / no_answer / busy / voicemail / failed. null = לא שיחת טלפון';
+  'מה קרה בשיחת הטלפון: answered / no_answer / busy / voicemail / failed; בנכנסת גם abandoned (נפתחה וטרם הגיעה ל-<Dial> - מי שנשאר/ה כך ניתק/ה בזמן ההודעה) ו-ringing (מצלצלת). null = לא שיחת טלפון';
 
 -- ---------------------------------------------------------------------------
 -- 2. מילוי לאחור: שיחות הטלפון שכבר נרשמו (לכולן יש הקלטה, כלומר נענו או תא קולי)

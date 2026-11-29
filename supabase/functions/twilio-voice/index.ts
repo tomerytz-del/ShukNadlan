@@ -1614,21 +1614,30 @@ async function csmIncoming(p: URLSearchParams, line: CsmLine): Promise<Response>
   if (!target) {
     console.error("csm line without target", line.id);
     // גם שיחה שלא היה לאן לנתב נרשמת ביומן, כדי שיהיה למי לחזור
-    EdgeRuntime.waitUntil(csmCounterparty(from, "", "").then(({ agent, prospect, who }) => csmLogUnanswered({
-      staffId: line.staff_id, lineId: line.id, callSid: p.get("CallSid") || "", direction: "inbound", dialStatus: "no-answer", from,
+    EdgeRuntime.waitUntil(csmCounterparty(from, "", "").then(({ agent, prospect, who }) => csmLogCall({
+      staffId: line.staff_id, lineId: line.id, callSid: p.get("CallSid") || "", direction: "inbound", callStatus: "no_answer", from,
       agentId: agent?.id ?? null, prospectId: prospect?.id ?? null, title: "שיחה שלא נענתה מ-" + (who || "מספר חסוי"),
     })).catch((err) => console.error("csm log failed", err)));
     return xml(`<Say ${VOICE}>${escXml(MSG_MISSED)}</Say><Hangup/>`);
   }
+  // השורה ביומן נפתחת עם הגעת השיחה, במצב abandoned: מתקשר/ת שמנתק/ת בזמן ההודעה "השיחה מוקלטת"
+  // לא מגיע/ה ל-<Dial>, ואין אחריו שום אירוע. ה-<Dial> מעביר אותה ל-ringing (csmLeg), וממנו
+  // לנענתה (csmLeg) או לא נענתה (csmDial); ההקלטה ממלאת את אותה שורה (csmProcessRecording).
+  EdgeRuntime.waitUntil(csmCounterparty(from, "", "").then(({ agent, prospect, who }) => csmLogCall({
+    staffId: line.staff_id, lineId: line.id, callSid: p.get("CallSid") || "", direction: "inbound", callStatus: "abandoned", from,
+    agentId: agent?.id ?? null, prospectId: prospect?.id ?? null, title: (agent ? "שיחה עם " : "שיחה מ-") + (who || "מספר חסוי"),
+  })).catch((err) => console.error("csm log failed", err)));
   // אותו כלל caller ID של הסוכנים (dialXml): מתקשר/ת מחו"ל או חסוי/ה - המספר שלנו
   const callerId = from.startsWith("+972") ? from : to;
   const action = escXml(csmCb("csm-dial", line.id, from));
   const recCb = escXml(csmCb("csm-recording", line.id, from));
+  const legCb = escXml(`${PUBLIC_BASE}?event=csm-leg`);
   return xml(
     `<Say ${VOICE}>${escXml(MSG_RECORDED)}</Say>` +
       `<Dial callerId="${escXml(callerId)}" timeout="${DIAL_TIMEOUT_SEC}" answerOnBridge="true" ` +
       `record="record-from-answer-dual" recordingStatusCallback="${recCb}" recordingStatusCallbackEvent="completed" ` +
-      `action="${action}" method="POST"><Number>${escXml(target)}</Number></Dial>`,
+      `action="${action}" method="POST"><Number statusCallback="${legCb}" statusCallbackEvent="initiated answered" ` +
+      `statusCallbackMethod="POST">${escXml(target)}</Number></Dial>`,
   );
 }
 
@@ -1638,21 +1647,44 @@ function csmCallStatus(dialStatus: string): "busy" | "failed" | "no_answer" {
 }
 
 /**
- * שיחה שלא נענתה (נכנסת או יוצאת) נרשמת ביומן השיחות בלי הקלטה: status = 'logged',
- * שאין בו מה לתמלל ושאינו כותב התראה. ‏unique על twilio_call_sid עוצר משלוח חוזר.
+ * שורה ביומן השיחות בלי הקלטה (status = 'logged': אין מה לתמלל, ואינה כותבת התראה).
+ * נכנסת נפתחת כבר עם הגעתה (csmIncoming), ולכן כאן קודם מעדכנים את השורה של ה-CallSid
+ * (כל עוד אין לה הקלטה) ורק אם אין כזו - יוצרים. ‏unique על twilio_call_sid עוצר כפילות.
  */
-async function csmLogUnanswered(r: {
-  staffId: string; lineId: string; callSid: string; direction: "inbound" | "outbound"; dialStatus: string;
+async function csmLogCall(r: {
+  staffId: string; lineId: string; callSid: string; direction: "inbound" | "outbound"; callStatus: string;
   from: string; agentId: string | null; prospectId: string | null; title: string;
-}): Promise<string | null> {
-  if (!r.callSid) return null;
-  const { data, error } = await supabase.from("csm_calls").insert({
+}): Promise<void> {
+  if (!r.callSid) return;
+  const title = r.title.slice(0, 200);
+  const { data: hit } = await supabase.from("csm_calls").update({ call_status: r.callStatus, title })
+    .eq("twilio_call_sid", r.callSid).is("audio_path", null).select("id");
+  if (hit?.length) return;
+  const { error } = await supabase.from("csm_calls").insert({
     staff_id: r.staffId, agent_id: r.agentId, prospect_id: r.agentId ? null : r.prospectId, source: "phone",
-    status: "logged", direction: r.direction, call_status: csmCallStatus(r.dialStatus), title: r.title.slice(0, 200),
+    status: "logged", direction: r.direction, call_status: r.callStatus, title,
     twilio_call_sid: r.callSid, from_number: r.from || null, line_id: r.lineId,
-  }).select("id").maybeSingle();
+  });
   if (error) console.warn("csm call log skipped", error.message);
-  return (data?.id as string | undefined) ?? null;
+}
+
+/**
+ * הרגל אליה ב-<Dial> של שיחה נכנסת (statusCallback של <Number>): initiated - ההודעה נגמרה והחיוג
+ * התחיל (לא abandoned); answered - ענתה. השורה לפי ParentCallSid, ורק קדימה: לא דורסים מצב
+ * סופי שכבר נכתב (csmDial או ההקלטה).
+ */
+function csmLeg(p: URLSearchParams): Response {
+  const sid = p.get("ParentCallSid") || "";
+  const st = p.get("CallStatus") || "";
+  const next = st === "in-progress" || st === "answered" ? "answered" : st === "initiated" || st === "ringing" ? "ringing" : "";
+  if (sid && next) {
+    EdgeRuntime.waitUntil((async () => {
+      const { error } = await supabase.from("csm_calls").update({ call_status: next })
+        .eq("twilio_call_sid", sid).in("call_status", next === "answered" ? ["abandoned", "ringing"] : ["abandoned"]);
+      if (error) console.warn("csm leg update skipped", error.message);
+    })());
+  }
+  return json({ ok: true });
 }
 
 async function csmDial(p: URLSearchParams, q: URLSearchParams): Promise<Response> {
@@ -1667,9 +1699,9 @@ async function csmDial(p: URLSearchParams, q: URLSearchParams): Promise<Response
       csmCounterparty(from, "", ""),
     ]);
     if (!line) return;
-    // השורה ביומן השיחות; תא קולי שיגיע אחריה ממלא אותה (csmProcessRecording)
-    await csmLogUnanswered({
-      staffId: line.staff_id, lineId, callSid: p.get("CallSid") || "", direction: "inbound", dialStatus, from,
+    // השורה ביומן השיחות (נפתחה ב-csmIncoming); תא קולי שיגיע אחריה ממלא אותה (csmProcessRecording)
+    await csmLogCall({
+      staffId: line.staff_id, lineId, callSid: p.get("CallSid") || "", direction: "inbound", callStatus: csmCallStatus(dialStatus), from,
       agentId: agent?.id ?? null, prospectId: prospect?.id ?? null,
       title: "שיחה שלא נענתה מ-" + (who || "מספר חסוי"),
     });
@@ -1722,8 +1754,8 @@ async function csmProcessRecording(r: {
     return;
   }
   // משלוח חוזר של Twilio - אותו SID כבר נקלט
-  // שורה בלי הקלטה היא שיחה שלא נענתה שנרשמה ביומן (csmLogUnanswered): התא הקולי ממלא אותה
-  const { data: seen } = await supabase.from("csm_calls").select("id, audio_path").eq("twilio_call_sid", r.callSid).maybeSingle();
+  // שורה בלי הקלטה נפתחה עם הגעת השיחה או כשלא נענתה (csmLogCall): ההקלטה או התא הקולי ממלאים אותה
+  const seen = await csmCallForRecording(r.callSid);
   if (seen?.audio_path) return;
 
   const audioRes = await fetch(`${r.recordingUrl}.mp3`, { headers: { Authorization: twilioAuth() } });
@@ -1750,8 +1782,10 @@ async function csmProcessRecording(r: {
   let call: { id: string } | null = null;
   let error: { message: string } | null = null;
   if (seen) {
+    // ה-SID של השורה נשאר של השיחה-האם (אליו csmLeg ו-csmDial כותבים), גם כשההקלטה נשאה את הרגל
+    const { twilio_call_sid: _sid, ...fill } = row;
     ({ data: call, error } = await supabase.from("csm_calls")
-      .update({ ...row, ...log, status: "pending" }).eq("id", seen.id).is("audio_path", null).select("id").maybeSingle());
+      .update({ ...fill, ...log, status: "pending" }).eq("id", seen.id).is("audio_path", null).select("id").maybeSingle());
   } else {
     ({ data: call, error } = await supabase.from("csm_calls").insert({ ...row, ...log }).select("id").maybeSingle());
     // הפונקציה עלתה לפני המיגרציה של יומן השיחות: ההקלטה נשמרת בלי העמודות החדשות ולא אובדת
@@ -1769,6 +1803,22 @@ async function csmProcessRecording(r: {
   // התמלול והניתוח; בסופם csm_calls_notify כותבת את ההתראה עם הסיכום
   // ואז המנטור עובר על השיחה (התנגדויות, שאלות, תסריט). כשל כאן אינו משנה את השיחה
   await processAndReviewCsmCall(supabase, call.id as string);
+}
+
+/**
+ * השורה של ההקלטה ביומן. הקלטה של <Dial> עשויה לשאת את ה-SID של הרגל אליה ולא של השיחה-האם,
+ * שתחתיו נפתחה השורה (csmIncoming) - אז שואלים את Twilio מי האם, כמו findCallForRecording.
+ * בלי זה השיחה הייתה נרשמת פעמיים: שורת "נענתה" בלי הקלטה, ושורה נוספת עם ההקלטה.
+ */
+async function csmCallForRecording(callSid: string): Promise<{ id: string; audio_path: string | null } | null> {
+  const bySid = (sid: string) => supabase.from("csm_calls").select("id, audio_path").eq("twilio_call_sid", sid).maybeSingle()
+    .then(({ data }) => data as { id: string; audio_path: string | null } | null);
+  const direct = await bySid(callSid);
+  if (direct) return direct;
+  const res = await fetch(`${TW_API()}/Calls/${encodeURIComponent(callSid)}.json`, { headers: { Authorization: twilioAuth() } });
+  if (!res.ok) return null;
+  const parent = (await res.json())?.parent_call_sid;
+  return parent ? await bySid(parent) : null;
 }
 
 /** קנייה ושחרור של מספר לאשת צוות - מנהל/ת הפלטפורמה בלבד (JWT). */
@@ -1990,8 +2040,8 @@ function csmC2cDone(p: URLSearchParams, q: URLSearchParams): Response {
       csmCounterparty("", agentId, prospectId),
     ]);
     if (!line) return;
-    await csmLogUnanswered({
-      staffId: line.staff_id, lineId, callSid: p.get("CallSid") || "", direction: "outbound", dialStatus: st, from: "",
+    await csmLogCall({
+      staffId: line.staff_id, lineId, callSid: p.get("CallSid") || "", direction: "outbound", callStatus: csmCallStatus(st), from: "",
       agentId: agentId || null, prospectId: prospectId || null, title: "שיחה יוצאת ל-" + (who || "מספר שלא במערכת"),
     });
   })().catch((err) => console.error("csm c2c log failed", err)));
@@ -2083,6 +2133,8 @@ Deno.serve(async (req: Request) => {
       return xml(`<Say ${VOICE}>${escXml(MSG_VOICEMAIL_DONE)}</Say><Hangup/>`);
     case "csm-dial":
       return await csmDial(params, url.searchParams);
+    case "csm-leg":
+      return csmLeg(params);
     case "csm-recording":
       return csmRecording(params, url.searchParams);
     case "csm-c2c":
