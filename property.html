@@ -924,6 +924,14 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
      מפורש ולא ‎max-height:100%‎: על ילד רגיל האחוז נמדד מול ‎height:auto‎ של
      האב, לא חוסם כלום, והתמונה גלשה מעל רצועת התמוניות. */
   .lb-stage img{position:absolute;inset:0;width:100%;height:100%;padding:0 12px;object-fit:contain}
+  .lb-stage{overflow:hidden}
+  .lb-stage img{transform-origin:center center;touch-action:none;user-select:none;-webkit-user-drag:none;will-change:transform}
+  .lb-stage img.zoomed{cursor:grab}
+  .lb-stage img.panning{cursor:grabbing}
+  .lb-zoom{display:flex;gap:6px}
+  .lb-zoom button{min-width:38px;height:38px;padding:0 10px;border-radius:19px;background:rgba(255,255,255,.12);color:#fff;font-size:1.1rem;font-weight:700;line-height:1}
+  .lb-zoom button:hover{background:rgba(255,255,255,.24)}
+  #lbZoomReset{font-size:.78rem;min-width:52px}
   .lb-nav{
     position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;
     background:rgba(255,255,255,.14);color:#fff;display:grid;place-items:center;backdrop-filter:blur(8px);
@@ -2211,6 +2219,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <div class="lb" id="lightbox" role="dialog" aria-modal="true" aria-label="גלריית תמונות הנכס">
   <div class="lb-bar">
     <span class="lb-count" id="lbCount"></span>
+    <div class="lb-zoom" dir="ltr">
+      <button type="button" id="lbZoomOut" aria-label="הקטנה">−</button>
+      <button type="button" id="lbZoomReset" aria-label="איפוס גודל">100%</button>
+      <button type="button" id="lbZoomIn" aria-label="הגדלה">+</button>
+    </div>
     <button type="button" class="lb-close" id="lbClose" aria-label="סגירת הגלריה">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
     </button>

@@ -1144,8 +1144,83 @@ function revealVizJumpButton(){
 const lb = document.getElementById('lightbox');
 let lbIndex = 0;
 
+/* הגדלה והקטנה של התמונה בלייטבוקס: כפתורים, גלגלת, צביטה, גרירה והקשה כפולה.
+   תוכניות דירה ותמונות עם פרטים קטנים לא קריאות בלי זה. */
+const lbZ = { s:1, x:0, y:0, MAX:5 };
+const lbPtrs = new Map();
+let lbPinch = 0, lbMoved = false;
+function lbZoomApply(){
+  const img = document.getElementById('lbImage');
+  const stage = img.parentElement;
+  const maxX = stage.clientWidth * (lbZ.s - 1) / 2;
+  const maxY = stage.clientHeight * (lbZ.s - 1) / 2;
+  lbZ.x = Math.max(-maxX, Math.min(maxX, lbZ.x));
+  lbZ.y = Math.max(-maxY, Math.min(maxY, lbZ.y));
+  img.style.transform = lbZ.s === 1 ? '' : `translate(${lbZ.x}px,${lbZ.y}px) scale(${lbZ.s})`;
+  img.classList.toggle('zoomed', lbZ.s > 1);
+  document.getElementById('lbZoomReset').textContent = Math.round(lbZ.s * 100) + '%';
+  if (lbZ.s > 1.4){
+    // מעל הרזולוציה של הלייטבוקס עוברים לקובץ המקורי, כדי שהפרטים יישארו חדים
+    const raw = img.getAttribute('data-full');
+    if (raw && img.src !== raw && img.getAttribute('data-hi') !== '1'){ img.setAttribute('data-hi','1'); img.src = raw; }
+  }
+}
+function lbZoomTo(s, cx, cy){
+  const img = document.getElementById('lbImage');
+  const r = img.parentElement.getBoundingClientRect();
+  const ns = Math.max(1, Math.min(lbZ.MAX, s));
+  // שומרים את הנקודה שמתחת לאצבע/סמן במקומה
+  const px = (cx == null ? r.left + r.width/2 : cx) - (r.left + r.width/2);
+  const py = (cy == null ? r.top + r.height/2 : cy) - (r.top + r.height/2);
+  const k = ns / lbZ.s;
+  lbZ.x = px - (px - lbZ.x) * k;
+  lbZ.y = py - (py - lbZ.y) * k;
+  lbZ.s = ns;
+  if (ns === 1){ lbZ.x = 0; lbZ.y = 0; }
+  lbZoomApply();
+}
+function lbZoomReset(){ lbZ.s = 1; lbZ.x = 0; lbZ.y = 0; lbZoomApply(); }
+(function(){
+  const img = document.getElementById('lbImage');
+  document.getElementById('lbZoomIn').addEventListener('click', ()=> lbZoomTo(lbZ.s * 1.5));
+  document.getElementById('lbZoomOut').addEventListener('click', ()=> lbZoomTo(lbZ.s / 1.5));
+  document.getElementById('lbZoomReset').addEventListener('click', lbZoomReset);
+  img.addEventListener('wheel', (e)=>{ e.preventDefault(); lbZoomTo(lbZ.s * (e.deltaY < 0 ? 1.2 : 1/1.2), e.clientX, e.clientY); }, { passive:false });
+  img.addEventListener('dblclick', (e)=>{ if (lbZ.s > 1) lbZoomReset(); else lbZoomTo(2.5, e.clientX, e.clientY); });
+  img.addEventListener('pointerdown', (e)=>{
+    img.setPointerCapture(e.pointerId);
+    lbPtrs.set(e.pointerId, { x:e.clientX, y:e.clientY });
+    lbMoved = false;
+    if (lbPtrs.size === 2){ const [a,b] = [...lbPtrs.values()]; lbPinch = Math.hypot(a.x-b.x, a.y-b.y); }
+    if (lbZ.s > 1) img.classList.add('panning');
+  });
+  img.addEventListener('pointermove', (e)=>{
+    const p = lbPtrs.get(e.pointerId);
+    if (!p) return;
+    if (lbPtrs.size === 2){
+      p.x = e.clientX; p.y = e.clientY;
+      const [a,b] = [...lbPtrs.values()];
+      const d = Math.hypot(a.x-b.x, a.y-b.y);
+      if (lbPinch) lbZoomTo(lbZ.s * d / lbPinch, (a.x+b.x)/2, (a.y+b.y)/2);
+      lbPinch = d; lbMoved = true;
+      return;
+    }
+    if (lbZ.s > 1){
+      lbZ.x += e.clientX - p.x; lbZ.y += e.clientY - p.y;
+      lbMoved = true;
+      lbZoomApply();
+    }
+    p.x = e.clientX; p.y = e.clientY;
+  });
+  const up = (e)=>{ lbPtrs.delete(e.pointerId); lbPinch = 0; if (!lbPtrs.size) img.classList.remove('panning'); };
+  img.addEventListener('pointerup', up);
+  img.addEventListener('pointercancel', up);
+})();
+
 function lbRender(){
   const img = document.getElementById('lbImage');
+  lbZoomReset();
+  img.removeAttribute('data-hi');
   const raw = galleryImages[lbIndex] || '';
   let src = raw;
   if (raw && typeof ListingMedia !== 'undefined'){
@@ -1204,6 +1279,9 @@ lb.addEventListener('click', (e)=>{ if (e.target === lb || e.target.classList.co
 document.addEventListener('keydown', (e)=>{
   if (!lb.classList.contains('open')) return;
   if (e.key === 'Escape') lbClose();
+  if (e.key === '+' || e.key === '=') lbZoomTo(lbZ.s * 1.5);
+  if (e.key === '-') lbZoomTo(lbZ.s / 1.5);
+  if (e.key === '0') lbZoomReset();
   // ב-RTL החץ הימני הוא "הקודם" מבחינת סדר הקריאה
   if (e.key === 'ArrowRight') lbStep(-1);
   if (e.key === 'ArrowLeft') lbStep(1);
