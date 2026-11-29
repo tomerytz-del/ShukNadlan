@@ -193,6 +193,10 @@ description: שני הבוטים בוואטסאפ של שוק נדל״ן (גבר
 (cron יומי). קוראים כך: `select * from gabriela_turn_timing_report`. **טענה על "גבריאלה איטית" נשענת על הטבלה הזו ולא על הרגשה**, ותור מייל
 מסונן בכלים ואינו דומה לתור וואטסאפ. `docs/gabriela-turn-timing.md`.
 
+**p90 של ~12 שניות על `kind=text` (24-28.11) אינו תור טקסט איטי.** 23 תורים התחילו על תמונה והסוג נרשם `text` כי הכיתוב החליף אותו; טקסט שהתחיל על טקסט הוא p90 של 5.4 שניות. הנעילה (הודעה בזמן שתור קודם רץ) נשארת. לא מקצרים את 3 השניות של תמונה. טקסט עם תמונה ממתינה **ישנה** (יותר מ-5 שניות) חוזר ל-1.5, לא ל-4. כפתור שנענה בקוד לא נרשם, וזה לא חוסר בטבלה.
+
+**המודל לא מתחלף לבד.** `gabriela_sonnet_simple` נולד 0. דולק: Sonnet 5.5 רק לתור פשוט, והמודל שבסוד (`WHATSAPP_BOT_MODEL`) להסכם, כסף, כתיבה, תמונה, מייל ומסמך. כשל של Sonnet חוזר למודל שבסוד. לא משנים את הסוד כדי לנתב. `docs/platform-costs.md`.
+
 ## מטמון הפרומפט
 
 `SYSTEM_STATIC` נשמר במטמון. **אסור להכניס אליו דבר שמשתנה בין קריאות** -
@@ -820,6 +824,8 @@ python scripts/check_edge_types.py   # טיפוסים מול הרף; CI חוסם
 deno test --allow-read --allow-env supabase/functions/whatsapp-webhook/lookup_turn_test.ts supabase/functions/whatsapp-webhook/inbound_kind_test.ts supabase/functions/whatsapp-webhook/client_deal_test.ts supabase/functions/whatsapp-webhook/sender_context_test.ts
 node --experimental-strip-types scripts/board_listings_test.ts   # אם נגעת ב-board-listings.ts
 node --experimental-strip-types scripts/gabriela_reply_style_test.ts
+node --experimental-strip-types scripts/gabriela_turn_timing_test.ts
+node --experimental-strip-types scripts/gabriela_model_route_test.ts
 node --experimental-strip-types scripts/office_share_test.ts   # אם נגעת ב-office-share.ts או ב-office_page_link
 python scripts/check_long_dash.py
 python scripts/check_tier_gates.py   # אם נגעת בשורה ב-pricing.html

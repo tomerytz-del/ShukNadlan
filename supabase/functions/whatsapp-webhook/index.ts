@@ -159,8 +159,10 @@ import {
   MAX_LINKS_PER_MESSAGE,
 } from "./catalog-link.ts";
 import { isMeetingOptOutText } from "./meeting-optout.ts";
+import { routeFlagOn } from "./agent-model.ts";
 import {
-  buildTimingRow, kindOfMessage, newTurnTiming, recordTurnTiming, setTurnClock, takeTurnClock,
+  buildTimingRow, clearTurnClock, kindOfMessage, newTurnTiming, recordTurnTiming, setTurnClock,
+  takeTurnClock, textBurstWaitMs,
 } from "./turn-timing.ts";
 import { stopMeetingFollowups } from "./meeting-optout-run.ts";
 
@@ -1811,6 +1813,33 @@ async function freshPendingImages(agentId: string): Promise<string[]> {
   return (data?.pending_images as string[]) || [];
 }
 
+/** חותמת התמונה הממתינה האחרונה. null אם אין חותמת או שהעמודה חסרה: נשאר חלון האלבום. */
+async function newestPendingImageAt(agentId: string): Promise<number | null> {
+  const { data, error } = await supabase.from("whatsapp_conversations")
+    .select("pending_image_at").eq("agent_id", agentId).maybeSingle();
+  if (error) return null;
+  const ats = (data?.pending_image_at as string[] | null) || [];
+  let newest = Number.NEGATIVE_INFINITY;
+  for (const stamp of ats) {
+    const n = Date.parse(String(stamp || ""));
+    if (Number.isFinite(n) && n > newest) newest = n;
+  }
+  return Number.isFinite(newest) ? newest : null;
+}
+
+/**
+ * שעון שנשאר אחרי תור בלי מודל (אלבום בלי טקסט) לא נצבע על ההודעה הבאה.
+ * אם בינתיים נכנס טקסט, השעון שלו נשאר: הוא כבר אוחד איתו.
+ */
+async function releaseOrphanClock(agentId: string): Promise<void> {
+  const { data, error } = await supabase.from("whatsapp_conversations")
+    .select("pending_texts").eq("agent_id", agentId).maybeSingle();
+  if (error) return;
+  const pending = (data?.pending_texts as string[] | null) || [];
+  if (pending.some((t) => String(t || "").trim())) return;
+  clearTurnClock(agentId);
+}
+
 /** מתי נכנסה הממתינה הוותיקה ביותר (מיגרציה 20270906090000), או null. */
 async function pendingImagesSince(agentId: string): Promise<number | null> {
   const { data } = await supabase.from("whatsapp_conversations")
@@ -2976,6 +3005,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
   if (burstErr) {
     console.error("burst add failed", burstErr);
     if (newImageUrl) {
+      clearTurnClock(agent.id);
       await reply(from, "לא הצלחתי לשמור את התמונה. אפשר לנסות לשלוח אותה שוב?", agent.id);
       return;
     }
@@ -2983,6 +3013,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     if (userText.trim()) {
       const queued = await requeueAgentTexts(agent.id, from, [userText]);
       if (!queued) {
+        clearTurnClock(agent.id);
         await reply(from, "לא הצלחתי לקלוט את ההודעה. אפשר לשלוח אותה שוב?", agent.id);
         return;
       }
@@ -2997,10 +3028,22 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     return;
   }
 
-  const typed = QUICK_BURST_TYPES.has(String(msg.type)) && !forwardedPrefix(msg) && !newImageUrl &&
-    !(await freshPendingImages(agent.id)).length;
+  const pendingNow = await freshPendingImages(agent.id);
+  const quickType = QUICK_BURST_TYPES.has(String(msg.type)) && !forwardedPrefix(msg) && !newImageUrl;
   const photo = msg.type === "image" && !forwardedPrefix(msg);
-  await sleep(typed ? QUICK_BURST_WAIT_MS : photo ? IMAGE_BURST_WAIT_MS : BURST_WAIT_MS);
+  // תמונות ממתינות ישנות אינן אלבום שנפתח עכשיו. טקסט לא מחכה בגללן 4 שניות.
+  // תמונה מהשניות האחרונות, מסמך, או הודעה מועברת - נשארים על החלון הארוך.
+  const burstMs = photo
+    ? IMAGE_BURST_WAIT_MS
+    : quickType
+    ? textBurstWaitMs({
+      quickMs: QUICK_BURST_WAIT_MS,
+      albumMs: BURST_WAIT_MS,
+      pendingImages: pendingNow.length,
+      newestImageAt: pendingNow.length ? await newestPendingImageAt(agent.id) : null,
+    })
+    : BURST_WAIT_MS;
+  await sleep(burstMs);
   const { data: nowSeq } = await supabase.rpc("whatsapp_burst_seq", { p_agent_id: agent.id });
   if (Number(nowSeq) !== Number(mySeq)) return; // הודעה מאוחרת יותר עונה על כל הרצף
 
@@ -3137,9 +3180,11 @@ async function playQueuedTurn(opts: {
       if (ask.length) {
         rememberAskedImages(imageAskSeen, opts.agent.id, ask);
         await flushImageBatch(opts.agent.id, opts.from, opts.conv, opts.conv.pending_images.length);
+        await releaseOrphanClock(opts.agent.id);
         return "work";
       }
     }
+    await releaseOrphanClock(opts.agent.id);
     return "idle";
   }
   if (opts.signal?.aborted) {
@@ -3724,7 +3769,7 @@ Deno.serve(async (req: Request) => {
       }
     };
     const results = await Promise.all([
-      ...(due.includes("gabriela_agent") ? [warm("gabriela_agent", async () => warmPromptCache(await cadenceButtonOn()))] : []),
+      ...(due.includes("gabriela_agent") ? [warm("gabriela_agent", async () => warmPromptCache(await cadenceButtonOn(), await routeFlagOn(supabase)))] : []),
       ...(due.includes("gabriela_public") ? [warm("gabriela_public", () => warmPublicPromptCache(supabase))] : []),
     ]);
     console.log("cache warm", JSON.stringify(results));
