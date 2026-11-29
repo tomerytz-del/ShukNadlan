@@ -178,6 +178,29 @@ const correction = "תתקני, הפגישה עם עליזה היא היום ב�
   check("בלי חותמת בהיסטוריה שיש בה חותמות: לא טרייה", answersLastQuestion([{ role: "user", content: "שלום", at: "2026-11-25T10:00:00Z" }, { role: "assistant", content: "באיזו עיר?" }], "עפולה", now) === null);
 }
 
+// 29.11.2026: אישור קצר אחרי create_property ו-create_client (הערה בתוצאת הכלי, לא בפרומפט)
+{
+  const agentSrc = readFileSync(new URL("../supabase/functions/whatsapp-webhook/agent.ts", import.meta.url), "utf8");
+  check("הערת האישור הקצר מוגדרת פעם אחת", (agentSrc.match(/export const CREATE_REPLY_NOTE =/g) || []).length === 1);
+  const at = (needle: string) => {
+    const i = agentSrc.indexOf(needle);
+    if (i < 0) throw new Error(`לא נמצא ב-agent.ts: ${needle}`);
+    return i;
+  };
+  const propFn = agentSrc.slice(at("async function toolCreateProperty"), at("/** 1 ב-gabriela_ask_before_publish"));
+  check("create_property: reply_note רק במקרה הנקי, ולא במסלול שער הפרסום",
+    /const plainCreate = !heldCount && !hoodWarning && !elsewhereWarning/.test(propFn)
+      && /\.\.\.\(plainCreate \? \{ reply_note: CREATE_REPLY_NOTE \} : \{\}\)/.test(propFn)
+      && !/const created = \{[^}]*reply_note/s.test(propFn)
+      && !/needs_confirmation: true,[\s\S]*reply_note/.test(propFn));
+  const clientFn = agentSrc.slice(at("async function toolCreateClient"), at("async function toolUpdateClient"));
+  check("create_client: הערה שמוציאה מהשורות את ask ואת matches_now, וההתאמות לא קוצרו",
+    /reply_note: CLIENT_REPLY_NOTE/.test(clientFn) && clientFn.includes("matches_now_note: MATCHES_NOW_NOTE"));
+  const clientNote = agentSrc.match(/export const CLIENT_REPLY_NOTE =[\s\S]*?;/)![0];
+  check("ההערות בלי מקף ארוך, והלקוח מזכיר ask ו-matches_now", !/[—–]/.test(agentSrc.match(/export const CREATE_REPLY_NOTE =[\s\S]*?;/)![0] + clientNote)
+    && clientNote.includes("ask") && clientNote.includes("matches_now"));
+}
+
 const reading = likelyReading(correction) || "";
 check("קריאה אחת על עליזה", reading.includes("עליזה") && reading.includes("חגי") && reading.includes("בלי תפריט"), reading);
 check("ביטול מפורש אינו תיקון", likelyReading("תבטלי את הפגישה עם חגי") === null);
