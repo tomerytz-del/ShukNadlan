@@ -39,7 +39,7 @@ var CAT={
   kitchen:{n:'יחידת מטבח',w:300,d:65},rug:{n:'שטיח',w:250,d:170},plant:{n:'עציץ',w:50,d:50},lamp:{n:'מנורה עומדת',w:40,d:40},
   tub:{n:'אמבטיה',w:170,d:75},toilet:{n:'אסלה',w:40,d:60},sink:{n:'כיור וארון',w:60,d:48},shower:{n:'מקלחון',w:100,d:90},
   osofa:{n:'ספת חוץ',w:220,d:90},otable:{n:'שולחן חוץ',w:220,d:90},ochair:{n:'כיסא חוץ',w:48,d:48},
-  personM:{n:'דמות: גבר (178 ס"מ)',w:56,d:30},personF:{n:'דמות: אישה (165 ס"מ)',w:50,d:28},child:{n:'דמות: ילד (125 ס"מ)',w:40,d:24},lounger:{n:'מיטת שיזוף',w:70,d:190},umbrella:{n:'שמשייה',w:260,d:260},planter:{n:'אדנית',w:90,d:40}
+  personM:{n:'דמות: גבר (178 ס"מ)',w:56,d:30},personF:{n:'דמות: אישה (165 ס"מ)',w:50,d:28},child:{n:'דמות: ילד (125 ס"מ)',w:40,d:24},lounger:{n:'מיטת שיזוף',w:70,d:190},umbrella:{n:'שמשייה',w:260,d:260},planter:{n:'אדנית',w:90,d:40},pool:{n:'בריכת שחייה',w:310,d:555}
 };
 
 /* ================= סגנונות ================= */
@@ -323,6 +323,7 @@ function buildMats(){
   var K=(KITCHEN[S.style]||KITCHEN.modern_clean).slice(),wardC=K[0];
   if(!st.flat&&S.mat.kitchen)K[0]=S.mat.kitchen;   /* בחירת המשתמש/ת חלה על המטבח, לא על ארונות הבגדים */
   MATS.fx.kcase=mk(K[0],.7);MATS.fx.ward=mk(st.flat?F.case:mixC(wardC,'#ffffff',.55),.75);MATS.fx.ktop=mk(K[1],.25);MATS.fx.ksplash=mk(K[2],.35);
+  MATS.fx.water=mk('#1b78b8',.12,{metalness:.05,envMapIntensity:1.4});MATS.fx.waterShallow=mk('#58b8de',.12,{envMapIntensity:1.4});MATS.fx.coping=mk(st.flat?'#e6e3dc':'#d9d3c6',.7);
   MATS.fx.steel=mk(st.flat?'#b9b6af':'#b4babf',.3,{metalness:.7,envMapIntensity:1});
   MATS.fx.hob=mk(st.flat?'#a8a59e':'#111315',.12,{metalness:.2,envMapIntensity:1});
 }
@@ -705,6 +706,14 @@ var BUILD={
     B(g,m.dark,w-4,74,1.2,0,112,-d/2+.6);B(g,m.mirror,w-7,71,.6,0,113.5,-d/2+1.4)},
   osofa:function(g,m,w,d){BUILD.sofa(g,Object.assign({},m,{sk:'out',fabric:m.wood,cushion:m.white,accent:m.accent}),w,d)},
   lounger:function(g,m,w,d){W(g,m.wood,w,22,d,0,0,0);R(g,m.white,w-6,7,d-6,0,22,0,3);var b=R(g,m.white,w-6,7,70,0,38,-d/2+18,3);b.rotation.x=-0.75},
+  /* בריכה: מסגרת אבן מוגבהת סביב מים כחולים, ומדרגת כניסה בהירה בצד הדרומי (+z). לא שקועה ברצפה: הרצפה אינה נחתכת */
+  pool:function(g,m,w,d){
+    var c=22,iw=w-2*c,id=d-2*c;
+    B(g,m.coping,w,4,c,0,0,-d/2+c/2);B(g,m.coping,w,4,c,0,0,d/2-c/2);
+    B(g,m.coping,c,4,id,-w/2+c/2,0,0);B(g,m.coping,c,4,id,w/2-c/2,0,0);
+    B(g,m.water,iw,2.6,id,0,.4,0);
+    B(g,m.waterShallow,iw,3,id*.2,0,.4,id/2-id*.1);
+  },
   umbrella:function(g,m,w){Cy(g,m.dark,2.5,2.5,230,0,0,0,8);Cy(g,m.white,3,w/2,30,0,205,0,20);Cy(g,m.accent,w/2.05,w/2.05,.6,0,206,0,20)},
   planter:function(g,m,w,d){B(g,m.dark,w,45,d,0,0,0);var L=[];for(var i=0;i<4;i++)L.push([-w/2+w*(i+.5)/4,62+(i%2)*4,0,19]);leaves(g,m,L)}
 };
@@ -733,7 +742,7 @@ function bed(g,m,w,d,n){
 function buildFurn(f){
   var def=CAT[f.t],w=f.w||def.w,d=f.d||def.d,g=new T.Group();
   BUILD[f.t](g,MATS.fx,w,d);
-  if(f.t!=='rug'&&f.t!=='umbrella'){var bl=new T.Mesh(new T.PlaneGeometry(w*1.25+16,d*1.25+16),blobMat());
+  if(f.t!=='rug'&&f.t!=='umbrella'&&f.t!=='pool'){var bl=new T.Mesh(new T.PlaneGeometry(w*1.25+16,d*1.25+16),blobMat());
     bl.rotation.x=-Math.PI/2;bl.position.y=.45;bl.renderOrder=1;g.add(bl)}
   g.userData.fid=f.id;g.userData.w=w;g.userData.d=d;
   g.traverse(function(o){if(o.isMesh)o.userData.fid=f.id});

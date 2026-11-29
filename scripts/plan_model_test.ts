@@ -407,4 +407,21 @@ test("buildModel: יותר מדירה אחת בקובץ נדחה (plan_multi_uni
   assert.throws(() => buildModel({ ...base, units: 2 }, 1000, 1000), (e: unknown) => e instanceof PlanReadError && e.code === "plan_multi_unit");
 });
 
+test("buildModel: בריכה נכנסת כריהוט pool במידות אמיתיות, ובלי קנה מידה לא מציירים אותה", () => {
+  const base = {
+    rooms: [{ kind: "living", x1: 100, y1: 100, x2: 800, y2: 600 }, { kind: "bedroom", x1: 800, y1: 100, x2: 950, y2: 600 }],
+    walls: [{ kind: "exterior", x1: 100, y1: 100, x2: 950, y2: 100 }, { kind: "exterior", x1: 100, y1: 100, x2: 100, y2: 600 },
+      { kind: "interior", x1: 800, y1: 100, x2: 800, y2: 600 }, { kind: "exterior", x1: 100, y1: 600, x2: 950, y2: 600 }],
+    apartment_sqm: 100,
+  };
+  const pools = (r: object) => buildModel(r, 1000, 1000).model.furniture.filter((f) => f[0] === "pool");
+  const p = pools({ ...base, pool: { x1: 300, y1: 200, x2: 400, y2: 500 } });
+  assert.equal(p.length, 1);
+  assert.equal(p[0][3], 0, "בריכה אנכית: בלי סיבוב");
+  assert.ok((p[0][4] as number) < (p[0][5] as number), "w הצד הקצר, d הארוך");
+  assert.equal(pools({ ...base, pool: { x1: 300, y1: 200, x2: 600, y2: 320 } })[0][3], 90, "בריכה אופקית: סיבוב 90");
+  assert.equal(pools(base).length, 0);
+  assert.equal(pools({ ...base, pool: { x1: 300, y1: 200, x2: 302, y2: 500 } }).length, 0, "צר מדי: לא בריכה");
+});
+
 console.log(`✓ ${passed} בדיקות של plan-model עברו`);
