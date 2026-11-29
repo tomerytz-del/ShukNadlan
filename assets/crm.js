@@ -36979,8 +36979,8 @@ async function agrPersistAgreement(kind, existingId, extra){
     /* אימות לפני הצגת ההסכם, כברירת מחדל: בטופסי קונה ושוכר - רשימת
        הנכסים שבמסמך היא עצמה המידע שמוגן, וקישור שהועבר הלאה חושף אותה.
        בבלעדיות - שני הטפסים הם הראיה להתחייבות של בעל/ת הנכס, והאימות
-       (פעם אחת, בטופס הראשון) מוכיח שחתם/ה מי שבכרטיס. בטופס בעל/ת נכס
-       רגיל אין מה להגן עליו. */
+       (פעם אחת, בטופס הראשון) מוכיח שחתם/ה מי שבכרטיס. מ-29.11.2026 גם
+       בטופס בעל/ת נכס רגיל, מאותה סיבה: האימות הוא הראיה למי חתם/ה. */
     require_otp: window.AgreementTemplates.requiresOtp(kind),
     property_ids: w.properties.map(p => p.property_id).filter(Boolean),
     client_ids: w.signers.map(s => s.client_id).filter(Boolean),
