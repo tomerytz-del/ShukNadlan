@@ -239,3 +239,8 @@
 .csm-menu-item:hover,.csm-menu-item:focus-visible{background:var(--paper-raised)}
 .csm-menu-item small{font-size:.75rem;color:var(--ink-soft)}
 .csm-card .csm-stats b{font-weight:800;color:var(--ink)}
+
+.csm-note{border-top:1px solid var(--line);padding:8px 0}
+.csm-note p{margin:4px 0 0;font-size:.86rem;line-height:1.5;white-space:normal}
+.csm-dial-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.csm-dial-row input{flex:1 1 140px;min-width:0;border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:8px 10px;font:inherit;font-size:.86rem}

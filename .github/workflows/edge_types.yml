@@ -25,6 +25,7 @@ on:
       - "scripts/gabriela_quick_wins_test.ts"
       - "scripts/office_share_test.ts"
       - "scripts/gabriela_reply_style_test.ts"
+      - "scripts/gabriela_model_route_test.ts"
       - "scripts/gabriela_notif_digest_test.ts"
       - "scripts/match_feedback_test.ts"
       - "scripts/wa_agent_notify_priority_test.ts"
@@ -54,6 +55,7 @@ on:
       - "scripts/gabriela_quick_wins_test.ts"
       - "scripts/office_share_test.ts"
       - "scripts/gabriela_reply_style_test.ts"
+      - "scripts/gabriela_model_route_test.ts"
       - "scripts/gabriela_notif_digest_test.ts"
       - "scripts/match_feedback_test.ts"
       - "scripts/wa_agent_notify_priority_test.ts"
@@ -145,6 +147,10 @@ jobs:
       # שאלה שכבר נענתה, תזכורת על נושא אחר, תפריט, והודעה קולית בלי מילים.
       - name: תשובות גבריאלה בלי עומס
         run: node --experimental-strip-types scripts/gabriela_reply_style_test.ts
+
+      # ניתוב Sonnet/Opus על טקסט קבוע, בלי מפתח ובלי קריאה למודל.
+      - name: ניתוב המודל של גבריאלה
+        run: node --experimental-strip-types scripts/gabriela_model_route_test.ts
 
       - name: תקציר התראות של גבריאלה
         run: node --experimental-strip-types scripts/gabriela_notif_digest_test.ts
