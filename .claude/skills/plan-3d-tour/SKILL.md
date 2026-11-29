@@ -236,3 +236,10 @@ python3 scripts/check_ai_usage.py        # feature חדש ב-AiFeature צריך 
 ```
 
 ולמיגרציה: הסקיל `new-migration`. לפונקציה: `new-edge-function`. למחיר: `pricing-change`.
+
+## קומות ודירה אחת לקובץ (29.11.2026)
+
+תוכנית של דירה אחת בקובץ: `units` מהמודל, וכש-2 ומעלה נזרק `plan_multi_unit` והכסף מוחזר. קומה נוספת היא דגם נפרד
+(₪49, באותו סיור) דרך `floor_of` ב-`plan-model`, עם `tour_id` / `floor_no` / `floor_label` שנקבעים רק בפונקציה (service_role,
+והדפדפן נעול ב-`plan_models_guard`). הצופה בוחר קומה בכפתורים, וכל קומה מפורסמת לחוד. מזהה אלמנט בדף הרשימה לא חוזר על
+מזהה בצופה (`floorBox` כבר שייך לצופה). הפרטים: `docs/plan-3d-tour.md`, "כמה קומות לנכס".
