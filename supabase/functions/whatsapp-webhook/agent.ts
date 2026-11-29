@@ -2895,6 +2895,16 @@ async function attachDeveloperAsk(ctx: ToolContext, propertyId: string): Promise
   }
 }
 
+/**
+ * אישור קצר אחרי יצירה. נמדד ב-29.11.2026 (gabriela_turn_timings, 9 ימים): תור של create_property או create_client לבד
+ * הוא שתי קריאות מודל ו-1,200 עד 1,300 טוקני פלט, כפול מתור קריאה, ו-8.4 מילישניות לטוקן. התשובה חזרה על כל פרט שנאמר
+ * ועל הערות שכבר יצאו ככפתור. ל-agenda_add יש הוראה כזו מזמן. בתוצאת הכלי ולא בפרומפט: בלי ביטול מטמון.
+ * **התאמות (matches_now) אינן חלק מהקיצור:** ההנחיה שלהן נשארת כמו שהיא.
+ */
+export const CREATE_REPLY_NOTE =
+  "אשר/י בשתיים-שלוש שורות: מה נשמר (סוג, חדרים, כתובת, מחיר) ומה חסר או מה השלב הבא. " +
+  "אל תחזור/י על כל פרט שנאמר, ואל תוסיף/י הערה על מה שכבר יצא ככפתור.";
+
 async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknown>) {
   if (!ctx.agent.agency_id) {
     return { ok: false, error: "לסוכן/ת אין משרד משויך - צריך להשלים הרשמה בדשבורד." };
@@ -3010,6 +3020,7 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
 
   const created = {
     ok: true,
+    reply_note: CREATE_REPLY_NOTE,
     property_id: data.id,
     title: data.title,
     status: payload.status,
@@ -6555,6 +6566,8 @@ async function toolCreateClient(ctx: ToolContext, input: Record<string, unknown>
     : null;
   return {
     ok: true,
+    // כרטיס שנשמר: אישור קצר. ההתאמות שבהמשך (matches_now) נשארות לפי MATCHES_NOW_NOTE
+    reply_note: CREATE_REPLY_NOTE,
     client_id: saved.id,
     full_name: saved.full_name,
     ...savedCard(saved),

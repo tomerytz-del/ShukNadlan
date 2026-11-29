@@ -178,6 +178,19 @@ const correction = "תתקני, הפגישה עם עליזה היא היום ב�
   check("בלי חותמת בהיסטוריה שיש בה חותמות: לא טרייה", answersLastQuestion([{ role: "user", content: "שלום", at: "2026-11-25T10:00:00Z" }, { role: "assistant", content: "באיזו עיר?" }], "עפולה", now) === null);
 }
 
+// 29.11.2026: אישור קצר אחרי create_property ו-create_client (הערה בתוצאת הכלי, לא בפרומפט)
+{
+  const agentSrc = readFileSync(new URL("../supabase/functions/whatsapp-webhook/agent.ts", import.meta.url), "utf8");
+  check("הערת האישור הקצר מוגדרת פעם אחת", (agentSrc.match(/export const CREATE_REPLY_NOTE =/g) || []).length === 1);
+  const propFn = agentSrc.slice(agentSrc.indexOf("async function toolCreateProperty"), agentSrc.indexOf("/** 1 ב-gabriela_ask_before_publish"));
+  check("create_property מחזיר reply_note בשני המסלולים (created משותף)", /const created = \{[^}]*reply_note: CREATE_REPLY_NOTE/s.test(propFn)
+    && /\.\.\.created,\s*published: false/.test(propFn) && /return \{ \.\.\.created, \.\.\.await attachDeveloperAsk/.test(propFn));
+  const clientFn = agentSrc.slice(agentSrc.indexOf("async function toolCreateClient"), agentSrc.indexOf("async function toolUpdateClient"));
+  check("create_client מחזיר reply_note, וההתאמות לא קוצרו", /ok: true,\s*\/\/[^\n]*\n\s*reply_note: CREATE_REPLY_NOTE/.test(clientFn)
+    && clientFn.includes("matches_now_note: MATCHES_NOW_NOTE"));
+  check("הערה בלי מקף ארוך, ושתי שורות עד שלוש", !/[—–]/.test(agentSrc.match(/export const CREATE_REPLY_NOTE =[\s\S]*?;/)![0]));
+}
+
 const reading = likelyReading(correction) || "";
 check("קריאה אחת על עליזה", reading.includes("עליזה") && reading.includes("חגי") && reading.includes("בלי תפריט"), reading);
 check("ביטול מפורש אינו תיקון", likelyReading("תבטלי את הפגישה עם חגי") === null);
