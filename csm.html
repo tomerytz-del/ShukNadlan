@@ -74,8 +74,10 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   [hidden]{display:none !important}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
   .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 18px;border-radius:999px;font-weight:700;font-size:.88rem;white-space:nowrap;text-decoration:none;color:inherit;transition:background .15s,border-color .15s,filter .15s}
-  .btn-gold{background:var(--gold);color:#fff}
-  .btn-gold:hover{background:var(--gold-dark)}
+  /* הפעולה הראשית בכחול הכהה; הבורדו (--gold) שמור לסיכון, למונים שלא נקראו ולמחיקה, כדי ש"שמירה" לא תיראה כאזהרה.
+     השם .btn-gold נשאר כי כך הוא נקרא גם ב-CRM, שם design-system.css ממפה אותו לאותו צבע */
+  .btn-gold{background:var(--teal);color:#fff}
+  .btn-gold:hover{background:var(--teal-dark)}
   .btn-gold:disabled{opacity:.5;cursor:not-allowed}
   .btn-ghost{background:#fff;border:1.5px solid var(--line);color:var(--ink)}
   .btn-ghost:hover{border-color:var(--teal);color:var(--teal)}
