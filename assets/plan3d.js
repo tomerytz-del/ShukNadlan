@@ -289,17 +289,17 @@ function buildMats(){
   var old=MATS||{};Object.keys(old).concat(Object.keys(old.fx||{})).forEach(function(k){var m=old[k]||(old.fx||{})[k];if(m&&m.isMaterial)m.dispose()});
   var st=STYLES[S.style];MATS={};var wc=S.mat.wall;
   var mk=function(c,r,o){return new T.MeshStandardMaterial(Object.assign({color:lin(c),roughness:r==null?.85:r,envMapIntensity:.3},o||{}))};
-  MATS.wall=mk(wc,.95,{side:T.DoubleSide,clippingPlanes:[cutPlane]});
+  MATS.wall=(!st.flat&&photoMaterial('plaster',wc,1,{side:T.DoubleSide,clippingPlanes:[cutPlane],envMapIntensity:.3,normalScale:new T.Vector2(.4,.4)}))||mk(wc,.95,{side:T.DoubleSide,clippingPlanes:[cutPlane]});
   MATS.scr=MATS.wall;
   MATS.trim=mk(shade(wc,.68),.7,{clippingPlanes:[cutPlane]});
   /* הליבה באותו גוון של הקירות: גוון כהה יותר נקרא כ"קיר בצבע אחר" (תומר, 22.11.2026) */
   var wetC=S.mat.fl.wet.a;
   MATS.wtile=mk(st.flat?shade(wc,.86):mixC(wetC,'#ffffff',.3),.3,{clippingPlanes:[cutPlane]});MATS.wtrim=mk(st.flat?shade(wc,.7):shade(wetC,.8),.4,{clippingPlanes:[cutPlane]});
-  MATS.core=mk(wc,.95,{side:T.DoubleSide,clippingPlanes:[cutPlane]});
+  MATS.core=(!st.flat&&photoMaterial('plaster',wc,1,{side:T.DoubleSide,clippingPlanes:[cutPlane],envMapIntensity:.3,normalScale:new T.Vector2(.4,.4)}))||mk(wc,.95,{side:T.DoubleSide,clippingPlanes:[cutPlane]});
   MATS.rail=new T.MeshStandardMaterial({color:lin(0xaed0e0),roughness:.05,metalness:.1,envMapIntensity:1.2,transparent:true,opacity:.14,depthWrite:false,side:T.DoubleSide,clippingPlanes:[cutPlane]});
   MATS.glass=new T.MeshStandardMaterial({color:lin(0x9fc4d8),roughness:.03,metalness:.1,envMapIntensity:1.4,transparent:true,opacity:.22,depthWrite:false,side:T.DoubleSide,clippingPlanes:[cutPlane]});
   MATS.frame=new T.MeshStandardMaterial({color:lin(st.flat?0xc9c6bf:0x30343a),roughness:.45,metalness:.3,clippingPlanes:[cutPlane]});
-  MATS.ceil=mk(mixC(wc,'#ffffff',.55),1);
+  MATS.ceil=(!st.flat&&photoMaterial('plaster',mixC(wc,'#ffffff',.55),1,{envMapIntensity:.2,normalScale:new T.Vector2(.3,.3)}))||mk(mixC(wc,'#ffffff',.55),1);
   MATS.fx={};Object.keys(st.f).forEach(function(k){MATS.fx[k]=mk(st.f[k],k==='top'?.3:k==='dark'?.4:k==='wood'?.6:.9)});
   MATS.fx.lampshade=mk('#fff3dc',.9,{emissive:lin('#ffe2a8'),emissiveIntensity:.35});
   MATS.fx.sglass=new T.MeshStandardMaterial({color:lin(0xbfe0ea),roughness:.04,transparent:true,opacity:.2,envMapIntensity:1.3,depthWrite:false,side:T.DoubleSide});MATS.fx.pLeg=mk('#3b4047',.85);MATS.fx.pTop=mk('#2f7f86',.8);MATS.fx.pSkin=mk('#c8a98f',.7);
@@ -326,7 +326,7 @@ function buildMats(){
      (תומר, 22.11.2026). הגוונים לפי סגנון; ב"בסיס" הם אפורים, כמו כל השאר */
   var K=(KITCHEN[S.style]||KITCHEN.modern_clean).slice(),wardC=K[0];
   if(!st.flat&&S.mat.kitchen)K[0]=S.mat.kitchen;   /* בחירת המשתמש/ת חלה על המטבח, לא על ארונות הבגדים */
-  MATS.fx.kcase=mk(K[0],.7);MATS.fx.ward=mk(st.flat?F.case:mixC(wardC,'#ffffff',.55),.75);MATS.fx.ktop=mk(K[1],.25);MATS.fx.ksplash=mk(K[2],.35);
+  MATS.fx.kcase=mk(K[0],.7);MATS.fx.ward=mk(st.flat?F.case:mixC(wardC,'#ffffff',.55),.75);MATS.fx.ktop=(!st.flat&&photoMaterial('quartz',K[1],1,{envMapIntensity:.9}))||mk(K[1],.25);MATS.fx.ksplash=(!st.flat&&photoMaterial('quartz',K[2],1,{envMapIntensity:.7}))||mk(K[2],.35);
   MATS.fx.water=mk('#1b78b8',.08,{metalness:0,envMapIntensity:1.7,normalMap:waterNormal(),normalScale:new T.Vector2(.3,.3)});MATS.fx.waterShallow=mk('#58b8de',.1,{envMapIntensity:1.5,normalMap:waterNormal(),normalScale:new T.Vector2(.3,.3)});MATS.fx.coping=mk(st.flat?'#e6e3dc':'#d9d3c6',.7);
   MATS.fx.steel=mk(st.flat?'#b9b6af':'#b4babf',.3,{metalness:.7,envMapIntensity:1});
   MATS.fx.hob=mk(st.flat?'#a8a59e':'#111315',.12,{metalness:.2,envMapIntensity:1});
@@ -345,7 +345,7 @@ function waterNormal(){
 /* ---- טקסטורות צילומיות (Poly Haven, CC0, assets/textures): נטענות לפי חומר, ועד שהגיעו הרצפה פרוצדורלית ----
    שלוש מפות לחומר (צבע, normal, roughness), 1024 פיקסל. הטקסטורה משותפת לכל החדרים והחזרה נעשית ב-UV של הגאומטריה,
    כי clone לכל חדר מעלה את אותן 3MB לכרטיס הגרפי פעם לכל חדר. גוון הסגנון נשמר: צבע הרצפה של הסגנון חלקי הממוצע של התמונה. */
-var PHOTO_CM={wood:170,tile:400,wet:300,marble:150,concrete:200,deck:170,stone:300};   /* רוחב אריח התמונה בסנטימטרים אמיתיים */
+var PHOTO_CM={wood:170,tile:400,wet:300,marble:150,concrete:200,deck:170,stone:300,plaster:150,quartz:150};   /* רוחב אריח התמונה בסנטימטרים אמיתיים */
 var photoCache={},photoTimer=null;
 function photoSlot(kind,k){
   if(kind==='deck')return 'deck';
@@ -365,17 +365,27 @@ function photoSet(slot){
     t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());t.isShared=true;if(srgb)t.encoding=T.sRGBEncoding;return t};
   c.map=ld('diff',true);c.nor=ld('nor');c.rough=ld('rough');return null;
 }
-function photoMat(kind,spec){
+/* חומר מטקסטורה צילומית, או null עד שהקבצים הגיעו. hue: כמה מהגוון של hex עובר (0 = בהירות בלבד, 1 = מלא).
+   ריצוף: .4, כי חלוקה מלאה בממוצע התמונה צבעה עץ בכתום. קיר וצבע: 1, כי שם הצבע הוא ההחלטה. extra: מאפיינים נוספים לחומר */
+function photoMaterial(slot,hex,hue,extra){
   if(window.PLAN3D_NO_PHOTO)return null;
-  var slot=photoSlot(kind,spec.k);if(!slot)return null;
   var c=photoSet(slot);if(!c)return null;
-  /* גוון הסגנון: בהירות מלאה, וגוון ב-40% בלבד. חלוקה מלאה בממוצע הייתה מגבירה את הצבע עד כתום (עץ חום ביחס לתמונה אפורה) */
-  var want=lin(spec.a),m=c.mean,cl=function(v){return Math.max(.25,Math.min(1.8,v))},
+  var want=lin(hex),m=c.mean,cl=function(v){return Math.max(.2,Math.min(2,v))},
       lum=function(k){return .2126*k.r+.7152*k.g+.0722*k.b},lr=lum(want)/lum(m),
-      mix=function(a,b){return cl(lr+(a/b-lr)*.4)};
-  var mat=new T.MeshStandardMaterial({map:c.map,normalMap:c.nor,roughnessMap:c.rough,roughness:1,metalness:0,
-    color:new T.Color(mix(want.r,m.r),mix(want.g,m.g),mix(want.b,m.b)),envMapIntensity:slot==='marble'||slot==='tile'?.9:.4});
+      mix=function(a,b){return cl(lr+(a/b-lr)*hue)};
+  var mat=new T.MeshStandardMaterial(Object.assign({map:c.map,normalMap:c.nor,roughnessMap:c.rough,roughness:1,metalness:0,
+    color:new T.Color(mix(want.r,m.r),mix(want.g,m.g),mix(want.b,m.b))},extra||{}));
   mat.userData.cm=PHOTO_CM[slot];return mat;
+}
+function photoMat(kind,spec){
+  var slot=photoSlot(kind,spec.k);if(!slot)return null;
+  return photoMaterial(slot,spec.a,.4,{envMapIntensity:slot==='marble'||slot==='tile'?.9:.4});
+}
+/* UV של תיבה לפי מידות הפנים שלה (ס"מ): בלי זה כל פן נמתח את הטקסטורה על כל הקיר. סדר הפנים ב-BoxGeometry: +x, -x, +y, -y, +z, -z */
+function boxUV(geo,w,h,d,cm){
+  var uv=geo.attributes.uv,f=[[d,h],[d,h],[w,d],[w,d],[w,h],[w,h]],i,j;
+  for(i=0;i<6;i++)for(j=0;j<4;j++){var k=i*4+j;uv.setXY(k,uv.getX(k)*f[i][0]/cm,uv.getY(k)*f[i][1]/cm)}
+  uv.needsUpdate=true;
 }
 /* חזרה של הטקסטורה לפי גודל החדר: סקאלת ה-UV של המשטח (בלי clone לטקסטורה) */
 function uvScale(geo,ru,rv){var uv=geo.attributes.uv;for(var i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*ru,uv.getY(i)*rv);uv.needsUpdate=true}
@@ -390,7 +400,7 @@ function floorMat(kind,w,d){
 /* ---- קירות ---- */
 function box(g,mat,x1,x2,y0,y1,z1,z2,collide,shadow){
   if(x2-x1<.3||y1-y0<.3||z2-z1<.3)return;
-  var m=new T.Mesh(new T.BoxGeometry(x2-x1,y1-y0,z2-z1),mat);
+  var m=new T.Mesh(new T.BoxGeometry(x2-x1,y1-y0,z2-z1),mat);if(mat.userData.cm)boxUV(m.geometry,x2-x1,y1-y0,z2-z1,mat.userData.cm);
   m.position.set((x1+x2)/2,(y0+y1)/2,(z1+z2)/2);
   m.castShadow=shadow!==false;m.receiveShadow=true;g.add(m);
   if(collide&&y0<100)boxes.push({x1:x1,x2:x2,z1:z1,z2:z2});
@@ -491,7 +501,7 @@ function addWall(g,w){
 }
 
 /* ---- ריהוט ---- */
-function B(g,mat,w,h,d,x,y,z){var m=new T.Mesh(new T.BoxGeometry(w,h,d),mat);m.position.set(x,y+h/2,z);m.castShadow=true;m.receiveShadow=true;g.add(m);return m}
+function B(g,mat,w,h,d,x,y,z){var m=new T.Mesh(new T.BoxGeometry(w,h,d),mat);if(mat.userData.cm)boxUV(m.geometry,w,h,d,mat.userData.cm);m.position.set(x,y+h/2,z);m.castShadow=true;m.receiveShadow=true;g.add(m);return m}
 function Cy(g,mat,rt,rb,h,x,y,z,seg){var m=new T.Mesh(new T.CylinderGeometry(rt,rb,h,seg||16),mat);m.position.set(x,y+h/2,z);m.castShadow=true;m.receiveShadow=true;g.add(m);return m}
 /* חזיתות, משטח וחיפוי המטבח לכל סגנון: [חזית, משטח, חיפוי קיר] */
 var KITCHEN={base:['#c4c1ba','#aaa79f','#d2cfc8'],modern_clean:['#7f878e','#f4f4f2','#dfe3e4'],mediterranean_white:['#3f84ad','#f6f3ec','#e3edf1'],
@@ -825,7 +835,7 @@ function rebuild(){
     var w=(q[2]-q[0])*s,d=(q[3]-q[1])*s;
     var fm=floorMat(r.f,w,d),m=new T.Mesh(new T.PlaneGeometry(w,d),fm);if(fm.userData.cm)uvScale(m.geometry,w/fm.userData.cm,d/fm.userData.cm);m.rotation.x=-Math.PI/2;
     m.position.set((q[0]+q[2])/2*s,.2,(q[1]+q[3])/2*s);m.receiveShadow=true;m.userData.room=r.id;floorGroup.add(m);floorMeshes.push(m);
-    if(!r.nc){var c=new T.Mesh(new T.PlaneGeometry(w,d),MATS.ceil);c.rotation.x=Math.PI/2;c.position.set((q[0]+q[2])/2*s,H,(q[1]+q[3])/2*s);c.castShadow=true;c.receiveShadow=true;ceilGroup.add(c)}
+    if(!r.nc){var c=new T.Mesh(new T.PlaneGeometry(w,d),MATS.ceil);if(MATS.ceil.userData.cm)uvScale(c.geometry,w/MATS.ceil.userData.cm,d/MATS.ceil.userData.cm);c.rotation.x=Math.PI/2;c.position.set((q[0]+q[2])/2*s,H,(q[1]+q[3])/2*s);c.castShadow=true;c.receiveShadow=true;ceilGroup.add(c)}
   })});
   world.add(floorGroup);world.add(ceilGroup);
   /* קירות וליבה */

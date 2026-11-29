@@ -55,5 +55,21 @@
    "Rob Tuytel"
   ],
   "cm": 300
+ },
+ "plaster": {
+  "asset": "plaster_grey_04",
+  "name": "Plaster Grey 04 (ניגודיות מופחתת, גווני אפור)",
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "cm": 150
+ },
+ "quartz": {
+  "asset": "marble_01",
+  "name": "Marble 01 (גווני אפור, למשטח עבודה)",
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "cm": 150
  }
 }
