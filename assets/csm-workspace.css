@@ -221,10 +221,9 @@
 
 /* הקלטות: לשוניות, תגיות, נגן, סרגל פעולות; כרטיס: תפריט חיוג ומונים עם תווית */
 /* יומן השיחות: טבלה, כיוון, סינון. בטלפון כל שורה הופכת לכרטיס */
-.csm-call-filters{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
-.csm-chip{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:6px 12px;border:1.5px solid var(--line);border-radius:999px;background:#fff;font:inherit;font-size:.8rem;font-weight:600;color:var(--ink);cursor:pointer}
-.csm-chip[aria-pressed="true"]{border-color:var(--teal);background:var(--teal-tint);color:var(--teal);font-weight:800}
-.csm-chip-n{font-size:.72rem;color:var(--ink-soft)}
+.csm-call-filters{margin:10px 0}
+.csm-stage-chips button[aria-pressed="true"]{background:var(--teal);border-color:var(--teal);color:#fff}
+.csm-stage-chips button[aria-pressed="true"] span{background:rgba(255,255,255,.2)}
 .csm-call-tools{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:10px}
 .csm-call-tools .csm-search{flex:1 1 220px;margin-bottom:0}
 .csm-call-tools label{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;font-weight:700;color:var(--ink-soft)}
@@ -245,7 +244,6 @@ button.csm-tag.csm-ret{border:0;cursor:pointer;font-family:inherit}
 .csm-dir.out{background:#DCE8F7;color:#1D4A7A}
 .csm-tag.miss{background:#FBE3E1;color:#9B2C22}
 .csm-call-facts{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:.8rem;color:var(--ink-soft);margin-bottom:8px}
-.csm-note{border-top:1px solid var(--line);padding:8px 0}
 .csm-call-notes .btn-gold{margin:8px 0 12px}
 @media (max-width:640px){
   .csm-call-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

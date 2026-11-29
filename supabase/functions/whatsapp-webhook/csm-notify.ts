@@ -89,7 +89,7 @@ async function callExtras(supabase: SupabaseClient, notificationId: string) {
       // ‏"שלחי לו" מגיע ל-csm_send_to_agent עם call_id (ה-call_id בהיסטוריה, למטה)
       ...(call.agent_id && draft ? [callFollowupHint(agentName), ""] : []),
       kindTipLine("call_ready"), "",
-      `ההקלטה והתמלול באזור ההטמעה: ${SITE_BASE}/csm?tab=calls`].join("\n"),
+      `ההקלטה והתמלול באזור ההטמעה: ${SITE_BASE}/csm?tab=calls&call=${call.id}`].join("\n"),
     audioUrl,
   };
 }

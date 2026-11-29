@@ -1578,6 +1578,22 @@ async function csmProspectByPhone(from: string): Promise<{ id: string; name: str
   return data ?? null;
 }
 
+/**
+ * מי בצד השני של השיחה: ביוצאת - לפי המזהה מכתובת ה-callback, בנכנסת - לפי הטלפון
+ * (סוכן/ת קודם, ואז ליד). ‏`who` הוא השם לכותרת, או הטלפון כשאין שם.
+ */
+async function csmCounterparty(from: string, agentId: string, prospectId: string) {
+  const agent = agentId
+    ? (await supabase.from("agency_members").select("id, display_name").eq("id", agentId).maybeSingle()).data
+    : await csmAgentByPhone(from);
+  const prospect = agent ? null : prospectId
+    ? (await supabase.from("csm_prospects").select("id, name, phone_e164").eq("id", prospectId).maybeSingle()).data
+    : await csmProspectByPhone(from);
+  const who = agent?.display_name || prospect?.name
+    || (prospect?.phone_e164 ? localPhone(prospect.phone_e164) : "") || localPhone(from);
+  return { agent, prospect, who };
+}
+
 /** היעד של חיוג יוצא בכתובת ה-callback: סוכן/ת או ליד של ההטמעה */
 function csmTargetQs(agentId: string, prospectId: string): string {
   return agentId ? `&agent=${encodeURIComponent(agentId)}` : `&prospect=${encodeURIComponent(prospectId)}`;
@@ -1641,15 +1657,16 @@ async function csmDial(p: URLSearchParams, q: URLSearchParams): Promise<Response
   const from = q.get("from") || p.get("From") || "";
   // שיחה שלא נענתה: התראה מיד, ותא קולי - ההודעה עוברת את אותו ניתוח
   EdgeRuntime.waitUntil((async () => {
-    const { data: line } = await supabase.from("csm_phone_lines").select("staff_id").eq("id", lineId).maybeSingle();
+    const [{ data: line }, { agent, prospect, who }] = await Promise.all([
+      supabase.from("csm_phone_lines").select("staff_id").eq("id", lineId).maybeSingle(),
+      csmCounterparty(from, "", ""),
+    ]);
     if (!line) return;
-    const agent = await csmAgentByPhone(from);
-    const prospect = agent ? null : await csmProspectByPhone(from);
     // השורה ביומן השיחות; תא קולי שיגיע אחריה ממלא אותה (csmProcessRecording)
     const callId = await csmLogUnanswered({
       staffId: line.staff_id, lineId, callSid: p.get("CallSid") || "", direction: "inbound", dialStatus, from,
       agentId: agent?.id ?? null, prospectId: prospect?.id ?? null,
-      title: "שיחה שלא נענתה מ-" + (agent?.display_name || prospect?.name || localPhone(from) || "מספר חסוי"),
+      title: "שיחה שלא נענתה מ-" + (who || "מספר חסוי"),
     });
     const { error } = await supabase.rpc("_csm_notify", {
       p_staff: line.staff_id, p_kind: "call_ready",
@@ -1712,15 +1729,9 @@ async function csmProcessRecording(r: {
   if (upErr) throw new Error(`csm recording upload: ${upErr.message}`);
 
   // חיוג יוצא: הסוכן/ת מגיע/ה במזהה (אין מספר מתקשר); נכנסת: לפי הטלפון
-  const agent = r.agentId
-    ? (await supabase.from("agency_members").select("id, display_name").eq("id", r.agentId).maybeSingle()).data
-    : await csmAgentByPhone(r.from);
-  // ליד: ביוצאת - לפי המזהה, בנכנסת - לפי הטלפון (אם אינו סוכן/ת)
-  const prospect = agent ? null : r.prospectId
-    ? (await supabase.from("csm_prospects").select("id, name, phone_e164").eq("id", r.prospectId).maybeSingle()).data
-    : (await csmProspectByPhone(r.from));
-  const who = agent?.display_name || prospect?.name
-    || (prospect?.phone_e164 ? localPhone(prospect.phone_e164) : "") || localPhone(r.from) || "מספר חסוי";
+  const cp = await csmCounterparty(r.from, r.agentId, r.prospectId);
+  const { agent, prospect } = cp;
+  const who = cp.who || "מספר חסוי";
   // "שיחה יוצאת ל-" בכותרת נשאר הגיבוי של הכיוון לשורות ישנות (assets/crm-csm.js: csmCallDirection)
   const outbound = !!(r.agentId || r.prospectId);
   const row = {
@@ -1968,12 +1979,11 @@ function csmC2cDone(p: URLSearchParams, q: URLSearchParams): Response {
     const lineId = q.get("line") || "";
     const agentId = q.get("agent") || "";
     const prospectId = q.get("prospect") || "";
-    const { data: line } = await supabase.from("csm_phone_lines").select("staff_id").eq("id", lineId).maybeSingle();
+    const [{ data: line }, { who }] = await Promise.all([
+      supabase.from("csm_phone_lines").select("staff_id").eq("id", lineId).maybeSingle(),
+      csmCounterparty("", agentId, prospectId),
+    ]);
     if (!line) return;
-    const who = agentId
-      ? (await supabase.from("agency_members").select("display_name").eq("id", agentId).maybeSingle()).data?.display_name
-      : await supabase.from("csm_prospects").select("name, phone_e164").eq("id", prospectId).maybeSingle()
-        .then(({ data }) => data?.name || (data?.phone_e164 ? localPhone(data.phone_e164) : ""));
     await csmLogUnanswered({
       staffId: line.staff_id, lineId, callSid: p.get("CallSid") || "", direction: "outbound", dialStatus: st, from: "",
       agentId: agentId || null, prospectId: prospectId || null, title: "שיחה יוצאת ל-" + (who || "מספר שלא במערכת"),
