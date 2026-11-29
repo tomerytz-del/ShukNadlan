@@ -152,6 +152,8 @@ async function failAndRespond(sb: Sb, charged: Charged, code: string, status: nu
   }
   const what = code === "plan_unreadable"
     ? "לא הצלחנו לקרוא את התוכנית. כדאי להעלות תמונה חדה וישרה של תוכנית דירה אחת."
+    : code === "plan_multi_unit"
+    ? "בקובץ יש יותר מדירה אחת. העלו קובץ נפרד לכל נכס, עם תוכנית של דירה אחת בלבד."
     : "יצירת הדגם נכשלה.";
   // ‏0 = fail_plan_model כבר החזירה קודם (ניסיון ראשון שתשובתו אבדה, או ה-cron): הכסף חזר, וצריך לומר את זה
   const money = refunded === null
@@ -292,6 +294,6 @@ Deno.serve(async (req: Request) => {
   } catch (e) {
     const code = e instanceof PlanReadError ? e.code : "plan_read_failed";
     console.error("plan-model: create", charged.modelId, code, errText(e));
-    return failAndRespond(supabase, charged, code, code === "plan_unreadable" ? 422 : 502, path);
+    return failAndRespond(supabase, charged, code, code === "plan_unreadable" || code === "plan_multi_unit" ? 422 : 502, path);
   }
 });

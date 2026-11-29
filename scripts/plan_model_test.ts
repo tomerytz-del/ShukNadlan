@@ -395,4 +395,16 @@ test("buildModel: בלי כניסה שנקראה = אזהרה no_entrance, וע�
   assert.ok(!has({ ...base, entrance: { x1: 400, y1: 600, x2: 460, y2: 600 } }));
 });
 
+test("buildModel: יותר מדירה אחת בקובץ נדחה (plan_multi_unit), דירה אחת עוברת", () => {
+  const base = {
+    rooms: [{ kind: "living", x1: 100, y1: 100, x2: 800, y2: 600 }, { kind: "bedroom", x1: 800, y1: 100, x2: 950, y2: 600 }],
+    walls: [{ kind: "exterior", x1: 100, y1: 100, x2: 950, y2: 100 }, { kind: "exterior", x1: 100, y1: 100, x2: 100, y2: 600 },
+      { kind: "interior", x1: 800, y1: 100, x2: 800, y2: 600 }, { kind: "exterior", x1: 100, y1: 600, x2: 950, y2: 600 }],
+    apartment_sqm: 100,
+  };
+  assert.doesNotThrow(() => buildModel({ ...base, units: 1 }, 1000, 1000));
+  assert.doesNotThrow(() => buildModel(base, 1000, 1000));
+  assert.throws(() => buildModel({ ...base, units: 2 }, 1000, 1000), (e: unknown) => e instanceof PlanReadError && e.code === "plan_multi_unit");
+});
+
 console.log(`✓ ${passed} בדיקות של plan-model עברו`);

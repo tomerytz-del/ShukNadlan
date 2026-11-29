@@ -65,6 +65,7 @@ var CODE_TEXT={
   not_your_project:'הפרויקט אינו שייך לחשבון הזה.',
   pdf_failed:'אי אפשר לקרוא את קובץ ה-PDF. נסו לשמור את התוכנית כתמונה.',
   image_too_large:'התמונה גדולה מדי. עד 6MB.',
+  plan_multi_unit:'בקובץ יש יותר מדירה אחת. העלו קובץ נפרד לכל נכס, עם תוכנית של דירה אחת בלבד.',
   mirror_source_invalid:'אי אפשר ליצור תמונת מראה מהדגם הזה.',
   forbidden:'אין לחשבון הזה הרשאה לפעולה.',
   unauthorized:'צריך להתחבר מחדש.',
@@ -216,6 +217,7 @@ async function openHome(){
         '<div class="f"><label for="nRooms">מספר חדרים (אם ידוע)</label><input id="nRooms" type="number" inputmode="decimal" min="1" max="12" step="0.5" placeholder="למשל 4"></div></div>'+
       '<p class="note">רשות. השטח עוזר לקבוע קנה מידה כשהתוכנית בלי מידות, ומספר החדרים מאפשר לסמן לכם אם חדר חסר בקריאה. הם לא משנים את מה שנקרא מהתוכנית.</p>'+
       '<div class="f"><label for="nFile" id="nFileLbl">תמונת התוכנית (JPG, PNG או WebP, עד 6MB)</label><input id="nFile" type="file" accept="image/jpeg,image/png,image/webp"></div>'+
+      '<p class="note">תוכנית של דירה אחת בקובץ. יש כמה נכסים או כמה דירות בגיליון? העלו קובץ נפרד לכל נכס. יש יותר מקומה אחת? כל קומה קובץ נפרד.</p>'+
       '<div class="f" id="nPageBox" hidden><label for="nPage">איזה עמוד הוא התוכנית?</label><select id="nPage"></select></div>'+
       '<p class="note">תוכנית חדה, ישרה ועם מידות כתובות נותנת את התוצאה המדויקת ביותר. אחרי הקריאה אפשר לכייל מידות ולתקן.</p>'+
       '<div class="ck"><input type="checkbox" id="nOk"><label for="nOk" id="nOkLbl"></label></div>'+

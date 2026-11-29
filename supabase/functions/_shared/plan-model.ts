@@ -99,6 +99,7 @@ export const PLAN_READ_PROMPT =
   '  "north_deg": null,\n' +
   '  "apartment_sqm": null,\n' +
   '  "balcony_sqm": null,\n' +
+  '  "units": 1,\n' +
   '  "uncertain": [{"about": "wall|opening|room|dimension|scale|other", "note": "<משפט קצר בעברית>"}]\n' +
   "}\n" +
   `kind של חדר הוא אחד מ: ${Object.keys(ROOM_KINDS).join(", ")}.\n` +
@@ -113,7 +114,8 @@ export const PLAN_READ_PROMPT =
   "8. zones: בתוך חלל פתוח, מלבן סביב הריהוט המצויר של כל אזור: kitchen (משטח העבודה והארונות), dining (שולחן האוכל והכיסאות), living (הספה והשטיח). אלה אזורים ולא חדרים, ואין ביניהם קירות.\n" +
   "9. entrance: דלת הכניסה הראשית לדירה, כקטע על קו הקיר שלה (בדרך כלל ליד המילה כניסה או חץ). null אם אינה מסומנת.\n" +
   "10. uncertain: עד 6 דברים שלא היו ברורים בתוכנית (קיר שמוסתר מאחורי ריהוט, סימן שלא ברור אם הוא דלת, מידה שקשה לקרוא, חלל בלי שם). משפט קצר בעברית לכל אחד. עדיף לדווח על אי-ודאות מאשר לנחש בשקט. אם הכול ברור: רשימה ריקה.\n" +
-  "11. אל תמציא: מה שלא רואים בתוכנית לא נכנס לתשובה.";
+  "11. units: כמה דירות נפרדות מצוירות בתמונה (כל דירה עם כניסה משלה, או כמה תוכניות זו לצד זו, או קומה שלמה עם כמה דירות). דירה אחת, גם אם יש בה כמה קומות או גרעין בניין לידה: 1. כשיש יותר מאחת, עדיין החזר רק את הדירה הגדולה והמלאה.\n" +
+  "12. אל תמציא: מה שלא רואים בתוכנית לא נכנס לתשובה.";
 
 const num = (v: unknown): number | null => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
@@ -467,6 +469,9 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
       if (!r.nc) lamps.push([cx, cy]);
     }
   }
+  // כמה דירות בקובץ: לא מנחשים איזו מהן הבעלים התכוון. מבקשים קובץ נפרד לכל נכס, והחיוב מוחזר
+  const units = num(raw.units);
+  if (units !== null && units >= 2) throw new PlanReadError("plan_multi_unit", `הקובץ כולל ${units} דירות`);
   if (rooms.length < 2) throw new PlanReadError("plan_unreadable", "לא זוהו חדרים בתוכנית");
 
   // ---- קירות ופתחים: רק קירות ישרים (אופקי או אנכי). אלכסון נזרק ונספר ----
