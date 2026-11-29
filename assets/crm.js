@@ -37232,7 +37232,7 @@ function agrRenderStepSign(){
         'וקישור שהועבר הלאה בוואטסאפ לא יחשוף אותם.</span></label>' +
       /* האזהרה מוצגת כל עוד התיבה לא מסומנת, גם בהסכם ישן שנוצר בלי אימות */
       `<p class="agr-missing" data-agr-otp-warn role="alert" style="margin:-4px 0 12px;font-weight:600"${rec.require_otp ? ' hidden' : ''}>` +
-        'שים לב - לא מומלץ להסיר, אימות חתימה יכול לשמש כהוכחה לאימות החותם במקרה של אי הסכמה בעתיד</p>' +
+        'שימו לב - לא מומלץ להסיר, אימות חתימה יכול לשמש כהוכחה לאימות החותם במקרה של אי הסכמה בעתיד</p>' +
       (anyEmail
         ? '<button type="button" class="btn btn-gold btn-block" data-agr="send-all">✈ שלח לחתימה מרחוק</button>'
         : waSigners.length
