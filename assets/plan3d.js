@@ -371,10 +371,11 @@ function wetTiles(g){
 /* סגנון "בסיס": קווי מתאר על כל קצוות הקירות (רצפה, תקרה, פינות ופתחים). דגם לבן בלי צבעים
    נראה במבט ראשון כמשטח אחד, ואין איפה שהקיר נגמר (תומר, 22.11.2026).
    הקו הוא תיבה דקה (2.2 ס"מ) ולא LineSegments, שהוא פיקסל אחד ונעלם בטלפון; כולן מופע אחד (InstancedMesh) */
-function wallOutlines(g){
+function wallOutlines(g,soft){
   /* E: מרחק נקודות הבדיקה מהקצה. 6 ס"מ, כדי שגם מדרגה של כמה ס"מ בין קיר לגוש ליבה (אי-דיוק
      של המודל, לא פינה) תיחשב תפר. קטן מעובי קיר פנימי, אחרת קצה של קיר דק ייעלם */
-  var t=2.2,E=6,STEP=14,list=[],bx=[];
+  /* soft: בסגנונות עם צבע ומרקם. קו דק ובגוון כהה-אפור, כדי להפריד קיר מתקרה ורצפה בלי למשוך את העין (תומר, 29.11.2026: "לא רואים את הגבולות") */
+  var t=soft?1.5:2.2,E=6,STEP=14,list=[],bx=[];
   g.children.forEach(function(m){
     if(!m.isMesh||(m.material!==MATS.wall&&m.material!==MATS.core&&m.material!==MATS.trim))return;
     var gp=m.geometry.parameters,p=m.position;
@@ -398,7 +399,7 @@ function wallOutlines(g){
   };
   bx.forEach(function(b){[0,1].forEach(function(i){[0,1].forEach(function(j){
     edge(0,b[2+i],b[4+j],b[0],b[1]);edge(1,b[i],b[4+j],b[2],b[3]);edge(2,b[i],b[2+j],b[4],b[5])})})});
-  var im=new T.InstancedMesh(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial({color:0x14181b,clippingPlanes:[cutPlane]}),Math.max(1,list.length));
+  var im=new T.InstancedMesh(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial({color:soft?0x4a5157:0x14181b,clippingPlanes:[cutPlane]}),Math.max(1,list.length));
   var M=new T.Matrix4(),q=new T.Quaternion(),v=new T.Vector3(),sc=new T.Vector3();
   list.forEach(function(e,k){M.compose(v.set(e[0],e[1],e[2]),q,sc.set(e[3],e[4],e[5]));im.setMatrixAt(k,M)});
   im.count=list.length;im.instanceMatrix.needsUpdate=true;im.frustumCulled=false;g.add(im);
@@ -784,7 +785,7 @@ function rebuild(){
   MODEL.walls.forEach(function(w,i){var n0=wallGroup.children.length;addWall(wallGroup,w);for(var k=n0;k<wallGroup.children.length;k++)wallGroup.children[k].userData.wi=i});
   MODEL.solids.forEach(function(q){box(wallGroup,MATS.core,q[0]*s,q[2]*s,0,H,q[1]*s,q[3]*s,true)});
   wetTiles(wallGroup);collectWindows();
-  if(STYLES[S.style].flat)wallOutlines(wallGroup);
+  wallOutlines(wallGroup,!STYLES[S.style].flat);
   world.add(wallGroup);
   /* ריהוט */
   furnGroup=new T.Group();
