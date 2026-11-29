@@ -1578,6 +1578,13 @@ async function csmProspectByPhone(from: string): Promise<{ id: string; name: str
   return data ?? null;
 }
 
+/** היעד של חיוג יוצא בכתובת ה-callback: סוכן/ת או ליד של ההטמעה */
+function csmTargetQs(agentId: string, prospectId: string): string {
+  return agentId ? `&agent=${encodeURIComponent(agentId)}` : `&prospect=${encodeURIComponent(prospectId)}`;
+}
+
+const isUuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
+
 function csmCb(event: string, line: string, from: string, extra = ""): string {
   return `${PUBLIC_BASE}?event=${event}&line=${encodeURIComponent(line)}&from=${encodeURIComponent(from)}${extra}`;
 }
@@ -1799,16 +1806,21 @@ async function csmClick2Call(req: Request): Promise<Response> {
     .select("id, phone_e164, active").eq("user_id", uid).maybeSingle();
   if (!staff?.active) return corsJson({ error: "not_allowed" }, 403);
 
+  // השורה של אשת הצוות לא תלויה ביעד: רצה במקביל לפענוח שלו
+  const linePromise = supabase.from("csm_phone_lines").select("id, twilio_number")
+    .eq("staff_id", staff.id).eq("active", true).maybeSingle();
+
   let targetPhone = "";
+  let freePhone = "";   // מספר חופשי שעוד אינו ליד: נקלט רק אחרי שכל הבדיקות עברו
   if (agentId) {
-    if (!/^[0-9a-f-]{36}$/i.test(agentId)) return corsJson({ error: "agent_not_found" }, 404);
+    if (!isUuid(agentId)) return corsJson({ error: "agent_not_found" }, 404);
     const { data } = await supabase.from("agency_members").select("id, phone_e164, phone").eq("id", agentId)
       .eq("active", true).is("closed_at", null).eq("is_platform_admin", false).maybeSingle();
     if (!data) return corsJson({ error: "agent_not_found" }, 404);
     targetPhone = e164(data.phone_e164 || data.phone || "");
     if (!targetPhone) return corsJson({ error: "agent_no_phone" }, 400);
   } else if (prospectId) {
-    if (!/^[0-9a-f-]{36}$/i.test(prospectId)) return corsJson({ error: "prospect_not_found" }, 404);
+    if (!isUuid(prospectId)) return corsJson({ error: "prospect_not_found" }, 404);
     const { data } = await supabase.from("csm_prospects").select("id, phone_e164").eq("id", prospectId).maybeSingle();
     if (!data) return corsJson({ error: "prospect_not_found" }, 404);
     targetPhone = e164(data.phone_e164 || "");
@@ -1817,23 +1829,16 @@ async function csmClick2Call(req: Request): Promise<Response> {
     // מספר חופשי: ישראלי בלבד, בלי מספרי 1-700/1-800/1-900 (אותה בדיקה במסד: csm_dialable_msisdn)
     const { data: ok } = await supabase.rpc("csm_dialable_msisdn", { p_phone: String(body?.phone || "") });
     if (!ok) return corsJson({ error: "invalid_phone" }, 400);
-    const { data: member } = await supabase.from("agency_members").select("id, phone_e164, phone")
+    const { data: member } = await supabase.from("agency_members").select("id")
       .eq("phone_e164", ok as string).eq("active", true).is("closed_at", null).eq("is_platform_admin", false).maybeSingle();
-    if (member) {
-      agentId = member.id;
-    } else {
-      const { data: pid } = await supabase.rpc("_csm_prospect_for_phone",
-        { p_phone: String(body?.phone || ""), p_name: String(body?.name || ""), p_uid: uid });
-      if (!pid) return corsJson({ error: "invalid_phone" }, 400);
-      prospectId = pid as string;
-    }
+    if (member) agentId = member.id;
+    else freePhone = String(body?.phone || "");
     targetPhone = e164(ok as string);
   }
 
-  const { data: line } = await supabase.from("csm_phone_lines").select("id, twilio_number")
-    .eq("staff_id", staff.id).eq("active", true).maybeSingle();
-  if (!line) return corsJson({ error: "no_line" }, 409);
+  const { data: line } = await linePromise;
   const staffPhone = e164(staff.phone_e164 || "");
+  if (!line) return corsJson({ error: "no_line" }, 409);
   if (!staffPhone) return corsJson({ error: "no_phone" }, 400);
   if (targetPhone === staffPhone) return corsJson({ error: "same_number" }, 400);
 
@@ -1841,8 +1846,19 @@ async function csmClick2Call(req: Request): Promise<Response> {
   if (now - (csmC2cLast.get(staff.id) ?? 0) < CSM_C2C_GAP_MS) return corsJson({ error: "rate_limited" }, 429);
   csmC2cLast.set(staff.id, now);
 
-  const bridge = csmCb("csm-c2c", line.id, "",
-    agentId ? `&agent=${encodeURIComponent(agentId)}` : `&prospect=${encodeURIComponent(prospectId)}`);
+  // ליד חדש נוצר רק כאן, ונמחק אם Twilio לא יצרה שיחה (מספר שגוי היה מצטבר בצנרת)
+  let createdProspect = false;
+  if (freePhone) {
+    const { data: known } = await supabase.from("csm_prospects").select("id").eq("phone_e164", targetPhone.replace("+", "")).maybeSingle();
+    const { data: pid } = known
+      ? { data: known.id as string }
+      : await supabase.rpc("_csm_prospect_for_phone", { p_phone: freePhone, p_name: String(body?.name || ""), p_uid: uid });
+    if (!pid) { csmC2cLast.delete(staff.id); return corsJson({ error: "invalid_phone" }, 400); }
+    prospectId = pid as string;
+    createdProspect = !known;
+  }
+
+  const bridge = csmCb("csm-c2c", line.id, "", csmTargetQs(agentId, prospectId));
   const res = await fetch(`${TW_API()}/Calls.json`, {
     method: "POST",
     headers: { Authorization: twilioAuth(), "Content-Type": "application/x-www-form-urlencoded" },
@@ -1852,6 +1868,7 @@ async function csmClick2Call(req: Request): Promise<Response> {
   });
   if (!res.ok) {
     csmC2cLast.delete(staff.id);
+    if (createdProspect) await supabase.from("csm_prospects").delete().eq("id", prospectId);
     console.error("csm click2call failed", res.status, (await res.text()).slice(0, 300));
     return corsJson({ error: "twilio_failed" }, 502);
   }
@@ -1864,20 +1881,21 @@ async function csmC2cBridge(q: URLSearchParams): Promise<Response> {
   const lineId = q.get("line") || "";
   const agentId = q.get("agent") || "";
   const prospectId = q.get("prospect") || "";
-  const { data: line } = await supabase.from("csm_phone_lines")
-    .select("id, twilio_number, active").eq("id", lineId).maybeSingle();
-  // הסוכן/ת או הליד: אותו חיבור, ובלי לחשוף את המספר לדפדפן
-  const who = agentId
-    ? (await supabase.from("agency_members").select("display_name, phone_e164, phone, active").eq("id", agentId).maybeSingle()).data
-    : (await supabase.from("csm_prospects").select("name, phone_e164").eq("id", prospectId).maybeSingle()).data;
-  const rec = who as Record<string, string | boolean | null> | null;
-  const target = e164(String(rec?.phone_e164 || rec?.phone || ""));
-  const name = String((agentId ? rec?.display_name : rec?.name) || "");
-  if (!line?.active || !rec || (agentId && !rec.active) || !target) {
+  // הקו והיעד לא תלויים זה בזה: הצוות שענתה מחכה בשקט עד שה-TwiML חוזר
+  const [{ data: line }, who] = await Promise.all([
+    supabase.from("csm_phone_lines").select("id, twilio_number, active").eq("id", lineId).maybeSingle(),
+    agentId
+      ? supabase.from("agency_members").select("display_name, phone_e164, phone, active").eq("id", agentId).maybeSingle()
+        .then(({ data }) => ({ name: data?.display_name || "", phone: data?.phone_e164 || data?.phone || "", ok: !!data?.active }))
+      : supabase.from("csm_prospects").select("name, phone_e164").eq("id", prospectId).maybeSingle()
+        .then(({ data }) => ({ name: data?.name || "", phone: data?.phone_e164 || "", ok: !!data })),
+  ]);
+  const { name, phone, ok } = who;
+  const target = e164(phone);
+  if (!line?.active || !ok || !target) {
     return xml(`<Say ${VOICE}>${escXml(MSG_C2C_FAILED)}</Say><Hangup/>`);
   }
-  const link = agentId ? `&agent=${encodeURIComponent(agentId)}` : `&prospect=${encodeURIComponent(prospectId)}`;
-  const recCb = escXml(csmCb("csm-recording", line.id, "", link));
+  const recCb = escXml(csmCb("csm-recording", line.id, "", csmTargetQs(agentId, prospectId)));
   const action = escXml(`${PUBLIC_BASE}?event=csm-c2c-done`);
   const notice = escXml(`${PUBLIC_BASE}?event=csm-c2c-notice`);
   return xml(

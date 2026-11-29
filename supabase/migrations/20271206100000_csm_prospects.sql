@@ -9,7 +9,6 @@
 create table if not exists public.csm_prospects (
   id          uuid primary key default gen_random_uuid(),
   name        text check (name is null or char_length(name) <= 120),
-  phone       text check (phone is null or char_length(phone) <= 30),
   phone_e164  text,
   email       text check (email is null or char_length(email) <= 200),
   office      text check (office is null or char_length(office) <= 160),
@@ -54,8 +53,8 @@ language sql
 immutable
 set search_path = ''
 as $$
-  select case when public.normalize_msisdn(p_phone) ~ '^972([23489][0-9]{7}|5[0-9]{8}|7[0-9]{8})$'
-              then public.normalize_msisdn(p_phone) end;
+  select n from (select public.normalize_msisdn(p_phone) as n) x
+   where n ~ '^972([23489][0-9]{7}|5[0-9]{8}|7[0-9]{8})$';
 $$;
 revoke all on function public.csm_dialable_msisdn(text) from public, anon, authenticated;
 grant execute on function public.csm_dialable_msisdn(text) to authenticated, service_role;
@@ -111,12 +110,12 @@ begin
   end if;
 
   if p_id is null then
-    insert into public.csm_prospects (name, phone, phone_e164, email, office, notes, status, created_by)
-    values (v_name, v_phone, v_e164, v_email, v_office, v_notes, v_status, auth.uid())
+    insert into public.csm_prospects (name, phone_e164, email, office, notes, status, created_by)
+    values (v_name, v_e164, v_email, v_office, v_notes, v_status, auth.uid())
     returning id into v_id;
   else
     update public.csm_prospects
-       set name = v_name, phone = v_phone, phone_e164 = v_e164, email = v_email, office = v_office,
+       set name = v_name, phone_e164 = v_e164, email = v_email, office = v_office,
            notes = v_notes, status = v_status, updated_at = now()
      where id = p_id
     returning id into v_id;
@@ -144,8 +143,8 @@ begin
   if v_e164 is null then return null; end if;
   select id into v_id from public.csm_prospects where phone_e164 = v_e164;
   if v_id is not null then return v_id; end if;
-  insert into public.csm_prospects (name, phone, phone_e164, source, created_by)
-  values (nullif(btrim(coalesce(p_name, '')), ''), p_phone, v_e164, 'dial', p_uid)
+  insert into public.csm_prospects (name, phone_e164, source, created_by)
+  values (nullif(btrim(coalesce(p_name, '')), ''), v_e164, 'dial', p_uid)
   on conflict (phone_e164) where phone_e164 is not null do nothing
   returning id into v_id;
   if v_id is null then

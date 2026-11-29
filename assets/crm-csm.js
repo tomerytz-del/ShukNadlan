@@ -222,7 +222,10 @@ function csmRender(){
   if (csmTab === 'today') { host.innerHTML = '<div class="empty-state">טוען…</div>'; csmLoadToday(); }
   else if (csmTab === 'pipeline') host.innerHTML = csmPipelineHtml();
   else if (csmTab === 'offices') host.innerHTML = csmOfficesHtml();
-  else if (csmTab === 'prospects') { host.innerHTML = csmProspects.length ? csmProspectsHtml() : '<div class="empty-state">טוען…</div>'; csmLoadProspects(); }
+  else if (csmTab === 'prospects'){
+    if (csmProspLoaded) host.innerHTML = csmProspectsHtml();
+    else { host.innerHTML = '<div class="empty-state">טוען…</div>'; csmLoadProspects(); }
+  }
   else if (csmTab === 'mentor') host.innerHTML = csmMentorHtml();
   else if (csmTab === 'staff') { host.innerHTML = '<div class="empty-state">טוען…</div>'; csmLoadStaff(); }
   else if (csmTab === 'calls') { host.innerHTML = '<div class="empty-state">טוען…</div>'; csmLoadCalls(); }
@@ -1849,7 +1852,7 @@ async function csmStartC2c(btn, body, name){
   const r = await csmTwilio('csm-click2call', body);
   if (r.error){ btn.disabled = false; showToast(CSM_C2C_ERR[r.error] || CSM_LINE_ERR[r.error] || 'לא יצאה שיחה: ' + heErr({ code:r.error, message:r.error })); return; }
   showToast('מצלצלים אלייך עכשיו. אחרי שתעני תחובר/י ל' + name + '. ההקלטה והסיכום יגיעו ל"הקלטות".');
-  if (r.prospect_id && !csmProspects.some(x => x.id === r.prospect_id)) csmProspects = [];   // ליד חדש מהחיוג - ייטען מחדש
+  if (r.prospect_id && !csmProspects.some(x => x.id === r.prospect_id)) csmProspLoaded = false;   // ליד חדש מהחיוג - ייטען מחדש
   setTimeout(() => { btn.disabled = false; }, 15000);
 }
 
@@ -1862,7 +1865,13 @@ const CSM_PROSPECT_ERR = {
   phone_taken:'המספר הזה כבר רשום אצל ליד אחר', phone_is_agent:'המספר הזה שייך לסוכן/ת שכבר במערכת, ואפשר למצוא אותו/ה בצנרת',
   phone_is_staff:'המספר הזה שייך לצוות ההטמעה', not_found:'הליד לא נמצא'
 };
+/* תשובת RPC שמחזירה {error} בלי לזרוק: הודעה בעברית, או '' כשהצליח */
+function csmRpcErr(error, data, map){
+  if (error) return heErr(error);
+  return data && data.error ? (map[data.error] || data.error) : '';
+}
 let csmProspects = [];
+let csmProspLoaded = false;   // נטען פעם אחת; סינון, עריכה ומחיקה לא שואבים מחדש
 let csmProspFilter = 'open';   // open | joined | dropped | all
 let csmProspEdit = null;       // null | 'new' | מזהה
 
@@ -1872,12 +1881,13 @@ async function csmLoadProspects(){
   const host = document.getElementById('csmBody');
   if (error){ host.innerHTML = '<div class="empty-state">' + escapeHtml(heErr(error)) + '</div>'; return; }
   csmProspects = data || [];
+  csmProspLoaded = true;
   host.innerHTML = csmProspectsHtml();
 }
 
 function csmProspCallMenu(p){
-  const who = escapeHtml(p.name || csmLocalPhone(p.phone_e164));
   if (!p.phone_e164) return '';
+  const who = escapeHtml(p.name || csmLocalPhone(p.phone_e164));
   const rec = csmCtx().isStaff
     ? `<button type="button" class="csm-menu-item" data-csm-c2c-prospect="${escapeHtml(p.id)}" data-name="${who}"><b>מוקלט, דרך המספר של ההטמעה</b><small>מצלצל אלייך ואז מחבר. ההקלטה והסיכום יגיעו להקלטות</small></button>` : '';
   if (!rec) return `<a class="btn btn-call" href="tel:+${escapeHtml(p.phone_e164)}" aria-label="התקשרות ל${who}">📞 התקשרות</a>`;
@@ -1933,11 +1943,7 @@ function csmProspectFormHtml(p){
 function csmProspectsHtml(){
   const isStaff = csmCtx().isStaff;
   const editing = csmProspEdit && csmProspEdit !== 'new' ? csmProspects.find(x => x.id === csmProspEdit) : null;
-  const inFilter = p => csmProspFilter === 'all' ? true
-    : csmProspFilter === 'joined' ? p.status === 'joined'
-    : csmProspFilter === 'dropped' ? p.status === 'dropped'
-    : p.status !== 'joined' && p.status !== 'dropped';
-  const rows = csmProspects.filter(inFilter);
+  const rows = csmProspects.filter(p => csmProspFilter === 'all' || (csmProspFilter === 'open' ? !['joined', 'dropped'].includes(p.status) : p.status === csmProspFilter));
   const chips = `<div class="csm-stage-chips" role="tablist" aria-label="סינון לידים">${[['open', 'פתוחים'], ['joined', 'הצטרפו'], ['dropped', 'לא רלוונטי'], ['all', 'הכל']].map(([k, l]) =>
     `<button type="button" role="tab" data-csm-prospect-filter="${k}" aria-selected="${csmProspFilter === k}">${escapeHtml(l)}</button>`).join('')}</div>`;
   const dialer = isStaff ? `<section class="csm-card">
@@ -1963,11 +1969,10 @@ async function csmSaveProspect(btn){
     p_id: form.dataset.id || null, p_name: v('csmPName'), p_phone: v('csmPPhone'), p_email: v('csmPEmail'),
     p_office: v('csmPOffice'), p_notes: v('csmPNotes'), p_status: v('csmPStatus') });
   btn.disabled = false;
-  if (error || (data && data.error)){
-    showToast('לא נשמר: ' + (data && data.error ? (CSM_PROSPECT_ERR[data.error] || data.error) : heErr(error)));
-    return;
-  }
+  const err = csmRpcErr(error, data, CSM_PROSPECT_ERR);
+  if (err){ showToast('לא נשמר: ' + err); return; }
   csmProspEdit = null;
+  csmProspLoaded = false;
   showToast('הליד נשמר');
   csmRender();
 }
@@ -2003,7 +2008,7 @@ function csmAgentNotesHtml(){
   if (notes === null) return '<div class="csm-hint">טוען הערות...</div>';
   if (!notes.length) return '<div class="csm-hint">אין עדיין הערות.</div>';
   return notes.map(n => `<div class="csm-note">
-      <div class="csm-card-meta">${escapeHtml(n.author_name || '')} · ${escapeHtml(new Date(n.created_at).toLocaleString('he-IL', { day:'numeric', month:'numeric', year:'2-digit', hour:'2-digit', minute:'2-digit' }))}
+      <div class="csm-card-meta">${escapeHtml(n.author_name || '')} · ${escapeHtml(new Date(n.created_at).toLocaleString('he-IL', { timeZone: CSM_TZ, day:'numeric', month:'numeric', year:'2-digit', hour:'2-digit', minute:'2-digit' }))}
         <button type="button" class="btn btn-ghost btn-sm" data-csm-note-del="${escapeHtml(n.id)}" aria-label="מחיקת ההערה">🗑</button></div>
       <p>${escapeHtml(n.body).replace(/\n/g, '<br>')}</p>
     </div>`).join('');
@@ -2067,13 +2072,13 @@ async function csmSaveAgentEdit(btn){
   const { data, error } = await sb.rpc('csm_agent_update', {
     p_agent_id: csmAgentEdit.id, p_name: v('csmAeName'), p_phone: v('csmAePhone'), p_email: v('csmAeEmail') });
   btn.disabled = false;
-  if (error || (data && data.error)){
-    showToast('לא נשמר: ' + (data && data.error ? (CSM_AGENT_EDIT_ERR[data.error] || data.error) : heErr(error)));
-    return;
-  }
+  const err = csmRpcErr(error, data, CSM_AGENT_EDIT_ERR);
+  if (err){ showToast('לא נשמר: ' + err); return; }
   showToast('הפרטים נשמרו');
+  const row = csmRows.find(x => x.agent_id === csmAgentEdit.id);
+  if (row){ row.display_name = v('csmAeName').trim(); row.phone = v('csmAePhone').trim() || null; row.email = v('csmAeEmail').trim().toLowerCase() || null; }
   csmCloseAgentEdit();
-  loadCsm(true);
+  csmRender();
 }
 
 async function csmAddAgentNote(btn){
@@ -2083,10 +2088,8 @@ async function csmAddAgentNote(btn){
   btn.disabled = true;
   const { data, error } = await sb.rpc('csm_agent_note_add', { p_agent_id: csmAgentEdit.id, p_body: body });
   btn.disabled = false;
-  if (error || (data && data.error)){
-    showToast('ההערה לא נשמרה: ' + (data && data.error ? (CSM_AGENT_EDIT_ERR[data.error] || data.error) : heErr(error)));
-    return;
-  }
+  const err = csmRpcErr(error, data, CSM_AGENT_EDIT_ERR);
+  if (err){ showToast('ההערה לא נשמרה: ' + err); return; }
   ta.value = '';
   csmLoadAgentNotes();
 }
