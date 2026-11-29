@@ -182,13 +182,23 @@ const correction = "תתקני, הפגישה עם עליזה היא היום ב�
 {
   const agentSrc = readFileSync(new URL("../supabase/functions/whatsapp-webhook/agent.ts", import.meta.url), "utf8");
   check("הערת האישור הקצר מוגדרת פעם אחת", (agentSrc.match(/export const CREATE_REPLY_NOTE =/g) || []).length === 1);
-  const propFn = agentSrc.slice(agentSrc.indexOf("async function toolCreateProperty"), agentSrc.indexOf("/** 1 ב-gabriela_ask_before_publish"));
-  check("create_property מחזיר reply_note בשני המסלולים (created משותף)", /const created = \{[^}]*reply_note: CREATE_REPLY_NOTE/s.test(propFn)
-    && /\.\.\.created,\s*published: false/.test(propFn) && /return \{ \.\.\.created, \.\.\.await attachDeveloperAsk/.test(propFn));
-  const clientFn = agentSrc.slice(agentSrc.indexOf("async function toolCreateClient"), agentSrc.indexOf("async function toolUpdateClient"));
-  check("create_client מחזיר reply_note, וההתאמות לא קוצרו", /ok: true,\s*\/\/[^\n]*\n\s*reply_note: CREATE_REPLY_NOTE/.test(clientFn)
-    && clientFn.includes("matches_now_note: MATCHES_NOW_NOTE"));
-  check("הערה בלי מקף ארוך, ושתי שורות עד שלוש", !/[—–]/.test(agentSrc.match(/export const CREATE_REPLY_NOTE =[\s\S]*?;/)![0]));
+  const at = (needle: string) => {
+    const i = agentSrc.indexOf(needle);
+    if (i < 0) throw new Error(`לא נמצא ב-agent.ts: ${needle}`);
+    return i;
+  };
+  const propFn = agentSrc.slice(at("async function toolCreateProperty"), at("/** 1 ב-gabriela_ask_before_publish"));
+  check("create_property: reply_note רק במקרה הנקי, ולא במסלול שער הפרסום",
+    /const plainCreate = !heldCount && !hoodWarning && !elsewhereWarning/.test(propFn)
+      && /\.\.\.\(plainCreate \? \{ reply_note: CREATE_REPLY_NOTE \} : \{\}\)/.test(propFn)
+      && !/const created = \{[^}]*reply_note/s.test(propFn)
+      && !/needs_confirmation: true,[\s\S]*reply_note/.test(propFn));
+  const clientFn = agentSrc.slice(at("async function toolCreateClient"), at("async function toolUpdateClient"));
+  check("create_client: הערה שמוציאה מהשורות את ask ואת matches_now, וההתאמות לא קוצרו",
+    /reply_note: CLIENT_REPLY_NOTE/.test(clientFn) && clientFn.includes("matches_now_note: MATCHES_NOW_NOTE"));
+  const clientNote = agentSrc.match(/export const CLIENT_REPLY_NOTE =[\s\S]*?;/)![0];
+  check("ההערות בלי מקף ארוך, והלקוח מזכיר ask ו-matches_now", !/[—–]/.test(agentSrc.match(/export const CREATE_REPLY_NOTE =[\s\S]*?;/)![0] + clientNote)
+    && clientNote.includes("ask") && clientNote.includes("matches_now"));
 }
 
 const reading = likelyReading(correction) || "";

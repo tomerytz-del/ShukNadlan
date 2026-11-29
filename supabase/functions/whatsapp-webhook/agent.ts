@@ -2905,6 +2905,11 @@ export const CREATE_REPLY_NOTE =
   "אשר/י בשתיים-שלוש שורות: מה נשמר (סוג, חדרים, כתובת, מחיר) ומה חסר או מה השלב הבא. " +
   "אל תחזור/י על כל פרט שנאמר, ואל תוסיף/י הערה על מה שכבר יצא ככפתור.";
 
+/** כרטיס לקוח/ה: האישור עצמו בקצרה. שאלות ב-ask והתאמות ב-matches_now נמסרות כמו שהן, ואינן חלק מהשורות. */
+export const CLIENT_REPLY_NOTE =
+  "אשר/י את הכרטיס עצמו בשורה או שתיים (מה נשמר ומה חסר). שאלות ב-ask וההתאמות ב-matches_now " +
+  "נמסרות לפי ההנחיות שלהן, בלי לקצר אותן ובלי לספור אותן בשורות האלה.";
+
 async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknown>) {
   if (!ctx.agent.agency_id) {
     return { ok: false, error: "לסוכן/ת אין משרד משויך - צריך להשלים הרשמה בדשבורד." };
@@ -3018,9 +3023,11 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   if (heldCount === 0) ctx.conv.pending_images = [];
   else ctx.conv.pending_images = ctx.conv.pending_images.filter((u) => !images.includes(u));
 
+  // אישור קצר רק במקרה הנקי. אזהרה, תמונות שלא צורפו, מיקום משוער או שער פרסום חייבים להימסר, ואין לקצר מעליהם
+  const plainCreate = !heldCount && !hoodWarning && !elsewhereWarning &&
+    !["zone", "street", "neighborhood", "city"].includes(String(data.location_precision || ""));
   const created = {
     ok: true,
-    reply_note: CREATE_REPLY_NOTE,
     property_id: data.id,
     title: data.title,
     status: payload.status,
@@ -3054,7 +3061,13 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
     ...(payload.status === "active" ? modelLink(ctx, propertyLink(data.id), "לדף הנכס", "הדף באתר:", "link") : {}),
     ...propertyCreatedEdit(ctx, data.id, data.title),
   };
-  if (!askFirst) return { ...created, ...await attachDeveloperAsk(ctx, data.id) };
+  if (!askFirst) {
+    return {
+      ...created,
+      ...(plainCreate ? { reply_note: CREATE_REPLY_NOTE } : {}),
+      ...await attachDeveloperAsk(ctx, data.id),
+    };
+  }
   const gate = await askPublishConfirm(ctx, data.id, String(data.title || ""));
   const developerAsk = await attachDeveloperAsk(ctx, data.id);
   return {
@@ -6566,8 +6579,8 @@ async function toolCreateClient(ctx: ToolContext, input: Record<string, unknown>
     : null;
   return {
     ok: true,
-    // כרטיס שנשמר: אישור קצר. ההתאמות שבהמשך (matches_now) נשארות לפי MATCHES_NOW_NOTE
-    reply_note: CREATE_REPLY_NOTE,
+    // כרטיס שנשמר: אישור קצר. השאלות וההתאמות נשארות לפי ההנחיות שלהן (CLIENT_REPLY_NOTE)
+    reply_note: CLIENT_REPLY_NOTE,
     client_id: saved.id,
     full_name: saved.full_name,
     ...savedCard(saved),
