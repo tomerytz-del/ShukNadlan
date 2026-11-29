@@ -3885,14 +3885,10 @@ var l=document.createElement('link');l.rel='preload';l.as='image';l.href=a[0];l.
     html.beta-hero body .ss-card.ss-free-only .ss-smart > *{position:relative;z-index:1}
     html.beta-hero body .ss-card.ss-free-only .ss-field{flex:1 1 0;min-height:44px}
     html.beta-hero body .ss-card.ss-free-only .ss-input{padding:10px 6px}
-    /* 29.11.2026 (תומר): בטלפון בלי הכוכב, ושבב האזור הוא סיכה בלבד בקצה הימני של השדה (פותחת את בורר השווקים) */
-    html.beta-hero body .ss-card.ss-free-only .ss-spark{display:none}
-    html.beta-hero body .ss-card.ss-free-only .ss-mkt{display:inline-flex;justify-content:center;width:40px;min-height:44px;max-width:none;padding:0;margin:0;border:0;background:none}
-    html.beta-hero body .ss-card.ss-free-only .ss-mkt[hidden]{display:none}
-    html.beta-hero body .ss-card.ss-free-only .ss-mkt svg{width:20px;height:20px}
-    html.beta-hero body .ss-card.ss-free-only .ss-mkt .ss-mkt-l,html.beta-hero body .ss-card.ss-free-only .ss-mkt .ss-mkt-c{display:none}
-    html.beta-hero body .ss-card.ss-free-only .ss-mkt:focus-visible{outline:3px solid #c9a227;outline-offset:-3px;border-radius:12px}
-    html.beta-hero body .ss-card.ss-free-only .ss-mkt[hidden] ~ .ss-field{padding-inline-start:8px}
+    /* 29.11.2026 (תומר): בטלפון בלי הכוכב ובלי שבב האזור בשורת החיפוש (בחירת האזור נשארת בסיכה שבכותרת, .hdr-mkt). במקומו זכוכית מגדלת בקצה הימני של השדה */
+    html.beta-hero body .ss-card.ss-free-only .ss-spark,html.beta-hero body .ss-card.ss-free-only .ss-mkt{display:none}
+    html.beta-hero body .ss-card.ss-free-only .ss-field::before{content:"";flex:none;align-self:center;width:20px;height:20px;margin-inline-start:12px;
+      background:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e2a6b' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='m16 16 4.5 4.5'/%3E%3C/svg%3E") center/20px no-repeat}
     /* ובראש התוצאות: גלישה בהחלקה · הצג במפה · משפך (הסינון המתקדם כאייקון) בשורה אחת. כמו ב-hero: ההחלקה מלאה, המפה לבנה במסגרת */
     html.beta-hero body #searchResults .sr-head .sr-swipe{justify-content:center;min-height:44px;padding-block:0;white-space:nowrap;background:#0e2a6b;color:#fff}
     html.beta-hero body #searchResults .sr-head .sr-swipe-n{display:none}
