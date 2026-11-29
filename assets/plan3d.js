@@ -89,6 +89,10 @@ function roomSpot(r){var c=center(),q=r.r[0],x=(q[0]+q[2])/2*S.scale,z=(q[1]+q[3
    דלת בקיר חיצוני היא דלת הכניסה, ועומדים בה. פתח פנימי הוא המעבר לדירה, ועומדים מולו בקצה הרחוק */
 function startFp(){
   var s=S.scale,IN=60,rooms=MODEL.rooms,r=null,i;
+  /* נקודת פתיחה שנקבעה ידנית (settings.start: x ו-y בפיקסלים של התוכנית, yaw במעלות כמו הצפון): גוברת על החיפוש.
+     בלי זה הפתיחה היא ניצב לקיר הדלת, וזה לא תמיד מה שרוצים להראות ראשון (למשל המטבח) */
+  var st=SETTINGS.start;
+  if(st&&isFinite(+st.x)&&isFinite(+st.y)&&isFinite(+st.yaw))return {x:+st.x*s,z:+st.y*s,yaw:+st.yaw*Math.PI/180,pitch:-0.04};
   /* קודם כול: תווית "כניסה" והדלת הקרובה אליה. התווית יושבת בצד של הדירה, ולכן היא גם אומרת לאיזה צד מסתכלים */
   /* האחרונה: תווית דלת הכניסה נכתבת אחרי תווית של חדר ששמו "כניסה". דלת בקיר חיצוני קודמת לדלת פנימית קרובה יותר */
   var labs=MODEL.labels.filter(function(l){return /כניסה/.test(l[0])}),lab=labs[labs.length-1];
