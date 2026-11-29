@@ -1148,7 +1148,7 @@ let lbIndex = 0;
    תוכניות דירה ותמונות עם פרטים קטנים לא קריאות בלי זה. */
 const lbZ = { s:1, x:0, y:0, MAX:5 };
 const lbPtrs = new Map();
-let lbPinch = 0, lbMoved = false;
+let lbPinch = 0;
 function lbZoomApply(){
   const img = document.getElementById('lbImage');
   const stage = img.parentElement;
@@ -1190,7 +1190,6 @@ function lbZoomReset(){ lbZ.s = 1; lbZ.x = 0; lbZ.y = 0; lbZoomApply(); }
   img.addEventListener('pointerdown', (e)=>{
     img.setPointerCapture(e.pointerId);
     lbPtrs.set(e.pointerId, { x:e.clientX, y:e.clientY });
-    lbMoved = false;
     if (lbPtrs.size === 2){ const [a,b] = [...lbPtrs.values()]; lbPinch = Math.hypot(a.x-b.x, a.y-b.y); }
     if (lbZ.s > 1) img.classList.add('panning');
   });
@@ -1202,12 +1201,11 @@ function lbZoomReset(){ lbZ.s = 1; lbZ.x = 0; lbZ.y = 0; lbZoomApply(); }
       const [a,b] = [...lbPtrs.values()];
       const d = Math.hypot(a.x-b.x, a.y-b.y);
       if (lbPinch) lbZoomTo(lbZ.s * d / lbPinch, (a.x+b.x)/2, (a.y+b.y)/2);
-      lbPinch = d; lbMoved = true;
+      lbPinch = d;
       return;
     }
     if (lbZ.s > 1){
       lbZ.x += e.clientX - p.x; lbZ.y += e.clientY - p.y;
-      lbMoved = true;
       lbZoomApply();
     }
     p.x = e.clientX; p.y = e.clientY;
