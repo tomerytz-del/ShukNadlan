@@ -1832,7 +1832,16 @@ async function csmClick2Call(req: Request): Promise<Response> {
     const { data: member } = await supabase.from("agency_members").select("id")
       .eq("phone_e164", ok as string).eq("active", true).is("closed_at", null).eq("is_platform_admin", false).maybeSingle();
     if (member) agentId = member.id;
-    else freePhone = String(body?.phone || "");
+    else {
+      // אותן בדיקות של csm_prospect_save: לא צוות, ולא סוכן/ת שאינו/ה פעיל/ה (המפתח הייחודי חל גם עליהם)
+      const [{ data: st }, { data: gone }] = await Promise.all([
+        supabase.from("csm_staff").select("id").eq("phone_e164", ok as string).maybeSingle(),
+        supabase.from("agency_members").select("id").eq("phone_e164", ok as string).maybeSingle(),
+      ]);
+      if (st) return corsJson({ error: "phone_is_staff" }, 400);
+      if (gone) return corsJson({ error: "phone_is_agent" }, 400);
+      freePhone = String(body?.phone || "");
+    }
     targetPhone = e164(ok as string);
   }
 

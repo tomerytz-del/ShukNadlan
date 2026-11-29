@@ -1045,6 +1045,8 @@ const CSM_C2C_ERR = {
   same_number:'הטלפון של הסוכן/ת זהה לנייד שלך, ואי אפשר לחבר שיחה לעצמך.',
   rate_limited:'כבר חייגת הרגע. כדאי להמתין כמה שניות.',
   twilio_failed:'Twilio לא הצליחה להתחיל את השיחה. אפשר לנסות שוב.',
+  invalid_phone:'מספר הטלפון אינו תקין. אפשר נייד, קו קבוע או 07x ישראלי.', prospect_not_found:'הליד לא נמצא', prospect_no_phone:'אין טלפון בכרטיס הליד.',
+  phone_is_staff:'המספר הזה שייך לצוות ההטמעה.', phone_is_agent:'המספר הזה שייך לסוכן/ת שאינו/ה פעיל/ה, ולא אפשר להוסיף אותו/ה כליד.',
   not_allowed:'החיוג זמין לצוות ההטמעה בלבד.', unauthorized:'פג תוקף החיבור. יש להתחבר מחדש.',
 };
 
@@ -1852,7 +1854,7 @@ async function csmStartC2c(btn, body, name){
   const r = await csmTwilio('csm-click2call', body);
   if (r.error){ btn.disabled = false; showToast(CSM_C2C_ERR[r.error] || CSM_LINE_ERR[r.error] || 'לא יצאה שיחה: ' + heErr({ code:r.error, message:r.error })); return; }
   showToast('מצלצלים אלייך עכשיו. אחרי שתעני תחובר/י ל' + name + '. ההקלטה והסיכום יגיעו ל"הקלטות".');
-  if (r.prospect_id && !csmProspects.some(x => x.id === r.prospect_id)) csmProspLoaded = false;   // ליד חדש מהחיוג - ייטען מחדש
+  if (r.prospect_id && !csmProspects.some(x => x.id === r.prospect_id)) { csmProspLoaded = false; if (csmTab === 'prospects') csmRender(); }   // ליד חדש מהחיוג - ייטען מחדש
   setTimeout(() => { btn.disabled = false; }, 15000);
 }
 
@@ -2068,14 +2070,15 @@ function csmCloseAgentEdit(){
 
 async function csmSaveAgentEdit(btn){
   const v = id => (document.getElementById(id) || {}).value || '';
+  const agentId = csmAgentEdit.id;   // החלון עלול להיסגר בזמן השמירה
   btn.disabled = true;
   const { data, error } = await sb.rpc('csm_agent_update', {
-    p_agent_id: csmAgentEdit.id, p_name: v('csmAeName'), p_phone: v('csmAePhone'), p_email: v('csmAeEmail') });
+    p_agent_id: agentId, p_name: v('csmAeName'), p_phone: v('csmAePhone'), p_email: v('csmAeEmail') });
   btn.disabled = false;
   const err = csmRpcErr(error, data, CSM_AGENT_EDIT_ERR);
   if (err){ showToast('לא נשמר: ' + err); return; }
   showToast('הפרטים נשמרו');
-  const row = csmRows.find(x => x.agent_id === csmAgentEdit.id);
+  const row = csmRows.find(x => x.agent_id === agentId);
   if (row){ row.display_name = v('csmAeName').trim(); row.phone = v('csmAePhone').trim() || null; row.email = v('csmAeEmail').trim().toLowerCase() || null; }
   csmCloseAgentEdit();
   csmRender();
@@ -2086,7 +2089,8 @@ async function csmAddAgentNote(btn){
   const body = ta ? ta.value.trim() : '';
   if (!body){ showToast('כתבו הערה קודם'); return; }
   btn.disabled = true;
-  const { data, error } = await sb.rpc('csm_agent_note_add', { p_agent_id: csmAgentEdit.id, p_body: body });
+  const agentId = csmAgentEdit.id;
+  const { data, error } = await sb.rpc('csm_agent_note_add', { p_agent_id: agentId, p_body: body });
   btn.disabled = false;
   const err = csmRpcErr(error, data, CSM_AGENT_EDIT_ERR);
   if (err){ showToast('ההערה לא נשמרה: ' + err); return; }
@@ -2403,7 +2407,7 @@ function csmSetTab(tab){
     }
     const ca = e.target.closest('[data-csm-call-agent]');
     if (ca){
-      const { error } = await sb.from('csm_calls').update({ agent_id: ca.value || null }).eq('id', ca.dataset.csmCallAgent);
+      const { error } = await sb.from('csm_calls').update({ agent_id: ca.value || null, ...(ca.value ? { prospect_id: null } : {}) }).eq('id', ca.dataset.csmCallAgent);
       if (error) showToast('השיוך לא נשמר: ' + heErr(error)); else { const c = csmCalls.find(x => x.id === ca.dataset.csmCallAgent); if (c) c.agent_id = ca.value || null; csmRenderCalls(); }
       return;
     }

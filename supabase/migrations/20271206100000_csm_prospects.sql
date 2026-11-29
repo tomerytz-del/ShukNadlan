@@ -80,7 +80,8 @@ begin
   if not public.current_is_csm() then
     raise exception 'not_allowed' using errcode = '42501';
   end if;
-  if v_name is null or char_length(v_name) > 120 then
+  -- ליד שנוצר מחיוג יכול להישאר בלי שם, כל עוד יש לו טלפון
+  if char_length(coalesce(v_name, '')) > 120 or (v_name is null and v_phone is null) then
     return jsonb_build_object('error', 'invalid_name');
   end if;
   if v_status not in ('new', 'contacted', 'meeting', 'joined', 'dropped') then
@@ -109,6 +110,7 @@ begin
     end if;
   end if;
 
+  begin
   if p_id is null then
     insert into public.csm_prospects (name, phone_e164, email, office, notes, status, created_by)
     values (v_name, v_e164, v_email, v_office, v_notes, v_status, auth.uid())
@@ -123,6 +125,9 @@ begin
       return jsonb_build_object('error', 'not_found');
     end if;
   end if;
+  exception when unique_violation then
+    return jsonb_build_object('error', 'phone_taken');
+  end;
   return jsonb_build_object('success', true, 'id', v_id);
 end;
 $$;
