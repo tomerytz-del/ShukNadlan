@@ -8,6 +8,7 @@
 --   1. ‏csm_calls: direction (נכנסת / יוצאת), call_status (נענתה / לא נענתה / תפוס /
 --      תא קולי / נכשלה), והמצב 'logged' - שיחה בלי הקלטה, שאין מה לתמלל בה.
 --      ‏csm_calls_notify מגיבה רק ל-done/failed, ולכן 'logged' אינה כותבת התראה.
+--      ‏returned_at / returned_by: סימון "חזרתי אליו/ה" על שיחה נכנסת שלא נענתה.
 --   2. מילוי לאחור של הכיוון והסטטוס לשיחות הטלפון הקיימות (עד כאן הכיוון נגזר
 --      מהכותרת "שיחה יוצאת ל-").
 --   3. ‏csm_call_notes: הערות על שיחה. נכתבת רק ב-csm_call_note_add.
@@ -21,6 +22,9 @@
 -- ---------------------------------------------------------------------------
 alter table public.csm_calls add column if not exists direction text;
 alter table public.csm_calls add column if not exists call_status text;
+-- "חזרתי אליו/ה": שיחה נכנסת שלא נענתה ממתינה לחזרה עד שמסמנים. נכתב ישירות מהאזור (RLS של הצוות)
+alter table public.csm_calls add column if not exists returned_at timestamptz;
+alter table public.csm_calls add column if not exists returned_by uuid references auth.users(id) on delete set null;
 
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'csm_calls_direction_check') then
