@@ -150,11 +150,7 @@ async function failAndRespond(sb: Sb, charged: Charged, code: string, status: nu
     const { error } = await sb.storage.from(BUCKET).remove([sourcePath]);
     if (error) console.error("plan-model: remove source", charged.modelId, error.message);
   }
-  const what = code === "plan_unreadable"
-    ? "לא הצלחנו לקרוא את התוכנית. כדאי להעלות תמונה חדה וישרה של תוכנית דירה אחת."
-    : code === "plan_multi_unit"
-    ? "בקובץ יש יותר מדירה אחת. העלו קובץ נפרד לכל נכס, עם תוכנית של דירה אחת בלבד."
-    : "יצירת הדגם נכשלה.";
+  const what = REJECT_TEXT[code] ?? "יצירת הדגם נכשלה.";
   // ‏0 = fail_plan_model כבר החזירה קודם (ניסיון ראשון שתשובתו אבדה, או ה-cron): הכסף חזר, וצריך לומר את זה
   const money = refunded === null
     ? " החיוב יוחזר לארנק אוטומטית בתוך חצי שעה."
@@ -163,6 +159,11 @@ async function failAndRespond(sb: Sb, charged: Charged, code: string, status: nu
 }
 
 const MAX_FLOOR = 9;
+/** סירוב שהקובץ גורם לו (ולא תקלה אצלנו): ההודעה לבעלים, והסטטוס 422 */
+const REJECT_TEXT: Record<string, string> = {
+  plan_unreadable: "לא הצלחנו לקרוא את התוכנית. כדאי להעלות תמונה חדה וישרה של תוכנית דירה אחת.",
+  plan_multi_unit: "בקובץ יש יותר מדירה אחת. העלו קובץ נפרד לכל נכס, עם תוכנית של דירה אחת בלבד.",
+};
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 Deno.serve(async (req: Request) => {
@@ -312,10 +313,12 @@ Deno.serve(async (req: Request) => {
 
     if (floorBase) {
       // הבסיס מקבל tour_id אם עוד אין לו (קומה 0), והקומה החדשה נכנסת אחריו. service_role: הנעילה בדפדפן בלבד
-      const { error: t0 } = await supabase.from("plan_models").update({ tour_id: floorBase.tourId }).eq("id", floorBase.id).is("tour_id", null);
-      const { error: t1 } = await supabase.from("plan_models").update({
-        tour_id: floorBase.tourId, floor_no: floorBase.floorNo, floor_label: floorLabel || null,
-      }).eq("id", charged.modelId);
+      const [{ error: t0 }, { error: t1 }] = await Promise.all([
+        supabase.from("plan_models").update({ tour_id: floorBase.tourId }).eq("id", floorBase.id).is("tour_id", null),
+        supabase.from("plan_models").update({
+          tour_id: floorBase.tourId, floor_no: floorBase.floorNo, floor_label: floorLabel || null,
+        }).eq("id", charged.modelId),
+      ]);
       if (t0 || t1) throw new Error(`floor link: ${t0?.message ?? t1?.message}`);
     }
     const reading = await readPlan(apiKey, mime, b64, kind === "agent" ? ownerId : null);
@@ -325,6 +328,6 @@ Deno.serve(async (req: Request) => {
   } catch (e) {
     const code = e instanceof PlanReadError ? e.code : "plan_read_failed";
     console.error("plan-model: create", charged.modelId, code, errText(e));
-    return failAndRespond(supabase, charged, code, code === "plan_unreadable" || code === "plan_multi_unit" ? 422 : 502, path);
+    return failAndRespond(supabase, charged, code, code in REJECT_TEXT ? 422 : 502, path);
   }
 });

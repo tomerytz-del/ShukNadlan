@@ -36,10 +36,10 @@ var CAT={
   bed2:{n:'מיטה זוגית',w:160,d:200},bed1:{n:'מיטה יחיד',w:90,d:200},sofa:{n:'ספה',w:220,d:95},arm:{n:'כורסה',w:85,d:85},
   coffee:{n:'שולחן סלון',w:100,d:60},coffeeR:{n:'שולחן עגול',w:90,d:90},table:{n:'שולחן אוכל',w:240,d:100},chair:{n:'כיסא',w:44,d:44},
   wardrobe:{n:'ארון',w:200,d:60},desk:{n:'שולחן כתיבה',w:140,d:60},tv:{n:'מזנון טלוויזיה',w:200,d:40},island:{n:'אי מטבח',w:270,d:90},
-  kitchen:{n:'יחידת מטבח',w:300,d:65},rug:{n:'שטיח',w:250,d:170},plant:{n:'עציץ',w:50,d:50},lamp:{n:'מנורה עומדת',w:40,d:40},
+  kitchen:{n:'יחידת מטבח',w:300,d:65},rug:{n:'שטיח',w:250,d:170,noBlob:1},plant:{n:'עציץ',w:50,d:50},lamp:{n:'מנורה עומדת',w:40,d:40},
   tub:{n:'אמבטיה',w:170,d:75},toilet:{n:'אסלה',w:40,d:60},sink:{n:'כיור וארון',w:60,d:48},shower:{n:'מקלחון',w:100,d:90},
   osofa:{n:'ספת חוץ',w:220,d:90},otable:{n:'שולחן חוץ',w:220,d:90},ochair:{n:'כיסא חוץ',w:48,d:48},
-  personM:{n:'דמות: גבר (178 ס"מ)',w:56,d:30},personF:{n:'דמות: אישה (165 ס"מ)',w:50,d:28},child:{n:'דמות: ילד (125 ס"מ)',w:40,d:24},lounger:{n:'מיטת שיזוף',w:70,d:190},umbrella:{n:'שמשייה',w:260,d:260},planter:{n:'אדנית',w:90,d:40},pool:{n:'בריכת שחייה',w:310,d:555}
+  personM:{n:'דמות: גבר (178 ס"מ)',w:56,d:30},personF:{n:'דמות: אישה (165 ס"מ)',w:50,d:28},child:{n:'דמות: ילד (125 ס"מ)',w:40,d:24},lounger:{n:'מיטת שיזוף',w:70,d:190},umbrella:{n:'שמשייה',w:260,d:260,noBlob:1},planter:{n:'אדנית',w:90,d:40},pool:{n:'בריכת שחייה',w:310,d:555,noBlob:1}
 };
 
 /* ================= סגנונות ================= */
@@ -742,7 +742,7 @@ function bed(g,m,w,d,n){
 function buildFurn(f){
   var def=CAT[f.t],w=f.w||def.w,d=f.d||def.d,g=new T.Group();
   BUILD[f.t](g,MATS.fx,w,d);
-  if(f.t!=='rug'&&f.t!=='umbrella'&&f.t!=='pool'){var bl=new T.Mesh(new T.PlaneGeometry(w*1.25+16,d*1.25+16),blobMat());
+  if(!def.noBlob){var bl=new T.Mesh(new T.PlaneGeometry(w*1.25+16,d*1.25+16),blobMat());
     bl.rotation.x=-Math.PI/2;bl.position.y=.45;bl.renderOrder=1;g.add(bl)}
   g.userData.fid=f.id;g.userData.w=w;g.userData.d=d;
   g.traverse(function(o){if(o.isMesh)o.userData.fid=f.id});

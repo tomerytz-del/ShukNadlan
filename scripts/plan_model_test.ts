@@ -383,37 +383,30 @@ test("buildModel: 'לא היה ברור' מנוקה (בלי HTML ובלי מקף
   assert.equal(buildModel(clean, W, H).settings.checks.some((k) => k.code === "model_uncertain"), false);
 });
 
-test("buildModel: בלי כניסה שנקראה = אזהרה no_entrance, ועם כניסה אין", () => {
-  const base = {
+/** דירה של שני חדרים, לבדיקות של שדות רשות שנוספו אחרי הקריאה (כניסה, דירות, בריכה) */
+const TWO_ROOMS = {
     rooms: [{ kind: "living", x1: 100, y1: 100, x2: 800, y2: 600 }, { kind: "bedroom", x1: 800, y1: 100, x2: 950, y2: 600 }],
     walls: [{ kind: "exterior", x1: 100, y1: 100, x2: 950, y2: 100 }, { kind: "exterior", x1: 100, y1: 100, x2: 100, y2: 600 },
       { kind: "interior", x1: 800, y1: 100, x2: 800, y2: 600 }, { kind: "exterior", x1: 100, y1: 600, x2: 950, y2: 600 }],
     apartment_sqm: 100,
-  };
+};
+
+test("buildModel: בלי כניסה שנקראה = אזהרה no_entrance, ועם כניסה אין", () => {
+  const base = TWO_ROOMS;
   const has = (r: object) => buildModel(r, 1000, 1000).settings.checks.some((c) => c.code === "no_entrance");
   assert.ok(has({ ...base, entrance: null }));
   assert.ok(!has({ ...base, entrance: { x1: 400, y1: 600, x2: 460, y2: 600 } }));
 });
 
 test("buildModel: יותר מדירה אחת בקובץ נדחה (plan_multi_unit), דירה אחת עוברת", () => {
-  const base = {
-    rooms: [{ kind: "living", x1: 100, y1: 100, x2: 800, y2: 600 }, { kind: "bedroom", x1: 800, y1: 100, x2: 950, y2: 600 }],
-    walls: [{ kind: "exterior", x1: 100, y1: 100, x2: 950, y2: 100 }, { kind: "exterior", x1: 100, y1: 100, x2: 100, y2: 600 },
-      { kind: "interior", x1: 800, y1: 100, x2: 800, y2: 600 }, { kind: "exterior", x1: 100, y1: 600, x2: 950, y2: 600 }],
-    apartment_sqm: 100,
-  };
+  const base = TWO_ROOMS;
   assert.doesNotThrow(() => buildModel({ ...base, units: 1 }, 1000, 1000));
   assert.doesNotThrow(() => buildModel(base, 1000, 1000));
   assert.throws(() => buildModel({ ...base, units: 2 }, 1000, 1000), (e: unknown) => e instanceof PlanReadError && e.code === "plan_multi_unit");
 });
 
 test("buildModel: בריכה נכנסת כריהוט pool במידות אמיתיות, ובלי קנה מידה לא מציירים אותה", () => {
-  const base = {
-    rooms: [{ kind: "living", x1: 100, y1: 100, x2: 800, y2: 600 }, { kind: "bedroom", x1: 800, y1: 100, x2: 950, y2: 600 }],
-    walls: [{ kind: "exterior", x1: 100, y1: 100, x2: 950, y2: 100 }, { kind: "exterior", x1: 100, y1: 100, x2: 100, y2: 600 },
-      { kind: "interior", x1: 800, y1: 100, x2: 800, y2: 600 }, { kind: "exterior", x1: 100, y1: 600, x2: 950, y2: 600 }],
-    apartment_sqm: 100,
-  };
+  const base = TWO_ROOMS;
   const pools = (r: object) => buildModel(r, 1000, 1000).model.furniture.filter((f) => f[0] === "pool");
   const p = pools({ ...base, pool: { x1: 300, y1: 200, x2: 400, y2: 500 } });
   assert.equal(p.length, 1);

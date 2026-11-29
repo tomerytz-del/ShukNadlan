@@ -143,16 +143,17 @@ async function openModel(){
   }
   /* קומות של אותו נכס: כל קומה דגם נפרד, והצופה בוחר/ת ביניהן. RLS מחזיר לצופה רק קומות שפורסמו */
   if(m.tour_id){
-    var fl=await sb.from('plan_models').select('id,floor_no,floor_label').eq('tour_id',m.tour_id).eq('status','ready').order('floor_no',{ascending:true});
-    var fs=(!fl.error&&fl.data)||[];
-    if(fs.length>1){
+    /* בלי await: הסיור נפתח מיד, וכפתורי הקומות מצטרפים כשהתשובה מגיעה */
+    sb.from('plan_models').select('id,floor_no,floor_label').eq('tour_id',m.tour_id).eq('status','ready').order('floor_no',{ascending:true}).then(function(fl){
+      var fs=(!fl.error&&fl.data)||[];
+      if(fs.length<2)return;
       var nav=document.createElement('nav');nav.className='floors';nav.setAttribute('aria-label','בחירת קומה');
       nav.innerHTML=fs.map(function(f,i){
         var lab=f.floor_label||('קומה '+(i+1));
         return f.id===m.id?'<span class="fl on" aria-current="page">'+esc(lab)+'</span>':'<a class="fl" href="'+esc(tourUrl(f.id,edit))+'">'+esc(lab)+'</a>';
       }).join('');
       $('mSub').after(nav);
-    }
+    },function(){});
   }
   $('home').hidden=true;$('app').hidden=false;
 
@@ -211,7 +212,7 @@ async function openHome(){
 
   var KIND_NAME={agent:'יועץ/ת נדל״ן',developer:'יזם / משווק'};
   /* סיור אחד לנכס: דגמים עם אותו tour_id מוצגים יחד, כל קומה בשורה משלה */
-  function modelRow(x,label,sub){
+  function modelRow(x,label,sub,extra){
     var open=x.status==='ready';
     return '<div class="mrow2'+(sub?' floor':'')+'"><div class="nm"><b>'+esc(label)+'</b><small>'+esc(STATUS_TEXT[x.status]||x.status)+
       (x.mirrored_from?' · תמונת מראה':'')+'</small></div>'+
@@ -220,7 +221,7 @@ async function openHome(){
         '<a class="btn sm" href="/tour3d?m='+encodeURIComponent(x.id)+'">צפייה</a>'+
         (x.has_source_plan?'<button class="btn sm" type="button" data-plan="'+esc(x.id)+'" data-name="'+esc(x.name)+'">התוכנית המקורית</button>':'')+
         (sub?'':'<button class="btn sm" type="button" data-mirror="'+esc(x.id)+'" data-kind="'+esc(x.owner_kind)+'" data-name="'+esc(x.name)+'">תמונת מראה</button>'):'')+
-      '</div>'}
+      (extra||'')+'</div>'}
   var groups=[],byTour={};
   models.forEach(function(x){
     var f=fmap[x.id]||{},t=f.tour_id;
@@ -229,9 +230,9 @@ async function openHome(){
   });
   var list=models.length?groups.map(function(g){
     g.sort(function(a,b){return ((fmap[a.id]||{}).floor_no||0)-((fmap[b.id]||{}).floor_no||0)});
-    var base=g[0],ready=g.filter(function(x){return x.status==='ready'});
+    var base=g[0];
     var add=base.status==='ready'?'<button class="btn sm" type="button" data-addfloor="'+esc(base.id)+'" data-kind="'+esc(base.owner_kind)+'" data-name="'+esc(base.name)+'">הוספת קומה</button>':'';
-    if(g.length===1)return modelRow(base,base.name,false).replace(/<\/div>$/,add+'</div>');
+    if(g.length===1)return modelRow(base,base.name,false,add);
     return '<div class="mgroup"><div class="mrow2"><div class="nm"><b>'+esc(base.name)+'</b><small>'+g.length+' קומות</small></div>'+add+'</div>'+
       g.map(function(x,i){return modelRow(x,(fmap[x.id]||{}).floor_label||('קומה '+(i+1)),true)}).join('')+'</div>';
   }).join(''):'<p class="msg">עדיין אין סיורים. הראשון נוצר מהטופס שלמטה.</p>';

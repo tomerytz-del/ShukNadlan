@@ -27,40 +27,9 @@ comment on column public.plan_models.tour_id is
 -- הצופה צריך לדעת אילו קומות יש לסיור (תוספת לגרנט העמודות הקיים; select בלבד, בלי update)
 grant select (tour_id, floor_no, floor_label) on table public.plan_models to anon, authenticated;
 
--- הנעילה: הדפדפן אינו משנה קבוצה או מספר קומה (אחרת אפשר לצרף דגם של אחר/ת לסיור שלי)
-create or replace function public.plan_models_guard()
-returns trigger
-language plpgsql
-set search_path = ''
-as $$
-begin
-  new.updated_at := now();
-  if current_user not in ('authenticated', 'anon') then
-    return new;
-  end if;
-
-  if old.status <> 'ready' then
-    raise exception 'אפשר לערוך את הדגם רק אחרי שהוא מוכן'
-      using errcode = '42501';
-  end if;
-
-  if new.owner_kind       is distinct from old.owner_kind
-  or new.agent_id         is distinct from old.agent_id
-  or new.developer_id     is distinct from old.developer_id
-  or new.project_id       is distinct from old.project_id
-  or new.status           is distinct from old.status
-  or new.mirrored_from    is distinct from old.mirrored_from
-  or new.source_plan_path is distinct from old.source_plan_path
-  or new.renders_included is distinct from old.renders_included
-  or new.renders_used     is distinct from old.renders_used
-  or new.amount_charged   is distinct from old.amount_charged
-  or new.tour_id          is distinct from old.tour_id
-  or new.floor_no         is distinct from old.floor_no
-  or new.floor_label      is distinct from old.floor_label
-  or new.created_at       is distinct from old.created_at then
-    raise exception 'אי אפשר לשנות כאן בעלות, סטטוס, חיוב, קומה או מונה הדמיות'
-      using errcode = '42501';
-  end if;
-  return new;
-end;
-$$;
+-- הנעילה: אין צורך לגעת ב-plan_models_guard. update לדפדפן מוענק לעמודות בשם בלבד
+-- (name, model, settings, views, lights, published), ושלוש העמודות החדשות מחוץ לרשימה.
+-- שתי קומות באותו סיור אינן באותו מספר. מחוץ לאינדקס: קומה שנכשלה (הוחזרה), כדי שניסיון חוזר יוכל לחזור על המספר.
+-- שתי הוספות במקביל לאותו נכס: אחת נכשלת בקול, והפונקציה מחזירה את החיוב.
+create unique index if not exists plan_models_tour_floor_key
+  on public.plan_models (tour_id, floor_no) where tour_id is not null and status <> 'failed';
