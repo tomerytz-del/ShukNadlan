@@ -3860,6 +3860,7 @@ var l=document.createElement('link');l.rel='preload';l.as='image';l.href=a[0];l.
   html.beta-hero .sr-swipe.is-dup{visibility:hidden}
   html.beta-hero .sr-swipe{display:inline-flex;align-items:center;gap:6px;min-height:48px;padding:0 16px;border:1.5px solid #0e2a6b;border-radius:12px;background:#fff;color:#0e2a6b;font:800 14px Heebo,system-ui,sans-serif;text-decoration:none}
   html.beta-hero .sr-swipe[hidden]{display:none}
+  html.beta-hero #srFilterBtn svg{display:none;width:20px;height:20px;flex:none}
   /* ‏R5-4: בחירה מרובה בפאנל הסינון */
   html.beta-hero .hs-field.has-multi > select{display:none}
   html.beta-hero .hs-field.has-multi{grid-column:1/-1}
@@ -3882,6 +3883,28 @@ var l=document.createElement('link');l.rel='preload';l.as='image';l.href=a[0];l.
     html.beta-hero body .ss-card.ss-free-only .ss-smart > *{position:relative;z-index:1}
     html.beta-hero body .ss-card.ss-free-only .ss-field{flex:1 1 0;min-height:44px}
     html.beta-hero body .ss-card.ss-free-only .ss-input{padding:10px 6px}
+    /* 29.11.2026 (תומר): בטלפון בלי הכוכב, ושבב האזור הוא סיכה בלבד בקצה הימני של השדה (פותחת את בורר השווקים) */
+    html.beta-hero body .ss-card.ss-free-only .ss-spark{display:none}
+    html.beta-hero body .ss-card.ss-free-only .ss-mkt{display:inline-flex;justify-content:center;width:40px;min-height:44px;max-width:none;padding:0;margin:0;border:0;background:none}
+    html.beta-hero body .ss-card.ss-free-only .ss-mkt[hidden]{display:none}
+    html.beta-hero body .ss-card.ss-free-only .ss-mkt svg{width:20px;height:20px}
+    html.beta-hero body .ss-card.ss-free-only .ss-mkt .ss-mkt-l,html.beta-hero body .ss-card.ss-free-only .ss-mkt .ss-mkt-c{display:none}
+    html.beta-hero body .ss-card.ss-free-only .ss-mkt:focus-visible{outline:3px solid #c9a227;outline-offset:-3px;border-radius:12px}
+    html.beta-hero body .ss-card.ss-free-only .ss-mkt[hidden] ~ .ss-field{padding-inline-start:8px}
+    /* ובראש התוצאות: גלישה בהחלקה · הצג במפה · משפך (הסינון המתקדם כאייקון) בשורה אחת */
+    html.beta-hero body #searchResults .sr-head .sr-swipe{flex:1 1 0;justify-content:center;min-height:44px;padding:0 10px;white-space:nowrap;visibility:visible}
+    html.beta-hero body #searchResults .sr-head .sr-swipe-n{display:none}
+    html.beta-hero body #searchResults .sr-head .sr-swipe:not([hidden]) ~ .map-open-btn{flex:1 1 0;justify-content:center;margin-inline-start:0;padding-inline:10px;white-space:nowrap}
+    html.beta-hero body #searchResults .sr-head{column-gap:8px}
+    html.beta-hero body #searchResults .sr-head .sr-count{flex-basis:100%}
+    html.beta-hero body #searchResults .sr-head .sr-swipe,html.beta-hero body #searchResults .sr-head .sr-swipe:not([hidden]) ~ .map-open-btn{flex:1 1 calc(50% - 30px);min-width:0;gap:5px;padding-inline:6px;font-size:13.5px}
+    html.beta-hero body #searchResults .sr-head #srFilterBtn{flex:none;width:44px;padding:0}
+    html.beta-hero body #searchResults .sr-head #srFilterBtn svg{display:block}
+    html.beta-hero body #searchResults .sr-head #srFilterBtn span{display:none}
+    @media(max-width:374px){
+      html.beta-hero body #searchResults .sr-head .sr-swipe,html.beta-hero body #searchResults .sr-head .sr-swipe:not([hidden]) ~ .map-open-btn{font-size:12.5px;gap:4px;padding-inline:4px}
+      html.beta-hero body #searchResults .sr-head .sr-swipe svg,html.beta-hero body #searchResults .sr-head .sr-swipe:not([hidden]) ~ .map-open-btn svg{width:16px;height:16px}
+    }
     html.beta-hero body .ss-card.ss-free-only .ss-smart .ss-go{flex:1 0 100%;min-height:48px;margin:12px -6px -6px;font-size:15.5px;border-radius:12px}
     html.beta-hero body #ssCard .hs-toggle{display:inline-flex;min-height:44px;width:44px;padding:0;justify-content:center;
       margin-inline-end:0;border:0;background:none;color:var(--v10-navy)}
@@ -5147,7 +5170,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <div class="sr-head">
         <h2 id="searchResultsTitle">תוצאות החיפוש</h2>
         <span class="sr-count" id="searchResultsCount"></span>
-        <a class="sr-swipe v10-only" id="srSwipe" href="/swipe" data-swipe-via="results_button" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="11" height="15" rx="2"/><rect x="9" y="3" width="11" height="15" rx="2"/></svg>גלישה בהחלקה · <b></b></a>
+        <a class="sr-swipe v10-only" id="srSwipe" href="/swipe" data-swipe-via="results_button" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="11" height="15" rx="2"/><rect x="9" y="3" width="11" height="15" rx="2"/></svg>גלישה בהחלקה<span class="sr-swipe-n"> · <b></b></span></a>
         <button type="button" class="sr-ai-chip" id="aiFilterChip" hidden>
           <span aria-hidden="true">✦</span> עם הדמיית AI
           <span class="sr-ai-chip-x" aria-hidden="true">✕</span>
@@ -5155,7 +5178,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         </button>
         <button type="button" class="map-open-btn" id="mapOpenBtn" data-map-open="results_header"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg> הצג במפה</button>
         <button type="button" class="ssa-cta" id="ssaOpenBtn"><svg class="ico-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg> עדכנו אותי על נכסים כאלה</button>
-        <button type="button" class="sr-clear sr-filter" id="srFilterBtn" aria-haspopup="dialog">סינון מתקדם</button>
+        <button type="button" class="sr-clear sr-filter" id="srFilterBtn" aria-haspopup="dialog" aria-label="סינון מתקדם" title="סינון מתקדם"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5L3 5z"/></svg><span>סינון מתקדם</span></button>
         <button type="button" class="sr-clear" id="clearSearchBtn">ניקוי החיפוש</button>
         <!-- מיון השורות (‏SR_SORTS ב-assets/home.js, docs/sentence-search.md) -->
         <label class="sr-sort" for="srSort"><span>מיון</span>

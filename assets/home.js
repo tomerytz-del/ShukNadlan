@@ -8514,11 +8514,12 @@ function v10SyncSwipe(results){
   document.querySelectorAll('[data-swipe-via="hero_views"]').forEach(a => { a.href = v10SwipeHref('home_views'); });
   const shelfSwipe = document.querySelector('#allProps .pp-view-btn');
   if (shelfSwipe) shelfSwipe.href = v10SwipeHref('results_toolbar');
-  // ‏R5-5: "גלישה בהחלקה · N" ליד כותרת התוצאות - רק כשיש סינון ולפחות 3 נכסים עם תמונה
+  // ‏R5-5: "גלישה בהחלקה · N" ליד כותרת התוצאות - רק כשיש סינון ולפחות 3 נכסים עם תמונה.
+  // בטלפון (29.11.2026) הכפתור שם תמיד, גם בלי סינון: שורה אחת עם "הצג במפה" והמשפך
   const srSwipe = document.getElementById('srSwipe');
   if (srSwipe){
     const n = v10Swipeable(results).length;
-    srSwipe.hidden = n < 3 || !v10FilterCount();
+    srSwipe.hidden = n < 3 || (!v10FilterCount() && !matchMedia('(max-width:759px)').matches);
     srSwipe.href = v10SwipeHref('results_button');
     srSwipe.dataset.count = String(n);
     /* ‏R8 (החלטת תומר): למי שכבר החליק/ה - כמה עוד לא ראה/תה בסינון הזה, לכל גולש/ת ובזמן אמת.
