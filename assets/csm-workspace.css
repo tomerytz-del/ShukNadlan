@@ -56,7 +56,8 @@
 .csm-stage-sel select{width:100%;border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:6px;font-size:.78rem;background:#fff}
 .csm-card-actions,.csm-cmd-actions{display:flex;gap:6px;flex-wrap:wrap}
 .csm-card > .csm-card-actions{margin-top:10px;align-items:center}
-.csm-card-actions .btn.csm-card-main{flex:1;min-width:0}
+/* הפעולה הבאה בשורה משלה, מעל האייקונים: ב-flex:1 עם nowrap הטקסט נחתך בכרטיס צר */
+.csm-card-actions .btn.csm-card-main{flex:1 1 100%;min-width:0;white-space:normal}
 .csm-card-actions .btn.btn-icon,.btn.btn-icon{flex:0 0 auto;width:36px;height:36px;padding:0;font-size:.95rem;border-radius:50%}
 .btn.btn-wa{background:#E7F6EC;color:#128C3E;border:1.5px solid #BFE5CB}
 .btn.btn-wa:hover{background:#D6F0DF}
@@ -109,6 +110,8 @@
 .csm-tabs button[hidden]{display:none}
 .csm-more{margin:10px 0 0;font-size:.78rem;border-top:1px solid var(--paper-raised);padding-top:8px}
 .csm-more summary{cursor:pointer;font-weight:700;color:var(--teal)}
+/* "העלאת הקלטה" הוא summary של .csm-more וגם .btn-gold: בלי זה הצבע של .csm-more גובר והטקסט נבלע ברקע */
+.csm-upload>summary.btn-gold{color:#fff}
 .csm-more[open] summary{margin-bottom:4px}
 .csm-more dl{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;margin:6px 0 0}
 .csm-more dt{color:var(--ink-soft)}

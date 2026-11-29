@@ -123,6 +123,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .csm-nav [role=tablist]{display:flex;flex-direction:column;gap:2px}
   .csm-nav-h{font-size:.68rem;font-weight:800;color:var(--ink-soft);letter-spacing:.04em;margin:16px 12px 6px}
   .csm-nav-h:first-child{margin-top:4px}
+  /* "כלים" פותח את הרשימה השנייה, ולכן הוא first-child - אבל הוא לא בראש התפריט */
+  .csm-nav-sec .csm-nav-h:first-child{margin-top:16px}
   .csm-nav button[data-csm-tab]{display:flex;align-items:center;gap:11px;width:100%;background:none;border:0;border-radius:10px;padding:9px 12px;font-size:.9rem;font-weight:600;color:var(--ink);text-align:start;position:relative}
   .csm-nav button[data-csm-tab] svg{width:19px;height:19px;flex-shrink:0;color:var(--ink-soft)}
   .csm-nav button[data-csm-tab]:hover{background:var(--paper-raised)}

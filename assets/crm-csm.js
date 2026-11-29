@@ -882,6 +882,10 @@ function csmCallTabBody(c, tab){
 function csmCallDetailHtml(c){
   const a = c.analysis || {};
   const stageLabel = k => (CSM_STAGES.find(s => s.key === k) || {}).label || '';
+  // שלב שאינו ברשימה לא מוצג (ולא "עדכון השלב ל\"\""); התאריך בעברית ולא ב-ISO
+  const stage = stageLabel(a.suggested_stage);
+  const fuDate = a.followup_date && /^\d{4}-\d{2}-\d{2}$/.test(a.followup_date)
+    ? new Date(a.followup_date + 'T12:00:00').toLocaleDateString('he-IL', { weekday:'short', day:'numeric', month:'numeric' }) : '';
   const agent = c.agent_id ? csmRows.find(r => r.agent_id === c.agent_id) : null;
   const rv = c.review;
   // שיחה שלא נענתה (logged): אין הקלטה, תמלול או סיכום - רק הפרטים וההערות
@@ -905,8 +909,8 @@ function csmCallDetailHtml(c){
     ${tabBar}
     <div class="csm-tab-body" role="tabpanel">${body}</div>
     <div class="csm-call-actions csm-sticky">
-      ${a.suggested_stage || a.followup_date ? `<button type="button" class="btn btn-gold" data-csm-call-apply="${escapeHtml(c.id)}"${c.agent_id ? '' : ' disabled title="קודם לשייך לסוכן/ת"'}>
-        עדכון ${a.suggested_stage ? 'השלב ל"' + escapeHtml(stageLabel(a.suggested_stage)) + '"' : ''}${a.suggested_stage && a.followup_date ? ' ו' : ''}${a.followup_date ? 'מועד הקשר ל-' + escapeHtml(a.followup_date) : ''}</button>` : ''}
+      ${stage || fuDate ? `<button type="button" class="btn btn-gold" data-csm-call-apply="${escapeHtml(c.id)}"${c.agent_id ? '' : ' disabled title="קודם לשייך לסוכן/ת"'}>
+        עדכון ${stage ? 'השלב ל"' + escapeHtml(stage) + '"' : ''}${stage && fuDate ? ' ו' : ''}${fuDate ? 'מועד הקשר ל' + escapeHtml(fuDate) : ''}</button>` : ''}
       ${a.message_draft ? `<button type="button" class="btn btn-ghost" data-csm-copy="${escapeHtml(a.message_draft)}">העתקת הודעה לסוכן/ת</button>` : ''}
       ${a.message_draft && agent && agent.phone ? `<a class="btn btn-ghost" href="https://wa.me/${escapeHtml(csmWaDigits(agent.phone))}?text=${encodeURIComponent(a.message_draft)}" target="_blank" rel="noopener noreferrer" aria-label="שליחה לסוכן/ת בוואטסאפ (נפתח בלשונית חדשה)">שליחה בוואטסאפ</a>` : ''}
       <select data-csm-call-agent="${escapeHtml(c.id)}" aria-label="שיוך לסוכן/ת"><option value="">לא משויכת</option>${csmAgentOptions().replace(`value="${escapeHtml(c.agent_id || '')}"`, `value="${escapeHtml(c.agent_id || '')}" selected`)}</select>
@@ -952,13 +956,14 @@ function csmReviewHtml(c){
     return `<div class="csm-review"><h5>המנטור</h5><p class="csm-hint">${c.review_error ? escapeHtml(c.review_error) : pending ? 'המנטור עובר על השיחה…' : 'המנטור עוד לא עבר על השיחה.'}
       ${csmReviewBtn(c, pending ? 'להריץ עכשיו' : c.review_error ? 'לנסות שוב' : 'שיעבור על השיחה')}</p></div>`;
   }
-  const tag = (k, map, cls) => `<span class="csm-tag ${cls || ''}">${escapeHtml(map[k] || k)}</span>`;
+  // ערך חסר - בלי תגית; ערך שאינו ברשימה הסגורה - "אחר", ולא המפתח הגולמי באנגלית
+  const tag = (k, map, cls) => k ? `<span class="csm-tag ${map[k] ? cls || '' : ''}">${escapeHtml(map[k] || 'אחר')}</span>` : '';
   const list = csmRvList, reply = csmRvReply;
   return `<div class="csm-review">
     <h5>המנטור עבר על השיחה</h5>
     ${rv.verdict ? `<p class="csm-fb-desc">${escapeHtml(rv.verdict)}</p>` : ''}
     ${(rv.objections || []).length ? `<h5>התנגדויות ומה כדאי לענות</h5>` + list(rv.objections, o => `<li>
-      <strong>"${escapeHtml(o.quote)}"</strong> ${tag(o.problem_type, CSM_PROBLEM_HE)} ${tag(o.handled, CSM_HANDLED_HE, CSM_HANDLED_CLS[o.handled])}
+      ${o.quote ? `<strong>"${escapeHtml(o.quote)}"</strong>` : ''} ${tag(o.problem_type, CSM_PROBLEM_HE)} ${tag(o.handled, CSM_HANDLED_HE, CSM_HANDLED_CLS[o.handled])}
       ${o.how_handled ? `<div class="csm-hint">נאמר: ${escapeHtml(o.how_handled)}</div>` : ''}
       ${reply('כדאי לומר:', o.suggested_reply)}
       ${o.system_feature ? `<div class="csm-hint">נשען על: ${escapeHtml(o.system_feature)}</div>` : ''}
@@ -2570,8 +2575,9 @@ function csmSetTab(tab){
       if (!c || !c.agent_id) return;
       const row = csmRows.find(r => r.agent_id === c.agent_id);
       apply.disabled = true;
-      csmSetStage(c.agent_id, a.suggested_stage || (row && row.stage) || 'registered',
-        a.followup_date ? { next_followup_at: new Date(a.followup_date + 'T10:00:00').toISOString() } : {})
+      const known = CSM_STAGES.some(s => s.key === a.suggested_stage);
+      csmSetStage(c.agent_id, (known && a.suggested_stage) || (row && row.stage) || 'registered',
+        /^\d{4}-\d{2}-\d{2}$/.test(a.followup_date || '') ? { next_followup_at: new Date(a.followup_date + 'T10:00:00').toISOString() } : {})
         .then(ok => { if (ok) showToast('עודכן בצנרת'); });
       return;
     }
