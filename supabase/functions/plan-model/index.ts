@@ -163,6 +163,7 @@ const MAX_FLOOR = 9;
 const REJECT_TEXT: Record<string, string> = {
   plan_unreadable: "לא הצלחנו לקרוא את התוכנית. כדאי להעלות תמונה חדה וישרה של תוכנית דירה אחת.",
   plan_multi_unit: "בקובץ יש יותר מדירה אחת. העלו קובץ נפרד לכל נכס, עם תוכנית של דירה אחת בלבד.",
+  floor_conflict: "קומה נוספה לנכס הזה באותו רגע בבקשה אחרת. נסו שוב.",
 };
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -326,7 +327,8 @@ Deno.serve(async (req: Request) => {
     await completeModel(supabase, charged.modelId, built.model, built.settings);
     return json({ ok: true, model_id: charged.modelId, settings: built.settings, ...charged.receipt });
   } catch (e) {
-    const code = e instanceof PlanReadError ? e.code : "plan_read_failed";
+    // שתי הוספות במקביל לאותו נכס: האינדקס הייחודי (tour_id, floor_no) דוחה את השנייה
+    const code = e instanceof PlanReadError ? e.code : /plan_models_tour_floor_key/.test(errText(e)) ? "floor_conflict" : "plan_read_failed";
     console.error("plan-model: create", charged.modelId, code, errText(e));
     return failAndRespond(supabase, charged, code, code in REJECT_TEXT ? 422 : 502, path);
   }

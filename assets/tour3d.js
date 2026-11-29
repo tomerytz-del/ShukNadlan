@@ -204,11 +204,15 @@ async function openHome(){
   var ids=await Promise.all([sb.rpc('current_agent_id'),sb.rpc('current_developer_id')]);
   var kinds=[];if(ids[0].data)kinds.push('agent');if(ids[1].data)kinds.push('developer');
   if(!kinds.length)return fail('לחשבון הזה אין אזור אישי של יועץ/ת נדל״ן או של יזם.','<a class="btn" href="/">לדף הבית</a>');
-  var res=await Promise.all([sb.rpc('my_plan_models'),sb.from('plan_models').select('id,tour_id,floor_no,floor_label')].concat(kinds.map(function(k){return sb.rpc('plan_model_quote',{p_owner_kind:k})})));
+  var res=await Promise.all([sb.rpc('my_plan_models')].concat(kinds.map(function(k){return sb.rpc('plan_model_quote',{p_owner_kind:k})})));
   if(res[0].error)return fail(heText(res[0].error));
   var models=res[0].data||[], quotes={}, fmap={};
-  (res[1].data||[]).forEach(function(f){fmap[f.id]=f});
-  kinds.forEach(function(k,i){quotes[k]=res[i+2].data||{}});
+  /* הקומות של הדגמים שלי בלבד: בלי in() השאילתה מחזירה גם דגמים מפורסמים של אחרים, וחתוכה ב-1,000 שורות */
+  if(models.length){
+    var fr=await sb.from('plan_models').select('id,tour_id,floor_no,floor_label').in('id',models.map(function(x){return x.id}));
+    (fr.data||[]).forEach(function(f){fmap[f.id]=f});
+  }
+  kinds.forEach(function(k,i){quotes[k]=res[i+1].data||{}});
 
   var KIND_NAME={agent:'יועץ/ת נדל״ן',developer:'יזם / משווק'};
   /* סיור אחד לנכס: דגמים עם אותו tour_id מוצגים יחד, כל קומה בשורה משלה */
@@ -224,7 +228,8 @@ async function openHome(){
       (extra||'')+'</div>'}
   var groups=[],byTour={};
   models.forEach(function(x){
-    var f=fmap[x.id]||{},t=f.tour_id;
+    /* קומה שנכשלה (הוחזרה) אינה חלק מהקבוצה */
+    var f=fmap[x.id]||{},t=x.status==='failed'?null:f.tour_id;
     if(t&&byTour[t]){byTour[t].push(x);return}
     var g=[x];groups.push(g);if(t)byTour[t]=g;
   });

@@ -35,7 +35,7 @@ def spans(w):
 def cover(mask, w, d=0, band=1):
     H, W = mask.shape
     hz = 'h' in w
-    line = (w['h'] if hz else w['v']) + d
+    line = int(round(w['h'] if hz else w['v'])) + d
     tot = hit = 0
     for s, e in spans(w):
         for t in range(int(s), int(e)):
