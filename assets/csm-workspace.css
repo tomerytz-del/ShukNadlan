@@ -16,17 +16,15 @@
 .csm-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;align-items:start}
 .csm-cards .csm-card{margin-bottom:0}
 .csm-stage-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
-.csm-stage-chips button{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:.78rem;font-weight:700;color:var(--ink);cursor:pointer}
+.csm-stage-chips button,.csm-day-tgl span{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:.78rem;font-weight:700;color:var(--ink);cursor:pointer}
 .csm-stage-chips button span{display:inline-block;min-width:20px;margin-inline-start:4px;padding:0 6px;border-radius:999px;background:var(--paper-raised);font-size:.72rem}
-.csm-stage-chips button[aria-selected="true"]{background:var(--teal);border-color:var(--teal);color:#fff}
+.csm-stage-chips button[aria-selected="true"],.csm-day-tgl input:checked+span{background:var(--teal);border-color:var(--teal);color:#fff}
 .csm-stage-chips button[aria-selected="true"] span{background:rgba(255,255,255,.2)}
 .csm-stage-chips button.is-risk{border-color:var(--gold)}
 .csm-contact{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0}
 .csm-contact .btn{padding:7px 12px;font-size:.78rem}
 .btn.btn-call{background:#1E5B33;color:#fff;border:0}
 .csm-ico{width:18px;height:18px;flex-shrink:0;vertical-align:-3px}
-.btn .csm-ico{margin-inline-end:2px}
-.btn.btn-icon .csm-ico{margin:0}
 /* חיוג מוקלט: שפופרת עם נקודה, ובמחשב גם המילה "מוקלט" */
 .btn.btn-rec{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0 10px;border-radius:999px}
 @media (max-width:899px){
@@ -94,8 +92,7 @@
 .csm-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;max-width:420px}
 .csm-day-tgl{position:relative;cursor:pointer}
 .csm-day-tgl input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
-.csm-day-tgl span{display:flex;align-items:center;justify-content:center;min-height:44px;border:1.5px solid var(--line);border-radius:999px;background:#fff;font-weight:700;font-size:.85rem}
-.csm-day-tgl input:checked+span{background:var(--teal);border-color:var(--teal);color:#fff}
+.csm-day-tgl span{display:flex;align-items:center;justify-content:center;min-height:44px;padding:0}
 .csm-day-tgl input:focus-visible+span{outline:2px solid var(--teal);outline-offset:2px}
 .csm-rate{display:flex;flex-wrap:wrap;gap:4px 14px}
 .csm-rate legend{width:100%}
@@ -130,8 +127,6 @@
 .csm-tabs button[hidden]{display:none}
 .csm-more{margin:10px 0 0;font-size:.78rem;border-top:1px solid var(--paper-raised);padding-top:8px}
 .csm-more summary{cursor:pointer;font-weight:700;color:var(--teal)}
-/* "העלאת הקלטה" הוא summary של .csm-more וגם .btn-gold: בלי זה הצבע של .csm-more גובר והטקסט נבלע ברקע */
-.csm-upload>summary.btn-gold{color:#fff}
 .csm-more[open] summary{margin-bottom:4px}
 .csm-more dl{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;margin:6px 0 0}
 .csm-more dt{color:var(--ink-soft)}
@@ -202,7 +197,6 @@
 .csm-kpi.is-risk strong{color:var(--gold)}
 .csm-today-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
 .csm-call-top{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
-.csm-call-top>.csm-more{border-top:0;padding-top:0;margin-top:0}
 .csm-call-top>details[open]{flex:1 1 100%}
 .csm-more-menu>summary{font-size:1.1rem;line-height:1}
 .csm-box{background:#fff;border:1px solid var(--line);border-radius:var(--radius-md);padding:16px;box-shadow:0 1px 2px rgba(18,40,64,.05);min-width:0}
@@ -226,8 +220,8 @@
   .csm-kpi{padding:8px 6px;align-items:center;text-align:center}
   .csm-kpi strong{font-size:1.3rem}
   .csm-kpi span{font-size:.68rem;line-height:1.2}
-  .csm-today-grid>[aria-label="הפגישות של היום"]{order:-2}
-  .csm-today-grid>[aria-label="למי לפנות היום"]{order:-1}
+  .csm-today-grid>.csm-box-ev{order:-2}
+  .csm-today-grid>.csm-box-contacts{order:-1}
   /* ב-#csmBody בלבד: הקובץ נטען גם ב-CRM (פיקוח), ושם .btn-icon של כל המסכים אינו שלנו */
   #csmBody .btn.btn-icon{width:44px;height:44px}
   .csm-today-grid{grid-template-columns:minmax(0,1fr)}
@@ -296,7 +290,7 @@ button.csm-tag.csm-ret{border:0;cursor:pointer;font-family:inherit}
 .csm-call-tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:10px 14px;min-height:44px;font:inherit;font-weight:600;color:var(--ink-soft);cursor:pointer}
 .csm-call-tabs button[aria-selected="true"]{border-bottom-color:var(--teal);color:var(--ink);font-weight:800}
 /* מונה אחד לכל הכותרות: "היום", לשוניות השיחה, ימי היומן ועמודות הצנרת */
-.csm-count,.csm-col h4 span,.csm-day h4 span{display:inline-block;min-width:18px;padding:1px 7px;border-radius:999px;background:var(--teal);color:#fff;font-size:.72rem;font-weight:700;text-align:center}
+.csm-count{display:inline-block;min-width:18px;padding:1px 7px;border-radius:999px;background:var(--teal);color:#fff;font-size:.72rem;font-weight:700;text-align:center}
 .csm-audio{margin:4px 0}
 .csm-audio audio{width:100%;max-width:420px}
 .csm-call-actions.csm-sticky{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#fff;border-top:1px solid var(--line);padding:10px 0;margin-top:12px}

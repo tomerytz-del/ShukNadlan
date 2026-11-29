@@ -335,9 +335,7 @@ function csmTodayHtml(){
   const risk = csmRows.filter(r => csmRisk(r) && r.stage !== 'champion').length;
   const tile = (n, label, tab, tone) => `<button type="button" class="csm-kpi${tone ? ' is-' + tone : ''}" data-csm-tab="${tab}">
       <strong>${n}</strong><span>${escapeHtml(label)}</span></button>`;
-  const phoneBtns = r => r && r.phone ? `<a class="btn btn-icon btn-call" href="tel:${escapeHtml(r.phone)}" aria-label="התקשרות ל${escapeHtml(r.display_name || 'סוכן/ת')}">${CSM_PHONE_SVG}</a>
-      ${csmC2cBtn(r)}
-      <a class="btn btn-icon btn-wa" href="https://wa.me/${escapeHtml(csmWaDigits(r.phone))}" target="_blank" rel="noopener noreferrer" aria-label="וואטסאפ ל${escapeHtml(r.display_name || 'סוכן/ת')} (נפתח בלשונית חדשה)">${CSM_WA_SVG}</a>` : '';
+  const phoneBtns = csmPhoneBtns;
   const evRow = e => {
     const a = e.agent_id ? byAgent[e.agent_id] : null;
     return `<li class="csm-today-ev">
@@ -371,12 +369,12 @@ function csmTodayHtml(){
           : `<p class="csm-hint">העצה של היום מגיעה ${p.digest_time ? 'ב-' + escapeHtml(String(p.digest_time).slice(0, 5)) : 'בשעת סיכום הבוקר'} בימי העבודה שלך, כאן ובוואטסאפ. בינתיים אפשר לשאול את המנטור.</p>`}
         <button type="button" class="btn btn-ghost btn-sm" data-csm-tab="mentor">${csmToday.tip ? 'שאלת המשך למנטור' : 'שאלה למנטור'}</button>
       </section>
-      <section class="csm-box" aria-label="הפגישות של היום">
+      <section class="csm-box csm-box-ev" aria-label="הפגישות של היום">
         <h4>📅 הפגישות של היום <span class="csm-count">${live.length}</span></h4>
         ${live.length ? `<ul class="csm-today-list">${live.map(evRow).join('')}</ul>` : '<p class="csm-hint">אין פגישות היום.</p>'}
         <button type="button" class="btn btn-ghost btn-sm" data-csm-ev-new="">+ פגישה חדשה</button>
       </section>
-      <section class="csm-box csm-box-wide" aria-label="למי לפנות היום">
+      <section class="csm-box csm-box-wide csm-box-contacts" aria-label="למי לפנות היום">
         <h4>📞 למי לפנות היום <span class="csm-count">${contacts.length}</span></h4>
         ${contacts.length ? `<ul class="csm-today-list">${contacts.slice(0, 8).map(cRow).join('')}</ul>
           ${contacts.length > 8 ? `<button type="button" class="btn btn-ghost btn-sm" data-csm-tab="pipeline">עוד ${contacts.length - 8} בצנרת</button>` : ''}`
@@ -421,7 +419,7 @@ function csmPipelineHtml(){
     const list = sorted(rows.filter(r => r.stage === st.key));
     return `
       <section class="csm-col${st.key === 'at_risk' ? ' is-risk' : ''}" aria-label="${escapeHtml(st.label)}">
-        <h4>${escapeHtml(st.label)} <span>${list.length}</span></h4>
+        <h4>${escapeHtml(st.label)} <span class="csm-count">${list.length}</span></h4>
         ${list.map(csmCardHtml).join('') || '<div class="csm-col-empty">אין כאן אף אחד/ת</div>'}
       </section>`;
   }).join('');
@@ -809,12 +807,12 @@ function csmCallToolsHtml(){
 
 /* שיחה חדשה מתוך היומן: אותו חיוג חופשי של הלידים. לאשת צוות בלבד - בפיקוח אין קו */
 function csmCallDialHtml(){
-  return `<details class="csm-more csm-upload csm-new-call"><summary class="btn btn-gold">${CSM_PHONE_SVG} שיחה חדשה</summary>
+  return `<details class="csm-upload"><summary class="btn btn-gold">${CSM_PHONE_SVG} שיחה חדשה</summary>
     <div class="csm-form">${csmFreeDialHtml()}</div></details>`;
 }
 
 function csmCallUploadHtml(){
-  return `<details class="csm-more csm-upload"><summary class="btn btn-ghost">⬆ העלאת הקלטה</summary>
+  return `<details class="csm-upload"><summary class="btn btn-ghost">⬆ העלאת הקלטה</summary>
     <form class="csm-form" id="csmCallForm">
       <div class="field"><label for="csmCallFile">הקלטת שיחה (m4a, mp3, aac, ogg, wav - עד 25MB)</label>
         <input type="file" id="csmCallFile" aria-label="קובץ הקלטה" accept="audio/*,.m4a,.mp3,.aac,.ogg,.opus,.wav,.3gp,.webm" required></div>
@@ -1195,6 +1193,15 @@ const CSM_LINE_ERR = {
 
 /* חיוג מוקלט דרך המספר הווירטואלי (twilio-voice?task=csm-click2call): Twilio מצלצלת
    אליה ואחר כך מחברת לסוכן/ת. לאשת צוות בלבד - בפיקוח של מנהל/ת הפלטפורמה אין קו. */
+/* שלושת כפתורי הקשר לסוכן/ת (חיוג, חיוג מוקלט, וואטסאפ) - ב"היום" וביומן. סוכן/ת בלי טלפון - כלום */
+function csmPhoneBtns(r){
+  if (!r || !r.phone) return '';
+  const who = escapeHtml(r.display_name || 'סוכן/ת');
+  return `<a class="btn btn-icon btn-call" href="tel:${escapeHtml(r.phone)}" aria-label="התקשרות ל${who}">${CSM_PHONE_SVG}</a>
+      ${csmC2cBtn(r)}
+      <a class="btn btn-icon btn-wa" href="https://wa.me/${escapeHtml(csmWaDigits(r.phone))}" target="_blank" rel="noopener noreferrer" aria-label="וואטסאפ ל${who} (נפתח בלשונית חדשה)">${CSM_WA_SVG}</a>`;
+}
+
 function csmC2cBtn(r){
   if (!csmCtx().isStaff || !r || !r.agent_id) return '';
   const who = escapeHtml(r.display_name || 'סוכן/ת');
@@ -1760,9 +1767,7 @@ function csmAgendaHtml(toIso){
         ${e.notes ? `<p class="csm-fb-desc">${escapeHtml(e.notes)}</p>` : ''}
         <div class="csm-card-actions">
           ${e.meeting_url && live ? `<a class="btn btn-gold" href="${escapeHtml(e.meeting_url)}" target="_blank" rel="noopener noreferrer" aria-label="כניסה לפגישה (נפתח בלשונית חדשה)">כניסה לפגישה</a>` : ''}
-          ${a && a.phone && live ? `<a class="btn btn-call btn-icon" href="tel:${escapeHtml(a.phone)}" aria-label="התקשרות ל${escapeHtml(a.display_name || 'סוכן/ת')}">${CSM_PHONE_SVG}</a>
-            ${csmC2cBtn(a)}
-            <a class="btn btn-icon btn-wa" href="https://wa.me/${escapeHtml(csmWaDigits(a.phone))}" target="_blank" rel="noopener noreferrer" aria-label="וואטסאפ ל${escapeHtml(a.display_name || 'סוכן/ת')} (נפתח בלשונית חדשה)">${CSM_WA_SVG}</a>` : ''}
+          ${live ? csmPhoneBtns(a) : ''}
           ${csmGcalOn() && e.google_sync_state === 'error' ? `<span class="csm-tag rec" title="${escapeHtml(e.google_sync_error || '')}">לא עבר ל-Google</span>` : ''}
           ${csmGcalOn() && e.google_sync_state === 'synced' && live ? '<span class="csm-tag seen">ביומן Google</span>' : ''}
           ${live && started ? `<button type="button" class="btn btn-ghost" data-csm-ev-status="${escapeHtml(e.id)}" data-status="done">התקיימה</button>` : ''}
@@ -1780,7 +1785,7 @@ function csmAgendaHtml(toIso){
     </article>`;
   };
   const list = [...days.entries()].map(([d, evs]) => `<section class="csm-day${d === today ? ' is-today' : ''}">
-      <h4>${escapeHtml(csmIlDayLabel(d))} <span>${evs.filter(e => e.status === 'scheduled').length}</span></h4>${evs.map(ev).join('')}</section>`).join('');
+      <h4>${escapeHtml(csmIlDayLabel(d))} <span class="csm-count">${evs.filter(e => e.status === 'scheduled').length}</span></h4>${evs.map(ev).join('')}</section>`).join('');
   return `<div class="csm-toolbar csm-ag-nav">
       <button type="button" class="btn btn-ghost" data-csm-ag-move="-7" aria-label="שבוע קודם">→</button>
       <button type="button" class="btn btn-ghost" data-csm-ag-move="0">היום</button>
@@ -1793,7 +1798,7 @@ function csmAgendaHtml(toIso){
     ${due.length ? `<h4 class="csm-sub">מועד קשר בלי פגישה (${due.length})</h4>
       ${due.map(r => `<div class="csm-staff-row"><div><strong>${escapeHtml(r.display_name || 'ללא שם')}</strong>
         <div class="csm-card-meta">${escapeHtml(r.agency_name || '')} · ${escapeHtml(csmIlDayLabel(csmIlDate(new Date(r.next_followup_at).getTime())))}${new Date(r.next_followup_at) < Date.now() ? ' · <strong class="csm-risk-txt">עבר</strong>' : ''}</div></div>
-        <div class="csm-staff-btns">${r.phone ? `<a class="btn btn-call" href="tel:${escapeHtml(r.phone)}" aria-label="התקשרות ל${escapeHtml(r.display_name || 'סוכן/ת')}">${CSM_PHONE_SVG}</a>` : ''}
+        <div class="csm-staff-btns">${r.phone ? `<a class="btn btn-call btn-icon" href="tel:${escapeHtml(r.phone)}" aria-label="התקשרות ל${escapeHtml(r.display_name || 'סוכן/ת')}">${CSM_PHONE_SVG}</a>` : ''}
           <button type="button" class="btn btn-ghost" data-csm-ev-new="${escapeHtml(r.agent_id)}">קביעת פגישה</button></div></div>`).join('')}` : ''}
     <p class="csm-hint">התזכורת לפני כל פגישה יוצאת בפעמון ובוואטסאפ (כמה דקות לפני - בהגדרות). אפשר גם לבקש מגבריאלה: "תקבעי לי פגישה עם יוסי ביום שלישי ב-10:00".
       ${csmGcalOn() ? 'הפגישות עוברות לבד ליומן Google שלך.' : '<button type="button" class="btn btn-ghost btn-sm" data-csm-tab="settings">חיבור ליומן Google</button>'}</p>`;
@@ -2029,6 +2034,7 @@ async function csmSaveSettings(){
 
 // ?tab= מהקישור בהתראה בוואטסאפ (csm-page.js)
 /* חיוג מוקלט: סוכן/ת (agent_id), ליד (prospect_id) או מספר חופשי (phone). אותה פונקציה, אותו אישור */
+let csmDialRefresh = [];
 async function csmStartC2c(btn, body, name){
   if (!confirm('המערכת תצלצל קודם אלייך, ואחרי שתעני תחבר אותך ל' + name + '. השיחה מוקלטת ומנותחת, והצד השני שומע על כך לפני החיבור. להמשיך?')) return;
   const menu = btn.closest('details'); if (menu) menu.removeAttribute('open');
@@ -2037,10 +2043,12 @@ async function csmStartC2c(btn, body, name){
   if (r.error){ btn.disabled = false; showToast(CSM_C2C_ERR[r.error] || CSM_LINE_ERR[r.error] || 'לא יצאה שיחה: ' + heErr({ code:r.error, message:r.error })); return; }
   showToast('מצלצלים אלייך עכשיו. אחרי שתעני תחובר/י ל' + name + '. ההקלטה והסיכום יגיעו ליומן השיחות.');
   if (r.prospect_id && !csmProspects.some(x => x.id === r.prospect_id)) { csmProspLoaded = false; if (csmTab === 'prospects') csmRender(); }   // ליד חדש מהחיוג - ייטען מחדש
-  // מיומן השיחות: השורה נכתבת כשהשיחה נגמרת (לא נענתה - מיד, נענתה - עם ההקלטה). רענון אחד אחרי דקה ועוד אחד אחרי שלוש
+  if (body.phone) ['csmDialPhone', 'csmDialName'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  // מיומן השיחות: השורה נכתבת כשהשיחה נגמרת (לא נענתה - מיד, נענתה - עם ההקלטה). רענון אחרי דקה ואחרי שלוש;
+  // חיוג נוסף מחליף את הרענונים של הקודם, כדי שלא יצטברו
   if (csmTab === 'calls'){
-    ['csmDialPhone', 'csmDialName'].forEach(id => { const el = document.getElementById(id); if (el && body.phone) el.value = ''; });
-    [60000, 180000].forEach(ms => setTimeout(() => { if (csmTab === 'calls') csmLoadCalls(); }, ms));
+    csmDialRefresh.forEach(clearTimeout);
+    csmDialRefresh = [60000, 180000].map(ms => setTimeout(() => { if (csmTab === 'calls') csmLoadCalls(); }, ms));
   }
   setTimeout(() => { btn.disabled = false; }, 15000);
 }
