@@ -2,6 +2,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import { askCoach } from "../_shared/coach/ask.ts";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
 import { noteLlm, noteTool, type TurnTiming } from "./turn-timing.ts";
+import { GABRIELA_SONNET, routeFlagOn, routeGabrielaModel } from "./agent-model.ts";
 import { linkGuard, recentAgentWords } from "./link-guard.ts";
 import { historyWithBreakpoint, RollingMarks, trimHistory, withTurnContext } from "./prompt-cache.ts";
 import {
@@ -7958,7 +7959,7 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
 
   const missing = missingForAgreement(build);
 
-  /* ‏**החותם/ת צריך/ה דרך לאמת את עצמו/ה.** בטופסי קונה ושוכר החתימה
+  /* ‏**החותם/ת צריך/ה דרך לאמת את עצמו/ה.** בכל הטפסים (מ-29.11.2026) החתימה
      מרחוק נעצרת באימות: נייד ישראלי מאמת בהודעה מוכנה שהלקוח/ה שולח/ת לנו
      בוואטסאפ, ומייל מקבל קוד. בלי אף אחד מהשניים הקישור נפתח ונתקע — וזה
      בדיוק מה שקרה ב-1.10.2026. לכן מבקשים מייל **לפני** שההסכם נוצר ונועל
@@ -11028,7 +11029,7 @@ const SYSTEM_STATIC: string = (() => {
       "בדף החתימה, לפני החתימה (גם פנים מול פנים, על המכשיר של הסוכן/ת), והיא נכנסת " +
       "להסכם בלבד. אם הסוכן/ת שולח/ת ת.ז. של לקוח/ה בצ'אט - אל תחזור/י עליה, והסבר/י " +
       "במשפט אחד שהלקוח/ה יקליד/תקליד אותה בקישור.",
-    "- חסר מייל לקוד האימות (בטופס קונה/שוכר): בקש/י אותו במשפט אחד - \"כדי שהלקוח/ה " +
+    "- חסר מייל לקוד האימות (בכל טופס): בקש/י אותו במשפט אחד - \"כדי שהלקוח/ה " +
       "יקבל/תקבל קוד לחתימה מרחוק צריך את המייל\" - ואז קרא/י שוב עם client_email " +
       "(הוא נשמר גם בכרטיס). אם הסוכן/ת אומר/ת שהחתימה תהיה פנים מול פנים - " +
       "קרא/י שוב עם in_person_only=true, ואין צורך במייל. אל תנחש/י כתובת.",
@@ -11300,16 +11301,34 @@ export function evalPromptParts(): { tools: Anthropic.Tool[]; system: string; mo
   return { tools: TOOLS, system: SYSTEM_STATIC, model: MODEL };
 }
 
-export async function warmPromptCache(demandOn = false): Promise<Anthropic.Message> {
-  const response = await callClaude({
-    model: MODEL,
+function promptWarmRequest(model: string, demandOn: boolean) {
+  return {
+    model,
     max_tokens: 0,
-    output_config: { effort: "medium" },
-    system: [{ type: "text", text: SYSTEM_STATIC, cache_control: { type: "ephemeral", ttl: "1h" } }],
+    output_config: { effort: "medium" as const },
+    system: [{ type: "text" as const, text: SYSTEM_STATIC, cache_control: { type: "ephemeral" as const, ttl: "1h" as const } }],
     tools: agentTools(demandOn),
-    messages: [{ role: "user", content: "." }],
-  } as unknown as Anthropic.MessageCreateParamsNonStreaming);
+    messages: [{ role: "user" as const, content: "." }],
+  };
+}
+
+export async function warmPromptCache(demandOn = false, routeOn = false): Promise<Anthropic.Message> {
+  const response = await callClaude(
+    promptWarmRequest(MODEL, demandOn) as unknown as Anthropic.MessageCreateParamsNonStreaming,
+  );
   logAiUsage(anthropicRow("gabriela_agent_warm", response.model || MODEL, response.usage));
+  // אותו גוף, מודל שני. רק כשהדגל דולק, ובלי להחליף את חימום המודל שבסוד.
+  // נרשם באותו feature כדי לא להאריך את חלון "קריאה אמיתית"; העמודה model מפרידה.
+  if (routeOn && GABRIELA_SONNET !== MODEL) {
+    try {
+      const sonnet = await callClaude(
+        promptWarmRequest(GABRIELA_SONNET, demandOn) as unknown as Anthropic.MessageCreateParamsNonStreaming,
+      );
+      logAiUsage(anthropicRow("gabriela_agent_warm", sonnet.model || GABRIELA_SONNET, sonnet.usage));
+    } catch (err) {
+      console.error("sonnet cache warm failed", err);
+    }
+  }
   return response;
 }
 
@@ -11379,12 +11398,26 @@ export async function runAgentTurn(opts: {
     throw new DOMException("turn aborted", "AbortError");
   };
 
+  // הדגל כבוי: model הוא MODEL לכל התור, בלי שינוי. דולק: Sonnet רק לתור פשוט.
+  // כשל או סירוב של Sonnet חוזרים למודל שבסוד לאותה קריאה, לא לתור הבא.
+  const routed = routeGabrielaModel({
+    flagOn: await routeFlagOn(supabase),
+    productionModel: MODEL,
+    text: userSummary,
+    hasImage: userContent.some((b) => b.type === "image"),
+    limitedTools: !!allowedTools,
+  });
+  let model = routed.model;
+  let upgraded = false;
+  console.log(`llm route ${routed.reason} model=${model}`);
+
   for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
     if (opts.signal?.aborted) stopForAbort();
-    const llmStart = Date.now();
-    const response = await callClaude({
-      model: MODEL,
-      max_tokens: 4096,
+    const ask = async (useModel: string) => {
+      const llmStart = Date.now();
+      const response = await callClaude({
+        model: useModel,
+        max_tokens: 4096,
       // ‏medium ולא low. ‏low הספיק כשהמשימה הייתה חילוץ פרטי נכס מול חמישה
       // כלים; עם עשרים ותשעה כלים ושני מאגרים שצריך להצליב ביניהם, הבחירה בין
       // ‏client_matches ל-property_matches ו"קודם למצוא את המזהה" הן החלטות
@@ -11403,28 +11436,48 @@ export async function runAgentTurn(opts: {
         // דלילות. הכתיבה יקרה מעט יותר, הקריאה זולה בהרבה, והתור הראשון מהיר.
         { type: "text", text: SYSTEM_STATIC, cache_control: { type: "ephemeral", ttl: "1h" } },
       ],
-      tools,
-      messages,
-    } as Anthropic.MessageCreateParamsNonStreaming, opts.signal);
-    if (opts.signal?.aborted) stopForAbort();
-
-    // מה באמת נחסך. בלי השורה הזו אין דרך לדעת שהמטמון הפסיק לתפוס: הכול
-    // ממשיך לעבוד, רק החשבון גדל. ‏cache_read אפס לאורך זמן = משהו משתנה
-    // נכנס ל-SYSTEM_STATIC או ל-TOOLS.
-    const u = response.usage as unknown as Record<string, number | undefined>;
-    if (opts.timing) noteLlm(opts.timing, Date.now() - llmStart, u);
-    console.log(
-      `llm ${MODEL} iter=${i} in=${u.input_tokens ?? 0} ` +
-        `cache_read=${u.cache_read_input_tokens ?? 0} ` +
-        `cache_write=${u.cache_creation_input_tokens ?? 0} out=${u.output_tokens ?? 0} ` +
-        `ms=${Date.now() - llmStart}`,
-    );
-    // ולפירוט העלות בפאנל "עלויות" (‏ai_usage_log) - שורה לכל קריאה בתור. תור עם
-    // רשימת כלים מצומצמת (מייל, קובץ) נרשם בנפרד: הקידומת שלו אחרת, ו-
-    // ai_cache_warm_targets שהתעוררה אחריו חיממה קידומת מלאה שלא הייתה במטמון
-    // וכתבה את כולה (~$0.45, ארבע פעמים בשבוע של 15-22.11.2026).
-    logAiUsage(anthropicRow(allowedTools ? "gabriela_agent_limited" : "gabriela_agent", response.model || MODEL, response.usage,
-      { agency_id: agent.agency_id, agent_id: agent.id }));
+        tools,
+        messages,
+      } as Anthropic.MessageCreateParamsNonStreaming, opts.signal);
+      if (opts.signal?.aborted) stopForAbort();
+      const u = response.usage as unknown as Record<string, number | undefined>;
+      if (opts.timing) noteLlm(opts.timing, Date.now() - llmStart, u);
+      // מה באמת נחסך. בלי השורה הזו אין דרך לדעת שהמטמון הפסיק לתפוס: הכול
+      // ממשיך לעבוד, רק החשבון גדל. ‏cache_read אפס לאורך זמן = משהו משתנה
+      // נכנס ל-SYSTEM_STATIC או ל-TOOLS.
+      console.log(
+        `llm ${useModel} iter=${i} in=${u.input_tokens ?? 0} ` +
+          `cache_read=${u.cache_read_input_tokens ?? 0} ` +
+          `cache_write=${u.cache_creation_input_tokens ?? 0} out=${u.output_tokens ?? 0} ` +
+          `ms=${Date.now() - llmStart}`,
+      );
+      // ולפירוט העלות בפאנל "עלויות" (‏ai_usage_log) - שורה לכל קריאה בתור. תור עם
+      // רשימת כלים מצומצמת (מייל, קובץ) נרשם בנפרד: הקידומת שלו אחרת, ו-
+      // ai_cache_warm_targets שהתעוררה אחריו חיממה קידומת מלאה שלא הייתה במטמון
+      // וכתבה את כולה (~$0.45, ארבע פעמים בשבוע של 15-22.11.2026).
+      logAiUsage(anthropicRow(allowedTools ? "gabriela_agent_limited" : "gabriela_agent", response.model || useModel, response.usage,
+        { agency_id: agent.agency_id, agent_id: agent.id }));
+      return response;
+    };
+    let response: Anthropic.Message;
+    try {
+      response = await ask(model);
+    } catch (err) {
+      if (!upgraded && model !== MODEL && llmFailureKind(err) !== "billing") {
+        console.warn("gabriela sonnet failed, retrying production model");
+        upgraded = true;
+        model = MODEL;
+        response = await ask(MODEL);
+      } else {
+        throw err;
+      }
+    }
+    if ((response.stop_reason as string) === "refusal" && !upgraded && model !== MODEL) {
+      console.warn("gabriela sonnet refused, retrying production model");
+      upgraded = true;
+      model = MODEL;
+      response = await ask(MODEL);
+    }
 
     const text = response.content
       .filter((b): b is Anthropic.TextBlock => b.type === "text")

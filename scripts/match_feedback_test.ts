@@ -4,6 +4,7 @@
 
 import { readFileSync } from "node:fs";
 import {
+  digestOutboundCount,
   feedbackButtons,
   feedbackDoneText,
   matchDigestButtons,
@@ -13,8 +14,13 @@ import {
   MF_LIST_SECTION,
   MF_MARK,
   MF_NOT_RELEVANT,
+  MF_REASON_BUTTON,
+  MF_REASON_SECTION,
   MF_RELEVANT,
   parseMatchFeedbackButton,
+  REASON_LABEL,
+  reasonDoneText,
+  reasonPrompt,
   type MatchRow,
 } from "../supabase/functions/whatsapp-webhook/match-feedback.ts";
 
@@ -31,10 +37,13 @@ const N1 = "33333333-3333-4333-8333-333333333333";
 const AGENT = "44444444-4444-4444-8444-444444444444";
 
 // מגבלות Meta: כותרת כפתור עד 20 יחידות UTF-16, כפתור רשימה עד 20.
-for (const t of [MF_RELEVANT, MF_NOT_RELEVANT, MF_MARK, MF_LIST_BUTTON, "📋 פתיחה ב-CRM"]) {
+for (const t of [MF_RELEVANT, MF_NOT_RELEVANT, MF_MARK, MF_LIST_BUTTON, MF_REASON_BUTTON, "📋 פתיחה ב-CRM"]) {
   check(`title ${t} <= 20 utf16`, t.length <= 20, t.length);
 }
-check("section <= 24", Array.from(MF_LIST_SECTION).length <= 24);
+check("section <= 24", Array.from(MF_LIST_SECTION).length <= 24 && MF_REASON_SECTION.length <= 24, MF_REASON_SECTION.length);
+for (const label of Object.values(REASON_LABEL)) {
+  check(`reason ${label} <= 24`, label.length <= 24, label.length);
+}
 
 // הכותרת ב-notification-push זהה לזו שנבדקה כאן
 const push = readFileSync("supabase/functions/notification-push/index.ts", "utf8");
@@ -47,6 +56,10 @@ check("parse r", JSON.stringify(parseMatchFeedbackButton(`mfb:r:${A1}`)) === JSO
 check("parse n upper", parseMatchFeedbackButton(`mfb:n:${A1.toUpperCase()}`)?.id === A1);
 check("parse l", parseMatchFeedbackButton(`mfb:l:${N1}`)?.action === "list");
 check("parse p", parseMatchFeedbackButton(`mfb:p:${A1}`)?.action === "pick");
+check("parse budget", parseMatchFeedbackButton(`mfb:b:${A1}`)?.action === "budget");
+check("parse area", parseMatchFeedbackButton(`mfb:a:${A1}`)?.action === "area");
+check("parse timing", parseMatchFeedbackButton(`mfb:z:${A1}`)?.action === "timing");
+check("parse other", parseMatchFeedbackButton(`mfb:o:${A1}`)?.action === "other");
 check("parse junk", parseMatchFeedbackButton(`mfb:x:${A1}`) === null);
 check("parse other prefix", parseMatchFeedbackButton(`unpub:p:${A1}`) === null);
 check("parse not uuid", parseMatchFeedbackButton("mfb:r:abc") === null);
@@ -58,6 +71,7 @@ const row = (id: string, total: number, extra: Partial<MatchRow> = {}): MatchRow
 // סיכום: אחת - שני כפתורים; כמה - כפתור רשימה אחד; אפס - כלום
 const one = matchDigestButtons(N1, [row(A1, 1)]);
 check("single -> 2 buttons", one?.length === 2 && one[0].id === `mfb:r:${A1}` && one[1].id === `mfb:n:${A1}`, one);
+check("digest buttons are not reasons", (one || []).every((b) => !/^mfb:[bazo]:/.test(b.id)));
 const many = matchDigestButtons(N1, [row(A1, 4)]);
 check("many -> list button", many?.length === 1 && many[0].id === `mfb:l:${N1}` && many[0].title === MF_MARK, many);
 check("none -> null", matchDigestButtons(N1, []) === null);
@@ -80,8 +94,34 @@ check("row id pick", lr[0].id.startsWith("mfb:p:"));
 // נוסח
 check("relevant text", feedbackDoneText("relevant", row(A1, 1)).includes("רלוונטי לדנה לוי"));
 check("not relevant text", feedbackDoneText("not_relevant", row(A1, 1)).includes("לא יופיע שוב"));
-check("no long dash", ![feedbackDoneText("relevant", row(A1, 1)), feedbackDoneText("not_relevant", row(A1, 1))]
+check("no long dash", ![feedbackDoneText("relevant", row(A1, 1)), feedbackDoneText("not_relevant", row(A1, 1)), reasonDoneText("budget", row(A1, 1))]
   .some((t) => /[—–]/.test(t)));
+
+// סיכום אחד = הודעת וואטסאפ אחת, גם עם 8 התאמות. הסיבה אינה יוצאת עם הסיכום.
+for (const n of [0, 1, 2, 8]) {
+  const on = digestOutboundCount(n, true);
+  const off = digestOutboundCount(n, false);
+  check(`digest ${n} is one message`, on.messages === 1 && off.messages === 1, { on, off });
+  check(`digest ${n} reply buttons <= 3`, on.replyButtons <= 3 && off.replyButtons === 0, { on, off });
+}
+check("one match uses the three slots", digestOutboundCount(1).replyButtons === 3);
+check("many matches stay one list button plus CRM", digestOutboundCount(8).replyButtons === 2);
+
+const prompt = reasonPrompt(A1, {
+  client_name: "דנה 0501234567",
+  property_title: "בית https://example.com/x +972-50-1234567",
+});
+const promptItem = prompt?.outbox?.[0];
+check("reason follow-up is one list", prompt?.text == null && prompt?.outbox?.length === 1 && promptItem?.kind === "list", prompt);
+check("reason list has four rows", promptItem?.kind === "list" && promptItem.rows.length === 4
+  && promptItem.rows.map((r) => r.title).join(",") === "תקציב,אזור,זמן,אחר", promptItem);
+check("reason body has no url or phone", promptItem?.kind === "list"
+  && !/https?:|wa\.me|\+972|0501234567/.test(promptItem.body)
+  && promptItem.body.length <= 1024, promptItem && promptItem.kind === "list" ? promptItem.body : prompt);
+check("reason ids", promptItem?.kind === "list" && promptItem.rows[0].id === `mfb:b:${A1}` && promptItem.rows[3].id === `mfb:o:${A1}`);
+check("reason button lengths", promptItem?.kind === "list"
+  && promptItem.button.length <= 20 && promptItem.section.length <= 24
+  && promptItem.rows.every((r) => r.title.length <= 24 && r.id.length <= 200));
 
 // ‏matchFeedbackReply מול לקוח מזויף
 type Call = { fn: string; args: Record<string, unknown> };
@@ -112,9 +152,20 @@ const run = async () => {
 
   let f = fakeSb({ match_feedback_set: [{ client_name: "דנה", property_title: "בית" }] });
   let out = await matchFeedbackReply(f.sb, AGENT, `mfb:n:${A1}`);
-  check("dismiss text", !!out?.text?.includes("הורדתי") && !out.outbox, out);
-  check("dismiss rpc args", JSON.stringify(f.calls[0]) === JSON.stringify(
+  const asked = out?.outbox?.[0];
+  check("dismiss is one list and no second bubble", out?.text == null && out?.outbox?.length === 1 && asked?.kind === "list" && asked.body.includes("הורדתי"), out);
+  check("dismiss rpc stays 3-arg", JSON.stringify(f.calls[0]) === JSON.stringify(
     { fn: "match_feedback_set", args: { p_agent: AGENT, p_alert: A1, p_feedback: "not_relevant" } }), f.calls);
+
+  f = fakeSb({ match_feedback_set: [{ client_name: "דנה", property_title: "בית" }] });
+  out = await matchFeedbackReply(f.sb, AGENT, `mfb:z:${A1}`);
+  check("reason tap is one text", !!out?.text?.includes("זמן") && !out.outbox, out);
+  check("reason rpc", JSON.stringify(f.calls[0]) === JSON.stringify(
+    { fn: "match_feedback_set", args: { p_agent: AGENT, p_alert: A1, p_feedback: "not_relevant", p_reason: "timing" } }), f.calls);
+
+  f = fakeSb({ match_feedback_set: new Error("missing") });
+  out = await matchFeedbackReply(f.sb, AGENT, `mfb:a:${A1}`);
+  check("reason save failed keeps the mark", !!out?.text?.includes("הסימון נשמר") && !out.text.includes("כבר לא קיימת"), out);
 
   f = fakeSb({ match_feedback_set: [] });
   out = await matchFeedbackReply(f.sb, AGENT, `mfb:r:${A1}`);
@@ -166,6 +217,8 @@ const run = async () => {
   const caseAt = hook.indexOf('case "interactive": {');
   const modelAt = hook.indexOf("userText = msg.interactive?.button_reply?.title ||", caseAt);
   check("webhook catches before model", caseAt > 0 && at > caseAt && modelAt > at, { caseAt, at, modelAt });
+  check("one sendWhatsapp per claimed row", (push.match(/await sendWhatsapp\(/g) || []).length === 1);
+  check("template mode has no reply buttons", push.includes('row.channel_mode === "template" ? null'));
 
   if (failed) {
     console.error(`${failed} failed`);

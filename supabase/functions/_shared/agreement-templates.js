@@ -610,12 +610,11 @@
     /** הטופס שנחתם לפני `key` (ההסכמה לשיווק לפני בלעדיות), או null. */
     consentKind: function (key) { return (TEMPLATES[key] && TEMPLATES[key].marketingConsent) || null; },
     isConsent: function (key) { return !!(TEMPLATES[key] && TEMPLATES[key].consentFor); },
-    /** אימות לפני הצגת ההסכם, כברירת מחדל - כלל אחד לאשף ולבוט. קונה/שוכר:
-        רשימת הנכסים שבמסמך היא המידע שמוגן. בלעדיות וההסכמה שלפניה: שני
-        הטפסים הם הראיה להתחייבות, והאימות (פעם אחת, בראשון) מוכיח מי חתם/ה. */
+    /** אימות לפני הצגת ההסכם, כברירת מחדל - כלל אחד לאשף ולבוט. דלוק בכל
+        הטפסים (החלטת תומר, 29.11.2026): האימות הוא הראיה למי חתם/ה אם תתעורר
+        מחלוקת, ובקונה/שוכר הוא גם מגן על רשימת הנכסים. הסוכן/ת מכבה באשף. */
     requiresOtp: function (key) {
-      var t = TEMPLATES[key];
-      return !!t && (t.side === 'client' || !!t.exclusive || !!t.consentFor);
+      return !!TEMPLATES[key];
     },
     keys: function () { return Object.keys(TEMPLATES); },
     marketingSection: MARKETING_SECTION,
