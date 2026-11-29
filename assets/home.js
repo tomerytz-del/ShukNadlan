@@ -7091,6 +7091,9 @@ function renderAdvancedBadge(){
   // אותו מונה על "סינון" בסרגל הנכסים (‏R5-3C)
   const shelfN = document.querySelector('#allProps .pp-filter-n');
   if (shelfN){ shelfN.hidden = !n; shelfN.textContent = n || ''; }
+  // וגם על המשפך שבראש התוצאות
+  const srN = document.querySelector('#srFilterBtn .sr-filter-n');
+  if (srN){ srN.hidden = !n; srN.textContent = n || ''; }
 }
 
 /* ---------- ‏A2-6: התמונות הקבועות של הכניסות להחלקה (תומר 22:00) ----------
