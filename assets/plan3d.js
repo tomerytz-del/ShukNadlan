@@ -327,13 +327,62 @@ function buildMats(){
   var K=(KITCHEN[S.style]||KITCHEN.modern_clean).slice(),wardC=K[0];
   if(!st.flat&&S.mat.kitchen)K[0]=S.mat.kitchen;   /* בחירת המשתמש/ת חלה על המטבח, לא על ארונות הבגדים */
   MATS.fx.kcase=mk(K[0],.7);MATS.fx.ward=mk(st.flat?F.case:mixC(wardC,'#ffffff',.55),.75);MATS.fx.ktop=mk(K[1],.25);MATS.fx.ksplash=mk(K[2],.35);
-  MATS.fx.water=mk('#1b78b8',.12,{metalness:.05,envMapIntensity:1.4});MATS.fx.waterShallow=mk('#58b8de',.12,{envMapIntensity:1.4});MATS.fx.coping=mk(st.flat?'#e6e3dc':'#d9d3c6',.7);
+  MATS.fx.water=mk('#1b78b8',.08,{metalness:0,envMapIntensity:1.7,normalMap:waterNormal(),normalScale:new T.Vector2(.3,.3)});MATS.fx.waterShallow=mk('#58b8de',.1,{envMapIntensity:1.5,normalMap:waterNormal(),normalScale:new T.Vector2(.3,.3)});MATS.fx.coping=mk(st.flat?'#e6e3dc':'#d9d3c6',.7);
   MATS.fx.steel=mk(st.flat?'#b9b6af':'#b4babf',.3,{metalness:.7,envMapIntensity:1});
   MATS.fx.hob=mk(st.flat?'#a8a59e':'#111315',.12,{metalness:.2,envMapIntensity:1});
 }
+/* מפת normal למים: סכום גלים בתדרים שלמים (לכן חוזרת בלי תפר), ומוזזת בלולאה כדי שהמים יזוזו. נוצרת בקוד, בלי קובץ */
+var waterTex=null;
+function waterNormal(){
+  if(waterTex)return waterTex;
+  var N=128,cv=document.createElement('canvas');cv.width=cv.height=N;var g=cv.getContext('2d'),im=g.createImageData(N,N),W=[[2,1,.9,0],[1,3,.7,1.7],[4,2,.5,3.1],[3,5,.35,4.4],[6,1,.3,2.2]],x,y,k;
+  for(y=0;y<N;y++)for(x=0;x<N;x++){var dx=0,dy=0;
+    for(k=0;k<W.length;k++){var w=W[k],ph=2*Math.PI*(w[0]*x+w[1]*y)/N+w[3],c=Math.cos(ph)*w[2]*2*Math.PI/N;dx+=c*w[0];dy+=c*w[1]}
+    var nx=-dx*6,ny=-dy*6,nz=1,l=Math.sqrt(nx*nx+ny*ny+nz*nz),i=(y*N+x)*4;
+    im.data[i]=(nx/l*.5+.5)*255;im.data[i+1]=(ny/l*.5+.5)*255;im.data[i+2]=(nz/l*.5+.5)*255;im.data[i+3]=255}
+  g.putImageData(im,0,0);waterTex=new T.CanvasTexture(cv);waterTex.wrapS=waterTex.wrapT=T.RepeatWrapping;waterTex.repeat.set(3,4);waterTex.isShared=true;return waterTex;
+}
+/* ---- טקסטורות צילומיות (Poly Haven, CC0, assets/textures): נטענות לפי חומר, ועד שהגיעו הרצפה פרוצדורלית ----
+   שלוש מפות לחומר (צבע, normal, roughness), 1024 פיקסל. הטקסטורה משותפת לכל החדרים והחזרה נעשית ב-UV של הגאומטריה,
+   כי clone לכל חדר מעלה את אותן 3MB לכרטיס הגרפי פעם לכל חדר. גוון הסגנון נשמר: צבע הרצפה של הסגנון חלקי הממוצע של התמונה. */
+var PHOTO_CM={wood:170,tile:400,wet:300,marble:150,concrete:200,deck:170,stone:300};   /* רוחב אריח התמונה בסנטימטרים אמיתיים */
+var photoCache={},photoTimer=null;
+function photoSlot(kind,k){
+  if(kind==='deck')return 'deck';
+  if(kind==='wet')return k==='marble'?'marble':'wet';
+  return {plank:'wood',tile:'tile',stone:'stone',marble:'marble',concrete:'concrete'}[k]||null;
+}
+function photoSet(slot){
+  var c=photoCache[slot];if(c)return c.ready?c:null;
+  c=photoCache[slot]={ready:false,failed:false};
+  var base=window.PLAN3D_TEX_BASE||'/assets/textures/',over=window.PLAN3D_TEX||{},n=3,L=new T.TextureLoader();
+  var done=function(){if(--n)return;if(c.failed)return;
+    try{var cv=document.createElement('canvas');cv.width=cv.height=8;var g=cv.getContext('2d');g.drawImage(c.map.image,0,0,8,8);
+      var px=g.getImageData(0,0,8,8).data,r=0,gg=0,b=0,i;for(i=0;i<px.length;i+=4){r+=px[i];gg+=px[i+1];b+=px[i+2]}
+      var m=px.length/4*255;c.mean=new T.Color(r/m,gg/m,b/m).convertSRGBToLinear();c.ready=true;
+      clearTimeout(photoTimer);photoTimer=setTimeout(function(){rebuild();shadowDirty()},60)}catch(e){c.failed=true}};
+  var ld=function(kind,srgb){var t=L.load(over[slot+'_'+kind]||(base+slot+'_'+kind+'.jpg'),done,undefined,function(){c.failed=true;done()});
+    t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());t.isShared=true;if(srgb)t.encoding=T.sRGBEncoding;return t};
+  c.map=ld('diff',true);c.nor=ld('nor');c.rough=ld('rough');return null;
+}
+function photoMat(kind,spec){
+  if(window.PLAN3D_NO_PHOTO)return null;
+  var slot=photoSlot(kind,spec.k);if(!slot)return null;
+  var c=photoSet(slot);if(!c)return null;
+  /* גוון הסגנון: בהירות מלאה, וגוון ב-40% בלבד. חלוקה מלאה בממוצע הייתה מגבירה את הצבע עד כתום (עץ חום ביחס לתמונה אפורה) */
+  var want=lin(spec.a),m=c.mean,cl=function(v){return Math.max(.25,Math.min(1.8,v))},
+      lum=function(k){return .2126*k.r+.7152*k.g+.0722*k.b},lr=lum(want)/lum(m),
+      mix=function(a,b){return cl(lr+(a/b-lr)*.4)};
+  var mat=new T.MeshStandardMaterial({map:c.map,normalMap:c.nor,roughnessMap:c.rough,roughness:1,metalness:0,
+    color:new T.Color(mix(want.r,m.r),mix(want.g,m.g),mix(want.b,m.b)),envMapIntensity:slot==='marble'||slot==='tile'?.9:.4});
+  mat.userData.cm=PHOTO_CM[slot];return mat;
+}
+/* חזרה של הטקסטורה לפי גודל החדר: סקאלת ה-UV של המשטח (בלי clone לטקסטורה) */
+function uvScale(geo,ru,rv){var uv=geo.attributes.uv;for(var i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*ru,uv.getY(i)*rv);uv.needsUpdate=true}
 function floorMat(kind,w,d){
   var spec=S.mat.fl[kind];
   if(spec.k==='flat')return new T.MeshStandardMaterial({color:lin(spec.a),roughness:.9});
+  var ph=photoMat(kind,spec);if(ph)return ph;
   var t=makeTex(spec).clone();t.needsUpdate=true;var cm=texCm(spec);t.repeat.set(w/cm,d/cm);
   return new T.MeshStandardMaterial({map:t,roughness:spec.k==='marble'?.22:spec.k==='tile'?.4:.62,metalness:0,envMapIntensity:spec.k==='marble'||spec.k==='tile'?.9:.4});
 }
@@ -762,7 +811,7 @@ function rebuild(){
   [wallGroup,floorGroup,furnGroup,labelGroup,lampGroup,ceilGroup,edgeGroup].forEach(dispose);
   /* dispose() משחרר גאומטריה בלבד. לרצפות, לתוויות ולשכבת התוכנית יש טקסטורה וחומר משלהן לכל בנייה,
      ובלי שחרור כל שינוי צבע דלף כמה MB בכרטיס הגרפי */
-  var freeMat=function(o){if(o&&o.material){if(o.material.map)o.material.map.dispose();o.material.dispose()}};
+  var freeMat=function(o){if(o&&o.material){if(o.material.map&&!o.material.map.isShared)o.material.map.dispose();o.material.dispose()}};
   floorMeshes.forEach(freeMat);if(labelGroup)labelGroup.children.forEach(freeMat);
   if(planMesh){world.remove(planMesh);freeMat(planMesh);planMesh.geometry.dispose();planMesh=null}
   if(selBox){world.remove(selBox);selBox=null}
@@ -774,7 +823,7 @@ function rebuild(){
   floorGroup=new T.Group();ceilGroup=new T.Group();
   MODEL.rooms.forEach(function(r){r.r.forEach(function(q){
     var w=(q[2]-q[0])*s,d=(q[3]-q[1])*s;
-    var m=new T.Mesh(new T.PlaneGeometry(w,d),floorMat(r.f,w,d));m.rotation.x=-Math.PI/2;
+    var fm=floorMat(r.f,w,d),m=new T.Mesh(new T.PlaneGeometry(w,d),fm);if(fm.userData.cm)uvScale(m.geometry,w/fm.userData.cm,d/fm.userData.cm);m.rotation.x=-Math.PI/2;
     m.position.set((q[0]+q[2])/2*s,.2,(q[1]+q[3])/2*s);m.receiveShadow=true;m.userData.room=r.id;floorGroup.add(m);floorMeshes.push(m);
     if(!r.nc){var c=new T.Mesh(new T.PlaneGeometry(w,d),MATS.ceil);c.rotation.x=Math.PI/2;c.position.set((q[0]+q[2])/2*s,H,(q[1]+q[3])/2*s);c.castShadow=true;c.receiveShadow=true;ceilGroup.add(c)}
   })});
@@ -1567,6 +1616,7 @@ function loop(now){
   if(playing){S.time=(S.time+dt*1.6)%24;updateSun()}
   stepTween(now);
   if(!tw&&S.mode==='fp')walk(dt);
+  if(waterTex){waterTex.offset.x=now*.000025;waterTex.offset.y=now*.000018}
   applyCamera();updSel();drawCompass();drawMini();nowLabel(now);
   renderer.render(scene,camera);
 }
