@@ -156,6 +156,15 @@ let csmSession = null;   // { agent, draft }
 // תאריך ושעה בשעון ישראל, כמו היומן וההתראות. פורמט אחד שנבנה פעם אחת (לא toLocaleString לכל שורה)
 const csmDateTimeFmt = new Intl.DateTimeFormat('he-IL', { timeZone:'Asia/Jerusalem', day:'numeric', month:'numeric', year:'2-digit', hour:'2-digit', minute:'2-digit' });
 function csmFmtDateTime(v){ return v ? csmDateTimeFmt.format(new Date(v)) : ''; }
+// תחילת יום (YYYY-MM-DD, ועוד plusDays) בשעון ישראל - גבולות טווח התאריכים, באותו שעון שבו השיחות מוצגות
+function csmIlDayStart(ymd, plusDays){
+  const [y, m, d] = ymd.split('-').map(Number);
+  const guess = Date.UTC(y, m - 1, d + (plusDays || 0));
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone:'Asia/Jerusalem', hourCycle:'h23', year:'numeric', month:'numeric', day:'numeric', hour:'numeric', minute:'numeric' })
+    .formatToParts(new Date(guess)).map(x => [x.type, x.value]));
+  const offset = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - guess;
+  return new Date(guess - offset);
+}
 function csmFmtDate(v){
   return v ? new Date(v).toLocaleDateString('he-IL', { day:'numeric', month:'numeric' }) : '';
 }
@@ -641,7 +650,11 @@ const csmCallAwaiting = c => csmCallMissedIn(c) && !c.returned_at;
 function csmCallSearchHit(c, names, q, digits){
   if (!q) return true;
   const hay = [c.title, names[c.agent_id], (c.analysis || {}).summary].filter(Boolean).join(' ').toLowerCase();
-  return hay.includes(q) || (digits.length >= 3 && csmLocalPhone(c.from_number).replace(/\D/g, '').includes(digits));
+  if (hay.includes(q)) return true;
+  if (digits.length < 3) return false;
+  // ביוצאת אין from_number: הטלפון של הסוכן/ת שבשיחה
+  const agent = c.agent_id ? csmRows.find(r => r.agent_id === c.agent_id) : null;
+  return [c.from_number, agent && agent.phone].some(ph => ph && csmLocalPhone(ph).replace(/\D/g, '').includes(digits));
 }
 function csmCallMatches(c, f){
   if (f === 'inbound' || f === 'outbound') return csmCallDirection(c) === f;
@@ -699,8 +712,8 @@ async function csmLoadCalls(){
   let q = sb.from('csm_calls')
     .select('*')   // כולל review/reviewed_at: כוכבית, כדי שמסד בלי העמודות עדיין לא ישבור את הלשונית
     .order('created_at', { ascending:false }).limit(300);
-  if (csmCallFrom) q = q.gte('created_at', new Date(csmCallFrom + 'T00:00:00').toISOString());
-  if (csmCallTo) q = q.lte('created_at', new Date(csmCallTo + 'T23:59:59.999').toISOString());
+  if (csmCallFrom) q = q.gte('created_at', csmIlDayStart(csmCallFrom).toISOString());
+  if (csmCallTo) q = q.lt('created_at', csmIlDayStart(csmCallTo, 1).toISOString());
   if (csmCtx().isAdmin && !csmStaffNames){
     csmStaffNames = {};
     sb.rpc('csm_staff_list').then(({ data: st }) => {
@@ -826,7 +839,7 @@ function csmCallListHtml(){
         <td data-th="סטטוס">${csmCallOutcomeHtml(c)}${csmCallReturnHtml(c)}</td>
         <td data-th="סיכום">${proc}</td>
       </tr>${open ? `<tr class="csm-call is-open"><td colspan="${cols}">
-        ${c.status === 'failed' ? `<p class="csm-hint">${escapeHtml(c.error || '')} <button type="button" class="btn btn-ghost" data-csm-call-retry="${escapeHtml(c.id)}">לנסות שוב</button></p>` : ''}
+        ${c.status === 'failed' ? `<p class="csm-hint">${escapeHtml(c.error || '')}${csmCtx().isStaff ? ` <button type="button" class="btn btn-ghost" data-csm-call-retry="${escapeHtml(c.id)}">לנסות שוב</button>` : ''}</p>` : ''}
         ${csmCallDetailHtml(c)}</td></tr>` : ''}`;
   }).join('');
   const narrowed = csmCallSearch.trim() || csmCallFrom || csmCallTo;
@@ -922,6 +935,8 @@ const CSM_HANDLED_HE = { well:'נענתה היטב', partial:'נענתה חלק�
 const CSM_HANDLED_CLS = { well:'seen', partial:'', not_handled:'rec' };
 
 /* הניתוח רץ אחרי הסיכום: שיחה מוכנה, מתומללת, בלי ניתוח ובלי כשל, עד חמש דקות מהסיום */
+// הרצת המנטור עוברת ב-csm-workspace, שמקבלת אשת צוות בלבד (csm_staff). בפיקוח ב-CRM - בלי הכפתור
+const csmReviewBtn = (c, label) => csmCtx().isStaff ? `<button type="button" class="btn btn-ghost" data-csm-review="${escapeHtml(c.id)}">${label}</button>` : '';
 const csmReviewPending = c => c.status === 'done' && c.transcript && !c.review && !c.review_error && c.processed_at
   && Date.now() - Date.parse(c.processed_at) < 5 * 60 * 1000;
 const csmRvList = (arr, f) => arr && arr.length ? `<ul class="csm-rv-list">${arr.map(f).join('')}</ul>` : '';
@@ -933,7 +948,7 @@ function csmReviewHtml(c){
     if (c.status !== 'done' || !c.transcript) return '';
     const pending = csmReviewPending(c);
     return `<div class="csm-review"><h5>המנטור</h5><p class="csm-hint">${c.review_error ? escapeHtml(c.review_error) : pending ? 'המנטור עובר על השיחה…' : 'המנטור עוד לא עבר על השיחה.'}
-      <button type="button" class="btn btn-ghost" data-csm-review="${escapeHtml(c.id)}">${pending ? 'להריץ עכשיו' : c.review_error ? 'לנסות שוב' : 'שיעבור על השיחה'}</button></p></div>`;
+      ${csmReviewBtn(c, pending ? 'להריץ עכשיו' : c.review_error ? 'לנסות שוב' : 'שיעבור על השיחה')}</p></div>`;
   }
   const tag = (k, map, cls) => `<span class="csm-tag ${cls || ''}">${escapeHtml(map[k] || k)}</span>`;
   const list = csmRvList, reply = csmRvReply;
@@ -955,7 +970,7 @@ function csmReviewHtml(c){
     ${(rv.script_notes || []).length ? `<h5>הערות על התסריט</h5>` + list(rv.script_notes, n => `<li>${tag(n.stage, CSM_SCRIPT_HE)} ${escapeHtml(n.note)}
       ${reply('הצעה:', n.suggestion)}</li>`) : ''}
     ${(rv.knowledge_gaps || []).length ? `<h5>מה המנטור לא ידע</h5>` + list(rv.knowledge_gaps, g => `<li>${escapeHtml(g)}</li>`) : ''}
-    <p class="csm-hint"><button type="button" class="btn btn-ghost" data-csm-review="${escapeHtml(c.id)}">ניתוח חוזר</button></p>
+    <p class="csm-hint">${csmReviewBtn(c, 'ניתוח חוזר')}</p>
   </div>`;
 }
 
@@ -999,7 +1014,7 @@ function csmInsightsHtml(ov, rep){
       <select data-csm-insights-days aria-label="טווח">${days}</select>
       <button type="button" class="btn btn-gold" data-csm-insights-run${canRun ? '' : ' disabled'}>${running ? 'מנתח…' : 'ניתוח כולל ושיפור תסריט'}</button>
     </div>
-    ${reviewed < CSM_MIN_REVIEWED ? '<p class="csm-hint">לניתוח כולל צריך לפחות שלוש שיחות שנותחו. שיחות חדשות מנותחות לבד, ושיחות קודמות אפשר להריץ ב"הקלטות" ← "שיעבור על השיחה".</p>' : ''}
+    ${reviewed < CSM_MIN_REVIEWED ? '<p class="csm-hint">לניתוח כולל צריך לפחות שלוש שיחות שנותחו. שיחות חדשות מנותחות לבד, ושיחות קודמות אפשר להריץ ב"שיחות" ← "שיעבור על השיחה".</p>' : ''}
     <h4 class="csm-sub">התנגדויות לפי סוג</h4>
     ${bars(ov.objections || [], r => CSM_PROBLEM_HE[r.problem_type] || r.problem_type || 'אחר', r => `נענו היטב ${n(r.handled)}, לא נענו ${n(r.missed)}`)}
     <h4 class="csm-sub">איך ענו</h4>
@@ -1124,7 +1139,7 @@ async function csmLoadStaff(){
 }
 
 /* ---------- המספר הווירטואלי של אשת הצוות (csm_phone_lines) ----------
-   שיחה למספר מגיעה לנייד שלה, מוקלטת, ומנותחת כמו "הקלטות" - והסיכום וההקלטה
+   שיחה למספר מגיעה לנייד שלה, מוקלטת, ומנותחת כמו הקלטה שהועלתה - והסיכום וההקלטה
    מגיעים אליה בוואטסאפ (twilio-voice, ‏csmIncoming). של הפלטפורמה: בלי מסלול,
    ארנק או תקרת דקות. שתי דרכים: קנייה ב-Twilio (twilio-voice?task=csm-line-order),
    או העברת מספר קיים של הפלטפורמה, כמו הפיילוט (csm_phone_line_assign). */
@@ -1171,7 +1186,7 @@ function csmC2cBtn(r){
 function csmCallMenu(r){
   const who = escapeHtml(r.display_name || 'סוכן/ת');
   const rec = csmC2cBtn(r)
-    ? `<button type="button" class="csm-menu-item" data-csm-c2c="${escapeHtml(r.agent_id)}" data-name="${who}"><b>מוקלט, דרך המספר של ההטמעה</b><small>מצלצל אלייך ואז מחבר. ההקלטה והסיכום יגיעו להקלטות</small></button>` : '';
+    ? `<button type="button" class="csm-menu-item" data-csm-c2c="${escapeHtml(r.agent_id)}" data-name="${who}"><b>מוקלט, דרך המספר של ההטמעה</b><small>מצלצל אלייך ואז מחבר. ההקלטה והסיכום יגיעו ליומן השיחות</small></button>` : '';
   if (!rec) return `<a class="btn btn-call" href="tel:${escapeHtml(r.phone)}" aria-label="התקשרות ל${who}">📞 התקשרות</a>`;
   return `<details class="csm-call-menu"><summary class="btn btn-call" aria-label="התקשרות ל${who}, יש שתי אפשרויות">📞 התקשרות ▾</summary>
     <div class="csm-menu-panel">
@@ -1936,7 +1951,7 @@ async function csmLoadSettings(){
     </div>
     <p class="csm-hint">גבריאלה מזהה אותך לפי הנייד. אחרי שינוי - לכתוב לה מהנייד החדש.</p>
     ${line ? `<p class="csm-staff-line">📞 המספר הווירטואלי שלך: <strong dir="ltr">${escapeHtml(csmLocalPhone(line.twilio_number))}</strong>.
-      שיחות אליו מגיעות ל${line.forward_to ? '<span dir="ltr">' + escapeHtml(csmLocalPhone(line.forward_to)) + '</span>' : 'נייד שלך'} ומוקלטות, והסיכום וההקלטה מגיעים אלייך בוואטסאפ ובלשונית "הקלטות". כדאי לתת אותו לסוכנים במקום הנייד.</p>`
+      שיחות אליו מגיעות ל${line.forward_to ? '<span dir="ltr">' + escapeHtml(csmLocalPhone(line.forward_to)) + '</span>' : 'נייד שלך'} ומוקלטות, והסיכום וההקלטה מגיעים אלייך בוואטסאפ וביומן השיחות. כדאי לתת אותו לסוכנים במקום הנייד.</p>`
       : '<p class="csm-hint">אין לך עדיין מספר וירטואלי. עם מספר כזה כל שיחה מסוכן/ת מוקלטת, ואת מקבלת סיכום והקלטה בוואטסאפ - לבקש מתומר.</p>'}
 
     <h4 class="csm-sub">התראות</h4>
@@ -1996,7 +2011,7 @@ async function csmStartC2c(btn, body, name){
   btn.disabled = true;
   const r = await csmTwilio('csm-click2call', body);
   if (r.error){ btn.disabled = false; showToast(CSM_C2C_ERR[r.error] || CSM_LINE_ERR[r.error] || 'לא יצאה שיחה: ' + heErr({ code:r.error, message:r.error })); return; }
-  showToast('מצלצלים אלייך עכשיו. אחרי שתעני תחובר/י ל' + name + '. ההקלטה והסיכום יגיעו ל"הקלטות".');
+  showToast('מצלצלים אלייך עכשיו. אחרי שתעני תחובר/י ל' + name + '. ההקלטה והסיכום יגיעו ליומן השיחות.');
   if (r.prospect_id && !csmProspects.some(x => x.id === r.prospect_id)) { csmProspLoaded = false; if (csmTab === 'prospects') csmRender(); }   // ליד חדש מהחיוג - ייטען מחדש
   setTimeout(() => { btn.disabled = false; }, 15000);
 }
@@ -2034,7 +2049,7 @@ function csmProspCallMenu(p){
   if (!p.phone_e164) return '';
   const who = escapeHtml(p.name || csmLocalPhone(p.phone_e164));
   const rec = csmCtx().isStaff
-    ? `<button type="button" class="csm-menu-item" data-csm-c2c-prospect="${escapeHtml(p.id)}" data-name="${who}"><b>מוקלט, דרך המספר של ההטמעה</b><small>מצלצל אלייך ואז מחבר. ההקלטה והסיכום יגיעו להקלטות</small></button>` : '';
+    ? `<button type="button" class="csm-menu-item" data-csm-c2c-prospect="${escapeHtml(p.id)}" data-name="${who}"><b>מוקלט, דרך המספר של ההטמעה</b><small>מצלצל אלייך ואז מחבר. ההקלטה והסיכום יגיעו ליומן השיחות</small></button>` : '';
   if (!rec) return `<a class="btn btn-call" href="tel:+${escapeHtml(p.phone_e164)}" aria-label="התקשרות ל${who}">📞 התקשרות</a>`;
   return `<details class="csm-call-menu"><summary class="btn btn-call" aria-label="התקשרות ל${who}, יש שתי אפשרויות">📞 התקשרות ▾</summary>
     <div class="csm-menu-panel">
@@ -2093,7 +2108,7 @@ function csmProspectsHtml(){
     `<button type="button" role="tab" data-csm-prospect-filter="${k}" aria-selected="${csmProspFilter === k}">${escapeHtml(l)}</button>`).join('')}</div>`;
   const dialer = isStaff ? `<section class="csm-card">
       <h3>חיוג מוקלט למספר שלא במערכת</h3>
-      <p class="csm-hint">המספר נשמר כליד, וההקלטה והסיכום מגיעים ל"הקלטות". אפשר מספר ישראלי בלבד.</p>
+      <p class="csm-hint">המספר נשמר כליד, וההקלטה והסיכום מגיעים ליומן השיחות. אפשר מספר ישראלי בלבד.</p>
       <div class="csm-dial-row">
         <input id="csmDialPhone" type="tel" dir="ltr" maxlength="30" placeholder="050-0000000" aria-label="מספר טלפון לחיוג">
         <input id="csmDialName" type="text" maxlength="120" placeholder="שם (לא חובה)" aria-label="שם">

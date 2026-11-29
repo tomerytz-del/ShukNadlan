@@ -123,3 +123,32 @@ $$;
 
 revoke all on function public.csm_call_note_add(uuid, text) from public, anon, authenticated;
 grant execute on function public.csm_call_note_add(uuid, text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 4. ההתראה על הקלטה שנכשלה מפנה ללשונית בשמה החדש ("שיחות", לא "הקלטות").
+--    זהה ל-20270817100000_csm_phone_line.sql חוץ מהנוסח. 'logged' לא מגיעה לכאן:
+--    התנאי הוא done/failed, ושורת logged נכתבת ב-insert והטריגר על update.
+-- ---------------------------------------------------------------------------
+create or replace function public.csm_calls_notify()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.source in ('upload', 'phone') and new.staff_id is not null
+     and new.status in ('done','failed') and new.status is distinct from old.status then
+    perform public._csm_notify(
+      new.staff_id, 'call_ready',
+      case when new.status = 'done' then
+             case when new.source = 'phone' then 'סיכום: ' else 'ההקלטה מוכנה: ' end
+           else 'ההקלטה נכשלה: ' end || coalesce(new.title, 'שיחה'),
+      case when new.status = 'done' then left(coalesce(new.analysis->>'summary', ''), 600)
+           else coalesce(new.error, '') || ' אפשר לנסות שוב בלשונית "שיחות".' end,
+      new.agent_id, new.id, null, 'call:' || new.id || ':' || new.status);
+  end if;
+  return null;
+end;
+$$;
+
+revoke all on function public.csm_calls_notify() from public, anon, authenticated;

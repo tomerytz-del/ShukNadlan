@@ -1613,6 +1613,11 @@ async function csmIncoming(p: URLSearchParams, line: CsmLine): Promise<Response>
   const target = e164(line.forward_to || (staff?.active ? staff.phone : "") || "");
   if (!target) {
     console.error("csm line without target", line.id);
+    // גם שיחה שלא היה לאן לנתב נרשמת ביומן, כדי שיהיה למי לחזור
+    EdgeRuntime.waitUntil(csmCounterparty(from, "", "").then(({ agent, prospect, who }) => csmLogUnanswered({
+      staffId: line.staff_id, lineId: line.id, callSid: p.get("CallSid") || "", direction: "inbound", dialStatus: "no-answer", from,
+      agentId: agent?.id ?? null, prospectId: prospect?.id ?? null, title: "שיחה שלא נענתה מ-" + (who || "מספר חסוי"),
+    })).catch((err) => console.error("csm log failed", err)));
     return xml(`<Say ${VOICE}>${escXml(MSG_MISSED)}</Say><Hangup/>`);
   }
   // אותו כלל caller ID של הסוכנים (dialXml): מתקשר/ת מחו"ל או חסוי/ה - המספר שלנו
@@ -1663,7 +1668,7 @@ async function csmDial(p: URLSearchParams, q: URLSearchParams): Promise<Response
     ]);
     if (!line) return;
     // השורה ביומן השיחות; תא קולי שיגיע אחריה ממלא אותה (csmProcessRecording)
-    const callId = await csmLogUnanswered({
+    await csmLogUnanswered({
       staffId: line.staff_id, lineId, callSid: p.get("CallSid") || "", direction: "inbound", dialStatus, from,
       agentId: agent?.id ?? null, prospectId: prospect?.id ?? null,
       title: "שיחה שלא נענתה מ-" + (who || "מספר חסוי"),
@@ -1672,7 +1677,8 @@ async function csmDial(p: URLSearchParams, q: URLSearchParams): Promise<Response
       p_staff: line.staff_id, p_kind: "call_ready",
       p_title: `שיחה שלא נענתה מ${agent?.display_name ? "-" + agent.display_name : "-" + localPhone(from)}`,
       p_body: `טלפון: ${localPhone(from)}. אם יושאר תא קולי - הסיכום שלו יגיע בנפרד.`,
-      p_agent: agent?.id ?? null, p_call: callId, p_event: null, p_dedupe: "missed:" + (p.get("CallSid") || from),
+      // בלי call_id: csm_notifications.call_id הוא on delete cascade, ומחיקת השיחה מהיומן הייתה מוחקת גם את ההתראה
+      p_agent: agent?.id ?? null, p_call: null, p_event: null, p_dedupe: "missed:" + (p.get("CallSid") || from),
     });
     if (error) console.error("csm missed notify failed", error.message);
   })());
