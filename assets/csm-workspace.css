@@ -25,11 +25,11 @@
 .csm-contact .btn{padding:7px 12px;font-size:.78rem}
 .btn.btn-call{background:#1E5B33;color:#fff;border:0}
 .csm-ico{width:18px;height:18px;flex-shrink:0;vertical-align:-3px}
-/* חיוג מוקלט: שפופרת עם נקודה, ובמחשב גם המילה "מוקלט" */
-.btn.btn-rec{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0 10px;border-radius:999px}
-@media (max-width:899px){
-  .btn.btn-rec{width:44px;height:44px;padding:0;justify-content:center}
-  .btn.btn-rec .csm-rec-lbl{display:none}
+/* חיוג מוקלט: שפופרת עם נקודה, ובמחשב גם המילה "מוקלט". בטלפון - עיגול של 44px כמו שכניו (ב-640px, כמו #csmBody .btn-icon) */
+.btn.csm-rec{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0 10px;border-radius:999px}
+@media (max-width:640px){
+  .btn.csm-rec{width:44px;height:44px;padding:0;justify-content:center}
+  .btn.csm-rec .csm-rec-lbl{display:none}
 }
 .btn.btn-call:hover{filter:brightness(1.08)}
 .btn.btn-sm{padding:3px 10px;font-size:.72rem}
@@ -198,7 +198,13 @@
 .csm-today-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
 .csm-call-top{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
 .csm-call-top>details[open]{flex:1 1 100%}
-.csm-more-menu>summary{font-size:1.1rem;line-height:1}
+.csm-more-menu>summary{font-size:1.1rem;line-height:1;width:44px;height:44px}
+/* "⋯" הוא האחרון בשורה, ולכן בקצה השמאלי: התפריט נפתח ימינה ממנו ולא אל מחוץ למסך */
+.csm-more-menu .csm-menu-panel{inset-inline-start:auto;inset-inline-end:0}
+/* בטלפון מקום הכפתור בשורה תלוי באיך שהיא נשברת, ולכן התפריט הוא גיליון ברוחב המסך מעל הסרגל התחתון */
+@media (max-width:640px){
+  .csm-more-menu .csm-menu-panel{position:fixed;inset-inline:16px;top:auto;bottom:calc(84px + env(safe-area-inset-bottom));max-width:none;min-width:0;z-index:80}
+}
 .csm-box{background:#fff;border:1px solid var(--line);border-radius:var(--radius-md);padding:16px;box-shadow:0 1px 2px rgba(18,40,64,.05);min-width:0}
 .csm-box-wide{grid-column:1 / -1}
 .csm-box h4{font-size:.95rem;margin:0 0 10px;display:flex;align-items:center;gap:8px}

@@ -1205,7 +1205,7 @@ function csmPhoneBtns(r){
 function csmC2cBtn(r){
   if (!csmCtx().isStaff || !r || !r.agent_id) return '';
   const who = escapeHtml(r.display_name || 'סוכן/ת');
-  return `<button type="button" class="btn btn-ghost btn-rec" data-csm-c2c="${escapeHtml(r.agent_id)}" data-name="${who}" aria-label="חיוג מוקלט ל${who} דרך המספר של ההטמעה" title="חיוג מוקלט דרך המספר שלך">${CSM_REC_SVG}<span class="csm-rec-lbl">מוקלט</span></button>`;
+  return `<button type="button" class="btn btn-ghost csm-rec" data-csm-c2c="${escapeHtml(r.agent_id)}" data-name="${who}" aria-label="חיוג מוקלט ל${who} דרך המספר של ההטמעה" title="חיוג מוקלט דרך המספר שלך">${CSM_REC_SVG}<span class="csm-rec-lbl">מוקלט</span></button>`;
 }
 
 /* כפתור התקשרות אחד עם שתי אפשרויות, וכל אחת מסבירה מה קורה (בלי לנחש בין שני טלפונים) */
@@ -1720,6 +1720,7 @@ function csmGcalUrl(e, agent){
   return 'https://calendar.google.com/calendar/render?' + q.toString();
 }
 
+let csmAgendaTick = null;
 async function csmLoadAgenda(){
   const host = document.getElementById('csmBody');
   if (!csmAgendaFrom) csmAgendaFrom = csmIlDate(Date.now());
@@ -1736,6 +1737,10 @@ async function csmLoadAgenda(){
   if (error){ host.innerHTML = '<div class="empty-state">' + escapeHtml(heErr(error)) + '</div>'; return; }
   csmAgenda = data || [];
   host.innerHTML = csmAgendaHtml(toIso);
+  // "התקיימה" ו"לא הגיע/ה" מופיעים משעת הפגישה: מציירים שוב כשהפגישה הבאה מתחילה (עד 12 שעות קדימה)
+  clearTimeout(csmAgendaTick);
+  const next = csmAgenda.filter(e => e.status === 'scheduled').map(e => Date.parse(e.starts_at)).filter(t => t > Date.now()).sort((a, b) => a - b)[0];
+  if (next && next - Date.now() < 12 * 3600000) csmAgendaTick = setTimeout(() => { if (csmTab === 'agenda' && !csmAgendaEdit) host.innerHTML = csmAgendaHtml(toIso); }, next - Date.now() + 1000);
   if (csmAgendaEdit){ const f = document.getElementById('csmAgendaForm'); if (f) f.scrollIntoView({ block:'start' }); }
 }
 
@@ -2034,22 +2039,29 @@ async function csmSaveSettings(){
 
 // ?tab= מהקישור בהתראה בוואטסאפ (csm-page.js)
 /* חיוג מוקלט: סוכן/ת (agent_id), ליד (prospect_id) או מספר חופשי (phone). אותה פונקציה, אותו אישור */
-let csmDialRefresh = [];
+let csmDialWatch = null;
+function csmWatchNewCall(since, tries){
+  clearTimeout(csmDialWatch);
+  if ((tries || 0) >= 20) return;
+  csmDialWatch = setTimeout(async () => {
+    if (csmTab !== 'calls') return;
+    await csmLoadCalls();
+    if (!csmCalls.some(c => Date.parse(c.created_at) >= since - 5000)) csmWatchNewCall(since, (tries || 0) + 1);
+  }, 60000);
+}
 async function csmStartC2c(btn, body, name){
   if (!confirm('המערכת תצלצל קודם אלייך, ואחרי שתעני תחבר אותך ל' + name + '. השיחה מוקלטת ומנותחת, והצד השני שומע על כך לפני החיבור. להמשיך?')) return;
-  const menu = btn.closest('details'); if (menu) menu.removeAttribute('open');
   btn.disabled = true;
   const r = await csmTwilio('csm-click2call', body);
+  // שגיאה משאירה את התפריט או את טופס החיוג פתוח, כדי לתקן את המספר ולנסות שוב
   if (r.error){ btn.disabled = false; showToast(CSM_C2C_ERR[r.error] || CSM_LINE_ERR[r.error] || 'לא יצאה שיחה: ' + heErr({ code:r.error, message:r.error })); return; }
+  const menu = btn.closest('details'); if (menu) menu.removeAttribute('open');
   showToast('מצלצלים אלייך עכשיו. אחרי שתעני תחובר/י ל' + name + '. ההקלטה והסיכום יגיעו ליומן השיחות.');
   if (r.prospect_id && !csmProspects.some(x => x.id === r.prospect_id)) { csmProspLoaded = false; if (csmTab === 'prospects') csmRender(); }   // ליד חדש מהחיוג - ייטען מחדש
   if (body.phone) ['csmDialPhone', 'csmDialName'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-  // מיומן השיחות: השורה נכתבת כשהשיחה נגמרת (לא נענתה - מיד, נענתה - עם ההקלטה). רענון אחרי דקה ואחרי שלוש;
-  // חיוג נוסף מחליף את הרענונים של הקודם, כדי שלא יצטברו
-  if (csmTab === 'calls'){
-    csmDialRefresh.forEach(clearTimeout);
-    csmDialRefresh = [60000, 180000].map(ms => setTimeout(() => { if (csmTab === 'calls') csmLoadCalls(); }, ms));
-  }
+  // מיומן השיחות: השורה נכתבת כשהשיחה נגמרת (לא נענתה - מיד, נענתה - עם ההקלטה), ולכן בודקים כל דקה
+  // עד שמופיעה שיחה חדשה, ולכל היותר 20 דקות. חיוג נוסף מחליף את הבדיקה של הקודם
+  if (csmTab === 'calls') csmWatchNewCall(Date.now());
   setTimeout(() => { btn.disabled = false; }, 15000);
 }
 
@@ -2365,8 +2377,8 @@ function csmSetTab(tab){
     if (e.target.closest('[data-csm-dial]')){
       const phone = (document.getElementById('csmDialPhone') || {}).value || '';
       if (!phone.trim()){ showToast('כתבו מספר טלפון'); return; }
-      const name = ((document.getElementById('csmDialName') || {}).value || '').trim();
-      csmStartC2c(e.target.closest('[data-csm-dial]'), { phone, name }, name || phone.trim());
+      // בדיאלוג - המספר ולא השם שהוקלד: מספר של סוכן/ת או ליד קיים/ת נרשם תחת השם שכבר במערכת
+      csmStartC2c(e.target.closest('[data-csm-dial]'), { phone, name: (document.getElementById('csmDialName') || {}).value || '' }, phone.trim());
       return;
     }
     // ליד ידני
