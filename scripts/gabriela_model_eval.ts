@@ -9,6 +9,7 @@
 // ‏tool_choice כפוי, בלוקי חשיבה שנקשרו לשיחה), בחירת כלי שונה, ועלות וזמן.
 //
 // **עולה כסף** (כ-$2-4 לריצה מלאה), ולכן בלי --yes רק מדפיס תוכנית.
+// ניתוב Sonnet/Opus בלי מפתח: scripts/gabriela_model_route_test.ts (רץ ב-CI).
 //
 //   ANTHROPIC_API_KEY=... deno run -A scripts/gabriela_model_eval.ts \
 //     --models=claude-opus-5,claude-opus-5-5 --yes
