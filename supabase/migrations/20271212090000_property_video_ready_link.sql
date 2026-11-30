@@ -52,14 +52,16 @@ begin
 
   -- ‏marketing_copy ולא סוג חדש, כמו עד היום. הטריגר
   -- ‏notifications_apply_preferences מסנן בשקט סוכן/ת שהשתיק/ה את הסוג.
-  insert into public.notifications (agent_id, type, title, body, related_property_id)
+  insert into public.notifications (agent_id, type, title, body, related_property_id, suppress_push)
   values (
     v_job.agent_id,
     'marketing_copy',
     'הסרטון מוכן: ' || coalesce(v_title, 'נכס'),
-    'הסרטון עלה לאתר והוצמד לנכס. לצפייה: https://shuknadlan.co.il/p/' || v_listing
-      || case when v_job.replaced_existing then ' (הסרטון הקודם הוחלף)' else '' end,
-    v_job.property_id
+    'הסרטון עלה לאתר והוצמד לנכס.'
+      || case when v_job.replaced_existing then ' הסרטון הקודם הוחלף.' else '' end
+      || ' לצפייה: https://shuknadlan.co.il/p/' || v_listing,
+    v_job.property_id,
+    false   -- הסוכן/ת צריך/ה לשמוע גם כשאינו/ה מסתכל/ת: הקישור לצפייה יוצא בוואטסאפ
   );
 
   return jsonb_build_object(

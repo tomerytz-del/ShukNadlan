@@ -638,11 +638,25 @@ export function imageSizeFromBytes(b: Uint8Array): { width: number; height: numb
 }
 
 export async function mainImageIsLandscape(url: string | undefined): Promise<boolean | null> {
-  if (!url) return null;
+  // https בלבד: הכתובת באה מרשימת התמונות של הסוכן/ת, והפונקציה פונה אליה מהשרת.
+  if (!url || !/^https:\/\//i.test(url)) return null;
+  const LIMIT = 131072;
   try {
-    const res = await fetch(url, { headers: { Range: "bytes=0-131071" }, signal: AbortSignal.timeout(5000) });
-    if (!res.ok) return null;
-    const size = imageSizeFromBytes(new Uint8Array(await res.arrayBuffer()));
+    const res = await fetch(url, { headers: { Range: `bytes=0-${LIMIT - 1}` }, signal: AbortSignal.timeout(5000) });
+    if (!res.ok || !res.body) return null;
+    // שרת שמתעלם מ-Range מחזיר את כל הקובץ: קוראים רק את ההתחלה ועוצרים.
+    const reader = res.body.getReader();
+    const buf = new Uint8Array(LIMIT);
+    let n = 0;
+    while (n < LIMIT) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const take = Math.min(value.length, LIMIT - n);
+      buf.set(value.subarray(0, take), n);
+      n += take;
+    }
+    await reader.cancel().catch(() => {});
+    const size = imageSizeFromBytes(buf.subarray(0, n));
     if (!size || !size.width || !size.height) return null;
     return size.width > size.height;
   } catch {
