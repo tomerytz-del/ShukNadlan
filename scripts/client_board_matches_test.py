@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SUPPLY = ROOT / "supabase/migrations/20271120110000_cma_board_supply.sql"
 MIG = ROOT / "supabase/migrations/20271120130000_client_board_matches.sql"
-IGNORE = ROOT / "supabase/migrations/20271210110000_board_matches_ignore_required_features.sql"
+IGNORE = ROOT / "supabase/migrations/20271211130000_board_matches_ignore_required_features.sql"
 DB = os.environ.get("CLIENT_BOARD_DB", "client_board_matches_test")
 CITY = "11111111-1111-1111-1111-111111111111"
 HOOD = "22222222-2222-2222-2222-222222222222"
@@ -228,7 +228,7 @@ def main():
         {bot}('{A1}', 'c0000000-0000-0000-0000-000000000006', 5, array['elevator']) ->> 'status',
         {bot}('{A1}', 'c0000000-0000-0000-0000-000000000006', 5, array['mamad']) ->> 'status',
         coalesce({bot}('{A2}', 'c0000000-0000-0000-0000-000000000006', 5, array['mamad']) ->> 'status', 'null'))
-    """), "ok|ok|ok|null", "דרישת חובה אינה חוסמת את הלוחות (20271210110000)")
+    """), "ok|ok|ok|null", "דרישת חובה אינה חוסמת את הלוחות (20271211130000)")
     expect(psql(f"""
       select concat_ws('|',
         {bot}('{A1}', 'c0000000-0000-0000-0000-000000000006', 5, '{{}}') -> 'features_ignored',

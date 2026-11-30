@@ -44,7 +44,7 @@ begin
   -- מאפיין חובה (ממ"ד, מעלית, חניה) אינו חוסם את הלוחות: במודעה אין מאפיינים,
   -- ולכן מוותרים עליו כאן, והסוכן/ת מתבקש/ת לוודא אותו במודעה עצמה
   -- (features_ignored). מה שהמנוע כן בודק: עיר, סוג נכס, חדרים, מחיר ושאר
-  -- הנתונים שבמודעה. לפני 20271210110000 החזרנו כאן skipped_feature.
+  -- הנתונים שבמודעה. לפני 20271211130000 החזרנו כאן skipped_feature.
   select coalesce(array_agg(f), '{}'::text[]) into v_ignored
     from (select distinct f from unnest(coalesce(p_client.required_features, '{}'::text[])) f
            where f is not null and f <> '' and not (f = any (v_waive))) x;
