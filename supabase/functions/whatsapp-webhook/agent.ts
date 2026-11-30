@@ -10576,6 +10576,13 @@ function toolPageLink(ctx: ToolContext, input: Record<string, unknown>) {
  * דף המשרד לפייסבוק. לא פרסום: כפתור לדף הציבורי, והסוכן/ת משתף/ת.
  * בלי משרד, בלי slug, או כשהדף לא באוויר (agency_is_live) - הסבר, בלי כתובת.
  */
+const INVITE_YES = /(?:^|[^א-תa-z])(?:כן|בטח|אשר|אשרי|מאשר|מאשרת|אישור|שלח|שלחי|תזמין|תזמיני|הזמן|הזמיני|yes|ok)(?![א-תa-z])/i;
+/** אישור קצר בהודעה הנוכחית. הודעה ארוכה אינה אישור: היא יכולה להיות טקסט מועבר. */
+export function inviteConfirmedBy(text: unknown): boolean {
+  const t = String(text ?? "").trim();
+  return t.length > 0 && t.length <= 40 && INVITE_YES.test(t);
+}
+
 /** הזמנת סוכן/ת לצוות. מנהל/ת פעיל/ה בלבד לפי הכרטיס (השולח כבר אומת לפי הנייד), ואישור מפורש לפני שליחה. */
 async function toolInviteTeamMember(ctx: ToolContext, input: Record<string, unknown>) {
   const { data: me } = await ctx.supabase.from("agency_members")
@@ -10599,11 +10606,18 @@ async function toolInviteTeamMember(ctx: ToolContext, input: Record<string, unkn
   } else if (!memberId) {
     return { ok: false, error: "missing_member_id" };
   }
-  if (input.confirmed !== true) {
+  // האישור נקבע בקוד ולא רק במודל: ההודעה של המנהל/ת בתור הזה חייבת להיות "כן" קצר.
+  // טקסט שהמודל קרא (הודעה מועברת, הדבקה) אינו אישור.
+  const confirmedByUser = input.confirmed === true && inviteConfirmedBy(ctx.userText);
+  if (!confirmedByUser) {
+    if (action === "invite") {
+      const { data: taken } = await ctx.supabase.from("agency_members").select("id").ilike("email", email).limit(1).maybeSingle();
+      if (taken) return { ok: false, error: "email_in_use", guidance: "האימייל הזה כבר רשום בכרטיס אחר, כנראה הזמנה קודמת. בדקי בעמוד הצוות." };
+    }
     return {
       ok: true, needs_confirmation: true,
       will_send: { action, email: email || null, phone: phone || null, name: name || null, member_id: memberId || null },
-      guidance: "הצגי בשורה אחת למי תישלח ההזמנה (אימייל ונייד) ושאלי \"להזמין?\". אל תקראי שוב לפני \"כן\".",
+      guidance: "הצגי בשורה אחת למי תישלח ההזמנה (אימייל ונייד) ושאלי \"להזמין?\". אל תקראי שוב לפני \"כן\" של המנהל/ת בהודעה נפרדת וקצרה.",
     };
   }
   const { data: agency } = await ctx.supabase.from("agencies").select("name").eq("id", me.agency_id).maybeSingle();
