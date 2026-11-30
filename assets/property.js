@@ -694,7 +694,10 @@ function setupHeroSound(){
   };
   // לחיצה ראשונה (כפתור, תמונה או סרטון): ניגון מושתק. אחר כך מתג הקול.
   // הכפתור נשאר כי הקשה על ‎<video>‎ אינה נגישה למקלדת ולקורא מסך.
-  const onSurface = ()=>{ if (!started) begin(); else toggle(); };
+  const onSurface = ()=>{
+    if (document.fullscreenElement === video || document.webkitFullscreenElement === video) return;
+    if (!started) begin(); else toggle();
+  };
   btn.addEventListener('click', onSurface);
   video.addEventListener('click', onSurface);
   const shot = video.parentElement && video.parentElement.querySelector('img[data-lcp]');
@@ -707,9 +710,24 @@ function setupHeroSound(){
      הנגן של הדפדפן. אייפון מצלם בנגן שלו (webkitEnterFullscreen). */
   const fsBtn = document.getElementById('heroFullscreenBtn');
   if (fsBtn){
-    const canFs = !!(video.requestFullscreen || video.webkitRequestFullscreen || video.webkitEnterFullscreen);
-    if (canFs){
+    const reqFs = video.requestFullscreen || video.webkitRequestFullscreen;
+    if (reqFs || video.webkitEnterFullscreen){
       fsBtn.innerHTML = ICON.expand;
+      // בלי controls דפדפן במסך מלא לא מציג פקדים. מדליקים אותם רק בזמן המסך המלא.
+      const isFs = ()=> document.fullscreenElement === video || document.webkitFullscreenElement === video;
+      const onFsChange = ()=>{ video.controls = isFs(); };
+      document.addEventListener('fullscreenchange', onFsChange);
+      document.addEventListener('webkitfullscreenchange', onFsChange);
+      const enter = ()=>{
+        video.controls = true;
+        if (reqFs){
+          const r = reqFs.call(video);
+          if (r && r.catch) r.catch(()=>{ video.controls = false; });
+        } else {
+          // iOS: רק אחרי שיש מטא-דאטה, אחרת הקריאה נזרקת
+          try { video.webkitEnterFullscreen(); } catch (e) { video.controls = false; }
+        }
+      };
       fsBtn.addEventListener('click', ()=>{
         ensureSrc();
         started = true;
@@ -717,12 +735,10 @@ function setupHeroSound(){
         if (panelVideoEl) panelVideoEl.pause();
         video.play().catch(()=>{ video.muted = true; video.play().catch(()=>{}); });
         paint();
-        const req = video.requestFullscreen || video.webkitRequestFullscreen;
-        if (req) {
-          const r = req.call(video);
-          if (r && r.catch) r.catch(()=>{ if (video.webkitEnterFullscreen) video.webkitEnterFullscreen(); });
-        } else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+        if (!reqFs && video.readyState < 1) video.addEventListener('loadedmetadata', enter, { once: true });
+        else enter();
       });
+      video.addEventListener('webkitendfullscreen', ()=>{ video.controls = false; });
       fsBtn.hidden = false;
     }
   }
