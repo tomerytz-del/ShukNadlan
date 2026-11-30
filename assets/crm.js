@@ -24644,7 +24644,7 @@ let matchSort = 'score';
    - נפרד מהנכסים, בכותרת משלו. מודעה ציבורית אינה נכס של הסוכן/ת, ואין לה
      "למיניסייט": המיניסייט שולח רק מהמאגר (הסקיל client-showcase).
    - הקישור הוא כפתור, ורק לכתובת https של יד2, מדלן או פייסבוק.
-   - כשלא נבדק (מאפיין חובה, בלי עיר) נאמר שלא נבדק, ולא "אין מודעות".
+   - כשלא נבדק (בלי עיר; מאפיין חובה אינו חוסם את הלוחות מ-29.11.2026) נאמר שלא נבדק, ולא "אין מודעות".
    הבלוק נטען אחרי שהמגירה נפתחה ואינו מעכב אותה. לפני המיגרציה הפונקציה
    אינה קיימת, ואז הוא פשוט לא מופיע. */
 const BOARD_SOURCE_LABELS = { yad2:'יד2', madlan:'מדלן', facebook:'קבוצת פייסבוק' };
@@ -24699,6 +24699,9 @@ function boardMatchesHtml(r){
   return head
     + `<div class="lead-meta">מודעות ציבוריות, לא נכסים שלך או של המשרד. ${total === items.length
         ? `${total} מודעות מתאימות.` : `מוצגות ${items.length} מתוך ${total} מודעות מתאימות.`}${tie}</div>`
+    + (Array.isArray(r.features_ignored) && r.features_ignored.length
+        ? `<div class="lead-meta">בהתאמות יד 2 ומדלן יש לוודא במודעה את הדרישות: ${esc(r.features_ignored.map(featureLabel).join(', '))}.</div>`
+        : '')
     + items.map(boardMatchRow).join('');
 }
 /* ---------- פוסטים בפייסבוק (ביקוש פתוח) במגירת ההתאמות ----------
@@ -24736,7 +24739,7 @@ function demandMatchRow(m){
 }
 function demandMatchesHtml(r){
   if (!r || typeof r !== 'object') return '';
-  // לא נבדק או כבר נאמר בבלוק של הלוחות (מאפיין חובה, בלי עיר), ולקוח/ה מסחרי/ת
+  // לא נבדק או כבר נאמר בבלוק של הלוחות (בלי עיר; מאפיין חובה אינו חוסם את הלוחות מ-29.11.2026), ולקוח/ה מסחרי/ת
   if (['unavailable', 'unsupported', 'no_city', 'skipped_feature'].includes(r.status)) return '';
   const head = '<div class="mb-h">פוסטים בפייסבוק: בעלי נכס שמחפשים סוכן</div>';
   if (r.status === 'none'){

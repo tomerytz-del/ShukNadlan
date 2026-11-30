@@ -25,6 +25,7 @@ import {
   rankedBoardRows,
   recordBoardPresentation,
   safeListingUrl,
+  boardVerifyFields,
   shouldAttachBoardListings,
   type BoardListingRow,
 } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
@@ -175,10 +176,12 @@ check("חיפוש עם מעלית או חניה לא מצרף",
   shouldAttachBoardListings({ features: ["elevator"] }) === false &&
   shouldAttachBoardListings({ features: ["parking"] }) === false);
 check("חיפוש בלי מאפיין מצרף", shouldAttachBoardListings({ features: [] }) === true);
-check("לקוח/ה עם מעלית חובה לא מצרף", shouldAttachBoardListings({ required: ["elevator"], waived: [] }) === false);
-check("ויתור על כל החובה מצרף", shouldAttachBoardListings({ required: ["elevator"], waived: ["elevator"] }) === true);
-check("חובה שלא ויתרו עליה חוסמת",
-  shouldAttachBoardListings({ required: ["mamad", "parking"], waived: ["parking"] }) === false);
+check("דרישת חובה של לקוח/ה אינה חוסמת את הלוחות",
+  shouldAttachBoardListings({ features: [] }) === true && shouldAttachBoardListings({ features: ["mamad"] }) === false);
+const verify = boardVerifyFields(["ממ״ד", "מעלית"]);
+check("הערת וידוא במודעה", String(verify.board_verify_say) === "בהתאמות יד 2 ומדלן יש לוודא במודעה את הדרישות: ממ״ד, מעלית." &&
+  String(verify.board_verify_note).includes("אל תאמרי שהן מתאימות"));
+check("בלי דרישות אין הערה", Object.keys(boardVerifyFields([])).length === 0);
 const noneFields = boardStatusFields(boardSearchStatus({ filtered: 0, cityStock: 12 }));
 check("אפס בעיר עם מלאי הוא none והשורה המדויקת",
   noneFields.board_status === "none" && noneFields.board_say === BOARD_NONE_LINE &&
@@ -329,10 +332,10 @@ check("חיפוש עם מאפיין חובה לא מצרף לוחות",
 // ההתאמות ללקוח/ה עוברות בדירוג של המסד (clientBoardRanked). השער על מאפיין
 // חובה יושב שם, לפני הקריאה, וגם בגיבוי הישן.
 const rankedFn = agent.slice(agent.indexOf("async function clientBoardRanked"), agent.indexOf("async function toolSearchProperties"));
-check("התאמה עם מאפיין חובה לא מצרפת לוחות",
+check("התאמה עם מאפיין חובה מצרפת לוחות, עם הערת וידוא",
   clientFn.includes("clientBoardRanked(ctx") &&
-  rankedFn.indexOf("shouldAttachBoardListings({ required, waived: waive })") > -1 &&
-  rankedFn.indexOf("shouldAttachBoardListings({ required, waived: waive })") < rankedFn.indexOf(".rpc("));
+  !rankedFn.includes("shouldAttachBoardListings({ required, waived: waive })") &&
+  rankedFn.includes("boardVerifyFields(featureNames(required))"));
 check("ההתאמות ללקוח/ה מדורגות במסד, עם הוויתור של הסוכן/ת",
   rankedFn.includes('"agent_client_board_matches_for_agent"') && rankedFn.includes("p_waive_features: waive") &&
   rankedFn.includes("p_agent_id: ctx.agent.id"));
