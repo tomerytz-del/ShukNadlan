@@ -110,7 +110,7 @@ def main():
 
     def blocked(pid):
         rc, out = activate(pid)
-        return rc != 0 and "duplicate_elsewhere" in out or (rc != 0 and "כבר מפורסם" in out)
+        return rc != 0 and any(h in out for h in ("duplicate_elsewhere", "unit_required", "duplicate_same_agency"))
 
     ok = True
 
@@ -133,6 +133,12 @@ def main():
          " delete from public.properties where agency_id = '%s'" % (A2, A2))
     psql("update public.properties set unit_label = null where id = '%s'" % existing)
     psql("update public.property_owners set owner_phone = '050-1234567' where property_id = '%s'" % existing)
+    psql("delete from public.property_owners where property_id in (select id from public.properties where agency_id = '%s');"
+         " delete from public.properties where agency_id = '%s'" % (A2, A2))
+    same_office = prop(A1, M2, "unpublished")
+    owner(same_office, "אדם אחר לגמרי")
+    check("אותו משרד, שם בעלים שונה: עדיין כפילות (שם שונה מפריד רק מול משרד אחר)", blocked(same_office))
+    psql("delete from public.property_owners where property_id = '%s'; delete from public.properties where id = '%s'" % (same_office, same_office))
     check("טלפון שונה: יחידה אחרת, גם אם השם זהה", not blocked(new_unit("דוד כהן", "052-9999999")))
     check("אותו טלפון בלי מספר: חסום", blocked(new_unit("מישהו", "0501234567")))
     check("אותו טלפון עם מספר: מותר", not blocked(new_unit("מישהו", "0501234567", unit_label="'9'")))

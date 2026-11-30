@@ -189,7 +189,9 @@ begin
      -- בלי מידע על הבעלים באחד הצדדים - כמו קודם, אותה יחידה.
      and not (
        (v_owner_key is not null and o.owner_key is not null and o.owner_key <> v_owner_key)
-       or ((v_owner_key is null or o.owner_key is null)
+       -- שם שונה מפריד רק מול משרד אחר: באותו משרד שם מוקלד אחרת (שגיאת כתיב) אינו יחידה אחרת.
+       or (p.agency_id is distinct from new.agency_id
+           and (v_owner_key is null or o.owner_key is null)
            and v_owner_name is not null and o.owner_name is not null
            and not public.owner_names_match(v_owner_name, o.owner_name))
      )
