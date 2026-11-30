@@ -1877,7 +1877,9 @@ function mountTour3d(tour){
         <span class="vj-sub">${vjKeepTail('סיור אינטראקטיבי בין החדרים', '', 2)}</span>
       </span>
       <span class="vj-thumbs vj-curtain vj-tour3d-thumb" aria-hidden="true">${ICON.plan3d}</span>`;
-    btn.addEventListener('click', ()=>{
+    btn.addEventListener('click', e=>{
+      // בנכס עם תמונה אחת התא הראשי כולו פותח את הלייטבוקס (lbOpen(0)), והשלט יושב בתוכו
+      e.stopPropagation();
       section.scrollIntoView({ behavior:'smooth', block:'start' });
       startTour3d(tour);
     });
