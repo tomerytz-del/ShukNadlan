@@ -7102,9 +7102,9 @@ function renderAdvancedBadge(){
   const n = sentence && sentence.hasExtra() ? advancedCount : 0;
   el.hidden = !n;
   el.textContent = n || '';
-  // אותו מונה על "סינון" בסרגל הנכסים (‏R5-3C)
-  const shelfN = document.querySelector('#allProps .pp-filter-n');
-  if (shelfN){ shelfN.hidden = !n; shelfN.textContent = n || ''; }
+  // אותו מונה על "סינון" בסרגל הנכסים (‏R5-3C) ועל המשפך שבראש התוצאות
+  document.querySelectorAll('#allProps .pp-filter-n, #srFilterBtn .pp-filter-n')
+    .forEach(b => { b.hidden = !n; b.textContent = n || ''; });
 }
 
 /* ---------- ‏A2-6: התמונות הקבועות של הכניסות להחלקה (תומר 22:00) ----------
@@ -8528,11 +8528,13 @@ function v10SyncSwipe(results){
   document.querySelectorAll('[data-swipe-via="hero_views"]').forEach(a => { a.href = v10SwipeHref('home_views'); });
   const shelfSwipe = document.querySelector('#allProps .pp-view-btn');
   if (shelfSwipe) shelfSwipe.href = v10SwipeHref('results_toolbar');
-  // ‏R5-5: "גלישה בהחלקה · N" ליד כותרת התוצאות - רק כשיש סינון ולפחות 3 נכסים עם תמונה
+  // ‏R5-5: "גלישה בהחלקה · N" ליד כותרת התוצאות - רק כשיש סינון ולפחות 3 נכסים עם תמונה.
+  // בטלפון (29.11.2026) הכפתור שם תמיד, גם בלי סינון; ‏no-filter מסתיר אותו רק במחשב (ב-CSS)
   const srSwipe = document.getElementById('srSwipe');
   if (srSwipe){
     const n = v10Swipeable(results).length;
-    srSwipe.hidden = n < 3 || !v10FilterCount();
+    srSwipe.hidden = n < 3;
+    srSwipe.classList.toggle('no-filter', !v10FilterCount());
     srSwipe.href = v10SwipeHref('results_button');
     srSwipe.dataset.count = String(n);
     /* ‏R8 (החלטת תומר): למי שכבר החליק/ה - כמה עוד לא ראה/תה בסינון הזה, לכל גולש/ת ובזמן אמת.

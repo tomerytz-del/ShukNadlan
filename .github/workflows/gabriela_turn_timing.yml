@@ -11,6 +11,8 @@ on:
       - "supabase/functions/whatsapp-webhook/index.ts"
       - "supabase/functions/whatsapp-webhook/turn-timing.ts"
       - "scripts/gabriela_turn_timing_test.ts"
+      - "scripts/gabriela_model_route_test.ts"
+      - "supabase/functions/whatsapp-webhook/agent-model.ts"
       - ".github/workflows/gabriela_turn_timing.yml"
   push:
     branches: [main]
@@ -23,6 +25,8 @@ on:
       - "supabase/functions/whatsapp-webhook/index.ts"
       - "supabase/functions/whatsapp-webhook/turn-timing.ts"
       - "scripts/gabriela_turn_timing_test.ts"
+      - "scripts/gabriela_model_route_test.ts"
+      - "supabase/functions/whatsapp-webhook/agent-model.ts"
       - ".github/workflows/gabriela_turn_timing.yml"
   workflow_dispatch:
 
@@ -40,4 +44,6 @@ jobs:
         with:
           node-version: "22"
       - name: רישום זמני תור של גבריאלה
-        run: node --experimental-strip-types scripts/gabriela_turn_timing_test.ts
+        run: |
+          node --experimental-strip-types scripts/gabriela_turn_timing_test.ts
+          node --experimental-strip-types scripts/gabriela_model_route_test.ts

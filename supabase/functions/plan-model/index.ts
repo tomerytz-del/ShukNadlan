@@ -5,7 +5,7 @@ import { mfaGate } from "../_shared/mfa-gate.ts";
 import { geminiRow, logAiUsage } from "../_shared/ai-usage.ts";
 import { base64ToBytes } from "../_shared/visualization.ts";
 import {
-  buildModel, imageSize, isPlanModel, mirrorModel, mirrorSettings, parsePlanReading, PLAN_READ_PROMPT,
+  buildModel, imageSize, isPlanModel, mirrorModel, mirrorSettings, parseHints, parsePlanReading, PLAN_READ_PROMPT,
   PlanReadError, validImageSize,
 } from "../_shared/plan-model.ts";
 
@@ -13,7 +13,7 @@ import {
 // דגם דירה תלת-ממדי: רכישה, קריאת התוכנית והיפוך מראה (docs/plan-3d-tour.md)
 //
 // ‏POST עם JWT של סוכן/ת או של יזם. שלוש פעולות:
-//   create   { owner_kind, name, project_id?, image_base64 }
+//   create   { owner_kind, name, project_id?, image_base64, hints?: { apartment_sqm?, rooms? } }
 //   mirror   { owner_kind, source_model_id, name? }
 //   plan_url { model_id }   - כתובת חתומה לתוכנית המקור, לבעלים בלבד
 //
@@ -150,9 +150,7 @@ async function failAndRespond(sb: Sb, charged: Charged, code: string, status: nu
     const { error } = await sb.storage.from(BUCKET).remove([sourcePath]);
     if (error) console.error("plan-model: remove source", charged.modelId, error.message);
   }
-  const what = code === "plan_unreadable"
-    ? "לא הצלחנו לקרוא את התוכנית. כדאי להעלות תמונה חדה וישרה של תוכנית דירה אחת."
-    : "יצירת הדגם נכשלה.";
+  const what = REJECT_TEXT[code] ?? "יצירת הדגם נכשלה.";
   // ‏0 = fail_plan_model כבר החזירה קודם (ניסיון ראשון שתשובתו אבדה, או ה-cron): הכסף חזר, וצריך לומר את זה
   const money = refunded === null
     ? " החיוב יוחזר לארנק אוטומטית בתוך חצי שעה."
@@ -160,6 +158,13 @@ async function failAndRespond(sb: Sb, charged: Charged, code: string, status: nu
   return json({ error: code, detail: what + money, refunded, refund_pending: refunded === null }, status);
 }
 
+const MAX_FLOOR = 9;
+/** סירוב שהקובץ גורם לו (ולא תקלה אצלנו): ההודעה לבעלים, והסטטוס 422 */
+const REJECT_TEXT: Record<string, string> = {
+  plan_unreadable: "לא הצלחנו לקרוא את התוכנית. כדאי להעלות תמונה חדה וישרה של תוכנית דירה אחת.",
+  plan_multi_unit: "בקובץ יש יותר מדירה אחת. העלו קובץ נפרד לכל נכס, עם תוכנית של דירה אחת בלבד.",
+  floor_conflict: "קומה נוספה לנכס הזה באותו רגע בבקשה אחרת. נסו שוב.",
+};
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 Deno.serve(async (req: Request) => {
@@ -268,7 +273,29 @@ Deno.serve(async (req: Request) => {
   if (!validImageSize(size.w, size.h)) {
     return json({ error: "bad_image_size", detail: "התמונה קטנה או גדולה מדי. הרוחב והגובה בין 200 ל-8,000 פיקסלים." }, 400);
   }
-  const projectId = typeof body.project_id === "string" && body.project_id ? body.project_id : null;
+  let projectId = typeof body.project_id === "string" && body.project_id ? body.project_id : null;
+
+  // ---- קומה נוספת לנכס קיים: נבדקת לפני החיוב. הקומה היא דגם נפרד, באותו מחיר, ושייכת לאותו סיור ----
+  let floorBase: { id: string; tourId: string; floorNo: number; propertyId: string | null } | null = null;
+  const floorOf = typeof body.floor_of === "string" ? body.floor_of : "";
+  const floorLabel = typeof body.floor_label === "string"
+    ? body.floor_label.replace(/[<>\u0000-\u001f]/g, "").replace(/[\u2014\u2013\u2015]/g, "-").trim().slice(0, 40) : "";
+  if (floorOf) {
+    const { data: base, error: baseErr } = await supabase.from("plan_models")
+      .select("id, owner_kind, agent_id, developer_id, project_id, status, tour_id, property_id").eq("id", floorOf).maybeSingle();
+    if (baseErr) return json({ error: "db_error" }, 500);
+    if (!base) return json({ error: "not_found" }, 404);
+    if (base.owner_kind !== kind || ownerId !== (base.agent_id ?? base.developer_id)) return json({ error: "forbidden" }, 403);
+    if (base.status !== "ready") return json({ error: "floor_base_not_ready", detail: "אפשר להוסיף קומה רק לסיור שהסתיימה בו הקריאה." }, 409);
+    const tourId = (base.tour_id as string | null) ?? base.id as string;
+    const { data: sibs, error: sibErr } = await supabase.from("plan_models")
+      .select("floor_no").eq("tour_id", tourId).neq("status", "failed");
+    if (sibErr) return json({ error: "db_error" }, 500);
+    const next = Math.max(0, ...(sibs ?? []).map((x) => Number(x.floor_no) || 0)) + 1;
+    if (next > MAX_FLOOR) return json({ error: "too_many_floors", detail: `אפשר עד ${MAX_FLOOR + 1} קומות בנכס אחד.` }, 400);
+    floorBase = { id: base.id as string, tourId, floorNo: next, propertyId: (base.property_id as string | null) ?? null };
+    if (kind === "developer") projectId = (base.project_id as string | null) ?? projectId;
+  }
 
   const charged = await startModel(supabase, {
     p_owner_kind: kind, p_owner_id: ownerId, p_name: name, p_project_id: projectId, p_mirror_of: null,
@@ -285,13 +312,24 @@ Deno.serve(async (req: Request) => {
     });
     if (markErr || !marked?.success) throw new Error(`mark reading: ${markErr?.message ?? marked?.error}`);
 
+    if (floorBase) {
+      // הבסיס מקבל tour_id אם עוד אין לו (קומה 0), והקומה החדשה נכנסת אחריו. service_role: הנעילה בדפדפן בלבד
+      const [{ error: t0 }, { error: t1 }] = await Promise.all([
+        supabase.from("plan_models").update({ tour_id: floorBase.tourId }).eq("id", floorBase.id).is("tour_id", null),
+        supabase.from("plan_models").update({
+          tour_id: floorBase.tourId, floor_no: floorBase.floorNo, floor_label: floorLabel || null, property_id: floorBase.propertyId,
+        }).eq("id", charged.modelId),
+      ]);
+      if (t0 || t1) throw new Error(`floor link: ${t0?.message ?? t1?.message}`);
+    }
     const reading = await readPlan(apiKey, mime, b64, kind === "agent" ? ownerId : null);
-    const built = buildModel(reading, size.w, size.h);
+    const built = buildModel(reading, size.w, size.h, parseHints(body.hints));
     await completeModel(supabase, charged.modelId, built.model, built.settings);
     return json({ ok: true, model_id: charged.modelId, settings: built.settings, ...charged.receipt });
   } catch (e) {
-    const code = e instanceof PlanReadError ? e.code : "plan_read_failed";
+    // שתי הוספות במקביל לאותו נכס: האינדקס הייחודי (tour_id, floor_no) דוחה את השנייה
+    const code = e instanceof PlanReadError ? e.code : /plan_models_tour_floor_key/.test(errText(e)) ? "floor_conflict" : "plan_read_failed";
     console.error("plan-model: create", charged.modelId, code, errText(e));
-    return failAndRespond(supabase, charged, code, code === "plan_unreadable" ? 422 : 502, path);
+    return failAndRespond(supabase, charged, code, code in REJECT_TEXT ? 422 : 502, path);
   }
 });

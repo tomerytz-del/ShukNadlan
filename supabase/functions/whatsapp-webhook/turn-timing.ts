@@ -52,20 +52,61 @@ export function noteTool(t: TurnTiming, name: string, ms: number) {
 export type TurnClock = { arrivedAt: number; transcribeMs: number | null; kind: TurnKind };
 
 const clocks = new Map<string, TurnClock>();
-// ארוך מחלון האיסוף (עד כמה שניות) ומהמתנה לנעילה (45 שניות), וקצר מספיק כדי ששעון שנשאר מהפעלה אחרת לא ייתפס
+// חלון הלקיחה: ארוך מהמתנה לנעילה (45 שניות), וקצר מספיק כדי ששעון מהפעלה קודמת לא ייתפס.
 const CLOCK_TTL_MS = 3 * 60_000;
+// חלון האיחוד: רצף או המתנה לנעילה. מעבר לו הודעה חדשה פותחת שעון משלה, כדי שאלבום
+// שכבר נענה לא ייצבע על טקסט שהגיע דקה אחר כך.
+export const CLOCK_MERGE_MS = 50_000;
+/** תמונה ישנה מזה אינה חלק מההודעה הנוכחית, וטקסט לא מחכה בגללה את חלון האלבום. */
+export const TEXT_IMAGE_JOIN_MS = 5_000;
+
+const KIND_RANK: Record<TurnKind, number> = {
+  image: 40,
+  document: 40,
+  audio_file: 30,
+  voice: 30,
+  email: 20,
+  button: 10,
+  text: 10,
+  other: 0,
+};
+
+/** סוג הרצף הוא מה שמסביר את ההמתנה: אלבום שנגמר בכיתוב נשאר image, לא text. */
+export function mergeTurnKind(prev: TurnKind, next: TurnKind): TurnKind {
+  return (KIND_RANK[prev] ?? 0) >= (KIND_RANK[next] ?? 0) ? prev : next;
+}
+
+/**
+ * כמה טקסט מחכה כשיש תמונות ממתינות.
+ * תמונה מהשניות האחרונות: חלון האלבום, כדי שכיתוב ותמונה נוספת ייכנסו לאותו תור.
+ * תמונה ישנה: חלון קצר. בלי חותמת: חלון האלבום, כמו לפני השינוי.
+ */
+export function textBurstWaitMs(opts: {
+  quickMs: number;
+  albumMs: number;
+  pendingImages: number;
+  newestImageAt: number | null;
+  now?: number;
+}): number {
+  if (opts.pendingImages <= 0) return opts.quickMs;
+  if (opts.newestImageAt == null || !Number.isFinite(opts.newestImageAt)) return opts.albumMs;
+  const now = opts.now ?? Date.now();
+  if (now - opts.newestImageAt <= TEXT_IMAGE_JOIN_MS) return opts.albumMs;
+  return opts.quickMs;
+}
 
 export function setTurnClock(agentId: string, clock: TurnClock) {
-  // הודעה שנייה ברצף אינה מוחקת את הראשונה: ההמתנה נמדדת מהראשונה, והתמלול נצבר ונשאר סוג התור שלו
+  // הודעה שנייה ברצף אינה מוחקת את הראשונה: ההמתנה נמדדת מהראשונה, והתמלול נצבר.
+  // סוג התור נשאר זה שמסביר את ההמתנה (תמונה לפני כיתוב נשארת image).
   const prev = clocks.get(agentId);
-  if (prev && clock.arrivedAt - prev.arrivedAt <= CLOCK_TTL_MS) {
+  if (prev && clock.arrivedAt >= prev.arrivedAt && clock.arrivedAt - prev.arrivedAt <= CLOCK_MERGE_MS) {
     const transcribeMs = prev.transcribeMs === null && clock.transcribeMs === null
       ? null
       : (prev.transcribeMs ?? 0) + (clock.transcribeMs ?? 0);
     clocks.set(agentId, {
       arrivedAt: prev.arrivedAt,
       transcribeMs,
-      kind: prev.transcribeMs !== null ? prev.kind : clock.kind,
+      kind: mergeTurnKind(prev.kind, clock.kind),
     });
   } else {
     clocks.set(agentId, clock);
@@ -73,6 +114,11 @@ export function setTurnClock(agentId: string, clock: TurnClock) {
   if (clocks.size > 500) {
     for (const [k, v] of clocks) if (Date.now() - v.arrivedAt > CLOCK_TTL_MS) clocks.delete(k);
   }
+}
+
+/** מוחק שעון שלא נלקח, אחרי תור בלי מודל (אלבום בלי טקסט). לא נוגע בהודעה הבאה. */
+export function clearTurnClock(agentId: string) {
+  clocks.delete(agentId);
 }
 
 /** לוקח ומנקה. null כשהתור רץ בהפעלה אחרת של הפונקציה, או שהשעון ישן מדי. */

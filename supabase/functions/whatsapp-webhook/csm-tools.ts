@@ -873,6 +873,8 @@ export async function runCsmTool(
     }
     const { data, error } = await supabase.from("csm_calls")
       .select("id, title, agent_id, status, error, analysis, created_at")
+      // שיחה שלא נענתה (logged) אינה הקלטה: אין בה סיכום, והיא הייתה דוחקת את ההקלטות מהרשימה
+      .neq("status", "logged")
       .order("created_at", { ascending: false }).limit(8);
     if (error) return { ok: false, error: error.message };
     return {
