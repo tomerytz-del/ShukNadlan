@@ -31,6 +31,7 @@ import {
   houseNumberPrefix,
   sameHouseNumber,
   shareStop,
+  sizeOrNull,
   sharedBuildingDecision,
   type ListedUnit,
   type ShareStop,
@@ -2705,14 +2706,14 @@ async function findDuplicateProperty(ctx: ToolContext, payload: Record<string, u
       rooms: payload.rooms == null || payload.rooms === "" ? null : Number(payload.rooms),
       deal: payload.deal_type == null ? null : String(payload.deal_type),
       commercial: payload.category === "commercial",
-      size: payload.size_sqm == null || payload.size_sqm === "" ? null : Number(payload.size_sqm),
+      size: sizeOrNull(payload.size_sqm),
     };
     const row: ListedUnit = {
       floor: floorOrNull(p.floor),
       unit: p.unit_label == null ? null : String(p.unit_label),
       rooms: p.rooms == null || p.rooms === "" ? null : Number(p.rooms),
       deal: p.deal_type == null ? null : String(p.deal_type),
-      size: p.size_sqm == null || p.size_sqm === "" ? null : Number(p.size_sqm),
+      size: sizeOrNull(p.size_sqm),
       sameOffice: true,
     };
     const decision = sharedBuildingDecision(incoming, [row]);
@@ -2794,7 +2795,7 @@ async function activeAtStreet(
       unit: p.unit_label == null ? null : String(p.unit_label),
       rooms: p.rooms == null || p.rooms === "" ? null : Number(p.rooms),
       deal: p.deal_type == null ? null : String(p.deal_type),
-      size: p.size_sqm == null || p.size_sqm === "" ? null : Number(p.size_sqm),
+      size: sizeOrNull(p.size_sqm),
       sameOffice: !!ctx.agent.agency_id && String(p.agency_id || "") === ctx.agent.agency_id,
       listing_number: p.listing_number == null ? null : Number(p.listing_number),
     }));
@@ -2831,10 +2832,15 @@ async function addressShareStop(
   excludeId: string | null,
   size: unknown = null,
   owner: unknown = null,
+  ownerFallback?: () => Promise<string | null>,
 ): Promise<ShareStop | null> {
   const resolvedStreet = await resolveStreetAlias(ctx.supabase, String(city || ""), String(street || ""));
   const rows = await activeAtStreet(ctx, city, street, house, excludeId, resolvedStreet.keys);
   if (!rows) return null;
+  // שם הבעלים השמור של הנכס הזה נקרא רק כשיש מודעה של משרד אחר שיש לה בעלים רשום: אחרת אין מה להשוות.
+  const ownerName = owner ?? (ownerFallback && rows.some((r) => r.sameOffice === false && r.owner)
+    ? await ownerFallback()
+    : null);
   return shareStop(
     {
       floor: floorOrNull(floor),
@@ -2842,8 +2848,8 @@ async function addressShareStop(
       rooms: rooms == null || rooms === "" ? null : Number(rooms),
       deal: deal == null ? null : String(deal),
       commercial,
-      size: size == null || size === "" ? null : Number(size),
-      owner: owner == null ? null : String(owner),
+      size: sizeOrNull(size),
+      owner: ownerName == null ? null : String(ownerName),
     },
     rows,
   );
@@ -3348,7 +3354,8 @@ async function toolUpdateProperty(ctx: ToolContext, input: Record<string, unknow
       commercial,
       String(existing.id),
       payload.size_sqm !== undefined ? payload.size_sqm : existing.size_sqm,
-      ownerNameOrNull(input.owner_name) ?? await ownerNameOf(ctx, String(existing.id)),
+      ownerNameOrNull(input.owner_name),
+      () => ownerNameOf(ctx, String(existing.id)),
     );
     if (share) return share;
   }

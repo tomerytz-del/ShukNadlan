@@ -163,7 +163,7 @@ export function cleanUnitLabel(value: unknown): string | null {
   return s || null;
 }
 
-function sizeOrNull(value: unknown): number | null {
+export function sizeOrNull(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : null;

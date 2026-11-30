@@ -88,6 +88,15 @@ def main():
     psql("create trigger properties_guard_duplicate before insert or update on public.properties"
          " for each row execute function public.properties_guard_duplicate()")
 
+    # אותם זוגות שמות כמו ב-address_unit_test.ts (sameOwnerName): שני המימושים חייבים להסכים
+    pairs = [("כהן דוד", "דוד כהן", True), ('ד"ר דוד-כהן', "דוד כהן", True), ("דוד כהן", "דוד משה כהן", True),
+             ("דוד", "דוד כהן", False), ("דוד לוי", "דוד כהן", False)]
+    for a, b, want in pairs:
+        got = psql("select public.owner_names_match(%s, %s)" % ("'" + a.replace("'", "''") + "'", "'" + b.replace("'", "''") + "'"))[1]
+        if got != ("t" if want else "f"):
+            sys.exit("owner_names_match(%r, %r) = %s" % (a, b, got))
+    print("✓ owner_names_match מסכימה עם sameOwnerName")
+
     existing = prop(A1, M1, "active")
     owner(existing, "דוד כהן")
 
