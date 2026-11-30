@@ -8,6 +8,8 @@ on:
       - "supabase/functions/whatsapp-webhook/address-unit.ts"
       - "supabase/functions/whatsapp-webhook/listing-actions.ts"
       - "scripts/address_unit_test.ts"
+      - "scripts/duplicate_guard_owner_test.py"
+      - "supabase/migrations/20271211140000_duplicate_guard_owner_aware.sql"
       - ".github/workflows/address_unit.yml"
   push:
     branches: [main]
@@ -17,6 +19,8 @@ on:
       - "supabase/functions/whatsapp-webhook/address-unit.ts"
       - "supabase/functions/whatsapp-webhook/listing-actions.ts"
       - "scripts/address_unit_test.ts"
+      - "scripts/duplicate_guard_owner_test.py"
+      - "supabase/migrations/20271211140000_duplicate_guard_owner_aware.sql"
       - ".github/workflows/address_unit.yml"
   workflow_dispatch:
 
@@ -35,3 +39,19 @@ jobs:
           node-version: "22"
       - name: "כתובת ויחידה: הטריגר והודעת גבריאלה"
         run: node --experimental-strip-types scripts/address_unit_test.ts
+
+  owner-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Postgres מקומי
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql
+          cluster="$(sudo pg_lsclusters --no-header | awk 'NR==1 {print $1, $2}')"
+          sudo pg_ctlcluster $cluster start || true
+          sudo -u postgres createuser --superuser "$USER" || true
+      - name: "הטריגר מול בעלים: בעלים אחר, אותו בעלים ומספר"
+        run: python3 scripts/duplicate_guard_owner_test.py
