@@ -2304,6 +2304,21 @@ function maybeShowWelcome(){
   wrap.querySelector('#welcomeGo').focus();
 }
 
+/* האם החשבון גם בצוות ההטמעה: פעם אחת למשתמש/ת, ב-idle ולא בשרשרת הטעינה
+   (לרוב הסוכנים אין תשובה, ושום דבר בעלייה לא ממתין לה). csm_claim מחזירה
+   null למי שאינה בצוות. */
+function detectCsmStaff(uid){
+  if (csmProbedFor === uid) return;
+  csmProbedFor = uid;
+  csmStaff = false;
+  (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(async () => {
+    try {
+      const { data } = await sb.rpc('csm_claim');
+      if (data && data.id && csmProbedFor === uid){ csmStaff = true; refreshNavCounts(); }
+    } catch { if (csmProbedFor === uid) csmProbedFor = null; }
+  });
+}
+
 /* ---------- Dashboard ---------- */
 async function loadDashboard(user, { alreadyResolved = false } = {}){
   // ה-user מגיע מה-session שכבר בידינו. קריאה ל-getUser() כאן הייתה סיבוב רשת
@@ -2669,6 +2684,7 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
   };
   if (typeof coachLoad === 'function') armCoach();
   else crmNeedThen('coach', armCoach);
+  detectCsmStaff(user.id);
   // ארבע הטעינות של אזור המנהל/ת יצאו למעלה, לצד הטעינה הראשית
   if (managerLoadsP) await managerLoadsP;
   else document.getElementById('ethicsAgencyBlock').hidden = true;
@@ -5133,7 +5149,7 @@ async function loadAdminSearchReport(){
 
      **נספר במבקרים ולא בחיפושים**, ולכן "אנשים" ולא "פעמים": אותו אדם
      יכול להגיע לאותו צירוף פעמיים, ושתי שורות היו קוראות לזה שניים. */
-  const termFacts = (rows, title) => {
+  const termFacts = (rows, title, key = 'term') => {
     if (!rows.length) return;
     block.appendChild(admEl('p', 'adm-legend', title));
     /* ‏`adm-facts-wide`: המונחים כאן הם משפטים שלמים ("אני רוצה למצוא
@@ -5142,7 +5158,7 @@ async function loadAdminSearchReport(){
     rows.forEach(row => {
       const fact = admEl('div', 'adm-fact');
       /* ‏textContent ולא innerHTML: זה טקסט שגולש/ת הקליד/ה */
-      fact.appendChild(admEl('span', 'adm-fact-lbl', row.term));
+      fact.appendChild(admEl('span', 'adm-fact-lbl', row[key]));
       fact.appendChild(admEl('span', 'adm-fact-val',
         plural(Number(row.people) || 0, 'מבקר/ת אחד/ת', 'מבקרים', admInt(row.people))));
       facts.appendChild(fact);
@@ -5156,6 +5172,11 @@ async function loadAdminSearchReport(){
      שכונה שיש בהם נכס בודד הם מלאי חסר בדיוק כמו אפס, והם לא היו
      מופיעים בשום מקום אחר בבלוק. */
   termFacts(Array.isArray(rep.single_terms) ? rep.single_terms : [], 'תוצאה אחת בלבד');
+
+  /* מה שהוקלד בפועל (‏typed), לא המשפט שהחיפוש בנה ממנו. ‏"חנות החשמל" נרשמת בשורות
+     שלמעלה כחנות בלי רחוב, וכאן היא כלשונה. רק חיפושים אחרי 26.11.2026. */
+  termFacts(Array.isArray(rep.typed_zero_terms) ? rep.typed_zero_terms : [], 'הוקלד ולא נמצא', 'typed');
+  termFacts(Array.isArray(rep.typed_terms) ? rep.typed_terms : [], 'מה שהוקלד בשדה החופשי', 'typed');
 
   host.appendChild(block);
   dashPanelsMeasure();
@@ -7359,6 +7380,8 @@ const AI_FEATURES = {
   // אזור ההטמעה (docs/csm-adoption.md)
   csm_mentor:        { label: 'מנטור ההטמעה', sub: 'שאלות של צוות ההטמעה', unit: 'לשאלה' },
   csm_call:          { label: 'ניתוח הקלטות - הטמעה', sub: 'סיכום והמלצות לשיחה (התמלול בשורת התמלול)', unit: 'לשיחה' },
+  csm_review:        { label: 'המנטור עובר על שיחת הטמעה', sub: 'התנגדויות, שאלות, חלופות והערות על התסריט', unit: 'לשיחה' },
+  csm_insights:      { label: 'ניתוח כולל של שיחות ההטמעה', sub: 'תשובות להתנגדויות ושיפורים בתסריט', unit: 'לניתוח' },
   gabriela_csm:      { label: 'גבריאלה לצוות ההטמעה', sub: 'קריאה בתור (כמה בכל הודעה)', unit: 'לקריאה' },
   neighborhood_describe: { label: 'תיאורי שכונות', sub: 'טיוטה שבועית לדפי השכונות', unit: 'לשכונה' },
   platform_coach:    { label: 'המנטור של מנהל/ת הפלטפורמה', sub: 'סיכום שבועי, ועדכון על חריגה חדשה', unit: 'לסיכום' },
@@ -28905,6 +28928,11 @@ const NAV_MINISITE = '__minisite';
 /* "דוח CMA" - פעולה ולא קטגוריה: פותח את הגיליון (openCmaPicker), כמו
    הפעולה המהירה בדף הבית. PROFESSIONAL ו-Elite בלבד, כמו הגייט במסד. */
 const NAV_CMA = '__cma';
+/* "אזור ההטמעה" - פעולה ולא קטגוריה: מעבר ל-/csm, רק למי שרשומה גם ב-csm_staff
+   (detectCsmStaff, docs/csm-adoption.md "גם סוכנת"). */
+const NAV_CSM = '__csm';
+let csmStaff = false;
+let csmProbedFor = null;   // ה-user.id שכבר נבדק: loadDashboard רץ גם אחרי פעולות
 
 const NAV_GROUPS = [
   { key:'daily', label:'עבודה יומית', icon:'briefcase', items:[
@@ -28933,6 +28961,8 @@ const NAV_GROUPS = [
       also:['accDealsLookup'], sub:'עסקאות שנסגרו באזור · מידע תכנוני', tabs:true },
     { acc:NAV_CMA,               label:'דוח CMA',           icon:'chart',    tab:'more',
       sub:'לנכס במערכת או לכל כתובת' },
+    { acc:NAV_CSM,               label:'אזור ההטמעה',       icon:'target',   tab:'more',
+      sub:'ההדרכה וההטמעה של הסוכנים' },
   ]},
   { key:'grow', label:'צמיחה', icon:'chart', items:[
     /* הגרף נשאר בפנים, ומעליו הדשבורד האישי (assets/crm-my-dashboard.js).
@@ -29127,6 +29157,7 @@ function navItemVisible(item){
   if (item.acc === NAV_HOME) return dashView === 'agent';
   if (item.acc === NAV_ADMIN_HOME) return dashView === 'admin';
   if (item.acc === NAV_MINISITE) return dashView === 'agent' && !!currentAgent;
+  if (item.acc === NAV_CSM) return dashView === 'agent' && csmStaff;
   if (item.acc === NAV_CMA) return dashView === 'agent' && !!currentAgent
     && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium');
   // שורה מאוחדת גלויה כל עוד אחת מהקטגוריות שלה גלויה
@@ -29328,7 +29359,7 @@ function sideNavKey(rail){
   const a = currentAgent || {};
   return JSON.stringify([dashView, rail, navTab, items, open, [...navHotNow].join(','),
     typeof coachLayerKinds === 'function' ? coachLayerKinds().length : 0,
-    a.credit_balance, a.tier, a.tier === 'free' ? quotaUsedThisCycle() : 0]);
+    a.credit_balance, a.tier, a.tier === 'free' ? quotaUsedThisCycle() : 0, csmStaff]);
 }
 
 function renderSideNav(){
@@ -29536,6 +29567,7 @@ function navGo(item){
   closeNavLayers();
   if (item.acc === NAV_MINISITE){ openMiniSite(); return; }
   if (item.acc === NAV_CMA){ openCmaPicker(); return; }
+  if (item.acc === NAV_CSM){ location.assign('/csm'); return; }
   if (item.acc === NAV_HOME || item.acc === NAV_ADMIN_HOME){
     setNavTab('home');
     return;
@@ -36947,8 +36979,8 @@ async function agrPersistAgreement(kind, existingId, extra){
     /* אימות לפני הצגת ההסכם, כברירת מחדל: בטופסי קונה ושוכר - רשימת
        הנכסים שבמסמך היא עצמה המידע שמוגן, וקישור שהועבר הלאה חושף אותה.
        בבלעדיות - שני הטפסים הם הראיה להתחייבות של בעל/ת הנכס, והאימות
-       (פעם אחת, בטופס הראשון) מוכיח שחתם/ה מי שבכרטיס. בטופס בעל/ת נכס
-       רגיל אין מה להגן עליו. */
+       (פעם אחת, בטופס הראשון) מוכיח שחתם/ה מי שבכרטיס. מ-29.11.2026 גם
+       בטופס בעל/ת נכס רגיל, מאותה סיבה: האימות הוא הראיה למי חתם/ה. */
     require_otp: window.AgreementTemplates.requiresOtp(kind),
     property_ids: w.properties.map(p => p.property_id).filter(Boolean),
     client_ids: w.signers.map(s => s.client_id).filter(Boolean),
@@ -37193,11 +37225,14 @@ function agrRenderStepSign(){
         '<span>אפשר זיהוי באמצעות מס׳ דרכון</span></label>' +
       '<label class="checkbox-item" style="align-items:flex-start;margin-bottom:12px">' +
         `<input type="checkbox" data-agr-flag="require_otp"${rec.require_otp ? ' checked' : ''}>` +
-        '<span><b>דרוש אימות בקוד לפני הצגת פרטי ההסכם המלאים.</b> ' +
+        '<span><b>כלול אימות לקוח.</b> ' +
         'הלקוח/ה יאמת/תאמת את זהותו/ה בהודעת וואטסאפ מוכנה מהנייד שבכרטיס ' +
-        '(או בקוד חד-פעמי במייל). פנים מול פנים - כשהקישור נפתח במכשיר שלך, מחובר/ת - אין אימות. ' +
+        '(או בקוד חד-פעמי במייל) לפני הצגת פרטי ההסכם המלאים. פנים מול פנים - כשהקישור נפתח במכשיר שלך, מחובר/ת - אין אימות. ' +
         'חשוב במיוחד בטופס קונים/שוכרים, כי האימות מתבצע לפני שאפשר לצפות בפרטי הנכס - ' +
         'וקישור שהועבר הלאה בוואטסאפ לא יחשוף אותם.</span></label>' +
+      /* האזהרה מוצגת כל עוד התיבה לא מסומנת, גם בהסכם ישן שנוצר בלי אימות */
+      `<p class="agr-missing" data-agr-otp-warn role="alert" style="margin:-4px 0 12px;font-weight:600"${rec.require_otp ? ' hidden' : ''}>` +
+        'שימו לב - לא מומלץ להסיר, אימות חתימה יכול לשמש כהוכחה לאימות החותם במקרה של אי הסכמה בעתיד</p>' +
       (anyEmail
         ? '<button type="button" class="btn btn-gold btn-block" data-agr="send-all">✈ שלח לחתימה מרחוק</button>'
         : waSigners.length
@@ -37486,6 +37521,10 @@ agrEl('agrBody').addEventListener('input', async (e)=>{
       return;
     }
     if (agrWizard.record) agrWizard.record[t.dataset.agrFlag] = t.checked;
+    if (t.dataset.agrFlag === 'require_otp'){
+      const warn = agrEl('agrBody').querySelector('[data-agr-otp-warn]');
+      if (warn) warn.hidden = t.checked;
+    }
     showToast(t.checked ? 'ההגדרה הופעלה' : 'ההגדרה כובתה');
     return;
   }

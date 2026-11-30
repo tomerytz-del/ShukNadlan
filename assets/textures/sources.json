@@ -1,0 +1,67 @@
+{
+ "wood": {
+  "asset": "laminate_floor_02",
+  "name": "Laminate Floor 02",
+  "authors": [
+   "Dario Barresi",
+   "Charlotte Baglioni"
+  ],
+  "cm": 170
+ },
+ "tile": {
+  "asset": "floor_tiles_02",
+  "name": "Floor Tiles 02",
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "cm": 400
+ },
+ "wet": {
+  "asset": "large_floor_tiles_02",
+  "name": "Large Floor Tiles 02",
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "cm": 300
+ },
+ "marble": {
+  "asset": "marble_01",
+  "name": "Marble 01",
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "cm": 150
+ },
+ "concrete": {
+  "asset": "concrete_floor_02",
+  "name": "Concrete Floor 02",
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "cm": 200
+ },
+ "deck": {
+  "asset": "wood_floor",
+  "name": "Wood Floor",
+  "authors": [
+   "Dimitrios Savva"
+  ],
+  "cm": 170
+ },
+ "plaster": {
+  "asset": "plaster_grey_04",
+  "name": "Plaster Grey 04 (ניגודיות מופחתת, גווני אפור)",
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "cm": 150
+ },
+ "quartz": {
+  "asset": "marble_01",
+  "name": "Marble 01 (גווני אפור, למשטח עבודה)",
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "cm": 150
+ }
+}

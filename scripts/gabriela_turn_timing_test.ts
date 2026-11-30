@@ -2,8 +2,8 @@
 //   node --experimental-strip-types scripts/gabriela_turn_timing_test.ts
 import { readFileSync } from "node:fs";
 import {
-  buildTimingRow, kindOfMessage, newTurnTiming, noteLlm, noteTool, recordTurnTiming,
-  resetTimingFlagCache, setTurnClock, takeTurnClock,
+  buildTimingRow, clearTurnClock, CLOCK_MERGE_MS, kindOfMessage, newTurnTiming, noteLlm, noteTool,
+  recordTurnTiming, resetTimingFlagCache, setTurnClock, takeTurnClock, textBurstWaitMs,
 } from "../supabase/functions/whatsapp-webhook/turn-timing.ts";
 
 let failed = 0;
@@ -56,6 +56,25 @@ await test("שעון: הודעה שנייה ברצף שומרת את ההגעה 
   setTurnClock("z", { arrivedAt: 1_000, transcribeMs: 8_000, kind: "voice" });
   setTurnClock("z", { arrivedAt: 3_000, transcribeMs: null, kind: "text" });
   eq(takeTurnClock("z", 4_000), { arrivedAt: 1_000, transcribeMs: 8_000, kind: "voice" });
+});
+
+await test("שעון: אלבום שנגמר בכיתוב נשאר image, והודעה אחרי חלון האיחוד פותחת שעון חדש", () => {
+  setTurnClock("img", { arrivedAt: 10_000, transcribeMs: null, kind: "image" });
+  setTurnClock("img", { arrivedAt: 12_000, transcribeMs: null, kind: "text" });
+  eq(takeTurnClock("img", 13_000), { arrivedAt: 10_000, transcribeMs: null, kind: "image" });
+  setTurnClock("late", { arrivedAt: 10_000, transcribeMs: null, kind: "image" });
+  setTurnClock("late", { arrivedAt: 10_000 + CLOCK_MERGE_MS + 1_000, transcribeMs: null, kind: "text" });
+  eq(takeTurnClock("late", 10_000 + CLOCK_MERGE_MS + 1_000)?.kind, "text");
+  setTurnClock("drop", { arrivedAt: 1_000, transcribeMs: null, kind: "image" });
+  clearTurnClock("drop");
+  eq(takeTurnClock("drop", 2_000), null);
+});
+
+await test("טקסט עם תמונה ישנה לא מחכה את חלון האלבום", () => {
+  eq(textBurstWaitMs({ quickMs: 1500, albumMs: 4000, pendingImages: 0, newestImageAt: null, now: 10_000 }), 1500);
+  eq(textBurstWaitMs({ quickMs: 1500, albumMs: 4000, pendingImages: 2, newestImageAt: 8_000, now: 10_000 }), 4000);
+  eq(textBurstWaitMs({ quickMs: 1500, albumMs: 4000, pendingImages: 2, newestImageAt: 1_000, now: 10_000 }), 1500);
+  eq(textBurstWaitMs({ quickMs: 1500, albumMs: 4000, pendingImages: 2, newestImageAt: null, now: 10_000 }), 4000);
 });
 
 await test("שעון: נלקח פעם אחת, ופג אחרי 3 דקות", () => {

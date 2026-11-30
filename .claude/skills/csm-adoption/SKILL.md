@@ -1,6 +1,6 @@
 ---
 name: csm-adoption
-description: אזור ההטמעה של שוק נדל״ן (/csm) - מנהלת ההדרכות וההטמעה, שאינה סוכנת ואינה מנהלת פלטפורמה. csm_staff, csm_claim, current_is_csm, crm-csm.js, הקלטות שיחה (csm_calls), מנטור ההטמעה, היומן וההתראות שלה (csm_agenda, csm_notifications, csm-notify.ts), הגדרות הפרופיל (csm_profile_*) וגבריאלה מול הצוות (csm-chat.ts). Use when touching csm.html / csm-page.js / any csm_* table or function / csm-workspace / csm-tools.ts, when adding a tool for the adoption team, when the CSM sees "אין גישה", when a recording is stuck, when she got no reminder or notification (or got it twice), or when Gabriela answers the CSM like an agent.
+description: אזור ההטמעה של שוק נדל״ן (/csm) - מנהלת ההדרכות וההטמעה, שאינה סוכנת ואינה מנהלת פלטפורמה. csm_staff, csm_claim, current_is_csm, crm-csm.js, יומן השיחות והקלטות (csm_calls, csm_call_notes, תזכורת לחזור לשיחה שלא נענתה - retry_at, csm_callback_run), מנטור ההטמעה, היומן וההתראות שלה (csm_agenda, csm_notifications, csm-notify.ts), הגדרות הפרופיל (csm_profile_*) וגבריאלה מול הצוות (csm-chat.ts). Use when touching csm.html / csm-page.js / any csm_* table or function / csm-workspace / csm-tools.ts, when adding a tool for the adoption team, when the CSM sees "אין גישה", when a recording is stuck, when a call is missing from the call log or shows the wrong direction/status, when she got no reminder or notification (or got it twice) - including a call-back reminder for a missed call, or when Gabriela answers the CSM like an agent.
 ---
 
 # אזור ההטמעה (CSM)
@@ -35,7 +35,8 @@ description: אזור ההטמעה של שוק נדל״ן (/csm) - מנהלת ה
 אותו קובץ רץ ב-`csm.html` (אשת הצוות) וב-`crm.html` (פיקוח של מנהל/ת הפלטפורמה).
 מה שמבדיל הוא `window.CSM_CTX` (`isStaff`, `isAdmin`):
 
-- **המנטור וההקלטות - `isStaff` בלבד.** הם רשומים על `csm_staff.id`; ב-CRM אין כזה.
+- **המנטור, העלאת הקלטה והחיוג - `isStaff` בלבד.** הם רשומים על `csm_staff.id`; ב-CRM אין כזה.
+  **יומן השיחות עצמו (`calls`) פתוח גם למנהל/ת הפלטפורמה** - צפייה, האזנה, הערות, שיוך ומחיקה.
 - **"צוות ההטמעה" - `isAdmin` בלבד.**
 - **המודול לא נוגע ב-`currentAgent`** מלבד הנפילה של `csmCtx()` ב-CRM. ‏`created_by` /
   `updated_by` מגיעים מ-`csmUserId` (ה-session), כי ב-`/csm` אין `currentAgent`.
@@ -47,6 +48,10 @@ description: אזור ההטמעה של שוק נדל״ן (/csm) - מנהלת ה
   בתנאי ההסתרה שבראש `csmRender`. ב-`csm.html` הכפתור יושב בתפריט (`#csmNav`) עם
   אייקון, `data-label` ו-`data-sub`, ובקבוצה הנכונה: ארבעת המסכים של יום העבודה
   הם גם הסרגל התחתון בטלפון, וכל השאר ב"עוד" - לא להוסיף לשם חמישי.
+- **`.btn-gold` ב-`csm.html` הוא הכחול הכהה (`--teal`)**, כמו ב-CRM; הבורדו (`--gold`) שמור לסיכון, למונים שלא נקראו
+  ולמחיקה. כפתור התקשרות הוא `CSM_PHONE_SVG` (לא אימוג'י), וחיוג מוקלט הוא `csmC2cBtn` עם `CSM_REC_SVG`.
+- **כלל CSS חדש על שם משותף (`.btn`, `.btn-icon`) נכתב תחת `#csmBody`, או במחלקה `csm-*` משלו**: הקובץ נטען גם ב-CRM, ושם
+  הוא היה חל על כל המסכים. כמה כללים ישנים (`.btn.btn-icon` של 36px, `.btn.btn-call`) עוד גלובליים - לא להוסיף עליהם.
 - **ה-`<link>` של `csm-workspace.css` ב-`csm.html` נושא `id="csmWorkspaceCss"`.**
   בלעדיו `csmEnsureCss()` טוען עותק שני אחרי ה-`<style>`, והתפריט בצד נשבר בשקט.
 
@@ -91,6 +96,36 @@ description: אזור ההטמעה של שוק נדל״ן (/csm) - מנהלת ה
   **וגם** לניקוי וגם ל-`callAnalysisText` ולמסך, אחרת הוא נזרק בשקט.
 - אין מחיקה אוטומטית. מי שמוסיף/ה - כמו `call-recordings` (cron מותנה, 90 יום).
 
+## 6ב. יומן השיחות: גם שיחה בלי הקלטה
+
+`csm_calls` מחזיקה **כל** שיחת טלפון, לא רק מוקלטת. נכנסת נפתחת **עם הגעתה** (`csmIncoming`, `call_status = 'abandoned'`)
+ומתקדמת ב-`csmLeg` / `csmDial` / ההקלטה; שורה בלי הקלטה היא `status = 'logged'` - מצב חמישי, בלי תמלול וניתוח, ש-`csm_calls_notify` לא
+מגיבה לו. **לא להזיז את פתיחת השורה אחרי ה-`<Say>`**: מי שמנתק/ת בזמן ההודעה לא מייצר/ת שום אירוע אחר.
+
+- **צרכן חדש של `csm_calls` מסנן** (`status = 'done'` או `review is not null`); שורת `logged` בלי `analysis`
+  תיראה לו כמו שיחה ריקה.
+- **ההקלטה והתא הקולי ממלאים את השורה שכבר נפתחה** (‏`csmCallForRecording`: לפי ה-`CallSid`, ואם הוא של הרגל - לפי האם מ-Twilio; ‏`audio_path is null`). מי שמחזיר ל-`csmProcessRecording`
+  את "ה-SID כבר קיים - לדלג" מאבד כל תא קולי, בשקט.
+- הכיוון והסטטוס ב-`direction` / `call_status`, נכתבים ב-`twilio-voice` בלבד; הכותרת "שיחה יוצאת ל-" היא גיבוי
+  לשורות ישנות. סטטוס חדש - גם באילוץ, גם ב-`CSM_CALL_OUTCOME` וב-`csmCallMissed` ב-`crm-csm.js`.
+- **תזכורת לחזור** (`retry_at`, `retry_attempts`, `retry_off`): נקבעת **במסד** - הטריגר `csm_calls_retry`, ‏`csm_callback_run`
+  (נקראת מתוך `csm_notify_run`, לא job משלה) ו-`csm_call_retry_set` להזזה מהאזור - ולא בדפדפן ולא ב-`twilio-voice`.
+  הטריגר על `update of call_status`, ולכן עדכון שלו עצמו לא חוזר אליו; `abandoned` אינו בטריגר (כל נכנסת נפתחת בו).
+  "לא נענתה" במסד הוא `_csm_call_missed` - המקבילה של `csmCallMissed`; סטטוס חדש נכנס לשניהם.
+  ההתראה היא `call_ready` עם `dedupe` ‏`retry:<id>:<epoch>` (הזזה מזכירה שוב), ו-`callExtras` ב-`csm-notify.ts` מדלג עליה -
+  **מי שמסיר/ה את הבדיקה הזו שולח/ת תא קולי מסוכם במקום "לחזור ל..."**.
+- **`csm_notify_run` מוחלפת כולה בכל שינוי** (הגוף האחרון: `20271210100000`). מי שמוסיף/ה לה סעיף מעתיק/ה משם, לא מ-`20271123190000`.
+- **הערות** - `csm_call_notes`, נכתבות רק ב-`csm_call_note_add`. הקוד בדפדפן סובל את היעדר הטבלה והעמודות.
+
+## 6א. המנטור עובר על השיחה (`csm-review.ts`)
+
+צעד נפרד אחרי `processCsmCall`, לא בתוכו: הסיכום והוואטסאפ לא מחכים לו, ותקלה בו לא משנה את מצב השיחה.
+המנטור נשען על `TOOLS` (מה שהמערכת עושה) - **תשובה מוצעת ליכולת שלא ב-`TOOLS` היא תשובה שקרית**. על
+מתחרים אין חומר, ולכן `CSM_COMPETITORS` כללים בלבד ופרט נרשם כפער ידע; **לא מוסיפים שם עובדות לפי ידע
+כללי** (הסקיל `mentor`, סעיף 2). סוגי הבעיה והפתרון הם רשימה סגורה בשלושה מקומות (הסכמה, הניקוי,
+`CSM_PROBLEM_HE` ב-`crm-csm.js`), ו-`csm_call_insights` נמחקת עם ההקלטה. הניתוח הכולל (`csm_insight_reports`)
+דורש שלוש שיחות ומוזן חזרה למנטור (`csmLearned`). קוד שקורא `review` או את הטבלאות סובל את היעדרן.
+
 ## 7. המנטור
 
 ‏`CSM_PLAYBOOK` ב-`playbook.ts`, תחת אותם כללי עריכה של הסקיל `mentor` (כלל אצבע
@@ -103,7 +138,9 @@ description: אזור ההטמעה של שוק נדל״ן (/csm) - מנהלת ה
 - **הגדרות** - עמודות על `csm_staff`, ונכתבות רק ב-`csm_profile_apply` (‏`csm_profile_save`
   מהאזור, ‏`csm_settings` מגבריאלה). **הנייד - מהאזור בלבד** (‏`p_allow_phone`): הוא
   הזיהוי בגבריאלה. המייל - לא כאן בכלל.
-- **התראה נכתבת רק ב-`_csm_notify`**, עם `dedupe_key`. מקור חדש = סוג ב-check של
+- **התראה נכתבת רק ב-`_csm_notify`**, עם `dedupe_key`. ל-`call_ready` שלושה מקורות: `csm_calls_notify` (הקלטה מוכנה/נכשלה),
+  `csmDial` ב-`twilio-voice` (שיחה שלא נענתה, מיד) ו-`csm_callback_run` (תזכורת לחזור, `retry:<id>:<epoch>`). מתג אחד מכבה את שלושתם -
+  החלטה מכוונת (30.11.2026); מי שמפצל/ת לסוג משלו עובר/ת בחמשת המקומות שלמטה. מקור חדש = סוג ב-check של
   `csm_notifications.kind`, ב-`v_kinds` של `csm_profile_apply`, ב-`CSM_NOTIF_KIND`
   ב-`crm-csm.js` וב-`NOTIFY_KINDS` ב-`csm-tools.ts` - אחרת אי אפשר לכבות אותו.
 - **מקור שסורק אוכלוסייה מתריע על חצייה, לא על מצב** (`at_risk` רק ביום שבו עבר/ה
@@ -122,6 +159,7 @@ description: אזור ההטמעה של שוק נדל״ן (/csm) - מנהלת ה
   או תקרה. ב-`twilio-voice` הענף שלה נבדק **לפני** הסוכנים, השיחה נכתבת ל-`csm_calls`
   (`source = 'phone'`) ועוברת `processCsmCall`, ו-`csm-notify.ts` שולח לה את הסיכום
   ואת ההקלטה. מקור חדש ב-`csm_calls.source` - גם ב-`csm_calls_notify` וב-`csmCallsHtml`.
+  **חיוג יוצא (Click2Call, ‏`csm-click2call`):** חיוג אחורה - Twilio מצלצלת אליה מהקו ואז מחברת לסוכן/ת, מוקלט. הטלפון של הסוכן/ת לא עובר לדפדפן (רק `agent_id`); הכיוון ב-`csm_calls.direction` (סעיף 6ב), ואין תא קולי או התראה כשהסוכן/ת לא ענה/תה - רק שורה ביומן השיחות. כפתור חדש לחיוג בכרטיס - `csmC2cBtn`, לאשת צוות בלבד.
 
 - **הודעה לסוכן/ת** (`csm_send_to_agent`): קישור רק מ-`CSM_LINKS` (‏`csm-links.ts`) -
   קישור חדש נכנס לשם, והבדיקה מוודאת שהדף או ה-`acc…` קיימים. השליחה רק עם
@@ -134,6 +172,19 @@ description: אזור ההטמעה של שוק נדל״ן (/csm) - מנהלת ה
   "המנטור:" שלו - ב-`CSM_KIND_TIPS` **וגם** ב-`CSM_NOTIF_TIP` (הבדיקה משווה).
 - **העצה היומית** (`csmMentorTip`) מסמנת `last_tip_on` לפני המודל: כשל = אין עצה
   היום, לא לולאה כל 10 דקות. לא במכסת השאלות שלה.
+
+## 8א. עריכת סוכן/ת, הערות ולידים ידניים
+
+- **פרטי סוכן/ת** (שם, טלפון, מייל קשר) - רק `csm_agent_update`; לצוות אין RLS על `agency_members`. המייל הוא
+  מייל הקשר ולא מייל הכניסה (`office-team`), וה-`slug` לא משתנה. טלפון נבדק מול סוכנים אחרים ומול הצוות.
+- **הערות** - `csm_agent_notes`, נכתבות רק ב-`csm_agent_note_add`; הצוות קורא ומוחק ישירות. ההערה היחידה של
+  הצנרת (`csm_agent_stage.notes`) נשארת. החלון נבנה ב-JS (`csmOpenAgentEdit`), זהה ב-`/csm` וב-CRM.
+- **לידים ידניים** (`csm_prospects`, לשונית `prospects`) - לא `leads` של הפלטפורמה ולא `agency_members`. נכתבים רק
+  ב-`csm_prospect_save`. לשונית חדשה כאן נכנסת ל-"כלים" ולא לסרגל התחתון (ראו סעיף 3).
+- **חיוג למספר חופשי** - `csm-click2call` מקבל `agent_id`, `prospect_id` או `phone`. מספר חופשי נבדק ב-
+  `csm_dialable_msisdn` (ישראלי, **לא** 1-700/800/900 - כל חיוג עולה כסף) ונקלט כליד
+  (`_csm_prospect_for_phone`); מספר של סוכן/ת קיים/ת משויך אליו/ה. הגשר מקבל `agent` או `prospect` בכתובת, לא
+  טלפון, וההקלטה נכתבת עם `csm_calls.prospect_id`. **יעד חיוג חדש** - גם בבדיקת המספר במסד וגם ב-`csmC2cBridge`.
 
 ## 9. עלות
 
