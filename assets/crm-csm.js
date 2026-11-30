@@ -684,7 +684,50 @@ function csmCallReturnHtml(c){
   if (!csmCallMissedIn(c)) return '';
   return c.returned_at
     ? ` <button type="button" class="csm-tag seen csm-ret" data-csm-call-returned="${escapeHtml(c.id)}" data-on="0" title="ביטול הסימון" aria-label="סומן שחזרת. לחיצה מבטלת את הסימון">✓ חזרת ${escapeHtml(csmFmtDate(c.returned_at))}</button>`
-    : ` <button type="button" class="btn btn-ghost csm-ret" data-csm-call-returned="${escapeHtml(c.id)}" data-on="1">חזרתי אליו/ה</button>`;
+    : csmRetryChip(c) + ` <button type="button" class="btn btn-ghost csm-ret" data-csm-call-returned="${escapeHtml(c.id)}" data-on="1">חזרתי אליו/ה</button>`;
+}
+
+/* ---------- תזכורת לחזור (retry_at) ----------
+   נקבעת במסד מעצמה לכל נכנסת שלא נענתה (csm_calls_retry, ‏_csm_next_retry), וההתראה יוצאת ב-csm_callback_run.
+   חיוג יוצא שלא נענה לאותו/ה סוכן/ת או ליד הוא ניסיון נוסף, ואחרי 3 אין עוד תזכורת; חיוג שנענה מסמן "חזרת".
+   כאן היא רק מזיזה או מבטלת: retry_at ו-retry_off נכתבים ישירות (RLS של הצוות). */
+const CSM_RETRY_MAX = 3;
+function csmRetryWhen(iso){
+  const ms = Date.parse(iso);
+  const d = csmIlDate(ms), today = csmIlDate(Date.now()), tomorrow = csmIlDate(Date.now() + 86400000);
+  return (d === today ? 'היום' : d === tomorrow ? 'מחר' : csmFmtDate(iso)) + ' ' + csmIlTime(ms);
+}
+function csmRetryChip(c){
+  const n = Number(c.retry_attempts) || 0;
+  const tries = n ? ` · ניסיון ${Math.min(n + 1, CSM_RETRY_MAX)}/${CSM_RETRY_MAX}` : '';
+  if (c.retry_at) return ` <span class="csm-tag${Date.parse(c.retry_at) <= Date.now() ? ' miss' : ''}" title="תזכורת לחזור">⏰ ${escapeHtml(csmRetryWhen(c.retry_at))}${tries}</span>`;
+  if (n >= CSM_RETRY_MAX) return ` <span class="csm-tag" title="אחרי ${CSM_RETRY_MAX} ניסיונות אין עוד תזכורת">${CSM_RETRY_MAX} ניסיונות</span>`;
+  return '';
+}
+/* בתוך השיחה הפתוחה: חיוג חוזר, והזזה או ביטול של התזכורת */
+function csmRetryHtml(c){
+  if (!csmCallMissedIn(c) || c.returned_at) return '';
+  const who = c.agent_id ? { agent_id: c.agent_id } : c.prospect_id ? { prospect_id: c.prospect_id } : c.from_number ? { phone: csmLocalPhone(c.from_number) } : null;
+  const n = Number(c.retry_attempts) || 0;
+  const local = c.retry_at ? csmIlDate(Date.parse(c.retry_at)) + 'T' + csmIlTime(Date.parse(c.retry_at)) : '';
+  return `<div class="csm-retry">
+    <strong>חזרה</strong>
+    <span class="csm-hint">${c.retry_at ? 'תזכורת ' + escapeHtml(csmRetryWhen(c.retry_at)) : n >= CSM_RETRY_MAX ? `${CSM_RETRY_MAX} ניסיונות חזרה לא נענו, ואין עוד תזכורת` : 'אין תזכורת'}${n && n < CSM_RETRY_MAX ? ' · ' + (n === 1 ? 'ניסיון אחד לא נענה' : n + ' ניסיונות לא נענו') : ''}</span>
+    <div class="csm-retry-btns">
+      ${who && csmCtx().isStaff ? `<button type="button" class="btn btn-gold" data-csm-retry-dial="${escapeHtml(c.id)}">${CSM_REC_SVG} חיוג חוזר</button>` : ''}
+      <button type="button" class="btn btn-ghost" data-csm-retry-set="${escapeHtml(c.id)}" data-in="hour">בעוד שעה</button>
+      <button type="button" class="btn btn-ghost" data-csm-retry-set="${escapeHtml(c.id)}" data-in="morning">מחר ב-09:00</button>
+      <label class="csm-retry-at">מועד אחר <input type="datetime-local" data-csm-retry-at="${escapeHtml(c.id)}" value="${escapeHtml(local)}"></label>
+      ${c.retry_at ? `<button type="button" class="btn btn-ghost" data-csm-retry-set="${escapeHtml(c.id)}" data-in="off">ביטול התזכורת</button>` : ''}
+    </div></div>`;
+}
+async function csmSetRetry(c, at){
+  const patch = at ? { retry_at: at, retry_off: false } : { retry_at: null, retry_off: true };
+  const { error } = await sb.from('csm_calls').update(patch).eq('id', c.id);
+  if (error){ showToast('התזכורת לא נשמרה: ' + heErr(error)); return; }
+  Object.assign(c, patch);
+  showToast(at ? 'אזכיר לך ' + csmRetryWhen(at) : 'התזכורת בוטלה');
+  csmRenderCalls();
 }
 function csmCallDuration(c){
   const n = Number(c.duration_sec) || 0;
@@ -830,6 +873,8 @@ function csmCallListHtml(){
   const mine = csmCallAgentFilter ? csmCalls.filter(c => c.agent_id === csmCallAgentFilter) : csmCalls;
   const q = csmCallSearch.trim().toLowerCase(), digits = q.replace(/\D/g, '');
   const shown = mine.filter(c => csmCallMatches(c, csmCallFilter) && csmCallSearchHit(c, names, q, digits));
+  // "ממתינות לחזרה": לפי מועד התזכורת, הקרובה (או שעברה) ראשונה; בלי תזכורת - בסוף
+  if (csmCallFilter === 'callback') shown.sort((a, b) => (a.retry_at ? Date.parse(a.retry_at) : Infinity) - (b.retry_at ? Date.parse(b.retry_at) : Infinity));
   const staffCol = csmCtx().isAdmin;   // בפיקוח: מי מהצוות ביצעה או קיבלה את השיחה
   const cols = staffCol ? 7 : 6;
   const filterBar = csmCallAgentFilter
@@ -915,6 +960,7 @@ function csmCallDetailHtml(c){
   const body = csmCallTabBody(c, tab);
   return `<div class="csm-call-detail">
     ${facts}
+    ${csmRetryHtml(c)}
     ${logged ? `<p class="csm-hint">${csmCallOutcome(c) === 'abandoned' ? 'המתקשר/ת ניתק/ה בזמן ההודעה "השיחה מוקלטת", לפני שהשיחה הגיעה אלייך' : csmCallOutcome(c) === 'answered' || csmCallOutcome(c) === 'ringing' ? 'ההקלטה עוד לא הגיעה' : 'השיחה לא נענתה'}, ולכן אין הקלטה, תמלול או סיכום.</p>` : csmAudioHtml(c)}
     ${tabBar}
     <div class="csm-tab-body" role="tabpanel">${body}</div>
@@ -1991,7 +2037,7 @@ async function csmLoadSettings(){
     <h4 class="csm-sub">התראות</h4>
     <label class="csm-opt"><input type="checkbox" id="csmPfWa"${p.notify_whatsapp ? ' checked' : ''}> <span>לשלוח לי גם בוואטסאפ (מגבריאלה). בלי הסימון - בפעמון כאן בלבד</span></label>
     <fieldset class="csm-q"><legend>מה לקבל</legend>
-      ${Object.entries(CSM_NOTIF_KIND).map(([k, l]) => `<label class="csm-opt"><input type="checkbox" data-csm-pf-kind="${k}"${off.has(k) ? '' : ' checked'}> <span>${CSM_NOTIF_ICON[k]} ${escapeHtml(l)}${k === 'daily_digest' ? ' - פגישות היום, למי לחזור, כמה בסיכון ומי נרשם/ה' : k === 'at_risk' ? ' - ביום שבו הסוכן/ת עובר/ת את הסף' : k === 'call_ready' ? ' - סיכום והקלטה של כל שיחה למספר הווירטואלי, שיחה שלא נענתה, והקלטה שהעלית' : k === 'mentor_tip' ? ' - כל בוקר עבודה, בשעת סיכום הבוקר: שלוש עצות מהתיק - עם מי להתחיל ומה לומר' : ''}</span></label>`).join('')}
+      ${Object.entries(CSM_NOTIF_KIND).map(([k, l]) => `<label class="csm-opt"><input type="checkbox" data-csm-pf-kind="${k}"${off.has(k) ? '' : ' checked'}> <span>${CSM_NOTIF_ICON[k]} ${escapeHtml(l)}${k === 'daily_digest' ? ' - פגישות היום, למי לחזור, כמה בסיכון ומי נרשם/ה' : k === 'at_risk' ? ' - ביום שבו הסוכן/ת עובר/ת את הסף' : k === 'call_ready' ? ' - סיכום והקלטה של כל שיחה למספר הווירטואלי, שיחה שלא נענתה ותזכורת לחזור אליה, והקלטה שהעלית' : k === 'mentor_tip' ? ' - כל בוקר עבודה, בשעת סיכום הבוקר: שלוש עצות מהתיק - עם מי להתחיל ומה לומר' : ''}</span></label>`).join('')}
     </fieldset>
     <div class="field csm-narrow"><label for="csmPfDigest">שעת סיכום הבוקר</label><input type="time" id="csmPfDigest" value="${escapeHtml(p.digest_time || '08:30')}"></div>
     <fieldset class="csm-q"><legend>שעות שקט (בלי וואטסאפ)</legend>
@@ -2537,6 +2583,25 @@ function csmSetTab(tab){
         });
       return;
     }
+    const rs = e.target.closest('[data-csm-retry-set]');
+    if (rs){
+      const c = csmCalls.find(x => x.id === rs.dataset.csmRetrySet);
+      if (!c) return;
+      const kind = rs.dataset.in;
+      const at = kind === 'hour' ? new Date(Date.now() + 3600000).toISOString()
+        : kind === 'morning' ? csmIlToIso(csmIlDate(Date.now() + 86400000), '09:00') : null;
+      csmSetRetry(c, at);
+      return;
+    }
+    const rd = e.target.closest('[data-csm-retry-dial]');
+    if (rd){
+      const c = csmCalls.find(x => x.id === rd.dataset.csmRetryDial);
+      if (!c) return;
+      const names = Object.fromEntries(csmRows.map(r => [r.agent_id, r.display_name]));
+      const body = c.agent_id ? { agent_id: c.agent_id } : c.prospect_id ? { prospect_id: c.prospect_id } : { phone: csmLocalPhone(c.from_number) };
+      csmStartC2c(rd, body, (c.agent_id && names[c.agent_id]) || csmLocalPhone(c.from_number) || 'המתקשר/ת');
+      return;
+    }
     const cf = e.target.closest('[data-csm-call-filter]');
     if (cf){ csmCallFilter = cf.dataset.csmCallFilter; csmRenderCalls(); return; }
     const noteAdd = e.target.closest('[data-csm-call-note-add]');
@@ -2652,6 +2717,14 @@ function csmSetTab(tab){
   });
 
   acc.addEventListener('change', async e => {
+    const ra = e.target.closest('[data-csm-retry-at]');
+    if (ra){
+      const c = csmCalls.find(x => x.id === ra.dataset.csmRetryAt);
+      const [d, t] = (ra.value || '').split('T');
+      const at = c && d && t ? csmIlToIso(d, t.slice(0, 5)) : null;
+      if (at && Date.parse(at) > Date.now()) csmSetRetry(c, at); else if (ra.value) showToast('צריך מועד עתידי');
+      return;
+    }
     if (e.target.id === 'csmCallFrom' || e.target.id === 'csmCallTo'){
       csmCallFrom = document.getElementById('csmCallFrom').value;
       csmCallTo = document.getElementById('csmCallTo').value;

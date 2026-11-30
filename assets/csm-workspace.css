@@ -281,6 +281,10 @@ button.csm-tag.csm-ret{border:0;cursor:pointer;font-family:inherit}
 .csm-dir.out{color:#1D4A7A}
 .csm-tag.miss{background:#FBE3E1;color:#9B2C22}
 .csm-call-facts{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:.8rem;color:var(--ink-soft);margin-bottom:8px}
+.csm-retry{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px 12px;margin:4px 0 10px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--paper-raised)}
+.csm-retry-btns{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:1 1 100%}
+.csm-retry-at{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;font-weight:700;color:var(--ink-soft)}
+.csm-retry-at input{border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:6px 8px;font:inherit;font-size:.8rem;background:#fff;min-height:40px}
 .csm-call-notes .btn-gold{margin:8px 0 12px}
 @media (max-width:640px){
   .csm-call-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

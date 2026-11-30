@@ -108,6 +108,9 @@ description: אזור ההטמעה של שוק נדל״ן (/csm) - מנהלת ה
   את "ה-SID כבר קיים - לדלג" מאבד כל תא קולי, בשקט.
 - הכיוון והסטטוס ב-`direction` / `call_status`, נכתבים ב-`twilio-voice` בלבד; הכותרת "שיחה יוצאת ל-" היא גיבוי
   לשורות ישנות. סטטוס חדש - גם באילוץ, גם ב-`CSM_CALL_OUTCOME` וב-`csmCallMissed` ב-`crm-csm.js`.
+- **תזכורת לחזור** (`retry_at`, `retry_attempts`, `retry_off`): נקבעת **במסד** - הטריגר `csm_calls_retry` ו-`csm_callback_run`
+  (pg_cron) - ולא בדפדפן ולא ב-`twilio-voice`. הטריגר על `update of call_status`, ולכן עדכון שלו עצמו לא חוזר אליו;
+  `abandoned` אינו בטריגר (כל נכנסת נפתחת בו). ההתראה היא `call_ready` עם `dedupe` לפי המועד, כך שהזזה מזכירה שוב.
 - **הערות** - `csm_call_notes`, נכתבות רק ב-`csm_call_note_add`. הקוד בדפדפן סובל את היעדר הטבלה והעמודות.
 
 ## 6א. המנטור עובר על השיחה (`csm-review.ts`)
