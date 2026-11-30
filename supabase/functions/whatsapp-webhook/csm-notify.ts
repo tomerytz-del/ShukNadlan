@@ -61,8 +61,10 @@ async function appendToHistory(supabase: SupabaseClient, staffId: string, text: 
    הקצרה, וההקלטה עצמה אחריו. מהמספר הווירטואלי שלה זה כל העניין: הסיכום
    וההקלטה מגיעים אליה בלי לפתוח את האזור. */
 async function callExtras(supabase: SupabaseClient, notificationId: string) {
-  const { data: n } = await supabase.from("csm_notifications").select("call_id").eq("id", notificationId).maybeSingle();
-  if (!n?.call_id) return null;
+  const { data: n } = await supabase.from("csm_notifications").select("call_id, dedupe_key").eq("id", notificationId).maybeSingle();
+  // תזכורת לחזור (csm_callback_run, ‏retry:) נושאת call_id בשביל הקישור בפעמון, אבל היא לא "השיחה מוכנה":
+  // בלי זה תא קולי שכבר סוכם היה נשלח שוב כסיכום עם ההקלטה, ושורת "לחזור ל..." הייתה נעלמת
+  if (!n?.call_id || String(n.dedupe_key || "").startsWith("retry:")) return null;
   const { data: call } = await supabase.from("csm_calls")
     .select("id, title, status, analysis, audio_path, agent_id").eq("id", n.call_id).maybeSingle();
   const draft = (call?.analysis as CallAnalysis | null)?.message_draft;

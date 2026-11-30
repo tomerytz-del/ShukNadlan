@@ -695,7 +695,12 @@ const CSM_RETRY_MAX = 3;
 function csmRetryWhen(iso){
   const ms = Date.parse(iso);
   const d = csmIlDate(ms), today = csmIlDate(Date.now()), tomorrow = csmIlDate(Date.now() + 86400000);
-  return (d === today ? 'היום' : d === tomorrow ? 'מחר' : csmFmtDate(iso)) + ' ' + csmIlTime(ms);
+  return d === today ? 'היום ' + csmIlTime(ms) : d === tomorrow ? 'מחר ' + csmIlTime(ms) : csmFmtDateTime(iso);
+}
+// למי מחייגים חזרה: לפי המזהה (הטלפון לא עובר לדפדפן), ובמספר שלא במערכת - לפי המספר. null - אין למי
+function csmCallDialTarget(c){
+  return c.agent_id ? { agent_id: c.agent_id } : c.prospect_id ? { prospect_id: c.prospect_id }
+    : c.from_number ? { phone: csmLocalPhone(c.from_number) } : null;
 }
 function csmRetryChip(c){
   const n = Number(c.retry_attempts) || 0;
@@ -704,29 +709,34 @@ function csmRetryChip(c){
   if (n >= CSM_RETRY_MAX) return ` <span class="csm-tag" title="אחרי ${CSM_RETRY_MAX} ניסיונות אין עוד תזכורת">${CSM_RETRY_MAX} ניסיונות</span>`;
   return '';
 }
-/* בתוך השיחה הפתוחה: חיוג חוזר, והזזה או ביטול של התזכורת */
+/* בתוך השיחה הפתוחה: חיוג חוזר, והזזה או ביטול של התזכורת (csm_call_retry_set) */
 function csmRetryHtml(c){
   if (!csmCallMissedIn(c) || c.returned_at) return '';
-  const who = c.agent_id ? { agent_id: c.agent_id } : c.prospect_id ? { prospect_id: c.prospect_id } : c.from_number ? { phone: csmLocalPhone(c.from_number) } : null;
   const n = Number(c.retry_attempts) || 0;
-  const local = c.retry_at ? csmIlDate(Date.parse(c.retry_at)) + 'T' + csmIlTime(Date.parse(c.retry_at)) : '';
+  const due = c.retry_at ? Date.parse(c.retry_at) : null;
+  const status = due ? 'תזכורת ' + csmRetryWhen(c.retry_at)
+    : n >= CSM_RETRY_MAX ? `${CSM_RETRY_MAX} ניסיונות חזרה לא נענו, ואין עוד תזכורת` : 'אין תזכורת';
+  const tried = n && n < CSM_RETRY_MAX ? ' · ' + (n === 1 ? 'ניסיון אחד לא נענה' : n + ' ניסיונות לא נענו') : '';
+  const btn = (mode, label) => `<button type="button" class="btn btn-ghost" data-csm-retry-set="${escapeHtml(c.id)}" data-mode="${mode}">${label}</button>`;
   return `<div class="csm-retry">
     <strong>חזרה</strong>
-    <span class="csm-hint">${c.retry_at ? 'תזכורת ' + escapeHtml(csmRetryWhen(c.retry_at)) : n >= CSM_RETRY_MAX ? `${CSM_RETRY_MAX} ניסיונות חזרה לא נענו, ואין עוד תזכורת` : 'אין תזכורת'}${n && n < CSM_RETRY_MAX ? ' · ' + (n === 1 ? 'ניסיון אחד לא נענה' : n + ' ניסיונות לא נענו') : ''}</span>
+    <span class="csm-hint">${escapeHtml(status + tried)}</span>
     <div class="csm-retry-btns">
-      ${who && csmCtx().isStaff ? `<button type="button" class="btn btn-gold" data-csm-retry-dial="${escapeHtml(c.id)}">${CSM_REC_SVG} חיוג חוזר</button>` : ''}
-      <button type="button" class="btn btn-ghost" data-csm-retry-set="${escapeHtml(c.id)}" data-in="hour">בעוד שעה</button>
-      <button type="button" class="btn btn-ghost" data-csm-retry-set="${escapeHtml(c.id)}" data-in="morning">מחר ב-09:00</button>
-      <label class="csm-retry-at">מועד אחר <input type="datetime-local" data-csm-retry-at="${escapeHtml(c.id)}" value="${escapeHtml(local)}"></label>
-      ${c.retry_at ? `<button type="button" class="btn btn-ghost" data-csm-retry-set="${escapeHtml(c.id)}" data-in="off">ביטול התזכורת</button>` : ''}
+      ${csmCallDialTarget(c) && csmCtx().isStaff ? `<button type="button" class="btn btn-gold" data-csm-retry-dial="${escapeHtml(c.id)}">${CSM_REC_SVG} חיוג חוזר</button>` : ''}
+      ${btn('hour', 'בעוד שעה')}${btn('next_day', 'יום העבודה הבא')}
+      <label class="csm-retry-at">מועד אחר <input type="datetime-local" data-csm-retry-at="${escapeHtml(c.id)}" value="${due ? escapeHtml(csmIlDate(due) + 'T' + csmIlTime(due)) : ''}"></label>
+      ${due ? btn('off', 'ביטול התזכורת') : ''}
     </div></div>`;
 }
-async function csmSetRetry(c, at){
-  const patch = at ? { retry_at: at, retry_off: false } : { retry_at: null, retry_off: true };
-  const { error } = await sb.from('csm_calls').update(patch).eq('id', c.id);
-  if (error){ showToast('התזכורת לא נשמרה: ' + heErr(error)); return; }
-  Object.assign(c, patch);
-  showToast(at ? 'אזכיר לך ' + csmRetryWhen(at) : 'התזכורת בוטלה');
+/* המועד מחושב במסד (csm_call_retry_set): "יום העבודה הבא" לפי ימי העבודה ושעות השקט שלה, ולא בדפדפן */
+const CSM_RETRY_ERR = { invalid_time:'צריך מועד עתידי', call_not_found:'השיחה כבר לא ביומן' };
+async function csmSetRetry(c, mode, at){
+  const { data, error } = await sb.rpc('csm_call_retry_set', { p_call: c.id, p_mode: mode, p_at: at || null });
+  const err = csmRpcErr(error, data, CSM_RETRY_ERR);
+  if (err){ showToast('התזכורת לא נשמרה: ' + err); return; }
+  c.retry_at = data.retry_at || null;
+  c.retry_off = mode === 'off';
+  showToast(c.retry_at ? 'אזכיר לך ' + csmRetryWhen(c.retry_at) : 'התזכורת בוטלה');
   csmRenderCalls();
 }
 function csmCallDuration(c){
@@ -874,7 +884,8 @@ function csmCallListHtml(){
   const q = csmCallSearch.trim().toLowerCase(), digits = q.replace(/\D/g, '');
   const shown = mine.filter(c => csmCallMatches(c, csmCallFilter) && csmCallSearchHit(c, names, q, digits));
   // "ממתינות לחזרה": לפי מועד התזכורת, הקרובה (או שעברה) ראשונה; בלי תזכורת - בסוף
-  if (csmCallFilter === 'callback') shown.sort((a, b) => (a.retry_at ? Date.parse(a.retry_at) : Infinity) - (b.retry_at ? Date.parse(b.retry_at) : Infinity));
+  const dueAt = x => x.retry_at ? Date.parse(x.retry_at) : Infinity;
+  if (csmCallFilter === 'callback') shown.sort((a, b) => dueAt(a) - dueAt(b));
   const staffCol = csmCtx().isAdmin;   // בפיקוח: מי מהצוות ביצעה או קיבלה את השיחה
   const cols = staffCol ? 7 : 6;
   const filterBar = csmCallAgentFilter
@@ -1643,11 +1654,15 @@ function csmLibraryHtml(){
    כל מועד ביומן נשמר ב-UTC ומוצג בשעון ישראל, גם כשהמחשב שלה בחו"ל. אותו חישוב
    של ilLocalToIso ב-csm-tools.ts (שני סבבים, בגלל המעבר לשעון קיץ/חורף). */
 const CSM_TZ = 'Asia/Jerusalem';
+// הפורמטים נבנים פעם אחת: יומן השיחות קורא להם לכל שורה (עד 300), ובניית Intl.DateTimeFormat היא החלק היקר
+let csmIlDateFmt = null, csmIlTimeFmt = null;
 function csmIlDate(ms){
-  return new Intl.DateTimeFormat('en-CA', { timeZone:CSM_TZ, year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date(ms));
+  csmIlDateFmt = csmIlDateFmt || new Intl.DateTimeFormat('en-CA', { timeZone:CSM_TZ, year:'numeric', month:'2-digit', day:'2-digit' });
+  return csmIlDateFmt.format(new Date(ms));
 }
 function csmIlTime(ms){
-  return new Intl.DateTimeFormat('en-GB', { timeZone:CSM_TZ, hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).format(new Date(ms));
+  csmIlTimeFmt = csmIlTimeFmt || new Intl.DateTimeFormat('en-GB', { timeZone:CSM_TZ, hour:'2-digit', minute:'2-digit', hourCycle:'h23' });
+  return csmIlTimeFmt.format(new Date(ms));
 }
 function csmIlOffset(ms){
   const p = new Intl.DateTimeFormat('en-US', { timeZone:CSM_TZ, hourCycle:'h23', year:'numeric', month:'2-digit', day:'2-digit',
@@ -2586,20 +2601,16 @@ function csmSetTab(tab){
     const rs = e.target.closest('[data-csm-retry-set]');
     if (rs){
       const c = csmCalls.find(x => x.id === rs.dataset.csmRetrySet);
-      if (!c) return;
-      const kind = rs.dataset.in;
-      const at = kind === 'hour' ? new Date(Date.now() + 3600000).toISOString()
-        : kind === 'morning' ? csmIlToIso(csmIlDate(Date.now() + 86400000), '09:00') : null;
-      csmSetRetry(c, at);
+      if (c){ rs.disabled = true; csmSetRetry(c, rs.dataset.mode).finally(() => { rs.disabled = false; }); }
       return;
     }
     const rd = e.target.closest('[data-csm-retry-dial]');
     if (rd){
       const c = csmCalls.find(x => x.id === rd.dataset.csmRetryDial);
-      if (!c) return;
-      const names = Object.fromEntries(csmRows.map(r => [r.agent_id, r.display_name]));
-      const body = c.agent_id ? { agent_id: c.agent_id } : c.prospect_id ? { prospect_id: c.prospect_id } : { phone: csmLocalPhone(c.from_number) };
-      csmStartC2c(rd, body, (c.agent_id && names[c.agent_id]) || csmLocalPhone(c.from_number) || 'המתקשר/ת');
+      const body = c && csmCallDialTarget(c);
+      if (!body) return;
+      const agent = c.agent_id ? csmRows.find(r => r.agent_id === c.agent_id) : null;
+      csmStartC2c(rd, body, (agent && agent.display_name) || csmLocalPhone(c.from_number) || 'המתקשר/ת');
       return;
     }
     const cf = e.target.closest('[data-csm-call-filter]');
@@ -2722,7 +2733,7 @@ function csmSetTab(tab){
       const c = csmCalls.find(x => x.id === ra.dataset.csmRetryAt);
       const [d, t] = (ra.value || '').split('T');
       const at = c && d && t ? csmIlToIso(d, t.slice(0, 5)) : null;
-      if (at && Date.parse(at) > Date.now()) csmSetRetry(c, at); else if (ra.value) showToast('צריך מועד עתידי');
+      if (at) csmSetRetry(c, 'at', at);
       return;
     }
     if (e.target.id === 'csmCallFrom' || e.target.id === 'csmCallTo'){

@@ -108,9 +108,13 @@ description: אזור ההטמעה של שוק נדל״ן (/csm) - מנהלת ה
   את "ה-SID כבר קיים - לדלג" מאבד כל תא קולי, בשקט.
 - הכיוון והסטטוס ב-`direction` / `call_status`, נכתבים ב-`twilio-voice` בלבד; הכותרת "שיחה יוצאת ל-" היא גיבוי
   לשורות ישנות. סטטוס חדש - גם באילוץ, גם ב-`CSM_CALL_OUTCOME` וב-`csmCallMissed` ב-`crm-csm.js`.
-- **תזכורת לחזור** (`retry_at`, `retry_attempts`, `retry_off`): נקבעת **במסד** - הטריגר `csm_calls_retry` ו-`csm_callback_run`
-  (pg_cron) - ולא בדפדפן ולא ב-`twilio-voice`. הטריגר על `update of call_status`, ולכן עדכון שלו עצמו לא חוזר אליו;
-  `abandoned` אינו בטריגר (כל נכנסת נפתחת בו). ההתראה היא `call_ready` עם `dedupe` לפי המועד, כך שהזזה מזכירה שוב.
+- **תזכורת לחזור** (`retry_at`, `retry_attempts`, `retry_off`): נקבעת **במסד** - הטריגר `csm_calls_retry`, ‏`csm_callback_run`
+  (נקראת מתוך `csm_notify_run`, לא job משלה) ו-`csm_call_retry_set` להזזה מהאזור - ולא בדפדפן ולא ב-`twilio-voice`.
+  הטריגר על `update of call_status`, ולכן עדכון שלו עצמו לא חוזר אליו; `abandoned` אינו בטריגר (כל נכנסת נפתחת בו).
+  "לא נענתה" במסד הוא `_csm_call_missed` - המקבילה של `csmCallMissed`; סטטוס חדש נכנס לשניהם.
+  ההתראה היא `call_ready` עם `dedupe` ‏`retry:<id>:<epoch>` (הזזה מזכירה שוב), ו-`callExtras` ב-`csm-notify.ts` מדלג עליה -
+  **מי שמסיר/ה את הבדיקה הזו שולח/ת תא קולי מסוכם במקום "לחזור ל..."**.
+- **`csm_notify_run` מוחלפת כולה בכל שינוי** (הגוף האחרון: `20271210100000`). מי שמוסיף/ה לה סעיף מעתיק/ה משם, לא מ-`20271123190000`.
 - **הערות** - `csm_call_notes`, נכתבות רק ב-`csm_call_note_add`. הקוד בדפדפן סובל את היעדר הטבלה והעמודות.
 
 ## 6א. המנטור עובר על השיחה (`csm-review.ts`)
