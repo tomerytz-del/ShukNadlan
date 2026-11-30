@@ -56,6 +56,8 @@ function esc(s){return escapeHtml(s)}
 var sb=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY):null;
 var params=new URLSearchParams(location.search);
 var MID=params.get('m'), WANT_EDIT=params.get('edit')==='1';
+/* ?embed=1: הדף נטען ב-iframe בדף הנכס. בלי קישור "עריכת הסיור" (בעל הנכס שמבקר בדף הציבורי שלו) */
+if(params.get('embed')==='1')document.body.classList.add('embed');
 var homeBody=$('homeBody');
 
 /* קודים שהפונקציה והמסד מחזירים. detail בעברית מהשרת גובר; השאר דרך FriendlyError */
