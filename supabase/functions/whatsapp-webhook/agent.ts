@@ -154,7 +154,7 @@ import {
   styleContext,
 } from "./reply-style.ts";
 import { pageLink, pageLinkTopics } from "./crm-pages.ts";
-import { normalizeEmail, normalizeMobile, EMAIL_RE, teamInvite } from "../_shared/team-invite.ts";
+import { normalizeEmail, normalizeMobile, EMAIL_RE as INVITE_EMAIL_RE, teamInvite } from "../_shared/team-invite.ts";
 import {
   OFFICE_SHARE_BUTTON_GUIDANCE,
   OFFICE_SHARE_MISS_GUIDANCE,
@@ -3874,8 +3874,6 @@ async function boardSection(
     minRooms?: unknown;
     maxRooms?: unknown;
     features?: readonly unknown[] | null;
-    required?: readonly unknown[] | null;
-    waived?: readonly unknown[] | null;
   },
 ): Promise<Record<string, unknown>> {
   if (!shouldAttachBoardListings(filters)) return boardStatusFields("skipped_feature");
@@ -3960,8 +3958,6 @@ async function clientBoardRankedCore(
       maxPrice: client.max_price,
       minRooms: client.min_rooms,
       maxRooms: client.max_rooms,
-      required,
-      waived: waive,
     });
   try {
     // שני המקורות במקביל: מודעות הלוחות, ופוסטים פתוחים בפייסבוק (עם טוקן ללחיצה).
@@ -7099,7 +7095,7 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
       ? "אין אף נכס שיש בו את כל מאפייני החובה של הלקוח/ה. **אל תציג/י נכסים.** אמור/אמרי " +
         "זאת, ושאל/י בשאלה אחת אם להציג גם נכסים בלי המאפיין, לפי by_feature (\"יש 3 בלי " +
         "מעלית ו-1 בלי ממ״ד - להציג?\"). אחרי \"כן\" - client_matches שוב עם waive_features " +
-        "של המאפיינים שאושרו בלבד. כתבי גם את board_say: הלוחות לא נבדקו."
+        "של המאפיינים שאושרו בלבד. הלוחות נבדקים בכל זאת, לפי board_verify_note."
       : waive.length
       ? "הוצגו גם נכסים בלי המאפיינים שבוויתור. ליד כל נכס כזה כתוב/כתבי מה חסר בו " +
         "(missing_required), ואל תציג/י אותו כהתאמה מלאה."
@@ -10597,7 +10593,7 @@ async function toolInviteTeamMember(ctx: ToolContext, input: Record<string, unkn
   const memberId = String(input.member_id || "");
 
   if (action === "invite") {
-    if (!email || !EMAIL_RE.test(email)) return { ok: false, error: "invalid_email", guidance: "חסר אימייל תקין של המוזמן/ת. שאלי רק על זה." };
+    if (!email || !INVITE_EMAIL_RE.test(email)) return { ok: false, error: "invalid_email", guidance: "חסר אימייל תקין של המוזמן/ת. שאלי רק על זה." };
     if (phone === null) return { ok: false, error: "missing_phone", guidance: "חסר נייד של המוזמן/ת, ההזמנה יוצאת גם בוואטסאפ. שאלי רק על זה." };
     if (phone === false) return { ok: false, error: "invalid_phone", guidance: "זה לא נייד ישראלי (05X). בקשי מספר נייד." };
   } else if (!memberId) {

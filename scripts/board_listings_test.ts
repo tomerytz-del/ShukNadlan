@@ -177,8 +177,7 @@ check("חיפוש עם מעלית או חניה לא מצרף",
   shouldAttachBoardListings({ features: ["parking"] }) === false);
 check("חיפוש בלי מאפיין מצרף", shouldAttachBoardListings({ features: [] }) === true);
 check("דרישת חובה של לקוח/ה אינה חוסמת את הלוחות",
-  shouldAttachBoardListings({ required: ["elevator"], waived: [] }) === true &&
-  shouldAttachBoardListings({ required: ["mamad", "parking"], waived: ["parking"] }) === true);
+  shouldAttachBoardListings({ features: [] }) === true && shouldAttachBoardListings({ features: ["mamad"] }) === false);
 const verify = boardVerifyFields(["ממ״ד", "מעלית"]);
 check("הערת וידוא במודעה", String(verify.board_verify_say) === "בהתאמות יד 2 ומדלן יש לוודא במודעה את הדרישות: ממ״ד, מעלית." &&
   String(verify.board_verify_note).includes("אל תאמרי שהן מתאימות"));

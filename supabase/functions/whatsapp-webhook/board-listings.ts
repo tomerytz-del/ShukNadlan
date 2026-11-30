@@ -373,8 +373,6 @@ export function boardStatusFields(status: BoardStatus): Record<string, unknown> 
 
 export function shouldAttachBoardListings(input: {
   features?: readonly unknown[] | null;
-  required?: readonly unknown[] | null;
-  waived?: readonly unknown[] | null;
 }): boolean {
   return !texts(input.features).length;
 }
