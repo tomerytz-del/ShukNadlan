@@ -17,6 +17,7 @@ const LTV_THRESHOLDS = { single:0.75, investment:0.5 }; // מודול 2 §5.5; �
    להוסיף עוד בקשת רשת לדף שכבר טוען Supabase, Leaflet ופונטים.            */
 const S = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const ICON = {
+  expand:  S('<path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/>'),
   ruler:   S('<path d="M21.3 8.7 8.7 21.3a1 1 0 0 1-1.4 0l-4.6-4.6a1 1 0 0 1 0-1.4L15.3 2.7a1 1 0 0 1 1.4 0l4.6 4.6a1 1 0 0 1 0 1.4Z"/><path d="m7.5 10.5 2 2M10.5 7.5l2 2M13.5 4.5l2 2M4.5 13.5l2 2"/>'),
   bed:     S('<path d="M2 20v-8h20v8M2 12V6M22 12v-2a2 2 0 0 0-2-2h-6v4M2 20h20"/><circle cx="7" cy="10" r="2"/>'),
   stairs:  S('<path d="M3 20h4v-4h4v-4h4V8h4V4"/><path d="M3 20V4"/>'),
@@ -648,7 +649,7 @@ function renderGallery(p){
 function setupHeroSound(){
   const btn = document.getElementById('heroSoundBtn');
   if (!btn) return;
-  if (!heroVideoEl){ btn.hidden = true; return; }
+  if (!heroVideoEl){ btn.hidden = true; const fs0 = document.getElementById('heroFullscreenBtn'); if (fs0) fs0.hidden = true; return; }
   const video = heroVideoEl;
   const pending = video.dataset.pendingSrc || '';
   let started = false;
@@ -701,6 +702,30 @@ function setupHeroSound(){
   video.addEventListener('volumechange', paint);
   paint();
   btn.hidden = false;
+
+  /* מסך מלא: לחיצה מתחילה את הסרטון עם קול ופותחת אותו במסך מלא, עם פקדי
+     הנגן של הדפדפן. אייפון מצלם בנגן שלו (webkitEnterFullscreen). */
+  const fsBtn = document.getElementById('heroFullscreenBtn');
+  if (fsBtn){
+    const canFs = !!(video.requestFullscreen || video.webkitRequestFullscreen || video.webkitEnterFullscreen);
+    if (canFs){
+      fsBtn.innerHTML = ICON.expand;
+      fsBtn.addEventListener('click', ()=>{
+        ensureSrc();
+        started = true;
+        video.muted = false;
+        if (panelVideoEl) panelVideoEl.pause();
+        video.play().catch(()=>{ video.muted = true; video.play().catch(()=>{}); });
+        paint();
+        const req = video.requestFullscreen || video.webkitRequestFullscreen;
+        if (req) {
+          const r = req.call(video);
+          if (r && r.catch) r.catch(()=>{ if (video.webkitEnterFullscreen) video.webkitEnterFullscreen(); });
+        } else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+      });
+      fsBtn.hidden = false;
+    }
+  }
 
   const arm = ()=> ensureSrc();
   const schedule = ()=>{
