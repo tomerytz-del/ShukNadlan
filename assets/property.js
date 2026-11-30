@@ -547,7 +547,7 @@ function renderGallery(p){
           ? ListingMedia.imgTag(raw, p, {
               index: index, total: galleryImages.length, className: '',
               widths: ListingMedia.CARD_WIDTHS, srcWidth: 800,
-              sizes: '(min-width:640px) 240px, 45vw', width: 800, height: 500, lazy: true,
+              sizes: '(min-width:1024px) 340px, (min-width:640px) 36vw, 46vw', width: 800, height: 500, lazy: true,
             })
           : `<img src="${escapeAttr(cardImgUrl(raw, 800))}" alt="${escapeAttr(imgAlt)}" loading="lazy" width="800" height="500" data-full="${escapeAttr(raw)}" onerror="this.onerror=null;this.src=this.getAttribute('data-full')">`);
       open.addEventListener('click', ()=> lbOpen(opensAt));
