@@ -326,7 +326,8 @@ function buildMats(){
      (תומר, 22.11.2026). הגוונים לפי סגנון; ב"בסיס" הם אפורים, כמו כל השאר */
   var K=(KITCHEN[S.style]||KITCHEN.modern_clean).slice(),wardC=K[0];
   if(!st.flat&&S.mat.kitchen)K[0]=S.mat.kitchen;   /* בחירת המשתמש/ת חלה על המטבח, לא על ארונות הבגדים */
-  MATS.fx.kcase=mk(K[0],.7);MATS.fx.ward=mk(st.flat?F.case:mixC(wardC,'#ffffff',.55),.75);MATS.fx.ktop=(!st.flat&&photoMaterial('quartz',K[1],1,{envMapIntensity:.9}))||mk(K[1],.25);MATS.fx.ksplash=(!st.flat&&photoMaterial('quartz',K[2],1,{envMapIntensity:.7}))||mk(K[2],.35);
+  MATS.fx.kcase=(!st.flat&&(S.style==='warm_scandi'||S.style==='modern_luxury'))?mk('#ffffff',.55,{map:woodTex(K[0])}):mk(K[0],.7);   /* עץ אמיתי בחזיתות הסגנונות החמים; השאר צבועים */
+  MATS.fx.dome=mk(st.flat?F.wood:'#c8a97a',.85,{side:T.DoubleSide});MATS.fx.ward=mk(st.flat?F.case:mixC(wardC,'#ffffff',.55),.75);MATS.fx.ktop=(!st.flat&&photoMaterial('quartz',K[1],1,{envMapIntensity:.9}))||mk(K[1],.25);MATS.fx.ksplash=(!st.flat&&photoMaterial('quartz',K[2],1,{envMapIntensity:.7}))||mk(K[2],.35);
   MATS.fx.water=mk('#1b78b8',.08,{metalness:0,envMapIntensity:1.7,normalMap:waterNormal(),normalScale:new T.Vector2(.3,.3)});MATS.fx.waterShallow=mk('#58b8de',.1,{envMapIntensity:1.5,normalMap:waterNormal(),normalScale:new T.Vector2(.3,.3)});MATS.fx.coping=mk(st.flat?'#e6e3dc':'#d9d3c6',.7);
   MATS.fx.steel=mk(st.flat?'#b9b6af':'#b4babf',.3,{metalness:.7,envMapIntensity:1});
   MATS.fx.hob=mk(st.flat?'#a8a59e':'#111315',.12,{metalness:.2,envMapIntensity:1});
@@ -345,12 +346,12 @@ function waterNormal(){
 /* ---- טקסטורות צילומיות (Poly Haven, CC0, assets/textures): נטענות לפי חומר, ועד שהגיעו הרצפה פרוצדורלית ----
    שלוש מפות לחומר (צבע, normal, roughness), 1024 פיקסל. הטקסטורה משותפת לכל החדרים והחזרה נעשית ב-UV של הגאומטריה,
    כי clone לכל חדר מעלה את אותן 3MB לכרטיס הגרפי פעם לכל חדר. גוון הסגנון נשמר: צבע הרצפה של הסגנון חלקי הממוצע של התמונה. */
-var PHOTO_CM={wood:170,tile:400,wet:300,marble:150,concrete:200,deck:170,stone:300,plaster:150,quartz:150};   /* רוחב אריח התמונה בסנטימטרים אמיתיים */
+var PHOTO_CM={wood:170,tile:400,wet:300,marble:150,concrete:200,deck:170,plaster:150,quartz:150};   /* רוחב אריח התמונה בסנטימטרים אמיתיים */
 var photoCache={},photoTimer=null;
 function photoSlot(kind,k){
   if(kind==='deck')return 'deck';
   if(kind==='wet')return k==='marble'?'marble':'wet';
-  return {plank:'wood',tile:'tile',stone:'stone',marble:'marble',concrete:'concrete'}[k]||null;
+  return {plank:'wood',tile:'tile',stone:'tile',marble:'marble',concrete:'concrete'}[k]||null;   /* אבן: אותו חומר כמו אריח. large_grey_tiles נפסל, עם סדקים וטחב */
 }
 function photoSet(slot){
   var c=photoCache[slot];if(c)return c.ready?c:null;
@@ -507,11 +508,22 @@ function Cy(g,mat,rt,rb,h,x,y,z,seg){var m=new T.Mesh(new T.CylinderGeometry(rt,
 var KITCHEN={base:['#c4c1ba','#aaa79f','#d2cfc8'],modern_clean:['#7f878e','#f4f4f2','#dfe3e4'],mediterranean_white:['#3f84ad','#f6f3ec','#e3edf1'],
   warm_scandi:['#c39f6c','#f6f1e8','#ece3d2'],modern_luxury:['#2f3033','#ebe7df','#8f8672']};
 /* שורת ארונות: גוף, פסי דלתות וידיות. y0 תחתית, h גובה, z חזית */
+/* שורת ארונות מטבח. עיצוב החזית לפי הסגנון: מודרני בלי ידיות (חריץ אחיזה), ים תיכוני עם מסגרת שייקר וכפתור,
+   סקנדינבי בעץ עם ידית אנכית שחורה דקה, יוקרתי עם ידית פליז ארוכה. בסיס: ידית נירוסטה אופקית */
 function cabRow(g,m,w,h,d,y0,zc,handleTop){
+  var k=m.sk,n=Math.max(2,Math.round(w/60)),zf=zc+d/2,dw=w/n,i;
   B(g,m.kcase,w,h,d,0,y0,zc);
-  var n=Math.max(2,Math.round(w/60)),zf=zc+d/2;
-  for(var i=1;i<n;i++)B(g,m.dark,1,h-4,.8,-w/2+w*i/n,y0+2,zf);
-  for(var j=0;j<n;j++)B(g,m.steel,Math.min(26,w/n-14),1.6,2.4,-w/2+w*(j+.5)/n,handleTop?y0+h-9:y0+7,zf+1.2);
+  for(i=1;i<n;i++)B(g,m.dark,1,h-4,.8,-w/2+dw*i,y0+2,zf);
+  if(k==='modern_clean'){B(g,m.dark,w-2,1.4,1,0,y0+h-3,zf+.1);return}
+  for(i=0;i<n;i++){var cx=-w/2+dw*(i+.5);
+    if(k==='mediterranean_white'){
+      var fw=3.2,ww=dw-6;
+      B(g,m.kcase,ww,fw,1,cx,y0+4,zf+.5);B(g,m.kcase,ww,fw,1,cx,y0+h-4-fw,zf+.5);
+      B(g,m.kcase,fw,h-8-2*fw,1,cx-ww/2+fw/2,y0+4+fw,zf+.5);B(g,m.kcase,fw,h-8-2*fw,1,cx+ww/2-fw/2,y0+4+fw,zf+.5);
+      Cy(g,m.steel,1.5,1.5,2.4,cx+dw/2-9,handleTop?y0+h-14:y0+12,zf+1.4,12).rotation.x=Math.PI/2}
+    else if(k==='warm_scandi')B(g,m.dark,1.1,Math.min(18,h*.3),1.6,cx+dw/2-6,y0+(handleTop?h-26:8),zf+.9);
+    else if(k==='modern_luxury')B(g,m.metal,1.2,Math.min(h*.5,40),2.2,cx+dw/2-5,y0+(handleTop?h*.3:h*.18),zf+1);
+    else B(g,m.steel,Math.min(26,dw-14),1.6,2.4,cx,handleTop?y0+h-9:y0+7,zf+1.2)}
 }
 /* טקסטורת עץ: סיבים לאורך ה-u. נשמרת במטמון לפי צבע, כי rebuild רץ בכל שינוי סגנון */
 var woodCache={};
@@ -676,11 +688,18 @@ var BUILD={
   },
   ochair:function(g,m,w,d){BUILD.chair(g,Object.assign({},m,{sk:'out',woodP:m.white,cushion:m.white,wood2:m.dark}),w,d)},
   wardrobe:function(g,m,w,d){
+    var k=m.sk;
     B(g,m.dark,w-2,8,d-5,0,0,-1);B(g,m.ward,w,222,d-2,0,8,-1);
     var n=Math.max(2,Math.round(w/50)),dw=w/n;
-    for(var i=0;i<n;i++){var x=-w/2+dw*(i+.5);
-      B(g,m.ward,dw-1.2,218,2,x,10,d/2-1);                         /* דלת בולטת, והרווח ביניהן הוא הצל */
-      B(g,m.steel,1.4,60,2.4,x+(i%2?-1:1)*(dw/2-5),95,d/2+1)}      /* ידית ארוכה */
+    for(var i=0;i<n;i++){var x=-w/2+dw*(i+.5),zf=d/2;
+      B(g,k==='warm_scandi'?m.wood:k==='modern_luxury'?m.dark:m.ward,dw-1.2,218,2,x,10,zf-1);   /* דלת בולטת, והרווח ביניהן הוא הצל */
+      if(k==='modern_clean')B(g,m.dark,.8,214,.8,x+dw/2-.6,12,zf+.1);
+      else if(k==='mediterranean_white'){var fw=4,ww=dw-8;
+        B(g,m.ward,ww,fw,1,x,18,zf+.5);B(g,m.ward,ww,fw,1,x,218-fw,zf+.5);B(g,m.ward,fw,196-2*fw,1,x-ww/2+fw/2,18+fw,zf+.5);B(g,m.ward,fw,196-2*fw,1,x+ww/2-fw/2,18+fw,zf+.5);
+        Cy(g,m.steel,1.6,1.6,2.6,x+(i%2?-1:1)*(dw/2-8),105,zf+1.6,12).rotation.x=Math.PI/2}
+      else if(k==='warm_scandi')B(g,m.dark,1.2,40,1.8,x+(i%2?-1:1)*(dw/2-5),95,zf+.9);
+      else if(k==='modern_luxury'){B(g,m.mirror,dw-14,170,.6,x,30,zf+.1);B(g,m.metal,1.4,70,2.6,x+(i%2?-1:1)*(dw/2-4),95,zf+1)}
+      else B(g,m.steel,1.4,60,2.4,x+(i%2?-1:1)*(dw/2-5),95,zf+1)}
   },
   desk:function(g,m,w,d){
     W(g,m.wood,w,3.5,d,0,72,0);B(g,m.dark,3,72,3,-w/2+5,0,d/2-5);B(g,m.dark,3,72,3,-w/2+5,0,-d/2+5);
@@ -710,8 +729,17 @@ var BUILD={
     if(w>=140){books(g,m,w/2-22,top,2,.15);var px=-w/2+18;Cy(g,m.pot,6,5,10,px,top,2,16);leaves(g,m,[[px,top+20,2,9],[px-5,top+15,5,7],[px+5,top+16,0,7]])}
   },
   island:function(g,m,w,d){
+    var k=m.sk,py=Math.min(S.ceil-6,240),i,sx;
     B(g,m.dark,w-8,10,d-10,0,0,0);cabRow(g,m,w,78,d,10,0,true);B(g,m.ktop,w+6,4,d+26,0,88,10);
-    for(var i=0;i<3;i++){var sx=-w*.3+i*w*.3;Cy(g,m.steel,2,2,62,sx,0,d/2+34,8);Cy(g,m.wood,17,17,5,sx,62,d/2+34,18);Cy(g,m.steel,14,14,1.5,sx,0,d/2+34,16)}},
+    if(k==='modern_luxury')[-1,1].forEach(function(s2){B(g,m.ktop,4,88,d+2,s2*(w/2+1),0,0)});   /* צדי שיש נופלים */
+    for(i=0;i<3;i++){sx=-w*.3+i*w*.3;Cy(g,m.steel,2,2,62,sx,0,d/2+34,8);Cy(g,m.wood,17,17,5,sx,62,d/2+34,18);Cy(g,m.steel,14,14,1.5,sx,0,d/2+34,16)}
+    /* שלוש מנורות תלויות מעל האי: צורת הכיפה לפי הסגנון */
+    for(i=0;i<3;i++){sx=-w*.3+i*w*.3;var drop=py-165;
+      Cy(g,m.dark,.35,.35,drop,sx,165,5,6);
+      if(k==='mediterranean_white'){var dm=new T.Mesh(new T.SphereGeometry(14,18,10,0,Math.PI*2,0,Math.PI/2),m.dome);dm.position.set(sx,150,5);dm.castShadow=true;g.add(dm)}
+      else if(k==='warm_scandi'||k==='modern_luxury'){var gl=new T.Mesh(new T.SphereGeometry(10,16,12),k==='modern_luxury'?m.metal:m.lampshade);gl.position.set(sx,155,5);gl.castShadow=true;g.add(gl)}
+      else Cy(g,m.metal,6.5,6.5,22,sx,142,5,20)}
+  },
   kitchen:function(g,m,w,d){
     /* תחתונים: צוקל שקוע, ארונות, משטח עם בליטה */
     B(g,m.dark,w,10,d-6,0,0,-3);cabRow(g,m,w,76,d,10,0,true);B(g,m.ktop,w,4,d+3,0,86,1.5);
@@ -790,6 +818,27 @@ function person(g,m,h,sw){
   var hd=new T.Mesh(new T.SphereGeometry(headR,14,10),m.pSkin);hd.position.set(0,legH+torsoH+neck+headR,0);hd.castShadow=true;g.add(hd);
 }
 BUILD.personM=function(g,m){person(g,m,178,50)};BUILD.personF=function(g,m){person(g,m,165,42)};BUILD.child=function(g,m){person(g,m,125,32)};
+/* גב המיטה לפי הסגנון: מודרני פנל עץ נמוך, ים תיכוני קש מקושת, סקנדינבי שלבי עץ אנכיים, יוקרתי פנל מרופד גבוה עם מסגרת וכפתורי פליז */
+function headboard(g,m,w,d){
+  var k=m.sk,z=-d/2-4.5,i,c;
+  if(k==='modern_clean')W(g,m.wood,w+6,82,5,0,0,z);
+  else if(k==='mediterranean_white'){R(g,m.rattan,w+8,118,6,0,0,z,26);R(g,m.white,w-14,60,2,0,34,z+3.6,5)}
+  else if(k==='warm_scandi'){B(g,m.wood2,w+8,92,3,0,0,z-.5);c=Math.round((w+4)/9);for(i=0;i<c;i++)B(g,m.wood,5,98,3,-(w+4)/2+(w+4)*(i+.5)/c,0,z+1.8)}
+  else if(k==='modern_luxury'){
+    R(g,m.accent,w+16,128,10,0,0,z,5);B(g,m.metal,w+16.6,2,10.6,0,126,z);B(g,m.metal,2,128,10.6,-w/2-8,0,z);B(g,m.metal,2,128,10.6,w/2+8,0,z);
+    c=Math.max(3,Math.round(w/24));for(i=0;i<c;i++)[44,72,100].forEach(function(y){var b=Cy(g,m.metal,1.4,1.4,1.2,-w/2+4+(w-8)*(i+.5)/c,y,z+5.4,10);b.rotation.x=Math.PI/2})}
+  else R(g,m.accent,w+10,105,9,0,0,z,4);
+}
+/* שידת לילה צמודה למיטה, בגובה המזרן, עם מנורה קטנה. הסגנון קובע את הרגליים והחומר */
+function nightstand(g,m,x,z){
+  var k=m.sk;
+  if(k==='modern_clean')B(g,m.ward,38,22,34,x,30,z);
+  else if(k==='mediterranean_white'){CORNERS.forEach(function(c){Cy(g,m.wood2,1.8,1.4,24,x+c[0]*15,0,z+c[1]*13,8)});W(g,m.rattan,38,30,34,x,24,z)}
+  else if(k==='modern_luxury'){B(g,m.dark,38,42,34,x,10,z);B(g,m.metal,40,2,36,x,52,z);[-1,1].forEach(function(s){Cy(g,m.metal,1.2,.9,10,x+s*16,0,z+13,8)})}
+  else{B(g,m.wood,38,34,34,x,20,z)}
+  var top=k==='modern_clean'?52:54;
+  Cy(g,m.dark,4.5,4.5,2,x,top,z,14);Cy(g,m.steel,1,1,18,x,top+2,z,6);Cy(g,m.lampshade,5,8,13,x,top+16,z,14);
+}
 function bed(g,m,w,d,n){
   legs(g,m.wood2,w,d,7,6,2.4,1.8,0);
   W(g,m.wood,w+4,20,d+4,0,7,0);                                   /* מסגרת */
@@ -801,7 +850,8 @@ function bed(g,m,w,d,n){
   for(var i=0;i<n;i++){var x=n===2?(i?1:-1)*(w/4):0;
     var p=R(g,m.white,pw,13,40,x,47,-d/2+27,6);p.rotation.x=.3;
     var q=R(g,m.accent,pw*.62,11,28,x,49,-d/2+50,5);q.rotation.x=.45}
-  R(g,m.accent,w+10,105,9,0,0,-d/2-4.5,4);                          /* גב מרופד */
+  headboard(g,m,w,d);
+  if(m.sk!=='base'){var nx=w/2+24;nightstand(g,m,nx,-d/2+17);if(n===2)nightstand(g,m,-nx,-d/2+17)}
 }
 function buildFurn(f){
   var def=CAT[f.t],w=f.w||def.w,d=f.d||def.d,g=new T.Group();

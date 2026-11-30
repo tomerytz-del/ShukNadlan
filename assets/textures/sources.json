@@ -48,14 +48,6 @@
   ],
   "cm": 170
  },
- "stone": {
-  "asset": "large_grey_tiles",
-  "name": "Large Grey Tiles",
-  "authors": [
-   "Rob Tuytel"
-  ],
-  "cm": 300
- },
  "plaster": {
   "asset": "plaster_grey_04",
   "name": "Plaster Grey 04 (ניגודיות מופחתת, גווני אפור)",

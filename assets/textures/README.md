@@ -11,7 +11,6 @@
 | `marble` | Marble 01 (`marble_01`) | Rob Tuytel | 150 |
 | `concrete` | Concrete Floor 02 (`concrete_floor_02`) | Rob Tuytel | 200 |
 | `deck` | Wood Floor (`wood_floor`) | Dimitrios Savva | 170 |
-| `stone` | Large Grey Tiles (`large_grey_tiles`) | Rob Tuytel | 300 |
 | `plaster` | Plaster Grey 04 (ניגודיות מופחתת, גווני אפור) (`plaster_grey_04`) | Rob Tuytel | 150 |
 | `quartz` | Marble 01 (גווני אפור, למשטח עבודה) (`marble_01`) | Rob Tuytel | 150 |
 
@@ -20,3 +19,5 @@
 **הוספת חומר או החלפה:** מורידים 1K (Diffuse, `nor_gl`, Rough) מ-Poly Haven, ממירים ל-1024 JPG (צבע ו-normal באיכות 80, roughness באפור 75), שומרים כ-`<חלל>_diff/nor/rough.jpg`, ומעדכנים `PHOTO_CM` ב-`plan3d.js` (רוחב התמונה בס"מ מהעמוד של הנכס). `nor_gl` ולא `nor_dx`.
 
 `window.PLAN3D_NO_PHOTO = true` מכבה את הטקסטורות הצילומיות (חוזרים לפרוצדורליות). `window.PLAN3D_TEX = {slot_kind: url}` מחליף כתובות, למשל קובץ HTML עצמאי.
+
+אבן (`stone` בסגנון הים תיכוני) משתמשת באותו חומר כמו האריח: `large_grey_tiles` נפסל (סדקים וטחב ירוק).
