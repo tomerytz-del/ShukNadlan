@@ -22,6 +22,7 @@ from ..models import Finding
 _SCRIPT_SRC = re.compile(r"<script\b[^>]*\bsrc\s*=", re.I)
 _IMG = re.compile(r"<img\b[^>]*>", re.I)
 _LAZY = re.compile(r"loading\s*=\s*[\"']lazy[\"']", re.I)
+_SRC = re.compile(r"(?<![-\w])src\s*=\s*[\"']([^\"']+)[\"']", re.I)
 
 
 def run(ctx) -> Iterator[Finding]:
@@ -115,6 +116,28 @@ def _pages_loading(ctx) -> dict[str, int]:
     return counts
 
 
+# איפה האתר יכול להצהיר על תמונה: דפי השורש, הקוד ב-`assets/`, ופונקציות
+# ה-edge שממלאות HTML או שולחות קישור.
+_IMAGE_REF_GLOBS = (
+    "*.html", "*.webmanifest", "assets/**/*.js", "assets/**/*.css",
+    "netlify/**/*.ts", "netlify/**/*.mjs", "supabase/functions/**/*.ts",
+)
+
+
+def _image_refs(ctx) -> str:
+    """כל הטקסט שבו האתר יכול להזכיר שם של תמונה, כמחרוזת אחת.
+
+    ‏**תמונה שאף דף אינו מצהיר עליה אינה "כבדה" - איש אינו מוריד אותה.**
+    ‏30.11.2026: ‏22 מתוך 23 ממצאי `heavy_image` היו קריאייטיבים של קמפיינים
+    ב-`assets/ads/` (‏560 עד 680KB כל אחד), שמועלים למטא ואינם מוזכרים
+    בשום דף, קובץ JS או פונקציה. ההצעה "להמיר ל-WebP" הייתה שוברת אותם
+    (מטא מקבלת PNG ו-JPEG), והממצאים לא היו יכולים להיסגר.
+    """
+    texts = (_read(path) for pattern in _IMAGE_REF_GLOBS
+             for path in ctx.root.glob(pattern))
+    return "\n".join(t for t in texts if t)
+
+
 def _assets(ctx) -> Iterator[Finding]:
     """קבצי assets ותמונות כבדות."""
     t = ctx.settings.thresholds
@@ -122,6 +145,7 @@ def _assets(ctx) -> Iterator[Finding]:
     if not assets.is_dir():
         return
     loaded_by = _pages_loading(ctx)
+    image_refs = _image_refs(ctx)
     for path in sorted(assets.rglob("*")):
         if not path.is_file():
             continue
@@ -130,6 +154,15 @@ def _assets(ctx) -> Iterator[Finding]:
         suffix = path.suffix.lower()
         if suffix in (".png", ".jpg", ".jpeg", ".webp"):
             if kb < t.image_kb_warn:
+                continue
+            # הנתיב המלא ולא שם הקובץ לבדו: ‏`1.png` או `hero.png` היו
+            # נמצאים במקרה בתוך 14MB של קוד. ותמונה בתת-תיקייה נשארת
+            # גם כשרק התיקייה שלה מוזכרת - כתובת שנבנית בזמן ריצה
+            # (‏`'assets/covers/' + slug + '.webp'`) אינה נושאת את שם הקובץ.
+            rel = path.relative_to(ctx.root).as_posix()
+            folder = rel.rsplit("/", 1)[0] + "/"
+            if rel not in image_refs and (
+                    folder == "assets/" or folder not in image_refs):
                 continue
             yield Finding(
                 area="frontend", code="heavy_image", severity="low",
@@ -177,17 +210,25 @@ def _lazy_images(ctx) -> Iterator[Finding]:
         if text is None:
             continue
         ctx.count()
-        imgs = _IMG.findall(text)
-        if len(imgs) < 12:
-            continue
-        eager = [i for i in imgs if not _LAZY.search(i)]
-        if len(eager) < 8:
+        # ‏**סופרים הורדות, לא תגיות.** ‏12 תגיות של אותו לוגו הן הורדה אחת,
+        # ותגית בלי `src` (תמונה שה-JS ממלא אחר כך) אינה מורידה כלום. ב-
+        # ‏`crm.html` זה היה "17 מתוך 22 בלי lazy": ‏12 עותקים של לוגו SVG,
+        # שלוש תגיות ריקות ואווטאר של 40 פיקסלים - שתי הורדות בפועל.
+        imgs, eager = set(), set()
+        for tag in _IMG.findall(text):
+            src = _SRC.search(tag)
+            if not src:
+                continue
+            imgs.add(src.group(1))
+            if not _LAZY.search(tag):
+                eager.add(src.group(1))
+        if len(imgs) < 12 or len(eager) < 8:
             continue
         yield Finding(
             area="frontend", code="eager_images", severity="low",
             subject=path.name,
             title="תמונות בלי טעינה עצלה: %s" % path.name,
-            detail="%d מתוך %d תגיות img ללא loading=\"lazy\"."
+            detail="%d מתוך %d תמונות שונות ללא loading=\"lazy\"."
                    % (len(eager), len(imgs)),
             suggestion="התמונה הראשונה שנראית במסך צריכה להישאר eager (היא ה-LCP), "
                        "כל השאר lazy.",
