@@ -383,7 +383,7 @@ async function openHome(){
       box.textContent='טוענים את הנכסים...';
       var pr=await sb.from('properties').select('id,title,address').eq('agent_id',ids[0].data).eq('status','active').order('created_at',{ascending:false}).limit(100);
       if(pr.error||!pr.data){box.textContent='';return msg($('listMsg'),heText(pr.error||{}),true)}
-      box.innerHTML='<select aria-label="נכס לקישור"><option value="">ללא קישור</option>'+pr.data.map(function(x){return '<option value="'+esc(x.id)+'"'+(x.id===lb.dataset.cur?' selected':'')+'>'+esc((x.address||x.title||'נכס').slice(0,60))+'</option>'}).join('')+'</select> <button class="btn sm pri" type="button" data-linksave="'+esc(lb.dataset.link)+'">שמירה</button>';
+      box.innerHTML='<select aria-label="נכס לקישור"><option value="">ללא קישור</option>'+pr.data.map(function(x){return '<option value="'+esc(x.id)+'"'+(x.id===lb.dataset.cur?' selected':'')+'>'+esc((x.address||x.title||'נכס').slice(0,60))+'</option>'}).join('')+'</select> <button class="btn sm pri" type="button" data-linksave="'+esc(lb.dataset.link)+'">שמירה</button>'+(pr.data.length>=100?' <small>מוצגים 100 הנכסים האחרונים.</small>':'');
       return;
     }
     var sv=e.target.closest('[data-linksave]');
@@ -392,6 +392,8 @@ async function openHome(){
       var r=await sb.rpc('plan_model_link_property',{p_model_id:sv.dataset.linksave,p_property_id:sel.value||null});
       if(r.error||!r.data||!r.data.success){sv.disabled=false;return msg($('listMsg'),r.data&&r.data.error==='not_your_property'?'הנכס אינו שייך לחשבון הזה.':heText(r.error||r.data||{}),true)}
       msg($('listMsg'),sel.value?'הסיור קושר לנכס. אחרי פרסום הסיור הוא יופיע בדף הנכס.':'הקישור הוסר.');
+      var ob=document.querySelector('[data-link="'+sv.dataset.linksave+'"]');
+      if(ob){ob.dataset.cur=sel.value;ob.textContent=sel.value?'מקושר לנכס':'קישור לנכס'}   /* אחרת הפתיחה הבאה נפתחת על הערך הישן, ושמירה מסירה את הקישור */
       sv.parentNode.innerHTML='';
     }
   });

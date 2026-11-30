@@ -45,6 +45,8 @@ const ICON = {
   arrowUp: S('<path d="M12 20V4M6 10l6-6 6 6"/>'),
   utensils:S('<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10"/><path d="M17 3c-1.5 1.5-2 3-2 5s.7 3 2 3v10"/>'),
   star:    S('<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/>'),
+  // תוכנית דירה שנפתחת לסיור תלת-ממדי (הדגם של הנכס). ‎cube‎ נשאר לסיור החיצוני, ו-‎pano‎ ל-360
+  plan3d:  S('<path d="M3 6.5 12 3l9 3.5v11L12 21l-9-3.5Z"/><path d="M12 3v18M3 6.5l9 4 9-4M8 12.5v4M16 12.5v4"/>'),
   cube:    S('<path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="M3 8l9 5 9-5M12 13v8"/><path d="M7.5 5.5 16.5 10.7"/>'),
   play:    S('<circle cx="12" cy="12" r="9.5"/><path d="M10 8.5v7l6-3.5Z"/>'),
   // כדור ולא קובייה: ‎cube‎ שייך לסיור החיצוני, וזה סיור שמסתובבים בתוכו
@@ -1871,10 +1873,10 @@ function mountTour3d(tour){
     btn.setAttribute('aria-label', 'סיירו בנכס בתלת-ממד - סיור אינטראקטיבי בין החדרים');
     btn.innerHTML = `
       <span class="vj-text">
-        <span class="vj-title">${ICON.cube} ${vjKeepTail('סיירו בנכס בתלת-ממד', '')}</span>
+        <span class="vj-title">${ICON.plan3d} ${vjKeepTail('סיירו בנכס בתלת-ממד', '')}</span>
         <span class="vj-sub">${vjKeepTail('סיור אינטראקטיבי בין החדרים', '', 2)}</span>
       </span>
-      <span class="vj-thumbs vj-curtain vj-tour3d-thumb" aria-hidden="true">${ICON.cube}</span>`;
+      <span class="vj-thumbs vj-curtain vj-tour3d-thumb" aria-hidden="true">${ICON.plan3d}</span>`;
     btn.addEventListener('click', ()=>{
       section.scrollIntoView({ behavior:'smooth', block:'start' });
       startTour3d(tour);

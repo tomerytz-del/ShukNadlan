@@ -276,13 +276,13 @@ Deno.serve(async (req: Request) => {
   let projectId = typeof body.project_id === "string" && body.project_id ? body.project_id : null;
 
   // ---- קומה נוספת לנכס קיים: נבדקת לפני החיוב. הקומה היא דגם נפרד, באותו מחיר, ושייכת לאותו סיור ----
-  let floorBase: { id: string; tourId: string; floorNo: number } | null = null;
+  let floorBase: { id: string; tourId: string; floorNo: number; propertyId: string | null } | null = null;
   const floorOf = typeof body.floor_of === "string" ? body.floor_of : "";
   const floorLabel = typeof body.floor_label === "string"
     ? body.floor_label.replace(/[<>\u0000-\u001f]/g, "").replace(/[\u2014\u2013\u2015]/g, "-").trim().slice(0, 40) : "";
   if (floorOf) {
     const { data: base, error: baseErr } = await supabase.from("plan_models")
-      .select("id, owner_kind, agent_id, developer_id, project_id, status, tour_id").eq("id", floorOf).maybeSingle();
+      .select("id, owner_kind, agent_id, developer_id, project_id, status, tour_id, property_id").eq("id", floorOf).maybeSingle();
     if (baseErr) return json({ error: "db_error" }, 500);
     if (!base) return json({ error: "not_found" }, 404);
     if (base.owner_kind !== kind || ownerId !== (base.agent_id ?? base.developer_id)) return json({ error: "forbidden" }, 403);
@@ -293,7 +293,7 @@ Deno.serve(async (req: Request) => {
     if (sibErr) return json({ error: "db_error" }, 500);
     const next = Math.max(0, ...(sibs ?? []).map((x) => Number(x.floor_no) || 0)) + 1;
     if (next > MAX_FLOOR) return json({ error: "too_many_floors", detail: `אפשר עד ${MAX_FLOOR + 1} קומות בנכס אחד.` }, 400);
-    floorBase = { id: base.id as string, tourId, floorNo: next };
+    floorBase = { id: base.id as string, tourId, floorNo: next, propertyId: (base.property_id as string | null) ?? null };
     if (kind === "developer") projectId = (base.project_id as string | null) ?? projectId;
   }
 
@@ -317,7 +317,7 @@ Deno.serve(async (req: Request) => {
       const [{ error: t0 }, { error: t1 }] = await Promise.all([
         supabase.from("plan_models").update({ tour_id: floorBase.tourId }).eq("id", floorBase.id).is("tour_id", null),
         supabase.from("plan_models").update({
-          tour_id: floorBase.tourId, floor_no: floorBase.floorNo, floor_label: floorLabel || null,
+          tour_id: floorBase.tourId, floor_no: floorBase.floorNo, floor_label: floorLabel || null, property_id: floorBase.propertyId,
         }).eq("id", charged.modelId),
       ]);
       if (t0 || t1) throw new Error(`floor link: ${t0?.message ?? t1?.message}`);
