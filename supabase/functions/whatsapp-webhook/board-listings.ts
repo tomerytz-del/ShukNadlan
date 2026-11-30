@@ -315,8 +315,9 @@ export function boardButtonLabelForUrl(url: string): string | null {
 }
 
 /**
- * מאפיין חובה שהמלאי לא יכול לאמת (ממ״ד, מעלית, חניה) חוסם את הלוחות.
- * ויתור מפורש על כולם אינו חובה יותר. בלי מאפיין - מצרפים.
+ * חיפוש עם מאפיין מפורש (features) לא מצרף לוחות: אין בהם מאפיינים לסנן.
+ * **דרישת חובה בכרטיס לקוח/ה אינה חוסמת** (29.11.2026): הלוחות נבדקים לפי
+ * עיר, סוג, חדרים ומחיר, והמאפיין נאמר כ"יש לוודא במודעה" (boardVerifyFields).
  */
 /**
  * אפס אחרי חיפוש אמיתי הוא none רק אם בעיר יש מלאי. עיר בלי מלאי,
@@ -375,9 +376,22 @@ export function shouldAttachBoardListings(input: {
   required?: readonly unknown[] | null;
   waived?: readonly unknown[] | null;
 }): boolean {
-  if (texts(input.features).length) return false;
-  const waived = new Set(texts(input.waived));
-  return !texts(input.required).some((feature) => !waived.has(feature));
+  return !texts(input.features).length;
+}
+
+/**
+ * דרישות החובה של הלקוח/ה שמודעת לוח אינה יכולה לאמת. הלוחות כן מוצגים, והסוכן/ת
+ * מתבקש/ת לבדוק אותן במודעה. names בעברית (ממ״ד, מעלית). ריק - אין שדה.
+ */
+export function boardVerifyFields(names: readonly string[]): Record<string, unknown> {
+  const list = names.map((n) => String(n || "").trim()).filter(Boolean);
+  if (!list.length) return {};
+  const say = `בהתאמות יד 2 ומדלן יש לוודא במודעה את הדרישות: ${list.join(", ")}.`;
+  return {
+    board_verify_say: say,
+    board_verify_note: "מודעות הלוחות לא נבדקו מול הדרישות האלה, כי במודעה אין נתון עליהן. " +
+      "כתבי את board_verify_say כמו שהוא, פעם אחת, אחרי רשימת הלוחות. אל תאמרי שהן מתאימות לדרישות.",
+  };
 }
 
 function clipChars(value: string, max: number): string {

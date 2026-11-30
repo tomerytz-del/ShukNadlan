@@ -24699,6 +24699,9 @@ function boardMatchesHtml(r){
   return head
     + `<div class="lead-meta">מודעות ציבוריות, לא נכסים שלך או של המשרד. ${total === items.length
         ? `${total} מודעות מתאימות.` : `מוצגות ${items.length} מתוך ${total} מודעות מתאימות.`}${tie}</div>`
+    + (Array.isArray(r.features_ignored) && r.features_ignored.length
+        ? `<div class="lead-meta">בהתאמות יד 2 ומדלן יש לוודא במודעה את הדרישות: ${esc(r.features_ignored.map(featureLabel).join(', '))}.</div>`
+        : '')
     + items.map(boardMatchRow).join('');
 }
 /* ---------- פוסטים בפייסבוק (ביקוש פתוח) במגירת ההתאמות ----------

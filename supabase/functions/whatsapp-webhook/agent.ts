@@ -101,6 +101,7 @@ import {
   boardRankNote,
   boardSearchStatus,
   boardStatusFields,
+  boardVerifyFields,
   boardToolFields,
   fetchBoardListings,
   presentBoardListings,
@@ -1444,10 +1445,11 @@ const TOOLS: Anthropic.Tool[] = [
       "אין בהן טלפון ואין לפנות לבעלים. board_status none: " +
       "כותבים את board_say בתוך התשובה. skipped_feature (מאפיין חובה): כותבים את " +
       "board_say ולא אומרים שאין מודעות. unavailable: לא מזכירים את הלוחות. " +
+      "מאפיין חובה של הלקוח/ה אינו חוסם את הלוחות: board_verify_say, פעם אחת. " +
       "מאפייני החובה של הלקוח/ה " +
       "(ממ״ד, מעלית, חניה...) הם סינון קשיח על הנכסים: נכס בלי אחד מהם לא חוזר. " +
       "אם אין התאמות מלאות, חוזר without_required - כמה נכסים יש בלי כל מאפיין - " +
-      "כדי לשאול את הסוכן/ת. במצב הזה אין board_listings. " +
+      "כדי לשאול את הסוכן/ת. board_listings נבדקים בכל זאת, בלי המאפיין, עם board_verify_say. " +
       "בראש התשובה needs: סיכום הדרישות השמורות, כולל שם השכונה.",
     input_schema: {
       type: "object",
@@ -3935,7 +3937,21 @@ async function clientBoardRanked(
   required: string[],
   waive: string[],
 ): Promise<Record<string, unknown>> {
-  if (!shouldAttachBoardListings({ required, waived: waive })) return boardStatusFields("skipped_feature");
+  // דרישת חובה אינה חוסמת את הלוחות: הן נבדקות לפי עיר, סוג, חדרים ומחיר,
+  // והסוכן/ת מתבקש/ת לוודא את הדרישות במודעה (board_verify_say).
+  const res = await clientBoardRankedCore(ctx, client, clientId, required, waive);
+  return res.board_status === "matches" || Array.isArray(res.demand_posts)
+    ? { ...res, ...boardVerifyFields(featureNames(required)) }
+    : res;
+}
+
+async function clientBoardRankedCore(
+  ctx: ToolContext,
+  client: Record<string, unknown>,
+  clientId: string,
+  required: string[],
+  waive: string[],
+): Promise<Record<string, unknown>> {
   const legacy = async () =>
     boardSection(ctx, await clientBoardScope(ctx, client), "client_matches", {
       dealType: client.deal_type,
@@ -4083,7 +4099,7 @@ async function toolSearchProperties(ctx: ToolContext, input: Record<string, unkn
           "אין אף נכס עם כל המאפיינים שנדרשו. **אל תציג/י נכסים.** אמור/אמרי זאת, ושאל/י " +
           "בשאלה אחת אם להציג גם נכסים בלי המאפיין, לפי by_feature. אחרי \"כן\" - " +
           "search_properties שוב בלי המאפיינים שאושרו, וליד כל נכס כתוב/כתבי מה חסר בו. " +
-          "כתבי גם את board_say: הלוחות לא נבדקו.",
+          "הלוחות נבדקים בכל זאת, לפי board_verify_note.",
       };
     }
   }
@@ -10869,7 +10885,8 @@ const SYSTEM_STATIC: string = (() => {
       "board_status none: כתבי את board_say כמו שהוא בתוך התשובה, בלי הודעה נוספת. " +
       "skipped_feature: כתבי את board_say, ואל תאמרי שאין מודעות בלוחות. " +
       "unavailable: אל תזכירי את יד 2 ואת מדלן. " +
-      "מאפיין חובה או without_required: אין board_listings, ואל תציגי נכסים בלי המאפיין עד אישור.",
+      "מאפיין חובה או without_required: נכסים בלי המאפיין לא מוצגים עד אישור, אבל board_listings כן, " +
+      "עם board_verify_say (יש לוודא את הדרישה במודעה).",
     "- **דרישה מפורשת היא חובה.** \"עם ממ״ד\", \"חייב מעלית\", \"עם חניה\" = features ב-search_properties " +
       "(mamad, elevator, parking...), ולעולם לא נכס בלי המאפיין כאילו הוא מתאים. אם חזר without_required - " +
       "אין נכס עם הכול: אמור/אמרי זאת ושאל/י אם להציג גם בלי המאפיין, לפי by_feature. בלי אישור לא מציגים.",

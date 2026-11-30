@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SUPPLY = ROOT / "supabase/migrations/20271120110000_cma_board_supply.sql"
 MIG = ROOT / "supabase/migrations/20271120130000_client_board_matches.sql"
+IGNORE = ROOT / "supabase/migrations/20271210110000_board_matches_ignore_required_features.sql"
 DB = os.environ.get("CLIENT_BOARD_DB", "client_board_matches_test")
 CITY = "11111111-1111-1111-1111-111111111111"
 HOOD = "22222222-2222-2222-2222-222222222222"
@@ -44,7 +45,7 @@ create table public.properties (
 create table public.listing_inventory (
   id uuid primary key default gen_random_uuid(), source text not null, city text not null, city_id uuid,
   deal_type text, property_type text, rooms numeric, price numeric, size_sqm numeric, floor int,
-  neighborhood text, url text, first_seen_at timestamptz not null default now(),
+  neighborhood text, url text, no_broker boolean, first_seen_at timestamptz not null default now(),
   last_seen_at timestamptz not null default now(), removed_at timestamptz
 );
 create table public.listing_inventory_price_history (
@@ -124,6 +125,7 @@ def main():
     psql(kind[:kind.rindex("-- ----")])
     for _ in range(2):  # אידמפוטנטית
         psql(MIG.read_text(encoding="utf-8"))
+        psql(IGNORE.read_text(encoding="utf-8"))
 
     expect(psql("""
       select string_agg(coalesce(public.board_listing_site_type(t), '-'), '|' order by ord)
@@ -211,7 +213,7 @@ def main():
     statuses = as_agent(A1, "select concat_ws('|', " + ", ".join(
         f"coalesce({board('c0000000-0000-0000-0000-00000000000' + n)} ->> 'status', 'null')"
         for n in "6789a") + ")")
-    expect(statuses, "skipped_feature|no_city|unavailable|none|null", "סטטוסים")
+    expect(statuses, "ok|no_city|unavailable|none|null", "סטטוסים")
 
     # העטיפה של גבריאלה: אותה תשובה כמו של הדפדפן, והוויתור של הסוכן/ת פותח
     # כרטיס עם מאפיין חובה. ויתור על מאפיין אחר אינו פותח.
@@ -226,7 +228,13 @@ def main():
         {bot}('{A1}', 'c0000000-0000-0000-0000-000000000006', 5, array['elevator']) ->> 'status',
         {bot}('{A1}', 'c0000000-0000-0000-0000-000000000006', 5, array['mamad']) ->> 'status',
         coalesce({bot}('{A2}', 'c0000000-0000-0000-0000-000000000006', 5, array['mamad']) ->> 'status', 'null'))
-    """), "skipped_feature|skipped_feature|ok|null", "ויתור על מאפיין חובה")
+    """), "ok|ok|ok|null", "דרישת חובה אינה חוסמת את הלוחות (20271210110000)")
+    expect(psql(f"""
+      select concat_ws('|',
+        {bot}('{A1}', 'c0000000-0000-0000-0000-000000000006', 5, '{{}}') -> 'features_ignored',
+        {bot}('{A1}', 'c0000000-0000-0000-0000-000000000006', 5, array['mamad']) -> 'features_ignored',
+        ({bot}('{A1}', 'c0000000-0000-0000-0000-000000000006', 5, '{{}}') ->> 'total'))
+    """), '["mamad"]|[]|6', "מה שנוותר עליו נאמר, ומה שוויתרו עליו במפורש לא")
     expect(psql(f"""
       select has_function_privilege('authenticated', '{bot}(uuid,uuid,int,text[])', 'execute')::text
           || '|' || has_function_privilege('anon', '{bot}(uuid,uuid,int,text[])', 'execute')::text
