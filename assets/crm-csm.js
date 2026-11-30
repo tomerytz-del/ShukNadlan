@@ -229,6 +229,9 @@ const CSM_STAFF_TABS = ['today', 'mentor', 'insights', 'agenda', 'notifications'
 
 function csmRender(){
   const ctx = csmCtx();
+  // "שיחה חדשה" שנלחצה לפני שהיומן נטען (csmDialWanted) תקפה רק לביקור הזה ביומן: מעבר ללשונית אחרת מבטל אותה,
+  // אחרת לוח החיוג היה נפתח מעצמו בכניסה הבאה
+  if (csmTab !== 'calls') csmDialWanted = false;
   CSM_STAFF_TABS.forEach(t => document.querySelectorAll(`.csm-tabs [data-csm-tab="${t}"]`).forEach(b => { b.hidden = !ctx.isStaff; }));
   const staffTab = document.querySelector('[data-csm-tab="staff"]');
   if (staffTab) staffTab.hidden = !ctx.isAdmin;
