@@ -258,9 +258,21 @@ function csmRender(){
   else host.innerHTML = csmLibraryHtml();
 }
 
+/* הפעולה הראשית של כל מסך יושבת בכותרת שלו (csm.html), באותו מקום ובאותו גודל. ב-CRM אין כותרת מסך,
+   ושם הכפתור נשאר בתוך התוכן (csmHasPageHead) */
+function csmHasPageHead(){ return !!document.getElementById('csmPageAction'); }
+function csmPageActionHtml(tab){
+  if (tab === 'agenda') return '<button type="button" class="btn btn-gold" data-csm-ev-new="">+ פגישה חדשה</button>';
+  if (tab === 'prospects') return '<button type="button" class="btn btn-gold" data-csm-prospect-new>+ ליד חדש</button>';
+  if (tab === 'calls' && csmCtx().isStaff) return `<button type="button" class="btn btn-gold" data-csm-call-new>${CSM_PHONE_SVG} שיחה חדשה</button>`;
+  return '';
+}
+
 function csmPaintPageHead(){
   const title = document.getElementById('csmPageTitle');
   if (!title) return;
+  const act = document.getElementById('csmPageAction');
+  if (act) act.innerHTML = csmPageActionHtml(csmTab);
   // ב"היום" הברכה והתאריך הם הכותרת
   title.closest('.csm-page-head').hidden = csmTab === 'today';
   const cur = document.querySelector(`.csm-tabs [data-csm-tab="${csmTab}"]`);
@@ -418,7 +430,7 @@ function csmPipelineHtml(){
   const cols = CSM_STAGES.map(st => {
     const list = sorted(rows.filter(r => r.stage === st.key));
     return `
-      <section class="csm-col${st.key === 'at_risk' ? ' is-risk' : ''}" aria-label="${escapeHtml(st.label)}">
+      <section class="csm-col${st.key === 'at_risk' ? ' is-risk' : ''}${list.length ? '' : ' is-empty'}" aria-label="${escapeHtml(st.label)}">
         <h4>${escapeHtml(st.label)} <span class="csm-count">${list.length}</span></h4>
         ${list.map(csmCardHtml).join('') || '<div class="csm-col-empty">אין כאן אף אחד/ת</div>'}
       </section>`;
@@ -553,11 +565,10 @@ const csmMentor = { q:'', a:'', err:'', busy:false, remaining:null };
 function csmMentorHtml(){
   const st = csmMentor;
   return `<div class="csm-mentor">
-    <p class="acc-sub">מנטור ההטמעה רואה את כל התיק - השלבים, המשרדים, מי בסיכון ובקשות הפיתוח - ועונה מתוך השיטה של שוק נדל״ן. אפשר לשאול גם את גבריאלה בוואטסאפ ("שאלה למנטור: ...").</p>
     <div class="csm-mentor-sugg">${CSM_MENTOR_Q.map(q => `<button type="button" class="csm-chip" data-csm-mq="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}</div>
     <form class="csm-mentor-form" id="csmMentorForm">
       <label for="csmMentorQ" class="sr-only">השאלה למנטור</label>
-      <textarea id="csmMentorQ" rows="2" maxlength="300" placeholder="מה תרצי לשאול?">${escapeHtml(st.busy ? st.q : '')}</textarea>
+      <textarea id="csmMentorQ" rows="4" maxlength="300" placeholder="מה תרצי לשאול?">${escapeHtml(st.busy ? st.q : '')}</textarea>
       <button type="submit" class="btn btn-gold"${st.busy ? ' disabled' : ''}>${st.busy ? 'המנטור חושב…' : 'שאלה'}</button>
     </form>
     ${st.q && !st.busy ? `<div class="csm-mentor-q">${escapeHtml(st.q)}</div>` : ''}
@@ -861,7 +872,8 @@ function csmCallToolsHtml(){
 
 /* שיחה חדשה מתוך היומן: אותו חיוג חופשי של הלידים. לאשת צוות בלבד - בפיקוח אין קו */
 function csmCallDialHtml(){
-  return `<details class="csm-upload"><summary class="btn btn-gold">${CSM_PHONE_SVG} שיחה חדשה</summary>
+  // ב-csm.html הכפתור "שיחה חדשה" בכותרת המסך פותח את הלוח הזה ([data-csm-call-new]), וה-summary שלו מוסתר
+  return `<details class="csm-upload" id="csmDialPanel"><summary class="${csmHasPageHead() ? 'sr-only' : 'btn btn-gold'}">${CSM_PHONE_SVG} שיחה חדשה</summary>
     <div class="csm-form">${csmFreeDialHtml()}</div></details>`;
 }
 
@@ -1858,7 +1870,7 @@ function csmAgendaHtml(toIso){
       <button type="button" class="btn btn-ghost" data-csm-ag-move="0">היום</button>
       <button type="button" class="btn btn-ghost" data-csm-ag-move="7" aria-label="שבוע הבא">←</button>
       <span class="csm-hint">${escapeHtml(csmIlDayLabel(csmAgendaFrom))} ועד שבועיים</span>
-      <button type="button" class="btn btn-gold" data-csm-ev-new="">+ פגישה חדשה</button>
+      ${csmHasPageHead() ? '' : '<button type="button" class="btn btn-gold" data-csm-ev-new="">+ פגישה חדשה</button>'}
     </div>
     ${csmAgendaEdit ? csmAgendaFormHtml() : ''}
     ${list || '<div class="empty-state">אין פגישות בטווח הזה.</div>'}
@@ -2232,7 +2244,7 @@ function csmProspectsHtml(){
       <h3>חיוג מוקלט למספר שלא במערכת</h3>
       ${csmFreeDialHtml()}</section>` : '';
   return `${dialer}
-    <div class="csm-card-actions"><button type="button" class="btn btn-gold" data-csm-prospect-new>+ ליד חדש</button></div>
+    ${csmHasPageHead() ? '' : '<div class="csm-card-actions"><button type="button" class="btn btn-gold" data-csm-prospect-new>+ ליד חדש</button></div>'}
     ${csmProspEdit === 'new' ? csmProspectFormHtml(null) : editing ? csmProspectFormHtml(editing) : ''}
     ${chips}
     ${rows.map(csmProspectCardHtml).join('') || '<div class="empty-state">אין לידים להצגה. "+ ליד חדש" מוסיף ראשון.</div>'}`;
@@ -2597,6 +2609,11 @@ function csmSetTab(tab){
           c.returned_at = on ? new Date().toISOString() : null;
           csmRenderCalls();
         });
+      return;
+    }
+    if (e.target.closest('[data-csm-call-new]')){
+      const panel = document.getElementById('csmDialPanel');
+      if (panel){ panel.open = !panel.open; if (panel.open){ const ph = document.getElementById('csmDialPhone'); if (ph) ph.focus(); } }
       return;
     }
     const rs = e.target.closest('[data-csm-retry-set]');

@@ -116,7 +116,11 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   main.csm-main{max-width:1440px;margin:0 auto;padding:0}
   .csm-shell{display:grid;grid-template-columns:var(--nav-w) minmax(0,1fr);min-height:calc(100vh - var(--top-h) - env(safe-area-inset-top, 0px))}
   .csm-content{padding:22px 26px 40px;min-width:0}
-  .csm-page-head{margin:0 0 16px}
+  /* הכותרת והפעולה הראשית של המסך (csmPaintPageHead): תמיד באותו מקום ובאותו גודל - בצד השני של הכותרת */
+  .csm-page-head{margin:0 0 16px;display:flex;align-items:flex-start;justify-content:space-between;gap:10px 16px;flex-wrap:wrap}
+  .csm-page-titles{flex:1 1 260px;min-width:0}
+  .csm-page-action:empty{display:none}
+  .csm-page-action .btn{min-height:44px}
   .csm-page-head h2{font-size:1.45rem;font-weight:800;margin:0;letter-spacing:-.01em}
   .csm-page-head p{margin:2px 0 0}
 
@@ -231,7 +235,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <button type="button" role="tab" data-csm-tab="prospects" data-label="לידים" data-sub="סוכנים ומשרדים שעוד לא במערכת: הוספה ידנית, הערות וחיוג מוקלט, גם למספר שלא רשום." aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0"/><path d="M19 8v6M16 11h6"/></svg><span class="csm-nav-lbl">לידים</span></button>
           <button type="button" role="tab" data-csm-tab="calls" data-label="יומן השיחות" data-sub="כל שיחה נכנסת ויוצאת, גם מה שלא נענה - עם ההקלטה, התמלול, הסיכום וההערות." aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="csm-nav-lbl">שיחות</span></button>
           <button type="button" role="tab" data-csm-tab="insights" data-label="תובנות" data-sub="מה חוזר בשיחות: התנגדויות, שאלות וחלופות לפי סוג, ותשובות ושיפורי תסריט מהמנטור." aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V11M10 20V4M16 20v-6M22 20H2"/></svg><span class="csm-nav-lbl">תובנות</span></button>
-          <button type="button" role="tab" data-csm-tab="mentor" data-label="המנטור" data-sub="מנטור ההטמעה רואה את כל התיק ועונה מתוך השיטה של שוק נדל״ן." aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0-3.5 10.9V17h7v-3.1A6 6 0 0 0 12 3z"/><path d="M9.5 20.5h5"/></svg><span class="csm-nav-lbl">המנטור</span></button>
+          <button type="button" role="tab" data-csm-tab="mentor" data-label="המנטור" data-sub="מנטור ההטמעה רואה את כל התיק - השלבים, המשרדים, מי בסיכון ובקשות הפיתוח - ועונה מתוך השיטה של שוק נדל״ן. אפשר לשאול גם את גבריאלה בוואטסאפ (&quot;שאלה למנטור: ...&quot;)." aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0-3.5 10.9V17h7v-3.1A6 6 0 0 0 12 3z"/><path d="M9.5 20.5h5"/></svg><span class="csm-nav-lbl">המנטור</span></button>
           <button type="button" role="tab" data-csm-tab="offices" data-label="משרדים" data-sub="המשרדים בתיק, המנהלים והסוכנים בכל אחד." aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 7h2M14 7h2M8 11h2M14 11h2M8 15h2M14 15h2"/></svg><span class="csm-nav-lbl">משרדים</span></button>
         </div>
         <div class="csm-nav-h" aria-hidden="true">ידע ושיפור</div>
@@ -248,7 +252,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       </div>
     </nav>
     <div class="csm-content">
-      <div class="csm-page-head"><h2 id="csmPageTitle">היום</h2><p class="acc-sub" id="csmPageSub"></p></div>
+      <div class="csm-page-head"><div class="csm-page-titles"><h2 id="csmPageTitle">היום</h2><p class="acc-sub" id="csmPageSub"></p></div><div class="csm-page-action" id="csmPageAction"></div></div>
       <div id="csmBody"><div class="empty-state">טוען…</div></div>
     </div>
   </section>
