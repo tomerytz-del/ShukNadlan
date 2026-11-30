@@ -42,12 +42,12 @@ async function pdfOpen(file){
 /* קווי הקירות מה-PDF, באותם פיקסלים של התמונה ששולחים. ייצוא AutoCAD שומר את הקווים בקואורדינטות המקור, ולכן
    הקירות מדויקים עד הסנטימטר (docs/plan-3d-tour.md, "קירות מ-PDF וקטורי"). רק קווים ישרים אופקיים ואנכיים, לפי עובי עט;
    הבחירה איזה עט הוא הקירות נעשית בשרת (plan-vector.ts, שם גם אותן מגבלות של 6 עטים ו-2000 קווים). כל כשל כאן הוא "בלי וקטור": התמונה לבדה נקראת כמו תמיד.
-   מעקב אחרי save/restore/transform ו-form xobject, כי ה-transform של כל קו קובע את מקומו ואת עוביו */
+   מעקב אחרי save/restore/transform, עובי קו (גם מ-ExtGState), קו מקווקו (מדלגים עליו: ציר או מידה, לא קיר) ו-form xobject, כי ה-transform של כל קו קובע את מקומו ואת עוביו */
 function pdfVector(lib,ol,v){
   var O=lib.OPS,F=ol.fnArray,A=ol.argsArray;
   var STROKE={};[O.stroke,O.closeStroke,O.fillStroke,O.eoFillStroke,O.closeFillStroke,O.closeEOFillStroke].forEach(function(o){if(o!==undefined)STROKE[o]=1});
   var mul=function(m,n){return [m[0]*n[0]+m[2]*n[1],m[1]*n[0]+m[3]*n[1],m[0]*n[2]+m[2]*n[3],m[1]*n[2]+m[3]*n[3],m[0]*n[4]+m[2]*n[5]+m[4],m[1]*n[4]+m[3]*n[5]+m[5]]};
-  var ctm=v.transform.slice(),lw=1,stack=[],pens={},MINLEN=4;
+  var ctm=v.transform.slice(),lw=1,dash=false,stack=[],pens={},MINLEN=4;
   function seg(m,x1,y1,x2,y2,w){
     var X1=m[0]*x1+m[2]*y1+m[4],Y1=m[1]*x1+m[3]*y1+m[5],X2=m[0]*x2+m[2]*y2+m[4],Y2=m[1]*x2+m[3]*y2+m[5];
     var key=Math.round(w*10)/10,p=pens[key]||(pens[key]={lw:key,h:[],v:[]});
@@ -56,11 +56,13 @@ function pdfVector(lib,ol,v){
   }
   for(var i=0;i<F.length;i++){
     var f=F[i],a=A[i];
-    if(f===O.save||f===O.paintFormXObjectBegin){stack.push([ctm,lw]);if(f===O.paintFormXObjectBegin&&a&&a[0])ctm=mul(ctm,a[0])}
-    else if(f===O.restore||f===O.paintFormXObjectEnd){var t=stack.pop();if(t){ctm=t[0];lw=t[1]}}
+    if(f===O.save||f===O.paintFormXObjectBegin){stack.push([ctm,lw,dash]);if(f===O.paintFormXObjectBegin&&a&&a[0])ctm=mul(ctm,a[0])}
+    else if(f===O.restore||f===O.paintFormXObjectEnd){var t=stack.pop();if(t){ctm=t[0];lw=t[1];dash=t[2]}}
     else if(f===O.transform)ctm=mul(ctm,a);
     else if(f===O.setLineWidth)lw=a[0];
-    else if(f===O.constructPath&&STROKE[a[0]]){
+    else if(f===O.setDash)dash=!!(a[0]&&a[0].length);
+    else if(f===O.setGState)a[0].forEach(function(g){if(g[0]==='LW')lw=g[1];else if(g[0]==='D')dash=!!(g[1]&&g[1][0]&&g[1][0].length)});
+    else if(f===O.constructPath&&STROKE[a[0]]&&!dash){
       var d=a[1]&&a[1][0];if(!d)continue;
       var w=lw*Math.sqrt(Math.abs(ctm[0]*ctm[3]-ctm[1]*ctm[2])),m=ctm,cx=0,cy=0,sx=0,sy=0;
       for(var k=0;k<d.length;){

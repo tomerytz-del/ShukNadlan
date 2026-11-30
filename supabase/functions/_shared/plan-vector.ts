@@ -122,10 +122,13 @@ export function snapLine(coord: number, lo: number, hi: number, walls: VWall[], 
   return best;
 }
 
-/** קצה של קיר: למרכז הקיר הניצב הקרוב */
-export function snapEnd(v: number, perp: VWall[], tol: number): number | null {
+/** קצה של קיר: למרכז הקיר הניצב הקרוב, ורק קיר שחוצה את קו הקיר עצמו (line): קיר ניצב במקום אחר אינו סוגר אותו */
+export function snapEnd(v: number, line: number, perp: VWall[], tol: number): number | null {
   let best: number | null = null;
-  for (const w of perp) if (near(w.c, v, tol) && (best === null || Math.abs(w.c - v) < Math.abs(best - v))) best = w.c;
+  for (const w of perp) {
+    if (!near(w.c, v, tol) || line < w.a - tol || line > w.b + tol) continue;
+    if (best === null || Math.abs(w.c - v) < Math.abs(best - v)) best = w.c;
+  }
   return best;
 }
 
@@ -162,7 +165,7 @@ export function snapToVector(vw: VectorWalls, scale: number, minSide: number, wa
     const c = snapLine(line, w.a, w.b, horiz ? vw.wh : vw.wv, tol);
     if (c !== null) { snapped++; if (horiz) w.h = Math.round(c); else w.v = Math.round(c); }
     const perp = horiz ? vw.wv : vw.wh;
-    const na = snapEnd(w.a, perp, tolEnd) ?? w.a, nb = snapEnd(w.b, perp, tolEnd) ?? w.b;
+    const na = snapEnd(w.a, line, perp, tolEnd) ?? w.a, nb = snapEnd(w.b, line, perp, tolEnd) ?? w.b;
     if (nb - na >= minSide) { w.a = Math.round(na); w.b = Math.round(nb); }
     if (w.o) {
       const o = w.o.map((x): Opening => [x[0], Math.max(x[1], w.a), Math.min(x[2], w.b)]).filter((x) => x[2] - x[1] >= Math.max(4, minSide / 2));

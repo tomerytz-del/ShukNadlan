@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   autoFurnish, buildModel, imageSize, isPlanModel, mirrorModel, mirrorSettings, parseHints, parsePlanReading, PlanReadError,
 } from "../supabase/functions/_shared/plan-model.ts";
-import { parsePlanVector, vectorWalls, type PlanVector } from "../supabase/functions/_shared/plan-vector.ts";
+import { parsePlanVector, snapEnd, vectorWalls, type PlanVector } from "../supabase/functions/_shared/plan-vector.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -516,6 +516,13 @@ test("buildModel עם וקטור: מידה חריגה אחת אינה פוסלת
   const { settings } = buildModel(raw, VW, VW, null, vecOf(gridPen(13)));
   assert.equal(settings.vector?.scale_from_rooms, true);
   assert.ok(Math.abs(settings.scale - 1.049) < 0.003, `scale ${settings.scale}`);
+});
+
+test("snapEnd: רק קיר ניצב שחוצה את קו הקיר סוגר אותו", () => {
+  const perp = [{ c: 490, t: 12, a: 400, b: 600 }, { c: 505, t: 12, a: 80, b: 120 }];
+  assert.equal(snapEnd(500, 100, perp, 22), 505, "הקיר ב-x=490 קיים רק ב-y=400..600");
+  assert.equal(snapEnd(500, 500, perp, 22), 490);
+  assert.equal(snapEnd(500, 300, perp, 22), null);
 });
 
 console.log(`✓ ${passed} בדיקות של plan-model עברו`);

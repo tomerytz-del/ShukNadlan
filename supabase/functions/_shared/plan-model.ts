@@ -549,6 +549,14 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
     if (!vw) vecInfo = { used: false };
     else {
       const snap = snapToVector(vw, s0, minSide, walls, rooms, solids);
+      // התוויות והמנורות נבנו ממלבני החדרים שלפני ההצמדה: בונים מחדש, כמו אחרי שחזור קירות
+      labels.length = 0;
+      lamps.length = 0;
+      for (const r of rooms) {
+        const q = r.r[0], cx = Math.round((q[0] + q[2]) / 2), cy = Math.round((q[1] + q[3]) / 2);
+        labels.push([r.name, cx, cy]);
+        if (!r.nc) lamps.push([cx, cy]);
+      }
       // קנה מידה מצלעות חדרים: מידה כתובה שמתאימה לצלע של חדר (בטווח 12%) נותנת ס"מ לפיקסל מדויק, כי הצלע כבר על פני הקירות.
       // מתקבל רק בטווח 10% מהקנה מידה שנקרא (אחרת הקריאה נשארת)
       const rv: number[] = [];
