@@ -203,8 +203,8 @@ window.shukArmTrackers = function () {
   .auth-or{display:flex;align-items:center;gap:12px;margin:18px 0 14px;font-size:.8rem;color:var(--ink-soft)}
   .auth-or::before,.auth-or::after{content:"";flex:1;height:1px;background:#E3E6EA}
   #loginBtn{padding:14px 20px;font-size:1rem}
-  #loginScreen #loginError{min-height:0}
-  #loginScreen #loginError:not(:empty){min-height:1.2em}
+  #loginScreen #loginError, #loginScreen #recoverError{min-height:0}
+  #loginScreen #loginError:not(:empty), #loginScreen #recoverError:not(:empty){min-height:1.2em}
   .auth-split{display:flex;align-items:center;gap:12px;margin:28px 0 16px;font-size:.84rem;font-weight:800;color:var(--ink-soft)}
   .auth-split::before,.auth-split::after{content:"";flex:1;height:1px;background:#E3E6EA}
   .auth-join{position:relative;overflow:hidden;border-radius:20px;padding:22px 18px 18px;text-align:center;color:#fff;
@@ -318,6 +318,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
            מיד אחרי יצירת חשבון. בלעדיו מי שמייל האישור לא הגיע אליו/ה (ספאם,
            מכסת השליחה של Supabase) נשאר/ה מול שגיאה בלי שום דרך קדימה. -->
       <button type="button" class="btn btn-ghost btn-block" id="resendConfirmBtn" style="display:none;margin-top:8px">שליחה חוזרת של מייל האישור</button>
+      <!-- שחזור סיסמה: שולח קישור למייל (resetPasswordForEmail). מי שנכנס/ת עם Google אין לו/ה סיסמה. -->
+      <button type="button" class="btn btn-ghost btn-block" id="forgotPasswordBtn" style="margin-top:8px">שכחתי סיסמה</button>
     </form>
     <!-- ---------- יצירת חשבון למוזמן/ת ----------
          מוצג רק כשיש אסימון הזמנה, וזו הייתה חור ממש בתהליך: מכתב ההזמנה
@@ -477,6 +479,19 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     </div>
     <a class="btn btn-gold btn-block" href="/" style="justify-content:center">חזרה לדף הבית</a>
     <button type="button" class="btn btn-ghost btn-block" id="closedLogoutBtn" style="margin-top:12px">יציאה</button>
+  </div>
+
+  <!-- סיסמה חדשה אחרי קישור איפוס מהמייל. מוצג רק כש-passwordRecovery דלוק (assets/crm.js). -->
+  <div class="card login-card" id="recoverCardMain" style="display:none">
+    <div class="auth-eyebrow">איפוס סיסמה</div>
+    <h1>קביעת סיסמה חדשה</h1>
+    <p class="sub">בחרו סיסמה של 8 תווים לפחות. אחרי השמירה נכנסים למערכת.</p>
+    <form id="recoverForm">
+      <div class="field"><label for="recoverPassword">סיסמה חדשה</label><input type="password" id="recoverPassword" required minlength="8" autocomplete="new-password"></div>
+      <div class="field"><label for="recoverPassword2">אימות הסיסמה</label><input type="password" id="recoverPassword2" required minlength="8" autocomplete="new-password"></div>
+      <button type="submit" class="btn btn-gold btn-block" id="recoverBtn">שמירת סיסמה והמשך</button>
+      <div id="recoverError"></div>
+    </form>
   </div>
 
   <div class="card login-card" id="createAgencyScreen" style="display:none">
@@ -1071,7 +1086,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     html.pf-sheet-open .pf-footer{position:static;flex:none;margin-top:0;border-radius:0;
       padding-bottom:calc(12px + var(--sa-bottom,0px))}
   }
-  #loginError{color:var(--brick);font-size:.82rem;margin-top:10px;text-align:center;min-height:1.2em}
+  #loginError, #recoverError{color:var(--brick);font-size:.82rem;margin-top:10px;text-align:center;min-height:1.2em}
 
   /* ---------- Dashboard ---------- */
   #dashboard{display:none}

@@ -3,6 +3,9 @@ const SUPABASE_ANON_KEY = 'sb_publishable_oq0dgmwKy83K7sDO3hoDMA_VpSnR5Fx';
 const CLAIM_FUNCTION_URL = SUPABASE_URL + '/functions/v1/lead-claim';
 const DEV_SWITCH_FUNCTION_URL = SUPABASE_URL + '/functions/v1/dev-switch-mode';
 const GEOCODE_FUNCTION_URL = SUPABASE_URL + '/functions/v1/geocode-address';
+/* ‏קישור איפוס סיסמה מהמייל נוחת כאן עם #...type=recovery. נקרא לפני שהלקוח צורך את הכתובת.
+   כל עוד הדגל דלוק אין ניתוב לדשבורד: מי שלחץ/ה על הקישור מקבל/ת קודם מסך "סיסמה חדשה". */
+let passwordRecovery = /[#&]type=recovery\b/.test(window.location.hash);
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 /* ‏כותרות הקריאה ל-Edge Function בשם המשתמש/ת המחובר/ת. ‏function ולא const:
@@ -722,6 +725,7 @@ function confirmPurchase({ title, lines = [], price = 0, ackText, confirmLabel, 
 const SCREEN_CARDS = {
   boot:         'bootCard',
   login:        'loginCardMain',
+  recover:      'recoverCardMain',
   identify:     'identifyScreen',
   claimPending: 'claimPendingScreen',
   appealPending:'appealPendingScreen',
@@ -1011,7 +1015,7 @@ function bootMessage(){
    ומרגע שסיים היא חייבת לרדת מהכתובת — אחרת האסימון נשאר בהיסטוריית הדפדפן,
    ורענון או "חזור" מנסים לעבד שוב תשובה שכבר נוצלה ומחזירים את המשתמש/ת
    למסך הכניסה. הקריאה לפונקציה נעשית רק אחרי שה-session בידינו. */
-const AUTH_HASH_KEYS  = ['access_token','refresh_token','provider_token','provider_refresh_token','expires_in','expires_at','token_type','error','error_code','error_description'];
+const AUTH_HASH_KEYS  = ['access_token','refresh_token','provider_token','provider_refresh_token','expires_in','expires_at','token_type','type','error','error_code','error_description'];
 // ‏invite ו-tier נכללים בניקוי מאותה סיבה כמו האסימונים: שניהם נקראים פעם אחת
 // ל-sessionStorage (למטה), ומרגע שנוצלו אין סיבה שיישארו בהיסטוריה ובשיתוף.
 const AUTH_QUERY_KEYS = ['code','state','error','error_code','error_description','invite','tier','new_agency'];
@@ -1247,6 +1251,62 @@ document.getElementById('resendConfirmBtn').addEventListener('click', async ()=>
     loginHelp();
   } finally{
     btn.disabled = false; btn.textContent = 'שליחה חוזרת של מייל האישור';
+  }
+});
+
+/* ---------- שכחתי סיסמה ----------
+   ‏resetPasswordForEmail שולח קישור למייל. ‏redirectTo הוא origin+pathname בלבד, כמו ב-Google,
+   כדי שיתאים לרשימת הכתובות המותרות ב-Supabase Auth. אותה תשובה בכל מקרה: לא מגלים אם הכתובת
+   רשומה. מי שנכנס/ת עם Google אין לו/ה סיסמה, ולכן זה כתוב כאן ולא רק למעלה. */
+document.getElementById('forgotPasswordBtn').addEventListener('click', async ()=>{
+  const email = document.getElementById('email').value.trim();
+  const btn = document.getElementById('forgotPasswordBtn');
+  const errEl = document.getElementById('loginError');
+  errEl.style.color = '';
+  if (!email){ errEl.textContent = 'כתבו את כתובת האימייל בשדה למעלה ולחצו שוב.'; return; }
+  btn.disabled = true;
+  try{
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
+    if (error){ errEl.textContent = authErrorText(error, 'השליחה נכשלה: '); loginHelp(); return; }
+    errEl.style.color = 'var(--ink)';
+    errEl.textContent = 'אם הכתובת רשומה, שלחנו אליה קישור לקביעת סיסמה חדשה (בדקו גם בספאם). מי שנכנס/ת עם Google אינו/ה צריך/ה סיסמה: אפשר פשוט ללחוץ על "התחברות עם Google".';
+  } catch(err){
+    console.error('password reset failed', err);
+    errEl.textContent = 'אין חיבור לשרת. כדאי לבדוק את החיבור לאינטרנט ולנסות שוב.';
+    loginHelp();
+  } finally{
+    btn.disabled = false;
+  }
+});
+
+/* מסך "סיסמה חדשה": מוצג כשהקישור מהמייל נפתח (PASSWORD_RECOVERY או type=recovery בכתובת). */
+function showRecoverCard(){
+  document.getElementById('recoverError').textContent = '';
+  showScreen('recover');
+}
+document.getElementById('recoverForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const pw = document.getElementById('recoverPassword').value;
+  const pw2 = document.getElementById('recoverPassword2').value;
+  const errEl = document.getElementById('recoverError');
+  const btn = document.getElementById('recoverBtn');
+  errEl.style.color = '';
+  if (pw.length < 8){ errEl.textContent = 'הסיסמה חייבת להכיל 8 תווים לפחות.'; return; }
+  if (pw !== pw2){ errEl.textContent = 'שתי הסיסמאות אינן זהות.'; return; }
+  btn.disabled = true; btn.textContent = 'שומר…';
+  try{
+    const { error } = await sb.auth.updateUser({ password: pw });
+    if (error){ errEl.textContent = 'לא הצלחנו לשמור: ' + heErr(error); return; }
+    passwordRecovery = false;
+    cleanAuthParamsFromUrl();
+    const { data: { session } } = await sb.auth.getSession();
+    if (session) await routeAfterAuth(session, { force:true });
+    else showLoginCard('הסיסמה נשמרה. אפשר להיכנס.');
+  } catch(err){
+    console.error('password update failed', err);
+    errEl.textContent = 'אין חיבור לשרת. כדאי לנסות שוב.';
+  } finally{
+    btn.disabled = false; btn.textContent = 'שמירת סיסמה והמשך';
   }
 });
 
@@ -2235,6 +2295,7 @@ let routedUserId = null;
 function routeAfterAuth(session, { force = false } = {}){
   const userId = session?.user?.id;
   if (!userId) return Promise.resolve();
+  if (passwordRecovery) return Promise.resolve(); // קודם סיסמה חדשה (recoverForm)
   if (authRouting) return authRouting;
   if (!force && routedUserId === userId) return Promise.resolve();
   authRouting = (async ()=>{
@@ -34742,8 +34803,14 @@ sb.auth.onAuthStateChange((event, session)=>{
     setTimeout(()=> showLoginCard(), 0);
     return;
   }
+  if (event === 'PASSWORD_RECOVERY'){
+    passwordRecovery = true;
+    setTimeout(()=> showRecoverCard(), 0);
+    return;
+  }
   if (event !== 'INITIAL_SESSION' && event !== 'SIGNED_IN') return;
   setTimeout(()=>{
+    if (passwordRecovery){ if (session) showRecoverCard(); else if (event === 'INITIAL_SESSION') showLoginCard('קישור איפוס הסיסמה פג תוקף. אפשר לבקש קישור חדש ב"שכחתי סיסמה".'); return; }
     if (session) routeAfterAuthWhenVisible(session);
     else if (event === 'INITIAL_SESSION') showLoginCard();
   }, 0);
@@ -37673,6 +37740,11 @@ if (window.ExitGuard){
   } catch(err){
     console.error(err);
     showLoginCard('לא הצלחנו לבדוק את מצב ההתחברות. נסו לרענן את הדף.');
+    return;
+  }
+  if (passwordRecovery){
+    if (session) showRecoverCard();
+    else { passwordRecovery = false; showLoginCard('קישור איפוס הסיסמה פג תוקף. אפשר לבקש קישור חדש ב"שכחתי סיסמה".'); }
     return;
   }
   if (session) await routeAfterAuth(session);
