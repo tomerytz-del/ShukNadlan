@@ -92,7 +92,7 @@ function startFp(){
   /* נקודת פתיחה שנקבעה ידנית (settings.start: x ו-y בפיקסלים של התוכנית, yaw במעלות כמו הצפון): גוברת על החיפוש.
      בלי זה הפתיחה היא ניצב לקיר הדלת, וזה לא תמיד מה שרוצים להראות ראשון (למשל המטבח) */
   var st=SETTINGS.start;
-  if(st&&isFinite(+st.x)&&isFinite(+st.y)&&isFinite(+st.yaw))return {x:+st.x*s,z:+st.y*s,yaw:+st.yaw*Math.PI/180,pitch:-0.04};
+  if(st&&isFinite(+st.x)&&isFinite(+st.y)&&isFinite(+st.yaw))return {x:+st.x*s,z:+st.y*s,yaw:+st.yaw*Math.PI/180,pitch:isFinite(+st.pitch)?+st.pitch*Math.PI/180:-0.04};
   /* קודם כול: תווית "כניסה" והדלת הקרובה אליה. התווית יושבת בצד של הדירה, ולכן היא גם אומרת לאיזה צד מסתכלים */
   /* האחרונה: תווית דלת הכניסה נכתבת אחרי תווית של חדר ששמו "כניסה". דלת בקיר חיצוני קודמת לדלת פנימית קרובה יותר */
   var labs=MODEL.labels.filter(function(l){return /כניסה/.test(l[0])}),lab=labs[labs.length-1];
@@ -299,6 +299,9 @@ function buildMats(){
   MATS.rail=new T.MeshStandardMaterial({color:lin(0xaed0e0),roughness:.05,metalness:.1,envMapIntensity:1.2,transparent:true,opacity:.14,depthWrite:false,side:T.DoubleSide,clippingPlanes:[cutPlane]});
   MATS.glass=new T.MeshStandardMaterial({color:lin(0x9fc4d8),roughness:.03,metalness:.1,envMapIntensity:1.4,transparent:true,opacity:.22,depthWrite:false,side:T.DoubleSide,clippingPlanes:[cutPlane]});
   MATS.frame=new T.MeshStandardMaterial({color:lin(st.flat?0xc9c6bf:0x30343a),roughness:.45,metalness:.3,clippingPlanes:[cutPlane]});
+  var A=!st.flat&&ARCH[S.style]||null;
+  if(A){MATS.frame=new T.MeshStandardMaterial({color:lin(A.frameC),roughness:A.frameMetal?.3:.5,metalness:A.frameMetal?.85:.1,envMapIntensity:A.frameMetal?1.2:.4,clippingPlanes:[cutPlane]});
+    MATS.skirt=mk(A.skirtC,.55,{clippingPlanes:[cutPlane]})}else MATS.skirt=MATS.trim;
   MATS.ceil=(!st.flat&&photoMaterial('plaster',mixC(wc,'#ffffff',.55),1,{envMapIntensity:.2,normalScale:new T.Vector2(.3,.3)}))||mk(mixC(wc,'#ffffff',.55),1);
   MATS.fx={};Object.keys(st.f).forEach(function(k){MATS.fx[k]=mk(st.f[k],k==='top'?.3:k==='dark'?.4:k==='wood'?.6:.9)});
   MATS.fx.lampshade=mk('#fff3dc',.9,{emissive:lin('#ffe2a8'),emissiveIntensity:.35});
@@ -329,6 +332,7 @@ function buildMats(){
   MATS.fx.kcase=(!st.flat&&(S.style==='warm_scandi'||S.style==='modern_luxury'))?mk('#ffffff',.55,{map:woodTex(K[0])}):mk(K[0],.7);   /* עץ אמיתי בחזיתות הסגנונות החמים; השאר צבועים */
   MATS.fx.dome=mk(st.flat?F.wood:'#c8a97a',.85,{side:T.DoubleSide});MATS.fx.ward=mk(st.flat?F.case:mixC(wardC,'#ffffff',.55),.75);MATS.fx.ktop=(!st.flat&&photoMaterial('quartz',K[1],1,{envMapIntensity:.9}))||mk(K[1],.25);MATS.fx.ksplash=(!st.flat&&photoMaterial('quartz',K[2],1,{envMapIntensity:.7}))||mk(K[2],.35);
   MATS.fx.water=mk('#1b78b8',.08,{metalness:0,envMapIntensity:1.7,normalMap:waterNormal(),normalScale:new T.Vector2(.3,.3)});MATS.fx.waterShallow=mk('#58b8de',.1,{envMapIntensity:1.5,normalMap:waterNormal(),normalScale:new T.Vector2(.3,.3)});MATS.fx.coping=mk(st.flat?'#e6e3dc':'#d9d3c6',.7);
+  MATS.fx.spot=mk('#ffffff',.4,{emissive:lin('#ffffff'),emissiveIntensity:1.3});MATS.fx.beamW=mk('#f1eee6',.85);MATS.fx.cove=mk('#fff0c8',.5,{emissive:lin('#ffd98a'),emissiveIntensity:1.1});
   MATS.fx.steel=mk(st.flat?'#b9b6af':'#b4babf',.3,{metalness:.7,envMapIntensity:1});
   MATS.fx.hob=mk(st.flat?'#a8a59e':'#111315',.12,{metalness:.2,envMapIntensity:1});
 }
@@ -376,7 +380,7 @@ function photoMaterial(slot,hex,hue,extra){
       mix=function(a,b){return cl(lr+(a/b-lr)*hue)};
   var mat=new T.MeshStandardMaterial(Object.assign({map:c.map,normalMap:c.nor,roughnessMap:c.rough,roughness:1,metalness:0,
     color:new T.Color(mix(want.r,m.r),mix(want.g,m.g),mix(want.b,m.b))},extra||{}));
-  mat.userData.cm=PHOTO_CM[slot];return mat;
+  mat.userData.cm=PHOTO_CM[slot];mat.userData.rot=slot==='tile'||slot==='marble';return mat;
 }
 function photoMat(kind,spec){
   var slot=photoSlot(kind,spec.k);if(!slot)return null;
@@ -389,7 +393,7 @@ function boxUV(geo,w,h,d,cm){
   uv.needsUpdate=true;
 }
 /* חזרה של הטקסטורה לפי גודל החדר: סקאלת ה-UV של המשטח (בלי clone לטקסטורה) */
-function uvScale(geo,ru,rv){var uv=geo.attributes.uv;for(var i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*ru,uv.getY(i)*rv);uv.needsUpdate=true}
+function uvScale(geo,ru,rv,rot){var uv=geo.attributes.uv,c=Math.cos(rot||0),sn=Math.sin(rot||0);for(var i=0;i<uv.count;i++){var x=uv.getX(i)*ru,y=uv.getY(i)*rv;uv.setXY(i,x*c-y*sn,x*sn+y*c)}uv.needsUpdate=true}
 function floorMat(kind,w,d){
   var spec=S.mat.fl[kind];
   if(spec.k==='flat')return new T.MeshStandardMaterial({color:lin(spec.a),roughness:.9});
@@ -477,22 +481,25 @@ function addWall(g,w){
     if(!m&&y0===0&&!rail&&y1>30){var e=.9,W=46;
       if(horiz){aoStrip(floorGroup,a,line-th/2,b,line-th/2,0,-W);aoStrip(floorGroup,a,line+th/2,b,line+th/2,0,W)}
       else{aoStrip(floorGroup,line-th/2,a,line-th/2,b,-W,0);aoStrip(floorGroup,line+th/2,a,line+th/2,b,W,0)}
-      if(horiz)box(g,MATS.trim,a,b,0,8,line-th/2-e,line+th/2+e,false,false);else box(g,MATS.trim,line-th/2-e,line+th/2+e,0,8,a,b,false,false)}};
+      var sk=arch(),sh=sk?sk.skirtH:8,sm=MATS.skirt;
+      if(horiz)box(g,sm,a,b,0,sh,line-th/2-e,line+th/2+e,false,false);else box(g,sm,line-th/2-e,line+th/2+e,0,sh,a,b,false,false);
+      if(sk&&sk.brass){var e2=e+.3;if(horiz)box(g,MATS.fx.metal,a,b,sh,sh+1.2,line-th/2-e2,line+th/2+e2,false,false);else box(g,MATS.fx.metal,line-th/2-e2,line+th/2+e2,sh,sh+1.2,a,b,false,false)}}};
   var os=(w.o||[]).map(function(o){return [o[0],clamp(o[1]*s,lo,hi),clamp(o[2]*s,lo,hi)]}).sort(function(p,q){return p[1]-q[1]});
   var cur=lo;
   var glass=function(a,b,y0,y1,mull){
     var gm=MATS.glass;
     if(horiz)box(g,gm,a,b,y0,y1,line-1.5,line+1.5,false,false);else box(g,gm,line-1.5,line+1.5,y0,y1,a,b,false,false);
-    var fr=MATS.frame,fw=4;
+    var fr=MATS.frame,A=arch(),fw=A?A.frameW:4;
     P(a,b,y0,y0+fw,fr,false,false);P(a,b,y1-fw,y1,fr,false,false);
     if(horiz){box(g,fr,a,a+fw,y0,y1,line-th/2-.5,line+th/2+.5,false,false);box(g,fr,b-fw,b,y0,y1,line-th/2-.5,line+th/2+.5,false,false)}
     else{box(g,fr,line-th/2-.5,line+th/2+.5,y0,y1,a,a+fw,false,false);box(g,fr,line-th/2-.5,line+th/2+.5,y0,y1,b-fw,b,false,false)}
-    if(mull){var n=Math.max(1,Math.round((b-a)/110));for(var i=1;i<=n;i++){var c=a+(b-a)*i/(n+1);P(c-2,c+2,y0,y1,fr,false,false)}}
+    if(mull&&(!A||A.mull)){var n=Math.max(1,Math.round((b-a)/110));for(var i=1;i<=n;i++){var c=a+(b-a)*i/(n+1);P(c-2,c+2,y0,y1,fr,false,false)}}
+    if(A&&A.grid&&mull){var ym=y0+(y1-y0)*.68;P(a,b,ym-1.5,ym+1.5,fr,false,false)}   /* פס אופקי: חלון משובץ */
   };
   os.forEach(function(o){
     P(cur,o[1],0,hh,null,true);
     if(o[0]==='d'){P(o[1],o[2],S.doorH,hh,null,false);
-      var fr=MATS.frame;P(o[1]-0,o[1]+3,0,S.doorH,fr,false,false);P(o[2]-3,o[2],0,S.doorH,fr,false,false);P(o[1],o[2],S.doorH-3,S.doorH,fr,false,false)}
+      var fr=MATS.frame,A2=arch(),fd=A2?Math.max(3,A2.frameW-1):3;P(o[1]-0,o[1]+fd,0,S.doorH,fr,false,false);P(o[2]-fd,o[2],0,S.doorH,fr,false,false);P(o[1],o[2],S.doorH-fd,S.doorH,fr,false,false)}
     else if(o[0]==='w'){P(o[1],o[2],0,S.sill,null,true);P(o[1],o[2],S.sill+S.winH,hh,null,false);glass(o[1],o[2],S.sill,S.sill+S.winH,true)}
     else{var sh=Math.min(H-20,225);P(o[1],o[2],sh,hh,null,false);glass(o[1],o[2],0,sh,true)}
     cur=o[2];
@@ -501,6 +508,39 @@ function addWall(g,w){
   if(rail){P(lo,hi,108,112,MATS.frame,false,false)}
 }
 
+/* עיצוב אדריכלי לפי סגנון, לא רק צבע: פנל תחתון (גובה, חומר), מסגרות חלון (עובי, חלוקה), תקרה ופריסת ריצוף.
+   מודרני: פנל דק כהה, חלון גדול בלי חלוקה, ספוטים שקועים, אריחי ענק. ים תיכוני: פנל לבן גבוה, חלון מחולק לשבצים, קורות טיח, אריחים קטנים.
+   סקנדינבי: פנל עץ, קורות עץ גלויות, קרשים רחבים. יוקרתי: פנל כהה גבוה עם פס פליז, תקרת מדרגה עם תאורה סמויה, ריצוף באלכסון. בסיס (flat): ללא שינוי */
+var ARCH={
+  modern_clean:{skirtH:4,skirtC:'#2b2e33',frameW:3,frameC:'#23262a',mull:0,grid:0,ceil:'spots',floorK:1.6,rot:0},
+  mediterranean_white:{skirtH:12,skirtC:'#f3efe6',frameW:6,frameC:'#f3efe6',mull:1,grid:1,ceil:'beamsW',floorK:.7,rot:0},
+  warm_scandi:{skirtH:9,skirtC:'#c39f6c',frameW:5,frameC:'#a98450',mull:1,grid:0,ceil:'beamsWood',floorK:1.3,rot:0},
+  modern_luxury:{skirtH:16,skirtC:'#2a2420',frameW:4,frameC:'#b8924a',frameMetal:1,mull:1,grid:1,ceil:'tray',floorK:1,rot:.785,brass:1}
+};
+function arch(){return S.style&&ARCH[S.style]&&!STYLES[S.style].flat?ARCH[S.style]:null}
+/* תקרה: קורות, ספוטים או מדרגה, לפי הסגנון. q: מלבן החדר בפיקסלים */
+function ceilFeatures(g,q,H){
+  var A=arch();if(!A||!A.ceil)return;
+  var sc=S.scale,x1=q[0]*sc,x2=q[2]*sc,z1=q[1]*sc,z2=q[3]*sc,w=x2-x1,d=z2-z1,i,j,n;
+  if(A.ceil==='spots'){
+    var gx=Math.max(1,Math.floor(w/150)),gz=Math.max(1,Math.floor(d/150));
+    for(i=0;i<gx;i++)for(j=0;j<gz;j++){var sp=new T.Mesh(new T.CylinderGeometry(5,5,.6,14),MATS.fx.spot);sp.position.set(x1+w*(i+.5)/gx,H-.4,z1+d*(j+.5)/gz);g.add(sp)}
+  }else if(A.ceil==='beamsW'||A.ceil==='beamsWood'){
+    if(Math.min(w,d)<170)return;
+    var alongX=w<d,long=Math.max(w,d),bm=A.ceil==='beamsW'?MATS.fx.beamW:MATS.fx.wood2,bw=A.ceil==='beamsW'?15:10,bh=A.ceil==='beamsW'?17:15;
+    n=Math.max(2,Math.floor(long/110));
+    for(i=0;i<n;i++){var t=(i+.5)/n,b;
+      if(alongX){b=new T.Mesh(new T.BoxGeometry(w,bh,bw),bm);b.position.set(x1+w/2,H-bh/2,z1+d*t)}
+      else{b=new T.Mesh(new T.BoxGeometry(bw,bh,d),bm);b.position.set(x1+w*t,H-bh/2,z1+d/2)}
+      b.castShadow=true;b.receiveShadow=true;g.add(b)}
+  }else if(A.ceil==='tray'){
+    if(Math.min(w,d)<220)return;
+    var bd=24,hh=11,add=function(bw2,bd2,x,z){var b=new T.Mesh(new T.BoxGeometry(bw2,hh,bd2),MATS.ceil);b.position.set(x,H-hh/2,z);b.castShadow=true;b.receiveShadow=true;g.add(b)};
+    add(w,bd,x1+w/2,z1+bd/2);add(w,bd,x1+w/2,z2-bd/2);add(bd,d-2*bd,x1+bd/2,z1+d/2);add(bd,d-2*bd,x2-bd/2,z1+d/2);
+    var st2=function(bw2,bd2,x,z){var b=new T.Mesh(new T.BoxGeometry(bw2,1.2,bd2),MATS.fx.cove);b.position.set(x,H-hh-.3,z);g.add(b)};   /* תאורה סמויה בשפת המדרגה */
+    st2(w-2*bd,2,x1+w/2,z1+bd+1);st2(w-2*bd,2,x1+w/2,z2-bd-1);st2(2,d-2*bd,x1+bd+1,z1+d/2);st2(2,d-2*bd,x2-bd-1,z1+d/2)
+  }
+}
 /* ---- ריהוט ---- */
 function B(g,mat,w,h,d,x,y,z){var m=new T.Mesh(new T.BoxGeometry(w,h,d),mat);if(mat.userData.cm)boxUV(m.geometry,w,h,d,mat.userData.cm);m.position.set(x,y+h/2,z);m.castShadow=true;m.receiveShadow=true;g.add(m);return m}
 function Cy(g,mat,rt,rb,h,x,y,z,seg){var m=new T.Mesh(new T.CylinderGeometry(rt,rb,h,seg||16),mat);m.position.set(x,y+h/2,z);m.castShadow=true;m.receiveShadow=true;g.add(m);return m}
@@ -883,9 +923,9 @@ function rebuild(){
   floorGroup=new T.Group();ceilGroup=new T.Group();
   MODEL.rooms.forEach(function(r){r.r.forEach(function(q){
     var w=(q[2]-q[0])*s,d=(q[3]-q[1])*s;
-    var fm=floorMat(r.f,w,d),m=new T.Mesh(new T.PlaneGeometry(w,d),fm);if(fm.userData.cm)uvScale(m.geometry,w/fm.userData.cm,d/fm.userData.cm);m.rotation.x=-Math.PI/2;
+    var fm=floorMat(r.f,w,d),m=new T.Mesh(new T.PlaneGeometry(w,d),fm);if(fm.userData.cm){var fa=arch(),fk=fa?fa.floorK:1;uvScale(m.geometry,w/(fm.userData.cm*fk),d/(fm.userData.cm*fk),fa&&fm.userData.rot?fa.rot:0)}m.rotation.x=-Math.PI/2;
     m.position.set((q[0]+q[2])/2*s,.2,(q[1]+q[3])/2*s);m.receiveShadow=true;m.userData.room=r.id;floorGroup.add(m);floorMeshes.push(m);
-    if(!r.nc){var c=new T.Mesh(new T.PlaneGeometry(w,d),MATS.ceil);if(MATS.ceil.userData.cm)uvScale(c.geometry,w/MATS.ceil.userData.cm,d/MATS.ceil.userData.cm);c.rotation.x=Math.PI/2;c.position.set((q[0]+q[2])/2*s,H,(q[1]+q[3])/2*s);c.castShadow=true;c.receiveShadow=true;ceilGroup.add(c)}
+    if(!r.nc){var c=new T.Mesh(new T.PlaneGeometry(w,d),MATS.ceil);if(MATS.ceil.userData.cm)uvScale(c.geometry,w/MATS.ceil.userData.cm,d/MATS.ceil.userData.cm);c.rotation.x=Math.PI/2;c.position.set((q[0]+q[2])/2*s,H,(q[1]+q[3])/2*s);c.castShadow=true;c.receiveShadow=true;ceilGroup.add(c);ceilFeatures(ceilGroup,q,H)}
   })});
   world.add(floorGroup);world.add(ceilGroup);
   /* קירות וליבה */
