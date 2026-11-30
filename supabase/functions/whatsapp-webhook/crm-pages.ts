@@ -85,7 +85,7 @@ export function pageLink(siteBase: string, input: PageLinkInput): PageLink | nul
       break;
     case "team":
       path = "/crm?goto=accTeam";
-      say = "הוספת סוכן/ת למשרד נעשית בעמוד הצוות, ורק מנהל/ת המשרד יכול/ה:";
+      say = "ניהול הצוות (הזמנה, תיקון נייד, מחיקה) נעשה בעמוד הצוות, ורק מנהל/ת המשרד יכול/ה:";
       break;
     case "home":
       path = "/crm";

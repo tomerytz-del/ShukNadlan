@@ -153,6 +153,7 @@ import {
   styleContext,
 } from "./reply-style.ts";
 import { pageLink, pageLinkTopics } from "./crm-pages.ts";
+import { normalizeEmail, normalizeMobile, EMAIL_RE, teamInvite } from "../_shared/team-invite.ts";
 import {
   OFFICE_SHARE_BUTTON_GUIDANCE,
   OFFICE_SHARE_MISS_GUIDANCE,
@@ -2172,7 +2173,7 @@ const TOOLS: Anthropic.Tool[] = [
       "וב-reissue_agreement), property, client, showcase, " +
       "agenda, google_calendar (חיבור יומן Google - אי אפשר מכאן), leads, " +
       "notifications, marketing (פייסבוק או מודעה של נכס, לא של דף המשרד), import (יד2/אקסל), " +
-      "team (הוספת סוכן/ת למשרד, עמוד הצוות), home. " +
+      "team (עמוד הצוות: מחיקת סוכן/ת, תיקון נייד, או הזמנה למי שאינו/ה מנהל/ת), home. " +
       "אם יש מזהה - להעביר אותו. את השדה say מעתיקים לסוכן/ת כמו שהוא. " +
       "שיתוף דף המשרד בפייסבוק הוא office_page_link, לא topic marketing.",
     input_schema: {
@@ -2185,6 +2186,27 @@ const TOOLS: Anthropic.Tool[] = [
         lead_id: { type: "string" },
       },
       required: ["topic"],
+    },
+  },
+  {
+    name: "invite_team_member",
+    description:
+      "הזמנת סוכן/ת חדש/ה לצוות המשרד, **למנהל/ת המשרד בלבד**. נשלחת הזמנה במייל ובוואטסאפ, " +
+      "והכרטיס מתחבר רק כשהמוזמן/ת נכנס/ת בעצמו/ה. דרושים אימייל ונייד של המוזמן/ת (שם אופציונלי). " +
+      "**שתי קריאות:** קודם בלי confirmed, והכלי מחזיר מה יישלח ולמי - תציגי/ה לסוכן/ת ותשאל/י " +
+      "\"להזמין?\"; רק אחרי \"כן\" קוראים שוב עם confirmed=true. action=resend שולח שוב (ואפשר לתקן " +
+      "אימייל) לפי member_id מהתשובה. מחיקת סוכן/ת ותיקון נייד נעשים ב-CRM בלבד (page_link topic team).",
+    input_schema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["invite", "resend"] },
+        member_email: { type: "string" },
+        member_phone: { type: "string", description: "נייד ישראלי של המוזמן/ת" },
+        member_name: { type: "string" },
+        member_id: { type: "string", description: "ל-resend בלבד" },
+        confirmed: { type: "boolean", description: "true רק אחרי שהמנהל/ת אישר/ה במפורש" },
+      },
+      required: [],
     },
   },
   {
@@ -10542,6 +10564,66 @@ function toolPageLink(ctx: ToolContext, input: Record<string, unknown>) {
  * דף המשרד לפייסבוק. לא פרסום: כפתור לדף הציבורי, והסוכן/ת משתף/ת.
  * בלי משרד, בלי slug, או כשהדף לא באוויר (agency_is_live) - הסבר, בלי כתובת.
  */
+/** הזמנת סוכן/ת לצוות. מנהל/ת פעיל/ה בלבד לפי הכרטיס (השולח כבר אומת לפי הנייד), ואישור מפורש לפני שליחה. */
+async function toolInviteTeamMember(ctx: ToolContext, input: Record<string, unknown>) {
+  const { data: me } = await ctx.supabase.from("agency_members")
+    .select("id, agency_id, role, active, display_name").eq("id", ctx.agent.id).maybeSingle();
+  if (!me || !me.active || me.role !== "manager" || !me.agency_id) {
+    return {
+      ok: false, error: "managers_only",
+      guidance: "רק מנהל/ת המשרד יכול/ה להזמין סוכנים. אמרי זאת בקצרה, ואל תבקשי פרטים של המוזמן/ת.",
+    };
+  }
+  const action = input.action === "resend" ? "resend" : "invite";
+  const email = normalizeEmail(input.member_email);
+  const phone = normalizeMobile(input.member_phone);
+  const name = String(input.member_name || "").trim();
+  const memberId = String(input.member_id || "");
+
+  if (action === "invite") {
+    if (!email || !EMAIL_RE.test(email)) return { ok: false, error: "invalid_email", guidance: "חסר אימייל תקין של המוזמן/ת. שאלי רק על זה." };
+    if (phone === null) return { ok: false, error: "missing_phone", guidance: "חסר נייד של המוזמן/ת, ההזמנה יוצאת גם בוואטסאפ. שאלי רק על זה." };
+    if (phone === false) return { ok: false, error: "invalid_phone", guidance: "זה לא נייד ישראלי (05X). בקשי מספר נייד." };
+  } else if (!memberId) {
+    return { ok: false, error: "missing_member_id" };
+  }
+  if (input.confirmed !== true) {
+    return {
+      ok: true, needs_confirmation: true,
+      will_send: { action, email: email || null, phone: phone || null, name: name || null, member_id: memberId || null },
+      guidance: "הצגי בשורה אחת למי תישלח ההזמנה (אימייל ונייד) ושאלי \"להזמין?\". אל תקראי שוב לפני \"כן\".",
+    };
+  }
+  const { data: agency } = await ctx.supabase.from("agencies").select("name").eq("id", me.agency_id).maybeSingle();
+  try {
+    const out = await teamInvite(
+      ctx.supabase, { id: me.id, agency_id: me.agency_id },
+      { agencyName: agency?.name || "המשרד", inviterName: me.display_name || "מנהל/ת המשרד" },
+      { member_email: email, member_phone: input.member_phone, member_name: name, member_id: memberId },
+      action,
+    );
+    const b = out.body as Record<string, unknown>;
+    if (out.status >= 400) {
+      const errs: Record<string, string> = {
+        email_in_use: "האימייל הזה כבר רשום בכרטיס אחר, כנראה הזמנה קודמת. בדקי בעמוד הצוות.",
+        phone_in_use: "הנייד הזה כבר רשום אצל סוכן/ת אחר/ת.",
+        already_joined: "הסוכן/ת כבר הצטרף/ה.",
+      };
+      return { ok: false, error: String(b.error || "failed"), guidance: errs[String(b.error)] || "ההזמנה לא נשלחה. אמרי זאת ואל תנסי שוב ושוב." };
+    }
+    const sent = b.email_sent === true || b.wa_sent === true;
+    return {
+      ok: true, member_id: b.member_id ?? memberId, email_sent: b.email_sent === true, wa_sent: b.wa_sent === true,
+      guidance: sent
+        ? "ההזמנה נשלחה. אמרי באיזה ערוץ (מייל, וואטסאפ), ושהכרטיס יתחבר כשהוא/היא ייכנס/תיכנס. בלי הקישור."
+        : "הכרטיס נוצר אבל שני ערוצי המשלוח נכשלו. אמרי זאת, והציעי שליחה מחדש (action=resend) או שליחה ידנית מעמוד הצוות.",
+    };
+  } catch (e) {
+    console.error("invite_team_member failed", e instanceof Error ? e.message : e);
+    return { ok: false, error: "unhandled", guidance: "ההזמנה לא נשלחה בגלל תקלה. אמרי זאת בקצרה." };
+  }
+}
+
 async function toolOfficePageLink(ctx: ToolContext) {
   const agencyId = typeof ctx.agent.agency_id === "string" ? ctx.agent.agency_id.trim() : "";
   let slug: unknown = null;
@@ -10663,6 +10745,7 @@ async function runTool(
       case "update_profile": return await toolUpdateProfile(ctx, input);
       case "page_link": return toolPageLink(ctx, input);
       case "office_page_link": return await toolOfficePageLink(ctx);
+      case "invite_team_member": return await toolInviteTeamMember(ctx, input);
       default: return { ok: false, error: `כלי לא מוכר: ${name}` };
     }
   } catch (err) {
@@ -10729,9 +10812,10 @@ const SYSTEM_STATIC: string = (() => {
       "הסוכן/ת פותח/ת את הדף, לוחץ/ת שיתוף, ובוחר/ת פרופיל אישי, דף פייסבוק או קבוצה. " +
       "את לא מפרסמת. אם חזר button_sent - משפט אחד בלי כתובת ובלי טלפון, ואל תאמרי שפרסמת. " +
       "אם חזר say בלי כפתור - זה ההסבר, בלי לנחש דף. פרסום נכס = page_link עם topic marketing.",
-    "- **הוספת סוכן/ת למשרד** אין לך כלי: page_link עם topic team, ורק מנהל/ת המשרד יכול/ה להוסיף. " +
-      "אל תבקשי טלפון או פרטים של הסוכן/ת החדש/ה. " +
-      "**איפוס סיסמה** לא נעשה מהצ'אט: אין לך גישה לסיסמה. אל תמציאי מסך שחזור. " +
+    "- **הזמנת סוכן/ת למשרד** = invite_team_member (מנהל/ת בלבד; הכלי בודק). בקשי אימייל ונייד של המוזמן/ת, " +
+      "קראי בלי confirmed, הציגי למי תישלח ושאלי \"להזמין?\", ורק אחרי \"כן\" קראי עם confirmed=true. " +
+      "מי שאינו/ה מנהל/ת - page_link topic team. **מחיקת סוכן/ת ותיקון נייד רק ב-CRM:** page_link topic team, בלי למחוק מכאן.",
+    "- **איפוס סיסמה** לא נעשה מהצ'אט: אין לך גישה לסיסמה. אל תמציאי מסך שחזור. " +
       "הציעי כניסה עם Google (בלי סיסמה), ואם זה לא עוזר - פנייה לתמיכת הפלטפורמה.",
     "- **כשבאמת אין כלי** (חיבור יומן Google, כיבוי התראות): " +
       "page_link. אם חזר crm_button_sent - כתוב/י את say בלי כתובת, הכפתור נשלח אחרייך. " +

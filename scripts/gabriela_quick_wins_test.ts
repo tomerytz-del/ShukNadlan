@@ -82,7 +82,7 @@ check("הסכם נפתח על ההסכם עצמו", agr?.path === `/crm?goto=acc
 check("מזהה שאינו uuid נזרק", pageLink("https://shuknadlan.co.il", { topic: "property", property_id: "לא" })?.path === "/crm?goto=accProperties");
 check("יומן גוגל הוא היומן", pageLink("https://shuknadlan.co.il", { topic: "google_calendar" })?.path === "/crm?goto=accAgenda");
 const team = pageLink("https://shuknadlan.co.il", { topic: "team" });
-check("הוספת סוכן/ת למשרד פותחת את עמוד הצוות", team?.path === "/crm?goto=accTeam" && (team?.say.includes("מנהל/ת המשרד") ?? false));
+check("עמוד הצוות נפתח מהנושא team", team?.path === "/crm?goto=accTeam" && (team?.say.includes("מנהל/ת המשרד") ?? false));
 check("כפתור הצוות בעל תווית ייעודית", ctaLabel("/crm?goto=accTeam") === "👥 לצוות המשרד" && ctaLabel("/crm?goto=accTeamDashboard") !== "👥 לצוות המשרד");
 check("נושא לא מוכר", pageLink("https://shuknadlan.co.il", { topic: "nope" }) === null);
 check("בלי לומר היכנסו לדשבורד", !(agr?.say.includes("היכנסו לדשבורד")));
