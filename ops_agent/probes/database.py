@@ -292,10 +292,41 @@ def _queues(ctx) -> Iterator[Finding]:
 
 # ---------------------------------------------------------------- מנועים
 
+def _engine_fetched_ok(ctx, sources: str | None, fresh_hours: int) -> dict | None:
+    """האם המנוע קרא לאחרונה פיד אחד לפחות בהצלחה, לפי טבלת המקורות שלו.
+
+    מחזיר `None` כשאין דרך לדעת (אין טבלה, אין העמודות, השאילתה נכשלה) -
+    ואז הממצא מדווח כמו קודם. שתיקה על מנוע שבור גרועה מממצא מיותר.
+    """
+    if not sources or not ctx.db.has_table(sources):
+        return None
+    if not all(ctx.db.has_column(sources, c)
+               for c in ("active", "last_fetched_at", "last_status")):
+        return None
+    ctx.count()
+    try:
+        row = ctx.db.one(
+            """
+            select count(*) filter (
+                     where last_status = 'ok'
+                       and last_fetched_at > now() - make_interval(hours => %s)
+                   ) as fetched_ok,
+                   max(last_fetched_at) filter (where last_status = 'ok')
+                     as last_ok_fetch
+              from public.{sources}
+             where active
+            """.format(sources=sources),
+            (int(fresh_hours),),
+        )
+    except Exception:
+        return None
+    return row or None
+
+
 def _engines(ctx) -> Iterator[Finding]:
     """מנוע ששתק. שלוש סיבות אפשריות, וכולן נראות זהה מבחוץ."""
     t = ctx.settings.thresholds
-    for table, time_col, label, workflow, silence_hours in ENGINES:
+    for table, time_col, label, workflow, silence_hours, sources in ENGINES:
         if not ctx.db.has_table(table):
             continue
         ctx.count()
@@ -313,6 +344,35 @@ def _engines(ctx) -> Iterator[Finding]:
         silent = float(silent)
         if silent < (silence_hours or t.engine_silence_hours):
             continue
+
+        # ‏**שורה שלא נכנסה אינה מנוע שלא רץ.** המנוע רושם כל קריאת פיד
+        # בטבלת המקורות שלו; אם קרא לאחרונה בהצלחה, השקט הוא "לא היה מה
+        # לשמור" (סוף שבוע, חג), והוא מדווח רק כשהוא ארוך מכדי להיות זה.
+        fed = _engine_fetched_ok(ctx, sources, t.engine_fetch_fresh_hours)
+        fetched_ok = int((fed or {}).get("fetched_ok") or 0)
+        evidence = {"last_row": (row or {}).get("last_row"), "workflow": workflow}
+        if fetched_ok:
+            evidence["sources_fetched_ok"] = fetched_ok
+            evidence["last_ok_fetch"] = fed.get("last_ok_fetch")
+            if silent < t.engine_fed_silence_hours:
+                continue
+            yield Finding(
+                area="health", code="engine_silent", severity="medium",
+                subject=table,
+                title="מנוע ששתק: %s" % label,
+                detail="לא נכנסה שורה חדשה כבר %.0f שעות, אף שהמנוע רץ: %d "
+                       "מקורות נקראו בהצלחה ב-%d השעות האחרונות."
+                       % (silent, fetched_ok, t.engine_fetch_fresh_hours),
+                suggestion="הפידים נקראים ו-%s ירוק, ולכן זה אינו פיד שבור או "
+                           "סוד שפג. נשארו שתי סיבות: הסינון דוחה את כל מה "
+                           "שמגיע, או שהשמירה נכשלת. לפתוח את הלוג של ההרצה "
+                           "האחרונה ולראות כמה פריטים נקראו, כמה עברו סינון "
+                           "וכמה נשמרו." % workflow,
+                metric=silent, metric_unit="שעות",
+                evidence=evidence,
+            )
+            continue
+
         yield Finding(
             area="health", code="engine_silent", severity="medium",
             subject=table,
@@ -324,7 +384,7 @@ def _engines(ctx) -> Iterator[Finding]:
                        "והשלישית כ-workflow_silent; אם שתיהן שקטות, זו "
                        "הרביעית. להתחיל מלשונית Actions." % workflow,
             metric=silent, metric_unit="שעות",
-            evidence={"last_row": (row or {}).get("last_row"), "workflow": workflow},
+            evidence=evidence,
         )
 
 
