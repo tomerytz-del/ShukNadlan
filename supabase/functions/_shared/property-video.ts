@@ -616,10 +616,12 @@ export function imageSizeFromBytes(b: Uint8Array): { width: number; height: numb
         const u32 = (o: number) => le
           ? (b[t + o] | (b[t + o + 1] << 8) | (b[t + o + 2] << 16) | (b[t + o + 3] << 24)) >>> 0
           : ((b[t + o] << 24) | (b[t + o + 1] << 16) | (b[t + o + 2] << 8) | b[t + o + 3]) >>> 0;
+        // אורך נתוני ה-EXIF: אורך הקטע פחות שדה האורך (2) ו-"Exif\0\0" (6)
+        const exifLen = Math.min(len - 8, b.length - t);
         const ifd = u32(4);
-        if (ifd + 2 < len) {
+        if (ifd + 2 <= exifLen) {
           const n = u16(ifd);
-          for (let k = 0; k < n && ifd + 2 + k * 12 + 12 <= len; k++) {
+          for (let k = 0; k < n && ifd + 2 + k * 12 + 12 <= exifLen; k++) {
             const e = ifd + 2 + k * 12;
             if (u16(e) === 0x0112) { orientation = u16(e + 8); break; }
           }
