@@ -530,14 +530,13 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   /* ====== סיור תלת-ממדי ======
      מחליף את תיבת ההדמיות בנכס שיש לו סיור (assets/property.js, loadTour3d). הצופה ב-iframe ולא בדף עצמו: הוא
      ספריית 3D שלמה עם מסך משלה, ונטען רק בלחיצה (#tour3dStart), כדי שגולש שלא נכנס לא ישלם עליו. */
-  #tour3dSection{background:var(--paper-raised);border:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:12px}
-  #tour3dSection[hidden]{display:none}
+  #tour3dSection:not([hidden]){background:var(--paper-raised);border:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:12px}
   #tour3dSection h2{margin:0;font-size:1.05rem;color:var(--ink)}
   #tour3dSection .t3-sub{margin:4px 0 0;font-size:.85rem;color:var(--ink-soft);line-height:1.5}
   .t3-stage{position:relative;width:100%;height:clamp(360px,62vh,560px);background:#0f1a1e;overflow:hidden}
-  .t3-stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+  .t3-stage > *{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
   .t3-poster{
-    position:absolute;inset:0;width:100%;height:100%;border:0;cursor:pointer;color:#fff;font:inherit;
+    cursor:pointer;color:#fff;font:inherit;
     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
     background:radial-gradient(120% 90% at 50% 20%,#2563a8 0%,#0e2a6b 55%,#08194a 100%);
   }

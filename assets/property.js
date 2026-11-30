@@ -298,8 +298,7 @@ async function loadProperty(){
     loadPlanningInfo(data);
     // סיור תלת-ממדי של הנכס (docs/plan-3d-tour.md): נכס שיש לו סיור מפורסם מקבל אותו במקום ההדמיות,
     // גם בתיבה וגם בשלט שעל התמונה. loadVisualizations ממתינה לתשובה, אחרי הקריאה שלה עצמה, ולכן אין עיכוב.
-    const tourP = isLandProperty(data) ? Promise.resolve(null) : loadTour3d(data);
-    if (!isLandProperty(data)) loadVisualizations(data, tourP);
+    if (!isLandProperty(data)) loadVisualizations(data, loadTour3d(data));
     // הסיור 360° נטען ברקע גם הוא, ורק לנכס שהדגל שלו דולק — כך שרוב
     // הנכסים אינם משלמים אפילו על השאילתה
     if (data.has_virtual_tour) loadVirtualTour(data);
@@ -1064,7 +1063,7 @@ function vjKeepTail(text, after, n = 1){
 
 function renderVizJumpButton(){
   const btn = document.getElementById('vizJumpBtn');
-  if (!btn || btn.hidden) return;
+  if (!btn || btn.hidden || btn.dataset.kind === 'tour3d') return;
   const { title, sub } = vizJumpCopy();
   const pair = vizJumpPair();
   const key = pair ? pair.source_image_url + '|' + pair.result_url : '';
@@ -1125,7 +1124,7 @@ function watchHeroPriceWidth(){
 
 function revealVizJumpButton(){
   const btn = document.getElementById('vizJumpBtn');
-  if (!btn || !btn.hidden) return;
+  if (!btn || !btn.hidden || btn.dataset.kind === 'tour3d') return;
   btn.addEventListener('click', ()=>{
     // ישר לווילון עצמו, לא לראש הסקציה
     const target = document.getElementById('aiShowcase') || document.getElementById('vizSection');
@@ -1831,58 +1830,54 @@ async function loadVisualizations(p, tourP){
    דגם מפורסם שקשור לנכס (plan_models.property_id) מחליף את תיבת ההדמיות ואת השלט שעל התמונה הראשית.
    נכס בלי דגם נשאר כמו שהיה. הצופה (/tour3d) לא נטען עד לחיצה: הוא ספריית 3D שלמה, ורוב הגולשים לא יכנסו.
    השאילתה נכשלת בשקט (עמודה שעוד לא קיימת, רשת): אז הנכס מציג את ההדמיות כרגיל. */
-const TOUR3D_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/></svg>';
-let tour3d = null;
+/* מחזירה { id, floors } או null. הקישור אל הצופה נבנה כאן פעם אחת, וה-iframe מוסיף embed */
 async function loadTour3d(p){
   try{
     if (!window.supabase) return null;
     const { data, error } = await sbClient().from('plan_models')
-      .select('id, name, floor_no, floor_label')
+      .select('id')
       .eq('property_id', p.id).eq('published', true).eq('status', 'ready')
       .order('floor_no', { ascending:true }).limit(10);
     if (error || !data || !data.length) return null;
-    tour3d = { id: data[0].id, floors: data };
-    mountTour3d();
-    return tour3d;
+    const tour = { href: '/tour3d?m=' + encodeURIComponent(data[0].id), floors: data.length };
+    mountTour3d(tour);
+    return tour;
   }catch(e){ console.warn('טעינת סיור תלת-ממדי נכשלה:', e); return null; }
 }
-function startTour3d(){
+function startTour3d(tour){
   const stage = document.getElementById('tour3dStage');
-  if (!stage || !tour3d || stage.querySelector('iframe')) return;
+  if (!stage || stage.querySelector('iframe')) return;
   const f = document.createElement('iframe');
-  f.src = '/tour3d?m=' + encodeURIComponent(tour3d.id) + '&embed=1';
+  f.src = tour.href + '&embed=1';
   f.title = 'סיור תלת-ממדי בנכס';
   f.allow = 'fullscreen';
   f.setAttribute('allowfullscreen', '');
   f.referrerPolicy = 'same-origin';
   stage.replaceChildren(f);
 }
-function mountTour3d(){
+function mountTour3d(tour){
   const section = document.getElementById('tour3dSection');
-  if (!section || !tour3d) return;
-  const start = document.getElementById('tour3dStart');
-  if (start) start.addEventListener('click', startTour3d);
-  const full = document.getElementById('tour3dFull');
-  if (full) full.href = '/tour3d?m=' + encodeURIComponent(tour3d.id);
-  const multi = tour3d.floors.length > 1;
-  const note = document.getElementById('tour3dNote');
-  if (note && multi) note.textContent = 'בנכס ' + tour3d.floors.length + ' קומות. בוחרים קומה בכפתורים שמעל הדגם.';
+  if (!section) return;
+  document.getElementById('tour3dStart').addEventListener('click', ()=> startTour3d(tour));
+  document.getElementById('tour3dFull').href = tour.href;
+  if (tour.floors > 1) document.getElementById('tour3dNote').textContent = 'בנכס ' + tour.floors + ' קומות. בוחרים קומה בכפתורים שמעל הדגם.';
   section.hidden = false;
   // השלט שעל התמונה: אותו כפתור ואותו מיקום של שלט ההדמיה, בנוסח אחר
   const btn = document.getElementById('vizJumpBtn');
   if (btn){
+    btn.dataset.kind = 'tour3d';   // renderVizJumpButton ו-revealVizJumpButton לא נוגעות בו
     btn.classList.remove('vj-one-line');
     btn.classList.add('has-thumbs');
     btn.setAttribute('aria-label', 'סיירו בנכס בתלת-ממד - סיור אינטראקטיבי בין החדרים');
     btn.innerHTML = `
       <span class="vj-text">
-        <span class="vj-title">${TOUR3D_ICON} ${vjKeepTail('סיירו בנכס בתלת-ממד', '')}</span>
+        <span class="vj-title">${ICON.cube} ${vjKeepTail('סיירו בנכס בתלת-ממד', '')}</span>
         <span class="vj-sub">${vjKeepTail('סיור אינטראקטיבי בין החדרים', '', 2)}</span>
       </span>
-      <span class="vj-thumbs vj-curtain vj-tour3d-thumb" aria-hidden="true">${TOUR3D_ICON}</span>`;
+      <span class="vj-thumbs vj-curtain vj-tour3d-thumb" aria-hidden="true">${ICON.cube}</span>`;
     btn.addEventListener('click', ()=>{
       section.scrollIntoView({ behavior:'smooth', block:'start' });
-      startTour3d();
+      startTour3d(tour);
     });
     btn.hidden = false;
     watchHeroPriceWidth();

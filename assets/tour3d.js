@@ -213,7 +213,7 @@ async function openHome(){
   var models=res[0].data||[], quotes={}, fmap={};
   /* הקומות של הדגמים שלי בלבד: בלי in() השאילתה מחזירה גם דגמים מפורסמים של אחרים, וחתוכה ב-1,000 שורות */
   if(models.length){
-    var fr=await sb.from('plan_models').select('id,tour_id,floor_no,floor_label').in('id',models.map(function(x){return x.id}));
+    var fr=await sb.from('plan_models').select('id,tour_id,floor_no,floor_label,property_id').in('id',models.map(function(x){return x.id}));
     (fr.data||[]).forEach(function(f){fmap[f.id]=f});
   }
   kinds.forEach(function(k,i){quotes[k]=res[i+1].data||{}});
@@ -241,6 +241,7 @@ async function openHome(){
     g.sort(function(a,b){return ((fmap[a.id]||{}).floor_no||0)-((fmap[b.id]||{}).floor_no||0)});
     var base=g[0];
     var add=base.status==='ready'?'<button class="btn sm" type="button" data-addfloor="'+esc(base.id)+'" data-kind="'+esc(base.owner_kind)+'" data-name="'+esc(base.name)+'">הוספת קומה</button>':'';
+    if(base.status==='ready'&&base.owner_kind==='agent')add+='<button class="btn sm" type="button" data-link="'+esc(base.id)+'" data-cur="'+esc((fmap[base.id]||{}).property_id||'')+'">'+((fmap[base.id]||{}).property_id?'מקושר לנכס':'קישור לנכס')+'</button><span class="linkbox" data-linkbox="'+esc(base.id)+'"></span>';
     if(g.length===1)return modelRow(base,base.name,false,add);
     return '<div class="mgroup"><div class="mrow2"><div class="nm"><b>'+esc(base.name)+'</b><small>'+g.length+' קומות</small></div>'+add+'</div>'+
       g.map(function(x,i){return modelRow(x,(fmap[x.id]||{}).floor_label||('קומה '+(i+1)),true)}).join('')+'</div>';
@@ -372,6 +373,28 @@ async function openHome(){
     lb.addEventListener('click',function(e){if(e.target===lb||e.target.id==='lbX')closeLb();else if(e.target.tagName==='IMG')e.target.classList.toggle('full')});
     document.addEventListener('keydown',lbKey);$('lbX').focus();
   }
+  /* קישור סיור לנכס של הסוכן/ת: בחירה מרשימת הנכסים שלו/ה, ו-plan_model_link_property בודקת בעלות על שניהם.
+     נכס שמקושר לו סיור מפורסם מציג אותו בדף הנכס במקום ההדמיות */
+  homeBody.addEventListener('click',async function(e){
+    var lb=e.target.closest('[data-link]');
+    if(lb){
+      var box=document.querySelector('[data-linkbox="'+lb.dataset.link+'"]');if(!box)return;
+      if(box.firstChild){box.innerHTML='';return}
+      box.textContent='טוענים את הנכסים...';
+      var pr=await sb.from('properties').select('id,title,address').eq('agent_id',ids[0].data).eq('status','active').order('created_at',{ascending:false}).limit(100);
+      if(pr.error||!pr.data){box.textContent='';return msg($('listMsg'),heText(pr.error||{}),true)}
+      box.innerHTML='<select aria-label="נכס לקישור"><option value="">ללא קישור</option>'+pr.data.map(function(x){return '<option value="'+esc(x.id)+'"'+(x.id===lb.dataset.cur?' selected':'')+'>'+esc((x.address||x.title||'נכס').slice(0,60))+'</option>'}).join('')+'</select> <button class="btn sm pri" type="button" data-linksave="'+esc(lb.dataset.link)+'">שמירה</button>';
+      return;
+    }
+    var sv=e.target.closest('[data-linksave]');
+    if(sv){
+      var sel=sv.parentNode.querySelector('select');sv.disabled=true;
+      var r=await sb.rpc('plan_model_link_property',{p_model_id:sv.dataset.linksave,p_property_id:sel.value||null});
+      if(r.error||!r.data||!r.data.success){sv.disabled=false;return msg($('listMsg'),r.data&&r.data.error==='not_your_property'?'הנכס אינו שייך לחשבון הזה.':heText(r.error||r.data||{}),true)}
+      msg($('listMsg'),sel.value?'הסיור קושר לנכס. אחרי פרסום הסיור הוא יופיע בדף הנכס.':'הקישור הוסר.');
+      sv.parentNode.innerHTML='';
+    }
+  });
   homeBody.addEventListener('click',function(e){
     var ab=e.target.closest('[data-addfloor]');
     if(ab){setFloorMode({id:ab.dataset.addfloor,kind:ab.dataset.kind,name:ab.dataset.name});$('nName').value=autoName=ab.dataset.name+' - קומה נוספת';$('newCard').scrollIntoView({behavior:'smooth',block:'start'});$('nFloor').focus();gate();return}
