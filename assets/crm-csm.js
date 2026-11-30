@@ -690,7 +690,7 @@ function csmCallReturnHtml(c){
 /* ---------- תזכורת לחזור (retry_at) ----------
    נקבעת במסד מעצמה לכל נכנסת שלא נענתה (csm_calls_retry, ‏_csm_next_retry), וההתראה יוצאת ב-csm_callback_run.
    חיוג יוצא שלא נענה לאותו/ה סוכן/ת או ליד הוא ניסיון נוסף, ואחרי 3 אין עוד תזכורת; חיוג שנענה מסמן "חזרת".
-   כאן היא רק מזיזה או מבטלת: retry_at ו-retry_off נכתבים ישירות (RLS של הצוות). */
+   כאן היא רק מזיזה או מבטלת, ותמיד דרך csm_call_retry_set: המועד ("יום העבודה הבא") והבדיקה שהוא בעתיד - במסד. */
 const CSM_RETRY_MAX = 3;
 function csmRetryWhen(iso){
   const ms = Date.parse(iso);
@@ -724,7 +724,8 @@ function csmRetryHtml(c){
     <div class="csm-retry-btns">
       ${csmCallDialTarget(c) && csmCtx().isStaff ? `<button type="button" class="btn btn-gold" data-csm-retry-dial="${escapeHtml(c.id)}">${CSM_REC_SVG} חיוג חוזר</button>` : ''}
       ${btn('hour', 'בעוד שעה')}${btn('next_day', 'יום העבודה הבא')}
-      <label class="csm-retry-at">מועד אחר <input type="datetime-local" data-csm-retry-at="${escapeHtml(c.id)}" value="${due ? escapeHtml(csmIlDate(due) + 'T' + csmIlTime(due)) : ''}"></label>
+      <label class="csm-retry-at">מועד אחר <input type="datetime-local" id="csmRetryAt" value="${due ? escapeHtml(csmIlDate(due) + 'T' + csmIlTime(due)) : ''}"></label>
+      <button type="button" class="btn btn-ghost" data-csm-retry-at="${escapeHtml(c.id)}">קביעה</button>
       ${due ? btn('off', 'ביטול התזכורת') : ''}
     </div></div>`;
 }
@@ -836,7 +837,7 @@ function csmRenderCalls(){
   }
   // בחירה פתוחה ברשימה (שיוך לסוכן/ת): לא מציירים מתחתיה; הבדיקה הבאה תצייר
   const act = document.activeElement;
-  if (act && (act.tagName === 'SELECT' || (act.tagName === 'TEXTAREA' && act.value)) && list.contains(act)) return;
+  if (act && (act.tagName === 'SELECT' || act.type === 'datetime-local' || (act.tagName === 'TEXTAREA' && act.value)) && list.contains(act)) return;
   const tr = list.querySelector('.csm-call.is-open .csm-transcript');
   const trScroll = tr ? tr.scrollTop : 0;
   const players = [...list.querySelectorAll('audio[data-csm-audio-path]')];
@@ -2604,6 +2605,16 @@ function csmSetTab(tab){
       if (c){ rs.disabled = true; csmSetRetry(c, rs.dataset.mode).finally(() => { rs.disabled = false; }); }
       return;
     }
+    // מועד אחר: נשמר בלחיצה על "קביעה" ולא ב-change - datetime-local יורה change על כל חלק שמשתנה (יום, שעה)
+    const ra = e.target.closest('[data-csm-retry-at]');
+    if (ra){
+      const c = csmCalls.find(x => x.id === ra.dataset.csmRetryAt);
+      const [d, t] = ((document.getElementById('csmRetryAt') || {}).value || '').split('T');
+      const at = d && t ? csmIlToIso(d, t.slice(0, 5)) : null;
+      if (!c || !at){ showToast('בחרו תאריך ושעה'); return; }
+      csmSetRetry(c, 'at', at);
+      return;
+    }
     const rd = e.target.closest('[data-csm-retry-dial]');
     if (rd){
       const c = csmCalls.find(x => x.id === rd.dataset.csmRetryDial);
@@ -2728,14 +2739,6 @@ function csmSetTab(tab){
   });
 
   acc.addEventListener('change', async e => {
-    const ra = e.target.closest('[data-csm-retry-at]');
-    if (ra){
-      const c = csmCalls.find(x => x.id === ra.dataset.csmRetryAt);
-      const [d, t] = (ra.value || '').split('T');
-      const at = c && d && t ? csmIlToIso(d, t.slice(0, 5)) : null;
-      if (at) csmSetRetry(c, 'at', at);
-      return;
-    }
     if (e.target.id === 'csmCallFrom' || e.target.id === 'csmCallTo'){
       csmCallFrom = document.getElementById('csmCallFrom').value;
       csmCallTo = document.getElementById('csmCallTo').value;

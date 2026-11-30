@@ -9,7 +9,8 @@
 --      נכשלו), retry_notified_at (מתי נשלחה התזכורת האחרונה), retry_off
 --      (היא ביטלה - לא לקבוע מחדש).
 --   2. ‏_csm_next_retry: המועד הבא - שעה מעכשיו אם זה בתוך יום העבודה שלה
---      (work_days, ומחוץ לשעות השקט), אחרת שעה אחרי סוף שעות השקט ביום העבודה הבא.
+--      (work_days, ומחוץ לשעות השקט), אחרת תחילת יום העבודה הבא (_csm_work_morning:
+--      שעה אחרי סוף שעות השקט, או 09:00 למי שאין לה שעות שקט). תזכורת אחת לאדם.
 --   3. טריגר csm_calls_retry:
 --      - נכנסת שקיבלה תוצאה של "לא נענתה" (לא נענתה / תפוס / נכשלה / תא קולי) -
 --        התזכורת הראשונה.
@@ -60,6 +61,33 @@ $$;
 revoke all on function public._csm_call_missed(text, boolean) from public, anon, authenticated;
 grant execute on function public._csm_call_missed(text, boolean) to service_role;
 
+-- תחילת יום העבודה הראשון מ-p_day והלאה: שעה אחרי סוף שעות השקט, ו-09:00 למי שאין לה שעות שקט
+create or replace function public._csm_work_morning(p_staff uuid, p_day date)
+returns timestamptz
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  s record;
+  i int;
+begin
+  select work_days, quiet_from, quiet_to into s from public.csm_staff where id = p_staff;
+  for i in 0..7 loop
+    if s.work_days is null or extract(dow from p_day + i)::smallint = any (s.work_days) then
+      return ((p_day + i) + case when s.quiet_from is null or s.quiet_from = s.quiet_to then time '09:00'
+                                 else s.quiet_to + interval '1 hour' end) at time zone 'Asia/Jerusalem';
+    end if;
+  end loop;
+  return (p_day + time '09:00') at time zone 'Asia/Jerusalem';
+end;
+$$;
+
+revoke all on function public._csm_work_morning(uuid, date) from public, anon, authenticated;
+grant execute on function public._csm_work_morning(uuid, date) to service_role;
+
+-- שעה מעכשיו אם זה בתוך יום העבודה שלה ומחוץ לשעות השקט, אחרת תחילת יום העבודה הבא
 create or replace function public._csm_next_retry(p_staff uuid, p_from timestamptz)
 returns timestamptz
 language plpgsql
@@ -70,31 +98,24 @@ as $$
 declare
   s       record;
   v_at    timestamptz := p_from + interval '1 hour';
-  v_local timestamp;
-  v_day   date;
-  i       int;
+  v_local timestamp := v_at at time zone 'Asia/Jerusalem';
+  v_start timestamptz;
 begin
   select work_days, quiet_from, quiet_to into s from public.csm_staff where id = p_staff;
   if not found then
     return v_at;
   end if;
-  v_local := v_at at time zone 'Asia/Jerusalem';
-  -- בתוך יום עבודה ומחוץ לשעות השקט - אותה הגדרה של הוואטסאפ (_csm_in_quiet)
+  -- אותה הגדרה של שעות שקט כמו בוואטסאפ (_csm_in_quiet)
   if extract(dow from v_local)::smallint = any (s.work_days)
      and not public._csm_in_quiet(s.quiet_from, s.quiet_to, v_at) then
     return v_at;
   end if;
-  -- אחרת: יום העבודה הבא, שעה אחרי סוף שעות השקט (09:00 כברירת מחדל)
-  v_day := v_local::date;
-  if v_local::time >= s.quiet_to then
-    v_day := v_day + 1;
+  -- לפני תחילת היום (למשל 06:00) - היום עצמו, אם הוא יום עבודה; אחרת מחר והלאה
+  v_start := public._csm_work_morning(p_staff, v_local::date);
+  if v_start > v_at then
+    return v_start;
   end if;
-  for i in 0..7 loop
-    if extract(dow from v_day + i)::smallint = any (s.work_days) then
-      return ((v_day + i) + s.quiet_to + interval '1 hour') at time zone 'Asia/Jerusalem';
-    end if;
-  end loop;
-  return v_at;
+  return public._csm_work_morning(p_staff, v_local::date + 1);
 end;
 $$;
 
@@ -113,6 +134,7 @@ as $$
 declare
   v_answered boolean := new.call_status = 'answered';
   v_missed   boolean := public._csm_call_missed(new.call_status);
+  v_phone    text;   -- הטלפון של הצד השני, כפי שהוא נשמר ב-from_number של שיחה נכנסת (+972…)
 begin
   if new.source is distinct from 'phone' or new.staff_id is null then
     return null;
@@ -120,26 +142,56 @@ begin
   if tg_op = 'UPDATE' and new.call_status is not distinct from old.call_status then
     return null;
   end if;
+  -- מספר שלא במערכת: נכנסת נושאת רק from_number, וחיוג חוזר אליו יוצר ליד (_csm_prospect_for_phone).
+  -- לכן ההתאמה היא גם לפי הטלפון, ולא רק לפי סוכן/ת או ליד
+  v_phone := case when new.direction = 'inbound' then nullif(new.from_number, '')
+                  when new.prospect_id is not null then
+                    (select '+' || p.phone_e164 from public.csm_prospects p where p.id = new.prospect_id) end;
 
-  -- נכנסת שלא נענתה: התזכורת הראשונה
-  if new.direction = 'inbound' and v_missed and new.returned_at is null
-     and new.retry_at is null and not new.retry_off and new.retry_attempts = 0 then
-    update public.csm_calls set retry_at = public._csm_next_retry(new.staff_id, now()) where id = new.id;
+  if new.direction = 'inbound' then
+    -- נענתה (גם אחרי שהצד השני חזר בעצמו): השיחות שחיכו לחזרה מאותו/ה מתקשר/ת נסגרות
+    if v_answered then
+      update public.csm_calls c
+         set returned_at = now(), retry_at = null
+       where c.staff_id = new.staff_id and c.direction = 'inbound' and c.returned_at is null and c.id <> new.id
+         and public._csm_call_missed(c.call_status, true)
+         and ((new.agent_id is not null and c.agent_id = new.agent_id)
+           or (new.prospect_id is not null and c.prospect_id = new.prospect_id)
+           or (v_phone is not null and c.from_number = v_phone));
+      if new.retry_at is not null then
+        update public.csm_calls set retry_at = null where id = new.id;
+      end if;
+    -- לא נענתה: התזכורת הראשונה - אלא אם כבר יש תזכורת פעילה לאותו/ה מתקשר/ת (תזכורת אחת לאדם)
+    elsif v_missed and new.returned_at is null and new.retry_at is null and not new.retry_off
+          and new.retry_attempts = 0
+          and not exists (
+            select 1 from public.csm_calls c
+             where c.staff_id = new.staff_id and c.direction = 'inbound' and c.id <> new.id
+               and c.returned_at is null and c.retry_at is not null
+               and ((new.agent_id is not null and c.agent_id = new.agent_id)
+                 or (new.prospect_id is not null and c.prospect_id = new.prospect_id)
+                 or (v_phone is not null and c.from_number = v_phone))) then
+      update public.csm_calls set retry_at = public._csm_next_retry(new.staff_id, now()) where id = new.id;
+    end if;
+    return null;
   end if;
 
-  -- יוצאת לאותו/ה סוכן/ת או ליד: נענתה - הממתינות מסומנות "חזרת"; לא נענתה - ניסיון נוסף,
-  -- ותזכורת חדשה עד 3 ניסיונות
+  -- יוצאת לאותו/ה סוכן/ת, ליד או מספר (שלה בלבד - staff_id): נענתה - כל מה שחיכה לחזרה מסומן "חזרת";
+  -- לא נענתה - ניסיון נוסף ותזכורת חדשה עד 3, ורק לשיחות שבתהליך חזרה (תזכורת פעילה או ניסיון קודם),
+  -- כדי שחיוג אחד לא יעיר שיחות ישנות שאיש לא עקב אחריהן
   if new.direction = 'outbound' and (v_answered or v_missed)
-     and (new.agent_id is not null or new.prospect_id is not null) then
+     and (new.agent_id is not null or new.prospect_id is not null or v_phone is not null) then
     update public.csm_calls c
        set returned_at    = case when v_answered then now() else c.returned_at end,
            retry_attempts = c.retry_attempts + case when v_missed then 1 else 0 end,
            retry_at       = case when v_answered or c.retry_attempts + 1 >= 3 or c.retry_off then null
                                  else public._csm_next_retry(c.staff_id, now()) end
-     where c.direction = 'inbound' and c.returned_at is null and c.id <> new.id
+     where c.staff_id = new.staff_id and c.direction = 'inbound' and c.returned_at is null and c.id <> new.id
        and public._csm_call_missed(c.call_status, true)
+       and (v_answered or c.retry_at is not null or c.retry_attempts > 0)
        and ((new.agent_id is not null and c.agent_id = new.agent_id)
-         or (new.prospect_id is not null and c.prospect_id = new.prospect_id));
+         or (new.prospect_id is not null and c.prospect_id = new.prospect_id)
+         or (v_phone is not null and c.from_number = v_phone));
   end if;
   return null;
 end;
@@ -175,7 +227,15 @@ begin
      and c.staff_id is not null and c.returned_at is null and c.retry_at is null
      and not c.retry_off and c.retry_attempts = 0
      and c.created_at < now() - interval '3 minutes'
-     and c.created_at > now() - interval '2 days';
+     and c.created_at > now() - interval '2 days'
+     -- תזכורת אחת לאדם: אם כבר יש תזכורת פעילה לאותו/ה מתקשר/ת, השיחה הזו לא מקבלת עוד אחת
+     and not exists (
+       select 1 from public.csm_calls o
+        where o.staff_id = c.staff_id and o.direction = 'inbound' and o.id <> c.id
+          and o.returned_at is null and o.retry_at is not null
+          and ((c.agent_id is not null and o.agent_id = c.agent_id)
+            or (c.prospect_id is not null and o.prospect_id = c.prospect_id)
+            or (c.from_number is not null and o.from_number = c.from_number)));
 
   for r in
     select c.id, c.staff_id, c.agent_id, c.from_number, c.created_at, c.retry_at, c.retry_attempts,
@@ -189,12 +249,16 @@ begin
      order by c.retry_at
      limit 50
   loop
-    v_phone := nullif(substr(regexp_replace(coalesce(r.prospect_phone, r.from_number, ''), '\D', '', 'g'), 4), '');
+    -- 972… - מקומי (0…); מספר מחו"ל כמו שהוא; המספרים ש-Twilio שולחת למתקשר/ת חסוי/ה - בלי מספר
+    v_phone := regexp_replace(coalesce(r.prospect_phone, r.from_number, ''), '\D', '', 'g');
+    v_phone := case when v_phone in ('', '266696687', '86282452253', '8656696', '2562533') then null
+                    when v_phone like '972%' then '0' || substr(v_phone, 4)
+                    else '+' || v_phone end;
     perform public._csm_notify(
       r.staff_id, 'call_ready',
-      'לחזור ל' || coalesce(nullif(r.agent_name, ''), nullif(r.prospect_name, ''), '0' || v_phone, 'מספר חסוי'),
+      'לחזור ל' || coalesce(nullif(r.agent_name, ''), nullif(r.prospect_name, ''), v_phone, 'מספר חסוי'),
       'שיחה שלא נענתה מ-' || to_char(r.created_at at time zone 'Asia/Jerusalem', 'DD.MM HH24:MI')
-        || case when r.retry_attempts > 0 then '. ניסיון ' || (r.retry_attempts + 1) || ' מתוך 3' else '' end
+        || case when r.retry_attempts between 1 and 2 then '. ניסיון ' || (r.retry_attempts + 1) || ' מתוך 3' else '' end
         || '. אפשר לחייג חזרה מיומן השיחות.',
       r.agent_id, r.id, null,
       'retry:' || r.id || ':' || extract(epoch from r.retry_at)::bigint);
@@ -235,8 +299,7 @@ begin
   end if;
   v_at := case p_mode
     when 'hour' then now() + interval '1 hour'
-    when 'next_day' then public._csm_next_retry(v_staff,
-      (((now() at time zone 'Asia/Jerusalem')::date + 1)::timestamp at time zone 'Asia/Jerusalem'))
+    when 'next_day' then public._csm_work_morning(v_staff, (now() at time zone 'Asia/Jerusalem')::date + 1)
     when 'at' then p_at
   end;
   if v_at is null or v_at <= now() then
