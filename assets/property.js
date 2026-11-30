@@ -17,6 +17,7 @@ const LTV_THRESHOLDS = { single:0.75, investment:0.5 }; // מודול 2 §5.5; �
    להוסיף עוד בקשת רשת לדף שכבר טוען Supabase, Leaflet ופונטים.            */
 const S = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const ICON = {
+  expand:  S('<path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/>'),
   ruler:   S('<path d="M21.3 8.7 8.7 21.3a1 1 0 0 1-1.4 0l-4.6-4.6a1 1 0 0 1 0-1.4L15.3 2.7a1 1 0 0 1 1.4 0l4.6 4.6a1 1 0 0 1 0 1.4Z"/><path d="m7.5 10.5 2 2M10.5 7.5l2 2M13.5 4.5l2 2M4.5 13.5l2 2"/>'),
   bed:     S('<path d="M2 20v-8h20v8M2 12V6M22 12v-2a2 2 0 0 0-2-2h-6v4M2 20h20"/><circle cx="7" cy="10" r="2"/>'),
   stairs:  S('<path d="M3 20h4v-4h4v-4h4V8h4V4"/><path d="M3 20V4"/>'),
@@ -546,7 +547,7 @@ function renderGallery(p){
           ? ListingMedia.imgTag(raw, p, {
               index: index, total: galleryImages.length, className: '',
               widths: ListingMedia.CARD_WIDTHS, srcWidth: 800,
-              sizes: '(min-width:640px) 240px, 45vw', width: 800, height: 500, lazy: true,
+              sizes: '(min-width:1024px) 340px, (min-width:640px) 36vw, 46vw', width: 800, height: 500, lazy: true,
             })
           : `<img src="${escapeAttr(cardImgUrl(raw, 800))}" alt="${escapeAttr(imgAlt)}" loading="lazy" width="800" height="500" data-full="${escapeAttr(raw)}" onerror="this.onerror=null;this.src=this.getAttribute('data-full')">`);
       open.addEventListener('click', ()=> lbOpen(opensAt));
@@ -648,7 +649,7 @@ function renderGallery(p){
 function setupHeroSound(){
   const btn = document.getElementById('heroSoundBtn');
   if (!btn) return;
-  if (!heroVideoEl){ btn.hidden = true; return; }
+  if (!heroVideoEl){ btn.hidden = true; const fs0 = document.getElementById('heroFullscreenBtn'); if (fs0) fs0.hidden = true; return; }
   const video = heroVideoEl;
   const pending = video.dataset.pendingSrc || '';
   let started = false;
@@ -693,7 +694,10 @@ function setupHeroSound(){
   };
   // לחיצה ראשונה (כפתור, תמונה או סרטון): ניגון מושתק. אחר כך מתג הקול.
   // הכפתור נשאר כי הקשה על ‎<video>‎ אינה נגישה למקלדת ולקורא מסך.
-  const onSurface = ()=>{ if (!started) begin(); else toggle(); };
+  const onSurface = ()=>{
+    if (document.fullscreenElement === video || document.webkitFullscreenElement === video) return;
+    if (!started) begin(); else toggle();
+  };
   btn.addEventListener('click', onSurface);
   video.addEventListener('click', onSurface);
   const shot = video.parentElement && video.parentElement.querySelector('img[data-lcp]');
@@ -701,6 +705,43 @@ function setupHeroSound(){
   video.addEventListener('volumechange', paint);
   paint();
   btn.hidden = false;
+
+  /* מסך מלא: לחיצה מתחילה את הסרטון עם קול ופותחת אותו במסך מלא, עם פקדי
+     הנגן של הדפדפן. אייפון מצלם בנגן שלו (webkitEnterFullscreen). */
+  const fsBtn = document.getElementById('heroFullscreenBtn');
+  if (fsBtn){
+    const reqFs = video.requestFullscreen || video.webkitRequestFullscreen;
+    if (reqFs || video.webkitEnterFullscreen){
+      fsBtn.innerHTML = ICON.expand;
+      // בלי controls דפדפן במסך מלא לא מציג פקדים. מדליקים אותם רק בזמן המסך המלא.
+      const isFs = ()=> document.fullscreenElement === video || document.webkitFullscreenElement === video;
+      const onFsChange = ()=>{ video.controls = isFs(); };
+      document.addEventListener('fullscreenchange', onFsChange);
+      document.addEventListener('webkitfullscreenchange', onFsChange);
+      const enter = ()=>{
+        video.controls = true;
+        if (reqFs){
+          const r = reqFs.call(video);
+          if (r && r.catch) r.catch(()=>{ video.controls = false; });
+        } else {
+          // iOS: רק אחרי שיש מטא-דאטה, אחרת הקריאה נזרקת
+          try { video.webkitEnterFullscreen(); } catch (e) { video.controls = false; }
+        }
+      };
+      fsBtn.addEventListener('click', ()=>{
+        ensureSrc();
+        started = true;
+        video.muted = false;
+        if (panelVideoEl) panelVideoEl.pause();
+        video.play().catch(()=>{ video.muted = true; video.play().catch(()=>{}); });
+        paint();
+        if (!reqFs && video.readyState < 1) video.addEventListener('loadedmetadata', enter, { once: true });
+        else enter();
+      });
+      video.addEventListener('webkitendfullscreen', ()=>{ video.controls = false; });
+      fsBtn.hidden = false;
+    }
+  }
 
   const arm = ()=> ensureSrc();
   const schedule = ()=>{
