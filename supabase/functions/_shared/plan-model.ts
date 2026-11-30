@@ -16,6 +16,8 @@
 // משפט בעברית שנוצר כאן היה חי רק בתשובה אחת ונעלם ברענון.
 // ============================================================================
 
+import { snapEdge, snapEnd, snapLine, vectorWalls, type PlanVector } from "./plan-vector.ts";
+
 export type Rect = [number, number, number, number];
 export type Opening = ["d" | "w" | "s", number, number];
 export type Wall = { h?: number; v?: number; a: number; b: number; t: "ext" | "int" | "rail"; o?: Opening[] };
@@ -54,6 +56,8 @@ export type PlanSettings = {
   declared_area_sqm: number | null;
   declared_balcony_sqm: number | null;
   checks: PlanCheck[];
+  /** נוכח רק כשהגיע וקטור (PDF): האם הקירות הוצמדו אליו, וכמה. מידע ולא אזהרה, ולכן לא ב-checks */
+  vector?: { used: boolean; walls_snapped?: number; walls_total?: number; rects_moved?: number; scale_from_rooms?: boolean };
 };
 
 export class PlanReadError extends Error {
@@ -409,7 +413,7 @@ export function inferWalls(rooms: Room[], read: Wall[], g: Grid, tol: number, sc
   return { rooms: out, walls };
 }
 
-export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: number, hints: PlanHints | null = null): { model: PlanModel; settings: PlanSettings } {
+export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: number, hints: PlanHints | null = null, vector: PlanVector | null = null): { model: PlanModel; settings: PlanSettings } {
   const W = Math.round(imgW), H = Math.round(imgH);
   if (!validImageSize(W, H)) throw new PlanReadError("bad_image_size", "גודל התמונה אינו תקין");
   const checks: PlanCheck[] = [];
@@ -536,6 +540,71 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
     const ratio = cm / px;
     if (ratio > 0.2 && ratio < 12) ratios.push(ratio);
   }
+  // ---- קירות מהווקטור (PDF): מה שנקרא מוצמד לקווים המדויקים. אין וקטור או אין בו קירות: הכול כמו תמיד ----
+  let vecInfo: PlanSettings["vector"];
+  if (vector) {
+    const dpx = walls.flatMap((w) => (w.o ?? []).filter((o) => o[0] === "d").map((o) => o[2] - o[1]));
+    const s0 = ratios.length ? median(ratios) : dpx.length ? 85 / median(dpx) : 0;
+    const vw = s0 > 0.2 && s0 < 12 ? vectorWalls(vector, s0) : null;
+    if (!vw) vecInfo = { used: false };
+    else {
+      const tolV = Math.max(4, 22 / s0);
+      let snapped = 0, total = 0, moved = 0;
+      for (const w of walls) {
+        if (w.t === "rail") continue;
+        total++;
+        const horiz = w.h !== undefined, line = horiz ? w.h! : w.v!;
+        const c = snapLine(line, w.a, w.b, horiz ? vw.wh : vw.wv, tolV);
+        if (c !== null) { snapped++; if (horiz) w.h = Math.round(c); else w.v = Math.round(c); }
+        const perp = horiz ? vw.wv : vw.wh;
+        const na = snapEnd(w.a, perp, tolV * 1.1) ?? w.a, nb = snapEnd(w.b, perp, tolV * 1.1) ?? w.b;
+        if (nb - na >= minSide) { w.a = Math.round(na); w.b = Math.round(nb); }
+        if (w.o) {
+          const o = w.o.map((x): Opening => [x[0], Math.max(x[1], w.a), Math.min(x[2], w.b)]).filter((x) => x[2] - x[1] >= Math.max(4, minSide / 2));
+          if (o.length) w.o = o; else delete w.o;
+        }
+      }
+      // מלבן חדר: כל צלע לפני הקיר הקרוב, עם הטיה פנימה (snapEdge). גרעין בלי הטיה. מלבן שהיה קורס מתחת לגודל מינימלי נשאר כמו שנקרא
+      const bias = 7 / s0;
+      const snapRect = (q: Rect, inner: boolean): Rect => {
+        const [x1, y1, x2, y2] = q, b = inner ? bias : 0;
+        const n: Rect = [
+          snapEdge(x1, y1, y2, vw.v, tolV, 1, b) ?? x1, snapEdge(y1, x1, x2, vw.h, tolV, 1, b) ?? y1,
+          snapEdge(x2, y1, y2, vw.v, tolV, -1, b) ?? x2, snapEdge(y2, x1, x2, vw.h, tolV, -1, b) ?? y2,
+        ];
+        if (n[2] - n[0] < minSide || n[3] - n[1] < minSide) return q;
+        const r = n.map(Math.round) as Rect;
+        if (r.some((v, i) => v !== q[i])) moved++;
+        return r;
+      };
+      for (const r of rooms) r.r = r.r.map((q) => snapRect(q, true));
+      solids.forEach((q, i) => { solids[i] = snapRect(q, false); });
+      // קנה מידה מצלעות חדרים: מידה כתובה שמתאימה לצלע של חדר (בטווח 12%) נותנת ס"מ לפיקסל מדויק, כי הצלע כבר על פני הקירות.
+      // מתקבל רק בטווח 10% מהקנה מידה שנקרא (אחרת הקריאה נשארת)
+      const rv: number[] = [];
+      for (const d of list(raw.dimensions, 8)) {
+        const cm = num((d as Record<string, unknown>)?.cm), b = boxPx(d, W, H);
+        if (cm === null || !b || cm < 30 || cm > 3000) continue;
+        const hz = b.x2 - b.x1 >= b.y2 - b.y1, len = hz ? b.x2 - b.x1 : b.y2 - b.y1, mx = (b.x1 + b.x2) / 2, my = (b.y1 + b.y2) / 2;
+        let side = 0, bestErr = 0.12;
+        for (const r of rooms) {
+          if (r.bal || r.svc) continue;
+          for (const q of r.r) {
+            const pw = 0.15 * (q[2] - q[0]), ph = 0.15 * (q[3] - q[1]);
+            if (mx < q[0] - pw || mx > q[2] + pw || my < q[1] - ph || my > q[3] + ph) continue;
+            const sd = hz ? q[2] - q[0] : q[3] - q[1], err = Math.abs(sd / len - 1);
+            if (err < bestErr) { bestErr = err; side = sd; }
+          }
+        }
+        if (side > 0) rv.push(cm / side);
+      }
+      // חריג אחד (חדר שהקריאה צירה רחב מדי) אינו פוסל: סומכים על הרוב. לפחות שלוש מידות בטווח 4% מהחציון, והן לפחות חצי מהמידות
+      const mid = rv.length ? median(rv) : 0, inl = rv.filter((r) => Math.abs(r / mid - 1) <= 0.04);
+      const fromRooms = inl.length >= 3 && inl.length * 2 >= rv.length && Math.abs(median(inl) / s0 - 1) <= 0.1;
+      if (fromRooms) { ratios.length = 0; ratios.push(...inl); }
+      vecInfo = { used: true, walls_snapped: snapped, walls_total: total, rects_moved: moved, scale_from_rooms: fromRooms };
+    }
+  }
   // כל מקור נבדק בטווח לפני שהוא מתקבל: שטח שנקרא שגוי (1,200 במקום 120) נופל לרוחב הדלת, לא לברירת המחדל
   const sane = (v: number) => v > 0.2 && v < 12;
   let scale = 1.5;
@@ -653,6 +722,7 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
       declared_area_sqm: declaredArea !== null && declaredArea > 0 ? declaredArea : null,
       declared_balcony_sqm: declaredBalcony !== null && declaredBalcony > 0 ? declaredBalcony : null,
       checks,
+      ...(vecInfo ? { vector: vecInfo } : {}),
     },
   };
 }

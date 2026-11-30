@@ -8,12 +8,14 @@ import {
   buildModel, imageSize, isPlanModel, mirrorModel, mirrorSettings, parseHints, parsePlanReading, PLAN_READ_PROMPT,
   PlanReadError, validImageSize,
 } from "../_shared/plan-model.ts";
+import { parsePlanVector } from "../_shared/plan-vector.ts";
 
 // ============================================================================
 // דגם דירה תלת-ממדי: רכישה, קריאת התוכנית והיפוך מראה (docs/plan-3d-tour.md)
 //
 // ‏POST עם JWT של סוכן/ת או של יזם. שלוש פעולות:
-//   create   { owner_kind, name, project_id?, image_base64, hints?: { apartment_sqm?, rooms? } }
+//   create   { owner_kind, name, project_id?, image_base64, hints?: { apartment_sqm?, rooms? }, vector?: { w, h, pens } }
+//            vector: קווי הקירות מ-PDF וקטורי, באותם פיקסלים של התמונה (plan-vector.ts). רשות, ולא אמין: נבדק ונופל ל"בלי"
 //   mirror   { owner_kind, source_model_id, name? }
 //   plan_url { model_id }   - כתובת חתומה לתוכנית המקור, לבעלים בלבד
 //
@@ -323,7 +325,8 @@ Deno.serve(async (req: Request) => {
       if (t0 || t1) throw new Error(`floor link: ${t0?.message ?? t1?.message}`);
     }
     const reading = await readPlan(apiKey, mime, b64, kind === "agent" ? ownerId : null);
-    const built = buildModel(reading, size.w, size.h, parseHints(body.hints));
+    // וקטור מ-PDF (רשות, מהדפדפן): נבדק מול מידות התמונה, וכל כשל הוא "בלי וקטור" ולא שגיאה
+    const built = buildModel(reading, size.w, size.h, parseHints(body.hints), parsePlanVector(body.vector, size.w, size.h));
     await completeModel(supabase, charged.modelId, built.model, built.settings);
     return json({ ok: true, model_id: charged.modelId, settings: built.settings, ...charged.receipt });
   } catch (e) {
