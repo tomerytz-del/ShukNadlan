@@ -131,6 +131,13 @@ Deno.serve(async (req: Request) => {
     return json({ error: "no_images", message: "אין תמונות לנכס הזה - אי אפשר להפיק ממנו סרטון" }, 400);
   }
 
+  // ---- הפורמט: לפי התמונה הראשית --------------------------------------
+  // תבנית D (רילס) היא 1080x1920 תמיד. נכס שהתמונה הראשית שלו לרוחב מופק
+  // ישר במסלול fal ביחס 16:9, כדי שהסרטון יתאים לתמונה ולא ייחתך לאורך.
+  // לא הצלחנו לקרוא את המידות - רילס אנכי, כמו תמיד. הקריאה יוצאת עכשיו
+  // ומחכים לה רק כשצריך את התשובה, כדי שתרוץ במקביל לסיווג התמונות.
+  const landscapeP = mainImageIsLandscape(images[0]);
+
   // ---- כמה קליפים ובאיזה אורך -------------------------------------------
   // ‏clipCount הוא **תקרה** ולא יעד: pickScenes לוקחת min(תמונות, התקרה), ולכן
   // נכס עם חמש תמונות מקבל חמש סצנות ולא נשאר עם תמונה שלא נכנסה לסרטון.
@@ -138,13 +145,6 @@ Deno.serve(async (req: Request) => {
   // ‏clipSeconds ו-sourceSeconds אמורים להיות שווים — ראו askSeconds מיד אחריהם
   // ואת המיגרציה 20261006090000. ‏Math.round הוסר מ-clipSeconds בכוונה:
   // הוא היה מעגל ערך שברירי בשקט.
-  // ---- הפורמט: לפי התמונה הראשית --------------------------------------
-  // תבנית D (רילס) היא 1080x1920 תמיד. נכס שהתמונה הראשית שלו לרוחב מופק
-  // ישר במסלול fal ביחס 16:9, כדי שהסרטון יתאים לתמונה ולא ייחתך לאורך.
-  // לא הצלחנו לקרוא את המידות - רילס אנכי, כמו תמיד.
-  const landscape = (await mainImageIsLandscape(images[0])) === true;
-  const aspectRatio = landscape ? "16:9" : "9:16";
-
   const clipCount = Math.max(1, Math.round(await pricing(supabase, "property_video_clip_count", 5)));
   const clipSeconds = Math.max(0.5, await pricing(supabase, "property_video_clip_seconds", 5));
   const sourceSeconds = Math.max(clipSeconds, await pricing(supabase, "property_video_source_seconds", 5));
@@ -202,6 +202,8 @@ Deno.serve(async (req: Request) => {
   // לגיבוי של האתר ב-rendering. השורה נוצרת בסטטוס הזה בתוך הטרנזקציה של
   // החיוב, ולכן אין רגע שבו בקשה פתוחה אינה מוכרת לאינדקס הייחודי.
   const webhookToken = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
+  const landscape = (await landscapeP) === true;
+  const aspectRatio = landscape ? "16:9" : "9:16";
   const grokOnline = landscape ? false : await grokIsOnline(supabase);
 
   const base = {
