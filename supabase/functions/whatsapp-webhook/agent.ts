@@ -31,6 +31,7 @@ import {
   houseNumberPrefix,
   sameHouseNumber,
   shareStop,
+  sizeOrNull,
   sharedBuildingDecision,
   type ListedUnit,
   type ShareStop,
@@ -101,6 +102,7 @@ import {
   boardRankNote,
   boardSearchStatus,
   boardStatusFields,
+  boardVerifyFields,
   boardToolFields,
   fetchBoardListings,
   presentBoardListings,
@@ -153,6 +155,7 @@ import {
   styleContext,
 } from "./reply-style.ts";
 import { pageLink, pageLinkTopics } from "./crm-pages.ts";
+import { normalizeEmail, normalizeMobile, EMAIL_RE as INVITE_EMAIL_RE, teamInvite } from "../_shared/team-invite.ts";
 import {
   OFFICE_SHARE_BUTTON_GUIDANCE,
   OFFICE_SHARE_MISS_GUIDANCE,
@@ -471,6 +474,12 @@ const propertyFields = {
     description:
       "מספר משרד, חנות או יחידה בתוך הבניין, רק אם הסוכן/ת אמר/ה אותו. " +
       "אל תמציאי מספר ואל תשימי 1. קומה היא floor, לא כאן.",
+  },
+  owner_name: {
+    type: "string",
+    description:
+      "שם הבעלים של הנכס, רק אם נאמר. נדרש כשחזר needs_owner (יחידה זהה אצל משרד אחר). " +
+      "אל תמציאי שם ואל תגלי את הבעלים הרשום של מודעה אחרת.",
   },
   size_sqm: { type: "number", description: 'שטח במ"ר.' },
   built_size_sqm: { type: "number", description: 'שטח בנוי במ"ר.' },
@@ -1443,10 +1452,11 @@ const TOOLS: Anthropic.Tool[] = [
       "אין בהן טלפון ואין לפנות לבעלים. board_status none: " +
       "כותבים את board_say בתוך התשובה. skipped_feature (מאפיין חובה): כותבים את " +
       "board_say ולא אומרים שאין מודעות. unavailable: לא מזכירים את הלוחות. " +
+      "מאפיין חובה של הלקוח/ה אינו חוסם את הלוחות: board_verify_say, פעם אחת. " +
       "מאפייני החובה של הלקוח/ה " +
       "(ממ״ד, מעלית, חניה...) הם סינון קשיח על הנכסים: נכס בלי אחד מהם לא חוזר. " +
       "אם אין התאמות מלאות, חוזר without_required - כמה נכסים יש בלי כל מאפיין - " +
-      "כדי לשאול את הסוכן/ת. במצב הזה אין board_listings. " +
+      "כדי לשאול את הסוכן/ת. board_listings נבדקים בכל זאת, בלי המאפיין, עם board_verify_say. " +
       "בראש התשובה needs: סיכום הדרישות השמורות, כולל שם השכונה.",
     input_schema: {
       type: "object",
@@ -2171,7 +2181,8 @@ const TOOLS: Anthropic.Tool[] = [
       "topic: agreements (תצוגה מלאה של המסמך; ביטול ותיקון נעשים ב-cancel_agreement " +
       "וב-reissue_agreement), property, client, showcase, " +
       "agenda, google_calendar (חיבור יומן Google - אי אפשר מכאן), leads, " +
-      "notifications, marketing (פייסבוק או מודעה של נכס, לא של דף המשרד), import (יד2/אקסל), home. " +
+      "notifications, marketing (פייסבוק או מודעה של נכס, לא של דף המשרד), import (יד2/אקסל), " +
+      "team (עמוד הצוות: מחיקת סוכן/ת, תיקון נייד, או הזמנה למי שאינו/ה מנהל/ת), home. " +
       "אם יש מזהה - להעביר אותו. את השדה say מעתיקים לסוכן/ת כמו שהוא. " +
       "שיתוף דף המשרד בפייסבוק הוא office_page_link, לא topic marketing.",
     input_schema: {
@@ -2184,6 +2195,27 @@ const TOOLS: Anthropic.Tool[] = [
         lead_id: { type: "string" },
       },
       required: ["topic"],
+    },
+  },
+  {
+    name: "invite_team_member",
+    description:
+      "הזמנת סוכן/ת חדש/ה לצוות המשרד, **למנהל/ת המשרד בלבד**. נשלחת הזמנה במייל ובוואטסאפ, " +
+      "והכרטיס מתחבר רק כשהמוזמן/ת נכנס/ת בעצמו/ה. דרושים אימייל ונייד של המוזמן/ת (שם אופציונלי). " +
+      "**שתי קריאות:** קודם בלי confirmed, והכלי מחזיר מה יישלח ולמי - תציגי/ה לסוכן/ת ותשאל/י " +
+      "\"להזמין?\"; רק אחרי \"כן\" קוראים שוב עם confirmed=true. action=resend שולח שוב (ואפשר לתקן " +
+      "אימייל) לפי member_id מהתשובה. מחיקת סוכן/ת ותיקון נייד נעשים ב-CRM בלבד (page_link topic team).",
+    input_schema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["invite", "resend"] },
+        member_email: { type: "string" },
+        member_phone: { type: "string", description: "נייד ישראלי של המוזמן/ת" },
+        member_name: { type: "string" },
+        member_id: { type: "string", description: "ל-resend בלבד" },
+        confirmed: { type: "boolean", description: "true רק אחרי שהמנהל/ת אישר/ה במפורש" },
+      },
+      required: [],
     },
   },
   {
@@ -2553,10 +2585,11 @@ async function resolvePropertyHood(
 }
 
 const OWNED_PROPERTY_COLS =
-  "id, title, images, street, house_number, city, floor, unit_label, rooms, deal_type, category, status, agent_id, agency_id";
+  "id, title, images, street, house_number, city, floor, unit_label, rooms, deal_type, category, size_sqm, status, agent_id, agency_id";
 
 type OwnedProperty = {
   id: string;
+  size_sqm?: number | null;
   title: string | null;
   images: unknown;
   street: string | null;
@@ -2622,7 +2655,7 @@ async function findDuplicateProperty(ctx: ToolContext, payload: Record<string, u
   if (!city || (!street && !title)) return null;
 
   const cols =
-    "id, listing_number, title, price, rooms, floor, unit_label, deal_type, property_type, city, street, house_number, status, updated_at";
+    "id, listing_number, title, price, rooms, floor, unit_label, deal_type, property_type, city, street, house_number, size_sqm, status, updated_at";
   const first = await ctx.supabase
     .from("properties")
     .select(cols)
@@ -2649,6 +2682,7 @@ async function findDuplicateProperty(ctx: ToolContext, payload: Record<string, u
     city: string | null;
     street: string | null;
     house_number: string | null;
+    size_sqm: number | null;
     status: string | null;
     updated_at: string | null;
   }>;
@@ -2672,12 +2706,14 @@ async function findDuplicateProperty(ctx: ToolContext, payload: Record<string, u
       rooms: payload.rooms == null || payload.rooms === "" ? null : Number(payload.rooms),
       deal: payload.deal_type == null ? null : String(payload.deal_type),
       commercial: payload.category === "commercial",
+      size: sizeOrNull(payload.size_sqm),
     };
     const row: ListedUnit = {
       floor: floorOrNull(p.floor),
       unit: p.unit_label == null ? null : String(p.unit_label),
       rooms: p.rooms == null || p.rooms === "" ? null : Number(p.rooms),
       deal: p.deal_type == null ? null : String(p.deal_type),
+      size: sizeOrNull(p.size_sqm),
       sameOffice: true,
     };
     const decision = sharedBuildingDecision(incoming, [row]);
@@ -2713,7 +2749,7 @@ async function activeAtStreet(
   const streetKey = normText(street);
   const houseKey = normText(house);
   if (!cityKey || !streetKey || !houseKey) return [];
-  const cols = "id, listing_number, city, street, house_number, floor, unit_label, rooms, deal_type, agency_id, status";
+  const cols = "id, listing_number, city, street, house_number, floor, unit_label, rooms, deal_type, size_sqm, agency_id, status";
   const prefix = houseNumberPrefix(house);
   if (!prefix) return [];
   const run = (select: string) => ctx.supabase
@@ -2730,7 +2766,7 @@ async function activeAtStreet(
     console.error("address conflict lookup failed", second.error?.code);
     return null;
   }
-  return (second.data as unknown as Record<string, unknown>[])
+  const matched = (second.data as unknown as Record<string, unknown>[])
     .filter((p) => {
       if (excludeId && String(p.id) === excludeId) return false;
       const storedStreet = String(p.street || "");
@@ -2739,15 +2775,47 @@ async function activeAtStreet(
       return normText(p.city) === cityKey
         && streetSame
         && sameHouseNumber(p.house_number, house);
-    })
+    });
+  // שם הבעלים של מודעות משרדים אחרים, להשוואה בשרת בלבד. לא חוזר למודל ולא לסוכן/ת.
+  const ownerByProperty = new Map<string, string>();
+  const foreignIds = matched
+    .filter((p) => String(p.agency_id || "") !== ctx.agent.agency_id)
+    .map((p) => String(p.id));
+  if (foreignIds.length) {
+    const owners = await ctx.supabase.from("property_owners").select("property_id, owner_name").in("property_id", foreignIds);
+    if (owners.error) console.error("owner lookup failed", owners.error.code);
+    for (const o of (owners.data || []) as Array<{ property_id: string; owner_name: string | null }>) {
+      if (o.owner_name) ownerByProperty.set(String(o.property_id), o.owner_name);
+    }
+  }
+  return matched
     .map((p) => ({
+      owner: ownerByProperty.get(String(p.id)) ?? null,
       floor: floorOrNull(p.floor),
       unit: p.unit_label == null ? null : String(p.unit_label),
       rooms: p.rooms == null || p.rooms === "" ? null : Number(p.rooms),
       deal: p.deal_type == null ? null : String(p.deal_type),
+      size: sizeOrNull(p.size_sqm),
       sameOffice: !!ctx.agent.agency_id && String(p.agency_id || "") === ctx.agent.agency_id,
       listing_number: p.listing_number == null ? null : Number(p.listing_number),
     }));
+}
+
+function ownerNameOrNull(value: unknown): string | null {
+  const t = String(value ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  return t || null;
+}
+
+/** שם הבעלים נשמר ב-property_owners (פנימי). לא נוגע בטלפון ובמייל שכבר שם. */
+async function saveOwnerName(ctx: ToolContext, propertyId: string, name: string | null): Promise<void> {
+  if (!name) return;
+  const { error } = await ctx.supabase.from("property_owners").upsert({ property_id: propertyId, owner_name: name }, { onConflict: "property_id" });
+  if (error) console.error("owner name save failed", error.code);
+}
+
+async function ownerNameOf(ctx: ToolContext, propertyId: string): Promise<string | null> {
+  const { data } = await ctx.supabase.from("property_owners").select("owner_name").eq("property_id", propertyId).maybeSingle();
+  return ownerNameOrNull((data as { owner_name?: unknown } | null)?.owner_name);
 }
 
 /** חסימה או שאלה. null = אפשר לשמור. כשל בדיקה אינו חוסם כאן. */
@@ -2762,10 +2830,17 @@ async function addressShareStop(
   deal: unknown,
   commercial: boolean,
   excludeId: string | null,
+  size: unknown = null,
+  owner: unknown = null,
+  ownerFallback?: () => Promise<string | null>,
 ): Promise<ShareStop | null> {
   const resolvedStreet = await resolveStreetAlias(ctx.supabase, String(city || ""), String(street || ""));
   const rows = await activeAtStreet(ctx, city, street, house, excludeId, resolvedStreet.keys);
   if (!rows) return null;
+  // שם הבעלים השמור של הנכס הזה נקרא רק כשיש מודעה של משרד אחר שיש לה בעלים רשום: אחרת אין מה להשוות.
+  const ownerName = owner ?? (ownerFallback && rows.some((r) => r.sameOffice === false && r.owner)
+    ? await ownerFallback()
+    : null);
   return shareStop(
     {
       floor: floorOrNull(floor),
@@ -2773,6 +2848,8 @@ async function addressShareStop(
       rooms: rooms == null || rooms === "" ? null : Number(rooms),
       deal: deal == null ? null : String(deal),
       commercial,
+      size: sizeOrNull(size),
+      owner: ownerName == null ? null : String(ownerName),
     },
     rows,
   );
@@ -2963,7 +3040,7 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   // רק כשמפתח הכפילות מתנגש. חדרים או עסקה שונים אינם שאלה. force_new לא מדלג על התנגשות אמיתית.
   const share = await addressShareStop(
     ctx, payload.city, street, houseNumber, payload.floor, payload.unit_label,
-    payload.rooms, payload.deal_type, payload.category === "commercial", null,
+    payload.rooms, payload.deal_type, payload.category === "commercial", null, payload.size_sqm, ownerNameOrNull(input.owner_name),
   );
   if (share) return share;
 
@@ -3003,9 +3080,12 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   if (images.length) payload.images = images;
   const heldCount = picked.hold;
 
+  // שם בעלים שנאמר נשמר לפני שהמודעה עולה: הטריגר משווה בעלים רק כשהם כבר ב-property_owners.
+  const ownerName = ownerNameOrNull(input.owner_name);
+  const activateAfterOwner = !!ownerName && payload.status === "active";
   const { data, error } = await ctx.supabase
     .from("properties")
-    .insert(payload)
+    .insert(activateAfterOwner ? { ...payload, status: "unpublished" } : payload)
     .select("id, title, lat, location_precision")
     .single();
 
@@ -3013,6 +3093,14 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
     await returnPendingImages(ctx, images);
     console.error("create property blocked", error.code, error.message);
     return { ok: false, error: publishErrorText(error.message) };
+  }
+  await saveOwnerName(ctx, data.id, ownerName);
+  if (activateAfterOwner) {
+    const act = await ctx.supabase.from("properties").update({ status: "active" }).eq("id", data.id);
+    if (act.error) {
+      console.error("activate after owner blocked", act.error.code, act.error.message);
+      return { ok: false, property_id: data.id, error: publishErrorText(act.error.message) };
+    }
   }
   // אזהרה בלבד, ורק בטיוטה. פרסום מיידי נחסם בטריגר והשגיאה כבר בטוחה.
   const elsewhereWarning = payload.status === "active"
@@ -3265,6 +3353,9 @@ async function toolUpdateProperty(ctx: ToolContext, input: Record<string, unknow
       deal,
       commercial,
       String(existing.id),
+      payload.size_sqm !== undefined ? payload.size_sqm : existing.size_sqm,
+      ownerNameOrNull(input.owner_name),
+      () => ownerNameOf(ctx, String(existing.id)),
     );
     if (share) return share;
   }
@@ -3285,6 +3376,7 @@ async function toolUpdateProperty(ctx: ToolContext, input: Record<string, unknow
     }
   }
   payload.updated_at = new Date().toISOString();
+  await saveOwnerName(ctx, propertyId, ownerNameOrNull(input.owner_name));
 
   const write = () => ctx.supabase
     .from("properties")
@@ -3849,8 +3941,6 @@ async function boardSection(
     minRooms?: unknown;
     maxRooms?: unknown;
     features?: readonly unknown[] | null;
-    required?: readonly unknown[] | null;
-    waived?: readonly unknown[] | null;
   },
 ): Promise<Record<string, unknown>> {
   if (!shouldAttachBoardListings(filters)) return boardStatusFields("skipped_feature");
@@ -3912,7 +4002,21 @@ async function clientBoardRanked(
   required: string[],
   waive: string[],
 ): Promise<Record<string, unknown>> {
-  if (!shouldAttachBoardListings({ required, waived: waive })) return boardStatusFields("skipped_feature");
+  // דרישת חובה אינה חוסמת את הלוחות: הן נבדקות לפי עיר, סוג, חדרים ומחיר,
+  // והסוכן/ת מתבקש/ת לוודא את הדרישות במודעה (board_verify_say).
+  const res = await clientBoardRankedCore(ctx, client, clientId, required, waive);
+  return res.board_status === "matches" || Array.isArray(res.demand_posts)
+    ? { ...res, ...boardVerifyFields(featureNames(required)) }
+    : res;
+}
+
+async function clientBoardRankedCore(
+  ctx: ToolContext,
+  client: Record<string, unknown>,
+  clientId: string,
+  required: string[],
+  waive: string[],
+): Promise<Record<string, unknown>> {
   const legacy = async () =>
     boardSection(ctx, await clientBoardScope(ctx, client), "client_matches", {
       dealType: client.deal_type,
@@ -3921,8 +4025,6 @@ async function clientBoardRanked(
       maxPrice: client.max_price,
       minRooms: client.min_rooms,
       maxRooms: client.max_rooms,
-      required,
-      waived: waive,
     });
   try {
     // שני המקורות במקביל: מודעות הלוחות, ופוסטים פתוחים בפייסבוק (עם טוקן ללחיצה).
@@ -4060,7 +4162,7 @@ async function toolSearchProperties(ctx: ToolContext, input: Record<string, unkn
           "אין אף נכס עם כל המאפיינים שנדרשו. **אל תציג/י נכסים.** אמור/אמרי זאת, ושאל/י " +
           "בשאלה אחת אם להציג גם נכסים בלי המאפיין, לפי by_feature. אחרי \"כן\" - " +
           "search_properties שוב בלי המאפיינים שאושרו, וליד כל נכס כתוב/כתבי מה חסר בו. " +
-          "כתבי גם את board_say: הלוחות לא נבדקו.",
+          "הלוחות נבדקים בכל זאת, לפי board_verify_note.",
       };
     }
   }
@@ -7060,7 +7162,7 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
       ? "אין אף נכס שיש בו את כל מאפייני החובה של הלקוח/ה. **אל תציג/י נכסים.** אמור/אמרי " +
         "זאת, ושאל/י בשאלה אחת אם להציג גם נכסים בלי המאפיין, לפי by_feature (\"יש 3 בלי " +
         "מעלית ו-1 בלי ממ״ד - להציג?\"). אחרי \"כן\" - client_matches שוב עם waive_features " +
-        "של המאפיינים שאושרו בלבד. כתבי גם את board_say: הלוחות לא נבדקו."
+        "של המאפיינים שאושרו בלבד. הלוחות נבדקים בכל זאת, לפי board_verify_note."
       : waive.length
       ? "הוצגו גם נכסים בלי המאפיינים שבוויתור. ליד כל נכס כזה כתוב/כתבי מה חסר בו " +
         "(missing_required), ואל תציג/י אותו כהתאמה מלאה."
@@ -10541,6 +10643,80 @@ function toolPageLink(ctx: ToolContext, input: Record<string, unknown>) {
  * דף המשרד לפייסבוק. לא פרסום: כפתור לדף הציבורי, והסוכן/ת משתף/ת.
  * בלי משרד, בלי slug, או כשהדף לא באוויר (agency_is_live) - הסבר, בלי כתובת.
  */
+const INVITE_YES = /(?:^|[^א-תa-z])(?:כן|בטח|אשר|אשרי|מאשר|מאשרת|אישור|שלח|שלחי|תזמין|תזמיני|הזמן|הזמיני|yes|ok)(?![א-תa-z])/i;
+/** אישור קצר בהודעה הנוכחית. הודעה ארוכה אינה אישור: היא יכולה להיות טקסט מועבר. */
+export function inviteConfirmedBy(text: unknown): boolean {
+  const t = String(text ?? "").trim();
+  return t.length > 0 && t.length <= 40 && INVITE_YES.test(t);
+}
+
+/** הזמנת סוכן/ת לצוות. מנהל/ת פעיל/ה בלבד לפי הכרטיס (השולח כבר אומת לפי הנייד), ואישור מפורש לפני שליחה. */
+async function toolInviteTeamMember(ctx: ToolContext, input: Record<string, unknown>) {
+  const { data: me } = await ctx.supabase.from("agency_members")
+    .select("id, agency_id, role, active, display_name").eq("id", ctx.agent.id).maybeSingle();
+  if (!me || !me.active || me.role !== "manager" || !me.agency_id) {
+    return {
+      ok: false, error: "managers_only",
+      guidance: "רק מנהל/ת המשרד יכול/ה להזמין סוכנים. אמרי זאת בקצרה, ואל תבקשי פרטים של המוזמן/ת.",
+    };
+  }
+  const action = input.action === "resend" ? "resend" : "invite";
+  const email = normalizeEmail(input.member_email);
+  const phone = normalizeMobile(input.member_phone);
+  const name = String(input.member_name || "").trim();
+  const memberId = String(input.member_id || "");
+
+  if (action === "invite") {
+    if (!email || !INVITE_EMAIL_RE.test(email)) return { ok: false, error: "invalid_email", guidance: "חסר אימייל תקין של המוזמן/ת. שאלי רק על זה." };
+    if (phone === null) return { ok: false, error: "missing_phone", guidance: "חסר נייד של המוזמן/ת, ההזמנה יוצאת גם בוואטסאפ. שאלי רק על זה." };
+    if (phone === false) return { ok: false, error: "invalid_phone", guidance: "זה לא נייד ישראלי (05X). בקשי מספר נייד." };
+  } else if (!memberId) {
+    return { ok: false, error: "missing_member_id" };
+  }
+  // האישור נקבע בקוד ולא רק במודל: ההודעה של המנהל/ת בתור הזה חייבת להיות "כן" קצר.
+  // טקסט שהמודל קרא (הודעה מועברת, הדבקה) אינו אישור.
+  const confirmedByUser = input.confirmed === true && inviteConfirmedBy(ctx.userText);
+  if (!confirmedByUser) {
+    if (action === "invite") {
+      const { data: taken } = await ctx.supabase.from("agency_members").select("id").ilike("email", email).limit(1).maybeSingle();
+      if (taken) return { ok: false, error: "email_in_use", guidance: "האימייל הזה כבר רשום בכרטיס אחר, כנראה הזמנה קודמת. בדקי בעמוד הצוות." };
+    }
+    return {
+      ok: true, needs_confirmation: true,
+      will_send: { action, email: email || null, phone: phone || null, name: name || null, member_id: memberId || null },
+      guidance: "הצגי בשורה אחת למי תישלח ההזמנה (אימייל ונייד) ושאלי \"להזמין?\". אל תקראי שוב לפני \"כן\" של המנהל/ת בהודעה נפרדת וקצרה.",
+    };
+  }
+  const { data: agency } = await ctx.supabase.from("agencies").select("name").eq("id", me.agency_id).maybeSingle();
+  try {
+    const out = await teamInvite(
+      ctx.supabase, { id: me.id, agency_id: me.agency_id },
+      { agencyName: agency?.name || "המשרד", inviterName: me.display_name || "מנהל/ת המשרד" },
+      { member_email: email, member_phone: input.member_phone, member_name: name, member_id: memberId },
+      action,
+    );
+    const b = out.body as Record<string, unknown>;
+    if (out.status >= 400) {
+      const errs: Record<string, string> = {
+        email_in_use: "האימייל הזה כבר רשום בכרטיס אחר, כנראה הזמנה קודמת. בדקי בעמוד הצוות.",
+        phone_in_use: "הנייד הזה כבר רשום אצל סוכן/ת אחר/ת.",
+        already_joined: "הסוכן/ת כבר הצטרף/ה.",
+      };
+      return { ok: false, error: String(b.error || "failed"), guidance: errs[String(b.error)] || "ההזמנה לא נשלחה. אמרי זאת ואל תנסי שוב ושוב." };
+    }
+    const sent = b.email_sent === true || b.wa_sent === true;
+    return {
+      ok: true, member_id: b.member_id ?? memberId, email_sent: b.email_sent === true, wa_sent: b.wa_sent === true,
+      guidance: sent
+        ? "ההזמנה נשלחה. אמרי באיזה ערוץ (מייל, וואטסאפ), ושהכרטיס יתחבר כשהוא/היא ייכנס/תיכנס. בלי הקישור."
+        : "הכרטיס נוצר אבל שני ערוצי המשלוח נכשלו. אמרי זאת, והציעי שליחה מחדש (action=resend) או שליחה ידנית מעמוד הצוות.",
+    };
+  } catch (e) {
+    console.error("invite_team_member failed", e instanceof Error ? e.message : e);
+    return { ok: false, error: "unhandled", guidance: "ההזמנה לא נשלחה בגלל תקלה. אמרי זאת בקצרה." };
+  }
+}
+
 async function toolOfficePageLink(ctx: ToolContext) {
   const agencyId = typeof ctx.agent.agency_id === "string" ? ctx.agent.agency_id.trim() : "";
   let slug: unknown = null;
@@ -10662,6 +10838,7 @@ async function runTool(
       case "update_profile": return await toolUpdateProfile(ctx, input);
       case "page_link": return toolPageLink(ctx, input);
       case "office_page_link": return await toolOfficePageLink(ctx);
+      case "invite_team_member": return await toolInviteTeamMember(ctx, input);
       default: return { ok: false, error: `כלי לא מוכר: ${name}` };
     }
   } catch (err) {
@@ -10728,6 +10905,11 @@ const SYSTEM_STATIC: string = (() => {
       "הסוכן/ת פותח/ת את הדף, לוחץ/ת שיתוף, ובוחר/ת פרופיל אישי, דף פייסבוק או קבוצה. " +
       "את לא מפרסמת. אם חזר button_sent - משפט אחד בלי כתובת ובלי טלפון, ואל תאמרי שפרסמת. " +
       "אם חזר say בלי כפתור - זה ההסבר, בלי לנחש דף. פרסום נכס = page_link עם topic marketing.",
+    "- **הזמנת סוכן/ת למשרד** = invite_team_member (מנהל/ת בלבד; הכלי בודק). בקשי אימייל ונייד של המוזמן/ת, " +
+      "קראי בלי confirmed, הציגי למי תישלח ושאלי \"להזמין?\", ורק אחרי \"כן\" קראי עם confirmed=true. " +
+      "מי שאינו/ה מנהל/ת - page_link topic team. **מחיקת סוכן/ת ותיקון נייד רק ב-CRM:** page_link topic team, בלי למחוק מכאן.",
+    "- **איפוס סיסמה** לא נעשה מהצ'אט: אין לך גישה לסיסמה. אל תמציאי מסך שחזור. " +
+      "הציעי כניסה עם Google (בלי סיסמה), ואם זה לא עוזר - פנייה לתמיכת הפלטפורמה.",
     "- **כשבאמת אין כלי** (חיבור יומן Google, כיבוי התראות): " +
       "page_link. אם חזר crm_button_sent - כתוב/י את say בלי כתובת, הכפתור נשלח אחרייך. " +
       "בלי כפתור, את say מעתיקים כמו שהוא, משפט אחד והקישור המדויק. בלי \"היכנסו לדשבורד\" ובלי \"דרך ה-CRM\" בלי נתיב. " +
@@ -10780,7 +10962,8 @@ const SYSTEM_STATIC: string = (() => {
       "board_status none: כתבי את board_say כמו שהוא בתוך התשובה, בלי הודעה נוספת. " +
       "skipped_feature: כתבי את board_say, ואל תאמרי שאין מודעות בלוחות. " +
       "unavailable: אל תזכירי את יד 2 ואת מדלן. " +
-      "מאפיין חובה או without_required: אין board_listings, ואל תציגי נכסים בלי המאפיין עד אישור.",
+      "מאפיין חובה או without_required: נכסים בלי המאפיין לא מוצגים עד אישור, אבל board_listings כן, " +
+      "עם board_verify_say (יש לוודא את הדרישה במודעה).",
     "- **דרישה מפורשת היא חובה.** \"עם ממ״ד\", \"חייב מעלית\", \"עם חניה\" = features ב-search_properties " +
       "(mamad, elevator, parking...), ולעולם לא נכס בלי המאפיין כאילו הוא מתאים. אם חזר without_required - " +
       "אין נכס עם הכול: אמור/אמרי זאת ושאל/י אם להציג גם בלי המאפיין, לפי by_feature. בלי אישור לא מציגים.",

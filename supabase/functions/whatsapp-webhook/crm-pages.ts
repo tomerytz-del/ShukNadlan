@@ -27,7 +27,7 @@ export interface PageLink {
 
 const TOPICS = [
   "agreements", "property", "client", "showcase", "agenda", "google_calendar",
-  "leads", "notifications", "marketing", "import", "home",
+  "leads", "notifications", "marketing", "import", "home", "team",
 ] as const;
 
 export function pageLink(siteBase: string, input: PageLinkInput): PageLink | null {
@@ -82,6 +82,10 @@ export function pageLink(siteBase: string, input: PageLinkInput): PageLink | nul
     case "import":
       path = "/crm?goto=accProperties";
       say = "אפשר גם לשלוח לי לכאן קובץ אקסל (כולל קובץ מיד2), או לייבא מהעמוד הזה:";
+      break;
+    case "team":
+      path = "/crm?goto=accTeam";
+      say = "ניהול הצוות (הזמנה, תיקון נייד, מחיקה) נעשה בעמוד הצוות, ורק מנהל/ת המשרד יכול/ה:";
       break;
     case "home":
       path = "/crm";

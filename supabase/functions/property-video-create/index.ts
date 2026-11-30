@@ -2,7 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { ensureTagged } from "../_shared/visualization.ts";
 import { authorizeInternalCaller } from "../_shared/cron-auth.ts";
-import { corsHeaders, json, pickScenes } from "../_shared/property-video.ts";
+import { corsHeaders, json, mainImageIsLandscape, pickScenes } from "../_shared/property-video.ts";
 import { grokIsOnline, startFalLegacy, startSiteRender } from "../_shared/reel-fallback.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
 
@@ -79,10 +79,6 @@ Deno.serve(async (req: Request) => {
   const propertyId = body?.property_id;
   if (!propertyId) return json({ error: "missing_property_id" }, 400);
   const replaceExisting = body?.replace_existing === true;
-  // תבנית D היא 1080x1920, ולכן הבקשה אנכית תמיד - גם אם בסוף היא מגיעה
-  // למסלול fal. ‏aspect_ratio בגוף הבקשה נשאר מתקבל ואינו משנה דבר.
-  const aspectRatio = "9:16";
-
   // ---- מי הסוכן/ת --------------------------------------------------------
   const supabase = createClient(supabaseUrl, serviceRoleKey);
   const internal = authorizeInternalCaller(req);
@@ -134,6 +130,13 @@ Deno.serve(async (req: Request) => {
   if (images.length === 0) {
     return json({ error: "no_images", message: "אין תמונות לנכס הזה - אי אפשר להפיק ממנו סרטון" }, 400);
   }
+
+  // ---- הפורמט: לפי התמונה הראשית --------------------------------------
+  // תבנית D (רילס) היא 1080x1920 תמיד. נכס שהתמונה הראשית שלו לרוחב מופק
+  // ישר במסלול fal ביחס 16:9, כדי שהסרטון יתאים לתמונה ולא ייחתך לאורך.
+  // לא הצלחנו לקרוא את המידות - רילס אנכי, כמו תמיד. הקריאה יוצאת עכשיו
+  // ומחכים לה רק כשצריך את התשובה, כדי שתרוץ במקביל לסיווג התמונות.
+  const landscapeP = mainImageIsLandscape(images[0]);
 
   // ---- כמה קליפים ובאיזה אורך -------------------------------------------
   // ‏clipCount הוא **תקרה** ולא יעד: pickScenes לוקחת min(תמונות, התקרה), ולכן
@@ -199,7 +202,9 @@ Deno.serve(async (req: Request) => {
   // לגיבוי של האתר ב-rendering. השורה נוצרת בסטטוס הזה בתוך הטרנזקציה של
   // החיוב, ולכן אין רגע שבו בקשה פתוחה אינה מוכרת לאינדקס הייחודי.
   const webhookToken = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
-  const grokOnline = await grokIsOnline(supabase);
+  const landscape = (await landscapeP) === true;
+  const aspectRatio = landscape ? "16:9" : "9:16";
+  const grokOnline = landscape ? false : await grokIsOnline(supabase);
 
   const base = {
     p_property_id: propertyId,
@@ -211,9 +216,9 @@ Deno.serve(async (req: Request) => {
   };
   let { data: started, error: startErr } = await supabase.rpc("start_property_video_job", {
     ...base,
-    p_initial_status: grokOnline ? "pending_reel" : "rendering",
-    p_producer: grokOnline ? "grok_reel" : "site_reel",
-    p_fallback_reason: grokOnline ? null : "producer_offline",
+    p_initial_status: landscape ? "generating_clips" : grokOnline ? "pending_reel" : "rendering",
+    p_producer: landscape ? "fal_legacy" : grokOnline ? "grok_reel" : "site_reel",
+    p_fallback_reason: landscape ? "landscape_main_image" : grokOnline ? null : "producer_offline",
   });
   // ‏PGRST202: המיגרציה של תבנית D עוד לא הוחלה (הפונקציות והמיגרציות
   // נפרסות במקביל אחרי מיזוג). בדקות האלה - המסלול הקודם כמו שהיה: fal.
@@ -239,7 +244,7 @@ Deno.serve(async (req: Request) => {
     estimated_seconds: REEL_SECONDS,
   };
 
-  if (legacy) {
+  if (legacy || landscape) {
     const r = await startFalLegacy(supabase, jobId);
     if (!r.ok) return json({ error: r.error, detail: r.detail ?? null, refunded: r.refunded, refund_pending: r.refund_pending }, 502);
     return json({ ...accepted, status: "generating_clips", estimated_seconds: r.seconds });

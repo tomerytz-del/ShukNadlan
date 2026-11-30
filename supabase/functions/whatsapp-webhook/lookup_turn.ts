@@ -312,6 +312,7 @@ const MUTATING_TOOLS = new Set([
   "agenda_update",
   "cancel_showing",
   "update_profile",
+  "invite_team_member",
 ]);
 
 /** כלי שכותב. list_properties ו-search_properties אינם כאן: בורר שלהם נשאר כשאין פעולה. */

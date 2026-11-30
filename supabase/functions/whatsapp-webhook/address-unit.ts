@@ -14,6 +14,10 @@ export interface UnitAddress {
   deal?: string | null;
   /** מסחרי בלי חדרים: משרד בבניין, לא דירה. */
   commercial?: boolean;
+  /** שטח במ"ר. מבדיל משרדים באותה קומה כשאין מספר משרד (כמו property_units_conflict). */
+  size?: number | null;
+  /** שם הבעלים כפי שנאמר. מול יחידה זהה של משרד אחר: שם שונה = יחידה אחרת, שם זהה = דורש מספר. */
+  owner?: string | null;
 }
 
 export interface ListedUnit extends UnitAddress {
@@ -23,6 +27,14 @@ export interface ListedUnit extends UnitAddress {
 }
 
 export type ShareStop =
+  | {
+    ok: false;
+    needs_owner: true;
+    error: string;
+    say: string;
+    guidance: string;
+    listing_number: number | null;
+  }
   | {
     ok: false;
     needs_unit: true;
@@ -72,6 +84,18 @@ export const UNIT_ELSEWHERE_SAY =
 export const UNIT_ELSEWHERE_GUIDANCE =
   "אמרי את say כמו שהוא. אל תציעי למלא מספר משרד או קומה כדי לעקוף, ואל תמסרי שם, טלפון או כתובת אתר.";
 
+/** יחידה זהה של משרד אחר, ולמודעה הקיימת יש בעלים רשום: שואלים את השם. בלי לחשוף את הקיים. */
+export const OWNER_ASK_SAY =
+  "בכתובת הזו כבר מפורסמת יחידה זהה אצל משרד אחר. מה שם הבעלים של הנכס?";
+
+export const OWNER_ASK_GUIDANCE =
+  "הנכס לא נשמר. אמרי את say כמו שהוא ואל תנחשי שם. אחרי שהסוכן/ת עונה, קראי שוב לאותו כלי עם owner_name בדיוק כפי שנאמר. " +
+  "אל תגלי מי הבעלים הרשום, מי המתווך/ת או איזה משרד. אין למסור טלפון ואין לכתוב כתובת אתר.";
+
+/** אותו בעלים כבר רשום ליחידה באותה כתובת: מספר דירה או משרד מפריד, ורק אם הוא שונה. */
+export const OWNER_UNIT_ASK_SAY =
+  "בעלים בשם הזה כבר רשום ליחידה באותה כתובת. כדי לשמור יחידה נוספת שלו צריך מספר דירה, מספר משרד או קומה, והוא חייב להיות שונה מהקיים. מה המספר?";
+
 export function floorOrNull(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const n = Number(value);
@@ -119,6 +143,7 @@ export function dedupeKeyCollides(incoming: UnitAddress, row: ListedUnit): boole
   if (dealKey(incoming.deal) !== dealKey(row.deal)) return false;
   const inFloor = floorOrNull(incoming.floor);
   const rowFloor = floorOrNull(row.floor);
+  if (sizeSeparates(incoming, row, inFloor, rowFloor)) return false;
   if (inFloor === rowFloor) return true;
   return row.sameOffice === false && rowFloor === null && inFloor !== null;
 }
@@ -138,6 +163,33 @@ export function cleanUnitLabel(value: unknown): string | null {
   return s || null;
 }
 
+export function sizeOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * בניין משרדים: כמה משרדים באותה קומה (או בלי קומה) ובלי מספר משרד. שטח שונה הוא יחידה אחרת,
+ * כמו property_units_conflict במסד (הטריגר כבר מבדיל כך). רק במסחרי בלי חדרים, בלי מספר
+ * משרד בשני הצדדים ובלי קומה בשניהם. שטח שלא נאמר בצד החדש מול שטח ידוע הוא גם "שונה", כמו במסד.
+ */
+function sizeSeparates(
+  incoming: UnitAddress,
+  row: ListedUnit,
+  inFloor: number | null,
+  rowFloor: number | null,
+): boolean {
+  if (!commercialWithoutRooms(incoming)) return false;
+  if (normUnit(incoming.unit) || normUnit(row.unit)) return false;
+  if (inFloor !== null || rowFloor !== null) return false;
+  const inSize = sizeOrNull(incoming.size);
+  const rowSize = sizeOrNull(row.size);
+  // המשרד של הסוכן/ת עצמו: שטח שלא נאמר אינו הוכחה שזו יחידה אחרת (אזהרת כפילות עצמית נשארת).
+  if (row.sameOffice !== false && (inSize === null || rowSize === null)) return false;
+  return inSize !== rowSize;
+}
+
 function commercialWithoutRooms(incoming: UnitAddress): boolean {
   return incoming.commercial === true && roomsKey(incoming.rooms) === "";
 }
@@ -154,6 +206,28 @@ export function unitSeparates(incoming: UnitAddress, row: ListedUnit): boolean {
   return false;
 }
 
+/** שם בעלים להשוואה: בלי ניקוד, גרשיים ופיסוק; מילים בלי סדר. */
+export function ownerTokens(value: unknown): string[] {
+  const s = String(value ?? "")
+    .replace(/[\u0591-\u05C7]/g, "")
+    .replace(/["'׳״,.\-]/g, " ")
+    .toLowerCase();
+  return Array.from(new Set(s.split(/\s+/).filter(Boolean))).sort();
+}
+
+/**
+ * אותו בעלים: אותן מילים בכל סדר, או שהשם הקצר כולל לפחות שתי מילים וכולו בתוך הארוך
+ * ("ישראל ישראלי" מול "ישראל כהן ישראלי"). מילה אחת בלבד נחשבת זהה רק כשהיא כל השם בשני הצדדים.
+ */
+export function sameOwnerName(a: unknown, b: unknown): boolean {
+  const x = ownerTokens(a);
+  const y = ownerTokens(b);
+  if (!x.length || !y.length) return false;
+  if (x.join(" ") === y.join(" ")) return true;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return short.length >= 2 && short.every((t) => long.includes(t));
+}
+
 /**
  * אותו רחוב ומספר בית כבר סוננו על ידי הקורא.
  * שואלים מספר רק כשמפתח הכפילות באמת מתנגש ואין מספר.
@@ -162,11 +236,23 @@ export function unitSeparates(incoming: UnitAddress, row: ListedUnit): boolean {
 export function sharedBuildingDecision(
   incoming: UnitAddress,
   existing: ListedUnit[],
-): "allow" | "ask" | "block" | "elsewhere" {
+): "allow" | "ask" | "block" | "elsewhere" | "ask_owner" | "ask_unit_owner" {
   const hits = existing.filter((row) => dedupeKeyCollides(incoming, row));
   if (!hits.length) return "allow";
   const foreign = hits.filter((row) => row.sameOffice === false);
-  if (foreign.some((row) => !unitSeparates(incoming, row))) return "elsewhere";
+  const blocking = foreign.filter((row) => !unitSeparates(incoming, row));
+  if (blocking.length) {
+    // יחידה זהה של משרד אחר. בלי בעלים רשום בקיימת אין מה להשוות, וזו אותה חסימה כמו קודם.
+    if (blocking.some((row) => !ownerTokens(row.owner).length)) return "elsewhere";
+    if (!ownerTokens(incoming.owner).length) return "ask_owner";
+    const same = blocking.filter((row) => sameOwnerName(row.owner, incoming.owner));
+    if (same.length) {
+      // אותו בעלים: רק מספר דירה/משרד שונה מהקיים מפריד. מספר שהומצא מול בעלים אחר אינו נבדק כאן.
+      if (!normUnit(incoming.unit)) return "ask_unit_owner";
+      if (same.some((row) => normUnit(row.unit) === normUnit(incoming.unit))) return "elsewhere";
+    }
+    // בעלים אחר, או אותו בעלים עם מספר שונה: יחידה אחרת. ממשיכים לבדיקת המשרד עצמו.
+  }
   const local = hits.filter((row) => row.sameOffice !== false);
   if (!local.length) return "allow";
   if (!normUnit(incoming.unit)) return "ask";
@@ -187,6 +273,18 @@ export function shareStop(incoming: UnitAddress, existing: ListedUnit[]): ShareS
       guidance: UNIT_ASK_GUIDANCE,
       listing_number: listingOf(hit || existing[0]),
     };
+  }
+  if (kind === "ask_owner" || kind === "ask_unit_owner") {
+    const hit = existing.find((row) => row.sameOffice === false && dedupeKeyCollides(incoming, row));
+    const unit = kind === "ask_unit_owner";
+    return {
+      ok: false,
+      ...(unit ? { needs_unit: true as const } : { needs_owner: true as const }),
+      error: unit ? OWNER_UNIT_ASK_SAY : OWNER_ASK_SAY,
+      say: unit ? OWNER_UNIT_ASK_SAY : OWNER_ASK_SAY,
+      guidance: unit ? UNIT_ASK_GUIDANCE : OWNER_ASK_GUIDANCE,
+      listing_number: listingOf(hit || existing[0]),
+    } as ShareStop;
   }
   if (kind === "elsewhere") {
     const foreign = existing.find((row) => row.sameOffice === false && dedupeKeyCollides(incoming, row));

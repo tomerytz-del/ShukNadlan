@@ -371,6 +371,8 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   }
   .hero-tool svg{width:18px;height:18px}
   .hero-tool:hover{background:#fff}
+  video:fullscreen{object-fit:contain!important;background:#000}
+  video:-webkit-full-screen{object-fit:contain!important;background:#000}
   /* תגית המחיר: זכוכית כהה מעל התמונה הראשית — המחיר נקרא לפני כל דבר אחר */
   .hero-price{
     position:absolute;bottom:12px;inset-inline-start:12px;z-index:3;
@@ -1589,6 +1591,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
              קיים בכל נכס ונשאר מעוגן בפינה. זה לא פקד ניגון אלא מתג קול —
              הסרטון רץ בלולאה ממילא, והשאלה היחידה היא אם שומעים אותו. -->
         <button type="button" class="hero-tool" id="heroSoundBtn" hidden></button>
+        <button type="button" class="hero-tool" id="heroFullscreenBtn" aria-label="צפייה בסרטון במסך מלא" title="מסך מלא" hidden></button>
       </div>
       <div class="hero-price" id="heroPrice" hidden>
         <div class="num" id="heroPriceNum"></div>

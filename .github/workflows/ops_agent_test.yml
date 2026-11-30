@@ -27,6 +27,8 @@ on:
       - "scripts/search_feature_cases.json"
       - "scripts/ops_anon_rpc_test.py"
       - "scripts/ops_live_queue_test.py"
+      - "scripts/ops_frontend_images_test.py"
+      - "scripts/ops_engine_silent_test.py"
       - "scripts/ops_ads_test.py"
       - "scripts/check_markets.py"
       - "assets/markets.js"
@@ -51,6 +53,8 @@ on:
       - "scripts/search_feature_cases.json"
       - "scripts/ops_anon_rpc_test.py"
       - "scripts/ops_live_queue_test.py"
+      - "scripts/ops_frontend_images_test.py"
+      - "scripts/ops_engine_silent_test.py"
       - "scripts/ops_ads_test.py"
       - "scripts/check_markets.py"
       - "assets/markets.js"
@@ -127,6 +131,16 @@ jobs:
       # פעמיים. על שני הממצאים של 28.9.2026.
       - name: ‏slow_ttfb / queue_blocked מודדות את מה שהן טוענות
         run: python3 scripts/ops_live_queue_test.py
+
+      # ‏תמונה שאף דף אינו מצהיר עליה אינה "כבדה", ו-12 תגיות של אותו לוגו
+      # הן הורדה אחת. על 24 הממצאים של 30.11.2026.
+      - name: ‏heavy_image / eager_images סופרות הורדות
+        run: python3 scripts/ops_frontend_images_test.py
+
+      # ‏מנוע שקרא את הפידים שלו בהצלחה אינו "שותק": סוף השבוע של
+      # ‏30.11.2026 (58.4 שעות בלי מבזק, שש ריצות ירוקות).
+      - name: ‏engine_silent מבדיל בין "לא רץ" ל"אין מה לשמור"
+        run: python3 scripts/ops_engine_silent_test.py
 
       # ‏קונסולת השיווק (probes/ads.py): טוקן פג נמדד על הקריאה האחרונה,
       # וקמפיין תנועה שמעולם לא הביא לידים אינו "קמפיין בלי לידים".

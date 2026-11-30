@@ -68,6 +68,22 @@ description: הסרטון השיווקי לנכס בריפו של שוק נדל�
 `reel-producer` חיה. אדום עם `HTTP 401` = הסוד לא תואם. רינדור אמיתי עם קול
 מ-Azure דורש בקשה אמיתית, כלומר חיוב - לשאול לפני.
 
+## 0א. פורמט לפי התמונה הראשית, והודעת "עלה לאתר"
+
+- **רילס D הוא 1080x1920 בלבד.** ‏`property-video-create` קוראת את מידות
+  `images[0]` (‏`mainImageIsLandscape`: כותרת הקובץ, https בלבד, עד 128KB) ונכס
+  עם תמונה ראשית **לרוחב** נפתח ישר ב-`generating_clips` / `fal_legacy` /
+  ‏`landscape_main_image` ביחס 16:9, בלי Grok ובלי הגיבוי. מידות שלא נקראו =
+  אנכי. **אין לשנות את `tools/` כדי לתמוך ברוחב**: זו גרסה חדשה של התבנית מ-Grok.
+- **‏`complete_property_video_job` כותבת את ההתראה "הסרטון עלה"** עם
+  `https://shuknadlan.co.il/p/<listing_number>` בגוף, ועם `suppress_push = false`
+  מפורש (‏`check_notification_backfill.py`). כתובת בגוף יוצאת בוואטסאפ ככפתור
+  "לדף הנכס". שינוי בה = העתק מהגרסה האחרונה (`20271212090000`), הסקיל
+  `agent-notifications`, סעיף 3.
+- **הסרטון בדף הנכס:** כפתור מסך מלא (`heroFullscreenBtn`, ‏`setupHeroSound` ב-
+  `assets/property.js`). דפדפן לא מציג פקדים במסך מלא בלי `controls`, ולכן הם
+  נדלקים רק בזמן המסך המלא, והקשה על הסרטון אז אינה מתג קול.
+
 ## 1. החיוב קודם, ולכן כל כישלון אחריו חייב זיכוי
 
 `start_property_video_job` מחייבת **לפני** השליחה ל-fal (הסקיל

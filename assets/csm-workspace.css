@@ -37,6 +37,8 @@
 .csm-col.is-risk{background:var(--gold-tint)}
 .csm-col h4{font-size:.8rem;margin:0 0 8px;display:flex;justify-content:space-between;gap:6px}
 .csm-col-empty{font-size:.75rem;color:var(--ink-soft);text-align:center;padding:14px 0}
+/* בטלפון "כל השלבים" הוא רשימה אחת ארוכה: עמודה ריקה רק דוחפת את הכרטיסים למטה, והצ'יפים כבר מראים 0 */
+@media (max-width:640px){ .csm-board>.csm-col.is-empty{display:none} }
 .csm-card{position:relative;background:#fff;border:1px solid var(--line);border-radius:var(--radius-md);padding:12px;margin-bottom:10px;font-size:.84rem;box-shadow:0 1px 2px rgba(18,40,64,.05);transition:box-shadow .15s}
 .csm-card:hover{box-shadow:0 4px 14px rgba(18,40,64,.1)}
 .csm-card-head,.csm-fb-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
@@ -141,7 +143,7 @@
 .csm-mentor-sugg{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 .csm-chip{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:.76rem;cursor:pointer;text-align:start;color:var(--ink)}
 .csm-mentor-form{display:flex;gap:8px;align-items:flex-end}
-.csm-mentor-form textarea{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:8px 10px;font:inherit;font-size:.82rem}
+.csm-mentor-form textarea{flex:1;min-width:0;min-height:96px;border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:8px 10px;font:inherit;font-size:.82rem}
 .csm-mentor-q{margin-top:12px;font-weight:700;font-size:.82rem}
 .csm-mentor-a{margin-top:6px;background:var(--paper-raised);border-radius:var(--radius-sm);padding:12px;font-size:.84rem;line-height:1.65;white-space:pre-line}
 .csm-staff-row{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:var(--radius-sm);padding:10px;margin-bottom:8px;font-size:.8rem}
@@ -197,7 +199,7 @@
 .csm-kpi.is-risk strong{color:var(--gold)}
 .csm-today-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
 .csm-call-top{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
-.csm-call-top>details[open]{flex:1 1 100%}
+.csm-call-top>details[open],.csm-call-top>#csmDialPanel{flex:1 1 100%}
 .csm-more-menu>summary{font-size:1.1rem;line-height:1;width:44px;height:44px}
 /* "⋯" הוא האחרון בשורה, ולכן בקצה השמאלי: התפריט נפתח ימינה ממנו ולא אל מחוץ למסך */
 .csm-more-menu .csm-menu-panel{inset-inline-start:auto;inset-inline-end:0}
@@ -263,7 +265,7 @@
 .csm-call-tools{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:10px}
 .csm-call-tools .csm-search{flex:1 1 220px;margin-bottom:0}
 .csm-call-tools label{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;font-weight:700;color:var(--ink-soft)}
-.csm-call-tools input[type=date]{border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:8px 10px;font:inherit;font-size:.8rem;background:#fff;min-height:40px}
+.csm-call-tools input[type=date],.csm-retry-at input{border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:8px 10px;font:inherit;font-size:.8rem;background:#fff;min-height:40px}
 .csm-ret{margin-inline-start:6px;white-space:nowrap}
 button.csm-tag.csm-ret{border:0;cursor:pointer;font-family:inherit}
 .btn.csm-ret{padding:3px 10px;font-size:.72rem;min-height:32px}
@@ -281,6 +283,9 @@ button.csm-tag.csm-ret{border:0;cursor:pointer;font-family:inherit}
 .csm-dir.out{color:#1D4A7A}
 .csm-tag.miss{background:#FBE3E1;color:#9B2C22}
 .csm-call-facts{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:.8rem;color:var(--ink-soft);margin-bottom:8px}
+.csm-retry{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px 12px;margin:4px 0 10px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--paper-raised)}
+.csm-retry-btns{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:1 1 100%}
+.csm-retry-at{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;font-weight:700;color:var(--ink-soft)}
 .csm-call-notes .btn-gold{margin:8px 0 12px}
 @media (max-width:640px){
   .csm-call-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
