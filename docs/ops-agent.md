@@ -266,7 +266,7 @@ python ops_scan.py --only frontend --dry-run   # בלי מסד בכלל
 על אותן שעות ביום הקודם. מה שכן היה אמיתי: ‏`explain analyze` על גוף
 ‏`notification_push_has_backlog` כשאילתה (ולא על הקריאה לפונקציה, שמראה רק
 ‏`Result`) הראה שהמתכנן מריץ שלוש פונקציות על כל 540 ההתראות שבחלון לפני
-הצירוף לסוכנים, ואת `notification_push_log_holds` על כל היומן. ‏`20271202150000`
+הצירוף לסוכנים, ואת `notification_push_log_holds` על כל היומן. ‏`20271211100000`
 מצמצמת קודם (‏CTE ‏materialized) ומריצה אחר כך: ‏246ms ← 112ms, אותה קבוצת
 תוצאות. ומאותו יום הכותרת של ממצא על פקודת cron נושאת את שם השער
 (‏`cron: notification_push_ready`), כי כל הפקודות האלה זהות ב-200 התווים
