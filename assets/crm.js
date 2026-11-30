@@ -6,6 +6,7 @@ const GEOCODE_FUNCTION_URL = SUPABASE_URL + '/functions/v1/geocode-address';
 /* ‏קישור איפוס סיסמה מהמייל נוחת כאן עם #...type=recovery. נקרא לפני שהלקוח צורך את הכתובת.
    כל עוד הדגל דלוק אין ניתוב לדשבורד: מי שלחץ/ה על הקישור מקבל/ת קודם מסך "סיסמה חדשה". */
 let passwordRecovery = /[#&]type=recovery\b/.test(window.location.hash);
+const RECOVERY_EXPIRED_MSG = 'קישור איפוס הסיסמה פג תוקף. אפשר לבקש קישור חדש ב"שכחתי סיסמה".';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 /* ‏כותרות הקריאה ל-Edge Function בשם המשתמש/ת המחובר/ת. ‏function ולא const:
@@ -941,6 +942,8 @@ function armLoginTrackers(){
 }
 
 function showLoginCard(message){
+  // מסך הכניסה מחליף את מסך הסיסמה החדשה (יציאה, פג תוקף): בלי איפוס הדגל routeAfterAuth ממשיך לדלג
+  passwordRecovery = false;
   if (window.dlMark) window.dlMark('login');
   clearTimeout(bootWatchdog);
   cleanAuthParamsFromUrl();
@@ -1296,7 +1299,7 @@ document.getElementById('recoverForm').addEventListener('submit', async (e)=>{
   btn.disabled = true; btn.textContent = 'שומר…';
   try{
     const { error } = await sb.auth.updateUser({ password: pw });
-    if (error){ errEl.textContent = 'לא הצלחנו לשמור: ' + heErr(error); return; }
+    if (error){ errEl.textContent = authErrorText(error, 'לא הצלחנו לשמור: '); return; }
     passwordRecovery = false;
     cleanAuthParamsFromUrl();
     const { data: { session } } = await sb.auth.getSession();
@@ -34810,7 +34813,7 @@ sb.auth.onAuthStateChange((event, session)=>{
   }
   if (event !== 'INITIAL_SESSION' && event !== 'SIGNED_IN') return;
   setTimeout(()=>{
-    if (passwordRecovery){ if (session) showRecoverCard(); else if (event === 'INITIAL_SESSION') showLoginCard('קישור איפוס הסיסמה פג תוקף. אפשר לבקש קישור חדש ב"שכחתי סיסמה".'); return; }
+    if (passwordRecovery){ if (session) showRecoverCard(); else if (event === 'INITIAL_SESSION') showLoginCard(RECOVERY_EXPIRED_MSG); return; }
     if (session) routeAfterAuthWhenVisible(session);
     else if (event === 'INITIAL_SESSION') showLoginCard();
   }, 0);
@@ -37744,7 +37747,7 @@ if (window.ExitGuard){
   }
   if (passwordRecovery){
     if (session) showRecoverCard();
-    else { passwordRecovery = false; showLoginCard('קישור איפוס הסיסמה פג תוקף. אפשר לבקש קישור חדש ב"שכחתי סיסמה".'); }
+    else { passwordRecovery = false; showLoginCard(RECOVERY_EXPIRED_MSG); }
     return;
   }
   if (session) await routeAfterAuth(session);
