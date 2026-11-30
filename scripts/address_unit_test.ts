@@ -178,6 +178,23 @@ check("עם קומה בצד אחד השטח אינו מפריד",
     || shareStop({ ...office60, floor: 2 }, [{ ...officeBuilding[0], floor: 2, size: 100 }]) !== null);
 check("המסד: שטח מפריד רק במסחרי בלי חדרים (אותו כלל)", readFileSync(new URL("../supabase/migrations/20271116133000_property_unit_label.sql", import.meta.url), "utf8").includes("p_old_size is not distinct from p_new_size"));
 
+// בעלים (30.11.2026): יחידה זהה של משרד אחר. בעלים שונה = יחידה אחרת, אותו בעלים = רק מספר שונה.
+import { OWNER_ASK_SAY, OWNER_UNIT_ASK_SAY, sameOwnerName } from "../supabase/functions/whatsapp-webhook/address-unit.ts";
+const ident: ListedUnit = { floor: 3, unit: null, rooms: null, deal: "rent", size: 60, owner: "דוד כהן", sameOffice: false, listing_number: 5 };
+const inc: UnitAddress = { floor: 3, unit: null, rooms: null, deal: "rent", commercial: true, size: 60, owner: null };
+check("שם הבעלים: סדר ופיסוק", sameOwnerName("כהן דוד", "דוד כהן") && sameOwnerName("ד\"ר דוד-כהן", "דוד כהן"));
+check("שם הבעלים: שם קצר בתוך ארוך, אבל לא מילה אחת", sameOwnerName("דוד כהן", "דוד משה כהן") && !sameOwnerName("דוד", "דוד כהן") && !sameOwnerName("דוד לוי", "דוד כהן"));
+check("יחידה זהה אצל משרד אחר, בלי שם בעלים: שואלים", shareStop(inc, [ident])?.error === OWNER_ASK_SAY);
+check("בלי בעלים רשום בקיימת: חסימה כמו קודם", shareStop({ ...inc, owner: "דוד כהן" }, [{ ...ident, owner: null }])?.error === UNIT_ELSEWHERE_SAY);
+check("בעלים אחר: מותר", shareStop({ ...inc, owner: "משה לוי" }, [ident]) === null);
+check("אותו בעלים בלי מספר: שואלים מספר", shareStop({ ...inc, owner: "כהן דוד" }, [ident])?.error === OWNER_UNIT_ASK_SAY);
+check("אותו בעלים עם מספר שונה: מותר", shareStop({ ...inc, owner: "דוד כהן", unit: "8" }, [{ ...ident, unit: "7" }]) === null);
+check("אותו בעלים עם אותו מספר: חסום", shareStop({ ...inc, owner: "דוד כהן", unit: "7" }, [{ ...ident, unit: "7" }])?.error === UNIT_ELSEWHERE_SAY);
+check("דירה (לא משרד), אותו בעלים ומספר חדש מול יחידה בלי מספר: מותר",
+  shareStop({ ...inc, commercial: false, rooms: 4, owner: "דוד כהן", unit: "12" }, [{ ...ident, rooms: 4 }]) === null);
+check("השאלות אינן חושפות בעלים, משרד או סוכן",
+  ![OWNER_ASK_SAY, OWNER_UNIT_ASK_SAY].some((t) => /כהן|משרד ב|טלפון|http/.test(t)));
+
 if (failed) {
   console.error(`\n${failed} failed`);
   process.exit(1);
