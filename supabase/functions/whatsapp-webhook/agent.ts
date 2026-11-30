@@ -31,6 +31,7 @@ import {
   houseNumberPrefix,
   sameHouseNumber,
   shareStop,
+  sizeOrNull,
   sharedBuildingDecision,
   type ListedUnit,
   type ShareStop,
@@ -473,6 +474,12 @@ const propertyFields = {
     description:
       "מספר משרד, חנות או יחידה בתוך הבניין, רק אם הסוכן/ת אמר/ה אותו. " +
       "אל תמציאי מספר ואל תשימי 1. קומה היא floor, לא כאן.",
+  },
+  owner_name: {
+    type: "string",
+    description:
+      "שם הבעלים של הנכס, רק אם נאמר. נדרש כשחזר needs_owner (יחידה זהה אצל משרד אחר). " +
+      "אל תמציאי שם ואל תגלי את הבעלים הרשום של מודעה אחרת.",
   },
   size_sqm: { type: "number", description: 'שטח במ"ר.' },
   built_size_sqm: { type: "number", description: 'שטח בנוי במ"ר.' },
@@ -2578,10 +2585,11 @@ async function resolvePropertyHood(
 }
 
 const OWNED_PROPERTY_COLS =
-  "id, title, images, street, house_number, city, floor, unit_label, rooms, deal_type, category, status, agent_id, agency_id";
+  "id, title, images, street, house_number, city, floor, unit_label, rooms, deal_type, category, size_sqm, status, agent_id, agency_id";
 
 type OwnedProperty = {
   id: string;
+  size_sqm?: number | null;
   title: string | null;
   images: unknown;
   street: string | null;
@@ -2647,7 +2655,7 @@ async function findDuplicateProperty(ctx: ToolContext, payload: Record<string, u
   if (!city || (!street && !title)) return null;
 
   const cols =
-    "id, listing_number, title, price, rooms, floor, unit_label, deal_type, property_type, city, street, house_number, status, updated_at";
+    "id, listing_number, title, price, rooms, floor, unit_label, deal_type, property_type, city, street, house_number, size_sqm, status, updated_at";
   const first = await ctx.supabase
     .from("properties")
     .select(cols)
@@ -2674,6 +2682,7 @@ async function findDuplicateProperty(ctx: ToolContext, payload: Record<string, u
     city: string | null;
     street: string | null;
     house_number: string | null;
+    size_sqm: number | null;
     status: string | null;
     updated_at: string | null;
   }>;
@@ -2697,12 +2706,14 @@ async function findDuplicateProperty(ctx: ToolContext, payload: Record<string, u
       rooms: payload.rooms == null || payload.rooms === "" ? null : Number(payload.rooms),
       deal: payload.deal_type == null ? null : String(payload.deal_type),
       commercial: payload.category === "commercial",
+      size: sizeOrNull(payload.size_sqm),
     };
     const row: ListedUnit = {
       floor: floorOrNull(p.floor),
       unit: p.unit_label == null ? null : String(p.unit_label),
       rooms: p.rooms == null || p.rooms === "" ? null : Number(p.rooms),
       deal: p.deal_type == null ? null : String(p.deal_type),
+      size: sizeOrNull(p.size_sqm),
       sameOffice: true,
     };
     const decision = sharedBuildingDecision(incoming, [row]);
@@ -2738,7 +2749,7 @@ async function activeAtStreet(
   const streetKey = normText(street);
   const houseKey = normText(house);
   if (!cityKey || !streetKey || !houseKey) return [];
-  const cols = "id, listing_number, city, street, house_number, floor, unit_label, rooms, deal_type, agency_id, status";
+  const cols = "id, listing_number, city, street, house_number, floor, unit_label, rooms, deal_type, size_sqm, agency_id, status";
   const prefix = houseNumberPrefix(house);
   if (!prefix) return [];
   const run = (select: string) => ctx.supabase
@@ -2755,7 +2766,7 @@ async function activeAtStreet(
     console.error("address conflict lookup failed", second.error?.code);
     return null;
   }
-  return (second.data as unknown as Record<string, unknown>[])
+  const matched = (second.data as unknown as Record<string, unknown>[])
     .filter((p) => {
       if (excludeId && String(p.id) === excludeId) return false;
       const storedStreet = String(p.street || "");
@@ -2764,15 +2775,47 @@ async function activeAtStreet(
       return normText(p.city) === cityKey
         && streetSame
         && sameHouseNumber(p.house_number, house);
-    })
+    });
+  // שם הבעלים של מודעות משרדים אחרים, להשוואה בשרת בלבד. לא חוזר למודל ולא לסוכן/ת.
+  const ownerByProperty = new Map<string, string>();
+  const foreignIds = matched
+    .filter((p) => String(p.agency_id || "") !== ctx.agent.agency_id)
+    .map((p) => String(p.id));
+  if (foreignIds.length) {
+    const owners = await ctx.supabase.from("property_owners").select("property_id, owner_name").in("property_id", foreignIds);
+    if (owners.error) console.error("owner lookup failed", owners.error.code);
+    for (const o of (owners.data || []) as Array<{ property_id: string; owner_name: string | null }>) {
+      if (o.owner_name) ownerByProperty.set(String(o.property_id), o.owner_name);
+    }
+  }
+  return matched
     .map((p) => ({
+      owner: ownerByProperty.get(String(p.id)) ?? null,
       floor: floorOrNull(p.floor),
       unit: p.unit_label == null ? null : String(p.unit_label),
       rooms: p.rooms == null || p.rooms === "" ? null : Number(p.rooms),
       deal: p.deal_type == null ? null : String(p.deal_type),
+      size: sizeOrNull(p.size_sqm),
       sameOffice: !!ctx.agent.agency_id && String(p.agency_id || "") === ctx.agent.agency_id,
       listing_number: p.listing_number == null ? null : Number(p.listing_number),
     }));
+}
+
+function ownerNameOrNull(value: unknown): string | null {
+  const t = String(value ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  return t || null;
+}
+
+/** שם הבעלים נשמר ב-property_owners (פנימי). לא נוגע בטלפון ובמייל שכבר שם. */
+async function saveOwnerName(ctx: ToolContext, propertyId: string, name: string | null): Promise<void> {
+  if (!name) return;
+  const { error } = await ctx.supabase.from("property_owners").upsert({ property_id: propertyId, owner_name: name }, { onConflict: "property_id" });
+  if (error) console.error("owner name save failed", error.code);
+}
+
+async function ownerNameOf(ctx: ToolContext, propertyId: string): Promise<string | null> {
+  const { data } = await ctx.supabase.from("property_owners").select("owner_name").eq("property_id", propertyId).maybeSingle();
+  return ownerNameOrNull((data as { owner_name?: unknown } | null)?.owner_name);
 }
 
 /** חסימה או שאלה. null = אפשר לשמור. כשל בדיקה אינו חוסם כאן. */
@@ -2787,10 +2830,17 @@ async function addressShareStop(
   deal: unknown,
   commercial: boolean,
   excludeId: string | null,
+  size: unknown = null,
+  owner: unknown = null,
+  ownerFallback?: () => Promise<string | null>,
 ): Promise<ShareStop | null> {
   const resolvedStreet = await resolveStreetAlias(ctx.supabase, String(city || ""), String(street || ""));
   const rows = await activeAtStreet(ctx, city, street, house, excludeId, resolvedStreet.keys);
   if (!rows) return null;
+  // שם הבעלים השמור של הנכס הזה נקרא רק כשיש מודעה של משרד אחר שיש לה בעלים רשום: אחרת אין מה להשוות.
+  const ownerName = owner ?? (ownerFallback && rows.some((r) => r.sameOffice === false && r.owner)
+    ? await ownerFallback()
+    : null);
   return shareStop(
     {
       floor: floorOrNull(floor),
@@ -2798,6 +2848,8 @@ async function addressShareStop(
       rooms: rooms == null || rooms === "" ? null : Number(rooms),
       deal: deal == null ? null : String(deal),
       commercial,
+      size: sizeOrNull(size),
+      owner: ownerName == null ? null : String(ownerName),
     },
     rows,
   );
@@ -2988,7 +3040,7 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   // רק כשמפתח הכפילות מתנגש. חדרים או עסקה שונים אינם שאלה. force_new לא מדלג על התנגשות אמיתית.
   const share = await addressShareStop(
     ctx, payload.city, street, houseNumber, payload.floor, payload.unit_label,
-    payload.rooms, payload.deal_type, payload.category === "commercial", null,
+    payload.rooms, payload.deal_type, payload.category === "commercial", null, payload.size_sqm, ownerNameOrNull(input.owner_name),
   );
   if (share) return share;
 
@@ -3028,9 +3080,12 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   if (images.length) payload.images = images;
   const heldCount = picked.hold;
 
+  // שם בעלים שנאמר נשמר לפני שהמודעה עולה: הטריגר משווה בעלים רק כשהם כבר ב-property_owners.
+  const ownerName = ownerNameOrNull(input.owner_name);
+  const activateAfterOwner = !!ownerName && payload.status === "active";
   const { data, error } = await ctx.supabase
     .from("properties")
-    .insert(payload)
+    .insert(activateAfterOwner ? { ...payload, status: "unpublished" } : payload)
     .select("id, title, lat, location_precision")
     .single();
 
@@ -3038,6 +3093,14 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
     await returnPendingImages(ctx, images);
     console.error("create property blocked", error.code, error.message);
     return { ok: false, error: publishErrorText(error.message) };
+  }
+  await saveOwnerName(ctx, data.id, ownerName);
+  if (activateAfterOwner) {
+    const act = await ctx.supabase.from("properties").update({ status: "active" }).eq("id", data.id);
+    if (act.error) {
+      console.error("activate after owner blocked", act.error.code, act.error.message);
+      return { ok: false, property_id: data.id, error: publishErrorText(act.error.message) };
+    }
   }
   // אזהרה בלבד, ורק בטיוטה. פרסום מיידי נחסם בטריגר והשגיאה כבר בטוחה.
   const elsewhereWarning = payload.status === "active"
@@ -3290,6 +3353,9 @@ async function toolUpdateProperty(ctx: ToolContext, input: Record<string, unknow
       deal,
       commercial,
       String(existing.id),
+      payload.size_sqm !== undefined ? payload.size_sqm : existing.size_sqm,
+      ownerNameOrNull(input.owner_name),
+      () => ownerNameOf(ctx, String(existing.id)),
     );
     if (share) return share;
   }
@@ -3310,6 +3376,7 @@ async function toolUpdateProperty(ctx: ToolContext, input: Record<string, unknow
     }
   }
   payload.updated_at = new Date().toISOString();
+  await saveOwnerName(ctx, propertyId, ownerNameOrNull(input.owner_name));
 
   const write = () => ctx.supabase
     .from("properties")

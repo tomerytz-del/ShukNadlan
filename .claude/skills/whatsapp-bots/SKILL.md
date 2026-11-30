@@ -865,3 +865,8 @@ node --experimental-strip-types scripts/property_import_deal_test.ts  # אם נ�
 
 - **הזמנה:** `invite_team_member`, למנהל/ת בלבד (נבדק בכרטיס), בשתי קריאות (בלי `confirmed` ואז עם), הליבה ב-`_shared/team-invite.ts` ומשותפת ל-`add-team-member`. **מחיקת סוכן/ת ותיקון נייד רק ב-CRM**: `page_link` topic `team`. לא מוסיפים `revoke` לבוט.
 - **איפוס סיסמה** לא נעשה מהצ'אט, ובכוונה. ב-`crm.html` אין מסך שחזור סיסמה לסוכנים (יש רק ב-`professional-crm`), ולכן הפרומפט אוסר להמציא מסך כזה: מציעים כניסה עם Google, ואחרת תמיכת הפלטפורמה.
+
+## יחידה זהה בבניין: שם הבעלים (30.11.2026)
+
+`addressShareStop` (בבוט) והטריגר `properties_guard_duplicate` מבדילים יחידות זהות של משרד אחר לפי בעלים: בלי שם - `needs_owner`
+("מה שם הבעלים?"), שם שונה - עולה, אותו שם - מספר דירה/משרד שונה מהקיים. שם הבעלים הקיים לעולם לא חוזר למודל. שם נשמר ב-`property_owners` לפני הפרסום (`owner_name`). `docs/property-status-exclusivity.md`.
