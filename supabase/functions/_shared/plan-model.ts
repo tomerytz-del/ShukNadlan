@@ -16,6 +16,8 @@
 // משפט בעברית שנוצר כאן היה חי רק בתשובה אחת ונעלם ברענון.
 // ============================================================================
 
+import { snapToVector, vectorWalls, type PlanVector, type VectorInfo } from "./plan-vector.ts";
+
 export type Rect = [number, number, number, number];
 export type Opening = ["d" | "w" | "s", number, number];
 export type Wall = { h?: number; v?: number; a: number; b: number; t: "ext" | "int" | "rail"; o?: Opening[] };
@@ -54,6 +56,8 @@ export type PlanSettings = {
   declared_area_sqm: number | null;
   declared_balcony_sqm: number | null;
   checks: PlanCheck[];
+  /** נוכח רק כשהגיע וקטור (PDF): האם הקירות הוצמדו אליו, וכמה. מידע ולא אזהרה, ולכן לא ב-checks */
+  vector?: VectorInfo;
 };
 
 export class PlanReadError extends Error {
@@ -409,7 +413,7 @@ export function inferWalls(rooms: Room[], read: Wall[], g: Grid, tol: number, sc
   return { rooms: out, walls };
 }
 
-export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: number, hints: PlanHints | null = null): { model: PlanModel; settings: PlanSettings } {
+export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: number, hints: PlanHints | null = null, vector: PlanVector | null = null): { model: PlanModel; settings: PlanSettings } {
   const W = Math.round(imgW), H = Math.round(imgH);
   if (!validImageSize(W, H)) throw new PlanReadError("bad_image_size", "גודל התמונה אינו תקין");
   const checks: PlanCheck[] = [];
@@ -536,6 +540,49 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
     const ratio = cm / px;
     if (ratio > 0.2 && ratio < 12) ratios.push(ratio);
   }
+  // ---- קירות מהווקטור (PDF): מה שנקרא מוצמד לקווים המדויקים. אין וקטור או אין בו קירות: הכול כמו תמיד ----
+  let vecInfo: PlanSettings["vector"];
+  if (vector) {
+    const dpx = walls.flatMap((w) => (w.o ?? []).filter((o) => o[0] === "d").map((o) => o[2] - o[1]));
+    const s0 = ratios.length ? median(ratios) : dpx.length ? 85 / median(dpx) : 0;
+    const vw = s0 > 0.2 && s0 < 12 ? vectorWalls(vector, s0) : null;
+    if (!vw) vecInfo = { used: false };
+    else {
+      const snap = snapToVector(vw, s0, minSide, walls, rooms, solids);
+      // התוויות והמנורות נבנו ממלבני החדרים שלפני ההצמדה: בונים מחדש, כמו אחרי שחזור קירות
+      labels.length = 0;
+      lamps.length = 0;
+      for (const r of rooms) {
+        const q = r.r[0], cx = Math.round((q[0] + q[2]) / 2), cy = Math.round((q[1] + q[3]) / 2);
+        labels.push([r.name, cx, cy]);
+        if (!r.nc) lamps.push([cx, cy]);
+      }
+      // קנה מידה מצלעות חדרים: מידה כתובה שמתאימה לצלע של חדר (בטווח 12%) נותנת ס"מ לפיקסל מדויק, כי הצלע כבר על פני הקירות.
+      // מתקבל רק בטווח 10% מהקנה מידה שנקרא (אחרת הקריאה נשארת)
+      const rv: number[] = [];
+      for (const d of list(raw.dimensions, 8)) {
+        const cm = num((d as Record<string, unknown>)?.cm), b = boxPx(d, W, H);
+        if (cm === null || !b || cm < 30 || cm > 3000) continue;
+        const hz = b.x2 - b.x1 >= b.y2 - b.y1, len = hz ? b.x2 - b.x1 : b.y2 - b.y1, mx = (b.x1 + b.x2) / 2, my = (b.y1 + b.y2) / 2;
+        let side = 0, bestErr = 0.12;
+        for (const r of rooms) {
+          if (r.bal || r.svc) continue;
+          for (const q of r.r) {
+            const pw = 0.15 * (q[2] - q[0]), ph = 0.15 * (q[3] - q[1]);
+            if (mx < q[0] - pw || mx > q[2] + pw || my < q[1] - ph || my > q[3] + ph) continue;
+            const sd = hz ? q[2] - q[0] : q[3] - q[1], err = Math.abs(sd / len - 1);
+            if (err < bestErr) { bestErr = err; side = sd; }
+          }
+        }
+        if (side > 0) rv.push(cm / side);
+      }
+      // חריג אחד (חדר שהקריאה צירה רחב מדי) אינו פוסל: סומכים על הרוב. לפחות שלוש מידות בטווח 4% מהחציון, והן לפחות חצי מהמידות
+      const mid = rv.length ? median(rv) : 0, inl = rv.filter((r) => Math.abs(r / mid - 1) <= 0.04);
+      const fromRooms = inl.length >= 3 && inl.length * 2 >= rv.length && Math.abs(median(inl) / s0 - 1) <= 0.1;
+      if (fromRooms) { ratios.length = 0; ratios.push(...inl); }
+      vecInfo = { used: true, ...snap, scale_from_rooms: fromRooms };
+    }
+  }
   // כל מקור נבדק בטווח לפני שהוא מתקבל: שטח שנקרא שגוי (1,200 במקום 120) נופל לרוחב הדלת, לא לברירת המחדל
   const sane = (v: number) => v > 0.2 && v < 12;
   let scale = 1.5;
@@ -653,6 +700,7 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
       declared_area_sqm: declaredArea !== null && declaredArea > 0 ? declaredArea : null,
       declared_balcony_sqm: declaredBalcony !== null && declaredBalcony > 0 ? declaredBalcony : null,
       checks,
+      vector: vecInfo,
     },
   };
 }

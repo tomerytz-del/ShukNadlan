@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   autoFurnish, buildModel, imageSize, isPlanModel, mirrorModel, mirrorSettings, parseHints, parsePlanReading, PlanReadError,
 } from "../supabase/functions/_shared/plan-model.ts";
+import { parsePlanVector, snapEnd, vectorWalls, type PlanVector } from "../supabase/functions/_shared/plan-vector.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -415,6 +416,113 @@ test("buildModel: בריכה נכנסת כריהוט pool במידות אמית�
   assert.equal(pools({ ...base, pool: { x1: 300, y1: 200, x2: 600, y2: 320 } })[0][3], 90, "בריכה אופקית: סיבוב 90");
   assert.equal(pools(base).length, 0);
   assert.equal(pools({ ...base, pool: { x1: 300, y1: 200, x2: 302, y2: 500 } }).length, 0, "צר מדי: לא בריכה");
+});
+
+
+// ---- קירות מהווקטור (plan-vector.ts) ----
+// תמונה ריבועית 1000x1000: קואורדינטה מנורמלת היא פיקסל. קירות אמיתיים בעובי 12 פיקסלים כל 50 פיקסלים (34 זוגות ארוכים)
+const VW = 1000;
+const gridPen = (lw: number, step = 50, t = 12): PlanVector["pens"][0] => {
+  const h: [number, number, number][] = [], v: [number, number, number][] = [];
+  for (let c = 100; c <= 900; c += step) { h.push([c - t / 2, 100, 900], [c + t / 2, 100, 900]); v.push([c - t / 2, 100, 900], [c + t / 2, 100, 900]); }
+  return { lw, h, v };
+};
+const vecOf = (...pens: PlanVector["pens"]): PlanVector => ({ w: VW, h: VW, pens });
+// הקריאה סוטה 7 פיקסלים מהקירות האמיתיים (y=100, y=500, x=100, x=600, x=900)
+const vecRaw = () => ({
+  rooms: [
+    { kind: "living", name: "סלון", x1: 103, y1: 103, x2: 597, y2: 497 },
+    { kind: "bedroom", x1: 603, y1: 103, x2: 897, y2: 497 },
+  ],
+  walls: [
+    { kind: "exterior", x1: 100, y1: 107, x2: 900, y2: 107 },
+    { kind: "exterior", x1: 100, y1: 507, x2: 900, y2: 507, openings: [{ kind: "window", x1: 200, y1: 507, x2: 300, y2: 507 }] },
+    { kind: "exterior", x1: 107, y1: 100, x2: 107, y2: 500 },
+    { kind: "interior", x1: 607, y1: 100, x2: 607, y2: 500, openings: [{ kind: "door", x1: 607, y1: 200, x2: 607, y2: 280 }] },
+    { kind: "exterior", x1: 893, y1: 100, x2: 893, y2: 500 },
+  ],
+  dimensions: [
+    { cm: 512, x1: 100, y1: 300, x2: 600, y2: 300 },
+    { cm: 407, x1: 350, y1: 100, x2: 350, y2: 500 },
+    { cm: 302, x1: 600, y1: 300, x2: 900, y2: 300 },
+  ],
+  north_deg: null, apartment_sqm: null, balcony_sqm: null,
+});
+
+test("parsePlanVector: מידות אחרות או קווים פגומים נדחים, ועודף נחתך", () => {
+  const ok = vecOf(gridPen(13));
+  assert.ok(parsePlanVector(ok, VW, VW));
+  assert.equal(parsePlanVector(ok, 1200, VW), null, "תמונה אחרת");
+  assert.equal(parsePlanVector({ w: VW, h: VW, pens: "x" }, VW, VW), null);
+  assert.equal(parsePlanVector(null, VW, VW), null);
+  assert.equal(parsePlanVector({ w: VW, h: VW, pens: [{ lw: 1, h: [[1, 2]], v: [["a", 1, 2]] }] }, VW, VW), null, "בלי קו תקין");
+  const dirty = parsePlanVector({ w: VW, h: VW, pens: [{ lw: 3, h: [[10, 5, 9], [NaN, 0, 5], [5000, 0, 9], [20, 9, 5], ...gridPen(0).h], v: gridPen(0).v }] }, VW, VW)!;
+  assert.equal(dirty.pens[0].h.length, gridPen(0).h.length + 1, "הקו התקין [10,5,9] נשאר, ושלוש הפגומות נזרקו");
+  const many = parsePlanVector({ w: VW, h: VW, pens: Array.from({ length: 12 }, (_, i) => gridPen(i + 1)) }, VW, VW)!;
+  assert.equal(many.pens.length, 6, "עד שישה עטים");
+});
+
+test("vectorWalls: העט הכבד שיש בו קירות, לא העט עם הכי הרבה זוגות", () => {
+  // עט דק עם 160 קווים (רשת צפופה) מול עט כבד עם קירות: הכבד נבחר
+  assert.equal(vectorWalls(vecOf(gridPen(1, 25, 12), gridPen(13)), 1)?.pen, 13);
+  // עט כבד בלי קירות (חמישה קווים בלבד): נופלים לעט הבא
+  const few = { lw: 13, h: [[100, 100, 900], [112, 100, 900]] as [number, number, number][], v: [[100, 100, 900], [112, 100, 900], [300, 100, 900], [312, 100, 900]] as [number, number, number][] };
+  assert.equal(vectorWalls(vecOf(few, gridPen(5)), 1)?.pen, 5);
+  assert.equal(vectorWalls(vecOf(few), 1), null, "אין עט קירות");
+  assert.equal(vectorWalls(vecOf(gridPen(13)), 0), null, "בלי קנה מידה");
+});
+
+test("buildModel עם וקטור: קירות וחדרים מוצמדים, וקנה המידה מצלעות החדרים", () => {
+  const vec = vecOf(gridPen(13));
+  const base = buildModel(vecRaw(), VW, VW);
+  const { model, settings } = buildModel(vecRaw(), VW, VW, null, vec);
+  const hs = model.walls.filter((w) => w.h !== undefined).map((w) => w.h).sort();
+  const vs = model.walls.filter((w) => w.v !== undefined).map((w) => w.v).sort();
+  assert.deepEqual(hs, [100, 500], "הקירות האופקיים על מרכז הקיר");
+  assert.deepEqual(vs, [100, 600, 900]);
+  assert.deepEqual(model.rooms[0].r[0], [106, 106, 594, 494], "החדר על פני הקירות");
+  assert.deepEqual(model.rooms[1].r[0], [606, 106, 894, 494]);
+  assert.deepEqual(base.model.rooms[0].r[0], [103, 103, 597, 497], "בלי וקטור: כמו שנקרא");
+  assert.equal(settings.vector?.used, true);
+  assert.equal(settings.vector?.walls_snapped, 5);
+  assert.equal(settings.vector?.scale_from_rooms, true);
+  assert.ok(Math.abs(settings.scale - 1.049) < 0.003, `scale ${settings.scale}`);
+  assert.ok(base.settings.scale < 1.03, "הקריאה לבדה: קנה מידה גס");
+  assert.equal(base.settings.vector, undefined, "בלי וקטור אין שדה");
+  // הפתח של החלון נשאר על הקיר שזז, בתוך טווחו
+  const win = model.walls.find((w) => w.h === 500)!;
+  assert.deepEqual(win.o, [["w", 200, 300]]);
+});
+
+test("buildModel עם וקטור שאין בו קירות: המודל זהה לזה בלי וקטור", () => {
+  const base = buildModel(vecRaw(), VW, VW);
+  const weak = buildModel(vecRaw(), VW, VW, null, vecOf({ lw: 1, h: [[10, 0, 50], [20, 0, 50], [30, 0, 50], [40, 0, 50]], v: [] }));
+  assert.deepEqual(weak.model, base.model);
+  assert.equal(weak.settings.vector?.used, false);
+  assert.equal(weak.settings.scale, base.settings.scale);
+});
+
+test("buildModel עם וקטור: שני חדרים מסכימים אינם מספיקים לשינוי קנה המידה", () => {
+  const raw = vecRaw();
+  raw.dimensions = raw.dimensions.slice(0, 2);
+  const { settings } = buildModel(raw, VW, VW, null, vecOf(gridPen(13)));
+  assert.equal(settings.vector?.scale_from_rooms, false);
+  assert.ok(settings.scale < 1.03);
+});
+
+test("buildModel עם וקטור: מידה חריגה אחת אינה פוסלת את קנה המידה מצלעות החדרים", () => {
+  const raw = vecRaw();
+  raw.dimensions.push({ cm: 520, x1: 100, y1: 200, x2: 600, y2: 200 });   // מידה שגויה: 520 על צלע שנמדדת 488
+  const { settings } = buildModel(raw, VW, VW, null, vecOf(gridPen(13)));
+  assert.equal(settings.vector?.scale_from_rooms, true);
+  assert.ok(Math.abs(settings.scale - 1.049) < 0.003, `scale ${settings.scale}`);
+});
+
+test("snapEnd: רק קיר ניצב שחוצה את קו הקיר סוגר אותו", () => {
+  const perp = [{ c: 490, t: 12, a: 400, b: 600 }, { c: 505, t: 12, a: 80, b: 120 }];
+  assert.equal(snapEnd(500, 100, perp, 22), 505, "הקיר ב-x=490 קיים רק ב-y=400..600");
+  assert.equal(snapEnd(500, 500, perp, 22), 490);
+  assert.equal(snapEnd(500, 300, perp, 22), null);
 });
 
 console.log(`✓ ${passed} בדיקות של plan-model עברו`);

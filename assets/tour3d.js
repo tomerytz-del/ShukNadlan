@@ -37,16 +37,63 @@ async function pdfOpen(file){
     var tc=await (await doc.getPage(i)).getTextContent(),n=tc.items.filter(function(t){return /^-?\d{2,4}-?$/.test(String(t.str).trim())}).length;
     if(n>top){top=n;best=i}
   }
-  return {doc:doc,task:task,pages:doc.numPages,best:best};
+  return {doc:doc,task:task,pages:doc.numPages,best:best,lib:lib};
 }
-async function pdfToJpeg(doc,no){
-  var page=await doc.getPage(no),v0=page.getViewport({scale:1});
+/* קווי הקירות מה-PDF, באותם פיקסלים של התמונה ששולחים. ייצוא AutoCAD שומר את הקווים בקואורדינטות המקור, ולכן
+   הקירות מדויקים עד הסנטימטר (docs/plan-3d-tour.md, "קירות מ-PDF וקטורי"). רק קווים ישרים אופקיים ואנכיים, לפי עובי עט;
+   הבחירה איזה עט הוא הקירות נעשית בשרת (plan-vector.ts, שם גם אותן מגבלות של 6 עטים ו-2000 קווים). כל כשל כאן הוא "בלי וקטור": התמונה לבדה נקראת כמו תמיד.
+   מעקב אחרי save/restore/transform, עובי קו (גם מ-ExtGState), קו מקווקו (מדלגים עליו: ציר או מידה, לא קיר) ו-form xobject, כי ה-transform של כל קו קובע את מקומו ואת עוביו */
+function pdfVector(lib,ol,v){
+  var O=lib.OPS,F=ol.fnArray,A=ol.argsArray;
+  var STROKE={};[O.stroke,O.closeStroke,O.fillStroke,O.eoFillStroke,O.closeFillStroke,O.closeEOFillStroke].forEach(function(o){if(o!==undefined)STROKE[o]=1});
+  var mul=function(m,n){return [m[0]*n[0]+m[2]*n[1],m[1]*n[0]+m[3]*n[1],m[0]*n[2]+m[2]*n[3],m[1]*n[2]+m[3]*n[3],m[0]*n[4]+m[2]*n[5]+m[4],m[1]*n[4]+m[3]*n[5]+m[5]]};
+  var ctm=v.transform.slice(),lw=1,dash=false,stack=[],pens={},MINLEN=4;
+  function seg(m,x1,y1,x2,y2,w){
+    var X1=m[0]*x1+m[2]*y1+m[4],Y1=m[1]*x1+m[3]*y1+m[5],X2=m[0]*x2+m[2]*y2+m[4],Y2=m[1]*x2+m[3]*y2+m[5];
+    var key=Math.round(w*10)/10,p=pens[key]||(pens[key]={lw:key,h:[],v:[]});
+    if(Math.abs(Y1-Y2)<0.3&&Math.abs(X1-X2)>=MINLEN)p.h.push([(Y1+Y2)/2,Math.min(X1,X2),Math.max(X1,X2)]);
+    else if(Math.abs(X1-X2)<0.3&&Math.abs(Y1-Y2)>=MINLEN)p.v.push([(X1+X2)/2,Math.min(Y1,Y2),Math.max(Y1,Y2)]);
+  }
+  for(var i=0;i<F.length;i++){
+    var f=F[i],a=A[i];
+    if(f===O.save||f===O.paintFormXObjectBegin){stack.push([ctm,lw,dash]);if(f===O.paintFormXObjectBegin&&a&&a[0])ctm=mul(ctm,a[0])}
+    else if(f===O.restore||f===O.paintFormXObjectEnd){var t=stack.pop();if(t){ctm=t[0];lw=t[1];dash=t[2]}}
+    else if(f===O.transform)ctm=mul(ctm,a);
+    else if(f===O.setLineWidth)lw=a[0];
+    else if(f===O.setDash)dash=!!(a[0]&&a[0].length);
+    else if(f===O.setGState)a[0].forEach(function(g){if(g[0]==='LW')lw=g[1];else if(g[0]==='D')dash=!!(g[1]&&g[1][0]&&g[1][0].length)});
+    else if(f===O.constructPath&&STROKE[a[0]]&&!dash){
+      var d=a[1]&&a[1][0];if(!d)continue;
+      var w=lw*Math.sqrt(Math.abs(ctm[0]*ctm[3]-ctm[1]*ctm[2])),m=ctm,cx=0,cy=0,sx=0,sy=0;
+      for(var k=0;k<d.length;){
+        var op=d[k];
+        if(op===0){cx=sx=d[k+1];cy=sy=d[k+2];k+=3}
+        else if(op===1){seg(m,cx,cy,d[k+1],d[k+2],w);cx=d[k+1];cy=d[k+2];k+=3}
+        else if(op===2){cx=d[k+5];cy=d[k+6];k+=7}
+        else if(op===3){cx=d[k+3];cy=d[k+4];k+=5}
+        else{seg(m,cx,cy,sx,sy,w);cx=sx;cy=sy;k+=1}
+      }
+    }
+  }
+  /* שישה העטים הכבדים, ובכל עט הקווים הארוכים ביותר (עד 2000 לכיוון): מגביל את גודל הבקשה בלי לאבד קירות */
+  var out=Object.keys(pens).map(function(k){return pens[k]}).sort(function(p,q){return q.lw-p.lw}).slice(0,6).map(function(p){
+    var cut=function(L){return L.sort(function(x,y){return (y[2]-y[1])-(x[2]-x[1])}).slice(0,2000).map(function(l){return [Math.round(l[0]*10)/10,Math.round(l[1]*10)/10,Math.round(l[2]*10)/10]})};
+    return {lw:p.lw,h:cut(p.h),v:cut(p.v)};
+  });
+  return out.length?{w:Math.round(v.width),h:Math.round(v.height),pens:out}:null;
+}
+/* מחזיר {blob, vector}: התמונה לשרת, והווקטור (או null) לצידה */
+async function pdfToJpeg(st,no){
+  var doc=st.doc,page=await doc.getPage(no),v0=page.getViewport({scale:1});
   var v=page.getViewport({scale:Math.min(PDF_SIDE/Math.max(v0.width,v0.height),8)});
   var c=document.createElement('canvas');c.width=Math.round(v.width);c.height=Math.round(v.height);
   var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
-  await page.render({canvasContext:x,viewport:v}).promise;
+  /* רשימת הפעולות נתבקשת לפני הציור ומחכים לשתיהן יחד: אחרת pdf.js מנתח את העמוד פעמיים */
+  var olP=page.getOperatorList(),rd=page.render({canvasContext:x,viewport:v}).promise;
+  olP.catch(function(){});await rd;
+  var vector=null;try{vector=pdfVector(st.lib,await olP,v)}catch(e){vector=null}
   try{
-    for(var q of [.9,.7,.5]){var b=await new Promise(function(ok){c.toBlob(ok,'image/jpeg',q)});if(b&&b.size<=MAX_FILE)return b}
+    for(var q of [.9,.7,.5]){var b=await new Promise(function(ok){c.toBlob(ok,'image/jpeg',q)});if(b&&b.size<=MAX_FILE)return {blob:b,vector:vector}}
   }finally{c.width=c.height=0}
   throw {error:'image_too_large'};
 }
@@ -342,18 +389,19 @@ async function openHome(){
 
   function msg(el,t,bad){el.textContent=t;el.classList.toggle('bad',!!bad)}
   $('nGo').addEventListener('click',async function(){
-    var file=$('nFile').files[0],btn=this,out=$('nMsg');
+    var file=$('nFile').files[0],btn=this,out=$('nMsg'),vector=null;
     if(!file)return;
     if(!isPdf(file)&&file.size>MAX_FILE)return msg(out,'התמונה גדולה מדי. עד 6MB.',true);
     btn.disabled=true;msg(out,'קוראים את התוכנית. זה לוקח עד דקה, לא לסגור את הדף.');
     try{
       if(isPdf(file)){
-        file=await pdfToJpeg(pdfState.doc,+$('nPage').value||pdfState.best);
+        var pj=await pdfToJpeg(pdfState,+$('nPage').value||pdfState.best);file=pj.blob;vector=pj.vector;
       }
       var b64=await new Promise(function(ok,no){var fr=new FileReader();fr.onload=function(){ok(String(fr.result).split(',')[1]||'')};fr.onerror=no;fr.readAsDataURL(file)});
       /* רשות. הטווחים נבדקים רק בשרת (parseHints), וערך שגוי מתעלמים ממנו */
       var hints={apartment_sqm:parseFloat($('nArea').value)||null,rooms:parseFloat($('nRooms').value)||null};
       var req={action:'create',owner_kind:kind(),name:$('nName').value.trim(),image_base64:b64,hints:hints};
+      if(vector)req.vector=vector;
       if(floorBase){req.floor_of=floorBase.id;req.floor_label=$('nFloor').value.trim()}
       var d=await callFn(req);
       location.href=tourUrl(d.model_id,true);
