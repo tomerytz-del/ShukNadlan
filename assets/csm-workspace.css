@@ -199,7 +199,7 @@
 .csm-kpi.is-risk strong{color:var(--gold)}
 .csm-today-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
 .csm-call-top{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
-.csm-call-top>details[open]{flex:1 1 100%}
+.csm-call-top>details[open],.csm-call-top>#csmDialPanel{flex:1 1 100%}
 .csm-more-menu>summary{font-size:1.1rem;line-height:1;width:44px;height:44px}
 /* "⋯" הוא האחרון בשורה, ולכן בקצה השמאלי: התפריט נפתח ימינה ממנו ולא אל מחוץ למסך */
 .csm-more-menu .csm-menu-panel{inset-inline-start:auto;inset-inline-end:0}

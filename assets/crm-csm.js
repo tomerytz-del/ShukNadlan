@@ -258,8 +258,8 @@ function csmRender(){
   else host.innerHTML = csmLibraryHtml();
 }
 
-/* הפעולה הראשית של כל מסך יושבת בכותרת שלו (csm.html), באותו מקום ובאותו גודל. ב-CRM אין כותרת מסך,
-   ושם הכפתור נשאר בתוך התוכן (csmHasPageHead) */
+/* הפעולה הראשית של כל מסך יושבת בכותרת שלו (csm.html), באותו מקום ובאותו גודל. ב-CRM אין כותרת מסך:
+   מסך שמוצג גם שם (היום - הלידים) מצייר את אותו כפתור בתוך התוכן, מאותה פונקציה (csmHasPageHead) */
 function csmHasPageHead(){ return !!document.getElementById('csmPageAction'); }
 function csmPageActionHtml(tab){
   if (tab === 'agenda') return '<button type="button" class="btn btn-gold" data-csm-ev-new="">+ פגישה חדשה</button>';
@@ -872,9 +872,8 @@ function csmCallToolsHtml(){
 
 /* שיחה חדשה מתוך היומן: אותו חיוג חופשי של הלידים. לאשת צוות בלבד - בפיקוח אין קו */
 function csmCallDialHtml(){
-  // ב-csm.html הכפתור "שיחה חדשה" בכותרת המסך פותח את הלוח הזה ([data-csm-call-new]), וה-summary שלו מוסתר
-  return `<details class="csm-upload" id="csmDialPanel"><summary class="${csmHasPageHead() ? 'sr-only' : 'btn btn-gold'}">${CSM_PHONE_SVG} שיחה חדשה</summary>
-    <div class="csm-form">${csmFreeDialHtml()}</div></details>`;
+  // נפתח ונסגר מהכפתור "שיחה חדשה" בכותרת המסך ([data-csm-call-new]). לאשת צוות בלבד, ולכן רק ב-csm.html
+  return `<div class="csm-form" id="csmDialPanel" hidden>${csmFreeDialHtml()}</div>`;
 }
 
 function csmCallUploadHtml(){
@@ -1870,7 +1869,6 @@ function csmAgendaHtml(toIso){
       <button type="button" class="btn btn-ghost" data-csm-ag-move="0">היום</button>
       <button type="button" class="btn btn-ghost" data-csm-ag-move="7" aria-label="שבוע הבא">←</button>
       <span class="csm-hint">${escapeHtml(csmIlDayLabel(csmAgendaFrom))} ועד שבועיים</span>
-      ${csmHasPageHead() ? '' : '<button type="button" class="btn btn-gold" data-csm-ev-new="">+ פגישה חדשה</button>'}
     </div>
     ${csmAgendaEdit ? csmAgendaFormHtml() : ''}
     ${list || '<div class="empty-state">אין פגישות בטווח הזה.</div>'}
@@ -2130,6 +2128,7 @@ async function csmStartC2c(btn, body, name){
   // שגיאה משאירה את התפריט או את טופס החיוג פתוח, כדי לתקן את המספר ולנסות שוב
   if (r.error){ btn.disabled = false; showToast(CSM_C2C_ERR[r.error] || CSM_LINE_ERR[r.error] || 'לא יצאה שיחה: ' + heErr({ code:r.error, message:r.error })); return; }
   const menu = btn.closest('details'); if (menu) menu.removeAttribute('open');
+  const dialPanel = btn.closest('#csmDialPanel'); if (dialPanel) dialPanel.hidden = true;
   showToast('מצלצלים אלייך עכשיו. אחרי שתעני תחובר/י ל' + name + '. ההקלטה והסיכום יגיעו ליומן השיחות.');
   if (r.prospect_id && !csmProspects.some(x => x.id === r.prospect_id)) { csmProspLoaded = false; if (csmTab === 'prospects') csmRender(); }   // ליד חדש מהחיוג - ייטען מחדש
   if (body.phone) ['csmDialPhone', 'csmDialName'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
@@ -2244,7 +2243,7 @@ function csmProspectsHtml(){
       <h3>חיוג מוקלט למספר שלא במערכת</h3>
       ${csmFreeDialHtml()}</section>` : '';
   return `${dialer}
-    ${csmHasPageHead() ? '' : '<div class="csm-card-actions"><button type="button" class="btn btn-gold" data-csm-prospect-new>+ ליד חדש</button></div>'}
+    ${csmHasPageHead() ? '' : `<div class="csm-card-actions">${csmPageActionHtml('prospects')}</div>`}
     ${csmProspEdit === 'new' ? csmProspectFormHtml(null) : editing ? csmProspectFormHtml(editing) : ''}
     ${chips}
     ${rows.map(csmProspectCardHtml).join('') || '<div class="empty-state">אין לידים להצגה. "+ ליד חדש" מוסיף ראשון.</div>'}`;
@@ -2613,7 +2612,7 @@ function csmSetTab(tab){
     }
     if (e.target.closest('[data-csm-call-new]')){
       const panel = document.getElementById('csmDialPanel');
-      if (panel){ panel.open = !panel.open; if (panel.open){ const ph = document.getElementById('csmDialPhone'); if (ph) ph.focus(); } }
+      if (panel){ panel.hidden = !panel.hidden; if (!panel.hidden){ const ph = document.getElementById('csmDialPhone'); if (ph) ph.focus(); } }
       return;
     }
     const rs = e.target.closest('[data-csm-retry-set]');
