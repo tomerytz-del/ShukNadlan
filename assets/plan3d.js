@@ -1799,9 +1799,22 @@ $('mini').addEventListener('pointerdown',function(e){
 function resize(){var r=stage.getBoundingClientRect();if(!r.width)return;renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();if(S.mode==='fp'&&!tw)applyCamera()}
 new ResizeObserver(resize).observe(stage);
 var last=performance.now();
+/* מדידת ביצועים: ?perf=1 בכתובת מציג בפינה FPS, קריאות ציור, משולשים, טקסטורות וגאומטריות. נועד להרצה בטלפון אמיתי (בדפדפן בלי כרטיס מסך FPS אינו אמין) */
+var perfEl=null,perfFrames=0,perfT=0,perfWorst=0;
+if(/[?&]perf=1/.test(location.search)){
+  perfEl=document.createElement('div');perfEl.setAttribute('aria-hidden','true');
+  perfEl.style.cssText='position:fixed;left:6px;bottom:96px;z-index:99;background:rgba(0,0,0,.72);color:#9ff;font:11px/1.35 monospace;padding:5px 7px;border-radius:6px;white-space:pre;direction:ltr;pointer-events:none';
+  document.body.appendChild(perfEl);
+}
+function perfTick(now,dt){
+  if(!perfEl)return;perfFrames++;perfT+=dt;perfWorst=Math.max(perfWorst,dt);
+  if(perfT<1)return;var i=renderer.info,mem=window.performance&&performance.memory?Math.round(performance.memory.usedJSHeapSize/1048576)+'MB':'-';
+  perfEl.textContent='FPS '+Math.round(perfFrames/perfT)+'  worst '+Math.round(perfWorst*1000)+'ms\ncalls '+i.render.calls+'  tris '+i.render.triangles+'\ntex '+i.memory.textures+'  geo '+i.memory.geometries+'  heap '+mem+'\nstyle '+S.style+'  dpr '+renderer.getPixelRatio();
+  perfFrames=0;perfT=0;perfWorst=0;
+}
 function loop(now){
   requestAnimationFrame(loop);
-  var dt=Math.min(.05,(now-last)/1000);last=now;
+  var raw=(now-last)/1000,dt=Math.min(.05,raw);last=now;perfTick(now,raw);
   if(playing){S.time=(S.time+dt*1.6)%24;updateSun()}
   stepTween(now);
   if(!tw&&S.mode==='fp')walk(dt);
