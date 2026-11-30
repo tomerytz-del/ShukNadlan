@@ -1,6 +1,6 @@
 ---
 name: csm-adoption
-description: אזור ההטמעה של שוק נדל״ן (/csm) - מנהלת ההדרכות וההטמעה, שאינה סוכנת ואינה מנהלת פלטפורמה. csm_staff, csm_claim, current_is_csm, crm-csm.js, הקלטות שיחה (csm_calls), מנטור ההטמעה, היומן וההתראות שלה (csm_agenda, csm_notifications, csm-notify.ts), הגדרות הפרופיל (csm_profile_*) וגבריאלה מול הצוות (csm-chat.ts). Use when touching csm.html / csm-page.js / any csm_* table or function / csm-workspace / csm-tools.ts, when adding a tool for the adoption team, when the CSM sees "אין גישה", when a recording is stuck, when she got no reminder or notification (or got it twice), or when Gabriela answers the CSM like an agent.
+description: אזור ההטמעה של שוק נדל״ן (/csm) - מנהלת ההדרכות וההטמעה, שאינה סוכנת ואינה מנהלת פלטפורמה. csm_staff, csm_claim, current_is_csm, crm-csm.js, יומן השיחות והקלטות (csm_calls, csm_call_notes, תזכורת לחזור לשיחה שלא נענתה - retry_at, csm_callback_run), מנטור ההטמעה, היומן וההתראות שלה (csm_agenda, csm_notifications, csm-notify.ts), הגדרות הפרופיל (csm_profile_*) וגבריאלה מול הצוות (csm-chat.ts). Use when touching csm.html / csm-page.js / any csm_* table or function / csm-workspace / csm-tools.ts, when adding a tool for the adoption team, when the CSM sees "אין גישה", when a recording is stuck, when a call is missing from the call log or shows the wrong direction/status, when she got no reminder or notification (or got it twice) - including a call-back reminder for a missed call, or when Gabriela answers the CSM like an agent.
 ---
 
 # אזור ההטמעה (CSM)
@@ -134,7 +134,9 @@ description: אזור ההטמעה של שוק נדל״ן (/csm) - מנהלת ה
 - **הגדרות** - עמודות על `csm_staff`, ונכתבות רק ב-`csm_profile_apply` (‏`csm_profile_save`
   מהאזור, ‏`csm_settings` מגבריאלה). **הנייד - מהאזור בלבד** (‏`p_allow_phone`): הוא
   הזיהוי בגבריאלה. המייל - לא כאן בכלל.
-- **התראה נכתבת רק ב-`_csm_notify`**, עם `dedupe_key`. מקור חדש = סוג ב-check של
+- **התראה נכתבת רק ב-`_csm_notify`**, עם `dedupe_key`. ל-`call_ready` שלושה מקורות: `csm_calls_notify` (הקלטה מוכנה/נכשלה),
+  `csmDial` ב-`twilio-voice` (שיחה שלא נענתה, מיד) ו-`csm_callback_run` (תזכורת לחזור, `retry:<id>:<epoch>`). מתג אחד מכבה את שלושתם -
+  החלטה מכוונת (30.11.2026); מי שמפצל/ת לסוג משלו עובר/ת בחמשת המקומות שלמטה. מקור חדש = סוג ב-check של
   `csm_notifications.kind`, ב-`v_kinds` של `csm_profile_apply`, ב-`CSM_NOTIF_KIND`
   ב-`crm-csm.js` וב-`NOTIFY_KINDS` ב-`csm-tools.ts` - אחרת אי אפשר לכבות אותו.
 - **מקור שסורק אוכלוסייה מתריע על חצייה, לא על מצב** (`at_risk` רק ביום שבו עבר/ה
