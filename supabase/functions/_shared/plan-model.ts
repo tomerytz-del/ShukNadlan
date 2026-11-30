@@ -39,6 +39,7 @@ export type PlanCheck =
   | { code: "scale_estimated"; source: "area" | "door" | "default" }
   | { code: "scale_inconsistent" }
   | { code: "no_north" }
+  | { code: "no_entrance" }
   | { code: "walls_inferred" }
   | { code: "rooms_mismatch"; declared: number; found: number }
   | { code: "model_uncertain"; notes: string[] };
@@ -98,6 +99,8 @@ export const PLAN_READ_PROMPT =
   '  "north_deg": null,\n' +
   '  "apartment_sqm": null,\n' +
   '  "balcony_sqm": null,\n' +
+  '  "pool": null,\n' +
+  '  "units": 1,\n' +
   '  "uncertain": [{"about": "wall|opening|room|dimension|scale|other", "note": "<משפט קצר בעברית>"}]\n' +
   "}\n" +
   `kind של חדר הוא אחד מ: ${Object.keys(ROOM_KINDS).join(", ")}.\n` +
@@ -112,7 +115,9 @@ export const PLAN_READ_PROMPT =
   "8. zones: בתוך חלל פתוח, מלבן סביב הריהוט המצויר של כל אזור: kitchen (משטח העבודה והארונות), dining (שולחן האוכל והכיסאות), living (הספה והשטיח). אלה אזורים ולא חדרים, ואין ביניהם קירות.\n" +
   "9. entrance: דלת הכניסה הראשית לדירה, כקטע על קו הקיר שלה (בדרך כלל ליד המילה כניסה או חץ). null אם אינה מסומנת.\n" +
   "10. uncertain: עד 6 דברים שלא היו ברורים בתוכנית (קיר שמוסתר מאחורי ריהוט, סימן שלא ברור אם הוא דלת, מידה שקשה לקרוא, חלל בלי שם). משפט קצר בעברית לכל אחד. עדיף לדווח על אי-ודאות מאשר לנחש בשקט. אם הכול ברור: רשימה ריקה.\n" +
-  "11. אל תמציא: מה שלא רואים בתוכנית לא נכנס לתשובה.";
+  "11. units: כמה דירות נפרדות מצוירות בתמונה (כל דירה עם כניסה משלה, או כמה תוכניות זו לצד זו, או קומה שלמה עם כמה דירות). דירה אחת, גם אם יש בה כמה קומות או גרעין בניין לידה: 1. כשיש יותר מאחת, עדיין החזר רק את הדירה הגדולה והמלאה.\n" +
+  "12. pool: בריכת שחייה או ג'קוזי מצוירים בתוכנית (בדרך כלל במרפסת או בגינה): מלבן סביב המים בלבד, בלי המדרכה והמיטות שסביבה. null אם אין.\n" +
+  "13. אל תמציא: מה שלא רואים בתוכנית לא נכנס לתשובה.";
 
 const num = (v: unknown): number | null => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
@@ -466,6 +471,9 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
       if (!r.nc) lamps.push([cx, cy]);
     }
   }
+  // כמה דירות בקובץ: לא מנחשים איזו מהן הבעלים התכוון. מבקשים קובץ נפרד לכל נכס, והחיוב מוחזר
+  const units = num(raw.units);
+  if (units !== null && units >= 2) throw new PlanReadError("plan_multi_unit", `הקובץ כולל ${units} דירות`);
   if (rooms.length < 2) throw new PlanReadError("plan_unreadable", "לא זוהו חדרים בתוכנית");
 
   // ---- קירות ופתחים: רק קירות ישרים (אופקי או אנכי). אלכסון נזרק ונספר ----
@@ -589,6 +597,7 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
 
   // ---- דלת הכניסה: נכנסת לקיר הקרוב, ותווית "כניסה" בצד של הדירה (משם נפתח מבט ראשון) ----
   const en = boxPx(raw.entrance, W, H);
+  let entranceDone = false;
   if (en) {
     const hz = en.x2 - en.x1 >= en.y2 - en.y1, mid = hz ? (en.y1 + en.y2) / 2 : (en.x1 + en.x2) / 2;
     const lo = hz ? en.x1 : en.y1, hi = hz ? en.x2 : en.y2;
@@ -606,8 +615,11 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
       const inRoom = (x: number, y: number) => rooms.some((r) => !r.bal && r.r.some((q) => x > q[0] && x < q[2] && y > q[1] && y < q[3]));
       const side = [1, -1].find((sg) => (hz ? inRoom(c, line + sg * off) : inRoom(line + sg * off, c)));
       if (side) labels.push(hz ? ["כניסה", c, line + side * off] : ["כניסה", line + side * off, c]);
+      entranceDone = true;
     }
   }
+  // לא ניחוש: דלת חיצונית "קרובה" עלולה להיות דלת מרפסת. אומרים לבעלים להוסיף, וההליכה בסיור מתחילה ממרכז
+  if (!entranceDone) checks.push({ code: "no_entrance" });
 
   const northRaw = num(raw.north_deg);
   if (northRaw === null) checks.push({ code: "no_north" });
@@ -622,6 +634,14 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
 
   // בלי קנה מידה אמיתי אין לדעת אם מיטה נכנסת לחדר: לא מרהטים על ברירת מחדל
   const furniture = scaleSource === "default" ? [] : autoFurnish(rooms, scale, zones, walls, tol);
+  // בריכה: פריט ריהוט מסוג pool, w הצד הקצר ו-d הארוך בס"מ (סיבוב 90 כשהיא אופקית). בלי מידה אמיתית לא מציירים
+  const pb = scaleSource === "default" ? null : boxPx(raw.pool, W, H);
+  if (pb) {
+    const wcm = (pb.x2 - pb.x1) * scale, hcm = (pb.y2 - pb.y1) * scale, shortCm = Math.min(wcm, hcm), longCm = Math.max(wcm, hcm);
+    if (shortCm >= 150 && longCm <= 3000) {
+      furniture.push(["pool", Math.round((pb.x1 + pb.x2) / 2), Math.round((pb.y1 + pb.y2) / 2), wcm >= hcm ? 90 : 0, Math.round(shortCm), Math.round(longCm)]);
+    }
+  }
   // אזור סלון אינו מקבל תווית: לחדר שהוא יושב בו כבר יש אחת
   for (const z of zones) if (z.kind !== "living") labels.push([ROOM_KINDS[z.kind].name, Math.round((z.q[0] + z.q[2]) / 2), Math.round((z.q[1] + z.q[3]) / 2)]);
   return {

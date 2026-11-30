@@ -40,7 +40,7 @@ python3 scripts/plan_wall_audit.py plan.jpg model.json --out diff.png
 
 מודל ראייה טועה בקואורדינטות. כל ערך נבדק, נחתך לגבולות התמונה, ומה שלא ברור **נזרק
 ונרשם** ב-`settings.checks` כקוד (`rooms_dropped`, `diagonal_walls`, `scale_estimated`,
-‏`scale_inconsistent`, `no_north`, `rooms_mismatch`, `model_uncertain`). העורך מנסח ומציג; לא כותבים כאן משפטים, כי משפט
+‏`scale_inconsistent`, `no_north`, `no_entrance`, `rooms_mismatch`, `model_uncertain`). העורך מנסח ומציג; לא כותבים כאן משפטים, כי משפט
 בתשובה אחת נעלם ברענון.
 
 * **הצהרות מהטופס (`hints`: שטח הדירה ומספר חדרים, רשות) לא נכנסות לפרומפט.** הן נקראות ב-`buildModel`:
@@ -236,3 +236,15 @@ python3 scripts/check_ai_usage.py        # feature חדש ב-AiFeature צריך 
 ```
 
 ולמיגרציה: הסקיל `new-migration`. לפונקציה: `new-edge-function`. למחיר: `pricing-change`.
+
+## קומות ודירה אחת לקובץ (29.11.2026)
+
+תוכנית של דירה אחת בקובץ: `units` מהמודל, וכש-2 ומעלה נזרק `plan_multi_unit` והכסף מוחזר. קומה נוספת היא דגם נפרד
+(₪49, באותו סיור) דרך `floor_of` ב-`plan-model`, עם `tour_id` / `floor_no` / `floor_label` שנקבעים רק בפונקציה (service_role,
+והדפדפן נעול בגרנט העמודות). הצופה בוחר קומה בכפתורים, וכל קומה מפורסמת לחוד. מזהה אלמנט בדף הרשימה לא חוזר על
+מזהה בצופה (`floorBox` כבר שייך לצופה). הפרטים: `docs/plan-3d-tour.md`, "כמה קומות לנכס".
+
+## הסיור בדף הנכס (30.11.2026)
+
+סיור מפורסם עם `plan_models.property_id` מחליף בדף הנכס את תיבת ההדמיות ואת השלט שעל התמונה (`loadTour3d`, `mountTour3d` ב-`assets/property.js`; `#tour3dSection` ב-`property.html`). הצופה ב-iframe שנבנה בלחיצה, ולכן
+`X-Frame-Options`/`frame-ancestors` הם `SAMEORIGIN`/`'self'` בכל האתר. נכס בלי סיור נשאר עם ההדמיות; שאילתה שנכשלת (עמודה חסרה) נופלת להדמיות. אירוע מדידה חדש חייב טריגר ב-GTM. הפרטים ב-`docs/plan-3d-tour.md`.

@@ -184,6 +184,15 @@ description: שני הבוטים בוואטסאפ של שוק נדל״ן (גבר
 **הניטור:** `select * from gabriela_reask_report` (ספירה ביום, הערכה לפי חפיפת מילים, ספירות בלבד), והטבלה
 `gabriela_turn_timings` מראה תור עם `llm_calls = 1` ו-`tool_calls = 0`. קו הבסיס ב-`docs/gabriela-turn-timing.md`.
 
+## אישור קצר אחרי יצירה (`CREATE_REPLY_NOTE`)
+
+תור של `create_property` או `create_client` לבד הוא שתי קריאות מודל ו-1,200 עד 1,300 טוקני פלט (כפול מתור קריאה), והזמן נקבע לפי
+טוקני הפלט (8.4 מילישניות לטוקן). לכן תוצאות הכלים נושאות `reply_note`: אישור בשתיים-שלוש שורות, בלי לחזור על כל פרט ועל מה שכבר יצא ככפתור.
+**`create_property`: רק במקרה הנקי** (`plainCreate`): בלי תמונות שלא צורפו, אזהרת שכונה או כפילות, מיקום משוער או שער פרסום
+(`needs_confirmation`), כי אלה חייבים להימסר. **`create_client`:** `CLIENT_REPLY_NOTE` מוציאה במפורש את `ask` ואת `matches_now`
+מהשורות. **בתוצאת הכלי ולא בפרומפט** (אין ביטול מטמון). הנמדד: `select tool_names::text, avg(out_tokens) from gabriela_turn_timings`
+לתורים עם `{create_property}` או `{create_client}` בלבד, לפני ואחרי 29.11.2026 (לפני: 1,317 ו-1,178). **חיסכון צפוי קטן** (כ-1 עד 2.5 שניות ב-15% מהתורים), ולא מזיז את ה-p90 לבד.
+
 ## רישום זמני התור (`turn-timing.ts`, `gabriela_turn_timings`)
 
 כל תור של הסוכנים (וואטסאפ ומייל, `kind = 'email'`) נרשם בשורה אחת עם משכי זמן בלי תוכן: המתנה לרצף, הורדה ותמלול, הכנה,
@@ -192,6 +201,10 @@ description: שני הבוטים בוואטסאפ של שוק נדל״ן (גבר
 אחרת נרשם עם `kind = 'other'` בלי השניים. דגל `gabriela_turn_timing_enabled` ב-`pricing_config` עוצר כתיבה בלי דיפלוי, שמירה 90 יום
 (cron יומי). קוראים כך: `select * from gabriela_turn_timing_report`. **טענה על "גבריאלה איטית" נשענת על הטבלה הזו ולא על הרגשה**, ותור מייל
 מסונן בכלים ואינו דומה לתור וואטסאפ. `docs/gabriela-turn-timing.md`.
+
+**p90 של ~12 שניות על `kind=text` (24-28.11) אינו תור טקסט איטי.** 23 תורים התחילו על תמונה והסוג נרשם `text` כי הכיתוב החליף אותו; טקסט שהתחיל על טקסט הוא p90 של 5.4 שניות. הנעילה (הודעה בזמן שתור קודם רץ) נשארת. לא מקצרים את 3 השניות של תמונה. טקסט עם תמונה ממתינה **ישנה** (יותר מ-5 שניות) חוזר ל-1.5, לא ל-4. כפתור שנענה בקוד לא נרשם, וזה לא חוסר בטבלה.
+
+**המודל לא מתחלף לבד.** `gabriela_sonnet_simple` נולד 0. דולק: Sonnet 5.5 רק לתור פשוט, והמודל שבסוד (`WHATSAPP_BOT_MODEL`) להסכם, כסף, כתיבה, תמונה, מייל ומסמך. כשל של Sonnet חוזר למודל שבסוד. לא משנים את הסוד כדי לנתב. `docs/platform-costs.md`.
 
 ## מטמון הפרומפט
 
@@ -535,10 +548,13 @@ slug בעברית (`אדל-נכסים-פתרונות-נדלן`), ועברית ג
 ## משוב על ריכוז ההתאמות (`mfb:`, `match-feedback.ts`)
 
 ‏`notification-push` מצמיד לסיכום `match_digest` (לבד, בתוך החלון, הדגל `match_feedback_buttons_enabled`)
-‏"👍 רלוונטי" / "👎 לא רלוונטי" או "✅ סימון התאמות" (רשימה), ו"📋 פתיחה ב-CRM" כשלישי. המזהה נושא את ההתאמה
-(`mfb:r|n|p:<alert>`) או את הסיכום (`mfb:l:<notification>`), ו-`matchFeedbackReply` תופס אותו בענף `interactive`
+‏"👍 רלוונטי" / "👎 לא רלוונטי" או "✅ סימון התאמות" (רשימה), ו"📋 פתיחה ב-CRM" כשלישי. הודעה אחת לסיכום,
+גם כשיש כמה התאמות. מחוץ לחלון אין כפתורי תשובה ואין הודעה שנייה. המזהה נושא את ההתאמה
+(`mfb:r|n|p:<alert>`, וסיבה `mfb:b|a|z|o:<alert>` אחרי "לא רלוונטי") או את הסיכום (`mfb:l:<notification>`),
+ו-`matchFeedbackReply` תופס אותו בענף `interactive`
 **לפני** השורה שמעבירה את הכותרת למודל - גם כשהדגל כבוי. מי שמזיז/ה אותו אחריה שולח/ת לגבריאלה "👍 רלוונטי"
-בלי התאמה. ‏`scripts/match_feedback_test.ts` בודק את הסדר ואת אורכי הכותרות. הסקיל `client-matching`, ‏4ה'.
+בלי התאמה. ‏`scripts/match_feedback_test.ts` בודק את הסדר, את אורכי הכותרות, ושסיכום הוא הודעה אחת.
+הסקיל `client-matching`, ‏4ה'.
 
 ## המספר שולח גם עדכוני מיניסייט - והתשובות מגיעות לגבריאלה
 
@@ -820,6 +836,8 @@ python scripts/check_edge_types.py   # טיפוסים מול הרף; CI חוסם
 deno test --allow-read --allow-env supabase/functions/whatsapp-webhook/lookup_turn_test.ts supabase/functions/whatsapp-webhook/inbound_kind_test.ts supabase/functions/whatsapp-webhook/client_deal_test.ts supabase/functions/whatsapp-webhook/sender_context_test.ts
 node --experimental-strip-types scripts/board_listings_test.ts   # אם נגעת ב-board-listings.ts
 node --experimental-strip-types scripts/gabriela_reply_style_test.ts
+node --experimental-strip-types scripts/gabriela_turn_timing_test.ts
+node --experimental-strip-types scripts/gabriela_model_route_test.ts
 node --experimental-strip-types scripts/office_share_test.ts   # אם נגעת ב-office-share.ts או ב-office_page_link
 python scripts/check_long_dash.py
 python scripts/check_tier_gates.py   # אם נגעת בשורה ב-pricing.html

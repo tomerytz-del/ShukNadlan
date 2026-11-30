@@ -1330,6 +1330,8 @@ Deno.serve(async (req: Request) => {
 
     try {
       // כפתורי תשובה שהפריט מביא בעצמו: תזכורת לנכס שלא פורסם, או משוב על התאמות.
+      // משוב ההתאמות יושב על ההודעה הזו בלבד. סיבה נשאלת אחרי הלחיצה, לא
+      // בהודעה לכל התאמה. בתבנית (מחוץ לחלון) אין כפתורי תשובה ואין הודעה שנייה.
       const ownBtns = row.channel_mode === "template" ? null : nudgeReplyButtons(items) ??
         (digest.matchFeedback ? await matchFeedbackButtonsFor(sb, String(row.agent_id), items) : null);
       const sent = await sendWhatsapp(
