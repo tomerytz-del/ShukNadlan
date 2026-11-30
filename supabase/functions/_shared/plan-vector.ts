@@ -21,7 +21,7 @@ export type PlanVector = { w: number; h: number; pens: VecPen[] };
 export type VWall = { c: number; t: number; a: number; b: number };
 export type VectorWalls = { pen: number; h: VecLine[]; v: VecLine[]; wh: VWall[]; wv: VWall[] };
 
-export const MAX_VEC_PENS = 6, MAX_VEC_LINES = 2000;
+const MAX_VEC_PENS = 6, MAX_VEC_LINES = 2000;
 /** עובי קיר בס"מ, ומה נחשב קיר ארוך (לבחירת העט) */
 const WALL_MIN_CM = 9, WALL_MAX_CM = 32, LONG_CM = 150, MIN_LONG_PAIRS = 20;
 
@@ -59,7 +59,7 @@ export function parsePlanVector(x: unknown, imgW: number, imgH: number): PlanVec
 }
 
 /** קווים באותו מקום (עד חצי פיקסל) שנוגעים זה בזה (פער עד 3 פיקסלים) הופכים לקו אחד */
-export function mergeLines(L: VecLine[]): VecLine[] {
+function mergeLines(L: VecLine[]): VecLine[] {
   const out: VecLine[] = [];
   for (const [c, lo, hi] of [...L].sort((p, q) => p[0] - q[0] || p[1] - q[1])) {
     const o = out.find((m) => Math.abs(m[0] - c) <= 0.5 && lo <= m[2] + 3 && hi >= m[1] - 3);
@@ -69,7 +69,7 @@ export function mergeLines(L: VecLine[]): VecLine[] {
 }
 
 /** שני קווים מקבילים במרחק של עובי קיר, עם חפיפה: זה קיר. עובי בפיקסלים */
-export function wallPairs(L: VecLine[], tMin: number, tMax: number, minLen: number): VWall[] {
+function wallPairs(L: VecLine[], tMin: number, tMax: number, minLen: number): VWall[] {
   const s = [...L].sort((p, q) => p[0] - q[0]), out: VWall[] = [];
   for (let i = 0; i < s.length; i++) {
     for (let j = i + 1; j < s.length; j++) {
@@ -125,7 +125,7 @@ export function snapEnd(v: number, perp: VWall[], tol: number): number | null {
  * inward הוא כיוון פנים החדר (1 לצלע השמאלית והעליונה, ‎-1‎ לימנית והתחתונה), ו-bias כמה לסמוך על עובי קיר (פיקסלים).
  * היעד של החיפוש הוא v + inward*bias: מרכז קיר נמשך לפנים, ופנים שכבר נכונים נשארים.
  */
-export function snapEdge(v: number, lo: number, hi: number, lines: VecLine[], tol: number, inward = 1, bias = 0): number | null {
+export function snapEdge(v: number, lo: number, hi: number, lines: VecLine[], tol: number, inward: 1 | -1, bias: number): number | null {
   let best: number | null = null;
   const goal = v + inward * bias;
   for (const l of lines) {

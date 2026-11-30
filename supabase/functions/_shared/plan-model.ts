@@ -548,7 +548,7 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
     const vw = s0 > 0.2 && s0 < 12 ? vectorWalls(vector, s0) : null;
     if (!vw) vecInfo = { used: false };
     else {
-      const tolV = Math.max(4, 22 / s0);
+      const tolV = Math.max(4, 22 / s0), tolEnd = tolV * 1.1;
       let snapped = 0, total = 0, moved = 0;
       for (const w of walls) {
         if (w.t === "rail") continue;
@@ -557,7 +557,7 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
         const c = snapLine(line, w.a, w.b, horiz ? vw.wh : vw.wv, tolV);
         if (c !== null) { snapped++; if (horiz) w.h = Math.round(c); else w.v = Math.round(c); }
         const perp = horiz ? vw.wv : vw.wh;
-        const na = snapEnd(w.a, perp, tolV * 1.1) ?? w.a, nb = snapEnd(w.b, perp, tolV * 1.1) ?? w.b;
+        const na = snapEnd(w.a, perp, tolEnd) ?? w.a, nb = snapEnd(w.b, perp, tolEnd) ?? w.b;
         if (nb - na >= minSide) { w.a = Math.round(na); w.b = Math.round(nb); }
         if (w.o) {
           const o = w.o.map((x): Opening => [x[0], Math.max(x[1], w.a), Math.min(x[2], w.b)]).filter((x) => x[2] - x[1] >= Math.max(4, minSide / 2));
@@ -722,7 +722,7 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
       declared_area_sqm: declaredArea !== null && declaredArea > 0 ? declaredArea : null,
       declared_balcony_sqm: declaredBalcony !== null && declaredBalcony > 0 ? declaredBalcony : null,
       checks,
-      ...(vecInfo ? { vector: vecInfo } : {}),
+      vector: vecInfo,
     },
   };
 }
