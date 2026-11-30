@@ -16,7 +16,7 @@
 // משפט בעברית שנוצר כאן היה חי רק בתשובה אחת ונעלם ברענון.
 // ============================================================================
 
-import { snapEdge, snapEnd, snapLine, vectorWalls, type PlanVector } from "./plan-vector.ts";
+import { snapToVector, vectorWalls, type PlanVector, type VectorInfo } from "./plan-vector.ts";
 
 export type Rect = [number, number, number, number];
 export type Opening = ["d" | "w" | "s", number, number];
@@ -57,7 +57,7 @@ export type PlanSettings = {
   declared_balcony_sqm: number | null;
   checks: PlanCheck[];
   /** נוכח רק כשהגיע וקטור (PDF): האם הקירות הוצמדו אליו, וכמה. מידע ולא אזהרה, ולכן לא ב-checks */
-  vector?: { used: boolean; walls_snapped?: number; walls_total?: number; rects_moved?: number; scale_from_rooms?: boolean };
+  vector?: VectorInfo;
 };
 
 export class PlanReadError extends Error {
@@ -548,37 +548,7 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
     const vw = s0 > 0.2 && s0 < 12 ? vectorWalls(vector, s0) : null;
     if (!vw) vecInfo = { used: false };
     else {
-      const tolV = Math.max(4, 22 / s0), tolEnd = tolV * 1.1;
-      let snapped = 0, total = 0, moved = 0;
-      for (const w of walls) {
-        if (w.t === "rail") continue;
-        total++;
-        const horiz = w.h !== undefined, line = horiz ? w.h! : w.v!;
-        const c = snapLine(line, w.a, w.b, horiz ? vw.wh : vw.wv, tolV);
-        if (c !== null) { snapped++; if (horiz) w.h = Math.round(c); else w.v = Math.round(c); }
-        const perp = horiz ? vw.wv : vw.wh;
-        const na = snapEnd(w.a, perp, tolEnd) ?? w.a, nb = snapEnd(w.b, perp, tolEnd) ?? w.b;
-        if (nb - na >= minSide) { w.a = Math.round(na); w.b = Math.round(nb); }
-        if (w.o) {
-          const o = w.o.map((x): Opening => [x[0], Math.max(x[1], w.a), Math.min(x[2], w.b)]).filter((x) => x[2] - x[1] >= Math.max(4, minSide / 2));
-          if (o.length) w.o = o; else delete w.o;
-        }
-      }
-      // מלבן חדר: כל צלע לפני הקיר הקרוב, עם הטיה פנימה (snapEdge). גרעין בלי הטיה. מלבן שהיה קורס מתחת לגודל מינימלי נשאר כמו שנקרא
-      const bias = 7 / s0;
-      const snapRect = (q: Rect, inner: boolean): Rect => {
-        const [x1, y1, x2, y2] = q, b = inner ? bias : 0;
-        const n: Rect = [
-          snapEdge(x1, y1, y2, vw.v, tolV, 1, b) ?? x1, snapEdge(y1, x1, x2, vw.h, tolV, 1, b) ?? y1,
-          snapEdge(x2, y1, y2, vw.v, tolV, -1, b) ?? x2, snapEdge(y2, x1, x2, vw.h, tolV, -1, b) ?? y2,
-        ];
-        if (n[2] - n[0] < minSide || n[3] - n[1] < minSide) return q;
-        const r = n.map(Math.round) as Rect;
-        if (r.some((v, i) => v !== q[i])) moved++;
-        return r;
-      };
-      for (const r of rooms) r.r = r.r.map((q) => snapRect(q, true));
-      solids.forEach((q, i) => { solids[i] = snapRect(q, false); });
+      const snap = snapToVector(vw, s0, minSide, walls, rooms, solids);
       // קנה מידה מצלעות חדרים: מידה כתובה שמתאימה לצלע של חדר (בטווח 12%) נותנת ס"מ לפיקסל מדויק, כי הצלע כבר על פני הקירות.
       // מתקבל רק בטווח 10% מהקנה מידה שנקרא (אחרת הקריאה נשארת)
       const rv: number[] = [];
@@ -602,7 +572,7 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
       const mid = rv.length ? median(rv) : 0, inl = rv.filter((r) => Math.abs(r / mid - 1) <= 0.04);
       const fromRooms = inl.length >= 3 && inl.length * 2 >= rv.length && Math.abs(median(inl) / s0 - 1) <= 0.1;
       if (fromRooms) { ratios.length = 0; ratios.push(...inl); }
-      vecInfo = { used: true, walls_snapped: snapped, walls_total: total, rects_moved: moved, scale_from_rooms: fromRooms };
+      vecInfo = { used: true, ...snap, scale_from_rooms: fromRooms };
     }
   }
   // כל מקור נבדק בטווח לפני שהוא מתקבל: שטח שנקרא שגוי (1,200 במקום 120) נופל לרוחב הדלת, לא לברירת המחדל

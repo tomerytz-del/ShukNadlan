@@ -41,10 +41,10 @@ async function pdfOpen(file){
 }
 /* קווי הקירות מה-PDF, באותם פיקסלים של התמונה ששולחים. ייצוא AutoCAD שומר את הקווים בקואורדינטות המקור, ולכן
    הקירות מדויקים עד הסנטימטר (docs/plan-3d-tour.md, "קירות מ-PDF וקטורי"). רק קווים ישרים אופקיים ואנכיים, לפי עובי עט;
-   הבחירה איזה עט הוא הקירות נעשית בשרת (plan-vector.ts). כל כשל כאן הוא "בלי וקטור": התמונה לבדה נקראת כמו תמיד.
+   הבחירה איזה עט הוא הקירות נעשית בשרת (plan-vector.ts, שם גם אותן מגבלות של 6 עטים ו-2000 קווים). כל כשל כאן הוא "בלי וקטור": התמונה לבדה נקראת כמו תמיד.
    מעקב אחרי save/restore/transform ו-form xobject, כי ה-transform של כל קו קובע את מקומו ואת עוביו */
-async function pdfVector(lib,page,v){
-  var O=lib.OPS,ol=await page.getOperatorList(),F=ol.fnArray,A=ol.argsArray;
+function pdfVector(lib,ol,v){
+  var O=lib.OPS,F=ol.fnArray,A=ol.argsArray;
   var STROKE={};[O.stroke,O.closeStroke,O.fillStroke,O.eoFillStroke,O.closeFillStroke,O.closeEOFillStroke].forEach(function(o){if(o!==undefined)STROKE[o]=1});
   var mul=function(m,n){return [m[0]*n[0]+m[2]*n[1],m[1]*n[0]+m[3]*n[1],m[0]*n[2]+m[2]*n[3],m[1]*n[2]+m[3]*n[3],m[0]*n[4]+m[2]*n[5]+m[4],m[1]*n[4]+m[3]*n[5]+m[5]]};
   var ctm=v.transform.slice(),lw=1,stack=[],pens={},MINLEN=4;
@@ -86,8 +86,10 @@ async function pdfToJpeg(st,no){
   var v=page.getViewport({scale:Math.min(PDF_SIDE/Math.max(v0.width,v0.height),8)});
   var c=document.createElement('canvas');c.width=Math.round(v.width);c.height=Math.round(v.height);
   var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
-  await page.render({canvasContext:x,viewport:v}).promise;
-  var vector=null;try{vector=await pdfVector(st.lib,page,v)}catch(e){vector=null}
+  /* רשימת הפעולות נתבקשת לפני הציור ומחכים לשתיהן יחד: אחרת pdf.js מנתח את העמוד פעמיים */
+  var olP=page.getOperatorList(),rd=page.render({canvasContext:x,viewport:v}).promise;
+  olP.catch(function(){});await rd;
+  var vector=null;try{vector=pdfVector(st.lib,await olP,v)}catch(e){vector=null}
   try{
     for(var q of [.9,.7,.5]){var b=await new Promise(function(ok){c.toBlob(ok,'image/jpeg',q)});if(b&&b.size<=MAX_FILE)return {blob:b,vector:vector}}
   }finally{c.width=c.height=0}

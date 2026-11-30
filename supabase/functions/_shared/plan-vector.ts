@@ -19,9 +19,14 @@ export type VecPen = { lw: number; h: VecLine[]; v: VecLine[] };
 export type PlanVector = { w: number; h: number; pens: VecPen[] };
 /** קיר: שני קווים מקבילים בעובי קיר. c מרכז, t עובי, a..b הטווח המשותף */
 export type VWall = { c: number; t: number; a: number; b: number };
+import type { Opening, Rect, Room, Wall } from "./plan-model.ts";
+
 export type VectorWalls = { pen: number; h: VecLine[]; v: VecLine[]; wh: VWall[]; wv: VWall[] };
 
+/** מגבלות הבקשה. הלקוח (pdfVector ב-assets/tour3d.js) חותך לאותם מספרים: שומרים אותם זהים בשני הקבצים */
 const MAX_VEC_PENS = 6, MAX_VEC_LINES = 2000;
+/** הצמדה: עד כמה קו נקרא יכול לסטות מקו וקטורי, והטיית צלע חדר פנימה (כחצי עובי קיר). כוונון על קובץ אחד (דירה 19) */
+const SNAP_TOL_CM = 22, END_TOL_K = 1.1, ROOM_BIAS_CM = 7, MIN_TOL_PX = 4;
 /** עובי קיר בס"מ, ומה נחשב קיר ארוך (לבחירת העט) */
 const WALL_MIN_CM = 9, WALL_MAX_CM = 32, LONG_CM = 150, MIN_LONG_PAIRS = 20;
 
@@ -62,15 +67,19 @@ export function parsePlanVector(x: unknown, imgW: number, imgH: number): PlanVec
 function mergeLines(L: VecLine[]): VecLine[] {
   const out: VecLine[] = [];
   for (const [c, lo, hi] of [...L].sort((p, q) => p[0] - q[0] || p[1] - q[1])) {
-    const o = out.find((m) => Math.abs(m[0] - c) <= 0.5 && lo <= m[2] + 3 && hi >= m[1] - 3);
+    // הקלט ממוין לפי c: רק הקווים האחרונים ב-out קרובים מספיק, ולכן סורקים אחורה ועוצרים
+    let o: VecLine | undefined;
+    for (let i = out.length - 1; i >= 0 && c - out[i][0] <= 0.5; i--) {
+      if (lo <= out[i][2] + 3 && hi >= out[i][1] - 3) { o = out[i]; break; }
+    }
     if (o) { o[1] = Math.min(o[1], lo); o[2] = Math.max(o[2], hi); } else out.push([c, lo, hi]);
   }
   return out;
 }
 
 /** שני קווים מקבילים במרחק של עובי קיר, עם חפיפה: זה קיר. עובי בפיקסלים */
-function wallPairs(L: VecLine[], tMin: number, tMax: number, minLen: number): VWall[] {
-  const s = [...L].sort((p, q) => p[0] - q[0]), out: VWall[] = [];
+function wallPairs(s: VecLine[], tMin: number, tMax: number, minLen: number): VWall[] {
+  const out: VWall[] = [];   // s ממוין לפי c (תוצאת mergeLines)
   for (let i = 0; i < s.length; i++) {
     for (let j = i + 1; j < s.length; j++) {
       const d = s[j][0] - s[i][0];
@@ -91,11 +100,12 @@ function wallPairs(L: VecLine[], tMin: number, tMax: number, minLen: number): VW
 export function vectorWalls(vec: PlanVector, scale: number): VectorWalls | null {
   if (!(scale > 0.2 && scale < 12)) return null;
   const tMin = WALL_MIN_CM / scale, tMax = WALL_MAX_CM / scale, longPx = LONG_CM / scale;
+  const minLen = Math.max(6, 30 / scale);
   for (const pen of [...vec.pens].sort((p, q) => q.lw - p.lw)) {
-    const h = mergeLines(pen.h), v = mergeLines(pen.v);
-    if (wallPairs(h, tMin, tMax, longPx).length + wallPairs(v, tMin, tMax, longPx).length < MIN_LONG_PAIRS) continue;
-    const minLen = Math.max(6, 30 / scale);
-    return { pen: pen.lw, h, v, wh: wallPairs(h, tMin, tMax, minLen), wv: wallPairs(v, tMin, tMax, minLen) };
+    const h = mergeLines(pen.h), v = mergeLines(pen.v), wh = wallPairs(h, tMin, tMax, minLen), wv = wallPairs(v, tMin, tMax, minLen);
+    // minLen קטן תמיד מ-longPx (הקנה מידה מתחת ל-12), ולכן הזוגות הארוכים הם תת-קבוצה
+    if (wh.concat(wv).filter((p) => p.b - p.a > longPx).length < MIN_LONG_PAIRS) continue;
+    return { pen: pen.lw, h, v, wh, wv };
   }
   return null;
 }
@@ -133,4 +143,44 @@ export function snapEdge(v: number, lo: number, hi: number, lines: VecLine[], to
     if (best === null || Math.abs(l[0] - goal) < Math.abs(best - goal)) best = l[0];
   }
   return best;
+}
+
+export type VectorInfo = { used: boolean; walls_snapped?: number; walls_total?: number; rects_moved?: number; scale_from_rooms?: boolean };
+
+/**
+ * מצמיד למקום (משנה את הקלט): קירות לקירות הוקטוריים, קצותיהם לקירות הניצבים, וצלעות חדרים (עם הטיה פנימה) וגרעין לקווים.
+ * פתחים נשארים בקיר שזז. קיר או צלע שאין להם קו תואם נשארים כמו שנקראו, ומלבן שהיה קורס מתחת לגודל מינימלי נשאר.
+ * scale: ס"מ לפיקסל; minSide: הצלע המינימלית בפיקסלים.
+ */
+export function snapToVector(vw: VectorWalls, scale: number, minSide: number, walls: Wall[], rooms: Room[], solids: Rect[]): Pick<VectorInfo, "walls_snapped" | "walls_total" | "rects_moved"> {
+  const tol = Math.max(MIN_TOL_PX, SNAP_TOL_CM / scale), tolEnd = tol * END_TOL_K, bias = ROOM_BIAS_CM / scale;
+  let snapped = 0, total = 0, moved = 0;
+  for (const w of walls) {
+    if (w.t === "rail") continue;
+    total++;
+    const horiz = w.h !== undefined, line = horiz ? w.h! : w.v!;
+    const c = snapLine(line, w.a, w.b, horiz ? vw.wh : vw.wv, tol);
+    if (c !== null) { snapped++; if (horiz) w.h = Math.round(c); else w.v = Math.round(c); }
+    const perp = horiz ? vw.wv : vw.wh;
+    const na = snapEnd(w.a, perp, tolEnd) ?? w.a, nb = snapEnd(w.b, perp, tolEnd) ?? w.b;
+    if (nb - na >= minSide) { w.a = Math.round(na); w.b = Math.round(nb); }
+    if (w.o) {
+      const o = w.o.map((x): Opening => [x[0], Math.max(x[1], w.a), Math.min(x[2], w.b)]).filter((x) => x[2] - x[1] >= Math.max(4, minSide / 2));
+      if (o.length) w.o = o; else delete w.o;
+    }
+  }
+  const snapRect = (q: Rect, inner: boolean): Rect => {
+    const [x1, y1, x2, y2] = q, b = inner ? bias : 0;
+    const n: Rect = [
+      snapEdge(x1, y1, y2, vw.v, tol, 1, b) ?? x1, snapEdge(y1, x1, x2, vw.h, tol, 1, b) ?? y1,
+      snapEdge(x2, y1, y2, vw.v, tol, -1, b) ?? x2, snapEdge(y2, x1, x2, vw.h, tol, -1, b) ?? y2,
+    ];
+    if (n[2] - n[0] < minSide || n[3] - n[1] < minSide) return q;
+    const r = n.map(Math.round) as Rect;
+    if (r.some((v, i) => v !== q[i])) moved++;
+    return r;
+  };
+  for (const r of rooms) r.r = r.r.map((q) => snapRect(q, true));
+  solids.forEach((q, i) => { solids[i] = snapRect(q, false); });
+  return { walls_snapped: snapped, walls_total: total, rects_moved: moved };
 }
