@@ -3,7 +3,7 @@
 """רענון תמונות השווקים סופר את העסקאות הרשמיות פעם אחת, ונותן אותה תוצאה.
 
 הבדיקה מריצה את 20270629090000 (הגרסה שלפני), שומרת את התמונות, מריצה את
-20271205090000 פעמיים, ומשווה: אותו JSON לכל שוק, ו-city_id_for_name נקראת
+20271210090000 פעמיים, ומשווה: אותו JSON לכל שוק, ו-city_id_for_name נקראת
 פעם לכל שם עיר של עסקה - לא פעם לכל שם בכל שוק."""
 
 import json
@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BEFORE = ROOT / "supabase/migrations/20270629090000_market_snapshots.sql"
-MIGRATION = ROOT / "supabase/migrations/20271205090000_market_snapshots_deals_once.sql"
+MIGRATION = ROOT / "supabase/migrations/20271210090000_market_snapshots_deals_once.sql"
 
 SETUP = r"""
 do $$ begin

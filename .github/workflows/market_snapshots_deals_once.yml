@@ -8,14 +8,14 @@ on:
   pull_request:
     paths:
       - "supabase/migrations/20270629090000_market_snapshots.sql"
-      - "supabase/migrations/20271205090000_market_snapshots_deals_once.sql"
+      - "supabase/migrations/20271210090000_market_snapshots_deals_once.sql"
       - "scripts/market_snapshots_deals_once_test.py"
       - ".github/workflows/market_snapshots_deals_once.yml"
   push:
     branches: [main]
     paths:
       - "supabase/migrations/20270629090000_market_snapshots.sql"
-      - "supabase/migrations/20271205090000_market_snapshots_deals_once.sql"
+      - "supabase/migrations/20271210090000_market_snapshots_deals_once.sql"
       - "scripts/market_snapshots_deals_once_test.py"
       - ".github/workflows/market_snapshots_deals_once.yml"
   workflow_dispatch:
