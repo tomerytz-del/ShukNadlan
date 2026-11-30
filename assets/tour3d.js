@@ -17,7 +17,7 @@
 var SUPABASE_URL='https://obookujgolazrwycsiyn.supabase.co';
 var SUPABASE_ANON_KEY='sb_publishable_oq0dgmwKy83K7sDO3hoDMA_VpSnR5Fx';
 var FN_URL=SUPABASE_URL+'/functions/v1/plan-model';
-var COLS='id,name,status,published,project_id,model,settings,views,lights,updated_at';
+var COLS='id,name,status,published,project_id,model,settings,views,lights,updated_at,tour_id,floor_no,floor_label';
 /* Three.js r128 משני CDN, עם SRI: קובץ שהשתנה אצל הספק נחסם בדפדפן ולא רץ בדף שיש בו סשן מחובר.
    ה-hash חושב על הקובץ של jsdelivr (זהה לחבילת npm three@0.128.0), ולכן הוא ראשון. cdnjs מגיש את אותה
    חבילה; אם הקובץ שם שונה בבייט, הוא ייחסם והטעינה תיפול חזרה לראשון שהצליח */
@@ -56,6 +56,8 @@ function esc(s){return escapeHtml(s)}
 var sb=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY):null;
 var params=new URLSearchParams(location.search);
 var MID=params.get('m'), WANT_EDIT=params.get('edit')==='1';
+/* ?embed=1: הדף נטען ב-iframe בדף הנכס. בלי קישור "עריכת הסיור" (בעל הנכס שמבקר בדף הציבורי שלו) */
+if(params.get('embed')==='1')document.body.classList.add('embed');
 var homeBody=$('homeBody');
 
 /* קודים שהפונקציה והמסד מחזירים. detail בעברית מהשרת גובר; השאר דרך FriendlyError */
@@ -65,6 +67,7 @@ var CODE_TEXT={
   not_your_project:'הפרויקט אינו שייך לחשבון הזה.',
   pdf_failed:'אי אפשר לקרוא את קובץ ה-PDF. נסו לשמור את התוכנית כתמונה.',
   image_too_large:'התמונה גדולה מדי. עד 6MB.',
+  plan_multi_unit:'בקובץ יש יותר מדירה אחת. העלו קובץ נפרד לכל נכס, עם תוכנית של דירה אחת בלבד.',
   mirror_source_invalid:'אי אפשר ליצור תמונת מראה מהדגם הזה.',
   forbidden:'אין לחשבון הזה הרשאה לפעולה.',
   unauthorized:'צריך להתחבר מחדש.',
@@ -110,6 +113,8 @@ async function openModel(){
   /* Three.js יורד במקביל לקריאת הדגם, לא אחריה */
   var threeP=loadScript(THREE_SRC,0);threeP.catch(function(){});
   var r=await sb.from('plan_models').select(COLS).eq('id',MID).maybeSingle();
+  /* האתר עולה לפני המיגרציה: עד שעמודות הקומה קיימות במסד, קוראים בלעדיהן במקום להציג "הסיור אינו זמין" */
+  if(r.error)r=await sb.from('plan_models').select(COLS.replace(',tour_id,floor_no,floor_label','')).eq('id',MID).maybeSingle();
   if(r.error)return fail(heText(r.error));
   var m=r.data;
   if(!m)return fail('הסיור אינו זמין. ייתכן שהוא עדיין לא פורסם, או שהקישור אינו נכון.');
@@ -139,6 +144,20 @@ async function openModel(){
   if(mine&&!edit){
     var a=document.createElement('a');a.className='back';a.href=tourUrl(m.id,true);a.textContent='עריכת הסיור';
     $('mSub').after(a);
+  }
+  /* קומות של אותו נכס: כל קומה דגם נפרד, והצופה בוחר/ת ביניהן. RLS מחזיר לצופה רק קומות שפורסמו */
+  if(m.tour_id){
+    /* בלי await: הסיור נפתח מיד, וכפתורי הקומות מצטרפים כשהתשובה מגיעה */
+    sb.from('plan_models').select('id,floor_no,floor_label').eq('tour_id',m.tour_id).eq('status','ready').order('floor_no',{ascending:true}).then(function(fl){
+      var fs=(!fl.error&&fl.data)||[];
+      if(fs.length<2)return;
+      var nav=document.createElement('nav');nav.className='floors';nav.setAttribute('aria-label','בחירת קומה');
+      nav.innerHTML=fs.map(function(f,i){
+        var lab=f.floor_label||('קומה '+(i+1));
+        return f.id===m.id?'<span class="fl on" aria-current="page">'+esc(lab)+'</span>':'<a class="fl" href="'+esc(tourUrl(f.id,edit))+'">'+esc(lab)+'</a>';
+      }).join('');
+      $('mSub').after(nav);
+    },function(){});
   }
   $('home').hidden=true;$('app').hidden=false;
 
@@ -191,24 +210,48 @@ async function openHome(){
   if(!kinds.length)return fail('לחשבון הזה אין אזור אישי של יועץ/ת נדל״ן או של יזם.','<a class="btn" href="/">לדף הבית</a>');
   var res=await Promise.all([sb.rpc('my_plan_models')].concat(kinds.map(function(k){return sb.rpc('plan_model_quote',{p_owner_kind:k})})));
   if(res[0].error)return fail(heText(res[0].error));
-  var models=res[0].data||[], quotes={};
+  var models=res[0].data||[], quotes={}, fmap={};
+  /* הקומות של הדגמים שלי בלבד: בלי in() השאילתה מחזירה גם דגמים מפורסמים של אחרים, וחתוכה ב-1,000 שורות */
+  if(models.length){
+    var fr=await sb.from('plan_models').select('id,tour_id,floor_no,floor_label,property_id').in('id',models.map(function(x){return x.id}));
+    (fr.data||[]).forEach(function(f){fmap[f.id]=f});
+  }
   kinds.forEach(function(k,i){quotes[k]=res[i+1].data||{}});
 
   var KIND_NAME={agent:'יועץ/ת נדל״ן',developer:'יזם / משווק'};
-  var list=models.length?models.map(function(x){
+  /* סיור אחד לנכס: דגמים עם אותו tour_id מוצגים יחד, כל קומה בשורה משלה */
+  function modelRow(x,label,sub,extra){
     var open=x.status==='ready';
-    return '<div class="mrow2"><div class="nm"><b>'+esc(x.name)+'</b><small>'+esc(STATUS_TEXT[x.status]||x.status)+
+    return '<div class="mrow2'+(sub?' floor':'')+'"><div class="nm"><b>'+esc(label)+'</b><small>'+esc(STATUS_TEXT[x.status]||x.status)+
       (x.mirrored_from?' · תמונת מראה':'')+'</small></div>'+
       (open?'<span class="pill'+(x.published?' on':'')+'">'+(x.published?'מפורסם':'לא מפורסם')+'</span>'+
         '<a class="btn sm pri" href="/tour3d?m='+encodeURIComponent(x.id)+'&edit=1">עריכה</a>'+
         '<a class="btn sm" href="/tour3d?m='+encodeURIComponent(x.id)+'">צפייה</a>'+
         (x.has_source_plan?'<button class="btn sm" type="button" data-plan="'+esc(x.id)+'" data-name="'+esc(x.name)+'">התוכנית המקורית</button>':'')+
-        '<button class="btn sm" type="button" data-mirror="'+esc(x.id)+'" data-kind="'+esc(x.owner_kind)+'" data-name="'+esc(x.name)+'">תמונת מראה</button>':'')+
-      '</div>'}).join(''):'<p class="msg">עדיין אין סיורים. הראשון נוצר מהטופס שלמטה.</p>';
+        (sub?'':'<button class="btn sm" type="button" data-mirror="'+esc(x.id)+'" data-kind="'+esc(x.owner_kind)+'" data-name="'+esc(x.name)+'">תמונת מראה</button>'):'')+
+      (extra||'')+'</div>'}
+  var groups=[],byTour={};
+  models.forEach(function(x){
+    /* קומה שנכשלה (הוחזרה) אינה חלק מהקבוצה */
+    var f=fmap[x.id]||{},t=x.status==='failed'?null:f.tour_id;
+    if(t&&byTour[t]){byTour[t].push(x);return}
+    var g=[x];groups.push(g);if(t)byTour[t]=g;
+  });
+  var list=models.length?groups.map(function(g){
+    g.sort(function(a,b){return ((fmap[a.id]||{}).floor_no||0)-((fmap[b.id]||{}).floor_no||0)});
+    var base=g[0];
+    var add=base.status==='ready'?'<button class="btn sm" type="button" data-addfloor="'+esc(base.id)+'" data-kind="'+esc(base.owner_kind)+'" data-name="'+esc(base.name)+'">הוספת קומה</button>':'';
+    if(base.status==='ready'&&base.owner_kind==='agent')add+='<button class="btn sm" type="button" data-link="'+esc(base.id)+'" data-cur="'+esc((fmap[base.id]||{}).property_id||'')+'">'+((fmap[base.id]||{}).property_id?'מקושר לנכס':'קישור לנכס')+'</button><span class="linkbox" data-linkbox="'+esc(base.id)+'"></span>';
+    if(g.length===1)return modelRow(base,base.name,false,add);
+    return '<div class="mgroup"><div class="mrow2"><div class="nm"><b>'+esc(base.name)+'</b><small>'+g.length+' קומות</small></div>'+add+'</div>'+
+      g.map(function(x,i){return modelRow(x,(fmap[x.id]||{}).floor_label||('קומה '+(i+1)),true)}).join('')+'</div>';
+  }).join(''):'<p class="msg">עדיין אין סיורים. הראשון נוצר מהטופס שלמטה.</p>';
 
   show('<h1>הסיורים התלת-ממדיים שלי</h1><p class="sub">סיור אחד לכל דגם דירה. כל הדירות מאותו דגם מציגות את אותו סיור.</p>'+
     '<div class="card"><h2>הדגמים שלי</h2>'+list+'<p class="msg" id="listMsg" role="status"></p></div>'+
-    '<div class="card"><h2>סיור חדש</h2>'+
+    '<div class="card" id="newCard"><h2 id="newTitle">סיור חדש</h2>'+
+      '<div id="addFloorBox" class="addfloorbox" hidden><p class="msg"><b id="floorFor"></b></p><div class="f"><label for="nFloor">שם הקומה</label><input id="nFloor" maxlength="40" placeholder="למשל: קומה עליונה"></div>'+
+        '<p class="note">קומה נוספת היא דגם נפרד באותו מחיר, והיא מופיעה בסיור של הנכס עם בחירת קומה.</p><button class="btn sm" type="button" id="floorCancel">ביטול, סיור חדש לנכס אחר</button></div>'+
       (kinds.length>1?'<div class="f"><label for="nKind">החשבון שמשלם</label><select id="nKind">'+kinds.map(function(k){return '<option value="'+k+'">'+KIND_NAME[k]+'</option>'}).join('')+'</select></div>':'')+
       '<div id="quoteBox"></div>'+
       '<div class="f"><label for="nName">שם הדגם</label><input id="nName" maxlength="120" placeholder="למשל: דגם A, 4 חדרים"></div>'+
@@ -216,6 +259,7 @@ async function openHome(){
         '<div class="f"><label for="nRooms">מספר חדרים (אם ידוע)</label><input id="nRooms" type="number" inputmode="decimal" min="1" max="12" step="0.5" placeholder="למשל 4"></div></div>'+
       '<p class="note">רשות. השטח עוזר לקבוע קנה מידה כשהתוכנית בלי מידות, ומספר החדרים מאפשר לסמן לכם אם חדר חסר בקריאה. הם לא משנים את מה שנקרא מהתוכנית.</p>'+
       '<div class="f"><label for="nFile" id="nFileLbl">תמונת התוכנית (JPG, PNG או WebP, עד 6MB)</label><input id="nFile" type="file" accept="image/jpeg,image/png,image/webp"></div>'+
+      '<p class="note">תוכנית של דירה אחת בקובץ. יש כמה נכסים או כמה דירות בגיליון? העלו קובץ נפרד לכל נכס. יש יותר מקומה אחת? כל קומה קובץ נפרד.</p>'+
       '<div class="f" id="nPageBox" hidden><label for="nPage">איזה עמוד הוא התוכנית?</label><select id="nPage"></select></div>'+
       '<p class="note">תוכנית חדה, ישרה ועם מידות כתובות נותנת את התוצאה המדויקת ביותר. אחרי הקריאה אפשר לכייל מידות ולתקן.</p>'+
       '<div class="ck"><input type="checkbox" id="nOk"><label for="nOk" id="nOkLbl"></label></div>'+
@@ -228,15 +272,23 @@ async function openHome(){
     var k=kind(),q=quotes[k]||{},price=priceOf(q),bal=+q.balance||0,html='';
     if(!q.eligible)html='<p class="msg bad">'+(k==='agent'?'הסיור התלת-ממדי זמין במסלול Elite פעיל. ':'החשבון אינו פעיל. ')+'</p>'+(k==='agent'?'<a class="btn sm" href="/pricing">למסלולים</a>':'');
     else{
-      html='<p class="msg">'+(price?'<b>'+money(price)+' לדגם</b>, לפני מע״מ, מהארנק.':'<b>ללא חיוב</b> בחשבון הזה.')+(price?' היתרה בארנק: '+money(bal)+'.':'')+'</p>';
+      html='<p class="msg">'+(price?'<b>'+money(price)+(floorBase?' לקומה':' לדגם')+'</b>, לפני מע״מ, מהארנק.':'<b>ללא חיוב</b> בחשבון הזה.')+(price?' היתרה בארנק: '+money(bal)+'.':'')+'</p>';
       if(bal<price)html+='<a class="btn sm" href="/checkout?product='+(k==='agent'?'wallet':'developer_wallet')+'&amount=100'+(k==='agent'?'&return=tour3d':'')+'">טעינת הארנק</a>';
     }
     $('quoteBox').innerHTML=html;
     var pdfOk=pdfAllowed(q);
     $('nFile').accept='image/jpeg,image/png,image/webp'+(pdfOk?',application/pdf':'');
     $('nFileLbl').textContent=pdfOk?'תמונה או PDF של התוכנית (JPG, PNG, WebP עד 6MB, או PDF)':'תמונת התוכנית (JPG, PNG או WebP, עד 6MB)';
-    $('nOkLbl').textContent=price?'אני מאשר/ת חיוב של '+money(price)+' מהארנק על הדגם הזה':'אני מאשר/ת יצירת דגם, ללא חיוב';
+    $('nOkLbl').textContent=price?'אני מאשר/ת חיוב של '+money(price)+' מהארנק על '+(floorBase?'הקומה הזו':'הדגם הזה'):'אני מאשר/ת יצירת דגם, ללא חיוב';
     if(!keep)$('nOk').checked=false;gate();
+  }
+  /* מצב "קומה נוספת": הדגם החדש מצורף לסיור של floorBase, באותו חשבון משלם */
+  var floorBase=null;
+  function setFloorMode(b){
+    floorBase=b;$('addFloorBox').hidden=!b;$('newTitle').textContent=b?'קומה נוספת לנכס':'סיור חדש';
+    if(b){$('floorFor').textContent='קומה נוספת ל: '+b.name;if($('nKind')){$('nKind').value=b.kind;$('nKind').disabled=true}$('nFloor').value=''}
+    else if($('nKind'))$('nKind').disabled=false;
+    quoteUi();
   }
   var pdfState=null,autoName='';
   function pdfAllowed(q){return !!q.eligible&&priceOf(q)===0}
@@ -301,7 +353,9 @@ async function openHome(){
       var b64=await new Promise(function(ok,no){var fr=new FileReader();fr.onload=function(){ok(String(fr.result).split(',')[1]||'')};fr.onerror=no;fr.readAsDataURL(file)});
       /* רשות. הטווחים נבדקים רק בשרת (parseHints), וערך שגוי מתעלמים ממנו */
       var hints={apartment_sqm:parseFloat($('nArea').value)||null,rooms:parseFloat($('nRooms').value)||null};
-      var d=await callFn({action:'create',owner_kind:kind(),name:$('nName').value.trim(),image_base64:b64,hints:hints});
+      var req={action:'create',owner_kind:kind(),name:$('nName').value.trim(),image_base64:b64,hints:hints};
+      if(floorBase){req.floor_of=floorBase.id;req.floor_label=$('nFloor').value.trim()}
+      var d=await callFn(req);
       location.href=tourUrl(d.model_id,true);
     }catch(e){msg(out,heText(e),true);btn.disabled=false}
   });
@@ -319,6 +373,35 @@ async function openHome(){
     lb.addEventListener('click',function(e){if(e.target===lb||e.target.id==='lbX')closeLb();else if(e.target.tagName==='IMG')e.target.classList.toggle('full')});
     document.addEventListener('keydown',lbKey);$('lbX').focus();
   }
+  /* קישור סיור לנכס של הסוכן/ת: בחירה מרשימת הנכסים שלו/ה, ו-plan_model_link_property בודקת בעלות על שניהם.
+     נכס שמקושר לו סיור מפורסם מציג אותו בדף הנכס במקום ההדמיות */
+  homeBody.addEventListener('click',async function(e){
+    var lb=e.target.closest('[data-link]');
+    if(lb){
+      var box=document.querySelector('[data-linkbox="'+lb.dataset.link+'"]');if(!box)return;
+      if(box.firstChild){box.innerHTML='';return}
+      box.textContent='טוענים את הנכסים...';
+      var pr=await sb.from('properties').select('id,title,address').eq('agent_id',ids[0].data).eq('status','active').order('created_at',{ascending:false}).limit(100);
+      if(pr.error||!pr.data){box.textContent='';return msg($('listMsg'),heText(pr.error||{}),true)}
+      box.innerHTML='<select aria-label="נכס לקישור"><option value="">ללא קישור</option>'+pr.data.map(function(x){return '<option value="'+esc(x.id)+'"'+(x.id===lb.dataset.cur?' selected':'')+'>'+esc((x.address||x.title||'נכס').slice(0,60))+'</option>'}).join('')+'</select> <button class="btn sm pri" type="button" data-linksave="'+esc(lb.dataset.link)+'">שמירה</button>'+(pr.data.length>=100?' <small>מוצגים 100 הנכסים האחרונים.</small>':'');
+      return;
+    }
+    var sv=e.target.closest('[data-linksave]');
+    if(sv){
+      var sel=sv.parentNode.querySelector('select');sv.disabled=true;
+      var r=await sb.rpc('plan_model_link_property',{p_model_id:sv.dataset.linksave,p_property_id:sel.value||null});
+      if(r.error||!r.data||!r.data.success){sv.disabled=false;return msg($('listMsg'),r.data&&r.data.error==='not_your_property'?'הנכס אינו שייך לחשבון הזה.':heText(r.error||r.data||{}),true)}
+      msg($('listMsg'),sel.value?'הסיור קושר לנכס. אחרי פרסום הסיור הוא יופיע בדף הנכס.':'הקישור הוסר.');
+      var ob=document.querySelector('[data-link="'+sv.dataset.linksave+'"]');
+      if(ob){ob.dataset.cur=sel.value;ob.textContent=sel.value?'מקושר לנכס':'קישור לנכס'}   /* אחרת הפתיחה הבאה נפתחת על הערך הישן, ושמירה מסירה את הקישור */
+      sv.parentNode.innerHTML='';
+    }
+  });
+  homeBody.addEventListener('click',function(e){
+    var ab=e.target.closest('[data-addfloor]');
+    if(ab){setFloorMode({id:ab.dataset.addfloor,kind:ab.dataset.kind,name:ab.dataset.name});$('nName').value=autoName=ab.dataset.name+' - קומה נוספת';$('newCard').scrollIntoView({behavior:'smooth',block:'start'});$('nFloor').focus();gate();return}
+    if(e.target.id==='floorCancel'){setFloorMode(null);$('nName').value=autoName='';gate()}
+  });
   homeBody.addEventListener('click',async function(e){
     var pb=e.target.closest('[data-plan]');if(!pb)return;
     var out=$('listMsg');pb.disabled=true;msg(out,'טוענים את התוכנית...');
