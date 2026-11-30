@@ -45,6 +45,8 @@ const ICON = {
   arrowUp: S('<path d="M12 20V4M6 10l6-6 6 6"/>'),
   utensils:S('<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10"/><path d="M17 3c-1.5 1.5-2 3-2 5s.7 3 2 3v10"/>'),
   star:    S('<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/>'),
+  // תוכנית דירה שנפתחת לסיור תלת-ממדי (הדגם של הנכס). ‎cube‎ נשאר לסיור החיצוני, ו-‎pano‎ ל-360
+  plan3d:  S('<path d="M3 6.5 12 3l9 3.5v11L12 21l-9-3.5Z"/><path d="M12 3v18M3 6.5l9 4 9-4M8 12.5v4M16 12.5v4"/>'),
   cube:    S('<path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="M3 8l9 5 9-5M12 13v8"/><path d="M7.5 5.5 16.5 10.7"/>'),
   play:    S('<circle cx="12" cy="12" r="9.5"/><path d="M10 8.5v7l6-3.5Z"/>'),
   // כדור ולא קובייה: ‎cube‎ שייך לסיור החיצוני, וזה סיור שמסתובבים בתוכו
@@ -296,7 +298,9 @@ async function loadProperty(){
     // התוכניות החלות והודעות 77-78 נוגעות לקונה דירה בדיוק כמו לקונה מגרש,
     // docs/land-planning.md), והסקציה נעלמת מעצמה כשאין מה להציג.
     loadPlanningInfo(data);
-    if (!isLandProperty(data)) loadVisualizations(data);
+    // סיור תלת-ממדי של הנכס (docs/plan-3d-tour.md): נכס שיש לו סיור מפורסם מקבל אותו במקום ההדמיות,
+    // גם בתיבה וגם בשלט שעל התמונה. loadVisualizations ממתינה לתשובה, אחרי הקריאה שלה עצמה, ולכן אין עיכוב.
+    if (!isLandProperty(data)) loadVisualizations(data, loadTour3d(data));
     // הסיור 360° נטען ברקע גם הוא, ורק לנכס שהדגל שלו דולק — כך שרוב
     // הנכסים אינם משלמים אפילו על השאילתה
     if (data.has_virtual_tour) loadVirtualTour(data);
@@ -1061,7 +1065,7 @@ function vjKeepTail(text, after, n = 1){
 
 function renderVizJumpButton(){
   const btn = document.getElementById('vizJumpBtn');
-  if (!btn || btn.hidden) return;
+  if (!btn || btn.hidden || btn.dataset.kind === 'tour3d') return;
   const { title, sub } = vizJumpCopy();
   const pair = vizJumpPair();
   const key = pair ? pair.source_image_url + '|' + pair.result_url : '';
@@ -1122,7 +1126,7 @@ function watchHeroPriceWidth(){
 
 function revealVizJumpButton(){
   const btn = document.getElementById('vizJumpBtn');
-  if (!btn || !btn.hidden) return;
+  if (!btn || !btn.hidden || btn.dataset.kind === 'tour3d') return;
   btn.addEventListener('click', ()=>{
     // ישר לווילון עצמו, לא לראש הסקציה
     const target = document.getElementById('aiShowcase') || document.getElementById('vizSection');
@@ -1725,7 +1729,7 @@ function vizBusinessChips(){
   return out;
 }
 
-async function loadVisualizations(p){
+async function loadVisualizations(p, tourP){
   if (!window.supabase) return;
   /* נכס בלי תמונות אין ממה לדמות: המנוע הוא img2img, והפונקציה מחזירה
      ‏no_images לכל בקשה. תיבה שמציעה "יצירת הדמיה" כאן היא כפתור שתמיד
@@ -1741,6 +1745,8 @@ async function loadVisualizations(p){
     const enabled = window.canVisualize ? await window.canVisualize(p, sb)
       : (await sb.rpc('property_visualizations_enabled', { p_property_id: p.id })).data;
     if (!enabled) return;
+    // יש סיור תלת-ממדי: הוא תופס את מקום התיבה והשלט, ואין מה להציג מההדמיות
+    if (tourP && await tourP) return;
 
     vizState.propertyId = p.id;
     vizState.isPrivate = p.category === 'residential';
@@ -1820,6 +1826,66 @@ async function loadVisualizations(p){
   } catch(e){
     console.warn('טעינת הדמיות נכשלה:', e);
   }
+}
+
+/* ---------- סיור תלת-ממדי של הנכס ----------
+   דגם מפורסם שקשור לנכס (plan_models.property_id) מחליף את תיבת ההדמיות ואת השלט שעל התמונה הראשית.
+   נכס בלי דגם נשאר כמו שהיה. הצופה (/tour3d) לא נטען עד לחיצה: הוא ספריית 3D שלמה, ורוב הגולשים לא יכנסו.
+   השאילתה נכשלת בשקט (עמודה שעוד לא קיימת, רשת): אז הנכס מציג את ההדמיות כרגיל. */
+/* מחזירה { id, floors } או null. הקישור אל הצופה נבנה כאן פעם אחת, וה-iframe מוסיף embed */
+async function loadTour3d(p){
+  try{
+    if (!window.supabase) return null;
+    const { data, error } = await sbClient().from('plan_models')
+      .select('id')
+      .eq('property_id', p.id).eq('published', true).eq('status', 'ready')
+      .order('floor_no', { ascending:true }).limit(10);
+    if (error || !data || !data.length) return null;
+    const tour = { href: '/tour3d?m=' + encodeURIComponent(data[0].id), floors: data.length };
+    mountTour3d(tour);
+    return tour;
+  }catch(e){ console.warn('טעינת סיור תלת-ממדי נכשלה:', e); return null; }
+}
+function startTour3d(tour){
+  const stage = document.getElementById('tour3dStage');
+  if (!stage || stage.querySelector('iframe')) return;
+  const f = document.createElement('iframe');
+  f.src = tour.href + '&embed=1';
+  f.title = 'סיור תלת-ממדי בנכס';
+  f.allow = 'fullscreen';
+  f.setAttribute('allowfullscreen', '');
+  f.referrerPolicy = 'same-origin';
+  stage.replaceChildren(f);
+}
+function mountTour3d(tour){
+  const section = document.getElementById('tour3dSection');
+  if (!section) return;
+  document.getElementById('tour3dStart').addEventListener('click', ()=> startTour3d(tour));
+  document.getElementById('tour3dFull').href = tour.href;
+  if (tour.floors > 1) document.getElementById('tour3dNote').textContent = 'בנכס ' + tour.floors + ' קומות. בוחרים קומה בכפתורים שמעל הדגם.';
+  section.hidden = false;
+  // השלט שעל התמונה: אותו כפתור ואותו מיקום של שלט ההדמיה, בנוסח אחר
+  const btn = document.getElementById('vizJumpBtn');
+  if (btn){
+    btn.dataset.kind = 'tour3d';   // renderVizJumpButton ו-revealVizJumpButton לא נוגעות בו
+    btn.classList.remove('vj-one-line');
+    btn.classList.add('has-thumbs');
+    btn.setAttribute('aria-label', 'סיירו בנכס בתלת-ממד - סיור אינטראקטיבי בין החדרים');
+    btn.innerHTML = `
+      <span class="vj-text">
+        <span class="vj-title">${ICON.plan3d} ${vjKeepTail('סיירו בנכס בתלת-ממד', '')}</span>
+        <span class="vj-sub">${vjKeepTail('סיור אינטראקטיבי בין החדרים', '', 2)}</span>
+      </span>
+      <span class="vj-thumbs vj-curtain vj-tour3d-thumb" aria-hidden="true">${ICON.plan3d}</span>`;
+    btn.addEventListener('click', ()=>{
+      section.scrollIntoView({ behavior:'smooth', block:'start' });
+      startTour3d(tour);
+    });
+    btn.hidden = false;
+    watchHeroPriceWidth();
+  }
+  // ‏#viz (התגית "הדמיית AI" בדף הבית) ו-#tour3d: ישר לסיור
+  if (location.hash === '#viz' || location.hash === '#tour3d') setTimeout(()=> section.scrollIntoView({ block:'start' }), 300);
 }
 
 /* ---------- רצועת ההדמיות של הנכס ----------

@@ -8,15 +8,15 @@
 
 | כותרת | מה היא מונעת |
 | --- | --- |
-| `X-Frame-Options: DENY` | טעינת דף של האתר ב-iframe אצל צד שלישי |
+| `X-Frame-Options: SAMEORIGIN` | טעינת דף של האתר ב-iframe אצל צד שלישי (מאותו מקור מותר) |
 | `X-Content-Type-Options: nosniff` | ניחוש סוג תוכן במקום ה-`Content-Type` שנשלח |
 | `Referrer-Policy: strict-origin-when-cross-origin` | דליפת נתיב מלא (`?id=…`, טוקן) לדומיין חיצוני |
 | `Permissions-Policy` | בקשת מצלמה/מיקרופון/מיקום, גם מ-iframe מוטמע |
 | `Strict-Transport-Security` | חזרה ל-HTTP |
 
-`DENY` ולא `SAMEORIGIN` כי אף דף באתר אינו מיועד להיטמע — נבדק, אין אף
-`<iframe>` שמצביע על דף שלנו. הדף שזה מגן עליו בפועל הוא `crm.html`: לוח
-מחוונים מחובר עם ארנק ויתרת אשראי, בדיוק המטרה של התקפת clickjacking.
+`SAMEORIGIN` ולא `DENY` מ-30.11.2026: דף הנכס מציג את הסיור התלת-ממדי (`/tour3d`) ב-`<iframe>`, ולכן ה-CSP מכיל גם
+`frame-src 'self'` ו-`frame-ancestors 'self'`. צד שלישי עדיין נחסם. הדף שזה מגן עליו בפועל הוא `crm.html`: לוח
+מחוונים מחובר עם ארנק ויתרת אשראי, בדיוק המטרה של התקפת clickjacking, ופריימים ממקורות אחרים נחסמים כמו קודם.
 
 `Permissions-Policy` פותח שני ממשקים לדפים שלנו בלבד (`(self)`) וחוסם את
 כל השאר, גם מ-iframe מוטמע:
