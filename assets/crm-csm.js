@@ -258,9 +258,21 @@ function csmRender(){
   else host.innerHTML = csmLibraryHtml();
 }
 
+/* הפעולה הראשית של כל מסך יושבת בכותרת שלו (csm.html), באותו מקום ובאותו גודל. ב-CRM אין כותרת מסך:
+   מסך שמוצג גם שם (היום - הלידים) מצייר את אותו כפתור בתוך התוכן, מאותה פונקציה (csmHasPageHead) */
+function csmHasPageHead(){ return !!document.getElementById('csmPageAction'); }
+function csmPageActionHtml(tab){
+  if (tab === 'agenda') return '<button type="button" class="btn btn-gold" data-csm-ev-new="">+ פגישה חדשה</button>';
+  if (tab === 'prospects') return '<button type="button" class="btn btn-gold" data-csm-prospect-new>+ ליד חדש</button>';
+  if (tab === 'calls' && csmCtx().isStaff) return `<button type="button" class="btn btn-gold" data-csm-call-new aria-controls="csmDialPanel" aria-expanded="false">${CSM_PHONE_SVG} שיחה חדשה</button>`;
+  return '';
+}
+
 function csmPaintPageHead(){
   const title = document.getElementById('csmPageTitle');
   if (!title) return;
+  const act = document.getElementById('csmPageAction');
+  if (act) act.innerHTML = csmPageActionHtml(csmTab);
   // ב"היום" הברכה והתאריך הם הכותרת
   title.closest('.csm-page-head').hidden = csmTab === 'today';
   const cur = document.querySelector(`.csm-tabs [data-csm-tab="${csmTab}"]`);
@@ -410,6 +422,8 @@ function csmPipelineHtml(){
       <button type="button" role="tab" data-csm-stage-filter="" aria-selected="${!csmStage}">כל השלבים <span>${rows.length}</span></button>
       ${CSM_STAGES.map(st => `<button type="button" role="tab" data-csm-stage-filter="${st.key}" aria-selected="${csmStage === st.key}"${st.key === 'at_risk' ? ' class="is-risk"' : ''}>${escapeHtml(st.label)} <span>${rows.filter(r => r.stage === st.key).length}</span></button>`).join('')}
     </div>`;
+  // בטלפון עמודה ריקה מוסתרת, ולכן חיפוש בלי תוצאות היה משאיר מסך ריק בלי הסבר
+  if (!rows.length) return head + chips + '<div class="empty-state">אין סוכנים שתואמים לחיפוש.</div>';
   if (csmStage){
     const st = CSM_STAGES.find(x => x.key === csmStage) || CSM_STAGES[0];
     const list = sorted(rows.filter(r => r.stage === st.key));
@@ -418,7 +432,7 @@ function csmPipelineHtml(){
   const cols = CSM_STAGES.map(st => {
     const list = sorted(rows.filter(r => r.stage === st.key));
     return `
-      <section class="csm-col${st.key === 'at_risk' ? ' is-risk' : ''}" aria-label="${escapeHtml(st.label)}">
+      <section class="csm-col${st.key === 'at_risk' ? ' is-risk' : ''}${list.length ? '' : ' is-empty'}" aria-label="${escapeHtml(st.label)}">
         <h4>${escapeHtml(st.label)} <span class="csm-count">${list.length}</span></h4>
         ${list.map(csmCardHtml).join('') || '<div class="csm-col-empty">אין כאן אף אחד/ת</div>'}
       </section>`;
@@ -553,11 +567,10 @@ const csmMentor = { q:'', a:'', err:'', busy:false, remaining:null };
 function csmMentorHtml(){
   const st = csmMentor;
   return `<div class="csm-mentor">
-    <p class="acc-sub">מנטור ההטמעה רואה את כל התיק - השלבים, המשרדים, מי בסיכון ובקשות הפיתוח - ועונה מתוך השיטה של שוק נדל״ן. אפשר לשאול גם את גבריאלה בוואטסאפ ("שאלה למנטור: ...").</p>
     <div class="csm-mentor-sugg">${CSM_MENTOR_Q.map(q => `<button type="button" class="csm-chip" data-csm-mq="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}</div>
     <form class="csm-mentor-form" id="csmMentorForm">
       <label for="csmMentorQ" class="sr-only">השאלה למנטור</label>
-      <textarea id="csmMentorQ" rows="2" maxlength="300" placeholder="מה תרצי לשאול?">${escapeHtml(st.busy ? st.q : '')}</textarea>
+      <textarea id="csmMentorQ" rows="4" maxlength="300" placeholder="מה תרצי לשאול?">${escapeHtml(st.busy ? st.q : '')}</textarea>
       <button type="submit" class="btn btn-gold"${st.busy ? ' disabled' : ''}>${st.busy ? 'המנטור חושב…' : 'שאלה'}</button>
     </form>
     ${st.q && !st.busy ? `<div class="csm-mentor-q">${escapeHtml(st.q)}</div>` : ''}
@@ -833,6 +846,7 @@ function csmRenderCalls(){
   if (!list || !host.contains(list)){
     // העלאה - לאשת צוות בלבד: ההקלטה, הסיכום וההתראה רשומים על csm_staff.id
     host.innerHTML = `<div id="csmCallUpload" class="csm-call-top">${csmCtx().isStaff ? csmCallDialHtml() + csmCallUploadHtml() : ''}</div>${csmCallToolsHtml()}<div id="csmCallList"></div>`;
+    if (csmDialWanted){ csmDialWanted = false; csmSetDialPanel(true); }
     list = document.getElementById('csmCallList');
   }
   // בחירה פתוחה ברשימה (שיוך לסוכן/ת): לא מציירים מתחתיה; הבדיקה הבאה תצייר
@@ -860,9 +874,17 @@ function csmCallToolsHtml(){
 }
 
 /* שיחה חדשה מתוך היומן: אותו חיוג חופשי של הלידים. לאשת צוות בלבד - בפיקוח אין קו */
+let csmDialWanted = false;
+function csmSetDialPanel(open){
+  const panel = document.getElementById('csmDialPanel');
+  if (!panel) return;
+  panel.hidden = !open;
+  document.querySelectorAll('[data-csm-call-new]').forEach(b => b.setAttribute('aria-expanded', String(open)));
+  if (open){ const ph = document.getElementById('csmDialPhone'); if (ph) ph.focus(); }
+}
 function csmCallDialHtml(){
-  return `<details class="csm-upload"><summary class="btn btn-gold">${CSM_PHONE_SVG} שיחה חדשה</summary>
-    <div class="csm-form">${csmFreeDialHtml()}</div></details>`;
+  // נפתח ונסגר מהכפתור "שיחה חדשה" בכותרת המסך ([data-csm-call-new]). לאשת צוות בלבד, ולכן רק ב-csm.html
+  return `<div class="csm-form" id="csmDialPanel" hidden>${csmFreeDialHtml()}</div>`;
 }
 
 function csmCallUploadHtml(){
@@ -1858,7 +1880,6 @@ function csmAgendaHtml(toIso){
       <button type="button" class="btn btn-ghost" data-csm-ag-move="0">היום</button>
       <button type="button" class="btn btn-ghost" data-csm-ag-move="7" aria-label="שבוע הבא">←</button>
       <span class="csm-hint">${escapeHtml(csmIlDayLabel(csmAgendaFrom))} ועד שבועיים</span>
-      <button type="button" class="btn btn-gold" data-csm-ev-new="">+ פגישה חדשה</button>
     </div>
     ${csmAgendaEdit ? csmAgendaFormHtml() : ''}
     ${list || '<div class="empty-state">אין פגישות בטווח הזה.</div>'}
@@ -2118,6 +2139,7 @@ async function csmStartC2c(btn, body, name){
   // שגיאה משאירה את התפריט או את טופס החיוג פתוח, כדי לתקן את המספר ולנסות שוב
   if (r.error){ btn.disabled = false; showToast(CSM_C2C_ERR[r.error] || CSM_LINE_ERR[r.error] || 'לא יצאה שיחה: ' + heErr({ code:r.error, message:r.error })); return; }
   const menu = btn.closest('details'); if (menu) menu.removeAttribute('open');
+  if (btn.closest('#csmDialPanel')) csmSetDialPanel(false);
   showToast('מצלצלים אלייך עכשיו. אחרי שתעני תחובר/י ל' + name + '. ההקלטה והסיכום יגיעו ליומן השיחות.');
   if (r.prospect_id && !csmProspects.some(x => x.id === r.prospect_id)) { csmProspLoaded = false; if (csmTab === 'prospects') csmRender(); }   // ליד חדש מהחיוג - ייטען מחדש
   if (body.phone) ['csmDialPhone', 'csmDialName'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
@@ -2232,7 +2254,7 @@ function csmProspectsHtml(){
       <h3>חיוג מוקלט למספר שלא במערכת</h3>
       ${csmFreeDialHtml()}</section>` : '';
   return `${dialer}
-    <div class="csm-card-actions"><button type="button" class="btn btn-gold" data-csm-prospect-new>+ ליד חדש</button></div>
+    ${csmHasPageHead() ? '' : `<div class="csm-card-actions">${csmPageActionHtml('prospects')}</div>`}
     ${csmProspEdit === 'new' ? csmProspectFormHtml(null) : editing ? csmProspectFormHtml(editing) : ''}
     ${chips}
     ${rows.map(csmProspectCardHtml).join('') || '<div class="empty-state">אין לידים להצגה. "+ ליד חדש" מוסיף ראשון.</div>'}`;
@@ -2445,7 +2467,8 @@ function csmSetTab(tab){
     }
     // ליד ידני
     const pNew = e.target.closest('[data-csm-prospect-new]');
-    if (pNew){ csmProspEdit = 'new'; csmRender(); return; }
+    // הכפתור בכותרת קיים עוד לפני שהלידים נטענו: אז רק מסמנים, והטעינה שכבר רצה תצייר את הטופס
+    if (pNew){ csmProspEdit = 'new'; if (csmProspLoaded) csmRender(); return; }
     const pEdit = e.target.closest('[data-csm-prospect-edit]');
     if (pEdit){ csmProspEdit = pEdit.dataset.csmProspectEdit; csmRender(); return; }
     if (e.target.closest('[data-csm-prospect-cancel]')){ csmProspEdit = null; csmRender(); return; }
@@ -2597,6 +2620,13 @@ function csmSetTab(tab){
           c.returned_at = on ? new Date().toISOString() : null;
           csmRenderCalls();
         });
+      return;
+    }
+    if (e.target.closest('[data-csm-call-new]')){
+      const panel = document.getElementById('csmDialPanel');
+      // לחיצה לפני שהיומן נטען: הלוח ייפתח כשהוא נבנה (csmRenderCalls)
+      if (!panel){ csmDialWanted = true; return; }
+      csmSetDialPanel(panel.hidden);
       return;
     }
     const rs = e.target.closest('[data-csm-retry-set]');
