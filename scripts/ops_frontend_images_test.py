@@ -71,6 +71,9 @@ check("תמונה כבדה שרק פונקציית edge מצהירה עליה - 
 check("קריאייטיב של קמפיין שאיש אינו מצהיר עליו - שקט",
       heavy({"assets/ads/2026-10/concept_k_4x5.png": BIG,
              "index.html": "<p>שלום</p>"}) == [])
+check("אותו שם קובץ בתיקייה אחרת אינו הצהרה - שקט",
+      heavy({"assets/ads/2026-10/hero.png": BIG,
+             "index.html": '<img src="/assets/hero.png">'}) == [])
 check("תמונה קלה - שקט גם כשהיא בדף",
       heavy({"assets/small.png": 20,
              "index.html": '<img src="/assets/small.png">'}) == [])
@@ -83,6 +86,9 @@ crm = logo * 12 + '<img id="a" alt="" hidden>' * 3 \
     + '<img src="assets/badge.png" loading="lazy">' * 2
 check("crm.html של 30.11.2026: ‏12 עותקי לוגו ותגיות בלי src - שקט",
       eager(crm) == [], eager(crm))
+
+check("data-src אינו src: תמונה שה-JS ממלא אינה הורדה",
+      eager("".join('<img data-src="/p/%d.jpg">' % i for i in range(14))) == [])
 
 listing = "".join('<img src="/p/%d.jpg">' % i for i in range(14))
 got = eager(listing)
