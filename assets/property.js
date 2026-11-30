@@ -607,7 +607,9 @@ function renderGallery(p){
     bindThumbClicks(grid, thumbStart, thumbEnd);
   } else {
     const main = elWithClass(grid, 'bento-main');
-    if (main) main.addEventListener('click', ()=> lbOpen(0));
+    // בנכס עם תמונה אחת התא הראשי כולו פותח את הלייטבוקס, וכפתורי הפעולה (הדמיות, סיור, 360) יושבים בתוכו:
+    // לחיצה עליהם אינה לחיצה על התמונה. בלי זה כל שלט פתח גם את התמונה מעל מה שהוא אמור להראות
+    if (main) main.addEventListener('click', e=>{ if (!e.target.closest('#heroActions')) lbOpen(0); });
     bindThumbClicks(grid, thumbStart, thumbEnd);
   }
 
