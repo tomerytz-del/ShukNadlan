@@ -111,6 +111,8 @@ async function openModel(){
   /* Three.js יורד במקביל לקריאת הדגם, לא אחריה */
   var threeP=loadScript(THREE_SRC,0);threeP.catch(function(){});
   var r=await sb.from('plan_models').select(COLS).eq('id',MID).maybeSingle();
+  /* האתר עולה לפני המיגרציה: עד שעמודות הקומה קיימות במסד, קוראים בלעדיהן במקום להציג "הסיור אינו זמין" */
+  if(r.error)r=await sb.from('plan_models').select(COLS.replace(',tour_id,floor_no,floor_label','')).eq('id',MID).maybeSingle();
   if(r.error)return fail(heText(r.error));
   var m=r.data;
   if(!m)return fail('הסיור אינו זמין. ייתכן שהוא עדיין לא פורסם, או שהקישור אינו נכון.');
