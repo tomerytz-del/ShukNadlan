@@ -74,6 +74,13 @@ check("קריאייטיב של קמפיין שאיש אינו מצהיר עלי�
 check("אותו שם קובץ בתיקייה אחרת אינו הצהרה - שקט",
       heavy({"assets/ads/2026-10/hero.png": BIG,
              "index.html": '<img src="/assets/hero.png">'}) == [])
+check("כתובת שנבנית בזמן ריצה: התיקייה מוזכרת, שם הקובץ לא - ממצא",
+      heavy({"assets/covers/haifa.webp": BIG,
+             "assets/home.js": "img.src = '/assets/covers/' + slug + '.webp';"})
+      == ["assets/covers/haifa.webp"])
+check("תמונה בשורש assets שאיש אינו מצהיר עליה - שקט",
+      heavy({"assets/old-hero.png": BIG,
+             "index.html": '<img src="/assets/my-old-hero.png.bak">'}) == [])
 check("תמונה קלה - שקט גם כשהיא בדף",
       heavy({"assets/small.png": 20,
              "index.html": '<img src="/assets/small.png">'}) == [])

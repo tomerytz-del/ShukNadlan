@@ -155,9 +155,14 @@ def _assets(ctx) -> Iterator[Finding]:
         if suffix in (".png", ".jpg", ".jpeg", ".webp"):
             if kb < t.image_kb_warn:
                 continue
-            # הנתיב בתוך `assets/` ולא שם הקובץ לבדו: ‏`1.png` או `hero.png`
-            # היו נמצאים במקרה בתוך 14MB של קוד.
-            if path.relative_to(assets).as_posix() not in image_refs:
+            # הנתיב המלא ולא שם הקובץ לבדו: ‏`1.png` או `hero.png` היו
+            # נמצאים במקרה בתוך 14MB של קוד. ותמונה בתת-תיקייה נשארת
+            # גם כשרק התיקייה שלה מוזכרת - כתובת שנבנית בזמן ריצה
+            # (‏`'assets/covers/' + slug + '.webp'`) אינה נושאת את שם הקובץ.
+            rel = path.relative_to(ctx.root).as_posix()
+            folder = rel.rsplit("/", 1)[0] + "/"
+            if rel not in image_refs and (
+                    folder == "assets/" or folder not in image_refs):
                 continue
             yield Finding(
                 area="frontend", code="heavy_image", severity="low",
