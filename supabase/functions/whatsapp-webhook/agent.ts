@@ -2578,10 +2578,11 @@ async function resolvePropertyHood(
 }
 
 const OWNED_PROPERTY_COLS =
-  "id, title, images, street, house_number, city, floor, unit_label, rooms, deal_type, category, status, agent_id, agency_id";
+  "id, title, images, street, house_number, city, floor, unit_label, rooms, deal_type, category, size_sqm, status, agent_id, agency_id";
 
 type OwnedProperty = {
   id: string;
+  size_sqm?: number | null;
   title: string | null;
   images: unknown;
   street: string | null;
@@ -2647,7 +2648,7 @@ async function findDuplicateProperty(ctx: ToolContext, payload: Record<string, u
   if (!city || (!street && !title)) return null;
 
   const cols =
-    "id, listing_number, title, price, rooms, floor, unit_label, deal_type, property_type, city, street, house_number, status, updated_at";
+    "id, listing_number, title, price, rooms, floor, unit_label, deal_type, property_type, city, street, house_number, size_sqm, status, updated_at";
   const first = await ctx.supabase
     .from("properties")
     .select(cols)
@@ -2674,6 +2675,7 @@ async function findDuplicateProperty(ctx: ToolContext, payload: Record<string, u
     city: string | null;
     street: string | null;
     house_number: string | null;
+    size_sqm: number | null;
     status: string | null;
     updated_at: string | null;
   }>;
@@ -2697,12 +2699,14 @@ async function findDuplicateProperty(ctx: ToolContext, payload: Record<string, u
       rooms: payload.rooms == null || payload.rooms === "" ? null : Number(payload.rooms),
       deal: payload.deal_type == null ? null : String(payload.deal_type),
       commercial: payload.category === "commercial",
+      size: payload.size_sqm == null || payload.size_sqm === "" ? null : Number(payload.size_sqm),
     };
     const row: ListedUnit = {
       floor: floorOrNull(p.floor),
       unit: p.unit_label == null ? null : String(p.unit_label),
       rooms: p.rooms == null || p.rooms === "" ? null : Number(p.rooms),
       deal: p.deal_type == null ? null : String(p.deal_type),
+      size: p.size_sqm == null || p.size_sqm === "" ? null : Number(p.size_sqm),
       sameOffice: true,
     };
     const decision = sharedBuildingDecision(incoming, [row]);
@@ -2738,7 +2742,7 @@ async function activeAtStreet(
   const streetKey = normText(street);
   const houseKey = normText(house);
   if (!cityKey || !streetKey || !houseKey) return [];
-  const cols = "id, listing_number, city, street, house_number, floor, unit_label, rooms, deal_type, agency_id, status";
+  const cols = "id, listing_number, city, street, house_number, floor, unit_label, rooms, deal_type, size_sqm, agency_id, status";
   const prefix = houseNumberPrefix(house);
   if (!prefix) return [];
   const run = (select: string) => ctx.supabase
@@ -2770,6 +2774,7 @@ async function activeAtStreet(
       unit: p.unit_label == null ? null : String(p.unit_label),
       rooms: p.rooms == null || p.rooms === "" ? null : Number(p.rooms),
       deal: p.deal_type == null ? null : String(p.deal_type),
+      size: p.size_sqm == null || p.size_sqm === "" ? null : Number(p.size_sqm),
       sameOffice: !!ctx.agent.agency_id && String(p.agency_id || "") === ctx.agent.agency_id,
       listing_number: p.listing_number == null ? null : Number(p.listing_number),
     }));
@@ -2787,6 +2792,7 @@ async function addressShareStop(
   deal: unknown,
   commercial: boolean,
   excludeId: string | null,
+  size: unknown = null,
 ): Promise<ShareStop | null> {
   const resolvedStreet = await resolveStreetAlias(ctx.supabase, String(city || ""), String(street || ""));
   const rows = await activeAtStreet(ctx, city, street, house, excludeId, resolvedStreet.keys);
@@ -2798,6 +2804,7 @@ async function addressShareStop(
       rooms: rooms == null || rooms === "" ? null : Number(rooms),
       deal: deal == null ? null : String(deal),
       commercial,
+      size: size == null || size === "" ? null : Number(size),
     },
     rows,
   );
@@ -2988,7 +2995,7 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   // רק כשמפתח הכפילות מתנגש. חדרים או עסקה שונים אינם שאלה. force_new לא מדלג על התנגשות אמיתית.
   const share = await addressShareStop(
     ctx, payload.city, street, houseNumber, payload.floor, payload.unit_label,
-    payload.rooms, payload.deal_type, payload.category === "commercial", null,
+    payload.rooms, payload.deal_type, payload.category === "commercial", null, payload.size_sqm,
   );
   if (share) return share;
 
@@ -3290,6 +3297,7 @@ async function toolUpdateProperty(ctx: ToolContext, input: Record<string, unknow
       deal,
       commercial,
       String(existing.id),
+      payload.size_sqm !== undefined ? payload.size_sqm : existing.size_sqm,
     );
     if (share) return share;
   }

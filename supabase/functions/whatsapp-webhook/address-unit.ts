@@ -14,6 +14,8 @@ export interface UnitAddress {
   deal?: string | null;
   /** מסחרי בלי חדרים: משרד בבניין, לא דירה. */
   commercial?: boolean;
+  /** שטח במ"ר. מבדיל משרדים באותה קומה כשאין מספר משרד (כמו property_units_conflict). */
+  size?: number | null;
 }
 
 export interface ListedUnit extends UnitAddress {
@@ -119,6 +121,7 @@ export function dedupeKeyCollides(incoming: UnitAddress, row: ListedUnit): boole
   if (dealKey(incoming.deal) !== dealKey(row.deal)) return false;
   const inFloor = floorOrNull(incoming.floor);
   const rowFloor = floorOrNull(row.floor);
+  if (sizeSeparates(incoming, row, inFloor, rowFloor)) return false;
   if (inFloor === rowFloor) return true;
   return row.sameOffice === false && rowFloor === null && inFloor !== null;
 }
@@ -136,6 +139,33 @@ export function normUnit(value: unknown): string | null {
 export function cleanUnitLabel(value: unknown): string | null {
   const s = String(value ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
   return s || null;
+}
+
+function sizeOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * בניין משרדים: כמה משרדים באותה קומה (או בלי קומה) ובלי מספר משרד. שטח שונה הוא יחידה אחרת,
+ * כמו property_units_conflict במסד (הטריגר כבר מבדיל כך). רק במסחרי בלי חדרים, בלי מספר
+ * משרד בשני הצדדים ובלי קומה בשניהם. שטח שלא נאמר בצד החדש מול שטח ידוע הוא גם "שונה", כמו במסד.
+ */
+function sizeSeparates(
+  incoming: UnitAddress,
+  row: ListedUnit,
+  inFloor: number | null,
+  rowFloor: number | null,
+): boolean {
+  if (!commercialWithoutRooms(incoming)) return false;
+  if (normUnit(incoming.unit) || normUnit(row.unit)) return false;
+  if (inFloor !== null || rowFloor !== null) return false;
+  const inSize = sizeOrNull(incoming.size);
+  const rowSize = sizeOrNull(row.size);
+  // המשרד של הסוכן/ת עצמו: שטח שלא נאמר אינו הוכחה שזו יחידה אחרת (אזהרת כפילות עצמית נשארת).
+  if (row.sameOffice !== false && (inSize === null || rowSize === null)) return false;
+  return inSize !== rowSize;
 }
 
 function commercialWithoutRooms(incoming: UnitAddress): boolean {

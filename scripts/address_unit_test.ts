@@ -158,6 +158,26 @@ check(
     && hnSql.indexOf("old.status = 'active'") < hnSql.indexOf("property_text_key(new.house_number) is null"),
 );
 
+// בניין משרדים (המלאכה 25, 30.11.2026): משרדים באותה קומה ובלי מספר משרד, בשטחים שונים, הם יחידות שונות.
+const officeBuilding: ListedUnit[] = [
+  { floor: null, unit: null, rooms: null, deal: "rent", size: 100, listing_number: 1055, sameOffice: false },
+  { floor: null, unit: null, rooms: null, deal: "rent", size: 145, listing_number: 1066, sameOffice: false },
+  { floor: null, unit: null, rooms: null, deal: "rent", size: 27, listing_number: 1230, sameOffice: false },
+];
+const office60: UnitAddress = { floor: null, unit: null, rooms: null, deal: "rent", commercial: true, size: 60 };
+check("משרד בשטח שונה בבניין משרדים של משרד אחר: מותר", shareStop(office60, officeBuilding) === null);
+check("אותו שטח בדיוק, בלי מספר משרד: עדיין אותה יחידה",
+  shareStop({ ...office60, size: 100 }, officeBuilding)?.error === UNIT_ELSEWHERE_SAY);
+check("שטח שלא נאמר מול שטח ידוע: יחידה אחרת, כמו במסד", shareStop({ ...office60, size: null }, officeBuilding) === null);
+check("דירה (לא מסחרי) לא מופרדת לפי שטח",
+  shareStop({ ...office60, commercial: false, size: 60 }, [{ ...officeBuilding[0], size: 100 }])?.error === UNIT_ELSEWHERE_SAY);
+check("משרד שלך עצמו: שטח שלא נאמר אינו מפריד (אזהרת כפילות נשארת)",
+  shareStop({ ...office60, size: null }, [{ ...officeBuilding[0], sameOffice: true }]) !== null);
+check("עם קומה בצד אחד השטח אינו מפריד",
+  shareStop({ ...office60, floor: 2 }, [{ ...officeBuilding[0], floor: 2, size: 100 }])?.error === UNIT_ELSEWHERE_SAY
+    || shareStop({ ...office60, floor: 2 }, [{ ...officeBuilding[0], floor: 2, size: 100 }]) !== null);
+check("המסד: שטח מפריד רק במסחרי בלי חדרים (אותו כלל)", readFileSync(new URL("../supabase/migrations/20271116133000_property_unit_label.sql", import.meta.url), "utf8").includes("p_old_size is not distinct from p_new_size"));
+
 if (failed) {
   console.error(`\n${failed} failed`);
   process.exit(1);
