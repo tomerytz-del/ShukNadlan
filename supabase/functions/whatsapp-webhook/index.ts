@@ -915,23 +915,33 @@ async function storeInboundVideo(
   agentId: string,
 ): Promise<{ ok: true; seconds: number | null } | { ok: false; error: string; reply: string }> {
   const retry = "לא הצלחתי לשמור את הסרטון. אפשר לנסות לשלוח אותו שוב? ואפשר גם להעלות מה-CRM: " + VIDEO_CRM_WHERE;
+  const bucket = supabase.storage.from(VIDEOS_BUCKET);
+  const folder = pendingVideoFolder(agentId);
+  // ממתין קודם יורד גם כשהחדש נדחה: אחרת "צרפי את הסרטון" אחרי דחייה היה
+  // מצרף סרטון של נכס אחר מהבוקר.
+  const dropOld = async () => {
+    const { data } = await bucket.list(folder, { limit: 20 });
+    const paths = (data || []).filter((f) => f.id).map((f) => `${folder}/${f.name}`);
+    if (paths.length) await bucket.remove(paths).catch(() => {});
+  };
+  const reject = async (check: { code: string; reply: string }) => {
+    await dropOld();
+    return { ok: false as const, error: `video_${check.code}`, reply: check.reply };
+  };
   // סוג שלא יתנגן נדחה לפי מה ש-Meta הצהירה, לפני שמורידים את הקובץ.
   if (mimeHint) {
     const early = checkVideo(new Uint8Array(0), mimeHint);
-    if (!early.ok) return { ok: false, error: `video_${early.code}`, reply: early.reply };
+    if (!early.ok) return reject(early);
   }
-  const bucket = supabase.storage.from(VIDEOS_BUCKET);
-  const folder = pendingVideoFolder(agentId);
   let file: { bytes: Uint8Array; mimeType: string };
-  let old: { id: string | null; name: string }[] | null;
   try {
-    [file, { data: old }] = await Promise.all([downloadMedia(mediaId), bucket.list(folder, { limit: 20 })]);
+    [file] = await Promise.all([downloadMedia(mediaId), dropOld()]);
   } catch (err) {
     console.error("video download failed", err);
     return { ok: false, error: "media_download_failed", reply: retry };
   }
   const check = checkVideo(file.bytes, file.mimeType);
-  if (!check.ok) return { ok: false, error: `video_${check.code}`, reply: check.reply };
+  if (!check.ok) return reject(check);
 
   const { error } = await bucket.upload(`${folder}/${crypto.randomUUID()}.${check.ext}`, file.bytes, {
     contentType: check.mime,
@@ -942,8 +952,6 @@ async function storeInboundVideo(
     console.error("video upload failed", error);
     return { ok: false, error: "video_upload_failed", reply: retry };
   }
-  const stale = (old || []).filter((f) => f.id).map((f) => `${folder}/${f.name}`);
-  if (stale.length) await bucket.remove(stale).catch(() => {});
   return { ok: true, seconds: check.seconds };
 }
 

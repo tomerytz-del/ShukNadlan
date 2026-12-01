@@ -519,13 +519,18 @@ export async function measureMp4Seconds(url: string): Promise<number | null> {
 
 /** אותה מדידה לבתים שכבר בידינו (סרטון שהגיע בוואטסאפ, ‏video-intake.ts). */
 export function mp4SecondsFromBytes(bytes: Uint8Array): number | null {
-  // חיפוש "mvhd" כרצף בתים
+  // חיפוש "mvhd" כרצף בתים. רצף כזה יכול להופיע במקרה גם בתוך הווידאו הדחוס
+  // (‏moov בסוף הקובץ), ולכן מתקבל רק מופע שגודל הקופסה שלפניו הוא של mvhd:
+  // 108 בתים בגרסה 0, ‏120 בגרסה 1.
   const sig = [0x6d, 0x76, 0x68, 0x64]; // m v h d
   let at = -1;
-  for (let i = 0; i + 4 <= bytes.length; i++) {
+  for (let i = 4; i + 5 <= bytes.length; i++) {
     if (bytes[i] === sig[0] && bytes[i + 1] === sig[1] && bytes[i + 2] === sig[2] && bytes[i + 3] === sig[3]) {
-      at = i;
-      break;
+      const size = (bytes[i - 4] << 24 | bytes[i - 3] << 16 | bytes[i - 2] << 8 | bytes[i - 1]) >>> 0;
+      if (size === (bytes[i + 4] === 1 ? 120 : 108)) {
+        at = i;
+        break;
+      }
     }
   }
   if (at === -1) return null;

@@ -4257,16 +4257,35 @@ async function toolAttachVideo(ctx: ToolContext, input: Record<string, unknown>)
   const propertyId = String(input.property_id || "");
   const bucket = ctx.supabase.storage.from(VIDEOS_BUCKET);
   const folder = pendingVideoFolder(ctx.agent.id);
-  const [existing, { data: files, error: listErr }] = await Promise.all([
-    ownedProperty(ctx, propertyId),
-    bucket.list(folder, { limit: 20, sortBy: { column: "created_at", order: "desc" } }),
-  ]);
-  if (!existing) return { ok: false, error: "לא נמצא נכס כזה אצל הסוכן/ת." };
-  if (listErr) console.error("pending video list failed", listErr.message);
   // deno-lint-ignore no-explicit-any
-  const pending = ((files || []) as any[]).find((f) =>
-    f.id && Date.now() - Date.parse(String(f.created_at || "")) <= VIDEO_PENDING_MAX_AGE_MS
-  );
+  const listPending = async (): Promise<{ failed: boolean; file: any }> => {
+    const { data, error } = await bucket.list(folder, { limit: 20, sortBy: { column: "created_at", order: "desc" } });
+    if (error) console.error("pending video list failed", error.message);
+    // deno-lint-ignore no-explicit-any
+    const files = ((data || []) as any[]).filter((f) => f.id);
+    const fresh = (f: { created_at?: string }) =>
+      Date.now() - Date.parse(String(f.created_at || "")) <= VIDEO_PENDING_MAX_AGE_MS;
+    // מה שהתיישן לא יצורף לעולם, ולכן לא נשאר בדלי ציבורי.
+    const stale = files.filter((f) => !fresh(f)).map((f) => `${folder}/${f.name}`);
+    if (stale.length) await bucket.remove(stale).catch(() => {});
+    return { failed: !!error, file: files.find(fresh) };
+  };
+  const failed = { ok: false, error: "הצירוף נכשל. הסרטון עדיין ממתין, ואפשר לנסות שוב." };
+  const [existing, first] = await Promise.all([ownedProperty(ctx, propertyId), listPending()]);
+  if (!existing) return { ok: false, error: "לא נמצא נכס כזה אצל הסוכן/ת." };
+  if (first.failed) return failed;
+  let pending = first.file;
+  // "תכניסי אותו למודעה 1512" שנכתב שניות אחרי הסרטון מגיע לכאן לפני שההורדה
+  // וההעלאה שלו נגמרו. סרטון שנכנס בשתי הדקות האחרונות ולא נדחה = מחכים לו.
+  if (!pending) {
+    const { data: inflight } = await ctx.supabase.from("whatsapp_messages")
+      .select("id").eq("agent_id", ctx.agent.id).eq("direction", "in").eq("msg_type", "video")
+      .is("error", null).gte("created_at", new Date(Date.now() - 120_000).toISOString()).limit(1);
+    for (let i = 0; inflight?.length && !pending && i < 8; i++) {
+      await new Promise((r) => setTimeout(r, 2500));
+      pending = (await listPending()).file;
+    }
+  }
   if (!pending) {
     return {
       ok: false,
@@ -4278,7 +4297,7 @@ async function toolAttachVideo(ctx: ToolContext, input: Record<string, unknown>)
   }
 
   const { data: row, error: readErr } = await ctx.supabase.from("properties")
-    .select("video_url").eq("id", propertyId).eq("agent_id", ctx.agent.id).maybeSingle();
+    .select("video_url, video_poster_url").eq("id", propertyId).eq("agent_id", ctx.agent.id).maybeSingle();
   if (readErr) return { ok: false, error: "לא הצלחתי לקרוא את הנכס. הסרטון עדיין ממתין." };
   const oldUrl = String(row?.video_url || "").trim();
   if (oldUrl && input.replace_existing !== true) {
@@ -4293,7 +4312,6 @@ async function toolAttachVideo(ctx: ToolContext, input: Record<string, unknown>)
   const from = `${folder}/${pending.name}`;
   // השם כבר UUID עם הסיומת הנכונה (‏storeInboundVideo).
   const to = `${ctx.agent.id}/${propertyId}/wa-${pending.name}`;
-  const failed = { ok: false, error: "הצירוף נכשל. הסרטון עדיין ממתין, ואפשר לנסות שוב." };
   const { error: moveErr } = await bucket.move(from, to);
   if (moveErr) {
     console.error("pending video move failed", moveErr.message);
@@ -4301,13 +4319,15 @@ async function toolAttachVideo(ctx: ToolContext, input: Record<string, unknown>)
   }
   const url = bucket.getPublicUrl(to).data.publicUrl;
   const { error: saveErr } = await ctx.supabase.from("properties")
-    .update({ video_url: url }).eq("id", propertyId).eq("agent_id", ctx.agent.id);
+    .update({ video_url: url, video_poster_url: null }).eq("id", propertyId).eq("agent_id", ctx.agent.id);
   if (saveErr) {
     console.error("property video save failed", saveErr.message);
     await bucket.move(to, from).catch(() => {});
     return failed;
   }
+  // תמונת השער שייכת לסרטון הקודם (רילס), ולכן יורדת איתו.
   if (oldUrl && oldUrl !== url) await removeStoredVideo(ctx.supabase, oldUrl);
+  if (row?.video_poster_url) await removeStoredVideo(ctx.supabase, String(row.video_poster_url));
 
   ctx.conv.last_property_id = propertyId;
   return {

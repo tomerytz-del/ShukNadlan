@@ -41,6 +41,13 @@ function mp4(seconds: number, version = 0): Uint8Array {
 check("אורך, גרסה 0", mp4DurationSeconds(mp4(42)) === 42);
 check("אורך, גרסה 1", mp4DurationSeconds(mp4(17, 1)) === 17);
 check("קובץ שאינו MP4 - null ולא חריגה", mp4DurationSeconds(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9])) === null);
+// "mvhd" שמופיע במקרה בתוך הווידאו הדחוס, לפני ה-moov האמיתי, אינו נקרא כאורך.
+{
+  const junk = new Uint8Array(64).fill(0xff);
+  junk.set([0x6d, 0x76, 0x68, 0x64], 20);
+  const file = concat(box("ftyp", new Uint8Array(8)), box("mdat", junk), mp4(25).slice(16 + 72));
+  check("רצף mvhd מקרי ב-mdat לא מטעה", mp4DurationSeconds(file) === 25);
+}
 check("קובץ ריק - null", mp4DurationSeconds(new Uint8Array(0)) === null);
 
 const ok = checkVideo(mp4(30), "video/mp4");
