@@ -1875,6 +1875,11 @@ async function loadVisualizations(p, tourP){
    דגם מפורסם שקשור לנכס (plan_models.property_id) מחליף את תיבת ההדמיות ואת השלט שעל התמונה הראשית.
    נכס בלי דגם נשאר כמו שהיה. הצופה (/tour3d) לא נטען עד לחיצה: הוא ספריית 3D שלמה, ורוב הגולשים לא יכנסו.
    השאילתה נכשלת בשקט (עמודה שעוד לא קיימת, רשת): אז הנכס מציג את ההדמיות כרגיל. */
+/* תמונת שער לסיור, לפי מזהה הדגם (הקומה הראשונה): צילום של הדגם עצמו במקום איור הקופסה הכללי.
+   דגם שאינו ברשימה נשאר עם האיור. התמונה של דגם אחד לא מוצגת בנכס אחר, ולכן אין תמונת ברירת מחדל. */
+const TOUR3D_POSTERS = {
+  '94848b92-a0f0-44f0-9dbd-77c5fb232338': '/assets/tour-posters/94848b92-a0f0-44f0-9dbd-77c5fb232338.webp',
+};
 /* מחזירה { id, floors } או null. הקישור אל הצופה נבנה כאן פעם אחת, וה-iframe מוסיף embed */
 async function loadTour3d(p){
   try{
@@ -1884,7 +1889,7 @@ async function loadTour3d(p){
       .eq('property_id', p.id).eq('published', true).eq('status', 'ready')
       .order('floor_no', { ascending:true }).limit(10);
     if (error || !data || !data.length) return null;
-    const tour = { href: '/tour3d?m=' + encodeURIComponent(data[0].id), floors: data.length };
+    const tour = { href: '/tour3d?m=' + encodeURIComponent(data[0].id), floors: data.length, poster: TOUR3D_POSTERS[data[0].id] || null };
     mountTour3d(tour);
     return tour;
   }catch(e){ console.warn('טעינת סיור תלת-ממדי נכשלה:', e); return null; }
@@ -1905,6 +1910,14 @@ function mountTour3d(tour){
   if (!section) return;
   document.getElementById('tour3dStart').addEventListener('click', ()=> startTour3d(tour));
   document.getElementById('tour3dFull').href = tour.href;
+  if (tour.poster){
+    const start = document.getElementById('tour3dStart');
+    const img = new Image();
+    img.className = 't3-img'; img.alt = ''; img.decoding = 'async';
+    // התמונה מחליפה את האיור רק אחרי שנטענה; אם נכשלה, האיור נשאר
+    img.onload = ()=>{ const house = start.querySelector('.t3-house'); if (house) house.replaceWith(img); start.classList.add('has-img'); };
+    img.src = tour.poster;
+  }
   if (tour.floors > 1) document.getElementById('tour3dNote').textContent = 'בנכס ' + tour.floors + ' קומות. בוחרים קומה בכפתורים שמעל הדגם.';
   section.hidden = false;
   // השלט שעל התמונה: אותו כפתור ואותו מיקום של שלט ההדמיה, בנוסח אחר
