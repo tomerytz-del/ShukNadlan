@@ -469,7 +469,7 @@ def latest_sync_keeps_the_new_fields():
     # רק גוף הפונקציה: הערה או פונקציה אחרת בהמשך הקובץ אינן הוכחה.
     body = text[start:text.index("end $$;", start)]
     missing = [word for word in ("size_sqm", "neighborhood", "v_floor", "price_changes",
-                                 "board_cross_source_match", "mamad", "air_conditioner", "v_cond")
+                                 "board_cross_source_match", "v_feats", "air_conditioner", "v_cond")
                if word not in body]
     if missing:
         fail(f"{defining[-1].name} מחליף את listing_inventory_sync בלי {', '.join(missing)}. "

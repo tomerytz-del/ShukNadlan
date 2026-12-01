@@ -6,16 +6,23 @@
 -- mamad_text, Elevator_text, Parking_text, storeroom_text,
 -- AirConditioner_text, AssetClassificationID_text), והם נזרקים.
 --
--- מה נכנס: שש עמודות boolean ועמודת טקסט אחת, וקליטה שלהן בסנכרון.
+-- מה נכנס: עמודה אחת features text[] ועמודת טקסט condition, וקליטה שלהן
+-- בסנכרון. הסורק שולח מפתחות בוליאניים (balcony, mamad, elevator, parking,
+-- storeroom, air_conditioner), והסנכרון ממיר אותם לקודים של
+-- properties.features (storeroom -> storage, air_conditioner -> ac).
 --
--- הסמנטיקה, והיא כל העניין: יד2 מדווח רק כשהמפרסם סימן את התיבה. שדה ריק
--- הוא "לא צוין" ולא "אין". לכן:
---   * העמודות nullable ובלי default. null = לא ידוע.
---   * רק true בוליאני נשמר. false, ריק, מחרוזת או כל ערך אחר נשארים null: הלוח אינו יודע
---     "אין", ו-false שנשלח בטעות היה הופך כל מודעה ל"בלי מעלית".
---   * פריט בלי השדה אינו דורס true שכבר נשמר (כמו size_sqm ו-floor).
---   * מי שקורא/ת את העמודות מסנן/ת "is true", ולעולם לא "is not true"
---     כהוכחה שאין.
+-- למה מערך ולא שש עמודות בוליאניות: כך שאר המערכת מחזיקה מאפיינים
+-- (properties.features, agent_clients.required_features), ומנוע ההתאמות מקבל
+-- את המערך כמו שהוא. מאפיין שביעי הוא שורה אחת במיפוי, בלי עמודה חדשה.
+--
+-- הסמנטיקה, והיא כל העניין: יד2 מדווח רק כשהמפרסם סימן את התיבה. לכן קוד
+-- שנמצא במערך = "המודעה ציינה", וקוד שאינו שם = "לא צוין", ולא "אין":
+--   * רק true בוליאני מכניס קוד. false, ריק, מחרוזת או כל ערך אחר לא: הלוח
+--     אינו יודע "אין", ואין במערך דרך לומר זאת.
+--   * הסנכרון מאחד ולא מחליף: פריט בלי המאפיין אינו מוחק מה שכבר צוין
+--     (כמו size_sqm ו-floor).
+--   * מי שקורא/ת בודק/ת "הקוד במערך", ולעולם לא "הקוד אינו במערך" כהוכחה
+--     שאין.
 --
 -- condition הוא הטקסט של המודעה ("חדש מקבלן", "חדש (גרו בנכס)"), עד 40
 -- תווים. טקסט עם חמש ספרות ומעלה או עם @ נזרק: במלאי אין טלפונים ומיילים.
@@ -29,21 +36,13 @@
 -- ============================================================================
 
 alter table public.listing_inventory
-  add column if not exists balcony boolean,
-  add column if not exists mamad boolean,
-  add column if not exists elevator boolean,
-  add column if not exists parking boolean,
-  add column if not exists storeroom boolean,
-  add column if not exists air_conditioner boolean,
+  add column if not exists features text[] not null default '{}',
   add column if not exists condition text;
 
-comment on column public.listing_inventory.balcony is 'true כשהמודעה ציינה מרפסת או מרפסת שמש. null = לא צוין, לא "אין".';
-comment on column public.listing_inventory.mamad is 'true כשהמודעה ציינה ממ״ד. null = לא צוין, לא "אין".';
-comment on column public.listing_inventory.elevator is 'true כשהמודעה ציינה מעלית. null = לא צוין, לא "אין".';
-comment on column public.listing_inventory.parking is 'true כשהמודעה ציינה חניה. null = לא צוין, לא "אין".';
-comment on column public.listing_inventory.storeroom is 'true כשהמודעה ציינה מחסן. null = לא צוין, לא "אין".';
-comment on column public.listing_inventory.air_conditioner is 'true כשהמודעה ציינה מיזוג. null = לא צוין, לא "אין".';
-comment on column public.listing_inventory.condition is 'מצב הנכס כפי שכתוב במודעה, עד 40 תווים. null = לא צוין.';
+comment on column public.listing_inventory.features is
+  'מה שהמודעה ציינה, בקודים של properties.features (balcony, mamad, elevator, parking, storage, ac). קוד שאינו כאן = לא צוין, לא "אין".';
+comment on column public.listing_inventory.condition is
+  'מצב הנכס כפי שכתוב במודעה, עד 40 תווים. null = לא צוין.';
 
 create or replace function public.listing_inventory_sync(p_source text, p_city text, p_items jsonb)
 returns jsonb
@@ -81,6 +80,7 @@ declare
   v_size     numeric;
   v_floor    numeric;
   v_hood     text;
+  v_feats    text[];
   v_cond     text;
   v_price_changes int := 0;
   v_phone    text;
@@ -147,12 +147,7 @@ begin
     size_sqm numeric,
     floor int,
     neighborhood text,
-    balcony boolean,
-    mamad boolean,
-    elevator boolean,
-    parking boolean,
-    storeroom boolean,
-    air_conditioner boolean,
+    features text[] not null default '{}',
     condition text,
     raw_phone text,
     raw_name text,
@@ -221,8 +216,20 @@ begin
     then
       v_hood := null;
     end if;
-    -- מצב הנכס כפי שכתוב במודעה ("חדש מקבלן"). חמש ספרות ומעלה הן טלפון.
-    -- הספרות נספרות לפני החיתוך: טלפון שנחתך באמצע היה עובר את הבדיקה.
+    -- מאפיינים: רק true בוליאני נכנס למערך. הלוח מדווח רק על תיבה שסומנה,
+    -- ולכן false, ריק, מחרוזת או כל ערך אחר אינם נכנסים: מה שאינו במערך הוא
+    -- "לא צוין", לא "אין". המפתחות של הסורק -> הקודים של properties.features.
+    -- בסדר אלפביתי של הקודים, כמו האיחוד שבהמשך: אותו מערך בכל מסלול.
+    v_feats := array_remove(array[
+      case when (v_item -> 'air_conditioner') = 'true'::jsonb then 'ac' end,
+      case when (v_item -> 'balcony') = 'true'::jsonb then 'balcony' end,
+      case when (v_item -> 'elevator') = 'true'::jsonb then 'elevator' end,
+      case when (v_item -> 'mamad') = 'true'::jsonb then 'mamad' end,
+      case when (v_item -> 'parking') = 'true'::jsonb then 'parking' end,
+      case when (v_item -> 'storeroom') = 'true'::jsonb then 'storage' end
+    ], null);
+    -- מצב הנכס כפי שכתוב במודעה ("חדש מקבלן"). חמש ספרות ומעלה הן טלפון ו-@
+    -- הוא מייל. הספרות נספרות לפני החיתוך: טלפון שנחתך באמצע היה עובר.
     v_cond := nullif(btrim(v_item ->> 'condition'), '');
     if v_cond is not null
        and (char_length(regexp_replace(v_cond, '\D', '', 'g')) >= 5 or v_cond like '%@%') then
@@ -233,20 +240,10 @@ begin
     v_name := left(nullif(btrim(v_item ->> 'raw_name'), ''), 80);
     v_summary := left(nullif(btrim(v_item ->> 'summary'), ''), 160);
     insert into _li_in (external_ref, url, deal_type, property_type, rooms, price,
-                        size_sqm, floor, neighborhood,
-                        balcony, mamad, elevator, parking, storeroom, air_conditioner,
-                        condition, raw_phone, raw_name, summary)
+                        size_sqm, floor, neighborhood, features, condition,
+                        raw_phone, raw_name, summary)
     values (v_ref, v_url, v_deal, v_type, v_rooms, v_price,
-            v_size, v_floor::int, v_hood,
-            -- מאפיינים: רק true בוליאני נשמר. הלוח מדווח רק על תיבה שסומנה,
-            -- ולכן false, ריק, מחרוזת או כל ערך אחר הם "לא צוין" (null).
-            case when (v_item -> 'balcony') = 'true'::jsonb then true end,
-            case when (v_item -> 'mamad') = 'true'::jsonb then true end,
-            case when (v_item -> 'elevator') = 'true'::jsonb then true end,
-            case when (v_item -> 'parking') = 'true'::jsonb then true end,
-            case when (v_item -> 'storeroom') = 'true'::jsonb then true end,
-            case when (v_item -> 'air_conditioner') = 'true'::jsonb then true end,
-            v_cond, v_phone, v_name, v_summary)
+            v_size, v_floor::int, v_hood, v_feats, v_cond, v_phone, v_name, v_summary)
     on conflict (external_ref) do update
       set url = excluded.url,
           deal_type = coalesce(excluded.deal_type, _li_in.deal_type),
@@ -256,12 +253,7 @@ begin
           size_sqm = coalesce(excluded.size_sqm, _li_in.size_sqm),
           floor = coalesce(excluded.floor, _li_in.floor),
           neighborhood = coalesce(excluded.neighborhood, _li_in.neighborhood),
-          balcony = coalesce(excluded.balcony, _li_in.balcony),
-          mamad = coalesce(excluded.mamad, _li_in.mamad),
-          elevator = coalesce(excluded.elevator, _li_in.elevator),
-          parking = coalesce(excluded.parking, _li_in.parking),
-          storeroom = coalesce(excluded.storeroom, _li_in.storeroom),
-          air_conditioner = coalesce(excluded.air_conditioner, _li_in.air_conditioner),
+          features = array(select distinct f from unnest(_li_in.features || excluded.features) f order by f),
           condition = coalesce(excluded.condition, _li_in.condition),
           raw_phone = coalesce(excluded.raw_phone, _li_in.raw_phone),
           raw_name = coalesce(excluded.raw_name, _li_in.raw_name),
@@ -321,13 +313,11 @@ begin
 
   insert into public.listing_inventory (
     source, external_ref, city, city_id, deal_type, property_type, rooms, price,
-    size_sqm, floor, neighborhood,
-    balcony, mamad, elevator, parking, storeroom, air_conditioner, condition, url,
+    size_sqm, floor, neighborhood, features, condition, url,
     first_seen_at, last_seen_at, removed_at, from_seed
   )
   select p_source, t.external_ref, v_city, v_city_id, t.deal_type, t.property_type,
-         t.rooms, t.price, t.size_sqm, t.floor, t.neighborhood,
-         t.balcony, t.mamad, t.elevator, t.parking, t.storeroom, t.air_conditioner, t.condition, t.url,
+         t.rooms, t.price, t.size_sqm, t.floor, t.neighborhood, t.features, t.condition, t.url,
          pg_catalog.now(), pg_catalog.now(), null, false
     from _li_in t
   on conflict (source, external_ref) do update
@@ -340,12 +330,10 @@ begin
         size_sqm = coalesce(excluded.size_sqm, public.listing_inventory.size_sqm),
         floor = coalesce(excluded.floor, public.listing_inventory.floor),
         neighborhood = coalesce(excluded.neighborhood, public.listing_inventory.neighborhood),
-        balcony = coalesce(excluded.balcony, public.listing_inventory.balcony),
-        mamad = coalesce(excluded.mamad, public.listing_inventory.mamad),
-        elevator = coalesce(excluded.elevator, public.listing_inventory.elevator),
-        parking = coalesce(excluded.parking, public.listing_inventory.parking),
-        storeroom = coalesce(excluded.storeroom, public.listing_inventory.storeroom),
-        air_conditioner = coalesce(excluded.air_conditioner, public.listing_inventory.air_conditioner),
+        -- איחוד ולא החלפה: פריט בלי מאפיין אינו מוחק מה שכבר צוין.
+        features = array(select distinct f
+                           from unnest(public.listing_inventory.features || excluded.features) f
+                          order by f),
         condition = coalesce(excluded.condition, public.listing_inventory.condition),
         url = excluded.url,
         last_seen_at = pg_catalog.now(),
@@ -504,6 +492,6 @@ begin
 end $$;
 
 comment on function public.listing_inventory_sync(text, text, jsonb) is
-  'מעדכן מלאי מודעות למקור ועיר. הסנכרון הראשון זורע בלי לידים, וגם השלמה גדולה בתוך חלון הימים. דחייה לא מנוסה שוב עד 30 יום או עד שינוי טלפון או מחיר. קולט גם size_sqm, floor ו-neighborhood, ומחזיר price_changes. מאפיינים (balcony, mamad, elevator, parking, storeroom, air_conditioner) נשמרים רק כ-true, וריק הוא לא צוין; condition הוא מצב הנכס כפי שבמודעה. מודעה חדשה שמזהה מלאי או ליד של הלוח השני מסומנת is_duplicate. שורה שכבר הייתה לא מסומנת מחדש. docs/listing-inventory.md';
+  'מעדכן מלאי מודעות למקור ועיר. הסנכרון הראשון זורע בלי לידים, וגם השלמה גדולה בתוך חלון הימים. דחייה לא מנוסה שוב עד 30 יום או עד שינוי טלפון או מחיר. קולט גם size_sqm, floor ו-neighborhood, ומחזיר price_changes. מאפיינים שהמודעה ציינה (balcony, mamad, elevator, parking, storeroom, air_conditioner כ-true) נכנסים ל-features בקודים של properties.features, ומה שאינו שם הוא לא צוין; condition הוא מצב הנכס כפי שבמודעה. מודעה חדשה שמזהה מלאי או ליד של הלוח השני מסומנת is_duplicate. שורה שכבר הייתה לא מסומנת מחדש. docs/listing-inventory.md';
 revoke all on function public.listing_inventory_sync(text, text, jsonb) from public, anon, authenticated;
 grant execute on function public.listing_inventory_sync(text, text, jsonb) to service_role;

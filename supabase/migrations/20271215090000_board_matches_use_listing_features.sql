@@ -5,10 +5,9 @@
 -- ומרפסת קיבל/ה את כל המודעות באותו ציון, והסדר ביניהן נקבע רק לפי ירידת
 -- מחיר ומחיר למ"ר. ההתאמה הייתה בפועל לפי עיר, סוג, חדרים ומחיר בלבד.
 --
--- מה משתנה: מ-20271214090000 המלאי שומר מה שהמודעה ציינה (balcony, mamad,
--- elevator, parking, storeroom, air_conditioner). client_board_matches מעבירה
--- אותם למנוע כמאפייני הנכס, בקודים של properties.features (storeroom ->
--- storage, air_conditioner -> ac), ולכן client_property_match מדרג בעצמו:
+-- מה משתנה: מ-20271214090000 המלאי שומר ב-listing_inventory.features מה
+-- שהמודעה ציינה, בקודים של properties.features. client_board_matches מעבירה
+-- את המערך למנוע כמאפייני הנכס, ולכן client_property_match מדרג בעצמו:
 --   * דרישת חובה שהמודעה ציינה: בלי קנס.
 --   * דרישת חובה שהמודעה לא ציינה: 8 נקודות פחות לכל אחת (עד 24), כמו קודם.
 --   * העדפה (preferred_features) שהמודעה ציינה: 4 נקודות יותר (עד 12).
@@ -16,8 +15,8 @@
 --
 -- מה לא משתנה: מודעה שלא ציינה מאפיין אינה נפסלת. הלוח מדווח רק על תיבה
 -- שסומנה, ולכן ריק הוא "לא צוין" ולא "אין"; סינון קשיח היה מעלים את כל מדלן
--- (שאין לו מאפיינים במלאי) ואת כל מודעה שהמפרסם לא טרח לסמן. הוויתור נעשה
--- לכל מודעה בנפרד, רק על מה שהיא לא ציינה.
+-- (שאין לו מאפיינים במלאי) ואת כל מודעה שהמפרסם לא טרח לסמן. לכן המנוע
+-- מקבל ויתור על דרישות החובה, ומה שלא צוין רק יורד בציון.
 --
 -- מה חוזר: לכל מודעה features_matched (ביקשו וצוין), features_unverified
 -- (חובה שלא צוינה, לוודא במודעה) ו-condition. features_ignored שבראש
@@ -60,13 +59,15 @@ begin
   -- מאפיין חובה (ממ"ד, מעלית, חניה) אינו חוסם את הלוחות. מודעה שציינה אותו
   -- מקבלת אותו כמאפיין של הנכס, והמנוע מדרג אותה מעל מודעה שלא ציינה
   -- (20271215090000). מודעה שלא ציינה אינה נפסלת: בלוח ריק הוא "לא צוין" ולא
-  -- "אין", ולכן הוויתור נעשה לכל מודעה בנפרד (features_unverified), והסוכן/ת
-  -- מתבקש/ת לוודא במודעה. v_required: דרישות החובה שהסוכן/ת לא ויתר/ה עליהן.
+  -- "אין". לכן מוותרים למנוע על כל דרישות החובה: מה שהמודעה ציינה ממילא אינו
+  -- חסר, ומה שלא ציינה יורד בציון (8 לכל אחת) ומסומן features_unverified, כדי
+  -- שהסוכן/ת יוודא במודעה. v_required: הדרישות שהסוכן/ת לא ויתר/ה עליהן.
   select coalesce(array_agg(f), '{}'::text[]) into v_required
     from (select distinct f from unnest(coalesce(p_client.required_features, '{}'::text[])) f
            where f is not null and f <> '' and not (f = any (v_waive))) x;
   v_asked := array(select distinct f from unnest(v_required || coalesce(p_client.preferred_features, '{}'::text[])) f
                     where f is not null and f <> '' order by f);
+  v_waive := v_waive || v_required;
   -- מגרש נכנס רק כשהכרטיס מבקש מגרש במפורש. כרטיס בלי סוג נכס מחפש בית,
   -- ומגרש ב-900 אלף אינו "דירה זולה".
   v_wants_land := coalesce(p_client.property_types, '{}'::text[]) && array['מגרש', 'מגרשים'];
@@ -97,17 +98,10 @@ begin
     select i.id, i.source, i.city, i.city_id, i.deal_type, i.rooms, i.price, i.size_sqm,
            i.floor, i.neighborhood, i.url, i.no_broker, i.first_seen_at,
            i.condition,
-           -- מה שהמודעה ציינה, בקודים של properties.features. רק true נכנס:
-           -- null הוא "לא צוין". מרפסת בלוח היא מרפסת או מרפסת שמש בלי הבחנה,
-           -- ולכן sun_balcony אינו מאומת מכאן.
-           array_remove(array[
-             case when i.balcony then 'balcony' end,
-             case when i.mamad then 'mamad' end,
-             case when i.elevator then 'elevator' end,
-             case when i.parking then 'parking' end,
-             case when i.storeroom then 'storage' end,
-             case when i.air_conditioner then 'ac' end
-           ], null) as feats,
+           -- מה שהמודעה ציינה, בקודים של properties.features. קוד שאינו במערך
+           -- הוא "לא צוין". מרפסת בלוח היא מרפסת או מרפסת שמש בלי הבחנה, ולכן
+           -- sun_balcony אינו מאומת מכאן.
+           coalesce(i.features, '{}'::text[]) as feats,
            public.board_listing_site_type(i.property_type) as site_type,
            public.board_listing_kind(i.property_type) as kind
       from public.listing_inventory i
@@ -141,7 +135,9 @@ begin
              where p_client.neighborhood_id is not null and c.neighborhood is not null) h
   ),
   scored as (
-    select c.*, m.score, m.reasons
+    select c.*, m.score, m.reasons,
+           -- דרישות החובה שהמודעה לא ציינה. פעם אחת, לשורה ולסיכום שבראש התשובה.
+           array(select f from unnest(v_required) f where not (f = any (c.feats))) as unverified
       from typed c
       left join hoods h on h.city = c.city and h.neighborhood = c.neighborhood
       cross join lateral public.client_property_match(
@@ -169,9 +165,7 @@ begin
               when p_client.neighborhood_id = any (h.ids) then p_client.neighborhood_id
               else h.ids[1] end,
           'features', c.feats)),
-        -- הוויתור לכל מודעה: מה שהסוכן/ת ויתר/ה עליו, ועוד דרישות החובה
-        -- שהמודעה הזו לא ציינה. מה שצוין נבדק, ומה שלא - יורד בציון ולא פוסל.
-        v_waive || array(select f from unnest(v_required) f where not (f = any (c.feats)))
+        v_waive
       ) m
      where m.score >= v_min
   ),
@@ -210,10 +204,9 @@ begin
            -- דרישות החובה שלפחות אחת מהמודעות המוצגות לא ציינה. ריק כשכל
            -- המוצגות ציינו את כולן: אין מה לוודא.
            'features_ignored', coalesce((
-             select jsonb_agg(f order by f)
-               from unnest(v_required) f
-              where exists (select 1 from ranked x
-                             where x.rn <= v_limit and not (f = any (x.feats)))), '[]'::jsonb),
+             select jsonb_agg(distinct f)
+               from ranked x, unnest(x.unverified) f
+              where x.rn <= v_limit), '[]'::jsonb),
            'total', max(r.total),
            'top_score', max(r.score),
            'top_count', max(r.same_score) filter (where r.rn = 1),
@@ -240,8 +233,7 @@ begin
              'features_matched', to_jsonb(array(
                select f from unnest(v_asked) f where f = any (r.feats))),
              -- דרישות חובה שהמודעה לא ציינה: לוודא במודעה
-             'features_unverified', to_jsonb(array(
-               select f from unnest(v_required) f where not (f = any (r.feats))))
+             'features_unverified', to_jsonb(r.unverified)
            ) order by r.rn))
     into v_out
     from ranked r

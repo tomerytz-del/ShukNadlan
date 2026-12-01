@@ -4121,12 +4121,11 @@ async function clientBoardRanked(
 ): Promise<Record<string, unknown>> {
   // דרישת חובה אינה חוסמת את הלוחות: הן נבדקות לפי עיר, סוג, חדרים ומחיר,
   // והסוכן/ת מתבקש/ת לוודא את הדרישות במודעה (board_verify_say).
-  // seen.unverified: מה שהמסד אמר שהמודעות המוצגות לא ציינו (20271215090000).
-  // null כשהדירוג לא רץ (גיבוי, כשל): אז כל הדרישות לא נבדקו.
-  const seen: { unverified: string[] | null } = { unverified: null };
-  const res = await clientBoardRankedCore(ctx, client, clientId, required, waive, seen);
-  // פוסטים בפייסבוק אינם נושאים מאפיינים, ולכן לצדם כל הדרישות עדיין לוודא.
-  const verify = seen.unverified && !Array.isArray(res.demand_posts) ? seen.unverified : required;
+  // board_unverified: מה שהמסד אמר שהמודעות המוצגות לא ציינו (20271215090000).
+  // חסר כשהדירוג לא רץ (גיבוי, כשל) או כשיש פוסטים בפייסבוק, שאינם נושאים
+  // מאפיינים: אז כל הדרישות עדיין לוודא.
+  const { board_unverified, ...res } = await clientBoardRankedCore(ctx, client, clientId, required, waive);
+  const verify = Array.isArray(board_unverified) ? board_unverified : required;
   return res.board_status === "matches" || Array.isArray(res.demand_posts)
     ? { ...res, ...boardVerifyFields(featureNames(verify)) }
     : res;
@@ -4138,7 +4137,6 @@ async function clientBoardRankedCore(
   clientId: string,
   required: string[],
   waive: string[],
-  seen: { unverified: string[] | null },
 ): Promise<Record<string, unknown>> {
   const legacy = async () =>
     boardSection(ctx, await clientBoardScope(ctx, client), "client_matches", {
@@ -4193,9 +4191,6 @@ async function clientBoardRankedCore(
         features_unverified: featureNames(row.features_unverified),
       }))
       : [];
-    if (r.status === "ok" && Array.isArray(r.features_ignored) && boardRowsAll.length) {
-      seen.unverified = r.features_ignored.map(String);
-    }
     if (!boardRowsAll.length && !demandAll.length) {
       if (r.status === "none") return boardStatusFields("none");
       return boardStatusFields("unavailable");
@@ -4224,6 +4219,7 @@ async function clientBoardRankedCore(
         ...boardToolFields(presented),
         ...boardStatusFields("matches"),
         ...(rankNote ? { board_rank_note: rankNote } : {}),
+        ...(Array.isArray(r.features_ignored) ? { board_unverified: r.features_ignored } : {}),
       };
     }
 

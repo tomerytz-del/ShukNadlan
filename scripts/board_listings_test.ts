@@ -341,7 +341,7 @@ check("התאמה עם מאפיין חובה מצרפת לוחות, עם הער�
   !rankedFn.includes("shouldAttachBoardListings({ required, waived: waive })") &&
   rankedFn.includes("boardVerifyFields(featureNames(verify))") &&
   // מה שהמסד אמר שלא צוין, ורק כשהדירוג רץ; אחרת כל הדרישות.
-  rankedFn.includes("seen.unverified = r.features_ignored.map(String)") &&
+  rankedFn.includes("board_unverified: r.features_ignored") &&
   rankedFn.includes("features_matched: featureNames(row.features_matched)"));
 check("ההתאמות ללקוח/ה מדורגות במסד, עם הוויתור של הסוכן/ת",
   rankedFn.includes('"agent_client_board_matches_for_agent"') && rankedFn.includes("p_waive_features: waive") &&

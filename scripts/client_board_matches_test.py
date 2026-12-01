@@ -50,8 +50,7 @@ create table public.listing_inventory (
   deal_type text, property_type text, rooms numeric, price numeric, size_sqm numeric, floor int,
   neighborhood text, url text, no_broker boolean, first_seen_at timestamptz not null default now(),
   last_seen_at timestamptz not null default now(), removed_at timestamptz,
-  balcony boolean, mamad boolean, elevator boolean, parking boolean, storeroom boolean,
-  air_conditioner boolean, condition text
+  features text[] not null default '{{}}', condition text
 );
 create table public.listing_inventory_price_history (
   id uuid primary key default gen_random_uuid(), listing_id uuid not null, old_price numeric not null,
@@ -133,10 +132,10 @@ def listing_features_rank(bot):
     for ref, price in (("f-none", 1000000), ("f-part", 1100000), ("f-all", 1200000), ("f-other", 1300000)):
         listing(ref, "דירה", 8, price, size="100")
     psql("""
-      update public.listing_inventory set mamad = true, elevator = true, balcony = true,
+      update public.listing_inventory set features = array['balcony', 'elevator', 'mamad'],
              condition = 'חדש מקבלן' where url like '%/item/f-all';
-      update public.listing_inventory set mamad = true where url like '%/item/f-part';
-      update public.listing_inventory set parking = true, storeroom = true, air_conditioner = true
+      update public.listing_inventory set features = array['mamad'] where url like '%/item/f-part';
+      update public.listing_inventory set features = array['ac', 'parking', 'storage']
        where url like '%/item/f-other';
     """)
     cid = "c0000000-0000-0000-0000-0000000000f1"

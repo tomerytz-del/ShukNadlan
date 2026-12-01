@@ -400,11 +400,8 @@ def listing_features(sync):
     psql(DB, FEATURES)
     base = "https://www.yad2.co.il/realestate/item/"
     feats = """
-      select string_agg(
-               coalesce(balcony::text, '-') || coalesce(mamad::text, '-')
-               || coalesce(elevator::text, '-') || coalesce(parking::text, '-')
-               || coalesce(storeroom::text, '-') || coalesce(air_conditioner::text, '-')
-               || '/' || coalesce(condition, '-'), ',' order by external_ref)
+      select string_agg(array_to_string(features, '+') || '/' || coalesce(condition, '-'),
+                        ',' order by external_ref)
         from public.listing_inventory where external_ref ~ '/ft[0-9]$'
     """
 
@@ -424,7 +421,7 @@ def listing_features(sync):
     ])
     if not got.startswith("4|0|0|0|true|false|added,new_leads,price_changes,removals_skipped,removed,seeded,updated"):
         fail(f"סנכרון עם מאפיינים: {got}")
-    eq(feats, "truetruetruetruetruetrue/חדש מקבלן,------/-,------/-,------/-", "קליטת מאפיינים")
+    eq(feats, "ac+balcony+elevator+mamad+parking+storage/חדש מקבלן,/-,/-,/-", "קליטת מאפיינים")
 
     # פריט בלי השדות, ופריט עם false, אינם דורסים true שכבר נשמר. מאפיין חדש מתווסף.
     got = sync("yad2", "טבריה", [
@@ -435,7 +432,7 @@ def listing_features(sync):
     ])
     if not got.startswith("0|4|0|0|false|false|"):
         fail(f"סנכרון שני עם מאפיינים: {got}")
-    eq(feats, "truetruetruetruetruetrue/חדש מקבלן,------/-,------/-,-true----/משופץ", "חסר דרס מאפיין")
+    eq(feats, "ac+balcony+elevator+mamad+parking+storage/חדש מקבלן,/-,/-,mamad/משופץ", "חסר דרס מאפיין")
 
     # הגוף החדש גם במסלולים שאינם זריעה: מודעה חדשה פותחת ליד, ומודעה שנעלמה יורדת.
     got = sync("yad2", "טבריה", [
@@ -447,11 +444,11 @@ def listing_features(sync):
     if not got.startswith("1|3|1|1|false|false|"):
         fail(f"מודעה חדשה וירידה אחרי המיגרציה: {got}")
     eq("""
-      select (i.scraped_lead_id is not null)::text || '|' || i.parking::text
-             || '|' || (select (removed_at is not null)::text || '|' || mamad::text
+      select (i.scraped_lead_id is not null)::text || '|' || array_to_string(i.features, '+')
+             || '|' || (select (removed_at is not null)::text || '|' || array_to_string(features, '+')
                           from public.listing_inventory where external_ref like '%/ft4')
         from public.listing_inventory i where i.external_ref like '%/ft5'
-    """, "true|true|true|true", "ליד, ירידה ומאפיינים אחרי המיגרציה")
+    """, "true|parking|true|mamad", "ליד, ירידה ומאפיינים אחרי המיגרציה")
 
 
 def main():
