@@ -600,6 +600,12 @@ def _slow_queries(ctx) -> Iterator[Finding]:
               from extensions.pg_stat_statements
              where query not ilike '%%pg_stat_statements%%'
                and query not ilike '%%ops_agent%%'
+               -- ‏LOCK TABLE הוא pg_dump (הסכימה ש-migration_apply.yml מושך
+               -- בכל PR). הזמן שנרשם לו הוא המתנה לנעילה ולא עבודה של המסד:
+               -- 3-8ms בקריאה רגילה, ו-50 שניות בקריאה אחת שחיכתה לנעילה.
+               -- והטקסט מונה את כל הטבלאות, ולכן כל טבלה חדשה היא טביעת
+               -- אצבע חדשה וממצא "חדש" (1.12.2026).
+               and query not ilike 'lock table %%'
              group by md5(query)
             having sum(calls) >= %s
              order by sum(total_exec_time) desc
