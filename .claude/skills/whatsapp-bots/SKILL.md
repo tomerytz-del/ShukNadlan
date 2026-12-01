@@ -829,6 +829,18 @@ slug בעברית (`אדל-נכסים-פתרונות-נדלן`), ועברית ג
   כשהפרומפט עצמו חזר.
   ‏`docs/whatsapp-setup.md`, "תשובה לסוכן/ת".
 
+## סרטון שהסוכן/ת שולח/ת (`video-intake.ts`, `attach_video`, 1.12.2026)
+
+סרטון נכנס נשמר ב-`property-videos/<agent_id>/whatsapp/` (אחד ממתין, עד 24 שעות), התור מקבל שורת
+`[סרטון התקבל בוואטסאפ ונשמר...]`, ו-`attach_video` מעביר אותו לתיקיית הנכס וכותב `video_url`. מה שנשבר בשקט:
+
+* **בלי השורה בטקסט התור גבריאלה אומרת "לא הגיע סרטון"** - ההיסטוריה היא טקסט בלבד. מי שמשנה את
+  הנוסח שומר על `VIDEO_RECEIVED_MARK`, שגם `SYSTEM_STATIC` מצטט.
+* **לא מצרפים לנכס שלא נאמר**, ולא דורסים סרטון קיים בלי `replace_existing`.
+* **איפה מעלים ב-CRM הוא נוסח אחד** (`VIDEO_CRM_WHERE`), והבדיקה מצליבה אותו מול `crm.html`. גבריאלה
+  ניחשה מקום, חזרה בה והפנתה לתמיכה על שדה שקיים.
+* התקרות (50MB, דקה) הן של ההעלאה מה-CRM (`assets/crm.js`) ושל הדלי. משנים יחד.
+
 ## לפני הדחיפה
 
 ```sh
@@ -836,6 +848,7 @@ python scripts/check_edge_types.py   # טיפוסים מול הרף; CI חוסם
 deno test --allow-read --allow-env supabase/functions/whatsapp-webhook/lookup_turn_test.ts supabase/functions/whatsapp-webhook/inbound_kind_test.ts supabase/functions/whatsapp-webhook/client_deal_test.ts supabase/functions/whatsapp-webhook/sender_context_test.ts
 node --experimental-strip-types scripts/board_listings_test.ts   # אם נגעת ב-board-listings.ts
 node --experimental-strip-types scripts/gabriela_reply_style_test.ts
+node --experimental-strip-types scripts/gabriela_video_intake_test.ts   # אם נגעת ב-video-intake.ts או ב-attach_video
 node --experimental-strip-types scripts/gabriela_turn_timing_test.ts
 node --experimental-strip-types scripts/gabriela_model_route_test.ts
 node --experimental-strip-types scripts/office_share_test.ts   # אם נגעת ב-office-share.ts או ב-office_page_link

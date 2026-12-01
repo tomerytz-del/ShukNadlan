@@ -292,6 +292,7 @@ const MUTATING_TOOLS = new Set([
   "update_property",
   "set_property_status",
   "attach_images",
+  "attach_video",
   "discard_pending_images",
   "manage_images",
   "move_property_photos",
