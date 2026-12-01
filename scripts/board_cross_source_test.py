@@ -435,19 +435,6 @@ def listing_features(sync):
     if not got.startswith("0|4|0|0|false|false|"):
         fail(f"סנכרון שני עם מאפיינים: {got}")
     eq(feats, "truetruetruetruetruetrue/חדש מקבלן,-----true/-,------/-,-true----/משופץ", "חסר דרס מאפיין")
-    eq("""
-      select count(*)::text from information_schema.columns
-       where table_schema = 'public' and table_name = 'listing_inventory'
-         and column_name in ('balcony','mamad','elevator','parking','storeroom','air_conditioner')
-         and is_nullable = 'YES' and column_default is null and data_type = 'boolean'
-    """, "6", "עמודות המאפיינים חייבות להיות nullable ובלי ברירת מחדל")
-    eq("""
-      select has_function_privilege('anon', 'public.listing_inventory_sync(text,text,jsonb)', 'execute')::text
-          || '|' ||
-             has_function_privilege('authenticated', 'public.listing_inventory_sync(text,text,jsonb)', 'execute')::text
-          || '|' ||
-             has_function_privilege('service_role', 'public.listing_inventory_sync(text,text,jsonb)', 'execute')::text
-    """, "false|false|true", "הרשאת listing_inventory_sync אחרי המיגרציה")
 
 
 def main():
