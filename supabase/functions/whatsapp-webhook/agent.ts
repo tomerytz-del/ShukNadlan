@@ -92,6 +92,7 @@ import {
   searchMissRow,
   searchMissStoreMissing,
   shouldLogSearchMiss,
+  likeSafe,
 } from "./property-search.ts";
 import {
   BOARD_CAP,
@@ -3573,27 +3574,38 @@ const LIST_PROPERTIES_MAX = 200;
 const FUZZY_SCAN_LIMIT = 1000;
 
 /**
- * מנהל/ת משרד מבקש/ת את הנכסים של סוכן/ת מהצוות (list_properties עם of_agent).
- * ההרשאה נקראת מהכרטיס ולא מהשיחה, והסוכן/ת חייב/ת להיות באותו משרד. שם שמתאים
- * ליותר מאחד/ת מחזיר את השמות ושואלים - לא מנחשים.
+ * האם הסוכן/ת מנהל/ת משרד פעיל/ה. נקרא מהכרטיס בכל קריאה ולא מהשיחה: תפקיד
+ * שהוסר אתמול לא נשאר בתוקף. מחזיר את המשרד, או null.
  */
-async function resolveTeamAgent(ctx: ToolContext, name: string) {
+async function managerAgencyId(ctx: ToolContext): Promise<string | null> {
   const { data: me } = await ctx.supabase.from("agency_members")
     .select("agency_id, role, active").eq("id", ctx.agent.id).maybeSingle();
-  if (!me || !me.active || me.role !== "manager" || !me.agency_id) {
-    return {
-      error: {
-        ok: false, error: "managers_only",
-        guidance: "רק מנהל/ת המשרד רואה נכסים של סוכנים אחרים. אמרי זאת בקצרה.",
-      },
-    };
-  }
-  const safe = name.replace(/[,()*%_]/g, " ").trim();
-  const { data: team, error } = await ctx.supabase.from("agency_members")
-    .select("id, display_name").eq("agency_id", me.agency_id).neq("id", ctx.agent.id)
-    .ilike("display_name", `%${safe}%`).order("display_name").limit(10);
-  if (error) return { error: { ok: false, error: error.message } };
-  if (!team || !team.length) {
+  return me && me.active && me.role === "manager" && me.agency_id ? String(me.agency_id) : null;
+}
+
+/**
+ * מנהל/ת משרד מבקש/ת את הנכסים של סוכן/ת מהצוות (list_properties עם of_agent).
+ * הסוכן/ת חייב/ת להיות באותו משרד. שם שמתאים ליותר מאחד/ת מחזיר את השמות
+ * ושואלים - לא מנחשים.
+ */
+async function resolveTeamAgent(ctx: ToolContext, name: string) {
+  const managersOnly = {
+    error: {
+      ok: false, error: "managers_only",
+      guidance: "רק מנהל/ת המשרד רואה נכסים של סוכנים אחרים. אמרי זאת בקצרה.",
+    },
+  };
+  if (!ctx.agent.agency_id) return managersOnly;
+  const [agencyId, teamRes] = await Promise.all([
+    managerAgencyId(ctx),
+    ctx.supabase.from("agency_members")
+      .select("id, display_name").eq("agency_id", ctx.agent.agency_id).neq("id", ctx.agent.id)
+      .ilike("display_name", likeSafe(name)).order("display_name").limit(10),
+  ]);
+  if (!agencyId || agencyId !== ctx.agent.agency_id) return managersOnly;
+  if (teamRes.error) return { error: { ok: false, error: teamRes.error.message } };
+  const team = teamRes.data || [];
+  if (!team.length) {
     return {
       error: {
         ok: false, error: "agent_not_found",
@@ -3601,18 +3613,19 @@ async function resolveTeamAgent(ctx: ToolContext, name: string) {
       },
     };
   }
-  const exact = team.filter((m) => String(m.display_name || "").trim() === name.trim());
-  const pick = exact.length === 1 ? exact : team;
-  if (pick.length > 1) {
+  // התאמה מדויקת אחת גוברת; אחרת רק התאמה חלקית יחידה
+  const exact = team.filter((m) => String(m.display_name || "").trim() === name);
+  const hit = exact.length === 1 ? exact[0] : team.length === 1 ? team[0] : null;
+  if (!hit) {
     return {
       error: {
         ok: false, error: "agent_ambiguous",
-        candidates: pick.map((m) => m.display_name),
+        candidates: team.map((m) => m.display_name),
         guidance: "יותר מסוכן/ת אחד/ת מתאים/ה לשם. לשאול למי הכוונה מתוך candidates.",
       },
     };
   }
-  return { agent: { id: String(pick[0].id), name: String(pick[0].display_name || "") } };
+  return { agent: { id: String(hit.id), name: String(hit.display_name || "") } };
 }
 
 async function toolListProperties(ctx: ToolContext, input: Record<string, unknown>) {
@@ -3622,7 +3635,8 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
   const ofAgent = String(input.of_agent || "").trim();
   const team = ofAgent ? await resolveTeamAgent(ctx, ofAgent) : null;
   if (team?.error) return team.error;
-  const ownerId = team?.agent ? team.agent.id : ctx.agent.id;
+  const other = team?.agent ?? null;
+  const ownerId = other ? other.id : ctx.agent.id;
 
   const q = String(input.query || "").trim();
   // ‏or אחד עם מפתח הרחוב, ואחד בלעדיו - למקרה שהעמודה עוד לא קיימת (‏42703):
@@ -3740,7 +3754,9 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
     : "/crm?goto=accProperties";
   // בורר חיפוש (origin lookup). הנתיב להשוואה בלי wc ו-wt, אחרת כל שורה
   // ברשימה מקבלת גם כרטיס "פתיחה ב-CRM".
-  const lookup = ctx.outbox && SITE_BASE_URL && rows.length
+  // רשימה של סוכן/ת אחר/ת: בורר רק כשכולה נכנסת לרשימה אחת. מעבר לזה כל שורה
+  // הייתה יוצאת ככרטיס "פתיחה ב-CRM" משלה - עשרות הודעות על רשימה מלאה.
+  const lookup = ctx.outbox && SITE_BASE_URL && rows.length && !(other && rows.length > 9)
     ? propertyLookupOutbox(
       rows.map((p) => ({
         id: String(p.id),
@@ -3760,22 +3776,23 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
     total,
     truncated: total > rows.length,
     query: q || undefined,
-    ...(team?.agent ? { of_agent: team.agent.name } : {}),
+    ...(other ? { of_agent: other.name } : {}),
     // בשיחת וואטסאפ הכפתור נפתח על הכרטיס. נכס שלא נכנס לרשימה (מעל 9)
     // מקבל כרטיס משלו, כבר בתוך lookup. בלי תור (מייל) נשאר הקישור לכל שורה.
     properties: rows.map((p) => {
-      if (lookup) return p;
+      if (lookup || other) return p;
       return { ...p, crm_link: crmPropertyLink(String(p.id)) };
     }),
     ...(lookup?.sent ? { crm_button_sent: true } : {}),
     note: [
-      team?.agent
-        ? `אלה הנכסים של ${team.agent.name}, לא של המנהל/ת. לצפייה ולעריכה - הכפתור ל-CRM; ` +
-          "update_property ושאר כלי הכתיבה פועלים רק על נכסים של המנהל/ת עצמו/ה."
+      other
+        ? `אלה הנכסים של ${other.name}, לא של המנהל/ת. update_property ושאר כלי הכתיבה ` +
+          "פועלים רק על נכסים של המנהל/ת עצמו/ה. לעריכה: ב-CRM, 'הנכסים שלי', בבורר " +
+          "'כל נכסי המשרד' או שם הסוכן/ת. בלי קישורים בטקסט."
         : "",
       total > rows.length
         ? `מוצגים ${rows.length} מתוך ${total}. לצמצום - query` +
-          (team?.agent ? ", ולרשימה המלאה - limit 200." : ", ולספירות - property_stats.")
+          (other ? "." : ", ולספירות - property_stats.")
         : "",
       variants.length
         ? "נכסים עם spelling_variant נמצאו בכתיב קרוב ולא מדויק (למשל אותיות שהתחלפו בשם הרחוב). " +
@@ -10716,6 +10733,7 @@ export function inviteConfirmedBy(text: unknown): boolean {
 async function toolInviteTeamMember(ctx: ToolContext, input: Record<string, unknown>) {
   const { data: me } = await ctx.supabase.from("agency_members")
     .select("id, agency_id, role, active, display_name").eq("id", ctx.agent.id).maybeSingle();
+  // אותו תנאי כמו managerAgencyId; כאן נדרשת גם השורה עצמה (השם להזמנה)
   if (!me || !me.active || me.role !== "manager" || !me.agency_id) {
     return {
       ok: false, error: "managers_only",
