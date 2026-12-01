@@ -17,6 +17,8 @@ MIG = ROOT / "supabase/migrations/20271121160000_board_cross_source_duplicate.sq
 HISTORY = ROOT / "supabase/migrations/20271119140000_listing_inventory_price_history.sql"
 # גוף scraped_lead_add שהמיגרציה בונה עליו: פייסבוק, גודל, קומה, אזור וחסימת תיווך.
 FACEBOOK = ROOT / "supabase/migrations/20271121120000_facebook_listing_inventory.sql"
+# מאפייני המודעה (מרפסת, ממ״ד, מעלית...) ומצב הנכס. מחליפה את listing_inventory_sync.
+FEATURES = ROOT / "supabase/migrations/20271214090000_listing_inventory_features.sql"
 DB = os.environ.get("BOARD_CROSS_SOURCE_DB", "board_cross_source_test")
 C1 = "11111111-1111-1111-1111-111111111111"
 C2 = "22222222-2222-2222-2222-222222222222"
@@ -391,6 +393,64 @@ def facebook_helpers():
     return "\n".join(out)
 
 
+def listing_features(sync):
+    """מאפיין נשמר רק כ-true, חסר אינו דורס, ושאר הסנכרון לא השתנה."""
+    # פעמיים: המיגרציה חייבת להיות אידמפוטנטית.
+    psql(DB, FEATURES)
+    psql(DB, FEATURES)
+    base = "https://www.yad2.co.il/realestate/item/"
+    feats = """
+      select string_agg(array_to_string(features, '+') || '/' || coalesce(condition, '-'),
+                        ',' order by external_ref)
+        from public.listing_inventory where external_ref ~ '/ft[0-9]$'
+    """
+
+    def feat(ref, price, extra=""):
+        return ("jsonb_build_object('url', '%s%s', 'deal_type', 'sale', 'rooms', 3, "
+                "'price', %s, 'property_type', 'דירה'%s)" % (base, ref, price, extra))
+
+    got = sync("yad2", "טבריה", [
+        feat("ft1", 1310000, ", 'balcony', true, 'mamad', true, 'elevator', true, 'parking', true,"
+                             " 'storeroom', true, 'air_conditioner', true, 'condition', 'חדש מקבלן'"),
+        # false, מחרוזת (גם "true"), 1 וריק: אף אחד מהם אינו "סומן", ואינו "אין".
+        feat("ft2", 1520000, ", 'balcony', false, 'mamad', 'כן', 'elevator', 1, 'parking', '',"
+                             " 'storeroom', null, 'air_conditioner', 'true', 'condition', '   '"),
+        # טלפון שחוצה את התו ה-40: נזרק כולו, ולא נשמרת התחלה שלו.
+        feat("ft3", 1730000, ", 'condition', 'משופץ מהיסוד, שמור מאוד, כניסה מיידית 052-1111111'"),
+        feat("ft4", 1940000, ", 'condition', 'משופץ, dana@example.com'"),
+    ])
+    if not got.startswith("4|0|0|0|true|false|added,new_leads,price_changes,removals_skipped,removed,seeded,updated"):
+        fail(f"סנכרון עם מאפיינים: {got}")
+    eq(feats, "ac+balcony+elevator+mamad+parking+storage/חדש מקבלן,/-,/-,/-", "קליטת מאפיינים")
+
+    # פריט בלי השדות, ופריט עם false, אינם דורסים true שכבר נשמר. מאפיין חדש מתווסף.
+    got = sync("yad2", "טבריה", [
+        feat("ft1", 1310000, ", 'elevator', false"),
+        feat("ft2", 1520000),
+        feat("ft3", 1730000),
+        feat("ft4", 1940000, ", 'mamad', true, 'condition', 'משופץ'"),
+    ])
+    if not got.startswith("0|4|0|0|false|false|"):
+        fail(f"סנכרון שני עם מאפיינים: {got}")
+    eq(feats, "ac+balcony+elevator+mamad+parking+storage/חדש מקבלן,/-,/-,mamad/משופץ", "חסר דרס מאפיין")
+
+    # הגוף החדש גם במסלולים שאינם זריעה: מודעה חדשה פותחת ליד, ומודעה שנעלמה יורדת.
+    got = sync("yad2", "טבריה", [
+        feat("ft1", 1310000),
+        feat("ft2", 1520000),
+        feat("ft3", 1730000),
+        feat("ft5", 2150000, ", 'parking', true"),
+    ])
+    if not got.startswith("1|3|1|1|false|false|"):
+        fail(f"מודעה חדשה וירידה אחרי המיגרציה: {got}")
+    eq("""
+      select (i.scraped_lead_id is not null)::text || '|' || array_to_string(i.features, '+')
+             || '|' || (select (removed_at is not null)::text || '|' || array_to_string(features, '+')
+                          from public.listing_inventory where external_ref like '%/ft4')
+        from public.listing_inventory i where i.external_ref like '%/ft5'
+    """, "true|parking|true|mamad", "ליד, ירידה ומאפיינים אחרי המיגרציה")
+
+
 def main():
     static_checks()
     subprocess.check_call(["dropdb", "--if-exists", "--maintenance-db=postgres", DB])
@@ -755,6 +815,7 @@ def main():
         "true",
         "service_role על פונקציית ההתאמה",
     )
+    listing_features(sync)
     print("board cross source: ok")
 
 

@@ -24900,12 +24900,21 @@ function boardMatchRow(m){
   const was = m.price_was ? ` <span class="mb-was">ירד מ-${shekel(m.price_was)}</span>` : '';
   const psm = m.price_per_sqm ? ` · ${shekel(m.price_per_sqm)}/מ״ר` : '';
   const href = boardListingHref(m.url);
+  // מ-20271215090000: מה שהלקוח/ה ביקש/ה והמודעה ציינה, ודרישת חובה שלא צוינה.
+  // לפני המיגרציה השדות חסרים, והשורה נשארת כמו שהייתה.
+  const stated = Array.isArray(m.features_matched) ? m.features_matched.map(featureLabel).filter(Boolean) : [];
+  const unverified = Array.isArray(m.features_unverified) ? m.features_unverified.map(featureLabel).filter(Boolean) : [];
+  const feats = [
+    stated.length ? `צוין במודעה: ${stated.join(', ')}` : '',
+    unverified.length ? `לוודא במודעה: ${unverified.join(', ')}` : '',
+  ].filter(Boolean).map(esc).join(' · ');
   return `<div class="mb-row">
       <div class="mb-main">
         <div class="mb-line">${bits}</div>
+        ${feats ? `<div class="lead-meta">${feats}</div>` : ''}
         <div class="mb-price"><b>${shekel(m.price)}</b>${m.deal_type === 'rent' ? ' לחודש' : ''}${esc(psm)}${was}</div>
       </div>
-      <span class="mb-score" title="לפי מה שמופיע במודעה, בלי מאפיינים">${esc(m.score)}%</span>
+      <span class="mb-score" title="לפי מה שמופיע במודעה, כולל מאפיינים שהיא ציינה">${esc(m.score)}%</span>
       ${href ? `<a class="btn btn-ghost mb-open" href="${esc(href)}" target="_blank" rel="noopener noreferrer">פתיחה ב${esc(src || 'לוח')}</a>` : ''}
     </div>`;
 }
@@ -24934,7 +24943,7 @@ function boardMatchesHtml(r){
     + `<div class="lead-meta">מודעות ציבוריות, לא נכסים שלך או של המשרד. ${total === items.length
         ? `${total} מודעות מתאימות.` : `מוצגות ${items.length} מתוך ${total} מודעות מתאימות.`}${tie}</div>`
     + (Array.isArray(r.features_ignored) && r.features_ignored.length
-        ? `<div class="lead-meta">בהתאמות יד 2 ומדלן יש לוודא במודעה את הדרישות: ${esc(r.features_ignored.map(featureLabel).join(', '))}.</div>`
+        ? `<div class="lead-meta">בחלק מהמודעות ביד 2 ובמדלן לא צוין: ${esc(r.features_ignored.map(featureLabel).join(', '))}. יש לוודא במודעה.</div>`
         : '')
     + items.map(boardMatchRow).join('');
 }
