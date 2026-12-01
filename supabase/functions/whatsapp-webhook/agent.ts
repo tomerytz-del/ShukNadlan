@@ -802,7 +802,9 @@ const TOOLS: Anthropic.Tool[] = [
       "list_properties מחזיר כל נכס בכתובת, בלי סינון של סוג העסקה וסוג הנכס. " +
       "**כשיודעים מה מחפשים - להעביר query במקום למשוך את כל הרשימה**: החיפוש רץ על כל הנכסים של " +
       "הסוכן/ת ולא רק על מה שנכנס לחלון. מחזיר תמיד גם `total` (כמה יש " +
-      "באמת) ו-`truncated`.",
+      "באמת) ו-`truncated`. **מנהל/ת משרד שמבקש/ת את הנכסים של סוכן/ת מהצוות " +
+      "('כל הנכסים של רון')** - of_agent עם השם, ו-limit 200 לרשימה המלאה. זו הדרך " +
+      "היחידה לרשימה מלאה של סוכן/ת; search_properties מחזיר חלון בלבד.",
     input_schema: {
       type: "object",
       properties: {
@@ -818,6 +820,12 @@ const TOOLS: Anthropic.Tool[] = [
           description: "סינון לפי סטטוס. ברירת מחדל: כל הסטטוסים.",
         },
         limit: { type: "integer", description: "כמה להחזיר. ברירת מחדל 20, מקסימום 200." },
+        of_agent: {
+          type: "string",
+          description:
+            "למנהל/ת משרד בלבד: שם של סוכן/ת מהצוות, כדי לקבל את הנכסים שלו/ה ולא של המנהל/ת. " +
+            "רק כשביקשו במפורש נכסים של סוכן/ת אחר/ת.",
+        },
       },
       required: [],
     },
@@ -3564,9 +3572,57 @@ const LIST_PROPERTIES_MAX = 200;
 // בפלטפורמה יש 67 (‏12.10.2026), ולכן התקרה היא בטיחות ולא חיתוך שקורה בפועל.
 const FUZZY_SCAN_LIMIT = 1000;
 
+/**
+ * מנהל/ת משרד מבקש/ת את הנכסים של סוכן/ת מהצוות (list_properties עם of_agent).
+ * ההרשאה נקראת מהכרטיס ולא מהשיחה, והסוכן/ת חייב/ת להיות באותו משרד. שם שמתאים
+ * ליותר מאחד/ת מחזיר את השמות ושואלים - לא מנחשים.
+ */
+async function resolveTeamAgent(ctx: ToolContext, name: string) {
+  const { data: me } = await ctx.supabase.from("agency_members")
+    .select("agency_id, role, active").eq("id", ctx.agent.id).maybeSingle();
+  if (!me || !me.active || me.role !== "manager" || !me.agency_id) {
+    return {
+      error: {
+        ok: false, error: "managers_only",
+        guidance: "רק מנהל/ת המשרד רואה נכסים של סוכנים אחרים. אמרי זאת בקצרה.",
+      },
+    };
+  }
+  const safe = name.replace(/[,()*%_]/g, " ").trim();
+  const { data: team, error } = await ctx.supabase.from("agency_members")
+    .select("id, display_name").eq("agency_id", me.agency_id).neq("id", ctx.agent.id)
+    .ilike("display_name", `%${safe}%`).order("display_name").limit(10);
+  if (error) return { error: { ok: false, error: error.message } };
+  if (!team || !team.length) {
+    return {
+      error: {
+        ok: false, error: "agent_not_found",
+        guidance: `אין בצוות המשרד סוכן/ת בשם "${name}". לשאול לשם המדויק, בלי לנחש.`,
+      },
+    };
+  }
+  const exact = team.filter((m) => String(m.display_name || "").trim() === name.trim());
+  const pick = exact.length === 1 ? exact : team;
+  if (pick.length > 1) {
+    return {
+      error: {
+        ok: false, error: "agent_ambiguous",
+        candidates: pick.map((m) => m.display_name),
+        guidance: "יותר מסוכן/ת אחד/ת מתאים/ה לשם. לשאול למי הכוונה מתוך candidates.",
+      },
+    };
+  }
+  return { agent: { id: String(pick[0].id), name: String(pick[0].display_name || "") } };
+}
+
 async function toolListProperties(ctx: ToolContext, input: Record<string, unknown>) {
   const limit = Math.min(Math.max(Number(input.limit) || 20, 1), LIST_PROPERTIES_MAX);
   const status = input.status ? String(input.status) : null;
+  // של מי הנכסים: של הסוכן/ת, או (למנהל/ת משרד) של סוכן/ת מהצוות
+  const ofAgent = String(input.of_agent || "").trim();
+  const team = ofAgent ? await resolveTeamAgent(ctx, ofAgent) : null;
+  if (team?.error) return team.error;
+  const ownerId = team?.agent ? team.agent.id : ctx.agent.id;
 
   const q = String(input.query || "").trim();
   // ‏or אחד עם מפתח הרחוב, ואחד בלעדיו - למקרה שהעמודה עוד לא קיימת (‏42703):
@@ -3605,14 +3661,14 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
     let query = ctx.supabase
       .from("properties")
       .select("id, listing_number, title, address, city, street, price, rooms, deal_type, status, created_at")
-      .eq("agent_id", ctx.agent.id)
+      .eq("agent_id", ownerId)
       .order("created_at", { ascending: false })
       .limit(limit);
     // ספירה על אותם תנאים בדיוק פרט ל-limit. ‏head: true מחזיר מספר בלי שורות.
     let counter = ctx.supabase
       .from("properties")
       .select("id", { count: "exact", head: true })
-      .eq("agent_id", ctx.agent.id);
+      .eq("agent_id", ownerId);
     if (status) {
       query = query.eq("status", status);
       counter = counter.eq("status", status);
@@ -3633,7 +3689,7 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
   let scan = ctx.supabase
     .from("properties")
     .select("id, listing_number, title, address, city, price, rooms, deal_type, status, created_at, street, house_number")
-    .eq("agent_id", ctx.agent.id)
+    .eq("agent_id", ownerId)
     .order("created_at", { ascending: false })
     .limit(FUZZY_SCAN_LIMIT);
   if (status) scan = scan.eq("status", status);
@@ -3704,6 +3760,7 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
     total,
     truncated: total > rows.length,
     query: q || undefined,
+    ...(team?.agent ? { of_agent: team.agent.name } : {}),
     // בשיחת וואטסאפ הכפתור נפתח על הכרטיס. נכס שלא נכנס לרשימה (מעל 9)
     // מקבל כרטיס משלו, כבר בתוך lookup. בלי תור (מייל) נשאר הקישור לכל שורה.
     properties: rows.map((p) => {
@@ -3712,8 +3769,13 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
     }),
     ...(lookup?.sent ? { crm_button_sent: true } : {}),
     note: [
+      team?.agent
+        ? `אלה הנכסים של ${team.agent.name}, לא של המנהל/ת. לצפייה ולעריכה - הכפתור ל-CRM; ` +
+          "update_property ושאר כלי הכתיבה פועלים רק על נכסים של המנהל/ת עצמו/ה."
+        : "",
       total > rows.length
-        ? `מוצגים ${rows.length} מתוך ${total}. לצמצום - query, ולספירות - property_stats.`
+        ? `מוצגים ${rows.length} מתוך ${total}. לצמצום - query` +
+          (team?.agent ? ", ולרשימה המלאה - limit 200." : ", ולספירות - property_stats.")
         : "",
       variants.length
         ? "נכסים עם spelling_variant נמצאו בכתיב קרוב ולא מדויק (למשל אותיות שהתחלפו בשם הרחוב). " +
