@@ -328,7 +328,7 @@ update public.agency_members set phone = '050-1234567' where id = '<agent-uuid>'
 
 | שלב | איפה | מה |
 | --- | --- | --- |
-| קליטה | `storeInboundVideo` ב-`index.ts` | הורדה, בדיקה (`checkVideo`: ‏MP4/MOV, עד 50MB, עד דקה לפי `mvhd`), ושמירה בדלי `property-videos` תחת `<agent_id>/whatsapp/`. סרטון ממתין קודם נמחק: יש תמיד אחד |
+| קליטה | `storeInboundVideo` ב-`index.ts` | הורדה, בדיקה (`checkVideo`: ‏MP4/MOV, עד 50MB, עד דקה לפי `mp4SecondsFromBytes` המשותפת), ושמירה בדלי `property-videos` תחת `<agent_id>/whatsapp/`. סרטון ממתין קודם נמחק: יש תמיד אחד |
 | סימון | `videoReceivedLine` | שורת `[סרטון התקבל בוואטסאפ ונשמר...]` בטקסט התור, שנשמרת גם בהיסטוריה |
 | צירוף | `attach_video` ב-`agent.ts` | הקובץ עובר לתיקיית הנכס (`<agent_id>/<property_id>/wa-...`), ו-`video_url` מתעדכן |
 

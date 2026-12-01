@@ -147,7 +147,8 @@ import {
   wrapRecording,
 } from "./media-intake.ts";
 import { handleWaSignVerify } from "../_shared/agreement-wa-verify.ts";
-import { checkVideo, pendingVideoFolder, VIDEO_CRM_WHERE, VIDEO_INTAKE_BUCKET, videoReceivedLine } from "./video-intake.ts";
+import { VIDEOS_BUCKET } from "../_shared/property-video.ts";
+import { checkVideo, pendingVideoFolder, VIDEO_CRM_WHERE, videoReceivedLine } from "./video-intake.ts";
 import { handleLawyerLeadVerify } from "../_shared/lawyer-lead-wa.ts";
 import { feedbackToMeeting, parseMeetingPayload, respondToMeeting } from "../_shared/meeting-client.ts";
 import {
@@ -910,12 +911,21 @@ async function storeImageBytes(
  */
 async function storeInboundVideo(
   mediaId: string,
+  mimeHint: string,
   agentId: string,
 ): Promise<{ ok: true; seconds: number | null } | { ok: false; error: string; reply: string }> {
   const retry = "לא הצלחתי לשמור את הסרטון. אפשר לנסות לשלוח אותו שוב? ואפשר גם להעלות מה-CRM: " + VIDEO_CRM_WHERE;
+  // סוג שלא יתנגן נדחה לפי מה ש-Meta הצהירה, לפני שמורידים את הקובץ.
+  if (mimeHint) {
+    const early = checkVideo(new Uint8Array(0), mimeHint);
+    if (!early.ok) return { ok: false, error: `video_${early.code}`, reply: early.reply };
+  }
+  const bucket = supabase.storage.from(VIDEOS_BUCKET);
+  const folder = pendingVideoFolder(agentId);
   let file: { bytes: Uint8Array; mimeType: string };
+  let old: { id: string | null; name: string }[] | null;
   try {
-    file = await downloadMedia(mediaId);
+    [file, { data: old }] = await Promise.all([downloadMedia(mediaId), bucket.list(folder, { limit: 20 })]);
   } catch (err) {
     console.error("video download failed", err);
     return { ok: false, error: "media_download_failed", reply: retry };
@@ -923,9 +933,6 @@ async function storeInboundVideo(
   const check = checkVideo(file.bytes, file.mimeType);
   if (!check.ok) return { ok: false, error: `video_${check.code}`, reply: check.reply };
 
-  const bucket = supabase.storage.from(VIDEO_INTAKE_BUCKET);
-  const folder = pendingVideoFolder(agentId);
-  const { data: old } = await bucket.list(folder, { limit: 20 });
   const { error } = await bucket.upload(`${folder}/${crypto.randomUUID()}.${check.ext}`, file.bytes, {
     contentType: check.mime,
     cacheControl: "31536000",
@@ -2749,7 +2756,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     // (‏video-intake.ts). עד 1.12.2026 סרטון נענה במשפט קבוע ולא נשמר, והתור
     // שאחריו ענה "לא הגיע אליי סרטון".
     case "video": {
-      const stored = await storeInboundVideo(String(msg.video?.id || ""), agent.id);
+      const stored = await storeInboundVideo(String(msg.video?.id || ""), String(msg.video?.mime_type || ""), agent.id);
       if (!stored.ok) {
         await supabase.from("whatsapp_messages").update({ error: stored.error })
           .eq("wa_message_id", msg.id);

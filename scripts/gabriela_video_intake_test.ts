@@ -1,9 +1,12 @@
 // סרטון שנשלח לגבריאלה (‏video-intake.ts): אורך מתוך mvhd, הדחיות, והחיווט.
 // node --experimental-strip-types scripts/gabriela_video_intake_test.ts
 import { readFileSync } from "node:fs";
-import {
-  checkVideo, mp4DurationSeconds, VIDEO_CRM_WHERE, VIDEO_RECEIVED_MARK, videoReceivedLine,
-} from "../supabase/functions/whatsapp-webhook/video-intake.ts";
+// ‏_shared/property-video.ts קורא Deno.env בטעינה; ב-node נותנים לו סביבה ריקה.
+(globalThis as Record<string, unknown>).Deno ??= { env: { get: () => undefined } };
+const { checkVideo, VIDEO_CRM_WHERE, VIDEO_RECEIVED_MARK, videoReceivedLine } =
+  await import("../supabase/functions/whatsapp-webhook/video-intake.ts");
+const { mp4SecondsFromBytes: mp4DurationSeconds } =
+  await import("../supabase/functions/_shared/property-video.ts");
 
 let failed = 0;
 function check(name: string, ok: boolean) {
@@ -27,7 +30,7 @@ function concat(...parts: Uint8Array[]): Uint8Array {
 /** קובץ MP4 מינימלי: ftyp, ‏mdat, ו-moov בסוף (כמו שטלפונים כותבים). */
 function mp4(seconds: number, version = 0): Uint8Array {
   const timescale = 1000;
-  const body = new Uint8Array(version === 1 ? 32 : 20);
+  const body = new Uint8Array(version === 1 ? 112 : 100); // גודל mvhd אמיתי
   const v = new DataView(body.buffer);
   body[0] = version;
   if (version === 1) { v.setUint32(20, timescale); v.setUint32(28, seconds * timescale); }

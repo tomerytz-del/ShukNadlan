@@ -144,9 +144,9 @@ import {
 } from "./listing-defaults.ts";
 import { fuzzyMatches } from "./fuzzy-text.ts";
 import {
-  pendingVideoFolder, VIDEO_CRM_WHERE, VIDEO_INTAKE_BUCKET, VIDEO_PENDING_MAX_AGE_MS,
+  pendingVideoFolder, VIDEO_CRM_WHERE, VIDEO_PENDING_MAX_AGE_MS,
 } from "./video-intake.ts";
-import { removeStoredVideo } from "../_shared/property-video.ts";
+import { removeStoredVideo, VIDEOS_BUCKET } from "../_shared/property-video.ts";
 import { canonicalPositions, parsePhotoMoveButton, photoMoveButtons, urlsAt } from "./photo-target.ts";
 import { relocatePropertyPhotos } from "../_shared/photo-relocate.ts";
 import { CANCEL_NOTIFY_BUTTON_TITLE } from "./showing-match.ts";
@@ -4255,14 +4255,13 @@ async function toolAttachImages(ctx: ToolContext, input: Record<string, unknown>
  */
 async function toolAttachVideo(ctx: ToolContext, input: Record<string, unknown>) {
   const propertyId = String(input.property_id || "");
-  const existing = await ownedProperty(ctx, propertyId);
-  if (!existing) return { ok: false, error: "לא נמצא נכס כזה אצל הסוכן/ת." };
-
-  const bucket = ctx.supabase.storage.from(VIDEO_INTAKE_BUCKET);
+  const bucket = ctx.supabase.storage.from(VIDEOS_BUCKET);
   const folder = pendingVideoFolder(ctx.agent.id);
-  const { data: files, error: listErr } = await bucket.list(folder, {
-    limit: 20, sortBy: { column: "created_at", order: "desc" },
-  });
+  const [existing, { data: files, error: listErr }] = await Promise.all([
+    ownedProperty(ctx, propertyId),
+    bucket.list(folder, { limit: 20, sortBy: { column: "created_at", order: "desc" } }),
+  ]);
+  if (!existing) return { ok: false, error: "לא נמצא נכס כזה אצל הסוכן/ת." };
   if (listErr) console.error("pending video list failed", listErr.message);
   // deno-lint-ignore no-explicit-any
   const pending = ((files || []) as any[]).find((f) =>
@@ -4292,12 +4291,13 @@ async function toolAttachVideo(ctx: ToolContext, input: Record<string, unknown>)
   }
 
   const from = `${folder}/${pending.name}`;
-  const ext = String(pending.name).split(".").pop() === "mov" ? "mov" : "mp4";
-  const to = `${ctx.agent.id}/${propertyId}/wa-${crypto.randomUUID()}.${ext}`;
+  // השם כבר UUID עם הסיומת הנכונה (‏storeInboundVideo).
+  const to = `${ctx.agent.id}/${propertyId}/wa-${pending.name}`;
+  const failed = { ok: false, error: "הצירוף נכשל. הסרטון עדיין ממתין, ואפשר לנסות שוב." };
   const { error: moveErr } = await bucket.move(from, to);
   if (moveErr) {
     console.error("pending video move failed", moveErr.message);
-    return { ok: false, error: "הצירוף נכשל. הסרטון עדיין ממתין, ואפשר לנסות שוב." };
+    return failed;
   }
   const url = bucket.getPublicUrl(to).data.publicUrl;
   const { error: saveErr } = await ctx.supabase.from("properties")
@@ -4305,7 +4305,7 @@ async function toolAttachVideo(ctx: ToolContext, input: Record<string, unknown>)
   if (saveErr) {
     console.error("property video save failed", saveErr.message);
     await bucket.move(to, from).catch(() => {});
-    return { ok: false, error: "הצירוף נכשל. הסרטון עדיין ממתין, ואפשר לנסות שוב." };
+    return failed;
   }
   if (oldUrl && oldUrl !== url) await removeStoredVideo(ctx.supabase, oldUrl);
 

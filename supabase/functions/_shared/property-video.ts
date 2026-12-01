@@ -508,15 +508,17 @@ export async function removeStoredVideo(supabase: any, url: string | null): Prom
 // ‏‎moov‎ יכול לשבת בתחילת הקובץ או בסופו, וסריקה פשוטה עובדת בשני המקרים.
 // ---------------------------------------------------------------------------
 export async function measureMp4Seconds(url: string): Promise<number | null> {
-  let bytes: Uint8Array;
   try {
     const res = await fetch(url);
     if (!res.ok) return null;
-    bytes = new Uint8Array(await res.arrayBuffer());
+    return mp4SecondsFromBytes(new Uint8Array(await res.arrayBuffer()));
   } catch {
     return null;
   }
+}
 
+/** אותה מדידה לבתים שכבר בידינו (סרטון שהגיע בוואטסאפ, ‏video-intake.ts). */
+export function mp4SecondsFromBytes(bytes: Uint8Array): number | null {
   // חיפוש "mvhd" כרצף בתים
   const sig = [0x6d, 0x76, 0x68, 0x64]; // m v h d
   let at = -1;
