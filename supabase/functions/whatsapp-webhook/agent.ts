@@ -143,6 +143,10 @@ import {
   storeListingCity,
 } from "./listing-defaults.ts";
 import { fuzzyMatches } from "./fuzzy-text.ts";
+import {
+  pendingVideoFolder, VIDEO_CRM_WHERE, VIDEO_PENDING_MAX_AGE_MS,
+} from "./video-intake.ts";
+import { removeStoredVideo, VIDEOS_BUCKET } from "../_shared/property-video.ts";
 import { canonicalPositions, parsePhotoMoveButton, photoMoveButtons, urlsAt } from "./photo-target.ts";
 import { relocatePropertyPhotos } from "../_shared/photo-relocate.ts";
 import { CANCEL_NOTIFY_BUTTON_TITLE } from "./showing-match.ts";
@@ -877,6 +881,24 @@ const TOOLS: Anthropic.Tool[] = [
     input_schema: {
       type: "object",
       properties: { property_id: { type: "string" } },
+      required: ["property_id"],
+    },
+  },
+  {
+    name: "attach_video",
+    description:
+      "מצרף לנכס קיים את הסרטון שהסוכן/ת שלח/ה בשיחה (שורת \"[סרטון התקבל בוואטסאפ ונשמר\"). " +
+      "הסרטון מופיע בדף הנכס. רק לנכס שהסוכן/ת אמר/ה במפורש; אם לא נאמר לאיזה - שואלים. " +
+      "זה סרטון שהסוכן/ת צילם/ה, לא הפקת סרטון שיווקי מהתמונות (create_property_video).",
+    input_schema: {
+      type: "object",
+      properties: {
+        property_id: { type: "string" },
+        replace_existing: {
+          type: "boolean",
+          description: "true רק אחרי שחזר video_exists והסוכן/ת אישר/ה להחליף את הסרטון שכבר במודעה.",
+        },
+      },
       required: ["property_id"],
     },
   },
@@ -4222,6 +4244,98 @@ async function toolAttachImages(ctx: ToolContext, input: Record<string, unknown>
   ctx.conv.pending_images = [];
   ctx.conv.last_property_id = propertyId;
   return { ok: true, property_id: propertyId, images_added: urls.length, total_images: total };
+}
+
+/**
+ * סרטון שהגיע בוואטסאפ → `video_url` של הנכס (‏video-intake.ts).
+ *
+ * "הממתין" הוא הקובץ האחרון בתיקיית הוואטסאפ של הסוכן/ת, והצירוף מעביר אותו
+ * לתיקיית הנכס - כך אותו קובץ לא מצורף לשני נכסים, ומחיקת סרטון מנכס אחד
+ * לא מוחקת אותו מאחר. סרטון קיים לא נדרס בלי אישור, והישן נמחק אחרון.
+ */
+async function toolAttachVideo(ctx: ToolContext, input: Record<string, unknown>) {
+  const propertyId = String(input.property_id || "");
+  const bucket = ctx.supabase.storage.from(VIDEOS_BUCKET);
+  const folder = pendingVideoFolder(ctx.agent.id);
+  // deno-lint-ignore no-explicit-any
+  const listPending = async (): Promise<{ failed: boolean; file: any }> => {
+    const { data, error } = await bucket.list(folder, { limit: 20, sortBy: { column: "created_at", order: "desc" } });
+    if (error) console.error("pending video list failed", error.message);
+    // deno-lint-ignore no-explicit-any
+    const files = ((data || []) as any[]).filter((f) => f.id);
+    const fresh = (f: { created_at?: string }) =>
+      Date.now() - Date.parse(String(f.created_at || "")) <= VIDEO_PENDING_MAX_AGE_MS;
+    // מה שהתיישן לא יצורף לעולם, ולכן לא נשאר בדלי ציבורי.
+    const stale = files.filter((f) => !fresh(f)).map((f) => `${folder}/${f.name}`);
+    if (stale.length) await bucket.remove(stale).catch(() => {});
+    return { failed: !!error, file: files.find(fresh) };
+  };
+  const failed = { ok: false, error: "הצירוף נכשל. הסרטון עדיין ממתין, ואפשר לנסות שוב." };
+  const [existing, first] = await Promise.all([ownedProperty(ctx, propertyId), listPending()]);
+  if (!existing) return { ok: false, error: "לא נמצא נכס כזה אצל הסוכן/ת." };
+  if (first.failed) return failed;
+  let pending = first.file;
+  // "תכניסי אותו למודעה 1512" שנכתב שניות אחרי הסרטון מגיע לכאן לפני שההורדה
+  // וההעלאה שלו נגמרו. סרטון שנכנס בשתי הדקות האחרונות ולא נדחה = מחכים לו.
+  if (!pending) {
+    const { data: inflight } = await ctx.supabase.from("whatsapp_messages")
+      .select("id").eq("agent_id", ctx.agent.id).eq("direction", "in").eq("msg_type", "video")
+      .is("error", null).gte("created_at", new Date(Date.now() - 120_000).toISOString()).limit(1);
+    for (let i = 0; inflight?.length && !pending && i < 8; i++) {
+      await new Promise((r) => setTimeout(r, 2500));
+      pending = (await listPending()).file;
+    }
+  }
+  if (!pending) {
+    return {
+      ok: false,
+      code: "no_pending_video",
+      error: "אין סרטון שממתין בשיחה. הסוכן/ת שולח/ת את הסרטון כאן (עד דקה), ואז מצרפים. " +
+        "אפשר גם להעלות מה-CRM: " + VIDEO_CRM_WHERE,
+      ...modelLink(ctx, crmPropertyLink(propertyId), CRM_EDIT_LABEL, "להעלאת סרטון מה-CRM:", "crm_link"),
+    };
+  }
+
+  const { data: row, error: readErr } = await ctx.supabase.from("properties")
+    .select("video_url, video_poster_url").eq("id", propertyId).eq("agent_id", ctx.agent.id).maybeSingle();
+  if (readErr) return { ok: false, error: "לא הצלחתי לקרוא את הנכס. הסרטון עדיין ממתין." };
+  const oldUrl = String(row?.video_url || "").trim();
+  if (oldUrl && input.replace_existing !== true) {
+    return {
+      ok: false,
+      code: "video_exists",
+      error: "כבר יש סרטון במודעה. לשאול אם להחליף אותו, ורק אחרי \"כן\" לקרוא שוב עם replace_existing.",
+      retry_with: "replace_existing",
+    };
+  }
+
+  const from = `${folder}/${pending.name}`;
+  // השם כבר UUID עם הסיומת הנכונה (‏storeInboundVideo).
+  const to = `${ctx.agent.id}/${propertyId}/wa-${pending.name}`;
+  const { error: moveErr } = await bucket.move(from, to);
+  if (moveErr) {
+    console.error("pending video move failed", moveErr.message);
+    return failed;
+  }
+  const url = bucket.getPublicUrl(to).data.publicUrl;
+  const { error: saveErr } = await ctx.supabase.from("properties")
+    .update({ video_url: url, video_poster_url: null }).eq("id", propertyId).eq("agent_id", ctx.agent.id);
+  if (saveErr) {
+    console.error("property video save failed", saveErr.message);
+    await bucket.move(to, from).catch(() => {});
+    return failed;
+  }
+  // תמונת השער שייכת לסרטון הקודם (רילס), ולכן יורדת איתו.
+  if (oldUrl && oldUrl !== url) await removeStoredVideo(ctx.supabase, oldUrl);
+  if (row?.video_poster_url) await removeStoredVideo(ctx.supabase, String(row.video_poster_url));
+
+  ctx.conv.last_property_id = propertyId;
+  return {
+    ok: true,
+    property_id: propertyId,
+    replaced_existing: !!oldUrl,
+    note: "הסרטון צורף למודעה ומופיע בדף הנכס. לאשר במשפט אחד.",
+  };
 }
 
 /** "לא שייכות": הממתינות יורדות מהרשימה, ולא יצורפו לשום נכס (27.10.2026). */
@@ -10774,6 +10888,7 @@ async function runTool(
       case "list_properties": return await toolListProperties(ctx, input);
       case "search_properties": return await toolSearchProperties(ctx, input);
       case "attach_images": return await toolAttachImages(ctx, input);
+      case "attach_video": return await toolAttachVideo(ctx, input);
       case "discard_pending_images": return await toolDiscardPendingImages(ctx);
       case "manage_images": return await toolManageImages(ctx, input);
       case "move_property_photos": return await toolMovePropertyPhotos(ctx, input);
@@ -11062,6 +11177,14 @@ const SYSTEM_STATIC: string = (() => {
       "נכס שעולה לרשת מופץ לשת\"פ מיד. סיכום ההתאמות יוצא ב-8:30, ב-12:07 וב-16:07.",
     "- אם חזר note - אמור/אמרי אותו. במיוחד את זה של shared_count אפס: \"הפצתי\" על נכס " +
       "שאיש לא קיבל הוא בדיוק סוג האישור שאסור לתת.",
+    "",
+    "סרטון שהסוכן/ת צילם/ה (לא הפקה מהתמונות):",
+    "- שורת \"[סרטון התקבל בוואטסאפ ונשמר\" בהודעה או בהיסטוריה = הסרטון אצלך וממתין. " +
+      "‏attach_video מצרף אותו לנכס שהסוכן/ת אמר/ה. לא נאמר לאיזה נכס - שאל/י, ואל תנחש/י " +
+      "לפי הנכס האחרון. ‏video_exists = שאל/י אם להחליף.",
+    "- **אל תאמר/י \"לא הגיע סרטון\" לפני attach_video**: הכלי הוא שיודע אם ממתין סרטון.",
+    "- העלאה מה-CRM, כשצריך (סרטון ארוך מדקה, קישור ליוטיוב): " + VIDEO_CRM_WHERE +
+      " אל תפנה/י לתמיכה על זה ואל תאמר/י שאולי אי אפשר.",
     "",
     "סרטון שיווקי מהתמונות:",
     "- **תמיד property_video_info קודם, גם כשהבקשה נשמעת ברורה.** הוא אינו מחייב ואינו " +
