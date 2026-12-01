@@ -525,4 +525,12 @@ test("snapEnd: רק קיר ניצב שחוצה את קו הקיר סוגר או�
   assert.equal(snapEnd(500, 300, perp, 22), null);
 });
 
+test("vectorWalls: קלט צפוף מאוד אינו יוצר יותר מ-20,000 זוגות", () => {
+  // 2000 קווים כל 0.6 פיקסל, בקנה מידה קטן (טווח עובי הקיר רחב בפיקסלים): בלי תקרה אלה מאות אלפי זוגות
+  const lines: [number, number, number][] = Array.from({ length: 2000 }, (_, i) => [100 + i * 0.6, 100, 900]);
+  const vw = vectorWalls(vecOf({ lw: 13, h: lines, v: lines }), 0.25);
+  assert.ok(vw);
+  assert.ok(vw.wh.length <= 20_000 && vw.wv.length <= 20_000, `${vw.wh.length} / ${vw.wv.length}`);
+});
+
 console.log(`✓ ${passed} בדיקות של plan-model עברו`);
