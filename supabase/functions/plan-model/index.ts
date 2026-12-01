@@ -43,6 +43,9 @@ const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const PLAN_MODEL = Deno.env.get("GEMINI_PLAN_MODEL") ?? Deno.env.get("GEMINI_VISION_MODEL") ?? "gemini-3.5-flash-lite";
 
 const BUCKET = "plan-sources";
+/** תמונות השער של סיורים שפורסמו. דלי ציבורי: דף הנכס מציג אותן לכל גולש */
+const POSTER_BUCKET = "plan-posters";
+const MAX_POSTER_B64 = 600_000;
 const MIME_EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 // ‏base64 של כ-6MB. תוכנית דירה סרוקה היא מאות KB; מעבר לזה זו לא תוכנית אחת
 const MAX_B64 = 8_000_000;
@@ -207,6 +210,40 @@ Deno.serve(async (req: Request) => {
     const { data: signed, error: signErr } = await supabase.storage.from(BUCKET).createSignedUrl(m.source_plan_path, 3600);
     if (signErr || !signed?.signedUrl) return json({ error: "db_error" }, 500);
     return json({ ok: true, url: signed.signedUrl });
+  }
+
+  // ---------------------------------------------------------------------
+  // תמונת השער של הסיור בדף הנכס: צילום שהצופה של הבעלים יצר. רק לדגם שפורסם (הדלי ציבורי),
+  // ו-image: null מוחק (הסרה מפרסום). הקלט מהדפדפן ולכן נבדק מהבייטים: JPEG בלבד, במידות סבירות.
+  // אין חיוב ואין שינוי בשורה: הנתיב נגזר מהמזהה, ודף הנכס מנסה לטעון אותו.
+  // ---------------------------------------------------------------------
+  if (action === "poster") {
+    const modelId = typeof body.model_id === "string" ? body.model_id : "";
+    if (!modelId) return json({ error: "missing_fields" }, 400);
+    const { data: m, error } = await supabase.from("plan_models")
+      .select("id, owner_kind, agent_id, developer_id, status, published").eq("id", modelId).maybeSingle();
+    if (error) return json({ error: "db_error" }, 500);
+    if (!m) return json({ error: "not_found" }, 404);
+    const me = await resolveOwner(authed, m.owner_kind as OwnerKind);
+    if (!me || me !== (m.agent_id ?? m.developer_id)) return json({ error: "forbidden" }, 403);
+    const path = `${m.id}.jpg`;
+    if (body.image == null) {
+      const { error: rmErr } = await supabase.storage.from(POSTER_BUCKET).remove([path]);
+      if (rmErr) return json({ error: "db_error" }, 500);
+      return json({ ok: true, removed: true });
+    }
+    if (m.status !== "ready" || !m.published) return json({ error: "not_published" }, 409);
+    if (typeof body.image !== "string" || !body.image || body.image.length > MAX_POSTER_B64) return json({ error: "invalid_image" }, 400);
+    let bytes: Uint8Array;
+    try { bytes = base64ToBytes(body.image); } catch { return json({ error: "invalid_image" }, 400); }
+    const size = imageSize(bytes);
+    if (!size || size.mime !== "image/jpeg" || size.w < 320 || size.h < 240 || size.w > 1600 || size.h > 1600) {
+      return json({ error: "invalid_image" }, 400);
+    }
+    const { error: upErr } = await supabase.storage.from(POSTER_BUCKET)
+      .upload(path, bytes, { contentType: "image/jpeg", upsert: true, cacheControl: "3600" });
+    if (upErr) { console.error("plan-model: poster", m.id, upErr.message); return json({ error: "db_error" }, 500); }
+    return json({ ok: true });
   }
 
   if (action !== "create" && action !== "mirror") return json({ error: "unknown_action" }, 400);

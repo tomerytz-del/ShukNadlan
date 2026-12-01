@@ -249,6 +249,10 @@ python3 scripts/check_ai_usage.py        # feature חדש ב-AiFeature צריך 
 סיור מפורסם עם `plan_models.property_id` מחליף בדף הנכס את תיבת ההדמיות ואת השלט שעל התמונה (`loadTour3d`, `mountTour3d` ב-`assets/property.js`; `#tour3dSection` ב-`property.html`). הצופה ב-iframe שנבנה בלחיצה, ולכן
 `X-Frame-Options`/`frame-ancestors` הם `SAMEORIGIN`/`'self'` בכל האתר. נכס בלי סיור נשאר עם ההדמיות; שאילתה שנכשלת (עמודה חסרה) נופלת להדמיות. אירוע מדידה חדש חייב טריגר ב-GTM. הפרטים ב-`docs/plan-3d-tour.md`.
 
+## תמונת השער של הסיור (1.12.2026)
+
+התיבה בדף הנכס נפתחת בצילום של הדגם ולא באיור: `poster()` ב-`plan3d.js` (מבט קבוע, קירות חתוכים, בלי תוויות, ובלי `syncMode` כדי שהרמז לא יקפוץ בכל שמירה), `sendPoster` ב-`tour3d.js` (פרסום, שמירה, ופתיחת עורך בלי תמונה), `action: "poster"` ב-`plan-model`, והדלי הציבורי `plan-posters`. **רק דגם מפורסם מקבל תמונה, והסרה מפרסום מוחקת אותה** (הדלי ציבורי). אין עמודה: הנתיב `<id>.jpg`, ודף הנכס נופל לצילום ידני (`TOUR3D_POSTERS`) ואז לאיור. מי שמשנה את מבט הפתיחה או את הרקע בודק את הצילום על דגם אמיתי, ואת צבע הרקע של `.t3-poster.has-img` ב-`property.html`. הפרטים ב-`docs/plan-3d-tour.md`.
+
 ## קירות מ-PDF וקטורי (30.11.2026)
 
 ייצוא גולמי של AutoCAD נותן קירות בדיוק של סנטימטר: `scripts/plan_vector_walls.py` (קנה מידה ועט הקירות נגזרים מהקובץ, לא מוערכים),

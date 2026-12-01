@@ -216,12 +216,26 @@ async function openModel(){
     if(u.error)throw u.error;
     if(!u.data||!u.data.length)throw {error:'forbidden'};
   }
+  /* תמונת השער שדף הנכס מציג לפני הכניסה לסיור: צילום של הדגם, נשמר דרך plan-model (הדלי plan-posters).
+     מאמץ בלבד: כישלון אינו מוצג לבעלים, ודף הנכס נשאר עם האיור הכללי */
+  var viewer=null,posterT=0;
+  function blobB64(b){return new Promise(function(ok,no){var r=new FileReader();r.onload=function(){ok(String(r.result).split(',')[1]||'')};r.onerror=no;r.readAsDataURL(b)})}
+  function sendPoster(delay){
+    clearTimeout(posterT);
+    posterT=setTimeout(async function(){
+      if(!published||!viewer)return;
+      try{var b=await viewer.poster();if(b)await callFn({action:'poster',model_id:m.id,image:await blobB64(b)})}
+      catch(e){console.warn('תמונת השער לא נשמרה:',e)}
+    },delay);
+  }
   function pubUi(){$('pubBtn').textContent=published?'הסרה מפרסום':'פרסום הסיור';$('shareBtn').hidden=!published}
   if(edit){
     pubUi();
     $('pubBtn').addEventListener('click',async function(){
       this.disabled=true;
-      try{await update({published:!published});published=!published;pubUi();saveState(published?'הסיור פורסם. כל מי שיש לו את הקישור יכול לצפות.':'הסיור הוסר מפרסום.')}
+      try{await update({published:!published});published=!published;pubUi();
+        if(published)sendPoster(300);else{clearTimeout(posterT);callFn({action:'poster',model_id:m.id,image:null}).catch(function(){})}
+        saveState(published?'הסיור פורסם. כל מי שיש לו את הקישור יכול לצפות.':'הסיור הוסר מפרסום.')}
       catch(e){saveState(heText(e),true)}
       this.disabled=false;
     });
@@ -230,7 +244,7 @@ async function openModel(){
       (navigator.clipboard?navigator.clipboard.writeText(url):Promise.reject()).then(function(){saveState('הקישור הועתק.')},function(){saveState(url)});
     });
   }
-  window.Plan3D.start({
+  viewer=window.Plan3D.start({
     title:m.name, model:m.model, settings:st, views:m.views, lights:m.lights, planUrl:planUrl, editable:edit,
     onSave:async function(d){
       var patch={settings:d.settings,views:d.views,lights:d.lights};
@@ -238,10 +252,12 @@ async function openModel(){
       /* המודל עד 800KB: נשלח רק כשהריהוט או הקירות השתנו */
       if(f!==lastFurn)patch.model=Object.assign({},m.model,{furniture:d.furniture,walls:d.walls});
       var n=++saving;saveState('שומר...');
-      try{await update(patch);lastFurn=f;if(n===saving)saveState('נשמר')}
+      try{await update(patch);lastFurn=f;if(n===saving)saveState('נשמר');if(edit)sendPoster(3000)}
       catch(e){if(n===saving)saveState('השמירה נכשלה. '+heText(e),true)}
     }
   });
+  /* סיור שפורסם לפני שהייתה תמונת שער: נוצרת בפעם הראשונה שהבעלים פותח/ת את העורך (אחרי שהטקסטורות נטענו) */
+  if(edit&&published){var probe=new Image();probe.onerror=function(){sendPoster(4000)};probe.src=SUPABASE_URL+'/storage/v1/object/public/plan-posters/'+encodeURIComponent(m.id)+'.jpg'}
 }
 
 /* ================= הסיורים שלי ויצירה ================= */

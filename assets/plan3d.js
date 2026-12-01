@@ -1848,6 +1848,33 @@ function dropChecks(codes){
 }
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(ch){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]})}
 
+/* המבט מלמעלה שבו הסיור נפתח, וגם זה של תמונת השער */
+function homeDrone(){var c=center();return {az:0.35,pol:0.95,rad:span()*1.55,tx:c.x,tz:c.z}}
+/* תמונת השער של הסיור (דף הנכס): מבט מלמעלה קרוב, קירות חתוכים (כך רואים את החדרים), 4:3, בלי תוויות.
+   מחזירה Promise של Blob (JPEG), או null באמצע מעבר. הציור וההעתקה באותה משימה, ולכן המסך אינו מהבהב:
+   עד הציור הבא של הלולאה המצב של הבעלים כבר חזר. בלי syncMode, כדי שהרמז והמיקוד לא יקפצו בכל שמירה */
+var POSTER_W=1200,POSTER_H=900;
+function posterState(mode,drone,cut,labels){
+  S.mode=mode;S.drone=drone;S.cut=cut;
+  labelGroup.visible=labels&&mode==='drone';
+  ceilShadow();applyCut();
+}
+function poster(){
+  if(tw)return null;
+  var prev={mode:S.mode,drone:S.drone,cut:S.cut},pr=renderer.getPixelRatio(),mk=marker&&marker.visible,h=homeDrone();
+  h.pol=0.8;h.rad=span()*1.42;
+  posterState('drone',h,true,false);if(marker)marker.visible=false;
+  renderer.setPixelRatio(1);renderer.setSize(POSTER_W,POSTER_H,false);
+  camera.aspect=POSTER_W/POSTER_H;camera.updateProjectionMatrix();applyCamera();
+  renderer.render(scene,camera);
+  var out=document.createElement('canvas');out.width=POSTER_W;out.height=POSTER_H;
+  out.getContext('2d').drawImage(canvas,0,0,POSTER_W,POSTER_H);
+  renderer.setPixelRatio(pr);
+  posterState(prev.mode,prev.drone,prev.cut,S.labels);if(marker)marker.visible=!!mk;
+  resize();applyCamera();
+  return new Promise(function(ok){out.toBlob(ok,'image/jpeg',.82)});
+}
+
 function init(){
   fillCities();fillCat();fillCal();buildMatUI();
   resetFurn();
@@ -1856,8 +1883,8 @@ function init(){
   if(!VIEWS.length)VIEWS=defaultViews();
   if(!LIGHTS.length)LIGHTS=defaultLights();
   if(!CITIES[S.city])S.city='עפולה';
-  var c=center();S.fp=startFp();
-  S.drone={az:0.35,pol:0.95,rad:span()*1.55,tx:c.x,tz:c.z};
+  S.fp=startFp();
+  S.drone=homeDrone();
   $('app').classList.toggle('viewer',!EDIT);
   selTab(EDIT?'dims':'style');
   fillChecks();
@@ -1868,5 +1895,5 @@ function init(){
   requestAnimationFrame(loop);
 }
 init();
-return {data:payload};
+return {data:payload,poster:poster};
 }};
