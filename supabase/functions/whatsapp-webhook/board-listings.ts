@@ -505,7 +505,11 @@ function dealLabel(deal: "sale" | "rent" | null): string | null {
   return null;
 }
 
-export function boardLine(row: BoardListingRow): string | null {
+/**
+ * features: false - בלי "צוין במודעה" ו"לוודא במודעה". לתיאור שורת רשימה
+ * בוואטסאפ, שנחתך ב-72 תווים: שם הזנב הזה היה נקטע באמצע מילה.
+ */
+export function boardLine(row: BoardListingRow, opts: { features?: boolean } = {}): string | null {
   const label = sourceLabel(row.source);
   const url = safeListingUrl(row.url);
   if (!label || !url) return null;
@@ -520,8 +524,9 @@ export function boardLine(row: BoardListingRow): string | null {
   const noFee = row.no_broker === "post" || row.no_broker === "group" ? "ללא תיווך" : null;
   const size = finite(row.size_sqm);
   const hood = String(row.neighborhood || "").trim();
-  const stated = texts(row.features_matched);
-  const unverified = texts(row.features_unverified);
+  const withFeatures = opts.features !== false;
+  const stated = withFeatures ? texts(row.features_matched) : [];
+  const unverified = withFeatures ? texts(row.features_unverified) : [];
   return [
     label,
     kind || null,
@@ -552,7 +557,7 @@ export function boardListRows(
 ): { id: string; title: string; description?: string }[] {
   const out: { id: string; title: string; description?: string }[] = [];
   for (const row of rows) {
-    const line = boardLine(row);
+    const line = boardLine(row, { features: false });
     const url = safeListingUrl(row.url);
     const label = boardButtonLabel(row.source);
     const id = url ? boardRowId(url) : null;
@@ -597,7 +602,7 @@ export function boardInteractiveMessage(
     button: "למודעות",
     section: boardSectionTitle(openable),
     rows: openable.map((item) => {
-      const description = clipChars(item.line, 72);
+      const description = clipChars(boardLine(item.row, { features: false }) || item.line, 72);
       const title = rowTitle(item.row, sourceLabel(item.row.source) || item.label);
       return {
         id: item.id,
@@ -725,6 +730,19 @@ export function presentBoardListings(
     shown,
     more,
   };
+}
+
+/**
+ * דרישות החובה שלפחות אחת מהמודעות **שהוצגו בפועל** לא ציינה, בשמות בעברית.
+ * מהשורות שעברו את presentBoardListings ולא מהתשובה של המסד: שורה שנפלה שם
+ * (בלי כתובת תקינה) אינה סיבה לומר "לא צוין".
+ */
+export function boardUnverified(presented: BoardPresentation | null): string[] {
+  const out: string[] = [];
+  for (const item of presented ? presented.listings : []) {
+    for (const name of texts(item.features_unverified)) if (!out.includes(name)) out.push(name);
+  }
+  return out;
 }
 
 export function boardToolFields(presented: BoardPresentation | null): Record<string, unknown> {

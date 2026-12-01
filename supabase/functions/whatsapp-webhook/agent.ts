@@ -103,6 +103,7 @@ import {
   boardRankNote,
   boardSearchStatus,
   boardStatusFields,
+  boardUnverified,
   boardVerifyFields,
   boardToolFields,
   fetchBoardListings,
@@ -4121,13 +4122,13 @@ async function clientBoardRanked(
 ): Promise<Record<string, unknown>> {
   // דרישת חובה אינה חוסמת את הלוחות: הן נבדקות לפי עיר, סוג, חדרים ומחיר,
   // והסוכן/ת מתבקש/ת לוודא את הדרישות במודעה (board_verify_say).
-  // board_unverified: מה שהמסד אמר שהמודעות המוצגות לא ציינו (20271215090000).
-  // חסר כשהדירוג לא רץ (גיבוי, כשל) או כשיש פוסטים בפייסבוק, שאינם נושאים
-  // מאפיינים: אז כל הדרישות עדיין לוודא.
+  // board_unverified: מה שהמודעות שהוצגו בפועל לא ציינו (20271215090000), כבר
+  // בעברית. חסר כשהדירוג לא רץ (גיבוי, כשל) או כשלא הוצגה מודעת לוח: אז כל
+  // הדרישות עדיין לוודא.
   const { board_unverified, ...res } = await clientBoardRankedCore(ctx, client, clientId, required, waive);
-  const verify = Array.isArray(board_unverified) ? board_unverified : required;
+  const verify = Array.isArray(board_unverified) ? board_unverified.map(String) : featureNames(required);
   return res.board_status === "matches" || Array.isArray(res.demand_posts)
-    ? { ...res, ...boardVerifyFields(featureNames(verify)) }
+    ? { ...res, ...boardVerifyFields(verify) }
     : res;
 }
 
@@ -4183,6 +4184,10 @@ async function clientBoardRankedCore(
     const demandAll = demandItems((demandCall as { data?: unknown }).data);
     const demandTotal = Number(((demandCall as { data?: { total?: unknown } | null }).data || {}).total);
 
+    // לפני 20271215090000 המסד אינו מחזיר features_unverified לשורה. אז לא יודעים
+    // מה צוין, ו-clientBoardRanked חוזר לכל הדרישות (פונקציית ה-Edge עולה לפני המיגרציה).
+    const perRow = Array.isArray(r.items) && r.items.length > 0 &&
+      r.items.every((it) => !!it && Array.isArray((it as Record<string, unknown>).features_unverified));
     // הקודים של המסד -> שמות בעברית, כאן ולא ב-board-listings.ts (שם אין מילון).
     const boardRowsAll = r.status === "ok"
       ? rankedBoardRows(r, client.deal_type).map((row) => ({
@@ -4219,7 +4224,7 @@ async function clientBoardRankedCore(
         ...boardToolFields(presented),
         ...boardStatusFields("matches"),
         ...(rankNote ? { board_rank_note: rankNote } : {}),
-        ...(Array.isArray(r.features_ignored) ? { board_unverified: r.features_ignored } : {}),
+        ...(perRow ? { board_unverified: boardUnverified(presented) } : {}),
       };
     }
 
@@ -4241,6 +4246,7 @@ async function clientBoardRankedCore(
       : 0;
     return {
       ...(presented ? boardToolFields(presented) : {}),
+      ...(presented && perRow ? { board_unverified: boardUnverified(presented) } : {}),
       ...(presented ? boardStatusFields("matches") : boardStatusFields(r.status === "none" ? "none" : "unavailable")),
       ...(presented ? (() => {
         const rankNote = boardRankNote(r, presented.shown);

@@ -50,7 +50,7 @@ create table public.listing_inventory (
   deal_type text, property_type text, rooms numeric, price numeric, size_sqm numeric, floor int,
   neighborhood text, url text, no_broker boolean, first_seen_at timestamptz not null default now(),
   last_seen_at timestamptz not null default now(), removed_at timestamptz,
-  features text[] not null default '{{}}', condition text
+  features text[] not null default '{{}}', condition text, duplicate_of uuid
 );
 create table public.listing_inventory_price_history (
   id uuid primary key default gen_random_uuid(), listing_id uuid not null, old_price numeric not null,
@@ -154,6 +154,22 @@ def listing_features_rank(bot):
           'f-none:84:[]:["elevator", "mamad"] f-other:84:[]:["elevator", "mamad"]'
           ' # ["elevator", "mamad"] # 4 # חדש מקבלן',
            "מאפיינים שהמודעה ציינה מדרגים, ומה שלא צוין נשאר עם סימון")
+    # אותו נכס בלוח השני, מוסתר ככפילות: מה שהוא ציין עובר לשורה שמוצגת.
+    listing("f-dup", "דירה", 8, 1000000, size="100", source="madlan")
+    psql("""
+      alter table public.listing_inventory add column if not exists is_duplicate boolean not null default false;
+      update public.listing_inventory d
+         set is_duplicate = true, features = array['elevator', 'mamad'], condition = 'משופץ',
+             duplicate_of = (select id from public.listing_inventory where url like '%/item/f-none')
+       where d.url like '%/item/f-dup';
+    """)
+    expect(psql(f"""
+      select (i->>'score') || ':' || (i->'features_unverified')::text || ':' || (i->>'condition')
+             || ':' || (r->>'total')
+        from (select {bot}('{A1}', '{cid}', 5, '{{}}') as r) s, jsonb_array_elements(r->'items') i
+       where i->>'url' like '%/item/f-none'
+    """), '104:[]:משופץ:4', "כפילות מוסתרת תורמת את המאפיינים שלה")
+    psql("update public.listing_inventory set duplicate_of = null, removed_at = now() where url like '%/item/f-dup'")
     # כשכל המוצגות ציינו את הדרישות אין מה לוודא; וויתור של הסוכן/ת אינו "לא אומת".
     expect(psql(f"""
       select concat_ws(' # ',

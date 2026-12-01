@@ -25,6 +25,7 @@ import {
   rankedBoardRows,
   recordBoardPresentation,
   safeListingUrl,
+  boardUnverified,
   boardVerifyFields,
   shouldAttachBoardListings,
   type BoardListingRow,
@@ -275,6 +276,18 @@ const featLine = boardLine(row(2, { features_matched: ["ממ״ד", "מעלית"]
 check("מה שהמודעה ציינה ומה שיש לוודא נאמרים בשורה, ומודעה בלי מאפיינים נשארת כמו שהיא",
   featLine.includes("צוין במודעה: ממ״ד, מעלית") && featLine.includes("לוודא במודעה: מרפסת") &&
   boardLine(row(2))?.includes("צוין במודעה") === false && boardLine(row(2))?.includes("לוודא") === false);
+const featRows = [
+  row(1, { features_matched: ["ממ״ד"], features_unverified: [] }),
+  row(2, { features_matched: [], features_unverified: ["מעלית", "ממ״ד"] }),
+  row(3, { url: "http://not-a-board.example/x", features_unverified: ["חניה"] }),
+];
+const featShown = presentBoardListings(featRows, 3, { buttons: true, ranked: true });
+check("לוודא רק מה שמודעה שהוצגה לא ציינה, ושורה שנפלה אינה נספרת",
+  boardUnverified(featShown).join(",") === "מעלית,ממ״ד" && boardUnverified(null).length === 0);
+check("תיאור שורת הרשימה בלי זנב המאפיינים, והשורה בטקסט איתו",
+  boardLine(row(2, { features_unverified: ["מעלית"] }), { features: false })?.includes("לוודא") === false &&
+  JSON.stringify(featShown?.message || {}).includes("לוודא במודעה") === false &&
+  featShown?.lines.some((l) => l.includes("לוודא במודעה: מעלית, ממ״ד")) === true);
 check("השורה בלי כתובת אתר", boardLine(row(2))?.includes("http") === false && boardLine(row(2))?.startsWith("יד2") === true);
 check("תוויות", boardButtonLabel("yad2") === "פתיחה ביד2" && boardButtonLabel("madlan") === "פתיחה במדלן" && safeListingUrl("http://x") === null);
 check("ללא תיווך מופיע בשורת פייסבוק",
@@ -339,9 +352,11 @@ const rankedFn = agent.slice(agent.indexOf("async function clientBoardRanked"), 
 check("התאמה עם מאפיין חובה מצרפת לוחות, עם הערת וידוא",
   clientFn.includes("clientBoardRanked(ctx") &&
   !rankedFn.includes("shouldAttachBoardListings({ required, waived: waive })") &&
-  rankedFn.includes("boardVerifyFields(featureNames(verify))") &&
-  // מה שהמסד אמר שלא צוין, ורק כשהדירוג רץ; אחרת כל הדרישות.
-  rankedFn.includes("board_unverified: r.features_ignored") &&
+  rankedFn.includes("boardVerifyFields(verify)") && rankedFn.includes(": featureNames(required)") &&
+  // מהמודעות שהוצגו בפועל, בשני המסלולים (עם פוסטים ובלי); אחרת כל הדרישות.
+  rankedFn.split("board_unverified: boardUnverified(presented)").length === 3 &&
+  // לפני המיגרציה אין נתון לשורה: חוזרים לכל הדרישות, לא ל"אין מה לוודא".
+  rankedFn.split("perRow ? { board_unverified").length === 3 &&
   rankedFn.includes("features_matched: featureNames(row.features_matched)"));
 check("ההתאמות ללקוח/ה מדורגות במסד, עם הוויתור של הסוכן/ת",
   rankedFn.includes('"agent_client_board_matches_for_agent"') && rankedFn.includes("p_waive_features: waive") &&

@@ -18,6 +18,9 @@
 -- (שאין לו מאפיינים במלאי) ואת כל מודעה שהמפרסם לא טרח לסמן. לכן המנוע
 -- מקבל ויתור על דרישות החובה, ומה שלא צוין רק יורד בציון.
 --
+-- אותו נכס בשני הלוחות: העותק שהוסתר ככפילות תורם את המאפיינים שלו לשורה
+-- שמוצגת.
+--
 -- מה חוזר: לכל מודעה features_matched (ביקשו וצוין), features_unverified
 -- (חובה שלא צוינה, לוודא במודעה) ו-condition. features_ignored שבראש
 -- התשובה הוא עכשיו רק מה שלפחות אחת מהמודעות המוצגות לא ציינה, וריק כשאין
@@ -28,6 +31,10 @@
 -- העטיפות (agent_client_board_matches, _for_agent) לא משתנות.
 -- docs/listing-inventory.md
 -- ============================================================================
+
+-- החיפוש ההפוך של אותו נכס בלוח השני (מי מצביע אליי).
+create index if not exists listing_inventory_duplicate_of_idx
+  on public.listing_inventory (duplicate_of) where duplicate_of is not null;
 
 create or replace function public.client_board_matches(
   p_client public.agent_clients,
@@ -97,11 +104,20 @@ begin
     -- אותו על מודעות שהוא ידחה ממילא.
     select i.id, i.source, i.city, i.city_id, i.deal_type, i.rooms, i.price, i.size_sqm,
            i.floor, i.neighborhood, i.url, i.no_broker, i.first_seen_at,
-           i.condition,
+           coalesce(i.condition, (
+             select d.condition from public.listing_inventory d
+              where d.duplicate_of = i.id and d.removed_at is null and d.condition is not null
+              order by d.first_seen_at desc limit 1)) as condition,
            -- מה שהמודעה ציינה, בקודים של properties.features. קוד שאינו במערך
            -- הוא "לא צוין". מרפסת בלוח היא מרפסת או מרפסת שמש בלי הבחנה, ולכן
            -- sun_balcony אינו מאומת מכאן.
-           coalesce(i.features, '{}'::text[]) as feats,
+           -- אותו נכס בלוח השני: העותק החדש מוסתר (is_duplicate) ומצביע לכאן
+           -- ב-duplicate_of. מה שהוא ציין נכון גם לשורה שמוצגת, אחרת מודעה
+           -- שנקלטה קודם ממדלן (בלי מאפיינים) מאבדת את מה שיד2 ציין.
+           coalesce(i.features, '{}'::text[]) || coalesce((
+             select array_agg(distinct f)
+               from public.listing_inventory d, unnest(d.features) f
+              where d.duplicate_of = i.id and d.removed_at is null), '{}'::text[]) as feats,
            public.board_listing_site_type(i.property_type) as site_type,
            public.board_listing_kind(i.property_type) as kind
       from public.listing_inventory i
