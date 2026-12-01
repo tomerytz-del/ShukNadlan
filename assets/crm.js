@@ -3225,8 +3225,16 @@ function openPropertyStatusFromParam(status){
    הרשימה נטענת בקבוצות של עשרה ומסוננת לפי הפקדים, ולכן נכס ישן או מסונן
    לא היה מגיע ל-DOM. הסינון מתנקה (הסוכן/ת ביקש/ה את הנכס הזה, לא את
    הסינון של אתמול), והחלון מורחב עד אליו. */
-function openPropertyFromParam(id){
+async function openPropertyFromParam(id){
   if (!UUID_PARAM_RE.test(id || '')) return;
+  /* מנהל/ת שהגיע/ה לנכס של סוכן/ת (דשבורד המשרד, התראה): נכסי המשרד
+     נטענים רק בבחירת ההיקף, ולכן טוענים אותם כאן פעם אחת. */
+  const scopeSel = document.getElementById('propScope');
+  if (!propAllRows().some(p => p.id === id) && propIsManager() && !officePropertyLoaded && scopeSel && myPropertyAgentId){
+    scopeSel.value = 'all';
+    await loadProperties(myPropertyAgentId);
+    if (!officePropertyRows.some(p => p.id === id)) scopeSel.value = '';
+  }
   if (!propAllRows().some(p => p.id === id)) return;
   PROP_FILTER_IDS.forEach(fid => { const el = document.getElementById(fid); if (el) el.value = ''; });
   openPropertyFromParamKeepFilters(id);
@@ -13644,7 +13652,8 @@ function openPhotoMove(indexes, mode){
   if (galleryDirty()) { showToast('יש שינויים שלא נשמרו בתמונות. לשמור קודם?'); return; }
   const from = propRowById(editingPropertyId);
   if (!from) { showToast('קודם שומרים את הנכס'); return; }
-  const others = myPropertyRows.filter(p => p.id !== from.id && p.agency_id === from.agency_id)
+  // היעדים הם נכסים של אותו/ה סוכן/ת: מנהל/ת שעורך/ת נכס של סוכן/ת לא מושך/ת תמונות אל הנכסים שלו/ה
+  const others = propAllRows().filter(p => p.id !== from.id && p.agency_id === from.agency_id && p.agent_id === from.agent_id)
     .slice().sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
   const sheet = document.createElement('div');
   sheet.className = 'photo-sheet';
@@ -15666,13 +15675,12 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
   if (editingPropertyId){
     /* ‏.select('id'): ‏RLS שחוסם מחזיר 0 שורות ולא שגיאה, והטופס היה אומר
        "נשמר" על כלום - למשל מנהל/ת שעורך/ת נכס של סוכן/ת לפני שההרשאה במסד. */
-    let saved;
-    ({ data: saved, error } = await sb.from('properties').update(payload).eq('id', editingPropertyId).select('id'));
-    if (airLivingColumnMissing(error)) {
+    let res = await sb.from('properties').update(payload).eq('id', editingPropertyId).select('id');
+    if (airLivingColumnMissing(res.error)) {
       stripAirLiving(payload);
-      ({ data: saved, error } = await sb.from('properties').update(payload).eq('id', editingPropertyId).select('id'));
+      res = await sb.from('properties').update(payload).eq('id', editingPropertyId).select('id');
     }
-    if (!error && !(saved && saved.length)) error = { message: 'אין לך הרשאה לעדכן את הנכס הזה. השינויים לא נשמרו.' };
+    error = propUpdateError(res, 'אין לך הרשאה לעדכן את הנכס הזה. השינויים לא נשמרו.');
   } else {
     btn.textContent = 'בודק כפילות…';
     const duplicate = await findPropertyDuplicate(payload);
@@ -16002,7 +16010,7 @@ let officePropertyLoaded = false;
 
 // לא officeIsManager(): קובץ המשרד נטען בעצלות, והבורר לא צריך לחכות לו
 function propIsManager(){
-  return !!(typeof currentAgent !== 'undefined' && currentAgent && currentAgent.role === 'manager' && currentAgent.agency_id);
+  return !!currentAgent && currentAgent.role === 'manager' && !!currentAgent.agency_id;
 }
 function propScopeValue(){
   if (!propIsManager()) return '';
@@ -16026,8 +16034,15 @@ function propRowById(id){
 function propIsOfficeView(p, agentId){
   return !!(p && p.agent_id && agentId && p.agent_id !== agentId && p.referred_by !== agentId);
 }
-function propAgentName(p){
-  return (typeof officeMemberName === 'function' ? officeMemberName(p.agent_id) : '') || '';
+// נכסי המשרד אינם של המנהל/ת עצמו/ה, ולכן agencyColleagues מספיק (בלי קובץ המשרד)
+function propAgentName(agentId){
+  return agent2Colleague(agentId)?.display_name || '';
+}
+/* עדכון שנחסם ב-RLS חוזר עם 0 שורות ובלי שגיאה. אחרי update(...).select('id'):
+   מחזיר את השגיאה, או שגיאה בעברית כשלא עודכנה אף שורה. */
+function propUpdateError(res, deniedMsg){
+  if (res.error) return res.error;
+  return (res.data && res.data.length) ? null : { message: deniedMsg };
 }
 // הבורר מוצג למנהל/ת בלבד, ושמות הסוכנים מתווספים אחרי שנכסי המשרד נטענו
 function syncPropScopeOptions(){
@@ -16038,7 +16053,7 @@ function syncPropScopeOptions(){
   if (!show){ sel.value = ''; return; }
   const prev = sel.value;
   const ids = [...new Set(officePropertyRows.map(p => p.agent_id).filter(Boolean))];
-  const agents = ids.map(id => ({ id, name: (typeof officeMemberName === 'function' ? officeMemberName(id) : '') || 'סוכן/ת' }))
+  const agents = ids.map(id => ({ id, name: propAgentName(id) || 'סוכן/ת' }))
     .sort((a, b) => hebCompare(a.name, b.name));
   sel.innerHTML = '<option value="">הנכסים שלי</option><option value="all">כל נכסי המשרד</option>'
     + agents.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
@@ -16444,8 +16459,7 @@ function renderProperties(){
   // מנהל/ת בלי נכסים משלו/ה עדיין צריך/ה את הבורר כדי להגיע לנכסי המשרד
   const scope = propScopeValue();
   const scopeRows = propScopeRows();
-  const isManager = propIsManager();
-  if (toolbar) toolbar.hidden = myPropertyRows.length === 0 && !isManager;
+  if (toolbar) toolbar.hidden = myPropertyRows.length === 0 && !propIsManager();
   if (typeof prRenderSmart === 'function') prRenderSmart();
   if (typeof prSyncOwnerSubs === 'function') prSyncOwnerSubs();
   const countLine = document.getElementById('prCountLine');
@@ -16567,11 +16581,9 @@ function renderPropertiesFromTop(){
 document.getElementById('propClearFilters').addEventListener('click', clearPropertyFilters);
 /* בורר ההיקף: הבחירה הראשונה שאינה "הנכסים שלי" טוענת את נכסי המשרד.
    אחריה ההחלפה מקומית, וסוג הנכס והעיר בגלולות מתעדכנים להיקף החדש. */
-document.getElementById('propScope')?.addEventListener('change', async () => {
+document.getElementById('propScope')?.addEventListener('change', () => {
   if (propScopeValue() && !officePropertyLoaded && myPropertyAgentId){
     renderPropertiesFromTop();   // "טוען…"
-    // שמות הסוכנים (officeMemberName) מגיעים מקובץ המשרד
-    if (window.crmNeed) { try { await crmNeed('office'); } catch (e) {} }
     loadProperties(myPropertyAgentId);
     return;
   }
@@ -16772,7 +16784,7 @@ async function loadProperties(agentId, opts){
   const hiddenIdsP = sb.rpc('unpublished_reminder_hidden_ids').then(r => r, err => ({ data: null, error: err }));
   /* נכסי שאר המשרד - רק למנהל/ת שבחר/ה בהיקף המשרד, ובמקביל לרשימה שלי.
      שגיאה משאירה את הרשימה שלי כמו שהיא. עמודות שעוד לא במסד: נפילה לבסיס. */
-  const wantOffice = !!(propScopeValue() && currentAgent && currentAgent.agency_id);
+  const wantOffice = !!propScopeValue();
   const officeQuery = cols => sb.from('properties').select(cols)
     .eq('agency_id', currentAgent.agency_id).neq('agent_id', agentId)
     .order('created_at', { ascending:false });
@@ -16780,6 +16792,8 @@ async function loadProperties(agentId, opts){
     : officeQuery(propSelect + ', air_directions, living_room_sqm')
         .then(r => r.error ? officeQuery(PROPERTY_SELECT_COLUMNS + PROPERTY_REFERRAL_COLUMNS) : r)
         .then(r => r, err => ({ data: null, error: err }));
+  // שמות הסוכנים לבורר ולשורות - במקביל, לא סבב נוסף אחרי הנכסים
+  const colleaguesP = wantOffice ? ensureColleaguesLoaded().catch(() => {}) : null;
   let { data: props, error } = await sb
     .from('properties')
     .select(propSelect + ', air_directions, living_room_sqm')
@@ -16828,9 +16842,7 @@ async function loadProperties(agentId, opts){
       const mineIds = new Set((props || []).map(p => p.id));
       officePropertyRows = (officeRes.data || []).filter(p => !mineIds.has(p.id));
       officePropertyLoaded = true;
-      if (officePropertyRows.length && typeof ensureColleaguesLoaded === 'function'){
-        try { await ensureColleaguesLoaded(); } catch (e) { /* השמות הם נוחות */ }
-      }
+      await colleaguesP;
     } else if (!officePropertyLoaded){
       showToast('נכסי המשרד לא נטענו. ' + heErr(officeRes.error), 6000);
     }
@@ -17061,7 +17073,7 @@ function buildPropertyTab(p, agentId){
     (window.OpenHouse && OpenHouse.live(p)) ? '<span>🏷 ביריד</span>' : '',
     p.referred_by ? '<span>🤝 הפנייה</span>' : '',
     // בהיקף המשרד: של מי הנכס. נקרא בסריקה של הרשימה, בלי לפתוח כרטיס
-    (propIsOfficeView(p, agentId) && propAgentName(p)) ? `<span>👤 ${esc(propAgentName(p))}</span>` : '',
+    (propIsOfficeView(p, agentId) && propAgentName(p.agent_id)) ? `<span>👤 ${esc(propAgentName(p.agent_id))}</span>` : '',
   ].filter(Boolean).join('');
 
   el.innerHTML = `
@@ -17285,7 +17297,7 @@ function buildPropertyCard(p, agentId){
       </div>
       <div class="pc-note-slot"></div>
       ${typeof referralNoteHtml === 'function' ? referralNoteHtml(p) : ''}
-      ${officeView ? `<div class="lead-meta referral-note">👤 נכס של ${esc(propAgentName(p) || 'סוכן/ת במשרד')} · מוצג לך כמנהל/ת המשרד</div>` : ''}
+      ${officeView ? `<div class="lead-meta referral-note">👤 נכס של ${esc(propAgentName(p.agent_id) || 'סוכן/ת במשרד')} · מוצג לך כמנהל/ת המשרד</div>` : ''}
       ${isCurrentlyPromoted && p.promoted_until ? `<div class="lead-meta">הקידום בתוקף עד ${hebDateTime(p.promoted_until)} · אחר כך ניתן לקדם שוב</div>` : ''}
     </div>
     <div class="pc-facts">
@@ -18326,9 +18338,9 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
 
   const original = actionLabel(btn);
   if (btn){ btn.disabled = true; setActionLabel(btn, 'מעדכן…'); }
-  // ‏.select('id'): ‏RLS שחוסם מחזיר 0 שורות ולא שגיאה
-  let { data: changed, error } = await sb.from('properties').update(patch).eq('id', property.id).select('id');
-  if (!error && !(changed && changed.length)) error = { message: 'אין לך הרשאה לעדכן את הנכס הזה. הסטטוס לא השתנה.' };
+  const error = propUpdateError(
+    await sb.from('properties').update(patch).eq('id', property.id).select('id'),
+    'אין לך הרשאה לעדכן את הנכס הזה. הסטטוס לא השתנה.');
   if (error){
     if (btn){ btn.disabled = false; setActionLabel(btn, original); }
     showToast(propertyStatusErrorText(error), 6000);
@@ -21203,13 +21215,13 @@ function expCurrentScope(){
 function expSyncFilteredOption(){
   const f = propertyFilterState();
   const active = propertyFilterActive(f);
-  if (expCurrentScope() !== 'own' || !active){
+  // בהיקף "נכסי המשרד" הרשימה שעל המסך אינה "הנכסים שלי" שהייצוא הזה מוציא
+  if (expCurrentScope() !== 'own' || !active || propScopeValue()){
     expFilteredWrap.hidden = true;
     expFilteredCheck.checked = false;
     return;
   }
-  // אותן שורות שעל המסך, כולל היקף "נכסי המשרד" של מנהל/ת
-  const shown = filterProperties(propScopeRows(), f).length;
+  const shown = filterProperties(myPropertyRows, f).length;
   document.getElementById('expFilteredText').textContent =
     `לייצא רק את ${shown} הנכסים שברשימה לפי הסינון הפעיל, במקום את כל ${myPropertyRows.length}`;
   expFilteredWrap.hidden = false;
@@ -21281,7 +21293,7 @@ async function expDownload(){
     if (scope === 'own'){
       const useFilter = !expFilteredWrap.hidden && expFilteredCheck.checked;
       const f = propertyFilterState();
-      rows = useFilter ? sortProperties(filterProperties(propScopeRows(), f), f.sort) : myPropertyRows;
+      rows = useFilter ? sortProperties(filterProperties(myPropertyRows, f), f.sort) : myPropertyRows;
       // נכס שנמסר בהפנייה יושב גם ברשימה של המנהל/ת, והסוכן/ת שלו אחר/ת
       agentName = p => (typeof officeMemberName === 'function' ? officeMemberName(p.agent_id) : '') || currentAgent.display_name || '';
       // הצפיות כבר בזיכרון מ-loadProperties, והן קריאות רק על נכסים של הסוכן/ת

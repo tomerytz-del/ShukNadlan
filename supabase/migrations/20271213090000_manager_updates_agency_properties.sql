@@ -18,10 +18,21 @@ create policy "manager updates agency properties"
   using (agency_id = public.current_agency_id() and public.current_member_role() = 'manager')
   with check (agency_id = public.current_agency_id() and public.current_member_role() = 'manager');
 
--- המידע התכנוני נקלט מחדש כשכתובת משתנה בעריכה. עד עכשיו למנהל/ת הייתה קריאה בלבד.
-drop policy if exists "manager manages agency property planning info" on public.property_planning_info;
-create policy "manager manages agency property planning info"
-  on public.property_planning_info for all
+-- גוש וחלקה נשמרים מטופס העריכה (upsert). הקריאה למנהל/ת כבר קיימת
+-- ("manager read agency property planning info"), ולכן רק insert ו-update, ולא
+-- "for all" שהיה מוסיף עותק שני של אותה בדיקה לכל select.
+drop policy if exists "manager inserts agency property planning info" on public.property_planning_info;
+create policy "manager inserts agency property planning info"
+  on public.property_planning_info for insert
+  with check (exists (
+    select 1 from public.properties p
+     where p.id = property_planning_info.property_id
+       and p.agency_id = public.current_agency_id()
+       and public.current_member_role() = 'manager'));
+
+drop policy if exists "manager updates agency property planning info" on public.property_planning_info;
+create policy "manager updates agency property planning info"
+  on public.property_planning_info for update
   using (exists (
     select 1 from public.properties p
      where p.id = property_planning_info.property_id

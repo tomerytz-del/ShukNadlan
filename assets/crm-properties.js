@@ -107,8 +107,7 @@ function prRenderSmart(){
   if (!box || !input) return;
   const cur = input.value;
   // לפי ההיקף שעל המסך: שלי, או נכסי המשרד שמנהל/ת בחר/ה (propScopeRows)
-  const rows = typeof propScopeRows === 'function' ? propScopeRows()
-    : (typeof myPropertyRows !== 'undefined' ? myPropertyRows : []);
+  const rows = typeof propScopeRows === 'function' ? propScopeRows() : [];
   const chips = PR_SMART.map(s => ({ s, n: rows.filter(s.test).length }))
     .filter(c => c.n || c.s.key === cur);
   box.hidden = !chips.length;

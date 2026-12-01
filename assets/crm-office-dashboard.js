@@ -1097,7 +1097,9 @@ async function odSaveTarget(input){
 }
 
 function odOpenProperty(id){
-  const mine = (typeof myPropertyRows !== 'undefined') && myPropertyRows.some(p => p.id === id);
+  // מנהל/ת משרד פותח/ת גם נכס של סוכן/ת בכרטיס שלו (היקף "נכסי המשרד", propScope)
+  const mine = ((typeof myPropertyRows !== 'undefined') && myPropertyRows.some(p => p.id === id))
+    || (typeof propIsManager === 'function' && propIsManager());
   if (mine && typeof gotoSection === 'function' && typeof openPropertyFromParam === 'function'){
     gotoSection('accProperties');
     openPropertyFromParam(id);
