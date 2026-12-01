@@ -415,15 +415,16 @@ def listing_features(sync):
     got = sync("yad2", "טבריה", [
         feat("ft1", 1310000, ", 'balcony', true, 'mamad', true, 'elevator', true, 'parking', true,"
                              " 'storeroom', true, 'air_conditioner', true, 'condition', 'חדש מקבלן'"),
-        # false, מחרוזת, 1 וריק: אף אחד מהם אינו "סומן", ואינו "אין".
+        # false, מחרוזת (גם "true"), 1 וריק: אף אחד מהם אינו "סומן", ואינו "אין".
         feat("ft2", 1520000, ", 'balcony', false, 'mamad', 'כן', 'elevator', 1, 'parking', '',"
                              " 'storeroom', null, 'air_conditioner', 'true', 'condition', '   '"),
-        feat("ft3", 1730000, ", 'condition', 'משופץ, 052-1111111'"),
+        # טלפון שחוצה את התו ה-40: נזרק כולו, ולא נשמרת התחלה שלו.
+        feat("ft3", 1730000, ", 'condition', 'משופץ מהיסוד, שמור מאוד, כניסה מיידית 052-1111111'"),
         feat("ft4", 1940000),
     ])
     if not got.startswith("4|0|0|0|true|false|added,new_leads,price_changes,removals_skipped,removed,seeded,updated"):
         fail(f"סנכרון עם מאפיינים: {got}")
-    eq(feats, "truetruetruetruetruetrue/חדש מקבלן,-----true/-,------/-,------/-", "קליטת מאפיינים")
+    eq(feats, "truetruetruetruetruetrue/חדש מקבלן,------/-,------/-,------/-", "קליטת מאפיינים")
 
     # פריט בלי השדות, ופריט עם false, אינם דורסים true שכבר נשמר. מאפיין חדש מתווסף.
     got = sync("yad2", "טבריה", [
@@ -434,7 +435,23 @@ def listing_features(sync):
     ])
     if not got.startswith("0|4|0|0|false|false|"):
         fail(f"סנכרון שני עם מאפיינים: {got}")
-    eq(feats, "truetruetruetruetruetrue/חדש מקבלן,-----true/-,------/-,-true----/משופץ", "חסר דרס מאפיין")
+    eq(feats, "truetruetruetruetruetrue/חדש מקבלן,------/-,------/-,-true----/משופץ", "חסר דרס מאפיין")
+
+    # הגוף החדש גם במסלולים שאינם זריעה: מודעה חדשה פותחת ליד, ומודעה שנעלמה יורדת.
+    got = sync("yad2", "טבריה", [
+        feat("ft1", 1310000),
+        feat("ft2", 1520000),
+        feat("ft3", 1730000),
+        feat("ft5", 2150000, ", 'parking', true"),
+    ])
+    if not got.startswith("1|3|1|1|false|false|"):
+        fail(f"מודעה חדשה וירידה אחרי המיגרציה: {got}")
+    eq("""
+      select (i.scraped_lead_id is not null)::text || '|' || i.parking::text
+             || '|' || (select (removed_at is not null)::text || '|' || mamad::text
+                          from public.listing_inventory where external_ref like '%/ft4')
+        from public.listing_inventory i where i.external_ref like '%/ft5'
+    """, "true|true|true|true", "ליד, ירידה ומאפיינים אחרי המיגרציה")
 
 
 def main():

@@ -11,7 +11,7 @@
 -- הסמנטיקה, והיא כל העניין: יד2 מדווח רק כשהמפרסם סימן את התיבה. שדה ריק
 -- הוא "לא צוין" ולא "אין". לכן:
 --   * העמודות nullable ובלי default. null = לא ידוע.
---   * רק true נשמר. false, ריק או כל ערך אחר נשארים null: הלוח אינו יודע
+--   * רק true בוליאני נשמר. false, ריק, מחרוזת או כל ערך אחר נשארים null: הלוח אינו יודע
 --     "אין", ו-false שנשלח בטעות היה הופך כל מודעה ל"בלי מעלית".
 --   * פריט בלי השדה אינו דורס true שכבר נשמר (כמו size_sqm ו-floor).
 --   * מי שקורא/ת את העמודות מסנן/ת "is true", ולעולם לא "is not true"
@@ -222,10 +222,12 @@ begin
       v_hood := null;
     end if;
     -- מצב הנכס כפי שכתוב במודעה ("חדש מקבלן"). חמש ספרות ומעלה הן טלפון.
-    v_cond := left(nullif(btrim(v_item ->> 'condition'), ''), 40);
+    -- הספרות נספרות לפני החיתוך: טלפון שנחתך באמצע היה עובר את הבדיקה.
+    v_cond := nullif(btrim(v_item ->> 'condition'), '');
     if v_cond is not null and char_length(regexp_replace(v_cond, '\D', '', 'g')) >= 5 then
       v_cond := null;
     end if;
+    v_cond := left(v_cond, 40);
     v_phone := left(nullif(btrim(v_item ->> 'raw_phone'), ''), 40);
     v_name := left(nullif(btrim(v_item ->> 'raw_name'), ''), 80);
     v_summary := left(nullif(btrim(v_item ->> 'summary'), ''), 160);
@@ -235,14 +237,14 @@ begin
                         condition, raw_phone, raw_name, summary)
     values (v_ref, v_url, v_deal, v_type, v_rooms, v_price,
             v_size, v_floor::int, v_hood,
-            -- מאפיינים: רק true נשמר. הלוח מדווח רק על תיבה שסומנה, ולכן
-            -- false, ריק או כל ערך אחר הם "לא צוין" (null) ולא "אין".
-            case when lower(v_item ->> 'balcony') = 'true' then true end,
-            case when lower(v_item ->> 'mamad') = 'true' then true end,
-            case when lower(v_item ->> 'elevator') = 'true' then true end,
-            case when lower(v_item ->> 'parking') = 'true' then true end,
-            case when lower(v_item ->> 'storeroom') = 'true' then true end,
-            case when lower(v_item ->> 'air_conditioner') = 'true' then true end,
+            -- מאפיינים: רק true בוליאני נשמר. הלוח מדווח רק על תיבה שסומנה,
+            -- ולכן false, ריק, מחרוזת או כל ערך אחר הם "לא צוין" (null).
+            case when (v_item -> 'balcony') = 'true'::jsonb then true end,
+            case when (v_item -> 'mamad') = 'true'::jsonb then true end,
+            case when (v_item -> 'elevator') = 'true'::jsonb then true end,
+            case when (v_item -> 'parking') = 'true'::jsonb then true end,
+            case when (v_item -> 'storeroom') = 'true'::jsonb then true end,
+            case when (v_item -> 'air_conditioner') = 'true'::jsonb then true end,
             v_cond, v_phone, v_name, v_summary)
     on conflict (external_ref) do update
       set url = excluded.url,
