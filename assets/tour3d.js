@@ -224,17 +224,26 @@ async function openModel(){
     clearTimeout(posterT);
     posterT=setTimeout(async function(){
       if(!published||!viewer)return;
-      try{var b=await viewer.poster();if(b)await callFn({action:'poster',model_id:m.id,image:await blobB64(b)})}
+      try{
+        var b=await viewer.poster();
+        /* באמצע מעבר מצלמה אין צילום: מנסים שוב אחריו */
+        if(!b)return sendPoster(1500);
+        var img=await blobB64(b);
+        /* הסרה מפרסום בזמן ההמרה: לא מעלים תמונה לסיור שכבר אינו ציבורי */
+        if(published)await callFn({action:'poster',model_id:m.id,image:img});
+      }
       catch(e){console.warn('תמונת השער לא נשמרה:',e)}
     },delay);
   }
+  /* הדלי ציבורי, ולכן סיור שהוסר מפרסום לא משאיר בו תמונה. נכשל: פתיחת העורך הבאה מנסה שוב (למטה) */
+  function dropPoster(){clearTimeout(posterT);callFn({action:'poster',model_id:m.id,image:null}).catch(function(e){console.warn('תמונת השער לא נמחקה:',e)})}
   function pubUi(){$('pubBtn').textContent=published?'הסרה מפרסום':'פרסום הסיור';$('shareBtn').hidden=!published}
   if(edit){
     pubUi();
     $('pubBtn').addEventListener('click',async function(){
       this.disabled=true;
       try{await update({published:!published});published=!published;pubUi();
-        if(published)sendPoster(300);else{clearTimeout(posterT);callFn({action:'poster',model_id:m.id,image:null}).catch(function(){})}
+        if(published)sendPoster(300);else dropPoster();
         saveState(published?'הסיור פורסם. כל מי שיש לו את הקישור יכול לצפות.':'הסיור הוסר מפרסום.')}
       catch(e){saveState(heText(e),true)}
       this.disabled=false;
@@ -256,8 +265,14 @@ async function openModel(){
       catch(e){if(n===saving)saveState('השמירה נכשלה. '+heText(e),true)}
     }
   });
-  /* סיור שפורסם לפני שהייתה תמונת שער: נוצרת בפעם הראשונה שהבעלים פותח/ת את העורך (אחרי שהטקסטורות נטענו) */
-  if(edit&&published){var probe=new Image();probe.onerror=function(){sendPoster(4000)};probe.src=SUPABASE_URL+'/storage/v1/object/public/plan-posters/'+encodeURIComponent(m.id)+'.jpg'}
+  /* בפתיחת העורך בודקים מה יש בדלי: סיור מפורסם בלי תמונה (פורסם לפני שהייתה, או שההעלאה נכשלה) מקבל אחת אחרי
+     שהטקסטורות נטענו, ותמונה שנשארה לסיור שאינו מפורסם (המחיקה נכשלה) נמחקת */
+  if(edit){
+    var probe=new Image();
+    probe.onerror=function(){if(published)sendPoster(4000)};
+    probe.onload=function(){if(!published)dropPoster()};
+    probe.src=SUPABASE_URL+'/storage/v1/object/public/plan-posters/'+encodeURIComponent(m.id)+'.jpg?t='+Date.now();
+  }
 }
 
 /* ================= הסיורים שלי ויצירה ================= */

@@ -1852,23 +1852,32 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(ch){retu
 /* המבט מלמעלה שבו הסיור נפתח, וגם זה של תמונת השער */
 function homeDrone(){var c=center();return {az:0.35,pol:0.95,rad:span()*1.55,tx:c.x,tz:c.z}}
 /* תמונת השער של הסיור (דף הנכס): מבט מלמעלה קרוב, קירות חתוכים (כך רואים את החדרים), 4:3, בלי תוויות.
-   מחזירה Promise של Blob (JPEG), או null באמצע מעבר. הציור וההעתקה באותה משימה, ולכן המסך אינו מהבהב:
-   עד הציור הבא של הלולאה המצב של הבעלים כבר חזר. בלי syncMode, כדי שהרמז והמיקוד לא יקפצו בכל שמירה */
+   מחזירה Promise של Blob (JPEG), או null כשאי אפשר לצלם עכשיו (באמצע מעבר, במה בלי גודל).
+   הציור וההעתקה באותה משימה, ולכן המסך אינו מהבהב: עד הציור הבא של הלולאה המצב של הבעלים כבר חזר.
+   **התמונה ציבורית:** שכבות של העורך (תוכנית המקור, סימוני בחירה) מוסתרות לפני הציור. שכבת עזר חדשה נכנסת לרשימה.
+   modeScene ולא syncMode, כדי שהרמז והמיקוד לא יקפצו בכל שמירה */
 var POSTER_W=1200,POSTER_H=900;
 function poster(){
-  if(tw)return null;
-  var prev={mode:S.mode,drone:S.drone,cut:S.cut,labels:S.labels},pr=renderer.getPixelRatio(),mk=marker&&marker.visible,h=homeDrone();
+  if(tw||!stage.getBoundingClientRect().width)return null;
+  var prev={mode:S.mode,drone:S.drone,cut:S.cut,labels:S.labels},pr=renderer.getPixelRatio(),size=renderer.getSize(new T.Vector2()),asp=camera.aspect;
+  var h=homeDrone(),hid=[],out=document.createElement('canvas');
   h.pol=0.8;h.rad=span()*1.42;
-  function set(o){S.mode=o.mode;S.drone=o.drone;S.cut=o.cut;S.labels=o.labels;modeScene();applyCut()}
-  set({mode:'drone',drone:h,cut:true,labels:false});if(marker)marker.visible=false;
-  renderer.setPixelRatio(1);renderer.setSize(POSTER_W,POSTER_H,false);
-  camera.aspect=POSTER_W/POSTER_H;camera.updateProjectionMatrix();applyCamera();
-  renderer.render(scene,camera);
-  var out=document.createElement('canvas');out.width=POSTER_W;out.height=POSTER_H;
-  out.getContext('2d').drawImage(canvas,0,0,POSTER_W,POSTER_H);
-  renderer.setPixelRatio(pr);
-  set(prev);if(marker)marker.visible=!!mk;
-  resize();
+  /* applyCut בונה מחדש את המתאר, ולכן רק כשהחיתוך באמת משתנה */
+  function set(o){var ch=S.mode!==o.mode||S.cut!==o.cut;S.mode=o.mode;S.drone=o.drone;S.cut=o.cut;S.labels=o.labels;modeScene();if(ch)applyCut()}
+  try{
+    set({mode:'drone',drone:h,cut:true,labels:false});
+    [planMesh,selBox,wBox,marker].forEach(function(o){if(o&&o.visible){o.visible=false;hid.push(o)}});
+    renderer.setPixelRatio(1);renderer.setSize(POSTER_W,POSTER_H,false);
+    camera.aspect=POSTER_W/POSTER_H;camera.updateProjectionMatrix();applyCamera();
+    renderer.render(scene,camera);
+    out.width=POSTER_W;out.height=POSTER_H;
+    out.getContext('2d').drawImage(canvas,0,0,POSTER_W,POSTER_H);
+  }finally{
+    hid.forEach(function(o){o.visible=true});
+    renderer.setPixelRatio(pr);renderer.setSize(size.x,size.y,false);
+    camera.aspect=asp;camera.updateProjectionMatrix();
+    set(prev);
+  }
   return new Promise(function(ok){out.toBlob(ok,'image/jpeg',.82)});
 }
 

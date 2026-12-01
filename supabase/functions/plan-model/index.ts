@@ -45,7 +45,8 @@ const PLAN_MODEL = Deno.env.get("GEMINI_PLAN_MODEL") ?? Deno.env.get("GEMINI_VIS
 const BUCKET = "plan-sources";
 /** תמונות השער של סיורים שפורסמו. דלי ציבורי: דף הנכס מציג אותן לכל גולש */
 const POSTER_BUCKET = "plan-posters";
-const MAX_POSTER_B64 = 600_000;
+/** ‏512KB של הדלי, ב-base64 */
+const MAX_POSTER_B64 = 700_000;
 const MIME_EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 // ‏base64 של כ-6MB. תוכנית דירה סרוקה היא מאות KB; מעבר לזה זו לא תוכנית אחת
 const MAX_B64 = 8_000_000;
@@ -224,6 +225,8 @@ Deno.serve(async (req: Request) => {
   // תמונת השער של הסיור בדף הנכס: צילום שהצופה של הבעלים יצר. רק לדגם שפורסם (הדלי ציבורי),
   // ו-image: null מוחק (הסרה מפרסום). הקלט מהדפדפן ולכן נבדק מהבייטים: JPEG בלבד, במידות סבירות.
   // אין חיוב ואין שינוי בשורה: הנתיב נגזר מהמזהה, ודף הנכס מנסה לטעון אותו.
+  // מטמון של 5 דקות בלבד: הצילום עולה כמה שניות אחרי השמירה שמשנה את updated_at (ה-v שבכתובת),
+  // ולכן גולש/ת שנכנס/ה בפער הזה היה/הייתה נשאר/ת עם התמונה הישנה לכל אורך המטמון.
   // ---------------------------------------------------------------------
   if (action === "poster") {
     const m = await ownedModel(supabase, authed, body.model_id, "status, published");
@@ -243,7 +246,7 @@ Deno.serve(async (req: Request) => {
       return json({ error: "invalid_image" }, 400);
     }
     const { error: upErr } = await supabase.storage.from(POSTER_BUCKET)
-      .upload(path, bytes, { contentType: "image/jpeg", upsert: true, cacheControl: "3600" });
+      .upload(path, bytes, { contentType: "image/jpeg", upsert: true, cacheControl: "300" });
     if (upErr) { console.error("plan-model: poster", m.id, upErr.message); return json({ error: "db_error" }, 500); }
     return json({ ok: true });
   }
