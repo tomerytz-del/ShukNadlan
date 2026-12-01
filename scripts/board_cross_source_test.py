@@ -420,7 +420,7 @@ def listing_features(sync):
                              " 'storeroom', null, 'air_conditioner', 'true', 'condition', '   '"),
         # טלפון שחוצה את התו ה-40: נזרק כולו, ולא נשמרת התחלה שלו.
         feat("ft3", 1730000, ", 'condition', 'משופץ מהיסוד, שמור מאוד, כניסה מיידית 052-1111111'"),
-        feat("ft4", 1940000),
+        feat("ft4", 1940000, ", 'condition', 'משופץ, dana@example.com'"),
     ])
     if not got.startswith("4|0|0|0|true|false|added,new_leads,price_changes,removals_skipped,removed,seeded,updated"):
         fail(f"סנכרון עם מאפיינים: {got}")
