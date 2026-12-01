@@ -147,6 +147,7 @@ import {
   wrapRecording,
 } from "./media-intake.ts";
 import { handleWaSignVerify } from "../_shared/agreement-wa-verify.ts";
+import { checkVideo, pendingVideoFolder, VIDEO_CRM_WHERE, VIDEO_INTAKE_BUCKET, videoReceivedLine } from "./video-intake.ts";
 import { handleLawyerLeadVerify } from "../_shared/lawyer-lead-wa.ts";
 import { feedbackToMeeting, parseMeetingPayload, respondToMeeting } from "../_shared/meeting-client.ts";
 import {
@@ -901,6 +902,42 @@ async function storeImageBytes(
   }
 
   return supabase.storage.from(IMAGES_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+/**
+ * סרטון שהסוכן/ת שלח/ה: מוריד, בודק (סוג, משקל, אורך) ושומר כ"ממתין" בתיקיית
+ * הוואטסאפ של הסוכן/ת. סרטון ממתין קודם נמחק - יש תמיד אחד, האחרון.
+ */
+async function storeInboundVideo(
+  mediaId: string,
+  agentId: string,
+): Promise<{ ok: true; seconds: number | null } | { ok: false; error: string; reply: string }> {
+  const retry = "לא הצלחתי לשמור את הסרטון. אפשר לנסות לשלוח אותו שוב? ואפשר גם להעלות מה-CRM: " + VIDEO_CRM_WHERE;
+  let file: { bytes: Uint8Array; mimeType: string };
+  try {
+    file = await downloadMedia(mediaId);
+  } catch (err) {
+    console.error("video download failed", err);
+    return { ok: false, error: "media_download_failed", reply: retry };
+  }
+  const check = checkVideo(file.bytes, file.mimeType);
+  if (!check.ok) return { ok: false, error: `video_${check.code}`, reply: check.reply };
+
+  const bucket = supabase.storage.from(VIDEO_INTAKE_BUCKET);
+  const folder = pendingVideoFolder(agentId);
+  const { data: old } = await bucket.list(folder, { limit: 20 });
+  const { error } = await bucket.upload(`${folder}/${crypto.randomUUID()}.${check.ext}`, file.bytes, {
+    contentType: check.mime,
+    cacheControl: "31536000",
+    upsert: false,
+  });
+  if (error) {
+    console.error("video upload failed", error);
+    return { ok: false, error: "video_upload_failed", reply: retry };
+  }
+  const stale = (old || []).filter((f) => f.id).map((f) => `${folder}/${f.name}`);
+  if (stale.length) await bucket.remove(stale).catch(() => {});
+  return { ok: true, seconds: check.seconds };
 }
 
 /** מתמללת הודעה קולית דרך Whisper. מחזירה null אם אין מפתח/נכשל.
@@ -2707,6 +2744,23 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       break;
     }
 
+    // סרטון: נשמר בדלי property-videos תחת `<agent>/whatsapp/`, והתור מקבל
+    // שורת סימון. הצירוף עצמו הוא `attach_video`, ורק לנכס שהסוכן/ת אמר/ה
+    // (‏video-intake.ts). עד 1.12.2026 סרטון נענה במשפט קבוע ולא נשמר, והתור
+    // שאחריו ענה "לא הגיע אליי סרטון".
+    case "video": {
+      const stored = await storeInboundVideo(String(msg.video?.id || ""), agent.id);
+      if (!stored.ok) {
+        await supabase.from("whatsapp_messages").update({ error: stored.error })
+          .eq("wa_message_id", msg.id);
+        await reply(from, stored.reply, agent.id);
+        return;
+      }
+      const caption = String(msg.video?.caption || "").trim();
+      userText = videoReceivedLine(stored.seconds) + (caption ? "\n" + forwardedPrefix(msg) + caption : "");
+      break;
+    }
+
     case "audio":
     case "voice":
     case "document": {
@@ -2963,8 +3017,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     default:
       await reply(
         from,
-        "אני יודעת לקבל טקסט, תמונות, הודעות קוליות, הקלטות שיחה, מסמכים (PDF, ‏Word, ‏Excel) ואנשי קשר. " +
-          "סרטונים אפשר להעלות מהדשבורד.",
+        "אני יודעת לקבל טקסט, תמונות, הודעות קוליות, סרטון לנכס, הקלטות שיחה, מסמכים (PDF, ‏Word, ‏Excel) ואנשי קשר.",
         agent.id,
       );
       return;
