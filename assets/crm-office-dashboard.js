@@ -1096,14 +1096,15 @@ async function odSaveTarget(input){
   loadOfficeDashboard(true);
 }
 
-function odOpenProperty(id){
+async function odOpenProperty(id){
+  // נכס שלי, ואצל מנהל/ת משרד גם נכס של סוכן/ת (היקף "נכסי המשרד", propScope) -
+  // בכרטיס שלו ב-CRM. כל השאר (וגם נכס שלא נמצא): דף הנכס באתר.
   const mine = (typeof myPropertyRows !== 'undefined') && myPropertyRows.some(p => p.id === id);
-  if (mine && typeof gotoSection === 'function' && typeof openPropertyFromParam === 'function'){
+  const manager = typeof propIsManager === 'function' && propIsManager();
+  if ((mine || manager) && typeof gotoSection === 'function' && typeof openPropertyFromParam === 'function'){
     gotoSection('accProperties');
-    openPropertyFromParam(id);
-    return;
+    if (await openPropertyFromParam(id)) return;
   }
-  // נכס של סוכן/ת אחר/ת במשרד: אין לו כרטיס ב"הנכסים שלי", ולכן דף הנכס
   window.open('/property?id=' + encodeURIComponent(id), '_blank', 'noopener');
 }
 
