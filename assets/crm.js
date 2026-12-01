@@ -3226,27 +3226,34 @@ function openPropertyStatusFromParam(status){
    לא היה מגיע ל-DOM. הסינון מתנקה (הסוכן/ת ביקש/ה את הנכס הזה, לא את
    הסינון של אתמול), והחלון מורחב עד אליו. */
 async function openPropertyFromParam(id){
-  if (!UUID_PARAM_RE.test(id || '')) return;
+  if (!UUID_PARAM_RE.test(id || '')) return false;
   /* מנהל/ת שהגיע/ה לנכס של סוכן/ת (דשבורד המשרד, התראה): נכסי המשרד
      נטענים רק בבחירת ההיקף, ולכן טוענים אותם כאן פעם אחת. */
   const scopeSel = document.getElementById('propScope');
   if (!propAllRows().some(p => p.id === id) && propIsManager() && !officePropertyLoaded && scopeSel && myPropertyAgentId){
     scopeSel.value = 'all';
     await loadProperties(myPropertyAgentId);
-    if (!officePropertyRows.some(p => p.id === id)) scopeSel.value = '';
+    if (!officePropertyRows.some(p => p.id === id)){
+      // לא נכס של המשרד: חוזרים ל"הנכסים שלי", והרשימה מצוירת מחדש להיקף הזה
+      scopeSel.value = '';
+      syncPropertyFilterOptions();
+      renderPropertiesFromTop();
+    }
   }
-  if (!propAllRows().some(p => p.id === id)) return;
+  if (!propAllRows().some(p => p.id === id)) return false;
   PROP_FILTER_IDS.forEach(fid => { const el = document.getElementById(fid); if (el) el.value = ''; });
   openPropertyFromParamKeepFilters(id);
+  return true;
 }
 
 function openPropertyFromParamKeepFilters(id){
   if (typeof propOwnerTab === 'function') propOwnerTab('mine');
   const f = propertyFilterState();
-  // נכס של סוכן/ת במשרד שאינו בהיקף שנבחר - ההיקף מתרחב אליו
+  // נכס שאינו בהיקף שנבחר (שלי כשמוצג/ת סוכן/ת, או של סוכן/ת כשמוצגים שלי) -
+  // ההיקף עובר אליו
   const scopeSel = document.getElementById('propScope');
-  if (scopeSel && !propScopeRows().some(p => p.id === id) && officePropertyRows.some(p => p.id === id)){
-    scopeSel.value = 'all';
+  if (scopeSel && !propScopeRows().some(p => p.id === id) && propAllRows().some(p => p.id === id)){
+    scopeSel.value = myPropertyRows.some(p => p.id === id) ? '' : 'all';
     syncPropertyFilterOptions();
   }
   const idx = sortProperties(propScopeRows(), f.sort).findIndex(p => p.id === id);
@@ -13716,7 +13723,7 @@ function openPhotoMove(indexes, mode){
       sheet.remove();
       if (!res.ok || !body.ok) { showToast(body.error || 'ההעברה נכשלה'); return; }
       showPhotoUndo(body.text || 'התמונות הועברו', body.id, target.id);
-      await loadProperties();
+      await loadProperties(myPropertyAgentId);
     };
   };
 }
@@ -13741,7 +13748,7 @@ function showPhotoUndo(text, id, toId){
     const body = await res.json().catch(() => ({}));
     bar.remove();
     showToast(body.ok ? 'ההעברה בוטלה' : (body.error || 'לא ביטלתי, הנכס השתנה מאז'));
-    await loadProperties();
+    await loadProperties(myPropertyAgentId);
   };
 }
 
@@ -15887,6 +15894,9 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
         planningStatus.textContent = 'המידע התכנוני נשלף אך לא נשמר - ייקלט בסבב ההשלמה הבא';
       } else if (planData.error === 'upgrade_required'){
         planningStatus.textContent = 'מידע תכנוני לא נקלט - זמין ב-PROFESSIONAL וב-Elite';
+      } else if (planData.error === 'not_your_property'){
+        // מנהל/ת שערך/ה נכס של סוכן/ת: הקליטה נעשית בשם הסוכן/ת ובמסלול שלו/ה
+        planningStatus.textContent = 'המידע התכנוני לא עודכן - רק הסוכן/ת של הנכס יכול/ה לרענן אותו, בשמירה מהחשבון שלו/ה';
       } else {
         planningStatus.textContent = 'לא נמצא מידע תכנוני לכתובת זו';
       }
@@ -16785,9 +16795,18 @@ async function loadProperties(agentId, opts){
   /* נכסי שאר המשרד - רק למנהל/ת שבחר/ה בהיקף המשרד, ובמקביל לרשימה שלי.
      שגיאה משאירה את הרשימה שלי כמו שהיא. עמודות שעוד לא במסד: נפילה לבסיס. */
   const wantOffice = !!propScopeValue();
-  const officeQuery = cols => sb.from('properties').select(cols)
-    .eq('agency_id', currentAgent.agency_id).neq('agent_id', agentId)
-    .order('created_at', { ascending:false });
+  // ‏PostgREST חותך ב-1,000 שורות בשקט, ולכן במנות עד שנגמר
+  const officeQuery = async cols => {
+    const all = [];
+    for (let from = 0; ; from += 1000){
+      const { data, error } = await sb.from('properties').select(cols)
+        .eq('agency_id', currentAgent.agency_id).neq('agent_id', agentId)
+        .order('created_at', { ascending:false }).order('id').range(from, from + 999);
+      if (error) return { data: null, error };
+      all.push(...(data || []));
+      if (!data || data.length < 1000) return { data: all, error: null };
+    }
+  };
   const officeP = !wantOffice ? null
     : officeQuery(propSelect + ', air_directions, living_room_sqm')
         .then(r => r.error ? officeQuery(PROPERTY_SELECT_COLUMNS + PROPERTY_REFERRAL_COLUMNS) : r)
@@ -16844,9 +16863,13 @@ async function loadProperties(agentId, opts){
       officePropertyLoaded = true;
       await colleaguesP;
     } else if (!officePropertyLoaded){
+      // חוזרים ל"הנכסים שלי" - אחרת הרשימה נשארת על "טוען…" בלי דרך לנסות שוב
+      const scopeSel = document.getElementById('propScope');
+      if (scopeSel) scopeSel.value = '';
       showToast('נכסי המשרד לא נטענו. ' + heErr(officeRes.error), 6000);
     }
-  } else {
+  } else if (!propScopeValue()){
+    // לא מאפסים כשההיקף נבחר בינתיים: טעינה מקבילה חדשה יותר כבר הביאה את נכסי המשרד
     officePropertyRows = []; officePropertyLoaded = false;
   }
   syncPropScopeOptions();
@@ -18348,7 +18371,9 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
   }
   // רישיון שעוד לא אושר: המסד השאיר את הנכס unpublished (license_hold_at),
   // ולכן "מופיע באתר" לא היה נכון.
-  const heldForLicense = nextStatus === 'active' && licenseState && !licenseState.cleared;
+  // licenseState הוא של מי שמחובר/ת; בנכס של סוכן/ת אחר/ת הרישיון שקובע הוא שלו/ה
+  const officeView = propIsOfficeView(property, agentId);
+  const heldForLicense = !officeView && nextStatus === 'active' && licenseState && !licenseState.cleared;
   if (heldForLicense) refreshLicenseHold();
   showToast(
     heldForLicense               ? 'הנכס יעלה לאוויר אוטומטית ברגע שרישיון התיווך שלך יאושר'
@@ -18360,6 +18385,9 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
     : nextStatus === 'rented'      ? 'הנכס סומן כהושכר'
     : 'הנכס הועבר לארכיון');
   await loadProperties(agentId);
+  if (officeView && nextStatus === 'active' && propRowById(property.id)?.status !== 'active'){
+    showToast('הנכס יעלה לאוויר אוטומטית ברגע שרישיון התיווך של הסוכן/ת יאושר', 6000);
+  }
   refreshOpenPropertyStatusPanel(property.id);
 }
 
