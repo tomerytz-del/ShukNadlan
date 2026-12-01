@@ -172,6 +172,20 @@ const REJECT_TEXT: Record<string, string> = {
 };
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** שורת הדגם לבעלים בלבד, או תשובת הסירוב. השורה נקראת ב-service_role (עמודות הבעלות אינן פתוחות
+ *  ל-authenticated), ולכן הבעלות נבדקת כאן מול current_agent_id / current_developer_id */
+// deno-lint-ignore no-explicit-any
+async function ownedModel(supabase: Sb, authed: Sb, id: unknown, cols: string): Promise<Record<string, any> | Response> {
+  if (typeof id !== "string" || !id) return json({ error: "missing_fields" }, 400);
+  const { data: m, error } = await supabase.from("plan_models")
+    .select(`id, owner_kind, agent_id, developer_id, ${cols}`).eq("id", id).maybeSingle();
+  if (error) return json({ error: "db_error" }, 500);
+  if (!m) return json({ error: "not_found" }, 404);
+  const me = await resolveOwner(authed, m.owner_kind as OwnerKind);
+  if (!me || me !== (m.agent_id ?? m.developer_id)) return json({ error: "forbidden" }, 403);
+  return m;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders() });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -198,14 +212,8 @@ Deno.serve(async (req: Request) => {
   // הבעלות נבדקת כאן מול current_agent_id / current_developer_id. הדלי פרטי.
   // ---------------------------------------------------------------------
   if (action === "plan_url") {
-    const modelId = typeof body.model_id === "string" ? body.model_id : "";
-    if (!modelId) return json({ error: "missing_fields" }, 400);
-    const { data: m, error } = await supabase.from("plan_models")
-      .select("id, owner_kind, agent_id, developer_id, source_plan_path").eq("id", modelId).maybeSingle();
-    if (error) return json({ error: "db_error" }, 500);
-    if (!m) return json({ error: "not_found" }, 404);
-    const me = await resolveOwner(authed, m.owner_kind as OwnerKind);
-    if (!me || me !== (m.agent_id ?? m.developer_id)) return json({ error: "forbidden" }, 403);
+    const m = await ownedModel(supabase, authed, body.model_id, "source_plan_path");
+    if (m instanceof Response) return m;
     if (!m.source_plan_path) return json({ error: "not_found" }, 404);
     const { data: signed, error: signErr } = await supabase.storage.from(BUCKET).createSignedUrl(m.source_plan_path, 3600);
     if (signErr || !signed?.signedUrl) return json({ error: "db_error" }, 500);
@@ -218,14 +226,8 @@ Deno.serve(async (req: Request) => {
   // אין חיוב ואין שינוי בשורה: הנתיב נגזר מהמזהה, ודף הנכס מנסה לטעון אותו.
   // ---------------------------------------------------------------------
   if (action === "poster") {
-    const modelId = typeof body.model_id === "string" ? body.model_id : "";
-    if (!modelId) return json({ error: "missing_fields" }, 400);
-    const { data: m, error } = await supabase.from("plan_models")
-      .select("id, owner_kind, agent_id, developer_id, status, published").eq("id", modelId).maybeSingle();
-    if (error) return json({ error: "db_error" }, 500);
-    if (!m) return json({ error: "not_found" }, 404);
-    const me = await resolveOwner(authed, m.owner_kind as OwnerKind);
-    if (!me || me !== (m.agent_id ?? m.developer_id)) return json({ error: "forbidden" }, 403);
+    const m = await ownedModel(supabase, authed, body.model_id, "status, published");
+    if (m instanceof Response) return m;
     const path = `${m.id}.jpg`;
     if (body.image == null) {
       const { error: rmErr } = await supabase.storage.from(POSTER_BUCKET).remove([path]);

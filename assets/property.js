@@ -1877,16 +1877,8 @@ async function loadVisualizations(p, tourP){
    השאילתה נכשלת בשקט (עמודה שעוד לא קיימת, רשת): אז הנכס מציג את ההדמיות כרגיל. */
 /* תמונת השער של הסיור: צילום של הדגם עצמו במקום איור הקופסה. הצופה שומר אותו בדלי plan-posters כשהבעלים
    מפרסם/ת או שומר/ת (assets/tour3d.js, sendPoster), ו-updated_at בכתובת מרענן את המטמון אחרי עריכה.
-   TOUR3D_POSTERS: צילום ידני, גיבוי לדגם שעוד אין לו צילום אוטומטי. בלי שניהם נשאר האיור.
-   אין תמונת ברירת מחדל: צילום של דירה אחת אינו מוצג בנכס אחר. */
-const TOUR3D_POSTERS = {
-  '94848b92-a0f0-44f0-9dbd-77c5fb232338': '/assets/tour-posters/94848b92-a0f0-44f0-9dbd-77c5fb232338.webp',
-};
-function tour3dPosters(row){
-  const id = encodeURIComponent(row.id);
-  const auto = SUPABASE_URL + '/storage/v1/object/public/plan-posters/' + id + '.jpg?v=' + encodeURIComponent(row.updated_at || '');
-  return [auto, TOUR3D_POSTERS[row.id]].filter(Boolean);
-}
+   דגם שעוד אין לו צילום נשאר עם האיור. אין תמונת ברירת מחדל: צילום של דירה אחת אינו מוצג בנכס אחר. */
+const TOUR3D_POSTER_PREFIX = SUPABASE_URL + '/storage/v1/object/public/plan-posters/';
 /* מחזירה { id, floors } או null. הקישור אל הצופה נבנה כאן פעם אחת, וה-iframe מוסיף embed */
 async function loadTour3d(p){
   try{
@@ -1896,7 +1888,7 @@ async function loadTour3d(p){
       .eq('property_id', p.id).eq('published', true).eq('status', 'ready')
       .order('floor_no', { ascending:true }).limit(10);
     if (error || !data || !data.length) return null;
-    const tour = { href: '/tour3d?m=' + encodeURIComponent(data[0].id), floors: data.length, posters: tour3dPosters(data[0]) };
+    const tour = { href: '/tour3d?m=' + encodeURIComponent(data[0].id), floors: data.length, poster: TOUR3D_POSTER_PREFIX + encodeURIComponent(data[0].id) + '.jpg?v=' + encodeURIComponent(data[0].updated_at || '') };
     mountTour3d(tour);
     return tour;
   }catch(e){ console.warn('טעינת סיור תלת-ממדי נכשלה:', e); return null; }
@@ -1917,17 +1909,18 @@ function mountTour3d(tour){
   if (!section) return;
   document.getElementById('tour3dStart').addEventListener('click', ()=> startTour3d(tour));
   document.getElementById('tour3dFull').href = tour.href;
-  // התמונה מחליפה את האיור רק אחרי שנטענה. נכשלה: מנסים את הבאה ברשימה, ובסוף האיור נשאר
+  // התמונה מחליפה את האיור רק אחרי שנטענה (אין צילום: האיור נשאר), ונטענת רק כשהתיבה מתקרבת למסך
   const start = document.getElementById('tour3dStart');
-  const tryPoster = i=>{
-    if (i >= tour.posters.length) return;
+  const loadPoster = ()=>{
     const img = new Image();
     img.className = 't3-img'; img.alt = ''; img.decoding = 'async';
     img.onload = ()=>{ const house = start.querySelector('.t3-house'); if (house) house.replaceWith(img); start.classList.add('has-img'); };
-    img.onerror = ()=> tryPoster(i + 1);
-    img.src = tour.posters[i];
+    img.src = tour.poster;
   };
-  tryPoster(0);
+  if ('IntersectionObserver' in window){
+    const io = new IntersectionObserver(es=>{ if (es.some(e=> e.isIntersecting)){ io.disconnect(); loadPoster(); } }, { rootMargin:'600px' });
+    io.observe(section);
+  } else loadPoster();
   section.hidden = false;
   // השלט שעל התמונה: אותו כפתור ואותו מיקום של שלט ההדמיה, בנוסח אחר
   const btn = document.getElementById('vizJumpBtn');

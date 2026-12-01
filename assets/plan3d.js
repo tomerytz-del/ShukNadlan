@@ -1205,11 +1205,12 @@ function commitView(v){
 /* התקרה מטילה צל רק במבט ראשון. במבט מלמעלה היא שקופה, ואם היא מטילה צל כל הדירה אפורה
    ושטוחה והשמש לא מורגשת; בלי הצל שלה הקירות מטילים צללים שזזים עם השעה */
 function ceilShadow(){if(ceilGroup)ceilGroup.children.forEach(function(c){c.castShadow=S.mode==='fp'});shadowDirty()}
+/* מה שהסצנה עצמה צריכה כשהמצב משתנה, בלי הממשק (רמז, מיקוד, ג'ויסטיק). גם תמונת השער קוראת לזה */
+function modeScene(){labelGroup.visible=S.labels&&S.mode==='drone';ceilShadow()}
 function syncMode(){
   $('mDrone').setAttribute('aria-pressed',S.mode==='drone');$('mFp').setAttribute('aria-pressed',S.mode==='fp');
-  labelGroup.visible=S.labels&&S.mode==='drone';
+  modeScene();
   $('stage').dataset.mode=S.mode;
-  ceilShadow();
   if(S.mode==='fp'){try{canvas.focus({preventScroll:true})}catch(e){}}else{if(document.pointerLockElement)document.exitPointerLock();if(marker)marker.visible=false}
   $('joy').classList.toggle('on',S.mode==='fp'&&matchMedia('(pointer:coarse)').matches);
   showHint();
@@ -1854,24 +1855,20 @@ function homeDrone(){var c=center();return {az:0.35,pol:0.95,rad:span()*1.55,tx:
    מחזירה Promise של Blob (JPEG), או null באמצע מעבר. הציור וההעתקה באותה משימה, ולכן המסך אינו מהבהב:
    עד הציור הבא של הלולאה המצב של הבעלים כבר חזר. בלי syncMode, כדי שהרמז והמיקוד לא יקפצו בכל שמירה */
 var POSTER_W=1200,POSTER_H=900;
-function posterState(mode,drone,cut,labels){
-  S.mode=mode;S.drone=drone;S.cut=cut;
-  labelGroup.visible=labels&&mode==='drone';
-  ceilShadow();applyCut();
-}
 function poster(){
   if(tw)return null;
-  var prev={mode:S.mode,drone:S.drone,cut:S.cut},pr=renderer.getPixelRatio(),mk=marker&&marker.visible,h=homeDrone();
+  var prev={mode:S.mode,drone:S.drone,cut:S.cut,labels:S.labels},pr=renderer.getPixelRatio(),mk=marker&&marker.visible,h=homeDrone();
   h.pol=0.8;h.rad=span()*1.42;
-  posterState('drone',h,true,false);if(marker)marker.visible=false;
+  function set(o){S.mode=o.mode;S.drone=o.drone;S.cut=o.cut;S.labels=o.labels;modeScene();applyCut()}
+  set({mode:'drone',drone:h,cut:true,labels:false});if(marker)marker.visible=false;
   renderer.setPixelRatio(1);renderer.setSize(POSTER_W,POSTER_H,false);
   camera.aspect=POSTER_W/POSTER_H;camera.updateProjectionMatrix();applyCamera();
   renderer.render(scene,camera);
   var out=document.createElement('canvas');out.width=POSTER_W;out.height=POSTER_H;
   out.getContext('2d').drawImage(canvas,0,0,POSTER_W,POSTER_H);
   renderer.setPixelRatio(pr);
-  posterState(prev.mode,prev.drone,prev.cut,S.labels);if(marker)marker.visible=!!mk;
-  resize();applyCamera();
+  set(prev);if(marker)marker.visible=!!mk;
+  resize();
   return new Promise(function(ok){out.toBlob(ok,'image/jpeg',.82)});
 }
 

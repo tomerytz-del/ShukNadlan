@@ -138,6 +138,7 @@ function show(html){homeBody.innerHTML=html}
 function fail(text,linkHtml){show('<div class="card"><p class="msg bad">'+esc(text)+'</p>'+(linkHtml||'')+'</div>')}
 
 async function token(){var r=await sb.auth.getSession();return r.data&&r.data.session?r.data.session.access_token:null}
+function blobB64(b){return new Promise(function(ok,no){var fr=new FileReader();fr.onload=function(){ok(String(fr.result).split(',')[1]||'')};fr.onerror=no;fr.readAsDataURL(b)})}
 async function callFn(body){
   var t=await token();if(!t)throw {error:'unauthorized'};
   var res=await fetch(FN_URL,{method:'POST',headers:{'Content-Type':'application/json',apikey:SUPABASE_ANON_KEY,Authorization:'Bearer '+t},body:JSON.stringify(body)});
@@ -219,7 +220,6 @@ async function openModel(){
   /* תמונת השער שדף הנכס מציג לפני הכניסה לסיור: צילום של הדגם, נשמר דרך plan-model (הדלי plan-posters).
      מאמץ בלבד: כישלון אינו מוצג לבעלים, ודף הנכס נשאר עם האיור הכללי */
   var viewer=null,posterT=0;
-  function blobB64(b){return new Promise(function(ok,no){var r=new FileReader();r.onload=function(){ok(String(r.result).split(',')[1]||'')};r.onerror=no;r.readAsDataURL(b)})}
   function sendPoster(delay){
     clearTimeout(posterT);
     posterT=setTimeout(async function(){
@@ -252,7 +252,7 @@ async function openModel(){
       /* המודל עד 800KB: נשלח רק כשהריהוט או הקירות השתנו */
       if(f!==lastFurn)patch.model=Object.assign({},m.model,{furniture:d.furniture,walls:d.walls});
       var n=++saving;saveState('שומר...');
-      try{await update(patch);lastFurn=f;if(n===saving)saveState('נשמר');if(edit)sendPoster(3000)}
+      try{await update(patch);lastFurn=f;if(n===saving)saveState('נשמר');if(edit)sendPoster(10000)}
       catch(e){if(n===saving)saveState('השמירה נכשלה. '+heText(e),true)}
     }
   });
@@ -413,7 +413,7 @@ async function openHome(){
       if(isPdf(file)){
         var pj=await pdfToJpeg(pdfState,+$('nPage').value||pdfState.best);file=pj.blob;vector=pj.vector;
       }
-      var b64=await new Promise(function(ok,no){var fr=new FileReader();fr.onload=function(){ok(String(fr.result).split(',')[1]||'')};fr.onerror=no;fr.readAsDataURL(file)});
+      var b64=await blobB64(file);
       /* רשות. הטווחים נבדקים רק בשרת (parseHints), וערך שגוי מתעלמים ממנו */
       var hints={apartment_sqm:parseFloat($('nArea').value)||null,rooms:parseFloat($('nRooms').value)||null};
       var req={action:'create',owner_kind:kind(),name:$('nName').value.trim(),image_base64:b64,hints:hints};
