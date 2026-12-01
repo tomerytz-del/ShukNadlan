@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SUPPLY = ROOT / "supabase/migrations/20271120110000_cma_board_supply.sql"
 MIG = ROOT / "supabase/migrations/20271120130000_client_board_matches.sql"
 IGNORE = ROOT / "supabase/migrations/20271211130000_board_matches_ignore_required_features.sql"
+# המאפיינים שהמודעה ציינה נכנסים לדירוג. העמודות עצמן מגיעות ב-20271214090000.
+FEATS = ROOT / "supabase/migrations/20271215090000_board_matches_use_listing_features.sql"
 DB = os.environ.get("CLIENT_BOARD_DB", "client_board_matches_test")
 CITY = "11111111-1111-1111-1111-111111111111"
 HOOD = "22222222-2222-2222-2222-222222222222"
@@ -36,7 +38,8 @@ create table public.agent_clients (
   id uuid primary key default gen_random_uuid(), agent_id uuid, client_kind text default 'seeker',
   status text default 'active', deal_type text, category text default 'residential',
   property_types text[] default '{{}}', cities text[] default '{{}}', min_price numeric, max_price numeric,
-  min_rooms numeric, required_features text[] default '{{}}', neighborhood_id uuid
+  min_rooms numeric, required_features text[] default '{{}}', neighborhood_id uuid,
+  preferred_features text[] default '{{}}'
 );
 create table public.properties (
   id uuid, status text, deal_type text, category text, property_type text, price numeric,
@@ -46,7 +49,9 @@ create table public.listing_inventory (
   id uuid primary key default gen_random_uuid(), source text not null, city text not null, city_id uuid,
   deal_type text, property_type text, rooms numeric, price numeric, size_sqm numeric, floor int,
   neighborhood text, url text, no_broker boolean, first_seen_at timestamptz not null default now(),
-  last_seen_at timestamptz not null default now(), removed_at timestamptz
+  last_seen_at timestamptz not null default now(), removed_at timestamptz,
+  balcony boolean, mamad boolean, elevator boolean, parking boolean, storeroom boolean,
+  air_conditioner boolean, condition text
 );
 create table public.listing_inventory_price_history (
   id uuid primary key default gen_random_uuid(), listing_id uuid not null, old_price numeric not null,
@@ -59,19 +64,26 @@ create function public.city_ids_for_name(p_name text) returns uuid[] language sq
 create function public.neighborhood_ids_for(p_city text, p_name text) returns uuid[] language sql stable as $$
   select case when p_name = 'גבעת המורה' then array['{HOOD}'::uuid] else '{{}}'::uuid[] end $$;
 -- המנוע האמיתי אינו נבדק כאן. ה-stub שומר על החוזה שלו: שורת לקוח/ה ושורת נכס,
--- ושורה אחת עם ציון רק כשהשער עובר.
+-- ושורה אחת עם ציון רק כשהשער עובר. המאפיינים כמו במנוע: חובה שחסרה חייבת
+-- להיות בוויתור ומורידה 8, והעדפה שקיימת מוסיפה 4.
 create function public.client_property_match(p_client public.agent_clients, p_property public.properties,
                                              p_waive_features text[])
 returns table (score int, reasons text[], missing_features text[]) language sql stable as $$
   select 100 - case when p_property.size_sqm is null then 10 else 0 end
              - case when p_client.neighborhood_id is not null
-                     and p_property.neighborhood_id is distinct from p_client.neighborhood_id then 30 else 0 end,
+                     and p_property.neighborhood_id is distinct from p_client.neighborhood_id then 30 else 0 end
+             - 8 * cardinality(array(select unnest(p_client.required_features)
+                                     except select unnest(coalesce(p_property.features, '{{}}'))))
+             + 4 * (select count(*)::int from unnest(p_client.preferred_features) f
+                     where f = any (coalesce(p_property.features, '{{}}'))),
          array['stub'], '{{}}'::text[]
    where p_property.status = 'active'
      and p_property.deal_type = p_client.deal_type
      and p_property.category = p_client.category
      and (cardinality(p_client.property_types) = 0 or p_property.property_type = any (p_client.property_types))
      and (p_client.min_rooms is null or p_property.rooms >= p_client.min_rooms)
+     and array(select unnest(p_client.required_features)
+               except select unnest(coalesce(p_property.features, '{{}}'))) <@ coalesce(p_waive_features, '{{}}')
 $$;
 """
 
@@ -115,6 +127,43 @@ def as_agent(agent, sql):
     return psql(f"set test.agent = '{agent}'; {sql}")
 
 
+def listing_features_rank(bot):
+    """מודעה שציינה את מה שהלקוח/ה ביקש/ה עולה לראש, ומה שלא צוין אינו פוסל."""
+    # 8 חדרים: אף מודעה אחרת בבדיקה אינה מגיעה לשם.
+    for ref, price in (("f-none", 1000000), ("f-part", 1100000), ("f-all", 1200000), ("f-other", 1300000)):
+        listing(ref, "דירה", 8, price, size="100")
+    psql("""
+      update public.listing_inventory set mamad = true, elevator = true, balcony = true,
+             condition = 'חדש מקבלן' where url like '%/item/f-all';
+      update public.listing_inventory set mamad = true where url like '%/item/f-part';
+      update public.listing_inventory set parking = true, storeroom = true, air_conditioner = true
+       where url like '%/item/f-other';
+    """)
+    cid = "c0000000-0000-0000-0000-0000000000f1"
+    client(cid, cities="array['עפולה']", min_rooms="8", required_features="array['mamad', 'elevator']",
+           preferred_features="array['balcony', 'mamad']")
+    row = ("(i->>'url') || ':' || (i->>'score') || ':' || (i->'features_matched')::text"
+           " || ':' || (i->'features_unverified')::text")
+    expect(psql(f"""
+      select string_agg(regexp_replace({row}, '^.*/item/', ''), ' ' order by ord)
+             || ' # ' || (r->'features_ignored')::text || ' # ' || (r->>'total')
+             || ' # ' || coalesce(r->'items'->0->>'condition', '-')
+        from (select {bot}('{A1}', '{cid}', 5, '{{}}') as r) s,
+             jsonb_array_elements(r->'items') with ordinality as t(i, ord)
+       group by r
+    """), 'f-all:108:["balcony", "elevator", "mamad"]:[] f-part:96:["mamad"]:["elevator"] '
+          'f-none:84:[]:["elevator", "mamad"] f-other:84:[]:["elevator", "mamad"]'
+          ' # ["elevator", "mamad"] # 4 # חדש מקבלן',
+           "מאפיינים שהמודעה ציינה מדרגים, ומה שלא צוין נשאר עם סימון")
+    # כשכל המוצגות ציינו את הדרישות אין מה לוודא; וויתור של הסוכן/ת אינו "לא אומת".
+    expect(psql(f"""
+      select concat_ws(' # ',
+        ({bot}('{A1}', '{cid}', 1, '{{}}') -> 'features_ignored')::text,
+        ({bot}('{A1}', '{cid}', 5, array['elevator']) -> 'features_ignored')::text,
+        ({bot}('{A1}', '{cid}', 5, array['elevator']) -> 'items' -> 1 -> 'features_unverified')::text)
+    """), '[] # ["mamad"] # []', "features_ignored רק על מה שהמוצגות לא ציינו")
+
+
 def main():
     subprocess.check_call(["dropdb", "--if-exists", "--maintenance-db=postgres", DB])
     subprocess.check_call(["createdb", "--maintenance-db=postgres", DB])
@@ -126,6 +175,7 @@ def main():
     for _ in range(2):  # אידמפוטנטית
         psql(MIG.read_text(encoding="utf-8"))
         psql(IGNORE.read_text(encoding="utf-8"))
+        psql(FEATS.read_text(encoding="utf-8"))
 
     expect(psql("""
       select string_agg(coalesce(public.board_listing_site_type(t), '-'), '|' order by ord)
@@ -255,6 +305,8 @@ def main():
       update public.listing_inventory set is_duplicate = true where url like '%/item/b';
     """)
     expect(as_agent(A1, f"select ({r1} ->> 'total')"), "3", "is_duplicate לא חוזר")
+
+    listing_features_rank(bot)
 
     subprocess.check_call(["dropdb", "--if-exists", "--maintenance-db=postgres", DB])
     print("client board matches: ok")

@@ -53,6 +53,11 @@ export type BoardListingRow = {
   neighborhood?: unknown;
   score?: unknown;
   price_was?: unknown;
+  // מ-20271215090000, בשמות בעברית (agent.ts ממיר מהקודים): מה שהלקוח/ה ביקש/ה
+  // והמודעה ציינה, ודרישות החובה שהיא לא ציינה. ריק במודעה הוא "לא צוין", לא "אין".
+  features_matched?: unknown;
+  features_unverified?: unknown;
+  condition?: unknown;
 };
 
 /**
@@ -378,17 +383,19 @@ export function shouldAttachBoardListings(input: {
 }
 
 /**
- * דרישות החובה של הלקוח/ה שמודעת לוח אינה יכולה לאמת. הלוחות כן מוצגים, והסוכן/ת
- * מתבקש/ת לבדוק אותן במודעה. names בעברית (ממ״ד, מעלית). ריק - אין שדה.
+ * דרישות החובה של הלקוח/ה שלפחות אחת מהמודעות המוצגות לא ציינה. הלוחות כן
+ * מוצגים, והסוכן/ת מתבקש/ת לבדוק אותן במודעה. names בעברית (ממ״ד, מעלית).
+ * ריק - אין שדה: כל המוצגות ציינו את הדרישות, או שאין דרישות.
  */
 export function boardVerifyFields(names: readonly string[]): Record<string, unknown> {
   const list = names.map((n) => String(n || "").trim()).filter(Boolean);
   if (!list.length) return {};
-  const say = `בהתאמות יד 2 ומדלן יש לוודא במודעה את הדרישות: ${list.join(", ")}.`;
+  const say = `בחלק מהמודעות ביד 2 ובמדלן לא צוין: ${list.join(", ")}. יש לוודא במודעה.`;
   return {
     board_verify_say: say,
-    board_verify_note: "מודעות הלוחות לא נבדקו מול הדרישות האלה, כי במודעה אין נתון עליהן. " +
-      "כתבי את board_verify_say כמו שהוא, פעם אחת, אחרי רשימת הלוחות. אל תאמרי שהן מתאימות לדרישות.",
+    board_verify_note: "מודעה שציינה דרישה מדורגת גבוה יותר (features_matched). מודעה שלא ציינה אינה נפסלת, " +
+      "כי בלוח ריק הוא \"לא צוין\" ולא \"אין\". כתבי את board_verify_say כמו שהוא, פעם אחת, אחרי רשימת " +
+      "הלוחות. אל תאמרי על מודעה שהיא מתאימה לדרישה שמופיעה אצלה ב-features_unverified.",
   };
 }
 
@@ -513,6 +520,8 @@ export function boardLine(row: BoardListingRow): string | null {
   const noFee = row.no_broker === "post" || row.no_broker === "group" ? "ללא תיווך" : null;
   const size = finite(row.size_sqm);
   const hood = String(row.neighborhood || "").trim();
+  const stated = texts(row.features_matched);
+  const unverified = texts(row.features_unverified);
   return [
     label,
     kind || null,
@@ -523,6 +532,8 @@ export function boardLine(row: BoardListingRow): string | null {
     hood || null,
     city || null,
     noFee,
+    stated.length ? `צוין במודעה: ${stated.join(", ")}` : null,
+    unverified.length ? `לוודא במודעה: ${unverified.join(", ")}` : null,
   ].filter(Boolean).join(" - ");
 }
 
@@ -657,6 +668,12 @@ export function presentBoardListings(
     if (score !== null) item.score = score;
     const was = finite(row.price_was);
     if (was !== null && was > 0) item.price_was = was;
+    const stated = texts(row.features_matched);
+    if (stated.length) item.features_matched = stated;
+    const unverified = texts(row.features_unverified);
+    if (unverified.length) item.features_unverified = unverified;
+    const condition = String(row.condition || "").trim();
+    if (condition) item.condition = condition;
     if (!opts.buttons) item.url = url;
     return item;
   });
@@ -678,7 +695,9 @@ export function presentBoardListings(
     "אין טלפון ואין שם ואין כתובת רחוב. אין לפנות לבעלים, ואין חיוב. " +
       (opts.ranked
         ? "neighborhood הוא שם השכונה שכתוב במודעה. בשורה בלי neighborhood אל תאמרי שהמודעה בשכונה שנשאלה. " +
-          "score הוא אותו ציון התאמה של הנכסים, לפי מה שמופיע במודעה בלי מאפיינים. " +
+          "score הוא אותו ציון התאמה של הנכסים. features_matched: מה שהלקוח/ה ביקש/ה והמודעה ציינה, " +
+          "וזה כבר בציון. features_unverified: דרישת חובה שהמודעה לא ציינה. זה לא אומר שאין אותה בנכס, " +
+          "ולכן אל תאמרי שחסר, אמרי שיש לוודא. condition הוא מצב הנכס כפי שכתוב במודעה. " +
           "price_was הוא המחיר לפני ירידה ב-30 הימים האחרונים. הסדר כבר מדורג: אל תמייני מחדש."
         : "אין שכונה במודעות. אם נשאלה שכונה, אל תאמרי שהמודעה בה."),
   ];

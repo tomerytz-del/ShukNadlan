@@ -179,8 +179,8 @@ check("חיפוש בלי מאפיין מצרף", shouldAttachBoardListings({ fea
 check("דרישת חובה של לקוח/ה אינה חוסמת את הלוחות",
   shouldAttachBoardListings({ features: [] }) === true && shouldAttachBoardListings({ features: ["mamad"] }) === false);
 const verify = boardVerifyFields(["ממ״ד", "מעלית"]);
-check("הערת וידוא במודעה", String(verify.board_verify_say) === "בהתאמות יד 2 ומדלן יש לוודא במודעה את הדרישות: ממ״ד, מעלית." &&
-  String(verify.board_verify_note).includes("אל תאמרי שהן מתאימות"));
+check("הערת וידוא במודעה", String(verify.board_verify_say) === "בחלק מהמודעות ביד 2 ובמדלן לא צוין: ממ״ד, מעלית. יש לוודא במודעה." &&
+  String(verify.board_verify_note).includes("features_unverified"));
 check("בלי דרישות אין הערה", Object.keys(boardVerifyFields([])).length === 0);
 const noneFields = boardStatusFields(boardSearchStatus({ filtered: 0, cityStock: 12 }));
 check("אפס בעיר עם מלאי הוא none והשורה המדויקת",
@@ -271,6 +271,10 @@ check("שכירות לא נראית כמחיר קנייה",
   String(mailed?.listings[0].line || "").includes("לחודש") && String(mailed?.listings[0].line || "").includes("להשכרה"));
 check("כתובת לא תקינה לא מוצגת",
   presentBoardListings([row(1, { url: "notaurl" })], 1, { buttons: true }) === null);
+const featLine = boardLine(row(2, { features_matched: ["ממ״ד", "מעלית"], features_unverified: ["מרפסת"] })) || "";
+check("מה שהמודעה ציינה ומה שיש לוודא נאמרים בשורה, ומודעה בלי מאפיינים נשארת כמו שהיא",
+  featLine.includes("צוין במודעה: ממ״ד, מעלית") && featLine.includes("לוודא במודעה: מרפסת") &&
+  boardLine(row(2))?.includes("צוין במודעה") === false && boardLine(row(2))?.includes("לוודא") === false);
 check("השורה בלי כתובת אתר", boardLine(row(2))?.includes("http") === false && boardLine(row(2))?.startsWith("יד2") === true);
 check("תוויות", boardButtonLabel("yad2") === "פתיחה ביד2" && boardButtonLabel("madlan") === "פתיחה במדלן" && safeListingUrl("http://x") === null);
 check("ללא תיווך מופיע בשורת פייסבוק",
@@ -335,7 +339,10 @@ const rankedFn = agent.slice(agent.indexOf("async function clientBoardRanked"), 
 check("התאמה עם מאפיין חובה מצרפת לוחות, עם הערת וידוא",
   clientFn.includes("clientBoardRanked(ctx") &&
   !rankedFn.includes("shouldAttachBoardListings({ required, waived: waive })") &&
-  rankedFn.includes("boardVerifyFields(featureNames(required))"));
+  rankedFn.includes("boardVerifyFields(featureNames(verify))") &&
+  // מה שהמסד אמר שלא צוין, ורק כשהדירוג רץ; אחרת כל הדרישות.
+  rankedFn.includes("seen.unverified = r.features_ignored.map(String)") &&
+  rankedFn.includes("features_matched: featureNames(row.features_matched)"));
 check("ההתאמות ללקוח/ה מדורגות במסד, עם הוויתור של הסוכן/ת",
   rankedFn.includes('"agent_client_board_matches_for_agent"') && rankedFn.includes("p_waive_features: waive") &&
   rankedFn.includes("p_agent_id: ctx.agent.id"));

@@ -1483,11 +1483,13 @@ const TOOLS: Anthropic.Tool[] = [
       "אין בהן טלפון ואין לפנות לבעלים. board_status none: " +
       "כותבים את board_say בתוך התשובה. skipped_feature (מאפיין חובה): כותבים את " +
       "board_say ולא אומרים שאין מודעות. unavailable: לא מזכירים את הלוחות. " +
-      "מאפיין חובה של הלקוח/ה אינו חוסם את הלוחות: board_verify_say, פעם אחת. " +
+      "מאפיין חובה של הלקוח/ה אינו חוסם את הלוחות: מודעה שציינה אותו מדורגת גבוה יותר " +
+      "(features_matched), ומה שלא צוין נאמר ב-board_verify_say, פעם אחת. " +
       "מאפייני החובה של הלקוח/ה " +
       "(ממ״ד, מעלית, חניה...) הם סינון קשיח על הנכסים: נכס בלי אחד מהם לא חוזר. " +
       "אם אין התאמות מלאות, חוזר without_required - כמה נכסים יש בלי כל מאפיין - " +
-      "כדי לשאול את הסוכן/ת. board_listings נבדקים בכל זאת, בלי המאפיין, עם board_verify_say. " +
+      "כדי לשאול את הסוכן/ת. board_listings נבדקים בכל זאת: מה שהמודעה ציינה נכנס לדירוג, " +
+      "ומה שלא צוין נאמר ב-board_verify_say. " +
       "בראש התשובה needs: סיכום הדרישות השמורות, כולל שם השכונה.",
     input_schema: {
       type: "object",
@@ -4119,9 +4121,14 @@ async function clientBoardRanked(
 ): Promise<Record<string, unknown>> {
   // דרישת חובה אינה חוסמת את הלוחות: הן נבדקות לפי עיר, סוג, חדרים ומחיר,
   // והסוכן/ת מתבקש/ת לוודא את הדרישות במודעה (board_verify_say).
-  const res = await clientBoardRankedCore(ctx, client, clientId, required, waive);
+  // seen.unverified: מה שהמסד אמר שהמודעות המוצגות לא ציינו (20271215090000).
+  // null כשהדירוג לא רץ (גיבוי, כשל): אז כל הדרישות לא נבדקו.
+  const seen: { unverified: string[] | null } = { unverified: null };
+  const res = await clientBoardRankedCore(ctx, client, clientId, required, waive, seen);
+  // פוסטים בפייסבוק אינם נושאים מאפיינים, ולכן לצדם כל הדרישות עדיין לוודא.
+  const verify = seen.unverified && !Array.isArray(res.demand_posts) ? seen.unverified : required;
   return res.board_status === "matches" || Array.isArray(res.demand_posts)
-    ? { ...res, ...boardVerifyFields(featureNames(required)) }
+    ? { ...res, ...boardVerifyFields(featureNames(verify)) }
     : res;
 }
 
@@ -4131,6 +4138,7 @@ async function clientBoardRankedCore(
   clientId: string,
   required: string[],
   waive: string[],
+  seen: { unverified: string[] | null },
 ): Promise<Record<string, unknown>> {
   const legacy = async () =>
     boardSection(ctx, await clientBoardScope(ctx, client), "client_matches", {
@@ -4177,7 +4185,17 @@ async function clientBoardRankedCore(
     const demandAll = demandItems((demandCall as { data?: unknown }).data);
     const demandTotal = Number(((demandCall as { data?: { total?: unknown } | null }).data || {}).total);
 
-    const boardRowsAll = r.status === "ok" ? rankedBoardRows(r, client.deal_type) : [];
+    // הקודים של המסד -> שמות בעברית, כאן ולא ב-board-listings.ts (שם אין מילון).
+    const boardRowsAll = r.status === "ok"
+      ? rankedBoardRows(r, client.deal_type).map((row) => ({
+        ...row,
+        features_matched: featureNames(row.features_matched),
+        features_unverified: featureNames(row.features_unverified),
+      }))
+      : [];
+    if (r.status === "ok" && Array.isArray(r.features_ignored) && boardRowsAll.length) {
+      seen.unverified = r.features_ignored.map(String);
+    }
     if (!boardRowsAll.length && !demandAll.length) {
       if (r.status === "none") return boardStatusFields("none");
       return boardStatusFields("unavailable");
@@ -11173,7 +11191,7 @@ const SYSTEM_STATIC: string = (() => {
       "skipped_feature: כתבי את board_say, ואל תאמרי שאין מודעות בלוחות. " +
       "unavailable: אל תזכירי את יד 2 ואת מדלן. " +
       "מאפיין חובה או without_required: נכסים בלי המאפיין לא מוצגים עד אישור, אבל board_listings כן, " +
-      "עם board_verify_say (יש לוודא את הדרישה במודעה).",
+      "עם board_verify_say (מה שהמודעה לא ציינה, ויש לוודא בה).",
     "- **דרישה מפורשת היא חובה.** \"עם ממ״ד\", \"חייב מעלית\", \"עם חניה\" = features ב-search_properties " +
       "(mamad, elevator, parking...), ולעולם לא נכס בלי המאפיין כאילו הוא מתאים. אם חזר without_required - " +
       "אין נכס עם הכול: אמור/אמרי זאת ושאל/י אם להציג גם בלי המאפיין, לפי by_feature. בלי אישור לא מציגים.",
