@@ -15571,6 +15571,7 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
   }
 
   const payload = {
+    ...npNoFeePayload(),
     title: document.getElementById('npTitle').value,
     category: currentCategory,
     property_type: document.getElementById('npType').value,
@@ -15610,7 +15611,7 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
       ? Number(document.getElementById('npYad2Id').value.trim()) : null,
     agent2_name: document.getElementById('npAgent2Name').value.trim() || null,
     agent2_phone: document.getElementById('npAgent2Phone').value.trim() || null,
-    condition: currentCategory === 'commercial' ? null : (document.getElementById('npCondition').value || null),
+    condition: currentCategory === 'commercial' ? null : (npConditionChoice().condition || null),
     project_status: document.getElementById('npProjectStatus').value || null,
     move_in_date: document.getElementById('npMoveInDate').value || null,
     move_in_soon: document.getElementById('npMoveInSoon').checked,
@@ -20047,6 +20048,31 @@ let editingPropertyApproxPin = null;
 /* הצלע הארוכה המרבית של חלקה שמרכזה עוד נשמר כמיקום משוער. מעליה (חלקה
    חקלאית של קילומטרים) המרכז כבר אינו אומר דבר - ואז בלי פין, כמו קודם. */
 const PARCEL_APPROX_MAX_SPAN_M = 2000;
+/* "חדש מקבלן - ללא עמלת תיווך" (20271221090000). בטופס זו אפשרות נוספת ב"מצב הנכס", ובמסד אותו
+   condition = new_from_contractor ועוד הדגל properties.no_broker_fee: ערך שני של condition היה נופל מכל
+   מקום שבודק "חדש מקבלן" (פרויקטים חדשים, החיפוש, הבוטים). דף הנכס מוריד את שורת דמי התיווך לפי הדגל.
+   העמודה נוספת במיגרציה שעולה אחרי האתר, ולכן היא לא ברשימת העמודות של "הנכסים שלי": נקראת כאן
+   בנפרד, ונכתבת רק כשיש מה לכתוב (האפשרות נבחרה) או כשידוע שהעמודה קיימת (הקריאה הצליחה). */
+const NO_FEE_CONDITION = 'new_from_contractor_no_fee';
+let npNoFeeKnownFor = null;
+function npConditionChoice(){
+  const v = document.getElementById('npCondition').value;
+  return v === NO_FEE_CONDITION ? { condition:'new_from_contractor', noFee:true } : { condition:v, noFee:false };
+}
+function npNoFeePayload(){
+  const noFee = currentCategory !== 'commercial' && npConditionChoice().noFee;
+  return (noFee || (editingPropertyId && npNoFeeKnownFor === editingPropertyId)) ? { no_broker_fee: noFee } : {};
+}
+async function loadNoBrokerFee(p){
+  npNoFeeKnownFor = null;
+  if (!p || !p.id) return;
+  const { data, error } = await sb.from('properties').select('no_broker_fee').eq('id', p.id).maybeSingle();
+  if (error || !data || editingPropertyId !== p.id) return;
+  npNoFeeKnownFor = p.id;
+  const sel = document.getElementById('npCondition');
+  // רק אם המשתמש/ת לא שינה/שינתה בינתיים את הבחירה
+  if (data.no_broker_fee && sel.value === 'new_from_contractor') sel.value = NO_FEE_CONDITION;
+}
 function openEditProperty(p){
   editingPropertyId = p.id;
   // בלוק הסטטוס ראשון בטופס — זו הפעולה שמחפשים כשנכנסים ל"עריכה" בלי
@@ -20115,6 +20141,7 @@ function openEditProperty(p){
   document.getElementById('npOwnerName').value = owner?.owner_name || '';
   document.getElementById('npOwnerPhone').value = owner?.owner_phone || '';
   document.getElementById('npCondition').value = p.condition || '';
+  loadNoBrokerFee(p);
   document.getElementById('npProjectStatus').value = p.project_status || '';
   document.getElementById('npMoveInDate').value = p.move_in_date || '';
   document.getElementById('npMoveInSoon').checked = !!p.move_in_soon;

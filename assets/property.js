@@ -3873,8 +3873,10 @@ function updateCashNeeded(price, equity){
   if (!window.PurchaseCosts || !(price > 0) || notHome || priceUnitOf(currentProperty) === 'sqm'){ box.hidden = true; return; }
   box.hidden = false;
   // נכס ביריד הבתים הפתוחים נמכר בלי עמלת תיווך (assets/open-house.js)
-  // וכך גם "חדש מקבלן": יד ראשונה נמכרת בלי דמי תיווך לקונה, ולכן השורה יורדת לגמרי (תומר, 2.12.2026)
-  const fromBuilder = currentProperty.condition === 'new_from_contractor';
+  // וכך גם "חדש מקבלן - ללא עמלת תיווך" (properties.no_broker_fee, נבחר בטופס הנכס): שיווק ישיר מהקבלן
+  // נמכר בלי דמי תיווך לקונה, והשורה יורדת לגמרי. "חדש מקבלן" רגיל נשאר עם דמי תיווך: יועץ/ת שאינו/ה
+  // המשווק/ת של הקבלן גובה אותם (תומר, 2.12.2026). בלי העמודה (האתר עלה לפני המיגרציה) השורה מוצגת
+  const fromBuilder = currentProperty.no_broker_fee === true;
   const noFee = fromBuilder || !!(window.OpenHouse && OpenHouse.live(currentProperty));
   const c = PurchaseCosts.breakdown({ price, equity, buyer: cashBuyer, noBrokerFee: noFee });
   document.getElementById('calcCashTotal').textContent = nis(c.total);
@@ -3886,7 +3888,7 @@ function updateCashNeeded(price, equity){
   document.getElementById('cashBankRow').hidden = !c.bank;
   document.getElementById('cashBank').textContent = nis(c.bank) + ' ₪';
   document.getElementById('calcCashFine').textContent =
-    `מס רכישה לפי מדרגות ${PurchaseCosts.TAX_AS_OF} ל${cashBuyer === 'single' ? 'דירה יחידה' : 'דירה נוספת'}; ${fromBuilder ? 'שכר טרחת עו״ד לפי שיעור מקובל, ובפועל לפי ההסכם. נכס חדש מקבלן נמכר ללא דמי תיווך.' : 'עו״ד ותיווך לפי שיעורים מקובלים, ובפועל לפי ההסכם.'} הערכה בלבד, לא ייעוץ מס.`;
+    `מס רכישה לפי מדרגות ${PurchaseCosts.TAX_AS_OF} ל${cashBuyer === 'single' ? 'דירה יחידה' : 'דירה נוספת'}; ${fromBuilder ? 'שכר טרחת עו״ד לפי שיעור מקובל, ובפועל לפי ההסכם. הנכס נמכר ישירות מהקבלן, ללא דמי תיווך.' : 'עו״ד ותיווך לפי שיעורים מקובלים, ובפועל לפי ההסכם.'} הערכה בלבד, לא ייעוץ מס.`;
 }
 document.querySelectorAll('.calc-buyer button[data-buyer]').forEach(b => {
   b.addEventListener('click', ()=>{
