@@ -9,6 +9,7 @@
 // ============================================================================
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { csmAgentCard, processCsmCall } from "./csm-call.ts";
+import { background } from "./background.ts";
 import { CSM_ANALYSIS_MODEL, forcedToolCall } from "./csm-model.ts";
 import { type CallReview, cleanCallReview, csmReviewSystem, REVIEW_TOOL, reviewInsightRows } from "./csm-review-format.ts";
 
@@ -20,6 +21,15 @@ export type ReviewResult = { ok: true; review: CallReview } | { ok: false; error
 async function failReview(service: SupabaseClient, callId: string, error: string): Promise<ReviewResult> {
   await service.from("csm_calls").update({ review_error: error }).eq("id", callId);
   return { ok: false, error };
+}
+
+/** ניתוח חוזר ברקע - מהאזור (csm-workspace, review_call) ומגבריאלה (csm_call_review). */
+export async function startCallReview(service: SupabaseClient, callId: string): Promise<{ ok: true } | { error: "not_found" | "no_transcript" }> {
+  const { data: call } = await service.from("csm_calls").select("id, transcript").eq("id", callId).maybeSingle();
+  if (!call) return { error: "not_found" };
+  if (!call.transcript) return { error: "no_transcript" };
+  await background(reviewCsmCall(service, callId).catch((err) => console.error("csm review threw", err)));
+  return { ok: true };
 }
 
 /** ניתוח המנטור לשיחה. card: כרטיס הסוכן/ת אם כבר נקרא (processCsmCall), אחרת נקרא כאן. */

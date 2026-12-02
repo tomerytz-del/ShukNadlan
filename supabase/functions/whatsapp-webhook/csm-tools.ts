@@ -618,8 +618,8 @@ const OUTREACH_DAILY_CAP = 40;
 export type CsmExtras = {
   dial?: (target: { agent_id?: string; prospect_id?: string; phone?: string; name?: string }) =>
     Promise<{ success?: boolean; error?: string; prospect_id?: string | null }>;
-  review?: (callId: string) => void;
-  insights?: (reportId: string, days: number) => void;
+  review?: (callId: string) => Promise<{ ok: true } | { error: string }>;
+  insights?: (days: unknown) => Promise<{ report_id: string; already?: boolean; days: number } | { error: string }>;
 };
 
 const DIAL_ERRORS: Record<string, string> = {
@@ -636,10 +636,13 @@ const DIAL_ERRORS: Record<string, string> = {
   rate_limited: "רק עכשיו יצאה שיחה. אפשר לנסות שוב בעוד כמה שניות.",
   not_configured: "החיוג לא מוגדר כרגע בשרת.",
   twilio_failed: "השיחה לא יצאה. אפשר לנסות שוב בעוד דקה.",
+  not_allowed: "החיוג זמין לצוות ההטמעה בלבד.",
 };
+// הנוסח של CSM_PROSPECT_STATUS / CSM_PROSPECT_ERR ב-crm-csm.js: אותו ליד נראה אותו דבר בשני הערוצים
 const PROSPECT_ERRORS: Record<string, string> = {
-  invalid_name: "צריך שם או טלפון.", invalid_phone: "הטלפון לא תקין.", invalid_email: "המייל לא תקין.",
-  invalid_status: "סטטוס לא מוכר.", not_found: "הליד לא נמצא.", phone_taken: "יש כבר ליד עם הטלפון הזה.",
+  invalid_name: "צריך שם או טלפון.", invalid_phone: "מספר הטלפון אינו תקין. אפשר נייד, קו קבוע או 07x ישראלי.",
+  invalid_email: "כתובת המייל אינה תקינה.",
+  invalid_status: "שלב לא תקין.", not_found: "הליד לא נמצא.", phone_taken: "יש כבר ליד עם הטלפון הזה.",
   phone_is_agent: "הטלפון רשום לסוכן/ת במערכת - הוא/היא כבר לא ליד.", phone_is_staff: "זה נייד של צוות ההטמעה.",
   too_long: "אחד השדות ארוך מדי.",
 };
@@ -648,7 +651,24 @@ const AGENT_UPDATE_ERRORS: Record<string, string> = {
   invalid_email: "המייל לא תקין.", phone_taken: "הנייד הזה כבר רשום לסוכן/ת אחר/ת.",
   phone_is_staff: "זה נייד של צוות ההטמעה, והוא לא יכול להיות גם בכרטיס סוכן/ת.",
 };
-const PROSPECT_STATUS: Record<string, string> = { new: "חדש", contacted: "פנינו", meeting: "נקבעה פגישה", joined: "הצטרף/ה", dropped: "ירד/ה" };
+const PROSPECT_STATUS: Record<string, string> = { new: "חדש", contacted: "נוצר קשר", meeting: "נקבעה פגישה", joined: "הצטרף/ה", dropped: "לא רלוונטי" };
+const NOTE_ERRORS: Record<string, string> = {
+  invalid_note: "מה לרשום? (עד 2,000 תווים)", agent_not_found: "הסוכן/ת לא נמצא/ה.", call_not_found: "השיחה לא נמצאה.",
+  not_allowed: "הכלי פתוח לצוות ההטמעה בלבד.",
+};
+const NOT_FOUND_AGENT = "agent_id לא נמצא. קודם csm_find_agent.";
+
+/* סוכן/ת שהצוות עובד/ת מולו/ה - אותו סינון של csm_agents_overview (פעיל/ה, לא סגור/ה, לא מנהל/ת
+   פלטפורמה), בשאילתה אחת במקום כל הסקירה. לכלים שצריכים רק לוודא מזהה. */
+async function teamAgent(supabase: SupabaseClient, id: unknown): Promise<Row | null> {
+  const s = String(id ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(s)) return null;
+  const { data } = await supabase.from("agency_members").select("id, display_name, phone, email")
+    .eq("id", s).eq("active", true).is("closed_at", null).eq("is_platform_admin", false).maybeSingle();
+  return (data as Row | null) ?? null;
+}
+// ההפך של waDigits: 972... ← 0...
+const localDigits = (e164: unknown) => (e164 ? "0" + String(e164).replace(/^972/, "") : null);
 
 export async function runCsmTool(
   supabase: SupabaseClient, staff: { id: string; display_name?: string | null }, name: string, input: Record<string, unknown>,
@@ -662,47 +682,39 @@ export async function runCsmTool(
   if (name === "csm_call_agent") {
     if (!extras.dial) return { ok: false, error: "החיוג לא זמין כרגע." };
     const t: { agent_id?: string; prospect_id?: string; phone?: string; name?: string } = {};
-    if (input.agent_id) {
-      const rows = await overviewRows(supabase);
-      const target = rows.find((r) => r.agent_id === String(input.agent_id));
-      if (!target) return { ok: false, error: "agent_id לא נמצא. קודם csm_find_agent." };
-      t.agent_id = String(target.agent_id);
-    } else if (input.prospect_id) t.prospect_id = String(input.prospect_id);
+    // הסוכן/ת והליד נבדקים ב-twilio-voice (פעיל/ה, עם טלפון) - agent_not_found חוזר משם
+    if (input.agent_id) t.agent_id = String(input.agent_id);
+    else if (input.prospect_id) t.prospect_id = String(input.prospect_id);
     else if (input.phone) { t.phone = String(input.phone); if (input.name) t.name = String(input.name).slice(0, 120); }
     else return { ok: false, error: "למי להתקשר? צריך סוכן/ת, ליד או מספר." };
     const r = await extras.dial(t);
     if (r?.error || !r?.success) return { ok: false, error: DIAL_ERRORS[String(r?.error)] || "השיחה לא יצאה. אפשר לנסות שוב." };
     return { ok: true, note: "מצלצלים אלייך עכשיו מהמספר הווירטואלי. אחרי שתעני - חיבור, והצד השני שומע שהשיחה מוקלטת. ההקלטה והסיכום יגיעו אלייך.",
-      new_prospect: !t.agent_id && !t.prospect_id ? (r.prospect_id ?? null) : null };
+      new_prospect: t.phone ? (r.prospect_id ?? null) : null };
   }
 
   if (name === "csm_call_review") {
-    const { data: call } = await supabase.from("csm_calls").select("*").eq("id", String(input.call_id ?? "")).maybeSingle();
+    const { data: call } = await supabase.from("csm_calls").select("id, title, created_at, review")
+      .eq("id", String(input.call_id ?? "")).maybeSingle();
     if (!call) return { ok: false, error: "השיחה לא נמצאה." };
     if (input.rerun || !call.review) {
-      if (!call.transcript) return { ok: false, error: "אין תמלול לשיחה הזו, ולכן אין מה לנתח." };
       if (!extras.review) return { ok: false, error: "המנטור לא זמין כרגע." };
-      extras.review(String(call.id));
+      const r = await extras.review(String(call.id));
+      if ("error" in r) return { ok: false, error: r.error === "no_transcript" ? "אין תמלול לשיחה הזו, ולכן אין מה לנתח." : "השיחה לא נמצאה." };
       return { ok: true, started: true, note: "המנטור עובר על השיחה עכשיו (דקה-שתיים). אחר כך אפשר לשאול שוב." };
     }
     return { ok: true, call_id: call.id, title: call.title, date: String(call.created_at).slice(0, 10), review: call.review };
   }
 
   if (name === "csm_insights") {
-    const days = Math.min(365, Math.max(7, Math.round(num(input.days) || 90)));
     if (input.run) {
       if (!extras.insights) return { ok: false, error: "הניתוח הכולל לא זמין כרגע." };
-      const recent = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-      const { data: running } = await supabase.from("csm_insight_reports").select("id")
-        .eq("status", "processing").gte("created_at", recent).limit(1).maybeSingle();
-      if (running) return { ok: true, started: false, note: "ניתוח כולל כבר רץ. אפשר לשאול שוב בעוד דקה-שתיים." };
-      const { data: ov } = await supabase.rpc("csm_insights_overview", { p_days: days });
-      if (num((ov as Row | null)?.calls_reviewed) < 3) return { ok: false, error: "צריך לפחות 3 שיחות שהמנטור עבר עליהן כדי להריץ ניתוח כולל." };
-      const { data: row, error } = await supabase.from("csm_insight_reports").insert({ staff_id: staff.id, days }).select("id").single();
-      if (error || !row) return { ok: false, error: "לא הצלחתי להתחיל את הניתוח." };
-      extras.insights(String(row.id), days);
-      return { ok: true, started: true, note: "הניתוח הכולל רץ עכשיו (כמה דקות). אחר כך: \"מה יצא בניתוח הכולל?\"" };
+      const r = await extras.insights(input.days);
+      if ("error" in r) return { ok: false, error: "לא הצלחתי להתחיל את הניתוח." };
+      return { ok: true, started: !r.already, note: r.already ? "ניתוח כולל כבר רץ. אפשר לשאול שוב בעוד דקה-שתיים."
+        : "הניתוח הכולל רץ עכשיו (כמה דקות; צריך לפחות 3 שיחות שהמנטור עבר עליהן). אחר כך: \"מה יצא בניתוח הכולל?\"" };
     }
+    const days = Math.min(365, Math.max(7, Math.round(num(input.days) || 90)));
     const [{ data: ov, error }, { data: rep }] = await Promise.all([
       supabase.rpc("csm_insights_overview", { p_days: days }),
       supabase.from("csm_insight_reports").select("status, error, calls_count, report, created_at, days")
@@ -713,47 +725,45 @@ export async function runCsmTool(
   }
 
   if (name === "csm_agent_notes") {
-    const rows = await overviewRows(supabase);
-    const target = rows.find((r) => r.agent_id === String(input.agent_id));
-    if (!target) return { ok: false, error: "agent_id לא נמצא. קודם csm_find_agent." };
+    const target = await teamAgent(supabase, input.agent_id);
+    if (!target) return { ok: false, error: NOT_FOUND_AGENT };
     if (input.add) {
-      const body = String(input.add).trim().slice(0, 2000);
-      if (!body) return { ok: false, error: "מה לרשום?" };
-      const { error } = await supabase.from("csm_agent_notes")
-        .insert({ agent_id: target.agent_id, body, author_name: staff.display_name || "צוות ההטמעה" });
+      const { data, error } = await supabase.rpc("_csm_agent_note_add_as",
+        { p_staff_id: staff.id, p_agent_id: target.id, p_body: String(input.add) });
       if (error) return { ok: false, error: error.message };
+      const r = (data ?? {}) as Row;
+      if (r.error) return { ok: false, error: NOTE_ERRORS[String(r.error)] || "ההערה לא נשמרה." };
       return { ok: true, saved: true, name: target.display_name };
     }
     const { data, error } = await supabase.from("csm_agent_notes").select("body, author_name, created_at")
-      .eq("agent_id", target.agent_id).order("created_at", { ascending: false }).limit(10);
+      .eq("agent_id", target.id).order("created_at", { ascending: false }).limit(10);
     if (error) return { ok: false, error: error.message };
     return { ok: true, name: target.display_name,
       notes: ((data as Row[] | null) ?? []).map((n) => ({ date: String(n.created_at).slice(0, 10), by: n.author_name, text: n.body })) };
   }
 
   if (name === "csm_call_followup") {
-    const callId = String(input.call_id ?? "");
-    const { data: call } = await supabase.from("csm_calls").select("id").eq("id", callId).maybeSingle();
-    if (!call) return { ok: false, error: "השיחה לא נמצאה." };
-    const out: Row = { ok: true };
-    if (input.note) {
-      const body = String(input.note).trim().slice(0, 2000);
-      const { error } = await supabase.from("csm_call_notes")
-        .insert({ call_id: callId, body, author_name: staff.display_name || "צוות ההטמעה" });
-      if (error) return { ok: false, error: error.message };
-      out.note_saved = true;
-    }
-    if (input.retry) {
-      const mode = String(input.retry);
-      const at = mode === "at" ? ilLocalToIso(input.date, input.time) : null;
-      if (mode === "at" && !at) return { ok: false, error: "צריך תאריך ושעה לתזכורת." };
-      const { data, error } = await supabase.rpc("csm_call_retry_set", { p_call: callId, p_mode: mode, p_at: at });
-      if (error) return { ok: false, error: error.message };
-      const r = (data ?? {}) as Row;
-      if (r.error) return { ok: false, error: r.error === "invalid_time" ? "השעה כבר עברה." : "התזכורת לא נשמרה." };
-      out.retry_at = r.retry_at ? ilWhen(r.retry_at) : null;
-    }
     if (!input.note && !input.retry) return { ok: false, error: "מה לעשות בשיחה - הערה או תזכורת לחזור?" };
+    const callId = String(input.call_id ?? "");
+    const mode = input.retry ? String(input.retry) : null;
+    const at = mode === "at" ? ilLocalToIso(input.date, input.time) : null;
+    if (mode === "at" && !at) return { ok: false, error: "צריך תאריך ושעה לתזכורת." };
+    // שתי הפונקציות בודקות שהשיחה קיימת (call_not_found), ואינן תלויות זו בזו
+    const [noteRes, retryRes] = await Promise.all([
+      input.note ? supabase.rpc("_csm_call_note_add_as", { p_staff_id: staff.id, p_call_id: callId, p_body: String(input.note) }) : null,
+      mode ? supabase.rpc("csm_call_retry_set", { p_call: callId, p_mode: mode, p_at: at }) : null,
+    ]);
+    const out: Row = { ok: true };
+    for (const [res, kind] of [[noteRes, "note"], [retryRes, "retry"]] as const) {
+      if (!res) continue;
+      if (res.error) return { ok: false, error: res.error.message };
+      const r = (res.data ?? {}) as Row;
+      if (r.error === "call_not_found") return { ok: false, error: "השיחה לא נמצאה." };
+      if (r.error) return { ok: false, error: kind === "note" ? (NOTE_ERRORS[String(r.error)] || "ההערה לא נשמרה.")
+        : r.error === "invalid_time" ? "השעה כבר עברה." : "התזכורת לא נשמרה." };
+      if (kind === "note") out.note_saved = true;
+      else out.retry_at = r.retry_at ? ilWhen(r.retry_at) : null;
+    }
     return out;
   }
 
@@ -765,7 +775,7 @@ export async function runCsmTool(
         const { data: row } = await supabase.from("csm_prospects").select("name, phone_e164, email, office, notes, status")
           .eq("id", String(input.id)).maybeSingle();
         if (!row) return { ok: false, error: PROSPECT_ERRORS.not_found };
-        cur = { ...row, phone: row.phone_e164 ? "0" + String(row.phone_e164).replace(/^972/, "") : null };
+        cur = { ...row, phone: localDigits(row.phone_e164) };
       }
       const f = (k: string) => (input[k] === undefined ? (cur[k] ?? null) : input[k]);
       const { data, error } = await supabase.rpc("csm_prospect_save", {
@@ -784,18 +794,16 @@ export async function runCsmTool(
     const { data, error } = await q;
     if (error) return { ok: false, error: error.message };
     return { ok: true, prospects: ((data as Row[] | null) ?? []).map((p) => ({
-      prospect_id: p.id, name: p.name, phone: p.phone_e164 ? "0" + String(p.phone_e164).replace(/^972/, "") : null,
+      prospect_id: p.id, name: p.name, phone: localDigits(p.phone_e164),
       email: p.email, office: p.office, notes: p.notes, status: PROSPECT_STATUS[String(p.status)] || p.status,
       updated: String(p.updated_at).slice(0, 10) })) };
   }
 
   if (name === "csm_update_agent") {
-    // כמו כל כלי שכותב: רק מי שברשימה של הצוות (לא מנהלי פלטפורמה, לא מזהה שהמודל המציא)
-    const rows = await overviewRows(supabase);
-    if (!rows.some((r) => r.agent_id === String(input.agent_id ?? ""))) return { ok: false, error: "agent_id לא נמצא. קודם csm_find_agent." };
-    const { data: m } = await supabase.from("agency_members").select("id, display_name, phone, email")
-      .eq("id", String(input.agent_id)).maybeSingle();
-    if (!m) return { ok: false, error: "agent_id לא נמצא. קודם csm_find_agent." };
+    // כמו כל כלי שכותב: רק סוכן/ת שהצוות עובד/ת מולו/ה (לא מנהל/ת פלטפורמה, לא מזהה שהמודל המציא).
+    // הפונקציה דורסת את שלושת השדות, ולכן מה שלא נאמר עובר מהשורה הקיימת.
+    const m = await teamAgent(supabase, input.agent_id);
+    if (!m) return { ok: false, error: NOT_FOUND_AGENT };
     const pick = (k: string, cur: unknown) => (input[k] === undefined ? cur : input[k]);
     const { data, error } = await supabase.rpc("csm_agent_update", {
       p_agent_id: m.id, p_name: pick("name", m.display_name), p_phone: pick("phone", m.phone), p_email: pick("email", m.email),

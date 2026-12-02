@@ -22,8 +22,8 @@ import { formatForWhatsapp, notifyTemplateConfigured, sendNotifyTemplate, sendTe
 import { askCsmMentor } from "../_shared/coach/csm.ts";
 import { audioExtOf, processCsmCall } from "../_shared/csm-call.ts";
 import { background } from "../_shared/background.ts";
-import { reviewCsmCall } from "../_shared/csm-review.ts";
-import { runInsightsReport } from "../_shared/csm-insights.ts";
+import { reviewCsmCall, startCallReview } from "../_shared/csm-review.ts";
+import { startInsightsReport } from "../_shared/csm-insights.ts";
 import { callAnalysisText } from "../_shared/csm-call-format.ts";
 import { transcribeMedia } from "./media-intake.ts";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
@@ -168,14 +168,8 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
         return { error: "twilio_failed" };
       }
     },
-    review: (callId) => { background(reviewCsmCall(supabase, callId).catch((err) => console.error("csm review threw", err))); },
-    insights: (reportId, days) => {
-      background(runInsightsReport(supabase, reportId, days).catch(async (err) => {
-        console.error("csm insights threw", err);
-        await supabase.from("csm_insight_reports")
-          .update({ status: "failed", error: "הניתוח הכולל נכשל. אפשר לנסות שוב.", finished_at: new Date().toISOString() }).eq("id", reportId);
-      }));
-    },
+    review: (callId) => startCallReview(supabase, callId),
+    insights: (days) => startInsightsReport(supabase, staff.id, days),
   };
 
   let finalText = "";

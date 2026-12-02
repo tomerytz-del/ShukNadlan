@@ -1904,22 +1904,22 @@ async function csmClick2Call(req: Request): Promise<Response> {
   // שני קוראים: האזור (JWT של אשת הצוות, ואימות כניסה), וגבריאלה של ההטמעה בוואטסאפ
   // (service_role עם staff_id - היא כבר זוהתה לפי הנייד שלה ב-csm_staff). רק service_role,
   // לא סוד ה-cron: זה לא job מתוזמן.
-  const body = await req.json().catch(() => ({}));
   const internal = authorizeInternalCaller(req);
-  let uid: string | null = null;
-  let staffQuery;
-  if (internal.ok && internal.via === "service_role") {
-    const staffId = String(body?.staff_id || "");
-    if (!isUuid(staffId)) return corsJson({ error: "not_allowed" }, 403);
-    staffQuery = supabase.from("csm_staff").select("id, phone_e164, active, user_id").eq("id", staffId).maybeSingle();
-  } else {
+  const fromBot = internal.ok && internal.via === "service_role";
+  let staffKey: ["id" | "user_id", string];
+  if (!fromBot) {
     const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
     const { data: userData } = token ? await supabase.auth.getUser(token) : { data: null };
-    uid = userData?.user?.id ?? null;
-    if (!uid) return corsJson({ error: "unauthorized" }, 401);
+    const jwtUid = userData?.user?.id;
+    if (!jwtUid) return corsJson({ error: "unauthorized" }, 401);
     const mfa = await mfaGate(token);
     if (mfa) return corsJson({ error: mfa.error }, mfa.status);
-    staffQuery = supabase.from("csm_staff").select("id, phone_e164, active, user_id").eq("user_id", uid).maybeSingle();
+    staffKey = ["user_id", jwtUid];
+  }
+  const body = await req.json().catch(() => ({}));
+  if (fromBot) {
+    if (!isUuid(String(body?.staff_id || ""))) return corsJson({ error: "not_allowed" }, 403);
+    staffKey = ["id", String(body.staff_id)];
   }
   if (!TWILIO_SID || !TWILIO_TOKEN) return corsJson({ error: "not_configured" }, 503);
 
@@ -1927,9 +1927,10 @@ async function csmClick2Call(req: Request): Promise<Response> {
   // מספר חופשי נקלט כליד כדי שלהקלטה יהיה בית; ומספר של סוכן/ת קיים/ת משויך לסוכן/ת.
   let agentId = String(body?.agent_id || "");
   let prospectId = String(body?.prospect_id || "");
-  const { data: staff } = await staffQuery;
+  const { data: staff } = await supabase.from("csm_staff")
+    .select("id, phone_e164, active, user_id").eq(staffKey![0], staffKey![1]).maybeSingle();
   if (!staff?.active) return corsJson({ error: "not_allowed" }, 403);
-  uid = uid || (staff.user_id as string | null) || null;
+  const uid = (staff.user_id as string | null) ?? null;
 
   // השורה של אשת הצוות לא תלויה ביעד: רצה במקביל לפענוח שלו
   const linePromise = supabase.from("csm_phone_lines").select("id, twilio_number")

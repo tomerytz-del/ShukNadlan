@@ -162,3 +162,65 @@ $$;
 revoke all on function public.csm_agent_update(uuid, text, text, text) from public, anon, authenticated;
 grant execute on function public.csm_agent_update(uuid, text, text, text) to authenticated, service_role;
 
+-- הערות מגבריאלה: אותה בדיקה ואותה כתיבה של csm_agent_note_add / csm_call_note_add, אבל
+-- ב-service_role אין auth.uid(), ולכן מי שכתבה מגיעה מ-p_staff_id (אשת צוות פעילה) - המחברת
+-- ו-created_by נשמרים כמו מהאזור, ולא "הנהלת הפלטפורמה". ‏service_role בלבד.
+create or replace function public._csm_agent_note_add_as(p_staff_id uuid, p_agent_id uuid, p_body text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_body  text := btrim(coalesce(p_body, ''));
+  v_staff public.csm_staff%rowtype;
+  v_id    uuid;
+begin
+  select * into v_staff from public.csm_staff where id = p_staff_id and active;
+  if not found then
+    return jsonb_build_object('error', 'not_allowed');
+  end if;
+  if v_body = '' or char_length(v_body) > 2000 then
+    return jsonb_build_object('error', 'invalid_note');
+  end if;
+  if not exists (select 1 from public.agency_members m where m.id = p_agent_id) then
+    return jsonb_build_object('error', 'agent_not_found');
+  end if;
+  insert into public.csm_agent_notes (agent_id, body, author_name, created_by)
+  values (p_agent_id, v_body, coalesce(nullif(v_staff.display_name, ''), v_staff.email), v_staff.user_id)
+  returning id into v_id;
+  return jsonb_build_object('success', true, 'id', v_id);
+end;
+$$;
+revoke all on function public._csm_agent_note_add_as(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public._csm_agent_note_add_as(uuid, uuid, text) to service_role;
+
+create or replace function public._csm_call_note_add_as(p_staff_id uuid, p_call_id uuid, p_body text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_body  text := btrim(coalesce(p_body, ''));
+  v_staff public.csm_staff%rowtype;
+  v_id    uuid;
+begin
+  select * into v_staff from public.csm_staff where id = p_staff_id and active;
+  if not found then
+    return jsonb_build_object('error', 'not_allowed');
+  end if;
+  if v_body = '' or char_length(v_body) > 2000 then
+    return jsonb_build_object('error', 'invalid_note');
+  end if;
+  if not exists (select 1 from public.csm_calls c where c.id = p_call_id) then
+    return jsonb_build_object('error', 'call_not_found');
+  end if;
+  insert into public.csm_call_notes (call_id, body, author_name, created_by)
+  values (p_call_id, v_body, coalesce(nullif(v_staff.display_name, ''), v_staff.email), v_staff.user_id)
+  returning id into v_id;
+  return jsonb_build_object('success', true, 'id', v_id);
+end;
+$$;
+revoke all on function public._csm_call_note_add_as(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public._csm_call_note_add_as(uuid, uuid, text) to service_role;
