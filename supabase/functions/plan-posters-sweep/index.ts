@@ -23,9 +23,13 @@ const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 const BUCKET = "plan-posters";
-const PAGE = 1000;
-/** תקרה להרצה אחת. מעבר לה ההרצה הבאה ממשיכה: מה שנמחק כבר אינו ברשימה. */
-const MAX_PAGES = 10;
+/** ‏100 ולא 1,000: המזהים נשלחים ל-PostgREST בכתובת (‏in), ואלף מזהים הם כתובת של 37KB שנדחית */
+const PAGE = 100;
+/** תקרה להרצה אחת: 5,000 תמונות. היום יש בדלי בודדות; מעבר לתקרה צריך סמן בין הרצות. */
+const MAX_PAGES = 50;
+/** תמונה שעלתה בדקות האחרונות אינה נמחקת: בין בדיקת המסד למחיקה הבעלים יכול/ה לפרסם מחדש ולהעלות
+ *  תמונה חדשה באותו שם, והמחיקה (לפי שם בלבד) הייתה לוקחת אותה. ההרצה הבאה תבדוק אותה שוב. */
+const FRESH_MS = 10 * 60 * 1000;
 const NAME_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jpg$/;
 
 const json = (body: unknown, status = 200) =>
@@ -58,7 +62,14 @@ Deno.serve(async (req: Request) => {
       if (dbErr) { console.error("plan-posters-sweep: models", dbErr.message); return json({ error: "db_error", scanned, removed }, 500); }
       for (const r of rows ?? []) live.add(String(r.id));
     }
-    const stale = files.filter((f) => { const id = NAME_RE.exec(f.name)?.[1]; return !id || !live.has(id); }).map((f) => f.name);
+    const now = Date.now();
+    const stale = files.filter((f) => {
+      const touched = Date.parse(String(f.updated_at ?? f.created_at ?? ""));
+      // בלי תאריך אי אפשר לדעת שהתמונה ישנה, ולכן היא נשארת
+      if (!(now - touched > FRESH_MS)) return false;
+      const id = NAME_RE.exec(f.name)?.[1];
+      return !id || !live.has(id);
+    }).map((f) => f.name);
     if (stale.length) {
       const { error: rmErr } = await supabase.storage.from(BUCKET).remove(stale);
       if (rmErr) { console.error("plan-posters-sweep: remove", rmErr.message); return json({ error: "storage_error", scanned, removed }, 500); }

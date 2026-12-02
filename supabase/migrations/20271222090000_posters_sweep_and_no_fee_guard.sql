@@ -7,8 +7,8 @@
 -- ב-CRM כותב את שניהם יחד, אבל גבריאלה והייבוא מקובץ משנים את מצב הנכס ואינם מכירים
 -- את הדגל: נכס מסומן שהמצב שלו שונה דרכם, ואחר כך חזר ל"חדש מקבלן", היה חוזר להציג
 -- "ללא דמי תיווך" בלי שאיש בחר בזה. מעכשיו שינוי מצב למשהו אחר מכבה את הדגל במסד.
--- BEFORE, ורק כשאחת משתי העמודות ב-SET או ב-insert; כתיבה של true על נכס שאינו חדש
--- מקבלן נשמרת כ-false. הדף ו-/projects ממשיכים לבדוק גם את condition.
+-- BEFORE, על כל insert ו-update (השוואה אחת, בלי שאילתה): UPDATE OF היה מפספס שינוי
+-- של condition בידי טריגר אחר. כתיבה של true על נכס שאינו חדש מקבלן נשמרת כ-false. הדף ו-/projects ממשיכים לבדוק גם את condition.
 -- אין backfill: נבדק שאין היום שורה עם הדגל ובלי "חדש מקבלן" (14 שורות, כולן תקינות).
 --
 -- ## 2. cron שמנקה תמונות שער של סיורים שאינם מפורסמים
@@ -42,7 +42,7 @@ revoke all on function public.properties_no_broker_fee_guard() from public, anon
 
 drop trigger if exists properties_no_broker_fee_guard_trg on public.properties;
 create trigger properties_no_broker_fee_guard_trg
-  before insert or update of condition, no_broker_fee on public.properties
+  before insert or update on public.properties
   for each row execute function public.properties_no_broker_fee_guard();
 
 do $$
