@@ -791,6 +791,10 @@ async function csmLoadCalls(){
     .order('created_at', { ascending:false }).limit(300);
   if (csmCallFrom) q = q.gte('created_at', csmIlDayStart(csmCallFrom).toISOString());
   if (csmCallTo) q = q.lt('created_at', csmIlDayStart(csmCallTo, 1).toISOString());
+  // מכפתור בכרטיס (סוכן/ת או ליד): השיחות שלו/ה נשלפות במסד, ולא מסוננות מתוך 300 האחרונות של כולם -
+  // אחרת המונה על הכפתור (כל השיחות) והרשימה לא תאמו
+  if (csmCallAgentFilter) q = q.eq('agent_id', csmCallAgentFilter);
+  else if (csmCallProspectFilter) q = q.eq('prospect_id', csmCallProspectFilter);
   if (csmCtx().isAdmin && !csmStaffNames){
     csmStaffNames = {};
     sb.rpc('csm_staff_list').then(({ data: st }) => {
@@ -949,7 +953,7 @@ function csmCallListHtml(){
   const empty = csmCallAgentFilter ? 'אין שיחות של הסוכן/ת הזה/זו בסינון הזה.'
     : csmCallProspectFilter ? 'אין עדיין שיחות עם הליד הזה. שיחה מוקלטת ("התקשרות" ← "מוקלט") תופיע כאן עם ההקלטה, התמלול והניתוח.' : csmCalls.length || narrowed ? 'אין שיחות בסינון הזה.' : 'עוד אין שיחות.';
   return `    ${filterBar}${chips}
-    ${csmCalls.length === 300 ? '<p class="csm-hint">מוצגות 300 השיחות האחרונות בטווח. לשיחות ישנות יותר אפשר לצמצם את התאריכים.</p>' : ''}
+    ${csmCalls.length === 300 ? `<p class="csm-hint">מוצגות 300 השיחות האחרונות${csmCallAgentFilter || csmCallProspectFilter ? '' : ' בטווח'}. לשיחות ישנות יותר אפשר לצמצם את התאריכים.</p>` : ''}
     ${rows ? `<div class="csm-call-wrap"><table class="csm-call-table">
       <thead><tr><th scope="col">כיוון</th><th scope="col">מתי</th><th scope="col">שיחה</th><th scope="col">משך</th>${staffCol ? '<th scope="col">בצוות</th>' : ''}<th scope="col">סטטוס</th><th scope="col">סיכום</th></tr></thead>
       <tbody>${rows}</tbody></table></div>` : '<div class="empty-state">' + empty + '</div>'}`;
@@ -2601,10 +2605,11 @@ function csmSetTab(tab){
       return;
     }
     const agentCalls = e.target.closest('[data-csm-agent-calls]');
-    if (agentCalls){ csmCallAgentFilter = agentCalls.dataset.csmAgentCalls; csmCallProspectFilter = ''; csmTab = 'calls'; csmRender(); return; }
+    if (agentCalls){ csmCallAgentFilter = agentCalls.dataset.csmAgentCalls; csmCallProspectFilter = ''; csmCallFrom = csmCallTo = ''; csmTab = 'calls'; csmRender(); return; }
     const prospCalls = e.target.closest('[data-csm-prospect-calls]');
-    if (prospCalls){ csmCallProspectFilter = prospCalls.dataset.csmProspectCalls; csmCallAgentFilter = ''; csmTab = 'calls'; csmRender(); return; }
-    if (e.target.closest('[data-csm-calls-all]')){ csmCallAgentFilter = ''; csmCallProspectFilter = ''; csmRenderCalls(); return; }
+    if (prospCalls){ csmCallProspectFilter = prospCalls.dataset.csmProspectCalls; csmCallAgentFilter = ''; csmCallFrom = csmCallTo = ''; csmTab = 'calls'; csmRender(); return; }
+    // הרשימה נשלפה מסוננת במסד, ולכן "הצגת הכל" טוען מחדש
+    if (e.target.closest('[data-csm-calls-all]')){ csmCallAgentFilter = ''; csmCallProspectFilter = ''; csmLoadCalls(); return; }
     const reviewBtn = e.target.closest('[data-csm-review]');
     if (reviewBtn){
       reviewBtn.disabled = true;
