@@ -579,12 +579,11 @@ def deal_word(p):
 
 
 def outdoor_label(p):
-    """garden_sqm הוא "גינה / מרפסת" בטופס: פנטהאוז ודירה בקומה - מרפסת; דירת גן, בית ומשק - גינה.
+    """garden_sqm הוא "גינה / מרפסת" בטופס: פנטהאוז / גג, או קומה 4 ומעלה - מרפסת; כל השאר - גינה (הסף של has_own_garden).
     העתק של outdoorLabel ב-assets/property.js."""
     t = p.get("property_type") or ""
     if re.search("פנטהאוז|גג", t): return "מרפסת"
-    if re.search("גן|בית|קוטג|משפחתי|משק|נחלה|מגרש", t): return "גינה"
-    try: return "מרפסת" if float(p.get("floor") or 0) > 0 else "גינה"
+    try: return "מרפסת" if float(p.get("floor") or 0) >= 4 else "גינה"
     except (TypeError, ValueError): return "גינה"
 
 def floor_text(p):

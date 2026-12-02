@@ -64,13 +64,12 @@ function floorLabel(floor: number | string): string {
 }
 
 /** "4 חדרים · 98 מ״ר · קומה 3 מתוך 8" — רק מה שקיים במודעה. */
-/** השדה garden_sqm הוא "גינה / מרפסת" בטופס: פנטהאוז ודירה בקומה - מרפסת; דירת גן, בית ומשק - גינה.
+/** השדה garden_sqm הוא "גינה / מרפסת" בטופס: פנטהאוז / גג, או קומה 4 ומעלה - מרפסת; כל השאר - גינה (הסף של has_own_garden).
  *  העתק של outdoorLabel ב-assets/property.js. בלי זה התיאור השיווקי כתב "גינה" לפנטהאוז. */
 function outdoorLabel(row: PropertyFacts): string {
   const t = String(row.property_type ?? "");
   if (/פנטהאוז|גג/.test(t)) return "מרפסת";
-  if (/גן|בית|קוטג|משפחתי|משק|נחלה|מגרש/.test(t)) return "גינה";
-  return Number(row.floor) > 0 ? "מרפסת" : "גינה";
+  return Number(row.floor) >= 4 ? "מרפסת" : "גינה";
 }
 
 export function specLine(row: PropertyFacts): string {

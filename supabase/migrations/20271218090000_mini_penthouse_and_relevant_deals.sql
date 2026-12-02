@@ -18,11 +18,13 @@
 --
 -- מעכשיו, מאותה בריכה (cma_deal_pool, 2,000 מ', 24 חודשים, עסקאות רשמיות):
 --   * **אותו תת-סוג קודם.** לנכס גן / גג: עסקאות שהבריכה סימנה garden / roof (קירוב
---     מהקומה ומהגודל, כמו בדוח ה-CMA). יש שלוש כאלה ומעלה - מוצגות רק הן.
+--     מהקומה ומהגודל, כמו בדוח ה-CMA), בהפרש של עד חדר אחד. יש שלוש כאלה ומעלה -
+--     מוצגות רק הן.
 --   * **ואז חדרים.** מה שאינו מאותו תת-סוג נכנס רק בהפרש של עד חדר אחד (לנכס גן / גג
 --     שאין לו שלוש עסקאות מהסוג: עד חצי חדר), וההפרש הקטן קודם.
 --   * **ואז מרחק ותאריך,** כמו קודם.
---   * נכס בלי מספר חדרים: כמו קודם, לפי מרחק.
+--   * נכס בלי מספר חדרים, ועסקה בלי מספר חדרים: אין במה לסנן, ונשארים לפי מרחק
+--     (עסקה כזו אחרונה בסדר). כך נכס מסחרי אינו מאבד את הבלוק.
 -- אין עסקה מתאימה - הפונקציה מחזירה ריק והבלוק בדף נשאר מוסתר. עדיף בלי השוואה
 -- מהשוואה לנכסים אחרים.
 --
@@ -108,9 +110,10 @@ as $$
     select d.id, d.sold_at, d.rooms, d.size_sqm, d.sale_price, d.price_per_sqm,
            d.distance_meters, d.rooms_diff,
            -- תת-הסוג שהבריכה נותנת לעסקה, רק לנכס גן / גג (לבית same_type כבר דורש בית)
-           coalesce(p.kind in ('garden', 'roof') and d.kind = p.kind, false) as same_kind,
-           p.kind  as subject_kind,
-           p.rooms as subject_rooms
+           -- ועד חדר אחד הפרש: פנטהאוז 3 חדרים אינו מושווה לפנטהאוזים של 6
+           coalesce(p.kind in ('garden', 'roof') and d.kind = p.kind
+                    and (d.rooms_diff is null or d.rooms_diff <= 1), false) as same_kind,
+           p.kind  as subject_kind
       from p
       cross join lateral public.cma_deal_pool(
         p.lat, p.lng,
@@ -140,7 +143,9 @@ as $$
     join public.market_deals_official o on o.id = r.id
    where r.same_kind
       or (r.n_same_kind < 3
-          and (coalesce(r.subject_rooms, 0) = 0
+          -- rooms_diff ריק = לנכס או לעסקה אין מספר חדרים (נכס מסחרי, עסקה בלי חדרים): אין במה
+          -- לסנן, והעסקה נשארת, אחרונה בסדר. בלי זה הבלוק נעלם לכל נכס מסחרי שרשומים בו חדרים
+          and (r.rooms_diff is null
                or r.rooms_diff <= case when r.subject_kind in ('garden', 'roof') then 0.5 else 1 end))
    order by r.same_kind desc,
             r.rooms_diff nulls last,

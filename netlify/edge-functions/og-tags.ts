@@ -799,12 +799,11 @@ function floorLabel(p: Record<string, unknown>): string {
 }
 
 /* השדה garden_sqm הוא "גינה / מרפסת" בטופס. העתק של outdoorLabel ב-assets/property.js:
-   פנטהאוז ודירה בקומה - מרפסת; דירת גן, בית ומשק - גינה. */
+   פנטהאוז / גג, או קומה 4 ומעלה - מרפסת; כל השאר - גינה (הסף של has_own_garden). */
 function outdoorLabel(p: Record<string, unknown>): string {
   const t = String(p.property_type ?? "");
   if (/פנטהאוז|גג/.test(t)) return "מרפסת";
-  if (/גן|בית|קוטג|משפחתי|משק|נחלה|מגרש/.test(t)) return "גינה";
-  return Number(p.floor) > 0 ? "מרפסת" : "גינה";
+  return Number(p.floor) >= 4 ? "מרפסת" : "גינה";
 }
 
 function specPillsHtml(p: Record<string, unknown>): string {

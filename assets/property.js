@@ -2754,13 +2754,13 @@ function floorText(p){
 }
 
 /* השדה garden_sqm הוא "גינה / מרפסת" בטופס, והוצג תמיד כ"גינה" - גם לפנטהאוז בקומה 8.
-   פנטהאוז ודירה בקומה - מרפסת; דירת גן, בית ומשק - גינה. העתק זהה ב-og-tags.ts (specPillsHtml),
+   פנטהאוז / גג, או קומה 4 ומעלה - מרפסת; כל השאר - גינה. הסף כמו properties.has_own_garden
+   (20271211120000: שטח צמוד עד קומה 3 הוא גינה, ו"דירה עם גינה" בחיפוש מוצא אותו). העתק זהה ב-og-tags.ts (specPillsHtml),
    ב-showcase.js, ב-marketing-copy.ts וב-reel_worker/tools/queue.py. */
 function outdoorLabel(p){
   const t = String(p.property_type || '');
   if (/פנטהאוז|גג/.test(t)) return 'מרפסת';
-  if (/גן|בית|קוטג|משפחתי|משק|נחלה|מגרש/.test(t)) return 'גינה';
-  return Number(p.floor) > 0 ? 'מרפסת' : 'גינה';
+  return Number(p.floor) >= 4 ? 'מרפסת' : 'גינה';
 }
 function renderSpecPills(p){
   const isRent = p.deal_type === 'rent';
