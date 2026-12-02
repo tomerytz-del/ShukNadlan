@@ -112,6 +112,7 @@ var CODE_TEXT={
   tier_required:'הסיור התלת-ממדי זמין ליועצי נדל״ן במסלול Elite פעיל.',
   insufficient_balance:'אין מספיק יתרה בארנק. טענו את הארנק ונסו שוב.',
   not_your_project:'הפרויקט אינו שייך לחשבון הזה.',
+  model_in_progress:'הדגם עדיין בהכנה. אפשר להעביר אותו לארכיון אחרי שהקריאה מסתיימת.',
   pdf_failed:'אי אפשר לקרוא את קובץ ה-PDF. נסו לשמור את התוכנית כתמונה.',
   image_too_large:'התמונה גדולה מדי. עד 6MB.',
   plan_multi_unit:'בקובץ יש יותר מדירה אחת. העלו קובץ נפרד לכל נכס, עם תוכנית של דירה אחת בלבד.',
@@ -245,7 +246,7 @@ async function openModel(){
       try{await update({published:!published});published=!published;pubUi();
         if(published)sendPoster(300);else dropPoster();
         saveState(published?'הסיור פורסם. כל מי שיש לו את הקישור יכול לצפות.':'הסיור הוסר מפרסום.')}
-      catch(e){saveState(heText(e),true)}
+      catch(e){saveState(e&&e.code==='23514'?'הסיור בארכיון. משחזרים אותו מרשימת הסיורים, ואז אפשר לפרסם.':heText(e),true)}
       this.disabled=false;
     });
     $('shareBtn').addEventListener('click',function(){
@@ -291,7 +292,10 @@ async function openHome(){
   var models=res[0].data||[], quotes={}, fmap={};
   /* הקומות של הדגמים שלי בלבד: בלי in() השאילתה מחזירה גם דגמים מפורסמים של אחרים, וחתוכה ב-1,000 שורות */
   if(models.length){
-    var fr=await sb.from('plan_models').select('id,tour_id,floor_no,floor_label,property_id').in('id',models.map(function(x){return x.id}));
+    /* archived_at נוסף במיגרציה שעולה אחרי האתר: עד אז השאילתה נכשלת עליו, וחוזרים לרשימה בלי ארכיון */
+    var fq=function(cols){return sb.from('plan_models').select(cols).in('id',models.map(function(x){return x.id}))};
+    var fr=await fq('id,tour_id,floor_no,floor_label,property_id,archived_at');
+    if(fr.error)fr=await fq('id,tour_id,floor_no,floor_label,property_id');
     (fr.data||[]).forEach(function(f){fmap[f.id]=f});
   }
   kinds.forEach(function(k,i){quotes[k]=res[i+1].data||{}});
@@ -315,18 +319,30 @@ async function openHome(){
     if(t&&byTour[t]){byTour[t].push(x);return}
     var g=[x];groups.push(g);if(t)byTour[t]=g;
   });
-  var list=models.length?groups.map(function(g){
+  /* ארכיון: הסיור כולו (כל הקומות) עובר יחד, ולכן הקבוצה נבדקת לפי הדגם הראשון שלה */
+  var isArch=function(g){return !!(fmap[g[0].id]||{}).archived_at};
+  var busy=function(x){return x.status==='draft'||x.status==='reading'};
+  var archived=groups.filter(isArch),active=groups.filter(function(g){return !isArch(g)});
+  var archList=archived.map(function(g){
+    var base=g[0];
+    return '<div class="mrow2"><div class="nm"><b>'+esc(base.name)+'</b><small>'+esc(g.length>1?g.length+' קומות':(STATUS_TEXT[base.status]||base.status))+'</small></div>'+
+      '<button class="btn sm" type="button" data-restore="'+esc(base.id)+'">שחזור</button></div>';
+  }).join('');
+  var list=active.length?active.map(function(g){
     g.sort(function(a,b){return ((fmap[a.id]||{}).floor_no||0)-((fmap[b.id]||{}).floor_no||0)});
     var base=g[0];
     var add=base.status==='ready'?'<button class="btn sm" type="button" data-addfloor="'+esc(base.id)+'" data-kind="'+esc(base.owner_kind)+'" data-name="'+esc(base.name)+'">הוספת קומה</button>':'';
     if(base.status==='ready'&&base.owner_kind==='agent')add+='<button class="btn sm" type="button" data-link="'+esc(base.id)+'" data-cur="'+esc((fmap[base.id]||{}).property_id||'')+'">'+((fmap[base.id]||{}).property_id?'מקושר לנכס':'קישור לנכס')+'</button><span class="linkbox" data-linkbox="'+esc(base.id)+'"></span>';
+    /* דגם שעוד נקרא אינו עובר לארכיון: הוא באמצע חיוב */
+    if(!g.some(busy))add+='<button class="btn sm" type="button" data-archive="'+esc(base.id)+'" data-name="'+esc(base.name)+'"'+(g.some(function(x){return x.published})?' data-pub="1"':'')+'>לארכיון</button>';
     if(g.length===1)return modelRow(base,base.name,false,add);
     return '<div class="mgroup"><div class="mrow2"><div class="nm"><b>'+esc(base.name)+'</b><small>'+g.length+' קומות</small></div>'+add+'</div>'+
       g.map(function(x,i){return modelRow(x,(fmap[x.id]||{}).floor_label||('קומה '+(i+1)),true)}).join('')+'</div>';
-  }).join(''):'<p class="msg">עדיין אין סיורים. הראשון נוצר מהטופס שלמטה.</p>';
+  }).join(''):'<p class="msg">'+(archived.length?'אין סיורים פעילים. הסיורים שבארכיון למטה.':'עדיין אין סיורים. הראשון נוצר מהטופס שלמטה.')+'</p>';
 
   show('<h1>הסיורים התלת-ממדיים שלי</h1><p class="sub">סיור אחד לכל דגם דירה. כל הדירות מאותו דגם מציגות את אותו סיור.</p>'+
-    '<div class="card"><h2>הדגמים שלי</h2>'+list+'<p class="msg" id="listMsg" role="status"></p></div>'+
+    '<div class="card"><h2>הדגמים שלי</h2>'+list+'<p class="msg" id="listMsg" role="status"></p>'+
+      (archived.length?'<details class="arch"><summary>ארכיון ('+archived.length+')</summary><p class="note">סיור בארכיון אינו מפורסם ואינו מופיע בדף הנכס. שחזור מחזיר אותו לרשימה, ואת הפרסום מפעילים מחדש בעריכה.</p>'+archList+'</details>':'')+'</div>'+
     '<div class="card" id="newCard"><h2 id="newTitle">סיור חדש</h2>'+
       '<div id="addFloorBox" class="addfloorbox" hidden><p class="msg"><b id="floorFor"></b></p><div class="f"><label for="nFloor">שם הקומה</label><input id="nFloor" maxlength="40" placeholder="למשל: קומה עליונה"></div>'+
         '<p class="note">קומה נוספת היא דגם נפרד באותו מחיר, והיא מופיעה בסיור של הנכס עם בחירת קומה.</p><button class="btn sm" type="button" id="floorCancel">ביטול, סיור חדש לנכס אחר</button></div>'+
@@ -481,6 +497,20 @@ async function openHome(){
     if(ab){setFloorMode({id:ab.dataset.addfloor,kind:ab.dataset.kind,name:ab.dataset.name});$('nName').value=autoName=ab.dataset.name+' - קומה נוספת';$('newCard').scrollIntoView({behavior:'smooth',block:'start'});$('nFloor').focus();gate();return}
     if(e.target.id==='floorCancel'){setFloorMode(null);$('nName').value=autoName='';gate()}
   });
+  /* ארכיון ושחזור. plan_model_archive בודקת בעלות ומסירה מפרסום; תמונות השער של מה שהוסר נמחקות מהדלי הציבורי */
+  homeBody.addEventListener('click',async function(e){
+    var b=e.target.closest('[data-archive],[data-restore]');if(!b)return;
+    var arch=b.hasAttribute('data-archive'),out=$('listMsg');
+    if(arch&&b.dataset.pub&&!confirm('הסיור "'+b.dataset.name+'" מפורסם. העברה לארכיון תסיר אותו מפרסום ומדף הנכס. להמשיך?'))return;
+    b.disabled=true;
+    var r=await sb.rpc('plan_model_archive',{p_model_id:arch?b.dataset.archive:b.dataset.restore,p_archive:arch});
+    if(r.error||!r.data||!r.data.success){b.disabled=false;return msg(out,heText(r.error||r.data||{}),true)}
+    (r.data.unpublished||[]).forEach(function(id){callFn({action:'poster',model_id:id,image:null}).catch(function(err){console.warn('תמונת השער לא נמחקה:',err)})});
+    /* טעינה מחדש ולא openHome: המאזינים של הרשימה נרשמים בתוכה, וקריאה שנייה הייתה מכפילה אותם. ההודעה עוברת את הטעינה */
+    try{sessionStorage.setItem('tour3dFlash',arch?'הסיור עבר לארכיון. אפשר לשחזר אותו מתחתית הרשימה.':'הסיור שוחזר. הוא אינו מפורסם עד שמפרסמים אותו בעריכה.')}catch(err){}
+    location.reload();
+  });
+  try{var flash=sessionStorage.getItem('tour3dFlash');if(flash){sessionStorage.removeItem('tour3dFlash');msg($('listMsg'),flash)}}catch(err){}
   homeBody.addEventListener('click',async function(e){
     var pb=e.target.closest('[data-plan]');if(!pb)return;
     var out=$('listMsg');pb.disabled=true;msg(out,'טוענים את התוכנית...');
