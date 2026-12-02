@@ -246,7 +246,7 @@ async function openModel(){
       try{await update({published:!published});published=!published;pubUi();
         if(published)sendPoster(300);else dropPoster();
         saveState(published?'הסיור פורסם. כל מי שיש לו את הקישור יכול לצפות.':'הסיור הוסר מפרסום.')}
-      catch(e){saveState(e&&e.code==='23514'?'הסיור בארכיון. משחזרים אותו מרשימת הסיורים, ואז אפשר לפרסם.':heText(e),true)}
+      catch(e){saveState(e&&e.code==='23514'&&/plan_models_archived_unpublished/.test(e.message||'')?'הסיור בארכיון. משחזרים אותו מרשימת הסיורים, ואז אפשר לפרסם.':heText(e),true)}
       this.disabled=false;
     });
     $('shareBtn').addEventListener('click',function(){
@@ -289,13 +289,13 @@ async function openHome(){
   if(!kinds.length)return fail('לחשבון הזה אין אזור אישי של יועץ/ת נדל״ן או של יזם.','<a class="btn" href="/">לדף הבית</a>');
   var res=await Promise.all([sb.rpc('my_plan_models')].concat(kinds.map(function(k){return sb.rpc('plan_model_quote',{p_owner_kind:k})})));
   if(res[0].error)return fail(heText(res[0].error));
-  var models=res[0].data||[], quotes={}, fmap={};
+  var models=res[0].data||[], quotes={}, fmap={}, archOk=true;
   /* הקומות של הדגמים שלי בלבד: בלי in() השאילתה מחזירה גם דגמים מפורסמים של אחרים, וחתוכה ב-1,000 שורות */
   if(models.length){
     /* archived_at נוסף במיגרציה שעולה אחרי האתר: עד אז השאילתה נכשלת עליו, וחוזרים לרשימה בלי ארכיון */
     var fq=function(cols){return sb.from('plan_models').select(cols).in('id',models.map(function(x){return x.id}))};
     var fr=await fq('id,tour_id,floor_no,floor_label,property_id,archived_at');
-    if(fr.error)fr=await fq('id,tour_id,floor_no,floor_label,property_id');
+    if(fr.error){archOk=false;fr=await fq('id,tour_id,floor_no,floor_label,property_id')}
     (fr.data||[]).forEach(function(f){fmap[f.id]=f});
   }
   kinds.forEach(function(k,i){quotes[k]=res[i+1].data||{}});
@@ -334,7 +334,7 @@ async function openHome(){
     var add=base.status==='ready'?'<button class="btn sm" type="button" data-addfloor="'+esc(base.id)+'" data-kind="'+esc(base.owner_kind)+'" data-name="'+esc(base.name)+'">הוספת קומה</button>':'';
     if(base.status==='ready'&&base.owner_kind==='agent')add+='<button class="btn sm" type="button" data-link="'+esc(base.id)+'" data-cur="'+esc((fmap[base.id]||{}).property_id||'')+'">'+((fmap[base.id]||{}).property_id?'מקושר לנכס':'קישור לנכס')+'</button><span class="linkbox" data-linkbox="'+esc(base.id)+'"></span>';
     /* דגם שעוד נקרא אינו עובר לארכיון: הוא באמצע חיוב */
-    if(!g.some(busy))add+='<button class="btn sm" type="button" data-archive="'+esc(base.id)+'" data-name="'+esc(base.name)+'"'+(g.some(function(x){return x.published})?' data-pub="1"':'')+'>לארכיון</button>';
+    if(archOk&&!g.some(busy))add+='<button class="btn sm" type="button" data-archive="'+esc(base.id)+'" data-name="'+esc(base.name)+'"'+(g.some(function(x){return x.published})?' data-pub="1"':'')+'>לארכיון</button>';
     if(g.length===1)return modelRow(base,base.name,false,add);
     return '<div class="mgroup"><div class="mrow2"><div class="nm"><b>'+esc(base.name)+'</b><small>'+g.length+' קומות</small></div>'+add+'</div>'+
       g.map(function(x,i){return modelRow(x,(fmap[x.id]||{}).floor_label||('קומה '+(i+1)),true)}).join('')+'</div>';
@@ -505,7 +505,8 @@ async function openHome(){
     b.disabled=true;
     var r=await sb.rpc('plan_model_archive',{p_model_id:arch?b.dataset.archive:b.dataset.restore,p_archive:arch});
     if(r.error||!r.data||!r.data.success){b.disabled=false;return msg(out,heText(r.error||r.data||{}),true)}
-    (r.data.unpublished||[]).forEach(function(id){callFn({action:'poster',model_id:id,image:null}).catch(function(err){console.warn('תמונת השער לא נמחקה:',err)})});
+    /* ממתינים למחיקה לפני הטעינה מחדש: בקשה שעוד לא יצאה מתבטלת כשהדף נטען, והתמונה הייתה נשארת ציבורית */
+    await Promise.all((r.data.unpublished||[]).map(function(id){return callFn({action:'poster',model_id:id,image:null}).catch(function(err){console.warn('תמונת השער לא נמחקה:',err)})}));
     /* טעינה מחדש ולא openHome: המאזינים של הרשימה נרשמים בתוכה, וקריאה שנייה הייתה מכפילה אותם. ההודעה עוברת את הטעינה */
     try{sessionStorage.setItem('tour3dFlash',arch?'הסיור עבר לארכיון. אפשר לשחזר אותו מתחתית הרשימה.':'הסיור שוחזר. הוא אינו מפורסם עד שמפרסמים אותו בעריכה.')}catch(err){}
     location.reload();

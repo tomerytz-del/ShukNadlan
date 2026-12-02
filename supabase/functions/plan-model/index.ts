@@ -331,6 +331,10 @@ Deno.serve(async (req: Request) => {
     if (!base) return json({ error: "not_found" }, 404);
     if (base.owner_kind !== kind || ownerId !== (base.agent_id ?? base.developer_id)) return json({ error: "forbidden" }, 403);
     if (base.status !== "ready") return json({ error: "floor_base_not_ready", detail: "אפשר להוסיף קומה רק לסיור שהסתיימה בו הקריאה." }, 409);
+    // קומה חדשה בסיור שבארכיון הייתה נולדת פעילה, והסיור היה נשאר חצי בארכיון. בשאילתה נפרדת, ושגיאה בה
+    // אינה חוסמת: הפונקציה עשויה לעלות לפני המיגרציה שמוסיפה את archived_at.
+    const { data: arch } = await supabase.from("plan_models").select("archived_at").eq("id", floorOf).maybeSingle();
+    if (arch?.archived_at) return json({ error: "floor_base_archived", detail: "הסיור בארכיון. משחזרים אותו מרשימת הסיורים, ואז אפשר להוסיף קומה." }, 409);
     const tourId = (base.tour_id as string | null) ?? base.id as string;
     const { data: sibs, error: sibErr } = await supabase.from("plan_models")
       .select("floor_no").eq("tour_id", tourId).neq("status", "failed");
