@@ -1183,9 +1183,14 @@ function loadScriptOnce(src, ready){
 
 async function loadBrokerNew(){
   try{
-    const { data, error } = await sb.from('properties').select(BROKER_SELECT)
+    /* הרצועה אומרת "חלים דמי תיווך", ולכן נכס שסומן "חדש מקבלן - ללא עמלת תיווך" (no_broker_fee,
+       20271221090000) אינו נכנס אליה. העמודה נוספת במיגרציה שעולה אחרי האתר: בלי העמודה חוזרים לשאילתה הקודמת */
+    const q = (cols)=> sb.from('properties').select(cols)
       .eq('status', 'active').eq('condition', 'new_from_contractor').eq('deal_type', 'sale')
       .order('created_at', { ascending:false }).limit(60);
+    let { data, error } = await q(BROKER_SELECT + ', no_broker_fee');
+    if (error) ({ data, error } = await q(BROKER_SELECT));
+    if (!error && Array.isArray(data)) data = data.filter(r => !r.no_broker_fee);
     if (error || !Array.isArray(data) || !data.length) return;
     await loadScriptOnce('assets/property-card.js', ()=> !!window.PropertyCard);
     brokerAll = data;
