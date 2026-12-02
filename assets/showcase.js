@@ -283,7 +283,8 @@
     const specs = [
       it.size_sqm && `📐 ${it.size_sqm} מ״ר`,
       it.built_size_sqm && it.built_size_sqm !== it.size_sqm && `בנוי ${it.built_size_sqm} מ״ר`,
-      it.garden_sqm && `🌿 גינה ${it.garden_sqm} מ״ר`,
+      it.garden_sqm && (/פנטהאוז|גג/.test(it.property_type || '') || (it.floor > 0 && !/גן|בית|קוטג|משפחתי|משק|נחלה|מגרש/.test(it.property_type || ''))
+        ? `☀️ מרפסת ${it.garden_sqm} מ״ר` : `🌿 גינה ${it.garden_sqm} מ״ר`),   // outdoorLabel ב-assets/property.js
       it.floor != null && `🏢 קומה ${it.floor}${it.total_floors ? ' מתוך ' + it.total_floors : ''}`,
       it.condition && `✨ ${it.condition}`,
       it.move_in_soon ? '🔑 כניסה מיידית' : (it.move_in_date && `🔑 כניסה ${new Date(it.move_in_date).toLocaleDateString('he-IL')}`),

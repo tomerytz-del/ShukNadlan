@@ -13053,7 +13053,7 @@ async function updateMemberField(memberId, changes, agencyId, callerId){
 /* ---------- Property intake vocabulary (mirrors index.html's search filters —
    kept in sync manually since these are separate static files, no shared module) ---------- */
 const RESIDENTIAL_PTYPE_OPTIONS = [
-  'דירה','דירת גן','גג/פנטהאוז','דופלקס','מרתף/פרטר','טריפלקס','יחידת דיור','סטודיו/לופט',
+  'דירה','דירת גן','גג/פנטהאוז','מיני פנטהאוז','דופלקס','מרתף/פרטר','טריפלקס','יחידת דיור','סטודיו/לופט',
   'בית פרטי/קוטג\'','דו משפחתי','משק חקלאי/נחלה','משק עזר',
   'מגרש','בניין מגורים','מחסן','חניה','קב\' רכישה/זכות לנכס',
 ];

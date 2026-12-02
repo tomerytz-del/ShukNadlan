@@ -217,6 +217,7 @@ update public.pricing_config set value = 60 where key = 'mortgage_lead_price';
 מזומן ומשכנתא"; **שם הקישור "מחשבון משכנתא" נשאר** בפוטרים של כל הדפים, כי הוא
 טקסט הקישור אליו.
 
+- **נכס "חדש מקבלן" בלי דמי תיווך (תומר, 2.12.2026).** יד ראשונה מקבלן נמכרת לקונה בלי עמלת תיווך, ולכן בדף נכס ש-`condition = 'new_from_contractor'` שורת דמי התיווך יורדת מהפירוט ומהסכום (`updateCashNeeded` ב-`assets/property.js`, דרך `noBrokerFee`), והאותיות הקטנות אומרות זאת. נכס ביריד הבתים הפתוחים נשאר עם שורה של 0 ₪.
 - **חישוב אחד לשני הדפים.** `assets/purchase-costs.js` (‏`PurchaseCosts.breakdown`,
   ‏`tax`, ‏`minEquity`) נטען כ-`<script>` רגיל לפני `home.js` ו-`property.js`, וחשבון
   טהור בלי DOM. ‏`scripts/purchase_costs_test.cjs` (workflow `purchase_costs.yml`)

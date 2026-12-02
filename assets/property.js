@@ -2623,7 +2623,7 @@ const SIMILAR_MIN_SAME_CITY = 4;   // מתחת לזה משלימים מערים 
 const TYPE_FAMILIES = {
   'בית פרטי/קוטג\'':'house', 'קוטג\'':'house', 'וילה':'house', 'דו משפחתי':'house',
   'דירה':'apartment', 'דירות':'apartment', 'דירת גן':'apartment', 'גג/פנטהאוז':'apartment',
-  'פנטהאוז':'apartment', 'דופלקס':'apartment', 'טריפלקס':'apartment',
+  'פנטהאוז':'apartment', 'מיני פנטהאוז':'apartment', 'דופלקס':'apartment', 'טריפלקס':'apartment',
   'יחידת דיור':'apartment', 'סטודיו':'apartment', 'דירת סטודיו':'apartment',
   'חנויות/שטח מסחרי':'commercial', 'משרדים':'commercial', 'מבני תעשייה':'commercial',
   'בנין':'commercial', 'בניין':'commercial', 'מחסן':'commercial', 'חנות':'commercial',
@@ -2753,6 +2753,15 @@ function floorText(p){
   return p.total_floors ? base + ' מ־' + p.total_floors : base;
 }
 
+/* השדה garden_sqm הוא "גינה / מרפסת" בטופס, והוצג תמיד כ"גינה" - גם לפנטהאוז בקומה 8.
+   פנטהאוז ודירה בקומה - מרפסת; דירת גן, בית ומשק - גינה. העתק זהה ב-og-tags.ts (specPillsHtml),
+   ב-showcase.js, ב-marketing-copy.ts וב-reel_worker/tools/queue.py. */
+function outdoorLabel(p){
+  const t = String(p.property_type || '');
+  if (/פנטהאוז|גג/.test(t)) return 'מרפסת';
+  if (/גן|בית|קוטג|משפחתי|משק|נחלה|מגרש/.test(t)) return 'גינה';
+  return Number(p.floor) > 0 ? 'מרפסת' : 'גינה';
+}
 function renderSpecPills(p){
   const isRent = p.deal_type === 'rent';
   const moveIn = p.move_in_date
@@ -2767,7 +2776,7 @@ function renderSpecPills(p){
     p.price_per_sqm  ? { icon:'shekel', v:Number(p.price_per_sqm).toLocaleString('he-IL') + ' ₪',
                          k:isRent ? 'למ״ר לחודש' : 'מחיר למ״ר', accent:true } : null,
     p.built_size_sqm ? { icon:'area',   v:Number(p.built_size_sqm).toLocaleString('he-IL') + ' מ״ר', k:'שטח בנוי' } : null,
-    p.garden_sqm     ? { icon:'balcony',v:Number(p.garden_sqm).toLocaleString('he-IL') + ' מ״ר', k:'גינה' } : null,
+    p.garden_sqm     ? { icon:'balcony',v:Number(p.garden_sqm).toLocaleString('he-IL') + ' מ״ר', k:outdoorLabel(p) } : null,
     (window.ShukAirLiving && ShukAirLiving.customerLivingLine(p.living_room_sqm))
       ? { icon:'balcony', v:ShukAirLiving.customerLivingLine(p.living_room_sqm), k:'' } : null,
     (window.ShukAirLiving && ShukAirLiving.customerAirLine(p.air_directions))
@@ -3864,17 +3873,20 @@ function updateCashNeeded(price, equity){
   if (!window.PurchaseCosts || !(price > 0) || notHome || priceUnitOf(currentProperty) === 'sqm'){ box.hidden = true; return; }
   box.hidden = false;
   // נכס ביריד הבתים הפתוחים נמכר בלי עמלת תיווך (assets/open-house.js)
-  const noFee = !!(window.OpenHouse && OpenHouse.live(currentProperty));
+  // וכך גם "חדש מקבלן": יד ראשונה נמכרת בלי דמי תיווך לקונה, ולכן השורה יורדת לגמרי (תומר, 2.12.2026)
+  const fromBuilder = currentProperty.condition === 'new_from_contractor';
+  const noFee = fromBuilder || !!(window.OpenHouse && OpenHouse.live(currentProperty));
   const c = PurchaseCosts.breakdown({ price, equity, buyer: cashBuyer, noBrokerFee: noFee });
   document.getElementById('calcCashTotal').textContent = nis(c.total);
   document.getElementById('cashEquity').textContent = nis(c.equity) + ' ₪';
   document.getElementById('cashTax').textContent = c.tax ? nis(c.tax) + ' ₪' : '0 ₪ (פטור במדרגה הראשונה)';
   document.getElementById('cashLawyer').textContent = nis(c.lawyer) + ' ₪';
+  document.getElementById('cashBrokerRow').hidden = fromBuilder;
   document.getElementById('cashBroker').textContent = noFee ? '0 ₪ (ללא עמלת תיווך)' : nis(c.broker) + ' ₪';
   document.getElementById('cashBankRow').hidden = !c.bank;
   document.getElementById('cashBank').textContent = nis(c.bank) + ' ₪';
   document.getElementById('calcCashFine').textContent =
-    `מס רכישה לפי מדרגות ${PurchaseCosts.TAX_AS_OF} ל${cashBuyer === 'single' ? 'דירה יחידה' : 'דירה נוספת'}; עו״ד ותיווך לפי שיעורים מקובלים, ובפועל לפי ההסכם. הערכה בלבד, לא ייעוץ מס.`;
+    `מס רכישה לפי מדרגות ${PurchaseCosts.TAX_AS_OF} ל${cashBuyer === 'single' ? 'דירה יחידה' : 'דירה נוספת'}; ${fromBuilder ? 'שכר טרחת עו״ד לפי שיעור מקובל, ובפועל לפי ההסכם. נכס חדש מקבלן נמכר ללא דמי תיווך.' : 'עו״ד ותיווך לפי שיעורים מקובלים, ובפועל לפי ההסכם.'} הערכה בלבד, לא ייעוץ מס.`;
 }
 document.querySelectorAll('.calc-buyer button[data-buyer]').forEach(b => {
   b.addEventListener('click', ()=>{
