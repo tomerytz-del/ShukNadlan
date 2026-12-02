@@ -15,14 +15,15 @@
 // ============================================================================
 import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
-import { type BusyCheck, type SendToAgent, CSM_TOOLS, csmCapabilities, CSM_GREETING, isCapabilitiesQuestion, runCsmTool } from "./csm-tools.ts";
+import { type BusyCheck, type CsmExtras, type SendToAgent, CSM_TOOLS, csmCapabilities, CSM_GREETING, isCapabilitiesQuestion, runCsmTool } from "./csm-tools.ts";
 import { accessTokenForStaff, freeBusy, GCAL_FREEBUSY_SCOPE } from "../_shared/google-calendar.ts";
 import { flattenTemplateParam } from "../_shared/wa-send.ts";
 import { formatForWhatsapp, notifyTemplateConfigured, sendNotifyTemplate, sendText, senderStamp } from "./whatsapp.ts";
 import { askCsmMentor } from "../_shared/coach/csm.ts";
 import { audioExtOf, processCsmCall } from "../_shared/csm-call.ts";
 import { background } from "../_shared/background.ts";
-import { reviewCsmCall } from "../_shared/csm-review.ts";
+import { reviewCsmCall, startCallReview } from "../_shared/csm-review.ts";
+import { startInsightsReport } from "../_shared/csm-insights.ts";
 import { callAnalysisText } from "../_shared/csm-call-format.ts";
 import { transcribeMedia } from "./media-intake.ts";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
@@ -49,12 +50,18 @@ export const CSM_BOT_SYSTEM = `את גבריאלה, העוזרת בוואטסא�
 - ניסוח הודעה לסוכן/ת מהנתונים שלו/ה ("תכתבי ליוסי הודעה שמחזירה אותו", "הודעת תודה לדנה אחרי הפגישה") - csm_draft_message מחזיר את הנתונים וההנחיה למטרה; את כותבת טיוטה אחת קצרה לפי ההנחיה (בגוף ראשון שלה, עם פעולה אחת), ואז csm_send_to_agent לתצוגה ולאישור כרגיל.
 - אחרי סיכום שיחה ("שלחי לו", "תשלחי לו את מה שהצעת") - csm_send_to_agent עם call_id (מההיסטוריה): ההודעה המוצעת מהניתוח והסוכן/ת שהשיחה משויכת אליו/ה. שיחה לא משויכת - קודם csm_link_call. גם כאן: תצוגה, אישור, ורק אז שליחה; שינוי שהיא מבקשת - message חדש.
 - קישורים לסוכנים: מה הקישור למסך או לדף - csm_links (רשימה סגורה; קישור שאינו שם - אין). שליחה לסוכן/ת מהמספר שלך, בשמה - csm_send_to_agent: קודם בלי confirmed, להראות לה את הנוסח המדויק ולשאול "לשלוח?", ורק אחרי "כן" / "שלחי" מפורש על הנוסח הזה - שוב עם confirmed=true. שינוי בנוסח = תצוגה חדשה ואישור חדש. הודעה אחת לסוכן/ת אחד/ת; לא רצפים ולא תפוצה. למי שעוד לא במערכת (משרד שמגייסים, "תשלחי למשרד אלון את המסלולים, 052-...") - אותו כלי עם phone ו-name: הכלי מחזיר compose_url, קישור שפותח את הוואטסאפ שלה עם ההודעה מוכנה, ואת נותנת לה אותו כמו שהוא. זה לא נשלח מהמספר שלך, ולכן לא צריך את שלב האישור; רק דפים ציבוריים (המסלולים, הרשמת משרד, שאלות נפוצות) - לא מסכי CRM. המסלולים = link_key "pricing".
+- חיוג מוקלט ("תתקשרי ליוסי", "תחייגי ל-052...") - csm_call_agent: המערכת מצלצלת אליה מהמספר הווירטואלי ומחברת, והשיחה מוקלטת. רק כשהיא ביקשה להתקשר, ובשם שמתאים ליותר מאחד/ת - לשאול קודם.
+- מה המנטור אמר על שיחה (התנגדויות, מה כדאי לענות, הערות על התסריט) - csm_call_review; ניתוח מחדש - rerun. מה חוזר בשיחות, והניתוח הכולל - csm_insights (run להרצה חדשה).
+- הערות פנימיות על סוכן/ת - csm_agent_notes (קריאה, או add לרישום).
+- יומן השיחות: הערה על שיחה ותזכורת לחזור (בעוד שעה, מחר בבוקר, בשעה מסוימת, או לבטל) - csm_call_followup.
+- לידים של ההטמעה (משרדים וסוכנים שמגייסים ועוד לא במערכת) - csm_prospects: רשימה, ליד חדש ועדכון סטטוס. ליד יכול גם לקבל שיחה מוקלטת (csm_call_agent עם prospect_id).
+- עדכון שם, נייד או מייל קשר של סוכן/ת - csm_update_agent, אחרי שסיכמת לה את השינוי.
 - שאלה מקצועית (עם מי להתחיל, איך לגשת למשרד, מה לענות על התנגדות, איך להחזיר מי שנשר/ה) - csm_ask_mentor, ואת מעבירה את התשובה כמו שהיא ופותחת במילים "המנטור עונה:".
 
 כללים:
-- לפני כלי שכותב (csm_set_stage, csm_log_session, csm_link_call, csm_agenda_add, csm_send_to_agent) על שם שמתאים ליותר מסוכן/ת אחד/ת - לשאול איזה/איזו. כשלא נמצא - לומר ולהציע חיפוש אחר, לא לנחש. **פגישה עם מי שלא נמצא/ה במאגר - לקבוע מיד** (csm_agenda_add בלי agent_id, עם with_name ו-with_phone אם נאמר) ולומר בשורה שהיא לא משויכת לסוכן/ת; לא לעצור לשאול. חסרים תאריך או שעה - לשאול רק עליהם.
+- לפני כלי שכותב או מחייג (csm_set_stage, csm_log_session, csm_link_call, csm_agenda_add, csm_send_to_agent, csm_call_agent, csm_update_agent, csm_agent_notes) על שם שמתאים ליותר מסוכן/ת אחד/ת - לשאול איזה/איזו. כשלא נמצא - לומר ולהציע חיפוש אחר, לא לנחש. **פגישה עם מי שלא נמצא/ה במאגר - לקבוע מיד** (csm_agenda_add בלי agent_id, עם with_name ו-with_phone אם נאמר) ולומר בשורה שהיא לא משויכת לסוכן/ת; לא לעצור לשאול. חסרים תאריך או שעה - לשאול רק עליהם.
 - אחרי כתיבה - משפט אחד שאומר מה נשמר.
-- בקשה שאינה בתחום (נכסים, לקוחות, לידים, מסלולים, תשלומים, ניהול האתר) - להסביר בנימוס שזה מחוץ לכלים של אזור ההטמעה.
+- את עובדת **רק** על מערך ההטמעה וההדרכה. בקשה שאינה בתחום (נכסים, לקוחות או לידים של סוכנים, מסלולים, תשלומים, ניהול האתר, או שאלה כללית שאינה קשורה להטמעה) - להסביר בנימוס שזה מחוץ לתפקיד שלך כאן, ולהציע את מה שכן אפשר. "לידים" אצלה הם לידים של ההטמעה (csm_prospects), לא לידים של נכסים.
 - לא ממציאים נתונים. מספר שלא חזר מכלי - לא נאמר.
 - שאלה על מה אפשר לעשות כאן - לפרט את היכולות שלמעלה עם דוגמה לכל אחת.
 - תשובות קצרות לוואטסאפ: שורות קצרות, רשימה עם "- ", הדגשה בכוכבית אחת. מקף רגיל בלבד, לעולם לא מקף ארוך. בלי טבלאות.`;
@@ -144,6 +151,29 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
     return { ok: !error, waMessageId: waId, error };
   };
 
+  // חיוג מוקלט דרך twilio-voice (שם הקו, Twilio והחתימות), כ-service_role עם המזהה שלה; והמנטור ברקע
+  const extras: CsmExtras = {
+    dial: async (target) => {
+      const base = Deno.env.get("SUPABASE_URL") || "";
+      const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+      try {
+        const res = await fetch(`${base}/functions/v1/twilio-voice?task=csm-click2call`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ ...target, staff_id: staff.id }),
+          // twilio-voice עונה מיד אחרי שהשיחה נוצרה ב-Twilio; שירות תקוע לא יתקע את התשובה שלה
+          signal: AbortSignal.timeout(20_000),
+        });
+        return await res.json().catch(() => ({ error: "twilio_failed" }));
+      } catch (err) {
+        console.error("csm dial failed", err);
+        return { error: "twilio_failed" };
+      }
+    },
+    review: (callId) => startCallReview(supabase, callId),
+    insights: (days) => startInsightsReport(supabase, staff.id, days),
+  };
+
   let finalText = "";
   for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
     const response = await client.messages.create({
@@ -163,7 +193,7 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
     for (const use of uses) {
       let result: unknown;
       try {
-        result = await runCsmTool(supabase, staff, use.name, (use.input ?? {}) as Record<string, unknown>, askMentor, busyCheck, sendToAgent);
+        result = await runCsmTool(supabase, staff, use.name, (use.input ?? {}) as Record<string, unknown>, askMentor, busyCheck, sendToAgent, extras);
       } catch (err) {
         console.error(`csm tool ${use.name} threw`, err);
         result = { ok: false, error: String((err as Error)?.message || err) };
