@@ -186,8 +186,9 @@ import { stopMeetingFollowups } from "./meeting-optout-run.ts";
 // * **המספר הציבורי** (`WHATSAPP_PUBLIC_PHONE_NUMBER_ID`): תמיד `public-agent.ts`,
 //   גם כשהשולח/ת הוא/היא סוכן/ת - שדה מפורש גובר על "אין שורה ב-agency_members".
 //   זה המספר שבאתר (`assets/bot-link.js`) ובכרטיס איש הקשר של גבריאלה.
-// * **המספר של הסוכנים** (`WHATSAPP_PHONE_NUMBER_ID`): כמו קודם - סוכן/ת לפי
-//   `agency_members`, צוות ההטמעה לפי `csm_staff`, ואחרת הבוט הציבורי. השאר
+// * **המספר של הסוכנים** (`WHATSAPP_PHONE_NUMBER_ID`): צוות ההטמעה לפי `csm_staff`
+//   (קודם - גם כשאותו נייד רשום כסוכן/ת להדגמה), סוכן/ת לפי `agency_members`,
+//   ואחרת הבוט הציבורי. השאר
 //   נשאר כאן בכוונה: לקוח/ה שעונה לתזכורת על פגישה, לעדכון מיניסייט או
 //   להתראה של "הסוכן החכם" מגיע/ה למספר הזה, והנוסחים שם מפנים לכפתור.
 //
@@ -2585,6 +2586,23 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     console.error("sender context lost: message to the public number but replies will leave from", currentSenderId());
   }
 
+  // --- צוות ההטמעה (csm_staff): לא סוכן/ת ולא גולש/ת. תור נפרד עם כלי
+  // ההטמעה בלבד (csm-chat.ts, ‏docs/csm-adoption.md). **לפני** הסוכנים
+  // (החלטת תומר, 2.12.2026): אשת צוות שיש לה גם חשבון סוכן/ת להדגמה, באותו
+  // נייד, מקבלת את גבריאלה של ההטמעה - כל הודעה שלה עוסקת במערך ההטמעה.
+  // רק במספר של הסוכנים.
+  const { data: staff } = onPublicNumber
+    ? { data: null }
+    : await supabase.from("csm_staff")
+      .select("id, display_name").eq("phone_e164", from).eq("active", true).maybeSingle();
+  if (staff) {
+    await handleCsmMessage({
+      supabase, msg, staff, openaiKey, downloadMedia,
+      reply: (text: string) => reply(from, text, null),
+    });
+    return;
+  }
+
   // --- זיהוי הסוכן/ת לפי מספר הטלפון ---
   // phone_e164 היא עמודה מחושבת שמנרמלת את agency_members.phone לאותו פורמט
   // ש-Meta שולחת ב-from, כך שההשוואה היא שוויון פשוט ומאונדקס.
@@ -2597,20 +2615,6 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       .maybeSingle();
 
   if (!agent) {
-    // --- צוות ההטמעה (csm_staff): לא סוכן/ת ולא גולש/ת. תור נפרד עם כלי
-    // ההטמעה בלבד (csm-chat.ts, ‏docs/csm-adoption.md). אחרי הסוכנים, ולכן
-    // csm_staff_save דוחה טלפון של סוכן/ת. רק במספר של הסוכנים.
-    const { data: staff } = onPublicNumber
-      ? { data: null }
-      : await supabase.from("csm_staff")
-        .select("id, display_name").eq("phone_e164", from).eq("active", true).maybeSingle();
-    if (staff) {
-      await handleCsmMessage({
-        supabase, msg, staff, openaiKey, downloadMedia,
-        reply: (text: string) => reply(from, text, null),
-      });
-      return;
-    }
     // מספר שקיבל 131050 וכותב לנו בעצמו שוב מקבל הודעות יזומות (whatsapp_optouts). "הסר"
     // עצמה אינה משחררת, כדי שמי שחסום ומבקש להסיר לא ייפתח ויעצר בבת אחת.
     if (!(msg.type === "text" && isMeetingOptOutText(msg.text?.body))) {

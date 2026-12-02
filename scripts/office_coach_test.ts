@@ -587,8 +587,9 @@ for (const kind of ["agent", "team", "office"] as const) {
   const iAgent = indexSrc.indexOf('.eq("phone_e164", from)');
   const iStaff = indexSrc.indexOf('from("csm_staff")');
   const iPublic = indexSrc.indexOf("await handlePublicMessage(msg)");
-  check("גבריאלה לצוות ההטמעה: מזוהה אחרי הסוכנים ולפני הבוט הציבורי",
-    iAgent > 0 && iStaff > iAgent && iPublic > iStaff);
+  // לפני הסוכנים: אשת צוות שיש לה גם חשבון סוכן/ת להדגמה מקבלת את גבריאלה של ההטמעה (2.12.2026)
+  check("גבריאלה לצוות ההטמעה: מזוהה לפני הסוכנים ולפני הבוט הציבורי",
+    iStaff > 0 && iAgent > iStaff && iPublic > iStaff);
   check("גבריאלה לצוות ההטמעה: כלי ההטמעה לא בתור מייל ולא בתור הקלטה/מסמך",
     !/csm_/.test(emailSrc) && !/csm_/.test(mediaSrc));
   // "מה אפשר לעשות כאן": נוסח קבוע שמכסה כל כלי, ונשלח בהודעה הראשונה
