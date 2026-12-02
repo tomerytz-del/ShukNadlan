@@ -2,7 +2,8 @@
 -- תזכורת לחזור לשיחה, לידים ידניים ועדכון פרטי סוכן/ת. גבריאלה רצה כ-service_role,
 -- ושלוש הפונקציות בדקו רק current_is_csm(). כאן אותו גוף בדיוק (מהגרסה האחרונה של
 -- כל אחת), עם הבדיקה שכבר משמשת את csm_agents_overview ו-csm_insights_overview:
--- current_is_csm() או service_role. הדפדפן לא מקבל שום דבר חדש. אידמפוטנטית.
+-- current_is_csm() או service_role. הדפדפן לא מקבל שום דבר חדש. ושינוי אחד ב-csm_prospect_save, לשני
+-- הערוצים: בעדכון, נייד שלא השתנה לא נבדק שוב מול הסוכנים (ליד שהצטרף נשאר ניתן לסימון). אידמפוטנטית.
 create or replace function public.csm_call_retry_set(p_call uuid, p_mode text, p_at timestamptz default null)
 returns jsonb
 language plpgsql
@@ -78,11 +79,14 @@ begin
     if v_e164 is null then
       return jsonb_build_object('error', 'invalid_phone');
     end if;
-    if exists (select 1 from public.agency_members m where m.phone_e164 = v_e164) then
-      return jsonb_build_object('error', 'phone_is_agent');
-    end if;
-    if exists (select 1 from public.csm_staff s where s.phone_e164 = v_e164) then
-      return jsonb_build_object('error', 'phone_is_staff');
+    -- נייד שלא השתנה בעדכון לא נבדק שוב: ליד שנרשם בינתיים כסוכן/ת (אותו נייד) עדיין עובר ל"הצטרף/ה"
+    if not exists (select 1 from public.csm_prospects p where p.id = p_id and p.phone_e164 = v_e164) then
+      if exists (select 1 from public.agency_members m where m.phone_e164 = v_e164) then
+        return jsonb_build_object('error', 'phone_is_agent');
+      end if;
+      if exists (select 1 from public.csm_staff s where s.phone_e164 = v_e164) then
+        return jsonb_build_object('error', 'phone_is_staff');
+      end if;
     end if;
     select id into v_other from public.csm_prospects where phone_e164 = v_e164 and id is distinct from p_id;
     if v_other is not null then

@@ -657,12 +657,20 @@ const NOTE_ERRORS: Record<string, string> = {
   not_allowed: "הכלי פתוח לצוות ההטמעה בלבד.",
 };
 const NOT_FOUND_AGENT = "agent_id לא נמצא. קודם csm_find_agent.";
+const isId = (v: unknown) => /^[0-9a-f-]{36}$/i.test(String(v ?? ""));
+// שגיאת מסד גולמית (באנגלית) לא חוזרת למודל: נרשמת ביומן, והתשובה בעברית
+const dbFail = (what: string, err: { message?: string }) => {
+  console.error(`csm tool ${what} failed`, err?.message);
+  return { ok: false, error: "משהו השתבש בשמירה. אפשר לנסות שוב בעוד רגע." };
+};
+// מודל ממלא לפעמים שדה רשות במחרוזת ריקה: ריק = "לא נאמר", כדי שלא יימחק מה שכבר שמור
+const given = (v: unknown) => v !== undefined && v !== null && String(v).trim() !== "";
 
 /* סוכן/ת שהצוות עובד/ת מולו/ה - אותו סינון של csm_agents_overview (פעיל/ה, לא סגור/ה, לא מנהל/ת
    פלטפורמה), בשאילתה אחת במקום כל הסקירה. לכלים שצריכים רק לוודא מזהה. */
 async function teamAgent(supabase: SupabaseClient, id: unknown): Promise<Row | null> {
   const s = String(id ?? "");
-  if (!/^[0-9a-f-]{36}$/i.test(s)) return null;
+  if (!isId(s)) return null;
   const { data } = await supabase.from("agency_members").select("id, display_name, phone, email")
     .eq("id", s).eq("active", true).is("closed_at", null).eq("is_platform_admin", false).maybeSingle();
   return (data as Row | null) ?? null;
@@ -694,10 +702,18 @@ export async function runCsmTool(
   }
 
   if (name === "csm_call_review") {
-    const { data: call } = await supabase.from("csm_calls").select("id, title, created_at, review")
-      .eq("id", String(input.call_id ?? "")).maybeSingle();
+    if (!isId(input.call_id)) return { ok: false, error: "השיחה לא נמצאה." };
+    const { data: call } = await supabase.from("csm_calls").select("id, title, created_at, status, review, review_error, processed_at")
+      .eq("id", String(input.call_id)).maybeSingle();
     if (!call) return { ok: false, error: "השיחה לא נמצאה." };
-    if (input.rerun || !call.review) {
+    if (!input.rerun && !call.review) {
+      // שאלה אינה מריצה ניתוח: אולי הוא עוד רץ (אחרי הסיכום), או שנכשל - רק rerun מפורש מריץ שוב
+      if (call.review_error) return { ok: false, error: `המנטור לא הצליח לנתח את השיחה: ${call.review_error}`, can_rerun: true };
+      const fresh = call.processed_at && Date.now() - Date.parse(String(call.processed_at)) < 5 * 60 * 1000;
+      if (call.status !== "done" || fresh) return { ok: true, pending: true, note: "המנטור עוד עובר על השיחה. אפשר לשאול שוב בעוד דקה-שתיים." };
+      return { ok: true, review: null, can_rerun: true, note: "המנטור לא עבר על השיחה הזו. אפשר להריץ (rerun)." };
+    }
+    if (input.rerun) {
       if (!extras.review) return { ok: false, error: "המנטור לא זמין כרגע." };
       const r = await extras.review(String(call.id));
       if ("error" in r) return { ok: false, error: r.error === "no_transcript" ? "אין תמלול לשיחה הזו, ולכן אין מה לנתח." : "השיחה לא נמצאה." };
@@ -720,7 +736,7 @@ export async function runCsmTool(
       supabase.from("csm_insight_reports").select("status, error, calls_count, report, created_at, days")
         .order("created_at", { ascending: false }).limit(1).maybeSingle(),
     ]);
-    if (error) return { ok: false, error: error.message };
+    if (error) return dbFail("csm tool", error);
     return { ok: true, days, counts: ov, last_report: rep ?? null };
   }
 
@@ -730,39 +746,40 @@ export async function runCsmTool(
     if (input.add) {
       const { data, error } = await supabase.rpc("_csm_agent_note_add_as",
         { p_staff_id: staff.id, p_agent_id: target.id, p_body: String(input.add) });
-      if (error) return { ok: false, error: error.message };
+      if (error) return dbFail("csm tool", error);
       const r = (data ?? {}) as Row;
       if (r.error) return { ok: false, error: NOTE_ERRORS[String(r.error)] || "ההערה לא נשמרה." };
       return { ok: true, saved: true, name: target.display_name };
     }
     const { data, error } = await supabase.from("csm_agent_notes").select("body, author_name, created_at")
       .eq("agent_id", target.id).order("created_at", { ascending: false }).limit(10);
-    if (error) return { ok: false, error: error.message };
+    if (error) return dbFail("csm tool", error);
     return { ok: true, name: target.display_name,
       notes: ((data as Row[] | null) ?? []).map((n) => ({ date: String(n.created_at).slice(0, 10), by: n.author_name, text: n.body })) };
   }
 
   if (name === "csm_call_followup") {
-    if (!input.note && !input.retry) return { ok: false, error: "מה לעשות בשיחה - הערה או תזכורת לחזור?" };
-    const callId = String(input.call_id ?? "");
+    if (!given(input.note) && !input.retry) return { ok: false, error: "מה לעשות בשיחה - הערה או תזכורת לחזור?" };
+    if (!isId(input.call_id)) return { ok: false, error: "השיחה לא נמצאה." };
+    const callId = String(input.call_id);
     const mode = input.retry ? String(input.retry) : null;
-    const at = mode === "at" ? ilLocalToIso(input.date, input.time) : null;
-    if (mode === "at" && !at) return { ok: false, error: "צריך תאריך ושעה לתזכורת." };
-    // שתי הפונקציות בודקות שהשיחה קיימת (call_not_found), ואינן תלויות זו בזו
-    const [noteRes, retryRes] = await Promise.all([
-      input.note ? supabase.rpc("_csm_call_note_add_as", { p_staff_id: staff.id, p_call_id: callId, p_body: String(input.note) }) : null,
-      mode ? supabase.rpc("csm_call_retry_set", { p_call: callId, p_mode: mode, p_at: at }) : null,
-    ]);
     const out: Row = { ok: true };
-    for (const [res, kind] of [[noteRes, "note"], [retryRes, "retry"]] as const) {
-      if (!res) continue;
-      if (res.error) return { ok: false, error: res.error.message };
-      const r = (res.data ?? {}) as Row;
-      if (r.error === "call_not_found") return { ok: false, error: "השיחה לא נמצאה." };
-      if (r.error) return { ok: false, error: kind === "note" ? (NOTE_ERRORS[String(r.error)] || "ההערה לא נשמרה.")
-        : r.error === "invalid_time" ? "השעה כבר עברה." : "התזכורת לא נשמרה." };
-      if (kind === "note") out.note_saved = true;
-      else out.retry_at = r.retry_at ? ilWhen(r.retry_at) : null;
+    // קודם התזכורת (היא זו שנכשלת על שעה שעברה), ורק אחריה ההערה - כדי שתיקון השעה לא ירשום את ההערה פעמיים
+    if (mode) {
+      const at = mode === "at" ? ilLocalToIso(input.date, input.time) : null;
+      if (mode === "at" && !at) return { ok: false, error: "צריך תאריך ושעה לתזכורת." };
+      const { data, error } = await supabase.rpc("csm_call_retry_set", { p_call: callId, p_mode: mode, p_at: at });
+      if (error) return dbFail("retry", error);
+      const r = (data ?? {}) as Row;
+      if (r.error) return { ok: false, error: r.error === "call_not_found" ? "השיחה לא נמצאה." : r.error === "invalid_time" ? "השעה כבר עברה." : "התזכורת לא נשמרה." };
+      out.retry_at = r.retry_at ? ilWhen(r.retry_at) : null;
+    }
+    if (given(input.note)) {
+      const { data, error } = await supabase.rpc("_csm_call_note_add_as", { p_staff_id: staff.id, p_call_id: callId, p_body: String(input.note) });
+      if (error) return { ...dbFail("call note", error), retry_saved: !!mode };
+      const r = (data ?? {}) as Row;
+      if (r.error) return { ok: false, error: NOTE_ERRORS[String(r.error)] || "ההערה לא נשמרה.", retry_saved: !!mode };
+      out.note_saved = true;
     }
     return out;
   }
@@ -772,18 +789,19 @@ export async function runCsmTool(
       // עדכון בפונקציה דורס את כל השדות: מה שלא נאמר נשאר מהשורה הקיימת
       let cur: Row = {};
       if (input.id) {
+        if (!isId(input.id)) return { ok: false, error: PROSPECT_ERRORS.not_found };
         const { data: row } = await supabase.from("csm_prospects").select("name, phone_e164, email, office, notes, status")
           .eq("id", String(input.id)).maybeSingle();
         if (!row) return { ok: false, error: PROSPECT_ERRORS.not_found };
         cur = { ...row, phone: localDigits(row.phone_e164) };
       }
-      const f = (k: string) => (input[k] === undefined ? (cur[k] ?? null) : input[k]);
+      const f = (k: string) => (given(input[k]) ? input[k] : (cur[k] ?? null));
       const { data, error } = await supabase.rpc("csm_prospect_save", {
         p_id: input.id ? String(input.id) : null,
         p_name: f("name"), p_phone: f("phone"), p_email: f("email"),
         p_office: f("office"), p_notes: f("notes"), p_status: f("status"),
       });
-      if (error) return { ok: false, error: error.message };
+      if (error) return dbFail("csm tool", error);
       const r = (data ?? {}) as Row;
       if (r.error) return { ok: false, error: PROSPECT_ERRORS[String(r.error)] || "הליד לא נשמר." };
       return { ok: true, ...r };
@@ -792,7 +810,7 @@ export async function runCsmTool(
       .order("updated_at", { ascending: false }).limit(30);
     if (input.status) q = q.eq("status", String(input.status));
     const { data, error } = await q;
-    if (error) return { ok: false, error: error.message };
+    if (error) return dbFail("csm tool", error);
     return { ok: true, prospects: ((data as Row[] | null) ?? []).map((p) => ({
       prospect_id: p.id, name: p.name, phone: localDigits(p.phone_e164),
       email: p.email, office: p.office, notes: p.notes, status: PROSPECT_STATUS[String(p.status)] || p.status,
@@ -804,11 +822,12 @@ export async function runCsmTool(
     // הפונקציה דורסת את שלושת השדות, ולכן מה שלא נאמר עובר מהשורה הקיימת.
     const m = await teamAgent(supabase, input.agent_id);
     if (!m) return { ok: false, error: NOT_FOUND_AGENT };
-    const pick = (k: string, cur: unknown) => (input[k] === undefined ? cur : input[k]);
+    const pick = (k: string, cur: unknown) => (given(input[k]) ? input[k] : cur);
+    if (!given(m.display_name) && !given(input.name)) return { ok: false, error: "בכרטיס אין שם. מה השם של הסוכן/ת? (צריך שם כדי לשמור)" };
     const { data, error } = await supabase.rpc("csm_agent_update", {
       p_agent_id: m.id, p_name: pick("name", m.display_name), p_phone: pick("phone", m.phone), p_email: pick("email", m.email),
     });
-    if (error) return { ok: false, error: error.message };
+    if (error) return dbFail("csm tool", error);
     const r = (data ?? {}) as Row;
     if (r.error) return { ok: false, error: AGENT_UPDATE_ERRORS[String(r.error)] || "הפרטים לא נשמרו." };
     return { ok: true, saved: true };
