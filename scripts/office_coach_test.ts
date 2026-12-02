@@ -600,6 +600,9 @@ for (const kind of ["agent", "team", "office"] as const) {
     csm_agenda_list: /היומן/, csm_agenda_add: /היומן/, csm_agenda_update: /היומן/,
     csm_notifications: /התראות/, csm_settings: /הגדרות/,
     csm_links: /קישורים לסוכנים/, csm_send_to_agent: /קישורים לסוכנים/, csm_draft_message: /הודעה לסוכן\/ת/,
+    csm_call_agent: /חיוג מוקלט/, csm_call_review: /מה המנטור אמר על שיחה/, csm_insights: /מה חוזר בשיחות/,
+    csm_agent_notes: /הערות על סוכן\/ת/, csm_call_followup: /יומן השיחות/, csm_prospects: /לידים של ההטמעה/,
+    csm_update_agent: /עדכון פרטי סוכן\/ת/,
   };
   check("גבריאלה לצוות ההטמעה: ההיכרות מפרטת כל כלי, בשם, בלי מקף ארוך",
     CSM_TOOLS.every((t) => capAreas[t.name] && capAreas[t.name].test(caps)) && /^היי רותם, אני גבריאלה/.test(caps)

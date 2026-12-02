@@ -327,6 +327,110 @@ export const CSM_TOOLS: Anthropic.Tool[] = [
       required: ["agent_id"],
     },
   },
+  {
+    name: "csm_call_agent",
+    description:
+      "חיוג מוקלט דרך המספר הווירטואלי שלה (Click2Call): המערכת מצלצלת קודם אליה, ואחרי שהיא עונה מחברת לסוכן/ת, " +
+      "לליד או למספר. השיחה מוקלטת, הצד השני שומע על כך לפני החיבור, וההקלטה מתומללת ומנותחת ומגיעה אליה. " +
+      "יעד: agent_id (מ-csm_find_agent), prospect_id (מ-csm_prospects) או phone (+ name) - מספר ישראלי בלבד, " +
+      "ומספר חדש נקלט כליד. רק כשהיא ביקשה להתקשר.",
+    input_schema: {
+      type: "object",
+      properties: {
+        agent_id: { type: "string" },
+        prospect_id: { type: "string" },
+        phone: { type: "string" },
+        name: { type: "string", description: "לשם הליד, עם phone" },
+      },
+    },
+  },
+  {
+    name: "csm_call_review",
+    description:
+      "מה המנטור אמר על שיחה מוקלטת (call_id מ-csm_recent_calls או מההתראה): ההתנגדויות, איך נענו ומה כדאי לענות, " +
+      "שאלות, חלופות שהוזכרו, הערות על התסריט ופערי ידע. rerun=true - המנטור עובר על השיחה מחדש (ברקע, דקה-שתיים).",
+    input_schema: {
+      type: "object",
+      properties: { call_id: { type: "string" }, rerun: { type: "boolean" } },
+      required: ["call_id"],
+    },
+  },
+  {
+    name: "csm_insights",
+    description:
+      "מה חוזר בשיחות: ההתנגדויות, השאלות והחלופות הנפוצות בתקופה (ספירות), והניתוח הכולל האחרון של המנטור " +
+      "(תשובה לכל סוג התנגדות, שיפורים בתסריט, מה לנסות בשיחות הבאות). run=true - ניתוח כולל חדש (ברקע, דורש " +
+      "לפחות 3 שיחות שנותחו).",
+    input_schema: {
+      type: "object",
+      properties: { days: { type: "integer", description: "ברירת מחדל 90" }, run: { type: "boolean" } },
+    },
+  },
+  {
+    name: "csm_agent_notes",
+    description:
+      "הערות על סוכן/ת (פנימיות לצוות): בלי add - ההערות האחרונות; עם add - רישום הערה חדשה " +
+      "(\"תרשמי על דנה שהיא מעדיפה פגישות בבוקר\"). קודם csm_find_agent למזהה.",
+    input_schema: {
+      type: "object",
+      properties: { agent_id: { type: "string" }, add: { type: "string" } },
+      required: ["agent_id"],
+    },
+  },
+  {
+    name: "csm_call_followup",
+    description:
+      "על שיחה ביומן השיחות (call_id): note - הערה על השיחה; retry - תזכורת לחזור: hour (בעוד שעה), " +
+      "next_day (מחר בבוקר לפי ימי העבודה שלה), at (עם date ו-time), off (בלי תזכורת).",
+    input_schema: {
+      type: "object",
+      properties: {
+        call_id: { type: "string" },
+        note: { type: "string" },
+        retry: { type: "string", enum: ["hour", "next_day", "at", "off"] },
+        date: { type: "string", description: "YYYY-MM-DD, עם retry=at" },
+        time: { type: "string", description: "HH:MM, עם retry=at" },
+      },
+      required: ["call_id"],
+    },
+  },
+  {
+    name: "csm_prospects",
+    description:
+      "לידים של ההטמעה - משרדים וסוכנים שמגייסים ועוד לא במערכת (לא לידים של נכסים). action=list - הרשימה " +
+      "(עם status לסינון); action=save - ליד חדש (בלי id) או עדכון (עם id): name, phone, email, office, notes, " +
+      "status (new חדש, contacted פנינו, meeting נקבעה פגישה, joined הצטרף/ה, dropped ירד/ה).",
+    input_schema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["list", "save"] },
+        id: { type: "string" },
+        name: { type: "string" },
+        phone: { type: "string" },
+        email: { type: "string" },
+        office: { type: "string" },
+        notes: { type: "string" },
+        status: { type: "string", enum: ["new", "contacted", "meeting", "joined", "dropped"] },
+      },
+      required: ["action"],
+    },
+  },
+  {
+    name: "csm_update_agent",
+    description:
+      "עדכון פרטי קשר של סוכן/ת: שם, נייד או מייל קשר (לא מייל הכניסה). שדה שלא נשלח נשאר כמו שהוא. " +
+      "קודם csm_find_agent; לסכם לה את השינוי לפני הקריאה.",
+    input_schema: {
+      type: "object",
+      properties: {
+        agent_id: { type: "string" },
+        name: { type: "string" },
+        phone: { type: "string" },
+        email: { type: "string" },
+      },
+      required: ["agent_id"],
+    },
+  },
 ];
 
 /* ההנחיה לכל מטרה, מתוך CSM_PLAYBOOK, והקישור שמתאים לה. אותם כללים של המנטור:
@@ -362,6 +466,12 @@ export function csmCapabilities(name?: string | null, first = false): string {
     "- *התראות* - תזכורת לפני כל פגישה, סוכן/ת חדש/ה, מי שעבר/ה 5 ימים בלי גבריאלה, סיכום בוקר ועצה מהמנטור כל בוקר: \"מה ההתראות שלי?\"",
     "- *הגדרות* - \"תכבי לי את סיכום הבוקר\", \"תזכורת שעה לפני כל פגישה\", \"בלי וואטסאפ אחרי 20:00\"",
     "- *הודעה לסוכן/ת* - \"תכתבי ליוסי הודעה שמחזירה אותו\", \"הודעת תודה לדנה אחרי הפגישה\"; ואחרי סיכום שיחה - \"שלחי לו\" (אראה לך לפני)",
+    "- *חיוג מוקלט* - \"תתקשרי ליוסי\": אצלצל אלייך ואחבר אותו, והשיחה תוקלט ותנותח",
+    "- *מה המנטור אמר על שיחה* - התנגדויות ומה כדאי לענות; ו*מה חוזר בשיחות* - \"מה ההתנגדויות הנפוצות?\", \"תריצי ניתוח כולל\"",
+    "- *הערות על סוכן/ת* - \"תרשמי על דנה שהיא מעדיפה בוקר\", \"מה רשום על יוסי?\"",
+    "- *יומן השיחות* - הערה על שיחה ותזכורת לחזור: \"תזכירי לי לחזור אליו מחר בבוקר\"",
+    "- *לידים של ההטמעה* - משרדים שמגייסים: \"תוסיפי ליד: משרד אלון, 052-1234567\", \"מה הלידים הפתוחים?\"",
+    "- *עדכון פרטי סוכן/ת* - \"הנייד החדש של יוסי הוא 050-...\"",
     "- *קישורים לסוכנים* - \"מה הקישור למסלולים?\", \"תשלחי ליוסי את הקישור להוספת נכס ב-CRM\" (אראה לך את הנוסח לפני שאשלח), \"תכיני לי הודעה עם המסלולים למשרד אלון 052-1234567\" (קישור שנשלח מהטלפון שלך)",
     "",
     "אפשר לכתוב או לשלוח הודעה קולית. הכול נשמר גם באזור ההטמעה: https://shuknadlan.co.il/csm",
@@ -503,13 +613,198 @@ export type SendToAgent = (a: {
 // מספר הן מה שמוריד אותו. 40 ביום לאשת צוות הן הרבה מעבר לעבודה רגילה.
 const OUTREACH_DAILY_CAP = 40;
 
+/* מה שמחוץ למסד, מוזרק מאותה סיבה (csm-chat.ts): החיוג דרך twilio-voice, והמנטור שעובר על שיחה
+   או מריץ ניתוח כולל ברקע (_shared/csm-review.ts, csm-insights.ts - Deno.env, לא נטענים בבדיקה ב-node). */
+export type CsmExtras = {
+  dial?: (target: { agent_id?: string; prospect_id?: string; phone?: string; name?: string }) =>
+    Promise<{ success?: boolean; error?: string; prospect_id?: string | null }>;
+  review?: (callId: string) => void;
+  insights?: (reportId: string, days: number) => void;
+};
+
+const DIAL_ERRORS: Record<string, string> = {
+  no_line: "אין לך עדיין מספר וירטואלי, ובלעדיו אי אפשר לחייג מוקלט. לבקש מתומר.",
+  no_phone: "אין נייד בשורה שלך בצוות ההטמעה, ולכן אין לאן לצלצל.",
+  agent_not_found: "הסוכן/ת לא נמצא/ה או שאינו/ה פעיל/ה.",
+  agent_no_phone: "אין לסוכן/ת טלפון במערכת.",
+  prospect_not_found: "הליד לא נמצא.",
+  prospect_no_phone: "אין לליד הזה טלפון.",
+  invalid_phone: "המספר לא תקין לחיוג (ישראלי בלבד, בלי 1-700/1-800/1-900).",
+  phone_is_staff: "זה נייד של צוות ההטמעה.",
+  phone_is_agent: "המספר רשום לסוכן/ת שאינו/ה פעיל/ה.",
+  same_number: "זה הנייד שלך - אי אפשר לחבר שיחה לעצמך.",
+  rate_limited: "רק עכשיו יצאה שיחה. אפשר לנסות שוב בעוד כמה שניות.",
+  not_configured: "החיוג לא מוגדר כרגע בשרת.",
+  twilio_failed: "השיחה לא יצאה. אפשר לנסות שוב בעוד דקה.",
+};
+const PROSPECT_ERRORS: Record<string, string> = {
+  invalid_name: "צריך שם או טלפון.", invalid_phone: "הטלפון לא תקין.", invalid_email: "המייל לא תקין.",
+  invalid_status: "סטטוס לא מוכר.", not_found: "הליד לא נמצא.", phone_taken: "יש כבר ליד עם הטלפון הזה.",
+  phone_is_agent: "הטלפון רשום לסוכן/ת במערכת - הוא/היא כבר לא ליד.", phone_is_staff: "זה נייד של צוות ההטמעה.",
+  too_long: "אחד השדות ארוך מדי.",
+};
+const AGENT_UPDATE_ERRORS: Record<string, string> = {
+  agent_not_found: "הסוכן/ת לא נמצא/ה.", invalid_name: "השם לא תקין.", invalid_phone: "הנייד לא תקין.",
+  invalid_email: "המייל לא תקין.", phone_taken: "הנייד הזה כבר רשום לסוכן/ת אחר/ת.",
+  phone_is_staff: "זה נייד של צוות ההטמעה, והוא לא יכול להיות גם בכרטיס סוכן/ת.",
+};
+const PROSPECT_STATUS: Record<string, string> = { new: "חדש", contacted: "פנינו", meeting: "נקבעה פגישה", joined: "הצטרף/ה", dropped: "ירד/ה" };
+
 export async function runCsmTool(
   supabase: SupabaseClient, staff: { id: string; display_name?: string | null }, name: string, input: Record<string, unknown>,
   askMentor?: (q: unknown) => Promise<unknown>,
   busyCheck?: BusyCheck,
   sendToAgent?: SendToAgent,
+  extras: CsmExtras = {},
 ): Promise<unknown> {
   if (!staff?.id) return { ok: false, error: "הכלי פתוח לצוות ההטמעה בלבד." };
+
+  if (name === "csm_call_agent") {
+    if (!extras.dial) return { ok: false, error: "החיוג לא זמין כרגע." };
+    const t: { agent_id?: string; prospect_id?: string; phone?: string; name?: string } = {};
+    if (input.agent_id) {
+      const rows = await overviewRows(supabase);
+      const target = rows.find((r) => r.agent_id === String(input.agent_id));
+      if (!target) return { ok: false, error: "agent_id לא נמצא. קודם csm_find_agent." };
+      t.agent_id = String(target.agent_id);
+    } else if (input.prospect_id) t.prospect_id = String(input.prospect_id);
+    else if (input.phone) { t.phone = String(input.phone); if (input.name) t.name = String(input.name).slice(0, 120); }
+    else return { ok: false, error: "למי להתקשר? צריך סוכן/ת, ליד או מספר." };
+    const r = await extras.dial(t);
+    if (r?.error || !r?.success) return { ok: false, error: DIAL_ERRORS[String(r?.error)] || "השיחה לא יצאה. אפשר לנסות שוב." };
+    return { ok: true, note: "מצלצלים אלייך עכשיו מהמספר הווירטואלי. אחרי שתעני - חיבור, והצד השני שומע שהשיחה מוקלטת. ההקלטה והסיכום יגיעו אלייך.",
+      new_prospect: !t.agent_id && !t.prospect_id ? (r.prospect_id ?? null) : null };
+  }
+
+  if (name === "csm_call_review") {
+    const { data: call } = await supabase.from("csm_calls").select("*").eq("id", String(input.call_id ?? "")).maybeSingle();
+    if (!call) return { ok: false, error: "השיחה לא נמצאה." };
+    if (input.rerun || !call.review) {
+      if (!call.transcript) return { ok: false, error: "אין תמלול לשיחה הזו, ולכן אין מה לנתח." };
+      if (!extras.review) return { ok: false, error: "המנטור לא זמין כרגע." };
+      extras.review(String(call.id));
+      return { ok: true, started: true, note: "המנטור עובר על השיחה עכשיו (דקה-שתיים). אחר כך אפשר לשאול שוב." };
+    }
+    return { ok: true, call_id: call.id, title: call.title, date: String(call.created_at).slice(0, 10), review: call.review };
+  }
+
+  if (name === "csm_insights") {
+    const days = Math.min(365, Math.max(7, Math.round(num(input.days) || 90)));
+    if (input.run) {
+      if (!extras.insights) return { ok: false, error: "הניתוח הכולל לא זמין כרגע." };
+      const recent = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+      const { data: running } = await supabase.from("csm_insight_reports").select("id")
+        .eq("status", "processing").gte("created_at", recent).limit(1).maybeSingle();
+      if (running) return { ok: true, started: false, note: "ניתוח כולל כבר רץ. אפשר לשאול שוב בעוד דקה-שתיים." };
+      const { data: ov } = await supabase.rpc("csm_insights_overview", { p_days: days });
+      if (num((ov as Row | null)?.calls_reviewed) < 3) return { ok: false, error: "צריך לפחות 3 שיחות שהמנטור עבר עליהן כדי להריץ ניתוח כולל." };
+      const { data: row, error } = await supabase.from("csm_insight_reports").insert({ staff_id: staff.id, days }).select("id").single();
+      if (error || !row) return { ok: false, error: "לא הצלחתי להתחיל את הניתוח." };
+      extras.insights(String(row.id), days);
+      return { ok: true, started: true, note: "הניתוח הכולל רץ עכשיו (כמה דקות). אחר כך: \"מה יצא בניתוח הכולל?\"" };
+    }
+    const [{ data: ov, error }, { data: rep }] = await Promise.all([
+      supabase.rpc("csm_insights_overview", { p_days: days }),
+      supabase.from("csm_insight_reports").select("status, error, calls_count, report, created_at, days")
+        .order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, days, counts: ov, last_report: rep ?? null };
+  }
+
+  if (name === "csm_agent_notes") {
+    const rows = await overviewRows(supabase);
+    const target = rows.find((r) => r.agent_id === String(input.agent_id));
+    if (!target) return { ok: false, error: "agent_id לא נמצא. קודם csm_find_agent." };
+    if (input.add) {
+      const body = String(input.add).trim().slice(0, 2000);
+      if (!body) return { ok: false, error: "מה לרשום?" };
+      const { error } = await supabase.from("csm_agent_notes")
+        .insert({ agent_id: target.agent_id, body, author_name: staff.display_name || "צוות ההטמעה" });
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, saved: true, name: target.display_name };
+    }
+    const { data, error } = await supabase.from("csm_agent_notes").select("body, author_name, created_at")
+      .eq("agent_id", target.agent_id).order("created_at", { ascending: false }).limit(10);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, name: target.display_name,
+      notes: ((data as Row[] | null) ?? []).map((n) => ({ date: String(n.created_at).slice(0, 10), by: n.author_name, text: n.body })) };
+  }
+
+  if (name === "csm_call_followup") {
+    const callId = String(input.call_id ?? "");
+    const { data: call } = await supabase.from("csm_calls").select("id").eq("id", callId).maybeSingle();
+    if (!call) return { ok: false, error: "השיחה לא נמצאה." };
+    const out: Row = { ok: true };
+    if (input.note) {
+      const body = String(input.note).trim().slice(0, 2000);
+      const { error } = await supabase.from("csm_call_notes")
+        .insert({ call_id: callId, body, author_name: staff.display_name || "צוות ההטמעה" });
+      if (error) return { ok: false, error: error.message };
+      out.note_saved = true;
+    }
+    if (input.retry) {
+      const mode = String(input.retry);
+      const at = mode === "at" ? ilLocalToIso(input.date, input.time) : null;
+      if (mode === "at" && !at) return { ok: false, error: "צריך תאריך ושעה לתזכורת." };
+      const { data, error } = await supabase.rpc("csm_call_retry_set", { p_call: callId, p_mode: mode, p_at: at });
+      if (error) return { ok: false, error: error.message };
+      const r = (data ?? {}) as Row;
+      if (r.error) return { ok: false, error: r.error === "invalid_time" ? "השעה כבר עברה." : "התזכורת לא נשמרה." };
+      out.retry_at = r.retry_at ? ilWhen(r.retry_at) : null;
+    }
+    if (!input.note && !input.retry) return { ok: false, error: "מה לעשות בשיחה - הערה או תזכורת לחזור?" };
+    return out;
+  }
+
+  if (name === "csm_prospects") {
+    if (input.action === "save") {
+      // עדכון בפונקציה דורס את כל השדות: מה שלא נאמר נשאר מהשורה הקיימת
+      let cur: Row = {};
+      if (input.id) {
+        const { data: row } = await supabase.from("csm_prospects").select("name, phone_e164, email, office, notes, status")
+          .eq("id", String(input.id)).maybeSingle();
+        if (!row) return { ok: false, error: PROSPECT_ERRORS.not_found };
+        cur = { ...row, phone: row.phone_e164 ? "0" + String(row.phone_e164).replace(/^972/, "") : null };
+      }
+      const f = (k: string) => (input[k] === undefined ? (cur[k] ?? null) : input[k]);
+      const { data, error } = await supabase.rpc("csm_prospect_save", {
+        p_id: input.id ? String(input.id) : null,
+        p_name: f("name"), p_phone: f("phone"), p_email: f("email"),
+        p_office: f("office"), p_notes: f("notes"), p_status: f("status"),
+      });
+      if (error) return { ok: false, error: error.message };
+      const r = (data ?? {}) as Row;
+      if (r.error) return { ok: false, error: PROSPECT_ERRORS[String(r.error)] || "הליד לא נשמר." };
+      return { ok: true, ...r };
+    }
+    let q = supabase.from("csm_prospects").select("id, name, phone_e164, email, office, notes, status, updated_at")
+      .order("updated_at", { ascending: false }).limit(30);
+    if (input.status) q = q.eq("status", String(input.status));
+    const { data, error } = await q;
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, prospects: ((data as Row[] | null) ?? []).map((p) => ({
+      prospect_id: p.id, name: p.name, phone: p.phone_e164 ? "0" + String(p.phone_e164).replace(/^972/, "") : null,
+      email: p.email, office: p.office, notes: p.notes, status: PROSPECT_STATUS[String(p.status)] || p.status,
+      updated: String(p.updated_at).slice(0, 10) })) };
+  }
+
+  if (name === "csm_update_agent") {
+    // כמו כל כלי שכותב: רק מי שברשימה של הצוות (לא מנהלי פלטפורמה, לא מזהה שהמודל המציא)
+    const rows = await overviewRows(supabase);
+    if (!rows.some((r) => r.agent_id === String(input.agent_id ?? ""))) return { ok: false, error: "agent_id לא נמצא. קודם csm_find_agent." };
+    const { data: m } = await supabase.from("agency_members").select("id, display_name, phone, email")
+      .eq("id", String(input.agent_id)).maybeSingle();
+    if (!m) return { ok: false, error: "agent_id לא נמצא. קודם csm_find_agent." };
+    const pick = (k: string, cur: unknown) => (input[k] === undefined ? cur : input[k]);
+    const { data, error } = await supabase.rpc("csm_agent_update", {
+      p_agent_id: m.id, p_name: pick("name", m.display_name), p_phone: pick("phone", m.phone), p_email: pick("email", m.email),
+    });
+    if (error) return { ok: false, error: error.message };
+    const r = (data ?? {}) as Row;
+    if (r.error) return { ok: false, error: AGENT_UPDATE_ERRORS[String(r.error)] || "הפרטים לא נשמרו." };
+    return { ok: true, saved: true };
+  }
 
   if (name === "csm_ask_mentor") {
     return askMentor ? await askMentor(input.question) : { ok: false, error: "המנטור לא זמין כרגע." };

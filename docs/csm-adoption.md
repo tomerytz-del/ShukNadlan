@@ -499,6 +499,22 @@ Claude עם `tool_choice` מאולץ (`save_call_analysis`) - סיכום, טון
 | `csm_links` | הקישורים לאתר ול-CRM (רשימה סגורה), ועם `agent_id` - הכתובות האישיות של הסוכן/ת |
 | `csm_draft_message` | הנתונים וההנחיה לניסוח הודעה לסוכן/ת לפי מטרה (להחזיר, לתאם פגישה, תודה ויעד, תזכורת ליעד, חיזוק). גבריאלה כותבת, ו-`csm_send_to_agent` מציג ושולח |
 | `csm_send_to_agent` | הודעה לסוכן/ת מהמספר של גבריאלה, בשמה, עם קישור אחד - **רק אחרי שראתה את הנוסח ואישרה** (למטה) |
+| `csm_call_agent` | חיוג מוקלט (Click2Call) לסוכן/ת, לליד או למספר: `twilio-voice?task=csm-click2call` כ-service_role עם `staff_id` (`extras.dial` ב-`csm-chat.ts`). אותן בדיקות של החיוג מהאזור, והודעות השגיאה ב-`DIAL_ERRORS` |
+| `csm_call_review` | מה המנטור אמר על שיחה (`csm_calls.review`), ו-`rerun` - ניתוח חוזר ברקע (`reviewCsmCall`) |
+| `csm_insights` | הספירות (`csm_insights_overview`) והניתוח הכולל האחרון; `run` - ניתוח חדש ברקע (`runInsightsReport`, לפחות 3 שיחות) |
+| `csm_agent_notes` | הערות על סוכן/ת: קריאה, או רישום (`csm_agent_notes`, עם שמה כמחברת) |
+| `csm_call_followup` | הערה על שיחה (`csm_call_notes`) ותזכורת לחזור (`csm_call_retry_set`: שעה, מחר בבוקר, שעה מסוימת, ביטול) |
+| `csm_prospects` | לידים של ההטמעה: רשימה, ליד חדש ועדכון (`csm_prospect_save`; בעדכון מה שלא נאמר נשאר מהשורה) |
+| `csm_update_agent` | שם, נייד ומייל קשר של סוכן/ת מהרשימה (`csm_agent_update`) |
+
+**הכלים שנוספו ב-2.12.2026 (בקשת תומר: כל מה שהאזור עושה - גם בוואטסאפ).** גבריאלה רצה כ-`service_role`, ולכן
+`csm_call_retry_set`, `csm_prospect_save` ו-`csm_agent_update` בודקות מעכשיו `current_is_csm()` **או** `service_role`
+(`20271223100000`, אותו דפוס של `csm_insights_overview`). הדפדפן לא קיבל דבר חדש. ‏`twilio-voice` מקבל חיוג
+ב-service_role רק עם `staff_id` של אשת צוות פעילה, ולא בסוד ה-cron. מה שתלוי ב-Deno (החיוג, המנטור) מוזרק
+ל-`runCsmTool` ב-`CsmExtras`, כדי ש-`csm-tools.ts` נשאר נבדק ב-node.
+
+**רק מערך ההטמעה:** `CSM_BOT_SYSTEM` אומר במפורש שכל בקשה מחוץ להטמעה ולהדרכה (נכסים, לקוחות או לידים של
+סוכנים, מסלולים, תשלומים, שאלה כללית) - מחוץ לתפקיד, ו"לידים" אצלה הם לידים של ההטמעה.
 
 **מי שאינו/ה במאגר:** `csm_agents_overview` מחזירה סוכנים פעילים בלבד, בלי מנהלי
 הפלטפורמה (`is_platform_admin`) - תומר, למשל, אינו שם בכוונה. סוכן/ת שהשם בכרטיס
