@@ -78,8 +78,8 @@ const MSG_VOICEMAIL_DONE = "תודה, ההודעה נשמרה.";
 const VOICEMAIL_MAX_SEC = 120;
 const VOICEMAIL_MIN_SEC = 2;
 const MSG_UNASSIGNED = "המספר אינו פעיל כרגע. תודה.";
-// חיוג יוצא של אשת צוות (csmClick2Call): ההודעה לסוכן/ת נשמעת לפני החיבור (כמו MSG_RECORDED)
-const MSG_C2C_NOTICE = "שלום, כאן צוות ההטמעה של שוק נדל״ן. השיחה מוקלטת לשיפור השירות.";
+// שיחות צוות ההטמעה (נכנסות למספר שלה וחיוג יוצא) - **בלי** הודעת "השיחה מוקלטת" (החלטת תומר,
+// 2.12.2026): אשת הצוות אחראית לומר לסוכן/ת שהשיחה מוקלטת. הקווים של הסוכנים נשארים עם MSG_RECORDED.
 const MSG_C2C_FAILED = "לא הצלחנו לחבר את השיחה. אפשר לנסות שוב מהאזור.";
 const MSG_C2C_NO_ANSWER = "הסוכן לא ענה. אפשר לנסות שוב מאוחר יותר.";
 
@@ -1620,8 +1620,8 @@ async function csmIncoming(p: URLSearchParams, line: CsmLine): Promise<Response>
     })).catch((err) => console.error("csm log failed", err)));
     return xml(`<Say ${VOICE}>${escXml(MSG_MISSED)}</Say><Hangup/>`);
   }
-  // השורה ביומן נפתחת עם הגעת השיחה, במצב abandoned: מתקשר/ת שמנתק/ת בזמן ההודעה "השיחה מוקלטת"
-  // לא מגיע/ה ל-<Dial>, ואין אחריו שום אירוע. ה-<Dial> מעביר אותה ל-ringing (csmLeg), וממנו
+  // השורה ביומן נפתחת עם הגעת השיחה, במצב abandoned: מתקשר/ת שמנתק/ת לפני שה-<Dial> מתחיל
+  // לא מגיע/ה אליו, ואין אחריו שום אירוע. ה-<Dial> מעביר אותה ל-ringing (csmLeg), וממנו
   // לנענתה (csmLeg) או לא נענתה (csmDial); ההקלטה ממלאת את אותה שורה (csmProcessRecording).
   EdgeRuntime.waitUntil(csmCounterparty(from, "", "").then(({ agent, prospect, who }) => csmLogCall({
     staffId: line.staff_id, lineId: line.id, callSid: p.get("CallSid") || "", direction: "inbound", callStatus: "abandoned", from,
@@ -1632,9 +1632,9 @@ async function csmIncoming(p: URLSearchParams, line: CsmLine): Promise<Response>
   const action = escXml(csmCb("csm-dial", line.id, from));
   const recCb = escXml(csmCb("csm-recording", line.id, from));
   const legCb = escXml(`${PUBLIC_BASE}?event=csm-leg`);
+  // בלי הודעת הקלטה (ראו למעלה, ליד MSG_RECORDED): אשת הצוות אומרת לסוכן/ת בעצמה
   return xml(
-    `<Say ${VOICE}>${escXml(MSG_RECORDED)}</Say>` +
-      `<Dial callerId="${escXml(callerId)}" timeout="${DIAL_TIMEOUT_SEC}" answerOnBridge="true" ` +
+    `<Dial callerId="${escXml(callerId)}" timeout="${DIAL_TIMEOUT_SEC}" answerOnBridge="true" ` +
       `record="record-from-answer-dual" recordingStatusCallback="${recCb}" recordingStatusCallbackEvent="completed" ` +
       `action="${action}" method="POST"><Number statusCallback="${legCb}" statusCallbackEvent="initiated answered" ` +
       `statusCallbackMethod="POST">${escXml(target)}</Number></Dial>`,
@@ -2032,12 +2032,11 @@ async function csmC2cBridge(q: URLSearchParams): Promise<Response> {
   }
   const recCb = escXml(csmCb("csm-recording", line.id, "", csmTargetQs(agentId, prospectId)));
   const action = escXml(csmCb("csm-c2c-done", line.id, "", csmTargetQs(agentId, prospectId)));
-  const notice = escXml(`${PUBLIC_BASE}?event=csm-c2c-notice`);
   return xml(
     `<Say ${VOICE}>${escXml(name ? "מחברים אותך אל " + name : "מחברים אותך")}</Say>` +
       `<Dial callerId="${escXml(line.twilio_number)}" timeout="${DIAL_TIMEOUT_SEC}" answerOnBridge="true" ` +
       `record="record-from-answer-dual" recordingStatusCallback="${recCb}" recordingStatusCallbackEvent="completed" ` +
-      `action="${action}" method="POST"><Number url="${notice}" method="POST">${escXml(target)}</Number></Dial>`,
+      `action="${action}" method="POST"><Number>${escXml(target)}</Number></Dial>`,
   );
 }
 
@@ -2153,8 +2152,6 @@ Deno.serve(async (req: Request) => {
       return csmRecording(params, url.searchParams);
     case "csm-c2c":
       return await csmC2cBridge(url.searchParams);
-    case "csm-c2c-notice":
-      return xml(`<Say ${VOICE}>${escXml(MSG_C2C_NOTICE)}</Say>`);
     case "csm-c2c-done":
       return csmC2cDone(params, url.searchParams);
     default:

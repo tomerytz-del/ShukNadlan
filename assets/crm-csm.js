@@ -654,7 +654,7 @@ const CSM_CALL_FILTERS = [['all', 'הכל'], ['inbound', 'נכנסות'], ['outb
 let csmCallSearch = '', csmCallSearchT = null;        // חיפוש חופשי בשורות שנטענו: כותרת, שם, טלפון, סיכום
 let csmCallFrom = '', csmCallTo = '';   // טווח תאריכים (YYYY-MM-DD) - מסונן במסד, לא רק ב-300 האחרונות
 let csmStaffNames = null;      // staff_id -> שם, לעמודת "בצוות" בפיקוח (csm_staff_list - מנהל/ת הפלטפורמה בלבד)
-// abandoned: השורה נפתחת עם הגעת השיחה, ומי שנשאר/ה כך ניתק/ה בזמן ההודעה "השיחה מוקלטת" (twilio-voice, csmIncoming)
+// abandoned: השורה נפתחת עם הגעת השיחה, ומי שנשאר/ה כך ניתק/ה לפני שהחיוג אלייך התחיל (twilio-voice, csmIncoming)
 const CSM_CALL_OUTCOME = { answered:['נענתה', 'seen'], no_answer:['לא נענתה', 'miss'], busy:['תפוס', 'miss'], failed:['השיחה נכשלה', 'miss'],
   voicemail:['תא קולי', 'rec'], abandoned:['ניתק/ה לפני החיבור', 'miss'], ringing:['מצלצלת', ''] };
 
@@ -1012,7 +1012,7 @@ function csmCallDetailHtml(c){
   return `<div class="csm-call-detail">
     ${facts}
     ${csmRetryHtml(c)}
-    ${logged ? `<p class="csm-hint">${csmCallOutcome(c) === 'abandoned' ? 'המתקשר/ת ניתק/ה בזמן ההודעה "השיחה מוקלטת", לפני שהשיחה הגיעה אלייך' : csmCallOutcome(c) === 'answered' || csmCallOutcome(c) === 'ringing' ? 'ההקלטה עוד לא הגיעה' : 'השיחה לא נענתה'}, ולכן אין הקלטה, תמלול או סיכום.</p>` : csmAudioHtml(c)}
+    ${logged ? `<p class="csm-hint">${csmCallOutcome(c) === 'abandoned' ? 'המתקשר/ת ניתק/ה לפני שהשיחה הגיעה אלייך' : csmCallOutcome(c) === 'answered' || csmCallOutcome(c) === 'ringing' ? 'ההקלטה עוד לא הגיעה' : 'השיחה לא נענתה'}, ולכן אין הקלטה, תמלול או סיכום.</p>` : csmAudioHtml(c)}
     ${tabBar}
     <div class="csm-tab-body" role="tabpanel">${body}</div>
     <div class="csm-call-actions csm-sticky">
@@ -2150,7 +2150,7 @@ function csmWatchNewCall(since, tries){
   }, 60000);
 }
 async function csmStartC2c(btn, body, name){
-  if (!confirm('המערכת תצלצל קודם אלייך, ואחרי שתעני תחבר אותך ל' + name + '. השיחה מוקלטת ומנותחת, והצד השני שומע על כך לפני החיבור. להמשיך?')) return;
+  if (!confirm('המערכת תצלצל קודם אלייך, ואחרי שתעני תחבר אותך ל' + name + '. השיחה מוקלטת ומנותחת, ואין הודעת הקלטה לצד השני - באחריותך לומר לו/ה שהשיחה מוקלטת. להמשיך?')) return;
   btn.disabled = true;
   const r = await csmTwilio('csm-click2call', body);
   // שגיאה משאירה את התפריט או את טופס החיוג פתוח, כדי לתקן את המספר ולנסות שוב
