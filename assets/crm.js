@@ -15570,6 +15570,8 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
     return;
   }
 
+  // הדגל נקרא בנפרד בפתיחת העריכה: ממתינים לו, כדי ששמירה מהירה לא תשאיר אותו כמו שהיה
+  await npNoFeeLoad;
   const payload = {
     ...npNoFeePayload(),
     title: document.getElementById('npTitle').value,
@@ -16639,9 +16641,11 @@ function referralSchemaMissing(error){ return !!error && /referred_(by|at)/.test
 const PROPERTY_SHARE_LEVEL_COLUMN = ', share_level';
 function shareLevelSchemaMissing(error){ return !!error && /share_level/.test(error.message || ''); }
 function airLivingColumnMissing(error){
-  return !!error && /air_directions|living_room_sqm|required_directions|min_air_directions|min_living_room_sqm/.test(error.message || '');
+  // no_broker_fee (20271221090000) נוסעת באותו מסלול: עמודה שהאתר כותב לפני שהמיגרציה רצה
+  return !!error && /air_directions|living_room_sqm|required_directions|min_air_directions|min_living_room_sqm|no_broker_fee/.test(error.message || '');
 }
 function stripAirLiving(payload){
+  delete payload.no_broker_fee;
   delete payload.air_directions;
   delete payload.living_room_sqm;
   delete payload.required_directions;
@@ -20054,7 +20058,8 @@ const PARCEL_APPROX_MAX_SPAN_M = 2000;
    העמודה נוספת במיגרציה שעולה אחרי האתר, ולכן היא לא ברשימת העמודות של "הנכסים שלי": נקראת כאן
    בנפרד, ונכתבת רק כשיש מה לכתוב (האפשרות נבחרה) או כשידוע שהעמודה קיימת (הקריאה הצליחה). */
 const NO_FEE_CONDITION = 'new_from_contractor_no_fee';
-let npNoFeeKnownFor = null;
+let npNoFeeKnownFor = null, npNoFeeLoad = Promise.resolve(), npCondTouched = false;
+document.getElementById('npCondition').addEventListener('change', ()=>{ npCondTouched = true; });
 function npConditionChoice(){
   const v = document.getElementById('npCondition').value;
   return v === NO_FEE_CONDITION ? { condition:'new_from_contractor', noFee:true } : { condition:v, noFee:false };
@@ -20063,15 +20068,17 @@ function npNoFeePayload(){
   const noFee = currentCategory !== 'commercial' && npConditionChoice().noFee;
   return (noFee || (editingPropertyId && npNoFeeKnownFor === editingPropertyId)) ? { no_broker_fee: noFee } : {};
 }
-async function loadNoBrokerFee(p){
-  npNoFeeKnownFor = null;
-  if (!p || !p.id) return;
-  const { data, error } = await sb.from('properties').select('no_broker_fee').eq('id', p.id).maybeSingle();
-  if (error || !data || editingPropertyId !== p.id) return;
-  npNoFeeKnownFor = p.id;
-  const sel = document.getElementById('npCondition');
-  // רק אם המשתמש/ת לא שינה/שינתה בינתיים את הבחירה
-  if (data.no_broker_fee && sel.value === 'new_from_contractor') sel.value = NO_FEE_CONDITION;
+function loadNoBrokerFee(p){
+  npNoFeeKnownFor = null; npCondTouched = false;
+  npNoFeeLoad = (async ()=>{
+    if (!p || !p.id) return;
+    const { data, error } = await sb.from('properties').select('no_broker_fee').eq('id', p.id).maybeSingle();
+    if (error || !data || editingPropertyId !== p.id) return;
+    npNoFeeKnownFor = p.id;
+    const sel = document.getElementById('npCondition');
+    // רק אם המשתמש/ת לא נגע/ה בינתיים בבחירה
+    if (data.no_broker_fee && !npCondTouched && sel.value === 'new_from_contractor') sel.value = NO_FEE_CONDITION;
+  })().catch(()=>{});
 }
 function openEditProperty(p){
   editingPropertyId = p.id;

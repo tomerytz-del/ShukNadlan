@@ -3876,19 +3876,22 @@ function updateCashNeeded(price, equity){
   // וכך גם "חדש מקבלן - ללא עמלת תיווך" (properties.no_broker_fee, נבחר בטופס הנכס): שיווק ישיר מהקבלן
   // נמכר בלי דמי תיווך לקונה, והשורה יורדת לגמרי. "חדש מקבלן" רגיל נשאר עם דמי תיווך: יועץ/ת שאינו/ה
   // המשווק/ת של הקבלן גובה אותם (תומר, 2.12.2026). בלי העמודה (האתר עלה לפני המיגרציה) השורה מוצגת
-  const fromBuilder = currentProperty.no_broker_fee === true;
-  const noFee = fromBuilder || !!(window.OpenHouse && OpenHouse.live(currentProperty));
+  // הדגל תקף רק יחד עם "חדש מקבלן": כותב אחר (גבריאלה, ייבוא) יכול לשנות את המצב ולהשאיר אותו דלוק
+  const fromBuilder = currentProperty.no_broker_fee === true && currentProperty.condition === 'new_from_contractor';
+  const inFair = !!(window.OpenHouse && OpenHouse.live(currentProperty));
+  const noFee = fromBuilder || inFair;
   const c = PurchaseCosts.breakdown({ price, equity, buyer: cashBuyer, noBrokerFee: noFee });
   document.getElementById('calcCashTotal').textContent = nis(c.total);
   document.getElementById('cashEquity').textContent = nis(c.equity) + ' ₪';
   document.getElementById('cashTax').textContent = c.tax ? nis(c.tax) + ' ₪' : '0 ₪ (פטור במדרגה הראשונה)';
   document.getElementById('cashLawyer').textContent = nis(c.lawyer) + ' ₪';
-  document.getElementById('cashBrokerRow').hidden = fromBuilder;
+  // ביריד הבתים הפתוחים השורה נשארת עם 0 ₪, כמו בשאר נכסי היריד
+  document.getElementById('cashBrokerRow').hidden = fromBuilder && !inFair;
   document.getElementById('cashBroker').textContent = noFee ? '0 ₪ (ללא עמלת תיווך)' : nis(c.broker) + ' ₪';
   document.getElementById('cashBankRow').hidden = !c.bank;
   document.getElementById('cashBank').textContent = nis(c.bank) + ' ₪';
   document.getElementById('calcCashFine').textContent =
-    `מס רכישה לפי מדרגות ${PurchaseCosts.TAX_AS_OF} ל${cashBuyer === 'single' ? 'דירה יחידה' : 'דירה נוספת'}; ${fromBuilder ? 'שכר טרחת עו״ד לפי שיעור מקובל, ובפועל לפי ההסכם. הנכס נמכר ישירות מהקבלן, ללא דמי תיווך.' : 'עו״ד ותיווך לפי שיעורים מקובלים, ובפועל לפי ההסכם.'} הערכה בלבד, לא ייעוץ מס.`;
+    `מס רכישה לפי מדרגות ${PurchaseCosts.TAX_AS_OF} ל${cashBuyer === 'single' ? 'דירה יחידה' : 'דירה נוספת'}; ${fromBuilder && !inFair ? 'שכר טרחת עו״ד לפי שיעור מקובל, ובפועל לפי ההסכם. הנכס נמכר ישירות מהקבלן, ללא דמי תיווך.' : 'עו״ד ותיווך לפי שיעורים מקובלים, ובפועל לפי ההסכם.'} הערכה בלבד, לא ייעוץ מס.`;
 }
 document.querySelectorAll('.calc-buyer button[data-buyer]').forEach(b => {
   b.addEventListener('click', ()=>{
