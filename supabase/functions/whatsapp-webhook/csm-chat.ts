@@ -161,6 +161,8 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
           method: "POST",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
           body: JSON.stringify({ ...target, staff_id: staff.id }),
+          // twilio-voice עונה מיד אחרי שהשיחה נוצרה ב-Twilio; שירות תקוע לא יתקע את התשובה שלה
+          signal: AbortSignal.timeout(20_000),
         });
         return await res.json().catch(() => ({ error: "twilio_failed" }));
       } catch (err) {
