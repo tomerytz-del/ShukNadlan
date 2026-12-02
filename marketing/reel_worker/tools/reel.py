@@ -124,7 +124,7 @@ def hook(p):
     city = p.get("city") or ""
     if p["category"] == "commercial":
         return f"מחפשים {Q.type_phrase(p)} {Q.deal_word(p)} ב{city}?"
-    kind = "דירה" if p.get("property_type") in ("דירה", "דירת גן", "גג/פנטהאוז", "דופלקס", "טריפלקס") else "בית"
+    kind = "דירה" if p.get("property_type") in ("דירה", "דירת גן", "גג/פנטהאוז", "מיני פנטהאוז", "דופלקס", "טריפלקס") else "בית"
     return f"מחפשים {kind}{' להשכרה' if p['deal_type'] == 'rent' else ''} ב{city}?"
 
 

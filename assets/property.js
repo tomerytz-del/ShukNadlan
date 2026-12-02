@@ -1875,16 +1875,20 @@ async function loadVisualizations(p, tourP){
    דגם מפורסם שקשור לנכס (plan_models.property_id) מחליף את תיבת ההדמיות ואת השלט שעל התמונה הראשית.
    נכס בלי דגם נשאר כמו שהיה. הצופה (/tour3d) לא נטען עד לחיצה: הוא ספריית 3D שלמה, ורוב הגולשים לא יכנסו.
    השאילתה נכשלת בשקט (עמודה שעוד לא קיימת, רשת): אז הנכס מציג את ההדמיות כרגיל. */
+/* תמונת השער של הסיור: צילום של הדגם עצמו במקום איור הקופסה. הצופה שומר אותו בדלי plan-posters כשהבעלים
+   מפרסם/ת או שומר/ת (assets/tour3d.js, sendPoster), ו-updated_at בכתובת מרענן את המטמון אחרי עריכה.
+   דגם שעוד אין לו צילום נשאר עם האיור. אין תמונת ברירת מחדל: צילום של דירה אחת אינו מוצג בנכס אחר. */
+const TOUR3D_POSTER_PREFIX = SUPABASE_URL + '/storage/v1/object/public/plan-posters/';
 /* מחזירה { id, floors } או null. הקישור אל הצופה נבנה כאן פעם אחת, וה-iframe מוסיף embed */
 async function loadTour3d(p){
   try{
     if (!window.supabase) return null;
     const { data, error } = await sbClient().from('plan_models')
-      .select('id')
+      .select('id,updated_at')
       .eq('property_id', p.id).eq('published', true).eq('status', 'ready')
       .order('floor_no', { ascending:true }).limit(10);
     if (error || !data || !data.length) return null;
-    const tour = { href: '/tour3d?m=' + encodeURIComponent(data[0].id), floors: data.length };
+    const tour = { href: '/tour3d?m=' + encodeURIComponent(data[0].id), floors: data.length, poster: TOUR3D_POSTER_PREFIX + encodeURIComponent(data[0].id) + '.jpg?v=' + encodeURIComponent(data[0].updated_at || '') };
     mountTour3d(tour);
     return tour;
   }catch(e){ console.warn('טעינת סיור תלת-ממדי נכשלה:', e); return null; }
@@ -1905,7 +1909,18 @@ function mountTour3d(tour){
   if (!section) return;
   document.getElementById('tour3dStart').addEventListener('click', ()=> startTour3d(tour));
   document.getElementById('tour3dFull').href = tour.href;
-  if (tour.floors > 1) document.getElementById('tour3dNote').textContent = 'בנכס ' + tour.floors + ' קומות. בוחרים קומה בכפתורים שמעל הדגם.';
+  // התמונה מחליפה את האיור רק אחרי שנטענה (אין צילום: האיור נשאר), ונטענת רק כשהתיבה מתקרבת למסך
+  const start = document.getElementById('tour3dStart');
+  const loadPoster = ()=>{
+    const img = new Image();
+    img.className = 't3-img'; img.alt = ''; img.decoding = 'async';
+    img.onload = ()=>{ const house = start.querySelector('.t3-house'); if (house) house.replaceWith(img); start.classList.add('has-img'); };
+    img.src = tour.poster;
+  };
+  if ('IntersectionObserver' in window){
+    const io = new IntersectionObserver(es=>{ if (es.some(e=> e.isIntersecting)){ io.disconnect(); loadPoster(); } }, { rootMargin:'600px' });
+    io.observe(section);
+  } else loadPoster();
   section.hidden = false;
   // השלט שעל התמונה: אותו כפתור ואותו מיקום של שלט ההדמיה, בנוסח אחר
   const btn = document.getElementById('vizJumpBtn');
@@ -2608,7 +2623,7 @@ const SIMILAR_MIN_SAME_CITY = 4;   // מתחת לזה משלימים מערים 
 const TYPE_FAMILIES = {
   'בית פרטי/קוטג\'':'house', 'קוטג\'':'house', 'וילה':'house', 'דו משפחתי':'house',
   'דירה':'apartment', 'דירות':'apartment', 'דירת גן':'apartment', 'גג/פנטהאוז':'apartment',
-  'פנטהאוז':'apartment', 'דופלקס':'apartment', 'טריפלקס':'apartment',
+  'פנטהאוז':'apartment', 'מיני פנטהאוז':'apartment', 'דופלקס':'apartment', 'טריפלקס':'apartment',
   'יחידת דיור':'apartment', 'סטודיו':'apartment', 'דירת סטודיו':'apartment',
   'חנויות/שטח מסחרי':'commercial', 'משרדים':'commercial', 'מבני תעשייה':'commercial',
   'בנין':'commercial', 'בניין':'commercial', 'מחסן':'commercial', 'חנות':'commercial',
@@ -2738,6 +2753,15 @@ function floorText(p){
   return p.total_floors ? base + ' מ־' + p.total_floors : base;
 }
 
+/* השדה garden_sqm הוא "גינה / מרפסת" בטופס, והוצג תמיד כ"גינה" - גם לפנטהאוז בקומה 8.
+   פנטהאוז / גג, או קומה 4 ומעלה - מרפסת; כל השאר - גינה. הסף כמו properties.has_own_garden
+   (20271211120000: שטח צמוד עד קומה 3 הוא גינה, ו"דירה עם גינה" בחיפוש מוצא אותו). העתק זהה ב-og-tags.ts (specPillsHtml),
+   ב-showcase.js, ב-marketing-copy.ts וב-reel_worker/tools/queue.py. */
+function outdoorLabel(p){
+  const t = String(p.property_type || '');
+  if (/פנטהאוז|גג/.test(t)) return 'מרפסת';
+  return Number(p.floor) >= 4 ? 'מרפסת' : 'גינה';
+}
 function renderSpecPills(p){
   const isRent = p.deal_type === 'rent';
   const moveIn = p.move_in_date
@@ -2752,7 +2776,7 @@ function renderSpecPills(p){
     p.price_per_sqm  ? { icon:'shekel', v:Number(p.price_per_sqm).toLocaleString('he-IL') + ' ₪',
                          k:isRent ? 'למ״ר לחודש' : 'מחיר למ״ר', accent:true } : null,
     p.built_size_sqm ? { icon:'area',   v:Number(p.built_size_sqm).toLocaleString('he-IL') + ' מ״ר', k:'שטח בנוי' } : null,
-    p.garden_sqm     ? { icon:'balcony',v:Number(p.garden_sqm).toLocaleString('he-IL') + ' מ״ר', k:'גינה' } : null,
+    p.garden_sqm     ? { icon:'balcony',v:Number(p.garden_sqm).toLocaleString('he-IL') + ' מ״ר', k:outdoorLabel(p) } : null,
     (window.ShukAirLiving && ShukAirLiving.customerLivingLine(p.living_room_sqm))
       ? { icon:'balcony', v:ShukAirLiving.customerLivingLine(p.living_room_sqm), k:'' } : null,
     (window.ShukAirLiving && ShukAirLiving.customerAirLine(p.air_directions))
@@ -3849,17 +3873,20 @@ function updateCashNeeded(price, equity){
   if (!window.PurchaseCosts || !(price > 0) || notHome || priceUnitOf(currentProperty) === 'sqm'){ box.hidden = true; return; }
   box.hidden = false;
   // נכס ביריד הבתים הפתוחים נמכר בלי עמלת תיווך (assets/open-house.js)
-  const noFee = !!(window.OpenHouse && OpenHouse.live(currentProperty));
+  // וכך גם "חדש מקבלן": יד ראשונה נמכרת בלי דמי תיווך לקונה, ולכן השורה יורדת לגמרי (תומר, 2.12.2026)
+  const fromBuilder = currentProperty.condition === 'new_from_contractor';
+  const noFee = fromBuilder || !!(window.OpenHouse && OpenHouse.live(currentProperty));
   const c = PurchaseCosts.breakdown({ price, equity, buyer: cashBuyer, noBrokerFee: noFee });
   document.getElementById('calcCashTotal').textContent = nis(c.total);
   document.getElementById('cashEquity').textContent = nis(c.equity) + ' ₪';
   document.getElementById('cashTax').textContent = c.tax ? nis(c.tax) + ' ₪' : '0 ₪ (פטור במדרגה הראשונה)';
   document.getElementById('cashLawyer').textContent = nis(c.lawyer) + ' ₪';
+  document.getElementById('cashBrokerRow').hidden = fromBuilder;
   document.getElementById('cashBroker').textContent = noFee ? '0 ₪ (ללא עמלת תיווך)' : nis(c.broker) + ' ₪';
   document.getElementById('cashBankRow').hidden = !c.bank;
   document.getElementById('cashBank').textContent = nis(c.bank) + ' ₪';
   document.getElementById('calcCashFine').textContent =
-    `מס רכישה לפי מדרגות ${PurchaseCosts.TAX_AS_OF} ל${cashBuyer === 'single' ? 'דירה יחידה' : 'דירה נוספת'}; עו״ד ותיווך לפי שיעורים מקובלים, ובפועל לפי ההסכם. הערכה בלבד, לא ייעוץ מס.`;
+    `מס רכישה לפי מדרגות ${PurchaseCosts.TAX_AS_OF} ל${cashBuyer === 'single' ? 'דירה יחידה' : 'דירה נוספת'}; ${fromBuilder ? 'שכר טרחת עו״ד לפי שיעור מקובל, ובפועל לפי ההסכם. נכס חדש מקבלן נמכר ללא דמי תיווך.' : 'עו״ד ותיווך לפי שיעורים מקובלים, ובפועל לפי ההסכם.'} הערכה בלבד, לא ייעוץ מס.`;
 }
 document.querySelectorAll('.calc-buyer button[data-buyer]').forEach(b => {
   b.addEventListener('click', ()=>{
