@@ -305,3 +305,15 @@ if (!shukVisitAttrTagged()) {
     document.head.appendChild(visitAttrScript);
   }
 }
+
+/* הודעת העוגיות (assets/cookie-notice.js): נטענת רק למי שעוד לא אישר/ה,
+   כדי שגולש/ת חוזר/ת לא ישלם/תשלם עליה בקשה. הקובץ בודק שוב בעצמו. */
+(function(){
+  try {
+    if (window.localStorage.getItem("shukCookieNotice")) return;
+  } catch (e) {}
+  var cookieNoticeScript = document.createElement("script");
+  cookieNoticeScript.async = true;
+  cookieNoticeScript.src = "/assets/cookie-notice.js";
+  document.head.appendChild(cookieNoticeScript);
+})();
