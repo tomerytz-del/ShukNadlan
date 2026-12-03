@@ -328,7 +328,7 @@ function csmRawGuessMap(headers, body){
     for (let i = 0; i < w; i++) if (body.filter(r => csmLooksLikePhone(r[i])).length >= Math.ceil(body.length / 2)){ map.phone = String(i); break; }
     if (map.phone === '') map.phone = '0';
     // בלי כותרות: העמודה שאחרי הטלפון היא השם (כמו rowsFromGrid)
-    const w = Math.max(...body.map(r => r.length), 1), p = Number(map.phone);
+    const p = Number(map.phone);
     if (map.name === '' && w > 1) map.name = String(p + 1 < w ? p + 1 : p - 1);
   }
   return map;
