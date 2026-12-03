@@ -11018,9 +11018,13 @@ async function toolRequestReview(ctx: ToolContext, input: Record<string, unknown
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(leadId)) {
     return { ok: false, error: "חסר ליד. מצאי אותו קודם עם list_leads (חיפוש לפי שם)." };
   }
-  const { data: lead } = await ctx.supabase.from("leads_masked")
-    .select("id, status, display_name, display_phone")
-    .eq("id", leadId).eq("agent_id", ctx.agent.id).maybeSingle();
+  // שתי השאילתות לא תלויות זו בזו: הליד, והאם כבר נכתבה עליו חוות דעת.
+  const [{ data: lead }, { data: done }] = await Promise.all([
+    ctx.supabase.from("leads_masked")
+      .select("id, status, display_name, display_phone")
+      .eq("id", leadId).eq("agent_id", ctx.agent.id).maybeSingle(),
+    ctx.supabase.from("reviews").select("id").eq("linked_lead_id", leadId).limit(1).maybeSingle(),
+  ]);
   if (!lead) return { ok: false, error: "לא נמצא ליד כזה אצל הסוכן/ת." };
   if (lead.status !== "unlocked") {
     return {
@@ -11028,7 +11032,6 @@ async function toolRequestReview(ctx: ToolContext, input: Record<string, unknown
       guidance: "אפשר לבקש חוות דעת רק על ליד שכבר נפתח. פתיחת ליד נעשית בדשבורד.",
     };
   }
-  const { data: done } = await ctx.supabase.from("reviews").select("id").eq("linked_lead_id", leadId).limit(1).maybeSingle();
   if (done) {
     return { ok: true, already_reviewed: true, guidance: "הלקוח/ה כבר השאיר/ה חוות דעת על הליד הזה. אין צורך לבקש שוב." };
   }
