@@ -34,6 +34,9 @@
   var GOOGLE_KEYS = ['gclid', 'gbraid', 'wbraid'];
   var EVENT_ID_MAX_AGE_MS = 2 * 60 * 1000;
   var CRM_INTAKE = '/functions/v1/create-own-agency';
+  /* אינטייקים שמקבלים ייחוס ומזהי לחיצה, אבל אינם דוחפים generate_lead או sign_up.
+     ה-event_id שלהם אינו נדרך ל-takeEventId, כדי שאירוע אחר לא ייקח אותו. */
+  var NO_EVENT = ['/functions/v1/newsletter-subscribe', '/functions/v1/developer-signup'];
   var INTAKES = [
     '/functions/v1/owner-lead-intake',
     '/functions/v1/property-inquiry-intake',
@@ -202,7 +205,14 @@
 
   var lastEvent = null;
 
-  /* ה-event_id של הבקשה האחרונה לאינטייק, אם נוצר בשתי הדקות האחרונות.
+  /* המזהה נדרך כשהתשובה חוזרת בהצלחה, לא כשהבקשה יוצאת: הדחיפה ל-dataLayer רצה
+     בטיפול של אותה תשובה, ולכן שתי בקשות במקביל אינן מחליפות מזהים, ובקשה שנכשלה
+     אינה משאירה מזהה שאירוע אחר ייקח. */
+  function armEventId(id, now) {
+    if (id) lastEvent = { id: String(id), at: typeof now === 'number' ? now : Date.now() };
+  }
+
+  /* ה-event_id של הבקשה האחרונה שהשרת אישר, אם היא מהשתי הדקות האחרונות.
      נקרא פעם אחת: אחרי הקריאה הוא מתאפס, כדי ששני אירועים לא יחלקו מזהה. */
   function takeEventId(now) {
     var at = typeof now === 'number' ? now : Date.now();
@@ -210,6 +220,11 @@
     lastEvent = null;
     if (!ev || at - ev.at >= EVENT_ID_MAX_AGE_MS || at < ev.at) return '';
     return ev.id;
+  }
+
+  /* המזהה לדחיפה: של הבקשה שאושרה, ואם אין - חדש. לעולם לא זורק. */
+  function eventId() {
+    try { return takeEventId() || newEventId(); } catch (e) { return ''; }
   }
 
   /* ה-CRM הוא דף של הסוכן/ת. ה-UTM שבדפדפן שלו/ה הוא של הקמפיין שלו/ה,
@@ -232,7 +247,7 @@
     return false;
   }
 
-  /* extra = { clicks, eventId, now }. בלי extra ההתנהגות היא של הייחוס בלבד.
+  /* extra = { clicks, eventId }. בלי extra ההתנהגות היא של הייחוס בלבד.
      ב-/crm מדביקים רק לפתיחת משרד (create-own-agency): שם ה-UTM והלחיצה הם
      של מי שנרשם/ה עכשיו. כל שאר הבקשות מה-CRM יוצאות כמו שהן. */
   function decorate(input, init, attr, extra) {
@@ -254,7 +269,6 @@
       if (eventId) {
         if (typeof data.event_id === 'string' && UUID.test(data.event_id)) eventId = data.event_id;
         else { data.event_id = eventId; changed = true; }
-        lastEvent = { id: eventId, at: extra && typeof extra.now === 'number' ? extra.now : Date.now() };
       }
       if (!changed) return init;
       var next = {};
@@ -268,33 +282,27 @@
     }
   }
 
-  function readStored() {
-    try { return JSON.parse(global.localStorage.getItem(KEY) || 'null'); }
+  function readKey(key) {
+    try { return JSON.parse(global.localStorage.getItem(key) || 'null'); }
     catch (e) { return null; }
   }
 
-  function writeStored(row) {
+  function writeKey(key, row) {
     try {
-      if (!row) global.localStorage.removeItem(KEY);
-      else global.localStorage.setItem(KEY, JSON.stringify(row));
+      if (!row) global.localStorage.removeItem(key);
+      else global.localStorage.setItem(key, JSON.stringify(row));
     } catch (e) { /* אחסון חסום - הייחוס יורד, הטופס נשאר */ }
   }
+
+  function readStored() { return readKey(KEY); }
+  function writeStored(row) { writeKey(KEY, row); }
 
   function currentPayload() {
     return payload(readStored(), Date.now());
   }
 
-  function readClicks() {
-    try { return JSON.parse(global.localStorage.getItem(CLICK_KEY) || 'null'); }
-    catch (e) { return null; }
-  }
-
-  function writeClicks(row) {
-    try {
-      if (!row) global.localStorage.removeItem(CLICK_KEY);
-      else global.localStorage.setItem(CLICK_KEY, JSON.stringify(row));
-    } catch (e) { /* אחסון חסום - המזהים יורדים, הטופס נשאר */ }
-  }
+  function readClicks() { return readKey(CLICK_KEY); }
+  function writeClicks(row) { writeKey(CLICK_KEY, row); }
 
   function currentClicks(now) {
     var cookie = '';
@@ -332,20 +340,30 @@
 
       var hadClicks = readClicks();
       var clicks = decideClicks(hadClicks, global.location.search || '', Date.now());
-      if (clicks) writeClicks(clicks);
-      else if (hadClicks) writeClicks(null);
+      /* כותבים רק כשמשהו השתנה: לחיצה חדשה בכתובת, או ערך שפג */
+      if (JSON.stringify(clicks) !== JSON.stringify(hadClicks)) writeClicks(clicks);
     }
 
     if (typeof global.fetch !== 'function' || global.fetch.__shukVisitAttr) return;
     var orig = global.fetch;
     function wrapped(input, init) {
+      var id = '';
       try {
         var target = typeof input === 'string' ? input : (input && input.url) || '';
         if (!isIntake(target)) return orig.call(this, input, init);
-        var now = Date.now();
-        init = decorate(input, init, currentPayload(), { clicks: currentClicks(now), eventId: newEventId(), now: now });
+        init = decorate(input, init, currentPayload(), { clicks: currentClicks(Date.now()), eventId: newEventId() });
+        /* המזהה שבאמת יצא בגוף (גם כשהקוד שלח אחד משלו). אינטייק בלי אירוע אינו נדרך. */
+        try { id = (init && typeof init.body === 'string' && JSON.parse(init.body).event_id) || ''; } catch (e) { id = ''; }
+        for (var i = 0; i < NO_EVENT.length; i++) {
+          if (String(target).indexOf(NO_EVENT[i]) !== -1) id = '';
+        }
       } catch (e) { /* מדידה לא שוברת שליחה */ }
-      return orig.call(this, input, init);
+      var out = orig.call(this, input, init);
+      if (!id || !out || typeof out.then !== 'function') return out;
+      return out.then(function (res) {
+        try { if (res && res.ok) armEventId(id); } catch (e) { /* מדידה לא שוברת שליחה */ }
+        return res;
+      });
     }
     wrapped.__shukVisitAttr = true;
     global.fetch = wrapped;
@@ -364,6 +382,7 @@
     decideClicks: decideClicks,
     clickPayload: clickPayload,
     newEventId: newEventId,
-    takeEventId: takeEventId
+    takeEventId: takeEventId,
+    eventId: eventId
   };
 })(typeof window !== 'undefined' ? window : globalThis);

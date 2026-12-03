@@ -23,9 +23,6 @@ create table if not exists public.ad_click_ids (
   fbp text
 );
 
-alter table public.ad_click_ids add column if not exists gbraid text;
-alter table public.ad_click_ids add column if not exists wbraid text;
-
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'ad_click_ids_kind_check') then
     alter table public.ad_click_ids add constraint ad_click_ids_kind_check

@@ -46,6 +46,7 @@ def visit_attr_problems() -> list[str]:
     # כתובת של פונקציה, לא אזכור של שם דף (agency-signup הוא גם דף וגם פונקציה)
     names = "|".join(re.escape(x) for x in intakes)
     needle = re.compile(r"functions/v1/(" + names + r")\b|/(" + names + r")['\"`]")
+    inline_re = re.compile(r"functions/v1/(" + names + r")\b")
     posting_assets = {
         "assets/" + p.name for p in (ROOT / "assets").glob("*.js")
         if p.name != "visit-attr.js" and needle.search(p.read_text(encoding="utf-8"))
@@ -53,7 +54,7 @@ def visit_attr_problems() -> list[str]:
     for page in sorted(ROOT.glob("*.html")):
         text = page.read_text(encoding="utf-8")
         # קוד מוטבע ששולח בעצמו, או קובץ assets ששולח
-        inline = re.search(r"functions/v1/(" + "|".join(re.escape(x) for x in intakes) + r")\b", text)
+        inline = inline_re.search(text)
         via = sorted(set(SCRIPT_SRC.findall(text)) & posting_assets)
         if not inline and not via:
             continue

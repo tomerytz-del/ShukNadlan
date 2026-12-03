@@ -436,11 +436,8 @@ function trackOfficeSignup(done){
   try {
     window.dataLayer = window.dataLayer || [];
     /* event_id: אותו UUID שיצא לשרת בגוף הבקשה (visit-attr.js). מזהה אקראי, לא פרט אישי. */
-    var eventId;
-    try {
-      var va = window.ShukVisitAttr;
-      eventId = (va && va.takeEventId && va.takeEventId()) || (va && va.newEventId && va.newEventId()) || undefined;
-    } catch (_) { eventId = undefined; }
+    var va = window.ShukVisitAttr;
+    var eventId = (va && va.eventId && va.eventId()) || undefined;
     var payload = { event: 'sign_up', page_type: 'agency-signup', method: 'email', role: 'manager', signup_path: 'agency_signup', event_id: eventId };
     if (typeof done === 'function') {
       payload.eventCallback = finish;

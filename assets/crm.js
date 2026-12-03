@@ -1931,7 +1931,7 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
       window.dataLayer.push({
         event: 'sign_up', method: 'google_or_crm', role: 'manager', page_type: 'crm',
         signup_path: data.adopted ? 'crm_adopted_agency' : 'crm_new_agency',
-        event_id: (va && va.takeEventId && va.takeEventId()) || (va && va.newEventId && va.newEventId()) || undefined,
+        event_id: (va && va.eventId && va.eventId()) || undefined,
       });
     } catch (_) { /* מדידה לא שוברת פתיחת משרד */ }
     // המעבר הושלם — הדגל יורד, אחרת מסך פתיחת המשרד יישאר "במצב אימוץ"

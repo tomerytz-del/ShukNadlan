@@ -139,9 +139,8 @@
   function shukEventId(){
     try{
       var api = window.ShukVisitAttr;
-      var taken = api && typeof api.takeEventId === 'function' ? api.takeEventId() : '';
-      if (taken) return taken;
-      if (api && typeof api.newEventId === 'function') return api.newEventId();
+      var id = api && typeof api.eventId === 'function' ? api.eventId() : '';
+      if (id) return id;
       if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
     } catch(e){ /* מדידה לא שוברת אתר */ }
     return undefined;

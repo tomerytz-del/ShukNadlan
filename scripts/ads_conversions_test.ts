@@ -170,6 +170,37 @@ for (const [key, value] of [["gclid", GCLID], ["gbraid", GBRAID], ["wbraid", WBR
 }
 
 {
+  /* המזהה נדרך כשהתשובה חוזרת בהצלחה: שתי בקשות במקביל אינן מחליפות מזהים */
+  const gates: Array<(ok: boolean) => void> = [];
+  const taken: string[] = [];
+  const baseSent: any[] = [];
+  // fetch מקורי שממתין לשחרור ידני, מותקן לפני העטיפה
+  const sandbox: any = {
+    location: { pathname: "/swipe", search: "" }, document: { cookie: "" },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    crypto: globalThis.crypto, URLSearchParams, JSON, Date, Math, Object, String, Uint8Array, console,
+    fetch: (_u: string, init: any) => { baseSent.push(JSON.parse(init.body)); return new Promise((res) => gates.push((ok) => res({ ok, status: ok ? 200 : 500 }))); },
+  };
+  sandbox.window = sandbox; sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(read("assets/visit-attr.js"), sandbox);
+  const api = sandbox.ShukVisitAttr;
+  const p1 = sandbox.fetch(SB + "property-visualize", { method: "POST", body: "{}" }).then(() => taken.push(api.takeEventId()));
+  const p2 = sandbox.fetch(SB + "property-inquiry-intake", { method: "POST", body: "{}" }).then(() => taken.push(api.takeEventId()));
+  ok("לפני שהשרת ענה אין מזהה לקחת", api.takeEventId() === "");
+  gates[1](true); await p2;
+  gates[0](true); await p1;
+  ok("שתי בקשות במקביל: כל תשובה לוקחת את המזהה של עצמה", taken[0] === baseSent[1].event_id && taken[1] === baseSent[0].event_id, { taken, baseSent });
+  const p3 = sandbox.fetch(SB + "owner-lead-intake", { method: "POST", body: "{}" });
+  gates[2](false); await p3;
+  ok("בקשה שנכשלה אינה משאירה מזהה", api.takeEventId() === "");
+  const p4 = sandbox.fetch(SB + "newsletter-subscribe", { method: "POST", body: "{}" });
+  gates[3](true); await p4;
+  ok("ניוזלטר מקבל event_id בגוף אבל אינו נדרך", UUID.test(baseSent[3].event_id) && api.takeEventId() === "");
+  ok("eventId() מחזיר UUID חדש כשאין מה לקחת", UUID.test(api.eventId()));
+}
+
+{
   /* טעינה כפולה של visit-attr.js (תגית ועוד הזרקה מ-events.js) אינה מנתקת את takeEventId מהעטיפה */
   const b = browser();
   const first = b.api;
