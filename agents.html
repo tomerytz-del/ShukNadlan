@@ -890,7 +890,7 @@ let agents = [];
 let agencyOptions = [];   // [{key, label}] — נבנה מהמתווכים שנטענו בפועל
 let specOptions = [];     // [{key, label}] — תחומי ההתמחות שהוקלדו ב-CRM
 let filters = { query:'', agency:'all', spec:'all', rate:'all' };
-let sortMode = 'rating';
+let sortMode = 'rank';
 let dmf = null;             // ‏P1-U1: התמחות ואזור מהנכסים (‏assets/dm-filters.js, בעיצוב v10 - כבוי ב-?beta=0)
 let allProps = [];
 
@@ -906,6 +906,7 @@ const RATES = [
 const RATE_BY_KEY = Object.fromEntries(RATES.map(r => [r.key, r]));
 
 const SORTS = [
+  { key:'rank',       label:'מובילים' },
   { key:'rating',     label:'דירוג ביקורות' },
   { key:'properties', label:'מספר נכסים' },
   { key:'name',       label:'א׳-ב׳' },
@@ -914,7 +915,17 @@ const SORTS = [
 const byName = (x, y) => String(x.display_name || '').localeCompare(String(y.display_name || ''), 'he');
 /* מתווך/ת בלי ביקורות יורד/ת לתחתית המיון לפי דירוג במקום להיחשב כאפס
    כוכבים — בדיוק כמו בקרוסלה בדף הבית ובעמוד משרדי התיווך. */
+/* "מובילים" הוא הסדר של הקרוסלה בדף הבית: הציון המשוקלל מ-agent_rankings
+   (חצי ממנו מלאי הנכסים הפעילים, והשאר ביקורות ועסקאות), ורק בלעדיו
+   הדירוג הגולמי ומספר הנכסים. */
+const hasScore = a => a.score != null && isFinite(a.score);
 const COMPARE = {
+  rank: (x, y) =>
+    (hasScore(y) - hasScore(x)) ||
+    (hasScore(x) && hasScore(y) ? y.score - x.score : 0) ||
+    (y.rating ?? -1) - (x.rating ?? -1) ||
+    y.active_properties_count - x.active_properties_count ||
+    byName(x, y),
   rating: (x, y) =>
     (y.rating ?? -1) - (x.rating ?? -1) ||
     y.reviews_count - x.reviews_count ||
@@ -929,7 +940,7 @@ const COMPARE = {
    "#1" למי שפשוט יצא/ה ראשון/ה בתצוגה הנוכחית. זהו בדיוק הסדר של קרוסלת
    "המתווכים הכי מומלצים" בדף הבית, כך ש-#1 כאן הוא #1 שם. */
 function assignRankBadges(list){
-  [...list].sort(COMPARE.rating).forEach((a, i)=>{
+  [...list].sort(COMPARE.rank).forEach((a, i)=>{
     const ranked = a.rating !== null || a.active_properties_count > 0;
     a.rankBadge = (i < 3 && ranked) ? i + 1 : null;
   });
@@ -1271,6 +1282,7 @@ function shapeAgent(m, agency, agg, ranking, liveCount, propsLoaded){
     // מתווך/ת בלי ביקורות הוא/היא null ולא 0: מי שרק התחיל/ה לא מקבל/ת
     // "אפס כוכבים" אלא פשוט מוצג/ת בלי דירוג.
     rating: agg && agg.count ? agg.sum / agg.count : null,
+    score: ranking?.composite_score != null ? Number(ranking.composite_score) : null,
     reviews_count: agg?.count || 0,
     // הספירה מהנכסים עצמם, ונפילה ל-active_properties_count המחושב רק
     // כששאילתת הנכסים עצמה נכשלה — אחרת מי שהמלאי שלו התרוקן היה מציג
@@ -1423,7 +1435,7 @@ function mountDm(){
       agencyIds.length
         ? sb.from('agencies').select('id, name, slug, city_id').in('id', agencyIds)
         : Promise.resolve({ data: [] }),
-      sb.from('agent_rankings').select('agent_id, active_properties_count').limit(500),
+      sb.from('agent_rankings').select('agent_id, composite_score, active_properties_count').limit(500),
       sb.from('reviews').select('agent_id, rating').eq('status', 'published').limit(5000),
       sb.from('properties').select('agent_id, deal_type, category, property_type, project_status, city, city_id, neighborhood_id, neighborhoods(name)').eq('status', 'active').limit(5000),
     ]);
