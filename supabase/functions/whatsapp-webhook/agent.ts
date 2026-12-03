@@ -4092,6 +4092,16 @@ async function boardSection(
   if (!boards && !facebook) return boardStatusFields("unavailable");
   const rows = [...(boards?.rows || []), ...(facebook?.rows || [])];
   const total = (boards?.total || 0) + (facebook?.total || 0);
+  // שם אזור שלא זוהה כשכונה (רחוב, כינוי) ואין בו מודעה בטקסט: לא מסננים לאפס אלא חוזרים לעיר, ואומרים זאת.
+  if (!rows.length && areaText && !areaIds.length && !filters.neighborhoodIds?.length) {
+    const wide = await boardSection(ctx, scope, tool, { ...filters, area: undefined });
+    return wide.board_status === "matches"
+      ? {
+        ...wide,
+        board_area_note: `לא זוהתה שכונה בשם "${areaText}" בלוחות, ולכן אלה מודעות מכל העיר ולא מהאזור. אמרי זאת.`,
+      }
+      : wide;
+  }
   if (!rows.length) {
     const stock = await fetchBoardListings(ctx.supabase, boardCityStockCriteria(criteria), ["yad2", "madlan"]);
     return {
