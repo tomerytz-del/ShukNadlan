@@ -897,3 +897,7 @@ node --experimental-strip-types scripts/property_import_deal_test.ts  # אם נ�
 ## שכונה בלוחות (3.12.2026)
 
 `search_properties` עם `area` מסנן גם את `board_listings` (יד2, מדלן ופייסבוק) לפי שכונה: `areaNeighborhoodIds` ואז `neighborhood_id in (...) OR neighborhood ilike`. מודעה בלי שכונה לא נכללת, ו-`board_area_note` אומר זאת. `listing_inventory.neighborhood_id` נגזר בטריגר. `docs/listing-inventory.md`.
+
+## חוות דעת על הסוכן/ת (3.12.2026)
+
+`request_review`: כפתור שפותח את הצ'אט עם הלקוח/ה (מהמספר של הסוכן/ת, דרך `waShortLink`) עם קישור `/review-request?lead=`. **אין כלי שמוסיף חוות דעת, ואין שדה נוסח**: הלקוח/ה כותב/ת בעצמו/ה, והסוכן/ת והבוט לא מנסחים ולא ממלאים מראש. רק ליד פתוח של הסוכן/ת; לקוח/ה בלי ליד לא מדרג. `docs/agent-reviews.md`.

@@ -2254,6 +2254,22 @@ const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: "request_review",
+    description:
+      "בקשת חוות דעת מלקוח/ה **על ליד של הסוכן/ת** (ליד פתוח שנמצא אצלו/ה, גם אם לא שולם). " +
+      "חוות דעת נכתבת רק על ידי הלקוח/ה עצמו/ה: הכלי שולח כפתור שפותח את הצ'אט של הלקוח/ה, מהמספר " +
+      "של הסוכן/ת, עם קישור לטופס שבו הלקוח/ה כותב/ת ומאשר/ת. **אין כלי שמוסיף חוות דעת לדף הסוכן/ת**, " +
+      "ואין לנסח, למלא או לשמור נוסח של הסוכן/ת כאילו הוא של הלקוח/ה. את הליד מוצאים קודם עם list_leads. " +
+      "לקוח/ה מקובץ הלקוחות שאין לו/ה ליד: אי אפשר לבקש כאן חוות דעת מאומתת.",
+    input_schema: {
+      type: "object",
+      properties: {
+        lead_id: { type: "string", description: "מזהה הליד מ-list_leads." },
+      },
+      required: ["lead_id"],
+    },
+  },
+  {
     name: "office_page_link",
     description:
       "כשסוכן/ת מבקש/ת לפרסם או לשתף את דף המשרד (כרטיס המשרד, הדף הציבורי) " +
@@ -10992,6 +11008,54 @@ async function toolInviteTeamMember(ctx: ToolContext, input: Record<string, unkn
   }
 }
 
+/**
+ * בקשת חוות דעת: **הלקוח/ה כותב/ת, הסוכן/ת והבוט לא.** כפתור שפותח את הצ'אט עם הלקוח/ה (מהמספר של הסוכן/ת,
+ * כמו ב"בקשת חוות דעת" בכרטיס הליד ב-CRM), וההודעה נושאת רק את הקישור לטופס `review-request?lead=`.
+ * האימות הוא הליד (`linked_lead_id`, status unlocked), בדיוק כמו submit-review. אין שדה נוסח.
+ */
+async function toolRequestReview(ctx: ToolContext, input: Record<string, unknown>) {
+  const leadId = String(input.lead_id || "");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(leadId)) {
+    return { ok: false, error: "חסר ליד. מצאי אותו קודם עם list_leads (חיפוש לפי שם)." };
+  }
+  const { data: lead } = await ctx.supabase.from("leads_masked")
+    .select("id, status, display_name, display_phone")
+    .eq("id", leadId).eq("agent_id", ctx.agent.id).maybeSingle();
+  if (!lead) return { ok: false, error: "לא נמצא ליד כזה אצל הסוכן/ת." };
+  if (lead.status !== "unlocked") {
+    return {
+      ok: false, error: "lead_not_open",
+      guidance: "אפשר לבקש חוות דעת רק על ליד שכבר נפתח. פתיחת ליד נעשית בדשבורד.",
+    };
+  }
+  const { data: done } = await ctx.supabase.from("reviews").select("id").eq("linked_lead_id", leadId).limit(1).maybeSingle();
+  if (done) {
+    return { ok: true, already_reviewed: true, guidance: "הלקוח/ה כבר השאיר/ה חוות דעת על הליד הזה. אין צורך לבקש שוב." };
+  }
+  if (!SITE_BASE_URL || !ctx.outbox) {
+    return { ok: false, error: "אין כרגע דרך לשלוח כפתור. אפשר לבקש חוות דעת מכרטיס הליד ב-CRM." };
+  }
+  const url = `${SITE_BASE_URL}/review-request?lead=${leadId}`;
+  const name = String(lead.display_name || "").trim();
+  const first = name.split(/\s+/)[0] || "";
+  const wa = waNumber(lead.display_phone);
+  const msg = (name ? `היי ${name},` : "היי,") + "\n" +
+    "שמחתי לעזור! אשמח מאוד אם תוכל/י להשאיר חוות דעת קצרה - זה לוקח פחות מדקה ועוזר לי מאוד:\n" + url;
+  ctx.outbox.push({
+    kind: "cta",
+    body: wa
+      ? `${name || "הלקוח/ה"}: לחיצה פותחת את הצ'אט עם הקישור לחוות הדעת מוכן - רק לשלוח. הלקוח/ה כותב/ת בעצמו/ה.`
+      : `${name || "הלקוח/ה"}: אין מספר בליד. הכפתור פותח את הקישור לחוות הדעת - להעתקה ולהעברה.`,
+    label: "⭐ בקשת חוות דעת",
+    url: wa ? await waShortLink(ctx, msg, wa) : url,
+  });
+  return {
+    ok: true, button_sent: true, client: first || undefined,
+    guidance: "נשלח כפתור. אמרי במשפט אחד שהלקוח/ה כותב/ת את חוות הדעת בעצמו/ה בטופס, ושהיא תופיע בדף " +
+      "אחרי אישור המשרד. אל תכתבי ואל תציעי נוסח של חוות דעת.",
+  };
+}
+
 async function toolOfficePageLink(ctx: ToolContext) {
   const agencyId = typeof ctx.agent.agency_id === "string" ? ctx.agent.agency_id.trim() : "";
   let slug: unknown = null;
@@ -11114,6 +11178,7 @@ async function runTool(
       case "update_profile": return await toolUpdateProfile(ctx, input);
       case "page_link": return toolPageLink(ctx, input);
       case "office_page_link": return await toolOfficePageLink(ctx);
+      case "request_review": return await toolRequestReview(ctx, input);
       case "invite_team_member": return await toolInviteTeamMember(ctx, input);
       default: return { ok: false, error: `כלי לא מוכר: ${name}` };
     }
@@ -11177,6 +11242,10 @@ const SYSTEM_STATIC: string = (() => {
       "מידע תכנוני בכל עיר בארץ (לא רק עפולה) = planning_lookup או planning_info. יומן ופגישות = agenda_add / agenda_list. " +
       "חיפוש לקוח/ה גם בכתיב שונה = list_clients עם query. " +
       "שיתוף דף המשרד בפייסבוק (פרופיל אישי, דף או קבוצה) = office_page_link.",
+    "- **חוות דעת על הסוכן/ת נכתבת רק על ידי הלקוח/ה.** אין כלי שמוסיף חוות דעת לדף הסוכן/ת, ואסור לנסח אותה, " +
+      "להעתיק נוסח שהסוכן/ת כתב/ה או \"להעביר\" המלצה כאילו היא של הלקוח/ה. \"תוסיפי חוות דעת / המלצה מ...\" = " +
+      "list_leads למצוא את הליד, ואז request_review: כפתור שפותח צ'אט עם הלקוח/ה וקישור לטופס שהוא/היא ממלא/ת. " +
+      "לקוח/ה בלי ליד: אי אפשר לבקש כאן חוות דעת מאומתת, ואמרי זאת.",
     "- **דף המשרד בפייסבוק:** office_page_link שולח כפתור לדף הציבורי. " +
       "הסוכן/ת פותח/ת את הדף, לוחץ/ת שיתוף, ובוחר/ת פרופיל אישי, דף פייסבוק או קבוצה. " +
       "את לא מפרסמת. אם חזר button_sent - משפט אחד בלי כתובת ובלי טלפון, ואל תאמרי שפרסמת. " +
