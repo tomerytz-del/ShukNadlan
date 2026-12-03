@@ -63,7 +63,7 @@
       ['assets/crm-onboarding.js', ''],
       ['assets/crm-profile-nudge.js', ''],
     ],
-    csm: [['assets/crm-csm.js', '']],
+    csm: [['assets/crm-csm.js', ''], ['assets/csm-prospecting.js', '']],
     adminInbox: [['assets/crm-admin-inbox.js', '']],
     command: [['assets/crm-command-center.js', '']],
     growth: [['assets/crm-growth.js', '']],

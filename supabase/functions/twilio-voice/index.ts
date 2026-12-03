@@ -1582,7 +1582,12 @@ async function csmProspectByPhone(from: string): Promise<{ id: string; name: str
  * מי בצד השני של השיחה: ביוצאת - לפי המזהה מכתובת ה-callback, בנכנסת - לפי הטלפון
  * (סוכן/ת קודם, ואז ליד). ‏`who` הוא השם לכותרת, או הטלפון כשאין שם.
  */
-async function csmCounterparty(from: string, agentId: string, prospectId: string) {
+async function csmCounterparty(from: string, agentId: string, prospectId: string, rawId = "") {
+  // מספר מהמאגר הגולמי (חיוג יוצא בלבד): לא סוכן/ת ולא ליד, ולכן רק השם לכותרת
+  if (rawId) {
+    const { data: raw } = await supabase.from("csm_raw_contacts").select("id, name, phone_e164").eq("id", rawId).maybeSingle();
+    return { agent: null, prospect: null, raw, who: raw?.name || (raw?.phone_e164 ? localPhone(raw.phone_e164) : "") };
+  }
   const agent = agentId
     ? (await supabase.from("agency_members").select("id, display_name").eq("id", agentId).maybeSingle()).data
     : await csmAgentByPhone(from);
@@ -1591,12 +1596,19 @@ async function csmCounterparty(from: string, agentId: string, prospectId: string
     : await csmProspectByPhone(from);
   const who = agent?.display_name || prospect?.name
     || (prospect?.phone_e164 ? localPhone(prospect.phone_e164) : "") || localPhone(from);
-  return { agent, prospect, who };
+  return { agent, prospect, raw: null, who };
 }
 
-/** היעד של חיוג יוצא בכתובת ה-callback: סוכן/ת או ליד של ההטמעה */
-function csmTargetQs(agentId: string, prospectId: string): string {
-  return agentId ? `&agent=${encodeURIComponent(agentId)}` : `&prospect=${encodeURIComponent(prospectId)}`;
+/** היעד של חיוג יוצא בכתובת ה-callback: סוכן/ת, ליד של ההטמעה, או מספר מהמאגר הגולמי */
+function csmTargetQs(agentId: string, prospectId: string, rawId = ""): string {
+  return agentId ? `&agent=${encodeURIComponent(agentId)}`
+    : rawId ? `&raw=${encodeURIComponent(rawId)}` : `&prospect=${encodeURIComponent(prospectId)}`;
+}
+
+/** "לא לפנות" (csm_suppression): נבדק לפני כל חיוג שאינו לסוכן/ת */
+async function csmSuppressed(e164Plus: string): Promise<boolean> {
+  const { data } = await supabase.from("csm_suppression").select("phone_e164").eq("phone_e164", e164Plus.replace("+", "")).maybeSingle();
+  return !!data;
 }
 
 const isUuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
@@ -1653,7 +1665,7 @@ function csmCallStatus(dialStatus: string): "busy" | "failed" | "no_answer" {
  */
 async function csmLogCall(r: {
   staffId: string; lineId: string; callSid: string; direction: "inbound" | "outbound"; callStatus: string;
-  from: string; agentId: string | null; prospectId: string | null; title: string;
+  from: string; agentId: string | null; prospectId: string | null; title: string; rawId?: string | null;
 }): Promise<void> {
   if (!r.callSid) return;
   const title = r.title.slice(0, 200);
@@ -1662,6 +1674,7 @@ async function csmLogCall(r: {
   if (hit?.length) return;
   const { error } = await supabase.from("csm_calls").insert({
     staff_id: r.staffId, agent_id: r.agentId, prospect_id: r.agentId ? null : r.prospectId, source: "phone",
+    ...(r.rawId ? { raw_id: r.rawId } : {}),
     status: "logged", direction: r.direction, call_status: r.callStatus, title,
     twilio_call_sid: r.callSid, from_number: r.from || null, line_id: r.lineId,
   });
@@ -1731,6 +1744,7 @@ function csmRecording(p: URLSearchParams, q: URLSearchParams): Response {
     from: q.get("from") || "",
     agentId: q.get("agent") || "",   // רק בחיוג יוצא (csmC2cBridge): יש מזהה סוכן/ת ואין מספר מתקשר
     prospectId: q.get("prospect") || "",   // חיוג יוצא לליד של ההטמעה
+    rawId: q.get("raw") || "",   // חיוג יוצא למספר מהמאגר הגולמי
     voicemail: q.get("vm") === "1",
     callSid: p.get("CallSid") || "",
     recordingSid: p.get("RecordingSid") || "",
@@ -1741,7 +1755,7 @@ function csmRecording(p: URLSearchParams, q: URLSearchParams): Response {
 }
 
 async function csmProcessRecording(r: {
-  lineId: string; from: string; agentId: string; prospectId: string; voicemail: boolean; callSid: string;
+  lineId: string; from: string; agentId: string; prospectId: string; rawId?: string; voicemail: boolean; callSid: string;
   recordingSid: string; recordingUrl: string; duration: number | null;
 }) {
   if (r.voicemail && (r.duration ?? 0) < VOICEMAIL_MIN_SEC) {
@@ -1767,13 +1781,14 @@ async function csmProcessRecording(r: {
   if (upErr) throw new Error(`csm recording upload: ${upErr.message}`);
 
   // חיוג יוצא: הסוכן/ת מגיע/ה במזהה (אין מספר מתקשר); נכנסת: לפי הטלפון
-  const cp = await csmCounterparty(r.from, r.agentId, r.prospectId);
-  const { agent, prospect } = cp;
+  const cp = await csmCounterparty(r.from, r.agentId, r.prospectId, r.rawId || "");
+  const { agent, prospect, raw } = cp;
   const who = cp.who || "מספר חסוי";
   // "שיחה יוצאת ל-" בכותרת נשאר הגיבוי של הכיוון לשורות ישנות (assets/crm-csm.js: csmCallDirection)
-  const outbound = !!(r.agentId || r.prospectId);
+  const outbound = !!(r.agentId || r.prospectId || r.rawId);
   const row = {
     staff_id: line.staff_id, agent_id: agent?.id ?? null, prospect_id: prospect?.id ?? null, source: "phone", audio_path: path,
+    ...(raw ? { raw_id: raw.id } : {}),
     title: (r.voicemail ? "הודעה קולית מ-" : outbound ? "שיחה יוצאת ל-" : agent ? "שיחה עם " : "שיחה מ-") + who,
     twilio_call_sid: r.callSid, from_number: r.from || null, duration_sec: r.duration,
     voicemail: r.voicemail, line_id: line.id,
@@ -1927,6 +1942,7 @@ async function csmClick2Call(req: Request): Promise<Response> {
   // מספר חופשי נקלט כליד כדי שלהקלטה יהיה בית; ומספר של סוכן/ת קיים/ת משויך לסוכן/ת.
   let agentId = String(body?.agent_id || "");
   let prospectId = String(body?.prospect_id || "");
+  const rawId = String(body?.raw_id || "");
   const { data: staff } = await supabase.from("csm_staff")
     .select("id, phone_e164, active, user_id").eq(staffKey![0], staffKey![1]).maybeSingle();
   if (!staff?.active) return corsJson({ error: "not_allowed" }, 403);
@@ -1945,6 +1961,13 @@ async function csmClick2Call(req: Request): Promise<Response> {
     if (!data) return corsJson({ error: "agent_not_found" }, 404);
     targetPhone = e164(data.phone_e164 || data.phone || "");
     if (!targetPhone) return corsJson({ error: "agent_no_phone" }, 400);
+  } else if (rawId) {
+    // מספר מהמאגר הגולמי: נשאר במאגר (csm_calls.raw_id), לא הופך לליד מעצם החיוג
+    if (!isUuid(rawId)) return corsJson({ error: "raw_not_found" }, 404);
+    const { data } = await supabase.from("csm_raw_contacts").select("id, phone_e164, status").eq("id", rawId).maybeSingle();
+    if (!data) return corsJson({ error: "raw_not_found" }, 404);
+    if (data.status === "do_not_contact") return corsJson({ error: "do_not_contact" }, 400);
+    targetPhone = e164(data.phone_e164 || "");
   } else if (prospectId) {
     if (!isUuid(prospectId)) return corsJson({ error: "prospect_not_found" }, 404);
     const { data } = await supabase.from("csm_prospects").select("id, phone_e164").eq("id", prospectId).maybeSingle();
@@ -1971,6 +1994,9 @@ async function csmClick2Call(req: Request): Promise<Response> {
     targetPhone = e164(ok as string);
   }
 
+  // "לא לפנות" גובר על הכל, חוץ מסוכן/ת קיים/ת (לקוח/ה שלנו)
+  if (!agentId && targetPhone && await csmSuppressed(targetPhone)) return corsJson({ error: "do_not_contact" }, 400);
+
   const { data: line } = await linePromise;
   const staffPhone = e164(staff.phone_e164 || "");
   if (!line) return corsJson({ error: "no_line" }, 409);
@@ -1993,7 +2019,7 @@ async function csmClick2Call(req: Request): Promise<Response> {
     createdProspect = !known;
   }
 
-  const bridge = csmCb("csm-c2c", line.id, "", csmTargetQs(agentId, prospectId));
+  const bridge = csmCb("csm-c2c", line.id, "", csmTargetQs(agentId, prospectId, rawId));
   const res = await fetch(`${TW_API()}/Calls.json`, {
     method: "POST",
     headers: { Authorization: twilioAuth(), "Content-Type": "application/x-www-form-urlencoded" },
@@ -2016,12 +2042,16 @@ async function csmC2cBridge(q: URLSearchParams): Promise<Response> {
   const lineId = q.get("line") || "";
   const agentId = q.get("agent") || "";
   const prospectId = q.get("prospect") || "";
+  const rawId = q.get("raw") || "";
   // הקו והיעד לא תלויים זה בזה: הצוות שענתה מחכה בשקט עד שה-TwiML חוזר
   const [{ data: line }, who] = await Promise.all([
     supabase.from("csm_phone_lines").select("id, twilio_number, active").eq("id", lineId).maybeSingle(),
     agentId
       ? supabase.from("agency_members").select("display_name, phone_e164, phone, active").eq("id", agentId).maybeSingle()
         .then(({ data }) => ({ name: data?.display_name || "", phone: data?.phone_e164 || data?.phone || "", ok: !!data?.active }))
+      : rawId
+      ? supabase.from("csm_raw_contacts").select("name, phone_e164, status").eq("id", rawId).maybeSingle()
+        .then(({ data }) => ({ name: data?.name || "", phone: data?.phone_e164 || "", ok: !!data && data.status !== "do_not_contact" }))
       : supabase.from("csm_prospects").select("name, phone_e164").eq("id", prospectId).maybeSingle()
         .then(({ data }) => ({ name: data?.name || "", phone: data?.phone_e164 || "", ok: !!data })),
   ]);
@@ -2030,8 +2060,8 @@ async function csmC2cBridge(q: URLSearchParams): Promise<Response> {
   if (!line?.active || !ok || !target) {
     return xml(`<Say ${VOICE}>${escXml(MSG_C2C_FAILED)}</Say><Hangup/>`);
   }
-  const recCb = escXml(csmCb("csm-recording", line.id, "", csmTargetQs(agentId, prospectId)));
-  const action = escXml(csmCb("csm-c2c-done", line.id, "", csmTargetQs(agentId, prospectId)));
+  const recCb = escXml(csmCb("csm-recording", line.id, "", csmTargetQs(agentId, prospectId, rawId)));
+  const action = escXml(csmCb("csm-c2c-done", line.id, "", csmTargetQs(agentId, prospectId, rawId)));
   return xml(
     `<Say ${VOICE}>${escXml(name ? "מחברים אותך אל " + name : "מחברים אותך")}</Say>` +
       `<Dial callerId="${escXml(line.twilio_number)}" timeout="${DIAL_TIMEOUT_SEC}" answerOnBridge="true" ` +
@@ -2048,14 +2078,16 @@ function csmC2cDone(p: URLSearchParams, q: URLSearchParams): Response {
     const lineId = q.get("line") || "";
     const agentId = q.get("agent") || "";
     const prospectId = q.get("prospect") || "";
+    const rawId = q.get("raw") || "";
     const [{ data: line }, { who }] = await Promise.all([
       supabase.from("csm_phone_lines").select("staff_id").eq("id", lineId).maybeSingle(),
-      csmCounterparty("", agentId, prospectId),
+      csmCounterparty("", agentId, prospectId, rawId),
     ]);
     if (!line) return;
     await csmLogCall({
       staffId: line.staff_id, lineId, callSid: p.get("CallSid") || "", direction: "outbound", callStatus: csmCallStatus(st), from: "",
-      agentId: agentId || null, prospectId: prospectId || null, title: "שיחה יוצאת ל-" + (who || "מספר שלא במערכת"),
+      agentId: agentId || null, prospectId: prospectId || null, rawId: rawId || null,
+      title: "שיחה יוצאת ל-" + (who || "מספר שלא במערכת"),
     });
   })().catch((err) => console.error("csm c2c log failed", err)));
   return xml(`<Say ${VOICE}>${escXml(MSG_C2C_NO_ANSWER)}</Say><Hangup/>`);

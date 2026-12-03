@@ -59,6 +59,7 @@ import { CSM_KIND_TIPS, callFollowupHint, kindTipLine } from "../supabase/functi
 import { CSM_TIP_QUESTION } from "../supabase/functions/_shared/coach/csm-prompt.ts";
 import { CSM_LINKS, csmLinkFor, csmLinkIsPublic, csmOutreachText, ilMobileDigits, waComposeUrl } from "../supabase/functions/whatsapp-webhook/csm-links.ts";
 import { CSM_GREETING, CSM_TOOLS, csmCapabilities, gcalTemplateUrl, ilLocalToIso, isCapabilitiesQuestion } from "../supabase/functions/whatsapp-webhook/csm-tools.ts";
+import { importReportText, rowsFromGrid, rowsFromText } from "../supabase/functions/whatsapp-webhook/csm-raw-file.ts";
 import { readFileSync } from "node:fs";
 
 let failed = 0;
@@ -602,7 +603,7 @@ for (const kind of ["agent", "team", "office"] as const) {
     csm_links: /קישורים לסוכנים/, csm_send_to_agent: /קישורים לסוכנים/, csm_draft_message: /הודעה לסוכן\/ת/,
     csm_call_agent: /חיוג מוקלט/, csm_call_review: /מה המנטור אמר על שיחה/, csm_insights: /מה חוזר בשיחות/,
     csm_agent_notes: /הערות על סוכן\/ת/, csm_call_followup: /יומן השיחות/, csm_prospects: /לידים של ההטמעה/,
-    csm_update_agent: /עדכון פרטי סוכן\/ת/,
+    csm_update_agent: /עדכון פרטי סוכן\/ת/, csm_raw: /מאגר טלפונים/, csm_raw_import_confirm: /קובץ Excel/,
   };
   check("גבריאלה לצוות ההטמעה: ההיכרות מפרטת כל כלי, בשם, בלי מקף ארוך",
     CSM_TOOLS.every((t) => capAreas[t.name] && capAreas[t.name].test(caps)) && /^היי רותם, אני גבריאלה/.test(caps)
@@ -615,6 +616,21 @@ for (const kind of ["agent", "team", "office"] as const) {
   check("גבריאלה לצוות ההטמעה: ההיכרות בהודעה הראשונה ובשאלה, ולפני התור",
     chatSrc.indexOf("csmCapabilities(staff.display_name, first)") > 0
       && chatSrc.indexOf("csmCapabilities(staff.display_name, first)") < chatSrc.indexOf("answer = await runCsmTurn"));
+  // מאגר הטלפונים: קובץ עם כותרות, בלי כותרות, וטקסט חופשי (csm-raw-file.ts)
+  {
+    const withHead = rowsFromGrid([["שם", "טלפון נייד", "משרד", "עיר"], ["משה כהן", "050-1234567", "רימקס", "עפולה"], ["", "", "", ""], ["דנה", "052 765 4321", "", ""]]);
+    const noHead = rowsFromGrid([["050-1234567", "משה"], ["0527654321", "דנה"]]);
+    const txt = rowsFromText("050-1234567, משה כהן, רימקס\nשלום\n052-7654321");
+    check("מאגר טלפונים: קובץ עם כותרות ממופה לפי השם",
+      withHead.rows.length === 2 && withHead.rows[0].phone === "050-1234567" && withHead.rows[0].name === "משה כהן"
+        && withHead.rows[0].office === "רימקס" && withHead.rows[0].city === "עפולה" && withHead.mapped.phone === "טלפון נייד", withHead);
+    check("מאגר טלפונים: בלי כותרות - עמודת הטלפון לפי התוכן, והשם אחריה",
+      noHead.rows.length === 2 && noHead.rows[1].phone === "0527654321" && noHead.rows[1].name === "דנה", noHead);
+    check("מאגר טלפונים: טקסט חופשי - שורה לכל מספר, שורה בלי מספר נשמטת",
+      txt.length === 2 && txt[0].office === "רימקס" && txt[1].phone === "052-7654321", txt);
+    const rep = importReportText("a.xlsx", { total: 3, counts: { ok: 2, invalid: 1 } }, { phone: "טלפון" });
+    check("מאגר טלפונים: הדוח מבקש \"כן\" ומקור, ובלי מקף ארוך", /כן/.test(rep) && /מאיפה/.test(rep) && !/[\u2013\u2014]/.test(rep), rep);
+  }
   // היומן: שעון ישראל עם קיץ/חורף, וקישור Google בלי OAuth
   check("יומן ההטמעה: שעה מקומית → UTC בקיץ ובחורף, ותאריך לא תקין נדחה",
     ilLocalToIso("2026-07-01", "10:00") === "2026-07-01T07:00:00.000Z"
