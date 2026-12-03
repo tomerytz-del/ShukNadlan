@@ -104,6 +104,10 @@ export type BoardCriteria = {
   maxPrice: number | null;
   minRooms: number | null;
   maxRooms: number | null;
+  /** שכונות מפוענחות (listing_inventory.neighborhood_id), לפי אותו מפענח של חיפוש הנכסים. */
+  neighborhoodIds?: string[];
+  /** השם שנשאל, להתאמה גם לטקסט החופשי שבמודעה (neighborhood), כשהשכונה לא התפענחה. */
+  neighborhoodText?: string | null;
 };
 
 export type BoardOp =
@@ -210,6 +214,8 @@ export function boardCriteria(input: {
   maxPrice?: unknown;
   minRooms?: unknown;
   maxRooms?: unknown;
+  neighborhoodIds?: readonly string[];
+  neighborhoodText?: unknown;
 }): BoardCriteria | null {
   const ids = uuids(input.cityIds || []);
   const names = texts(input.cityNames).slice(0, 12);
@@ -234,7 +240,19 @@ export function boardCriteria(input: {
     maxPrice: finite(input.maxPrice),
     minRooms: finite(input.minRooms),
     maxRooms: finite(input.maxRooms),
+    neighborhoodIds: uuids(input.neighborhoodIds || []).slice(0, 12),
+    neighborhoodText: hoodText(input.neighborhoodText),
   };
+}
+
+/**
+ * שם שכונה לתוך `or` של PostgREST: אות, ספרה ורווח בלבד (פסיק או סוגריים שוברים את התחביר),
+ * בלי "שכונת"/"שכונה" בהתחלה, כי במודעה כתוב "שכונת גבעת המורה" ובשאלה "גבעת המורה".
+ */
+export function hoodText(value: unknown): string | null {
+  const s = String(value ?? "").replace(/[^א-תa-zA-Z0-9\s]/g, " ")
+    .replace(/^\s*שכונ[הת]\s+/, "").trim().replace(/\s+/g, "*");
+  return s.length >= 2 ? s.slice(0, 40) : null;
 }
 
 /** כמה פוסטים מפייסבוק מצטרפים אחרי חמש המודעות מיד2 וממדלן. */
@@ -267,6 +285,11 @@ export function boardQueryOps(
     .map((t) => typePattern(t))
     .filter((p): p is string => !!p);
   if (patterns.length) ops.push({ op: "or", value: patterns.join(",") });
+  // שכונה: המזהה המפוענח, או הטקסט שבמודעה. מודעה בלי שכונה כלל אינה נכללת.
+  const hoodClauses: string[] = [];
+  if (criteria.neighborhoodIds?.length) hoodClauses.push(`neighborhood_id.in.(${criteria.neighborhoodIds.join(",")})`);
+  if (criteria.neighborhoodText) hoodClauses.push(`neighborhood.ilike.*${criteria.neighborhoodText}*`);
+  if (hoodClauses.length) ops.push({ op: "or", value: hoodClauses.join(",") });
   ops.push({ op: "order", column: "last_seen_at", ascending: false });
   ops.push({ op: "limit", value: BOARD_CAP });
   return ops;
@@ -349,6 +372,8 @@ export function boardCityStockCriteria(criteria: BoardCriteria): BoardCriteria {
     maxPrice: null,
     minRooms: null,
     maxRooms: null,
+    neighborhoodIds: [],
+    neighborhoodText: null,
   };
 }
 

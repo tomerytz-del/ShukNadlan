@@ -88,6 +88,7 @@ import {
   collapseCityNames,
   applyGroupAreaHint,
   filterByArea,
+  areaNeighborhoodIds,
   SearchCore,
   searchMissRow,
   searchMissStoreMissing,
@@ -4059,10 +4060,18 @@ async function boardSection(
     minRooms?: unknown;
     maxRooms?: unknown;
     features?: readonly unknown[] | null;
+    /** שכונה או אזור שנשאלו: מסננים בלוחות לפי שכונה מפוענחת, ולפי הטקסט שבמודעה. */
+    area?: unknown;
+    /** שכונות שכבר ידועות (שכונת כרטיס הלקוח/ה). */
+    neighborhoodIds?: readonly string[];
   },
 ): Promise<Record<string, unknown>> {
   if (!shouldAttachBoardListings(filters)) return boardStatusFields("skipped_feature");
+  const areaText = typeof filters.area === "string" ? filters.area.trim() : "";
+  const areaIds = areaText ? await areaNeighborhoodIds(ctx.supabase, areaText, scope) : [];
   const criteria = boardCriteria({
+    neighborhoodIds: [...(filters.neighborhoodIds || []), ...areaIds],
+    neighborhoodText: areaText,
     askedCity: scope.askedCity,
     cityIds: scope.cityIds,
     cityNames: scope.cityNames,
@@ -4083,12 +4092,27 @@ async function boardSection(
   if (!boards && !facebook) return boardStatusFields("unavailable");
   const rows = [...(boards?.rows || []), ...(facebook?.rows || [])];
   const total = (boards?.total || 0) + (facebook?.total || 0);
+  // שם אזור שלא זוהה כשכונה (רחוב, כינוי) ואין בו מודעה בטקסט: לא מסננים לאפס אלא חוזרים לעיר, ואומרים זאת.
+  if (!rows.length && (areaText || filters.neighborhoodIds?.length) && !areaIds.length) {
+    const wide = await boardSection(ctx, scope, tool, { ...filters, area: undefined });
+    return wide.board_status === "matches"
+      ? {
+        ...wide,
+        board_area_note: areaText
+          ? `לא זוהתה שכונה בשם "${areaText}" בלוחות, ולכן אלה מודעות מכל העיר ולא מהאזור. אמרי זאת.`
+          : "אין בלוחות מודעה שמציינת את שכונת הלקוח/ה, ולכן אלה מודעות מכל העיר. אמרי זאת.",
+      }
+      : wide;
+  }
   if (!rows.length) {
     const stock = await fetchBoardListings(ctx.supabase, boardCityStockCriteria(criteria), ["yad2", "madlan"]);
-    return boardStatusFields(boardSearchStatus({
-      filtered: 0,
-      cityStock: stock ? stock.total : null,
-    }));
+    return {
+      ...boardStatusFields(boardSearchStatus({
+        filtered: 0,
+        cityStock: stock ? stock.total : null,
+      })),
+      ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length),
+    };
   }
   const presented = presentBoardListings(rows, total, {
     buttons: !!ctx.outbox,
@@ -4097,7 +4121,23 @@ async function boardSection(
   if (ctx.outbox && presented.message) {
     ctx.pendingBoard = { lines: presented.lines, message: presented.message, tool, logged: presented.logged };
   }
-  return { ...boardToolFields(presented), ...boardStatusFields("matches") };
+  return { ...boardToolFields(presented), ...boardStatusFields("matches"), ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length) };
+}
+
+/** המודעות סוננו לפי שכונה: אומרים על מה, ושמודעה בלי שכונה לא נבדקה. */
+function boardAreaFields(area: string, byClientHood = false): Record<string, unknown> {
+  if (!area && byClientHood) {
+    return {
+      board_area_note: "מודעות הלוחות סוננו לפי שכונת הלקוח/ה. מודעה בלי שכונה לא נכללת, ולכן אל תאמרי \"אין בשכונה\" בביטחון.",
+    };
+  }
+  if (!area) return {};
+  return {
+    board_area: area,
+    board_area_note:
+      `מודעות הלוחות סוננו לפי השכונה או האזור "${area}", לפי מה שכתוב במודעה. מודעה בלי שכונה ` +
+      "לא נכללת, ולכן אל תאמרי \"אין בשכונה\" בביטחון: אמרי \"אין מודעות שמציינות את השכונה\".",
+  };
 }
 
 /**
@@ -4147,6 +4187,7 @@ async function clientBoardRankedCore(
       maxPrice: client.max_price,
       minRooms: client.min_rooms,
       maxRooms: client.max_rooms,
+      neighborhoodIds: typeof client.neighborhood_id === "string" ? [client.neighborhood_id] : [],
     });
   try {
     // שני המקורות במקביל: מודעות הלוחות, ופוסטים פתוחים בפייסבוק (עם טוקן ללחיצה).
@@ -4310,6 +4351,7 @@ async function toolSearchProperties(ctx: ToolContext, input: Record<string, unkn
     minRooms: input.min_rooms,
     maxRooms: input.max_rooms,
     features: feats,
+    area: input.area,
   });
   return {
     ok: true,
@@ -5915,9 +5957,14 @@ function cmaSummary(report: Record<string, unknown>, limit: number, byAddress = 
     board_price_drop_window_days: hasBoard ? boardDrops.window_days : undefined,
     // אילו לוחות באמת מכסים את העיר (yad2 / madlan). לא לטעון ללוח שאינו ברשימה.
     board_sources: hasBoard || board.status === "too_few" ? board.boards : undefined,
+    // היקף ההשוואה: neighborhood = בשכונת הנכס בלבד; city = העיר (ובשכונה היו פחות מדי מודעות)
+    board_scope: hasBoard || board.status === "too_few" ? board.scope : undefined,
+    board_neighborhood: hasBoard || board.status === "too_few" ? board.neighborhood : undefined,
+    board_neighborhood_sample: hasBoard || board.status === "too_few" ? board.hood_sample : undefined,
     board_guidance: hasBoard
       ? "מודעות פעילות בלוחות שב-board_sources בלבד, באותה עיר, אותו סוג נכס ומספר חדרים דומה. " +
-        "מחירים מבוקשים ולא עסקאות, ברמת העיר בלי שכונה, שטח או מאפיינים. " +
+        "מחירים מבוקשים ולא עסקאות, בלי שטח או מאפיינים. board_scope neighborhood = נספר בשכונת הנכס (board_neighborhood) " +
+        "בלבד; city = ברמת העיר, ואם יש board_neighborhood_sample - בשכונה היו מעט מדי מודעות להשוואה. " +
         "לומר בנפרד מהממוצע, ולא כאומדן שווי. board_subject_percentile הוא אחוז המודעות שזולות מהנכס."
       : board.status === "too_few"
         ? "בלוחות יש מעט מדי מודעות דומות, ואין טווח מחירים. לא לנחש אותו."
