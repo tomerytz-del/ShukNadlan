@@ -136,13 +136,30 @@
   }
   window.shukObserveList = shukObserveList;
 
+  function shukEventId(){
+    try{
+      var api = window.ShukVisitAttr;
+      var id = api && typeof api.eventId === 'function' ? api.eventId() : '';
+      if (id) return id;
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+    } catch(e){ /* מדידה לא שוברת אתר */ }
+    return undefined;
+  }
+
   /* ‏shukTrack(name, params) — הדרך היחידה לדחוף אירוע מקוד האתר.
      ‏מחזירה true/false כדי שקריאה כושלת תהיה גלויה בבדיקה ידנית, אבל
      לעולם לא זורקת. */
   function shukTrack(name, params){
     try{
       if (!name) return false;
-      window.dataLayer.push(Object.assign({ event: name }, pageContext(), params || {}));
+      var payload = Object.assign({ event: name }, pageContext(), params || {});
+      /* ‏event_id: אותו UUID שיצא בגוף הבקשה לשרת (visit-attr.js), כדי שהפיקסל
+         והשרת ידברו על אותו אירוע. מזהה אקראי בלבד, לא פרט אישי. */
+      if ((name === 'generate_lead' || name === 'sign_up') && !payload.event_id) payload.event_id = shukEventId();
+      /* ‏dataLayer של GTM זוכר ערך עד שדחיפה אחרת דורסת אותו. ליד בלי is_duplicate אחרי
+         כפילות באותו דף היה יורש true, והטריגר החוסם היה משמיט ליד אמיתי. */
+      if (name === 'generate_lead') payload.is_duplicate = payload.is_duplicate === true;
+      window.dataLayer.push(payload);
       return true;
     } catch(e){
       console.warn('shukTrack failed:', e);

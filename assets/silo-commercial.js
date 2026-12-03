@@ -409,7 +409,9 @@
         body: JSON.stringify(body),
       }).then(function (res) {
         if (!res.ok) throw new Error("status");
-        track("generate_lead", { form_id: alertMode ? "commercial_alert" : "commercial_landing" });
+        return res.json().then(null, function () { return {}; });
+      }).then(function (d) {
+        track("generate_lead", { form_id: alertMode ? "commercial_alert" : "commercial_landing", is_duplicate: !!(d && d.duplicate) });
         Array.prototype.forEach.call(form.querySelectorAll(".cm-lead-fields,.cm-consent,.cm-send,.cm-err"), function (n) { n.hidden = true; });
         form.querySelector(".cm-sheet-head").hidden = true;
         document.getElementById("cmLeadDone").hidden = false;

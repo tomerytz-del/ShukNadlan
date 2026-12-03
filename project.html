@@ -9,6 +9,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
 })(window,document,'script','dataLayer','GTM-NZHD7ZHT');</script>
 <!-- End Google Tag Manager -->
+<script defer src="assets/visit-attr.js"></script>
 <script src="assets/events.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>פרויקט חדש | שוק נדל״ן</title>
@@ -1133,6 +1134,8 @@ el('inquiryForm').addEventListener('submit', async (e)=>{
       btn.disabled = false; btn.textContent = 'שליחת פנייה';
       return;
     }
+    /* רק אחרי שהשרת אישר. ליד שנכשל בשליחה אינו ליד. */
+    if (window.shukTrack) shukTrack('generate_lead', { form_id: 'project_inquiry', is_duplicate: !!data.duplicate });
     el('inquiryForm').innerHTML =
       '<h3 style="font-family:\'Frank Ruhl Libre\',serif;font-size:1.05rem;margin:0;color:var(--teal-dark)">הפנייה נשלחה</h3>' +
       '<p style="font-size:.83rem;color:var(--ink-soft);margin:8px 0 0">' +

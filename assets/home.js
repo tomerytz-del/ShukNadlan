@@ -808,7 +808,7 @@ mleadForm.addEventListener('submit', async (e)=>{
     if (!res.ok || data.error) throw new Error(data.error || 'שגיאה');
     mleadForm.hidden = true;
     mleadDone.hidden = false;
-    if (window.shukTrack) shukTrack('generate_lead', { form_id:'mortgage' });
+    if (window.shukTrack) shukTrack('generate_lead', { form_id:'mortgage', is_duplicate: !!data.duplicate });
   } catch(err){
     console.error('mortgage-lead-intake failed:', err);
     mleadErrorEl.textContent = 'השליחה נכשלה - בדקו חיבור לאינטרנט ונסו שוב';

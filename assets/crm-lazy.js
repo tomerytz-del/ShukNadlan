@@ -41,6 +41,9 @@
       ['assets/agency-markets.js', ''],
     ],
     contacts: [['assets/contact-import.js', '']],
+    /* ייחוס, מזהי לחיצה ו-event_id לפתיחת משרד בלבד (create-own-agency). נטען כשהטופס
+       נשלח ולא עם הדף: רשימת סקריפטי האתחול של ה-CRM סגורה (crm_lazy_test.mjs). */
+    visitattr: [['assets/visit-attr.js', '']],
     office: [['assets/crm-office.js', '']],
     settings: [['assets/crm-settings.js', '']],
     areas: [['assets/crm-areas.js', '']],

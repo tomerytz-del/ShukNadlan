@@ -8,7 +8,7 @@ import {
   resolveAgencyRouting,
   resolveAgentRouting,
 } from "../_shared/lead-routing.ts";
-import { stampVisitAttr } from "../_shared/visit-attr.ts";
+import { stampVisitAttr, writeClickIds } from "../_shared/visit-attr.ts";
 
 // ============================================================================
 // שמירת חיפוש של מחפש/ת דירה — "הסוכן החכם".
@@ -356,6 +356,7 @@ Deno.serve(async (req: Request) => {
       (attr) => serviceClient.from("saved_searches").update(attr).eq("id", result.search_id),
       body,
     );
+    if (!result.duplicate) await writeClickIds(serviceClient, "saved_search", result.search_id, body);
     /* ליד של משרד אינו נמדד מול המדף: הוא לא אמור להיות שם, ויש לו נמען
        אחד ידוע. שלושת המצבים שנשארו הם של ליד הפלטפורמה כמו קודם. */
     const assigned = !!assignedAgencyId;

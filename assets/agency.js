@@ -1482,6 +1482,8 @@ async function sendAgencyLead(payload){
   });
   const data = await res.json().catch(()=> ({}));
   if (!res.ok || data.error) throw new Error(data.error || 'שגיאה');
+  /* רק אחרי שהשרת אישר. ליד שנכשל בשליחה אינו ליד. */
+  if (window.shukTrack) shukTrack('generate_lead', { form_id: 'agency_owner_lead', is_duplicate: !!data.duplicate });
   return data;
 }
 
@@ -2089,6 +2091,7 @@ async function submitBuyerWizard(e){
        ‏assigned_to_agency מגיע מהשרת ולא מנוחש כאן: רק הוא יודע אם הפרטים
        באמת הגיעו למשרד (הסכמה שניתנה, ‏slug מוכר, מיגרציה שרצה), ומסך סיום
        שמבטיח משהו שלא קרה גרוע ממסך סיום סתמי. */
+    if (window.shukTrack) shukTrack('generate_lead', { form_id: 'agency_saved_search', is_duplicate: !!data.duplicate });
     const office = (currentAgency && currentAgency.name) || 'המשרד';
     document.getElementById('buyDoneText').textContent = data.duplicate
       ? 'החיפוש הזה כבר שמור אצלנו - נעדכן אתכם ברגע שיעלה נכס מתאים.'
