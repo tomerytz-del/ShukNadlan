@@ -413,7 +413,7 @@
           {
             "type": "TEMPLATE",
             "key": "html",
-            "value": "<script>\nif (window.fbq) {\n  fbq('track', 'Lead', {\n    content_name: '{{DLV - form_id}}'\n  }, { eventID: '{{DLV - event_id}}' });\n}\n</script>"
+            "value": "<script>\nif (window.fbq) {\n  var shukLeadId = '{{DLV - event_id}}';\n  fbq('track', 'Lead', {\n    content_name: '{{DLV - form_id}}'\n  }, shukLeadId && shukLeadId !== 'undefined' ? { eventID: shukLeadId } : {});\n}\n</script>"
           },
           {
             "type": "BOOLEAN",
@@ -447,7 +447,7 @@
           {
             "type": "TEMPLATE",
             "key": "html",
-            "value": "<script>\nif (window.fbq) {\n  fbq('track', 'CompleteRegistration', {\n    content_name: 'broker_signup',\n    status: true\n  }, { eventID: '{{DLV - event_id}}' });\n}\n</script>"
+            "value": "<script>\nif (window.fbq) {\n  var shukRegId = '{{DLV - event_id}}';\n  fbq('track', 'CompleteRegistration', {\n    content_name: 'broker_signup',\n    status: true\n  }, shukRegId && shukRegId !== 'undefined' ? { eventID: shukRegId } : {});\n}\n</script>"
           },
           {
             "type": "BOOLEAN",

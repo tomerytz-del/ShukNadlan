@@ -1686,6 +1686,7 @@ function renderPlanningInfo(row, isLandRow){
    ומוצגת גם למבקרים הבאים (‏property_visualizations_recent). במסחרי כל עסק
    שהודמה מקבל שבב משלו; ראו bizKey. */
 const VIZ_FUNCTION_URL = SUPABASE_URL + '/functions/v1/property-visualize';
+let vizLeadTracked = false;   // generate_lead של הדמיה כבר נדחף בדף הזה
 
 const VIZ_STYLES = [
   { key:'modern_clean',        label:'מודרני נקי',   tag:'לבן, אפור בהיר ואלון' },
@@ -2490,7 +2491,12 @@ async function requestVisualization(){
     }
 
     /* ליד נוצר רק כשהשרת החזיר lead_id (בקשה עם פרטים). הדמיה בלי פרטים אינה ליד. */
-    if (out.lead_id && window.shukTrack) shukTrack('generate_lead', { form_id: 'visualize' });
+    /* כל הדמיה נוספת של אותו אדם באותו נכס יוצרת שורת ליד בשרת, אבל היא אותה פנייה:
+       הראשונה נספרת, והבאות מסומנות is_duplicate כדי שלא ייספרו כהמרות נוספות. */
+    if (out.lead_id && window.shukTrack){
+      shukTrack('generate_lead', { form_id: 'visualize', is_duplicate: vizLeadTracked });
+      vizLeadTracked = true;
+    }
     if (name && phone) rememberContact(name, phone, vizState.propertyId);
     // הפרטים כבר נמסרו — הבלוק סוגר את עצמו, וההדמיה הבאה לאותו נכס
     // תיווצר בלחיצה אחת.

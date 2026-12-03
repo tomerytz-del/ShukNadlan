@@ -45,7 +45,9 @@ def visit_attr_problems() -> list[str]:
         return ["assets/visit-attr.js: רשימת INTAKES לא נמצאה."]
     # כתובת של פונקציה, לא אזכור של שם דף (agency-signup הוא גם דף וגם פונקציה)
     names = "|".join(re.escape(x) for x in intakes)
-    needle = re.compile(r"functions/v1/(" + names + r")\b|/(" + names + r")['\"`]")
+    # שלוש צורות: כתובת מלאה, נתיב שמסתיים במירכאות, ושם הפונקציה לבדו כארגומנט
+    # (post('saved-search-intake', body) ב-fair-signup.js).
+    needle = re.compile(r"functions/v1/(" + names + r")\b|/(" + names + r")['\"`]|\(\s*['\"](" + names + r")['\"]\s*,")
     inline_re = re.compile(r"functions/v1/(" + names + r")\b")
     posting_assets = {
         "assets/" + p.name for p in (ROOT / "assets").glob("*.js")

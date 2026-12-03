@@ -381,7 +381,10 @@ def main() -> int:
         ("אין Lead על sign_up",
          ads_trig["CE — sign_up"] not in ads_tags["meta pixel lead"]["firingTriggerId"]),
         ("eventID הוא event_id בשתי תגיות הפיקסל",
-         "eventID: '{{DLV - event_id}}'" in lead_html and "eventID: '{{DLV - event_id}}'" in reg_html),
+         "= '{{DLV - event_id}}'" in lead_html and "{ eventID: shukLeadId }" in lead_html
+         and "= '{{DLV - event_id}}'" in reg_html and "{ eventID: shukRegId }" in reg_html),
+        ("בלי event_id הפיקסל נשלח בלי eventID, לא עם המחרוזת undefined",
+         "!== 'undefined'" in lead_html and "!== 'undefined'" in reg_html),
         ("בפיקסל אין value ואין init",
          "value" not in lead_html + reg_html and "init" not in lead_html + reg_html),
         ("content_name של ההרשמה הוא broker_signup", "content_name: 'broker_signup'" in reg_html),

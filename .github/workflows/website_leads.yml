@@ -7,7 +7,8 @@ name: לידים באתר - כרטיס, ייחוס, הרשמה ודוחות
 on:
   pull_request:
     paths:
-      - "property.html"
+      - "*.html"
+      - "assets/*.js"
       - "agency-signup.html"
       - "for-brokers.html"
       - "brokers.html"
@@ -19,7 +20,8 @@ on:
   push:
     branches: [main]
     paths:
-      - "property.html"
+      - "*.html"
+      - "assets/*.js"
       - "agency-signup.html"
       - "for-brokers.html"
       - "brokers.html"

@@ -156,6 +156,9 @@
       /* ‏event_id: אותו UUID שיצא בגוף הבקשה לשרת (visit-attr.js), כדי שהפיקסל
          והשרת ידברו על אותו אירוע. מזהה אקראי בלבד, לא פרט אישי. */
       if ((name === 'generate_lead' || name === 'sign_up') && !payload.event_id) payload.event_id = shukEventId();
+      /* ‏dataLayer של GTM זוכר ערך עד שדחיפה אחרת דורסת אותו. ליד בלי is_duplicate אחרי
+         כפילות באותו דף היה יורש true, והטריגר החוסם היה משמיט ליד אמיתי. */
+      if (name === 'generate_lead') payload.is_duplicate = payload.is_duplicate === true;
       window.dataLayer.push(payload);
       return true;
     } catch(e){

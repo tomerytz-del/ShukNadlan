@@ -3407,6 +3407,8 @@
       if (im_.complete) setR_(); else im_.addEventListener('load', setR_, { once: true });
     }
   }
+  /* הדמיה ראשונה עם פרטים בנכס היא הליד; הבאות באותו נכס מסומנות is_duplicate */
+  var vizLeadSeen = {};
   function vizGenerate(contact) {
     if (!VIZ_SWIPE_GENERATE || !st || st.busy) return;
     if (!vizLeft()) { st.msg = VIZ_LIMIT; st.limit = true; renderStudio(); return; }
@@ -3447,7 +3449,7 @@
           return;
         }
         /* ליד נוצר רק כשהשרת החזיר lead_id (בקשה עם פרטים) */
-        if (d.lead_id) shukTrack('generate_lead', { form_id: 'visualize' });
+        if (d.lead_id) { shukTrack('generate_lead', { form_id: 'visualize', is_duplicate: !!vizLeadSeen[p.id] }); vizLeadSeen[p.id] = 1; }
         merge(d.ready);
         if (!d.job_id) { done('cached'); return; }
         store('sk_viz_gen_' + vizDay(), String(vizUsed() + 1));   // רק בקשה שיצרה עבודה נספרת

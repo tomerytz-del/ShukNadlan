@@ -160,6 +160,10 @@ for (const [key, value] of [["gclid", GCLID], ["gbraid", GBRAID], ["wbraid", WBR
   b.sandbox.shukTrack("generate_lead", { form_id: "x" });
   const second = b.sandbox.dataLayer.at(-1);
   ok("בלי בקשה קודמת נוצר UUID חדש", UUID.test(second.event_id) && second.event_id !== pushed.event_id, second);
+  ok("generate_lead נושא is_duplicate=false גם כשלא הועבר", second.is_duplicate === false);
+  b.sandbox.shukTrack("generate_lead", { form_id: "x", is_duplicate: true });
+  b.sandbox.shukTrack("generate_lead", { form_id: "y" });
+  ok("ליד אחרי כפילות אינו יורש is_duplicate=true", b.sandbox.dataLayer.at(-2).is_duplicate === true && b.sandbox.dataLayer.at(-1).is_duplicate === false);
   b.sandbox.shukTrack("view_item", {});
   ok("אירוע אחר אינו מקבל event_id", !("event_id" in b.sandbox.dataLayer.at(-1)));
   b.sandbox.shukTrack("sign_up", { event_id: "given" });
@@ -198,6 +202,25 @@ for (const [key, value] of [["gclid", GCLID], ["gbraid", GBRAID], ["wbraid", WBR
   gates[3](true); await p4;
   ok("ניוזלטר מקבל event_id בגוף אבל אינו נדרך", UUID.test(baseSent[3].event_id) && api.takeEventId() === "");
   ok("eventId() מחזיר UUID חדש כשאין מה לקחת", UUID.test(api.eventId()));
+
+  /* כותרות A, כותרות B, ורק אז הגוף של A: הקורא של A עדיין מקבל את המזהה של A */
+  const bodies: Array<() => void> = [];
+  sandbox.fetch = undefined;
+  const sb2: any = { ...sandbox, fetch: (_u: string, init: any) => {
+    baseSent.push(JSON.parse(init.body));
+    return Promise.resolve({ ok: true, status: 200, json: () => new Promise((r) => bodies.push(() => r({ success: true }))) });
+  } };
+  sb2.window = sb2; sb2.globalThis = sb2; delete sb2.ShukVisitAttr;
+  vm.createContext(sb2);
+  vm.runInContext(read("assets/visit-attr.js"), sb2);
+  const n = baseSent.length, got: string[] = [];
+  const ra = await sb2.fetch(SB + "property-visualize", { method: "POST", body: "{}" });
+  const rb = await sb2.fetch(SB + "property-inquiry-intake", { method: "POST", body: "{}" });
+  const ja = ra.json().then(() => got.push(sb2.ShukVisitAttr.takeEventId()));
+  const jb = rb.json().then(() => got.push(sb2.ShukVisitAttr.takeEventId()));
+  bodies[0](); await ja;
+  bodies[1](); await jb;
+  ok("תשובה שנייה בין הכותרות לגוף אינה מחליפה מזהים", got[0] === baseSent[n].event_id && got[1] === baseSent[n + 1].event_id, { got });
 }
 
 {
@@ -329,9 +352,12 @@ for (const [file, marker, guard] of SITES) {
   ok(`${file} ${marker}: אחרי בדיקת הכישלון`, at > 0 && !!m, { at });
   ok(`${file} ${marker}: מופיע פעם אחת`, src.split(marker).length === 2);
 }
-ok("הדמיה: ליד רק כשהשרת החזיר lead_id",
-  read("assets/property.js").includes("if (out.lead_id && window.shukTrack) shukTrack('generate_lead'") &&
-  read("assets/swipe.js").includes("if (d.lead_id) shukTrack('generate_lead'"));
+ok("הדמיה: ליד רק כשהשרת החזיר lead_id, והדמיה חוזרת באותו נכס מסומנת is_duplicate",
+  read("assets/property.js").includes("if (out.lead_id && window.shukTrack){") &&
+  read("assets/property.js").includes("is_duplicate: vizLeadTracked") &&
+  read("assets/swipe.js").includes("if (d.lead_id) { shukTrack('generate_lead', { form_id: 'visualize', is_duplicate: !!vizLeadSeen[p.id] });"));
+ok("הדף המסחרי קורא את התשובה ומעביר is_duplicate",
+  read("assets/silo-commercial.js").includes("is_duplicate: !!(d && d.duplicate)"));
 
 /* והתנהגות: sendAgentLead האמיתי, עם שרת שנכשל ועם שרת שהצליח */
 {

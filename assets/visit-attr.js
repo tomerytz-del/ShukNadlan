@@ -205,9 +205,9 @@
 
   var lastEvent = null;
 
-  /* המזהה נדרך כשהתשובה חוזרת בהצלחה, לא כשהבקשה יוצאת: הדחיפה ל-dataLayer רצה
-     בטיפול של אותה תשובה, ולכן שתי בקשות במקביל אינן מחליפות מזהים, ובקשה שנכשלה
-     אינה משאירה מזהה שאירוע אחר ייקח. */
+  /* המזהה נדרך כשהתשובה חוזרת בהצלחה, ושוב כשהגוף שלה נקרא - לא כשהבקשה יוצאת.
+     הדחיפה ל-dataLayer רצה מיד אחרי קריאת הגוף של אותה תשובה, ולכן שתי בקשות במקביל
+     אינן מחליפות מזהים, ובקשה שנכשלה אינה משאירה מזהה שאירוע אחר ייקח. */
   function armEventId(id, now) {
     if (id) lastEvent = { id: String(id), at: typeof now === 'number' ? now : Date.now() };
   }
@@ -361,7 +361,19 @@
       var out = orig.call(this, input, init);
       if (!id || !out || typeof out.then !== 'function') return out;
       return out.then(function (res) {
-        try { if (res && res.ok) armEventId(id); } catch (e) { /* מדידה לא שוברת שליחה */ }
+        try {
+          if (res && res.ok) {
+            armEventId(id);
+            /* הקוד שדוחף את האירוע קורא קודם את הגוף. דריכה נוספת ברגע שהגוף נקרא שומרת
+               על הזיווג גם כשתשובה של בקשה אחרת הגיעה בין הכותרות לגוף. */
+            var readJson = res.json;
+            if (typeof readJson === 'function') {
+              res.json = function () {
+                return readJson.apply(res, arguments).then(function (data) { armEventId(id); return data; });
+              };
+            }
+          }
+        } catch (e) { /* מדידה לא שוברת שליחה */ }
         return res;
       });
     }

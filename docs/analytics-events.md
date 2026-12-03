@@ -151,6 +151,11 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 בלי פרטים אינה ליד), ו-`mortgage` מדף הנכס. הכלל בכולם אחד: הדחיפה אחרי
 `!res.ok || data.error`, ועם `is_duplicate` כשהשרת החזיר `duplicate`.
 
+**‏`is_duplicate` מפורש בכל `generate_lead`.** ‏`dataLayer` של GTM זוכר ערך עד שדחיפה
+אחרת דורסת אותו, ולכן ליד בלי השדה אחרי כפילות באותו דף היה יורש `true` ונחסם. ‏`shukTrack`
+כותב `false` כשהשדה לא הועבר. הדמיה נוספת של אותו אדם באותו נכס יוצרת שורת ליד נוספת
+בשרת, אבל נדחפת עם `is_duplicate: true`: זו אותה פנייה, לא המרה חדשה.
+
 **‏`Lead` של הפיקסל נורה על כל `generate_lead`, חוץ מ-`is_duplicate=true`** (טריגר חוסם
 ב-GTM). הוא אינו נורה על `sign_up` ולא על `pro_signup_complete`. לפיקסל יש מקור אחד,
 ‏GTM: אין להוסיף `fbq` בקוד האתר. החריג היחיד הוא `Contact` ב-`assets/contact-inquiry.js`,
