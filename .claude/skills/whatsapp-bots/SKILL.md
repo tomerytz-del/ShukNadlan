@@ -893,3 +893,7 @@ node --experimental-strip-types scripts/property_import_deal_test.ts  # אם נ�
 
 `addressShareStop` (בבוט) והטריגר `properties_guard_duplicate` מבדילים יחידות זהות של משרד אחר לפי בעלים: בלי שם - `needs_owner`
 ("מה שם הבעלים?"), שם שונה - עולה, אותו שם - מספר דירה/משרד שונה מהקיים. שם הבעלים הקיים לעולם לא חוזר למודל. שם נשמר ב-`property_owners` לפני הפרסום (`owner_name`). `docs/property-status-exclusivity.md`.
+
+## שכונה בלוחות (3.12.2026)
+
+`search_properties` עם `area` מסנן גם את `board_listings` (יד2, מדלן ופייסבוק) לפי שכונה: `areaNeighborhoodIds` ואז `neighborhood_id in (...) OR neighborhood ilike`. מודעה בלי שכונה לא נכללת, ו-`board_area_note` אומר זאת. `listing_inventory.neighborhood_id` נגזר בטריגר. `docs/listing-inventory.md`.
