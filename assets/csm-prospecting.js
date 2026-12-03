@@ -74,21 +74,31 @@ function csmQueueHtml(){
   return head + rows.map(csmQueueCardHtml).join('');
 }
 
+/* "לחזור" שהמועד שלו עבר לפני יותר מחצי שעה - באיחור (אדום); התור כבר ממוין לפי המועד, כך שהם ראשונים */
+function csmRawOverdue(r){
+  return r.status === 'callback' && r.next_action_at && Date.parse(r.next_action_at) < Date.now() - 30 * 60000;
+}
+function csmRawAttempts(n){ return n === 1 ? 'ניסיון אחד' : `${n} ניסיונות`; }
+const CSM_EDIT_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+
 function csmQueueCardHtml(r){
   const who = escapeHtml(csmRawWho(r));
-  const meta = [r.office, r.city].filter(Boolean).map(escapeHtml).join(' · ');
-  const due = r.status === 'callback' ? `<span class="csm-tag due">לחזור ${escapeHtml(csmFmtDateTime(r.next_action_at))}</span>`
+  const late = csmRawOverdue(r);
+  const meta = [escapeHtml(r.office || ''), escapeHtml(r.city || ''),
+    r.name ? `<span dir="ltr">${escapeHtml(csmLocalPhone(r.phone_e164))}</span>` : '', escapeHtml(r.source || '')]
+    .filter(Boolean).join(' · ');
+  const due = r.status === 'callback'
+    ? `<span class="csm-tag ${late ? 'miss' : 'rec'}">${late ? 'באיחור' : 'לחזור'} · ${escapeHtml(csmFmtDateTime(r.next_action_at))}</span>`
     : r.status === 'no_answer' ? `<span class="csm-tag">אין מענה · ניסיון ${r.attempts + 1} מתוך 3</span>` : '<span class="csm-tag seen">חדש</span>';
-  return `<article class="csm-card csm-q-card" data-raw="${escapeHtml(r.id)}">
+  return `<article class="csm-card csm-q-card${late ? ' is-late' : ''}" data-raw="${escapeHtml(r.id)}">
     <div class="csm-card-head">
-      <span class="csm-av" aria-hidden="true">${escapeHtml(csmInitials(r.name || ''))}</span>
-      <div class="csm-card-id"><strong>${who}</strong>
-        <div class="csm-card-meta">${meta}${r.name ? `${meta ? ' · ' : ''}<span dir="ltr">${escapeHtml(csmLocalPhone(r.phone_e164))}</span>` : ''}</div></div>
+      <span class="csm-av" aria-hidden="true">${r.name ? escapeHtml(csmInitials(r.name)) : CSM_PHONE_SVG}</span>
+      <div class="csm-card-id"><strong${r.name ? '' : ' dir="ltr"'}>${who}</strong>
+        <div class="csm-card-meta">${meta}</div></div>
       ${due}
     </div>
-    <div class="csm-card-meta">מקור: ${escapeHtml(r.source)}</div>
     ${r.notes ? `<p class="csm-fb-desc">${escapeHtml(r.notes).replace(/\n/g, '<br>')}</p>` : ''}
-    <div class="csm-card-actions">
+    <div class="csm-card-actions csm-raw-acts">
       ${csmRawCallMenu(r)}
       <button type="button" class="btn btn-ghost" data-csm-raw-outcome-open="${escapeHtml(r.id)}" aria-expanded="${csmQueueOpen === r.id}">תוצאת שיחה</button>
     </div>
@@ -212,18 +222,22 @@ function csmRawRowHtml(r){
   const st = CSM_RAW_STATUS[r.status] || r.status;
   const cls = r.status === 'promoted' ? 'seen' : r.status === 'do_not_contact' || r.status === 'wrong_number' ? 'rec' : '';
   const open = csmQueueOpen === r.id;
-  return `<article class="csm-card csm-raw-row" data-raw="${escapeHtml(r.id)}">
+  const late = csmRawOverdue(r);
+  // התגית - הסטטוס בלבד; המועד והניסיונות בשורת הפרטים. "העברה לצנרת" בתוך "תוצאה / סטטוס" (מעוניין/ת)
+  const when = [r.status === 'callback' && r.next_action_at ? `${late ? 'באיחור' : 'לחזור'} ${csmFmtDateTime(r.next_action_at)}` : '',
+    r.attempts ? csmRawAttempts(r.attempts) : ''].filter(Boolean).map(escapeHtml).join(' · ');
+  return `<article class="csm-card csm-raw-row${late ? ' is-late' : ''}" data-raw="${escapeHtml(r.id)}">
     <div class="csm-card-head">
-      <div class="csm-card-id"><strong>${who}</strong>
-        <div class="csm-card-meta">${[meta, r.name ? `<span dir="ltr">${escapeHtml(csmLocalPhone(r.phone_e164))}</span>` : '', escapeHtml(r.source)].filter(Boolean).join(' · ')}</div></div>
-      <span class="csm-tag ${cls}">${escapeHtml(st)}${r.status === 'callback' && r.next_action_at ? ' ' + escapeHtml(csmFmtDateTime(r.next_action_at)) : ''}${r.attempts ? ` · ${r.attempts} ניסיונות` : ''}</span>
+      <div class="csm-card-id"><strong${r.name ? '' : ' dir="ltr"'}>${who}</strong>
+        <div class="csm-card-meta">${[meta, r.name ? `<span dir="ltr">${escapeHtml(csmLocalPhone(r.phone_e164))}</span>` : '', escapeHtml(r.source)].filter(Boolean).join(' · ')}</div>
+        ${when ? `<div class="csm-card-meta">${when}</div>` : ''}</div>
+      <span class="csm-tag ${late ? 'miss' : cls}">${escapeHtml(st)}</span>
+      <button type="button" class="csm-icon-btn" data-csm-raw-edit="${escapeHtml(r.id)}" aria-label="עריכת ${who}" title="עריכה">${CSM_EDIT_SVG}</button>
     </div>
     ${r.notes ? `<p class="csm-fb-desc">${escapeHtml(r.notes).replace(/\n/g, '<br>')}</p>` : ''}
-    <div class="csm-card-actions">
+    <div class="csm-card-actions csm-raw-acts">
       ${r.status === 'promoted' ? '<button type="button" class="btn btn-ghost" data-csm-tab="prospects">למתעניינים</button>' : csmRawCallMenu(r)}
-      ${r.status !== 'promoted' && r.status !== 'do_not_contact' ? `<button type="button" class="btn btn-ghost" data-csm-raw-outcome-open="${escapeHtml(r.id)}" aria-expanded="${open}">תוצאה / סטטוס</button>
-        <button type="button" class="btn btn-gold" data-csm-raw-outcome="interested" data-id="${escapeHtml(r.id)}">העברה לצנרת</button>` : ''}
-      <button type="button" class="btn btn-ghost" data-csm-raw-edit="${escapeHtml(r.id)}">✏️ עריכה</button>
+      ${r.status !== 'promoted' && r.status !== 'do_not_contact' ? `<button type="button" class="btn btn-ghost" data-csm-raw-outcome-open="${escapeHtml(r.id)}" aria-expanded="${open}">תוצאה / סטטוס</button>` : ''}
     </div>
     ${open ? csmRawOutcomeHtml(r) : ''}
   </article>`;
@@ -433,7 +447,7 @@ function csmFunnelHtml(f){
   ];
   const max = Math.max(1, ...steps.map(s => s[1]));
   return `<div class="csm-fb-row"><label>תקופה <select data-csm-funnel-days>${days}</select></label></div>
-    <div class="csm-kpis">
+    <div class="csm-kpis csm-kpis-2">
       ${tile(n(f.raw_due), 'בתור החיוג עכשיו')}
       ${tile(n(f.calls_out), 'שיחות יוצאות', `${pct(n(f.calls_answered), n(f.calls_out))} נענו`)}
       ${tile(n(f.calls_in), 'שיחות נכנסות')}
@@ -443,7 +457,7 @@ function csmFunnelHtml(f){
     <ul class="csm-bars">${steps.map(([l, v, sub]) => `<li><span class="csm-bar-lbl">${l}</span>
       <span class="csm-bar"><i style="width:${Math.round(v / max * 100)}%"></i></span><b>${v}</b><span class="csm-hint">${escapeHtml(sub)}</span></li>`).join('')}</ul>
     <h4>ההטמעה (כרגע)</h4>
-    <div class="csm-kpis">
+    <div class="csm-kpis csm-kpis-3">
       ${tile(n(st.registered), 'נרשמו')}${tile(n(st.onboarded), 'עברו הדרכה')}
       ${tile(n(st.active_pilot), 'פיילוט פעיל')}${tile(n(st.champion), 'עצמאיים')}${tile(n(st.at_risk), 'בסיכון')}
     </div>
