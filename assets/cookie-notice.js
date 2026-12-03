@@ -21,12 +21,16 @@
 
   var KEY = 'shukCookieNotice';
 
+  /* localStorage, ועוגייה כגיבוי: כשהאחסון חסום (חלק מהגלישות הפרטיות) הרצועה
+     הייתה חוזרת בכל דף. העוגייה עצמה היא של האתר ואינה מזהה את הגולש/ת. */
   function seen(){
-    try { return !!window.localStorage.getItem(KEY); } catch (e) { return false; }
+    try { if (window.localStorage.getItem(KEY)) return true; } catch (e) {}
+    return document.cookie.indexOf(KEY + '=1') !== -1;
   }
 
   function remember(){
-    try { window.localStorage.setItem(KEY, String(Date.now())); } catch (e) {}
+    try { window.localStorage.setItem(KEY, String(Date.now())); return; } catch (e) {}
+    try { document.cookie = KEY + '=1; max-age=31536000; path=/; SameSite=Lax'; } catch (e) {}
   }
 
   if (window.shukCookieNoticeLoaded || seen()) return;
@@ -101,6 +105,8 @@
       if (watcher) watcher.disconnect();
       document.body.style.removeProperty('--shuk-cookie-h');
       bar.remove();
+      /* גם הסגנון: כלל ה-margin-bottom שלו עם !important דורס margin קיים של הכפתורים הצפים */
+      style.remove();
     });
 
     bar.appendChild(text);
