@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MIG = ROOT / "supabase/migrations/20271120110000_cma_board_supply.sql"
 # מקור פייסבוק (#1338) נכנס למלאי אחרי הבריכה המקורית, והבריכה מוחלפת כאן.
 POOL_FIX = ROOT / "supabase/migrations/20271121120000_facebook_listing_inventory.sql"
-HOOD_MIG = ROOT / "supabase/migrations/20271224090000_listing_inventory_neighborhood.sql"
+HOOD_MIG = ROOT / "supabase/migrations/20271225090000_listing_inventory_neighborhood.sql"
 DB = os.environ.get("LISTING_SUPPLY_DB", "listing_supply_test")
 CITY_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -163,7 +163,7 @@ def rpc_for_the_agent_only():
 
 
 def neighborhood_scope():
-    """שכונה (20271224090000): עמודה מפוענחת, וההיצע יורד לשכונה רק כשיש בה מספיק מודעות."""
+    """שכונה (20271225090000): עמודה מפוענחת, וההיצע יורד לשכונה רק כשיש בה מספיק מודעות."""
     H1, H2, LEAD = ("aaaaaaaa-0000-0000-0000-00000000000%d" % n for n in (1, 2, 3))
     psql(f"""
       insert into public.neighborhoods values ('{H1}', 'גבעת המורה'), ('{H2}', 'נווה אחר');

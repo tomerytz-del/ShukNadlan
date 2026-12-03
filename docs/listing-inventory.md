@@ -497,7 +497,7 @@ Content-Type: application/json
 קישור למודעה, מזהה או שדה שאינו צבירה.**
 
 
-## שכונה במלאי (3.12.2026, `20271224090000`)
+## שכונה במלאי (3.12.2026, `20271225090000`)
 
 `listing_inventory.neighborhood_id` היא השכונה המפוענחת של המודעה: `neighborhood_ids_for(city, neighborhood)`
 (שכונה אחת בלבד; שם משותף נשאר null), ובפוסט פייסבוק גם `scraped_leads.neighborhood_id` של הליד. טריגר

@@ -4093,12 +4093,14 @@ async function boardSection(
   const rows = [...(boards?.rows || []), ...(facebook?.rows || [])];
   const total = (boards?.total || 0) + (facebook?.total || 0);
   // שם אזור שלא זוהה כשכונה (רחוב, כינוי) ואין בו מודעה בטקסט: לא מסננים לאפס אלא חוזרים לעיר, ואומרים זאת.
-  if (!rows.length && areaText && !areaIds.length && !filters.neighborhoodIds?.length) {
+  if (!rows.length && (areaText || filters.neighborhoodIds?.length) && !areaIds.length) {
     const wide = await boardSection(ctx, scope, tool, { ...filters, area: undefined });
     return wide.board_status === "matches"
       ? {
         ...wide,
-        board_area_note: `לא זוהתה שכונה בשם "${areaText}" בלוחות, ולכן אלה מודעות מכל העיר ולא מהאזור. אמרי זאת.`,
+        board_area_note: areaText
+          ? `לא זוהתה שכונה בשם "${areaText}" בלוחות, ולכן אלה מודעות מכל העיר ולא מהאזור. אמרי זאת.`
+          : "אין בלוחות מודעה שמציינת את שכונת הלקוח/ה, ולכן אלה מודעות מכל העיר. אמרי זאת.",
       }
       : wide;
   }
@@ -4109,7 +4111,7 @@ async function boardSection(
         filtered: 0,
         cityStock: stock ? stock.total : null,
       })),
-      ...boardAreaFields(areaText),
+      ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length),
     };
   }
   const presented = presentBoardListings(rows, total, {
@@ -4119,11 +4121,16 @@ async function boardSection(
   if (ctx.outbox && presented.message) {
     ctx.pendingBoard = { lines: presented.lines, message: presented.message, tool, logged: presented.logged };
   }
-  return { ...boardToolFields(presented), ...boardStatusFields("matches"), ...boardAreaFields(areaText) };
+  return { ...boardToolFields(presented), ...boardStatusFields("matches"), ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length) };
 }
 
 /** המודעות סוננו לפי שכונה: אומרים על מה, ושמודעה בלי שכונה לא נבדקה. */
-function boardAreaFields(area: string): Record<string, unknown> {
+function boardAreaFields(area: string, byClientHood = false): Record<string, unknown> {
+  if (!area && byClientHood) {
+    return {
+      board_area_note: "מודעות הלוחות סוננו לפי שכונת הלקוח/ה. מודעה בלי שכונה לא נכללת, ולכן אל תאמרי \"אין בשכונה\" בביטחון.",
+    };
+  }
   if (!area) return {};
   return {
     board_area: area,
