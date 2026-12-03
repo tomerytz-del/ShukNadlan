@@ -5,7 +5,7 @@ import { announcePlatformSignup } from "../_shared/platform-signup-alert.ts";
 import { checkBrokerLicense, licenseSummary } from "../_shared/broker-license-gate.ts";
 import { cleanAgencyAddress, resolveAgencyCityId } from "../_shared/agency-city.ts";
 import { cleanServiceMarkets, serviceAreaText } from "../_shared/service-markets.ts";
-import { writeVisitInsert } from "../_shared/visit-attr.ts";
+import { writeVisitInsert, writeClickIds } from "../_shared/visit-attr.ts";
 
 // פתיחת משרד חדש ("פתיחת משרד"). זו הדרך היחידה שמישהו נכנסת
 // למערכת לראשונה (רובמנו) — אין הרשמה עצמאית לסוכן, רק למשרד.
@@ -133,6 +133,7 @@ Deno.serve(async (req: Request) => {
       body,
     );
     if (agencyErr) return json({ error: "db_error", detail: agencyErr.message }, 500);
+    await writeClickIds(supabase, "office_signup", agency.id, body);
 
     // יצירת משתמש Auth אמתי דרך Admin API — לא INSERT ישיר ל-auth.users כמו שעשיתי
     // לצורכי בדיקה קודם — זהו ה-API הרשמי והיציב עליו (רץ מתוך Edge Function,

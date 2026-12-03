@@ -12,7 +12,7 @@ import {
   isInternalCaller,
   socialSourceLabel,
 } from "../_shared/lead-routing.ts";
-import { writeVisitInsert } from "../_shared/visit-attr.ts";
+import { writeVisitInsert, writeClickIds } from "../_shared/visit-attr.ts";
 
 // מודול 2 §5 — מנגנון התאמה/הפצה ללידי בעל-נכס (owner_inbound).
 // רץ עם service_role — צריך לקרוא חוצי-סוכנים (agent_lead_preferences של כל הסוכנים
@@ -426,6 +426,8 @@ Deno.serve(async (req: Request) => {
     }
 
     if (leadErr) return json({ error: "db_error", detail: leadErr.message }, 500);
+
+    await writeClickIds(supabase, "lead", lead?.id, body);
 
     /* רישום הניתוב — ומה קורה כשאין למי להפנות.
        ‏עד היום ליד שלא נמצא לו סוכן/ת נשמר עם agent_id ריק, וההודעה על כך

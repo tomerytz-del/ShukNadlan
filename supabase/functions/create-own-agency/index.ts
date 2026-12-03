@@ -6,7 +6,7 @@ import { checkBrokerLicense, licenseSummary } from "../_shared/broker-license-ga
 import { agencyName } from "../_shared/agency-lookup.ts";
 import { cleanAgencyAddress, resolveAgencyCityId } from "../_shared/agency-city.ts";
 import { cleanServiceMarkets, serviceAreaText } from "../_shared/service-markets.ts";
-import { writeVisitInsert } from "../_shared/visit-attr.ts";
+import { writeVisitInsert, writeClickIds } from "../_shared/visit-attr.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -161,6 +161,7 @@ Deno.serve(async (req: Request) => {
       body,
     );
     if (agencyErr) return json({ error: "db_error", detail: agencyErr.message }, 500);
+    await writeClickIds(supabase, "office_signup", agency.id, body);
 
     // ----------------------------------------------------------------------
     // מסלול הסוכן/ת שנותק/ה: מעבר במקום יצירה
