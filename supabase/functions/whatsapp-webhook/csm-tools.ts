@@ -332,13 +332,14 @@ export const CSM_TOOLS: Anthropic.Tool[] = [
     description:
       "חיוג מוקלט דרך המספר הווירטואלי שלה (Click2Call): המערכת מצלצלת קודם אליה, ואחרי שהיא עונה מחברת לסוכן/ת, " +
       "לליד או למספר. השיחה מוקלטת **בלי הודעה לצד השני** - היא אחראית לומר שהשיחה מוקלטת - וההקלטה מתומללת ומנותחת ומגיעה אליה. " +
-      "יעד: agent_id (מ-csm_find_agent), prospect_id (מ-csm_prospects) או phone (+ name) - מספר ישראלי בלבד, " +
-      "ומספר חדש נקלט כליד. רק כשהיא ביקשה להתקשר.",
+      "יעד: agent_id (מ-csm_find_agent), prospect_id (מ-csm_prospects), raw_id (מספר מהמאגר, csm_raw - נשאר במאגר) " +
+      "או phone (+ name) - מספר ישראלי בלבד, ומספר חדש נקלט כליד. רק כשהיא ביקשה להתקשר.",
     input_schema: {
       type: "object",
       properties: {
         agent_id: { type: "string" },
         prospect_id: { type: "string" },
+        raw_id: { type: "string" },
         phone: { type: "string" },
         name: { type: "string", description: "לשם הליד, עם phone" },
       },
@@ -431,6 +432,45 @@ export const CSM_TOOLS: Anthropic.Tool[] = [
       required: ["agent_id"],
     },
   },
+  {
+    name: "csm_raw",
+    description:
+      "מאגר הטלפונים הגולמי - מספרים שהיא רוצה לפנות אליהם ועוד אינם מתעניינים. action: " +
+      "search (query: שם, טלפון, משרד, עיר או מקור; status לסינון), add (phone, name, office, city, source - מאיפה הגיע המספר, חובה), " +
+      "queue (למי להתקשר עכשיו), outcome (id + outcome: no_answer / busy / callback עם date ו-time / interested / not_relevant / " +
+      "wrong_number / do_not_contact; note לא חובה), promote (id - העברה לצנרת כמתעניין/ת), suppress (phone - רשימת \"לא לפנות\"). " +
+      "do_not_contact ו-suppress רק כשהיא אמרה במפורש שהאדם ביקש לא לפנות אליו.",
+    input_schema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["search", "add", "queue", "outcome", "promote", "suppress"] },
+        query: { type: "string" },
+        status: { type: "string", enum: ["new", "no_answer", "callback", "not_relevant", "wrong_number", "do_not_contact", "promoted"] },
+        id: { type: "string" },
+        phone: { type: "string" },
+        name: { type: "string" },
+        office: { type: "string" },
+        city: { type: "string" },
+        source: { type: "string" },
+        outcome: { type: "string", enum: ["no_answer", "busy", "callback", "interested", "not_relevant", "wrong_number", "do_not_contact"] },
+        date: { type: "string", description: "YYYY-MM-DD, עם outcome=callback" },
+        time: { type: "string", description: "HH:MM, עם outcome=callback" },
+        note: { type: "string" },
+      },
+      required: ["action"],
+    },
+  },
+  {
+    name: "csm_raw_import_confirm",
+    description:
+      "אחרי שהיא שלחה קובץ עם רשימת טלפונים וראתה את הדוח: הכנסה למאגר. import_key מההיסטוריה ([... import_key=...]), " +
+      "source - מאיפה הגיעו המספרים (חובה; לשאול אם לא נאמר). רק אחרי \"כן\" מפורש.",
+    input_schema: {
+      type: "object",
+      properties: { import_key: { type: "string" }, source: { type: "string" } },
+      required: ["import_key", "source"],
+    },
+  },
 ];
 
 /* ההנחיה לכל מטרה, מתוך CSM_PLAYBOOK, והקישור שמתאים לה. אותם כללים של המנטור:
@@ -471,6 +511,7 @@ export function csmCapabilities(name?: string | null, first = false): string {
     "- *הערות על סוכן/ת* - \"תרשמי על דנה שהיא מעדיפה בוקר\", \"מה רשום על יוסי?\"",
     "- *יומן השיחות* - הערה על שיחה ותזכורת לחזור: \"תזכירי לי לחזור אליו מחר בבוקר\"",
     "- *לידים של ההטמעה* - משרדים שמגייסים: \"תוסיפי ליד: משרד אלון, 052-1234567\", \"מה הלידים הפתוחים?\"",
+    "- *מאגר טלפונים ותור חיוג* - \"תוסיפי למאגר 050-1234567 משה, רימקס, מכנס היזמים\", \"למי להתקשר עכשיו?\", \"משה לא ענה\", \"משה מעוניין\"; ואפשר לשלוח לי קובץ Excel או CSV עם רשימה - אראה מה ייכנס לפני שאכניס",
     "- *עדכון פרטי סוכן/ת* - \"הנייד החדש של יוסי הוא 050-...\"",
     "- *קישורים לסוכנים* - \"מה הקישור למסלולים?\", \"תשלחי ליוסי את הקישור להוספת נכס ב-CRM\" (אראה לך את הנוסח לפני שאשלח), \"תכיני לי הודעה עם המסלולים למשרד אלון 052-1234567\" (קישור שנשלח מהטלפון שלך)",
     "",
@@ -616,7 +657,7 @@ const OUTREACH_DAILY_CAP = 40;
 /* מה שמחוץ למסד, מוזרק מאותה סיבה (csm-chat.ts): החיוג דרך twilio-voice, והמנטור שעובר על שיחה
    או מריץ ניתוח כולל ברקע (_shared/csm-review.ts, csm-insights.ts - Deno.env, לא נטענים בבדיקה ב-node). */
 export type CsmExtras = {
-  dial?: (target: { agent_id?: string; prospect_id?: string; phone?: string; name?: string }) =>
+  dial?: (target: { agent_id?: string; prospect_id?: string; raw_id?: string; phone?: string; name?: string }) =>
     Promise<{ success?: boolean; error?: string; prospect_id?: string | null }>;
   review?: (callId: string) => Promise<{ ok: true } | { error: string }>;
   insights?: (days: unknown) => Promise<{ report_id: string; already?: boolean; days: number } | { error: string }>;
@@ -634,6 +675,8 @@ const DIAL_ERRORS: Record<string, string> = {
   phone_is_agent: "המספר רשום לסוכן/ת שאינו/ה פעיל/ה.",
   same_number: "זה הנייד שלך - אי אפשר לחבר שיחה לעצמך.",
   rate_limited: "רק עכשיו יצאה שיחה. אפשר לנסות שוב בעוד כמה שניות.",
+  do_not_contact: "המספר ברשימת \"לא לפנות\", ולכן אין חיוג אליו.",
+  raw_not_found: "המספר לא נמצא במאגר.",
   not_configured: "החיוג לא מוגדר כרגע בשרת.",
   twilio_failed: "השיחה לא יצאה. אפשר לנסות שוב בעוד דקה.",
   not_allowed: "החיוג זמין לצוות ההטמעה בלבד.",
@@ -652,6 +695,17 @@ const AGENT_UPDATE_ERRORS: Record<string, string> = {
   phone_is_staff: "זה נייד של צוות ההטמעה, והוא לא יכול להיות גם בכרטיס סוכן/ת.",
 };
 const PROSPECT_STATUS: Record<string, string> = { new: "חדש", contacted: "נוצר קשר", meeting: "נקבעה פגישה", joined: "הצטרף/ה", dropped: "לא רלוונטי" };
+const RAW_STATUS_HE: Record<string, string> = {
+  new: "חדש", no_answer: "אין מענה", callback: "לחזור", not_relevant: "לא רלוונטי", wrong_number: "מספר שגוי",
+  do_not_contact: "לא לפנות", promoted: "הועבר לצנרת",
+};
+// אותו נוסח של CSM_RAW_ERR ב-assets/csm-prospecting.js
+const RAW_ERRORS: Record<string, string> = {
+  invalid: "מספר הטלפון אינו תקין. אפשר נייד, קו קבוע או 07x ישראלי.", suppressed: "המספר ברשימת \"לא לפנות\".",
+  agent: "המספר שייך ליועץ/ת נדל״ן שכבר במערכת.", staff: "המספר שייך לצוות ההטמעה.", prospect: "המספר כבר ברשימת המתעניינים.",
+  raw: "המספר כבר במאגר.", invalid_email: "כתובת המייל אינה תקינה.", invalid_time: "צריך מועד עתידי.", not_found: "השורה לא נמצאה.",
+  invalid_outcome: "תוצאה לא מוכרת.", source_required: "צריך מאיפה הגיעו המספרים.", empty: "לא נמצאו שורות.", too_many: "עד 5,000 שורות.",
+};
 const NOTE_ERRORS: Record<string, string> = {
   invalid_note: "מה לרשום? (עד 2,000 תווים)", agent_not_found: "הסוכן/ת לא נמצא/ה.", call_not_found: "השיחה לא נמצאה.",
   not_allowed: "הכלי פתוח לצוות ההטמעה בלבד.",
@@ -687,12 +741,83 @@ export async function runCsmTool(
 ): Promise<unknown> {
   if (!staff?.id) return { ok: false, error: "הכלי פתוח לצוות ההטמעה בלבד." };
 
+  if (name === "csm_raw") {
+    const act = String(input.action || "");
+    const view = (r: Row) => ({ id: r.id, name: r.name, phone: localDigits(r.phone_e164), office: r.office, city: r.city,
+      source: r.source, status: RAW_STATUS_HE[String(r.status)] || r.status, attempts: r.attempts,
+      next: r.next_action_at ? ilWhen(r.next_action_at) : null, notes: r.notes });
+    const rpc = async (fn: string, args: Row) => {
+      const { data, error } = await supabase.rpc(fn, { ...args, p_staff_id: staff.id });
+      if (error) return dbFail(fn, error);
+      const r = (data ?? {}) as Row;
+      if (r.error) return { ok: false, error: RAW_ERRORS[String(r.error)] || "לא נשמר." };
+      return { ok: true, ...r };
+    };
+    if (act === "search" || act === "queue") {
+      let q = supabase.from("csm_raw_contacts").select("*");
+      if (act === "queue") {
+        q = q.or(`status.eq.new,and(status.in.(no_answer,callback),next_action_at.lte.${new Date().toISOString()})`)
+          .order("next_action_at", { ascending: true, nullsFirst: false }).limit(15);
+      } else {
+        const t = String(input.query || "").replace(/[,()*%]/g, " ").trim();
+        if (t) {
+          const d = t.replace(/\D/g, "");
+          const parts = [`name.ilike.*${t}*`, `office.ilike.*${t}*`, `city.ilike.*${t}*`, `source.ilike.*${t}*`];
+          if (d.length >= 3) parts.push(`phone_e164.like.*${d.replace(/^0/, "")}*`);
+          q = q.or(parts.join(","));
+        }
+        if (input.status) q = q.eq("status", String(input.status));
+        q = q.order("created_at", { ascending: false }).limit(20);
+      }
+      const { data, error } = await q;
+      if (error) return dbFail("raw search", error);
+      return { ok: true, rows: ((data as Row[] | null) ?? []).map(view) };
+    }
+    if (act === "add") {
+      if (!given(input.source)) return { ok: false, error: "מאיפה הגיע המספר? (חובה - למשל \"כנס יזמים\" או \"המלצה של דנה\")" };
+      return await rpc("csm_raw_save", { p_id: null, p_phone: input.phone ?? null, p_name: input.name ?? null, p_office: input.office ?? null,
+        p_city: input.city ?? null, p_email: null, p_notes: input.note ?? null, p_source: input.source });
+    }
+    if (act === "outcome") {
+      if (!isId(input.id)) return { ok: false, error: "איזה מספר? קודם search או queue." };
+      const at = input.outcome === "callback" ? ilLocalToIso(input.date, input.time || "10:00") : null;
+      if (input.outcome === "callback" && !at) return { ok: false, error: "צריך תאריך (ושעה) לחזרה." };
+      return await rpc("csm_raw_outcome", { p_id: input.id, p_outcome: input.outcome ?? null, p_at: at, p_note: input.note ?? null });
+    }
+    if (act === "promote") {
+      if (!isId(input.id)) return { ok: false, error: "איזה מספר? קודם search." };
+      return await rpc("csm_raw_promote", { p_id: input.id });
+    }
+    if (act === "suppress") {
+      return await rpc("csm_suppress", { p_phone: input.phone ?? null, p_reason: input.note ?? null });
+    }
+    return { ok: false, error: "פעולה לא מוכרת." };
+  }
+
+  if (name === "csm_raw_import_confirm") {
+    const key = String(input.import_key || "");
+    if (!key.startsWith(`raw-imports/${staff.id}/`)) return { ok: false, error: "לא מצאתי את הרשימה. אפשר לשלוח את הקובץ שוב?" };
+    if (!given(input.source)) return { ok: false, error: "מאיפה הגיעו המספרים? (חובה)" };
+    const { data: blob, error: dlErr } = await supabase.storage.from("csm-calls").download(key);
+    if (dlErr || !blob) return { ok: false, error: "הרשימה כבר לא שמורה. אפשר לשלוח את הקובץ שוב?" };
+    let stash: { rows?: unknown[]; file?: string };
+    try { stash = JSON.parse(await blob.text()); } catch { return { ok: false, error: "הרשימה פגומה. אפשר לשלוח את הקובץ שוב?" }; }
+    const { data, error } = await supabase.rpc("csm_raw_import", { p_rows: stash.rows ?? [], p_source: String(input.source).slice(0, 200),
+      p_file: stash.file ?? null, p_channel: "whatsapp", p_commit: true, p_staff_id: staff.id });
+    if (error) return dbFail("raw import", error);
+    const r = (data ?? {}) as Row;
+    if (r.error) return { ok: false, error: RAW_ERRORS[String(r.error)] || "לא נכנס." };
+    await supabase.storage.from("csm-calls").remove([key]);
+    return { ok: true, added: r.added, note: "נכנסו למאגר. אפשר לבטל את ההעלאה באזור ההטמעה (מאגר טלפונים ← העלאות אחרונות)." };
+  }
+
   if (name === "csm_call_agent") {
     if (!extras.dial) return { ok: false, error: "החיוג לא זמין כרגע." };
-    const t: { agent_id?: string; prospect_id?: string; phone?: string; name?: string } = {};
+    const t: { agent_id?: string; prospect_id?: string; raw_id?: string; phone?: string; name?: string } = {};
     // הסוכן/ת והליד נבדקים ב-twilio-voice (פעיל/ה, עם טלפון) - agent_not_found חוזר משם
     if (input.agent_id) t.agent_id = String(input.agent_id);
     else if (input.prospect_id) t.prospect_id = String(input.prospect_id);
+    else if (input.raw_id) t.raw_id = String(input.raw_id);
     else if (input.phone) { t.phone = String(input.phone); if (input.name) t.name = String(input.name).slice(0, 120); }
     else return { ok: false, error: "למי להתקשר? צריך סוכן/ת, ליד או מספר." };
     const r = await extras.dial(t);

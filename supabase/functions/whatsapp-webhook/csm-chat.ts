@@ -25,7 +25,9 @@ import { background } from "../_shared/background.ts";
 import { reviewCsmCall, startCallReview } from "../_shared/csm-review.ts";
 import { startInsightsReport } from "../_shared/csm-insights.ts";
 import { callAnalysisText } from "../_shared/csm-call-format.ts";
-import { transcribeMedia } from "./media-intake.ts";
+import { docKind, transcribeMedia } from "./media-intake.ts";
+import { importReportText, rowsFromGrid, rowsFromText } from "./csm-raw-file.ts";
+import * as XLSX from "npm:xlsx@0.18.5";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
 
 const MODEL = Deno.env.get("WHATSAPP_CSM_MODEL") || "claude-sonnet-5-5";
@@ -56,6 +58,8 @@ export const CSM_BOT_SYSTEM = `את גבריאלה, העוזרת בוואטסא�
 - יומן השיחות: הערה על שיחה ותזכורת לחזור (בעוד שעה, מחר בבוקר, בשעה מסוימת, או לבטל) - csm_call_followup.
 - לידים של ההטמעה (משרדים וסוכנים שמגייסים ועוד לא במערכת) - csm_prospects: רשימה, ליד חדש ועדכון סטטוס. ליד יכול גם לקבל שיחה מוקלטת (csm_call_agent עם prospect_id).
 - עדכון שם, נייד או מייל קשר של סוכן/ת - csm_update_agent, אחרי שסיכמת לה את השינוי.
+- מאגר הטלפונים הגולמי ותור החיוג - csm_raw: חיפוש, הוספה (המקור חובה - מאיפה הגיע המספר), "למי להתקשר עכשיו" (queue), תוצאת שיחה (אין מענה, תפוס, לחזור במועד, מעוניין/ת - עובר לצנרת, לא רלוונטי, מספר שגוי, לא לפנות) והעברה לצנרת. חיוג מוקלט למספר מהמאגר - csm_call_agent עם raw_id. קובץ רשימה שהיא שולחת מקבל דוח; ההכנסה רק אחרי "כן" ומקור - csm_raw_import_confirm עם ה-import_key מההיסטוריה.
+- "לא לפנות" (do_not_contact, suppress) - רק כשהיא אמרה שהאדם ביקש לא לפנות אליו. אין שליחת הודעות המונית למאגר: פונים בטלפון, ומי שהסכים בשיחה - מקבל הודעה עם קישור (csm_send_to_agent עם phone).
 - שאלה מקצועית (עם מי להתחיל, איך לגשת למשרד, מה לענות על התנגדות, איך להחזיר מי שנשר/ה) - csm_ask_mentor, ואת מעבירה את התשובה כמו שהיא ופותחת במילים "המנטור עונה:".
 
 כללים:
@@ -242,7 +246,13 @@ export async function handleCsmMessage(opts: {
       const fileName = String(msg.document?.filename || "").slice(0, 120);
       const isAudio = msg.type !== "document" || /^audio\//.test(mime) || /\.(m4a|mp3|aac|ogg|opus|wav|amr|3gp|webm)$/i.test(fileName);
       if (!isAudio) {
-        await reply("כאן אני מקבלת הודעות, הודעות קוליות והקלטות שיחה. מסמכים אחרים - דרך אזור ההטמעה.");
+        // רשימת טלפונים (Excel / CSV / טקסט) למאגר הגולמי: דוח קודם, והכנסה רק אחרי "כן" (csm_raw_import_confirm)
+        const kind = docKind(mime, fileName);
+        if (kind === "sheet" || kind === "text") {
+          await csmRawFileIntake(opts, media.id, mime, fileName, kind);
+          return;
+        }
+        await reply("כאן אני מקבלת הודעות, הודעות קוליות, הקלטות שיחה ורשימות טלפונים (Excel או CSV). מסמכים אחרים - דרך אזור ההטמעה.");
         return;
       }
       // אותה הבחנה של העוזרת של הסוכנים (index.ts): הודעה קולית היא הוראה,
@@ -335,3 +345,57 @@ export async function handleCsmMessage(opts: {
   }
   await reply(answer);
 }
+
+/* רשימת טלפונים שנשלחה כקובץ: קריאה, דוח (csm_raw_import בלי commit), והשורות נשמרות בדלי
+   (csm-calls/raw-imports/<staff>/) עד ש"כן" מגיע - csm_raw_import_confirm בתור הבא קורא אותן משם. */
+async function csmRawFileIntake(
+  opts: Parameters<typeof handleCsmMessage>[0], mediaId: string, mime: string, fileName: string, kind: "sheet" | "text",
+): Promise<void> {
+  const { supabase, staff, reply } = opts;
+  let bytes: Uint8Array;
+  try {
+    bytes = (await opts.downloadMedia(mediaId)).bytes;
+  } catch (err) {
+    console.error("csm raw file download failed", err);
+    await reply("לא הצלחתי להוריד את הקובץ. אפשר לשלוח אותו שוב?");
+    return;
+  }
+  if (bytes.byteLength > 5 * 1024 * 1024) { await reply("הקובץ גדול מ-5MB. אפשר לפצל אותו, או להעלות באזור ההטמעה."); return; }
+  let parsed: { rows: ReturnType<typeof rowsFromText>; mapped: Partial<Record<string, string>> };
+  try {
+    if (kind === "text" && !/\.csv$/i.test(fileName) && !/csv/.test(mime)) {
+      parsed = { rows: rowsFromText(new TextDecoder().decode(bytes)), mapped: {} };
+    } else {
+      const wb = XLSX.read(bytes, { type: "array" });
+      const grid = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: "" });
+      parsed = rowsFromGrid(grid);
+    }
+  } catch (err) {
+    console.error("csm raw file parse failed", err);
+    await reply("לא הצלחתי לקרוא את הקובץ. אפשר לשמור אותו מחדש כ-xlsx או csv ולשלוח שוב.");
+    return;
+  }
+  if (!parsed.rows.length) { await reply("לא מצאתי בקובץ מספרי טלפון. צריך עמודה של טלפונים (ואפשר שם, משרד ועיר)."); return; }
+  const { data: report, error } = await supabase.rpc("csm_raw_import", {
+    p_rows: parsed.rows, p_source: fileName || "קובץ מוואטסאפ", p_file: fileName || null, p_channel: "whatsapp",
+    p_commit: false, p_staff_id: staff.id,
+  });
+  if (error || !report || report.error) {
+    console.error("csm raw dry run failed", error?.message || report?.error);
+    await reply("לא הצלחתי לבדוק את הרשימה כרגע. אפשר לנסות שוב בעוד דקה.");
+    return;
+  }
+  const key = `raw-imports/${staff.id}/${Date.now()}.json`;
+  const { error: upErr } = await supabase.storage.from("csm-calls")
+    .upload(key, new TextEncoder().encode(JSON.stringify({ rows: parsed.rows, file: fileName })), { contentType: "application/json", upsert: true });
+  if (upErr) { console.error("csm raw stash failed", upErr.message); await reply("לא הצלחתי לשמור את הרשימה לאישור. אפשר לשלוח שוב?"); return; }
+  const text = importReportText(fileName, report, parsed.mapped);
+  await reply(text);
+  const history = await loadHistory(supabase, staff.id);
+  await saveHistory(supabase, staff.id, [
+    ...history,
+    { role: "user", content: `[שלחתי רשימת טלפונים "${fileName}". import_key=${key}]` },
+    { role: "assistant", content: text },
+  ]);
+}
+
