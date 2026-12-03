@@ -68,6 +68,7 @@ python scripts/check_gtm_container.py
 | `gtm/container.json` | הייצוא של הגרסה שפורסמה |
 | `docs/gtm-events-import.json` | ייבוא מוכן: שמונת אירועי האתר |
 | `docs/gtm-pwa-import.json` | ייבוא מוכן: ששת אירועי ה-PWA |
+| `docs/gtm-ads-meta-import.json` | ייבוא מוכן: המרות לקמפיינים (‏`Lead`, ‏`CompleteRegistration`, ‏GA4 ו-Ads ל-`sign_up`) |
 
 שני קובצי הייבוא הם הכיוון ההפוך מהייצוא: הם **נכנסים** ל-GTM
 (‏`Admin ← Import Container`, במצב `Merge`), ומחזיקים את הטריגרים,
@@ -193,6 +194,42 @@ Google Ads (‏`gclidw`) שנכנסה בגרסה 17 בלי הצהרה; היא א
 מתעדכן רק אחרי פרסום. הבדיקה תופסת עריכה ידנית בעצמה (כלל 0): ה-`fingerprint` של כל פריט הוא חותמת הזמן של
 העריכה האחרונה שלו ב-GTM, ולכן פריט אמיתי לעולם אינו חדש מ-`exportTime`. על העותק הישן היא מצאה 342 פריטים כאלה.
 
+### המחזור השישי: המרות לקמפיינים (3.12.2026)
+
+‏`docs/gtm-ads-meta-import.json` מחזיק את מה שחסר כדי שקמפיין יוכל למטב להמרה:
+
+| פריט | מה הוא עושה |
+| --- | --- |
+| `DLV - event_id`, `DLV - role`, `DLV - signup_path` | משתנים חדשים |
+| `CE — sign_up` | טריגר להרשמת משרד |
+| `BLOCK — is_duplicate` | טריגר חוסם: `is_duplicate` שווה `true` |
+| `GA4 — sign_up` | עם `method`, `page_type`, `role`, `signup_path` |
+| `meta pixel lead` | ‏`Lead` על `CE — generate_lead`, חסום בכפילות, עם `eventID` |
+| `meta pixel completeregistration` | ‏`CompleteRegistration` (‏`broker_signup`) על `CE — sign_up`, עם `eventID` |
+| `Ads — conversion sign_up` | ‏`awct`, **מושהית**, עם `orderId` = `event_id` וסימוני מקום ל-ID ול-Label |
+| `Ads — conversion generate_lead` | ‏`awct`, **מושהית ונשארת כך** כל עוד המרת הליד מיובאת מ-GA4 |
+
+**הסדר:** הקוד עולה קודם. עד אז מותר לייבא ולא לפרסם.
+
+1. ב-Google Ads יוצרים המרה "Broker Sign Up (sign_up) - site" (ידנית עם תג, קטגוריית
+   הרשמה, ספירה "אחת", בלי ערך, **משנית**), ומעתיקים Conversion ID ו-Label.
+2. ‏`Admin ← Import Container`, הקובץ, ‏`Merge`. הקובץ מגדיר מחדש את `CE — generate_lead`
+   ואת ארבעת המשתנים הקיימים באותו תוכן, ולכן `Overwrite` בהתנגשות בטוח. **בודקים שאין
+   תגית כפולה על אותו טריגר** (הלקח מהמחזור השלישי).
+3. ב-`Ads — conversion sign_up` ממלאים ID ו-Label במקום `<<...>>` ומסירים את ההשהיה.
+   ‏`Ads — conversion generate_lead` נשארת מושהית.
+4. ‏`Preview`: ‏`sign_up` פעם אחת אחרי הצלחה, ונדלקות `GA4 — sign_up`,
+   ‏`meta pixel completeregistration` ו-`Ads — conversion sign_up`. ב-`generate_lead`
+   נדלקות ה-GA4 ו-`meta pixel lead`, ובכפילות `Lead` אינו נדלק.
+5. ‏`Publish` (לא בין 07:30 ל-08:30), ייצוא ל-`gtm/container.json` ב-PR נפרד, ומחיקת
+   `sign_up` מ-`PENDING_GTM_EVENTS`.
+
+**ומה נוסף לבדיקה בגלל המחזור הזה:** ‏`awct` נכנס ל-`BENIGN_TYPES`, שתי תגיות הפיקסל
+ל-`REVIEWED_HTML_TAGS`, תגית פעילה עם סימון מקום (`<<`) היא ממצא, ‏Enhanced Conversions
+בתגית `awct` הוא ממצא, וטריגר `CUSTOM_EVENT` שאינו השוואה מדויקת (הטריגר החוסם, שמאזין
+ל-`.*`) אינו נספר כאירוע. ‏`check_gtm_container_test.py` בודק גם את קובץ הייבוא עצמו:
+שתי תגיות ה-Ads מושהות, ‏`Lead` חסום בכפילות ואינו על `sign_up`, ואין `value` או UPD.
+
 ## מה הבדיקה מצליבה
 
 הפירוט המלא בראש `scripts/check_gtm_container.py`, ובקצרה:
@@ -210,6 +247,7 @@ Google Ads (‏`gclidw`) שנכנסה בגרסה 17 בלי הצהרה; היא א
    ייתפס כאן, וזה בדיוק המקום שבו זה נדלק בפעם הראשונה.
 7. **מה שמדיניות הפרטיות מבטיחה נמצא, ומה שנמצא מובטח** - בשני הכיוונים.
 8. **כל תגית Custom HTML מוכרת בשמה.**
+9. **אין סימון מקום (`<<...>>`) בתגית פעילה, ואין Enhanced Conversions בתגית המרה של Ads.**
 
 `scripts/check_gtm_container_test.py` מריץ את הבדיקה על מכולות מסונתזות
 ומוודא שכל אחד מהכללים נתפס. זו הבדיקה היחידה בריפו שנכתבה בלי קלט

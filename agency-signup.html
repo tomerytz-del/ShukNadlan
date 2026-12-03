@@ -419,7 +419,8 @@ function readSocialFields(){
 /* הרשמה שהשרת אישר, פעם אחת. הדף אינו טוען את events.js (זה דף פתיחת
    משרד, לא מדידת פניות של גולשים), ולכן בלי shukTrack הדחיפה יוצאת
    ישר ל-dataLayer, עם method ו-role בלבד - בלי אימייל, טלפון או שם.
-   תגית ה-GA4 ותגיות ההמרה של Meta עדיין מוגדרות ב-GTM, לא בקובץ הייצוא.
+   signup_path מבדיל את המסלול הזה מפתיחת משרד מתוך ה-CRM (assets/crm.js).
+   התגיות (GA4, CompleteRegistration, Ads) ב-docs/gtm-ads-meta-import.json.
    done רץ אחרי ש-GTM סיים את התגיות (eventCallback), ולכל המאוחר אחרי
    800ms, כדי שהפניה ל-CRM לא תמחק את האירוע ולא תיתקע אם GTM לא עונה. */
 let officeSignupTracked = false;
@@ -434,7 +435,10 @@ function trackOfficeSignup(done){
   officeSignupTracked = true;
   try {
     window.dataLayer = window.dataLayer || [];
-    var payload = { event: 'sign_up', page_type: 'agency-signup', method: 'email', role: 'manager' };
+    /* event_id: אותו UUID שיצא לשרת בגוף הבקשה (visit-attr.js). מזהה אקראי, לא פרט אישי. */
+    var va = window.ShukVisitAttr;
+    var eventId = (va && va.eventId && va.eventId()) || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : undefined);
+    var payload = { event: 'sign_up', page_type: 'agency-signup', method: 'email', role: 'manager', signup_path: 'agency_signup', event_id: eventId };
     if (typeof done === 'function') {
       payload.eventCallback = finish;
       payload.eventTimeout = 800;
@@ -442,7 +446,7 @@ function trackOfficeSignup(done){
       setTimeout(finish, 800);
       return;
     }
-    if (window.shukTrack) { window.shukTrack('sign_up', { method: 'email', role: 'manager' }); return; }
+    if (window.shukTrack) { window.shukTrack('sign_up', { method: 'email', role: 'manager', signup_path: 'agency_signup', event_id: eventId }); return; }
     window.dataLayer.push(payload);
   } catch (e) { finish(); /* מדידה לא שוברת הרשמה */ }
 }

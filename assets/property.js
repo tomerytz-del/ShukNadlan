@@ -1686,6 +1686,7 @@ function renderPlanningInfo(row, isLandRow){
    ומוצגת גם למבקרים הבאים (‏property_visualizations_recent). במסחרי כל עסק
    שהודמה מקבל שבב משלו; ראו bizKey. */
 const VIZ_FUNCTION_URL = SUPABASE_URL + '/functions/v1/property-visualize';
+let vizLeadTracked = false;   // generate_lead של הדמיה כבר נדחף בדף הזה
 
 const VIZ_STYLES = [
   { key:'modern_clean',        label:'מודרני נקי',   tag:'לבן, אפור בהיר ואלון' },
@@ -2240,6 +2241,8 @@ async function submitOwnerLead(ev){
     });
     const data = await res.json().catch(()=>({}));
     if (!res.ok || data.error) throw new Error(data.error || 'שגיאה');
+    /* רק אחרי שהשרת אישר. ליד שנכשל בשליחה אינו ליד. */
+    if (window.shukTrack) shukTrack('generate_lead', { form_id: 'property_owner_lead', is_duplicate: !!data.duplicate });
 
     rememberContact(name, phone, p.id || vizState.propertyId);
     document.getElementById('ownerLeadForm').hidden = true;
@@ -2487,6 +2490,13 @@ async function requestVisualization(){
       throw new Error(out.message || 'לא הצלחנו ליצור את ההדמיה כרגע. נסו שוב מאוחר יותר.');
     }
 
+    /* ליד נוצר רק כשהשרת החזיר lead_id (בקשה עם פרטים). הדמיה בלי פרטים אינה ליד. */
+    /* כל הדמיה נוספת של אותו אדם באותו נכס יוצרת שורת ליד בשרת, אבל היא אותה פנייה:
+       הראשונה נספרת, והבאות מסומנות is_duplicate כדי שלא ייספרו כהמרות נוספות. */
+    if (out.lead_id && window.shukTrack){
+      shukTrack('generate_lead', { form_id: 'visualize', is_duplicate: vizLeadTracked });
+      vizLeadTracked = true;
+    }
     if (name && phone) rememberContact(name, phone, vizState.propertyId);
     // הפרטים כבר נמסרו — הבלוק סוגר את עצמו, וההדמיה הבאה לאותו נכס
     // תיווצר בלחיצה אחת.
@@ -4026,6 +4036,8 @@ mleadForm.addEventListener('submit', async (e)=>{
     });
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || 'שגיאה');
+    /* רק אחרי שהשרת אישר. ליד שנכשל בשליחה אינו ליד. */
+    if (window.shukTrack) shukTrack('generate_lead', { form_id: 'mortgage', is_duplicate: !!data.duplicate });
     mleadForm.hidden = true;
     mleadDone.hidden = false;
   } catch(err){
@@ -4245,6 +4257,7 @@ document.getElementById('inquiryForm').addEventListener('submit', async (e)=>{
       item_name: currentProperty.title || '',
       value: Number(currentProperty.price) || 0,
       currency: 'ILS',
+      is_duplicate: !!data.duplicate,
     });
     /* אותם פרטים לא נשאלים שוב באותו נכס — גם לא בטופס ההדמיה */
     rememberContact(

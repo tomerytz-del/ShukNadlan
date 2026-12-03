@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { audienceSize, isInternalCaller, logLeadRouting, SOCIAL_SOURCES } from "../_shared/lead-routing.ts";
-import { writeVisitInsert } from "../_shared/visit-attr.ts";
+import { writeVisitInsert, writeClickIds } from "../_shared/visit-attr.ts";
 
 // ============================================================================
 // קליטת ליד ייעוץ משכנתאות מטופס המחשבון בדף הבית.
@@ -124,6 +124,8 @@ Deno.serve(async (req: Request) => {
     }
     return json({ error: "db_error", detail: error.message }, 500);
   }
+
+  await writeClickIds(serviceClient, "mortgage_lead", data?.id, body);
 
   /* רישום הניתוב.
      ‏ליד משכנתא נכנס למדף שרשאים לקנות ממנו רק חשבונות שסומנו
