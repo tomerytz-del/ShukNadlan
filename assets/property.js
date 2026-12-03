@@ -2240,6 +2240,8 @@ async function submitOwnerLead(ev){
     });
     const data = await res.json().catch(()=>({}));
     if (!res.ok || data.error) throw new Error(data.error || 'שגיאה');
+    /* רק אחרי שהשרת אישר. ליד שנכשל בשליחה אינו ליד. */
+    if (window.shukTrack) shukTrack('generate_lead', { form_id: 'property_owner_lead', is_duplicate: !!data.duplicate });
 
     rememberContact(name, phone, p.id || vizState.propertyId);
     document.getElementById('ownerLeadForm').hidden = true;
@@ -2487,6 +2489,8 @@ async function requestVisualization(){
       throw new Error(out.message || 'לא הצלחנו ליצור את ההדמיה כרגע. נסו שוב מאוחר יותר.');
     }
 
+    /* ליד נוצר רק כשהשרת החזיר lead_id (בקשה עם פרטים). הדמיה בלי פרטים אינה ליד. */
+    if (out.lead_id && window.shukTrack) shukTrack('generate_lead', { form_id: 'visualize' });
     if (name && phone) rememberContact(name, phone, vizState.propertyId);
     // הפרטים כבר נמסרו — הבלוק סוגר את עצמו, וההדמיה הבאה לאותו נכס
     // תיווצר בלחיצה אחת.
@@ -4026,6 +4030,8 @@ mleadForm.addEventListener('submit', async (e)=>{
     });
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || 'שגיאה');
+    /* רק אחרי שהשרת אישר. ליד שנכשל בשליחה אינו ליד. */
+    if (window.shukTrack) shukTrack('generate_lead', { form_id: 'mortgage', is_duplicate: !!data.duplicate });
     mleadForm.hidden = true;
     mleadDone.hidden = false;
   } catch(err){
@@ -4245,6 +4251,7 @@ document.getElementById('inquiryForm').addEventListener('submit', async (e)=>{
       item_name: currentProperty.title || '',
       value: Number(currentProperty.price) || 0,
       currency: 'ILS',
+      is_duplicate: !!data.duplicate,
     });
     /* אותם פרטים לא נשאלים שוב באותו נכס — גם לא בטופס ההדמיה */
     rememberContact(

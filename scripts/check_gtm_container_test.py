@@ -289,6 +289,54 @@ def main() -> int:
               "firingTriggerId": ["1"]}),
          "שאינה ב-REVIEWED_HTML_TAGS")
 
+    def awct_tag(paused: bool, conv: str = "<<GOOGLE_ADS_CONVERSION_ID>>", ec: str = "false") -> dict:
+        t = {"tagId": "600", "name": "Ads — conversion sign_up", "type": "awct",
+             "parameter": [{"type": "TEMPLATE", "key": "conversionId", "value": conv},
+                           {"type": "TEMPLATE", "key": "conversionLabel", "value": "abc"},
+                           {"type": "BOOLEAN", "key": "enableEnhancedConversion", "value": ec}],
+             "firingTriggerId": ["1"]}
+        if paused:
+            t["paused"] = True
+        return t
+
+    case("תגית המרה של Ads מושהית עם סימון מקום עוברת",
+         lambda c: c["containerVersion"]["tag"].append(awct_tag(True)),
+         None)
+
+    case("תגית המרה של Ads פעילה עם סימון מקום",
+         lambda c: c["containerVersion"]["tag"].append(awct_tag(False)),
+         "נשאר סימון מקום")
+
+    case("תגית המרה של Ads פעילה ומלאה עוברת",
+         lambda c: c["containerVersion"]["tag"].append(awct_tag(False, "AW-123456789")),
+         None)
+
+    case("‏Enhanced Conversions בתגית המרה",
+         lambda c: c["containerVersion"]["tag"].append(awct_tag(False, "AW-123456789", "true")),
+         "דולק Enhanced Conversions")
+
+    def block_trigger(c):
+        c["containerVersion"]["trigger"].append({
+            "triggerId": "998", "name": "BLOCK — is_duplicate", "type": "CUSTOM_EVENT",
+            "customEventFilter": [{"type": "MATCH_REGEX", "parameter": [
+                {"type": "TEMPLATE", "key": "arg0", "value": "{{_event}}"},
+                {"type": "TEMPLATE", "key": "arg1", "value": ".*"}]}]})
+
+    case("טריגר חוסם (regex) אינו אירוע שחסר לו דוחף",
+         block_trigger, None)
+
+    def pixel_events(c):
+        chk.REVIEWED_HTML_TAGS.setdefault("meta pixel lead", "x")
+        for name in ("meta pixel lead", "meta pixel completeregistration"):
+            c["containerVersion"]["tag"].append(
+                {"tagId": "7" + str(len(name)), "name": name, "type": "html",
+                 "parameter": [{"type": "TEMPLATE", "key": "html",
+                                "value": "<script>if (window.fbq) fbq('track','Lead',{},{eventID:'{{DLV - event_id}}'})</script>"}],
+                 "firingTriggerId": ["1"]})
+
+    case("תגיות Lead ו-CompleteRegistration של הפיקסל מוכרות בשמן",
+         pixel_events, None)
+
     case("סוג תגית לא מוכר",
          lambda c: c["containerVersion"]["tag"].append(
              {"tagId": "501", "name": "Something", "type": "flc", "firingTriggerId": ["1"]}),
@@ -306,6 +354,48 @@ def main() -> int:
             detail = "" if ok else (problems[0].splitlines()[0] if problems else "(לא נמצא ממצא)")
         print("[%s] %s%s" % ("תפס " if ok else "החמיץ", label,
                              "\n        " + detail if detail else ""))
+        failures += 0 if ok else 1
+
+    # ‏docs/gtm-ads-meta-import.json: מה שהקובץ מבטיח נבדק עליו עצמו, לפני שמישהו מייבא.
+    ads = json.loads((chk.ROOT / "docs/gtm-ads-meta-import.json").read_text(encoding="utf-8"))["containerVersion"]
+    ads_tags = {t["name"]: t for t in ads["tag"]}
+    ads_trig = {t["name"]: str(t["triggerId"]) for t in ads["trigger"]}
+    ads_raw = json.dumps(ads, ensure_ascii=False)
+    block_id = ads_trig.get("BLOCK — is_duplicate")
+    lead_html = chk.param(ads_tags["meta pixel lead"], "html") or ""
+    reg_html = chk.param(ads_tags["meta pixel completeregistration"], "html") or ""
+    ads_checks = (
+        ("שתי תגיות ה-awct מושהות",
+         all(t.get("paused") is True for t in ads["tag"] if t["type"] == "awct")
+         and sum(t["type"] == "awct" for t in ads["tag"]) == 2),
+        ("אין סימון מקום בתגית פעילה", not chk.placeholder_problems(ads["tag"])),
+        ("אין Enhanced Conversions", not chk.enhanced_conversion_problems(ads["tag"])),
+        ("אין UPD", not any(sig in ads_raw for sig in chk.UPD_SIGNATURES)),
+        ("Lead נורה מ-generate_lead וחסום ב-is_duplicate",
+         ads_tags["meta pixel lead"]["firingTriggerId"] == [ads_trig["CE — generate_lead"]]
+         and ads_tags["meta pixel lead"].get("blockingTriggerId") == [block_id]),
+        ("תגית ה-Ads ללידים חסומה ב-is_duplicate",
+         ads_tags["Ads — conversion generate_lead"].get("blockingTriggerId") == [block_id]),
+        ("CompleteRegistration נורה רק מ-sign_up",
+         ads_tags["meta pixel completeregistration"]["firingTriggerId"] == [ads_trig["CE — sign_up"]]),
+        ("אין Lead על sign_up",
+         ads_trig["CE — sign_up"] not in ads_tags["meta pixel lead"]["firingTriggerId"]),
+        ("eventID הוא event_id בשתי תגיות הפיקסל",
+         "eventID: '{{DLV - event_id}}'" in lead_html and "eventID: '{{DLV - event_id}}'" in reg_html),
+        ("בפיקסל אין value ואין init",
+         "value" not in lead_html + reg_html and "init" not in lead_html + reg_html),
+        ("content_name של ההרשמה הוא broker_signup", "content_name: 'broker_signup'" in reg_html),
+        ("orderId של תגית ההרשמה הוא event_id",
+         chk.param(ads_tags["Ads — conversion sign_up"], "orderId") == "{{DLV - event_id}}"),
+        ("תגית GA4 אחת ל-sign_up, עם ארבעת הפרמטרים",
+         sorted(chk.event_param_names(ads_tags["GA4 — sign_up"])) == ["method", "page_type", "role", "signup_path"]),
+        ("אין פרמטר PII", not any(chk.is_pii(n) for t in ads["tag"] for n in chk.event_param_names(t))),
+        ("כל תגית Custom HTML מוכרת בשמה",
+         all(t["name"] in chk.REVIEWED_HTML_TAGS for t in ads["tag"] if t["type"] == "html")),
+        ("אין קישור ל-pro_signup_complete", "pro_signup_complete" not in json.dumps(ads["trigger"])),
+    )
+    for label, ok in ads_checks:
+        print("[%s] gtm-ads-meta-import: %s" % ("תפס " if ok else "החמיץ", label))
         failures += 0 if ok else 1
 
     # ‏קובצי הייבוא שבריפו: מכולה בלי האירוע שלהם נכשלת, ואחרי מיזוג

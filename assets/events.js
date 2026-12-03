@@ -136,13 +136,28 @@
   }
   window.shukObserveList = shukObserveList;
 
+  function shukEventId(){
+    try{
+      var api = window.ShukVisitAttr;
+      var taken = api && typeof api.takeEventId === 'function' ? api.takeEventId() : '';
+      if (taken) return taken;
+      if (api && typeof api.newEventId === 'function') return api.newEventId();
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+    } catch(e){ /* מדידה לא שוברת אתר */ }
+    return undefined;
+  }
+
   /* ‏shukTrack(name, params) — הדרך היחידה לדחוף אירוע מקוד האתר.
      ‏מחזירה true/false כדי שקריאה כושלת תהיה גלויה בבדיקה ידנית, אבל
      לעולם לא זורקת. */
   function shukTrack(name, params){
     try{
       if (!name) return false;
-      window.dataLayer.push(Object.assign({ event: name }, pageContext(), params || {}));
+      var payload = Object.assign({ event: name }, pageContext(), params || {});
+      /* ‏event_id: אותו UUID שיצא בגוף הבקשה לשרת (visit-attr.js), כדי שהפיקסל
+         והשרת ידברו על אותו אירוע. מזהה אקראי בלבד, לא פרט אישי. */
+      if ((name === 'generate_lead' || name === 'sign_up') && !payload.event_id) payload.event_id = shukEventId();
+      window.dataLayer.push(payload);
       return true;
     } catch(e){
       console.warn('shukTrack failed:', e);

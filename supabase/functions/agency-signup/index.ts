@@ -133,7 +133,6 @@ Deno.serve(async (req: Request) => {
       body,
     );
     if (agencyErr) return json({ error: "db_error", detail: agencyErr.message }, 500);
-    await writeClickIds(supabase, "office_signup", agency.id, body);
 
     // יצירת משתמש Auth אמתי דרך Admin API — לא INSERT ישיר ל-auth.users כמו שעשיתי
     // לצורכי בדיקה קודם — זהו ה-API הרשמי והיציב עליו (רץ מתוך Edge Function,
@@ -186,6 +185,8 @@ Deno.serve(async (req: Request) => {
       await supabase.from("agencies").delete().eq("id", agency.id);
       return json({ error: "db_error", detail: memberErr.message }, 500);
     }
+    // אחרי שהמשרד, המשתמש והכרטיס נוצרו: בכשל קודם המשרד נמחק.
+    await writeClickIds(supabase, "office_signup", agency.id, body);
 
     // ---------------------------------------------------------------------
     // אישור הקוד האתי

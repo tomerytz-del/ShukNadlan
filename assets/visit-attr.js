@@ -6,13 +6,34 @@
    הבקשה כ-visit_attr, והשרת כותב רק אותם.
 
    אין כאן שם, טלפון, מייל או כתובת. המפתח אינו נשלח ל-dataLayer.
+
+   מזהי לחיצה פרסומיים (docs/click-tracking.md): gclid, gbraid, wbraid או
+   fbclid בכתובת נשמרים ב-shukClickIds ל-90 יום. כאן הלחיצה האחרונה מנצחת:
+   לחיצת גוגל חדשה מחליפה את שלושת ערכי גוגל, ולחיצת מטא את fbclid. בשליחה
+   לאינטייק הם נכנסים לגוף כ-click_ids, יחד עם _fbp ו-_fbc מהעוגיות ועם
+   event_id (UUID חדש לכל בקשה). הערכים אינם נדחפים ל-dataLayer ואינם
+   נרשמים בקונסול. רק event_id יוצא ל-dataLayer, דרך takeEventId().
    ========================================================================== */
 (function (global) {
   'use strict';
 
+  /* טעינה שנייה של הקובץ (תגית בדף ועוד הזרקה מ-events.js) אינה מאתחלת מחדש:
+     העטיפה על fetch שייכת לעותק הראשון, ועותק שני היה מחליף את ShukVisitAttr
+     באובייקט ש-takeEventId שלו אינו רואה את הבקשות. */
+  if (global.ShukVisitAttr && typeof global.ShukVisitAttr.takeEventId === 'function') return;
+
   var KEY = 'shukVisitAttr';
   var MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
   var SLUG = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+  var CLICK_KEY = 'shukClickIds';
+  /* אותן תבניות כמו ב-_shared/visit-attr.ts ובאילוצים של ad_click_ids */
+  var CLICK_ID = /^[A-Za-z0-9_-]{10,200}$/;
+  var FBP = /^fb\.[0-2]\.[0-9]{10,13}\.[0-9]{5,20}$/;
+  var FBC = /^fb\.[0-2]\.[0-9]{10,13}\.[A-Za-z0-9_-]{10,200}$/;
+  var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  var GOOGLE_KEYS = ['gclid', 'gbraid', 'wbraid'];
+  var EVENT_ID_MAX_AGE_MS = 2 * 60 * 1000;
+  var CRM_INTAKE = '/functions/v1/create-own-agency';
   var INTAKES = [
     '/functions/v1/owner-lead-intake',
     '/functions/v1/property-inquiry-intake',
@@ -86,6 +107,111 @@
     };
   }
 
+  /* ---------- מזהי לחיצה ---------- */
+
+  function clickId(value) {
+    var s = String(value == null ? '' : value);
+    return CLICK_ID.test(s) ? s : '';
+  }
+
+  function validClicks(stored, now) {
+    var out = {};
+    if (!stored || typeof stored !== 'object') return out;
+    var g = stored.g, fb = stored.fb;
+    if (g && typeof g === 'object' && typeof g.ts === 'number' && g.ts + MAX_AGE_MS > now) {
+      var keep = { ts: g.ts }, any = false;
+      for (var i = 0; i < GOOGLE_KEYS.length; i++) {
+        var v = clickId(g[GOOGLE_KEYS[i]]);
+        if (v) { keep[GOOGLE_KEYS[i]] = v; any = true; }
+      }
+      if (any) out.g = keep;
+    }
+    if (fb && typeof fb === 'object' && typeof fb.ts === 'number' && fb.ts + MAX_AGE_MS > now && clickId(fb.fbclid)) {
+      out.fb = { ts: fb.ts, fbclid: clickId(fb.fbclid) };
+    }
+    return out;
+  }
+
+  /* הלחיצה האחרונה מנצחת, לכל רשת בנפרד. מחזיר null כשאין מה לשמור. */
+  function decideClicks(stored, search, now) {
+    var out = validClicks(stored, now);
+    var q = null;
+    try { q = new URLSearchParams(search || ''); } catch (e) { q = null; }
+    if (q) {
+      var g = { ts: now }, anyG = false;
+      for (var i = 0; i < GOOGLE_KEYS.length; i++) {
+        var v = clickId(q.get(GOOGLE_KEYS[i]));
+        if (v) { g[GOOGLE_KEYS[i]] = v; anyG = true; }
+      }
+      if (anyG) out.g = g;
+      var f = clickId(q.get('fbclid'));
+      if (f) out.fb = { ts: now, fbclid: f };
+    }
+    return (out.g || out.fb) ? out : null;
+  }
+
+  function cookieValue(cookie, name) {
+    var parts = String(cookie || '').split(';');
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i].replace(/^\s+/, '');
+      if (p.indexOf(name + '=') === 0) {
+        try { return decodeURIComponent(p.slice(name.length + 1)); } catch (e) { return ''; }
+      }
+    }
+    return '';
+  }
+
+  /* מה שנכנס לגוף הבקשה. null כשאין אף ערך. */
+  function clickPayload(stored, now, cookie) {
+    var c = validClicks(stored, now);
+    var out = {}, any = false;
+    if (c.g) {
+      for (var i = 0; i < GOOGLE_KEYS.length; i++) {
+        if (c.g[GOOGLE_KEYS[i]]) { out[GOOGLE_KEYS[i]] = c.g[GOOGLE_KEYS[i]]; any = true; }
+      }
+    }
+    if (c.fb) { out.fbclid = c.fb.fbclid; any = true; }
+    var fbc = cookieValue(cookie, '_fbc');
+    if (!FBC.test(fbc)) fbc = c.fb ? 'fb.1.' + c.fb.ts + '.' + c.fb.fbclid : '';
+    if (FBC.test(fbc)) { out.fbc = fbc; any = true; }
+    var fbp = cookieValue(cookie, '_fbp');
+    if (FBP.test(fbp)) { out.fbp = fbp; any = true; }
+    return any ? out : null;
+  }
+
+  /* ---------- event_id ---------- */
+
+  function newEventId() {
+    try {
+      var c = global.crypto;
+      if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+      if (c && typeof c.getRandomValues === 'function') {
+        var b = c.getRandomValues(new Uint8Array(16));
+        b[6] = (b[6] & 0x0f) | 0x40;
+        b[8] = (b[8] & 0x3f) | 0x80;
+        var h = '';
+        for (var i = 0; i < 16; i++) h += (b[i] + 0x100).toString(16).slice(1);
+        return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+      }
+    } catch (e) { /* ממשיכים לגיבוי */ }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (ch) {
+      var r = Math.random() * 16 | 0;
+      return (ch === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+    });
+  }
+
+  var lastEvent = null;
+
+  /* ה-event_id של הבקשה האחרונה לאינטייק, אם נוצר בשתי הדקות האחרונות.
+     נקרא פעם אחת: אחרי הקריאה הוא מתאפס, כדי ששני אירועים לא יחלקו מזהה. */
+  function takeEventId(now) {
+    var at = typeof now === 'number' ? now : Date.now();
+    var ev = lastEvent;
+    lastEvent = null;
+    if (!ev || at - ev.at >= EVENT_ID_MAX_AGE_MS || at < ev.at) return '';
+    return ev.id;
+  }
+
   /* ה-CRM הוא דף של הסוכן/ת. ה-UTM שבדפדפן שלו/ה הוא של הקמפיין שלו/ה,
      לא של ליד שנוצר מבפנים. לא שומרים ולא מדביקים משם. */
   function onCrmPage() {
@@ -106,23 +232,35 @@
     return false;
   }
 
-  function decorate(input, init, attr) {
-    if (onCrmPage()) return init;
-    if (!attr) return init;
+  /* extra = { clicks, eventId, now }. בלי extra ההתנהגות היא של הייחוס בלבד.
+     ב-/crm מדביקים רק לפתיחת משרד (create-own-agency): שם ה-UTM והלחיצה הם
+     של מי שנרשם/ה עכשיו. כל שאר הבקשות מה-CRM יוצאות כמו שהן. */
+  function decorate(input, init, attr, extra) {
     var url = '';
     if (typeof input === 'string') url = input;
     else if (input && input.url) url = input.url;
     if (!isIntake(url)) return init;
+    if (onCrmPage() && String(url).indexOf(CRM_INTAKE) === -1) return init;
+    var clicks = extra && extra.clicks ? extra.clicks : null;
+    var eventId = extra && extra.eventId ? String(extra.eventId) : '';
+    if (!attr && !clicks && !eventId) return init;
     if (!init || typeof init.body !== 'string') return init;
     try {
       var data = JSON.parse(init.body);
       if (!data || typeof data !== 'object' || Array.isArray(data)) return init;
-      if (data.visit_attr) return init;
+      var changed = false;
+      if (attr && !data.visit_attr) { data.visit_attr = attr; changed = true; }
+      if (clicks && !data.click_ids) { data.click_ids = clicks; changed = true; }
+      if (eventId) {
+        if (typeof data.event_id === 'string' && UUID.test(data.event_id)) eventId = data.event_id;
+        else { data.event_id = eventId; changed = true; }
+        lastEvent = { id: eventId, at: extra && typeof extra.now === 'number' ? extra.now : Date.now() };
+      }
+      if (!changed) return init;
       var next = {};
       for (var k in init) {
         if (Object.prototype.hasOwnProperty.call(init, k)) next[k] = init[k];
       }
-      data.visit_attr = attr;
       next.body = JSON.stringify(data);
       return next;
     } catch (e) {
@@ -146,6 +284,24 @@
     return payload(readStored(), Date.now());
   }
 
+  function readClicks() {
+    try { return JSON.parse(global.localStorage.getItem(CLICK_KEY) || 'null'); }
+    catch (e) { return null; }
+  }
+
+  function writeClicks(row) {
+    try {
+      if (!row) global.localStorage.removeItem(CLICK_KEY);
+      else global.localStorage.setItem(CLICK_KEY, JSON.stringify(row));
+    } catch (e) { /* אחסון חסום - המזהים יורדים, הטופס נשאר */ }
+  }
+
+  function currentClicks(now) {
+    var cookie = '';
+    try { cookie = (global.document && global.document.cookie) || ''; } catch (e) { cookie = ''; }
+    return clickPayload(readClicks(), now, cookie);
+  }
+
   /* מוסיף visit_attr לגוף שנשלח ביד. לא נוגע בגוף שכבר נושא ייחוס,
      ולא בדף ה-CRM. בלי ייחוס שמור מחזיר את הגוף כמו שהוא. */
   function stamp(body) {
@@ -167,16 +323,27 @@
 
   function boot() {
     if (typeof global.location === 'undefined') return;
-    if (onCrmPage()) return;
-    var row = decide(readStored(), global.location.search || '', Date.now());
-    if (row) writeStored(row);
-    else if (readStored()) writeStored(null);
+    /* ב-/crm לא שומרים מהכתובת (זה הדפדפן של הסוכן/ת), אבל העטיפה נשארת
+       בשביל create-own-agency. */
+    if (!onCrmPage()) {
+      var row = decide(readStored(), global.location.search || '', Date.now());
+      if (row) writeStored(row);
+      else if (readStored()) writeStored(null);
+
+      var hadClicks = readClicks();
+      var clicks = decideClicks(hadClicks, global.location.search || '', Date.now());
+      if (clicks) writeClicks(clicks);
+      else if (hadClicks) writeClicks(null);
+    }
 
     if (typeof global.fetch !== 'function' || global.fetch.__shukVisitAttr) return;
     var orig = global.fetch;
     function wrapped(input, init) {
       try {
-        init = decorate(input, init, currentPayload());
+        var target = typeof input === 'string' ? input : (input && input.url) || '';
+        if (!isIntake(target)) return orig.call(this, input, init);
+        var now = Date.now();
+        init = decorate(input, init, currentPayload(), { clicks: currentClicks(now), eventId: newEventId(), now: now });
       } catch (e) { /* מדידה לא שוברת שליחה */ }
       return orig.call(this, input, init);
     }
@@ -193,6 +360,10 @@
     stamp: stamp,
     isIntake: isIntake,
     onCrmPage: onCrmPage,
-    fromSearch: fromSearch
+    fromSearch: fromSearch,
+    decideClicks: decideClicks,
+    clickPayload: clickPayload,
+    newEventId: newEventId,
+    takeEventId: takeEventId
   };
 })(typeof window !== 'undefined' ? window : globalThis);

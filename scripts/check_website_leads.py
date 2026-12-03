@@ -10,6 +10,8 @@
 3. agency-signup.html דוחף sign_up רק אחרי הצלחה אמיתית, עם method ו-role,
    ובלי פרטים אישיים.
 4. מיגרציית is_demo מסמנת את משרד ההדגמה ומוציאה אותו משלושת דוחות הפלטפורמה.
+5. כל דף ששולח לאינטייק (ישירות או דרך קובץ ב-assets) טוען את visit-attr.js
+   בתגית משלו, כדי שהבקשה תישא visit_attr, click_ids ו-event_id.
 
     python3 scripts/check_website_leads.py
 """
@@ -20,6 +22,57 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+# ‏5. כל דף ששולח לאינטייק טוען את visit-attr.js בתגית משלו. בלי הסקריפט הבקשה יוצאת
+#    בלי visit_attr, בלי click_ids ובלי event_id: הטופס עובד, הליד נשמר, והייחוס
+#    לקמפיין פשוט חסר. הרשימה נקראת מ-INTAKES שבקובץ עצמו ולא משוכפלת כאן.
+VISIT_ATTR_TAG = re.compile(r"""<script\b[^>]*\bsrc=["']/?assets/visit-attr\.js["']""")
+SCRIPT_SRC = re.compile(r"""<script\b[^>]*\bsrc=["']/?(assets/[\w.-]+\.js)["']""")
+# ‏דף שאינו נושא תגית, והסיבה. privacy.html: העריכה שלו עוברת אישור נפרד, והוא מקבל
+# את הסקריפט מ-events.js (document.write בזמן הניתוח), כמו כל דף ציבורי עד 3.12.2026.
+VISIT_ATTR_EXEMPT = {
+    "privacy.html": "עריכת הדף דורשת אישור נפרד; הסקריפט מגיע דרך events.js",
+}
+
+
+def visit_attr_problems() -> list[str]:
+    out: list[str] = []
+    src = (ROOT / "assets/visit-attr.js").read_text(encoding="utf-8")
+    block = re.search(r"var INTAKES = \[(.*?)\];", src, re.S)
+    intakes = re.findall(r"'/functions/v1/([\w-]+)'", block.group(1)) if block else []
+    if len(intakes) < 5:
+        return ["assets/visit-attr.js: רשימת INTAKES לא נמצאה."]
+    # כתובת של פונקציה, לא אזכור של שם דף (agency-signup הוא גם דף וגם פונקציה)
+    names = "|".join(re.escape(x) for x in intakes)
+    needle = re.compile(r"functions/v1/(" + names + r")\b|/(" + names + r")['\"`]")
+    posting_assets = {
+        "assets/" + p.name for p in (ROOT / "assets").glob("*.js")
+        if p.name != "visit-attr.js" and needle.search(p.read_text(encoding="utf-8"))
+    }
+    for page in sorted(ROOT.glob("*.html")):
+        text = page.read_text(encoding="utf-8")
+        # קוד מוטבע ששולח בעצמו, או קובץ assets ששולח
+        inline = re.search(r"functions/v1/(" + "|".join(re.escape(x) for x in intakes) + r")\b", text)
+        via = sorted(set(SCRIPT_SRC.findall(text)) & posting_assets)
+        if not inline and not via:
+            continue
+        tag = VISIT_ATTR_TAG.search(text)
+        if tag:
+            # events.js (בלי defer) מזריק עותק שני ב-document.write אם התגית עוד לא במסמך
+            # כשהוא רץ. לכן התגית יושבת לפניו.
+            ev = re.search(r"""<script\s+src=["']/?assets/events\.js["']""", text)
+            if ev and ev.start() < tag.start():
+                out.append("%s: התגית של visit-attr.js יושבת אחרי events.js, והסקריפט נטען פעמיים. מעבירים אותה לפניו." % page.name)
+            continue
+        if page.name in VISIT_ATTR_EXEMPT:
+            continue
+        out.append(
+            "%s שולח לאינטייק (%s) ואינו טוען assets/visit-attr.js. מוסיפים\n"
+            "    <script defer src=\"assets/visit-attr.js\"></script> לפני הסקריפט ששולח."
+            % (page.name, ", ".join(via) if via else "קוד מוטבע")
+        )
+    return out
 
 
 def main() -> int:
@@ -39,6 +92,8 @@ def main() -> int:
         text = (ROOT / name).read_text(encoding="utf-8")
         if 'src="assets/visit-attr.js"' not in text and "src='/assets/visit-attr.js'" not in text:
             problems.append(f"{name}: חסר assets/visit-attr.js.")
+
+    problems.extend(visit_attr_problems())
 
     signup = (ROOT / "agency-signup.html").read_text(encoding="utf-8")
     if "if (res.ok && data.success) trackOfficeSignup();" not in signup:

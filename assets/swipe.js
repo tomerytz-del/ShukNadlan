@@ -3446,6 +3446,8 @@
           done(res, d.message || (res === 'visitor_rate_limited' ? VIZ_LIMIT : VIZ_FAIL));
           return;
         }
+        /* ליד נוצר רק כשהשרת החזיר lead_id (בקשה עם פרטים) */
+        if (d.lead_id) shukTrack('generate_lead', { form_id: 'visualize' });
         merge(d.ready);
         if (!d.job_id) { done('cached'); return; }
         store('sk_viz_gen_' + vizDay(), String(vizUsed() + 1));   // רק בקשה שיצרה עבודה נספרת

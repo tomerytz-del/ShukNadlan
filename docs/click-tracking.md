@@ -133,7 +133,60 @@ select day, kind, attr_source, attr_medium, attr_campaign, attr_content, attr_co
 
 שורה בלי אף שדה `attr_` אינה בדוח השני.
 
+## מזהי לחיצה פרסומיים (`ad_click_ids`, 3.12.2026)
+
+ה-UTM עונה על "מאיזה קמפיין". מזהה הלחיצה עונה על "איזו לחיצה", וזה מה שגוגל ומטא
+צריכות כדי לייחס המרה למודעה.
+
+| מה | איפה | כמה זמן |
+| --- | --- | --- |
+| `gclid`, `gbraid`, `wbraid` (גוגל), `fbclid` (מטא) מהכתובת | `localStorage`, המפתח `shukClickIds` | 90 יום |
+| אותם ערכים, ועוד `_fbp` ו-`_fbc` מהעוגיות ו-`event_id` | הטבלה `public.ad_click_ids` | 90 יום |
+
+**כאן הלחיצה האחרונה מנצחת**, בשונה מה-UTM (ביקור ראשון). לחיצת גוגל חדשה מחליפה את
+שלושת ערכי גוגל יחד, ולחיצת מטא מחליפה את `fbclid`. ה-UTM אינו משתנה. כשאין עוגיית
+`_fbc` ויש `fbclid` שמור, נבנה `fb.1.<זמן הלחיצה במילישניות>.<fbclid>`, בפורמט שמטא מגדירה.
+
+בשליחה לאחד מהאינטייקים (‏`INTAKES` ב-`assets/visit-attr.js`) הגוף מקבל
+`click_ids: { gclid, gbraid, wbraid, fbclid, fbc, fbp }` ו-`event_id`, גם כשאין UTM.
+הערכים **אינם** נדחפים ל-`dataLayer` ואינם נרשמים בקונסול.
+
+**בצד השרת** (‏`_shared/visit-attr.ts`): ‏`clickIdsFrom(body)` מאמת כל ערך מול תבנית וזורק
+מה שאינו תואם, ו-`writeClickIds(supabase, kind, rowId, body)` כותב שורה אחת לכל
+`(kind, row_id)`. כשל בכתיבה אינו משנה את התשובה לגולש/ת, והערכים אינם נרשמים בלוג.
+פונקציה שעלתה לפני המיגרציה ממשיכה לעבוד: טבלה חסרה היא אזהרה בלבד.
+
+| `kind` | השורה | הפונקציות |
+| --- | --- | --- |
+| `lead` | `leads.id` | `property-inquiry-intake`, `agent-direct-inquiry-intake`, `owner-lead-intake`, `property-visualize` |
+| `mortgage_lead` | `mortgage_leads.id` | `mortgage-lead-intake` |
+| `project_lead` | `project_leads.id` | `project-lead-intake` |
+| `saved_search` | `saved_searches.id` | `saved-search-intake` (לא בכפילות) |
+| `office_signup` | `agencies.id` | `agency-signup`, `create-own-agency` (בשני המסלולים, רק אחרי שהפתיחה הצליחה) |
+
+**למה טבלה נפרדת ולא עמודות:** ל-`agencies` יש קריאה ציבורית, ו-`leads` נקראת דרך
+`leads_masked`. עמודה כזו הייתה נחשפת. ‏`ad_click_ids` סגורה: ‏RLS בלי policy, בלי view,
+והרשאות ל-`service_role` בלבד. אין בה שם, טלפון, מייל או כתובת.
+
+**ב-`/crm`** הסקריפט אינו שומר דבר מהכתובת (זה הדפדפן של הסוכן/ת), ומסמן רק בקשה
+ל-`create-own-agency`: שם הלחיצה היא של מי שנרשם/ה עכשיו.
+
+**מה לא נעשה כאן:** אין העברה שרתית למטא (CAPI) או לגוגל, אין טוקן ואין משתנה סביבה.
+נשמר רק מה שיאפשר אותה בעתיד. ואין Enhanced Conversions או UPD: לא נשלחים פרטים
+מגובבים (‏[`analytics-user-data.md`](analytics-user-data.md)).
+
+```sql
+-- אימות אחרי פריסה, קריאה בלבד
+select relrowsecurity from pg_class where oid = 'public.ad_click_ids'::regclass;  -- true
+select kind, count(*), count(gclid) gclid, count(gbraid) gbraid, count(wbraid) wbraid,
+       count(fbp) fbp, count(event_id) ev
+  from public.ad_click_ids where created_at > now() - interval '1 day' group by 1;
+```
+
 ## שמירה
+
+`ad_click_ids_purge(90)` רצה פעם ביום (`ad-click-ids-purge`, 03:29 UTC) ומוחקת שורות
+בנות יותר מ-90 יום, עם אותה רצפה של 30 יום.
 
 אין בטבלה מידע אישי, ולכן היא לא נכנסה ל-`data_retention_run`.
 `link_clicks_purge(400)` רצה פעם ביום (`link-clicks-purge`, 03:17 UTC).

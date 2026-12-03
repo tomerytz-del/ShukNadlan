@@ -1,4 +1,4 @@
--- מזהי לחיצה פרסומיים (gclid, fbclid) ועוגיות _fbp / _fbc של מטא, ומזהה האירוע
+-- מזהי לחיצה פרסומיים (gclid, gbraid, wbraid, fbclid) ועוגיות _fbp / _fbc של מטא, ומזהה האירוע
 -- (event_id) שהדפדפן יצר, לצד השורה שנוצרה: ליד, ליד משכנתא, חיפוש שמור,
 -- ליד פרויקט והרשמת משרד.
 --
@@ -16,10 +16,15 @@ create table if not exists public.ad_click_ids (
   row_id uuid not null,
   event_id uuid,
   gclid text,
+  gbraid text,
+  wbraid text,
   fbclid text,
   fbc text,
   fbp text
 );
+
+alter table public.ad_click_ids add column if not exists gbraid text;
+alter table public.ad_click_ids add column if not exists wbraid text;
 
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'ad_click_ids_kind_check') then
@@ -29,6 +34,14 @@ do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'ad_click_ids_gclid_check') then
     alter table public.ad_click_ids add constraint ad_click_ids_gclid_check
       check (gclid is null or gclid ~ '^[A-Za-z0-9_-]{10,200}$');
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'ad_click_ids_gbraid_check') then
+    alter table public.ad_click_ids add constraint ad_click_ids_gbraid_check
+      check (gbraid is null or gbraid ~ '^[A-Za-z0-9_-]{10,200}$');
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'ad_click_ids_wbraid_check') then
+    alter table public.ad_click_ids add constraint ad_click_ids_wbraid_check
+      check (wbraid is null or wbraid ~ '^[A-Za-z0-9_-]{10,200}$');
   end if;
   if not exists (select 1 from pg_constraint where conname = 'ad_click_ids_fbclid_check') then
     alter table public.ad_click_ids add constraint ad_click_ids_fbclid_check

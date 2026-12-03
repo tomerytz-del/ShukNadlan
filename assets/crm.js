@@ -1922,6 +1922,18 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
       btn.disabled = false; btn.textContent = 'יוצאים לדרך 🚀';
       return;
     }
+    // ‏sign_up: המשרד נפתח והשרת אישר. פעם אחת, ורק כאן - כל מסלולי השגיאה
+    // חזרו כבר למעלה. גם סוכן/ת שנותק/ה ופותח/ת משרד משלו/ה נספר/ת, וההבחנה
+    // ב-signup_path. בלי שם, טלפון או מייל; event_id הוא ה-UUID שיצא לשרת.
+    try {
+      const va = window.ShukVisitAttr;
+      window.dataLayer = window.dataLayer || [];
+      window.dataLayer.push({
+        event: 'sign_up', method: 'google_or_crm', role: 'manager', page_type: 'crm',
+        signup_path: data.adopted ? 'crm_adopted_agency' : 'crm_new_agency',
+        event_id: (va && va.takeEventId && va.takeEventId()) || (va && va.newEventId && va.newEventId()) || undefined,
+      });
+    } catch (_) { /* מדידה לא שוברת פתיחת משרד */ }
     // המעבר הושלם — הדגל יורד, אחרת מסך פתיחת המשרד יישאר "במצב אימוץ"
     // אם נחזור אליו מסיבה כלשהי
     const wasAdopted = !!data.adopted;

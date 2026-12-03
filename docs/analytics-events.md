@@ -56,16 +56,43 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 | `crm_lead_handled` | "טופל" על ליד חדש (השלב עובר ל"נוצר קשר ראשוני") | — |
 | `crm_lead_handled_undo` | ביטול הסימון מטוסט "ביטול", בתוך כחמש שניות | — |
 | `crm_home_summary` | לחיצה על שורה ב"הנה תמונת המצב שלך להיום" | `summary_item`: `leads` \| `meetings` \| `late` \| `expiring` \| `exclusive` |
-| `sign_up` | הרשמת משרד שהשרת אישר (`agency-signup.html`), פעם אחת | `method`: `email`. `role`: `manager`. בלי אימייל, טלפון או שם |
+| `sign_up` | הרשמת משרד שהשרת אישר, פעם אחת, בשני המסלולים: `agency-signup.html` ו-`/crm?new_agency=1` (‏`create-own-agency`) | `method`: `email` \| `google_or_crm`. `role`: `manager`. `signup_path`: `agency_signup` \| `crm_new_agency` \| `crm_adopted_agency`. `event_id`. בלי אימייל, טלפון או שם |
 
 `sign_up` נדחף מ-`agency-signup.html` רק אחרי `res.ok && data.success`, פעם אחת
 בטעינה. הדף אינו טוען את `events.js`, ולכן כש-`shukTrack` אינו קיים אותה
 דחיפה יוצאת ישר ל-`dataLayer`, עם `event`, `page_type`, `method` ו-`role`.
 כשהכניסה האוטומטית מצליחה, ההפניה ל-CRM יוצאת מ-`eventCallback` של הדחיפה
 (`eventTimeout` 800ms), ויש טיימר גיבוי באותו אורך כדי שההפניה לא תיתקע
-אם GTM לא קורא ל-callback. חסימת רישיון (403) אינה הרשמה. תגית ה-GA4
-ותגיות ההמרה של Meta Lead / Ads לאירוע הזה עדיין מוגדרות ב-GTM (גרסה 23)
-ולא בייצוא שבריפו.
+אם GTM לא קורא ל-callback. חסימת רישיון (403) אינה הרשמה.
+
+**המסלול השני (3.12.2026):** מי שנכנס/ת עם Google ופותח/ת משרד מ-`/crm?new_agency=1`
+לא נספר/ה עד עכשיו בכלל. ‏`assets/crm.js` דוחף את אותו `sign_up` ישר ל-`dataLayer`
+(ה-CRM אינו טוען את `events.js`), אחרי שכל מסלולי השגיאה חזרו: 403, ‏`already_has_agency`,
+‏`!res.ok`, ‏`data.error` ו-`catch` אינם דוחפים. גם סוכן/ת שנותק/ה ממשרד ופותח/ת משרד משלו/ה
+(‏`adopted: true`) נספר/ת, עם `signup_path: 'crm_adopted_agency'` - מה שנפתח הוא משרד, וההבחנה
+בדוח היא לפי הפרמטר.
+
+**‏`sign_up` הוא האירוע של הרשמת יועצי נדל״ן, והשם נשאר.** ‏`pro_signup_complete` שייך
+לבעלי מקצוע, ואין לחבר אליו `CompleteRegistration` או המרת Ads של מתווכים.
+
+הטריגר, תגית ה-GA4, ‏`CompleteRegistration` של הפיקסל ותגית ההמרה של Google Ads יושבים
+ב-`docs/gtm-ads-meta-import.json` וממתינים לייבוא ולפרסום (‏`gtm/README.md`, "המחזור השישי").
+עד אז `sign_up` נשאר ב-`PENDING_GTM_EVENTS`. ‏`signup_path` הוא פרמטר מותאם, ולכן צריך
+רישום כמימד מותאם ב-GA4 כדי להופיע בדוחות.
+
+### ‏`event_id`: אותו אירוע בדפדפן ובשרת
+
+ל-`generate_lead` ול-`sign_up` מצורף `event_id`: ‏UUID אקראי ש-`assets/visit-attr.js` יוצר
+לכל בקשה לאינטייק ומוסיף לגוף שלה. השרת שומר אותו ב-`ad_click_ids`
+(‏[`click-tracking.md`](click-tracking.md)), ו-`shukTrack` שולף אותו ב-`takeEventId()` ודוחף
+אותו ל-`dataLayer`. הפיקסל משתמש בו כ-`eventID`, ותגית ההמרה של Ads כ-`orderId`. כך אותו
+אירוע מזוהה בשני הצדדים, ואם תתווסף בעתיד העברה שרתית (CAPI) היא תשתמש באותו ערך ולא
+תיספר פעמיים. **זה מזהה אקראי של אירוע, לא של אדם**: אין בו שם, טלפון או מייל, והוא אינו
+נשמר בדפדפן. מזהי הלחיצה עצמם (‏`gclid` וחבריו) **אינם** נדחפים ל-`dataLayer`.
+
+‏`takeEventId()` מחזיר את המזהה של הבקשה האחרונה אם היא בת פחות משתי דקות, ומתאפס.
+אירוע שנדחף בלי בקשה שקדמה לו (או אחרי שהמזהה נלקח) מקבל UUID חדש. ‏`shukTrack`
+לעולם אינו זורק.
 
 הגיליון ב-CRM (`assets/crm-profile-nudge.js`) דוחף את ארבעת אירועי
 `profile_nudge_*`. הדף אינו טוען את `events.js` (סוכן/ת שפונה ללקוח/ה
@@ -112,6 +139,19 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 
 ערכי `form_id`: ‏`property_inquiry`, `mortgage`, `owner_wizard`,
 `search_agent`, `buyer_banner`.
+
+**טפסים שנוספו ב-3.12.2026.** עשרה טפסים שלחו ליד לשרת ולא דחפו `generate_lead`, ולכן
+לא נספרו ב-GA4 ולא יכלו להיות המרה בקמפיין: ‏`agent_inquiry`, ‏`agent_owner_lead`,
+‏`agent_saved_search` (דף הסוכן/ת), ‏`agency_owner_lead`, ‏`agency_saved_search` (דף המשרד),
+‏`buyer_banner` (הבאנר בפוטר), ‏`project_inquiry`, ‏`projects_interest`,
+‏`property_owner_lead`, ‏`visualize` (דף הנכס וההחלקה, **רק כשהשרת החזיר `lead_id`** - הדמיה
+בלי פרטים אינה ליד), ו-`mortgage` מדף הנכס. הכלל בכולם אחד: הדחיפה אחרי
+`!res.ok || data.error`, ועם `is_duplicate` כשהשרת החזיר `duplicate`.
+
+**‏`Lead` של הפיקסל נורה על כל `generate_lead`, חוץ מ-`is_duplicate=true`** (טריגר חוסם
+ב-GTM). הוא אינו נורה על `sign_up` ולא על `pro_signup_complete`. לפיקסל יש מקור אחד,
+‏GTM: אין להוסיף `fbq` בקוד האתר. החריג היחיד הוא `Contact` ב-`assets/contact-inquiry.js`,
+שקיים מלפני כן ואינו משתנה.
 
 ### למה דווקא ברגעים האלה
 

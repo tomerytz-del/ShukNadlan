@@ -74,7 +74,7 @@ export async function stampVisitAttr(
 }
 
 // ---------------------------------------------------------------------------
-// Ad click ids (gclid, fbclid, _fbp, _fbc) and the browser-made event_id.
+// Ad click ids (gclid, gbraid, wbraid, fbclid, _fbp, _fbc) and the browser-made event_id.
 // Stored in public.ad_click_ids (service_role only), never on leads or
 // agencies: agencies has public read, so a column there would be exposed.
 // The same patterns are enforced by CHECK constraints in the table.
@@ -89,6 +89,8 @@ export type ClickKind = "lead" | "mortgage_lead" | "saved_search" | "project_lea
 
 export type ClickIds = {
   gclid?: string;
+  gbraid?: string;
+  wbraid?: string;
   fbclid?: string;
   fbc?: string;
   fbp?: string;
@@ -97,6 +99,8 @@ export type ClickIds = {
 
 const CLICK_FIELDS: Array<[Exclude<keyof ClickIds, "event_id">, RegExp]> = [
   ["gclid", CLICK_ID],
+  ["gbraid", CLICK_ID],
+  ["wbraid", CLICK_ID],
   ["fbclid", CLICK_ID],
   ["fbc", FBC],
   ["fbp", FBP],
@@ -114,6 +118,7 @@ export function clickIdsFrom(body: unknown): ClickIds {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
   const src = raw as Record<string, unknown>;
   for (const [key, re] of CLICK_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(src, key)) continue;
     const value = src[key];
     if (typeof value === "string" && re.test(value)) out[key] = value;
   }
