@@ -92,11 +92,13 @@ as $$
       greatest(coalesce(p_deals, 0), 0)::numeric as d,
       (least(greatest(coalesce(p_rating, 1), 1), 5) - 1) / 4.0 as rating_part
   )
-  select round((100 * (
+  -- שלושת המשקלות על 0 הם כיול שגוי: כולם מקבלים 0 (ולא null, שהיה מוציא
+  -- את כולם מהדירוג), והאתר נופל למיון לפי ביקורות ומספר נכסים.
+  select coalesce(round((100 * (
            cfg.w_props  * (parts.n / (parts.n + cfg.k_props))
          + cfg.w_rating * parts.rating_part
          + cfg.w_deals  * (parts.d / (parts.d + cfg.k_deals))
-         ) / nullif(cfg.w_props + cfg.w_rating + cfg.w_deals, 0))::numeric, 2)
+         ) / nullif(cfg.w_props + cfg.w_rating + cfg.w_deals, 0))::numeric, 2), 0)
   from cfg, parts;
 $$;
 
@@ -164,7 +166,7 @@ comment on function public.compute_agency_rankings() is
 -- 3. סוכנים
 --
 -- אותו שינוי, ועוד אחד: שורה של מי שכבר אינו/ה פעיל/ה נמחקת, כדי שציון ישן
--- לא ימשיך לסדר מועמדים ב-order_lead_candidates.
+-- לא יישאר בטבלה שהאתר קורא.
 -- ---------------------------------------------------------------------------
 create or replace function public.compute_agent_rankings()
 returns void
@@ -272,7 +274,40 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------
--- 5. ריענון מיידי, כדי שהסדר החדש לא יחכה ללילה
+-- 5. רוטציית לידי הבעלים: סדר קבוע, בלי הציון
+--
+-- ‏owner-lead-intake בוחר את מי שבא אחרי last_agent_id ברשימה שהפונקציה הזו
+-- מסדרת. כל עוד הציון השתנה פעם בשלושה שבועות ובקפיצות גסות הסדר היה כמעט
+-- קבוע. ציון רציף שמתעדכן כל יום מזיז את הרשימה בין ליד לליד: מי שעלה בלילה
+-- מעל המצביע מקבל שוב, ומי שירד מתחתיו מדולג - כלומר מלאי הנכסים היה מתחיל
+-- לקבוע כמה לידים מקבלים, בניגוד למה שהאתר מבטיח ("רק את הסדר שבו הם
+-- מוצגים"). לכן הסדר כאן הוא לפי id בלבד: מחזור מלא ושווה. הגוף והסינון של
+-- is_active_agent מ-20270601130000_agency_teams.sql.
+-- ---------------------------------------------------------------------------
+create or replace function public.order_lead_candidates(p_agent_ids uuid[])
+returns uuid[]
+language sql
+stable
+security definer
+set search_path to 'public'
+as $function$
+  select coalesce(array_agg(t.id order by t.id), '{}'::uuid[])
+  from (
+    select distinct a.id
+    from unnest(p_agent_ids) as a(id)
+    where not exists (select 1 from agency_members m
+                       where m.id = a.id and m.is_active_agent = false)
+  ) t;
+$function$;
+
+comment on function public.order_lead_candidates(uuid[]) is
+  'סדר קבוע (לפי id) של המועמדים לרוטציית לידי הבעלים, בלי מי שאינו/ה סוכן/ת פעיל/ה. הדירוג אינו משתתף: סדר שמשתנה בין ליד לליד שובר את המחזור.';
+
+revoke all on function public.order_lead_candidates(uuid[]) from public, anon, authenticated;
+grant execute on function public.order_lead_candidates(uuid[]) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- 6. ריענון מיידי, כדי שהסדר החדש לא יחכה ללילה
 -- ---------------------------------------------------------------------------
 select public.compute_agency_rankings();
 select public.compute_agent_rankings();
