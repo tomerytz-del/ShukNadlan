@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MIG = ROOT / "supabase/migrations/20271120110000_cma_board_supply.sql"
 # מקור פייסבוק (#1338) נכנס למלאי אחרי הבריכה המקורית, והבריכה מוחלפת כאן.
 POOL_FIX = ROOT / "supabase/migrations/20271121120000_facebook_listing_inventory.sql"
+HOOD_MIG = ROOT / "supabase/migrations/20271224090000_listing_inventory_neighborhood.sql"
 DB = os.environ.get("LISTING_SUPPLY_DB", "listing_supply_test")
 CITY_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -36,6 +37,8 @@ create table public.listing_inventory (
   property_type text,
   rooms numeric,
   price numeric,
+  neighborhood text,
+  scraped_lead_id uuid,
   first_seen_at timestamptz not null default now(),
   last_seen_at timestamptz not null default now(),
   removed_at timestamptz
@@ -47,11 +50,21 @@ create table public.listing_inventory_price_history (
   new_price numeric not null,
   changed_at timestamptz not null default now()
 );
+create function public.board_dup_hidden(p_dup boolean, p_id uuid, p_seen timestamptz, p_match jsonb)
+returns boolean language sql immutable as $$ select coalesce(p_dup, false) $$;
+create table public.neighborhoods (id uuid primary key, name text not null);
+create table public.scraped_leads (id uuid primary key, neighborhood_id uuid);
 create table public.properties (
   id uuid primary key default gen_random_uuid(),
   agent_id uuid, agency_id uuid, status text, city text, deal_type text,
-  property_type text, rooms numeric, price numeric, price_unit text, price_total numeric
+  property_type text, rooms numeric, price numeric, price_unit text, price_total numeric,
+  neighborhood_id uuid
 );
+-- המפענח האמיתי (שמות וכינויים) נבדק בנפרד; כאן שם מדויק בלבד, וכפל שמות = null.
+create function public.neighborhood_ids_for(p_city text, p_name text) returns uuid[] language sql stable as $$
+  select case when count(*) = 0 then null else array_agg(id) end
+    from public.neighborhoods where name = replace(btrim(p_name), 'שכונת ', '')
+$$;
 -- הקורא/ת נקבע בהגדרת סשן, כדי לבדוק את ההרשאה בלי auth.
 create function public.current_agent_id() returns uuid language sql stable as $$
   select nullif(current_setting('test.agent', true), '')::uuid $$;
@@ -149,6 +162,56 @@ def rpc_for_the_agent_only():
     expect(grants, "false|true", "הרשאת properties_board_supply")
 
 
+def neighborhood_scope():
+    """שכונה (20271224090000): עמודה מפוענחת, וההיצע יורד לשכונה רק כשיש בה מספיק מודעות."""
+    H1, H2, LEAD = ("aaaaaaaa-0000-0000-0000-00000000000%d" % n for n in (1, 2, 3))
+    psql(f"""
+      insert into public.neighborhoods values ('{H1}', 'גבעת המורה'), ('{H2}', 'נווה אחר');
+      insert into public.scraped_leads values ('{LEAD}', '{H1}');
+    """)
+
+    def put(n, hood, price, source="yad2"):
+        text = f"'{hood}'" if hood else "null"
+        psql(f"""
+          insert into public.listing_inventory
+            (source, external_ref, city, deal_type, property_type, rooms, price, neighborhood)
+          select '{source}', 'h-' || gen_random_uuid(), 'מגדל העמק', 'sale', 'דירה', 4, {price}, {text}
+            from generate_series(1, {n})
+        """)
+
+    put(9, "שכונת גבעת המורה", 1000000)   # מתפענח לפי השם, גם עם "שכונת"
+    put(6, "נווה אחר", 2000000)            # מתחת לסף
+    put(3, "אזור לא מוכר", 3000000)        # לא מתפענח: נשאר בטקסט
+    resolved = psql("""
+      select string_agg(k, ',' order by k)
+        from (select distinct coalesce(neighborhood_id::text, 'null') || ':' || neighborhood as k
+                from public.listing_inventory where city = 'מגדל העמק' and source = 'yad2') x
+    """)
+    expect(resolved, f"{H1}:שכונת גבעת המורה,{H2}:נווה אחר,null:אזור לא מוכר", "פענוח השכונה בטריגר")
+
+    # פוסט פייסבוק בלי טקסט שכונה לוקח אותה מהליד.
+    psql(f"""
+      insert into public.listing_inventory (source, external_ref, city, deal_type, property_type, rooms, price, scraped_lead_id)
+      values ('facebook', 'fb-1', 'מגדל העמק', 'sale', 'דירה', 4, 1000000, '{LEAD}')
+    """)
+    expect(psql("select neighborhood_id::text from public.listing_inventory where external_ref = 'fb-1'"), H1,
+           "שכונה מהליד בפוסט פייסבוק")
+
+    def hood_stats(hood):
+        h = f"'{hood}'::uuid" if hood else "null"
+        return psql(f"""
+          select concat_ws('|', r->>'scope', r->>'neighborhood', r->>'hood_sample', r->>'sample', r->>'median_price')
+            from (select public.listing_supply_stats('מגדל העמק', 'sale', 'דירה', 4, 1000000, {h}) as r) s
+        """)
+
+    expect(hood_stats(H1), "neighborhood|גבעת המורה|9|9|1000000", "ההיצע בשכונה (מעל הסף, בלי פייסבוק)")
+    expect(hood_stats(H2), "city|נווה אחר|6|18|1500000", "שכונה מתחת לסף חוזרת לעיר ואומרת כמה היו")
+    expect(hood_stats(None), "18|1500000", "עיר בלי שכונה")
+    expect(psql("""
+      select (r ? 'scope')::text from (select public.listing_supply_stats('מגדל העמק', 'sale', 'דירה', 4, 1000000) as r) s
+    """), "false", "בלי שכונה אין scope")
+
+
 def main():
     subprocess.check_call(["dropdb", "--if-exists", "--maintenance-db=postgres", DB])
     subprocess.check_call(["createdb", "--maintenance-db=postgres", DB])
@@ -161,11 +224,18 @@ def main():
     part += src[src.index("create or replace function public.properties_board_supply"):]
     for _ in range(2):  # אידמפוטנטית
         psql(part)
+    # (המיגרציה של השכונה נטענת אחרי תיקון הבריכה של פייסבוק, כמו בצינור.)
     fix = POOL_FIX.read_text(encoding="utf-8")
     start = fix.index("create or replace function public._listing_supply_pool")
     pool_fix = fix[start:fix.index("revoke all on function public._listing_supply_pool", start)]
     for _ in range(2):
         psql(pool_fix)
+
+    hood = HOOD_MIG.read_text(encoding="utf-8")
+    hood_part = hood[:hood.index("-- cma_report_finish: העתק מלא")]
+    hood_part = hood_part[:hood_part.rindex("-- ----")]
+    for _ in range(2):  # אידמפוטנטית
+        psql(hood_part)
 
     # הכתיב של יד2 (רווח אחרי הלוכסן) והכתיב של האתר מסווגים זהה.
     kinds = psql("""
@@ -180,9 +250,9 @@ def main():
            "סיווג סוגי הנכס")
 
     leaked = psql("""
-      select has_function_privilege('anon', 'public.listing_supply_stats(text,text,text,numeric,numeric)', 'execute')::text
-          || '|' || has_function_privilege('authenticated', 'public.listing_supply_stats(text,text,text,numeric,numeric)', 'execute')::text
-          || '|' || has_function_privilege('service_role', 'public.listing_supply_stats(text,text,text,numeric,numeric)', 'execute')::text
+      select has_function_privilege('anon', 'public.listing_supply_stats(text,text,text,numeric,numeric,uuid)', 'execute')::text
+          || '|' || has_function_privilege('authenticated', 'public.listing_supply_stats(text,text,text,numeric,numeric,uuid)', 'execute')::text
+          || '|' || has_function_privilege('service_role', 'public.listing_supply_stats(text,text,text,numeric,numeric,uuid)', 'execute')::text
     """)
     expect(leaked, "false|false|true", "הרשאת listing_supply_stats")
 
@@ -316,12 +386,15 @@ def main():
     # מודעה שסומנה כאותו נכס בלוח השני נספרת פעם אחת, כשהעמודה קיימת (#1330).
     psql("""
       alter table public.listing_inventory add column is_duplicate boolean not null default false;
+      alter table public.listing_inventory add column duplicate_match jsonb;
       update public.listing_inventory set is_duplicate = true
        where id in (select id from public.listing_inventory
                      where city = 'עפולה' and deal_type = 'sale' and property_type = 'דירה'
                        and rooms = 4 and removed_at is null and price = 1000000 limit 2);
     """)
     expect(psql(f"select {stats('דירה', 4, 1200000)} ->> 'sample'"), "10", "is_duplicate לא נספר")
+
+    neighborhood_scope()
 
     subprocess.check_call(["dropdb", "--if-exists", "--maintenance-db=postgres", DB])
     print("listing supply: ok")

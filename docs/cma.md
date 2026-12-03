@@ -1072,3 +1072,10 @@ python3 scripts/cma_gap_test.py
 **ביצועים:** קריאה אחת ל-`cma_deal_pool` לכל צפייה בדף של נכס למכירה.
 לדירה הבריכה זולה (ה-CTE הכבדים רצים רק לפנטהאוז ולבית, סעיף "ביצועים").
 אם הדף יאט - מטמון בדפדפן או materialized view, לא הרחבת הרדיוס.
+
+
+## היצע בלוחות ברמת שכונה (3.12.2026)
+
+`board_supply` נספר בשכונת הנכס (`data_coverage.neighborhood_id`) כשיש בה מספיק מודעות דומות (`listing_supply_min_sample`, 8),
+ואחרת בעיר. השדות `scope` (`neighborhood` / `city`), `neighborhood` ו-`hood_sample` מגיעים עם התוצאה, והתצוגה (`cmaBoardSupply`)
+ו-`properties_board_supply` אומרות באיזה היקף נספר. ראו `docs/listing-inventory.md`.

@@ -27,6 +27,8 @@ import {
   safeListingUrl,
   boardUnverified,
   boardVerifyFields,
+  boardCityStockCriteria,
+  hoodText,
   shouldAttachBoardListings,
   type BoardListingRow,
 } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
@@ -183,6 +185,22 @@ const verify = boardVerifyFields(["ממ״ד", "מעלית"]);
 check("הערת וידוא במודעה", String(verify.board_verify_say) === "בחלק מהמודעות ביד 2 ובמדלן לא צוין: ממ״ד, מעלית. יש לוודא במודעה." &&
   String(verify.board_verify_note).includes("features_unverified"));
 check("בלי דרישות אין הערה", Object.keys(boardVerifyFields([])).length === 0);
+// שכונה (3.12.2026): הסינון בשאילתה, לפי מזהה מפוענח או לפי הטקסט שבמודעה.
+const HOOD_ID = "aaaaaaaa-0000-4000-8000-000000000001";
+check("שם שכונה בלי 'שכונת' ובלי תווים שוברי or", hoodText("שכונת גבעת המורה") === "גבעת*המורה" && hoodText("סי, 1)(") === "סי*1" && hoodText("א") === null);
+const hoodCrit = boardCriteria({
+  askedCity: true, cityNames: ["עפולה"], dealType: "sale",
+  neighborhoodIds: [HOOD_ID, "לא-uuid"], neighborhoodText: "שכונת גבעת המורה",
+});
+const hoodOps = boardQueryOps(hoodCrit, ["yad2", "madlan", "facebook"]) || [];
+const hoodOr = hoodOps.find((o) => o.op === "or" && String(o.value).includes("neighborhood"));
+check("שכונה: מזהה תקין בלבד, והטקסט כ-ilike, באותה פסקת or",
+  !!hoodOr && hoodOr.value === `neighborhood_id.in.(${HOOD_ID}),neighborhood.ilike.*גבעת*המורה*`, hoodOr);
+const plainOps = boardQueryOps(boardCriteria({ askedCity: true, cityNames: ["עפולה"], dealType: "sale" }), ["yad2"]) || [];
+check("בלי שכונה אין תנאי שכונה", !plainOps.some((o) => o.op === "or" && String(o.value).includes("neighborhood")));
+check("ספירת המלאי לעיר אינה מסוננת לפי שכונה",
+  !(boardQueryOps(boardCityStockCriteria(hoodCrit), ["yad2"]) || []).some((o) => o.op === "or"));
+
 const noneFields = boardStatusFields(boardSearchStatus({ filtered: 0, cityStock: 12 }));
 check("אפס בעיר עם מלאי הוא none והשורה המדויקת",
   noneFields.board_status === "none" && noneFields.board_say === BOARD_NONE_LINE &&

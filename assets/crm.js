@@ -16085,17 +16085,21 @@ let propertyMatchedClients = {};
    נטען פעם אחת ב-loadProperties. משמש את התגית בכרטיס ואת חלון "דוח
    לבעלים" (crm-owner-report.js). docs/listing-inventory.md */
 let propertyBoardSupply = {};
-/* משפט אחד ליועץ/ת על ההיצע בלוחות. מחירים מבוקשים, ברמת העיר. מחזיר ''
+/* משפט אחד ליועץ/ת על ההיצע בלוחות. מחירים מבוקשים, ברמת השכונה כשיש בה מספיק מודעות ואחרת העיר. מחזיר ''
    כשאין מדגם: המסד משתיק מתחת לסף, וכאן לא מנחשים. */
 function boardSupplyText(b){
   if (!b || b.status !== 'ok') return '';
   const pct = (b.subject_percentile === null || b.subject_percentile === undefined) ? null : Number(b.subject_percentile);
   const boards = Array.isArray(b.boards) ? b.boards : [];
   const names = [boards.includes('yad2') ? 'יד2' : '', boards.includes('madlan') ? 'מדלן' : ''].filter(Boolean).join(' ו') || 'הלוחות';
-  return `ב${names} יש כרגע ${Number(b.sample)} מודעות דומות${b.city ? ' ב' + b.city : ''}`
+  // scope מהמסד: neighborhood = בשכונת הנכס בלבד. city עם hood_sample = בשכונה היו מעט מדי מודעות, והמספר של העיר.
+  const inHood = b.scope === 'neighborhood' && b.neighborhood;
+  const hoodShort = b.scope === 'city' && b.neighborhood && b.hood_sample != null;
+  return `ב${names} יש כרגע ${Number(b.sample)} מודעות דומות${b.city ? ' ב' + b.city : ''}${inHood ? ', בשכונת ' + b.neighborhood : ''}`
     + ` (${b.deal_type === 'rent' ? 'להשכרה' : 'למכירה'}, אותו סוג נכס ומספר חדרים דומה).`
     + ` המחיר המבוקש החציוני ${shekel(b.median_price)}, וחצי מהמודעות בין ${shekel(b.p25_price)} ל-${shekel(b.p75_price)}.`
-    + (pct === null ? '' : ` המחיר של הנכס גבוה מ-${pct}% מהן.`);
+    + (pct === null ? '' : ` המחיר של הנכס גבוה מ-${pct}% מהן.`)
+    + (hoodShort ? ` (בשכונת ${b.neighborhood} יש רק ${Number(b.hood_sample)} מודעות דומות, מעט מדי להשוואה בה, ולכן המספרים של העיר.)` : '');
 }
 
 /* בלעדיות: שורה חיה ב-property_exclusivities (נתבעה מול הסכם חתום, ויש לה
