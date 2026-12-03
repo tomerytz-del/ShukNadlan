@@ -187,7 +187,7 @@ function csmRawHtml(){
     <div id="csmRawForm">${csmRawEdit ? csmRawFormHtml(csmRawEdit === 'new' ? null : csmRaw.find(x => x.id === csmRawEdit)) : ''}</div>
     <div id="csmRawImport">${csmRawImport ? csmRawImportHtml() : ''}</div>
     <div class="csm-call-tools">
-      <input type="search" id="csmRawSearch" value="${escapeHtml(csmRawQ)}" placeholder="חיפוש: שם, טלפון, משרד, עיר או מקור" aria-label="חיפוש במאגר">
+      <input type="search" class="csm-search" id="csmRawSearch" value="${escapeHtml(csmRawQ)}" placeholder="חיפוש: שם, טלפון, משרד, עיר או מקור" aria-label="חיפוש במאגר">
     </div>
     <div class="csm-stage-chips" role="tablist" aria-label="סינון לפי סטטוס">${chips}</div>
     <div id="csmRawList"><div class="empty-state">טוען…</div></div>
@@ -448,9 +448,8 @@ function csmFunnelHtml(f){
       ${tile(n(st.active_pilot), 'פיילוט פעיל')}${tile(n(st.champion), 'עצמאיים')}${tile(n(st.at_risk), 'בסיכון')}
     </div>
     <h4>לפי מקור</h4>
-    ${(f.by_source || []).length ? `<div class="csm-call-wrap"><table class="csm-call-table"><thead><tr><th scope="col">מקור</th><th scope="col">במאגר</th><th scope="col">פתוחים</th><th scope="col">שוחחנו</th><th scope="col">לצנרת</th></tr></thead>
-      <tbody>${f.by_source.map(s => `<tr><td data-th="מקור">${escapeHtml(s.source)}</td><td data-th="במאגר">${n(s.total)}</td><td data-th="פתוחים">${n(s.open)}</td>
-        <td data-th="שוחחנו">${n(s.reached)} (${pct(n(s.reached), n(s.total))})</td><td data-th="לצנרת">${n(s.promoted)}</td></tr>`).join('')}</tbody></table></div>`
+    ${(f.by_source || []).length ? `<ul class="csm-rv-list csm-src-list">${f.by_source.map(s => `<li><strong>${escapeHtml(s.source)}</strong>
+      <div class="csm-card-meta">${n(s.total)} במאגר · ${n(s.open)} פתוחים · ${n(s.reached)} שוחחנו (${pct(n(s.reached), n(s.total))}) · ${n(s.promoted)} לצנרת</div></li>`).join('')}</ul>`
       : '<p class="csm-hint">עוד אין מספרים במאגר.</p>'}`;
 }
 

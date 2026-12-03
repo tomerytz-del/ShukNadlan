@@ -373,6 +373,11 @@ begin
     insert into public.csm_suppression (phone_e164, reason, created_by)
     values (v.phone_e164, coalesce(left(v_note, 300), 'ביקש/ה לא לפנות'), nullif(v_actor, '00000000-0000-0000-0000-000000000000'))
     on conflict (phone_e164) do nothing;
+    -- מי שכבר עבר/ה לצנרת: גם המתעניין/ת נסגר/ת, כדי שלא יישאר/תישאר פעיל/ה ברשימה
+    update public.csm_prospects
+       set status = 'dropped', updated_at = now(),
+           notes = left(concat_ws(E'\n', notes, 'ביקש/ה לא לפנות'), 2000)
+     where phone_e164 = v.phone_e164 and status <> 'dropped';
   end if;
   update public.csm_raw_contacts set
     attempts = attempts + case when p_outcome in ('no_answer', 'busy') then 1 else 0 end,
@@ -457,6 +462,9 @@ begin
   on conflict (phone_e164) do nothing;
   update public.csm_raw_contacts set status = 'do_not_contact', next_action_at = null, updated_at = now()
    where phone_e164 = v_e164;
+  update public.csm_prospects
+     set status = 'dropped', updated_at = now(), notes = left(concat_ws(E'\n', notes, 'ביקש/ה לא לפנות'), 2000)
+   where phone_e164 = v_e164 and status <> 'dropped';
   return jsonb_build_object('success', true);
 end;
 $$;
