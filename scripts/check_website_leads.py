@@ -70,6 +70,12 @@ def visit_attr_problems() -> list[str]:
             continue
         if page.name in VISIT_ATTR_EXEMPT:
             continue
+        # ה-CRM טוען את הסקריפט בעצלות, רק כשפותחים משרד (crmNeed('visitattr'))
+        if page.name == "crm.html":
+            lazy = (ROOT / "assets/crm-lazy.js").read_text(encoding="utf-8")
+            crm = (ROOT / "assets/crm.js").read_text(encoding="utf-8")
+            if "visitattr: [['assets/visit-attr.js'" in lazy and "crmNeed('visitattr')" in crm:
+                continue
         out.append(
             "%s שולח לאינטייק (%s) ואינו טוען assets/visit-attr.js. מוסיפים\n"
             "    <script defer src=\"assets/visit-attr.js\"></script> לפני הסקריפט ששולח."

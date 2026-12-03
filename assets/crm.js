@@ -1882,6 +1882,11 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
   btn.disabled = true; btn.textContent = 'מקימים את המשרד…'; feedback.textContent = '';
   try{
     const { data: { session } } = await sb.auth.getSession();
+    // ‏visit-attr.js עוטף את fetch ומוסיף לגוף ייחוס, מזהי לחיצה ו-event_id. נטען רק כאן,
+    // עם תקרה של שנייה וחצי: מדידה לא מעכבת ולא שוברת פתיחת משרד.
+    if (window.crmNeed && !window.ShukVisitAttr){
+      await Promise.race([crmNeed('visitattr').catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
+    }
     const res = await fetch(SUPABASE_URL + '/functions/v1/create-own-agency', {
       method:'POST',
       headers: edgeHeaders(session),
