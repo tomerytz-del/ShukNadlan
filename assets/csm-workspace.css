@@ -321,3 +321,18 @@ button.csm-tag.csm-ret{border:0;cursor:pointer;font-family:inherit}
 .csm-note p{margin:4px 0 0;font-size:.86rem;line-height:1.5;white-space:normal}
 .csm-dial-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .csm-dial-row input{flex:1 1 140px;min-width:0;border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:8px 10px;font:inherit;font-size:.86rem}
+
+/* גיוס (assets/csm-prospecting.js): תור החיוג, מאגר הטלפונים, ההעלאה ודוח המשפך */
+.csm-kpi.is-static{cursor:default}
+.csm-kpi.is-static:hover{border-color:var(--line);box-shadow:0 1px 2px rgba(18,40,64,.05)}
+.csm-kpi small{font-size:.72rem;color:var(--ink-soft)}
+.csm-q-outcome{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.csm-q-btns{display:flex;flex-wrap:wrap;gap:8px}
+.csm-q-btns .btn{min-height:44px}
+.csm-q-when{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:10px}
+.csm-q-when label{display:flex;flex-direction:column;font-size:.75rem;font-weight:700;color:var(--ink-soft);gap:4px}
+.btn.csm-danger{color:var(--gold);border-color:var(--gold)}
+.csm-raw-map{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.csm-raw-counts{list-style:none;padding:0;margin:4px 0 8px;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.86rem}
+.csm-raw-row .csm-card-head .csm-tag{white-space:nowrap}
+@media (max-width:640px){ .csm-raw-map{grid-template-columns:repeat(2,minmax(0,1fr))} }

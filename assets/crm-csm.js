@@ -225,7 +225,7 @@ async function loadCsm(force){
 
 // רשומים על csm_staff.id (היא), ולכן לא בתצוגת הפיקוח ב-CRM
 // יומן השיחות (calls) אינו כאן: מנהל/ת הפלטפורמה רואה אותו כמו הצוות (csm_calls פתוחה ל-current_is_csm)
-const CSM_STAFF_TABS = ['today', 'mentor', 'insights', 'agenda', 'notifications', 'settings'];
+const CSM_STAFF_TABS = ['today', 'queue', 'mentor', 'insights', 'agenda', 'notifications', 'settings'];
 
 function csmRender(){
   const ctx = csmCtx();
@@ -258,6 +258,10 @@ function csmRender(){
   else if (csmTab === 'settings') { host.innerHTML = '<div class="empty-state">טוען…</div>'; csmLoadSettings(); }
   else if (csmTab === 'feedback') { host.innerHTML = '<div class="empty-state">טוען…</div>'; csmLoadFeedback(); }
   else if (csmTab === 'stories') { host.innerHTML = '<div class="empty-state">טוען…</div>'; csmLoadStories(); }
+  // גיוס (assets/csm-prospecting.js): תור החיוג, מאגר הטלפונים ודוח המשפך
+  else if (csmTab === 'queue' && typeof csmLoadQueue === 'function') { host.innerHTML = '<div class="empty-state">טוען…</div>'; csmLoadQueue(); }
+  else if (csmTab === 'raw' && typeof csmRenderRaw === 'function') csmRenderRaw();
+  else if (csmTab === 'funnel' && typeof csmLoadFunnel === 'function') { host.innerHTML = '<div class="empty-state">טוען…</div>'; csmLoadFunnel(); }
   else host.innerHTML = csmLibraryHtml();
 }
 
@@ -266,7 +270,8 @@ function csmRender(){
 function csmHasPageHead(){ return !!document.getElementById('csmPageAction'); }
 function csmPageActionHtml(tab){
   if (tab === 'agenda') return '<button type="button" class="btn btn-gold" data-csm-ev-new="">+ פגישה חדשה</button>';
-  if (tab === 'prospects') return '<button type="button" class="btn btn-gold" data-csm-prospect-new>+ ליד חדש</button>';
+  if (tab === 'prospects') return '<button type="button" class="btn btn-gold" data-csm-prospect-new>+ מתעניין/ת</button>';
+  if (tab === 'raw') return '<button type="button" class="btn btn-gold" data-csm-raw-new>+ מספר</button> <button type="button" class="btn btn-ghost" data-csm-raw-upload>העלאת רשימה</button>';
   if (tab === 'calls' && csmCtx().isStaff) return `<button type="button" class="btn btn-gold" data-csm-call-new aria-controls="csmDialPanel" aria-expanded="false">${CSM_PHONE_SVG} שיחה חדשה</button>`;
   return '';
 }
@@ -1329,6 +1334,7 @@ const CSM_C2C_ERR = {
   invalid_phone:'מספר הטלפון אינו תקין. אפשר נייד, קו קבוע או 07x ישראלי.', prospect_not_found:'הליד לא נמצא', prospect_no_phone:'אין טלפון בכרטיס הליד.',
   phone_is_staff:'המספר הזה שייך לצוות ההטמעה.', phone_is_agent:'המספר הזה שייך לסוכן/ת שאינו/ה פעיל/ה, ולא אפשר להוסיף אותו/ה כליד.',
   not_allowed:'החיוג זמין לצוות ההטמעה בלבד.', unauthorized:'פג תוקף החיבור. יש להתחבר מחדש.',
+  do_not_contact:'המספר ברשימת "לא לפנות", ולכן אין חיוג אליו.', raw_not_found:'המספר לא נמצא במאגר.',
 };
 
 async function csmTwilio(task, body){
@@ -2434,7 +2440,7 @@ async function csmAgentEditClick(e){
 }
 
 function csmSetTab(tab){
-  if (['today','pipeline','prospects','offices','mentor','calls','agenda','notifications','settings','feedback','stories','library','staff'].includes(tab)) csmTab = tab;
+  if (['today','queue','raw','funnel','pipeline','prospects','offices','mentor','calls','agenda','notifications','settings','feedback','stories','library','staff'].includes(tab)) csmTab = tab;
 }
 
 /* ---------- חיבורים ---------- */
