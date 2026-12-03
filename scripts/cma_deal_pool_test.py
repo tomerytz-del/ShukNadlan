@@ -27,17 +27,11 @@ ROOT = Path(__file__).resolve().parents[1]
 MIGS = ROOT / "supabase/migrations"
 OLD = MIGS / "20271110120000_cma_untyped_deals_street_pin.sql"
 NEW = MIGS / "20271223120000_cma_deal_pool_classify_once.sql"
-# פונקציות העזר, מהמיגרציה האחרונה שמגדירה כל אחת
-HELPERS = {
-    "geo_distance_meters": "20261201090000_market_deals_official.sql",
-    "land_parcel_num": "20270115091000_cma_land_ownership.sql",
-    "floor_group": "20270226090000_cma_type_matching.sql",
-    "floor_num": "20270302090000_cma_pool_perf.sql",
-    "property_type_class": "20271218090000_mini_penthouse_and_relevant_deals.sql",
-    "property_kind": "20271218090000_mini_penthouse_and_relevant_deals.sql",
-    "deal_type_class": "20271110120000_cma_untyped_deals_street_pin.sql",
-    "deal_property_kind": "20271110120000_cma_untyped_deals_street_pin.sql",
-}
+# פונקציות העזר - כל אחת מהמיגרציה האחרונה שמגדירה אותה, נמצאת בזמן ריצה,
+# כדי שהגדרה חדשה שלהן תיבדק בלי לעדכן את הקובץ הזה
+HELPERS = ["geo_distance_meters", "land_parcel_num", "floor_group", "floor_num",
+           "property_type_class", "property_kind", "deal_type_class", "deal_property_kind"]
+EDGE_SOLD = "2026-07-07"  # מסמן את נקודות הקצה של הרדיוס
 DB = os.environ.get("CMA_DEAL_POOL_DB", "cma_deal_pool_test")
 LAT, LNG = 32.6075, 35.2890  # עפולה
 
@@ -125,6 +119,14 @@ def function_sql(path, name):
     return text[start:end] + ";\n"
 
 
+def latest_definition(name):
+    pattern = re.compile(rf"create or replace function public\.{name}\(", re.I)
+    for path in sorted(MIGS.glob("*.sql"), reverse=True):
+        if path != NEW and pattern.search(path.read_text(encoding="utf-8")):
+            return path
+    fail(f"אין מיגרציה שמגדירה את {name}")
+
+
 def lit(v):
     if v is None:
         return "null"
@@ -166,7 +168,7 @@ def fixtures():
         for bearing in range(0, 360, 15):
             for d in (r - 1, r + 1):
                 lat, lng = offset(LAT, LNG, d, bearing)
-                deal(lat, lng, "דירה", 4, "3", None, None, 100)
+                deal(lat, lng, "דירה", 4, "3", None, None, 100, EDGE_SOLD)
     # בניין עם קומה עליונה גדולה (פנטהאוז לפי גודל), ועסקה יחידה בחלקה (בית)
     for floor, size in (("1", 100), ("2", 105), ("3", 110), ("4", 108), ("5", 170)):
         deal(LAT + 0.001, LNG, "דירה", 4, floor, "16800", "5", size)
@@ -218,7 +220,7 @@ def main():
     subprocess.check_call(["createdb", "--maintenance-db=postgres", DB])
     try:
         psql(sql_text=SETUP)
-        psql(sql_text="".join(function_sql(MIGS / f, name) for name, f in HELPERS.items()))
+        psql(sql_text="".join(function_sql(latest_definition(n), n) for n in HELPERS))
         old = function_sql(OLD, "cma_deal_pool").replace(
             "public.cma_deal_pool(", "public.cma_deal_pool_old(", 1)
         psql(sql_text=old)
@@ -236,18 +238,23 @@ def main():
             if value <= 0:
                 fail(f"המאגר אינו מפעיל את הענף: {label} = {value}")
 
-        # המסגרת: נקודה מטר בפנים נכנסת ומטר בחוץ לא, בכל 24 הכיוונים
+        # המסגרת: בכל רדיוס, נקודה מטר בפנים נכנסת ומטר בחוץ לא, בכל 24 הכיוונים.
+        # רק נקודות הקצה (EDGE_SOLD), כדי שעסקה אקראית לא תשלים ספירה חסרה.
         edge = psql(sql_text="""
-          select count(*) from public.cma_deal_pool(%r, %r, '2024-01-01', 2000,
-                 null, 'דירה', 4) z
-           where z.distance_meters between 1990 and 2000
-        """ % (LAT, LNG))
-        if int(edge) < 24:
-            fail(f"נקודות בקצה הרדיוס חסרות: {edge} מתוך 24")
+          select string_agg(n::text, ',' order by r) from (
+            select r, (select count(*) from public.cma_deal_pool(%r, %r, '2024-01-01', r,
+                       null, 'דירה', 4) z
+                        where z.sold_at = '%s' and z.distance_meters <= r) n
+              from unnest(array[%s]::numeric[]) r) x
+        """ % (LAT, LNG, EDGE_SOLD, ", ".join(map(str, RADII))))
+        # רדיוס גדול כולל גם את נקודות הקצה של הקטנים ממנו (בפנים ובחוץ)
+        expected = ",".join(str(24 + 48 * i) for i in range(len(RADII)))
+        if edge != expected:
+            fail(f"נקודות בקצה הרדיוס: {edge}, צפוי {expected}")
 
         print(f"✓ cma_deal_pool זהה לגרסה הקודמת: {total} שורות, {len(SUBJECTS)} נכסים, "
               f"{len(RADII)} רדיוסים (פנטהאוז {roof}, בית לפי החלקה {house_parcel}, "
-              f"קבוצת קומה {fg}); {edge} נקודות בקצה הרדיוס בפנים.")
+              f"קבוצת קומה {fg}); נקודות הקצה בכל רדיוס: {edge}.")
     finally:
         if not os.environ.get("KEEP_DB"):
             subprocess.run(["dropdb", "--if-exists", "--maintenance-db=postgres", DB], check=False)
