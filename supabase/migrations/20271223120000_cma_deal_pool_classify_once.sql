@@ -10,7 +10,7 @@
 -- 2. המרחק חושב לכל 74 אלף העסקאות במאגר: אין מסגרת שהאינדקס (lat, lng) יכול
 --    לעבוד איתה.
 --
--- התיקון: ty ו-fl - הסיווג וקבוצת הקומה פעם אחת לכל ערך שונה; ומסגרת סביב
+-- התיקון: ty ו-fl - הסיווג, קבוצת הקומה ומספר הקומה פעם אחת לכל ערך שונה; ומסגרת סביב
 -- הרדיוס לפני המרחק המדויק. tops ו-hp מסומנים materialized כי עם המסגרת
 -- המתכנן מעריך שורה אחת לבריכה ומריץ אותם מחדש לכל עסקה.
 --
@@ -131,8 +131,9 @@ as $$
       from (select distinct d.property_type, d.rooms from d) x
       cross join s
   ), fl as materialized (
-    -- קבוצת הקומה פעם אחת לכל טקסט קומה, ורק לנכס מסחרי או גן/גג
-    select x.floor, public.floor_group(x.floor) as fg
+    -- קבוצת הקומה ומספר הקומה פעם אחת לכל טקסט קומה, ורק לנכס מסחרי או גן/גג
+    -- (רק שם ה-case של kind מגיע ל-floor_num)
+    select x.floor, public.floor_group(x.floor) as fg, public.floor_num(x.floor) as fn
       from (select distinct d.floor from d) x
       cross join s
      where s.s_cls = 'commercial' or s.s_kind in ('garden', 'roof')
@@ -163,13 +164,13 @@ as $$
            when d.floor ~ 'גג' then 'roof'
            -- עסקת פלטפורמה: מספר הקומות רשום בנכס, ואין נתוני בניין - כמו קודם
            when d.gush is null and d.top_floor >= 3
-            and public.floor_num(d.floor) = d.top_floor then 'roof'
+            and f.fn = d.top_floor then 'roof'
            -- עסקה רשמית (20271105140000): הקומה העליונה **וגם** גדולה בלפחות
            -- רבע מהחציון של הבניין, מתוך 3 עסקאות לפחות. "הקומה העליונה" לבדה
            -- תפסה דירות רגילות בקומה העליונה של בניינים ישנים: בעפולה 358
            -- עסקאות, חציון 110 מ"ר ו-1.24 מיליון, מול פנטהאוזים של 150-178 מ"ר.
            when t.top_floor >= 3
-            and public.floor_num(d.floor) = t.top_floor
+            and f.fn = t.top_floor
             and t.n_sized >= 3
             and d.size_sqm >= 1.25 * t.med_size then 'roof'
            when f.fg = 'ground' then 'garden'
@@ -180,9 +181,9 @@ as $$
     cross join s
     -- העסקה: כל פונקציה פעם אחת לצירוף (ty, fl), ורק כשהנכס צריך אותה
     cross join lateral (
-      select ty.cls, ty.pk,
-             (select fl.fg from fl where fl.floor is not distinct from d.floor) as fg
+      select ty.cls, ty.pk, fl.fg, fl.fn
         from ty
+        left join fl on fl.floor is not distinct from d.floor
        where ty.property_type is not distinct from d.property_type
          and ty.rooms is not distinct from d.rooms
     ) f
