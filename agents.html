@@ -918,11 +918,10 @@ const byName = (x, y) => String(x.display_name || '').localeCompare(String(y.dis
 /* "מובילים" הוא הסדר של הקרוסלה בדף הבית: הציון המשוקלל מ-agent_rankings
    (חצי ממנו מלאי הנכסים הפעילים, והשאר ביקורות ועסקאות), ורק בלעדיו
    הדירוג הגולמי ומספר הנכסים. */
-const hasScore = a => a.score != null && isFinite(a.score);
 const COMPARE = {
+  // בלי שורה ב-agent_rankings (סוכן/ת שנוסף/ה היום) - אחרי המדורגים; הציון הוא 0-100
   rank: (x, y) =>
-    (hasScore(y) - hasScore(x)) ||
-    (hasScore(x) && hasScore(y) ? y.score - x.score : 0) ||
+    (y.score ?? -1) - (x.score ?? -1) ||
     (y.rating ?? -1) - (x.rating ?? -1) ||
     y.active_properties_count - x.active_properties_count ||
     byName(x, y),

@@ -54,11 +54,9 @@ insert into public.pricing_config (key, value, description) values
    'כמה עסקאות בחצי שנה נותנות חצי מציר העסקאות בדירוג (d/(d+k))')
 on conflict (key) do nothing;
 
--- הטבלה מתרעננת מעכשיו כל יום (הסעיף האחרון), והמפתח הזה סוף סוף נקרא.
-update public.pricing_config set value = 1 where key = 'rankings_recompute_days';
-insert into public.pricing_config (key, value, description) values
-  ('rankings_recompute_days', 1, 'כל כמה ימים מחושבים מחדש agent_rankings ו-agency_rankings')
-on conflict (key) do nothing;
+-- המפתח הזה לא נקרא מעולם (הסף של 14 יום היה כתוב בפונקציה), ומעכשיו הקצב
+-- הוא לוח הזמנים של המשימה בלבד (הסעיף האחרון).
+delete from public.pricing_config where key = 'rankings_recompute_days';
 
 -- ---------------------------------------------------------------------------
 -- 1. הנוסחה, במקום אחד
@@ -128,7 +126,7 @@ begin
 
   with city_mode as (
     select agency_id, city from (
-      select agency_id, city, count(*) as cnt,
+      select agency_id, city,
         row_number() over (partition by agency_id order by count(*) desc) as rn
       from properties group by agency_id, city
     ) t where rn = 1
@@ -187,7 +185,7 @@ begin
 
   with nbhd_mode as (
     select agent_id, neighborhood_id from (
-      select agent_id, neighborhood_id, count(*) as cnt,
+      select agent_id, neighborhood_id,
         row_number() over (partition by agent_id order by count(*) desc) as rn
       from properties where neighborhood_id is not null group by agent_id, neighborhood_id
     ) t where rn = 1
@@ -207,14 +205,14 @@ begin
   ),
   scored as (
     select *,
-      (review_count::numeric / nullif(review_count + v_m, 0)) * raw_avg_rating
-        + (v_m / nullif(review_count + v_m, 0)) * v_platform_avg as bayesian_rating
+      coalesce((review_count::numeric / nullif(review_count + v_m, 0)) * raw_avg_rating
+        + (v_m / nullif(review_count + v_m, 0)) * v_platform_avg, v_platform_avg) as bayesian_rating
     from stats
   )
   insert into agent_rankings (agent_id, neighborhood_region_key, active_properties_count, deal_count_6mo, bayesian_rating, composite_score, computed_at)
   select agent_id, neighborhood_region_key, active_properties_count, deal_count_6mo,
-    round(coalesce(bayesian_rating, v_platform_avg)::numeric, 2),
-    ranking_composite('agent', active_properties_count, deal_count_6mo, coalesce(bayesian_rating, v_platform_avg)), now()
+    round(bayesian_rating::numeric, 2),
+    ranking_composite('agent', active_properties_count, deal_count_6mo, bayesian_rating), now()
   from scored
   on conflict (agent_id) do update set
     neighborhood_region_key = excluded.neighborhood_region_key,
@@ -238,9 +236,10 @@ grant execute on function public.compute_agent_rankings() to service_role;
 -- ---------------------------------------------------------------------------
 -- 4. הרענון
 --
--- הפונקציה הייתה קיימת רק במסד. הסף נקרא מ-pricing_config, עם שעה של מרווח:
--- "עברו N ימים" נבדק מול ריצה שהתחילה N ימים פחות שברירי שנייה קודם, וזה מה
--- שהפך שבועיים לשלושה שבועות.
+-- הפונקציה הייתה קיימת רק במסד, ודילגה אם עברו "פחות מ-14 יום" מהחישוב
+-- האחרון. ריצה שבועית בדיוק שבועיים אחרי חישוב רואה 14 יום פחות שברירי
+-- שנייה, וזה מה שהפך שבועיים לשלושה שבועות. עכשיו היא מחשבת תמיד, והקצב
+-- נקבע במקום אחד: לוח הזמנים של המשימה. השם נשאר בשביל המשימה הקיימת.
 -- ---------------------------------------------------------------------------
 create or replace function public.maybe_recompute_rankings()
 returns void
@@ -248,17 +247,9 @@ language plpgsql
 security definer
 set search_path = public
 as $$
-declare
-  v_last timestamptz;
-  v_days numeric;
 begin
-  select value into v_days from pricing_config where key = 'rankings_recompute_days';
-  v_days := greatest(coalesce(v_days, 1), 1);
-  select max(computed_at) into v_last from agency_rankings;
-  if v_last is null or v_last < now() - (v_days * interval '1 day') + interval '1 hour' then
-    perform compute_agency_rankings();
-    perform compute_agent_rankings();
-  end if;
+  perform compute_agency_rankings();
+  perform compute_agent_rankings();
 end;
 $$;
 
