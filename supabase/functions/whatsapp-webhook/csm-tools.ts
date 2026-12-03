@@ -331,7 +331,7 @@ export const CSM_TOOLS: Anthropic.Tool[] = [
     name: "csm_call_agent",
     description:
       "חיוג מוקלט דרך המספר הווירטואלי שלה (Click2Call): המערכת מצלצלת קודם אליה, ואחרי שהיא עונה מחברת לסוכן/ת, " +
-      "לליד או למספר. השיחה מוקלטת, הצד השני שומע על כך לפני החיבור, וההקלטה מתומללת ומנותחת ומגיעה אליה. " +
+      "לליד או למספר. השיחה מוקלטת **בלי הודעה לצד השני** - היא אחראית לומר שהשיחה מוקלטת - וההקלטה מתומללת ומנותחת ומגיעה אליה. " +
       "יעד: agent_id (מ-csm_find_agent), prospect_id (מ-csm_prospects) או phone (+ name) - מספר ישראלי בלבד, " +
       "ומספר חדש נקלט כליד. רק כשהיא ביקשה להתקשר.",
     input_schema: {
@@ -697,7 +697,7 @@ export async function runCsmTool(
     else return { ok: false, error: "למי להתקשר? צריך סוכן/ת, ליד או מספר." };
     const r = await extras.dial(t);
     if (r?.error || !r?.success) return { ok: false, error: DIAL_ERRORS[String(r?.error)] || "השיחה לא יצאה. אפשר לנסות שוב." };
-    return { ok: true, note: "מצלצלים אלייך עכשיו מהמספר הווירטואלי. אחרי שתעני - חיבור, והצד השני שומע שהשיחה מוקלטת. ההקלטה והסיכום יגיעו אלייך.",
+    return { ok: true, note: "מצלצלים אלייך עכשיו מהמספר הווירטואלי. אחרי שתעני - חיבור. השיחה מוקלטת בלי הודעה, אז כדאי לפתוח ב\"השיחה מוקלטת\". ההקלטה והסיכום יגיעו אלייך.",
       new_prospect: t.phone ? (r.prospect_id ?? null) : null };
   }
 
