@@ -65,7 +65,8 @@ const X=f=>f*W;
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const eo=x=>1-Math.pow(1-clamp(x),3), eio=x=>{x=clamp(x);return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2};
 const back=x=>{x=clamp(x);const c=1.7;return 1+(c+1)*Math.pow(x-1,3)+c*Math.pow(x-1,2)};
-function el(html,cls,css){const d=document.createElement('div');d.className='abs '+(cls||'');d.innerHTML=html;Object.assign(d.style,css||{});stage.appendChild(d);return d}
+let PARENT=stage;
+function el(html,cls,css){const d=document.createElement('div');d.className='abs '+(cls||'');d.innerHTML=html;Object.assign(d.style,css||{});PARENT.appendChild(d);return d}
 const items=[]; // {d, fn(t)}
 function add(d,fn){items.push({d,fn});return d}
 // standard pop: in at t0, out at t1
@@ -92,6 +93,11 @@ const ICON={
   add(d,t=>{const o=t<0.2||t>3.3?0:Math.min(eo((t-0.2)/.4),1-clamp((t-3.0)/.3));d.style.opacity=o;d.style.transform='none';
     d.querySelector('.dot').style.opacity=(Math.floor(t*2)%2)?.25:1;});}
 
+// 9:16: Reels/Stories hide the bottom ~30% (account name, ad text) - content lives above the subtitles
+{ const c=document.createElement('div'); c.style.cssText=`position:absolute;left:0;top:0;width:${W}px;height:${H}px`;
+  if(MODE==='916'){const k=0.825; c.style.transformOrigin='50% 0'; c.style.transform=`translateY(${0.14*H-0.2*H*k}px) scale(${k})`;}
+  stage.appendChild(c); PARENT=c; }
+
 // ---------- 1: big shout ----------
 { const d=el('אז איך זה<br>לא קרה קודם?!','big',{top:Y(0.50)+'px'});
   add(d,t=>{ if(t<3.42||t>4.95){d.style.opacity=0;return}
@@ -112,10 +118,10 @@ const over=[
  [9.62,`<div class="ic">${ICON.wa}</div><div><b>וואטסאפ</b>אפשר לראות מחר?</div>`,'wa',{right:X(0.02)},0.37,3],
  [9.95,`<div class="ic">${ICON.wa}</div><div><b>וואטסאפ · 23 הודעות</b>הנכס עוד רלוונטי?</div>`,'wa',{left:X(0.10)},0.57,2],
  [10.25,`<div class="ic">${ICON.wa}</div><div><b>וואטסאפ</b>שלחת לי את הכתובת?</div>`,'wa',{right:X(0.06)},0.52,-3],
- [10.55,`<div class="ic">${ICON.wa}</div><div><b>וואטסאפ · 41 הודעות</b>מישהו חזר אליי?</div>`,'wa',{left:X(0.02)},0.75,-4],
+ [10.55,`<div class="ic">${ICON.wa}</div><div><b>וואטסאפ · 41 הודעות</b>מישהו חזר אליי?</div>`,'wa',{left:X(0.02)},0.73,-4],
  [11.05,`<b>קבוצת נדל"ן בעיר</b>מחפשים דירה דחוף, מישהו?`,'fb',{right:X(0.03)},0.27,2],
  [11.35,`<b>קבוצת דירות למכירה</b>פורסם לפני 3 דק׳ · 58 תגובות`,'fb',{left:X(0.05)},0.47,-2],
- [11.65,`<b>קבוצת השכונה</b>יש למישהו 4 חד׳ בלי תיווך?`,'fb',{right:X(0.08)},0.79,3],
+ [11.65,`<b>קבוצת השכונה</b>יש למישהו 4 חד׳ בלי תיווך?`,'fb',{right:X(0.08)},0.76,3],
 ];
 over.forEach(([t0,html,cls,pos,yf,rot],i)=>{const d=el(html,cls,Object.assign({top:Y(yf)+'px'},Object.fromEntries(Object.entries(pos).map(([k,v])=>[k,v+'px']))));
   pop(d,t0,OUT+i*0.012,{dy:60,rot,scale:.6,dur:.3,outDur:.22,outMode:'suck'});});
@@ -137,11 +143,11 @@ const hubY=0.60, hubX=0.5;
      l.setAttribute('stroke-dashoffset',-t*40);});});
 }
 { const chat=el(`<div class="chat"><div class="hd"><img src="logo.png"><div>גבריאלה<small>עוזרת AI · מחוברת</small></div></div>
-   <div class="bd"><div class="bub me" id="b1">מה חדש היום?</div><div class="bub her" id="b2">3 לידים חדשים, 2 התאמות ללקוחות ופגישה ב-17:00 ✓</div></div></div>`,'',{left:(X(0.5)-340)+'px',top:Y(0.50)+'px'});
+   <div class="bd"><div class="bub me" id="b1">מה חדש היום?</div><div class="bub her" id="b2">3 לידים חדשים, 2 התאמות ללקוחות ופגישה ב-17:00 ✓</div></div></div>`,'',{left:(X(0.5)-340)+'px',top:Y(MODE==='916'?0.57:0.50)+'px'});
   pop(chat,20.65,24.7,{dy:80,scale:.85,dur:.4});
   const b1=chat.querySelector('#b1'),b2=chat.querySelector('#b2');
   add(b1,t=>{b1.style.opacity=eo((t-21.1)/.25)}); add(b2,t=>{b2.style.opacity=eo((t-22.0)/.3)});
-  const badge=el('זמינה 24/7','badge',{left:(X(0.5)-130)+'px',width:'260px',textAlign:'center',top:(Y(0.44))+'px'});
+  const badge=el('זמינה 24/7','badge',{left:(X(0.5)-130)+'px',width:'260px',textAlign:'center',top:(Y(MODE==='916'?0.76:0.44))+'px'});
   pop(badge,23.35,24.7,{dy:-30,scale:.4,dur:.35});
 }
 
@@ -152,7 +158,7 @@ const hubY=0.60, hubX=0.5;
   const c2=el(`${ICON.group}בקבוצות המקומיות`,'chip',{left:X(0.04)+'px',top:Y(MODE==='45'?0.665:0.74)+'px'});
   pop(c1,30.0,32.85,{dx:-120,dy:-80,scale:.5,dur:.4}); pop(c2,31.3,32.85,{dx:120,dy:-80,scale:.5,dur:.4});
   const chat=el(`<div class="chat" style="width:640px"><div class="hd"><img src="logo.png"><div>גבריאלה<small>עוזרת AI · מחוברת</small></div></div>
-   <div class="bd"><div class="bub me" id="q1">יש משהו ב-4 חדרים באזור?</div><div class="bub her" id="q2">מצאתי לך 3 נכסים מתאימים. רוצה לתאם ביקור?</div></div></div>`,'',{left:(X(0.5)-320)+'px',top:Y(0.50)+'px'});
+   <div class="bd"><div class="bub me" id="q1">יש משהו ב-4 חדרים באזור?</div><div class="bub her" id="q2">מצאתי לך 3 נכסים מתאימים. רוצה לתאם ביקור?</div></div></div>`,'',{left:(X(0.5)-320)+'px',top:Y(MODE==='916'?0.57:0.50)+'px'});
   pop(chat,33.0,35.85,{dy:80,scale:.85,dur:.4});
   const q1=chat.querySelector('#q1'),q2=chat.querySelector('#q2');
   add(q1,t=>{q1.style.opacity=eo((t-33.3)/.25)}); add(q2,t=>{q2.style.opacity=eo((t-34.6)/.3)});
@@ -223,6 +229,7 @@ const hubY=0.60, hubX=0.5;
     const a=eo((t-51.6)/.4), s=.5+.5*back((t-51.6)/.45), up=eio((t-54.4)/.3);
     d.style.opacity=a*(1-clamp((t-54.6)/.12)); d.style.transform=`translateY(${(1-a)*50-up*60}px) scale(${s})`;});}
 
+PARENT=stage;
 // ---------- subtitles ----------
 const SUBS=[
  [0.12,1.57,'את מוכנה לשתף פעולה?'],[2.25,3.32,'אני בנויה לזה.'],
@@ -237,14 +244,14 @@ const SUBS=[
  [49.35,51.04,'אני בדיוק מחפש דירה...'],
  [51.55,52.85,'כנס לשוק הנדל״ן,'],[53.04,54.26,'ואני כבר אדאג לך.'],
 ];
-const subY = MODE==='45' ? H-150 : H*0.865;
+const subY = MODE==='45' ? H-150 : H*0.665;
 const SUBEL=SUBS.map(([a,b,txt])=>{const d=el(txt,'sub',{top:subY+'px'});
   add(d,t=>{const on=t>=a-.05&&t<b+.12; d.style.opacity=on?1:0; d.style.transform='translateX(-50%)';});return d});
 
 // ---------- 8: end card (54.66 - end) ----------
 const E0=54.66;
 { const end=el(`
-   <div style="height:${MODE==='45'?120:430}px"></div>
+   <div style="height:${MODE==='45'?120:250}px"></div>
    <img id="elogo" src="logo.png" style="width:${MODE==='45'?220:270}px;filter:drop-shadow(0 18px 40px rgba(0,0,0,.6))">
    <div style="height:34px"></div>
    <h1 id="eh">שוק הנדל״ן. <em>מקום אחד.</em></h1>
@@ -256,7 +263,7 @@ const E0=54.66;
    <div class="free" id="efree">מתחילים בחינם</div>
    <div style="height:22px"></div>
    <div class="url" id="eurl">shuknadlan.co.il/agency-signup</div>
-   <div id="eslo" style="position:absolute;left:0;right:0;bottom:${MODE==='45'?80:210}px;text-align:center;font-size:44px;font-weight:700;color:#fff;letter-spacing:.5px;white-space:nowrap">מתחברים <span style="color:var(--gold);font-size:30px;vertical-align:middle;margin:0 10px">▪︎</span> משתפים <span style="color:var(--gold);font-size:30px;vertical-align:middle;margin:0 10px">▪︎</span> סוגרים עסקאות</div>`,'',{});
+   <div id="eslo" style="position:absolute;left:0;right:0;bottom:${MODE==='45'?80:600}px;text-align:center;font-size:44px;font-weight:700;color:#fff;letter-spacing:.5px;white-space:nowrap">מתחברים <span style="color:var(--gold);font-size:30px;vertical-align:middle;margin:0 10px">▪︎</span> משתפים <span style="color:var(--gold);font-size:30px;vertical-align:middle;margin:0 10px">▪︎</span> סוגרים עסקאות</div>`,'',{});
   end.id='end';
   const g=id=>end.querySelector('#'+id);
   add(end,t=>{ if(t<E0){end.style.opacity=0;return} end.style.opacity=clamp((t-E0)/.12); end.style.transform='none';
