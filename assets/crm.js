@@ -1882,6 +1882,11 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
   btn.disabled = true; btn.textContent = 'מקימים את המשרד…'; feedback.textContent = '';
   try{
     const { data: { session } } = await sb.auth.getSession();
+    // ‏visit-attr.js עוטף את fetch ומוסיף לגוף ייחוס, מזהי לחיצה ו-event_id. נטען רק כאן,
+    // עם תקרה של שנייה וחצי: מדידה לא מעכבת ולא שוברת פתיחת משרד.
+    if (window.crmNeed && !window.ShukVisitAttr){
+      await Promise.race([crmNeed('visitattr').catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
+    }
     const res = await fetch(SUPABASE_URL + '/functions/v1/create-own-agency', {
       method:'POST',
       headers: edgeHeaders(session),
@@ -1922,6 +1927,18 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
       btn.disabled = false; btn.textContent = 'יוצאים לדרך 🚀';
       return;
     }
+    // ‏sign_up: המשרד נפתח והשרת אישר. פעם אחת, ורק כאן - כל מסלולי השגיאה
+    // חזרו כבר למעלה. גם סוכן/ת שנותק/ה ופותח/ת משרד משלו/ה נספר/ת, וההבחנה
+    // ב-signup_path. בלי שם, טלפון או מייל; event_id הוא ה-UUID שיצא לשרת.
+    try {
+      const va = window.ShukVisitAttr;
+      window.dataLayer = window.dataLayer || [];
+      window.dataLayer.push({
+        event: 'sign_up', method: 'google_or_crm', role: 'manager', page_type: 'crm',
+        signup_path: data.adopted ? 'crm_adopted_agency' : 'crm_new_agency',
+        event_id: (va && va.eventId && va.eventId()) || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : undefined),
+      });
+    } catch (_) { /* מדידה לא שוברת פתיחת משרד */ }
     // המעבר הושלם — הדגל יורד, אחרת מסך פתיחת המשרד יישאר "במצב אימוץ"
     // אם נחזור אליו מסיבה כלשהי
     const wasAdopted = !!data.adopted;

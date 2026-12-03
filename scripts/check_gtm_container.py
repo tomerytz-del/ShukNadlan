@@ -92,6 +92,10 @@ BENIGN_TYPES = {
     # אין בו JS חופשי, אבל הוא איסוף פרסומי, ולכן הוא גם יכולת ב-CAPABILITIES ומחייב
     # הצהרה ב-privacy.html (9.11.2026, גרסה 17).
     "gclidw": "Conversion Linker של Google Ads",
+    # ‏תגית המרה של Google Ads (docs/gtm-ads-meta-import.json, 3.12.2026). אין בה JS חופשי;
+    # היא שולחת מזהה המרה, תווית ו-orderId (ה-event_id האקראי). מכוסה ב-CAPABILITIES
+    # תחת Google Ads. ‏Enhanced Conversions בתגית כזו נפסל בכלל 6א.
+    "awct": "תגית המרה של Google Ads",
 }
 
 # ‏תגיות Custom HTML שמישהו הסתכל עליהן. השם חייב להיות מדויק כפי שהוא
@@ -105,6 +109,11 @@ REVIEWED_HTML_TAGS: dict[str, str] = {
     # ‏Purchase ו-InitiateCheckout של קורס ההכנה (docs/gtm-course-purchase-import.json): אותו פיקסל, בלי פרטים אישיים.
     "meta pixel purchase": "פרסום ושיווק מחדש - privacy.html, 'פרסום ומיקוד מחדש'",
     "meta pixel initiatecheckout": "פרסום ושיווק מחדש - privacy.html, 'פרסום ומיקוד מחדש'",
+    # ‏Lead על generate_lead (חסום ב-is_duplicate) ו-CompleteRegistration על sign_up
+    # (docs/gtm-ads-meta-import.json): אותו פיקסל, content_name ו-eventID אקראי בלבד,
+    # בלי value ובלי פרטים אישיים.
+    "meta pixel lead": "פרסום ושיווק מחדש - privacy.html, 'פרסום ומיקוד מחדש'",
+    "meta pixel completeregistration": "פרסום ושיווק מחדש - privacy.html, 'פרסום ומיקוד מחדש'",
 }
 
 # ‏חתימות שמזהות מה תגית **עושה**, ולא איך היא נקראת. שם מתחלף, קריאה
@@ -163,8 +172,11 @@ def param(item: dict, key: str) -> str | None:
 
 
 def ce_event_name(trigger: dict) -> str | None:
-    """‏שם האירוע שטריגר CUSTOM_EVENT מאזין לו."""
+    """‏שם האירוע שטריגר CUSTOM_EVENT מאזין לו. טריגר שאינו השוואה מדויקת
+    (למשל הטריגר החוסם `BLOCK — is_duplicate`, שמאזין ל-`.*`) אינו אירוע."""
     for f in trigger.get("customEventFilter") or []:
+        if f.get("type") not in (None, "EQUALS"):
+            continue
         for p in f.get("parameter") or []:
             if p.get("key") == CE_EVENT_KEY:
                 return str(p.get("value") or "").strip()
@@ -222,9 +234,41 @@ WRAPPED = {
 }
 
 # אירועים שהקוד דוחף והתגית שלהם עדיין לא בייצוא שבריפו.
-# sign_up: תגיות ההמרה של Meta Lead / Ads מוגדרות ב-GTM (גרסה 23) ולא בקובץ.
+# sign_up: הטריגר, תגית ה-GA4, ‏CompleteRegistration של Meta ותגית ההמרה של Ads יושבים
+# ב-docs/gtm-ads-meta-import.json וממתינים לייבוא ולפרסום (גם המשתנה DLV - event_id,
+# שהוא פרמטר ולא אירוע ולכן אינו ברשימה הזו).
 # ברגע שהטריגר נכנס לייצוא, מוחקים את השם מכאן כדי שהבדיקה תחזור לשמור עליו.
 PENDING_GTM_EVENTS = {"sign_up"}
+
+# ‏סימון מקום בקובץ ייבוא, למשל <<GOOGLE_ADS_CONVERSION_ID>>. תגית מושהית רשאית לשאת
+# אותו; תגית פעילה שנושאת אותו שולחת המרה למזהה שאינו קיים, בלי שגיאה בשום מקום.
+PLACEHOLDER = "<<"
+
+
+def placeholder_problems(tags: list[dict]) -> list[str]:
+    out = []
+    for tag in tags:
+        if tag.get("paused") in (True, "true"):
+            continue
+        if PLACEHOLDER in json.dumps(tag, ensure_ascii=False):
+            out.append(
+                "בתגית הפעילה \"%s\" נשאר סימון מקום (`<<...>>`) שלא מולא.\n"
+                "        ממלאים את הערך האמיתי ב-GTM, או משאירים את התגית מושהית."
+                % tag.get("name", "?")
+            )
+    return out
+
+
+def enhanced_conversion_problems(tags: list[dict]) -> list[str]:
+    """‏6א. ‏Enhanced Conversions בתגית המרה של Ads הוא UPD בשם אחר."""
+    out = []
+    for tag in tags:
+        if tag.get("type") == "awct" and str(param(tag, "enableEnhancedConversion")).lower() == "true":
+            out.append(
+                "בתגית \"%s\" דולק Enhanced Conversions - שליחת פרטים מגובבים לגוגל.\n"
+                "        ההחלטה שזה כבוי: docs/analytics-user-data.md." % tag.get("name", "?")
+            )
+    return out
 
 
 def site_events() -> dict[str, set[str]]:
@@ -433,6 +477,11 @@ def check(path: Path) -> tuple[list[str], list[str]]:
             )
         else:
             info.append("%s: %s" % (cap["name"], "מוצהר ונמצא" if present else "אינו במכולה ואינו מוצהר"))
+
+    problems.extend(enhanced_conversion_problems(tags))
+
+    # ‏8ב. אין סימון מקום בתגית פעילה
+    problems.extend(placeholder_problems(tags))
 
     # ‏8. ‏Custom HTML מוכר בשמו
     for tag in tags:

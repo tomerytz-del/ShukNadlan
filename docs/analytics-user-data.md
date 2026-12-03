@@ -180,6 +180,16 @@
 > פוסט של נכס לעמוד שלנו דרך Graph API. אין ביניהם קשר, ולפרסום הפוסט
 > אין שום נתון של גולשים.
 
+### אירועי המרה בפיקסל, בלי Advanced Matching (3.12.2026)
+
+‏`docs/gtm-ads-meta-import.json` מוסיף לפיקסל שני אירועים: ‏`Lead` על `generate_lead`
+ו-`CompleteRegistration` על `sign_up`. שניהם נושאים `content_name` ו-`eventID` בלבד.
+ה-`eventID` הוא UUID אקראי של האירוע, לא מזהה של אדם. אין `value`, אין אימייל, אין טלפון,
+ו-`Advanced Matching` נשאר כבוי. אין העברה שרתית (CAPI): לא פונקציה, לא טוקן.
+
+‏`privacy.html` צריך לומר שהפיקסל מדווח גם על פנייה ועל הרשמת משרד. העדכון שלו נעשה
+בנפרד ובאישור, לא ב-PR של הקוד.
+
 ## ‏Conversion Linker של Google Ads (9.11.2026)
 
 | תגית | סוג | מה נאסף | איפה מוצהר |
@@ -198,6 +208,22 @@
 UPD:** התגית אינה מקבלת שם, טלפון או מייל, ו-`check_gtm_container.py` ממשיך לחסום כל חתימה של
 `enhanced_conversions` / `user_data`. הבדיקה מזהה גם `awct` (תגית המרה של Ads) כאותה יכולת, כך שתגית
 המרה עתידית אינה עוברת בלי ההצהרה.
+
+### תגיות המרה של Google Ads, ומזהי הלחיצה במסד (3.12.2026)
+
+| מה | מצב | הערה |
+| --- | --- | --- |
+| `Ads — conversion sign_up` (‏`awct`) | נכנסת מושהית; תומר ממלא ID ו-Label ומפעיל | ‏`orderId` הוא ה-`event_id`. לא לייבא את `sign_up` מ-GA4 כהמרה ראשית |
+| `Ads — conversion generate_lead` (‏`awct`) | **נשארת מושהית** | המרת הליד ב-Ads היא ייבוא מ-GA4. מפעילים רק אם עוברים לתגית מקומית, ואז המרת GA4 יורדת למשנית |
+
+**‏Enhanced Conversions נשאר כבוי**, מאותה החלטה שבראש המסמך: זה UPD בשם אחר.
+‏`check_gtm_container.py` פוסל `enableEnhancedConversion=true` בתגית `awct`, ופוסל תגית
+פעילה שנשאר בה סימון מקום (`<<...>>`).
+
+מזהי הלחיצה (‏`gclid`, ‏`gbraid`, ‏`wbraid`, ‏`fbclid`) ועוגיות `_fbp` / `_fbc` נשמרים
+ב-`localStorage` ובטבלה `ad_click_ids` ל-90 יום, לצורך מדידת פרסום בלבד
+(‏`docs/click-tracking.md`). הם אינם פרטים שהמשתמש/ת סיפק/ה ואינם מגובבים, אבל הם איסוף
+פרסומי, ולכן `privacy.html` צריך להצהיר עליהם.
 
 ### קהלים לפרסום (‏GA4 ← Google Ads)
 

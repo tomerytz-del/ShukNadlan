@@ -483,6 +483,8 @@
         });
       })
       .then(function (data) {
+        // רק אחרי שהשרת אישר. חיפוש שכבר שמור נדחף עם is_duplicate, ואינו נספר כליד חדש.
+        try { if (window.shukTrack) window.shukTrack('generate_lead', { form_id: 'buyer_banner', is_duplicate: !!data.duplicate }); } catch (e) { /* מדידה לא שוברת טופס */ }
         // ‏duplicate=true פירושו שהחיפוש הזה כבר שמור. מבחינת המחפש/ת זו הצלחה.
         $('buyDoneText').textContent = data.duplicate
           ? 'החיפוש הזה כבר שמור אצלנו - נעדכן אתכם ברגע שיעלה נכס מתאים.'

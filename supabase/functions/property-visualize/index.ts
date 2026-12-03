@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { writeVisitInsert } from "../_shared/visit-attr.ts";
+import { writeVisitInsert, writeClickIds } from "../_shared/visit-attr.ts";
 import { logAiUsage } from "../_shared/ai-usage.ts";
 import { clientIp, hashIp, SHARED_IP_HASH } from "../_shared/fair-contact.ts";
 import {
@@ -440,6 +440,7 @@ Deno.serve(async (req: Request) => {
     );
     if (leadErr) return json({ error: "db_error", detail: leadErr.message }, 500);
     leadId = lead.id;
+    await writeClickIds(supabase, "lead", lead.id, body);
   }
 
   if (todo.length === 0) {
