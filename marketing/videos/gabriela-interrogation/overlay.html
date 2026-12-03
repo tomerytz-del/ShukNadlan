@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<style>
+@font-face{font-family:Plex;src:url(IBMPlexSansHebrew-Regular.ttf);font-weight:400}
+@font-face{font-family:Plex;src:url(IBMPlexSansHebrew-Medium.ttf);font-weight:500}
+@font-face{font-family:Plex;src:url(IBMPlexSansHebrew-SemiBold.ttf);font-weight:600}
+@font-face{font-family:Plex;src:url(IBMPlexSansHebrew-Bold.ttf);font-weight:700}
+:root{--navy:#0e2a6b;--navy2:#08194a;--gold:#d6aa4e;--gold2:#f2d28a;--wa:#25d366;--ink:#111827}
+html,body{margin:0;padding:0;background:transparent;overflow:hidden}
+body{font-family:Plex,sans-serif;direction:rtl;color:#fff}
+#stage{position:relative;overflow:hidden}
+.abs{position:absolute;will-change:transform,opacity;opacity:0}
+.sub{left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap;font-weight:700;font-size:50px;line-height:1.25;
+  padding:10px 26px 12px;border-radius:14px;background:rgba(6,10,20,.62);text-shadow:0 2px 6px rgba(0,0,0,.5)}
+.card{background:#fff;color:var(--ink);border-radius:20px;box-shadow:0 14px 40px rgba(0,0,0,.45);padding:18px 22px;font-size:30px;font-weight:600;white-space:nowrap}
+.note{background:#fff3b0;color:#3b3000;border-radius:6px;box-shadow:0 10px 26px rgba(0,0,0,.45);padding:18px 22px;font-size:30px;font-weight:600;white-space:nowrap}
+.wa{background:#fff;color:var(--ink);border-radius:18px;box-shadow:0 10px 30px rgba(0,0,0,.5);padding:14px 18px;display:flex;gap:14px;align-items:center;font-size:27px;white-space:nowrap}
+.wa .ic{width:52px;height:52px;border-radius:50%;background:var(--wa);display:flex;align-items:center;justify-content:center;flex:none}
+.wa b{display:block;font-size:25px;color:#555;font-weight:600}
+.fb{background:#fff;color:var(--ink);border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.5);padding:14px 18px;font-size:27px;white-space:nowrap;border-top:8px solid #1877f2}
+.fb b{display:block;font-size:24px;color:#1877f2;font-weight:700}
+.big{left:0;right:0;text-align:center;font-weight:700;font-size:104px;line-height:1.05;color:#fff;text-shadow:0 6px 30px rgba(0,0,0,.8),0 0 4px rgba(0,0,0,.9)}
+.tag{font-size:28px;font-weight:600;letter-spacing:1px;background:rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.35);padding:8px 18px;border-radius:8px;display:flex;align-items:center;gap:12px}
+.dot{width:16px;height:16px;border-radius:50%;background:#e23b3b;box-shadow:0 0 12px #e23b3b}
+.node{width:170px;text-align:center;font-weight:700;font-size:30px}
+.node .circ{width:118px;height:118px;margin:0 auto 10px;border-radius:50%;background:linear-gradient(160deg,#1a3c8f,var(--navy2));border:4px solid var(--gold);display:flex;align-items:center;justify-content:center;box-shadow:0 10px 30px rgba(0,0,0,.55)}
+.node span{background:rgba(6,10,20,.7);padding:4px 14px;border-radius:10px}
+.chat{width:680px;border-radius:26px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.6);background:#ece5dd}
+.chat .hd{background:#075e54;color:#fff;display:flex;align-items:center;gap:16px;padding:16px 22px;font-size:30px;font-weight:700}
+.chat .hd img{width:58px;height:58px;border-radius:50%;background:#fff;object-fit:contain;padding:4px;box-sizing:border-box}
+.chat .hd small{display:block;font-size:22px;font-weight:400;opacity:.85}
+.chat .bd{padding:20px;display:flex;flex-direction:column;gap:14px;min-height:150px}
+.bub{max-width:80%;padding:14px 20px;border-radius:18px;font-size:29px;color:var(--ink);box-shadow:0 2px 3px rgba(0,0,0,.15);opacity:0}
+.bub.me{align-self:flex-start;background:#dcf8c6}
+.bub.her{align-self:flex-end;background:#fff}
+.badge{font-weight:700;font-size:44px;color:var(--navy2);background:linear-gradient(180deg,var(--gold2),var(--gold));border-radius:20px;padding:8px 26px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.chip{font-weight:700;font-size:32px;background:var(--navy);border:3px solid var(--gold);border-radius:18px;padding:14px 24px;box-shadow:0 10px 28px rgba(0,0,0,.5);white-space:nowrap;display:flex;align-items:center;gap:12px}
+.prop{width:330px;background:#fff;color:var(--ink);border-radius:22px;overflow:hidden;box-shadow:0 18px 44px rgba(0,0,0,.55)}
+.prop .im{height:200px;background:linear-gradient(160deg,#6fa8dc,#2b5797 60%,#1d3c6e);position:relative}
+.prop .im svg{position:absolute;left:50%;top:50%;transform:translate(-50%,-45%)}
+.prop .tx{padding:14px 18px;font-size:27px;font-weight:700}
+.prop .tx small{display:block;font-weight:500;color:#555;font-size:23px}
+.stamp{position:absolute;top:26px;font-size:40px;font-weight:700;padding:4px 18px;border-radius:12px;border:5px solid;transform:rotate(-14deg);opacity:0}
+#end{left:0;top:0;right:0;bottom:0;background:radial-gradient(ellipse at 50% 35%,#12306f 0%,#071233 55%,#030814 100%);display:flex;flex-direction:column;align-items:center}
+#end .cta{font-size:56px;font-weight:700;color:var(--navy2);background:linear-gradient(180deg,var(--gold2),var(--gold));padding:22px 80px;border-radius:999px;box-shadow:0 14px 40px rgba(214,170,78,.45)}
+#end .url{direction:ltr;font-size:36px;font-weight:500;color:#cfd8ee;letter-spacing:.5px}
+#end .feat{display:flex;gap:22px;font-size:36px;font-weight:600;color:#e8ecf7}
+#end .feat i{font-style:normal;color:var(--gold)}
+#end .free{font-size:40px;font-weight:700;color:var(--gold2)}
+#end h1{margin:0;font-size:74px;white-space:nowrap;font-weight:700;letter-spacing:-1px}
+#end h1 em{font-style:normal;color:var(--gold2)}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+const P=new URLSearchParams(location.search);
+const W=+P.get('w')||1080, H=+P.get('h')||1920, MODE=P.get('mode')||'916';
+const stage=document.getElementById('stage');stage.style.width=W+'px';stage.style.height=H+'px';
+// map a y-fraction of the original 9:16 frame to this canvas (4:5 shows orig y 0.117..0.82)
+const Y=f=>MODE==='45'?((f-0.117)/0.703)*H:f*H;
+const X=f=>f*W;
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const eo=x=>1-Math.pow(1-clamp(x),3), eio=x=>{x=clamp(x);return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2};
+const back=x=>{x=clamp(x);const c=1.7;return 1+(c+1)*Math.pow(x-1,3)+c*Math.pow(x-1,2)};
+function el(html,cls,css){const d=document.createElement('div');d.className='abs '+(cls||'');d.innerHTML=html;Object.assign(d.style,css||{});stage.appendChild(d);return d}
+const items=[]; // {d, fn(t)}
+function add(d,fn){items.push({d,fn});return d}
+// standard pop: in at t0, out at t1
+function pop(d,t0,t1,{dx=0,dy=40,rot=0,scale=.85,dur=.35,outDur=.25,outMode='fade'}={}){
+  add(d,t=>{ if(t<t0||t>t1+outDur){d.style.opacity=0;return}
+    const a=eo((t-t0)/dur), b=t>t1?clamp((t-t1)/outDur):0;
+    let s=scale+(1-scale)*back((t-t0)/dur), o=a*(1-b), ox=dx*(1-a), oy=dy*(1-a);
+    if(outMode==='suck'){s*=1-b*.9; }
+    d.style.opacity=o; d.style.transform=`translate(${ox}px,${oy}px) rotate(${rot}deg) scale(${s})`;});
+}
+const ICON={
+ wa:'<svg width="30" height="30" viewBox="0 0 24 24"><path fill="#fff" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.8-1.4a.5.5 0 0 0 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4c1.7.7 2.4.8 3.2.7a2.7 2.7 0 0 0 1.8-1.3 2.2 2.2 0 0 0 .2-1.3c-.1-.1-.3-.2-.5-.3z"/></svg>',
+ house:(c='#fff',s=90)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24"><path fill="${c}" d="M12 3 2 11h3v9h5v-6h4v6h5v-9h3z"/></svg>`,
+ mgmt:'<svg width="60" height="60" viewBox="0 0 24 24"><path fill="#fff" d="M3 3h8v8H3zm10 0h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z"/></svg>',
+ mkt:'<svg width="62" height="62" viewBox="0 0 24 24"><path fill="#fff" d="M3 10v4h3l5 4V6L6 10zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>',
+ collab:'<svg width="62" height="62" viewBox="0 0 24 24"><path fill="#fff" d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm-8 0a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0h-1a4.2 4.2 0 0 1 2 3.5V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z"/></svg>',
+ deal:'<svg width="60" height="60" viewBox="0 0 24 24"><path fill="#fff" d="M7 14a2 2 0 1 1 2-2 2 2 0 0 1-2 2zm5.6-4A6 6 0 1 0 12.6 14H17v4h4v-4h1v-4z"/></svg>',
+ globe:'<svg width="40" height="40" viewBox="0 0 24 24"><path fill="#f2d28a" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm6.9 6h-3a15.7 15.7 0 0 0-1.4-3.6A8 8 0 0 1 18.9 8zM12 4a14 14 0 0 1 1.9 4h-3.8A14 14 0 0 1 12 4zM4.3 14a8 8 0 0 1 0-4h3.4a16.5 16.5 0 0 0 0 4zm.8 2h3a15.7 15.7 0 0 0 1.4 3.6A8 8 0 0 1 5.1 16zm3-8h-3a8 8 0 0 1 4.4-3.6A15.7 15.7 0 0 0 8.1 8zM12 20a14 14 0 0 1-1.9-4h3.8A14 14 0 0 1 12 20zm2.3-6H9.7a14.7 14.7 0 0 1 0-4h4.6a14.7 14.7 0 0 1 0 4zm.3 5.6a15.7 15.7 0 0 0 1.4-3.6h3a8 8 0 0 1-4.4 3.6zm1.7-5.6a16.5 16.5 0 0 0 0-4h3.4a8 8 0 0 1 0 4z"/></svg>',
+ group:'<svg width="40" height="40" viewBox="0 0 24 24"><path fill="#f2d28a" d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4zm-7-3a2.5 2.5 0 1 0-2.5-2.5A2.5 2.5 0 0 0 5 11zm14 0a2.5 2.5 0 1 0-2.5-2.5A2.5 2.5 0 0 0 19 11z"/></svg>',
+};
+
+// ---------- 0: case tag ----------
+{ const d=el(`<div class="tag"><span class="dot"></span>חדר חקירות · 02:14</div>`,'',{top:Y(MODE==='45'?0.135:0.04)+'px',right:'40px'});
+  add(d,t=>{const o=t<0.2||t>3.3?0:Math.min(eo((t-0.2)/.4),1-clamp((t-3.0)/.3));d.style.opacity=o;d.style.transform='none';
+    d.querySelector('.dot').style.opacity=(Math.floor(t*2)%2)?.25:1;});}
+
+// ---------- 1: big shout ----------
+{ const d=el('אז איך זה<br>לא קרה קודם?!','big',{top:Y(0.50)+'px'});
+  add(d,t=>{ if(t<3.42||t>4.95){d.style.opacity=0;return}
+    const a=clamp((t-3.42)/.14), b=clamp((t-4.7)/.25); const s=1.6-.6*eo((t-3.42)/.16)+0.04*Math.sin((t-3.42)*30)*Math.max(0,1-(t-3.42)/.4);
+    d.style.opacity=a*(1-b); d.style.transform=`scale(${s})`;});}
+
+// ---------- 2: overload (5.0 - 12.5) ----------
+const OUT=12.45;
+const over=[
+ // [t0, html, cls, xFrac(right edge or left), yFrac, rot]
+ [5.95,`<span style="display:flex;align-items:center;gap:12px">${ICON.house('#7a5b00',38)}דירת 4 חד' - בטיפול</span>`,'note',{right:X(0.04)},0.46,-6],
+ [6.35,`<span style="display:flex;align-items:center;gap:12px">${ICON.house('#7a5b00',38)}דופלקס - לחזור לבעלים</span>`,'note',{left:X(0.04)},0.53,5],
+ [6.75,`<span style="display:flex;align-items:center;gap:12px">${ICON.house('#7a5b00',38)}מגרש - חסרות תמונות</span>`,'note',{right:X(0.10)},0.62,3],
+ [7.55,'לקוח: מחפש 3 חד׳ עם מעלית','card',{left:X(0.03)},0.43,-3],
+ [7.95,'לקוחה: מרפסת, קומה גבוהה','card',{right:X(0.03)},0.70,4],
+ [8.35,'לקוח: רק עם חניה','card',{left:X(0.08)},0.66,-5],
+ [9.30,`<div class="ic">${ICON.wa}</div><div><b>וואטסאפ · 14 הודעות חדשות</b>יש עדכון על הדירה?</div>`,'wa',{left:X(0.03)},0.30,-2],
+ [9.62,`<div class="ic">${ICON.wa}</div><div><b>וואטסאפ</b>אפשר לראות מחר?</div>`,'wa',{right:X(0.02)},0.37,3],
+ [9.95,`<div class="ic">${ICON.wa}</div><div><b>וואטסאפ · 23 הודעות</b>הנכס עוד רלוונטי?</div>`,'wa',{left:X(0.10)},0.57,2],
+ [10.25,`<div class="ic">${ICON.wa}</div><div><b>וואטסאפ</b>שלחת לי את הכתובת?</div>`,'wa',{right:X(0.06)},0.52,-3],
+ [10.55,`<div class="ic">${ICON.wa}</div><div><b>וואטסאפ · 41 הודעות</b>מישהו חזר אליי?</div>`,'wa',{left:X(0.02)},0.75,-4],
+ [11.05,`<b>קבוצת נדל"ן בעיר</b>מחפשים דירה דחוף, מישהו?`,'fb',{right:X(0.03)},0.27,2],
+ [11.35,`<b>קבוצת דירות למכירה</b>פורסם לפני 3 דק׳ · 58 תגובות`,'fb',{left:X(0.05)},0.47,-2],
+ [11.65,`<b>קבוצת השכונה</b>יש למישהו 4 חד׳ בלי תיווך?`,'fb',{right:X(0.08)},0.79,3],
+];
+over.forEach(([t0,html,cls,pos,yf,rot],i)=>{const d=el(html,cls,Object.assign({top:Y(yf)+'px'},Object.fromEntries(Object.entries(pos).map(([k,v])=>[k,v+'px']))));
+  pop(d,t0,OUT+i*0.012,{dy:60,rot,scale:.6,dur:.3,outDur:.22,outMode:'suck'});});
+
+// ---------- 3: system hub (15.8 - 20.5) then WhatsApp (20.6 - 24.8) ----------
+const hubY=0.60, hubX=0.5;
+{ // connecting lines svg
+  const sv=document.createElementNS('http://www.w3.org/2000/svg','svg');sv.setAttribute('width',W);sv.setAttribute('height',H);
+  sv.style.cssText='position:absolute;left:0;top:0;pointer-events:none';stage.appendChild(sv);
+  const nodes=[[17.70,'ניהול','mgmt',0.18,0.47],[18.30,'שיווק','mkt',0.82,0.47],[18.85,'שיתופי פעולה','collab',0.16,0.74],[19.55,'עסקאות','deal',0.84,0.74]];
+  const lines=nodes.map(n=>{const l=document.createElementNS('http://www.w3.org/2000/svg','line');l.setAttribute('stroke','#d6aa4e');l.setAttribute('stroke-width','5');l.setAttribute('stroke-dasharray','12 10');sv.appendChild(l);return l});
+  const logo=el(`<img src="logo.png" style="width:170px;filter:drop-shadow(0 12px 30px rgba(0,0,0,.6))">`,'',{left:(X(hubX)-85)+'px',top:(Y(hubY)-108)+'px'});
+  const lab=el('<span style="font-weight:700;font-size:34px;background:rgba(6,10,20,.7);padding:6px 18px;border-radius:12px">מערכת אחת</span>','',{left:(X(hubX)-110)+'px',width:'220px',textAlign:'center',top:(Y(hubY)+80)+'px'});
+  pop(logo,15.85,20.45,{dy:0,scale:.2,dur:.45});pop(lab,16.4,20.45,{dy:20,scale:.9});
+  const nd=nodes.map(([t0,txt,ic,xf,yf])=>{const d=el(`<div class="circ">${ICON[ic]}</div><span>${txt}</span>`,'node',{left:(X(xf)-85)+'px',top:(Y(yf)-60)+'px'});pop(d,t0,20.45,{dy:0,scale:.3,dur:.35});return d});
+  add(sv,t=>{sv.style.opacity=1;nodes.forEach(([t0,,,xf,yf],i)=>{const l=lines[i];const k=t>20.45?1-clamp((t-20.45)/.25):eo((t-t0-.15)/.4);
+     if(t<t0+.15){l.setAttribute('opacity',0);return} l.setAttribute('opacity',k);
+     const x1=X(xf),y1=Y(yf),x2=X(hubX),y2=Y(hubY); l.setAttribute('x1',x1);l.setAttribute('y1',y1);l.setAttribute('x2',x1+(x2-x1)*k);l.setAttribute('y2',y1+(y2-y1)*k);
+     l.setAttribute('stroke-dashoffset',-t*40);});});
+}
+{ const chat=el(`<div class="chat"><div class="hd"><img src="logo.png"><div>גבריאלה<small>עוזרת AI · מחוברת</small></div></div>
+   <div class="bd"><div class="bub me" id="b1">מה חדש היום?</div><div class="bub her" id="b2">3 לידים חדשים, 2 התאמות ללקוחות ופגישה ב-17:00 ✓</div></div></div>`,'',{left:(X(0.5)-340)+'px',top:Y(0.50)+'px'});
+  pop(chat,20.65,24.7,{dy:80,scale:.85,dur:.4});
+  const b1=chat.querySelector('#b1'),b2=chat.querySelector('#b2');
+  add(b1,t=>{b1.style.opacity=eo((t-21.1)/.25)}); add(b2,t=>{b2.style.opacity=eo((t-22.0)/.3)});
+  const badge=el('זמינה 24/7','badge',{left:(X(0.5)-130)+'px',width:'260px',textAlign:'center',top:(Y(0.44))+'px'});
+  pop(badge,23.35,24.7,{dy:-30,scale:.4,dur:.35});
+}
+
+// ---------- 5: one listing -> site + groups, then customer chat (29.3 - 35.9) ----------
+{ const prop=el(`<div class="prop"><div class="im">${ICON.house('rgba(255,255,255,.9)',110)}</div><div class="tx">דירת 4 חדרים<small>110 מ"ר · קומה 3 · מרפסת</small></div></div>`,'',{left:(X(0.5)-165)+'px',top:Y(0.46)+'px'});
+  pop(prop,29.35,32.85,{dy:60,scale:.7,dur:.4});
+  const c1=el(`${ICON.globe}באתר שוק הנדל״ן`,'chip',{right:X(0.04)+'px',top:Y(MODE==='45'?0.665:0.74)+'px'});
+  const c2=el(`${ICON.group}בקבוצות המקומיות`,'chip',{left:X(0.04)+'px',top:Y(MODE==='45'?0.665:0.74)+'px'});
+  pop(c1,30.0,32.85,{dx:-120,dy:-80,scale:.5,dur:.4}); pop(c2,31.3,32.85,{dx:120,dy:-80,scale:.5,dur:.4});
+  const chat=el(`<div class="chat" style="width:640px"><div class="hd"><img src="logo.png"><div>גבריאלה<small>עוזרת AI · מחוברת</small></div></div>
+   <div class="bd"><div class="bub me" id="q1">יש משהו ב-4 חדרים באזור?</div><div class="bub her" id="q2">מצאתי לך 3 נכסים מתאימים. רוצה לתאם ביקור?</div></div></div>`,'',{left:(X(0.5)-320)+'px',top:Y(0.50)+'px'});
+  pop(chat,33.0,35.85,{dy:80,scale:.85,dur:.4});
+  const q1=chat.querySelector('#q1'),q2=chat.querySelector('#q2');
+  add(q1,t=>{q1.style.opacity=eo((t-33.3)/.25)}); add(q2,t=>{q2.style.opacity=eo((t-34.6)/.3)});
+}
+
+// ---------- 6: swipe mode like the site (37.95 - 43.15) ----------
+{ const CW=700, CH=Y(0.73)-Y(0.2), CX=X(0.5)-CW/2, CY=Y(0.2), T0=37.95, T1=41.4;
+  const L=[ // [photo, deal, type, price, specs, swipeTime, dir]
+    ['ph/p4.jpg','להשכרה','דירה','₪5,200 <small>לחודש</small>',"5 חד' · קומה 6",40.6,'left'],
+    ['ph/p3.jpg','להשכרה','דירה','₪2,600 <small>לחודש</small>',"2 חד' · קומה 4",40.6,'left'],
+    ['ph/p1.jpg','להשכרה','דירת גן','₪2,500 <small>לחודש</small>',"2 חד' · גינה פרטית",39.6,'left'],
+    ['ph/p2.jpg','להשכרה','גג/פנטהאוז','₪6,000 <small>לחודש</small>',"5 חד' · 140 מ\"ר",38.55,'right'],
+  ];
+  L[0][5]=999; // last card stays
+  const bars=n=>Array.from({length:5},(_,i)=>`<i style="flex:1;height:6px;border-radius:3px;background:${i==0?'#fff':'rgba(255,255,255,.4)'}"></i>`).join('');
+  const cards=L.map(([ph,deal,type,price,spec,ts,dir],i)=>{
+    const d=el(`<div style="position:relative;width:${CW}px;height:${CH}px;border-radius:34px;overflow:hidden;background:#0b1d4d;box-shadow:0 30px 70px rgba(0,0,0,.6)">
+      <img src="${ph}" style="position:absolute;inset:0;width:100%;height:62%;object-fit:cover">
+      <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,20,60,.35) 0%,rgba(8,20,60,0) 18%,rgba(8,20,60,0) 40%,#0d2259 64%,#0b1d4d 100%)"></div>
+      <div style="position:absolute;top:22px;left:26px;right:26px;display:flex;gap:8px">${bars()}</div>
+      <div style="position:absolute;top:50px;right:26px;display:flex;gap:12px;font-size:28px;font-weight:700">
+        <span style="background:#0e2a6b;padding:6px 20px;border-radius:999px">${deal}</span>
+        <span style="background:#fff;color:#0e2a6b;padding:6px 20px;border-radius:999px">${type}</span>
+        <span style="background:rgba(6,10,20,.6);padding:6px 16px;border-radius:999px;direction:ltr">1/5</span></div>
+      <div style="position:absolute;right:36px;bottom:420px;font-size:76px;font-weight:700;line-height:1;text-shadow:0 4px 16px rgba(0,0,0,.5)">${price.replace('<small>','<small style="font-size:44px">')}</div>
+      <div style="position:absolute;right:36px;bottom:368px;font-size:32px;font-weight:600">📍 עפולה</div>
+      <div style="position:absolute;right:36px;bottom:318px;font-size:32px;font-weight:600;color:#e9c46a">${spec}</div>
+      <div style="position:absolute;left:30px;right:30px;bottom:205px;height:84px;border-radius:24px;background:#d6aa4e;color:#0e2a6b;font-size:34px;font-weight:700;display:flex;align-items:center;justify-content:center">לפרטים ויצירת קשר</div>
+      <div class="stk" style="position:absolute;top:150px;left:60px;font-size:72px;font-weight:700;background:#2b9a4a;border:6px solid #fff;border-radius:22px;padding:4px 36px 10px;transform:rotate(-10deg);opacity:0;box-shadow:0 10px 30px rgba(0,0,0,.4)">שמירה</div>
+      <div class="stn" style="position:absolute;top:150px;right:60px;font-size:72px;font-weight:700;background:#c0282d;border:6px solid #fff;border-radius:22px;padding:4px 36px 10px;transform:rotate(10deg);opacity:0;box-shadow:0 10px 30px rgba(0,0,0,.4)">דילוג</div>
+    </div>`,'',{left:CX+'px',top:CY+'px',transformOrigin:'50% 85%'});
+    return {d,ts,dir,i};});
+  // order: index 3 is on top
+  const swipes=[38.55,39.6,40.6];
+  cards.forEach(c=>{const {d,ts,dir,i}=c; const stk=d.querySelector(dir==='right'?'.stk':'.stn');
+    add(d,t=>{ if(t<T0||t>T1+.05){d.style.opacity=0;return}
+      const gone=swipes.filter(s=>t>=s+.42).length;      // cards already off
+      const pos=(3-i)-gone;                               // 0 = top
+      if(pos<0){d.style.opacity=0;return}
+      // depth stack: settle animation after previous card leaves
+      const lastGone=swipes.filter(s=>t>=s).pop();
+      let p=Math.min(pos,2); if(lastGone!==undefined&&t<lastGone+.42){const k=eo((t-lastGone)/.42); p=Math.min(pos+1,2)-(pos<2?k:0);} 
+      let s=1-p*0.045, y=p*26, x=0, r=0;
+      if(pos===0&&ts<999){ // drag then fly
+        const dg=clamp((t-(ts-.35))/.35), fl=clamp((t-ts)/.42), sg=dir==='right'?1:-1;
+        x=sg*(eio(dg)*90+eo(fl)*W); r=sg*(eio(dg)*6+eo(fl)*22); y+=fl*-40;
+        stk.style.opacity=clamp(dg*1.6);
+      }
+      const intro=eo((t-T0-(3-i)*.06)/.4), outro=1-clamp((t-41.1)/.25);
+      d.style.opacity=(pos>2?0:1)*intro*outro; d.style.zIndex=20+i;
+      d.style.transform=`translate(${x}px,${y+(1-intro)*120}px) rotate(${r}deg) scale(${s*(0.9+0.1*intro)})`;});});
+  // bottom action buttons (like the site)
+  const BY=CY+CH-118;
+  const btn=(html,cx,sz,bg,lab)=>el(`<div style="width:${sz}px;height:${sz}px;border-radius:50%;background:${bg};border:4px solid rgba(255,255,255,.85);display:flex;align-items:center;justify-content:center;box-shadow:0 10px 26px rgba(0,0,0,.5)">${html}</div>${lab?`<div style="text-align:center;font-size:28px;font-weight:700;margin-top:6px;text-shadow:0 2px 6px rgba(0,0,0,.7)">${lab}</div>`:''}`,'',{left:(cx-sz/2)+'px',top:(BY-sz/2)+'px',zIndex:40,width:sz+'px'});
+  const bx=btn('<svg width="60" height="60" viewBox="0 0 24 24"><path stroke="#fff" stroke-width="3" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></svg>',X(0.5)-200,124,'#0e2a6b','דילוג');
+  const bu=btn('<svg width="40" height="40" viewBox="0 0 24 24"><path fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',X(0.5),92,'#0e2a6b','');
+  const bh=btn('<svg width="62" height="62" viewBox="0 0 24 24"><path fill="none" stroke="#fff" stroke-width="2.4" d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.2 0 3.7 1.3 5.2 3 1.5-1.7 3-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>',X(0.5)+200,124,'#2b9a4a','שמירה');
+  const press=(t,ts)=>{const p=t-(ts-.12);return p>0&&p<.3?1-.14*Math.sin(Math.PI*p/.3):1};
+  [[bx,[39.6,40.6]],[bu,[]],[bh,[38.55]]].forEach(([b,ps],k)=>add(b,t=>{
+    if(t<T0+.2||t>T1+.05){b.style.opacity=0;return}
+    const a=eo((t-T0-.2-k*.05)/.35)*(1-clamp((t-41.1)/.25)); let s=ps.reduce((m,ts)=>m*press(t,ts),1);
+    b.style.opacity=a; b.style.transform=`translateY(${(1-a)*60}px) scale(${s})`;}));
+}
+
+// ---------- 7: domain on "כנס לשוק הנדל״ן" (51.6 - 54.66) ----------
+{ const d=el(`<div style="display:flex;align-items:center;gap:14px;direction:ltr;font-size:52px;font-weight:700;color:var(--navy2);background:linear-gradient(180deg,var(--gold2),var(--gold));padding:12px 36px 14px 24px;border-radius:999px;box-shadow:0 14px 40px rgba(0,0,0,.55),0 0 0 3px rgba(255,255,255,.8)"><img src="logo.png" style="width:56px">ShukNadlan.co.il</div>`,'',{left:'0',right:'0',display:'flex',justifyContent:'center',top:Y(MODE==='45'?0.655:0.745)+'px'});
+  add(d,t=>{ if(t<51.6||t>54.75){d.style.opacity=0;return}
+    const a=eo((t-51.6)/.4), s=.5+.5*back((t-51.6)/.45), up=eio((t-54.4)/.3);
+    d.style.opacity=a*(1-clamp((t-54.6)/.12)); d.style.transform=`translateY(${(1-a)*50-up*60}px) scale(${s})`;});}
+
+// ---------- subtitles ----------
+const SUBS=[
+ [0.12,1.57,'את מוכנה לשתף פעולה?'],[2.25,3.32,'אני בנויה לזה.'],
+ [5.0,5.52,'אני יודעת.'],[5.9,7.32,'הנכסים במקום אחד,'],[7.43,8.98,'הלקוחות במקום אחר,'],[9.08,10.45,'וההזדמנויות נבלעות'],[10.45,11.45,'בין הודעות וואטסאפ'],[11.45,12.3,'וקבוצות פייסבוק.'],
+ [12.51,14.43,'אז מה ענף התיווך היה צריך?'],
+ [14.55,16.0,'ענף התיווך היה צריך'],[16.0,17.49,'מערכת שמחברת הכול:'],[17.65,18.68,'ניהול, שיווק,'],[18.73,20.35,'שיתופי פעולה ועסקאות.'],
+ [20.6,21.1,'ואותי,'],[21.2,22.5,'עוזרת AI בוואטסאפ,'],[22.57,23.45,'שעובדת בשבילך'],[23.45,24.67,'עשרים וארבע שעות.'],
+ [25.04,26.04,'ומה עם הלקוחות?'],[26.25,27.45,'איך הם יכולים לראות'],[27.45,28.75,'את כל הנכסים של כל המתווכים?'],
+ [29.24,31.2,'כל הנכסים מפורסמים במרקטפלייס'],[31.2,32.84,'ובכל הקבוצות המקומיות,'],[32.97,34.43,'ואפשר פשוט לשאול אותי,'],[34.66,35.91,'ואני כבר אדאג להם.'],
+ [36.08,37.81,'ומה זה הסיפור של ההחלקות?'],[38.04,39.44,'נכסים ימינה, אהבתי,'],[39.51,41.07,'ושמאלה, לא אהבתי?'],[41.41,41.95,'מה זה,'],[42.03,42.97,'הטינדר של הנדל״ן?'],
+ [44.4,45.85,'רק אם אתה מחפש שידוך'],[45.85,47.27,'לדירת שני חדרים.'],
+ [49.35,51.04,'אני בדיוק מחפש דירה...'],
+ [51.55,52.85,'כנס לשוק הנדל״ן,'],[53.04,54.26,'ואני כבר אדאג לך.'],
+];
+const subY = MODE==='45' ? H-150 : H*0.865;
+const SUBEL=SUBS.map(([a,b,txt])=>{const d=el(txt,'sub',{top:subY+'px'});
+  add(d,t=>{const on=t>=a-.05&&t<b+.12; d.style.opacity=on?1:0; d.style.transform='translateX(-50%)';});return d});
+
+// ---------- 8: end card (54.66 - end) ----------
+const E0=54.66;
+{ const end=el(`
+   <div style="height:${MODE==='45'?120:430}px"></div>
+   <img id="elogo" src="logo.png" style="width:${MODE==='45'?220:270}px;filter:drop-shadow(0 18px 40px rgba(0,0,0,.6))">
+   <div style="height:34px"></div>
+   <h1 id="eh">שוק הנדל״ן. <em>מקום אחד.</em></h1>
+   <div style="height:30px"></div>
+   <div class="feat" id="ef"><span>ניהול</span><i>·</i><span>שיווק</span><i>·</i><span>עוזרת AI בוואטסאפ</span></div>
+   <div style="height:${MODE==='45'?70:120}px"></div>
+   <div class="cta" id="ecta">להצטרפות</div>
+   <div style="height:26px"></div>
+   <div class="free" id="efree">מתחילים בחינם</div>
+   <div style="height:22px"></div>
+   <div class="url" id="eurl">shuknadlan.co.il/agency-signup</div>
+   <div id="eslo" style="position:absolute;left:0;right:0;bottom:${MODE==='45'?80:210}px;text-align:center;font-size:44px;font-weight:700;color:#fff;letter-spacing:.5px;white-space:nowrap">מתחברים <span style="color:var(--gold);font-size:30px;vertical-align:middle;margin:0 10px">▪︎</span> משתפים <span style="color:var(--gold);font-size:30px;vertical-align:middle;margin:0 10px">▪︎</span> סוגרים עסקאות</div>`,'',{});
+  end.id='end';
+  const g=id=>end.querySelector('#'+id);
+  add(end,t=>{ if(t<E0){end.style.opacity=0;return} end.style.opacity=clamp((t-E0)/.12); end.style.transform='none';
+    const L=g('elogo'); const kl=back((t-E0-.1)/.5); L.style.opacity=clamp((t-E0-.1)/.2); L.style.transform=`scale(${.3+.7*kl}) translateY(${(1-eo((t-E0-.1)/.5))*40}px)`;
+    const seq=[['eh',.7],['ef',1.3],['ecta',1.9],['efree',2.3],['eurl',2.55],['eslo',2.75]];
+    seq.forEach(([id,dt])=>{const e=g(id);const k=eo((t-E0-dt)/.4);e.style.opacity=k;e.style.transform=`translateY(${(1-k)*30}px)`;});
+    // button press at E0+3.0
+    const c=g('ecta'); const pt=t-E0-3.0; let s=1; if(pt>0&&pt<.35){s=1-.08*Math.sin(Math.PI*pt/.35)}
+    const glow=pt>0?Math.max(0,1-pt/1.2):0;
+    c.style.transform=`translateY(${(1-eo((t-E0-1.9)/.4))*30}px) scale(${s})`;
+    c.style.boxShadow=`0 14px 40px rgba(214,170,78,.45), 0 0 0 ${glow*40}px rgba(242,210,138,${glow*.35})`;
+  });
+}
+
+window.renderAt=t=>{for(const it of items)it.fn(t)};
+window.renderAt(0);
+document.fonts.ready.then(()=>{window.__ready=true});
+</script>
+</body></html>
