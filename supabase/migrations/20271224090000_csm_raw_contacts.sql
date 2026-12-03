@@ -189,6 +189,10 @@ begin
     if v_id is null then return jsonb_build_object('error', 'not_found'); end if;
     return jsonb_build_object('success', true, 'id', v_id);
   end if;
+  -- מקור חובה (חוק הגנת הפרטיות - מאיפה הגיע המספר), כמו בהעלאה ובגבריאלה
+  if nullif(btrim(coalesce(p_source, '')), '') is null then
+    return jsonb_build_object('error', 'source_required');
+  end if;
   v_cls := public._csm_raw_classify(p_phone);
   if v_cls->>'kind' <> 'ok' then
     return jsonb_build_object('error', v_cls->>'kind', 'id', v_cls->>'id');
@@ -196,7 +200,7 @@ begin
   insert into public.csm_raw_contacts (phone_e164, name, office, city, email, notes, source, created_by)
   values (v_cls->>'e164', left(nullif(btrim(coalesce(p_name, '')), ''), 120), left(nullif(btrim(coalesce(p_office, '')), ''), 160),
           left(nullif(btrim(coalesce(p_city, '')), ''), 80), v_email, left(nullif(btrim(coalesce(p_notes, '')), ''), 2000),
-          coalesce(left(nullif(btrim(coalesce(p_source, '')), ''), 200), 'הוספה ידנית'), nullif(v_actor, '00000000-0000-0000-0000-000000000000'))
+          left(btrim(p_source), 200), nullif(v_actor, '00000000-0000-0000-0000-000000000000'))
   on conflict (phone_e164) do nothing
   returning id into v_id;
   if v_id is null then return jsonb_build_object('error', 'raw'); end if;
@@ -217,19 +221,15 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+-- בבת אחת ולא שורה-שורה: 5,000 שורות עם חמש בדיקות לכל אחת היו עוברות את תקרת הזמן של authenticated
 declare
   v_actor  uuid := public._csm_actor(p_staff_id);
   v_source text := left(nullif(btrim(coalesce(p_source, '')), ''), 200);
-  v_row    jsonb;
-  v_cls    jsonb;
-  v_kind   text;
-  v_seen   text[] := '{}';
-  v_counts jsonb := '{"ok":0,"invalid":0,"suppressed":0,"agent":0,"staff":0,"prospect":0,"raw":0,"in_file":0}'::jsonb;
-  v_issues jsonb := '[]'::jsonb;
-  v_ok     jsonb := '[]'::jsonb;
+  v_counts jsonb;
+  v_issues jsonb;
+  v_total  int;
   v_batch  uuid;
   v_added  int := 0;
-  v_n      int := 0;
 begin
   if v_actor is null then raise exception 'not_allowed' using errcode = '42501'; end if;
   if v_source is null then return jsonb_build_object('error', 'source_required'); end if;
@@ -238,48 +238,62 @@ begin
   end if;
   if jsonb_array_length(p_rows) > 5000 then return jsonb_build_object('error', 'too_many'); end if;
 
-  for v_row in select * from jsonb_array_elements(p_rows) loop
-    v_n := v_n + 1;
-    v_cls := public._csm_raw_classify(v_row->>'phone');
-    v_kind := v_cls->>'kind';
-    if v_kind = 'ok' and (v_cls->>'e164') = any(v_seen) then v_kind := 'in_file'; end if;
-    v_counts := jsonb_set(v_counts, array[v_kind], to_jsonb((v_counts->>v_kind)::int + 1));
-    if v_kind = 'ok' then
-      v_seen := v_seen || (v_cls->>'e164');
-      v_ok := v_ok || jsonb_build_object('e164', v_cls->>'e164', 'row', v_row);
-    elsif jsonb_array_length(v_issues) < 60 then
-      v_issues := v_issues || jsonb_build_object('line', v_n, 'phone', left(coalesce(v_row->>'phone', ''), 30),
-        'name', left(coalesce(v_row->>'name', ''), 60), 'kind', v_kind);
-    end if;
-  end loop;
+  drop table if exists pg_temp.csm_raw_imp;
+  create temp table csm_raw_imp on commit drop as
+  with src as (
+    select ord::int as line, r as row, public.csm_dialable_msisdn(r->>'phone') as e164
+      from jsonb_array_elements(p_rows) with ordinality as t(r, ord)
+  )
+  select s.line, s.row, s.e164,
+         case
+           when s.e164 is null then 'invalid'
+           when exists (select 1 from public.csm_suppression x where x.phone_e164 = s.e164) then 'suppressed'
+           when exists (select 1 from public.agency_members x where x.phone_e164 = s.e164) then 'agent'
+           when exists (select 1 from public.csm_staff x where x.phone_e164 = s.e164) then 'staff'
+           when exists (select 1 from public.csm_prospects x where x.phone_e164 = s.e164) then 'prospect'
+           when exists (select 1 from public.csm_raw_contacts x where x.phone_e164 = s.e164) then 'raw'
+           when row_number() over (partition by s.e164 order by s.line) > 1 then 'in_file'
+           else 'ok'
+         end as kind
+    from src s;
 
-  if not coalesce(p_commit, false) or jsonb_array_length(v_ok) = 0 then
-    return jsonb_build_object('total', v_n, 'counts', v_counts, 'issues', v_issues, 'committed', false);
+  select count(*) into v_total from pg_temp.csm_raw_imp;
+  select jsonb_build_object('ok', 0, 'invalid', 0, 'suppressed', 0, 'agent', 0, 'staff', 0, 'prospect', 0, 'raw', 0, 'in_file', 0)
+         || coalesce(jsonb_object_agg(kind, n), '{}'::jsonb)
+    into v_counts
+    from (select kind, count(*) n from pg_temp.csm_raw_imp group by kind) k;
+  select coalesce(jsonb_agg(jsonb_build_object('line', line, 'phone', left(coalesce(row->>'phone', ''), 30),
+           'name', left(coalesce(row->>'name', ''), 60), 'kind', kind) order by line), '[]'::jsonb)
+    into v_issues
+    from (select * from pg_temp.csm_raw_imp where kind <> 'ok' order by line limit 60) b;
+
+  if not coalesce(p_commit, false) or (v_counts->>'ok')::int = 0 then
+    return jsonb_build_object('total', v_total, 'counts', v_counts, 'issues', v_issues, 'committed', false);
   end if;
 
   insert into public.csm_raw_imports (source, file_name, channel, total, created_by)
   values (v_source, left(nullif(btrim(coalesce(p_file, '')), ''), 200),
           case when p_channel in ('upload', 'paste', 'whatsapp') then p_channel else 'upload' end,
-          v_n, nullif(v_actor, '00000000-0000-0000-0000-000000000000'))
+          v_total, nullif(v_actor, '00000000-0000-0000-0000-000000000000'))
   returning id into v_batch;
   with ins as (
     insert into public.csm_raw_contacts (phone_e164, name, office, city, email, notes, source, batch_id, created_by)
-    select x->>'e164',
-           left(nullif(btrim(coalesce(x->'row'->>'name', '')), ''), 120),
-           left(nullif(btrim(coalesce(x->'row'->>'office', '')), ''), 160),
-           left(nullif(btrim(coalesce(x->'row'->>'city', '')), ''), 80),
-           case when lower(btrim(coalesce(x->'row'->>'email', ''))) ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'
-                then left(lower(btrim(x->'row'->>'email')), 200) end,
-           left(nullif(btrim(coalesce(x->'row'->>'notes', '')), ''), 2000),
+    select e164,
+           left(nullif(btrim(coalesce(row->>'name', '')), ''), 120),
+           left(nullif(btrim(coalesce(row->>'office', '')), ''), 160),
+           left(nullif(btrim(coalesce(row->>'city', '')), ''), 80),
+           case when lower(btrim(coalesce(row->>'email', ''))) ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+                then left(lower(btrim(row->>'email')), 200) end,
+           left(nullif(btrim(coalesce(row->>'notes', '')), ''), 2000),
            v_source, v_batch, nullif(v_actor, '00000000-0000-0000-0000-000000000000')
-      from jsonb_array_elements(v_ok) x
+      from pg_temp.csm_raw_imp where kind = 'ok'
     on conflict (phone_e164) do nothing
     returning 1)
   select count(*) into v_added from ins;
   update public.csm_raw_imports
      set added = v_added, report = jsonb_build_object('counts', v_counts, 'issues', v_issues)
    where id = v_batch;
-  return jsonb_build_object('total', v_n, 'counts', v_counts, 'issues', v_issues, 'committed', true,
+  return jsonb_build_object('total', v_total, 'counts', v_counts, 'issues', v_issues, 'committed', true,
     'batch_id', v_batch, 'added', v_added);
 end;
 $$;
@@ -304,6 +318,7 @@ begin
   with del as (
     delete from public.csm_raw_contacts
      where batch_id = p_batch and status = 'new' and attempts = 0
+       and not exists (select 1 from public.csm_calls c where c.raw_id = csm_raw_contacts.id)
     returning 1)
   select count(*) into v_n from del;
   select count(*) into v_kept from public.csm_raw_contacts where batch_id = p_batch;
@@ -338,17 +353,21 @@ begin
   if v_actor is null then raise exception 'not_allowed' using errcode = '42501'; end if;
   select * into v from public.csm_raw_contacts where id = p_id for update;
   if not found then return jsonb_build_object('error', 'not_found'); end if;
+  if p_outcome is null or p_outcome not in ('no_answer', 'busy', 'callback', 'interested', 'not_relevant', 'wrong_number', 'do_not_contact') then
+    return jsonb_build_object('error', 'invalid_outcome');
+  end if;
   if v.status = 'do_not_contact' and p_outcome <> 'do_not_contact' then
     return jsonb_build_object('error', 'suppressed');
+  end if;
+  -- מי שכבר עבר לצנרת לא חוזר למאגר (גבריאלה מקבלת כל מזהה; המסך מסתיר את הכפתורים)
+  if v.status = 'promoted' and p_outcome <> 'do_not_contact' then
+    return jsonb_build_object('error', 'promoted');
   end if;
   if p_outcome = 'interested' then
     return public.csm_raw_promote(p_id, p_staff_id);
   end if;
   if p_outcome = 'callback' and (p_at is null or p_at <= now()) then
     return jsonb_build_object('error', 'invalid_time');
-  end if;
-  if p_outcome not in ('no_answer', 'busy', 'callback', 'not_relevant', 'wrong_number', 'do_not_contact') then
-    return jsonb_build_object('error', 'invalid_outcome');
   end if;
   if p_outcome = 'do_not_contact' then
     insert into public.csm_suppression (phone_e164, reason, created_by)
@@ -502,7 +521,7 @@ begin
     'calls_answered', (select count(*) from public.csm_calls
                         where direction = 'outbound' and created_at >= v_since and call_status = 'answered'),
     'calls_in', (select count(*) from public.csm_calls where direction = 'inbound' and created_at >= v_since),
-    'by_source', (select coalesce(jsonb_agg(x order by x->>'total' desc), '[]'::jsonb) from (
+    'by_source', (select coalesce(jsonb_agg(x order by (x->>'total')::int desc), '[]'::jsonb) from (
         select jsonb_build_object('source', source, 'total', count(*),
           'reached', count(*) filter (where last_outcome in ('callback', 'interested', 'not_relevant', 'do_not_contact')),
           'promoted', count(*) filter (where status = 'promoted'),

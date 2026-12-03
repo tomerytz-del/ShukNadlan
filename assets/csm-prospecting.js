@@ -23,6 +23,7 @@ const CSM_RAW_ERR = {
   invalid: 'מספר הטלפון אינו תקין. אפשר נייד, קו קבוע או 07x ישראלי.',
   suppressed: 'המספר ברשימת "לא לפנות".', agent: 'המספר שייך ליועץ/ת נדל״ן שכבר במערכת.',
   staff: 'המספר שייך לצוות ההטמעה.', prospect: 'המספר כבר ברשימת המתעניינים.', raw: 'המספר כבר במאגר.',
+  promoted: 'המספר כבר עבר לצנרת - ממשיכים איתו במתעניינים.', invalid_outcome: 'תוצאה לא מוכרת.',
   invalid_email: 'כתובת המייל אינה תקינה.', invalid_time: 'צריך מועד עתידי.', not_found: 'השורה לא נמצאה.',
   source_required: 'צריך לכתוב מאיפה הגיעו המספרים (מקור).', empty: 'לא נמצאו שורות.', too_many: 'עד 5,000 שורות בכל העלאה.',
 };
@@ -242,7 +243,7 @@ function csmRawFormHtml(r){
     </div>
     <div class="csm-fb-row">
       <div class="field"><label for="csmREmail">מייל</label><input type="email" id="csmREmail" dir="ltr" maxlength="200" value="${v('email')}"></div>
-      ${r ? '' : '<div class="field"><label for="csmRSource">מאיפה הגיע המספר</label><input type="text" id="csmRSource" maxlength="200" placeholder="למשל: כנס יזמים, המלצה של דנה"></div>'}
+      ${r ? '' : '<div class="field"><label for="csmRSource">מאיפה הגיע המספר (חובה)</label><input type="text" id="csmRSource" maxlength="200" required placeholder="למשל: כנס יזמים, המלצה של דנה"></div>'}
     </div>
     <div class="field"><label for="csmRNotes">הערות</label><textarea id="csmRNotes" rows="2" maxlength="2000">${v('notes')}</textarea></div>
     <div class="csm-card-actions"><button type="button" class="btn btn-gold" data-csm-raw-save>שמירה</button>
@@ -253,10 +254,12 @@ function csmRawFormHtml(r){
 async function csmRawSave(btn){
   const card = document.getElementById('csmRawFormCard');
   const v = id => ((document.getElementById(id) || {}).value || '').trim();
+  if (!card.dataset.id && !v('csmRSource')){ showToast(CSM_RAW_ERR.source_required); return; }
   btn.disabled = true;
   const r = await csmRawRpc('csm_raw_save', {
     p_id: card.dataset.id || null, p_phone: v('csmRPhone'), p_name: v('csmRName'), p_office: v('csmROffice'),
     p_city: v('csmRCity'), p_email: v('csmREmail'), p_notes: v('csmRNotes'), p_source: v('csmRSource') || null });
+  // (עריכה: p_source לא נשלח לשורה קיימת - המקור לא משתנה)
   btn.disabled = false;
   if (r.error){ showToast(r.error); return; }
   csmRawEdit = null;
@@ -311,29 +314,52 @@ function csmRawImportHtml(){
       <button type="button" class="btn btn-ghost" data-csm-raw-import-cancel>ביטול</button></div></section>`;
 }
 
-function csmRawGuessMap(headers){
-  const map = {};
+// אותו זיהוי של rowsFromGrid (supabase/functions/whatsapp-webhook/csm-raw-file.ts): שורה ראשונה עם טלפון היא נתונים
+const csmLooksLikePhone = v => /^[+\d][\d\s\-().]{7,}$/.test(String(v || '').trim()) && String(v).replace(/\D/g, '').length >= 9;
+function csmRawGuessMap(headers, body){
+  const map = {}, used = new Set();
   CSM_RAW_FIELDS.forEach(([k]) => {
-    const i = headers.findIndex(h => CSM_RAW_GUESS[k].test(String(h || '')));
+    const i = headers.findIndex((h, idx) => !used.has(idx) && CSM_RAW_GUESS[k].test(String(h || '')));
     map[k] = i >= 0 ? String(i) : '';
+    if (i >= 0) used.add(i);
   });
-  if (map.phone === '') map.phone = '0';
+  if (map.phone === ''){
+    const w = Math.max(...body.map(r => r.length), 1);
+    for (let i = 0; i < w; i++) if (body.filter(r => csmLooksLikePhone(r[i])).length >= Math.ceil(body.length / 2)){ map.phone = String(i); break; }
+    if (map.phone === '') map.phone = '0';
+    // בלי כותרות: העמודה שאחרי הטלפון היא השם (כמו rowsFromGrid)
+    const w = Math.max(...body.map(r => r.length), 1), p = Number(map.phone);
+    if (map.name === '' && w > 1) map.name = String(p + 1 < w ? p + 1 : p - 1);
+  }
   return map;
+}
+
+/* CSV מ-Excel בעברית נשמר לרוב ב-windows-1255, ובלי BOM: מפענחים בעצמנו (UTF-8 קודם), כמו האשף ב-crm.js */
+function csmDecodeCsv(buf){
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+  catch (_){ text = new TextDecoder('windows-1255').decode(buf); }
+  return text.replace(/^\uFEFF/, '');
 }
 
 async function csmRawReadFile(file){
   if (file.size > 5 * 1024 * 1024){ showToast('הקובץ גדול מ-5MB.'); return; }
   try {
     const XLSX = await csmLoadXlsx();
-    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const buf = await file.arrayBuffer();
+    const wb = /\.csv$/i.test(file.name) || /csv/.test(file.type)
+      ? XLSX.read(csmDecodeCsv(buf), { type: 'string' }) : XLSX.read(buf, { type: 'array' });
     const grid = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' })
-      .filter(r => r.some(c => String(c).trim()));
-    if (grid.length < 2){ showToast('לא נמצאו שורות בקובץ (שורה ראשונה - כותרות).'); return; }
-    const headers = grid[0].map(String);
-    csmRawImport = { file: file.name, source: file.name.replace(/\.[^.]+$/, ''), headers, grid: grid.slice(1), map: csmRawGuessMap(headers), channel: 'upload' };
+      .map(r => r.map(c => String(c).trim())).filter(r => r.some(Boolean));
+    if (!grid.length){ showToast('לא נמצאו שורות בקובץ.'); return; }
+    // שורה ראשונה עם טלפון = אין כותרות; אז העמודות ממוספרות, ושום מספר לא נשמט
+    const hasHead = !grid[0].some(csmLooksLikePhone);
+    const body = hasHead ? grid.slice(1) : grid;
+    const headers = hasHead ? grid[0] : grid[0].map((_, i) => 'עמודה ' + (i + 1));
+    csmRawImport = { file: file.name, source: file.name.replace(/\.[^.]+$/, ''), headers, grid: body, map: csmRawGuessMap(hasHead ? headers : [], body), channel: 'upload' };
     csmRawImport.rows = csmRawRows();
     document.getElementById('csmRawImport').innerHTML = csmRawImportHtml();
-  } catch (err){ showToast(err.message || 'לא ניתן לקרוא את הקובץ.'); }
+  } catch (err){ showToast(/[\u0590-\u05FF]/.test(String(err && err.message)) ? err.message : 'לא ניתן לקרוא את הקובץ. אפשר לשמור אותו מחדש כ-xlsx או csv, או להדביק את הרשימה.'); }
 }
 
 function csmRawReadPaste(text){

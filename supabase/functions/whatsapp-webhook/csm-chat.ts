@@ -366,7 +366,13 @@ async function csmRawFileIntake(
     if (kind === "text" && !/\.csv$/i.test(fileName) && !/csv/.test(mime)) {
       parsed = { rows: rowsFromText(new TextDecoder().decode(bytes)), mapped: {} };
     } else {
-      const wb = XLSX.read(bytes, { type: "array" });
+      // CSV מ-Excel בעברית: windows-1255 ובלי BOM - מפענחים בעצמנו, כמו property-import.ts
+      const isCsv = /\.csv$/i.test(fileName) || /csv/.test(mime);
+      let csv = "";
+      if (isCsv) {
+        try { csv = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { csv = new TextDecoder("windows-1255").decode(bytes); }
+      }
+      const wb = isCsv ? XLSX.read(csv.replace(/^\uFEFF/, ""), { type: "string" }) : XLSX.read(bytes, { type: "array" });
       const grid = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: "" });
       parsed = rowsFromGrid(grid);
     }
@@ -383,6 +389,15 @@ async function csmRawFileIntake(
   if (error || !report || report.error) {
     console.error("csm raw dry run failed", error?.message || report?.error);
     await reply("לא הצלחתי לבדוק את הרשימה כרגע. אפשר לנסות שוב בעוד דקה.");
+    return;
+  }
+  // רשימות שלא אושרו לא נשארות: ישנות מיומיים נמחקות בכל קובץ חדש, ורשימה בלי מספרים חדשים לא נשמרת בכלל
+  const { data: old } = await supabase.storage.from("csm-calls").list(`raw-imports/${staff.id}`, { limit: 100 });
+  const stale = (old || []).filter((f) => Date.now() - Number(String(f.name).replace(/\D/g, "")) > 2 * 86400000)
+    .map((f) => `raw-imports/${staff.id}/${f.name}`);
+  if (stale.length) await supabase.storage.from("csm-calls").remove(stale);
+  if (!Number(report.counts?.ok)) {
+    await reply(importReportText(fileName, report, parsed.mapped));
     return;
   }
   const key = `raw-imports/${staff.id}/${Date.now()}.json`;

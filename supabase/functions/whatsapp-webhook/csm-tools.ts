@@ -704,7 +704,8 @@ const RAW_ERRORS: Record<string, string> = {
   invalid: "מספר הטלפון אינו תקין. אפשר נייד, קו קבוע או 07x ישראלי.", suppressed: "המספר ברשימת \"לא לפנות\".",
   agent: "המספר שייך ליועץ/ת נדל״ן שכבר במערכת.", staff: "המספר שייך לצוות ההטמעה.", prospect: "המספר כבר ברשימת המתעניינים.",
   raw: "המספר כבר במאגר.", invalid_email: "כתובת המייל אינה תקינה.", invalid_time: "צריך מועד עתידי.", not_found: "השורה לא נמצאה.",
-  invalid_outcome: "תוצאה לא מוכרת.", source_required: "צריך מאיפה הגיעו המספרים.", empty: "לא נמצאו שורות.", too_many: "עד 5,000 שורות.",
+  invalid_outcome: "תוצאה לא מוכרת.", promoted: "המספר כבר עבר לצנרת - ממשיכים איתו במתעניינים (csm_prospects).",
+  source_required: "צריך מאיפה הגיעו המספרים.", empty: "לא נמצאו שורות.", too_many: "עד 5,000 שורות.",
 };
 const NOTE_ERRORS: Record<string, string> = {
   invalid_note: "מה לרשום? (עד 2,000 תווים)", agent_not_found: "הסוכן/ת לא נמצא/ה.", call_not_found: "השיחה לא נמצאה.",
