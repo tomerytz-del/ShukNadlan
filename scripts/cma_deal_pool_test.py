@@ -15,6 +15,7 @@ cma_deal_pool_old - עם פונקציות העזר האמיתיות מהמיגר
 לכל נכס (דירה, יחידת דיור, גן, פנטהאוז, בית, מסחרי, מגרש, סוג לא מוכר) ושלושה
 רדיוסים - except all לשני הכיוונים חייב להיות ריק.
 """
+import math
 import os
 import random
 import re
@@ -134,7 +135,6 @@ def lit(v):
 
 def offset(lat, lng, meters, bearing_deg):
     """נקודה במרחק ובכיוון נתונים (קירוב מקומי, מספיק לבדיקה)."""
-    import math
     dlat = meters * math.cos(math.radians(bearing_deg)) / 111195.0
     dlng = meters * math.sin(math.radians(bearing_deg)) / (111195.0 * math.cos(math.radians(lat)))
     return lat + dlat, lng + dlng

@@ -122,10 +122,8 @@ as $$
      where c.n = 1
        and (po.legal_area is null or po.legal_area <= 1500)
   ), ty as materialized (
-    -- הסיווג פעם אחת לכל (סוג, חדרים) ולא לכל עסקה (20271223120000). כל אחת
-    -- מהפונקציות כאן היא SQL עם SET search_path, ולכן אינה מוטמעת ועולה כ-0.25ms
-    -- לקריאה; בבריכה של 2,000 מ' יש כ-800 עסקאות ו-58 צירופים בכל המאגר.
-    -- materialized: בלי זה ה-CTE מוטמע ב-lateral ומחושב מחדש לכל עסקה.
+    -- הסיווג פעם אחת לכל (סוג, חדרים) ולא לכל עסקה (20271223120000, ההסבר בראש
+    -- הקובץ). materialized: בלי זה ה-CTE מוטמע ב-lateral ומחושב מחדש לכל עסקה.
     select x.property_type, x.rooms,
            public.deal_type_class(x.property_type, x.rooms) as cls,
            case when s.s_cls = 'dwelling'
