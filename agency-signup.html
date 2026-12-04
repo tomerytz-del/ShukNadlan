@@ -244,18 +244,22 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <div class="field">
       <label for="managerInstagram">שם משתמש באינסטגרם <span style="font-weight:400">(אופציונלי)</span></label>
       <input type="text" id="managerInstagram" maxlength="80" placeholder="למשל tomer.nadlan" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+      <div class="hint" style="font-size:.74rem;color:var(--ink-soft);margin-top:6px">שם המשתמש באינסטגרם, בלי @. אפשר גם להדביק קישור לפרופיל.</div>
     </div>
     <div class="field">
-      <label for="managerFacebook">קישור לפייסבוק <span style="font-weight:400">(אופציונלי)</span></label>
-      <input type="url" id="managerFacebook" maxlength="300" placeholder="https://www.facebook.com/..." dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+      <label for="managerFacebook">הדף העסקי שלך בפייסבוק <span style="font-weight:400">(אופציונלי)</span></label>
+      <input type="text" id="managerFacebook" maxlength="300" placeholder="facebook.com/Nadlan.Afula" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+      <div class="hint" style="font-size:.74rem;color:var(--ink-soft);margin-top:6px">הדביקו את כתובת הדף העסקי שלכם בפייסבוק, למשל facebook.com/Nadlan.Afula - לא קישור שיתוף. אפשר גם שם משתמש בלבד. תיוג בפייסבוק עובד רק לדף עסקי, לא לפרופיל אישי.</div>
     </div>
     <div class="field">
       <label for="agencyInstagram">אינסטגרם של המשרד <span style="font-weight:400">(אופציונלי)</span></label>
       <input type="text" id="agencyInstagram" maxlength="80" placeholder="למשל alpha.nadlan" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+      <div class="hint" style="font-size:.74rem;color:var(--ink-soft);margin-top:6px">שם המשתמש באינסטגרם, בלי @. אפשר גם להדביק קישור לפרופיל.</div>
     </div>
     <div class="field">
       <label for="agencyFacebook">דף הפייסבוק העסקי של המשרד <span style="font-weight:400">(אופציונלי)</span></label>
-      <input type="url" id="agencyFacebook" maxlength="300" placeholder="https://www.facebook.com/..." dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+      <input type="text" id="agencyFacebook" maxlength="300" placeholder="facebook.com/Nadlan.Afula" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+      <div class="hint" style="font-size:.74rem;color:var(--ink-soft);margin-top:6px">הדביקו את כתובת הדף העסקי שלכם בפייסבוק, למשל facebook.com/Nadlan.Afula - לא קישור שיתוף. אפשר גם שם משתמש בלבד. תיוג בפייסבוק עובד רק לדף עסקי, לא לפרופיל אישי.</div>
     </div>
     <div class="consent">
       <input type="checkbox" id="socialConsent">
@@ -391,28 +395,59 @@ function ilMobile(raw){
 
 /* ‏שדות הרשתות (רשות). אותו נרמול כמו socialReadFields ב-crm.js ו-
    social_instagram_norm / social_facebook_norm במסד, שבודק שוב. */
+/* ‏קישור לפייסבוק -> { url } מנורמל (https://www.facebook.com/<שם משתמש>),
+   { url: null } לשדה ריק, או { error } בעברית. מקבל כתובת מלאה או חלקית
+   (www / m / fb.com), או שם משתמש בלבד. **לא מנחש**: קישור שיתוף, קבוצה,
+   דף הבית או נתיב בלי שם משתמש נדחים עם הסבר, כי אי אפשר לתייג מהם.
+   עותק זהה ב-crm.js וב-agency-signup.html (docs/social-tagging.md). */
+function socialParseFacebook(v){
+  const raw = String(v || '').trim();
+  if (!raw) return { url: null };
+  const EX = ' פתחו את הדף העסקי בפייסבוק, העתיקו את הכתובת משורת הכתובת (למשל facebook.com/Nadlan.Afula) והדביקו אותה כאן.';
+  const BAD = { error: 'לא זיהינו כאן דף פייסבוק. הדביקו את כתובת הדף העסקי, למשל facebook.com/Nadlan.Afula, או את שם המשתמש בלבד (אותיות באנגלית, ספרות ונקודה).' };
+  if (/\s/.test(raw)) return BAD;
+  const host = raw.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.com)(?=[\/?#]|$)/i);
+  let path;
+  if (host) path = raw.slice(host[0].length);
+  else if (/[\/:?#]/.test(raw)) return BAD;   // כתובת של אתר אחר, או נתיב בלי דומיין
+  else path = raw;
+  const segs = path.replace(/[?#].*$/, '').split('/').filter(Boolean);
+  const first = (segs[0] || '').toLowerCase();
+  if (!segs.length){
+    return { error: 'זו הכתובת של פייסבוק עצמה, בלי שם הדף.' + EX };
+  }
+  if (first === 'share' || first === 'sharer' || first === 'sharer.php' || first === 'share.php'){
+    return { error: 'זה קישור שיתוף, אי אפשר לתייג ממנו.' + EX };
+  }
+  if (first === 'groups'){
+    return { error: 'זה קישור לקבוצה, ואי אפשר לתייג קבוצה.' + EX };
+  }
+  const name = segs[0].replace(/^@+/, '');
+  const RESERVED = ['people','pages','profile','watch','events','photo','photos','reel','reels','marketplace','login','home','stories','story','gaming','hashtag','help','p','l','permalink','posts','videos'];
+  if (segs.length > 1 || !/^[A-Za-z0-9.]{3,50}$/.test(name) || /\.php$/i.test(name) || !/[A-Za-z]/.test(name)
+      || RESERVED.indexOf(name.toLowerCase()) !== -1){
+    return { error: 'בקישור הזה אין שם משתמש של דף, ולכן אי אפשר לתייג ממנו.' + EX };
+  }
+  return { url: 'https://www.facebook.com/' + name };
+}
 function readSocialFields(){
   const ig = id => String(document.getElementById(id).value || '').trim().toLowerCase()
     .replace(/^(https?:\/\/)?(www\.)?(instagram\.com|instagr\.am)\//, '')
     .replace(/[/?#].*$/, '').replace(/^@+/, '');
-  const fb = id => String(document.getElementById(id).value || '').trim()
-    .replace(/^(https?:\/\/)?(www\.|m\.)?facebook\.com\//i, 'https://www.facebook.com/')
-    .replace(/\/+$/, '');
+  const fbMine = socialParseFacebook(document.getElementById('managerFacebook').value);
+  if (fbMine.error) return { error: fbMine.error };
+  const fbOffice = socialParseFacebook(document.getElementById('agencyFacebook').value);
+  if (fbOffice.error) return { error: fbOffice.error };
   const value = {
     instagram_handle: ig('managerInstagram') || null,
-    facebook_url: fb('managerFacebook') || null,
+    facebook_url: fbMine.url,
     agency_instagram_handle: ig('agencyInstagram') || null,
-    agency_facebook_page_url: fb('agencyFacebook') || null,
+    agency_facebook_page_url: fbOffice.url,
     consent: document.getElementById('socialConsent').checked,
   };
   for (const h of [value.instagram_handle, value.agency_instagram_handle]){
     if (h && !/^[a-z0-9._]{1,30}$/.test(h)){
       return { error: 'שם המשתמש באינסטגרם אינו תקין - רק אותיות באנגלית, ספרות, נקודה וקו תחתון, עד 30 תווים.' };
-    }
-  }
-  for (const u of [value.facebook_url, value.agency_facebook_page_url]){
-    if (u && (!/^https:\/\/(www\.)?facebook\.com\/\S+$/.test(u) || u.length > 300)){
-      return { error: 'הקישור לפייסבוק צריך להתחיל ב-https://www.facebook.com/' };
     }
   }
   return { value };
