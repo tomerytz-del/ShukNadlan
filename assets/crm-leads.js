@@ -613,15 +613,16 @@ function openDemandCapLeft(){
   return st ? Math.max(0, (st.daily_cap || 0) - (st.my_today || 0)) : null;
 }
 
-/* פייסבוק קודם. בתוך כל קבוצה נשאר הסדר ש-open_demand_rows כבר החזיר
-   (לא נתפס קודם, ואז posted_at יורד). */
+/* לא נתפס קודם, ובתוך זה פייסבוק קודם. בתוך כל רביעייה נשאר הסדר
+   ש-open_demand_rows כבר החזיר (posted_at יורד). פוסט פייסבוק שכבר
+   נתפס לא עולה מעל ביקוש פתוח ממקור אחר. */
 function openDemandFacebookFirst(rows){
-  const fb = [], rest = [];
+  const openFb = [], openRest = [], mineFb = [], mineRest = [];
   for (const d of rows || []){
-    if (String(d.source || '').indexOf('facebook') === 0) fb.push(d);
-    else rest.push(d);
+    const fb = String(d.source || '').indexOf('facebook') === 0;
+    (d.mine ? (fb ? mineFb : mineRest) : (fb ? openFb : openRest)).push(d);
   }
-  return fb.concat(rest);
+  return openFb.concat(openRest, mineFb, mineRest);
 }
 
 function renderOpenDemand(listEl){
