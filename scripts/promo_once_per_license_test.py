@@ -105,7 +105,7 @@ check("נרשם כהטבה שפגה ולא כ'טרם הצטרף'",
 check("הקריאה החוזרת נשארת מסורבת", grant(d).startswith("false"))
 
 # שורה פעילה אחרת עם אותו רישיון אינה שורה שנמחקה
-psql("update agency_members set closed_at = null, erased_at = null where license_number in ('12-345','12345')")
+psql("update agency_members set closed_at = null, erased_at = null where closed_at is not null")
 e = new_member("'12345'")
 check("שורה פעילה אחרת אינה חוסמת", grant(e) == "true|premium")
 
