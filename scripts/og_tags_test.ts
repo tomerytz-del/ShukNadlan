@@ -460,6 +460,69 @@ bodies.push(
     /id="profileHeadline" dir="auto">שמאי מוסמך<\/span>/.test(proPage) &&
     /id="profileSub">/.test(proPage) && /id="aboutBlock">/.test(proPage)],
 );
+
+const PRESS_SLUG = "איך-זה-לא-קרה-קודם-מגזין-הבלוק";
+const PRESS_TITLE = "איך זה לא קרה קודם? תומר יצחק ושוק נדל״ן במגזין הבלוק";
+const PRESS_DESC = "ב-30 בנובמבר 2026 פרסם מגזין הבלוק כתבה על תומר יצחק ועל שוק נדל״ן, פלטפורמה למתווכים שמחברת ניהול, שיתופי פעולה, שיווק וגבריאלה בוואטסאפ.";
+const PRESS_BODY = [
+  "ב-30 בנובמבר 2026 פרסם מגזין הבלוק כתבה מאת קרן שרה חיות על תומר יצחק ועל שוק נדל״ן. הכותרת על השער: «איך זה לא קרה קודם?».",
+  "",
+  "הכתבה מתארת מציאות מוכרת למתווכים: הנכסים במקום אחד, הלקוחות במקום אחר, והפניות מתפזרות בין וואטסאפ, קבוצות ומערכות נפרדות. שוק נדל״ן מוצג שם כסביבת עבודה אחת: ניהול העסק, שיתופי פעולה בין משרדים, שיווק, וגבריאלה, עוזרת AI בוואטסאפ.",
+  "",
+  "«נכסים במקום אחד, לקוחות במקום אחר, והזדמנויות שנבלעות בין הודעות הוואטסאפ וקבוצות הפייסבוק.»",
+  "> מתוך הכתבה במגזין הבלוק, מאת קרן שרה חיות.",
+  "",
+  "[הכתבה המלאה במגזין הבלוק](https://www.theblock.co.il/2026/11/30/shuk-nadlan-tomer-yitzhak/)",
+  "",
+  "רוצים לראות את הפלטפורמה מקרוב? [הפלטפורמה למתווכים](/for-brokers)",
+].join("\n");
+const pressHtml = ab.html(PRESS_BODY);
+const pressPage = await serve("article.html", "/article?slug=" + encodeURIComponent(PRESS_SLUG), {
+  slug: PRESS_SLUG, title: PRESS_TITLE, subtitle: PRESS_DESC,
+  published_at: "2026-12-04T06:00:00+00:00", body: PRESS_BODY,
+});
+const pressLd = ldOf(pressPage) as { "@graph"?: Record<string, any>[] } | null;
+const pressNodes = pressLd?.["@graph"] || [];
+const pressArticle = pressNodes.find((n) => n["@type"] === "Article");
+const pressPageNode = pressNodes.find((n) => n["@type"] === "WebPage");
+bodies.push(
+  ["סיכום הבלוק: ציטוט עם ייחוס, וקישורים עם הטקסט שאושר",
+    pressHtml.includes("<blockquote>«נכסים במקום אחד, לקוחות במקום אחר, והזדמנויות שנבלעות בין הודעות הוואטסאפ וקבוצות הפייסבוק.»<footer>מתוך הכתבה במגזין הבלוק, מאת קרן שרה חיות.</footer></blockquote>") &&
+    pressHtml.includes('<a href="https://www.theblock.co.il/2026/11/30/shuk-nadlan-tomer-yitzhak/" rel="noopener" target="_blank">הכתבה המלאה במגזין הבלוק</a>') &&
+    pressHtml.includes('רוצים לראות את הפלטפורמה מקרוב? <a href="/for-brokers">הפלטפורמה למתווכים</a>') &&
+    !pressHtml.includes("nofollow") &&
+    pressHtml.indexOf("הכתבה המלאה") < pressHtml.indexOf("הפלטפורמה למתווכים") &&
+    !ab.html("[x](javascript:alert(1))").includes("<a")],
+  ["סיכום הבלוק: H1 קצר, בלי כותרת משנה גלויה, וכותרת ותיאור כלשונם",
+    pressPage.includes('<h1 class="title" id="articleTitle">איך זה לא קרה קודם?</h1>') &&
+    pressPage.includes('id="articleSubtitle" hidden></p>') &&
+    !pressPage.includes(`id="articleSubtitle">${PRESS_DESC}`) &&
+    pressPage.includes(`<title>${PRESS_TITLE}</title>`) &&
+    pressPage.includes(`id="metaDescription" content="${PRESS_DESC}"`) &&
+    pressPage.includes(`id="ogTitle" content="${PRESS_TITLE}"`) &&
+    pressPage.includes(pressHtml.slice(0, 80))],
+  ["סיכום הבלוק: WebPage + Article, והמקור הוא NewsArticle בלי רישיון",
+    pressNodes.length === 2 && !!pressPageNode && !!pressArticle &&
+    pressArticle.headline === "איך זה לא קרה קודם?" &&
+    pressArticle.name === PRESS_TITLE &&
+    pressArticle.description === PRESS_DESC &&
+    pressArticle.author?.["@type"] === "Organization" &&
+    pressArticle.author?.name === "שוק נדל״ן" &&
+    pressArticle.about?.["@type"] === "Person" &&
+    pressArticle.about?.name === "תומר יצחק" &&
+    Object.keys(pressArticle.about).sort().join() === "@type,name" &&
+    pressArticle.isBasedOn?.["@type"] === "NewsArticle" &&
+    pressArticle.isBasedOn?.datePublished === "2026-11-30" &&
+    pressArticle.isBasedOn?.author?.name === "קרן שרה חיות" &&
+    pressArticle.isBasedOn?.publisher?.name === "מגזין הבלוק" &&
+    pressArticle.isBasedOn?.url === "https://www.theblock.co.il/2026/11/30/shuk-nadlan-tomer-yitzhak/" &&
+    pressArticle.citation?.["@type"] === "NewsArticle" &&
+    pressArticle.citation?.datePublished === "2026-11-30" &&
+    pressPageNode.url === "https://shuknadlan.co.il/article?slug=" + encodeURIComponent(PRESS_SLUG) &&
+    !JSON.stringify(pressLd).includes("3134355") &&
+    !JSON.stringify(pressLd).includes("רישיון") &&
+    !pressNodes.some((n) => n["@type"] === "NewsArticle")],
+);
 for (const [name, pass] of bodies) {
   if (!pass) failed++;
   console.log(`${pass ? "✓" : "✗"} ${name}`);
