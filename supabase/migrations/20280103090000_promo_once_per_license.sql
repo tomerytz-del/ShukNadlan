@@ -33,6 +33,8 @@ declare
   v_license text;
   v_prior   record;
   v_resumed boolean := false;
+  v_notice1 timestamptz;
+  v_notice2 timestamptz;
 begin
   if p_tier not in ('free', 'mid', 'premium') then
     raise exception 'invalid promo tier: %', p_tier;
@@ -53,14 +55,14 @@ begin
 
   v_ends := now() + make_interval(months => p_months);
 
-  v_license := regexp_replace(coalesce(v_member.license_number, ''), '[\s-]', '', 'g');
+  v_license := regexp_replace(regexp_replace(coalesce(v_member.license_number, ''), '\D', '', 'g'), '^0+', '');
   if v_license <> '' then
-    select m.promo_started_at, m.promo_ends_at into v_prior
+    select m.promo_started_at, m.promo_ends_at, m.promo_notice_1_at, m.promo_notice_2_at into v_prior
       from public.agency_members m
      where m.id <> p_member_id
        and (m.erased_at is not null or m.closed_at is not null)
        and m.promo_started_at is not null
-       and regexp_replace(coalesce(m.license_number, ''), '[\s-]', '', 'g') = v_license
+       and regexp_replace(regexp_replace(coalesce(m.license_number, ''), '\D', '', 'g'), '^0+', '') = v_license
      order by m.promo_ends_at desc nulls last
      limit 1;
 
@@ -78,6 +80,8 @@ begin
       end if;
       -- ממשיכים את מה שנותר, ולעולם לא מעבר לתקופה שהוצעה עכשיו.
       v_resumed := true;
+      v_notice1 := v_prior.promo_notice_1_at;
+      v_notice2 := v_prior.promo_notice_2_at;
       v_started := v_prior.promo_started_at;
       v_ends := least(v_prior.promo_ends_at, v_ends);
     end if;
@@ -88,7 +92,9 @@ begin
          tier_source      = 'launch_promo',
          promo_tier       = p_tier,
          promo_started_at = v_started,
-         promo_ends_at    = v_ends
+         promo_ends_at    = v_ends,
+         promo_notice_1_at = v_notice1,
+         promo_notice_2_at = v_notice2
    where id = p_member_id;
 
   insert into public.tier_changes (member_id, agency_id, from_tier, to_tier, source, note)

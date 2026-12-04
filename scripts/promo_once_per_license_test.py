@@ -25,7 +25,7 @@ create table agency_members (
   id uuid primary key default gen_random_uuid(), agency_id uuid,
   license_number text, tier text not null default 'free', tier_source text,
   tier_selected_at timestamptz, promo_tier text, promo_started_at timestamptz,
-  promo_ends_at timestamptz, promo_ended_at timestamptz,
+  promo_ends_at timestamptz, promo_ended_at timestamptz, promo_notice_1_at timestamptz, promo_notice_2_at timestamptz,
   closed_at timestamptz, erased_at timestamptz
 );
 create table tier_changes (member_id uuid, agency_id uuid, from_tier text, to_tier text, source text, note text);
@@ -81,11 +81,14 @@ check("קריאה שנייה אידמפוטנטית", grant(a).startswith("false
 
 # מחיקה באמצע התקופה: ההרשמה החדשה ממשיכה את מה שנותר
 psql(f"update agency_members set promo_ends_at = now() + interval '20 days', closed_at = now(), erased_at = now(), tier='free' where id='{a}'")
-b = new_member("'12345'")  # אותו רישיון, בלי מקף
+psql(f"update agency_members set promo_notice_1_at = now() where id='{a}'")
+b = new_member("'012345.'")  # אותו רישיון: אפס מוביל ונקודה
 check("נמחק באמצע: ממשיך את התקופה", grant(b) == "true|premium")
 check("הסיום זהה לשורה הקודמת", row(b, f"promo_ends_at = (select promo_ends_at from agency_members where id='{a}')") == "t")
 check("תחילת התקופה נשמרת", row(b, f"promo_started_at = (select promo_started_at from agency_members where id='{a}')") == "t")
 check("מסלול Elite בתוקף", row(b, "tier") == "premium" and row(b, "tier_source") == "launch_promo")
+
+check("ההתראה שכבר נשלחה לא נשלחת שוב", row(b, "promo_notice_1_at") != "")
 
 # רישיון אחר לא מושפע
 c = new_member("'99999'")
