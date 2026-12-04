@@ -125,7 +125,12 @@ async function findCandidateAgentIdsIn(
     .from("agency_members")
     .select("id")
     .in("tier", tiers)
-    .eq("active", true);
+    .eq("active", true)
+    // מי שאינו/ה סוכן/ת פעיל/ה (מנהל/ת שאינו/ה מקבל/ת לידים, docs/teams.md) יוצא/ת כבר
+    // כאן, כמו ב-order_lead_candidates: null נחשב פעיל. הסינון במקור ולא רק בסידור,
+    // כי מועמד/ת יחיד/ה אינו/ה עובר/ת בסידור בכלל, וכשכל בעלי המסלול בתשלום אינם
+    // פעילים הליד צריך לרדת ל-Pay&GO ולא להיעצר.
+    .or("is_active_agent.is.null,is_active_agent.eq.true");
   if (e1) throw e1;
   const eligibleIds: string[] = (eligibleAgents ?? []).map((a: any) => a.id);
   if (eligibleIds.length === 0) return [];
@@ -160,8 +165,9 @@ async function orderCandidates(supabase: any, candidateIds: string[]): Promise<s
   try {
     const { data, error } = await supabase.rpc("order_lead_candidates", { p_agent_ids: unique });
     if (error) throw error;
-    // שמירת רשת: אם ה-RPC החזיר רשימה חלקית מסיבה כלשהי, לא מאבדים מועמדים
-    if (Array.isArray(data) && data.length === unique.length) return data;
+    // רשימה קצרה יותר, וגם ריקה, היא תשובה תקינה ולא תקלה: ה-RPC מוציאה את מי
+    // שאינו/ה סוכן/ת פעיל/ה. לגיבוי נופלים רק על שגיאה או על תשובה שאינה מערך.
+    if (Array.isArray(data)) return data;
     console.warn("order_lead_candidates returned unexpected shape, falling back to id sort");
   } catch (err) {
     console.warn("order_lead_candidates failed, falling back to id sort:", String(err));
@@ -180,6 +186,7 @@ async function pickViaRotation(
   if (candidateIds.length === 1) return candidateIds[0];
 
   const sorted = await orderCandidates(supabase, candidateIds);
+  if (sorted.length === 0) return null;
 
   const { data: rotationRow } = await supabase
     .from("lead_distribution_rotation")
@@ -192,8 +199,11 @@ async function pickViaRotation(
   let nextIndex = 0;
   const lastAgentId = rotationRow?.last_agent_id;
   if (lastAgentId) {
+    // האחרון/ה בתור כבר אינו/ה ברשימה (יצא/ה מהמועמדים): ממשיכים ממי שבא/ה
+    // אחריו/ה בסדר ה-id, ולא חוזרים לראש הרשימה.
     const lastIdx = sorted.indexOf(lastAgentId);
-    nextIndex = (lastIdx + 1) % sorted.length;
+    const after = lastIdx >= 0 ? lastIdx + 1 : sorted.findIndex((id) => id > lastAgentId);
+    nextIndex = after < 0 ? 0 : after % sorted.length;
   }
   const chosen = sorted[nextIndex];
 
@@ -306,7 +316,7 @@ Deno.serve(async (req: Request) => {
       const candidates = await findCandidateAgentIds(supabase, neighborhood_id, property_type, deal_type);
       if (candidates.length > 0) {
         matchedAgentId = await pickViaRotation(supabase, neighborhood_id, property_type, "mid_or_premium", candidates);
-        matchType = "neighborhood";
+        if (matchedAgentId) matchType = "neighborhood";
       }
     }
 
@@ -315,7 +325,7 @@ Deno.serve(async (req: Request) => {
       const fallbackCandidates = await findCandidateAgentIds(supabase, null, property_type, deal_type);
       if (fallbackCandidates.length > 0) {
         matchedAgentId = await pickViaRotation(supabase, null, property_type, "fallback", fallbackCandidates);
-        matchType = "fallback";
+        if (matchedAgentId) matchType = "fallback";
       }
     }
 
@@ -441,7 +451,8 @@ Deno.serve(async (req: Request) => {
     const audience = await audienceSize(supabase, "agent_owner");
     const { count: freeAudience } = routedAgentId ? { count: 0 } : await supabase
       .from("agency_members").select("id", { count: "exact", head: true })
-      .eq("tier", "free").eq("active", true);
+      .eq("tier", "free").eq("active", true)
+      .or("is_active_agent.is.null,is_active_agent.eq.true");
     await logLeadRouting(supabase, {
       source: normalizeSource(
         body.source,

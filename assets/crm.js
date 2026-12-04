@@ -8504,20 +8504,68 @@ function socialNormInstagram(v){
     .replace(/[/?#].*$/, '')
     .replace(/^@+/, '');
 }
-function socialNormFacebook(v){
-  return String(v || '').trim()
-    .replace(/^(https?:\/\/)?(www\.|m\.)?facebook\.com\//i, 'https://www.facebook.com/')
-    .replace(/\/+$/, '');
+/* ‏קישור לפייסבוק -> { url } מנורמל (https://www.facebook.com/<שם משתמש>),
+   { url: null } לשדה ריק, או { error } בעברית. מקבל כתובת מלאה או חלקית
+   (www / m / fb.com), או שם משתמש בלבד. **לא מנחש**: קישור שיתוף, קבוצה,
+   דף הבית או נתיב בלי שם משתמש נדחים עם הסבר, כי אי אפשר לתייג מהם.
+   עותק זהה ב-crm.js וב-agency-signup.html (docs/social-tagging.md). */
+function socialParseFacebook(v){
+  const raw = String(v || '').trim();
+  if (!raw) return { url: null };
+  const EX = ' פתחו את הדף העסקי בפייסבוק, העתיקו את הכתובת משורת הכתובת (למשל facebook.com/Nadlan.Afula) והדביקו אותה כאן.';
+  const BAD = { error: 'לא זיהינו כאן דף פייסבוק. הדביקו את כתובת הדף העסקי, למשל facebook.com/Nadlan.Afula, או את שם המשתמש בלבד (אותיות באנגלית, ספרות ונקודה).' };
+  if (/\s/.test(raw)) return BAD;
+  const host = raw.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.com)(?=[\/?#]|$)/i);
+  // כתובת של אתר אחר (גם דומיין חשוף כמו www.instagram.com), או נתיב בלי דומיין
+  if (!host && (/[\/:?#]/.test(raw) || /^www\.|\.(com|net|org|il|me|ly|io|app)$/i.test(raw))) return BAD;
+  const path = host ? raw.slice(host[0].length) : raw;
+  const segs = path.replace(/[?#].*$/, '').split('/').filter(Boolean);
+  const first = (segs[0] || '').toLowerCase();
+  if (!segs.length){
+    return { error: 'זו הכתובת של פייסבוק עצמה, בלי שם הדף.' + EX };
+  }
+  if (['share', 'sharer', 'sharer.php', 'share.php'].includes(first)){
+    return { error: 'זה קישור שיתוף, אי אפשר לתייג ממנו.' + EX };
+  }
+  if (first === 'groups'){
+    return { error: 'זה קישור לקבוצה, ואי אפשר לתייג קבוצה.' + EX };
+  }
+  const name = segs[0].replace(/^@+/, '');
+  const RESERVED = ['people','pages','profile','watch','events','photo','photos','reel','reels','marketplace','login','home','stories','story','gaming','hashtag','help','p','l','permalink','posts','videos',
+    'friends','messages','settings','notifications','business','search','saved','bookmarks','me','ads','live','video','public','dialog','plugins','privacy','policies','terms','games','fundraisers','feed','notes','media','login.php'];
+  if (segs.length > 1 || !/^[A-Za-z0-9.]{3,50}$/.test(name) || /\.php$/i.test(name) || !/[A-Za-z]/.test(name)
+      || RESERVED.includes(name.toLowerCase())){
+    return { error: 'בקישור הזה אין שם משתמש של דף, ולכן אי אפשר לתייג ממנו.' + EX };
+  }
+  return { url: 'https://www.facebook.com/' + name };
+}
+/* ממלא שדה פייסבוק מהמסד וזוכר את הערך השמור. ערך ישן שאי אפשר לתייג ממנו
+   (קישור שיתוף שנשמר לפני הכלל) מקבל הסבר מתחת לשדה, ו**אינו חוסם** שמירה
+   של שאר הטופס כל עוד לא נגעו בו (ראו socialReadFields). */
+function socialFillFacebook(fbId, value){
+  const el = document.getElementById(fbId);
+  const warn = document.getElementById(fbId + 'Warn');
+  const v = value || '';
+  el.value = el.dataset.saved = v;
+  const bad = socialParseFacebook(v).error;
+  if (warn){
+    warn.hidden = !bad; warn.textContent = bad ? 'הקישור השמור אינו מתאים לתיוג: ' + bad : '';
+    el.oninput = ()=>{ warn.hidden = true; };   // ההערה היא על הערך השמור, לא על מה שמוקלד עכשיו
+  }
 }
 /* מחזיר { instagram, facebook } מנורמלים, או { error } בעברית */
 function socialReadFields(igId, fbId){
   const instagram = socialNormInstagram(document.getElementById(igId).value);
-  const facebook = socialNormFacebook(document.getElementById(fbId).value);
+  const fbEl = document.getElementById(fbId);
+  const fbRaw = String(fbEl.value || '').trim();
+  let facebook = fbRaw;
+  if (fbRaw !== fbEl.dataset.saved){
+    const fb = socialParseFacebook(fbRaw);
+    if (fb.error) return fb;
+    facebook = fb.url;
+  }
   if (instagram && !/^[a-z0-9._]{1,30}$/.test(instagram)){
     return { error: 'שם המשתמש באינסטגרם אינו תקין - רק אותיות באנגלית, ספרות, נקודה וקו תחתון, עד 30 תווים.' };
-  }
-  if (facebook && (!/^https:\/\/(www\.)?facebook\.com\/\S+$/.test(facebook) || facebook.length > 300)){
-    return { error: 'הקישור לפייסבוק צריך להתחיל ב-https://www.facebook.com/' };
   }
   return { instagram: instagram || null, facebook: facebook || null };
 }
@@ -8532,7 +8580,7 @@ async function pfSocialInit(agentId){
   if (error || !data){ card.hidden = true; return; }
   card.hidden = false;
   document.getElementById('pfInstagram').value = data.instagram_handle || '';
-  document.getElementById('pfFacebook').value = data.facebook_url || '';
+  socialFillFacebook('pfFacebook', data.facebook_url);
   document.getElementById('pfSocialConsent').checked = !!data.social_tag_consent;
   pfSocialReady = true;
 }
@@ -8608,7 +8656,7 @@ async function brSocialInit(agencyId){
   if (error){ box.hidden = true; return; }
   box.hidden = false;
   document.getElementById('brInstagram').value = (data && data.instagram_handle) || '';
-  document.getElementById('brFacebook').value = (data && data.facebook_page_url) || '';
+  socialFillFacebook('brFacebook', data && data.facebook_page_url);
   document.getElementById('brSocialConsent').checked = !!(data && data.social_tag_consent);
   brSocialReady = true;
 }
@@ -9098,7 +9146,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
       }).eq('id', currentAgent.id).select('instagram_handle, facebook_url, social_tag_consent').single();
       if (sErr) throw sErr;
       document.getElementById('pfInstagram').value = soc.instagram_handle || '';
-      document.getElementById('pfFacebook').value = soc.facebook_url || '';
+      socialFillFacebook('pfFacebook', soc.facebook_url);
       document.getElementById('pfSocialConsent').checked = !!soc.social_tag_consent;
       // אישור תיוג מאוחר יותר מבטל את "לא להציע לי שוב" (‏P1-R)
       if (soc.social_tag_consent) { try { localStorage.removeItem(SOCIAL_PROMPT_NEVER_KEY); } catch(_){ } }
@@ -12483,7 +12531,7 @@ document.getElementById('brSaveBtn').addEventListener('click', async ()=>{
       }, { onConflict: 'agency_id' }).select('instagram_handle, facebook_page_url, social_tag_consent').single();
       if (sErr) throw sErr;
       document.getElementById('brInstagram').value = soc.instagram_handle || '';
-      document.getElementById('brFacebook').value = soc.facebook_page_url || '';
+      socialFillFacebook('brFacebook', soc.facebook_page_url);
       document.getElementById('brSocialConsent').checked = !!soc.social_tag_consent;
       loadSocialPrompt(); // הכרטיס בדף הבית נעלם אחרי אישור
     }
@@ -17496,6 +17544,15 @@ function buildPropertyCard(p, agentId){
     });
   }
 
+  // חוות דעת מבעל/ת הנכס: הנכס של הסוכן/ת עצמו/ה (ההזמנה נבדקת כך גם במסד)
+  if (p.agent_id === agentId && !officeView){
+    addQuickAction(actions, {
+      label:'חוות דעת', icon:'star',
+      title:'בקשת חוות דעת מבעל/ת הנכס: הקישור נשלח מהוואטסאפ שלכם והבעלים כותב/ת בעצמו/ה',
+      onClick: () => requestReviewInvite('owner', p.id, ownerName, ownerRow?.owner_phone),
+    });
+  }
+
   if (p.status === 'active'){
     /* שת"פ ויריד הבתים הפתוחים היו שני כפתורים רחבים בשורה משלהם מתחת
        לרשת. שתי שורות שלמות לשתי פעולות, בזמן שהרשת שמעליהן נגמרה
@@ -22214,6 +22271,12 @@ function reviewLink(leadId){
   return window.location.origin + '/review-request?lead=' + leadId;
 }
 
+/* נוסח ההודעה לבקשת חוות דעת: אחד לליד, ללקוח/ה ולבעלים. רק הקישור והברכה, בלי נוסח של חוות דעת. */
+function reviewRequestText(name, link){
+  return (name ? `היי ${name},` : 'היי,') + '\n' +
+    'שמחתי לעזור! אשמח מאוד אם תוכל/י להשאיר חוות דעת קצרה - זה לוקח פחות מדקה ועוזר לי מאוד:\n' + link;
+}
+
 /* פתיחת וואטסאפ עם הודעה מוכנה. הקישור נפתח בחלון חדש ולא נשלח מהשרת -
    ההודעה יוצאת מהמספר של הסוכן/ת עצמו/ה, וזו הסיבה שהיא גם נקראת אישית
    ולא כהודעת מערכת. */
@@ -22221,11 +22284,7 @@ function sendReviewLinkWhatsApp(lead){
   const wa = waLink(lead.display_phone);
   if (!wa){ showToast('אין מספר טלפון תקין לליד הזה'); return; }
   const name = (lead.display_name || '').trim();
-  const text =
-    (name ? `היי ${name},` : 'היי,') + '\n' +
-    'שמחתי לעזור! אשמח מאוד אם תוכל/י להשאיר חוות דעת קצרה - זה לוקח פחות מדקה ועוזר לי מאוד:\n' +
-    reviewLink(lead.id);
-  window.open(wa + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
+  window.open(wa + '?text=' + encodeURIComponent(reviewRequestText(name, reviewLink(lead.id))), '_blank', 'noopener');
 }
 
 function copyReviewLink(leadId, btn){
@@ -22240,6 +22299,44 @@ function copyReviewLink(leadId, btn){
     // navigator.clipboard דורש HTTPS/localhost - כשפותחים file:// ישירות זה לא זמין,
     // אז מציגים את הקישור ב-toast כדי שאפשר יהיה להעתיק ידנית ולשלוח ללקוח
     showToast('העתיקו ידנית: ' + link, 8000);
+  }
+}
+
+/* בקשת חוות דעת מלקוח/ה מהקובץ או מבעל/ת נכס (kind: 'client' | 'owner').
+   אין להם ליד, ולכן האימות הוא הזמנה שהמסד יוצר (review_invite_create) רק
+   ללקוח/ה או לנכס של הסוכן/ת המחובר/ת. ההודעה יוצאת מהמספר של הסוכן/ת
+   (וואטסאפ בחלון חדש), והלקוח/ה כותב/ת בעצמו/ה בטופס: אין נוסח של חוות
+   דעת. בלי מספר תקין - מועתק הקישור. docs/agent-reviews.md */
+let reviewInviteBusy = false;
+async function requestReviewInvite(kind, subjectId, name, phone){
+  if (reviewInviteBusy) return;
+  reviewInviteBusy = true;
+  const wa = waLink(phone);
+  // החלון נפתח עכשיו, בתוך הלחיצה: ב-Safari ובאייפון חלון שנפתח אחרי קריאת רשת נחסם
+  const win = wa ? window.open('', '_blank') : null;
+  if (win) win.opener = null;
+  const done = msg => { if (win) win.close(); if (msg) showToast(msg); };
+  try{
+    const { data, error } = await sb.rpc('review_invite_create', { p_kind: kind, p_subject: subjectId });
+    if (error) return done('שגיאה: ' + heErr(error));
+    if (data?.status === 'already_reviewed') return done('כבר נכתבה חוות דעת דרך הקישור הזה. אין צורך לבקש שוב.');
+    if (data?.status !== 'ok' || !data.invite_id){
+      return done('לא נמצא ' + (kind === 'owner' ? 'נכס' : 'לקוח/ה') + ' שלכם עם המזהה הזה.');
+    }
+    const link = window.location.origin + '/review-request?invite=' + data.invite_id;
+    if (win){
+      win.location.href = wa + '?text=' + encodeURIComponent(reviewRequestText(name, link));
+      return;
+    }
+    // אין מספר תקין, או שהדפדפן חסם את החלון: הקישור מועתק, ואם ההעתקה נכשלה הוא מוצג
+    const why = wa ? 'הדפדפן חסם את פתיחת הוואטסאפ' : 'אין מספר תקין';
+    let copied = false;
+    if (navigator.clipboard && window.isSecureContext){
+      copied = await navigator.clipboard.writeText(link).then(() => true, () => false);
+    }
+    showToast(copied ? why + ', ולכן הקישור הועתק: אפשר להדביק ולשלוח.' : why + '. הקישור: ' + link, copied ? undefined : 8000);
+  } finally {
+    reviewInviteBusy = false;
   }
 }
 
@@ -22395,6 +22492,7 @@ const CARD_ICONS = {
   arrowUp:  '<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>',
   megaphone:'<path d="m3 11 18-5v12L3 14v-3Z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
   qr:       '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3Z"/><path d="M18 18h3v3h-3Z"/>',
+  star:     '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/>',
   chart:    '<path d="M3 3v18h18"/><path d="M7.5 16v-5"/><path d="M12 16V8"/><path d="M16.5 16v-3"/>',
   map:      '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Z"/><path d="M9 3v15"/><path d="M15 6v15"/>',
   sparkles: '<path d="m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9Z"/><path d="m18.5 15 .8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8Z"/>',
@@ -24769,6 +24867,11 @@ function buildClientCard(c){
     { label:'📅 פגישה / תזכורת',
       onClick:()=> openAgendaForm({ clientId: c.id, kind:'meeting', title:'פגישה עם ' + c.full_name }) },
   ];
+  // חוות דעת מהלקוח/ה (או מהבעלים): רק בקובץ של הסוכן/ת עצמו/ה, כמו ההזמנה במסד
+  if (c.agent_id === currentAgent.id){
+    moreItems.push({ label:'⭐ בקשת חוות דעת',
+      onClick:()=> requestReviewInvite('client', c.id, (c.full_name || '').trim(), c.phone) });
+  }
   // השיחות וההקלטות - רק למי שיש לו/ה יומן שיחות; אצל כל השאר היה נפתח "אין שיחות"
   const withCalls = callsBlockVisible();
   if (withCalls){

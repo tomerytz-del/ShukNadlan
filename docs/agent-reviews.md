@@ -181,5 +181,4 @@
 (`reviews.source_kind` = `client` או `owner`, ומוצגת בתגית באישור ב-CRM), והאישור שלה **לא ניתן על ידי הסוכן/ת שעליו/ה נכתבה**, גם לא
 כשהוא/היא מנהל/ת המשרד (`reviews_block_self_approval`, אכיפה במסד). במשרד שאין בו מנהל/ת אחר/ת (`needs_platform_review`) היא ממתינה
 למנהל/ת הפלטפורמה, שמקבל/ת התראה ורואה אותה בפאנל הביקורות. הזמנה שלא נוצלה עוברת לסוכן/ת שאליו/ה הלקוח/ה או הנכס עברו.
-`request_review` מקבל בדיוק אחד מ-`lead_id`, `client_id`, `property_id`. כפתור בכרטיס הלקוח/ה והנכס ב-CRM עוד לא נבנה (הפונקציה
-`review_invite_create` מוכנה לו). בדיקות: `scripts/review_request_test.ts` ו-`scripts/review_invites_test.py` (Postgres מקומי).
+`request_review` מקבל בדיוק אחד מ-`lead_id`, `client_id`, `property_id`. ב-CRM: "⭐ בקשת חוות דעת" בתפריט "עוד" של כרטיס הלקוח/ה, ואריח "חוות דעת" בכרטיס הנכס (`requestReviewInvite` ב-`assets/crm.js`, שקוראת ל-`review_invite_create`). וואטסאפ נפתח מהמספר של הסוכן/ת עם הקישור, ובלי מספר תקין הקישור מועתק. הכפתור רק לקובץ ולנכס של הסוכן/ת עצמו/ה, ולא בתצוגת מנהל/ת של נכס של סוכן/ת אחר/ת. בדיקות: `scripts/review_request_test.ts` ו-`scripts/review_invites_test.py` (Postgres מקומי) ו-`scripts/review_invite_crm_test.mjs` (הכפתור).
