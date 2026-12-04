@@ -187,8 +187,8 @@ agencyStarsClear.addEventListener('click', ()=> agencyStars.clear());
    re-validates server-side regardless, this is just to avoid showing a form
    that will fail on submit) ---------- */
 async function init(){
-  const leadId = new URLSearchParams(window.location.search).get('lead');
-  if (!leadId || !window.supabase){ showState('stateError'); return; }
+  const q = new URLSearchParams(window.location.search);
+  if (!(q.get('lead') || q.get('invite')) || !window.supabase){ showState('stateError'); return; }
 
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   // הערה: אין ל-anon גישת SELECT ל-leads בכלל (RLS חוסם — זה מכוון, ראו מודול 6 §2.2).
@@ -199,8 +199,10 @@ async function init(){
 
 document.getElementById('reviewForm').addEventListener('submit', async (e)=>{
   e.preventDefault();
-  const leadId = new URLSearchParams(window.location.search).get('lead');
-  if (!leadId){ showState('stateError'); return; }
+  const q = new URLSearchParams(window.location.search);
+  const leadId = q.get('lead');
+  const inviteId = q.get('invite');
+  if (!leadId && !inviteId){ showState('stateError'); return; }
   if (agentStars.value === 0){
     document.getElementById('feedback').style.color = 'var(--red)';
     document.getElementById('feedback').textContent = 'נא לבחור דירוג בכוכבים';
@@ -214,7 +216,8 @@ document.getElementById('reviewForm').addEventListener('submit', async (e)=>{
       method:'POST',
       headers:{ 'Content-Type':'application/json', 'apikey': SUPABASE_ANON_KEY, 'Authorization':'Bearer ' + SUPABASE_ANON_KEY },
       body: JSON.stringify({
-        lead_id: leadId,
+        // ליד (הקישור הקיים) או הזמנה (לקוח/ה מהקובץ, בעל/ת נכס): אחד בלבד.
+        ...(inviteId ? { invite_id: inviteId } : { lead_id: leadId }),
         rating: agentStars.value,
         // ‏null ולא 0 כשלא נבחר דירוג למשרד: "לא עניתי" ו"עניתי גרוע" הם שתי
         // תשובות שונות, והראשונה לא אמורה להיכנס לממוצע בכלל.
@@ -227,6 +230,7 @@ document.getElementById('reviewForm').addEventListener('submit', async (e)=>{
     if (!res.ok || data.error){
       const messages = {
         lead_not_found: 'הקישור לא תקין',
+        invite_not_found: 'הקישור לא תקין',
         lead_not_eligible: 'לא ניתן להשאיר חוות דעת עבור פנייה זו',
         review_already_submitted: 'כבר נשלחה חוות דעת עבור הפנייה הזו',
       };

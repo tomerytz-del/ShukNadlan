@@ -5,6 +5,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 // בצד השרת — לא טופס פתוח בעמוד: צריך lead_id שהוא (1) קיים, (2) status='unlocked'
 // (הוכחה שהיה קשר אמתי עם הסוכן, לא רק מוסתר), (3) ללא כבר יש לו ביקורת
 // (unique constraint ב-DB כ-fallback אחרון, אבל בודקים גם כאן מראש לקבל הודה ברורה).
+// לקוח/ה מהקובץ ובעל/ת נכס נכנסים דרך invite_id (טבלת review_invites): ההזמנה היא האימות.
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -41,8 +42,11 @@ Deno.serve(async (req: Request) => {
     return json({ error: "invalid_json" }, 400);
   }
 
-  const { lead_id, rating, agency_rating, text, reviewer_display_name } = body;
-  if (!lead_id || !rating) return json({ error: "missing_fields", required: ["lead_id", "rating"] }, 400);
+  const { lead_id, invite_id, rating, agency_rating, text, reviewer_display_name } = body;
+  // ליד, או הזמנה (לקוח/ה מהקובץ או בעל/ת נכס): אחד מהם, לא שניהם.
+  if ((!lead_id && !invite_id) || (lead_id && invite_id) || !rating) {
+    return json({ error: "missing_fields", required: ["lead_id | invite_id", "rating"] }, 400);
+  }
   const ratingNum = Number(rating);
   if (!Number.isInteger(ratingNum) || ratingNum < 1 || ratingNum > 5) {
     return json({ error: "invalid_rating" }, 400);
@@ -56,31 +60,46 @@ Deno.serve(async (req: Request) => {
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
   try {
-    const { data: lead, error: leadErr } = await supabase
-      .from("leads")
-      .select("id, status, agency_id, agent_id")
-      .eq("id", lead_id)
-      .single();
+    let subject: Record<string, unknown>;
+    let defaultName = "לקוח מאומת";
+    if (invite_id) {
+      const { data: invite } = await supabase
+        .from("review_invites")
+        .select("id, agent_id, agency_id, subject_kind")
+        .eq("id", String(invite_id))
+        .maybeSingle();
+      if (!invite) return json({ error: "invite_not_found" }, 404);
+      const { data: existing } = await supabase
+        .from("reviews").select("id").eq("invite_id", invite.id).maybeSingle();
+      if (existing) return json({ error: "review_already_submitted" }, 409);
+      if (invite.subject_kind === "owner") defaultName = "בעל/ת נכס מאומת/ת";
+      subject = { agency_id: invite.agency_id, agent_id: invite.agent_id, invite_id: invite.id };
+    } else {
+      const { data: lead, error: leadErr } = await supabase
+        .from("leads")
+        .select("id, status, agency_id, agent_id")
+        .eq("id", lead_id)
+        .single();
 
-    if (leadErr || !lead) return json({ error: "lead_not_found" }, 404);
-    if (lead.status !== "unlocked") {
-      return json({ error: "lead_not_eligible", detail: "ניתן לבקש ביקורת רק על ליד שהיה בו קשר בפועל" }, 403);
+      if (leadErr || !lead) return json({ error: "lead_not_found" }, 404);
+      if (lead.status !== "unlocked") {
+        return json({ error: "lead_not_eligible", detail: "ניתן לבקש ביקורת רק על ליד שהיה בו קשר בפועל" }, 403);
+      }
+
+      const { data: existing } = await supabase
+        .from("reviews")
+        .select("id")
+        .eq("linked_lead_id", lead_id)
+        .maybeSingle();
+      if (existing) return json({ error: "review_already_submitted" }, 409);
+      subject = { agency_id: lead.agency_id, agent_id: lead.agent_id, linked_lead_id: lead_id };
     }
 
-    const { data: existing } = await supabase
-      .from("reviews")
-      .select("id")
-      .eq("linked_lead_id", lead_id)
-      .maybeSingle();
-    if (existing) return json({ error: "review_already_submitted" }, 409);
-
     const basePayload = {
-      agency_id: lead.agency_id,
-      agent_id: lead.agent_id,
-      linked_lead_id: lead_id,
+      ...subject,
       rating: ratingNum,
       text: text ?? null,
-      reviewer_display_name: reviewer_display_name || "לקוח מאומת",
+      reviewer_display_name: reviewer_display_name || defaultName,
       status: "pending",
     };
 
