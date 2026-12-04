@@ -59,6 +59,9 @@ Deno.serve(async (req: Request) => {
 
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
+  const hasReview = async (column: "invite_id" | "linked_lead_id", value: string) =>
+    !!(await supabase.from("reviews").select("id").eq(column, value).maybeSingle()).data;
+
   try {
     let subject: Record<string, unknown>;
     let defaultName = "לקוח מאומת";
@@ -69,9 +72,7 @@ Deno.serve(async (req: Request) => {
         .eq("id", String(invite_id))
         .maybeSingle();
       if (!invite) return json({ error: "invite_not_found" }, 404);
-      const { data: existing } = await supabase
-        .from("reviews").select("id").eq("invite_id", invite.id).maybeSingle();
-      if (existing) return json({ error: "review_already_submitted" }, 409);
+      if (await hasReview("invite_id", invite.id)) return json({ error: "review_already_submitted" }, 409);
       if (invite.subject_kind === "owner") defaultName = "בעל/ת נכס מאומת/ת";
       subject = { agency_id: invite.agency_id, agent_id: invite.agent_id, invite_id: invite.id };
     } else {
@@ -86,12 +87,7 @@ Deno.serve(async (req: Request) => {
         return json({ error: "lead_not_eligible", detail: "ניתן לבקש ביקורת רק על ליד שהיה בו קשר בפועל" }, 403);
       }
 
-      const { data: existing } = await supabase
-        .from("reviews")
-        .select("id")
-        .eq("linked_lead_id", lead_id)
-        .maybeSingle();
-      if (existing) return json({ error: "review_already_submitted" }, 409);
+      if (await hasReview("linked_lead_id", lead_id)) return json({ error: "review_already_submitted" }, 409);
       subject = { agency_id: lead.agency_id, agent_id: lead.agent_id, linked_lead_id: lead_id };
     }
 

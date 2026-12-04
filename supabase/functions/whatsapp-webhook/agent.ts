@@ -11014,7 +11014,7 @@ async function toolInviteTeamMember(ctx: ToolContext, input: Record<string, unkn
 /**
  * בקשת חוות דעת: **הלקוח/ה כותב/ת, הסוכן/ת והבוט לא.** כפתור שפותח את הצ'אט עם הלקוח/ה (מהמספר של הסוכן/ת,
  * כמו ב"בקשת חוות דעת" בכרטיס הליד ב-CRM), וההודעה נושאת רק את הקישור לטופס `review-request?lead=`.
- * האימות הוא הליד (`linked_lead_id`, status unlocked), בדיוק כמו submit-review. אין שדה נוסח.
+ * האימות הוא הליד (`linked_lead_id`, status unlocked) או הזמנה (`review_invites`, לקוח/ה או בעל/ת נכס), כמו ב-submit-review. אין שדה נוסח.
  */
 async function toolRequestReview(ctx: ToolContext, input: Record<string, unknown>) {
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
