@@ -22223,15 +22223,15 @@ function reviewLink(leadId){
   return window.location.origin + '/review-request?lead=' + leadId;
 }
 
-/* פתיחת וואטסאפ עם הודעה מוכנה. הקישור נפתח בחלון חדש ולא נשלח מהשרת -
-   ההודעה יוצאת מהמספר של הסוכן/ת עצמו/ה, וזו הסיבה שהיא גם נקראת אישית
-   ולא כהודעת מערכת. */
 /* נוסח ההודעה לבקשת חוות דעת: אחד לליד, ללקוח/ה ולבעלים. רק הקישור והברכה, בלי נוסח של חוות דעת. */
 function reviewRequestText(name, link){
   return (name ? `היי ${name},` : 'היי,') + '\n' +
     'שמחתי לעזור! אשמח מאוד אם תוכל/י להשאיר חוות דעת קצרה - זה לוקח פחות מדקה ועוזר לי מאוד:\n' + link;
 }
 
+/* פתיחת וואטסאפ עם הודעה מוכנה. הקישור נפתח בחלון חדש ולא נשלח מהשרת -
+   ההודעה יוצאת מהמספר של הסוכן/ת עצמו/ה, וזו הסיבה שהיא גם נקראת אישית
+   ולא כהודעת מערכת. */
 function sendReviewLinkWhatsApp(lead){
   const wa = waLink(lead.display_phone);
   if (!wa){ showToast('אין מספר טלפון תקין לליד הזה'); return; }
@@ -22259,26 +22259,36 @@ function copyReviewLink(leadId, btn){
    ללקוח/ה או לנכס של הסוכן/ת המחובר/ת. ההודעה יוצאת מהמספר של הסוכן/ת
    (וואטסאפ בחלון חדש), והלקוח/ה כותב/ת בעצמו/ה בטופס: אין נוסח של חוות
    דעת. בלי מספר תקין - מועתק הקישור. docs/agent-reviews.md */
+let reviewInviteBusy = false;
 async function requestReviewInvite(kind, subjectId, name, phone){
-  const { data, error } = await sb.rpc('review_invite_create', { p_kind: kind, p_subject: subjectId });
-  if (error){ showToast('שגיאה: ' + heErr(error)); return; }
-  if (data?.status === 'already_reviewed'){
-    showToast('כבר נכתבה חוות דעת דרך הקישור הזה. אין צורך לבקש שוב.');
-    return;
-  }
-  if (data?.status !== 'ok' || !data.invite_id){
-    showToast('לא נמצא ' + (kind === 'owner' ? 'נכס' : 'לקוח/ה') + ' שלכם עם המזהה הזה.');
-    return;
-  }
-  const link = window.location.origin + '/review-request?invite=' + data.invite_id;
+  if (reviewInviteBusy) return;
+  reviewInviteBusy = true;
   const wa = waLink(phone);
-  if (wa){
-    window.open(wa + '?text=' + encodeURIComponent(reviewRequestText(name, link)), '_blank', 'noopener');
-  } else if (navigator.clipboard && window.isSecureContext){
-    await navigator.clipboard.writeText(link).catch(() => {});
-    showToast('אין מספר תקין, ולכן הקישור הועתק: אפשר להדביק ולשלוח.');
-  } else {
-    showToast('אין מספר תקין. הקישור: ' + link, 8000);
+  // החלון נפתח עכשיו, בתוך הלחיצה: ב-Safari ובאייפון חלון שנפתח אחרי קריאת רשת נחסם
+  const win = wa ? window.open('', '_blank') : null;
+  if (win) win.opener = null;
+  const done = msg => { if (win) win.close(); if (msg) showToast(msg); };
+  try{
+    const { data, error } = await sb.rpc('review_invite_create', { p_kind: kind, p_subject: subjectId });
+    if (error) return done('שגיאה: ' + heErr(error));
+    if (data?.status === 'already_reviewed') return done('כבר נכתבה חוות דעת דרך הקישור הזה. אין צורך לבקש שוב.');
+    if (data?.status !== 'ok' || !data.invite_id){
+      return done('לא נמצא ' + (kind === 'owner' ? 'נכס' : 'לקוח/ה') + ' שלכם עם המזהה הזה.');
+    }
+    const link = window.location.origin + '/review-request?invite=' + data.invite_id;
+    if (win){
+      win.location.href = wa + '?text=' + encodeURIComponent(reviewRequestText(name, link));
+      return;
+    }
+    // אין מספר תקין, או שהדפדפן חסם את החלון: הקישור מועתק, ואם ההעתקה נכשלה הוא מוצג
+    const why = wa ? 'הדפדפן חסם את פתיחת הוואטסאפ' : 'אין מספר תקין';
+    let copied = false;
+    if (navigator.clipboard && window.isSecureContext){
+      copied = await navigator.clipboard.writeText(link).then(() => true, () => false);
+    }
+    showToast(copied ? why + ', ולכן הקישור הועתק: אפשר להדביק ולשלוח.' : why + '. הקישור: ' + link, copied ? undefined : 8000);
+  } finally {
+    reviewInviteBusy = false;
   }
 }
 
