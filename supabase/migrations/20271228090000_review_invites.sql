@@ -224,6 +224,7 @@ begin
   end if;
 end $$;
 
+-- ההתראות כאן חיות (טריגר), לא מילוי: suppress_push = false במפורש.
 -- ההתראה למנהלי המשרד כבר קיימת; נוספת התראה למנהל/ת הפלטפורמה כשאין מי שיאשר.
 create or replace function public.notify_on_new_review()
 returns trigger
@@ -252,7 +253,7 @@ begin
   end if;
 
   if new.agent_id is not null then
-    insert into notifications (agent_id, type, title, body, related_lead_id, related_review_id)
+    insert into notifications (agent_id, type, title, body, related_lead_id, related_review_id, suppress_push)
     values (
       new.agent_id,
       'review_new',
@@ -261,7 +262,8 @@ begin
         || case new.status when 'published' then ' · פורסמה' else ' · ממתינה לאישור המשרד' end
         || coalesce(' · "' || v_excerpt || '"', ''),
       new.linked_lead_id,
-      new.id
+      new.id,
+      false
     );
   end if;
 
@@ -274,7 +276,7 @@ begin
          and active = true
          and id is distinct from new.agent_id
     loop
-      insert into notifications (agent_id, type, title, body, related_lead_id, related_review_id)
+      insert into notifications (agent_id, type, title, body, related_lead_id, related_review_id, suppress_push)
       values (
         v_mgr,
         'review_new',
@@ -282,7 +284,8 @@ begin
         coalesce(v_agent_name, 'סוכן/ת') || ' · ' || v_stars || ' · ' || v_reviewer
           || coalesce(' · "' || v_excerpt || '"', ''),
         new.linked_lead_id,
-        new.id
+        new.id,
+        false
       );
     end loop;
 
@@ -291,7 +294,7 @@ begin
       for v_mgr in
         select id from agency_members where is_platform_admin = true and active = true
       loop
-        insert into notifications (agent_id, type, title, body, related_lead_id, related_review_id)
+        insert into notifications (agent_id, type, title, body, related_lead_id, related_review_id, suppress_push)
         values (
           v_mgr,
           'review_new',
@@ -299,7 +302,8 @@ begin
           coalesce(v_agent_name, 'סוכן/ת') || ' · ' || v_stars || ' · ' || v_reviewer
             || coalesce(' · "' || v_excerpt || '"', ''),
           new.linked_lead_id,
-          new.id
+          new.id,
+          false
         );
       end loop;
     end if;
