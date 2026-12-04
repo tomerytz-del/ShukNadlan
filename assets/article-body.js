@@ -14,8 +14,10 @@
    ל-`<a>`, **וכך גם כתובת של האתר עצמו בלי סכמה** (‏`shuknadlan.co.il/prices`,
    עם או בלי `www`): כותבים אותה כך מההרגל, והיא נשארה טקסט שאי אפשר ללחוץ עליו.
    רק האתר שלנו, לא מארח אחר בלי סכמה. הקישור שנבנה הוא `https://`: כתובת של shuknadlan.co.il נפתחת באותה לשונית, והטקסט שלה הוא
-   הנתיב המפוענח (לא הכתובת המקודדת); כתובת חיצונית נפתחת בלשונית חדשה עם
-   ‏rel="noopener nofollow". סכמה אחרת נשארת טקסט. אין כאן HTML שנשמר במסד.
+   הנתיב המפוענח (לא הכתובת המקודדת); כתובת חיצונית חשופה נפתחת בלשונית חדשה עם
+   ‏rel="noopener nofollow". ‏`[טקסט](כתובת)` הוא קישור שהטקסט שלו נבחר:
+   נתיב או האתר שלנו באותה לשונית, וכתובת חיצונית בלשונית חדשה עם
+   ‏rel="noopener" בלי nofollow. סכמה אחרת נשארת טקסט. אין כאן HTML שנשמר במסד.
    ========================================================================== */
 (function (root) {
   /* ‏עותק משלו ולא escapeHtml: הקובץ רץ גם בשרת, שם אין esc.js. לכן כל
@@ -56,12 +58,22 @@
         }
         list = null;
 
+        /* ‏`> ` אחרי ציטוט הוא ייחוס, לא פסקה. הסימן לא מוצג. שורה כזו
+           בלי ציטוט לפניה נשארת טקסט. */
+        if (/^>\s+\S/.test(line)) {
+          var prev = out[out.length - 1];
+          if (prev && prev.tag === 'blockquote' && !prev.cite && !para.length) {
+            prev.cite = line.replace(/^>\s+/, '');
+            return;
+          }
+        }
+
         if (line.length <= 70 && /:$/.test(line)) {
           flush();
           out.push({ tag: 'h2', text: line.replace(/:$/, '') });
           return;
         }
-        if (/^["'״”“]/.test(line)) {
+        if (/^["'״”“«]/.test(line)) {
           flush();
           out.push({ tag: 'blockquote', text: line });
           return;
@@ -165,7 +177,36 @@
     return '<a href="' + href + '" dir="ltr" rel="noopener nofollow" target="_blank">' + escapeHtml(raw) + '</a>';
   }
 
-  function linkify(text) {
+  /* ‏קישור שהטקסט שלו נבחר. נתיב יחסי או כתובת של האתר נשארים באותה לשונית.
+     כתובת חיצונית: לשונית חדשה ו-rel=noopener, בלי nofollow, כי מי שכתב/ה
+     את הטקסט בחר/ה לצטט. סכמה אחרת, או כתובת שבורה, נשארת טקסט. */
+  function labeledLink(label, rawHref) {
+    var text = String(label || '').trim();
+    var href = String(rawHref || '').trim();
+    if (!text || !href) return null;
+    if (/[\s<>"'`\\\u0000-\u001F\u007F]/.test(href)) return null;
+    var external = false;
+    if (href.charAt(0) === '/') {
+      if (href.charAt(1) === '/' || href.charAt(1) === '\\') return null;
+    } else if (/^https?:\/\//i.test(href)) {
+      var url;
+      try { url = new URL(href); }
+      catch (e) { return null; }
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+      if (url.username || url.password) return null;
+      external = !isSameSite(url);
+    } else {
+      return null;
+    }
+    var safeHref = escapeHtml(href);
+    var safeText = escapeHtml(text);
+    if (external) {
+      return '<a href="' + safeHref + '" rel="noopener" target="_blank">' + safeText + '</a>';
+    }
+    return '<a href="' + safeHref + '">' + safeText + '</a>';
+  }
+
+  function linkifyBare(text) {
     var src = String(text || '');
     var re = /https?:\/\/|(?:www\.)?shuknadlan\.co\.il/gi;
     var out = '';
@@ -201,6 +242,23 @@
     return out;
   }
 
+  function linkify(text) {
+    var src = String(text || '');
+    var re = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+    var out = '';
+    var last = 0;
+    var m;
+    while ((m = re.exec(src)) !== null) {
+      var anchor = labeledLink(m[1], m[2]);
+      if (!anchor) continue;
+      out += linkifyBare(src.slice(last, m.index));
+      out += anchor;
+      last = m.index + m[0].length;
+    }
+    out += linkifyBare(src.slice(last));
+    return out;
+  }
+
   function html(text) {
     return parse(text).map(function (b) {
       if (b.tag === 'ul') {
@@ -208,10 +266,93 @@
           return '<li>' + linkify(item) + '</li>';
         }).join('') + '</ul>';
       }
+      var inner = linkify(b.text || '');
+      if (b.tag === 'blockquote' && b.cite) inner += '<footer>' + linkify(b.cite) + '</footer>';
       var cls = b.lead ? ' class="lead-para"' : '';
-      return '<' + b.tag + cls + '>' + linkify(b.text || '') + '</' + b.tag + '>';
+      return '<' + b.tag + cls + '>' + inner + '</' + b.tag + '>';
     }).join('');
   }
 
-  root.ShukArticleBody = { parse: parse, html: html };
+  /* ‏סיכום הכתבה במגזין הבלוק. הדף שלנו הוא Article, לא NewsArticle.
+     ה-H1 קצר מכותרת המסמך, וכותרת המשנה היא תיאור המטא ולא נחשפת בגוף.
+     האדם ב-about הוא שם בלבד: בלי רישיון ובלי מזהה. */
+  var PRESS_SLUG = 'איך-זה-לא-קרה-קודם-מגזין-הבלוק';
+  var PRESS_H1 = 'איך זה לא קרה קודם?';
+  var PRESS_SOURCE = 'https://www.theblock.co.il/2026/11/30/shuk-nadlan-tomer-yitzhak/';
+
+  function isPressSummary(a) {
+    return !!a && String(a.slug || '') === PRESS_SLUG;
+  }
+
+  function pageH1(a) {
+    if (isPressSummary(a)) return PRESS_H1;
+    return String((a && a.title) || 'כתבה');
+  }
+
+  function pressDocumentTitle(a) {
+    return String((a && a.title) || '').trim();
+  }
+
+  function pressDescription(a) {
+    return String((a && a.subtitle) || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function pressJsonLd(a, canonical) {
+    var source = {
+      '@type': 'NewsArticle',
+      '@id': PRESS_SOURCE + '#source',
+      url: PRESS_SOURCE,
+      headline: PRESS_H1,
+      datePublished: '2026-11-30',
+      inLanguage: 'he',
+      author: { '@type': 'Person', name: 'קרן שרה חיות' },
+      publisher: { '@type': 'Organization', name: 'מגזין הבלוק' }
+    };
+    var title = pressDocumentTitle(a);
+    var description = pressDescription(a);
+    var pageId = canonical + '#webpage';
+    var articleId = canonical + '#article';
+    var article = {
+      '@type': 'Article',
+      '@id': articleId,
+      headline: PRESS_H1,
+      name: title,
+      description: description,
+      inLanguage: 'he',
+      url: canonical,
+      mainEntityOfPage: { '@id': pageId },
+      author: { '@type': 'Organization', name: 'שוק נדל״ן', url: 'https://shuknadlan.co.il/' },
+      publisher: { '@type': 'Organization', name: 'שוק נדל״ן', url: 'https://shuknadlan.co.il/' },
+      about: { '@type': 'Person', name: 'תומר יצחק' },
+      isBasedOn: source,
+      citation: source
+    };
+    var published = String((a && a.published_at) || '').trim();
+    if (published) article.datePublished = published;
+    return {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'WebPage',
+          '@id': pageId,
+          url: canonical,
+          name: title,
+          description: description,
+          inLanguage: 'he',
+          mainEntity: { '@id': articleId }
+        },
+        article
+      ]
+    };
+  }
+
+  root.ShukArticleBody = {
+    parse: parse,
+    html: html,
+    isPressSummary: isPressSummary,
+    pageH1: pageH1,
+    pressDocumentTitle: pressDocumentTitle,
+    pressDescription: pressDescription,
+    pressJsonLd: pressJsonLd
+  };
 })(typeof window !== 'undefined' ? window : globalThis);
