@@ -613,6 +613,18 @@ function openDemandCapLeft(){
   return st ? Math.max(0, (st.daily_cap || 0) - (st.my_today || 0)) : null;
 }
 
+/* לא נתפס קודם, ובתוך זה פייסבוק קודם. בתוך כל רביעייה נשאר הסדר
+   ש-open_demand_rows כבר החזיר (posted_at יורד). פוסט פייסבוק שכבר
+   נתפס לא עולה מעל ביקוש פתוח ממקור אחר. */
+function openDemandFacebookFirst(rows){
+  const openFb = [], openRest = [], mineFb = [], mineRest = [];
+  for (const d of rows || []){
+    const fb = String(d.source || '').indexOf('facebook') === 0;
+    (d.mine ? (fb ? mineFb : mineRest) : (fb ? openFb : openRest)).push(d);
+  }
+  return openFb.concat(openRest, mineFb, mineRest);
+}
+
 function renderOpenDemand(listEl){
   document.getElementById('leadsMore').innerHTML = '';
   const st = openDemandStats, left = openDemandCapLeft();
@@ -634,7 +646,7 @@ function renderOpenDemand(listEl){
     listEl.innerHTML = hint + '<div class="empty-state">אין כרגע ביקוש פתוח בעיר שלך.</div>';
     return;
   }
-  listEl.innerHTML = hint + openDemandRows.map(d => {
+  listEl.innerHTML = hint + openDemandFacebookFirst(openDemandRows).map(d => {
     const socialTalk = d.source === 'instagram_dm' || d.source === 'instagram_comment' || d.source === 'facebook_dm' || d.source === 'facebook_comment';
     const src = socialTalk
       ? (d.source.indexOf('instagram') === 0 ? 'אינסטגרם' : 'פייסבוק')
