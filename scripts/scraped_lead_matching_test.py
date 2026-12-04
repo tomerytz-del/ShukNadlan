@@ -15,6 +15,7 @@ PHONE_HASH = ROOT / "supabase/migrations/20271031250000_scraped_leads_phone_hash
 MADLAN = ROOT / "supabase/migrations/20271111150000_scraped_lead_madlan.sql"
 BOARD_ROUTING = ROOT / "supabase/migrations/20271115210000_board_lead_routing_log.sql"
 BOARD_RR = ROOT / "supabase/migrations/20271227090000_board_lead_round_robin.sql"
+BOARD_GATE = ROOT / "supabase/migrations/20271229090000_board_rr_noresp_gate.sql"
 REF_SQL = ROOT / "supabase/migrations/20270812090000_scraped_leads.sql"
 
 SETUP = r"""
@@ -1199,6 +1200,21 @@ def main():
       alter table public.scraped_leads add column if not exists duplicate_of uuid;
       alter table public.scraped_leads add column if not exists duplicate_match jsonb;
       alter table public.leads add column if not exists first_response_at timestamptz;
+      create table if not exists public.lead_work (
+        lead_id uuid not null,
+        agent_id uuid not null,
+        stage text not null default 'new',
+        note text,
+        updated_at timestamptz not null default now(),
+        primary key (lead_id, agent_id)
+      );
+      create table if not exists public.agent_calls (
+        id uuid primary key default gen_random_uuid(),
+        agent_id uuid not null,
+        lead_id uuid,
+        status text not null default 'answered',
+        created_at timestamptz not null default now()
+      );
       create or replace function public.scraped_lead_broker_block(p text)
       returns boolean language sql immutable as $$ select false $$;
       create or replace function public.listing_area_text(p text)
@@ -1230,6 +1246,18 @@ def main():
     if psql(db, sql_text="select value::text from public.pricing_config where key = 'board_rr_enabled'") != "7":
         fail("הרצה שנייה דרסה את הדגל")
     psql(db, sql_text="update public.pricing_config set value = 0 where key = 'board_rr_enabled'")
+    psql(db, BOARD_GATE)
+    psql(db, BOARD_GATE)
+    if psql(db, sql_text="select value::text from public.pricing_config where key = 'board_rr_enabled'") != "0":
+        fail("שער המענה הדליק את הסיבוב")
+    if psql(db, sql_text="select value::text from public.pricing_config where key = 'board_rr_noresp_gate'") != "5":
+        fail("השער לא נקבע ל-5 לידים")
+    psql(db, sql_text="update public.pricing_config set value = 9 where key = 'board_rr_noresp_gate'")
+    psql(db, BOARD_GATE)
+    if psql(db, sql_text="select value::text from public.pricing_config where key = 'board_rr_noresp_gate'") != "5":
+        fail("הרצה שנייה לא החזירה את השער ל-5")
+    if psql(db, sql_text="select value::text from public.pricing_config where key = 'board_rr_enabled'") != "0":
+        fail("הרצה שנייה של השער הדליקה את הסיבוב")
     idx = psql(db, sql_text="""
       select count(*)::text from pg_indexes
        where schemaname = 'public' and tablename = 'leads'
@@ -1411,6 +1439,97 @@ def main():
     answered = board_add()
     if answered != f"consented|{a1}":
         fail(f"מענה אחד לא החזיר את הסוכן/ת לסבב: {answered}")
+
+    # 5 לידים ב-14 יום בלי מענה מדלגים. 4 לא. שלב, הערה ושיחה הם מענה
+    # גם בלי first_response_at. מחוץ ל-14 יום לא נספר. דגל כבוי מתעלם.
+    def tune_gate(gate, enabled=1):
+        psql(db, sql_text=f"""
+          update public.pricing_config set value = {enabled} where key = 'board_rr_enabled';
+          update public.pricing_config set value = 50 where key = 'board_rr_agent_daily_cap';
+          update public.pricing_config set value = 0 where key = 'board_rr_score_band';
+          update public.pricing_config set value = {gate} where key = 'board_rr_noresp_gate';
+        """)
+
+    probe = psql(db, sql_text=f"""
+      insert into public.scraped_leads (
+        id, lead_type, status, source, post_url, external_ref, city, city_id,
+        deal_type, property_type, rooms, budget, posted_at
+      ) values (
+        'cccccccc-cccc-cccc-cccc-cccccccccc99', 'owner_inbound', 'pending_consent', 'yad2',
+        'https://www.yad2.co.il/item/gate-probe', 'yad2.co.il/item/gate-probe',
+        'עפולה', '{city}', 'sale', 'דירה', 4, 1400000, now()
+      )
+      on conflict (source, external_ref) do update set rooms = 4
+      returning id::text
+    """)
+
+    def who():
+        return psql(db, sql_text=f"""
+          select coalesce(agent_id::text, '')
+            from public.scraped_lead_pick_agent('{probe}', '{city}', 'sale', 'דירה')
+        """)
+
+    clear_board()
+    psql(db, sql_text="delete from public.lead_work; delete from public.agent_calls;")
+    tune_gate(5)
+    for _ in range(4):
+        plant(a1, "3 days")
+    plant(a2, "1 hour", responded=True)
+    if who() != a1:
+        fail("4 לידים בלי מענה דילגו על הסוכן/ת")
+    plant(a1, "3 days")
+    if who() != a2:
+        fail("5 לידים בלי מענה לא דילגו")
+    lead_id = psql(db, sql_text=f"""
+      select id::text from public.leads
+       where agent_id = '{a1}' and source = 'yad2' and first_response_at is null
+       order by created_at limit 1
+    """)
+    psql(db, sql_text=f"""
+      insert into public.lead_work (lead_id, agent_id, stage)
+      values ('{lead_id}', '{a1}', 'contacted');
+    """)
+    if who() != a1:
+        fail("שלב טיפול לא נחשב מענה")
+    psql(db, sql_text=f"""
+      update public.lead_work set stage = 'new', note = 'חזרתי אליו'
+       where lead_id = '{lead_id}' and agent_id = '{a1}';
+    """)
+    if who() != a1:
+        fail("הערה בכרטיס לא נחשבה מענה")
+    psql(db, sql_text=f"""
+      update public.lead_work set stage = 'new', note = null
+       where lead_id = '{lead_id}' and agent_id = '{a1}';
+    """)
+    if who() != a2:
+        fail("שלב חדש בלי הערה נחשב מענה")
+    psql(db, sql_text=f"""
+      insert into public.agent_calls (agent_id, lead_id, status)
+      values ('{a1}', '{lead_id}', 'missed');
+    """)
+    if who() != a1:
+        fail("שיחה על הליד לא נחשבה מענה")
+    psql(db, sql_text="delete from public.agent_calls;")
+    clear_board()
+    for _ in range(5):
+        plant(a1, "15 days")
+    plant(a2, "1 hour", responded=True)
+    if who() != a1:
+        fail("לידים מלפני 15 יום נכנסו לחלון של 14")
+    psql(db, sql_text="update public.pricing_config set value = 0 where key = 'board_rr_enabled'")
+    clear_board()
+    for _ in range(5):
+        plant(a1, "3 days")
+    plant(a2, "1 hour", responded=True)
+    off_gate = who()
+    if off_gate != a1:
+        fail(f"דגל כבוי הפעיל את שער המענה: {off_gate}")
+    psql(db, sql_text="""
+      update public.pricing_config set value = 1 where key = 'board_rr_enabled';
+      update public.pricing_config set value = 5 where key = 'board_rr_agent_daily_cap';
+      update public.pricing_config set value = 0 where key = 'board_rr_score_band';
+      update public.pricing_config set value = 0 where key = 'board_rr_noresp_gate';
+    """)
 
     # שתי קליטות במקביל, מקורות שונים, בלי מנעול משותף של התקרה.
     clear_board()
