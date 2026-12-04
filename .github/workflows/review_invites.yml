@@ -5,13 +5,13 @@ name: הזמנות לחוות דעת
 on:
   pull_request:
     paths:
-      - "supabase/migrations/20271230090000_review_invites.sql"
+      - "supabase/migrations/20280102090000_review_invites.sql"
       - "scripts/review_invites_test.py"
       - ".github/workflows/review_invites.yml"
   push:
     branches: [main]
     paths:
-      - "supabase/migrations/20271230090000_review_invites.sql"
+      - "supabase/migrations/20280102090000_review_invites.sql"
       - "scripts/review_invites_test.py"
       - ".github/workflows/review_invites.yml"
   workflow_dispatch:

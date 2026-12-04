@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MIG = ROOT / "supabase/migrations/20271230090000_review_invites.sql"
+MIG = ROOT / "supabase/migrations/20280102090000_review_invites.sql"
 DB = os.environ.get("REVIEW_INVITES_DB", "review_invites_test")
 A1 = "a1111111-1111-1111-1111-111111111111"
 A2 = "a2222222-2222-2222-2222-222222222222"
