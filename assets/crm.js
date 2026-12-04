@@ -17496,6 +17496,15 @@ function buildPropertyCard(p, agentId){
     });
   }
 
+  // חוות דעת מבעל/ת הנכס: הנכס של הסוכן/ת עצמו/ה (ההזמנה נבדקת כך גם במסד)
+  if (p.agent_id === agentId && !officeView){
+    addQuickAction(actions, {
+      label:'חוות דעת', icon:'star',
+      title:'בקשת חוות דעת מבעל/ת הנכס: הקישור נשלח מהוואטסאפ שלכם והבעלים כותב/ת בעצמו/ה',
+      onClick: () => requestReviewInvite('owner', p.id, ownerName, ownerRow?.owner_phone),
+    });
+  }
+
   if (p.status === 'active'){
     /* שת"פ ויריד הבתים הפתוחים היו שני כפתורים רחבים בשורה משלהם מתחת
        לרשת. שתי שורות שלמות לשתי פעולות, בזמן שהרשת שמעליהן נגמרה
@@ -22243,6 +22252,36 @@ function copyReviewLink(leadId, btn){
   }
 }
 
+/* בקשת חוות דעת מלקוח/ה מהקובץ או מבעל/ת נכס (kind: 'client' | 'owner').
+   אין להם ליד, ולכן האימות הוא הזמנה שהמסד יוצר (review_invite_create) רק
+   ללקוח/ה או לנכס של הסוכן/ת המחובר/ת. ההודעה יוצאת מהמספר של הסוכן/ת
+   (וואטסאפ בחלון חדש), והלקוח/ה כותב/ת בעצמו/ה בטופס: אין נוסח של חוות
+   דעת. בלי מספר תקין - מועתק הקישור. docs/agent-reviews.md */
+async function requestReviewInvite(kind, subjectId, name, phone){
+  const { data, error } = await sb.rpc('review_invite_create', { p_kind: kind, p_subject: subjectId });
+  if (error){ showToast('שגיאה: ' + heErr(error)); return; }
+  if (data?.status === 'already_reviewed'){
+    showToast('כבר נכתבה חוות דעת דרך הקישור הזה. אין צורך לבקש שוב.');
+    return;
+  }
+  if (data?.status !== 'ok' || !data.invite_id){
+    showToast('לא נמצא ' + (kind === 'owner' ? 'נכס' : 'לקוח/ה') + ' שלכם עם המזהה הזה.');
+    return;
+  }
+  const link = window.location.origin + '/review-request?invite=' + data.invite_id;
+  const wa = waLink(phone);
+  if (wa){
+    const text = (name ? `היי ${name},` : 'היי,') + '\n' +
+      'שמחתי לעזור! אשמח מאוד אם תוכל/י להשאיר חוות דעת קצרה - זה לוקח פחות מדקה ועוזר לי מאוד:\n' + link;
+    window.open(wa + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
+  } else if (navigator.clipboard && window.isSecureContext){
+    await navigator.clipboard.writeText(link).catch(() => {});
+    showToast('אין מספר תקין, ולכן הקישור הועתק: אפשר להדביק ולשלוח.');
+  } else {
+    showToast('אין מספר תקין. הקישור: ' + link, 8000);
+  }
+}
+
 /* המחיר מחושב כאן באותה לוגיקה של claim_lead ב-DB, רק כדי להציג אותו לפני
    האישור - השרת נשאר הסמכות, והטוסט אחרי ההצלחה מציג את מה שנגבה בפועל. */
 function quotaUsedThisCycle(){
@@ -22395,6 +22434,7 @@ const CARD_ICONS = {
   arrowUp:  '<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>',
   megaphone:'<path d="m3 11 18-5v12L3 14v-3Z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
   qr:       '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3Z"/><path d="M18 18h3v3h-3Z"/>',
+  star:     '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/>',
   chart:    '<path d="M3 3v18h18"/><path d="M7.5 16v-5"/><path d="M12 16V8"/><path d="M16.5 16v-3"/>',
   map:      '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Z"/><path d="M9 3v15"/><path d="M15 6v15"/>',
   sparkles: '<path d="m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9Z"/><path d="m18.5 15 .8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8Z"/>',
@@ -24769,6 +24809,11 @@ function buildClientCard(c){
     { label:'📅 פגישה / תזכורת',
       onClick:()=> openAgendaForm({ clientId: c.id, kind:'meeting', title:'פגישה עם ' + c.full_name }) },
   ];
+  // חוות דעת מהלקוח/ה (או מהבעלים): רק בקובץ של הסוכן/ת עצמו/ה, כמו ההזמנה במסד
+  if (c.agent_id === currentAgent.id){
+    moreItems.push({ label:'⭐ בקשת חוות דעת',
+      onClick:()=> requestReviewInvite('client', c.id, (c.full_name || '').trim(), c.phone) });
+  }
   // השיחות וההקלטות - רק למי שיש לו/ה יומן שיחות; אצל כל השאר היה נפתח "אין שיחות"
   const withCalls = callsBlockVisible();
   if (withCalls){
