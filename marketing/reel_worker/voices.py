@@ -87,7 +87,13 @@ def make_tts(voice, key, model=None, style=None, tries=2, opener=urllib.request.
                     return out
                 last = "0-byte audio"
             except urllib.error.HTTPError as e:
-                last = f"HTTP {e.code}"
+                # גוף התשובה אומר למה (מודל לא מוכר, קול שלא בחשבון, מכסה) - זה מה שרואים בלוג
+                # בהפקה הראשונה. הוא מגיע מהשירות ואינו מכיל את המפתח.
+                try:
+                    detail = e.read()[:200].decode("utf-8", "replace").replace("\n", " ")
+                except Exception:
+                    detail = ""
+                last = f"HTTP {e.code} {detail}".strip()
                 if e.code in (400, 401, 402, 403, 404, 422):  # מפתח, מכסה או קול שגויים - ניסיון נוסף לא יעזור
                     break
             except Exception as e:  # רשת, timeout

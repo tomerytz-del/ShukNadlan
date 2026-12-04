@@ -70,15 +70,16 @@ check("timeout אחד = ניסיון שני מצליח", len(calls) == 2)
 
 def denied(req, timeout=0):
     calls.append(1)
-    raise urllib.error.HTTPError(req.full_url, 401, "no", {}, io.BytesIO(b""))
+    raise urllib.error.HTTPError(req.full_url, 401, "no", {}, io.BytesIO(b'{"detail":"model_not_found"}'))
 
 
 calls.clear()
 try:
     V.make_tts(vs[0], "K", opener=denied, sleep=lambda s: None)("שלום", out)
     check("401 זורק VoiceUnavailable", False)
-except V.VoiceUnavailable:
+except V.VoiceUnavailable as e:
     check("401 זורק VoiceUnavailable, בלי ניסיון חוזר", len(calls) == 1)
+    check("הסיבה מהשירות מגיעה ללוג, בלי המפתח", "model_not_found" in str(e) and "K" not in str(e).replace("HTTP", ""))
 try:
     V.make_tts(vs[0], "K", opener=ok_opener)("  ", out)
     check("שורה ריקה נדחית", False)
