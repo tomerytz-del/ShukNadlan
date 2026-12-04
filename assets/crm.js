@@ -22226,15 +22226,17 @@ function reviewLink(leadId){
 /* פתיחת וואטסאפ עם הודעה מוכנה. הקישור נפתח בחלון חדש ולא נשלח מהשרת -
    ההודעה יוצאת מהמספר של הסוכן/ת עצמו/ה, וזו הסיבה שהיא גם נקראת אישית
    ולא כהודעת מערכת. */
+/* נוסח ההודעה לבקשת חוות דעת: אחד לליד, ללקוח/ה ולבעלים. רק הקישור והברכה, בלי נוסח של חוות דעת. */
+function reviewRequestText(name, link){
+  return (name ? `היי ${name},` : 'היי,') + '\n' +
+    'שמחתי לעזור! אשמח מאוד אם תוכל/י להשאיר חוות דעת קצרה - זה לוקח פחות מדקה ועוזר לי מאוד:\n' + link;
+}
+
 function sendReviewLinkWhatsApp(lead){
   const wa = waLink(lead.display_phone);
   if (!wa){ showToast('אין מספר טלפון תקין לליד הזה'); return; }
   const name = (lead.display_name || '').trim();
-  const text =
-    (name ? `היי ${name},` : 'היי,') + '\n' +
-    'שמחתי לעזור! אשמח מאוד אם תוכל/י להשאיר חוות דעת קצרה - זה לוקח פחות מדקה ועוזר לי מאוד:\n' +
-    reviewLink(lead.id);
-  window.open(wa + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
+  window.open(wa + '?text=' + encodeURIComponent(reviewRequestText(name, reviewLink(lead.id))), '_blank', 'noopener');
 }
 
 function copyReviewLink(leadId, btn){
@@ -22271,9 +22273,7 @@ async function requestReviewInvite(kind, subjectId, name, phone){
   const link = window.location.origin + '/review-request?invite=' + data.invite_id;
   const wa = waLink(phone);
   if (wa){
-    const text = (name ? `היי ${name},` : 'היי,') + '\n' +
-      'שמחתי לעזור! אשמח מאוד אם תוכל/י להשאיר חוות דעת קצרה - זה לוקח פחות מדקה ועוזר לי מאוד:\n' + link;
-    window.open(wa + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
+    window.open(wa + '?text=' + encodeURIComponent(reviewRequestText(name, link)), '_blank', 'noopener');
   } else if (navigator.clipboard && window.isSecureContext){
     await navigator.clipboard.writeText(link).catch(() => {});
     showToast('אין מספר תקין, ולכן הקישור הועתק: אפשר להדביק ולשלוח.');

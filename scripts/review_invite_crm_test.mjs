@@ -11,7 +11,7 @@ const check = (name, ok, detail) => {
 const src = readFileSync("assets/crm.js", "utf8");
 const start = src.indexOf("async function requestReviewInvite");
 const end = src.indexOf("/* המחיר מחושב כאן", start);
-const fnSrc = src.slice(start, end);
+const fnSrc = src.slice(src.indexOf("function reviewRequestText"), src.indexOf("function sendReviewLinkWhatsApp")) + src.slice(start, end);
 
 async function run(rpcResult, phone, secure = true) {
   const calls = { rpc: [], open: [], toast: [], copied: [] };
