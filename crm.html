@@ -11681,11 +11681,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <div class="field">
             <label for="pfInstagram">שם משתמש באינסטגרם</label>
             <input type="text" id="pfInstagram" maxlength="80" placeholder="למשל tomer.nadlan" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
-            <p class="pg-field-hint">אפשר להדביק גם קישור לפרופיל או לכתוב עם @.</p>
+            <p class="pg-field-hint">שם המשתמש באינסטגרם, בלי @. אפשר גם להדביק קישור לפרופיל.</p>
           </div>
           <div class="field">
-            <label for="pfFacebook">קישור לפרופיל או לדף בפייסבוק</label>
-            <input type="url" id="pfFacebook" maxlength="300" placeholder="https://www.facebook.com/..." dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+            <label for="pfFacebook">הדף העסקי שלך בפייסבוק</label>
+            <input type="text" id="pfFacebook" maxlength="300" placeholder="facebook.com/Nadlan.Afula" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+            <p class="pg-field-hint">הדביקו את כתובת הדף העסקי שלכם בפייסבוק, למשל facebook.com/Nadlan.Afula - לא קישור שיתוף. אפשר גם שם משתמש בלבד. תיוג בפייסבוק עובד רק לדף עסקי, לא לפרופיל אישי.</p>
+            <p class="pg-field-hint" id="pfFacebookWarn" style="color:var(--wine)" hidden></p>
           </div>
           <div class="field">
             <label class="checkbox-item"><input type="checkbox" id="pfSocialConsent"> אני מאשר/ת לשוק הנדל״ן לתייג אותי בפרסומי הנכסים שלי ברשתות החברתיות</label>
@@ -11841,10 +11843,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <div class="field">
             <label for="brInstagram">שם המשתמש של המשרד באינסטגרם</label>
             <input type="text" id="brInstagram" maxlength="80" placeholder="למשל alpha.nadlan" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+            <div class="hint">שם המשתמש באינסטגרם, בלי @. אפשר גם להדביק קישור לפרופיל.</div>
           </div>
           <div class="field">
             <label for="brFacebook">קישור לדף העסקי בפייסבוק</label>
-            <input type="url" id="brFacebook" maxlength="300" placeholder="https://www.facebook.com/..." dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+            <input type="text" id="brFacebook" maxlength="300" placeholder="facebook.com/Nadlan.Afula" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+            <div class="hint">הדביקו את כתובת הדף העסקי שלכם בפייסבוק, למשל facebook.com/Nadlan.Afula - לא קישור שיתוף. אפשר גם שם משתמש בלבד. תיוג בפייסבוק עובד רק לדף עסקי, לא לפרופיל אישי.</div>
+            <div class="hint" id="brFacebookWarn" style="color:var(--brick)" hidden></div>
           </div>
           <div class="field">
             <label class="checkbox-item"><input type="checkbox" id="brSocialConsent"> אני מאשר/ת לשוק הנדל״ן לתייג את המשרד בפרסומי הנכסים שלו ברשתות החברתיות</label>
