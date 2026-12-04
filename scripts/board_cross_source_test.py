@@ -20,7 +20,7 @@ FACEBOOK = ROOT / "supabase/migrations/20271121120000_facebook_listing_inventory
 # מאפייני המודעה (מרפסת, ממ״ד, מעלית...) ומצב הנכס. מחליפה את listing_inventory_sync.
 FEATURES = ROOT / "supabase/migrations/20271214090000_listing_inventory_features.sql"
 # מדלן: בלי טלפון אין ליד, ופרסום חוזר לא נפתח לפני 30 יום. מחליפה את הפונקציה שוב.
-MADLAN_LEAD = ROOT / "supabase/migrations/20271227100000_madlan_lead_phone_dedupe.sql"
+MADLAN_LEAD = ROOT / "supabase/migrations/20280103090000_madlan_lead_phone_dedupe.sql"
 DB = os.environ.get("BOARD_CROSS_SOURCE_DB", "board_cross_source_test")
 C1 = "11111111-1111-1111-1111-111111111111"
 C2 = "22222222-2222-2222-2222-222222222222"
