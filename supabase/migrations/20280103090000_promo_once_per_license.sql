@@ -32,6 +32,7 @@ declare
   v_started timestamptz := now();
   v_license text;
   v_prior   record;
+  v_resumed boolean := false;
 begin
   if p_tier not in ('free', 'mid', 'premium') then
     raise exception 'invalid promo tier: %', p_tier;
@@ -76,6 +77,7 @@ begin
         return;
       end if;
       -- ממשיכים את מה שנותר, ולעולם לא מעבר לתקופה שהוצעה עכשיו.
+      v_resumed := true;
       v_started := v_prior.promo_started_at;
       v_ends := least(v_prior.promo_ends_at, v_ends);
     end if;
@@ -91,7 +93,7 @@ begin
 
   insert into public.tier_changes (member_id, agency_id, from_tier, to_tier, source, note)
   values (p_member_id, v_member.agency_id, v_member.tier, p_tier, 'launch_promo',
-          case when v_started < now() - interval '1 minute'
+          case when v_resumed
                then format('הטבת השקה - המשך התקופה שנותרה עד %s', to_char(v_ends, 'DD/MM/YYYY'))
                else format('הטבת השקה - %s חודשים עד %s', p_months, to_char(v_ends, 'DD/MM/YYYY'))
           end);
