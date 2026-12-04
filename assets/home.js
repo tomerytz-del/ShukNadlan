@@ -1463,8 +1463,8 @@ async function loadLeadingAgents(){
         };
       })
       .sort((x, y)=>{
-        /* ‏P1-T2 (ד-4): כמו המשרדים - לפי composite_score מ-agent_rankings (משוקלל מול ממוצע
-           הפלטפורמה, ולכן יועץ/ת חדש/ה לא נענש/ת), ורק בלעדיו לפי הדירוג הגולמי */
+        /* ‏P1-T2 (ד-4): כמו המשרדים - לפי composite_score מ-agent_rankings (מלאי הנכסים
+           הפעילים, ביקורות ועסקאות - ranking_composite), ורק בלעדיו לפי הדירוג הגולמי */
         const cx = Number(x.composite_score), cy = Number(y.composite_score);
         const hx = x.composite_score != null && isFinite(cx), hy = y.composite_score != null && isFinite(cy);
         if (hx && !hy) return -1;
