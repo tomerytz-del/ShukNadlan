@@ -69,4 +69,9 @@ jobs:
           REEL_SITE_SECRET: ${{ secrets.REEL_SITE_SECRET }}
           AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
           AZURE_SPEECH_REGION: ${{ secrets.AZURE_SPEECH_REGION }}
+          # גיוון קולות (marketing/reel_worker/voices.py). בלי המפתח - הקול הקודם.
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICES: ${{ vars.ELEVENLABS_VOICES }}
+          ELEVENLABS_MODEL: ${{ vars.ELEVENLABS_MODEL }}
+          ELEVENLABS_STYLE_TAG: ${{ vars.ELEVENLABS_STYLE_TAG }}
         run: python marketing/reel_worker/run_job.py --job "$JOB_ID"

@@ -187,12 +187,45 @@ Grok מפרסם עד שלושה רילסים ביום לרשתות, ושומר �
 | איפה | מה |
 |---|---|
 | Supabase → Edge Functions → Secrets | `REEL_PRODUCER_SECRET`, ‏`REEL_SITE_SECRET` (‏`openssl rand -hex 32` כל אחד), ‏`GH_DISPATCH_TOKEN` |
-| GitHub → Settings → Secrets → Actions | `REEL_SITE_SECRET` (אותו ערך), ‏`AZURE_SPEECH_KEY`, ‏`AZURE_SPEECH_REGION` |
+| GitHub → Settings → Secrets → Actions | `REEL_SITE_SECRET` (אותו ערך), ‏`AZURE_SPEECH_KEY`, ‏`AZURE_SPEECH_REGION`, ורשות: `ELEVENLABS_API_KEY` (גיוון קולות, למטה) |
 | Supabase → Storage → `reel-assets` | `music/pixabay/candidate_1.mp3` מהערכה. בלעדיו הגיבוי מתנגן על `funky_house` (‏CC0), עם אזהרה בלוג |
 | Grok Bot | `REEL_PRODUCER_SECRET` וכתובת הפונקציה: `https://obookujgolazrwycsiyn.supabase.co/functions/v1/reel-producer` |
 
 ‏`GH_DISPATCH_TOKEN`: ‏fine-grained token על הריפו בלבד, **Actions: Read and write**.
 בלי Azure הגיבוי משתמש ב-edge-tts כמו הערכה (אותו קול, בלי הסכם שימוש).
+
+### גיוון קולות (4.12.2026)
+
+כדי שהפרסומים לא יישמעו כולם אותו דבר, הגיבוי של האתר יכול להפיק כל רילס
+בקול אחר מתוך רשימה של קולות בעברית מ-ElevenLabs. ‏`marketing/reel_worker/voices.py`:
+
+- **קול אחד לרילס, לא לסירוגין.** הקול נבחר לפי מספר המודעה (מודולו אורך
+  הרשימה), ולכן אותו נכס מקבל תמיד אותו קול גם בהפקה חוזרת.
+- **כבוי עד שמוסיפים מפתח.** בלי `ELEVENLABS_API_KEY` ב-GitHub Secrets הרילס
+  נשאר בקול הקודם (‏Azure / edge-tts), בלי שום שינוי.
+- **כישלון של ElevenLabs אינו מכשיל את הבקשה.** `build_with_voice` ב-`run_job.py`
+  מפיק את **כל** הרילס מחדש בקול הקודם: לא שורה אחת (רילס בשני קולות), ולא
+  `fail` (הבקשה הייתה עוברת ל-fal, כלומר 2-3 דולר בגלל קריינות).
+- **חל רק על הגיבוי.** ‏Grok Bot רץ מחוץ לריפו עם הקול שלו; גיוון אצלו הוא
+  שינוי בצד שלו. ‏`tools/` לא נערך.
+
+| משתנה ב-GitHub | מה |
+|---|---|
+| Secret ‏`ELEVENLABS_API_KEY` | מדליק את הגיוון |
+| Variable ‏`ELEVENLABS_VOICES` | רשות. מזהי קולות מופרדים בפסיק, במקום חמשת ברירת המחדל (דלית, ארז, תמר, שני, נמרוד) |
+| Variable ‏`ELEVENLABS_MODEL` | רשות. ברירת המחדל `eleven_v4` |
+| Variable ‏`ELEVENLABS_STYLE_TAG` | רשות. הנחיית טון לפני כל שורה, למשל `[upbeat]`. התגית נספרת בתווים: תגית של 54 תווים הכפילה את העלות של שורה (45 → 99 קרדיטים) |
+
+**לפני ההדלקה:** קול מספריית ElevenLabs צריך להיות מוסף לחשבון (My Voices)
+כדי שה-API יקבל אותו, והקריאה ל-API עצמו **לא נבדקה מול השירות** (הדומיין חסום
+בסשן שבו נכתבה) - ההפקה הראשונה אחרי ההדלקה היא הבדיקה: בלוג של ה-workflow
+השורה `voice: <שם>` אומרת באיזה קול הרילס יצא, ואזהרה `rendering again with the
+default voice` אומרת שהייתה נפילה חזרה. עלות: כ-220 תווים לרילס, כלומר כ-220
+קרדיטים (כ-4 סנט לפי המחיר שהחשבון מציג).
+
+```sh
+python marketing/reel_worker/voices_test.py   # בלי רשת
+```
 
 ---
 

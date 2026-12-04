@@ -12,7 +12,8 @@
   * הנתונים - מ-reel-producer?action=job_data ולא מ-snapshot מקומי; הקובץ
     queue/state.json נכתב בצורה ש-reel.py מצפה לה.
   * הקול - Azure Speech (אותו he-IL-AvriNeural) כשיש מפתח, ואחרת edge-tts
-    כמו בערכה.
+    כמו בערכה. כשיש ELEVENLABS_API_KEY: קול אחד לרילס מתוך רשימה, לפי מספר
+    המודעה (‏voices.py), ובכישלון - כל הרילס מחדש בקול הזה.
   * הסרת הרקע - rembg באותו python, ולא ב-venv הקשיח של הערכה.
   * המוזיקה - מהדלי הפרטי reel-assets (רישיון Pixabay אוסר להפיץ את הקובץ),
     ואם הוא חסר - funky_house (CC0) שבריפו, עם אזהרה בלוג.
@@ -33,6 +34,8 @@ import urllib.request
 from xml.sax.saxutils import escape
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import voices as V  # noqa: E402
 TOOLS = os.path.join(HERE, "tools")
 API = os.environ.get("REEL_PRODUCER_URL", "https://obookujgolazrwycsiyn.supabase.co/functions/v1/reel-producer")
 SECRET = os.environ.get("REEL_SITE_SECRET", "")
@@ -120,6 +123,23 @@ def azure_tts(text, out, voice, rate="+12%", pitch="+0Hz"):
         f.write(r.read())
 
 
+def build_with_voice(R, n, track, base_tts, voice, key):
+    """מפיק את הרילס בקול שנבחר; כש-ElevenLabs נכשל - כולו מחדש בקול הקודם.
+
+    מחזיר את שם הקול שבו הרילס הופק בפועל (None = הקול הקודם)."""
+    args = (n, "male", False, False, False, None, "v4", track)
+    if voice and key:
+        R.tts = V.make_tts(voice, key)
+        try:
+            R.build_reel(*args)
+            return voice["name"]
+        except V.VoiceUnavailable as e:
+            print(f"::warning::{e}; rendering again with the default voice", file=sys.stderr)
+    R.tts = base_tts
+    R.build_reel(*args)
+    return None
+
+
 def heartbeat(job_id, stop, lost):
     while not stop.wait(HEARTBEAT_S):
         try:
@@ -164,12 +184,15 @@ def render(job_id):
     spec.loader.exec_module(R)
     R.LAYOUT = "D"
     R.REMBG_PY = sys.executable
+    base_tts = R.tts
     if os.environ.get("AZURE_SPEECH_KEY") and os.environ.get("AZURE_SPEECH_REGION"):
-        R.tts = azure_tts
+        base_tts = azure_tts
     else:
         print("::warning::AZURE_SPEECH_KEY not set; using edge-tts", file=sys.stderr)
 
-    R.build_reel(n, "male", False, False, False, None, "v4", track)
+    voice = V.pick(n, V.configured())
+    used = build_with_voice(R, n, track, base_tts, voice, os.environ.get("ELEVENLABS_API_KEY"))
+    print(f"voice: {used or 'default (azure/edge)'}")
 
     rd = os.path.join(HERE, str(n), "reel")
     video = os.path.join(rd, "reel_voice_male_v4.mp4")
