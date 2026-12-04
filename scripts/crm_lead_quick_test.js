@@ -154,6 +154,22 @@ assert.strictEqual(crmMoneyText(1850000), '1,850,000');
 assert.strictEqual(crmMoneyText(1.85), '1.85');
 assert.ok(crm.includes("salePriceFromMillions(parseFloat(crmMoneyRaw("), 'המחיר נשמר בלי פסיקים');
 
+const demand = [
+  { id: 'fb-mine', source: 'facebook_group', mine: true },
+  { id: 'yad2-open', source: 'yad2', mine: false },
+  { id: 'fb-open-1', source: 'facebook_marketplace', mine: false },
+  { id: 'madlan-open', source: 'madlan', mine: false },
+  { id: 'fb-open-2', source: 'facebook_comment', mine: false },
+  { id: 'ig-mine', source: 'instagram_dm', mine: true },
+  { id: 'fb-dm-mine', source: 'facebook_dm', mine: true },
+];
+assert.deepStrictEqual(openDemandFacebookFirst(demand).map(r => r.id), [
+  'fb-open-1', 'fb-open-2', 'yad2-open', 'madlan-open',
+  'fb-mine', 'fb-dm-mine', 'ig-mine',
+]);
+assert.deepStrictEqual(openDemandFacebookFirst(null), []);
+assert.deepStrictEqual(openDemandFacebookFirst([]), []);
+
 const leadsSrc = fs.readFileSync(path.join(ROOT, 'assets/crm-leads.js'), 'utf8');
 assert.ok(!/touchstart|swipe/i.test(leadsSrc), 'אין החלקה לשינוי שלב');
 assert.ok(leadsSrc.includes("shukTrack('crm_lead_call'"));
