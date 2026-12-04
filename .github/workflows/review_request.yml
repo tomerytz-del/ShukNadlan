@@ -5,12 +5,14 @@ on:
     paths:
       - "supabase/functions/whatsapp-webhook/agent.ts"
       - "scripts/review_request_test.ts"
+      - "supabase/functions/submit-review/index.ts"
       - ".github/workflows/review_request.yml"
   push:
     branches: [main]
     paths:
       - "supabase/functions/whatsapp-webhook/agent.ts"
       - "scripts/review_request_test.ts"
+      - "supabase/functions/submit-review/index.ts"
       - ".github/workflows/review_request.yml"
   workflow_dispatch:
 
