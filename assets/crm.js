@@ -22053,11 +22053,15 @@ function leadFairChip(lead){
   return '<span class="lc-fair" title="' + esc(tip) + '">פנייה בתקופת היריד · ללא עמלת תיווך</span>';
 }
 
-function buildLeadCard(lead, agentId, isArchived){
+/* ‏opts.embedded: הכרטיס נפתח ב"פרטים" מתחת לכרטיס העדיפות (assets/crm-leads.js),
+   שכבר מציג את השם, הטלפון, החיוג, הוואטסאפ ופתיחת הליד, ושהפעולות המשניות שלו
+   בתפריט "⋯". לכן כאן רק מה שמתאר את הצורך, השלב וההערה, והשיחה - בלי כפילות. */
+function buildLeadCard(lead, agentId, isArchived, opts){
+  const embedded = !!(opts && opts.embedded);
   const kind = leadKind(lead);
   const unlocked = lead.status === 'unlocked';
   const el = document.createElement('div');
-  el.className = 'card lead-card lc ' + kind.cls + (isArchived ? ' is-archived' : '') + (unlocked ? ' lc-open' : ' lc-locked');
+  el.className = 'card lead-card lc ' + kind.cls + (isArchived ? ' is-archived' : '') + (unlocked ? ' lc-open' : ' lc-locked') + (embedded ? ' lc-embedded' : '');
   const dealLabel = lead.deal_type === 'rent' ? 'השכרה' : (lead.deal_type === 'sale' ? 'מכירה' : '');
   const ctx = leadPropertyContext(lead);
   const fresh = leadIsFresh(lead);
@@ -22065,7 +22069,7 @@ function buildLeadCard(lead, agentId, isArchived){
   const specs = [ctx.rooms, ctx.size, ctx.hood].filter(Boolean).join(' · ');
   el.innerHTML = `
     <div class="lc-grid">
-      <section class="lc-who">
+      ${embedded ? '' : `<section class="lc-who">
         <div class="lc-badges">
           <span class="lead-kind">${kind.icon} ${esc(kind.label)}</span>
           ${fresh && !isArchived ? '<span class="lc-new">חדש</span>' : ''}
@@ -22076,8 +22080,9 @@ function buildLeadCard(lead, agentId, isArchived){
         <div class="lead-phone"><bdi dir="auto">${esc(lead.display_phone || '-')}</bdi></div>
         <div class="lc-when${fresh ? ' is-fresh' : ''}">🕒 ${esc(when)}</div>
         ${unlocked ? '' : '<div class="lc-lock-note">השם והטלפון ייחשפו בפתיחת הליד</div>'}
-      </section>
+      </section>`}
       <section class="lc-need">
+        ${embedded ? leadFairChip(lead) : ''}
         ${tagsHtml([
           dealLabel && { text:dealLabel, cls:'tag-key' },
           lead.city && { text:'📍 ' + lead.city + (ctx.hood ? ' · ' + ctx.hood : '') },
@@ -22092,13 +22097,17 @@ function buildLeadCard(lead, agentId, isArchived){
         ${typeof referralNoteHtml === 'function' ? referralNoteHtml(lead) : ''}
         <div class="lc-work"></div>
       </section>
-      <section class="lc-act">
+      ${embedded ? '<div class="lc-call-slot"></div>' : `<section class="lc-act">
         <div class="lc-primary"></div>
         <div class="lc-hint"></div>
         <div class="lc-secondary"></div>
-      </section>
+      </section>`}
     </div>
   `;
+  if (embedded){
+    if (unlocked && leadWorkReady) buildLeadWork(el.querySelector('.lc-work'), lead, isArchived);
+    return el;
+  }
   const primary = el.querySelector('.lc-primary');
   const secondary = el.querySelector('.lc-secondary');
   const hint = el.querySelector('.lc-hint');
@@ -22140,7 +22149,21 @@ function buildLeadCard(lead, agentId, isArchived){
       hint.textContent = 'אין מספר במודעה. המודעה נפתחת מהכרטיס הזה. המערכת לא פונה לבעלים.';
     }
     if (leadWorkReady) buildLeadWork(el.querySelector('.lc-work'), lead, isArchived);
+  }
+  leadSecondaryActions(secondary, lead, agentId, isArchived);
+  return el;
+}
 
+/* הפעולות המשניות של ליד: המודעה בלוח, חוות דעת, המנטור, מסירה, דיווח וארכיון.
+   בכרטיס המלא הן בשורה התחתונה, ובכרטיס העדיפות בתפריט "⋯" (assets/crm-leads.js) -
+   אותה רשימה בשני המקומות, כדי שפעולה חדשה לא תיעלם מאחד מהם. */
+function leadSecondaryActions(secondary, lead, agentId, isArchived){
+  const unlocked = lead.status === 'unlocked';
+  if (unlocked){
+    const tel = String(lead.display_phone || '').replace(/[^\d+]/g, '');
+    const wa = waLink(lead.display_phone);
+    const boardUrl = leadCardListingHref(lead);
+    const boardLabel = boardListingLabel(lead);
     // הליד פתוח - כלומר הטלפון האמיתי כבר חשוף ב-display_phone, וזו הנקודה
     // היחידה במערכת שממנה אפשר לבקש חוות דעת (הביקורת מאומתת מול הליד).
     // וואטסאפ ראשון כי זו הדרך שבה זה באמת נשלח; העתקת קישור נשארת לגיבוי.
@@ -22198,7 +22221,6 @@ function buildLeadCard(lead, agentId, isArchived){
     title:'הליד יורד מהרשימה ונשמר בארכיון - אפשר להחזיר אותו בכל רגע',
     onClick: btn => archiveLead(lead, btn, agentId),
   });
-  return el;
 }
 
 /* השלב וההערה. השלב נשמר מיד בבחירה, וההערה בכפתור שמופיע רק כשיש מה

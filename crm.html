@@ -7256,49 +7256,80 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   #leadPrefsSheet .leads-set-row{margin-top:14px}
   @media (min-width:1024px){#leadPrefsSheet{display:none !important}}
   body.lp-sheet-open{overflow:hidden}
-  .lp-list{display:flex;flex-direction:column;gap:12px}
-  .lp-card{background:#fff;border:1px solid var(--nv-line);border-radius:18px;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+  /* כרטיס העדיפות (assets/crm-leads.js, docs/lead-card.md): ראש, מה רוצה, שלוש
+     פעולות ושורת "פרטים / ⋯". ‏@container ולא @media (הסקיל lead-card, כלל 4):
+     ברוחב של מחשב הפעולות עוברות לצד, והכרטיס יורד לשלוש-ארבע שורות. */
+  .lp-list{display:flex;flex-direction:column;gap:10px;container-type:inline-size}
+  .lp-card{background:#fff;border:1px solid var(--nv-line);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
   .lp-card.is-urgent{border:1.5px solid #E8A07A;box-shadow:inset -4px 0 0 var(--nv-urgent)}
-  .lp-head{display:flex;align-items:center;gap:12px}
-  .lp-rank{width:26px;height:26px;flex:none;border-radius:50%;background:var(--nv-ink);color:#fff;font-size:13px;font-weight:700;
-    display:flex;align-items:center;justify-content:center}
-  .lp-avatar{width:44px;height:44px;flex:none;border-radius:50%;background:#EEF2F8;color:var(--nv-navy);font-size:16px;font-weight:700;
+  .lp-head{display:flex;align-items:flex-start;gap:10px}
+  .lp-avatar{width:40px;height:40px;flex:none;border-radius:50%;background:#EEF2F8;color:var(--nv-navy);font-size:16px;font-weight:700;
     display:flex;align-items:center;justify-content:center}
   .lp-card.is-urgent .lp-avatar{background:var(--nv-urgent);color:#fff}
-  .lp-who{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px}
-  .lp-name{font-size:17px;font-weight:700;overflow-wrap:anywhere}
-  .lp-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px}
-  .lp-wants{margin:0;font-size:15px;line-height:1.5;overflow-wrap:anywhere}
+  .lp-who{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+  .lp-name{font-size:16px;font-weight:700;overflow-wrap:anywhere}
+  .lp-meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;font-size:13px;color:var(--nv-muted)}
+  .lp-phone{color:#3A4458;unicode-bidi:isolate}
+  .lp-top{display:flex;align-items:flex-start;justify-content:space-between;gap:4px 8px;flex-wrap:wrap}
+  .lp-tags{display:flex;flex-wrap:wrap;gap:4px}
+  .lp-wants{margin:0;font-size:14.5px;line-height:1.5;overflow-wrap:anywhere;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .lp-referral{margin:0;font-size:13px}
-  .lp-why{margin:0;font-size:14px;color:var(--nv-muted)}
-  .lp-why strong{color:var(--nv-ink)}
+  .lp-why{margin:0;font-size:13.5px;color:var(--nv-urgent-ink);font-weight:600}
   .lp-facts{display:flex;flex-wrap:wrap;gap:6px}
-  .lp-steps{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px}
-  .lp-step{min-height:44px;padding:0 12px;border-radius:999px;border:1px solid var(--nv-chip-line);background:#fff;font:inherit;font-size:13px;
-    color:var(--nv-muted);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
-  .lp-step::before{content:"";width:10px;height:10px;border-radius:50%;background:#D5DBE6}
-  .lp-step.is-on::before{background:var(--nv-accent)}
-  .lp-step.is-current{border-color:var(--nv-accent);color:var(--nv-ink);font-weight:700;background:var(--nv-accent-soft)}
-  .lp-step:disabled{cursor:default}
-  .lp-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-  .lp-acts .lp-archive{color:var(--nv-urgent-ink);margin-inline-start:auto}
   .lp-card.is-unread{box-shadow:inset -4px 0 0 var(--nv-accent)}
   .lp-card.is-urgent.is-unread{box-shadow:inset -4px 0 0 var(--nv-urgent)}
   .lp-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--nv-accent);margin-inline-end:6px;vertical-align:middle}
-  .lp-phone{font-size:14px;color:#3A4458;direction:ltr;text-align:right}
-  .lp-time{color:var(--nv-muted);font-weight:700}
+  .lp-time{font-weight:700}
   .lp-st{font-size:12px;font-weight:800;border-radius:999px;padding:2px 8px;white-space:nowrap}
   .lp-st-new{background:var(--nv-accent-soft);color:var(--nv-accent-ink)}
   .lp-st-contacted{background:#EEF2F8;color:var(--nv-navy)}
   .lp-st-meeting{background:var(--nv-warn-soft);color:var(--nv-warn)}
   .lp-st-not_relevant{background:#F1F3F8;color:var(--nv-muted)}
   .lp-st-won{background:var(--nv-ok-soft);color:var(--nv-ok)}
-  .lp-quick{display:flex;flex-wrap:wrap;gap:8px}
+  .lp-quick{display:flex;gap:8px}
   .lp-quick[hidden]{display:none}
-  .lp-quick .lp-q{flex:1 1 96px;min-height:44px;min-width:96px;justify-content:center;box-sizing:border-box}
+  .lp-quick .lp-q{flex:1 1 0;min-height:44px;min-width:0;padding:0 10px;justify-content:center;box-sizing:border-box}
   .lp-quick .lp-q-call{background:var(--nv-navy);color:#fff;border-color:var(--nv-navy)}
   .lp-quick .lp-q-wa{background:var(--nv-ok);color:#fff;border-color:var(--nv-ok)}
-  .lp-quick .lp-q-done{background:#fff;color:var(--nv-ink)}
+  .lp-quick .lp-q-outcome{flex:0 0 92px;background:#fff;color:var(--nv-navy)}
+  .lp-quick .lp-q-outcome[aria-expanded="true"]{border-color:var(--nv-navy);background:#EEF2F8}
+  .lp-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:-4px}
+  .lp-more{position:relative}
+  .lp-more>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;color:var(--nv-navy)}
+  .lp-more>summary::-webkit-details-marker{display:none}
+  .lp-more-list{position:absolute;inset-inline-end:0;bottom:calc(100% + 6px);z-index:5;min-width:230px;background:#fff;
+    border:1px solid var(--nv-line);border-radius:14px;box-shadow:0 10px 30px rgba(14,26,51,.16);padding:6px;display:flex;flex-direction:column}
+  .lp-more-list .btn{background:transparent;border:0;justify-content:flex-start;text-align:start;min-height:44px;padding:0 12px;
+    font-size:14px;font-weight:600;color:var(--nv-ink);border-radius:10px;width:100%}
+  .lp-more-list .btn:hover{background:var(--nv-ground)}
+  .lp-more-list>*:not(.btn){padding:6px 12px;font-size:13px}
+  .lp-outcome{border:1px solid var(--nv-line);border-radius:14px;background:var(--nv-ground);padding:10px;display:flex;flex-direction:column;gap:8px}
+  .lp-outcome[hidden]{display:none}
+  .lp-oc-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}
+  .lp-oc{min-height:52px;border:1px solid var(--nv-chip-line);border-radius:12px;background:#fff;font:inherit;text-align:start;
+    padding:6px 12px;display:flex;flex-direction:column;justify-content:center;gap:1px;cursor:pointer;color:var(--nv-ink)}
+  .lp-oc b{font-size:14.5px}
+  .lp-oc span{font-size:12.5px;color:var(--nv-muted)}
+  .lp-oc[data-oc="not_relevant"] b{color:var(--nv-urgent-ink)}
+  .lp-oc[aria-pressed="true"]{border-color:var(--nv-accent);background:var(--nv-accent-soft)}
+  .lp-oc:disabled{opacity:.6}
+  .lp-oc-note{width:100%;box-sizing:border-box;font:inherit;font-size:14px;border:1px solid var(--nv-chip-line);border-radius:10px;padding:8px 10px;resize:vertical}
+  .lp-call{border-top:1px solid var(--nv-line-soft);padding-top:10px;display:flex;flex-direction:column;gap:6px}
+  .lp-call-h{margin:0;font-size:13px;font-weight:800;color:var(--nv-muted)}
+  .lp-call-p{margin:0;font-size:14px;line-height:1.55}
+  .lp-call-muted{color:var(--nv-muted)}
+  .lp-call-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .lp-transcript{white-space:pre-wrap;font-size:13.5px;line-height:1.6;background:var(--nv-ground);border-radius:10px;padding:10px 12px;max-height:320px;overflow:auto}
+  .lp-details .lead-card.lc-embedded{background:transparent;border:0;box-shadow:none;padding:0}
+  .lp-details .lc-embedded .lc-grid{gap:10px}
+  @container (min-width:720px){
+    .lp-card{display:grid;grid-template-columns:minmax(0,1fr) 300px;column-gap:20px;row-gap:6px;align-items:start}
+    .lp-card>*{grid-column:1}
+    .lp-card>.lp-quick{grid-column:2;grid-row:1}
+    .lp-card>.lp-foot{grid-column:2;grid-row:2;margin-top:0}
+    .lp-card>.lp-outcome,.lp-card>.lp-details{grid-column:1 / -1}
+  }
   .lp-skel-wrap{display:flex;flex-direction:column;gap:12px}
   .lp-skel{display:flex;gap:12px;padding:16px 18px;border:1px solid var(--nv-line);border-radius:18px;background:#fff}
   .lp-skel>span:first-child{width:44px;height:44px;border-radius:50%;background:#EEF2F8;flex:none}
@@ -7311,6 +7342,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   #dashboard .empty-state .ui-btn{margin-top:8px;min-height:44px}
   .lp-audio{max-width:100%;height:44px}
   .lp-details{border-top:1px solid var(--nv-line-soft);padding-top:10px}
+  .lp-details[hidden]{display:none}
   .clients-top{display:flex;flex-direction:column;gap:12px;margin-bottom:14px}
   .clients-leads-link{border:1px solid var(--nv-line);border-radius:14px;background:#fff;padding:8px 14px;min-height:56px}
   .clients-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
@@ -9534,7 +9566,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
              מאז 20270712090000. הלשוניות לפי שלב (lead_work), והמקור כצ'יפ.
              הכרטיס המלא הקיים (buildLeadCard) נפתח מתחת לכל ליד ב"פרטים". -->
         <div class="ui-scope leads-top">
-          <p class="ui-hint"><span>כל הלידים במקום אחד: פניות מהאתר, לידי בעלים, שיחות ולידים שנרכשו.</span><span>מסודרים לפי מי שכדאי לחזור אליו קודם.</span></p>
           <div class="ui-banner ui-banner--urgent" id="leadsUrgent" hidden><span class="ui-banner-text" id="leadsUrgentText"></span><button type="button" class="ui-link" id="leadsUrgentGo">לליד</button></div>
           <div class="leads-pref-strip is-unset" id="leadsPrefStrip">
             <span class="leads-pref-gear" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1.3H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span>
