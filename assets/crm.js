@@ -2660,7 +2660,7 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
       else if (key === 'shared') await start('shared', () => loadSharedWithMe());
       else if (key === 'agreements') await start('agreements', () => loadAgreements());
       else if (key === 'agenda') await start('agenda', () => loadAgenda());
-      else if (key === 'reviews' && agent.role === 'manager' && agent.agency_id){
+      else if (key === 'reviews' && (agent.role === 'manager' || agent.is_platform_admin) && agent.agency_id){
         await start('reviews', () => loadPendingReviews(agent.agency_id));
       } else if (key === 'prefs'){
         await Promise.all([
@@ -10235,8 +10235,11 @@ async function loadPendingReviews(agencyId){
   el.innerHTML = '<div class="empty-state">טוען…</div>';
   const { data: reviews, error } = await sb
     .from('reviews')
-    .select('id, rating, agency_rating, text, reviewer_display_name, created_at')
-    .eq('agency_id', agencyId)
+    .select('id, agent_id, source_kind, rating, agency_rating, text, reviewer_display_name, created_at')
+    // מנהל/ת הפלטפורמה רואה גם ביקורות של משרדים שאין בהם מי שיאשר אותן (RLS מגביל לשאר)
+    .or(currentAgent && currentAgent.is_platform_admin
+      ? `agency_id.eq.${agencyId},needs_platform_review.eq.true`
+      : `agency_id.eq.${agencyId}`)
     .eq('status', 'pending')
     .order('created_at', { ascending:false });
 
@@ -10257,6 +10260,9 @@ async function loadPendingReviews(agencyId){
       </div>
       ${tagsHtml([
         { text:'👤 ' + (r.reviewer_display_name || 'לקוח מאומת'), cls:'tag-key' },
+        // ביקורת דרך הזמנה אינה נשענת על ליד פתוח: המאשר/ת רואה מאיפה היא הגיעה
+        ...(r.source_kind === 'client' ? [{ text:'📁 מקובץ הלקוחות (לא ליד)', cls:'tag-warn' }] : []),
+        ...(r.source_kind === 'owner' ? [{ text:'🏠 מבעל/ת נכס (לא ליד)', cls:'tag-warn' }] : []),
         { text:`⭐ יועץ הנדל״ן ${r.rating}/5`, cls: r.rating >= 4 ? 'tag-good' : 'tag-warn' },
         // הדירוג הישיר של המשרד הוא שאלה אופציונלית בטופס, ולכן התגית מופיעה
         // רק כשניתנה תשובה. מנהל/ת המשרד מאשר/ת את הביקורת — וצריך/ה לראות
@@ -10272,10 +10278,16 @@ async function loadPendingReviews(agencyId){
     `;
     const actions = card.querySelector('.lead-actions');
 
-    addCardAction(actions, {
-      label:'✅ אישור ופרסום', cls:'btn-gold',
-      onClick:()=> moderateReview(r.id, 'published', agencyId),
-    });
+    // ביקורת דרך הזמנה על הסוכן/ת עצמו/ה: האישור אצל מנהל/ת אחר/ת (המסד אוכף)
+    const ownInvite = r.source_kind !== 'lead' && currentAgent && r.agent_id === currentAgent.id;
+    if (ownInvite){
+      actions.insertAdjacentHTML('beforebegin', '<div class="lead-meta">ביקורת עליך: מנהל/ת אחר/ת מאשר/ת אותה.</div>');
+    } else {
+      addCardAction(actions, {
+        label:'✅ אישור ופרסום', cls:'btn-gold',
+        onClick:()=> moderateReview(r.id, 'published', agencyId),
+      });
+    }
     addCardAction(actions, {
       label:'✖ דחייה',
       onClick:()=> moderateReview(r.id, 'rejected', agencyId),

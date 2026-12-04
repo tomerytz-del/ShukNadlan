@@ -2256,17 +2256,20 @@ const TOOLS: Anthropic.Tool[] = [
   {
     name: "request_review",
     description:
-      "בקשת חוות דעת מלקוח/ה **על ליד של הסוכן/ת** (ליד פתוח שנמצא אצלו/ה, גם אם לא שולם). " +
+      "בקשת חוות דעת מלקוח/ה **על ליד של הסוכן/ת** (ליד פתוח שנמצא אצלו/ה, גם אם לא שולם), ומלקוחות ומבעלי נכסים. " +
       "חוות דעת נכתבת רק על ידי הלקוח/ה עצמו/ה: הכלי שולח כפתור שפותח את הצ'אט של הלקוח/ה, מהמספר " +
       "של הסוכן/ת, עם קישור לטופס שבו הלקוח/ה כותב/ת ומאשר/ת. **אין כלי שמוסיף חוות דעת לדף הסוכן/ת**, " +
       "ואין לנסח, למלא או לשמור נוסח של הסוכן/ת כאילו הוא של הלקוח/ה. את הליד מוצאים קודם עם list_leads. " +
-      "לקוח/ה מקובץ הלקוחות שאין לו/ה ליד: אי אפשר לבקש כאן חוות דעת מאומתת.",
+      "אפשר לבקש גם מלקוח/ה מקובץ הלקוחות (client_id מ-list_clients) ומבעל/ת נכס (property_id של הנכס שלו/ה, " +
+      "מ-list_properties): בדיוק מזהה אחד בכל קריאה.",
     input_schema: {
       type: "object",
       properties: {
         lead_id: { type: "string", description: "מזהה הליד מ-list_leads." },
+        client_id: { type: "string", description: "מזהה הלקוח/ה מ-list_clients (קובץ הלקוחות)." },
+        property_id: { type: "string", description: "מזהה הנכס מ-list_properties, לבקשה מבעל/ת הנכס." },
       },
-      required: ["lead_id"],
+      required: [],
     },
   },
   {
@@ -11011,50 +11014,97 @@ async function toolInviteTeamMember(ctx: ToolContext, input: Record<string, unkn
 /**
  * בקשת חוות דעת: **הלקוח/ה כותב/ת, הסוכן/ת והבוט לא.** כפתור שפותח את הצ'אט עם הלקוח/ה (מהמספר של הסוכן/ת,
  * כמו ב"בקשת חוות דעת" בכרטיס הליד ב-CRM), וההודעה נושאת רק את הקישור לטופס `review-request?lead=`.
- * האימות הוא הליד (`linked_lead_id`, status unlocked), בדיוק כמו submit-review. אין שדה נוסח.
+ * האימות הוא הליד (`linked_lead_id`, status unlocked) או הזמנה (`review_invites`, לקוח/ה או בעל/ת נכס), כמו ב-submit-review. אין שדה נוסח.
  */
 async function toolRequestReview(ctx: ToolContext, input: Record<string, unknown>) {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const leadId = String(input.lead_id || "");
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(leadId)) {
-    return { ok: false, error: "חסר ליד. מצאי אותו קודם עם list_leads (חיפוש לפי שם)." };
-  }
-  // שתי השאילתות לא תלויות זו בזו: הליד, והאם כבר נכתבה עליו חוות דעת.
-  const [{ data: lead }, { data: done }] = await Promise.all([
-    ctx.supabase.from("leads_masked")
-      .select("id, status, display_name, display_phone")
-      .eq("id", leadId).eq("agent_id", ctx.agent.id).maybeSingle(),
-    ctx.supabase.from("reviews").select("id").eq("linked_lead_id", leadId).limit(1).maybeSingle(),
-  ]);
-  if (!lead) return { ok: false, error: "לא נמצא ליד כזה אצל הסוכן/ת." };
-  if (lead.status !== "unlocked") {
+  const clientId = String(input.client_id || "");
+  const propertyId = String(input.property_id || "");
+  // נושא אחד בדיוק: ליד, לקוח/ה מהקובץ, או בעל/ת נכס (לפי הנכס).
+  const given = [leadId, clientId, propertyId].filter((v) => v);
+  if (given.length !== 1 || !UUID.test(given[0])) {
     return {
-      ok: false, error: "lead_not_open",
-      guidance: "אפשר לבקש חוות דעת רק על ליד שכבר נפתח. פתיחת ליד נעשית בדשבורד.",
+      ok: false,
+      error: "צריך מזהה אחד: lead_id (מ-list_leads), client_id (מ-list_clients) או property_id של הבעלים (מ-list_properties).",
     };
   }
-  if (done) {
-    return { ok: true, already_reviewed: true, guidance: "הלקוח/ה כבר השאיר/ה חוות דעת על הליד הזה. אין צורך לבקש שוב." };
-  }
   if (!SITE_BASE_URL || !ctx.outbox) {
-    return { ok: false, error: "אין כרגע דרך לשלוח כפתור. אפשר לבקש חוות דעת מכרטיס הליד ב-CRM." };
+    return { ok: false, error: "אין כרגע דרך לשלוח כפתור. אפשר לבקש חוות דעת מה-CRM." };
   }
-  const url = `${SITE_BASE_URL}/review-request?lead=${leadId}`;
-  const name = String(lead.display_name || "").trim();
+
+  let url: string;
+  let name = "";
+  let phone: unknown;
+  let who = "הלקוח/ה";
+  if (leadId) {
+    // שתי השאילתות לא תלויות זו בזו: הליד, והאם כבר נכתבה עליו חוות דעת.
+    const [{ data: lead }, { data: done }] = await Promise.all([
+      ctx.supabase.from("leads_masked")
+        .select("id, status, display_name, display_phone")
+        .eq("id", leadId).eq("agent_id", ctx.agent.id).maybeSingle(),
+      ctx.supabase.from("reviews").select("id").eq("linked_lead_id", leadId).limit(1).maybeSingle(),
+    ]);
+    if (!lead) return { ok: false, error: "לא נמצא ליד כזה אצל הסוכן/ת." };
+    if (lead.status !== "unlocked") {
+      return {
+        ok: false, error: "lead_not_open",
+        guidance: "אפשר לבקש חוות דעת רק על ליד שכבר נפתח. פתיחת ליד נעשית בדשבורד.",
+      };
+    }
+    if (done) {
+      return { ok: true, already_reviewed: true, guidance: "הלקוח/ה כבר השאיר/ה חוות דעת על הליד הזה. אין צורך לבקש שוב." };
+    }
+    url = `${SITE_BASE_URL}/review-request?lead=${leadId}`;
+    name = String(lead.display_name || "").trim();
+    phone = lead.display_phone;
+  } else {
+    // לקוח/ה מהקובץ או בעל/ת נכס: ההזמנה נוצרת במסד (הבעלות נבדקת שם) והיא האימות.
+    const kind = clientId ? "client" : "owner";
+    const { data: inv, error: invErr } = await ctx.supabase.rpc("_review_invite_core", {
+      p_agent: ctx.agent.id, p_kind: kind, p_subject: clientId || propertyId,
+    });
+    if (invErr) {
+      console.error("review invite failed", invErr.code);
+      return { ok: false, error: "לא הצלחתי להכין את הקישור. אפשר לנסות שוב או לבקש מה-CRM." };
+    }
+    const st = (inv as { status?: string; invite_id?: string } | null)?.status;
+    if (st === "already_reviewed") {
+      return { ok: true, already_reviewed: true, guidance: "כבר נכתבה חוות דעת דרך הקישור הזה. אין צורך לבקש שוב." };
+    }
+    const inviteId = (inv as { invite_id?: string } | null)?.invite_id;
+    if (st !== "ok" || !inviteId) {
+      return { ok: false, error: kind === "client" ? "לא נמצא לקוח/ה כזה בקובץ של הסוכן/ת." : "לא נמצא נכס כזה אצל הסוכן/ת." };
+    }
+    if (kind === "client") {
+      const c = await ownedClient(ctx, clientId);
+      name = String(c?.full_name || "").trim();
+      phone = c?.phone;
+    } else {
+      const { data: o } = await ctx.supabase.from("property_owners")
+        .select("owner_name, owner_phone").eq("property_id", propertyId).maybeSingle();
+      name = String(o?.owner_name || "").trim();
+      phone = o?.owner_phone;
+      who = "הבעלים";
+    }
+    url = `${SITE_BASE_URL}/review-request?invite=${inviteId}`;
+  }
+
   const first = name.split(/\s+/)[0] || "";
-  const wa = waNumber(lead.display_phone);
+  const wa = waNumber(phone);
   const msg = (name ? `היי ${name},` : "היי,") + "\n" +
     "שמחתי לעזור! אשמח מאוד אם תוכל/י להשאיר חוות דעת קצרה - זה לוקח פחות מדקה ועוזר לי מאוד:\n" + url;
   ctx.outbox.push({
     kind: "cta",
     body: wa
-      ? `${name || "הלקוח/ה"}: לחיצה פותחת את הצ'אט עם הקישור לחוות הדעת מוכן - רק לשלוח. הלקוח/ה כותב/ת בעצמו/ה.`
-      : `${name || "הלקוח/ה"}: אין מספר בליד. הכפתור פותח את הקישור לחוות הדעת - להעתקה ולהעברה.`,
+      ? `${name || who}: לחיצה פותחת את הצ'אט עם הקישור לחוות הדעת מוכן - רק לשלוח. ${who} כותב/ת בעצמו/ה.`
+      : `${name || who}: אין מספר שמור. הכפתור פותח את הקישור לחוות הדעת - להעתקה ולהעברה.`,
     label: "⭐ בקשת חוות דעת",
     url: wa ? await waShortLink(ctx, msg, wa) : url,
   });
   return {
     ok: true, button_sent: true, client: first || undefined,
-    guidance: "נשלח כפתור. אמרי במשפט אחד שהלקוח/ה כותב/ת את חוות הדעת בעצמו/ה בטופס, ושהיא תופיע בדף " +
+    guidance: "נשלח כפתור. אמרי במשפט אחד שהלקוח/ה (או הבעלים) כותב/ת את חוות הדעת בעצמו/ה בטופס, ושהיא תופיע בדף " +
       "אחרי אישור המשרד. אל תכתבי ואל תציעי נוסח של חוות דעת.",
   };
 }
@@ -11247,8 +11297,8 @@ const SYSTEM_STATIC: string = (() => {
       "שיתוף דף המשרד בפייסבוק (פרופיל אישי, דף או קבוצה) = office_page_link.",
     "- **חוות דעת על הסוכן/ת נכתבת רק על ידי הלקוח/ה.** אין כלי שמוסיף חוות דעת לדף הסוכן/ת, ואסור לנסח אותה, " +
       "להעתיק נוסח שהסוכן/ת כתב/ה או \"להעביר\" המלצה כאילו היא של הלקוח/ה. \"תוסיפי חוות דעת / המלצה מ...\" = " +
-      "list_leads למצוא את הליד, ואז request_review: כפתור שפותח צ'אט עם הלקוח/ה וקישור לטופס שהוא/היא ממלא/ת. " +
-      "לקוח/ה בלי ליד: אי אפשר לבקש כאן חוות דעת מאומתת, ואמרי זאת.",
+      "למצוא את הליד (list_leads), הלקוח/ה (list_clients) או הנכס של הבעלים (list_properties), ואז request_review: " +
+      "כפתור שפותח צ'אט עם הלקוח/ה או הבעלים וקישור לטופס שהוא/היא ממלא/ת. מזהה אחד בכל קריאה.",
     "- **דף המשרד בפייסבוק:** office_page_link שולח כפתור לדף הציבורי. " +
       "הסוכן/ת פותח/ת את הדף, לוחץ/ת שיתוף, ובוחר/ת פרופיל אישי, דף פייסבוק או קבוצה. " +
       "את לא מפרסמת. אם חזר button_sent - משפט אחד בלי כתובת ובלי טלפון, ואל תאמרי שפרסמת. " +
