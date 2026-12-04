@@ -32,7 +32,8 @@
   ב-`socialReadFields` ב-`assets/crm.js` וב-`readSocialFields` ב-
   `agency-signup.html`, כדי שהשגיאה תוצג בעברית לפני השמירה.
 - **בדפדפן פייסבוק מחמיר יותר מהמסד** (4.12.2026) - `socialParseFacebook`
-  (עותק זהה ב-`assets/crm.js` וב-`agency-signup.html`) מקבל כתובת מלאה או
+  (עותק זהה ב-`assets/crm.js` וב-`agency-signup.html`, ‏`check_social_parser.py`
+  משווה ב-CI) מקבל כתובת מלאה או
   חלקית (`www`, `m`, `fb.com`) או שם משתמש בלבד, ושומר תמיד
   `https://www.facebook.com/<שם משתמש>`. קישור שיתוף (`/share/`), קבוצה
   (`/groups/`), דף הבית, `profile.php` וכל נתיב בלי שם משתמש **נדחים עם

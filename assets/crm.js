@@ -8516,7 +8516,8 @@ function socialParseFacebook(v){
   const BAD = { error: 'לא זיהינו כאן דף פייסבוק. הדביקו את כתובת הדף העסקי, למשל facebook.com/Nadlan.Afula, או את שם המשתמש בלבד (אותיות באנגלית, ספרות ונקודה).' };
   if (/\s/.test(raw)) return BAD;
   const host = raw.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.com)(?=[\/?#]|$)/i);
-  if (!host && /[\/:?#]/.test(raw)) return BAD;   // כתובת של אתר אחר, או נתיב בלי דומיין
+  // כתובת של אתר אחר (גם דומיין חשוף כמו www.instagram.com), או נתיב בלי דומיין
+  if (!host && (/[\/:?#]/.test(raw) || /^www\.|\.(com|net|org|il|me|ly|io|app)$/i.test(raw))) return BAD;
   const path = host ? raw.slice(host[0].length) : raw;
   const segs = path.replace(/[?#].*$/, '').split('/').filter(Boolean);
   const first = (segs[0] || '').toLowerCase();
@@ -8530,7 +8531,8 @@ function socialParseFacebook(v){
     return { error: 'זה קישור לקבוצה, ואי אפשר לתייג קבוצה.' + EX };
   }
   const name = segs[0].replace(/^@+/, '');
-  const RESERVED = ['people','pages','profile','watch','events','photo','photos','reel','reels','marketplace','login','home','stories','story','gaming','hashtag','help','p','l','permalink','posts','videos'];
+  const RESERVED = ['people','pages','profile','watch','events','photo','photos','reel','reels','marketplace','login','home','stories','story','gaming','hashtag','help','p','l','permalink','posts','videos',
+    'friends','messages','settings','notifications','business','search','saved','bookmarks','me','ads','live','video','public','dialog','plugins','privacy','policies','terms','games','fundraisers','feed','notes','media','login.php'];
   if (segs.length > 1 || !/^[A-Za-z0-9.]{3,50}$/.test(name) || /\.php$/i.test(name) || !/[A-Za-z]/.test(name)
       || RESERVED.includes(name.toLowerCase())){
     return { error: 'בקישור הזה אין שם משתמש של דף, ולכן אי אפשר לתייג ממנו.' + EX };
@@ -8546,7 +8548,10 @@ function socialFillFacebook(fbId, value){
   const v = value || '';
   el.value = el.dataset.saved = v;
   const bad = socialParseFacebook(v).error;
-  if (warn){ warn.hidden = !bad; warn.textContent = bad ? 'הקישור השמור אינו מתאים לתיוג: ' + bad : ''; }
+  if (warn){
+    warn.hidden = !bad; warn.textContent = bad ? 'הקישור השמור אינו מתאים לתיוג: ' + bad : '';
+    el.oninput = ()=>{ warn.hidden = true; };   // ההערה היא על הערך השמור, לא על מה שמוקלד עכשיו
+  }
 }
 /* מחזיר { instagram, facebook } מנורמלים, או { error } בעברית */
 function socialReadFields(igId, fbId){

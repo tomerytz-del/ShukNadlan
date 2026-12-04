@@ -405,7 +405,8 @@ function socialParseFacebook(v){
   const BAD = { error: 'לא זיהינו כאן דף פייסבוק. הדביקו את כתובת הדף העסקי, למשל facebook.com/Nadlan.Afula, או את שם המשתמש בלבד (אותיות באנגלית, ספרות ונקודה).' };
   if (/\s/.test(raw)) return BAD;
   const host = raw.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.com)(?=[\/?#]|$)/i);
-  if (!host && /[\/:?#]/.test(raw)) return BAD;   // כתובת של אתר אחר, או נתיב בלי דומיין
+  // כתובת של אתר אחר (גם דומיין חשוף כמו www.instagram.com), או נתיב בלי דומיין
+  if (!host && (/[\/:?#]/.test(raw) || /^www\.|\.(com|net|org|il|me|ly|io|app)$/i.test(raw))) return BAD;
   const path = host ? raw.slice(host[0].length) : raw;
   const segs = path.replace(/[?#].*$/, '').split('/').filter(Boolean);
   const first = (segs[0] || '').toLowerCase();
@@ -419,7 +420,8 @@ function socialParseFacebook(v){
     return { error: 'זה קישור לקבוצה, ואי אפשר לתייג קבוצה.' + EX };
   }
   const name = segs[0].replace(/^@+/, '');
-  const RESERVED = ['people','pages','profile','watch','events','photo','photos','reel','reels','marketplace','login','home','stories','story','gaming','hashtag','help','p','l','permalink','posts','videos'];
+  const RESERVED = ['people','pages','profile','watch','events','photo','photos','reel','reels','marketplace','login','home','stories','story','gaming','hashtag','help','p','l','permalink','posts','videos',
+    'friends','messages','settings','notifications','business','search','saved','bookmarks','me','ads','live','video','public','dialog','plugins','privacy','policies','terms','games','fundraisers','feed','notes','media','login.php'];
   if (segs.length > 1 || !/^[A-Za-z0-9.]{3,50}$/.test(name) || /\.php$/i.test(name) || !/[A-Za-z]/.test(name)
       || RESERVED.includes(name.toLowerCase())){
     return { error: 'בקישור הזה אין שם משתמש של דף, ולכן אי אפשר לתייג ממנו.' + EX };
@@ -435,9 +437,9 @@ function readSocialFields(){
     .replace(/[/?#].*$/, '').replace(/^@+/, '');
   const fb = id => socialParseFacebook(document.getElementById(id).value);
   const fbMine = fb('managerFacebook');
-  if (fbMine.error) return fbMine;
+  if (fbMine.error) return { error: 'הדף העסקי שלך בפייסבוק: ' + fbMine.error };
   const fbOffice = fb('agencyFacebook');
-  if (fbOffice.error) return fbOffice;
+  if (fbOffice.error) return { error: 'דף הפייסבוק של המשרד: ' + fbOffice.error };
   const value = {
     instagram_handle: ig('managerInstagram') || null,
     facebook_url: fbMine.url,
