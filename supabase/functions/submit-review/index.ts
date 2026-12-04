@@ -75,7 +75,10 @@ Deno.serve(async (req: Request) => {
       if (!invite) return json({ error: "invite_not_found" }, 404);
       if (await hasReview("invite_id", invite.id)) return json({ error: "review_already_submitted" }, 409);
       if (invite.subject_kind === "owner") defaultName = "בעל/ת נכס";
-      subject = { agency_id: invite.agency_id, agent_id: invite.agent_id, invite_id: invite.id };
+      subject = {
+        agency_id: invite.agency_id, agent_id: invite.agent_id, invite_id: invite.id,
+        source_kind: invite.subject_kind,
+      };
     } else {
       const { data: lead, error: leadErr } = await supabase
         .from("leads")

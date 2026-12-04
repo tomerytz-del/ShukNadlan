@@ -34,7 +34,8 @@ create or replace function auth.uid() returns uuid language sql as $$ select nul
 create extension if not exists pgcrypto;
 
 create table agencies (id uuid primary key default gen_random_uuid());
-create table agency_members (id uuid primary key, user_id uuid, agency_id uuid, active boolean default true);
+create table agency_members (id uuid primary key, user_id uuid, agency_id uuid, active boolean default true, role text, is_platform_admin boolean default false);
+create table notifications (agent_id uuid, type text, title text, body text, related_lead_id uuid, related_review_id uuid);
 create table agent_clients (id uuid primary key, agent_id uuid);
 create table properties (id uuid primary key, agent_id uuid);
 create table leads (id uuid primary key);
@@ -47,9 +48,9 @@ create table reviews (
 create unique index reviews_one_per_lead on reviews (linked_lead_id);
 
 insert into agencies (id) values ('99999999-9999-9999-9999-999999999999');
-insert into agency_members (id, user_id, agency_id) values
-  ('{A1}', '{U1}', '99999999-9999-9999-9999-999999999999'),
-  ('{A2}', null, '99999999-9999-9999-9999-999999999999');
+insert into agency_members (id, user_id, agency_id, role) values
+  ('{A1}', '{U1}', '99999999-9999-9999-9999-999999999999', 'manager'),
+  ('{A2}', null, '99999999-9999-9999-9999-999999999999', 'agent');
 insert into agent_clients (id, agent_id) values ('{C1}', '{A1}'), ('{C2}', '{A2}');
 insert into properties (id, agent_id) values ('{P1}', '{A1}'), ('{P2}', '{A2}');
 insert into leads (id) values ('{L1}');
@@ -110,6 +111,23 @@ none = psql("insert into reviews (agent_id, rating) values (null, 3)", ok=False)
 check("ביקורת בלי ליד ובלי הזמנה נדחית", none.returncode != 0 and "reviews_one_subject_check" in none.stderr, none.stderr)
 both = psql(f"insert into reviews (agent_id, linked_lead_id, invite_id, rating) values (null, gen_random_uuid(), '{inv}', 3)", ok=False)
 check("ליד והזמנה יחד נדחים", both.returncode != 0, both.stderr)
+
+# אמינות: סימון, ואישור שלא על ידי הסוכן/ת
+check("ביקורת על מנהל/ת יחיד/ה ממתינה לפלטפורמה",
+      val(f"select needs_platform_review from reviews where invite_id='{inv}'") == "t")
+rid = val(f"select id from reviews where invite_id='{inv}'")
+selfok = psql(f"set test.uid='{U1}'; update reviews set status='published' where id='{rid}'", ok=False)
+check("סוכן/ת לא מאשר/ת ביקורת הזמנה על עצמו/ה", selfok.returncode != 0 and "לא ניתן לאשר" in selfok.stderr, selfok.stderr)
+psql(f"set test.uid='{U1}'; update reviews set status='rejected' where id='{rid}'")
+check("דחייה מותרת", val(f"select status from reviews where id='{rid}'") == "rejected")
+psql(f"update reviews set status='published' where id='{rid}'")
+check("מנהל/ת פלטפורמה (בלי חברות על הסוכן/ת) מאשר/ת", val(f"select status from reviews where id='{rid}'") == "published")
+core(A2, "owner", P2)
+inv2 = val(f"select id from review_invites where property_id='{P2}'")
+psql(f"insert into reviews (agency_id, agent_id, invite_id, source_kind, rating) values ('99999999-9999-9999-9999-999999999999','{A2}','{inv2}','owner',5)")
+check("יש מנהל/ת אחר/ת: אין צורך בפלטפורמה",
+      val(f"select needs_platform_review from reviews where invite_id='{inv2}'") == "f")
+check("ביקורת ליד נשארת source_kind=lead", val(f"select source_kind from reviews where linked_lead_id='{L1}'") == "lead")
 
 # נכס שעבר לסוכן/ת אחר/ת: ההזמנה שלא נוצלה עוברת איתו
 psql(f"update properties set agent_id='{A2}' where id='{P1}'")

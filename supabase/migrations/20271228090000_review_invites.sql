@@ -130,8 +130,13 @@ as $$
 declare
   v_agent uuid;
 begin
-  select id into v_agent from agency_members
-   where user_id = (select auth.uid()) and active = true
+  -- למשתמש/ת יכולות להיות כמה חברויות פעילות (משרדים שונים): נבחרת זו שהלקוח/ה או הנכס שייכים לה.
+  select am.id into v_agent from agency_members am
+   where am.user_id = (select auth.uid()) and am.active = true
+     and am.id = case p_kind
+       when 'client' then (select agent_id from agent_clients where id = p_subject)
+       when 'owner' then (select agent_id from properties where id = p_subject)
+     end
    limit 1;
   if v_agent is null then
     return jsonb_build_object('status', 'not_found');
@@ -142,3 +147,164 @@ $$;
 
 revoke all on function public.review_invite_create(text, uuid) from public, anon, authenticated;
 grant execute on function public.review_invite_create(text, uuid) to authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- אמינות: ביקורת דרך הזמנה אינה נשענת על ליד פתוח, ולכן היא מסומנת, ואת האישור
+-- שלה לא נותן הסוכן/ת שעליו/ה היא נכתבה (גם לא כשהוא/היא מנהל/ת המשרד).
+-- במשרד שאין בו מנהל/ת אחר/ת היא ממתינה למנהל/ת הפלטפורמה.
+-- ---------------------------------------------------------------------------
+alter table public.reviews add column if not exists source_kind text not null default 'lead';
+alter table public.reviews add column if not exists needs_platform_review boolean not null default false;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'reviews_source_kind_check') then
+    alter table public.reviews
+      add constraint reviews_source_kind_check check (source_kind in ('lead', 'client', 'owner'));
+  end if;
+end $$;
+
+create or replace function public.reviews_flag_invite_review()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.invite_id is not null then
+    new.needs_platform_review := not exists (
+      select 1 from agency_members
+       where agency_id = new.agency_id and role = 'manager' and active = true
+         and id is distinct from new.agent_id
+    );
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.reviews_flag_invite_review() from public, anon, authenticated;
+
+drop trigger if exists reviews_flag_invite_review on public.reviews;
+create trigger reviews_flag_invite_review
+  before insert on public.reviews
+  for each row execute function public.reviews_flag_invite_review();
+
+create or replace function public.reviews_block_self_approval()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.status = 'published' and old.status is distinct from 'published'
+     and old.invite_id is not null
+     and exists (
+       select 1 from agency_members
+        where id = old.agent_id and user_id = (select auth.uid())
+     ) then
+    raise exception 'לא ניתן לאשר ביקורת שנכתבה על עצמך. האישור שייך למנהל/ת אחר/ת.';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.reviews_block_self_approval() from public, anon, authenticated;
+
+drop trigger if exists reviews_block_self_approval on public.reviews;
+create trigger reviews_block_self_approval
+  before update of status on public.reviews
+  for each row execute function public.reviews_block_self_approval();
+
+-- מנהל/ת הפלטפורמה מאשר/ת ביקורת שאין במשרד מי שיאשר אותה.
+do $$
+begin
+  if not exists (select 1 from pg_policies where tablename = 'reviews' and policyname = 'platform admin moderates reviews') then
+    create policy "platform admin moderates reviews" on public.reviews
+      for update
+      using (exists (select 1 from agency_members
+                      where user_id = (select auth.uid()) and is_platform_admin = true and active = true))
+      with check (exists (select 1 from agency_members
+                           where user_id = (select auth.uid()) and is_platform_admin = true and active = true));
+  end if;
+end $$;
+
+-- ההתראה למנהלי המשרד כבר קיימת; נוספת התראה למנהל/ת הפלטפורמה כשאין מי שיאשר.
+create or replace function public.notify_on_new_review()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_agent_name text;
+  v_reviewer   text;
+  v_stars      text;
+  v_excerpt    text;
+  v_mgr        uuid;
+begin
+  select display_name into v_agent_name from agency_members where id = new.agent_id;
+
+  v_reviewer := coalesce(nullif(btrim(new.reviewer_display_name), ''), 'לקוח/ה מאומת/ת');
+  v_stars    := repeat('★', greatest(coalesce(new.rating, 0), 0))
+             || repeat('☆', greatest(5 - coalesce(new.rating, 0), 0));
+
+  -- הציטוט נחתך: הפעמון הוא כותרת, לא מסך קריאה. הביקורת המלאה יושבת
+  -- בקטגוריית הביקורות ובדף הסוכן/ת.
+  v_excerpt := nullif(btrim(coalesce(new.text, '')), '');
+  if v_excerpt is not null and length(v_excerpt) > 90 then
+    v_excerpt := left(v_excerpt, 88) || '…';
+  end if;
+
+  if new.agent_id is not null then
+    insert into notifications (agent_id, type, title, body, related_lead_id, related_review_id)
+    values (
+      new.agent_id,
+      'review_new',
+      'התקבלה עליך ביקורת חדשה',
+      v_stars || ' · ' || v_reviewer
+        || case new.status when 'published' then ' · פורסמה' else ' · ממתינה לאישור המשרד' end
+        || coalesce(' · "' || v_excerpt || '"', ''),
+      new.linked_lead_id,
+      new.id
+    );
+  end if;
+
+  -- ביקורת שכבר נולדה מפורסמת או דחויה אינה משימה לאיש
+  if new.status = 'pending' then
+    for v_mgr in
+      select id from agency_members
+       where agency_id = new.agency_id
+         and role = 'manager'
+         and active = true
+         and id is distinct from new.agent_id
+    loop
+      insert into notifications (agent_id, type, title, body, related_lead_id, related_review_id)
+      values (
+        v_mgr,
+        'review_new',
+        'ביקורת חדשה ממתינה לאישור',
+        coalesce(v_agent_name, 'סוכן/ת') || ' · ' || v_stars || ' · ' || v_reviewer
+          || coalesce(' · "' || v_excerpt || '"', ''),
+        new.linked_lead_id,
+        new.id
+      );
+    end loop;
+
+    -- אין במשרד מנהל/ת אחר/ת: הביקורת לא נשארת בידי מי שנכתבה עליו/ה
+    if new.needs_platform_review then
+      for v_mgr in
+        select id from agency_members where is_platform_admin = true and active = true
+      loop
+        insert into notifications (agent_id, type, title, body, related_lead_id, related_review_id)
+        values (
+          v_mgr,
+          'review_new',
+          'ביקורת ממתינה לאישור הפלטפורמה',
+          coalesce(v_agent_name, 'סוכן/ת') || ' · ' || v_stars || ' · ' || v_reviewer
+            || coalesce(' · "' || v_excerpt || '"', ''),
+          new.linked_lead_id,
+          new.id
+        );
+      end loop;
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
