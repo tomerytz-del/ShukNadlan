@@ -125,7 +125,12 @@ async function findCandidateAgentIdsIn(
     .from("agency_members")
     .select("id")
     .in("tier", tiers)
-    .eq("active", true);
+    .eq("active", true)
+    // מי שאינו/ה סוכן/ת פעיל/ה (מנהל/ת שאינו/ה מקבל/ת לידים, docs/teams.md) יוצא/ת כבר
+    // כאן, כמו ב-order_lead_candidates: null נחשב פעיל. הסינון במקור ולא רק בסידור,
+    // כי מועמד/ת יחיד/ה אינו/ה עובר/ת בסידור בכלל, וכשכל בעלי המסלול בתשלום אינם
+    // פעילים הליד צריך לרדת ל-Pay&GO ולא להיעצר.
+    .or("is_active_agent.is.null,is_active_agent.eq.true");
   if (e1) throw e1;
   const eligibleIds: string[] = (eligibleAgents ?? []).map((a: any) => a.id);
   if (eligibleIds.length === 0) return [];
@@ -160,8 +165,11 @@ async function orderCandidates(supabase: any, candidateIds: string[]): Promise<s
   try {
     const { data, error } = await supabase.rpc("order_lead_candidates", { p_agent_ids: unique });
     if (error) throw error;
-    // שמירת רשת: אם ה-RPC החזיר רשימה חלקית מסיבה כלשהי, לא מאבדים מועמדים
-    if (Array.isArray(data) && data.length === unique.length) return data;
+    // ה-RPC מוציאה את מי שאינו/ה סוכן/ת פעיל/ה, ולכן רשימה קצרה יותר היא תשובה
+    // תקינה ולא תקלה: עד 4.12.2026 היא נפסלה לפי האורך, והמיון המקומי החזיר לתור
+    // בדיוק את מי שסוננו. נפסלת רק תשובה ריקה או כזו שיש בה מזהה שלא נשלח.
+    const known = new Set(unique);
+    if (Array.isArray(data) && data.length > 0 && data.every((id: string) => known.has(id))) return data;
     console.warn("order_lead_candidates returned unexpected shape, falling back to id sort");
   } catch (err) {
     console.warn("order_lead_candidates failed, falling back to id sort:", String(err));
