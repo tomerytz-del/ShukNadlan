@@ -8504,20 +8504,68 @@ function socialNormInstagram(v){
     .replace(/[/?#].*$/, '')
     .replace(/^@+/, '');
 }
-function socialNormFacebook(v){
-  return String(v || '').trim()
-    .replace(/^(https?:\/\/)?(www\.|m\.)?facebook\.com\//i, 'https://www.facebook.com/')
-    .replace(/\/+$/, '');
+/* ‏קישור לפייסבוק -> { url } מנורמל (https://www.facebook.com/<שם משתמש>),
+   { url: null } לשדה ריק, או { error } בעברית. מקבל כתובת מלאה או חלקית
+   (www / m / fb.com), או שם משתמש בלבד. **לא מנחש**: קישור שיתוף, קבוצה,
+   דף הבית או נתיב בלי שם משתמש נדחים עם הסבר, כי אי אפשר לתייג מהם.
+   עותק זהה ב-crm.js וב-agency-signup.html (docs/social-tagging.md). */
+function socialParseFacebook(v){
+  const raw = String(v || '').trim();
+  if (!raw) return { url: null };
+  const EX = ' פתחו את הדף העסקי בפייסבוק, העתיקו את הכתובת משורת הכתובת (למשל facebook.com/Nadlan.Afula) והדביקו אותה כאן.';
+  const BAD = { error: 'לא זיהינו כאן דף פייסבוק. הדביקו את כתובת הדף העסקי, למשל facebook.com/Nadlan.Afula, או את שם המשתמש בלבד (אותיות באנגלית, ספרות ונקודה).' };
+  if (/\s/.test(raw)) return BAD;
+  const host = raw.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.com)(?=[\/?#]|$)/i);
+  // כתובת של אתר אחר (גם דומיין חשוף כמו www.instagram.com), או נתיב בלי דומיין
+  if (!host && (/[\/:?#]/.test(raw) || /^www\.|\.(com|net|org|il|me|ly|io|app)$/i.test(raw))) return BAD;
+  const path = host ? raw.slice(host[0].length) : raw;
+  const segs = path.replace(/[?#].*$/, '').split('/').filter(Boolean);
+  const first = (segs[0] || '').toLowerCase();
+  if (!segs.length){
+    return { error: 'זו הכתובת של פייסבוק עצמה, בלי שם הדף.' + EX };
+  }
+  if (['share', 'sharer', 'sharer.php', 'share.php'].includes(first)){
+    return { error: 'זה קישור שיתוף, אי אפשר לתייג ממנו.' + EX };
+  }
+  if (first === 'groups'){
+    return { error: 'זה קישור לקבוצה, ואי אפשר לתייג קבוצה.' + EX };
+  }
+  const name = segs[0].replace(/^@+/, '');
+  const RESERVED = ['people','pages','profile','watch','events','photo','photos','reel','reels','marketplace','login','home','stories','story','gaming','hashtag','help','p','l','permalink','posts','videos',
+    'friends','messages','settings','notifications','business','search','saved','bookmarks','me','ads','live','video','public','dialog','plugins','privacy','policies','terms','games','fundraisers','feed','notes','media','login.php'];
+  if (segs.length > 1 || !/^[A-Za-z0-9.]{3,50}$/.test(name) || /\.php$/i.test(name) || !/[A-Za-z]/.test(name)
+      || RESERVED.includes(name.toLowerCase())){
+    return { error: 'בקישור הזה אין שם משתמש של דף, ולכן אי אפשר לתייג ממנו.' + EX };
+  }
+  return { url: 'https://www.facebook.com/' + name };
+}
+/* ממלא שדה פייסבוק מהמסד וזוכר את הערך השמור. ערך ישן שאי אפשר לתייג ממנו
+   (קישור שיתוף שנשמר לפני הכלל) מקבל הסבר מתחת לשדה, ו**אינו חוסם** שמירה
+   של שאר הטופס כל עוד לא נגעו בו (ראו socialReadFields). */
+function socialFillFacebook(fbId, value){
+  const el = document.getElementById(fbId);
+  const warn = document.getElementById(fbId + 'Warn');
+  const v = value || '';
+  el.value = el.dataset.saved = v;
+  const bad = socialParseFacebook(v).error;
+  if (warn){
+    warn.hidden = !bad; warn.textContent = bad ? 'הקישור השמור אינו מתאים לתיוג: ' + bad : '';
+    el.oninput = ()=>{ warn.hidden = true; };   // ההערה היא על הערך השמור, לא על מה שמוקלד עכשיו
+  }
 }
 /* מחזיר { instagram, facebook } מנורמלים, או { error } בעברית */
 function socialReadFields(igId, fbId){
   const instagram = socialNormInstagram(document.getElementById(igId).value);
-  const facebook = socialNormFacebook(document.getElementById(fbId).value);
+  const fbEl = document.getElementById(fbId);
+  const fbRaw = String(fbEl.value || '').trim();
+  let facebook = fbRaw;
+  if (fbRaw !== fbEl.dataset.saved){
+    const fb = socialParseFacebook(fbRaw);
+    if (fb.error) return fb;
+    facebook = fb.url;
+  }
   if (instagram && !/^[a-z0-9._]{1,30}$/.test(instagram)){
     return { error: 'שם המשתמש באינסטגרם אינו תקין - רק אותיות באנגלית, ספרות, נקודה וקו תחתון, עד 30 תווים.' };
-  }
-  if (facebook && (!/^https:\/\/(www\.)?facebook\.com\/\S+$/.test(facebook) || facebook.length > 300)){
-    return { error: 'הקישור לפייסבוק צריך להתחיל ב-https://www.facebook.com/' };
   }
   return { instagram: instagram || null, facebook: facebook || null };
 }
@@ -8532,7 +8580,7 @@ async function pfSocialInit(agentId){
   if (error || !data){ card.hidden = true; return; }
   card.hidden = false;
   document.getElementById('pfInstagram').value = data.instagram_handle || '';
-  document.getElementById('pfFacebook').value = data.facebook_url || '';
+  socialFillFacebook('pfFacebook', data.facebook_url);
   document.getElementById('pfSocialConsent').checked = !!data.social_tag_consent;
   pfSocialReady = true;
 }
@@ -8608,7 +8656,7 @@ async function brSocialInit(agencyId){
   if (error){ box.hidden = true; return; }
   box.hidden = false;
   document.getElementById('brInstagram').value = (data && data.instagram_handle) || '';
-  document.getElementById('brFacebook').value = (data && data.facebook_page_url) || '';
+  socialFillFacebook('brFacebook', data && data.facebook_page_url);
   document.getElementById('brSocialConsent').checked = !!(data && data.social_tag_consent);
   brSocialReady = true;
 }
@@ -9098,7 +9146,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
       }).eq('id', currentAgent.id).select('instagram_handle, facebook_url, social_tag_consent').single();
       if (sErr) throw sErr;
       document.getElementById('pfInstagram').value = soc.instagram_handle || '';
-      document.getElementById('pfFacebook').value = soc.facebook_url || '';
+      socialFillFacebook('pfFacebook', soc.facebook_url);
       document.getElementById('pfSocialConsent').checked = !!soc.social_tag_consent;
       // אישור תיוג מאוחר יותר מבטל את "לא להציע לי שוב" (‏P1-R)
       if (soc.social_tag_consent) { try { localStorage.removeItem(SOCIAL_PROMPT_NEVER_KEY); } catch(_){ } }
@@ -12483,7 +12531,7 @@ document.getElementById('brSaveBtn').addEventListener('click', async ()=>{
       }, { onConflict: 'agency_id' }).select('instagram_handle, facebook_page_url, social_tag_consent').single();
       if (sErr) throw sErr;
       document.getElementById('brInstagram').value = soc.instagram_handle || '';
-      document.getElementById('brFacebook').value = soc.facebook_page_url || '';
+      socialFillFacebook('brFacebook', soc.facebook_page_url);
       document.getElementById('brSocialConsent').checked = !!soc.social_tag_consent;
       loadSocialPrompt(); // הכרטיס בדף הבית נעלם אחרי אישור
     }
