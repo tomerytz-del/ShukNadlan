@@ -109,6 +109,10 @@ begin
   if exists (select 1 from reviews where invite_id = v_invite) then
     return jsonb_build_object('status', 'already_reviewed', 'invite_id', v_invite);
   end if;
+  -- הלקוח/ה או הנכס עברו לסוכן/ת אחר/ת מאז שההזמנה נוצרה: הביקורת שעוד לא נכתבה
+  -- שייכת למי שמבקש/ת עכשיו, לא למי שיצר/ה את הקישור.
+  update review_invites set agent_id = p_agent, agency_id = v_agency
+   where id = v_invite and (agent_id, agency_id) is distinct from (p_agent, v_agency);
   return jsonb_build_object('status', 'ok', 'invite_id', v_invite);
 end;
 $$;

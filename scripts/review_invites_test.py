@@ -111,6 +111,13 @@ check("ביקורת בלי ליד ובלי הזמנה נדחית", none.returnco
 both = psql(f"insert into reviews (agent_id, linked_lead_id, invite_id, rating) values (null, gen_random_uuid(), '{inv}', 3)", ok=False)
 check("ליד והזמנה יחד נדחים", both.returncode != 0, both.stderr)
 
+# נכס שעבר לסוכן/ת אחר/ת: ההזמנה שלא נוצלה עוברת איתו
+psql(f"update properties set agent_id='{A2}' where id='{P1}'")
+core(A2, "owner", P1)
+check("הזמנה שלא נוצלה עוברת לסוכן/ת החדש/ה",
+      val(f"select agent_id from review_invites where property_id='{P1}'") == A2)
+psql(f"update properties set agent_id='{A1}' where id='{P1}'")
+
 # עטיפת ה-CRM: לפי המשתמש/ת המחובר/ת
 wrap = psql(f"set test.uid='{U1}'; select review_invite_create('client','{C2}')::text").stdout
 check("העטיפה בודקת בעלות לפי המשתמש/ת", '"not_found"' in wrap, wrap)

@@ -132,6 +132,6 @@
 מזהה ההזמנה הוא הטוקן ב-`/review-request?invite=`; אי אפשר לנחש אותו, ו-`reviews.invite_id` ייחודי, כלומר חוות דעת אחת לכל הזמנה.
 `reviews` נושאת ליד **או** הזמנה, בדיוק אחד (`reviews_one_subject_check`), ו-`submit-review` מקבל `lead_id` או `invite_id`.
 בקשה חוזרת על אותו/ה לקוח/ה או נכס מחזירה את אותו קישור, ואחרי שנכתבה חוות דעת: `already_reviewed`. הדירוגים, ההתראות, האישור במשרד
-והדף הציבורי לא שונו: הם נשענים על `agent_id`, `agency_id` ו-`status`. ברירת המחדל לשם של בעלים: "בעל/ת נכס מאומת/ת".
+והדף הציבורי לא שונו: הם נשענים על `agent_id`, `agency_id` ו-`status`. ברירת המחדל לשם בביקורת דרך הזמנה היא ניטרלית ("לקוח/ה של הסוכן/ת", "בעל/ת נכס"), לא "מאומת", כי ההזמנה אינה ליד פתוח.
 `request_review` מקבל בדיוק אחד מ-`lead_id`, `client_id`, `property_id`. כפתור בכרטיס הלקוח/ה והנכס ב-CRM עוד לא נבנה (הפונקציה
 `review_invite_create` מוכנה לו). בדיקות: `scripts/review_request_test.ts` ו-`scripts/review_invites_test.py` (Postgres מקומי).
