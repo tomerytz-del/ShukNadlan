@@ -173,7 +173,7 @@ async function loadLeadCalls(leads){
   const ids = leads.filter(l => l.lead_type === 'call').map(l => l.id);
   if (!ids.length){ leadCallById = new Map(); return; }
   const { data, error } = await sb.from('agent_calls')
-    .select('id, lead_id, client_id, status, duration_sec, recording_path, summary, transcript, extracted, from_number, created_at, error, archived_at, handled_at')
+    .select('id, lead_id, agent_id, client_id, status, duration_sec, recording_path, summary, transcript, extracted, from_number, created_at, error, archived_at, handled_at')
     .in('lead_id', ids).order('created_at', { ascending:false });
   if (error){ leadCallById = new Map(); return; }
   leadCallById = new Map();
@@ -267,8 +267,8 @@ function renderLeadsUnified(agentId){
   const waiting = fresh.filter(l => leadExclusiveEnd(l) && Date.now() - new Date(l.created_at) > 3600e3)
     .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))[0];
   const banner = document.getElementById('leadsUrgent');
-  // בלשונית "חדשים" ליד הבעלים כבר הכרטיס הראשון, עם הבלעדיות בתגית
-  banner.hidden = !waiting || leadsTab === 'new';
+  // כשהוא כבר הכרטיס הראשון (לשונית "חדשים" בלי סינון), הבלעדיות בתגית שלו
+  banner.hidden = !waiting || (groups.length > 0 && groups[0].some(l => l.id === waiting.id));
   if (waiting){
     const hrs = Math.floor((Date.now() - new Date(waiting.created_at)) / 3600e3);
     document.getElementById('leadsUrgentText').textContent =
@@ -339,8 +339,8 @@ function buildLeadPriorityCard(group, agentId){
   const urgent = !!excl && stage === 'new';
   const name = lead.display_name || (call && call.extracted && call.extracted.caller_name) || (src === 'call' ? callLocalPhone(lead.display_phone) : 'ללא שם');
 
-  // תגית אחת: בלעדיות שרצה, אחרת השלב. המקור והזמן בשורת הפרטים.
-  const tag = excl
+  // תגית אחת: בלעדיות שרצה על ליד חדש, אחרת השלב. המקור והזמן בשורת הפרטים.
+  const tag = urgent
     ? `<span class="ui-tag ui-tag--urgent">בלעדיות עוד ${esc(plural(Math.max(1, Math.ceil((excl - Date.now()) / 3600e3)), 'שעה', 'שעות'))}</span>`
     : leadStageTagHtml(lead);
   let srcLine = meta.label;
@@ -409,8 +409,10 @@ function buildLeadPriorityCard(group, agentId){
     // הרכישה עצמה (המחיר, המכסה, האישור) ב-claimLead, כמו בכרטיס המלא
     const cost = claimCost(lead);
     addBtn(quick, cost.price > 0 ? 'פתיחת הליד · ' + esc(shekel(cost.price)) : 'פתיחת הליד', 'ui-btn lp-q lp-q-unlock',
-      cost.note || cost.blocked ? { title: cost.note || cost.blocked } : null,
-      e => claimLead(lead, e.currentTarget, agentId));
+      null, e => claimLead(lead, e.currentTarget, agentId));
+    // למה המחיר הזה (מכסה, חסימה) - גלוי ולא ב-title, שאין לו מקום במגע
+    const costWhy = cost.blocked || cost.note;
+    if (costWhy) quick.insertAdjacentHTML('beforeend', `<p class="lp-hint">${esc(costWhy)}</p>`);
   } else {
     if (telOk) addBtn(quick, 'חיוג', 'ui-btn lp-q lp-q-call', { href:'tel:' + tel, 'aria-label':'חיוג אל ' + name }, () => contacted('call'));
     if (wa) addBtn(quick, 'וואטסאפ', 'ui-btn lp-q lp-q-wa', {
@@ -530,7 +532,8 @@ async function applyLeadOutcome(lead, kind, noteText, agentId, call, btn){
   if (kind === 'callback') openAgendaForm({ kind:'task', title: name ? 'לחזור ל' + name : 'לחזור לליד' });
   else if (kind === 'meeting') openAgendaForm({ kind:'meeting', title: name ? 'פגישה עם ' + name : 'פגישה' });
   else if (kind === 'client') leadToClient(lead, call);
-  else showToast(patch.stage ? 'השלב עודכן: ' + LEAD_STAGE_LABEL[patch.stage] : 'נשמר');
+  else showToast(patch.stage ? 'השלב עודכן: ' + LEAD_STAGE_LABEL[patch.stage]
+    : patch.note ? 'ההערה נשמרה' : 'השלב כבר ' + LEAD_STAGE_LABEL[was] + ', בלי שינוי');
 }
 
 /* מדידה של הפעולות בלי לפתוח את הכרטיס. ב-CRM אין events.js, אז בלי
@@ -603,7 +606,7 @@ function toggleLeadDetails(card, group, agentId, forceOpen){
   const lead = group[0];
   box.innerHTML = '<div class="lead-card lc lp-need">' + leadNeedHtml(lead, true) + '</div>';
   if (lead.status !== 'unlocked') return;
-  if (leadWorkReady) buildLeadWork(box.querySelector('.lc-work'), lead, archivedLeadIds.has(lead.id));
+  if (leadWorkReady) buildLeadWork(box.querySelector('.lc-work'), lead, archivedLeadIds.has(lead.id), () => renderLeads(agentId));
   const call = leadCallById.get(lead.id);
   if (call) box.appendChild(leadCallBlock(call));
 }
@@ -611,7 +614,9 @@ function toggleLeadDetails(card, group, agentId, forceOpen){
 /* השיחה בפרטים: אותה שורה של יומן השיחות (callRowHtml, ‏callById והמאזין
    data-call-act ב-crm.js) - הסיכום, הצעד הבא, ההקלטה והתמלול - בלי ארכוב ומחיקה. */
 function leadCallBlock(call){
-  callById.set(call.id, call);
+  // אותו אובייקט של יומן השיחות אם הוא כבר נטען, כדי ש"חזרתי" יעדכן את שניהם
+  if (callById.has(call.id)) call = callById.get(call.id);
+  else callById.set(call.id, call);
   const sec = document.createElement('section');
   sec.className = 'lp-call';
   sec.innerHTML = '<h4 class="lp-call-h">השיחה</h4>' + callRowHtml(call, true, true);

@@ -22224,8 +22224,10 @@ function leadSecondaryActions(secondary, lead, agentId, isArchived){
 }
 
 /* השלב וההערה. השלב נשמר מיד בבחירה, וההערה בכפתור שמופיע רק כשיש מה
-   לשמור - כרטיס שמחכה ל"שמירה" שאיש לא לחץ עליה הוא הערה שאבדה בשקט. */
-function buildLeadWork(wrap, lead, isArchived){
+   לשמור - כרטיס שמחכה ל"שמירה" שאיש לא לחץ עליה הוא הערה שאבדה בשקט.
+   ‏onStage: נקרא אחרי שינוי שלב שנשמר - ב"פרטים" של כרטיס העדיפות התגית, הנקודה
+   והלשונית תלויות בשלב, ולכן הרשימה מצוירת מחדש (crm-leads.js). */
+function buildLeadWork(wrap, lead, isArchived, onStage){
   const cur = leadWork.get(lead.id) || {};
   const uid = 'lcw-' + lead.id;
   // ליד בארכיון נשאר בשלב סופי (lead_work_guard_archived במסד). כדי להחזיר
@@ -22260,6 +22262,7 @@ function buildLeadWork(wrap, lead, isArchived){
     const pill = wrap.closest('.prop-tab')?.querySelector('.tab-pill');
     if (pill) pill.textContent = leadPillLabel(lead);
     showToast('השלב עודכן: ' + LEAD_STAGE_LABEL[stage.value]);
+    if (onStage) onStage();
   });
   note.addEventListener('input', ()=>{
     save.hidden = note.value.trim() === String(leadWork.get(lead.id)?.note || '').trim();
@@ -22314,7 +22317,7 @@ function copyReviewLink(leadId, btn){
   const original = btn.textContent;
   const finish = (msg)=>{ btn.textContent = msg; setTimeout(()=> btn.textContent = original, 2000); };
   if (navigator.clipboard && window.isSecureContext){
-    navigator.clipboard.writeText(link).then(()=> finish('✓ הקישור הועתק')).catch(()=>{
+    navigator.clipboard.writeText(link).then(()=>{ finish('✓ הקישור הועתק'); showToast('הקישור הועתק'); }).catch(()=>{
       showToast('לא ניתן להעתיק אוטומטית - הקישור: ' + link);
     });
   } else {
