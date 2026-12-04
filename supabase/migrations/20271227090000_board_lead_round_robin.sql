@@ -13,14 +13,19 @@
 -- שלו/ה בתוך board_rr_score_band מהציון הגבוה (0 = שוויון מדויק).
 -- מי שכבר קיבל/ה היום (שעון ישראל) לפחות board_rr_agent_daily_cap
 -- לידים ממקור yad2 או madlan יוצא/ת מהסבב. board_rr_noresp_gate = 0
--- כבוי; N מדלג/ת על מי שקיבל/ה לפחות N לידי לוח ב-14 הימים האחרונים
--- ובאף אחד מהם אין first_response_at. מבין שנשארו, מי שהשיוך האחרון
--- שלו/ה ישן יותר (בלי שיוך קודם קודם), ואז ה-uuid הנמוך. אם הרצועה
--- התרוקנה, הרצועה הבאה. אם לא נשאר אף אחד/ת, הביקוש הפתוח כמו היום.
+-- כבוי, ונשאר כבוי: first_response_at נכתב רק אחרי שיחה או לחיצה על
+-- וואטסאפ, וליד לוח כמעט אף פעם לא מקבל אותו. N מדלג/ת על מי שקיבל/ה
+-- לפחות N לידי לוח ב-14 הימים האחרונים ובאף אחד מהם אין
+-- first_response_at. לא מדליקים את השער אלא אם תומר יחליט אחרת.
+-- מבין שנשארו, מי שהשיוך האחרון שלו/ה ישן יותר (בלי שיוך קודם קודם),
+-- ואז ה-uuid הנמוך. אם הרצועה התרוקנה, הרצועה הבאה. אם לא נשאר
+-- אף אחד/ת, הביקוש הפתוח כמו היום.
 -- אין טבלה חדשה. אינדקס leads(agent_id, created_at) רק אם אין כזה.
--- הבחירה וה-insert נעולים ב-pg_advisory_xact_lock(881151303), אחרי
--- מנעולי התקרה 881151301 ו-881151302, כדי ששתי קליטות לא יבחרו
--- אותו/ה סוכן/ת לפני שהשורה נראית. אין תזכורת ואין סוג התראה חדש.
+-- pg_advisory_xact_lock(881151303) נלקח רק כש-board_rr_enabled = 1,
+-- ומוחזק עד סוף העסקה כדי שה-insert ייכנס לפני הקליטה המקבילה.
+-- כבוי: אין נעילה נוספת. listing_inventory_sync קוראת ל-scraped_lead_add
+-- על כל מודעה באותה עסקה, ומנעול גם כשהדגל כבוי היה עוצר סנכרון
+-- מקביל של עיר אחרת. אין תזכורת ואין סוג התראה חדש.
 -- תקרות המקור (yad2_notify_daily_cap, madlan_notify_daily_cap) ו-
 -- notif_proactive_daily_cap לא משתנות.
 --
@@ -39,7 +44,7 @@ insert into public.pricing_config (key, value, description) values
   ('board_rr_score_band', 0,
    'כשהסיבוב דלוק: מי שהציון שלו/ה נמוך מהגבוה לכל היותר בערך הזה נכנס/ת לאותה רצועה. 0 הוא שוויון מדויק. רצועה שהתרוקנה נפתחת לרצועה הבאה.'),
   ('board_rr_noresp_gate', 0,
-   '0 כבוי. N: כשהסיבוב דלוק, לדלג על סוכן/ת עם לפחות N לידי לוח ב-14 הימים האחרונים ובלי first_response_at באף אחד מהם.')
+   '0 כבוי, ונשאר כבוי. first_response_at נכתב רק אחרי שיחה או לחיצה על וואטסאפ, וליד לוח כמעט אף פעם לא מקבל אותו. N, רק אם יוחלט להדליק: לדלג על סוכן/ת עם לפחות N לידי לוח ב-14 הימים האחרונים ובלי first_response_at באף אחד מהם.')
 on conflict (key) do nothing;
 
 create or replace function public.scraped_lead_pick_agent(
@@ -86,6 +91,8 @@ begin
   if v_band < 0 then
     v_band := 0;
   end if;
+  -- first_response_at נכתב רק אחרי שיחה או לחיצה על וואטסאפ.
+  -- ליד לוח כמעט אף פעם לא מקבל אותו, ולכן השער נשאר 0 אלא אם תומר יחליט אחרת.
   v_gate := coalesce((select c.value::int from public.pricing_config c
                        where c.key = 'board_rr_noresp_gate'), 0);
   if v_gate < 0 then
@@ -107,9 +114,13 @@ begin
   banded as (
     select c.agent_id, c.agency_id, c.score,
            case
+             -- רוחב 0: כל ציון הוא רצועה. רוחב N: מרחק 0..N מהגבוה הוא
+             -- רצועה 0, ואחר כך N+1..2N+1. החלוקה ב-(N+1): הנוסח
+             -- (top - score - 1) / N נותן ברוחב 1 את -1 לגבוה ו-0 לבא
+             -- אחריו, והרצועה הראשונה נשארת שוויון מדויק.
              when v_band = 0
                then dense_rank() over (order by c.score desc) - 1
-             else (c.top_score - c.score - 1) / nullif(v_band, 0)
+             else (c.top_score - c.score) / (v_band + 1)
            end as band
       from cand c
   ),
@@ -146,7 +157,7 @@ begin
 end $$;
 
 comment on function public.scraped_lead_pick_agent(uuid, uuid, text, text) is
-  'בחירת סוכן/ת לליד מודעה מיד2 או ממדלן. board_rr_enabled = 0: הציון הגבוה, ואז ה-uuid הנמוך. דלוק: רצועת ציון, תקרה יומית, שער מענה, והשיוך הישן קודם. בלי מועמד/ת לא מוחזרת שורה, ו-scraped_lead_add נשארת בביקוש הפתוח. docs/scraped-leads.md';
+  'בחירת סוכן/ת לליד מודעה מיד2 או ממדלן. board_rr_enabled = 0: הציון הגבוה, ואז ה-uuid הנמוך. דלוק: רצועת ציון (מרחק 0..N מהגבוה), תקרה יומית, שער מענה, והשיוך הישן קודם. השער נשאר 0: first_response_at נכתב רק אחרי שיחה או לחיצה על וואטסאפ. בלי מועמד/ת לא מוחזרת שורה, ו-scraped_lead_add נשארת בביקוש הפתוח. docs/scraped-leads.md';
 
 revoke all on function public.scraped_lead_pick_agent(uuid, uuid, text, text) from public, anon, authenticated;
 grant execute on function public.scraped_lead_pick_agent(uuid, uuid, text, text) to service_role;
@@ -564,9 +575,13 @@ begin
      and coalesce((select value::int from public.pricing_config
                     where key = 'scraped_lead_matching_enabled'), 0) = 1
      and pg_catalog.to_regprocedure('public.scraped_lead_matches(uuid)') is not null then
-    -- סיבוב בין סוכנים כש-board_rr_enabled דלוק. המנעול עד סוף העסקה,
-    -- כדי שה-insert שלמטה ייכנס לפני שהקליטה המקבילה בוחרת.
-    perform pg_catalog.pg_advisory_xact_lock(881151303);
+    -- המנעול רק כשהסיבוב דלוק, ומוחזק עד סוף העסקה כדי שה-insert
+    -- שלמטה ייכנס לפני הקליטה המקבילה. כבוי: אין נעילה, כמו היום.
+    -- listing_inventory_sync קוראת לכאן על כל מודעה באותה עסקה.
+    if coalesce((select value::int from public.pricing_config
+                  where key = 'board_rr_enabled'), 0) = 1 then
+      perform pg_catalog.pg_advisory_xact_lock(881151303);
+    end if;
     select r.agent_id, r.agency_id into v_agent, v_agency
       from public.scraped_lead_pick_agent(
         v_id, v_city_id, v_deal, nullif(btrim(p ->> 'property_type'), '')) r;

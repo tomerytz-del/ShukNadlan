@@ -1490,6 +1490,92 @@ def main():
     if waited < 1.5:
         fail(f"הבחירה לא חיכתה למנעול 881151303: {waited:.2f}s")
 
+    # דגל כבוי: אותה קליטה לא נוגעת ב-881151303, גם כשמישהו מחזיק אותו.
+    psql(db, sql_text="update public.pricing_config set value = 0 where key = 'board_rr_enabled'")
+    holder_off = subprocess.Popen(
+        ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-d", db, "-c",
+         "begin; select pg_advisory_xact_lock(881151303); select pg_sleep(3); commit;"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    seen_off = False
+    for _ in range(60):
+        held_off = psql(db, sql_text="""
+          select count(*)::text from pg_locks
+           where locktype = 'advisory' and granted
+             and classid = 0 and objid = 881151303
+        """)
+        if held_off != "0":
+            seen_off = True
+            break
+        time.sleep(0.05)
+    if not seen_off:
+        holder_off.kill()
+        fail("מנעול הבדיקה לדגל כבוי לא נתפס")
+    t0 = time.monotonic()
+    unlocked = board_add()
+    waited_off = time.monotonic() - t0
+    still_held = psql(db, sql_text="""
+      select count(*)::text from pg_locks
+       where locktype = 'advisory' and granted
+         and classid = 0 and objid = 881151303
+    """)
+    holder_off.wait(timeout=10)
+    if unlocked != f"consented|{a1}":
+        fail(f"דגל כבוי תחת מנעול תפוס לא שמר את הבחירה: {unlocked}")
+    if waited_off >= 1.0 or still_held == "0":
+        fail(f"דגל כבוי נעל 881151303: {waited_off:.2f}s, המנעול אחרי הקליטה {still_held}")
+
+    # סולם הניקוד האמיתי קופץ ב-10 לפחות. כדי לבדוק רוחב 1 ו-2
+    # מחליפים את ההתאמה בציונים 70, 69 ו-68.
+    psql(db, sql_text=f"""
+      create or replace function public.scraped_lead_matches(p_id uuid)
+      returns table (
+        agent_id uuid, score int, match_kind text,
+        matched_client_ids uuid[], matched_property_ids uuid[], exact boolean
+      )
+      language sql stable security definer set search_path = ''
+      as $$
+        select v.agent_id, v.score, 'has_seeker'::text,
+               '{{}}'::uuid[], '{{}}'::uuid[], false
+          from (values
+            ('{a1}'::uuid, 70),
+            ('{a2}'::uuid, 69),
+            ('{a3}'::uuid, 68)
+          ) as v(agent_id, score);
+      $$;
+      update public.pricing_config set value = 1 where key = 'board_rr_enabled';
+      update public.pricing_config set value = 5 where key = 'board_rr_agent_daily_cap';
+      update public.pricing_config set value = 0 where key = 'board_rr_noresp_gate';
+      update public.agency_members set active = true where id in ('{a1}', '{a2}', '{a3}');
+    """)
+
+    def picked():
+        return psql(db, sql_text=f"""
+          select coalesce(agent_id::text, '')
+            from public.scraped_lead_pick_agent(
+              '00000000-0000-0000-0000-000000000099', '{city}', 'sale', 'דירה')
+        """)
+
+    clear_board()
+    plant(a1, "0 minutes")
+    psql(db, sql_text="update public.pricing_config set value = 1 where key = 'board_rr_score_band'")
+    band1 = picked()
+    if band1 != a2:
+        fail(f"רוחב 1 לא כלל ציון במרחק 1 (69 מול 70): {band1}")
+    psql(db, sql_text=f"update public.agency_members set active = false where id = '{a2}'")
+    band1_far = picked()
+    psql(db, sql_text=f"update public.agency_members set active = true where id = '{a2}'")
+    if band1_far != a1:
+        fail(f"רוחב 1 כלל ציון במרחק 2: {band1_far}")
+
+    clear_board()
+    plant(a1, "0 minutes")
+    plant(a2, "0 minutes")
+    psql(db, sql_text="update public.pricing_config set value = 2 where key = 'board_rr_score_band'")
+    band2 = picked()
+    if band2 != a3:
+        fail(f"רוחב 2 לא כלל ציון במרחק 2 (68 מול 70): {band2}")
+
     psql(db, sql_text="update public.pricing_config set value = 0 where key = 'board_rr_enabled'")
     phone_hash_privilege_check(db)
     print("scraped lead matching: ok")
