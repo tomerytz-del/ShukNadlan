@@ -393,8 +393,6 @@ function ilMobile(raw){
   return /^05\d{8}$/.test(d);
 }
 
-/* ‏שדות הרשתות (רשות). אותו נרמול כמו socialReadFields ב-crm.js ו-
-   social_instagram_norm / social_facebook_norm במסד, שבודק שוב. */
 /* ‏קישור לפייסבוק -> { url } מנורמל (https://www.facebook.com/<שם משתמש>),
    { url: null } לשדה ריק, או { error } בעברית. מקבל כתובת מלאה או חלקית
    (www / m / fb.com), או שם משתמש בלבד. **לא מנחש**: קישור שיתוף, קבוצה,
@@ -407,16 +405,14 @@ function socialParseFacebook(v){
   const BAD = { error: 'לא זיהינו כאן דף פייסבוק. הדביקו את כתובת הדף העסקי, למשל facebook.com/Nadlan.Afula, או את שם המשתמש בלבד (אותיות באנגלית, ספרות ונקודה).' };
   if (/\s/.test(raw)) return BAD;
   const host = raw.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.com)(?=[\/?#]|$)/i);
-  let path;
-  if (host) path = raw.slice(host[0].length);
-  else if (/[\/:?#]/.test(raw)) return BAD;   // כתובת של אתר אחר, או נתיב בלי דומיין
-  else path = raw;
+  if (!host && /[\/:?#]/.test(raw)) return BAD;   // כתובת של אתר אחר, או נתיב בלי דומיין
+  const path = host ? raw.slice(host[0].length) : raw;
   const segs = path.replace(/[?#].*$/, '').split('/').filter(Boolean);
   const first = (segs[0] || '').toLowerCase();
   if (!segs.length){
     return { error: 'זו הכתובת של פייסבוק עצמה, בלי שם הדף.' + EX };
   }
-  if (first === 'share' || first === 'sharer' || first === 'sharer.php' || first === 'share.php'){
+  if (['share', 'sharer', 'sharer.php', 'share.php'].includes(first)){
     return { error: 'זה קישור שיתוף, אי אפשר לתייג ממנו.' + EX };
   }
   if (first === 'groups'){
@@ -425,19 +421,23 @@ function socialParseFacebook(v){
   const name = segs[0].replace(/^@+/, '');
   const RESERVED = ['people','pages','profile','watch','events','photo','photos','reel','reels','marketplace','login','home','stories','story','gaming','hashtag','help','p','l','permalink','posts','videos'];
   if (segs.length > 1 || !/^[A-Za-z0-9.]{3,50}$/.test(name) || /\.php$/i.test(name) || !/[A-Za-z]/.test(name)
-      || RESERVED.indexOf(name.toLowerCase()) !== -1){
+      || RESERVED.includes(name.toLowerCase())){
     return { error: 'בקישור הזה אין שם משתמש של דף, ולכן אי אפשר לתייג ממנו.' + EX };
   }
   return { url: 'https://www.facebook.com/' + name };
 }
+/* ‏שדות הרשתות (רשות). אותו נרמול כמו socialReadFields ב-crm.js. המסד
+   (social_instagram_norm / social_facebook_norm) בודק שוב, אבל בפייסבוק הוא
+   מקבל כל כתובת facebook.com - הדחייה של קישור שיתוף היא כאן בלבד. */
 function readSocialFields(){
   const ig = id => String(document.getElementById(id).value || '').trim().toLowerCase()
     .replace(/^(https?:\/\/)?(www\.)?(instagram\.com|instagr\.am)\//, '')
     .replace(/[/?#].*$/, '').replace(/^@+/, '');
-  const fbMine = socialParseFacebook(document.getElementById('managerFacebook').value);
-  if (fbMine.error) return { error: fbMine.error };
-  const fbOffice = socialParseFacebook(document.getElementById('agencyFacebook').value);
-  if (fbOffice.error) return { error: fbOffice.error };
+  const fb = id => socialParseFacebook(document.getElementById(id).value);
+  const fbMine = fb('managerFacebook');
+  if (fbMine.error) return fbMine;
+  const fbOffice = fb('agencyFacebook');
+  if (fbOffice.error) return fbOffice;
   const value = {
     instagram_handle: ig('managerInstagram') || null,
     facebook_url: fbMine.url,

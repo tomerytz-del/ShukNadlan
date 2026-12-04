@@ -8516,16 +8516,14 @@ function socialParseFacebook(v){
   const BAD = { error: 'לא זיהינו כאן דף פייסבוק. הדביקו את כתובת הדף העסקי, למשל facebook.com/Nadlan.Afula, או את שם המשתמש בלבד (אותיות באנגלית, ספרות ונקודה).' };
   if (/\s/.test(raw)) return BAD;
   const host = raw.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.com)(?=[\/?#]|$)/i);
-  let path;
-  if (host) path = raw.slice(host[0].length);
-  else if (/[\/:?#]/.test(raw)) return BAD;   // כתובת של אתר אחר, או נתיב בלי דומיין
-  else path = raw;
+  if (!host && /[\/:?#]/.test(raw)) return BAD;   // כתובת של אתר אחר, או נתיב בלי דומיין
+  const path = host ? raw.slice(host[0].length) : raw;
   const segs = path.replace(/[?#].*$/, '').split('/').filter(Boolean);
   const first = (segs[0] || '').toLowerCase();
   if (!segs.length){
     return { error: 'זו הכתובת של פייסבוק עצמה, בלי שם הדף.' + EX };
   }
-  if (first === 'share' || first === 'sharer' || first === 'sharer.php' || first === 'share.php'){
+  if (['share', 'sharer', 'sharer.php', 'share.php'].includes(first)){
     return { error: 'זה קישור שיתוף, אי אפשר לתייג ממנו.' + EX };
   }
   if (first === 'groups'){
@@ -8534,7 +8532,7 @@ function socialParseFacebook(v){
   const name = segs[0].replace(/^@+/, '');
   const RESERVED = ['people','pages','profile','watch','events','photo','photos','reel','reels','marketplace','login','home','stories','story','gaming','hashtag','help','p','l','permalink','posts','videos'];
   if (segs.length > 1 || !/^[A-Za-z0-9.]{3,50}$/.test(name) || /\.php$/i.test(name) || !/[A-Za-z]/.test(name)
-      || RESERVED.indexOf(name.toLowerCase()) !== -1){
+      || RESERVED.includes(name.toLowerCase())){
     return { error: 'בקישור הזה אין שם משתמש של דף, ולכן אי אפשר לתייג ממנו.' + EX };
   }
   return { url: 'https://www.facebook.com/' + name };
@@ -8545,9 +8543,9 @@ function socialParseFacebook(v){
 function socialFillFacebook(fbId, value){
   const el = document.getElementById(fbId);
   const warn = document.getElementById(fbId + 'Warn');
-  el.value = value || '';
-  el.dataset.saved = value || '';
-  const bad = value ? socialParseFacebook(value).error : '';
+  const v = value || '';
+  el.value = el.dataset.saved = v;
+  const bad = socialParseFacebook(v).error;
   if (warn){ warn.hidden = !bad; warn.textContent = bad ? 'הקישור השמור אינו מתאים לתיוג: ' + bad : ''; }
 }
 /* מחזיר { instagram, facebook } מנורמלים, או { error } בעברית */
@@ -8556,9 +8554,9 @@ function socialReadFields(igId, fbId){
   const fbEl = document.getElementById(fbId);
   const fbRaw = String(fbEl.value || '').trim();
   let facebook = fbRaw;
-  if (!fbRaw || fbRaw !== (fbEl.dataset.saved || '')){
+  if (fbRaw !== fbEl.dataset.saved){
     const fb = socialParseFacebook(fbRaw);
-    if (fb.error) return { error: fb.error };
+    if (fb.error) return fb;
     facebook = fb.url;
   }
   if (instagram && !/^[a-z0-9._]{1,30}$/.test(instagram)){
