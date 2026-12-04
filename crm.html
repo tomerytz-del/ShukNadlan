@@ -7317,12 +7317,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .lp-oc-note{width:100%;box-sizing:border-box;font:inherit;font-size:14px;border:1px solid var(--nv-chip-line);border-radius:10px;padding:8px 10px;resize:vertical}
   .lp-call{border-top:1px solid var(--nv-line-soft);padding-top:10px;display:flex;flex-direction:column;gap:6px}
   .lp-call-h{margin:0;font-size:13px;font-weight:800;color:var(--nv-muted)}
-  .lp-call-p{margin:0;font-size:14px;line-height:1.55}
-  .lp-call-muted{color:var(--nv-muted)}
-  .lp-call-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-  .lp-transcript{white-space:pre-wrap;font-size:13.5px;line-height:1.6;background:var(--nv-ground);border-radius:10px;padding:10px 12px;max-height:320px;overflow:auto}
-  .lp-details .lead-card.lc-embedded{background:transparent;border:0;box-shadow:none;padding:0}
-  .lp-details .lc-embedded .lc-grid{gap:10px}
+  .lp-details .lead-card.lp-need{background:transparent;border:0;box-shadow:none;padding:0;margin:0}
+  /* שורות ההצעה בביקוש הפתוח (renderOpenDemand) */
+  .lp-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
   @container (min-width:720px){
     .lp-card{display:grid;grid-template-columns:minmax(0,1fr) 300px;column-gap:20px;row-gap:6px;align-items:start}
     .lp-card>*{grid-column:1}
@@ -7340,7 +7337,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   @keyframes lpShimmer{from{background-position:100% 0}to{background-position:-100% 0}}
   #dashboard .empty-state p{margin:0 0 8px}
   #dashboard .empty-state .ui-btn{margin-top:8px;min-height:44px}
-  .lp-audio{max-width:100%;height:44px}
   .lp-details{border-top:1px solid var(--nv-line-soft);padding-top:10px}
   .lp-details[hidden]{display:none}
   .clients-top{display:flex;flex-direction:column;gap:12px;margin-bottom:14px}

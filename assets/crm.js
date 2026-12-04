@@ -22053,36 +22053,16 @@ function leadFairChip(lead){
   return '<span class="lc-fair" title="' + esc(tip) + '">פנייה בתקופת היריד · ללא עמלת תיווך</span>';
 }
 
-/* ‏opts.embedded: הכרטיס נפתח ב"פרטים" מתחת לכרטיס העדיפות (assets/crm-leads.js),
-   שכבר מציג את השם, הטלפון, החיוג, הוואטסאפ ופתיחת הליד, ושהפעולות המשניות שלו
-   בתפריט "⋯". לכן כאן רק מה שמתאר את הצורך, השלב וההערה, והשיחה - בלי כפילות. */
-function buildLeadCard(lead, agentId, isArchived, opts){
-  const embedded = !!(opts && opts.embedded);
-  const kind = leadKind(lead);
-  const unlocked = lead.status === 'unlocked';
-  const el = document.createElement('div');
-  el.className = 'card lead-card lc ' + kind.cls + (isArchived ? ' is-archived' : '') + (unlocked ? ' lc-open' : ' lc-locked') + (embedded ? ' lc-embedded' : '');
+/* "מה רוצה": העסקה, העיר, הנכס, ההודעה וההפנייה, ומקום לשלב ולהערה (.lc-work,
+   buildLeadWork). משותף לכרטיס המלא ול"פרטים" שמתחת לכרטיס העדיפות
+   (assets/crm-leads.js), שכבר מציג את השם, הטלפון והפעולות. ‏withFair: שם תגית
+   היריד עוברת לכאן, כי אין שם את עמודת "מי". */
+function leadNeedHtml(lead, withFair){
   const dealLabel = lead.deal_type === 'rent' ? 'השכרה' : (lead.deal_type === 'sale' ? 'מכירה' : '');
   const ctx = leadPropertyContext(lead);
-  const fresh = leadIsFresh(lead);
-  const when = fresh ? 'התקבל ' + opsAgo(leadAgeMinutes(lead)) : 'התקבל ב-' + hebDate(lead.created_at);
   const specs = [ctx.rooms, ctx.size, ctx.hood].filter(Boolean).join(' · ');
-  el.innerHTML = `
-    <div class="lc-grid">
-      ${embedded ? '' : `<section class="lc-who">
-        <div class="lc-badges">
-          <span class="lead-kind">${kind.icon} ${esc(kind.label)}</span>
-          ${fresh && !isArchived ? '<span class="lc-new">חדש</span>' : ''}
-          ${leadFairChip(lead)}
-          ${typeof leadAgentPhoneTagHtml === 'function' ? leadAgentPhoneTagHtml(lead) : ''}
-        </div>
-        <div class="lead-name">${unlocked ? '' : '🔒 '}<bdi dir="auto">${esc(lead.display_name || '-')}</bdi></div>
-        <div class="lead-phone"><bdi dir="auto">${esc(lead.display_phone || '-')}</bdi></div>
-        <div class="lc-when${fresh ? ' is-fresh' : ''}">🕒 ${esc(when)}</div>
-        ${unlocked ? '' : '<div class="lc-lock-note">השם והטלפון ייחשפו בפתיחת הליד</div>'}
-      </section>`}
-      <section class="lc-need">
-        ${embedded ? leadFairChip(lead) : ''}
+  return `<section class="lc-need">
+        ${withFair ? leadFairChip(lead) : ''}
         ${tagsHtml([
           dealLabel && { text:dealLabel, cls:'tag-key' },
           lead.city && { text:'📍 ' + lead.city + (ctx.hood ? ' · ' + ctx.hood : '') },
@@ -22096,18 +22076,38 @@ function buildLeadCard(lead, agentId, isArchived, opts){
         ${lead.display_message ? `<div class="lc-msg">״${esc(lead.display_message)}״</div>` : ''}
         ${typeof referralNoteHtml === 'function' ? referralNoteHtml(lead) : ''}
         <div class="lc-work"></div>
+      </section>`;
+}
+
+function buildLeadCard(lead, agentId, isArchived){
+  const kind = leadKind(lead);
+  const unlocked = lead.status === 'unlocked';
+  const el = document.createElement('div');
+  el.className = 'card lead-card lc ' + kind.cls + (isArchived ? ' is-archived' : '') + (unlocked ? ' lc-open' : ' lc-locked');
+  const fresh = leadIsFresh(lead);
+  const when = fresh ? 'התקבל ' + opsAgo(leadAgeMinutes(lead)) : 'התקבל ב-' + hebDate(lead.created_at);
+  el.innerHTML = `
+    <div class="lc-grid">
+      <section class="lc-who">
+        <div class="lc-badges">
+          <span class="lead-kind">${kind.icon} ${esc(kind.label)}</span>
+          ${fresh && !isArchived ? '<span class="lc-new">חדש</span>' : ''}
+          ${leadFairChip(lead)}
+          ${typeof leadAgentPhoneTagHtml === 'function' ? leadAgentPhoneTagHtml(lead) : ''}
+        </div>
+        <div class="lead-name">${unlocked ? '' : '🔒 '}<bdi dir="auto">${esc(lead.display_name || '-')}</bdi></div>
+        <div class="lead-phone"><bdi dir="auto">${esc(lead.display_phone || '-')}</bdi></div>
+        <div class="lc-when${fresh ? ' is-fresh' : ''}">🕒 ${esc(when)}</div>
+        ${unlocked ? '' : '<div class="lc-lock-note">השם והטלפון ייחשפו בפתיחת הליד</div>'}
       </section>
-      ${embedded ? '<div class="lc-call-slot"></div>' : `<section class="lc-act">
+      ${leadNeedHtml(lead, false)}
+      <section class="lc-act">
         <div class="lc-primary"></div>
         <div class="lc-hint"></div>
         <div class="lc-secondary"></div>
-      </section>`}
+      </section>
     </div>
   `;
-  if (embedded){
-    if (unlocked && leadWorkReady) buildLeadWork(el.querySelector('.lc-work'), lead, isArchived);
-    return el;
-  }
   const primary = el.querySelector('.lc-primary');
   const secondary = el.querySelector('.lc-secondary');
   const hint = el.querySelector('.lc-hint');
@@ -22132,7 +22132,7 @@ function buildLeadCard(lead, agentId, isArchived, opts){
     const wa = waLink(lead.display_phone);
     if (wa){
       addCardAction(primary, { label:'💬 וואטסאפ', cls:'btn-share', blank:true,
-        href: wa + '?text=' + encodeURIComponent(leadWhatsAppText(lead, ctx)),
+        href: wa + '?text=' + encodeURIComponent(leadWhatsAppText(lead, leadPropertyContext(lead))),
         title:'נפתח עם הודעת פתיחה מוכנה - אפשר לערוך לפני השליחה',
         onClick: () => markLeadResponded(lead) });
     }
@@ -26921,9 +26921,10 @@ async function archiveCallsOfAddedClient(c){
   renderCalls();
 }
 
-/* שורת שיחה - אחת לבלוק "שיחות אחרונות" ולכרטיס הלקוח/ה. ‏inCard: בכרטיס
-   כבר ברור מי הלקוח/ה, ולכן בלי "הוספה לקובץ". */
-function callRowHtml(c, inCard){
+/* שורת שיחה - אחת לבלוק "שיחות אחרונות", לכרטיס הלקוח/ה ול"פרטים" של ליד
+   (leadCallBlock ב-crm-leads.js). ‏inCard: בכרטיס כבר ברור מי הלקוח/ה, ולכן
+   בלי "הוספה לקובץ". ‏inLead: בלי ארכוב ומחיקה - הם שייכים ליומן השיחות. */
+function callRowHtml(c, inCard, inLead){
   const client = c.client_id ? clientRows.find(r => r.id === c.client_id) : null;
   const phone = callLocalPhone(c.from_number);
   const name = client ? client.full_name : ((c.extracted && c.extracted.caller_name) || '');
@@ -26955,10 +26956,10 @@ function callRowHtml(c, inCard){
       ${badge === 'missed' ? (c.handled_at
         ? '<button type="button" class="btn btn-ghost" data-call-act="unhandle" title="ביטול הסימון">✓ חזרתי</button>'
         : '<button type="button" class="btn btn-gold" data-call-act="handled" title="סימון שחזרת ללקוח/ה - מנהל/ת המשרד לא יקבל/תקבל התראה">✔ חזרתי</button>') : ''}
-      <button type="button" class="btn btn-ghost" data-call-act="archive" title="${c.archived_at ? 'החזרה מהארכיון' : 'הסתרה מהרשימה, בלי למחוק'}">${c.archived_at ? '↩ מהארכיון' : '🗄 ארכוב'}</button>
-      ${callCanDelete() ? '<button type="button" class="call-del" data-call-act="delete">מחיקת השיחה וההקלטה</button>' : ''}
+      ${inLead ? '' : `<button type="button" class="btn btn-ghost" data-call-act="archive" title="${c.archived_at ? 'החזרה מהארכיון' : 'הסתרה מהרשימה, בלי למחוק'}">${c.archived_at ? '↩ מהארכיון' : '🗄 ארכוב'}</button>`}
+      ${!inLead && callCanDelete() ? '<button type="button" class="call-del" data-call-act="delete">מחיקת השיחה וההקלטה</button>' : ''}
     </div>
-    ${callCanDelete() ? '' : '<p class="call-del-note">מחיקה אפשרית רק למנהל/ת המשרד</p>'}
+    ${inLead || callCanDelete() ? '' : '<p class="call-del-note">מחיקה אפשרית רק למנהל/ת המשרד</p>'}
   </div>`;
 }
 
@@ -26985,7 +26986,7 @@ document.addEventListener('click', async e => {
     const { data, error } = await sb.rpc('agent_call_set_handled', { p_call_id: c.id, p_handled: on });
     if (error || !data){ btn.disabled = false; showToast('הסימון נכשל' + (error ? ': ' + heErr(error) : '')); return; }
     c.handled_at = on ? new Date().toISOString() : null;
-    row.outerHTML = callRowHtml(c, !!row.closest('.client-calls'));
+    row.outerHTML = callRowHtml(c, !!row.closest('.client-calls, .lp-call'), !!row.closest('.lp-call'));
     showToast(on ? 'סומן שחזרת ללקוח/ה' : 'הסימון בוטל');
     return;
   }

@@ -7,7 +7,7 @@
 
    **מה כאן ומה לא:** כאן הכרטיס העליון של כל ליד - שם ותגית, מקור וזמן, מה
    רוצה, מה זוהה בשיחה, וחיוג / וואטסאפ / "תוצאה" (docs/lead-card.md). הצורך,
-   השלב וההערה והשיחה נפתחים ב"פרטים" (buildLeadCard במצב embedded, ב-crm.js),
+   השלב וההערה והשיחה נפתחים ב"פרטים" (leadNeedHtml ו-buildLeadWork, ב-crm.js),
    והפעולות המשניות ב-"⋯" (leadSecondaryActions). כל פתח פנייה קורא ל-
    markLeadResponded (הסקיל lead-card, כלל 2).
 
@@ -18,14 +18,14 @@
    ========================================================================== */
 
 const LEAD_SRC = {
-  owner: { label:'ליד בעלים',   tone:'urgent', why:'בלעדיות שעומדת להיגמר' },
-  store: { label:'חנות הלידים', tone:'navy',   why:'ליד ששילמת עליו' },
-  call:  { label:'שיחה',        tone:'warn',   why:'התקשר/ה אליך' },
-  prop:  { label:'דף נכס',      tone:'accent', why:'פנייה מהאתר' },
-  agent: { label:'דף הסוכן',    tone:'accent', why:'פנייה מהדף שלך' },
-  site:  { label:'האתר',        tone:'accent', why:'פנייה מהאתר' },
-  own:   { label:'הוזן על ידך',  tone:'accent', why:'הזנת אותו בעצמך' },
-  social:{ label:'רשתות חברתיות', tone:'accent', why:'פנייה מפייסבוק, מאינסטגרם, ממדלן או מיד2' },
+  owner: { label:'ליד בעלים',   tone:'urgent' },
+  store: { label:'חנות הלידים', tone:'navy' },
+  call:  { label:'שיחה',        tone:'warn' },
+  prop:  { label:'דף נכס',      tone:'accent' },
+  agent: { label:'דף הסוכן',    tone:'accent' },
+  site:  { label:'האתר',        tone:'accent' },
+  own:   { label:'הוזן על ידך',  tone:'accent' },
+  social:{ label:'רשתות חברתיות', tone:'accent' },
 };
 const LEAD_SRC_FILTERS = [['all', 'כל המקורות'], ['owner', 'לידי בעלים'], ['call', 'שיחות'], ['prop', 'דפי נכסים'], ['agent', 'דף הסוכן'], ['social', 'רשתות חברתיות'], ['own', 'הוזנו על ידך'], ['store', 'חנות הלידים']];
 const LEAD_PRIO = { owner:0, store:1, call:2, prop:3, agent:3, site:3, social:3, own:3 };
@@ -41,8 +41,8 @@ function leadIsBoard(l){ return LEAD_BOARD_QUOTA.has(l.quota_source); }
 /* ליד שמחכה למענה: מה שנספר במונים, מודגש כלא נקרא ונכנס ל"לחזור אליהם קודם".
    הגדרה אחת לכל האתרים, כדי שהתג והרשימה לא יתפצלו. */
 function leadAwaitsReply(l){ return !archivedLeadIds.has(l.id) && leadStageOf(l) === 'new' && !leadIsBoard(l); }
-/* ארבעה שלבים בפס (lead_work.stage). "לא רלוונטי" אינו בפס - הוא ארכוב */
-const LEAD_BAR = [['new', 'חדש'], ['contacted', 'יצרתי קשר'], ['meeting', 'פגישה'], ['won', 'נסגר']];
+/* סדר השלבים הפתוחים (lead_work.stage): "תוצאה" מקדמת ולא מחזירה. "לא רלוונטי" הוא ארכוב */
+const LEAD_STAGE_ORDER = ['new', 'contacted', 'meeting', 'won'];
 const LEADS_STEP = 8;
 
 let leadsTab = 'new';
@@ -173,7 +173,7 @@ async function loadLeadCalls(leads){
   const ids = leads.filter(l => l.lead_type === 'call').map(l => l.id);
   if (!ids.length){ leadCallById = new Map(); return; }
   const { data, error } = await sb.from('agent_calls')
-    .select('id, lead_id, status, duration_sec, recording_path, summary, transcript, extracted, from_number, created_at')
+    .select('id, lead_id, client_id, status, duration_sec, recording_path, summary, transcript, extracted, from_number, created_at, error, archived_at, handled_at')
     .in('lead_id', ids).order('created_at', { ascending:false });
   if (error){ leadCallById = new Map(); return; }
   leadCallById = new Map();
@@ -292,7 +292,7 @@ function renderLeadsUnified(agentId){
   }
 
   listEl.innerHTML = '';
-  groups.slice(0, shown).forEach((g, i) => listEl.appendChild(buildLeadPriorityCard(g, i + 1, agentId)));
+  groups.slice(0, shown).forEach(g => listEl.appendChild(buildLeadPriorityCard(g, agentId)));
 
   const left = groups.length - shown;
   document.getElementById('leadsMore').innerHTML =
@@ -326,8 +326,8 @@ function leadReferralLineHtml(lead){
 /* כרטיס העדיפות (סקירת העיצוב 4.12.2026, docs/lead-card.md): מי, מה רוצה, ושלוש
    פעולות - חיוג, וואטסאפ ו"תוצאה". שאר הפעולות בתפריט "⋯" (leadSecondaryActions
    ב-crm.js, אותה רשימה של הכרטיס המלא), והצורך, השלב, ההערה והשיחה נפתחים ב"פרטים"
-   בלי לחזור על השם והטלפון. ‏rank נשאר בחתימה: הסדר הוא העדיפות, בלי מספר. */
-function buildLeadPriorityCard(group, rank, agentId){
+   בלי לחזור על השם והטלפון. הסדר הוא העדיפות, בלי מספר. */
+function buildLeadPriorityCard(group, agentId){
   const lead = group[0];
   const src = leadSrcKey(lead);
   const meta = LEAD_SRC[src];
@@ -407,7 +407,7 @@ function buildLeadPriorityCard(group, rank, agentId){
   };
   if (locked){
     // הרכישה עצמה (המחיר, המכסה, האישור) ב-claimLead, כמו בכרטיס המלא
-    const cost = typeof claimCost === 'function' ? claimCost(lead) : { price:0 };
+    const cost = claimCost(lead);
     addBtn(quick, cost.price > 0 ? 'פתיחת הליד · ' + esc(shekel(cost.price)) : 'פתיחת הליד', 'ui-btn lp-q lp-q-unlock',
       cost.note || cost.blocked ? { title: cost.note || cost.blocked } : null,
       e => claimLead(lead, e.currentTarget, agentId));
@@ -418,7 +418,7 @@ function buildLeadPriorityCard(group, rank, agentId){
       target:'_blank', rel:'noopener', 'aria-label':'וואטסאפ אל ' + name,
     }, () => contacted('whatsapp'));
     // מודעה בלוח בלי מספר: הדרך היחידה היא המודעה, והלחיצה נספרת כמענה
-    const boardUrl = !telOk && !wa && typeof leadCardListingHref === 'function' ? leadCardListingHref(lead) : '';
+    const boardUrl = !telOk && !wa ? leadCardListingHref(lead) : '';
     const boardLabel = boardUrl ? boardListingLabel(lead) : '';
     if (boardUrl && boardLabel){
       addBtn(quick, esc(boardLabel), 'ui-btn lp-q lp-q-call', { href: boardUrl, target:'_blank', rel:'noopener',
@@ -452,24 +452,39 @@ function leadMoreMenu(lead, agentId, archived, call){
     if (lead.status === 'unlocked' && !archived){
       addCardAction(list, { label:'👤 הוספה כלקוח/ה', onClick: () => leadToClient(lead, call) });
     }
-    if (typeof leadSecondaryActions === 'function') leadSecondaryActions(list, lead, agentId, archived);
+    leadSecondaryActions(list, lead, agentId, archived);
+  });
+  // ‏<details> לא נסגר לבד בבחירת פריט וב-Escape (הלחיצה בחוץ - המאזין למטה)
+  menu.addEventListener('click', e => {
+    if (e.target.closest('.lp-more-list button, .lp-more-list a')) menu.open = false;
+  });
+  menu.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !menu.open) return;
+    menu.open = false;
+    menu.querySelector('summary').focus();
   });
   return menu;
 }
+
+// לחיצה מחוץ לתפריט "⋯" סוגרת אותו - מאזין אחד לכל הכרטיסים
+document.addEventListener('click', e => {
+  document.querySelectorAll('details.lp-more[open]').forEach(m => { if (!m.contains(e.target)) m.open = false; });
+});
 
 /* "תוצאה": מה קרה עם הליד, בבחירה אחת. השלב נשמר ב-lead_work (saveLeadWork, לפי
    הסוכן/ת), ולא זז אחורה; "לחזור במועד" ו"נקבעה פגישה" פותחים את טופס היומן,
    "הפך/ה ללקוח/ה" את טופס הלקוח/ה, ו"לא רלוונטי" את הארכוב (ששואל על השלב הסופי).
    זה דיווח עצמי: לא markLeadResponded (הסקיל lead-card, כלל 2). */
+/* [תוצאה, תווית, השלב שאליו היא מקדמת, מה עוד קורה]. בלי "מה עוד" - שם השלב
+   מ-LEAD_STAGE_LABEL (crm.js), כדי ששינוי שם של שלב יגיע גם לכאן. */
 const LEAD_OUTCOMES = [
-  ['contacted', 'דיברנו', 'השלב: נוצר קשר'],
-  ['callback', 'לחזור במועד', 'משימה ביומן'],
-  ['meeting', 'נקבעה פגישה / סיור', 'פגישה ביומן'],
-  ['client', 'הפך/ה ללקוח/ה', 'כרטיס לקוח/ה עם מה שזוהה'],
-  ['won', 'נסגר בהצלחה', 'השלב: נסגר'],
-  ['not_relevant', 'לא רלוונטי', 'לארכיון'],
+  ['contacted', 'דיברנו', 'contacted', ''],
+  ['callback', 'לחזור במועד', 'contacted', 'משימה ביומן'],
+  ['meeting', 'נקבעה פגישה / סיור', 'meeting', 'פגישה ביומן'],
+  ['client', 'הפך/ה ללקוח/ה', 'contacted', 'כרטיס לקוח/ה עם מה שזוהה'],
+  ['won', 'נסגר בהצלחה', 'won', ''],
+  ['not_relevant', 'לא רלוונטי', '', 'לארכיון'],
 ];
-const LEAD_STAGE_RANK = { new:0, contacted:1, meeting:2, won:3 };
 
 function toggleLeadOutcome(card, lead, agentId, call){
   const box = card.querySelector('.lp-outcome');
@@ -480,8 +495,8 @@ function toggleLeadOutcome(card, lead, agentId, call){
   if (!open) return;
   const stage = leadStageOf(lead);
   box.innerHTML = `<div class="lp-oc-list" role="group" aria-label="מה קרה עם הליד">`
-    + LEAD_OUTCOMES.map(([k, label, sub]) => `<button type="button" class="lp-oc" data-oc="${k}"${k === stage ? ' aria-pressed="true"' : ''}>`
-      + `<b>${esc(label)}</b><span>${esc(sub)}</span></button>`).join('')
+    + LEAD_OUTCOMES.map(([k, label, to, sub]) => `<button type="button" class="lp-oc" data-oc="${k}"${k === stage ? ' aria-pressed="true"' : ''}>`
+      + `<b>${esc(label)}</b><span>${esc(sub || 'השלב: ' + LEAD_STAGE_LABEL[to])}</span></button>`).join('')
     + `</div><label class="lp-oc-note-wrap"><span class="sr-only">הערה</span>`
     + `<textarea class="lp-oc-note" rows="2" maxlength="500" placeholder="הערה למעקב (לא חובה)"></textarea></label>`;
   box.querySelector('.lp-oc-list').addEventListener('click', e => {
@@ -496,13 +511,12 @@ async function applyLeadOutcome(lead, kind, noteText, agentId, call, btn){
   const patch = {};
   const text = String(noteText || '').trim();
   if (text){
-    const d = new Date();
-    const line = d.getDate() + '.' + (d.getMonth() + 1) + ': ' + text;
+    const line = tabShortDate(new Date()) + ': ' + text;
     patch.note = (cur.note ? cur.note + '\n' + line : line).slice(-2000);
   }
-  const target = { contacted:'contacted', callback:'contacted', client:'contacted', meeting:'meeting', won:'won' }[kind];
+  const target = (LEAD_OUTCOMES.find(o => o[0] === kind) || [])[2];
   const was = cur.stage || 'new';
-  if (target && (LEAD_STAGE_RANK[target] || 0) > (LEAD_STAGE_RANK[was] || 0)) patch.stage = target;
+  if (target && LEAD_STAGE_ORDER.indexOf(target) > LEAD_STAGE_ORDER.indexOf(was)) patch.stage = target;
   if (Object.keys(patch).length){
     btn.disabled = true;
     const ok = await saveLeadWork(lead, patch);
@@ -565,7 +579,8 @@ function leadMarkHandled(lead, agentId){
 }
 
 /* "פרטים": מה שהכרטיס לא מציג - הצורך, הנכס וההודעה, השלב וההערה, והשיחה.
-   ליד יחיד - הכרטיס המלא במצב embedded (בלי השם, הטלפון והפעולות, שכבר למעלה).
+   ליד יחיד - "מה רוצה" של הכרטיס המלא (leadNeedHtml), בלי השם, הטלפון והפעולות
+   שכבר למעלה, ואחריו השיחה.
    כמה לידים של אותו/ה פונה - הקבוצה כמו קודם, ליד ליד. */
 function toggleLeadDetails(card, group, agentId, forceOpen){
   const box = card.querySelector('.lp-details');
@@ -586,58 +601,21 @@ function toggleLeadDetails(card, group, agentId, forceOpen){
     return;
   }
   const lead = group[0];
-  const inner = buildLeadCard(lead, agentId, archivedLeadIds.has(lead.id), { embedded:true });
+  box.innerHTML = '<div class="lead-card lc lp-need">' + leadNeedHtml(lead, true) + '</div>';
+  if (lead.status !== 'unlocked') return;
+  if (leadWorkReady) buildLeadWork(box.querySelector('.lc-work'), lead, archivedLeadIds.has(lead.id));
   const call = leadCallById.get(lead.id);
-  const slot = inner.querySelector('.lc-call-slot');
-  if (slot && call && lead.status === 'unlocked') slot.replaceWith(leadCallBlock(call));
-  else if (slot) slot.remove();
-  box.appendChild(inner);
+  if (call) box.appendChild(leadCallBlock(call));
 }
 
-/* השיחה בפרטים: הסיכום, הצעד הבא, ההקלטה והתמלול - מה שעד עכשיו היה רק
-   בפאנל השיחות. התגיות "מה זוהה" כבר בכרטיס, ולכן לא כאן. */
+/* השיחה בפרטים: אותה שורה של יומן השיחות (callRowHtml, ‏callById והמאזין
+   data-call-act ב-crm.js) - הסיכום, הצעד הבא, ההקלטה והתמלול - בלי ארכוב ומחיקה. */
 function leadCallBlock(call){
-  const x = call.extracted || {};
-  const mins = call.duration_sec ? Math.max(1, Math.round(call.duration_sec / 60)) : 0;
+  callById.set(call.id, call);
   const sec = document.createElement('section');
   sec.className = 'lp-call';
-  sec.innerHTML = `<h4 class="lp-call-h">השיחה${mins ? ' · ' + esc(plural(mins, 'דקה', 'דקות')) : ''}</h4>`
-    + (call.summary ? `<p class="lp-call-p">${esc(call.summary)}</p>` : '')
-    + (x.next_step ? `<p class="lp-call-p"><b>הצעד הבא:</b> ${esc(x.next_step)}</p>` : '')
-    + (!call.summary && !x.next_step && call.status === 'answered' ? '<p class="lp-call-p lp-call-muted">הסיכום עוד לא מוכן.</p>' : '')
-    + `<div class="lp-call-acts"></div>`
-    + (call.transcript ? `<div class="lp-transcript" hidden>${esc(call.transcript)}</div>` : '');
-  const acts = sec.querySelector('.lp-call-acts');
-  if (call.recording_path){
-    const play = document.createElement('button');
-    play.type = 'button'; play.className = 'ui-btn ui-btn--secondary'; play.textContent = 'האזנה';
-    play.addEventListener('click', () => playLeadCall(play, call));
-    acts.appendChild(play);
-  }
-  if (call.transcript){
-    const t = document.createElement('button');
-    t.type = 'button'; t.className = 'ui-link'; t.textContent = 'תמלול'; t.setAttribute('aria-expanded', 'false');
-    t.addEventListener('click', () => {
-      const box = sec.querySelector('.lp-transcript');
-      box.hidden = !box.hidden;
-      t.setAttribute('aria-expanded', String(!box.hidden));
-      t.textContent = box.hidden ? 'תמלול' : 'הסתרת התמלול';
-    });
-    acts.appendChild(t);
-  }
-  if (!acts.childElementCount) acts.remove();
+  sec.innerHTML = '<h4 class="lp-call-h">השיחה</h4>' + callRowHtml(call, true, true);
   return sec;
-}
-
-async function playLeadCall(btn, call){
-  btn.disabled = true;
-  const { data, error } = await sb.storage.from('call-recordings').createSignedUrl(call.recording_path, 3600);
-  btn.disabled = false;
-  if (error || !data){ showToast('ההקלטה לא נטענה'); return; }
-  const audio = document.createElement('audio');
-  audio.controls = true; audio.src = data.signedUrl; audio.className = 'lp-audio';
-  btn.replaceWith(audio);
-  audio.play().catch(() => {});
 }
 
 /* "הוספה כלקוח/ה" - אותו טופס של "הוספה לקובץ" משיחה */
