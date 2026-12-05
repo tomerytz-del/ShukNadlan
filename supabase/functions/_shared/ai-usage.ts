@@ -29,6 +29,7 @@ export type AiFeature =
   | "transcribe"
   | "image_classify"
   | "image_visualize"
+  | "image_declutter"
   | "showcase_branding"
   | "lead_analyzer"
   | "news_analyzer"
