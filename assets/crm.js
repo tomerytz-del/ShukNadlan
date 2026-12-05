@@ -27531,23 +27531,28 @@ function timelineItemHtml(r){
     + (x.summary ? `<p class="tl-body"><b>סיכום השיחה בעמוד:</b> ${esc(x.summary)}</p>` : '') + '</div>';
 }
 
+/* השיחות ופריטי ה-timeline ברשימה אחת לפי זמן: כרטיס הלקוח/ה (toggleClientCalls) ופרטי הליד
+   (fillLeadExtras ב-crm-leads.js). פונקציה שעוד לא במסד (האתר עולה לפני המיגרציה) - השיחות לבד,
+   בשקט; כל כשל אחר נאמר. ‏skipCallId: השיחה שכבר מוצגת בבלוק "השיחה" של הליד. */
+function rpcMissing(e){ return !!e && (e.code === 'PGRST202' || e.code === '42883'); }
+function contactHistoryHtml(calls, tl, emptyHtml, inLead, skipCallId){
+  const items = (calls || []).filter(x => x.id !== skipCallId).map(x => ({ at: x.created_at, html: callRowHtml(x, true, inLead) }))
+    .concat(tl.error ? [] : (tl.data || []).map(r => ({ at: r.at, html: timelineItemHtml(r) })))
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const failed = calls === null || (tl.error && !rpcMissing(tl.error));
+  return (failed ? '<div class="empty-state">חלק מההיסטוריה לא נטען. אפשר לסגור ולפתוח שוב.</div>' : '')
+    + (items.length ? items.map(i => i.html).join('') : failed ? '' : emptyHtml);
+}
+
 async function toggleClientCalls(c, btn, el){
   let box = el.querySelector('.client-calls');
   if (box){ box.remove(); return; }
   btn.disabled = true;
   const [calls, tl] = await Promise.all([loadClientCalls(c), sb.rpc('client_timeline', { p_client_id: c.id })]);
   btn.disabled = false;
-  const items = (calls || []).map(x => ({ at: x.created_at, html: callRowHtml(x, true) }))
-    .concat(tl.error ? [] : (tl.data || []).map(r => ({ at: r.at, html: timelineItemHtml(r) })))
-    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
   box = document.createElement('div');
   box.className = 'client-calls';
-  // הפונקציה עוד לא במסד (האתר עולה לפני המיגרציה) - השיחות לבד, בשקט. כל כשל אחר נאמר.
-  const tlMissing = tl.error && (tl.error.code === 'PGRST202' || tl.error.code === '42883');
-  const failed = calls === null || (tl.error && !tlMissing);
-  box.innerHTML = (failed ? '<div class="empty-state">חלק מההיסטוריה לא נטען. אפשר לסגור ולפתוח שוב.</div>' : '')
-    + (items.length ? items.map(i => i.html).join('')
-      : failed ? '' : '<div class="empty-state">אין עדיין קשר מתועד עם הלקוח/ה.</div>');
+  box.innerHTML = contactHistoryHtml(calls, tl, '<div class="empty-state">אין עדיין קשר מתועד עם הלקוח/ה.</div>', false);
   (el.querySelector('.cc-bar') || el.querySelector('.lead-actions')).insertAdjacentElement('afterend', box);
 }
 

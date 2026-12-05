@@ -21,9 +21,10 @@
 --    client-matching), על כרטיס לקוח/ה שנבנה בזיכרון מהליד, ו-client_board_matches
 --    ללוחות. בלי עיר וסוג עסקה - אין התאמות, אלא מה חסר: כרטיס בלי דרישות מתאים לכל
 --    המאגר (שם, סעיף 1).
---    בליד בעלים: לקוחות פעילים שמחפשים בעיר, באותה עסקה ובאותה קטגוריה, ובסוג
---    שביקשו (או בלי סוג). מחיר וחדרים - רק כשהליד יודע אותם. זה מדד אחר מהתאמה
---    לנכס (לליד בעלים אין עדיין מחיר), ולכן התווית אומרת לפי מה נספר.
+--    בליד בעלים - ההפך: נכס שנבנה בזיכרון מהליד, ואותו client_property_match מול
+--    הלקוחות הפעילים. מה שהליד לא אמר אינו "אין": בלי תקציב בליד המחיר של הלקוח/ה
+--    לא נבדק, ומאפייני החובה מוותרים (כמו במודעות הלוחות, client_board_matches).
+--    כרטיס בלי עיר לא נספר כ"מחפש/ת כזה".
 -- ============================================================================
 
 -- ---------------------------------------------------------------------------
@@ -302,6 +303,23 @@ $$;
 revoke all on function public.client_timeline(uuid) from public, anon, authenticated;
 grant execute on function public.client_timeline(uuid) to authenticated;
 
+-- כרטיס הלקוח/ה של אותו/ה פונה, אם כבר בקובץ (הטלפון לפי client_phone_key). אחד לשתי
+-- הפונקציות, כדי שיהיה כלל אחד ל"אותו אדם".
+create or replace function public._agent_client_by_phone(p_agent uuid, p_tail text)
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select ac.id from public.agent_clients ac
+   where p_tail <> '' and (ac.agent_id = p_agent or ac.referred_by = p_agent)
+     and public.client_phone_key(ac.phone) = p_tail
+   order by ac.updated_at desc limit 1
+$$;
+
+revoke all on function public._agent_client_by_phone(uuid, text) from public, anon, authenticated;
+
 create or replace function public.lead_timeline(p_lead_id uuid)
 returns table (at timestamptz, kind text, source text, title text, detail text, extra jsonb)
 language sql
@@ -318,13 +336,8 @@ as $$
   )
   select t.*
     from l
-    cross join lateral public._contact_timeline(l.agent, l.tail, (
-      -- כרטיס הלקוח/ה של אותו/ה פונה, אם כבר בקובץ: היומן והמיניסייט שלו/ה
-      select ac.id from public.agent_clients ac
-       where l.tail <> '' and (ac.agent_id = l.agent or ac.referred_by = l.agent)
-         and public.client_phone_key(ac.phone) = l.tail
-       order by ac.updated_at desc limit 1
-    ), l.id) t
+    -- היומן והמיניסייט של הכרטיס, אם הפונה כבר בקובץ
+    cross join lateral public._contact_timeline(l.agent, l.tail, public._agent_client_by_phone(l.agent, l.tail), l.id) t
 $$;
 
 revoke all on function public.lead_timeline(uuid) from public, anon, authenticated;
@@ -334,25 +347,9 @@ comment on function public.lead_timeline(uuid) is
   'היסטוריה בפרטי הליד: התוצאות שסומנו, פניות קודמות של אותו/ה פונה, היומן, הוואטסאפ והמיניסייט. רק ליד פתוח של הסוכן/ת. השיחות - בדפדפן.';
 
 -- ---------------------------------------------------------------------------
--- 4. מה שמתאים לליד
+-- 4. מה שמתאים לליד. סוג הנכס בכתיב של האתר - board_listing_site_type
+--    (20271120130000), אותה המרה של מודעות הלוחות ("בית פרטי" -> "בית פרטי/קוטג'").
 -- ---------------------------------------------------------------------------
--- סוג הנכס מהליד בשם שהנכסים נושאים ("בית פרטי" -> "בית פרטי/קוטג'", "גג/ פנטהאוז" -> "גג/פנטהאוז")
-create or replace function public._lead_property_type(p_type text)
-returns text
-language sql
-immutable
-set search_path = ''
-as $$
-  select case
-           when t is null or t = '' then null
-           when t = 'בית פרטי' then 'בית פרטי/קוטג'''
-           else t
-         end
-    from (select regexp_replace(btrim(coalesce(p_type, '')), '\s*/\s*', '/', 'g') as t) x;
-$$;
-
-revoke all on function public._lead_property_type(text) from public, anon, authenticated;
-
 create or replace function public.lead_matches(p_lead_id uuid)
 returns jsonb
 language plpgsql
@@ -363,7 +360,7 @@ as $$
 declare
   v_agent   public.agency_members%rowtype;
   l         public.leads%rowtype;
-  v_tail    text;
+  v_owner   boolean;
   v_client  uuid;
   v_city    text;
   v_deal    text;
@@ -378,6 +375,7 @@ declare
   v_from    text := 'lead';
   v_missing text[] := '{}';
   v_c       public.agent_clients;
+  v_p       public.properties;
   v_total   int;
   v_items   jsonb;
   v_office  int;
@@ -394,101 +392,98 @@ begin
     return null;   -- לא הליד שלך, או נעול: אותה תשובה
   end if;
 
-  v_tail := public.client_phone_key(coalesce(l.phone_e164, l.raw_phone));
-  select ac.id into v_client from public.agent_clients ac
-   where v_tail <> '' and (ac.agent_id = v_agent.id or ac.referred_by = v_agent.id)
-     and public.client_phone_key(ac.phone) = v_tail
-   order by ac.updated_at desc limit 1;
+  v_owner  := l.lead_type = 'owner_inbound';
+  v_client := public._agent_client_by_phone(v_agent.id, public.client_phone_key(coalesce(l.phone_e164, l.raw_phone)));
+  v_city   := nullif(btrim(coalesce(l.city, '')), '');
+  v_deal   := case when l.deal_type in ('sale', 'rent') then l.deal_type end;
+  v_type   := public.board_listing_site_type(l.property_type);
+  v_hood   := l.neighborhood_id;
+  v_min_r  := l.rooms;
+  v_max_p  := l.budget;
 
-  v_city := nullif(btrim(coalesce(l.city, '')), '');
-  v_deal := case when l.deal_type in ('sale', 'rent') then l.deal_type end;
-  v_type := public._lead_property_type(l.property_type);
-  v_hood := l.neighborhood_id;
+  if not v_owner then
+    -- נקנה בחנות: הקריטריונים של החיפוש
+    if l.lead_type = 'store' and l.origin_id is not null then
+      select s.* into ss from public.saved_searches s where s.id = l.origin_id;
+      if found then
+        v_from := 'search';
+        v_city := coalesce(nullif(btrim(coalesce(ss.cities[1], '')), ''), v_city);
+        v_deal := coalesce(case when ss.deal_type in ('sale', 'rent') then ss.deal_type end, v_deal);
+        v_type := coalesce(public.board_listing_site_type(ss.property_types[1]), v_type);
+        v_min_r := coalesce(ss.min_rooms, v_min_r);
+        v_max_r := ss.max_rooms;
+        v_min_p := ss.min_price;
+        v_max_p := coalesce(ss.max_price, v_max_p);
+        v_cat := nullif(ss.category, '');
+      end if;
+    -- פנייה על נכס: נכסים דומים לו (אותה עיר, עסקה וסוג, חדר אחד לכל כיוון, עד מחירו)
+    elsif l.property_id is not null then
+      select p.* into pr from public.properties p where p.id = l.property_id;
+      if found then
+        v_from := 'property';
+        v_excl := pr.id;
+        v_city := coalesce(nullif(btrim(coalesce(pr.city, '')), ''), v_city);
+        v_deal := coalesce(case when pr.deal_type in ('sale', 'rent') then pr.deal_type end, v_deal);
+        v_type := coalesce(pr.property_type, v_type);
+        v_cat := pr.category;
+        v_min_r := case when pr.rooms is not null then greatest(pr.rooms - 1, 1) end;
+        v_max_r := case when pr.rooms is not null then pr.rooms + 1 end;
+        v_max_p := coalesce(pr.price_total, pr.price);
+        v_hood := coalesce(pr.neighborhood_id, v_hood);
+      end if;
+    end if;
+  end if;
+
+  -- בלי עיר או עסקה אין התאמות, אלא מה חסר: כרטיס בלי דרישות מתאים לכל המאגר
+  if v_city is null then v_missing := v_missing || 'city'::text; end if;
+  if v_deal is null then v_missing := v_missing || 'deal_type'::text; end if;
+  if cardinality(v_missing) > 0 then
+    return jsonb_build_object('kind', case when v_owner then 'clients' else 'properties' end,
+      'missing', to_jsonb(v_missing), 'client_id', v_client, 'from', v_from);
+  end if;
+  -- הקטגוריה: מה שידוע, ואחרת הנפוצה לסוג הזה באתר
+  v_cat := coalesce(v_cat, (select p.category from public.properties p where p.property_type = v_type and p.status = 'active'
+                             group by 1 order by count(*) desc limit 1), 'residential');
 
   -- ---------- ליד בעלים: לקוחות שמחפשים נכס כזה ----------
-  if l.lead_type = 'owner_inbound' then
-    if v_city is null then v_missing := v_missing || 'city'::text; end if;
-    if v_deal is null then v_missing := v_missing || 'deal_type'::text; end if;
-    if cardinality(v_missing) > 0 then
-      return jsonb_build_object('kind', 'clients', 'missing', to_jsonb(v_missing), 'client_id', v_client);
-    end if;
-    v_cat := coalesce((select p.category from public.properties p where p.property_type = v_type
-                        group by 1 order by count(*) desc limit 1), 'residential');
+  if v_owner then
+    -- הנכס בזיכרון, בשביל client_property_match. לא נשמר ולא נכתב.
+    v_p := jsonb_populate_record(null::public.properties, jsonb_build_object(
+      'agent_id', v_agent.id, 'agency_id', v_agent.agency_id, 'status', 'active', 'share_level', 'office',
+      'deal_type', v_deal, 'category', v_cat, 'city', v_city, 'property_type', v_type,
+      'rooms', l.rooms, 'price', l.budget, 'neighborhood_id', v_hood));
 
     with fit as (
       select ac.id, ac.agent_id, ac.share_level, ac.full_name, ac.property_types, ac.min_rooms, ac.max_rooms,
              ac.max_price, ac.updated_at
         from public.agent_clients ac
+        -- בלי תקציב בליד, המחיר של הלקוח/ה לא נבדק (נכס בלי מחיר נפסל במנוע)
+        cross join lateral public.client_property_match(
+          case when l.budget is null
+               then jsonb_populate_record(ac, '{"min_price": null, "max_price": null}'::jsonb) else ac end,
+          v_p, coalesce(ac.required_features, '{}'::text[])) m
        where ac.status = 'active' and ac.client_kind = 'seeker'
          and ac.id is distinct from v_client   -- הפונה עצמו/ה, אם כבר בקובץ
-         and ac.deal_type = v_deal and ac.category = v_cat
          and (ac.agent_id = v_agent.id or (v_agent.agency_id is not null and ac.agency_id = v_agent.agency_id))
-         and (v_type is null or cardinality(ac.property_types) = 0 or v_type = any(ac.property_types)
-              or (v_type in ('גג/פנטהאוז', 'מיני פנטהאוז') and ac.property_types && array['גג/פנטהאוז', 'מיני פנטהאוז']))
-         and (l.rooms is null or ((ac.min_rooms is null or l.rooms >= ac.min_rooms) and (ac.max_rooms is null or l.rooms <= ac.max_rooms)))
-         and (l.budget is null or ac.max_price is null or l.budget <= ac.max_price * 1.10)
          -- כרטיס בלי עיר מתאים לכל נכס - לא נספר כ"מחפש/ת כזה"
          and cardinality(ac.cities) > 0
-         and exists (select 1 from unnest(ac.cities) cn
-                      where cn = v_city or public.city_id_for_name(v_city) = any(public.city_ids_for_name(cn)))
+         and m.score >= 50
     )
     select count(*) filter (where f.agent_id = v_agent.id),
            count(*) filter (where f.agent_id <> v_agent.id and f.share_level in ('office', 'network')),
-           coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'name', f.full_name, 'property_types', f.property_types,
-                      'min_rooms', f.min_rooms, 'max_rooms', f.max_rooms, 'max_price', f.max_price)
-                    order by f.updated_at desc) filter (where f.agent_id = v_agent.id), '[]'::jsonb)
+           (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'name', t.full_name, 'property_types', t.property_types,
+                      'min_rooms', t.min_rooms, 'max_rooms', t.max_rooms, 'max_price', t.max_price)), '[]'::jsonb)
+              from (select * from fit where fit.agent_id = v_agent.id order by fit.updated_at desc limit 5) t)
       into v_total, v_office, v_items
       from fit f;
 
     return jsonb_build_object('kind', 'clients', 'missing', '[]'::jsonb, 'client_id', v_client,
       'criteria', jsonb_build_object('city', v_city, 'deal_type', v_deal, 'property_type', v_type,
                                      'rooms', l.rooms, 'price', l.budget),
-      'total', v_total, 'office_total', v_office,
-      'items', (select coalesce(jsonb_agg(x), '[]'::jsonb) from (select x from jsonb_array_elements(v_items) x limit 5) y));
+      'total', v_total, 'office_total', v_office, 'items', v_items);
   end if;
 
   -- ---------- ליד של מחפש/ת: נכסים מתאימים ----------
-  v_min_r := l.rooms;
-  v_max_p := l.budget;
-  -- נקנה בחנות: הקריטריונים של החיפוש
-  if l.lead_type = 'store' and l.origin_id is not null then
-    select s.* into ss from public.saved_searches s where s.id = l.origin_id;
-    if found then
-      v_from := 'search';
-      v_city := coalesce(nullif(btrim(coalesce(ss.cities[1], '')), ''), v_city);
-      v_deal := coalesce(case when ss.deal_type in ('sale', 'rent') then ss.deal_type end, v_deal);
-      v_type := coalesce(public._lead_property_type(ss.property_types[1]), v_type);
-      v_min_r := coalesce(ss.min_rooms, v_min_r);
-      v_max_r := ss.max_rooms;
-      v_min_p := ss.min_price;
-      v_max_p := coalesce(ss.max_price, v_max_p);
-      v_cat := nullif(ss.category, '');
-    end if;
-  -- פנייה על נכס: נכסים דומים לו (אותה עיר, עסקה וסוג, חדר אחד לכל כיוון, עד מחירו)
-  elsif l.property_id is not null then
-    select p.* into pr from public.properties p where p.id = l.property_id;
-    if found then
-      v_from := 'property';
-      v_excl := pr.id;
-      v_city := coalesce(nullif(btrim(coalesce(pr.city, '')), ''), v_city);
-      v_deal := coalesce(case when pr.deal_type in ('sale', 'rent') then pr.deal_type end, v_deal);
-      v_type := coalesce(pr.property_type, v_type);
-      v_cat := pr.category;
-      v_min_r := case when pr.rooms is not null then greatest(pr.rooms - 1, 1) end;
-      v_max_r := case when pr.rooms is not null then pr.rooms + 1 end;
-      v_max_p := coalesce(pr.price_total, pr.price);
-      v_hood := coalesce(pr.neighborhood_id, v_hood);
-    end if;
-  end if;
-
-  if v_city is null then v_missing := v_missing || 'city'::text; end if;
-  if v_deal is null then v_missing := v_missing || 'deal_type'::text; end if;
-  if cardinality(v_missing) > 0 then
-    return jsonb_build_object('kind', 'properties', 'missing', to_jsonb(v_missing), 'client_id', v_client, 'from', v_from);
-  end if;
-  v_cat := coalesce(v_cat, (select p.category from public.properties p where p.property_type = v_type
-                             group by 1 order by count(*) desc limit 1), 'residential');
-
   -- כרטיס לקוח/ה בזיכרון, בשביל client_property_match. id = הליד: לא נשמר ולא נכתב.
   v_c := jsonb_populate_record(null::public.agent_clients, jsonb_build_object(
     'id', l.id, 'agent_id', v_agent.id, 'agency_id', v_agent.agency_id,
@@ -500,12 +495,12 @@ begin
     'neighborhood_id', v_hood,
     'required_features', '[]'::jsonb, 'preferred_features', '[]'::jsonb, 'required_directions', '[]'::jsonb));
 
-  -- המאגרים: שלי ושל המשרד, ומה ששותף עם המשרד - כמו match_properties_for_client
+  -- המאגרים: שלי ושל המשרד, ומה ששותף עם המשרד - כמו match_properties_for_client.
+  -- הסטטוס (רק פעיל) נבדק במנוע.
   with pool as (
     select p.id as pid, case when p.agent_id = v_agent.id then 'own' else 'agency' end as src
       from public.properties p
-     where p.status = 'active'
-       and (p.agent_id = v_agent.id or (v_agent.agency_id is not null and p.agency_id = v_agent.agency_id))
+     where p.agent_id = v_agent.id or (v_agent.agency_id is not null and p.agency_id = v_agent.agency_id)
     union all
     select ps.property_id, 'shared'
       from public.property_shares ps
@@ -537,4 +532,4 @@ revoke all on function public.lead_matches(uuid) from public, anon, authenticate
 grant execute on function public.lead_matches(uuid) to authenticated;
 
 comment on function public.lead_matches(uuid) is
-  'מה שמתאים לליד פתוח של הסוכן/ת: בליד מחפש/ת או פנייה על נכס - נכסים (שלי, משרד, שותפו, ויד2/מדלן) דרך client_property_match על כרטיס בזיכרון; בליד בעלים - לקוחות שמחפשים בעיר, בעסקה ובסוג. בלי עיר או עסקה - missing. קריאה בלבד.';
+  'מה שמתאים לליד פתוח של הסוכן/ת: בליד מחפש/ת או פנייה על נכס - נכסים (שלי, משרד, שותפו, ויד2/מדלן) דרך client_property_match על כרטיס בזיכרון; בליד בעלים - לקוחות שמחפשים, דרך אותו מנוע על נכס בזיכרון. בלי עיר או עסקה - missing. קריאה בלבד.';
