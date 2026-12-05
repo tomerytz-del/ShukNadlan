@@ -78,13 +78,13 @@ Deno.serve(async (req: Request) => {
 
   let ok = false;
   try {
-    const result = await generateImage(apiKey, mime, image, DECLUTTER_PROMPT);
+    const result = await generateImage(apiKey, mime, image, DECLUTTER_PROMPT, "image_declutter");
     if (!result.ok) {
       console.error("property-photo-ai: generateImage", result.reason);
       return json({ error: "ai_failed", detail: "לא הצלחנו לנקות את התמונה הזו. אפשר לנסות שוב, או תמונה אחרת." }, 502);
     }
     ok = true;
-    return json({ ok: true, mime: result.mime, image: result.data, remaining: begun.remaining });
+    return json({ ok: true, mime: result.mime, image: result.data });
   } catch (err) {
     console.error("property-photo-ai:", err);
     return json({ error: "ai_failed", detail: "לא הצלחנו לנקות את התמונה הזו. נסו שוב." }, 502);

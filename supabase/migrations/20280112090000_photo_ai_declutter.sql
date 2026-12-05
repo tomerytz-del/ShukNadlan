@@ -96,7 +96,7 @@ begin
   values (p_agent_id, p_kind)
   returning id into v_id;
 
-  return jsonb_build_object('ok', true, 'id', v_id, 'remaining', v_cap - v_used - 1);
+  return jsonb_build_object('ok', true, 'id', v_id);
 end;
 $$;
 

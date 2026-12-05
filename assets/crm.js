@@ -7477,6 +7477,7 @@ const AI_FEATURES = {
   transcribe:        { label: 'תמלול הקלטות', sub: 'שיחות והודעות קוליות', unit: 'להקלטה' },
   image_classify:    { label: 'סיווג תמונות', sub: 'תמונות נכסים', unit: 'לתמונה' },
   image_visualize:   { label: 'הדמיות', sub: 'שיפוץ והלבשת בית', unit: 'להדמיה' },
+  image_declutter:   { label: 'ניקוי ריהוט', sub: 'עורך התמונות, Elite', unit: 'לתמונה' },
   showcase_branding: { label: 'בדיקת לוגו בתמונה', sub: 'המיניסייט ללקוח/ה', unit: 'לתמונה' },
   lead_analyzer:     { label: 'מנוע הלידים', sub: 'פוסטים מ-RSS', unit: 'לפוסט' },
   news_analyzer:     { label: 'מנוע המבזקים', sub: 'ידיעות', unit: 'לידיעה' },
@@ -13755,8 +13756,7 @@ function photoAiHook(slot){
     badge: elite ? '' : 'Elite',
     waiting: 'מנקים את הריהוט מהתמונה. זה לוקח עד חצי דקה...',
     note: 'לפני ההוספה בדקו שהחדר נשאר זהה: קירות, ריצוף, חלונות ודלתות. התמונה תתווסף לגלריה ליד המקורית, עם הכיתוב "' + PHOTO_AI_LABEL + '".',
-    blocked: blocked(),
-    afterAccept: blocked,
+    blocked,
     run: async (blob)=>{
       const image = String(await readAsDataUrl(blob)).split(',')[1] || '';
       const { ok, data } = await edgeCall(`${SUPABASE_URL}/functions/v1/property-photo-ai`,
@@ -13767,12 +13767,13 @@ function photoAiHook(slot){
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       return new Blob([bytes], { type: data.mime || 'image/png' });
     },
-    accept: async (blob, canvas)=>{
+    accept: async (canvas)=>{
       const at = imageSlots.indexOf(slot);
-      if (at === -1 || imageSlots.length >= MAX_IMAGES) throw photoAiError(blocked() || 'התמונה לא נוספה. נסו שוב.');
+      const why = blocked();
+      if (at === -1 || why) throw photoAiError(why || 'התמונה לא נוספה. נסו שוב.');
       photoAiStamp(canvas);
       const stamped = await canvasToImageBlob(canvas, 0.88, IMAGE_TYPE_EXTERNAL);
-      const added = { aiKind:'declutter' };
+      const added = {};
       setSlotBlob(added, stamped);
       imageSlots.splice(at + 1, 0, added);
       renderImagePreview();

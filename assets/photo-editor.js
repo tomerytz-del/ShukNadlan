@@ -236,8 +236,8 @@
     '.pe-sliders{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:center;padding:0 14px 8px;font-size:.8rem}',
     '.pe-sliders input{width:100%;min-height:32px}',
     '.pe-foot{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px;border-top:1px solid #e2e8f0}',
-    '.pe-foot .pe-gap{flex:1}',
-    '.pe-foot .pe-save{background:#1c3a5e;border-color:#1c3a5e;color:#fff}',
+    '.pe-gap{flex:1}',
+    '.pe-foot .pe-save,.pe-ai-row .pe-save{background:#1c3a5e;border-color:#1c3a5e;color:#fff}',
     '.pe-tools .pe-ai-btn{border-color:#7c3aed;color:#5b21b6}',
     '.pe-tools .pe-ai-btn small{font-weight:700;font-size:.7rem;background:#ede9fe;border-radius:6px;padding:1px 5px;margin-inline-start:4px}',
     '.pe-wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.6);color:#fff;font-weight:700;font-size:.9rem;padding:16px;text-align:center}',
@@ -245,7 +245,6 @@
     '.pe-ai p{margin:0 0 8px;font-size:.8rem;color:#475569;line-height:1.5}',
     '.pe-ai-row{display:flex;flex-wrap:wrap;gap:6px}',
     '.pe-ai-row button{font:inherit;font-size:.82rem;font-weight:700;border:1px solid #cbd5e1;background:#fff;border-radius:10px;padding:8px 10px;min-height:40px;cursor:pointer}',
-    '.pe-ai-row .pe-save{background:#1c3a5e;border-color:#1c3a5e;color:#fff}',
     '@media (max-width:600px){.pe-card{height:100%;border-radius:0}}',
     '@media (prefers-reduced-motion:no-preference){.pe-overlay{animation:peIn .16s ease-out}}',
     '@keyframes peIn{from{opacity:0}to{opacity:1}}',
@@ -266,12 +265,12 @@
   };
 
   /* opts: { blob, original, enhanced, type, quality, ai }.
-     ai (לא חובה): { label, badge, blocked, run(blob), accept(blob), note }.
+     ai (לא חובה): { label, badge, waiting, note, blocked(), run(blob), accept(canvas) }.
      פעולת AI שמחזירה תמונה חדשה (ניקוי ריהוט). העורך שולח את התמונה כמו
      שהיא מוצגת, מראה את התוצאה מול התמונה שלפני, ורק אחרי אישור קורא
      ל-accept. התמונה שנערכת אינה משתנה: התוצאה היא תמונה נוספת, והקורא
-     מחליט איפה היא נכנסת. blocked הוא טקסט שמוצג במקום להריץ (מסלול, גלריה
-     מלאה).
+     מחליט איפה היא נכנסת. blocked() מחזירה טקסט שמוצג במקום להריץ (מסלול,
+     גלריה מלאה), או ריק.
      מחזיר Promise ל-{ blob, blurred, cropped, autoDone } או ל-null כשסגרו בלי
      לשמור. blurred / cropped אומרים לקורא לא לשמור את המקור ולמחוק את הקובץ
      הקודם: מי שטשטש/ה לוחית רישוי או חתך/ה אדם מהשוליים לא רוצה שהגרסה
@@ -317,7 +316,7 @@
               '<p></p>' +
               '<div class="pe-ai-row">' +
                 '<button type="button" data-act="aiPeek">החזיקו לתמונה שלפני</button>' +
-                '<span class="pe-gap" style="flex:1"></span>' +
+                '<span class="pe-gap"></span>' +
                 '<button type="button" data-act="aiDrop">ביטול</button>' +
                 '<button type="button" class="pe-save" data-act="aiKeep">הוספה לגלריה</button>' +
               '</div>' +
@@ -351,7 +350,7 @@
         // מצב בדיקת תוצאת AI: התוצאה על הבמה, והכלים הרגילים מוסתרים
         var ai = opts.ai || null;
         var aiPanel = ov.querySelector('.pe-ai');
-        var review = null;   // { blob, canvas, before }
+        var review = null;   // { canvas, before, showBefore }
         if (ai) {
           var aiBtn = btn('ai');
           aiBtn.style.display = '';
@@ -363,6 +362,8 @@
           }
         }
         function setReview(next) {
+          // ספארי משחרר זיכרון של canvas באיחור
+          if (review) review.canvas.width = review.canvas.height = review.before.width = review.before.height = 0;
           review = next;
           aiPanel.style.display = next ? '' : 'none';
           ['.pe-tools', '.pe-sliders', '.pe-foot'].forEach(function (sel) {
@@ -575,19 +576,20 @@
           if (act === 'cancel') return close(null);
           if (act === 'ai') {
             if (!ai) return;
-            if (ai.blocked) { hint.textContent = ai.blocked; return; }
+            var why = ai.blocked();
+            if (why) { hint.textContent = why; return; }
             exitMode();
             st.busy = true;
             // נשלחת התמונה כמו שהיא מוצגת (כולל טשטוש וחיתוך), מוקטנת: המודל
             // מחזיר ממילא תמונה של כ-1,000 פיקסלים
-            var before = scaledCopy(renderAdjusted(st.base, st.adj), 1600);
+            var before = renderAdjusted(scaledCopy(st.base, 1600), st.adj);
             var done = waitOn(ai.waiting || 'מעבדים את התמונה...');
             hint.textContent = '';
             canvasToBlob(before, 'image/jpeg', 0.9).then(function (blob) {
               return ai.run(blob);
             }).then(function (outBlob) {
               return blobToCanvas(outBlob).then(function (canvas) {
-                setReview({ blob: outBlob, canvas: canvas, before: before, showBefore: false });
+                setReview({ canvas: canvas, before: before, showBefore: false });
               });
             }).catch(function (err) {
               hint.textContent = (err && err.userMessage) || 'הפעולה נכשלה. נסו שוב.';
@@ -599,8 +601,7 @@
             if (!review) return;
             var kept = review;
             st.busy = true;
-            Promise.resolve().then(function () { return ai.accept(kept.blob, kept.canvas); }).then(function (msg) {
-              ai.blocked = ai.afterAccept ? ai.afterAccept() : ai.blocked;
+            Promise.resolve().then(function () { return ai.accept(kept.canvas); }).then(function (msg) {
               setReview(null);
               hint.textContent = msg || 'התמונה נוספה לגלריה.';
             }).catch(function (err) {
