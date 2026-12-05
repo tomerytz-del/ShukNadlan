@@ -26,14 +26,20 @@ XF = 0.5  # חפיפה בין סצנות, בשניות
 CAP_W = {"band": 830, "full": 790, "gallery": 650}   # gallery: הלוגו יושב משמאל לכיתוב
 
 
-def pick_variant(listing_number):
-    """עריכה קבועה לנכס: מספר המודעה מודולו 3. הקול נבחר מודולו אורך רשימת
-    הקולות (5), ולכן שני הבחירות אינן נעות יחד - 15 צירופים לפני חזרה."""
+# עריכות שבהן תמונה לרוחב נשארת רחבה. ‏full ממלאת את המסך ולכן חותכת אותה לאורך -
+# בדיוק מה שנכס עם תמונה ראשית לרוחב נשלח לכאן כדי להימנע ממנו.
+WIDE_VARIANTS = ["band", "gallery"]
+
+
+def pick_variant(listing_number, allowed=None):
+    """עריכה קבועה לנכס: מספר המודעה מודולו מספר העריכות. הקול נבחר מודולו אורך
+    רשימת הקולות (5), ולכן שתי הבחירות אינן נעות יחד - 15 צירופים לפני חזרה."""
+    allowed = allowed or VARIANTS
     try:
         n = int(listing_number)
     except (TypeError, ValueError):
         n = 0
-    return VARIANTS[n % len(VARIANTS)]
+    return allowed[n % len(allowed)]
 
 
 def fit(text, max_px, base, floor=40, ratio=0.6):

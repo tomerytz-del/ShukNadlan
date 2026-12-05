@@ -18,6 +18,10 @@
   * המוזיקה - מהדלי הפרטי reel-assets (רישיון Pixabay אוסר להפיץ את הקובץ),
     ואם הוא חסר - funky_house (CC0) שבריפו, עם אזהרה בלוג.
 
+שני מקרים יוצאים בתבנית HyperFrames (‏marketing/reel_hf) ולא בתבנית D: בקשה
+לנכס עם תמונה ראשית לרוחב (‏aspect_ratio 16:9 על הבקשה), ורילס ש-Grok ביקש
+לשיווק (‏--property/--request, בלי בקשה ובלי חיוב).
+
 כל כישלון נגמר ב-action=fail, שמעביר את הבקשה ל-fal. הבקשה אינה נסגרת
 כאן ואינה מזוכה כאן - זה תפקיד השרת. ‏docs/property-marketing-video.md.
 """
@@ -152,19 +156,8 @@ def heartbeat(job_id, stop, lost):
             print("heartbeat failed:", e, file=sys.stderr)
 
 
-def render(job_id):
-    data = call("job_data", {"job_id": job_id})
-    job = data["job"]
-    n = job["listing_number"]
-    p = snapshot_property(data)
-
-    qdir = os.path.join(HERE, "queue")
-    os.makedirs(qdir, exist_ok=True)
-    disc = data.get("disclosure_line") or None
-    state = {"disclosure": disc, "order": [p["id"]], "properties": {p["id"]: p}}
-    with open(os.path.join(qdir, "state.json"), "w", encoding="utf-8") as f:
-        json.dump(state, f, ensure_ascii=False)
-
+def fetch_music(data):
+    """מוריד את רצועת ברירת המחדל מהדלי הפרטי אם היא חסרה. מחזיר את שם הרצועה שבשימוש."""
     music_dir = os.path.join(HERE, "brand", "music")
     tracks = json.load(open(os.path.join(music_dir, "tracks.json"), encoding="utf-8"))
     track = tracks["default"]
@@ -178,6 +171,64 @@ def render(job_id):
         except Exception as e:
             print(f"::warning::default music unavailable ({e}); using funky_house (CC0)", file=sys.stderr)
             track = "funky_house"
+    return track
+
+
+def render_hf(data, wide=False, variant=None):
+    """רילס בתבנית HyperFrames (‏marketing/reel_hf). מחזיר (video, cover)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "reel_hf"))
+    import build as HF
+    fetch_music(data)
+    out = os.path.join(HERE, "hf_out")
+    res = HF.build_voiced(data, out, render=True, wide=wide, variant=variant or None)
+    print(f"voice: {res['voice']}")
+    print(f"template: HF variant={res['variant']} duration={res['duration']}s")
+    return res["video"], res["cover"]
+
+
+def upload(urls, video, cover):
+    put_file(urls["video"]["signed_url"], video, "video/mp4")
+    if cover and os.path.exists(cover):
+        put_file(urls["cover"]["signed_url"], cover, "image/jpeg")
+        return urls["cover"]["path"]
+    return None
+
+
+def render_request(property_id, request_id, variant):
+    """רילס ש-Grok ביקש (‏reel-producer?action=request_render). אין בקשה במסד, אין חיוב
+    ואין fail לדווח: הקובץ שעולה הוא התשובה, ו-Grok רואה אותו ב-request_status."""
+    data = call("request_data", {"property_id": property_id})
+    video, cover = render_hf(data, variant=variant)
+    urls = call("request_upload_urls", {"property_id": property_id, "request_id": request_id})
+    upload(urls, video, cover)
+    print(json.dumps({"request_id": request_id, "video_path": urls["video"]["path"]}, ensure_ascii=False))
+
+
+def render(job_id):
+    data = call("job_data", {"job_id": job_id})
+    job = data["job"]
+    n = job["listing_number"]
+    # נכס עם תמונה ראשית לרוחב (‏property-video-create שם על הבקשה 16:9): רילס HyperFrames,
+    # שבו התמונות נשארות רחבות. תבנית D חותכת אותן לאורך. כישלון כאן הוא fail רגיל -
+    # הבקשה עוברת ל-fal ביחס 16:9, המסלול שהיה עד עכשיו.
+    if job.get("aspect_ratio") == "16:9":
+        video, cover = render_hf(data, wide=True)
+        urls = call("upload_urls", {"job_id": job_id})
+        cover_path = upload(urls, video, cover)
+        done = call("complete", {"job_id": job_id, "video_path": urls["video"]["path"], "cover_path": cover_path,
+                                 "template": "HF"})
+        print(json.dumps({"job_id": job_id, "listing": n, "result_url": done.get("result_url")}, ensure_ascii=False))
+        return
+    p = snapshot_property(data)
+
+    qdir = os.path.join(HERE, "queue")
+    os.makedirs(qdir, exist_ok=True)
+    disc = data.get("disclosure_line") or None
+    state = {"disclosure": disc, "order": [p["id"]], "properties": {p["id"]: p}}
+    with open(os.path.join(qdir, "state.json"), "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False)
+
+    track = fetch_music(data)
 
     spec = importlib.util.spec_from_file_location("reel", os.path.join(TOOLS, "reel.py"))
     R = importlib.util.module_from_spec(spec)
@@ -201,23 +252,29 @@ def render(job_id):
         raise RuntimeError("reel.py finished without reel_voice_male_v4.mp4")
 
     urls = call("upload_urls", {"job_id": job_id})
-    put_file(urls["video"]["signed_url"], video, "video/mp4")
-    cover_path = None
-    if os.path.exists(cover):
-        put_file(urls["cover"]["signed_url"], cover, "image/jpeg")
-        cover_path = urls["cover"]["path"]
+    cover_path = upload(urls, video, cover)
     done = call("complete", {"job_id": job_id, "video_path": urls["video"]["path"], "cover_path": cover_path})
     print(json.dumps({"job_id": job_id, "listing": n, "result_url": done.get("result_url")}, ensure_ascii=False))
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--job", required=True)
+    ap.add_argument("--job")
+    ap.add_argument("--property", help="רילס לפי בקשה של Grok: מזהה הנכס")
+    ap.add_argument("--request", help="רילס לפי בקשה של Grok: מזהה הבקשה")
+    ap.add_argument("--variant", default="", help="band / full / gallery; ריק = לפי מספר המודעה")
     a = ap.parse_args()
-    if not UUID.match(a.job):
-        sys.exit("bad job id")
     if len(SECRET) < 32:
         sys.exit("REEL_SITE_SECRET is not configured")
+    if not a.job:
+        if not (UUID.match(a.property or "") and UUID.match(a.request or "")):
+            sys.exit("need --job, or --property and --request")
+        if a.variant not in ("", "band", "full", "gallery"):
+            sys.exit("bad variant")
+        render_request(a.property, a.request, a.variant)
+        return
+    if not UUID.match(a.job):
+        sys.exit("bad job id")
 
     stop, lost = threading.Event(), threading.Event()
     try:

@@ -36,10 +36,12 @@ description: הסרטון השיווקי לנכס בריפו של שוק נדל�
 - **גיוון קולות יושב ב-`voices.py`, לא ב-`tools/`.** קול אחד לרילס לפי מספר המודעה (‏ElevenLabs, רק עם
   `ELEVENLABS_API_KEY`), וכישלון שלו מפיק את כל הרילס מחדש בקול הקודם דרך `build_with_voice` -
   לעולם לא `fail`, שהיה שולח את הבקשה ל-fal. ‏Grok אינו מושפע.
-- **תבנית HyperFrames (‏`marketing/reel_hf/`) אינה בייצור.** היא קוראת את `plan` ו-`v3_script` מ-`tools/reel.py`
-  (לא מעתיקה), בוחרת עריכה לפי מספר המודעה (‏`compose.pick_variant`), ואחרי כל שינוי בפריסה מריצים
-  `check_safe.cjs` - הוא מודד בדפדפן שכל טקסט באזור הבטוח. חיבור שלה ל-`reel-producer` הוא מפיק חדש
-  במכונת המצבים (‏`claimed_by`, כללי החיוב כאן), לא שינוי ב-`run_job.py` בלבד.
+- **תבנית HyperFrames (‏`marketing/reel_hf/`) רצה דרך הגיבוי בשני מקרים בלבד:** נכס עם תמונה ראשית
+  לרוחב (רק כשהסוד `REEL_HF_LANDSCAPE` = `on`; ‏`run_job.py` מזהה לפי `aspect_ratio = 16:9`, שנשאר על
+  הבקשה כדי ש-fal יפיק לפיו אם הגיבוי נכשל), ורילס ש-Grok ביקש (‏`request_render`: בלי שורה ב-
+  `property_video_jobs`, בלי חיוב, והקובץ בשם `marketing-reel-daily-req-<id>` כדי ש-`daily_attach` יקבל
+  אותו). היא קוראת את `plan` ו-`v3_script` מ-`tools/reel.py` (לא מעתיקה), ואחרי כל שינוי בפריסה מריצים
+  `check_safe.cjs`. הפיכה שלה לברירת מחדל לכל רילס היא שינוי במכונת המצבים, לא ב-`run_job.py` בלבד.
 - **`tools/` אינו נערך.** גרסה חדשה של התבנית היא העתקה של ארבעת הקבצים; כל
   התאמה לסביבה ב-`run_job.py`. ‏`grok_daily` אינו בקשה: לא נספר במכסה ולא פתוח.
 - **כל insert ל-`property_video_jobs` ממלא את כל עמודות ה-not null**, גם שורת
@@ -96,7 +98,8 @@ description: הסרטון השיווקי לנכס בריפו של שוק נדל�
 - **רילס D הוא 1080x1920 בלבד.** ‏`property-video-create` קוראת את מידות
   `images[0]` (‏`mainImageIsLandscape`: כותרת הקובץ, https בלבד, עד 128KB) ונכס
   עם תמונה ראשית **לרוחב** נפתח ישר ב-`generating_clips` / `fal_legacy` /
-  ‏`landscape_main_image` ביחס 16:9, בלי Grok ובלי הגיבוי. מידות שלא נקראו =
+  ‏`landscape_main_image` ביחס 16:9, בלי Grok ובלי הגיבוי - או, כש-`REEL_HF_LANDSCAPE` דולק,
+  ב-`rendering` / `site_reel` לרילס HyperFrames (סעיף 0), עם fal כמוצא אחרון. מידות שלא נקראו =
   אנכי. **אין לשנות את `tools/` כדי לתמוך ברוחב**: זו גרסה חדשה של התבנית מ-Grok.
 - **‏`complete_property_video_job` כותבת את ההתראה "הסרטון עלה"** עם
   `https://shuknadlan.co.il/p/<listing_number>` בגוף, ועם `suppress_push = false`

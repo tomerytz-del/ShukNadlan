@@ -15,8 +15,11 @@ voices.py (קול אחד לרילס). מה ששונה הוא רק התמונה �
 
 **מה אין כאן, בכוונה:** תמונת הסוכן/ת (בתבנית D היא עוברת הסרת רקע ותלויה
 ב-show_photo_in_ads) - כאן מופיע לוגו המשרד בלבד, ולכן אין שאלת הסכמה.
-והחיבור לייצור: הקובץ הזה אינו נקרא מ-run_job.py ואינו מדווח ל-reel-producer.
-‏docs/property-marketing-video.md, "תבנית HyperFrames".
+
+**בייצור** הקובץ הזה נקרא מ-reel_worker/run_job.py (‏build_voiced) בשני מקרים:
+בקשה של סוכן/ת לנכס עם תמונה ראשית לרוחב, ורילס ש-Grok ביקש לשיווק. הדיווח
+ל-reel-producer, ההעלאה והכישלון נשארים שם. ‏docs/property-marketing-video.md,
+"תבנית HyperFrames".
 """
 import argparse
 import importlib.util
@@ -130,12 +133,13 @@ def mix_audio(vo_files, starts, total, music, tr, out):
         "-t", f"{total:.2f}", "-ar", "44100", "-ac", "2", "-b:a", "192k", out])
 
 
-def build(data, out, tts=None, variant=None, music=None, render=False):
-    """בונה את הפרויקט ב-out. מחזיר {"variant", "dir", "video", "duration", "lines"}."""
+def build(data, out, tts=None, variant=None, music=None, render=False, wide=False):
+    """בונה את הפרויקט ב-out. מחזיר {"variant", "dir", "video", "cover", "duration", "lines"}.
+    wide: לבחור רק מהעריכות שמשאירות תמונה לרוחב רחבה (נכס עם תמונה ראשית לרוחב)."""
     R, RJ = load_kit()
     p = RJ.snapshot_property(data)
     n = p.get("listing_number")
-    variant = variant or C.pick_variant(n)
+    variant = variant or C.pick_variant(n, C.WIDE_VARIANTS if wide else None)
     disc = data.get("disclosure_line") or None
 
     story = R.plan(p)
@@ -220,12 +224,53 @@ def build(data, out, tts=None, variant=None, music=None, render=False):
         with open(os.path.join(out, name), "w", encoding="utf-8") as f:
             json.dump(body, f)
 
-    res = {"variant": variant, "dir": out, "video": None, "duration": round(total, 2), "lines": lines}
+    res = {"variant": variant, "dir": out, "video": None, "cover": None, "duration": round(total, 2), "lines": lines}
     if render:
-        video = os.path.join(out, "reel.mp4")
+        video, cover = os.path.join(out, "reel.mp4"), os.path.join(out, "cover.jpg")
         sh(["npx", "--yes", HF, "render", "--output", video], cwd=out, timeout=900)
-        res["video"] = video
+        if not os.path.exists(video) or os.path.getsize(video) < 100_000:
+            raise RuntimeError("hyperframes finished without a usable reel.mp4")
+        # תמונת השער: הסצנה הראשונה אחרי שהכיתוב והשורה העליונה כבר במקומם
+        sh(["ffmpeg", "-y", "-v", "error", "-ss", "1.6", "-i", video, "-frames:v", "1", "-q:v", "3", cover])
+        res.update(video=video, cover=cover)
     return res
+
+
+def voice_candidates(R, RJ, listing_number, env=None):
+    """[(שם, tts)] לפי סדר הניסיון: הקול שנבחר ב-ElevenLabs (אם יש מפתח), ואחריו הקול
+    הקודם - ‏Azure כשיש מפתח, אחרת edge-tts. אותו סדר כמו בתבנית D."""
+    import voices as V
+    env = os.environ if env is None else env
+    v, rate, pitch = R.VOICES["male"]
+    out = []
+    voice = V.pick(listing_number, V.configured(env))
+    if voice:
+        f = V.make_tts(voice, env["ELEVENLABS_API_KEY"])
+        out.append((voice["name"], lambda text, dst: f(text, dst)))
+    if env.get("AZURE_SPEECH_KEY") and env.get("AZURE_SPEECH_REGION"):
+        out.append(("default (azure)", lambda text, dst: RJ.azure_tts(text, dst, v, rate, pitch)))
+    else:
+        base = R.tts
+        out.append(("default (edge)", lambda text, dst: base(text, dst, v, rate, pitch)))
+    return out
+
+
+def build_voiced(data, out, **kw):
+    """build עם גיוון הקולות: כש-ElevenLabs נכשל, כל הרילס נבנה מחדש בקול הקודם
+    (לא שורה אחת - שלא ייצא רילס בשני קולות). מחזיר את תוצאת build + "voice"."""
+    import voices as V
+    R, RJ = load_kit()
+    n = (data.get("property") or {}).get("listing_number")
+    cands = voice_candidates(R, RJ, n)
+    for i, (name, tts) in enumerate(cands):
+        try:
+            res = build(data, out, tts=tts, **kw)
+            res["voice"] = name
+            return res
+        except V.VoiceUnavailable as ex:
+            if i + 1 == len(cands):
+                raise
+            print(f"::warning::{ex}; rendering again with the default voice", file=sys.stderr)
 
 
 def main():
@@ -233,24 +278,13 @@ def main():
     ap.add_argument("--data", required=True, help="JSON בצורה של reel-producer?action=job_data")
     ap.add_argument("--out", required=True)
     ap.add_argument("--variant", choices=C.VARIANTS, help="ברירת מחדל: לפי מספר המודעה")
+    ap.add_argument("--wide", action="store_true", help="רק עריכות שמשאירות תמונה לרוחב רחבה")
     ap.add_argument("--music", help="קובץ מוזיקה; ברירת מחדל: brand/music של reel_worker")
     ap.add_argument("--render", action="store_true")
     a = ap.parse_args()
     data = json.load(open(a.data, encoding="utf-8"))
-
-    import voices as V
-    R, RJ = load_kit()
-    n = (data.get("property") or {}).get("listing_number")
-    voice = V.pick(n, V.configured())
-    tts, used = None, "default (azure/edge)"
-    if voice:
-        f = V.make_tts(voice, os.environ["ELEVENLABS_API_KEY"])
-        tts, used = (lambda text, dst: f(text, dst)), voice["name"]
-    elif os.environ.get("AZURE_SPEECH_KEY") and os.environ.get("AZURE_SPEECH_REGION"):
-        v, rate, pitch = R.VOICES["male"]
-        tts = lambda text, dst: RJ.azure_tts(text, dst, v, rate, pitch)  # noqa: E731
-    res = build(data, a.out, tts=tts, variant=a.variant, music=a.music, render=a.render)
-    print(f"voice: {used}")
+    res = build_voiced(data, a.out, variant=a.variant, music=a.music, render=a.render, wide=a.wide)
+    print(f"voice: {res['voice']}")
     print(json.dumps({k: v for k, v in res.items() if k != "lines"}, ensure_ascii=False))
 
 
