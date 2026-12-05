@@ -13874,11 +13874,12 @@ function galleryDirty(){
 }
 
 /* התפריט יושב על body ב-position:fixed, ולכן הוא לא נסגר מעצמו: בלי זה הוא
-   נשאר על המסך גם אחרי שהטופס נסגר. נסגר בהקשה מחוץ לו, ב-Escape, בגלילה
-   ובשינוי גודל (המיקום שלו נמדד פעם אחת). */
-let imageMenuOff = null;
+   נשאר על המסך גם אחרי שהטופס נסגר. נסגר בהקשה מחוץ לו, ב-Escape, בגלילה,
+   בשינוי גודל (המיקום שלו נמדד פעם אחת) ובכפתור "חזרה". */
+let imageMenuAbort = null;
 function closeImageMenu(){
-  if (imageMenuOff) imageMenuOff();
+  if (imageMenuAbort) imageMenuAbort.abort();   // מסיר את כל המאזינים של התפריט
+  imageMenuAbort = null;
   document.querySelectorAll('.img-menu').forEach(el => el.remove());
 }
 
@@ -13900,23 +13901,13 @@ function openImageMenu(btn, index){
   menu.style.top = (box.bottom + 4) + 'px';
   menu.style.left = Math.max(8, box.left - 120) + 'px';
   document.body.appendChild(menu);
-  const onDown = (ev) => { if (!menu.contains(ev.target)) closeImageMenu(); };
-  const onKey = (ev) => { if (ev.key === 'Escape') closeImageMenu(); };
-  // בהשהיה: ההקשה שפתחה את התפריט עוד בדרך, והיא לא אמורה לסגור אותו
-  const arm = setTimeout(() => {
-    document.addEventListener('pointerdown', onDown, true);
-    document.addEventListener('keydown', onKey, true);
-    window.addEventListener('scroll', closeImageMenu, true);
-    window.addEventListener('resize', closeImageMenu);
-  }, 0);
-  imageMenuOff = () => {
-    imageMenuOff = null;
-    clearTimeout(arm);
-    document.removeEventListener('pointerdown', onDown, true);
-    document.removeEventListener('keydown', onKey, true);
-    window.removeEventListener('scroll', closeImageMenu, true);
-    window.removeEventListener('resize', closeImageMenu);
-  };
+  // נפתח מ-click, אחרי שה-pointerdown של אותה הקשה כבר עבר, ולכן אין צורך בהשהיה
+  const { signal } = imageMenuAbort = new AbortController();
+  document.addEventListener('pointerdown', (ev) => { if (!menu.contains(ev.target)) closeImageMenu(); }, { capture:true, signal });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeImageMenu(); }, { capture:true, signal });
+  window.addEventListener('scroll', closeImageMenu, { capture:true, signal });
+  window.addEventListener('resize', closeImageMenu, { signal });
+  window.addEventListener('popstate', closeImageMenu, { signal });   // כפתור "חזרה" בטלפון
   menu.addEventListener('click', (ev) => {
     const act = ev.target.dataset && ev.target.dataset.act;
     closeImageMenu();
