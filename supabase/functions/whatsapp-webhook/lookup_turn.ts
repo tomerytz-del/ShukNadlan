@@ -292,6 +292,7 @@ const MUTATING_TOOLS = new Set([
   "update_property",
   "set_property_status",
   "attach_images",
+  "attach_video",
   "discard_pending_images",
   "manage_images",
   "move_property_photos",
@@ -312,6 +313,7 @@ const MUTATING_TOOLS = new Set([
   "agenda_update",
   "cancel_showing",
   "update_profile",
+  "invite_team_member",
 ]);
 
 /** כלי שכותב. list_properties ו-search_properties אינם כאן: בורר שלהם נשאר כשאין פעולה. */

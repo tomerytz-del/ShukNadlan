@@ -165,6 +165,7 @@ textarea{width:100%;min-height:96px;border:1px solid var(--line);background:var(
 .checks ul{margin:4px 0 0;padding-inline-start:18px}
 .savest{font-size:12px;color:var(--muted);min-height:1.2em}
 .back{color:var(--accent);font-size:12.5px;text-decoration:none}
+body.embed .back{display:none}
 /* מסך מלא: הלוח נעלם, הסיור על הכול */
 .app.full{grid-template-columns:minmax(0,1fr)}
 .app.full .panel{display:none}
@@ -212,6 +213,14 @@ textarea{width:100%;min-height:96px;border:1px solid var(--line);background:var(
 .lbImg{flex:1;overflow:auto;padding:0 12px 12px;display:flex}
 .lbImg img{max-width:100%;max-height:100%;margin:auto;background:#fff;border-radius:8px;cursor:zoom-in}
 .lbImg img.full{max-width:none;max-height:none;margin:0;cursor:zoom-out}
+.mgroup{border-top:1px solid var(--line)}.mgroup>.mrow2:first-child{border-top:0}
+.mrow2.floor{margin-inline-start:18px;border-top:1px dashed var(--line);padding:8px 0}
+.addfloorbox{background:var(--chip);border-radius:12px;padding:12px;margin-bottom:12px}
+.floors{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.floors .fl{font-size:13px;padding:7px 14px;border-radius:999px;border:1px solid var(--line);background:var(--chip);color:var(--ink);text-decoration:none;min-height:34px;display:inline-flex;align-items:center}
+.floors .fl.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:500}
+.arch{border-top:1px solid var(--line);padding-top:10px}.arch summary{cursor:pointer;font-size:13.5px;color:var(--muted);min-height:34px;display:flex;align-items:center}
+.arch .mrow2:first-of-type{border-top:0}.arch .note{margin:4px 0 0}
 .pill{font-size:11.5px;border-radius:999px;padding:2px 8px;background:var(--chip);color:var(--muted)}
 .pill.on{background:#e5f5ec;color:#1e7a4c}
 .msg{font-size:13px;line-height:1.5;margin:0}.msg.bad{color:var(--danger)}

@@ -30,6 +30,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="שוק נדל״ן">
 <script defer src="assets/pwa-install.js"></script>
+<!-- הודעת העוגיות, רק למי שעוד לא אישר/ה. הדף אינו טוען את events.js, שמזריק אותה בשאר האתר. -->
+<script>try{if(!localStorage.getItem("shukCookieNotice"))throw 0}catch(e){var shukCn=document.createElement("script");shukCn.async=true;shukCn.src="/assets/cookie-notice.js";document.head.appendChild(shukCn)}</script>
 <!-- אימות הבעלות מול Google Search Console. הבלוק חוזר בכל דף מאותה
      סיבה שתגיות ה-GTM חוזרות: לאתר אין תבנית משותפת. הפרטים:
      docs/security-headers.md -->
@@ -242,18 +244,22 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <div class="field">
       <label for="managerInstagram">שם משתמש באינסטגרם <span style="font-weight:400">(אופציונלי)</span></label>
       <input type="text" id="managerInstagram" maxlength="80" placeholder="למשל tomer.nadlan" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+      <div class="hint" style="font-size:.74rem;color:var(--ink-soft);margin-top:6px">שם המשתמש באינסטגרם, בלי @. אפשר גם להדביק קישור לפרופיל.</div>
     </div>
     <div class="field">
-      <label for="managerFacebook">קישור לפייסבוק <span style="font-weight:400">(אופציונלי)</span></label>
-      <input type="url" id="managerFacebook" maxlength="300" placeholder="https://www.facebook.com/..." dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+      <label for="managerFacebook">הדף העסקי שלך בפייסבוק <span style="font-weight:400">(אופציונלי)</span></label>
+      <input type="text" id="managerFacebook" maxlength="300" placeholder="facebook.com/Nadlan.Afula" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+      <div class="hint" style="font-size:.74rem;color:var(--ink-soft);margin-top:6px">הדביקו את כתובת הדף העסקי שלכם בפייסבוק, למשל facebook.com/Nadlan.Afula - לא קישור שיתוף. אפשר גם שם משתמש בלבד. תיוג בפייסבוק עובד רק לדף עסקי, לא לפרופיל אישי.</div>
     </div>
     <div class="field">
       <label for="agencyInstagram">אינסטגרם של המשרד <span style="font-weight:400">(אופציונלי)</span></label>
       <input type="text" id="agencyInstagram" maxlength="80" placeholder="למשל alpha.nadlan" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+      <div class="hint" style="font-size:.74rem;color:var(--ink-soft);margin-top:6px">שם המשתמש באינסטגרם, בלי @. אפשר גם להדביק קישור לפרופיל.</div>
     </div>
     <div class="field">
       <label for="agencyFacebook">דף הפייסבוק העסקי של המשרד <span style="font-weight:400">(אופציונלי)</span></label>
-      <input type="url" id="agencyFacebook" maxlength="300" placeholder="https://www.facebook.com/..." dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+      <input type="text" id="agencyFacebook" maxlength="300" placeholder="facebook.com/Nadlan.Afula" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+      <div class="hint" style="font-size:.74rem;color:var(--ink-soft);margin-top:6px">הדביקו את כתובת הדף העסקי שלכם בפייסבוק, למשל facebook.com/Nadlan.Afula - לא קישור שיתוף. אפשר גם שם משתמש בלבד. תיוג בפייסבוק עובד רק לדף עסקי, לא לפרופיל אישי.</div>
     </div>
     <div class="consent">
       <input type="checkbox" id="socialConsent">
@@ -387,30 +393,63 @@ function ilMobile(raw){
   return /^05\d{8}$/.test(d);
 }
 
-/* ‏שדות הרשתות (רשות). אותו נרמול כמו socialReadFields ב-crm.js ו-
-   social_instagram_norm / social_facebook_norm במסד, שבודק שוב. */
+/* ‏קישור לפייסבוק -> { url } מנורמל (https://www.facebook.com/<שם משתמש>),
+   { url: null } לשדה ריק, או { error } בעברית. מקבל כתובת מלאה או חלקית
+   (www / m / fb.com), או שם משתמש בלבד. **לא מנחש**: קישור שיתוף, קבוצה,
+   דף הבית או נתיב בלי שם משתמש נדחים עם הסבר, כי אי אפשר לתייג מהם.
+   עותק זהה ב-crm.js וב-agency-signup.html (docs/social-tagging.md). */
+function socialParseFacebook(v){
+  const raw = String(v || '').trim();
+  if (!raw) return { url: null };
+  const EX = ' פתחו את הדף העסקי בפייסבוק, העתיקו את הכתובת משורת הכתובת (למשל facebook.com/Nadlan.Afula) והדביקו אותה כאן.';
+  const BAD = { error: 'לא זיהינו כאן דף פייסבוק. הדביקו את כתובת הדף העסקי, למשל facebook.com/Nadlan.Afula, או את שם המשתמש בלבד (אותיות באנגלית, ספרות ונקודה).' };
+  if (/\s/.test(raw)) return BAD;
+  const host = raw.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.com)(?=[\/?#]|$)/i);
+  // כתובת של אתר אחר (גם דומיין חשוף כמו www.instagram.com), או נתיב בלי דומיין
+  if (!host && (/[\/:?#]/.test(raw) || /^www\.|\.(com|net|org|il|me|ly|io|app)$/i.test(raw))) return BAD;
+  const path = host ? raw.slice(host[0].length) : raw;
+  const segs = path.replace(/[?#].*$/, '').split('/').filter(Boolean);
+  const first = (segs[0] || '').toLowerCase();
+  if (!segs.length){
+    return { error: 'זו הכתובת של פייסבוק עצמה, בלי שם הדף.' + EX };
+  }
+  if (['share', 'sharer', 'sharer.php', 'share.php'].includes(first)){
+    return { error: 'זה קישור שיתוף, אי אפשר לתייג ממנו.' + EX };
+  }
+  if (first === 'groups'){
+    return { error: 'זה קישור לקבוצה, ואי אפשר לתייג קבוצה.' + EX };
+  }
+  const name = segs[0].replace(/^@+/, '');
+  const RESERVED = ['people','pages','profile','watch','events','photo','photos','reel','reels','marketplace','login','home','stories','story','gaming','hashtag','help','p','l','permalink','posts','videos',
+    'friends','messages','settings','notifications','business','search','saved','bookmarks','me','ads','live','video','public','dialog','plugins','privacy','policies','terms','games','fundraisers','feed','notes','media','login.php'];
+  if (segs.length > 1 || !/^[A-Za-z0-9.]{3,50}$/.test(name) || /\.php$/i.test(name) || !/[A-Za-z]/.test(name)
+      || RESERVED.includes(name.toLowerCase())){
+    return { error: 'בקישור הזה אין שם משתמש של דף, ולכן אי אפשר לתייג ממנו.' + EX };
+  }
+  return { url: 'https://www.facebook.com/' + name };
+}
+/* ‏שדות הרשתות (רשות). אותו נרמול כמו socialReadFields ב-crm.js. המסד
+   (social_instagram_norm / social_facebook_norm) בודק שוב, אבל בפייסבוק הוא
+   מקבל כל כתובת facebook.com - הדחייה של קישור שיתוף היא כאן בלבד. */
 function readSocialFields(){
   const ig = id => String(document.getElementById(id).value || '').trim().toLowerCase()
     .replace(/^(https?:\/\/)?(www\.)?(instagram\.com|instagr\.am)\//, '')
     .replace(/[/?#].*$/, '').replace(/^@+/, '');
-  const fb = id => String(document.getElementById(id).value || '').trim()
-    .replace(/^(https?:\/\/)?(www\.|m\.)?facebook\.com\//i, 'https://www.facebook.com/')
-    .replace(/\/+$/, '');
+  const fb = id => socialParseFacebook(document.getElementById(id).value);
+  const fbMine = fb('managerFacebook');
+  if (fbMine.error) return { error: 'הדף העסקי שלך בפייסבוק: ' + fbMine.error };
+  const fbOffice = fb('agencyFacebook');
+  if (fbOffice.error) return { error: 'דף הפייסבוק של המשרד: ' + fbOffice.error };
   const value = {
     instagram_handle: ig('managerInstagram') || null,
-    facebook_url: fb('managerFacebook') || null,
+    facebook_url: fbMine.url,
     agency_instagram_handle: ig('agencyInstagram') || null,
-    agency_facebook_page_url: fb('agencyFacebook') || null,
+    agency_facebook_page_url: fbOffice.url,
     consent: document.getElementById('socialConsent').checked,
   };
   for (const h of [value.instagram_handle, value.agency_instagram_handle]){
     if (h && !/^[a-z0-9._]{1,30}$/.test(h)){
       return { error: 'שם המשתמש באינסטגרם אינו תקין - רק אותיות באנגלית, ספרות, נקודה וקו תחתון, עד 30 תווים.' };
-    }
-  }
-  for (const u of [value.facebook_url, value.agency_facebook_page_url]){
-    if (u && (!/^https:\/\/(www\.)?facebook\.com\/\S+$/.test(u) || u.length > 300)){
-      return { error: 'הקישור לפייסבוק צריך להתחיל ב-https://www.facebook.com/' };
     }
   }
   return { value };
@@ -419,7 +458,8 @@ function readSocialFields(){
 /* הרשמה שהשרת אישר, פעם אחת. הדף אינו טוען את events.js (זה דף פתיחת
    משרד, לא מדידת פניות של גולשים), ולכן בלי shukTrack הדחיפה יוצאת
    ישר ל-dataLayer, עם method ו-role בלבד - בלי אימייל, טלפון או שם.
-   תגית ה-GA4 ותגיות ההמרה של Meta עדיין מוגדרות ב-GTM, לא בקובץ הייצוא.
+   signup_path מבדיל את המסלול הזה מפתיחת משרד מתוך ה-CRM (assets/crm.js).
+   התגיות (GA4, CompleteRegistration, Ads) ב-docs/gtm-ads-meta-import.json.
    done רץ אחרי ש-GTM סיים את התגיות (eventCallback), ולכל המאוחר אחרי
    800ms, כדי שהפניה ל-CRM לא תמחק את האירוע ולא תיתקע אם GTM לא עונה. */
 let officeSignupTracked = false;
@@ -434,7 +474,10 @@ function trackOfficeSignup(done){
   officeSignupTracked = true;
   try {
     window.dataLayer = window.dataLayer || [];
-    var payload = { event: 'sign_up', page_type: 'agency-signup', method: 'email', role: 'manager' };
+    /* event_id: אותו UUID שיצא לשרת בגוף הבקשה (visit-attr.js). מזהה אקראי, לא פרט אישי. */
+    var va = window.ShukVisitAttr;
+    var eventId = (va && va.eventId && va.eventId()) || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : undefined);
+    var payload = { event: 'sign_up', page_type: 'agency-signup', method: 'email', role: 'manager', signup_path: 'agency_signup', event_id: eventId };
     if (typeof done === 'function') {
       payload.eventCallback = finish;
       payload.eventTimeout = 800;
@@ -442,7 +485,7 @@ function trackOfficeSignup(done){
       setTimeout(finish, 800);
       return;
     }
-    if (window.shukTrack) { window.shukTrack('sign_up', { method: 'email', role: 'manager' }); return; }
+    if (window.shukTrack) { window.shukTrack('sign_up', { method: 'email', role: 'manager', signup_path: 'agency_signup', event_id: eventId }); return; }
     window.dataLayer.push(payload);
   } catch (e) { finish(); /* מדידה לא שוברת הרשמה */ }
 }

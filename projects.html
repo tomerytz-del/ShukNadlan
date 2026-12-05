@@ -9,6 +9,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
 })(window,document,'script','dataLayer','GTM-NZHD7ZHT');</script>
 <!-- End Google Tag Manager -->
+<script defer src="assets/visit-attr.js"></script>
 <script src="assets/events.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>פרויקטים חדשים בעפולה | שוק נדל״ן</title>
@@ -1127,6 +1128,8 @@ el('leadForm').addEventListener('submit', async (e)=>{
       btn.disabled = false; btn.textContent = 'שלחו לי הצעות';
       return;
     }
+    /* רק אחרי שהשרת אישר. ליד שנכשל בשליחה אינו ליד. */
+    if (window.shukTrack) shukTrack('generate_lead', { form_id: 'projects_interest', is_duplicate: !!data.duplicate });
     el('leadForm').innerHTML =
       '<h3 style="font-family:\'Frank Ruhl Libre\',serif;font-size:1.15rem;margin:0;color:var(--teal-dark)">קיבלנו, תודה!</h3>' +
       '<p style="font-size:.87rem;color:var(--ink-soft);margin:8px 0 0">' +
@@ -1183,9 +1186,14 @@ function loadScriptOnce(src, ready){
 
 async function loadBrokerNew(){
   try{
-    const { data, error } = await sb.from('properties').select(BROKER_SELECT)
+    /* הרצועה אומרת "חלים דמי תיווך", ולכן נכס שסומן "חדש מקבלן - ללא עמלת תיווך" (no_broker_fee,
+       20271221090000) אינו נכנס אליה. העמודה נוספת במיגרציה שעולה אחרי האתר: בלי העמודה חוזרים לשאילתה הקודמת */
+    const q = (cols)=> sb.from('properties').select(cols)
       .eq('status', 'active').eq('condition', 'new_from_contractor').eq('deal_type', 'sale')
       .order('created_at', { ascending:false }).limit(60);
+    let { data, error } = await q(BROKER_SELECT + ', no_broker_fee');
+    if (error) ({ data, error } = await q(BROKER_SELECT));
+    if (!error && Array.isArray(data)) data = data.filter(r => !r.no_broker_fee);
     if (error || !Array.isArray(data) || !data.length) return;
     await loadScriptOnce('assets/property-card.js', ()=> !!window.PropertyCard);
     brokerAll = data;

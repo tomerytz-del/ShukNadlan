@@ -98,6 +98,26 @@ function cardImgUrl(url, w){
   return s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=' + (w || 640) + '&quality=70';
 }
 
+/* ‏resize=contain ולא cardImgUrl: ‏width לבדו ב-render/image הוא cover, כלומר
+   רצועה מהמרכז בגובה המקור (לוגו 512x512 חזר 200x512, חתוך). אותה המרה
+   כמו PropertyCard.imageUrl בלי גובה. */
+function fitImgUrl(url, w){ return PropertyCard.imageUrl(url, w); }
+/* תמונה מוקטנת לאלמנט שנבנה ב-DOM (לוגו, תמונת נושא, פנים של הצוות):
+   קודם העותק המוקטן, ואם render/image נכשל (למשל SVG, שהוא אינו ממיר) -
+   פעם אחת הקובץ המקורי, ורק אז onFail. בלי זה דף הבית הוריד כ-5MB של
+   תמונות מקור לאריחים של עשרות פיקסלים (‏docs/image-sizes.md). */
+function setSizedImg(img, url, w, onFail){
+  const small = fitImgUrl(url, w);
+  let tried = small === url;
+  img.addEventListener('error', ()=>{
+    if (!tried){ tried = true; img.src = url; return; }
+    onFail();
+  });
+  img.src = small;
+}
+/* אותו דבר ל-img שנכתב כמחרוזת HTML: ‏src מוקטן, ו-data-full לניסיון השני */
+const IMG_RETRY_FULL = "if(!this.dataset.tried&&this.dataset.full){this.dataset.tried='1';this.src=this.dataset.full;return}this.remove()";
+
 /* התמונה הראשית של נכס היא images[0], כ-<img> עם alt. נכס בלי תמונות מקבל את
    thumbFallback: לוגו המשרד שהנכס שייך אליו + "תמונות של הנכס יעלו בקרוב",
    במקום הגרדיאנט האדום שנראה כמו תמונה שבורה. */
@@ -808,7 +828,7 @@ mleadForm.addEventListener('submit', async (e)=>{
     if (!res.ok || data.error) throw new Error(data.error || 'שגיאה');
     mleadForm.hidden = true;
     mleadDone.hidden = false;
-    if (window.shukTrack) shukTrack('generate_lead', { form_id:'mortgage' });
+    if (window.shukTrack) shukTrack('generate_lead', { form_id:'mortgage', is_duplicate: !!data.duplicate });
   } catch(err){
     console.error('mortgage-lead-intake failed:', err);
     mleadErrorEl.textContent = 'השליחה נכשלה - בדקו חיבור לאינטרנט ונסו שוב';
@@ -1122,6 +1142,18 @@ function keepMarketRows(rows, spec){ return MS && MS.keepRows ? MS.keepRows(rows
    המסחרי נשלף בנפרד (‏loadCommercialProperties) ולכן לא נפגע, אבל מגורים ותיקים כן.
    מעבר ל-1,000 צריך עימוד או facets במסד (docs/sentence-search.md, סעיף 2). */
 const PROPERTY_LIMIT = 1000;
+
+/* מזהי הנכסים שיש להם גינה (‏has_own_garden, עמודה מחושבת: שטח גינה בקומה 3 ומטה, או "גינה" בתיאור
+   שאינה משותפת). נשלף בנפרד ולא ב-PROPERTY_SELECT: **עמודה שאינה קיימת במסד מפילה את שליפת
+   הנכסים כולה והדף נופל לנתוני הדמו**, והאתר עולה לפני המיגרציה. כאן כישלון = אין נכסים נוספים. */
+async function loadGardenIds(){
+  if (!sb) return new Set();
+  try{
+    const { data, error } = await sb.from('properties').select('id').eq('status', 'active').eq('has_own_garden', true).limit(1000);
+    if (error || !Array.isArray(data)) return new Set();
+    return new Set(data.map(r => r.id));
+  } catch(e){ return new Set(); }
+}
 
 async function loadProperties(){
   if (!sb) return FALLBACK_PROPERTIES;
@@ -1451,8 +1483,8 @@ async function loadLeadingAgents(){
         };
       })
       .sort((x, y)=>{
-        /* ‏P1-T2 (ד-4): כמו המשרדים - לפי composite_score מ-agent_rankings (משוקלל מול ממוצע
-           הפלטפורמה, ולכן יועץ/ת חדש/ה לא נענש/ת), ורק בלעדיו לפי הדירוג הגולמי */
+        /* ‏P1-T2 (ד-4): כמו המשרדים - לפי composite_score מ-agent_rankings (מלאי הנכסים
+           הפעילים, ביקורות ועסקאות - ranking_composite), ורק בלעדיו לפי הדירוג הגולמי */
         const cx = Number(x.composite_score), cy = Number(y.composite_score);
         const hx = x.composite_score != null && isFinite(cx), hy = y.composite_score != null && isFinite(cy);
         if (hx && !hy) return -1;
@@ -2078,7 +2110,7 @@ function proStripCard(p){
     : '';
   return `<article class="ps-item">` +
     `<div class="ps-media"><span class="ps-initials" aria-hidden="true">${escAttr(proInitials(name || title))}</span>` +
-      (photo ? `<img src="${escAttr(photo)}" alt="" loading="lazy" onerror="this.remove()">` : '') + `</div>` +
+      (photo ? `<img src="${escAttr(fitImgUrl(photo, 400))}" alt="" loading="lazy" data-full="${escAttr(photo)}" onerror="${IMG_RETRY_FULL}">` : '') + `</div>` +
     `<div class="ps-body">` +
       `<span class="ps-pill">${escAttr(pill)}</span>` +
       `<h3>${escAttr(title)}</h3>` +
@@ -2355,8 +2387,9 @@ function bindRowScroller(row){
     const bgUrl = coverUrl || logoUrl;
     if (bgUrl){
       const img = mk('img', coverUrl ? '' : 'is-blur');
-      img.src = bgUrl; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
-      img.addEventListener('error', ()=> img.remove());
+      img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+      // תמונת נושא ברוחב האריח; הלוגו המטושטש שמחליף אותה אינו צריך יותר מ-200
+      setSizedImg(img, bgUrl, coverUrl ? 800 : 200, ()=> img.remove());
       cover.appendChild(img);
     }
     if (item.rank){
@@ -2374,10 +2407,10 @@ function bindRowScroller(row){
     face.appendChild(mk('span', 'dm-initial', item.initial));
     if (logoUrl){
       const img = mk('img', item.contain ? 'is-logo' : '');
-      img.src = logoUrl; img.alt = item.contain ? 'הלוגו של ' + item.name : item.name;
+      img.alt = item.contain ? 'הלוגו של ' + item.name : item.name;
       img.loading = 'lazy'; img.decoding = 'async';
       if (item.photoPos && /^\d{1,3}% \d{1,3}%$/.test(item.photoPos)) img.style.setProperty('--photo-pos', item.photoPos);
-      img.addEventListener('error', ()=> img.remove());
+      setSizedImg(img, logoUrl, 200, ()=> img.remove());
       face.appendChild(img);
     }
     el.appendChild(face);
@@ -2419,8 +2452,8 @@ function bindRowScroller(row){
         const url = safeExternalUrl(m.photo_url);
         if (url){
           const img = mk('img');
-          img.src = url; img.alt = ''; img.loading = 'lazy';
-          img.addEventListener('error', ()=>{ img.remove(); f.textContent = (m.display_name || '?').trim()[0]; });
+          img.alt = ''; img.loading = 'lazy';
+          setSizedImg(img, url, 96, ()=>{ img.remove(); f.textContent = (m.display_name || '?').trim()[0]; });
           f.appendChild(img);
         } else {
           f.textContent = (m.display_name || '?').trim()[0];
@@ -4626,8 +4659,8 @@ async function initAiPromoThumb(){
   if (!row) return;
   // ‏escAttr על הכתובות — הן מגיעות מהמסד
   thumb.innerHTML =
-    `<img src="${escAttr(row.source_image_url)}" alt="" loading="lazy" decoding="async">` +
-    `<div class="ai-promo-after"><img src="${escAttr(row.result_url)}" alt="" loading="lazy" decoding="async"></div>` +
+    `<img src="${escAttr(fitImgUrl(row.source_image_url, 800))}" alt="" loading="lazy" decoding="async" data-full="${escAttr(row.source_image_url)}" onerror="${IMG_RETRY_FULL}">` +
+    `<div class="ai-promo-after"><img src="${escAttr(fitImgUrl(row.result_url, 800))}" alt="" loading="lazy" decoding="async" data-full="${escAttr(row.result_url)}" onerror="${IMG_RETRY_FULL}"></div>` +
     `<div class="ai-promo-handle"></div>`;
   thumb.hidden = false;
   if (v10On()) v10AiSlider(thumb, row);
@@ -4873,7 +4906,9 @@ try {
   (async function initPropertyUI(){
     // שתי הטעינות בלתי תלויות זו בזו — הרשימה מספקת את המרכזים,
     // והטבלה מספקת את השמות והסימון הידני
-    const [properties, hoods] = await Promise.all([loadProperties(), loadNeighborhoods()]);
+    const [properties, hoods, gardenIds] = await Promise.all([loadProperties(), loadNeighborhoods(), loadGardenIds()]);
+    // ‏"דירה עם גינה" מוצאת גם דירה רגילה שיש לה גינה (‏sentence-search, typeMatches)
+    properties.forEach(p => { p.has_own_garden = gardenIds.has(p.id); });
     /* המסחרי נשלף במקביל ובדרך כלל כבר הגיע. ממתינים לו עד COMMERCIAL_WAIT_MS כדי שהחיפוש
        יקבל את המאגר השלם בטעינה אחת (‏?q=חנות החשמל מקישור, ‏sentenceDeepLink, נצרך בה).
        אם איחר - searchPool משלים אותו בטעינה שנייה. */
@@ -4938,7 +4973,7 @@ try {
    and the actual Supabase query that powers "חיפוש נכסים".
    ============================================================ */
 const RESIDENTIAL_PTYPES = {
-  apt: ['דירה','דירת גן','גג/פנטהאוז','דופלקס','מרתף/פרטר','טריפלקס','יחידת דיור','סטודיו/לופט'],
+  apt: ['דירה','דירת גן','גג/פנטהאוז','מיני פנטהאוז','דופלקס','מרתף/פרטר','טריפלקס','יחידת דיור','סטודיו/לופט'],
   house: ['בית פרטי/קוטג\'','דו משפחתי','משק חקלאי/נחלה','משק עזר'],
   other: ['מגרש','בניין מגורים','מחסן','חניה','קב\' רכישה/זכות לנכס'],
 };

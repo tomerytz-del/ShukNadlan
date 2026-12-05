@@ -184,6 +184,15 @@ description: שני הבוטים בוואטסאפ של שוק נדל״ן (גבר
 **הניטור:** `select * from gabriela_reask_report` (ספירה ביום, הערכה לפי חפיפת מילים, ספירות בלבד), והטבלה
 `gabriela_turn_timings` מראה תור עם `llm_calls = 1` ו-`tool_calls = 0`. קו הבסיס ב-`docs/gabriela-turn-timing.md`.
 
+## אישור קצר אחרי יצירה (`CREATE_REPLY_NOTE`)
+
+תור של `create_property` או `create_client` לבד הוא שתי קריאות מודל ו-1,200 עד 1,300 טוקני פלט (כפול מתור קריאה), והזמן נקבע לפי
+טוקני הפלט (8.4 מילישניות לטוקן). לכן תוצאות הכלים נושאות `reply_note`: אישור בשתיים-שלוש שורות, בלי לחזור על כל פרט ועל מה שכבר יצא ככפתור.
+**`create_property`: רק במקרה הנקי** (`plainCreate`): בלי תמונות שלא צורפו, אזהרת שכונה או כפילות, מיקום משוער או שער פרסום
+(`needs_confirmation`), כי אלה חייבים להימסר. **`create_client`:** `CLIENT_REPLY_NOTE` מוציאה במפורש את `ask` ואת `matches_now`
+מהשורות. **בתוצאת הכלי ולא בפרומפט** (אין ביטול מטמון). הנמדד: `select tool_names::text, avg(out_tokens) from gabriela_turn_timings`
+לתורים עם `{create_property}` או `{create_client}` בלבד, לפני ואחרי 29.11.2026 (לפני: 1,317 ו-1,178). **חיסכון צפוי קטן** (כ-1 עד 2.5 שניות ב-15% מהתורים), ולא מזיז את ה-p90 לבד.
+
 ## רישום זמני התור (`turn-timing.ts`, `gabriela_turn_timings`)
 
 כל תור של הסוכנים (וואטסאפ ומייל, `kind = 'email'`) נרשם בשורה אחת עם משכי זמן בלי תוכן: המתנה לרצף, הורדה ותמלול, הכנה,
@@ -483,8 +492,8 @@ slug בעברית (`אדל-נכסים-פתרונות-נדלן`), ועברית ג
 או התראה מהמסלול הזה. הסינון: עיר (כולל חבל תענך), עסקה, סוג, חדרים ומחיר.
 בלי עיר - ערי השוק של המשרד. טבלה חסרה, שגיאה, או עיר בלי מלאי הם
 `unavailable` - לא אומרים "אין מודעות". **עיר בלי מלאי היא `unavailable` גם כשיש בה מאות מודעות באתר החי:** הסורק החיצוני מכסה רק ערים שהוגדרו לו, ופתיחת שוק חדש כוללת בקשה להוסיף את ערי השוק (`docs/market-opening-runbook.md`). חיפוש שרץ והעיר במלאי אבל אין
-התאמה הוא `none`, ושורה אחת בתשובה. מאפיין חובה (ממ״ד, מעלית, חניה) הוא
-`skipped_feature`: לא מצרפים, ואומרים שהלוחות לא נבדקו. ‏`docs/listing-inventory.md`.
+התאמה הוא `none`, ושורה אחת בתשובה. דרישת חובה בכרטיס לקוח/ה (ממ״ד, מעלית, חניה) **אינה חוסמת** את הלוחות
+(29.11.2026, `20271211130000`): `client_board_matches` מוותרת עליה בעצמה, ו-`board_verify_say` אומרת "יש לוודא במודעה". `skipped_feature` רק בחיפוש עם `features` מפורש ובפוסטים בפייסבוק. ‏`docs/listing-inventory.md`.
 
 **כל חיפוש מול גולש/ת נרשם** (‏`logBotSearch` ל-`bot_search_events`), ומה שקרה
 אחריו מסומן ב-`outcomeAfter` (שמירה, מתווך/ת) ובחיפוש החוזר של "דומים". כלי
@@ -820,6 +829,18 @@ slug בעברית (`אדל-נכסים-פתרונות-נדלן`), ועברית ג
   כשהפרומפט עצמו חזר.
   ‏`docs/whatsapp-setup.md`, "תשובה לסוכן/ת".
 
+## סרטון שהסוכן/ת שולח/ת (`video-intake.ts`, `attach_video`, 1.12.2026)
+
+סרטון נכנס נשמר ב-`property-videos/<agent_id>/whatsapp/` (אחד ממתין, עד 24 שעות), התור מקבל שורת
+`[סרטון התקבל בוואטסאפ ונשמר...]`, ו-`attach_video` מעביר אותו לתיקיית הנכס וכותב `video_url`. מה שנשבר בשקט:
+
+* **בלי השורה בטקסט התור גבריאלה אומרת "לא הגיע סרטון"** - ההיסטוריה היא טקסט בלבד. מי שמשנה את
+  הנוסח שומר על `VIDEO_RECEIVED_MARK`, שגם `SYSTEM_STATIC` מצטט.
+* **לא מצרפים לנכס שלא נאמר**, ולא דורסים סרטון קיים בלי `replace_existing`.
+* **איפה מעלים ב-CRM הוא נוסח אחד** (`VIDEO_CRM_WHERE`), והבדיקה מצליבה אותו מול `crm.html`. גבריאלה
+  ניחשה מקום, חזרה בה והפנתה לתמיכה על שדה שקיים.
+* התקרות (50MB, דקה) הן של ההעלאה מה-CRM (`assets/crm.js`) ושל הדלי. משנים יחד.
+
 ## לפני הדחיפה
 
 ```sh
@@ -827,6 +848,7 @@ python scripts/check_edge_types.py   # טיפוסים מול הרף; CI חוסם
 deno test --allow-read --allow-env supabase/functions/whatsapp-webhook/lookup_turn_test.ts supabase/functions/whatsapp-webhook/inbound_kind_test.ts supabase/functions/whatsapp-webhook/client_deal_test.ts supabase/functions/whatsapp-webhook/sender_context_test.ts
 node --experimental-strip-types scripts/board_listings_test.ts   # אם נגעת ב-board-listings.ts
 node --experimental-strip-types scripts/gabriela_reply_style_test.ts
+node --experimental-strip-types scripts/gabriela_video_intake_test.ts   # אם נגעת ב-video-intake.ts או ב-attach_video
 node --experimental-strip-types scripts/gabriela_turn_timing_test.ts
 node --experimental-strip-types scripts/gabriela_model_route_test.ts
 node --experimental-strip-types scripts/office_share_test.ts   # אם נגעת ב-office-share.ts או ב-office_page_link
@@ -851,3 +873,31 @@ node --experimental-strip-types scripts/property_import_deal_test.ts  # אם נ�
 (‏`cmaButton`, ‏`/cma?k=`, הסקיל `cma-report`). ‏`planning_lookup` ו-`planning_info` שולחות כפתור "📄 מידע תכנוני" לדף הבדיקה
 (‏`planningButton`), וגבריאלה כותבת שורה אחת בלבד. **לא** מידע תכנוני בטקסט ולא
 הודעה עם התוצאה - החלטה של תומר (22.10.2026). הסקיל `planning-page`.
+
+## נכסים של סוכן/ת אחר/ת, למנהל/ת משרד (`of_agent`, 1.12.2026)
+
+`list_properties` עם `of_agent` מחזיר למנהל/ת את הנכסים של סוכן/ת מהצוות (עד 200, עם `total`). זו הדרך היחידה לרשימה מלאה לפי סוכן/ת; `search_properties` מחזיר חלון. מה ששומר מכשל שקט:
+
+- **שלושה סינונים, ושלושתם בקוד:** מנהל/ת לפי הכרטיס (`managerAgencyId`, נקרא בכל קריאה), סוכן/ת **פעיל/ה** באותו משרד, ונכסים עם `agency_id` של המשרד. הכלי רץ ב-service_role, ולכן בלי `agency_id` סוכן/ת שעבר/ה משרד חושף/ת את נכסי המשרד הקודם.
+- **צפייה בלבד.** כלי הכתיבה נשארים על `ctx.agent.id` (`ownedProperty`). לא מרחיבים אותם למנהל/ת בלי החלטה: העריכה ב-CRM, בהיקף "נכסי המשרד" (הסקיל `property-card`).
+- **`ctx.limitedTurn`** (תור עם `allowedTools`: מייל, קובץ) מתעלם מ-`of_agent`. פרמטר חדש שמרחיב את מה שכלי קריאה מחזיר נבדק מול הדגל הזה, כי `list_properties` נמצא ב-`EMAIL_TOOLS` וב-`MEDIA_TOOLS`.
+- **מעל תשעה נכסים אין בורר ואין `crm_link`:** `propertyLookupOutbox` מוציא כרטיס לכל שורה שלא נכנסה לרשימה, ורשימה של 60 נכסים הייתה 50 הודעות.
+- שם שמתאים ליותר מאחד/ת מחזיר `agent_ambiguous` עם `candidates`. לא מנחשים. `docs/office-referrals.md`.
+
+## הזמנת סוכן/ת לצוות ואיפוס סיסמה (29.11.2026)
+
+- **הזמנה:** `invite_team_member`, למנהל/ת בלבד (נבדק בכרטיס), בשתי קריאות (בלי `confirmed` ואז עם), הליבה ב-`_shared/team-invite.ts` ומשותפת ל-`add-team-member`. **מחיקת סוכן/ת ותיקון נייד רק ב-CRM**: `page_link` topic `team`. לא מוסיפים `revoke` לבוט.
+- **איפוס סיסמה** לא נעשה מהצ'אט, ובכוונה. במסך הכניסה של `/crm` יש "שכחתי סיסמה" (`resetPasswordForEmail`, מ-1.12.2026) ומסך "סיסמה חדשה" אחרי הקישור; גבריאלה שולחת `page_link` topic `home` ואומרת ללחוץ שם. אין לה גישה לסיסמה.
+
+## יחידה זהה בבניין: שם הבעלים (30.11.2026)
+
+`addressShareStop` (בבוט) והטריגר `properties_guard_duplicate` מבדילים יחידות זהות של משרד אחר לפי בעלים: בלי שם - `needs_owner`
+("מה שם הבעלים?"), שם שונה - עולה, אותו שם - מספר דירה/משרד שונה מהקיים. שם הבעלים הקיים לעולם לא חוזר למודל. שם נשמר ב-`property_owners` לפני הפרסום (`owner_name`). `docs/property-status-exclusivity.md`.
+
+## שכונה בלוחות (3.12.2026)
+
+`search_properties` עם `area` מסנן גם את `board_listings` (יד2, מדלן ופייסבוק) לפי שכונה: `areaNeighborhoodIds` ואז `neighborhood_id in (...) OR neighborhood ilike`. מודעה בלי שכונה לא נכללת, ו-`board_area_note` אומר זאת. `listing_inventory.neighborhood_id` נגזר בטריגר. `docs/listing-inventory.md`.
+
+## חוות דעת על הסוכן/ת (3.12.2026)
+
+`request_review`: כפתור שפותח את הצ'אט עם הלקוח/ה (מהמספר של הסוכן/ת, דרך `waShortLink`) עם קישור `/review-request?lead=` (ליד), או `?invite=` (לקוח/ה מהקובץ `client_id` או בעל/ת נכס `property_id`, דרך `_review_invite_core` ו-`review_invites`). **אין כלי שמוסיף חוות דעת, ואין שדה נוסח**: הלקוח/ה כותב/ת בעצמו/ה, והסוכן/ת והבוט לא מנסחים ולא ממלאים מראש. ליד פתוח של הסוכן/ת, או לקוח/ה ונכס שלו/ה; מזהה אחד בקריאה. `docs/agent-reviews.md`.

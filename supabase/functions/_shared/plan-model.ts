@@ -16,6 +16,8 @@
 // משפט בעברית שנוצר כאן היה חי רק בתשובה אחת ונעלם ברענון.
 // ============================================================================
 
+import { snapToVector, vectorWalls, type PlanVector, type VectorInfo } from "./plan-vector.ts";
+
 export type Rect = [number, number, number, number];
 export type Opening = ["d" | "w" | "s", number, number];
 export type Wall = { h?: number; v?: number; a: number; b: number; t: "ext" | "int" | "rail"; o?: Opening[] };
@@ -39,6 +41,7 @@ export type PlanCheck =
   | { code: "scale_estimated"; source: "area" | "door" | "default" }
   | { code: "scale_inconsistent" }
   | { code: "no_north" }
+  | { code: "no_entrance" }
   | { code: "walls_inferred" }
   | { code: "rooms_mismatch"; declared: number; found: number }
   | { code: "model_uncertain"; notes: string[] };
@@ -53,6 +56,8 @@ export type PlanSettings = {
   declared_area_sqm: number | null;
   declared_balcony_sqm: number | null;
   checks: PlanCheck[];
+  /** נוכח רק כשהגיע וקטור (PDF): האם הקירות הוצמדו אליו, וכמה. מידע ולא אזהרה, ולכן לא ב-checks */
+  vector?: VectorInfo;
 };
 
 export class PlanReadError extends Error {
@@ -98,6 +103,8 @@ export const PLAN_READ_PROMPT =
   '  "north_deg": null,\n' +
   '  "apartment_sqm": null,\n' +
   '  "balcony_sqm": null,\n' +
+  '  "pool": null,\n' +
+  '  "units": 1,\n' +
   '  "uncertain": [{"about": "wall|opening|room|dimension|scale|other", "note": "<משפט קצר בעברית>"}]\n' +
   "}\n" +
   `kind של חדר הוא אחד מ: ${Object.keys(ROOM_KINDS).join(", ")}.\n` +
@@ -112,7 +119,9 @@ export const PLAN_READ_PROMPT =
   "8. zones: בתוך חלל פתוח, מלבן סביב הריהוט המצויר של כל אזור: kitchen (משטח העבודה והארונות), dining (שולחן האוכל והכיסאות), living (הספה והשטיח). אלה אזורים ולא חדרים, ואין ביניהם קירות.\n" +
   "9. entrance: דלת הכניסה הראשית לדירה, כקטע על קו הקיר שלה (בדרך כלל ליד המילה כניסה או חץ). null אם אינה מסומנת.\n" +
   "10. uncertain: עד 6 דברים שלא היו ברורים בתוכנית (קיר שמוסתר מאחורי ריהוט, סימן שלא ברור אם הוא דלת, מידה שקשה לקרוא, חלל בלי שם). משפט קצר בעברית לכל אחד. עדיף לדווח על אי-ודאות מאשר לנחש בשקט. אם הכול ברור: רשימה ריקה.\n" +
-  "11. אל תמציא: מה שלא רואים בתוכנית לא נכנס לתשובה.";
+  "11. units: כמה דירות נפרדות מצוירות בתמונה (כל דירה עם כניסה משלה, או כמה תוכניות זו לצד זו, או קומה שלמה עם כמה דירות). דירה אחת, גם אם יש בה כמה קומות או גרעין בניין לידה: 1. כשיש יותר מאחת, עדיין החזר רק את הדירה הגדולה והמלאה.\n" +
+  "12. pool: בריכת שחייה או ג'קוזי מצוירים בתוכנית (בדרך כלל במרפסת או בגינה): מלבן סביב המים בלבד, בלי המדרכה והמיטות שסביבה. null אם אין.\n" +
+  "13. אל תמציא: מה שלא רואים בתוכנית לא נכנס לתשובה.";
 
 const num = (v: unknown): number | null => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
@@ -404,7 +413,7 @@ export function inferWalls(rooms: Room[], read: Wall[], g: Grid, tol: number, sc
   return { rooms: out, walls };
 }
 
-export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: number, hints: PlanHints | null = null): { model: PlanModel; settings: PlanSettings } {
+export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: number, hints: PlanHints | null = null, vector: PlanVector | null = null): { model: PlanModel; settings: PlanSettings } {
   const W = Math.round(imgW), H = Math.round(imgH);
   if (!validImageSize(W, H)) throw new PlanReadError("bad_image_size", "גודל התמונה אינו תקין");
   const checks: PlanCheck[] = [];
@@ -466,6 +475,9 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
       if (!r.nc) lamps.push([cx, cy]);
     }
   }
+  // כמה דירות בקובץ: לא מנחשים איזו מהן הבעלים התכוון. מבקשים קובץ נפרד לכל נכס, והחיוב מוחזר
+  const units = num(raw.units);
+  if (units !== null && units >= 2) throw new PlanReadError("plan_multi_unit", `הקובץ כולל ${units} דירות`);
   if (rooms.length < 2) throw new PlanReadError("plan_unreadable", "לא זוהו חדרים בתוכנית");
 
   // ---- קירות ופתחים: רק קירות ישרים (אופקי או אנכי). אלכסון נזרק ונספר ----
@@ -528,6 +540,49 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
     const ratio = cm / px;
     if (ratio > 0.2 && ratio < 12) ratios.push(ratio);
   }
+  // ---- קירות מהווקטור (PDF): מה שנקרא מוצמד לקווים המדויקים. אין וקטור או אין בו קירות: הכול כמו תמיד ----
+  let vecInfo: PlanSettings["vector"];
+  if (vector) {
+    const dpx = walls.flatMap((w) => (w.o ?? []).filter((o) => o[0] === "d").map((o) => o[2] - o[1]));
+    const s0 = ratios.length ? median(ratios) : dpx.length ? 85 / median(dpx) : 0;
+    const vw = s0 > 0.2 && s0 < 12 ? vectorWalls(vector, s0) : null;
+    if (!vw) vecInfo = { used: false };
+    else {
+      const snap = snapToVector(vw, s0, minSide, walls, rooms, solids);
+      // התוויות והמנורות נבנו ממלבני החדרים שלפני ההצמדה: בונים מחדש, כמו אחרי שחזור קירות
+      labels.length = 0;
+      lamps.length = 0;
+      for (const r of rooms) {
+        const q = r.r[0], cx = Math.round((q[0] + q[2]) / 2), cy = Math.round((q[1] + q[3]) / 2);
+        labels.push([r.name, cx, cy]);
+        if (!r.nc) lamps.push([cx, cy]);
+      }
+      // קנה מידה מצלעות חדרים: מידה כתובה שמתאימה לצלע של חדר (בטווח 12%) נותנת ס"מ לפיקסל מדויק, כי הצלע כבר על פני הקירות.
+      // מתקבל רק בטווח 10% מהקנה מידה שנקרא (אחרת הקריאה נשארת)
+      const rv: number[] = [];
+      for (const d of list(raw.dimensions, 8)) {
+        const cm = num((d as Record<string, unknown>)?.cm), b = boxPx(d, W, H);
+        if (cm === null || !b || cm < 30 || cm > 3000) continue;
+        const hz = b.x2 - b.x1 >= b.y2 - b.y1, len = hz ? b.x2 - b.x1 : b.y2 - b.y1, mx = (b.x1 + b.x2) / 2, my = (b.y1 + b.y2) / 2;
+        let side = 0, bestErr = 0.12;
+        for (const r of rooms) {
+          if (r.bal || r.svc) continue;
+          for (const q of r.r) {
+            const pw = 0.15 * (q[2] - q[0]), ph = 0.15 * (q[3] - q[1]);
+            if (mx < q[0] - pw || mx > q[2] + pw || my < q[1] - ph || my > q[3] + ph) continue;
+            const sd = hz ? q[2] - q[0] : q[3] - q[1], err = Math.abs(sd / len - 1);
+            if (err < bestErr) { bestErr = err; side = sd; }
+          }
+        }
+        if (side > 0) rv.push(cm / side);
+      }
+      // חריג אחד (חדר שהקריאה צירה רחב מדי) אינו פוסל: סומכים על הרוב. לפחות שלוש מידות בטווח 4% מהחציון, והן לפחות חצי מהמידות
+      const mid = rv.length ? median(rv) : 0, inl = rv.filter((r) => Math.abs(r / mid - 1) <= 0.04);
+      const fromRooms = inl.length >= 3 && inl.length * 2 >= rv.length && Math.abs(median(inl) / s0 - 1) <= 0.1;
+      if (fromRooms) { ratios.length = 0; ratios.push(...inl); }
+      vecInfo = { used: true, ...snap, scale_from_rooms: fromRooms };
+    }
+  }
   // כל מקור נבדק בטווח לפני שהוא מתקבל: שטח שנקרא שגוי (1,200 במקום 120) נופל לרוחב הדלת, לא לברירת המחדל
   const sane = (v: number) => v > 0.2 && v < 12;
   let scale = 1.5;
@@ -589,6 +644,7 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
 
   // ---- דלת הכניסה: נכנסת לקיר הקרוב, ותווית "כניסה" בצד של הדירה (משם נפתח מבט ראשון) ----
   const en = boxPx(raw.entrance, W, H);
+  let entranceDone = false;
   if (en) {
     const hz = en.x2 - en.x1 >= en.y2 - en.y1, mid = hz ? (en.y1 + en.y2) / 2 : (en.x1 + en.x2) / 2;
     const lo = hz ? en.x1 : en.y1, hi = hz ? en.x2 : en.y2;
@@ -606,8 +662,11 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
       const inRoom = (x: number, y: number) => rooms.some((r) => !r.bal && r.r.some((q) => x > q[0] && x < q[2] && y > q[1] && y < q[3]));
       const side = [1, -1].find((sg) => (hz ? inRoom(c, line + sg * off) : inRoom(line + sg * off, c)));
       if (side) labels.push(hz ? ["כניסה", c, line + side * off] : ["כניסה", line + side * off, c]);
+      entranceDone = true;
     }
   }
+  // לא ניחוש: דלת חיצונית "קרובה" עלולה להיות דלת מרפסת. אומרים לבעלים להוסיף, וההליכה בסיור מתחילה ממרכז
+  if (!entranceDone) checks.push({ code: "no_entrance" });
 
   const northRaw = num(raw.north_deg);
   if (northRaw === null) checks.push({ code: "no_north" });
@@ -622,6 +681,14 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
 
   // בלי קנה מידה אמיתי אין לדעת אם מיטה נכנסת לחדר: לא מרהטים על ברירת מחדל
   const furniture = scaleSource === "default" ? [] : autoFurnish(rooms, scale, zones, walls, tol);
+  // בריכה: פריט ריהוט מסוג pool, w הצד הקצר ו-d הארוך בס"מ (סיבוב 90 כשהיא אופקית). בלי מידה אמיתית לא מציירים
+  const pb = scaleSource === "default" ? null : boxPx(raw.pool, W, H);
+  if (pb) {
+    const wcm = (pb.x2 - pb.x1) * scale, hcm = (pb.y2 - pb.y1) * scale, shortCm = Math.min(wcm, hcm), longCm = Math.max(wcm, hcm);
+    if (shortCm >= 150 && longCm <= 3000) {
+      furniture.push(["pool", Math.round((pb.x1 + pb.x2) / 2), Math.round((pb.y1 + pb.y2) / 2), wcm >= hcm ? 90 : 0, Math.round(shortCm), Math.round(longCm)]);
+    }
+  }
   // אזור סלון אינו מקבל תווית: לחדר שהוא יושב בו כבר יש אחת
   for (const z of zones) if (z.kind !== "living") labels.push([ROOM_KINDS[z.kind].name, Math.round((z.q[0] + z.q[2]) / 2), Math.round((z.q[1] + z.q[3]) / 2)]);
   return {
@@ -633,6 +700,7 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
       declared_area_sqm: declaredArea !== null && declaredArea > 0 ? declaredArea : null,
       declared_balcony_sqm: declaredBalcony !== null && declaredBalcony > 0 ? declaredBalcony : null,
       checks,
+      vector: vecInfo,
     },
   };
 }

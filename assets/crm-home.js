@@ -255,6 +255,7 @@ async function agendaMoveLateToTomorrow(btn){
     next.setFullYear(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate());
     return sb.from('agent_agenda_items').update({ due_at: next.toISOString() }).eq('id', it.id);
   }));
+  if (typeof refreshLeadsForAgenda === 'function') refreshLeadsForAgenda(late);
   const failed = results.filter(r => r.error).length;
   showToast(failed ? `${late.length - failed} הועברו למחר, ${failed} לא הועברו - כדאי לנסות שוב`
     : plural(late.length, 'פריט אחד הועבר', 'פריטים הועברו') + ' למחר');
@@ -455,7 +456,7 @@ function crmTrackHome(item){
 function homeSummaryGo(key){
   crmTrackHome(key);
   if (key === 'leads'){
-    if (typeof leadsTab !== 'undefined'){ leadsTab = 'new'; leadsSrc = 'all'; leadsShown = typeof LEADS_STEP === 'number' ? LEADS_STEP : 3; }
+    if (typeof leadsResetView === 'function') leadsResetView('new', 'all');
     gotoSection('accLeads');
     if (typeof renderLeads === 'function' && currentAgent) renderLeads(currentAgent.id);
     return;

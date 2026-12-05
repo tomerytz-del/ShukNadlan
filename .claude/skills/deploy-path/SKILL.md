@@ -128,6 +128,14 @@ git fetch origin main && python3 scripts/check_migration_versions.py --base-ref 
 ‏`property_view_counts`). בודקים כל הפניה בהקשר, או מחליפים רק בקבצים
 שה-PR עצמו הוסיף או שינה.
 
+**מספר ש-PR אחר "השאיר פנוי" אינו שמור.** ב-3.12.2026 ‏PR מקביל דילג על
+‏`20271226090000` כי היה תפוס ב-PR פתוח (‎#1501) ולקח את `20271227090000`. ברגע
+שהוא מוזג, המספר ה"שמור" נעשה נמוך מהאחרון ב-`main` והבדיקה נכשלה על ה-PR
+שהחזיק בו. לכן אחרי כל `git merge origin/main` מריצים את הבדיקה שוב, וכשממספרים
+מחדש בוחרים מספר שגדול **גם** מהמיגרציות של ה-PR-ים הפתוחים האחרים
+(‏`gh api "repos/{owner}/{repo}/pulls/<n>/files" --jq '.[].filename'`), אחרת ממספרים
+פעמיים.
+
 ### רשימה סגורה ופונקציה שמוחלפת
 
 אילוץ `check (x in (...))` ופונקציה ב-`create or replace` נכתבים כולם מחדש
@@ -138,6 +146,17 @@ git fetch origin main && python3 scripts/check_migration_versions.py --base-ref 
 ### הגנת הענף
 
 הכללים שלמעלה נאכפים רק אם `main` דורש אותם. ב-GitHub → Settings → Branches:
-הבדיקות `גרסאות מיגרציה` ו-`הרשאות פונקציות` נדרשות, ו-*Require branches to
-be up to date before merging* מסומן. זו הגדרה ידנית של בעל/ת הריפו - אם היא
+הבדיקות `מיתרים במיגרציות`, `גרסאות מיגרציה` ו-`הרשאות פונקציות` נדרשות (נכון ל-30.11.2026;
+`gh api repos/{owner}/{repo}/branches/main/protection/required_status_checks`), ו-*Require branches to
+be up to date before merging* (`strict`) מסומן. זו הגדרה ידנית של בעל/ת הריפו - אם היא
 חסרה, לומר את זה ולא להניח שהיא קיימת.
+
+**כש-`main` זז בזמן ה-CI.** `405` עם *"3 of 3 required status checks are expected"* אינו בדיקה
+שחסרה או נכשלה: ה-PR `behind` (בגלל `strict`), והבדיקות של ה-head החדש עוד לא רצו. ביום עמוס
+`main` מקבל מיזוג כל כמה דקות, והחבילה המלאה (‏~30 בדיקות) לא מספיקה להסתיים לפניו. מה שעובד
+(30.11.2026, ‏PR ‎#1466 - שלושה סבבים):
+1. ‏`git merge origin/main` לענף ודחיפה (לא rebase, לא force).
+2. לחכות **רק** לשלוש הנדרשות על ה-SHA החדש, ולמזג מיד: ‏`gh api -X PUT .../pulls/{n}/merge -f sha=<head>`
+   (ה-`sha` מבטיח שממוזג מה שנבדק; GraphQL חסום, ו-`gh pr merge` לא עובד כאן).
+3. אחרי המיזוג לוודא שהחבילה **המלאה** על אותו SHA הסתיימה ירוקה, ולומר אם לא. מיזוג על הנדרשות
+   בלבד סביר רק כשהשינוי מאז הסבב הירוק הקודם הוא `main` עצמו.

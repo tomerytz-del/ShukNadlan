@@ -17,6 +17,7 @@ const LTV_THRESHOLDS = { single:0.75, investment:0.5 }; // מודול 2 §5.5; �
    להוסיף עוד בקשת רשת לדף שכבר טוען Supabase, Leaflet ופונטים.            */
 const S = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const ICON = {
+  expand:  S('<path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/>'),
   ruler:   S('<path d="M21.3 8.7 8.7 21.3a1 1 0 0 1-1.4 0l-4.6-4.6a1 1 0 0 1 0-1.4L15.3 2.7a1 1 0 0 1 1.4 0l4.6 4.6a1 1 0 0 1 0 1.4Z"/><path d="m7.5 10.5 2 2M10.5 7.5l2 2M13.5 4.5l2 2M4.5 13.5l2 2"/>'),
   bed:     S('<path d="M2 20v-8h20v8M2 12V6M22 12v-2a2 2 0 0 0-2-2h-6v4M2 20h20"/><circle cx="7" cy="10" r="2"/>'),
   stairs:  S('<path d="M3 20h4v-4h4v-4h4V8h4V4"/><path d="M3 20V4"/>'),
@@ -45,6 +46,8 @@ const ICON = {
   arrowUp: S('<path d="M12 20V4M6 10l6-6 6 6"/>'),
   utensils:S('<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10"/><path d="M17 3c-1.5 1.5-2 3-2 5s.7 3 2 3v10"/>'),
   star:    S('<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/>'),
+  // תוכנית דירה שנפתחת לסיור תלת-ממדי (הדגם של הנכס). ‎cube‎ נשאר לסיור החיצוני, ו-‎pano‎ ל-360
+  plan3d:  S('<path d="M3 6.5 12 3l9 3.5v11L12 21l-9-3.5Z"/><path d="M12 3v18M3 6.5l9 4 9-4M8 12.5v4M16 12.5v4"/>'),
   cube:    S('<path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="M3 8l9 5 9-5M12 13v8"/><path d="M7.5 5.5 16.5 10.7"/>'),
   play:    S('<circle cx="12" cy="12" r="9.5"/><path d="M10 8.5v7l6-3.5Z"/>'),
   // כדור ולא קובייה: ‎cube‎ שייך לסיור החיצוני, וזה סיור שמסתובבים בתוכו
@@ -296,7 +299,9 @@ async function loadProperty(){
     // התוכניות החלות והודעות 77-78 נוגעות לקונה דירה בדיוק כמו לקונה מגרש,
     // docs/land-planning.md), והסקציה נעלמת מעצמה כשאין מה להציג.
     loadPlanningInfo(data);
-    if (!isLandProperty(data)) loadVisualizations(data);
+    // סיור תלת-ממדי של הנכס (docs/plan-3d-tour.md): נכס שיש לו סיור מפורסם מקבל אותו במקום ההדמיות,
+    // גם בתיבה וגם בשלט שעל התמונה. loadVisualizations ממתינה לתשובה, אחרי הקריאה שלה עצמה, ולכן אין עיכוב.
+    if (!isLandProperty(data)) loadVisualizations(data, loadTour3d(data));
     // הסיור 360° נטען ברקע גם הוא, ורק לנכס שהדגל שלו דולק — כך שרוב
     // הנכסים אינם משלמים אפילו על השאילתה
     if (data.has_virtual_tour) loadVirtualTour(data);
@@ -542,7 +547,7 @@ function renderGallery(p){
           ? ListingMedia.imgTag(raw, p, {
               index: index, total: galleryImages.length, className: '',
               widths: ListingMedia.CARD_WIDTHS, srcWidth: 800,
-              sizes: '(min-width:640px) 240px, 45vw', width: 800, height: 500, lazy: true,
+              sizes: '(min-width:1024px) 340px, (min-width:640px) 36vw, 46vw', width: 800, height: 500, lazy: true,
             })
           : `<img src="${escapeAttr(cardImgUrl(raw, 800))}" alt="${escapeAttr(imgAlt)}" loading="lazy" width="800" height="500" data-full="${escapeAttr(raw)}" onerror="this.onerror=null;this.src=this.getAttribute('data-full')">`);
       open.addEventListener('click', ()=> lbOpen(opensAt));
@@ -603,7 +608,9 @@ function renderGallery(p){
     bindThumbClicks(grid, thumbStart, thumbEnd);
   } else {
     const main = elWithClass(grid, 'bento-main');
-    if (main) main.addEventListener('click', ()=> lbOpen(0));
+    // בנכס עם תמונה אחת התא הראשי כולו פותח את הלייטבוקס, וכפתורי הפעולה (הדמיות, סיור, 360) יושבים בתוכו:
+    // לחיצה עליהם אינה לחיצה על התמונה. בלי זה כל שלט פתח גם את התמונה מעל מה שהוא אמור להראות
+    if (main) main.addEventListener('click', e=>{ if (!e.target.closest('#heroActions')) lbOpen(0); });
     bindThumbClicks(grid, thumbStart, thumbEnd);
   }
 
@@ -642,7 +649,7 @@ function renderGallery(p){
 function setupHeroSound(){
   const btn = document.getElementById('heroSoundBtn');
   if (!btn) return;
-  if (!heroVideoEl){ btn.hidden = true; return; }
+  if (!heroVideoEl){ btn.hidden = true; const fs0 = document.getElementById('heroFullscreenBtn'); if (fs0) fs0.hidden = true; return; }
   const video = heroVideoEl;
   const pending = video.dataset.pendingSrc || '';
   let started = false;
@@ -687,7 +694,10 @@ function setupHeroSound(){
   };
   // לחיצה ראשונה (כפתור, תמונה או סרטון): ניגון מושתק. אחר כך מתג הקול.
   // הכפתור נשאר כי הקשה על ‎<video>‎ אינה נגישה למקלדת ולקורא מסך.
-  const onSurface = ()=>{ if (!started) begin(); else toggle(); };
+  const onSurface = ()=>{
+    if (document.fullscreenElement === video || document.webkitFullscreenElement === video) return;
+    if (!started) begin(); else toggle();
+  };
   btn.addEventListener('click', onSurface);
   video.addEventListener('click', onSurface);
   const shot = video.parentElement && video.parentElement.querySelector('img[data-lcp]');
@@ -695,6 +705,43 @@ function setupHeroSound(){
   video.addEventListener('volumechange', paint);
   paint();
   btn.hidden = false;
+
+  /* מסך מלא: לחיצה מתחילה את הסרטון עם קול ופותחת אותו במסך מלא, עם פקדי
+     הנגן של הדפדפן. אייפון מצלם בנגן שלו (webkitEnterFullscreen). */
+  const fsBtn = document.getElementById('heroFullscreenBtn');
+  if (fsBtn){
+    const reqFs = video.requestFullscreen || video.webkitRequestFullscreen;
+    if (reqFs || video.webkitEnterFullscreen){
+      fsBtn.innerHTML = ICON.expand;
+      // בלי controls דפדפן במסך מלא לא מציג פקדים. מדליקים אותם רק בזמן המסך המלא.
+      const isFs = ()=> document.fullscreenElement === video || document.webkitFullscreenElement === video;
+      const onFsChange = ()=>{ video.controls = isFs(); };
+      document.addEventListener('fullscreenchange', onFsChange);
+      document.addEventListener('webkitfullscreenchange', onFsChange);
+      const enter = ()=>{
+        video.controls = true;
+        if (reqFs){
+          const r = reqFs.call(video);
+          if (r && r.catch) r.catch(()=>{ video.controls = false; });
+        } else {
+          // iOS: רק אחרי שיש מטא-דאטה, אחרת הקריאה נזרקת
+          try { video.webkitEnterFullscreen(); } catch (e) { video.controls = false; }
+        }
+      };
+      fsBtn.addEventListener('click', ()=>{
+        ensureSrc();
+        started = true;
+        video.muted = false;
+        if (panelVideoEl) panelVideoEl.pause();
+        video.play().catch(()=>{ video.muted = true; video.play().catch(()=>{}); });
+        paint();
+        if (!reqFs && video.readyState < 1) video.addEventListener('loadedmetadata', enter, { once: true });
+        else enter();
+      });
+      video.addEventListener('webkitendfullscreen', ()=>{ video.controls = false; });
+      fsBtn.hidden = false;
+    }
+  }
 
   const arm = ()=> ensureSrc();
   const schedule = ()=>{
@@ -1061,7 +1108,7 @@ function vjKeepTail(text, after, n = 1){
 
 function renderVizJumpButton(){
   const btn = document.getElementById('vizJumpBtn');
-  if (!btn || btn.hidden) return;
+  if (!btn || btn.hidden || btn.dataset.kind === 'tour3d') return;
   const { title, sub } = vizJumpCopy();
   const pair = vizJumpPair();
   const key = pair ? pair.source_image_url + '|' + pair.result_url : '';
@@ -1122,7 +1169,7 @@ function watchHeroPriceWidth(){
 
 function revealVizJumpButton(){
   const btn = document.getElementById('vizJumpBtn');
-  if (!btn || !btn.hidden) return;
+  if (!btn || !btn.hidden || btn.dataset.kind === 'tour3d') return;
   btn.addEventListener('click', ()=>{
     // ישר לווילון עצמו, לא לראש הסקציה
     const target = document.getElementById('aiShowcase') || document.getElementById('vizSection');
@@ -1144,8 +1191,81 @@ function revealVizJumpButton(){
 const lb = document.getElementById('lightbox');
 let lbIndex = 0;
 
+/* הגדלה והקטנה של התמונה בלייטבוקס: כפתורים, גלגלת, צביטה, גרירה והקשה כפולה.
+   תוכניות דירה ותמונות עם פרטים קטנים לא קריאות בלי זה. */
+const lbZ = { s:1, x:0, y:0, MAX:5 };
+const lbPtrs = new Map();
+let lbPinch = 0;
+function lbZoomApply(){
+  const img = document.getElementById('lbImage');
+  const stage = img.parentElement;
+  const maxX = stage.clientWidth * (lbZ.s - 1) / 2;
+  const maxY = stage.clientHeight * (lbZ.s - 1) / 2;
+  lbZ.x = Math.max(-maxX, Math.min(maxX, lbZ.x));
+  lbZ.y = Math.max(-maxY, Math.min(maxY, lbZ.y));
+  img.style.transform = lbZ.s === 1 ? '' : `translate(${lbZ.x}px,${lbZ.y}px) scale(${lbZ.s})`;
+  img.classList.toggle('zoomed', lbZ.s > 1);
+  document.getElementById('lbZoomReset').textContent = Math.round(lbZ.s * 100) + '%';
+  if (lbZ.s > 1.4){
+    // מעל הרזולוציה של הלייטבוקס עוברים לקובץ המקורי, כדי שהפרטים יישארו חדים
+    const raw = img.getAttribute('data-full');
+    if (raw && img.src !== raw && img.getAttribute('data-hi') !== '1'){ img.setAttribute('data-hi','1'); img.src = raw; }
+  }
+}
+function lbZoomTo(s, cx, cy){
+  const img = document.getElementById('lbImage');
+  const r = img.parentElement.getBoundingClientRect();
+  const ns = Math.max(1, Math.min(lbZ.MAX, s));
+  // שומרים את הנקודה שמתחת לאצבע/סמן במקומה
+  const px = (cx == null ? r.left + r.width/2 : cx) - (r.left + r.width/2);
+  const py = (cy == null ? r.top + r.height/2 : cy) - (r.top + r.height/2);
+  const k = ns / lbZ.s;
+  lbZ.x = px - (px - lbZ.x) * k;
+  lbZ.y = py - (py - lbZ.y) * k;
+  lbZ.s = ns;
+  if (ns === 1){ lbZ.x = 0; lbZ.y = 0; }
+  lbZoomApply();
+}
+function lbZoomReset(){ lbZ.s = 1; lbZ.x = 0; lbZ.y = 0; lbZoomApply(); }
+(function(){
+  const img = document.getElementById('lbImage');
+  document.getElementById('lbZoomIn').addEventListener('click', ()=> lbZoomTo(lbZ.s * 1.5));
+  document.getElementById('lbZoomOut').addEventListener('click', ()=> lbZoomTo(lbZ.s / 1.5));
+  document.getElementById('lbZoomReset').addEventListener('click', lbZoomReset);
+  img.addEventListener('wheel', (e)=>{ e.preventDefault(); lbZoomTo(lbZ.s * (e.deltaY < 0 ? 1.2 : 1/1.2), e.clientX, e.clientY); }, { passive:false });
+  img.addEventListener('dblclick', (e)=>{ if (lbZ.s > 1) lbZoomReset(); else lbZoomTo(2.5, e.clientX, e.clientY); });
+  img.addEventListener('pointerdown', (e)=>{
+    img.setPointerCapture(e.pointerId);
+    lbPtrs.set(e.pointerId, { x:e.clientX, y:e.clientY });
+    if (lbPtrs.size === 2){ const [a,b] = [...lbPtrs.values()]; lbPinch = Math.hypot(a.x-b.x, a.y-b.y); }
+    if (lbZ.s > 1) img.classList.add('panning');
+  });
+  img.addEventListener('pointermove', (e)=>{
+    const p = lbPtrs.get(e.pointerId);
+    if (!p) return;
+    if (lbPtrs.size === 2){
+      p.x = e.clientX; p.y = e.clientY;
+      const [a,b] = [...lbPtrs.values()];
+      const d = Math.hypot(a.x-b.x, a.y-b.y);
+      if (lbPinch) lbZoomTo(lbZ.s * d / lbPinch, (a.x+b.x)/2, (a.y+b.y)/2);
+      lbPinch = d;
+      return;
+    }
+    if (lbZ.s > 1){
+      lbZ.x += e.clientX - p.x; lbZ.y += e.clientY - p.y;
+      lbZoomApply();
+    }
+    p.x = e.clientX; p.y = e.clientY;
+  });
+  const up = (e)=>{ lbPtrs.delete(e.pointerId); lbPinch = 0; if (!lbPtrs.size) img.classList.remove('panning'); };
+  img.addEventListener('pointerup', up);
+  img.addEventListener('pointercancel', up);
+})();
+
 function lbRender(){
   const img = document.getElementById('lbImage');
+  lbZoomReset();
+  img.removeAttribute('data-hi');
   const raw = galleryImages[lbIndex] || '';
   let src = raw;
   if (raw && typeof ListingMedia !== 'undefined'){
@@ -1204,6 +1324,9 @@ lb.addEventListener('click', (e)=>{ if (e.target === lb || e.target.classList.co
 document.addEventListener('keydown', (e)=>{
   if (!lb.classList.contains('open')) return;
   if (e.key === 'Escape') lbClose();
+  if (e.key === '+' || e.key === '=') lbZoomTo(lbZ.s * 1.5);
+  if (e.key === '-') lbZoomTo(lbZ.s / 1.5);
+  if (e.key === '0') lbZoomReset();
   // ב-RTL החץ הימני הוא "הקודם" מבחינת סדר הקריאה
   if (e.key === 'ArrowRight') lbStep(-1);
   if (e.key === 'ArrowLeft') lbStep(1);
@@ -1563,6 +1686,7 @@ function renderPlanningInfo(row, isLandRow){
    ומוצגת גם למבקרים הבאים (‏property_visualizations_recent). במסחרי כל עסק
    שהודמה מקבל שבב משלו; ראו bizKey. */
 const VIZ_FUNCTION_URL = SUPABASE_URL + '/functions/v1/property-visualize';
+let vizLeadTracked = false;   // generate_lead של הדמיה כבר נדחף בדף הזה
 
 const VIZ_STYLES = [
   { key:'modern_clean',        label:'מודרני נקי',   tag:'לבן, אפור בהיר ואלון' },
@@ -1649,7 +1773,7 @@ function vizBusinessChips(){
   return out;
 }
 
-async function loadVisualizations(p){
+async function loadVisualizations(p, tourP){
   if (!window.supabase) return;
   /* נכס בלי תמונות אין ממה לדמות: המנוע הוא img2img, והפונקציה מחזירה
      ‏no_images לכל בקשה. תיבה שמציעה "יצירת הדמיה" כאן היא כפתור שתמיד
@@ -1665,6 +1789,8 @@ async function loadVisualizations(p){
     const enabled = window.canVisualize ? await window.canVisualize(p, sb)
       : (await sb.rpc('property_visualizations_enabled', { p_property_id: p.id })).data;
     if (!enabled) return;
+    // יש סיור תלת-ממדי: הוא תופס את מקום התיבה והשלט, ואין מה להציג מההדמיות
+    if (tourP && await tourP) return;
 
     vizState.propertyId = p.id;
     vizState.isPrivate = p.category === 'residential';
@@ -1744,6 +1870,83 @@ async function loadVisualizations(p){
   } catch(e){
     console.warn('טעינת הדמיות נכשלה:', e);
   }
+}
+
+/* ---------- סיור תלת-ממדי של הנכס ----------
+   דגם מפורסם שקשור לנכס (plan_models.property_id) מחליף את תיבת ההדמיות ואת השלט שעל התמונה הראשית.
+   נכס בלי דגם נשאר כמו שהיה. הצופה (/tour3d) לא נטען עד לחיצה: הוא ספריית 3D שלמה, ורוב הגולשים לא יכנסו.
+   השאילתה נכשלת בשקט (עמודה שעוד לא קיימת, רשת): אז הנכס מציג את ההדמיות כרגיל. */
+/* תמונת השער של הסיור: צילום של הדגם עצמו במקום איור הקופסה. הצופה שומר אותו בדלי plan-posters כשהבעלים
+   מפרסם/ת או שומר/ת (assets/tour3d.js, sendPoster), ו-updated_at בכתובת מרענן את המטמון אחרי עריכה.
+   דגם שעוד אין לו צילום נשאר עם האיור. אין תמונת ברירת מחדל: צילום של דירה אחת אינו מוצג בנכס אחר. */
+const TOUR3D_POSTER_PREFIX = SUPABASE_URL + '/storage/v1/object/public/plan-posters/';
+/* מחזירה { id, floors } או null. הקישור אל הצופה נבנה כאן פעם אחת, וה-iframe מוסיף embed */
+async function loadTour3d(p){
+  try{
+    if (!window.supabase) return null;
+    const { data, error } = await sbClient().from('plan_models')
+      .select('id,updated_at')
+      .eq('property_id', p.id).eq('published', true).eq('status', 'ready')
+      .order('floor_no', { ascending:true }).limit(10);
+    if (error || !data || !data.length) return null;
+    const tour = { href: '/tour3d?m=' + encodeURIComponent(data[0].id), floors: data.length, poster: TOUR3D_POSTER_PREFIX + encodeURIComponent(data[0].id) + '.jpg?v=' + encodeURIComponent(data[0].updated_at || '') };
+    mountTour3d(tour);
+    return tour;
+  }catch(e){ console.warn('טעינת סיור תלת-ממדי נכשלה:', e); return null; }
+}
+function startTour3d(tour){
+  const stage = document.getElementById('tour3dStage');
+  if (!stage || stage.querySelector('iframe')) return;
+  const f = document.createElement('iframe');
+  f.src = tour.href + '&embed=1';
+  f.title = 'סיור תלת-ממדי בנכס';
+  f.allow = 'fullscreen';
+  f.setAttribute('allowfullscreen', '');
+  f.referrerPolicy = 'same-origin';
+  stage.replaceChildren(f);
+}
+function mountTour3d(tour){
+  const section = document.getElementById('tour3dSection');
+  if (!section) return;
+  document.getElementById('tour3dStart').addEventListener('click', ()=> startTour3d(tour));
+  document.getElementById('tour3dFull').href = tour.href;
+  // התמונה מחליפה את האיור רק אחרי שנטענה (אין צילום: האיור נשאר), ונטענת רק כשהתיבה מתקרבת למסך
+  const start = document.getElementById('tour3dStart');
+  const loadPoster = ()=>{
+    const img = new Image();
+    img.className = 't3-img'; img.alt = ''; img.decoding = 'async';
+    img.onload = ()=>{ const house = start.querySelector('.t3-house'); if (house) house.replaceWith(img); start.classList.add('has-img'); };
+    img.src = tour.poster;
+  };
+  if ('IntersectionObserver' in window){
+    const io = new IntersectionObserver(es=>{ if (es.some(e=> e.isIntersecting)){ io.disconnect(); loadPoster(); } }, { rootMargin:'600px' });
+    io.observe(section);
+  } else loadPoster();
+  section.hidden = false;
+  // השלט שעל התמונה: אותו כפתור ואותו מיקום של שלט ההדמיה, בנוסח אחר
+  const btn = document.getElementById('vizJumpBtn');
+  if (btn){
+    btn.dataset.kind = 'tour3d';   // renderVizJumpButton ו-revealVizJumpButton לא נוגעות בו
+    btn.classList.remove('vj-one-line');
+    btn.classList.add('has-thumbs');
+    btn.setAttribute('aria-label', 'סיירו בנכס בתלת-ממד - סיור אינטראקטיבי בין החדרים');
+    btn.innerHTML = `
+      <span class="vj-text">
+        <span class="vj-title">${ICON.plan3d} ${vjKeepTail('סיירו בנכס בתלת-ממד', '')}</span>
+        <span class="vj-sub">${vjKeepTail('סיור אינטראקטיבי בין החדרים', '', 2)}</span>
+      </span>
+      <span class="vj-thumbs vj-curtain vj-tour3d-thumb" aria-hidden="true">${ICON.plan3d}</span>`;
+    btn.addEventListener('click', e=>{
+      // בנכס עם תמונה אחת התא הראשי כולו פותח את הלייטבוקס (lbOpen(0)), והשלט יושב בתוכו
+      e.stopPropagation();
+      section.scrollIntoView({ behavior:'smooth', block:'start' });
+      startTour3d(tour);
+    });
+    btn.hidden = false;
+    watchHeroPriceWidth();
+  }
+  // ‏#viz (התגית "הדמיית AI" בדף הבית) ו-#tour3d: ישר לסיור
+  if (location.hash === '#viz' || location.hash === '#tour3d') setTimeout(()=> section.scrollIntoView({ block:'start' }), 300);
 }
 
 /* ---------- רצועת ההדמיות של הנכס ----------
@@ -2038,6 +2241,8 @@ async function submitOwnerLead(ev){
     });
     const data = await res.json().catch(()=>({}));
     if (!res.ok || data.error) throw new Error(data.error || 'שגיאה');
+    /* רק אחרי שהשרת אישר. ליד שנכשל בשליחה אינו ליד. */
+    if (window.shukTrack) shukTrack('generate_lead', { form_id: 'property_owner_lead', is_duplicate: !!data.duplicate });
 
     rememberContact(name, phone, p.id || vizState.propertyId);
     document.getElementById('ownerLeadForm').hidden = true;
@@ -2285,6 +2490,13 @@ async function requestVisualization(){
       throw new Error(out.message || 'לא הצלחנו ליצור את ההדמיה כרגע. נסו שוב מאוחר יותר.');
     }
 
+    /* ליד נוצר רק כשהשרת החזיר lead_id (בקשה עם פרטים). הדמיה בלי פרטים אינה ליד. */
+    /* כל הדמיה נוספת של אותו אדם באותו נכס יוצרת שורת ליד בשרת, אבל היא אותה פנייה:
+       הראשונה נספרת, והבאות מסומנות is_duplicate כדי שלא ייספרו כהמרות נוספות. */
+    if (out.lead_id && window.shukTrack){
+      shukTrack('generate_lead', { form_id: 'visualize', is_duplicate: vizLeadTracked });
+      vizLeadTracked = true;
+    }
     if (name && phone) rememberContact(name, phone, vizState.propertyId);
     // הפרטים כבר נמסרו — הבלוק סוגר את עצמו, וההדמיה הבאה לאותו נכס
     // תיווצר בלחיצה אחת.
@@ -2421,7 +2633,7 @@ const SIMILAR_MIN_SAME_CITY = 4;   // מתחת לזה משלימים מערים 
 const TYPE_FAMILIES = {
   'בית פרטי/קוטג\'':'house', 'קוטג\'':'house', 'וילה':'house', 'דו משפחתי':'house',
   'דירה':'apartment', 'דירות':'apartment', 'דירת גן':'apartment', 'גג/פנטהאוז':'apartment',
-  'פנטהאוז':'apartment', 'דופלקס':'apartment', 'טריפלקס':'apartment',
+  'פנטהאוז':'apartment', 'מיני פנטהאוז':'apartment', 'דופלקס':'apartment', 'טריפלקס':'apartment',
   'יחידת דיור':'apartment', 'סטודיו':'apartment', 'דירת סטודיו':'apartment',
   'חנויות/שטח מסחרי':'commercial', 'משרדים':'commercial', 'מבני תעשייה':'commercial',
   'בנין':'commercial', 'בניין':'commercial', 'מחסן':'commercial', 'חנות':'commercial',
@@ -2551,6 +2763,15 @@ function floorText(p){
   return p.total_floors ? base + ' מ־' + p.total_floors : base;
 }
 
+/* השדה garden_sqm הוא "גינה / מרפסת" בטופס, והוצג תמיד כ"גינה" - גם לפנטהאוז בקומה 8.
+   פנטהאוז / גג, או קומה 4 ומעלה - מרפסת; כל השאר - גינה. הסף כמו properties.has_own_garden
+   (20271211120000: שטח צמוד עד קומה 3 הוא גינה, ו"דירה עם גינה" בחיפוש מוצא אותו). העתק זהה ב-og-tags.ts (specPillsHtml),
+   ב-showcase.js, ב-marketing-copy.ts וב-reel_worker/tools/queue.py. */
+function outdoorLabel(p){
+  const t = String(p.property_type || '');
+  if (/פנטהאוז|גג/.test(t)) return 'מרפסת';
+  return Number(p.floor) >= 4 ? 'מרפסת' : 'גינה';
+}
 function renderSpecPills(p){
   const isRent = p.deal_type === 'rent';
   const moveIn = p.move_in_date
@@ -2565,7 +2786,7 @@ function renderSpecPills(p){
     p.price_per_sqm  ? { icon:'shekel', v:Number(p.price_per_sqm).toLocaleString('he-IL') + ' ₪',
                          k:isRent ? 'למ״ר לחודש' : 'מחיר למ״ר', accent:true } : null,
     p.built_size_sqm ? { icon:'area',   v:Number(p.built_size_sqm).toLocaleString('he-IL') + ' מ״ר', k:'שטח בנוי' } : null,
-    p.garden_sqm     ? { icon:'balcony',v:Number(p.garden_sqm).toLocaleString('he-IL') + ' מ״ר', k:'גינה' } : null,
+    p.garden_sqm     ? { icon:'balcony',v:Number(p.garden_sqm).toLocaleString('he-IL') + ' מ״ר', k:outdoorLabel(p) } : null,
     (window.ShukAirLiving && ShukAirLiving.customerLivingLine(p.living_room_sqm))
       ? { icon:'balcony', v:ShukAirLiving.customerLivingLine(p.living_room_sqm), k:'' } : null,
     (window.ShukAirLiving && ShukAirLiving.customerAirLine(p.air_directions))
@@ -3662,17 +3883,25 @@ function updateCashNeeded(price, equity){
   if (!window.PurchaseCosts || !(price > 0) || notHome || priceUnitOf(currentProperty) === 'sqm'){ box.hidden = true; return; }
   box.hidden = false;
   // נכס ביריד הבתים הפתוחים נמכר בלי עמלת תיווך (assets/open-house.js)
-  const noFee = !!(window.OpenHouse && OpenHouse.live(currentProperty));
+  // וכך גם "חדש מקבלן - ללא עמלת תיווך" (properties.no_broker_fee, נבחר בטופס הנכס): שיווק ישיר מהקבלן
+  // נמכר בלי דמי תיווך לקונה, והשורה יורדת לגמרי. "חדש מקבלן" רגיל נשאר עם דמי תיווך: יועץ/ת שאינו/ה
+  // המשווק/ת של הקבלן גובה אותם (תומר, 2.12.2026). בלי העמודה (האתר עלה לפני המיגרציה) השורה מוצגת
+  // הדגל תקף רק יחד עם "חדש מקבלן": כותב אחר (גבריאלה, ייבוא) יכול לשנות את המצב ולהשאיר אותו דלוק
+  const fromBuilder = currentProperty.no_broker_fee === true && currentProperty.condition === 'new_from_contractor';
+  const inFair = !!(window.OpenHouse && OpenHouse.live(currentProperty));
+  const noFee = fromBuilder || inFair;
   const c = PurchaseCosts.breakdown({ price, equity, buyer: cashBuyer, noBrokerFee: noFee });
   document.getElementById('calcCashTotal').textContent = nis(c.total);
   document.getElementById('cashEquity').textContent = nis(c.equity) + ' ₪';
   document.getElementById('cashTax').textContent = c.tax ? nis(c.tax) + ' ₪' : '0 ₪ (פטור במדרגה הראשונה)';
   document.getElementById('cashLawyer').textContent = nis(c.lawyer) + ' ₪';
+  // ביריד הבתים הפתוחים השורה נשארת עם 0 ₪, כמו בשאר נכסי היריד
+  document.getElementById('cashBrokerRow').hidden = fromBuilder && !inFair;
   document.getElementById('cashBroker').textContent = noFee ? '0 ₪ (ללא עמלת תיווך)' : nis(c.broker) + ' ₪';
   document.getElementById('cashBankRow').hidden = !c.bank;
   document.getElementById('cashBank').textContent = nis(c.bank) + ' ₪';
   document.getElementById('calcCashFine').textContent =
-    `מס רכישה לפי מדרגות ${PurchaseCosts.TAX_AS_OF} ל${cashBuyer === 'single' ? 'דירה יחידה' : 'דירה נוספת'}; עו״ד ותיווך לפי שיעורים מקובלים, ובפועל לפי ההסכם. הערכה בלבד, לא ייעוץ מס.`;
+    `מס רכישה לפי מדרגות ${PurchaseCosts.TAX_AS_OF} ל${cashBuyer === 'single' ? 'דירה יחידה' : 'דירה נוספת'}; ${fromBuilder && !inFair ? 'שכר טרחת עו״ד לפי שיעור מקובל, ובפועל לפי ההסכם. הנכס נמכר ישירות מהקבלן, ללא דמי תיווך.' : 'עו״ד ותיווך לפי שיעורים מקובלים, ובפועל לפי ההסכם.'} הערכה בלבד, לא ייעוץ מס.`;
 }
 document.querySelectorAll('.calc-buyer button[data-buyer]').forEach(b => {
   b.addEventListener('click', ()=>{
@@ -3807,6 +4036,8 @@ mleadForm.addEventListener('submit', async (e)=>{
     });
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || 'שגיאה');
+    /* רק אחרי שהשרת אישר. ליד שנכשל בשליחה אינו ליד. */
+    if (window.shukTrack) shukTrack('generate_lead', { form_id: 'mortgage', is_duplicate: !!data.duplicate });
     mleadForm.hidden = true;
     mleadDone.hidden = false;
   } catch(err){
@@ -4026,6 +4257,7 @@ document.getElementById('inquiryForm').addEventListener('submit', async (e)=>{
       item_name: currentProperty.title || '',
       value: Number(currentProperty.price) || 0,
       currency: 'ILS',
+      is_duplicate: !!data.duplicate,
     });
     /* אותם פרטים לא נשאלים שוב באותו נכס — גם לא בטופס ההדמיה */
     rememberContact(

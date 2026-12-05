@@ -259,6 +259,7 @@ export function ctaLabel(url: string): string {
   if (url.includes("tab=demand")) return "📣 לביקוש הפתוח";
   if (url.includes("accLeads") && !/[?&]lead=/.test(url)) return "👈 ללידים";
   if (url.includes("goto=bell")) return "🔔 כל ההתראות";
+  if (url.includes("accTeam&") || url.endsWith("accTeam")) return "👥 לצוות המשרד";
   if (url.includes("accNotifPrefs")) return "⚙️ להתראות";
   if (url.includes("goto=license")) return "📄 לרישיון";
   if (url.includes("accLeads")) return "👈 פתיחת הליד";

@@ -5,6 +5,7 @@
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +14,8 @@ FOLLOW = ROOT / "supabase/migrations/20271030221500_scraped_match_cap_lock.sql"
 PHONE_HASH = ROOT / "supabase/migrations/20271031250000_scraped_leads_phone_hash.sql"
 MADLAN = ROOT / "supabase/migrations/20271111150000_scraped_lead_madlan.sql"
 BOARD_ROUTING = ROOT / "supabase/migrations/20271115210000_board_lead_routing_log.sql"
+BOARD_RR = ROOT / "supabase/migrations/20271227090000_board_lead_round_robin.sql"
+BOARD_GATE = ROOT / "supabase/migrations/20271229090000_board_rr_noresp_gate.sql"
 REF_SQL = ROOT / "supabase/migrations/20270812090000_scraped_leads.sql"
 
 SETUP = r"""
@@ -1183,6 +1186,516 @@ def main():
         fail("הרצת המילוי שוב כתבה התראה")
     if psql(db, sql_text="select count(*) from public.notifications where type = 'lead_unrouted'") != before_unrouted:
         fail("המילוי השני עורר התראה")
+
+    # סיבוב לידי לוח. הדגל כבוי חייב לבחור כמו היום, גם כשההיסטוריה
+    # הייתה שולחת לסוכן/ת השני/ה.
+    psql(db, BOARD_RR)
+    psql(db, BOARD_RR)
+    psql(db, sql_text=f"""
+      alter table public.scraped_leads add column if not exists size_sqm numeric;
+      alter table public.scraped_leads add column if not exists floor int;
+      alter table public.scraped_leads add column if not exists area_text text;
+      alter table public.scraped_leads add column if not exists broker_block boolean not null default false;
+      alter table public.scraped_leads add column if not exists is_duplicate boolean not null default false;
+      alter table public.scraped_leads add column if not exists duplicate_of uuid;
+      alter table public.scraped_leads add column if not exists duplicate_match jsonb;
+      alter table public.leads add column if not exists first_response_at timestamptz;
+      create table if not exists public.lead_work (
+        lead_id uuid not null,
+        agent_id uuid not null,
+        stage text not null default 'new',
+        note text,
+        updated_at timestamptz not null default now(),
+        primary key (lead_id, agent_id)
+      );
+      create table if not exists public.agent_calls (
+        id uuid primary key default gen_random_uuid(),
+        agent_id uuid not null,
+        lead_id uuid,
+        status text not null default 'answered',
+        created_at timestamptz not null default now()
+      );
+      create or replace function public.scraped_lead_broker_block(p text)
+      returns boolean language sql immutable as $$ select false $$;
+      create or replace function public.listing_area_text(p text)
+      returns text language sql immutable as $$ select nullif(btrim(p), '') $$;
+      create or replace function public.board_cross_source_match(
+        p_source text, p_city text, p_city_id uuid, p_deal text,
+        p_rooms numeric, p_price numeric, p_exclude_lead uuid, p_exclude_inventory uuid
+      ) returns jsonb language sql stable as $$ select null::jsonb $$;
+      insert into public.app_config (key, value, description) values
+        ('yad2_notify_daily_cap', '500', ''),
+        ('madlan_notify_daily_cap', '500', '')
+      on conflict (key) do update set value = excluded.value;
+      update public.pricing_config set value = 1 where key = 'scraped_lead_matching_enabled';
+      update public.agent_clients
+         set cities = array['עפולה'], deal_type = 'sale', status = 'active',
+             client_kind = 'seeker', min_rooms = 3, max_rooms = 4, max_price = 1500000
+       where id in ('{c1}', '{c2}');
+      update public.leads set source = 'parked_board'
+       where source in ('yad2', 'madlan');
+    """)
+    flags = psql(db, sql_text="""
+      select string_agg(key || '=' || value::text, ',' order by key)
+        from public.pricing_config where key like 'board_rr%'
+    """)
+    if flags != "board_rr_agent_daily_cap=1,board_rr_enabled=0,board_rr_noresp_gate=0,board_rr_score_band=0":
+        fail(f"הדגלים לא נולדו כבויים: {flags}")
+    psql(db, sql_text="update public.pricing_config set value = 7 where key = 'board_rr_enabled'")
+    psql(db, BOARD_RR)
+    if psql(db, sql_text="select value::text from public.pricing_config where key = 'board_rr_enabled'") != "7":
+        fail("הרצה שנייה דרסה את הדגל")
+    psql(db, sql_text="update public.pricing_config set value = 0 where key = 'board_rr_enabled'")
+    psql(db, BOARD_GATE)
+    psql(db, BOARD_GATE)
+    if psql(db, sql_text="select value::text from public.pricing_config where key = 'board_rr_enabled'") != "0":
+        fail("שער המענה הדליק את הסיבוב")
+    if psql(db, sql_text="select value::text from public.pricing_config where key = 'board_rr_noresp_gate'") != "5":
+        fail("השער לא נקבע ל-5 לידים")
+    psql(db, sql_text="update public.pricing_config set value = 9 where key = 'board_rr_noresp_gate'")
+    psql(db, BOARD_GATE)
+    if psql(db, sql_text="select value::text from public.pricing_config where key = 'board_rr_noresp_gate'") != "5":
+        fail("הרצה שנייה לא החזירה את השער ל-5")
+    if psql(db, sql_text="select value::text from public.pricing_config where key = 'board_rr_enabled'") != "0":
+        fail("הרצה שנייה של השער הדליקה את הסיבוב")
+    idx = psql(db, sql_text="""
+      select count(*)::text from pg_indexes
+       where schemaname = 'public' and tablename = 'leads'
+         and indexdef like '%(agent_id, created_at)%'
+    """)
+    if idx != "1":
+        fail(f"אין אינדקס leads(agent_id, created_at): {idx}")
+    priv = psql(db, sql_text="""
+      select has_function_privilege('anon', 'public.scraped_lead_pick_agent(uuid,uuid,text,text)', 'execute')::text
+             || '|' ||
+             has_function_privilege('authenticated', 'public.scraped_lead_pick_agent(uuid,uuid,text,text)', 'execute')::text
+             || '|' ||
+             has_function_privilege('service_role', 'public.scraped_lead_pick_agent(uuid,uuid,text,text)', 'execute')::text
+    """)
+    if priv != "false|false|true":
+        fail(f"הרשאות scraped_lead_pick_agent: {priv}")
+
+    rr_n = {"n": 0}
+
+    def board_add(source="yad2"):
+        rr_n["n"] += 1
+        n = rr_n["n"]
+        phone = f"059{n:07d}"
+        if source == "yad2":
+            ref = f"https://www.yad2.co.il/item/rr{n}"
+        else:
+            ref = f"https://www.madlan.co.il/listings/rr{n}"
+        return psql(db, sql_text=f"""
+          select (r->>'status') || '|' || coalesce(r->>'agent_id', '')
+            from public.scraped_lead_add(jsonb_build_object(
+              'lead_type', 'owner_inbound',
+              'source', '{source}',
+              'external_ref', '{ref}',
+              'first_seen_at', now(),
+              'date_known', true,
+              'city', 'עפולה',
+              'deal_type', 'sale',
+              'property_type', 'דירה',
+              'rooms', 4,
+              'budget', 1400000,
+              'summary', 'דירת 4 חדרים',
+              'raw_phone', '{phone}'
+            )) r
+        """)
+
+    def plant(agent, age, responded=False):
+        stamp = f"now() - interval '{age}'"
+        resp = "now()" if responded else "null"
+        psql(db, sql_text=f"""
+          insert into public.leads (
+            lead_type, agent_id, agency_id, status, quota_source, source, city,
+            created_at, first_response_at
+          ) values (
+            'owner_inbound', '{agent}', '{agency}', 'unlocked', 'yad2_free', 'yad2', 'עפולה',
+            {stamp}, {resp}
+          );
+        """)
+
+    def clear_board():
+        psql(db, sql_text="""
+          update public.leads set source = 'parked_board'
+           where source in ('yad2', 'madlan');
+        """)
+
+    # a1 קיבל/ה עכשיו, a2 לפני שלושה ימים. סיבוב היה הולך ל-a2.
+    # הדגל כבוי: uuid נמוך, a1.
+    plant(a1, "0 minutes")
+    plant(a2, "3 days")
+    off = board_add()
+    if off != f"consented|{a1}":
+        fail(f"דגל כבוי לא שמר את שובר השוויון: {off}")
+    same = psql(db, sql_text=f"""
+      with s as (
+        select id from public.scraped_leads
+         where external_ref = 'yad2.co.il/item/rr1'
+      )
+      select (
+        (select agent_id::text from public.scraped_lead_pick_agent(
+           (select id from s), '{city}', 'sale', 'דירה'))
+        =
+        (select h.agent_id::text
+           from public.scraped_lead_matches((select id from s)) h
+           join public.agency_members m on m.id = h.agent_id
+          where m.active
+            and public.agent_works_city(m.id, '{city}')
+            and public.agent_handles_type(m.id, 'דירה', 'sale')
+          order by h.score desc, m.id
+          limit 1)
+      )::text
+    """)
+    if same != "true":
+        fail("דגל כבוי סוטה מ-ORDER BY score DESC, agent_id")
+
+    psql(db, sql_text="""
+      update public.pricing_config set value = 1 where key = 'board_rr_enabled';
+      update public.pricing_config set value = 5 where key = 'board_rr_agent_daily_cap';
+      update public.pricing_config set value = 0 where key = 'board_rr_score_band';
+      update public.pricing_config set value = 0 where key = 'board_rr_noresp_gate';
+    """)
+    # a2 ישן יותר. הסיבוב הולך אליו/ה, לא אל uuid הנמוך.
+    rotated = board_add()
+    if rotated != f"consented|{a2}":
+        fail(f"שוויון לא הסתובב אל השיוך הישן: {rotated}")
+    # עכשיו a2 הוא/היא החדש/ה. הבא/ה חוזר/ת ל-a1.
+    back = board_add()
+    if back != f"consented|{a1}":
+        fail(f"הסיבוב לא חזר למי שהשיוך שלו/ה ישן יותר: {back}")
+
+    psql(db, sql_text="update public.pricing_config set value = 1 where key = 'board_rr_agent_daily_cap'")
+    capped = board_add()
+    if capped != "pending_consent|":
+        fail(f"תקרה יומית לא החזירה לביקוש הפתוח: {capped}")
+    if psql(db, sql_text="""
+      select (status = 'pending_consent' and lead_id is null)::text
+        from public.scraped_leads
+       where external_ref = 'yad2.co.il/item/rr4'
+    """) != "true":
+        fail("מודעה מעל התקרה לא נשארה ביקוש פתוח")
+
+    # רצועה 0: a3 בציון נמוך נכנס/ת רק אחרי שרצועת ה-70 התרוקנה.
+    psql(db, sql_text=f"""
+      insert into public.agent_clients
+        (id, agent_id, client_kind, status, deal_type, cities, full_name)
+      values (
+        'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb3', '{a3}', 'seeker', 'active', 'sale',
+        array['עפולה'], 'לקוח חלש'
+      );
+    """)
+    widened = board_add()
+    if widened != f"consented|{a3}":
+        fail(f"רצועה ריקה לא נפתחה לציון הבא: {widened}")
+    exhausted = board_add()
+    if exhausted != "pending_consent|":
+        fail(f"אחרי שכל הרצועות מלאות לא חזרנו לביקוש הפתוח: {exhausted}")
+
+    # רוחב הרצועה: 0 משאיר את a3 בחוץ, 50 מכניס/ה אותו/ה כי אין לו/ה שיוך.
+    clear_board()
+    plant(a1, "1 hour")
+    plant(a2, "2 hours")
+    psql(db, sql_text="""
+      update public.pricing_config set value = 5 where key = 'board_rr_agent_daily_cap';
+      update public.pricing_config set value = 0 where key = 'board_rr_score_band';
+    """)
+    narrow = board_add()
+    if narrow != f"consented|{a2}":
+        fail(f"רצועה 0 כללה ציון נמוך או דילגה על השיוך הישן: {narrow}")
+    clear_board()
+    plant(a1, "1 hour")
+    plant(a2, "2 hours")
+    psql(db, sql_text="update public.pricing_config set value = 50 where key = 'board_rr_score_band'")
+    wide = board_add()
+    if wide != f"consented|{a3}":
+        fail(f"רצועה רחבה לא כללה את הציון הנמוך בלי שיוך: {wide}")
+
+    # שער מענה: a1 ישן/ה יותר אבל בלי מענה. a2 חדש/ה וענה/תה.
+    clear_board()
+    psql(db, sql_text="""
+      update public.pricing_config set value = 0 where key = 'board_rr_score_band';
+      update public.pricing_config set value = 0 where key = 'board_rr_noresp_gate';
+    """)
+    plant(a1, "2 days")
+    plant(a1, "2 days")
+    plant(a2, "1 hour", responded=True)
+    gate_off = board_add()
+    if gate_off != f"consented|{a1}":
+        fail(f"שער כבוי דילג על מי שישן/ה יותר: {gate_off}")
+    clear_board()
+    plant(a1, "2 days")
+    plant(a1, "2 days")
+    plant(a2, "1 hour", responded=True)
+    psql(db, sql_text="update public.pricing_config set value = 2 where key = 'board_rr_noresp_gate'")
+    gated = board_add()
+    if gated != f"consented|{a2}":
+        fail(f"שער המענה לא דילג על מי שלא ענה/תה: {gated}")
+    psql(db, sql_text=f"""
+      update public.leads set first_response_at = now()
+       where agent_id = '{a1}' and source = 'yad2' and first_response_at is null;
+    """)
+    answered = board_add()
+    if answered != f"consented|{a1}":
+        fail(f"מענה אחד לא החזיר את הסוכן/ת לסבב: {answered}")
+
+    # 5 לידים ב-14 יום בלי מענה מדלגים. 4 לא. שלב, הערה ושיחה הם מענה
+    # גם בלי first_response_at. מחוץ ל-14 יום לא נספר. דגל כבוי מתעלם.
+    def tune_gate(gate, enabled=1):
+        psql(db, sql_text=f"""
+          update public.pricing_config set value = {enabled} where key = 'board_rr_enabled';
+          update public.pricing_config set value = 50 where key = 'board_rr_agent_daily_cap';
+          update public.pricing_config set value = 0 where key = 'board_rr_score_band';
+          update public.pricing_config set value = {gate} where key = 'board_rr_noresp_gate';
+        """)
+
+    probe = psql(db, sql_text=f"""
+      insert into public.scraped_leads (
+        id, lead_type, status, source, post_url, external_ref, city, city_id,
+        deal_type, property_type, rooms, budget, posted_at
+      ) values (
+        'cccccccc-cccc-cccc-cccc-cccccccccc99', 'owner_inbound', 'pending_consent', 'yad2',
+        'https://www.yad2.co.il/item/gate-probe', 'yad2.co.il/item/gate-probe',
+        'עפולה', '{city}', 'sale', 'דירה', 4, 1400000, now()
+      )
+      on conflict (source, external_ref) do update set rooms = 4
+      returning id::text
+    """)
+
+    def who():
+        return psql(db, sql_text=f"""
+          select coalesce(agent_id::text, '')
+            from public.scraped_lead_pick_agent('{probe}', '{city}', 'sale', 'דירה')
+        """)
+
+    clear_board()
+    psql(db, sql_text="delete from public.lead_work; delete from public.agent_calls;")
+    tune_gate(5)
+    for _ in range(4):
+        plant(a1, "3 days")
+    plant(a2, "1 hour", responded=True)
+    if who() != a1:
+        fail("4 לידים בלי מענה דילגו על הסוכן/ת")
+    plant(a1, "3 days")
+    if who() != a2:
+        fail("5 לידים בלי מענה לא דילגו")
+    lead_id = psql(db, sql_text=f"""
+      select id::text from public.leads
+       where agent_id = '{a1}' and source = 'yad2' and first_response_at is null
+       order by created_at limit 1
+    """)
+    psql(db, sql_text=f"""
+      insert into public.lead_work (lead_id, agent_id, stage)
+      values ('{lead_id}', '{a1}', 'contacted');
+    """)
+    if who() != a1:
+        fail("שלב טיפול לא נחשב מענה")
+    psql(db, sql_text=f"""
+      update public.lead_work set stage = 'new', note = 'חזרתי אליו'
+       where lead_id = '{lead_id}' and agent_id = '{a1}';
+    """)
+    if who() != a1:
+        fail("הערה בכרטיס לא נחשבה מענה")
+    psql(db, sql_text=f"""
+      update public.lead_work set stage = 'new', note = null
+       where lead_id = '{lead_id}' and agent_id = '{a1}';
+    """)
+    if who() != a2:
+        fail("שלב חדש בלי הערה נחשב מענה")
+    psql(db, sql_text=f"""
+      insert into public.agent_calls (agent_id, lead_id, status)
+      values ('{a1}', '{lead_id}', 'missed');
+    """)
+    if who() != a1:
+        fail("שיחה על הליד לא נחשבה מענה")
+    psql(db, sql_text="delete from public.agent_calls;")
+    clear_board()
+    for _ in range(5):
+        plant(a1, "15 days")
+    plant(a2, "1 hour", responded=True)
+    if who() != a1:
+        fail("לידים מלפני 15 יום נכנסו לחלון של 14")
+    psql(db, sql_text="update public.pricing_config set value = 0 where key = 'board_rr_enabled'")
+    clear_board()
+    for _ in range(5):
+        plant(a1, "3 days")
+    plant(a2, "1 hour", responded=True)
+    off_gate = who()
+    if off_gate != a1:
+        fail(f"דגל כבוי הפעיל את שער המענה: {off_gate}")
+    psql(db, sql_text="""
+      update public.pricing_config set value = 1 where key = 'board_rr_enabled';
+      update public.pricing_config set value = 5 where key = 'board_rr_agent_daily_cap';
+      update public.pricing_config set value = 0 where key = 'board_rr_score_band';
+      update public.pricing_config set value = 0 where key = 'board_rr_noresp_gate';
+    """)
+
+    # שתי קליטות במקביל, מקורות שונים, בלי מנעול משותף של התקרה.
+    clear_board()
+    psql(db, sql_text=f"""
+      update public.agent_clients set cities = array['חיפה']
+       where id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb3';
+      update public.pricing_config set value = 5 where key = 'board_rr_agent_daily_cap';
+      update public.pricing_config set value = 0 where key = 'board_rr_score_band';
+      update public.pricing_config set value = 0 where key = 'board_rr_noresp_gate';
+    """)
+    pair = []
+    procs = []
+    for source in ("yad2", "madlan"):
+        rr_n["n"] += 1
+        n = rr_n["n"]
+        phone = f"059{n:07d}"
+        if source == "yad2":
+            ref = f"https://www.yad2.co.il/item/rr{n}"
+        else:
+            ref = f"https://www.madlan.co.il/listings/rr{n}"
+        sql = f"""
+          select (r->>'agent_id')
+            from public.scraped_lead_add(jsonb_build_object(
+              'lead_type', 'owner_inbound',
+              'source', '{source}',
+              'external_ref', '{ref}',
+              'first_seen_at', now(),
+              'date_known', true,
+              'city', 'עפולה',
+              'deal_type', 'sale',
+              'property_type', 'דירה',
+              'rooms', 4,
+              'budget', 1400000,
+              'raw_phone', '{phone}'
+            )) r
+        """
+        procs.append(subprocess.Popen(
+            ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-tA", "-d", db, "-c", sql],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            env={**os.environ, "PGOPTIONS": "-c client_min_messages=warning"},
+        ))
+    for proc in procs:
+        out, err = proc.communicate(timeout=30)
+        if proc.returncode != 0:
+            fail(f"קליטה מקבילה נכשלה: {err or out}")
+        pair.append(out.strip())
+    if sorted(pair) != sorted([a1, a2]):
+        fail(f"שתי קליטות במקביל בחרו אותו סוכן/ת: {pair}")
+
+    # אחרי הניקוי שניהם בלי שיוך, אז המחכה למנעול חייב ליפול על ה-uuid הנמוך.
+    clear_board()
+    holder = subprocess.Popen(
+        ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-d", db, "-c",
+         "begin; select pg_advisory_xact_lock(881151303); select pg_sleep(5); commit;"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    seen = False
+    for _ in range(60):
+        held = psql(db, sql_text="""
+          select count(*)::text from pg_locks
+           where locktype = 'advisory' and granted
+             and classid = 0 and objid = 881151303
+        """)
+        if held != "0":
+            seen = True
+            break
+        time.sleep(0.05)
+    if not seen:
+        holder.kill()
+        fail("המנעול 881151303 לא נתפס")
+    t0 = time.monotonic()
+    locked = board_add()
+    waited = time.monotonic() - t0
+    holder.wait(timeout=15)
+    if locked != f"consented|{a1}":
+        fail(f"אחרי המנעול השיוך השתבש: {locked}")
+    if waited < 1.5:
+        fail(f"הבחירה לא חיכתה למנעול 881151303: {waited:.2f}s")
+
+    # דגל כבוי: אותה קליטה לא נוגעת ב-881151303, גם כשמישהו מחזיק אותו.
+    psql(db, sql_text="update public.pricing_config set value = 0 where key = 'board_rr_enabled'")
+    holder_off = subprocess.Popen(
+        ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-d", db, "-c",
+         "begin; select pg_advisory_xact_lock(881151303); select pg_sleep(3); commit;"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    seen_off = False
+    for _ in range(60):
+        held_off = psql(db, sql_text="""
+          select count(*)::text from pg_locks
+           where locktype = 'advisory' and granted
+             and classid = 0 and objid = 881151303
+        """)
+        if held_off != "0":
+            seen_off = True
+            break
+        time.sleep(0.05)
+    if not seen_off:
+        holder_off.kill()
+        fail("מנעול הבדיקה לדגל כבוי לא נתפס")
+    t0 = time.monotonic()
+    unlocked = board_add()
+    waited_off = time.monotonic() - t0
+    still_held = psql(db, sql_text="""
+      select count(*)::text from pg_locks
+       where locktype = 'advisory' and granted
+         and classid = 0 and objid = 881151303
+    """)
+    holder_off.wait(timeout=10)
+    if unlocked != f"consented|{a1}":
+        fail(f"דגל כבוי תחת מנעול תפוס לא שמר את הבחירה: {unlocked}")
+    if waited_off >= 1.0 or still_held == "0":
+        fail(f"דגל כבוי נעל 881151303: {waited_off:.2f}s, המנעול אחרי הקליטה {still_held}")
+
+    # סולם הניקוד האמיתי קופץ ב-10 לפחות. כדי לבדוק רוחב 1 ו-2
+    # מחליפים את ההתאמה בציונים 70, 69 ו-68.
+    psql(db, sql_text=f"""
+      create or replace function public.scraped_lead_matches(p_id uuid)
+      returns table (
+        agent_id uuid, score int, match_kind text,
+        matched_client_ids uuid[], matched_property_ids uuid[], exact boolean
+      )
+      language sql stable security definer set search_path = ''
+      as $$
+        select v.agent_id, v.score, 'has_seeker'::text,
+               '{{}}'::uuid[], '{{}}'::uuid[], false
+          from (values
+            ('{a1}'::uuid, 70),
+            ('{a2}'::uuid, 69),
+            ('{a3}'::uuid, 68)
+          ) as v(agent_id, score);
+      $$;
+      update public.pricing_config set value = 1 where key = 'board_rr_enabled';
+      update public.pricing_config set value = 5 where key = 'board_rr_agent_daily_cap';
+      update public.pricing_config set value = 0 where key = 'board_rr_noresp_gate';
+      update public.agency_members set active = true where id in ('{a1}', '{a2}', '{a3}');
+    """)
+
+    def picked():
+        return psql(db, sql_text=f"""
+          select coalesce(agent_id::text, '')
+            from public.scraped_lead_pick_agent(
+              '00000000-0000-0000-0000-000000000099', '{city}', 'sale', 'דירה')
+        """)
+
+    clear_board()
+    plant(a1, "0 minutes")
+    psql(db, sql_text="update public.pricing_config set value = 1 where key = 'board_rr_score_band'")
+    band1 = picked()
+    if band1 != a2:
+        fail(f"רוחב 1 לא כלל ציון במרחק 1 (69 מול 70): {band1}")
+    psql(db, sql_text=f"update public.agency_members set active = false where id = '{a2}'")
+    band1_far = picked()
+    psql(db, sql_text=f"update public.agency_members set active = true where id = '{a2}'")
+    if band1_far != a1:
+        fail(f"רוחב 1 כלל ציון במרחק 2: {band1_far}")
+
+    clear_board()
+    plant(a1, "0 minutes")
+    plant(a2, "0 minutes")
+    psql(db, sql_text="update public.pricing_config set value = 2 where key = 'board_rr_score_band'")
+    band2 = picked()
+    if band2 != a3:
+        fail(f"רוחב 2 לא כלל ציון במרחק 2 (68 מול 70): {band2}")
+
+    psql(db, sql_text="update public.pricing_config set value = 0 where key = 'board_rr_enabled'")
     phone_hash_privilege_check(db)
     print("scraped lead matching: ok")
 

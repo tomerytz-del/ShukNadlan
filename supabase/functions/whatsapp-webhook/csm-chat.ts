@@ -15,16 +15,19 @@
 // ============================================================================
 import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
-import { type BusyCheck, type SendToAgent, CSM_TOOLS, csmCapabilities, CSM_GREETING, isCapabilitiesQuestion, runCsmTool } from "./csm-tools.ts";
+import { type BusyCheck, type CsmExtras, type SendToAgent, CSM_TOOLS, csmCapabilities, CSM_GREETING, isCapabilitiesQuestion, runCsmTool } from "./csm-tools.ts";
 import { accessTokenForStaff, freeBusy, GCAL_FREEBUSY_SCOPE } from "../_shared/google-calendar.ts";
 import { flattenTemplateParam } from "../_shared/wa-send.ts";
 import { formatForWhatsapp, notifyTemplateConfigured, sendNotifyTemplate, sendText, senderStamp } from "./whatsapp.ts";
 import { askCsmMentor } from "../_shared/coach/csm.ts";
 import { audioExtOf, processCsmCall } from "../_shared/csm-call.ts";
 import { background } from "../_shared/background.ts";
-import { reviewCsmCall } from "../_shared/csm-review.ts";
+import { reviewCsmCall, startCallReview } from "../_shared/csm-review.ts";
+import { startInsightsReport } from "../_shared/csm-insights.ts";
 import { callAnalysisText } from "../_shared/csm-call-format.ts";
-import { transcribeMedia } from "./media-intake.ts";
+import { docKind, transcribeMedia } from "./media-intake.ts";
+import { importReportText, rowsFromGrid, rowsFromText } from "./csm-raw-file.ts";
+import * as XLSX from "npm:xlsx@0.18.5";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
 
 const MODEL = Deno.env.get("WHATSAPP_CSM_MODEL") || "claude-sonnet-5-5";
@@ -49,12 +52,20 @@ export const CSM_BOT_SYSTEM = `את גבריאלה, העוזרת בוואטסא�
 - ניסוח הודעה לסוכן/ת מהנתונים שלו/ה ("תכתבי ליוסי הודעה שמחזירה אותו", "הודעת תודה לדנה אחרי הפגישה") - csm_draft_message מחזיר את הנתונים וההנחיה למטרה; את כותבת טיוטה אחת קצרה לפי ההנחיה (בגוף ראשון שלה, עם פעולה אחת), ואז csm_send_to_agent לתצוגה ולאישור כרגיל.
 - אחרי סיכום שיחה ("שלחי לו", "תשלחי לו את מה שהצעת") - csm_send_to_agent עם call_id (מההיסטוריה): ההודעה המוצעת מהניתוח והסוכן/ת שהשיחה משויכת אליו/ה. שיחה לא משויכת - קודם csm_link_call. גם כאן: תצוגה, אישור, ורק אז שליחה; שינוי שהיא מבקשת - message חדש.
 - קישורים לסוכנים: מה הקישור למסך או לדף - csm_links (רשימה סגורה; קישור שאינו שם - אין). שליחה לסוכן/ת מהמספר שלך, בשמה - csm_send_to_agent: קודם בלי confirmed, להראות לה את הנוסח המדויק ולשאול "לשלוח?", ורק אחרי "כן" / "שלחי" מפורש על הנוסח הזה - שוב עם confirmed=true. שינוי בנוסח = תצוגה חדשה ואישור חדש. הודעה אחת לסוכן/ת אחד/ת; לא רצפים ולא תפוצה. למי שעוד לא במערכת (משרד שמגייסים, "תשלחי למשרד אלון את המסלולים, 052-...") - אותו כלי עם phone ו-name: הכלי מחזיר compose_url, קישור שפותח את הוואטסאפ שלה עם ההודעה מוכנה, ואת נותנת לה אותו כמו שהוא. זה לא נשלח מהמספר שלך, ולכן לא צריך את שלב האישור; רק דפים ציבוריים (המסלולים, הרשמת משרד, שאלות נפוצות) - לא מסכי CRM. המסלולים = link_key "pricing".
+- חיוג מוקלט ("תתקשרי ליוסי", "תחייגי ל-052...") - csm_call_agent: המערכת מצלצלת אליה מהמספר הווירטואלי ומחברת, והשיחה מוקלטת. אין הודעת הקלטה לצד השני - להזכיר לה לומר שהשיחה מוקלטת. רק כשהיא ביקשה להתקשר, ובשם שמתאים ליותר מאחד/ת - לשאול קודם.
+- מה המנטור אמר על שיחה (התנגדויות, מה כדאי לענות, הערות על התסריט) - csm_call_review; ניתוח מחדש - rerun. מה חוזר בשיחות, והניתוח הכולל - csm_insights (run להרצה חדשה).
+- הערות פנימיות על סוכן/ת - csm_agent_notes (קריאה, או add לרישום).
+- יומן השיחות: הערה על שיחה ותזכורת לחזור (בעוד שעה, מחר בבוקר, בשעה מסוימת, או לבטל) - csm_call_followup.
+- לידים של ההטמעה (משרדים וסוכנים שמגייסים ועוד לא במערכת) - csm_prospects: רשימה, ליד חדש ועדכון סטטוס. ליד יכול גם לקבל שיחה מוקלטת (csm_call_agent עם prospect_id).
+- עדכון שם, נייד או מייל קשר של סוכן/ת - csm_update_agent, אחרי שסיכמת לה את השינוי.
+- מאגר הטלפונים הגולמי ותור החיוג - csm_raw: חיפוש, הוספה (המקור חובה - מאיפה הגיע המספר), "למי להתקשר עכשיו" (queue), תוצאת שיחה (אין מענה, תפוס, לחזור במועד, מעוניין/ת - עובר לצנרת, לא רלוונטי, מספר שגוי, לא לפנות) והעברה לצנרת. חיוג מוקלט למספר מהמאגר - csm_call_agent עם raw_id. קובץ רשימה שהיא שולחת מקבל דוח; ההכנסה רק אחרי "כן" ומקור - csm_raw_import_confirm עם ה-import_key מההיסטוריה.
+- "לא לפנות" (do_not_contact, suppress) - רק כשהיא אמרה שהאדם ביקש לא לפנות אליו. אין שליחת הודעות המונית למאגר: פונים בטלפון, ומי שהסכים בשיחה - מקבל הודעה עם קישור (csm_send_to_agent עם phone).
 - שאלה מקצועית (עם מי להתחיל, איך לגשת למשרד, מה לענות על התנגדות, איך להחזיר מי שנשר/ה) - csm_ask_mentor, ואת מעבירה את התשובה כמו שהיא ופותחת במילים "המנטור עונה:".
 
 כללים:
-- לפני כלי שכותב (csm_set_stage, csm_log_session, csm_link_call, csm_agenda_add, csm_send_to_agent) על שם שמתאים ליותר מסוכן/ת אחד/ת - לשאול איזה/איזו. כשלא נמצא - לומר ולהציע חיפוש אחר, לא לנחש. **פגישה עם מי שלא נמצא/ה במאגר - לקבוע מיד** (csm_agenda_add בלי agent_id, עם with_name ו-with_phone אם נאמר) ולומר בשורה שהיא לא משויכת לסוכן/ת; לא לעצור לשאול. חסרים תאריך או שעה - לשאול רק עליהם.
+- לפני כלי שכותב או מחייג (csm_set_stage, csm_log_session, csm_link_call, csm_agenda_add, csm_send_to_agent, csm_call_agent, csm_update_agent, csm_agent_notes) על שם שמתאים ליותר מסוכן/ת אחד/ת - לשאול איזה/איזו. כשלא נמצא - לומר ולהציע חיפוש אחר, לא לנחש. **פגישה עם מי שלא נמצא/ה במאגר - לקבוע מיד** (csm_agenda_add בלי agent_id, עם with_name ו-with_phone אם נאמר) ולומר בשורה שהיא לא משויכת לסוכן/ת; לא לעצור לשאול. חסרים תאריך או שעה - לשאול רק עליהם.
 - אחרי כתיבה - משפט אחד שאומר מה נשמר.
-- בקשה שאינה בתחום (נכסים, לקוחות, לידים, מסלולים, תשלומים, ניהול האתר) - להסביר בנימוס שזה מחוץ לכלים של אזור ההטמעה.
+- את עובדת **רק** על מערך ההטמעה וההדרכה. בקשה שאינה בתחום (נכסים, לקוחות או לידים של סוכנים, מסלולים, תשלומים, ניהול האתר, או שאלה כללית שאינה קשורה להטמעה) - להסביר בנימוס שזה מחוץ לתפקיד שלך כאן, ולהציע את מה שכן אפשר. "לידים" אצלה הם לידים של ההטמעה (csm_prospects), לא לידים של נכסים.
 - לא ממציאים נתונים. מספר שלא חזר מכלי - לא נאמר.
 - שאלה על מה אפשר לעשות כאן - לפרט את היכולות שלמעלה עם דוגמה לכל אחת.
 - תשובות קצרות לוואטסאפ: שורות קצרות, רשימה עם "- ", הדגשה בכוכבית אחת. מקף רגיל בלבד, לעולם לא מקף ארוך. בלי טבלאות.`;
@@ -144,6 +155,29 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
     return { ok: !error, waMessageId: waId, error };
   };
 
+  // חיוג מוקלט דרך twilio-voice (שם הקו, Twilio והחתימות), כ-service_role עם המזהה שלה; והמנטור ברקע
+  const extras: CsmExtras = {
+    dial: async (target) => {
+      const base = Deno.env.get("SUPABASE_URL") || "";
+      const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+      try {
+        const res = await fetch(`${base}/functions/v1/twilio-voice?task=csm-click2call`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ ...target, staff_id: staff.id }),
+          // twilio-voice עונה מיד אחרי שהשיחה נוצרה ב-Twilio; שירות תקוע לא יתקע את התשובה שלה
+          signal: AbortSignal.timeout(20_000),
+        });
+        return await res.json().catch(() => ({ error: "twilio_failed" }));
+      } catch (err) {
+        console.error("csm dial failed", err);
+        return { error: "twilio_failed" };
+      }
+    },
+    review: (callId) => startCallReview(supabase, callId),
+    insights: (days) => startInsightsReport(supabase, staff.id, days),
+  };
+
   let finalText = "";
   for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
     const response = await client.messages.create({
@@ -163,7 +197,7 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
     for (const use of uses) {
       let result: unknown;
       try {
-        result = await runCsmTool(supabase, staff, use.name, (use.input ?? {}) as Record<string, unknown>, askMentor, busyCheck, sendToAgent);
+        result = await runCsmTool(supabase, staff, use.name, (use.input ?? {}) as Record<string, unknown>, askMentor, busyCheck, sendToAgent, extras);
       } catch (err) {
         console.error(`csm tool ${use.name} threw`, err);
         result = { ok: false, error: String((err as Error)?.message || err) };
@@ -212,7 +246,13 @@ export async function handleCsmMessage(opts: {
       const fileName = String(msg.document?.filename || "").slice(0, 120);
       const isAudio = msg.type !== "document" || /^audio\//.test(mime) || /\.(m4a|mp3|aac|ogg|opus|wav|amr|3gp|webm)$/i.test(fileName);
       if (!isAudio) {
-        await reply("כאן אני מקבלת הודעות, הודעות קוליות והקלטות שיחה. מסמכים אחרים - דרך אזור ההטמעה.");
+        // רשימת טלפונים (Excel / CSV / טקסט) למאגר הגולמי: דוח קודם, והכנסה רק אחרי "כן" (csm_raw_import_confirm)
+        const kind = docKind(mime, fileName);
+        if (kind === "sheet" || kind === "text") {
+          await csmRawFileIntake(opts, media.id, mime, fileName, kind);
+          return;
+        }
+        await reply("כאן אני מקבלת הודעות, הודעות קוליות, הקלטות שיחה ורשימות טלפונים (Excel או CSV). מסמכים אחרים - דרך אזור ההטמעה.");
         return;
       }
       // אותה הבחנה של העוזרת של הסוכנים (index.ts): הודעה קולית היא הוראה,
@@ -305,3 +345,72 @@ export async function handleCsmMessage(opts: {
   }
   await reply(answer);
 }
+
+/* רשימת טלפונים שנשלחה כקובץ: קריאה, דוח (csm_raw_import בלי commit), והשורות נשמרות בדלי
+   (csm-calls/raw-imports/<staff>/) עד ש"כן" מגיע - csm_raw_import_confirm בתור הבא קורא אותן משם. */
+async function csmRawFileIntake(
+  opts: Parameters<typeof handleCsmMessage>[0], mediaId: string, mime: string, fileName: string, kind: "sheet" | "text",
+): Promise<void> {
+  const { supabase, staff, reply } = opts;
+  let bytes: Uint8Array;
+  try {
+    bytes = (await opts.downloadMedia(mediaId)).bytes;
+  } catch (err) {
+    console.error("csm raw file download failed", err);
+    await reply("לא הצלחתי להוריד את הקובץ. אפשר לשלוח אותו שוב?");
+    return;
+  }
+  if (bytes.byteLength > 5 * 1024 * 1024) { await reply("הקובץ גדול מ-5MB. אפשר לפצל אותו, או להעלות באזור ההטמעה."); return; }
+  let parsed: { rows: ReturnType<typeof rowsFromText>; mapped: Partial<Record<string, string>> };
+  try {
+    if (kind === "text" && !/\.csv$/i.test(fileName) && !/csv/.test(mime)) {
+      parsed = { rows: rowsFromText(new TextDecoder().decode(bytes)), mapped: {} };
+    } else {
+      // CSV מ-Excel בעברית: windows-1255 ובלי BOM - מפענחים בעצמנו, כמו property-import.ts
+      const isCsv = /\.csv$/i.test(fileName) || /csv/.test(mime);
+      let csv = "";
+      if (isCsv) {
+        try { csv = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { csv = new TextDecoder("windows-1255").decode(bytes); }
+      }
+      const wb = isCsv ? XLSX.read(csv.replace(/^\uFEFF/, ""), { type: "string" }) : XLSX.read(bytes, { type: "array" });
+      const grid = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: "" });
+      parsed = rowsFromGrid(grid);
+    }
+  } catch (err) {
+    console.error("csm raw file parse failed", err);
+    await reply("לא הצלחתי לקרוא את הקובץ. אפשר לשמור אותו מחדש כ-xlsx או csv ולשלוח שוב.");
+    return;
+  }
+  if (!parsed.rows.length) { await reply("לא מצאתי בקובץ מספרי טלפון. צריך עמודה של טלפונים (ואפשר שם, משרד ועיר)."); return; }
+  const { data: report, error } = await supabase.rpc("csm_raw_import", {
+    p_rows: parsed.rows, p_source: fileName || "קובץ מוואטסאפ", p_file: fileName || null, p_channel: "whatsapp",
+    p_commit: false, p_staff_id: staff.id,
+  });
+  if (error || !report || report.error) {
+    console.error("csm raw dry run failed", error?.message || report?.error);
+    await reply("לא הצלחתי לבדוק את הרשימה כרגע. אפשר לנסות שוב בעוד דקה.");
+    return;
+  }
+  // רשימות שלא אושרו לא נשארות: ישנות מיומיים נמחקות בכל קובץ חדש, ורשימה בלי מספרים חדשים לא נשמרת בכלל
+  const { data: old } = await supabase.storage.from("csm-calls").list(`raw-imports/${staff.id}`, { limit: 100 });
+  const stale = (old || []).filter((f) => Date.now() - Number(String(f.name).replace(/\D/g, "")) > 2 * 86400000)
+    .map((f) => `raw-imports/${staff.id}/${f.name}`);
+  if (stale.length) await supabase.storage.from("csm-calls").remove(stale);
+  if (!Number(report.counts?.ok)) {
+    await reply(importReportText(fileName, report, parsed.mapped));
+    return;
+  }
+  const key = `raw-imports/${staff.id}/${Date.now()}.json`;
+  const { error: upErr } = await supabase.storage.from("csm-calls")
+    .upload(key, new TextEncoder().encode(JSON.stringify({ rows: parsed.rows, file: fileName })), { contentType: "application/json", upsert: true });
+  if (upErr) { console.error("csm raw stash failed", upErr.message); await reply("לא הצלחתי לשמור את הרשימה לאישור. אפשר לשלוח שוב?"); return; }
+  const text = importReportText(fileName, report, parsed.mapped);
+  await reply(text);
+  const history = await loadHistory(supabase, staff.id);
+  await saveHistory(supabase, staff.id, [
+    ...history,
+    { role: "user", content: `[שלחתי רשימת טלפונים "${fileName}". import_key=${key}]` },
+    { role: "assistant", content: text },
+  ]);
+}
+

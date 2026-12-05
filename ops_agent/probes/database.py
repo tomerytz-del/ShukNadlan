@@ -292,10 +292,41 @@ def _queues(ctx) -> Iterator[Finding]:
 
 # ---------------------------------------------------------------- מנועים
 
+def _engine_fetched_ok(ctx, sources: str | None, fresh_hours: int) -> dict | None:
+    """האם המנוע קרא לאחרונה פיד אחד לפחות בהצלחה, לפי טבלת המקורות שלו.
+
+    מחזיר `None` כשאין דרך לדעת (אין טבלה, אין העמודות, השאילתה נכשלה) -
+    ואז הממצא מדווח כמו קודם. שתיקה על מנוע שבור גרועה מממצא מיותר.
+    """
+    if not sources or not ctx.db.has_table(sources):
+        return None
+    if not all(ctx.db.has_column(sources, c)
+               for c in ("active", "last_fetched_at", "last_status")):
+        return None
+    ctx.count()
+    try:
+        row = ctx.db.one(
+            """
+            select count(*) filter (
+                     where last_status = 'ok'
+                       and last_fetched_at > now() - make_interval(hours => %s)
+                   ) as fetched_ok,
+                   max(last_fetched_at) filter (where last_status = 'ok')
+                     as last_ok_fetch
+              from public.{sources}
+             where active
+            """.format(sources=sources),
+            (int(fresh_hours),),
+        )
+    except Exception:
+        return None
+    return row or None
+
+
 def _engines(ctx) -> Iterator[Finding]:
     """מנוע ששתק. שלוש סיבות אפשריות, וכולן נראות זהה מבחוץ."""
     t = ctx.settings.thresholds
-    for table, time_col, label, workflow, silence_hours in ENGINES:
+    for table, time_col, label, workflow, silence_hours, sources in ENGINES:
         if not ctx.db.has_table(table):
             continue
         ctx.count()
@@ -313,6 +344,35 @@ def _engines(ctx) -> Iterator[Finding]:
         silent = float(silent)
         if silent < (silence_hours or t.engine_silence_hours):
             continue
+
+        # ‏**שורה שלא נכנסה אינה מנוע שלא רץ.** המנוע רושם כל קריאת פיד
+        # בטבלת המקורות שלו; אם קרא לאחרונה בהצלחה, השקט הוא "לא היה מה
+        # לשמור" (סוף שבוע, חג), והוא מדווח רק כשהוא ארוך מכדי להיות זה.
+        fed = _engine_fetched_ok(ctx, sources, t.engine_fetch_fresh_hours)
+        fetched_ok = int((fed or {}).get("fetched_ok") or 0)
+        evidence = {"last_row": (row or {}).get("last_row"), "workflow": workflow}
+        if fetched_ok:
+            evidence["sources_fetched_ok"] = fetched_ok
+            evidence["last_ok_fetch"] = fed.get("last_ok_fetch")
+            if silent < t.engine_fed_silence_hours:
+                continue
+            yield Finding(
+                area="health", code="engine_silent", severity="medium",
+                subject=table,
+                title="מנוע ששתק: %s" % label,
+                detail="לא נכנסה שורה חדשה כבר %.0f שעות, אף שהמנוע רץ: %d "
+                       "מקורות נקראו בהצלחה ב-%d השעות האחרונות."
+                       % (silent, fetched_ok, t.engine_fetch_fresh_hours),
+                suggestion="הפידים נקראים ו-%s ירוק, ולכן זה אינו פיד שבור או "
+                           "סוד שפג. נשארו שתי סיבות: הסינון דוחה את כל מה "
+                           "שמגיע, או שהשמירה נכשלת. לפתוח את הלוג של ההרצה "
+                           "האחרונה ולראות כמה פריטים נקראו, כמה עברו סינון "
+                           "וכמה נשמרו." % workflow,
+                metric=silent, metric_unit="שעות",
+                evidence=evidence,
+            )
+            continue
+
         yield Finding(
             area="health", code="engine_silent", severity="medium",
             subject=table,
@@ -324,7 +384,7 @@ def _engines(ctx) -> Iterator[Finding]:
                        "והשלישית כ-workflow_silent; אם שתיהן שקטות, זו "
                        "הרביעית. להתחיל מלשונית Actions." % workflow,
             metric=silent, metric_unit="שעות",
-            evidence={"last_row": (row or {}).get("last_row"), "workflow": workflow},
+            evidence=evidence,
         )
 
 
@@ -360,15 +420,29 @@ _SAMPLE_SQL = r"""(
        and substring(query from '"public"\."([a-z_0-9]+)"\(') is not null
       then 'rpc: ' || substring(query from '"public"\."([a-z_0-9]+)"\(')
            || ' | ' || left(regexp_replace(query, '\s+', ' ', 'g'), 150)
+      when query like '%%net.http_post%%'
+       and substring(query from 'public\.([a-z_0-9]+)\(') is not null
+      then 'cron: ' || substring(query from 'public\.([a-z_0-9]+)\(')
+           || ' | ' || left(regexp_replace(query, '\s+', ' ', 'g'), 150)
       else left(regexp_replace(query, '\s+', ' ', 'g'), 200)
     end)"""
 
 
 def _rpc_name(sample: str | None) -> str | None:
-    """שם הפונקציה מדגימה שנבנתה ב-`_SAMPLE_SQL`, או None לשאילתה רגילה."""
-    if sample and sample.startswith("rpc: "):
-        return sample[5:].split(" | ", 1)[0].strip() or None
+    """שם הפונקציה מדגימה שנבנתה ב-`_SAMPLE_SQL`, או None לשאילתה רגילה.
+
+    ‏`cron: ` היא פקודת `net.http_post ... where public.<שער>()`. כל הפקודות
+    האלה מתחילות באותם 200 תווים, ושם השער - מה שבאמת עולה זמן - יושב
+    אחריהם (26.11.2026: ממצא על `notification_push_ready` בלי השם שלה).
+    """
+    if sample and sample.startswith(("rpc: ", "cron: ")):
+        return sample.split(": ", 1)[1].split(" | ", 1)[0].strip() or None
     return None
+
+
+def _is_cron(m: dict) -> bool:
+    """פקודת cron (`net.http_post`), עם שער בכותרת או בלעדיו."""
+    return "net.http_post" in (m["sample"] or "")
 
 
 # פקודת cron (‏`net.http_post ... where <gate>()`) נמדדת בחיבור **קר**:
@@ -382,6 +456,16 @@ _CRON_COLD_START_HINT = (
     "מילישנייה בחיבור חם). אינדקס לא יעזור כאן. מה שמוריד את המספר הוא "
     "פחות הרצות - תדירות נמוכה יותר, או איחוד כמה משימות של כל דקה "
     "לפקודה אחת שרצה בחיבור אחד."
+)
+
+# פקודת cron שחצתה את סף ה"איטית" אינה חיבור קר (עשרות מילישניות): הזמן
+# הוא בפונקציית השער עצמה. ואיש אינו מחכה לה, ולכן השאלה היא זמן מסד.
+_CRON_GATE_HINT = (
+    "זו פקודת cron, והזמן הוא בפונקציית השער שבכותרת ולא בבקשת ה-HTTP. "
+    "להריץ explain analyze על גוף הפונקציה כשאילתה (לא על הקריאה לה, "
+    "שמסתירה את התוכנית), ולחפש פונקציה שרצה לכל שורה לפני הצמצום. "
+    "כמה נמדד בכל שעה: cron.job_run_details של ה-job. מחזור יומי שם "
+    "אינו החמרה, גם כש-prev_metric נמוך יותר - שתי סריקות מודדות שעות שונות."
 )
 
 # ‏`subject` של הממצא הוא טביעת האצבע של טקסט השאילתה, אבל
@@ -567,7 +651,8 @@ def _slow_queries(ctx) -> Iterator[Finding]:
                 detail="%d קריאות ביום, ממוצע %.1fms, %.0f שניות מסד ליום. %s"
                        % (m["calls_per_day"], m["mean_ms"], m["sec_per_day"],
                           _window_text(m)),
-                suggestion="להריץ explain analyze על השאילתה. ממוצע גבוה עם הרבה "
+                suggestion=_CRON_GATE_HINT if _is_cron(m) else
+                           "להריץ explain analyze על השאילתה. ממוצע גבוה עם הרבה "
                            "קריאות הוא בדרך כלל אינדקס חסר או policy של RLS "
                            "שמחושב לכל שורה.",
                 metric=round(m["mean_ms"], 1), metric_unit="ms",
@@ -582,8 +667,7 @@ def _slow_queries(ctx) -> Iterator[Finding]:
                        "בלבד. %s"
                        % (m["sec_per_day"], m["calls_per_day"], m["mean_ms"],
                           _window_text(m)),
-                suggestion=_CRON_COLD_START_HINT
-                           if "net.http_post" in (m["sample"] or "") else
+                suggestion=_CRON_COLD_START_HINT if _is_cron(m) else
                            "כל קריאה נראית זולה, ולכן היא לא מופיעה בשום דוח "
                            "'שאילתות איטיות'. השאלה כאן אינה כמה היא לוקחת אלא "
                            "האם צריך לקרוא לה כל כך הרבה.",
@@ -752,9 +836,19 @@ def _unused_indexes(ctx) -> Iterator[Finding]:
 
     הסינון על גיל האינדקס חשוב: אינדקס שנוצר אתמול "לא בשימוש" בהגדרה,
     וממצא עליו הוא רעש שמלמד להתעלם מהדוח.
+
+    ‏**אבל Postgres אינו שומר מתי אינדקס נוצר.** התנאי ב-SQL בודק את גיל
+    ה**סטטיסטיקה** (‏`stats_reset`), וזה דבר אחר: ב-22.11.2026 נפתח ממצא על
+    ‏`whatsapp_messages_phone_number_created_idx` ביום שבו המיגרציה שיצרה
+    אותו מוזגה, כי הסטטיסטיקה של המסד היא מיולי. לכן הגיל נמדד גם ממה
+    שהסוכן עצמו ראה: עד ש-`unused_index_min_age_days` עברו מ-`first_seen`,
+    הממצא הוא `info` (נרשם, לא נספר ולא נכנס לסבב היומי), ורק אחר כך `low`.
+    התנאי על `stats_reset` נשאר, ותפקידו אחר: מיד אחרי איפוס סטטיסטיקה
+    ‏`idx_scan` הוא 0 לכל האינדקסים, ובלעדיו כולם היו נפתחים יחד.
     """
     t = ctx.settings.thresholds
     ctx.count()
+    watched = _unused_index_watch_days(ctx)
     rows = ctx.db.rows(
         """
         select s.indexrelname as index_name,
@@ -779,18 +873,65 @@ def _unused_indexes(ctx) -> Iterator[Finding]:
         (t.unused_index_min_kb, t.unused_index_min_age_days),
     )
     for row in rows:
+        subject = "%s.%s" % (row["table_name"], row["index_name"])
+        days = watched.get(subject) if watched is not None else None
+        # ‏`watched is None` = הקריאה עצמה נכשלה. אז לא יודעים כלום על הגיל,
+        # וחוזרים להתנהגות הישנה (‏low) במקום להוריד בשקט ממצאים ותיקים ל-info.
+        settled = (watched is None
+                   or _unused_index_settled(days, t.unused_index_min_age_days))
         yield Finding(
-            area="cost", code="unused_index", severity="low",
-            subject="%s.%s" % (row["table_name"], row["index_name"]),
+            area="cost", code="unused_index",
+            severity="low" if settled else "info",
+            subject=subject,
             title="אינדקס שלא נקרא: %s" % row["index_name"],
-            detail="על %s, תופס %d KB, אפס שימושים מאז איפוס הסטטיסטיקה."
-                   % (row["table_name"], row["kb"]),
+            detail="על %s, תופס %d KB, אפס שימושים מאז איפוס הסטטיסטיקה.%s"
+                   % (row["table_name"], row["kb"],
+                      "" if settled else
+                      " נצפה לראשונה לפני %d ימים - ייתכן שהוא פשוט חדש, "
+                      "ולכן עדיין לא נספר (%d ימים)."
+                      % (int(days or 0), t.unused_index_min_age_days)),
             suggestion="אינדקס לא בשימוש מאט כל INSERT ו-UPDATE בטבלה. לפני "
                        "מחיקה — לוודא שהוא לא נועד לשאילתה עונתית (דוח חודשי, "
                        "מיגרציה). המחיקה נעשית במיגרציה, לא ידנית.",
             metric=float(row["kb"]), metric_unit="KB",
             evidence={"table": row["table_name"]},
         )
+
+
+def _unused_index_settled(days: float | None, min_days: int) -> bool:
+    """האם האינדקס נצפה לא-בשימוש מספיק זמן כדי שזה יגיד משהו.
+
+    ‏`None` = הסריקה הראשונה שרואה אותו. אין דרך להבדיל אז בין אינדקס
+    חדש לבין ישן שרק עכשיו חצה את סף הגודל, ולכן מחכים בשני המקרים.
+    """
+    return days is not None and days >= min_days
+
+
+def _unused_index_watch_days(ctx) -> dict[str, float] | None:
+    """כמה ימים כל אינדקס כבר מדווח ברצף, לפי `first_seen` של הממצא הפתוח.
+
+    ממצא שנסגר (האינדקס נקרא, או נמחק) ונפתח מחדש מקבל `first_seen` חדש
+    ב-`store.py`, ולכן הספירה מתחילה מחדש - וזה הכיוון הנכון.
+
+    ‏`None` (ולא מילון ריק) כשהקריאה נכשלה: מילון ריק אומר "אף אינדקס לא
+    נצפה עדיין", וזה היה הופך כל ממצא ותיק ל-info בסריקה אחת.
+    """
+    if not ctx.db.has_table("ops_findings"):
+        return {}
+    try:
+        rows = ctx.db.rows(
+            """
+            select subject,
+                   extract(epoch from (now() - first_seen)) / 86400.0 as days
+              from public.ops_findings
+             where code = 'unused_index'
+               and resolved_at is null
+               and subject is not null
+            """
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    return {str(r["subject"]): float(r["days"] or 0.0) for r in rows}
 
 
 def _missing_fk_indexes(ctx) -> Iterator[Finding]:

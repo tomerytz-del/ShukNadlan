@@ -3,6 +3,10 @@ const SUPABASE_ANON_KEY = 'sb_publishable_oq0dgmwKy83K7sDO3hoDMA_VpSnR5Fx';
 const CLAIM_FUNCTION_URL = SUPABASE_URL + '/functions/v1/lead-claim';
 const DEV_SWITCH_FUNCTION_URL = SUPABASE_URL + '/functions/v1/dev-switch-mode';
 const GEOCODE_FUNCTION_URL = SUPABASE_URL + '/functions/v1/geocode-address';
+/* ‏קישור איפוס סיסמה מהמייל נוחת כאן עם #...type=recovery. נקרא לפני שהלקוח צורך את הכתובת.
+   כל עוד הדגל דלוק אין ניתוב לדשבורד: מי שלחץ/ה על הקישור מקבל/ת קודם מסך "סיסמה חדשה". */
+let passwordRecovery = /[#&]type=recovery\b/.test(window.location.hash);
+const RECOVERY_EXPIRED_MSG = 'קישור איפוס הסיסמה פג תוקף. אפשר לבקש קישור חדש ב"שכחתי סיסמה".';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 /* ‏כותרות הקריאה ל-Edge Function בשם המשתמש/ת המחובר/ת. ‏function ולא const:
@@ -722,6 +726,7 @@ function confirmPurchase({ title, lines = [], price = 0, ackText, confirmLabel, 
 const SCREEN_CARDS = {
   boot:         'bootCard',
   login:        'loginCardMain',
+  recover:      'recoverCardMain',
   identify:     'identifyScreen',
   claimPending: 'claimPendingScreen',
   appealPending:'appealPendingScreen',
@@ -937,6 +942,8 @@ function armLoginTrackers(){
 }
 
 function showLoginCard(message){
+  // מסך הכניסה מחליף את מסך הסיסמה החדשה (יציאה, פג תוקף): בלי איפוס הדגל routeAfterAuth ממשיך לדלג
+  passwordRecovery = false;
   if (window.dlMark) window.dlMark('login');
   clearTimeout(bootWatchdog);
   cleanAuthParamsFromUrl();
@@ -1011,7 +1018,7 @@ function bootMessage(){
    ומרגע שסיים היא חייבת לרדת מהכתובת — אחרת האסימון נשאר בהיסטוריית הדפדפן,
    ורענון או "חזור" מנסים לעבד שוב תשובה שכבר נוצלה ומחזירים את המשתמש/ת
    למסך הכניסה. הקריאה לפונקציה נעשית רק אחרי שה-session בידינו. */
-const AUTH_HASH_KEYS  = ['access_token','refresh_token','provider_token','provider_refresh_token','expires_in','expires_at','token_type','error','error_code','error_description'];
+const AUTH_HASH_KEYS  = ['access_token','refresh_token','provider_token','provider_refresh_token','expires_in','expires_at','token_type','type','error','error_code','error_description'];
 // ‏invite ו-tier נכללים בניקוי מאותה סיבה כמו האסימונים: שניהם נקראים פעם אחת
 // ל-sessionStorage (למטה), ומרגע שנוצלו אין סיבה שיישארו בהיסטוריה ובשיתוף.
 const AUTH_QUERY_KEYS = ['code','state','error','error_code','error_description','invite','tier','new_agency'];
@@ -1247,6 +1254,62 @@ document.getElementById('resendConfirmBtn').addEventListener('click', async ()=>
     loginHelp();
   } finally{
     btn.disabled = false; btn.textContent = 'שליחה חוזרת של מייל האישור';
+  }
+});
+
+/* ---------- שכחתי סיסמה ----------
+   ‏resetPasswordForEmail שולח קישור למייל. ‏redirectTo הוא origin+pathname בלבד, כמו ב-Google,
+   כדי שיתאים לרשימת הכתובות המותרות ב-Supabase Auth. אותה תשובה בכל מקרה: לא מגלים אם הכתובת
+   רשומה. מי שנכנס/ת עם Google אין לו/ה סיסמה, ולכן זה כתוב כאן ולא רק למעלה. */
+document.getElementById('forgotPasswordBtn').addEventListener('click', async ()=>{
+  const email = document.getElementById('email').value.trim();
+  const btn = document.getElementById('forgotPasswordBtn');
+  const errEl = document.getElementById('loginError');
+  errEl.style.color = '';
+  if (!email){ errEl.textContent = 'כתבו את כתובת האימייל בשדה למעלה ולחצו שוב.'; return; }
+  btn.disabled = true;
+  try{
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
+    if (error){ errEl.textContent = authErrorText(error, 'השליחה נכשלה: '); loginHelp(); return; }
+    errEl.style.color = 'var(--ink)';
+    errEl.textContent = 'אם הכתובת רשומה, שלחנו אליה קישור לקביעת סיסמה חדשה (בדקו גם בספאם). מי שנכנס/ת עם Google אינו/ה צריך/ה סיסמה: אפשר פשוט ללחוץ על "התחברות עם Google".';
+  } catch(err){
+    console.error('password reset failed', err);
+    errEl.textContent = 'אין חיבור לשרת. כדאי לבדוק את החיבור לאינטרנט ולנסות שוב.';
+    loginHelp();
+  } finally{
+    btn.disabled = false;
+  }
+});
+
+/* מסך "סיסמה חדשה": מוצג כשהקישור מהמייל נפתח (PASSWORD_RECOVERY או type=recovery בכתובת). */
+function showRecoverCard(){
+  document.getElementById('recoverError').textContent = '';
+  showScreen('recover');
+}
+document.getElementById('recoverForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const pw = document.getElementById('recoverPassword').value;
+  const pw2 = document.getElementById('recoverPassword2').value;
+  const errEl = document.getElementById('recoverError');
+  const btn = document.getElementById('recoverBtn');
+  errEl.style.color = '';
+  if (pw.length < 8){ errEl.textContent = 'הסיסמה חייבת להכיל 8 תווים לפחות.'; return; }
+  if (pw !== pw2){ errEl.textContent = 'שתי הסיסמאות אינן זהות.'; return; }
+  btn.disabled = true; btn.textContent = 'שומר…';
+  try{
+    const { error } = await sb.auth.updateUser({ password: pw });
+    if (error){ errEl.textContent = authErrorText(error, 'לא הצלחנו לשמור: '); return; }
+    passwordRecovery = false;
+    cleanAuthParamsFromUrl();
+    const { data: { session } } = await sb.auth.getSession();
+    if (session) await routeAfterAuth(session, { force:true });
+    else showLoginCard('הסיסמה נשמרה. אפשר להיכנס.');
+  } catch(err){
+    console.error('password update failed', err);
+    errEl.textContent = 'אין חיבור לשרת. כדאי לנסות שוב.';
+  } finally{
+    btn.disabled = false; btn.textContent = 'שמירת סיסמה והמשך';
   }
 });
 
@@ -1819,6 +1882,11 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
   btn.disabled = true; btn.textContent = 'מקימים את המשרד…'; feedback.textContent = '';
   try{
     const { data: { session } } = await sb.auth.getSession();
+    // ‏visit-attr.js עוטף את fetch ומוסיף לגוף ייחוס, מזהי לחיצה ו-event_id. נטען רק כאן,
+    // עם תקרה של שנייה וחצי: מדידה לא מעכבת ולא שוברת פתיחת משרד.
+    if (window.crmNeed && !window.ShukVisitAttr){
+      await Promise.race([crmNeed('visitattr').catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
+    }
     const res = await fetch(SUPABASE_URL + '/functions/v1/create-own-agency', {
       method:'POST',
       headers: edgeHeaders(session),
@@ -1859,6 +1927,18 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
       btn.disabled = false; btn.textContent = 'יוצאים לדרך 🚀';
       return;
     }
+    // ‏sign_up: המשרד נפתח והשרת אישר. פעם אחת, ורק כאן - כל מסלולי השגיאה
+    // חזרו כבר למעלה. גם סוכן/ת שנותק/ה ופותח/ת משרד משלו/ה נספר/ת, וההבחנה
+    // ב-signup_path. בלי שם, טלפון או מייל; event_id הוא ה-UUID שיצא לשרת.
+    try {
+      const va = window.ShukVisitAttr;
+      window.dataLayer = window.dataLayer || [];
+      window.dataLayer.push({
+        event: 'sign_up', method: 'google_or_crm', role: 'manager', page_type: 'crm',
+        signup_path: data.adopted ? 'crm_adopted_agency' : 'crm_new_agency',
+        event_id: (va && va.eventId && va.eventId()) || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : undefined),
+      });
+    } catch (_) { /* מדידה לא שוברת פתיחת משרד */ }
     // המעבר הושלם — הדגל יורד, אחרת מסך פתיחת המשרד יישאר "במצב אימוץ"
     // אם נחזור אליו מסיבה כלשהי
     const wasAdopted = !!data.adopted;
@@ -2235,6 +2315,7 @@ let routedUserId = null;
 function routeAfterAuth(session, { force = false } = {}){
   const userId = session?.user?.id;
   if (!userId) return Promise.resolve();
+  if (passwordRecovery) return Promise.resolve(); // קודם סיסמה חדשה (recoverForm)
   if (authRouting) return authRouting;
   if (!force && routedUserId === userId) return Promise.resolve();
   authRouting = (async ()=>{
@@ -2579,7 +2660,7 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
       else if (key === 'shared') await start('shared', () => loadSharedWithMe());
       else if (key === 'agreements') await start('agreements', () => loadAgreements());
       else if (key === 'agenda') await start('agenda', () => loadAgenda());
-      else if (key === 'reviews' && agent.role === 'manager' && agent.agency_id){
+      else if (key === 'reviews' && (agent.role === 'manager' || agent.is_platform_admin) && agent.agency_id){
         await start('reviews', () => loadPendingReviews(agent.agency_id));
       } else if (key === 'prefs'){
         await Promise.all([
@@ -3140,7 +3221,7 @@ function openPropertyFilterFromParam(filter){
   document.getElementById('propStatusFilter').value = filter === 'unpublished' ? 'unpublished' : 'active';
   extra.value = filter;
   renderPropertiesFromTop();
-  const rows = filterProperties(myPropertyRows, propertyFilterState());
+  const rows = filterProperties(propScopeRows(), propertyFilterState());
   if (rows.length === 1) openPropertyFromParamKeepFilters(rows[0].id);
 }
 
@@ -3161,17 +3242,38 @@ function openPropertyStatusFromParam(status){
    הרשימה נטענת בקבוצות של עשרה ומסוננת לפי הפקדים, ולכן נכס ישן או מסונן
    לא היה מגיע ל-DOM. הסינון מתנקה (הסוכן/ת ביקש/ה את הנכס הזה, לא את
    הסינון של אתמול), והחלון מורחב עד אליו. */
-function openPropertyFromParam(id){
-  if (!UUID_PARAM_RE.test(id || '')) return;
-  if (!myPropertyRows.some(p => p.id === id)) return;
+async function openPropertyFromParam(id){
+  if (!UUID_PARAM_RE.test(id || '')) return false;
+  /* מנהל/ת שהגיע/ה לנכס של סוכן/ת (דשבורד המשרד, התראה): נכסי המשרד
+     נטענים רק בבחירת ההיקף, ולכן טוענים אותם כאן פעם אחת. */
+  const scopeSel = document.getElementById('propScope');
+  if (!propAllRows().some(p => p.id === id) && propIsManager() && !officePropertyLoaded && scopeSel && myPropertyAgentId){
+    scopeSel.value = 'all';
+    await loadProperties(myPropertyAgentId);
+    if (!officePropertyRows.some(p => p.id === id)){
+      // לא נכס של המשרד: חוזרים ל"הנכסים שלי", והרשימה מצוירת מחדש להיקף הזה
+      scopeSel.value = '';
+      syncPropertyFilterOptions();
+      renderPropertiesFromTop();
+    }
+  }
+  if (!propAllRows().some(p => p.id === id)) return false;
   PROP_FILTER_IDS.forEach(fid => { const el = document.getElementById(fid); if (el) el.value = ''; });
   openPropertyFromParamKeepFilters(id);
+  return true;
 }
 
 function openPropertyFromParamKeepFilters(id){
   if (typeof propOwnerTab === 'function') propOwnerTab('mine');
   const f = propertyFilterState();
-  const idx = sortProperties(myPropertyRows, f.sort).findIndex(p => p.id === id);
+  // נכס שאינו בהיקף שנבחר (שלי כשמוצג/ת סוכן/ת, או של סוכן/ת כשמוצגים שלי) -
+  // ההיקף עובר אליו
+  const scopeSel = document.getElementById('propScope');
+  if (scopeSel && !propScopeRows().some(p => p.id === id) && propAllRows().some(p => p.id === id)){
+    scopeSel.value = myPropertyRows.some(p => p.id === id) ? '' : 'all';
+    syncPropertyFilterOptions();
+  }
+  const idx = sortProperties(propScopeRows(), f.sort).findIndex(p => p.id === id);
   propTabsShown = Math.max(propTabsShown, idx + 1);
   expandedPropertyIds.add(id);
   renderProperties();
@@ -7371,6 +7473,7 @@ const AI_FEATURES = {
   ads_copy:          { label: 'נוסחי מודעות', sub: 'קונסולת השיווק', unit: 'לבקשה' },
   media_extract:     { label: 'קריאת PDF', sub: 'קבצים שנשלחו לגבריאלה', unit: 'לקובץ' },
   call_summary:      { label: 'סיכום שיחה', sub: 'יומן השיחות', unit: 'לשיחה' },
+  call_review:       { label: 'המנטור עובר על שיחה', sub: 'התנגדויות ועצות לשיחה הבאה', unit: 'לשיחה' },
   transcribe:        { label: 'תמלול הקלטות', sub: 'שיחות והודעות קוליות', unit: 'להקלטה' },
   image_classify:    { label: 'סיווג תמונות', sub: 'תמונות נכסים', unit: 'לתמונה' },
   image_visualize:   { label: 'הדמיות', sub: 'שיפוץ והלבשת בית', unit: 'להדמיה' },
@@ -8402,20 +8505,68 @@ function socialNormInstagram(v){
     .replace(/[/?#].*$/, '')
     .replace(/^@+/, '');
 }
-function socialNormFacebook(v){
-  return String(v || '').trim()
-    .replace(/^(https?:\/\/)?(www\.|m\.)?facebook\.com\//i, 'https://www.facebook.com/')
-    .replace(/\/+$/, '');
+/* ‏קישור לפייסבוק -> { url } מנורמל (https://www.facebook.com/<שם משתמש>),
+   { url: null } לשדה ריק, או { error } בעברית. מקבל כתובת מלאה או חלקית
+   (www / m / fb.com), או שם משתמש בלבד. **לא מנחש**: קישור שיתוף, קבוצה,
+   דף הבית או נתיב בלי שם משתמש נדחים עם הסבר, כי אי אפשר לתייג מהם.
+   עותק זהה ב-crm.js וב-agency-signup.html (docs/social-tagging.md). */
+function socialParseFacebook(v){
+  const raw = String(v || '').trim();
+  if (!raw) return { url: null };
+  const EX = ' פתחו את הדף העסקי בפייסבוק, העתיקו את הכתובת משורת הכתובת (למשל facebook.com/Nadlan.Afula) והדביקו אותה כאן.';
+  const BAD = { error: 'לא זיהינו כאן דף פייסבוק. הדביקו את כתובת הדף העסקי, למשל facebook.com/Nadlan.Afula, או את שם המשתמש בלבד (אותיות באנגלית, ספרות ונקודה).' };
+  if (/\s/.test(raw)) return BAD;
+  const host = raw.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.com)(?=[\/?#]|$)/i);
+  // כתובת של אתר אחר (גם דומיין חשוף כמו www.instagram.com), או נתיב בלי דומיין
+  if (!host && (/[\/:?#]/.test(raw) || /^www\.|\.(com|net|org|il|me|ly|io|app)$/i.test(raw))) return BAD;
+  const path = host ? raw.slice(host[0].length) : raw;
+  const segs = path.replace(/[?#].*$/, '').split('/').filter(Boolean);
+  const first = (segs[0] || '').toLowerCase();
+  if (!segs.length){
+    return { error: 'זו הכתובת של פייסבוק עצמה, בלי שם הדף.' + EX };
+  }
+  if (['share', 'sharer', 'sharer.php', 'share.php'].includes(first)){
+    return { error: 'זה קישור שיתוף, אי אפשר לתייג ממנו.' + EX };
+  }
+  if (first === 'groups'){
+    return { error: 'זה קישור לקבוצה, ואי אפשר לתייג קבוצה.' + EX };
+  }
+  const name = segs[0].replace(/^@+/, '');
+  const RESERVED = ['people','pages','profile','watch','events','photo','photos','reel','reels','marketplace','login','home','stories','story','gaming','hashtag','help','p','l','permalink','posts','videos',
+    'friends','messages','settings','notifications','business','search','saved','bookmarks','me','ads','live','video','public','dialog','plugins','privacy','policies','terms','games','fundraisers','feed','notes','media','login.php'];
+  if (segs.length > 1 || !/^[A-Za-z0-9.]{3,50}$/.test(name) || /\.php$/i.test(name) || !/[A-Za-z]/.test(name)
+      || RESERVED.includes(name.toLowerCase())){
+    return { error: 'בקישור הזה אין שם משתמש של דף, ולכן אי אפשר לתייג ממנו.' + EX };
+  }
+  return { url: 'https://www.facebook.com/' + name };
+}
+/* ממלא שדה פייסבוק מהמסד וזוכר את הערך השמור. ערך ישן שאי אפשר לתייג ממנו
+   (קישור שיתוף שנשמר לפני הכלל) מקבל הסבר מתחת לשדה, ו**אינו חוסם** שמירה
+   של שאר הטופס כל עוד לא נגעו בו (ראו socialReadFields). */
+function socialFillFacebook(fbId, value){
+  const el = document.getElementById(fbId);
+  const warn = document.getElementById(fbId + 'Warn');
+  const v = value || '';
+  el.value = el.dataset.saved = v;
+  const bad = socialParseFacebook(v).error;
+  if (warn){
+    warn.hidden = !bad; warn.textContent = bad ? 'הקישור השמור אינו מתאים לתיוג: ' + bad : '';
+    el.oninput = ()=>{ warn.hidden = true; };   // ההערה היא על הערך השמור, לא על מה שמוקלד עכשיו
+  }
 }
 /* מחזיר { instagram, facebook } מנורמלים, או { error } בעברית */
 function socialReadFields(igId, fbId){
   const instagram = socialNormInstagram(document.getElementById(igId).value);
-  const facebook = socialNormFacebook(document.getElementById(fbId).value);
+  const fbEl = document.getElementById(fbId);
+  const fbRaw = String(fbEl.value || '').trim();
+  let facebook = fbRaw;
+  if (fbRaw !== fbEl.dataset.saved){
+    const fb = socialParseFacebook(fbRaw);
+    if (fb.error) return fb;
+    facebook = fb.url;
+  }
   if (instagram && !/^[a-z0-9._]{1,30}$/.test(instagram)){
     return { error: 'שם המשתמש באינסטגרם אינו תקין - רק אותיות באנגלית, ספרות, נקודה וקו תחתון, עד 30 תווים.' };
-  }
-  if (facebook && (!/^https:\/\/(www\.)?facebook\.com\/\S+$/.test(facebook) || facebook.length > 300)){
-    return { error: 'הקישור לפייסבוק צריך להתחיל ב-https://www.facebook.com/' };
   }
   return { instagram: instagram || null, facebook: facebook || null };
 }
@@ -8430,7 +8581,7 @@ async function pfSocialInit(agentId){
   if (error || !data){ card.hidden = true; return; }
   card.hidden = false;
   document.getElementById('pfInstagram').value = data.instagram_handle || '';
-  document.getElementById('pfFacebook').value = data.facebook_url || '';
+  socialFillFacebook('pfFacebook', data.facebook_url);
   document.getElementById('pfSocialConsent').checked = !!data.social_tag_consent;
   pfSocialReady = true;
 }
@@ -8506,7 +8657,7 @@ async function brSocialInit(agencyId){
   if (error){ box.hidden = true; return; }
   box.hidden = false;
   document.getElementById('brInstagram').value = (data && data.instagram_handle) || '';
-  document.getElementById('brFacebook').value = (data && data.facebook_page_url) || '';
+  socialFillFacebook('brFacebook', data && data.facebook_page_url);
   document.getElementById('brSocialConsent').checked = !!(data && data.social_tag_consent);
   brSocialReady = true;
 }
@@ -8996,7 +9147,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
       }).eq('id', currentAgent.id).select('instagram_handle, facebook_url, social_tag_consent').single();
       if (sErr) throw sErr;
       document.getElementById('pfInstagram').value = soc.instagram_handle || '';
-      document.getElementById('pfFacebook').value = soc.facebook_url || '';
+      socialFillFacebook('pfFacebook', soc.facebook_url);
       document.getElementById('pfSocialConsent').checked = !!soc.social_tag_consent;
       // אישור תיוג מאוחר יותר מבטל את "לא להציע לי שוב" (‏P1-R)
       if (soc.social_tag_consent) { try { localStorage.removeItem(SOCIAL_PROMPT_NEVER_KEY); } catch(_){ } }
@@ -10133,8 +10284,11 @@ async function loadPendingReviews(agencyId){
   el.innerHTML = '<div class="empty-state">טוען…</div>';
   const { data: reviews, error } = await sb
     .from('reviews')
-    .select('id, rating, agency_rating, text, reviewer_display_name, created_at')
-    .eq('agency_id', agencyId)
+    .select('id, agent_id, source_kind, rating, agency_rating, text, reviewer_display_name, created_at')
+    // מנהל/ת הפלטפורמה רואה גם ביקורות של משרדים שאין בהם מי שיאשר אותן (RLS מגביל לשאר)
+    .or(currentAgent && currentAgent.is_platform_admin
+      ? `agency_id.eq.${agencyId},needs_platform_review.eq.true`
+      : `agency_id.eq.${agencyId}`)
     .eq('status', 'pending')
     .order('created_at', { ascending:false });
 
@@ -10155,6 +10309,9 @@ async function loadPendingReviews(agencyId){
       </div>
       ${tagsHtml([
         { text:'👤 ' + (r.reviewer_display_name || 'לקוח מאומת'), cls:'tag-key' },
+        // ביקורת דרך הזמנה אינה נשענת על ליד פתוח: המאשר/ת רואה מאיפה היא הגיעה
+        ...(r.source_kind === 'client' ? [{ text:'📁 מקובץ הלקוחות (לא ליד)', cls:'tag-warn' }] : []),
+        ...(r.source_kind === 'owner' ? [{ text:'🏠 מבעל/ת נכס (לא ליד)', cls:'tag-warn' }] : []),
         { text:`⭐ יועץ הנדל״ן ${r.rating}/5`, cls: r.rating >= 4 ? 'tag-good' : 'tag-warn' },
         // הדירוג הישיר של המשרד הוא שאלה אופציונלית בטופס, ולכן התגית מופיעה
         // רק כשניתנה תשובה. מנהל/ת המשרד מאשר/ת את הביקורת — וצריך/ה לראות
@@ -10170,10 +10327,16 @@ async function loadPendingReviews(agencyId){
     `;
     const actions = card.querySelector('.lead-actions');
 
-    addCardAction(actions, {
-      label:'✅ אישור ופרסום', cls:'btn-gold',
-      onClick:()=> moderateReview(r.id, 'published', agencyId),
-    });
+    // ביקורת דרך הזמנה על הסוכן/ת עצמו/ה: האישור אצל מנהל/ת אחר/ת (המסד אוכף)
+    const ownInvite = r.source_kind !== 'lead' && currentAgent && r.agent_id === currentAgent.id;
+    if (ownInvite){
+      actions.insertAdjacentHTML('beforebegin', '<div class="lead-meta">ביקורת עליך: מנהל/ת אחר/ת מאשר/ת אותה.</div>');
+    } else {
+      addCardAction(actions, {
+        label:'✅ אישור ופרסום', cls:'btn-gold',
+        onClick:()=> moderateReview(r.id, 'published', agencyId),
+      });
+    }
     addCardAction(actions, {
       label:'✖ דחייה',
       onClick:()=> moderateReview(r.id, 'rejected', agencyId),
@@ -12369,7 +12532,7 @@ document.getElementById('brSaveBtn').addEventListener('click', async ()=>{
       }, { onConflict: 'agency_id' }).select('instagram_handle, facebook_page_url, social_tag_consent').single();
       if (sErr) throw sErr;
       document.getElementById('brInstagram').value = soc.instagram_handle || '';
-      document.getElementById('brFacebook').value = soc.facebook_page_url || '';
+      socialFillFacebook('brFacebook', soc.facebook_page_url);
       document.getElementById('brSocialConsent').checked = !!soc.social_tag_consent;
       loadSocialPrompt(); // הכרטיס בדף הבית נעלם אחרי אישור
     }
@@ -12968,7 +13131,7 @@ async function updateMemberField(memberId, changes, agencyId, callerId){
 /* ---------- Property intake vocabulary (mirrors index.html's search filters —
    kept in sync manually since these are separate static files, no shared module) ---------- */
 const RESIDENTIAL_PTYPE_OPTIONS = [
-  'דירה','דירת גן','גג/פנטהאוז','דופלקס','מרתף/פרטר','טריפלקס','יחידת דיור','סטודיו/לופט',
+  'דירה','דירת גן','גג/פנטהאוז','מיני פנטהאוז','דופלקס','מרתף/פרטר','טריפלקס','יחידת דיור','סטודיו/לופט',
   'בית פרטי/קוטג\'','דו משפחתי','משק חקלאי/נחלה','משק עזר',
   'מגרש','בניין מגורים','מחסן','חניה','קב\' רכישה/זכות לנכס',
 ];
@@ -13455,7 +13618,9 @@ const IMAGE_BLOB_EXT = { 'image/webp':'webp', 'image/jpeg':'jpg', 'image/png':'p
 function imageBlobExt(blob){ return IMAGE_BLOB_EXT[blob && blob.type] || 'jpg'; }
 function imageBlobType(blob){ return IMAGE_BLOB_EXT[blob && blob.type] ? blob.type : 'image/jpeg'; }
 
-function fileToResizedBlob(file, maxDim = MAX_IMAGE_DIM, quality = 0.82, preferType = IMAGE_TYPE_BROWSER){
+/* שני חצאים, כי תמונת נכס מקודדת פעמיים מאותו canvas: פעם כמקור ופעם אחרי
+   השיפור האוטומטי. קידוד-פענוח-קידוד היה מוסיף דור של JPEG לכל תמונה. */
+function fileToCanvas(file, maxDim = MAX_IMAGE_DIM){
   return new Promise((resolve, reject)=>{
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -13467,15 +13632,128 @@ function fileToResizedBlob(file, maxDim = MAX_IMAGE_DIM, quality = 0.82, preferT
       canvas.height = Math.round(img.height * scale);
       const ctx = canvas.getContext('2d');
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const encode = (type)=> new Promise(res => canvas.toBlob(res, type, quality));
-      encode(preferType)
-        .then(first => (first && first.type === preferType) ? first : encode('image/jpeg'))
-        .then(blob => blob ? resolve(blob) : reject(new Error('encode failed')))
-        .catch(reject);
+      resolve(canvas);
     };
     img.onerror = ()=>{ URL.revokeObjectURL(url); reject(new Error('לא ניתן לקרוא את הקובץ')); };
     img.src = url;
   });
+}
+
+function canvasToImageBlob(canvas, quality = 0.82, preferType = IMAGE_TYPE_BROWSER){
+  const encode = (type)=> new Promise(res => canvas.toBlob(res, type, quality));
+  return encode(preferType)
+    .then(first => (first && first.type === preferType) ? first : encode('image/jpeg'))
+    .then(blob => { if (!blob) throw new Error('encode failed'); return blob; });
+}
+
+function fileToResizedBlob(file, maxDim = MAX_IMAGE_DIM, quality = 0.82, preferType = IMAGE_TYPE_BROWSER){
+  return fileToCanvas(file, maxDim).then(canvas => canvasToImageBlob(canvas, quality, preferType));
+}
+
+/* ---------- שיפור אוטומטי ועריכה (assets/photo-editor.js) ----------
+   כל תמונה חדשה לנכס עוברת שיפור עדין בדפדפן, והמקור נשמר לצדה: בזיכרון
+   עד השמירה (origBlob), ואחריה באחסון תחת orig/ עם אותו שם קובץ. כך "חזרה
+   למקור" עובדת גם בעריכה מאוחרת, בלי עמודה במסד.
+   המתג נשמר במכשיר, ודלוק כברירת מחדל (החלטת תומר, 5.12.2026).
+   docs/photo-editor.md. */
+const PHOTO_AUTO_KEY = 'crmPhotoAuto';
+function photoAutoOn(){
+  try { return localStorage.getItem(PHOTO_AUTO_KEY) !== '0'; } catch(e){ return true; }
+}
+function photoEditorReady(){
+  if (window.PhotoEditor) return Promise.resolve(true);
+  if (!window.crmNeed) return Promise.resolve(false);
+  return crmNeed('photo').then(()=> !!window.PhotoEditor).catch(()=> false);
+}
+// המוסכמה במקום אחד: המקור של <תיקייה>/<קובץ> הוא <תיקייה>/orig/<קובץ>.
+// משמשת את ההעלאה, את הקריאה לעריכה ואת המחיקה לצמיתות.
+function photoOrigPath(path){
+  const i = String(path).lastIndexOf('/');
+  return i === -1 ? null : `${path.slice(0, i)}/orig/${path.slice(i + 1)}`;
+}
+function photoOrigUrl(url){
+  const path = storagePathFromPublicUrl(url);
+  const orig = path && photoOrigPath(path);
+  return orig ? sb.storage.from(IMAGES_BUCKET).getPublicUrl(orig).data.publicUrl : null;
+}
+const photoEnhOn = (slot)=> !!(slot && slot.enhBlob && slot.blob === slot.enhBlob);
+// כל שינוי בפיקסלים מוריד את url: סלוט שכבר עלה (העלאה הצליחה, השמירה נכשלה)
+// היה מציג את הקובץ הישן ומדלג על ההעלאה מחדש
+function setSlotBlob(slot, blob){
+  if (slot.previewUrl) URL.revokeObjectURL(slot.previewUrl);
+  slot.blob = blob;
+  slot.previewUrl = URL.createObjectURL(blob);
+  delete slot.url;
+}
+// missingOk: "אין קובץ כזה" (האחסון עונה 400 או 404) חוזר כ-null. כל כשל אחר
+// נזרק: שגיאת רשת שנקראת כ"אין מקור" הייתה הופכת את התמונה המשופרת למקור.
+async function fetchImageBlob(url, missingOk){
+  const res = await fetch(url);
+  if (missingOk && (res.status === 400 || res.status === 404)) return null;
+  if (!res.ok) throw new Error('image ' + res.status);
+  return res.blob();
+}
+
+// קבצים שיורדים מהאחסון אחרי שמירה מוצלחת: הגרסה שלפני טשטוש או חיתוך
+let photoPurge = [];
+function purgeReplacedPhotos(keptUrls){
+  const kept = new Set((keptUrls || []).map(storagePathFromPublicUrl));
+  const drop = photoPurge.filter(p => p && !kept.has(p));
+  photoPurge = [];
+  if (!drop.length) return;
+  /* מחיקה שנחסמה בהרשאות (תמונה בתיקייה של סוכן/ת אחר/ת) חוזרת בלי שגיאה
+     ובלי הקובץ ברשימת מה שנמחק, ולכן בודקים את הרשימה. קובץ orig/ שלא היה
+     קיים אינו כישלון. ההודעה מושהית כדי שלא תוחלף מיד ב"הנכס נשמר". */
+  const mains = drop.filter(p => !p.includes('/orig/'));
+  const warn = (why)=>{
+    console.warn('photo purge failed', why);
+    setTimeout(()=> showToast('הגרסה הקודמת של התמונה, מלפני הטשטוש או החיתוך, לא נמחקה מהאחסון. פנו אלינו ונסיר אותה.', 9000), 3500);
+  };
+  sb.storage.from(IMAGES_BUCKET).remove(drop).then(r => {
+    const gone = new Set((r.data || []).map(o => o.name));
+    if (r.error || mains.some(p => !gone.has(p))) warn(r.error || 'not removed');
+  }, warn);
+}
+
+async function openPhotoEdit(index){
+  const slot = imageSlots[index];
+  if (!slot) return;
+  if (!(await photoEditorReady())){ showToast('עורך התמונות לא נטען. נסו שוב בעוד רגע'); return; }
+  try{
+    // לתמונה שעלתה לפני העורך אין קובץ מקור, והיא עצמה המקור
+    const origUrl = !slot.origBlob && slot.url ? photoOrigUrl(slot.url) : null;
+    const [current, fetchedOrig] = await Promise.all([
+      slot.blob || fetchImageBlob(slot.url),
+      origUrl ? fetchImageBlob(origUrl, true) : null,
+    ]);
+    const original = slot.origBlob || fetchedOrig || current;
+    if (typeof PhotoEditor === 'undefined') return;
+    // קובץ מקור באחסון = התמונה כבר שופרה או נערכה
+    const enhanced = photoEnhOn(slot) || !!slot.autoDone || !!fetchedOrig;
+    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL });
+    if (!out || imageSlots[index] !== slot) return;
+    // אחרי טשטוש או חיתוך לא שומרים מקור, והקובץ הקודם יורד מהאחסון אחרי
+    // השמירה: מי שהסתיר/ה לוחית רישוי או חתך/ה אדם מהשוליים לא רוצה שהגרסה
+    // המלאה תישאר בכתובת ציבורית
+    const hides = out.blurred || out.cropped;
+    const oldPath = hides && slot.url ? storagePathFromPublicUrl(slot.url) : null;
+    if (oldPath) photoPurge.push(oldPath, photoOrigPath(oldPath));
+    slot.origBlob = hides ? null : original;
+    slot.autoDone = out.autoDone;
+    delete slot.enhBlob;
+    setSlotBlob(slot, out.blob);
+    renderImagePreview();
+  } catch(err){
+    console.warn('photo edit failed', err);
+    showToast('לא ניתן לפתוח את התמונה לעריכה');
+  }
+}
+
+function togglePhotoEnhance(index){
+  const slot = imageSlots[index];
+  if (!slot || !slot.enhBlob) return;
+  setSlotBlob(slot, photoEnhOn(slot) ? slot.origBlob : slot.enhBlob);
+  renderImagePreview();
 }
 
 function renderImagePreview(){
@@ -13488,6 +13766,7 @@ function renderImagePreview(){
       <button type="button" class="more" title="פעולות" aria-label="פעולות על התמונה">⋮</button>
       <button type="button" class="x" title="הסרה">✕</button>
       ${imageSelectOn ? `<label class="img-pick"><input type="checkbox" data-img-pick="${i}" ${imagePicked.has(i) ? 'checked' : ''}></label>` : ''}
+      ${photoEnhOn(slot) ? '<span class="enh" title="שופרה אוטומטית">✨</span>' : ''}
       ${i === 0 ? '<div class="main-tag">ראשית</div>' : ''}`;
     el.querySelector('.x').addEventListener('click', ()=> removeImage(i));
     el.querySelector('.more').addEventListener('click', (ev)=> openImageMenu(ev.currentTarget, i));
@@ -13515,7 +13794,7 @@ let photoUndoTimer = null;
 
 function galleryDirty(){
   if (imageSlots.some(s => !s.url)) return true;
-  const saved = (myPropertyRows.find(p => p.id === editingPropertyId)?.images) || [];
+  const saved = (propRowById(editingPropertyId)?.images) || [];
   const now = imageSlots.map(s => s.url);
   return saved.join('\n') !== now.join('\n');
 }
@@ -13526,7 +13805,10 @@ function openImageMenu(btn, index){
   menu.className = 'img-menu';
   const slot = imageSlots[index];
   const saved = !!(slot && slot.url);
+  const canToggle = !!(slot && slot.enhBlob);
   menu.innerHTML = `
+    <button type="button" data-act="edit">עריכה</button>
+    ${canToggle ? `<button type="button" data-act="enh">${photoEnhOn(slot) ? 'ביטול השיפור האוטומטי' : 'החזרת השיפור האוטומטי'}</button>` : ''}
     <button type="button" data-act="main">הפיכה לראשית</button>
     <button type="button" data-act="move" ${saved ? '' : 'disabled'}>העברה לנכס אחר</button>
     <button type="button" data-act="copy" ${saved ? '' : 'disabled'}>העתקה לנכס אחר</button>
@@ -13539,6 +13821,8 @@ function openImageMenu(btn, index){
     const act = ev.target.dataset && ev.target.dataset.act;
     menu.remove();
     if (act === 'main') makeImageMain(index);
+    else if (act === 'edit') openPhotoEdit(index);
+    else if (act === 'enh') togglePhotoEnhance(index);
     else if (act === 'del') removeImage(index);
     else if (act === 'move' || act === 'copy') openPhotoMove([index], act);
   });
@@ -13562,6 +13846,15 @@ function renderImageSelectBar(){
   bar.querySelector('#npPickCancel').onclick = () => { imageSelectOn = false; imagePicked.clear(); renderImagePreview(); };
 }
 
+(function(){
+  const box = document.getElementById('npPhotoAuto');
+  if (!box) return;
+  box.checked = photoAutoOn();
+  box.addEventListener('change', () => {
+    try { localStorage.setItem(PHOTO_AUTO_KEY, box.checked ? '1' : '0'); } catch(e){}
+  });
+})();
+
 document.getElementById('npImageSelect')?.addEventListener('click', () => {
   imageSelectOn = !imageSelectOn;
   if (!imageSelectOn) imagePicked.clear();
@@ -13572,9 +13865,10 @@ function openPhotoMove(indexes, mode){
   const savedIdx = indexes.filter(i => imageSlots[i] && imageSlots[i].url).sort((a, b) => a - b);
   if (!savedIdx.length) { showToast('קודם שומרים את הנכס'); return; }
   if (galleryDirty()) { showToast('יש שינויים שלא נשמרו בתמונות. לשמור קודם?'); return; }
-  const from = myPropertyRows.find(p => p.id === editingPropertyId);
+  const from = propRowById(editingPropertyId);
   if (!from) { showToast('קודם שומרים את הנכס'); return; }
-  const others = myPropertyRows.filter(p => p.id !== from.id && p.agency_id === from.agency_id)
+  // היעדים הם נכסים של אותו/ה סוכן/ת: מנהל/ת שעורך/ת נכס של סוכן/ת לא מושך/ת תמונות אל הנכסים שלו/ה
+  const others = propAllRows().filter(p => p.id !== from.id && p.agency_id === from.agency_id && p.agent_id === from.agent_id)
     .slice().sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
   const sheet = document.createElement('div');
   sheet.className = 'photo-sheet';
@@ -13637,7 +13931,7 @@ function openPhotoMove(indexes, mode){
       sheet.remove();
       if (!res.ok || !body.ok) { showToast(body.error || 'ההעברה נכשלה'); return; }
       showPhotoUndo(body.text || 'התמונות הועברו', body.id, target.id);
-      await loadProperties();
+      await loadProperties(myPropertyAgentId);
     };
   };
 }
@@ -13662,7 +13956,7 @@ function showPhotoUndo(text, id, toId){
     const body = await res.json().catch(() => ({}));
     bar.remove();
     showToast(body.ok ? 'ההעברה בוטלה' : (body.error || 'לא ביטלתי, הנכס השתנה מאז'));
-    await loadProperties();
+    await loadProperties(myPropertyAgentId);
   };
 }
 
@@ -13681,6 +13975,7 @@ function storagePathFromPublicUrl(url){
 function resetImageState(){
   imageSlots.forEach(s => { if (s.previewUrl) URL.revokeObjectURL(s.previewUrl); });
   imageSlots = [];
+  photoPurge = [];
   document.getElementById('npImages').value = '';
   renderImagePreview();
   resetMarketingImage();
@@ -14769,12 +15064,26 @@ document.getElementById('npImages').addEventListener('change', async (e)=>{
   e.target.value = ''; // מאפשר לבחור שוב את אותו קובץ אחרי הסרה
   const room = MAX_IMAGES - imageSlots.length;
   if (room <= 0){ showToast(`אפשר עד ${MAX_IMAGES} תמונות לנכס`); return; }
+  const autoOn = photoAutoOn() && await photoEditorReady();
   for (const file of files.slice(0, room)){
     try{
       // תמונות הנכס מתפרסמות בפייסבוק ונשלחות במיילי ההתראות — ראו
       // fileToResizedBlob. לכן JPEG ולא WebP.
-      const blob = await fileToResizedBlob(file, MAX_IMAGE_DIM, 0.82, IMAGE_TYPE_EXTERNAL);
-      imageSlots.push({ blob, previewUrl: URL.createObjectURL(blob) });
+      const canvas = await fileToCanvas(file, MAX_IMAGE_DIM);
+      const origBlob = await canvasToImageBlob(canvas, 0.82, IMAGE_TYPE_EXTERNAL);
+      const slot = { blob: origBlob, origBlob };
+      // כשל בשיפור לעולם לא עוצר העלאה: התמונה נכנסת כמו שהיא
+      if (autoOn && typeof PhotoEditor !== 'undefined'){
+        try{
+          if (PhotoEditor.enhanceCanvas(canvas).changed){
+            slot.enhBlob = await canvasToImageBlob(canvas, 0.82, IMAGE_TYPE_EXTERNAL);
+            slot.blob = slot.enhBlob;
+          }
+        } catch(err){ console.warn('enhance failed', file.name, err); }
+      }
+      slot.previewUrl = URL.createObjectURL(slot.blob);
+      imageSlots.push(slot);
+      renderImagePreview(); // תמונה אחרי תמונה, ולא רק בסוף הסבב
     } catch(err){
       console.warn('resize failed', file.name, err);
       showToast('קובץ אחד לא נטען: ' + file.name);
@@ -14787,6 +15096,7 @@ document.getElementById('npImages').addEventListener('change', async (e)=>{
 // מעלה את הקבצים החדשים ומחזיר את רשימת ה-URLs המלאה לפי סדר התצוגה.
 async function resolveImageUrls(propertyId){
   const urls = [];
+  const origUploads = [];
   for (const slot of imageSlots){
     if (slot.url){ urls.push(slot.url); continue; }
     const name = `${currentAgent.id}/${propertyId}/${crypto.randomUUID()}.${imageBlobExt(slot.blob)}`;
@@ -14794,10 +15104,18 @@ async function resolveImageUrls(propertyId){
       contentType:imageBlobType(slot.blob), cacheControl:'31536000', upsert:false,
     });
     if (error) throw error;
+    // המקור נשמר לצד תמונה ששופרה או נערכה (photoOrigUrl גוזרת את הכתובת).
+    // כשל כאן אינו עוצר שמירה: בלי קובץ מקור התמונה עצמה היא המקור.
+    if (slot.origBlob && slot.origBlob !== slot.blob){
+      origUploads.push(sb.storage.from(IMAGES_BUCKET).upload(photoOrigPath(name), slot.origBlob, {
+        contentType:imageBlobType(slot.origBlob), cacheControl:'31536000', upsert:false,
+      }).then(r => { if (r.error) console.warn('orig upload failed', r.error); }, e => console.warn('orig upload failed', e)));
+    }
     const url = sb.storage.from(IMAGES_BUCKET).getPublicUrl(name).data.publicUrl;
     slot.url = url; // כדי שניסיון שמירה חוזר לא יעלה את אותו קובץ פעמיים
     urls.push(url);
   }
+  await Promise.all(origUploads);
   return urls;
 }
 
@@ -15484,7 +15802,10 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
     return;
   }
 
+  // הדגל נקרא בנפרד בפתיחת העריכה: ממתינים לו, כדי ששמירה מהירה לא תשאיר אותו כמו שהיה
+  await npNoFeeLoad;
   const payload = {
+    ...npNoFeePayload(),
     title: document.getElementById('npTitle').value,
     category: currentCategory,
     property_type: document.getElementById('npType').value,
@@ -15524,7 +15845,7 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
       ? Number(document.getElementById('npYad2Id').value.trim()) : null,
     agent2_name: document.getElementById('npAgent2Name').value.trim() || null,
     agent2_phone: document.getElementById('npAgent2Phone').value.trim() || null,
-    condition: currentCategory === 'commercial' ? null : (document.getElementById('npCondition').value || null),
+    condition: currentCategory === 'commercial' ? null : (npConditionChoice().condition || null),
     project_status: document.getElementById('npProjectStatus').value || null,
     move_in_date: document.getElementById('npMoveInDate').value || null,
     move_in_soon: document.getElementById('npMoveInSoon').checked,
@@ -15594,11 +15915,14 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
   const ownerName = document.getElementById('npOwnerName').value.trim();
   const ownerPhone = document.getElementById('npOwnerPhone').value.trim();
   if (editingPropertyId){
-    ({ error } = await sb.from('properties').update(payload).eq('id', editingPropertyId));
-    if (airLivingColumnMissing(error)) {
+    /* ‏.select('id'): ‏RLS שחוסם מחזיר 0 שורות ולא שגיאה, והטופס היה אומר
+       "נשמר" על כלום - למשל מנהל/ת שעורך/ת נכס של סוכן/ת לפני שההרשאה במסד. */
+    let res = await sb.from('properties').update(payload).eq('id', editingPropertyId).select('id');
+    if (airLivingColumnMissing(res.error)) {
       stripAirLiving(payload);
-      ({ error } = await sb.from('properties').update(payload).eq('id', editingPropertyId));
+      res = await sb.from('properties').update(payload).eq('id', editingPropertyId).select('id');
     }
+    error = propUpdateError(res, 'אין לך הרשאה לעדכן את הנכס הזה. השינויים לא נשמרו.');
   } else {
     btn.textContent = 'בודק כפילות…';
     const duplicate = await findPropertyDuplicate(payload);
@@ -15713,6 +16037,7 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
         ? await sb.from('properties').update(mediaPatch).eq('id', newPropertyId)
         : {};
       if (imgErr) throw imgErr;
+      if (mediaPatch.images) purgeReplacedPhotos(urls);
       cleanupReplacedVideo(uploadedVideoUrl ?? videoUrl);
     } catch(imgError){
       console.error(imgError);
@@ -15805,6 +16130,9 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
         planningStatus.textContent = 'המידע התכנוני נשלף אך לא נשמר - ייקלט בסבב ההשלמה הבא';
       } else if (planData.error === 'upgrade_required'){
         planningStatus.textContent = 'מידע תכנוני לא נקלט - זמין ב-PROFESSIONAL וב-Elite';
+      } else if (planData.error === 'not_your_property'){
+        // מנהל/ת שערך/ה נכס של סוכן/ת: הקליטה נעשית בשם הסוכן/ת ובמסלול שלו/ה
+        planningStatus.textContent = 'המידע התכנוני לא עודכן - רק הסוכן/ת של הנכס יכול/ה לרענן אותו, בשמירה מהחשבון שלו/ה';
       } else {
         planningStatus.textContent = 'לא נמצא מידע תכנוני לכתובת זו';
       }
@@ -15915,6 +16243,68 @@ const expandedPropertyIds = new Set();
 
 let myPropertyRows = [];
 let myPropertyAgentId = null;
+
+/* נכסי המשרד - מנהל/ת משרד רואה ועורך/ת גם את נכסי הסוכנים שלו/ה.
+   ‏myPropertyRows נשאר "שלי ומה שמסרתי" (הדשבורד, הבית, אשף ההסכמים והמונים
+   נשענים על זה), והנכסים של שאר המשרד יושבים בנפרד ב-officePropertyRows.
+   הם נטענים רק כשהמנהל/ת בוחר/ת בבורר #propScope ערך שאינו "הנכסים שלי" -
+   הכניסה ל-CRM לא משלמת עליהם. הבורר הוא היקף ולא סינון (כמו הלשוניות),
+   ולכן אינו ב-PROP_FILTER_IDS: "איפוס סינונים" לא מחזיר ל"שלי".
+   ההרשאה עצמה במסד (20271213090000). docs/office-referrals.md */
+let officePropertyRows = [];
+let officePropertyLoaded = false;
+
+// לא officeIsManager(): קובץ המשרד נטען בעצלות, והבורר לא צריך לחכות לו
+function propIsManager(){
+  return !!currentAgent && currentAgent.role === 'manager' && !!currentAgent.agency_id;
+}
+function propScopeValue(){
+  if (!propIsManager()) return '';
+  return document.getElementById('propScope')?.value || '';
+}
+// כל מה שנטען: שלי, ואחריו (כשנטענו) נכסי שאר המשרד
+function propAllRows(){
+  return officePropertyRows.length ? myPropertyRows.concat(officePropertyRows) : myPropertyRows;
+}
+// מה שהרשימה מציגה לפי הבורר: '' שלי, 'all' כל המשרד, אחרת מזהה סוכן/ת
+function propScopeRows(){
+  const scope = propScopeValue();
+  if (!scope) return myPropertyRows;
+  const all = propAllRows();
+  return scope === 'all' ? all : all.filter(p => p.agent_id === scope);
+}
+function propRowById(id){
+  return propAllRows().find(p => p.id === id) || null;
+}
+// נכס של סוכן/ת אחר/ת במשרד, שהמנהל/ת רואה בזכות התפקיד (לא נכס שמסר/ה בהפנייה)
+function propIsOfficeView(p, agentId){
+  return !!(p && p.agent_id && agentId && p.agent_id !== agentId && p.referred_by !== agentId);
+}
+// נכסי המשרד אינם של המנהל/ת עצמו/ה, ולכן agencyColleagues מספיק (בלי קובץ המשרד)
+function propAgentName(agentId){
+  return agent2Colleague(agentId)?.display_name || '';
+}
+/* עדכון שנחסם ב-RLS חוזר עם 0 שורות ובלי שגיאה. אחרי update(...).select('id'):
+   מחזיר את השגיאה, או שגיאה בעברית כשלא עודכנה אף שורה. */
+function propUpdateError(res, deniedMsg){
+  if (res.error) return res.error;
+  return (res.data && res.data.length) ? null : { message: deniedMsg };
+}
+// הבורר מוצג למנהל/ת בלבד, ושמות הסוכנים מתווספים אחרי שנכסי המשרד נטענו
+function syncPropScopeOptions(){
+  const sel = document.getElementById('propScope');
+  if (!sel) return;
+  const show = propIsManager();
+  sel.style.display = show ? '' : 'none';
+  if (!show){ sel.value = ''; return; }
+  const prev = sel.value;
+  const ids = [...new Set(officePropertyRows.map(p => p.agent_id).filter(Boolean))];
+  const agents = ids.map(id => ({ id, name: propAgentName(id) || 'סוכן/ת' }))
+    .sort((a, b) => hebCompare(a.name, b.name));
+  sel.innerHTML = '<option value="">הנכסים שלי</option><option value="all">כל נכסי המשרד</option>'
+    + agents.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+  sel.value = [...sel.options].some(o => o.value === prev) ? prev : (prev ? 'all' : '');
+}
 let propertyViewCounts = {};
 let propertyPlanningInfo = {};
 // property_id → מועד הסיום (‏ends_on) של הבלעדיות החיה עליו. ‏RLS מחזירה
@@ -15928,17 +16318,21 @@ let propertyMatchedClients = {};
    נטען פעם אחת ב-loadProperties. משמש את התגית בכרטיס ואת חלון "דוח
    לבעלים" (crm-owner-report.js). docs/listing-inventory.md */
 let propertyBoardSupply = {};
-/* משפט אחד ליועץ/ת על ההיצע בלוחות. מחירים מבוקשים, ברמת העיר. מחזיר ''
+/* משפט אחד ליועץ/ת על ההיצע בלוחות. מחירים מבוקשים, ברמת השכונה כשיש בה מספיק מודעות ואחרת העיר. מחזיר ''
    כשאין מדגם: המסד משתיק מתחת לסף, וכאן לא מנחשים. */
 function boardSupplyText(b){
   if (!b || b.status !== 'ok') return '';
   const pct = (b.subject_percentile === null || b.subject_percentile === undefined) ? null : Number(b.subject_percentile);
   const boards = Array.isArray(b.boards) ? b.boards : [];
   const names = [boards.includes('yad2') ? 'יד2' : '', boards.includes('madlan') ? 'מדלן' : ''].filter(Boolean).join(' ו') || 'הלוחות';
-  return `ב${names} יש כרגע ${Number(b.sample)} מודעות דומות${b.city ? ' ב' + b.city : ''}`
+  // scope מהמסד: neighborhood = בשכונת הנכס בלבד. city עם hood_sample = בשכונה היו מעט מדי מודעות, והמספר של העיר.
+  const inHood = b.scope === 'neighborhood' && b.neighborhood;
+  const hoodShort = b.scope === 'city' && b.neighborhood && b.hood_sample != null;
+  return `ב${names} יש כרגע ${Number(b.sample)} מודעות דומות${b.city ? ' ב' + b.city : ''}${inHood ? ', בשכונת ' + b.neighborhood : ''}`
     + ` (${b.deal_type === 'rent' ? 'להשכרה' : 'למכירה'}, אותו סוג נכס ומספר חדרים דומה).`
     + ` המחיר המבוקש החציוני ${shekel(b.median_price)}, וחצי מהמודעות בין ${shekel(b.p25_price)} ל-${shekel(b.p75_price)}.`
-    + (pct === null ? '' : ` המחיר של הנכס גבוה מ-${pct}% מהן.`);
+    + (pct === null ? '' : ` המחיר של הנכס גבוה מ-${pct}% מהן.`)
+    + (hoodShort ? ` (בשכונת ${b.neighborhood} יש רק ${Number(b.hood_sample)} מודעות דומות, מעט מדי להשוואה בה, ולכן המספרים של העיר.)` : '');
 }
 
 /* בלעדיות: שורה חיה ב-property_exclusivities (נתבעה מול הסכם חתום, ויש לה
@@ -16152,9 +16546,9 @@ const timeCompare = (a, b, dir) =>
 // אין טעם להציע "בית מלון" לסוכן/ת שכל הנכסים שלו/ה דירות
 function syncPropertyFilterOptions(){
   fillFilterSelect('propTypeFilter',
-    uniqueSorted(myPropertyRows.map(p => p.property_type)), 'כל סוגי הנכס');
+    uniqueSorted(propScopeRows().map(p => p.property_type)), 'כל סוגי הנכס');
   fillFilterSelect('propCityFilter',
-    uniqueSorted(myPropertyRows.map(p => p.city)), 'כל הערים');
+    uniqueSorted(propScopeRows().map(p => p.city)), 'כל הערים');
 }
 
 function uniqueSorted(values){
@@ -16312,13 +16706,22 @@ function renderProperties(){
   const toolbar = document.getElementById('propToolbar');
   if (!listEl) return;
 
-  if (toolbar) toolbar.hidden = myPropertyRows.length === 0;
+  // מנהל/ת בלי נכסים משלו/ה עדיין צריך/ה את הבורר כדי להגיע לנכסי המשרד
+  const scope = propScopeValue();
+  const scopeRows = propScopeRows();
+  if (toolbar) toolbar.hidden = myPropertyRows.length === 0 && !propIsManager();
   if (typeof prRenderSmart === 'function') prRenderSmart();
   if (typeof prSyncOwnerSubs === 'function') prSyncOwnerSubs();
   const countLine = document.getElementById('prCountLine');
   if (countLine) countLine.textContent = '';
 
-  if (myPropertyRows.length === 0){
+  if (scope && scopeRows.length === 0){
+    listEl.innerHTML = '<div class="empty-state">' + (officePropertyLoaded
+      ? (scope === 'all' ? 'אין עדיין נכסים במשרד.' : 'אין נכסים לסוכן/ת שנבחר/ה.') : 'טוען…') + '</div>';
+    updateFilterFoot('propFilterCount', 'propClearFilters', 0, 0, false);
+    return;
+  }
+  if (scopeRows.length === 0){
     listEl.innerHTML = '<div class="empty-state"><p>עדיין לא פרסמת נכסים.</p>'
       + '<button type="button" class="ui-btn" data-prop-empty>נכס חדש</button></div>';
     listEl.querySelector('[data-prop-empty]')?.addEventListener('click', () => {
@@ -16330,8 +16733,8 @@ function renderProperties(){
 
   const f = propertyFilterState();
   const active = propertyFilterActive(f);
-  const rows = sortProperties(filterProperties(myPropertyRows, f), f.sort);
-  updateFilterFoot('propFilterCount', 'propClearFilters', rows.length, myPropertyRows.length, active);
+  const rows = sortProperties(filterProperties(scopeRows, f), f.sort);
+  updateFilterFoot('propFilterCount', 'propClearFilters', rows.length, scopeRows.length, active);
   if (propQueryNote){
     const countEl = document.getElementById('propFilterCount');
     if (countEl) countEl.textContent += ' · הבנתי: ' + propQueryNote;
@@ -16426,6 +16829,17 @@ function renderPropertiesFromTop(){
 ['propStatusFilter','propDealFilter','propTypeFilter','propCityFilter','propRoomsFilter','propExtraFilter','propSort']
   .forEach(id => document.getElementById(id).addEventListener('change', renderPropertiesFromTop));
 document.getElementById('propClearFilters').addEventListener('click', clearPropertyFilters);
+/* בורר ההיקף: הבחירה הראשונה שאינה "הנכסים שלי" טוענת את נכסי המשרד.
+   אחריה ההחלפה מקומית, וסוג הנכס והעיר בגלולות מתעדכנים להיקף החדש. */
+document.getElementById('propScope')?.addEventListener('change', () => {
+  if (propScopeValue() && !officePropertyLoaded && myPropertyAgentId){
+    renderPropertiesFromTop();   // "טוען…"
+    loadProperties(myPropertyAgentId);
+    return;
+  }
+  syncPropertyFilterOptions();
+  renderPropertiesFromTop();
+});
 document.getElementById('propFilterToggle').addEventListener('click', e => {
   const open = document.getElementById('propToolbar').classList.toggle('is-filters-open');
   e.currentTarget.setAttribute('aria-expanded', String(open));
@@ -16464,9 +16878,11 @@ function referralSchemaMissing(error){ return !!error && /referred_(by|at)/.test
 const PROPERTY_SHARE_LEVEL_COLUMN = ', share_level';
 function shareLevelSchemaMissing(error){ return !!error && /share_level/.test(error.message || ''); }
 function airLivingColumnMissing(error){
-  return !!error && /air_directions|living_room_sqm|required_directions|min_air_directions|min_living_room_sqm/.test(error.message || '');
+  // no_broker_fee (20271221090000) נוסעת באותו מסלול: עמודה שהאתר כותב לפני שהמיגרציה רצה
+  return !!error && /air_directions|living_room_sqm|required_directions|min_air_directions|min_living_room_sqm|no_broker_fee/.test(error.message || '');
 }
 function stripAirLiving(payload){
+  delete payload.no_broker_fee;
   delete payload.air_directions;
   delete payload.living_room_sqm;
   delete payload.required_directions;
@@ -16618,6 +17034,27 @@ async function loadProperties(agentId, opts){
      עכשיו (.then - כדי שתצא ולא תחכה ל-await) ולא סבב שלם אחרי הנכסים:
      הלידים, הלקוחות והתראות ההתאמה ממתינים כולם לסוף הפונקציה הזו. */
   const hiddenIdsP = sb.rpc('unpublished_reminder_hidden_ids').then(r => r, err => ({ data: null, error: err }));
+  /* נכסי שאר המשרד - רק למנהל/ת שבחר/ה בהיקף המשרד, ובמקביל לרשימה שלי.
+     שגיאה משאירה את הרשימה שלי כמו שהיא. עמודות שעוד לא במסד: נפילה לבסיס. */
+  const wantOffice = !!propScopeValue();
+  // ‏PostgREST חותך ב-1,000 שורות בשקט, ולכן במנות עד שנגמר
+  const officeQuery = async cols => {
+    const all = [];
+    for (let from = 0; ; from += 1000){
+      const { data, error } = await sb.from('properties').select(cols)
+        .eq('agency_id', currentAgent.agency_id).neq('agent_id', agentId)
+        .order('created_at', { ascending:false }).order('id').range(from, from + 999);
+      if (error) return { data: null, error };
+      all.push(...(data || []));
+      if (!data || data.length < 1000) return { data: all, error: null };
+    }
+  };
+  const officeP = !wantOffice ? null
+    : officeQuery(propSelect + ', air_directions, living_room_sqm')
+        .then(r => r.error ? officeQuery(PROPERTY_SELECT_COLUMNS + PROPERTY_REFERRAL_COLUMNS) : r)
+        .then(r => r, err => ({ data: null, error: err }));
+  // שמות הסוכנים לבורר ולשורות - במקביל, לא סבב נוסף אחרי הנכסים
+  const colleaguesP = wantOffice ? ensureColleaguesLoaded().catch(() => {}) : null;
   let { data: props, error } = await sb
     .from('properties')
     .select(propSelect + ', air_directions, living_room_sqm')
@@ -16659,6 +17096,25 @@ async function loadProperties(agentId, opts){
       .select(PROPERTY_SELECT_COLUMNS).eq('agent_id', agentId).order('created_at', { ascending:false }));
   }
   if (typeof officePreloadNames === 'function') await officePreloadNames(props);
+  if (officeP){
+    const officeRes = await officeP;
+    if (!officeRes.error){
+      // מה שמסרתי בהפנייה כבר ברשימה שלי
+      const mineIds = new Set((props || []).map(p => p.id));
+      officePropertyRows = (officeRes.data || []).filter(p => !mineIds.has(p.id));
+      officePropertyLoaded = true;
+      await colleaguesP;
+    } else if (!officePropertyLoaded){
+      // חוזרים ל"הנכסים שלי" - אחרת הרשימה נשארת על "טוען…" בלי דרך לנסות שוב
+      const scopeSel = document.getElementById('propScope');
+      if (scopeSel) scopeSel.value = '';
+      showToast('נכסי המשרד לא נטענו. ' + heErr(officeRes.error), 6000);
+    }
+  } else if (!propScopeValue()){
+    // לא מאפסים כשההיקף נבחר בינתיים: טעינה מקבילה חדשה יותר כבר הביאה את נכסי המשרד
+    officePropertyRows = []; officePropertyLoaded = false;
+  }
+  syncPropScopeOptions();
 
   if (error){
     listEl.innerHTML = '<div class="empty-state">שגיאה בטעינת נכסים: ' + esc(heErr(error)) + '</div>';
@@ -16678,14 +17134,16 @@ async function loadProperties(agentId, opts){
   myPropertyRows = props || [];
   myPropertyAgentId = agentId;
   renderDashboardOverview();
-  if (!props || props.length === 0){
+  // התגיות (צפיות, בלעדיות, התאמות) נטענות לכל מה שעל המסך, כולל נכסי המשרד
+  const loadedRows = propAllRows();
+  if (loadedRows.length === 0){
     propertyViewCounts = {}; propertyPlanningInfo = {}; propertyShareCounts = {};
     propertyExclusivities = {}; propertyMatchedClients = {}; propertyBoardSupply = {};
     syncPropertyFilterOptions();
     renderProperties();
     return;
   }
-  const propertyIds = props.map(p=>p.id);
+  const propertyIds = loadedRows.map(p=>p.id);
 
   /* כל מה שתלוי רק במזהי הנכסים - במקביל. עד אוקטובר 2026 אלה היו חמישה
      סבבים לשרת בטור (צפיות, תכנון, שיתופים, בלעדיות+התאמות, שכונות).
@@ -16704,7 +17162,7 @@ async function loadProperties(agentId, opts){
       .in('property_id', propertyIds).neq('status', 'dismissed'),
     // ההיצע בלוחות, קריאה אחת לכל הרשימה. לפני המיגרציה הפונקציה אינה
     // קיימת: שגיאה משאירה את התגית בחוץ, כמו שאר הקריאות כאן.
-    sb.rpc('properties_board_supply', { p_ids: props.filter(p => p.status === 'active').map(p => p.id).slice(0, 500) })
+    sb.rpc('properties_board_supply', { p_ids: loadedRows.filter(p => p.status === 'active').map(p => p.id).slice(0, 500) })
       .then(r => r, () => ({ data: null })),
     // כדי שהחיפוש החופשי יכסה גם שם שכונה — הקריאה ממוטמעת ומחזירה מיד
     // אחרי הפעם הראשונה
@@ -16879,6 +17337,8 @@ function buildPropertyTab(p, agentId){
     propertyIsPromoted(p) ? '<span>🌟 מקודם</span>' : '',
     (window.OpenHouse && OpenHouse.live(p)) ? '<span>🏷 ביריד</span>' : '',
     p.referred_by ? '<span>🤝 הפנייה</span>' : '',
+    // בהיקף המשרד: של מי הנכס. נקרא בסריקה של הרשימה, בלי לפתוח כרטיס
+    (propIsOfficeView(p, agentId) && propAgentName(p.agent_id)) ? `<span>👤 ${esc(propAgentName(p.agent_id))}</span>` : '',
   ].filter(Boolean).join('');
 
   el.innerHTML = `
@@ -16927,6 +17387,11 @@ function buildPropertyTab(p, agentId){
 function buildPropertyCard(p, agentId){
   const viewCounts = propertyViewCounts;
   const planningByProperty = propertyPlanningInfo;
+  /* נכס של סוכן/ת אחר/ת שהמנהל/ת רואה בזכות התפקיד: עריכה, סטטוס, מסירה,
+     דוח לבעלים וכלי הדאטה. מה שמחייב את הארנק או את המסלול של הסוכן/ת, או
+     נעשה בשמו/ה (קידום, הקפצה, שת"פ, יריד, החתמה, תיאור, סרטון, סיור) נשאר
+     אצל הסוכן/ת - הפונקציות במסד ממילא בודקות את בעל/ת הנכס. */
+  const officeView = propIsOfficeView(p, agentId);
 
   const unitNote = propPriceUnitNote(p);
   const priceHtml = shekel(p.price) + (unitNote ? ` <span class="per">${unitNote}</span>` : '')
@@ -17097,6 +17562,7 @@ function buildPropertyCard(p, agentId){
       </div>
       <div class="pc-note-slot"></div>
       ${typeof referralNoteHtml === 'function' ? referralNoteHtml(p) : ''}
+      ${officeView ? `<div class="lead-meta referral-note">👤 נכס של ${esc(propAgentName(p.agent_id) || 'סוכן/ת במשרד')} · מוצג לך כמנהל/ת המשרד</div>` : ''}
       ${isCurrentlyPromoted && p.promoted_until ? `<div class="lead-meta">הקידום בתוקף עד ${hebDateTime(p.promoted_until)} · אחר כך ניתן לקדם שוב</div>` : ''}
     </div>
     <div class="pc-facts">
@@ -17215,7 +17681,7 @@ function buildPropertyCard(p, agentId){
   }
 
   // החתמת בעל/ת הנכס - קודם "איזה הסכם?" (רגיל או בלעדיות), והטופס נפתח עם פרטי הנכס והבעלים
-  addQuickAction(actions, {
+  if (!officeView) addQuickAction(actions, {
     label:'החתמה', icon:'signature',
     title:'הזמנת שירותי תיווך או בלעדיות מבעל/ת הנכס, עם פרטי הנכס שכבר במערכת',
     onClick:()=> openSignChooser(p),
@@ -17234,6 +17700,15 @@ function buildPropertyCard(p, agentId){
     });
   }
 
+  // חוות דעת מבעל/ת הנכס: הנכס של הסוכן/ת עצמו/ה (ההזמנה נבדקת כך גם במסד)
+  if (p.agent_id === agentId && !officeView){
+    addQuickAction(actions, {
+      label:'חוות דעת', icon:'star',
+      title:'בקשת חוות דעת מבעל/ת הנכס: הקישור נשלח מהוואטסאפ שלכם והבעלים כותב/ת בעצמו/ה',
+      onClick: () => requestReviewInvite('owner', p.id, ownerName, ownerRow?.owner_phone),
+    });
+  }
+
   if (p.status === 'active'){
     /* שת"פ ויריד הבתים הפתוחים היו שני כפתורים רחבים בשורה משלהם מתחת
        לרשת. שתי שורות שלמות לשתי פעולות, בזמן שהרשת שמעליהן נגמרה
@@ -17247,7 +17722,7 @@ function buildPropertyCard(p, agentId){
 
        זו בדיוק ההבחנה שהייתה בין ‎btn-share‎ ל-‎btn-ghost‎ ובין
        ‎btn-openhouse‎ ל-‎btn-openhouse-on‎, והיא עברה כמו שהיא לאריחים. */
-    addQuickAction(actions, {
+    if (!officeView) addQuickAction(actions, {
       label: p.shared_with_partners ? 'עדכון הפצה' : 'שת״פ',
       icon:'partners', tone: p.shared_with_partners ? '' : 'share',
       title: p.shared_with_partners
@@ -17267,7 +17742,7 @@ function buildPropertyCard(p, agentId){
        כאן מחיר: ההשתתפות חינם ובלי תלות במסלול. ראו docs/open-house-fair.md */
     const ohLive = window.OpenHouse && OpenHouse.live(p);
     const ohSoon = window.OpenHouse && OpenHouse.upcoming(p);
-    addQuickAction(actions, {
+    if (!officeView) addQuickAction(actions, {
       label: ohLive ? `ביריד · ${OpenHouse.endLabel(p)}`
            : ohSoon ? `ביריד מ-${OpenHouse.hebDay(OpenHouse.startsAt(p))}`
            : 'הכנסה ליריד',
@@ -17278,13 +17753,13 @@ function buildPropertyCard(p, agentId){
       onClick: () => openOpenHouseModal(p, agentId),
     });
 
-    addQuickAction(actions, {
+    if (!officeView) addQuickAction(actions, {
       label:'הקפצה', icon:'arrowUp', badge:'חינם', badgeFree:true,
       title:'העלאת הנכס לראש התוצאות · פעם ב-24 שעות',
       onClick:btn => bumpProperty(p.id, btn, agentId),
     });
 
-    if (!isCurrentlyPromoted){
+    if (!isCurrentlyPromoted && !officeView){
       const price = shekel(priceOf('promote_price', 20));
       const hours = priceOf('promote_duration_hours', 72);
       addQuickAction(actions, {
@@ -17303,7 +17778,7 @@ function buildPropertyCard(p, agentId){
     });
     // בטלפון הוא עולה למקום של "דף נכס", שני ברשת (‏order ב-CSS); במחשב
     // הוא נשאר אחרון
-    if (p.shared_with_partners){
+    if (p.shared_with_partners && !officeView){
       addQuickAction(actions, {
         label:'ביטול שת״פ', icon:'close', tone:'red', cls:'pc-unshare',
         title:'הפסקת השיתוף - הנכס יורד מרשימת השת״פ של המשרדים',
@@ -17347,7 +17822,7 @@ function buildPropertyCard(p, agentId){
   // לסוכן/ת מה עומד להשתנות.
   // הכפתור מוצג ל-mid/premium בלבד, בדיוק כמו דוח CMA; ה-gating עצמו נאכף
   // ב-request_property_description ובתור עצמו, ולא כאן.
-  if (p.status === 'active' && descriptionTierOk()){
+  if (p.status === 'active' && descriptionTierOk() && !officeView){
     addHubAction(hubRow, {
       label: mktState.level === 'missing' ? 'תיאור שיווקי' : 'רענון תיאור',
       icon:'sparkles', title: mktState.note,
@@ -17355,7 +17830,7 @@ function buildPropertyCard(p, agentId){
     });
   }
 
-  if (p.status === 'active'){
+  if (p.status === 'active' && !officeView){
     /* הפקת סרטון שיווקי מהתמונות של הנכס.
        הכפתור מוצג ל-mid ול-premium בלבד - ‎free‎ אינו רואה אותו, וה-gating
        האמיתי נאכף ב-‎property_video_tier‎ ב-DB ולא כאן. שתי מילים שונות לאותה
@@ -18137,7 +18612,9 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
 
   const original = actionLabel(btn);
   if (btn){ btn.disabled = true; setActionLabel(btn, 'מעדכן…'); }
-  const { error } = await sb.from('properties').update(patch).eq('id', property.id);
+  const error = propUpdateError(
+    await sb.from('properties').update(patch).eq('id', property.id).select('id'),
+    'אין לך הרשאה לעדכן את הנכס הזה. הסטטוס לא השתנה.');
   if (error){
     if (btn){ btn.disabled = false; setActionLabel(btn, original); }
     showToast(propertyStatusErrorText(error), 6000);
@@ -18145,18 +18622,23 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
   }
   // רישיון שעוד לא אושר: המסד השאיר את הנכס unpublished (license_hold_at),
   // ולכן "מופיע באתר" לא היה נכון.
-  const heldForLicense = nextStatus === 'active' && licenseState && !licenseState.cleared;
+  // licenseState הוא של מי שמחובר/ת; בנכס של סוכן/ת אחר/ת הרישיון שקובע הוא שלו/ה
+  const officeView = propIsOfficeView(property, agentId);
+  const heldForLicense = !officeView && nextStatus === 'active' && licenseState && !licenseState.cleared;
   if (heldForLicense) refreshLicenseHold();
   showToast(
     heldForLicense               ? 'הנכס יעלה לאוויר אוטומטית ברגע שרישיון התיווך שלך יאושר'
     : nextStatus === 'active'      ? 'הנכס חזר לפרסום ומופיע שוב באתר'
-    : nextStatus === 'unpublished' ? 'הנכס ירד מפרסום - הוא נשאר אצלך במערכת'
+    : nextStatus === 'unpublished' ? 'הנכס ירד מפרסום - הוא נשאר במערכת'
     : nextStatus === 'sold'        ? (patch.sale_closed_price
         ? 'הנכס סומן כנמכר, ומחיר הסגירה נרשם במאגר העסקאות'
         : 'הנכס סומן כנמכר - המחיר המבוקש נרשם במאגר ומסומן ככזה')
     : nextStatus === 'rented'      ? 'הנכס סומן כהושכר'
     : 'הנכס הועבר לארכיון');
   await loadProperties(agentId);
+  if (officeView && nextStatus === 'active' && propRowById(property.id)?.status !== 'active'){
+    showToast('הנכס יעלה לאוויר אוטומטית ברגע שרישיון התיווך של הסוכן/ת יאושר', 6000);
+  }
   refreshOpenPropertyStatusPanel(property.id);
 }
 
@@ -18164,7 +18646,7 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
    היה ממשיך להציג את המצב הקודם אחרי שינוי שנעשה ממנו עצמו. */
 function refreshOpenPropertyStatusPanel(propertyId){
   if (editingPropertyId !== propertyId) return;
-  const fresh = myPropertyRows.find(row => row.id === propertyId);
+  const fresh = propRowById(propertyId);
   if (fresh) renderPropertyStatusPanel(fresh, myPropertyAgentId);
 }
 
@@ -18183,6 +18665,8 @@ async function deletePropertyForever(property, btn, agentId){
   if (btn){ btn.disabled = true; setActionLabel(btn, 'מוחק…'); }
 
   const paths = (property.images || []).map(storagePathFromPublicUrl).filter(Boolean);
+  // גם קובצי המקור של התמונות ששופרו או נערכו. קובץ שאינו קיים אינו שגיאה.
+  paths.push(...paths.map(photoOrigPath).filter(Boolean));
   const marketingPath = property.marketing_image ? storagePathFromPublicUrl(property.marketing_image) : null;
   if (marketingPath) paths.push(marketingPath);
   if (paths.length) await sb.storage.from(IMAGES_BUCKET).remove(paths).catch(()=>{});
@@ -18418,7 +18902,9 @@ function buildPropertyStatusPanel(p, agentId, opts){
     buttons[choice.status] = btn;
   });
 
-  addChoice({
+  // מחיקה - רק של מי שמחזיק/ה בנכס. מנהל/ת שרואה נכס של סוכן/ת עורך/ת
+  // ומשנה סטטוס, ואינו/ה מוחק/ת (גם ה-RLS: "agent delete own properties")
+  if (!propIsOfficeView(p, agentId)) addChoice({
     label:'מחיקה', title:'מחיקה סופית של הנכס וכל מה שנצבר עליו', cls:'psp-danger',
     onClick: b => deletePropertyForever(p, b, agentId),
   });
@@ -19814,6 +20300,34 @@ let editingPropertyApproxPin = null;
 /* הצלע הארוכה המרבית של חלקה שמרכזה עוד נשמר כמיקום משוער. מעליה (חלקה
    חקלאית של קילומטרים) המרכז כבר אינו אומר דבר - ואז בלי פין, כמו קודם. */
 const PARCEL_APPROX_MAX_SPAN_M = 2000;
+/* "חדש מקבלן - ללא עמלת תיווך" (20271221090000). בטופס זו אפשרות נוספת ב"מצב הנכס", ובמסד אותו
+   condition = new_from_contractor ועוד הדגל properties.no_broker_fee: ערך שני של condition היה נופל מכל
+   מקום שבודק "חדש מקבלן" (פרויקטים חדשים, החיפוש, הבוטים). דף הנכס מוריד את שורת דמי התיווך לפי הדגל.
+   העמודה נוספת במיגרציה שעולה אחרי האתר, ולכן היא לא ברשימת העמודות של "הנכסים שלי": נקראת כאן
+   בנפרד, ונכתבת רק כשיש מה לכתוב (האפשרות נבחרה) או כשידוע שהעמודה קיימת (הקריאה הצליחה). */
+const NO_FEE_CONDITION = 'new_from_contractor_no_fee';
+let npNoFeeKnownFor = null, npNoFeeLoad = Promise.resolve(), npCondTouched = false;
+document.getElementById('npCondition').addEventListener('change', ()=>{ npCondTouched = true; });
+function npConditionChoice(){
+  const v = document.getElementById('npCondition').value;
+  return v === NO_FEE_CONDITION ? { condition:'new_from_contractor', noFee:true } : { condition:v, noFee:false };
+}
+function npNoFeePayload(){
+  const noFee = currentCategory !== 'commercial' && npConditionChoice().noFee;
+  return (noFee || (editingPropertyId && npNoFeeKnownFor === editingPropertyId)) ? { no_broker_fee: noFee } : {};
+}
+function loadNoBrokerFee(p){
+  npNoFeeKnownFor = null; npCondTouched = false;
+  npNoFeeLoad = (async ()=>{
+    if (!p || !p.id) return;
+    const { data, error } = await sb.from('properties').select('no_broker_fee').eq('id', p.id).maybeSingle();
+    if (error || !data || editingPropertyId !== p.id) return;
+    npNoFeeKnownFor = p.id;
+    const sel = document.getElementById('npCondition');
+    // רק אם המשתמש/ת לא נגע/ה בינתיים בבחירה
+    if (data.no_broker_fee && !npCondTouched && sel.value === 'new_from_contractor') sel.value = NO_FEE_CONDITION;
+  })().catch(()=>{});
+}
 function openEditProperty(p){
   editingPropertyId = p.id;
   // בלוק הסטטוס ראשון בטופס — זו הפעולה שמחפשים כשנכנסים ל"עריכה" בלי
@@ -19882,6 +20396,7 @@ function openEditProperty(p){
   document.getElementById('npOwnerName').value = owner?.owner_name || '';
   document.getElementById('npOwnerPhone').value = owner?.owner_phone || '';
   document.getElementById('npCondition').value = p.condition || '';
+  loadNoBrokerFee(p);
   document.getElementById('npProjectStatus').value = p.project_status || '';
   document.getElementById('npMoveInDate').value = p.move_in_date || '';
   document.getElementById('npMoveInSoon').checked = !!p.move_in_soon;
@@ -21010,7 +21525,8 @@ function expCurrentScope(){
 function expSyncFilteredOption(){
   const f = propertyFilterState();
   const active = propertyFilterActive(f);
-  if (expCurrentScope() !== 'own' || !active){
+  // בהיקף "נכסי המשרד" הרשימה שעל המסך אינה "הנכסים שלי" שהייצוא הזה מוציא
+  if (expCurrentScope() !== 'own' || !active || propScopeValue()){
     expFilteredWrap.hidden = true;
     expFilteredCheck.checked = false;
     return;
@@ -21275,12 +21791,20 @@ const LEAD_STAGES = [
 const LEAD_STAGE_LABEL = Object.fromEntries(LEAD_STAGES);
 let leadWork = new Map();
 let leadWorkReady = false;
+// מתי לחזור וניסיונות (‏20280105090000). false עד שהמיגרציה רצה - ואז הכרטיס
+// בלי "מתוזמנים", ו"לחזור במועד" פותח את טופס היומן כמו קודם (הסקיל deploy-path)
+let leadNextReady = false;
+const LEAD_WORK_COLS = 'lead_id, stage, note, updated_at';
+const LEAD_WORK_NEXT_COLS = ', next_action_at, attempts, last_attempt_at';
 
 async function loadLeadWork(agentId){
-  const { data, error } = await sb
-    .from('lead_work')
-    .select('lead_id, stage, note, updated_at')
-    .eq('agent_id', agentId);
+  let res = await sb.from('lead_work').select(LEAD_WORK_COLS + LEAD_WORK_NEXT_COLS).eq('agent_id', agentId);
+  leadNextReady = !res.error;
+  // רק עמודה חסרה (42703, לפני המיגרציה) מנסה שוב בלעדיה - לא כל תקלת רשת
+  if (res.error && res.error.code === '42703'){
+    res = await sb.from('lead_work').select(LEAD_WORK_COLS).eq('agent_id', agentId);
+  }
+  const { data, error } = res;
   if (error){
     if (!isMissingTableError(error)) console.warn('טעינת שלבי הטיפול בלידים נכשלה:', error.message);
     leadWorkReady = false;
@@ -21290,14 +21814,40 @@ async function loadLeadWork(agentId){
   return new Map((data || []).map(r => [r.lead_id, r]));
 }
 
+/* שורה אחת של lead_work מהמסד, אחרי שטריגר כתב בה (פריט ביומן שנשמר מטופס
+   היומן עם leadId, agenda_lead_next_action) */
+async function refreshLeadWorkRow(leadId){
+  if (!currentAgent || !leadNextReady) return;
+  const { data, error } = await sb.from('lead_work').select(LEAD_WORK_COLS + LEAD_WORK_NEXT_COLS)
+    .eq('lead_id', leadId).eq('agent_id', currentAgent.id).maybeSingle();
+  if (error) return;
+  if (data) leadWork.set(leadId, data);
+  else leadWork.delete(leadId);
+}
+/* פריטי יומן ששונו (בוצע, בוטל, נדחה, נערך, הועבר למחר): לכל ליד שהם מקושרים
+   אליו - השורה מחדש מהמסד וציור אחד של הלידים, אחרת "מתי לחזור" ו"באיחור" נשארים ישנים */
+function refreshLeadsForAgenda(items){
+  const ids = [...new Set((items || []).map(it => it && it.lead_id).filter(Boolean))];
+  if (!ids.length || !currentAgent || !leadNextReady) return;
+  Promise.all(ids.map(refreshLeadWorkRow)).then(() => renderLeads(currentAgent.id)).catch(() => {});
+}
+function agendaItemById(id){ return agendaItems.find(x => x.id === id) || agendaDone.find(x => x.id === id); }
+
+/* ‏upsert רק של מה שהשתנה, ועוד השלב: עמודה שלא נשלחה לא נדרסת (מועד שהיומן כתב
+   בטריגר נשאר), והשלב נשלח תמיד כי lead_work_guard_archived בודק את השורה
+   המוצעת - בלי שלב היא "חדש", וליד בארכיון היה נחסם גם בשמירת הערה. */
 async function saveLeadWork(lead, patch){
   const agentId = currentAgent?.id;
   if (!agentId) return false;
   const prev = leadWork.get(lead.id) || { lead_id: lead.id, stage:'new', note:null };
-  const row = { ...prev, ...patch, lead_id: lead.id, agent_id: agentId, updated_at: new Date().toISOString() };
+  const row = { lead_id: lead.id, agent_id: agentId, stage: prev.stage, updated_at: new Date().toISOString(), ...patch };
   const { error } = await sb.from('lead_work').upsert(row, { onConflict:'lead_id,agent_id' });
   if (error){ showToast('השמירה נכשלה: ' + heErr(error)); return false; }
-  leadWork.set(lead.id, row);
+  const next = { ...prev, ...row, _nextMs: undefined };   // ‏_nextMs: מטמון של leadNextMs
+  // שלב סופי: lead_work_final_stage במסד מאפס את המועד - כאן גם, אחרת חזרה לשלב פתוח
+  // מחזירה "באיחור" ישן שכבר אינו במסד
+  if (LEAD_FINAL_STAGES.includes(next.stage)) next.next_action_at = null;
+  leadWork.set(lead.id, next);
   // השלב משנה את "איפה הלקוחות שלי" ואת "לידים שמחכים לך" בדף הבית
   scheduleNavCounts();
   return true;
@@ -21695,16 +22245,39 @@ function leadFairChip(lead){
   return '<span class="lc-fair" title="' + esc(tip) + '">פנייה בתקופת היריד · ללא עמלת תיווך</span>';
 }
 
+/* "מה רוצה": העסקה, העיר, הנכס, ההודעה וההפנייה, ומקום לשלב ולהערה (.lc-work,
+   buildLeadWork). משותף לכרטיס המלא ול"פרטים" שמתחת לכרטיס העדיפות
+   (assets/crm-leads.js), שכבר מציג את השם, הטלפון והפעולות. ‏withFair: שם תגית
+   היריד עוברת לכאן, כי אין שם את עמודת "מי". */
+function leadNeedHtml(lead, withFair){
+  const dealLabel = lead.deal_type === 'rent' ? 'השכרה' : (lead.deal_type === 'sale' ? 'מכירה' : '');
+  const ctx = leadPropertyContext(lead);
+  const specs = [ctx.rooms, ctx.size, ctx.hood].filter(Boolean).join(' · ');
+  return `<section class="lc-need">
+        ${withFair ? leadFairChip(lead) : ''}
+        ${tagsHtml([
+          dealLabel && { text:dealLabel, cls:'tag-key' },
+          lead.city && { text:'📍 ' + lead.city + (ctx.hood ? ' · ' + ctx.hood : '') },
+          lead.property_type && { text:'🏠 ' + lead.property_type },
+        ])}
+        ${ctx.title || ctx.price ? `<div class="lc-prop">
+            ${ctx.title ? `<div class="lc-prop-title">${esc(ctx.title)}</div>` : ''}
+            <div class="lc-prop-line">${ctx.price ? `<b>${esc(ctx.price)}</b>` : ''}${ctx.price && specs ? ' · ' : ''}${esc(specs)}</div>
+          </div>` : ''}
+        ${lead.property_details ? `<div class="lead-meta">🏠 ${esc(lead.property_details)}</div>` : ''}
+        ${lead.display_message ? `<div class="lc-msg">״${esc(lead.display_message)}״</div>` : ''}
+        ${typeof referralNoteHtml === 'function' ? referralNoteHtml(lead) : ''}
+        <div class="lc-work"></div>
+      </section>`;
+}
+
 function buildLeadCard(lead, agentId, isArchived){
   const kind = leadKind(lead);
   const unlocked = lead.status === 'unlocked';
   const el = document.createElement('div');
   el.className = 'card lead-card lc ' + kind.cls + (isArchived ? ' is-archived' : '') + (unlocked ? ' lc-open' : ' lc-locked');
-  const dealLabel = lead.deal_type === 'rent' ? 'השכרה' : (lead.deal_type === 'sale' ? 'מכירה' : '');
-  const ctx = leadPropertyContext(lead);
   const fresh = leadIsFresh(lead);
   const when = fresh ? 'התקבל ' + opsAgo(leadAgeMinutes(lead)) : 'התקבל ב-' + hebDate(lead.created_at);
-  const specs = [ctx.rooms, ctx.size, ctx.hood].filter(Boolean).join(' · ');
   el.innerHTML = `
     <div class="lc-grid">
       <section class="lc-who">
@@ -21719,21 +22292,7 @@ function buildLeadCard(lead, agentId, isArchived){
         <div class="lc-when${fresh ? ' is-fresh' : ''}">🕒 ${esc(when)}</div>
         ${unlocked ? '' : '<div class="lc-lock-note">השם והטלפון ייחשפו בפתיחת הליד</div>'}
       </section>
-      <section class="lc-need">
-        ${tagsHtml([
-          dealLabel && { text:dealLabel, cls:'tag-key' },
-          lead.city && { text:'📍 ' + lead.city + (ctx.hood ? ' · ' + ctx.hood : '') },
-          lead.property_type && { text:'🏠 ' + lead.property_type },
-        ])}
-        ${ctx.title || ctx.price ? `<div class="lc-prop">
-            ${ctx.title ? `<div class="lc-prop-title">${esc(ctx.title)}</div>` : ''}
-            <div class="lc-prop-line">${ctx.price ? `<b>${esc(ctx.price)}</b>` : ''}${ctx.price && specs ? ' · ' : ''}${esc(specs)}</div>
-          </div>` : ''}
-        ${lead.property_details ? `<div class="lead-meta">🏠 ${esc(lead.property_details)}</div>` : ''}
-        ${lead.display_message ? `<div class="lc-msg">״${esc(lead.display_message)}״</div>` : ''}
-        ${typeof referralNoteHtml === 'function' ? referralNoteHtml(lead) : ''}
-        <div class="lc-work"></div>
-      </section>
+      ${leadNeedHtml(lead, false)}
       <section class="lc-act">
         <div class="lc-primary"></div>
         <div class="lc-hint"></div>
@@ -21765,7 +22324,7 @@ function buildLeadCard(lead, agentId, isArchived){
     const wa = waLink(lead.display_phone);
     if (wa){
       addCardAction(primary, { label:'💬 וואטסאפ', cls:'btn-share', blank:true,
-        href: wa + '?text=' + encodeURIComponent(leadWhatsAppText(lead, ctx)),
+        href: wa + '?text=' + encodeURIComponent(leadWhatsAppText(lead, leadPropertyContext(lead))),
         title:'נפתח עם הודעת פתיחה מוכנה - אפשר לערוך לפני השליחה',
         onClick: () => markLeadResponded(lead) });
     }
@@ -21782,7 +22341,21 @@ function buildLeadCard(lead, agentId, isArchived){
       hint.textContent = 'אין מספר במודעה. המודעה נפתחת מהכרטיס הזה. המערכת לא פונה לבעלים.';
     }
     if (leadWorkReady) buildLeadWork(el.querySelector('.lc-work'), lead, isArchived);
+  }
+  leadSecondaryActions(secondary, lead, agentId, isArchived);
+  return el;
+}
 
+/* הפעולות המשניות של ליד: המודעה בלוח, חוות דעת, המנטור, מסירה, דיווח וארכיון.
+   בכרטיס המלא הן בשורה התחתונה, ובכרטיס העדיפות בתפריט "⋯" (assets/crm-leads.js) -
+   אותה רשימה בשני המקומות, כדי שפעולה חדשה לא תיעלם מאחד מהם. */
+function leadSecondaryActions(secondary, lead, agentId, isArchived){
+  const unlocked = lead.status === 'unlocked';
+  if (unlocked){
+    const tel = String(lead.display_phone || '').replace(/[^\d+]/g, '');
+    const wa = waLink(lead.display_phone);
+    const boardUrl = leadCardListingHref(lead);
+    const boardLabel = boardListingLabel(lead);
     // הליד פתוח - כלומר הטלפון האמיתי כבר חשוף ב-display_phone, וזו הנקודה
     // היחידה במערכת שממנה אפשר לבקש חוות דעת (הביקורת מאומתת מול הליד).
     // וואטסאפ ראשון כי זו הדרך שבה זה באמת נשלח; העתקת קישור נשארת לגיבוי.
@@ -21840,12 +22413,13 @@ function buildLeadCard(lead, agentId, isArchived){
     title:'הליד יורד מהרשימה ונשמר בארכיון - אפשר להחזיר אותו בכל רגע',
     onClick: btn => archiveLead(lead, btn, agentId),
   });
-  return el;
 }
 
 /* השלב וההערה. השלב נשמר מיד בבחירה, וההערה בכפתור שמופיע רק כשיש מה
-   לשמור - כרטיס שמחכה ל"שמירה" שאיש לא לחץ עליה הוא הערה שאבדה בשקט. */
-function buildLeadWork(wrap, lead, isArchived){
+   לשמור - כרטיס שמחכה ל"שמירה" שאיש לא לחץ עליה הוא הערה שאבדה בשקט.
+   ‏onStage: נקרא אחרי שינוי שלב שנשמר - ב"פרטים" של כרטיס העדיפות התגית, הנקודה
+   והלשונית תלויות בשלב, ולכן הרשימה מצוירת מחדש (crm-leads.js). */
+function buildLeadWork(wrap, lead, isArchived, onStage){
   const cur = leadWork.get(lead.id) || {};
   const uid = 'lcw-' + lead.id;
   // ליד בארכיון נשאר בשלב סופי (lead_work_guard_archived במסד). כדי להחזיר
@@ -21880,6 +22454,7 @@ function buildLeadWork(wrap, lead, isArchived){
     const pill = wrap.closest('.prop-tab')?.querySelector('.tab-pill');
     if (pill) pill.textContent = leadPillLabel(lead);
     showToast('השלב עודכן: ' + LEAD_STAGE_LABEL[stage.value]);
+    if (onStage) onStage();
   });
   note.addEventListener('input', ()=>{
     save.hidden = note.value.trim() === String(leadWork.get(lead.id)?.note || '').trim();
@@ -21913,6 +22488,12 @@ function reviewLink(leadId){
   return window.location.origin + '/review-request?lead=' + leadId;
 }
 
+/* נוסח ההודעה לבקשת חוות דעת: אחד לליד, ללקוח/ה ולבעלים. רק הקישור והברכה, בלי נוסח של חוות דעת. */
+function reviewRequestText(name, link){
+  return (name ? `היי ${name},` : 'היי,') + '\n' +
+    'שמחתי לעזור! אשמח מאוד אם תוכל/י להשאיר חוות דעת קצרה - זה לוקח פחות מדקה ועוזר לי מאוד:\n' + link;
+}
+
 /* פתיחת וואטסאפ עם הודעה מוכנה. הקישור נפתח בחלון חדש ולא נשלח מהשרת -
    ההודעה יוצאת מהמספר של הסוכן/ת עצמו/ה, וזו הסיבה שהיא גם נקראת אישית
    ולא כהודעת מערכת. */
@@ -21920,11 +22501,7 @@ function sendReviewLinkWhatsApp(lead){
   const wa = waLink(lead.display_phone);
   if (!wa){ showToast('אין מספר טלפון תקין לליד הזה'); return; }
   const name = (lead.display_name || '').trim();
-  const text =
-    (name ? `היי ${name},` : 'היי,') + '\n' +
-    'שמחתי לעזור! אשמח מאוד אם תוכל/י להשאיר חוות דעת קצרה - זה לוקח פחות מדקה ועוזר לי מאוד:\n' +
-    reviewLink(lead.id);
-  window.open(wa + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
+  window.open(wa + '?text=' + encodeURIComponent(reviewRequestText(name, reviewLink(lead.id))), '_blank', 'noopener');
 }
 
 function copyReviewLink(leadId, btn){
@@ -21932,13 +22509,51 @@ function copyReviewLink(leadId, btn){
   const original = btn.textContent;
   const finish = (msg)=>{ btn.textContent = msg; setTimeout(()=> btn.textContent = original, 2000); };
   if (navigator.clipboard && window.isSecureContext){
-    navigator.clipboard.writeText(link).then(()=> finish('✓ הקישור הועתק')).catch(()=>{
+    navigator.clipboard.writeText(link).then(()=>{ finish('✓ הקישור הועתק'); showToast('הקישור הועתק'); }).catch(()=>{
       showToast('לא ניתן להעתיק אוטומטית - הקישור: ' + link);
     });
   } else {
     // navigator.clipboard דורש HTTPS/localhost - כשפותחים file:// ישירות זה לא זמין,
     // אז מציגים את הקישור ב-toast כדי שאפשר יהיה להעתיק ידנית ולשלוח ללקוח
     showToast('העתיקו ידנית: ' + link, 8000);
+  }
+}
+
+/* בקשת חוות דעת מלקוח/ה מהקובץ או מבעל/ת נכס (kind: 'client' | 'owner').
+   אין להם ליד, ולכן האימות הוא הזמנה שהמסד יוצר (review_invite_create) רק
+   ללקוח/ה או לנכס של הסוכן/ת המחובר/ת. ההודעה יוצאת מהמספר של הסוכן/ת
+   (וואטסאפ בחלון חדש), והלקוח/ה כותב/ת בעצמו/ה בטופס: אין נוסח של חוות
+   דעת. בלי מספר תקין - מועתק הקישור. docs/agent-reviews.md */
+let reviewInviteBusy = false;
+async function requestReviewInvite(kind, subjectId, name, phone){
+  if (reviewInviteBusy) return;
+  reviewInviteBusy = true;
+  const wa = waLink(phone);
+  // החלון נפתח עכשיו, בתוך הלחיצה: ב-Safari ובאייפון חלון שנפתח אחרי קריאת רשת נחסם
+  const win = wa ? window.open('', '_blank') : null;
+  if (win) win.opener = null;
+  const done = msg => { if (win) win.close(); if (msg) showToast(msg); };
+  try{
+    const { data, error } = await sb.rpc('review_invite_create', { p_kind: kind, p_subject: subjectId });
+    if (error) return done('שגיאה: ' + heErr(error));
+    if (data?.status === 'already_reviewed') return done('כבר נכתבה חוות דעת דרך הקישור הזה. אין צורך לבקש שוב.');
+    if (data?.status !== 'ok' || !data.invite_id){
+      return done('לא נמצא ' + (kind === 'owner' ? 'נכס' : 'לקוח/ה') + ' שלכם עם המזהה הזה.');
+    }
+    const link = window.location.origin + '/review-request?invite=' + data.invite_id;
+    if (win){
+      win.location.href = wa + '?text=' + encodeURIComponent(reviewRequestText(name, link));
+      return;
+    }
+    // אין מספר תקין, או שהדפדפן חסם את החלון: הקישור מועתק, ואם ההעתקה נכשלה הוא מוצג
+    const why = wa ? 'הדפדפן חסם את פתיחת הוואטסאפ' : 'אין מספר תקין';
+    let copied = false;
+    if (navigator.clipboard && window.isSecureContext){
+      copied = await navigator.clipboard.writeText(link).then(() => true, () => false);
+    }
+    showToast(copied ? why + ', ולכן הקישור הועתק: אפשר להדביק ולשלוח.' : why + '. הקישור: ' + link, copied ? undefined : 8000);
+  } finally {
+    reviewInviteBusy = false;
   }
 }
 
@@ -22094,6 +22709,7 @@ const CARD_ICONS = {
   arrowUp:  '<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>',
   megaphone:'<path d="m3 11 18-5v12L3 14v-3Z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
   qr:       '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3Z"/><path d="M18 18h3v3h-3Z"/>',
+  star:     '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/>',
   chart:    '<path d="M3 3v18h18"/><path d="M7.5 16v-5"/><path d="M12 16V8"/><path d="M16.5 16v-3"/>',
   map:      '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Z"/><path d="M9 3v15"/><path d="M15 6v15"/>',
   sparkles: '<path d="m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9Z"/><path d="m18.5 15 .8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8Z"/>',
@@ -24468,14 +25084,16 @@ function buildClientCard(c){
     { label:'📅 פגישה / תזכורת',
       onClick:()=> openAgendaForm({ clientId: c.id, kind:'meeting', title:'פגישה עם ' + c.full_name }) },
   ];
-  // השיחות וההקלטות - רק למי שיש לו/ה יומן שיחות; אצל כל השאר היה נפתח "אין שיחות"
-  const withCalls = callsBlockVisible();
-  if (withCalls){
-    moreItems.push({ label:'📞 שיחות והקלטות',
-      onClick:()=> toggleClientCalls(c, more.querySelector('.client-calls-btn'), el) });
+  // חוות דעת מהלקוח/ה (או מהבעלים): רק בקובץ של הסוכן/ת עצמו/ה, כמו ההזמנה במסד
+  if (c.agent_id === currentAgent.id){
+    moreItems.push({ label:'⭐ בקשת חוות דעת',
+      onClick:()=> requestReviewInvite('client', c.id, (c.full_name || '').trim(), c.phone) });
   }
+  // היסטוריית הקשר - לכולם; השיחות שבה רק למי שיש לו/ה יומן שיחות (toggleClientCalls)
+  moreItems.push({ label:'🕓 היסטוריית קשר',
+    onClick:()=> toggleClientCalls(c, more.querySelector('.client-calls-btn'), el) });
   buildCardMenu(more, moreItems);
-  if (withCalls) more.querySelector('.card-menu-pop button:last-child').classList.add('client-calls-btn');
+  more.querySelector('.card-menu-pop button:last-child').classList.add('client-calls-btn');
 
   // מחיקה היא הפעולה היחידה כאן שאי אפשר לבטל, ולכן היא בתפריט ⋮ ולא
   // לצד "עריכה". מסירה בהפנייה - מנהל/ת משרד בלבד. ומחיקה רק למי שמטפל/ת:
@@ -24644,7 +25262,7 @@ let matchSort = 'score';
    - נפרד מהנכסים, בכותרת משלו. מודעה ציבורית אינה נכס של הסוכן/ת, ואין לה
      "למיניסייט": המיניסייט שולח רק מהמאגר (הסקיל client-showcase).
    - הקישור הוא כפתור, ורק לכתובת https של יד2, מדלן או פייסבוק.
-   - כשלא נבדק (מאפיין חובה, בלי עיר) נאמר שלא נבדק, ולא "אין מודעות".
+   - כשלא נבדק (בלי עיר; מאפיין חובה אינו חוסם את הלוחות מ-29.11.2026) נאמר שלא נבדק, ולא "אין מודעות".
    הבלוק נטען אחרי שהמגירה נפתחה ואינו מעכב אותה. לפני המיגרציה הפונקציה
    אינה קיימת, ואז הוא פשוט לא מופיע. */
 const BOARD_SOURCE_LABELS = { yad2:'יד2', madlan:'מדלן', facebook:'קבוצת פייסבוק' };
@@ -24666,12 +25284,21 @@ function boardMatchRow(m){
   const was = m.price_was ? ` <span class="mb-was">ירד מ-${shekel(m.price_was)}</span>` : '';
   const psm = m.price_per_sqm ? ` · ${shekel(m.price_per_sqm)}/מ״ר` : '';
   const href = boardListingHref(m.url);
+  // מ-20271215090000: מה שהלקוח/ה ביקש/ה והמודעה ציינה, ודרישת חובה שלא צוינה.
+  // לפני המיגרציה השדות חסרים, והשורה נשארת כמו שהייתה.
+  const stated = Array.isArray(m.features_matched) ? m.features_matched.map(featureLabel).filter(Boolean) : [];
+  const unverified = Array.isArray(m.features_unverified) ? m.features_unverified.map(featureLabel).filter(Boolean) : [];
+  const feats = [
+    stated.length ? `צוין במודעה: ${stated.join(', ')}` : '',
+    unverified.length ? `לוודא במודעה: ${unverified.join(', ')}` : '',
+  ].filter(Boolean).map(esc).join(' · ');
   return `<div class="mb-row">
       <div class="mb-main">
         <div class="mb-line">${bits}</div>
+        ${feats ? `<div class="lead-meta">${feats}</div>` : ''}
         <div class="mb-price"><b>${shekel(m.price)}</b>${m.deal_type === 'rent' ? ' לחודש' : ''}${esc(psm)}${was}</div>
       </div>
-      <span class="mb-score" title="לפי מה שמופיע במודעה, בלי מאפיינים">${esc(m.score)}%</span>
+      <span class="mb-score" title="לפי מה שמופיע במודעה, כולל מאפיינים שהיא ציינה">${esc(m.score)}%</span>
       ${href ? `<a class="btn btn-ghost mb-open" href="${esc(href)}" target="_blank" rel="noopener noreferrer">פתיחה ב${esc(src || 'לוח')}</a>` : ''}
     </div>`;
 }
@@ -24699,6 +25326,9 @@ function boardMatchesHtml(r){
   return head
     + `<div class="lead-meta">מודעות ציבוריות, לא נכסים שלך או של המשרד. ${total === items.length
         ? `${total} מודעות מתאימות.` : `מוצגות ${items.length} מתוך ${total} מודעות מתאימות.`}${tie}</div>`
+    + (Array.isArray(r.features_ignored) && r.features_ignored.length
+        ? `<div class="lead-meta">בחלק מהמודעות ביד 2 ובמדלן לא צוין: ${esc(r.features_ignored.map(featureLabel).join(', '))}. יש לוודא במודעה.</div>`
+        : '')
     + items.map(boardMatchRow).join('');
 }
 /* ---------- פוסטים בפייסבוק (ביקוש פתוח) במגירת ההתאמות ----------
@@ -24736,7 +25366,7 @@ function demandMatchRow(m){
 }
 function demandMatchesHtml(r){
   if (!r || typeof r !== 'object') return '';
-  // לא נבדק או כבר נאמר בבלוק של הלוחות (מאפיין חובה, בלי עיר), ולקוח/ה מסחרי/ת
+  // לא נבדק או כבר נאמר בבלוק של הלוחות (בלי עיר; מאפיין חובה אינו חוסם את הלוחות מ-29.11.2026), ולקוח/ה מסחרי/ת
   if (['unavailable', 'unsupported', 'no_city', 'skipped_feature'].includes(r.status)) return '';
   const head = '<div class="mb-h">פוסטים בפייסבוק: בעלי נכס שמחפשים סוכן</div>';
   if (r.status === 'none'){
@@ -25776,7 +26406,7 @@ function callsFilterActive(f){ return !!(f.q || f.from || f.to || f.sort !== 'ne
 async function refreshCallList(){
   const f = callsFilterState();
   let q = sb.from('agent_calls')
-    .select('id, from_number, client_id, status, duration_sec, recording_path, transcript, summary, extracted, created_at, error, archived_at, handled_at')
+    .select('id, agent_id, from_number, client_id, status, duration_sec, recording_path, transcript, summary, extracted, created_at, error, archived_at, handled_at')
     .eq('agent_id', currentAgent.id);
   if (f.from) q = q.gte('created_at', new Date(f.from + 'T00:00:00').toISOString());
   if (f.to){ const end = new Date(f.to + 'T00:00:00'); end.setDate(end.getDate() + 1); q = q.lt('created_at', end.toISOString()); }
@@ -26483,9 +27113,10 @@ async function archiveCallsOfAddedClient(c){
   renderCalls();
 }
 
-/* שורת שיחה - אחת לבלוק "שיחות אחרונות" ולכרטיס הלקוח/ה. ‏inCard: בכרטיס
-   כבר ברור מי הלקוח/ה, ולכן בלי "הוספה לקובץ". */
-function callRowHtml(c, inCard){
+/* שורת שיחה - אחת לבלוק "שיחות אחרונות", לכרטיס הלקוח/ה ול"פרטים" של ליד
+   (leadCallBlock ב-crm-leads.js). ‏inCard: בכרטיס כבר ברור מי הלקוח/ה, ולכן
+   בלי "הוספה לקובץ". ‏inLead: בלי ארכוב ומחיקה - הם שייכים ליומן השיחות. */
+function callRowHtml(c, inCard, inLead){
   const client = c.client_id ? clientRows.find(r => r.id === c.client_id) : null;
   const phone = callLocalPhone(c.from_number);
   const name = client ? client.full_name : ((c.extracted && c.extracted.caller_name) || '');
@@ -26510,17 +27141,18 @@ function callRowHtml(c, inCard){
     ${insights}
     <div class="call-actions">
       ${c.recording_path ? '<button type="button" class="btn btn-ghost" data-call-act="play">▶ השמעה</button>' : ''}
-      ${c.transcript ? '<button type="button" class="btn btn-ghost" data-call-act="transcript">📝 תמלול</button>' : ''}
+      ${c.transcript && !inLead ? '<button type="button" class="btn btn-ghost" data-call-act="transcript">📝 תמלול</button>' : ''}
+      ${callReviewable(c) && !inLead ? '<button type="button" class="btn btn-ghost" data-call-act="mentor">🧭 המנטור</button>' : ''}
       ${canUpdate ? '<button type="button" class="btn btn-ghost" data-call-act="update">🔄 עדכון הכרטיס מהשיחה</button>' : ''}
       ${!inCard && !client && (phone || name) ? '<button type="button" class="btn btn-ghost" data-call-act="add">➕ הוספה לקובץ</button>' : ''}
       ${!inCard && phone ? `<a class="btn btn-ghost" href="tel:${esc(phone)}">📞 חיוג</a>` : ''}
       ${badge === 'missed' ? (c.handled_at
         ? '<button type="button" class="btn btn-ghost" data-call-act="unhandle" title="ביטול הסימון">✓ חזרתי</button>'
         : '<button type="button" class="btn btn-gold" data-call-act="handled" title="סימון שחזרת ללקוח/ה - מנהל/ת המשרד לא יקבל/תקבל התראה">✔ חזרתי</button>') : ''}
-      <button type="button" class="btn btn-ghost" data-call-act="archive" title="${c.archived_at ? 'החזרה מהארכיון' : 'הסתרה מהרשימה, בלי למחוק'}">${c.archived_at ? '↩ מהארכיון' : '🗄 ארכוב'}</button>
-      ${callCanDelete() ? '<button type="button" class="call-del" data-call-act="delete">מחיקת השיחה וההקלטה</button>' : ''}
+      ${inLead ? '' : `<button type="button" class="btn btn-ghost" data-call-act="archive" title="${c.archived_at ? 'החזרה מהארכיון' : 'הסתרה מהרשימה, בלי למחוק'}">${c.archived_at ? '↩ מהארכיון' : '🗄 ארכוב'}</button>`}
+      ${!inLead && callCanDelete() ? '<button type="button" class="call-del" data-call-act="delete">מחיקת השיחה וההקלטה</button>' : ''}
     </div>
-    ${callCanDelete() ? '' : '<p class="call-del-note">מחיקה אפשרית רק למנהל/ת המשרד</p>'}
+    ${inLead || callCanDelete() ? '' : '<p class="call-del-note">מחיקה אפשרית רק למנהל/ת המשרד</p>'}
   </div>`;
 }
 
@@ -26547,7 +27179,7 @@ document.addEventListener('click', async e => {
     const { data, error } = await sb.rpc('agent_call_set_handled', { p_call_id: c.id, p_handled: on });
     if (error || !data){ btn.disabled = false; showToast('הסימון נכשל' + (error ? ': ' + heErr(error) : '')); return; }
     c.handled_at = on ? new Date().toISOString() : null;
-    row.outerHTML = callRowHtml(c, !!row.closest('.client-calls'));
+    row.outerHTML = callRowHtml(c, !!row.closest('.client-calls, .lp-call'), !!row.closest('.lp-call'));
     showToast(on ? 'סומן שחזרת ללקוח/ה' : 'הסימון בוטל');
     return;
   }
@@ -26563,6 +27195,15 @@ document.addEventListener('click', async e => {
     audio.src = data.signedUrl;
     row.appendChild(audio);
     audio.play().catch(()=>{});
+    return;
+  }
+  if (act === 'mentor'){
+    const open = row.querySelector('.call-review');
+    if (open){ open.remove(); return; }
+    const box = document.createElement('div');
+    box.className = 'call-review';
+    row.appendChild(box);
+    callReviewLoad(box, c);
     return;
   }
   if (act === 'transcript'){
@@ -26591,6 +27232,66 @@ document.addEventListener('click', async e => {
   }
   if (act === 'update') return updateClientFromCall(c, btn);
 });
+
+/* ניתוח המנטור לשיחה (agent_calls.review, ‏_shared/call-review.ts, docs/call-tracking.md "המנטור עובר
+   על השיחה"): התנגדויות ואיך נענו, הערות על מהלך השיחה ועצות לשיחה הבאה. נטען רק כשפותחים אותו -
+   העמודות לא בשאילתות של היומן והלידים, כדי שקוד שעלה לפני המיגרציה לא ייפול. משותף ליומן
+   השיחות, לכרטיס הלקוח/ה ("🧭 המנטור") וללשונית "המנטור" בליד. הרשימות - עותק של
+   call-review-format.ts (מפתח חדש בשני המקומות). */
+const CALL_OBJECTION_HE = { price:'מחיר הנכס', commission:'עמלה ודמי תיווך', exclusivity:'בלעדיות',
+  self_sell:'רוצה למכור או להשכיר לבד', other_agent:'עובד/ת עם יועץ/ת אחר/ת', timing:'לא עכשיו',
+  trust:'אמון', property:'הנכס עצמו', financing:'מימון ומשכנתא', think_it_over:'צריך/ה לחשוב', other:'אחר' };
+const CALL_STAGE_HE = { opening:'פתיחה', discovery:'שאלות גילוי', value:'הצגת ערך',
+  objections:'טיפול בהתנגדויות', close:'סגירה והצעד הבא', tone:'טון והקשבה' };
+const CALL_HANDLED_HE = { well:['נענתה', 'ok'], partial:['נענתה חלקית', 'mid'], not_handled:['לא נענתה', 'miss'] };
+/* אותו סף כמו CALL_REVIEW_MIN_CHARS בשרת: שיחה קצרה מזה אינה מנותחת */
+function callReviewable(c){ return !!(c && c.status === 'answered' && c.transcript && String(c.transcript).length >= 200); }
+/* מי יכול/ה להפעיל ניתוח (twilio-voice?task=review): הסוכן/ת של השיחה, או מנהל/ת המשרד */
+function callReviewCanRun(c){ return !!currentAgent && (c.agent_id === currentAgent.id || currentAgent.role === 'manager'); }
+
+function callReviewHtml(rv){
+  const list = (items, fn) => items && items.length ? items.map(fn).join('') : '';
+  const obj = list(rv.objections, o => {
+    const [h, tone] = CALL_HANDLED_HE[o.handled] || CALL_HANDLED_HE.not_handled;
+    return `<li class="cr-obj"><div class="cr-obj-h"><span class="cr-tag">${esc(CALL_OBJECTION_HE[o.type] || 'אחר')}</span><span class="cr-handled is-${tone}">${h}</span></div>
+      <q>${esc(o.quote)}</q>${o.how_handled ? `<p><b>מה נאמר:</b> ${esc(o.how_handled)}</p>` : ''}
+      ${o.suggested_reply ? `<p class="cr-reply"><b>אפשר לומר:</b> ${esc(o.suggested_reply)}</p>` : ''}</li>`;
+  });
+  const notes = list(rv.notes, n => `<li><b>${esc(CALL_STAGE_HE[n.stage] || '')}:</b> ${esc(n.note)}${n.suggestion ? `<br><span class="cr-reply">${esc(n.suggestion)}</span>` : ''}</li>`);
+  const tips = list(rv.tips, t => `<li>${esc(t)}</li>`);
+  return `<p class="cr-verdict">${esc(rv.verdict)}</p>`
+    + (tips ? `<h5>לשיחה הבאה</h5><ol class="cr-tips">${tips}</ol>` : '')
+    + `<h5>התנגדויות</h5>` + (obj ? `<ul class="cr-list">${obj}</ul>` : '<p class="cr-empty">לא עלו התנגדויות בשיחה.</p>')
+    + (notes ? `<h5>מהלך השיחה</h5><ul class="cr-list cr-notes">${notes}</ul>` : '')
+    + '<p class="cr-foot">ניתוח של המנטור AI על התמלול - כדאי לבדוק מול ההקלטה.</p>';
+}
+
+async function callReviewLoad(box, c){
+  box.innerHTML = '<p class="cr-empty">טוען את ניתוח המנטור...</p>';
+  const { data, error } = await sb.from('agent_calls')
+    .select('review, review_error, review_started_at, processed_at').eq('id', c.id).maybeSingle();
+  if (error || !data){ box.innerHTML = '<p class="cr-empty">ניתוח המנטור עוד לא זמין.</p>'; return; }
+  if (data.review){ box.innerHTML = callReviewHtml(data.review); return; }
+  // עובד עכשיו: נתפס בחמש הדקות האחרונות (CALL_REVIEW_CLAIM_MS), או שהסיכום עוד לא נגמר
+  const ago = t => t ? Date.now() - new Date(t).getTime() : Infinity;
+  const running = !data.review_error && (ago(data.review_started_at) < 5 * 60000 || (!data.processed_at && ago(c.created_at) < 30 * 60000));
+  const canRun = !running && callReviewCanRun(c);
+  box.innerHTML = `<p class="cr-empty">${running ? 'המנטור עוד עובר על השיחה. אפשר לחזור בעוד כמה דקות.'
+    : esc(data.review_error || 'המנטור עוד לא עבר על השיחה הזו.')}</p>`
+    + (canRun ? `<button type="button" class="btn btn-ghost btn-sm" data-cr-run>${data.review_error ? 'ניתוח חוזר' : 'ניתוח המנטור'}</button>` : '');
+  const run = box.querySelector('[data-cr-run]');
+  if (!run) return;
+  run.addEventListener('click', async () => {
+    run.disabled = true;
+    run.textContent = 'המנטור עובר על השיחה...';
+    const { ok, data: res } = await edgeCall(SUPABASE_URL + '/functions/v1/twilio-voice?task=review', { call_id: c.id });
+    if (ok && res.review){ box.innerHTML = callReviewHtml(res.review); return; }
+    if (res && (res.error === 'already_reviewed' || res.error === 'review_busy')) return callReviewLoad(box, c);
+    run.disabled = false;
+    run.textContent = 'ניתוח חוזר';
+    showToast(res && res.message ? res.message : 'ניתוח המנטור נכשל: ' + heErr(res && res.error));
+  });
+}
 
 /* מחיקה - ההקלטה והשורה, דרך twilio-voice?task=delete (מחיקה מ-storage
    מהדפדפן אינה אפשרית: ה-policy של הדלי מתיר רק קריאה). */
@@ -26640,7 +27341,7 @@ async function deleteCall(c, row, btn){
 async function loadClientCalls(c){
   const digits = String(c.phone || '').replace(/\D/g, '');
   let q = sb.from('agent_calls')
-    .select('id, from_number, client_id, status, duration_sec, recording_path, transcript, summary, extracted, created_at, error, archived_at, handled_at')
+    .select('id, agent_id, from_number, client_id, status, duration_sec, recording_path, transcript, summary, extracted, created_at, error, archived_at, handled_at')
     .eq('agent_id', currentAgent.id)
     .order('created_at', { ascending:false }).limit(20);
   q = digits.length >= 9
@@ -26652,19 +27353,65 @@ async function loadClientCalls(c){
   return data || [];
 }
 
+/* היסטוריית הקשר בכרטיס הלקוח/ה (docs/client-matching.md, "היסטוריית הקשר"): השיחות כמו
+   שהן (callRowHtml - הקלטה, תמלול, המנטור), ולצדן כל השאר מ-client_timeline - פניות מכל
+   המקורות, יומן, הודעות שיצאו ומיניסייט - ממוינים לפי זמן, עם המקור של כל פריט. אם הפונקציה
+   עוד לא במסד (האתר עולה לפני המיגרציה) - השיחות לבד, כמו קודם. האחיזות .client-calls
+   ו-.client-calls-btn נשארות: הקישור משיחה בוואטסאפ פותח דרכן. */
+/* קודם כאן, ואחר כך LX_SOURCES (המקורות שמסך הלידים של הפלטפורמה מכיר). פייסבוק ואינסטגרם כאן כי
+   שם הם "גבריאלה", ואת העמודים עונה היום הבוט של Grok (docs/social-leads.md) */
+const TL_LEAD_SRC = {
+  facebook_dm:'פייסבוק - הודעה', facebook_comment:'פייסבוק - תגובה', instagram_dm:'אינסטגרם - הודעה',
+  instagram_comment:'אינסטגרם - תגובה',
+  facebook_group:'קבוצת פייסבוק', facebook_marketplace:'מרקטפלייס', website:'האתר', agent_page:'דף היועץ/ת באתר',
+  store:'חנות הלידים', agent_entered:'הוזן ידנית', property_inquiry:'פנייה על נכס באתר',
+  owner_inbound:'פנייה של בעלים', seeker_inbound:'פנייה של מחפש/ת', visualization:'הדמיה באתר',
+  agent_direct_inquiry:'פנייה ישירה באתר',
+};
+const TL_WA = { confirm:'אישור פגישה', reminder:'תזכורת', reminder_day:'תזכורת יום לפני', update:'עדכון פגישה',
+  cancel:'ביטול פגישה', feedback:'בקשת משוב' };
+function timelineItemHtml(r){
+  const x = r.extra || {};
+  let icon = '•', head = '', body = r.detail || '';
+  if (r.kind === 'lead'){
+    icon = /^facebook|^instagram|^meta_ads/.test(r.source) ? '💬' : '📥';
+    const src = TL_LEAD_SRC[r.source] || LX_SOURCES[r.source];
+    head = 'פנייה' + (src ? ' · ' + src : '');
+  } else if (r.kind === 'agenda'){
+    icon = '📅';
+    head = (AGENDA_KIND_LABELS[r.source] || 'ביומן') + (r.title ? ' · ' + r.title : '');
+    body = [x.due_at ? 'מועד: ' + marketStamp(x.due_at) : '', r.detail, AGENDA_CLIENT_BADGES[x.client_response],
+      AGENDA_FEEDBACK_BADGES[x.feedback]].filter(Boolean).join(' · ');
+  } else if (r.kind === 'wa_out'){
+    icon = '📤';
+    head = 'וואטסאפ ללקוח/ה · ' + (TL_WA[r.source] || 'הודעה') + (r.title ? ' (' + r.title + ')' : '');
+  } else if (r.kind === 'showcase'){
+    icon = '🏠';
+    head = r.source === 'items' ? (x.count > 1 ? x.count + ' נכסים נשלחו במיניסייט' : 'נכס נשלח במיניסייט')
+      : r.source === 'client' ? 'הודעה מהלקוח/ה במיניסייט' : 'הודעה במיניסייט';
+  }
+  return `<div class="tl-item"><div class="tl-head"><span aria-hidden="true">${icon}</span><b>${esc(head)}</b><span class="tl-when">${esc(marketStamp(r.at))}</span></div>`
+    + (body ? `<p class="tl-body">${esc(body)}</p>` : '')
+    + (x.summary ? `<p class="tl-body"><b>סיכום השיחה בעמוד:</b> ${esc(x.summary)}</p>` : '') + '</div>';
+}
+
 async function toggleClientCalls(c, btn, el){
   let box = el.querySelector('.client-calls');
   if (box){ box.remove(); return; }
   btn.disabled = true;
-  const calls = await loadClientCalls(c);
+  const [calls, tl] = await Promise.all([loadClientCalls(c), sb.rpc('client_timeline', { p_client_id: c.id })]);
   btn.disabled = false;
+  const items = (calls || []).map(x => ({ at: x.created_at, html: callRowHtml(x, true) }))
+    .concat(tl.error ? [] : (tl.data || []).map(r => ({ at: r.at, html: timelineItemHtml(r) })))
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
   box = document.createElement('div');
   box.className = 'client-calls';
-  box.innerHTML = calls === null
-    ? '<div class="empty-state">שגיאה בטעינת השיחות</div>'
-    : (calls.length
-      ? calls.map(x => callRowHtml(x, true)).join('')
-      : '<div class="empty-state">אין שיחות מתועדות עם הלקוח/ה.</div>');
+  // הפונקציה עוד לא במסד (האתר עולה לפני המיגרציה) - השיחות לבד, בשקט. כל כשל אחר נאמר.
+  const tlMissing = tl.error && (tl.error.code === 'PGRST202' || tl.error.code === '42883');
+  const failed = calls === null || (tl.error && !tlMissing);
+  box.innerHTML = (failed ? '<div class="empty-state">חלק מההיסטוריה לא נטען. אפשר לסגור ולפתוח שוב.</div>' : '')
+    + (items.length ? items.map(i => i.html).join('')
+      : failed ? '' : '<div class="empty-state">אין עדיין קשר מתועד עם הלקוח/ה.</div>');
   (el.querySelector('.cc-bar') || el.querySelector('.lead-actions')).insertAdjacentElement('afterend', box);
 }
 
@@ -26708,7 +27455,8 @@ function openClientFromParam(id, focus){
       if (cta) cta.click();
       return;
     }
-    const btn = el.querySelector('.client-calls-btn');
+    // נפתח מעצמו רק למי שיש יומן שיחות (הקישור מסיכום שיחה), כמו לפני שההיסטוריה נפתחה לכולם
+    const btn = callsBlockVisible() && el.querySelector('.client-calls-btn');
     if (btn && !el.querySelector('.client-calls')) toggleClientCalls(c, btn, el);
   }, 450);
 }
@@ -27881,6 +28629,7 @@ function syncAgendaClientNotify(){
 
 const AGENDA_CLIENT_BADGES = {
   confirmed: '✅ הלקוח/ה אישר/ה הגעה',
+  canceled: '❌ הלקוח/ה ביטל/ה',
   reschedule: '📆 הלקוח/ה ביקש/ה מועד אחר',
 };
 const AGENDA_FEEDBACK_BADGES = {
@@ -28100,6 +28849,7 @@ async function agendaUpdate(id, patch, okMsg){
   const { error } = await sb.from('agent_agenda_items').update(patch).eq('id', id);
   if (error){ showToast(agendaErrorText(error)); return; }
   showToast(okMsg);
+  refreshLeadsForAgenda([agendaItemById(id)]);
   await loadAgenda();
 }
 
@@ -28123,10 +28873,12 @@ function syncAgendaClientOptions(){
 
 function agendaPad(n){ return String(n).padStart(2, '0'); }
 
-/* פתיחת הטופס - ריק, מכרטיס לקוח/ה (‏clientId), או לעריכה (‏item). */
+/* פתיחת הטופס - ריק, מכרטיס לקוח/ה (‏clientId), מליד (‏leadId: הפריט מקושר לליד,
+   והמועד שלו נעשה "מתי לחזור" בתור הלידים - agenda_lead_next_action), או לעריכה (‏item). */
 function openAgendaForm(opts){
   const o = opts || {};
   const it = o.item || null;
+  document.getElementById('agLeadId').value = it ? '' : (o.leadId || '');
   document.getElementById('agAdd').open = true;
   gotoSection('accAgenda', 'agTitle', { scrollTo:'#agAdd' });
   syncAgendaClientOptions();
@@ -28152,10 +28904,17 @@ function openAgendaForm(opts){
   document.getElementById('agFeedback').textContent = '';
 }
 
+// סגירת הטופס בלי שמירה: הקישור לליד לא נשאר לפריט הבא שייפתח ריק
+document.getElementById('agAdd')?.addEventListener('toggle', e => {
+  if (!e.currentTarget.open) document.getElementById('agLeadId').value = '';
+});
+
 function resetAgendaForm(){
   document.getElementById('agForm').reset();
   document.getElementById('agAdd').open = false;
   document.getElementById('agEditId').value = '';
+  // ‏reset אינו מנקה input מוסתר שערכו נקבע מקוד
+  document.getElementById('agLeadId').value = '';
   document.getElementById('agSaveBtn').textContent = 'הוספה ליומן';
   document.getElementById('agCancelEdit').hidden = true;
 }
@@ -28202,6 +28961,8 @@ document.getElementById('agForm').addEventListener('submit', async (e)=>{
   }
 
   const editId = document.getElementById('agEditId').value;
+  const leadId = editId ? '' : document.getElementById('agLeadId').value;
+  if (leadId) payload.lead_id = leadId;
   const btn = document.getElementById('agSaveBtn');
   btn.disabled = true;
   const { error } = editId
@@ -28217,6 +28978,8 @@ document.getElementById('agForm').addEventListener('submit', async (e)=>{
     : (editId ? 'נשמר' : 'נוסף לרשימת המשימות הפתוחות'));
   resetAgendaForm();
   if (!editId && dueAt) offerGcalAfterMeeting(payload.kind);
+  // פריט מליד (חדש או נערך): המועד שלו הוא עכשיו "מתי לחזור" בכרטיס הליד
+  refreshLeadsForAgenda([leadId ? { lead_id: leadId } : agendaItemById(editId)]);
   // הפריט שנוסף צריך להיראות: לשונית שמכילה אותו
   const d = dueAt ? new Date(dueAt) : null;
   agendaTab = !d ? 'open' : d < agendaDayStart(1) ? 'today' : d < agendaDayStart(8) ? 'week' : 'open';
@@ -34739,8 +35502,14 @@ sb.auth.onAuthStateChange((event, session)=>{
     setTimeout(()=> showLoginCard(), 0);
     return;
   }
+  if (event === 'PASSWORD_RECOVERY'){
+    passwordRecovery = true;
+    setTimeout(()=> showRecoverCard(), 0);
+    return;
+  }
   if (event !== 'INITIAL_SESSION' && event !== 'SIGNED_IN') return;
   setTimeout(()=>{
+    if (passwordRecovery){ if (session) showRecoverCard(); else if (event === 'INITIAL_SESSION') showLoginCard(RECOVERY_EXPIRED_MSG); return; }
     if (session) routeAfterAuthWhenVisible(session);
     else if (event === 'INITIAL_SESSION') showLoginCard();
   }, 0);
@@ -37670,6 +38439,11 @@ if (window.ExitGuard){
   } catch(err){
     console.error(err);
     showLoginCard('לא הצלחנו לבדוק את מצב ההתחברות. נסו לרענן את הדף.');
+    return;
+  }
+  if (passwordRecovery){
+    if (session) showRecoverCard();
+    else { passwordRecovery = false; showLoginCard(RECOVERY_EXPIRED_MSG); }
     return;
   }
   if (session) await routeAfterAuth(session);

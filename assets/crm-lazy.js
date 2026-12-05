@@ -41,6 +41,9 @@
       ['assets/agency-markets.js', ''],
     ],
     contacts: [['assets/contact-import.js', '']],
+    /* ייחוס, מזהי לחיצה ו-event_id לפתיחת משרד בלבד (create-own-agency). נטען כשהטופס
+       נשלח ולא עם הדף: רשימת סקריפטי האתחול של ה-CRM סגורה (crm_lazy_test.mjs). */
+    visitattr: [['assets/visit-attr.js', '']],
     office: [['assets/crm-office.js', '']],
     settings: [['assets/crm-settings.js', '']],
     areas: [['assets/crm-areas.js', '']],
@@ -60,7 +63,7 @@
       ['assets/crm-onboarding.js', ''],
       ['assets/crm-profile-nudge.js', ''],
     ],
-    csm: [['assets/crm-csm.js', '']],
+    csm: [['assets/crm-csm.js', ''], ['assets/csm-prospecting.js', '']],
     adminInbox: [['assets/crm-admin-inbox.js', '']],
     command: [['assets/crm-command-center.js', '']],
     growth: [['assets/crm-growth.js', '']],
@@ -70,6 +73,8 @@
     import: [['assets/property-import-core.js', '']],
     cma: [['assets/cma-render.js', '']],
     air: [['assets/air-living.js', '']],
+    /* שיפור אוטומטי ועורך התמונות של טופס הנכס. נטען כשבוחרים או עורכים תמונה. */
+    photo: [['assets/photo-editor.js', '']],
   };
 
   /* קבוצה שנשענת על אחרת מחכה לה, ולא נטענת לפניה. בלי זה ערכת הרכיבים

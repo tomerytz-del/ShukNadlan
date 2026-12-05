@@ -23,6 +23,10 @@ on:
       - "assets/*.js"
       - "scripts/check_events.py"
       - "scripts/contact_inquiry_test.ts"
+      - "scripts/ads_conversions_test.ts"
+      - "supabase/functions/_shared/visit-attr.ts"
+      - "supabase/migrations/20271224100000_ad_click_ids.sql"
+      - "docs/gtm-ads-meta-import.json"
       - "assets/contact-inquiry.js"
       - ".github/workflows/events.yml"
   push:
@@ -32,6 +36,10 @@ on:
       - "assets/*.js"
       - "scripts/check_events.py"
       - "scripts/contact_inquiry_test.ts"
+      - "scripts/ads_conversions_test.ts"
+      - "supabase/functions/_shared/visit-attr.ts"
+      - "supabase/migrations/20271224100000_ad_click_ids.sql"
+      - "docs/gtm-ads-meta-import.json"
       - "assets/contact-inquiry.js"
       - ".github/workflows/events.yml"
   workflow_dispatch:
@@ -51,3 +59,8 @@ jobs:
 
       - name: לחיצת וואטסאפ וחיוג
         run: node --experimental-strip-types scripts/contact_inquiry_test.ts
+
+      # מזהי לחיצה, event_id, sign_up בשני המסלולים ו-generate_lead רק אחרי הצלחה.
+      # הבדיקה אינה שולחת בקשות: fetch מוחלף בתחליף מקומי.
+      - name: מדידת המרות לקמפיינים
+        run: node --experimental-strip-types scripts/ads_conversions_test.ts

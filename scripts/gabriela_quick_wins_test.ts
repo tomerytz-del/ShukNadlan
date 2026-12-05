@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { clientMatchesQuery, differentKnownPhones, dropConfirmWithDifferentPhone, nameSkeleton, namesLikelySame, namesNeedConfirm, phoneKey, phonesMatch } from "../supabase/functions/whatsapp-webhook/hebrew-name.ts";
 import { adminAlertTitle, FALLBACK_AGENT_PATH, fallbackReply, isModelCallError, llmFailureKind, PUBLIC_FALLBACK_SITE } from "../supabase/functions/whatsapp-webhook/llm-fallback.ts";
 import { PUBLIC_MODEL_CURRENT, PUBLIC_MODEL_NEXT, publicBotModel } from "../supabase/functions/whatsapp-webhook/public-model.ts";
+import { ctaLabel } from "../supabase/functions/_shared/agent-deep-link.ts";
 import { pageLink, urlInSay } from "../supabase/functions/whatsapp-webhook/crm-pages.ts";
 import { paceRecipient, pairPaceTracked, resetPairPaceForTests, setPairReserve } from "../supabase/functions/_shared/wa-pair-pace.ts";
 
@@ -80,6 +81,9 @@ const agr = pageLink("https://shuknadlan.co.il", { topic: "agreements", agreemen
 check("הסכם נפתח על ההסכם עצמו", agr?.path === `/crm?goto=accAgreements&agreement=${ID}` && (agr?.url.includes(ID) ?? false));
 check("מזהה שאינו uuid נזרק", pageLink("https://shuknadlan.co.il", { topic: "property", property_id: "לא" })?.path === "/crm?goto=accProperties");
 check("יומן גוגל הוא היומן", pageLink("https://shuknadlan.co.il", { topic: "google_calendar" })?.path === "/crm?goto=accAgenda");
+const team = pageLink("https://shuknadlan.co.il", { topic: "team" });
+check("עמוד הצוות נפתח מהנושא team", team?.path === "/crm?goto=accTeam" && (team?.say.includes("מנהל/ת המשרד") ?? false));
+check("כפתור הצוות בעל תווית ייעודית", ctaLabel("/crm?goto=accTeam") === "👥 לצוות המשרד" && ctaLabel("/crm?goto=accTeamDashboard") !== "👥 לצוות המשרד");
 check("נושא לא מוכר", pageLink("https://shuknadlan.co.il", { topic: "nope" }) === null);
 check("בלי לומר היכנסו לדשבורד", !(agr?.say.includes("היכנסו לדשבורד")));
 check("http לא נחתך", urlInSay("פתחו כאן: http://127.0.0.1:8888/crm?goto=accAgenda") === "http://127.0.0.1:8888/crm?goto=accAgenda");

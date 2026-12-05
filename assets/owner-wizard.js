@@ -275,7 +275,7 @@
           wizForm.hidden = true;
           $('wizSteps').hidden = true;
           wizDone.hidden = false;
-          if (global.shukTrack) global.shukTrack('generate_lead', { form_id: cfg.formId || 'owner_wizard' });
+          if (global.shukTrack) global.shukTrack('generate_lead', { form_id: cfg.formId || 'owner_wizard', is_duplicate: !!(d && d.duplicate) });
           if (cfg.onDone) cfg.onDone(d, body);
         }, function (err) {
           console.error('owner-lead-intake failed:', err);

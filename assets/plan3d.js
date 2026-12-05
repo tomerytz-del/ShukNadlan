@@ -36,10 +36,10 @@ var CAT={
   bed2:{n:'מיטה זוגית',w:160,d:200},bed1:{n:'מיטה יחיד',w:90,d:200},sofa:{n:'ספה',w:220,d:95},arm:{n:'כורסה',w:85,d:85},
   coffee:{n:'שולחן סלון',w:100,d:60},coffeeR:{n:'שולחן עגול',w:90,d:90},table:{n:'שולחן אוכל',w:240,d:100},chair:{n:'כיסא',w:44,d:44},
   wardrobe:{n:'ארון',w:200,d:60},desk:{n:'שולחן כתיבה',w:140,d:60},tv:{n:'מזנון טלוויזיה',w:200,d:40},island:{n:'אי מטבח',w:270,d:90},
-  kitchen:{n:'יחידת מטבח',w:300,d:65},rug:{n:'שטיח',w:250,d:170},plant:{n:'עציץ',w:50,d:50},lamp:{n:'מנורה עומדת',w:40,d:40},
+  kitchen:{n:'יחידת מטבח',w:300,d:65},rug:{n:'שטיח',w:250,d:170,noBlob:1},plant:{n:'עציץ',w:50,d:50},lamp:{n:'מנורה עומדת',w:40,d:40},
   tub:{n:'אמבטיה',w:170,d:75},toilet:{n:'אסלה',w:40,d:60},sink:{n:'כיור וארון',w:60,d:48},shower:{n:'מקלחון',w:100,d:90},
   osofa:{n:'ספת חוץ',w:220,d:90},otable:{n:'שולחן חוץ',w:220,d:90},ochair:{n:'כיסא חוץ',w:48,d:48},
-  personM:{n:'דמות: גבר (178 ס"מ)',w:56,d:30},personF:{n:'דמות: אישה (165 ס"מ)',w:50,d:28},child:{n:'דמות: ילד (125 ס"מ)',w:40,d:24},lounger:{n:'מיטת שיזוף',w:70,d:190},umbrella:{n:'שמשייה',w:260,d:260},planter:{n:'אדנית',w:90,d:40}
+  personM:{n:'דמות: גבר (178 ס"מ)',w:56,d:30},personF:{n:'דמות: אישה (165 ס"מ)',w:50,d:28},child:{n:'דמות: ילד (125 ס"מ)',w:40,d:24},lounger:{n:'מיטת שיזוף',w:70,d:190},umbrella:{n:'שמשייה',w:260,d:260,noBlob:1},planter:{n:'אדנית',w:90,d:40},pool:{n:'בריכת שחייה',w:310,d:555,noBlob:1}
 };
 
 /* ================= סגנונות ================= */
@@ -89,6 +89,10 @@ function roomSpot(r){var c=center(),q=r.r[0],x=(q[0]+q[2])/2*S.scale,z=(q[1]+q[3
    דלת בקיר חיצוני היא דלת הכניסה, ועומדים בה. פתח פנימי הוא המעבר לדירה, ועומדים מולו בקצה הרחוק */
 function startFp(){
   var s=S.scale,IN=60,rooms=MODEL.rooms,r=null,i;
+  /* נקודת פתיחה שנקבעה ידנית (settings.start: x ו-y בפיקסלים של התוכנית, yaw במעלות כמו הצפון): גוברת על החיפוש.
+     בלי זה הפתיחה היא ניצב לקיר הדלת, וזה לא תמיד מה שרוצים להראות ראשון (למשל המטבח) */
+  var st=SETTINGS.start;
+  if(st&&isFinite(+st.x)&&isFinite(+st.y)&&isFinite(+st.yaw))return {x:+st.x*s,z:+st.y*s,yaw:+st.yaw*Math.PI/180,pitch:isFinite(+st.pitch)?+st.pitch*Math.PI/180:-0.04};
   /* קודם כול: תווית "כניסה" והדלת הקרובה אליה. התווית יושבת בצד של הדירה, ולכן היא גם אומרת לאיזה צד מסתכלים */
   /* האחרונה: תווית דלת הכניסה נכתבת אחרי תווית של חדר ששמו "כניסה". דלת בקיר חיצוני קודמת לדלת פנימית קרובה יותר */
   var labs=MODEL.labels.filter(function(l){return /כניסה/.test(l[0])}),lab=labs[labs.length-1];
@@ -285,17 +289,20 @@ function buildMats(){
   var old=MATS||{};Object.keys(old).concat(Object.keys(old.fx||{})).forEach(function(k){var m=old[k]||(old.fx||{})[k];if(m&&m.isMaterial)m.dispose()});
   var st=STYLES[S.style];MATS={};var wc=S.mat.wall;
   var mk=function(c,r,o){return new T.MeshStandardMaterial(Object.assign({color:lin(c),roughness:r==null?.85:r,envMapIntensity:.3},o||{}))};
-  MATS.wall=mk(wc,.95,{side:T.DoubleSide,clippingPlanes:[cutPlane]});
+  MATS.wall=(!st.flat&&photoMaterial('plaster',wc,1,{side:T.DoubleSide,clippingPlanes:[cutPlane],envMapIntensity:.3,normalScale:new T.Vector2(.4,.4)}))||mk(wc,.95,{side:T.DoubleSide,clippingPlanes:[cutPlane]});
   MATS.scr=MATS.wall;
   MATS.trim=mk(shade(wc,.68),.7,{clippingPlanes:[cutPlane]});
   /* הליבה באותו גוון של הקירות: גוון כהה יותר נקרא כ"קיר בצבע אחר" (תומר, 22.11.2026) */
   var wetC=S.mat.fl.wet.a;
   MATS.wtile=mk(st.flat?shade(wc,.86):mixC(wetC,'#ffffff',.3),.3,{clippingPlanes:[cutPlane]});MATS.wtrim=mk(st.flat?shade(wc,.7):shade(wetC,.8),.4,{clippingPlanes:[cutPlane]});
-  MATS.core=mk(wc,.95,{side:T.DoubleSide,clippingPlanes:[cutPlane]});
+  MATS.core=(!st.flat&&photoMaterial('plaster',wc,1,{side:T.DoubleSide,clippingPlanes:[cutPlane],envMapIntensity:.3,normalScale:new T.Vector2(.4,.4)}))||mk(wc,.95,{side:T.DoubleSide,clippingPlanes:[cutPlane]});
   MATS.rail=new T.MeshStandardMaterial({color:lin(0xaed0e0),roughness:.05,metalness:.1,envMapIntensity:1.2,transparent:true,opacity:.14,depthWrite:false,side:T.DoubleSide,clippingPlanes:[cutPlane]});
   MATS.glass=new T.MeshStandardMaterial({color:lin(0x9fc4d8),roughness:.03,metalness:.1,envMapIntensity:1.4,transparent:true,opacity:.22,depthWrite:false,side:T.DoubleSide,clippingPlanes:[cutPlane]});
   MATS.frame=new T.MeshStandardMaterial({color:lin(st.flat?0xc9c6bf:0x30343a),roughness:.45,metalness:.3,clippingPlanes:[cutPlane]});
-  MATS.ceil=mk(mixC(wc,'#ffffff',.55),1);
+  var A=!st.flat&&ARCH[S.style]||null;
+  if(A){MATS.frame=new T.MeshStandardMaterial({color:lin(A.frameC),roughness:A.frameMetal?.3:.5,metalness:A.frameMetal?.85:.1,envMapIntensity:A.frameMetal?1.2:.4,clippingPlanes:[cutPlane]});
+    MATS.skirt=mk(A.skirtC,.55,{clippingPlanes:[cutPlane]})}else MATS.skirt=MATS.trim;
+  MATS.ceil=(!st.flat&&photoMaterial('plaster',mixC(wc,'#ffffff',.55),1,{envMapIntensity:.2,normalScale:new T.Vector2(.3,.3)}))||mk(mixC(wc,'#ffffff',.55),1);
   MATS.fx={};Object.keys(st.f).forEach(function(k){MATS.fx[k]=mk(st.f[k],k==='top'?.3:k==='dark'?.4:k==='wood'?.6:.9)});
   MATS.fx.lampshade=mk('#fff3dc',.9,{emissive:lin('#ffe2a8'),emissiveIntensity:.35});
   MATS.fx.sglass=new T.MeshStandardMaterial({color:lin(0xbfe0ea),roughness:.04,transparent:true,opacity:.2,envMapIntensity:1.3,depthWrite:false,side:T.DoubleSide});MATS.fx.pLeg=mk('#3b4047',.85);MATS.fx.pTop=mk('#2f7f86',.8);MATS.fx.pSkin=mk('#c8a98f',.7);
@@ -322,13 +329,84 @@ function buildMats(){
      (תומר, 22.11.2026). הגוונים לפי סגנון; ב"בסיס" הם אפורים, כמו כל השאר */
   var K=(KITCHEN[S.style]||KITCHEN.modern_clean).slice(),wardC=K[0];
   if(!st.flat&&S.mat.kitchen)K[0]=S.mat.kitchen;   /* בחירת המשתמש/ת חלה על המטבח, לא על ארונות הבגדים */
-  MATS.fx.kcase=mk(K[0],.7);MATS.fx.ward=mk(st.flat?F.case:mixC(wardC,'#ffffff',.55),.75);MATS.fx.ktop=mk(K[1],.25);MATS.fx.ksplash=mk(K[2],.35);
+  MATS.fx.kcase=(!st.flat&&(S.style==='warm_scandi'||S.style==='modern_luxury'))?mk('#ffffff',.55,{map:woodTex(K[0])}):mk(K[0],.7);   /* עץ אמיתי בחזיתות הסגנונות החמים; השאר צבועים */
+  MATS.fx.dome=mk(st.flat?F.wood:'#c8a97a',.85,{side:T.DoubleSide});MATS.fx.ward=mk(st.flat?F.case:mixC(wardC,'#ffffff',.55),.75);MATS.fx.ktop=(!st.flat&&photoMaterial('quartz',K[1],1,{envMapIntensity:.9}))||mk(K[1],.25);MATS.fx.ksplash=(!st.flat&&photoMaterial('quartz',K[2],1,{envMapIntensity:.7}))||mk(K[2],.35);
+  MATS.fx.water=mk('#1b78b8',.08,{metalness:0,envMapIntensity:1.7,normalMap:waterNormal(),normalScale:new T.Vector2(.3,.3)});MATS.fx.waterShallow=mk('#58b8de',.1,{envMapIntensity:1.5,normalMap:waterNormal(),normalScale:new T.Vector2(.3,.3)});MATS.fx.coping=mk(st.flat?'#e6e3dc':'#d9d3c6',.7);
+  if(!st.flat&&ARCH[S.style]){var AR=ARCH[S.style],cl2={clippingPlanes:[cutPlane]};
+    MATS.fx.wslat=mk('#ffffff',.55,Object.assign({map:woodTex('#c9a672')},cl2));MATS.fx.wslatBack=mk('#4a4036',.9,cl2);
+    MATS.fx.wpanel=mk(shade(wc,.97),.8,cl2);MATS.fx.wframe=mk(shade(wc,.88),.7,cl2);
+    MATS.fx.wdado=mk('#f6f3ec',.7,cl2);MATS.fx.wdadoF=mk('#e8e3d6',.8,cl2);
+    var cc={blind:'#f2f0ea',linen:'#efe9dc',light:'#d9ccb6',velvet:'#2b3447'}[AR.curtain]||'#eee';
+    MATS.fx.curtain=mk(cc,AR.curtain==='velvet'?.75:.95,Object.assign({side:T.DoubleSide},cl2));
+    MATS.fx.curRod=AR.curtain==='velvet'?mk('#b8924a',.3,Object.assign({metalness:.85},cl2)):AR.curtain==='light'?mk('#a98450',.6,cl2):mk('#2b2e33',.5,cl2);
+    MATS.fx.curSheer=new T.MeshStandardMaterial({color:lin('#f4f1ea'),roughness:.9,transparent:true,opacity:.38,side:T.DoubleSide,depthWrite:false,clippingPlanes:[cutPlane]});
+    MATS.crown=mk(mixC(wc,'#ffffff',.55),.8,cl2)}
+  MATS.fx.spot=mk('#ffffff',.4,{emissive:lin('#ffffff'),emissiveIntensity:1.3});MATS.fx.beamW=mk('#f1eee6',.85);MATS.fx.cove=mk('#fff0c8',.5,{emissive:lin('#ffd98a'),emissiveIntensity:1.1});
   MATS.fx.steel=mk(st.flat?'#b9b6af':'#b4babf',.3,{metalness:.7,envMapIntensity:1});
   MATS.fx.hob=mk(st.flat?'#a8a59e':'#111315',.12,{metalness:.2,envMapIntensity:1});
 }
+/* מפת normal למים: סכום גלים בתדרים שלמים (לכן חוזרת בלי תפר), ומוזזת בלולאה כדי שהמים יזוזו. נוצרת בקוד, בלי קובץ */
+var waterTex=null;
+function waterNormal(){
+  if(waterTex)return waterTex;
+  var N=128,cv=document.createElement('canvas');cv.width=cv.height=N;var g=cv.getContext('2d'),im=g.createImageData(N,N),W=[[2,1,.9,0],[1,3,.7,1.7],[4,2,.5,3.1],[3,5,.35,4.4],[6,1,.3,2.2]],x,y,k;
+  for(y=0;y<N;y++)for(x=0;x<N;x++){var dx=0,dy=0;
+    for(k=0;k<W.length;k++){var w=W[k],ph=2*Math.PI*(w[0]*x+w[1]*y)/N+w[3],c=Math.cos(ph)*w[2]*2*Math.PI/N;dx+=c*w[0];dy+=c*w[1]}
+    var nx=-dx*6,ny=-dy*6,nz=1,l=Math.sqrt(nx*nx+ny*ny+nz*nz),i=(y*N+x)*4;
+    im.data[i]=(nx/l*.5+.5)*255;im.data[i+1]=(ny/l*.5+.5)*255;im.data[i+2]=(nz/l*.5+.5)*255;im.data[i+3]=255}
+  g.putImageData(im,0,0);waterTex=new T.CanvasTexture(cv);waterTex.wrapS=waterTex.wrapT=T.RepeatWrapping;waterTex.repeat.set(3,4);waterTex.isShared=true;return waterTex;
+}
+/* ---- טקסטורות צילומיות (Poly Haven, CC0, assets/textures): נטענות לפי חומר, ועד שהגיעו הרצפה פרוצדורלית ----
+   שלוש מפות לחומר (צבע, normal, roughness), 1024 פיקסל. הטקסטורה משותפת לכל החדרים והחזרה נעשית ב-UV של הגאומטריה,
+   כי clone לכל חדר מעלה את אותן 3MB לכרטיס הגרפי פעם לכל חדר. גוון הסגנון נשמר: צבע הרצפה של הסגנון חלקי הממוצע של התמונה. */
+var PHOTO_CM={wood:170,tile:400,wet:300,marble:150,concrete:200,deck:170,plaster:150,quartz:150};   /* רוחב אריח התמונה בסנטימטרים אמיתיים */
+var photoCache={},photoTimer=null;
+function photoSlot(kind,k){
+  if(kind==='deck')return 'deck';
+  if(kind==='wet')return k==='marble'?'marble':'wet';
+  return {plank:'wood',tile:'tile',stone:'tile',marble:'marble',concrete:'concrete'}[k]||null;   /* אבן: אותו חומר כמו אריח. large_grey_tiles נפסל, עם סדקים וטחב */
+}
+function photoSet(slot){
+  var c=photoCache[slot];if(c)return c.ready?c:null;
+  c=photoCache[slot]={ready:false,failed:false};
+  var base=window.PLAN3D_TEX_BASE||'/assets/textures/',over=window.PLAN3D_TEX||{},n=3,L=new T.TextureLoader();
+  var done=function(){if(--n)return;if(c.failed)return;
+    try{var cv=document.createElement('canvas');cv.width=cv.height=8;var g=cv.getContext('2d');g.drawImage(c.map.image,0,0,8,8);
+      var px=g.getImageData(0,0,8,8).data,r=0,gg=0,b=0,i;for(i=0;i<px.length;i+=4){r+=px[i];gg+=px[i+1];b+=px[i+2]}
+      var m=px.length/4*255;c.mean=new T.Color(r/m,gg/m,b/m).convertSRGBToLinear();c.ready=true;
+      clearTimeout(photoTimer);photoTimer=setTimeout(function(){rebuild();shadowDirty()},60)}catch(e){c.failed=true}};
+  var ld=function(kind,srgb){var t=L.load(over[slot+'_'+kind]||(base+slot+'_'+kind+'.jpg'),done,undefined,function(){c.failed=true;done()});
+    t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());t.isShared=true;if(srgb)t.encoding=T.sRGBEncoding;return t};
+  c.map=ld('diff',true);c.nor=ld('nor');c.rough=ld('rough');return null;
+}
+/* חומר מטקסטורה צילומית, או null עד שהקבצים הגיעו. hue: כמה מהגוון של hex עובר (0 = בהירות בלבד, 1 = מלא).
+   ריצוף: .4, כי חלוקה מלאה בממוצע התמונה צבעה עץ בכתום. קיר וצבע: 1, כי שם הצבע הוא ההחלטה. extra: מאפיינים נוספים לחומר */
+function photoMaterial(slot,hex,hue,extra){
+  if(window.PLAN3D_NO_PHOTO)return null;
+  var c=photoSet(slot);if(!c)return null;
+  var want=lin(hex),m=c.mean,cl=function(v){return Math.max(.2,Math.min(2,v))},
+      lum=function(k){return .2126*k.r+.7152*k.g+.0722*k.b},lr=lum(want)/lum(m),
+      mix=function(a,b){return cl(lr+(a/b-lr)*hue)};
+  var mat=new T.MeshStandardMaterial(Object.assign({map:c.map,normalMap:c.nor,roughnessMap:c.rough,roughness:1,metalness:0,
+    color:new T.Color(mix(want.r,m.r),mix(want.g,m.g),mix(want.b,m.b))},extra||{}));
+  mat.userData.cm=PHOTO_CM[slot];mat.userData.rot=slot==='tile'||slot==='marble';return mat;
+}
+function photoMat(kind,spec){
+  var slot=photoSlot(kind,spec.k);if(!slot)return null;
+  return photoMaterial(slot,spec.a,.4,{envMapIntensity:slot==='marble'||slot==='tile'?.9:.4});
+}
+/* UV של תיבה לפי מידות הפנים שלה (ס"מ): בלי זה כל פן נמתח את הטקסטורה על כל הקיר. סדר הפנים ב-BoxGeometry: +x, -x, +y, -y, +z, -z */
+function boxUV(geo,w,h,d,cm){
+  var uv=geo.attributes.uv,f=[[d,h],[d,h],[w,d],[w,d],[w,h],[w,h]],i,j;
+  for(i=0;i<6;i++)for(j=0;j<4;j++){var k=i*4+j;uv.setXY(k,uv.getX(k)*f[i][0]/cm,uv.getY(k)*f[i][1]/cm)}
+  uv.needsUpdate=true;
+}
+/* חזרה של הטקסטורה לפי גודל החדר: סקאלת ה-UV של המשטח (בלי clone לטקסטורה) */
+function uvScale(geo,ru,rv,rot){var uv=geo.attributes.uv,c=Math.cos(rot||0),sn=Math.sin(rot||0);for(var i=0;i<uv.count;i++){var x=uv.getX(i)*ru,y=uv.getY(i)*rv;uv.setXY(i,x*c-y*sn,x*sn+y*c)}uv.needsUpdate=true}
 function floorMat(kind,w,d){
   var spec=S.mat.fl[kind];
   if(spec.k==='flat')return new T.MeshStandardMaterial({color:lin(spec.a),roughness:.9});
+  var ph=photoMat(kind,spec);if(ph)return ph;
   var t=makeTex(spec).clone();t.needsUpdate=true;var cm=texCm(spec);t.repeat.set(w/cm,d/cm);
   return new T.MeshStandardMaterial({map:t,roughness:spec.k==='marble'?.22:spec.k==='tile'?.4:.62,metalness:0,envMapIntensity:spec.k==='marble'||spec.k==='tile'?.9:.4});
 }
@@ -336,7 +414,7 @@ function floorMat(kind,w,d){
 /* ---- קירות ---- */
 function box(g,mat,x1,x2,y0,y1,z1,z2,collide,shadow){
   if(x2-x1<.3||y1-y0<.3||z2-z1<.3)return;
-  var m=new T.Mesh(new T.BoxGeometry(x2-x1,y1-y0,z2-z1),mat);
+  var m=new T.Mesh(new T.BoxGeometry(x2-x1,y1-y0,z2-z1),mat);if(mat.userData.cm)boxUV(m.geometry,x2-x1,y1-y0,z2-z1,mat.userData.cm);
   m.position.set((x1+x2)/2,(y0+y1)/2,(z1+z2)/2);
   m.castShadow=shadow!==false;m.receiveShadow=true;g.add(m);
   if(collide&&y0<100)boxes.push({x1:x1,x2:x2,z1:z1,z2:z2});
@@ -366,10 +444,11 @@ function wetTiles(g){
 /* סגנון "בסיס": קווי מתאר על כל קצוות הקירות (רצפה, תקרה, פינות ופתחים). דגם לבן בלי צבעים
    נראה במבט ראשון כמשטח אחד, ואין איפה שהקיר נגמר (תומר, 22.11.2026).
    הקו הוא תיבה דקה (2.2 ס"מ) ולא LineSegments, שהוא פיקסל אחד ונעלם בטלפון; כולן מופע אחד (InstancedMesh) */
-function wallOutlines(g){
+function wallOutlines(g,soft){
   /* E: מרחק נקודות הבדיקה מהקצה. 6 ס"מ, כדי שגם מדרגה של כמה ס"מ בין קיר לגוש ליבה (אי-דיוק
      של המודל, לא פינה) תיחשב תפר. קטן מעובי קיר פנימי, אחרת קצה של קיר דק ייעלם */
-  var t=2.2,E=6,STEP=14,list=[],bx=[];
+  /* soft: בסגנונות עם צבע ומרקם. קו דק ובגוון כהה-אפור, כדי להפריד קיר מתקרה ורצפה בלי למשוך את העין (תומר, 29.11.2026: "לא רואים את הגבולות") */
+  var t=soft?1.5:2.2,E=6,STEP=14,list=[],bx=[];
   g.children.forEach(function(m){
     if(!m.isMesh||(m.material!==MATS.wall&&m.material!==MATS.core&&m.material!==MATS.trim))return;
     var gp=m.geometry.parameters,p=m.position;
@@ -393,7 +472,7 @@ function wallOutlines(g){
   };
   bx.forEach(function(b){[0,1].forEach(function(i){[0,1].forEach(function(j){
     edge(0,b[2+i],b[4+j],b[0],b[1]);edge(1,b[i],b[4+j],b[2],b[3]);edge(2,b[i],b[2+j],b[4],b[5])})})});
-  var im=new T.InstancedMesh(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial({color:0x14181b,clippingPlanes:[cutPlane]}),Math.max(1,list.length));
+  var im=new T.InstancedMesh(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial({color:soft?0x4a5157:0x14181b,clippingPlanes:[cutPlane]}),Math.max(1,list.length));
   var M=new T.Matrix4(),q=new T.Quaternion(),v=new T.Vector3(),sc=new T.Vector3();
   list.forEach(function(e,k){M.compose(v.set(e[0],e[1],e[2]),q,sc.set(e[3],e[4],e[5]));im.setMatrixAt(k,M)});
   im.count=list.length;im.instanceMatrix.needsUpdate=true;im.frustumCulled=false;g.add(im);
@@ -411,22 +490,26 @@ function addWall(g,w){
     if(!m&&y0===0&&!rail&&y1>30){var e=.9,W=46;
       if(horiz){aoStrip(floorGroup,a,line-th/2,b,line-th/2,0,-W);aoStrip(floorGroup,a,line+th/2,b,line+th/2,0,W)}
       else{aoStrip(floorGroup,line-th/2,a,line-th/2,b,-W,0);aoStrip(floorGroup,line+th/2,a,line+th/2,b,W,0)}
-      if(horiz)box(g,MATS.trim,a,b,0,8,line-th/2-e,line+th/2+e,false,false);else box(g,MATS.trim,line-th/2-e,line+th/2+e,0,8,a,b,false,false)}};
+      var sk=arch(),sh=sk?sk.skirtH:8,sm=MATS.skirt;
+      if(horiz)box(g,sm,a,b,0,sh,line-th/2-e,line+th/2+e,false,false);else box(g,sm,line-th/2-e,line+th/2+e,0,sh,a,b,false,false);
+      if(sk&&sk.crown&&Math.abs(y1-hh)<1){var cw=sk.crown,e3=e+(sk.brass?2.2:1.2);if(horiz)box(g,MATS.crown,a,b,hh-cw,hh,line-th/2-e3,line+th/2+e3,false,false);else box(g,MATS.crown,line-th/2-e3,line+th/2+e3,hh-cw,hh,a,b,false,false)}
+      if(sk&&sk.brass){var e2=e+.3;if(horiz)box(g,MATS.fx.metal,a,b,sh,sh+1.2,line-th/2-e2,line+th/2+e2,false,false);else box(g,MATS.fx.metal,line-th/2-e2,line+th/2+e2,sh,sh+1.2,a,b,false,false)}}};
   var os=(w.o||[]).map(function(o){return [o[0],clamp(o[1]*s,lo,hi),clamp(o[2]*s,lo,hi)]}).sort(function(p,q){return p[1]-q[1]});
   var cur=lo;
   var glass=function(a,b,y0,y1,mull){
     var gm=MATS.glass;
     if(horiz)box(g,gm,a,b,y0,y1,line-1.5,line+1.5,false,false);else box(g,gm,line-1.5,line+1.5,y0,y1,a,b,false,false);
-    var fr=MATS.frame,fw=4;
+    var fr=MATS.frame,A=arch(),fw=A?A.frameW:4;
     P(a,b,y0,y0+fw,fr,false,false);P(a,b,y1-fw,y1,fr,false,false);
     if(horiz){box(g,fr,a,a+fw,y0,y1,line-th/2-.5,line+th/2+.5,false,false);box(g,fr,b-fw,b,y0,y1,line-th/2-.5,line+th/2+.5,false,false)}
     else{box(g,fr,line-th/2-.5,line+th/2+.5,y0,y1,a,a+fw,false,false);box(g,fr,line-th/2-.5,line+th/2+.5,y0,y1,b-fw,b,false,false)}
-    if(mull){var n=Math.max(1,Math.round((b-a)/110));for(var i=1;i<=n;i++){var c=a+(b-a)*i/(n+1);P(c-2,c+2,y0,y1,fr,false,false)}}
+    if(mull&&(!A||A.mull)){var n=Math.max(1,Math.round((b-a)/110));for(var i=1;i<=n;i++){var c=a+(b-a)*i/(n+1);P(c-2,c+2,y0,y1,fr,false,false)}}
+    if(A&&A.grid&&mull){var ym=y0+(y1-y0)*.68;P(a,b,ym-1.5,ym+1.5,fr,false,false)}   /* פס אופקי: חלון משובץ */
   };
   os.forEach(function(o){
     P(cur,o[1],0,hh,null,true);
     if(o[0]==='d'){P(o[1],o[2],S.doorH,hh,null,false);
-      var fr=MATS.frame;P(o[1]-0,o[1]+3,0,S.doorH,fr,false,false);P(o[2]-3,o[2],0,S.doorH,fr,false,false);P(o[1],o[2],S.doorH-3,S.doorH,fr,false,false)}
+      var fr=MATS.frame,A2=arch(),fd=A2?Math.max(3,A2.frameW-1):3;P(o[1]-0,o[1]+fd,0,S.doorH,fr,false,false);P(o[2]-fd,o[2],0,S.doorH,fr,false,false);P(o[1],o[2],S.doorH-fd,S.doorH,fr,false,false)}
     else if(o[0]==='w'){P(o[1],o[2],0,S.sill,null,true);P(o[1],o[2],S.sill+S.winH,hh,null,false);glass(o[1],o[2],S.sill,S.sill+S.winH,true)}
     else{var sh=Math.min(H-20,225);P(o[1],o[2],sh,hh,null,false);glass(o[1],o[2],0,sh,true)}
     cur=o[2];
@@ -435,18 +518,139 @@ function addWall(g,w){
   if(rail){P(lo,hi,108,112,MATS.frame,false,false)}
 }
 
+/* עיצוב אדריכלי לפי סגנון, לא רק צבע: פנל תחתון (גובה, חומר), מסגרות חלון (עובי, חלוקה), תקרה ופריסת ריצוף.
+   מודרני: פנל דק כהה, חלון גדול בלי חלוקה, ספוטים שקועים, אריחי ענק. ים תיכוני: פנל לבן גבוה, חלון מחולק לשבצים, קורות טיח, אריחים קטנים.
+   סקנדינבי: פנל עץ, קורות עץ גלויות, קרשים רחבים. יוקרתי: פנל כהה גבוה עם פס פליז, תקרת מדרגה עם תאורה סמויה, ריצוף באלכסון. בסיס (flat): ללא שינוי */
+var ARCH={
+  modern_clean:{skirtH:4,skirtC:'#2b2e33',frameW:3,frameC:'#23262a',mull:0,grid:0,ceil:'spots',floorK:1.6,rot:0,wall:'',curtain:'blind',crown:0},
+  mediterranean_white:{skirtH:12,skirtC:'#f3efe6',frameW:6,frameC:'#f3efe6',mull:1,grid:1,ceil:'beamsW',floorK:.7,rot:0,wall:'dado',curtain:'linen',crown:5},
+  warm_scandi:{skirtH:9,skirtC:'#c39f6c',frameW:5,frameC:'#a98450',mull:1,grid:0,ceil:'beamsWood',floorK:1.3,rot:0,wall:'slats',curtain:'light',crown:0},
+  modern_luxury:{skirtH:16,skirtC:'#2a2420',frameW:4,frameC:'#b8924a',frameMetal:1,mull:1,grid:1,ceil:'tray',floorK:1,rot:.785,brass:1,wall:'panels',curtain:'velvet',crown:9}
+};
+function arch(){return S.style&&ARCH[S.style]&&!STYLES[S.style].flat?ARCH[S.style]:null}
+/* פנל קיר בסלון לפי הסגנון: סקנדינבי שלבי עץ אנכיים, יוקרתי פנלים מעוצבים בגובה מלא, ים תיכוני פנל תחתון לבן (דאדו). מודרני: קיר נקי.
+   הקיר: הקטע הארוך ביותר בלי פתחים שנושק לחדר, ולפחות 220 ס"מ */
+function wallFeatures(g){
+  var A=arch();if(!A||!A.wall)return;
+  var s=S.scale,H=S.ceil;
+  MODEL.rooms.forEach(function(r){
+    if(!/^living/.test(r.id))return;var q=r.r[0],best=null;
+    MODEL.walls.forEach(function(w){
+      if(w.t==='rail')return;var hz=w.h!==undefined,line=hz?w.h:w.v,e,n;
+      var lo=hz?q[0]:q[1],hi=hz?q[2]:q[3];
+      if(hz){if(Math.abs(line-q[1])<8){e=q[1];n=1}else if(Math.abs(line-q[3])<8){e=q[3];n=-1}else return}
+      else{if(Math.abs(line-q[0])<8){e=q[0];n=1}else if(Math.abs(line-q[2])<8){e=q[2];n=-1}else return}
+      var a=Math.max(w.a,lo),b=Math.min(w.b,hi);if(b-a<20)return;
+      var segs=[[a,b]];(w.o||[]).forEach(function(o){var nx=[];segs.forEach(function(sg){
+        if(o[2]+8<=sg[0]||o[1]-8>=sg[1]){nx.push(sg);return}
+        if(o[1]-8>sg[0])nx.push([sg[0],o[1]-8]);if(o[2]+8<sg[1])nx.push([o[2]+8,sg[1]])});segs=nx});
+      segs.forEach(function(sg){var len=(sg[1]-sg[0])*s;if(len>=220&&(!best||len>best.len))best={hz:hz,line:line*s,a:sg[0]*s,b:sg[1]*s,len:len,n:n,th:w.t==='ext'?S.wExt:S.wInt}})});
+    if(!best)return;
+    var m=MATS.fx,off=best.n*(best.th/2),a0=best.a+14,b0=best.b-14,L=b0-a0;
+    /* תיבת עזר: ט, ג לאורך הקיר (מרחק מ-a0), עומק פנימה d0..d1 מפני הקיר */
+    var put=function(mat,u0,u1,y0,y1,d0,d1){
+      var o0=off+best.n*d0,o1=off+best.n*d1,lo2=Math.min(o0,o1),hi2=Math.max(o0,o1);
+      if(best.hz)box(g,mat,a0+u0,a0+u1,y0,y1,best.line+lo2,best.line+hi2,false,false);else box(g,mat,best.line+lo2,best.line+hi2,y0,y1,a0+u0,a0+u1,false,false)};
+    if(A.wall==='slats'){
+      put(m.wslatBack,0,L,0,H-6,0,1.2);
+      var n2=Math.min(120,Math.floor(L/5.8));
+      for(var i=0;i<n2;i++)put(m.wslat,i*L/n2,i*L/n2+3.2,6,H-12,1.2,3.6)}
+    else if(A.wall==='panels'){
+      var pc=Math.max(2,Math.round(L/105)),pw=L/pc;
+      for(var j=0;j<pc;j++){var x0=j*pw+6,x1=(j+1)*pw-6,fw2=3.4,fh=H-62;
+        put(m.wpanel,x0,x1,8,H-14,0,1.0);
+        put(m.wframe,x0+8,x1-8,26,26+fw2,1.0,2.4);put(m.wframe,x0+8,x1-8,26+fh-fw2,26+fh,1.0,2.4);
+        put(m.wframe,x0+8,x0+8+fw2,26,26+fh,1.0,2.4);put(m.wframe,x1-8-fw2,x1-8,26,26+fh,1.0,2.4);
+        put(m.metal,x0+8+fw2,x1-8-fw2,26+fw2,26+fw2+.8,2.0,2.8);put(m.metal,x0+8+fw2,x1-8-fw2,26+fh-fw2-.8,26+fh-fw2,2.0,2.8)}}
+    else if(A.wall==='dado'){
+      put(m.wdado,0,L,0,100,0,1.6);put(m.wdado,0,L,100,104,0,3);
+      var dc=Math.max(2,Math.round(L/70));for(var k=0;k<dc;k++)put(m.wdadoF,k*L/dc+5,(k+1)*L/dc-5,12,88,1.6,2.4)}
+  });
+}
+/* וילונות ותריסים בחלונות החיצוניים של הסלון וחדרי השינה (WINS). הסגנון קובע את סוג הווילון ולא רק את צבעו:
+   מודרני: תריס גלילה עם קופסה, ים תיכוני: פשתן לבן, סקנדינבי: פשתן בהיר על מוט עץ, יוקרתי: קטיפה כהה על מוט פליז עם וילון שקוף */
+function curtains(g){
+  var A=arch();if(!A||!A.curtain)return;
+  var s=S.scale,H=S.ceil,m=MATS.fx,off0=S.wExt/2+1.5;
+  var roomAt=function(x,y){return MODEL.rooms.filter(function(r){return !r.bal&&r.r.some(function(q){return x>q[0]&&x<q[2]&&y>q[1]&&y<q[3]})})[0]};
+  WINS.forEach(function(wn){
+    var mid=(wn.a+wn.b)/2,r=roomAt((wn.hz?mid:wn.c+wn.n*40)/s,(wn.hz?wn.c+wn.n*40:mid)/s);
+    if(!r||!/^(living|bedroom|master)/.test(r.id))return;
+    var L=wn.b-wn.a,top=Math.min(H-4,wn.y1+14);
+    var put=function(mat,u0,u1,y0,y1,d0,d1){
+      var o0=wn.n*(off0+d0),o1=wn.n*(off0+d1),lo=Math.min(o0,o1),hi=Math.max(o0,o1);
+      if(wn.hz)box(g,mat,wn.a+u0,wn.a+u1,y0,y1,wn.c+lo,wn.c+hi,false,false);else box(g,mat,wn.c+lo,wn.c+hi,y0,y1,wn.a+u0,wn.a+u1,false,false)};
+    if(A.curtain==='blind'){
+      put(m.curRod,-3,L+3,top-3,top+7,0,8);put(m.curtain,0,L,top-30,top-3,2,2.8);put(m.curRod,0,L,top-33,top-30,1.6,3.2)}
+    else{
+      var vel=A.curtain==='velvet',pw=L*(vel?.34:.27),folds=vel?7:4,i,rodE=vel?10:6;
+      var panel=function(u0){var fw=pw/folds;for(i=0;i<folds;i++){var dd=i%2?5.2:2.2;put(m.curtain,u0+i*fw,u0+(i+1)*fw+.4,6,top-2,dd,dd+2.6)}};
+      panel(-pw*.55);panel(L-pw*.45);
+      put(m.curRod,-pw*.55-rodE,L+pw*.55+rodE,top+1,top+4,6,9);
+      if(vel){put(m.curSheer,0,L,6,top-2,.8,1.1);put(m.metal,-pw*.55-rodE-3,-pw*.55-rodE,top-1,top+6,5.6,9.4);put(m.metal,L+pw*.55+rodE,L+pw*.55+rodE+3,top-1,top+6,5.6,9.4)}}
+  });
+}
+/* פס כתר בראש הקירות (ים תיכוני דק, יוקרתי רחב): החלק העליון של כל קטע קיר מלא */
+function crownStrip(sk){return sk&&sk.crown}
+/* מנורה תלויה מעל שולחן האוכל לפי הסגנון: מודרני פס לד, ים תיכוני כיפת קש, סקנדינבי שלושה גלובוסים, יוקרתי נברשת פליז */
+function diningLight(g,m,w,d){
+  var k=m.sk,py=Math.min(S.ceil-6,245),i;
+  if(k==='modern_clean'){B(g,m.metal,w*.6,3,5,0,150,0);B(g,m.spot,w*.56,.8,3,0,149.4,0);[-1,1].forEach(function(s2){Cy(g,m.dark,.3,.3,py-153,s2*w*.25,153,0,6)})}
+  else if(k==='mediterranean_white'){Cy(g,m.dark,.35,.35,py-175,0,175,0,6);var dm=new T.Mesh(new T.SphereGeometry(26,20,12,0,Math.PI*2,0,Math.PI/2),m.dome);dm.position.set(0,150,0);dm.castShadow=true;g.add(dm)}
+  else if(k==='warm_scandi'){[[-w*.28,175],[0,155],[w*.28,168]].forEach(function(c){Cy(g,m.dark,.3,.3,py-c[1],c[0],c[1],0,6);var gl=new T.Mesh(new T.SphereGeometry(13,16,12),m.lampshade);gl.position.set(c[0],c[1]-6,0);gl.castShadow=true;g.add(gl)})}
+  else if(k==='modern_luxury'){
+    var ring=new T.Mesh(new T.TorusGeometry(34,1.4,8,36),m.metal);ring.rotation.x=Math.PI/2;ring.position.set(0,135,0);g.add(ring);
+    var ring2=new T.Mesh(new T.TorusGeometry(18,1.1,8,28),m.metal);ring2.rotation.x=Math.PI/2;ring2.position.set(0,148,0);g.add(ring2);
+    for(i=0;i<8;i++){var a=i*Math.PI/4,bx=Math.cos(a)*34,bz=Math.sin(a)*34;Cy(g,m.metal,.4,.4,py-137,bx*.5,137,bz*.5,5).rotation.z=0;
+      var bu=new T.Mesh(new T.SphereGeometry(3.2,10,8),m.lampshade);bu.position.set(bx,140,bz);g.add(bu)}
+    Cy(g,m.metal,.5,.5,py-148,0,148,0,6)}
+}
+/* תקרה: קורות, ספוטים או מדרגה, לפי הסגנון. q: מלבן החדר בפיקסלים */
+function ceilFeatures(g,q,H){
+  var A=arch();if(!A||!A.ceil)return;
+  var sc=S.scale,x1=q[0]*sc,x2=q[2]*sc,z1=q[1]*sc,z2=q[3]*sc,w=x2-x1,d=z2-z1,i,j,n;
+  if(A.ceil==='spots'){
+    var gx=Math.max(1,Math.floor(w/150)),gz=Math.max(1,Math.floor(d/150));
+    for(i=0;i<gx;i++)for(j=0;j<gz;j++){var sp=new T.Mesh(new T.CylinderGeometry(5,5,.6,14),MATS.fx.spot);sp.position.set(x1+w*(i+.5)/gx,H-.4,z1+d*(j+.5)/gz);g.add(sp)}
+  }else if(A.ceil==='beamsW'||A.ceil==='beamsWood'){
+    if(Math.min(w,d)<170)return;
+    var alongX=w<d,long=Math.max(w,d),bm=A.ceil==='beamsW'?MATS.fx.beamW:MATS.fx.wood2,bw=A.ceil==='beamsW'?15:10,bh=A.ceil==='beamsW'?17:15;
+    n=Math.max(2,Math.floor(long/110));
+    for(i=0;i<n;i++){var t=(i+.5)/n,b;
+      if(alongX){b=new T.Mesh(new T.BoxGeometry(w,bh,bw),bm);b.position.set(x1+w/2,H-bh/2,z1+d*t)}
+      else{b=new T.Mesh(new T.BoxGeometry(bw,bh,d),bm);b.position.set(x1+w*t,H-bh/2,z1+d/2)}
+      b.castShadow=true;b.receiveShadow=true;g.add(b)}
+  }else if(A.ceil==='tray'){
+    if(Math.min(w,d)<220)return;
+    var bd=24,hh=11,add=function(bw2,bd2,x,z){var b=new T.Mesh(new T.BoxGeometry(bw2,hh,bd2),MATS.ceil);b.position.set(x,H-hh/2,z);b.castShadow=true;b.receiveShadow=true;g.add(b)};
+    add(w,bd,x1+w/2,z1+bd/2);add(w,bd,x1+w/2,z2-bd/2);add(bd,d-2*bd,x1+bd/2,z1+d/2);add(bd,d-2*bd,x2-bd/2,z1+d/2);
+    var st2=function(bw2,bd2,x,z){var b=new T.Mesh(new T.BoxGeometry(bw2,1.2,bd2),MATS.fx.cove);b.position.set(x,H-hh-.3,z);g.add(b)};   /* תאורה סמויה בשפת המדרגה */
+    st2(w-2*bd,2,x1+w/2,z1+bd+1);st2(w-2*bd,2,x1+w/2,z2-bd-1);st2(2,d-2*bd,x1+bd+1,z1+d/2);st2(2,d-2*bd,x2-bd-1,z1+d/2)
+  }
+}
 /* ---- ריהוט ---- */
-function B(g,mat,w,h,d,x,y,z){var m=new T.Mesh(new T.BoxGeometry(w,h,d),mat);m.position.set(x,y+h/2,z);m.castShadow=true;m.receiveShadow=true;g.add(m);return m}
+function B(g,mat,w,h,d,x,y,z){var m=new T.Mesh(new T.BoxGeometry(w,h,d),mat);if(mat.userData.cm)boxUV(m.geometry,w,h,d,mat.userData.cm);m.position.set(x,y+h/2,z);m.castShadow=true;m.receiveShadow=true;g.add(m);return m}
 function Cy(g,mat,rt,rb,h,x,y,z,seg){var m=new T.Mesh(new T.CylinderGeometry(rt,rb,h,seg||16),mat);m.position.set(x,y+h/2,z);m.castShadow=true;m.receiveShadow=true;g.add(m);return m}
 /* חזיתות, משטח וחיפוי המטבח לכל סגנון: [חזית, משטח, חיפוי קיר] */
 var KITCHEN={base:['#c4c1ba','#aaa79f','#d2cfc8'],modern_clean:['#7f878e','#f4f4f2','#dfe3e4'],mediterranean_white:['#3f84ad','#f6f3ec','#e3edf1'],
   warm_scandi:['#c39f6c','#f6f1e8','#ece3d2'],modern_luxury:['#2f3033','#ebe7df','#8f8672']};
 /* שורת ארונות: גוף, פסי דלתות וידיות. y0 תחתית, h גובה, z חזית */
+/* שורת ארונות מטבח. עיצוב החזית לפי הסגנון: מודרני בלי ידיות (חריץ אחיזה), ים תיכוני עם מסגרת שייקר וכפתור,
+   סקנדינבי בעץ עם ידית אנכית שחורה דקה, יוקרתי עם ידית פליז ארוכה. בסיס: ידית נירוסטה אופקית */
 function cabRow(g,m,w,h,d,y0,zc,handleTop){
+  var k=m.sk,n=Math.max(2,Math.round(w/60)),zf=zc+d/2,dw=w/n,i;
   B(g,m.kcase,w,h,d,0,y0,zc);
-  var n=Math.max(2,Math.round(w/60)),zf=zc+d/2;
-  for(var i=1;i<n;i++)B(g,m.dark,1,h-4,.8,-w/2+w*i/n,y0+2,zf);
-  for(var j=0;j<n;j++)B(g,m.steel,Math.min(26,w/n-14),1.6,2.4,-w/2+w*(j+.5)/n,handleTop?y0+h-9:y0+7,zf+1.2);
+  for(i=1;i<n;i++)B(g,m.dark,1,h-4,.8,-w/2+dw*i,y0+2,zf);
+  if(k==='modern_clean'){B(g,m.dark,w-2,1.4,1,0,y0+h-3,zf+.1);return}
+  for(i=0;i<n;i++){var cx=-w/2+dw*(i+.5);
+    if(k==='mediterranean_white'){
+      var fw=3.2,ww=dw-6;
+      B(g,m.kcase,ww,fw,1,cx,y0+4,zf+.5);B(g,m.kcase,ww,fw,1,cx,y0+h-4-fw,zf+.5);
+      B(g,m.kcase,fw,h-8-2*fw,1,cx-ww/2+fw/2,y0+4+fw,zf+.5);B(g,m.kcase,fw,h-8-2*fw,1,cx+ww/2-fw/2,y0+4+fw,zf+.5);
+      Cy(g,m.steel,1.5,1.5,2.4,cx+dw/2-9,handleTop?y0+h-14:y0+12,zf+1.4,12).rotation.x=Math.PI/2}
+    else if(k==='warm_scandi')B(g,m.dark,1.1,Math.min(18,h*.3),1.6,cx+dw/2-6,y0+(handleTop?h-26:8),zf+.9);
+    else if(k==='modern_luxury')B(g,m.metal,1.2,Math.min(h*.5,40),2.2,cx+dw/2-5,y0+(handleTop?h*.3:h*.18),zf+1);
+    else B(g,m.steel,Math.min(26,dw-14),1.6,2.4,cx,handleTop?y0+h-9:y0+7,zf+1.2)}
 }
 /* טקסטורת עץ: סיבים לאורך ה-u. נשמרת במטמון לפי צבע, כי rebuild רץ בכל שינוי סגנון */
 var woodCache={};
@@ -611,11 +815,18 @@ var BUILD={
   },
   ochair:function(g,m,w,d){BUILD.chair(g,Object.assign({},m,{sk:'out',woodP:m.white,cushion:m.white,wood2:m.dark}),w,d)},
   wardrobe:function(g,m,w,d){
+    var k=m.sk;
     B(g,m.dark,w-2,8,d-5,0,0,-1);B(g,m.ward,w,222,d-2,0,8,-1);
     var n=Math.max(2,Math.round(w/50)),dw=w/n;
-    for(var i=0;i<n;i++){var x=-w/2+dw*(i+.5);
-      B(g,m.ward,dw-1.2,218,2,x,10,d/2-1);                         /* דלת בולטת, והרווח ביניהן הוא הצל */
-      B(g,m.steel,1.4,60,2.4,x+(i%2?-1:1)*(dw/2-5),95,d/2+1)}      /* ידית ארוכה */
+    for(var i=0;i<n;i++){var x=-w/2+dw*(i+.5),zf=d/2;
+      B(g,k==='warm_scandi'?m.wood:k==='modern_luxury'?m.dark:m.ward,dw-1.2,218,2,x,10,zf-1);   /* דלת בולטת, והרווח ביניהן הוא הצל */
+      if(k==='modern_clean')B(g,m.dark,.8,214,.8,x+dw/2-.6,12,zf+.1);
+      else if(k==='mediterranean_white'){var fw=4,ww=dw-8;
+        B(g,m.ward,ww,fw,1,x,18,zf+.5);B(g,m.ward,ww,fw,1,x,218-fw,zf+.5);B(g,m.ward,fw,196-2*fw,1,x-ww/2+fw/2,18+fw,zf+.5);B(g,m.ward,fw,196-2*fw,1,x+ww/2-fw/2,18+fw,zf+.5);
+        Cy(g,m.steel,1.6,1.6,2.6,x+(i%2?-1:1)*(dw/2-8),105,zf+1.6,12).rotation.x=Math.PI/2}
+      else if(k==='warm_scandi')B(g,m.dark,1.2,40,1.8,x+(i%2?-1:1)*(dw/2-5),95,zf+.9);
+      else if(k==='modern_luxury'){B(g,m.mirror,dw-14,170,.6,x,30,zf+.1);B(g,m.metal,1.4,70,2.6,x+(i%2?-1:1)*(dw/2-4),95,zf+1)}
+      else B(g,m.steel,1.4,60,2.4,x+(i%2?-1:1)*(dw/2-5),95,zf+1)}
   },
   desk:function(g,m,w,d){
     W(g,m.wood,w,3.5,d,0,72,0);B(g,m.dark,3,72,3,-w/2+5,0,d/2-5);B(g,m.dark,3,72,3,-w/2+5,0,-d/2+5);
@@ -645,8 +856,17 @@ var BUILD={
     if(w>=140){books(g,m,w/2-22,top,2,.15);var px=-w/2+18;Cy(g,m.pot,6,5,10,px,top,2,16);leaves(g,m,[[px,top+20,2,9],[px-5,top+15,5,7],[px+5,top+16,0,7]])}
   },
   island:function(g,m,w,d){
+    var k=m.sk,py=Math.min(S.ceil-6,240),i,sx;
     B(g,m.dark,w-8,10,d-10,0,0,0);cabRow(g,m,w,78,d,10,0,true);B(g,m.ktop,w+6,4,d+26,0,88,10);
-    for(var i=0;i<3;i++){var sx=-w*.3+i*w*.3;Cy(g,m.steel,2,2,62,sx,0,d/2+34,8);Cy(g,m.wood,17,17,5,sx,62,d/2+34,18);Cy(g,m.steel,14,14,1.5,sx,0,d/2+34,16)}},
+    if(k==='modern_luxury')[-1,1].forEach(function(s2){B(g,m.ktop,4,88,d+2,s2*(w/2+1),0,0)});   /* צדי שיש נופלים */
+    for(i=0;i<3;i++){sx=-w*.3+i*w*.3;Cy(g,m.steel,2,2,62,sx,0,d/2+34,8);Cy(g,m.wood,17,17,5,sx,62,d/2+34,18);Cy(g,m.steel,14,14,1.5,sx,0,d/2+34,16)}
+    /* שלוש מנורות תלויות מעל האי: צורת הכיפה לפי הסגנון */
+    for(i=0;i<3;i++){sx=-w*.3+i*w*.3;var drop=py-165;
+      Cy(g,m.dark,.35,.35,drop,sx,165,5,6);
+      if(k==='mediterranean_white'){var dm=new T.Mesh(new T.SphereGeometry(14,18,10,0,Math.PI*2,0,Math.PI/2),m.dome);dm.position.set(sx,150,5);dm.castShadow=true;g.add(dm)}
+      else if(k==='warm_scandi'||k==='modern_luxury'){var gl=new T.Mesh(new T.SphereGeometry(10,16,12),k==='modern_luxury'?m.metal:m.lampshade);gl.position.set(sx,155,5);gl.castShadow=true;g.add(gl)}
+      else Cy(g,m.metal,6.5,6.5,22,sx,142,5,20)}
+  },
   kitchen:function(g,m,w,d){
     /* תחתונים: צוקל שקוע, ארונות, משטח עם בליטה */
     B(g,m.dark,w,10,d-6,0,0,-3);cabRow(g,m,w,76,d,10,0,true);B(g,m.ktop,w,4,d+3,0,86,1.5);
@@ -705,6 +925,14 @@ var BUILD={
     B(g,m.dark,w-4,74,1.2,0,112,-d/2+.6);B(g,m.mirror,w-7,71,.6,0,113.5,-d/2+1.4)},
   osofa:function(g,m,w,d){BUILD.sofa(g,Object.assign({},m,{sk:'out',fabric:m.wood,cushion:m.white,accent:m.accent}),w,d)},
   lounger:function(g,m,w,d){W(g,m.wood,w,22,d,0,0,0);R(g,m.white,w-6,7,d-6,0,22,0,3);var b=R(g,m.white,w-6,7,70,0,38,-d/2+18,3);b.rotation.x=-0.75},
+  /* בריכה: מסגרת אבן מוגבהת סביב מים כחולים, ומדרגת כניסה בהירה בצד הדרומי (+z). לא שקועה ברצפה: הרצפה אינה נחתכת */
+  pool:function(g,m,w,d){
+    var c=22,iw=w-2*c,id=d-2*c;
+    B(g,m.coping,w,4,c,0,0,-d/2+c/2);B(g,m.coping,w,4,c,0,0,d/2-c/2);
+    B(g,m.coping,c,4,id,-w/2+c/2,0,0);B(g,m.coping,c,4,id,w/2-c/2,0,0);
+    B(g,m.water,iw,2.6,id,0,.4,0);
+    B(g,m.waterShallow,iw,3,id*.2,0,.4,id/2-id*.1);
+  },
   umbrella:function(g,m,w){Cy(g,m.dark,2.5,2.5,230,0,0,0,8);Cy(g,m.white,3,w/2,30,0,205,0,20);Cy(g,m.accent,w/2.05,w/2.05,.6,0,206,0,20)},
   planter:function(g,m,w,d){B(g,m.dark,w,45,d,0,0,0);var L=[];for(var i=0;i<4;i++)L.push([-w/2+w*(i+.5)/4,62+(i%2)*4,0,19]);leaves(g,m,L)}
 };
@@ -716,7 +944,30 @@ function person(g,m,h,sw){
   Cy(g,m.pSkin,4.2,4.2,neck*1.3,0,legH+torsoH,0,8);
   var hd=new T.Mesh(new T.SphereGeometry(headR,14,10),m.pSkin);hd.position.set(0,legH+torsoH+neck+headR,0);hd.castShadow=true;g.add(hd);
 }
+/* מנורה מעל שולחן האוכל: מעטפת, כדי לא לגעת בארבעת ענפי הסגנון של השולחן */
+(function(){var base=BUILD.table;BUILD.table=function(g,m,w,d){base(g,m,w,d);if(w>=140&&m.sk&&m.sk!=='base')diningLight(g,m,w,d)}})();
 BUILD.personM=function(g,m){person(g,m,178,50)};BUILD.personF=function(g,m){person(g,m,165,42)};BUILD.child=function(g,m){person(g,m,125,32)};
+/* גב המיטה לפי הסגנון: מודרני פנל עץ נמוך, ים תיכוני קש מקושת, סקנדינבי שלבי עץ אנכיים, יוקרתי פנל מרופד גבוה עם מסגרת וכפתורי פליז */
+function headboard(g,m,w,d){
+  var k=m.sk,z=-d/2-4.5,i,c;
+  if(k==='modern_clean')W(g,m.wood,w+6,82,5,0,0,z);
+  else if(k==='mediterranean_white'){R(g,m.rattan,w+8,118,6,0,0,z,26);R(g,m.white,w-14,60,2,0,34,z+3.6,5)}
+  else if(k==='warm_scandi'){B(g,m.wood2,w+8,92,3,0,0,z-.5);c=Math.round((w+4)/9);for(i=0;i<c;i++)B(g,m.wood,5,98,3,-(w+4)/2+(w+4)*(i+.5)/c,0,z+1.8)}
+  else if(k==='modern_luxury'){
+    R(g,m.accent,w+16,128,10,0,0,z,5);B(g,m.metal,w+16.6,2,10.6,0,126,z);B(g,m.metal,2,128,10.6,-w/2-8,0,z);B(g,m.metal,2,128,10.6,w/2+8,0,z);
+    c=Math.max(3,Math.round(w/24));for(i=0;i<c;i++)[44,72,100].forEach(function(y){var b=Cy(g,m.metal,1.4,1.4,1.2,-w/2+4+(w-8)*(i+.5)/c,y,z+5.4,10);b.rotation.x=Math.PI/2})}
+  else R(g,m.accent,w+10,105,9,0,0,z,4);
+}
+/* שידת לילה צמודה למיטה, בגובה המזרן, עם מנורה קטנה. הסגנון קובע את הרגליים והחומר */
+function nightstand(g,m,x,z){
+  var k=m.sk;
+  if(k==='modern_clean')B(g,m.ward,38,22,34,x,30,z);
+  else if(k==='mediterranean_white'){CORNERS.forEach(function(c){Cy(g,m.wood2,1.8,1.4,24,x+c[0]*15,0,z+c[1]*13,8)});W(g,m.rattan,38,30,34,x,24,z)}
+  else if(k==='modern_luxury'){B(g,m.dark,38,42,34,x,10,z);B(g,m.metal,40,2,36,x,52,z);[-1,1].forEach(function(s){Cy(g,m.metal,1.2,.9,10,x+s*16,0,z+13,8)})}
+  else{B(g,m.wood,38,34,34,x,20,z)}
+  var top=k==='modern_clean'?52:54;
+  Cy(g,m.dark,4.5,4.5,2,x,top,z,14);Cy(g,m.steel,1,1,18,x,top+2,z,6);Cy(g,m.lampshade,5,8,13,x,top+16,z,14);
+}
 function bed(g,m,w,d,n){
   legs(g,m.wood2,w,d,7,6,2.4,1.8,0);
   W(g,m.wood,w+4,20,d+4,0,7,0);                                   /* מסגרת */
@@ -728,12 +979,13 @@ function bed(g,m,w,d,n){
   for(var i=0;i<n;i++){var x=n===2?(i?1:-1)*(w/4):0;
     var p=R(g,m.white,pw,13,40,x,47,-d/2+27,6);p.rotation.x=.3;
     var q=R(g,m.accent,pw*.62,11,28,x,49,-d/2+50,5);q.rotation.x=.45}
-  R(g,m.accent,w+10,105,9,0,0,-d/2-4.5,4);                          /* גב מרופד */
+  headboard(g,m,w,d);
+  if(m.sk!=='base'){var nx=w/2+24;nightstand(g,m,nx,-d/2+17);if(n===2)nightstand(g,m,-nx,-d/2+17)}
 }
 function buildFurn(f){
   var def=CAT[f.t],w=f.w||def.w,d=f.d||def.d,g=new T.Group();
   BUILD[f.t](g,MATS.fx,w,d);
-  if(f.t!=='rug'&&f.t!=='umbrella'){var bl=new T.Mesh(new T.PlaneGeometry(w*1.25+16,d*1.25+16),blobMat());
+  if(!def.noBlob){var bl=new T.Mesh(new T.PlaneGeometry(w*1.25+16,d*1.25+16),blobMat());
     bl.rotation.x=-Math.PI/2;bl.position.y=.45;bl.renderOrder=1;g.add(bl)}
   g.userData.fid=f.id;g.userData.w=w;g.userData.d=d;
   g.traverse(function(o){if(o.isMesh)o.userData.fid=f.id});
@@ -748,7 +1000,7 @@ function rebuild(){
   [wallGroup,floorGroup,furnGroup,labelGroup,lampGroup,ceilGroup,edgeGroup].forEach(dispose);
   /* dispose() משחרר גאומטריה בלבד. לרצפות, לתוויות ולשכבת התוכנית יש טקסטורה וחומר משלהן לכל בנייה,
      ובלי שחרור כל שינוי צבע דלף כמה MB בכרטיס הגרפי */
-  var freeMat=function(o){if(o&&o.material){if(o.material.map)o.material.map.dispose();o.material.dispose()}};
+  var freeMat=function(o){if(o&&o.material){if(o.material.map&&!o.material.map.isShared)o.material.map.dispose();o.material.dispose()}};
   floorMeshes.forEach(freeMat);if(labelGroup)labelGroup.children.forEach(freeMat);
   if(planMesh){world.remove(planMesh);freeMat(planMesh);planMesh.geometry.dispose();planMesh=null}
   if(selBox){world.remove(selBox);selBox=null}
@@ -760,9 +1012,9 @@ function rebuild(){
   floorGroup=new T.Group();ceilGroup=new T.Group();
   MODEL.rooms.forEach(function(r){r.r.forEach(function(q){
     var w=(q[2]-q[0])*s,d=(q[3]-q[1])*s;
-    var m=new T.Mesh(new T.PlaneGeometry(w,d),floorMat(r.f,w,d));m.rotation.x=-Math.PI/2;
+    var fm=floorMat(r.f,w,d),m=new T.Mesh(new T.PlaneGeometry(w,d),fm);if(fm.userData.cm){var fa=arch(),fk=fa?fa.floorK:1;uvScale(m.geometry,w/(fm.userData.cm*fk),d/(fm.userData.cm*fk),fa&&fm.userData.rot?fa.rot:0)}m.rotation.x=-Math.PI/2;
     m.position.set((q[0]+q[2])/2*s,.2,(q[1]+q[3])/2*s);m.receiveShadow=true;m.userData.room=r.id;floorGroup.add(m);floorMeshes.push(m);
-    if(!r.nc){var c=new T.Mesh(new T.PlaneGeometry(w,d),MATS.ceil);c.rotation.x=Math.PI/2;c.position.set((q[0]+q[2])/2*s,H,(q[1]+q[3])/2*s);c.castShadow=true;c.receiveShadow=true;ceilGroup.add(c)}
+    if(!r.nc){var c=new T.Mesh(new T.PlaneGeometry(w,d),MATS.ceil);if(MATS.ceil.userData.cm)uvScale(c.geometry,w/MATS.ceil.userData.cm,d/MATS.ceil.userData.cm);c.rotation.x=Math.PI/2;c.position.set((q[0]+q[2])/2*s,H,(q[1]+q[3])/2*s);c.castShadow=true;c.receiveShadow=true;ceilGroup.add(c);ceilFeatures(ceilGroup,q,H)}
   })});
   world.add(floorGroup);world.add(ceilGroup);
   /* קירות וליבה */
@@ -770,8 +1022,8 @@ function rebuild(){
   /* כל תיבה של קיר נושאת את מספר הקיר (wi): כך לחיצה בעורך הקירות יודעת איזה קיר נבחר */
   MODEL.walls.forEach(function(w,i){var n0=wallGroup.children.length;addWall(wallGroup,w);for(var k=n0;k<wallGroup.children.length;k++)wallGroup.children[k].userData.wi=i});
   MODEL.solids.forEach(function(q){box(wallGroup,MATS.core,q[0]*s,q[2]*s,0,H,q[1]*s,q[3]*s,true)});
-  wetTiles(wallGroup);collectWindows();
-  if(STYLES[S.style].flat)wallOutlines(wallGroup);
+  wetTiles(wallGroup);collectWindows();wallFeatures(wallGroup);curtains(wallGroup);
+  wallOutlines(wallGroup,!STYLES[S.style].flat);
   world.add(wallGroup);
   /* ריהוט */
   furnGroup=new T.Group();
@@ -953,11 +1205,12 @@ function commitView(v){
 /* התקרה מטילה צל רק במבט ראשון. במבט מלמעלה היא שקופה, ואם היא מטילה צל כל הדירה אפורה
    ושטוחה והשמש לא מורגשת; בלי הצל שלה הקירות מטילים צללים שזזים עם השעה */
 function ceilShadow(){if(ceilGroup)ceilGroup.children.forEach(function(c){c.castShadow=S.mode==='fp'});shadowDirty()}
+/* מה שהסצנה עצמה צריכה כשהמצב משתנה, בלי הממשק (רמז, מיקוד, ג'ויסטיק). גם תמונת השער קוראת לזה */
+function modeScene(){labelGroup.visible=S.labels&&S.mode==='drone';ceilShadow()}
 function syncMode(){
   $('mDrone').setAttribute('aria-pressed',S.mode==='drone');$('mFp').setAttribute('aria-pressed',S.mode==='fp');
-  labelGroup.visible=S.labels&&S.mode==='drone';
+  modeScene();
   $('stage').dataset.mode=S.mode;
-  ceilShadow();
   if(S.mode==='fp'){try{canvas.focus({preventScroll:true})}catch(e){}}else{if(document.pointerLockElement)document.exitPointerLock();if(marker)marker.visible=false}
   $('joy').classList.toggle('on',S.mode==='fp'&&matchMedia('(pointer:coarse)').matches);
   showHint();
@@ -1334,7 +1587,7 @@ $('wTools').addEventListener('click',function(e){
       var from=Math.round(mid-wd/2);
       if(!free(from)){var cand=[w.a+big].concat(os.map(function(p){return p[2]+big}));from=null;for(var ci=0;ci<cand.length&&from===null;ci++)if(free(cand[ci]))from=cand[ci]}
       if(from===null){var nt=document.createElement('p');nt.className='note bad';nt.textContent='אין בקיר הזה מקום לפתח נוסף. קצרו או מחקו פתח קיים.';$('wTools').appendChild(nt);return}
-      (w.o=w.o||[]).push([a.charAt(1),from,from+wd])}
+      (w.o=w.o||[]).push([a.charAt(1),from,from+wd]);if(a==='od')dropChecks(['no_entrance'])}
   }else if(od){
     var pr=od.split(':'),o=w.o[+pr[0]],k=pr[1];if(!o)return;
     if(k==='m-'){o[1]-=big;o[2]-=big}else if(k==='m+'){o[1]+=big;o[2]+=big}
@@ -1547,12 +1800,26 @@ $('mini').addEventListener('pointerdown',function(e){
 function resize(){var r=stage.getBoundingClientRect();if(!r.width)return;renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();if(S.mode==='fp'&&!tw)applyCamera()}
 new ResizeObserver(resize).observe(stage);
 var last=performance.now();
+/* מדידת ביצועים: ?perf=1 בכתובת מציג בפינה FPS, קריאות ציור, משולשים, טקסטורות וגאומטריות. נועד להרצה בטלפון אמיתי (בדפדפן בלי כרטיס מסך FPS אינו אמין) */
+var perfEl=null,perfFrames=0,perfT=0,perfWorst=0;
+if(/[?&]perf=1/.test(location.search)){
+  perfEl=document.createElement('div');perfEl.setAttribute('aria-hidden','true');
+  perfEl.style.cssText='position:fixed;left:6px;bottom:96px;z-index:99;background:rgba(0,0,0,.72);color:#9ff;font:11px/1.35 monospace;padding:5px 7px;border-radius:6px;white-space:pre;direction:ltr;pointer-events:none';
+  document.body.appendChild(perfEl);
+}
+function perfTick(now,dt){
+  if(!perfEl)return;perfFrames++;perfT+=dt;perfWorst=Math.max(perfWorst,dt);
+  if(perfT<1)return;var i=renderer.info,mem=window.performance&&performance.memory?Math.round(performance.memory.usedJSHeapSize/1048576)+'MB':'-';
+  perfEl.textContent='FPS '+Math.round(perfFrames/perfT)+'  worst '+Math.round(perfWorst*1000)+'ms\ncalls '+i.render.calls+'  tris '+i.render.triangles+'\ntex '+i.memory.textures+'  geo '+i.memory.geometries+'  heap '+mem+'\nstyle '+S.style+'  dpr '+renderer.getPixelRatio();
+  perfFrames=0;perfT=0;perfWorst=0;
+}
 function loop(now){
   requestAnimationFrame(loop);
-  var dt=Math.min(.05,(now-last)/1000);last=now;
+  var raw=(now-last)/1000,dt=Math.min(.05,raw);last=now;perfTick(now,raw);
   if(playing){S.time=(S.time+dt*1.6)%24;updateSun()}
   stepTween(now);
   if(!tw&&S.mode==='fp')walk(dt);
+  if(waterTex){waterTex.offset.x=now*.000025;waterTex.offset.y=now*.000018}
   applyCamera();updSel();drawCompass();drawMini();nowLabel(now);
   renderer.render(scene,camera);
 }
@@ -1566,6 +1833,7 @@ var CHECK_TEXT={
   scale_inconsistent:function(){return 'המידות הכתובות בתוכנית אינן עקביות. כיילו לפי מידה ידועה.'},
   walls_inferred:function(){return 'הקירות הפנימיים והדלתות שוחזרו מגבולות החדרים, כי לא נקראו מהתוכנית. השוו לתוכנית המקור.'},
   no_north:function(){return 'לא נמצא חץ צפון בתוכנית. הזינו את כיוון הצפון בלשונית "שמש".'},
+  no_entrance:function(){return 'דלת הכניסה לא נקראה מהתוכנית. הוסיפו דלת בקיר החיצוני בלשונית "קירות", כדי שההליכה בסיור תתחיל משם.'},
   rooms_mismatch:function(c){return 'ציינתם '+c.declared+' חדרים, והתוכנית נקראה עם '+c.found+'. בדקו שלא חסר חדר.'},
   model_uncertain:function(c){return 'לא היה ברור בקריאה: '+(Array.isArray(c.notes)?c.notes.join(' · '):'')+'. השוו לתוכנית המקור.'}
 };
@@ -1581,6 +1849,38 @@ function dropChecks(codes){
 }
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(ch){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]})}
 
+/* המבט מלמעלה שבו הסיור נפתח, וגם זה של תמונת השער */
+function homeDrone(){var c=center();return {az:0.35,pol:0.95,rad:span()*1.55,tx:c.x,tz:c.z}}
+/* תמונת השער של הסיור (דף הנכס): מבט מלמעלה קרוב, קירות חתוכים (כך רואים את החדרים), 4:3, בלי תוויות.
+   מחזירה Promise של Blob (JPEG), או null כשאי אפשר לצלם עכשיו (באמצע מעבר, במה בלי גודל).
+   הציור וההעתקה באותה משימה, ולכן המסך אינו מהבהב: עד הציור הבא של הלולאה המצב של הבעלים כבר חזר.
+   **התמונה ציבורית:** שכבות של העורך (תוכנית המקור, סימוני בחירה) מוסתרות לפני הציור. שכבת עזר חדשה נכנסת לרשימה.
+   modeScene ולא syncMode, כדי שהרמז והמיקוד לא יקפצו בכל שמירה */
+var POSTER_W=1200,POSTER_H=900;
+function poster(){
+  if(tw||!stage.getBoundingClientRect().width)return null;
+  var prev={mode:S.mode,drone:S.drone,cut:S.cut,labels:S.labels},pr=renderer.getPixelRatio(),size=renderer.getSize(new T.Vector2()),asp=camera.aspect;
+  var h=homeDrone(),hid=[],out=document.createElement('canvas');
+  h.pol=0.8;h.rad=span()*1.42;
+  /* applyCut בונה מחדש את המתאר, ולכן רק כשהחיתוך באמת משתנה */
+  function set(o){var ch=S.mode!==o.mode||S.cut!==o.cut;S.mode=o.mode;S.drone=o.drone;S.cut=o.cut;S.labels=o.labels;modeScene();if(ch)applyCut()}
+  try{
+    set({mode:'drone',drone:h,cut:true,labels:false});
+    [planMesh,selBox,wBox,marker].forEach(function(o){if(o&&o.visible){o.visible=false;hid.push(o)}});
+    renderer.setPixelRatio(1);renderer.setSize(POSTER_W,POSTER_H,false);
+    camera.aspect=POSTER_W/POSTER_H;camera.updateProjectionMatrix();applyCamera();
+    renderer.render(scene,camera);
+    out.width=POSTER_W;out.height=POSTER_H;
+    out.getContext('2d').drawImage(canvas,0,0,POSTER_W,POSTER_H);
+  }finally{
+    hid.forEach(function(o){o.visible=true});
+    renderer.setPixelRatio(pr);renderer.setSize(size.x,size.y,false);
+    camera.aspect=asp;camera.updateProjectionMatrix();
+    set(prev);
+  }
+  return new Promise(function(ok){out.toBlob(ok,'image/jpeg',.82)});
+}
+
 function init(){
   fillCities();fillCat();fillCal();buildMatUI();
   resetFurn();
@@ -1589,8 +1889,8 @@ function init(){
   if(!VIEWS.length)VIEWS=defaultViews();
   if(!LIGHTS.length)LIGHTS=defaultLights();
   if(!CITIES[S.city])S.city='עפולה';
-  var c=center();S.fp=startFp();
-  S.drone={az:0.35,pol:0.95,rad:span()*1.55,tx:c.x,tz:c.z};
+  S.fp=startFp();
+  S.drone=homeDrone();
   $('app').classList.toggle('viewer',!EDIT);
   selTab(EDIT?'dims':'style');
   fillChecks();
@@ -1601,5 +1901,5 @@ function init(){
   requestAnimationFrame(loop);
 }
 init();
-return {data:payload};
+return {data:payload,poster:poster};
 }};

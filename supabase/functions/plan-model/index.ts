@@ -8,12 +8,14 @@ import {
   buildModel, imageSize, isPlanModel, mirrorModel, mirrorSettings, parseHints, parsePlanReading, PLAN_READ_PROMPT,
   PlanReadError, validImageSize,
 } from "../_shared/plan-model.ts";
+import { parsePlanVector } from "../_shared/plan-vector.ts";
 
 // ============================================================================
 // דגם דירה תלת-ממדי: רכישה, קריאת התוכנית והיפוך מראה (docs/plan-3d-tour.md)
 //
 // ‏POST עם JWT של סוכן/ת או של יזם. שלוש פעולות:
-//   create   { owner_kind, name, project_id?, image_base64, hints?: { apartment_sqm?, rooms? } }
+//   create   { owner_kind, name, project_id?, image_base64, hints?: { apartment_sqm?, rooms? }, vector?: { w, h, pens } }
+//            vector: קווי הקירות מ-PDF וקטורי, באותם פיקסלים של התמונה (plan-vector.ts). רשות, ולא אמין: נבדק ונופל ל"בלי"
 //   mirror   { owner_kind, source_model_id, name? }
 //   plan_url { model_id }   - כתובת חתומה לתוכנית המקור, לבעלים בלבד
 //
@@ -41,6 +43,10 @@ const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const PLAN_MODEL = Deno.env.get("GEMINI_PLAN_MODEL") ?? Deno.env.get("GEMINI_VISION_MODEL") ?? "gemini-3.5-flash-lite";
 
 const BUCKET = "plan-sources";
+/** תמונות השער של סיורים שפורסמו. דלי ציבורי: דף הנכס מציג אותן לכל גולש */
+const POSTER_BUCKET = "plan-posters";
+/** ‏512KB של הדלי, ב-base64 */
+const MAX_POSTER_B64 = 700_000;
 const MIME_EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 // ‏base64 של כ-6MB. תוכנית דירה סרוקה היא מאות KB; מעבר לזה זו לא תוכנית אחת
 const MAX_B64 = 8_000_000;
@@ -150,9 +156,7 @@ async function failAndRespond(sb: Sb, charged: Charged, code: string, status: nu
     const { error } = await sb.storage.from(BUCKET).remove([sourcePath]);
     if (error) console.error("plan-model: remove source", charged.modelId, error.message);
   }
-  const what = code === "plan_unreadable"
-    ? "לא הצלחנו לקרוא את התוכנית. כדאי להעלות תמונה חדה וישרה של תוכנית דירה אחת."
-    : "יצירת הדגם נכשלה.";
+  const what = REJECT_TEXT[code] ?? "יצירת הדגם נכשלה.";
   // ‏0 = fail_plan_model כבר החזירה קודם (ניסיון ראשון שתשובתו אבדה, או ה-cron): הכסף חזר, וצריך לומר את זה
   const money = refunded === null
     ? " החיוב יוחזר לארנק אוטומטית בתוך חצי שעה."
@@ -160,7 +164,28 @@ async function failAndRespond(sb: Sb, charged: Charged, code: string, status: nu
   return json({ error: code, detail: what + money, refunded, refund_pending: refunded === null }, status);
 }
 
+const MAX_FLOOR = 9;
+/** סירוב שהקובץ גורם לו (ולא תקלה אצלנו): ההודעה לבעלים, והסטטוס 422 */
+const REJECT_TEXT: Record<string, string> = {
+  plan_unreadable: "לא הצלחנו לקרוא את התוכנית. כדאי להעלות תמונה חדה וישרה של תוכנית דירה אחת.",
+  plan_multi_unit: "בקובץ יש יותר מדירה אחת. העלו קובץ נפרד לכל נכס, עם תוכנית של דירה אחת בלבד.",
+  floor_conflict: "קומה נוספה לנכס הזה באותו רגע בבקשה אחרת. נסו שוב.",
+};
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** שורת הדגם לבעלים בלבד, או תשובת הסירוב. השורה נקראת ב-service_role (עמודות הבעלות אינן פתוחות
+ *  ל-authenticated), ולכן הבעלות נבדקת כאן מול current_agent_id / current_developer_id */
+// deno-lint-ignore no-explicit-any
+async function ownedModel(supabase: Sb, authed: Sb, id: unknown, cols: string): Promise<Record<string, any> | Response> {
+  if (typeof id !== "string" || !id) return json({ error: "missing_fields" }, 400);
+  const { data: m, error } = await supabase.from("plan_models")
+    .select(`id, owner_kind, agent_id, developer_id, ${cols}`).eq("id", id).maybeSingle();
+  if (error) return json({ error: "db_error" }, 500);
+  if (!m) return json({ error: "not_found" }, 404);
+  const me = await resolveOwner(authed, m.owner_kind as OwnerKind);
+  if (!me || me !== (m.agent_id ?? m.developer_id)) return json({ error: "forbidden" }, 403);
+  return m;
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders() });
@@ -188,18 +213,42 @@ Deno.serve(async (req: Request) => {
   // הבעלות נבדקת כאן מול current_agent_id / current_developer_id. הדלי פרטי.
   // ---------------------------------------------------------------------
   if (action === "plan_url") {
-    const modelId = typeof body.model_id === "string" ? body.model_id : "";
-    if (!modelId) return json({ error: "missing_fields" }, 400);
-    const { data: m, error } = await supabase.from("plan_models")
-      .select("id, owner_kind, agent_id, developer_id, source_plan_path").eq("id", modelId).maybeSingle();
-    if (error) return json({ error: "db_error" }, 500);
-    if (!m) return json({ error: "not_found" }, 404);
-    const me = await resolveOwner(authed, m.owner_kind as OwnerKind);
-    if (!me || me !== (m.agent_id ?? m.developer_id)) return json({ error: "forbidden" }, 403);
+    const m = await ownedModel(supabase, authed, body.model_id, "source_plan_path");
+    if (m instanceof Response) return m;
     if (!m.source_plan_path) return json({ error: "not_found" }, 404);
     const { data: signed, error: signErr } = await supabase.storage.from(BUCKET).createSignedUrl(m.source_plan_path, 3600);
     if (signErr || !signed?.signedUrl) return json({ error: "db_error" }, 500);
     return json({ ok: true, url: signed.signedUrl });
+  }
+
+  // ---------------------------------------------------------------------
+  // תמונת השער של הסיור בדף הנכס: צילום שהצופה של הבעלים יצר. רק לדגם שפורסם (הדלי ציבורי),
+  // ו-image: null מוחק (הסרה מפרסום). הקלט מהדפדפן ולכן נבדק מהבייטים: JPEG בלבד, במידות סבירות.
+  // אין חיוב ואין שינוי בשורה: הנתיב נגזר מהמזהה, ודף הנכס מנסה לטעון אותו.
+  // מטמון של 5 דקות בלבד: הצילום עולה כמה שניות אחרי השמירה שמשנה את updated_at (ה-v שבכתובת),
+  // ולכן גולש/ת שנכנס/ה בפער הזה היה/הייתה נשאר/ת עם התמונה הישנה לכל אורך המטמון.
+  // ---------------------------------------------------------------------
+  if (action === "poster") {
+    const m = await ownedModel(supabase, authed, body.model_id, "status, published");
+    if (m instanceof Response) return m;
+    const path = `${m.id}.jpg`;
+    if (body.image == null) {
+      const { error: rmErr } = await supabase.storage.from(POSTER_BUCKET).remove([path]);
+      if (rmErr) return json({ error: "db_error" }, 500);
+      return json({ ok: true, removed: true });
+    }
+    if (m.status !== "ready" || !m.published) return json({ error: "not_published" }, 409);
+    if (typeof body.image !== "string" || !body.image || body.image.length > MAX_POSTER_B64) return json({ error: "invalid_image" }, 400);
+    let bytes: Uint8Array;
+    try { bytes = base64ToBytes(body.image); } catch { return json({ error: "invalid_image" }, 400); }
+    const size = imageSize(bytes);
+    if (!size || size.mime !== "image/jpeg" || size.w < 320 || size.h < 240 || size.w > 1600 || size.h > 1600) {
+      return json({ error: "invalid_image" }, 400);
+    }
+    const { error: upErr } = await supabase.storage.from(POSTER_BUCKET)
+      .upload(path, bytes, { contentType: "image/jpeg", upsert: true, cacheControl: "300" });
+    if (upErr) { console.error("plan-model: poster", m.id, upErr.message); return json({ error: "db_error" }, 500); }
+    return json({ ok: true });
   }
 
   if (action !== "create" && action !== "mirror") return json({ error: "unknown_action" }, 400);
@@ -268,7 +317,33 @@ Deno.serve(async (req: Request) => {
   if (!validImageSize(size.w, size.h)) {
     return json({ error: "bad_image_size", detail: "התמונה קטנה או גדולה מדי. הרוחב והגובה בין 200 ל-8,000 פיקסלים." }, 400);
   }
-  const projectId = typeof body.project_id === "string" && body.project_id ? body.project_id : null;
+  let projectId = typeof body.project_id === "string" && body.project_id ? body.project_id : null;
+
+  // ---- קומה נוספת לנכס קיים: נבדקת לפני החיוב. הקומה היא דגם נפרד, באותו מחיר, ושייכת לאותו סיור ----
+  let floorBase: { id: string; tourId: string; floorNo: number; propertyId: string | null } | null = null;
+  const floorOf = typeof body.floor_of === "string" ? body.floor_of : "";
+  const floorLabel = typeof body.floor_label === "string"
+    ? body.floor_label.replace(/[<>\u0000-\u001f]/g, "").replace(/[\u2014\u2013\u2015]/g, "-").trim().slice(0, 40) : "";
+  if (floorOf) {
+    const { data: base, error: baseErr } = await supabase.from("plan_models")
+      .select("id, owner_kind, agent_id, developer_id, project_id, status, tour_id, property_id").eq("id", floorOf).maybeSingle();
+    if (baseErr) return json({ error: "db_error" }, 500);
+    if (!base) return json({ error: "not_found" }, 404);
+    if (base.owner_kind !== kind || ownerId !== (base.agent_id ?? base.developer_id)) return json({ error: "forbidden" }, 403);
+    if (base.status !== "ready") return json({ error: "floor_base_not_ready", detail: "אפשר להוסיף קומה רק לסיור שהסתיימה בו הקריאה." }, 409);
+    // קומה חדשה בסיור שבארכיון הייתה נולדת פעילה, והסיור היה נשאר חצי בארכיון. בשאילתה נפרדת, ושגיאה בה
+    // אינה חוסמת: הפונקציה עשויה לעלות לפני המיגרציה שמוסיפה את archived_at.
+    const { data: arch } = await supabase.from("plan_models").select("archived_at").eq("id", floorOf).maybeSingle();
+    if (arch?.archived_at) return json({ error: "floor_base_archived", detail: "הסיור בארכיון. משחזרים אותו מרשימת הסיורים, ואז אפשר להוסיף קומה." }, 409);
+    const tourId = (base.tour_id as string | null) ?? base.id as string;
+    const { data: sibs, error: sibErr } = await supabase.from("plan_models")
+      .select("floor_no").eq("tour_id", tourId).neq("status", "failed");
+    if (sibErr) return json({ error: "db_error" }, 500);
+    const next = Math.max(0, ...(sibs ?? []).map((x) => Number(x.floor_no) || 0)) + 1;
+    if (next > MAX_FLOOR) return json({ error: "too_many_floors", detail: `אפשר עד ${MAX_FLOOR + 1} קומות בנכס אחד.` }, 400);
+    floorBase = { id: base.id as string, tourId, floorNo: next, propertyId: (base.property_id as string | null) ?? null };
+    if (kind === "developer") projectId = (base.project_id as string | null) ?? projectId;
+  }
 
   const charged = await startModel(supabase, {
     p_owner_kind: kind, p_owner_id: ownerId, p_name: name, p_project_id: projectId, p_mirror_of: null,
@@ -285,13 +360,25 @@ Deno.serve(async (req: Request) => {
     });
     if (markErr || !marked?.success) throw new Error(`mark reading: ${markErr?.message ?? marked?.error}`);
 
+    if (floorBase) {
+      // הבסיס מקבל tour_id אם עוד אין לו (קומה 0), והקומה החדשה נכנסת אחריו. service_role: הנעילה בדפדפן בלבד
+      const [{ error: t0 }, { error: t1 }] = await Promise.all([
+        supabase.from("plan_models").update({ tour_id: floorBase.tourId }).eq("id", floorBase.id).is("tour_id", null),
+        supabase.from("plan_models").update({
+          tour_id: floorBase.tourId, floor_no: floorBase.floorNo, floor_label: floorLabel || null, property_id: floorBase.propertyId,
+        }).eq("id", charged.modelId),
+      ]);
+      if (t0 || t1) throw new Error(`floor link: ${t0?.message ?? t1?.message}`);
+    }
     const reading = await readPlan(apiKey, mime, b64, kind === "agent" ? ownerId : null);
-    const built = buildModel(reading, size.w, size.h, parseHints(body.hints));
+    // וקטור מ-PDF (רשות, מהדפדפן): נבדק מול מידות התמונה, וכל כשל הוא "בלי וקטור" ולא שגיאה
+    const built = buildModel(reading, size.w, size.h, parseHints(body.hints), parsePlanVector(body.vector, size.w, size.h));
     await completeModel(supabase, charged.modelId, built.model, built.settings);
     return json({ ok: true, model_id: charged.modelId, settings: built.settings, ...charged.receipt });
   } catch (e) {
-    const code = e instanceof PlanReadError ? e.code : "plan_read_failed";
+    // שתי הוספות במקביל לאותו נכס: האינדקס הייחודי (tour_id, floor_no) דוחה את השנייה
+    const code = e instanceof PlanReadError ? e.code : /plan_models_tour_floor_key/.test(errText(e)) ? "floor_conflict" : "plan_read_failed";
     console.error("plan-model: create", charged.modelId, code, errText(e));
-    return failAndRespond(supabase, charged, code, code === "plan_unreadable" ? 422 : 502, path);
+    return failAndRespond(supabase, charged, code, code in REJECT_TEXT ? 422 : 502, path);
   }
 });

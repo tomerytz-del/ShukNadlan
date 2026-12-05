@@ -17,6 +17,25 @@
 
 ---
 
+## פורמט לפי התמונה הראשית (30.11.2026)
+
+רילס תבנית D הוא 1080x1920 תמיד. ‏`property-video-create` קוראת את מידות
+`images[0]` (‏`mainImageIsLandscape`, כותרות הקובץ בלבד, כולל EXIF). תמונה
+לרוחב: `aspect_ratio = 16:9`, והבקשה עוברת ישר ל-fal (`producer = fal_legacy`,
+‏`fallback_reason = landscape_main_image`) בלי Grok ובלי הגיבוי. תמונה לאורך, או
+מידות שלא נקראו: רילס אנכי, כמו תמיד. רילס רוחבי דורש גרסה חדשה של התבנית.
+
+מ-5.12.2026, כשהסוד `REEL_HF_LANDSCAPE` = `on`: נכס כזה מקבל קודם רילס 9:16 בתבנית
+HyperFrames אצל הגיבוי, שבו התמונות נשארות רחבות, ו-fal 16:9 הוא המוצא האחרון (למטה,
+"תבנית HyperFrames"). המתג כבוי כברירת מחדל.
+
+## הודעת "הסרטון עלה" (30.11.2026)
+
+`complete_property_video_job` כותבת התראת `marketing_copy` עם קישור הצפייה
+`https://shuknadlan.co.il/p/<listing_number>` בגוף (`20271212090000`).
+‏`notification-push` מוציא כתובת מהגוף ומשלח אותה בוואטסאפ ככפתור "לדף הנכס",
+והפעמון ב-CRM פותח את כרטיס הנכס. אותה פונקציה משרתת את Grok, הגיבוי ו-fal.
+
 ## תבנית D - שלושה מפיקים, חיוב אחד
 
 | מפיק | `producer` | מתי | איפה |
@@ -172,14 +191,128 @@ Grok מפרסם עד שלושה רילסים ביום לרשתות, ושומר �
 | איפה | מה |
 |---|---|
 | Supabase → Edge Functions → Secrets | `REEL_PRODUCER_SECRET`, ‏`REEL_SITE_SECRET` (‏`openssl rand -hex 32` כל אחד), ‏`GH_DISPATCH_TOKEN` |
-| GitHub → Settings → Secrets → Actions | `REEL_SITE_SECRET` (אותו ערך), ‏`AZURE_SPEECH_KEY`, ‏`AZURE_SPEECH_REGION` |
+| GitHub → Settings → Secrets → Actions | `REEL_SITE_SECRET` (אותו ערך), ‏`AZURE_SPEECH_KEY`, ‏`AZURE_SPEECH_REGION`, ורשות: `ELEVENLABS_API_KEY` (גיוון קולות, למטה) |
 | Supabase → Storage → `reel-assets` | `music/pixabay/candidate_1.mp3` מהערכה. בלעדיו הגיבוי מתנגן על `funky_house` (‏CC0), עם אזהרה בלוג |
 | Grok Bot | `REEL_PRODUCER_SECRET` וכתובת הפונקציה: `https://obookujgolazrwycsiyn.supabase.co/functions/v1/reel-producer` |
 
 ‏`GH_DISPATCH_TOKEN`: ‏fine-grained token על הריפו בלבד, **Actions: Read and write**.
 בלי Azure הגיבוי משתמש ב-edge-tts כמו הערכה (אותו קול, בלי הסכם שימוש).
 
+### גיוון קולות (4.12.2026)
+
+כדי שהפרסומים לא יישמעו כולם אותו דבר, הגיבוי של האתר יכול להפיק כל רילס
+בקול אחר מתוך רשימה של קולות בעברית מ-ElevenLabs. ‏`marketing/reel_worker/voices.py`:
+
+- **קול אחד לרילס, לא לסירוגין.** הקול נבחר לפי מספר המודעה (מודולו אורך
+  הרשימה), ולכן אותו נכס מקבל תמיד אותו קול גם בהפקה חוזרת.
+- **כבוי עד שמוסיפים מפתח.** בלי `ELEVENLABS_API_KEY` ב-GitHub Secrets הרילס
+  נשאר בקול הקודם (‏Azure / edge-tts), בלי שום שינוי.
+- **כישלון של ElevenLabs אינו מכשיל את הבקשה.** `build_with_voice` ב-`run_job.py`
+  מפיק את **כל** הרילס מחדש בקול הקודם: לא שורה אחת (רילס בשני קולות), ולא
+  `fail` (הבקשה הייתה עוברת ל-fal, כלומר 2-3 דולר בגלל קריינות).
+- **חל רק על הגיבוי.** ‏Grok Bot רץ מחוץ לריפו עם הקול שלו; גיוון אצלו הוא
+  שינוי בצד שלו. ‏`tools/` לא נערך.
+
+| משתנה ב-GitHub | מה |
+|---|---|
+| Secret ‏`ELEVENLABS_API_KEY` | מדליק את הגיוון |
+| Variable ‏`ELEVENLABS_VOICES` | רשות. מזהי קולות מופרדים בפסיק, במקום חמשת ברירת המחדל (דלית, ארז, תמר, שני, נמרוד) |
+| Variable ‏`ELEVENLABS_MODEL` | רשות. ברירת המחדל `eleven_v4` |
+| Variable ‏`ELEVENLABS_STYLE_TAG` | רשות. הנחיית טון לפני כל שורה, למשל `[upbeat]`. התגית נספרת בתווים: תגית של 54 תווים הכפילה את העלות של שורה (45 → 99 קרדיטים) |
+
+**לפני ההדלקה:** קול מספריית ElevenLabs צריך להיות מוסף לחשבון (My Voices)
+כדי שה-API יקבל אותו, והקריאה ל-API עצמו **לא נבדקה מול השירות** (הדומיין חסום
+בסשן שבו נכתבה) - ההפקה הראשונה אחרי ההדלקה היא הבדיקה: בלוג של ה-workflow
+השורה `voice: <שם>` אומרת באיזה קול הרילס יצא, ואזהרה `rendering again with the
+default voice` אומרת שהייתה נפילה חזרה. עלות: כ-220 תווים לרילס, כלומר כ-220
+קרדיטים (כ-4 סנט לפי המחיר שהחשבון מציג).
+
+```sh
+python marketing/reel_worker/voices_test.py   # בלי רשת
+```
+
 ---
+
+### תבנית HyperFrames (4.12.2026)
+
+תבנית שנייה לרילס נכס, ב-`marketing/reel_hf/`. רילס שסוכן/ת מזמין/ה ממשיך לצאת בתבנית D,
+והתבנית הזו משמשת בשני מקרים, שניהם דרך הגיבוי של האתר (‏`run_job.py` → `reel_render.yml`):
+
+| מקרה | מה מפעיל | חיוב | כישלון |
+| --- | --- | --- | --- |
+| נכס עם תמונה ראשית לרוחב | `property-video-create`, **רק כשהסוד `REEL_HF_LANDSCAPE` = `on`** ב-Supabase | כמו כל סרטון | `fail` → fal ביחס 16:9, המסלול שהיה |
+| רילס ש-Grok מבקש לשיווק | `reel-producer?action=request_render` | אין | אין קובץ אחרי חצי שעה; Grok מבקש שוב |
+
+**תמונה לרוחב.** הבקשה נפתחת ב-`rendering` / `site_reel` עם `aspect_ratio = 16:9` ו-
+`fallback_reason = landscape_main_image`. ‏`reel-producer` מחזיר עליה `template: "HF"` ב-`job_data`
+(בקשה ביחס 16:9 שבידי הגיבוי), ו-`run_job.py` מפיק לפיו
+רילס 9:16 שבו התמונות נשארות רחבות (רק העריכות `band` ו-`gallery`; ‏`full` חותכת לאורך).
+ה-`aspect_ratio` נשאר 16:9 על הבקשה בכוונה: אם הגיבוי נכשל, fal מפיק לפיו. ‏`complete` מסמן
+`template = 'HF'`. **המתג כבוי כברירת מחדל**, ואז נכס כזה הולך ישר ל-fal כמו עד היום.
+מדליקים אותו אחרי שרילס אחד הופק ב-workflow ונצפה (הבדיקה למטה, בלי חיוב).
+
+#### רילס לפי בקשה של Grok
+
+‏Grok מבקש רילס לנכס פעיל, מקבל אותו אחרי כמה דקות, ומפרסם. אין שורה ב-
+`property_video_jobs`, אין חיוב ואין התראה לסוכן/ת: המצב הוא הקובץ עצמו.
+
+| action | מי | גוף | מה |
+|---|---|---|---|
+| `request_render` | Grok | `{listing_number}` או `{property_id}`, ורשות `variant` | מפעיל את ה-workflow ומחזיר `request_id`, ‏`property_id`, ‏`video_path`, ‏`cover_path` |
+| `request_status` | Grok | `{property_id, request_id}` | `ready: false`, או `ready: true` עם `video_url` ו-`cover_url` |
+| `request_data` | הגיבוי | `{property_id}` | הנתונים לרינדור (כמו `job_data`, בלי בקשה) |
+| `request_upload_urls` | הגיבוי | `{property_id, request_id}` | כתובות העלאה לשם שנגזר מ-`request_id` |
+
+הקובץ נשמר כ-`marketing-reel-daily-req-<request_id>.mp4` בתיקיית הנכס - הקידומת של הרילס
+היומי, ולכן אחרי הפרסום Grok מצרף אותו לדף הנכס ב-`daily_attach` הקיים, עם אותם
+`video_path` ו-`cover_path`. רילס שלא פורסם ולא צורף נשאר בדלי (אין ניקוי אוטומטי).
+הנכס חייב להיות `active` ועם תמונות; אחרת `property_not_active` / `no_images`.
+**ריצה שנכשלה אינה מדווחת ל-Grok**: הוא רואה `ready: false` עד `give_up_after_seconds` (חצי
+שעה, מעל 25 הדקות של ה-workflow), והסיבה כתובה רק ביומן של Actions.
+
+**בדיקה בלי חיוב, לפני שמדליקים את המתג:** Actions → "רילס - הגיבוי של האתר" → Run workflow,
+עם `property_id` של נכס פעיל ו-`request_id` שהוא UUID חדש (בלי `job_id`). ירוק = ה-runner
+הריץ את HyperFrames והקובץ עלה; צופים בו ב-`request_status` או בדלי.
+
+```sh
+python marketing/reel_hf/build.py --data job_data.json --out <dir> --render
+node marketing/reel_hf/check_safe.cjs <dir>
+python marketing/reel_hf/compose_test.py
+```
+
+`--data` הוא התשובה של `reel-producer?action=job_data`. דורש Node 22, ‏ffmpeg ו-Chrome
+(‏`PUPPETEER_EXECUTABLE_PATH`); הרינדור של ‏[HyperFrames](https://github.com/heygen-com/hyperframes)
+(‏Apache 2.0, הגרסה נעולה ב-`build.py`) מקומי ואינו עולה כסף. כ-100 שניות לרילס של 18 שניות.
+
+| | תבנית D | HyperFrames |
+| --- | --- | --- |
+| בחירת תמונות, כיתובים, תסריט | `tools/reel.py` | **אותו קוד** (‏`plan`, ‏`v3_script`), נקרא ולא מועתק |
+| קול | `voices.py`, ואחרת Azure / edge-tts | אותו דבר |
+| מה שעל המסך | PIL + ffmpeg, פריסה אחת | HTML + GSAP, שלוש עריכות |
+| תמונה לרוחב | נחתכת לאורך, ולכן הבקשה אינה מגיעה אליה | נשארת רחבה בתוך רילס 9:16 |
+| תמונת הסוכן/ת | עם הסרת רקע, לפי `show_photo_in_ads` | **אין** - לוגו המשרד בלבד |
+| מוזיקה | על הביט, עם הנמכה | אותה רצועה, 17dB מתחת לקריינות (נמדד, לא הוערך), חיתוכים לא על הביט |
+
+**שלוש העריכות** (‏`compose.py`) נבחרות לפי מספר המודעה מודולו 3 - כמו הקול (מודולו 5),
+ולכן 15 צירופים לפני חזרה, והפקה חוזרת של אותו נכס נותנת אותו רילס:
+
+| שם | פריסה | תנועה ומעבר |
+| --- | --- | --- |
+| `band` | התמונה כפס ברוחב מלא, הכיתוב עליה | תנועה אופקית, עמעום |
+| `full` | התמונה על כל המסך, הכיתוב בלוח כהה | תנועה אופקית, דחיפת זום |
+| `gallery` | הכיתוב למעלה, התמונה בכרטיס ממוסגר | זום איטי, החלקה מהצד |
+
+השורה העליונה (מחיר + סוכן/ת), הלוגו של שוק נדל״ן (בצד שמאל, באותו מקום מהפריים הראשון עד האחרון) וכרטיס הסיום זהים בשלושתן.
+
+**האזור הבטוח נמדד ולא מוערך.** כל טקסט נושא `data-safe`, ו-`check_safe.cjs` פותח את
+הקומפוזיציה בדפדפן ומודד את המלבן של כל אחד מול הגבולות של תבנית D (‏x 65..1015, ‏y 270..1250,
+ומ-y 900 עד x 960). עריכה חדשה או שינוי גודל גופן - מריצים אותו על נכס עם שמות ארוכים.
+הגבולות הם אלה שבריפו, ולא אומתו מחדש מול העמודים של Meta.
+
+**מה חסר לפני שזו יכולה להיות ברירת המחדל לכל רילס:** החלטה על תמונת הסוכן/ת; חיתוכים על
+הביט; ובדיקה על העלאה אמיתית לאינסטגרם, כולל חיתוך 4:5 בפיד. ‏HyperFrames עוד לא רץ על
+runner של GitHub - הריצה הראשונה שם היא הבדיקה שלמעלה. לוגו של משרד שהועלה כצילום מסך
+נראה כאן קטן (נחתכים רק שוליים אחידים) - זו בעיה בקובץ הלוגו ולא בתבנית.
 
 ## הסרטון נכנס לשקע הקיים
 

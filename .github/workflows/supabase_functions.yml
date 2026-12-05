@@ -76,13 +76,14 @@ jobs:
             exit 0
           fi
           echo "הדחיפה נוגעת במיגרציות. לא פורסים לפני שהרצת המיגרציות על הקומיט הזה ירוקה."
-          for i in $(seq 1 72); do
+          # 16 דקות: הרצת המיגרציות מנסה עד שלוש פעמים כשהיא פוגשת נעילה.
+          for i in $(seq 1 96); do
             # --event push: הרצה ידנית עם dry_run על אותו SHA אינה נחשבת
             # להצלחה, וגם לא נבחרת במקום הריצה של הדחיפה.
             ROW=$(gh run list --commit "$GITHUB_SHA" --workflow supabase_migrations.yml \
               --event push --json status,conclusion,databaseId --jq '.[0] // empty' || true)
             if [ -z "$ROW" ]; then
-              echo "המיגרציות עוד לא ברשימת ההרצות ($i/72)"
+              echo "המיגרציות עוד לא ברשימת ההרצות ($i/96)"
               sleep 10
               continue
             fi
@@ -99,7 +100,7 @@ jobs:
             fi
             sleep 10
           done
-          echo "::error::המיגרציות לא הסתיימו תוך 12 דקות. הפונקציות לא נפרסות."
+          echo "::error::המיגרציות לא הסתיימו תוך 16 דקות. הפונקציות לא נפרסות."
           exit 1
 
       # אותו לקח כמו ב-workflow של המיגרציות, בשתי גרסאותיו: סוד ריק לא נכשל
