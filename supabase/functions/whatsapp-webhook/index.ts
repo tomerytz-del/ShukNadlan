@@ -48,7 +48,14 @@ import {
   warmPromptCache,
 } from "./agent.ts";
 import { type PublicConversationState, runPublicTurn, warmPublicPromptCache } from "./public-agent.ts";
-import { FORWARDED_MARK, forwardedNotice, hasForwardedGuard, inboundText } from "../_shared/injection-scan.ts";
+import {
+  FORWARDED_FLAGGED_DENIED,
+  FORWARDED_FLAGGED_HISTORY,
+  FORWARDED_MARK,
+  forwardedNotice,
+  hasForwardedGuard,
+  inboundText,
+} from "../_shared/injection-scan.ts";
 import { serviceMarketLabels as marketLabelsOf } from "../_shared/service-markets.ts";
 import { loadAgency } from "../_shared/agency-lookup.ts";
 import { collapseCreatedPropertyEdits } from "./listing-defaults.ts";
@@ -3188,9 +3195,12 @@ async function playTextTurn(opts: {
       conv,
       outbox,
       userContent: content,
-      userSummary: (turnImage ? "[תמונה] " : "") + (hasMediaBlock(turnText) ? mediaForHistory(turnText) : turnText),
+      userSummary: (turnImage ? "[תמונה] " : "") +
+        (flaggedForward ? FORWARDED_FLAGGED_HISTORY : hasMediaBlock(turnText) ? mediaForHistory(turnText) : turnText),
       signal: opts.signal,
-      ...(mediaTurn ? { allowedTools: MEDIA_TOOLS, deniedToolMessage: MEDIA_TOOLS_DENIED } : {}),
+      ...(mediaTurn
+        ? { allowedTools: MEDIA_TOOLS, deniedToolMessage: flaggedForward ? FORWARDED_FLAGGED_DENIED : MEDIA_TOOLS_DENIED }
+        : {}),
     });
   } catch (err) {
     if (opts.signal?.aborted || (err as { name?: string })?.name === "AbortError") {

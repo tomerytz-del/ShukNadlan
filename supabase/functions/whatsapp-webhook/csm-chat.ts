@@ -15,7 +15,7 @@
 // ============================================================================
 import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
-import { forwardedNotice, hasForwardedGuard, inboundText } from "../_shared/injection-scan.ts";
+import { FORWARDED_FLAGGED_HISTORY, forwardedNotice, hasForwardedGuard, inboundText } from "../_shared/injection-scan.ts";
 import { type BusyCheck, type CsmExtras, type SendToAgent, CSM_TOOLS, csmCapabilities, CSM_GREETING, isCapabilitiesQuestion, runCsmTool } from "./csm-tools.ts";
 import { accessTokenForStaff, freeBusy, GCAL_FREEBUSY_SCOPE } from "../_shared/google-calendar.ts";
 import { flattenTemplateParam } from "../_shared/wa-send.ts";
@@ -236,7 +236,11 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
   if (!finalText) finalText = "לא הצלחתי להשלים את הבקשה. אפשר לנסח אותה שוב?";
   // האזהרה מודבקת בקוד, ולכן אינה תלויה במה שהמודל כתב
   if (flaggedForward) finalText = `${forwardedNotice(true)}\n\n${finalText}`;
-  await saveHistory(supabase, staff.id, [...history, { role: "user", content: userText }, { role: "assistant", content: finalText }]);
+  await saveHistory(supabase, staff.id, [
+    ...history,
+    { role: "user", content: flaggedForward ? FORWARDED_FLAGGED_HISTORY : userText },
+    { role: "assistant", content: finalText },
+  ]);
   return finalText;
 }
 

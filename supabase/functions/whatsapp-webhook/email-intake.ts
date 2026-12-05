@@ -135,12 +135,22 @@ export const EMAIL_TOOLS_FLAGGED: ReadonlySet<string> = new Set([
   "property_link",
 ]);
 
-/** כל מה שבמייל נכתב בחוץ: נושא, שולח, גוף וקבצים (שמות ותוכן). */
+/**
+ * כל מה שבמייל נכתב בחוץ: נושא, שולח, גוף וקבצים (שמות ותוכן). כל חלק נסרק
+ * לחוד - לסריקה יש תקרת אורך, וגוף ארוך לא ידחק את הקבצים אל מעבר לה. מהגוף
+ * נסרק מה שמגיע לפרומפט; ה-HTML רק כשאין גוף טקסט (ניוזלטר נושא שם ריפוד בלתי נראה).
+ */
 export function scanMail(mail: ParsedMail, attachments = ""): InjectionFinding[] {
-  return scanInjection(
-    [mail.subject, mail.from, mail.text, mail.htmlText, mail.attachments.map((a) => a.name).join("\n"), attachments]
-      .join("\n"),
-  );
+  const byKind = new Map<string, InjectionFinding>();
+  const parts = [
+    [mail.subject, mail.from, mail.attachments.map((a) => a.name).join("\n")].join("\n"),
+    mail.text.trim() ? mail.text.slice(0, MAX_BODY_CHARS) : mail.htmlText,
+    attachments,
+  ];
+  for (const part of parts) {
+    for (const f of scanInjection(part)) if (!byKind.has(f.kind)) byKind.set(f.kind, f);
+  }
+  return [...byKind.values()];
 }
 
 /**
