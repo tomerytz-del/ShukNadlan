@@ -51,7 +51,7 @@
 
 ## המסד
 
-מיגרציה `20280114090000_crm_updates_whats_new.sql`.
+מיגרציה `20280116090000_crm_updates_whats_new.sql`.
 
 | | |
 | --- | --- |

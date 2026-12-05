@@ -7,7 +7,7 @@ description: "מה חדש" ב-CRM של שוק נדל״ן - יומן העדכונ
 
 התיעוד המלא: `docs/whats-new.md`. הקוד: `assets/crm-whats-new.js` (החלון),
 `assets/crm.js` (`wnFetch`, `wnBadgeCount`, `wnAutoOpen`), והמיגרציה
-`20280114090000_crm_updates_whats_new.sql`.
+`20280116090000_crm_updates_whats_new.sql`.
 
 ## ‏1. הכלל היחיד שאסור להפר: שום עדכון אינו עולה בלי אישור של תומר
 
