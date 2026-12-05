@@ -23,6 +23,11 @@ export async function forcedToolCall(o: {
       messages: [{ role: "user", content: o.content }],
     });
     logAiUsage(anthropicRow(o.feature, response.model || o.model, response.usage));
+    // פלט שנחתך באמצע הכלי הוא קלט חלקי - כשל, ולא ניתוח חסר שנשמר כתקין
+    if (response.stop_reason === "max_tokens") {
+      console.error(`${o.feature} hit max_tokens`);
+      return { error: true };
+    }
     const use = response.content.find((b) => b.type === "tool_use") as Anthropic.ToolUseBlock | undefined;
     return { input: use?.input };
   } catch (err) {
