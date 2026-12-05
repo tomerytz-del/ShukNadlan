@@ -227,8 +227,8 @@ desc` (עד 60), מוצא את מקומה של הכתבה הנוכחית ברש�
 * `author_name` נשאר ריק, כמו שאר כתבות המגזין. בלי שם, הדף וה-JSON-LD
   מייחסים את הכתבה לארגון, וזה קול "מערכת שוק נדל״ן" בלי לרשום אדם.
 * תמונת הנושא היא קובץ סטטי:
-  `https://shuknadlan.co.il/images/articles/givat-hamoreh-cover-1200x630.webp`
-  ו-`https://shuknadlan.co.il/images/articles/gan-ner-cover-1200x630-v2.webp`.
+  `https://shuknadlan.co.il/assets/articles/givat-hamoreh-cover-1200x630.webp`
+  ו-`https://shuknadlan.co.il/assets/articles/gan-ner-cover-1200x630-v2.webp`.
 * בכל גוף יש משפט אחד שמקשר למדריך השני (`/article?slug=`), ושורת
   הקרדיט של השער נשארת השורה האחרונה.
 * הכתובות נכנסות ל-`sitemap.xml` החי מ-`articles_public`. אין להן שורה
