@@ -34,7 +34,7 @@ Content-Type: application/json
 | `email` | | |
 | `message` | | מה הפונה כתב/ה. נכנס לליד ומוצג לסוכן/ת אחרי פתיחה |
 | `property_id` / `listing_number` | ב-`property` | הנכס. אחד מהשניים |
-| `conversation_summary` | | כמה משפטים על השיחה בעמוד (מה שאל/ה, מה נענה, מה סוכם). לא השיחה המלאה - החלטת תומר. נשמר ב-`social_leads.payload` ומוצג לסוכן/ת רק בליד פתוח, בהיסטוריית הקשר של הלקוח/ה (`client_timeline`, ‏`docs/client-matching.md`). עד 600 תווים |
+| `conversation_summary` | | כמה משפטים על השיחה בעמוד (מה שאל/ה, מה נענה, מה סוכם). לא השיחה המלאה - החלטת תומר. נשמר ב-`social_leads.payload` ומוצג לסוכן/ת רק בליד פתוח, בהיסטוריית הקשר של הלקוח/ה (`client_timeline`, ‏`docs/client-matching.md`). אצל מחפש/ת (`buyer`) - אחרי "אני פונה" בביקוש הפתוח או קנייה בחנות, ולא בביקוש האנונימי עצמו. נשלח בקריאה הראשונה: שליחה חוזרת של אותו `zernio_id` היא כפילות ואינה מעדכנת אותו. עד 600 תווים |
 | `message_at` | | שעת ההודעה ברשת (ISO 8601). נכנסת ליומן פניות היריד כשהנכס ביריד (‏`docs/open-house-fair.md`) |
 | `city`, `deal_type`, `property_type`, `rooms`, `min_rooms`, `max_rooms`, `min_price`, `max_price`, `neighborhood_id` | | הקריטריונים (‏`buyer`), או פרטי הנכס (‏`owner`: ‏`city` ו-`property_type` חובה) |
 | `consent_agent_contact` | ב-`buyer`: כן (`true`) | הסכמה שמתווך/ת יפנה/תפנה. בלעדיה אין ליד |
