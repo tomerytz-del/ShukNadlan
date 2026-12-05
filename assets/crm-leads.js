@@ -62,14 +62,18 @@ let leadDueTimer = 0;
 function leadArmDueTimer(sched, agentId){
   clearTimeout(leadDueTimer);
   const next = Math.min(...sched.map(leadNextMs));
-  if (isFinite(next)) leadDueTimer = setTimeout(() => leadDueTick(sched, agentId), Math.min(next - Date.now() + 1000, 864e5));
+  if (isFinite(next)) leadDueTimer = setTimeout(leadsRenderSafe, Math.min(next - Date.now() + 1000, 864e5));
 }
-// לא באמצע הקלדה (הערה, מועד חופשי): הציור מחליף את הכרטיסים ומה שהוקלד היה נעלם
-function leadDueTick(sched, agentId){
+/* ציור שלא נובע מפעולה של הסוכן/ת (המועד הגיע, רוחב, המפענח נטען): לא באמצע הקלדה
+   או בחירה בכרטיס - הציור מחליף את הכרטיסים, ומה שהוקלד (הערה, מועד חופשי) היה נעלם.
+   חיפוש הלידים עצמו אינו נחשב: שם הציור הוא מה שהוקלד בשבילו. */
+let leadsSafeTimer = 0;
+function leadsRenderSafe(){
+  clearTimeout(leadsSafeTimer);
   const a = document.activeElement;
-  if (a && a.closest && a.closest('#accLeads') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){
-    leadDueTimer = setTimeout(() => leadDueTick(sched, agentId), 60e3);
-  } else renderLeads(agentId);
+  if (a && a.id !== 'leadsSearch' && a.closest && a.closest('#accLeads') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){
+    leadsSafeTimer = setTimeout(leadsRenderSafe, 60e3);
+  } else renderLeads(currentAgent && currentAgent.id);
 }
 // פיצול לשתי רשימות במעבר אחד
 function leadSplit(list, pred){ const yes = [], no = []; list.forEach(l => (pred(l) ? yes : no).push(l)); return [yes, no]; }
@@ -365,7 +369,7 @@ function renderLeadsUnified(agentId){
   const left = groups.length - shown;
   document.getElementById('leadsMore').innerHTML =
     (left > 0 ? `<button type="button" class="ui-more" data-leads-more>עוד ${Math.min(LEADS_STEP, left)} לידים (נשארו ${left})</button>` : '')
-    + (shown > LEADS_STEP && left === 0 ? `<button type="button" class="ui-link" data-leads-less>הצגת ${LEADS_STEP} בלבד</button>` : '');
+    + (paged && shown > LEADS_STEP && left === 0 ? `<button type="button" class="ui-link" data-leads-less>הצגת ${LEADS_STEP} בלבד</button>` : '');
 }
 
 /* ---------- במחשב: רשימה ופרטים זה לצד זה ----------
@@ -382,7 +386,7 @@ function leadsWatchWidth(wide){
   leadsWideObs = new ResizeObserver(entries => {
     // רוחב 0 = האזור הוסתר (ניווט, אקורדיון סגור): לא מציירים מה שלא נראה
     if (!entries[0].contentRect.width) return;
-    if (leadsWideNow() !== leadsWideWas) renderLeads(currentAgent && currentAgent.id);
+    if (leadsWideNow() !== leadsWideWas) leadsRenderSafe();
   });
   leadsWideObs.observe(document.getElementById('leadsSplitWrap'));
 }
@@ -410,12 +414,17 @@ function leadsResetView(tab, src, select){
    ולכן נמצא רק לפי מה שגלוי בו. הטקסט - SearchCore.textHas כמו חיפוש הנכסים
    (גרשיים, "בעפולה"), כשהוא כבר נטען; הטלפון - כמו החיפוש בכותרת
    (‏_crm_search_phone_match: ‏972 → 0, ומ-9 ספרות - 9 האחרונות). */
+let leadsCoreAsked = false;
 function leadsQueryParts(text){
   const t = String(text || '').trim();
   if (!t) return null;
   const digits = callLocalPhone(t);
   const q = { text: t.replace(/[\d\-+()]/g, ' ').replace(/\s+/g, ' ').trim(), digits: digits.length >= 3 ? digits : '' };
-  if (q.text && !crmQueryReady()) ensureCrmQuery().then(() => { if (leadsQuery) renderLeads(currentAgent && currentAgent.id); }).catch(() => {});
+  // המפענח נטען פעם אחת; ציור מחדש רק אם נטען בהצלחה (כשל = נשארים עם ההתאמה הפשוטה)
+  if (q.text && !crmQueryReady() && !leadsCoreAsked){
+    leadsCoreAsked = true;
+    ensureCrmQuery().then(ok => { if (ok && crmQueryReady() && leadsQuery) leadsRenderSafe(); }).catch(() => {});
+  }
   return q.text || q.digits ? q : null;
 }
 function leadMatchesQuery(l, q){
@@ -427,6 +436,8 @@ function leadMatchesQuery(l, q){
     if (!ok) return false;
   }
   if (q.digits){
+    // בליד נעול הטלפון ממוסך: הספרות הגלויות אינן המספר, והתאמה עליהן הייתה מסגירה ממנו
+    if (l.status !== 'unlocked') return false;
     const ph = callLocalPhone(l.display_phone);
     if (!(q.digits.length >= 9 ? ph.endsWith(q.digits.slice(-9)) : ph.includes(q.digits))) return false;
   }
@@ -672,8 +683,11 @@ function toggleLeadOutcome(card, lead, agentId, call){
   if (btn) btn.setAttribute('aria-expanded', String(open));
   if (!open) return;
   const stage = leadStageOf(lead);
-  // לפני המיגרציה אין עמודת ניסיונות, ו"לא ענה" לא היה נשמר
-  const list = LEAD_OUTCOMES.filter(o => leadNextReady || o[0] !== 'no_answer');
+  // לפני המיגרציה אין עמודת ניסיונות, ו"לא ענה" לא היה נשמר. ליד שנסגר - בלי מועד
+  // (lead_set_next דוחה final_stage): רק הערה, "לקוח/ה" ו"לא רלוונטי"
+  const closed = LEAD_FINAL_STAGES.includes(stage);
+  const list = LEAD_OUTCOMES.filter(o => (leadNextReady || o[0] !== 'no_answer')
+    && !(closed && ['no_answer', 'callback', 'meeting', 'contacted'].includes(o[0])));
   box.innerHTML = `<div class="lp-oc-list" role="group" aria-label="מה קרה עם הליד">`
     + list.map(([k, label, to, sub]) => `<button type="button" class="lp-oc" data-oc="${k}"${k === stage ? ' aria-pressed="true"' : ''}>`
       + `<b>${esc(label)}</b><span>${esc(sub || 'השלב: ' + LEAD_STAGE_LABEL[to])}</span></button>`).join('')
@@ -735,15 +749,25 @@ function leadSchedOptions(){
     if (d.getDay() === 6) d.setDate(d.getDate() + 1);
     return d;
   };
+  // התווית נגזרת מהתאריך הסופי (אחרי דילוג השבת), כדי שלא תאמר "מחר" על יום ראשון
+  const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+  const label = d => {
+    const day = new Date(d); day.setHours(0, 0, 0, 0);
+    const diff = Math.round((day - agendaDayStart(0)) / 864e5);
+    return (diff === 0 ? 'היום' : diff === 1 ? 'מחר' : 'ביום ' + DAYS[d.getDay()]) + (d.getHours() < 12 ? ' בבוקר' : ' אחר הצהריים');
+  };
   const soon = new Date(Date.now() + 2 * 3600e3);
   soon.setMinutes(Math.ceil(soon.getMinutes() / 15) * 15, 0, 0);
   // "בעוד שעתיים" רק בשעות שמתקשרים (8:00-21:00) ולא בשבת. אחרת אחר הצהריים:
   // היום אם 16:00 עוד לפנינו (אחרי חצות), ואם לא - מחר
   const today16 = at(0, 16);
-  const first = soon.getHours() >= 8 && soon.getHours() < 21 && soon.getDay() !== 6 ? ['בעוד שעתיים', soon]
-    : today16 > Date.now() + 3600e3 ? [today16.getDate() === new Date().getDate() ? 'היום אחר הצהריים' : 'ביום ראשון אחר הצהריים', today16]
-    : ['מחר אחר הצהריים', at(1, 16)];
-  return [first, ['מחר בבוקר', at(1, 10)], ['בעוד יומיים', at(2, 10)], ['בעוד שבוע', at(7, 10)]];
+  const firstAt = soon.getHours() >= 8 && soon.getHours() < 21 && soon.getDay() !== 6 ? null
+    : today16 > Date.now() + 3600e3 ? today16 : at(1, 16);
+  const second = at(1, 10);
+  let third = at(2, 10);
+  if (third <= second) third = at(3, 10);   // שישי: מחר ומחרתיים נופלים שניהם על יום ראשון
+  return [firstAt ? [label(firstAt), firstAt] : ['בעוד שעתיים', soon],
+    [label(second), second], [label(third), third], ['בעוד שבוע', at(7, 10)]].sort((x, y) => x[1] - y[1]);
 }
 
 function leadShowScheduler(card, lead, agentId, kind){
@@ -790,7 +814,9 @@ async function leadSetNext(lead, at, verb){
   const name = lead.display_name || '';
   const { data, error } = await sb.rpc('lead_set_next', { p_lead_id: lead.id, p_at: at.toISOString(),
     p_title: verb === 'פגישה' ? (name ? 'פגישה עם ' + name : 'פגישה') : (name ? 'לחזור ל' + name : 'לחזור לליד') });
-  if (error || !data){ showToast(/bad_time/.test((error && error.message) || '') ? 'המועד צריך להיות מעכשיו ועד שנה קדימה' : agendaErrorText(error)); return null; }
+  const msg = (error && error.message) || '';
+  if (error || !data){ showToast(/bad_time/.test(msg) ? 'המועד צריך להיות מעכשיו ועד שנה קדימה'
+    : /final_stage/.test(msg) ? 'הליד סגור. כדי לקבוע מועד, צריך קודם להחזיר אותו לשלב פתוח ב"פרטים"' : agendaErrorText(error)); return null; }
   leadWork.set(lead.id, data);
   scheduleNavCounts();
   if (data.mode === 'agenda') loadAgenda().catch(() => {});
