@@ -172,6 +172,9 @@ verify_jwt = true           # "שאל את המאמן" מה-CRM: הסוכן/ת �
 [functions.property-image-move]
 verify_jwt = true           # העברת תמונות מה-CRM. הסוכן/ת נגזר/ת מה-JWT. לא מוחקת קובץ שעוד בשימוש.
 
+[functions.property-photo-ai]
+verify_jwt = true           # ניקוי ריהוט מתמונה ב-AI מעורך התמונות ב-CRM. הסוכן/ת נגזר/ת מה-JWT; Elite ותקרה יומית במסד (photo_ai_begin).
+
 [functions.property-marketing-publish]
 verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role / מנהל פלטפורמה
 

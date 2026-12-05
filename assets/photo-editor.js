@@ -238,6 +238,14 @@
     '.pe-foot{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px;border-top:1px solid #e2e8f0}',
     '.pe-foot .pe-gap{flex:1}',
     '.pe-foot .pe-save{background:#1c3a5e;border-color:#1c3a5e;color:#fff}',
+    '.pe-tools .pe-ai-btn{border-color:#7c3aed;color:#5b21b6}',
+    '.pe-tools .pe-ai-btn small{font-weight:700;font-size:.7rem;background:#ede9fe;border-radius:6px;padding:1px 5px;margin-inline-start:4px}',
+    '.pe-wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.6);color:#fff;font-weight:700;font-size:.9rem;padding:16px;text-align:center}',
+    '.pe-ai{padding:8px 14px 0}',
+    '.pe-ai p{margin:0 0 8px;font-size:.8rem;color:#475569;line-height:1.5}',
+    '.pe-ai-row{display:flex;flex-wrap:wrap;gap:6px}',
+    '.pe-ai-row button{font:inherit;font-size:.82rem;font-weight:700;border:1px solid #cbd5e1;background:#fff;border-radius:10px;padding:8px 10px;min-height:40px;cursor:pointer}',
+    '.pe-ai-row .pe-save{background:#1c3a5e;border-color:#1c3a5e;color:#fff}',
     '@media (max-width:600px){.pe-card{height:100%;border-radius:0}}',
     '@media (prefers-reduced-motion:no-preference){.pe-overlay{animation:peIn .16s ease-out}}',
     '@keyframes peIn{from{opacity:0}to{opacity:1}}',
@@ -257,7 +265,13 @@
     blur: 'גררו על לוחית רישוי, פנים או פרט אישי. הטשטוש אינו הפיך אחרי שמירת הנכס.',
   };
 
-  /* opts: { blob, original, enhanced, type, quality }.
+  /* opts: { blob, original, enhanced, type, quality, ai }.
+     ai (לא חובה): { label, badge, blocked, run(blob), accept(blob), note }.
+     פעולת AI שמחזירה תמונה חדשה (ניקוי ריהוט). העורך שולח את התמונה כמו
+     שהיא מוצגת, מראה את התוצאה מול התמונה שלפני, ורק אחרי אישור קורא
+     ל-accept. התמונה שנערכת אינה משתנה: התוצאה היא תמונה נוספת, והקורא
+     מחליט איפה היא נכנסת. blocked הוא טקסט שמוצג במקום להריץ (מסלול, גלריה
+     מלאה).
      מחזיר Promise ל-{ blob, blurred, cropped, autoDone } או ל-null כשסגרו בלי
      לשמור. blurred / cropped אומרים לקורא לא לשמור את המקור ולמחוק את הקובץ
      הקודם: מי שטשטש/ה לוחית רישוי או חתך/ה אדם מהשוליים לא רוצה שהגרסה
@@ -297,6 +311,16 @@
               '<button type="button" data-act="rotate">↻ סיבוב</button>' +
               '<button type="button" data-act="auto">✨ שיפור אוטומטי</button>' +
               '<button type="button" data-act="undo" disabled>↶ ביטול פעולה</button>' +
+              '<button type="button" class="pe-ai-btn" data-act="ai" style="display:none"></button>' +
+            '</div>' +
+            '<div class="pe-ai" style="display:none">' +
+              '<p></p>' +
+              '<div class="pe-ai-row">' +
+                '<button type="button" data-act="aiPeek">החזיקו לתמונה שלפני</button>' +
+                '<span class="pe-gap" style="flex:1"></span>' +
+                '<button type="button" data-act="aiDrop">ביטול</button>' +
+                '<button type="button" class="pe-save" data-act="aiKeep">הוספה לגלריה</button>' +
+              '</div>' +
             '</div>' +
             '<div class="pe-sliders">' +
               '<label for="peAngle">יישור</label><input type="range" id="peAngle" min="-10" max="10" step="0.5" value="0">' +
@@ -324,6 +348,38 @@
         };
         function btn(act) { return ov.querySelector('[data-act="' + act + '"]'); }
 
+        // מצב בדיקת תוצאת AI: התוצאה על הבמה, והכלים הרגילים מוסתרים
+        var ai = opts.ai || null;
+        var aiPanel = ov.querySelector('.pe-ai');
+        var review = null;   // { blob, canvas, before }
+        if (ai) {
+          var aiBtn = btn('ai');
+          aiBtn.style.display = '';
+          aiBtn.textContent = ai.label;
+          if (ai.badge) {
+            var badge = document.createElement('small');
+            badge.textContent = ai.badge;
+            aiBtn.appendChild(badge);
+          }
+        }
+        function setReview(next) {
+          review = next;
+          aiPanel.style.display = next ? '' : 'none';
+          ['.pe-tools', '.pe-sliders', '.pe-foot'].forEach(function (sel) {
+            ov.querySelector(sel).style.display = next ? 'none' : '';
+          });
+          if (next) aiPanel.querySelector('p').textContent = ai.note || '';
+          draw();
+        }
+        function waitOn(text) {
+          var w = document.createElement('div');
+          w.className = 'pe-wait';
+          w.setAttribute('role', 'status');
+          w.textContent = text;
+          stage.appendChild(w);
+          return function () { w.remove(); };
+        }
+
         function fitView(src) {
           var maxW = stage.clientWidth || 600;
           var maxH = Math.max(180, Math.min(global.innerHeight * 0.5, 520));
@@ -338,6 +394,7 @@
 
         function drawNow() {
           frame = 0;
+          if (review) { fitView(review.showBefore ? review.before : review.canvas); return; }
           if (st.peeking && peekCanvas) { fitView(peekCanvas); return; }
           if (!st.preview) st.preview = scaledCopy(st.base, 1000);
           fitView(renderAdjusted(st.preview, st.adj));
@@ -465,7 +522,8 @@
         function onKey(ev) {
           if (ev.key === 'Escape') {
             ev.stopPropagation();
-            if (!st.busy) close(null);   // באמצע שמירה הסגירה הייתה זורקת את העריכה
+            if (st.busy) return;         // באמצע שמירה הסגירה הייתה זורקת את העריכה
+            if (review) setReview(null); else close(null);
           } else if (ev.key === 'Tab') {
             // aria-modal: המיקוד לא יוצא אל טופס הנכס שמאחור
             var items = ov.querySelectorAll('button:not(:disabled), input');
@@ -498,6 +556,16 @@
         });
         peekBtn.addEventListener('keyup', peekOff);
 
+        function aiPeek(on) { if (review && review.showBefore !== on) { review.showBefore = on; draw(); } }
+        var aiPeekBtn = btn('aiPeek');
+        aiPeekBtn.addEventListener('pointerdown', function () { aiPeek(true); });
+        ['pointerup', 'pointerleave', 'pointercancel', 'blur', 'keyup'].forEach(function (name) {
+          aiPeekBtn.addEventListener(name, function () { aiPeek(false); });
+        });
+        aiPeekBtn.addEventListener('keydown', function (ev) {
+          if (ev.key === ' ' || ev.key === 'Enter') aiPeek(true);
+        });
+
         ov.addEventListener('click', function (ev) {
           var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
           if (st.busy) return;
@@ -505,6 +573,42 @@
           if (!el) return;
           var act = el.getAttribute('data-act');
           if (act === 'cancel') return close(null);
+          if (act === 'ai') {
+            if (!ai) return;
+            if (ai.blocked) { hint.textContent = ai.blocked; return; }
+            exitMode();
+            st.busy = true;
+            // נשלחת התמונה כמו שהיא מוצגת (כולל טשטוש וחיתוך), מוקטנת: המודל
+            // מחזיר ממילא תמונה של כ-1,000 פיקסלים
+            var before = scaledCopy(renderAdjusted(st.base, st.adj), 1600);
+            var done = waitOn(ai.waiting || 'מעבדים את התמונה...');
+            hint.textContent = '';
+            canvasToBlob(before, 'image/jpeg', 0.9).then(function (blob) {
+              return ai.run(blob);
+            }).then(function (outBlob) {
+              return blobToCanvas(outBlob).then(function (canvas) {
+                setReview({ blob: outBlob, canvas: canvas, before: before, showBefore: false });
+              });
+            }).catch(function (err) {
+              hint.textContent = (err && err.userMessage) || 'הפעולה נכשלה. נסו שוב.';
+            }).then(function () { done(); st.busy = false; });
+            return;
+          }
+          if (act === 'aiDrop') return setReview(null);
+          if (act === 'aiKeep') {
+            if (!review) return;
+            var kept = review;
+            st.busy = true;
+            Promise.resolve().then(function () { return ai.accept(kept.blob, kept.canvas); }).then(function (msg) {
+              ai.blocked = ai.afterAccept ? ai.afterAccept() : ai.blocked;
+              setReview(null);
+              hint.textContent = msg || 'התמונה נוספה לגלריה.';
+            }).catch(function (err) {
+              setReview(null);
+              hint.textContent = (err && err.userMessage) || 'התמונה לא נוספה. נסו שוב.';
+            }).then(function () { st.busy = false; });
+            return;
+          }
           if (act === 'crop' || act === 'blur') return setMode(act);
           if (act === 'applyCrop') {
             var px = selPx();

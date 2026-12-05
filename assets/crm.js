@@ -13715,6 +13715,85 @@ function purgeReplacedPhotos(keptUrls){
   }, warn);
 }
 
+/* ---------- ניקוי ריהוט ב-AI (property-photo-ai, docs/photo-editor.md) ----------
+   Elite בלבד, עם תקרה יומית - שניהם נאכפים במסד (photo_ai_begin); כאן רק
+   מציגים "Elite" על הכפתור. התוצאה היא תמונה נוספת ליד המקורית, אחרי שהסוכן/ת
+   ראה/תה אותה מול התמונה שלפני, והכיתוב נצרב בתמונה עצמה כדי שיישאר איתה
+   בכל מקום שאליו היא מגיעה (דף הנכס, מיניסייט, שיתוף). */
+const PHOTO_AI_LABEL = 'הריהוט הוסר דיגיטלית';
+
+function photoAiStamp(canvas){
+  const ctx = canvas.getContext('2d');
+  const size = Math.max(13, Math.round(canvas.width * 0.022));
+  const pad = Math.round(size * 0.6);
+  ctx.save();
+  ctx.font = `700 ${size}px Heebo, Arial, sans-serif`;
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  const w = Math.ceil(ctx.measureText(PHOTO_AI_LABEL).width) + pad * 2;
+  const h = size + pad;
+  // מרכז התחתית: המקום שנשאר גם כשכרטיס או גלריה חותכים את הצדדים
+  const x = Math.round((canvas.width - w) / 2);
+  const y = canvas.height - h - Math.round(canvas.height * 0.03);
+  ctx.fillStyle = 'rgba(15,23,42,.72)';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#fff';
+  ctx.fillText(PHOTO_AI_LABEL, x + w - pad, y + h / 2);
+  ctx.restore();
+}
+
+function blobToBase64(blob){
+  return new Promise((resolve, reject)=>{
+    const fr = new FileReader();
+    fr.onload = ()=> resolve(String(fr.result).split(',')[1] || '');
+    fr.onerror = ()=> reject(new Error('read failed'));
+    fr.readAsDataURL(blob);
+  });
+}
+
+function photoAiError(message){
+  const err = new Error(message);
+  err.userMessage = message;
+  return err;
+}
+
+function photoAiHook(slot){
+  const elite = currentAgent?.tier === 'premium';
+  const blocked = ()=> !elite ? 'ניקוי ריהוט זמין במסלול Elite. אפשר לשדרג בעמוד המסלולים.'
+    : imageSlots.length >= MAX_IMAGES ? `הגלריה מלאה (${MAX_IMAGES} תמונות). הסירו תמונה כדי להוסיף את החדר הריק.`
+    : '';
+  return {
+    label: '🪄 נקה ריהוט',
+    badge: elite ? '' : 'Elite',
+    waiting: 'מנקים את הריהוט מהתמונה. זה לוקח עד חצי דקה...',
+    note: 'לפני ההוספה בדקו שהחדר נשאר זהה: קירות, ריצוף, חלונות ודלתות. התמונה תתווסף לגלריה ליד המקורית, עם הכיתוב "' + PHOTO_AI_LABEL + '".',
+    blocked: blocked(),
+    afterAccept: blocked,
+    run: async (blob)=>{
+      const image = await blobToBase64(blob);
+      const { ok, data } = await edgeCall(`${SUPABASE_URL}/functions/v1/property-photo-ai`,
+        { kind:'declutter', mime: blob.type || 'image/jpeg', image });
+      if (!ok || !data.image) throw photoAiError(data.detail || heErr({ code:data.error, message:data.error }));
+      const bin = atob(data.image);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: data.mime || 'image/png' });
+    },
+    accept: async (blob, canvas)=>{
+      const at = imageSlots.indexOf(slot);
+      if (at === -1 || imageSlots.length >= MAX_IMAGES) throw photoAiError(blocked() || 'התמונה לא נוספה. נסו שוב.');
+      photoAiStamp(canvas);
+      const stamped = await canvasToImageBlob(canvas, 0.88, IMAGE_TYPE_EXTERNAL);
+      const added = { aiKind:'declutter' };
+      setSlotBlob(added, stamped);
+      imageSlots.splice(at + 1, 0, added);
+      renderImagePreview();
+      return 'החדר הריק נוסף לגלריה, ליד התמונה המקורית. הוא יישמר עם שמירת הנכס.';
+    },
+  };
+}
+
 async function openPhotoEdit(index){
   const slot = imageSlots[index];
   if (!slot) return;
@@ -13730,8 +13809,10 @@ async function openPhotoEdit(index){
     if (typeof PhotoEditor === 'undefined') return;
     // קובץ מקור באחסון = התמונה כבר שופרה או נערכה
     const enhanced = photoEnhOn(slot) || !!slot.autoDone || !!fetchedOrig;
-    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL });
-    if (!out || imageSlots[index] !== slot) return;
+    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL, ai: photoAiHook(slot) });
+    // לפי הסלוט ולא לפי המיקום: ניקוי ריהוט מוסיף תמונה ליד, והסדר יכול לזוז
+    index = imageSlots.indexOf(slot);
+    if (!out || index === -1) return;
     // אחרי טשטוש או חיתוך לא שומרים מקור, והקובץ הקודם יורד מהאחסון אחרי
     // השמירה: מי שהסתיר/ה לוחית רישוי או חתך/ה אדם מהשוליים לא רוצה שהגרסה
     // המלאה תישאר בכתובת ציבורית
