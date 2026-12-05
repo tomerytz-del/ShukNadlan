@@ -7448,7 +7448,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* הצעות לשיפור (assets/crm-suggestions.js) */
   .sug-dialog{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:0;border-radius:20px;padding:24px;
     background:#fff;box-shadow:0 24px 60px rgba(14,26,51,.25)}
-  .sug-dialog::backdrop{background:rgba(14,26,51,.45)}
+  .sug-dialog::backdrop,.wn-dialog::backdrop{background:rgba(14,26,51,.45)}
   .sug-dialog form,.sug-done{display:flex;flex-direction:column;gap:12px}
   /* האייקון בשורה של הכותרת, וההסבר מתחת לשניהם ברוחב מלא - כשהאייקון
      תפס עמודה משלו, ההסבר נשבר לארבע שורות בטלפון */
@@ -7460,8 +7460,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .sug-text{width:100%;min-height:120px;resize:vertical;border:1px solid var(--nv-chip-line);border-radius:12px;padding:12px 14px;
     font:inherit;font-size:16px;color:var(--nv-ink)}
   .sug-meta{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--nv-muted)}
-  .sug-err{margin:0;font-size:14px;font-weight:600;color:var(--nv-urgent-ink)}
-  .sug-err:empty{display:none}
+  .sug-err,.wn-err{margin:0;font-size:14px;font-weight:600;color:var(--nv-urgent-ink)}
+  .sug-err:empty,.wn-err:empty{display:none}
   .sug-dialog-acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
   .sug-done{align-items:flex-start}
   .sug-admin{display:flex;flex-direction:column;gap:12px}
@@ -7471,6 +7471,72 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .sug-when{margin-inline-start:auto;font-size:13px}
   .sug-body{margin:0;font-size:15px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
   .sug-acts{display:flex;justify-content:flex-end}
+
+  /* ---------- "מה חדש" (#wnDialog, assets/crm-whats-new.js, docs/whats-new.md) ---------- */
+  .wn-dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:0;border-radius:20px;padding:0;
+    background:var(--nv-ground);box-shadow:0 24px 60px rgba(14,26,51,.25);overflow:hidden}
+  .wn-dialog[open]{display:flex;flex-direction:column}
+  .wn-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;
+    background:#fff;border-bottom:1px solid var(--nv-line)}
+  .wn-close{width:44px;height:44px;flex:none;border:0;border-radius:50%;background:transparent;color:var(--nv-ink);
+    display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+  .wn-close:hover{background:var(--nv-ground)}
+  .wn-close:focus-visible{outline:2px solid var(--nv-accent);outline-offset:-2px}
+  .wn-close svg{width:22px;height:22px}
+  .wn-note{flex:none;margin:0;padding:10px 20px;background:var(--nv-accent-soft);color:var(--nv-accent-ink);font-size:14px;font-weight:600}
+  .wn-note:empty{display:none}
+  .wn-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:14px 16px;
+    display:flex;flex-direction:column;gap:10px}
+  .wn-item,.wn-draft{background:#fff;border:1px solid var(--nv-line);border-radius:14px}
+  .wn-item>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:14px}
+  .wn-item>summary::-webkit-details-marker{display:none}
+  .wn-item>summary:focus-visible{outline:2px solid var(--nv-accent);outline-offset:-2px}
+  /* הנקודה: צהובה לעדכון שעוד לא נראה, אפורה למה שכבר נקרא */
+  .wn-dot{width:12px;height:12px;flex:none;border-radius:50%;background:#D5DAE4}
+  .wn-item.is-new .wn-dot{background:#F2C230;box-shadow:0 0 0 4px rgba(242,194,48,.25)}
+  .wn-sum{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+  .wn-title{font-size:16px;font-weight:700;line-height:1.35;color:var(--nv-ink);overflow-wrap:anywhere}
+  .wn-item:not(.is-new) .wn-title{font-weight:600}
+  .wn-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:13px;color:var(--nv-muted);
+    font-variant-numeric:tabular-nums}
+  .wn-chev{width:20px;height:20px;flex:none;color:var(--nv-muted);transition:transform .15s ease}
+  .wn-item[open] .wn-chev{transform:rotate(180deg)}
+  .wn-item-body{padding:0 16px 16px;padding-inline-start:40px;display:flex;flex-direction:column;gap:12px}
+  .wn-text-body{margin:0;font-size:15px;line-height:1.65;color:var(--nv-ink);white-space:pre-wrap;overflow-wrap:anywhere}
+  .wn-acts{display:flex;flex-wrap:wrap;gap:8px}
+  .wn-head h2:focus{outline:none}
+  .wn-foot{flex:none;display:flex;align-items:center;gap:14px;padding:12px 20px;background:#fff;border-top:1px solid var(--nv-line)}
+  .wn-foot-text{min-width:0;display:flex;flex-direction:column;gap:2px}
+  .wn-foot-text b{font-size:15px;font-weight:600;color:var(--nv-ink)}
+  .wn-foot-text small{font-size:13px;color:var(--nv-muted)}
+  /* החלק של מנהל/ת הפלטפורמה: טיוטות שממתינות לאישור */
+  .wn-admin{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px dashed var(--nv-gold-dark);border-radius:16px;
+    background:#FFFBEF}
+  .wn-admin-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:15px;color:var(--nv-ink)}
+  .wn-admin-hint,.wn-admin-empty,.wn-draft-goto{margin:0;font-size:13px;line-height:1.5;color:var(--nv-muted)}
+  .wn-draft{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+  .wn-draft-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+  .wn-form{display:flex;flex-direction:column;gap:8px}
+  .wn-input{width:100%;min-height:44px;border:1px solid var(--nv-chip-line);border-radius:12px;padding:10px 12px;
+    font:inherit;font-size:16px;color:var(--nv-ink);background:#fff}
+  .wn-input:focus-visible{outline:2px solid var(--nv-accent);outline-offset:1px}
+  .wn-text{min-height:130px;resize:vertical;line-height:1.55}
+  .wn-form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .wn-form-row>div{display:flex;flex-direction:column;gap:6px;min-width:0}
+  @media(max-width:480px){
+    .wn-form-row{grid-template-columns:1fr}
+    .wn-item-body{padding-inline-start:16px}
+  }
+  @media(prefers-reduced-motion:reduce){.wn-chev{transition:none}}
+  /* הכפתור בתחתית סרגל הצד, והמונה שלו */
+  .sn-link.sn-wn{flex:0 0 36px;position:relative}
+  .sn-wn .sn-label{flex:1;text-align:start}
+  .sn-count.sn-wn-n{background:#F2C230;color:#0E1A33}
+  /* נקודה על האווטאר כשיש עדכון שלא נראה: בטלפון אין סרגל צד, והכניסה ל"מה
+     חדש" היא מתפריט הפרופיל. אלמנט אח ולא ::after, כי האווטאר חותך (overflow). */
+  .avatar-holder{position:relative;display:flex;flex-shrink:0}
+  .wn-avatar-dot{position:absolute;top:-1px;inset-inline-end:-1px;width:12px;height:12px;border-radius:50%;
+    background:#F2C230;border:2px solid #fff;box-sizing:content-box;pointer-events:none}
 
   /* "נכסים" - שתי לשוניות, "דורש תשומת לב" ו"כלים לנכס" (assets/crm-properties.js,
      docs/properties-unified.md). הרשימה עצמה היא עדיין .prop-tab, והכרטיס
@@ -8027,12 +8093,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
            ה-DOM (אווטאר ← שם) הוא גם סדר ה-Tab וגם הסדר שנראה על המסך משמאל
            לימין, בלי לסדר מחדש את הקוד. -->
       <div class="agent-id menu-wrap profile-wrap">
-        <button type="button" class="avatar" id="avatarBtn"
+        <span class="avatar-holder"><button type="button" class="avatar" id="avatarBtn"
                 aria-haspopup="true" aria-expanded="false" aria-controls="profilePanel"
                 aria-label="הפרופיל וההגדרות שלי" title="הפרופיל וההגדרות שלי">
           <span id="avatarInitial">·</span>
           <img id="avatarPhoto" alt="" hidden>
-        </button>
+        </button><span class="wn-avatar-dot" id="wnAvatarDot" hidden></span></span>
         <div class="agent-id-text">
           <div class="agent-name" id="agentName">-</div>
           <!-- התגית היא קישור ולא תווית: "מה יש לי" ו"מה אפשר לשדרג" הן אותה
@@ -12968,6 +13034,25 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <h2 class="ui-h2">תודה! ההצעה נשלחה</h2>
     <p class="ui-hint"><span>אנחנו קוראים כל הצעה.</span><span>אם יהיו לנו שאלות, נחזור אליך.</span></p>
     <button type="button" class="ui-btn" id="sugDoneBtn">סגירה</button>
+  </div>
+</dialog>
+
+<!-- "מה חדש" - יומן העדכונים של המערכת (assets/crm-whats-new.js, docs/whats-new.md).
+     נפתח מ"מה חדש" בתחתית סרגל הצד ומתפריט הפרופיל, ולבד כשיש עדכון שלא נראה
+     או כשהמתג שבתחתיתו דלוק (wnAutoOpen ב-assets/crm.js). הרשימה נבנית ב-wnRender. -->
+<dialog class="ui-scope wn-dialog" id="wnDialog" aria-labelledby="wnTitle">
+  <div class="wn-head">
+    <h2 class="ui-h2" id="wnTitle" tabindex="-1">מה חדש</h2>
+    <button type="button" class="wn-close" id="wnClose" aria-label="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <p class="wn-note" id="wnNote" role="status"></p>
+  <div class="wn-list" id="wnList"><div class="empty-state">טוען…</div></div>
+  <div class="wn-foot">
+    <button type="button" class="ui-switch" id="wnShowSwitch" aria-pressed="false" aria-labelledby="wnShowLabel"></button>
+    <div class="wn-foot-text">
+      <b id="wnShowLabel">הצג תמיד בכניסה למערכת</b>
+      <small>כשהמתג כבוי, החלון נפתח רק כשיש עדכון חדש.</small>
+    </div>
   </div>
 </dialog>
 
