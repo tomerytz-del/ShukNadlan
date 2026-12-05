@@ -8504,20 +8504,68 @@ function socialNormInstagram(v){
     .replace(/[/?#].*$/, '')
     .replace(/^@+/, '');
 }
-function socialNormFacebook(v){
-  return String(v || '').trim()
-    .replace(/^(https?:\/\/)?(www\.|m\.)?facebook\.com\//i, 'https://www.facebook.com/')
-    .replace(/\/+$/, '');
+/* ‏קישור לפייסבוק -> { url } מנורמל (https://www.facebook.com/<שם משתמש>),
+   { url: null } לשדה ריק, או { error } בעברית. מקבל כתובת מלאה או חלקית
+   (www / m / fb.com), או שם משתמש בלבד. **לא מנחש**: קישור שיתוף, קבוצה,
+   דף הבית או נתיב בלי שם משתמש נדחים עם הסבר, כי אי אפשר לתייג מהם.
+   עותק זהה ב-crm.js וב-agency-signup.html (docs/social-tagging.md). */
+function socialParseFacebook(v){
+  const raw = String(v || '').trim();
+  if (!raw) return { url: null };
+  const EX = ' פתחו את הדף העסקי בפייסבוק, העתיקו את הכתובת משורת הכתובת (למשל facebook.com/Nadlan.Afula) והדביקו אותה כאן.';
+  const BAD = { error: 'לא זיהינו כאן דף פייסבוק. הדביקו את כתובת הדף העסקי, למשל facebook.com/Nadlan.Afula, או את שם המשתמש בלבד (אותיות באנגלית, ספרות ונקודה).' };
+  if (/\s/.test(raw)) return BAD;
+  const host = raw.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.com)(?=[\/?#]|$)/i);
+  // כתובת של אתר אחר (גם דומיין חשוף כמו www.instagram.com), או נתיב בלי דומיין
+  if (!host && (/[\/:?#]/.test(raw) || /^www\.|\.(com|net|org|il|me|ly|io|app)$/i.test(raw))) return BAD;
+  const path = host ? raw.slice(host[0].length) : raw;
+  const segs = path.replace(/[?#].*$/, '').split('/').filter(Boolean);
+  const first = (segs[0] || '').toLowerCase();
+  if (!segs.length){
+    return { error: 'זו הכתובת של פייסבוק עצמה, בלי שם הדף.' + EX };
+  }
+  if (['share', 'sharer', 'sharer.php', 'share.php'].includes(first)){
+    return { error: 'זה קישור שיתוף, אי אפשר לתייג ממנו.' + EX };
+  }
+  if (first === 'groups'){
+    return { error: 'זה קישור לקבוצה, ואי אפשר לתייג קבוצה.' + EX };
+  }
+  const name = segs[0].replace(/^@+/, '');
+  const RESERVED = ['people','pages','profile','watch','events','photo','photos','reel','reels','marketplace','login','home','stories','story','gaming','hashtag','help','p','l','permalink','posts','videos',
+    'friends','messages','settings','notifications','business','search','saved','bookmarks','me','ads','live','video','public','dialog','plugins','privacy','policies','terms','games','fundraisers','feed','notes','media','login.php'];
+  if (segs.length > 1 || !/^[A-Za-z0-9.]{3,50}$/.test(name) || /\.php$/i.test(name) || !/[A-Za-z]/.test(name)
+      || RESERVED.includes(name.toLowerCase())){
+    return { error: 'בקישור הזה אין שם משתמש של דף, ולכן אי אפשר לתייג ממנו.' + EX };
+  }
+  return { url: 'https://www.facebook.com/' + name };
+}
+/* ממלא שדה פייסבוק מהמסד וזוכר את הערך השמור. ערך ישן שאי אפשר לתייג ממנו
+   (קישור שיתוף שנשמר לפני הכלל) מקבל הסבר מתחת לשדה, ו**אינו חוסם** שמירה
+   של שאר הטופס כל עוד לא נגעו בו (ראו socialReadFields). */
+function socialFillFacebook(fbId, value){
+  const el = document.getElementById(fbId);
+  const warn = document.getElementById(fbId + 'Warn');
+  const v = value || '';
+  el.value = el.dataset.saved = v;
+  const bad = socialParseFacebook(v).error;
+  if (warn){
+    warn.hidden = !bad; warn.textContent = bad ? 'הקישור השמור אינו מתאים לתיוג: ' + bad : '';
+    el.oninput = ()=>{ warn.hidden = true; };   // ההערה היא על הערך השמור, לא על מה שמוקלד עכשיו
+  }
 }
 /* מחזיר { instagram, facebook } מנורמלים, או { error } בעברית */
 function socialReadFields(igId, fbId){
   const instagram = socialNormInstagram(document.getElementById(igId).value);
-  const facebook = socialNormFacebook(document.getElementById(fbId).value);
+  const fbEl = document.getElementById(fbId);
+  const fbRaw = String(fbEl.value || '').trim();
+  let facebook = fbRaw;
+  if (fbRaw !== fbEl.dataset.saved){
+    const fb = socialParseFacebook(fbRaw);
+    if (fb.error) return fb;
+    facebook = fb.url;
+  }
   if (instagram && !/^[a-z0-9._]{1,30}$/.test(instagram)){
     return { error: 'שם המשתמש באינסטגרם אינו תקין - רק אותיות באנגלית, ספרות, נקודה וקו תחתון, עד 30 תווים.' };
-  }
-  if (facebook && (!/^https:\/\/(www\.)?facebook\.com\/\S+$/.test(facebook) || facebook.length > 300)){
-    return { error: 'הקישור לפייסבוק צריך להתחיל ב-https://www.facebook.com/' };
   }
   return { instagram: instagram || null, facebook: facebook || null };
 }
@@ -8532,7 +8580,7 @@ async function pfSocialInit(agentId){
   if (error || !data){ card.hidden = true; return; }
   card.hidden = false;
   document.getElementById('pfInstagram').value = data.instagram_handle || '';
-  document.getElementById('pfFacebook').value = data.facebook_url || '';
+  socialFillFacebook('pfFacebook', data.facebook_url);
   document.getElementById('pfSocialConsent').checked = !!data.social_tag_consent;
   pfSocialReady = true;
 }
@@ -8608,7 +8656,7 @@ async function brSocialInit(agencyId){
   if (error){ box.hidden = true; return; }
   box.hidden = false;
   document.getElementById('brInstagram').value = (data && data.instagram_handle) || '';
-  document.getElementById('brFacebook').value = (data && data.facebook_page_url) || '';
+  socialFillFacebook('brFacebook', data && data.facebook_page_url);
   document.getElementById('brSocialConsent').checked = !!(data && data.social_tag_consent);
   brSocialReady = true;
 }
@@ -9098,7 +9146,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
       }).eq('id', currentAgent.id).select('instagram_handle, facebook_url, social_tag_consent').single();
       if (sErr) throw sErr;
       document.getElementById('pfInstagram').value = soc.instagram_handle || '';
-      document.getElementById('pfFacebook').value = soc.facebook_url || '';
+      socialFillFacebook('pfFacebook', soc.facebook_url);
       document.getElementById('pfSocialConsent').checked = !!soc.social_tag_consent;
       // אישור תיוג מאוחר יותר מבטל את "לא להציע לי שוב" (‏P1-R)
       if (soc.social_tag_consent) { try { localStorage.removeItem(SOCIAL_PROMPT_NEVER_KEY); } catch(_){ } }
@@ -12483,7 +12531,7 @@ document.getElementById('brSaveBtn').addEventListener('click', async ()=>{
       }, { onConflict: 'agency_id' }).select('instagram_handle, facebook_page_url, social_tag_consent').single();
       if (sErr) throw sErr;
       document.getElementById('brInstagram').value = soc.instagram_handle || '';
-      document.getElementById('brFacebook').value = soc.facebook_page_url || '';
+      socialFillFacebook('brFacebook', soc.facebook_page_url);
       document.getElementById('brSocialConsent').checked = !!soc.social_tag_consent;
       loadSocialPrompt(); // הכרטיס בדף הבית נעלם אחרי אישור
     }
@@ -17496,6 +17544,15 @@ function buildPropertyCard(p, agentId){
     });
   }
 
+  // חוות דעת מבעל/ת הנכס: הנכס של הסוכן/ת עצמו/ה (ההזמנה נבדקת כך גם במסד)
+  if (p.agent_id === agentId && !officeView){
+    addQuickAction(actions, {
+      label:'חוות דעת', icon:'star',
+      title:'בקשת חוות דעת מבעל/ת הנכס: הקישור נשלח מהוואטסאפ שלכם והבעלים כותב/ת בעצמו/ה',
+      onClick: () => requestReviewInvite('owner', p.id, ownerName, ownerRow?.owner_phone),
+    });
+  }
+
   if (p.status === 'active'){
     /* שת"פ ויריד הבתים הפתוחים היו שני כפתורים רחבים בשורה משלהם מתחת
        לרשת. שתי שורות שלמות לשתי פעולות, בזמן שהרשת שמעליהן נגמרה
@@ -21576,12 +21633,20 @@ const LEAD_STAGES = [
 const LEAD_STAGE_LABEL = Object.fromEntries(LEAD_STAGES);
 let leadWork = new Map();
 let leadWorkReady = false;
+// מתי לחזור וניסיונות (‏20280105090000). false עד שהמיגרציה רצה - ואז הכרטיס
+// בלי "מתוזמנים", ו"לחזור במועד" פותח את טופס היומן כמו קודם (הסקיל deploy-path)
+let leadNextReady = false;
+const LEAD_WORK_COLS = 'lead_id, stage, note, updated_at';
+const LEAD_WORK_NEXT_COLS = ', next_action_at, attempts, last_attempt_at';
 
 async function loadLeadWork(agentId){
-  const { data, error } = await sb
-    .from('lead_work')
-    .select('lead_id, stage, note, updated_at')
-    .eq('agent_id', agentId);
+  let res = await sb.from('lead_work').select(LEAD_WORK_COLS + LEAD_WORK_NEXT_COLS).eq('agent_id', agentId);
+  leadNextReady = !res.error;
+  // רק עמודה חסרה (42703, לפני המיגרציה) מנסה שוב בלעדיה - לא כל תקלת רשת
+  if (res.error && res.error.code === '42703'){
+    res = await sb.from('lead_work').select(LEAD_WORK_COLS).eq('agent_id', agentId);
+  }
+  const { data, error } = res;
   if (error){
     if (!isMissingTableError(error)) console.warn('טעינת שלבי הטיפול בלידים נכשלה:', error.message);
     leadWorkReady = false;
@@ -21591,14 +21656,36 @@ async function loadLeadWork(agentId){
   return new Map((data || []).map(r => [r.lead_id, r]));
 }
 
+/* שורה אחת של lead_work מהמסד, אחרי שטריגר כתב בה (פריט ביומן שנשמר מטופס
+   היומן עם leadId, agenda_lead_next_action) */
+async function refreshLeadWorkRow(leadId){
+  if (!currentAgent || !leadNextReady) return;
+  const { data, error } = await sb.from('lead_work').select(LEAD_WORK_COLS + LEAD_WORK_NEXT_COLS)
+    .eq('lead_id', leadId).eq('agent_id', currentAgent.id).maybeSingle();
+  if (error) return;
+  if (data) leadWork.set(leadId, data);
+  else leadWork.delete(leadId);
+}
+/* פריטי יומן ששונו (בוצע, בוטל, נדחה, נערך, הועבר למחר): לכל ליד שהם מקושרים
+   אליו - השורה מחדש מהמסד וציור אחד של הלידים, אחרת "מתי לחזור" ו"באיחור" נשארים ישנים */
+function refreshLeadsForAgenda(items){
+  const ids = [...new Set((items || []).map(it => it && it.lead_id).filter(Boolean))];
+  if (!ids.length || !currentAgent || !leadNextReady) return;
+  Promise.all(ids.map(refreshLeadWorkRow)).then(() => renderLeads(currentAgent.id)).catch(() => {});
+}
+function agendaItemById(id){ return agendaItems.find(x => x.id === id) || agendaDone.find(x => x.id === id); }
+
+/* ‏upsert רק של מה שהשתנה, ועוד השלב: עמודה שלא נשלחה לא נדרסת (מועד שהיומן כתב
+   בטריגר נשאר), והשלב נשלח תמיד כי lead_work_guard_archived בודק את השורה
+   המוצעת - בלי שלב היא "חדש", וליד בארכיון היה נחסם גם בשמירת הערה. */
 async function saveLeadWork(lead, patch){
   const agentId = currentAgent?.id;
   if (!agentId) return false;
   const prev = leadWork.get(lead.id) || { lead_id: lead.id, stage:'new', note:null };
-  const row = { ...prev, ...patch, lead_id: lead.id, agent_id: agentId, updated_at: new Date().toISOString() };
+  const row = { lead_id: lead.id, agent_id: agentId, stage: prev.stage, updated_at: new Date().toISOString(), ...patch };
   const { error } = await sb.from('lead_work').upsert(row, { onConflict:'lead_id,agent_id' });
   if (error){ showToast('השמירה נכשלה: ' + heErr(error)); return false; }
-  leadWork.set(lead.id, row);
+  leadWork.set(lead.id, { ...prev, ...row, _nextMs: undefined });   // ‏_nextMs: מטמון של leadNextMs
   // השלב משנה את "איפה הלקוחות שלי" ואת "לידים שמחכים לך" בדף הבית
   scheduleNavCounts();
   return true;
@@ -21996,16 +22083,39 @@ function leadFairChip(lead){
   return '<span class="lc-fair" title="' + esc(tip) + '">פנייה בתקופת היריד · ללא עמלת תיווך</span>';
 }
 
+/* "מה רוצה": העסקה, העיר, הנכס, ההודעה וההפנייה, ומקום לשלב ולהערה (.lc-work,
+   buildLeadWork). משותף לכרטיס המלא ול"פרטים" שמתחת לכרטיס העדיפות
+   (assets/crm-leads.js), שכבר מציג את השם, הטלפון והפעולות. ‏withFair: שם תגית
+   היריד עוברת לכאן, כי אין שם את עמודת "מי". */
+function leadNeedHtml(lead, withFair){
+  const dealLabel = lead.deal_type === 'rent' ? 'השכרה' : (lead.deal_type === 'sale' ? 'מכירה' : '');
+  const ctx = leadPropertyContext(lead);
+  const specs = [ctx.rooms, ctx.size, ctx.hood].filter(Boolean).join(' · ');
+  return `<section class="lc-need">
+        ${withFair ? leadFairChip(lead) : ''}
+        ${tagsHtml([
+          dealLabel && { text:dealLabel, cls:'tag-key' },
+          lead.city && { text:'📍 ' + lead.city + (ctx.hood ? ' · ' + ctx.hood : '') },
+          lead.property_type && { text:'🏠 ' + lead.property_type },
+        ])}
+        ${ctx.title || ctx.price ? `<div class="lc-prop">
+            ${ctx.title ? `<div class="lc-prop-title">${esc(ctx.title)}</div>` : ''}
+            <div class="lc-prop-line">${ctx.price ? `<b>${esc(ctx.price)}</b>` : ''}${ctx.price && specs ? ' · ' : ''}${esc(specs)}</div>
+          </div>` : ''}
+        ${lead.property_details ? `<div class="lead-meta">🏠 ${esc(lead.property_details)}</div>` : ''}
+        ${lead.display_message ? `<div class="lc-msg">״${esc(lead.display_message)}״</div>` : ''}
+        ${typeof referralNoteHtml === 'function' ? referralNoteHtml(lead) : ''}
+        <div class="lc-work"></div>
+      </section>`;
+}
+
 function buildLeadCard(lead, agentId, isArchived){
   const kind = leadKind(lead);
   const unlocked = lead.status === 'unlocked';
   const el = document.createElement('div');
   el.className = 'card lead-card lc ' + kind.cls + (isArchived ? ' is-archived' : '') + (unlocked ? ' lc-open' : ' lc-locked');
-  const dealLabel = lead.deal_type === 'rent' ? 'השכרה' : (lead.deal_type === 'sale' ? 'מכירה' : '');
-  const ctx = leadPropertyContext(lead);
   const fresh = leadIsFresh(lead);
   const when = fresh ? 'התקבל ' + opsAgo(leadAgeMinutes(lead)) : 'התקבל ב-' + hebDate(lead.created_at);
-  const specs = [ctx.rooms, ctx.size, ctx.hood].filter(Boolean).join(' · ');
   el.innerHTML = `
     <div class="lc-grid">
       <section class="lc-who">
@@ -22020,21 +22130,7 @@ function buildLeadCard(lead, agentId, isArchived){
         <div class="lc-when${fresh ? ' is-fresh' : ''}">🕒 ${esc(when)}</div>
         ${unlocked ? '' : '<div class="lc-lock-note">השם והטלפון ייחשפו בפתיחת הליד</div>'}
       </section>
-      <section class="lc-need">
-        ${tagsHtml([
-          dealLabel && { text:dealLabel, cls:'tag-key' },
-          lead.city && { text:'📍 ' + lead.city + (ctx.hood ? ' · ' + ctx.hood : '') },
-          lead.property_type && { text:'🏠 ' + lead.property_type },
-        ])}
-        ${ctx.title || ctx.price ? `<div class="lc-prop">
-            ${ctx.title ? `<div class="lc-prop-title">${esc(ctx.title)}</div>` : ''}
-            <div class="lc-prop-line">${ctx.price ? `<b>${esc(ctx.price)}</b>` : ''}${ctx.price && specs ? ' · ' : ''}${esc(specs)}</div>
-          </div>` : ''}
-        ${lead.property_details ? `<div class="lead-meta">🏠 ${esc(lead.property_details)}</div>` : ''}
-        ${lead.display_message ? `<div class="lc-msg">״${esc(lead.display_message)}״</div>` : ''}
-        ${typeof referralNoteHtml === 'function' ? referralNoteHtml(lead) : ''}
-        <div class="lc-work"></div>
-      </section>
+      ${leadNeedHtml(lead, false)}
       <section class="lc-act">
         <div class="lc-primary"></div>
         <div class="lc-hint"></div>
@@ -22066,7 +22162,7 @@ function buildLeadCard(lead, agentId, isArchived){
     const wa = waLink(lead.display_phone);
     if (wa){
       addCardAction(primary, { label:'💬 וואטסאפ', cls:'btn-share', blank:true,
-        href: wa + '?text=' + encodeURIComponent(leadWhatsAppText(lead, ctx)),
+        href: wa + '?text=' + encodeURIComponent(leadWhatsAppText(lead, leadPropertyContext(lead))),
         title:'נפתח עם הודעת פתיחה מוכנה - אפשר לערוך לפני השליחה',
         onClick: () => markLeadResponded(lead) });
     }
@@ -22083,7 +22179,21 @@ function buildLeadCard(lead, agentId, isArchived){
       hint.textContent = 'אין מספר במודעה. המודעה נפתחת מהכרטיס הזה. המערכת לא פונה לבעלים.';
     }
     if (leadWorkReady) buildLeadWork(el.querySelector('.lc-work'), lead, isArchived);
+  }
+  leadSecondaryActions(secondary, lead, agentId, isArchived);
+  return el;
+}
 
+/* הפעולות המשניות של ליד: המודעה בלוח, חוות דעת, המנטור, מסירה, דיווח וארכיון.
+   בכרטיס המלא הן בשורה התחתונה, ובכרטיס העדיפות בתפריט "⋯" (assets/crm-leads.js) -
+   אותה רשימה בשני המקומות, כדי שפעולה חדשה לא תיעלם מאחד מהם. */
+function leadSecondaryActions(secondary, lead, agentId, isArchived){
+  const unlocked = lead.status === 'unlocked';
+  if (unlocked){
+    const tel = String(lead.display_phone || '').replace(/[^\d+]/g, '');
+    const wa = waLink(lead.display_phone);
+    const boardUrl = leadCardListingHref(lead);
+    const boardLabel = boardListingLabel(lead);
     // הליד פתוח - כלומר הטלפון האמיתי כבר חשוף ב-display_phone, וזו הנקודה
     // היחידה במערכת שממנה אפשר לבקש חוות דעת (הביקורת מאומתת מול הליד).
     // וואטסאפ ראשון כי זו הדרך שבה זה באמת נשלח; העתקת קישור נשארת לגיבוי.
@@ -22141,12 +22251,13 @@ function buildLeadCard(lead, agentId, isArchived){
     title:'הליד יורד מהרשימה ונשמר בארכיון - אפשר להחזיר אותו בכל רגע',
     onClick: btn => archiveLead(lead, btn, agentId),
   });
-  return el;
 }
 
 /* השלב וההערה. השלב נשמר מיד בבחירה, וההערה בכפתור שמופיע רק כשיש מה
-   לשמור - כרטיס שמחכה ל"שמירה" שאיש לא לחץ עליה הוא הערה שאבדה בשקט. */
-function buildLeadWork(wrap, lead, isArchived){
+   לשמור - כרטיס שמחכה ל"שמירה" שאיש לא לחץ עליה הוא הערה שאבדה בשקט.
+   ‏onStage: נקרא אחרי שינוי שלב שנשמר - ב"פרטים" של כרטיס העדיפות התגית, הנקודה
+   והלשונית תלויות בשלב, ולכן הרשימה מצוירת מחדש (crm-leads.js). */
+function buildLeadWork(wrap, lead, isArchived, onStage){
   const cur = leadWork.get(lead.id) || {};
   const uid = 'lcw-' + lead.id;
   // ליד בארכיון נשאר בשלב סופי (lead_work_guard_archived במסד). כדי להחזיר
@@ -22181,6 +22292,7 @@ function buildLeadWork(wrap, lead, isArchived){
     const pill = wrap.closest('.prop-tab')?.querySelector('.tab-pill');
     if (pill) pill.textContent = leadPillLabel(lead);
     showToast('השלב עודכן: ' + LEAD_STAGE_LABEL[stage.value]);
+    if (onStage) onStage();
   });
   note.addEventListener('input', ()=>{
     save.hidden = note.value.trim() === String(leadWork.get(lead.id)?.note || '').trim();
@@ -22214,6 +22326,12 @@ function reviewLink(leadId){
   return window.location.origin + '/review-request?lead=' + leadId;
 }
 
+/* נוסח ההודעה לבקשת חוות דעת: אחד לליד, ללקוח/ה ולבעלים. רק הקישור והברכה, בלי נוסח של חוות דעת. */
+function reviewRequestText(name, link){
+  return (name ? `היי ${name},` : 'היי,') + '\n' +
+    'שמחתי לעזור! אשמח מאוד אם תוכל/י להשאיר חוות דעת קצרה - זה לוקח פחות מדקה ועוזר לי מאוד:\n' + link;
+}
+
 /* פתיחת וואטסאפ עם הודעה מוכנה. הקישור נפתח בחלון חדש ולא נשלח מהשרת -
    ההודעה יוצאת מהמספר של הסוכן/ת עצמו/ה, וזו הסיבה שהיא גם נקראת אישית
    ולא כהודעת מערכת. */
@@ -22221,11 +22339,7 @@ function sendReviewLinkWhatsApp(lead){
   const wa = waLink(lead.display_phone);
   if (!wa){ showToast('אין מספר טלפון תקין לליד הזה'); return; }
   const name = (lead.display_name || '').trim();
-  const text =
-    (name ? `היי ${name},` : 'היי,') + '\n' +
-    'שמחתי לעזור! אשמח מאוד אם תוכל/י להשאיר חוות דעת קצרה - זה לוקח פחות מדקה ועוזר לי מאוד:\n' +
-    reviewLink(lead.id);
-  window.open(wa + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
+  window.open(wa + '?text=' + encodeURIComponent(reviewRequestText(name, reviewLink(lead.id))), '_blank', 'noopener');
 }
 
 function copyReviewLink(leadId, btn){
@@ -22233,13 +22347,51 @@ function copyReviewLink(leadId, btn){
   const original = btn.textContent;
   const finish = (msg)=>{ btn.textContent = msg; setTimeout(()=> btn.textContent = original, 2000); };
   if (navigator.clipboard && window.isSecureContext){
-    navigator.clipboard.writeText(link).then(()=> finish('✓ הקישור הועתק')).catch(()=>{
+    navigator.clipboard.writeText(link).then(()=>{ finish('✓ הקישור הועתק'); showToast('הקישור הועתק'); }).catch(()=>{
       showToast('לא ניתן להעתיק אוטומטית - הקישור: ' + link);
     });
   } else {
     // navigator.clipboard דורש HTTPS/localhost - כשפותחים file:// ישירות זה לא זמין,
     // אז מציגים את הקישור ב-toast כדי שאפשר יהיה להעתיק ידנית ולשלוח ללקוח
     showToast('העתיקו ידנית: ' + link, 8000);
+  }
+}
+
+/* בקשת חוות דעת מלקוח/ה מהקובץ או מבעל/ת נכס (kind: 'client' | 'owner').
+   אין להם ליד, ולכן האימות הוא הזמנה שהמסד יוצר (review_invite_create) רק
+   ללקוח/ה או לנכס של הסוכן/ת המחובר/ת. ההודעה יוצאת מהמספר של הסוכן/ת
+   (וואטסאפ בחלון חדש), והלקוח/ה כותב/ת בעצמו/ה בטופס: אין נוסח של חוות
+   דעת. בלי מספר תקין - מועתק הקישור. docs/agent-reviews.md */
+let reviewInviteBusy = false;
+async function requestReviewInvite(kind, subjectId, name, phone){
+  if (reviewInviteBusy) return;
+  reviewInviteBusy = true;
+  const wa = waLink(phone);
+  // החלון נפתח עכשיו, בתוך הלחיצה: ב-Safari ובאייפון חלון שנפתח אחרי קריאת רשת נחסם
+  const win = wa ? window.open('', '_blank') : null;
+  if (win) win.opener = null;
+  const done = msg => { if (win) win.close(); if (msg) showToast(msg); };
+  try{
+    const { data, error } = await sb.rpc('review_invite_create', { p_kind: kind, p_subject: subjectId });
+    if (error) return done('שגיאה: ' + heErr(error));
+    if (data?.status === 'already_reviewed') return done('כבר נכתבה חוות דעת דרך הקישור הזה. אין צורך לבקש שוב.');
+    if (data?.status !== 'ok' || !data.invite_id){
+      return done('לא נמצא ' + (kind === 'owner' ? 'נכס' : 'לקוח/ה') + ' שלכם עם המזהה הזה.');
+    }
+    const link = window.location.origin + '/review-request?invite=' + data.invite_id;
+    if (win){
+      win.location.href = wa + '?text=' + encodeURIComponent(reviewRequestText(name, link));
+      return;
+    }
+    // אין מספר תקין, או שהדפדפן חסם את החלון: הקישור מועתק, ואם ההעתקה נכשלה הוא מוצג
+    const why = wa ? 'הדפדפן חסם את פתיחת הוואטסאפ' : 'אין מספר תקין';
+    let copied = false;
+    if (navigator.clipboard && window.isSecureContext){
+      copied = await navigator.clipboard.writeText(link).then(() => true, () => false);
+    }
+    showToast(copied ? why + ', ולכן הקישור הועתק: אפשר להדביק ולשלוח.' : why + '. הקישור: ' + link, copied ? undefined : 8000);
+  } finally {
+    reviewInviteBusy = false;
   }
 }
 
@@ -22395,6 +22547,7 @@ const CARD_ICONS = {
   arrowUp:  '<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>',
   megaphone:'<path d="m3 11 18-5v12L3 14v-3Z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
   qr:       '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3Z"/><path d="M18 18h3v3h-3Z"/>',
+  star:     '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/>',
   chart:    '<path d="M3 3v18h18"/><path d="M7.5 16v-5"/><path d="M12 16V8"/><path d="M16.5 16v-3"/>',
   map:      '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Z"/><path d="M9 3v15"/><path d="M15 6v15"/>',
   sparkles: '<path d="m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9Z"/><path d="m18.5 15 .8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8Z"/>',
@@ -24769,6 +24922,11 @@ function buildClientCard(c){
     { label:'📅 פגישה / תזכורת',
       onClick:()=> openAgendaForm({ clientId: c.id, kind:'meeting', title:'פגישה עם ' + c.full_name }) },
   ];
+  // חוות דעת מהלקוח/ה (או מהבעלים): רק בקובץ של הסוכן/ת עצמו/ה, כמו ההזמנה במסד
+  if (c.agent_id === currentAgent.id){
+    moreItems.push({ label:'⭐ בקשת חוות דעת',
+      onClick:()=> requestReviewInvite('client', c.id, (c.full_name || '').trim(), c.phone) });
+  }
   // השיחות וההקלטות - רק למי שיש לו/ה יומן שיחות; אצל כל השאר היה נפתח "אין שיחות"
   const withCalls = callsBlockVisible();
   if (withCalls){
@@ -26796,9 +26954,10 @@ async function archiveCallsOfAddedClient(c){
   renderCalls();
 }
 
-/* שורת שיחה - אחת לבלוק "שיחות אחרונות" ולכרטיס הלקוח/ה. ‏inCard: בכרטיס
-   כבר ברור מי הלקוח/ה, ולכן בלי "הוספה לקובץ". */
-function callRowHtml(c, inCard){
+/* שורת שיחה - אחת לבלוק "שיחות אחרונות", לכרטיס הלקוח/ה ול"פרטים" של ליד
+   (leadCallBlock ב-crm-leads.js). ‏inCard: בכרטיס כבר ברור מי הלקוח/ה, ולכן
+   בלי "הוספה לקובץ". ‏inLead: בלי ארכוב ומחיקה - הם שייכים ליומן השיחות. */
+function callRowHtml(c, inCard, inLead){
   const client = c.client_id ? clientRows.find(r => r.id === c.client_id) : null;
   const phone = callLocalPhone(c.from_number);
   const name = client ? client.full_name : ((c.extracted && c.extracted.caller_name) || '');
@@ -26830,10 +26989,10 @@ function callRowHtml(c, inCard){
       ${badge === 'missed' ? (c.handled_at
         ? '<button type="button" class="btn btn-ghost" data-call-act="unhandle" title="ביטול הסימון">✓ חזרתי</button>'
         : '<button type="button" class="btn btn-gold" data-call-act="handled" title="סימון שחזרת ללקוח/ה - מנהל/ת המשרד לא יקבל/תקבל התראה">✔ חזרתי</button>') : ''}
-      <button type="button" class="btn btn-ghost" data-call-act="archive" title="${c.archived_at ? 'החזרה מהארכיון' : 'הסתרה מהרשימה, בלי למחוק'}">${c.archived_at ? '↩ מהארכיון' : '🗄 ארכוב'}</button>
-      ${callCanDelete() ? '<button type="button" class="call-del" data-call-act="delete">מחיקת השיחה וההקלטה</button>' : ''}
+      ${inLead ? '' : `<button type="button" class="btn btn-ghost" data-call-act="archive" title="${c.archived_at ? 'החזרה מהארכיון' : 'הסתרה מהרשימה, בלי למחוק'}">${c.archived_at ? '↩ מהארכיון' : '🗄 ארכוב'}</button>`}
+      ${!inLead && callCanDelete() ? '<button type="button" class="call-del" data-call-act="delete">מחיקת השיחה וההקלטה</button>' : ''}
     </div>
-    ${callCanDelete() ? '' : '<p class="call-del-note">מחיקה אפשרית רק למנהל/ת המשרד</p>'}
+    ${inLead || callCanDelete() ? '' : '<p class="call-del-note">מחיקה אפשרית רק למנהל/ת המשרד</p>'}
   </div>`;
 }
 
@@ -26860,7 +27019,7 @@ document.addEventListener('click', async e => {
     const { data, error } = await sb.rpc('agent_call_set_handled', { p_call_id: c.id, p_handled: on });
     if (error || !data){ btn.disabled = false; showToast('הסימון נכשל' + (error ? ': ' + heErr(error) : '')); return; }
     c.handled_at = on ? new Date().toISOString() : null;
-    row.outerHTML = callRowHtml(c, !!row.closest('.client-calls'));
+    row.outerHTML = callRowHtml(c, !!row.closest('.client-calls, .lp-call'), !!row.closest('.lp-call'));
     showToast(on ? 'סומן שחזרת ללקוח/ה' : 'הסימון בוטל');
     return;
   }
@@ -28413,6 +28572,7 @@ async function agendaUpdate(id, patch, okMsg){
   const { error } = await sb.from('agent_agenda_items').update(patch).eq('id', id);
   if (error){ showToast(agendaErrorText(error)); return; }
   showToast(okMsg);
+  refreshLeadsForAgenda([agendaItemById(id)]);
   await loadAgenda();
 }
 
@@ -28436,10 +28596,12 @@ function syncAgendaClientOptions(){
 
 function agendaPad(n){ return String(n).padStart(2, '0'); }
 
-/* פתיחת הטופס - ריק, מכרטיס לקוח/ה (‏clientId), או לעריכה (‏item). */
+/* פתיחת הטופס - ריק, מכרטיס לקוח/ה (‏clientId), מליד (‏leadId: הפריט מקושר לליד,
+   והמועד שלו נעשה "מתי לחזור" בתור הלידים - agenda_lead_next_action), או לעריכה (‏item). */
 function openAgendaForm(opts){
   const o = opts || {};
   const it = o.item || null;
+  document.getElementById('agLeadId').value = it ? '' : (o.leadId || '');
   document.getElementById('agAdd').open = true;
   gotoSection('accAgenda', 'agTitle', { scrollTo:'#agAdd' });
   syncAgendaClientOptions();
@@ -28465,10 +28627,17 @@ function openAgendaForm(opts){
   document.getElementById('agFeedback').textContent = '';
 }
 
+// סגירת הטופס בלי שמירה: הקישור לליד לא נשאר לפריט הבא שייפתח ריק
+document.getElementById('agAdd')?.addEventListener('toggle', e => {
+  if (!e.currentTarget.open) document.getElementById('agLeadId').value = '';
+});
+
 function resetAgendaForm(){
   document.getElementById('agForm').reset();
   document.getElementById('agAdd').open = false;
   document.getElementById('agEditId').value = '';
+  // ‏reset אינו מנקה input מוסתר שערכו נקבע מקוד
+  document.getElementById('agLeadId').value = '';
   document.getElementById('agSaveBtn').textContent = 'הוספה ליומן';
   document.getElementById('agCancelEdit').hidden = true;
 }
@@ -28515,6 +28684,8 @@ document.getElementById('agForm').addEventListener('submit', async (e)=>{
   }
 
   const editId = document.getElementById('agEditId').value;
+  const leadId = editId ? '' : document.getElementById('agLeadId').value;
+  if (leadId) payload.lead_id = leadId;
   const btn = document.getElementById('agSaveBtn');
   btn.disabled = true;
   const { error } = editId
@@ -28530,6 +28701,8 @@ document.getElementById('agForm').addEventListener('submit', async (e)=>{
     : (editId ? 'נשמר' : 'נוסף לרשימת המשימות הפתוחות'));
   resetAgendaForm();
   if (!editId && dueAt) offerGcalAfterMeeting(payload.kind);
+  // פריט מליד (חדש או נערך): המועד שלו הוא עכשיו "מתי לחזור" בכרטיס הליד
+  refreshLeadsForAgenda([leadId ? { lead_id: leadId } : agendaItemById(editId)]);
   // הפריט שנוסף צריך להיראות: לשונית שמכילה אותו
   const d = dueAt ? new Date(dueAt) : null;
   agendaTab = !d ? 'open' : d < agendaDayStart(1) ? 'today' : d < agendaDayStart(8) ? 'week' : 'open';
