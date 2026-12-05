@@ -6,7 +6,7 @@
 // docs/csm-adoption.md.
 // ============================================================================
 import type { Row } from "./payload.ts";
-import { GAP_MARK } from "./prompts.ts";
+import { GAP_MARK, MENTOR_RULE } from "./prompts.ts";
 import { CSM_PLAYBOOK } from "./playbook.ts";
 
 export const num = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
@@ -123,6 +123,7 @@ ${CSM_PLAYBOOK}
 - לא מבטיחים הכנסה או תוצאה לסוכן/ת או למשרד.
 - את/ה לא מבצע/ת פעולות במערכת ולא מבטיח/ה לבצע.
 - שאלה שאינה על ההטמעה, הסוכנים, המשרדים או המערכת - מסרבים בנימוס במשפט אחד.
+${MENTOR_RULE}
 - ניסוח מגדרי עם לוכסן כשמדברים על סוכן/ת או מנהל/ת. פונים למנהלת ההטמעה בלשון נקבה.
 
 כתיבה:

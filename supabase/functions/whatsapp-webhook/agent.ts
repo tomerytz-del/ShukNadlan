@@ -1,3 +1,4 @@
+import { EXTERNAL_FLAGGED_TEXT, neutralizeBrackets, scanInjection, stripInvisible } from "../_shared/injection-scan.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import { askCoach } from "../_shared/coach/ask.ts";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
@@ -9563,6 +9564,7 @@ const MENTOR_ERRORS: Record<string, string> = {
   coach_ask_quota: "נגמרו השאלות למנטור להיום (המכסה משותפת לוואטסאפ ול-CRM). אפשר לשאול שוב מחר.",
   not_allowed: "המנטור הזה פתוח רק למנהל/ת הצוות או המשרד.",
   bad_question: "צריך לכתוב שאלה של כמה מילים לפחות.",
+  coach_refused: "המנטור לא יכול לענות על השאלה הזו. אפשר לנסח אותה אחרת, כשאלה מקצועית.",
 };
 
 async function toolAskMentor(ctx: ToolContext, input: Record<string, unknown>) {
@@ -9752,6 +9754,23 @@ async function toolUpdateLead(ctx: ToolContext, input: Record<string, unknown>) 
   return leadUpdateReply(data);
 }
 
+/**
+ * טקסט שכתב מי שאינו הסוכן/ת - הודעה של ליד מטופס באתר, שם שהוקלד בטופס,
+ * פוסט מפייסבוק שהפך לליד - בדרכו לתוצאת כלי. תוצאת כלי נקראת בתור עם כל
+ * הכלים, ולכן: בלי תווים בלתי נראים ובלי סוגריים מרובעים, ואם בדיקת ההזרקה
+ * (‏injection-scan.ts) מוצאת משהו - הטקסט עצמו אינו מגיע לתור, רק הודעה שהוסר.
+ * כך ליד אחד עם טקסט חשוד אינו חוסם את שאר העבודה של הסוכן/ת באותו תור.
+ */
+function externalText<T extends string | null | undefined>(ctx: ToolContext, value: T): T | string {
+  if (!value) return value;
+  const findings = scanInjection(value);
+  if (findings.length) {
+    console.warn("agent tool external text flagged", ctx.agent.id, JSON.stringify(findings));
+    return EXTERNAL_FLAGGED_TEXT;
+  }
+  return neutralizeBrackets(stripInvisible(value));
+}
+
 async function toolListLeads(ctx: ToolContext, input: Record<string, unknown>) {
   const limit = Math.min(Number(input.limit) || 10, 25);
   // חיפוש ליד לתיקון (update_lead): לא שולחים כפתורי "איזה ליד לפתוח?", הסוכן/ת לא ביקש/ה לפתוח
@@ -9799,17 +9818,20 @@ async function toolListLeads(ctx: ToolContext, input: Record<string, unknown>) {
       : { unlock_where: SITE_BASE_URL ? `${SITE_BASE_URL}/crm?goto=accLeads` : null }),
     leads: leads.map((l) => {
       const path = `/crm?goto=accLeads&lead=${String(l.id)}`;
+      // ליד שהסוכן/ת הקליד/ה בעצמו/ה אינו טקסט חיצוני
+      const own = l.source === "agent_entered";
+      const ext = (v: string | null) => own ? v : externalText(ctx, v);
       const row = {
         lead_id: l.id,
         lead_type: l.lead_type,
         status: l.status,
-        name: l.display_name,
+        name: ext(l.display_name),
         phone: l.display_phone,
-        message: l.display_message,
+        message: ext(l.display_message),
         city: l.city,
         property_type: l.property_type,
         // שורת פרטי הנכס כמו שהיא: update_lead עם details מחליף אותה כולה, ולכן המודל חייב לראות אותה
-        details: l.property_details,
+        details: ext(l.property_details),
         // רק source = agent_entered נערך (update_lead)
         source: l.source,
         created_at: l.created_at,
@@ -10298,7 +10320,7 @@ async function agendaShape(ctx: ToolContext, rows: Array<Record<string, unknown>
     const { data } = await ctx.supabase
       .from("leads").select("id, raw_name")
       .eq("agent_id", ctx.agent.id).eq("status", "unlocked").in("id", leadIds);
-    (data || []).forEach((l) => l.raw_name && names.set(l.id, l.raw_name));
+    (data || []).forEach((l) => l.raw_name && names.set(l.id, String(externalText(ctx, l.raw_name)).slice(0, 80)));
   }
   // מה הלקוח/ה קיבל/ה וענה/תה על הפגישה. שאילתה נפרדת ולא חלק מ-AGENDA_SELECT:
   // העמודות נולדו במיגרציה, ושגיאה כאן (לפני שהיא רצה) לא תפיל את היומן.
@@ -10492,7 +10514,7 @@ async function toolAgendaAdd(ctx: ToolContext, input: Record<string, unknown>) {
   const linkedName = row.client_id
     ? (await ctx.supabase.from("agent_clients").select("full_name")
       .eq("id", row.client_id).eq("agent_id", ctx.agent.id).maybeSingle()).data?.full_name
-    : row.lead_id ? leadRef?.row?.raw_name : null;
+    : row.lead_id ? externalText(ctx, leadRef?.row?.raw_name) : null;
   // רק פגישה, סיור וחתימה עם מועד: אלה היחידות שיוצא מהן אישור ללקוח/ה (clientFollowupPlan). משימה ותזכורת
   // שמקושרות לכרטיס לא שולחות כלום, ולכן אין סיבה לשאול.
   if ((row.client_id || row.lead_id) && due && ["meeting", "showing", "signing"].includes(kind)) {
@@ -10628,7 +10650,7 @@ async function clientFollowupPlan(
     }
     return {
       notify: true,
-      note: followupSentNote(String(leadRef.row?.raw_name || "").trim() || "הליד", kind, due),
+      note: followupSentNote(String(externalText(ctx, leadRef.row?.raw_name) || "").trim() || "הליד", kind, due),
       phoneToSave: plan.phoneToSave,
     };
   }
