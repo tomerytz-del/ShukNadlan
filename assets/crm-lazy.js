@@ -52,6 +52,7 @@
     properties: [['assets/crm-properties.js', ''], ['assets/crm-owner-report.js', '']],
     matches: [['assets/crm-matches.js', '']],
     suggestions: [['assets/crm-suggestions.js', '']],
+    whatsNew: [['assets/crm-whats-new.js', '']],
     coach: [['assets/crm-coach.js', '']],
     officeDash: [['assets/crm-office-dashboard.js', '']],
     myDash: [['assets/crm-my-dashboard.js', '']],
@@ -136,6 +137,7 @@
     promote: ['properties'],
     waShare: ['properties'],
     mentor: ['coach'],
+    whatsnew: ['whatsNew'],
     adminHome: ['command', 'coach'],
     accGrowth: ['growth'],
     /* ייבוא השכונות מ-GovMap יושב בפאנל הזה: בלי 'govmap' כאן כפתור

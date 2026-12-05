@@ -2400,6 +2400,92 @@ function detectCsmStaff(uid){
   });
 }
 
+/* ---------- "מה חדש" (assets/crm-whats-new.js, docs/whats-new.md) ----------
+   יומן העדכונים של המערכת. כאן רק מה שהעלייה צריכה: הקריאה (פעם אחת
+   למשתמש/ת, ב-idle ולא בשרשרת הטעינה - שום דבר בעלייה לא ממתין לה), המונה
+   של הכפתור, והפתיחה מעצמה. החלון עצמו בקובץ העצל.
+
+   מתי החלון נפתח לבד: כשיש עדכון שעוד לא נראה, או כשהמתג "הצג תמיד בכניסה
+   למערכת" דלוק (פעם אחת לכל כניסה - sessionStorage). לא על קישור ?goto=: מי
+   שלחץ/ה על התראה בא/ה לפריט, לא לחלון שמכסה אותו. */
+let wnFeed = null;
+let wnProbedFor = null;
+let wnFetchedAt = 0;
+/* גם חזרה מתשלום (topup, subscription) ושיתוף אנשי קשר (share): שם יש הודעה
+   או חלון שהחלון הזה היה מכסה. /crm?src=pwa הוא כניסה רגילה. */
+const WN_HAD_GOTO = /[?&](goto|topup|subscription|share)=/.test(location.search);
+
+/* עדכונים שפורסמו אחרי הפתיחה האחרונה (seen_at מהמסד; למי שלא פתח/ה מעולם -
+   מועד ההצטרפות) */
+function wnNewItems(){
+  if (!wnFeed) return [];
+  const seen = Date.parse(wnFeed.seen_at) || 0;
+  return (wnFeed.items || []).filter(u => Date.parse(u.published_at) > seen);
+}
+function wnNewCount(){ return wnNewItems().length; }
+
+/* המונה על הכפתור: החדשים, ולמנהל/ת הפלטפורמה גם הטיוטות שממתינות לאישור */
+function wnBadgeCount(){
+  return wnNewCount() + ((wnFeed && wnFeed.drafts) || []).length;
+}
+
+/* המונה בסרגל הצד והנקודה על האווטאר, אחרי כל שינוי במצב */
+function wnSyncBadge(){
+  const dot = document.getElementById('wnAvatarDot');
+  if (dot) dot.hidden = !wnBadgeCount();
+  renderSideNav();
+}
+
+async function wnFetch(){
+  const { data, error } = await sb.rpc('crm_updates_feed');
+  if (error) throw error;
+  wnFeed = data || null;
+  wnFetchedAt = Date.now();
+  return wnFeed;
+}
+
+function detectWhatsNew(uid){
+  if (wnProbedFor === uid) return;
+  wnProbedFor = uid;
+  wnFeed = null;
+  (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(async () => {
+    try {
+      await wnFetch();
+      if (wnProbedFor !== uid || !wnFeed) return;
+      wnSyncBadge();
+      wnAutoOpen(uid);
+    } catch { if (wnProbedFor === uid) wnProbedFor = null; }
+  });
+}
+
+function wnAutoOpen(uid){
+  if (WN_HAD_GOTO || !wnFeed || !(wnFeed.items || []).length) return;
+  const key = 'crmWnShown:' + uid;
+  let shown = false;
+  try { shown = sessionStorage.getItem(key) === '1'; } catch {}
+  if (!(wnNewCount() > 0 || (wnFeed.show_on_login && !shown))) return;
+  // חלון אחר כבר פתוח (ברוכים הבאים, שכבת ניווט): לא נערמים עליו. עדכון
+  // שלא נראה יחכה לכניסה הבאה, כי seen_at נכתב רק כשהחלון נפתח.
+  // (.pm-overlay ו-.imp-overlay יושבים ב-DOM גם כשהם סגורים, ולכן בודקים שהם מצוירים)
+  const overlays = document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"], .welcome-modal,'
+    + ' .pn-root.is-open, .pm-overlay, .imp-overlay, #menuPanel.is-open, #leadPrefsSheet');
+  if (navLayer || document.documentElement.classList.contains('pf-sheet-open')
+      || Array.from(overlays).some(el => !el.hidden && el.getClientRects().length)) return;
+  // מסך שער (קוד אתי, בחירת מסלול) מחליף את הדשבורד: לא נפתחים מעליו
+  const dash = document.getElementById('dashboard');
+  if (!dash || !dash.getClientRects().length) return;
+  try { sessionStorage.setItem(key, '1'); } catch {}
+  openWhatsNew(true);
+}
+
+/* auto: פתיחה מעצמה אינה סוגרת שכבה שהסוכן/ת פתח/ה (הבדיקה למעלה כבר
+   וידאה שאין כזו; סגירה כאן הייתה מעלימה טופס שנפתח בינתיים) */
+async function openWhatsNew(auto){
+  if (auto !== true){ closeNavLayers(); closeMenuPanel(); }
+  if (window.crmNeed) { try { await crmNeed('whatsNew'); } catch (err) {} }
+  if (typeof wnOpen === 'function') wnOpen();
+}
+
 /* ---------- Dashboard ---------- */
 async function loadDashboard(user, { alreadyResolved = false } = {}){
   // ה-user מגיע מה-session שכבר בידינו. קריאה ל-getUser() כאן הייתה סיבוב רשת
@@ -2766,6 +2852,7 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
   if (typeof coachLoad === 'function') armCoach();
   else crmNeedThen('coach', armCoach);
   detectCsmStaff(user.id);
+  detectWhatsNew(user.id);
   // ארבע הטעינות של אזור המנהל/ת יצאו למעלה, לצד הטעינה הראשית
   if (managerLoadsP) await managerLoadsP;
   else document.getElementById('ethicsAgencyBlock').hidden = true;
@@ -2948,7 +3035,7 @@ function gotoTargetReady(raw){
      הפעמון נפתח 27 שניות אחרי הכניסה (deeplink_timings, lead_digest). */
   if (raw === 'bell') return true;
   if (raw === 'mentor' || raw === 'license' || raw === 'cma' || raw === 'cmaAddress'
-      || raw === 'promote' || raw === 'waShare' || raw === 'sign') return true;
+      || raw === 'promote' || raw === 'waShare' || raw === 'sign' || raw === 'whatsnew') return true;
   if (!/^(acc|dashPanel)[A-Za-z0-9]{1,40}$/.test(raw || '')) return false;
   if (NAV_TAB_OF.get(raw) === 'admin') return false;
   return navAccVisible(accAliasTarget(raw));
@@ -2959,7 +3046,7 @@ function gotoOpensEarly(raw, tab){
   if (gotoIsAdmin(raw)) return true;
   if (!raw || !gotoTargetReady(raw)) return false;
   if (gotoLoadKeys(raw, tab).length) return true;
-  return raw === 'mentor' || raw === 'license' || raw === 'cmaAddress' || raw === 'accPlanning';
+  return raw === 'mentor' || raw === 'license' || raw === 'cmaAddress' || raw === 'accPlanning' || raw === 'whatsnew';
 }
 
 function revealGotoTarget(raw){
@@ -7478,6 +7565,7 @@ const AI_FEATURES = {
   image_classify:    { label: 'סיווג תמונות', sub: 'תמונות נכסים', unit: 'לתמונה' },
   image_visualize:   { label: 'הדמיות', sub: 'שיפוץ והלבשת בית', unit: 'להדמיה' },
   image_declutter:   { label: 'ניקוי ריהוט', sub: 'עורך התמונות, Elite', unit: 'לתמונה' },
+  image_tidy:        { label: 'סידור הבית', sub: 'עורך התמונות, Elite', unit: 'לתמונה' },
   showcase_branding: { label: 'בדיקת לוגו בתמונה', sub: 'המיניסייט ללקוח/ה', unit: 'לתמונה' },
   lead_analyzer:     { label: 'מנוע הלידים', sub: 'פוסטים מ-RSS', unit: 'לפוסט' },
   news_analyzer:     { label: 'מנוע המבזקים', sub: 'ידיעות', unit: 'לידיעה' },
@@ -13721,9 +13809,18 @@ function purgeReplacedPhotos(keptUrls){
    מציגים "Elite" על הכפתור. התוצאה היא תמונה נוספת ליד המקורית, אחרי שהסוכן/ת
    ראה/תה אותה מול התמונה שלפני, והכיתוב נצרב בתמונה עצמה (מוצנע, שמאל למטה) כדי שיישאר איתה
    בכל מקום שאליו היא מגיעה (דף הנכס, מיניסייט, שיתוף). */
-const PHOTO_AI_LABEL = 'הריהוט הוסר דיגיטלית';
+const PHOTO_AI_KINDS = [
+  { kind:'declutter', label:'🪄 נקה ריהוט', name:'ניקוי ריהוט', stamp:'הריהוט הוסר דיגיטלית',
+    waiting:'מנקים את הריהוט מהתמונה. זה לוקח עד חצי דקה...',
+    check:'קירות, ריצוף, חלונות ודלתות', full:'את החדר הריק',
+    done:'החדר הריק נוסף לגלריה, ליד התמונה המקורית. הוא יישמר עם שמירת הנכס.' },
+  { kind:'tidy', label:'🧹 סדר את הבית', name:'סידור הבית', stamp:'התמונה סודרה דיגיטלית',
+    waiting:'מסדרים את החדר בתמונה. זה לוקח עד חצי דקה...',
+    check:'הרהיטים, הקירות, הריצוף והחלונות', full:'את התמונה המסודרת',
+    done:'התמונה המסודרת נוספה לגלריה, ליד התמונה המקורית. היא תישמר עם שמירת הנכס.' },
+];
 
-function photoAiStamp(canvas){
+function photoAiStamp(canvas, text){
   const ctx = canvas.getContext('2d');
   // מוצנע: כתב קטן בפינה השמאלית התחתונה, לבן חצי שקוף עם צל דק במקום רקע
   const size = Math.max(11, Math.round(canvas.width * 0.016));
@@ -13736,7 +13833,7 @@ function photoAiStamp(canvas){
   ctx.shadowColor = 'rgba(0,0,0,.55)';
   ctx.shadowBlur = Math.max(2, Math.round(size * 0.25));
   ctx.fillStyle = 'rgba(255,255,255,.82)';
-  ctx.fillText(PHOTO_AI_LABEL, gap, canvas.height - gap);
+  ctx.fillText(text, gap, canvas.height - gap);
   ctx.restore();
 }
 
@@ -13746,44 +13843,55 @@ function photoAiError(message){
   return err;
 }
 
-function photoAiHook(slot){
+function photoAiHooks(slot){
   const elite = currentAgent?.tier === 'premium';
-  const blocked = ()=> !elite ? 'ניקוי ריהוט זמין במסלול Elite. אפשר לשדרג בעמוד המסלולים.'
-    : imageSlots.length >= MAX_IMAGES ? `הגלריה מלאה (${MAX_IMAGES} תמונות). הסירו תמונה כדי להוסיף את החדר הריק.`
-    : '';
-  return {
-    label: '🪄 נקה ריהוט',
-    badge: elite ? '' : 'Elite',
-    waiting: 'מנקים את הריהוט מהתמונה. זה לוקח עד חצי דקה...',
-    note: 'לפני ההוספה בדקו שהחדר נשאר זהה: קירות, ריצוף, חלונות ודלתות. התמונה תתווסף לגלריה ליד המקורית, עם הכיתוב "' + PHOTO_AI_LABEL + '".',
-    blocked,
-    run: async (blob)=>{
-      const image = String(await readAsDataUrl(blob)).split(',')[1] || '';
-      const { ok, data } = await edgeCall(`${SUPABASE_URL}/functions/v1/property-photo-ai`,
-        { kind:'declutter', agent_id: currentAgent.id, mime: blob.type || 'image/jpeg', image });
-      if (!ok || !data.image) throw photoAiError(data.detail || heErr({ code:data.error, message:data.error }));
-      const bin = atob(data.image);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return new Blob([bytes], { type: data.mime || 'image/png' });
-    },
-    accept: async (canvas)=>{
-      const at = imageSlots.indexOf(slot);
-      const why = blocked();
-      if (at === -1 || why) throw photoAiError(why || 'התמונה לא נוספה. נסו שוב.');
-      photoAiStamp(canvas);
-      const stamped = await canvasToImageBlob(canvas, 0.88, IMAGE_TYPE_EXTERNAL);
-      const added = {};
-      setSlotBlob(added, stamped);
-      imageSlots.splice(at + 1, 0, added);
-      // הבחירה המרובה שמורה לפי מיקום: מה שאחרי התמונה החדשה זז באחד
-      const picked = [...imagePicked].map(i => i > at ? i + 1 : i);
-      imagePicked.clear();
-      picked.forEach(i => imagePicked.add(i));
-      renderImagePreview();
-      return 'החדר הריק נוסף לגלריה, ליד התמונה המקורית. הוא יישמר עם שמירת הנכס.';
-    },
-  };
+  const url = `${SUPABASE_URL}/functions/v1/property-photo-ai`;
+  return PHOTO_AI_KINDS.map(k => {
+    // תמונה שכבר נוצרה ב-AI נושאת כיתוב צרוב; פעולה שנייה עליה הייתה צורבת כיתוב
+    // שני על הראשון. מזוהה רק עד שמירת הנכס (אחריה הסלוט הוא כתובת בלבד).
+    const blocked = ()=> !elite ? `${k.name} זמין במסלול Elite. אפשר לשדרג בעמוד המסלולים.`
+      : slot.aiMade ? 'התמונה הזו כבר עובדה ב-AI. הריצו את הפעולה על התמונה המקורית.'
+      : imageSlots.length >= MAX_IMAGES ? `הגלריה מלאה (${MAX_IMAGES} תמונות). הסירו תמונה כדי להוסיף ${k.full}.`
+      : '';
+    return {
+      label: k.label,
+      badge: elite ? '' : 'Elite',
+      waiting: k.waiting,
+      note: `לפני ההוספה בדקו שהחדר נשאר זהה: ${k.check}. התמונה תתווסף לגלריה ליד המקורית, עם הכיתוב "${k.stamp}".`,
+      blocked,
+      run: async (blob)=>{
+        const image = String(await readAsDataUrl(blob)).split(',')[1] || '';
+        const { ok, data } = await edgeCall(url,
+          { kind:k.kind, agent_id: currentAgent.id, mime: blob.type || 'image/jpeg', image });
+        // פונקציה מגרסה קודמת (האתר עולה לפני השרת) עונה missing_fields על פעולה שאינה מכירה
+        if (data.error === 'missing_fields') throw photoAiError('הפעולה הזו תהיה זמינה בעוד כמה דקות. נסו שוב.');
+        if (!ok || !data.image) throw photoAiError(data.detail || heErr({ code:data.error, message:data.error }));
+        const bin = atob(data.image);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        // המזהה נוסע עם התוצאה עצמה: תשובה מאוחרת של בקשה שננטשה לא מחליפה אותו
+        return { blob: new Blob([bytes], { type: data.mime || 'image/png' }), token: data.id || null };
+      },
+      accept: async (canvas, editId)=>{
+        const at = imageSlots.indexOf(slot);
+        const why = blocked();
+        if (at === -1 || why) throw photoAiError(why || 'התמונה לא נוספה. נסו שוב.');
+        photoAiStamp(canvas, k.stamp);
+        const stamped = await canvasToImageBlob(canvas, 0.88, IMAGE_TYPE_EXTERNAL);
+        const added = { aiMade:true };
+        setSlotBlob(added, stamped);
+        imageSlots.splice(at + 1, 0, added);
+        // הבחירה המרובה שמורה לפי מיקום: מה שאחרי התמונה החדשה זז באחד
+        const picked = [...imagePicked].map(i => i > at ? i + 1 : i);
+        imagePicked.clear();
+        picked.forEach(i => imagePicked.add(i));
+        renderImagePreview();
+        // מדידה בלבד, ולא מעכבת: כמה מהתוצאות היו טובות מספיק כדי להיכנס לגלריה
+        if (editId) edgeCall(url, { action:'accepted', id: editId, agent_id: currentAgent.id }).catch(()=>{});
+        return k.done;
+      },
+    };
+  });
 }
 
 async function openPhotoEdit(index){
@@ -13801,7 +13909,7 @@ async function openPhotoEdit(index){
     if (typeof PhotoEditor === 'undefined') return;
     // קובץ מקור באחסון = התמונה כבר שופרה או נערכה
     const enhanced = photoEnhOn(slot) || !!slot.autoDone || !!fetchedOrig;
-    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL, ai: photoAiHook(slot) });
+    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL, ai: photoAiHooks(slot) });
     // לפי הסלוט ולא לפי המיקום: ניקוי ריהוט מוסיף תמונה ליד, והסדר יכול לזוז
     index = imageSlots.indexOf(slot);
     if (!out || index === -1) return;
@@ -13872,8 +13980,40 @@ function galleryDirty(){
   return saved.join('\n') !== now.join('\n');
 }
 
+/* התפריט יושב על body ב-position:fixed, ולכן הוא לא נסגר מעצמו: בלי זה הוא
+   נשאר על המסך גם אחרי שהטופס נסגר. נסגר בהקשה מחוץ לו, ב-Escape, בגלילה
+   ובשינוי גודל (המיקום שלו נמדד פעם אחת). "חזרה" בטלפון סוגר את הטופס כולו,
+   והתפריט רק מתנקה איתו.
+   המאזינים קבועים ובודקים את imageMenu: בלי הוספה והסרה בכל פתיחה, ובלי
+   להישען על signal של addEventListener שדפדפנים ישנים מתעלמים ממנו. */
+let imageMenu = null;   // { el, btn, at }
+let imageMenuSkipOpen = false;
+function closeImageMenu(){
+  if (!imageMenu) return;
+  imageMenu.el.remove();
+  imageMenu = null;
+}
+// הקשה על ⋮ מורידה את המקלדת בטלפון, והמסך משנה גודל וגולל מיד אחרי הפתיחה
+function closeImageMenuOnMove(){
+  if (imageMenu && Date.now() - imageMenu.at > 400) closeImageMenu();
+}
+document.addEventListener('pointerdown', (ev) => {
+  if (!imageMenu || imageMenu.el.contains(ev.target)) return;
+  // הקשה חוזרת על אותו ⋮ סוגרת, וה-click שבא אחריה לא פותח מחדש
+  if (imageMenu.btn.contains(ev.target)) {
+    imageMenuSkipOpen = true;
+    setTimeout(() => { imageMenuSkipOpen = false; }, 400);
+  }
+  closeImageMenu();
+}, true);
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeImageMenu(); }, true);
+window.addEventListener('scroll', closeImageMenuOnMove, true);
+window.addEventListener('resize', closeImageMenuOnMove);
+window.addEventListener('popstate', closeImageMenu);
+
 function openImageMenu(btn, index){
-  document.querySelectorAll('.img-menu').forEach(el => el.remove());
+  closeImageMenu();
+  if (imageMenuSkipOpen) { imageMenuSkipOpen = false; return; }
   const menu = document.createElement('div');
   menu.className = 'img-menu';
   const slot = imageSlots[index];
@@ -13890,9 +14030,10 @@ function openImageMenu(btn, index){
   menu.style.top = (box.bottom + 4) + 'px';
   menu.style.left = Math.max(8, box.left - 120) + 'px';
   document.body.appendChild(menu);
+  imageMenu = { el: menu, btn, at: Date.now() };
   menu.addEventListener('click', (ev) => {
     const act = ev.target.dataset && ev.target.dataset.act;
-    menu.remove();
+    closeImageMenu();
     if (act === 'main') makeImageMain(index);
     else if (act === 'edit') openPhotoEdit(index);
     else if (act === 'enh') togglePhotoEnhance(index);
@@ -14046,6 +14187,7 @@ function storagePathFromPublicUrl(url){
 }
 
 function resetImageState(){
+  closeImageMenu();
   imageSlots.forEach(s => { if (s.previewUrl) URL.revokeObjectURL(s.previewUrl); });
   imageSlots = [];
   photoPurge = [];
@@ -29626,6 +29768,7 @@ const DASH_ICONS = {
   close:'<path d="M6 6l12 12"/><path d="M18 6 6 18"/>',
   railClose:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/><path d="m8 10 2 2-2 2"/>',
   railOpen:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/><path d="m10 10-2 2 2 2"/>',
+  sparkles:'<path d="m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9Z"/><path d="m18.5 15 .8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8Z"/>',
   megaphone:'<path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1Z"/><path d="M16 9a4 4 0 0 1 0 6"/>',
   upload:'<path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>',
 };
@@ -30195,7 +30338,7 @@ function sideNavKey(rail){
   const a = currentAgent || {};
   return JSON.stringify([dashView, rail, navTab, items, open, [...navHotNow].join(','),
     typeof coachLayerKinds === 'function' ? coachLayerKinds().length : 0,
-    a.credit_balance, a.tier, a.tier === 'free' ? quotaUsedThisCycle() : 0, csmStaff]);
+    a.credit_balance, a.tier, a.tier === 'free' ? quotaUsedThisCycle() : 0, csmStaff, wnBadgeCount()]);
 }
 
 function renderSideNav(){
@@ -30360,6 +30503,13 @@ function sideNavFoot(rail){
       +   '<button type="button" class="sn-topup" data-sn="topup">טעינה</button>'
       + '</div></div>';
   }
+  /* "מה חדש" (docs/whats-new.md) - שורה משלה: שלוש תוויות כבר ממלאות את
+     השורה שמתחת. המונה: עדכונים שלא נראו (ולמנהל/ת הפלטפורמה גם טיוטות). */
+  const wnN = wnBadgeCount();
+  html += '<button type="button" class="sn-link sn-wn" data-sn="whatsnew"'
+    + (rail ? ' title="מה חדש" aria-label="מה חדש' + (wnN ? ', ' + wnN + ' חדשים' : '') + '"' : '') + '>'
+    + dashIcon('sparkles', 'sn-ico') + '<span class="sn-label">מה חדש</span>'
+    + (wnN ? '<span class="sn-count sn-wn-n">' + (wnN > 99 ? '99+' : wnN) + '</span>' : '') + '</button>';
   html += '<div class="sn-links">'
     + '<button type="button" class="sn-link" data-sn="help"' + (rail ? ' title="עזרה" aria-label="עזרה"' : '') + '>'
     +   dashIcon('help', 'sn-ico') + '<span class="sn-label">עזרה</span></button>'
@@ -30374,6 +30524,10 @@ function sideNavFoot(rail){
   foot.innerHTML = html;
   const topup = foot.querySelector('[data-sn="topup"]');
   if (topup) topup.addEventListener('click', ()=> gotoSection('accWallet', 'topupAmount'));
+  foot.querySelector('[data-sn="whatsnew"]').addEventListener('click', (e)=>{
+    e.stopPropagation();
+    openWhatsNew();
+  });
   foot.querySelector('[data-sn="help"]').addEventListener('click', (e)=>{
     e.stopPropagation();
     openSearch('help');
@@ -33692,6 +33846,7 @@ const CRM_ACTIONS = {
   promote:    () => openPromotePicker(),
   waShare:    () => openWaShare(),
   mentor:     () => openNavLayer('coach'),
+  whatsnew:   () => openWhatsNew(),
 };
 
 /* "דוח CMA לכתובת שאינה במערכת" (Elite, 20270819090000). אותו דוח בדיוק
@@ -34801,6 +34956,8 @@ function buildProfilePanel(){
         openNavLayer('search');
         setSearchScope('help');
       }));
+      const wnN = wnBadgeCount();
+      rows.push(profileMenuItem('sparkles', 'מה חדש', wnN ? String(wnN) : '', ()=> openWhatsNew()));
       rows.push(profileMenuItem('bug', 'הצעה לשיפור', '', async ()=>{
         closeProfilePanel();
         if (window.crmNeed) { try { await crmNeed('suggestions'); } catch (e) {} }

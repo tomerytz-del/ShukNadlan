@@ -267,8 +267,10 @@
   };
 
   /* opts: { blob, original, enhanced, type, quality, ai }.
-     ai (לא חובה): { label, badge, waiting, note, blocked(), run(blob), accept(canvas) }.
-     פעולת AI שמחזירה תמונה חדשה (ניקוי ריהוט). העורך שולח את התמונה כמו
+     ai (לא חובה): פעולה אחת או מערך של { label, badge, waiting, note,
+     blocked(), run(blob), accept(canvas, token) }. run מחזירה Blob, או
+     { blob, token } כשהקורא רוצה לקבל ב-accept מזהה של אותה תוצאה. כל אחת היא כפתור משלה:
+     פעולת AI שמחזירה תמונה חדשה (ניקוי ריהוט, סידור הבית). העורך שולח את התמונה כמו
      שהיא מוצגת, מראה את התוצאה מול התמונה שלפני, ורק אחרי אישור קורא
      ל-accept. התמונה שנערכת אינה משתנה: התוצאה היא תמונה נוספת, והקורא
      מחליט איפה היא נכנסת. blocked() מחזירה טקסט שמוצג במקום להריץ (מסלול,
@@ -312,7 +314,6 @@
               '<button type="button" data-act="rotate">↻ סיבוב</button>' +
               '<button type="button" data-act="auto">✨ שיפור אוטומטי</button>' +
               '<button type="button" data-act="undo" disabled>↶ ביטול פעולה</button>' +
-              '<button type="button" class="pe-ai-btn" data-act="ai" style="display:none"></button>' +
             '</div>' +
             '<div class="pe-ai" style="display:none">' +
               '<p></p>' +
@@ -350,19 +351,23 @@
         function btn(act) { return ov.querySelector('[data-act="' + act + '"]'); }
 
         // מצב בדיקת תוצאת AI: התוצאה על הבמה, והכלים הרגילים מוסתרים
-        var ai = opts.ai || null;
+        var ais = [].concat(opts.ai || []);
         var aiPanel = ov.querySelector('.pe-ai');
-        var review = null;   // { canvas, before, showBefore }
-        if (ai) {
-          var aiBtn = btn('ai');
-          aiBtn.style.display = '';
+        var review = null;   // { ai, canvas, before, showBefore }
+        ais.forEach(function (ai, i) {
+          var aiBtn = document.createElement('button');
+          aiBtn.type = 'button';
+          aiBtn.className = 'pe-ai-btn';
+          aiBtn.setAttribute('data-act', 'ai');
+          aiBtn.setAttribute('data-ai', String(i));
           aiBtn.textContent = ai.label;
           if (ai.badge) {
             var badge = document.createElement('small');
             badge.textContent = ai.badge;
             aiBtn.appendChild(badge);
           }
-        }
+          ov.querySelector('.pe-tools').appendChild(aiBtn);
+        });
         function setReview(next) {
           // ספארי משחרר זיכרון של canvas באיחור
           if (review) review.canvas.width = review.canvas.height = review.before.width = review.before.height = 0;
@@ -371,7 +376,7 @@
           ['.pe-tools', '.pe-sliders', '.pe-foot'].forEach(function (sel) {
             ov.querySelector(sel).style.display = next ? 'none' : '';
           });
-          if (next) aiPanel.querySelector('p').textContent = ai.note || '';
+          if (next) aiPanel.querySelector('p').textContent = next.ai.note || '';
           draw();
         }
         function waitOn(text) {
@@ -579,6 +584,7 @@
           var act = el.getAttribute('data-act');
           if (act === 'cancel') return close(null);
           if (act === 'ai') {
+            var ai = ais[Number(el.getAttribute('data-ai'))];
             if (!ai) return;
             var why = ai.blocked();
             if (why) { hint.textContent = why; return; }
@@ -602,9 +608,9 @@
             });
             canvasToBlob(before, 'image/jpeg', 0.9).then(function (blob) {
               return Promise.race([ai.run(blob), late]);
-            }).then(function (outBlob) {
-              return blobToCanvas(outBlob).then(function (canvas) {
-                setReview({ canvas: canvas, before: before, showBefore: false });
+            }).then(function (out) {
+              return blobToCanvas(out.blob || out).then(function (canvas) {
+                setReview({ ai: ai, canvas: canvas, before: before, showBefore: false, token: out.token });
               });
             }).catch(function (err) {
               hint.textContent = (err && err.userMessage) || 'הפעולה נכשלה. נסו שוב.';
@@ -616,7 +622,7 @@
             if (!review) return;
             var kept = review;
             st.busy = true;
-            Promise.resolve().then(function () { return ai.accept(kept.canvas); }).then(function (msg) {
+            Promise.resolve().then(function () { return kept.ai.accept(kept.canvas, kept.token); }).then(function (msg) {
               setReview(null);
               hint.textContent = msg || 'התמונה נוספה לגלריה.';
             }).catch(function (err) {
