@@ -258,6 +258,8 @@
     document.head.appendChild(st);
   }
 
+  var AI_TIMEOUT_MS = 90000;
+
   var HINTS = {
     idle: '',
     crop: 'גררו על התמונה כדי לסמן את האזור שיישאר, ואז "החלת החיתוך".',
@@ -516,6 +518,7 @@
           if (frame) global.cancelAnimationFrame(frame);
           // ספארי משחרר זיכרון של canvas באיחור: מאפסים את מה שנשאר בערימה
           st.undo.forEach(function (u) { u.base.width = u.base.height = 0; });
+          if (review) review.canvas.width = review.canvas.height = review.before.width = review.before.height = 0;
           ov.remove();
           if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch (e) {} }
           resolve(result);
@@ -570,7 +573,8 @@
         ov.addEventListener('click', function (ev) {
           var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
           if (st.busy) return;
-          if (ev.target.closest && ev.target.closest('.pe-close')) return close(null);
+          // במסך ההשוואה ה-X חוזר לעורך, כמו "ביטול": סגירה הייתה זורקת גם את שאר העריכה
+          if (ev.target.closest && ev.target.closest('.pe-close')) return review ? setReview(null) : close(null);
           if (!el) return;
           var act = el.getAttribute('data-act');
           if (act === 'cancel') return close(null);
@@ -585,15 +589,26 @@
             var before = renderAdjusted(scaledCopy(st.base, 1600), st.adj);
             var done = waitOn(ai.waiting || 'מעבדים את התמונה...');
             hint.textContent = '';
+            // בלי תקרת זמן העורך נשאר נעול כל עוד הבקשה תלויה, והמוצא היחיד
+            // הוא רענון שמאבד את העריכה ואת טופס הנכס. תשובה שמגיעה אחרי
+            // התקרה נזרקת.
+            var timer = 0;
+            var late = new Promise(function (_, reject) {
+              timer = global.setTimeout(function () {
+                var e = new Error('timeout');
+                e.userMessage = 'הפעולה לקחה יותר מדי זמן. נסו שוב.';
+                reject(e);
+              }, AI_TIMEOUT_MS);
+            });
             canvasToBlob(before, 'image/jpeg', 0.9).then(function (blob) {
-              return ai.run(blob);
+              return Promise.race([ai.run(blob), late]);
             }).then(function (outBlob) {
               return blobToCanvas(outBlob).then(function (canvas) {
                 setReview({ canvas: canvas, before: before, showBefore: false });
               });
             }).catch(function (err) {
               hint.textContent = (err && err.userMessage) || 'הפעולה נכשלה. נסו שוב.';
-            }).then(function () { done(); st.busy = false; });
+            }).then(function () { global.clearTimeout(timer); done(); st.busy = false; });
             return;
           }
           if (act === 'aiDrop') return setReview(null);

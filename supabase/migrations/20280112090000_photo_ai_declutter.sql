@@ -13,7 +13,12 @@
 --   3. photo_ai_begin - הגייט. נקרא רק מפונקציית ה-Edge property-photo-ai
 --      (service_role), בודק Elite פעיל (אותה הגדרה של הסיור הווירטואלי) ואת
 --      התקרה, ורושם שורה ממתינה. מחזיר tier_required / rate_limited ולא חריגה.
---   4. photo_ai_finish - סוגר את השורה. בקשה שנכשלה אינה נספרת בתקרה.
+--   4. photo_ai_finish - סוגר את השורה. בקשה שנכשלה אינה נספרת בתקרה,
+--      אבל לכישלונות יש תקרה משלהם (פי 3): כל כישלון הוא עד שלוש קריאות
+--      למודל, ובלי זה לולאה של בקשות שנכשלות אינה מוגבלת בכלום.
+--
+-- הטבלה נקראת רק להיום, ולכן photo_ai_begin מוחקת את השורות של אותו/ה
+-- סוכן/ת שעברו שבוע.
 --
 -- שורה ממתינה שלא נסגרה (הפונקציה נפלה באמצע) נספרת 5 דקות בלבד, כדי שתקלה
 -- לא תאכל למישהו את המכסה של היום.
@@ -58,6 +63,7 @@ as $$
 declare
   v_cap   integer;
   v_used  integer;
+  v_failed integer;
   v_id    uuid;
   v_day   timestamptz := date_trunc('day', now() at time zone 'Asia/Jerusalem') at time zone 'Asia/Jerusalem';
 begin
@@ -78,13 +84,24 @@ begin
   v_cap := coalesce(
     (select value::integer from public.pricing_config where key = 'photo_ai_declutter_daily_cap'), 10);
 
-  select count(*) into v_used
+  delete from public.photo_ai_edits e
+   where e.agent_id = p_agent_id
+     and e.created_at < now() - interval '7 days';
+
+  select count(*) filter (where e.status = 'done'
+                             or (e.status = 'pending' and e.created_at > now() - interval '5 minutes')),
+         count(*) filter (where e.status = 'failed')
+    into v_used, v_failed
     from public.photo_ai_edits e
    where e.agent_id = p_agent_id
      and e.kind = p_kind
-     and e.created_at >= v_day
-     and (e.status = 'done'
-          or (e.status = 'pending' and e.created_at > now() - interval '5 minutes'));
+     and e.created_at >= v_day;
+
+  if v_failed >= v_cap * 3 then
+    return jsonb_build_object(
+      'error', 'rate_limited',
+      'detail', 'יותר מדי ניסיונות שנכשלו היום. אפשר להמשיך מחר, או לפנות אלינו.');
+  end if;
 
   if v_used >= v_cap then
     return jsonb_build_object(

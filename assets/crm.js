@@ -13776,6 +13776,10 @@ function photoAiHook(slot){
       const added = {};
       setSlotBlob(added, stamped);
       imageSlots.splice(at + 1, 0, added);
+      // הבחירה המרובה שמורה לפי מיקום: מה שאחרי התמונה החדשה זז באחד
+      const picked = [...imagePicked].map(i => i > at ? i + 1 : i);
+      imagePicked.clear();
+      picked.forEach(i => imagePicked.add(i));
       renderImagePreview();
       return 'החדר הריק נוסף לגלריה, ליד התמונה המקורית. הוא יישמר עם שמירת הנכס.';
     },
