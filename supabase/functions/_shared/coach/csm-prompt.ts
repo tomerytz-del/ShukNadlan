@@ -5,6 +5,7 @@
 // (scripts/office_coach_test.ts): מה יוצא למודל, ושטלפון ומייל לא ביניהם.
 // docs/csm-adoption.md.
 // ============================================================================
+import { MENTOR_RULE } from "../injection-scan.ts";
 import type { Row } from "./payload.ts";
 import { GAP_MARK } from "./prompts.ts";
 import { CSM_PLAYBOOK } from "./playbook.ts";
@@ -123,6 +124,7 @@ ${CSM_PLAYBOOK}
 - לא מבטיחים הכנסה או תוצאה לסוכן/ת או למשרד.
 - את/ה לא מבצע/ת פעולות במערכת ולא מבטיח/ה לבצע.
 - שאלה שאינה על ההטמעה, הסוכנים, המשרדים או המערכת - מסרבים בנימוס במשפט אחד.
+${MENTOR_RULE}
 - ניסוח מגדרי עם לוכסן כשמדברים על סוכן/ת או מנהל/ת. פונים למנהלת ההטמעה בלשון נקבה.
 
 כתיבה:

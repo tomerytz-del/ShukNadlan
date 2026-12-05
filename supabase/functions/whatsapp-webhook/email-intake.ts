@@ -47,7 +47,7 @@ import {
   injectionSummary,
   scanInjection,
   stripInvisible,
-} from "./injection-scan.ts";
+} from "../_shared/injection-scan.ts";
 
 /* התיבה. ברירת המחדל היא תיבת הפלטפורמה שכבר שולחת את המייל
    (‏platform-mail), עם אותה סיסמת אפליקציה — אין סוד חדש להגדיר. תיבה נפרדת

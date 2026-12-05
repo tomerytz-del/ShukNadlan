@@ -22,7 +22,7 @@ import {
   scanInjection,
   stripInvisible,
   typedGuard,
-} from "./injection-scan.ts";
+} from "../_shared/injection-scan.ts";
 import { type BusyCheck, type CsmExtras, type SendToAgent, CSM_TOOLS, csmCapabilities, CSM_GREETING, isCapabilitiesQuestion, runCsmTool } from "./csm-tools.ts";
 import { accessTokenForStaff, freeBusy, GCAL_FREEBUSY_SCOPE } from "../_shared/google-calendar.ts";
 import { flattenTemplateParam } from "../_shared/wa-send.ts";
@@ -81,6 +81,7 @@ export const CSM_BOT_SYSTEM = `את גבריאלה, העוזרת בוואטסא�
 const MENTOR_ERRORS: Record<string, string> = {
   coach_ask_quota: "נגמרו השאלות למנטור ל-24 השעות האחרונות. אפשר לשאול שוב מחר.",
   bad_question: "צריך שאלה של כמה מילים לפחות.",
+  coach_refused: "המנטור לא יכול לענות על השאלה הזו. אפשר לנסח אותה אחרת, כשאלה מקצועית.",
 };
 
 async function loadHistory(supabase: SupabaseClient, staffId: string): Promise<Msg[]> {

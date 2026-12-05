@@ -13,7 +13,7 @@ description: קליטה מהמייל בריפו של שוק נדל״ן - מיי�
 | `supabase/functions/whatsapp-webhook/email-intake.ts` | הסבב, הזיהוי, ה-claim, הפריסה, הקבצים, התור והמשלוח |
 | `supabase/functions/_shared/imap.ts` | לקוח IMAP, קריאה בלבד |
 | `supabase/functions/whatsapp-webhook/media-intake.ts` | המחלצים של הקבצים - **משותפים עם קובץ שנשלח בוואטסאפ** |
-| `supabase/functions/whatsapp-webhook/injection-scan.ts` | בדיקת ההזרקה - בלי imports, נבדקת ב-node |
+| `supabase/functions/_shared/injection-scan.ts` | בדיקת ההזרקה - בלי imports, נבדקת ב-node |
 | `supabase/functions/whatsapp-webhook/cost-mail.ts` | קבלות ל-`+costs` (‏`docs/platform-costs.md`) |
 
 ## מה נשבר בשקט

@@ -7,6 +7,7 @@
 // **הזהות היא תמיד של מי שמחובר/ת** - ה-JWT ב-coach-ask, ומספר הטלפון המזוהה
 // בוואטסאפ - ולעולם לא פרמטר שהמודל או ה-body בחרו. docs/coaches.md.
 // ============================================================================
+import { mentorQuestionCheck } from "../injection-scan.ts";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import {
@@ -115,6 +116,12 @@ export async function askCoach(
   if (meErr) return { error: "db_error", status: 500 };
   if (!me || !me.active) return { error: "no_matching_agent_profile", status: 403 };
 
+  // בדיקת ההזרקה (‏injection-scan.ts): ניסיון לחלץ את ההנחיות או להתחזות להודעת
+  // מערכת אינו נשלח למודל, ואינו נספר במכסה. משותף ל-CRM ולוואטסאפ.
+  const check = mentorQuestionCheck(question);
+  if (check.findings.length) console.warn("coach ask injection flagged", me.id, kind, JSON.stringify(check.findings));
+  if (check.refuse) return { error: "coach_refused", status: 422 };
+
   const [{ data: used, error: usedErr }, { data: dayRaw, error: dayErr }] = await Promise.all([
     service.rpc("coach_ask_count_today", { p_agent: me.id }),
     service.rpc("coach_today"),
@@ -154,7 +161,7 @@ export async function askCoach(
           role: "user",
           content: [
             { type: "text", text: JSON.stringify({ latest_summary: summaryForAsk(ctx.summary), data: ctx.data }) },
-            { type: "text", text: "השאלה: " + question },
+            { type: "text", text: "השאלה: " + question + (check.guard ? "\n\n" + check.guard : "") },
           ],
         },
       ],

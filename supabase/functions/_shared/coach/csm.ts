@@ -11,6 +11,7 @@
 // בצנרת ומספרי שימוש. **לא** טלפון, מייל, כתובת או ת.ז. - המנטור ממליץ את מי
 // להתחיל ואיך, ומנהלת ההטמעה רואה את פרטי הקשר במסך.
 // ============================================================================
+import { mentorQuestionCheck } from "../injection-scan.ts";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import { askHistory, cleanAnswer, cleanQuestion, type Row, splitGap } from "./payload.ts";
@@ -56,6 +57,9 @@ export async function askCsmMentor(
   if (question.length < 3) return { error: "bad_question", status: 400 };
   const { data: me } = await service.from("csm_staff").select("id, active").eq("id", staffId).maybeSingle();
   if (!me || !me.active) return { error: "not_allowed", status: 403 };
+  const check = mentorQuestionCheck(question);
+  if (check.findings.length) console.warn("csm mentor injection flagged", me.id, JSON.stringify(check.findings));
+  if (check.refuse) return { error: "coach_refused", status: 422 };
 
   const since24 = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
   const since12 = new Date(Date.now() - 12 * 3600 * 1000).toISOString();
@@ -93,7 +97,7 @@ export async function askCsmMentor(
           content: [
             { type: "text", text: JSON.stringify(data) },
             ...(learned ? [{ type: "text" as const, text: "מה למדנו משיחות ההטמעה (הניתוח הכולל האחרון): " + JSON.stringify(learned) }] : []),
-            { type: "text", text: "השאלה: " + question },
+            { type: "text", text: "השאלה: " + question + (check.guard ? "\n\n" + check.guard : "") },
           ],
         },
       ],

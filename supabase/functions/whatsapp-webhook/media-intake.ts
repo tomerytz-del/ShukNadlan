@@ -18,7 +18,7 @@
  *
  * ‏docs/whatsapp-setup.md, "הקלטת שיחה ומסמכים".
  */
-import { injectionGuard, scanInjection } from "./injection-scan.ts";
+import { injectionGuard, scanInjection } from "../_shared/injection-scan.ts";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import * as XLSX from "npm:xlsx@0.18.5";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";

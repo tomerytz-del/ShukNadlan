@@ -1,4 +1,4 @@
-import { scanInjection, stripInvisible, VISITOR_KINDS, visitorGuard } from "./injection-scan.ts";
+import { scanInjection, stripInvisible, VISITOR_KINDS, visitorGuard } from "../_shared/injection-scan.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { neighborhoodPublicName } from "../_shared/neighborhood-public.ts";

@@ -8,6 +8,7 @@
 // ואין להמליץ על יכולת שאינה שם. כלי חדש במערכת, או שינוי במה שכלי עושה,
 // מעדכן את TOOLS באותו PR. ‏docs/coaches.md, "הכלים".
 // ============================================================================
+import { MENTOR_RULE } from "../injection-scan.ts";
 import type { CoachKind } from "./payload.ts";
 import { MANAGER_PLAYBOOK, OFFICE_PLAYBOOK, playbookFor } from "./playbook.ts";
 import { TOOLS } from "./tools.ts";
@@ -282,6 +283,7 @@ ${playbookFor(topicText).text}${mgr ? "\n\n" + MANAGER_PLAYBOOK : ""}${mgr === "
 - שאלה שאינה על העבודה (נדל"ן, לידים, לקוחות, הצוות, המשרד) - מסרבים בנימוס במשפט אחד.
 - לא מבקשים ולא חוזרים על פרטים אישיים של לקוחות או פונים.
 - עמלות הן הערכה.
+${MENTOR_RULE}
 
 כתיבה:
 - עברית, טקסט רגיל בלי כותרות ובלי Markdown. אורך לפי סוג השאלה (למעלה). רשימה: שורות שמתחילות ב-"- " או במספר ונקודה ("1.").

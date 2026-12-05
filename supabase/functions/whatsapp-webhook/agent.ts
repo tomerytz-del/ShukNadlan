@@ -1,4 +1,4 @@
-import { type InjectionFinding, scanInjection, stripInvisible } from "./injection-scan.ts";
+import { type InjectionFinding, scanInjection, stripInvisible } from "../_shared/injection-scan.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import { askCoach } from "../_shared/coach/ask.ts";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
@@ -9567,6 +9567,7 @@ const MENTOR_ERRORS: Record<string, string> = {
   coach_ask_quota: "נגמרו השאלות למנטור להיום (המכסה משותפת לוואטסאפ ול-CRM). אפשר לשאול שוב מחר.",
   not_allowed: "המנטור הזה פתוח רק למנהל/ת הצוות או המשרד.",
   bad_question: "צריך לכתוב שאלה של כמה מילים לפחות.",
+  coach_refused: "המנטור לא יכול לענות על השאלה הזו. אפשר לנסח אותה אחרת, כשאלה מקצועית.",
 };
 
 async function toolAskMentor(ctx: ToolContext, input: Record<string, unknown>) {

@@ -55,7 +55,7 @@ import {
   scanInjection,
   stripInvisible,
   typedGuard,
-} from "./injection-scan.ts";
+} from "../_shared/injection-scan.ts";
 import { serviceMarketLabels as marketLabelsOf } from "../_shared/service-markets.ts";
 import { loadAgency } from "../_shared/agency-lookup.ts";
 import { collapseCreatedPropertyEdits } from "./listing-defaults.ts";
