@@ -48,6 +48,14 @@ import {
   warmPromptCache,
 } from "./agent.ts";
 import { type PublicConversationState, runPublicTurn, warmPublicPromptCache } from "./public-agent.ts";
+import {
+  FORWARDED_FLAGGED_DENIED,
+  FORWARDED_FLAGGED_HISTORY,
+  FORWARDED_MARK,
+  forwardedNotice,
+  hasForwardedGuard,
+  inboundText,
+} from "../_shared/injection-scan.ts";
 import { serviceMarketLabels as marketLabelsOf } from "../_shared/service-markets.ts";
 import { loadAgency } from "../_shared/agency-lookup.ts";
 import { collapseCreatedPropertyEdits } from "./listing-defaults.ts";
@@ -1063,10 +1071,25 @@ async function contactsToText(raw: unknown, agentId: string): Promise<string> {
 
 /** ‏Meta מסמנת הודעה מועברת ב-`context.forwarded`. בלי הסימון הזה המודל היה
  *  קורא "תוריד לי את המחיר" של לקוח/ה כהוראה של הסוכן/ת. */
+/**
+ * בדיקת ההזרקה על טקסט שנכנס לעוזרת של הסוכנים (‏injection-scan.ts). נסרק
+ * **הטקסט הגולמי** של ההודעה, לפני שהקוד מוסיף לו בלוקים משלו. מחזיר שורה
+ * שנצמדת להודעה. מחזיר את ההודעה כפי שהיא נכנסת לתור: סימון מועברת, הטקסט, והשורה.
+ *
+ * מועברת: כל הסוגים, והתור רץ בקריאה בלבד (‏hasForwardedGuard ב-playTextTurn).
+ * מוקלדת: הסוכן/ת נותן/ת את ההוראות, ולכן רק זהירות - בלי צמצום כלים.
+ */
+function inbound(body: string, msg: Record<string, any>, agentId: string): string {
+  const forwarded = !!forwardedPrefix(msg);
+  const { text, findings } = inboundText(body, forwarded);
+  if (findings.length) {
+    console.warn("agent inbound injection flagged", agentId, forwarded ? "forwarded" : "typed", JSON.stringify(findings));
+  }
+  return text;
+}
+
 function forwardedPrefix(msg: Record<string, any>): string {
-  return msg.context?.forwarded || msg.context?.frequently_forwarded
-    ? "[הודעה מועברת - נכתבה במקור על ידי מישהו אחר]\n"
-    : "";
+  return msg.context?.forwarded || msg.context?.frequently_forwarded ? FORWARDED_MARK + "\n" : "";
 }
 
 // ---------------------------------------------------------------------------
@@ -2732,8 +2755,8 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
           return;
         }
       }
-      userText = forwardedPrefix(msg) + (msg.text?.body || "") +
-        (await catalogLinksToText(String(msg.text?.body || ""), agent.id, from));
+      const body = String(msg.text?.body || "");
+      userText = inbound(body, msg, agent.id) + (await catalogLinksToText(body, agent.id, from));
       break;
     }
 
@@ -2755,7 +2778,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
         await reply(from, "לא הצלחתי לשמור את התמונה. אפשר לנסות לשלוח אותה שוב?", agent.id);
         return;
       }
-      userText = msg.image?.caption ? forwardedPrefix(msg) + msg.image.caption : "";
+      userText = msg.image?.caption ? inbound(String(msg.image.caption), msg, agent.id) : "";
       break;
     }
 
@@ -2772,7 +2795,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
         return;
       }
       const caption = String(msg.video?.caption || "").trim();
-      userText = videoReceivedLine(stored.seconds) + (caption ? "\n" + forwardedPrefix(msg) + caption : "");
+      userText = videoReceivedLine(stored.seconds) + (caption ? "\n" + inbound(caption, msg, agent.id) : "");
       break;
     }
 
@@ -2815,7 +2838,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
           await reply(from, "לא הצלחתי לשמור את התמונה. אפשר לנסות לשלוח אותה שוב?", agent.id);
           return;
         }
-        userText = caption ? forwardedPrefix(msg) + caption : "";
+        userText = caption ? inbound(caption, msg, agent.id) : "";
         break;
       }
 
@@ -2840,7 +2863,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       if (kind === "audio" && voiceNote) {
         // הקלטה מועברת היא לרוב לקוח/ה שמתאר/ת מה מחפש/ת — הסימון הוא מה
         // שמבדיל אותה מהוראה קולית של הסוכן/ת עצמו/ה.
-        userText = forwardedPrefix(msg) + result.text;
+        userText = inbound(result.text, msg, agent.id);
       } else if (kind === "audio") {
         userText = wrapRecording(result.text, fileName, forwarded) +
           (caption ? `\nהסוכן/ת כתב/ה עם הקובץ: ${caption}` : "");
@@ -3154,7 +3177,9 @@ async function playTextTurn(opts: {
   if (turnImage) content.push({ type: "image", source: { type: "url", url: turnImage } });
   content.push({ type: "text", text: turnText });
   conv.introduce = !(await assistantIntroduced(agent.id));
-  const mediaTurn = hasMediaBlock(turnText);
+  // מסמך/הקלטה, או הודעה מועברת שבדיקת ההזרקה סימנה: קריאה בלבד
+  const flaggedForward = hasForwardedGuard(turnText);
+  const mediaTurn = hasMediaBlock(turnText) || flaggedForward;
   let answer: string;
   const outbox: OutboxItem[] = [];
   const clock = takeTurnClock(agent.id, timing.startedAt);
@@ -3170,9 +3195,12 @@ async function playTextTurn(opts: {
       conv,
       outbox,
       userContent: content,
-      userSummary: (turnImage ? "[תמונה] " : "") + (mediaTurn ? mediaForHistory(turnText) : turnText),
+      userSummary: (turnImage ? "[תמונה] " : "") +
+        (flaggedForward ? FORWARDED_FLAGGED_HISTORY : hasMediaBlock(turnText) ? mediaForHistory(turnText) : turnText),
       signal: opts.signal,
-      ...(mediaTurn ? { allowedTools: MEDIA_TOOLS, deniedToolMessage: MEDIA_TOOLS_DENIED } : {}),
+      ...(mediaTurn
+        ? { allowedTools: MEDIA_TOOLS, deniedToolMessage: flaggedForward ? FORWARDED_FLAGGED_DENIED : MEDIA_TOOLS_DENIED }
+        : {}),
     });
   } catch (err) {
     if (opts.signal?.aborted || (err as { name?: string })?.name === "AbortError") {
@@ -3200,6 +3228,8 @@ async function playTextTurn(opts: {
     return "work";
   }
   await saveConversation(agent.id, from, conv);
+  // האזהרה מודבקת בקוד, ולכן אינה תלויה במה שהמודל כתב
+  if (flaggedForward) answer = `${forwardedNotice()}\n\n${answer}`;
   const sendStartedAt = Date.now();
   await reply(from, answer + (await profileNudge(agent.id, conv)), agent.id);
   const sendMs = Date.now() - sendStartedAt;

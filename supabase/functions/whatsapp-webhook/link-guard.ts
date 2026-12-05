@@ -12,6 +12,8 @@
 //
 // בקובץ נפרד מ-agent.ts כדי שהבדיקה תרוץ בלי לטעון את כל העוזרת.
 
+import { FORWARDED_MARK } from "../_shared/injection-scan.ts";
+
 const NIQQUD = /[֑-ׇ]/g;
 
 /** אותיות וספרות בלבד, אות קטנה, בלי ניקוד ובלי גרשיים: "ג'ורג'" ו"גורג" זהים. */
@@ -51,7 +53,6 @@ export function nameSupportedByWords(fullName: unknown, texts: readonly string[]
 
 // מה שלא נכתב בידי הסוכן/ת: תמלול הקלטה או מסמך שהועברו אליי (media-intake.ts), והודעה מועברת.
 const THIRD_PARTY_BLOCK = /\[(?:הקלטת שיחה - תמלול|מסמך שהתקבל)[^\]\n]*\]\n[\s\S]*?\n\[סוף הקובץ\]/g;
-const FORWARDED_MARK = "[הודעה מועברת - נכתבה במקור על ידי מישהו אחר]";
 
 /** רק מה שהסוכן/ת כתב/ה: בלי בלוקי תמלול ומסמך, ובלי הודעה מועברת (שנכתבה בידי אחר/ת). */
 export function agentOwnWords(text: string): string {
