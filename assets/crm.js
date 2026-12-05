@@ -13830,6 +13830,7 @@ function togglePhotoEnhance(index){
 }
 
 function renderImagePreview(){
+  closeImageMenu();   // המיקומים בתפריט מתייחסים לרשימה שלפני הציור
   const wrap = document.getElementById('npImagePreview');
   wrap.innerHTML = '';
   imageSlots.forEach((slot, i)=>{
@@ -13872,8 +13873,17 @@ function galleryDirty(){
   return saved.join('\n') !== now.join('\n');
 }
 
-function openImageMenu(btn, index){
+/* התפריט יושב על body ב-position:fixed, ולכן הוא לא נסגר מעצמו: בלי זה הוא
+   נשאר על המסך גם אחרי שהטופס נסגר. נסגר בהקשה מחוץ לו, ב-Escape, בגלילה
+   ובשינוי גודל (המיקום שלו נמדד פעם אחת). */
+let imageMenuOff = null;
+function closeImageMenu(){
+  if (imageMenuOff) imageMenuOff();
   document.querySelectorAll('.img-menu').forEach(el => el.remove());
+}
+
+function openImageMenu(btn, index){
+  closeImageMenu();
   const menu = document.createElement('div');
   menu.className = 'img-menu';
   const slot = imageSlots[index];
@@ -13890,9 +13900,26 @@ function openImageMenu(btn, index){
   menu.style.top = (box.bottom + 4) + 'px';
   menu.style.left = Math.max(8, box.left - 120) + 'px';
   document.body.appendChild(menu);
+  const onDown = (ev) => { if (!menu.contains(ev.target)) closeImageMenu(); };
+  const onKey = (ev) => { if (ev.key === 'Escape') closeImageMenu(); };
+  // בהשהיה: ההקשה שפתחה את התפריט עוד בדרך, והיא לא אמורה לסגור אותו
+  const arm = setTimeout(() => {
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey, true);
+    window.addEventListener('scroll', closeImageMenu, true);
+    window.addEventListener('resize', closeImageMenu);
+  }, 0);
+  imageMenuOff = () => {
+    imageMenuOff = null;
+    clearTimeout(arm);
+    document.removeEventListener('pointerdown', onDown, true);
+    document.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('scroll', closeImageMenu, true);
+    window.removeEventListener('resize', closeImageMenu);
+  };
   menu.addEventListener('click', (ev) => {
     const act = ev.target.dataset && ev.target.dataset.act;
-    menu.remove();
+    closeImageMenu();
     if (act === 'main') makeImageMain(index);
     else if (act === 'edit') openPhotoEdit(index);
     else if (act === 'enh') togglePhotoEnhance(index);
