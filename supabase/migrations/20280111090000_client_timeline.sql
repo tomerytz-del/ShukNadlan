@@ -6,15 +6,16 @@
 --   lead      - פנייה (אתר, פייסבוק/אינסטגרם דרך social-lead-intake, מודעות מטא, יד2/מדלן,
 --               קבוצות פייסבוק, הזנה ידנית). לפי הטלפון, כי ל-leads אין client_id. בפנייה
 --               מהעמוד - גם סיכום השיחה (social_leads.payload.conversation_summary).
---               ליד שיחה (lead_type = 'call') לא כאן - הוא כבר מוצג כשיחה.
+--               רק ליד פתוח (נעול היה אומר מי פנה בלי לשלם). ליד שיחה (lead_type = 'call') לא
+--               כאן - השיחות נטענות בדפדפן תמיד, עם ההקלטה.
 --   agenda    - פגישה או משימה ביומן עם הלקוח/ה (לא משימות אוטומטיות).
 --   wa_out    - הודעה שיצאה ללקוח/ה בוואטסאפ מהמערכת (אישור פגישה, תזכורת, משוב).
 --   showcase  - נכסים שנשלחו במיניסייט (כל שליחה), והודעות בו (מהלקוח/ה או מהסוכן/ת).
 --   פגישה ביומן מתוארכת לפי מתי נקבעה (המועד ב-extra.due_at), כדי שפגישה עתידית לא תעמוד בראש.
 --
 -- **מה שהסוכן/ת רואה, ולא יותר:** רק כרטיס שלו/ה (או שהופנה אליו/ה), ורק המגע **שלו/ה** עם
--- הלקוח/ה (agent_id = current_agent_id(), כמו loadClientCalls). הטלפון עצמו לא יוצא; ההודעה
--- נלקחת מ-leads_masked, ולכן בליד נעול היא null (הסקיל lead-card, כלל 1).
+-- הלקוח/ה (agent_id = current_agent_id(), כמו loadClientCalls). הטלפון עצמו לא יוצא, וההודעה
+-- נלקחת מ-leads_masked (הסקיל lead-card, כלל 1).
 -- docs/client-matching.md, "היסטוריית הקשר".
 -- ============================================================================
 create or replace function public.client_timeline(p_client_id uuid)
@@ -32,16 +33,15 @@ as $$
       and (ac.agent_id = me.id or ac.referred_by = me.id)
   )
   select t.* from (
-    -- ההודעה מ-leads_masked: מה שגלוי בליד נעול מוגדר שם בלבד (הסקיל lead-card, כלל 1)
+    -- רק ליד פתוח: ליד נעול בהיסטוריה של לקוח/ה מוכר/ת היה אומר מי פנה, בלי לשלם עליו (הסקיל
+    -- lead-card, כלל 1). ההודעה מ-leads_masked, שם מוגדר מה גלוי בליד.
     select l.created_at as at, 'lead'::text as kind, coalesce(l.source, l.lead_type) as source,
            null::text as title, left(lm.display_message, 1600) as detail,
-           jsonb_build_object('locked', l.status <> 'unlocked',
-             'summary', case when l.status = 'unlocked'
-               then nullif(translate(left(sl.summary, 600), '–—', '--'), '') end) as extra
+           jsonb_build_object('summary', nullif(translate(left(sl.summary, 600), '–—', '--'), '')) as extra
     from public.leads l
     join public.leads_masked lm on lm.id = l.id
     -- סיכום השיחה בעמוד (פייסבוק/אינסטגרם) - Grok שולח אותו ב-conversation_summary, ו-
-    -- social-lead-intake שומרת את כל מה שנשלח ב-payload. גלוי רק בליד פתוח, כמו ההודעה.
+    -- social-lead-intake שומרת את כל מה שנשלח ב-payload.
     -- lead_id אינו ייחודי שם (הודעה ותגובה של אותו אדם מגיעות לאותו ליד) - האחרון בלבד, אחרת
     -- הליד היה מוכפל ברשימה.
     left join lateral (
@@ -51,6 +51,7 @@ as $$
     ) sl on true
     cross join c
     where (l.agent_id = c.agent_id or l.referred_by = c.agent_id)
+      and l.status = 'unlocked'
       and c.tail <> ''
       and l.lead_type <> 'call'
       and public.client_phone_key(coalesce(l.phone_e164, l.raw_phone)) = c.tail

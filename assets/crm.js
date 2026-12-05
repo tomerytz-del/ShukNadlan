@@ -27201,8 +27201,11 @@ async function loadClientCalls(c){
    המקורות, יומן, הודעות שיצאו ומיניסייט - ממוינים לפי זמן, עם המקור של כל פריט. אם הפונקציה
    עוד לא במסד (האתר עולה לפני המיגרציה) - השיחות לבד, כמו קודם. האחיזות .client-calls
    ו-.client-calls-btn נשארות: הקישור משיחה בוואטסאפ פותח דרכן. */
-/* מקור שאין לו תווית ב-LX_SOURCES (המקורות שמסך הלידים של הפלטפורמה כבר מכיר) */
+/* קודם כאן, ואחר כך LX_SOURCES (המקורות שמסך הלידים של הפלטפורמה מכיר). פייסבוק ואינסטגרם כאן כי
+   שם הם "גבריאלה", ואת העמודים עונה היום הבוט של Grok (docs/social-leads.md) */
 const TL_LEAD_SRC = {
+  facebook_dm:'פייסבוק - הודעה', facebook_comment:'פייסבוק - תגובה', instagram_dm:'אינסטגרם - הודעה',
+  instagram_comment:'אינסטגרם - תגובה',
   facebook_group:'קבוצת פייסבוק', facebook_marketplace:'מרקטפלייס', website:'האתר', agent_page:'דף היועץ/ת באתר',
   store:'חנות הלידים', agent_entered:'הוזן ידנית', property_inquiry:'פנייה על נכס באתר',
   owner_inbound:'פנייה של בעלים', seeker_inbound:'פנייה של מחפש/ת', visualization:'הדמיה באתר',
@@ -27215,9 +27218,8 @@ function timelineItemHtml(r){
   let icon = '•', head = '', body = r.detail || '';
   if (r.kind === 'lead'){
     icon = /^facebook|^instagram|^meta_ads/.test(r.source) ? '💬' : '📥';
-    const src = LX_SOURCES[r.source] || TL_LEAD_SRC[r.source];
+    const src = TL_LEAD_SRC[r.source] || LX_SOURCES[r.source];
     head = 'פנייה' + (src ? ' · ' + src : '');
-    if (x.locked) body = 'ליד נעול - פותחים אותו ב"הלידים שלי" כדי לראות את ההודעה.';
   } else if (r.kind === 'agenda'){
     icon = '📅';
     head = (AGENDA_KIND_LABELS[r.source] || 'ביומן') + (r.title ? ' · ' + r.title : '');
@@ -27240,7 +27242,7 @@ async function toggleClientCalls(c, btn, el){
   let box = el.querySelector('.client-calls');
   if (box){ box.remove(); return; }
   btn.disabled = true;
-  const [calls, tl] = await Promise.all([callsBlockVisible() ? loadClientCalls(c) : [], sb.rpc('client_timeline', { p_client_id: c.id })]);
+  const [calls, tl] = await Promise.all([loadClientCalls(c), sb.rpc('client_timeline', { p_client_id: c.id })]);
   btn.disabled = false;
   const items = (calls || []).map(x => ({ at: x.created_at, html: callRowHtml(x, true) }))
     .concat(tl.error ? [] : (tl.data || []).map(r => ({ at: r.at, html: timelineItemHtml(r) })))
