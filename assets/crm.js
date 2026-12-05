@@ -13701,8 +13701,18 @@ function purgeReplacedPhotos(keptUrls){
   const drop = photoPurge.filter(p => p && !kept.has(p));
   photoPurge = [];
   if (!drop.length) return;
-  sb.storage.from(IMAGES_BUCKET).remove(drop)
-    .then(r => { if (r.error) console.warn('photo purge failed', r.error); }, e => console.warn('photo purge failed', e));
+  /* מחיקה שנחסמה בהרשאות (תמונה בתיקייה של סוכן/ת אחר/ת) חוזרת בלי שגיאה
+     ובלי הקובץ ברשימת מה שנמחק, ולכן בודקים את הרשימה. קובץ orig/ שלא היה
+     קיים אינו כישלון. ההודעה מושהית כדי שלא תוחלף מיד ב"הנכס נשמר". */
+  const mains = drop.filter(p => !p.includes('/orig/'));
+  const warn = (why)=>{
+    console.warn('photo purge failed', why);
+    setTimeout(()=> showToast('הגרסה הקודמת של התמונה, מלפני הטשטוש או החיתוך, לא נמחקה מהאחסון. פנו אלינו ונסיר אותה.', 9000), 3500);
+  };
+  sb.storage.from(IMAGES_BUCKET).remove(drop).then(r => {
+    const gone = new Set((r.data || []).map(o => o.name));
+    if (r.error || mains.some(p => !gone.has(p))) warn(r.error || 'not removed');
+  }, warn);
 }
 
 async function openPhotoEdit(index){
