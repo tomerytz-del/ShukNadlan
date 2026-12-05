@@ -13872,8 +13872,40 @@ function galleryDirty(){
   return saved.join('\n') !== now.join('\n');
 }
 
+/* התפריט יושב על body ב-position:fixed, ולכן הוא לא נסגר מעצמו: בלי זה הוא
+   נשאר על המסך גם אחרי שהטופס נסגר. נסגר בהקשה מחוץ לו, ב-Escape, בגלילה
+   ובשינוי גודל (המיקום שלו נמדד פעם אחת). "חזרה" בטלפון סוגר את הטופס כולו,
+   והתפריט רק מתנקה איתו.
+   המאזינים קבועים ובודקים את imageMenu: בלי הוספה והסרה בכל פתיחה, ובלי
+   להישען על signal של addEventListener שדפדפנים ישנים מתעלמים ממנו. */
+let imageMenu = null;   // { el, btn, at }
+let imageMenuSkipOpen = false;
+function closeImageMenu(){
+  if (!imageMenu) return;
+  imageMenu.el.remove();
+  imageMenu = null;
+}
+// הקשה על ⋮ מורידה את המקלדת בטלפון, והמסך משנה גודל וגולל מיד אחרי הפתיחה
+function closeImageMenuOnMove(){
+  if (imageMenu && Date.now() - imageMenu.at > 400) closeImageMenu();
+}
+document.addEventListener('pointerdown', (ev) => {
+  if (!imageMenu || imageMenu.el.contains(ev.target)) return;
+  // הקשה חוזרת על אותו ⋮ סוגרת, וה-click שבא אחריה לא פותח מחדש
+  if (imageMenu.btn.contains(ev.target)) {
+    imageMenuSkipOpen = true;
+    setTimeout(() => { imageMenuSkipOpen = false; }, 400);
+  }
+  closeImageMenu();
+}, true);
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeImageMenu(); }, true);
+window.addEventListener('scroll', closeImageMenuOnMove, true);
+window.addEventListener('resize', closeImageMenuOnMove);
+window.addEventListener('popstate', closeImageMenu);
+
 function openImageMenu(btn, index){
-  document.querySelectorAll('.img-menu').forEach(el => el.remove());
+  closeImageMenu();
+  if (imageMenuSkipOpen) { imageMenuSkipOpen = false; return; }
   const menu = document.createElement('div');
   menu.className = 'img-menu';
   const slot = imageSlots[index];
@@ -13890,9 +13922,10 @@ function openImageMenu(btn, index){
   menu.style.top = (box.bottom + 4) + 'px';
   menu.style.left = Math.max(8, box.left - 120) + 'px';
   document.body.appendChild(menu);
+  imageMenu = { el: menu, btn, at: Date.now() };
   menu.addEventListener('click', (ev) => {
     const act = ev.target.dataset && ev.target.dataset.act;
-    menu.remove();
+    closeImageMenu();
     if (act === 'main') makeImageMain(index);
     else if (act === 'edit') openPhotoEdit(index);
     else if (act === 'enh') togglePhotoEnhance(index);
@@ -14046,6 +14079,7 @@ function storagePathFromPublicUrl(url){
 }
 
 function resetImageState(){
+  closeImageMenu();
   imageSlots.forEach(s => { if (s.previewUrl) URL.revokeObjectURL(s.previewUrl); });
   imageSlots = [];
   photoPurge = [];
