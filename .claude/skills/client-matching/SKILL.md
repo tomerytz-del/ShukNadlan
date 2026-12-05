@@ -169,7 +169,9 @@ description: קובץ הלקוחות ומנוע ההתאמות בריפו של �
 
 - **היסטוריית הקשר** ("🕓 היסטוריית קשר", `toggleClientCalls`): השיחות מהדפדפן, וכל השאר מ-
   `client_timeline` - רק המגע של הסוכן/ת הנוכחי/ת, ובליד נעול בלי הודעה וסיכום. ערוץ חדש = `union all`
-  בפונקציה ותווית ב-`timelineItemHtml`. ‏`docs/client-matching.md`, "היסטוריית הקשר".
+  ב-`_contact_timeline` (הגוף המשותף ל-`client_timeline` ול-`lead_timeline`, ‏`20280116090000`) ותווית ב-`timelineItemHtml`. ‏`docs/client-matching.md`, "היסטוריית הקשר".
+- **התאמות לליד** (`lead_matches`): כרטיס בזיכרון שעובר ב-`client_property_match` - לא לשכפל כלל בפונקציה
+  הזו. בליד של בעלים, כרטיס בלי עיר אינו "מחפש/ת כזה", ובלי עיר או עסקה בליד אין התאמות.
 
 ## ‏4ד. המאגר השלישי (`property_shares`) ומספר ההתאמות בבוט
 

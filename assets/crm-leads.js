@@ -900,6 +900,91 @@ function fillLeadDetails(box, group, agentId){
   if (leadWorkReady) buildLeadWork(work, lead, archivedLeadIds.has(lead.id), () => renderLeads(agentId));
   const call = leadCallById.get(lead.id);
   if (call) box.appendChild(leadCallBlock(call, leadWorkReady ? work : null, lead.id));
+  fillLeadExtras(box, lead, call);
+}
+
+/* "היסטוריה" ו"התאמות" בפרטי ליד פתוח (שלב 5, docs/lead-card.md). ההיסטוריה היא אותו יומן
+   של כרטיס הלקוח/ה (lead_timeline -> _contact_timeline: פניות קודמות של אותו טלפון, יומן
+   התוצאות, היומן, וואטסאפ ומיניסייט) ולצדו השיחות מאותו מספר; ההתאמות - lead_matches: לליד
+   של מחפש/ת נכסים משלושת המאגרים לפי client_property_match, ולליד של בעלים - לקוחות שמחפשים
+   נכס כזה. ליד נעול לא מגיע לכאן (fillLeadDetails), והמסד מחזיר לו null בכל מקרה. אם
+   הפונקציות עוד לא במסד (האתר עולה לפני המיגרציה) - בלי החלק הזה, בשקט. */
+function fillLeadExtras(box, lead, call){
+  const wrap = document.createElement('div');
+  wrap.className = 'lp-extra';
+  wrap.innerHTML = '<p class="lp-sec-note">טוען היסטוריה והתאמות...</p>';
+  box.appendChild(wrap);
+  const missing = e => !!e && (e.code === 'PGRST202' || e.code === '42883');
+  Promise.all([
+    sb.rpc('lead_timeline', { p_lead_id: lead.id }),
+    sb.rpc('lead_matches', { p_lead_id: lead.id }),
+    loadClientCalls({ phone: lead.display_phone }),
+  ]).then(([tl, m, calls]) => {
+    if (missing(tl.error) && missing(m.error)){ wrap.remove(); return; }
+    const hist = (calls || []).filter(x => !call || x.id !== call.id).map(x => ({ at: x.created_at, html: callRowHtml(x, true, true) }))
+      .concat(tl.error ? [] : (tl.data || []).map(r => ({ at: r.at, html: timelineItemHtml(r) })))
+      .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    const failed = calls === null || (tl.error && !missing(tl.error));
+    wrap.innerHTML = (missing(m.error) ? '' : leadMatchesHtml(m.error ? { failed: true } : m.data))
+      + '<section class="lp-sec"><h4 class="lp-sec-h">היסטוריה</h4>'
+      + (failed ? '<p class="lp-sec-note">חלק מההיסטוריה לא נטען. אפשר לסגור את הפרטים ולפתוח שוב.</p>' : '')
+      + (hist.length ? '<div class="lp-hist">' + hist.map(h => h.html).join('') + '</div>'
+        : failed ? '' : '<p class="lp-sec-note">אין עדיין קשר מתועד מעבר לפנייה הזו. מה שתבחר/י ב"תוצאה" יירשם כאן.</p>')
+      + '</section>';
+  });
+}
+
+/* ההתאמות. הכותרת אומרת לפי מה נספר (עיר, עסקה וסוג, ובחדרים ובמחיר רק כשידועים),
+   כי "3 נכסים מתאימים" בלי זה נראה כמו התאמה מלאה לליד שאמר רק עיר. */
+function leadMatchCriteria(c){
+  if (!c) return '';
+  const rooms = c.rooms ? c.rooms + ' חד׳'
+    : (c.min_rooms && c.max_rooms ? c.min_rooms + '-' + c.max_rooms + ' חד׳'
+      : c.min_rooms ? 'מ-' + c.min_rooms + ' חד׳' : c.max_rooms ? 'עד ' + c.max_rooms + ' חד׳' : '');
+  const price = c.price || c.max_price;
+  // מצד המחפש/ת: גם בליד של בעלים שמוכר/ת, מי שמחפש/ת נכס כזה רוצה לקנות
+  return [c.deal_type === 'rent' ? 'שכירות' : 'קנייה', c.property_type, c.city, rooms,
+    price ? 'עד ' + shekel(price) : ''].filter(Boolean).join(' · ');
+}
+function leadMatchesHtml(r){
+  const owner = r && r.kind === 'clients';
+  const head = '<section class="lp-sec"><h4 class="lp-sec-h">' + (owner ? 'לקוחות שמחפשים נכס כזה' : 'נכסים שמתאימים') + '</h4>';
+  if (!r) return '';
+  if (r.failed) return head + '<p class="lp-sec-note">ההתאמות לא נטענו. אפשר לסגור את הפרטים ולפתוח שוב.</p></section>';
+  const inFile = r.client_id
+    ? `<p class="lp-sec-note">הפונה כבר בקובץ הלקוחות: <a href="/crm?goto=accClients&client=${encodeURIComponent(r.client_id)}">לכרטיס הלקוח/ה</a>${owner ? '' : ', ושם כל ההתאמות'}.</p>`
+    : '';
+  const miss = Array.isArray(r.missing) ? r.missing : [];
+  if (miss.length){
+    const what = miss.map(k => k === 'city' ? 'עיר' : 'סוג עסקה (קנייה או שכירות)').join(' ו');
+    return head + `<p class="lp-sec-note">כדי להציג התאמות חסר בליד: ${esc(what)}. אחרי שיחה, "הפך/ה ללקוח/ה" ב"תוצאה" פותח כרטיס עם הפרטים, ושם ההתאמות.</p>` + inFile + '</section>';
+  }
+  const crit = leadMatchCriteria(r.criteria);
+  const total = Number(r.total) || 0;
+  const items = Array.isArray(r.items) ? r.items : [];
+  let body;
+  if (owner){
+    const office = Number(r.office_total) || 0;
+    body = `<p class="lp-sec-note">${total ? `${total} מהלקוחות שלך מחפשים` : 'אין בלקוחות שלך מי שמחפש/ת'}: ${esc(crit)}.`
+      + (office ? ` ועוד ${office} אצל יועצים אחרים במשרד.` : '') + '</p>'
+      + items.map(c => {
+          const need = [Array.isArray(c.property_types) ? c.property_types.join(', ') : '',
+            c.min_rooms || c.max_rooms ? (c.min_rooms || '') + (c.max_rooms && c.max_rooms !== c.min_rooms ? '-' + c.max_rooms : '') + ' חד׳' : '',
+            c.max_price ? 'עד ' + shekel(c.max_price) : ''].filter(Boolean).join(' · ');
+          return `<a class="lp-mrow" href="/crm?goto=accClients&client=${encodeURIComponent(c.id)}"><b>${esc(c.name || 'לקוח/ה')}</b>`
+            + (need ? `<span>${esc(need)}</span>` : '') + '</a>';
+        }).join('');
+  } else {
+    const src = { own:'שלך', agency:'המשרד', shared:'שת״פ' };
+    body = `<p class="lp-sec-note">${total ? (total > items.length ? `מוצגים ${items.length} מתוך ${total}` : total) + ' נכסים מהמאגר שלך, של המשרד ובשת״פ שמתאימים'
+        : 'אין כרגע נכס במאגר שלך, של המשרד או בשת״פ שמתאים'}${r.from === 'property' ? ' (דומים לנכס שעליו פנו)' : ''} לפי: ${esc(crit)}.</p>`
+      + items.map(p => `<a class="lp-mrow" href="/property?id=${encodeURIComponent(p.id)}" target="_blank" rel="noopener noreferrer">`
+          + `<b>${esc(p.title || [p.street, p.city].filter(Boolean).join(', ') || 'נכס')}</b>`
+          + `<span>${esc([p.rooms ? p.rooms + ' חד׳' : '', p.price ? shekel(p.price) : '', src[p.src] || ''].filter(Boolean).join(' · '))}</span>`
+          + `<span class="lp-mscore">${esc(p.score)}%</span></a>`).join('')
+      + (typeof boardMatchesHtml === 'function' ? '<div class="match-board lp-board">' + boardMatchesHtml(r.board) + '</div>' : '');
+  }
+  return head + body + inFile + '</section>';
 }
 
 /* השיחה בפרטים, בלשוניות כמו שיחה באזור ההטמעה: "סיכום" הוא אותה שורה של יומן

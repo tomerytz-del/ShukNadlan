@@ -27468,14 +27468,14 @@ async function deleteCall(c, row, btn){
    של הטלפון - שיחה שהגיעה לפני שהלקוח/ה נוסף/ה לקובץ נשמרה בלי client_id. */
 async function loadClientCalls(c){
   const digits = String(c.phone || '').replace(/\D/g, '');
-  let q = sb.from('agent_calls')
+  // בלי id (פרטי ליד, שעוד אין לו כרטיס) - לפי הטלפון בלבד
+  const by = [c.id ? `client_id.eq.${c.id}` : '', digits.length >= 9 ? `from_number.like.%${digits.slice(-9)}` : ''].filter(Boolean);
+  if (!by.length) return [];
+  const { data, error } = await sb.from('agent_calls')
     .select('id, agent_id, from_number, client_id, status, duration_sec, recording_path, transcript, summary, extracted, created_at, error, archived_at, handled_at')
     .eq('agent_id', currentAgent.id)
+    .or(by.join(','))
     .order('created_at', { ascending:false }).limit(20);
-  q = digits.length >= 9
-    ? q.or(`client_id.eq.${c.id},from_number.like.%${digits.slice(-9)}`)
-    : q.eq('client_id', c.id);
-  const { data, error } = await q;
   if (error) return null;
   (data || []).forEach(x => callById.set(x.id, x));
   return data || [];
@@ -27498,6 +27498,10 @@ const TL_LEAD_SRC = {
 };
 const TL_WA = { confirm:'אישור פגישה', reminder:'תזכורת', reminder_day:'תזכורת יום לפני', update:'עדכון פגישה',
   cancel:'ביטול פגישה', feedback:'בקשת משוב' };
+/* יומן התוצאות (lead_outcomes): מה שהיועץ/ת דיווח/ה ב"תוצאה" (LEAD_OUTCOMES ב-crm-leads.js),
+   בזמן עבר - שם התווית היא פעולה ("לחזור במועד"), כאן היא מה שקרה. */
+const TL_OUTCOME = { contacted:'דיברנו', no_answer:'לא ענה/תה', callback:'ביקש/ה שנחזור', meeting:'נקבעה פגישה',
+  client:'הפך/ה ללקוח/ה', won:'נסגר בהצלחה', scheduled:'נקבע מועד לחזור' };
 function timelineItemHtml(r){
   const x = r.extra || {};
   let icon = '•', head = '', body = r.detail || '';
@@ -27510,6 +27514,10 @@ function timelineItemHtml(r){
     head = (AGENDA_KIND_LABELS[r.source] || 'ביומן') + (r.title ? ' · ' + r.title : '');
     body = [x.due_at ? 'מועד: ' + marketStamp(x.due_at) : '', r.detail, AGENDA_CLIENT_BADGES[x.client_response],
       AGENDA_FEEDBACK_BADGES[x.feedback]].filter(Boolean).join(' · ');
+  } else if (r.kind === 'outcome'){
+    icon = '✅';
+    head = 'תוצאה · ' + (TL_OUTCOME[r.source] || 'עדכון');
+    body = x.due_at ? 'לחזור: ' + marketStamp(x.due_at) : '';
   } else if (r.kind === 'wa_out'){
     icon = '📤';
     head = 'וואטסאפ ללקוח/ה · ' + (TL_WA[r.source] || 'הודעה') + (r.title ? ' (' + r.title + ')' : '');

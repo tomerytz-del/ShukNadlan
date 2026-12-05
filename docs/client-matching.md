@@ -622,4 +622,15 @@ select date_trunc('week', updated_at) w, feedback, reason, count(*)
   תווית מוצג כ"פנייה" בלבד. סוג הפגישה ותשובת הלקוח/ה - מהמפות של היומן (`AGENDA_KIND_LABELS`,
   ‏`AGENDA_CLIENT_BADGES`, ‏`AGENDA_FEEDBACK_BADGES`).
 - האחיזות `.client-calls` ו-`.client-calls-btn` נשארו (הקישור משיחה בוואטסאפ פותח דרכן).
+- **מ-`20280116090000` הגוף ב-`_contact_timeline(agent, tail, client, lead)`**, ו-`client_timeline` ו-
+  `lead_timeline` (פרטי ליד, `docs/lead-card.md` שלב 5) הן עטיפות שבודקות הרשאה. ערוץ חדש נכנס שם, פעם
+  אחת. נוסף גם יומן התוצאות של הלידים (`lead_outcomes`, "תוצאה" בכרטיס הליד).
+
+### התאמות לליד (`lead_matches`)
+
+ליד אינו כרטיס לקוח/ה, ובכל זאת מקבל התאמות באותו מנוע: לליד של מחפש/ת `lead_matches` בונה שורת
+`agent_clients` **בזיכרון** (`jsonb_populate_record`, ‏`id` = הליד, לא נשמרת) ומעבירה אותה ל-
+`client_property_match` ול-`client_board_matches`. כלל התאמה חדש חל עליו מעצמו. לליד של בעלים - לקוחות
+פעילים שמחפשים (`client_kind = 'seeker'`) באותה עיר, עסקה וקטגוריה, **בלי** לקוחות בלי עיר. בלי עיר או
+סוג עסקה בליד - אין התאמות (כלל 1). `docs/lead-card.md`, "היסטוריה והתאמות בפרטים".
 
