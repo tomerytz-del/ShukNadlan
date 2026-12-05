@@ -1,0 +1,51 @@
+{
+  "title": "כמה דירות תספיקו למצוא?",
+  "aspect": "9:16",
+  "mode": "motion",
+  "voiceId": "HjnCa0x8VgfBjy158Gpj",
+  "pace": "normal",
+  "gap": "tight",
+  "captions": "phrase",
+  "scenes": [
+    {
+      "id": "hook",
+      "narration": "כמה דירות תספיקו למצוא לפני שהסרטון הזה נגמר?",
+      "treatment": "motion-graphic",
+      "onScreenText": ["כמה דירות תספיקו למצוא", "לפני שהסרטון נגמר?"],
+      "imagePrompt": null, "clipPrompt": null, "shareable": false, "imageTags": [], "userAssetIds": [],
+      "notes": "LOOK: same series as one-place / call-to-meeting: warm off-white ground, sapphire #0e2a6b, gold #c9a227, heebo, RTL. AUDIENCE: buyers and renters in Afula and the valley. THREAD: one phone carried through the film showing the real /swipe screens (captured from the live site). ~18s. Frame 1 is already a thumb swiping a real card - no intro. A small countdown timer in the corner runs through the film (the challenge). Voice: Dalit (ElevenLabs), cut in with build_vo."
+    },
+    {
+      "id": "swipe",
+      "narration": "ימינה שומרים. שמאלה מדלגים.",
+      "treatment": "motion-graphic",
+      "onScreenText": ["ימינה - שומרים", "שמאלה - מדלגים"],
+      "imagePrompt": null, "clipPrompt": null, "shareable": false, "imageTags": [], "userAssetIds": [],
+      "notes": "Rapid real cards fly right (green heart stamp) and left (X). On 'ימינה' a card flies right, on 'שמאלה' one flies left, then 3 more fast on the beat."
+    },
+    {
+      "id": "viz",
+      "narration": "עצרתם על אחת? תראו איך היא יכולה להיראות.",
+      "treatment": "motion-graphic",
+      "onScreenText": ["הדמיית AI"],
+      "imagePrompt": null, "clipPrompt": null, "shareable": false, "imageTags": [], "userAssetIds": [],
+      "notes": "Stop on the 1,450,000 card; the real before/after slider from the deck sweeps across. Label 'הדמיית AI' stays visible the whole time the after image shows."
+    },
+    {
+      "id": "all",
+      "narration": "מאות נכסים בעפולה והעמק, של כל היועצים, במקום אחד.",
+      "treatment": "motion-graphic",
+      "onScreenText": ["מאות נכסים", "בעפולה והעמק"],
+      "imagePrompt": null, "clipPrompt": null, "shareable": false, "imageTags": [], "userAssetIds": [],
+      "notes": "Cards fan out fast behind the phone; the deck keeps moving."
+    },
+    {
+      "id": "cta",
+      "narration": "יאללה, תתחילו להחליק. הבית הבא שלכם מחכה.",
+      "treatment": "motion-graphic",
+      "onScreenText": ["shuknadlan.co.il/swipe"],
+      "imagePrompt": null, "clipPrompt": null, "shareable": false, "imageTags": [], "userAssetIds": [],
+      "notes": "Logo, URL, last card flies right into a heart. Timer hits zero."
+    }
+  ]
+}
