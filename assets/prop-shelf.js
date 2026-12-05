@@ -467,6 +467,7 @@
        מציג אותו ב-object-fit:cover, ותמונה ראשונה לרוחב (המקרה הנפוץ כשאין
        video_poster_url) ב-240 לרוחב הייתה נמתחת פי שש ומטושטשת. */
     var REEL_POSTER_W = 450, REEL_POSTER_H = 800;
+    var REEL_SETTLE_MS = 500;
     var REEL_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
     var REEL_FILM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
       'stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>';
@@ -560,6 +561,8 @@
       var inView = false;          // הרצועה עצמה על המסך
       var fully = new Set();       // אריחים שנראים בשלמותם בתוך הרצועה
       var current = null;          // הווידאו שאמור לנגן עכשיו
+      var pending = null;          // הווידאו שימתין REEL_SETTLE_MS לפני שיתחיל
+      var settleTimer = null;
 
       /* אלמנט הווידאו של אריח - נוצר בפעם הראשונה שמבקשים אותו (האריח
          התקרב לחלון הרצועה), ומאז נשאר בו. */
@@ -595,6 +598,7 @@
           }
         }
         if (next === current) {
+          clearTimeout(settleTimer); settleTimer = null; pending = null;
           /* אריח אחר בדף (ריחוף, פוקוס מהמקלדת) יכול לתפוס את התקרה ולהשהות
              את הרילס בלי שהבחירה כאן השתנתה - חוזרים לנגן אותו */
           if (current && current.paused) PropertyCard.playVideo(current);
@@ -605,9 +609,21 @@
              שהיה בדרך - המחלקה יורדת כאן ולא מחכה לאירוע שלא יגיע */
           PropertyCard.stopVideo(current, true);
           current.closest('.pp-reel').classList.remove('is-playing');
+          current = null;
         }
-        current = next;
-        if (current) PropertyCard.playVideo(current);
+        /* הרילס הבא מתחיל רק אחרי שהבחירה עמדה REEL_SETTLE_MS: ניגון הוא
+           הורדה של הקובץ (כ-5MB), וגלילה לאורך הרצועה התחילה אחד בכל אריח
+           שחלף - שבעה רילסים וכ-40MB ב-25 שניות (המדידה ב-docs/home-property-shelves.md).
+           אותה בחירה שכבר ממתינה אינה מאפסת את השעון. */
+        if (next === pending) return;
+        clearTimeout(settleTimer); settleTimer = null;
+        pending = next;
+        if (!next) return;
+        settleTimer = setTimeout(function () {
+          settleTimer = null;
+          current = pending; pending = null;
+          PropertyCard.playVideo(current);
+        }, REEL_SETTLE_MS);
       }
 
       // אריח שמתקרב לחלון הרצועה (רוחב מסך מכל צד) מקבל את אלמנט הווידאו שלו
@@ -638,6 +654,7 @@
         near.disconnect();
         inTrack.disconnect();
         onScreen.disconnect();
+        clearTimeout(settleTimer); settleTimer = null; pending = null;
         if (current) PropertyCard.stopVideo(current, true);
         current = null;
       };
