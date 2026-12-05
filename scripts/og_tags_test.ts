@@ -766,8 +766,8 @@ propHttp.push(
 );
 const ORIG = "https://obookujgolazrwycsiyn.supabase.co/storage/v1/object/public/property-images/a.jpg?token=1";
 const PATH = "https://obookujgolazrwycsiyn.supabase.co/storage/v1/render/image/public/property-images/a.jpg";
-const R800 = `${PATH}?width=800&quality=70`;
-const RSET = [400, 800, 1200, 1600].map((w) => `${PATH}?width=${w}&quality=70 ${w}w`).join(", ");
+const R800 = `${PATH}?width=800&resize=contain&quality=70`;
+const RSET = [400, 800, 1200, 1600].map((w) => `${PATH}?width=${w}&resize=contain&quality=70 ${w}w`).join(", ");
 const amp = (s: string) => s.replace(/&/g, "&amp;");
 const stored = await visible({
   ...VISIBLE_ROW,

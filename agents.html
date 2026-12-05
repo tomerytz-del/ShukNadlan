@@ -852,7 +852,7 @@ function photoSrc(u){
   if (at < 0) return s;
   const path = s.slice(at + mark.length).split(/[?#]/)[0];
   if (!path) return s;
-  return s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=640&quality=60';
+  return s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=640&resize=contain&quality=60';
 }
 /* ‏phone_e164 שמור כספרות בלבד (972521112222) — בדיוק מה ש-wa.me ו-tel:
    מצפים לו. הבדיקה היא גם שער אבטחה: המספר נכנס ל-href. */

@@ -166,7 +166,7 @@ function cardImgUrl(url, w){
   if (at < 0) return s;
   const path = s.slice(at + marker.length).split(/[?#]/)[0];
   if (!path) return s;
-  return s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=' + (w || 640) + '&quality=70';
+  return s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=' + (w || 640) + '&resize=contain&quality=70';
 }
 // שם המשרד והלוגו שלו מגיעים ב-embed‏ agencies(...) על הנכס
 function agencyLogoOf(p){ return (p && (p.agency_logo || (p.agencies && p.agencies.logo_url))) || ''; }
