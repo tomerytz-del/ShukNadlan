@@ -2459,11 +2459,15 @@ function detectWhatsNew(uid){
 }
 
 function wnAutoOpen(uid){
-  if (WN_HAD_GOTO || !wnFeed || !(wnFeed.items || []).length) return;
+  /* טיוטות שממתינות לאישור (רק מנהל/ת הפלטפורמה מקבל/ת אותן) פותחות את
+     החלון כמו עדכון חדש, פעם אחת לכל כניסה: נקודה על האווטאר לבדה השאירה
+     את תומר שתי לחיצות מהאישור (5.12.2026). */
+  const drafts = (wnFeed && wnFeed.drafts || []).length;
+  if (WN_HAD_GOTO || !wnFeed || !((wnFeed.items || []).length || drafts)) return;
   const key = 'crmWnShown:' + uid;
   let shown = false;
   try { shown = sessionStorage.getItem(key) === '1'; } catch {}
-  if (!(wnNewCount() > 0 || (wnFeed.show_on_login && !shown))) return;
+  if (!(wnNewCount() > 0 || ((wnFeed.show_on_login || drafts) && !shown))) return;
   // חלון אחר כבר פתוח (ברוכים הבאים, שכבת ניווט): לא נערמים עליו. עדכון
   // שלא נראה יחכה לכניסה הבאה, כי seen_at נכתב רק כשהחלון נפתח.
   // (.pm-overlay ו-.imp-overlay יושבים ב-DOM גם כשהם סגורים, ולכן בודקים שהם מצוירים)
