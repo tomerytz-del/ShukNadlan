@@ -10,7 +10,7 @@
 --     (שלי, של המשרד ומה ששותף, ויד2/מדלן). בליד בעלים - לקוחות שמחפשים נכס כזה.
 --
 -- 1. lead_outcomes - יומן. נכתב רק ב-lead_apply_outcome וב-lead_set_next (העתק מלא
---    של שתיהן מ-20280105090000, ושורה אחת נוספת בכל אחת). אין קריאה ישירה מהדפדפן:
+--    של lead_apply_outcome מ-20280105090000 ושל lead_set_next מ-20280108090000, ושורה נוספת בכל אחת). אין קריאה ישירה מהדפדפן:
 --    הקריאה דרך הפונקציות למטה.
 -- 2. _contact_timeline - הליבה המשותפת ל-client_timeline ול-lead_timeline, כדי
 --    שלא יהיו שתי הגדרות של "מה גלוי": ליד נעול לא נכנס (הסקיל lead-card, כלל 1).
@@ -149,6 +149,11 @@ begin
   if not exists (select 1 from public.leads l where l.id = p_lead_id) then
     raise exception 'lead_not_found' using errcode = 'P0002';
   end if;
+  if exists (select 1 from public.lead_work w
+              where w.lead_id = p_lead_id and w.agent_id = v_agent
+                and w.stage in ('won', 'not_relevant')) then
+    raise exception 'final_stage' using errcode = '22023';
+  end if;
 
   if public.agent_agenda_enabled(v_agent) then
     perform public.lead_close_callbacks(p_lead_id, v_agent, 'canceled');
@@ -163,10 +168,11 @@ begin
     v_mode := 'lead';
   end if;
 
-  -- יומן התוצאות: "ביקש/ה שנחזור" שנרשם הרגע מקבל את המועד, ולא שורה שנייה
+  -- יומן התוצאות: התוצאה שנרשמה הרגע ופתחה את בורר המועד ("לחזור במועד", "לא ענה", ופגישה
+  -- בלי יומן - applyLeadOutcome) מקבלת את המועד, ולא שורה שנייה
   update public.lead_outcomes o set due_at = p_at
    where o.id = (select x.id from public.lead_outcomes x
-                  where x.lead_id = p_lead_id and x.agent_id = v_agent and x.kind = 'callback'
+                  where x.lead_id = p_lead_id and x.agent_id = v_agent and x.kind in ('callback', 'no_answer', 'meeting')
                     and x.due_at is null and x.created_at > now() - interval '10 minutes'
                   order by x.created_at desc limit 1);
   if not found then
@@ -374,6 +380,8 @@ declare
   v_excl    uuid;
   v_from    text := 'lead';
   v_missing text[] := '{}';
+  v_cities  text[];
+  v_types   text[];
   v_c       public.agent_clients;
   v_p       public.properties;
   v_total   int;
@@ -401,20 +409,29 @@ begin
   v_min_r  := l.rooms;
   v_max_p  := l.budget;
 
+  if l.lead_type = 'store' and l.origin_id is null then
+    return null;   -- ליד מהחנות בלי חיפוש שמור: אין לפי מה להתאים
+  end if;
   if not v_owner then
     -- נקנה בחנות: הקריטריונים של החיפוש
     if l.lead_type = 'store' and l.origin_id is not null then
       select s.* into ss from public.saved_searches s where s.id = l.origin_id;
       if found then
         v_from := 'search';
-        v_city := coalesce(nullif(btrim(coalesce(ss.cities[1], '')), ''), v_city);
+        -- כל הערים והסוגים שבחיפוש, לא רק הראשון
+        v_cities := array(select distinct btrim(c) from unnest(ss.cities) c where btrim(coalesce(c, '')) <> '');
+        v_types := array(select distinct t from (select public.board_listing_site_type(x) as t from unnest(ss.property_types) x) y
+                          where t is not null);
+        v_city := coalesce(v_cities[1], v_city);
         v_deal := coalesce(case when ss.deal_type in ('sale', 'rent') then ss.deal_type end, v_deal);
-        v_type := coalesce(public.board_listing_site_type(ss.property_types[1]), v_type);
+        v_type := coalesce(v_types[1], v_type);
         v_min_r := coalesce(ss.min_rooms, v_min_r);
         v_max_r := ss.max_rooms;
         v_min_p := ss.min_price;
         v_max_p := coalesce(ss.max_price, v_max_p);
         v_cat := nullif(ss.category, '');
+      else
+        return null;   -- נקנה ממאגר אחר (משכנתאות, RSS): אין כאן חיפוש של נכס
       end if;
     -- פנייה על נכס: נכסים דומים לו (אותה עיר, עסקה וסוג, חדר אחד לכל כיוון, עד מחירו)
     elsif l.property_id is not null then
@@ -458,9 +475,11 @@ begin
              ac.max_price, ac.updated_at
         from public.agent_clients ac
         -- בלי תקציב בליד, המחיר של הלקוח/ה לא נבדק (נכס בלי מחיר נפסל במנוע)
+        -- וכך גם הסוג: ליד בלי סוג נכס אינו "סוג אחר"
         cross join lateral public.client_property_match(
-          case when l.budget is null
-               then jsonb_populate_record(ac, '{"min_price": null, "max_price": null}'::jsonb) else ac end,
+          jsonb_populate_record(ac,
+            case when l.budget is null then '{"min_price": null, "max_price": null}'::jsonb else '{}'::jsonb end
+            || case when v_type is null then '{"property_types": []}'::jsonb else '{}'::jsonb end),
           v_p, coalesce(ac.required_features, '{}'::text[])) m
        where ac.status = 'active' and ac.client_kind = 'seeker'
          and ac.id is distinct from v_client   -- הפונה עצמו/ה, אם כבר בקובץ
@@ -489,8 +508,8 @@ begin
     'id', l.id, 'agent_id', v_agent.id, 'agency_id', v_agent.agency_id,
     'client_kind', 'seeker', 'status', 'active', 'share_level', 'office',
     'deal_type', v_deal, 'category', v_cat,
-    'cities', jsonb_build_array(v_city),
-    'property_types', case when v_type is null then '[]'::jsonb else jsonb_build_array(v_type) end,
+    'cities', to_jsonb(coalesce(nullif(v_cities, '{}'), array[v_city])),
+    'property_types', to_jsonb(coalesce(nullif(v_types, '{}'), case when v_type is null then '{}'::text[] else array[v_type] end)),
     'min_rooms', v_min_r, 'max_rooms', v_max_r, 'min_price', v_min_p, 'max_price', v_max_p,
     'neighborhood_id', v_hood,
     'required_features', '[]'::jsonb, 'preferred_features', '[]'::jsonb, 'required_directions', '[]'::jsonb));
@@ -520,7 +539,8 @@ begin
     from scored;
 
   return jsonb_build_object('kind', 'properties', 'missing', '[]'::jsonb, 'client_id', v_client, 'from', v_from,
-    'criteria', jsonb_build_object('city', v_city, 'deal_type', v_deal, 'property_type', v_type,
+    'criteria', jsonb_build_object('city', array_to_string(v_c.cities, ', '), 'deal_type', v_deal,
+                                   'property_type', nullif(array_to_string(v_c.property_types, ', '), ''),
                                    'min_rooms', v_min_r, 'max_rooms', v_max_r, 'max_price', v_max_p),
     'total', v_total, 'items', v_items,
     -- המאגר השלישי (יד2 / מדלן): אותו מנוע, אותו כרטיס

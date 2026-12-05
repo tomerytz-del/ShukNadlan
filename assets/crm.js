@@ -24661,6 +24661,8 @@ let clientFormCategory = 'residential';
 function featureLabel(key){ return FEATURE_LABELS[key] || key; }
 
 async function loadClients(opts){
+  // קובץ הלקוחות השתנה: "הפונה כבר בקובץ" ומי שמחפש/ת נכס כזה בפרטי ליד (crm-leads.js) - לחשב מחדש
+  if (typeof leadMatchesCache !== 'undefined') leadMatchesCache.clear();
   if (window.crmNeed) {
     const leadsP = crmNeed('leads');
     const showP = crmNeed('showcase');
@@ -27517,7 +27519,7 @@ function timelineItemHtml(r){
   } else if (r.kind === 'outcome'){
     icon = '✅';
     head = 'תוצאה · ' + (TL_OUTCOME[r.source] || 'עדכון');
-    body = x.due_at ? 'לחזור: ' + marketStamp(x.due_at) : '';
+    body = x.due_at ? (r.source === 'meeting' ? 'מועד: ' : 'לחזור: ') + marketStamp(x.due_at) : '';
   } else if (r.kind === 'wa_out'){
     icon = '📤';
     head = 'וואטסאפ ללקוח/ה · ' + (TL_WA[r.source] || 'הודעה') + (r.title ? ' (' + r.title + ')' : '');

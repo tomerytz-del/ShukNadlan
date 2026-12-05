@@ -911,7 +911,7 @@ function fillLeadDetails(box, group, agentId){
    הפונקציות עוד לא במסד (האתר עולה לפני המיגרציה) - בלי החלק הזה, בשקט. */
 /* החלונית מציירת את הפרטים מחדש בכל renderLeads (כל שמירה, לשונית או סינון). ההיסטוריה נטענת
    שוב, כי "תוצאה" שנבחרה צריכה להופיע בה; ההתאמות (client_property_match על כל המאגר) נשמרות לליד
-   עד רענון הדף. כשל לא נשמר. */
+   עד שקובץ הלקוחות נטען מחדש (loadClients מנקה). כשל לא נשמר. */
 const leadMatchesCache = new Map();
 function leadMatchesLoad(id){
   if (!leadMatchesCache.has(id)){
@@ -936,6 +936,8 @@ function fillLeadExtras(box, lead, call){
       + contactHistoryHtml(calls, tl, '<p class="lp-sec-note">אין עדיין קשר מתועד מעבר לפנייה הזו. מה שתבחר/י ב"תוצאה" יירשם כאן.</p>',
         true, call && call.id)
       + '</div></section>';
+  }).catch(() => {
+    wrap.innerHTML = '<p class="lp-sec-note">ההיסטוריה וההתאמות לא נטענו. אפשר לסגור את הפרטים ולפתוח שוב.</p>';
   });
 }
 
