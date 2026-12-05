@@ -21633,12 +21633,19 @@ const LEAD_STAGES = [
 const LEAD_STAGE_LABEL = Object.fromEntries(LEAD_STAGES);
 let leadWork = new Map();
 let leadWorkReady = false;
+// מתי לחזור וניסיונות (‏20280103090000). false עד שהמיגרציה רצה - ואז הכרטיס
+// בלי "מתוזמנים", ו"לחזור במועד" פותח את טופס היומן כמו קודם (הסקיל deploy-path)
+let leadNextReady = false;
+const LEAD_WORK_COLS = 'lead_id, stage, note, updated_at';
+const LEAD_WORK_NEXT_COLS = ', next_action_at, attempts, last_attempt_at';
 
 async function loadLeadWork(agentId){
-  const { data, error } = await sb
-    .from('lead_work')
-    .select('lead_id, stage, note, updated_at')
-    .eq('agent_id', agentId);
+  let res = await sb.from('lead_work').select(LEAD_WORK_COLS + LEAD_WORK_NEXT_COLS).eq('agent_id', agentId);
+  leadNextReady = !res.error;
+  if (res.error && !isMissingTableError(res.error)){
+    res = await sb.from('lead_work').select(LEAD_WORK_COLS).eq('agent_id', agentId);
+  }
+  const { data, error } = res;
   if (error){
     if (!isMissingTableError(error)) console.warn('טעינת שלבי הטיפול בלידים נכשלה:', error.message);
     leadWorkReady = false;
@@ -21648,14 +21655,29 @@ async function loadLeadWork(agentId){
   return new Map((data || []).map(r => [r.lead_id, r]));
 }
 
+/* שורה אחת של lead_work מהמסד, אחרי שטריגר כתב בה (מועד מהיומן,
+   agenda_lead_next_action) - כדי שהעותק המקומי לא יחזיר ערך ישן בשמירה הבאה */
+async function refreshLeadWorkRow(leadId){
+  if (!currentAgent || !leadNextReady) return;
+  const { data, error } = await sb.from('lead_work').select(LEAD_WORK_COLS + LEAD_WORK_NEXT_COLS)
+    .eq('lead_id', leadId).eq('agent_id', currentAgent.id).maybeSingle();
+  if (error) return;
+  if (data) leadWork.set(leadId, data);
+  else leadWork.delete(leadId);
+}
+
+/* ‏upsert רק של מה שהשתנה, ועוד השלב: עמודה שלא נשלחה לא נדרסת (מועד שהיומן כתב
+   בטריגר נשאר), והשלב נשלח תמיד כי lead_work_guard_archived בודק את השורה
+   המוצעת - בלי שלב היא "חדש", וליד בארכיון היה נחסם גם בשמירת הערה. */
 async function saveLeadWork(lead, patch){
   const agentId = currentAgent?.id;
   if (!agentId) return false;
   const prev = leadWork.get(lead.id) || { lead_id: lead.id, stage:'new', note:null };
-  const row = { ...prev, ...patch, lead_id: lead.id, agent_id: agentId, updated_at: new Date().toISOString() };
+  const now = new Date().toISOString();
+  const row = { lead_id: lead.id, agent_id: agentId, stage: prev.stage || 'new', updated_at: now, ...patch };
   const { error } = await sb.from('lead_work').upsert(row, { onConflict:'lead_id,agent_id' });
   if (error){ showToast('השמירה נכשלה: ' + heErr(error)); return false; }
-  leadWork.set(lead.id, row);
+  leadWork.set(lead.id, { ...prev, ...row });
   // השלב משנה את "איפה הלקוחות שלי" ואת "לידים שמחכים לך" בדף הבית
   scheduleNavCounts();
   return true;
@@ -28565,10 +28587,12 @@ function syncAgendaClientOptions(){
 
 function agendaPad(n){ return String(n).padStart(2, '0'); }
 
-/* פתיחת הטופס - ריק, מכרטיס לקוח/ה (‏clientId), או לעריכה (‏item). */
+/* פתיחת הטופס - ריק, מכרטיס לקוח/ה (‏clientId), מליד (‏leadId: הפריט מקושר לליד,
+   והמועד שלו נעשה "מתי לחזור" בתור הלידים - agenda_lead_next_action), או לעריכה (‏item). */
 function openAgendaForm(opts){
   const o = opts || {};
   const it = o.item || null;
+  document.getElementById('agLeadId').value = it ? '' : (o.leadId || '');
   document.getElementById('agAdd').open = true;
   gotoSection('accAgenda', 'agTitle', { scrollTo:'#agAdd' });
   syncAgendaClientOptions();
@@ -28598,6 +28622,8 @@ function resetAgendaForm(){
   document.getElementById('agForm').reset();
   document.getElementById('agAdd').open = false;
   document.getElementById('agEditId').value = '';
+  // ‏reset אינו מנקה input מוסתר שערכו נקבע מקוד
+  document.getElementById('agLeadId').value = '';
   document.getElementById('agSaveBtn').textContent = 'הוספה ליומן';
   document.getElementById('agCancelEdit').hidden = true;
 }
@@ -28644,6 +28670,8 @@ document.getElementById('agForm').addEventListener('submit', async (e)=>{
   }
 
   const editId = document.getElementById('agEditId').value;
+  const leadId = editId ? '' : document.getElementById('agLeadId').value;
+  if (leadId) payload.lead_id = leadId;
   const btn = document.getElementById('agSaveBtn');
   btn.disabled = true;
   const { error } = editId
@@ -28659,6 +28687,10 @@ document.getElementById('agForm').addEventListener('submit', async (e)=>{
     : (editId ? 'נשמר' : 'נוסף לרשימת המשימות הפתוחות'));
   resetAgendaForm();
   if (!editId && dueAt) offerGcalAfterMeeting(payload.kind);
+  // פריט מליד: המועד שלו הוא עכשיו "מתי לחזור" בכרטיס הליד
+  if (leadId && typeof refreshLeadWorkRow === 'function'){
+    refreshLeadWorkRow(leadId).then(() => { if (typeof renderLeads === 'function') renderLeads(currentAgent.id); });
+  }
   // הפריט שנוסף צריך להיראות: לשונית שמכילה אותו
   const d = dueAt ? new Date(dueAt) : null;
   agendaTab = !d ? 'open' : d < agendaDayStart(1) ? 'today' : d < agendaDayStart(8) ? 'week' : 'open';
