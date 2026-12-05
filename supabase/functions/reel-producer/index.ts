@@ -426,9 +426,10 @@ Deno.serve(async (req: Request) => {
         property_id: found.p.id,
         listing_number: found.p.listing_number,
         ...requestPaths(found.p.agent_id, found.p.id, requestId),
-        // הרינדור לוקח כמה דקות. אחרי רבע שעה בלי קובץ - הריצה נכשלה, ולבקש מחדש.
+        // הרינדור לוקח כמה דקות. ל-workflow יש 25 דקות; אחרי חצי שעה בלי קובץ הריצה
+        // נכשלה (הסיבה ביומן של Actions), ואפשר לבקש מחדש.
         poll_after_seconds: 180,
-        give_up_after_seconds: 900,
+        give_up_after_seconds: 1800,
       });
     }
 
@@ -464,6 +465,10 @@ Deno.serve(async (req: Request) => {
       if (typeof body.request_id !== "string" || !UUID.test(body.request_id)) return json({ error: "bad_request_id" }, 400);
       const found = await requestProperty(supabase, body);
       if ("error" in found) return json({ error: found.error }, found.status);
+      // ריצה חוזרת של אותה בקשה (‏Re-run ב-Actions, או ריצה שנפלה באמצע ההעלאה): השם
+      // קבוע, והעלאה חתומה אינה דורסת - ולכן מה שנשאר מהריצה הקודמת יורד קודם.
+      const old = requestPaths(found.p.agent_id, found.p.id, body.request_id);
+      await removePaths(supabase, [old.video_path, old.cover_path]);
       const urls = await signedUploads(supabase, `${found.p.agent_id}/${found.p.id}`, REQUEST_PREFIX, body.request_id);
       if ("error" in urls) return json({ error: "storage_error", detail: urls.error }, 500);
       return json({ ok: true, ...urls });

@@ -48,6 +48,23 @@ def fit(text, max_px, base, floor=40, ratio=0.6):
     return max(floor, min(base, int(max_px / (ratio * n))))
 
 
+def fit_text(text, max_px, base, floor=40, ratio=0.6):
+    """(טקסט, גודל גופן) לשורה אחת. כיתוב שאינו נכנס גם בגודל המינימלי מתקצר: קודם
+    מוותרים על פריטים מהסוף (רשימת מאפיינים מופרדת ב-" · "), ורק אז על מילים. השורה
+    היא nowrap, ולכן בלי הקיצור היא הייתה יוצאת מהאזור הבטוח או מתחת ללוגו."""
+    text = text or ""
+    limit = int(max_px / (ratio * floor))
+    if len(text) > limit:
+        parts = text.split(" · ")
+        while len(parts) > 1 and len(" · ".join(parts)) > limit:
+            parts.pop()
+        text = " · ".join(parts)
+        while len(text) > limit and " " in text:
+            text = text.rsplit(" ", 1)[0].rstrip(" ,·")
+        text = text[:limit]
+    return text, fit(text, max_px, base, floor, ratio)
+
+
 def e(t):
     return html.escape(t or "", quote=True)
 
@@ -121,12 +138,12 @@ def _scene_html(v, i, s, a, d):
     """סצנה אחת. a = זמן התחלה, d = אורך כולל החפיפה."""
     t = round(a + 1.6, 2)   # הרגע שבו הכיתוב כבר במקומו - לשם check_safe מדלג
     w = CAP_W[v]
-    f1 = fit(s["title"], w, 78, 46)
-    f2 = fit(s["sub"], w, 40, 28, 0.52)
+    title, f1 = fit_text(s["title"], w, 78, 46)
+    sub, f2 = fit_text(s.get("sub"), w, 40, 28, 0.52)
     img = e(s["img"])
     label = f'<div id="lb{i}" class="label" data-safe="{t}">{e(s["label"])}</div>' if s.get("label") else ""
-    l2 = f'<div id="b{i}" class="l2" data-safe="{t}" style="font-size:{f2}px">{e(s["sub"])}</div>' if s.get("sub") else ""
-    cap = f'<div id="a{i}" class="l1" data-safe="{t}" style="font-size:{f1}px">{e(s["title"])}</div>{l2}'
+    l2 = f'<div id="b{i}" class="l2" data-safe="{t}" style="font-size:{f2}px">{e(sub)}</div>' if sub else ""
+    cap = f'<div id="a{i}" class="l1" data-safe="{t}" style="font-size:{f1}px">{e(title)}</div>{l2}'
     head = (f'<div id="s{i}" class="clip scene" data-start="{a:.2f}" data-duration="{d:.2f}" '
             f'data-track-index="{i % 2}" style="z-index:{10 + i}">')
     bg = f'<img class="bg" src="{img}" alt=""><div class="tint"></div>'

@@ -68,6 +68,16 @@ def main():
     assert C.fit("סלון", 830, 78) == 78
     assert C.fit("דירת גן 5.5 חדרים עם גינה גדולה מאוד", 830, 78, 46) < 78
     assert C.fit("x" * 200, 830, 78, 46) == 46
+    # כיתוב שאינו נכנס גם בגודל המינימלי מתקצר, מהפריט האחרון, ונשאר בתוך הרוחב
+    long = "מעלית · חניה · ממ״ד · מרפסת שמש · מחסן · מיזוג"
+    for w in (C.CAP_W["band"], C.CAP_W["gallery"]):
+        txt, size = C.fit_text(long, w, 78, 46)
+        assert txt and long.startswith(txt) and not txt.endswith("·"), txt
+        assert len(txt) * size * 0.6 <= w, (txt, size, w)
+    assert C.fit_text("סלון", 830, 78, 46) == ("סלון", 78)
+    assert C.fit_text(None, 830, 40, 28) == ("", 40)
+    doc = C.compose(model(scenes=[{"img": "assets/p0.jpg", "label": "", "title": long, "sub": "", "dur": 4.0}]), "gallery")
+    assert "מיזוג" not in doc
     print("ok")
 
 

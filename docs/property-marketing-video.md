@@ -241,7 +241,7 @@ python marketing/reel_worker/voices_test.py   # בלי רשת
 | מקרה | מה מפעיל | חיוב | כישלון |
 | --- | --- | --- | --- |
 | נכס עם תמונה ראשית לרוחב | `property-video-create`, **רק כשהסוד `REEL_HF_LANDSCAPE` = `on`** ב-Supabase | כמו כל סרטון | `fail` → fal ביחס 16:9, המסלול שהיה |
-| רילס ש-Grok מבקש לשיווק | `reel-producer?action=request_render` | אין | אין קובץ אחרי רבע שעה; Grok מבקש שוב |
+| רילס ש-Grok מבקש לשיווק | `reel-producer?action=request_render` | אין | אין קובץ אחרי חצי שעה; Grok מבקש שוב |
 
 **תמונה לרוחב.** הבקשה נפתחת ב-`rendering` / `site_reel` עם `aspect_ratio = 16:9` ו-
 `fallback_reason = landscape_main_image`. ‏`reel-producer` מחזיר עליה `template: "HF"` ב-`job_data`
@@ -267,6 +267,8 @@ python marketing/reel_worker/voices_test.py   # בלי רשת
 היומי, ולכן אחרי הפרסום Grok מצרף אותו לדף הנכס ב-`daily_attach` הקיים, עם אותם
 `video_path` ו-`cover_path`. רילס שלא פורסם ולא צורף נשאר בדלי (אין ניקוי אוטומטי).
 הנכס חייב להיות `active` ועם תמונות; אחרת `property_not_active` / `no_images`.
+**ריצה שנכשלה אינה מדווחת ל-Grok**: הוא רואה `ready: false` עד `give_up_after_seconds` (חצי
+שעה, מעל 25 הדקות של ה-workflow), והסיבה כתובה רק ביומן של Actions.
 
 **בדיקה בלי חיוב, לפני שמדליקים את המתג:** Actions → "רילס - הגיבוי של האתר" → Run workflow,
 עם `property_id` של נכס פעיל ו-`request_id` שהוא UUID חדש (בלי `job_id`). ירוק = ה-runner

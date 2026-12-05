@@ -75,8 +75,8 @@ def load_kit():
 def to_png(src, dst, max_px=None, trim=False):
     """ממיר ל-png/jpg ומקטין. trim חותך שוליים אחידים (לבנים או שקופים) (לוגו של משרד מגיע
     לעתים קרובות כסמל קטן באמצע ריבוע לבן, ואז הוא נעלם בגודל של 108 פיקסלים)."""
-    from PIL import Image, ImageChops
-    im = Image.open(src)
+    from PIL import Image, ImageChops, ImageOps
+    im = ImageOps.exif_transpose(Image.open(src))   # תמונה מטלפון: הכיוון ב-EXIF, כמו prep_bg בתבנית D
     im = im.convert("RGBA") if dst.endswith(".png") else im.convert("RGB")
     if trim:
         flat = Image.new("RGB", im.size, "#fff")
@@ -140,10 +140,11 @@ def pick_music(track=None):
     ביד) - ברירת המחדל אם הקובץ כאן, ואחרת funky_house שבריפו."""
     music_dir = os.path.join(WORKER, "brand", "music")
     tracks = json.load(open(os.path.join(music_dir, "tracks.json"), encoding="utf-8"))
-    for key in ([track] if track else [tracks["default"], "funky_house"]):
+    for key in dict.fromkeys([track or tracks["default"], "funky_house"]):
         f = os.path.join(music_dir, tracks["tracks"][key]["file"])
         if os.path.exists(f):
             return f, tracks["tracks"][key]
+    print("::warning::no music file found; the reel will have voice only", file=sys.stderr)
     return None, {}
 
 

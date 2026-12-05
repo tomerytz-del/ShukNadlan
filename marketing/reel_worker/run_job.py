@@ -222,11 +222,14 @@ def render_d(data):
 
 
 def upload(urls, video, cover):
-    put_file(urls["video"]["signed_url"], video, "video/mp4")
+    """השער עולה לפני הסרטון: request_status מדווח "מוכן" לפי הסרטון, ולכן כשהוא שם
+    השער כבר חייב להיות שם. מחזיר את נתיב השער, או None כשאין."""
+    cover_path = None
     if cover and os.path.exists(cover):
         put_file(urls["cover"]["signed_url"], cover, "image/jpeg")
-        return urls["cover"]["path"]
-    return None
+        cover_path = urls["cover"]["path"]
+    put_file(urls["video"]["signed_url"], video, "video/mp4")
+    return cover_path
 
 
 def render_request(property_id, request_id, variant):
