@@ -7520,6 +7520,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .sn-link.sn-wn{flex:0 0 36px;position:relative}
   .sn-wn .sn-label{flex:1;text-align:start}
   .sn-count.sn-wn-n{background:#F2C230;color:#0E1A33}
+  /* נקודה על האווטאר כשיש עדכון שלא נראה: בטלפון אין סרגל צד, והכניסה ל"מה
+     חדש" היא מתפריט הפרופיל. אלמנט אח ולא ::after, כי האווטאר חותך (overflow). */
+  .avatar-holder{position:relative;display:flex;flex-shrink:0}
+  .wn-avatar-dot{position:absolute;top:-1px;inset-inline-end:-1px;width:12px;height:12px;border-radius:50%;
+    background:#F2C230;border:2px solid #fff;box-sizing:content-box;pointer-events:none}
 
   /* "נכסים" - שתי לשוניות, "דורש תשומת לב" ו"כלים לנכס" (assets/crm-properties.js,
      docs/properties-unified.md). הרשימה עצמה היא עדיין .prop-tab, והכרטיס
@@ -8076,12 +8081,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
            ה-DOM (אווטאר ← שם) הוא גם סדר ה-Tab וגם הסדר שנראה על המסך משמאל
            לימין, בלי לסדר מחדש את הקוד. -->
       <div class="agent-id menu-wrap profile-wrap">
-        <button type="button" class="avatar" id="avatarBtn"
+        <span class="avatar-holder"><button type="button" class="avatar" id="avatarBtn"
                 aria-haspopup="true" aria-expanded="false" aria-controls="profilePanel"
                 aria-label="הפרופיל וההגדרות שלי" title="הפרופיל וההגדרות שלי">
           <span id="avatarInitial">·</span>
           <img id="avatarPhoto" alt="" hidden>
-        </button>
+        </button><span class="wn-avatar-dot" id="wnAvatarDot" hidden></span></span>
         <div class="agent-id-text">
           <div class="agent-name" id="agentName">-</div>
           <!-- התגית היא קישור ולא תווית: "מה יש לי" ו"מה אפשר לשדרג" הן אותה

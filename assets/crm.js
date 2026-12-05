@@ -2429,6 +2429,13 @@ function wnBadgeCount(){
   return wnNewCount() + ((wnFeed && wnFeed.drafts) || []).length;
 }
 
+/* המונה בסרגל הצד והנקודה על האווטאר, אחרי כל שינוי במצב */
+function wnSyncBadge(){
+  const dot = document.getElementById('wnAvatarDot');
+  if (dot) dot.hidden = !wnBadgeCount();
+  renderSideNav();
+}
+
 async function wnFetch(){
   const { data, error } = await sb.rpc('crm_updates_feed');
   if (error) throw error;
@@ -2445,7 +2452,7 @@ function detectWhatsNew(uid){
     try {
       await wnFetch();
       if (wnProbedFor !== uid || !wnFeed) return;
-      renderSideNav();
+      wnSyncBadge();
       wnAutoOpen(uid);
     } catch { if (wnProbedFor === uid) wnProbedFor = null; }
   });

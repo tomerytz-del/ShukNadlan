@@ -214,7 +214,8 @@ begin
     update public.crm_updates
        set status = 'published',
            published_at = coalesce(published_at, now()),
-           approved_by = auth.uid()
+           -- מי שאישר/ה בפרסום הראשון נשאר/ת רשום/ה גם אחרי שמירה חוזרת
+           approved_by = case when published_at is null then auth.uid() else approved_by end
      where id = v_id;
   end if;
   return v_id;

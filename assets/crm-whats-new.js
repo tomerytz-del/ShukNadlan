@@ -182,7 +182,7 @@ async function wnReload(){
   }
   wnNoteFresh();
   wnRender();
-  renderSideNav();
+  wnSyncBadge();
 }
 
 async function wnOpen(){
@@ -207,7 +207,7 @@ async function wnOpen(){
 async function wnMarkSeen(){
   if (!wnFeed || !wnNewCount()) return;
   wnFeed.seen_at = new Date().toISOString();
-  renderSideNav();
+  wnSyncBadge();
   const { error } = await sb.rpc('crm_updates_mark', { p_seen: true });
   if (error) console.warn('סימון "מה חדש" כנקרא נכשל:', error);
 }
