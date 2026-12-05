@@ -13760,7 +13760,7 @@ function photoAiHook(slot){
     run: async (blob)=>{
       const image = String(await readAsDataUrl(blob)).split(',')[1] || '';
       const { ok, data } = await edgeCall(`${SUPABASE_URL}/functions/v1/property-photo-ai`,
-        { kind:'declutter', mime: blob.type || 'image/jpeg', image });
+        { kind:'declutter', agent_id: currentAgent.id, mime: blob.type || 'image/jpeg', image });
       if (!ok || !data.image) throw photoAiError(data.detail || heErr({ code:data.error, message:data.error }));
       const bin = atob(data.image);
       const bytes = new Uint8Array(bin.length);

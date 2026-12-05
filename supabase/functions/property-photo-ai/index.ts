@@ -44,11 +44,15 @@ Deno.serve(async (req: Request) => {
   if (userErr || !userData.user) return json({ error: "unauthorized" }, 401);
   const gate = await mfaGate(auth);
   if (gate) return json({ error: gate.error }, gate.status);
-  const { data: member } = await userClient.from("agency_members")
-    .select("id").eq("user_id", userData.user.id).eq("active", true).maybeSingle();
-  if (!member?.id) return json({ error: "forbidden" }, 403);
-
   const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+  // למשתמש/ת יכולה להיות יותר מחברות פעילה אחת (maybeSingle היה נכשל שם, והכפתור
+  // היה עונה 403). ה-CRM שולח את הכרטיס שבו הוא עובד; הוא מתקבל רק אם הוא
+  // אחת החברויות הפעילות של אותו JWT.
+  const { data: members } = await userClient.from("agency_members")
+    .select("id").eq("user_id", userData.user.id).eq("active", true).order("created_at").limit(20);
+  const wanted = String(body.agent_id || "");
+  const member = (members || []).find((m) => m.id === wanted) || (members || [])[0];
+  if (!member?.id) return json({ error: "forbidden" }, 403);
   const kind = String(body.kind || "");
   const mime = String(body.mime || "");
   const image = typeof body.image === "string" ? body.image : "";
