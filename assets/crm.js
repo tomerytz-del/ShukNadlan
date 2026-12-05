@@ -27212,26 +27212,30 @@ const TL_LEAD_SRC = {
 };
 const TL_AGENDA = { meeting:'פגישה', showing:'סיור', signing:'חתימה', call:'שיחה חוזרת', task:'משימה' };
 const TL_WA = { confirm:'אישור פגישה', reminder:'תזכורת', reminder_day:'תזכורת יום לפני', update:'עדכון פגישה',
-  cancel:'ביטול פגישה', noreply:'תזכורת למי שלא אישר/ה', feedback:'בקשת משוב' };
+  cancel:'ביטול פגישה', feedback:'בקשת משוב' };
+/* הערכים שהמסד מתיר (20270319090000_meeting_client_followup.sql) */
+const TL_RESPONSE = { confirmed:'הלקוח/ה אישר/ה', canceled:'הלקוח/ה ביטל/ה', reschedule:'הלקוח/ה ביקש/ה מועד אחר' };
+const TL_FEEDBACK = { liked:'אהבתי', unsure:'לא בטוח/ה', not_for_me:'לא בשבילי' };
 function tlWhen(t){ return t ? new Date(t).toLocaleString('he-IL', { dateStyle:'short', timeStyle:'short' }) : ''; }
 function timelineItemHtml(r){
   const x = r.extra || {};
   let icon = '•', head = '', body = r.detail || '';
   if (r.kind === 'lead'){
     icon = /^facebook|^instagram|^meta_ads/.test(r.source) ? '💬' : '📥';
-    head = 'פנייה · ' + (TL_LEAD_SRC[r.source] || TL_LEAD_SRC[r.title] || 'האתר');
+    const src = TL_LEAD_SRC[r.source] || TL_LEAD_SRC[r.title];
+    head = 'פנייה' + (src ? ' · ' + src : '');
     if (x.locked) body = 'ליד נעול - פותחים אותו ב"הלידים שלי" כדי לראות את ההודעה.';
   } else if (r.kind === 'agenda'){
     icon = '📅';
     head = (TL_AGENDA[r.source] || 'ביומן') + (r.title ? ' · ' + r.title : '');
-    body = [r.detail, x.client_response === 'confirmed' ? 'הלקוח/ה אישר/ה' : x.client_response === 'declined' ? 'הלקוח/ה ביטל/ה' : '',
-      x.feedback ? 'משוב: ' + x.feedback : ''].filter(Boolean).join(' · ');
+    body = [x.due_at ? 'מועד: ' + tlWhen(x.due_at) : '', r.detail, TL_RESPONSE[x.client_response] || '',
+      TL_FEEDBACK[x.feedback] ? 'משוב: ' + TL_FEEDBACK[x.feedback] : ''].filter(Boolean).join(' · ');
   } else if (r.kind === 'wa_out'){
     icon = '📤';
     head = 'וואטסאפ ללקוח/ה · ' + (TL_WA[r.source] || 'הודעה') + (r.title ? ' (' + r.title + ')' : '');
   } else if (r.kind === 'showcase'){
     icon = '🏠';
-    head = r.source === 'sent' ? 'מיניסייט נשלח' + (x.views ? ' · ' + x.views + ' צפיות' : '')
+    head = r.source === 'items' ? (x.count > 1 ? x.count + ' נכסים נשלחו במיניסייט' : 'נכס נשלח במיניסייט')
       : r.source === 'client' ? 'הודעה מהלקוח/ה במיניסייט' : 'הודעה במיניסייט';
   }
   return `<div class="tl-item"><div class="tl-head"><span aria-hidden="true">${icon}</span><b>${esc(head)}</b><span class="tl-when">${esc(tlWhen(r.at))}</span></div>`
@@ -27250,10 +27254,12 @@ async function toggleClientCalls(c, btn, el){
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
   box = document.createElement('div');
   box.className = 'client-calls';
-  box.innerHTML = calls === null && tl.error
-    ? '<div class="empty-state">שגיאה בטעינת ההיסטוריה</div>'
-    : (items.length ? items.map(i => i.html).join('')
-      : '<div class="empty-state">אין עדיין קשר מתועד עם הלקוח/ה.</div>');
+  // הפונקציה עוד לא במסד (האתר עולה לפני המיגרציה) - השיחות לבד, בשקט. כל כשל אחר נאמר.
+  const tlMissing = tl.error && (tl.error.code === 'PGRST202' || tl.error.code === '42883');
+  const failed = calls === null || (tl.error && !tlMissing);
+  box.innerHTML = (failed ? '<div class="empty-state">חלק מההיסטוריה לא נטען. אפשר לסגור ולפתוח שוב.</div>' : '')
+    + (items.length ? items.map(i => i.html).join('')
+      : failed ? '' : '<div class="empty-state">אין עדיין קשר מתועד עם הלקוח/ה.</div>');
   (el.querySelector('.cc-bar') || el.querySelector('.lead-actions')).insertAdjacentElement('afterend', box);
 }
 
@@ -27297,7 +27303,8 @@ function openClientFromParam(id, focus){
       if (cta) cta.click();
       return;
     }
-    const btn = el.querySelector('.client-calls-btn');
+    // נפתח מעצמו רק למי שיש יומן שיחות (הקישור מסיכום שיחה), כמו לפני שההיסטוריה נפתחה לכולם
+    const btn = callsBlockVisible() && el.querySelector('.client-calls-btn');
     if (btn && !el.querySelector('.client-calls')) toggleClientCalls(c, btn, el);
   }, 450);
 }

@@ -9,7 +9,8 @@
 --               ליד שיחה (lead_type = 'call') לא כאן - הוא כבר מוצג כשיחה.
 --   agenda    - פגישה או משימה ביומן עם הלקוח/ה (לא משימות אוטומטיות).
 --   wa_out    - הודעה שיצאה ללקוח/ה בוואטסאפ מהמערכת (אישור פגישה, תזכורת, משוב).
---   showcase  - מיניסייט שנשלח, והודעות בו (מהלקוח/ה או מהסוכן/ת).
+--   showcase  - נכסים שנשלחו במיניסייט (כל שליחה), והודעות בו (מהלקוח/ה או מהסוכן/ת).
+--   פגישה ביומן מתוארכת לפי מתי נקבעה (המועד ב-extra.due_at), כדי שפגישה עתידית לא תעמוד בראש.
 --
 -- **מה שהסוכן/ת רואה, ולא יותר:** רק כרטיס שלו/ה (או שהופנה אליו/ה), ורק המגע **שלו/ה** עם
 -- הלקוח/ה (agent_id = current_agent_id(), כמו loadClientCalls). הטלפון עצמו לא יוצא; ההודעה של
@@ -38,20 +39,27 @@ as $$
            l.id as ref_id,
            jsonb_build_object('property_id', l.property_id, 'locked', l.status <> 'unlocked', 'deal_type', l.deal_type,
              'summary', case when l.status = 'unlocked'
-               then nullif(translate(left(sl.payload ->> 'conversation_summary', 600), '–—', '--'), '') end) as extra
+               then nullif(translate(left(sl.summary, 600), '–—', '--'), '') end) as extra
     from public.leads l
     -- סיכום השיחה בעמוד (פייסבוק/אינסטגרם) - Grok שולח אותו ב-conversation_summary, ו-
     -- social-lead-intake שומרת את כל מה שנשלח ב-payload. גלוי רק בליד פתוח, כמו ההודעה.
-    left join public.social_leads sl on sl.lead_id = l.id
+    -- lead_id אינו ייחודי שם (הודעה ותגובה של אותו אדם מגיעות לאותו ליד) - האחרון בלבד, אחרת
+    -- הליד היה מוכפל ברשימה.
+    left join lateral (
+      select x.payload ->> 'conversation_summary' as summary from public.social_leads x
+      where x.lead_id = l.id and coalesce(x.payload ->> 'conversation_summary', '') <> ''
+      order by x.received_at desc limit 1
+    ) sl on true
     cross join c cross join me
     where (l.agent_id = me.id or l.referred_by = me.id)
       and length(c.tail) = 9
       and l.lead_type <> 'call'
       and right(regexp_replace(coalesce(l.phone_e164, l.raw_phone, ''), '\D', '', 'g'), 9) = c.tail
 
+    -- לפי מתי נקבע, לא לפי המועד: פגישה בחודש הבא אינה "הקשר האחרון". המועד ב-extra.
     union all
-    select coalesce(i.due_at, i.created_at), 'agenda', i.kind, i.title, left(i.notes, 300), i.id,
-           jsonb_build_object('status', i.status, 'client_response', i.client_response, 'feedback', left(i.client_feedback, 300))
+    select i.created_at, 'agenda', i.kind, i.title, left(i.notes, 300), i.id,
+           jsonb_build_object('status', i.status, 'due_at', i.due_at, 'client_response', i.client_response, 'feedback', i.client_feedback)
     from public.agent_agenda_items i, c, me
     where i.client_id = c.id and i.agent_id = me.id and i.auto_kind is null
 
@@ -59,12 +67,17 @@ as $$
     select coalesce(m.sent_at, m.created_at), 'wa_out', m.kind, i.title, null, i.id, jsonb_build_object('mode', m.mode)
     from public.agent_agenda_client_messages m
     join public.agent_agenda_items i on i.id = m.item_id, c, me
-    where i.client_id = c.id and i.agent_id = me.id and m.status = 'sent'
+    -- noreply היא בדיקה פנימית שמתריעה לסוכן/ת, ולא הודעה ללקוח/ה
+    where i.client_id = c.id and i.agent_id = me.id and m.status = 'sent' and m.kind <> 'noreply'
 
+    -- כל שליחה של נכסים למיניסייט (אותו מיניסייט מקבל נכסים שוב ושוב), מקובצת לפי דקה
     union all
-    select s.created_at, 'showcase', 'sent', null, null, s.id, jsonb_build_object('views', s.view_count)
-    from public.client_showcases s, c, me
+    select min(it.created_at), 'showcase', 'items', null, null, s.id,
+           jsonb_build_object('count', count(*), 'views', max(s.view_count))
+    from public.client_showcase_items it
+    join public.client_showcases s on s.id = it.showcase_id, c, me
     where s.client_id = c.id and s.agent_id = me.id
+    group by s.id, date_trunc('minute', it.created_at)
 
     union all
     select sm.created_at, 'showcase', sm.author, null, left(sm.body, 600), s.id, null
