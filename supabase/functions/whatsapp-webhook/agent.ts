@@ -2290,8 +2290,6 @@ const TOOLS: Anthropic.Tool[] = [
 // ---------------------------------------------------------------------------
 interface ToolContext {
   supabase: SupabaseClient;
-  /** תוצאת כלי בתור הזה נשאה טקסט חיצוני שבדיקת ההזרקה סימנה (‏externalText):
-   *  מכאן ועד סוף התור כלי שכותב אינו רץ. */
   agent: AgentRow;
   conv: ConversationState;
   /** הודעות כפתורים שיוצאות אחרי התשובה (‏index.ts). חסר בתור שאינו מוואטסאפ. */
@@ -12157,7 +12155,6 @@ export async function runAgentTurn(opts: {
       // המודל רואה רק את `tools`, אבל שם של כלי הוא טקסט שהוא כותב — הגבול
       // נאכף כאן ולא רק ברשימה שנשלחה אליו.
       const toolStart = Date.now();
-      // טקסט חיצוני שסומן בתוצאת כלי קודמת בתור הזה: כלי שכותב אינו רץ (‏externalText)
       const blocked = !!allowedTools && !allowedTools.has(use.name);
       if (!blocked && agentToolMutates(use.name)) mutated = true;
       const result = blocked
@@ -12244,6 +12241,5 @@ export async function runAgentTurn(opts: {
     }
   }
 
-  // האזהרה מודבקת בקוד, ולכן אינה תלויה במה שהמודל כתב
   return finalText;
 }
