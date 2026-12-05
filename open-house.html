@@ -37,7 +37,7 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
     if(at<0)return s;
     var path=s.slice(at+MARK.length).split(/[?#]/)[0];
     if(!path)return s;
-    return s.slice(0,at)+'/storage/v1/render/image/public/'+path+'?width=800&quality=60';
+    return s.slice(0,at)+'/storage/v1/render/image/public/'+path+'?width=800&resize=contain&quality=60';
   }
   var now=new Date().toISOString();
   var q='https://obookujgolazrwycsiyn.supabase.co/rest/v1/properties?select=images,created_at'
@@ -1301,7 +1301,7 @@ function fairThumb(url){
   if (at < 0) return s;
   const path = s.slice(at + mark.length).split(/[?#]/)[0];
   if (!path) return s;
-  return s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=800&quality=60';
+  return s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=800&resize=contain&quality=60';
 }
 
 async function loadFairProperties(){
