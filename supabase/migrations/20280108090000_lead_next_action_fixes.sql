@@ -10,6 +10,10 @@
 --    שמתעדכנת (Google, וואטסאפ) הייתה דורסת אותו. בשלב סופי היא עדיין מאפסת.
 -- 3. ‏lead_set_next דוחה ליד בשלב סופי (final_stage): ביומן הייתה נוצרת משימה עם תזכורות,
 --    והמועד היה מתאפס מיד - "נוסף ליומן" על ליד סגור שלא מופיע ב"מתוזמנים".
+-- 4. ‏lead_work_final_stage: ב"לא רלוונטי" (וארכוב) מתבטלות גם "משימות" פתוחות שמקושרות לליד,
+--    כי אחרי סעיף 1 הן כבר לא נסגרות עם השיחות, והתזכורות שלהן היו ממשיכות על ליד שירד.
+--    ב"נסגר בהצלחה" הן נשארות: "לשלוח הסכם" אחרי עסקה הוא עבודה אמיתית. פגישה, סיור וחתימה
+--    נשארים בשניהם, כמו בכלל הארכיון.
 
 create or replace function public.lead_close_callbacks(p_lead_id uuid, p_agent_id uuid, p_status text)
 returns void
@@ -121,3 +125,27 @@ $$;
 
 revoke all on function public.lead_set_next(uuid, timestamptz, text) from public, anon, authenticated;
 grant execute on function public.lead_set_next(uuid, timestamptz, text) to authenticated;
+
+create or replace function public.lead_work_final_stage()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.stage in ('won', 'not_relevant')
+     and (tg_op = 'INSERT' or old.stage is distinct from new.stage) then
+    perform public.lead_close_callbacks(new.lead_id, new.agent_id, 'canceled');
+    if new.stage = 'not_relevant' then
+      update public.agent_agenda_items
+         set status = 'canceled'
+       where agent_id = new.agent_id and lead_id = new.lead_id
+         and auto_kind is null and kind = 'task' and status = 'open';
+    end if;
+    perform public.lead_work_sync_next_action(new.lead_id, new.agent_id);
+  end if;
+  return null;
+end;
+$$;
+
+revoke all on function public.lead_work_final_stage() from public, anon, authenticated;
