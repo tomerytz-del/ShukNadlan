@@ -7338,6 +7338,32 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     .lp-card>.lp-foot{grid-column:2;grid-row:2;margin-top:0}
     .lp-card>.lp-outcome,.lp-card>.lp-details{grid-column:1 / -1}
   }
+  /* חיפוש ורשימה-ופרטים במחשב (שלב 3, docs/lead-card.md). הסף ב-@container של
+     העטיפה ולא ב-@media: רוחב האזור תלוי בתפריט הצד. ‏leadsWideNow קורא את
+     ה-display של החלונית, כדי שהסף יהיה רק כאן. */
+  .lp-search{width:100%;box-sizing:border-box}
+  .lp-search[hidden]{display:none}
+  .leads-split-wrap{container-type:inline-size}
+  .lp-pane{display:none}
+  .lp-row{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;text-align:start;font:inherit;color:var(--nv-ink);
+    background:#fff;border:1px solid var(--nv-line);border-radius:12px;padding:8px 10px;cursor:pointer;min-height:60px}
+  .lp-row .lp-avatar{width:34px;height:34px;font-size:14px}
+  .lp-row:hover{border-color:var(--nv-chip-line);background:var(--nv-ground)}
+  .lp-row[aria-current="true"]{border-color:var(--nv-navy);background:#EEF2F8;box-shadow:inset -3px 0 0 var(--nv-navy)}
+  .lp-row.is-unread{box-shadow:inset -3px 0 0 var(--nv-accent)}
+  .lp-row.is-urgent{box-shadow:inset -3px 0 0 var(--nv-urgent)}
+  .lp-row.is-urgent .lp-avatar{background:var(--nv-urgent);color:#fff}
+  .lp-row-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
+  .lp-row-top,.lp-row-sub{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+  .lp-row .lp-name{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+  .lp-row-time{flex:none;font-size:12px;color:var(--nv-muted)}
+  .lp-row-text{min-width:0;font-size:13px;color:var(--nv-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lp-row-sub .ui-tag,.lp-row-sub .lp-st{flex:none}
+  @container (min-width:860px){
+    .leads-split.has-pane{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:16px;align-items:start}
+    .leads-split.has-pane .lp-list{gap:6px}
+    .lp-pane{display:block;container-type:inline-size;position:sticky;top:101px;max-height:calc(100vh - 121px);max-height:calc(100dvh - 121px);overflow:auto}
+  }
   .lp-skel-wrap{display:flex;flex-direction:column;gap:12px}
   .lp-skel{display:flex;gap:12px;padding:16px 18px;border:1px solid var(--nv-line);border-radius:18px;background:#fff}
   .lp-skel>span:first-child{width:44px;height:44px;border-radius:50%;background:#EEF2F8;flex:none}
@@ -9589,11 +9615,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <button type="button" class="ui-tab" role="tab" data-leads-tab="demand" aria-selected="false">ביקוש פתוח · <span data-n>·</span></button>
             <button type="button" class="ui-tab" role="tab" data-leads-tab="archive" aria-selected="false">ארכיון · <span data-n>0</span></button>
           </div>
+          <input type="search" id="leadsSearch" class="filter-input lp-search" placeholder="חיפוש לפי שם, טלפון או עיר" aria-label="חיפוש לידים" autocomplete="off">
           <div class="ui-chips ui-chips--scroll" data-ui-single id="leadsSrc" role="group" aria-label="מקור הליד"></div>
           <div class="ui-count" id="leadsCountLine"></div>
         </div>
         <div id="fairClickHost" hidden></div>
-        <div id="leadsList" class="lp-list"></div>
+        <!-- במחשב: רשימה ופרטים זה לצד זה (@container, ‏#leadsPane מוצגת רק ברוחב; leadsWideNow ב-crm-leads.js) -->
+        <div class="leads-split-wrap" id="leadsSplitWrap"><div class="leads-split" id="leadsSplit">
+          <div id="leadsList" class="lp-list"></div>
+          <aside id="leadsPane" class="lp-pane" aria-label="פרטי הליד"></aside>
+        </div></div>
         <div class="ui-more-row ui-scope" id="leadsMore"></div>
 
         <!-- "הגדרות לידים" - קיצור, לא עותק: ההעדפות עצמן ב"ההגדרות שלי"
