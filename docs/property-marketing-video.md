@@ -244,7 +244,8 @@ python marketing/reel_worker/voices_test.py   # בלי רשת
 | רילס ש-Grok מבקש לשיווק | `reel-producer?action=request_render` | אין | אין קובץ אחרי רבע שעה; Grok מבקש שוב |
 
 **תמונה לרוחב.** הבקשה נפתחת ב-`rendering` / `site_reel` עם `aspect_ratio = 16:9` ו-
-`fallback_reason = landscape_main_image`. ‏`run_job.py` מזהה אותה לפי ה-`aspect_ratio` ומפיק
+`fallback_reason = landscape_main_image`. ‏`reel-producer` מחזיר עליה `template: "HF"` ב-`job_data`
+(בקשה ביחס 16:9 שבידי הגיבוי), ו-`run_job.py` מפיק לפיו
 רילס 9:16 שבו התמונות נשארות רחבות (רק העריכות `band` ו-`gallery`; ‏`full` חותכת לאורך).
 ה-`aspect_ratio` נשאר 16:9 על הבקשה בכוונה: אם הגיבוי נכשל, fal מפיק לפיו. ‏`complete` מסמן
 `template = 'HF'`. **המתג כבוי כברירת מחדל**, ואז נכס כזה הולך ישר ל-fal כמו עד היום.

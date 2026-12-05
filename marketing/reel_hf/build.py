@@ -22,6 +22,7 @@ voices.py (קול אחד לרילס). מה ששונה הוא רק התמונה �
 "תבנית HyperFrames".
 """
 import argparse
+import functools
 import importlib.util
 import json
 import os
@@ -61,8 +62,9 @@ def mean_db(path):
     return float(m.group(1))
 
 
+@functools.lru_cache(maxsize=1)
 def load_kit():
-    """reel.py של הערכה, כמו ש-run_job.py טוען אותו. לא נערך ולא מועתק."""
+    """reel.py של הערכה, כמו ש-run_job.py טוען אותו. לא נערך ולא מועתק. פעם אחת לריצה."""
     import run_job as RJ
     spec = importlib.util.spec_from_file_location("reel", os.path.join(WORKER, "tools", "reel.py"))
     R = importlib.util.module_from_spec(spec)
@@ -133,9 +135,21 @@ def mix_audio(vo_files, starts, total, music, tr, out):
         "-t", f"{total:.2f}", "-ar", "44100", "-ac", "2", "-b:a", "192k", out])
 
 
-def build(data, out, tts=None, variant=None, music=None, render=False, wide=False):
-    """בונה את הפרויקט ב-out. מחזיר {"variant", "dir", "video", "cover", "duration", "lines"}.
-    wide: לבחור רק מהעריכות שמשאירות תמונה לרוחב רחבה (נכס עם תמונה ראשית לרוחב)."""
+def pick_music(track=None):
+    """(קובץ, מטא) של הרצועה. track = השם ש-run_job.fetch_music החזיר; בלי שם (הרצה
+    ביד) - ברירת המחדל אם הקובץ כאן, ואחרת funky_house שבריפו."""
+    music_dir = os.path.join(WORKER, "brand", "music")
+    tracks = json.load(open(os.path.join(music_dir, "tracks.json"), encoding="utf-8"))
+    for key in ([track] if track else [tracks["default"], "funky_house"]):
+        f = os.path.join(music_dir, tracks["tracks"][key]["file"])
+        if os.path.exists(f):
+            return f, tracks["tracks"][key]
+    return None, {}
+
+
+def build(data, out, tts, variant=None, music=None, track=None, render=False, wide=False):
+    """בונה את הפרויקט ב-out. מחזיר {"variant", "video", "cover", "duration"}.
+    tts(text, dst) כותב משפט אחד לקובץ. wide: רק עריכות שמשאירות תמונה לרוחב רחבה."""
     R, RJ = load_kit()
     p = RJ.snapshot_property(data)
     n = p.get("listing_number")
@@ -148,6 +162,22 @@ def build(data, out, tts=None, variant=None, music=None, render=False, wide=Fals
     lines = R.v3_script(p, slides)
     if any(not (l or "").strip() for l in lines):
         raise RuntimeError(f"empty voice-over line: {lines}")
+
+    # ---- קול: משפט לכל סצנה, באותו קיצוץ שקט של תבנית D. לפני ההורדות, כדי שכישלון
+    # של הקול (ואז בנייה מחדש בקול אחר) לא יוריד את התמונות פעמיים.
+    os.makedirs(out, exist_ok=True)
+    vo, vo_d = [], []
+    for i, line in enumerate(lines):
+        raw, cut = os.path.join(out, f"vo{i}_raw.mp3"), os.path.join(out, f"vo{i}.wav")
+        tts(line, raw)
+        if not os.path.exists(raw) or os.path.getsize(raw) == 0:
+            raise RuntimeError(f"0-byte voice file for line {i + 1}")
+        sh(["ffmpeg", "-y", "-v", "error", "-i", raw, "-af",
+            "silenceremove=start_periods=1:start_threshold=-50dB,areverse,"
+            "silenceremove=start_periods=1:start_threshold=-60dB,areverse,adelay=40:all=1,apad=pad_dur=0.04",
+            "-ar", "44100", "-ac", "2", cut])
+        vo.append(cut)
+        vo_d.append(duration(cut))
 
     assets = os.path.join(out, "assets")
     os.makedirs(assets, exist_ok=True)
@@ -173,24 +203,6 @@ def build(data, out, tts=None, variant=None, music=None, render=False, wide=Fals
         except Exception as ex:  # לוגו שלא ירד אינו סיבה לא להפיק - השם והמשרד בטקסט
             print(f"::warning::agency logo unavailable ({ex})", file=sys.stderr)
 
-    # ---- קול: משפט לכל סצנה, באותו קיצוץ שקט של תבנית D
-    if tts is None:
-        voice, rate, pitch = R.VOICES["male"]
-        base = R.tts
-        tts = lambda text, dst: base(text, dst, voice, rate, pitch)  # noqa: E731
-    vo, vo_d = [], []
-    for i, line in enumerate(lines):
-        raw, cut = os.path.join(out, f"vo{i}_raw.mp3"), os.path.join(out, f"vo{i}.wav")
-        tts(line, raw)
-        if not os.path.exists(raw) or os.path.getsize(raw) == 0:
-            raise RuntimeError(f"0-byte voice file for line {i + 1}")
-        sh(["ffmpeg", "-y", "-v", "error", "-i", raw, "-af",
-            "silenceremove=start_periods=1:start_threshold=-50dB,areverse,"
-            "silenceremove=start_periods=1:start_threshold=-60dB,areverse,adelay=40:all=1,apad=pad_dur=0.04",
-            "-ar", "44100", "-ac", "2", cut])
-        vo.append(cut)
-        vo_d.append(duration(cut))
-
     # ---- ציר הזמן: כל סצנה עולה רבע שנייה לפני המשפט שלה
     durs = [max(MIN_SCENE, d + GAP + (0.25 if i == 0 else 0)) for i, d in enumerate(vo_d[:-1])]
     starts, t = [], 0.0
@@ -206,13 +218,7 @@ def build(data, out, tts=None, variant=None, music=None, render=False, wide=Fals
 
     tr = {}
     if music is None:
-        music_dir = os.path.join(WORKER, "brand", "music")
-        tracks = json.load(open(os.path.join(music_dir, "tracks.json"), encoding="utf-8"))
-        for key in (tracks["default"], "funky_house"):
-            f = os.path.join(music_dir, tracks["tracks"][key]["file"])
-            if os.path.exists(f):
-                music, tr = f, tracks["tracks"][key]
-                break
+        music, tr = pick_music(track)
     mix_audio(vo, starts, total, music, tr, os.path.join(assets, "mix.mp3"))
     m["audio"] = "assets/mix.mp3"
 
@@ -224,7 +230,7 @@ def build(data, out, tts=None, variant=None, music=None, render=False, wide=Fals
         with open(os.path.join(out, name), "w", encoding="utf-8") as f:
             json.dump(body, f)
 
-    res = {"variant": variant, "dir": out, "video": None, "cover": None, "duration": round(total, 2), "lines": lines}
+    res = {"variant": variant, "video": None, "cover": None, "duration": round(total, 2)}
     if render:
         video, cover = os.path.join(out, "reel.mp4"), os.path.join(out, "cover.jpg")
         sh(["npx", "--yes", HF, "render", "--output", video], cwd=out, timeout=900)
@@ -245,8 +251,7 @@ def voice_candidates(R, RJ, listing_number, env=None):
     out = []
     voice = V.pick(listing_number, V.configured(env))
     if voice:
-        f = V.make_tts(voice, env["ELEVENLABS_API_KEY"])
-        out.append((voice["name"], lambda text, dst: f(text, dst)))
+        out.append((voice["name"], V.make_tts(voice, env["ELEVENLABS_API_KEY"])))
     if env.get("AZURE_SPEECH_KEY") and env.get("AZURE_SPEECH_REGION"):
         out.append(("default (azure)", lambda text, dst: RJ.azure_tts(text, dst, v, rate, pitch)))
     else:
@@ -285,7 +290,7 @@ def main():
     data = json.load(open(a.data, encoding="utf-8"))
     res = build_voiced(data, a.out, variant=a.variant, music=a.music, render=a.render, wide=a.wide)
     print(f"voice: {res['voice']}")
-    print(json.dumps({k: v for k, v in res.items() if k != "lines"}, ensure_ascii=False))
+    print(json.dumps(res, ensure_ascii=False))
 
 
 if __name__ == "__main__":

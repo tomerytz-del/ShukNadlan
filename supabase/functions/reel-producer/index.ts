@@ -45,6 +45,10 @@ const TOMER_AGENT_ID = "2f552dcf-90d0-4578-9038-cc6e7b9e26a5";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MUSIC_BUCKET = "reel-assets";
 const MUSIC_PATH = "music/pixabay/candidate_1.mp3";
+const REEL_PREFIX = "marketing-reel-";
+const DAILY_PREFIX = "marketing-reel-daily-";
+// רילס ש-Grok ביקש: מתחיל בקידומת של הרילס היומי, כדי ש-daily_attach יקבל אותו.
+const REQUEST_PREFIX = `${DAILY_PREFIX}req-`;
 
 type Producer = "grok_reel" | "site_reel";
 // deno-lint-ignore no-explicit-any
@@ -174,11 +178,30 @@ async function loadOwnedJob(supabase: Sb, jobId: unknown, producer: Producer) {
   return { job };
 }
 
-async function signedUploads(supabase: Sb, dir: string, prefix: string, id: string = crypto.randomUUID()) {
+// שמות הקבצים של רילס אחד. מקום אחד, כי request_status מחפש את מה ש-request_upload_urls יצר.
+function reelPaths(dir: string, prefix: string, id: string) {
   const stem = `${dir}/${prefix}${id}`;
+  return { video_path: `${stem}.mp4`, cover_path: `${stem}-cover.jpg` };
+}
+
+// המוזיקה ברישיון Pixabay יושבת בדלי פרטי. כתובת לחצי שעה - מספיק לרינדור
+// אחד, וקצר מכדי להפוך להפצה של הקובץ.
+async function musicUrl(supabase: Sb): Promise<string | null> {
+  const { data } = await supabase.storage.from(MUSIC_BUCKET).createSignedUrl(MUSIC_PATH, 1800);
+  return data?.signedUrl ?? null;
+}
+
+// בקשה עם תמונה ראשית לרוחב שהגיעה לגיבוי מופקת בתבנית HyperFrames (‏property-video-create
+// שם עליה 16:9, ו-fal מפיק לפיו אם הגיבוי נכשל). ההחלטה כאן, והגיבוי רק מציית לה.
+function templateOf(job: { aspect_ratio?: string | null }, producer: Producer): "HF" | "D" {
+  return producer === "site_reel" && job.aspect_ratio === "16:9" ? "HF" : "D";
+}
+
+async function signedUploads(supabase: Sb, dir: string, prefix: string, id: string = crypto.randomUUID()) {
+  const paths = reelPaths(dir, prefix, id);
   const [video, cover] = await Promise.all([
-    supabase.storage.from(VIDEOS_BUCKET).createSignedUploadUrl(`${stem}.mp4`),
-    supabase.storage.from(VIDEOS_BUCKET).createSignedUploadUrl(`${stem}-cover.jpg`),
+    supabase.storage.from(VIDEOS_BUCKET).createSignedUploadUrl(paths.video_path),
+    supabase.storage.from(VIDEOS_BUCKET).createSignedUploadUrl(paths.cover_path),
   ]);
   if (video.error || cover.error) return { error: video.error?.message ?? cover.error?.message };
   return {
@@ -192,12 +215,10 @@ async function signedUploads(supabase: Sb, dir: string, prefix: string, id: stri
 // השם נגזר ממזהה הבקשה ונושא את הקידומת של הרילס היומי, ולכן Grok יכול לצרף
 // אותו לדף הנכס ב-daily_attach הקיים אחרי שפרסם - ורק אם פרסם.
 // ---------------------------------------------------------------------------
-const REQUEST_PREFIX = "marketing-reel-daily-req-";
 const REEL_VARIANTS = ["band", "full", "gallery"];
 
 function requestPaths(agentId: string, propertyId: string, requestId: string) {
-  const stem = `${agentId}/${propertyId}/${REQUEST_PREFIX}${requestId}`;
-  return { video_path: `${stem}.mp4`, cover_path: `${stem}-cover.jpg` };
+  return reelPaths(`${agentId}/${propertyId}`, REQUEST_PREFIX, requestId);
 }
 
 // נכס לבקשה כזו: פעיל, עם סוכן/ת ועם תמונות. אותו סינון לשני הצדדים.
@@ -263,9 +284,6 @@ Deno.serve(async (req: Request) => {
       if ("error" in owned) return json({ error: owned.error }, owned.error === "not_owner" ? 409 : 404);
       const data = await renderData(supabase, owned.job.property_id);
       if (!data) return json({ error: "property_not_found" }, 404);
-      // המוזיקה ברישיון Pixabay יושבת בדלי פרטי. כתובת לחצי שעה - מספיק
-      // לרינדור אחד, וקצר מכדי להפוך להפצה של הקובץ.
-      const { data: music } = await supabase.storage.from(MUSIC_BUCKET).createSignedUrl(MUSIC_PATH, 1800);
       return json({
         ok: true,
         job: {
@@ -275,9 +293,10 @@ Deno.serve(async (req: Request) => {
           listing_number: data.property.listing_number,
           aspect_ratio: owned.job.aspect_ratio,
           previous_video_url: owned.job.previous_video_url,
+          template: templateOf(owned.job, producer),
         },
         ...data,
-        music_url: music?.signedUrl ?? null,
+        music_url: await musicUrl(supabase),
       });
     }
 
@@ -292,7 +311,7 @@ Deno.serve(async (req: Request) => {
     case "upload_urls": {
       const owned = await loadOwnedJob(supabase, body.job_id, producer);
       if ("error" in owned) return json({ error: owned.error }, owned.error === "not_owner" ? 409 : 404);
-      const urls = await signedUploads(supabase, `${owned.job.agent_id}/${owned.job.property_id}`, "marketing-reel-");
+      const urls = await signedUploads(supabase, `${owned.job.agent_id}/${owned.job.property_id}`, REEL_PREFIX);
       if ("error" in urls) return json({ error: "storage_error", detail: urls.error }, 500);
       return json({ ok: true, ...urls });
     }
@@ -304,8 +323,8 @@ Deno.serve(async (req: Request) => {
       const dir = `${job.agent_id}/${job.property_id}`;
       const videoPath = body.video_path;
       const coverPath = body.cover_path;
-      if (!pathOk(videoPath, dir, "marketing-reel-", ".mp4")) return json({ error: "bad_video_path" }, 400);
-      if (coverPath != null && !pathOk(coverPath, dir, "marketing-reel-", "-cover.jpg")) {
+      if (!pathOk(videoPath, dir, REEL_PREFIX, ".mp4")) return json({ error: "bad_video_path" }, 400);
+      if (coverPath != null && !pathOk(coverPath, dir, REEL_PREFIX, "-cover.jpg")) {
         return json({ error: "bad_cover_path" }, 400);
       }
       if (!(await fileExists(supabase, videoPath))) return json({ error: "video_not_uploaded" }, 400);
@@ -329,8 +348,8 @@ Deno.serve(async (req: Request) => {
         if (done.previous_is_system) await removeStoredVideo(supabase, done.previous_video_url ?? null);
         await removeSystemPoster(supabase, done.previous_poster_url ?? null);
       }
-      // איזו תבנית הפיקה בפועל (‏HF = רילס HyperFrames לתמונה לרוחב). לתיעוד בלבד.
-      if (body.template === "HF" && !done.already_done) {
+      // איזו תבנית הפיקה (‏HF = רילס HyperFrames לתמונה לרוחב). לתיעוד בלבד.
+      if (templateOf(job, producer) === "HF" && !done.already_done) {
         await supabase.from("property_video_jobs").update({ template: "HF" }).eq("id", job.id);
       }
       return json({ ok: true, result_url: done.result_url });
@@ -354,7 +373,7 @@ Deno.serve(async (req: Request) => {
       if (typeof body.property_id !== "string" || !UUID.test(body.property_id)) return json({ error: "bad_property_id" }, 400);
       const { data: p } = await supabase.from("properties").select("id, agent_id").eq("id", body.property_id).maybeSingle();
       if (!p?.agent_id) return json({ error: "property_not_found" }, 404);
-      const urls = await signedUploads(supabase, `${p.agent_id}/${p.id}`, "marketing-reel-daily-");
+      const urls = await signedUploads(supabase, `${p.agent_id}/${p.id}`, DAILY_PREFIX);
       if ("error" in urls) return json({ error: "storage_error", detail: urls.error }, 500);
       return json({ ok: true, ...urls });
     }
@@ -366,8 +385,8 @@ Deno.serve(async (req: Request) => {
       const dir = `${p.agent_id}/${p.id}`;
       const videoPath = body.video_path;
       const coverPath = body.cover_path;
-      if (!pathOk(videoPath, dir, "marketing-reel-daily-", ".mp4")) return json({ error: "bad_video_path" }, 400);
-      if (coverPath != null && !pathOk(coverPath, dir, "marketing-reel-daily-", "-cover.jpg")) {
+      if (!pathOk(videoPath, dir, DAILY_PREFIX, ".mp4")) return json({ error: "bad_video_path" }, 400);
+      if (coverPath != null && !pathOk(coverPath, dir, DAILY_PREFIX, "-cover.jpg")) {
         return json({ error: "bad_cover_path" }, 400);
       }
       if (!(await fileExists(supabase, videoPath))) return json({ error: "video_not_uploaded" }, 400);
@@ -418,8 +437,11 @@ Deno.serve(async (req: Request) => {
       const found = await requestProperty(supabase, body);
       if ("error" in found) return json({ error: found.error }, found.status);
       const paths = requestPaths(found.p.agent_id, found.p.id, body.request_id);
-      if (!(await fileExists(supabase, paths.video_path))) return json({ ok: true, ready: false });
-      const coverOk = await fileExists(supabase, paths.cover_path);
+      const [videoOk, coverOk] = await Promise.all([
+        fileExists(supabase, paths.video_path),
+        fileExists(supabase, paths.cover_path),
+      ]);
+      if (!videoOk) return json({ ok: true, ready: false });
       return json({
         ok: true,
         ready: true,
@@ -435,8 +457,7 @@ Deno.serve(async (req: Request) => {
       if ("error" in found) return json({ error: found.error }, found.status);
       const data = await renderData(supabase, found.p.id);
       if (!data) return json({ error: "property_not_found" }, 404);
-      const { data: music } = await supabase.storage.from(MUSIC_BUCKET).createSignedUrl(MUSIC_PATH, 1800);
-      return json({ ok: true, ...data, music_url: music?.signedUrl ?? null });
+      return json({ ok: true, ...data, music_url: await musicUrl(supabase) });
     }
 
     case "request_upload_urls": {

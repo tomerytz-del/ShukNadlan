@@ -19,7 +19,6 @@ index.html אחד. אין כאן רשת, מסד או קול - זה ב-build.py -
 import html
 
 VARIANTS = ["band", "full", "gallery"]
-SAFE = {"left": 65, "right": 1015, "top": 270, "bottom": 1250, "icon_x": 960, "icon_y": 900}
 XF = 0.5  # חפיפה בין סצנות, בשניות
 
 # רוחב השורה שבה הכיתוב חייב להיכנס, לכל עריכה (פיקסלים)
@@ -90,7 +89,6 @@ html, body { width:1080px; height:1920px; overflow:hidden; background:var(--navy
 #ephone { font-size:64px; font-weight:800; direction:ltr; white-space:nowrap; background:var(--paper); color:var(--navy); padding:12px 50px; border-radius:999px; }
 #esite { display:flex; flex-direction:column; align-items:center; }
 #esite .row { display:flex; align-items:center; gap:18px; direction:ltr; }
-#esite img { height:80px; }
 #esite .u { font-size:36px; font-weight:600; white-space:nowrap; }
 #edisc { font-size:24px; font-weight:400; color:var(--mute); white-space:nowrap; margin-top:6px; }
 """
@@ -144,7 +142,7 @@ def _scene_html(v, i, s, a, d):
     return f"\n  {head}{body}</div>"
 
 
-def _scene_js(v, i, a, d):
+def _scene_js(v, i, s, a, d):
     """התנועה של סצנה אחת. הכול על ציר הזמן האחד, בלי אקראיות."""
     odd = i % 2
     js = []
@@ -167,9 +165,12 @@ def _scene_js(v, i, a, d):
             x0 = 1080 if odd else -1080
             js.append(f'tl.fromTo("#s{i}", {{x:{x0}}}, {{x:0, duration:{XF}, ease:"power3.inOut"}}, {a:.2f});')
         js.append(f'tl.fromTo("#r{i}", {{scaleX:0}}, {{scaleX:1, duration:.5, ease:"power3.out"}}, {a + 0.75:.2f});')
-    js.append(f'tl.fromTo("#lb{i}", {{opacity:0, y:-14}}, {{opacity:1, y:0, duration:.4, ease:"power3.out"}}, {a + 0.4:.2f});')
+    # תווית ושורה שנייה - רק כשהן בדף (אותו תנאי כמו ב-_scene_html)
+    if s.get("label"):
+        js.append(f'tl.fromTo("#lb{i}", {{opacity:0, y:-14}}, {{opacity:1, y:0, duration:.4, ease:"power3.out"}}, {a + 0.4:.2f});')
     js.append(f'tl.fromTo("#a{i}", {{{tx}}}, {{opacity:1, y:0, duration:.45, ease:"power3.out"}}, {a + 0.35:.2f});')
-    js.append(f'tl.fromTo("#b{i}", {{{tx}}}, {{opacity:1, y:0, duration:.45, ease:"power3.out"}}, {a + 0.7:.2f});')
+    if s.get("sub"):
+        js.append(f'tl.fromTo("#b{i}", {{{tx}}}, {{opacity:1, y:0, duration:.45, ease:"power3.out"}}, {a + 0.7:.2f});')
     return js
 
 
@@ -192,7 +193,7 @@ def compose(m, variant):
     for i, s in enumerate(scenes):
         d = s["dur"] + XF
         parts.append(_scene_html(variant, i, s, starts[i], d))
-        js += _scene_js(variant, i, starts[i], d)
+        js += _scene_js(variant, i, s, starts[i], d)
 
     has_logo = bool(m.get("logo"))
     name, office = m.get("agent") or "", m.get("agency") or ""
@@ -239,23 +240,16 @@ def compose(m, variant):
 
     js += [
         'tl.fromTo("#top", {opacity:0, y:-30}, {opacity:1, y:0, duration:.5, ease:"power3.out"}, 0.1);',
-        'tl.fromTo("#brand", {opacity:0, x:-30}, {opacity:1, x:0, duration:.5, ease:"power3.out"}, 0.3);',
+        'tl.fromTo("#brand", {opacity:0, x:-30}, {opacity:1, x:0, duration:.5, ease:"power3.out"}, 0.3);'
+        if brand else "",
         f'tl.fromTo("#end", {{opacity:0}}, {{opacity:1, duration:{XF}, ease:"power1.inOut"}}, {c:.2f});',
         f'tl.fromTo("#e1", {{opacity:0, y:-30}}, {{opacity:1, y:0, duration:.5, ease:"power3.out"}}, {c + 0.3:.2f});',
         f'tl.fromTo("#e2", {{opacity:0, scale:.9}}, {{opacity:1, scale:1, duration:.55, ease:"back.out(1.5)"}}, {c + 0.7:.2f});',
-        f'tl.fromTo("#ephone", {{opacity:0, y:40}}, {{opacity:1, y:0, duration:.5, ease:"power3.out"}}, {c + 1.3:.2f});',
+        f'tl.fromTo("#ephone", {{opacity:0, y:40}}, {{opacity:1, y:0, duration:.5, ease:"power3.out"}}, {c + 1.3:.2f});'
+        if m.get("phone") else "",
         f'tl.fromTo("#esite", {{opacity:0}}, {{opacity:1, duration:.5, ease:"power1.out"}}, {c + 1.9:.2f});',
         f'tl.to({{}}, {{duration:0.01}}, {total - 0.01:.2f});',
     ]
-    # אלמנט שאינו בדף (סצנה בלי תווית או בלי שורה שנייה) - GSAP מזהיר ומדלג; מסננים כדי שהלוג יישאר נקי
-    ids = set()
-    doc_body = "".join(parts) + top + brand + end
-    for line in js:
-        sel = (line.split('"') + [""])[1]
-        if sel.startswith("#") and f'id="{sel[1:]}"' not in doc_body:
-            ids.add(line)
-    js = [x for x in js if x not in ids]
-
     return f"""<!doctype html>
 <html lang="he" dir="rtl" data-resolution="portrait" data-variant="{variant}">
 <head>
@@ -273,7 +267,7 @@ def compose(m, variant):
 <script>
   window.__timelines = window.__timelines || {{}};
   const tl = gsap.timeline({{ paused: true }});
-  {chr(10).join("  " + x for x in js).strip()}
+  {chr(10).join("  " + x for x in js if x).strip()}
   window.__timelines["main"] = tl;
   tl.seek(0);
 </script>

@@ -37,7 +37,7 @@ description: הסרטון השיווקי לנכס בריפו של שוק נדל�
   `ELEVENLABS_API_KEY`), וכישלון שלו מפיק את כל הרילס מחדש בקול הקודם דרך `build_with_voice` -
   לעולם לא `fail`, שהיה שולח את הבקשה ל-fal. ‏Grok אינו מושפע.
 - **תבנית HyperFrames (‏`marketing/reel_hf/`) רצה דרך הגיבוי בשני מקרים בלבד:** נכס עם תמונה ראשית
-  לרוחב (רק כשהסוד `REEL_HF_LANDSCAPE` = `on`; ‏`run_job.py` מזהה לפי `aspect_ratio = 16:9`, שנשאר על
+  לרוחב (רק כשהסוד `REEL_HF_LANDSCAPE` = `on`; ‏`reel-producer` קובע `template: "HF"` ב-`job_data` לבקשה ביחס 16:9 שבידי הגיבוי; היחס נשאר על
   הבקשה כדי ש-fal יפיק לפיו אם הגיבוי נכשל), ורילס ש-Grok ביקש (‏`request_render`: בלי שורה ב-
   `property_video_jobs`, בלי חיוב, והקובץ בשם `marketing-reel-daily-req-<id>` כדי ש-`daily_attach` יקבל
   אותו). היא קוראת את `plan` ו-`v3_script` מ-`tools/reel.py` (לא מעתיקה), ואחרי כל שינוי בפריסה מריצים

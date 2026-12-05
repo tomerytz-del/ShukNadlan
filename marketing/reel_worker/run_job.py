@@ -19,7 +19,7 @@
     ואם הוא חסר - funky_house (CC0) שבריפו, עם אזהרה בלוג.
 
 שני מקרים יוצאים בתבנית HyperFrames (‏marketing/reel_hf) ולא בתבנית D: בקשה
-לנכס עם תמונה ראשית לרוחב (‏aspect_ratio 16:9 על הבקשה), ורילס ש-Grok ביקש
+לנכס עם תמונה ראשית לרוחב (‏template = HF ב-job_data), ורילס ש-Grok ביקש
 לשיווק (‏--property/--request, בלי בקשה ובלי חיוב).
 
 כל כישלון נגמר ב-action=fail, שמעביר את הבקשה ל-fal. הבקשה אינה נסגרת
@@ -178,47 +178,16 @@ def render_hf(data, wide=False, variant=None):
     """רילס בתבנית HyperFrames (‏marketing/reel_hf). מחזיר (video, cover)."""
     sys.path.insert(0, os.path.join(os.path.dirname(HERE), "reel_hf"))
     import build as HF
-    fetch_music(data)
-    out = os.path.join(HERE, "hf_out")
-    res = HF.build_voiced(data, out, render=True, wide=wide, variant=variant or None)
+    res = HF.build_voiced(data, os.path.join(HERE, "hf_out"), render=True, wide=wide,
+                          variant=variant or None, track=fetch_music(data))
     print(f"voice: {res['voice']}")
     print(f"template: HF variant={res['variant']} duration={res['duration']}s")
     return res["video"], res["cover"]
 
 
-def upload(urls, video, cover):
-    put_file(urls["video"]["signed_url"], video, "video/mp4")
-    if cover and os.path.exists(cover):
-        put_file(urls["cover"]["signed_url"], cover, "image/jpeg")
-        return urls["cover"]["path"]
-    return None
-
-
-def render_request(property_id, request_id, variant):
-    """רילס ש-Grok ביקש (‏reel-producer?action=request_render). אין בקשה במסד, אין חיוב
-    ואין fail לדווח: הקובץ שעולה הוא התשובה, ו-Grok רואה אותו ב-request_status."""
-    data = call("request_data", {"property_id": property_id})
-    video, cover = render_hf(data, variant=variant)
-    urls = call("request_upload_urls", {"property_id": property_id, "request_id": request_id})
-    upload(urls, video, cover)
-    print(json.dumps({"request_id": request_id, "video_path": urls["video"]["path"]}, ensure_ascii=False))
-
-
-def render(job_id):
-    data = call("job_data", {"job_id": job_id})
-    job = data["job"]
-    n = job["listing_number"]
-    # נכס עם תמונה ראשית לרוחב (‏property-video-create שם על הבקשה 16:9): רילס HyperFrames,
-    # שבו התמונות נשארות רחבות. תבנית D חותכת אותן לאורך. כישלון כאן הוא fail רגיל -
-    # הבקשה עוברת ל-fal ביחס 16:9, המסלול שהיה עד עכשיו.
-    if job.get("aspect_ratio") == "16:9":
-        video, cover = render_hf(data, wide=True)
-        urls = call("upload_urls", {"job_id": job_id})
-        cover_path = upload(urls, video, cover)
-        done = call("complete", {"job_id": job_id, "video_path": urls["video"]["path"], "cover_path": cover_path,
-                                 "template": "HF"})
-        print(json.dumps({"job_id": job_id, "listing": n, "result_url": done.get("result_url")}, ensure_ascii=False))
-        return
+def render_d(data):
+    """רילס בתבנית D: reel.py של הערכה, כמו אצל Grok. מחזיר (video, cover)."""
+    n = data["job"]["listing_number"]
     p = snapshot_property(data)
 
     qdir = os.path.join(HERE, "queue")
@@ -247,14 +216,39 @@ def render(job_id):
 
     rd = os.path.join(HERE, str(n), "reel")
     video = os.path.join(rd, "reel_voice_male_v4.mp4")
-    cover = os.path.join(rd, "cover_v4.jpg")
     if not os.path.exists(video):
         raise RuntimeError("reel.py finished without reel_voice_male_v4.mp4")
+    return video, os.path.join(rd, "cover_v4.jpg")
 
+
+def upload(urls, video, cover):
+    put_file(urls["video"]["signed_url"], video, "video/mp4")
+    if cover and os.path.exists(cover):
+        put_file(urls["cover"]["signed_url"], cover, "image/jpeg")
+        return urls["cover"]["path"]
+    return None
+
+
+def render_request(property_id, request_id, variant):
+    """רילס ש-Grok ביקש (‏reel-producer?action=request_render). אין בקשה במסד, אין חיוב
+    ואין fail לדווח: הקובץ שעולה הוא התשובה, ו-Grok רואה אותו ב-request_status."""
+    data = call("request_data", {"property_id": property_id})
+    video, cover = render_hf(data, variant=variant)
+    urls = call("request_upload_urls", {"property_id": property_id, "request_id": request_id})
+    upload(urls, video, cover)
+    print(json.dumps({"request_id": request_id, "video_path": urls["video"]["path"]}, ensure_ascii=False))
+
+
+def render(job_id):
+    data = call("job_data", {"job_id": job_id})
+    # ‏reel-producer קובע את התבנית: HF לנכס עם תמונה ראשית לרוחב (התמונות נשארות רחבות;
+    # תבנית D חותכת אותן לאורך), ‏D לכל השאר. כישלון בשתיהן הוא fail רגיל - המפיק הבא הוא fal.
+    video, cover = render_hf(data, wide=True) if data["job"].get("template") == "HF" else render_d(data)
     urls = call("upload_urls", {"job_id": job_id})
     cover_path = upload(urls, video, cover)
     done = call("complete", {"job_id": job_id, "video_path": urls["video"]["path"], "cover_path": cover_path})
-    print(json.dumps({"job_id": job_id, "listing": n, "result_url": done.get("result_url")}, ensure_ascii=False))
+    print(json.dumps({"job_id": job_id, "listing": data["job"]["listing_number"],
+                      "result_url": done.get("result_url")}, ensure_ascii=False))
 
 
 def main():
@@ -269,8 +263,6 @@ def main():
     if not a.job:
         if not (UUID.match(a.property or "") and UUID.match(a.request or "")):
             sys.exit("need --job, or --property and --request")
-        if a.variant not in ("", "band", "full", "gallery"):
-            sys.exit("bad variant")
         render_request(a.property, a.request, a.variant)
         return
     if not UUID.match(a.job):
