@@ -257,10 +257,12 @@
     blur: 'גררו על לוחית רישוי, פנים או פרט אישי. הטשטוש אינו הפיך אחרי שמירת הנכס.',
   };
 
-  /* opts: { blob, original, type, quality }.
-     מחזיר Promise ל-{ blob, blurred } או ל-null כשסגרו בלי לשמור.
-     blurred אומר לקורא לא לשמור את המקור: מי שטשטש לוחית רישוי לא רוצה
-     שהגרסה הגלויה תישאר באחסון. */
+  /* opts: { blob, original, enhanced, type, quality }.
+     מחזיר Promise ל-{ blob, blurred, cropped, autoDone } או ל-null כשסגרו בלי
+     לשמור. blurred / cropped אומרים לקורא לא לשמור את המקור ולמחוק את הקובץ
+     הקודם: מי שטשטש/ה לוחית רישוי או חתך/ה אדם מהשוליים לא רוצה שהגרסה
+     המלאה תישאר באחסון. enhanced / autoDone: השיפור האוטומטי חל פעם אחת,
+     אחרת לחיצות חוזרות עוברות את התקרות שלו. */
   function open(opts) {
     ensureCss();
     var type = opts.type || 'image/jpeg';
@@ -270,7 +272,8 @@
     return blobToCanvas(opts.blob).then(function (first) {
       return new Promise(function (resolve) {
         var st = {
-          base: first, preview: null, undo: [], blurred: false,
+          base: first, preview: null, undo: [],
+          blurred: false, cropped: false, autoDone: !!opts.enhanced,
           adj: { angle: 0, bright: 0, contrast: 0 },
           mode: 'idle', sel: null, drag: null, peeking: false, busy: false,
         };
@@ -338,13 +341,15 @@
           if (st.peeking && peekCanvas) { fitView(peekCanvas); return; }
           if (!st.preview) st.preview = scaledCopy(st.base, 1000);
           fitView(renderAdjusted(st.preview, st.adj));
+          btn('undo').disabled = !st.undo.length;
+          btn('auto').disabled = st.autoDone;
+          drawSel();   // אחרי fitView: המסגרת נמדדת מול הגודל החדש של התמונה
         }
         // גרירת מחוון יורה עשרות אירועים בשנייה: ציור אחד לכל פריים
         function draw() {
           if (!frame) frame = global.requestAnimationFrame(drawNow);
         }
-        function refresh() { draw(); drawSel(); }
-        function clearSel() { st.sel = null; refresh(); }
+        function clearSel() { st.sel = null; draw(); }
         function selPx() {
           var s = st.sel;
           return s ? { x: Math.round(s.x * st.base.width), y: Math.round(s.y * st.base.height),
@@ -352,6 +357,7 @@
         }
 
         function drawSel() {
+          if (!st.sel) btn('applyCrop').style.display = 'none';
           if (!st.sel || st.peeking) { selBox.style.display = 'none'; return; }
           var vr = view.getBoundingClientRect(), sr = stage.getBoundingClientRect();
           selBox.style.display = 'block';
@@ -364,12 +370,11 @@
         function setBase(next, keepUndo) {
           if (next === st.base) return;
           if (!keepUndo) {
-            st.undo.push({ base: st.base, blurred: st.blurred });
+            st.undo.push({ base: st.base, blurred: st.blurred, cropped: st.cropped, autoDone: st.autoDone });
             if (st.undo.length > 6) st.undo.shift();
           }
           st.base = next;
           st.preview = null;
-          btn('undo').disabled = !st.undo.length;
         }
 
         function resetSliders() {
@@ -391,10 +396,9 @@
           st.sel = null;
           btn('crop').setAttribute('aria-pressed', String(st.mode === 'crop'));
           btn('blur').setAttribute('aria-pressed', String(st.mode === 'blur'));
-          btn('applyCrop').style.display = 'none';
           hint.textContent = HINTS[st.mode];
           stage.style.cursor = st.mode === 'idle' ? '' : 'crosshair';
-          refresh();
+          draw();
         }
         function exitMode() { if (st.mode !== 'idle') setMode(st.mode); }
 
@@ -459,9 +463,20 @@
           resolve(result);
         }
         function onKey(ev) {
-          if (ev.key === 'Escape') { ev.stopPropagation(); close(null); }
+          if (ev.key === 'Escape') {
+            ev.stopPropagation();
+            if (!st.busy) close(null);   // באמצע שמירה הסגירה הייתה זורקת את העריכה
+          } else if (ev.key === 'Tab') {
+            // aria-modal: המיקוד לא יוצא אל טופס הנכס שמאחור
+            var items = ov.querySelectorAll('button:not(:disabled), input');
+            var shown = [];
+            for (var i = 0; i < items.length; i++) if (items[i].offsetParent) shown.push(items[i]);
+            var firstEl = shown[0], lastEl = shown[shown.length - 1];
+            if (ev.shiftKey && document.activeElement === firstEl) { ev.preventDefault(); lastEl.focus(); }
+            else if (!ev.shiftKey && document.activeElement === lastEl) { ev.preventDefault(); firstEl.focus(); }
+          }
         }
-        function onResize() { refresh(); }
+        function onResize() { draw(); }
         document.addEventListener('keydown', onKey, true);
         global.addEventListener('resize', onResize);
 
@@ -469,10 +484,10 @@
           st.peeking = true;
           origCanvas().then(function (c) {
             if (!peekCanvas) peekCanvas = scaledCopy(c, 1000);
-            if (st.peeking) refresh();
+            if (st.peeking) draw();
           }).catch(function () {});
         }
-        function peekOff() { if (st.peeking) { st.peeking = false; refresh(); } }
+        function peekOff() { if (st.peeking) { st.peeking = false; draw(); } }
         var peekBtn = btn('peek');
         peekBtn.addEventListener('pointerdown', peekOn);
         ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach(function (name) {
@@ -485,8 +500,9 @@
 
         ov.addEventListener('click', function (ev) {
           var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
+          if (st.busy) return;
           if (ev.target.closest && ev.target.closest('.pe-close')) return close(null);
-          if (!el || st.busy) return;
+          if (!el) return;
           var act = el.getAttribute('data-act');
           if (act === 'cancel') return close(null);
           if (act === 'crop' || act === 'blur') return setMode(act);
@@ -496,6 +512,7 @@
             var c = makeCanvas(px.w, px.h);
             c.getContext('2d').drawImage(st.base, px.x, px.y, px.w, px.h, 0, 0, px.w, px.h);
             setBase(c);
+            st.cropped = true;
             return exitMode();
           }
           if (act === 'rotate') {
@@ -507,6 +524,7 @@
             var next = cur === st.base ? copyCanvas(cur) : cur;
             var res = enhanceCanvas(next);
             setBase(res.changed ? next : cur);
+            st.autoDone = st.autoDone || res.changed;
             draw();
             if (res.changed) { hint.textContent = 'התמונה שופרה. "ביטול פעולה" מחזיר.'; }
             else hint.textContent = res.reason === 'document'
@@ -518,7 +536,7 @@
             var prev = st.undo.pop();
             if (!prev) return;
             setBase(prev.base, true);
-            st.blurred = prev.blurred;
+            st.blurred = prev.blurred; st.cropped = prev.cropped; st.autoDone = prev.autoDone;
             resetSliders();
             return clearSel();
           }
@@ -526,7 +544,7 @@
             st.busy = true;
             origCanvas().then(function (c) {
               setBase(copyCanvas(c));
-              st.blurred = false;
+              st.blurred = st.cropped = st.autoDone = false;
               resetSliders();
               exitMode();
               hint.textContent = 'חזרנו לתמונה המקורית.';
@@ -540,7 +558,7 @@
             st.busy = true;
             el.disabled = true;
             canvasToBlob(renderAdjusted(st.base, st.adj), type, quality).then(function (blob) {
-              close({ blob: blob, blurred: st.blurred });
+              close({ blob: blob, blurred: st.blurred, cropped: st.cropped, autoDone: st.autoDone });
             }).catch(function () {
               st.busy = false; el.disabled = false;
               hint.textContent = 'השמירה נכשלה. נסו שוב.';

@@ -13684,10 +13684,24 @@ function setSlotBlob(slot, blob){
   slot.previewUrl = URL.createObjectURL(blob);
   delete slot.url;
 }
-async function fetchImageBlob(url){
+// missingOk: "אין קובץ כזה" (האחסון עונה 400 או 404) חוזר כ-null. כל כשל אחר
+// נזרק: שגיאת רשת שנקראת כ"אין מקור" הייתה הופכת את התמונה המשופרת למקור.
+async function fetchImageBlob(url, missingOk){
   const res = await fetch(url);
+  if (missingOk && (res.status === 400 || res.status === 404)) return null;
   if (!res.ok) throw new Error('image ' + res.status);
   return res.blob();
+}
+
+// קבצים שיורדים מהאחסון אחרי שמירה מוצלחת: הגרסה שלפני טשטוש או חיתוך
+let photoPurge = [];
+function purgeReplacedPhotos(keptUrls){
+  const kept = new Set((keptUrls || []).map(storagePathFromPublicUrl));
+  const drop = photoPurge.filter(p => p && !kept.has(p));
+  photoPurge = [];
+  if (!drop.length) return;
+  sb.storage.from(IMAGES_BUCKET).remove(drop)
+    .then(r => { if (r.error) console.warn('photo purge failed', r.error); }, e => console.warn('photo purge failed', e));
 }
 
 async function openPhotoEdit(index){
@@ -13699,15 +13713,22 @@ async function openPhotoEdit(index){
     const origUrl = !slot.origBlob && slot.url ? photoOrigUrl(slot.url) : null;
     const [current, fetchedOrig] = await Promise.all([
       slot.blob || fetchImageBlob(slot.url),
-      origUrl ? fetchImageBlob(origUrl).catch(()=> null) : null,
+      origUrl ? fetchImageBlob(origUrl, true) : null,
     ]);
     const original = slot.origBlob || fetchedOrig || current;
     if (typeof PhotoEditor === 'undefined') return;
-    const out = await PhotoEditor.open({ blob: current, original, type: IMAGE_TYPE_EXTERNAL });
+    // קובץ מקור באחסון = התמונה כבר שופרה או נערכה
+    const enhanced = photoEnhOn(slot) || !!slot.autoDone || !!fetchedOrig;
+    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL });
     if (!out || imageSlots[index] !== slot) return;
-    // אחרי טשטוש לא שומרים מקור: מי שהסתיר/ה לוחית רישוי לא רוצה שהגרסה
-    // הגלויה תישאר באחסון בכתובת שאפשר לגזור מכתובת התמונה
-    slot.origBlob = out.blurred ? null : original;
+    // אחרי טשטוש או חיתוך לא שומרים מקור, והקובץ הקודם יורד מהאחסון אחרי
+    // השמירה: מי שהסתיר/ה לוחית רישוי או חתך/ה אדם מהשוליים לא רוצה שהגרסה
+    // המלאה תישאר בכתובת ציבורית
+    const hides = out.blurred || out.cropped;
+    const oldPath = hides && slot.url ? storagePathFromPublicUrl(slot.url) : null;
+    if (oldPath) photoPurge.push(oldPath, photoOrigPath(oldPath));
+    slot.origBlob = hides ? null : original;
+    slot.autoDone = out.autoDone;
     delete slot.enhBlob;
     setSlotBlob(slot, out.blob);
     renderImagePreview();
@@ -13943,6 +13964,7 @@ function storagePathFromPublicUrl(url){
 function resetImageState(){
   imageSlots.forEach(s => { if (s.previewUrl) URL.revokeObjectURL(s.previewUrl); });
   imageSlots = [];
+  photoPurge = [];
   document.getElementById('npImages').value = '';
   renderImagePreview();
   resetMarketingImage();
@@ -16004,6 +16026,7 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
         ? await sb.from('properties').update(mediaPatch).eq('id', newPropertyId)
         : {};
       if (imgErr) throw imgErr;
+      if (mediaPatch.images) purgeReplacedPhotos(urls);
       cleanupReplacedVideo(uploadedVideoUrl ?? videoUrl);
     } catch(imgError){
       console.error(imgError);
