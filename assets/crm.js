@@ -2400,6 +2400,75 @@ function detectCsmStaff(uid){
   });
 }
 
+/* ---------- "מה חדש" (assets/crm-whats-new.js, docs/whats-new.md) ----------
+   יומן העדכונים של המערכת. כאן רק מה שהעלייה צריכה: הקריאה (פעם אחת
+   למשתמש/ת, ב-idle ולא בשרשרת הטעינה - שום דבר בעלייה לא ממתין לה), המונה
+   של הכפתור, והפתיחה מעצמה. החלון עצמו בקובץ העצל.
+
+   מתי החלון נפתח לבד: כשיש עדכון שעוד לא נראה, או כשהמתג "הצג תמיד בכניסה
+   למערכת" דלוק (פעם אחת לכל כניסה - sessionStorage). לא על קישור ?goto=: מי
+   שלחץ/ה על התראה בא/ה לפריט, לא לחלון שמכסה אותו. */
+let wnFeed = null;
+let wnProbedFor = null;
+const WN_HAD_GOTO = /[?&]goto=/.test(location.search);
+
+/* עדכונים שפורסמו אחרי הפתיחה האחרונה (seen_at מהמסד; למי שלא פתח/ה מעולם -
+   מועד ההצטרפות) */
+function wnNewCount(){
+  if (!wnFeed) return 0;
+  const seen = Date.parse(wnFeed.seen_at) || 0;
+  return (wnFeed.items || []).filter(u => Date.parse(u.published_at) > seen).length;
+}
+
+/* המונה על הכפתור: החדשים, ולמנהל/ת הפלטפורמה גם הטיוטות שממתינות לאישור */
+function wnBadgeCount(){
+  return wnNewCount() + ((wnFeed && wnFeed.drafts) || []).length;
+}
+
+async function wnFetch(){
+  const { data, error } = await sb.rpc('crm_updates_feed');
+  if (error) throw error;
+  wnFeed = data || null;
+  return wnFeed;
+}
+
+function detectWhatsNew(uid){
+  if (wnProbedFor === uid) return;
+  wnProbedFor = uid;
+  wnFeed = null;
+  (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(async () => {
+    try {
+      await wnFetch();
+      if (wnProbedFor !== uid || !wnFeed) return;
+      refreshNavCounts();
+      wnAutoOpen(uid);
+    } catch { if (wnProbedFor === uid) wnProbedFor = null; }
+  });
+}
+
+function wnAutoOpen(uid){
+  if (WN_HAD_GOTO || !wnFeed || !(wnFeed.items || []).length) return;
+  const key = 'crmWnShown:' + uid;
+  let shown = false;
+  try { shown = sessionStorage.getItem(key) === '1'; } catch {}
+  if (!(wnNewCount() > 0 || (wnFeed.show_on_login && !shown))) return;
+  // חלון אחר כבר פתוח (ברוכים הבאים, שכבת ניווט): לא נערמים עליו. עדכון
+  // שלא נראה יחכה לכניסה הבאה, כי seen_at נכתב רק כשהחלון נפתח.
+  if (navLayer || document.querySelector('dialog[open], .welcome-modal')) return;
+  // מסך שער (קוד אתי, בחירת מסלול) מחליף את הדשבורד: לא נפתחים מעליו
+  const dash = document.getElementById('dashboard');
+  if (!dash || !dash.getClientRects().length) return;
+  try { sessionStorage.setItem(key, '1'); } catch {}
+  openWhatsNew();
+}
+
+async function openWhatsNew(){
+  closeNavLayers();
+  closeMenuPanel();
+  if (window.crmNeed) { try { await crmNeed('whatsNew'); } catch (err) {} }
+  if (typeof wnOpen === 'function') wnOpen();
+}
+
 /* ---------- Dashboard ---------- */
 async function loadDashboard(user, { alreadyResolved = false } = {}){
   // ה-user מגיע מה-session שכבר בידינו. קריאה ל-getUser() כאן הייתה סיבוב רשת
@@ -2766,6 +2835,7 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
   if (typeof coachLoad === 'function') armCoach();
   else crmNeedThen('coach', armCoach);
   detectCsmStaff(user.id);
+  detectWhatsNew(user.id);
   // ארבע הטעינות של אזור המנהל/ת יצאו למעלה, לצד הטעינה הראשית
   if (managerLoadsP) await managerLoadsP;
   else document.getElementById('ethicsAgencyBlock').hidden = true;
@@ -29660,6 +29730,7 @@ const DASH_ICONS = {
   close:'<path d="M6 6l12 12"/><path d="M18 6 6 18"/>',
   railClose:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/><path d="m8 10 2 2-2 2"/>',
   railOpen:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/><path d="m10 10-2 2 2 2"/>',
+  sparkles:'<path d="m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9Z"/><path d="m18.5 15 .8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8Z"/>',
   megaphone:'<path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1Z"/><path d="M16 9a4 4 0 0 1 0 6"/>',
   upload:'<path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>',
 };
@@ -30229,7 +30300,7 @@ function sideNavKey(rail){
   const a = currentAgent || {};
   return JSON.stringify([dashView, rail, navTab, items, open, [...navHotNow].join(','),
     typeof coachLayerKinds === 'function' ? coachLayerKinds().length : 0,
-    a.credit_balance, a.tier, a.tier === 'free' ? quotaUsedThisCycle() : 0, csmStaff]);
+    a.credit_balance, a.tier, a.tier === 'free' ? quotaUsedThisCycle() : 0, csmStaff, wnBadgeCount()]);
 }
 
 function renderSideNav(){
@@ -30394,6 +30465,13 @@ function sideNavFoot(rail){
       +   '<button type="button" class="sn-topup" data-sn="topup">טעינה</button>'
       + '</div></div>';
   }
+  /* "מה חדש" (docs/whats-new.md) - שורה משלה: שלוש תוויות כבר ממלאות את
+     השורה שמתחת. המונה: עדכונים שלא נראו (ולמנהל/ת הפלטפורמה גם טיוטות). */
+  const wnN = wnBadgeCount();
+  html += '<button type="button" class="sn-link sn-wn" data-sn="whatsnew"'
+    + (rail ? ' title="מה חדש" aria-label="מה חדש' + (wnN ? ', ' + wnN + ' חדשים' : '') + '"' : '') + '>'
+    + dashIcon('sparkles', 'sn-ico') + '<span class="sn-label">מה חדש</span>'
+    + (wnN ? '<span class="sn-wn-n">' + wnN + '</span>' : '') + '</button>';
   html += '<div class="sn-links">'
     + '<button type="button" class="sn-link" data-sn="help"' + (rail ? ' title="עזרה" aria-label="עזרה"' : '') + '>'
     +   dashIcon('help', 'sn-ico') + '<span class="sn-label">עזרה</span></button>'
@@ -30408,6 +30486,10 @@ function sideNavFoot(rail){
   foot.innerHTML = html;
   const topup = foot.querySelector('[data-sn="topup"]');
   if (topup) topup.addEventListener('click', ()=> gotoSection('accWallet', 'topupAmount'));
+  foot.querySelector('[data-sn="whatsnew"]').addEventListener('click', (e)=>{
+    e.stopPropagation();
+    openWhatsNew();
+  });
   foot.querySelector('[data-sn="help"]').addEventListener('click', (e)=>{
     e.stopPropagation();
     openSearch('help');
@@ -33726,6 +33808,7 @@ const CRM_ACTIONS = {
   promote:    () => openPromotePicker(),
   waShare:    () => openWaShare(),
   mentor:     () => openNavLayer('coach'),
+  whatsnew:   () => openWhatsNew(),
 };
 
 /* "דוח CMA לכתובת שאינה במערכת" (Elite, 20270819090000). אותו דוח בדיוק
@@ -34835,6 +34918,8 @@ function buildProfilePanel(){
         openNavLayer('search');
         setSearchScope('help');
       }));
+      const wnN = wnBadgeCount();
+      rows.push(profileMenuItem('sparkles', 'מה חדש', wnN ? String(wnN) : '', ()=> openWhatsNew()));
       rows.push(profileMenuItem('bug', 'הצעה לשיפור', '', async ()=>{
         closeProfilePanel();
         if (window.crmNeed) { try { await crmNeed('suggestions'); } catch (e) {} }
