@@ -889,16 +889,17 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pf-chips .checkbox-item:hover{border-color:var(--teal)}
   .pf-chips .checkbox-item:has(input:checked){background:var(--teal);border-color:var(--teal);color:#fff}
   .pf-chips .checkbox-item:has(input:focus-visible){outline:2px solid var(--teal);outline-offset:2px}
+  /* התפריט והחלון נפתחים מתוך טופס הנכס, שמתחת ל-1024px הוא שכבה ב-z-index 250 */
   .img-tools{margin:8px 0}
-  .img-thumb .more{position:absolute;top:4px;left:4px;border:0;background:#fff;border-radius:8px;min-width:28px;min-height:28px;cursor:pointer}
-  .img-menu{position:fixed;z-index:40;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:4px;min-width:160px}
+  .img-thumb .more{position:absolute;top:2px;right:2px;border:0;background:#fff;border-radius:8px;min-width:28px;min-height:28px;cursor:pointer}
+  .img-menu{position:fixed;z-index:270;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:4px;min-width:160px}
   .img-menu button{display:block;width:100%;text-align:right;background:none;border:0;padding:8px;font:inherit;cursor:pointer}
   .img-menu button.danger{color:#9f1239}
-  .photo-sheet{position:fixed;inset:0;z-index:90;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center}
+  .photo-sheet{position:fixed;inset:0;z-index:280;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center}
   .photo-sheet[hidden]{display:none}
   .photo-sheet-card{background:#fff;width:min(520px,100%);max-height:88vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px}
   @media (min-width:760px){ .photo-sheet{align-items:center} .photo-sheet-card{border-radius:16px} }
-  .photo-undo{position:fixed;z-index:95;left:12px;right:12px;bottom:76px;background:#0e2a6b;color:#fff;border-radius:12px;padding:12px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+  .photo-undo{position:fixed;z-index:285;left:12px;right:12px;bottom:76px;background:#0e2a6b;color:#fff;border-radius:12px;padding:12px;display:flex;gap:8px;align-items:center;justify-content:space-between}
   .air-chips .checkbox-item{min-height:40px}
   .air-chips .checkbox-item:has(input:checked){background:#0e2a6b;border-color:#0e2a6b;color:#fff}
   .air-living-row{display:flex;gap:8px;align-items:center}
@@ -931,6 +932,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .calls-block{border:1px solid #E2E8F0;border-radius:16px;padding:14px 16px;margin-bottom:14px;background:#fff}
   .calls-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
   .call-row{border-top:1px solid #EEF2F6;padding:10px 0}
+  /* היסטוריית הקשר בכרטיס הלקוח/ה (timelineItemHtml ב-crm.js), לצד שורות השיחה */
+  .tl-item{border-top:1px solid #EEF2F6;padding:10px 0}
+  .client-calls > .tl-item:first-child{border-top:0}
+  .tl-head{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;font-size:.88rem}
+  .tl-when{margin-inline-start:auto;font-size:.75rem;color:#8a8f9c}
+  .tl-body{margin:4px 0 0;font-size:.84rem;line-height:1.6;white-space:pre-wrap;color:#344054}
   .call-row:first-child{border-top:0}
   .call-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
   .call-who{font-weight:800}
@@ -1671,6 +1678,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .img-thumb img{width:100%;height:100%;object-fit:cover;display:block}
   .img-thumb .main-tag{position:absolute;bottom:0;right:0;left:0;background:rgba(28,58,94,.85);color:#fff;font-size:.6rem;font-weight:800;text-align:center;padding:1px 0}
   .img-thumb .x{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:rgba(27,31,38,.72);color:#fff;font-size:.75rem;line-height:20px;text-align:center;padding:0}
+  .img-thumb .enh{position:absolute;bottom:2px;left:2px;font-size:.7rem;line-height:1;background:rgba(255,255,255,.9);border-radius:6px;padding:2px 3px;pointer-events:none}
+  .img-thumb .enh:has(+ .main-tag){bottom:16px}
+  .field label.img-auto{display:flex;align-items:center;gap:6px;font-size:.8rem;font-weight:600;margin:8px 0 0;cursor:pointer}
+  .field label.img-auto input{width:auto;min-height:0;margin:0;flex:none}
   .img-thumb .star{position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;background:rgba(27,31,38,.72);color:#fff;font-size:.65rem;line-height:20px;text-align:center;padding:0}
   /* תצוגה מקדימה של הסרטון — רחבה מהתמונות (16:9) כי פריים בודד בריבוע 78px
      לא אומר כלום, וכי כאן יש נגן אמיתי שצריך מקום לפקדים שלו. שורת הפרטים
@@ -9328,6 +9339,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <input type="file" id="npImages" accept="image/jpeg,image/png,image/webp" multiple>
             <div class="hint">עד 8 תמונות · התמונה הראשונה היא הראשית · הקבצים מוקטנים אוטומטית לפני ההעלאה</div>
           </div>
+          <label class="img-auto"><input type="checkbox" id="npPhotoAuto" checked> שיפור אוטומטי של תמונות חדשות (תאורה, צבע וחדות)</label>
+          <div class="hint">המקור נשמר. עריכה, חיתוך, טשטוש וביטול השיפור - בתפריט ⋮ שעל כל תמונה.</div>
           <div class="img-tools"><button type="button" class="mkt-btn" id="npImageSelect">בחירה</button></div>
           <div class="img-preview" id="npImagePreview"></div>
         </div>
