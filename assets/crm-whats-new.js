@@ -184,6 +184,9 @@ async function wnOpen(){
   wnRender(true);
   if (!dlg.open){
     if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+    /* המיקוד לכותרת ולא לכפתור הסגירה: חלון שנפתח לבד עם טבעת מיקוד על
+       ה-X נראה כמו הזמנה לסגור אותו, וקורא מסך מתחיל משם ולא מהכותרת */
+    document.getElementById('wnTitle').focus();
   }
   /* בפתיחה האוטומטית בדיקת ה-idle הביאה את אותו מענה רגע קודם */
   if (!wnFeed || Date.now() - wnFetchedAt > 60000) await wnReload();

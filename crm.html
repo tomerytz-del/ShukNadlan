@@ -7492,6 +7492,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .wn-item-body{padding:0 16px 16px;padding-inline-start:40px;display:flex;flex-direction:column;gap:12px}
   .wn-text-body{margin:0;font-size:15px;line-height:1.65;color:var(--nv-ink);white-space:pre-wrap;overflow-wrap:anywhere}
   .wn-acts{display:flex;flex-wrap:wrap;gap:8px}
+  .wn-head h2:focus{outline:none}
   .wn-foot{flex:none;display:flex;align-items:center;gap:14px;padding:12px 20px;background:#fff;border-top:1px solid var(--nv-line)}
   .wn-foot-text{min-width:0;display:flex;flex-direction:column;gap:2px}
   .wn-foot-text b{font-size:15px;font-weight:600;color:var(--nv-ink)}
@@ -13024,7 +13025,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      או כשהמתג שבתחתיתו דלוק (wnAutoOpen ב-assets/crm.js). הרשימה נבנית ב-wnRender. -->
 <dialog class="ui-scope wn-dialog" id="wnDialog" aria-labelledby="wnTitle">
   <div class="wn-head">
-    <h2 class="ui-h2" id="wnTitle">מה חדש</h2>
+    <h2 class="ui-h2" id="wnTitle" tabindex="-1">מה חדש</h2>
     <button type="button" class="wn-close" id="wnClose" aria-label="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   </div>
   <p class="wn-note" id="wnNote" role="status"></p>
