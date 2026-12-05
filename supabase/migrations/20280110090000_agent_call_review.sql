@@ -10,6 +10,9 @@
 alter table public.agent_calls add column if not exists review       jsonb;
 alter table public.agent_calls add column if not exists reviewed_at  timestamptz;
 alter table public.agent_calls add column if not exists review_error text;
+-- תפיסה: מי שהתחיל ניתוח (אוטומטי או "ניתוח חוזר") כותב כאן בתנאי, כדי ששתי ריצות לא ישלמו על אותה
+-- שיחה. ריצה שנקטעה (זמן הריצה של הפונקציה) משתחררת אחרי 5 דקות.
+alter table public.agent_calls add column if not exists review_started_at timestamptz;
 
 comment on column public.agent_calls.review is
   'ניתוח המנטור לשיחה: verdict, objections (quote, type, handled, how_handled, suggested_reply), notes (stage, note, suggestion), tips, knowledge_gaps. נכתב ב-_shared/call-review.ts.';

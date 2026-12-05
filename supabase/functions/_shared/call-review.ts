@@ -14,24 +14,38 @@ const MODEL = CSM_ANALYSIS_MODEL("CALL_REVIEW_MODEL");
 /* שיחה קצרה מזה (תיאום, טעות במספר) אין בה מה לנתח, ולא משלמים עליה */
 export const CALL_REVIEW_MIN_CHARS = 200;
 
-export type CallReviewResult = { ok: true; review: AgentCallReview } | { ok: false; error: string };
+/* ריצה שהתחילה לפני יותר מזה ולא סיימה - נחשבת שנקטעה, ומותר להתחיל שוב */
+export const CALL_REVIEW_CLAIM_MS = 5 * 60_000;
+
+export type CallReviewResult = { ok: true; review: AgentCallReview } | { ok: false; error: string; busy?: true };
 
 async function fail(service: SupabaseClient, callId: string, error: string): Promise<CallReviewResult> {
-  await service.from("agent_calls").update({ review_error: error }).eq("id", callId);
+  // התפיסה משתחררת: "ניתוח חוזר" אחרי כשל לא מחכה 5 דקות
+  await service.from("agent_calls").update({ review_error: error, review_started_at: null }).eq("id", callId);
   return { ok: false, error };
 }
 
 /** ניתוח המנטור לשיחה אחת. לעולם לא זורק. */
 export async function reviewAgentCall(service: SupabaseClient, callId: string): Promise<CallReviewResult> {
   try {
-    const { data: call } = await service.from("agent_calls").select("id, transcript").eq("id", callId).maybeSingle();
+    const { data: call } = await service.from("agent_calls").select("id, status, transcript").eq("id", callId).maybeSingle();
     if (!call) return { ok: false, error: "השיחה לא נמצאה." };
+    // הודעה קולית (שיחה שלא נענתה עם הקלטה) היא חד-צדדית - אין בה מכירה לנתח
+    if (call.status !== "answered") return { ok: false, error: "רק שיחה שנענתה מנותחת." };
     const transcript = String(call.transcript || "");
     if (transcript.length < CALL_REVIEW_MIN_CHARS) return { ok: false, error: "השיחה קצרה מדי לניתוח." };
     if (!Deno.env.get("ANTHROPIC_API_KEY")) return fail(service, callId, "ניתוח המנטור עדיין לא מופעל.");
 
+    // תפיסה בתנאי: שתי ריצות על אותה שיחה (האוטומטית ולחיצה) לא משלמות פעמיים
+    const now = new Date();
+    const { data: claimed } = await service.from("agent_calls").update({ review_started_at: now.toISOString() })
+      .eq("id", callId)
+      .or(`review_started_at.is.null,review_started_at.lt.${new Date(now.getTime() - CALL_REVIEW_CLAIM_MS).toISOString()}`)
+      .select("id");
+    if (!claimed?.length) return { ok: false, error: "המנטור כבר עובר על השיחה. אפשר לחזור בעוד כמה דקות.", busy: true };
+
     const res = await forcedToolCall({
-      feature: "call_review", model: MODEL, maxTokens: 3000, system: callReviewSystem(transcript),
+      feature: "call_review", model: MODEL, maxTokens: 6000, system: callReviewSystem(transcript),
       tool: CALL_REVIEW_TOOL, content: "התמלול:\n" + transcript.slice(0, 60000),
     });
     if ("error" in res) return fail(service, callId, "ניתוח המנטור נכשל. אפשר לנסות שוב בעוד כמה דקות.");

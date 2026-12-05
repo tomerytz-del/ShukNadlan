@@ -736,7 +736,7 @@ async function processRecording(
     // מחיקה מ-Twilio: העותק היחיד נשאר אצלנו, עם תאריך תפוגה אחד.
     deleteTwilioRecording(r.recordingSid);
     // המנטור עובר על השיחה - אחרי שהסוכן/ת כבר קיבל/ה את הסיכום. הודעה קולית היא חד-צדדית.
-    if (!r.voicemail) await reviewAgentCall(supabase, call.id);
+    if (!r.voicemail) await kickCallReview(call.id);
   } catch (err) {
     console.error("recording processing failed", err);
     await supabase.from("agent_calls").update({ error: String((err as Error)?.message || err).slice(0, 500) })
@@ -1188,10 +1188,17 @@ async function reviewCallTask(req: Request): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const id = String(body?.call_id || "");
   if (!/^[0-9a-f-]{36}$/i.test(id)) return corsJson({ error: "no_id" }, 400);
+  // מהצינור עצמו (kickCallReview): הניתוח רץ ברקע של הקריאה הזו, עם זמן ריצה משלה
+  if (authorizeInternalCaller(req).ok) {
+    EdgeRuntime.waitUntil(reviewAgentCall(supabase, id));
+    return corsJson({ ok: true, started: true }, 202);
+  }
   const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
   const { data: userData } = token ? await supabase.auth.getUser(token) : { data: null };
   const uid = userData?.user?.id;
   if (!uid) return corsJson({ error: "unauthorized" }, 401);
+  const mfa = await mfaGate(token);
+  if (mfa) return corsJson({ error: mfa.error }, mfa.status);
   const { data: me } = await supabase.from("agency_members")
     .select("id, role, agency_id").eq("user_id", uid).eq("active", true).maybeSingle();
   if (!me) return corsJson({ error: "forbidden" }, 403);
@@ -1206,7 +1213,23 @@ async function reviewCallTask(req: Request): Promise<Response> {
   }
   if (call.reviewed_at && !call.review_error) return corsJson({ error: "already_reviewed" }, 409);
   const res = await reviewAgentCall(supabase, id);
-  return res.ok ? corsJson({ ok: true, review: res.review }) : corsJson({ error: "review_failed", message: res.error }, 502);
+  if (res.ok) return corsJson({ ok: true, review: res.review });
+  return corsJson({ error: res.busy ? "review_busy" : "review_failed", message: res.error }, res.busy ? 409 : 502);
+}
+
+/** הניתוח האוטומטי כקריאה נפרדת לפונקציה: הסיכום, ההורדה והתמלול כבר אכלו מזמן הריצה של
+ *  הקריאה הנוכחית, וניתוח של שיחה ארוכה היה נקטע בשקט. מחכים רק ל-202. */
+async function kickCallReview(callId: string): Promise<void> {
+  try {
+    const res = await fetch(`${supabaseUrl}/functions/v1/twilio-voice?task=review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${serviceRoleKey}` },
+      body: JSON.stringify({ call_id: callId }),
+    });
+    if (!res.ok) console.error("call review kick failed", res.status);
+  } catch (err) {
+    console.error("call review kick threw", err);
+  }
 }
 
 async function deleteCalls(req: Request): Promise<Response> {
@@ -1562,7 +1585,7 @@ async function simulate(req: Request): Promise<Response> {
   if (error || !call) return corsJson({ error: "db_error", detail: error?.message }, 500);
 
   const bytes = new Uint8Array(await file.arrayBuffer());
-  EdgeRuntime.waitUntil(analyzeCall(call, bytes, mime, null, null).then(() => reviewAgentCall(supabase, call.id)).catch(async (err) => {
+  EdgeRuntime.waitUntil(analyzeCall(call, bytes, mime, null, null).then(() => kickCallReview(call.id)).catch(async (err) => {
     console.error("simulation failed", err);
     await supabase.from("agent_calls").update({ error: String((err as Error)?.message || err).slice(0, 500) })
       .eq("id", call.id);

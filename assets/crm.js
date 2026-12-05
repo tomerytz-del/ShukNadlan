@@ -27091,7 +27091,9 @@ const CALL_STAGE_HE = { opening:'פתיחה', discovery:'שאלות גילוי',
   objections:'טיפול בהתנגדויות', close:'סגירה והצעד הבא', tone:'טון והקשבה' };
 const CALL_HANDLED_HE = { well:['נענתה', 'ok'], partial:['נענתה חלקית', 'mid'], not_handled:['לא נענתה', 'miss'] };
 /* אותו סף כמו CALL_REVIEW_MIN_CHARS בשרת: שיחה קצרה מזה אינה מנותחת */
-function callReviewable(c){ return !!(c && c.transcript && String(c.transcript).length >= 200 && c.status !== 'ringing'); }
+function callReviewable(c){ return !!(c && c.status === 'answered' && c.transcript && String(c.transcript).length >= 200); }
+/* מי יכול/ה להפעיל ניתוח (twilio-voice?task=review): הסוכן/ת של השיחה, או מנהל/ת המשרד */
+function callReviewCanRun(c){ return !!currentAgent && (c.agent_id === currentAgent.id || currentAgent.role === 'manager'); }
 
 function callReviewHtml(rv){
   const list = (items, fn) => items && items.length ? items.map(fn).join('') : '';
@@ -27112,13 +27114,17 @@ function callReviewHtml(rv){
 
 async function callReviewLoad(box, c){
   box.innerHTML = '<p class="cr-empty">טוען את ניתוח המנטור...</p>';
-  const { data, error } = await sb.from('agent_calls').select('review, reviewed_at, review_error').eq('id', c.id).maybeSingle();
+  const { data, error } = await sb.from('agent_calls')
+    .select('review, review_error, review_started_at, processed_at').eq('id', c.id).maybeSingle();
   if (error || !data){ box.innerHTML = '<p class="cr-empty">ניתוח המנטור עוד לא זמין.</p>'; return; }
   if (data.review){ box.innerHTML = callReviewHtml(data.review); return; }
-  const fresh = !data.review_error && c.created_at && Date.now() - new Date(c.created_at).getTime() < 15 * 60000;
-  box.innerHTML = `<p class="cr-empty">${fresh ? 'המנטור עוד עובר על השיחה. אפשר לחזור בעוד כמה דקות.'
+  // עובד עכשיו: נתפס בחמש הדקות האחרונות (CALL_REVIEW_CLAIM_MS), או שהסיכום עוד לא נגמר
+  const ago = t => t ? Date.now() - new Date(t).getTime() : Infinity;
+  const running = !data.review_error && (ago(data.review_started_at) < 5 * 60000 || (!data.processed_at && ago(c.created_at) < 30 * 60000));
+  const canRun = !running && callReviewCanRun(c);
+  box.innerHTML = `<p class="cr-empty">${running ? 'המנטור עוד עובר על השיחה. אפשר לחזור בעוד כמה דקות.'
     : esc(data.review_error || 'המנטור עוד לא עבר על השיחה הזו.')}</p>`
-    + (fresh ? '' : `<button type="button" class="btn btn-ghost btn-sm" data-cr-run>${data.review_error ? 'ניתוח חוזר' : 'ניתוח המנטור'}</button>`);
+    + (canRun ? `<button type="button" class="btn btn-ghost btn-sm" data-cr-run>${data.review_error ? 'ניתוח חוזר' : 'ניתוח המנטור'}</button>` : '');
   const run = box.querySelector('[data-cr-run]');
   if (!run) return;
   run.addEventListener('click', async () => {
@@ -27126,7 +27132,7 @@ async function callReviewLoad(box, c){
     run.textContent = 'המנטור עובר על השיחה...';
     const { ok, data: res } = await edgeCall(SUPABASE_URL + '/functions/v1/twilio-voice?task=review', { call_id: c.id });
     if (ok && res.review){ box.innerHTML = callReviewHtml(res.review); return; }
-    if (res && res.error === 'already_reviewed') return callReviewLoad(box, c);
+    if (res && (res.error === 'already_reviewed' || res.error === 'review_busy')) return callReviewLoad(box, c);
     run.disabled = false;
     run.textContent = 'ניתוח חוזר';
     showToast(res && res.message ? res.message : 'ניתוח המנטור נכשל: ' + heErr(res && res.error));

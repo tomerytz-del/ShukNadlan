@@ -53,7 +53,7 @@ import {
   cleanCallReview, csmReviewSystem, PROBLEM_TYPES, reviewInsightRows, REVIEW_TOOL, SOLUTION_TYPES,
 } from "../supabase/functions/_shared/csm-review-format.ts";
 import {
-  CALL_REVIEW_TOOL, CALL_STAGES, callReviewSystem, cleanAgentCallReview, OBJECTION_TYPES,
+  CALL_REVIEW_TOOL, CALL_STAGES, callReviewSystem, cleanAgentCallReview, maskContacts, OBJECTION_TYPES,
 } from "../supabase/functions/_shared/call-review-format.ts";
 import {
   cleanInsightsReport, csmInsightsSystem, INSIGHTS_TOOL, MIN_REVIEWED_CALLS,
@@ -875,6 +875,8 @@ check("addDays אחורה", addDays("2026-10-04", -7) === "2026-09-27");
   check("שיחת סוכן/ת: שלב לא מוכר = tone", rv?.notes[1].stage === "tone");
   check("שיחת סוכן/ת: עד שלוש עצות, בלי ריקות", rv?.tips.length === 3 && !rv.tips.includes(""));
   check("שיחת סוכן/ת: בלי verdict נדחה", cleanAgentCallReview({ objections: [] }) === null);
+  const masked = maskContacts("תתקשרו ל-052-1234567 או +972 52 123 4567, מייל a.b@x.co.il, המחיר 1.6 מיליון, 1,600,000 ₪");
+  check("שיחת סוכן/ת: טלפון ומייל מוסתרים, מחיר נשאר", !/1234567|123 4567|@/.test(masked) && masked.includes("1.6 מיליון") && masked.includes("1,600,000"), masked);
   // הרשימות בדפדפן הן עותק (crm.js) - מפתח שנוסף רק בצד אחד מוצג כ"אחר"
   const crm = readFileSync(new URL("../assets/crm.js", import.meta.url), "utf8");
   for (const k of Object.keys(OBJECTION_TYPES)) check(`שיחת סוכן/ת: ${k} ב-CALL_OBJECTION_HE`, new RegExp(`CALL_OBJECTION_HE = \\{[^}]*\\b${k}:`).test(crm));

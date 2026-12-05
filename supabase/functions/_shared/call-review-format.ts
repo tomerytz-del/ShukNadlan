@@ -13,7 +13,7 @@ import { playbookFor } from "./coach/playbook.ts";
 import { TOOLS } from "./coach/tools.ts";
 import { arr, pick, s, strEnum } from "./csm-clean.ts";
 
-/* רשימות סגורות. מפתח חדש = גם תווית כאן וגם ב-assets/crm-leads.js (CALL_OBJECTION_HE / CALL_STAGE_HE). */
+/* רשימות סגורות. מפתח חדש = גם תווית כאן וגם ב-assets/crm.js (CALL_OBJECTION_HE / CALL_STAGE_HE). */
 export const OBJECTION_TYPES: Record<string, string> = {
   price: "מחיר הנכס",
   commission: "עמלה ודמי תיווך",
@@ -107,22 +107,27 @@ export type AgentCallReview = {
   knowledge_gaps: string[];
 };
 
+/* טלפון ומייל לא נשמרים בניתוח גם כשהמודל ציטט אותם (הניתוח גלוי גם למנהל/ת המשרד) */
+export function maskContacts(t: string): string {
+  return t.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[מייל]").replace(/\+?\d[\d\s-]{7,}\d/g, "[טלפון]");
+}
+const m = (v: unknown, max: number) => maskContacts(s(v, max));
 const strings = (v: unknown, max: number, n: number) =>
-  (Array.isArray(v) ? v : []).map((g) => s(g, max)).filter((g) => g.length >= 3).slice(0, n);
+  (Array.isArray(v) ? v : []).map((g) => m(g, max)).filter((g) => g.length >= 3).slice(0, n);
 
 /* מה שנשמר: רק השדות הצפויים, מהרשימות הסגורות, באורך סביר ובלי מקף ארוך */
 export function cleanAgentCallReview(raw: unknown): AgentCallReview | null {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const verdict = s(r.verdict, 600);
+  const verdict = m(r.verdict, 600);
   if (!verdict) return null;
   return {
     verdict,
     objections: arr(r.objections, 8).map((o) => ({
-      quote: s(o.quote, 300), type: pick(o.type, OBJECTION_TYPES, "other"), handled: handled(o.handled),
-      how_handled: s(o.how_handled, 300), suggested_reply: s(o.suggested_reply, 500),
+      quote: m(o.quote, 300), type: pick(o.type, OBJECTION_TYPES, "other"), handled: handled(o.handled),
+      how_handled: m(o.how_handled, 300), suggested_reply: m(o.suggested_reply, 500),
     })).filter((o) => o.quote.length >= 2),
     notes: arr(r.notes, 5).map((n) => ({
-      stage: pick(n.stage, CALL_STAGES, "tone"), note: s(n.note, 300), suggestion: s(n.suggestion, 400),
+      stage: pick(n.stage, CALL_STAGES, "tone"), note: m(n.note, 300), suggestion: m(n.suggestion, 400),
     })).filter((n) => n.note.length >= 2),
     tips: strings(r.tips, 300, 3),
     knowledge_gaps: strings(r.knowledge_gaps, 200, 5),
