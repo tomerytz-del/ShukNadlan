@@ -27201,35 +27201,28 @@ async function loadClientCalls(c){
    המקורות, יומן, הודעות שיצאו ומיניסייט - ממוינים לפי זמן, עם המקור של כל פריט. אם הפונקציה
    עוד לא במסד (האתר עולה לפני המיגרציה) - השיחות לבד, כמו קודם. האחיזות .client-calls
    ו-.client-calls-btn נשארות: הקישור משיחה בוואטסאפ פותח דרכן. */
+/* מקור שאין לו תווית ב-LX_SOURCES (המקורות שמסך הלידים של הפלטפורמה כבר מכיר) */
 const TL_LEAD_SRC = {
-  facebook_dm:'פייסבוק - הודעה', facebook_comment:'פייסבוק - תגובה', instagram_dm:'אינסטגרם - הודעה',
-  instagram_comment:'אינסטגרם - תגובה', facebook_group:'קבוצת פייסבוק', facebook_marketplace:'מרקטפלייס',
-  yad2:'יד2', madlan:'מדלן', website:'האתר', agent_page:'דף היועץ/ת באתר', agency_page:'דף המשרד באתר',
-  store:'חנות הלידים', agent_entered:'הוזן ידנית', meta_ads_property_form:'מודעה במטא',
-  meta_ads_owner_form:'מודעה במטא', meta_ads_buyer_form:'מודעה במטא',
-  property_inquiry:'פנייה על נכס באתר', owner_inbound:'פנייה של בעלים', seeker_inbound:'פנייה של מחפש/ת',
-  visualization:'הדמיה באתר', agent_direct_inquiry:'פנייה ישירה באתר',
+  facebook_group:'קבוצת פייסבוק', facebook_marketplace:'מרקטפלייס', website:'האתר', agent_page:'דף היועץ/ת באתר',
+  store:'חנות הלידים', agent_entered:'הוזן ידנית', property_inquiry:'פנייה על נכס באתר',
+  owner_inbound:'פנייה של בעלים', seeker_inbound:'פנייה של מחפש/ת', visualization:'הדמיה באתר',
+  agent_direct_inquiry:'פנייה ישירה באתר',
 };
-const TL_AGENDA = { meeting:'פגישה', showing:'סיור', signing:'חתימה', call:'שיחה חוזרת', task:'משימה' };
 const TL_WA = { confirm:'אישור פגישה', reminder:'תזכורת', reminder_day:'תזכורת יום לפני', update:'עדכון פגישה',
   cancel:'ביטול פגישה', feedback:'בקשת משוב' };
-/* הערכים שהמסד מתיר (20270319090000_meeting_client_followup.sql) */
-const TL_RESPONSE = { confirmed:'הלקוח/ה אישר/ה', canceled:'הלקוח/ה ביטל/ה', reschedule:'הלקוח/ה ביקש/ה מועד אחר' };
-const TL_FEEDBACK = { liked:'אהבתי', unsure:'לא בטוח/ה', not_for_me:'לא בשבילי' };
-function tlWhen(t){ return t ? new Date(t).toLocaleString('he-IL', { dateStyle:'short', timeStyle:'short' }) : ''; }
 function timelineItemHtml(r){
   const x = r.extra || {};
   let icon = '•', head = '', body = r.detail || '';
   if (r.kind === 'lead'){
     icon = /^facebook|^instagram|^meta_ads/.test(r.source) ? '💬' : '📥';
-    const src = TL_LEAD_SRC[r.source] || TL_LEAD_SRC[r.title];
+    const src = LX_SOURCES[r.source] || TL_LEAD_SRC[r.source];
     head = 'פנייה' + (src ? ' · ' + src : '');
     if (x.locked) body = 'ליד נעול - פותחים אותו ב"הלידים שלי" כדי לראות את ההודעה.';
   } else if (r.kind === 'agenda'){
     icon = '📅';
-    head = (TL_AGENDA[r.source] || 'ביומן') + (r.title ? ' · ' + r.title : '');
-    body = [x.due_at ? 'מועד: ' + tlWhen(x.due_at) : '', r.detail, TL_RESPONSE[x.client_response] || '',
-      TL_FEEDBACK[x.feedback] ? 'משוב: ' + TL_FEEDBACK[x.feedback] : ''].filter(Boolean).join(' · ');
+    head = (AGENDA_KIND_LABELS[r.source] || 'ביומן') + (r.title ? ' · ' + r.title : '');
+    body = [x.due_at ? 'מועד: ' + marketStamp(x.due_at) : '', r.detail, AGENDA_CLIENT_BADGES[x.client_response],
+      AGENDA_FEEDBACK_BADGES[x.feedback]].filter(Boolean).join(' · ');
   } else if (r.kind === 'wa_out'){
     icon = '📤';
     head = 'וואטסאפ ללקוח/ה · ' + (TL_WA[r.source] || 'הודעה') + (r.title ? ' (' + r.title + ')' : '');
@@ -27238,7 +27231,7 @@ function timelineItemHtml(r){
     head = r.source === 'items' ? (x.count > 1 ? x.count + ' נכסים נשלחו במיניסייט' : 'נכס נשלח במיניסייט')
       : r.source === 'client' ? 'הודעה מהלקוח/ה במיניסייט' : 'הודעה במיניסייט';
   }
-  return `<div class="tl-item"><div class="tl-head"><span aria-hidden="true">${icon}</span><b>${esc(head)}</b><span class="tl-when">${esc(tlWhen(r.at))}</span></div>`
+  return `<div class="tl-item"><div class="tl-head"><span aria-hidden="true">${icon}</span><b>${esc(head)}</b><span class="tl-when">${esc(marketStamp(r.at))}</span></div>`
     + (body ? `<p class="tl-body">${esc(body)}</p>` : '')
     + (x.summary ? `<p class="tl-body"><b>סיכום השיחה בעמוד:</b> ${esc(x.summary)}</p>` : '') + '</div>';
 }
@@ -28477,6 +28470,7 @@ function syncAgendaClientNotify(){
 
 const AGENDA_CLIENT_BADGES = {
   confirmed: '✅ הלקוח/ה אישר/ה הגעה',
+  canceled: '❌ הלקוח/ה ביטל/ה',
   reschedule: '📆 הלקוח/ה ביקש/ה מועד אחר',
 };
 const AGENDA_FEEDBACK_BADGES = {

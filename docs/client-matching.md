@@ -601,18 +601,21 @@ select date_trunc('week', updated_at) w, feedback, reason, count(*)
 | פריט | מאיפה | הקישור ללקוח/ה |
 | --- | --- | --- |
 | שיחה (הקלטה, תמלול, המנטור) | `agent_calls` (`loadClientCalls`, רק למי שיש יומן שיחות) | `client_id`, או 9 הספרות האחרונות של הטלפון |
-| פנייה - אתר, פייסבוק/אינסטגרם, מודעות מטא, יד2/מדלן, קבוצות, חנות, הזנה ידנית | `leads`, ובפנייה מהעמוד גם `social_leads.payload.conversation_summary` | 9 הספרות האחרונות של הטלפון (ל-`leads` אין `client_id`) |
+| פנייה - אתר, פייסבוק/אינסטגרם, מודעות מטא, יד2/מדלן, קבוצות, חנות, הזנה ידנית | `leads`, ובפנייה מהעמוד גם `social_leads.payload.conversation_summary` | הטלפון לפי `client_phone_key` (ל-`leads` אין `client_id`) |
 | פגישה, סיור, חתימה, משימה | `agent_agenda_items` (בלי משימות אוטומטיות) | `client_id` |
 | וואטסאפ שיצא ללקוח/ה (אישור, תזכורת, משוב) | `agent_agenda_client_messages`, ‏`status = 'sent'` | דרך פריט היומן |
 | מיניסייט שנשלח, והודעות בו | `client_showcases`, ‏`client_showcase_messages` | `client_id` |
 
 - **`client_timeline(client_id)`** (‏`20280111090000`, ‏`security definer`) מחזירה הכל חוץ מהשיחות, ורק
   כרטיס של הסוכן/ת (או שהופנה אליו/ה) ורק המגע **שלו/ה** (`agent_id = current_agent_id()`). הטלפון לא
-  יוצא, וההודעה וסיכום השיחה של ליד נעול יוצאים `null` - כמו ב-`leads_masked` (הסקיל `lead-card`).
+  יוצא. ההודעה נלקחת מ-`leads_masked` (ולכן בליד נעול היא `null`, הסקיל `lead-card`), וגם סיכום השיחה
+  יוצא רק בליד פתוח.
   ליד שיחה (`lead_type = 'call'`) לא נכלל, כי הוא כבר מוצג כשיחה.
 - **מה לא נמצא שם, ולמה:** וואטסאפ מהטלפון הפרטי של הסוכן/ת (הפלטפורמה לא רואה אותו), והשיחה המלאה
   בפייסבוק/אינסטגרם (רק סיכום, החלטת תומר 5.12.2026; `docs/social-leads.md`).
-- **ערוץ חדש** נכנס כ-`union all` נוסף בפונקציה ותווית ב-`timelineItemHtml` (המקורות ב-`TL_LEAD_SRC`).
-  מקור ליד שאין לו תווית מוצג כ"האתר".
+- **ערוץ חדש** נכנס כ-`union all` נוסף בפונקציה ותווית ב-`timelineItemHtml`. תווית המקור של ליד נלקחת
+  מ-`LX_SOURCES` (המקורות שמסך הלידים של הפלטפורמה מכיר), ורק מה שאין שם - מ-`TL_LEAD_SRC`. מקור בלי
+  תווית מוצג כ"פנייה" בלבד. סוג הפגישה ותשובת הלקוח/ה - מהמפות של היומן (`AGENDA_KIND_LABELS`,
+  ‏`AGENDA_CLIENT_BADGES`, ‏`AGENDA_FEEDBACK_BADGES`).
 - האחיזות `.client-calls` ו-`.client-calls-btn` נשארו (הקישור משיחה בוואטסאפ פותח דרכן).
 
