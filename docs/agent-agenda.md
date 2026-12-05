@@ -267,7 +267,7 @@ select jobname, schedule from cron.job where jobname like 'agent-agenda%';
 select count(*) from agent_agenda_alerts where fired_at is null and fire_at < now() - interval '5 minutes';  -- 0
 ```
 
-## פריט שמקושר לליד (`lead_id`, ‏20280103090000)
+## פריט שמקושר לליד (`lead_id`, ‏20280105090000)
 
 משימה או פגישה עם `lead_id` (מ"תוצאה" בכרטיס הליד, או מ-`openAgendaForm({ leadId })`)
 היא "מתי לחזור" של הליד: הטריגר `agenda_lead_next_action` מעתיק ל-`lead_work.next_action_at`

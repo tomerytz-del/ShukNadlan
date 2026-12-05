@@ -217,6 +217,12 @@ begin
     v_note := v_cur.note;
   end if;
 
+  -- "בוצע" לפני כתיבת השלב: "נסגר" מפעיל את lead_work_final_stage, שהיה מבטל את
+  -- אותן משימות קודם, והיומן היה סופר את השיחה שקרתה כ"בוטל"
+  if p_kind in ('contacted', 'client', 'won') and v_agenda then
+    perform public.lead_close_callbacks(p_lead_id, v_agent, 'done');
+  end if;
+
   insert into public.lead_work as w (lead_id, agent_id, stage, note, attempts, last_attempt_at, next_action_at, updated_at)
   values (p_lead_id, v_agent, v_stage, v_note,
           case when p_kind = 'no_answer' then 1 else 0 end,
@@ -233,7 +239,6 @@ begin
          updated_at = now();
 
   if p_kind in ('contacted', 'client', 'won') and v_agenda then
-    perform public.lead_close_callbacks(p_lead_id, v_agent, 'done');
     -- גם כשלא נסגרה משימה: מועד שנכתב ישירות (לפני שדרוג מסלול) מתיישר ליומן
     perform public.lead_work_sync_next_action(p_lead_id, v_agent);
   end if;

@@ -21633,7 +21633,7 @@ const LEAD_STAGES = [
 const LEAD_STAGE_LABEL = Object.fromEntries(LEAD_STAGES);
 let leadWork = new Map();
 let leadWorkReady = false;
-// מתי לחזור וניסיונות (‏20280103090000). false עד שהמיגרציה רצה - ואז הכרטיס
+// מתי לחזור וניסיונות (‏20280105090000). false עד שהמיגרציה רצה - ואז הכרטיס
 // בלי "מתוזמנים", ו"לחזור במועד" פותח את טופס היומן כמו קודם (הסקיל deploy-path)
 let leadNextReady = false;
 const LEAD_WORK_COLS = 'lead_id, stage, note, updated_at';

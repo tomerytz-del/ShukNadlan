@@ -41,7 +41,7 @@ function leadIsBoard(l){ return LEAD_BOARD_QUOTA.has(l.quota_source); }
 /* ליד שמחכה למענה: מה שנספר במונים, מודגש כלא נקרא ונכנס ל"לחזור אליהם קודם".
    הגדרה אחת לכל האתרים, כדי שהתג והרשימה לא יתפצלו. */
 function leadAwaitsReply(l){ return !archivedLeadIds.has(l.id) && leadStageOf(l) === 'new' && !leadIsBoard(l) && !leadScheduledLater(l); }
-/* מתי לחזור (lead_work.next_action_at, ‏20280103090000): ליד שנקבע לו מועד עתידי
+/* מתי לחזור (lead_work.next_action_at, ‏20280105090000): ליד שנקבע לו מועד עתידי
    יושב ב"מתוזמנים" ואינו "מחכה למענה"; כשהמועד עבר הוא חוזר ללשונית שלו,
    ראשון, עם "באיחור". ליד בארכיון או בשלב סופי - בלי מועד (גם המסד מאפס,
    lead_work_final_stage, אבל השורה שבזיכרון נשמרה לפני הטריגר). */
@@ -561,7 +561,7 @@ function toggleLeadOutcome(card, lead, agentId, call){
   box.querySelector('[data-oc]').focus();
 }
 
-/* הכתיבה עצמה במסד (‏lead_apply_outcome, ‏20280103090000): השלב, ההערה, הניסיונות
+/* הכתיבה עצמה במסד (‏lead_apply_outcome, ‏20280105090000): השלב, ההערה, הניסיונות
    ומה נסגר ביומן - בטרנזקציה אחת, והשורה חוזרת אחרי הטריגרים. לפני שהמיגרציה
    רצה (leadNextReady = false) - השלב וההערה ישירות, כמו בשלב 1. */
 async function applyLeadOutcome(lead, kind, noteText, agentId, call, btn){
