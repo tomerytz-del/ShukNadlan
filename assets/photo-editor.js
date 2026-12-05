@@ -164,6 +164,7 @@
      הגדול ביותר באותו יחס שאין בו פינות ריקות. ctx.filter לא בשימוש: ספארי
      באייפון לא תומך בו. */
   function renderAdjusted(src, adj) {
+    if (!adj.angle && !adj.bright && !adj.contrast) return src;
     var w = src.width, h = src.height;
     var rad = (adj.angle || 0) * Math.PI / 180;
     var out;
@@ -271,8 +272,13 @@
         var st = {
           base: first, preview: null, undo: [], blurred: false,
           adj: { angle: 0, bright: 0, contrast: 0 },
-          mode: 'idle', sel: null, drag: null, peek: null, busy: false,
+          mode: 'idle', sel: null, drag: null, peeking: false, busy: false,
         };
+        var origP = null, peekCanvas = null, frame = 0;
+        function origCanvas() {
+          if (!origP) origP = blobToCanvas(originalBlob);
+          return origP;
+        }
         var lastFocus = document.activeElement;
         var ov = document.createElement('div');
         ov.className = 'pe-overlay';
@@ -319,20 +325,34 @@
           var maxW = stage.clientWidth || 600;
           var maxH = Math.max(180, Math.min(global.innerHeight * 0.5, 520));
           var s = Math.min(maxW / src.width, maxH / src.height, 1);
-          view.width = src.width; view.height = src.height;
+          if (view.width !== src.width || view.height !== src.height) {
+            view.width = src.width; view.height = src.height;
+          }
           view.style.width = Math.round(src.width * s) + 'px';
           view.style.height = Math.round(src.height * s) + 'px';
           view.getContext('2d').drawImage(src, 0, 0);
         }
 
-        function draw() {
-          if (st.peek) { fitView(st.peek); return; }
+        function drawNow() {
+          frame = 0;
+          if (st.peeking && peekCanvas) { fitView(peekCanvas); return; }
           if (!st.preview) st.preview = scaledCopy(st.base, 1000);
           fitView(renderAdjusted(st.preview, st.adj));
         }
+        // גרירת מחוון יורה עשרות אירועים בשנייה: ציור אחד לכל פריים
+        function draw() {
+          if (!frame) frame = global.requestAnimationFrame(drawNow);
+        }
+        function refresh() { draw(); drawSel(); }
+        function clearSel() { st.sel = null; refresh(); }
+        function selPx() {
+          var s = st.sel;
+          return s ? { x: Math.round(s.x * st.base.width), y: Math.round(s.y * st.base.height),
+                       w: Math.round(s.w * st.base.width), h: Math.round(s.h * st.base.height) } : null;
+        }
 
         function drawSel() {
-          if (!st.sel) { selBox.style.display = 'none'; return; }
+          if (!st.sel || st.peeking) { selBox.style.display = 'none'; return; }
           var vr = view.getBoundingClientRect(), sr = stage.getBoundingClientRect();
           selBox.style.display = 'block';
           selBox.style.left = (vr.left - sr.left + st.sel.x * vr.width) + 'px';
@@ -342,6 +362,7 @@
         }
 
         function setBase(next, keepUndo) {
+          if (next === st.base) return;
           if (!keepUndo) {
             st.undo.push({ base: st.base, blurred: st.blurred });
             if (st.undo.length > 6) st.undo.shift();
@@ -358,23 +379,24 @@
 
         // סימון אזור נעשה על התמונה כמו שהיא מוצגת, ולכן היישור והבהירות
         // נצרבים לפני שנכנסים למצב חיתוך או טשטוש
-        function bake() {
-          if (!st.adj.angle && !st.adj.bright && !st.adj.contrast) return;
-          setBase(renderAdjusted(st.base, st.adj));
+        function baked() {
+          var out = renderAdjusted(st.base, st.adj);
           resetSliders();
+          return out;
         }
 
         function setMode(mode) {
           st.mode = st.mode === mode ? 'idle' : mode;
-          if (st.mode !== 'idle') bake();
+          if (st.mode !== 'idle') setBase(baked());
           st.sel = null;
           btn('crop').setAttribute('aria-pressed', String(st.mode === 'crop'));
           btn('blur').setAttribute('aria-pressed', String(st.mode === 'blur'));
           btn('applyCrop').style.display = 'none';
           hint.textContent = HINTS[st.mode];
           stage.style.cursor = st.mode === 'idle' ? '' : 'crosshair';
-          draw(); drawSel();
+          refresh();
         }
+        function exitMode() { if (st.mode !== 'idle') setMode(st.mode); }
 
         function pointFrac(ev) {
           var r = view.getBoundingClientRect();
@@ -403,17 +425,14 @@
         function endDrag() {
           if (!st.drag) return;
           st.drag = null;
-          var s = st.sel;
-          var px = s ? { x: Math.round(s.x * st.base.width), y: Math.round(s.y * st.base.height),
-                         w: Math.round(s.w * st.base.width), h: Math.round(s.h * st.base.height) } : null;
+          var px = selPx();
           if (!px || px.w < 8 || px.h < 8) { st.sel = null; drawSel(); return; }
           if (st.mode === 'blur') {
             var next = copyCanvas(st.base);
             blurRegion(next, px.x, px.y, px.w, px.h);
             setBase(next);
             st.blurred = true;
-            st.sel = null;
-            draw(); drawSel();
+            clearSel();
           } else if (st.mode === 'crop') {
             btn('applyCrop').style.display = (px.w >= 50 && px.h >= 50) ? '' : 'none';
           }
@@ -423,7 +442,7 @@
 
         Object.keys(sliders).forEach(function (key) {
           sliders[key].addEventListener('input', function () {
-            if (st.mode !== 'idle') setMode(st.mode);   // יוצא ממצב סימון
+            exitMode();
             st.adj[key] = Number(sliders[key].value);
             draw();
           });
@@ -432,6 +451,9 @@
         function close(result) {
           document.removeEventListener('keydown', onKey, true);
           global.removeEventListener('resize', onResize);
+          if (frame) global.cancelAnimationFrame(frame);
+          // ספארי משחרר זיכרון של canvas באיחור: מאפסים את מה שנשאר בערימה
+          st.undo.forEach(function (u) { u.base.width = u.base.height = 0; });
           ov.remove();
           if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch (e) {} }
           resolve(result);
@@ -439,28 +461,25 @@
         function onKey(ev) {
           if (ev.key === 'Escape') { ev.stopPropagation(); close(null); }
         }
-        function onResize() { draw(); drawSel(); }
+        function onResize() { refresh(); }
         document.addEventListener('keydown', onKey, true);
         global.addEventListener('resize', onResize);
 
         function peekOn() {
-          if (st.peek) return;
-          blobToCanvas(originalBlob).then(function (c) {
-            if (!peeking) return;
-            st.peek = scaledCopy(c, 1000);
-            selBox.style.display = 'none';
-            draw();
+          st.peeking = true;
+          origCanvas().then(function (c) {
+            if (!peekCanvas) peekCanvas = scaledCopy(c, 1000);
+            if (st.peeking) refresh();
           }).catch(function () {});
         }
-        var peeking = false;
-        function peekOff() { peeking = false; if (st.peek) { st.peek = null; draw(); drawSel(); } }
+        function peekOff() { if (st.peeking) { st.peeking = false; refresh(); } }
         var peekBtn = btn('peek');
-        peekBtn.addEventListener('pointerdown', function () { peeking = true; peekOn(); });
+        peekBtn.addEventListener('pointerdown', peekOn);
         ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach(function (name) {
           peekBtn.addEventListener(name, peekOff);
         });
         peekBtn.addEventListener('keydown', function (ev) {
-          if (ev.key === ' ' || ev.key === 'Enter') { peeking = true; peekOn(); }
+          if (ev.key === ' ' || ev.key === 'Enter') peekOn();
         });
         peekBtn.addEventListener('keyup', peekOff);
 
@@ -472,26 +491,24 @@
           if (act === 'cancel') return close(null);
           if (act === 'crop' || act === 'blur') return setMode(act);
           if (act === 'applyCrop') {
-            var s = st.sel;
-            if (!s) return;
-            var x = Math.round(s.x * st.base.width), y = Math.round(s.y * st.base.height);
-            var w = Math.round(s.w * st.base.width), h = Math.round(s.h * st.base.height);
-            var c = makeCanvas(w, h);
-            c.getContext('2d').drawImage(st.base, x, y, w, h, 0, 0, w, h);
+            var px = selPx();
+            if (!px) return;
+            var c = makeCanvas(px.w, px.h);
+            c.getContext('2d').drawImage(st.base, px.x, px.y, px.w, px.h, 0, 0, px.w, px.h);
             setBase(c);
-            return setMode('crop');
+            return exitMode();
           }
           if (act === 'rotate') {
-            bake();
-            setBase(rotate90(st.base));
-            st.sel = null; draw(); drawSel();
-            return;
+            setBase(rotate90(baked()));   // יישור + סיבוב = צעד אחד ב"ביטול פעולה"
+            return clearSel();
           }
           if (act === 'auto') {
-            bake();
-            var next = copyCanvas(st.base);
+            var cur = baked();
+            var next = cur === st.base ? copyCanvas(cur) : cur;
             var res = enhanceCanvas(next);
-            if (res.changed) { setBase(next); draw(); hint.textContent = 'התמונה שופרה. "ביטול פעולה" מחזיר.'; }
+            setBase(res.changed ? next : cur);
+            draw();
+            if (res.changed) { hint.textContent = 'התמונה שופרה. "ביטול פעולה" מחזיר.'; }
             else hint.textContent = res.reason === 'document'
               ? 'זו נראית כמו תוכנית או מסמך, ולכן לא שופרה.'
               : 'אין מה לשפר בתמונה הזו.';
@@ -500,19 +517,18 @@
           if (act === 'undo') {
             var prev = st.undo.pop();
             if (!prev) return;
-            st.base = prev.base; st.blurred = prev.blurred; st.preview = null;
+            setBase(prev.base, true);
+            st.blurred = prev.blurred;
             resetSliders();
-            btn('undo').disabled = !st.undo.length;
-            st.sel = null; draw(); drawSel();
-            return;
+            return clearSel();
           }
           if (act === 'restore') {
             st.busy = true;
-            blobToCanvas(originalBlob).then(function (c) {
-              setBase(c);
+            origCanvas().then(function (c) {
+              setBase(copyCanvas(c));
               st.blurred = false;
               resetSliders();
-              if (st.mode !== 'idle') setMode(st.mode);
+              exitMode();
               hint.textContent = 'חזרנו לתמונה המקורית.';
               draw();
             }).catch(function () {
@@ -532,7 +548,7 @@
           }
         });
 
-        draw();
+        drawNow();
         ov.querySelector('.pe-close').focus();
       });
     });
