@@ -17,7 +17,6 @@
    והנקודות היו נעלמות מול העיניים. */
 let wnFresh = new Set();
 let wnEditing = null;   // id של עדכון בעריכה, 'new' לעדכון חדש, או null
-let wnLoadError = '';
 
 function wnDate(iso){
   const d = new Date(iso);
@@ -25,21 +24,22 @@ function wnDate(iso){
 }
 
 function wnNoteFresh(){
-  if (!wnFeed) return;
-  const seen = Date.parse(wnFeed.seen_at) || 0;
-  (wnFeed.items || []).forEach(u => { if (Date.parse(u.published_at) > seen) wnFresh.add(u.id); });
+  wnNewItems().forEach(u => wnFresh.add(u.id));
 }
 
 const WN_CHEV = '<svg class="wn-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>';
 
 /* המסכים שעדכון יכול לקשר אליהם: אותן שורות של התפריט, בשמות שהסוכן/ת מכיר/ה */
+const WN_SCREEN_RE = /^acc[A-Za-z0-9]{1,40}$/;
+let wnGotoCache = null;   // NAV_GROUPS קבועה, ולכן נבנה פעם אחת
 function wnGotoOptions(){
+  if (wnGotoCache) return wnGotoCache;
   const out = [];
   NAV_GROUPS.forEach(g => {
     if (g.adminOnly) return;
-    g.items.forEach(it => { if (/^acc[A-Za-z0-9]+$/.test(it.acc)) out.push({ key: it.acc, label: it.label }); });
+    g.items.forEach(it => { if (WN_SCREEN_RE.test(it.acc)) out.push({ key: it.acc, label: it.label }); });
   });
-  return out;
+  return (wnGotoCache = out);
 }
 
 function wnGotoLabel(key){
@@ -63,7 +63,7 @@ function wnFormHtml(u){
   const published = !!u.published_at;
   const opts = wnGotoOptions();
   const known = !u.goto || opts.some(o => o.key === u.goto);
-  return '<form class="wn-form" data-wn-form="' + esc(u.id || 'new') + '">'
+  return '<div class="wn-draft"><form class="wn-form" data-wn-form="' + esc(u.id || 'new') + '">'
     + '<label class="set-field-label" for="wnFTitle">כותרת (עד 80 תווים)</label>'
     + '<input type="text" id="wnFTitle" class="wn-input" maxlength="80" required value="' + esc(u.title || '') + '">'
     + '<label class="set-field-label" for="wnFBody">מה חדש, ואיך משתמשים בזה (עד 1,500 תווים)</label>'
@@ -85,11 +85,11 @@ function wnFormHtml(u){
     +   (published ? '' : '<button type="submit" class="ui-btn ui-btn--sm" data-wn-submit="publish">' + (isNew ? 'פרסום לסוכנים' : 'אישור ופרסום') + '</button>')
     +   '<button type="submit" class="ui-btn ui-btn--secondary ui-btn--sm" data-wn-submit="save">' + (published ? 'שמירת התיקון' : 'שמירה כטיוטה') + '</button>'
     +   '<button type="button" class="ui-btn ui-btn--secondary ui-btn--sm" data-wn-act="cancel">ביטול</button>'
-    + '</div></form>';
+    + '</div></form></div>';
 }
 
 function wnDraftHtml(u){
-  if (wnEditing === u.id) return '<div class="wn-draft">' + wnFormHtml(u) + '</div>';
+  if (wnEditing === u.id) return wnFormHtml(u);
   return '<div class="wn-draft" data-id="' + esc(u.id) + '">'
     + '<div class="wn-draft-head"><b class="wn-title">' + esc(u.title) + '</b>' + wnAudienceTag(u) + '</div>'
     + '<p class="wn-text-body">' + esc(u.body) + '</p>'
@@ -102,7 +102,7 @@ function wnDraftHtml(u){
 }
 
 function wnItemHtml(u, first, admin){
-  if (wnEditing === u.id) return '<div class="wn-draft">' + wnFormHtml(u) + '</div>';
+  if (wnEditing === u.id) return wnFormHtml(u);
   const isNew = wnFresh.has(u.id);
   return '<details class="wn-item' + (isNew ? ' is-new' : '') + '" data-id="' + esc(u.id) + '"' + (first ? ' open' : '') + '>'
     + '<summary>'
@@ -120,13 +120,13 @@ function wnItemHtml(u, first, admin){
     + '</div></details>';
 }
 
-function wnRender(){
+function wnRender(loading){
   const host = document.getElementById('wnList');
   if (!host) return;
   const sw = document.getElementById('wnShowSwitch');
   if (sw) sw.setAttribute('aria-pressed', String(!!(wnFeed && wnFeed.show_on_login)));
   if (!wnFeed){
-    host.innerHTML = '<div class="empty-state">' + esc(wnLoadError || 'טוען…') + '</div>';
+    host.innerHTML = '<div class="empty-state">' + (loading ? 'טוען…' : 'עוד אין עדכונים.') + '</div>';
     return;
   }
   const admin = !!wnFeed.can_approve;
@@ -139,7 +139,7 @@ function wnRender(){
       +   (wnEditing === 'new' ? '' : '<button type="button" class="ui-btn ui-btn--secondary ui-btn--sm" data-wn-act="new">＋ עדכון חדש</button>')
       + '</div>'
       + '<p class="wn-admin-hint">רק את/ה רואה את החלק הזה. עדכון מגיע לסוכנים רק אחרי "אישור ופרסום".</p>'
-      + (wnEditing === 'new' ? '<div class="wn-draft">' + wnFormHtml({}) + '</div>' : '')
+      + (wnEditing === 'new' ? wnFormHtml({}) : '')
       + (drafts.length ? drafts.map(wnDraftHtml).join('')
           : (wnEditing === 'new' ? '' : '<p class="wn-admin-empty">אין טיוטות שממתינות.</p>'))
       + '</section>';
@@ -164,15 +164,14 @@ function wnFind(id){
 }
 
 async function wnReload(){
-  try { await wnFetch(); wnLoadError = ''; }
+  try { await wnFetch(); }
   catch (err){
-    /* המיגרציה עולה דקות אחרי האתר: עד אז הפונקציה אינה קיימת */
-    wnLoadError = (err && (err.code === 'PGRST202' || err.code === '42883'))
-      ? 'עוד אין עדכונים.' : 'שגיאה בטעינה: ' + heErr(err);
+    /* המיגרציה עולה דקות אחרי האתר: עד אז הפונקציה אינה קיימת, וזו לא שגיאה */
+    if (!(err && (err.code === 'PGRST202' || err.code === '42883'))) wnSay('שגיאה בטעינה: ' + heErr(err));
   }
   wnNoteFresh();
   wnRender();
-  refreshNavCounts();
+  renderSideNav();
 }
 
 async function wnOpen(){
@@ -180,17 +179,17 @@ async function wnOpen(){
   if (!dlg) return;
   wnFresh = new Set();
   wnEditing = null;
-  wnLoadError = '';
   wnSay('');
   wnNoteFresh();
-  wnRender();
+  wnRender(true);
   if (!dlg.open){
     if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
   }
-  await wnReload();
+  /* בפתיחה האוטומטית בדיקת ה-idle הביאה את אותו מענה רגע קודם */
+  if (!wnFeed || Date.now() - wnFetchedAt > 60000) await wnReload();
   if (wnFeed && wnNewCount() > 0){
     wnFeed.seen_at = new Date().toISOString();
-    refreshNavCounts();
+    renderSideNav();
     const { error } = await sb.rpc('crm_updates_mark', { p_seen: true });
     if (error) console.warn('סימון "מה חדש" כנקרא נכשל:', error);
   }
@@ -202,6 +201,10 @@ function wnClose(){
   if (dlg.open && typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open');
 }
 
+function wnPublishAsk(audience){
+  return audience === 'managers' ? 'לפרסם לכל מנהלי המשרדים' : 'לפרסם לכל הסוכנים';
+}
+
 async function wnSave(form, publish){
   const id = form.dataset.wnForm === 'new' ? null : form.dataset.wnForm;
   const err = form.querySelector('#wnFErr');
@@ -209,8 +212,7 @@ async function wnSave(form, publish){
   const body = form.querySelector('#wnFBody').value.trim();
   const audience = form.querySelector('#wnFAud').value;
   if (title.length < 2 || body.length < 2){ err.textContent = 'צריך כותרת ותוכן.'; return; }
-  if (publish && !confirm(audience === 'managers'
-      ? 'לפרסם את העדכון לכל מנהלי המשרדים?' : 'לפרסם את העדכון לכל הסוכנים?')) return;
+  if (publish && !confirm(wnPublishAsk(audience) + ': "' + title + '"?')) return;
   const btns = form.querySelectorAll('button');
   btns.forEach(b => { b.disabled = true; });
   const { error } = await sb.rpc('crm_update_save', {
@@ -228,7 +230,7 @@ async function wnSave(form, publish){
 }
 
 async function wnApprove(u){
-  if (!confirm((u.audience === 'managers' ? 'לפרסם לכל מנהלי המשרדים: ' : 'לפרסם לכל הסוכנים: ') + '"' + u.title + '"?')) return;
+  if (!confirm(wnPublishAsk(u.audience) + ': "' + u.title + '"?')) return;
   const { error } = await sb.rpc('crm_update_save', {
     p_id: u.id, p_title: u.title, p_body: u.body, p_audience: u.audience,
     p_goto: u.goto || null, p_publish: true,
@@ -250,7 +252,7 @@ async function wnReject(u){
 function wnGo(key){
   wnClose();
   if (Object.prototype.hasOwnProperty.call(CRM_ACTIONS, key)){ CRM_ACTIONS[key](); return; }
-  if (/^acc[A-Za-z0-9]{1,40}$/.test(key)) gotoSection(key);
+  if (WN_SCREEN_RE.test(key)) gotoSection(key);
 }
 
 async function wnToggleShow(sw){

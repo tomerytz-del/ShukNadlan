@@ -2410,15 +2410,17 @@ function detectCsmStaff(uid){
    שלחץ/ה על התראה בא/ה לפריט, לא לחלון שמכסה אותו. */
 let wnFeed = null;
 let wnProbedFor = null;
+let wnFetchedAt = 0;
 const WN_HAD_GOTO = /[?&]goto=/.test(location.search);
 
 /* עדכונים שפורסמו אחרי הפתיחה האחרונה (seen_at מהמסד; למי שלא פתח/ה מעולם -
    מועד ההצטרפות) */
-function wnNewCount(){
-  if (!wnFeed) return 0;
+function wnNewItems(){
+  if (!wnFeed) return [];
   const seen = Date.parse(wnFeed.seen_at) || 0;
-  return (wnFeed.items || []).filter(u => Date.parse(u.published_at) > seen).length;
+  return (wnFeed.items || []).filter(u => Date.parse(u.published_at) > seen);
 }
+function wnNewCount(){ return wnNewItems().length; }
 
 /* המונה על הכפתור: החדשים, ולמנהל/ת הפלטפורמה גם הטיוטות שממתינות לאישור */
 function wnBadgeCount(){
@@ -2429,6 +2431,7 @@ async function wnFetch(){
   const { data, error } = await sb.rpc('crm_updates_feed');
   if (error) throw error;
   wnFeed = data || null;
+  wnFetchedAt = Date.now();
   return wnFeed;
 }
 
@@ -2440,7 +2443,7 @@ function detectWhatsNew(uid){
     try {
       await wnFetch();
       if (wnProbedFor !== uid || !wnFeed) return;
-      refreshNavCounts();
+      renderSideNav();
       wnAutoOpen(uid);
     } catch { if (wnProbedFor === uid) wnProbedFor = null; }
   });
@@ -2454,7 +2457,9 @@ function wnAutoOpen(uid){
   if (!(wnNewCount() > 0 || (wnFeed.show_on_login && !shown))) return;
   // חלון אחר כבר פתוח (ברוכים הבאים, שכבת ניווט): לא נערמים עליו. עדכון
   // שלא נראה יחכה לכניסה הבאה, כי seen_at נכתב רק כשהחלון נפתח.
-  if (navLayer || document.querySelector('dialog[open], .welcome-modal')) return;
+  // (.pm-overlay ו-.imp-overlay יושבים ב-DOM גם כשהם סגורים, ולכן בודקים שהם מצוירים)
+  const overlays = document.querySelectorAll('dialog[open], .welcome-modal, .pn-root.is-open, .pm-overlay, .imp-overlay');
+  if (navLayer || Array.from(overlays).some(el => el.getClientRects().length)) return;
   // מסך שער (קוד אתי, בחירת מסלול) מחליף את הדשבורד: לא נפתחים מעליו
   const dash = document.getElementById('dashboard');
   if (!dash || !dash.getClientRects().length) return;
@@ -30492,7 +30497,7 @@ function sideNavFoot(rail){
   html += '<button type="button" class="sn-link sn-wn" data-sn="whatsnew"'
     + (rail ? ' title="מה חדש" aria-label="מה חדש' + (wnN ? ', ' + wnN + ' חדשים' : '') + '"' : '') + '>'
     + dashIcon('sparkles', 'sn-ico') + '<span class="sn-label">מה חדש</span>'
-    + (wnN ? '<span class="sn-wn-n">' + wnN + '</span>' : '') + '</button>';
+    + (wnN ? '<span class="sn-count sn-wn-n">' + (wnN > 99 ? '99+' : wnN) + '</span>' : '') + '</button>';
   html += '<div class="sn-links">'
     + '<button type="button" class="sn-link" data-sn="help"' + (rail ? ' title="עזרה" aria-label="עזרה"' : '') + '>'
     +   dashIcon('help', 'sn-ico') + '<span class="sn-label">עזרה</span></button>'

@@ -104,12 +104,12 @@ declare
   v_uid    uuid := auth.uid();
   v_since  timestamptz;
   v_mgr    boolean;
-  v_admin  boolean;
+  v_admin  boolean := coalesce(public.current_is_platform_admin(), false);
   v_seen   timestamptz;
   v_show   boolean;
 begin
-  select min(m.created_at), bool_or(m.role = 'manager'), bool_or(coalesce(m.is_platform_admin, false))
-    into v_since, v_mgr, v_admin
+  select min(m.created_at), bool_or(m.role = 'manager')
+    into v_since, v_mgr
     from public.agency_members m
    where m.user_id = v_uid and m.active and m.released_at is null;
   -- לא סוכן/ת פעיל/ה (בעל/ת מקצוע, יזם, חשבון ששוחרר): אין מה להציג

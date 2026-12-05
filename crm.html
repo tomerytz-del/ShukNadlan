@@ -7436,7 +7436,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* הצעות לשיפור (assets/crm-suggestions.js) */
   .sug-dialog{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:0;border-radius:20px;padding:24px;
     background:#fff;box-shadow:0 24px 60px rgba(14,26,51,.25)}
-  .sug-dialog::backdrop{background:rgba(14,26,51,.45)}
+  .sug-dialog::backdrop,.wn-dialog::backdrop{background:rgba(14,26,51,.45)}
   .sug-dialog form,.sug-done{display:flex;flex-direction:column;gap:12px}
   /* האייקון בשורה של הכותרת, וההסבר מתחת לשניהם ברוחב מלא - כשהאייקון
      תפס עמודה משלו, ההסבר נשבר לארבע שורות בטלפון */
@@ -7448,8 +7448,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .sug-text{width:100%;min-height:120px;resize:vertical;border:1px solid var(--nv-chip-line);border-radius:12px;padding:12px 14px;
     font:inherit;font-size:16px;color:var(--nv-ink)}
   .sug-meta{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--nv-muted)}
-  .sug-err{margin:0;font-size:14px;font-weight:600;color:var(--nv-urgent-ink)}
-  .sug-err:empty{display:none}
+  .sug-err,.wn-err{margin:0;font-size:14px;font-weight:600;color:var(--nv-urgent-ink)}
+  .sug-err:empty,.wn-err:empty{display:none}
   .sug-dialog-acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
   .sug-done{align-items:flex-start}
   .sug-admin{display:flex;flex-direction:column;gap:12px}
@@ -7464,7 +7464,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .wn-dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:0;border-radius:20px;padding:0;
     background:var(--nv-ground);box-shadow:0 24px 60px rgba(14,26,51,.25);overflow:hidden}
   .wn-dialog[open]{display:flex;flex-direction:column}
-  .wn-dialog::backdrop{background:rgba(14,26,51,.45)}
   .wn-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;
     background:#fff;border-bottom:1px solid var(--nv-line)}
   .wn-close{width:44px;height:44px;flex:none;border:0;border-radius:50%;background:transparent;color:var(--nv-ink);
@@ -7511,8 +7510,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .wn-text{min-height:130px;resize:vertical;line-height:1.55}
   .wn-form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .wn-form-row>div{display:flex;flex-direction:column;gap:6px;min-width:0}
-  .wn-err{margin:0;font-size:14px;font-weight:600;color:var(--nv-urgent-ink)}
-  .wn-err:empty{display:none}
   @media(max-width:480px){
     .wn-form-row{grid-template-columns:1fr}
     .wn-item-body{padding-inline-start:16px}
@@ -7521,11 +7518,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* הכפתור בתחתית סרגל הצד, והמונה שלו */
   .sn-link.sn-wn{flex:0 0 36px;position:relative}
   .sn-wn .sn-label{flex:1;text-align:start}
-  .sn-wn-n{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#F2C230;color:#0E1A33;
-    font-size:.68rem;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
-  @media(min-width:1024px){
-    .dash-side.is-rail .sn-wn-n{position:absolute;top:1px;inset-inline-end:4px;min-width:16px;height:16px;padding:0 4px;font-size:.6rem}
-  }
+  .sn-count.sn-wn-n{background:#F2C230;color:#0E1A33}
 
   /* "נכסים" - שתי לשוניות, "דורש תשומת לב" ו"כלים לנכס" (assets/crm-properties.js,
      docs/properties-unified.md). הרשימה עצמה היא עדיין .prop-tab, והכרטיס
