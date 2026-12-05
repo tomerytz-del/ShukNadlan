@@ -899,7 +899,7 @@ function fillLeadDetails(box, group, agentId){
   const work = box.querySelector('.lc-work');
   if (leadWorkReady) buildLeadWork(work, lead, archivedLeadIds.has(lead.id), () => renderLeads(agentId));
   const call = leadCallById.get(lead.id);
-  if (call) box.appendChild(leadCallBlock(call, leadWorkReady ? work : null));
+  if (call) box.appendChild(leadCallBlock(call, leadWorkReady ? work : null, lead.id));
 }
 
 /* השיחה בפרטים, בלשוניות כמו שיחה באזור ההטמעה: "סיכום" הוא אותה שורה של יומן
@@ -907,33 +907,43 @@ function fillLeadDetails(box, group, agentId){
    וההקלטה - בלי ארכוב ומחיקה; "תמלול" הוא הטקסט המלא; "הערות" הוא השלב וההערה של
    הליד (lead_work), שעוברים לכאן מהכרטיס. הלשונית שנבחרה נשמרת בין לידים. */
 let leadCallTab = 'summary';
-function leadCallBlock(call, work){
+function leadCallBlock(call, work, leadId){
   // אותו אובייקט של יומן השיחות אם הוא כבר נטען, כדי ש"חזרתי" יעדכן את שניהם
   if (callById.has(call.id)) call = callById.get(call.id);
   else callById.set(call.id, call);
+  const hasNote = !!(work && leadWork.get(leadId)?.note);
   const tabs = [['summary', 'סיכום'], ['transcript', 'תמלול']];
   if (work) tabs.push(['notes', 'הערות']);
-  if (!tabs.some(t => t[0] === leadCallTab)) leadCallTab = 'summary';
+  // ההעדפה נשמרת גם כשבבלוק הזה אין את הלשונית שלה (לפני ש-lead_work נטען)
+  let sel = tabs.some(t => t[0] === leadCallTab) ? leadCallTab : 'summary';
   const transcript = call.transcript
     ? '<div class="call-transcript">' + esc(call.transcript) + '</div>'
-    : '<p class="lp-call-empty">' + (call.status === 'answered' && !call.summary && !call.error ? 'התמלול עוד בעבודה.' : 'אין תמלול לשיחה הזו.') + '</p>';
+    : '<p class="lp-call-empty">' + (call.status === 'ringing' ? 'השיחה עדיין פעילה.'
+      : call.status === 'answered' && call.recording_path && !call.summary && !call.error ? 'התמלול עוד בעבודה.'
+      : 'אין תמלול לשיחה הזו.') + '</p>';
   const body = { summary: callRowHtml(call, true, true), transcript, notes: '' };
+  const uid = 'lpc-' + String(call.id).replace(/[^\w-]/g, '');
   const sec = document.createElement('section');
   sec.className = 'lp-call';
   sec.innerHTML = '<h4 class="lp-call-h">השיחה</h4>'
     + '<div class="ui-tabs lp-call-tabs" role="tablist" aria-label="השיחה">'
-    + tabs.map(([k, label]) => `<button type="button" class="ui-tab" role="tab" data-call-tab="${k}" aria-selected="${k === leadCallTab}">${label}</button>`).join('')
+    + tabs.map(([k, label]) => `<button type="button" class="ui-tab" role="tab" id="${uid}-t-${k}" aria-controls="${uid}-p-${k}" data-call-tab="${k}"`
+      + (k === 'notes' && hasNote ? ` aria-label="הערות - יש הערה"><span class="lp-dot" aria-hidden="true"></span>${label}` : `>${label}`) + '</button>').join('')
     + '</div>'
-    + tabs.map(([k]) => `<div class="lp-call-panel" role="tabpanel" data-call-panel="${k}">${body[k]}</div>`).join('');
+    + tabs.map(([k]) => `<div class="lp-call-panel" role="tabpanel" id="${uid}-p-${k}" aria-labelledby="${uid}-t-${k}" data-call-panel="${k}">${body[k]}</div>`).join('');
   if (work) sec.querySelector('[data-call-panel="notes"]').appendChild(work);
   const show = () => {
-    sec.querySelectorAll('[data-call-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.callTab === leadCallTab)));
-    sec.querySelectorAll('[data-call-panel]').forEach(p => { p.hidden = p.dataset.callPanel !== leadCallTab; });
+    sec.querySelectorAll('[data-call-tab]').forEach(b => {
+      const on = b.dataset.callTab === sel;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+    sec.querySelectorAll('[data-call-panel]').forEach(p => { p.hidden = p.dataset.callPanel !== sel; });
   };
   sec.querySelector('.lp-call-tabs').addEventListener('click', e => {
     const b = e.target.closest('[data-call-tab]');
     if (!b) return;
-    leadCallTab = b.dataset.callTab;
+    sel = leadCallTab = b.dataset.callTab;
     show();
   });
   show();
