@@ -24932,14 +24932,11 @@ function buildClientCard(c){
     moreItems.push({ label:'⭐ בקשת חוות דעת',
       onClick:()=> requestReviewInvite('client', c.id, (c.full_name || '').trim(), c.phone) });
   }
-  // השיחות וההקלטות - רק למי שיש לו/ה יומן שיחות; אצל כל השאר היה נפתח "אין שיחות"
-  const withCalls = callsBlockVisible();
-  if (withCalls){
-    moreItems.push({ label:'📞 שיחות והקלטות',
-      onClick:()=> toggleClientCalls(c, more.querySelector('.client-calls-btn'), el) });
-  }
+  // היסטוריית הקשר - לכולם; השיחות שבה רק למי שיש לו/ה יומן שיחות (toggleClientCalls)
+  moreItems.push({ label:'🕓 היסטוריית קשר',
+    onClick:()=> toggleClientCalls(c, more.querySelector('.client-calls-btn'), el) });
   buildCardMenu(more, moreItems);
-  if (withCalls) more.querySelector('.card-menu-pop button:last-child').classList.add('client-calls-btn');
+  more.querySelector('.card-menu-pop button:last-child').classList.add('client-calls-btn');
 
   // מחיקה היא הפעולה היחידה כאן שאי אפשר לבטל, ולכן היא בתפריט ⋮ ולא
   // לצד "עריכה". מסירה בהפנייה - מנהל/ת משרד בלבד. ומחיקה רק למי שמטפל/ת:
@@ -26252,7 +26249,7 @@ function callsFilterActive(f){ return !!(f.q || f.from || f.to || f.sort !== 'ne
 async function refreshCallList(){
   const f = callsFilterState();
   let q = sb.from('agent_calls')
-    .select('id, from_number, client_id, status, duration_sec, recording_path, transcript, summary, extracted, created_at, error, archived_at, handled_at')
+    .select('id, agent_id, from_number, client_id, status, duration_sec, recording_path, transcript, summary, extracted, created_at, error, archived_at, handled_at')
     .eq('agent_id', currentAgent.id);
   if (f.from) q = q.gte('created_at', new Date(f.from + 'T00:00:00').toISOString());
   if (f.to){ const end = new Date(f.to + 'T00:00:00'); end.setDate(end.getDate() + 1); q = q.lt('created_at', end.toISOString()); }
@@ -27187,7 +27184,7 @@ async function deleteCall(c, row, btn){
 async function loadClientCalls(c){
   const digits = String(c.phone || '').replace(/\D/g, '');
   let q = sb.from('agent_calls')
-    .select('id, from_number, client_id, status, duration_sec, recording_path, transcript, summary, extracted, created_at, error, archived_at, handled_at')
+    .select('id, agent_id, from_number, client_id, status, duration_sec, recording_path, transcript, summary, extracted, created_at, error, archived_at, handled_at')
     .eq('agent_id', currentAgent.id)
     .order('created_at', { ascending:false }).limit(20);
   q = digits.length >= 9
@@ -27199,19 +27196,64 @@ async function loadClientCalls(c){
   return data || [];
 }
 
+/* היסטוריית הקשר בכרטיס הלקוח/ה (docs/client-matching.md, "היסטוריית הקשר"): השיחות כמו
+   שהן (callRowHtml - הקלטה, תמלול, המנטור), ולצדן כל השאר מ-client_timeline - פניות מכל
+   המקורות, יומן, הודעות שיצאו ומיניסייט - ממוינים לפי זמן, עם המקור של כל פריט. אם הפונקציה
+   עוד לא במסד (האתר עולה לפני המיגרציה) - השיחות לבד, כמו קודם. האחיזות .client-calls
+   ו-.client-calls-btn נשארות: הקישור משיחה בוואטסאפ פותח דרכן. */
+const TL_LEAD_SRC = {
+  facebook_dm:'פייסבוק - הודעה', facebook_comment:'פייסבוק - תגובה', instagram_dm:'אינסטגרם - הודעה',
+  instagram_comment:'אינסטגרם - תגובה', facebook_group:'קבוצת פייסבוק', facebook_marketplace:'מרקטפלייס',
+  yad2:'יד2', madlan:'מדלן', website:'האתר', agent_page:'דף היועץ/ת באתר', agency_page:'דף המשרד באתר',
+  store:'חנות הלידים', agent_entered:'הוזן ידנית', meta_ads_property_form:'מודעה במטא',
+  meta_ads_owner_form:'מודעה במטא', meta_ads_buyer_form:'מודעה במטא',
+  property_inquiry:'פנייה על נכס באתר', owner_inbound:'פנייה של בעלים', seeker_inbound:'פנייה של מחפש/ת',
+  visualization:'הדמיה באתר', agent_direct_inquiry:'פנייה ישירה באתר',
+};
+const TL_AGENDA = { meeting:'פגישה', showing:'סיור', signing:'חתימה', call:'שיחה חוזרת', task:'משימה' };
+const TL_WA = { confirm:'אישור פגישה', reminder:'תזכורת', reminder_day:'תזכורת יום לפני', update:'עדכון פגישה',
+  cancel:'ביטול פגישה', noreply:'תזכורת למי שלא אישר/ה', feedback:'בקשת משוב' };
+function tlWhen(t){ return t ? new Date(t).toLocaleString('he-IL', { dateStyle:'short', timeStyle:'short' }) : ''; }
+function timelineItemHtml(r){
+  const x = r.extra || {};
+  let icon = '•', head = '', body = r.detail || '';
+  if (r.kind === 'lead'){
+    icon = /^facebook|^instagram|^meta_ads/.test(r.source) ? '💬' : '📥';
+    head = 'פנייה · ' + (TL_LEAD_SRC[r.source] || TL_LEAD_SRC[r.title] || 'האתר');
+    if (x.locked) body = 'ליד נעול - פותחים אותו ב"הלידים שלי" כדי לראות את ההודעה.';
+  } else if (r.kind === 'agenda'){
+    icon = '📅';
+    head = (TL_AGENDA[r.source] || 'ביומן') + (r.title ? ' · ' + r.title : '');
+    body = [r.detail, x.client_response === 'confirmed' ? 'הלקוח/ה אישר/ה' : x.client_response === 'declined' ? 'הלקוח/ה ביטל/ה' : '',
+      x.feedback ? 'משוב: ' + x.feedback : ''].filter(Boolean).join(' · ');
+  } else if (r.kind === 'wa_out'){
+    icon = '📤';
+    head = 'וואטסאפ ללקוח/ה · ' + (TL_WA[r.source] || 'הודעה') + (r.title ? ' (' + r.title + ')' : '');
+  } else if (r.kind === 'showcase'){
+    icon = '🏠';
+    head = r.source === 'sent' ? 'מיניסייט נשלח' + (x.views ? ' · ' + x.views + ' צפיות' : '')
+      : r.source === 'client' ? 'הודעה מהלקוח/ה במיניסייט' : 'הודעה במיניסייט';
+  }
+  return `<div class="tl-item"><div class="tl-head"><span aria-hidden="true">${icon}</span><b>${esc(head)}</b><span class="tl-when">${esc(tlWhen(r.at))}</span></div>`
+    + (body ? `<p class="tl-body">${esc(body)}</p>` : '')
+    + (x.summary ? `<p class="tl-body"><b>סיכום השיחה בעמוד:</b> ${esc(x.summary)}</p>` : '') + '</div>';
+}
+
 async function toggleClientCalls(c, btn, el){
   let box = el.querySelector('.client-calls');
   if (box){ box.remove(); return; }
   btn.disabled = true;
-  const calls = await loadClientCalls(c);
+  const [calls, tl] = await Promise.all([callsBlockVisible() ? loadClientCalls(c) : [], sb.rpc('client_timeline', { p_client_id: c.id })]);
   btn.disabled = false;
+  const items = (calls || []).map(x => ({ at: x.created_at, html: callRowHtml(x, true) }))
+    .concat(tl.error ? [] : (tl.data || []).map(r => ({ at: r.at, html: timelineItemHtml(r) })))
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
   box = document.createElement('div');
   box.className = 'client-calls';
-  box.innerHTML = calls === null
-    ? '<div class="empty-state">שגיאה בטעינת השיחות</div>'
-    : (calls.length
-      ? calls.map(x => callRowHtml(x, true)).join('')
-      : '<div class="empty-state">אין שיחות מתועדות עם הלקוח/ה.</div>');
+  box.innerHTML = calls === null && tl.error
+    ? '<div class="empty-state">שגיאה בטעינת ההיסטוריה</div>'
+    : (items.length ? items.map(i => i.html).join('')
+      : '<div class="empty-state">אין עדיין קשר מתועד עם הלקוח/ה.</div>');
   (el.querySelector('.cc-bar') || el.querySelector('.lead-actions')).insertAdjacentElement('afterend', box);
 }
 
