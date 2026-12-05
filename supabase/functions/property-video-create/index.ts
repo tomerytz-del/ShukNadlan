@@ -3,7 +3,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { ensureTagged } from "../_shared/visualization.ts";
 import { authorizeInternalCaller } from "../_shared/cron-auth.ts";
 import { corsHeaders, json, mainImageIsLandscape, pickScenes } from "../_shared/property-video.ts";
-import { grokIsOnline, startFalLegacy, startSiteRender } from "../_shared/reel-fallback.ts";
+import { grokIsOnline, hfLandscapeEnabled, startFalLegacy, startSiteRender } from "../_shared/reel-fallback.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
 
 // ============================================================================
@@ -205,6 +205,9 @@ Deno.serve(async (req: Request) => {
   const landscape = (await landscapeP) === true;
   const aspectRatio = landscape ? "16:9" : "9:16";
   const grokOnline = landscape ? false : await grokIsOnline(supabase);
+  // תמונה לרוחב: כש-REEL_HF_LANDSCAPE דולק - הגיבוי מפיק רילס HyperFrames (הוא מזהה
+  // את הבקשה לפי aspect_ratio 16:9), ו-fal נשאר המוצא האחרון. כבוי - fal ישר, כמו עד היום.
+  const toFal = landscape && !hfLandscapeEnabled();
 
   const base = {
     p_property_id: propertyId,
@@ -216,8 +219,8 @@ Deno.serve(async (req: Request) => {
   };
   let { data: started, error: startErr } = await supabase.rpc("start_property_video_job", {
     ...base,
-    p_initial_status: landscape ? "generating_clips" : grokOnline ? "pending_reel" : "rendering",
-    p_producer: landscape ? "fal_legacy" : grokOnline ? "grok_reel" : "site_reel",
+    p_initial_status: toFal ? "generating_clips" : grokOnline ? "pending_reel" : "rendering",
+    p_producer: toFal ? "fal_legacy" : grokOnline ? "grok_reel" : "site_reel",
     p_fallback_reason: landscape ? "landscape_main_image" : grokOnline ? null : "producer_offline",
   });
   // ‏PGRST202: המיגרציה של תבנית D עוד לא הוחלה (הפונקציות והמיגרציות
@@ -244,7 +247,7 @@ Deno.serve(async (req: Request) => {
     estimated_seconds: REEL_SECONDS,
   };
 
-  if (legacy || landscape) {
+  if (legacy || toFal) {
     const r = await startFalLegacy(supabase, jobId);
     if (!r.ok) return json({ error: r.error, detail: r.detail ?? null, refunded: r.refunded, refund_pending: r.refund_pending }, 502);
     return json({ ...accepted, status: "generating_clips", estimated_seconds: r.seconds });
