@@ -1,3 +1,4 @@
+import { scanInjection, stripInvisible, VISITOR_KINDS, visitorGuard } from "./injection-scan.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { neighborhoodPublicName } from "../_shared/neighborhood-public.ts";
@@ -884,6 +885,8 @@ export interface PublicConversationState {
 
 interface PublicContext {
   supabase: SupabaseClient;
+  /** בדיקת ההזרקה סימנה את ההודעה (‏injection-scan.ts): כלי שכותב אינו רץ בתור הזה. */
+  flagged?: boolean;
   conv: PublicConversationState;
   /** המספר שממנו נכתבה ההודעה — ברירת המחדל לטלפון בליד */
   waPhone: string;
@@ -2338,11 +2341,29 @@ async function mortgageLead(
   };
 }
 
+/** מה שכותב למסד או פונה לאדם. חיפוש, פרטי נכס וכרטיסים נשארים פתוחים. */
+const FLAGGED_BLOCKED_TOOLS: ReadonlySet<string> = new Set([
+  "contact_agent",
+  "save_search_alert",
+  "owner_lead",
+  "project_lead",
+  "mortgage_lead",
+  "open_house_signup",
+  "request_agent_help",
+]);
+
 async function runTool(
   ctx: PublicContext,
   name: string,
   args: Record<string, unknown>,
 ): Promise<unknown> {
+  if (ctx.flagged && FLAGGED_BLOCKED_TOOLS.has(name)) {
+    return {
+      error: "blocked_this_turn",
+      note: "ההודעה סומנה בבדיקת האבטחה, ולכן אין פתיחת פנייה, הרשמה או שמירה בתור הזה. " +
+        "לבקש מהפונה לכתוב את הבקשה שוב בהודעה נפרדת.",
+    };
+  }
   try {
     switch (name) {
       case "search_properties":
@@ -2758,11 +2779,15 @@ export async function runPublicTurn(opts: {
   /** שם השוק שממנו הגיע/ה הפונה ("תל אביב-יפו"), מתג [region:] בהודעת הפתיחה */
   marketLabel?: string | null;
 }): Promise<{ text: string; shareContact: boolean }> {
-  const { supabase, conv, userText, waPhone } = opts;
+  const { supabase, conv, waPhone } = opts;
+  const userText = stripInvisible(opts.userText);
+  // בדיקת ההזרקה: ההנחיה נכנסת להקשר של התור (לא נשמרת), וכלי שכותב נחסם בו
+  const findings = scanInjection(opts.userText, VISITOR_KINDS);
+  if (findings.length) console.warn("public injection flagged", JSON.stringify(findings));
   const model = await resolvePublicModel(supabase);
   const profileName = String(opts.profileName || "").trim().slice(0, 80) || null;
   const marketLabel = String(opts.marketLabel || "").trim().slice(0, 60) || null;
-  const ctx: PublicContext = { supabase, conv, waPhone, cardsSent: 0, profileName, userText };
+  const ctx: PublicContext = { supabase, conv, waPhone, cardsSent: 0, profileName, userText, flagged: findings.length > 0 };
 
   // נכס מדף הנכס באתר: נטען לפני ההקשר, כדי ש-last_property_id כבר יצביע עליו
   const askedId = askedPropertyOf(userText);
@@ -2774,7 +2799,8 @@ export async function runPublicTurn(opts: {
     // ההקשר כאן ולא ב-system: אחרת הוא מבטל את מטמון ההיסטוריה (prompt-cache.ts)
     {
       role: "user",
-      content: withTurnContext(sessionContext(conv, !!profileName, marketLabel) + (asked ? "\n\n" + asked : ""), userText),
+      content: withTurnContext(sessionContext(conv, !!profileName, marketLabel) + (asked ? "\n\n" + asked : "") +
+          (findings.length ? "\n\n" + visitorGuard(findings) : ""), userText),
     },
   ];
 
