@@ -17,6 +17,7 @@ const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 // הדפדפן מקטין ל-1600 פיקסלים לפני השליחה; 8MB של base64 הם כ-6MB תמונה
 const MAX_BASE64 = 8 * 1024 * 1024;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 /* הכלל של ההדמיות, בגרסה המחמירה: מה שמחובר לקיר, לרצפה או לתקרה נשאר בדיוק
@@ -25,7 +26,7 @@ const MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 // משותף לכל הפעולות, ובמקום אחד: זה החלק שאסור שיתפצל בין שתי הנחיות
 const SHARED_RULES = [
   "Do NOT change: camera position, angle, perspective, framing, crop, aspect ratio, lighting, shadows direction, colors, white balance, or the size and proportions of the room.",
-  "Do NOT repair, clean or improve anything: keep stains, cracks, peeling paint, moisture marks, worn tiles and any defect exactly as they are.",
+  "Do NOT repair or improve the property itself: keep stains on walls, floors and ceilings, cracks, peeling paint, moisture marks, worn tiles and any defect in the surfaces exactly as they are.",
   "Do NOT add anything: no furniture, no decoration, no plants, no text, no watermark, no people.",
 ];
 
@@ -42,7 +43,7 @@ const DECLUTTER_PROMPT = [
    לפני שצלם מגיע. */
 const TIDY_PROMPT = [
   "Edit this real-estate photo. Remove ONLY small loose clutter, as if someone tidied up before the photographer arrived, and return the same photo of the same room.",
-  "REMOVE: laundry and clothes, towels left out, shoes, bags, toys, dishes and food, bottles, toiletries and cosmetics, cleaning supplies, trash and trash bags, bins, boxes, papers and mail, loose cables and chargers, drying racks, pet bowls, and small items scattered on floors, tables, countertops, shelves and beds.",
+  "REMOVE: laundry and clothes, towels left out, shoes, bags, toys, dishes and food, bottles, toiletries and cosmetics, cleaning supplies, trash and trash bags, bins, boxes, papers and mail, loose cables and chargers, drying racks, pet bowls, and small items scattered on floors, tables, countertops and beds. Keep books and decorative objects that are arranged on shelves.",
   "KEEP EXACTLY AS IS, pixel-faithful: ALL furniture (sofas, chairs, tables, beds, wardrobes, shelving units), rugs, lamps, TVs and appliances, plants, wall pictures and mirrors, curtains and blinds, and everything fixed: walls, floor and tiles, ceiling, windows, doors, built-in closets, kitchen cabinets and countertops, sinks, toilets, bathtubs, showers, taps, air conditioners, lights, switches and sockets, and the view through the windows.",
   "Where an item is removed, show the surface that was under or behind it (floor, tabletop, countertop, bedding, wall) using the exact same material, color and pattern that are visible next to it. A bed stays a bed with the same bedding; do not restyle it.",
   ...SHARED_RULES,
@@ -79,6 +80,7 @@ Deno.serve(async (req: Request) => {
 
   // התוצאה אושרה ונכנסה לגלריה: מדידה בלבד (photo_ai_accept מאמתת שהשורה של הסוכן/ת)
   if (body.action === "accepted") {
+    if (!UUID_RE.test(String(body.id || ""))) return json({ error: "missing_fields" }, 400);
     const { error } = await admin.rpc("photo_ai_accept", { p_id: String(body.id || ""), p_agent_id: member.id });
     if (error) console.error("property-photo-ai: photo_ai_accept", error);
     return json({ ok: !error });

@@ -268,7 +268,8 @@
 
   /* opts: { blob, original, enhanced, type, quality, ai }.
      ai (לא חובה): פעולה אחת או מערך של { label, badge, waiting, note,
-     blocked(), run(blob), accept(canvas) }. כל אחת היא כפתור משלה:
+     blocked(), run(blob), accept(canvas, token) }. run מחזירה Blob, או
+     { blob, token } כשהקורא רוצה לקבל ב-accept מזהה של אותה תוצאה. כל אחת היא כפתור משלה:
      פעולת AI שמחזירה תמונה חדשה (ניקוי ריהוט, סידור הבית). העורך שולח את התמונה כמו
      שהיא מוצגת, מראה את התוצאה מול התמונה שלפני, ורק אחרי אישור קורא
      ל-accept. התמונה שנערכת אינה משתנה: התוצאה היא תמונה נוספת, והקורא
@@ -607,9 +608,9 @@
             });
             canvasToBlob(before, 'image/jpeg', 0.9).then(function (blob) {
               return Promise.race([ai.run(blob), late]);
-            }).then(function (outBlob) {
-              return blobToCanvas(outBlob).then(function (canvas) {
-                setReview({ ai: ai, canvas: canvas, before: before, showBefore: false });
+            }).then(function (out) {
+              return blobToCanvas(out.blob || out).then(function (canvas) {
+                setReview({ ai: ai, canvas: canvas, before: before, showBefore: false, token: out.token });
               });
             }).catch(function (err) {
               hint.textContent = (err && err.userMessage) || 'הפעולה נכשלה. נסו שוב.';
@@ -621,7 +622,7 @@
             if (!review) return;
             var kept = review;
             st.busy = true;
-            Promise.resolve().then(function () { return kept.ai.accept(kept.canvas); }).then(function (msg) {
+            Promise.resolve().then(function () { return kept.ai.accept(kept.canvas, kept.token); }).then(function (msg) {
               setReview(null);
               hint.textContent = msg || 'התמונה נוספה לגלריה.';
             }).catch(function (err) {

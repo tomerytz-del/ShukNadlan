@@ -15,9 +15,13 @@
 
 alter table public.photo_ai_edits add column if not exists accepted_at timestamptz;
 
-insert into public.pricing_config (key, value, description) values
-  ('photo_ai_daily_cap', 15,
-   'מקסימום עריכות תמונה ב-AI ליום לסוכן/ת, לכל הסוגים יחד (ניקוי ריהוט, סידור הבית) - Elite, בחינם')
+-- אם מישהו כבר שינה את התקרה הישנה (למשל הוריד אותה כבלם עלות, או ל-0 כדי
+-- לכבות), הערך שלו עובר למפתח החדש. רק ברירת המחדל (10) הופכת ל-15.
+insert into public.pricing_config (key, value, description)
+select 'photo_ai_daily_cap',
+       coalesce((select o.value::numeric from public.pricing_config o
+                  where o.key = 'photo_ai_declutter_daily_cap' and o.value::numeric <> 10), 15),
+       'מקסימום עריכות תמונה ב-AI ליום לסוכן/ת, לכל הסוגים יחד (ניקוי ריהוט, סידור הבית) - Elite, בחינם'
 on conflict (key) do nothing;
 
 delete from public.pricing_config where key = 'photo_ai_declutter_daily_cap';
@@ -67,7 +71,8 @@ begin
    where e.agent_id = p_agent_id
      and e.created_at >= v_day;
 
-  if v_failed >= v_cap * 3 then
+  -- קבוע ולא נגזר מהתקרה: הגדלת התקרה לא אמורה להגדיל גם את מספר הכישלונות המותר
+  if v_failed >= 30 then
     return jsonb_build_object(
       'error', 'rate_limited',
       'detail', 'יותר מדי ניסיונות שנכשלו היום. אפשר להמשיך מחר, או לפנות אלינו.');

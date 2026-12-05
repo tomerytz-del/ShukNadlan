@@ -13760,10 +13760,12 @@ function photoAiHooks(slot){
   const elite = currentAgent?.tier === 'premium';
   const url = `${SUPABASE_URL}/functions/v1/property-photo-ai`;
   return PHOTO_AI_KINDS.map(k => {
+    // תמונה שכבר נוצרה ב-AI נושאת כיתוב צרוב; פעולה שנייה עליה הייתה צורבת כיתוב
+    // שני על הראשון. מזוהה רק עד שמירת הנכס (אחריה הסלוט הוא כתובת בלבד).
     const blocked = ()=> !elite ? `${k.name} זמין במסלול Elite. אפשר לשדרג בעמוד המסלולים.`
+      : slot.aiMade ? 'התמונה הזו כבר עובדה ב-AI. הריצו את הפעולה על התמונה המקורית.'
       : imageSlots.length >= MAX_IMAGES ? `הגלריה מלאה (${MAX_IMAGES} תמונות). הסירו תמונה כדי להוסיף ${k.full}.`
       : '';
-    let editId = null;   // מזהה הבקשה האחרונה, לסימון "אושר" במסד
     return {
       label: k.label,
       badge: elite ? '' : 'Elite',
@@ -13774,20 +13776,22 @@ function photoAiHooks(slot){
         const image = String(await readAsDataUrl(blob)).split(',')[1] || '';
         const { ok, data } = await edgeCall(url,
           { kind:k.kind, agent_id: currentAgent.id, mime: blob.type || 'image/jpeg', image });
+        // פונקציה מגרסה קודמת (האתר עולה לפני השרת) עונה missing_fields על פעולה שאינה מכירה
+        if (data.error === 'missing_fields') throw photoAiError('הפעולה הזו תהיה זמינה בעוד כמה דקות. נסו שוב.');
         if (!ok || !data.image) throw photoAiError(data.detail || heErr({ code:data.error, message:data.error }));
-        editId = data.id || null;
         const bin = atob(data.image);
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        return new Blob([bytes], { type: data.mime || 'image/png' });
+        // המזהה נוסע עם התוצאה עצמה: תשובה מאוחרת של בקשה שננטשה לא מחליפה אותו
+        return { blob: new Blob([bytes], { type: data.mime || 'image/png' }), token: data.id || null };
       },
-      accept: async (canvas)=>{
+      accept: async (canvas, editId)=>{
         const at = imageSlots.indexOf(slot);
         const why = blocked();
         if (at === -1 || why) throw photoAiError(why || 'התמונה לא נוספה. נסו שוב.');
         photoAiStamp(canvas, k.stamp);
         const stamped = await canvasToImageBlob(canvas, 0.88, IMAGE_TYPE_EXTERNAL);
-        const added = {};
+        const added = { aiMade:true };
         setSlotBlob(added, stamped);
         imageSlots.splice(at + 1, 0, added);
         // הבחירה המרובה שמורה לפי מיקום: מה שאחרי התמונה החדשה זז באחד
