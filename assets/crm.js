@@ -21642,7 +21642,8 @@ const LEAD_WORK_NEXT_COLS = ', next_action_at, attempts, last_attempt_at';
 async function loadLeadWork(agentId){
   let res = await sb.from('lead_work').select(LEAD_WORK_COLS + LEAD_WORK_NEXT_COLS).eq('agent_id', agentId);
   leadNextReady = !res.error;
-  if (res.error && !isMissingTableError(res.error)){
+  // רק עמודה חסרה (42703, לפני המיגרציה) מנסה שוב בלעדיה - לא כל תקלת רשת
+  if (res.error && res.error.code === '42703'){
     res = await sb.from('lead_work').select(LEAD_WORK_COLS).eq('agent_id', agentId);
   }
   const { data, error } = res;
@@ -21655,8 +21656,8 @@ async function loadLeadWork(agentId){
   return new Map((data || []).map(r => [r.lead_id, r]));
 }
 
-/* שורה אחת של lead_work מהמסד, אחרי שטריגר כתב בה (מועד מהיומן,
-   agenda_lead_next_action) - כדי שהעותק המקומי לא יחזיר ערך ישן בשמירה הבאה */
+/* שורה אחת של lead_work מהמסד, אחרי שטריגר כתב בה (פריט ביומן שנשמר מטופס
+   היומן עם leadId, agenda_lead_next_action) */
 async function refreshLeadWorkRow(leadId){
   if (!currentAgent || !leadNextReady) return;
   const { data, error } = await sb.from('lead_work').select(LEAD_WORK_COLS + LEAD_WORK_NEXT_COLS)
@@ -21673,11 +21674,10 @@ async function saveLeadWork(lead, patch){
   const agentId = currentAgent?.id;
   if (!agentId) return false;
   const prev = leadWork.get(lead.id) || { lead_id: lead.id, stage:'new', note:null };
-  const now = new Date().toISOString();
-  const row = { lead_id: lead.id, agent_id: agentId, stage: prev.stage || 'new', updated_at: now, ...patch };
+  const row = { lead_id: lead.id, agent_id: agentId, stage: prev.stage, updated_at: new Date().toISOString(), ...patch };
   const { error } = await sb.from('lead_work').upsert(row, { onConflict:'lead_id,agent_id' });
   if (error){ showToast('השמירה נכשלה: ' + heErr(error)); return false; }
-  leadWork.set(lead.id, { ...prev, ...row });
+  leadWork.set(lead.id, { ...prev, ...row, _nextMs: undefined });   // ‏_nextMs: מטמון של leadNextMs
   // השלב משנה את "איפה הלקוחות שלי" ואת "לידים שמחכים לך" בדף הבית
   scheduleNavCounts();
   return true;
@@ -28688,8 +28688,8 @@ document.getElementById('agForm').addEventListener('submit', async (e)=>{
   resetAgendaForm();
   if (!editId && dueAt) offerGcalAfterMeeting(payload.kind);
   // פריט מליד: המועד שלו הוא עכשיו "מתי לחזור" בכרטיס הליד
-  if (leadId && typeof refreshLeadWorkRow === 'function'){
-    refreshLeadWorkRow(leadId).then(() => { if (typeof renderLeads === 'function') renderLeads(currentAgent.id); });
+  if (leadId){
+    refreshLeadWorkRow(leadId).then(() => renderLeads(currentAgent.id));
   }
   // הפריט שנוסף צריך להיראות: לשונית שמכילה אותו
   const d = dueAt ? new Date(dueAt) : null;

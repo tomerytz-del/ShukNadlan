@@ -140,10 +140,12 @@ description: כרטיס הליד ב-CRM של שוק נדל״ן - buildLeadCard /
 - **"תוצאה" היא דיווח עצמי** - `saveLeadWork` בלבד, לא `markLeadResponded`, והשלב לא זז אחורה
   (`LEAD_STAGE_ORDER`; השלב של כל תוצאה ב-`LEAD_OUTCOMES`). "לא רלוונטי" עובר דרך `archiveLead` (כלל הארכיון למעלה).
 - **מתי לחזור (`lead_work.next_action_at`) - במסלול עם יומן הוא נגזר מהיומן**, בטריגר
-  `agenda_lead_next_action` (משימות פתוחות עם `lead_id`, בלי `auto_kind`). אל תכתבו אותו
-  ישירות ל-PROFESSIONAL/Elite: הכתיבה הבאה ביומן תדרוס. ב-Pay&GO (`assistantTierOk() = false`)
-  הוא נכתב ישירות, בלי תזכורת - החלטת תומר. ו-`saveLeadWork` שולח רק את מה שב-patch ועוד
-  השלב: החזרה לשליחת השורה המלאה תחזיר מועד ישן מעל מה שהטריגר כתב.
+  `agenda_lead_next_action` (משימות פתוחות עם `lead_id`, בלי `auto_kind`). ב-Pay&GO הוא נכתב
+  ישירות, בלי תזכורת - החלטת תומר. **"תוצאה" ו"מתי לחזור" כותבים רק דרך `lead_apply_outcome` /
+  `lead_set_next`**, שמחליטות על המסלול במסד (`agent_agenda_enabled`). אל תחזירו את ההחלטה
+  לדפדפן (`assistantTierOk` בודק רק `tier`, לא חיוב פעיל), ואל תכתבו את העמודה ישירות.
+  ו-`saveLeadWork` שולח רק את מה שב-patch ועוד השלב: החזרה לשליחת השורה המלאה תחזיר מועד
+  ישן מעל מה שהטריגר כתב.
 - **פתח חדש שקובע ביומן משהו על ליד מעביר `leadId`** (`openAgendaForm({ leadId })`), אחרת
   הליד לא יידע שנקבע לו מועד ויישאר "מחכה".
 

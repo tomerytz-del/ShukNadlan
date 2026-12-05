@@ -89,12 +89,13 @@ security definer
 set search_path = ''
 as $$
 begin
-  if tg_op in ('UPDATE', 'DELETE') and old.lead_id is not null and old.auto_kind is null then
+  -- הזוג הישן רק כשהפריט עזב אותו (מחיקה, או ליד/סוכן/ת אחרים); אחרת החישוב
+  -- של הזוג החדש מכסה אותו. ‏lead_work_sync_next_action כותבת רק כשהערך השתנה.
+  if old.lead_id is not null and old.auto_kind is null
+     and (tg_op = 'DELETE' or old.lead_id is distinct from new.lead_id or old.agent_id is distinct from new.agent_id) then
     perform public.lead_work_sync_next_action(old.lead_id, old.agent_id);
   end if;
-  if tg_op in ('INSERT', 'UPDATE') and new.lead_id is not null and new.auto_kind is null
-     and (tg_op = 'INSERT' or new.lead_id is distinct from old.lead_id
-          or new.due_at is distinct from old.due_at or new.status is distinct from old.status) then
+  if tg_op <> 'DELETE' and new.lead_id is not null and new.auto_kind is null then
     perform public.lead_work_sync_next_action(new.lead_id, new.agent_id);
   end if;
   return null;
@@ -114,3 +115,148 @@ select public.lead_work_sync_next_action(x.lead_id, x.agent_id)
   from (select distinct a.lead_id, a.agent_id
           from public.agent_agenda_items a
          where a.lead_id is not null and a.auto_kind is null and a.status = 'open') x;
+
+-- ---------------------------------------------------------------------------
+-- הכתיבה מהכרטיס: שתי פונקציות ולא כמה קריאות מהדפדפן. כל אחת עושה את מה
+-- שהיא צריכה בטרנזקציה אחת, ומחזירה את שורת lead_work אחרי כל הטריגרים -
+-- כך שהדפדפן לא בונה מחדש את כללי המסד (איזה מסלול כותב ליומן, מה נחשב
+-- "משימה", ספירת הניסיונות) ולא קורא את השורה שוב.
+--
+-- ההרשאה: שורה של הסוכן/ת המחובר/ת בלבד (current_agent_id()), כמו ה-RLS של
+-- lead_work ושל היומן - אותה הרשאה שהייתה לדפדפן בכתיבה הישירה, לא רחבה ממנה.
+-- ---------------------------------------------------------------------------
+
+-- סוגי המשימות ש"לחזור" מחליף ו"דיברנו" מסיים. פגישה, סיור וחתימה נשארים.
+create or replace function public.lead_close_callbacks(p_lead_id uuid, p_agent_id uuid)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  update public.agent_agenda_items
+     set status = 'done'
+   where agent_id = p_agent_id and lead_id = p_lead_id
+     and auto_kind is null and kind in ('call', 'task') and status = 'open';
+$$;
+
+revoke all on function public.lead_close_callbacks(uuid, uuid) from public, anon, authenticated;
+
+/* "תוצאה" בכרטיס. השלב רק קדימה, ההערה מתווספת עם התאריך (שעון ישראל),
+   ‏"לא ענה" מוסיף ניסיון, ו"דיברנו" / "לקוח/ה" / "נסגר" מסיימים את מה שנקבע:
+   במסלול עם יומן - את משימות ה"שיחה" של הליד (והטריגר מחשב את המועד מחדש,
+   כך שפגישה פתוחה נשארת המועד הבא); ב-Pay&GO - מוחקים את המועד, אלא אם
+   הליד בשלב "פגישה" והמועד הוא הפגישה. דיווח עצמי: לא first_response_at. */
+create or replace function public.lead_apply_outcome(p_lead_id uuid, p_kind text, p_note text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_agent uuid := public.current_agent_id();
+  v_order text[] := array['new', 'contacted', 'meeting', 'won'];
+  v_target text;
+  v_cur public.lead_work%rowtype;
+  v_stage text;
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+  v_agenda boolean;
+begin
+  if v_agent is null then
+    raise exception 'not_agent' using errcode = '42501';
+  end if;
+  if p_kind not in ('contacted', 'no_answer', 'callback', 'meeting', 'client', 'won') then
+    raise exception 'bad_outcome' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.leads l where l.id = p_lead_id) then
+    raise exception 'lead_not_found' using errcode = 'P0002';
+  end if;
+  v_target := case p_kind when 'meeting' then 'meeting' when 'won' then 'won'
+                          when 'no_answer' then null else 'contacted' end;
+  v_agenda := public.agent_agenda_enabled(v_agent);
+
+  select * into v_cur from public.lead_work where lead_id = p_lead_id and agent_id = v_agent for update;
+  v_stage := coalesce(v_cur.stage, 'new');
+  if v_target is not null
+     and coalesce(array_position(v_order, v_target), 0) > coalesce(array_position(v_order, v_stage), 0) then
+    v_stage := v_target;
+  end if;
+  if v_note is not null then
+    v_note := to_char(now() at time zone 'Asia/Jerusalem', 'FMDD.FMMM') || ': ' || left(v_note, 500);
+    v_note := right(coalesce(v_cur.note || chr(10), '') || v_note, 2000);
+  else
+    v_note := v_cur.note;
+  end if;
+
+  insert into public.lead_work as w (lead_id, agent_id, stage, note, attempts, last_attempt_at, next_action_at, updated_at)
+  values (p_lead_id, v_agent, v_stage, v_note,
+          case when p_kind = 'no_answer' then 1 else 0 end,
+          case when p_kind = 'no_answer' then now() end,
+          null, now())
+  on conflict (lead_id, agent_id) do update
+     set stage = excluded.stage,
+         note = excluded.note,
+         attempts = case when p_kind = 'no_answer' then least(w.attempts + 1, 99) else w.attempts end,
+         last_attempt_at = case when p_kind = 'no_answer' then now() else w.last_attempt_at end,
+         next_action_at = case when p_kind in ('contacted', 'client', 'won') and not v_agenda
+                                    and not (w.stage = 'meeting' and p_kind = 'contacted')
+                               then null else w.next_action_at end,
+         updated_at = now();
+
+  if p_kind in ('contacted', 'client', 'won') and v_agenda then
+    perform public.lead_close_callbacks(p_lead_id, v_agent);
+    -- גם כשלא נסגרה משימה: מועד שנכתב ישירות (לפני שדרוג מסלול) מתיישר ליומן
+    perform public.lead_work_sync_next_action(p_lead_id, v_agent);
+  end if;
+
+  return (select to_jsonb(w) || jsonb_build_object('was', coalesce(v_cur.stage, 'new'))
+            from public.lead_work w where w.lead_id = p_lead_id and w.agent_id = v_agent);
+end;
+$$;
+
+revoke all on function public.lead_apply_outcome(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.lead_apply_outcome(uuid, text, text) to authenticated;
+
+/* "מתי לחזור". במסלול עם יומן (agent_agenda_enabled - אותו גייט של
+   agent_agenda_items_before) - המשימות הקודמות של הליד מסתיימות ונוספת משימת
+   "שיחה" עם התזכורות שלה, והטריגר מעתיק את המועד; ב-Pay&GO - המועד ישירות, בלי
+   תזכורת (החלטת תומר, 5.12.2026). מחזיר את השורה ו-mode: 'agenda' / 'lead'. */
+create or replace function public.lead_set_next(p_lead_id uuid, p_at timestamptz, p_title text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_agent uuid := public.current_agent_id();
+  v_mode text;
+begin
+  if v_agent is null then
+    raise exception 'not_agent' using errcode = '42501';
+  end if;
+  if p_at is null or p_at < now() - interval '1 day' or p_at > now() + interval '366 days' then
+    raise exception 'bad_time' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.leads l where l.id = p_lead_id) then
+    raise exception 'lead_not_found' using errcode = 'P0002';
+  end if;
+
+  if public.agent_agenda_enabled(v_agent) then
+    perform public.lead_close_callbacks(p_lead_id, v_agent);
+    insert into public.agent_agenda_items (agent_id, lead_id, kind, source, priority, title, due_at)
+    values (v_agent, p_lead_id, 'call', 'crm', 'normal',
+            coalesce(nullif(left(btrim(coalesce(p_title, '')), 200), ''), 'לחזור לליד'), p_at);
+    v_mode := 'agenda';
+  else
+    insert into public.lead_work as w (lead_id, agent_id, next_action_at)
+    values (p_lead_id, v_agent, p_at)
+    on conflict (lead_id, agent_id) do update set next_action_at = excluded.next_action_at, updated_at = now();
+    v_mode := 'lead';
+  end if;
+
+  return (select to_jsonb(w) || jsonb_build_object('mode', v_mode)
+            from public.lead_work w where w.lead_id = p_lead_id and w.agent_id = v_agent);
+end;
+$$;
+
+revoke all on function public.lead_set_next(uuid, timestamptz, text) from public, anon, authenticated;
+grant execute on function public.lead_set_next(uuid, timestamptz, text) to authenticated;
