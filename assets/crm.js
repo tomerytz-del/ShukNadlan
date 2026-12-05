@@ -7478,6 +7478,7 @@ const AI_FEATURES = {
   image_classify:    { label: 'סיווג תמונות', sub: 'תמונות נכסים', unit: 'לתמונה' },
   image_visualize:   { label: 'הדמיות', sub: 'שיפוץ והלבשת בית', unit: 'להדמיה' },
   image_declutter:   { label: 'ניקוי ריהוט', sub: 'עורך התמונות, Elite', unit: 'לתמונה' },
+  image_tidy:        { label: 'סידור הבית', sub: 'עורך התמונות, Elite', unit: 'לתמונה' },
   showcase_branding: { label: 'בדיקת לוגו בתמונה', sub: 'המיניסייט ללקוח/ה', unit: 'לתמונה' },
   lead_analyzer:     { label: 'מנוע הלידים', sub: 'פוסטים מ-RSS', unit: 'לפוסט' },
   news_analyzer:     { label: 'מנוע המבזקים', sub: 'ידיעות', unit: 'לידיעה' },
@@ -13721,9 +13722,18 @@ function purgeReplacedPhotos(keptUrls){
    מציגים "Elite" על הכפתור. התוצאה היא תמונה נוספת ליד המקורית, אחרי שהסוכן/ת
    ראה/תה אותה מול התמונה שלפני, והכיתוב נצרב בתמונה עצמה (מוצנע, שמאל למטה) כדי שיישאר איתה
    בכל מקום שאליו היא מגיעה (דף הנכס, מיניסייט, שיתוף). */
-const PHOTO_AI_LABEL = 'הריהוט הוסר דיגיטלית';
+const PHOTO_AI_KINDS = [
+  { kind:'declutter', label:'🪄 נקה ריהוט', name:'ניקוי ריהוט', stamp:'הריהוט הוסר דיגיטלית',
+    waiting:'מנקים את הריהוט מהתמונה. זה לוקח עד חצי דקה...',
+    check:'קירות, ריצוף, חלונות ודלתות', full:'את החדר הריק',
+    done:'החדר הריק נוסף לגלריה, ליד התמונה המקורית. הוא יישמר עם שמירת הנכס.' },
+  { kind:'tidy', label:'🧹 סדר את הבית', name:'סידור הבית', stamp:'התמונה סודרה דיגיטלית',
+    waiting:'מסדרים את החדר בתמונה. זה לוקח עד חצי דקה...',
+    check:'הרהיטים, הקירות, הריצוף והחלונות', full:'את התמונה המסודרת',
+    done:'התמונה המסודרת נוספה לגלריה, ליד התמונה המקורית. היא תישמר עם שמירת הנכס.' },
+];
 
-function photoAiStamp(canvas){
+function photoAiStamp(canvas, text){
   const ctx = canvas.getContext('2d');
   // מוצנע: כתב קטן בפינה השמאלית התחתונה, לבן חצי שקוף עם צל דק במקום רקע
   const size = Math.max(11, Math.round(canvas.width * 0.016));
@@ -13736,7 +13746,7 @@ function photoAiStamp(canvas){
   ctx.shadowColor = 'rgba(0,0,0,.55)';
   ctx.shadowBlur = Math.max(2, Math.round(size * 0.25));
   ctx.fillStyle = 'rgba(255,255,255,.82)';
-  ctx.fillText(PHOTO_AI_LABEL, gap, canvas.height - gap);
+  ctx.fillText(text, gap, canvas.height - gap);
   ctx.restore();
 }
 
@@ -13746,44 +13756,51 @@ function photoAiError(message){
   return err;
 }
 
-function photoAiHook(slot){
+function photoAiHooks(slot){
   const elite = currentAgent?.tier === 'premium';
-  const blocked = ()=> !elite ? 'ניקוי ריהוט זמין במסלול Elite. אפשר לשדרג בעמוד המסלולים.'
-    : imageSlots.length >= MAX_IMAGES ? `הגלריה מלאה (${MAX_IMAGES} תמונות). הסירו תמונה כדי להוסיף את החדר הריק.`
-    : '';
-  return {
-    label: '🪄 נקה ריהוט',
-    badge: elite ? '' : 'Elite',
-    waiting: 'מנקים את הריהוט מהתמונה. זה לוקח עד חצי דקה...',
-    note: 'לפני ההוספה בדקו שהחדר נשאר זהה: קירות, ריצוף, חלונות ודלתות. התמונה תתווסף לגלריה ליד המקורית, עם הכיתוב "' + PHOTO_AI_LABEL + '".',
-    blocked,
-    run: async (blob)=>{
-      const image = String(await readAsDataUrl(blob)).split(',')[1] || '';
-      const { ok, data } = await edgeCall(`${SUPABASE_URL}/functions/v1/property-photo-ai`,
-        { kind:'declutter', agent_id: currentAgent.id, mime: blob.type || 'image/jpeg', image });
-      if (!ok || !data.image) throw photoAiError(data.detail || heErr({ code:data.error, message:data.error }));
-      const bin = atob(data.image);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return new Blob([bytes], { type: data.mime || 'image/png' });
-    },
-    accept: async (canvas)=>{
-      const at = imageSlots.indexOf(slot);
-      const why = blocked();
-      if (at === -1 || why) throw photoAiError(why || 'התמונה לא נוספה. נסו שוב.');
-      photoAiStamp(canvas);
-      const stamped = await canvasToImageBlob(canvas, 0.88, IMAGE_TYPE_EXTERNAL);
-      const added = {};
-      setSlotBlob(added, stamped);
-      imageSlots.splice(at + 1, 0, added);
-      // הבחירה המרובה שמורה לפי מיקום: מה שאחרי התמונה החדשה זז באחד
-      const picked = [...imagePicked].map(i => i > at ? i + 1 : i);
-      imagePicked.clear();
-      picked.forEach(i => imagePicked.add(i));
-      renderImagePreview();
-      return 'החדר הריק נוסף לגלריה, ליד התמונה המקורית. הוא יישמר עם שמירת הנכס.';
-    },
-  };
+  const url = `${SUPABASE_URL}/functions/v1/property-photo-ai`;
+  return PHOTO_AI_KINDS.map(k => {
+    const blocked = ()=> !elite ? `${k.name} זמין במסלול Elite. אפשר לשדרג בעמוד המסלולים.`
+      : imageSlots.length >= MAX_IMAGES ? `הגלריה מלאה (${MAX_IMAGES} תמונות). הסירו תמונה כדי להוסיף ${k.full}.`
+      : '';
+    let editId = null;   // מזהה הבקשה האחרונה, לסימון "אושר" במסד
+    return {
+      label: k.label,
+      badge: elite ? '' : 'Elite',
+      waiting: k.waiting,
+      note: `לפני ההוספה בדקו שהחדר נשאר זהה: ${k.check}. התמונה תתווסף לגלריה ליד המקורית, עם הכיתוב "${k.stamp}".`,
+      blocked,
+      run: async (blob)=>{
+        const image = String(await readAsDataUrl(blob)).split(',')[1] || '';
+        const { ok, data } = await edgeCall(url,
+          { kind:k.kind, agent_id: currentAgent.id, mime: blob.type || 'image/jpeg', image });
+        if (!ok || !data.image) throw photoAiError(data.detail || heErr({ code:data.error, message:data.error }));
+        editId = data.id || null;
+        const bin = atob(data.image);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new Blob([bytes], { type: data.mime || 'image/png' });
+      },
+      accept: async (canvas)=>{
+        const at = imageSlots.indexOf(slot);
+        const why = blocked();
+        if (at === -1 || why) throw photoAiError(why || 'התמונה לא נוספה. נסו שוב.');
+        photoAiStamp(canvas, k.stamp);
+        const stamped = await canvasToImageBlob(canvas, 0.88, IMAGE_TYPE_EXTERNAL);
+        const added = {};
+        setSlotBlob(added, stamped);
+        imageSlots.splice(at + 1, 0, added);
+        // הבחירה המרובה שמורה לפי מיקום: מה שאחרי התמונה החדשה זז באחד
+        const picked = [...imagePicked].map(i => i > at ? i + 1 : i);
+        imagePicked.clear();
+        picked.forEach(i => imagePicked.add(i));
+        renderImagePreview();
+        // מדידה בלבד, ולא מעכבת: כמה מהתוצאות היו טובות מספיק כדי להיכנס לגלריה
+        if (editId) edgeCall(url, { action:'accepted', id: editId, agent_id: currentAgent.id }).catch(()=>{});
+        return k.done;
+      },
+    };
+  });
 }
 
 async function openPhotoEdit(index){
@@ -13801,7 +13818,7 @@ async function openPhotoEdit(index){
     if (typeof PhotoEditor === 'undefined') return;
     // קובץ מקור באחסון = התמונה כבר שופרה או נערכה
     const enhanced = photoEnhOn(slot) || !!slot.autoDone || !!fetchedOrig;
-    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL, ai: photoAiHook(slot) });
+    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL, ai: photoAiHooks(slot) });
     // לפי הסלוט ולא לפי המיקום: ניקוי ריהוט מוסיף תמונה ליד, והסדר יכול לזוז
     index = imageSlots.indexOf(slot);
     if (!out || index === -1) return;
