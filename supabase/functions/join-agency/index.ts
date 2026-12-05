@@ -77,10 +77,10 @@ const esc = (s: unknown) =>
 /** מספרי רישיון מוקלדים עם רווחים ומקפים לסירוגין; ההשוואה על הספרות בלבד. */
 const normLicense = (raw: unknown) => String(raw ?? "").replace(/[\s-]/g, "").trim();
 
-/* כרטיס שנסגר או נמחק (‏erase_agent_account) שומר את מספר הרישיון, אבל אינו אדם
+/* כרטיס שנמחק (‏erase_agent_account) שומר את מספר הרישיון, אבל אינו אדם
    שמחזיק בו עוד: הוא לא נספר בבדיקות הייחודיות ובחיפוש ה-claim, אחרת מי שמחק/ה
    ונרשם/ה שוב נחסם/ת ב-license_in_use. ההטבה על אותו רישיון נשמרת ב-grant_launch_promo. */
-const openCard = (r: any) => !r.erased_at && !r.closed_at;
+const openCard = (r: any) => !r.erased_at;
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders() });
@@ -211,7 +211,7 @@ Deno.serve(async (req: Request) => {
     // אותו מספר — ואז `claim` מוצא שניים, מחזיר `license_not_found`, ורשת
     // הביטחון של טעות ההקלדה נשברת לשניהם בבת אחת.
     const { data: rows } = await supabase
-      .from("agency_members").select("id, license_number, erased_at, closed_at").not("license_number", "is", null);
+      .from("agency_members").select("id, license_number, erased_at").not("license_number", "is", null);
     if ((rows || []).some((r: any) => openCard(r) && r.id !== memberId && normLicense(r.license_number) === license)) {
       return { taken: true as const };
     }
@@ -421,7 +421,7 @@ Deno.serve(async (req: Request) => {
       // ההשוואה על ספרות בלבד, ולכן היא נעשית כאן ולא ב-SQL. הכרטיסים
       // במסד ספורים, והשליפה מוגבלת לעמודות שאין בהן מידע רגיש.
       const { data: rows } = await supabase
-        .from("agency_members").select("id, agency_id, display_name, license_number, user_id, active, erased_at, closed_at");
+        .from("agency_members").select("id, agency_id, display_name, license_number, user_id, active, erased_at");
       const found = (rows || []).filter((r: any) => openCard(r) && normLicense(r.license_number) === license);
 
       if (found.length !== 1) return json({ error: "license_not_found" }, 404);
@@ -727,7 +727,7 @@ Deno.serve(async (req: Request) => {
       }
 
       const { data: rows } = await supabase
-        .from("agency_members").select("id, license_number, erased_at, closed_at").not("license_number", "is", null);
+        .from("agency_members").select("id, license_number, erased_at").not("license_number", "is", null);
       if ((rows || []).some((r: any) => openCard(r) && r.id !== me.id && normLicense(r.license_number) === license)) {
         return json({ error: "license_in_use" }, 409);
       }
