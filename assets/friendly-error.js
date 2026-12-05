@@ -90,6 +90,10 @@
     // בעלי מקצוע (‏admin_set_professional_card_status, docs/professional-cards.md)
     [['phone_required'], 'חסר מספר טלפון. בלי טלפון אין בעמוד כפתור וואטסאפ ואין חיוג.'],
     [['tier_required', 'upgrade_required'], 'היכולת הזו זמינה במסלול גבוה יותר. אפשר לשדרג בעמוד המסלולים.'],
+    // ניקוי ריהוט מתמונה (property-photo-ai, docs/photo-editor.md)
+    [['ai_failed'], 'לא הצלחנו לעבד את התמונה הזו. אפשר לנסות שוב, או תמונה אחרת.'],
+    [['ai_unavailable'], 'היכולת הזו אינה זמינה כרגע. כדאי לנסות שוב מאוחר יותר.'],
+    [['too_large'], 'הקובץ גדול מדי.'],
     [['insufficient_balance', 'insufficient_credit', 'insufficient_funds'], 'אין מספיק יתרה בארנק. אפשר לטעון אותו ולנסות שוב.'],
     // הסיור התלת-ממדי (plan-model, docs/plan-3d-tour.md)
     [['mirror_source_invalid'], 'אי אפשר ליצור תמונת מראה מהדגם הזה.'],

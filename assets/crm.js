@@ -7477,6 +7477,8 @@ const AI_FEATURES = {
   transcribe:        { label: 'תמלול הקלטות', sub: 'שיחות והודעות קוליות', unit: 'להקלטה' },
   image_classify:    { label: 'סיווג תמונות', sub: 'תמונות נכסים', unit: 'לתמונה' },
   image_visualize:   { label: 'הדמיות', sub: 'שיפוץ והלבשת בית', unit: 'להדמיה' },
+  image_declutter:   { label: 'ניקוי ריהוט', sub: 'עורך התמונות, Elite', unit: 'לתמונה' },
+  image_tidy:        { label: 'סידור הבית', sub: 'עורך התמונות, Elite', unit: 'לתמונה' },
   showcase_branding: { label: 'בדיקת לוגו בתמונה', sub: 'המיניסייט ללקוח/ה', unit: 'לתמונה' },
   lead_analyzer:     { label: 'מנוע הלידים', sub: 'פוסטים מ-RSS', unit: 'לפוסט' },
   news_analyzer:     { label: 'מנוע המבזקים', sub: 'ידיעות', unit: 'לידיעה' },
@@ -13715,6 +13717,96 @@ function purgeReplacedPhotos(keptUrls){
   }, warn);
 }
 
+/* ---------- ניקוי ריהוט ב-AI (property-photo-ai, docs/photo-editor.md) ----------
+   Elite בלבד, עם תקרה יומית - שניהם נאכפים במסד (photo_ai_begin); כאן רק
+   מציגים "Elite" על הכפתור. התוצאה היא תמונה נוספת ליד המקורית, אחרי שהסוכן/ת
+   ראה/תה אותה מול התמונה שלפני, והכיתוב נצרב בתמונה עצמה (מוצנע, שמאל למטה) כדי שיישאר איתה
+   בכל מקום שאליו היא מגיעה (דף הנכס, מיניסייט, שיתוף). */
+const PHOTO_AI_KINDS = [
+  { kind:'declutter', label:'🪄 נקה ריהוט', name:'ניקוי ריהוט', stamp:'הריהוט הוסר דיגיטלית',
+    waiting:'מנקים את הריהוט מהתמונה. זה לוקח עד חצי דקה...',
+    check:'קירות, ריצוף, חלונות ודלתות', full:'את החדר הריק',
+    done:'החדר הריק נוסף לגלריה, ליד התמונה המקורית. הוא יישמר עם שמירת הנכס.' },
+  { kind:'tidy', label:'🧹 סדר את הבית', name:'סידור הבית', stamp:'התמונה סודרה דיגיטלית',
+    waiting:'מסדרים את החדר בתמונה. זה לוקח עד חצי דקה...',
+    check:'הרהיטים, הקירות, הריצוף והחלונות', full:'את התמונה המסודרת',
+    done:'התמונה המסודרת נוספה לגלריה, ליד התמונה המקורית. היא תישמר עם שמירת הנכס.' },
+];
+
+function photoAiStamp(canvas, text){
+  const ctx = canvas.getContext('2d');
+  // מוצנע: כתב קטן בפינה השמאלית התחתונה, לבן חצי שקוף עם צל דק במקום רקע
+  const size = Math.max(11, Math.round(canvas.width * 0.016));
+  const gap = Math.round(size * 0.9);
+  ctx.save();
+  ctx.font = `500 ${size}px Heebo, Arial, sans-serif`;
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'bottom';
+  ctx.shadowColor = 'rgba(0,0,0,.55)';
+  ctx.shadowBlur = Math.max(2, Math.round(size * 0.25));
+  ctx.fillStyle = 'rgba(255,255,255,.82)';
+  ctx.fillText(text, gap, canvas.height - gap);
+  ctx.restore();
+}
+
+function photoAiError(message){
+  const err = new Error(message);
+  err.userMessage = message;
+  return err;
+}
+
+function photoAiHooks(slot){
+  const elite = currentAgent?.tier === 'premium';
+  const url = `${SUPABASE_URL}/functions/v1/property-photo-ai`;
+  return PHOTO_AI_KINDS.map(k => {
+    // תמונה שכבר נוצרה ב-AI נושאת כיתוב צרוב; פעולה שנייה עליה הייתה צורבת כיתוב
+    // שני על הראשון. מזוהה רק עד שמירת הנכס (אחריה הסלוט הוא כתובת בלבד).
+    const blocked = ()=> !elite ? `${k.name} זמין במסלול Elite. אפשר לשדרג בעמוד המסלולים.`
+      : slot.aiMade ? 'התמונה הזו כבר עובדה ב-AI. הריצו את הפעולה על התמונה המקורית.'
+      : imageSlots.length >= MAX_IMAGES ? `הגלריה מלאה (${MAX_IMAGES} תמונות). הסירו תמונה כדי להוסיף ${k.full}.`
+      : '';
+    return {
+      label: k.label,
+      badge: elite ? '' : 'Elite',
+      waiting: k.waiting,
+      note: `לפני ההוספה בדקו שהחדר נשאר זהה: ${k.check}. התמונה תתווסף לגלריה ליד המקורית, עם הכיתוב "${k.stamp}".`,
+      blocked,
+      run: async (blob)=>{
+        const image = String(await readAsDataUrl(blob)).split(',')[1] || '';
+        const { ok, data } = await edgeCall(url,
+          { kind:k.kind, agent_id: currentAgent.id, mime: blob.type || 'image/jpeg', image });
+        // פונקציה מגרסה קודמת (האתר עולה לפני השרת) עונה missing_fields על פעולה שאינה מכירה
+        if (data.error === 'missing_fields') throw photoAiError('הפעולה הזו תהיה זמינה בעוד כמה דקות. נסו שוב.');
+        if (!ok || !data.image) throw photoAiError(data.detail || heErr({ code:data.error, message:data.error }));
+        const bin = atob(data.image);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        // המזהה נוסע עם התוצאה עצמה: תשובה מאוחרת של בקשה שננטשה לא מחליפה אותו
+        return { blob: new Blob([bytes], { type: data.mime || 'image/png' }), token: data.id || null };
+      },
+      accept: async (canvas, editId)=>{
+        const at = imageSlots.indexOf(slot);
+        const why = blocked();
+        if (at === -1 || why) throw photoAiError(why || 'התמונה לא נוספה. נסו שוב.');
+        photoAiStamp(canvas, k.stamp);
+        const stamped = await canvasToImageBlob(canvas, 0.88, IMAGE_TYPE_EXTERNAL);
+        const added = { aiMade:true };
+        setSlotBlob(added, stamped);
+        imageSlots.splice(at + 1, 0, added);
+        // הבחירה המרובה שמורה לפי מיקום: מה שאחרי התמונה החדשה זז באחד
+        const picked = [...imagePicked].map(i => i > at ? i + 1 : i);
+        imagePicked.clear();
+        picked.forEach(i => imagePicked.add(i));
+        renderImagePreview();
+        // מדידה בלבד, ולא מעכבת: כמה מהתוצאות היו טובות מספיק כדי להיכנס לגלריה
+        if (editId) edgeCall(url, { action:'accepted', id: editId, agent_id: currentAgent.id }).catch(()=>{});
+        return k.done;
+      },
+    };
+  });
+}
+
 async function openPhotoEdit(index){
   const slot = imageSlots[index];
   if (!slot) return;
@@ -13730,8 +13822,10 @@ async function openPhotoEdit(index){
     if (typeof PhotoEditor === 'undefined') return;
     // קובץ מקור באחסון = התמונה כבר שופרה או נערכה
     const enhanced = photoEnhOn(slot) || !!slot.autoDone || !!fetchedOrig;
-    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL });
-    if (!out || imageSlots[index] !== slot) return;
+    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL, ai: photoAiHooks(slot) });
+    // לפי הסלוט ולא לפי המיקום: ניקוי ריהוט מוסיף תמונה ליד, והסדר יכול לזוז
+    index = imageSlots.indexOf(slot);
+    if (!out || index === -1) return;
     // אחרי טשטוש או חיתוך לא שומרים מקור, והקובץ הקודם יורד מהאחסון אחרי
     // השמירה: מי שהסתיר/ה לוחית רישוי או חתך/ה אדם מהשוליים לא רוצה שהגרסה
     // המלאה תישאר בכתובת ציבורית
@@ -13799,8 +13893,40 @@ function galleryDirty(){
   return saved.join('\n') !== now.join('\n');
 }
 
+/* התפריט יושב על body ב-position:fixed, ולכן הוא לא נסגר מעצמו: בלי זה הוא
+   נשאר על המסך גם אחרי שהטופס נסגר. נסגר בהקשה מחוץ לו, ב-Escape, בגלילה
+   ובשינוי גודל (המיקום שלו נמדד פעם אחת). "חזרה" בטלפון סוגר את הטופס כולו,
+   והתפריט רק מתנקה איתו.
+   המאזינים קבועים ובודקים את imageMenu: בלי הוספה והסרה בכל פתיחה, ובלי
+   להישען על signal של addEventListener שדפדפנים ישנים מתעלמים ממנו. */
+let imageMenu = null;   // { el, btn, at }
+let imageMenuSkipOpen = false;
+function closeImageMenu(){
+  if (!imageMenu) return;
+  imageMenu.el.remove();
+  imageMenu = null;
+}
+// הקשה על ⋮ מורידה את המקלדת בטלפון, והמסך משנה גודל וגולל מיד אחרי הפתיחה
+function closeImageMenuOnMove(){
+  if (imageMenu && Date.now() - imageMenu.at > 400) closeImageMenu();
+}
+document.addEventListener('pointerdown', (ev) => {
+  if (!imageMenu || imageMenu.el.contains(ev.target)) return;
+  // הקשה חוזרת על אותו ⋮ סוגרת, וה-click שבא אחריה לא פותח מחדש
+  if (imageMenu.btn.contains(ev.target)) {
+    imageMenuSkipOpen = true;
+    setTimeout(() => { imageMenuSkipOpen = false; }, 400);
+  }
+  closeImageMenu();
+}, true);
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeImageMenu(); }, true);
+window.addEventListener('scroll', closeImageMenuOnMove, true);
+window.addEventListener('resize', closeImageMenuOnMove);
+window.addEventListener('popstate', closeImageMenu);
+
 function openImageMenu(btn, index){
-  document.querySelectorAll('.img-menu').forEach(el => el.remove());
+  closeImageMenu();
+  if (imageMenuSkipOpen) { imageMenuSkipOpen = false; return; }
   const menu = document.createElement('div');
   menu.className = 'img-menu';
   const slot = imageSlots[index];
@@ -13817,9 +13943,10 @@ function openImageMenu(btn, index){
   menu.style.top = (box.bottom + 4) + 'px';
   menu.style.left = Math.max(8, box.left - 120) + 'px';
   document.body.appendChild(menu);
+  imageMenu = { el: menu, btn, at: Date.now() };
   menu.addEventListener('click', (ev) => {
     const act = ev.target.dataset && ev.target.dataset.act;
-    menu.remove();
+    closeImageMenu();
     if (act === 'main') makeImageMain(index);
     else if (act === 'edit') openPhotoEdit(index);
     else if (act === 'enh') togglePhotoEnhance(index);
@@ -13973,6 +14100,7 @@ function storagePathFromPublicUrl(url){
 }
 
 function resetImageState(){
+  closeImageMenu();
   imageSlots.forEach(s => { if (s.previewUrl) URL.revokeObjectURL(s.previewUrl); });
   imageSlots = [];
   photoPurge = [];
