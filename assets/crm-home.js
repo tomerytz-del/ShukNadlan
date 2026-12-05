@@ -456,7 +456,7 @@ function crmTrackHome(item){
 function homeSummaryGo(key){
   crmTrackHome(key);
   if (key === 'leads'){
-    if (typeof leadsTab !== 'undefined'){ leadsTab = 'new'; leadsSrc = 'all'; leadsShown = typeof LEADS_STEP === 'number' ? LEADS_STEP : 3; }
+    if (typeof leadsResetView === 'function') leadsResetView('new', 'all');
     gotoSection('accLeads');
     if (typeof renderLeads === 'function' && currentAgent) renderLeads(currentAgent.id);
     return;

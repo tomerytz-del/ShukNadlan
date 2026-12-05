@@ -21685,7 +21685,11 @@ async function saveLeadWork(lead, patch){
   const row = { lead_id: lead.id, agent_id: agentId, stage: prev.stage, updated_at: new Date().toISOString(), ...patch };
   const { error } = await sb.from('lead_work').upsert(row, { onConflict:'lead_id,agent_id' });
   if (error){ showToast('השמירה נכשלה: ' + heErr(error)); return false; }
-  leadWork.set(lead.id, { ...prev, ...row, _nextMs: undefined });   // ‏_nextMs: מטמון של leadNextMs
+  const next = { ...prev, ...row, _nextMs: undefined };   // ‏_nextMs: מטמון של leadNextMs
+  // שלב סופי: lead_work_final_stage במסד מאפס את המועד - כאן גם, אחרת חזרה לשלב פתוח
+  // מחזירה "באיחור" ישן שכבר אינו במסד
+  if (LEAD_FINAL_STAGES.includes(next.stage)) next.next_action_at = null;
+  leadWork.set(lead.id, next);
   // השלב משנה את "איפה הלקוחות שלי" ואת "לידים שמחכים לך" בדף הבית
   scheduleNavCounts();
   return true;
