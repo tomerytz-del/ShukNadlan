@@ -20,6 +20,7 @@ on:
       - "scripts/edge_types_baseline.json"
       - "scripts/catalog_link_test.ts"
       - "scripts/cost_mail_test.ts"
+      - "scripts/injection_scan_test.ts"
       - "scripts/prompt_cache_test.ts"
       - "scripts/gabriela_showings_test.ts"
       - "scripts/gabriela_quick_wins_test.ts"
@@ -51,6 +52,7 @@ on:
       - "scripts/edge_types_baseline.json"
       - "scripts/catalog_link_test.ts"
       - "scripts/cost_mail_test.ts"
+      - "scripts/injection_scan_test.ts"
       - "scripts/prompt_cache_test.ts"
       - "scripts/gabriela_showings_test.ts"
       - "scripts/gabriela_quick_wins_test.ts"
@@ -127,6 +129,11 @@ jobs:
       # תומר ("מקור:", הקבלה ב-HTML), ומה שאינו הוצאה (‏docs/platform-costs.md).
       - name: קליטת קבלות לעלויות
         run: node --experimental-strip-types scripts/cost_mail_test.ts
+
+      # בדיקת ההזרקה במייל ובקבצים (‏whatsapp-webhook/injection-scan.ts): ניסוח של
+      # הוראה למודל נתפס, ומייל רגיל של סוכן/ת או של אתר מודעות אינו נתפס.
+      - name: בדיקת הזרקה בתוכן חיצוני
+        run: node --experimental-strip-types scripts/injection_scan_test.ts
 
       # נקודות השבירה של המטמון בשני הבוטים: עד ארבע לבקשה, היסטוריה שנשלחת
       # זהה בין תורים, וגזימה במדרגות (‏docs/platform-costs.md, "המטמון של גבריאלה")

@@ -18,6 +18,7 @@
  *
  * ‏docs/whatsapp-setup.md, "הקלטת שיחה ומסמכים".
  */
+import { injectionGuard, scanInjection } from "./injection-scan.ts";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import * as XLSX from "npm:xlsx@0.18.5";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
@@ -173,6 +174,7 @@ export function wrapRecording(transcript: string, fileName: string, forwarded: b
     CLOSE,
     "",
     RECORDING_GUIDE,
+    ...guardLines(transcript, "הקלטה הזו"),
   ].join("\n");
 }
 
@@ -278,6 +280,7 @@ export function wrapDocument(text: string, fileName: string, caption: string, fo
     caption ? `\nהסוכן/ת כתב/ה עם הקובץ: ${caption}` : "",
     "",
     DOCUMENT_GUIDE,
+    ...guardLines(text, "מסמך הזה"),
   ].join("\n");
 }
 
@@ -330,6 +333,15 @@ export function mediaForHistory(text: string): string {
 
 function clip(s: string): string {
   return s.length > MAX_MEDIA_CHARS ? s.slice(0, MAX_MEDIA_CHARS) + "\n(…הקובץ ארוך, והמשך נחתך)" : s;
+}
+
+/** בדיקת ההזרקה (‏injection-scan.ts) על תוכן שנכתב בידי אחרים. התור הזה כבר
+ *  קריאה בלבד (‏MEDIA_TOOLS); הממצא מוסיף הנחיה לא לבצע ולומר לסוכן/ת. */
+function guardLines(content: string, what: string): string[] {
+  const findings = scanInjection(content);
+  if (!findings.length) return [];
+  console.warn("media intake injection flagged", JSON.stringify(findings));
+  return ["", injectionGuard(findings, what)];
 }
 
 /** גם הקבצים המצורפים למייל (‏email-intake.ts) נעטפים כך. */

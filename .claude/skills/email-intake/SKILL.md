@@ -13,6 +13,7 @@ description: קליטה מהמייל בריפו של שוק נדל״ן - מיי�
 | `supabase/functions/whatsapp-webhook/email-intake.ts` | הסבב, הזיהוי, ה-claim, הפריסה, הקבצים, התור והמשלוח |
 | `supabase/functions/_shared/imap.ts` | לקוח IMAP, קריאה בלבד |
 | `supabase/functions/whatsapp-webhook/media-intake.ts` | המחלצים של הקבצים - **משותפים עם קובץ שנשלח בוואטסאפ** |
+| `supabase/functions/whatsapp-webhook/injection-scan.ts` | בדיקת ההזרקה - בלי imports, נבדקת ב-node |
 | `supabase/functions/whatsapp-webhook/cost-mail.ts` | קבלות ל-`+costs` (‏`docs/platform-costs.md`) |
 
 ## מה נשבר בשקט
@@ -78,6 +79,15 @@ description: קליטה מהמייל בריפו של שוק נדל״ן - מיי�
     סעיף 9 הוא על ההנחיות **לתור של מייל**, וזו שורה סטטית שעונה בתור רגיל.
     מי שמשנה את הכתובת, את שם הכרטיס ב-CRM ("העברת מיילים לגבריאלה") או את
     הדרך לקבל כתובת אישית - מעדכן גם אותה.
+
+12. **בדיקת ההזרקה (`injection-scan.ts`) רק מחמירה.** מייל מסומן רץ עם
+    `EMAIL_TOOLS_FLAGGED` (קריאה בלבד), הסוכן/ת מקבל/ת אזהרה שמודבקת **בקוד**
+    (`injectionNotice`), והתוכן לא נכנס להיסטוריה - התור הבא הוא תור רגיל עם
+    כל הכלים. אין להפוך "לא נמצא דבר" לסיבה להרחיב את `EMAIL_TOOLS`: סורק
+    לפי ניסוח עוקפים בניסוח אחר. הסריקה על `att.external` (מה שנקרא מהקבצים)
+    ולא על `att.text` - הבלוק `[ייבוא נכסים]` נבנה בקוד ונושא שמות כלים.
+    תבנית חדשה: שורה ב-`scripts/injection_scan_test.ts` משני הצדדים, כי
+    אזהרת שווא היא ליד שלא נקלט. הגוף, הנושא והשולח עוברים `safeBody`.
 
 ## תחקור
 
