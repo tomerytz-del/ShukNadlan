@@ -5,13 +5,13 @@ name: הטבת השקה פעם אחת לכל רישיון
 on:
   pull_request:
     paths:
-      - "supabase/migrations/20280103090000_promo_once_per_license.sql"
+      - "supabase/migrations/20280107090000_promo_once_per_license.sql"
       - "scripts/promo_once_per_license_test.py"
       - ".github/workflows/promo_once_per_license.yml"
   push:
     branches: [main]
     paths:
-      - "supabase/migrations/20280103090000_promo_once_per_license.sql"
+      - "supabase/migrations/20280107090000_promo_once_per_license.sql"
       - "scripts/promo_once_per_license_test.py"
       - ".github/workflows/promo_once_per_license.yml"
   workflow_dispatch:

@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MIG = ROOT / "supabase/migrations/20280103090000_promo_once_per_license.sql"
+MIG = ROOT / "supabase/migrations/20280107090000_promo_once_per_license.sql"
 DB = os.environ.get("PROMO_LICENSE_DB", "promo_license_test")
 
 SETUP = """
