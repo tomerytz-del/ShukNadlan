@@ -73,6 +73,8 @@
     import: [['assets/property-import-core.js', '']],
     cma: [['assets/cma-render.js', '']],
     air: [['assets/air-living.js', '']],
+    /* שיפור אוטומטי ועורך התמונות של טופס הנכס. נטען כשבוחרים או עורכים תמונה. */
+    photo: [['assets/photo-editor.js', '']],
   };
 
   /* קבוצה שנשענת על אחרת מחכה לה, ולא נטענת לפניה. בלי זה ערכת הרכיבים

@@ -13617,7 +13617,9 @@ const IMAGE_BLOB_EXT = { 'image/webp':'webp', 'image/jpeg':'jpg', 'image/png':'p
 function imageBlobExt(blob){ return IMAGE_BLOB_EXT[blob && blob.type] || 'jpg'; }
 function imageBlobType(blob){ return IMAGE_BLOB_EXT[blob && blob.type] ? blob.type : 'image/jpeg'; }
 
-function fileToResizedBlob(file, maxDim = MAX_IMAGE_DIM, quality = 0.82, preferType = IMAGE_TYPE_BROWSER){
+/* שני חצאים, כי תמונת נכס מקודדת פעמיים מאותו canvas: פעם כמקור ופעם אחרי
+   השיפור האוטומטי. קידוד-פענוח-קידוד היה מוסיף דור של JPEG לכל תמונה. */
+function fileToCanvas(file, maxDim = MAX_IMAGE_DIM){
   return new Promise((resolve, reject)=>{
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -13629,15 +13631,82 @@ function fileToResizedBlob(file, maxDim = MAX_IMAGE_DIM, quality = 0.82, preferT
       canvas.height = Math.round(img.height * scale);
       const ctx = canvas.getContext('2d');
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const encode = (type)=> new Promise(res => canvas.toBlob(res, type, quality));
-      encode(preferType)
-        .then(first => (first && first.type === preferType) ? first : encode('image/jpeg'))
-        .then(blob => blob ? resolve(blob) : reject(new Error('encode failed')))
-        .catch(reject);
+      resolve(canvas);
     };
     img.onerror = ()=>{ URL.revokeObjectURL(url); reject(new Error('לא ניתן לקרוא את הקובץ')); };
     img.src = url;
   });
+}
+
+function canvasToImageBlob(canvas, quality = 0.82, preferType = IMAGE_TYPE_BROWSER){
+  const encode = (type)=> new Promise(res => canvas.toBlob(res, type, quality));
+  return encode(preferType)
+    .then(first => (first && first.type === preferType) ? first : encode('image/jpeg'))
+    .then(blob => { if (!blob) throw new Error('encode failed'); return blob; });
+}
+
+function fileToResizedBlob(file, maxDim = MAX_IMAGE_DIM, quality = 0.82, preferType = IMAGE_TYPE_BROWSER){
+  return fileToCanvas(file, maxDim).then(canvas => canvasToImageBlob(canvas, quality, preferType));
+}
+
+/* ---------- שיפור אוטומטי ועריכה (assets/photo-editor.js) ----------
+   כל תמונה חדשה לנכס עוברת שיפור עדין בדפדפן, והמקור נשמר לצדה: בזיכרון
+   עד השמירה (origBlob), ואחריה באחסון תחת orig/ עם אותו שם קובץ. כך "חזרה
+   למקור" עובדת גם בעריכה מאוחרת, בלי עמודה במסד.
+   המתג נשמר במכשיר, ודלוק כברירת מחדל (החלטת תומר, 5.12.2026).
+   docs/photo-editor.md. */
+const PHOTO_AUTO_KEY = 'crmPhotoAuto';
+function photoAutoOn(){
+  try { return localStorage.getItem(PHOTO_AUTO_KEY) !== '0'; } catch(e){ return true; }
+}
+function photoEditorReady(){
+  if (window.PhotoEditor) return Promise.resolve(true);
+  if (!window.crmNeed) return Promise.resolve(false);
+  return crmNeed('photo').then(()=> !!window.PhotoEditor).catch(()=> false);
+}
+function photoOrigUrl(url){
+  return storagePathFromPublicUrl(url) ? String(url).replace(/\/([^\/]+)$/, '/orig/$1') : null;
+}
+async function fetchImageBlob(url){
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('image ' + res.status);
+  return res.blob();
+}
+
+async function openPhotoEdit(index){
+  const slot = imageSlots[index];
+  if (!slot) return;
+  if (!(await photoEditorReady())){ showToast('עורך התמונות לא נטען. נסו שוב בעוד רגע'); return; }
+  try{
+    const current = slot.blob || await fetchImageBlob(slot.url);
+    let original = slot.origBlob;
+    if (!original && slot.url){
+      const origUrl = photoOrigUrl(slot.url);
+      // לתמונה שעלתה לפני העורך אין קובץ מקור, והיא עצמה המקור
+      original = origUrl ? await fetchImageBlob(origUrl).catch(()=> null) : null;
+    }
+    original = original || current;
+    if (typeof PhotoEditor === 'undefined') return;
+    const out = await PhotoEditor.open({ blob: current, original, type: IMAGE_TYPE_EXTERNAL });
+    if (!out || imageSlots[index] !== slot) return;
+    if (slot.previewUrl) URL.revokeObjectURL(slot.previewUrl);
+    // אחרי טשטוש לא שומרים מקור: מי שהסתיר/ה לוחית רישוי לא רוצה שהגרסה
+    // הגלויה תישאר באחסון בכתובת שאפשר לגזור מכתובת התמונה
+    imageSlots[index] = { blob: out.blob, previewUrl: URL.createObjectURL(out.blob), origBlob: out.blurred ? null : original };
+    renderImagePreview();
+  } catch(err){
+    console.warn('photo edit failed', err);
+    showToast('לא ניתן לפתוח את התמונה לעריכה');
+  }
+}
+
+function togglePhotoEnhance(index){
+  const slot = imageSlots[index];
+  if (!slot || !slot.enhBlob || !slot.origBlob) return;
+  slot.blob = slot.blob === slot.enhBlob ? slot.origBlob : slot.enhBlob;
+  if (slot.previewUrl) URL.revokeObjectURL(slot.previewUrl);
+  slot.previewUrl = URL.createObjectURL(slot.blob);
+  renderImagePreview();
 }
 
 function renderImagePreview(){
@@ -13650,6 +13719,7 @@ function renderImagePreview(){
       <button type="button" class="more" title="פעולות" aria-label="פעולות על התמונה">⋮</button>
       <button type="button" class="x" title="הסרה">✕</button>
       ${imageSelectOn ? `<label class="img-pick"><input type="checkbox" data-img-pick="${i}" ${imagePicked.has(i) ? 'checked' : ''}></label>` : ''}
+      ${slot.enhBlob && slot.blob === slot.enhBlob ? '<span class="enh" title="שופרה אוטומטית">✨</span>' : ''}
       ${i === 0 ? '<div class="main-tag">ראשית</div>' : ''}`;
     el.querySelector('.x').addEventListener('click', ()=> removeImage(i));
     el.querySelector('.more').addEventListener('click', (ev)=> openImageMenu(ev.currentTarget, i));
@@ -13688,7 +13758,10 @@ function openImageMenu(btn, index){
   menu.className = 'img-menu';
   const slot = imageSlots[index];
   const saved = !!(slot && slot.url);
+  const canToggle = !!(slot && slot.enhBlob && slot.origBlob);
   menu.innerHTML = `
+    <button type="button" data-act="edit">עריכה</button>
+    ${canToggle ? `<button type="button" data-act="enh">${slot.blob === slot.enhBlob ? 'ביטול השיפור האוטומטי' : 'החזרת השיפור האוטומטי'}</button>` : ''}
     <button type="button" data-act="main">הפיכה לראשית</button>
     <button type="button" data-act="move" ${saved ? '' : 'disabled'}>העברה לנכס אחר</button>
     <button type="button" data-act="copy" ${saved ? '' : 'disabled'}>העתקה לנכס אחר</button>
@@ -13701,6 +13774,8 @@ function openImageMenu(btn, index){
     const act = ev.target.dataset && ev.target.dataset.act;
     menu.remove();
     if (act === 'main') makeImageMain(index);
+    else if (act === 'edit') openPhotoEdit(index);
+    else if (act === 'enh') togglePhotoEnhance(index);
     else if (act === 'del') removeImage(index);
     else if (act === 'move' || act === 'copy') openPhotoMove([index], act);
   });
@@ -13723,6 +13798,15 @@ function renderImageSelectBar(){
   bar.querySelector('#npCopyPicked').onclick = () => openPhotoMove([...imagePicked], 'copy');
   bar.querySelector('#npPickCancel').onclick = () => { imageSelectOn = false; imagePicked.clear(); renderImagePreview(); };
 }
+
+(function(){
+  const box = document.getElementById('npPhotoAuto');
+  if (!box) return;
+  box.checked = photoAutoOn();
+  box.addEventListener('change', () => {
+    try { localStorage.setItem(PHOTO_AUTO_KEY, box.checked ? '1' : '0'); } catch(e){}
+  });
+})();
 
 document.getElementById('npImageSelect')?.addEventListener('click', () => {
   imageSelectOn = !imageSelectOn;
@@ -14932,12 +15016,25 @@ document.getElementById('npImages').addEventListener('change', async (e)=>{
   e.target.value = ''; // מאפשר לבחור שוב את אותו קובץ אחרי הסרה
   const room = MAX_IMAGES - imageSlots.length;
   if (room <= 0){ showToast(`אפשר עד ${MAX_IMAGES} תמונות לנכס`); return; }
+  const autoOn = photoAutoOn() && await photoEditorReady();
   for (const file of files.slice(0, room)){
     try{
       // תמונות הנכס מתפרסמות בפייסבוק ונשלחות במיילי ההתראות — ראו
       // fileToResizedBlob. לכן JPEG ולא WebP.
-      const blob = await fileToResizedBlob(file, MAX_IMAGE_DIM, 0.82, IMAGE_TYPE_EXTERNAL);
-      imageSlots.push({ blob, previewUrl: URL.createObjectURL(blob) });
+      const canvas = await fileToCanvas(file, MAX_IMAGE_DIM);
+      const origBlob = await canvasToImageBlob(canvas, 0.82, IMAGE_TYPE_EXTERNAL);
+      const slot = { blob: origBlob, origBlob };
+      // כשל בשיפור לעולם לא עוצר העלאה: התמונה נכנסת כמו שהיא
+      if (autoOn && typeof PhotoEditor !== 'undefined'){
+        try{
+          if (PhotoEditor.enhanceCanvas(canvas).changed){
+            slot.enhBlob = await canvasToImageBlob(canvas, 0.82, IMAGE_TYPE_EXTERNAL);
+            slot.blob = slot.enhBlob;
+          }
+        } catch(err){ console.warn('enhance failed', file.name, err); }
+      }
+      slot.previewUrl = URL.createObjectURL(slot.blob);
+      imageSlots.push(slot);
     } catch(err){
       console.warn('resize failed', file.name, err);
       showToast('קובץ אחד לא נטען: ' + file.name);
@@ -14952,11 +15049,20 @@ async function resolveImageUrls(propertyId){
   const urls = [];
   for (const slot of imageSlots){
     if (slot.url){ urls.push(slot.url); continue; }
-    const name = `${currentAgent.id}/${propertyId}/${crypto.randomUUID()}.${imageBlobExt(slot.blob)}`;
+    const dir = `${currentAgent.id}/${propertyId}`;
+    const file = `${crypto.randomUUID()}.${imageBlobExt(slot.blob)}`;
+    const name = `${dir}/${file}`;
     const { error } = await sb.storage.from(IMAGES_BUCKET).upload(name, slot.blob, {
       contentType:imageBlobType(slot.blob), cacheControl:'31536000', upsert:false,
     });
     if (error) throw error;
+    // המקור נשמר לצד תמונה ששופרה או נערכה (photoOrigUrl גוזרת את הכתובת).
+    // כשל כאן אינו עוצר שמירה: בלי קובץ מקור התמונה עצמה היא המקור.
+    if (slot.origBlob && slot.origBlob !== slot.blob){
+      await sb.storage.from(IMAGES_BUCKET).upload(`${dir}/orig/${file}`, slot.origBlob, {
+        contentType:imageBlobType(slot.origBlob), cacheControl:'31536000', upsert:false,
+      }).then(r => { if (r.error) console.warn('orig upload failed', r.error); }, e => console.warn('orig upload failed', e));
+    }
     const url = sb.storage.from(IMAGES_BUCKET).getPublicUrl(name).data.publicUrl;
     slot.url = url; // כדי שניסיון שמירה חוזר לא יעלה את אותו קובץ פעמיים
     urls.push(url);

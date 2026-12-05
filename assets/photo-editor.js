@@ -1,0 +1,546 @@
+/* שיפור אוטומטי ועורך תמונות לנכס - הכול בדפדפן, בלי שרת ובלי ספק חיצוני.
+   נטען עצל (הקבוצה photo ב-crm-lazy.js) כשבוחרים או עורכים תמונה.
+
+   שני חלקים:
+   1. enhancePixels / enhanceCanvas - שיפור עדין שרץ על כל תמונה חדשה:
+      מתיחת טווח, הבהרת תמונה חשוכה, איזון לבן קל, רוויה וחידוד. כל שלב
+      חסום בתקרה, כי שיפור אגרסיבי שורף חלונות ומשנה את צבע הקירות, ותמונה
+      במודעה היא מצג של הנכס. תמונה שנראית כמו מסמך (תוכנית דירה, רקע לבן)
+      אינה מעובדת כלל.
+   2. open() - עורך ידני: חיתוך, סיבוב, יישור, בהירות, ניגודיות וטשטוש אזור.
+
+   מה שאין כאן בכוונה: מחיקת חפצים, החלפת שמיים וכל דבר שמשנה את מה שרואים
+   בנכס. הטשטוש נועד לפרטיות (לוחית רישוי, פנים) ואינו הפיך אחרי שמירה.   */
+(function (global) {
+  'use strict';
+
+  var TARGET_MEAN = 105;      // בהירות ממוצעת שמתחתיה מבהירים
+  var MIN_GAMMA = 0.62;       // תקרת ההבהרה
+  var MAX_BLACK = 20;         // כמה מותר להוריד מנקודת השחור
+  var MIN_WHITE = 215;        // נקודת הלבן לא יורדת מתחת לזה (הגבר עד 1.19)
+  var WB_LIMIT = 0.04;        // איזון לבן: עד 4% לערוץ
+  var WB_NEUTRAL = 28;        // רק פיקסלים כמעט אפורים נמדדים: קיר בז' הוא צבע, לא תאורה
+  var SHARPEN = 0.25;
+
+  function clamp255(v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+
+  /* מחזיר { changed, reason }. data הוא RGBA (Uint8ClampedArray) ומשתנה במקום. */
+  function enhancePixels(data, w, h) {
+    var n = w * h;
+    if (n < 200 * 200) return { changed: false, reason: 'small' };
+    var step = Math.max(1, Math.floor(n / 40000));
+    var hist = new Uint32Array(256);
+    var samples = 0, nearWhite = 0;
+    var nr = 0, ng = 0, nb = 0, neutral = 0;
+    var i, r, g, b, lum, mx, mn;
+    for (var p = 0; p < n; p += step) {
+      i = p * 4;
+      r = data[i]; g = data[i + 1]; b = data[i + 2];
+      lum = (r * 299 + g * 587 + b * 114) / 1000 | 0;
+      hist[lum]++; samples++;
+      if (lum > 235) nearWhite++;
+      mx = Math.max(r, g, b); mn = Math.min(r, g, b);
+      if (lum > 60 && lum < 200 && mx - mn < WB_NEUTRAL) { nr += r; ng += g; nb += b; neutral++; }
+    }
+    // תוכנית דירה, סריקה או הדמיה על רקע לבן: לא נוגעים
+    if (nearWhite / samples > 0.5) return { changed: false, reason: 'document' };
+
+    function percentile(frac) {
+      var want = samples * frac, acc = 0;
+      for (var v = 0; v < 256; v++) { acc += hist[v]; if (acc >= want) return v; }
+      return 255;
+    }
+    var black = Math.min(percentile(0.005), MAX_BLACK);
+    var white = Math.max(percentile(0.995), MIN_WHITE);
+    var scale = 255 / (white - black);
+
+    var gains = [1, 1, 1];
+    if (neutral / samples > 0.08) {
+      var avg = (nr + ng + nb) / 3;
+      [nr, ng, nb].forEach(function (sum, c) {
+        var full = sum > 0 ? avg / sum : 1;
+        var half = 1 + (full - 1) / 2;
+        gains[c] = Math.min(1 + WB_LIMIT, Math.max(1 - WB_LIMIT, half));
+      });
+    }
+
+    var total = 0;
+    for (var v2 = 0; v2 < 256; v2++) total += hist[v2] * clamp255((v2 - black) * scale);
+    var mean = total / samples;
+    var gamma = 1;
+    if (mean > 1 && mean < TARGET_MEAN) {
+      gamma = Math.max(MIN_GAMMA, Math.log(TARGET_MEAN / 255) / Math.log(mean / 255));
+    }
+
+    var luts = gains.map(function (gain) {
+      var lut = new Uint8ClampedArray(256);
+      for (var v = 0; v < 256; v++) {
+        var x = clamp255((v * gain - black) * scale) / 255;
+        lut[v] = Math.round(255 * Math.pow(x, gamma));
+      }
+      return lut;
+    });
+    var sat = gamma < 1 ? 1.1 : 1.06;   // הבהרה לפי ערוץ מחווירה מעט, ולכן קצת יותר
+    var lr = luts[0], lg = luts[1], lb = luts[2];
+    for (i = 0; i < n * 4; i += 4) {
+      r = lr[data[i]]; g = lg[data[i + 1]]; b = lb[data[i + 2]];
+      lum = (r * 299 + g * 587 + b * 114) / 1000;
+      data[i] = lum + (r - lum) * sat;
+      data[i + 1] = lum + (g - lum) * sat;
+      data[i + 2] = lum + (b - lum) * sat;
+    }
+
+    // חידוד קל: ההפרש מממוצע ארבעת השכנים, על עותק כדי לא לקרוא פיקסל שכבר שונה
+    var src = new Uint8ClampedArray(data);
+    var row = w * 4;
+    for (var y = 1; y < h - 1; y++) {
+      for (var x = 1; x < w - 1; x++) {
+        i = (y * w + x) * 4;
+        for (var c = 0; c < 3; c++) {
+          var k = i + c;
+          var around = (src[k - 4] + src[k + 4] + src[k - row] + src[k + row]) / 4;
+          data[k] = src[k] + (src[k] - around) * SHARPEN;
+        }
+      }
+    }
+    return { changed: true, reason: '' };
+  }
+
+  function enhanceCanvas(canvas) {
+    var ctx = canvas.getContext('2d');
+    var img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    var res = enhancePixels(img.data, canvas.width, canvas.height);
+    if (res.changed) ctx.putImageData(img, 0, 0);
+    return res;
+  }
+
+  function makeCanvas(w, h) {
+    var c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w));
+    c.height = Math.max(1, Math.round(h));
+    return c;
+  }
+
+  function copyCanvas(src) {
+    var c = makeCanvas(src.width, src.height);
+    c.getContext('2d').drawImage(src, 0, 0);
+    return c;
+  }
+
+  function blobToCanvas(blob) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(blob);
+      var img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var c = makeCanvas(img.naturalWidth, img.naturalHeight);
+        c.getContext('2d').drawImage(img, 0, 0);
+        resolve(c);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('decode failed')); };
+      img.src = url;
+    });
+  }
+
+  function canvasToBlob(canvas, type, quality) {
+    return new Promise(function (resolve, reject) {
+      canvas.toBlob(function (first) {
+        if (first && first.type === type) return resolve(first);
+        canvas.toBlob(function (jpeg) {
+          if (jpeg) resolve(jpeg); else reject(new Error('encode failed'));
+        }, 'image/jpeg', quality);
+      }, type, quality);
+    });
+  }
+
+  function scaledCopy(src, maxDim) {
+    var s = Math.min(1, maxDim / Math.max(src.width, src.height));
+    var c = makeCanvas(src.width * s, src.height * s);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    return c;
+  }
+
+  /* יישור, בהירות וניגודיות על עותק. ביישור התמונה מסתובבת ונחתכת למלבן
+     הגדול ביותר באותו יחס שאין בו פינות ריקות. ctx.filter לא בשימוש: ספארי
+     באייפון לא תומך בו. */
+  function renderAdjusted(src, adj) {
+    var w = src.width, h = src.height;
+    var rad = (adj.angle || 0) * Math.PI / 180;
+    var out;
+    if (rad) {
+      var a = Math.abs(rad);
+      var k = Math.cos(a) + Math.sin(a) * Math.max(w / h, h / w);
+      out = makeCanvas(w / k, h / k);
+      var ctx = out.getContext('2d');
+      ctx.translate(out.width / 2, out.height / 2);
+      ctx.rotate(rad);
+      ctx.drawImage(src, -w / 2, -h / 2);
+    } else {
+      out = copyCanvas(src);
+    }
+    if (adj.bright || adj.contrast) {
+      var gain = 1 + (adj.contrast || 0) / 100;
+      var shift = (adj.bright || 0) * 0.8;
+      var lut = new Uint8ClampedArray(256);
+      for (var v = 0; v < 256; v++) lut[v] = (v - 128) * gain + 128 + shift;
+      var octx = out.getContext('2d');
+      var img = octx.getImageData(0, 0, out.width, out.height);
+      var d = img.data;
+      for (var i = 0; i < d.length; i += 4) {
+        d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]];
+      }
+      octx.putImageData(img, 0, 0);
+    }
+    return out;
+  }
+
+  function rotate90(src) {
+    var c = makeCanvas(src.height, src.width);
+    var ctx = c.getContext('2d');
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(src, -src.width / 2, -src.height / 2);
+    return c;
+  }
+
+  /* טשטוש חזק מספיק כדי שלא יהיה אפשר לקרוא לוחית רישוי: מקטינים את האזור
+     לכמה פיקסלים ומותחים בחזרה. */
+  function blurRegion(canvas, x, y, w, h) {
+    var ctx = canvas.getContext('2d');
+    var cell = Math.max(10, Math.round(Math.max(w, h) / 8));
+    var tiny = makeCanvas(w / cell, h / cell);
+    var tctx = tiny.getContext('2d');
+    tctx.imageSmoothingEnabled = true;
+    tctx.drawImage(canvas, x, y, w, h, 0, 0, tiny.width, tiny.height);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(tiny, 0, 0, tiny.width, tiny.height, x, y, w, h);
+    ctx.restore();
+  }
+
+  var CSS = [
+    '.pe-overlay{position:fixed;inset:0;z-index:450;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center}',
+    '.pe-card{background:#fff;width:min(760px,100%);max-height:100%;display:flex;flex-direction:column;border-radius:16px;overflow:hidden}',
+    '.pe-head{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid #e2e8f0}',
+    '.pe-head h3{margin:0;font-size:1rem}',
+    '.pe-close{border:0;background:none;font-size:1.1rem;min-width:40px;min-height:40px;cursor:pointer}',
+    '.pe-stage{position:relative;background:#0f172a;display:flex;align-items:center;justify-content:center;min-height:180px;flex:1;overflow:hidden;touch-action:none}',
+    '.pe-stage canvas{display:block;max-width:100%}',
+    '.pe-sel{position:absolute;border:2px solid #fff;box-shadow:0 0 0 9999px rgba(15,23,42,.5);pointer-events:none}',
+    '.pe-hint{font-size:.78rem;color:#475569;padding:6px 14px 0;min-height:1.4em}',
+    '.pe-tools{display:flex;flex-wrap:wrap;gap:6px;padding:8px 14px}',
+    '.pe-tools button,.pe-foot button{font:inherit;font-size:.82rem;font-weight:700;border:1px solid #cbd5e1;background:#fff;border-radius:10px;padding:8px 10px;min-height:40px;cursor:pointer}',
+    '.pe-tools button[aria-pressed="true"]{background:#1c3a5e;border-color:#1c3a5e;color:#fff}',
+    '.pe-tools button:disabled,.pe-foot button:disabled{opacity:.45;cursor:default}',
+    '.pe-sliders{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:center;padding:0 14px 8px;font-size:.8rem}',
+    '.pe-sliders input{width:100%;min-height:32px}',
+    '.pe-foot{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px;border-top:1px solid #e2e8f0}',
+    '.pe-foot .pe-gap{flex:1}',
+    '.pe-foot .pe-save{background:#1c3a5e;border-color:#1c3a5e;color:#fff}',
+    '@media (max-width:600px){.pe-card{height:100%;border-radius:0}}',
+    '@media (prefers-reduced-motion:no-preference){.pe-overlay{animation:peIn .16s ease-out}}',
+    '@keyframes peIn{from{opacity:0}to{opacity:1}}',
+  ].join('\n');
+
+  function ensureCss() {
+    if (document.getElementById('peCss')) return;
+    var st = document.createElement('style');
+    st.id = 'peCss';
+    st.textContent = CSS;
+    document.head.appendChild(st);
+  }
+
+  var HINTS = {
+    idle: '',
+    crop: 'גררו על התמונה כדי לסמן את האזור שיישאר, ואז "החלת החיתוך".',
+    blur: 'גררו על לוחית רישוי, פנים או פרט אישי. הטשטוש אינו הפיך אחרי שמירת הנכס.',
+  };
+
+  /* opts: { blob, original, type, quality }.
+     מחזיר Promise ל-{ blob, blurred } או ל-null כשסגרו בלי לשמור.
+     blurred אומר לקורא לא לשמור את המקור: מי שטשטש לוחית רישוי לא רוצה
+     שהגרסה הגלויה תישאר באחסון. */
+  function open(opts) {
+    ensureCss();
+    var type = opts.type || 'image/jpeg';
+    var quality = opts.quality || 0.88;
+    var originalBlob = opts.original || opts.blob;
+
+    return blobToCanvas(opts.blob).then(function (first) {
+      return new Promise(function (resolve) {
+        var st = {
+          base: first, preview: null, undo: [], blurred: false,
+          adj: { angle: 0, bright: 0, contrast: 0 },
+          mode: 'idle', sel: null, drag: null, peek: null, busy: false,
+        };
+        var lastFocus = document.activeElement;
+        var ov = document.createElement('div');
+        ov.className = 'pe-overlay';
+        ov.innerHTML =
+          '<div class="pe-card" role="dialog" aria-modal="true" aria-label="עריכת תמונה">' +
+            '<div class="pe-head"><h3>עריכת תמונה</h3><button type="button" class="pe-close" aria-label="סגירה">✕</button></div>' +
+            '<div class="pe-stage"><canvas></canvas><div class="pe-sel" style="display:none"></div></div>' +
+            '<div class="pe-hint" aria-live="polite"></div>' +
+            '<div class="pe-tools">' +
+              '<button type="button" data-act="crop" aria-pressed="false">✂ חיתוך</button>' +
+              '<button type="button" data-act="applyCrop" style="display:none">החלת החיתוך</button>' +
+              '<button type="button" data-act="blur" aria-pressed="false">טשטוש אזור</button>' +
+              '<button type="button" data-act="rotate">↻ סיבוב</button>' +
+              '<button type="button" data-act="auto">✨ שיפור אוטומטי</button>' +
+              '<button type="button" data-act="undo" disabled>↶ ביטול פעולה</button>' +
+            '</div>' +
+            '<div class="pe-sliders">' +
+              '<label for="peAngle">יישור</label><input type="range" id="peAngle" min="-10" max="10" step="0.5" value="0">' +
+              '<label for="peBright">בהירות</label><input type="range" id="peBright" min="-50" max="50" step="1" value="0">' +
+              '<label for="peContrast">ניגודיות</label><input type="range" id="peContrast" min="-50" max="50" step="1" value="0">' +
+            '</div>' +
+            '<div class="pe-foot">' +
+              '<button type="button" data-act="peek">הצגת המקור</button>' +
+              '<button type="button" data-act="restore">חזרה למקור</button>' +
+              '<span class="pe-gap"></span>' +
+              '<button type="button" data-act="cancel">ביטול</button>' +
+              '<button type="button" class="pe-save" data-act="save">שמירה</button>' +
+            '</div>' +
+          '</div>';
+        document.body.appendChild(ov);
+
+        var stage = ov.querySelector('.pe-stage');
+        var view = stage.querySelector('canvas');
+        var selBox = ov.querySelector('.pe-sel');
+        var hint = ov.querySelector('.pe-hint');
+        var sliders = {
+          angle: ov.querySelector('#peAngle'),
+          bright: ov.querySelector('#peBright'),
+          contrast: ov.querySelector('#peContrast'),
+        };
+        function btn(act) { return ov.querySelector('[data-act="' + act + '"]'); }
+
+        function fitView(src) {
+          var maxW = stage.clientWidth || 600;
+          var maxH = Math.max(180, Math.min(global.innerHeight * 0.5, 520));
+          var s = Math.min(maxW / src.width, maxH / src.height, 1);
+          view.width = src.width; view.height = src.height;
+          view.style.width = Math.round(src.width * s) + 'px';
+          view.style.height = Math.round(src.height * s) + 'px';
+          view.getContext('2d').drawImage(src, 0, 0);
+        }
+
+        function draw() {
+          if (st.peek) { fitView(st.peek); return; }
+          if (!st.preview) st.preview = scaledCopy(st.base, 1000);
+          fitView(renderAdjusted(st.preview, st.adj));
+        }
+
+        function drawSel() {
+          if (!st.sel) { selBox.style.display = 'none'; return; }
+          var vr = view.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+          selBox.style.display = 'block';
+          selBox.style.left = (vr.left - sr.left + st.sel.x * vr.width) + 'px';
+          selBox.style.top = (vr.top - sr.top + st.sel.y * vr.height) + 'px';
+          selBox.style.width = (st.sel.w * vr.width) + 'px';
+          selBox.style.height = (st.sel.h * vr.height) + 'px';
+        }
+
+        function setBase(next, keepUndo) {
+          if (!keepUndo) {
+            st.undo.push({ base: st.base, blurred: st.blurred });
+            if (st.undo.length > 6) st.undo.shift();
+          }
+          st.base = next;
+          st.preview = null;
+          btn('undo').disabled = !st.undo.length;
+        }
+
+        function resetSliders() {
+          st.adj = { angle: 0, bright: 0, contrast: 0 };
+          sliders.angle.value = sliders.bright.value = sliders.contrast.value = 0;
+        }
+
+        // סימון אזור נעשה על התמונה כמו שהיא מוצגת, ולכן היישור והבהירות
+        // נצרבים לפני שנכנסים למצב חיתוך או טשטוש
+        function bake() {
+          if (!st.adj.angle && !st.adj.bright && !st.adj.contrast) return;
+          setBase(renderAdjusted(st.base, st.adj));
+          resetSliders();
+        }
+
+        function setMode(mode) {
+          st.mode = st.mode === mode ? 'idle' : mode;
+          if (st.mode !== 'idle') bake();
+          st.sel = null;
+          btn('crop').setAttribute('aria-pressed', String(st.mode === 'crop'));
+          btn('blur').setAttribute('aria-pressed', String(st.mode === 'blur'));
+          btn('applyCrop').style.display = 'none';
+          hint.textContent = HINTS[st.mode];
+          stage.style.cursor = st.mode === 'idle' ? '' : 'crosshair';
+          draw(); drawSel();
+        }
+
+        function pointFrac(ev) {
+          var r = view.getBoundingClientRect();
+          return {
+            x: Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)),
+            y: Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)),
+          };
+        }
+
+        stage.addEventListener('pointerdown', function (ev) {
+          if (st.mode === 'idle' || st.busy) return;
+          ev.preventDefault();
+          st.drag = pointFrac(ev);
+          st.sel = null;
+          try { stage.setPointerCapture(ev.pointerId); } catch (e) {}
+        });
+        stage.addEventListener('pointermove', function (ev) {
+          if (!st.drag) return;
+          var p = pointFrac(ev);
+          st.sel = {
+            x: Math.min(p.x, st.drag.x), y: Math.min(p.y, st.drag.y),
+            w: Math.abs(p.x - st.drag.x), h: Math.abs(p.y - st.drag.y),
+          };
+          drawSel();
+        });
+        function endDrag() {
+          if (!st.drag) return;
+          st.drag = null;
+          var s = st.sel;
+          var px = s ? { x: Math.round(s.x * st.base.width), y: Math.round(s.y * st.base.height),
+                         w: Math.round(s.w * st.base.width), h: Math.round(s.h * st.base.height) } : null;
+          if (!px || px.w < 8 || px.h < 8) { st.sel = null; drawSel(); return; }
+          if (st.mode === 'blur') {
+            var next = copyCanvas(st.base);
+            blurRegion(next, px.x, px.y, px.w, px.h);
+            setBase(next);
+            st.blurred = true;
+            st.sel = null;
+            draw(); drawSel();
+          } else if (st.mode === 'crop') {
+            btn('applyCrop').style.display = (px.w >= 50 && px.h >= 50) ? '' : 'none';
+          }
+        }
+        stage.addEventListener('pointerup', endDrag);
+        stage.addEventListener('pointercancel', endDrag);
+
+        Object.keys(sliders).forEach(function (key) {
+          sliders[key].addEventListener('input', function () {
+            if (st.mode !== 'idle') setMode(st.mode);   // יוצא ממצב סימון
+            st.adj[key] = Number(sliders[key].value);
+            draw();
+          });
+        });
+
+        function close(result) {
+          document.removeEventListener('keydown', onKey, true);
+          global.removeEventListener('resize', onResize);
+          ov.remove();
+          if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch (e) {} }
+          resolve(result);
+        }
+        function onKey(ev) {
+          if (ev.key === 'Escape') { ev.stopPropagation(); close(null); }
+        }
+        function onResize() { draw(); drawSel(); }
+        document.addEventListener('keydown', onKey, true);
+        global.addEventListener('resize', onResize);
+
+        function peekOn() {
+          if (st.peek) return;
+          blobToCanvas(originalBlob).then(function (c) {
+            if (!peeking) return;
+            st.peek = scaledCopy(c, 1000);
+            selBox.style.display = 'none';
+            draw();
+          }).catch(function () {});
+        }
+        var peeking = false;
+        function peekOff() { peeking = false; if (st.peek) { st.peek = null; draw(); drawSel(); } }
+        var peekBtn = btn('peek');
+        peekBtn.addEventListener('pointerdown', function () { peeking = true; peekOn(); });
+        ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach(function (name) {
+          peekBtn.addEventListener(name, peekOff);
+        });
+        peekBtn.addEventListener('keydown', function (ev) {
+          if (ev.key === ' ' || ev.key === 'Enter') { peeking = true; peekOn(); }
+        });
+        peekBtn.addEventListener('keyup', peekOff);
+
+        ov.addEventListener('click', function (ev) {
+          var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
+          if (ev.target.closest && ev.target.closest('.pe-close')) return close(null);
+          if (!el || st.busy) return;
+          var act = el.getAttribute('data-act');
+          if (act === 'cancel') return close(null);
+          if (act === 'crop' || act === 'blur') return setMode(act);
+          if (act === 'applyCrop') {
+            var s = st.sel;
+            if (!s) return;
+            var x = Math.round(s.x * st.base.width), y = Math.round(s.y * st.base.height);
+            var w = Math.round(s.w * st.base.width), h = Math.round(s.h * st.base.height);
+            var c = makeCanvas(w, h);
+            c.getContext('2d').drawImage(st.base, x, y, w, h, 0, 0, w, h);
+            setBase(c);
+            return setMode('crop');
+          }
+          if (act === 'rotate') {
+            bake();
+            setBase(rotate90(st.base));
+            st.sel = null; draw(); drawSel();
+            return;
+          }
+          if (act === 'auto') {
+            bake();
+            var next = copyCanvas(st.base);
+            var res = enhanceCanvas(next);
+            if (res.changed) { setBase(next); draw(); hint.textContent = 'התמונה שופרה. "ביטול פעולה" מחזיר.'; }
+            else hint.textContent = res.reason === 'document'
+              ? 'זו נראית כמו תוכנית או מסמך, ולכן לא שופרה.'
+              : 'אין מה לשפר בתמונה הזו.';
+            return;
+          }
+          if (act === 'undo') {
+            var prev = st.undo.pop();
+            if (!prev) return;
+            st.base = prev.base; st.blurred = prev.blurred; st.preview = null;
+            resetSliders();
+            btn('undo').disabled = !st.undo.length;
+            st.sel = null; draw(); drawSel();
+            return;
+          }
+          if (act === 'restore') {
+            st.busy = true;
+            blobToCanvas(originalBlob).then(function (c) {
+              setBase(c);
+              st.blurred = false;
+              resetSliders();
+              if (st.mode !== 'idle') setMode(st.mode);
+              hint.textContent = 'חזרנו לתמונה המקורית.';
+              draw();
+            }).catch(function () {
+              hint.textContent = 'התמונה המקורית לא נטענה.';
+            }).then(function () { st.busy = false; });
+            return;
+          }
+          if (act === 'save') {
+            st.busy = true;
+            el.disabled = true;
+            canvasToBlob(renderAdjusted(st.base, st.adj), type, quality).then(function (blob) {
+              close({ blob: blob, blurred: st.blurred });
+            }).catch(function () {
+              st.busy = false; el.disabled = false;
+              hint.textContent = 'השמירה נכשלה. נסו שוב.';
+            });
+          }
+        });
+
+        draw();
+        ov.querySelector('.pe-close').focus();
+      });
+    });
+  }
+
+  global.PhotoEditor = {
+    enhancePixels: enhancePixels,
+    enhanceCanvas: enhanceCanvas,
+    open: open,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
