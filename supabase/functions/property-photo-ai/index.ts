@@ -22,14 +22,19 @@ const MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 /* הכלל של ההדמיות, בגרסה המחמירה: מה שמחובר לקיר, לרצפה או לתקרה נשאר בדיוק
    כמו שהוא. כאן אין סגנון ואין "שיפור" - רק מה שאפשר להוציא מהדירה בארגז.
    פגמים נשארים: תמונה שמסתירה סדק או רטיבות היא הטעיה של קונה. */
+// משותף לכל הפעולות, ובמקום אחד: זה החלק שאסור שיתפצל בין שתי הנחיות
+const SHARED_RULES = [
+  "Do NOT change: camera position, angle, perspective, framing, crop, aspect ratio, lighting, shadows direction, colors, white balance, or the size and proportions of the room.",
+  "Do NOT repair, clean or improve anything: keep stains, cracks, peeling paint, moisture marks, worn tiles and any defect exactly as they are.",
+  "Do NOT add anything: no furniture, no decoration, no plants, no text, no watermark, no people.",
+];
+
 const DECLUTTER_PROMPT = [
   "Edit this real-estate photo. Remove ONLY movable furniture and loose objects, and return the same photo of the same room, empty.",
   "REMOVE: sofas, chairs, tables, beds, mattresses, free-standing wardrobes and shelving units, rugs, floor and table lamps, TVs and electronics, toys, clothes, boxes, bags, laundry, dishes, toiletries and bottles, plants in pots, wall pictures and mirrors that hang on a nail, and any other loose item.",
   "KEEP EXACTLY AS IS, pixel-faithful: walls, floor and its tiles and pattern, ceiling, windows, shutters, doors and frames, built-in closets, kitchen cabinets and countertops, sinks, toilets, bathtubs, showers and glass partitions, taps, radiators, air conditioners, ceiling lights, curtains and blinds, switches and sockets, railings, stairs, and the view through the windows.",
   "Where an object is removed, continue the wall, floor or skirting behind it using the exact same material, color, tile size and grout lines that are visible next to it. Do not invent doors, windows, niches or anything that is not implied by the visible surfaces.",
-  "Do NOT change: camera position, angle, perspective, framing, crop, aspect ratio, lighting, shadows direction, colors, white balance, or the size and proportions of the room.",
-  "Do NOT repair, clean or improve anything: keep stains, cracks, peeling paint, moisture marks, worn tiles and any defect exactly as they are.",
-  "Do NOT add anything: no furniture, no decoration, no plants, no text, no watermark, no people.",
+  ...SHARED_RULES,
   "If the photo is not an interior or exterior of a property (for example a floor plan or a document), return it unchanged.",
 ].join("\n");
 
@@ -40,9 +45,7 @@ const TIDY_PROMPT = [
   "REMOVE: laundry and clothes, towels left out, shoes, bags, toys, dishes and food, bottles, toiletries and cosmetics, cleaning supplies, trash and trash bags, bins, boxes, papers and mail, loose cables and chargers, drying racks, pet bowls, and small items scattered on floors, tables, countertops, shelves and beds.",
   "KEEP EXACTLY AS IS, pixel-faithful: ALL furniture (sofas, chairs, tables, beds, wardrobes, shelving units), rugs, lamps, TVs and appliances, plants, wall pictures and mirrors, curtains and blinds, and everything fixed: walls, floor and tiles, ceiling, windows, doors, built-in closets, kitchen cabinets and countertops, sinks, toilets, bathtubs, showers, taps, air conditioners, lights, switches and sockets, and the view through the windows.",
   "Where an item is removed, show the surface that was under or behind it (floor, tabletop, countertop, bedding, wall) using the exact same material, color and pattern that are visible next to it. A bed stays a bed with the same bedding; do not restyle it.",
-  "Do NOT change: camera position, angle, perspective, framing, crop, aspect ratio, lighting, shadows direction, colors, white balance, or the size and proportions of the room.",
-  "Do NOT repair, clean or improve anything: keep stains, cracks, peeling paint, moisture marks, worn tiles and any defect exactly as they are.",
-  "Do NOT add anything: no furniture, no decoration, no plants, no text, no watermark, no people.",
+  ...SHARED_RULES,
   "If there is nothing to tidy, or the photo is not an interior or exterior of a property (for example a floor plan or a document), return it unchanged.",
 ].join("\n");
 

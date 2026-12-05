@@ -5,7 +5,8 @@
 -- שנייה באותו מבנה הייתה מכפילה את העלות היומית לסוכן/ת.
 --
 -- מה נכנס (החלטת תומר, 5.12.2026):
---   1. הסוג 'tidy' - מסיר רק חפצים קטנים וניידים; הרהיטים נשארים.
+--   1. הסוג 'tidy' - מסיר רק חפצים קטנים וניידים; הרהיטים נשארים. הגייט
+--      מפסיק לבדוק את שם הסוג: עם תקרה משותפת הוא אינו מתפצל לפיו.
 --   2. photo_ai_daily_cap = 15: תקרה **משותפת** לכל פעולות ה-AI בתמונות,
 --      במקום תקרה לכל סוג. המפתח הישן נמחק, כדי שלא יישאר מספר שאיש אינו קורא.
 --   3. accepted_at + photo_ai_accept: האם התוצאה אושרה ונכנסה לגלריה. בלי זה
@@ -34,7 +35,9 @@ declare
   v_id    uuid;
   v_day   timestamptz := date_trunc('day', now() at time zone 'Asia/Jerusalem') at time zone 'Asia/Jerusalem';
 begin
-  if p_agent_id is null or p_kind is null or p_kind not in ('declutter', 'tidy') then
+  -- רשימת הסוגים היא של property-photo-ai (KINDS), הקורא היחיד. כאן הסוג הוא
+  -- תווית על השורה בלבד, ולכן פעולה חדשה אינה דורשת מיגרציה שכותבת את הגייט מחדש.
+  if p_agent_id is null or coalesce(p_kind, '') = '' then
     return jsonb_build_object('error', 'missing_fields');
   end if;
 

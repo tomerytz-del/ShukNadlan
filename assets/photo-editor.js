@@ -313,7 +313,6 @@
               '<button type="button" data-act="rotate">↻ סיבוב</button>' +
               '<button type="button" data-act="auto">✨ שיפור אוטומטי</button>' +
               '<button type="button" data-act="undo" disabled>↶ ביטול פעולה</button>' +
-              '<button type="button" class="pe-ai-btn" data-act="ai" style="display:none"></button>' +
             '</div>' +
             '<div class="pe-ai" style="display:none">' +
               '<p></p>' +
@@ -354,10 +353,11 @@
         var ais = [].concat(opts.ai || []);
         var aiPanel = ov.querySelector('.pe-ai');
         var review = null;   // { ai, canvas, before, showBefore }
-        var aiSlot = btn('ai');
         ais.forEach(function (ai, i) {
-          var aiBtn = aiSlot.cloneNode(false);
-          aiBtn.style.display = '';
+          var aiBtn = document.createElement('button');
+          aiBtn.type = 'button';
+          aiBtn.className = 'pe-ai-btn';
+          aiBtn.setAttribute('data-act', 'ai');
           aiBtn.setAttribute('data-ai', String(i));
           aiBtn.textContent = ai.label;
           if (ai.badge) {
@@ -365,9 +365,8 @@
             badge.textContent = ai.badge;
             aiBtn.appendChild(badge);
           }
-          aiSlot.parentNode.insertBefore(aiBtn, aiSlot);
+          ov.querySelector('.pe-tools').appendChild(aiBtn);
         });
-        aiSlot.remove();
         function setReview(next) {
           // ספארי משחרר זיכרון של canvas באיחור
           if (review) review.canvas.width = review.canvas.height = review.before.width = review.before.height = 0;
