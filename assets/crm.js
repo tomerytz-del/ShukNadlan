@@ -2411,7 +2411,9 @@ function detectCsmStaff(uid){
 let wnFeed = null;
 let wnProbedFor = null;
 let wnFetchedAt = 0;
-const WN_HAD_GOTO = /[?&]goto=/.test(location.search);
+/* גם חזרה מתשלום (topup, subscription) ושיתוף אנשי קשר (share): שם יש הודעה
+   או חלון שהחלון הזה היה מכסה. /crm?src=pwa הוא כניסה רגילה. */
+const WN_HAD_GOTO = /[?&](goto|topup|subscription|share)=/.test(location.search);
 
 /* עדכונים שפורסמו אחרי הפתיחה האחרונה (seen_at מהמסד; למי שלא פתח/ה מעולם -
    מועד ההצטרפות) */
@@ -2458,18 +2460,21 @@ function wnAutoOpen(uid){
   // חלון אחר כבר פתוח (ברוכים הבאים, שכבת ניווט): לא נערמים עליו. עדכון
   // שלא נראה יחכה לכניסה הבאה, כי seen_at נכתב רק כשהחלון נפתח.
   // (.pm-overlay ו-.imp-overlay יושבים ב-DOM גם כשהם סגורים, ולכן בודקים שהם מצוירים)
-  const overlays = document.querySelectorAll('dialog[open], .welcome-modal, .pn-root.is-open, .pm-overlay, .imp-overlay');
-  if (navLayer || Array.from(overlays).some(el => el.getClientRects().length)) return;
+  const overlays = document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"], .welcome-modal,'
+    + ' .pn-root.is-open, .pm-overlay, .imp-overlay, #menuPanel.is-open, #leadPrefsSheet');
+  if (navLayer || document.documentElement.classList.contains('pf-sheet-open')
+      || Array.from(overlays).some(el => !el.hidden && el.getClientRects().length)) return;
   // מסך שער (קוד אתי, בחירת מסלול) מחליף את הדשבורד: לא נפתחים מעליו
   const dash = document.getElementById('dashboard');
   if (!dash || !dash.getClientRects().length) return;
   try { sessionStorage.setItem(key, '1'); } catch {}
-  openWhatsNew();
+  openWhatsNew(true);
 }
 
-async function openWhatsNew(){
-  closeNavLayers();
-  closeMenuPanel();
+/* auto: פתיחה מעצמה אינה סוגרת שכבה שהסוכן/ת פתח/ה (הבדיקה למעלה כבר
+   וידאה שאין כזו; סגירה כאן הייתה מעלימה טופס שנפתח בינתיים) */
+async function openWhatsNew(auto){
+  if (auto !== true){ closeNavLayers(); closeMenuPanel(); }
   if (window.crmNeed) { try { await crmNeed('whatsNew'); } catch (err) {} }
   if (typeof wnOpen === 'function') wnOpen();
 }
@@ -3023,7 +3028,7 @@ function gotoTargetReady(raw){
      הפעמון נפתח 27 שניות אחרי הכניסה (deeplink_timings, lead_digest). */
   if (raw === 'bell') return true;
   if (raw === 'mentor' || raw === 'license' || raw === 'cma' || raw === 'cmaAddress'
-      || raw === 'promote' || raw === 'waShare' || raw === 'sign') return true;
+      || raw === 'promote' || raw === 'waShare' || raw === 'sign' || raw === 'whatsnew') return true;
   if (!/^(acc|dashPanel)[A-Za-z0-9]{1,40}$/.test(raw || '')) return false;
   if (NAV_TAB_OF.get(raw) === 'admin') return false;
   return navAccVisible(accAliasTarget(raw));
@@ -3034,7 +3039,7 @@ function gotoOpensEarly(raw, tab){
   if (gotoIsAdmin(raw)) return true;
   if (!raw || !gotoTargetReady(raw)) return false;
   if (gotoLoadKeys(raw, tab).length) return true;
-  return raw === 'mentor' || raw === 'license' || raw === 'cmaAddress' || raw === 'accPlanning';
+  return raw === 'mentor' || raw === 'license' || raw === 'cmaAddress' || raw === 'accPlanning' || raw === 'whatsnew';
 }
 
 function revealGotoTarget(raw){

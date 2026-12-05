@@ -42,9 +42,20 @@ function wnGotoOptions(){
   return (wnGotoCache = out);
 }
 
+/* גם מסך שיושב תחת שורה אחרת בתפריט (also: accAlerts תחת "התאמות") */
 function wnGotoLabel(key){
-  const hit = wnGotoOptions().find(o => o.key === key);
-  return hit ? hit.label : '';
+  for (const g of NAV_GROUPS){
+    const it = g.items.find(i => i.acc === key || (i.also || []).includes(key));
+    if (it) return it.label;
+  }
+  return '';
+}
+
+/* כפתור רק ליעד שהסוכן/ת הזה/ו יכול/ה לפתוח: gotoSection על מסך שמוסתר
+   לתפקיד משאיר דשבורד ריק (אותה בדיקה כמו ב-revealGotoTarget) */
+function wnGotoUsable(key){
+  if (Object.prototype.hasOwnProperty.call(CRM_ACTIONS, key)) return true;
+  return WN_SCREEN_RE.test(key) && NAV_TAB_OF.get(key) !== 'admin' && navAccVisible(accAliasTarget(key));
 }
 
 function wnAudienceTag(u){
@@ -52,7 +63,7 @@ function wnAudienceTag(u){
 }
 
 function wnGotoButton(u){
-  if (!u.goto) return '';
+  if (!u.goto || !wnGotoUsable(u.goto)) return '';
   const label = wnGotoLabel(u.goto);
   return '<button type="button" class="ui-btn ui-btn--secondary ui-btn--sm" data-wn-goto="' + esc(u.goto) + '">'
     + esc(label ? 'למסך ' + label : 'לפתיחה') + '</button>';
@@ -77,7 +88,7 @@ function wnFormHtml(u){
     +   '<div><label class="set-field-label" for="wnFGoto">כפתור למסך (לא חובה)</label>'
     +   '<select id="wnFGoto" class="wn-input"><option value="">בלי כפתור</option>'
     +     opts.map(o => '<option value="' + esc(o.key) + '"' + (o.key === u.goto ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('')
-    +     (known ? '' : '<option value="' + esc(u.goto) + '" selected>' + esc(u.goto) + '</option>')
+    +     (known ? '' : '<option value="' + esc(u.goto) + '" selected>' + esc(wnGotoLabel(u.goto) || u.goto) + '</option>')
     +   '</select></div>'
     + '</div>'
     + '<p class="wn-err" id="wnFErr" role="alert"></p>'
@@ -113,7 +124,7 @@ function wnItemHtml(u, first, admin){
     +   WN_CHEV
     + '</summary>'
     + '<div class="wn-item-body"><p class="wn-text-body">' + esc(u.body) + '</p>'
-    +   ((u.goto || admin) ? '<div class="wn-acts">' + wnGotoButton(u)
+    +   ((wnGotoButton(u) || admin) ? '<div class="wn-acts">' + wnGotoButton(u)
           + (admin ? '<button type="button" class="ui-btn ui-btn--secondary ui-btn--sm" data-wn-act="edit">תיקון נוסח</button>'
                    + '<button type="button" class="ui-btn ui-btn--secondary ui-btn--sm" data-wn-act="reject">הורדה</button>' : '')
           + '</div>' : '')
@@ -190,12 +201,15 @@ async function wnOpen(){
   }
   /* בפתיחה האוטומטית בדיקת ה-idle הביאה את אותו מענה רגע קודם */
   if (!wnFeed || Date.now() - wnFetchedAt > 60000) await wnReload();
-  if (wnFeed && wnNewCount() > 0){
-    wnFeed.seen_at = new Date().toISOString();
-    renderSideNav();
-    const { error } = await sb.rpc('crm_updates_mark', { p_seen: true });
-    if (error) console.warn('סימון "מה חדש" כנקרא נכשל:', error);
-  }
+  await wnMarkSeen();
+}
+
+async function wnMarkSeen(){
+  if (!wnFeed || !wnNewCount()) return;
+  wnFeed.seen_at = new Date().toISOString();
+  renderSideNav();
+  const { error } = await sb.rpc('crm_updates_mark', { p_seen: true });
+  if (error) console.warn('סימון "מה חדש" כנקרא נכשל:', error);
 }
 
 function wnClose(){
@@ -230,6 +244,7 @@ async function wnSave(form, publish){
   wnEditing = null;
   wnSay(publish ? 'העדכון פורסם' : 'נשמר');
   await wnReload();
+  await wnMarkSeen();   // מי שפרסם/ה ראה/תה: בלי זה המונה שלו/ה עולה והחלון נפתח לו/ה בכניסה הבאה
 }
 
 async function wnApprove(u){
@@ -241,6 +256,7 @@ async function wnApprove(u){
   if (error){ wnSay('הפרסום נכשל: ' + heErr(error)); return; }
   wnSay('העדכון פורסם');
   await wnReload();
+  await wnMarkSeen();
 }
 
 async function wnReject(u){
@@ -255,7 +271,7 @@ async function wnReject(u){
 function wnGo(key){
   wnClose();
   if (Object.prototype.hasOwnProperty.call(CRM_ACTIONS, key)){ CRM_ACTIONS[key](); return; }
-  if (WN_SCREEN_RE.test(key)) gotoSection(key);
+  revealGotoTarget(key);
 }
 
 async function wnToggleShow(sw){
@@ -275,7 +291,10 @@ async function wnToggleShow(sw){
   if (!dlg) return;
   document.getElementById('wnClose').addEventListener('click', wnClose);
   // לחיצה על הרקע (ה-dialog עצמו, לא התוכן שבו) סוגרת
-  dlg.addEventListener('click', e => { if (e.target === dlg) wnClose(); });
+  // רק כשגם הלחיצה התחילה שם: גרירת סימון טקסט שמשתחררת על הרקע אינה סגירה
+  let downOnBackdrop = false;
+  dlg.addEventListener('mousedown', e => { downOnBackdrop = e.target === dlg; });
+  dlg.addEventListener('click', e => { if (e.target === dlg && downOnBackdrop) wnClose(); });
   document.getElementById('wnShowSwitch').addEventListener('click', e => wnToggleShow(e.currentTarget));
   const list = document.getElementById('wnList');
   list.addEventListener('click', e => {
