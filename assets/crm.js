@@ -13739,15 +13739,6 @@ function photoAiStamp(canvas){
   ctx.restore();
 }
 
-function blobToBase64(blob){
-  return new Promise((resolve, reject)=>{
-    const fr = new FileReader();
-    fr.onload = ()=> resolve(String(fr.result).split(',')[1] || '');
-    fr.onerror = ()=> reject(new Error('read failed'));
-    fr.readAsDataURL(blob);
-  });
-}
-
 function photoAiError(message){
   const err = new Error(message);
   err.userMessage = message;
@@ -13767,7 +13758,7 @@ function photoAiHook(slot){
     blocked: blocked(),
     afterAccept: blocked,
     run: async (blob)=>{
-      const image = await blobToBase64(blob);
+      const image = String(await readAsDataUrl(blob)).split(',')[1] || '';
       const { ok, data } = await edgeCall(`${SUPABASE_URL}/functions/v1/property-photo-ai`,
         { kind:'declutter', mime: blob.type || 'image/jpeg', image });
       if (!ok || !data.image) throw photoAiError(data.detail || heErr({ code:data.error, message:data.error }));
