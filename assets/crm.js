@@ -13718,28 +13718,24 @@ function purgeReplacedPhotos(keptUrls){
 /* ---------- ניקוי ריהוט ב-AI (property-photo-ai, docs/photo-editor.md) ----------
    Elite בלבד, עם תקרה יומית - שניהם נאכפים במסד (photo_ai_begin); כאן רק
    מציגים "Elite" על הכפתור. התוצאה היא תמונה נוספת ליד המקורית, אחרי שהסוכן/ת
-   ראה/תה אותה מול התמונה שלפני, והכיתוב נצרב בתמונה עצמה כדי שיישאר איתה
+   ראה/תה אותה מול התמונה שלפני, והכיתוב נצרב בתמונה עצמה (מוצנע, שמאל למטה) כדי שיישאר איתה
    בכל מקום שאליו היא מגיעה (דף הנכס, מיניסייט, שיתוף). */
 const PHOTO_AI_LABEL = 'הריהוט הוסר דיגיטלית';
 
 function photoAiStamp(canvas){
   const ctx = canvas.getContext('2d');
-  const size = Math.max(13, Math.round(canvas.width * 0.022));
-  const pad = Math.round(size * 0.6);
+  // מוצנע: כתב קטן בפינה השמאלית התחתונה, לבן חצי שקוף עם צל דק במקום רקע
+  const size = Math.max(11, Math.round(canvas.width * 0.016));
+  const gap = Math.round(size * 0.9);
   ctx.save();
-  ctx.font = `700 ${size}px Heebo, Arial, sans-serif`;
+  ctx.font = `500 ${size}px Heebo, Arial, sans-serif`;
   ctx.direction = 'rtl';
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  const w = Math.ceil(ctx.measureText(PHOTO_AI_LABEL).width) + pad * 2;
-  const h = size + pad;
-  // מרכז התחתית: המקום שנשאר גם כשכרטיס או גלריה חותכים את הצדדים
-  const x = Math.round((canvas.width - w) / 2);
-  const y = canvas.height - h - Math.round(canvas.height * 0.03);
-  ctx.fillStyle = 'rgba(15,23,42,.72)';
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = '#fff';
-  ctx.fillText(PHOTO_AI_LABEL, x + w - pad, y + h / 2);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'bottom';
+  ctx.shadowColor = 'rgba(0,0,0,.55)';
+  ctx.shadowBlur = Math.max(2, Math.round(size * 0.25));
+  ctx.fillStyle = 'rgba(255,255,255,.82)';
+  ctx.fillText(PHOTO_AI_LABEL, gap, canvas.height - gap);
   ctx.restore();
 }
 
