@@ -30,6 +30,7 @@ export type AiFeature =
   | "image_classify"
   | "image_visualize"
   | "image_declutter"
+  | "image_tidy"
   | "showcase_branding"
   | "lead_analyzer"
   | "news_analyzer"
