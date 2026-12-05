@@ -916,16 +916,15 @@ function leadCallBlock(call, work){
   if (!tabs.some(t => t[0] === leadCallTab)) leadCallTab = 'summary';
   const transcript = call.transcript
     ? '<div class="call-transcript">' + esc(call.transcript) + '</div>'
-    : '<p class="lp-call-empty">' + (call.status === 'answered' && !call.error ? 'התמלול עוד בעבודה.' : 'אין תמלול לשיחה הזו.') + '</p>';
+    : '<p class="lp-call-empty">' + (call.status === 'answered' && !call.summary && !call.error ? 'התמלול עוד בעבודה.' : 'אין תמלול לשיחה הזו.') + '</p>';
+  const body = { summary: callRowHtml(call, true, true), transcript, notes: '' };
   const sec = document.createElement('section');
   sec.className = 'lp-call';
   sec.innerHTML = '<h4 class="lp-call-h">השיחה</h4>'
     + '<div class="ui-tabs lp-call-tabs" role="tablist" aria-label="השיחה">'
     + tabs.map(([k, label]) => `<button type="button" class="ui-tab" role="tab" data-call-tab="${k}" aria-selected="${k === leadCallTab}">${label}</button>`).join('')
     + '</div>'
-    + `<div class="lp-call-panel" role="tabpanel" data-call-panel="summary">${callRowHtml(call, true, true)}</div>`
-    + `<div class="lp-call-panel" role="tabpanel" data-call-panel="transcript">${transcript}</div>`
-    + (work ? '<div class="lp-call-panel" role="tabpanel" data-call-panel="notes"></div>' : '');
+    + tabs.map(([k]) => `<div class="lp-call-panel" role="tabpanel" data-call-panel="${k}">${body[k]}</div>`).join('');
   if (work) sec.querySelector('[data-call-panel="notes"]').appendChild(work);
   const show = () => {
     sec.querySelectorAll('[data-call-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.callTab === leadCallTab)));
