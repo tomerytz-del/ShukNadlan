@@ -81,6 +81,8 @@ let leadsTab = 'new';
 let leadsSrc = 'all';
 let leadsShown = LEADS_STEP;
 let leadsOpenDetails = new Set();
+let leadsQuery = '';              // חיפוש לפי שם, טלפון או עיר (#leadsSearch)
+let leadsSelected = null;         // במחשב: הליד שבחלונית הפרטים (#leadsPane)
 let leadCallById = new Map();     // lead_id -> השיחה (לידי שיחה)
 
 function leadSrcKey(l){
@@ -278,6 +280,13 @@ function renderLeadsUnified(agentId){
   if (openDemandRows === null && !openDemandLoading) loadOpenDemand(true);
   alignScrollTabs(document.getElementById('leadsTabs'));
   document.getElementById('leadsSrc').hidden = leadsTab === 'demand';
+  document.getElementById('leadsSearch').hidden = leadsTab === 'demand';
+  const pane = document.getElementById('leadsPane');
+  const wide = leadsWideNow();
+  leadsWatchWidth(agentId);
+  // ביקוש פתוח ורשימה ריקה - בלי חלונית, והרשימה ברוחב מלא
+  pane.replaceChildren();
+  document.getElementById('leadsSplit').classList.remove('has-pane');
   if (leadsTab === 'demand'){ renderOpenDemand(listEl); return; }
 
   const pool = { archive: archived, work, sched, new: fresh }[leadsTab] || fresh;
@@ -292,7 +301,8 @@ function renderLeadsUnified(agentId){
     .filter(([k]) => k === 'all' || srcCount[k])
     .map(([k, label]) => uiChip(label, { value:k, on: leadsSrc === k, icon:false, count: srcCount[k] })).join('');
 
-  const filtered = pool.filter(l => inSrc(l, leadsSrc));
+  const q = leadsQueryParts(leadsQuery);
+  const filtered = pool.filter(l => inSrc(l, leadsSrc) && leadMatchesQuery(l, q));
   // באיחור קודם (המאוחר ביותר ראשון), ו"מתוזמנים" לפי המועד הקרוב
   const byNext = (a, b) => leadNextMs(a) - leadNextMs(b);
   const [late, onTime] = leadSplit(filtered, leadIsLate);
@@ -317,15 +327,18 @@ function renderLeadsUnified(agentId){
     banner.dataset.lead = waiting.id;
   }
 
-  const shown = Math.min(Math.max(leadsShown, LEADS_STEP), groups.length);
+  // במחשב כל הרשימה (שורות קצרות, החלונית דביקה), בלי "עוד"
+  const shown = wide ? groups.length : Math.min(Math.max(leadsShown, LEADS_STEP), groups.length);
   document.getElementById('leadsCountLine').textContent = groups.length
-    ? (leadsTab === 'archive' ? `מוצגים ${shown} מתוך ${groups.length}`
+    ? (q ? (groups.length === 1 ? 'ליד אחד שמתאים לחיפוש' : groups.length + ' לידים שמתאימים לחיפוש')
+      : wide ? plural(groups.length, 'ליד אחד', 'לידים')
+      : leadsTab === 'archive' ? `מוצגים ${shown} מתוך ${groups.length}`
       : leadsTab === 'sched' ? `לפי המועד: ${shown} מתוך ${groups.length}`
       : `לפי סדר עדיפות: ${shown} מתוך ${groups.length}`)
     : '';
 
   if (!groups.length){
-    listEl.innerHTML = leadsEmptyHtml();
+    listEl.innerHTML = q ? '<div class="empty-state"><p>לא נמצאו לידים שמתאימים לחיפוש בלשונית הזו.</p></div>' : leadsEmptyHtml();
     const add = listEl.querySelector('[data-leads-empty]');
     if (add) add.addEventListener('click', () => {
       if (typeof openInlineForm === 'function') openInlineForm('accProperties', 'addPropertyForm', 'toggleAddProperty');
@@ -335,12 +348,70 @@ function renderLeadsUnified(agentId){
   }
 
   listEl.innerHTML = '';
-  groups.slice(0, shown).forEach(g => listEl.appendChild(buildLeadPriorityCard(g, agentId)));
+  if (wide){
+    const sel = groups.find(g => g.some(l => l.id === leadsSelected)) || groups[0];
+    leadsSelected = sel[0].id;
+    leadsRowGroups = new Map(groups.map(g => [g[0].id, g]));
+    groups.forEach(g => listEl.appendChild(buildLeadRow(g, g === sel)));
+    pane.appendChild(buildLeadPriorityCard(sel, agentId, true));
+    document.getElementById('leadsSplit').classList.add('has-pane');
+  } else {
+    groups.slice(0, shown).forEach(g => listEl.appendChild(buildLeadPriorityCard(g, agentId)));
+  }
 
   const left = groups.length - shown;
   document.getElementById('leadsMore').innerHTML =
     (left > 0 ? `<button type="button" class="ui-more" data-leads-more>עוד ${Math.min(LEADS_STEP, left)} לידים (נשארו ${left})</button>` : '')
     + (shown > LEADS_STEP && left === 0 ? `<button type="button" class="ui-link" data-leads-less>הצגת ${LEADS_STEP} בלבד</button>` : '');
+}
+
+/* ---------- במחשב: רשימה ופרטים זה לצד זה ----------
+   מתי - לפי ה-CSS (‏@container על #leadsSplitWrap, ‏#leadsPane מוצגת רק ברוחב),
+   כדי שהסף יהיה במקום אחד. כשהרוחב חוצה את הסף - ציור מחדש. */
+function leadsWideNow(){
+  const pane = document.getElementById('leadsPane');
+  return !!pane && getComputedStyle(pane).display !== 'none';
+}
+let leadsWideObs = null, leadsWideWas = null;
+function leadsWatchWidth(agentId){
+  leadsWideWas = leadsWideNow();
+  if (leadsWideObs || typeof ResizeObserver !== 'function') return;
+  leadsWideObs = new ResizeObserver(() => {
+    if (leadsWideNow() !== leadsWideWas) renderLeads(agentId);
+  });
+  leadsWideObs.observe(document.getElementById('leadsSplitWrap'));
+}
+// בחירת שורה: רק השורה המסומנת והחלונית, בלי לצייר את הרשימה (הפוקוס נשאר בשורה)
+let leadsRowGroups = new Map();   // מזהה הליד שבשורה -> הקבוצה שלה, מהציור האחרון
+function leadsPick(id, agentId){
+  const group = leadsRowGroups.get(id);
+  if (!group) return;
+  leadsSelected = id;
+  document.querySelectorAll('#leadsList .lp-row').forEach(r => {
+    if (r.dataset.leadsPick === id) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current');
+  });
+  document.getElementById('leadsPane').replaceChildren(buildLeadPriorityCard(group, agentId, true));
+}
+
+/* החיפוש: מילים בשם או בעיר, ומספר (3 ספרות ומעלה) בטלפון. בליד נעול הטלפון ממוסך,
+   ולכן נמצא רק לפי מה שגלוי בו. */
+function leadsQueryParts(text){
+  const t = String(text || '').trim().toLowerCase();
+  if (!t) return null;
+  const digits = t.replace(/\D/g, '');
+  const q = { words: t.replace(/[\d\-+()]/g, ' ').split(/\s+/).filter(Boolean), digits: digits.length >= 3 ? digits : '' };
+  return q.words.length || q.digits ? q : null;
+}
+function leadMatchesQuery(l, q){
+  if (!q) return true;
+  const call = leadCallById.get(l.id);
+  const hay = [l.display_name, call && call.extracted && call.extracted.caller_name, l.city].filter(Boolean).join(' ').toLowerCase();
+  if (q.words.some(w => !hay.includes(w))) return false;
+  if (q.digits){
+    const ph = String(l.display_phone || '').replace(/\D/g, '');
+    if (!ph.includes(q.digits) && !ph.includes(q.digits.replace(/^0/, '972'))) return false;
+  }
+  return true;
 }
 
 function leadsEmptyHtml(){
@@ -371,7 +442,8 @@ function leadReferralLineHtml(lead){
    פעולות - חיוג, וואטסאפ ו"תוצאה". שאר הפעולות בתפריט "⋯" (leadSecondaryActions
    ב-crm.js, אותה רשימה של הכרטיס המלא), והצורך, השלב, ההערה והשיחה נפתחים ב"פרטים"
    בלי לחזור על השם והטלפון. הסדר הוא העדיפות, בלי מספר. */
-function buildLeadPriorityCard(group, agentId){
+/* מה שהכרטיס ושורת הרשימה (במחשב) מציגים על הליד - חישוב אחד לשניהם */
+function leadCardInfo(group){
   const lead = group[0];
   const src = leadSrcKey(lead);
   const meta = LEAD_SRC[src];
@@ -404,14 +476,19 @@ function buildLeadPriorityCard(group, agentId){
     const handler = typeof officeMemberName === 'function' ? officeMemberName(lead.agent_id) : '';
     why = 'הופנה לטיפול ' + (handler || 'סוכן/ת אחר/ת') + '. מעקב בלבד';
   }
-  const facts = src === 'call' ? leadCallFacts(call) : [];
   const wants = leadWants(lead, call);
-
   const when = leadWhen(lead.created_at);
   const unread = leadAwaitsReply(lead);
+  return { lead, src, call, stage, locked, archived, urgent, name, late, tag, nextLine, srcLine, why, wants, when, unread };
+}
+
+/* "פנים": בחלונית הפרטים במחשב - הפרטים פתוחים תמיד, בלי הכפתור שלהם */
+function buildLeadPriorityCard(group, agentId, inPane){
+  const { lead, src, call, locked, archived, urgent, name, late, tag, nextLine, srcLine, why, wants, when, unread } = leadCardInfo(group);
+  const facts = src === 'call' ? leadCallFacts(call) : [];
   const phone = locked ? '' : (lead.display_phone || '');
   const el = document.createElement('article');
-  el.className = 'ui-scope lp-card' + (urgent || late ? ' is-urgent' : '') + (unread ? ' is-unread' : '');
+  el.className = 'ui-scope lp-card' + (urgent || late ? ' is-urgent' : '') + (unread ? ' is-unread' : '') + (inPane ? ' is-pane' : '');
   el.dataset.leadId = lead.id;
   el.innerHTML =
     `<div class="lp-head">`
@@ -484,12 +561,36 @@ function buildLeadPriorityCard(group, agentId){
   }
   if (!quick.childElementCount) quick.hidden = true;
 
-  const det = addBtn(foot, 'פרטים', 'ui-link lp-details-btn', { 'aria-expanded':'false' }, () => toggleLeadDetails(el, group, agentId));
-  det.dataset.lpDetails = '1';
+  if (inPane){
+    const box = el.querySelector('.lp-details');
+    box.hidden = false;
+    fillLeadDetails(box, group, agentId);
+  } else {
+    const det = addBtn(foot, 'פרטים', 'ui-link lp-details-btn', { 'aria-expanded':'false' }, () => toggleLeadDetails(el, group, agentId));
+    det.dataset.lpDetails = '1';
+  }
   foot.appendChild(leadMoreMenu(lead, agentId, archived, call));
 
-  if (leadsOpenDetails.has(lead.id)) toggleLeadDetails(el, group, agentId, true);
+  if (!inPane && leadsOpenDetails.has(lead.id)) toggleLeadDetails(el, group, agentId, true);
   return el;
+}
+
+/* שורה ברשימה של המחשב: מי, תגית אחת, ומה רוצה (או המקור והזמן). הפעולות בחלונית */
+function buildLeadRow(group, selected){
+  const { lead, stage, urgent, late, name, tag, srcLine, wants, when, unread } = leadCardInfo(group);
+  // "חדש" על כל שורה בלשונית "חדשים" הוא רעש: בשורה רק דחוף, באיחור, או שלב שאינו "חדש"
+  const rowTag = urgent || late || stage !== 'new' ? tag : '';
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'lp-row' + (urgent || late ? ' is-urgent' : '') + (unread ? ' is-unread' : '');
+  b.dataset.leadId = lead.id;
+  b.dataset.leadsPick = lead.id;
+  if (selected) b.setAttribute('aria-current', 'true');
+  b.innerHTML = `<span class="lp-avatar" aria-hidden="true">${esc(String(name).trim().charAt(0) || '?')}</span>`
+    + `<span class="lp-row-main"><span class="lp-row-top"><span class="lp-name">${unread ? '<span class="lp-dot" aria-hidden="true"></span>' : ''}<bdi dir="auto">${esc(name)}</bdi></span>`
+    + `<span class="lp-row-time">${esc(when.text)}</span></span>`
+    + `<span class="lp-row-sub"><span class="lp-row-text">${esc(wants || srcLine)}</span>${rowTag}</span></span>`;
+  return b;
 }
 
 /* תפריט "⋯": הפעולות המשניות של הכרטיס המלא (leadSecondaryActions), ו"הוספה
@@ -731,7 +832,10 @@ function toggleLeadDetails(card, group, agentId, forceOpen){
   const id = group[0].id;
   if (!open){ leadsOpenDetails.delete(id); return; }
   leadsOpenDetails.add(id);
-  if (box.firstChild) return;
+  if (!box.firstChild) fillLeadDetails(box, group, agentId);
+}
+
+function fillLeadDetails(box, group, agentId){
   if (group.length > 1){
     const tab = buildLeadGroupTab(group, agentId);
     box.appendChild(tab);
@@ -779,6 +883,10 @@ function openLeadUnified(id){
   if (!lead) return;
   leadsTab = archivedLeadIds.has(id) ? 'archive' : leadScheduledLater(lead) ? 'sched' : leadStageOf(lead) === 'new' ? 'new' : 'work';
   leadsSrc = 'all';
+  leadsQuery = '';
+  const search = document.getElementById('leadsSearch');
+  if (search) search.value = '';
+  leadsSelected = id;
   leadsOpenDetails.add(id);
   const visitor = leadVisitorOf.get(id);
   if (visitor){
@@ -992,6 +1100,15 @@ function openLeadsDemand(opts){
   document.getElementById('leadsList').addEventListener('click', e => {
     const b = e.target.closest('[data-demand-claim]');
     if (b && !b.disabled) claimOpenDemand(b.dataset.demandClaim, b);
+    const row = e.target.closest('[data-leads-pick]');
+    if (row) leadsPick(row.dataset.leadsPick, currentAgent && currentAgent.id);
+  });
+  // חיפוש: ציור אחד לכל פריים, לא לכל הקשה
+  let searchRaf = 0;
+  document.getElementById('leadsSearch').addEventListener('input', e => {
+    leadsQuery = e.currentTarget.value;
+    cancelAnimationFrame(searchRaf);
+    searchRaf = requestAnimationFrame(rerender);
   });
   document.getElementById('leadsMore').addEventListener('click', e => {
     if (e.target.closest('[data-leads-more]')){ leadsShown += LEADS_STEP; rerender(); }
@@ -1001,9 +1118,9 @@ function openLeadsDemand(opts){
     const id = document.getElementById('leadsUrgent').dataset.lead;
     leadsTab = 'new'; leadsSrc = 'all';
     const i = allLeads.findIndex(l => l.id === id);
-    if (i >= 0) leadsOpenDetails.add(id);
+    if (i >= 0){ leadsOpenDetails.add(id); leadsSelected = id; leadsQuery = ''; document.getElementById('leadsSearch').value = ''; }
     rerender();
-    document.querySelector(`.lp-card[data-lead-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block:'center' });
+    document.querySelector(`#leadsList [data-lead-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block:'center' });
   });
   // "לחזור לליד חדש תוך שעה" - אותה משימה אוטומטית של היומן (lead_followup)
   document.getElementById('leadsFollowupSwitch').addEventListener('input', async e => {
