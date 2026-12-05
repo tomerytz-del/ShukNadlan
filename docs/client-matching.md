@@ -622,7 +622,7 @@ select date_trunc('week', updated_at) w, feedback, reason, count(*)
   תווית מוצג כ"פנייה" בלבד. סוג הפגישה ותשובת הלקוח/ה - מהמפות של היומן (`AGENDA_KIND_LABELS`,
   ‏`AGENDA_CLIENT_BADGES`, ‏`AGENDA_FEEDBACK_BADGES`).
 - האחיזות `.client-calls` ו-`.client-calls-btn` נשארו (הקישור משיחה בוואטסאפ פותח דרכן).
-- **מ-`20280116090000` הגוף ב-`_contact_timeline(agent, tail, client, lead)`**, ו-`client_timeline` ו-
+- **מ-`20280117090000` הגוף ב-`_contact_timeline(agent, tail, client, lead)`**, ו-`client_timeline` ו-
   `lead_timeline` (פרטי ליד, `docs/lead-card.md` שלב 5) הן עטיפות שבודקות הרשאה. ערוץ חדש נכנס שם, פעם
   אחת. נוסף גם יומן התוצאות של הלידים (`lead_outcomes`, "תוצאה" בכרטיס הליד).
 
