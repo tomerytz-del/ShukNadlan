@@ -37,6 +37,8 @@ export type AiFeature =
   | "csm_call"
   | "csm_review"
   | "csm_insights"
+  // המנטור עובר על שיחה של סוכן/ת: התנגדויות ועצות (twilio-voice, docs/call-tracking.md)
+  | "call_review"
   | "gabriela_csm"
   // טיוטות תיאור לדפי השכונות (docs/neighborhood-pages.md)
   | "neighborhood_describe"

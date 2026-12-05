@@ -193,6 +193,13 @@ python3 scripts/check_edge_types.py
   `is_active_agent` בלבד). אם אין לו/ה סיכום אישי, בדקו קודם שה-cron
   `agent-coach` רץ בכלל (`cron.job_run_details`) ושהסוד `AGENT_COACH_ENABLED=1`.
 
+## 8א. המנטור עובר על שיחות הסוכנים
+
+`callReviewSystem` (`_shared/call-review-format.ts`) נושא את `playbookFor(transcript)` - הליבה ופרקי
+התחום שעלו בשיחה - ואת `TOOLS`. ידע שנוסף ל-`PLAYBOOK` מגיע לשם מעצמו, ולכן כללי העריכה של סעיף 2
+חלים גם על הניתוח. זה **לא** `askCoach`: אין מכסה, וזה לא נכנס ל-`coach_questions`.
+`docs/call-tracking.md`, "המנטור עובר על השיחה".
+
 ## 9. מנטור ההטמעה - רביעי, ונפרד
 
 לצוות ההטמעה (`csm_staff`), לא לסוכנים: `_shared/coach/csm.ts` ו-`csm-prompt.ts`, הידע

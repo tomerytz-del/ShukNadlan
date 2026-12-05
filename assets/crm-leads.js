@@ -896,20 +896,63 @@ function fillLeadDetails(box, group, agentId){
   const lead = group[0];
   box.innerHTML = '<div class="lead-card lc lp-need">' + leadNeedHtml(lead, true) + '</div>';
   if (lead.status !== 'unlocked') return;
-  if (leadWorkReady) buildLeadWork(box.querySelector('.lc-work'), lead, archivedLeadIds.has(lead.id), () => renderLeads(agentId));
+  const work = box.querySelector('.lc-work');
+  if (leadWorkReady) buildLeadWork(work, lead, archivedLeadIds.has(lead.id), () => renderLeads(agentId));
   const call = leadCallById.get(lead.id);
-  if (call) box.appendChild(leadCallBlock(call));
+  if (call) box.appendChild(leadCallBlock(call, leadWorkReady ? work : null, lead.id));
 }
 
-/* השיחה בפרטים: אותה שורה של יומן השיחות (callRowHtml, ‏callById והמאזין
-   data-call-act ב-crm.js) - הסיכום, הצעד הבא, ההקלטה והתמלול - בלי ארכוב ומחיקה. */
-function leadCallBlock(call){
+/* השיחה בפרטים, בלשוניות כמו שיחה באזור ההטמעה: "סיכום" הוא אותה שורה של יומן
+   השיחות (callRowHtml, ‏callById והמאזין data-call-act ב-crm.js) - הסיכום, הצעד הבא
+   וההקלטה - בלי ארכוב ומחיקה; "המנטור" הוא ניתוח ההתנגדויות והעצות (callReviewLoad,
+   נטען כשנפתח); "תמלול" הוא הטקסט המלא; "הערות" הוא השלב וההערה של
+   הליד (lead_work), שעוברים לכאן מהכרטיס. הלשונית שנבחרה נשמרת בין לידים. */
+let leadCallTab = 'summary';
+function leadCallBlock(call, work, leadId){
   // אותו אובייקט של יומן השיחות אם הוא כבר נטען, כדי ש"חזרתי" יעדכן את שניהם
   if (callById.has(call.id)) call = callById.get(call.id);
   else callById.set(call.id, call);
+  const hasNote = !!(work && leadWork.get(leadId)?.note);
+  const tabs = [['summary', 'סיכום']];
+  if (callReviewable(call)) tabs.push(['mentor', 'המנטור']);
+  tabs.push(['transcript', 'תמלול']);
+  if (work) tabs.push(['notes', 'הערות']);
+  // ההעדפה נשמרת גם כשבבלוק הזה אין את הלשונית שלה (לפני ש-lead_work נטען)
+  let sel = tabs.some(t => t[0] === leadCallTab) ? leadCallTab : 'summary';
+  const transcript = call.transcript
+    ? '<div class="call-transcript">' + esc(call.transcript) + '</div>'
+    : '<p class="lp-call-empty">' + (call.status === 'ringing' ? 'השיחה עדיין פעילה.'
+      : call.status === 'answered' && call.recording_path && !call.summary && !call.error ? 'התמלול עוד בעבודה.'
+      : 'אין תמלול לשיחה הזו.') + '</p>';
+  const body = { summary: callRowHtml(call, true, true), mentor: '', transcript, notes: '' };
+  const uid = 'lpc-' + String(call.id).replace(/[^\w-]/g, '');
   const sec = document.createElement('section');
   sec.className = 'lp-call';
-  sec.innerHTML = '<h4 class="lp-call-h">השיחה</h4>' + callRowHtml(call, true, true);
+  sec.innerHTML = '<h4 class="lp-call-h">השיחה</h4>'
+    + '<div class="ui-tabs lp-call-tabs" role="tablist" aria-label="השיחה">'
+    + tabs.map(([k, label]) => `<button type="button" class="ui-tab" role="tab" id="${uid}-t-${k}" aria-controls="${uid}-p-${k}" data-call-tab="${k}"`
+      + (k === 'notes' && hasNote ? ` aria-label="הערות - יש הערה"><span class="lp-dot" aria-hidden="true"></span>${label}` : `>${label}`) + '</button>').join('')
+    + '</div>'
+    + tabs.map(([k]) => `<div class="lp-call-panel" role="tabpanel" id="${uid}-p-${k}" aria-labelledby="${uid}-t-${k}" data-call-panel="${k}">${body[k]}</div>`).join('');
+  if (work) sec.querySelector('[data-call-panel="notes"]').appendChild(work);
+  const show = () => {
+    sec.querySelectorAll('[data-call-tab]').forEach(b => {
+      const on = b.dataset.callTab === sel;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+    sec.querySelectorAll('[data-call-panel]').forEach(p => { p.hidden = p.dataset.callPanel !== sel; });
+    // ניתוח המנטור נטען בפעם הראשונה שהלשונית נפתחת (callReviewLoad ב-crm.js)
+    const mentor = sel === 'mentor' && sec.querySelector('[data-call-panel="mentor"]');
+    if (mentor && !mentor.dataset.loaded){ mentor.dataset.loaded = '1'; mentor.classList.add('call-review'); callReviewLoad(mentor, call); }
+  };
+  sec.querySelector('.lp-call-tabs').addEventListener('click', e => {
+    const b = e.target.closest('[data-call-tab]');
+    if (!b) return;
+    sel = leadCallTab = b.dataset.callTab;
+    show();
+  });
+  show();
   return sec;
 }
 
