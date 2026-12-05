@@ -1,4 +1,4 @@
-import { type InjectionFinding, scanInjection, stripInvisible } from "../_shared/injection-scan.ts";
+import { neutralizeBrackets, scanInjection, stripInvisible } from "../_shared/injection-scan.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import { askCoach } from "../_shared/coach/ask.ts";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
@@ -2292,7 +2292,7 @@ interface ToolContext {
   supabase: SupabaseClient;
   /** תוצאת כלי בתור הזה נשאה טקסט חיצוני שבדיקת ההזרקה סימנה (‏externalText):
    *  מכאן ועד סוף התור כלי שכותב אינו רץ. */
-  flaggedExternal?: InjectionFinding[];
+  flaggedExternal?: number;
   agent: AgentRow;
   conv: ConversationState;
   /** הודעות כפתורים שיוצאות אחרי התשובה (‏index.ts). חסר בתור שאינו מוואטסאפ. */
@@ -9768,9 +9768,9 @@ function externalText<T extends string | null | undefined>(ctx: ToolContext, val
   const findings = scanInjection(value);
   if (findings.length) {
     console.warn("agent tool external text flagged", ctx.agent.id, JSON.stringify(findings));
-    ctx.flaggedExternal = [...(ctx.flaggedExternal || []), ...findings];
+    ctx.flaggedExternal = (ctx.flaggedExternal || 0) + 1;
   }
-  return stripInvisible(value).replace(/\[/g, "(").replace(/\]/g, ")");
+  return neutralizeBrackets(stripInvisible(value));
 }
 
 const EXTERNAL_FLAG_NOTE =
@@ -9834,7 +9834,7 @@ async function toolListLeads(ctx: ToolContext, input: Record<string, unknown>) {
       // ליד שהסוכן/ת הקליד/ה בעצמו/ה אינו טקסט חיצוני
       const own = l.source === "agent_entered";
       const ext = (v: string | null) => own ? v : externalText(ctx, v);
-      const flaggedBefore = ctx.flaggedExternal?.length || 0;
+      const flaggedBefore = ctx.flaggedExternal || 0;
       const row = {
         lead_id: l.id,
         lead_type: l.lead_type,
@@ -9846,7 +9846,7 @@ async function toolListLeads(ctx: ToolContext, input: Record<string, unknown>) {
         property_type: l.property_type,
         // שורת פרטי הנכס כמו שהיא: update_lead עם details מחליף אותה כולה, ולכן המודל חייב לראות אותה
         details: ext(l.property_details),
-        ...((ctx.flaggedExternal?.length || 0) > flaggedBefore ? { security_note: EXTERNAL_FLAG_NOTE } : {}),
+        ...((ctx.flaggedExternal || 0) > flaggedBefore ? { security_note: EXTERNAL_FLAG_NOTE } : {}),
         // רק source = agent_entered נערך (update_lead)
         source: l.source,
         created_at: l.created_at,
@@ -10529,7 +10529,7 @@ async function toolAgendaAdd(ctx: ToolContext, input: Record<string, unknown>) {
   const linkedName = row.client_id
     ? (await ctx.supabase.from("agent_clients").select("full_name")
       .eq("id", row.client_id).eq("agent_id", ctx.agent.id).maybeSingle()).data?.full_name
-    : row.lead_id ? leadRef?.row?.raw_name : null;
+    : row.lead_id ? externalText(ctx, leadRef?.row?.raw_name) : null;
   // רק פגישה, סיור וחתימה עם מועד: אלה היחידות שיוצא מהן אישור ללקוח/ה (clientFollowupPlan). משימה ותזכורת
   // שמקושרות לכרטיס לא שולחות כלום, ולכן אין סיבה לשאול.
   if ((row.client_id || row.lead_id) && due && ["meeting", "showing", "signing"].includes(kind)) {
@@ -10665,7 +10665,7 @@ async function clientFollowupPlan(
     }
     return {
       notify: true,
-      note: followupSentNote(String(leadRef.row?.raw_name || "").trim() || "הליד", kind, due),
+      note: followupSentNote(String(externalText(ctx, leadRef.row?.raw_name) || "").trim() || "הליד", kind, due),
       phoneToSave: plan.phoneToSave,
     };
   }
@@ -12171,7 +12171,7 @@ export async function runAgentTurn(opts: {
       // נאכף כאן ולא רק ברשימה שנשלחה אליו.
       const toolStart = Date.now();
       // טקסט חיצוני שסומן בתוצאת כלי קודמת בתור הזה: כלי שכותב אינו רץ (‏externalText)
-      const flagBlocked = !!ctx.flaggedExternal?.length &&
+      const flagBlocked = !!ctx.flaggedExternal &&
         (agentToolMutates(use.name) || EXTERNAL_FLAG_ALSO_BLOCKED.has(use.name));
       const blocked = (!!allowedTools && !allowedTools.has(use.name)) || flagBlocked;
       if (!blocked && agentToolMutates(use.name)) mutated = true;
@@ -12260,5 +12260,5 @@ export async function runAgentTurn(opts: {
   }
 
   // האזהרה מודבקת בקוד, ולכן אינה תלויה במה שהמודל כתב
-  return ctx.flaggedExternal?.length ? `${EXTERNAL_FLAG_NOTICE}\n\n${finalText}` : finalText;
+  return ctx.flaggedExternal ? `${EXTERNAL_FLAG_NOTICE}\n\n${finalText}` : finalText;
 }

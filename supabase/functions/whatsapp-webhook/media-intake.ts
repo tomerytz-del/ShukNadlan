@@ -18,7 +18,7 @@
  *
  * ‏docs/whatsapp-setup.md, "הקלטת שיחה ומסמכים".
  */
-import { injectionGuard, scanInjection } from "../_shared/injection-scan.ts";
+import { injectionGuard, neutralizeBrackets, scanInjection } from "../_shared/injection-scan.ts";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import * as XLSX from "npm:xlsx@0.18.5";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
@@ -345,9 +345,7 @@ function guardLines(content: string, what: string): string[] {
 }
 
 /** גם הקבצים המצורפים למייל (‏email-intake.ts) נעטפים כך. */
-export function safe(s: string): string {
-  return s.replace(/\[/g, "(").replace(/\]/g, ")");
-}
+export const safe = neutralizeBrackets;
 
 function zipEntry(bytes: Uint8Array, name: string): string {
   const files = unzipSync(bytes, { filter: (f) => f.name === name });

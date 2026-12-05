@@ -161,7 +161,7 @@ export async function askCoach(
           role: "user",
           content: [
             { type: "text", text: JSON.stringify({ latest_summary: summaryForAsk(ctx.summary), data: ctx.data }) },
-            { type: "text", text: "השאלה: " + question + (check.guard ? "\n\n" + check.guard : "") },
+            { type: "text", text: "השאלה: " + question + check.guard },
           ],
         },
       ],

@@ -15,14 +15,7 @@
 // ============================================================================
 import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
-import {
-  AGENT_TYPED_KINDS,
-  forwardedGuard,
-  hasForwardedGuard,
-  scanInjection,
-  stripInvisible,
-  typedGuard,
-} from "../_shared/injection-scan.ts";
+import { forwardedNotice, hasForwardedGuard, inboundText } from "../_shared/injection-scan.ts";
 import { type BusyCheck, type CsmExtras, type SendToAgent, CSM_TOOLS, csmCapabilities, CSM_GREETING, isCapabilitiesQuestion, runCsmTool } from "./csm-tools.ts";
 import { accessTokenForStaff, freeBusy, GCAL_FREEBUSY_SCOPE } from "../_shared/google-calendar.ts";
 import { flattenTemplateParam } from "../_shared/wa-send.ts";
@@ -98,25 +91,15 @@ async function saveHistory(supabase: SupabaseClient, staffId: string, history: M
   if (error) console.error("csm history save failed", error.message);
 }
 
-const CSM_FORWARD_NOTICE =
-  "⚠️ שימי לב: בהודעה המועברת נמצא טקסט שנראה כמו ניסיון לתת הוראות למערכת AI. לא פעלתי לפיו ולא שיניתי דבר.";
-
-/** ‏Meta מסמנת הודעה מועברת - היא נכתבה בידי מישהו אחר, ואינה הוראה של מנהלת ההטמעה. */
-function csmForwarded(msg: Record<string, any>): boolean {
-  return !!(msg.context?.forwarded || msg.context?.frequently_forwarded);
-}
-
-/** הטקסט כפי שהוא נכנס לתור: סימון להודעה מועברת, ושורת בדיקת ההזרקה אם נמצא משהו. */
+/** ‏Meta מסמנת הודעה מועברת - היא נכתבה בידי מישהו אחר, ואינה הוראה של מנהלת ההטמעה.
+ *  הטקסט כפי שהוא נכנס לתור: סימון להודעה מועברת, ושורת בדיקת ההזרקה אם נמצא משהו. */
 function csmInbound(body: string, msg: Record<string, any>, staffId: string): string {
-  const text = stripInvisible(body);
-  if (!text.trim()) return text;
-  const forwarded = csmForwarded(msg);
-  const findings = forwarded ? scanInjection(body) : scanInjection(body, AGENT_TYPED_KINDS);
+  const forwarded = !!(msg.context?.forwarded || msg.context?.frequently_forwarded);
+  const { text, findings } = inboundText(body, forwarded);
   if (findings.length) {
     console.warn("csm inbound injection flagged", staffId, forwarded ? "forwarded" : "typed", JSON.stringify(findings));
   }
-  return (forwarded ? "[הודעה מועברת - נכתבה במקור על ידי מישהו אחר]\n" : "") + text +
-    (findings.length ? "\n" + (forwarded ? forwardedGuard(findings) : typedGuard(findings)) : "");
+  return text;
 }
 
 export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, userText: string): Promise<string> {
@@ -252,7 +235,7 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
   }
   if (!finalText) finalText = "לא הצלחתי להשלים את הבקשה. אפשר לנסח אותה שוב?";
   // האזהרה מודבקת בקוד, ולכן אינה תלויה במה שהמודל כתב
-  if (flaggedForward) finalText = `${CSM_FORWARD_NOTICE}\n\n${finalText}`;
+  if (flaggedForward) finalText = `${forwardedNotice(true)}\n\n${finalText}`;
   await saveHistory(supabase, staff.id, [...history, { role: "user", content: userText }, { role: "assistant", content: finalText }]);
   return finalText;
 }

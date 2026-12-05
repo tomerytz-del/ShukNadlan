@@ -97,7 +97,7 @@ export async function askCsmMentor(
           content: [
             { type: "text", text: JSON.stringify(data) },
             ...(learned ? [{ type: "text" as const, text: "מה למדנו משיחות ההטמעה (הניתוח הכולל האחרון): " + JSON.stringify(learned) }] : []),
-            { type: "text", text: "השאלה: " + question + (check.guard ? "\n\n" + check.guard : "") },
+            { type: "text", text: "השאלה: " + question + check.guard },
           ],
         },
       ],

@@ -5,9 +5,8 @@
 // (scripts/office_coach_test.ts): מה יוצא למודל, ושטלפון ומייל לא ביניהם.
 // docs/csm-adoption.md.
 // ============================================================================
-import { MENTOR_RULE } from "../injection-scan.ts";
 import type { Row } from "./payload.ts";
-import { GAP_MARK } from "./prompts.ts";
+import { GAP_MARK, MENTOR_RULE } from "./prompts.ts";
 import { CSM_PLAYBOOK } from "./playbook.ts";
 
 export const num = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);

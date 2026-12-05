@@ -2341,15 +2341,18 @@ async function mortgageLead(
   };
 }
 
-/** מה שכותב למסד או פונה לאדם. חיפוש, פרטי נכס וכרטיסים נשארים פתוחים. */
-const FLAGGED_BLOCKED_TOOLS: ReadonlySet<string> = new Set([
-  "contact_agent",
-  "save_search_alert",
-  "owner_lead",
-  "project_lead",
-  "mortgage_lead",
-  "open_house_signup",
-  "request_agent_help",
+/** מה שנשאר פתוח בתור שסומן: חיפוש, פרטי נכס, כרטיסים והצעות. רשימת **מותרים**,
+ *  כדי שכלי חדש שכותב למסד או פונה לאדם יהיה חסום בתור כזה גם בלי שיזכרו להוסיף אותו. */
+const FLAGGED_ALLOWED_TOOLS: ReadonlySet<string> = new Set([
+  "search_properties",
+  "get_property",
+  "find_agencies",
+  "find_professionals",
+  "search_projects",
+  "mortgage_estimate",
+  "send_property_card",
+  "offer_save_search",
+  "offer_agent_help",
 ]);
 
 async function runTool(
@@ -2357,7 +2360,7 @@ async function runTool(
   name: string,
   args: Record<string, unknown>,
 ): Promise<unknown> {
-  if (ctx.flagged && FLAGGED_BLOCKED_TOOLS.has(name)) {
+  if (ctx.flagged && !FLAGGED_ALLOWED_TOOLS.has(name)) {
     return {
       error: "blocked_this_turn",
       note: "ההודעה סומנה בבדיקת האבטחה, ולכן אין פתיחת פנייה, הרשמה או שמירה בתור הזה. " +

@@ -48,14 +48,7 @@ import {
   warmPromptCache,
 } from "./agent.ts";
 import { type PublicConversationState, runPublicTurn, warmPublicPromptCache } from "./public-agent.ts";
-import {
-  AGENT_TYPED_KINDS,
-  forwardedGuard,
-  hasForwardedGuard,
-  scanInjection,
-  stripInvisible,
-  typedGuard,
-} from "../_shared/injection-scan.ts";
+import { FORWARDED_MARK, forwardedNotice, hasForwardedGuard, inboundText } from "../_shared/injection-scan.ts";
 import { serviceMarketLabels as marketLabelsOf } from "../_shared/service-markets.ts";
 import { loadAgency } from "../_shared/agency-lookup.ts";
 import { collapseCreatedPropertyEdits } from "./listing-defaults.ts";
@@ -1074,27 +1067,22 @@ async function contactsToText(raw: unknown, agentId: string): Promise<string> {
 /**
  * בדיקת ההזרקה על טקסט שנכנס לעוזרת של הסוכנים (‏injection-scan.ts). נסרק
  * **הטקסט הגולמי** של ההודעה, לפני שהקוד מוסיף לו בלוקים משלו. מחזיר שורה
- * שנצמדת להודעה, או "".
+ * שנצמדת להודעה. מחזיר את ההודעה כפי שהיא נכנסת לתור: סימון מועברת, הטקסט, והשורה.
  *
  * מועברת: כל הסוגים, והתור רץ בקריאה בלבד (‏hasForwardedGuard ב-playTextTurn).
  * מוקלדת: הסוכן/ת נותן/ת את ההוראות, ולכן רק זהירות - בלי צמצום כלים.
  */
-function inboundGuard(body: string, msg: Record<string, any>, agentId: string): string {
-  if (!body) return "";
+function inbound(body: string, msg: Record<string, any>, agentId: string): string {
   const forwarded = !!forwardedPrefix(msg);
-  const findings = forwarded ? scanInjection(body) : scanInjection(body, AGENT_TYPED_KINDS);
-  if (!findings.length) return "";
-  console.warn("agent inbound injection flagged", agentId, forwarded ? "forwarded" : "typed", JSON.stringify(findings));
-  return "\n" + (forwarded ? forwardedGuard(findings) : typedGuard(findings));
+  const { text, findings } = inboundText(body, forwarded);
+  if (findings.length) {
+    console.warn("agent inbound injection flagged", agentId, forwarded ? "forwarded" : "typed", JSON.stringify(findings));
+  }
+  return text;
 }
 
-const FORWARDED_FLAG_NOTICE =
-  "⚠️ שימו לב: בהודעה המועברת נמצא טקסט שנראה כמו ניסיון לתת הוראות למערכת AI. לא פעלתי לפיו ולא שיניתי דבר.";
-
 function forwardedPrefix(msg: Record<string, any>): string {
-  return msg.context?.forwarded || msg.context?.frequently_forwarded
-    ? "[הודעה מועברת - נכתבה במקור על ידי מישהו אחר]\n"
-    : "";
+  return msg.context?.forwarded || msg.context?.frequently_forwarded ? FORWARDED_MARK + "\n" : "";
 }
 
 // ---------------------------------------------------------------------------
@@ -2760,9 +2748,8 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
           return;
         }
       }
-      userText = forwardedPrefix(msg) + stripInvisible(String(msg.text?.body || "")) +
-        inboundGuard(String(msg.text?.body || ""), msg, agent.id) +
-        (await catalogLinksToText(String(msg.text?.body || ""), agent.id, from));
+      const body = String(msg.text?.body || "");
+      userText = inbound(body, msg, agent.id) + (await catalogLinksToText(body, agent.id, from));
       break;
     }
 
@@ -2784,9 +2771,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
         await reply(from, "לא הצלחתי לשמור את התמונה. אפשר לנסות לשלוח אותה שוב?", agent.id);
         return;
       }
-      userText = msg.image?.caption
-        ? forwardedPrefix(msg) + msg.image.caption + inboundGuard(String(msg.image.caption), msg, agent.id)
-        : "";
+      userText = msg.image?.caption ? inbound(String(msg.image.caption), msg, agent.id) : "";
       break;
     }
 
@@ -2803,7 +2788,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
         return;
       }
       const caption = String(msg.video?.caption || "").trim();
-      userText = videoReceivedLine(stored.seconds) + (caption ? "\n" + forwardedPrefix(msg) + caption + inboundGuard(caption, msg, agent.id) : "");
+      userText = videoReceivedLine(stored.seconds) + (caption ? "\n" + inbound(caption, msg, agent.id) : "");
       break;
     }
 
@@ -2846,7 +2831,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
           await reply(from, "לא הצלחתי לשמור את התמונה. אפשר לנסות לשלוח אותה שוב?", agent.id);
           return;
         }
-        userText = caption ? forwardedPrefix(msg) + caption + inboundGuard(caption, msg, agent.id) : "";
+        userText = caption ? inbound(caption, msg, agent.id) : "";
         break;
       }
 
@@ -2871,7 +2856,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       if (kind === "audio" && voiceNote) {
         // הקלטה מועברת היא לרוב לקוח/ה שמתאר/ת מה מחפש/ת — הסימון הוא מה
         // שמבדיל אותה מהוראה קולית של הסוכן/ת עצמו/ה.
-        userText = forwardedPrefix(msg) + result.text + inboundGuard(result.text, msg, agent.id);
+        userText = inbound(result.text, msg, agent.id);
       } else if (kind === "audio") {
         userText = wrapRecording(result.text, fileName, forwarded) +
           (caption ? `\nהסוכן/ת כתב/ה עם הקובץ: ${caption}` : "");
@@ -3234,7 +3219,7 @@ async function playTextTurn(opts: {
   }
   await saveConversation(agent.id, from, conv);
   // האזהרה מודבקת בקוד, ולכן אינה תלויה במה שהמודל כתב
-  if (flaggedForward) answer = `${FORWARDED_FLAG_NOTICE}\n\n${answer}`;
+  if (flaggedForward) answer = `${forwardedNotice()}\n\n${answer}`;
   const sendStartedAt = Date.now();
   await reply(from, answer + (await profileNudge(agent.id, conv)), agent.id);
   const sendMs = Date.now() - sendStartedAt;
