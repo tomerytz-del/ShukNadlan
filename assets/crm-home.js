@@ -255,6 +255,7 @@ async function agendaMoveLateToTomorrow(btn){
     next.setFullYear(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate());
     return sb.from('agent_agenda_items').update({ due_at: next.toISOString() }).eq('id', it.id);
   }));
+  if (typeof refreshLeadsForAgenda === 'function') refreshLeadsForAgenda(late);
   const failed = results.filter(r => r.error).length;
   showToast(failed ? `${late.length - failed} הועברו למחר, ${failed} לא הועברו - כדאי לנסות שוב`
     : plural(late.length, 'פריט אחד הועבר', 'פריטים הועברו') + ' למחר');

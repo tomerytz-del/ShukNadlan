@@ -15,16 +15,34 @@ name: רילס - הגיבוי של האתר (תבנית D)
 # ריצה שמתה בלי לדווח נתפסת ב-reconcile אחרי 20 דקות בלי דופק.
 # ‏docs/property-marketing-video.md, "תבנית D".
 
+#
+# שני מקרים יוצאים בתבנית HyperFrames (‏marketing/reel_hf) ולא בתבנית D:
+# בקשה לנכס עם תמונה ראשית לרוחב (‏run_job.py מזהה לפי aspect_ratio של הבקשה),
+# ורילס ש-Grok ביקש לשיווק - ‏reel-producer?action=request_render שולח
+# property_id + request_id במקום job_id. שם אין בקשה במסד ואין חיוב.
+
 on:
   workflow_dispatch:
     inputs:
       job_id:
-        description: "property_video_jobs.id"
-        required: true
+        description: "property_video_jobs.id (בקשה של סוכן/ת)"
+        required: false
+        type: string
+      property_id:
+        description: "properties.id (רילס לפי בקשה, יחד עם request_id)"
+        required: false
+        type: string
+      request_id:
+        description: "UUID של הבקשה (קובע את שם הקובץ)"
+        required: false
+        type: string
+      variant:
+        description: "band / full / gallery; ריק = לפי מספר המודעה"
+        required: false
         type: string
 
 concurrency:
-  group: reel-${{ inputs.job_id }}
+  group: reel-${{ inputs.job_id || inputs.request_id }}
   cancel-in-progress: false
 
 permissions:
@@ -37,7 +55,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: marketing/reel_worker
+          sparse-checkout: |
+            marketing/reel_worker
+            marketing/reel_hf
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -63,10 +83,30 @@ jobs:
 
       - run: pip install -q -r marketing/reel_worker/requirements.txt
 
+      # ‏HyperFrames (תבנית marketing/reel_hf) דורש Node 22.19 ומעלה. ה-CLI יורד ב-npx
+      # בגרסה שנעולה ב-build.py, ומרנדר ב-Chrome שכבר על ה-runner.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
       - name: רינדור והעלאה
         env:
           JOB_ID: ${{ inputs.job_id }}
           REEL_SITE_SECRET: ${{ secrets.REEL_SITE_SECRET }}
           AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
           AZURE_SPEECH_REGION: ${{ secrets.AZURE_SPEECH_REGION }}
-        run: python marketing/reel_worker/run_job.py --job "$JOB_ID"
+          # גיוון קולות (marketing/reel_worker/voices.py). בלי המפתח - הקול הקודם.
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICES: ${{ vars.ELEVENLABS_VOICES }}
+          ELEVENLABS_MODEL: ${{ vars.ELEVENLABS_MODEL }}
+          ELEVENLABS_STYLE_TAG: ${{ vars.ELEVENLABS_STYLE_TAG }}
+          PROPERTY_ID: ${{ inputs.property_id }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          VARIANT: ${{ inputs.variant }}
+        run: |
+          export PUPPETEER_EXECUTABLE_PATH="$(which google-chrome || which chromium)"
+          if [ -n "$JOB_ID" ]; then
+            python marketing/reel_worker/run_job.py --job "$JOB_ID"
+          else
+            python marketing/reel_worker/run_job.py --property "$PROPERTY_ID" --request "$REQUEST_ID" --variant "$VARIANT"
+          fi
