@@ -8,6 +8,7 @@ import { ctaPayload, logWaUrlGuard, planWaText, WA_NO_BUTTON } from "../_shared/
 import { mfaGate } from "../_shared/mfa-gate.ts";
 import { agentPlaces, transcribe, WHISPER_DOMAIN } from "../_shared/whisper.ts";
 import { processAndReviewCsmCall } from "../_shared/csm-review.ts";
+import { reviewAgentCall } from "../_shared/call-review.ts";
 
 // ============================================================================
 // ‏twilio-voice — יומן שיחות: ניתוב, הקלטה, תמלול, סיכום (פיילוט)
@@ -26,6 +27,7 @@ import { processAndReviewCsmCall } from "../_shared/csm-review.ts";
 //                       של ההקלטה, בכותרת "הודעה קולית".
 //   ?event=voicemail-done — ה-action של <Record>: תודה וניתוק.
 //   ?task=cleanup     — cron יומי: מחיקת הקלטות בנות 90 יום.
+//   ?task=review      — CRM (JWT): ניתוח המנטור לשיחה שאין לה ניתוח או שנכשל (call-review.ts).
 //   ?event=csm-*      — מספר של אשת צוות ההטמעה (csm_phone_lines): ניתוב לנייד
 //                       שלה, הקלטה, ו-processCsmCall במקום הסיכום של הסוכנים.
 //                       ‏?task=csm-line-order / csm-line-release - מנהל/ת הפלטפורמה.
@@ -733,6 +735,8 @@ async function processRecording(
 
     // מחיקה מ-Twilio: העותק היחיד נשאר אצלנו, עם תאריך תפוגה אחד.
     deleteTwilioRecording(r.recordingSid);
+    // המנטור עובר על השיחה - אחרי שהסוכן/ת כבר קיבל/ה את הסיכום. הודעה קולית היא חד-צדדית.
+    if (!r.voicemail) await reviewAgentCall(supabase, call.id);
   } catch (err) {
     console.error("recording processing failed", err);
     await supabase.from("agent_calls").update({ error: String((err as Error)?.message || err).slice(0, 500) })
@@ -1178,6 +1182,33 @@ function corsJson(body: unknown, status = 200): Response {
  * ‏not_manager - הכפתור מוסתר בדפדפן, וזו הבדיקה שבאמת חוסמת. סוכן/ת שהשיחה
  * שלו/ה נמחקה בידי מנהל/ת אחר/ת מקבל/ת התראה (call_deleted_by_manager).
  */
+/** "ניתוח חוזר" / "ניתוח המנטור" מה-CRM: הסוכן/ת של השיחה או מנהל/ת המשרד שלו/ה. רק לשיחה שאין לה
+ *  ניתוח, או שהניתוח שלה נכשל - כדי שלחיצה חוזרת לא תשלם שוב על אותה שיחה. */
+async function reviewCallTask(req: Request): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const id = String(body?.call_id || "");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return corsJson({ error: "no_id" }, 400);
+  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  const { data: userData } = token ? await supabase.auth.getUser(token) : { data: null };
+  const uid = userData?.user?.id;
+  if (!uid) return corsJson({ error: "unauthorized" }, 401);
+  const { data: me } = await supabase.from("agency_members")
+    .select("id, role, agency_id").eq("user_id", uid).eq("active", true).maybeSingle();
+  if (!me) return corsJson({ error: "forbidden" }, 403);
+  const { data: call } = await supabase.from("agent_calls")
+    .select("id, agent_id, transcript, reviewed_at, review_error").eq("id", id).maybeSingle();
+  if (!call) return corsJson({ error: "not_found" }, 404);
+  if (call.agent_id !== me.id) {
+    const { data: owner } = me.role === "manager" && me.agency_id
+      ? await supabase.from("agency_members").select("id").eq("id", call.agent_id).eq("agency_id", me.agency_id).maybeSingle()
+      : { data: null };
+    if (!owner) return corsJson({ error: "forbidden" }, 403);
+  }
+  if (call.reviewed_at && !call.review_error) return corsJson({ error: "already_reviewed" }, 409);
+  const res = await reviewAgentCall(supabase, id);
+  return res.ok ? corsJson({ ok: true, review: res.review }) : corsJson({ error: "review_failed", message: res.error }, 502);
+}
+
 async function deleteCalls(req: Request): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const ids = (Array.isArray(body?.call_ids) ? body.call_ids : [])
@@ -1531,7 +1562,7 @@ async function simulate(req: Request): Promise<Response> {
   if (error || !call) return corsJson({ error: "db_error", detail: error?.message }, 500);
 
   const bytes = new Uint8Array(await file.arrayBuffer());
-  EdgeRuntime.waitUntil(analyzeCall(call, bytes, mime, null, null).catch(async (err) => {
+  EdgeRuntime.waitUntil(analyzeCall(call, bytes, mime, null, null).then(() => reviewAgentCall(supabase, call.id)).catch(async (err) => {
     console.error("simulation failed", err);
     await supabase.from("agent_calls").update({ error: String((err as Error)?.message || err).slice(0, 500) })
       .eq("id", call.id);
@@ -2113,6 +2144,12 @@ Deno.serve(async (req: Request) => {
     const auth = authorizeInternalCaller(req);
     if (!auth.ok) return json({ error: auth.error, detail: auth.detail }, auth.status);
     return await renewLines();
+  }
+
+  if (url.searchParams.get("task") === "review") {
+    if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+    if (req.method !== "POST") return corsJson({ error: "method_not_allowed" }, 405);
+    return await reviewCallTask(req);
   }
 
   if (url.searchParams.get("task") === "delete") {

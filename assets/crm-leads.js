@@ -904,7 +904,8 @@ function fillLeadDetails(box, group, agentId){
 
 /* השיחה בפרטים, בלשוניות כמו שיחה באזור ההטמעה: "סיכום" הוא אותה שורה של יומן
    השיחות (callRowHtml, ‏callById והמאזין data-call-act ב-crm.js) - הסיכום, הצעד הבא
-   וההקלטה - בלי ארכוב ומחיקה; "תמלול" הוא הטקסט המלא; "הערות" הוא השלב וההערה של
+   וההקלטה - בלי ארכוב ומחיקה; "המנטור" הוא ניתוח ההתנגדויות והעצות (callReviewLoad,
+   נטען כשנפתח); "תמלול" הוא הטקסט המלא; "הערות" הוא השלב וההערה של
    הליד (lead_work), שעוברים לכאן מהכרטיס. הלשונית שנבחרה נשמרת בין לידים. */
 let leadCallTab = 'summary';
 function leadCallBlock(call, work, leadId){
@@ -912,7 +913,9 @@ function leadCallBlock(call, work, leadId){
   if (callById.has(call.id)) call = callById.get(call.id);
   else callById.set(call.id, call);
   const hasNote = !!(work && leadWork.get(leadId)?.note);
-  const tabs = [['summary', 'סיכום'], ['transcript', 'תמלול']];
+  const tabs = [['summary', 'סיכום']];
+  if (callReviewable(call)) tabs.push(['mentor', 'המנטור']);
+  tabs.push(['transcript', 'תמלול']);
   if (work) tabs.push(['notes', 'הערות']);
   // ההעדפה נשמרת גם כשבבלוק הזה אין את הלשונית שלה (לפני ש-lead_work נטען)
   let sel = tabs.some(t => t[0] === leadCallTab) ? leadCallTab : 'summary';
@@ -921,7 +924,7 @@ function leadCallBlock(call, work, leadId){
     : '<p class="lp-call-empty">' + (call.status === 'ringing' ? 'השיחה עדיין פעילה.'
       : call.status === 'answered' && call.recording_path && !call.summary && !call.error ? 'התמלול עוד בעבודה.'
       : 'אין תמלול לשיחה הזו.') + '</p>';
-  const body = { summary: callRowHtml(call, true, true), transcript, notes: '' };
+  const body = { summary: callRowHtml(call, true, true), mentor: '', transcript, notes: '' };
   const uid = 'lpc-' + String(call.id).replace(/[^\w-]/g, '');
   const sec = document.createElement('section');
   sec.className = 'lp-call';
@@ -939,6 +942,9 @@ function leadCallBlock(call, work, leadId){
       b.tabIndex = on ? 0 : -1;
     });
     sec.querySelectorAll('[data-call-panel]').forEach(p => { p.hidden = p.dataset.callPanel !== sel; });
+    // ניתוח המנטור נטען בפעם הראשונה שהלשונית נפתחת (callReviewLoad ב-crm.js)
+    const mentor = sel === 'mentor' && sec.querySelector('[data-call-panel="mentor"]');
+    if (mentor && !mentor.dataset.loaded){ mentor.dataset.loaded = '1'; mentor.classList.add('call-review'); callReviewLoad(mentor, call); }
   };
   sec.querySelector('.lp-call-tabs').addEventListener('click', e => {
     const b = e.target.closest('[data-call-tab]');

@@ -53,6 +53,9 @@ import {
   cleanCallReview, csmReviewSystem, PROBLEM_TYPES, reviewInsightRows, REVIEW_TOOL, SOLUTION_TYPES,
 } from "../supabase/functions/_shared/csm-review-format.ts";
 import {
+  CALL_REVIEW_TOOL, CALL_STAGES, callReviewSystem, cleanAgentCallReview, OBJECTION_TYPES,
+} from "../supabase/functions/_shared/call-review-format.ts";
+import {
   cleanInsightsReport, csmInsightsSystem, INSIGHTS_TOOL, MIN_REVIEWED_CALLS,
 } from "../supabase/functions/_shared/csm-insights-format.ts";
 import { CSM_KIND_TIPS, callFollowupHint, kindTipLine } from "../supabase/functions/whatsapp-webhook/csm-tips.ts";
@@ -847,6 +850,36 @@ check("cleanSummaryV2 מנקה אסימונים בכותרת ובנימוק", le
 // ---------------------------------------------------------------------------
 check("addDays חוצה חודש", addDays("2026-09-28", 7) === "2026-10-05");
 check("addDays אחורה", addDays("2026-10-04", -7) === "2026-09-27");
+
+// ---- המנטור עובר על שיחה של סוכן/ת (call-review-format.ts, docs/call-tracking.md) ----
+{
+  const sys = callReviewSystem("הלקוח אמר שהעמלה גבוהה מדי ושהוא רוצה למכור לבד");
+  check("שיחת סוכן/ת: הפרומפט נושא את השיטה של הסוכנים", sys.includes("התנגדויות נפוצות"));
+  check("שיחת סוכן/ת: בלי ידע ההטמעה", !sys.includes("מנהלת ההדרכות וההטמעה"));
+  check("שיחת סוכן/ת: אין מקף ארוך בפרומפט", !/[\u2013\u2014]/.test(sys));
+  check("שיחת סוכן/ת: לא חוזרים על פרטי הלקוח/ה", sys.includes("לא חוזרים על שמות, מספרי טלפון"));
+  const props = CALL_REVIEW_TOOL.input_schema.properties as Record<string, any>;
+  check("שיחת סוכן/ת: enum סוגי ההתנגדות מהרשימה", JSON.stringify(props.objections.items.properties.type.enum) === JSON.stringify(Object.keys(OBJECTION_TYPES)));
+  check("שיחת סוכן/ת: enum השלבים מהרשימה", JSON.stringify(props.notes.items.properties.stage.enum) === JSON.stringify(Object.keys(CALL_STAGES)));
+  const rv = cleanAgentCallReview({
+    verdict: "פתיחה טובה \u2014 אבל לא נקבע צעד הבא",
+    objections: [{ quote: "העמלה גבוהה", type: "commission", handled: "maybe", suggested_reply: "x" }, { quote: "", type: "price" },
+      { quote: "רוצה לחשוב", type: "nonsense", handled: "well" }],
+    notes: [{ stage: "close", note: "לא נקבעה פגישה", suggestion: "להציע שני מועדים" }, { stage: "zzz", note: "טון רגוע" }],
+    tips: ["לקבוע מועד", "", "x", "לשאול על מימון", "עוד", "ועוד"],
+  });
+  check("שיחת סוכן/ת: מקף ארוך מנוקה", !!rv && !rv.verdict.includes("\u2014"));
+  check("שיחת סוכן/ת: handled לא מוכר = not_handled", rv?.objections[0].handled === "not_handled");
+  check("שיחת סוכן/ת: התנגדות בלי ציטוט נזרקת", rv?.objections.length === 2);
+  check("שיחת סוכן/ת: סוג לא מוכר = other", rv?.objections[1].type === "other");
+  check("שיחת סוכן/ת: שלב לא מוכר = tone", rv?.notes[1].stage === "tone");
+  check("שיחת סוכן/ת: עד שלוש עצות, בלי ריקות", rv?.tips.length === 3 && !rv.tips.includes(""));
+  check("שיחת סוכן/ת: בלי verdict נדחה", cleanAgentCallReview({ objections: [] }) === null);
+  // הרשימות בדפדפן הן עותק (crm.js) - מפתח שנוסף רק בצד אחד מוצג כ"אחר"
+  const crm = readFileSync(new URL("../assets/crm.js", import.meta.url), "utf8");
+  for (const k of Object.keys(OBJECTION_TYPES)) check(`שיחת סוכן/ת: ${k} ב-CALL_OBJECTION_HE`, new RegExp(`CALL_OBJECTION_HE = \\{[^}]*\\b${k}:`).test(crm));
+  for (const k of Object.keys(CALL_STAGES)) check(`שיחת סוכן/ת: ${k} ב-CALL_STAGE_HE`, new RegExp(`CALL_STAGE_HE = \\{[^}]*\\b${k}:`).test(crm));
+}
 
 if (failed) {
   console.log(`\n${failed} בדיקות נכשלו`);

@@ -7473,6 +7473,7 @@ const AI_FEATURES = {
   ads_copy:          { label: 'נוסחי מודעות', sub: 'קונסולת השיווק', unit: 'לבקשה' },
   media_extract:     { label: 'קריאת PDF', sub: 'קבצים שנשלחו לגבריאלה', unit: 'לקובץ' },
   call_summary:      { label: 'סיכום שיחה', sub: 'יומן השיחות', unit: 'לשיחה' },
+  call_review:       { label: 'המנטור עובר על שיחה', sub: 'התנגדויות ועצות לשיחה הבאה', unit: 'לשיחה' },
   transcribe:        { label: 'תמלול הקלטות', sub: 'שיחות והודעות קוליות', unit: 'להקלטה' },
   image_classify:    { label: 'סיווג תמונות', sub: 'תמונות נכסים', unit: 'לתמונה' },
   image_visualize:   { label: 'הדמיות', sub: 'שיפוץ והלבשת בית', unit: 'להדמיה' },
@@ -26987,6 +26988,7 @@ function callRowHtml(c, inCard, inLead){
     <div class="call-actions">
       ${c.recording_path ? '<button type="button" class="btn btn-ghost" data-call-act="play">▶ השמעה</button>' : ''}
       ${c.transcript && !inLead ? '<button type="button" class="btn btn-ghost" data-call-act="transcript">📝 תמלול</button>' : ''}
+      ${callReviewable(c) && !inLead ? '<button type="button" class="btn btn-ghost" data-call-act="mentor">🧭 המנטור</button>' : ''}
       ${canUpdate ? '<button type="button" class="btn btn-ghost" data-call-act="update">🔄 עדכון הכרטיס מהשיחה</button>' : ''}
       ${!inCard && !client && (phone || name) ? '<button type="button" class="btn btn-ghost" data-call-act="add">➕ הוספה לקובץ</button>' : ''}
       ${!inCard && phone ? `<a class="btn btn-ghost" href="tel:${esc(phone)}">📞 חיוג</a>` : ''}
@@ -27041,6 +27043,15 @@ document.addEventListener('click', async e => {
     audio.play().catch(()=>{});
     return;
   }
+  if (act === 'mentor'){
+    const open = row.querySelector('.call-review');
+    if (open){ open.remove(); return; }
+    const box = document.createElement('div');
+    box.className = 'call-review';
+    row.appendChild(box);
+    callReviewLoad(box, c);
+    return;
+  }
   if (act === 'transcript'){
     const open = row.querySelector('.call-transcript');
     if (open){ open.remove(); return; }
@@ -27067,6 +27078,60 @@ document.addEventListener('click', async e => {
   }
   if (act === 'update') return updateClientFromCall(c, btn);
 });
+
+/* ניתוח המנטור לשיחה (agent_calls.review, ‏_shared/call-review.ts, docs/call-tracking.md "המנטור עובר
+   על השיחה"): התנגדויות ואיך נענו, הערות על מהלך השיחה ועצות לשיחה הבאה. נטען רק כשפותחים אותו -
+   העמודות לא בשאילתות של היומן והלידים, כדי שקוד שעלה לפני המיגרציה לא ייפול. משותף ליומן
+   השיחות, לכרטיס הלקוח/ה ("🧭 המנטור") וללשונית "המנטור" בליד. הרשימות - עותק של
+   call-review-format.ts (מפתח חדש בשני המקומות). */
+const CALL_OBJECTION_HE = { price:'מחיר הנכס', commission:'עמלה ודמי תיווך', exclusivity:'בלעדיות',
+  self_sell:'רוצה למכור או להשכיר לבד', other_agent:'עובד/ת עם יועץ/ת אחר/ת', timing:'לא עכשיו',
+  trust:'אמון', property:'הנכס עצמו', financing:'מימון ומשכנתא', think_it_over:'צריך/ה לחשוב', other:'אחר' };
+const CALL_STAGE_HE = { opening:'פתיחה', discovery:'שאלות גילוי', value:'הצגת ערך',
+  objections:'טיפול בהתנגדויות', close:'סגירה והצעד הבא', tone:'טון והקשבה' };
+const CALL_HANDLED_HE = { well:['נענתה', 'ok'], partial:['נענתה חלקית', 'mid'], not_handled:['לא נענתה', 'miss'] };
+/* אותו סף כמו CALL_REVIEW_MIN_CHARS בשרת: שיחה קצרה מזה אינה מנותחת */
+function callReviewable(c){ return !!(c && c.transcript && String(c.transcript).length >= 200 && c.status !== 'ringing'); }
+
+function callReviewHtml(rv){
+  const list = (items, fn) => items && items.length ? items.map(fn).join('') : '';
+  const obj = list(rv.objections, o => {
+    const [h, tone] = CALL_HANDLED_HE[o.handled] || CALL_HANDLED_HE.not_handled;
+    return `<li class="cr-obj"><div class="cr-obj-h"><span class="cr-tag">${esc(CALL_OBJECTION_HE[o.type] || 'אחר')}</span><span class="cr-handled is-${tone}">${h}</span></div>
+      <q>${esc(o.quote)}</q>${o.how_handled ? `<p><b>מה נאמר:</b> ${esc(o.how_handled)}</p>` : ''}
+      ${o.suggested_reply ? `<p class="cr-reply"><b>אפשר לומר:</b> ${esc(o.suggested_reply)}</p>` : ''}</li>`;
+  });
+  const notes = list(rv.notes, n => `<li><b>${esc(CALL_STAGE_HE[n.stage] || '')}:</b> ${esc(n.note)}${n.suggestion ? `<br><span class="cr-reply">${esc(n.suggestion)}</span>` : ''}</li>`);
+  const tips = list(rv.tips, t => `<li>${esc(t)}</li>`);
+  return `<p class="cr-verdict">${esc(rv.verdict)}</p>`
+    + (tips ? `<h5>לשיחה הבאה</h5><ol class="cr-tips">${tips}</ol>` : '')
+    + `<h5>התנגדויות</h5>` + (obj ? `<ul class="cr-list">${obj}</ul>` : '<p class="cr-empty">לא עלו התנגדויות בשיחה.</p>')
+    + (notes ? `<h5>מהלך השיחה</h5><ul class="cr-list cr-notes">${notes}</ul>` : '')
+    + '<p class="cr-foot">ניתוח של המנטור AI על התמלול - כדאי לבדוק מול ההקלטה.</p>';
+}
+
+async function callReviewLoad(box, c){
+  box.innerHTML = '<p class="cr-empty">טוען את ניתוח המנטור...</p>';
+  const { data, error } = await sb.from('agent_calls').select('review, reviewed_at, review_error').eq('id', c.id).maybeSingle();
+  if (error || !data){ box.innerHTML = '<p class="cr-empty">ניתוח המנטור עוד לא זמין.</p>'; return; }
+  if (data.review){ box.innerHTML = callReviewHtml(data.review); return; }
+  const fresh = !data.review_error && c.created_at && Date.now() - new Date(c.created_at).getTime() < 15 * 60000;
+  box.innerHTML = `<p class="cr-empty">${fresh ? 'המנטור עוד עובר על השיחה. אפשר לחזור בעוד כמה דקות.'
+    : esc(data.review_error || 'המנטור עוד לא עבר על השיחה הזו.')}</p>`
+    + (fresh ? '' : `<button type="button" class="btn btn-ghost btn-sm" data-cr-run>${data.review_error ? 'ניתוח חוזר' : 'ניתוח המנטור'}</button>`);
+  const run = box.querySelector('[data-cr-run]');
+  if (!run) return;
+  run.addEventListener('click', async () => {
+    run.disabled = true;
+    run.textContent = 'המנטור עובר על השיחה...';
+    const { ok, data: res } = await edgeCall(SUPABASE_URL + '/functions/v1/twilio-voice?task=review', { call_id: c.id });
+    if (ok && res.review){ box.innerHTML = callReviewHtml(res.review); return; }
+    if (res && res.error === 'already_reviewed') return callReviewLoad(box, c);
+    run.disabled = false;
+    run.textContent = 'ניתוח חוזר';
+    showToast(res && res.message ? res.message : 'ניתוח המנטור נכשל: ' + heErr(res && res.error));
+  });
+}
 
 /* מחיקה - ההקלטה והשורה, דרך twilio-voice?task=delete (מחיקה מ-storage
    מהדפדפן אינה אפשרית: ה-policy של הדלי מתיר רק קריאה). */
