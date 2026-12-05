@@ -6860,18 +6860,18 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* מודעות מהלוחות (יד2 / מדלן) במגירת ההתאמות - boardMatchesHtml ב-assets/crm.js.
      נפרד מהנכסים בקו ובכותרת: מודעה ציבורית אינה נכס של הסוכן/ת. */
   .cc .match-board:not(:empty){margin-top:14px;padding-top:12px;border-top:1px dashed #CBD5E1}
-  .cc .match-board .mb-h{font-weight:800;font-size:.86rem;color:#0F172A;margin-bottom:4px}
-  .cc .match-board .lead-meta{margin-bottom:8px}
-  .cc .match-board .mb-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 10px;border:1px solid #E2E8F0;border-radius:12px;background:#fff;margin-bottom:6px}
-  .cc .match-board .mb-main{flex:1 1 180px;min-width:0}
-  .cc .match-board .mb-line{font-size:.8rem;color:#334155;overflow-wrap:anywhere}
-  .cc .match-board .mb-price{font-size:.84rem;color:#0F172A;margin-top:2px}
-  .cc .match-board .mb-was{color:#B45309;font-weight:700;font-size:.74rem;white-space:nowrap}
-  .cc .match-board .mb-sum{font-size:.76rem;color:#64748B;margin-top:2px;overflow-wrap:anywhere}
-  .cc .match-board .mb-nb{font-size:.76rem;color:#92400E;background:#FFFBEB;border-radius:8px;padding:5px 8px;margin-top:4px;overflow-wrap:anywhere}
-  .cc .match-board .mb-age{color:#64748B;font-size:.76rem}
-  .cc .match-board .mb-score{font-weight:800;font-size:.8rem;color:#0F766E;background:#F0FDFA;border-radius:999px;padding:3px 9px}
-  .cc .match-board .mb-open{padding:6px 12px;font-size:.78rem;white-space:nowrap}
+  :is(.cc,.lp-details) .match-board .mb-h{font-weight:800;font-size:.86rem;color:#0F172A;margin-bottom:4px}
+  :is(.cc,.lp-details) .match-board .lead-meta{margin-bottom:8px}
+  :is(.cc,.lp-details) .match-board .mb-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 10px;border:1px solid #E2E8F0;border-radius:12px;background:#fff;margin-bottom:6px}
+  :is(.cc,.lp-details) .match-board .mb-main{flex:1 1 180px;min-width:0}
+  :is(.cc,.lp-details) .match-board .mb-line{font-size:.8rem;color:#334155;overflow-wrap:anywhere}
+  :is(.cc,.lp-details) .match-board .mb-price{font-size:.84rem;color:#0F172A;margin-top:2px}
+  :is(.cc,.lp-details) .match-board .mb-was{color:#B45309;font-weight:700;font-size:.74rem;white-space:nowrap}
+  :is(.cc,.lp-details) .match-board .mb-sum{font-size:.76rem;color:#64748B;margin-top:2px;overflow-wrap:anywhere}
+  :is(.cc,.lp-details) .match-board .mb-nb{font-size:.76rem;color:#92400E;background:#FFFBEB;border-radius:8px;padding:5px 8px;margin-top:4px;overflow-wrap:anywhere}
+  :is(.cc,.lp-details) .match-board .mb-age{color:#64748B;font-size:.76rem}
+  :is(.cc,.lp-details) .match-board .mb-score{font-weight:800;font-size:.8rem;color:#0F766E;background:#F0FDFA;border-radius:999px;padding:3px 9px}
+  :is(.cc,.lp-details) .match-board .mb-open{padding:6px 12px;font-size:.78rem;white-space:nowrap}
   .cc .cc-match{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;margin:0;padding:9px;background:#fff;border:1px solid var(--edge,var(--line));
     border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.05)}
   .cc-thumb{width:88px;height:88px;flex-shrink:0;border-radius:10px;overflow:hidden;background:var(--surface-2,#f1f5f9);
@@ -7362,6 +7362,18 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .lp-call-panel .call-transcript{margin-top:0;max-height:420px;overflow:auto}
   .lp-call-empty{margin:0;font-size:13px;color:var(--nv-muted)}
   .lp-details .lead-card.lp-need{background:transparent;border:0;box-shadow:none;padding:0;margin:0}
+  /* היסטוריה והתאמות בפרטי ליד (fillLeadExtras ב-crm-leads.js, שלב 5). השורות של מודעות הלוחות
+     משתמשות בכללי .match-board שבמגירת ההתאמות של כרטיס הלקוח/ה (:is(.cc,.lp-details)). */
+  .lp-sec{border-top:1px solid var(--nv-line-soft);margin-top:12px;padding-top:10px}
+  .lp-sec-h{margin:0 0 6px;font-size:14px;font-weight:800;color:var(--nv-ink)}
+  .lp-sec-note{margin:0 0 8px;font-size:13px;color:var(--nv-muted);overflow-wrap:anywhere}
+  .lp-mrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 10px;margin-bottom:6px;border:1px solid var(--nv-line);border-radius:12px;background:#fff;color:var(--nv-ink);text-decoration:none;font-size:13px}
+  .lp-mrow:hover{border-color:var(--nv-chip-line);background:var(--nv-ground)}
+  .lp-mrow b{flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
+  .lp-mrow span{color:var(--nv-muted)}
+  .lp-mrow .lp-mscore{font-weight:800;color:#0F766E;background:#F0FDFA;border-radius:999px;padding:2px 9px}
+  .lp-details .match-board:not(:empty){margin-top:10px}
+  .lp-hist > .tl-item:first-child,.lp-hist > .call-row:first-child{border-top:0}
   /* שורות ההצעה בביקוש הפתוח (renderOpenDemand) */
   .lp-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
   @container (min-width:720px){
