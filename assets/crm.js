@@ -24748,6 +24748,8 @@ let clientFormCategory = 'residential';
 function featureLabel(key){ return FEATURE_LABELS[key] || key; }
 
 async function loadClients(opts){
+  // קובץ הלקוחות השתנה: "הפונה כבר בקובץ" ומי שמחפש/ת נכס כזה בפרטי ליד (crm-leads.js) - לחשב מחדש
+  if (typeof leadMatchesCache !== 'undefined') leadMatchesCache.clear();
   if (window.crmNeed) {
     const leadsP = crmNeed('leads');
     const showP = crmNeed('showcase');
@@ -27555,14 +27557,14 @@ async function deleteCall(c, row, btn){
    של הטלפון - שיחה שהגיעה לפני שהלקוח/ה נוסף/ה לקובץ נשמרה בלי client_id. */
 async function loadClientCalls(c){
   const digits = String(c.phone || '').replace(/\D/g, '');
-  let q = sb.from('agent_calls')
+  // בלי id (פרטי ליד, שעוד אין לו כרטיס) - לפי הטלפון בלבד
+  const by = [c.id ? `client_id.eq.${c.id}` : '', digits.length >= 9 ? `from_number.like.%${digits.slice(-9)}` : ''].filter(Boolean);
+  if (!by.length) return [];
+  const { data, error } = await sb.from('agent_calls')
     .select('id, agent_id, from_number, client_id, status, duration_sec, recording_path, transcript, summary, extracted, created_at, error, archived_at, handled_at')
     .eq('agent_id', currentAgent.id)
+    .or(by.join(','))
     .order('created_at', { ascending:false }).limit(20);
-  q = digits.length >= 9
-    ? q.or(`client_id.eq.${c.id},from_number.like.%${digits.slice(-9)}`)
-    : q.eq('client_id', c.id);
-  const { data, error } = await q;
   if (error) return null;
   (data || []).forEach(x => callById.set(x.id, x));
   return data || [];
@@ -27585,6 +27587,10 @@ const TL_LEAD_SRC = {
 };
 const TL_WA = { confirm:'אישור פגישה', reminder:'תזכורת', reminder_day:'תזכורת יום לפני', update:'עדכון פגישה',
   cancel:'ביטול פגישה', feedback:'בקשת משוב' };
+/* יומן התוצאות (lead_outcomes): מה שהיועץ/ת דיווח/ה ב"תוצאה" (LEAD_OUTCOMES ב-crm-leads.js),
+   בזמן עבר - שם התווית היא פעולה ("לחזור במועד"), כאן היא מה שקרה. */
+const TL_OUTCOME = { contacted:'דיברנו', no_answer:'לא ענה/תה', callback:'ביקש/ה שנחזור', meeting:'נקבעה פגישה',
+  client:'הפך/ה ללקוח/ה', won:'נסגר בהצלחה', scheduled:'נקבע מועד לחזור' };
 function timelineItemHtml(r){
   const x = r.extra || {};
   let icon = '•', head = '', body = r.detail || '';
@@ -27597,6 +27603,10 @@ function timelineItemHtml(r){
     head = (AGENDA_KIND_LABELS[r.source] || 'ביומן') + (r.title ? ' · ' + r.title : '');
     body = [x.due_at ? 'מועד: ' + marketStamp(x.due_at) : '', r.detail, AGENDA_CLIENT_BADGES[x.client_response],
       AGENDA_FEEDBACK_BADGES[x.feedback]].filter(Boolean).join(' · ');
+  } else if (r.kind === 'outcome'){
+    icon = '✅';
+    head = 'תוצאה · ' + (TL_OUTCOME[r.source] || 'עדכון');
+    body = x.due_at ? (r.source === 'meeting' ? 'מועד: ' : 'לחזור: ') + marketStamp(x.due_at) : '';
   } else if (r.kind === 'wa_out'){
     icon = '📤';
     head = 'וואטסאפ ללקוח/ה · ' + (TL_WA[r.source] || 'הודעה') + (r.title ? ' (' + r.title + ')' : '');
@@ -27610,23 +27620,28 @@ function timelineItemHtml(r){
     + (x.summary ? `<p class="tl-body"><b>סיכום השיחה בעמוד:</b> ${esc(x.summary)}</p>` : '') + '</div>';
 }
 
+/* השיחות ופריטי ה-timeline ברשימה אחת לפי זמן: כרטיס הלקוח/ה (toggleClientCalls) ופרטי הליד
+   (fillLeadExtras ב-crm-leads.js). פונקציה שעוד לא במסד (האתר עולה לפני המיגרציה) - השיחות לבד,
+   בשקט; כל כשל אחר נאמר. ‏skipCallId: השיחה שכבר מוצגת בבלוק "השיחה" של הליד. */
+function rpcMissing(e){ return !!e && (e.code === 'PGRST202' || e.code === '42883'); }
+function contactHistoryHtml(calls, tl, emptyHtml, inLead, skipCallId){
+  const items = (calls || []).filter(x => x.id !== skipCallId).map(x => ({ at: x.created_at, html: callRowHtml(x, true, inLead) }))
+    .concat(tl.error ? [] : (tl.data || []).map(r => ({ at: r.at, html: timelineItemHtml(r) })))
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const failed = calls === null || (tl.error && !rpcMissing(tl.error));
+  return (failed ? '<div class="empty-state">חלק מההיסטוריה לא נטען. אפשר לסגור ולפתוח שוב.</div>' : '')
+    + (items.length ? items.map(i => i.html).join('') : failed ? '' : emptyHtml);
+}
+
 async function toggleClientCalls(c, btn, el){
   let box = el.querySelector('.client-calls');
   if (box){ box.remove(); return; }
   btn.disabled = true;
   const [calls, tl] = await Promise.all([loadClientCalls(c), sb.rpc('client_timeline', { p_client_id: c.id })]);
   btn.disabled = false;
-  const items = (calls || []).map(x => ({ at: x.created_at, html: callRowHtml(x, true) }))
-    .concat(tl.error ? [] : (tl.data || []).map(r => ({ at: r.at, html: timelineItemHtml(r) })))
-    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
   box = document.createElement('div');
   box.className = 'client-calls';
-  // הפונקציה עוד לא במסד (האתר עולה לפני המיגרציה) - השיחות לבד, בשקט. כל כשל אחר נאמר.
-  const tlMissing = tl.error && (tl.error.code === 'PGRST202' || tl.error.code === '42883');
-  const failed = calls === null || (tl.error && !tlMissing);
-  box.innerHTML = (failed ? '<div class="empty-state">חלק מההיסטוריה לא נטען. אפשר לסגור ולפתוח שוב.</div>' : '')
-    + (items.length ? items.map(i => i.html).join('')
-      : failed ? '' : '<div class="empty-state">אין עדיין קשר מתועד עם הלקוח/ה.</div>');
+  box.innerHTML = contactHistoryHtml(calls, tl, '<div class="empty-state">אין עדיין קשר מתועד עם הלקוח/ה.</div>', false);
   (el.querySelector('.cc-bar') || el.querySelector('.lead-actions')).insertAdjacentElement('afterend', box);
 }
 

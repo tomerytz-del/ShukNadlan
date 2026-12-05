@@ -900,6 +900,108 @@ function fillLeadDetails(box, group, agentId){
   if (leadWorkReady) buildLeadWork(work, lead, archivedLeadIds.has(lead.id), () => renderLeads(agentId));
   const call = leadCallById.get(lead.id);
   if (call) box.appendChild(leadCallBlock(call, leadWorkReady ? work : null, lead.id));
+  fillLeadExtras(box, lead, call);
+}
+
+/* "היסטוריה" ו"התאמות" בפרטי ליד פתוח (שלב 5, docs/lead-card.md). ההיסטוריה היא אותו יומן
+   של כרטיס הלקוח/ה (lead_timeline -> _contact_timeline: פניות קודמות של אותו טלפון, יומן
+   התוצאות, היומן, וואטסאפ ומיניסייט) ולצדו השיחות מאותו מספר; ההתאמות - lead_matches: לליד
+   של מחפש/ת נכסים משלושת המאגרים לפי client_property_match, ולליד של בעלים - לקוחות שמחפשים
+   נכס כזה. ליד נעול לא מגיע לכאן (fillLeadDetails), והמסד מחזיר לו null בכל מקרה. אם
+   הפונקציות עוד לא במסד (האתר עולה לפני המיגרציה) - בלי החלק הזה, בשקט. */
+/* החלונית מציירת את הפרטים מחדש בכל renderLeads (כל שמירה, לשונית או סינון). ההיסטוריה נטענת
+   שוב, כי "תוצאה" שנבחרה צריכה להופיע בה; ההתאמות (client_property_match על כל המאגר) נשמרות לליד
+   עד שקובץ הלקוחות נטען מחדש (loadClients מנקה). כשל לא נשמר. */
+const leadMatchesCache = new Map();
+function leadMatchesLoad(id){
+  if (!leadMatchesCache.has(id)){
+    leadMatchesCache.set(id, sb.rpc('lead_matches', { p_lead_id: id })
+      .then(res => { if (res.error) leadMatchesCache.delete(id); return res; }));
+  }
+  return leadMatchesCache.get(id);
+}
+function fillLeadExtras(box, lead, call){
+  const wrap = document.createElement('div');
+  wrap.className = 'lp-extra';
+  wrap.innerHTML = '<p class="lp-sec-note">טוען היסטוריה והתאמות...</p>';
+  box.appendChild(wrap);
+  Promise.all([
+    sb.rpc('lead_timeline', { p_lead_id: lead.id }),
+    leadMatchesLoad(lead.id),
+    loadClientCalls({ phone: lead.display_phone }),
+  ]).then(([tl, m, calls]) => {
+    if (rpcMissing(tl.error) && rpcMissing(m.error)){ wrap.remove(); return; }
+    wrap.innerHTML = (rpcMissing(m.error) ? '' : leadMatchesHtml(m.error ? { failed: true } : m.data))
+      + '<section class="lp-sec"><h4 class="lp-sec-h">היסטוריה</h4><div class="lp-hist">'
+      + contactHistoryHtml(calls, tl, '<p class="lp-sec-note">אין עדיין קשר מתועד מעבר לפנייה הזו. מה שתבחר/י ב"תוצאה" יירשם כאן.</p>',
+        true, call && call.id)
+      + '</div></section>';
+  }).catch(() => {
+    wrap.innerHTML = '<p class="lp-sec-note">ההיסטוריה וההתאמות לא נטענו. אפשר לסגור את הפרטים ולפתוח שוב.</p>';
+  });
+}
+
+/* ההתאמות. הכותרת אומרת לפי מה נספר (עיר, עסקה וסוג, ובחדרים ובמחיר רק כשידועים),
+   כי "3 נכסים מתאימים" בלי זה נראה כמו התאמה מלאה לליד שאמר רק עיר. */
+function leadRoomsText(min, max){
+  if (!min && !max) return '';
+  return (min && max ? (min === max ? min : min + '-' + max) : min ? 'מ-' + min : 'עד ' + max) + ' חד׳';
+}
+function leadMatchCriteria(c){
+  if (!c) return '';
+  const price = c.price || c.max_price;
+  // מצד המחפש/ת: גם בליד של בעלים שמוכר/ת, מי שמחפש/ת נכס כזה רוצה לקנות
+  return [c.deal_type === 'rent' ? 'שכירות' : 'קנייה', c.property_type, c.city,
+    c.rooms ? c.rooms + ' חד׳' : leadRoomsText(c.min_rooms, c.max_rooms),
+    price ? 'עד ' + shekel(price) : ''].filter(Boolean).join(' · ');
+}
+// קישור לכרטיס בתוך ה-CRM, בלי טעינה מחדש (כמו bindMatchedClients)
+function leadClientLink(id, html, cls){
+  return `<a class="${cls || ''}" href="/crm?goto=accClients&client=${encodeURIComponent(id)}" data-lp-client="${esc(id)}">${html}</a>`;
+}
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[data-lp-client]');
+  if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+  e.preventDefault();
+  gotoSection('accClients');
+  openClientFromParam(a.dataset.lpClient, 'matches');
+});
+function leadMatchesHtml(r){
+  if (!r) return '';
+  const owner = r.kind === 'clients';
+  const head = '<section class="lp-sec"><h4 class="lp-sec-h">' + (owner ? 'לקוחות שמחפשים נכס כזה' : 'נכסים שמתאימים') + '</h4>';
+  if (r.failed) return head + '<p class="lp-sec-note">ההתאמות לא נטענו. אפשר לסגור את הפרטים ולפתוח שוב.</p></section>';
+  const inFile = r.client_id
+    ? `<p class="lp-sec-note">הפונה כבר בקובץ הלקוחות: ${leadClientLink(r.client_id, 'לכרטיס הלקוח/ה')}${owner ? '' : ', ושם כל ההתאמות'}.</p>`
+    : '';
+  const miss = Array.isArray(r.missing) ? r.missing : [];
+  if (miss.length){
+    const what = miss.map(k => k === 'city' ? 'עיר' : 'סוג עסקה (קנייה או שכירות)').join(' ו');
+    return head + `<p class="lp-sec-note">כדי להציג התאמות חסר בליד: ${esc(what)}. אחרי שיחה, "הפך/ה ללקוח/ה" ב"תוצאה" פותח כרטיס עם הפרטים, ושם ההתאמות.</p>` + inFile + '</section>';
+  }
+  const crit = esc(leadMatchCriteria(r.criteria));
+  const total = Number(r.total) || 0;
+  const items = Array.isArray(r.items) ? r.items : [];
+  let body;
+  if (owner){
+    const office = Number(r.office_total) || 0;
+    body = `<p class="lp-sec-note">${total ? `${total} מהלקוחות שלך מחפשים` : 'אין בלקוחות שלך מי שמחפש/ת'}: ${crit}.`
+      + (office ? ` ועוד ${office} אצל יועצים אחרים במשרד.` : '') + '</p>'
+      + items.map(c => {
+          const need = [(c.property_types || []).join(', '), leadRoomsText(c.min_rooms, c.max_rooms),
+            c.max_price ? 'עד ' + shekel(c.max_price) : ''].filter(Boolean).join(' · ');
+          return leadClientLink(c.id, `<b>${esc(c.name || 'לקוח/ה')}</b>` + (need ? `<span>${esc(need)}</span>` : ''), 'lp-mrow');
+        }).join('');
+  } else {
+    body = `<p class="lp-sec-note">${total ? (total > items.length ? `מוצגים ${items.length} מתוך ${total}` : total) + ' נכסים מהמאגר שלך, של המשרד ובשת״פ שמתאימים'
+        : 'אין כרגע נכס במאגר שלך, של המשרד או בשת״פ שמתאים'}${r.from === 'property' ? ' (דומים לנכס שעליו פנו)' : ''} לפי: ${crit}.</p>`
+      + items.map(p => `<a class="lp-mrow" href="/property?id=${encodeURIComponent(p.id)}" target="_blank" rel="noopener noreferrer">`
+          + `<b>${esc(p.title || [p.street, p.city].filter(Boolean).join(', ') || 'נכס')}</b>`
+          + `<span>${esc([p.rooms ? p.rooms + ' חד׳' : '', p.price ? shekel(p.price) : '', MATCH_SOURCE_LABELS[p.src] || ''].filter(Boolean).join(' · '))}</span>`
+          + `<span class="lp-mscore">${esc(p.score)}%</span></a>`).join('')
+      + '<div class="match-board">' + boardMatchesHtml(r.board) + '</div>';
+  }
+  return head + body + inFile + '</section>';
 }
 
 /* השיחה בפרטים, בלשוניות כמו שיחה באזור ההטמעה: "סיכום" הוא אותה שורה של יומן
