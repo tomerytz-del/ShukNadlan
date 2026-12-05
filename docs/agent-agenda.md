@@ -266,3 +266,15 @@ net.http_post → notification-push   ← מיד, ולא בסבב של חמש ה
 select jobname, schedule from cron.job where jobname like 'agent-agenda%';
 select count(*) from agent_agenda_alerts where fired_at is null and fire_at < now() - interval '5 minutes';  -- 0
 ```
+
+## פריט שמקושר לליד (`lead_id`, ‏20280105090000)
+
+משימה או פגישה עם `lead_id` (מ"תוצאה" בכרטיס הליד, או מ-`openAgendaForm({ leadId })`)
+היא "מתי לחזור" של הליד: הטריגר `agenda_lead_next_action` מעתיק ל-`lead_work.next_action_at`
+את המועד הקרוב של הפריטים הפתוחים של אותו ליד ואותו/ה סוכן/ת, בכל הוספה, הזזה, סיום או
+מחיקה - גם מוואטסאפ ומ-Google. המשימה האוטומטית `lead_followup` אינה נספרת. ליד בארכיון
+אינו מקבל שורה חדשה. הפרטים: `docs/lead-card.md`, "מתי לחזור".
+
+כשהליד מגיע לשלב סופי (נסגר, לא רלוונטי, ארכיון), משימות ה"שיחה" וה"משימה" הפתוחות שלו
+מבוטלות (`lead_work_final_stage`), כדי שלא יישלחו תזכורות על ליד סגור. פגישה, סיור וחתימה
+נשארים. ובדפדפן, כל שינוי בפריט כזה מהיומן מרענן את כרטיס הליד (`refreshLeadsForAgenda`).
