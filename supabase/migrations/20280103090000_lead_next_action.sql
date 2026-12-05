@@ -8,7 +8,7 @@
 --
 -- החלטת תומר (5.12.2026): המועד לכל המסלולים, והתזכורת בתשלום.
 --   * ‏next_action_at - העמודה שהתור, "באיחור" והלשונית "מתוזמנים" קוראים ממנה.
---     ‏Pay&GO כותב/ת אותה ישירות (saveLeadWork), כי היומן חסום בו
+--     ב-Pay&GO ‏lead_set_next כותבת אותה ישירות, כי היומן חסום בו
 --     (agent_agenda_enabled בטריגר agent_agenda_items_before).
 --   * ‏PROFESSIONAL ו-Elite כותבים משימה ביומן עם lead_id, והתזכורת (פעמון,
 --     וואטסאפ) מגיעה ממנו. הטריגר למטה מעתיק את המועד מהיומן ל-lead_work, כך
@@ -33,7 +33,7 @@ do $$ begin
 end $$;
 
 comment on column public.lead_work.next_action_at is
-  'מתי לחזור לליד (התור, "באיחור" והלשונית "מתוזמנים" ב-CRM). במסלולים עם יומן - מועד המשימה הפתוחה הקרובה ביומן שמקושרת לליד (lead_work_sync_next_action); ב-Pay&GO - נכתב ישירות. null = לא נקבע.';
+  'מתי לחזור לליד (התור, "באיחור" והלשונית "מתוזמנים" ב-CRM). במסלולים עם יומן - מועד המשימה הפתוחה הקרובה ביומן שמקושרת לליד (lead_work_sync_next_action); ב-Pay&GO - lead_set_next. null = לא נקבע, ותמיד null בשלב סופי (won, not_relevant).';
 comment on column public.lead_work.attempts is
   'כמה פעמים סומן "לא ענה" ב"תוצאה". דיווח עצמי; אינו זמן התגובה.';
 
@@ -63,10 +63,11 @@ begin
      and a.auto_kind is null
      and a.due_at is not null;
 
+  -- ליד בשלב סופי (נסגר, לא רלוונטי, ארכיון) - בלי מועד, גם אם נשארה פגישה ביומן
   update public.lead_work w
-     set next_action_at = v_next
+     set next_action_at = case when w.stage in ('won', 'not_relevant') then null else v_next end
    where w.lead_id = p_lead_id and w.agent_id = p_agent_id
-     and w.next_action_at is distinct from v_next;
+     and w.next_action_at is distinct from (case when w.stage in ('won', 'not_relevant') then null else v_next end);
   if found or v_next is null then
     return;
   end if;
@@ -127,19 +128,48 @@ select public.lead_work_sync_next_action(x.lead_id, x.agent_id)
 -- ---------------------------------------------------------------------------
 
 -- סוגי המשימות ש"לחזור" מחליף ו"דיברנו" מסיים. פגישה, סיור וחתימה נשארים.
-create or replace function public.lead_close_callbacks(p_lead_id uuid, p_agent_id uuid)
+-- ‏p_status: 'done' כשהשיחה קרתה ("דיברנו", "לקוח/ה", "נסגר"), 'canceled' כשהמשימה
+-- הוחלפה במועד חדש או שהליד נסגר בלעדיה - כדי שהיומן לא יספור שיחות שלא היו.
+create or replace function public.lead_close_callbacks(p_lead_id uuid, p_agent_id uuid, p_status text)
 returns void
 language sql
 security definer
 set search_path = ''
 as $$
   update public.agent_agenda_items
-     set status = 'done'
+     set status = p_status
    where agent_id = p_agent_id and lead_id = p_lead_id
-     and auto_kind is null and kind in ('call', 'task') and status = 'open';
+     and auto_kind is null and kind in ('call', 'task') and status = 'open'
+     and p_status in ('done', 'canceled');
 $$;
 
-revoke all on function public.lead_close_callbacks(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.lead_close_callbacks(uuid, uuid, text) from public, anon, authenticated;
+
+-- שלב סופי, מכל פתח (בורר השלב ב"פרטים", "תוצאה", הארכוב ב-lead_archive_finalize):
+-- משימות ה"שיחה" של הליד מבוטלות, כדי שלא יישלחו תזכורות על ליד סגור, והמועד
+-- מתאפס. טריגר נפרד ולא שינוי ב-lead_archive_finalize, שמוחלפת גם בענפים אחרים.
+create or replace function public.lead_work_final_stage()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.stage in ('won', 'not_relevant')
+     and (tg_op = 'INSERT' or old.stage is distinct from new.stage) then
+    perform public.lead_close_callbacks(new.lead_id, new.agent_id, 'canceled');
+    perform public.lead_work_sync_next_action(new.lead_id, new.agent_id);
+  end if;
+  return null;
+end;
+$$;
+
+revoke all on function public.lead_work_final_stage() from public, anon, authenticated;
+
+drop trigger if exists lead_work_final_stage on public.lead_work;
+create trigger lead_work_final_stage
+  after insert or update of stage on public.lead_work
+  for each row execute function public.lead_work_final_stage();
 
 /* "תוצאה" בכרטיס. השלב רק קדימה, ההערה מתווספת עם התאריך (שעון ישראל),
    ‏"לא ענה" מוסיף ניסיון, ו"דיברנו" / "לקוח/ה" / "נסגר" מסיימים את מה שנקבע:
@@ -203,12 +233,13 @@ begin
          updated_at = now();
 
   if p_kind in ('contacted', 'client', 'won') and v_agenda then
-    perform public.lead_close_callbacks(p_lead_id, v_agent);
+    perform public.lead_close_callbacks(p_lead_id, v_agent, 'done');
     -- גם כשלא נסגרה משימה: מועד שנכתב ישירות (לפני שדרוג מסלול) מתיישר ליומן
     perform public.lead_work_sync_next_action(p_lead_id, v_agent);
   end if;
 
-  return (select to_jsonb(w) || jsonb_build_object('was', coalesce(v_cur.stage, 'new'))
+  -- ‏agenda: הדפדפן בוחר לפיו בין טופס היומן לבורר המועד ב"פגישה" - אותו גייט, לא tier
+  return (select to_jsonb(w) || jsonb_build_object('was', coalesce(v_cur.stage, 'new'), 'agenda', v_agenda)
             from public.lead_work w where w.lead_id = p_lead_id and w.agent_id = v_agent);
 end;
 $$;
@@ -233,7 +264,7 @@ begin
   if v_agent is null then
     raise exception 'not_agent' using errcode = '42501';
   end if;
-  if p_at is null or p_at < now() - interval '1 day' or p_at > now() + interval '366 days' then
+  if p_at is null or p_at < now() - interval '5 minutes' or p_at > now() + interval '366 days' then
     raise exception 'bad_time' using errcode = '22023';
   end if;
   if not exists (select 1 from public.leads l where l.id = p_lead_id) then
@@ -241,7 +272,7 @@ begin
   end if;
 
   if public.agent_agenda_enabled(v_agent) then
-    perform public.lead_close_callbacks(p_lead_id, v_agent);
+    perform public.lead_close_callbacks(p_lead_id, v_agent, 'canceled');
     insert into public.agent_agenda_items (agent_id, lead_id, kind, source, priority, title, due_at)
     values (v_agent, p_lead_id, 'call', 'crm', 'normal',
             coalesce(nullif(left(btrim(coalesce(p_title, '')), 200), ''), 'לחזור לליד'), p_at);

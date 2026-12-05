@@ -21666,6 +21666,14 @@ async function refreshLeadWorkRow(leadId){
   if (data) leadWork.set(leadId, data);
   else leadWork.delete(leadId);
 }
+/* פריטי יומן ששונו (בוצע, בוטל, נדחה, נערך, הועבר למחר): לכל ליד שהם מקושרים
+   אליו - השורה מחדש מהמסד וציור אחד של הלידים, אחרת "מתי לחזור" ו"באיחור" נשארים ישנים */
+function refreshLeadsForAgenda(items){
+  const ids = [...new Set((items || []).map(it => it && it.lead_id).filter(Boolean))];
+  if (!ids.length || !currentAgent || !leadNextReady) return;
+  Promise.all(ids.map(refreshLeadWorkRow)).then(() => renderLeads(currentAgent.id)).catch(() => {});
+}
+function agendaItemById(id){ return agendaItems.find(x => x.id === id) || agendaDone.find(x => x.id === id); }
 
 /* ‏upsert רק של מה שהשתנה, ועוד השלב: עמודה שלא נשלחה לא נדרסת (מועד שהיומן כתב
    בטריגר נשאר), והשלב נשלח תמיד כי lead_work_guard_archived בודק את השורה
@@ -28564,6 +28572,7 @@ async function agendaUpdate(id, patch, okMsg){
   const { error } = await sb.from('agent_agenda_items').update(patch).eq('id', id);
   if (error){ showToast(agendaErrorText(error)); return; }
   showToast(okMsg);
+  refreshLeadsForAgenda([agendaItemById(id)]);
   await loadAgenda();
 }
 
@@ -28617,6 +28626,11 @@ function openAgendaForm(opts){
   document.getElementById('agCancelEdit').hidden = !it;
   document.getElementById('agFeedback').textContent = '';
 }
+
+// סגירת הטופס בלי שמירה: הקישור לליד לא נשאר לפריט הבא שייפתח ריק
+document.getElementById('agAdd')?.addEventListener('toggle', e => {
+  if (!e.currentTarget.open) document.getElementById('agLeadId').value = '';
+});
 
 function resetAgendaForm(){
   document.getElementById('agForm').reset();
@@ -28687,10 +28701,8 @@ document.getElementById('agForm').addEventListener('submit', async (e)=>{
     : (editId ? 'נשמר' : 'נוסף לרשימת המשימות הפתוחות'));
   resetAgendaForm();
   if (!editId && dueAt) offerGcalAfterMeeting(payload.kind);
-  // פריט מליד: המועד שלו הוא עכשיו "מתי לחזור" בכרטיס הליד
-  if (leadId){
-    refreshLeadWorkRow(leadId).then(() => renderLeads(currentAgent.id));
-  }
+  // פריט מליד (חדש או נערך): המועד שלו הוא עכשיו "מתי לחזור" בכרטיס הליד
+  refreshLeadsForAgenda([leadId ? { lead_id: leadId } : agendaItemById(editId)]);
   // הפריט שנוסף צריך להיראות: לשונית שמכילה אותו
   const d = dueAt ? new Date(dueAt) : null;
   agendaTab = !d ? 'open' : d < agendaDayStart(1) ? 'today' : d < agendaDayStart(8) ? 'week' : 'open';

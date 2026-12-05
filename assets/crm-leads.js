@@ -43,10 +43,11 @@ function leadIsBoard(l){ return LEAD_BOARD_QUOTA.has(l.quota_source); }
 function leadAwaitsReply(l){ return !archivedLeadIds.has(l.id) && leadStageOf(l) === 'new' && !leadIsBoard(l) && !leadScheduledLater(l); }
 /* מתי לחזור (lead_work.next_action_at, ‏20280103090000): ליד שנקבע לו מועד עתידי
    יושב ב"מתוזמנים" ואינו "מחכה למענה"; כשהמועד עבר הוא חוזר ללשונית שלו,
-   ראשון, עם "באיחור". ליד בארכיון - בלי מועד. */
+   ראשון, עם "באיחור". ליד בארכיון או בשלב סופי - בלי מועד (גם המסד מאפס,
+   lead_work_final_stage, אבל השורה שבזיכרון נשמרה לפני הטריגר). */
 function leadNextMs(l){
   const w = !archivedLeadIds.has(l.id) && leadWork.get(l.id);
-  if (!w || !w.next_action_at) return 0;
+  if (!w || !w.next_action_at || LEAD_FINAL_STAGES.includes(w.stage)) return 0;
   // מפוענח פעם אחת לשורה: הרשימה, המונים והמיון שואלים שוב ושוב, והשורה מוחלפת בכל כתיבה
   if (w._nextMs === undefined) w._nextMs = Date.parse(w.next_action_at) || 0;
   return w._nextMs;
@@ -55,6 +56,21 @@ function leadScheduledLater(l){ return leadNextMs(l) > Date.now(); }
 function leadIsLate(l){ const ms = leadNextMs(l); return !!ms && ms <= Date.now(); }
 function leadWhenText(ms){ return agendaWhenText({ due_at: new Date(ms).toISOString() }); }
 function leadAttemptsText(n){ return n ? plural(n, 'ניסיון אחד בלי מענה', 'ניסיונות בלי מענה') : ''; }
+/* כשהמועד הקרוב מגיע הליד עובר מ"מתוזמנים" ללשונית שלו עם "באיחור" - ציור מחדש
+   בטיימר אחד (לא אינטרוול), שכל ציור מכוון מחדש. תקרה של יום: setTimeout גולש מעל ~24 יום */
+let leadDueTimer = 0;
+function leadArmDueTimer(sched, agentId){
+  clearTimeout(leadDueTimer);
+  const next = Math.min(...sched.map(leadNextMs));
+  if (isFinite(next)) leadDueTimer = setTimeout(() => leadDueTick(sched, agentId), Math.min(next - Date.now() + 1000, 864e5));
+}
+// לא באמצע הקלדה (הערה, מועד חופשי): הציור מחליף את הכרטיסים ומה שהוקלד היה נעלם
+function leadDueTick(sched, agentId){
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('#accLeads') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){
+    leadDueTimer = setTimeout(() => leadDueTick(sched, agentId), 60e3);
+  } else renderLeads(agentId);
+}
 // פיצול לשתי רשימות במעבר אחד
 function leadSplit(list, pred){ const yes = [], no = []; list.forEach(l => (pred(l) ? yes : no).push(l)); return [yes, no]; }
 /* סדר השלבים הפתוחים (lead_work.stage): "תוצאה" מקדמת ולא מחזירה. "לא רלוונטי" הוא ארכוב */
@@ -229,6 +245,7 @@ function renderLeadsUnified(agentId){
   const active = allLeads.filter(l => !archivedLeadIds.has(l.id));
   const archived = allLeads.filter(l => archivedLeadIds.has(l.id));
   const [sched, current] = leadSplit(active, leadScheduledLater);
+  leadArmDueTimer(sched, agentId);
   const [fresh, work] = leadSplit(current, l => leadStageOf(l) === 'new');
 
   /* כל מונה כאן סופר פונים ולא שורות ב-leads, כמו הרשימה: פונה עם שתי
@@ -573,8 +590,9 @@ async function applyLeadOutcome(lead, kind, noteText, agentId, call, btn){
   btn.disabled = false;
   const moved = (row.stage || 'new') !== was;
   if (was === 'new' && moved) crmTrackLead('handled');
-  // "פגישה" במסלול בלי יומן: המועד שלה הוא "מתי לחזור"
-  const pick = kind === 'no_answer' || kind === 'callback' || (kind === 'meeting' && !assistantTierOk());
+  // "פגישה" במסלול בלי יומן: המועד שלה הוא "מתי לחזור". ‏row.agenda - הגייט של המסד
+  // (מסלול וחיוב), לא assistantTierOk שבודק מסלול בלבד
+  const pick = kind === 'no_answer' || kind === 'callback' || (kind === 'meeting' && row.agenda === false);
   if (pick && leadNextReady && card){ leadShowScheduler(card, lead, agentId, kind); return; }
   renderLeads(agentId);
   if (kind === 'callback') openAgendaForm({ kind:'task', title: name ? 'לחזור ל' + name : 'לחזור לליד', leadId: lead.id });
@@ -594,8 +612,12 @@ function leadSchedOptions(){
   };
   const soon = new Date(Date.now() + 2 * 3600e3);
   soon.setMinutes(Math.ceil(soon.getMinutes() / 15) * 15, 0, 0);
-  // "בעוד שעתיים" רק כשהוא נופל בשעות שמתקשרים (8:00-21:00), אחרת מחר אחר הצהריים
-  const first = soon.getHours() >= 8 && soon.getHours() < 21 ? ['בעוד שעתיים', soon] : ['מחר אחר הצהריים', at(1, 16)];
+  // "בעוד שעתיים" רק בשעות שמתקשרים (8:00-21:00) ולא בשבת. אחרת אחר הצהריים:
+  // היום אם 16:00 עוד לפנינו (אחרי חצות), ואם לא - מחר
+  const today16 = at(0, 16);
+  const first = soon.getHours() >= 8 && soon.getHours() < 21 && soon.getDay() !== 6 ? ['בעוד שעתיים', soon]
+    : today16 > Date.now() + 3600e3 ? [today16.getDate() === new Date().getDate() ? 'היום אחר הצהריים' : 'ביום ראשון אחר הצהריים', today16]
+    : ['מחר אחר הצהריים', at(1, 16)];
   return [first, ['מחר בבוקר', at(1, 10)], ['בעוד יומיים', at(2, 10)], ['בעוד שבוע', at(7, 10)]];
 }
 
@@ -625,6 +647,7 @@ function leadShowScheduler(card, lead, agentId, kind){
     if (v === 'none'){ renderLeads(agentId); return; }
     const d = v === 'custom' ? new Date(wrap.querySelector('.lp-sched-input').value) : opts[Number(v)][1];
     if (!d || isNaN(d)){ showToast('צריך לבחור תאריך ושעה'); return; }
+    if (d < Date.now()){ showToast('המועד כבר עבר - צריך לבחור מועד עתידי'); return; }
     b.disabled = true;
     const mode = await leadSetNext(lead, d, kind === 'meeting' ? 'פגישה' : 'לחזור');
     b.disabled = false;
@@ -642,7 +665,7 @@ async function leadSetNext(lead, at, verb){
   const name = lead.display_name || '';
   const { data, error } = await sb.rpc('lead_set_next', { p_lead_id: lead.id, p_at: at.toISOString(),
     p_title: verb === 'פגישה' ? (name ? 'פגישה עם ' + name : 'פגישה') : (name ? 'לחזור ל' + name : 'לחזור לליד') });
-  if (error){ showToast(/bad_time/.test(error.message || '') ? 'המועד צריך להיות בשנה הקרובה' : agendaErrorText(error)); return null; }
+  if (error || !data){ showToast(/bad_time/.test((error && error.message) || '') ? 'המועד צריך להיות מעכשיו ועד שנה קדימה' : agendaErrorText(error)); return null; }
   leadWork.set(lead.id, data);
   scheduleNavCounts();
   if (data.mode === 'agenda') loadAgenda().catch(() => {});
