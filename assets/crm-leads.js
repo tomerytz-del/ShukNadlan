@@ -40,7 +40,39 @@ const LEAD_BOARD_QUOTA = new Set(['yad2_free', 'madlan_free']);
 function leadIsBoard(l){ return LEAD_BOARD_QUOTA.has(l.quota_source); }
 /* ליד שמחכה למענה: מה שנספר במונים, מודגש כלא נקרא ונכנס ל"לחזור אליהם קודם".
    הגדרה אחת לכל האתרים, כדי שהתג והרשימה לא יתפצלו. */
-function leadAwaitsReply(l){ return !archivedLeadIds.has(l.id) && leadStageOf(l) === 'new' && !leadIsBoard(l); }
+function leadAwaitsReply(l){ return !archivedLeadIds.has(l.id) && leadStageOf(l) === 'new' && !leadIsBoard(l) && !leadScheduledLater(l); }
+/* מתי לחזור (lead_work.next_action_at, ‏20280105090000): ליד שנקבע לו מועד עתידי
+   יושב ב"מתוזמנים" ואינו "מחכה למענה"; כשהמועד עבר הוא חוזר ללשונית שלו,
+   ראשון, עם "באיחור". ליד בארכיון או בשלב סופי - בלי מועד (גם המסד מאפס,
+   lead_work_final_stage, אבל השורה שבזיכרון נשמרה לפני הטריגר). */
+function leadNextMs(l){
+  const w = !archivedLeadIds.has(l.id) && leadWork.get(l.id);
+  if (!w || !w.next_action_at || LEAD_FINAL_STAGES.includes(w.stage)) return 0;
+  // מפוענח פעם אחת לשורה: הרשימה, המונים והמיון שואלים שוב ושוב, והשורה מוחלפת בכל כתיבה
+  if (w._nextMs === undefined) w._nextMs = Date.parse(w.next_action_at) || 0;
+  return w._nextMs;
+}
+function leadScheduledLater(l){ return leadNextMs(l) > Date.now(); }
+function leadIsLate(l){ const ms = leadNextMs(l); return !!ms && ms <= Date.now(); }
+function leadWhenText(ms){ return agendaWhenText({ due_at: new Date(ms).toISOString() }); }
+function leadAttemptsText(n){ return n ? plural(n, 'ניסיון אחד בלי מענה', 'ניסיונות בלי מענה') : ''; }
+/* כשהמועד הקרוב מגיע הליד עובר מ"מתוזמנים" ללשונית שלו עם "באיחור" - ציור מחדש
+   בטיימר אחד (לא אינטרוול), שכל ציור מכוון מחדש. תקרה של יום: setTimeout גולש מעל ~24 יום */
+let leadDueTimer = 0;
+function leadArmDueTimer(sched, agentId){
+  clearTimeout(leadDueTimer);
+  const next = Math.min(...sched.map(leadNextMs));
+  if (isFinite(next)) leadDueTimer = setTimeout(() => leadDueTick(sched, agentId), Math.min(next - Date.now() + 1000, 864e5));
+}
+// לא באמצע הקלדה (הערה, מועד חופשי): הציור מחליף את הכרטיסים ומה שהוקלד היה נעלם
+function leadDueTick(sched, agentId){
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('#accLeads') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){
+    leadDueTimer = setTimeout(() => leadDueTick(sched, agentId), 60e3);
+  } else renderLeads(agentId);
+}
+// פיצול לשתי רשימות במעבר אחד
+function leadSplit(list, pred){ const yes = [], no = []; list.forEach(l => (pred(l) ? yes : no).push(l)); return [yes, no]; }
 /* סדר השלבים הפתוחים (lead_work.stage): "תוצאה" מקדמת ולא מחזירה. "לא רלוונטי" הוא ארכוב */
 const LEAD_STAGE_ORDER = ['new', 'contacted', 'meeting', 'won'];
 const LEADS_STEP = 8;
@@ -212,8 +244,9 @@ function renderLeadsUnified(agentId){
   paintFairClicks();
   const active = allLeads.filter(l => !archivedLeadIds.has(l.id));
   const archived = allLeads.filter(l => archivedLeadIds.has(l.id));
-  const fresh = active.filter(l => leadStageOf(l) === 'new');
-  const work = active.filter(l => leadStageOf(l) !== 'new');
+  const [sched, current] = leadSplit(active, leadScheduledLater);
+  leadArmDueTimer(sched, agentId);
+  const [fresh, work] = leadSplit(current, l => leadStageOf(l) === 'new');
 
   /* כל מונה כאן סופר פונים ולא שורות ב-leads, כמו הרשימה: פונה עם שתי
      פניות הוא כרטיס אחד, ו"4" מעל רשימה של 2 נקרא כבאג (docs/lead-card.md) */
@@ -221,17 +254,21 @@ function renderLeadsUnified(agentId){
   // מודעות מהלוח לא בתג שבסרגל ובסיכום (nFresh). המונה של הלשונית "חדשים"
   // סופר את מה שהיא מציגה, כולל אותן, אחרת "1" מעל ארבעה כרטיסים
   const nFresh = people(active.filter(leadAwaitsReply)), nActive = people(active);
+  const nLate = people(active.filter(leadIsLate));
 
   accSetCount('accLeads', nFresh);
   syncLeadsSettings();
   renderClientsTop();
   accSetSummary('accLeads', nActive
     ? plural(nActive, 'ליד פתוח אחד', 'לידים פתוחים') + (nFresh ? ' · ' + plural(nFresh, 'אחד חדש', 'חדשים') : '')
+      + (nLate ? ' · ' + nLate + ' באיחור' : '')
     : '');
 
   // הלשוניות
-  const counts = { new: people(fresh), work: people(work), archive: people(archived),
+  const counts = { new: people(fresh), work: people(work), sched: people(sched), archive: people(archived),
                    demand: openDemandRows ? openDemandRows.filter(d => !d.mine).length : '·' };
+  const schedTab = document.querySelector('#leadsTabs [data-leads-tab="sched"]');
+  if (schedTab) schedTab.hidden = !leadNextReady;
   document.querySelectorAll('#leadsTabs [data-leads-tab]').forEach(b => {
     b.setAttribute('aria-selected', String(b.dataset.leadsTab === leadsTab));
     b.querySelector('[data-n]').textContent = counts[b.dataset.leadsTab];
@@ -243,7 +280,7 @@ function renderLeadsUnified(agentId){
   document.getElementById('leadsSrc').hidden = leadsTab === 'demand';
   if (leadsTab === 'demand'){ renderOpenDemand(listEl); return; }
 
-  const pool = leadsTab === 'archive' ? archived : leadsTab === 'work' ? work : fresh;
+  const pool = { archive: archived, work, sched, new: fresh }[leadsTab] || fresh;
 
   // צ'יפים של מקור - רק מקורות שיש בהם משהו בלשונית הזו
   // המונה הוא מספר הכרטיסים שהלחיצה על הצ'יפ תציג
@@ -256,9 +293,13 @@ function renderLeadsUnified(agentId){
     .map(([k, label]) => uiChip(label, { value:k, on: leadsSrc === k, icon:false, count: srcCount[k] })).join('');
 
   const filtered = pool.filter(l => inSrc(l, leadsSrc));
+  // באיחור קודם (המאוחר ביותר ראשון), ו"מתוזמנים" לפי המועד הקרוב
+  const byNext = (a, b) => leadNextMs(a) - leadNextMs(b);
+  const [late, onTime] = leadSplit(filtered, leadIsLate);
   const sorted = leadsTab === 'archive'
     ? filtered.slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-    : leadsPrioritySort(filtered, leadsTab === 'new');
+    : leadsTab === 'sched' ? filtered.slice().sort(byNext)
+    : late.sort(byNext).concat(leadsPrioritySort(onTime, leadsTab === 'new'));
 
   // לידים של אותו/ה פונה יחד - הכרטיס של הדחוף, והשאר ב"פרטים"
   const groups = groupLeadsByVisitor(sorted);
@@ -278,7 +319,9 @@ function renderLeadsUnified(agentId){
 
   const shown = Math.min(Math.max(leadsShown, LEADS_STEP), groups.length);
   document.getElementById('leadsCountLine').textContent = groups.length
-    ? (leadsTab === 'archive' ? `מוצגים ${shown} מתוך ${groups.length}` : `לפי סדר עדיפות: ${shown} מתוך ${groups.length}`)
+    ? (leadsTab === 'archive' ? `מוצגים ${shown} מתוך ${groups.length}`
+      : leadsTab === 'sched' ? `לפי המועד: ${shown} מתוך ${groups.length}`
+      : `לפי סדר עדיפות: ${shown} מתוך ${groups.length}`)
     : '';
 
   if (!groups.length){
@@ -303,6 +346,7 @@ function renderLeadsUnified(agentId){
 function leadsEmptyHtml(){
   if (leadsTab === 'archive') return '<div class="empty-state"><p>אין לידים בארכיון.</p></div>';
   if (leadsTab === 'work') return '<div class="empty-state"><p>אין לידים בטיפול.</p><p>ליד שסימנת טופל עובר לכאן.</p></div>';
+  if (leadsTab === 'sched') return '<div class="empty-state"><p>אין לידים מתוזמנים.</p><p>ב"תוצאה" ← "לחזור במועד" קובעים מתי לחזור, והליד מחכה כאן עד המועד.</p></div>';
   if (allLeads.length === 0){
     return '<div class="empty-state"><p>אין לידים עדיין.</p>'
       + '<p>פנייה מהאתר, שיחה למספר וירטואלי או ליד שנרכש יופיעו כאן.</p>'
@@ -339,10 +383,15 @@ function buildLeadPriorityCard(group, agentId){
   const urgent = !!excl && stage === 'new';
   const name = lead.display_name || (call && call.extracted && call.extracted.caller_name) || (src === 'call' ? callLocalPhone(lead.display_phone) : 'ללא שם');
 
-  // תגית אחת: בלעדיות שרצה על ליד חדש, אחרת השלב. המקור והזמן בשורת הפרטים.
+  const nextMs = leadNextMs(lead);
+  const late = leadIsLate(lead);
+  // תגית אחת: בלעדיות שרצה על ליד חדש, אחר כך "באיחור", אחרת השלב. המקור והזמן בשורת הפרטים.
   const tag = urgent
     ? `<span class="ui-tag ui-tag--urgent">בלעדיות עוד ${esc(plural(Math.max(1, Math.ceil((excl - Date.now()) / 3600e3)), 'שעה', 'שעות'))}</span>`
+    : late ? '<span class="ui-tag ui-tag--urgent">באיחור</span>'
     : leadStageTagHtml(lead);
+  const nextLine = [nextMs ? 'לחזור: ' + leadWhenText(nextMs) : '',
+    leadAttemptsText((leadWork.get(lead.id) || {}).attempts)].filter(Boolean).join(' · ');
   let srcLine = meta.label;
   if (group.length > 1) srcLine += ' · ' + plural(group.length, 'פנייה אחת', 'פניות');
   else if (lead.source_detail && src !== 'owner') srcLine += ' · ' + lead.source_detail;
@@ -362,7 +411,7 @@ function buildLeadPriorityCard(group, agentId){
   const unread = leadAwaitsReply(lead);
   const phone = locked ? '' : (lead.display_phone || '');
   const el = document.createElement('article');
-  el.className = 'ui-scope lp-card' + (urgent ? ' is-urgent' : '') + (unread ? ' is-unread' : '');
+  el.className = 'ui-scope lp-card' + (urgent || late ? ' is-urgent' : '') + (unread ? ' is-unread' : '');
   el.dataset.leadId = lead.id;
   el.innerHTML =
     `<div class="lp-head">`
@@ -375,6 +424,7 @@ function buildLeadPriorityCard(group, agentId){
     + `</div>`
     + leadReferralLineHtml(lead)
     + (wants ? `<p class="lp-wants">${esc(wants)}</p>` : '')
+    + (nextLine && !archived ? `<p class="lp-next${late ? ' is-late' : ''}">${esc(nextLine)}</p>` : '')
     + (why ? `<p class="lp-why">${esc(why)}</p>` : '')
     + (facts.length ? `<div class="lp-facts" aria-label="מה זוהה בשיחה">${facts.map(f => `<span class="ui-tag">${esc(f)}</span>`).join('')}</div>` : '')
     + `<div class="lp-quick"></div>`
@@ -474,20 +524,21 @@ document.addEventListener('click', e => {
 });
 
 /* "תוצאה": מה קרה עם הליד, בבחירה אחת. השלב נשמר ב-lead_work (saveLeadWork, לפי
-   הסוכן/ת), ולא זז אחורה; "לחזור במועד" ו"נקבעה פגישה" פותחים את טופס היומן,
-   "הפך/ה ללקוח/ה" את טופס הלקוח/ה, ו"לא רלוונטי" את הארכוב (ששואל על השלב הסופי).
-   זה דיווח עצמי: לא markLeadResponded (הסקיל lead-card, כלל 2). */
-/* [תוצאה, תווית, השלב שאליו היא מקדמת, מה עוד קורה]. בלי "מה עוד" - שם השלב
+   הסוכן/ת), ולא זז אחורה. "לא ענה" ו"לחזור במועד" פותחים בורר מועד (מתי לחזור,
+   leadSetNext), "נקבעה פגישה" את טופס היומן, "הפך/ה ללקוח/ה" את טופס הלקוח/ה,
+   ו"לא רלוונטי" את הארכוב (ששואל על השלב הסופי). "דיברנו", "לקוח/ה" ו"נסגר"
+   מסירים את המועד שנקבע. זה דיווח עצמי: לא markLeadResponded (הסקיל lead-card, כלל 2).
+   [תוצאה, תווית, השלב שאליו היא מקדמת, מה עוד קורה]. בלי "מה עוד" - שם השלב
    מ-LEAD_STAGE_LABEL (crm.js), כדי ששינוי שם של שלב יגיע גם לכאן. */
 const LEAD_OUTCOMES = [
   ['contacted', 'דיברנו', 'contacted', ''],
-  ['callback', 'לחזור במועד', 'contacted', 'משימה ביומן'],
+  ['no_answer', 'לא ענה', '', 'ניסיון בלי מענה, ומתי לנסות שוב'],
+  ['callback', 'לחזור במועד', 'contacted', 'מתי לחזור'],
   ['meeting', 'נקבעה פגישה / סיור', 'meeting', 'פגישה ביומן'],
   ['client', 'הפך/ה ללקוח/ה', 'contacted', 'כרטיס לקוח/ה עם מה שזוהה'],
   ['won', 'נסגר בהצלחה', 'won', ''],
   ['not_relevant', 'לא רלוונטי', '', 'לארכיון'],
 ];
-
 function toggleLeadOutcome(card, lead, agentId, call){
   const box = card.querySelector('.lp-outcome');
   const btn = card.querySelector('[data-lp-outcome]');
@@ -496,8 +547,10 @@ function toggleLeadOutcome(card, lead, agentId, call){
   if (btn) btn.setAttribute('aria-expanded', String(open));
   if (!open) return;
   const stage = leadStageOf(lead);
+  // לפני המיגרציה אין עמודת ניסיונות, ו"לא ענה" לא היה נשמר
+  const list = LEAD_OUTCOMES.filter(o => leadNextReady || o[0] !== 'no_answer');
   box.innerHTML = `<div class="lp-oc-list" role="group" aria-label="מה קרה עם הליד">`
-    + LEAD_OUTCOMES.map(([k, label, to, sub]) => `<button type="button" class="lp-oc" data-oc="${k}"${k === stage ? ' aria-pressed="true"' : ''}>`
+    + list.map(([k, label, to, sub]) => `<button type="button" class="lp-oc" data-oc="${k}"${k === stage ? ' aria-pressed="true"' : ''}>`
       + `<b>${esc(label)}</b><span>${esc(sub || 'השלב: ' + LEAD_STAGE_LABEL[to])}</span></button>`).join('')
     + `</div><label class="lp-oc-note-wrap"><span class="sr-only">הערה</span>`
     + `<textarea class="lp-oc-note" rows="2" maxlength="500" placeholder="הערה למעקב (לא חובה)"></textarea></label>`;
@@ -508,32 +561,115 @@ function toggleLeadOutcome(card, lead, agentId, call){
   box.querySelector('[data-oc]').focus();
 }
 
+/* הכתיבה עצמה במסד (‏lead_apply_outcome, ‏20280105090000): השלב, ההערה, הניסיונות
+   ומה נסגר ביומן - בטרנזקציה אחת, והשורה חוזרת אחרי הטריגרים. לפני שהמיגרציה
+   רצה (leadNextReady = false) - השלב וההערה ישירות, כמו בשלב 1. */
 async function applyLeadOutcome(lead, kind, noteText, agentId, call, btn){
-  const cur = leadWork.get(lead.id) || {};
-  const patch = {};
-  const text = String(noteText || '').trim();
-  if (text){
-    const line = tabShortDate(new Date()) + ': ' + text;
-    patch.note = (cur.note ? cur.note + '\n' + line : line).slice(-2000);
-  }
-  const target = (LEAD_OUTCOMES.find(o => o[0] === kind) || [])[2];
-  const was = cur.stage || 'new';
-  if (target && LEAD_STAGE_ORDER.indexOf(target) > LEAD_STAGE_ORDER.indexOf(was)) patch.stage = target;
-  if (Object.keys(patch).length){
-    btn.disabled = true;
-    const ok = await saveLeadWork(lead, patch);
-    btn.disabled = false;
-    if (!ok) return;
-    if (was === 'new' && patch.stage) crmTrackLead('handled');
-  }
+  const card = btn.closest('.lp-card');
   const name = lead.display_name || '';
   if (kind === 'not_relevant'){ archiveLead(lead, btn, agentId); return; }
+  const was = leadStageOf(lead);
+  btn.disabled = true;
+  let row;
+  if (leadNextReady){
+    const { data, error } = await sb.rpc('lead_apply_outcome', { p_lead_id: lead.id, p_kind: kind, p_note: noteText || null });
+    if (error){ btn.disabled = false; showToast('השמירה נכשלה: ' + heErr(error)); return; }
+    row = data;
+    leadWork.set(lead.id, row);
+    scheduleNavCounts();
+  } else {
+    const cur = leadWork.get(lead.id) || {};
+    const patch = {};
+    const text = String(noteText || '').trim();
+    if (text) patch.note = ((cur.note ? cur.note + '\n' : '') + tabShortDate(new Date()) + ': ' + text).slice(-2000);
+    const target = (LEAD_OUTCOMES.find(o => o[0] === kind) || [])[2];
+    if (target && LEAD_STAGE_ORDER.indexOf(target) > LEAD_STAGE_ORDER.indexOf(was)) patch.stage = target;
+    if (Object.keys(patch).length && !(await saveLeadWork(lead, patch))){ btn.disabled = false; return; }
+    row = leadWork.get(lead.id) || {};
+  }
+  btn.disabled = false;
+  const moved = (row.stage || 'new') !== was;
+  if (was === 'new' && moved) crmTrackLead('handled');
+  // "פגישה" במסלול בלי יומן: המועד שלה הוא "מתי לחזור". ‏row.agenda - הגייט של המסד
+  // (מסלול וחיוב), לא assistantTierOk שבודק מסלול בלבד
+  const pick = kind === 'no_answer' || kind === 'callback' || (kind === 'meeting' && row.agenda === false);
+  if (pick && leadNextReady && card){ leadShowScheduler(card, lead, agentId, kind); return; }
   renderLeads(agentId);
-  if (kind === 'callback') openAgendaForm({ kind:'task', title: name ? 'לחזור ל' + name : 'לחזור לליד' });
-  else if (kind === 'meeting') openAgendaForm({ kind:'meeting', title: name ? 'פגישה עם ' + name : 'פגישה' });
+  if (kind === 'callback') openAgendaForm({ kind:'task', title: name ? 'לחזור ל' + name : 'לחזור לליד', leadId: lead.id });
+  else if (kind === 'meeting') openAgendaForm({ kind:'meeting', title: name ? 'פגישה עם ' + name : 'פגישה', leadId: lead.id });
   else if (kind === 'client') leadToClient(lead, call);
-  else showToast(patch.stage ? 'השלב עודכן: ' + LEAD_STAGE_LABEL[patch.stage]
-    : patch.note ? 'ההערה נשמרה' : 'השלב כבר ' + LEAD_STAGE_LABEL[was] + ', בלי שינוי');
+  else showToast(moved ? 'השלב עודכן: ' + LEAD_STAGE_LABEL[row.stage]
+    : String(noteText || '').trim() ? 'ההערה נשמרה' : 'השלב כבר ' + LEAD_STAGE_LABEL[was] + ', בלי שינוי');
+}
+
+/* בורר "מתי לחזור" בתוך "תוצאה": ארבע אפשרויות מהירות (המועד המדויק מתחת לכל
+   אחת) ומועד חופשי. יום שנופל בשבת עובר ליום ראשון. */
+function leadSchedOptions(){
+  const at = (days, h) => {
+    const d = agendaDayStart(days); d.setHours(h);
+    if (d.getDay() === 6) d.setDate(d.getDate() + 1);
+    return d;
+  };
+  const soon = new Date(Date.now() + 2 * 3600e3);
+  soon.setMinutes(Math.ceil(soon.getMinutes() / 15) * 15, 0, 0);
+  // "בעוד שעתיים" רק בשעות שמתקשרים (8:00-21:00) ולא בשבת. אחרת אחר הצהריים:
+  // היום אם 16:00 עוד לפנינו (אחרי חצות), ואם לא - מחר
+  const today16 = at(0, 16);
+  const first = soon.getHours() >= 8 && soon.getHours() < 21 && soon.getDay() !== 6 ? ['בעוד שעתיים', soon]
+    : today16 > Date.now() + 3600e3 ? [today16.getDate() === new Date().getDate() ? 'היום אחר הצהריים' : 'ביום ראשון אחר הצהריים', today16]
+    : ['מחר אחר הצהריים', at(1, 16)];
+  return [first, ['מחר בבוקר', at(1, 10)], ['בעוד יומיים', at(2, 10)], ['בעוד שבוע', at(7, 10)]];
+}
+
+function leadShowScheduler(card, lead, agentId, kind){
+  const box = card.querySelector('.lp-outcome');
+  box.hidden = false;
+  const opts = leadSchedOptions();
+  const attempts = leadAttemptsText((leadWork.get(lead.id) || {}).attempts);
+  const head = kind === 'meeting' ? 'מתי הפגישה?'
+    : kind === 'no_answer' ? (attempts || 'לא ענה') + '. מתי לנסות שוב?' : 'מתי לחזור?';
+  // אלמנט חדש ולא innerHTML על הקופסה: המאזין יושב עליו ונעלם איתו, ולא נצבר בפתיחה הבאה
+  const wrap = document.createElement('div');
+  wrap.className = 'lp-sched';
+  wrap.setAttribute('role', 'group');
+  wrap.setAttribute('aria-label', head);
+  wrap.innerHTML = `<p class="lp-sched-h">${esc(head)}</p>`
+    + `<div class="lp-sched-opts">` + opts.map(([label, d], i) => `<button type="button" class="lp-oc" data-sched="${i}">`
+      + `<b>${esc(label)}</b><span>${esc(leadWhenText(d.getTime()))}</span></button>`).join('') + `</div>`
+    + `<div class="lp-sched-custom"><label><span>מועד אחר</span><input type="datetime-local" class="lp-sched-input"></label>`
+    + `<button type="button" class="ui-btn ui-btn--secondary" data-sched="custom">קביעה</button></div>`
+    + `<button type="button" class="ui-link" data-sched="none">בלי מועד</button>`;
+  box.replaceChildren(wrap);
+  wrap.addEventListener('click', async e => {
+    const b = e.target.closest('[data-sched]');
+    if (!b) return;
+    const v = b.dataset.sched;
+    if (v === 'none'){ renderLeads(agentId); return; }
+    const d = v === 'custom' ? new Date(wrap.querySelector('.lp-sched-input').value) : opts[Number(v)][1];
+    if (!d || isNaN(d)){ showToast('צריך לבחור תאריך ושעה'); return; }
+    if (d < Date.now()){ showToast('המועד כבר עבר - צריך לבחור מועד עתידי'); return; }
+    b.disabled = true;
+    const mode = await leadSetNext(lead, d, kind === 'meeting' ? 'פגישה' : 'לחזור');
+    b.disabled = false;
+    if (!mode) return;
+    renderLeads(agentId);
+    showToast((kind === 'meeting' ? 'פגישה ' : 'לחזור ') + leadWhenText(d.getTime()) + (mode === 'agenda' ? ' · נוסף ליומן עם תזכורת' : ''));
+  });
+  wrap.querySelector('[data-sched]').focus();
+}
+
+/* קביעת המועד במסד (‏lead_set_next): במסלול עם יומן - משימת "שיחה" עם התזכורות
+   שלה במקום המשימות הקודמות של הליד, וב-Pay&GO - המועד בלבד (החלטת תומר,
+   5.12.2026). איזה מסלול - המסד מחליט, באותו גייט של היומן. מחזיר 'agenda' / 'lead' / null. */
+async function leadSetNext(lead, at, verb){
+  const name = lead.display_name || '';
+  const { data, error } = await sb.rpc('lead_set_next', { p_lead_id: lead.id, p_at: at.toISOString(),
+    p_title: verb === 'פגישה' ? (name ? 'פגישה עם ' + name : 'פגישה') : (name ? 'לחזור ל' + name : 'לחזור לליד') });
+  if (error || !data){ showToast(/bad_time/.test((error && error.message) || '') ? 'המועד צריך להיות מעכשיו ועד שנה קדימה' : agendaErrorText(error)); return null; }
+  leadWork.set(lead.id, data);
+  scheduleNavCounts();
+  if (data.mode === 'agenda') loadAgenda().catch(() => {});
+  return data.mode;
 }
 
 /* מדידה של הפעולות בלי לפתוח את הכרטיס. ב-CRM אין events.js, אז בלי
@@ -641,7 +777,7 @@ function leadToClient(lead, call){
 function openLeadUnified(id){
   const lead = allLeads.find(l => l.id === id);
   if (!lead) return;
-  leadsTab = archivedLeadIds.has(id) ? 'archive' : leadStageOf(lead) === 'new' ? 'new' : 'work';
+  leadsTab = archivedLeadIds.has(id) ? 'archive' : leadScheduledLater(lead) ? 'sched' : leadStageOf(lead) === 'new' ? 'new' : 'work';
   leadsSrc = 'all';
   leadsOpenDetails.add(id);
   const visitor = leadVisitorOf.get(id);
