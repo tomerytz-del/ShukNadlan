@@ -40,7 +40,7 @@ const rows = [...filler(2500), { id: 3000, license_number: "55-123", erased_at: 
 const db = fakeDb(rows);
 const found = await cardsWithLicense(db, "55123");
 check("מוצא כרטיס אחרי השורה ה-2,500", found.length === 1 && found[0].id === 3000, JSON.stringify(found));
-check("קורא בארבעה עמודים", db.calls() === 3 || db.calls() === 4, String(db.calls()));
+check("קורא בשלושה עמודים", db.calls() === 3, String(db.calls()));
 check("כרטיס שנמחק לא נספר", !found.some((r) => r.id === 3001));
 
 const exact = fakeDb(filler(1000));
