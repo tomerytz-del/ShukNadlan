@@ -10,7 +10,7 @@ index.html אחד. אין כאן רשת, מסד או קול - זה ב-build.py -
 במקומו, ו-check_safe.cjs מודד אותו בדפדפן מול הגבולות האלה.
 
 שלוש העריכות שונות בפריסה, בתנועה ובמעבר, ושומרות על אותה שורה עליונה
-(מחיר + סוכן/ת) ואותו כרטיס סיום - זה מה שמזהה את הרילס כשלנו:
+(מחיר + סוכן/ת), אותו לוגו של שוק נדל״ן בצד לאורך כל הסרטון ואותו כרטיס סיום - זה מה שמזהה את הרילס כשלנו:
 
   band     התמונה כפס רוחב מלא, הכיתוב עליה, תנועה אופקית, מעבר בעמעום
   full     התמונה על כל המסך, הכיתוב בלוח כהה, מעבר בדחיפת זום
@@ -23,7 +23,7 @@ SAFE = {"left": 65, "right": 1015, "top": 270, "bottom": 1250, "icon_x": 960, "i
 XF = 0.5  # חפיפה בין סצנות, בשניות
 
 # רוחב השורה שבה הכיתוב חייב להיכנס, לכל עריכה (פיקסלים)
-CAP_W = {"band": 830, "full": 790, "gallery": 950}
+CAP_W = {"band": 830, "full": 790, "gallery": 650}   # gallery: הלוגו יושב משמאל לכיתוב
 
 
 def pick_variant(listing_number):
@@ -68,16 +68,20 @@ html, body { width:1080px; height:1920px; overflow:hidden; background:var(--navy
 #ag .n { font-weight:800; white-space:nowrap; }
 #ag .o { font-size:27px; font-weight:500; color:var(--sand); white-space:nowrap; margin-top:2px; }
 #ag .m { font-size:25px; font-weight:400; color:var(--mute); white-space:nowrap; margin-top:2px; }
+/* הלוגו של שוק נדל״ן: באותו מקום בצד, מהפריים הראשון עד האחרון, גם מעל כרטיס הסיום */
+#brand { position:absolute; left:65px; top:446px; z-index:61; display:flex; align-items:center; gap:12px; direction:rtl; padding:8px 20px 8px 12px; border-radius:999px; background:rgba(18,40,64,.78); }
+#brand img { height:96px; filter:drop-shadow(0 2px 6px rgba(0,0,0,.45)); }
+#brand .w { font-size:34px; font-weight:800; white-space:nowrap; }
 #end { position:absolute; inset:0; z-index:60; overflow:hidden; }
-#end .inner { position:absolute; left:100px; right:100px; top:290px; height:950px; display:flex; flex-direction:column; align-items:center; justify-content:space-between; text-align:center; }
-#elogo { width:150px; height:150px; border-radius:26px; object-fit:contain; background:#fff; }
+#end .inner { position:absolute; left:100px; right:100px; top:580px; height:665px; display:flex; flex-direction:column; align-items:center; justify-content:space-between; text-align:center; }
+#elogo { width:110px; height:110px; border-radius:20px; object-fit:contain; background:#fff; }
 #en { font-weight:800; white-space:nowrap; }
 #eo { font-weight:500; color:var(--sand); white-space:nowrap; margin-top:4px; }
 #eprice { font-weight:800; line-height:1; color:var(--gold); direction:ltr; white-space:nowrap; }
 #esuf { font-size:34px; font-weight:600; color:var(--paper); white-space:nowrap; margin-top:6px; }
 #espec { font-weight:500; white-space:nowrap; margin-top:10px; }
 #eaddr { font-size:30px; font-weight:400; color:var(--mute); white-space:nowrap; margin-top:6px; }
-#ephone { font-size:70px; font-weight:800; direction:ltr; white-space:nowrap; background:var(--paper); color:var(--navy); padding:12px 50px; border-radius:999px; }
+#ephone { font-size:64px; font-weight:800; direction:ltr; white-space:nowrap; background:var(--paper); color:var(--navy); padding:12px 50px; border-radius:999px; }
 #esite { display:flex; flex-direction:column; align-items:center; }
 #esite .row { display:flex; align-items:center; gap:18px; direction:ltr; }
 #esite img { height:80px; }
@@ -100,7 +104,7 @@ CSS_VARIANT = {
 .cap { position:absolute; left:65px; right:130px; top:985px; padding:26px 36px 30px; text-align:right; background:rgba(18,40,64,.86); border-right:10px solid var(--gold); border-radius:26px; }
 """,
     "gallery": """
-.cap { position:absolute; left:65px; right:65px; top:445px; text-align:right; }
+.cap { position:absolute; left:365px; right:65px; top:445px; text-align:right; }
 .rule { height:8px; width:230px; background:var(--gold); border-radius:4px; margin-top:22px; margin-right:0; transform-origin:right center; }
 .card { position:absolute; left:40px; top:735px; width:1000px; height:770px; overflow:hidden; border-radius:38px; border:5px solid var(--gold); box-shadow:0 24px 70px rgba(0,0,0,.55); }
 .ph { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
@@ -204,6 +208,9 @@ def compose(m, variant):
            + (f'<div class="m">מודעה {e(str(m["listing"]))}</div>' if m.get("listing") else "")
            + '</div></div></div>')
 
+    brand = (f'<div id="brand" class="clip" data-start="0" data-duration="{total}" data-track-index="3" data-safe="{top_t}">'
+             f'<img src="{e(m["site_logo"])}" alt=""><div class="w">שוק נדל״ן</div></div>') if m.get("site_logo") else ""
+
     et = round(c + 2.6, 2)
     W = 880
     e1 = ((f'<img id="elogo" src="{e(m["logo"])}" alt="">' if has_logo else "")
@@ -213,12 +220,11 @@ def compose(m, variant):
           + (f'<div id="esuf">{e(m["price_suffix"])}</div>' if m.get("price_suffix") else "")
           + (f'<div id="espec" style="font-size:{fit(m["spec"], W, 36, 24, 0.52)}px">{e(m["spec"])}</div>' if m.get("spec") else "")
           + (f'<div id="eaddr">{e(m["addr"])}</div>' if m.get("addr") else ""))
-    site_logo = f'<img src="{e(m["site_logo"])}" alt="">' if m.get("site_logo") else ""
     end = (f'<div id="end" class="clip" data-start="{c:.2f}" data-duration="{total - c:.2f}" data-track-index="4">'
            f'<img class="bg" src="{e(m["closing"]["bg"])}" alt=""><div class="tint" style="background:rgba(18,40,64,.9)"></div>'
            f'<div class="inner"><div id="e1" data-safe="{et}">{e1}</div><div id="e2" data-safe="{et}">{e2}</div>'
            + (f'<div id="ephone" data-safe="{et}">{e(m["phone"])}</div>' if m.get("phone") else "")
-           + f'<div id="esite" data-safe="{et}"><div class="row">{site_logo}<div class="u">{e(m.get("site") or "")}</div></div>'
+           + f'<div id="esite" data-safe="{et}"><div class="row"><div class="u">{e(m.get("site") or "")}</div></div>'
            + (f'<div id="edisc">{e(m["disclosure"])}</div>' if m.get("disclosure") else "")
            + '</div></div></div>')
 
@@ -227,6 +233,7 @@ def compose(m, variant):
 
     js += [
         'tl.fromTo("#top", {opacity:0, y:-30}, {opacity:1, y:0, duration:.5, ease:"power3.out"}, 0.1);',
+        'tl.fromTo("#brand", {opacity:0, x:-30}, {opacity:1, x:0, duration:.5, ease:"power3.out"}, 0.3);',
         f'tl.fromTo("#end", {{opacity:0}}, {{opacity:1, duration:{XF}, ease:"power1.inOut"}}, {c:.2f});',
         f'tl.fromTo("#e1", {{opacity:0, y:-30}}, {{opacity:1, y:0, duration:.5, ease:"power3.out"}}, {c + 0.3:.2f});',
         f'tl.fromTo("#e2", {{opacity:0, scale:.9}}, {{opacity:1, scale:1, duration:.55, ease:"back.out(1.5)"}}, {c + 0.7:.2f});',
@@ -236,7 +243,7 @@ def compose(m, variant):
     ]
     # אלמנט שאינו בדף (סצנה בלי תווית או בלי שורה שנייה) - GSAP מזהיר ומדלג; מסננים כדי שהלוג יישאר נקי
     ids = set()
-    doc_body = "".join(parts) + top + end
+    doc_body = "".join(parts) + top + brand + end
     for line in js:
         sel = (line.split('"') + [""])[1]
         if sel.startswith("#") and f'id="{sel[1:]}"' not in doc_body:
@@ -254,6 +261,7 @@ def compose(m, variant):
 <body>
 <div id="root" data-composition-id="main" data-start="0" data-duration="{total}" data-width="1080" data-height="1920">{"".join(parts)}
   {top}
+  {brand}
   {end}{audio}
 </div>
 <script>

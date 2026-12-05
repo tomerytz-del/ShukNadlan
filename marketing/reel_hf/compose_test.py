@@ -40,6 +40,7 @@ def main():
         for clip in re.findall(r'<div id="[^"]+" class="clip[^>]*>', doc):
             assert "data-start=" in clip and "data-duration=" in clip, clip
         assert doc.count('class="clip scene"') == 2, v
+        assert 'id="brand"' in doc and 'assets/sn_logo.png' in doc, v   # הלוגו שלנו בכל רילס
         assert not re.search("[–—―]", doc), v
         # סצנה בלי תווית או בלי שורה שנייה: אין אלמנט, ולכן גם אין תנועה שמצביעה עליו
         assert 'id="lb0"' not in doc and '"#lb0"' not in doc, v
