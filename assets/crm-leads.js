@@ -896,20 +896,48 @@ function fillLeadDetails(box, group, agentId){
   const lead = group[0];
   box.innerHTML = '<div class="lead-card lc lp-need">' + leadNeedHtml(lead, true) + '</div>';
   if (lead.status !== 'unlocked') return;
-  if (leadWorkReady) buildLeadWork(box.querySelector('.lc-work'), lead, archivedLeadIds.has(lead.id), () => renderLeads(agentId));
+  const work = box.querySelector('.lc-work');
+  if (leadWorkReady) buildLeadWork(work, lead, archivedLeadIds.has(lead.id), () => renderLeads(agentId));
   const call = leadCallById.get(lead.id);
-  if (call) box.appendChild(leadCallBlock(call));
+  if (call) box.appendChild(leadCallBlock(call, leadWorkReady ? work : null));
 }
 
-/* השיחה בפרטים: אותה שורה של יומן השיחות (callRowHtml, ‏callById והמאזין
-   data-call-act ב-crm.js) - הסיכום, הצעד הבא, ההקלטה והתמלול - בלי ארכוב ומחיקה. */
-function leadCallBlock(call){
+/* השיחה בפרטים, בלשוניות כמו שיחה באזור ההטמעה: "סיכום" הוא אותה שורה של יומן
+   השיחות (callRowHtml, ‏callById והמאזין data-call-act ב-crm.js) - הסיכום, הצעד הבא
+   וההקלטה - בלי ארכוב ומחיקה; "תמלול" הוא הטקסט המלא; "הערות" הוא השלב וההערה של
+   הליד (lead_work), שעוברים לכאן מהכרטיס. הלשונית שנבחרה נשמרת בין לידים. */
+let leadCallTab = 'summary';
+function leadCallBlock(call, work){
   // אותו אובייקט של יומן השיחות אם הוא כבר נטען, כדי ש"חזרתי" יעדכן את שניהם
   if (callById.has(call.id)) call = callById.get(call.id);
   else callById.set(call.id, call);
+  const tabs = [['summary', 'סיכום'], ['transcript', 'תמלול']];
+  if (work) tabs.push(['notes', 'הערות']);
+  if (!tabs.some(t => t[0] === leadCallTab)) leadCallTab = 'summary';
+  const transcript = call.transcript
+    ? '<div class="call-transcript">' + esc(call.transcript) + '</div>'
+    : '<p class="lp-call-empty">' + (call.status === 'answered' && !call.error ? 'התמלול עוד בעבודה.' : 'אין תמלול לשיחה הזו.') + '</p>';
   const sec = document.createElement('section');
   sec.className = 'lp-call';
-  sec.innerHTML = '<h4 class="lp-call-h">השיחה</h4>' + callRowHtml(call, true, true);
+  sec.innerHTML = '<h4 class="lp-call-h">השיחה</h4>'
+    + '<div class="ui-tabs lp-call-tabs" role="tablist" aria-label="השיחה">'
+    + tabs.map(([k, label]) => `<button type="button" class="ui-tab" role="tab" data-call-tab="${k}" aria-selected="${k === leadCallTab}">${label}</button>`).join('')
+    + '</div>'
+    + `<div class="lp-call-panel" role="tabpanel" data-call-panel="summary">${callRowHtml(call, true, true)}</div>`
+    + `<div class="lp-call-panel" role="tabpanel" data-call-panel="transcript">${transcript}</div>`
+    + (work ? '<div class="lp-call-panel" role="tabpanel" data-call-panel="notes"></div>' : '');
+  if (work) sec.querySelector('[data-call-panel="notes"]').appendChild(work);
+  const show = () => {
+    sec.querySelectorAll('[data-call-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.callTab === leadCallTab)));
+    sec.querySelectorAll('[data-call-panel]').forEach(p => { p.hidden = p.dataset.callPanel !== leadCallTab; });
+  };
+  sec.querySelector('.lp-call-tabs').addEventListener('click', e => {
+    const b = e.target.closest('[data-call-tab]');
+    if (!b) return;
+    leadCallTab = b.dataset.callTab;
+    show();
+  });
+  show();
   return sec;
 }
 
