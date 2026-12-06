@@ -21,6 +21,7 @@ on:
       - "scripts/ops_workflow_health_test.py"
       - "scripts/ops_probe_codes_test.py"
       - "scripts/ops_rpc_sample_test.py"
+      - "scripts/ops_seq_scan_test.py"
       - "scripts/ops_search_rules_test.py"
       - "scripts/ops_area_names_test.py"
       - "scripts/ops_search_words_test.py"
@@ -47,6 +48,7 @@ on:
       - "scripts/ops_workflow_health_test.py"
       - "scripts/ops_probe_codes_test.py"
       - "scripts/ops_rpc_sample_test.py"
+      - "scripts/ops_seq_scan_test.py"
       - "scripts/ops_search_rules_test.py"
       - "scripts/ops_area_names_test.py"
       - "scripts/ops_search_words_test.py"
@@ -122,6 +124,11 @@ jobs:
       # של PostgREST. על notification_push_claim ב-20.11.2026.
       - name: ‏שאילתה איטית נושאת את שם הפונקציה
         run: python3 scripts/ops_rpc_sample_test.py
+
+      # ‏seq_scan נמדד בסריקות ליום ולא במונה המצטבר, ומשפט מתוך פקודת cron
+      # מזוהה ככזה. על pwa_install_events ו-csm_notify_run ב-6.12.2026.
+      - name: ‏seq_scan לפי קצב, ופקודת cron מזוהה
+        run: python3 scripts/ops_seq_scan_test.py
 
       # ‏פונקציות פומביות מוצהרות (PUBLIC_RPC): משתיקות רק קריאה, וכל שם קיים.
       - name: ‏anon_secdef מדווחת בדיוק מתי שצריך

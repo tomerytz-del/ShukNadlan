@@ -336,7 +336,13 @@ export default async function handler(request: Request, context: Context) {
   const html = await res.text();
   const headers = new Headers(res.headers);
   headers.delete("content-length");
-  const passthrough = () => new Response(html, { status: res.status, headers });
+  /* דף שיוצא בלי מילוי (כשל מסד, או בלוק שכבר קיים) אינו נשמר ב-CDN: עם
+     cache: "manual" תשובה בלי הכותרת הייתה תלויה בכותרות של הקובץ הסטטי,
+     וכשל מסד היה יכול להיתקע במטמון (כמו unfilled ב-og-tags.ts). */
+  const passthrough = () => {
+    headers.set("Netlify-CDN-Cache-Control", "no-store");
+    return new Response(html, { status: res.status, headers });
+  };
   if (html.includes("CollectionPage")) return passthrough();
 
   const got = page.path === "/agencies" ? await loadDefaultMarketAgencies() : await rowsOf(page.query);
@@ -361,4 +367,9 @@ export const config: Config = {
     "/professionals", "/professionals.html",
     "/articles", "/articles.html",
   ],
+  /* ‏cache: "manual" הוא מה שגורם ל-Netlify-CDN-Cache-Control לחול. בלעדיו
+     הכותרת נכתבה והפונקציה רצה בכל בקשה בכל זאת, כולל חמש הקריאות למסד של
+     ‏/agencies (נמדד 6.12.2026: חמש בקשות רצופות, 485-1,150ms עד הבייט הראשון,
+     מול 150-280ms לדף סטטי; slow_ttfb בשלוש סריקות רצופות). */
+  cache: "manual",
 };

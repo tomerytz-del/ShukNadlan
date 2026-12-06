@@ -1,5 +1,5 @@
 /* ‏JSON-LD של רשימות: @graph תקין, בלי שדות ריקים, ובלי בלוק כפול. */
-import handler, { filterDefaultMarketOffices } from "../netlify/edge-functions/index-jsonld.ts";
+import handler, { config, filterDefaultMarketOffices } from "../netlify/edge-functions/index-jsonld.ts";
 
 const HTML = `<!DOCTYPE html><html><head><title>t</title></head><body><h1>x</h1></body></html>`;
 
@@ -134,7 +134,11 @@ check("projects לא בפונקציה הזו", projectsHtml === HTML);
 
 globalThis.fetch = (async () => new Response("no", { status: 500 })) as typeof fetch;
 const downRes = await handler(new Request("https://shuknadlan.co.il/agencies"), context());
-check("כשל מסד לא נשמר במטמון", !downRes.headers.get("Netlify-CDN-Cache-Control") && (await downRes.text()) === HTML);
+check("כשל מסד לא נשמר במטמון", downRes.headers.get("Netlify-CDN-Cache-Control") === "no-store" && (await downRes.text()) === HTML);
+
+/* ‏הכותרת לבדה אינה מטמון: בלי cache: "manual" הפונקציה רצה בכל בקשה. */
+check('cache: "manual" ב-config', (config as { cache?: string }).cache === "manual");
+check("בלוק שכבר קיים לא נשמר במטמון", again.headers.get("Netlify-CDN-Cache-Control") === "no-store");
 
 if (failed) {
   console.error(`\n${failed} בדיקות נכשלו`);

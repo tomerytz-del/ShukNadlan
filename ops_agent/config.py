@@ -66,7 +66,14 @@ class Thresholds:
     # טבלה שגדולה מזה ונסרקת ברצף היא אינדקס חסר שממתין לקרות. מתחת לזה
     # ‏Postgres בוחר seq scan בכוונה והוא צודק.
     seq_scan_min_rows: int = 2_000
-    seq_scan_min_scans: int = 500
+    # סריקות רצף **ליום**, לא המונה המצטבר מאז איפוס הסטטיסטיקה (עד
+    # 6.12.2026 הסף היה 500 סריקות "אי פעם", ו-`pwa_install_events` חצתה
+    # אותו עם 9 ביום על פני 135 יום). הכיול מהמסד עצמו, באותו יום: לכל טבלה
+    # יש רעש רקע של 10-20 סריקות מלאות ביום שאינן שאילתה של המוצר - הגיבוי
+    # (pg_dump), הסריקה הזו עצמה, ופאנל ניהול (pwa_install_events 9,
+    # market_deal_import_runs 11, deal_settlements 20, notif_cadence_digest
+    # 21). ‏50 הוא פי 2.5 מעל הרקע הגבוה.
+    seq_scan_min_per_day: float = 50.0
 
     # אינדקס שלא נקרא אף פעם ותופס מקום — עולה בכל INSERT ולא מחזיר דבר.
     unused_index_min_kb: int = 64
