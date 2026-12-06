@@ -882,6 +882,13 @@ MARKET_HOOD_ALIAS_MIN = 20
 # "עדכן עסקאות" לא הורץ, ולא יותר: מחזור של 30 יום + 14 = כמעט חודש וחצי
 # בלי עסקאות חדשות בדוח ה-CMA.
 DEAL_SYNC_GRACE_DAYS = 14
+# ‏יישוב שאין לו אף עסקה ב-market_deals_official חוזר לתור של deal_sync_plan
+# פעם ב-120 יום ולא ב-sync_every_days (‏5.11.2026: כמעט תמיד אין לו נתונים
+# ב-GovMap). ‏**המספר חייב להיות זהה לזה שבפונקציה במסד.** ‏2.12.2026: הממצא
+# מדד את כולם לפי 30 יום, ו-41 מתוך 43 ה"חורגים" היו יישובים כאלה שהמחזור
+# כלל לא אמור להגיע אליהם עדיין - ממצא שאף הרצה של הסוכן לא יכלה לסגור,
+# ושהיה גדל ל-252 תוך יומיים (‏docs/settlement-deals.md).
+DEAL_SYNC_EMPTY_DAYS = 120
 
 
 def _deal_sync_cycle(ctx) -> Iterator[Finding]:
@@ -906,12 +913,26 @@ def _deal_sync_cycle(ctx) -> Iterator[Finding]:
     rows = ctx.db.rows(
         """
         -- deal_sync:cycle
-        select count(*) filter (where s.active and not (
-                   s.last_synced_at is null and s.last_status like 'שגיאה:%%')
-                 and (
-                 (s.last_synced_at is null and s.created_at < now() - make_interval(days => %s))
-                 or s.last_synced_at < now() - make_interval(days => s.sync_every_days + %s)))
-                                                                         as overdue,
+        with s as (
+          select x.*,
+                 not (x.last_synced_at is null and x.last_status like 'שגיאה:%%') as in_cycle,
+                 -- אותו מחזור ש-deal_sync_plan מתכנן לפיו: יישוב בלי אף עסקה
+                 -- במאגר חוזר לתור פעם ב-DEAL_SYNC_EMPTY_DAYS, לא ב-sync_every_days.
+                 case when exists (select 1 from public.market_deals_official o
+                                    where o.city = x.name)
+                      then x.sync_every_days else %s end                 as cycle_days
+            from public.deal_settlements x
+        ), o as (
+          select s.*,
+                 s.active and s.in_cycle and (
+                   (s.last_synced_at is null and s.created_at < now() - make_interval(days => %s))
+                   or s.last_synced_at < now() - make_interval(days => s.cycle_days + %s))
+                                                                         as is_overdue
+            from s
+        )
+        select count(*) filter (where s.is_overdue)                      as overdue,
+               count(*) filter (where s.is_overdue
+                                  and s.last_status like 'שגיאה:%%')  as overdue_failing,
                count(*) filter (where s.active and s.last_synced_at is not null
                                   and s.last_status like 'שגיאה:%%')  as failing,
                count(*) filter (where s.active and s.last_synced_at is null
@@ -930,12 +951,10 @@ def _deal_sync_cycle(ctx) -> Iterator[Finding]:
                max(s.last_synced_at)                                     as last_ok,
                extract(day from now() - max(s.last_synced_at))::int      as last_ok_days,
                (array_agg(s.name order by coalesce(s.last_synced_at, s.created_at))
-                  filter (where s.active and not (
-                    s.last_synced_at is null and s.last_status like 'שגיאה:%%')))[1:5]
-                                                                         as oldest
-          from public.deal_settlements s
+                  filter (where s.is_overdue))[1:5]                      as oldest
+          from o s
         """,
-        (DEAL_SYNC_GRACE_DAYS, DEAL_SYNC_GRACE_DAYS),
+        (DEAL_SYNC_EMPTY_DAYS, DEAL_SYNC_GRACE_DAYS, DEAL_SYNC_GRACE_DAYS),
     ) or []
     if not rows:
         return
@@ -945,11 +964,15 @@ def _deal_sync_cycle(ctx) -> Iterator[Finding]:
     overdue = int(r.get("overdue") or 0)
     if not overdue:
         return
-    failing = int(r.get("failing") or 0)
+    # ‏"מהם נכשלים" נספר בתוך החורגים. ‏`failing` הוא כל מי שעודכן בעבר ונכשל
+    # עכשיו, גם אם עוד לא חרג - ולכן הכותרת אמרה "43 חורגים - 18 מהם" על
+    # קבוצה שאינה תת-קבוצה.
+    failing = int(r.get("overdue_failing") or 0)
     days = r.get("last_ok_days")
     stopped = days is None or int(days) > DEAL_SYNC_GRACE_DAYS
     evidence = {"overdue": overdue, "active": int(r.get("active") or 0),
-                "failing": failing, "last_ok": str(r.get("last_ok")),
+                "failing": failing, "failing_all": int(r.get("failing") or 0),
+                "last_ok": str(r.get("last_ok")),
                 "oldest": list(r.get("oldest") or [])}
     if stopped:
         yield Finding(
