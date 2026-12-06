@@ -108,6 +108,8 @@ export type BoardCriteria = {
   neighborhoodIds?: string[];
   /** השם שנשאל, להתאמה גם לטקסט החופשי שבמודעה (neighborhood), כשהשכונה לא התפענחה. */
   neighborhoodText?: string | null;
+  /** מילות שם הרחוב, בלי מספר בית (listing_inventory.street). כל מילה חייבת להופיע, בכל סדר. מודעה בלי רחוב אינה נכללת. */
+  streetWords?: string[];
 };
 
 export type BoardOp =
@@ -216,6 +218,7 @@ export function boardCriteria(input: {
   maxRooms?: unknown;
   neighborhoodIds?: readonly string[];
   neighborhoodText?: unknown;
+  streetText?: unknown;
 }): BoardCriteria | null {
   const ids = uuids(input.cityIds || []);
   const names = texts(input.cityNames).slice(0, 12);
@@ -242,6 +245,7 @@ export function boardCriteria(input: {
     maxRooms: finite(input.maxRooms),
     neighborhoodIds: uuids(input.neighborhoodIds || []).slice(0, 12),
     neighborhoodText: hoodText(input.neighborhoodText),
+    streetWords: streetWords(input.streetText),
   };
 }
 
@@ -253,6 +257,16 @@ export function hoodText(value: unknown): string | null {
   const s = String(value ?? "").replace(/[^א-תa-zA-Z0-9\s]/g, " ")
     .replace(/^\s*שכונ[הת]\s+/, "").trim().replace(/\s+/g, "*");
   return s.length >= 2 ? s.slice(0, 40) : null;
+}
+
+/**
+ * מילות שם רחוב לתוך `or` של PostgREST: אות וספרה בלבד, בלי "רחוב"/"רח'" בהתחלה
+ * (במודעה נשמר "יפה ירקוני" ובשאלה "רחוב יפה ירקוני"), עד ארבע מילים.
+ */
+export function streetWords(value: unknown): string[] {
+  const s = String(value ?? "").replace(/^\s*(רחוב|רח['׳]?)\s+/u, "")
+    .replace(/[^א-תa-zA-Z0-9\s]/g, " ").trim();
+  return s.split(/\s+/).filter((w) => w.length >= 2).slice(0, 4).map((w) => w.slice(0, 30));
 }
 
 /** כמה פוסטים מפייסבוק מצטרפים אחרי חמש המודעות מיד2 וממדלן. */
@@ -290,6 +304,9 @@ export function boardQueryOps(
   if (criteria.neighborhoodIds?.length) hoodClauses.push(`neighborhood_id.in.(${criteria.neighborhoodIds.join(",")})`);
   if (criteria.neighborhoodText) hoodClauses.push(`neighborhood.ilike.*${criteria.neighborhoodText}*`);
   if (hoodClauses.length) ops.push({ op: "or", value: hoodClauses.join(",") });
+  // רחוב: טקסט בלבד, מאותו ניקוי של hoodText (בלי פסיק וסוגריים). מודעה בלי רחוב אינה נכללת.
+  // כל מילה בפעולה משלה, ולכן הסדר לא משנה ("רום יעל" ו"יעל רום").
+  for (const w of criteria.streetWords || []) ops.push({ op: "or", value: `street.ilike.*${w}*` });
   ops.push({ op: "order", column: "last_seen_at", ascending: false });
   ops.push({ op: "limit", value: BOARD_CAP });
   return ops;
@@ -374,6 +391,7 @@ export function boardCityStockCriteria(criteria: BoardCriteria): BoardCriteria {
     maxRooms: null,
     neighborhoodIds: [],
     neighborhoodText: null,
+    streetWords: [],
   };
 }
 

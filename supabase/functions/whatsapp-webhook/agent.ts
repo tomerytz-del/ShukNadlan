@@ -100,6 +100,7 @@ import {
   BOARD_CAP,
   boardCityStockCriteria,
   boardCriteria,
+  streetWords,
   boardInteractiveForReply,
   boardPresentationLog,
   boardRankNote,
@@ -857,6 +858,10 @@ const TOOLS: Anthropic.Tool[] = [
         category: { type: "string", enum: ["residential", "commercial"] },
         city: { type: "string", description: "שם עיר, התאמה חלקית." },
         area: { type: "string", description: "שכונה או אזור בתוך העיר ('לב העמק', 'C1', 'הרובע')." },
+        street: {
+          type: "string",
+          description: "שם רחוב בלי מספר בית ('יפה ירקוני'). מסנן את נכסי הסוכנים ואת מודעות יד2 ומדלן. מודעה בלי רחוב שמור אינה נכללת.",
+        },
         property_types: {
           type: "array",
           items: { type: "string" },
@@ -3946,13 +3951,17 @@ async function agentPropertySearch(
     cityId = canon?.id || null;
     args = { ...args, ...citySearchArgs(canon, raw) };
   }
+  // רחוב: כל מילה בשאילתה עצמה (לא אחרי חיתוך ל-400 שורות), בכל סדר ("רום יעל").
+  const streetFilter = streetWords(args.street);
+  // deno-lint-ignore no-explicit-any
+  const withStreet = (q: any) => streetFilter.reduce((acc, w) => acc.ilike("street", `%${w}%`), q);
   const searchSelect = AGENT_SEARCH_FIELDS + ", air_directions, living_room_sqm";
   let built = applyPropertyFilters(
     ctx.supabase.from("properties").select(searchSelect).eq("status", "active"),
     args,
     [ors],
   );
-  let { data, error } = await built.query
+  let { data, error } = await withStreet(built.query)
     .order("is_promoted", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(AREA_SCAN_LIMIT);
@@ -3966,7 +3975,7 @@ async function agentPropertySearch(
       bare,
       [ors],
     );
-    ({ data, error } = await built.query
+    ({ data, error } = await withStreet(built.query)
       .order("is_promoted", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(AREA_SCAN_LIMIT));
@@ -4080,6 +4089,8 @@ async function boardSection(
     minRooms?: unknown;
     maxRooms?: unknown;
     features?: readonly unknown[] | null;
+    /** רחוב שנשאל (בלי מספר בית). */
+    street?: unknown;
     /** שכונה או אזור שנשאלו: מסננים בלוחות לפי שכונה מפוענחת, ולפי הטקסט שבמודעה. */
     area?: unknown;
     /** שכונות שכבר ידועות (שכונת כרטיס הלקוח/ה). */
@@ -4092,6 +4103,7 @@ async function boardSection(
   const criteria = boardCriteria({
     neighborhoodIds: [...(filters.neighborhoodIds || []), ...areaIds],
     neighborhoodText: areaText,
+    streetText: filters.street,
     askedCity: scope.askedCity,
     cityIds: scope.cityIds,
     cityNames: scope.cityNames,
@@ -4372,6 +4384,7 @@ async function toolSearchProperties(ctx: ToolContext, input: Record<string, unkn
     maxRooms: input.max_rooms,
     features: feats,
     area: input.area,
+    street: input.street,
   });
   return {
     ok: true,
