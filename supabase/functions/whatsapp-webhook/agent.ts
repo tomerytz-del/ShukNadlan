@@ -2760,7 +2760,8 @@ async function findDuplicateProperty(ctx: ToolContext, payload: Record<string, u
       streetSame && sameHouseNumber(p.house_number, house));
   };
   const sameTitlePrice = (p: Record<string, unknown>) =>
-    !!(title && normText(p.title) === title && Number(p.price) === Number(payload.price));
+    // מחיר 0 הוא "לא נאמר" (טיוטה בלי מחיר): שתי טיוטות עם אותה כותרת אוטומטית אינן כפילות.
+    !!(title && Number(payload.price) > 0 && normText(p.title) === title && Number(p.price) === Number(payload.price));
   const sameUnit = (p: Record<string, unknown>) => {
     const incoming: UnitAddress = {
       floor: floorOrNull(payload.floor),
