@@ -70,3 +70,5 @@
 | 7 | KPI שבועי קבוע | **נעשה:** `select * from gabriela_weekly_kpi` (`20271204110000`), הגדרה אחת ל-8 שבועות. `docs/gabriela-turn-timing.md`, "KPI שבועי" |
 
 `20280118091000`: הצעות שת"פ גם לנכס באוויר מעל 30 יום בלי שיתוף (שוב אחת ל-30 יום, עמודת `round`), ו-3 דחיות ב-30 יום עוצרות שת"פ לאותו/ה סוכן/ת (`property_offers_claim`). אחרי חודש: שיעור "כן" להצעות מתוך הצעות שנענו.
+
+`20280118110000`: `create_property` בלי מחיר שומר טיוטה עם `price = 0` (מציין מקום, `properties.price` הוא not null), והטריגר `properties_0_price_required_to_publish` חוסם העלאה ל-`active` כל עוד `price <= 0`. הכלי מחזיר `needs_price`. נשאר: תזכורת "חסר מחיר" ב-`agent-reminders`, ותצוגת "חסר מחיר" ב-CRM במקום ₪0.
