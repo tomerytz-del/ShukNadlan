@@ -108,6 +108,8 @@ export type BoardCriteria = {
   neighborhoodIds?: string[];
   /** השם שנשאל, להתאמה גם לטקסט החופשי שבמודעה (neighborhood), כשהשכונה לא התפענחה. */
   neighborhoodText?: string | null;
+  /** שם רחוב בלי מספר בית (listing_inventory.street). מודעה בלי רחוב אינה נכללת. */
+  streetText?: string | null;
 };
 
 export type BoardOp =
@@ -216,6 +218,7 @@ export function boardCriteria(input: {
   maxRooms?: unknown;
   neighborhoodIds?: readonly string[];
   neighborhoodText?: unknown;
+  streetText?: unknown;
 }): BoardCriteria | null {
   const ids = uuids(input.cityIds || []);
   const names = texts(input.cityNames).slice(0, 12);
@@ -242,6 +245,7 @@ export function boardCriteria(input: {
     maxRooms: finite(input.maxRooms),
     neighborhoodIds: uuids(input.neighborhoodIds || []).slice(0, 12),
     neighborhoodText: hoodText(input.neighborhoodText),
+    streetText: hoodText(input.streetText),
   };
 }
 
@@ -290,6 +294,8 @@ export function boardQueryOps(
   if (criteria.neighborhoodIds?.length) hoodClauses.push(`neighborhood_id.in.(${criteria.neighborhoodIds.join(",")})`);
   if (criteria.neighborhoodText) hoodClauses.push(`neighborhood.ilike.*${criteria.neighborhoodText}*`);
   if (hoodClauses.length) ops.push({ op: "or", value: hoodClauses.join(",") });
+  // רחוב: טקסט בלבד, מאותו ניקוי של hoodText (בלי פסיק וסוגריים). מודעה בלי רחוב אינה נכללת.
+  if (criteria.streetText) ops.push({ op: "or", value: `street.ilike.*${criteria.streetText}*` });
   ops.push({ op: "order", column: "last_seen_at", ascending: false });
   ops.push({ op: "limit", value: BOARD_CAP });
   return ops;
@@ -374,6 +380,7 @@ export function boardCityStockCriteria(criteria: BoardCriteria): BoardCriteria {
     maxRooms: null,
     neighborhoodIds: [],
     neighborhoodText: null,
+    streetText: null,
   };
 }
 
