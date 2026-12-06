@@ -674,7 +674,7 @@ const TOOLS: Anthropic.Tool[] = [
             "לא מצרף תמונה ישנה מיממה.",
         },
       },
-      required: ["property_type", "deal_type", "price"],
+      required: ["property_type", "deal_type"],
     },
   },
   {
@@ -3058,6 +3058,9 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   const airErr = applyAirLiving(payload, input);
   if (airErr) return { ok: false, error: airErr };
   payload.category ??= "residential";
+  // בלי מחיר: טיוטה עם price = 0 כמציין מקום (not null במסד). טריגר חוסם העלאה לאוויר עד שיש מחיר.
+  const noPrice = !(Number(payload.price) > 0);
+  if (noPrice) payload.price = 0;
   // עיר שנאמרה נשמרת. שדה ריק או חסר = העיר השמורה, ואז עיר המשרד.
   const statedCity = String(payload.city ?? "").trim();
   payload.city = statedCity || await listingCityWhenOmitted(ctx);
@@ -3070,7 +3073,7 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   // ברירת המחדל: טיוטה. האתר, החיפוש, ה-sitemap, השיתוף והתראות ההתאמה
   // רצים רק על status=active, ולכן unpublished לא נראה ולא מצלצל.
   const askFirst = await gabrielaAsksBeforePublish(ctx);
-  payload.status = listingStatusForCreate(askFirst);
+  payload.status = noPrice ? "unpublished" : listingStatusForCreate(askFirst);
   if (!payload.title) payload.title = autoTitle(payload);
   // address נגזר משני השדות בדיוק כמו בטופס בדשבורד
   const street = payload.street as string | undefined;
@@ -3182,6 +3185,14 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
     title: data.title,
     status: payload.status,
     published: payload.status === "active",
+    ...(noPrice
+      ? {
+        needs_price: true,
+        price_note:
+          "הנכס נשמר כטיוטה בלי מחיר ואינו באתר. שאלי את הסוכן/ת מה המחיר. כשנאמר: update_property עם price, ואז פרסום. " +
+          "אל תאמרי שהנכס באוויר, ואל תכתבי מחיר.",
+      }
+      : {}),
     images_attached: images.length,
     ...(heldCount
       ? {
@@ -3211,10 +3222,11 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
     ...(payload.status === "active" ? modelLink(ctx, propertyLink(data.id), "לדף הנכס", "הדף באתר:", "link") : {}),
     ...propertyCreatedEdit(ctx, data.id, data.title),
   };
-  if (!askFirst) {
+  // בלי מחיר אין מה לפרסם, ולכן גם אין רשימת יעד.
+  if (!askFirst || noPrice) {
     return {
       ...created,
-      ...(plainCreate ? { reply_note: CREATE_REPLY_NOTE } : {}),
+      ...(plainCreate && !noPrice ? { reply_note: CREATE_REPLY_NOTE } : {}),
       ...await attachDeveloperAsk(ctx, data.id),
     };
   }
@@ -11410,6 +11422,8 @@ const SYSTEM_STATIC: string = (() => {
     "- אם create_property או update_property החזירו developer_question_sent: אל תשאל/י מי בנה, " +
       "הכפתור כבר יצא, ואל תחכי לתשובה כדי לאשר את הנכס. שם שהסוכן/ת כותב/ת אחר כך = " +
       "record_building_developer עם company כמו שנאמר ו-property_id. \"לא יודע\" הוא הכפתור, לא שם חברה.",
+    "- **נכס בלי מחיר:** אם הסוכן/ת לא אמר/ה מחיר, אל תשאלי לפני היצירה: create_property בלי price. " +
+      "אם חזר needs_price הנכס נשמר כטיוטה ואינו באתר. שאלי פעם אחת מה המחיר, ואז update_property עם price ופרסום.",
     "- create_property: אם חזר published=true הנכס באוויר. אם חזר needs_confirmation, " +
       "בוואטסאפ יוצאת רשימת יעד אחת, רק היעדים שאפשר לבצע עכשיו. אל תמני יעד שלא יצא ברשימה. " +
       "אל תאמרי שהנכס באתר, ואל תקראי ל-set_property_status באותו תור. " +
