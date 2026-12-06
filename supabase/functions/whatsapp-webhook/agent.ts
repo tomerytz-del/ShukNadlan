@@ -100,6 +100,7 @@ import {
   BOARD_CAP,
   boardCityStockCriteria,
   boardCriteria,
+  streetWords,
   boardInteractiveForReply,
   boardPresentationLog,
   boardRankNote,
@@ -3950,13 +3951,17 @@ async function agentPropertySearch(
     cityId = canon?.id || null;
     args = { ...args, ...citySearchArgs(canon, raw) };
   }
+  // רחוב: כל מילה בשאילתה עצמה (לא אחרי חיתוך ל-400 שורות), בכל סדר ("רום יעל").
+  const streetFilter = streetWords(args.street);
+  // deno-lint-ignore no-explicit-any
+  const withStreet = (q: any) => streetFilter.reduce((acc, w) => acc.ilike("street", `%${w}%`), q);
   const searchSelect = AGENT_SEARCH_FIELDS + ", air_directions, living_room_sqm";
   let built = applyPropertyFilters(
     ctx.supabase.from("properties").select(searchSelect).eq("status", "active"),
     args,
     [ors],
   );
-  let { data, error } = await built.query
+  let { data, error } = await withStreet(built.query)
     .order("is_promoted", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(AREA_SCAN_LIMIT);
@@ -3970,7 +3975,7 @@ async function agentPropertySearch(
       bare,
       [ors],
     );
-    ({ data, error } = await built.query
+    ({ data, error } = await withStreet(built.query)
       .order("is_promoted", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(AREA_SCAN_LIMIT));
@@ -3981,15 +3986,6 @@ async function agentPropertySearch(
   const minAir = Number(args.min_air_directions);
   if (minAir >= 2 && rows.some((p) => "air_directions" in p)) {
     rows = rows.filter((p) => minAirCountKept(p.air_directions, minAir));
-  }
-  // רחוב: התאמה לפי הכתובת בלי מספר בית, בסדר מילים כלשהו ("רום יעל").
-  const streetAsked = normText(typeof args.street === "string" ? args.street : "");
-  if (streetAsked) {
-    const words = streetAsked.split(/\s+/).filter(Boolean);
-    rows = rows.filter((p) => {
-      const st = normText(p.street);
-      return !!st && words.every((w) => st.includes(w));
-    });
   }
   let hint: Record<string, unknown> = {};
   if (area) {
