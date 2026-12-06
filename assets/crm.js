@@ -28680,7 +28680,18 @@ function notifVisibleTypes(){
   return NOTIF_TYPES.filter(t => !t.when || t.when());
 }
 
+/* ההבטחה של הטעינה הנוכחית. קישור עם focus=lead_wa או cadence_*
+   מחכה לה לפני שהוא מצייר, כדי לא להציג ברירות מחדל ואז לדרוס אותן.
+   כפתור בלי focus לא מחכה: סימון ההגעה נשאר מיידי. */
+let notifPrefsLoad = null;
+
 async function loadNotifPrefs(agentId, opts){
+  const job = loadNotifPrefsJob(agentId, opts);
+  notifPrefsLoad = job;
+  return job;
+}
+
+async function loadNotifPrefsJob(agentId, opts){
   if (typeof renderNotifPrefs !== 'function' && window.crmNeed) {
     try { await crmNeed('settings'); }
     catch (e) {

@@ -13,6 +13,7 @@ import test from 'node:test';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'assets');
 const src = readFileSync(join(root, 'crm.js'), 'utf8');
+const settingsJs = readFileSync(join(root, 'crm-settings.js'), 'utf8');
 const leadsJs = readFileSync(join(root, 'crm-leads.js'), 'utf8');
 const block = src.match(/function gotoLoadKeys\(raw, tab\)\{[\s\S]*?\n\}/);
 if (!block) throw new Error('gotoLoadKeys לא נמצא ב-crm.js');
@@ -131,6 +132,82 @@ test('ההגדרות שלי עדיין מחכות לשכונות לפני שהמ
     new Promise(resolve => setTimeout(() => resolve('hung'), 80)),
   ]);
   assert.equal(raced, 'hung');
+});
+
+function extractFunction(source, name){
+  const start = source.indexOf('async function ' + name + '(');
+  if (start < 0) throw new Error(name + ' לא נמצא');
+  let depth = 0;
+  let seen = false;
+  for (let i = start; i < source.length; i++){
+    const ch = source[i];
+    if (ch === '{'){ depth++; seen = true; }
+    else if (ch === '}'){
+      depth--;
+      if (seen && depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  throw new Error(name + ' לא נסגר');
+}
+
+function focusHarness(){
+  const els = {};
+  function make(id){
+    const attrs = {};
+    return {
+      id,
+      setAttribute(k, v){ attrs[k] = String(v); },
+      removeAttribute(k){ delete attrs[k]; },
+      hasAttribute(k){ return Object.prototype.hasOwnProperty.call(attrs, k); },
+    };
+  }
+  els.npScreen = make('npScreen');
+  const scrolled = [];
+  let renders = 0;
+  const api = new Function(
+    'document', 'scrollToTopOf', 'NOTIF_CADENCE_GROUP_IDS', 'renderNotifScreen',
+    `let notifPrefsReady = false;\nlet notifPrefsLoad = null;\n${extractFunction(settingsJs, 'focusNotifCadence')}\nreturn { focusNotifCadence, arm(s){ notifPrefsReady = s.ready; notifPrefsLoad = s.load; } };`,
+  )(
+    { getElementById: (id) => els[id] || null },
+    (el) => { scrolled.push(el.id); },
+    ['new_leads', 'meetings', 'open_demand', 'matches', 'system_mentor'],
+    () => { renders++; },
+  );
+  return { els, scrolled, renders: () => renders, put: (id) => { els[id] = make(id); }, ...api };
+}
+
+test('focus של קצב לא מצייר לפני שהשורה נטענה, וכפתור בלי focus לא מחכה', async () => {
+  const callAt = src.indexOf('focusNotifCadence(focus)');
+  assert.ok(callAt > 0);
+  const line = src.slice(src.lastIndexOf('\n', callAt) + 1, src.indexOf('\n', callAt));
+  assert.equal(line.includes('await'), false, line);
+  const notifBranch = src.slice(src.indexOf("key === 'notifPrefs'"), src.indexOf("key === 'prefs'"));
+  assert.equal(notifBranch.includes('await start'), false);
+
+  const h = focusHarness();
+  let release;
+  const load = new Promise((resolve) => { release = resolve; });
+  h.arm({ ready: false, load });
+  const pending = h.focusNotifCadence('cadence_matches');
+  await Promise.resolve();
+  assert.equal(h.renders(), 0);
+  assert.equal(h.els.npScreen.hasAttribute('data-ui-lock'), true);
+  h.put('npCadence-matches');
+  h.arm({ ready: true, load });
+  release();
+  await pending;
+  assert.equal(h.renders(), 0);
+  assert.equal(h.els.npScreen.hasAttribute('data-ui-lock'), false);
+  assert.deepEqual(h.scrolled, ['npCadence-matches']);
+
+  const lead = focusHarness();
+  lead.put('npCadence-new_leads');
+  const done = Promise.resolve();
+  lead.arm({ ready: true, load: done });
+  await lead.focusNotifCadence('lead_wa');
+  assert.equal(lead.renders(), 0);
+  assert.deepEqual(lead.scrolled, ['npCadence-new_leads']);
+  assert.equal(lead.els.npScreen.hasAttribute('data-ui-lock'), false);
 });
 
 test('יעד ניהול טוען רק את הטעינה שלו, באותו מפתח של adminLoadsP', () => {
