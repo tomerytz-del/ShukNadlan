@@ -8,6 +8,15 @@
 `screenBundle` ב-`supabase/functions/_shared/agent-deep-link.ts`.
 `handleGotoParam` ב-`assets/crm.js` פותח אותו. `?goto=bell` פותח את הפעמון.
 
+**כפתור "ניהול ההתראות" (`accNotifPrefs`, `wt=notif_prefs`) אינו מחכה
+לשכונות.** עד דצמבר 2026 הוא חלק מפתח `prefs` עם "ההגדרות שלי", ו-
+`loadPreferences` מושכת את כל השכונות לפני `handleGotoParam`. הסוכן/ת
+כבר מחובר/ת (`auth_ms` מלא, לא `login_wall`), המסך לא סומן (`route_ms`
+ריק), והשורה נשארה `abandoned`. ההגעה היחידה בחלון הזה הייתה 80 שניות
+אחרי הכניסה. עכשיו היעד נפתח מיד, והשורה מהמסד ממלאת את המסך אחר כך.
+השכונות נשארות רק ל-`accPrefs`, שם הטופס מצייר אותן. כניסת Google שומרת
+את `goto`, `wc` ו-`wt` ב-`auth-return`, כמו כל יעד אחר.
+
 **יעד שאינו ב-`gotoTargetReady` מחכה לכל `loadDashboard`.** כך היה הפעמון עד
 3.11.2026: תקציר הלידים (‏`lead_digest`) פתח אותו 27 שניות אחרי הכניסה אצל
 מנהל/ת שהוא/היא גם מנהל/ת פלטפורמה ויועצ/ת משכנתאות (‏`deeplink_timings`,

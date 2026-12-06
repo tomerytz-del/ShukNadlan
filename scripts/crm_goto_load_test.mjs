@@ -50,6 +50,89 @@ test('הפעמון טוען רק את ההתראות', () => {
   assert.deepEqual(gotoLoadKeys('bell', ''), ['notifications']);
 });
 
+/* כפתור "ניהול ההתראות" בוואטסאפ. המסך כבר ב-HTML. מפתח prefs הישן
+   חיכה גם ל-loadPreferences (כל השכונות) לפני handleGotoParam, והלחיצה
+   נרשמה abandoned בזמן שהסוכן/ת כבר מחובר/ת. */
+const loaderSrc = src.match(/async function loadRequestedGoto\(keys, waitPrice\)\{[\s\S]*?\n  \}/);
+if (!loaderSrc) throw new Error('loadRequestedGoto לא נמצא ב-crm.js');
+
+function loadRequestedGotoWith(stubs){
+  const names = Object.keys(stubs);
+  return new Function(...names, `${loaderSrc[0]}\nreturn loadRequestedGoto;`)(...names.map(n => stubs[n]));
+}
+
+test('התראות והודעות לא מחכות לשכונות, גם כשהטעינה שלהן תקועה', async () => {
+  assert.deepEqual(gotoLoadKeys('accNotifPrefs', ''), ['notifPrefs']);
+  assert.deepEqual(gotoLoadKeys('accPrefs', ''), ['prefs']);
+  let notifStarted = false;
+  let prefsStarted = false;
+  const hung = new Promise(() => {});
+  const loader = loadRequestedGotoWith({
+    propertiesP: () => hung,
+    pricingP: () => hung,
+    start(key, fn){
+      if (key === 'preferences'){ prefsStarted = true; return hung; }
+      if (key === 'notifPrefs'){
+        notifStarted = true;
+        return Promise.resolve().then(fn);
+      }
+      return hung;
+    },
+    loadLeads(){ return hung; },
+    agent: { id: 'agent', role: 'agent' },
+    clientsListP: () => hung,
+    loadOpenDemand(){ return hung; },
+    crmNeed(){ return hung; },
+    loadSharedWithMe(){ return hung; },
+    loadAgreements(){ return hung; },
+    loadAgenda(){ return hung; },
+    loadPendingReviews(){ return hung; },
+    loadNotifPrefs(){ return Promise.resolve(); },
+    loadPreferences(){ prefsStarted = true; return hung; },
+    crmNeedThen(){ return hung; },
+    loadNotifications(){ return hung; },
+    ADMIN_LOAD_FNS: {},
+  });
+  const raced = await Promise.race([
+    loader(['notifPrefs'], false).then(() => 'opened'),
+    new Promise(resolve => setTimeout(() => resolve('hung'), 80)),
+  ]);
+  assert.equal(raced, 'opened');
+  assert.equal(notifStarted, true);
+  assert.equal(prefsStarted, false);
+});
+
+test('ההגדרות שלי עדיין מחכות לשכונות לפני שהמסך נפתח', async () => {
+  const hung = new Promise(() => {});
+  const loader = loadRequestedGotoWith({
+    propertiesP: () => hung,
+    pricingP: () => hung,
+    start(key, fn){
+      if (key === 'preferences') return hung;
+      return Promise.resolve().then(fn);
+    },
+    loadLeads(){ return hung; },
+    agent: { id: 'agent', role: 'agent' },
+    clientsListP: () => hung,
+    loadOpenDemand(){ return hung; },
+    crmNeed(){ return hung; },
+    loadSharedWithMe(){ return hung; },
+    loadAgreements(){ return hung; },
+    loadAgenda(){ return hung; },
+    loadPendingReviews(){ return hung; },
+    loadNotifPrefs(){ return Promise.resolve(); },
+    loadPreferences(){ return hung; },
+    crmNeedThen(){ return hung; },
+    loadNotifications(){ return hung; },
+    ADMIN_LOAD_FNS: {},
+  });
+  const raced = await Promise.race([
+    loader(gotoLoadKeys('accPrefs', ''), false).then(() => 'opened'),
+    new Promise(resolve => setTimeout(() => resolve('hung'), 80)),
+  ]);
+  assert.equal(raced, 'hung');
+});
+
 test('יעד ניהול טוען רק את הטעינה שלו, באותו מפתח של adminLoadsP', () => {
   assert.deepEqual(gotoLoadKeys('accRefundQueue', ''), ['adm:refundQueue']);
   assert.deepEqual(gotoLoadKeys('accDealsImport', ''), []);
