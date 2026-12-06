@@ -708,17 +708,32 @@ function syncCadenceOffConfirm() {
 /* קישור עם focus מצייר רק אחרי ששורת ההעדפות נטענה. ציור מוקדם מראה
    ברירות מחדל, ושמירה בחלון הזה נחסמת (notifPrefsReady) ואז נדרסת
    בציור שאחרי הטעינה. בלי focus אין המתנה: סימון ההגעה לא נחסם. */
+function lockNotifScreen(on){
+  const screen = document.getElementById('npScreen');
+  if (!screen) return;
+  if (on && !notifPrefsReady) screen.setAttribute('data-ui-lock', '');
+  else screen.removeAttribute('data-ui-lock');
+}
+
 async function focusNotifCadence(focus) {
   let id = focus === 'lead_wa' || focus === 'cadence_new_lead' ? 'new_leads' : String(focus || '').replace(/^cadence_/, '');
   if (!NOTIF_CADENCE_GROUP_IDS.includes(id)) id = 'new_leads';
-  const screen = document.getElementById('npScreen');
-  if (screen && !notifPrefsReady) screen.setAttribute('data-ui-lock', '');
-  const pending = typeof notifPrefsLoad !== 'undefined' ? notifPrefsLoad : null;
+  lockNotifScreen(true);
+  let pending = typeof notifPrefsLoad !== 'undefined' ? notifPrefsLoad : null;
+  if (!pending && typeof notifPrefsWhenStarted === 'function') {
+    // אין טעינה עדיין. מנעול בלי הבטחה נשאר לתמיד, אז משחררים עד שהיא מתחילה.
+    lockNotifScreen(false);
+    await notifPrefsWhenStarted();
+    pending = typeof notifPrefsLoad !== 'undefined' ? notifPrefsLoad : null;
+    lockNotifScreen(true);
+  }
   if (pending && typeof pending.then === 'function') {
     try { await pending; } catch (e) { /* בלי השורה לא מציירים ברירת מחדל */ }
   }
+  // כשל ראשון (crmNeed) נגמר בלי notifPrefsReady. המנעול נשאר עד הציור
+  // של הניסיון הבא: renderNotifPrefs מוריד אותו.
   if (!notifPrefsReady) return;
-  if (screen) screen.removeAttribute('data-ui-lock');
+  lockNotifScreen(false);
   const el = document.getElementById('npCadence-' + id);
   if (el && typeof scrollToTopOf === 'function') scrollToTopOf(el);
 }
@@ -1023,7 +1038,13 @@ function syncNotifScreen(){
 
 /* נקראות מ-loadNotifPrefs ומ-loadReminders ב-crm.js, ומהשמירה של מספר
    הוואטסאפ (syncNotifWaNote) */
-function renderNotifPrefs(){ notifPrefsReady = true; renderNotifScreen(); }
+function renderNotifPrefs(){
+  notifPrefsReady = true;
+  // גם אם focusNotifCadence כבר חזר (כשל טעינה, או קישור לפני שהטעינה התחילה).
+  const screen = document.getElementById('npScreen');
+  if (screen) screen.removeAttribute('data-ui-lock');
+  renderNotifScreen();
+}
 function renderReminderPrefs(){ remindersReady = true; renderNotifScreen(); renderQuietEditors(); }
 function syncNotifWaNote(){ syncNotifScreen(); }
 

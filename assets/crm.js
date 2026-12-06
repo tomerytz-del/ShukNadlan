@@ -28684,10 +28684,19 @@ function notifVisibleTypes(){
    מחכה לה לפני שהוא מצייר, כדי לא להציג ברירות מחדל ואז לדרוס אותן.
    כפתור בלי focus לא מחכה: סימון ההגעה נשאר מיידי. */
 let notifPrefsLoad = null;
+const notifPrefsLoadWaiters = [];
+
+/* קישור שהגיע לפני שהטעינה התחילה נרשם כאן, כדי לא להישאר בלי הבטחה. */
+function notifPrefsWhenStarted(){
+  if (notifPrefsLoad) return Promise.resolve();
+  return new Promise(resolve => { notifPrefsLoadWaiters.push(resolve); });
+}
 
 async function loadNotifPrefs(agentId, opts){
   const job = loadNotifPrefsJob(agentId, opts);
   notifPrefsLoad = job;
+  const waiters = notifPrefsLoadWaiters.splice(0);
+  for (let i = 0; i < waiters.length; i++) waiters[i]();
   return job;
 }
 
