@@ -3178,7 +3178,7 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   else ctx.conv.pending_images = ctx.conv.pending_images.filter((u) => !images.includes(u));
 
   // אישור קצר רק במקרה הנקי. אזהרה, תמונות שלא צורפו, מיקום משוער או שער פרסום חייבים להימסר, ואין לקצר מעליהם
-  const plainCreate = !heldCount && !hoodWarning && !elsewhereWarning &&
+  const plainCreate = !heldCount && !hoodWarning && !elsewhereWarning && !noPrice &&
     !["zone", "street", "neighborhood", "city"].includes(String(data.location_precision || ""));
   const created = {
     ok: true,
@@ -3227,7 +3227,7 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   if (!askFirst || noPrice) {
     return {
       ...created,
-      ...(plainCreate && !noPrice ? { reply_note: CREATE_REPLY_NOTE } : {}),
+      ...(plainCreate ? { reply_note: CREATE_REPLY_NOTE } : {}),
       ...await attachDeveloperAsk(ctx, data.id),
     };
   }
