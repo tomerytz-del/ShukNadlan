@@ -33,6 +33,8 @@ type OfferRow = {
   title: string | null;
   property_type: string | null;
   kind: "share" | "video";
+  // מספר ההצעה לאותו נכס. 1 - ראשונה. חסר = מיגרציה שעוד לא רצה.
+  round?: number;
 };
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -51,6 +53,11 @@ function firstName(name: string | null): string {
 function offerBody(o: OfferRow): string {
   const title = (o.title || "הנכס").trim();
   const hi = firstName(o.display_name);
+  if (o.kind === "share" && (o.round ?? 1) > 1) {
+    return `${hi ? hi + ", " : ""}"${title}" באוויר כבר יותר מ-30 יום ועדיין לא פתוח לשיתוף פעולה. ` +
+      "לפתוח אותו עכשיו לשת\"פ עם המשרדים השותפים? יותר משרדים יראו אותו, " +
+      "והפרטים שלך נשארים על המודעה.";
+  }
   if (o.kind === "share") {
     return `${hi ? hi + ", " : ""}"${title}" באוויר עם פרטים, תיאור ותמונות. ` +
       "לפתוח אותו לשיתוף פעולה עם המשרדים השותפים? הם יוכלו להציע אותו ללקוחות שלהם, " +
@@ -125,9 +132,15 @@ export async function offerButtonReply(
     .select("id, title").eq("id", propertyId).eq("agent_id", agentId).maybeSingle();
   if (!prop) return { reply: "לא מצאתי את הנכס הזה אצלך - ייתכן שנמסר לסוכן/ת אחר/ת." };
 
-  await supabase.from("agent_property_offers")
-    .update({ status: answer, answered_at: new Date().toISOString() })
-    .eq("property_id", propertyId).eq("kind", kind);
+  // ההצעה האחרונה לנכס (יש כמה כשהוצע שוב אחרי 30 יום). עדכון אינו תומך ב-order/limit.
+  const { data: last } = await supabase.from("agent_property_offers")
+    .select("id").eq("property_id", propertyId).eq("kind", kind)
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (last) {
+    await supabase.from("agent_property_offers")
+      .update({ status: answer, answered_at: new Date().toISOString() })
+      .eq("id", last.id);
+  }
 
   const title = String(prop.title || "הנכס");
   if (answer === "no") {
