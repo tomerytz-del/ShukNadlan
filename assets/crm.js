@@ -2752,6 +2752,13 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
       else if (key === 'agenda') await start('agenda', () => loadAgenda());
       else if (key === 'reviews' && (agent.role === 'manager' || agent.is_platform_admin) && agent.agency_id){
         await start('reviews', () => loadPendingReviews(agent.agency_id));
+      } else if (key === 'notifPrefs'){
+        /* המסך עצמו כבר ב-HTML. השורה מהמסד ממלאת אותו אחר כך, והניתוב
+           לא מחכה לה: המתנה כאן (ועוד יותר loadPreferences, כל השכונות)
+           דחתה את handleGotoParam בעשרות שניות, והלחיצה נרשמה כנטישה
+           למרות שהסוכן/ת כבר היה/הייתה מחובר/ת. deeplink_timings, דצמבר 2026. */
+        start('notifPrefs', () => loadNotifPrefs(agent.id))
+          .catch(err => console.warn('טעינת ההתראות נכשלה:', err));
       } else if (key === 'prefs'){
         await Promise.all([
           start('notifPrefs', () => loadNotifPrefs(agent.id)),
@@ -2973,7 +2980,11 @@ function gotoLoadKeys(raw, tab){
   if (raw === 'accAgreements' || raw === 'sign') return ['agreements'];
   if (raw === 'accAgenda') return ['agenda'];
   if (raw === 'accReviews') return ['reviews'];
-  if (raw === 'accPrefs' || raw === 'accNotifPrefs') return ['prefs'];
+  /* accPrefs מצייר את כל השכונות (loadPreferences). accNotifPrefs הוא
+     כפתור "ניהול ההתראות" בוואטסאפ, והמסך שלו לא קורא שכונה. אותו מפתח
+     'prefs' חיכה לשכונות לפני שהיעד סומן, ולכן כל לחיצה עליו ננטשה. */
+  if (raw === 'accNotifPrefs') return ['notifPrefs'];
+  if (raw === 'accPrefs') return ['prefs'];
   if (raw === 'bell') return ['notifications'];
   /* ‏ADMIN_GOTO_LOADS: טעינות אזור הניהול שיעד מקישור צריך לפני שהוא נפתח.
      המפתח הוא מפתח ה-start של adminLoadsP (ADMIN_LOAD_FNS), ולכן הטעינה לא
@@ -28669,7 +28680,27 @@ function notifVisibleTypes(){
   return NOTIF_TYPES.filter(t => !t.when || t.when());
 }
 
+/* ההבטחה של הטעינה הנוכחית. קישור עם focus=lead_wa או cadence_*
+   מחכה לה לפני שהוא מצייר, כדי לא להציג ברירות מחדל ואז לדרוס אותן.
+   כפתור בלי focus לא מחכה: סימון ההגעה נשאר מיידי. */
+let notifPrefsLoad = null;
+const notifPrefsLoadWaiters = [];
+
+/* קישור שהגיע לפני שהטעינה התחילה נרשם כאן, כדי לא להישאר בלי הבטחה. */
+function notifPrefsWhenStarted(){
+  if (notifPrefsLoad) return Promise.resolve();
+  return new Promise(resolve => { notifPrefsLoadWaiters.push(resolve); });
+}
+
 async function loadNotifPrefs(agentId, opts){
+  const job = loadNotifPrefsJob(agentId, opts);
+  notifPrefsLoad = job;
+  const waiters = notifPrefsLoadWaiters.splice(0);
+  for (let i = 0; i < waiters.length; i++) waiters[i]();
+  return job;
+}
+
+async function loadNotifPrefsJob(agentId, opts){
   if (typeof renderNotifPrefs !== 'function' && window.crmNeed) {
     try { await crmNeed('settings'); }
     catch (e) {
