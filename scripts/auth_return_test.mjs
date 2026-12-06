@@ -164,6 +164,30 @@ test('יעד ישן מעשר דקות נמחק ולא נפתח גם עם תשו�
   assert.equal(back.store.get('shuknadlan.auth_return_query'), undefined);
 });
 
+test('כפתור התראות שורד כניסת Google, ונכנסה מחוברת לא נוגעת בו', () => {
+  const page = boot(
+    'https://shuknadlan.co.il/crm?goto=accNotifPrefs&wc=a1b2c3d4e5f6&wt=notif_prefs',
+  );
+  page.auth.remember();
+  const back = boot('https://shuknadlan.co.il/crm?code=from-google');
+  back.store.set('shuknadlan.auth_return', '/crm');
+  back.store.set('shuknadlan.auth_return_query', page.store.get('shuknadlan.auth_return_query'));
+  assert.equal(back.auth.restoreQuery(), true);
+  assert.equal(back.params().get('goto'), 'accNotifPrefs');
+  assert.equal(back.params().get('wc'), 'a1b2c3d4e5f6');
+  assert.equal(back.params().get('wt'), 'notif_prefs');
+  assert.equal(back.params().get('code'), 'from-google');
+
+  const already = boot(
+    'https://shuknadlan.co.il/crm?goto=accNotifPrefs&wc=a1b2c3d4e5f6&wt=notif_prefs',
+  );
+  already.rerun();
+  assert.equal(already.params().get('goto'), 'accNotifPrefs');
+  assert.equal(already.params().get('wc'), 'a1b2c3d4e5f6');
+  assert.equal(already.params().get('wt'), 'notif_prefs');
+  assert.equal(already.replaced.length, 0);
+});
+
 test('ערך שהוא כתובת או סקריפט לא נשמר', () => {
   const page = boot('https://shuknadlan.co.il/crm?goto=javascript:alert(1)&tab=%2F%2Fevil.example&lead=' + LEAD);
   page.auth.remember();
