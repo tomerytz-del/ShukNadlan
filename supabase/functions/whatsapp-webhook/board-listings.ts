@@ -266,7 +266,8 @@ export function hoodText(value: unknown): string | null {
 export function streetWords(value: unknown): string[] {
   const s = String(value ?? "").replace(/^\s*(רחוב|רח['׳]?)\s+/u, "")
     .replace(/[^א-תa-zA-Z0-9\s]/g, " ").trim();
-  return s.split(/\s+/).filter((w) => w.length >= 2).slice(0, 4).map((w) => w.slice(0, 30));
+  // מספר בית ("הרצל 20") אינו חלק מהשם: במסד נשמר הרחוב בלבד.
+  return s.split(/\s+/).filter((w) => w.length >= 2 && !/^\d+$/.test(w)).slice(0, 4).map((w) => w.slice(0, 30));
 }
 
 /** כמה פוסטים מפייסבוק מצטרפים אחרי חמש המודעות מיד2 וממדלן. */
