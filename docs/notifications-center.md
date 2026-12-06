@@ -709,7 +709,7 @@ key = 'notif_proactive_daily_cap'`. חזרה ל-12 מחזירה את הרוחב 
 | `generate_client_match_alerts` + `client_match_digest_run` | התאמה בזמן הדגל מקבלת `push_site_only`. סיכום שכולו כאלה לא יוצא לוואטסאפ, גם כשאין עדיין `last_sent_at`. התאמה חיה כן |
 | `properties_client_match_alerts` / `properties_prune_stale_alerts` | רצים גם כש-`properties.neighborhood_id` משתנה (`20271029170000`). מילוי שכונה לנכסים פעילים הוא גל התאמות: `notification_push_suppress(true)` לפני ה-update, או מנות. `check_notification_backfill.py` חוסם מיגרציה בלי הסימון |
 | `notify_agent_on_new_lead` | לא שונתה. `photo_request` מטופל ב-`notification_push_burst_prepare` לפי `leads.source` |
-| `property_offers_claim` | לא כותב ל-`notifications`. תקרה קיימת: עד 4 ביממה. בלי שינוי |
+| `property_offers_claim` | לא כותב ל-`notifications`. תקרה קיימת: עד 4 ביממה. שת"פ גם לנכס מעל 30 יום בלי שיתוף, שוב אחת ל-30 יום (`round`), ו-3 דחיות ב-30 יום עוצרות שת"פ לסוכן/ת (6.12.2026) |
 | רילס יומי | עד 3 ביום, ושעות שקט. בלי שינוי (`docs/property-marketing-video.md`) |
 | `gabriela_social_drain` / `properties_queue_publication` | לא כותב ל-`notifications`. לכל נכס עד 2 שורות תור (`facebook_page` ו-`instagram`). סבב עד 10 נכסים, ואז ההשהיה והתקרה היומית של התור (12 לערוץ). דגל `gabriela_social_publish_enabled` נולד 0. מילוי `publish_channels` במיגרציה חסום (`docs/facebook-auto-publish.md`, "יעד מוואטסאפ") |
 | `share_with_brokers` / `unpublished_collab_fanout` | שת״פ למשרדים. לכל נכס עד `gabriela_collab_fanout_cap` משרדים (ברירת מחדל 5, גג 20), התראה אחת למשרד, פעמון, בלי מספר טלפון. דגל `gabriela_collab_share_enabled` נולד 0. הסבב השעתי מרוקן עד 20 נכסים. `shared_with_partners` אינו הבקשה |

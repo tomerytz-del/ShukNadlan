@@ -88,7 +88,7 @@ begin
           and (select count(*) from public.agent_property_offers d
                 where d.agent_id = m.id and d.kind = 'share'
                   and d.status = 'no'
-                  and d.created_at > now() - interval '30 days') < 3)
+                  and coalesce(d.answered_at, d.created_at) > now() - interval '30 days') < 3)
          or
          (k.kind = 'video'
           and po.prior = 0

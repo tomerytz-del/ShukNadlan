@@ -135,6 +135,8 @@ export async function offerButtonReply(
   // ההצעה האחרונה לנכס (יש כמה כשהוצע שוב אחרי 30 יום). עדכון אינו תומך ב-order/limit.
   const { data: last } = await supabase.from("agent_property_offers")
     .select("id").eq("property_id", propertyId).eq("kind", kind)
+    // הצעה שעוד לא נענתה קודמת: לחיצה מאוחרת על הודעה ישנה לא סוגרת הצעה חדשה יותר שנענתה כבר.
+    .order("answered_at", { ascending: false, nullsFirst: true })
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (last) {
     await supabase.from("agent_property_offers")
