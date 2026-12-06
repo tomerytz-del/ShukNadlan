@@ -31,8 +31,14 @@ def check(name, ok, detail=""):
 
 
 # הפונקציות הטהורות, בלי לייבא את המודול (הוא מושך psycopg2).
-ns: dict = {"_RATE_FLOOR_SEC": 3_600.0}
+import re  # noqa: E402
+
+ns: dict = {"re": re}
 for node in ast.parse(SRC).body:
+    # הרצפה נקראת מהמקור, כדי שהבדיקה לא תעבור על ערך ישן.
+    if (isinstance(node, ast.Assign) and len(node.targets) == 1
+            and getattr(node.targets[0], "id", "") == "_RATE_FLOOR_SEC"):
+        ns["_RATE_FLOOR_SEC"] = ast.literal_eval(node.value)
     if isinstance(node, ast.FunctionDef) and node.name in ("_seq_rate", "_is_cron"):
         exec(compile(ast.Module([node], []), "database.py", "exec"), ns)
 seq_rate, is_cron = ns["_seq_rate"], ns["_is_cron"]
@@ -89,6 +95,11 @@ check("משפט מתוך פקודת cron מזוהה",
       is_cron({"sample": "select public.csm_notify_run()"}, COMMANDS))
 check("גם עם נקודה-פסיק ורווח בסוף",
       is_cron({"sample": "select public.csm_notify_run(); "}, COMMANDS))
+check("קבוע בפקודה שנרשם כ-$1 עדיין מזוהה",
+      is_cron({"sample": "SELECT public.some_run($1)"},
+              ("select public.some_run(50); select net.http_post(url := 'x');",)))
+check("RPC של PostgREST לאותה פונקציה אינו cron",
+      not is_cron({"sample": "rpc: csm_notify_run | WITH pgrst_source AS (SELECT"}, COMMANDS))
 check("net.http_post מזוהה גם בלי רשימת הפקודות",
       is_cron({"sample": "cron: x_ready | select net.http_post( url"}))
 check("שאילתה רגילה אינה cron",

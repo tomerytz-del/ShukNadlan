@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Iterator
 
 from ..config import ENGINES, QUEUES
@@ -449,13 +450,17 @@ def _is_cron(m: dict, cron_commands: tuple[str, ...] = ()) -> bool:
     כל כך הרבה" במקום את זו של החיבור הקר (6.12.2026: ‏42ms לקריאה על
     טבלאות של עשרות שורות, כשכל משפט בה רץ ב-0.1ms בחיבור חם).
     """
-    sample = (m["sample"] or "").strip().rstrip(";").strip()
+    sample = (m["sample"] or "").strip()
     if "net.http_post" in sample:
         return True
-    # קצר מדי או בלי קריאה לפונקציה: `select 1` היה מתאים לכל פקודה.
-    if len(sample) < 20 or "(" not in sample:
+    # לפי שם הפונקציה ולא לפי הטקסט: pg_stat_statements מחליף קבועים ב-$1,
+    # ולכן `select public.x_run(50)` שבפקודה נרשם כ-`select public.x_run($1)`.
+    # רק משפט ש**מתחיל** בקריאה, כך ש-RPC של PostgREST לאותה פונקציה אינו cron.
+    found = re.match(r"select\s+(public\.[a-z_0-9]+\()", sample, re.IGNORECASE)
+    if not found:
         return False
-    return any(sample in command for command in cron_commands)
+    call = found.group(1).lower()
+    return any(call in command.lower() for command in cron_commands)
 
 
 def _cron_commands(ctx) -> tuple[str, ...]:
@@ -839,18 +844,15 @@ def _seq_scans(ctx) -> Iterator[Finding]:
                          samples.get(str(row["table_name"])))
         if rate["per_day"] < t.seq_scan_min_per_day:
             continue
-        hours = rate["window_sec"] / 3_600.0
-        span = ("%.0f שעות" % hours) if hours < 48 else ("%.0f ימים" % (hours / 24))
         yield Finding(
             area="performance", code="seq_scan", severity="medium",
             subject=row["table_name"],
             title="סריקה מלאה על %s" % row["table_name"],
-            detail="%.0f סריקות רצף ביום (נמדד על פני %s%s), כ-%d שורות בכל "
-                   "סריקה, %d שורות בטבלה. מאז איפוס הסטטיסטיקה: %d סריקות רצף "
-                   "מול %d שימושי אינדקס."
-                   % (rate["per_day"], span,
-                      " מאז הסריקה הקודמת" if rate["source"] == "delta" else "",
-                      row["rows_per_scan"] or 0, row["live_rows"],
+            detail="%.0f סריקות רצף ביום, כ-%d שורות בכל סריקה, %d שורות "
+                   "בטבלה. %s מאז איפוס הסטטיסטיקה: %d סריקות רצף מול %d "
+                   "שימושי אינדקס."
+                   % (rate["per_day"], row["rows_per_scan"] or 0,
+                      row["live_rows"], _window_text(rate),
                       row["seq_scan"], row["idx_scan"] or 0),
             suggestion="לזהות את השאילתה (ראו 'שאילתה איטית' באותו דוח) ולהוסיף "
                        "אינדקס במיגרציה. ‏**לא** להריץ create index ידנית — "
@@ -858,7 +860,7 @@ def _seq_scans(ctx) -> Iterator[Finding]:
             metric=round(rate["per_day"], 1), metric_unit="סריקות/יום",
             evidence={"live_rows": row["live_rows"],
                       "rows_per_scan": float(row["rows_per_scan"] or 0),
-                      "window_hours": round(hours, 1),
+                      "window_hours": round(rate["window_sec"] / 3_600.0, 1),
                       "window_source": rate["source"],
                       # הדגימה הגולמית - **הבסיס של הסריקה הבאה**. בלי המפתח
                       # הזה הבדיקה חוזרת בשקט לממוצע מאז האיפוס.

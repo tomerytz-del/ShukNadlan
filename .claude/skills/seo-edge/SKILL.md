@@ -42,7 +42,7 @@ description: רינדור ל-SEO ב-edge של שוק נדל״ן - סטטוס ב�
 יוצאת, והדף נראה "שמור לדקה" בקוד ובתיעוד. כך `og-tags.ts` עד 25.11.2026, ו-
 `index-jsonld.ts` עד 6.12.2026 (`/agencies`: חמש קריאות למסד בכל בקשה, 485-1,150ms).
 הבדיקה: אותה כתובת פעמיים על אותו חיבור, ו-`cache-status` צריך לומר `hit`.
-**ועם `cache: "manual"` כל יציאה בלי מילוי נושאת `Netlify-CDN-Cache-Control: no-store`**,
+**ועם `cache: "manual"` כל יציאה בלי מילוי (או במילוי חלקי) נושאת `Netlify-CDN-Cache-Control: no-store`**,
 אחרת היא תלויה בכותרות של הקובץ הסטטי. נכון ל-6.12.2026 חסר `cache: "manual"` גם
 ב-`brokers-page`, `projects-page`, `neighborhood-page`, `prices-page`, `silo-page`
 ו-`sitemap.ts`: הכותרת נכתבת שם והפונקציה רצה בכל בקשה. מוסיפים פונקציה אחת בכל

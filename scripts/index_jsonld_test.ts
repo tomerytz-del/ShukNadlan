@@ -140,6 +140,25 @@ check("כשל מסד לא נשמר במטמון", downRes.headers.get("Netlify-C
 check('cache: "manual" ב-config', (config as { cache?: string }).cache === "manual");
 check("בלוק שכבר קיים לא נשמר במטמון", again.headers.get("Netlify-CDN-Cache-Control") === "no-store");
 
+/* ‏שליפת הצוות נכשלה והשאר הצליח: הרשימה מוגשת בלי הסינון, ואינה נשמרת. */
+globalThis.fetch = (async (input: RequestInfo | URL) => {
+  const url = String(input);
+  if (url.includes("market_cities_public")) return jsonResponse([{ city_id: "c1", market_slug: "afula-emek" }]);
+  if (url.includes("agency_members_public")) return new Response("no", { status: 500 });
+  return jsonResponse([{ id: "a1", slug: "office", name: "משרד", city_id: "c1" }]);
+}) as typeof fetch;
+const partialRes = await handler(new Request("https://shuknadlan.co.il/agencies"), context());
+check("מילוי חלקי מוגש ואינו נשמר במטמון",
+  partialRes.headers.get("Netlify-CDN-Cache-Control") === "no-store" && (await partialRes.text()).includes("CollectionPage"));
+
+/* ‏תשובה של המקור שאינה 200: עוברת כמו שהיא, עם no-store. */
+const notOk = await handler(new Request("https://shuknadlan.co.il/agents"), {
+  next: async () => new Response("down", { status: 502, headers: { "content-type": "text/html" } }),
+} as never);
+check("תשובת מקור שנכשלה אינה נשמרת",
+  notOk.status === 502 && notOk.headers.get("Netlify-CDN-Cache-Control") === "no-store" && (await notOk.text()) === "down");
+check("ישן מוגש לכל היותר שעה נוספת", /stale-while-revalidate=3600$/.test(res.headers.get("Netlify-CDN-Cache-Control") || ""));
+
 if (failed) {
   console.error(`\n${failed} בדיקות נכשלו`);
   process.exit(1);
