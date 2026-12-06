@@ -3060,8 +3060,12 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   if (airErr) return { ok: false, error: airErr };
   payload.category ??= "residential";
   // בלי מחיר: טיוטה עם price = 0 כמציין מקום (not null במסד). טריגר חוסם העלאה לאוויר עד שיש מחיר.
-  const noPrice = !(Number(payload.price) > 0);
-  if (noPrice) payload.price = 0;
+  // מחיר שהגיע כמחרוזת ("1,500,000") נקרא כמספר: אחרת הוא נשמר בשקט כטיוטה בלי מחיר.
+  const priceNum = typeof payload.price === "string"
+    ? Number(payload.price.replace(/[,\s₪]/g, ""))
+    : Number(payload.price);
+  const noPrice = !(priceNum > 0);
+  payload.price = noPrice ? 0 : priceNum;
   // עיר שנאמרה נשמרת. שדה ריק או חסר = העיר השמורה, ואז עיר המשרד.
   const statedCity = String(payload.city ?? "").trim();
   payload.city = statedCity || await listingCityWhenOmitted(ctx);
