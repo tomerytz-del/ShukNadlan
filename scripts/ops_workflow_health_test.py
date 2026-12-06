@@ -92,6 +92,18 @@ flaky = [run("success", 0, "schedule")] + [
 check("נכשל לסירוגין, האחרונה עברה - בינוני",
       codes(NEWS, flaky) == [("workflow_flaky", "medium")])
 
+# ‏1.12.2026, ‏address_unit.yml כלשונו: שש דחיפות רצופות נכשלו (הקובץ לא
+# נטען), התיקון נכנס ושתי ההרצות שאחריו עברו. רצף אחד שתוקן אינו "לסירוגין".
+check("רצף כישלונות אחד שתוקן - שקט",
+      codes(NEWS, [run("success", 0, "push")] * 2 + [run("failure", 0, "push")] * 6) == [])
+check("תקין, נשבר ותוקן - עדיין רצף אחד, שקט",
+      codes(NEWS, [run("success", 0, "push")] * 2 + [run("failure", 0, "push")] * 4
+            + [run("success", 0, "push")] * 2) == [])
+check("שני רצפי כישלון נפרדים - לסירוגין",
+      codes(NEWS, [run("success", 0, "push")] + [run("failure", 0, "push")] * 2
+            + [run("success", 0, "push")] * 3 + [run("failure", 0, "push")] * 2)
+      == [("workflow_flaky", "medium")])
+
 # ‏workflow חודשי: שישה ימים אחרי הרצה מתוזמנת אינם שקט, ארבעים הם.
 check("חודשי, 6 ימים אחרי ההרצה - שקט",
       codes(LAND, [run("success", 6, "schedule")]) == [])
@@ -147,7 +159,9 @@ def access(lag_hours):
 
 
 check("יומן הגישה: 8 שעות אחרי GitHub שמאחר - שקט", access(8) == [])
-check("יומן הגישה: 13 שעות - גבוה", access(13) == [("access_log_stale", "high")])
+# ‏1.12.2026: המרווחים התארכו (מקסימום 14.7 שעות), והסף עבר ל-24.
+check("יומן הגישה: 15 שעות, המרווח הארוך שנמדד - שקט", access(15) == [])
+check("יומן הגישה: 25 שעות - גבוה", access(25) == [("access_log_stale", "high")])
 check("יומן הגישה: 4 ימים - חמור", access(100) == [("access_log_stale", "critical")])
 check("יומן הגישה: לא התמלא מעולם - חמור", access(None) == [("access_log_stale", "critical")])
 
