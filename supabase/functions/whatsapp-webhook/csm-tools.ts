@@ -463,7 +463,7 @@ export const CSM_TOOLS: Anthropic.Tool[] = [
   {
     name: "csm_raw_import_confirm",
     description:
-      "אחרי שהיא שלחה קובץ עם רשימת טלפונים וראתה את הדוח: הכנסה למאגר. import_key מההיסטוריה ([... import_key=...]), " +
+      "אחרי שהיא שלחה קובץ עם רשימת טלפונים וראתה את הדוח: הכנסה למאגר, והשלמת פרטים חסרים למספרים שכבר בו (התוצאה: added חדשים, updated שהושלמו - לומר לה את שניהם). import_key מההיסטוריה ([... import_key=...]), " +
       "source - מאיפה הגיעו המספרים (חובה; לשאול אם לא נאמר). רק אחרי \"כן\" מפורש.",
     input_schema: {
       type: "object",
@@ -763,7 +763,9 @@ export async function runCsmTool(
         const t = String(input.query || "").replace(/[,()*%]/g, " ").trim();
         if (t) {
           const d = t.replace(/\D/g, "");
-          const parts = [`name.ilike.*${t}*`, `office.ilike.*${t}*`, `city.ilike.*${t}*`, `source.ilike.*${t}*`];
+          // אותם שדות של החיפוש במסך (csmLoadRaw): גם מייל, וגם הפרטים הנוספים מהקובץ (extra_text)
+          const parts = [`name.ilike.*${t}*`, `office.ilike.*${t}*`, `city.ilike.*${t}*`, `source.ilike.*${t}*`,
+            `email.ilike.*${t}*`, `extra_text.ilike.*${t}*`];
           if (d.length >= 3) parts.push(`phone_e164.like.*${d.replace(/^0/, "")}*`);
           q = q.or(parts.join(","));
         }
@@ -808,8 +810,10 @@ export async function runCsmTool(
     if (error) return dbFail("raw import", error);
     const r = (data ?? {}) as Row;
     if (r.error) return { ok: false, error: RAW_ERRORS[String(r.error)] || "לא נכנס." };
+    // לא נכתב כלום (למשל המספרים נכנסו בינתיים מהאזור): הרשימה נשארת שמורה, ונמחקת לבד אחרי יומיים
+    if (!r.committed) return { ok: false, error: "אין ברשימה מספרים חדשים או פרטים חסרים." };
     await supabase.storage.from("csm-calls").remove([key]);
-    return { ok: true, added: r.added, note: "נכנסו למאגר. אפשר לבטל את ההעלאה באזור ההטמעה (מאגר טלפונים ← העלאות אחרונות)." };
+    return { ok: true, added: r.added, updated: r.fill, note: "added נכנסו למאגר, ול-updated מספרים שכבר היו בו הושלמו פרטים חסרים. אפשר לבטל את ההעלאה באזור ההטמעה (מאגר טלפונים ← העלאות אחרונות)." };
   }
 
   if (name === "csm_call_agent") {

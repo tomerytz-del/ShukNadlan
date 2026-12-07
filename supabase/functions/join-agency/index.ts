@@ -8,6 +8,7 @@ import {
   APPEAL_PENDING_MESSAGE, appealForEmail, checkBrokerLicense, licenseSummary,
 } from "../_shared/broker-license-gate.ts";
 import { normalizeLicense } from "../_shared/broker-registry.ts";
+import { cardsWithLicense, normLicense } from "../_shared/license-cards.ts";
 import { announcePlatformSignup } from "../_shared/platform-signup-alert.ts";
 import { freeAgentSlug } from "../_shared/agent-slug.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
@@ -73,9 +74,6 @@ const normEmail = (raw: unknown) => String(raw ?? "").trim().toLowerCase();
 /** שם ואימייל של סוכן/ת נכנסים לגוף מייל — טקסט שהמשתמש/ת שולט/ת בו. */
 const esc = (s: unknown) =>
   String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-/** מספרי רישיון מוקלדים עם רווחים ומקפים לסירוגין; ההשוואה על הספרות בלבד. */
-const normLicense = (raw: unknown) => String(raw ?? "").replace(/[\s-]/g, "").trim();
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders() });
@@ -205,9 +203,7 @@ Deno.serve(async (req: Request) => {
     // **רישיון שייך לאדם אחד.** בלי הבדיקה הזו שני כרטיסים יכולים לשאת את
     // אותו מספר — ואז `claim` מוצא שניים, מחזיר `license_not_found`, ורשת
     // הביטחון של טעות ההקלדה נשברת לשניהם בבת אחת.
-    const { data: rows } = await supabase
-      .from("agency_members").select("id, license_number").not("license_number", "is", null);
-    if ((rows || []).some((r: any) => r.id !== memberId && normLicense(r.license_number) === license)) {
+    if ((await cardsWithLicense(supabase, license)).some((r: any) => r.id !== memberId)) {
       return { taken: true as const };
     }
 
@@ -413,11 +409,8 @@ Deno.serve(async (req: Request) => {
         .from("agency_members").select("id").eq("user_id", user.id).maybeSingle();
       if (mine) return json({ error: "already_member" }, 409);
 
-      // ההשוואה על ספרות בלבד, ולכן היא נעשית כאן ולא ב-SQL. הכרטיסים
-      // במסד ספורים, והשליפה מוגבלת לעמודות שאין בהן מידע רגיש.
-      const { data: rows } = await supabase
-        .from("agency_members").select("id, agency_id, display_name, license_number, user_id, active");
-      const found = (rows || []).filter((r: any) => normLicense(r.license_number) === license);
+      // העמודות מוגבלות לאלה שאין בהן מידע רגיש.
+      const found = await cardsWithLicense(supabase, license, "agency_id, display_name, user_id, active");
 
       if (found.length !== 1) return json({ error: "license_not_found" }, 404);
       const target = found[0] as any;
@@ -721,9 +714,7 @@ Deno.serve(async (req: Request) => {
         return json({ error: "license_locked", detail: "מספר הרישיון כבר אומת ואינו ניתן לשינוי. לתיקון - פנו אלינו." }, 409);
       }
 
-      const { data: rows } = await supabase
-        .from("agency_members").select("id, license_number").not("license_number", "is", null);
-      if ((rows || []).some((r: any) => r.id !== me.id && normLicense(r.license_number) === license)) {
+      if ((await cardsWithLicense(supabase, license)).some((r: any) => r.id !== me.id)) {
         return json({ error: "license_in_use" }, 409);
       }
 

@@ -49,9 +49,10 @@
     areas: [['assets/crm-areas.js', '']],
     profilePages: [['assets/crm-profile-pages.js', '']],
     leads: [['assets/crm-leads.js', ''], ['assets/crm-lead-reports.js', '']],
-    properties: [['assets/crm-properties.js', ''], ['assets/crm-owner-report.js', '']],
+    properties: [['assets/crm-properties.js', ''], ['assets/crm-owner-report.js', ''], ['assets/crm-external-exclusivity.js', '']],
     matches: [['assets/crm-matches.js', '']],
     suggestions: [['assets/crm-suggestions.js', '']],
+    whatsNew: [['assets/crm-whats-new.js', '']],
     coach: [['assets/crm-coach.js', '']],
     officeDash: [['assets/crm-office-dashboard.js', '']],
     myDash: [['assets/crm-my-dashboard.js', '']],
@@ -73,6 +74,8 @@
     import: [['assets/property-import-core.js', '']],
     cma: [['assets/cma-render.js', '']],
     air: [['assets/air-living.js', '']],
+    /* שיפור אוטומטי ועורך התמונות של טופס הנכס. נטען כשבוחרים או עורכים תמונה. */
+    photo: [['assets/photo-editor.js', '']],
   };
 
   /* קבוצה שנשענת על אחרת מחכה לה, ולא נטענת לפניה. בלי זה ערכת הרכיבים
@@ -134,6 +137,7 @@
     promote: ['properties'],
     waShare: ['properties'],
     mentor: ['coach'],
+    whatsnew: ['whatsNew'],
     adminHome: ['command', 'coach'],
     accGrowth: ['growth'],
     /* ייבוא השכונות מ-GovMap יושב בפאנל הזה: בלי 'govmap' כאן כפתור
@@ -141,6 +145,7 @@
        אחרי ביקור בפאנל אחר שטוען אותו (21.11.2026, חדרה). */
     accNeighborhoods: ['hoodDrafts', 'areas', 'govmap'],
     accSuggestions: ['suggestions'],
+    accExtExcl: ['properties'],
     accCoachGaps: ['coach'],
     accAdminInbox: ['adminInbox'],
     accPlatformNews: ['command'],

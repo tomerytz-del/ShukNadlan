@@ -35,7 +35,7 @@ function cardImgUrl(url, w){
   if (at < 0) return s;
   const path = s.slice(at + marker.length).split(/[?#]/)[0];
   if (!path) return s;
-  return s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=' + (w || 640) + '&quality=60';
+  return s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=' + (w || 640) + '&resize=contain&quality=60';
 }
 function thumbStyle(p){
   const img = safeImageUrl(p.images && p.images[0]);
@@ -994,7 +994,7 @@ async function loadActiveProperties(sb, agencyId){
     // ‏created_at, floor, features, is_promoted ו-promoted_until נוספו בשביל
     // המדף: הוא ממיין לפי סדר ההעלאה, מציג קומה וחניה בשורת המאפיינים,
     // ומצמיד עד שני נכסים מקודמים לראש — בדיוק כמו בדף הבית.
-    .select('id, title, price, price_unit, price_total, deal_type, category, price_includes_vat, mamad_location, rooms, property_type, size_sqm, floor, features, city, street, images, tour_3d_url, has_virtual_tour, video_url, created_at, is_promoted, promoted_until')
+    .select('id, title, price, price_unit, price_total, deal_type, category, price_includes_vat, mamad_location, rooms, property_type, size_sqm, floor, features, city, street, images, tour_3d_url, has_virtual_tour, video_url, video_poster_url, created_at, is_promoted, promoted_until')
     .eq('agency_id', agencyId).eq('status', 'active').order('created_at', { ascending:false });
   // משרד בלי נכסים פעילים לא מקבל מקטע עם הכיתוב "אין כרגע נכסים" — מקטע
   // כזה אומר לגולש/ת רק שאין כאן מה לחפש. המקטע פשוט לא נפתח. הווידג'טים
@@ -1067,6 +1067,8 @@ function buildShelves(){
     whereOpts: { agency:false },
     countText: SHELF_COUNT,
     headingTag: 'h3',
+    // בטלפון: רצועת הרילס במקום הוויטרינה, כמו בדף הבית (‏docs/home-property-shelves.md)
+    reels: true,
   };
 
   privateShelf = PropShelf.create({

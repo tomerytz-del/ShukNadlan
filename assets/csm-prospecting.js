@@ -36,6 +36,12 @@ const CSM_RAW_PAGE = 100;
 let csmQueue = null;                 // השורות בתור (null = לא נטען)
 let csmQueueOpen = null;             // השורה שתפריט התוצאה שלה פתוח
 let csmRaw = [], csmRawMore = false, csmRawQ = '', csmRawStatus = 'open', csmRawSearchT = null;
+let csmRawCity = '', csmRawSort = 'new', csmRawCities = [];
+let csmRawKind = '', csmRawKinds = [];   // "סוג" מהקובץ (משרד / סוכן / בעלים) - יושב ב-extra, והסינון ב-@>
+const CSM_RAW_KIND_KEY = 'סוג';
+let csmRawSeq = 0;                   // תשובה של בקשה ישנה (חיפוש, עיר, מיון) לא דורסת את החדשה
+let csmRawExtraSearch = true;        // כבה אם העמודה extra_text עוד לא קיימת (האתר עולה לפני המיגרציה)
+const CSM_RAW_SORTS = [['new', 'חדשים קודם'], ['name', 'לפי שם'], ['city', 'לפי עיר'], ['office', 'לפי משרד']];
 let csmRawEdit = null;               // null / 'new' / id
 let csmRawImport = null;             // { rows, headers, map, file, source, report }
 let csmFunnelDays = 30;
@@ -78,13 +84,28 @@ function csmQueueHtml(){
 function csmRawOverdue(r){
   return r.status === 'callback' && r.next_action_at && Date.parse(r.next_action_at) < Date.now() - 30 * 60000;
 }
+function csmRawEmail(r){ return r.email ? `<span dir="ltr">${escapeHtml(r.email)}</span>` : ''; }
 function csmRawAttempts(n){ return n === 1 ? 'ניסיון אחד' : `${n} ניסיונות`; }
 const CSM_EDIT_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+
+/* הפרטים הנוספים מהקובץ (extra: [{k, v}] לפי סדר העמודות). ארבעה גלויים, השאר ב"עוד פרטים" */
+function csmRawExtraHtml(r){
+  const ex = Array.isArray(r.extra) ? r.extra.filter(x => x && x.k && x.v) : [];
+  if (!ex.length) return '';
+  const item = x => {
+    const v = String(x.v), url = /^https?:\/\/\S+$/i.test(v);
+    return `<div><dt>${escapeHtml(x.k)}</dt><dd dir="auto">${url
+      ? `<a href="${escapeHtml(v)}" target="_blank" rel="noopener noreferrer">${escapeHtml(v.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 40))}</a>`
+      : escapeHtml(v)}</dd></div>`;
+  };
+  return `<dl class="csm-raw-extra">${ex.slice(0, 4).map(item).join('')}</dl>` +
+    (ex.length > 4 ? `<details class="csm-more"><summary>עוד ${ex.length - 4} פרטים</summary><dl class="csm-raw-extra">${ex.slice(4).map(item).join('')}</dl></details>` : '');
+}
 
 function csmQueueCardHtml(r){
   const who = escapeHtml(csmRawWho(r));
   const late = csmRawOverdue(r);
-  const meta = [escapeHtml(r.office || ''), escapeHtml(r.city || ''),
+  const meta = [escapeHtml(r.office || ''), escapeHtml(r.city || ''), csmRawEmail(r),
     r.name ? `<span dir="ltr">${escapeHtml(csmLocalPhone(r.phone_e164))}</span>` : '', escapeHtml(r.source || '')]
     .filter(Boolean).join(' · ');
   const due = r.status === 'callback'
@@ -98,6 +119,7 @@ function csmQueueCardHtml(r){
       ${due}
     </div>
     ${r.notes ? `<p class="csm-fb-desc">${escapeHtml(r.notes).replace(/\n/g, '<br>')}</p>` : ''}
+    ${csmRawExtraHtml(r)}
     <div class="csm-card-actions csm-raw-acts">
       ${csmRawCallMenu(r)}
       <button type="button" class="btn btn-ghost" data-csm-raw-outcome-open="${escapeHtml(r.id)}" aria-expanded="${csmQueueOpen === r.id}">תוצאת שיחה</button>
@@ -149,7 +171,7 @@ async function csmRawSetOutcome(btn){
   csmQueueOpen = null;
   showToast(outcome === 'interested' ? 'עבר/ה לצנרת (מתעניינים).' : outcome === 'callback' ? 'נשמר. יופיע בתור במועד.' : 'נשמר.');
   if (outcome === 'interested') csmProspLoaded = false;
-  if (csmTab === 'queue') csmLoadQueue(); else csmLoadRaw();
+  if (csmTab === 'queue') csmLoadQueue(); else { csmLoadRaw(); csmLoadRawCities(); }
 }
 
 /* תאריך ושעה בשעון ישראל ← ISO (גם בחורף וגם בקיץ) */
@@ -163,18 +185,27 @@ function csmIlIso(date, time){
 /* ---------- מאגר הטלפונים ---------- */
 async function csmLoadRaw(more){
   const from = more ? csmRaw.length : 0;
-  let q = sb.from('csm_raw_contacts').select('*').order('created_at', { ascending: false }).range(from, from + CSM_RAW_PAGE - 1);
+  let q = sb.from('csm_raw_contacts').select('*');
+  // מיון לפי שדה: ריקים בסוף, ואחריו תמיד created_at ו-id כדי שהדפדוף ("עוד") יהיה יציב
+  if (csmRawSort !== 'new') q = q.order(csmRawSort, { ascending: true, nullsFirst: false });
+  q = q.order('created_at', { ascending: false }).order('id').range(from, from + CSM_RAW_PAGE - 1);
+  if (csmRawCity) q = q.eq('city', csmRawCity);
+  // מחרוזת JSON ולא מערך: supabase-js הופך מערך ל-{...} של Postgres, וכאן צריך jsonb
+  if (csmRawKind) q = q.contains('extra', JSON.stringify([{ k: CSM_RAW_KIND_KEY, v: csmRawKind }]));
   if (csmRawStatus === 'open') q = q.in('status', ['new', 'no_answer', 'callback']);
   else if (csmRawStatus !== 'all') q = q.eq('status', csmRawStatus);
   const s = csmRawQ.trim().replace(/[,()*%]/g, ' ').trim();
   if (s){
     const digits = s.replace(/\D/g, '');
-    const parts = [`name.ilike.*${s}*`, `office.ilike.*${s}*`, `city.ilike.*${s}*`, `source.ilike.*${s}*`, `notes.ilike.*${s}*`];
+    const parts = [`name.ilike.*${s}*`, `office.ilike.*${s}*`, `city.ilike.*${s}*`, `source.ilike.*${s}*`, `notes.ilike.*${s}*`, `email.ilike.*${s}*`];
+    if (csmRawExtraSearch) parts.push(`extra_text.ilike.*${s}*`);
     if (digits.length >= 3) parts.push(`phone_e164.like.*${digits.replace(/^0/, '')}*`);
     q = q.or(parts.join(','));
   }
+  const seq = ++csmRawSeq;
   const { data, error } = await q;
-  if (csmTab !== 'raw') return;
+  if (csmTab !== 'raw' || seq !== csmRawSeq) return;
+  if (error && s && csmRawExtraSearch && error.code === '42703'){ csmRawExtraSearch = false; return csmLoadRaw(more); }
   const host = document.getElementById('csmRawList');
   if (error){ if (host) host.innerHTML = '<div class="empty-state">' + escapeHtml(heErr(error)) + '</div>'; return; }
   csmRaw = more ? csmRaw.concat(data || []) : (data || []);
@@ -187,6 +218,23 @@ function csmRenderRaw(){
   document.getElementById('csmBody').innerHTML = csmRawHtml();
   csmLoadRaw();
   csmLoadImports();
+  csmLoadRawCities();
+}
+
+/* הערים והסוגים שבמאגר, לתפריטי הסינון (csm_raw_cities, csm_raw_kinds). נכשל - התפריט נשאר "הכל" */
+async function csmLoadRawCities(){
+  const [c, k] = await Promise.all([sb.rpc('csm_raw_cities'), sb.rpc('csm_raw_kinds')]);
+  if (!c.error && Array.isArray(c.data)) csmRawCities = c.data.map(r => ({ v: r.city, n: r.n }));
+  if (!k.error && Array.isArray(k.data)) csmRawKinds = k.data.map(r => ({ v: r.kind, n: r.n }));
+  const cs = document.getElementById('csmRawCity'), ks = document.getElementById('csmRawKind');
+  if (cs) cs.innerHTML = csmRawFacetOptions('כל הערים', csmRawCities, csmRawCity);
+  if (ks){ ks.innerHTML = csmRawFacetOptions('כל הסוגים', csmRawKinds, csmRawKind); ks.hidden = !csmRawKinds.length && !csmRawKind; }
+}
+function csmRawFacetOptions(all, list, cur){
+  // ערך שנבחר ואינו ברשימה (עוד לא נטענה, או שהמספר האחרון בו נמחק) נשאר בתפריט, שלא ייראה "הכל" על רשימה מסוננת
+  const rows = cur && !list.some(x => x.v === cur) ? [{ v: cur }].concat(list) : list;
+  return `<option value="">${all}</option>` + rows.map(x =>
+    `<option value="${escapeHtml(x.v)}"${x.v === cur ? ' selected' : ''}>${escapeHtml(x.v)}${x.n ? ` (${x.n})` : ''}</option>`).join('');
 }
 
 function csmRawHtml(){
@@ -197,7 +245,10 @@ function csmRawHtml(){
     <div id="csmRawForm">${csmRawEdit ? csmRawFormHtml(csmRawEdit === 'new' ? null : csmRaw.find(x => x.id === csmRawEdit)) : ''}</div>
     <div id="csmRawImport">${csmRawImport ? csmRawImportHtml() : ''}</div>
     <div class="csm-call-tools">
-      <input type="search" class="csm-search" id="csmRawSearch" value="${escapeHtml(csmRawQ)}" placeholder="חיפוש: שם, טלפון, משרד, עיר או מקור" aria-label="חיפוש במאגר">
+      <input type="search" class="csm-search" id="csmRawSearch" value="${escapeHtml(csmRawQ)}" placeholder="חיפוש: שם, טלפון, משרד, עיר, מקור או כל פרט מהקובץ" aria-label="חיפוש במאגר">
+      <select id="csmRawCity" aria-label="סינון לפי עיר">${csmRawFacetOptions('כל הערים', csmRawCities, csmRawCity)}</select>
+      <select id="csmRawKind" aria-label="סינון לפי סוג"${csmRawKinds.length || csmRawKind ? '' : ' hidden'}>${csmRawFacetOptions('כל הסוגים', csmRawKinds, csmRawKind)}</select>
+      <select id="csmRawSort" aria-label="מיון">${CSM_RAW_SORTS.map(([k, l]) => `<option value="${k}"${csmRawSort === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
     </div>
     <div class="csm-stage-chips" role="tablist" aria-label="סינון לפי סטטוס">${chips}</div>
     <div id="csmRawList"><div class="empty-state">טוען…</div></div>
@@ -211,7 +262,7 @@ function csmRawHtml(){
 }
 
 function csmRawListHtml(){
-  if (!csmRaw.length) return `<div class="empty-state">${csmRawQ ? 'לא נמצאו מספרים בחיפוש הזה.' : 'המאגר ריק. "+ מספר" מוסיף אחד, ו"העלאת קובץ" - רשימה שלמה.'}</div>`;
+  if (!csmRaw.length) return `<div class="empty-state">${csmRawQ || csmRawCity || csmRawKind ? 'לא נמצאו מספרים בחיפוש הזה.' : 'המאגר ריק. "+ מספר" מוסיף אחד, ו"העלאת קובץ" - רשימה שלמה.'}</div>`;
   return csmRaw.map(csmRawRowHtml).join('') +
     (csmRawMore ? '<button type="button" class="btn btn-ghost" data-csm-raw-more>עוד</button>' : '');
 }
@@ -229,12 +280,13 @@ function csmRawRowHtml(r){
   return `<article class="csm-card csm-raw-row${late ? ' is-late' : ''}" data-raw="${escapeHtml(r.id)}">
     <div class="csm-card-head">
       <div class="csm-card-id"><strong${r.name ? '' : ' dir="ltr"'}>${who}</strong>
-        <div class="csm-card-meta">${[meta, r.name ? `<span dir="ltr">${escapeHtml(csmLocalPhone(r.phone_e164))}</span>` : '', escapeHtml(r.source)].filter(Boolean).join(' · ')}</div>
+        <div class="csm-card-meta">${[meta, csmRawEmail(r), r.name ? `<span dir="ltr">${escapeHtml(csmLocalPhone(r.phone_e164))}</span>` : '', escapeHtml(r.source)].filter(Boolean).join(' · ')}</div>
         ${when ? `<div class="csm-card-meta">${when}</div>` : ''}</div>
       <span class="csm-tag ${late ? 'miss' : cls}">${escapeHtml(st)}</span>
       <button type="button" class="csm-icon-btn" data-csm-raw-edit="${escapeHtml(r.id)}" aria-label="עריכת ${who}" title="עריכה">${CSM_EDIT_SVG}</button>
     </div>
     ${r.notes ? `<p class="csm-fb-desc">${escapeHtml(r.notes).replace(/\n/g, '<br>')}</p>` : ''}
+    ${csmRawExtraHtml(r)}
     <div class="csm-card-actions csm-raw-acts">
       ${r.status === 'promoted' ? '<button type="button" class="btn btn-ghost" data-csm-tab="prospects">למתעניינים</button>' : csmRawCallMenu(r)}
       ${r.status !== 'promoted' && r.status !== 'do_not_contact' ? `<button type="button" class="btn btn-ghost" data-csm-raw-outcome-open="${escapeHtml(r.id)}" aria-expanded="${open}">תוצאה / סטטוס</button>` : ''}
@@ -260,6 +312,7 @@ function csmRawFormHtml(r){
       ${r ? '' : '<div class="field"><label for="csmRSource">מאיפה הגיע המספר (חובה)</label><input type="text" id="csmRSource" maxlength="200" required placeholder="למשל: כנס יזמים, המלצה של דנה"></div>'}
     </div>
     <div class="field"><label for="csmRNotes">הערות</label><textarea id="csmRNotes" rows="2" maxlength="2000">${v('notes')}</textarea></div>
+    ${r ? csmRawExtraHtml(r) : ''}
     <div class="csm-card-actions"><button type="button" class="btn btn-gold" data-csm-raw-save>שמירה</button>
       <button type="button" class="btn btn-ghost" data-csm-raw-cancel>ביטול</button></div>
   </section>`;
@@ -287,6 +340,8 @@ const CSM_RAW_GUESS = {
   phone: /טלפון|נייד|פלאפון|phone|mobile|tel/i, name: /שם|name|איש קשר|contact/i, office: /משרד|חברה|office|company|agency|סוכנות/i,
   city: /עיר|ישוב|יישוב|city|town/i, email: /מייל|דוא|email|e-mail/i, notes: /הער|notes?|comment/i,
 };
+// "אזור" הוא העיר רק כשאין עמודת עיר, ורק ככותרת שלמה (לא "אזור חיוג"). מקביל ל-CITY_FALLBACK ב-csm-raw-file.ts
+const CSM_RAW_CITY_FALLBACK = /^(אזור|איזור)$/;
 let csmXlsxP = null;
 function csmLoadXlsx(){
   if (window.XLSX) return Promise.resolve(window.XLSX);
@@ -309,21 +364,27 @@ function csmRawImportHtml(){
       <div class="csm-card-actions"><button type="button" class="btn btn-gold" data-csm-raw-paste>המשך</button>
         <button type="button" class="btn btn-ghost" data-csm-raw-import-cancel>ביטול</button></div></section>`;
   }
-  const opts = ['<option value="">-</option>'].concat(im.headers.map((h, i) => `<option value="${i}">${escapeHtml(h || 'עמודה ' + (i + 1))}</option>`)).join('');
+  const opts = ['<option value="">-</option>'].concat(im.headers.map((_, i) => `<option value="${i}">${escapeHtml(csmRawColName(i))}</option>`)).join('');
   const maps = CSM_RAW_FIELDS.map(([k, l]) => `<div class="field"><label for="csmMap_${k}">${l}</label>
     <select id="csmMap_${k}" data-csm-raw-map="${k}">${opts.replace(`value="${im.map[k]}"`, `value="${im.map[k]}" selected`)}</select></div>`).join('');
   const rep = im.report;
+  // אותן עמודות שנשמרו ב-extra של השורות (csmRawRows) - כלל אחד, לא שניים
+  const rest = [...new Set(im.rows.flatMap(o => (o.extra || []).map(x => x.k)))];
+  const restHtml = rest.length ? `<p class="csm-hint">עמודות נוספות שיישמרו ויוצגו בכרטיס: ${rest.map(escapeHtml).join(', ')}. אם אחת מהן היא עיר, משרד או מייל - אפשר לבחור אותה למעלה.</p>` : '';
+  const fill = rep ? Number(rep.fill) || 0 : 0;
   const counts = rep ? Object.entries(rep.counts).filter(([, n]) => n).map(([k, n]) =>
     `<li><b>${n}</b> ${escapeHtml(CSM_RAW_KIND[k] || k)}</li>`).join('') : '';
-  const issues = rep && rep.issues.length ? `<details class="csm-more"><summary>מה לא ייכנס (${rep.issues.length}${rep.issues.length === 60 ? '+' : ''})</summary>
+  const issues = rep && rep.issues.length ? `<details class="csm-more"><summary>מה לא ייכנס כמספר חדש (${rep.issues.length}${rep.issues.length === 60 ? '+' : ''})</summary>
     <ul class="csm-rv-list">${rep.issues.map(x => `<li>שורה ${x.line}: <span dir="ltr">${escapeHtml(x.phone)}</span> ${escapeHtml(x.name)} - ${escapeHtml(CSM_RAW_KIND[x.kind] || x.kind)}</li>`).join('')}</ul></details>` : '';
   return `<section class="csm-card"><h3>העלאה: ${escapeHtml(im.file || 'הדבקה')} · ${im.rows.length} שורות</h3>
     <div class="field"><label for="csmRawSource">מאיפה הגיעו המספרים (חובה)</label>
       <input type="text" id="csmRawSource" maxlength="200" value="${escapeHtml(im.source || '')}" placeholder="למשל: רשימת משתתפי כנס, המלצות מדנה"></div>
     ${im.headers.length > 1 ? `<div class="csm-raw-map">${maps}</div>` : ''}
-    ${rep ? `<h4>מה ייכנס</h4><ul class="csm-raw-counts">${counts}</ul>${issues}` : ''}
+    ${restHtml}
+    ${rep ? `<h4>מה ייכנס</h4><ul class="csm-raw-counts">${counts}</ul>
+      ${fill ? `<p class="csm-hint"><b>${fill}</b> מהמספרים שכבר במאגר יקבלו מהקובץ פרטים שחסרים להם. מה שכבר כתוב בכרטיס לא משתנה.</p>` : ''}${issues}` : ''}
     <div class="csm-card-actions">
-      ${rep && rep.counts.ok ? `<button type="button" class="btn btn-gold" data-csm-raw-commit>הכנסה למאגר (${rep.counts.ok})</button>` : ''}
+      ${rep && (rep.counts.ok || fill) ? `<button type="button" class="btn btn-gold" data-csm-raw-commit>${rep.counts.ok ? `הכנסה למאגר (${rep.counts.ok})` : `השלמת פרטים (${fill})`}</button>` : ''}
       <button type="button" class="btn ${rep ? 'btn-ghost' : 'btn-gold'}" data-csm-raw-check>${rep ? 'בדיקה מחדש' : 'בדיקה'}</button>
       <button type="button" class="btn btn-ghost" data-csm-raw-import-cancel>ביטול</button></div></section>`;
 }
@@ -337,6 +398,10 @@ function csmRawGuessMap(headers, body){
     map[k] = i >= 0 ? String(i) : '';
     if (i >= 0) used.add(i);
   });
+  if (map.city === ''){
+    const i = headers.findIndex((h, idx) => !used.has(idx) && CSM_RAW_CITY_FALLBACK.test(String(h || '').trim()));
+    if (i >= 0){ map.city = String(i); used.add(i); }
+  }
   if (map.phone === ''){
     const w = Math.max(...body.map(r => r.length), 1);
     for (let i = 0; i < w; i++) if (body.filter(r => csmLooksLikePhone(r[i])).length >= Math.ceil(body.length / 2)){ map.phone = String(i); break; }
@@ -369,7 +434,9 @@ async function csmRawReadFile(file){
     // שורה ראשונה עם טלפון = אין כותרות; אז העמודות ממוספרות, ושום מספר לא נשמט
     const hasHead = !grid[0].some(csmLooksLikePhone);
     const body = hasHead ? grid.slice(1) : grid;
-    const headers = hasHead ? grid[0] : grid[0].map((_, i) => 'עמודה ' + (i + 1));
+    // כותרות לכל רוחב הקובץ (שורה רחבה מהראשונה מקבלת "עמודה N"), כדי שכל עמודה תהיה ניתנת לבחירה
+    const width = Math.max(...grid.map(r => r.length));
+    const headers = Array.from({ length: width }, (_, i) => (hasHead && grid[0][i]) || 'עמודה ' + (i + 1));
     csmRawImport = { file: file.name, source: file.name.replace(/\.[^.]+$/, ''), headers, grid: body, map: csmRawGuessMap(hasHead ? headers : [], body), channel: 'upload' };
     csmRawImport.rows = csmRawRows();
     document.getElementById('csmRawImport').innerHTML = csmRawImportHtml();
@@ -379,17 +446,26 @@ async function csmRawReadFile(file){
 function csmRawReadPaste(text){
   const grid = String(text || '').split(/\r?\n/).map(l => l.split(/[,\t;]/).map(s => s.trim())).filter(r => r[0]);
   if (!grid.length){ showToast('אין מה להעלות.'); return; }
-  csmRawImport = { file: '', source: '', headers: ['טלפון', 'שם', 'משרד', 'עיר'].slice(0, Math.max(...grid.map(r => r.length), 1)),
+  csmRawImport = { file: '', source: '', headers: Array.from({ length: Math.max(...grid.map(r => r.length), 1) }, (_, i) => ['טלפון', 'שם', 'משרד', 'עיר'][i] || 'עמודה ' + (i + 1)),
     grid, map: { phone: '0', name: '1', office: '2', city: '3', email: '', notes: '' }, channel: 'paste' };
   csmRawImport.rows = csmRawRows();
   document.getElementById('csmRawImport').innerHTML = csmRawImportHtml();
 }
 
+function csmRawUsedCols(){
+  return new Set(CSM_RAW_FIELDS.map(([k]) => csmRawImport.map[k]).filter(i => i !== '' && i != null).map(Number));
+}
+function csmRawColName(i){ return String(csmRawImport.headers[i] || 'עמודה ' + (i + 1)).trim().slice(0, 60); }
+
 function csmRawRows(){
-  const im = csmRawImport;
+  const im = csmRawImport, used = csmRawUsedCols(), names = [];
   return im.grid.map(r => {
     const o = {};
     CSM_RAW_FIELDS.forEach(([k]) => { const i = im.map[k]; if (i !== '' && i != null && r[i] != null) o[k] = String(r[i]).trim(); });
+    // כל עמודה שלא שויכה לשדה נשמרת עם הכותרת שלה (extra), ומוצגת בכרטיס - שום דבר מהקובץ לא נזרק
+    const extra = [];
+    r.forEach((c, i) => { const val = String(c == null ? '' : c).trim(); if (val && !used.has(i)) extra.push({ k: names[i] || (names[i] = csmRawColName(i)), v: val.slice(0, 500) }); });
+    if (extra.length) o.extra = extra.slice(0, 30);
     return o;
   }).filter(o => o.phone);
 }
@@ -404,7 +480,8 @@ async function csmRawImportRun(commit, btn){
   btn.disabled = false;
   if (r.error){ showToast(r.error); return; }
   if (commit){
-    showToast(`נכנסו ${r.added} מספרים למאגר.`);
+    if (!r.committed){ showToast('אין בקובץ מספרים חדשים או פרטים חסרים.'); return; }
+    showToast([r.added ? `נכנסו ${r.added} מספרים למאגר.` : '', r.fill ? `הושלמו פרטים ב-${r.fill} מספרים.` : ''].filter(Boolean).join(' '));
     csmRawImport = null;
     csmRenderRaw();
     return;
@@ -418,7 +495,7 @@ async function csmLoadImports(){
   const host = document.getElementById('csmRawImportsList');
   if (!host) return;
   host.innerHTML = (data || []).length ? `<ul class="csm-rv-list">${data.map(b => `<li>
-    <strong>${escapeHtml(b.source)}</strong> · ${escapeHtml(csmFmtDateTime(b.created_at))} · נכנסו ${b.added} מתוך ${b.total}
+    <strong>${escapeHtml(b.source)}</strong> · ${escapeHtml(csmFmtDateTime(b.created_at))} · נכנסו ${b.added} מתוך ${b.total}${b.filled ? ` · הושלמו פרטים ב-${b.filled}` : ''}
     ${b.undone_at ? ' · <span class="csm-tag">בוטלה</span>' : ` <button type="button" class="btn btn-ghost" data-csm-raw-undo="${escapeHtml(b.id)}">ביטול ההעלאה</button>`}</li>`).join('')}</ul>`
     : '<p class="csm-hint">עוד לא היו העלאות.</p>';
 }
@@ -503,12 +580,12 @@ function csmFunnelHtml(f){
     if (com){ csmRawImportRun(true, com); return; }
     const und = t.closest('[data-csm-raw-undo]');
     if (und){
-      if (!confirm('לבטל את ההעלאה? יימחקו רק מספרים שעוד לא טופלו (חדשים, בלי ניסיונות).')) return;
+      if (!confirm('לבטל את ההעלאה? יימחקו רק מספרים שעוד לא טופלו (חדשים, בלי ניסיונות), ופרטים שההעלאה השלימה בכרטיסים קיימים יוסרו.')) return;
       und.disabled = true;
       const r = await csmRawRpc('csm_raw_import_undo', { p_batch: und.dataset.csmRawUndo });
       if (r.error){ und.disabled = false; showToast(r.error); return; }
-      showToast(`נמחקו ${r.removed} מספרים${r.kept ? `, ${r.kept} נשארו כי כבר טופלו` : ''}.`);
-      csmLoadRaw(); csmLoadImports();
+      showToast(`נמחקו ${r.removed} מספרים${r.kept ? `, ${r.kept} נשארו כי כבר טופלו` : ''}.${r.reverted ? ` הפרטים שהושלמו ב-${r.reverted} כרטיסים הוסרו.` : ''}`);
+      csmLoadRaw(); csmLoadImports(); csmLoadRawCities();
       return;
     }
     const sp = t.closest('[data-csm-supp-add]');
@@ -533,6 +610,9 @@ function csmFunnelHtml(f){
   });
   acc.addEventListener('change', e => {
     if (e.target.id === 'csmRawFile' && e.target.files[0]){ csmRawReadFile(e.target.files[0]); return; }
+    if (e.target.id === 'csmRawCity'){ csmRawCity = e.target.value; csmLoadRaw(); return; }
+    if (e.target.id === 'csmRawKind'){ csmRawKind = e.target.value; csmLoadRaw(); return; }
+    if (e.target.id === 'csmRawSort'){ csmRawSort = e.target.value; csmLoadRaw(); return; }
     const m = e.target.closest('[data-csm-raw-map]');
     if (m && csmRawImport){ csmRawImport.map[m.dataset.csmRawMap] = m.value; csmRawImport.rows = csmRawRows(); csmRawImport.report = null; document.getElementById('csmRawImport').innerHTML = csmRawImportHtml(); return; }
     const fd = e.target.closest('[data-csm-funnel-days]');

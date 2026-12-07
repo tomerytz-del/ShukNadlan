@@ -12,10 +12,15 @@
   * הנתונים - מ-reel-producer?action=job_data ולא מ-snapshot מקומי; הקובץ
     queue/state.json נכתב בצורה ש-reel.py מצפה לה.
   * הקול - Azure Speech (אותו he-IL-AvriNeural) כשיש מפתח, ואחרת edge-tts
-    כמו בערכה.
+    כמו בערכה. כשיש ELEVENLABS_API_KEY: קול אחד לרילס מתוך רשימה, לפי מספר
+    המודעה (‏voices.py), ובכישלון - כל הרילס מחדש בקול הזה.
   * הסרת הרקע - rembg באותו python, ולא ב-venv הקשיח של הערכה.
   * המוזיקה - מהדלי הפרטי reel-assets (רישיון Pixabay אוסר להפיץ את הקובץ),
     ואם הוא חסר - funky_house (CC0) שבריפו, עם אזהרה בלוג.
+
+שני מקרים יוצאים בתבנית HyperFrames (‏marketing/reel_hf) ולא בתבנית D: בקשה
+לנכס עם תמונה ראשית לרוחב (‏template = HF ב-job_data), ורילס ש-Grok ביקש
+לשיווק (‏--property/--request, בלי בקשה ובלי חיוב).
 
 כל כישלון נגמר ב-action=fail, שמעביר את הבקשה ל-fal. הבקשה אינה נסגרת
 כאן ואינה מזוכה כאן - זה תפקיד השרת. ‏docs/property-marketing-video.md.
@@ -33,6 +38,8 @@ import urllib.request
 from xml.sax.saxutils import escape
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import voices as V  # noqa: E402
 TOOLS = os.path.join(HERE, "tools")
 API = os.environ.get("REEL_PRODUCER_URL", "https://obookujgolazrwycsiyn.supabase.co/functions/v1/reel-producer")
 SECRET = os.environ.get("REEL_SITE_SECRET", "")
@@ -120,6 +127,23 @@ def azure_tts(text, out, voice, rate="+12%", pitch="+0Hz"):
         f.write(r.read())
 
 
+def build_with_voice(R, n, track, base_tts, voice, key):
+    """מפיק את הרילס בקול שנבחר; כש-ElevenLabs נכשל - כולו מחדש בקול הקודם.
+
+    מחזיר את שם הקול שבו הרילס הופק בפועל (None = הקול הקודם)."""
+    args = (n, "male", False, False, False, None, "v4", track)
+    if voice and key:
+        R.tts = V.make_tts(voice, key)
+        try:
+            R.build_reel(*args)
+            return voice["name"]
+        except V.VoiceUnavailable as e:
+            print(f"::warning::{e}; rendering again with the default voice", file=sys.stderr)
+    R.tts = base_tts
+    R.build_reel(*args)
+    return None
+
+
 def heartbeat(job_id, stop, lost):
     while not stop.wait(HEARTBEAT_S):
         try:
@@ -132,19 +156,8 @@ def heartbeat(job_id, stop, lost):
             print("heartbeat failed:", e, file=sys.stderr)
 
 
-def render(job_id):
-    data = call("job_data", {"job_id": job_id})
-    job = data["job"]
-    n = job["listing_number"]
-    p = snapshot_property(data)
-
-    qdir = os.path.join(HERE, "queue")
-    os.makedirs(qdir, exist_ok=True)
-    disc = data.get("disclosure_line") or None
-    state = {"disclosure": disc, "order": [p["id"]], "properties": {p["id"]: p}}
-    with open(os.path.join(qdir, "state.json"), "w", encoding="utf-8") as f:
-        json.dump(state, f, ensure_ascii=False)
-
+def fetch_music(data):
+    """מוריד את רצועת ברירת המחדל מהדלי הפרטי אם היא חסרה. מחזיר את שם הרצועה שבשימוש."""
     music_dir = os.path.join(HERE, "brand", "music")
     tracks = json.load(open(os.path.join(music_dir, "tracks.json"), encoding="utf-8"))
     track = tracks["default"]
@@ -158,43 +171,105 @@ def render(job_id):
         except Exception as e:
             print(f"::warning::default music unavailable ({e}); using funky_house (CC0)", file=sys.stderr)
             track = "funky_house"
+    return track
+
+
+def render_hf(data, wide=False, variant=None):
+    """רילס בתבנית HyperFrames (‏marketing/reel_hf). מחזיר (video, cover)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "reel_hf"))
+    import build as HF
+    res = HF.build_voiced(data, os.path.join(HERE, "hf_out"), render=True, wide=wide,
+                          variant=variant or None, track=fetch_music(data))
+    print(f"voice: {res['voice']}")
+    print(f"template: HF variant={res['variant']} duration={res['duration']}s")
+    return res["video"], res["cover"]
+
+
+def render_d(data):
+    """רילס בתבנית D: reel.py של הערכה, כמו אצל Grok. מחזיר (video, cover)."""
+    n = data["job"]["listing_number"]
+    p = snapshot_property(data)
+
+    qdir = os.path.join(HERE, "queue")
+    os.makedirs(qdir, exist_ok=True)
+    disc = data.get("disclosure_line") or None
+    state = {"disclosure": disc, "order": [p["id"]], "properties": {p["id"]: p}}
+    with open(os.path.join(qdir, "state.json"), "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False)
+
+    track = fetch_music(data)
 
     spec = importlib.util.spec_from_file_location("reel", os.path.join(TOOLS, "reel.py"))
     R = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(R)
     R.LAYOUT = "D"
     R.REMBG_PY = sys.executable
+    base_tts = R.tts
     if os.environ.get("AZURE_SPEECH_KEY") and os.environ.get("AZURE_SPEECH_REGION"):
-        R.tts = azure_tts
+        base_tts = azure_tts
     else:
         print("::warning::AZURE_SPEECH_KEY not set; using edge-tts", file=sys.stderr)
 
-    R.build_reel(n, "male", False, False, False, None, "v4", track)
+    voice = V.pick(n, V.configured())
+    used = build_with_voice(R, n, track, base_tts, voice, os.environ.get("ELEVENLABS_API_KEY"))
+    print(f"voice: {used or 'default (azure/edge)'}")
 
     rd = os.path.join(HERE, str(n), "reel")
     video = os.path.join(rd, "reel_voice_male_v4.mp4")
-    cover = os.path.join(rd, "cover_v4.jpg")
     if not os.path.exists(video):
         raise RuntimeError("reel.py finished without reel_voice_male_v4.mp4")
+    return video, os.path.join(rd, "cover_v4.jpg")
 
-    urls = call("upload_urls", {"job_id": job_id})
-    put_file(urls["video"]["signed_url"], video, "video/mp4")
+
+def upload(urls, video, cover):
+    """השער עולה לפני הסרטון: request_status מדווח "מוכן" לפי הסרטון, ולכן כשהוא שם
+    השער כבר חייב להיות שם. מחזיר את נתיב השער, או None כשאין."""
     cover_path = None
-    if os.path.exists(cover):
+    if cover and os.path.exists(cover):
         put_file(urls["cover"]["signed_url"], cover, "image/jpeg")
         cover_path = urls["cover"]["path"]
+    put_file(urls["video"]["signed_url"], video, "video/mp4")
+    return cover_path
+
+
+def render_request(property_id, request_id, variant):
+    """רילס ש-Grok ביקש (‏reel-producer?action=request_render). אין בקשה במסד, אין חיוב
+    ואין fail לדווח: הקובץ שעולה הוא התשובה, ו-Grok רואה אותו ב-request_status."""
+    data = call("request_data", {"property_id": property_id})
+    video, cover = render_hf(data, variant=variant)
+    urls = call("request_upload_urls", {"property_id": property_id, "request_id": request_id})
+    upload(urls, video, cover)
+    print(json.dumps({"request_id": request_id, "video_path": urls["video"]["path"]}, ensure_ascii=False))
+
+
+def render(job_id):
+    data = call("job_data", {"job_id": job_id})
+    # ‏reel-producer קובע את התבנית: HF לנכס עם תמונה ראשית לרוחב (התמונות נשארות רחבות;
+    # תבנית D חותכת אותן לאורך), ‏D לכל השאר. כישלון בשתיהן הוא fail רגיל - המפיק הבא הוא fal.
+    video, cover = render_hf(data, wide=True) if data["job"].get("template") == "HF" else render_d(data)
+    urls = call("upload_urls", {"job_id": job_id})
+    cover_path = upload(urls, video, cover)
     done = call("complete", {"job_id": job_id, "video_path": urls["video"]["path"], "cover_path": cover_path})
-    print(json.dumps({"job_id": job_id, "listing": n, "result_url": done.get("result_url")}, ensure_ascii=False))
+    print(json.dumps({"job_id": job_id, "listing": data["job"]["listing_number"],
+                      "result_url": done.get("result_url")}, ensure_ascii=False))
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--job", required=True)
+    ap.add_argument("--job")
+    ap.add_argument("--property", help="רילס לפי בקשה של Grok: מזהה הנכס")
+    ap.add_argument("--request", help="רילס לפי בקשה של Grok: מזהה הבקשה")
+    ap.add_argument("--variant", default="", help="band / full / gallery; ריק = לפי מספר המודעה")
     a = ap.parse_args()
-    if not UUID.match(a.job):
-        sys.exit("bad job id")
     if len(SECRET) < 32:
         sys.exit("REEL_SITE_SECRET is not configured")
+    if not a.job:
+        if not (UUID.match(a.property or "") and UUID.match(a.request or "")):
+            sys.exit("need --job, or --property and --request")
+        render_request(a.property, a.request, a.variant)
+        return
+    if not UUID.match(a.job):
+        sys.exit("bad job id")
 
     stop, lost = threading.Event(), threading.Event()
     try:

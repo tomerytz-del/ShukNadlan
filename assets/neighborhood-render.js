@@ -190,7 +190,7 @@
     if (at < 0) return '';
     var p = s.slice(at + marker.length).split(/[?#]/)[0];
     if (!p) return '';
-    return s.slice(0, at) + '/storage/v1/render/image/public/' + p + '?width=' + w + '&quality=70';
+    return s.slice(0, at) + '/storage/v1/render/image/public/' + p + '?width=' + w + '&resize=contain&quality=70';
   }
 
   function coverModel(d) {
