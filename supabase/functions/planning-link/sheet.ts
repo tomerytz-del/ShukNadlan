@@ -55,7 +55,8 @@ export const RIGHT_UNITS: Record<string, RightUnit> = {
 };
 
 const MAX: Record<RightUnit, number> = { pct: 2000, sqm: 10_000_000, m: 500, units: 500, floors: 200 };
-const MISSING_KEYS = ["total", "coverage", "units_per_dunam", "height", "parcel", "lot_area"];
+// CORE_KEYS של הליבה ועוד שני החסרים של פרטי הקרקע; הבדיקה משווה.
+export const MISSING_KEYS = ["total", "coverage", "units_per_dunam", "height", "parcel", "lot_area"];
 const PLAN_RE = /^[0-9א-ת"'\/.\-]{2,40}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const PHONE_RE = /(?:^|\D)0\d{1,2}[\s-]?\d{3}[\s-]?\d{4}(?:\D|$)/;

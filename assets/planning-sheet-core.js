@@ -110,8 +110,8 @@
     return m[3] + '-' + (mo < 10 ? '0' : '') + mo + '-' + (d < 10 ? '0' : '') + d;
   }
 
-  function indexOfLine(lines, re, from) {
-    for (var i = from || 0; i < lines.length; i++) if (re.test(lines[i])) return i;
+  function indexOfLine(lines, re) {
+    for (var i = 0; i < lines.length; i++) if (re.test(lines[i])) return i;
     return -1;
   }
 
@@ -197,8 +197,7 @@
   }
 
   function barePlan(line) {
-    var m = /^מתוכנית\s*:\s*(.*)$/.exec(line);
-    return m ? normPlan(m[1]) : null;
+    return isBarePlan(line) ? normPlan(PLAN_REF.exec(line)[1]) : null;
   }
 
   function isBarePlan(line) { return /^מתוכנית\s*:/.test(line); }
@@ -230,7 +229,6 @@
       if (isBarePlan(l)) alone++; else if (/מתוכנית\s*:/.test(l)) same++;
     });
     var inline = same >= alone;
-    var used = {};
     var found = {};
 
     for (var i = 0; i < lines.length; i++) {
@@ -245,9 +243,8 @@
       if (!inline) {
         if (j < lines.length && !/\d/.test(valueText) && isValueFragment(lines[j], f.kind)) { valueText = lines[j]; j++; }
         if (!plan && j < lines.length && isBarePlan(lines[j])) { plan = barePlan(lines[j]); j++; }
-      } else if (!plan && i > 0 && isBarePlan(lines[i - 1]) && !used[i - 1]) {
+      } else if (!plan && i > 0 && isBarePlan(lines[i - 1])) {
         plan = barePlan(lines[i - 1]);
-        used[i - 1] = 1;
       }
 
       // שורת הגוף הראשונה, אם אינה כבר הכותרת של הסעיף הבא.
@@ -302,15 +299,13 @@
 
   function val(rights, key) { return rights[key] && rights[key].value != null ? rights[key].value : null; }
 
-  // עיקרי ושירות על-קרקעיים. ה"סה"כ" של הדף קודם לסכום שלנו.
-  function mainPct(rights) {
-    var t = val(rights, 'main_total');
-    return t != null ? t : val(rights, 'main_above');
+  // עיקרי ושירות: ה"סה"כ" של הדף קודם, ובלעדיו העל-קרקעי.
+  function pctOf(rights, kind) {
+    var t = val(rights, kind + '_total');
+    return t != null ? t : val(rights, kind + '_above');
   }
-  function servicePct(rights) {
-    var t = val(rights, 'service_total');
-    return t != null ? t : val(rights, 'service_above');
-  }
+  function mainPct(rights) { return pctOf(rights, 'main'); }
+  function servicePct(rights) { return pctOf(rights, 'service'); }
 
   // ── הכניסה ────────────────────────────────────────────────────────────────
 
@@ -326,7 +321,8 @@
     var iDeposited = indexOfLine(lines, /^תוכניות מופקדות/);
     var iRights = indexOfLine(lines, /^זכויות בנייה ותכליות/);
     var hasTitle = indexOfLine(lines, /דף מידע תכנוני/) >= 0;
-    if ((hasTitle ? 1 : 0) + (iLand >= 0 ? 1 : 0) + (iRights >= 0 ? 1 : 0) < 2 || iRights < 0) {
+    // סעיף הזכויות, ועוד אחד משני הסימנים האחרים (בהדבקה הכותרת לפעמים נחתכת).
+    if (iRights < 0 || (!hasTitle && iLand < 0)) {
       return { ok: false, reason: 'not_sheet' };
     }
 

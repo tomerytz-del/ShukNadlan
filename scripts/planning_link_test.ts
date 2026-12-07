@@ -9,7 +9,7 @@
    ‏docs/govmap.md, "דף הבדיקה".
    ========================================================================== */
 import { summarize, targetLabel } from "../supabase/functions/planning-link/summary.ts";
-import { cleanBuilt, cleanSheet, RIGHT_UNITS } from "../supabase/functions/planning-link/sheet.ts";
+import { cleanBuilt, cleanSheet, MISSING_KEYS, RIGHT_UNITS } from "../supabase/functions/planning-link/sheet.ts";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
@@ -70,6 +70,11 @@ const coreKeys = [...readFileSync(new URL("../assets/planning-sheet-core.js", im
   .matchAll(/^\s*\['([a-z_]+)', '(pct|sqm|m|units|floors)'/gm)].map((m) => m[1] + ":" + m[2]).sort();
 ok("אותם שדות ויחידות כמו FIELDS בליבה", coreKeys.length > 10 &&
   JSON.stringify(coreKeys) === JSON.stringify(Object.entries(RIGHT_UNITS).map(([k, u]) => k + ":" + u).sort()));
+
+ok("אותם חסרים כמו CORE_KEYS בליבה, ועוד פרטי הקרקע",
+  JSON.stringify(MISSING_KEYS) === JSON.stringify([...PS.CORE_KEYS, "parcel", "lot_area"]));
+// _planning_link_parcel במסד קוראת את החלקה מהסיכום השמור: המפתחות והצורה הם חוזה
+ok("הסיכום נושא gush ו-helka כספרות, במפתחות שהמסד קורא", /^\d{1,7}$/.test(s.gush!) && /^\d{1,5}$/.test(s.helka!));
 
 const forged = cleanSheet({
   ok: true, issued: "2026-12-07<script>", extra: "x",

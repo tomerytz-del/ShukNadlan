@@ -41,6 +41,8 @@ function cors() {
 function json(obj: unknown, status = 200) {
   return new Response(JSON.stringify(obj), { status, headers: cors() });
 }
+const badSheet = () =>
+  json({ error: "bad_sheet", message: "לא זיהינו דף מידע תכנוני בקובץ הזה." }, 422);
 const gone = () =>
   json({ error: "not_found", message: "הקישור פג תוקף או שכבר אינו תקין. בקש/י מגבריאלה קישור חדש." }, 404);
 
@@ -85,9 +87,11 @@ Deno.serve(async (req: Request) => {
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
   if (body.action === "open") {
-    const { data, error } = await supabase.rpc("planning_link_open", { p_id: k });
+    // שתי הקריאות צריכות רק את הקישור, ולכן יוצאות יחד.
+    const [{ data, error }, sheet] = await Promise.all([
+      supabase.rpc("planning_link_open", { p_id: k }), savedSheet(supabase, k)]);
     if (error) return json({ error: "server", message: "תקלה זמנית. נסה/י שוב בעוד רגע." }, 500);
-    return data ? json({ link: data, sheet: await savedSheet(supabase, k) }) : gone();
+    return data ? json({ link: data, sheet }) : gone();
   }
 
   if (body.action === "complete") {
@@ -117,9 +121,7 @@ Deno.serve(async (req: Request) => {
     const sent = body.sheet !== undefined && body.sheet !== null;
     const sheet = sent ? cleanSheet(body.sheet) : null;
     const built = cleanBuilt(body.built);
-    if (sent && !sheet) {
-      return json({ error: "bad_sheet", message: "לא זיהינו דף מידע תכנוני בקובץ הזה." }, 422);
-    }
+    if (sent && !sheet) return badSheet();
     if (!sheet && !built) return json({ error: "bad_request" }, 400);
     const { data, error } = await supabase.rpc("planning_link_sheet", { p_id: k, p_sheet: sheet, p_built: built });
     if (error) {
@@ -138,7 +140,7 @@ Deno.serve(async (req: Request) => {
       return json({ error: "no_parcel", message: "אפשר לצרף דף מידע רק אחרי שהבדיקה מצאה גוש וחלקה." }, 409);
     }
     if (res.status === "no_sheet") return json({ error: "no_sheet" }, 404);
-    return json({ error: "bad_sheet", message: "לא זיהינו דף מידע תכנוני בקובץ הזה." }, 422);
+    return badSheet();
   }
 
   return json({ error: "bad_action" }, 400);

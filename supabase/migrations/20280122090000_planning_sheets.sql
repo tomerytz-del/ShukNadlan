@@ -29,10 +29,9 @@
 --
 -- ## ומחיקת חשבון
 --
--- agent_account_erase מוחקת את planning_links של הסוכן/ת ומשאירה את שורת
--- agency_members בלי פרטים, ולכן on delete cascade לבדו אינו מספיק. במקום
--- לכתוב מחדש את פונקציית המחיקה (רשימה סגורה שגם PR אחר נוגע בה), טריגר על
--- planning_links: כשנמחק הקישור האחרון של סוכן/ת, נמחקים גם הדפים שלו/ה.
+-- erase_agent_account משאירה את שורת agency_members בלי פרטים, ולכן
+-- on delete cascade לבדו אינו מספיק: המחיקה נוספת לפונקציה עצמה, בסוף הקובץ.
+-- הדפים אינם תלויים בקישורים - קישור פג אחרי 7 ימים, והדף נשאר לקישור הבא.
 -- ============================================================================
 
 create table if not exists public.planning_sheets (
@@ -41,7 +40,6 @@ create table if not exists public.planning_sheets (
   gush          text        not null,
   helka         text        not null,
   sheet         jsonb       not null,
-  issued        date,
   built_main    numeric,
   built_service numeric,
   created_at    timestamptz not null default now(),
@@ -81,6 +79,8 @@ grant select, insert, update, delete on table public.planning_sheets to service_
 -- ---------------------------------------------------------------------------
 -- החלקה של קישור: מה שגבריאלה ביקשה (גוש וחלקה), או מה שהדף מצא לכתובת.
 -- פנימית. ‏null בשני השדות = הקישור עוד לא יודע חלקה.
+-- ‏result->>'gush' / 'helka' הם הסיכום ש-planning-link/summary.ts שומרת;
+-- scripts/planning_link_test.ts מוודא שהם שם, במפתחות האלה וכספרות.
 -- ---------------------------------------------------------------------------
 create or replace function public._planning_link_parcel(p_link public.planning_links,
                                                         out gush text, out helka text)
@@ -154,7 +154,6 @@ declare
   v        public.planning_links;
   p        record;
   v_land   jsonb;
-  v_issued date;
   v_main   numeric;
   v_serv   numeric;
   v_set_m  boolean := jsonb_typeof(p_built) = 'object' and p_built ? 'main';
@@ -196,22 +195,13 @@ begin
   if coalesce(v_land->>'gush', '') <> p.gush
      or not exists (select 1 from jsonb_array_elements_text(v_land->'parcels') e where e = p.helka) then
     return jsonb_build_object('status', 'mismatch',
-      'sheet_gush', left(v_land->>'gush', 7), 'sheet_parcels', v_land->'parcels',
-      'gush', p.gush, 'helka', p.helka);
+      'sheet_gush', left(v_land->>'gush', 7), 'sheet_parcels', v_land->'parcels');
   end if;
 
-  if coalesce(p_sheet->>'issued', '') ~ '^\d{4}-\d{2}-\d{2}$' then
-    begin
-      v_issued := (p_sheet->>'issued')::date;
-    exception when others then
-      v_issued := null;
-    end;
-  end if;
-
-  insert into public.planning_sheets as t (agent_id, gush, helka, sheet, issued, built_main, built_service)
-  values (v.agent_id, p.gush, p.helka, p_sheet, v_issued, v_main, v_serv)
+  insert into public.planning_sheets as t (agent_id, gush, helka, sheet, built_main, built_service)
+  values (v.agent_id, p.gush, p.helka, p_sheet, v_main, v_serv)
   on conflict (agent_id, gush, helka) do update set
-    sheet = excluded.sheet, issued = excluded.issued,
+    sheet = excluded.sheet,
     built_main    = case when v_set_m then excluded.built_main else t.built_main end,
     built_service = case when v_set_s then excluded.built_service else t.built_service end,
     updated_at = now();
@@ -226,26 +216,119 @@ revoke all on function public.planning_link_sheet(text, jsonb, jsonb) from publi
 grant execute on function public.planning_link_sheet(text, jsonb, jsonb) to service_role;
 
 -- ---------------------------------------------------------------------------
--- מחיקת חשבון: כשנמחק הקישור האחרון של סוכן/ת, הדפים שלו/ה נמחקים איתו.
+-- מחיקת חשבון: הדפים נמחקים עם שאר מה שנאסף בשביל הסוכן/ת.
+--
+-- הגוף הוא העתק מדויק של erase_agent_account מ-20271105160000 (ה-md5 של
+-- prosrc בפרודקשן זהה לזה של הקובץ, נבדק ב-7.12.2026), ועוד שורה אחת:
+-- המחיקה מ-planning_sheets, מיד אחרי planning_links.
 -- ---------------------------------------------------------------------------
-create or replace function public.planning_sheets_follow_links()
-returns trigger
+create or replace function public.erase_agent_account(p_agent_id uuid)
+returns jsonb
 language plpgsql
 security definer
-set search_path to ''
+set search_path = ''
 as $$
+declare
+  v_member record;
+  v_lines  jsonb;
+  v_clients int := 0;
 begin
-  delete from public.planning_sheets s
-   where s.agent_id = old.agent_id
-     and not exists (select 1 from public.planning_links l where l.agent_id = old.agent_id);
-  return null;
+  select * into v_member from public.agency_members where id = p_agent_id for update;
+  if not found then
+    return jsonb_build_object('error', 'agent_not_found');
+  end if;
+  -- מוחקים רק אחרי סגירה: היא זו שפותחת את ההחזר ומורידה את המודעות.
+  if v_member.closed_at is null then
+    return jsonb_build_object('error', 'not_closed');
+  end if;
+  if v_member.erased_at is not null then
+    return jsonb_build_object('success', true, 'already_erased', true, 'user_id', null, 'lines', '[]'::jsonb);
+  end if;
+
+  -- המספרים הווירטואליים: מסומנים כמשוחררים כאן, ו-close-account מוחק/ת
+  -- אותם ב-Twilio לפי הרשימה. הסיומת מפנה את ה-unique (כמו lines-release).
+  with rel as (
+    update public.agent_phone_lines
+       set status = 'released', active = false, released_at = now(),
+           twilio_number = twilio_number || '#released-' || left(id::text, 8)
+     where agent_id = p_agent_id and status <> 'released'
+    returning id, twilio_sid
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('line_id', id, 'twilio_sid', twilio_sid)), '[]'::jsonb)
+    into v_lines from rel;
+
+  -- החידוש בכרטיס: מבוטל, והאסימון של הכרטיס נמחק.
+  update public.billing_subscriptions
+     set status = 'cancelled', cancelled_at = coalesce(cancelled_at, now()),
+         card_token = null, contact_email = null, next_retry_at = null,
+         last_error = 'account_deleted', updated_at = now()
+   where agent_id = p_agent_id;
+
+  -- הכרטיסים הפרטיים של הלקוחות. כרטיס ששותף עם המשרד או הרשת נשאר שם.
+  with gone as (
+    delete from public.agent_clients
+     where agent_id = p_agent_id and coalesce(share_level, 'private') = 'private'
+    returning 1
+  )
+  select count(*) into v_clients from gone;
+
+  -- מה שנאסף בשביל הסוכן/ת עצמו/ה: יומן, יומן Google, השיחה עם גבריאלה,
+  -- המנטור, קישורים ששלח/ה, מועדפים, יעדים והתראות.
+  delete from public.client_showcases          where agent_id = p_agent_id;
+  delete from public.agent_agenda_items        where agent_id = p_agent_id;
+  delete from public.agent_calendar_secrets    where agent_id = p_agent_id;
+  delete from public.agent_calendar_connections where agent_id = p_agent_id;
+  delete from public.agent_email_intake        where agent_id = p_agent_id;
+  delete from public.whatsapp_conversations    where agent_id = p_agent_id;
+  delete from public.whatsapp_pending_actions  where agent_id = p_agent_id;
+  delete from public.coach_preferences         where agent_id = p_agent_id;
+  delete from public.coach_questions           where agent_id = p_agent_id;
+  delete from public.agent_coach_summaries     where agent_id = p_agent_id;
+  delete from public.property_bookmarks        where agent_id = p_agent_id;
+  delete from public.agent_targets             where agent_id = p_agent_id;
+  delete from public.agent_search_misses       where agent_id = p_agent_id;
+  delete from public.wa_share_links            where agent_id = p_agent_id;
+  delete from public.cma_links                 where agent_id = p_agent_id;
+  delete from public.planning_links            where agent_id = p_agent_id;
+  delete from public.planning_sheets           where agent_id = p_agent_id;
+  delete from public.notifications             where agent_id = p_agent_id;
+
+  -- הודעות הוואטסאפ: השורה נשארת לספירות (כמו whatsapp_bodies), התוכן לא.
+  update public.whatsapp_messages set body = null, media_url = null
+   where agent_id = p_agent_id and (body is not null or media_url is not null);
+
+  if v_member.user_id is not null then
+    delete from public.app_push_devices where user_id = v_member.user_id;
+  end if;
+  if v_member.email is not null and btrim(v_member.email) <> '' then
+    delete from public.newsletter_subscribers where lower(email) = lower(btrim(v_member.email));
+  end if;
+
+  -- השורה עצמה נשארת (חיובים, חשבוניות והסכמים מפנים אליה), בלי פרט מזהה.
+  update public.agency_members
+     set display_name = 'חשבון שנמחק',
+         slug = 'deleted-' || left(id::text, 8),
+         user_id = null,
+         email = null, phone = null,
+         bio = null, photo_url = null, cover_url = null, gallery = '[]'::jsonb,
+         credentials = null, service_area = null, specialties = null,
+         years_experience = null, gender = null,
+         id_number = null, id_number_enc = null, id_number_last4 = null,
+         instagram_handle = null, facebook_url = null,
+         social_tag_consent = false, social_tag_consent_at = null,
+         payment_token_id = null, subscription_id = null,
+         active = false,
+         erased_at = now(),
+         updated_at = now()
+   where id = p_agent_id;
+
+  return jsonb_build_object(
+    'success', true,
+    'user_id', v_member.user_id,
+    'lines', v_lines,
+    'private_clients_deleted', v_clients
+  );
 end;
 $$;
-
-revoke all on function public.planning_sheets_follow_links() from public, anon, authenticated;
-grant execute on function public.planning_sheets_follow_links() to service_role;
-
-drop trigger if exists planning_links_drop_sheets on public.planning_links;
-create trigger planning_links_drop_sheets
-  after delete on public.planning_links
-  for each row execute function public.planning_sheets_follow_links();
+revoke all on function public.erase_agent_account(uuid) from public, anon, authenticated;
+grant execute on function public.erase_agent_account(uuid) to service_role;
