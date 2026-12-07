@@ -142,7 +142,14 @@ export async function offerButtonReply(
     // הצעה שעוד לא נענתה קודמת: לחיצה מאוחרת על הודעה ישנה לא סוגרת הצעה חדשה יותר שנענתה כבר.
     q = q.order("answered_at", { ascending: false, nullsFirst: true }).order("created_at", { ascending: false });
   }
-  const { data: last } = await q.limit(1).maybeSingle();
+  let { data: last, error: lastErr } = await q.limit(1).maybeSingle();
+  // מסד שעמודת round עוד לא נוספה בו (הפונקציה עלתה לפני המיגרציה): ההצעה האחרונה, כמו בכפתור בלי סבב
+  if (lastErr && roundText) {
+    ({ data: last } = await supabase.from("agent_property_offers").select("id, answered_at")
+      .eq("property_id", propertyId).eq("kind", kind)
+      .order("answered_at", { ascending: false, nullsFirst: true }).order("created_at", { ascending: false })
+      .limit(1).maybeSingle());
+  }
   // הצעה שכבר נענתה לא נדרסת: לחיצה חוזרת (או מאוחרת) על אותה הודעה אינה משנה את הרישום, והפעולה עצמה עדיין מבוצעת
   if (last && !last.answered_at) {
     await supabase.from("agent_property_offers")

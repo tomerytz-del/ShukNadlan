@@ -17541,6 +17541,13 @@ function tabShortDate(ts){
 
 /* יחידת המחיר (‏price_unit, docs/price-unit.md): 'sqm' = למ״ר (בהשכרה למ״ר
    לחודש), ריק = לפי סוג העסקה. אותו כלל באתר (‏property-card.js). */
+/* טיוטה בלי מחיר נשמרת עם price = 0 (מציין מקום, create_property בגבריאלה; טריגר חוסם עלייה לאוויר).
+   "חסר מחיר" במקום ₪0, ורק לנכס שאינו באוויר ואינו סגור. */
+function propPriceMissingHtml(p){
+  return !(Number(p.price) > 0) && (p.status === 'unpublished' || p.status === 'draft')
+    ? '<span style="color:var(--brick);font-weight:700">חסר מחיר</span>' : '';
+}
+
 function propPriceUnitNote(p){
   const unit = p.price_unit || (p.deal_type === 'rent' ? 'month' : 'total');
   if (unit === 'sqm') return p.deal_type === 'rent' ? 'למ״ר לחודש' : 'למ״ר';
@@ -17558,9 +17565,8 @@ function buildPropertyTab(p, agentId){
   const priceNote = [propPriceUnitNote(p),
     p.category === 'commercial' && p.price_includes_vat !== true ? '+ מע״מ' : ''].filter(Boolean).join(' ');
   // טיוטה בלי מחיר נשמרת עם price = 0 (מציין מקום, ‏create_property בגבריאלה): "חסר מחיר" ולא ₪0, והעלייה לאוויר חסומה במסד
-  const priceHtml = !(Number(p.price) > 0)
-    ? '<span style="color:var(--brick);font-weight:700">חסר מחיר</span>'
-    : `<span>${shekel(p.price)}</span>` + (priceNote ? `<span class="per">${priceNote}</span>` : '');
+  const priceHtml = propPriceMissingHtml(p)
+    || `<span>${shekel(p.price)}</span>` + (priceNote ? `<span class="per">${priceNote}</span>` : '');
   // השורה השנייה היא רק מה שמזהה ומה שדחוף: המספר שנמסר בטלפון, הסטטוס,
   // וכוכב הקידום. כל השאר מחכה לפתיחת הכרטיס.
   // ‏**וגם הימים בשוק** (propertyDaysOnMarket), לנכס שבאוויר: זה המספר
@@ -17630,9 +17636,8 @@ function buildPropertyCard(p, agentId){
   const officeView = propIsOfficeView(p, agentId);
 
   const unitNote = propPriceUnitNote(p);
-  const priceHtml = !(Number(p.price) > 0)
-    ? '<span style="color:var(--brick);font-weight:700">חסר מחיר</span>'
-    : shekel(p.price) + (unitNote ? ` <span class="per">${unitNote}</span>` : '')
+  const priceHtml = propPriceMissingHtml(p)
+    || shekel(p.price) + (unitNote ? ` <span class="per">${unitNote}</span>` : '')
       + (p.category === 'commercial' && p.price_includes_vat !== true ? ' <span class="per">+ מע״מ</span>' : '');
   // ‏promoted_until ריק = קידום ידני/היסטורי בלי מועד סיום, נחשב פעיל
   const isCurrentlyPromoted = propertyIsPromoted(p);
