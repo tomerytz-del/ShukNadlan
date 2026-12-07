@@ -812,7 +812,7 @@ function odSparkSvg(values){
 function odClosingHtml(c){
   if (!c || !odNum(c.sold)) return '';
   const parts = [
-    [c.office, 'דרך המשרד'], [c.other_agent, 'דרך מתווך/ת אחר/ת'],
+    [c.office, 'דרך המשרד'], [c.other_agent, 'דרך יועץ/ת נדל״ן אחר/ת'],
     [c.owner_direct, 'הבעלים מכר/ה בעצמו/ה'], [c.other, 'אחר'], [c.unreported, 'לא דווח'],
   ].filter(([n]) => odNum(n)).map(([n, t]) => `${t}: <b>${odInt(n)}</b>`);
   return `<p class="od-closing">${odCount(c.sold, '<b>מכירה אחת</b> נסגרה', 'מכירות נסגרו', '<b>' + odInt(c.sold) + '</b>')} בתקופה. ${parts.join(' · ')}.
