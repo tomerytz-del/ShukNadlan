@@ -61,7 +61,7 @@ ok("המספרים זהים לאלה של הליבה", Object.keys(parsed.rights
   clean.rights[k].value === parsed.rights[k].value && clean.rights[k].plan === parsed.rights[k].plan));
 ok("החלקה והתוכניות", clean.land.gush === 16658 && clean.land.parcels[0] === 52 && clean.plans.length === 11);
 ok("הרשומה הנקייה חוזרת לחישוב של הליבה",
-  PS.compute({ ok: true, ...clean }, { area: 308.48 }).allowed.total === 925.44 && PS.matchesParcel({ ok: true, ...clean }, 16658, 52));
+  PS.compute(clean, { area: 308.48 }).allowed.total === 925.44 && PS.matchesParcel(clean, 16658, 52));
 ok("סימון \"לאימות מול התשריט\" נשמר", clean.rights.setback_front.perTashrit === true);
 ok("הרשומה נכנסת לתקרת המסד (20,000 תווים)", JSON.stringify(clean).length < 20000);
 
