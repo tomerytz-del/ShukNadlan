@@ -8,6 +8,10 @@
 //   complete  - התוצאה מהדפדפן: נשמרת (‏planning_link_complete -> _govmap_address_store),
 //               ומקבלת את סוג הבעלות מהטאבו (‏land_ownership_of) להצגה בדף.
 //               "לא נמצא" נשמר עם הסיבה (‏result = { not_found, reason }).
+//   sheet     - זכויות בנייה מ"דף מידע תכנוני" שהסוכן/ת העלה/תה. הדפדפן קורא את
+//               ה-PDF (‏assets/planning-sheet-core.js) ושולח רק את השדות; הקובץ
+//               אינו מגיע לכאן. ‏planning_link_sheet בודקת שהדף שייך לחלקה של
+//               הקישור, ושומרת שורה לסוכן/ת ולחלקה (‏planning_sheets).
 //
 // **אין הודעת וואטסאפ עם התוצאה** (תומר, 22.10.2026): הדף הוא המקום היחיד
 // למידע תכנוני מגבריאלה - הוא מציג, משתף ומוריד. הסקיל planning-page.
@@ -18,6 +22,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { summarize, targetLabel } from "./summary.ts";
+import { cleanBuilt, cleanSheet } from "./sheet.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -36,6 +41,8 @@ function cors() {
 function json(obj: unknown, status = 200) {
   return new Response(JSON.stringify(obj), { status, headers: cors() });
 }
+const badSheet = () =>
+  json({ error: "bad_sheet", message: "לא זיהינו דף מידע תכנוני בקובץ הזה." }, 422);
 const gone = () =>
   json({ error: "not_found", message: "הקישור פג תוקף או שכבר אינו תקין. בקש/י מגבריאלה קישור חדש." }, 404);
 
@@ -58,6 +65,14 @@ async function ownershipOf(supabase: any, gush: string | null, helka: string | n
   return type ? { type, mixed_units: !!row.mixed_units, as_of: row.as_of ? String(row.as_of).slice(0, 10) : null } : null;
 }
 
+/** הדף השמור של הסוכן/ת לחלקה של הקישור. כשל כאן אינו מפיל את הדף: בלי זכויות הוא עדיין עובד. */
+// deno-lint-ignore no-explicit-any
+async function savedSheet(supabase: any, k: string) {
+  const { data, error } = await supabase.rpc("planning_link_sheet_get", { p_id: k });
+  if (error) console.warn("planning-link sheet_get:", error.message);
+  return error ? null : data ?? null;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors() });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -72,9 +87,11 @@ Deno.serve(async (req: Request) => {
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
   if (body.action === "open") {
-    const { data, error } = await supabase.rpc("planning_link_open", { p_id: k });
+    // שתי הקריאות צריכות רק את הקישור, ולכן יוצאות יחד.
+    const [{ data, error }, sheet] = await Promise.all([
+      supabase.rpc("planning_link_open", { p_id: k }), savedSheet(supabase, k)]);
     if (error) return json({ error: "server", message: "תקלה זמנית. נסה/י שוב בעוד רגע." }, 500);
-    return data ? json({ link: data }) : gone();
+    return data ? json({ link: data, sheet }) : gone();
   }
 
   if (body.action === "complete") {
@@ -95,7 +112,38 @@ Deno.serve(async (req: Request) => {
     if (!data) return gone();
     const row = data as Record<string, string>;
     console.log("planning-link:", targetLabel(row), row.status);
-    return json({ ok: true, status: row.status, ownership });
+    // עכשיו הקישור יודע חלקה: אם הסוכן/ת כבר העלה/תה לה דף, הוא חוזר איתה.
+    return json({ ok: true, status: row.status, ownership, sheet: summary ? await savedSheet(supabase, k) : null });
+  }
+
+  if (body.action === "sheet") {
+    // ‏sheet חסר = מעדכנים רק את השטח הבנוי. ‏sheet שנשלח ונפסל אינו "רק שטח בנוי".
+    const sent = body.sheet !== undefined && body.sheet !== null;
+    const sheet = sent ? cleanSheet(body.sheet) : null;
+    const built = cleanBuilt(body.built);
+    if (sent && !sheet) return badSheet();
+    if (built === "invalid") {
+      return json({ error: "bad_built", message: "השטח הבנוי צריך להיות מספר במ\"ר, בלי אותיות." }, 422);
+    }
+    if (!sheet && !built) return json({ error: "bad_request" }, 400);
+    const { data, error } = await supabase.rpc("planning_link_sheet", { p_id: k, p_sheet: sheet, p_built: built });
+    if (error) {
+      console.warn("planning-link sheet:", error.message);
+      return json({ error: "server", message: "תקלה זמנית. נסה/י שוב בעוד רגע." }, 500);
+    }
+    if (!data) return gone();
+    const res = data as { status: string; sheet_gush?: string; sheet_parcels?: unknown };
+    console.log("planning-link sheet:", res.status);
+    if (res.status === "saved") return json({ ok: true, sheet: await savedSheet(supabase, k) });
+    if (res.status === "mismatch") {
+      return json({ error: "mismatch", sheet_gush: res.sheet_gush ?? null, sheet_parcels: res.sheet_parcels ?? [],
+        message: "הדף שהועלה שייך לחלקה אחרת, ולכן לא צורף." }, 409);
+    }
+    if (res.status === "no_parcel") {
+      return json({ error: "no_parcel", message: "אפשר לצרף דף מידע רק אחרי שהבדיקה מצאה גוש וחלקה." }, 409);
+    }
+    if (res.status === "no_sheet") return json({ error: "no_sheet" }, 404);
+    return badSheet();
   }
 
   return json({ error: "bad_action" }, 400);
