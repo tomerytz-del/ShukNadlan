@@ -39,6 +39,7 @@ def run(ctx) -> Iterator[Finding]:
     yield from _market_data(ctx)
     yield from _deal_sync_cycle(ctx)
     yield from _agencies_no_city(ctx)
+    yield from _neighborhood_pins(ctx)
     yield from _market_snapshots(ctx)
 
 
@@ -1358,6 +1359,89 @@ def _agencies_no_city(ctx) -> Iterator[Finding]:
         evidence={"agencies": [{"name": r.get("name"), "joined": r.get("joined"),
                                 "props": int(r.get("props") or 0)} for r in rows[:20]]},
     )
+
+
+def _neighborhood_pins(ctx) -> Iterator[Finding]:
+    """נכס פעיל עם סיכה מדויקת שנשאר בלי שכונה - ולמה.
+
+    ‏**למה זה שקט בלי הבדיקה:** `neighborhood_for_city_point` מחזירה שכונה רק
+    כשהנקודה נמצאת בפוליגון **אחד**, ובכל מקרה אחר היא מחזירה null. הנכס
+    נראה תקין, הדף נטען, ופשוט אינו מופיע בחיפוש לפי שכונה ובדף השכונה.
+    בעפולה 22 פוליגונים חפפו עד 90% (כפילויות ופוליגונים מפורטים שנוספו
+    ליד הישנים), ו-6 מ-7 הנכסים המדויקים נשארו בלי שכונה (20280124090000).
+
+    שלוש סיבות, וכל אחת עם תיקון אחר, ולכן שלושה ממצאים:
+    חפיפה (נתוני הפוליגונים), מחוץ לכולם (פער בגבול), ועיר בלי פוליגונים
+    (חסרה כיסוי). הבדיקה על נכסים אמיתיים ולא על כל זוגות הפוליגונים:
+    בלי PostGIS החישוב הכולל עובר את 60 השניות.
+    """
+    if not (ctx.db.has_table("properties") and ctx.db.has_table("neighborhoods")):
+        return
+    ctx.count()
+    rows = ctx.db.rows(
+        """
+        with p as (
+          select id, city, city_id, lat, lng
+            from public.properties
+           where status = 'active' and neighborhood_id is null
+             and lat is not null and lng is not null
+             and public.location_pin_is_exact(location_precision)
+             -- חפיפה שהכלל "אזור תעשייה גובר" פותר אינה ממצא
+             and public.neighborhood_for_city_point(city_id, city, lat, lng) is null),
+        c as (
+          select p.id, p.city,
+                 (select count(*) from public.neighborhoods n
+                   where n.city_id = p.city_id and n.boundary is not null
+                     and not coalesce(n.is_planned, false)) as polys,
+                 (select array_agg(n.name order by n.name) from public.neighborhoods n
+                   where n.city_id = p.city_id and n.boundary is not null
+                     and not coalesce(n.is_planned, false)
+                     and public.point_in_ring(n.boundary, p.lat, p.lng)) as inside
+            from p)
+        select id::text, city, polys::int as polys, coalesce(array_length(inside, 1), 0) as k,
+               inside
+          from c
+        """
+    ) or []
+    if not rows:
+        return
+
+    def pick(pred):
+        return [r for r in rows if pred(r)]
+
+    groups = (
+        ("neighborhood_pin_overlap", "medium", "neighborhood_pin_overlap",
+         pick(lambda r: int(r.get("k") or 0) > 1),
+         "נכסים עם סיכה מדויקת בתוך כמה פוליגונים של שכונות",
+         "הנקודה בכמה שכונות בבת אחת, ולכן אין שיוך אוטומטי. כמעט תמיד כפילות או "
+         "פוליגון מפורט שנוסף ליד הישן.",
+         "לאחד או לחתוך את הפוליגונים החופפים (מדגם הנקודות בשמות ב-evidence). "
+         "‏docs/neighborhood-pages.md, 'פוליגונים חופפים'."),
+        ("neighborhood_pin_outside", "low", "neighborhood_pin_outside",
+         pick(lambda r: int(r.get("polys") or 0) > 0 and int(r.get("k") or 0) == 0),
+         "נכסים עם סיכה מדויקת מחוץ לכל פוליגוני השכונות של העיר",
+         "לעיר יש פוליגונים אבל הנקודה אינה בהם, בדרך כלל פער בגבול העיר או "
+         "סיכה שזזה.",
+         "לבדוק את הסיכה בנכס, ואם היא נכונה - להרחיב את הפוליגון הקרוב."),
+        ("neighborhood_pin_no_polygons", "low", "neighborhood_pin_no_polygons",
+         pick(lambda r: int(r.get("polys") or 0) == 0),
+         "ערים עם נכסים מדויקים ובלי פוליגוני שכונות",
+         "אין לעיר גבולות שכונות, ולכן אף נכס בה לא ישויך לשכונה.",
+         "להוסיף גבולות שכונות לעיר, או להשאיר אם אין בה חלוקה לשכונות."),
+    )
+    for code, severity, subject, group, title, detail, suggestion in groups:
+        if not group:
+            continue
+        cities = sorted({str(r.get("city") or "") for r in group})
+        yield Finding(
+            area="behavior", code=code, severity=severity, subject=subject,
+            title="‏%d %s" % (len(group), title),
+            detail=detail + " ערים: " + ", ".join(cities[:8]) + ("…" if len(cities) > 8 else ""),
+            suggestion=suggestion,
+            metric=len(group), metric_unit="נכסים",
+            evidence={"properties": [{"id": r.get("id"), "city": r.get("city"),
+                                      "inside": r.get("inside")} for r in group[:20]]},
+        )
 
 
 # ‏התמונה השמורה מתעדכנת כל שעה (בדקה 17); שלוש שעות = שני סבבים שהוחמצו,
