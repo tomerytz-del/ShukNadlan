@@ -66,32 +66,41 @@
   let viewTimer = null;
   let viewObserver = null;
   const viewKey = id => 'sc-iv-' + TOKEN.slice(0, 12) + '-' + id;
+  function unmarkViews(ids){
+    ids.forEach(id => {
+      viewSeen.delete(id);
+      try { sessionStorage.removeItem(viewKey(id)); } catch(_){ /* מצב פרטי */ }
+    });
+  }
   function flushViews(){
     clearTimeout(viewTimer); viewTimer = null;
     if (!viewQueue.size) return;
     const ids = Array.from(viewQueue); viewQueue.clear();
-    call('item_view', { ids }).catch(()=>{});   // מדידה בלבד
+    // כשל (רשת, או ok:false לפני שהמיגרציה רצה) מבטל את הסימון, והנכס ייספר בפעם הבאה
+    call('item_view', { ids }).then(r => { if (!r || r.ok === false) unmarkViews(ids); }, () => unmarkViews(ids));
   }
   function trackView(el, it){
     if (PREVIEW || !('IntersectionObserver' in window) || viewSeen.has(it.id)) return;
     try { if (sessionStorage.getItem(viewKey(it.id))) return; } catch(_){ /* מצב פרטי */ }
     if (!viewObserver){
+      const arm = target => {
+        if (target._viewTimer) return;   // טיימר אחד לכרטיס, גם כשהסף נחצה כמה פעמים
+        target._viewTimer = setTimeout(()=>{
+          target._viewTimer = null;
+          const id = target.dataset.itemView;
+          if (document.visibilityState !== 'visible' || viewSeen.has(id)) return;   // טאב ברקע אינו צפייה
+          viewObserver.unobserve(target);
+          viewSeen.add(id); viewQueue.add(id);
+          try { sessionStorage.setItem(viewKey(id), '1'); } catch(_){ /* מצב פרטי */ }
+          clearTimeout(viewTimer); viewTimer = setTimeout(flushViews, 2000);
+        }, 1500);
+      };
+      const disarm = target => { clearTimeout(target._viewTimer); target._viewTimer = null; };
       viewObserver = new IntersectionObserver(entries => entries.forEach(en => {
-        const id = en.target.dataset.itemView;
         // 60% מהכרטיס, או מחצית מהמסך כשהכרטיס גבוה ממנו (תמונות ותיאור ארוך)
         const seen = en.isIntersecting && (en.intersectionRatio >= 0.6
           || en.intersectionRect.height >= window.innerHeight * 0.5);
-        if (seen){
-          en.target._viewTimer = setTimeout(()=>{
-            viewObserver.unobserve(en.target);
-            if (viewSeen.has(id)) return;
-            viewSeen.add(id); viewQueue.add(id);
-            try { sessionStorage.setItem(viewKey(id), '1'); } catch(_){ /* מצב פרטי */ }
-            clearTimeout(viewTimer); viewTimer = setTimeout(flushViews, 2000);
-          }, 1500);
-        } else {
-          clearTimeout(en.target._viewTimer);
-        }
+        if (seen) arm(en.target); else disarm(en.target);
       }), { threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] });   // צעדים של 10% כדי לבדוק גם את כלל חצי המסך בכרטיס גבוה
       document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'hidden') flushViews(); });
     }

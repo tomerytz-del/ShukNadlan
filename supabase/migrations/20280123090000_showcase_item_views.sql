@@ -53,7 +53,7 @@ select public.crm_update_propose(
   'all',
   'accClients');
 
--- ולפני/אחרי במיניסייט: אותה טיוטה לא כוללת אותו, כי זה מה שהלקוח/ה רואה.
+-- ולפני/אחרי במיניסייט: מה שהלקוח/ה רואה, ולכן טיוטה נפרדת.
 select public.crm_update_propose(
   'showcase-before-after',
   'לפני ואחרי בנכסים שבמיניסייט של הלקוח/ה',

@@ -382,9 +382,11 @@ export function beforeAfter(rows: Row[], clean: Set<string>): BeforeAfter[] {
   for (const v of rows) {
     const target = String(v.target ?? "");
     if (!target || seen.has(target)) continue;
+    // ההדמיה החדשה ביותר ליעד היא היחידה שנחשבת: אם המקור שלה לא נקי, היעד נשמט
+    // ולא נופלים להדמיה ישנה שהדף הציבורי כבר אינו מציג
+    seen.add(target);
     if (typeof v.source_image_url !== "string" || !clean.has(v.source_image_url)) continue;
     if (typeof v.result_url !== "string" || !v.result_url) continue;
-    seen.add(target);
     out.push({ target, style_key: v.style_key ?? null, before: v.source_image_url, after: v.result_url });
     if (out.length >= 4) break;
   }
