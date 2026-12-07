@@ -327,7 +327,7 @@ async function renderShowcasePanel(client, panel){
   }
   panel.innerHTML = '<div class="lead-meta">טוען…</div>';
 
-  const [items, msgs, meets, agr, owners] = await Promise.all([
+  const [items, msgs, meets, agr, owners, views] = await Promise.all([
     sb.from('client_showcase_items')
       .select('id, property_id, source, agent_note, reaction, reaction_reasons, reacted_at, removed_at, coop_status,'
         + ' properties(property_type, deal_type, price, rooms, city, street, house_number, status)')
@@ -341,10 +341,15 @@ async function renderShowcasePanel(client, panel){
     // המתווך/ת המקורי/ת של כל נכס בשת"פ - מה ש-shared_properties_for_me
     // חושף ממילא למשרד שקיבל את השת"פ, ושאיתו/ה מתאמים
     sb.from('shared_properties_for_me').select('property_id, owner_agent_name, owner_agent_phone, owner_agency_name'),
+    // צפיות לכל נכס: בשאילתה נפרדת, כי האתר עולה לפני המיגרציה והעמודות עוד
+    // לא קיימות - שגיאה כאן רק מעלימה את השורה, ולא את הפאנל
+    sb.from('client_showcase_items').select('id, view_count, last_viewed_at')
+      .eq('showcase_id', s.id).is('removed_at', null),
   ]);
   if (items.error){ panel.innerHTML = '<div class="lead-meta">שגיאה בטעינת המיניסייט: ' + esc(heErr(items.error)) + '</div>'; return; }
 
-  const rows = items.data || [];
+  const viewsById = new Map(((views && views.data) || []).map(v => [v.id, v]));
+  const rows = (items.data || []).map(r => Object.assign(r, viewsById.get(r.id) || {}));
   const messages = msgs.data || [];
   const meetings = meets.data || [];
   // בקשות התיאום לבעלים ולמתווכים (‏showing_coord_requests). שאילתה שנייה כי
@@ -427,6 +432,7 @@ async function renderShowcasePanel(client, panel){
             </div>
           </div>
           ${r.reaction === 'disliked' && (r.reaction_reasons || []).length ? `<div class="match-gap">למה לא: ${esc(r.reaction_reasons.map(k => SHOWCASE_REASON_LABELS[k] || k).join(', '))}</div>` : ''}
+          ${itemViewsHtml(r, fmt)}
           ${r.agent_note ? `<div class="lead-meta">📝 ${esc(r.agent_note)}</div>` : ''}
           ${coopBlockHtml(r, ownerByProp.get(r.property_id), COOP_LABELS)}
           <details ${n ? 'open' : ''}><summary class="lead-meta">💬 ${n ? plural(n, 'הודעה אחת', 'הודעות') : 'הודעה על הנכס'}</summary>${thread(r.id)}</details>
@@ -603,6 +609,15 @@ function waStatusHtml(wa, fmt){
    הלקוח/ה אהב/ה נכס של משרד אחר - ולא יודע/ת שהוא כזה. מכאן זה עבודה של
    הסוכן/ת: לפנות למתווך/ת המקורי/ת, לסגור שת"פ, ורק אז לתאם סיור. הבלוק
    מופיע בכל פריט שת"פ שאהב/ה, או שכבר יש לו סטטוס. */
+// "נצפה 3 פעמים" - במה הלקוח/ה התעניין/ה. נכס שנצפה ללא תגובה הוא הזדמנות
+// לשיחה; נכס שעדיין לא נצפה אינו מוצג כאזהרה, רק כעובדה.
+function itemViewsHtml(r, fmt){
+  if (r.view_count == null) return '';
+  if (!r.view_count) return r.reaction ? '' : '<div class="lead-meta">👁 עדיין לא נצפה</div>';
+  const hot = !r.reaction && r.view_count >= 2;   // אותו סף ב-toolShowcaseStatus (agent.ts)
+  return `<div class="lead-meta">👁 נצפה ${plural(r.view_count, 'פעם אחת', 'פעמים')} · לאחרונה ${esc(fmt(r.last_viewed_at))}${hot ? ' · נצפה ועוד לא הגיב/ה, שווה לפתוח שיחה' : ''}</div>`;
+}
+
 function coopBlockHtml(r, owner, labels){
   if (r.source !== 'shared' || !(r.reaction === 'liked' || r.coop_status)) return '';
   const p = r.properties || {};
