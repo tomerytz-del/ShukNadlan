@@ -394,7 +394,7 @@ async function csmRawFileIntake(
     return;
   }
   if (bytes.byteLength > 5 * 1024 * 1024) { await reply("הקובץ גדול מ-5MB. אפשר לפצל אותו, או להעלות באזור ההטמעה."); return; }
-  let parsed: { rows: ReturnType<typeof rowsFromText>; mapped: Partial<Record<string, string>> };
+  let parsed: { rows: ReturnType<typeof rowsFromText>; mapped: Partial<Record<string, string>>; extraCols?: string[] };
   try {
     if (kind === "text" && !/\.csv$/i.test(fileName) && !/csv/.test(mime)) {
       parsed = { rows: rowsFromText(new TextDecoder().decode(bytes)), mapped: {} };
@@ -430,14 +430,14 @@ async function csmRawFileIntake(
     .map((f) => `raw-imports/${staff.id}/${f.name}`);
   if (stale.length) await supabase.storage.from("csm-calls").remove(stale);
   if (!Number(report.counts?.ok) && !Number(report.fill)) {
-    await reply(importReportText(fileName, report, parsed.mapped));
+    await reply(importReportText(fileName, report, parsed.mapped, parsed.extraCols));
     return;
   }
   const key = `raw-imports/${staff.id}/${Date.now()}.json`;
   const { error: upErr } = await supabase.storage.from("csm-calls")
     .upload(key, new TextEncoder().encode(JSON.stringify({ rows: parsed.rows, file: fileName })), { contentType: "application/json", upsert: true });
   if (upErr) { console.error("csm raw stash failed", upErr.message); await reply("לא הצלחתי לשמור את הרשימה לאישור. אפשר לשלוח שוב?"); return; }
-  const text = importReportText(fileName, report, parsed.mapped);
+  const text = importReportText(fileName, report, parsed.mapped, parsed.extraCols);
   await reply(text);
   const history = await loadHistory(supabase, staff.id);
   await saveHistory(supabase, staff.id, [

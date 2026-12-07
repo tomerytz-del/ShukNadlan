@@ -17,7 +17,7 @@ const GUESS: Record<(typeof FIELDS)[number], RegExp> = {
   phone: /טלפון|נייד|פלאפון|phone|mobile|tel/i,
   name: /שם|name|איש קשר|contact/i,
   office: /משרד|חברה|office|company|agency|סוכנות/i,
-  city: /עיר|ישוב|יישוב|אזור|איזור|מיקום|city|town|area|location/i,
+  city: /עיר|ישוב|יישוב|city|town/i,
   email: /מייל|דוא|email|e-mail/i,
   notes: /הער|notes?|comment/i,
 };
@@ -33,9 +33,9 @@ export function looksLikePhone(v: unknown): boolean {
  * טבלה ← שורות. יש כותרת (שורה ראשונה בלי טלפון) - התאמה לפי שם העמודה; אין - העמודה הראשונה
  * שיש בה טלפון היא הטלפון, והעמודה שאחריה (אם יש) היא השם. שורה בלי טלפון נשמטת.
  */
-export function rowsFromGrid(grid: unknown[][]): { rows: RawRow[]; mapped: Partial<Record<string, string>> } {
+export function rowsFromGrid(grid: unknown[][]): { rows: RawRow[]; mapped: Partial<Record<string, string>>; extraCols: string[] } {
   const clean = grid.map((r) => (r || []).map((c) => String(c ?? "").trim())).filter((r) => r.some(Boolean));
-  if (!clean.length) return { rows: [], mapped: {} };
+  if (!clean.length) return { rows: [], mapped: {}, extraCols: [] };
   const hasHeader = !clean[0].some(looksLikePhone);
   const map: Partial<Record<(typeof FIELDS)[number], number>> = {};
   const mapped: Partial<Record<string, string>> = {};
@@ -52,7 +52,7 @@ export function rowsFromGrid(grid: unknown[][]): { rows: RawRow[]; mapped: Parti
     for (let i = 0; i < width; i++) {
       if (body.filter((r) => looksLikePhone(r[i])).length >= Math.max(1, Math.ceil(body.length / 2))) { map.phone = i; break; }
     }
-    if (map.phone === undefined) return { rows: [], mapped };
+    if (map.phone === undefined) return { rows: [], mapped, extraCols: [] };
     if (map.name === undefined) {
       const n = map.phone + 1 < Math.max(...body.map((r) => r.length)) ? map.phone + 1 : map.phone - 1;
       if (n >= 0 && n !== map.phone) map.name = n;
@@ -71,12 +71,14 @@ export function rowsFromGrid(grid: unknown[][]): { rows: RawRow[]; mapped: Parti
       const v = r[map[f]!];
       if (v) (o as Record<string, string>)[f] = v.slice(0, f === "notes" ? 2000 : 200);
     }
-    const extra = r.map((v, i) => ({ k: (head[i] || `עמודה ${i + 1}`).slice(0, 60), v: v.slice(0, 500), i }))
-      .filter((x) => x.v && !used.has(x.i)).map(({ k, v }) => ({ k, v })).slice(0, 30);
+    const extra = r.flatMap((v, i) => v && !used.has(i) ? [{ k: (head[i] || `עמודה ${i + 1}`).slice(0, 60), v: v.slice(0, 500) }] : [])
+      .slice(0, 30);
     if (extra.length) o.extra = extra;
     rows.push(o);
   }
-  return { rows: rows.slice(0, 5000), mapped };
+  // העמודות שלא שויכו - הדוח מונה אותן, כדי שעיר שנשארה בחוץ תיראה לפני ה"כן"
+  const extraCols = [...new Set(rows.flatMap((o) => (o.extra || []).map((x) => x.k)))];
+  return { rows: rows.slice(0, 5000), mapped, extraCols };
 }
 
 /** טקסט חופשי (הודעה או ‎.txt‎): שורה לכל מספר, ואחריו בפסיקים שם, משרד ועיר */
@@ -98,7 +100,7 @@ const KIND_HE: Record<string, string> = {
 };
 
 /** הדוח לפני האישור, בשפה של וואטסאפ */
-export function importReportText(fileName: string, report: { total?: number; counts?: Record<string, number>; fill?: number }, mapped: Partial<Record<string, string>>): string {
+export function importReportText(fileName: string, report: { total?: number; counts?: Record<string, number>; fill?: number }, mapped: Partial<Record<string, string>>, extraCols: string[] = []): string {
   const counts = report.counts || {};
   const fill = Number(report.fill) || 0;
   const lines = Object.entries(counts).filter(([, n]) => n).map(([k, n]) => `- ${n} ${KIND_HE[k] || k}`);
@@ -106,7 +108,9 @@ export function importReportText(fileName: string, report: { total?: number; cou
   const cols = Object.entries(mapped).map(([k, v]) => `${({ phone: "טלפון", name: "שם", office: "משרד", city: "עיר", email: "מייל", notes: "הערות" } as Record<string, string>)[k] || k}: ${v}`);
   return [
     `*${fileName || "הרשימה"}* - ${report.total ?? 0} שורות`,
-    cols.length ? `זיהיתי עמודות: ${cols.join(", ")}` : "",
+    [cols.length ? `זיהיתי עמודות: ${cols.join(", ")}` : "",
+      extraCols.length ? `עמודות נוספות שיישמרו בכרטיס כמו שהן: ${extraCols.join(", ")}. אם אחת מהן היא העיר או המשרד - עדיף להעלות באזור ההטמעה, שם אפשר לבחור.` : ""]
+      .filter(Boolean).join("\n"),
     ...lines,
     "",
     counts.ok

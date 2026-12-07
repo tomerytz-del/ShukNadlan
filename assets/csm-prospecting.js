@@ -303,7 +303,7 @@ async function csmRawSave(btn){
 const CSM_RAW_FIELDS = [['phone', 'טלפון'], ['name', 'שם'], ['office', 'משרד'], ['city', 'עיר'], ['email', 'מייל'], ['notes', 'הערות']];
 const CSM_RAW_GUESS = {
   phone: /טלפון|נייד|פלאפון|phone|mobile|tel/i, name: /שם|name|איש קשר|contact/i, office: /משרד|חברה|office|company|agency|סוכנות/i,
-  city: /עיר|ישוב|יישוב|אזור|איזור|מיקום|city|town|area|location/i, email: /מייל|דוא|email|e-mail/i, notes: /הער|notes?|comment/i,
+  city: /עיר|ישוב|יישוב|city|town/i, email: /מייל|דוא|email|e-mail/i, notes: /הער|notes?|comment/i,
 };
 let csmXlsxP = null;
 function csmLoadXlsx(){
@@ -327,13 +327,12 @@ function csmRawImportHtml(){
       <div class="csm-card-actions"><button type="button" class="btn btn-gold" data-csm-raw-paste>המשך</button>
         <button type="button" class="btn btn-ghost" data-csm-raw-import-cancel>ביטול</button></div></section>`;
   }
-  const opts = ['<option value="">-</option>'].concat(im.headers.map((h, i) => `<option value="${i}">${escapeHtml(h || 'עמודה ' + (i + 1))}</option>`)).join('');
+  const opts = ['<option value="">-</option>'].concat(im.headers.map((_, i) => `<option value="${i}">${escapeHtml(csmRawColName(i))}</option>`)).join('');
   const maps = CSM_RAW_FIELDS.map(([k, l]) => `<div class="field"><label for="csmMap_${k}">${l}</label>
     <select id="csmMap_${k}" data-csm-raw-map="${k}">${opts.replace(`value="${im.map[k]}"`, `value="${im.map[k]}" selected`)}</select></div>`).join('');
   const rep = im.report;
-  const used = csmRawUsedCols();
-  const width = Math.max(im.headers.length, ...im.grid.map(r => r.length));
-  const rest = Array.from({ length: width }, (_, i) => i).filter(i => !used.has(i) && im.grid.some(r => r[i])).map(csmRawColName);
+  // אותן עמודות שנשמרו ב-extra של השורות (csmRawRows) - כלל אחד, לא שניים
+  const rest = [...new Set(im.rows.flatMap(o => (o.extra || []).map(x => x.k)))];
   const restHtml = rest.length ? `<p class="csm-hint">עמודות נוספות שיישמרו ויוצגו בכרטיס: ${rest.map(escapeHtml).join(', ')}. אם אחת מהן היא עיר, משרד או מייל - אפשר לבחור אותה למעלה.</p>` : '';
   const fill = rep ? Number(rep.fill) || 0 : 0;
   const counts = rep ? Object.entries(rep.counts).filter(([, n]) => n).map(([k, n]) =>
@@ -416,13 +415,13 @@ function csmRawUsedCols(){
 function csmRawColName(i){ return String(csmRawImport.headers[i] || 'עמודה ' + (i + 1)).trim().slice(0, 60); }
 
 function csmRawRows(){
-  const im = csmRawImport;
+  const im = csmRawImport, used = csmRawUsedCols(), names = [];
   return im.grid.map(r => {
     const o = {};
     CSM_RAW_FIELDS.forEach(([k]) => { const i = im.map[k]; if (i !== '' && i != null && r[i] != null) o[k] = String(r[i]).trim(); });
     // כל עמודה שלא שויכה לשדה נשמרת עם הכותרת שלה (extra), ומוצגת בכרטיס - שום דבר מהקובץ לא נזרק
-    const used = csmRawUsedCols(), extra = [];
-    r.forEach((c, i) => { const val = String(c == null ? '' : c).trim(); if (val && !used.has(i)) extra.push({ k: csmRawColName(i), v: val.slice(0, 500) }); });
+    const extra = [];
+    r.forEach((c, i) => { const val = String(c == null ? '' : c).trim(); if (val && !used.has(i)) extra.push({ k: names[i] || (names[i] = csmRawColName(i)), v: val.slice(0, 500) }); });
     if (extra.length) o.extra = extra.slice(0, 30);
     return o;
   }).filter(o => o.phone);
@@ -439,7 +438,7 @@ async function csmRawImportRun(commit, btn){
   if (r.error){ showToast(r.error); return; }
   if (commit){
     if (!r.committed){ showToast('אין בקובץ מספרים חדשים או פרטים חסרים.'); return; }
-    showToast([r.added ? `נכנסו ${r.added} מספרים למאגר.` : '', r.updated ? `הושלמו פרטים ב-${r.updated} מספרים.` : ''].filter(Boolean).join(' '));
+    showToast([r.added ? `נכנסו ${r.added} מספרים למאגר.` : '', r.fill ? `הושלמו פרטים ב-${r.fill} מספרים.` : ''].filter(Boolean).join(' '));
     csmRawImport = null;
     csmRenderRaw();
     return;

@@ -52,7 +52,8 @@ grant execute on function public._csm_raw_extra_merge(jsonb, jsonb) to service_r
 
 -- ---------------------------------------------------------------------------
 -- העלאה: p_rows = [{phone, name, office, city, email, notes, extra: [{k, v}]}], עד 5,000.
--- p_commit=false - רק דוח; true - נכתב. fill = מספרים שכבר במאגר ויש בקובץ פרט שחסר להם.
+-- p_commit=false - רק דוח; true - נכתב. fill = מספרים שכבר במאגר ויש בקובץ פרט שחסר להם
+-- (בדוח - כמה יושלמו; אחרי כתיבה - כמה הושלמו).
 -- ---------------------------------------------------------------------------
 create or replace function public.csm_raw_import(
   p_rows jsonb, p_source text, p_file text, p_channel text, p_commit boolean, p_staff_id uuid default null)
@@ -108,14 +109,14 @@ begin
   -- מספר שכבר במאגר: השורה הראשונה שלו בקובץ, ורק אם יש בה משהו שחסר בכרטיס
   drop table if exists pg_temp.csm_raw_fill;
   create temp table csm_raw_fill on commit drop as
-  select x.id, f.f_name, f.f_office, f.f_city, f.f_email, f.f_notes,
-         public._csm_raw_extra_merge(x.extra, f.f_extra) as extra
+  select x.id, f.f_name, f.f_office, f.f_city, f.f_email, f.f_notes, m.extra
     from (select distinct on (e164) * from pg_temp.csm_raw_imp where kind = 'raw' order by e164, line) f
     join public.csm_raw_contacts x on x.phone_e164 = f.e164
+   cross join lateral (select public._csm_raw_extra_merge(x.extra, f.f_extra) as extra) m
    where (x.name is null and f.f_name is not null) or (x.office is null and f.f_office is not null)
       or (x.city is null and f.f_city is not null) or (x.email is null and f.f_email is not null)
       or (x.notes is null and f.f_notes is not null)
-      or public._csm_raw_extra_merge(x.extra, f.f_extra) is distinct from x.extra;
+      or m.extra is distinct from x.extra;
 
   select count(*) into v_total from pg_temp.csm_raw_imp;
   select count(*) into v_fill from pg_temp.csm_raw_fill;
@@ -154,11 +155,11 @@ begin
       returning 1)
     select count(*) into v_added from ins;
     update public.csm_raw_imports
-       set added = v_added, report = jsonb_build_object('counts', v_counts, 'issues', v_issues, 'updated', v_fill)
+       set added = v_added, report = jsonb_build_object('counts', v_counts, 'issues', v_issues, 'fill', v_fill)
      where id = v_batch;
   end if;
   return jsonb_build_object('total', v_total, 'counts', v_counts, 'issues', v_issues, 'committed', true,
-    'batch_id', v_batch, 'added', v_added, 'fill', v_fill, 'updated', v_fill);
+    'batch_id', v_batch, 'added', v_added, 'fill', v_fill);
 end;
 $$;
 revoke all on function public.csm_raw_import(jsonb, text, text, text, boolean, uuid) from public, anon, authenticated;
