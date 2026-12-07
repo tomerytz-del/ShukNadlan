@@ -24414,10 +24414,11 @@ function capturePropertyPhoto(p, btn, agentId){
 
 async function uploadCapturedPhoto(p, file, agentId){
   const slot = await photoFileToSlot(file, photoAutoOn() && await photoEditorReady());
-  const { name, url } = await uploadPhotoSlot(p.id, slot);
+  const { name, url, origDone } = await uploadPhotoSlot(p.id, slot);
   const store = sb.storage.from(IMAGES_BUCKET);
   const { data: fresh, error: readErr } = await sb.from('properties').select('images').eq('id', p.id).single();
-  const cleanup = ()=> store.remove([name, photoOrigPath(name)]).catch(()=>{});
+  // אחרי העלאת המקור: מחיקה שרצה לפניה משאירה אותו יתום באחסון
+  const cleanup = ()=> origDone.then(()=> store.remove([name, photoOrigPath(name)])).catch(()=>{});
   if (readErr){ cleanup(); throw readErr; }
   const images = Array.isArray(fresh && fresh.images) ? fresh.images : [];
   if (images.length >= MAX_IMAGES){
