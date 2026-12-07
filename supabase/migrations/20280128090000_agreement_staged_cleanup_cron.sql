@@ -18,7 +18,9 @@ begin
       headers := jsonb_strip_nulls(jsonb_build_object(
         'Content-Type', 'application/json',
         'x-alert-cron-secret', (select decrypted_secret from vault.decrypted_secrets
-                                 where name = 'alert_cron_secret' limit 1)))
+                                 where name = 'alert_cron_secret' limit 1))),
+      body := '{}'::jsonb,
+      timeout_milliseconds := 30000
     )
     where exists (select 1 from public.agreement_uploads
                    where status = 'staged' and created_at < now() - interval '1 day');
