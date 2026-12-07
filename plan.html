@@ -76,11 +76,34 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     font:inherit;font-weight:700;font-size:.92rem;border:none;cursor:pointer;background:var(--blue-tint);color:var(--blue);text-decoration:none;text-align:center}
   .act-wa{background:#1f8f4e;color:#fff;grid-column:1 / -1}
   .act-msg{color:var(--ok);font-size:.85rem;margin:8px 0 0;min-height:1em}
+  /* זכויות בנייה מדף מידע תכנוני, והמחשבון */
+  .rights{margin-top:10px}
+  .right{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:8px 0;border-top:1px solid var(--line)}
+  .right:first-child{border-top:none}
+  .right-l{font-size:.92rem}
+  .right-v{color:var(--blue);text-align:left}
+  .right-n{grid-column:1 / -1;font-size:.8rem;color:var(--ink-soft)}
+  .right.wide .right-v{grid-column:1 / -1;text-align:right;font-weight:500;font-size:.9rem}
+  .miss{color:var(--ink-soft);font-weight:500}
+  .how{margin-top:10px;font-size:.9rem}
+  .how summary{cursor:pointer;color:var(--blue);font-weight:600}
+  .how ol{margin:8px 0 0;padding-inline-start:20px}
+  .how a{color:var(--blue)}
+  .sheet-up .act{width:100%;margin-top:6px}
+  .act-msg.bad{color:var(--bad)}
+  .calc-in{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  .calc-f{display:flex;flex-direction:column;justify-content:space-between;gap:4px;font-size:.8rem;color:var(--ink-soft)}
+  .calc-f input{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:1rem;color:var(--ink);background:#fff}
+  .calc-t{width:100%;border-collapse:collapse;margin-top:12px;font-size:.92rem}
+  .calc-t th,.calc-t td{padding:7px 6px;text-align:right;border-top:1px solid var(--line)}
+  .calc-t thead th{border-top:none;font-size:.8rem;color:var(--ink-soft);font-weight:500}
+  .calc-t td:last-child{font-weight:700;color:var(--blue)}
+  #calcOut + .act{width:100%;margin-top:12px}
   .foot{text-align:center;color:var(--ink-soft);font-size:.78rem;margin-top:18px}
   /* ‏"הורדה כ-PDF" היא חלון ההדפסה: בלי הכפתורים, ובלי צללים שיוצאים אפורים */
   @media print{
     body{background:#fff}
-    .actions,.status,.foot{display:none}
+    .actions,.status,.foot,.sheet-up,.sheet-replace,.how,.no-print{display:none}
     .card{box-shadow:none;border-color:#ccc;break-inside:avoid}
     .plan a::after{content:" " attr(href);font-size:.75rem;color:#555}
   }
@@ -99,6 +122,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <p class="foot">בדיקה של <a href="/">שוק נדל״ן</a> · המידע ממפ"י (GovMap) וממבא"ת</p>
 
 <script src="assets/govmap.js"></script>
+<script src="assets/planning-sheet-core.js"></script>
 <script src="assets/plan.js"></script>
 </body>
 </html>
