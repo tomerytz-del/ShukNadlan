@@ -265,6 +265,7 @@
 .csm-call-tools{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:10px}
 .csm-call-tools .csm-search{flex:1 1 220px;margin-bottom:0}
 .csm-call-tools label{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;font-weight:700;color:var(--ink-soft)}
+.csm-call-tools select{flex:1 1 130px;min-width:0;border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:8px 10px;font:inherit;font-size:.8rem;background:#fff;min-height:40px}
 .csm-call-tools input[type=date],.csm-retry-at input{border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:8px 10px;font:inherit;font-size:.8rem;background:#fff;min-height:40px}
 .csm-ret{margin-inline-start:6px;white-space:nowrap}
 button.csm-tag.csm-ret{border:0;cursor:pointer;font-family:inherit}

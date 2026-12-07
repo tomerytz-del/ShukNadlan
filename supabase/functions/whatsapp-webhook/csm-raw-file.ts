@@ -17,7 +17,7 @@ const GUESS: Record<(typeof FIELDS)[number], RegExp> = {
   phone: /טלפון|נייד|פלאפון|phone|mobile|tel/i,
   name: /שם|name|איש קשר|contact/i,
   office: /משרד|חברה|office|company|agency|סוכנות/i,
-  city: /עיר|ישוב|יישוב|city|town/i,
+  city: /עיר|ישוב|יישוב|אזור|איזור|city|town/i,
   email: /מייל|דוא|email|e-mail/i,
   notes: /הער|notes?|comment/i,
 };
