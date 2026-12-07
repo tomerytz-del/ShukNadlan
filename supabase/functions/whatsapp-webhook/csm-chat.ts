@@ -424,7 +424,7 @@ async function csmRawFileIntake(
     await reply("לא הצלחתי לבדוק את הרשימה כרגע. אפשר לנסות שוב בעוד דקה.");
     return;
   }
-  // רשימות שלא אושרו לא נשארות: ישנות מיומיים נמחקות בכל קובץ חדש, ורשימה בלי מספרים חדשים לא נשמרת בכלל
+  // רשימות שלא אושרו לא נשארות: ישנות מיומיים נמחקות בכל קובץ חדש, ורשימה בלי מספרים חדשים ובלי פרטים להשלמה לא נשמרת בכלל
   const { data: old } = await supabase.storage.from("csm-calls").list(`raw-imports/${staff.id}`, { limit: 100 });
   const stale = (old || []).filter((f) => Date.now() - Number(String(f.name).replace(/\D/g, "")) > 2 * 86400000)
     .map((f) => `raw-imports/${staff.id}/${f.name}`);

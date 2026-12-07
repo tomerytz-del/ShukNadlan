@@ -463,7 +463,7 @@ export const CSM_TOOLS: Anthropic.Tool[] = [
   {
     name: "csm_raw_import_confirm",
     description:
-      "אחרי שהיא שלחה קובץ עם רשימת טלפונים וראתה את הדוח: הכנסה למאגר. import_key מההיסטוריה ([... import_key=...]), " +
+      "אחרי שהיא שלחה קובץ עם רשימת טלפונים וראתה את הדוח: הכנסה למאגר, והשלמת פרטים חסרים למספרים שכבר בו (התוצאה: added חדשים, updated שהושלמו - לומר לה את שניהם). import_key מההיסטוריה ([... import_key=...]), " +
       "source - מאיפה הגיעו המספרים (חובה; לשאול אם לא נאמר). רק אחרי \"כן\" מפורש.",
     input_schema: {
       type: "object",
@@ -810,7 +810,7 @@ export async function runCsmTool(
     if (r.error) return { ok: false, error: RAW_ERRORS[String(r.error)] || "לא נכנס." };
     await supabase.storage.from("csm-calls").remove([key]);
     if (!r.committed) return { ok: false, error: "אין ברשימה מספרים חדשים או פרטים חסרים." };
-    return { ok: true, added: r.added, updated: r.fill, note: "added נכנסו למאגר, ול-updated מספרים שכבר היו בו הושלמו פרטים חסרים (השלמה אינה מתבטלת בביטול העלאה). אפשר לבטל את ההעלאה באזור ההטמעה (מאגר טלפונים ← העלאות אחרונות)." };
+    return { ok: true, added: r.added, updated: r.fill, note: "added נכנסו למאגר, ול-updated מספרים שכבר היו בו הושלמו פרטים חסרים. אפשר לבטל את ההעלאה באזור ההטמעה (מאגר טלפונים ← העלאות אחרונות)." };
   }
 
   if (name === "csm_call_agent") {

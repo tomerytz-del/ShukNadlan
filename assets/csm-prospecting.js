@@ -337,7 +337,7 @@ function csmRawImportHtml(){
   const fill = rep ? Number(rep.fill) || 0 : 0;
   const counts = rep ? Object.entries(rep.counts).filter(([, n]) => n).map(([k, n]) =>
     `<li><b>${n}</b> ${escapeHtml(CSM_RAW_KIND[k] || k)}</li>`).join('') : '';
-  const issues = rep && rep.issues.length ? `<details class="csm-more"><summary>מה לא ייכנס (${rep.issues.length}${rep.issues.length === 60 ? '+' : ''})</summary>
+  const issues = rep && rep.issues.length ? `<details class="csm-more"><summary>מה לא ייכנס כמספר חדש (${rep.issues.length}${rep.issues.length === 60 ? '+' : ''})</summary>
     <ul class="csm-rv-list">${rep.issues.map(x => `<li>שורה ${x.line}: <span dir="ltr">${escapeHtml(x.phone)}</span> ${escapeHtml(x.name)} - ${escapeHtml(CSM_RAW_KIND[x.kind] || x.kind)}</li>`).join('')}</ul></details>` : '';
   return `<section class="csm-card"><h3>העלאה: ${escapeHtml(im.file || 'הדבקה')} · ${im.rows.length} שורות</h3>
     <div class="field"><label for="csmRawSource">מאיפה הגיעו המספרים (חובה)</label>
@@ -393,7 +393,9 @@ async function csmRawReadFile(file){
     // שורה ראשונה עם טלפון = אין כותרות; אז העמודות ממוספרות, ושום מספר לא נשמט
     const hasHead = !grid[0].some(csmLooksLikePhone);
     const body = hasHead ? grid.slice(1) : grid;
-    const headers = hasHead ? grid[0] : grid[0].map((_, i) => 'עמודה ' + (i + 1));
+    // כותרות לכל רוחב הקובץ (שורה רחבה מהראשונה מקבלת "עמודה N"), כדי שכל עמודה תהיה ניתנת לבחירה
+    const width = Math.max(...grid.map(r => r.length));
+    const headers = Array.from({ length: width }, (_, i) => (hasHead && grid[0][i]) || 'עמודה ' + (i + 1));
     csmRawImport = { file: file.name, source: file.name.replace(/\.[^.]+$/, ''), headers, grid: body, map: csmRawGuessMap(hasHead ? headers : [], body), channel: 'upload' };
     csmRawImport.rows = csmRawRows();
     document.getElementById('csmRawImport').innerHTML = csmRawImportHtml();
@@ -403,7 +405,7 @@ async function csmRawReadFile(file){
 function csmRawReadPaste(text){
   const grid = String(text || '').split(/\r?\n/).map(l => l.split(/[,\t;]/).map(s => s.trim())).filter(r => r[0]);
   if (!grid.length){ showToast('אין מה להעלות.'); return; }
-  csmRawImport = { file: '', source: '', headers: ['טלפון', 'שם', 'משרד', 'עיר'].slice(0, Math.max(...grid.map(r => r.length), 1)),
+  csmRawImport = { file: '', source: '', headers: Array.from({ length: Math.max(...grid.map(r => r.length), 1) }, (_, i) => ['טלפון', 'שם', 'משרד', 'עיר'][i] || 'עמודה ' + (i + 1)),
     grid, map: { phone: '0', name: '1', office: '2', city: '3', email: '', notes: '' }, channel: 'paste' };
   csmRawImport.rows = csmRawRows();
   document.getElementById('csmRawImport').innerHTML = csmRawImportHtml();
@@ -452,7 +454,7 @@ async function csmLoadImports(){
   const host = document.getElementById('csmRawImportsList');
   if (!host) return;
   host.innerHTML = (data || []).length ? `<ul class="csm-rv-list">${data.map(b => `<li>
-    <strong>${escapeHtml(b.source)}</strong> · ${escapeHtml(csmFmtDateTime(b.created_at))} · נכנסו ${b.added} מתוך ${b.total}
+    <strong>${escapeHtml(b.source)}</strong> · ${escapeHtml(csmFmtDateTime(b.created_at))} · נכנסו ${b.added} מתוך ${b.total}${b.filled ? ` · הושלמו פרטים ב-${b.filled}` : ''}
     ${b.undone_at ? ' · <span class="csm-tag">בוטלה</span>' : ` <button type="button" class="btn btn-ghost" data-csm-raw-undo="${escapeHtml(b.id)}">ביטול ההעלאה</button>`}</li>`).join('')}</ul>`
     : '<p class="csm-hint">עוד לא היו העלאות.</p>';
 }
@@ -537,11 +539,11 @@ function csmFunnelHtml(f){
     if (com){ csmRawImportRun(true, com); return; }
     const und = t.closest('[data-csm-raw-undo]');
     if (und){
-      if (!confirm('לבטל את ההעלאה? יימחקו רק מספרים שעוד לא טופלו (חדשים, בלי ניסיונות).')) return;
+      if (!confirm('לבטל את ההעלאה? יימחקו רק מספרים שעוד לא טופלו (חדשים, בלי ניסיונות), ופרטים שההעלאה השלימה בכרטיסים קיימים יוסרו.')) return;
       und.disabled = true;
       const r = await csmRawRpc('csm_raw_import_undo', { p_batch: und.dataset.csmRawUndo });
       if (r.error){ und.disabled = false; showToast(r.error); return; }
-      showToast(`נמחקו ${r.removed} מספרים${r.kept ? `, ${r.kept} נשארו כי כבר טופלו` : ''}.`);
+      showToast(`נמחקו ${r.removed} מספרים${r.kept ? `, ${r.kept} נשארו כי כבר טופלו` : ''}.${r.reverted ? ` הפרטים שהושלמו ב-${r.reverted} כרטיסים הוסרו.` : ''}`);
       csmLoadRaw(); csmLoadImports();
       return;
     }
