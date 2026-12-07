@@ -11,6 +11,8 @@ on:
     paths:
       - "assets/planning-sheet-core.js"
       - "scripts/planning_sheet_test.cjs"
+      - "supabase/functions/_shared/planning-sheet-core.js"
+      - "scripts/check_planning_sheet_core.py"
       - "scripts/fixtures/planning_sheet/**"
       - ".github/workflows/planning_sheet.yml"
   push:
@@ -18,6 +20,8 @@ on:
     paths:
       - "assets/planning-sheet-core.js"
       - "scripts/planning_sheet_test.cjs"
+      - "supabase/functions/_shared/planning-sheet-core.js"
+      - "scripts/check_planning_sheet_core.py"
       - "scripts/fixtures/planning_sheet/**"
       - ".github/workflows/planning_sheet.yml"
   workflow_dispatch:
@@ -34,6 +38,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
+
+      # ‏גבריאלה קוראת דף שנשלח בוואטסאפ באותה ליבה: העותק ב-_shared חייב להיות זהה
+      - name: שני העותקים של הליבה זהים
+        run: python3 scripts/check_planning_sheet_core.py
 
       - name: בדיקות הליבה
         run: node scripts/planning_sheet_test.cjs
