@@ -18787,6 +18787,21 @@ function askClosingDetails(property){
   return { sale_closed_price: price, sale_closed_on: on };
 }
 
+/* איך נסגרה המכירה (sale_closed_via, 20280130090000). שאלה נפרדת ממחיר הסגירה:
+   מי שוויתר/ה על המחיר עדיין יכול/ה לומר איך נמכר. ריק או ביטול = לא דווח, ולא
+   "דרך המשרד": ברירת מחדל שמסומנת מראש הייתה מזהמת את המספר שהשאלה באה לנקות. */
+const CLOSING_VIA = { '1':'office', '2':'other_agent', '3':'owner_direct', '4':'other' };
+function askClosingVia(){
+  const raw = prompt(
+    'איך נסגרה המכירה?\n\n'
+    + '1 - דרך המשרד שלכם\n'
+    + '2 - דרך מתווך/ת אחר/ת\n'
+    + '3 - הבעלים מכר/ה בעצמו/ה\n'
+    + '4 - אחר\n\n'
+    + 'ביטול או שדה ריק - לא לדווח.', '');
+  return CLOSING_VIA[String(raw ?? '').trim()] || null;
+}
+
 const PUBLISH_DEST_OPTIONS = [
   ['site,social,brokers', 'אתר + רשתות + יועצי נדל״ן'],
   ['site,social', 'אתר + רשתות'],
@@ -18894,13 +18909,24 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
   if (nextStatus === 'active' && propertyIsExpired(property)) patch.listing_expires_at = null;
   // חייב להיות באותו update: ‏trg_property_sold רץ על השורה הזו ורואה רק
   // את `new`. כתיבה שנייה אחרי שינוי הסטטוס הייתה מאחרת את הטריגר.
-  if (nextStatus === 'sold') Object.assign(patch, askClosingDetails(property));
+  if (nextStatus === 'sold'){
+    Object.assign(patch, askClosingDetails(property));
+    const via = askClosingVia();
+    if (via) patch.sale_closed_via = via;
+  }
 
   const original = actionLabel(btn);
   if (btn){ btn.disabled = true; setActionLabel(btn, 'מעדכן…'); }
-  const error = propUpdateError(
-    await sb.from('properties').update(patch).eq('id', property.id).select('id'),
-    'אין לך הרשאה לעדכן את הנכס הזה. הסטטוס לא השתנה.');
+  const deniedMsg = 'אין לך הרשאה לעדכן את הנכס הזה. הסטטוס לא השתנה.';
+  let error = propUpdateError(
+    await sb.from('properties').update(patch).eq('id', property.id).select('id'), deniedMsg);
+  // האתר עולה לפני המיגרציה: עמודה שעוד אינה קיימת לא תעצור את סימון "נמכר".
+  // הסטטוס והמחיר נכתבים, ורק איך נסגרה המכירה לא נשמר.
+  if (error && patch.sale_closed_via && /sale_closed_via/.test(String(error.message || ''))){
+    delete patch.sale_closed_via;
+    error = propUpdateError(
+      await sb.from('properties').update(patch).eq('id', property.id).select('id'), deniedMsg);
+  }
   if (error){
     if (btn){ btn.disabled = false; setActionLabel(btn, original); }
     showToast(propertyStatusErrorText(error), 6000);
