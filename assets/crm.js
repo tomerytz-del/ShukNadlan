@@ -22820,8 +22820,9 @@ function claimCost(lead){
   if (lead.source === 'madlan') return { price: 0, note: 'ליד ממדלן, בלי חיוב' };
   if (lead.source === 'yad2') return { price: 0, note: 'ליד מיד2, בלי חיוב' };
   if (lead.lead_type === 'owner_inbound' && !ownChannel){
-    // ‏9.11.2026: פתוח לכל המסלולים במחיר ליחידה - ₪69 ב-Pay&GO, ₪50 במנוי (claim_lead)
-    if (tier === 'free') return { price: priceOf('ppl_price_owner_free', 69) };
+    // ‏9.11.2026: פתוח לכל המסלולים במחיר ליחידה. מ-7.12.2026 ₪50 ב-Pay&GO
+    // ובמנוי (claim_lead, ppl_price_owner_free / ppl_price_owner_mid).
+    if (tier === 'free') return { price: priceOf('ppl_price_owner_free', 50) };
     return { price: priceOf('ppl_price_owner_mid', 50) };
   }
   if (tier === 'mid' || tier === 'premium') return { price:0, note:'הפניות כלולות במסלול שלך, ללא הגבלה' };
