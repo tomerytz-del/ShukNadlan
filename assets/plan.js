@@ -88,6 +88,7 @@
         '<p class="sub">' + esc(notFoundText(link, reason)) + '</p></div>';
       return;
     }
+    if (sheetAllowed(link, s)) ensureDraft(s);
     shareState = { link, s, text: shareText(link, s) };
     const facts = [];
     if (s.gush && s.helka) facts.push(['גוש ' + s.gush + ' חלקה ' + s.helka, 'גוש וחלקה']);
@@ -153,14 +154,18 @@
     return lines.join('\n');
   }
 
+  function shareHrefs(text){
+    return { wa: 'https://wa.me/?text=' + encodeURIComponent(text),
+      mail: 'mailto:?subject=' + encodeURIComponent('מידע תכנוני') + '&body=' + encodeURIComponent(text) };
+  }
+
   function actionsHtml(text){
-    const wa = 'https://wa.me/?text=' + encodeURIComponent(text);
-    const mail = 'mailto:?subject=' + encodeURIComponent('מידע תכנוני') + '&body=' + encodeURIComponent(text);
+    const { wa, mail } = shareHrefs(text);
     return '<div class="card actions"><p class="sec-title">שיתוף והורדה</p><div class="act-grid">' +
       '<a class="act act-wa" data-share href="' + esc(wa) + '" target="_blank" rel="noopener">שיתוף בוואטסאפ</a>' +
       (navigator.share ? '<button class="act" type="button" data-act="share">שיתוף…</button>' : '') +
       '<button class="act" type="button" data-act="copy">העתקה</button>' +
-      '<a class="act" data-share href="' + esc(mail) + '">שליחה במייל</a>' +
+      '<a class="act act-mail" data-share href="' + esc(mail) + '">שליחה במייל</a>' +
       '<button class="act" type="button" data-act="pdf">הורדה כ-PDF</button>' +
       '<button class="act" type="button" data-act="txt">הורדה כקובץ טקסט</button>' +
       '</div><p class="act-msg" id="actMsg" role="status"></p></div>';
@@ -170,10 +175,13 @@
     return ('מידע-תכנוני-' + label(link)).replace(/[\\/:*?"<>|,]+/g, ' ').replace(/\s+/g, '-').slice(0, 80);
   }
 
-  function actMsg(t){
-    const el = document.getElementById('actMsg');
-    if (el) el.textContent = t;
+  function setMsg(id, text, bad){
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('bad', !!bad);
   }
+  function actMsg(t){ setMsg('actMsg', t); }
 
   app.addEventListener('click', async function(e){
     const btn = e.target.closest('[data-act]');
@@ -221,9 +229,10 @@
 
      כרגע עפולה בלבד: זה המבנה היחיד שהליבה מכירה. ‏docs/govmap.md. */
   const PS = window.PlanningSheet || null;   // עותק ישן של plan.html במטמון - בלי הליבה
-  const PDF_BASE = '/vendor/pdfjs-dist@6.5.438/';
+  const PDF_BASE = '/vendor/pdfjs-dist@6.5.438/';   // אותה גרסה כמו ב-assets/tour3d.js
   const UP_SITE = 'https://up.intertown.co.il/afl/public';
   const MAX_PDF = 15 * 1024 * 1024, MAX_PAGES = 40, STALE_DAYS = 90;
+  const SAVE_FAILED = 'השמירה לא הצליחה. נסה/י שוב בעוד רגע.';
   let sheetOn = false;   // השרת מכיר את הפעולה sheet, והתוצאה של הקישור כבר שמורה
   let saved = null;      // { sheet, built_main, built_service, saved_at }
   let draft = null;      // מה שהוקלד במחשבון: { area, main, service } כמחרוזות
@@ -237,41 +246,8 @@
     draft = null;
   }
 
-  const RIGHT_ROWS = [
-    ['total', 'סה"כ שטחי בנייה'], ['main_total', 'שטח עיקרי'], ['main_above', 'עיקרי - על קרקעי'],
-    ['main_below', 'עיקרי - תת קרקעי'], ['service_total', 'שטחי שירות'], ['service_above', 'שירות - על קרקעי'],
-    ['service_below', 'שירות - תת קרקעי'], ['coverage', 'תכסית'], ['units_per_dunam', 'יחידות דיור לדונם'],
-    ['floors', 'מספר קומות'], ['floors_above', 'קומות מעל מפלס הכניסה'], ['floors_below', 'קומות מתחת למפלס הכניסה'],
-    ['height', 'גובה מבנה'], ['setback_front', 'קו בניין קדמי'], ['setback_rear', 'קו בניין אחורי'],
-    ['setback_side', 'קו בניין צדדי'], ['setback_side_right', 'קו בניין צדדי ימני'],
-    ['setback_side_left', 'קו בניין צדדי שמאלי'], ['min_lot', 'גודל מגרש מינימלי'],
-  ];
-  const RIGHT_UNIT = { pct: '%', sqm: ' מ"ר', m: " מ'", units: ' יח"ד', floors: ' קומות' };
-
-  function fmt(n){ return Number(n).toLocaleString('he-IL', { maximumFractionDigits: 2 }); }
+  const fmt = PS ? PS.fmt : String;
   function heDate(iso){ const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? m[3] + '.' + m[2] + '.' + m[1] : ''; }
-
-  /* ערך של שורה כטקסט: מספר עם יחידה, שני ערכים שהתוכניות חלוקות בהם, או הנוסח שבדף */
-  function rightValue(r){
-    const u = RIGHT_UNIT[r.unit] || '';
-    if (r.value != null) return fmt(r.value) + u;
-    if (r.options && r.options.length) return r.options.map(o => fmt(o.value) + u + (o.plan ? ' (' + o.plan + ')' : '')).join(' או ');
-    return r.text || '';
-  }
-  function rightNotes(r){
-    return [
-      r.options && r.options.length ? 'התוכניות חלוקות, ולכן לא נבחר ערך' : (r.plan ? 'מתוכנית ' + r.plan : ''),
-      r.note || '',
-      r.perTashrit ? 'הדף מפנה לתשריט - הערך בפועל לפי התשריט' : '',
-      r.more ? 'יש הוראות נוספות בדף המידע' : '',
-    ].filter(Boolean);
-  }
-  /* השורות שמוצגות: מה שחולץ, ועוד שדה מרכזי שהדף לא נתן ("לא חולץ") */
-  function rightRows(sheet){
-    const rights = sheet.rights || {}, missing = sheet.missing || [];
-    return RIGHT_ROWS.map(([key, label]) => rights[key] ? { label, r: rights[key] }
-      : missing.indexOf(key) !== -1 ? { label, r: null } : null).filter(Boolean);
-  }
 
   function sheetAllowed(link, s){
     return !!(sheetOn && PS && s && s.gush && s.helka && (!link.city || /עפולה/.test(link.city)));
@@ -282,7 +258,7 @@
   }
 
   function uploadHtml(replace){
-    return '<div class="sheet-up">' +
+    return '<div class="sheet-up no-print">' +
       '<input type="file" id="sheetFile" accept="application/pdf,.pdf" hidden>' +
       '<button class="' + (replace ? 'act' : 'btn') + '" type="button" data-act="sheet-pick">' +
       (replace ? 'העלאת דף מידע עדכני' : 'העלאת דף מידע תכנוני (PDF)') + '</button>' +
@@ -292,9 +268,9 @@
   function sheetHtml(link, s){
     if (!sheetAllowed(link, s)) return '';
     if (!saved) {
-      return '<div class="card sheet-card"><p class="sec-title">זכויות בנייה</p>' +
+      return '<div class="card"><p class="sec-title">זכויות בנייה</p>' +
         '<p class="sub">כדי לראות אחוזי בנייה, תכסית, קומות וקווי בניין - מעלים את דף המידע התכנוני של החלקה, ואנחנו קוראים ממנו את הזכויות.</p>' +
-        '<details class="how"><summary>איך מפיקים את הדף?</summary><ol>' +
+        '<details class="how no-print"><summary>איך מפיקים את הדף?</summary><ol>' +
         '<li>נכנסים ל<a href="' + UP_SITE + '" target="_blank" rel="noopener">אתר המידע התכנוני של עיריית עפולה</a>.</li>' +
         '<li>מחפשים את גוש ' + esc(s.gush) + ' חלקה ' + esc(s.helka) + '.</li>' +
         '<li>בוחרים "דף מידע תכנוני", ושומרים את הקובץ כ-PDF.</li>' +
@@ -303,15 +279,15 @@
         '<p class="note">כרגע לחלקות בעפולה. הקובץ נקרא בדפדפן שלך ואינו נשמר אצלנו - נשמרים רק נתוני הזכויות.</p></div>';
     }
     const sh = saved.sheet, land = sh.land || {}, flags = sh.flags || [];
-    const rows = rightRows(sh).map(({ label, r }) =>
-      '<div class="right' + (r && r.value == null ? ' wide' : '') + '"><span class="right-l">' + esc(label) + '</span>' +
-      (r ? '<b class="right-v">' + esc(rightValue(r)) + '</b>' : '<b class="right-v miss">לא חולץ</b>') +
-      (r && rightNotes(r).length ? '<span class="right-n">' + esc(rightNotes(r).join(' · ')) + '</span>' : '') +
+    const rows = PS.describe(sh).map(r =>
+      '<div class="right' + (r.isText ? ' wide' : '') + '"><span class="right-l">' + esc(r.label) + '</span>' +
+      (r.value != null ? '<b class="right-v">' + esc(r.value) + '</b>' : '<b class="right-v miss">לא חולץ</b>') +
+      (r.notes.length ? '<span class="right-n">' + esc(r.notes.join(' · ')) + '</span>' : '') +
       '</div>').join('');
     const head = [land.zoning ? 'ייעוד: ' + land.zoning : '', land.lot ? 'מגרש ' + land.lot : '',
       land.lotArea ? 'שטח מגרש ' + fmt(land.lotArea) + ' מ"ר' : '', land.plan ? 'תוכנית ' + land.plan : ''].filter(Boolean).join(' · ');
     const deposited = (sh.deposited || []).map(p => p.plan).filter(Boolean);
-    return '<div class="card sheet-card"><p class="sec-title">זכויות בנייה</p>' +
+    return '<div class="card"><p class="sec-title">זכויות בנייה</p>' +
       '<p class="sub">מדף המידע התכנוני' + (sh.issued ? ' שהופק ב-' + esc(heDate(sh.issued)) : '') + '</p>' +
       (head ? '<p class="sub">' + esc(head) + '</p>' : '') +
       (sheetIsStale(sh) ? '<div class="notice">הדף הופק לפני יותר מ-' + STALE_DAYS + ' יום. תוכניות משתנות - כדאי להפיק דף עדכני.</div>' : '') +
@@ -320,42 +296,37 @@
       (deposited.length ? '<div class="notice">לפי הדף יש תוכניות בהפקדה: ' + esc(deposited.join(', ')) + '. הן עשויות לשנות את הזכויות.</div>' : '') +
       ((sh.comprehensive || []).length ? '<p class="note">תוכנית כוללנית: ' + esc(sh.comprehensive.join(', ')) + '</p>' : '') +
       (flags.indexOf('plans_unread') !== -1 ? '<p class="note">רשימת התוכניות שבדף לא נקראה מהקובץ הזה.</p>' : '') +
-      '</div>' + calcHtml(s) +
-      '<div class="card sheet-card sheet-replace">' + uploadHtml(true) +
+      '</div>' + calcHtml() +
+      '<div class="card no-print">' + uploadHtml(true) +
       '<p class="note">זכויות הבנייה נקראו מדף המידע שהועלה, כפי שהפיקה אותו הוועדה. הן אינן תחליף לדף מידע עדכני, לתשריט ולבדיקה מול הוועדה המקומית.</p></div>';
   }
 
   /* ---------- המחשבון ----------
-     השטח המותר = האחוז מהדף כפול שטח המגרש. שטח המגרש מגיע מהדף כשהוא חלקה
-     אחת; מגרש של כמה חלקות (עפ/מק/22/302: 21 חלקות) אינו השטח של החלקה שנבדקה,
-     ואז ברירת המחדל היא השטח הרשום - והסוכן/ת יכול/ה לשנות. */
-  function calcDefaults(s){
-    const land = saved.sheet.land || {};
-    const one = (land.parcels || []).length === 1 && land.lotArea;
-    const area = one ? land.lotArea : (s.area_sqm || land.lotArea || '');
-    const str = v => v == null || v === '' ? '' : String(v);
-    return { area: str(area), main: str(saved.built_main), service: str(saved.built_service),
-      areaFrom: one ? 'שטח המגרש מדף המידע' : s.area_sqm ? 'השטח הרשום של החלקה' : 'שטח המגרש מדף המידע' };
+     השטח המותר = האחוז מהדף כפול שטח המגרש (‏PlanningSheet.lotArea קובעת מאיפה
+     הוא בא). השדה פתוח לעריכה, ושטח המגרש אינו נשמר - רק השטח הבנוי. */
+  function ensureDraft(s){
+    if (draft || !saved) return;
+    const str = v => v == null ? '' : String(v);
+    const lot = PS.lotArea(saved.sheet, s.area_sqm);
+    draft = { area: str(lot.area), main: str(saved.built_main), service: str(saved.built_service),
+      areaFrom: lot.from === 'registered' ? 'השטח הרשום של החלקה' : 'שטח המגרש מדף המידע' };
   }
 
-  function calcHtml(s){
-    const d = calcDefaults(s);
-    if (!draft) draft = { area: d.area, main: d.main, service: d.service };
+  function calcHtml(){
     const field = (id, label, key) => '<label class="calc-f">' + esc(label) +
       '<input id="' + id + '" data-calc="' + key + '" inputmode="decimal" autocomplete="off" value="' + esc(draft[key]) + '"></label>';
-    return '<div class="card sheet-card"><p class="sec-title">כמה נשאר לבנות</p>' +
+    return '<div class="card"><p class="sec-title">כמה נשאר לבנות</p>' +
       '<div class="calc-in">' + field('calcArea', 'שטח המגרש (מ"ר)', 'area') +
       field('calcMain', 'בנוי היום - עיקרי (מ"ר)', 'main') + field('calcService', 'בנוי היום - שירות (מ"ר)', 'service') + '</div>' +
-      '<p class="note">' + esc(d.areaFrom) + ', ואפשר לשנות. השטח הבנוי אינו מופיע בדף המידע: לוקחים אותו מהיתר הבנייה או מתיק הבניין.</p>' +
+      '<p class="note">' + esc(draft.areaFrom) + ', ואפשר לשנות. השטח הבנוי אינו מופיע בדף המידע: לוקחים אותו מהיתר הבנייה או מתיק הבניין.</p>' +
       '<div id="calcOut"></div>' +
       '<button class="act no-print" type="button" data-act="built-save">שמירת השטח הבנוי</button>' +
       '<p class="act-msg" id="calcMsg" role="status"></p></div>';
   }
 
   function calcResult(){
-    if (!saved || !draft || !PS) return null;
-    return PS.compute(Object.assign({ ok: true }, saved.sheet),
-      { area: draft.area, builtMain: draft.main, builtService: draft.service });
+    if (!draft) return null;
+    return PS.compute(saved.sheet, { area: draft.area, builtMain: draft.main, builtService: draft.service });
   }
 
   function paintCalc(){
@@ -384,18 +355,11 @@
     paintCalc();
     if (!shareState) return;
     // הסיכום לשיתוף כולל את "נשאר לבנות", ולכן הקישורים מתעדכנים עם ההקלדה
-    const text = shareState.text = shareText(shareState.link, shareState.s);
-    const wa = app.querySelector('.act-wa'), mail = app.querySelector('a.act[href^="mailto:"]');
-    if (wa) wa.href = 'https://wa.me/?text=' + encodeURIComponent(text);
-    if (mail) mail.href = 'mailto:?subject=' + encodeURIComponent('מידע תכנוני') + '&body=' + encodeURIComponent(text);
+    const href = shareHrefs(shareState.text = shareText(shareState.link, shareState.s));
+    const wa = app.querySelector('.act-wa'), mail = app.querySelector('.act-mail');
+    if (wa) wa.href = href.wa;
+    if (mail) mail.href = href.mail;
   });
-
-  function setMsg(id, text, bad){
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.textContent = text;
-    el.classList.toggle('bad', !!bad);
-  }
 
   async function saveBuilt(btn){
     const val = v => v === '' ? null : v;
@@ -410,31 +374,27 @@
       setMsg('calcMsg', 'נשמר. בפעם הבאה שהחלקה תיבדק, המספרים יחכו כאן.');
     } catch(err) {
       console.warn('planning-link built:', err);
-      setMsg('calcMsg', err.userMessage || 'השמירה לא הצליחה. נסה/י שוב בעוד רגע.', true);
+      setMsg('calcMsg', err.userMessage || SAVE_FAILED, true);
     }
     btn.disabled = false;
   }
 
-  /* הטקסט כפי ש-pdf.js נותן אותו, בשורות: פריטים באותו גובה הם שורה, מימין
-     לשמאל. זו הצורה שהליבה נבדקת מולה (‏scripts/fixtures/planning_sheet/*.pdfjs.txt). */
+  /* פריטי הטקסט של כל עמוד, כפי ש-pdf.js נותן אותם. ההרכבה לשורות בליבה
+     (‏textFromItems), כי היא הצורה שהמפענח נבדק מולה. */
   async function pdfText(file){
     const lib = await import(PDF_BASE + 'pdf.min.mjs');
     lib.GlobalWorkerOptions.workerSrc = PDF_BASE + 'pdf.worker.min.mjs';
-    const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-    const pages = [];
-    for (let p = 1; p <= Math.min(doc.numPages, MAX_PAGES); p++) {
-      const tc = await (await doc.getPage(p)).getTextContent();
-      const rows = new Map();
-      for (const it of tc.items) {
-        if (!it.str || !it.str.trim()) continue;
-        const y = Math.round(it.transform[5] / 3) * 3;
-        if (!rows.has(y)) rows.set(y, []);
-        rows.get(y).push({ x: it.transform[4], s: it.str });
+    const task = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+    try {
+      const doc = await task.promise;
+      const pages = [];
+      for (let p = 1; p <= Math.min(doc.numPages, MAX_PAGES); p++) {
+        pages.push((await (await doc.getPage(p)).getTextContent()).items);
       }
-      pages.push([...rows.entries()].sort((a, b) => b[0] - a[0])
-        .map(([, r]) => r.sort((a, b) => b.x - a.x).map(i => i.s).join(' ')).join('\n'));
+      return PS.textFromItems(pages);
+    } finally {
+      task.destroy();  // אחרת ה-worker והקובץ נשארים בזיכרון עד סגירת הלשונית
     }
-    return pages.join('\n\f\n');
   }
 
   async function uploadSheet(file){
@@ -442,7 +402,7 @@
     if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
       setMsg('sheetMsg', 'צריך קובץ PDF - הדף כפי שנשמר מאתר הוועדה.', true); return;
     }
-    if (file.size > MAX_PDF) { setMsg('sheetMsg', 'הקובץ גדול מדי (עד 15MB).', true); return; }
+    if (file.size > MAX_PDF) { setMsg('sheetMsg', 'הקובץ גדול מדי (עד ' + MAX_PDF / 1048576 + 'MB).', true); return; }
     setMsg('sheetMsg', 'קוראת את הדף…');
     let rec;
     try {
@@ -467,7 +427,7 @@
       takeSheet(await call('sheet', { sheet: rec }));
     } catch(err) {
       console.warn('planning-link sheet:', err);
-      setMsg('sheetMsg', err.userMessage || 'השמירה לא הצליחה. נסה/י שוב בעוד רגע.', true);
+      setMsg('sheetMsg', err.userMessage || SAVE_FAILED, true);
       return;
     }
     render(link, s);
@@ -485,8 +445,8 @@
   function sheetShareLines(link, s){
     if (!saved || !sheetAllowed(link, s)) return [];
     const sh = saved.sheet;
-    const rows = rightRows(sh).filter(x => x.r).map(({ label, r }) =>
-      '• ' + label + ': ' + rightValue(r) + (r.perTashrit ? ' (הדף מפנה לתשריט)' : ''));
+    const rows = PS.describe(sh).filter(r => r.value != null).map(r =>
+      '• ' + r.label + ': ' + r.value + (r.perTashrit ? ' (הדף מפנה לתשריט)' : ''));
     if (!rows.length) return [];
     const lines = ['', 'זכויות בנייה (דף מידע תכנוני' + (sh.issued ? ' מ-' + heDate(sh.issued) : '') + '):', ...rows];
     const c = calcResult();

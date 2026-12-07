@@ -339,6 +339,49 @@ test('חישוב: בלי שטח חלקה אין חישוב', () => {
   assert.strictEqual(PS.compute({ ok: false }, { area: 300 }), null);
 });
 
+// ── תצוגה, שטח המגרש, והטקסט מ-pdf.js ───────────────────────────────────────
+
+test('לכל שדה ב-FIELDS יש שם להצגה, ולהפך', () => {
+  assert.deepStrictEqual(PS.LABELS.map((l) => l[0]).sort(), PS.FIELD_KEYS.slice().sort());
+});
+
+test('describe: ערך עם יחידה, טקסט, הפניה לתשריט ו"לא חולץ"', () => {
+  const rows = Object.fromEntries(PS.describe(s52).map((r) => [r.key, r]));
+  assert.strictEqual(rows.total.value, '300%');
+  assert.deepStrictEqual(rows.total.notes, ['מתוכנית ג/5681']);
+  assert.strictEqual(rows.setback_front.perTashrit, true);
+  assert.ok(rows.setback_front.notes.includes('הדף מפנה לתשריט - הערך בפועל לפי התשריט'));
+  assert.strictEqual(rows.service_below.isText, true);
+  const floors = PS.describe(s104).find((r) => r.key === 'floors_above');
+  assert.strictEqual(floors.value, 'ע+4');
+  const none = PS.describe(sheet('תכסית - 40 % מתוכנית: ג/ 1'));
+  assert.strictEqual(none.find((r) => r.key === 'height').value, null);
+  assert.ok(!none.some((r) => r.key === 'min_lot'));
+});
+
+test('רשומה שחזרה מהמסד (בלי ok) מחושבת ומותאמת לחלקה', () => {
+  const stored = JSON.parse(JSON.stringify(s52)); delete stored.ok;
+  assert.strictEqual(PS.compute(stored, { area: 308.48 }).allowed.total, 925.44);
+  assert.ok(PS.matchesParcel(stored, '16658', '52'));
+  assert.strictEqual(PS.describe(stored).length, PS.describe(s52).length);
+});
+
+test('שטח המגרש: מהדף כשהוא חלקה אחת, אחרת השטח הרשום', () => {
+  assert.deepStrictEqual(PS.lotArea(s52, 308), { area: 308.48, from: 'sheet' });
+  assert.deepStrictEqual(PS.lotArea(s104, 540), { area: 540, from: 'registered' });
+  assert.deepStrictEqual(PS.lotArea(s104, null), { area: 11211.34, from: 'sheet' });
+  assert.deepStrictEqual(PS.lotArea({ land: { parcels: [1] } }, 0), { area: null, from: null });
+});
+
+test('textFromItems: שורה לפי גובה, מימין לשמאל, ועמודים מופרדים', () => {
+  const it = (str, x, y) => ({ str, transform: [1, 0, 0, 1, x, y] });
+  const text = PS.textFromItems([
+    [it('75 %', 300, 700.4), it('תכסית -', 400, 699.5), it(' ', 350, 700), it('פרטי הקרקע', 400, 760)],
+    [it('עמוד שני', 400, 800)],
+  ]);
+  assert.strictEqual(text, 'פרטי הקרקע\nתכסית - 75 %\n\f\nעמוד שני');
+});
+
 // ── פרטיות ─────────────────────────────────────────────────────────────────
 
 test('שמות וטלפונים של עובדי הוועדה אינם יוצאים מהמפענח', () => {

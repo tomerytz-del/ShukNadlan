@@ -97,8 +97,8 @@ python3 scripts/check_long_dash.py
 
 - החלק מוצג רק אחרי שהשרת החזיר `sheet` (`takeSheet`): קוד חדש בדף אינו מניח
   שהפעולה קיימת, ואינו מציג את הכפתור לפני `complete`.
-- `pdfText` ב-`plan.js` וה-fixtures (`*.pdfjs.txt`) הם אותה הרכבת שורות. שינוי
-  באחד בלי השני עובר בדיקות ושובר קבצים אמיתיים.
+- שם לשדה חדש נכנס ל-`LABELS` בליבה (הבדיקה משווה ל-`FIELDS`), והתצוגה
+  עוברת ב-`describe` / `lotArea` / `textFromItems` שבליבה ולא בעותק בדף.
 - שטח בנוי ריק נשלח `null` (מחיקה), ושטח המגרש אינו נשמר.
 
 - שדה חדש נכנס ל-`FIELDS` ב-`assets/planning-sheet-core.js` **וגם** ל-`RIGHT_UNITS`
