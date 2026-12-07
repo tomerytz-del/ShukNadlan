@@ -18833,7 +18833,7 @@ function askClosingDetails(property){
   return { sale_closed_price: price, sale_closed_on: on };
 }
 
-/* איך נסגרה המכירה (sale_closed_via, 20280130090000). שאלה נפרדת ממחיר הסגירה:
+/* איך נסגרה המכירה (sale_closed_via, 20280204090000). שאלה נפרדת ממחיר הסגירה:
    מי שוויתר/ה על המחיר עדיין יכול/ה לומר איך נמכר. ריק או ביטול = לא דווח, ולא
    "דרך המשרד": ברירת מחדל שמסומנת מראש הייתה מזהמת את המספר שהשאלה באה לנקות. */
 const CLOSING_VIA = { '1':'office', '2':'other_agent', '3':'owner_direct', '4':'other' };
