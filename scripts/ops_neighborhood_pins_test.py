@@ -87,5 +87,13 @@ many = [row("עיר %d" % i, 0, []) for i in range(12)]
 f = run(many)[0]
 check("מעל שמונה ערים - הפירוט נחתך, והמדד מלא", f.detail.endswith("…") and f.metric == 12)
 
+# ה-SQL עצמו אינו רץ כאן, ולכן שני הפרטים שאם ייעלמו הדוח ישקר נבדקים בטקסט.
+src = (ROOT / "ops_agent" / "probes" / "behavior.py").read_text(encoding="utf-8")
+body = src.split("def _neighborhood_pins", 1)[1].split("\ndef ", 1)[0]
+check("חפיפה שהכלל התעשייתי פותר אינה ממצא",
+      "neighborhood_for_city_point(city_id, city, lat, lng) is null" in body)
+check("ספירת הפוליגונים כמו הפונקציה: גם לפי שם עיר כש-city_id ריק",
+      body.count("n.city = p.city") == 2)
+
 print("\n" + ("✗ %d נכשלו" % failed if failed else "✓ neighborhood_pin_* מדווחת בדיוק מתי שצריך"))
 sys.exit(1 if failed else 0)

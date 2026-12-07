@@ -43,6 +43,14 @@ begin
    where p.marketing_description_fingerprint is not null
      and p.marketing_description_fingerprint = public.property_marketing_fingerprint(p);
 
+  -- שינוי משכונה לשכונה (ולא רק null לערך) מפעיל את התראות החיפוש השמור וההתאמה
+  -- ללקוחות, על מודעה שלא השתנתה. ‏app.neighborhood_autofill פוטר רק null לערך,
+  -- ולכן שני הטריגרים כבויים לאותה הצהרה בלבד, באותה טרנזקציה.
+  alter table public.properties disable trigger properties_saved_search_alerts_upd;
+  alter table public.properties disable trigger properties_client_match_alerts_upd;
+
+  -- רק נקודה שבפועל בכמה פוליגונים (מקרה החפיפה שתומר הכריע בו): נכס שהנקודה שלו
+  -- בפוליגון תעשייה יחיד וקיבל שכונה אחרת ידנית אינו נוגעים בו.
   update public.properties p
      set neighborhood_id = public.neighborhood_for_city_point(p.city_id, p.city, p.lat, p.lng)
    where p.status = 'active'
@@ -51,10 +59,13 @@ begin
      and public.neighborhood_for_city_point(p.city_id, p.city, p.lat, p.lng) is not null
      and p.neighborhood_id is distinct from
          public.neighborhood_for_city_point(p.city_id, p.city, p.lat, p.lng)
-     and exists (select 1 from public.neighborhoods n
-                  where n.city_id = p.city_id and n.is_industrial and n.boundary is not null
-                    and not coalesce(n.is_planned, false)
-                    and public.point_in_ring(n.boundary, p.lat, p.lng));
+     and (select count(*) from public.neighborhoods n
+           where n.city_id = p.city_id and n.boundary is not null
+             and not coalesce(n.is_planned, false)
+             and public.point_in_ring(n.boundary, p.lat, p.lng)) > 1;
+
+  alter table public.properties enable trigger properties_saved_search_alerts_upd;
+  alter table public.properties enable trigger properties_client_match_alerts_upd;
 
   update public.properties p
      set marketing_description_fingerprint = public.property_marketing_fingerprint(src)

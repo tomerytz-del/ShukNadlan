@@ -1391,10 +1391,14 @@ def _neighborhood_pins(ctx) -> Iterator[Finding]:
         c as (
           select p.id, p.city,
                  (select count(*) from public.neighborhoods n
-                   where n.city_id = p.city_id and n.boundary is not null
+                   where (case when p.city_id is not null then n.city_id = p.city_id
+                                else n.city = p.city end)
+                     and n.boundary is not null
                      and not coalesce(n.is_planned, false)) as polys,
                  (select array_agg(n.name order by n.name) from public.neighborhoods n
-                   where n.city_id = p.city_id and n.boundary is not null
+                   where (case when p.city_id is not null then n.city_id = p.city_id
+                                else n.city = p.city end)
+                     and n.boundary is not null
                      and not coalesce(n.is_planned, false)
                      and public.point_in_ring(n.boundary, p.lat, p.lng)) as inside
             from p)
