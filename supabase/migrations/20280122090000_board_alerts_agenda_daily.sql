@@ -47,6 +47,13 @@
 
 select public.notification_types_add(array['board_price_drop', 'agenda_daily']);
 
+-- במחזור ההתראות: סדר היום עם הפגישות, וירידת מחיר עם ההתאמות.
+-- notif_cadence_test.mjs דורש את זה גם ב-_shared/notif-cadence.ts וב-crm-settings.js.
+insert into public.notif_cadence_group_map (notif_type, cadence_group) values
+  ('agenda_daily', 'meetings'),
+  ('board_price_drop', 'matches')
+on conflict (notif_type) do nothing;
+
 insert into public.pricing_config (key, value, description) values
   ('board_price_drop_enabled', 1,
    'התראה לסוכן/ת על מודעת לוח (יד2 / מדלן) שירדה במחיר ומתאימה ללקוח/ה שלו/ה. 0 מכבה. אחת ביום לכל היותר.'),
@@ -334,7 +341,13 @@ begin
     join public.listing_inventory i on i.id = d.listing_id
     cross join lateral public.board_listing_client_fit(
       null, i.deal_type, i.city, i.city_id, i.property_type, i.rooms, i.price,
-      i.size_sqm, i.floor, i.neighborhood, i.neighborhood_id, i.features, v_min_score) f
+      i.size_sqm, i.floor, i.neighborhood, i.neighborhood_id,
+      -- כמו client_board_matches: מה שהעותק הכפול בלוח השני ציין נכון גם לשורה הזו
+      coalesce(i.features, '{}'::text[]) || coalesce((
+        select array_agg(distinct x)
+          from public.listing_inventory dup, unnest(dup.features) x
+         where dup.duplicate_of = i.id and dup.removed_at is null), '{}'::text[]),
+      v_min_score) f
    where d.new_price < d.old_price
      and d.new_price >= d.old_price * 0.5
      and (d.old_price - d.new_price) * 100 >= d.old_price * v_min_pct
@@ -485,11 +498,11 @@ begin
       from public.agency_members m
       left join public.agent_reminder_preferences rp on rp.agent_id = m.id
      where public.agent_agenda_enabled(m.id)
-       -- רק ביום שיש בו משהו ביומן
+       -- רק מה שעוד לפנינו היום (הודעה שמגיעה אחרי שעות השקט אינה מונה פגישה שכבר עברה)
        and exists (
              select 1 from public.agent_agenda_items g
               where g.agent_id = m.id and g.status = 'open'
-                and g.due_at >= v_start and g.due_at < v_end)
+                and g.due_at >= greatest(v_start, pg_catalog.now()) and g.due_at < v_end)
        -- פעם ביום
        and not exists (
              select 1 from public.notifications n
@@ -514,7 +527,7 @@ begin
                row_number() over (order by g.due_at, g.id) as rn
           from public.agent_agenda_items g
          where g.agent_id = r.id and g.status = 'open'
-           and g.due_at >= v_start and g.due_at < v_end
+           and g.due_at >= greatest(v_start, pg_catalog.now()) and g.due_at < v_end
       ) x;
     if coalesce(v_n, 0) = 0 then
       continue;

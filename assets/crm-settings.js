@@ -574,6 +574,8 @@ const NOTIF_CADENCE_TYPE_GROUP = {
   new_lead: 'new_leads',
   onboarding_lead: 'new_leads',
   agenda_reminder: 'meetings',
+  agenda_daily: 'meetings',
+  board_price_drop: 'matches',
   showcase_meeting: 'meetings',
   open_demand: 'open_demand',
   listing_match: 'matches',

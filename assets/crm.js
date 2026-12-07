@@ -23034,7 +23034,10 @@ function vcardEscape(v){
 }
 function contactVcard(name, phone, note){
   const digits = String(phone || '').replace(/\D/g, '');
-  const intl = digits.startsWith('972') ? '+' + digits : '+972' + digits.replace(/^0+/, '');
+  const raw = String(phone || '').trim();
+  // כבר עם קידומת מדינה (‎+44…, ‎00972…) נשמר כמו שהוא; מספר מקומי מקבל ‎+972
+  const intl = /^(\+|00)/.test(raw) ? '+' + digits.replace(/^00/, '')
+    : digits.startsWith('972') ? '+' + digits : '+972' + digits.replace(/^0+/, '');
   return ['BEGIN:VCARD', 'VERSION:3.0',
     'N:;' + vcardEscape(name) + ';;;', 'FN:' + vcardEscape(name),
     'TEL;TYPE=CELL:' + intl,
