@@ -16740,14 +16740,15 @@ function propertyIsStale(p){
                            new Date(p.updated_at || p.created_at).getTime());
   return touched < Date.now() - priceOf('agent_reminder_stale_days', 60) * 86400000;
 }
+/* כמו missing_house_number ב-agent_reminder_findings: פעיל, עם רחוב ובלי מספר
+   בית. קרקע (אותו regex כמו LAND_TYPE_RE) פטורה - אין לה מספר בית. */
+function propertyMissingHouseNumber(p){
+  return !!p && p.status === 'active' && !/מגרש|קרקע|נחל|משק|חקלא/.test(p.property_type || '')
+    && !!String(p.street || '').trim() && !String(p.house_number || '').trim();
+}
 /* כמו unpublished_listings ב-agent_reminder_findings: unpublished, לא ממתין
    לרישיון, unpublished_at עבר את הסף, ולא snooze/השתקה. בלי העמודה
    (המיגרציה עוד לא עלתה) לא נופלים ל-created_at. */
-/* כמו missing_house_number ב-agent_reminder_findings: פעיל, עם רחוב ובלי מספר בית. */
-function propertyMissingHouseNumber(p){
-  return !!p && p.status === 'active'
-    && !!String(p.street || '').trim() && !String(p.house_number || '').trim();
-}
 let unpublishedReminderHidden = new Set();
 function propertyIsUnpublishedWaiting(p){
   if (!p || p.status !== 'unpublished' || p.license_hold_at) return false;

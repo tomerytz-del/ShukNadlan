@@ -72,6 +72,8 @@ as $$
       count(*) filter (
         where nullif(btrim(coalesce(p.street, '')), '') is not null
           and nullif(btrim(coalesce(p.house_number, '')), '') is null
+          -- קרקע אין לה מספר בית (אותו regex כמו LAND_TYPE_RE ב-crm.js)
+          and coalesce(p.property_type, '') !~ 'מגרש|קרקע|נחל|משק|חקלא'
       )::int as no_house
       from public.properties p
      where p.agent_id = (select id from target)
