@@ -385,7 +385,7 @@ curl -X POST "https://obookujgolazrwycsiyn.supabase.co/functions/v1/client-showc
 - **גייט מסלול** - היום פתוח לכולם. אם יוחלט להגביל, זה עובר בסקיל
   `new-tier-capability` (מסד, `pricing.html`, תיעוד).
 
-## צפיות לכל נכס (7.12.2026, `20280123090000`)
+## צפיות לכל נכס (7.12.2026, `20280125090000`)
 
 עד היום ידענו רק שהלקוח/ה פתח/ה את העמוד (`client_showcases.view_count`). עכשיו גם במה
 התעניין/ה: ל-`client_showcase_items` נוספו `view_count`, ‏`first_viewed_at` ו-`last_viewed_at`.
