@@ -30,8 +30,9 @@ begin
     select b.* from public.neighborhood_boundary_backup b
      where b.city = 'עפולה' and b.slug in ('אזור-תעשייה-ב', 'עפולה-עילית')
   loop
-    insert into public.neighborhoods (id, city, city_id, name, slug, boundary)
-    values (m.id, m.city, v_city_id, m.name, m.slug, m.boundary)
+    -- ‏slug עמודה מחושבת מהשם (generated always): לא מכניסים אותה
+    insert into public.neighborhoods (id, city, city_id, name, boundary)
+    values (m.id, m.city, v_city_id, m.name, m.boundary)
     on conflict (id) do nothing;
 
     -- הכינוי שנוסף באיחוד ("שם שאוחד") כבר אינו נכון

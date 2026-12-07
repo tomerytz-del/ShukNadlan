@@ -6,7 +6,7 @@
 //
 // וואטסאפ מעלה בשני שלבים: הקובץ מגיע קודם (stageExternalFile, בלי נכס), והכלי מצרף אותו לנכס
 // (הסוכן/ת אומר/ת איזה). שורה 'staged' אינה חיה: לא נספרת ככפילות. היא נמחקת (עם הקובץ) כשהסוכן/ת שולח/ת קובץ נוסף אחרי יום,
-// ובדיקת הצירוף מתעלמת ממנה אחרי יום. אין ניקוי מתוזמן.
+// ובדיקת הצירוף מתעלמת ממנה אחרי יום. ניקוי יומי: agreement-staged-cleanup.
 // docs/external-exclusivity.md.
 // ============================================================================
 import {
@@ -19,7 +19,7 @@ type Sb = any;
 export const BUCKET = "external-agreements";
 export const DAILY_UPLOAD_CAP = 10;
 const EXT: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
-const STAGED_TTL_MS = 24 * 3600_000;
+export const STAGED_TTL_MS = 24 * 3600_000;
 
 export type RunResult = { status: number; body: Record<string, unknown> };
 export type UploadProperty = PropertyFacts & {
@@ -72,8 +72,10 @@ export async function stageExternalFile(
     const { data: old } = await supabase.from("agreement_uploads").select("id, storage_path")
       .eq("agent_id", agent.id).eq("status", "staged").lt("created_at", new Date(Date.now() - STAGED_TTL_MS).toISOString());
     if (old?.length) {
-      await supabase.storage.from(BUCKET).remove(old.map((r: { storage_path: string }) => r.storage_path));
-      await supabase.from("agreement_uploads").delete().in("id", old.map((r: { id: string }) => r.id));
+      // השורה קודם ובתנאי status: שורה שצורפה בינתיים לנכס אינה נמחקת, ורק מה שנמחק בפועל מוחק את הקובץ
+      const { data: gone } = await supabase.from("agreement_uploads").delete()
+        .in("id", old.map((r: { id: string }) => r.id)).eq("status", "staged").select("storage_path");
+      if (gone?.length) await supabase.storage.from(BUCKET).remove(gone.map((r: { storage_path: string }) => r.storage_path));
     }
     const hash = await sha256Hex(bytes);
     const path = `${agent.agency_id ?? "none"}/staged/${crypto.randomUUID()}.${EXT[mime]}`;
