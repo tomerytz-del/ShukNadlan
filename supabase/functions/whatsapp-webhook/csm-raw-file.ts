@@ -6,14 +6,18 @@
 // assets/csm-prospecting.js) - כותרת חדשה נכנסת לשניהם. docs/csm-adoption.md, "מאגר טלפונים".
 // ============================================================================
 
-export type RawRow = { phone: string; name?: string; office?: string; city?: string; email?: string; notes?: string };
+export type RawRow = {
+  phone: string; name?: string; office?: string; city?: string; email?: string; notes?: string;
+  /** עמודות שלא שויכו לשדה: [{k: כותרת, v: ערך}] לפי סדר הקובץ - נשמרות ומוצגות בכרטיס */
+  extra?: { k: string; v: string }[];
+};
 
 const FIELDS = ["phone", "name", "office", "city", "email", "notes"] as const;
 const GUESS: Record<(typeof FIELDS)[number], RegExp> = {
   phone: /טלפון|נייד|פלאפון|phone|mobile|tel/i,
   name: /שם|name|איש קשר|contact/i,
   office: /משרד|חברה|office|company|agency|סוכנות/i,
-  city: /עיר|ישוב|יישוב|city|town/i,
+  city: /עיר|ישוב|יישוב|אזור|איזור|מיקום|city|town|area|location/i,
   email: /מייל|דוא|email|e-mail/i,
   notes: /הער|notes?|comment/i,
 };
@@ -55,6 +59,8 @@ export function rowsFromGrid(grid: unknown[][]): { rows: RawRow[]; mapped: Parti
     }
     mapped.phone = `עמודה ${map.phone + 1}`;
   }
+  const used = new Set<number>(Object.values(map) as number[]);
+  const head = hasHeader ? clean[0] : [];
   const rows: RawRow[] = [];
   for (const r of body) {
     const phone = r[map.phone!];
@@ -65,6 +71,9 @@ export function rowsFromGrid(grid: unknown[][]): { rows: RawRow[]; mapped: Parti
       const v = r[map[f]!];
       if (v) (o as Record<string, string>)[f] = v.slice(0, f === "notes" ? 2000 : 200);
     }
+    const extra = r.map((v, i) => ({ k: (head[i] || `עמודה ${i + 1}`).slice(0, 60), v: v.slice(0, 500), i }))
+      .filter((x) => x.v && !used.has(x.i)).map(({ k, v }) => ({ k, v })).slice(0, 30);
+    if (extra.length) o.extra = extra;
     rows.push(o);
   }
   return { rows: rows.slice(0, 5000), mapped };
@@ -89,9 +98,11 @@ const KIND_HE: Record<string, string> = {
 };
 
 /** הדוח לפני האישור, בשפה של וואטסאפ */
-export function importReportText(fileName: string, report: { total?: number; counts?: Record<string, number> }, mapped: Partial<Record<string, string>>): string {
+export function importReportText(fileName: string, report: { total?: number; counts?: Record<string, number>; fill?: number }, mapped: Partial<Record<string, string>>): string {
   const counts = report.counts || {};
+  const fill = Number(report.fill) || 0;
   const lines = Object.entries(counts).filter(([, n]) => n).map(([k, n]) => `- ${n} ${KIND_HE[k] || k}`);
+  if (fill) lines.push(`- ${fill} מהמספרים שכבר במאגר יקבלו מהקובץ פרטים שחסרים להם`);
   const cols = Object.entries(mapped).map(([k, v]) => `${({ phone: "טלפון", name: "שם", office: "משרד", city: "עיר", email: "מייל", notes: "הערות" } as Record<string, string>)[k] || k}: ${v}`);
   return [
     `*${fileName || "הרשימה"}* - ${report.total ?? 0} שורות`,
@@ -100,6 +111,8 @@ export function importReportText(fileName: string, report: { total?: number; cou
     "",
     counts.ok
       ? "להכניס למאגר? כתבי \"כן\" ומאיפה הגיעו המספרים (למשל: \"כן, רשימת משתתפי הכנס\")."
+      : fill
+      ? "אין כאן מספרים חדשים, אבל אפשר להשלים את הפרטים החסרים. כתבי \"כן\" ומאיפה הגיעו המספרים."
       : "אין כאן מספרים חדשים להכנסה.",
   ].filter((l, i) => l || i > 2).join("\n");
 }

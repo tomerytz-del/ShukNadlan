@@ -429,7 +429,7 @@ async function csmRawFileIntake(
   const stale = (old || []).filter((f) => Date.now() - Number(String(f.name).replace(/\D/g, "")) > 2 * 86400000)
     .map((f) => `raw-imports/${staff.id}/${f.name}`);
   if (stale.length) await supabase.storage.from("csm-calls").remove(stale);
-  if (!Number(report.counts?.ok)) {
+  if (!Number(report.counts?.ok) && !Number(report.fill)) {
     await reply(importReportText(fileName, report, parsed.mapped));
     return;
   }
