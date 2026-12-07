@@ -144,19 +144,21 @@ begin
     return jsonb_build_object('ok', false, 'error', 'property_not_agents');
   end if;
 
+  -- הטריגר agreements_register_exclusivity מדלג בשקט כשיש על הנכס בלעדיות שלא שוחררה,
+  -- ולכן אנחנו מסדרים את המצב לפני ההכנסה, והאישור לעולם לא "מאושר" בלי בלעדיות בפועל.
+  v_key := public.property_dedupe_key(
+    v_prop.city, v_prop.street, v_prop.house_number, v_prop.rooms, v_prop.floor, v_prop.deal_type);
+  if v_key is null then
+    return jsonb_build_object('ok', false, 'error', 'address_incomplete');
+  end if;
+  -- בלעדיות חיה של סוכן/ת אחר/ת שלא פגה: חוסם גם באישור ידני. מי שרוצה להחליף
+  -- משחרר/ת אותה קודם (ויתור, או החלפה דרך claim_property_exclusivity שמטפלת גם במודעות).
+  if exists (select 1 from public.property_exclusivities e
+              where e.dedupe_key = v_key and e.released_at is null
+                and e.ends_on >= current_date and e.agent_id <> u.agent_id) then
+    return jsonb_build_object('ok', false, 'error', 'conflict_exclusivity');
+  end if;
   if p_auto then
-    v_key := public.property_dedupe_key(
-      v_prop.city, v_prop.street, v_prop.house_number, v_prop.rooms, v_prop.floor, v_prop.deal_type);
-    if v_key is null then
-      return jsonb_build_object('ok', false, 'error', 'address_incomplete');
-    end if;
-    -- בלעדיות חיה של אחר/ת, או מודעה פעילה של משרד אחר: לא מאשרים לבד, כי האישור
-    -- מוריד מודעות של אחרים או חוסם אותן. זה מחכה לאישור ידני.
-    if exists (select 1 from public.property_exclusivities e
-                where e.dedupe_key = v_key and e.released_at is null
-                  and e.ends_on >= current_date and e.agent_id <> u.agent_id) then
-      return jsonb_build_object('ok', false, 'error', 'conflict_exclusivity');
-    end if;
     if exists (select 1 from public.properties p2
                 where p2.status = 'active' and p2.id <> v_prop.id
                   and p2.agency_id is distinct from v_prop.agency_id
@@ -164,6 +166,12 @@ begin
       return jsonb_build_object('ok', false, 'error', 'conflict_listing');
     end if;
   end if;
+  -- בלעדיות שפגה בלי שחרור, או קודמת של אותו/ה סוכן/ת (חידוש): משוחררת ומוחלפת בחדשה
+  update public.property_exclusivities
+     set released_at = now(),
+         released_reason = case when ends_on < current_date then 'expired' else 'superseded_by_external' end
+   where dedupe_key = v_key and released_at is null
+     and (ends_on < current_date or agent_id = u.agent_id);
 
   v_kind := case when v_prop.deal_type = 'rent' then 'exclusive_landlord' else 'exclusive_sell' end;
 
@@ -171,13 +179,17 @@ begin
     agent_id, agency_id, kind, status, title, snapshot, source,
     exclusive_from, exclusive_until, property_ids, signed_at)
   values (
-    u.agent_id, u.agency_id, v_kind, 'signed',
+    u.agent_id, v_prop.agency_id, v_kind, 'signed',
     'הסכם בלעדיות (הועלה מחוץ למערכת)',
     jsonb_build_object('source', 'external', 'upload_id', u.id, 'approved_by',
                        case when p_auto then 'auto' else 'admin' end),
     'external',
-    u.doc_from, u.doc_until, array[u.property_id], coalesce(u.doc_from::timestamptz, now()))
+    u.doc_from, u.doc_until, array[u.property_id], now())
   returning id into v_agr;
+
+  if not exists (select 1 from public.property_exclusivities where agreement_id = v_agr) then
+    raise exception 'exclusivity_not_registered' using errcode = 'P0001';
+  end if;
 
   v_status := case when p_auto then 'auto_approved' else 'approved' end;
   update public.agreement_uploads
