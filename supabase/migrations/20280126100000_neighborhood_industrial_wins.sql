@@ -1,4 +1,4 @@
--- supabase/migrations/20280125100000_neighborhood_industrial_wins.sql
+-- supabase/migrations/20280126100000_neighborhood_industrial_wins.sql
 -- החלטת תומר (7.12.2026): בחפיפה בין אזור תעשייה לשכונה אחרת, אזור התעשייה גובר.
 -- ‏`neighborhood_for_city_point` החזירה null בכל חפיפה, ולכן נכסים ברחוב ירושלים 47-53
 -- בעפולה (בין "דרום העיר" ל"אזור התעשייה") נשארו בלי שכונה או בשכונה שנקבעה ידנית.
