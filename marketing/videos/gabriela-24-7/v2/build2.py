@@ -9,14 +9,17 @@ def run(args): subprocess.run(['ffmpeg', '-v', 'error', '-y'] + args, check=True
 def o(n): return os.path.join(D, 'o', n + '.png')
 V = ['-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', '-r', '30', '-an']
 
-# A 0-3.5: hook, second line at "תנו לי".
-run(['-i', f'{VO}/lsA.mp4', '-i', o('hook1'), '-i', o('hook2'), '-filter_complex',
-     "[0:v]fps=30[v];[v][1:v]overlay=enable='lt(t,1.4)'[a];[a][2:v]overlay=enable='gte(t,1.4)'[out]",
-     '-map', '[out]', '-t', '3.5'] + V + [f'{D}/segA.mp4'])
+# Each segment runs XF longer than its slot: the extra is covered by the transition into the next one.
+XF = 0.35
+# A 0-3.5: hook, second line at "תנו לי". lsA2 was lip-synced with 0.8s of silence first (the model
+# starts late on a clip's first words), so the hook starts at 0.8 in it, and it has real frames after 3.5.
+run(['-ss', '0.8', '-i', f'{VO}/lsA2.mp4', '-i', o('hook1'), '-i', o('hook2'), '-filter_complex',
+     "[0:v]fps=30,setpts=PTS-STARTPTS[v];[v][1:v]overlay=enable='lt(t,1.4)'[a];[a][2:v]overlay=enable='gte(t,1.4)'[out]",
+     '-map', '[out]', '-t', str(3.5 + XF)] + V + [f'{D}/segA.mp4'])
 # B 3.5-8.9: name card, 24/7 at "עשרים וארבע שבע" (7.84 global = 4.34 local).
 run(['-i', f'{VO}/lsB.mp4', '-i', o('intro'), '-i', o('intro247'), '-filter_complex',
-     "[0:v]fps=30,tpad=stop_mode=clone:stop_duration=0.1[v];[v][1:v]overlay=enable='lt(t,4.3)'[a];[a][2:v]overlay=enable='gte(t,4.3)'[out]",
-     '-map', '[out]', '-t', '5.4'] + V + [f'{D}/segB.mp4'])
+     "[0:v]fps=30,tpad=stop_mode=clone:stop_duration=0.5[v];[v][1:v]overlay=enable='lt(t,4.3)'[a];[a][2:v]overlay=enable='gte(t,4.3)'[out]",
+     '-map', '[out]', '-t', str(5.4 + XF)] + V + [f'{D}/segB.mp4'])
 
 # C 8.9-21.3: the chat, scrolled. Keyframes (local s, list y in css px).
 C0, CLEN, VIEW_TOP, VIEW_H = 8.9, 12.4, 302, 1258
@@ -36,16 +39,22 @@ run(['-loop', '1', '-framerate', '30', '-i', o('chatbg'),
      "[b][3:v]overlay=enable='between(t,5.14,5.94)'[c];[c][4:v]overlay=enable='between(t,5.94,6.78)'[d];"
      "[d][5:v]overlay=enable='between(t,6.78,8.1)'[e];"
      f"[e][6:v]overlay={rx:.0f}:{ry:.0f}:enable='between(t,{tap_t},{tap_t + 0.55})'[out]",
-     '-map', '[out]', '-t', str(CLEN)] + V + [f'{D}/segC.mp4'])
+     '-map', '[out]', '-t', str(CLEN + XF)] + V + [f'{D}/segC.mp4'])
 
 # E 21.3-25.3: "אתם חולמים על הדירה..." with the AI label.
-run(['-i', f'{VO}/lsE.mp4', '-i', o('label'), '-filter_complex', "[0:v]fps=30[v];[v][1:v]overlay[out]", '-map', '[out]', '-t', '4.0'] + V + [f'{D}/segE.mp4'])
+run(['-i', f'{VO}/lsE.mp4', '-i', o('label'), '-filter_complex', "[0:v]fps=30,tpad=stop_mode=clone:stop_duration=0.5[v];[v][1:v]overlay[out]", '-map', '[out]', '-t', str(4.0 + XF)] + V + [f'{D}/segE.mp4'])
 # F 25.3-28.0: end card.
 run(['-loop', '1', '-i', o('end'), '-vf', "scale=1080:1920,zoompan=z='1+0.0006*on':d=81:s=1080x1920:fps=30", '-t', '2.7'] + V + [f'{D}/segF.mp4'])
 
-with open(f'{D}/segs.txt', 'w') as f:
-    for s in 'ABCEF': f.write(f"file '{D}/seg{s}.mp4'\n")
-run(['-f', 'concat', '-safe', '0', '-i', f'{D}/segs.txt', '-c', 'copy', f'{D}/body.mp4'])
+# Transitions at the cuts, on the original timeline: xfade starts at the cut, so each next segment
+# still begins exactly at its slot (3.5, 8.9, 21.3, 25.3) and the voice stays in sync.
+cuts = [('fade', 3.5), ('slideup', 8.9), ('slidedown', 21.3), ('fade', 25.3)]
+xin = sum((['-i', f'{D}/seg{x}.mp4'] for x in 'ABCEF'), [])
+chain, last = '', '0:v'
+for i, (kind, at) in enumerate(cuts):
+    chain += f"[{last}][{i + 1}:v]xfade=transition={kind}:duration={XF}:offset={at}[x{i}];"
+    last = f'x{i}'
+run(xin + ['-filter_complex', chain.rstrip(';'), '-map', f'[{last}]', '-t', str(TOTAL)] + V + [f'{D}/body.mp4'])
 
 caps = json.load(open(f'{D}/caps.json'))
 inputs, chain, last = ['-i', f'{D}/body.mp4'], '', '0:v'
