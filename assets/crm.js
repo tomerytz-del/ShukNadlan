@@ -25752,7 +25752,18 @@ function boardMatchesHtml(r){
     + (Array.isArray(r.features_ignored) && r.features_ignored.length
         ? `<div class="lead-meta">בחלק מהמודעות ביד 2 ובמדלן לא צוין: ${esc(r.features_ignored.map(featureLabel).join(', '))}. יש לוודא במודעה.</div>`
         : '')
-    + items.map(boardMatchRow).join('');
+    + items.map(boardMatchRow).join('')
+    + boardMoreHtml(items.length, total);
+}
+// הפונקציה במסד חותכת ב-20 (client_board_matches), ולכן "הצגת עוד" מבקשת 20 בבת
+// אחת ולא עמוד אחר עמוד. מעל 20 הדרך היחידה לצמצם היא דרישות מפורטות יותר.
+const BOARD_MATCHES_MAX = 20;
+function boardMoreHtml(shown, total){
+  if (total <= shown) return '';
+  if (shown < BOARD_MATCHES_MAX){
+    return `<button type="button" class="btn btn-ghost mb-more" data-board-more="1">הצגת עוד (עד ${BOARD_MATCHES_MAX})</button>`;
+  }
+  return `<div class="lead-meta">מוצגות ${shown} המתאימות ביותר מתוך ${total}. דרישות מפורטות יותר בכרטיס (שכונה, שטח, קומה) יצמצמו את הרשימה.</div>`;
 }
 /* ---------- פוסטים בפייסבוק (ביקוש פתוח) במגירת ההתאמות ----------
    בעלי נכס שפרסמו בקבוצות ושעוד אין להם סוכן. אותו דירוג של הנכסים
@@ -25811,19 +25822,32 @@ async function loadClientBoardMatches(panel, client){
   box.className = 'match-board';
   panel.appendChild(box);
   if (!client || !client.id) return;
+  let boardLimit = 5;   // "הצגת עוד" מעלה אותו, והוא נשמר גם בציור מחדש אחרי "אני פונה"
   const fetchBlocks = async () => {
     // שתי הקריאות במקביל. כשל באחת (לפני המיגרציה) משאיר רק את השנייה.
     const [boards, demand] = await Promise.all([
-      sb.rpc('agent_client_board_matches', { p_client_id: client.id, p_limit: 5 }).then(r => r, () => ({ error: true })),
+      sb.rpc('agent_client_board_matches', { p_client_id: client.id, p_limit: boardLimit }).then(r => r, () => ({ error: true })),
       sb.rpc('agent_client_demand_matches', { p_client_id: client.id, p_limit: 5 }).then(r => r, () => ({ error: true })),
     ]);
     // המגירה נסגרה ונפתחה ללקוח/ה אחר/ת בינתיים: התיבה כבר אינה במסמך
     if (!box.isConnected) return;
+    // כשל בקריאה (רשת) משאיר את מה שכבר על המסך, ולא מרוקן את הבלוק
+    if (boards.error && box.innerHTML) return;
     box.innerHTML = (boards.error ? '' : boardMatchesHtml(boards.data)) + (demand.error ? '' : demandMatchesHtml(demand.data));
   };
   // המאזין נקשר מיד, לפני הטעינה: כשל בטעינה אינו משאיר כפתורים מתים.
   let claiming = false;
   box.addEventListener('click', async e => {
+    const more = e.target.closest('[data-board-more]');
+    if (more){
+      if (more.disabled) return;
+      more.disabled = true; more.textContent = 'טוען…';
+      boardLimit = BOARD_MATCHES_MAX;
+      try { await fetchBlocks(); } catch (_e) { /* ננסה שוב בלחיצה הבאה */ }
+      // הכפתור עדיין במסמך = הקריאה נכשלה והבלוק לא צויר מחדש
+      if (more.isConnected){ more.disabled = false; more.textContent = `הצגת עוד (עד ${BOARD_MATCHES_MAX})`; boardLimit = 5; }
+      return;
+    }
     const b = e.target.closest('[data-demand-claim]');
     if (!b || claiming || typeof claimOpenDemand !== 'function') return;
     claiming = true;   // לחיצה כפולה לא תופסת פעמיים ולא פותחת שני חלונות
