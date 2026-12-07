@@ -147,6 +147,10 @@ verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role
 [functions.promo-lifecycle]
 verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role
 
+# מנקה קבצי הסכם staged שלא צורפו לנכס; pg_cron בלבד, מאומת ב-authorizeInternalCaller
+[functions.agreement-staged-cleanup]
+verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role
+
 [functions.plan-posters-sweep]
 verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role: ניקוי תמונות שער של סיורים שאינם מפורסמים
 

@@ -187,6 +187,7 @@ import {
   type OutboxItem,
 } from "./lookup_turn.ts";
 export type { OutboxItem };
+import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
 import {
   agreementConfirmButtons,
   IMAGE_DELETE_STALE,
@@ -2433,15 +2434,7 @@ async function planningPageUrl(
   ctx: ToolContext,
   q: { city?: string; street?: string; house_number?: string; gush?: string; helka?: string },
 ): Promise<string | undefined> {
-  if (SITE_BASE_URL) {
-    const { data, error } = await ctx.supabase.rpc("planning_link_create", {
-      p_agent: ctx.agent.id, p_city: q.city ?? null, p_street: q.street ?? null,
-      p_house_number: q.house_number ?? null, p_gush: q.gush ?? null, p_helka: q.helka ?? null,
-    });
-    if (error) console.warn("planning link:", error.message);
-    if (data) return `${SITE_BASE_URL}/plan?k=${data}`;
-  }
-  return planningToolUrl(q);
+  return await planningLinkUrl(ctx.supabase, ctx.agent.id, SITE_BASE_URL, q) ?? planningToolUrl(q);
 }
 
 /**
@@ -2453,7 +2446,6 @@ async function planningPageUrl(
  * הכפתור ב-20 תווים (Meta דוחה מעבר לזה את ההודעה כולה), ולכן הנוסח
  * המלא - "לצפייה במידע תכנוני לנכס המבוקש" - הוא גוף ההודעה שמעליו.
  */
-const PLANNING_BUTTON_LABEL = "📄 מידע תכנוני";
 const PLANNING_BUTTON_BODY = "לצפייה במידע תכנוני לנכס המבוקש:";
 
 async function planningButton(
