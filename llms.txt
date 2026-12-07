@@ -69,6 +69,7 @@
 - [אודות](https://shuknadlan.co.il/about)
 - [מסלולים ומחירים ליועצי נדל״ן](https://shuknadlan.co.il/pricing)
 - [פלטפורמת מרקטפלייס ו-CRM למתווכים](https://shuknadlan.co.il/for-brokers)
+- [השוואת תוכנות תיווך ו-CRM למתווכים](https://shuknadlan.co.il/broker-software-comparison)
 - [הצטרפות כיועץ/ת משכנתאות](https://shuknadlan.co.il/join-mortgage-advisor)
 - [הצטרפות כעו״ד מקרקעין](https://shuknadlan.co.il/join-lawyer)
 - [הצטרפות כשמאי/ת מקרקעין](https://shuknadlan.co.il/join-appraiser)

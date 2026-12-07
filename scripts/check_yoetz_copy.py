@@ -14,6 +14,7 @@
   * "מתווך השנה" - שם הפרס של מגזין "הבלוק" (2023), שם של גורם חיצוני שאין לשנות (תומר, 20.11.2026).
   * העוגן "מתווכים בעפולה" לקישור ‏/afula/מתווכים בבלוק "חיפושים פופולריים" בפוטר (חריג SEO, 29.10).
   * ‏for-brokers.html כולו, ועוגן "פלטפורמה למתווכים" אל ‏/for-brokers (דף נחיתה, 6.11.2026). docs/for-brokers.md
+  * ‏broker-software-comparison.html כולו, והשורה שלו ב-llms.txt (דף השוואה SEO, 7.12.2026). docs/broker-software-comparison.md
   * הערך במסד "בלוג המתווכים" (קטגוריית כתבות; התצוגה ממופה בקוד).
   * מסמכים משפטיים ותבניות ההסכם (נוסח החוק) וקבצי PR #955 - לא נסרקים.
 
@@ -35,6 +36,8 @@ SKIP = {
     'assets/landing.js', 'netlify/edge-functions/brokers-page.ts', 'netlify/edge-functions/silo-page.ts',
     # דף נחיתה SEO. הנוסח אושר ב-6.11.2026 ומילת המפתח היא "מתווכים". docs/for-brokers.md
     'for-brokers.html',
+    # דף השוואת תוכנות תיווך. מילת המפתח היא "מתווכים" / "תוכנת תיווך" (7.12.2026).
+    'broker-software-comparison.html',
     # קורס ההכנה למבחן: "מתווך" הוא המונח המשפטי שהבחינה משתמשת בו (תומר, 8.11.2026). docs/exam-course.md
     'course.html', 'learn.html', 'assets/learn.js', 'assets/course-scene.js',
 }
@@ -86,7 +89,7 @@ def main():
                 line = src[src.rfind('\n', 0, m.start()) + 1: len(src) if line_end < 0 else line_end]
                 ctx = src[max(0, m.start() - 30):m.start() + 30].replace('\n', ' ')
                 # השורה ב-llms.txt לדף /for-brokers. מילת המפתח אושרה עם הנוסח. docs/for-brokers.md
-                if 'shuknadlan.co.il/for-brokers' in line:
+                if 'shuknadlan.co.il/for-brokers' in line or 'shuknadlan.co.il/broker-software-comparison' in line:
                     continue
                 if ALLOWED.search(src[max(0, m.start() - 6):m.start() + 12]):
                     continue
