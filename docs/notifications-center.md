@@ -825,3 +825,12 @@ select stage, escalated_at, escalated_to_role, resolved_at, resolution
 ב-`pg_stat_statements`, ובהרצה בודדת במסד הפונקציה לוקחת 115-170ms. כדי להבדיל בין
 המתנה לנעילה, סבב עם שורות לשליחה ועומס, מחפשים את השורה ביומני הפונקציה ומשווים
 `ms` ל-`rows` ולשעה. ‏`ms` הוא השהיית הקריאה כולה (PostgREST ורשת, לא רק ה-SQL), ולכן משווים אותו גם ל-`pg_stat_statements` לפני שמאשימים נעילה; סבב ריק (`rows: 0`) עם `ms` גבוה הוא ההמתנה עצמה. אחרי שנקבעה הסיבה אפשר להסיר.
+
+## שני סוגים מ-7.12.2026 (`20280122100000`)
+
+| סוג | מתי | לאן מוביל |
+| --- | --- | --- |
+| `agenda_daily` | פעם ביום בבוקר, רק כשיש היום פריט ביומן | `accAgenda` |
+| `board_price_drop` | פעם ביום לכל היותר, כשמודעה מיד2/מדלן שמתאימה ללקוח/ה ירדה במחיר | כרטיס הלקוח/ה כשמדובר בלקוח/ה אחד/ת (`related_client_id`), אחרת `accClients` |
+
+שניהם נרשמו בארבעת המקומות (`notification_types_add`, ‏`NOTIF_TYPES`, ‏`ACC_BY_TYPE`, והיעד), נכתבים עם `suppress_push = false`, ואינם סוגי עדיפות. הפרטים: `docs/agent-agenda.md`, ‏`docs/listing-inventory.md`.

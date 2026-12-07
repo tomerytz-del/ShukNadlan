@@ -48,6 +48,8 @@ export const CADENCE_GROUP_MAP: Record<string, CadenceGroupId> = {
   lead_response_escalation: "new_leads",
   leads_digest: "new_leads",
   agenda_reminder: "meetings",
+  agenda_daily: "meetings",
+  board_price_drop: "matches",
   showcase_meeting: "meetings",
   open_demand: "open_demand",
   listing_match: "matches",

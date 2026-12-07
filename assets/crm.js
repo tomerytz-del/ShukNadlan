@@ -17888,6 +17888,16 @@ function buildPropertyCard(p, agentId){
     });
   }
 
+  // ניווט לנכס ב-Waze, בכל סטטוס: מגיעים גם לנכס שעוד לא באוויר. בלי כתובת
+  // ובלי פין מדויק אין אריח (propertyWazeHref), כדי לא לנווט לנקודה משוערת.
+  const wazeHref = propertyWazeHref(p);
+  if (wazeHref){
+    addQuickAction(actions, {
+      label:'ניווט', icon:'map',
+      title:'ניווט לנכס ב-Waze', href: wazeHref, blank:true,
+    });
+  }
+
   // מסירה בהפנייה - מנהל/ת משרד בלבד (assets/crm-office.js)
   if (typeof canReferRow === 'function' && canReferRow('property', p)){
     addQuickAction(actions, {
@@ -22999,6 +23009,57 @@ function buildCardTile(opts, kind){
   return el;
 }
 
+/* קישור הניווט של נכס. כתובת מלאה (רחוב ועיר) קודמת לפין: זה מה שהסוכן/ת
+   מכיר/ה, ו-Waze מוצא אותה. פין רק כשהוא מדויק - פין משוער (אזור תעשייה,
+   מרכז חלקה) היה שולח למקום שאין בו את הנכס, כמו בדף הנכס הציבורי. */
+function propertyWazeHref(p){
+  const street = [p.street, p.house_number].map(v => String(v ?? '').trim()).filter(Boolean).join(' ');
+  const city = String(p.city || '').trim();
+  if (p.street && city){
+    return 'https://waze.com/ul?q=' + encodeURIComponent(street + ', ' + city) + '&navigate=yes';
+  }
+  const lat = Number(p.lat), lng = Number(p.lng);
+  const approx = !!(window.ApproxLocation && ApproxLocation.isApprox(p));
+  if (p.lat != null && p.lng != null && Number.isFinite(lat) && Number.isFinite(lng) && !approx){
+    return `https://waze.com/ul?ll=${lat},${lng}&navigate=yes`;
+  }
+  return '';
+}
+
+/* כרטיס איש קשר (vCard 3.0) לשמירה בטלפון. בנייד נפתח חלון השיתוף של המכשיר
+   עם הקובץ (שם בוחרים "אנשי קשר"); בלי שיתוף קבצים, או במחשב, הקובץ יורד.
+   הקובץ נבנה בדפדפן ואינו נשלח לשום שרת. */
+function vcardEscape(v){
+  return String(v ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
+}
+function contactVcard(name, phone, note){
+  const digits = String(phone || '').replace(/\D/g, '');
+  const raw = String(phone || '').trim();
+  // כבר עם קידומת מדינה (‎+44…, ‎00972…) נשמר כמו שהוא; מספר מקומי מקבל ‎+972
+  const intl = /^(\+|00)/.test(raw) ? '+' + digits.replace(/^00/, '')
+    : digits.startsWith('972') ? '+' + digits : '+972' + digits.replace(/^0+/, '');
+  return ['BEGIN:VCARD', 'VERSION:3.0',
+    'N:;' + vcardEscape(name) + ';;;', 'FN:' + vcardEscape(name),
+    'TEL;TYPE=CELL:' + intl,
+    note ? 'NOTE:' + vcardEscape(note) : '',
+    'END:VCARD'].filter(Boolean).join('\r\n') + '\r\n';
+}
+async function saveContactToPhone(name, phone, note){
+  const clean = String(name || '').trim() || 'איש קשר';
+  const file = new File([contactVcard(clean, phone, note)],
+    clean.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.vcf', { type:'text/vcard' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files:[file] })){
+      await navigator.share({ files:[file], title: clean });
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;   // סגרו את חלון השיתוף
+  }
+  downloadBlob(file, file.name);
+  showToast('הקובץ ירד. פתיחה שלו מוסיפה את איש הקשר לטלפון.');
+}
+
 function addQuickAction(grid, opts){
   const el = buildCardTile(opts, 'pc-tile');
   grid.appendChild(el);
@@ -25333,6 +25394,12 @@ function buildClientCard(c){
     moreItems.push({ label:'⭐ בקשת חוות דעת',
       onClick:()=> requestReviewInvite('client', c.id, (c.full_name || '').trim(), c.phone) });
   }
+  // שמירה באנשי הקשר של הטלפון (saveContactToPhone). לפני "היסטוריית קשר",
+  // שחייבת להישאר האחרונה: השורה שאחרי buildCardMenu מסמנת את הכפתור האחרון.
+  if (tel.replace(/\D/g, '').length >= 9){
+    moreItems.push({ label:'📇 שמירה באנשי הקשר',
+      onClick:()=> saveContactToPhone(c.full_name, c.phone, owner ? 'בעל/ת נכס' : 'לקוח/ה') });
+  }
   // היסטוריית הקשר - לכולם; השיחות שבה רק למי שיש לו/ה יומן שיחות (toggleClientCalls)
   moreItems.push({ label:'🕓 היסטוריית קשר',
     onClick:()=> toggleClientCalls(c, more.querySelector('.client-calls-btn'), el) });
@@ -25536,10 +25603,14 @@ function boardMatchRow(m){
     stated.length ? `צוין במודעה: ${stated.join(', ')}` : '',
     unverified.length ? `לוודא במודעה: ${unverified.join(', ')}` : '',
   ].filter(Boolean).map(esc).join(' · ');
+  // למה הציון אינו 100%: אותם reasons של client_property_match שמוצגים בנכסים.
+  // המסד מחזיר אותם מ-20271215090000, והשורה לא הציגה אותם.
+  const gaps = Array.isArray(m.reasons) ? m.reasons.filter(Boolean) : [];
   return `<div class="mb-row">
       <div class="mb-main">
         <div class="mb-line">${bits}</div>
         ${feats ? `<div class="lead-meta">${feats}</div>` : ''}
+        ${gaps.length ? `<div class="match-gap">${gaps.map(esc).join(' · ')}</div>` : ''}
         <div class="mb-price"><b>${shekel(m.price)}</b>${m.deal_type === 'rent' ? ' לחודש' : ''}${esc(psm)}${was}</div>
       </div>
       <span class="mb-score" title="לפי מה שמופיע במודעה, כולל מאפיינים שהיא ציינה">${esc(m.score)}%</span>
@@ -28214,6 +28285,12 @@ const NOTIF_TYPES = [
   { type:'match_digest',   tone:'',       goto:'accAlerts',   focus:'#alertsList',
     title:'סיכום התאמות - שלוש פעמים ביום',
     sub:'כמה נכסים חדשים התאימו ללקוחות שלך, והבולטים שבהם; וכמה מהנכסים שלך מתאימים ללקוחות של סוכנים אחרים, עם הפרטים שלהם ליצירת קשר - לפי רמת השיתוף שהם הגדירו.' },
+  /* ירידת מחיר במודעת לוח (יד2 / מדלן) שמתאימה ללקוח/ה בקובץ. התראה אחת ביום
+     לכל היותר (board_price_drop_run, 20280122100000), ועם לקוח/ה אחד/ת היא
+     נפתחת על ההתאמות שלו/ה. docs/listing-inventory.md */
+  { type:'board_price_drop', tone:'',     goto:'accClients',  focus:'#clientsList',
+    title:'ירידת מחיר במודעה שמתאימה ללקוח/ה',
+    sub:'מודעה ביד2 או במדלן שמתאימה ללקוח/ה בקובץ שלך ירדה במחיר. לכל היותר פעם ביום, ורק מודעה שעדיין באוויר.' },
   /* הסיכום היומי של המנטור (office-coach, kind=agent): התראה אחת בבוקר, רק כשנכתב
      סיכום חדש - יום בלי שינוי מאתמול אינו מצלצל. docs/coaches.md */
   { type:'coach_daily',    tone:'',       goto:'accMyDashboard', focus:'#myDash',
@@ -28256,6 +28333,13 @@ const NOTIF_TYPES = [
   { type:'agenda_reminder', tone:'deal', goto:'accAgenda',  focus:'#agList',
     title:'תזכורות מהיומן',
     sub:'פגישה שמתקרבת, משימה שהגיע זמנה או שבאיחור. בוואטסאפ היא יוצאת גם בשעות השקט, כי את השעה קבעת בעצמך.',
+    when: ()=> assistantTierOk(),
+    refresh: ()=> loadAgenda() },
+  /* סדר היום: הודעה אחת בבוקר עם הפגישות והמשימות של היום, רק ביום שיש בו
+     משהו ביומן (agent_agenda_daily_run, 20280122100000). docs/agent-agenda.md */
+  { type:'agenda_daily', tone:'', goto:'accAgenda', focus:'#agList',
+    title:'סדר היום בבוקר',
+    sub:'הודעה אחת בבוקר: הפגישות והמשימות של היום, ומה שנשאר פתוח מהימים הקודמים. רק ביום שיש בו משהו ביומן.',
     when: ()=> assistantTierOk(),
     refresh: ()=> loadAgenda() },
   { type:'deal_closed',    tone:'deal',   goto:'accTeam',     focus:'#teamList',
