@@ -89,7 +89,7 @@ as $$
   select t.e->>'v', count(distinct c.id)
     from public.csm_raw_contacts c
    cross join lateral jsonb_array_elements(c.extra) as t(e)
-   where jsonb_typeof(c.extra) = 'array' and t.e->>'k' = 'סוג'
+   where jsonb_typeof(c.extra) = 'array' and t.e->>'k' = 'סוג' and btrim(coalesce(t.e->>'v', '')) <> ''
    group by 1 order by 2 desc, 1;
 $$;
 revoke all on function public.csm_raw_kinds() from public, anon, authenticated;
