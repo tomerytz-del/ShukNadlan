@@ -69,7 +69,7 @@ export function rowsFromGrid(grid: unknown[][]): { rows: RawRow[]; mapped: Parti
     for (const f of FIELDS) {
       if (f === "phone" || map[f] === undefined) continue;
       const v = r[map[f]!];
-      if (v) (o as Record<string, string>)[f] = v.slice(0, f === "notes" ? 2000 : 200);
+      if (v) o[f] = v.slice(0, f === "notes" ? 2000 : 200);
     }
     const extra = r.flatMap((v, i) => v && !used.has(i) ? [{ k: (head[i] || `עמודה ${i + 1}`).slice(0, 60), v: v.slice(0, 500) }] : [])
       .slice(0, 30);
