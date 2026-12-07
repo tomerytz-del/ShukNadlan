@@ -235,6 +235,62 @@ test('תוכנית מופקדת נקראת', () => {
   assert.deepStrictEqual(r.deposited, [{ plan: 'ג/999', status: 'בהפקדה', date: '2026-03-03' }]);
 });
 
+// ── מה שסקירת הקוד מצאה (7.12.2026) ─────────────────────────────────────────
+
+test('16658/52: קו בניין צידי 0 נושא את ההערה שאחריו, וסימן שיש עוד הוראות', () => {
+  // הדף כותב "0 מטר." ומיד אחריו שהקו חל רק על הקומה המסחרית. בלי זה הדף אומר 0 וזהו.
+  assert.ok(/הנחיות בניה על קו בנין צדדי/.test(s52.rights.setback_side.note));
+  assert.strictEqual(s52.rights.setback_side.more, true);
+  assert.strictEqual(s52.rights.setback_rear.more, undefined);
+});
+
+test('"חלקה" ביחיד היא מספר אחד: מספר הבית שאחריה אינו חלקה', () => {
+  const r = PS.parse(HEAD.replace('גוש 100 חלקה 7\nכתובת הרצל 1', 'גוש 100 חלקה 7\n308 הרצל') + PAD);
+  assert.deepStrictEqual(r.land.parcels, [7]);
+  assert.strictEqual(PS.matchesParcel(r, 100, 308), false);
+});
+
+test('שורה שרק פותחת במספר אינה הערך של התווית שמעליה', () => {
+  const r = sheet('תכסית מתוכנית: ג/ 1\n40 % משטח הגג לחדרי יציאה לגג');
+  assert.strictEqual(r.rights.coverage.value, null);
+  // נשמר כטקסט לקריאה, ואינו נכנס לחישוב
+  assert.ok(/משטח הגג/.test(r.rights.coverage.text));
+  assert.strictEqual(PS.compute(r, { area: 500 }).coverage, null);
+  // ושורה שהיא רק הערך כן
+  assert.strictEqual(sheet('תכסית מתוכנית: ג/ 1\n%40').rights.coverage.value, 40);
+});
+
+test('סה"כ שיש עליו סתירה אינו מחושב מחדש מעיקרי ועוד שירות', () => {
+  const r = sheet('שטחים למטרות עיקריות - על קרקעי - 180 % מתוכנית: ג/ 1\nשטחי שרות - על קרקעי - 120 % מתוכנית: ג/ 1\n' +
+    'סה"כ שטחי בניה - 300 % מתוכנית: ג/ 1\nסה"כ שטחי בניה - 250 % מתוכנית: ג/ 2');
+  assert.deepStrictEqual(r.flags, ['conflict:total']);
+  const c = PS.compute(r, { area: 308, builtMain: 100, builtService: 50 });
+  assert.strictEqual(c.allowed.total, null);
+  assert.strictEqual(c.remaining.total, null);
+  assert.strictEqual(c.allowed.main, 554.4);
+});
+
+test('סה"כ שחסר בדף כן מושלם מעיקרי ועוד שירות', () => {
+  const r = sheet('שטחים למטרות עיקריות - על קרקעי - 100 % מתוכנית: ג/ 1\nשטחי שרות - על קרקעי - 30 % מתוכנית: ג/ 1');
+  assert.strictEqual(PS.compute(r, { area: 500 }).allowed.total, 650);
+});
+
+test('גרשיים עבריים בתווית וביחידה', () => {
+  const r = sheet('סה״כ שטחי בניה - 300 % מתוכנית: ג/ 1\nמספר יחידות דיור לדונם - 10 יח״ד מתוכנית: ג/ 1\nגובה מבנה - 18 מ׳ מתוכנית: ג/ 1');
+  assert.strictEqual(r.rights.total.value, 300);
+  assert.strictEqual(r.rights.units_per_dunam.value, 10);
+  assert.strictEqual(r.rights.height.value, 18);
+});
+
+test('תוכנית ששמה מילה ומספר ("תמ"א 38") אינה נבלעת בסטטוס של קודמתה', () => {
+  const r = PS.parse(HEAD.replace('ג/ 1 בתוקף 01/01/2000', 'ג1151/ בתוקף 08/01/1971\nתמ"א 38 בתוקף 14/05/1964\nתמא/38/3(א) בתוקף 01/01/2010') + PAD);
+  assert.deepStrictEqual(r.plans, [
+    { plan: 'ג/1151', status: 'בתוקף', date: '1971-01-08' },
+    { plan: 'תמ"א 38', status: 'בתוקף', date: '1964-05-14' },
+    { plan: 'תמא/38/3(א)', status: 'בתוקף', date: '2010-01-01' },
+  ]);
+});
+
 // ── שיוך לחלקה וחישוב ──────────────────────────────────────────────────────
 
 test('הדף שייך לחלקה: גוש, ואחת מחלקות המגרש', () => {

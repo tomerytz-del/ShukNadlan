@@ -122,6 +122,9 @@ Deno.serve(async (req: Request) => {
     const sheet = sent ? cleanSheet(body.sheet) : null;
     const built = cleanBuilt(body.built);
     if (sent && !sheet) return badSheet();
+    if (built === "invalid") {
+      return json({ error: "bad_built", message: "השטח הבנוי צריך להיות מספר במ\"ר, בלי אותיות." }, 422);
+    }
     if (!sheet && !built) return json({ error: "bad_request" }, 400);
     const { data, error } = await supabase.rpc("planning_link_sheet", { p_id: k, p_sheet: sheet, p_built: built });
     if (error) {

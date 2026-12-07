@@ -68,7 +68,9 @@
   var CORE_KEYS = ['total', 'coverage', 'units_per_dunam', 'height'];
 
   function clean(line) {
-    return String(line).replace(BIDI, '').replace(PAGE_MARK, ' ').replace(FURNITURE, ' ')
+    // גרשיים וגרש עבריים (סה״כ, מ׳) הם אותם סימנים כמו ב-ASCII שהתוויות נכתבות בו.
+    return String(line).replace(BIDI, '').replace(/״/g, '"').replace(/׳/g, "'")
+      .replace(PAGE_MARK, ' ').replace(FURNITURE, ' ')
       .replace(/\s+/g, ' ').trim();
   }
 
@@ -130,11 +132,14 @@
       land.lotArea = num(m[4]);
     }
 
-    var g = /גוש\s*(\d+)\s*חלק(?:ה|ות)\s*((?:\d+[\s,]*)+)/.exec(s);
+    // "חלקה" ביחיד היא מספר אחד: בלי זה מספר הבית שאחריה ("52" ואז "308 ...")
+    // היה נכנס לרשימה, והדף היה מתקבל גם לחלקה 308. ברבים הרשימה נמשכת עד
+    // המילה הראשונה, ומספר של יותר מחמש ספרות אינו חלקה.
+    var g = /גוש\s*(\d{1,7})\s*(?:חלקה\s*(\d{1,5})(?!\d)|חלקות\s*((?:\d+[\s,]*)+))/.exec(s);
     if (g) {
       land.gush = Number(g[1]);
       var seen = {};
-      (g[2].match(/\d+/g) || []).forEach(function (p) { seen[Number(p)] = 1; });
+      ((g[2] || g[3]).match(/\d+/g) || []).forEach(function (p) { if (p.length <= 5) seen[Number(p)] = 1; });
       land.parcels = Object.keys(seen).map(Number).sort(function (a, b) { return a - b; });
       var rest = s.slice(g.index + g[0].length).replace(/(^|\s)כתובת(\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
       // הכתובת מועתקת כמו שהיא, ורק כשיש בה אותיות: היא לזיהוי בעין, לא לחישוב.
@@ -157,7 +162,10 @@
     var rows = [], cur = null, reversed = false;
     function flush() {
       if (!cur) return;
-      var plan = normPlan(cur.parts.join(''));
+      // "תמ"א" + "38" היא "תמ"א 38"; קידומת עם לוכסן ("עפ/מק/") נדבקת בלי רווח.
+      var word = cur.parts.length > 1 && !/[\d\/]/.test(cur.parts[0]) ? cur.parts[0] : null;
+      var plan = normPlan(cur.parts.slice(word ? 1 : 0).join(''));
+      if (word && plan) plan = word + ' ' + plan;
       if (plan) rows.push({ plan: plan, status: cur.status.join(' ') || null, date: cur.date });
       cur = null;
     }
@@ -168,7 +176,14 @@
         return;
       }
       // סטטוס הוא מילה בלי ספרה ובלי לוכסן ("בתוקף"); קידומת תוכנית נושאת לוכסן.
-      if (!/[\d\/]/.test(tok)) { if (cur) cur.status.push(tok); return; }
+      // אחרי שלשורה כבר יש תאריך, מילה כזו פותחת תוכנית חדשה ("תמ"א 38").
+      if (!/[\d\/]/.test(tok)) {
+        if (cur && !cur.date) { cur.status.push(tok); return; }
+        if (!cur) return;
+        flush();
+        cur = { parts: [tok], status: [], date: null };
+        return;
+      }
       // מספר תוכנית ארוך נשבר לשתי שורות: "עפ/מק/" ואחריה "6/5681". ההמשך
       // מצטרף רק לקידומת שעדיין אין בה ספרה, אחרת הוא תוכנית חדשה.
       var started = cur && (cur.status.length || cur.date);
@@ -247,22 +262,28 @@
         plan = barePlan(lines[i - 1]);
       }
 
-      // שורת הגוף הראשונה, אם אינה כבר הכותרת של הסעיף הבא.
-      var note = null;
-      if (j < lines.length) {
-        var b = lines[j];
-        var nextIsHeader = /מתוכנית\s*:/.test(b) || fieldOf(b) ||
-          (!inline && j + 1 < lines.length && isBarePlan(lines[j + 1]));
-        if (!nextIsHeader) note = b;
+      // גוף הסעיף: עד הכותרת הבאה. שלוש שורות מספיקות כדי לדעת מה ההערה
+      // והאם יש עוד; את ההוראות עצמן קוראים בדף.
+      var body = [];
+      for (var b = j; b < lines.length && body.length < 3; b++) {
+        if (/מתוכנית\s*:/.test(lines[b]) || fieldOf(lines[b]) ||
+            (!inline && b + 1 < lines.length && isBarePlan(lines[b + 1]))) break;
+        body.push(lines[b]);
       }
 
       var value = valueFrom(valueText, f.kind);
-      // "גובה מבנה" בלי ערך בתווית, והגוף פותח ב-"18 מטר": זה עדיין ערך מתויג.
-      if (value == null && note) {
-        var lead = /^%?\s*\d[\d,]*(?:\.\d+)?\s*(?:%|מטר|מ'|מ"ר|יח"ד|קומות)/.exec(note);
-        if (lead) value = valueFrom(lead[0], f.kind);
+      // תווית בלי ערך, והשורה שמתחתיה היא הערך ("%75", "6 מטר"): עדיין שורה
+      // מתויגת. שורה שרק פותחת במספר ("40 % משטח הגג") היא משפט על משהו אחר -
+      // חוץ מגובה מבנה, שכך הוא נכתב בדף ("18 מטר גובה ק. קרקע מקס' 5.9 מ'").
+      if (value == null && body.length) {
+        var lead = /^%?\s*\d[\d,]*(?:\.\d+)?\s*(?:%|מטר|מ'|מ"ר|יח"ד|קומות)/.exec(body[0]);
+        var bare = /^%?\s*(\d[\d,]*(?:\.\d+)?)\s*(?:%|מטר|מ'|מ"ר|יח"ד(?: לדונם)?|קומות)?\s*\.?$/.test(body[0]);
+        if (bare) value = valueFrom(body[0], f.kind);
+        else if (lead && f.key === 'height') value = valueFrom(lead[0], f.kind);
       }
-      if (note && restates(note, value)) note = null;
+      // השורה שחוזרת על הערך ("0 מטר.") אינה הערה; ההערה היא מה שאחריה.
+      if (body.length && restates(body[0], value)) body.shift();
+      var note = body[0] || null;
 
       var entry = {
         value: value,
@@ -273,6 +294,8 @@
         plan: plan,
         note: value != null && note ? note.slice(0, 200) : null
       };
+      // אחרי ההערה יש עוד הוראות בדף (קו בניין 0 "רק בקומה המסחרית", למשל).
+      if (body.length > 1) entry.more = true;
       // "3 מטר כמסומן בתשריט": המספר שבדף כפוף לתשריט, והתשריט אינו בדף.
       // הערך נשאר, ומי שמציג אותו חייב לומר שהוא לאימות מול התשריט.
       if (note && /תשריט/.test(note)) entry.perTashrit = true;
@@ -395,7 +418,9 @@
     if (!record || !record.ok || !(area > 0)) return null;
     var r = record.rights;
     var main = mainPct(r), service = servicePct(r), total = val(r, 'total');
-    if (total == null && main != null && service != null) total = main + service;
+    // סה"כ שחסר בדף משלימים מעיקרי ועוד שירות. סה"כ שיש עליו סתירה בין
+    // תוכניות - לא: הליבה סירבה לבחור, והחישוב אינו בוחר במקומה.
+    if (total == null && !r.total && main != null && service != null) total = main + service;
 
     function built(v) { return v === '' || v == null || !isFinite(Number(v)) || Number(v) < 0 ? null : Number(v); }
     function left(allowed, used) { return allowed == null || used == null ? null : Math.round((allowed - used) * 100) / 100; }

@@ -90,8 +90,10 @@ set search_path to ''
 as $$
   select case when g ~ '^\d{1,7}$' and h ~ '^\d{1,5}$' then g end,
          case when g ~ '^\d{1,7}$' and h ~ '^\d{1,5}$' then h end
-    from (select coalesce(nullif(p_link.gush, ''), p_link.result->>'gush', '')  as g,
-                 coalesce(nullif(p_link.helka, ''), p_link.result->>'helka', '') as h) t;
+    -- בלי אפסים מובילים: הקישור שומר את מה שהוקלד ("016658"), והדף שהועלה נושא
+    -- מספר (16658). השוואת טקסט ביניהם הייתה דוחה את הדף הנכון כ"חלקה אחרת".
+    from (select ltrim(coalesce(nullif(p_link.gush, ''), p_link.result->>'gush', ''), '0')  as g,
+                 ltrim(coalesce(nullif(p_link.helka, ''), p_link.result->>'helka', ''), '0') as h) t;
 $$;
 
 revoke all on function public._planning_link_parcel(public.planning_links) from public, anon, authenticated;

@@ -22,6 +22,7 @@ export interface SheetRight {
   plan: string | null;
   note: string | null;
   perTashrit?: true;
+  more?: true;
   options?: { value: number; plan: string | null }[];
 }
 
@@ -57,8 +58,11 @@ export const RIGHT_UNITS: Record<string, RightUnit> = {
 const MAX: Record<RightUnit, number> = { pct: 2000, sqm: 10_000_000, m: 500, units: 500, floors: 200 };
 // CORE_KEYS של הליבה ועוד שני החסרים של פרטי הקרקע; הבדיקה משווה.
 export const MISSING_KEYS = ["total", "coverage", "units_per_dunam", "height", "parcel", "lot_area"];
-const PLAN_RE = /^[0-9א-ת"'\/.\-]{2,40}$/;
+// כולל סוגריים, אותיות לטיניות ורווח אחד: "תמא/38/3(א)", "תמ"א 38".
+const PLAN_RE = /^[0-9A-Za-zא-ת"'\/.\-()]+(?: [0-9A-Za-zא-ת"'\/.\-()]+)?$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+// ‏typeof: ‏RegExp.test הופך מערך למחרוזת, ו-["2026-12-07"] היה עובר ונשמר כמערך.
+const date = (v: unknown): string | null => typeof v === "string" && DATE_RE.test(v) ? v : null;
 const PHONE_RE = /(?:^|\D)0\d{1,2}[\s-]?\d{3}[\s-]?\d{4}(?:\D|$)/;
 
 // deno-lint-ignore no-explicit-any
@@ -74,7 +78,7 @@ function text(v: unknown, max: number): string | null {
 
 function plan(v: unknown): string | null {
   const s = typeof v === "string" ? v.trim() : "";
-  return PLAN_RE.test(s) && /\d/.test(s) ? s : null;
+  return s.length >= 2 && s.length <= 40 && PLAN_RE.test(s) && /\d/.test(s) ? s : null;
 }
 
 function num(v: unknown, max: number): number | null {
@@ -88,7 +92,7 @@ function digits(v: unknown, max: number): string | null {
 
 function planRows(v: unknown, cap: number): SheetPlan[] {
   return (Array.isArray(v) ? v : []).filter(isObj)
-    .map((p) => ({ plan: plan(p.plan) || "", status: text(p.status, 40), date: DATE_RE.test(p.date) ? p.date as string : null }))
+    .map((p) => ({ plan: plan(p.plan) || "", status: text(p.status, 40), date: date(p.date) }))
     .filter((p) => p.plan).slice(0, cap);
 }
 
@@ -106,6 +110,7 @@ function right(v: unknown, unit: RightUnit): SheetRight | null {
     note: value !== null ? text(v.note, 200) : null,
   };
   if (v.perTashrit === true) out.perTashrit = true;
+  if (v.more === true) out.more = true;
   if (value === null && options.length > 1) out.options = options;
   return out.value !== null || out.text || out.options ? out : null;
 }
@@ -131,7 +136,7 @@ export function cleanSheet(record: unknown): PlanningSheet | null {
       (f.startsWith("conflict:") && f.slice(9) in RIGHT_UNITS)));
 
   return {
-    issued: DATE_RE.test(record.issued) ? record.issued : null,
+    issued: date(record.issued),
     land: {
       plan: plan(land.plan), lot: text(land.lot, 30), zoning: text(land.zoning, 200),
       lotArea: num(land.lotArea, 100_000_000), gush, parcels, address: text(land.address, 300),
@@ -146,11 +151,24 @@ export function cleanSheet(record: unknown): PlanningSheet | null {
   };
 }
 
-/** השטח הבנוי שהסוכן/ת הזין/ה. מפתח שלא נשלח נשאר בחוץ; ריק או לא תקין = null (מחיקה). */
-export function cleanBuilt(v: unknown): { main?: number | null; service?: number | null } | null {
+export type Built = { main?: number | null; service?: number | null };
+
+/**
+ * השטח הבנוי שהסוכן/ת הזין/ה. מפתח שלא נשלח נשאר בחוץ; null או ריק = מחיקה.
+ * ערך אחר שאינו מספר בטווח מחזיר "invalid": אחרת הקלדה שגויה ("1200000")
+ * הייתה מוחקת בשקט את הערך השמור ועונה "נשמר".
+ */
+export function cleanBuilt(v: unknown): Built | null | "invalid" {
   if (!isObj(v)) return null;
-  const out: { main?: number | null; service?: number | null } = {};
-  if ("main" in v) out.main = num(v.main, 1_000_000);
-  if ("service" in v) out.service = num(v.service, 1_000_000);
+  const out: Built = {};
+  for (const key of ["main", "service"] as const) {
+    if (!(key in v)) continue;
+    const raw = v[key];
+    if (raw === null || raw === "") { out[key] = null; continue; }
+    const n = typeof raw === "string" && /^\d{1,7}(\.\d{1,2})?$/.test(raw.trim()) ? Number(raw) : raw;
+    const ok = num(n, 1_000_000);
+    if (ok === null) return "invalid";
+    out[key] = ok;
+  }
   return "main" in out || "service" in out ? out : null;
 }

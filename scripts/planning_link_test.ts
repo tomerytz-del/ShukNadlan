@@ -105,7 +105,14 @@ ok("סתירה בין תוכניות נשמרת כאפשרויות", cleanSheet(
 ok("שטח בנוי: מספר נשמר, ריק מוחק, מפתח חסר לא נוגע",
   JSON.stringify(cleanBuilt({ main: 120.5, service: "" })) === '{"main":120.5,"service":null}' &&
   JSON.stringify(cleanBuilt({ main: 300 })) === '{"main":300}' && cleanBuilt({}) === null && cleanBuilt("x") === null);
-ok("שטח בנוי שלילי או עצום אינו ערך", cleanBuilt({ main: -1, service: 1e9 })!.main === null && cleanBuilt({ service: 1e9 })!.service === null);
+ok("שטח בנוי שלילי, עצום או לא מספרי נדחה, ואינו מוחק את הערך השמור",
+  cleanBuilt({ main: -1 }) === "invalid" && cleanBuilt({ service: 1e9 }) === "invalid" && cleanBuilt({ main: "abc" }) === "invalid");
+ok("שטח בנוי כמחרוזת מספרית (ישר משדה הקלט) מתקבל", JSON.stringify(cleanBuilt({ main: "120", service: " 40.5 " })) === '{"main":120,"service":40.5}');
+ok("תוכנית עם סוגריים או רווח אחד נשמרת", cleanSheet({ ok: true, land: { gush: 1, parcels: [2] }, rights: {},
+  plans: [{ plan: "תמא/38/3(א)" }, { plan: 'תמ"א 38' }, { plan: "a b c" }] })!.plans.length === 2);
+ok("תאריך שאינו מחרוזת נזרק", cleanSheet({ ok: true, issued: ["2026-12-07"], land: { gush: 1, parcels: [2] }, rights: {},
+  plans: [{ plan: "ג/1", date: ["2026-12-07"] }] })!.issued === null);
+ok("\"יש עוד הוראות\" נשמר", clean.rights.setback_side.more === true && /הנחיות בניה/.test(clean.rights.setback_side.note!));
 
 if (fail) {
   console.log(`${fail} נכשלו`);
