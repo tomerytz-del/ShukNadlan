@@ -42,7 +42,7 @@ PROBE_CODES = {
     "database": ("cron_", "queue_", "engine_", "slow_query", "heavy_query",
                  "seq_scan", "table_bloat", "cache_hit_low", "unused_index",
                  "unindexed_fk", "connections_", "idle_in_transaction",
-                 "stat_statements_"),
+                 "stat_statements_", "inventory_sync_"),
     # ‏"public_" מכסה גם public_bucket וגם public_edge_function
     "security": ("rls_", "anon_", "secdef_", "public_", "key_in_",
                  "target_blank", "mixed_content", "open_edge_function",
