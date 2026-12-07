@@ -35,6 +35,12 @@
     govmap: [
       ['assets/govmap.js', ''],
     ],
+    /* זכויות בנייה מדף מידע תכנוני: נטען רק כשנבדקה חלקה בעפולה
+       (renderPlanSheet ב-crm.js), ולא עם פתיחת הכלי. */
+    planSheet: [
+      ['assets/planning-sheet-core.js', ''],
+      ['assets/planning-sheet-ui.js', ''],
+    ],
     ui: [['assets/crm-ui.js', '']],
     markets: [
       ['assets/markets.js', ''],

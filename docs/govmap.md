@@ -378,7 +378,8 @@ node --experimental-strip-types scripts/planning_link_test.ts   # הסיכום �
 | א | הליבה `assets/planning-sheet-core.js`: טקסט נכנס, רשומה יוצאת, וחישוב מותר / בנוי / נשאר | נכנס |
 | ב | `planning_sheets`, ‏`planning_link_sheet`, ‏`planning_link_sheet_get`, והפעולה `sheet` ב-`planning-link` | נכנס |
 | ג | כפתור ההעלאה, סעיף "זכויות בנייה" והמחשבון ב-`plan.html` / `assets/plan.js` | נכנס |
-| ד | הפאנל ב-CRM, וקובץ שנשלח לגבריאלה בוואטסאפ | עוד לא |
+| ד1 | הפאנל ב-CRM (כלי "מידע תכנוני על נכס") | נכנס |
+| ד2 | קובץ שנשלח לגבריאלה בוואטסאפ | עוד לא |
 
 **הכללים של הליבה**, שכל שינוי בה חייב לשמור:
 
@@ -397,6 +398,23 @@ node --experimental-strip-types scripts/planning_link_test.ts   # הסיכום �
 ‏`planning_link_sheet` בודקת שהדף שייך לחלקה של הקישור (גוש, ואחת מחלקות המגרש),
 ושומרת שורה אחת לסוכן/ת ולחלקה: קישור חדש לאותה חלקה מציג את הזכויות בלי העלאה
 נוספת. הדף אינו תלוי בקישור (שפג אחרי 7 ימים), ונמחק במחיקת חשבון (`erase_agent_account`).
+
+**רכיב אחד לדף ול-CRM (שלב ד1, 7.12.2026):** התצוגה, ההעלאה והמחשבון יושבים
+ב-`assets/planning-sheet-ui.js` (‏`PlanningSheetUI.create({ save, onChange })`,
+‏`set`, ‏`setParcel`, ‏`mount`, ‏`shareLines`), וה-CSS שלו נוסע איתו (מחלקות `psu-`).
+‏`plan.js` ו-`crm.js` יודעים רק איך לשמור:
+
+| | מי הסוכן/ת | הפעולה ב-`planning-link` | במסד |
+| --- | --- | --- | --- |
+| `/plan` | הקישור (`k`) | `sheet` | `planning_link_sheet` / `planning_link_sheet_get` |
+| CRM | הכניסה (JWT -> `agency_members`, ו-MFA) | `agent_sheet` עם `gush`, `helka` | `planning_sheet_agent_put` / `planning_sheet_agent_get` |
+
+שתי הפונקציות של הקישור הן עטיפה מעל אלה של הסוכן/ת (‏`20280128090000`), ולכן
+בדיקת "הדף שייך לחלקה" אחת, והשורה ב-`planning_sheets` אחת: דף שהועלה מהקישור
+מופיע ב-CRM ולהפך. ‏`agent_sheet` בלי `sheet` ובלי `built` הוא קריאה. ב-CRM הרכיב
+נטען רק כשנבדקה חלקה בעפולה (‏`renderPlanSheet`, קבוצת `planSheet` ב-`crm-lazy.js`),
+ואם הקריאה נכשלת (שרת מלפני המיגרציה) החלק פשוט אינו מוצג. הכלי עצמו ב-CRM
+נשאר במסלולים שבהם הוא פתוח היום; הרכיב אינו מוסיף גייט משלו.
 
 **בדף (`assets/plan.js`, שלב ג'):**
 

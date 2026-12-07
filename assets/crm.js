@@ -11885,6 +11885,46 @@ document.getElementById('planLookupBtn').addEventListener('click', async ()=>{
   }
 });
 
+/* ---------- זכויות בנייה מדף מידע תכנוני ----------
+   אותו רכיב של דף הבדיקה /plan (‏assets/planning-sheet-ui.js): העלאת ה-PDF שהופק
+   באתר הוועדה, הזכויות שחולצו ממנו, ומחשבון "כמה נשאר לבנות". כאן השמירה לפי
+   הכניסה (‏planning-link, הפעולה agent_sheet) ולא לפי קישור, ואותה שורה במסד:
+   דף שהועלה מהקישור של גבריאלה מופיע כאן, ולהפך. כרגע עפולה בלבד.
+   ‏docs/govmap.md, "זכויות בנייה מדף מידע תכנוני". */
+const PLANNING_LINK_URL = SUPABASE_URL + '/functions/v1/planning-link';
+let planSheetKey = null;
+function renderPlanSheet(d){
+  const box = document.getElementById('planSheetBox');
+  if (!box) return;
+  const city = document.getElementById('planCity').value.trim() || STREET_PLANNING_CITY;
+  const gush = String(d.gush || '').replace(/^0+/, ''), helka = String(d.helka || '').replace(/^0+/, '');
+  const key = /^\d{1,7}$/.test(gush) && /^\d{1,5}$/.test(helka) ? city + '|' + gush + '|' + helka : '';
+  // אותה תוצאה מצוירת שוב (ספריות המפה הגיעו): מה שהוקלד במחשבון נשאר
+  if (key === planSheetKey) return;
+  planSheetKey = key;
+  box.innerHTML = '';
+  if (!key || !window.crmNeed) return;
+  const call = async extra => {
+    const { ok, data } = await edgeCall(PLANNING_LINK_URL, Object.assign({ action: 'agent_sheet', gush, helka }, extra));
+    if (ok) return data;
+    const err = new Error(data.error || 'failed');
+    err.userMessage = data.message || '';
+    throw err;
+  };
+  crmNeed('planSheet').then(async () => {
+    if (key !== planSheetKey || !window.PlanningSheetUI || !PlanningSheetUI.isAfula(city, d.cbs_settlement_code)) return;
+    // שרת מלפני המיגרציה, או תקלה: החלק פשוט אינו מוצג, ושאר התוצאה כן
+    const res = await call({});
+    if (key !== planSheetKey) return;
+    // אלמנט חדש לכל חלקה: המאזינים של הרכיב הקודם הולכים עם האלמנט הקודם
+    const el = document.createElement('div');
+    box.appendChild(el);
+    const ui = PlanningSheetUI.create({ save: call });
+    ui.set(res.sheet);
+    ui.mount(el, { gush, helka, areaSqm: d.parcel_area_sqm });
+  }).catch(err => console.warn('planning sheet:', err));
+}
+
 let planningPlansSeq = 0;
 function renderPlanningResult(d){
   const fieldsEl = document.getElementById('planFields');
@@ -11930,6 +11970,7 @@ function renderPlanningResult(d){
   }
 
   resultPanel.style.display = 'block';
+  renderPlanSheet(d);
 
   // מפת החלקה — נבנית מחדש בכל חיפוש (Leaflet לא תומך ביצירה כפולה על אותו div)
   const mapEl = document.getElementById('planMap');
