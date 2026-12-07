@@ -409,7 +409,7 @@ node --experimental-strip-types scripts/planning_link_test.ts   # הסיכום �
 | `/plan` | הקישור (`k`) | `sheet` | `planning_link_sheet` / `planning_link_sheet_get` |
 | CRM | הכניסה (JWT -> `agency_members`, ו-MFA) | `agent_sheet` עם `gush`, `helka` | `planning_sheet_agent_put` / `planning_sheet_agent_get` |
 
-שתי הפונקציות של הקישור הן עטיפה מעל אלה של הסוכן/ת (‏`20280128090000`), ולכן
+שתי הפונקציות של הקישור הן עטיפה מעל אלה של הסוכן/ת (‏`20280129090000`), ולכן
 בדיקת "הדף שייך לחלקה" אחת, והשורה ב-`planning_sheets` אחת: דף שהועלה מהקישור
 מופיע ב-CRM ולהפך. ‏`agent_sheet` בלי `sheet` ובלי `built` הוא קריאה. ב-CRM הרכיב
 נטען רק כשנבדקה חלקה בעפולה (‏`renderPlanSheet`, קבוצת `planSheet` ב-`crm-lazy.js`),
