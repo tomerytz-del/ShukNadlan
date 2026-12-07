@@ -313,8 +313,12 @@
     if (draft || !saved) return;
     const str = v => v == null ? '' : String(v);
     const lot = PS.lotArea(saved.sheet, s.area_sqm);
+    const nParcels = ((saved.sheet.land || {}).parcels || []).length;
     draft = { area: str(lot.area), main: str(saved.built_main), service: str(saved.built_service),
-      areaFrom: lot.from === 'registered' ? 'השטח הרשום של החלקה, ואפשר לשנות'
+      // מגרש של כמה חלקות: האחוזים בדף הם מהמגרש כולו, והחלתם על חלקה אחת היא
+      // הנחה שלנו ולא עובדה מהדף - נאמר במפורש, עם מספר החלקות.
+      areaFrom: lot.from === 'registered' ? (nParcels > 1 ? 'המגרש בדף המידע כולל ' + nParcels +
+          ' חלקות, והחישוב כאן הוא לפי השטח הרשום של החלקה הזו בלבד. אפשר לשנות את השטח' : 'השטח הרשום של החלקה, ואפשר לשנות')
         : lot.from === 'sheet' ? 'שטח המגרש מדף המידע, ואפשר לשנות' : 'שטח המגרש לא נמצא בדף - מזינים אותו כאן' };
   }
 
