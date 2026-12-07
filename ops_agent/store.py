@@ -53,6 +53,8 @@ PROBE_CODES = {
     # קוד שאינו מכוסה כאן, כי זו כבר הפעם השלישית (אחרי "make_").
     "behavior": ("views_without_leads", "pwa_", "alerts_failing", "leads_",
                  "listings_", "saved_search_", "market_", "agency_",
+                 # ‏נכס מדויק בלי שכונה (‏_neighborhood_pins)
+                 "neighborhood_pin_",
                  # ‏ליבת החיפוש מול פונקציות המסד (‏_search_rules_drift)
                  "search_rules_",
                  # ‏שמות מקום שלא זוהו (‏_area_names_unrecognized)

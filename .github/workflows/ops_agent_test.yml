@@ -16,6 +16,7 @@ on:
       - "scripts/ops_market_data_test.py"
       - "scripts/ops_deal_sync_test.py"
       - "scripts/ops_agency_no_city_test.py"
+      - "scripts/ops_neighborhood_pins_test.py"
       - "scripts/ops_market_snapshot_test.py"
       - "scripts/ops_make_scenario_test.py"
       - "scripts/ops_workflow_health_test.py"
@@ -42,6 +43,7 @@ on:
       - "scripts/ops_market_data_test.py"
       - "scripts/ops_deal_sync_test.py"
       - "scripts/ops_agency_no_city_test.py"
+      - "scripts/ops_neighborhood_pins_test.py"
       - "scripts/ops_market_snapshot_test.py"
       - "scripts/ops_make_scenario_test.py"
       - "scripts/ops_workflow_health_test.py"
@@ -97,6 +99,10 @@ jobs:
       # ‏משרד בלי עיר: חמשת המשרדים מעפולה של 27.9.2026, ושקט כשלכולם יש עיר.
       - name: ‏agency_no_city מדווחת בדיוק מתי שצריך
         run: python3 scripts/ops_agency_no_city_test.py
+
+      # ‏נכס מדויק בלי שכונה: חפיפת פוליגונים, מחוץ לכולם, ועיר בלי פוליגונים.
+      - name: ‏neighborhood_pin מדווחת בדיוק מתי שצריך
+        run: python3 scripts/ops_neighborhood_pins_test.py
 
       # ‏התמונה השמורה של פאנל השווקים: שוק שהרענון שלו נכשל, ורענון שנעצר.
       # שקט כשהטבלה עוד לא קיימת ובסבב אחד באיחור (20270629090000).
