@@ -333,6 +333,11 @@ button.csm-tag.csm-ret{border:0;cursor:pointer;font-family:inherit}
 .csm-q-when label{display:flex;flex-direction:column;font-size:.75rem;font-weight:700;color:var(--ink-soft);gap:4px}
 .btn.csm-danger{color:var(--gold);border-color:var(--gold)}
 .csm-raw-map{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.csm-raw-extra,.csm-more dl.csm-raw-extra{margin:6px 0;display:grid;grid-template-columns:none;gap:3px;font-size:.86rem;line-height:1.45}
+.csm-raw-extra>div{display:flex;gap:6px;align-items:baseline;min-width:0}
+.csm-raw-extra dt{flex:none;color:var(--ink-soft);max-width:45%}
+.csm-raw-extra dt::after{content:":"}
+.csm-raw-extra dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .csm-raw-counts{list-style:none;padding:0;margin:4px 0 8px;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.86rem}
 .csm-raw-row .csm-card-head .csm-tag,.csm-q-card .csm-card-head .csm-tag{white-space:nowrap}
 .csm-raw-row .csm-card-id,.csm-q-card .csm-card-id{flex:1;min-width:0}
