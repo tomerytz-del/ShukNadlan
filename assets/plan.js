@@ -435,8 +435,10 @@
       setMsg('sheetMsg', 'הדף שהועלה שייך לגוש ' + rec.land.gush + ' חלקה ' + rec.land.parcels.slice(0, 6).join(', ') + ', והבדיקה כאן היא על גוש ' + s.gush + ' חלקה ' + s.helka + '. הדף לא צורף.', true);
       return;
     }
-    // מה שהוקלד במחשבון (שטח מגרש שתוקן, שטח בנוי שעוד לא נשמר) נשאר אחרי החלפת הדף
+    // מה שהוקלד במחשבון נשאר אחרי החלפת הדף: השטח הבנוי תמיד, ושטח המגרש רק אם
+    // תוקן ביד. שטח שבא מהדף הקודם מתחלף בשל הדף החדש, אחרת החישוב היה לפי הישן.
     const typed = draft;
+    const areaEdited = !!(typed && saved && typed.area !== String(PS.lotArea(saved.sheet, s.area_sqm).area ?? ''));
     try {
       const res = await call('sheet', { sheet: rec });
       if (!res.sheet || !res.sheet.sheet) {
@@ -444,7 +446,11 @@
         return;
       }
       takeSheet(res);
-      if (typed) draft = typed;
+      if (typed) {
+        ensureDraft(s);
+        draft.main = typed.main; draft.service = typed.service;
+        if (areaEdited) draft.area = typed.area;
+      }
     } catch(err) {
       console.warn('planning-link sheet:', err);
       setMsg('sheetMsg', err.userMessage || SAVE_FAILED, true);
@@ -492,7 +498,7 @@
       designation: r.land_use_designation || (approved ? approved.designation : null),
       neighborhood: r.neighborhood || null, pin_source: r.pin_source || null,
       plans, detailed: (r.applicable_plans || []).map(p => p && p.number).filter(Boolean).slice(0, 8),
-      settlement_code: r.cbs_settlement_code || null,
+      settlement_code: Number.isInteger(r.cbs_settlement_code) && r.cbs_settlement_code > 0 ? r.cbs_settlement_code : null,
     };
   }
 
