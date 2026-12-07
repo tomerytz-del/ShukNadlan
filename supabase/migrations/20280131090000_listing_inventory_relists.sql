@@ -48,5 +48,7 @@ create trigger listing_inventory_relist_trg
   after update of removed_at on public.listing_inventory
   for each row
   -- UPDATE OF נורה גם כשהערך לא השתנה, ולכן התנאי: רק מ"הוסרה" ל"חיה".
-  when (old.removed_at is not null and new.removed_at is null)
+  -- ובמקורות היומן בלבד: בטבלה יש גם facebook, ו-check של היומן היה מפיל את כל העדכון.
+  when (old.removed_at is not null and new.removed_at is null
+        and new.source in ('yad2', 'madlan'))
   execute function public.listing_inventory_relist_log();

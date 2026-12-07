@@ -4199,6 +4199,7 @@ async function boardSection(
   // ירידת מחיר: המסד מחזיר את המזהים, והשאילתה הרגילה מסננת אותם. כשל (או מיגרציה
   // שעוד לא רצה) הוא unavailable ולא רשימה לא מסוננת שנראית כאילו סוננה.
   const dropPct = dropPctOf(filters.minDropPct);
+  let dropIdsCapped = false; // התקרה של listing_inventory_price_drop_ids
   if (dropPct !== null){
     const ids = await fetchPriceDropIds(ctx.supabase, criteria, dropPct);
     if (ids === null) return boardStatusFields("unavailable");
@@ -4210,6 +4211,7 @@ async function boardSection(
       };
     }
     criteria.dropIds = ids;
+    dropIdsCapped = ids.length >= 150;
   }
   // יד2 ומדלן נשארים חמשת המקומות. פייסבוק נשאל בנפרד ומצטרף אחריהם.
   const [boards, facebook] = await Promise.all([
@@ -4256,7 +4258,8 @@ async function boardSection(
       ? {
         board_drop_note:
           `מודעות הלוחות סוננו: רק אלה שירדו במחיר לפחות ${dropPct}% ב-30 הימים האחרונים (נטו, לפי היסטוריית המחירים שלנו שנצברת מנובמבר 2026). ` +
-          "הסינון חל על יד2 ומדלן בלבד, לא על הנכסים של הסוכנים.",
+          "הסינון חל על יד2 ומדלן בלבד, לא על הנכסים של הסוכנים." +
+          (dropIdsCapped ? " הרשימה חלקית: נבחרו הירידות הגדולות ביותר בעיר, ויש עוד מודעות שירדו. לומר זאת ולהציע לצמצם." : ""),
       }
       : {}),
   };

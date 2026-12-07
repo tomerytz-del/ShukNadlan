@@ -40,8 +40,10 @@ begin
     new.updated_at := old.updated_at;
     return new;
   end if;
-  -- שכונה שהושלמה מריק היא השלמה אוטומטית (אותו כלל כמו app.neighborhood_autofill)
-  if old.neighborhood_id is null then
+  -- שכונה שהושלמה אוטומטית מריק אינה עריכה. שכונה שסוכן/ת בחר/ה בעצמו/ה היא עריכה,
+  -- ולכן התנאי הוא הדגל של ההשלמה האוטומטית (כמו בטריגרי ההתראות) ולא רק "היה ריק".
+  if old.neighborhood_id is null
+     and pg_catalog.current_setting('app.neighborhood_autofill', true) = '1' then
     v_system := v_system || array['neighborhood_id'];
   end if;
   if (pg_catalog.to_jsonb(new) - v_system) = (pg_catalog.to_jsonb(old) - v_system) then
