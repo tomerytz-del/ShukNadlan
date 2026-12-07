@@ -6,7 +6,8 @@
 --
 -- 1. גיבוי חד-פעמי: "אזור" / "איזור" ב-extra עובר לשדה city כשהוא ריק, ויוצא מ-extra (שלא יוצג פעמיים).
 --    אין טריגרים על הטבלה. ריצה חוזרת אינה מוצאת מה להעביר. (מעכשיו הכותרת מזוהה כעיר בהעלאה.)
--- 2. extra_text - עמודה מחושבת, כדי שהחיפוש במסך ימצא גם כתובת, סוג או מקור מתוך הקובץ
+-- 2. extra_text - עמודה מחושבת (הערכים בלבד, בלי הכותרות - אחרת "כתובת" הייתה מוצאת כל שורה),
+--    כדי שהחיפוש במסך ימצא גם כתובת, סוג או מקור מתוך הקובץ
 --    (PostgREST אינו מסנן על extra::text בתוך or).
 -- 3. csm_raw_cities() - הערים שבמאגר וכמה מספרים בכל אחת, לתפריט הסינון.
 -- docs/csm-adoption.md, "מאגר טלפונים ותור חיוג".
@@ -26,7 +27,8 @@ update public.csm_raw_contacts c
  where c.id = a.id and a.v is not null and a.v <> '';
 
 alter table public.csm_raw_contacts
-  add column if not exists extra_text text generated always as (extra::text) stored;
+  add column if not exists extra_text text
+  generated always as (jsonb_path_query_array(extra, '$[*].v')::text) stored;
 
 create or replace function public.csm_raw_cities()
 returns table (city text, n bigint)

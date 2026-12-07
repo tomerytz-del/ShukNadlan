@@ -192,8 +192,8 @@ async function csmLoadRaw(more){
   const s = csmRawQ.trim().replace(/[,()*%]/g, ' ').trim();
   if (s){
     const digits = s.replace(/\D/g, '');
-    const parts = [`name.ilike.*${s}*`, `office.ilike.*${s}*`, `city.ilike.*${s}*`, `source.ilike.*${s}*`, `notes.ilike.*${s}*`];
-    if (csmRawExtraSearch) parts.push(`email.ilike.*${s}*`, `extra_text.ilike.*${s}*`);
+    const parts = [`name.ilike.*${s}*`, `office.ilike.*${s}*`, `city.ilike.*${s}*`, `source.ilike.*${s}*`, `notes.ilike.*${s}*`, `email.ilike.*${s}*`];
+    if (csmRawExtraSearch) parts.push(`extra_text.ilike.*${s}*`);
     if (digits.length >= 3) parts.push(`phone_e164.like.*${digits.replace(/^0/, '')}*`);
     q = q.or(parts.join(','));
   }
