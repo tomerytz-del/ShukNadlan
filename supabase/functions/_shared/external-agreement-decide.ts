@@ -60,6 +60,9 @@ export function addressMatches(text: string | null, p: PropertyFacts): boolean {
   if (!t) return false;
   const words = norm(p.street).split(" ").filter((w) => w.length >= 2 && !/^\d+$/.test(w) && !["רחוב", "רח"].includes(w));
   if (!words.length) return false;
+  // העיר חייבת להופיע: רחוב ומספר בית זהים קיימים בהרבה ערים
+  const cityWords = norm(p.city).split(" ").filter((w) => w.length >= 2);
+  if (cityWords.length && !cityWords.every((w) => t.includes(w))) return false;
   if (!words.every((w) => t.includes(w))) return false;
   const house = norm(p.house_number).replace(/\D/g, "");
   if (house && !new RegExp(`(^|[^\\d])${house}([^\\d]|$)`).test(t)) return false;

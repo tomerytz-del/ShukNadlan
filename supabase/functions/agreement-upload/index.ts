@@ -30,6 +30,7 @@ const EXT: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "j
 // ‏base64 של 7MB
 const MAX_B64 = Math.ceil(MAX_FILE_BYTES * 4 / 3) + 16;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DAILY_UPLOAD_CAP = 10;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // deno-lint-ignore no-explicit-any
@@ -45,11 +46,11 @@ function reasonsText(codes: string[]): string {
 }
 
 /** התראה למנהלי הפלטפורמה: מסמך שממתין. נכשל בשקט, כי ההעלאה כבר נשמרה והתור ב"בדיקת בלעדיות" */
-async function notifyAdmins(supabase: Sb, propertyTitle: string, reasons: string[]) {
+async function notifyAdmins(supabase: Sb, propertyId: string, propertyTitle: string, reasons: string[]) {
   try {
     const { data: admins } = await supabase.from("agency_members").select("id").eq("is_platform_admin", true).eq("active", true);
     const rows = (admins || []).map((a: { id: string }) => ({
-      agent_id: a.id, type: "external_exclusivity",
+      agent_id: a.id, type: "external_exclusivity", related_property_id: propertyId,
       title: "בלעדיות ממסמך חיצוני ממתינה לאישור",
       body: `${propertyTitle || "נכס"}: ${reasonsText(reasons) || "בדיקה ידנית"}`.slice(0, 300),
     }));
@@ -198,6 +199,15 @@ Deno.serve(async (req: Request) => {
   if (!bytes.length || bytes.length > MAX_FILE_BYTES) return json({ error: "bad_file" }, 400);
   const hash = await sha256Hex(bytes);
 
+  // ריצה שנקטעה באמצע הקריאה משאירה 'analyzing' שחוסם העלאה חוזרת של אותו קובץ: אחרי 10 דקות היא נחשבת כושלת
+  await supabase.from("agreement_uploads").update({ status: "failed", review_reasons: ["read_failed"] })
+    .eq("agent_id", me).eq("status", "analyzing").lt("created_at", new Date(Date.now() - 10 * 60_000).toISOString());
+
+  // תקרה יומית להעלאות: כל העלאה היא קריאה למודל
+  const { count: today24h } = await supabase.from("agreement_uploads").select("id", { count: "exact", head: true })
+    .eq("agent_id", me).gte("created_at", new Date(Date.now() - 24 * 3600_000).toISOString());
+  if ((today24h ?? 0) >= DAILY_UPLOAD_CAP) return json({ error: "daily_cap" }, 429);
+
   // אותו קובץ על אותו נכס פעם אחת, כל עוד הוא חי (גם אינדקס ייחודי במסד)
   const { data: dup } = await supabase.from("agreement_uploads").select("id, status")
     .eq("property_id", propertyId).eq("file_sha256", hash)
@@ -221,8 +231,15 @@ Deno.serve(async (req: Request) => {
     return json({ error: insErr?.code === "23505" ? "duplicate" : "db_error" }, insErr?.code === "23505" ? 409 : 500);
   }
 
-  const read = await analyzeDocument(bytes, mime, { agent_id: me, agency_id: self.agency_id ?? null });
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+  let read: Awaited<ReturnType<typeof analyzeDocument>>;
+  try {
+    read = await analyzeDocument(bytes, mime, { agent_id: me, agency_id: self.agency_id ?? null });
+  } catch (e) {
+    console.error("agreement-upload: analyze", String(e));
+    read = { error: "model_failed" };
+  }
+  // אותו "היום" כמו current_date במסד (UTC), כדי שההחלטה כאן והאישור שם לא יחלקו בלילה
+  const today = new Date().toISOString().slice(0, 10);
 
   let reasons: string[];
   let reading: Reading | null = null;
@@ -254,6 +271,6 @@ Deno.serve(async (req: Request) => {
     await supabase.from("agreement_uploads").update({ review_reasons: reasons }).eq("id", row.id);
   }
 
-  await notifyAdmins(supabase, prop.title || [prop.street, prop.house_number, prop.city].filter(Boolean).join(" "), reasons);
+  await notifyAdmins(supabase, propertyId, prop.title || [prop.street, prop.house_number, prop.city].filter(Boolean).join(" "), reasons);
   return json({ ok: true, upload_id: row.id, status: "needs_review", reasons, reasons_text: reasonsText(reasons) });
 });

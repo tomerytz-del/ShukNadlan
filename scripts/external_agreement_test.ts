@@ -35,9 +35,10 @@ assert.ok(run({ address_text: null }).reasons.includes("address_mismatch"));
 assert.equal(addressMatches("עפולה", prop), false);
 assert.equal(addressMatches("הרצל 200, עפולה", prop), false);
 assert.equal(addressMatches("עפולה, רח' הרצל 20", prop), true);
-assert.equal(addressMatches("הרצל 20/4", prop), true);
+assert.equal(addressMatches("עפולה הרצל 20/4", prop), true);
+assert.equal(addressMatches("הרצל 20, חיפה", prop), false, "אותו רחוב ומספר בעיר אחרת");
 assert.equal(addressMatches("רחוב ויצמן 20", prop), false);
-assert.equal(addressMatches("הרצל", { ...prop, house_number: null }), true, "בלי מספר בית בנכס: הרחוב מספיק לטקסט, והמסד חוסם אישור אוטומטי בלי מפתח כתובת");
+assert.equal(addressMatches("עפולה הרצל", { ...prop, house_number: null }), true, "בלי מספר בית בנכס: הרחוב מספיק לטקסט, והמסד חוסם אישור אוטומטי בלי מפתח כתובת");
 
 // חודשים: סוף חודש נחתך כמו interval '6 months' במסד
 assert.equal(addMonths("2026-08-31", 6), "2027-02-28");

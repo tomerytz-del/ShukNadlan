@@ -18,6 +18,7 @@ const EXT_EXCL_MIME = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp
 const EXT_EXCL_ERRORS = {
   bad_mime: 'אפשר להעלות PDF או תמונה (JPG, PNG, WEBP).',
   file_too_large: 'הקובץ גדול מדי. עד 7MB.',
+  daily_cap: 'הגעת למכסת ההעלאות היומית (10). אפשר להמשיך מחר.',
   bad_file: 'לא הצלחתי לקרוא את הקובץ.',
   duplicate: 'המסמך הזה כבר הועלה לנכס.',
   property_not_yours: 'אפשר להעלות מסמך רק לנכס שלך.',
