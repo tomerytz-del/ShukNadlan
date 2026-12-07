@@ -94,13 +94,16 @@ python3 scripts/check_long_dash.py
 הדף `/plan` מקבל "דף מידע תכנוני" של הוועדה שהסוכן/ת מעלה, ומציג ממנו זכויות
 בנייה ומחשבון "כמה נשאר לבנות". אותו רכיב (`assets/planning-sheet-ui.js`) מוצג גם בכלי
 "מידע תכנוני על נכס" ב-CRM, עם שמירה לפי הכניסה (`agent_sheet`) ולאותה שורה במסד.
-קובץ שנשלח לגבריאלה - עוד לא (השלבים ב-`docs/govmap.md`).
+דף שנשלח לגבריאלה כ-PDF נקרא בשרת באותה ליבה (`whatsapp-webhook/planning-sheet-intake.ts`,
+עותק `_shared/planning-sheet-core.js` שנבדק ב-`check_planning_sheet_core.py`), נשמר לחלקה,
+והתשובה היא **רק הכפתור** - גם כאן לא כותבים זכויות בנייה כטקסט (השלבים ב-`docs/govmap.md`).
 מי שנוגע/ת בזה:
 
 - החלק מוצג רק אחרי שהשרת החזיר `sheet` (`takeSheet`): קוד חדש בדף אינו מניח
   שהפעולה קיימת, ואינו מציג את הכפתור לפני `complete`.
 - שינוי בתצוגה, בהעלאה או במחשבון נעשה ברכיב, ונבדק בשני המקומות; `plan.js` ו-`crm.js`
   מחזיקים רק את `save`. לוגיקת השמירה במסד ב-`planning_sheet_agent_put`, ולא בעטיפה של הקישור.
+- אחרי כל שינוי בליבה: `python scripts/check_planning_sheet_core.py --fix`.
 - שם לשדה חדש נכנס ל-`LABELS` בליבה (הבדיקה משווה ל-`FIELDS`), והתצוגה
   עוברת ב-`describe` / `lotArea` / `textFromItems` שבליבה ולא בעותק בדף.
 - שטח בנוי ריק נשלח `null` (מחיקה), ושטח המגרש אינו נשמר.

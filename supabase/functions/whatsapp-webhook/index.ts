@@ -142,6 +142,7 @@ import {
 } from "../_shared/notif-cadence.ts";
 import { directPostUrl } from "../_shared/open-demand-brief.ts";
 import { runEmailIntake } from "./email-intake.ts";
+import { planningSheetIntake } from "./planning-sheet-intake.ts";
 import {
   docKind,
   documentToText,
@@ -2869,6 +2870,23 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
         }
         userText = caption ? inbound(caption, msg, agent.id) : "";
         break;
+      }
+
+      // "דף מידע תכנוני" של הוועדה: נשמר לחלקה, והתשובה היא רק הכפתור לדף הבדיקה -
+      // לא טקסט עם הזכויות (הסקיל planning-page). כל דבר אחר, וכל כשל, ממשיך
+      // למסלול הרגיל של מסמכים. ‏planning-sheet-intake.ts.
+      if (kind === "pdf") {
+        const sheet = await planningSheetIntake({
+          supabase, agentId: agent.id, bytes: file.bytes, caption, siteBase: SITE_BASE,
+        });
+        if (sheet) {
+          if (sheet.kind === "cta") {
+            await sendOutbox(from, [{ kind: "cta", body: sheet.body, label: sheet.label, url: sheet.url }], agent.id);
+          } else {
+            await reply(from, sheet.text, agent.id);
+          }
+          return;
+        }
       }
 
       let result: MediaResult;

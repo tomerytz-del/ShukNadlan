@@ -10,6 +10,7 @@
    ========================================================================== */
 import { summarize, targetLabel } from "../supabase/functions/planning-link/summary.ts";
 import { cleanBuilt, cleanSheet, MISSING_KEYS, RIGHT_UNITS } from "../supabase/functions/planning-link/sheet.ts";
+import { pickParcel, SHEET_BUTTON_LABEL } from "../supabase/functions/whatsapp-webhook/planning-sheet-intake.ts";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
@@ -113,6 +114,18 @@ ok("תוכנית עם סוגריים או רווח אחד נשמרת", cleanShee
 ok("תאריך שאינו מחרוזת נזרק", cleanSheet({ ok: true, issued: ["2026-12-07"], land: { gush: 1, parcels: [2] }, rights: {},
   plans: [{ plan: "ג/1", date: ["2026-12-07"] }] })!.issued === null);
 ok("\"יש עוד הוראות\" נשמר", clean.rights.setback_side.more === true && /הנחיות בניה/.test(clean.rights.setback_side.note!));
+
+// דף שנשלח לגבריאלה כקובץ (‏planning-sheet-intake.ts): איזו חלקה, ואותו כפתור
+ok("דף של חלקה אחת - היא, בלי כיתוב", pickParcel([52], "") === 52);
+ok("מגרש של כמה חלקות - זו שבכיתוב", pickParcel([122, 123, 124], "חלקה 123 בבקשה") === 123);
+ok("מספר הגוש בכיתוב אינו מבלבל", pickParcel([122, 123], "גוש 16663 חלקה 122") === 122);
+ok("כמה חלקות בלי כיתוב, או שתיים בכיתוב - לא מנחשים", pickParcel([122, 123], "") === null && pickParcel([122, 123], "122 או 123") === null);
+ok("מספר שאינו בדף אינו נבחר", pickParcel([122, 123], "חלקה 5") === null);
+ok("הכפתור הוא אותו כפתור של המידע התכנוני, עד 20 תווים",
+  SHEET_BUTTON_LABEL.length <= 20 && readFileSync(new URL("../supabase/functions/whatsapp-webhook/agent.ts", import.meta.url), "utf8")
+    .includes(`const PLANNING_BUTTON_LABEL = "${SHEET_BUTTON_LABEL}";`));
+ok("הענף אינו שולח את הזכויות כטקסט: רק כפתור או בקשה למספר חלקה",
+  !/describe|rights\[|PS\.compute/.test(readFileSync(new URL("../supabase/functions/whatsapp-webhook/planning-sheet-intake.ts", import.meta.url), "utf8")));
 
 if (fail) {
   console.log(`${fail} נכשלו`);
