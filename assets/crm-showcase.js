@@ -614,7 +614,7 @@ function waStatusHtml(wa, fmt){
 function itemViewsHtml(r, fmt){
   if (r.view_count == null) return '';
   if (!r.view_count) return r.reaction ? '' : '<div class="lead-meta">👁 עדיין לא נצפה</div>';
-  const hot = !r.reaction && r.view_count >= 2;
+  const hot = !r.reaction && r.view_count >= 2;   // אותו סף ב-toolShowcaseStatus (agent.ts)
   return `<div class="lead-meta">👁 נצפה ${plural(r.view_count, 'פעם אחת', 'פעמים')} · לאחרונה ${esc(fmt(r.last_viewed_at))}${hot ? ' · נצפה ועוד לא הגיב/ה, שווה לפתוח שיחה' : ''}</div>`;
 }
 

@@ -252,7 +252,7 @@ async function visibleItems(supabase: SupabaseClient, showcase: Row, agencyId: s
   if (!rows || rows.length === 0 || !agencyId) return [];
 
   const ids = rows.map((r: Row) => r.property_id);
-  const [{ data: props }, { data: shares }, { data: tags }] = await Promise.all([
+  const [{ data: props }, { data: shares }, { data: tags }, { data: vizRows }] = await Promise.all([
     supabase
       .from("properties")
       .select(
@@ -275,6 +275,13 @@ async function visibleItems(supabase: SupabaseClient, showcase: Row, agencyId: s
       .select("property_id, image_url, has_branding")
       .in("property_id", ids)
       .eq("has_branding", false),
+    // "לפני ואחרי": ההדמיות המוכנות של הנכס, אותו view שדף הנכס הציבורי קורא
+    // (נכס פעיל וזכאי, במצב שמתאים לסוג העסקה). החדשה ביותר קודם.
+    supabase
+      .from("property_visualizations_recent")
+      .select("property_id, target, style_key, source_image_url, result_url, created_at")
+      .in("property_id", ids)
+      .order("created_at", { ascending: false }),
   ]);
 
   const propById = new Map((props ?? []).map((p: Row) => [p.id, p]));
@@ -285,6 +292,12 @@ async function visibleItems(supabase: SupabaseClient, showcase: Row, agencyId: s
     cleanImages.get(t.property_id)!.add(t.image_url);
   }
 
+  const vizByProp = new Map<string, Row[]>();
+  for (const v of vizRows ?? []) {
+    if (!vizByProp.has(v.property_id)) vizByProp.set(v.property_id, []);
+    vizByProp.get(v.property_id)!.push(v);
+  }
+
   const out = [];
   for (const r of rows) {
     const p = propById.get(r.property_id);
@@ -293,7 +306,8 @@ async function visibleItems(supabase: SupabaseClient, showcase: Row, agencyId: s
     const inAgency = p.agency_id === agencyId;
     const partner = !inAgency;
     if (partner && !shared.has(p.id)) continue;
-    out.push(publicItem(r, p, cleanImages.get(p.id) ?? new Set()));
+    const clean = cleanImages.get(p.id) ?? new Set<string>();
+    out.push(publicItem(r, p, clean, beforeAfter(vizByProp.get(p.id) ?? [], clean)));
   }
   return out;
 }
@@ -303,7 +317,7 @@ async function visibleItems(supabase: SupabaseClient, showcase: Row, agencyId: s
  * בשת"פ: נכס שלי עם סרטון ותיאור עם טלפון לצד נכס בשת"פ בלעדיהם היה בעצמו
  * הסימן שהשני הגיע ממשרד אחר.
  */
-function publicItem(item: Row, p: Row, clean: Set<string>) {
+function publicItem(item: Row, p: Row, clean: Set<string>, viz: BeforeAfter[]) {
   const hoodRow = Array.isArray(p.neighborhoods) ? p.neighborhoods[0] : p.neighborhoods;
   const hood = neighborhoodPublicName(hoodRow) || p.sales_area || "";
   const agencyName = (Array.isArray(p.agencies) ? p.agencies[0] : p.agencies)?.name;
@@ -348,9 +362,33 @@ function publicItem(item: Row, p: Row, clean: Set<string>) {
     arnona: p.arnona,
     description,
     images,
+    viz,
     // בלי סרטון וסיור תלת-ממדי: הם יושבים לרוב בערוץ של המשרד המפרסם, עם
     // הלוגו שלו - ובנכס שלי לבד הם היו מסמנים את השאר כ"לא שלו/ה"
   };
+}
+
+export type BeforeAfter = { target: string; style_key: string | null; before: string; after: string };
+
+/**
+ * זוגות "לפני ואחרי" לנכס: **הצילום המקורי חייב להיות בלי לוגו** (אותו כלל של
+ * תמונה בגלריה, סעיף 2 בסקיל), אחרת "לפני" הוא בדיוק התמונה שהסתרנו. הדמיה
+ * נגזרת מצילום כזה, ולכן "אחרי" עובר איתו. אחת לכל יעד (החדשה ביותר), ועד
+ * ארבע. אותו טיפול לכל נכס, שלי או בשת"פ.
+ */
+export function beforeAfter(rows: Row[], clean: Set<string>): BeforeAfter[] {
+  const seen = new Set<string>();
+  const out: BeforeAfter[] = [];
+  for (const v of rows) {
+    const target = String(v.target ?? "");
+    if (!target || seen.has(target)) continue;
+    if (typeof v.source_image_url !== "string" || !clean.has(v.source_image_url)) continue;
+    if (typeof v.result_url !== "string" || !v.result_url) continue;
+    seen.add(target);
+    out.push({ target, style_key: v.style_key ?? null, before: v.source_image_url, after: v.result_url });
+    if (out.length >= 4) break;
+  }
+  return out;
 }
 
 /** צבעי המשרד - רק hex תקין, כדי ששדה במסד לא יהפוך ל-CSS שרירותי בדף. */

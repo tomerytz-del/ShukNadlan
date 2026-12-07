@@ -7921,7 +7921,7 @@ async function toolShowcaseStatus(ctx: ToolContext, input: Record<string, unknow
       item_id: r.id, property: label(r), reaction: r.reaction || null,
       ...(viewsBy.size ? { views: viewsBy.get(String(r.id)) ?? 0 } : {}),
     })),
-    // במה התעניין/ה בלי להגיב: נצפה פעמיים ומעלה ועדיין בלי "אהבתי" או "לא בשבילי"
+    // במה התעניין/ה בלי להגיב: נצפה פעמיים ומעלה ועדיין בלי "אהבתי" או "לא בשבילי" (אותו סף ב-itemViewsHtml, crm-showcase.js)
     viewed_not_reacted: rows
       .filter((r) => !r.reaction && (viewsBy.get(String(r.id)) ?? 0) >= 2)
       .map((r) => ({ property: label(r), views: viewsBy.get(String(r.id)) })),
