@@ -26,3 +26,9 @@ end $$;
 
 create index if not exists agreement_uploads_staged_idx
   on public.agreement_uploads (agent_id, created_at desc) where status = 'staged';
+
+-- סוג ההתראה external_exclusivity (נוסף ב-20280119090000) במחזור ההתראות: קבוצת "מערכת ומנטור",
+-- כמו exclusivity_taken. notif_cadence_test.mjs דורש את זה גם ב-_shared/notif-cadence.ts וב-crm-settings.js.
+insert into public.notif_cadence_group_map (notif_type, cadence_group) values
+  ('external_exclusivity', 'system_mentor')
+on conflict (notif_type) do nothing;

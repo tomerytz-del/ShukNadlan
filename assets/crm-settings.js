@@ -599,6 +599,7 @@ const NOTIF_CADENCE_TYPE_GROUP = {
   market_alert: 'system_mentor',
   collab_offer: 'system_mentor',
   exclusivity_taken: 'system_mentor',
+  external_exclusivity: 'system_mentor',
   retention_warning: 'system_mentor',
   platform_broadcast: 'system_mentor',
   unpublished_nudge: 'system_mentor',
