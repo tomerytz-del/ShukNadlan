@@ -20,6 +20,12 @@ import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
 // deno-lint-ignore no-explicit-any
 const PS = (globalThis as any).PlanningSheet;
 
+/* ה-webhook לא פתח PDF בעצמו עד כאן, ופענוח ב-pdf.js הוא עבודת CPU וזיכרון בתוך
+   הפונקציה: חריגה ממגבלות Edge עוצרת אותה בלי ש-try/catch יתפוס, והסוכן/ת נשאר/ת
+   בלי תשובה על המסמך. לכן הבדיקה רצה רק על קובץ קטן - דף מידע של עפולה שוקל כחצי
+   מגה (‏0.52 ו-0.56MB בשני הדפים שנבדקו) - וקובץ גדול יותר הולך ישר למסלול הרגיל,
+   כמו לפני הענף הזה. דף גדול מזה עדיין אפשר להעלות ב-/plan וב-CRM, שם הדפדפן קורא. */
+export const MAX_INTAKE_BYTES = 2 * 1024 * 1024;
 const READ_TIMEOUT_MS = 8000;
 const SHEET_KEPT_BODY = "לחלקה כבר שמור דף מידע עדכני יותר, ולכן הוא נשאר. לצפייה בזכויות הבנייה ובמידע התכנוני:";
 const SHEET_BUTTON_BODY = "דף המידע נקלט. לצפייה בזכויות הבנייה ובמידע התכנוני של החלקה:";
@@ -44,8 +50,8 @@ export function pickParcel(parcels: unknown, caption: string): number | null {
 
 /** הרשומה מה-PDF, או null: לא PDF קריא, ארוך מדי, או לא דף מידע תכנוני. */
 // deno-lint-ignore no-explicit-any
-async function sheetFromPdf(bytes: Uint8Array): Promise<any | null> {
-  if (bytes.length > PS.MAX_PDF_BYTES) return null;
+async function sheetFromPdf(bytes: Uint8Array, deadline: number): Promise<any | null> {
+  if (bytes.length > MAX_INTAKE_BYTES) return null;
   // ייבוא דינמי: ספרייה שלא נטענה אינה מפילה את ה-webhook, רק את הענף הזה
   const { getDocumentProxy } = await import("npm:unpdf@3.0.0");
   // עותק: pdf.js מעביר את המאגר ל-worker, והמסלול הרגיל עוד צריך את הבתים
@@ -54,6 +60,8 @@ async function sheetFromPdf(bytes: Uint8Array): Promise<any | null> {
     if (doc.numPages > PS.MAX_PAGES) return null;
     const pages: unknown[] = [];
     for (let p = 1; p <= doc.numPages; p++) {
+      // אחרי התקרה מפסיקים באמת, ולא ממשיכים לפענח ברקע בזמן שהמסלול הרגיל רץ
+      if (Date.now() > deadline) return null;
       pages.push((await (await doc.getPage(p)).getTextContent()).items);
       // רוב הקבצים שנשלחים לגבריאלה אינם דף מידע: העמוד הראשון מכריע, ולא קוראים את השאר
       if (p === 1 && !PS.firstPageLooksLikeSheet(PS.textFromItems(pages))) return null;
@@ -76,10 +84,11 @@ export async function planningSheetIntake(opts: {
 }): Promise<SheetOutcome | null> {
   try {
     // קריאה שנתקעת אינה מעכבת את המסלול הרגיל של המסמך
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const rec = await Promise.race([
-      sheetFromPdf(opts.bytes),
-      new Promise<null>((done) => setTimeout(() => done(null), READ_TIMEOUT_MS)),
-    ]);
+      sheetFromPdf(opts.bytes, Date.now() + READ_TIMEOUT_MS),
+      new Promise<null>((done) => { timer = setTimeout(() => done(null), READ_TIMEOUT_MS); }),
+    ]).finally(() => clearTimeout(timer));
     const sheet = rec ? cleanSheet(rec) : null;
     if (!sheet || sheet.land.gush == null || !sheet.land.parcels.length) return null;
 
