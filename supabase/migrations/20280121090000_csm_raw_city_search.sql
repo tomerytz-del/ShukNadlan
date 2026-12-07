@@ -13,22 +13,57 @@
 -- docs/csm-adoption.md, "מאגר טלפונים ותור חיוג".
 -- ============================================================================
 
-update public.csm_raw_contacts c
-   set city = left(a.v, 80),
-       extra = nullif(a.rest, '[]'::jsonb),
-       updated_at = now()
-  from (select x.id,
-               (array_agg(btrim(t.e->>'v') order by t.ord) filter (where t.e->>'k' in ('אזור', 'איזור')))[1] as v,
-               coalesce(jsonb_agg(t.e order by t.ord) filter (where t.e->>'k' not in ('אזור', 'איזור')), '[]'::jsonb) as rest
-          from public.csm_raw_contacts x
-         cross join lateral jsonb_array_elements(x.extra) with ordinality as t(e, ord)
-         where x.city is null and jsonb_typeof(x.extra) = 'array'
-         group by x.id) a
- where c.id = a.id and a.v is not null and a.v <> '';
+-- הפרטים הנוספים בלי זוג ה"אזור"
+create or replace function public._csm_raw_extra_no_area(p jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = ''
+as $$
+  select nullif(coalesce(jsonb_agg(t.e order by t.ord)
+           filter (where coalesce(t.e->>'k', '') not in ('אזור', 'איזור')), '[]'::jsonb), '[]'::jsonb)
+    from jsonb_array_elements(case when jsonb_typeof(p) = 'array' then p else '[]'::jsonb end) with ordinality as t(e, ord);
+$$;
+revoke all on function public._csm_raw_extra_no_area(jsonb) from public, anon, authenticated;
+grant execute on function public._csm_raw_extra_no_area(jsonb) to service_role;
+
+-- גם הרישום של ההשלמה (csm_raw_import_fills) מתעדכן, אחרת "ביטול ההעלאה" של 7.12 לא היה מזהה את
+-- הכרטיסים (extra כבר אינו שווה ל-extra_after) ולא מחזיר בהם כלום. העיר עצמה נשארת גם אחרי ביטול.
+with moved as (
+  update public.csm_raw_contacts c
+     set city = left(a.v, 80),
+         extra = public._csm_raw_extra_no_area(c.extra),
+         updated_at = now()
+    from (select x.id,
+                 (array_agg(btrim(t.e->>'v') order by t.ord))[1] as v
+            from public.csm_raw_contacts x
+           cross join lateral jsonb_array_elements(x.extra) with ordinality as t(e, ord)
+           where x.city is null and jsonb_typeof(x.extra) = 'array'
+             and t.e->>'k' in ('אזור', 'איזור') and btrim(coalesce(t.e->>'v', '')) <> ''
+           group by x.id) a
+   where c.id = a.id
+  returning c.id)
+update public.csm_raw_import_fills f
+   set extra_before = public._csm_raw_extra_no_area(f.extra_before),
+       extra_after  = public._csm_raw_extra_no_area(f.extra_after)
+  from moved m
+ where f.raw_id = m.id;
+
+-- טקסט פשוט של הערכים (לא ::text של jsonb: שם מירכאות בתוך ערך נשמרות כ-\" והחיפוש מפספס)
+create or replace function public._csm_raw_extra_text(p jsonb)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select string_agg(t.e->>'v', ' | ' order by t.ord)
+    from jsonb_array_elements(case when jsonb_typeof(p) = 'array' then p else '[]'::jsonb end) with ordinality as t(e, ord);
+$$;
+revoke all on function public._csm_raw_extra_text(jsonb) from public, anon, authenticated;
+grant execute on function public._csm_raw_extra_text(jsonb) to service_role;
 
 alter table public.csm_raw_contacts
-  add column if not exists extra_text text
-  generated always as (jsonb_path_query_array(extra, '$[*].v')::text) stored;
+  add column if not exists extra_text text generated always as (public._csm_raw_extra_text(extra)) stored;
 
 create or replace function public.csm_raw_cities()
 returns table (city text, n bigint)

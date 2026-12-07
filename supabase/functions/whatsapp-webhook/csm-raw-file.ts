@@ -17,10 +17,12 @@ const GUESS: Record<(typeof FIELDS)[number], RegExp> = {
   phone: /טלפון|נייד|פלאפון|phone|mobile|tel/i,
   name: /שם|name|איש קשר|contact/i,
   office: /משרד|חברה|office|company|agency|סוכנות/i,
-  city: /עיר|ישוב|יישוב|אזור|איזור|city|town/i,
+  city: /עיר|ישוב|יישוב|city|town/i,
   email: /מייל|דוא|email|e-mail/i,
   notes: /הער|notes?|comment/i,
 };
+// "אזור" הוא העיר רק כשאין עמודת עיר, ורק ככותרת שלמה (לא "אזור חיוג"). מקביל ל-CSM_RAW_CITY_FALLBACK בדפדפן
+const CITY_FALLBACK = /^(אזור|איזור)$/;
 const PHONE_LIKE = /^[+\d][\d\s\-().]{7,}$/;
 
 /** האם התא נראה כמו טלפון (לזיהוי עמודה כשאין כותרות) */
@@ -44,6 +46,10 @@ export function rowsFromGrid(grid: unknown[][]): { rows: RawRow[]; mapped: Parti
     for (const f of FIELDS) {
       const i = head.findIndex((h, idx) => GUESS[f].test(h) && !Object.values(map).includes(idx));
       if (i >= 0) { map[f] = i; mapped[f] = head[i]; }
+    }
+    if (map.city === undefined) {
+      const i = head.findIndex((h, idx) => CITY_FALLBACK.test(h) && !Object.values(map).includes(idx));
+      if (i >= 0) { map.city = i; mapped.city = head[i]; }
     }
   }
   const body = hasHeader ? clean.slice(1) : clean;

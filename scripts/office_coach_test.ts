@@ -638,6 +638,10 @@ for (const kind of ["agent", "team", "office"] as const) {
     const more = moreG.rows[0];
     check("מאגר טלפונים: עמודה שלא שויכה נשמרת עם הכותרת שלה (extra), ריקה לא, ו\"אזור\" הוא העיר",
       more.city === "עפולה" && JSON.stringify(more.extra) === JSON.stringify([{ k: "כתובת", v: "הנשיא 5 עפולה" }]) && moreG.extraCols.join() === "כתובת", moreG);
+    const both = rowsFromGrid([["טלפון", "אזור", "עיר"], ["050-1234567", "צפון", "עפולה"]]).rows[0];
+    const dial = rowsFromGrid([["טלפון", "אזור חיוג"], ["050-1234567", "04"]]).rows[0];
+    check("מאגר טלפונים: \"אזור\" הוא העיר רק כשאין עמודת עיר, ורק ככותרת שלמה",
+      both.city === "עפולה" && both.extra?.[0]?.k === "אזור" && dial.city === undefined, { both, dial });
     const fillRep = importReportText("a.xlsx", { total: 3, counts: { ok: 0, raw: 3 }, fill: 2 }, { phone: "טלפון" }, ["כתובת"]);
     check("מאגר טלפונים: קובץ שכולו כבר במאגר מציע להשלים פרטים, והדוח מונה את העמודות הנוספות",
       /להשלים/.test(fillRep) && /כן/.test(fillRep) && /עמודות נוספות[^\n]*כתובת/.test(fillRep), fillRep);

@@ -37,6 +37,7 @@ let csmQueue = null;                 // השורות בתור (null = לא נט�
 let csmQueueOpen = null;             // השורה שתפריט התוצאה שלה פתוח
 let csmRaw = [], csmRawMore = false, csmRawQ = '', csmRawStatus = 'open', csmRawSearchT = null;
 let csmRawCity = '', csmRawSort = 'new', csmRawCities = [];
+let csmRawSeq = 0;                   // תשובה של בקשה ישנה (חיפוש, עיר, מיון) לא דורסת את החדשה
 let csmRawExtraSearch = true;        // כבה אם העמודה extra_text עוד לא קיימת (האתר עולה לפני המיגרציה)
 const CSM_RAW_SORTS = [['new', 'חדשים קודם'], ['name', 'לפי שם'], ['city', 'לפי עיר'], ['office', 'לפי משרד']];
 let csmRawEdit = null;               // null / 'new' / id
@@ -168,7 +169,7 @@ async function csmRawSetOutcome(btn){
   csmQueueOpen = null;
   showToast(outcome === 'interested' ? 'עבר/ה לצנרת (מתעניינים).' : outcome === 'callback' ? 'נשמר. יופיע בתור במועד.' : 'נשמר.');
   if (outcome === 'interested') csmProspLoaded = false;
-  if (csmTab === 'queue') csmLoadQueue(); else csmLoadRaw();
+  if (csmTab === 'queue') csmLoadQueue(); else { csmLoadRaw(); csmLoadRawCities(); }
 }
 
 /* תאריך ושעה בשעון ישראל ← ISO (גם בחורף וגם בקיץ) */
@@ -197,8 +198,9 @@ async function csmLoadRaw(more){
     if (digits.length >= 3) parts.push(`phone_e164.like.*${digits.replace(/^0/, '')}*`);
     q = q.or(parts.join(','));
   }
+  const seq = ++csmRawSeq;
   const { data, error } = await q;
-  if (csmTab !== 'raw') return;
+  if (csmTab !== 'raw' || seq !== csmRawSeq) return;
   if (error && s && csmRawExtraSearch && error.code === '42703'){ csmRawExtraSearch = false; return csmLoadRaw(more); }
   const host = document.getElementById('csmRawList');
   if (error){ if (host) host.innerHTML = '<div class="empty-state">' + escapeHtml(heErr(error)) + '</div>'; return; }
@@ -330,8 +332,10 @@ async function csmRawSave(btn){
 const CSM_RAW_FIELDS = [['phone', 'טלפון'], ['name', 'שם'], ['office', 'משרד'], ['city', 'עיר'], ['email', 'מייל'], ['notes', 'הערות']];
 const CSM_RAW_GUESS = {
   phone: /טלפון|נייד|פלאפון|phone|mobile|tel/i, name: /שם|name|איש קשר|contact/i, office: /משרד|חברה|office|company|agency|סוכנות/i,
-  city: /עיר|ישוב|יישוב|אזור|איזור|city|town/i, email: /מייל|דוא|email|e-mail/i, notes: /הער|notes?|comment/i,
+  city: /עיר|ישוב|יישוב|city|town/i, email: /מייל|דוא|email|e-mail/i, notes: /הער|notes?|comment/i,
 };
+// "אזור" הוא העיר רק כשאין עמודת עיר, ורק ככותרת שלמה (לא "אזור חיוג"). מקביל ל-CITY_FALLBACK ב-csm-raw-file.ts
+const CSM_RAW_CITY_FALLBACK = /^(אזור|איזור)$/;
 let csmXlsxP = null;
 function csmLoadXlsx(){
   if (window.XLSX) return Promise.resolve(window.XLSX);
@@ -388,6 +392,10 @@ function csmRawGuessMap(headers, body){
     map[k] = i >= 0 ? String(i) : '';
     if (i >= 0) used.add(i);
   });
+  if (map.city === ''){
+    const i = headers.findIndex((h, idx) => !used.has(idx) && CSM_RAW_CITY_FALLBACK.test(String(h || '').trim()));
+    if (i >= 0){ map.city = String(i); used.add(i); }
+  }
   if (map.phone === ''){
     const w = Math.max(...body.map(r => r.length), 1);
     for (let i = 0; i < w; i++) if (body.filter(r => csmLooksLikePhone(r[i])).length >= Math.ceil(body.length / 2)){ map.phone = String(i); break; }
@@ -571,7 +579,7 @@ function csmFunnelHtml(f){
       const r = await csmRawRpc('csm_raw_import_undo', { p_batch: und.dataset.csmRawUndo });
       if (r.error){ und.disabled = false; showToast(r.error); return; }
       showToast(`נמחקו ${r.removed} מספרים${r.kept ? `, ${r.kept} נשארו כי כבר טופלו` : ''}.${r.reverted ? ` הפרטים שהושלמו ב-${r.reverted} כרטיסים הוסרו.` : ''}`);
-      csmLoadRaw(); csmLoadImports();
+      csmLoadRaw(); csmLoadImports(); csmLoadRawCities();
       return;
     }
     const sp = t.closest('[data-csm-supp-add]');

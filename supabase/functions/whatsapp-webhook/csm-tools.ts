@@ -763,7 +763,9 @@ export async function runCsmTool(
         const t = String(input.query || "").replace(/[,()*%]/g, " ").trim();
         if (t) {
           const d = t.replace(/\D/g, "");
-          const parts = [`name.ilike.*${t}*`, `office.ilike.*${t}*`, `city.ilike.*${t}*`, `source.ilike.*${t}*`];
+          // אותם שדות של החיפוש במסך (csmLoadRaw): גם מייל, וגם הפרטים הנוספים מהקובץ (extra_text)
+          const parts = [`name.ilike.*${t}*`, `office.ilike.*${t}*`, `city.ilike.*${t}*`, `source.ilike.*${t}*`,
+            `email.ilike.*${t}*`, `extra_text.ilike.*${t}*`];
           if (d.length >= 3) parts.push(`phone_e164.like.*${d.replace(/^0/, "")}*`);
           q = q.or(parts.join(","));
         }
