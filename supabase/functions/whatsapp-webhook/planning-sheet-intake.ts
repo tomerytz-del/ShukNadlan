@@ -15,12 +15,11 @@
 // ============================================================================
 import "../_shared/planning-sheet-core.js";
 import { cleanSheet } from "../_shared/planning-sheet-clean.ts";
+import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
 
 // deno-lint-ignore no-explicit-any
 const PS = (globalThis as any).PlanningSheet;
 
-const MAX_PDF = 15 * 1024 * 1024, MAX_PAGES = 40;   // כמו בדפדפן (planning-sheet-ui.js)
-export const SHEET_BUTTON_LABEL = "📄 מידע תכנוני";  // אותו כפתור של planningButton
 const SHEET_BUTTON_BODY = "דף המידע נקלט. לצפייה בזכויות הבנייה ובמידע התכנוני של החלקה:";
 
 export type SheetOutcome =
@@ -41,16 +40,18 @@ export function pickParcel(parcels: unknown, caption: string): number | null {
 /** הרשומה מה-PDF, או null: לא PDF קריא, ארוך מדי, או לא דף מידע תכנוני. */
 // deno-lint-ignore no-explicit-any
 async function sheetFromPdf(bytes: Uint8Array): Promise<any | null> {
-  if (bytes.length > MAX_PDF) return null;
+  if (bytes.length > PS.MAX_PDF_BYTES) return null;
   // ייבוא דינמי: ספרייה שלא נטענה אינה מפילה את ה-webhook, רק את הענף הזה
   const { getDocumentProxy } = await import("npm:unpdf@3.0.0");
   // עותק: pdf.js מעביר את המאגר ל-worker, והמסלול הרגיל עוד צריך את הבתים
   const doc = await getDocumentProxy(bytes.slice());
   try {
-    if (doc.numPages > MAX_PAGES) return null;
+    if (doc.numPages > PS.MAX_PAGES) return null;
     const pages: unknown[] = [];
     for (let p = 1; p <= doc.numPages; p++) {
       pages.push((await (await doc.getPage(p)).getTextContent()).items);
+      // רוב הקבצים שנשלחים לגבריאלה אינם דף מידע: העמוד הראשון מכריע, ולא קוראים את השאר
+      if (p === 1 && !PS.firstPageLooksLikeSheet(PS.textFromItems(pages))) return null;
     }
     const rec = PS.parse(PS.textFromItems(pages));
     return rec && rec.ok ? rec : null;
@@ -84,17 +85,14 @@ export async function planningSheetIntake(opts: {
       console.warn("planning sheet intake:", putErr?.message || put?.status);
       return null;
     }
-    const { data: k, error: linkErr } = await opts.supabase.rpc("planning_link_create", {
-      p_agent: opts.agentId, p_city: null, p_street: null, p_house_number: null, p_gush: gush, p_helka: parcel,
-    });
-    if (linkErr) console.warn("planning sheet link:", linkErr.message);
-    if (!k) {
+    const url = await planningLinkUrl(opts.supabase, opts.agentId, opts.siteBase, { gush, helka: parcel });
+    if (!url) {
       // תקרת הקישורים היומית או תקלה: הדף כבר שמור, ויופיע בבדיקה הבאה של החלקה
       return { kind: "text", text: "דף המידע נקלט ונשמר לחלקה. לא הצלחתי ליצור כרגע קישור לדף - " +
         "אפשר לבקש ממני מידע תכנוני על החלקה בעוד כמה דקות, והזכויות יחכו שם." };
     }
     console.log("planning sheet intake: saved");
-    return { kind: "cta", body: SHEET_BUTTON_BODY, label: SHEET_BUTTON_LABEL, url: `${opts.siteBase}/plan?k=${k}` };
+    return { kind: "cta", body: SHEET_BUTTON_BODY, label: PLANNING_BUTTON_LABEL, url };
   } catch (err) {
     console.warn("planning sheet intake failed:", err instanceof Error ? err.message : err);
     return null;

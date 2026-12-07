@@ -212,7 +212,7 @@ function prOpenDeals(p){
 
 function prOpenPlanning(p, planning){
   if (planning && typeof renderPlanningResult === 'function'){
-    renderPlanningResult(planning);
+    renderPlanningResult(planning, p.city);
     gotoSection('accPlanning', null, { scrollTo:'#planResultPanel' });
     return;
   }

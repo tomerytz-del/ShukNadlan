@@ -27,7 +27,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { summarize, targetLabel } from "./summary.ts";
-import { cleanBuilt, cleanSheet } from "./sheet.ts";
+import { cleanBuilt, cleanSheet } from "../_shared/planning-sheet-clean.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -127,10 +127,12 @@ async function agentSheet(req: Request, supabase: any, body: Record<string, unkn
   const authed = createClient(supabaseUrl, anonKey, { global: { headers: { Authorization: authHeader } } });
   const { data: userData, error: userErr } = await authed.auth.getUser();
   if (userErr || !userData?.user) return json({ error: "unauthorized" }, 401);
-  const mfa = await mfaGate(authHeader);
+  // שתי הבדיקות תלויות רק במשתמש/ת, ולכן יוצאות יחד
+  const [mfa, { data: agent, error: agentErr }] = await Promise.all([
+    mfaGate(authHeader),
+    supabase.from("agency_members").select("id, active").eq("user_id", userData.user.id).maybeSingle(),
+  ]);
   if (mfa) return json({ error: mfa.error }, mfa.status);
-  const { data: agent, error: agentErr } = await supabase
-    .from("agency_members").select("id, active").eq("user_id", userData.user.id).maybeSingle();
   if (agentErr) return TEMPORARY();
   if (!agent || !agent.active) return json({ error: "forbidden", message: "הפעולה פתוחה ליועצי נדל״ן פעילים." }, 403);
 

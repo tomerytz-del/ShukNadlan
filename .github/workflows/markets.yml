@@ -31,6 +31,7 @@ on:
       - "supabase/functions/planning-link/**"
       - "supabase/functions/_shared/planning-sheet-clean.ts"
       - "supabase/functions/whatsapp-webhook/planning-sheet-intake.ts"
+      - "supabase/functions/whatsapp-webhook/planning-button.ts"
       - "supabase/functions/_shared/xplan.ts"
       - "netlify/functions/**"
       - "assets/govmap.js"

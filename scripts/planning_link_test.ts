@@ -9,8 +9,9 @@
    ‏docs/govmap.md, "דף הבדיקה".
    ========================================================================== */
 import { summarize, targetLabel } from "../supabase/functions/planning-link/summary.ts";
-import { cleanBuilt, cleanSheet, MISSING_KEYS, RIGHT_UNITS } from "../supabase/functions/planning-link/sheet.ts";
-import { pickParcel, SHEET_BUTTON_LABEL } from "../supabase/functions/whatsapp-webhook/planning-sheet-intake.ts";
+import { cleanBuilt, cleanSheet, MISSING_KEYS, RIGHT_UNITS } from "../supabase/functions/_shared/planning-sheet-clean.ts";
+import { pickParcel } from "../supabase/functions/whatsapp-webhook/planning-sheet-intake.ts";
+import { PLANNING_BUTTON_LABEL } from "../supabase/functions/whatsapp-webhook/planning-button.ts";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
@@ -121,9 +122,7 @@ ok("מגרש של כמה חלקות - זו שבכיתוב", pickParcel([122, 123
 ok("מספר הגוש בכיתוב אינו מבלבל", pickParcel([122, 123], "גוש 16663 חלקה 122") === 122);
 ok("כמה חלקות בלי כיתוב, או שתיים בכיתוב - לא מנחשים", pickParcel([122, 123], "") === null && pickParcel([122, 123], "122 או 123") === null);
 ok("מספר שאינו בדף אינו נבחר", pickParcel([122, 123], "חלקה 5") === null);
-ok("הכפתור הוא אותו כפתור של המידע התכנוני, עד 20 תווים",
-  SHEET_BUTTON_LABEL.length <= 20 && readFileSync(new URL("../supabase/functions/whatsapp-webhook/agent.ts", import.meta.url), "utf8")
-    .includes(`const PLANNING_BUTTON_LABEL = "${SHEET_BUTTON_LABEL}";`));
+ok("תווית הכפתור עד 20 תווים (Meta דוחה מעבר לזה)", PLANNING_BUTTON_LABEL.length <= 20);
 ok("הענף אינו שולח את הזכויות כטקסט: רק כפתור או בקשה למספר חלקה",
   !/describe|rights\[|PS\.compute/.test(readFileSync(new URL("../supabase/functions/whatsapp-webhook/planning-sheet-intake.ts", import.meta.url), "utf8")));
 

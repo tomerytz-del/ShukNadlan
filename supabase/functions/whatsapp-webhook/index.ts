@@ -2881,7 +2881,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
         });
         if (sheet) {
           if (sheet.kind === "cta") {
-            await sendOutbox(from, [{ kind: "cta", body: sheet.body, label: sheet.label, url: sheet.url }], agent.id);
+            await sendOutbox(from, [sheet], agent.id);
           } else {
             await reply(from, sheet.text, agent.id);
           }

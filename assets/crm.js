@@ -11811,7 +11811,7 @@ async function govmapPlanningLookup(q, feedback, upgradeNotice){
       feedback.textContent = 'הכתובת לא נמצאה ב-GovMap - המידע לפי הגוש והחלקה';
     }
     renderPlanningResult(Object.assign({}, res.planning, {
-      lat: res.lat, lng: res.lng, looked_up_at: new Date().toISOString() }));
+      lat: res.lat, lng: res.lng, looked_up_at: new Date().toISOString() }), q.city);
   } catch(err){
     console.warn('GovMap planning lookup failed:', err);
     feedback.style.color = 'var(--red)';
@@ -11875,7 +11875,7 @@ document.getElementById('planLookupBtn').addEventListener('click', async ()=>{
       return;
     }
 
-    renderPlanningResult(data.data);
+    renderPlanningResult(data.data, city);
   } catch(err){
     console.error(err);
     feedback.style.color = 'var(--red)';
@@ -11893,12 +11893,12 @@ document.getElementById('planLookupBtn').addEventListener('click', async ()=>{
    ‏docs/govmap.md, "זכויות בנייה מדף מידע תכנוני". */
 const PLANNING_LINK_URL = SUPABASE_URL + '/functions/v1/planning-link';
 let planSheetKey = null;
-function renderPlanSheet(d){
+function renderPlanSheet(d, city){
   const box = document.getElementById('planSheetBox');
   if (!box) return;
-  const city = document.getElementById('planCity').value.trim() || STREET_PLANNING_CITY;
   const gush = String(d.gush || '').replace(/^0+/, ''), helka = String(d.helka || '').replace(/^0+/, '');
-  const key = /^\d{1,7}$/.test(gush) && /^\d{1,5}$/.test(helka) ? city + '|' + gush + '|' + helka : '';
+  // עפולה בלבד, ולפי העיר שהקורא יודע (הבדיקה או הנכס) - לא לפי מה שנשאר בשדה העיר
+  const key = /עפולה/.test(city || '') && /^\d{1,7}$/.test(gush) && /^\d{1,5}$/.test(helka) ? gush + '|' + helka : '';
   // אותה תוצאה מצוירת שוב (ספריות המפה הגיעו): מה שהוקלד במחשבון נשאר
   if (key === planSheetKey) return;
   planSheetKey = key;
@@ -11912,7 +11912,7 @@ function renderPlanSheet(d){
     throw err;
   };
   crmNeed('planSheet').then(async () => {
-    if (key !== planSheetKey || !window.PlanningSheetUI || !PlanningSheetUI.isAfula(city, d.cbs_settlement_code)) return;
+    if (key !== planSheetKey || !window.PlanningSheetUI) return;
     // שרת מלפני המיגרציה, או תקלה: החלק פשוט אינו מוצג, ושאר התוצאה כן
     const res = await call({});
     if (key !== planSheetKey) return;
@@ -11926,7 +11926,8 @@ function renderPlanSheet(d){
 }
 
 let planningPlansSeq = 0;
-function renderPlanningResult(d){
+/* city - העיר של החלקה, כשהקורא יודע אותה. בלעדיה אין חלק של זכויות בנייה. */
+function renderPlanningResult(d, city){
   const fieldsEl = document.getElementById('planFields');
   const plansEl = document.getElementById('planPlansList');
   const resultPanel = document.getElementById('planResultPanel');
@@ -11970,7 +11971,7 @@ function renderPlanningResult(d){
   }
 
   resultPanel.style.display = 'block';
-  renderPlanSheet(d);
+  renderPlanSheet(d, city);
 
   // מפת החלקה — נבנית מחדש בכל חיפוש (Leaflet לא תומך ביצירה כפולה על אותו div)
   const mapEl = document.getElementById('planMap');
@@ -11979,7 +11980,7 @@ function renderPlanningResult(d){
     mapEl.style.display = 'none';
     if (d.lat && d.lng && window.crmNeed && !d._mapLibs){
       d._mapLibs = true;
-      crmNeed('map').then(() => renderPlanningResult(d)).catch(() => {});
+      crmNeed('map').then(() => renderPlanningResult(d, city)).catch(() => {});
     }
     return;
   }
@@ -18109,7 +18110,7 @@ function buildPropertyCard(p, agentId){
     addHubAction(hubRow, {
       label:'מידע תכנוני', icon:'map', title:'המידע התכנוני השמור של הנכס',
       onClick:()=>{
-        renderPlanningResult(planning);
+        renderPlanningResult(planning, p.city);
         // הכפתור יושב בכרטיס נכס, והמידע התכנוני יושב בלשונית אחרת של
         // הסרגל התחתון: בלי המעבר ללשונית הגלילה הגיעה לאלמנט שנמצא
         // ב-display:none, כלומר לשום מקום

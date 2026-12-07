@@ -543,6 +543,12 @@
     lotArea: lotArea,
     textFromItems: textFromItems,
     fmt: fmt,
+    // תקרות הקובץ, לדפדפן ולשרת כאחד: קובץ שמתקבל ב-/plan מתקבל גם בוואטסאפ
+    MAX_PDF_BYTES: 15 * 1024 * 1024,
+    MAX_PAGES: 40,
+    // העמוד הראשון מספיק כדי לדעת שזה *אינו* דף מידע (הכותרת ו"פרטי הקרקע"
+    // יושבים בו) - השרת עוצר שם, ואינו מחלץ 40 עמודים של חוזה
+    firstPageLooksLikeSheet: function (text) { return /דף מידע תכנוני|פרטי הקרקע/.test(String(text || '')); },
     CORE_KEYS: CORE_KEYS,
     LABELS: LABELS,
     FIELD_KEYS: FIELDS.map(function (f) { return f[0]; })

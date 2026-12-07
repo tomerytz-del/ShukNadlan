@@ -28,7 +28,7 @@
 
   var PDF_BASE = '/vendor/pdfjs-dist@6.5.438/';   // אותה גרסה כמו ב-assets/tour3d.js
   var UP_SITE = 'https://up.intertown.co.il/afl/public';
-  var MAX_PDF = 15 * 1024 * 1024, MAX_PAGES = 40, STALE_DAYS = 90;
+  var STALE_DAYS = 90;
   var AFULA_CODE = 7700;   // סמל היישוב בלמ"ס, כפי שהוא חוזר משכבת המגרשים
   var SAVE_FAILED = 'השמירה לא הצליחה. נסה/י שוב בעוד רגע.';
 
@@ -95,7 +95,7 @@
     try {
       var doc = await task.promise;
       // קובץ ארוך מהתקרה אינו נקרא חלקית: זכויות שבעמוד שלא נקרא היו מוצגות "לא חולץ"
-      if (doc.numPages > MAX_PAGES) { var e = new Error('too_long'); e.tooLong = true; throw e; }
+      if (doc.numPages > PS.MAX_PAGES) { var e = new Error('too_long'); e.tooLong = true; throw e; }
       var pages = [];
       for (var p = 1; p <= doc.numPages; p++) {
         pages.push((await (await doc.getPage(p)).getTextContent()).items);
@@ -263,14 +263,14 @@
       if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
         setMsg('sheet', 'צריך קובץ PDF - הדף כפי שנשמר מאתר הוועדה.', true); return;
       }
-      if (file.size > MAX_PDF) { setMsg('sheet', 'הקובץ גדול מדי (עד ' + MAX_PDF / 1048576 + 'MB).', true); return; }
+      if (file.size > PS.MAX_PDF_BYTES) { setMsg('sheet', 'הקובץ גדול מדי (עד ' + PS.MAX_PDF_BYTES / 1048576 + 'MB).', true); return; }
       setMsg('sheet', 'קוראת את הדף…');
       var rec;
       try {
         rec = PS.parse(await pdfText(PS, file));
       } catch(err) {
         console.warn('planning sheet pdf:', err);
-        setMsg('sheet', err.tooLong ? 'הקובץ ארוך מדי (עד ' + MAX_PAGES + ' עמודים). דף מידע תכנוני קצר בהרבה - כדאי לבדוק שזה הקובץ הנכון.'
+        setMsg('sheet', err.tooLong ? 'הקובץ ארוך מדי (עד ' + PS.MAX_PAGES + ' עמודים). דף מידע תכנוני קצר בהרבה - כדאי לבדוק שזה הקובץ הנכון.'
           : 'לא הצלחנו לקרוא את הקובץ. כדאי לשמור אותו שוב מאתר הוועדה ולנסות שוב.', true);
         return;
       }
