@@ -48,6 +48,8 @@ export type AiFeature =
   | "platform_coach"
   // קריאת תוכנית דירה לסיור התלת-ממדי (plan-model, docs/plan-3d-tour.md)
   | "plan_read"
+  // קריאת הסכם בלעדיות שהועלה מחוץ למערכת (agreement-upload, docs/external-exclusivity.md)
+  | "external_agreement_read"
   // הדמיה שהוגשה מהמטמון בלי קריאה למודל (‏units = מספר התמונות) - כדי למדוד את שיעור הפגיעה
   | "viz_cache_hit";
 
