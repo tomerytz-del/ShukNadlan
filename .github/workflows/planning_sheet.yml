@@ -1,0 +1,39 @@
+name: דף מידע תכנוני
+
+# ‏assets/planning-sheet-core.js קורא "דף מידע תכנוני" של ועדה מקומית והופך
+# אותו לזכויות בנייה במספרים. טעות בו שקטה: הדף נקרא, המספר נראה סביר, והוא
+# פשוט אינו המספר שבדף - וסוכן/ת אומר/ת ללקוח/ה כמה מ"ר נשאר לבנות.
+# הבדיקה מריצה את הליבה ב-Node מול שני דפים אמיתיים, בלי דפדפן, בלי רשת
+# ובלי סודות.
+
+on:
+  pull_request:
+    paths:
+      - "assets/planning-sheet-core.js"
+      - "scripts/planning_sheet_test.cjs"
+      - "scripts/fixtures/planning_sheet/**"
+      - ".github/workflows/planning_sheet.yml"
+  push:
+    branches: [main]
+    paths:
+      - "assets/planning-sheet-core.js"
+      - "scripts/planning_sheet_test.cjs"
+      - "scripts/fixtures/planning_sheet/**"
+      - ".github/workflows/planning_sheet.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      - name: בדיקות הליבה
+        run: node scripts/planning_sheet_test.cjs
