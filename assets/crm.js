@@ -15292,6 +15292,26 @@ document.getElementById('npAgent2Pick').addEventListener('change', ()=>{
   syncAgent2Fields();
 });
 
+/* קובץ שנבחר או צולם -> סלוט של גלריה (blob, origBlob, ואם השתפר - enhBlob).
+   משותף לטופס ולצילום מכרטיס הנכס, כדי ששניהם יעברו אותו שיפור ואותו קידוד. */
+async function photoFileToSlot(file, autoOn){
+  // תמונות הנכס מתפרסמות בפייסבוק ונשלחות במיילי ההתראות - ראו
+  // fileToResizedBlob. לכן JPEG ולא WebP.
+  const canvas = await fileToCanvas(file, MAX_IMAGE_DIM);
+  const origBlob = await canvasToImageBlob(canvas, 0.82, IMAGE_TYPE_EXTERNAL);
+  const slot = { blob: origBlob, origBlob };
+  // כשל בשיפור לעולם לא עוצר העלאה: התמונה נכנסת כמו שהיא
+  if (autoOn && typeof PhotoEditor !== 'undefined'){
+    try{
+      if (PhotoEditor.enhanceCanvas(canvas).changed){
+        slot.enhBlob = await canvasToImageBlob(canvas, 0.82, IMAGE_TYPE_EXTERNAL);
+        slot.blob = slot.enhBlob;
+      }
+    } catch(err){ console.warn('enhance failed', file.name, err); }
+  }
+  return slot;
+}
+
 document.getElementById('npImages').addEventListener('change', async (e)=>{
   const files = Array.from(e.target.files || []);
   e.target.value = ''; // מאפשר לבחור שוב את אותו קובץ אחרי הסרה
@@ -15300,20 +15320,7 @@ document.getElementById('npImages').addEventListener('change', async (e)=>{
   const autoOn = photoAutoOn() && await photoEditorReady();
   for (const file of files.slice(0, room)){
     try{
-      // תמונות הנכס מתפרסמות בפייסבוק ונשלחות במיילי ההתראות — ראו
-      // fileToResizedBlob. לכן JPEG ולא WebP.
-      const canvas = await fileToCanvas(file, MAX_IMAGE_DIM);
-      const origBlob = await canvasToImageBlob(canvas, 0.82, IMAGE_TYPE_EXTERNAL);
-      const slot = { blob: origBlob, origBlob };
-      // כשל בשיפור לעולם לא עוצר העלאה: התמונה נכנסת כמו שהיא
-      if (autoOn && typeof PhotoEditor !== 'undefined'){
-        try{
-          if (PhotoEditor.enhanceCanvas(canvas).changed){
-            slot.enhBlob = await canvasToImageBlob(canvas, 0.82, IMAGE_TYPE_EXTERNAL);
-            slot.blob = slot.enhBlob;
-          }
-        } catch(err){ console.warn('enhance failed', file.name, err); }
-      }
+      const slot = await photoFileToSlot(file, autoOn);
       slot.previewUrl = URL.createObjectURL(slot.blob);
       imageSlots.push(slot);
       renderImagePreview(); // תמונה אחרי תמונה, ולא רק בסוף הסבב
@@ -15326,27 +15333,35 @@ document.getElementById('npImages').addEventListener('change', async (e)=>{
   renderImagePreview();
 });
 
+/* מעלה סלוט אחד (התמונה, והמקור לצדה אם שופרה או נערכה) ומחזיר את הכתובת
+   הציבורית והמזהה של העלאת המקור. כשל בהעלאת המקור אינו עוצר שמירה: בלי קובץ
+   מקור התמונה עצמה היא המקור (photoOrigUrl גוזרת את הכתובת). משותף לטופס
+   ולצילום מכרטיס הנכס. */
+async function uploadPhotoSlot(propertyId, slot){
+  const name = `${currentAgent.id}/${propertyId}/${crypto.randomUUID()}.${imageBlobExt(slot.blob)}`;
+  const store = sb.storage.from(IMAGES_BUCKET);
+  const { error } = await store.upload(name, slot.blob, {
+    contentType:imageBlobType(slot.blob), cacheControl:'31536000', upsert:false,
+  });
+  if (error) throw error;
+  const origDone = (slot.origBlob && slot.origBlob !== slot.blob)
+    ? store.upload(photoOrigPath(name), slot.origBlob, {
+        contentType:imageBlobType(slot.origBlob), cacheControl:'31536000', upsert:false,
+      }).then(r => { if (r.error) console.warn('orig upload failed', r.error); }, e => console.warn('orig upload failed', e))
+    : Promise.resolve();
+  return { name, url: store.getPublicUrl(name).data.publicUrl, origDone };
+}
+
 // מעלה את הקבצים החדשים ומחזיר את רשימת ה-URLs המלאה לפי סדר התצוגה.
 async function resolveImageUrls(propertyId){
   const urls = [];
   const origUploads = [];
   for (const slot of imageSlots){
     if (slot.url){ urls.push(slot.url); continue; }
-    const name = `${currentAgent.id}/${propertyId}/${crypto.randomUUID()}.${imageBlobExt(slot.blob)}`;
-    const { error } = await sb.storage.from(IMAGES_BUCKET).upload(name, slot.blob, {
-      contentType:imageBlobType(slot.blob), cacheControl:'31536000', upsert:false,
-    });
-    if (error) throw error;
-    // המקור נשמר לצד תמונה ששופרה או נערכה (photoOrigUrl גוזרת את הכתובת).
-    // כשל כאן אינו עוצר שמירה: בלי קובץ מקור התמונה עצמה היא המקור.
-    if (slot.origBlob && slot.origBlob !== slot.blob){
-      origUploads.push(sb.storage.from(IMAGES_BUCKET).upload(photoOrigPath(name), slot.origBlob, {
-        contentType:imageBlobType(slot.origBlob), cacheControl:'31536000', upsert:false,
-      }).then(r => { if (r.error) console.warn('orig upload failed', r.error); }, e => console.warn('orig upload failed', e)));
-    }
-    const url = sb.storage.from(IMAGES_BUCKET).getPublicUrl(name).data.publicUrl;
-    slot.url = url; // כדי שניסיון שמירה חוזר לא יעלה את אותו קובץ פעמיים
-    urls.push(url);
+    const up = await uploadPhotoSlot(propertyId, slot);
+    origUploads.push(up.origDone);
+    slot.url = up.url; // כדי שניסיון שמירה חוזר לא יעלה את אותו קובץ פעמיים
+    urls.push(up.url);
   }
   await Promise.all(origUploads);
   return urls;
@@ -17868,6 +17883,17 @@ function buildPropertyCard(p, agentId){
     label:'עריכה', icon:'pencil', cls:'pc-edit',
     title:'עריכת פרטי המודעה', onClick:()=> openEditProperty(p),
   });
+
+  /* צילום ישיר: בטלפון פותח את המצלמה, והתמונה עולה לנכס ונכנסת לסוף הגלריה
+     בלי לפתוח את הטופס. רק לנכס של הסוכן/ת עצמו/ה, מאותה סיבה שהעלאה
+     נכתבת תחת התיקייה שלו/ה. */
+  if (!officeView && (!p.agent_id || p.agent_id === agentId)){
+    addQuickAction(actions, {
+      label:'צילום', icon:'camera', cls:'pc-capture',
+      title:'צילום תמונה לנכס: במכשיר נייד נפתחת המצלמה, והתמונה נוספת לגלריה',
+      onClick: btn => capturePropertyPhoto(p, btn, agentId),
+    });
+  }
 
   if (p.status === 'unpublished' && !propertyHeldForLicense(p) && (!p.agent_id || p.agent_id === agentId)){
     const age = unpublishedOriginLabel(p);
@@ -22972,6 +22998,7 @@ function addCardAction(actions, opts){
    תלוי בגופן, וצבעו קבוע. */
 const CARD_ICONS = {
   eye:      '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  camera:   '<path d="M4 8h3l1.6-2.4h6.8L17 8h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13.5" r="3.6"/>',
   pencil:   '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
   link:     '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/>',
   signature:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6"/><path d="M14 3v5h5"/><path d="M19.4 12.6a1.9 1.9 0 0 1 2.7 2.7L17 20.4l-3.4.6.6-3.4Z"/>',
@@ -24337,6 +24364,69 @@ async function shareProperty(p, btn, agentId){
   showToast(data.newly_shared
     ? `הנכס הופץ ל-${plural(data.newly_shared, 'משרד אחד חדש', 'משרדים חדשים')} - סה״כ ${plural(data.shared_count, 'משרד אחד', 'משרדים')}`
     : `ההפצה מסונכרנת - הנכס משותף עם ${plural(data.shared_count, 'משרד אחד', 'משרדים')}`);
+  await loadProperties(agentId);
+}
+
+/* ---------- צילום ישיר מכרטיס הנכס ----------
+   קלט קובץ אחד ל-DOM כולו, עם capture=environment: בנייד בורר הקבצים הרגיל
+   אינו פותח מצלמה, וזה מה שהסוכן/ת צריך/ה בדירה. במחשב capture נבלע וזה
+   בורר קבצים רגיל. תמונה אחת לכל לחיצה (capture אינו תומך בכמה), והיא עוברת
+   אותו שיפור אוטומטי כמו בטופס (photoFileToSlot).
+   התמונות נקראות מחדש מהמסד לפני הכתיבה ולא מהשורה שבזיכרון: הכרטיס עלול
+   להיות ישן, וכתיבה ממנו הייתה מוחקת תמונה שנוספה בינתיים. */
+let captureInput = null;
+let captureBusy = false;
+function capturePropertyPhoto(p, btn, agentId){
+  if (captureBusy){ showToast('התמונה הקודמת עדיין עולה. עוד רגע.'); return; }
+  if (editingPropertyId === p.id){
+    showToast('הנכס פתוח בעריכה. הוסיפו את התמונה מתוך הטופס, כדי שלא תידרס בשמירה.');
+    return;
+  }
+  if ((p.images || []).length >= MAX_IMAGES){
+    showToast(`אפשר עד ${MAX_IMAGES} תמונות לנכס. הסירו תמונה בעריכה כדי להוסיף.`);
+    return;
+  }
+  if (!captureInput){
+    captureInput = document.createElement('input');
+    captureInput.type = 'file';
+    captureInput.accept = 'image/*';
+    captureInput.setAttribute('capture', 'environment');
+    captureInput.style.display = 'none';
+    document.body.appendChild(captureInput);
+  }
+  captureInput.onchange = async ()=>{
+    const file = captureInput.files && captureInput.files[0];
+    captureInput.value = '';
+    if (!file) return;
+    captureBusy = true;
+    const original = actionLabel(btn);
+    btn.disabled = true; setActionLabel(btn, 'מעלה…');
+    try{
+      await uploadCapturedPhoto(p, file, agentId);
+    } catch(err){
+      console.warn('capture upload failed', err);
+      showToast('התמונה לא עלתה: ' + heErr(err));
+      btn.disabled = false; setActionLabel(btn, original);
+    } finally { captureBusy = false; }
+  };
+  captureInput.click();
+}
+
+async function uploadCapturedPhoto(p, file, agentId){
+  const slot = await photoFileToSlot(file, photoAutoOn() && await photoEditorReady());
+  const { name, url } = await uploadPhotoSlot(p.id, slot);
+  const store = sb.storage.from(IMAGES_BUCKET);
+  const { data: fresh, error: readErr } = await sb.from('properties').select('images').eq('id', p.id).single();
+  const cleanup = ()=> store.remove([name, photoOrigPath(name)]).catch(()=>{});
+  if (readErr){ cleanup(); throw readErr; }
+  const images = Array.isArray(fresh && fresh.images) ? fresh.images : [];
+  if (images.length >= MAX_IMAGES){
+    cleanup();
+    throw new Error(`אפשר עד ${MAX_IMAGES} תמונות לנכס`);
+  }
+  const { error } = await sb.from('properties').update({ images: [...images, url] }).eq('id', p.id);
+  if (error){ cleanup(); throw error; }
+  showToast(`התמונה נוספה לנכס (${images.length + 1} מתוך ${MAX_IMAGES})`);
   await loadProperties(agentId);
 }
 
