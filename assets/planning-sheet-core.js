@@ -276,6 +276,9 @@
         plan: plan,
         note: value != null && note ? note.slice(0, 200) : null
       };
+      // "3 מטר כמסומן בתשריט": המספר שבדף כפוף לתשריט, והתשריט אינו בדף.
+      // הערך נשאר, ומי שמציג אותו חייב לומר שהוא לאימות מול התשריט.
+      if (note && /תשריט/.test(note)) entry.perTashrit = true;
       (found[f.key] = found[f.key] || []).push(entry);
       i = j - 1;
     }

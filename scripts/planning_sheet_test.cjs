@@ -75,6 +75,13 @@ test('16658/52: שדה בלי מספר נשמר כטקסט ואינו ערך', (
   assert.ok(/כמסומן/.test(s52.rights.setback_front.note));
 });
 
+test('16658/52: קו בניין "כמסומן בתשריט" מסומן לאימות, והאחרים לא', () => {
+  // הדף כותב 3 מ' קדמי מ-ג/11425 ומפנה לתשריט. בשטח הקו יכול להיות אחר.
+  assert.strictEqual(s52.rights.setback_front.perTashrit, true);
+  assert.strictEqual(s52.rights.setback_rear.perTashrit, undefined);
+  assert.strictEqual(s52.rights.setback_side.perTashrit, undefined);
+});
+
 test('16658/52: 11 תוכניות, כולל מספר שנשבר לשתי שורות ותאריך שירד שורה', () => {
   assert.strictEqual(s52.plans.length, 11);
   const by = Object.fromEntries(s52.plans.map((p) => [p.plan, p]));
