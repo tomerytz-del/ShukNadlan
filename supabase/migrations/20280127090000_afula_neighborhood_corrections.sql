@@ -68,6 +68,23 @@ begin
     delete from public.neighborhoods where id = v_id;
   end if;
 
+  -- 2א. העדפות שכונה של סוכנים (ניתוב לידים): מזהים של שכונות שאוחדו ב-20280124090000
+  -- עוברים ליעד (בלי כפילות), ושל "עפולה דרום מערב" נמחקים. שני הפוליגונים ששוחזרו
+  -- כאן אינם ברשימת האיחוד, ולכן נשארים כמות שהם.
+  update public.agent_lead_preferences lp
+     set preferred_neighborhoods = coalesce((
+           select array_agg(distinct coalesce(mm.merged_into, x))
+             from unnest(lp.preferred_neighborhoods) as x
+             left join public.neighborhood_boundary_backup mm
+               on mm.id = x and mm.merged_into is not null
+              and mm.slug not in ('אזור-תעשייה-ב', 'עפולה-עילית')
+            where not exists (select 1 from public.neighborhood_boundary_backup d
+                               where d.id = x and d.merged_into is null)
+         ), '{}'::uuid[])
+   where exists (select 1 from unnest(lp.preferred_neighborhoods) as x
+                  join public.neighborhood_boundary_backup b on b.id = x
+                 where b.slug not in ('אזור-תעשייה-ב', 'עפולה-עילית'));
+
   -- 3. יוסף ברזילאי 5: סיכה מדויקת כ-30 מטר מחוץ לפוליגון, ובעל הנכס אישר שהוא ברובע
   -- יזרעאל. שיוך ידני אינו נדרס אף פעם. רק אם עדיין בלי שכונה.
   update public.properties
