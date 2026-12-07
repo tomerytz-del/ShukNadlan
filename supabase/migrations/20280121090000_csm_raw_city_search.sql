@@ -9,7 +9,7 @@
 -- 2. extra_text - עמודה מחושבת (הערכים בלבד, בלי הכותרות - אחרת "כתובת" הייתה מוצאת כל שורה),
 --    כדי שהחיפוש במסך ימצא גם כתובת, סוג או מקור מתוך הקובץ
 --    (PostgREST אינו מסנן על extra::text בתוך or).
--- 3. csm_raw_cities() - הערים שבמאגר וכמה מספרים בכל אחת, לתפריט הסינון.
+-- 3. csm_raw_cities() ו-csm_raw_kinds() - הערים והסוגים שבמאגר וכמה מספרים בכל אחד, לתפריטי הסינון.
 -- docs/csm-adoption.md, "מאגר טלפונים ותור חיוג".
 -- ============================================================================
 
@@ -77,3 +77,20 @@ as $$
 $$;
 revoke all on function public.csm_raw_cities() from public, anon, authenticated;
 grant execute on function public.csm_raw_cities() to authenticated, service_role;
+
+-- הערכים של "סוג" (משרד / סוכן / בעלים) מתוך extra, לתפריט הסינון. הסינון עצמו בדפדפן: extra @> [{k, v}].
+create or replace function public.csm_raw_kinds()
+returns table (kind text, n bigint)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select t.e->>'v', count(distinct c.id)
+    from public.csm_raw_contacts c
+   cross join lateral jsonb_array_elements(c.extra) as t(e)
+   where jsonb_typeof(c.extra) = 'array' and t.e->>'k' = 'סוג'
+   group by 1 order by 2 desc, 1;
+$$;
+revoke all on function public.csm_raw_kinds() from public, anon, authenticated;
+grant execute on function public.csm_raw_kinds() to authenticated, service_role;

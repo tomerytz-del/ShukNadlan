@@ -37,6 +37,8 @@ let csmQueue = null;                 // השורות בתור (null = לא נט�
 let csmQueueOpen = null;             // השורה שתפריט התוצאה שלה פתוח
 let csmRaw = [], csmRawMore = false, csmRawQ = '', csmRawStatus = 'open', csmRawSearchT = null;
 let csmRawCity = '', csmRawSort = 'new', csmRawCities = [];
+let csmRawKind = '', csmRawKinds = [];   // "סוג" מהקובץ (משרד / סוכן / בעלים) - יושב ב-extra, והסינון ב-@>
+const CSM_RAW_KIND_KEY = 'סוג';
 let csmRawSeq = 0;                   // תשובה של בקשה ישנה (חיפוש, עיר, מיון) לא דורסת את החדשה
 let csmRawExtraSearch = true;        // כבה אם העמודה extra_text עוד לא קיימת (האתר עולה לפני המיגרציה)
 const CSM_RAW_SORTS = [['new', 'חדשים קודם'], ['name', 'לפי שם'], ['city', 'לפי עיר'], ['office', 'לפי משרד']];
@@ -188,6 +190,8 @@ async function csmLoadRaw(more){
   if (csmRawSort !== 'new') q = q.order(csmRawSort, { ascending: true, nullsFirst: false });
   q = q.order('created_at', { ascending: false }).order('id').range(from, from + CSM_RAW_PAGE - 1);
   if (csmRawCity) q = q.eq('city', csmRawCity);
+  // מחרוזת JSON ולא מערך: supabase-js הופך מערך ל-{...} של Postgres, וכאן צריך jsonb
+  if (csmRawKind) q = q.contains('extra', JSON.stringify([{ k: CSM_RAW_KIND_KEY, v: csmRawKind }]));
   if (csmRawStatus === 'open') q = q.in('status', ['new', 'no_answer', 'callback']);
   else if (csmRawStatus !== 'all') q = q.eq('status', csmRawStatus);
   const s = csmRawQ.trim().replace(/[,()*%]/g, ' ').trim();
@@ -217,19 +221,20 @@ function csmRenderRaw(){
   csmLoadRawCities();
 }
 
-/* הערים שבמאגר, לתפריט הסינון (csm_raw_cities). נכשל - התפריט נשאר "כל הערים" */
+/* הערים והסוגים שבמאגר, לתפריטי הסינון (csm_raw_cities, csm_raw_kinds). נכשל - התפריט נשאר "הכל" */
 async function csmLoadRawCities(){
-  const { data, error } = await sb.rpc('csm_raw_cities');
-  if (error || !Array.isArray(data)) return;
-  csmRawCities = data;
-  const sel = document.getElementById('csmRawCity');
-  if (sel) sel.innerHTML = csmRawCityOptions();
+  const [c, k] = await Promise.all([sb.rpc('csm_raw_cities'), sb.rpc('csm_raw_kinds')]);
+  if (!c.error && Array.isArray(c.data)) csmRawCities = c.data.map(r => ({ v: r.city, n: r.n }));
+  if (!k.error && Array.isArray(k.data)) csmRawKinds = k.data.map(r => ({ v: r.kind, n: r.n }));
+  const cs = document.getElementById('csmRawCity'), ks = document.getElementById('csmRawKind');
+  if (cs) cs.innerHTML = csmRawFacetOptions('כל הערים', csmRawCities, csmRawCity);
+  if (ks){ ks.innerHTML = csmRawFacetOptions('כל הסוגים', csmRawKinds, csmRawKind); ks.hidden = !csmRawKinds.length && !csmRawKind; }
 }
-function csmRawCityOptions(){
-  // עיר שנבחרה ואינה ברשימה (עוד לא נטענה, או שהמספר האחרון בה נמחק) נשארת בתפריט, שלא ייראה "כל הערים" על רשימה מסוננת
-  const rows = csmRawCity && !csmRawCities.some(c => c.city === csmRawCity) ? [{ city: csmRawCity }].concat(csmRawCities) : csmRawCities;
-  return '<option value="">כל הערים</option>' + rows.map(c =>
-    `<option value="${escapeHtml(c.city)}"${c.city === csmRawCity ? ' selected' : ''}>${escapeHtml(c.city)}${c.n ? ` (${c.n})` : ''}</option>`).join('');
+function csmRawFacetOptions(all, list, cur){
+  // ערך שנבחר ואינו ברשימה (עוד לא נטענה, או שהמספר האחרון בו נמחק) נשאר בתפריט, שלא ייראה "הכל" על רשימה מסוננת
+  const rows = cur && !list.some(x => x.v === cur) ? [{ v: cur }].concat(list) : list;
+  return `<option value="">${all}</option>` + rows.map(x =>
+    `<option value="${escapeHtml(x.v)}"${x.v === cur ? ' selected' : ''}>${escapeHtml(x.v)}${x.n ? ` (${x.n})` : ''}</option>`).join('');
 }
 
 function csmRawHtml(){
@@ -241,7 +246,8 @@ function csmRawHtml(){
     <div id="csmRawImport">${csmRawImport ? csmRawImportHtml() : ''}</div>
     <div class="csm-call-tools">
       <input type="search" class="csm-search" id="csmRawSearch" value="${escapeHtml(csmRawQ)}" placeholder="חיפוש: שם, טלפון, משרד, עיר, מקור או כל פרט מהקובץ" aria-label="חיפוש במאגר">
-      <select id="csmRawCity" aria-label="סינון לפי עיר">${csmRawCityOptions()}</select>
+      <select id="csmRawCity" aria-label="סינון לפי עיר">${csmRawFacetOptions('כל הערים', csmRawCities, csmRawCity)}</select>
+      <select id="csmRawKind" aria-label="סינון לפי סוג"${csmRawKinds.length || csmRawKind ? '' : ' hidden'}>${csmRawFacetOptions('כל הסוגים', csmRawKinds, csmRawKind)}</select>
       <select id="csmRawSort" aria-label="מיון">${CSM_RAW_SORTS.map(([k, l]) => `<option value="${k}"${csmRawSort === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
     </div>
     <div class="csm-stage-chips" role="tablist" aria-label="סינון לפי סטטוס">${chips}</div>
@@ -256,7 +262,7 @@ function csmRawHtml(){
 }
 
 function csmRawListHtml(){
-  if (!csmRaw.length) return `<div class="empty-state">${csmRawQ || csmRawCity ? 'לא נמצאו מספרים בחיפוש הזה.' : 'המאגר ריק. "+ מספר" מוסיף אחד, ו"העלאת קובץ" - רשימה שלמה.'}</div>`;
+  if (!csmRaw.length) return `<div class="empty-state">${csmRawQ || csmRawCity || csmRawKind ? 'לא נמצאו מספרים בחיפוש הזה.' : 'המאגר ריק. "+ מספר" מוסיף אחד, ו"העלאת קובץ" - רשימה שלמה.'}</div>`;
   return csmRaw.map(csmRawRowHtml).join('') +
     (csmRawMore ? '<button type="button" class="btn btn-ghost" data-csm-raw-more>עוד</button>' : '');
 }
@@ -605,6 +611,7 @@ function csmFunnelHtml(f){
   acc.addEventListener('change', e => {
     if (e.target.id === 'csmRawFile' && e.target.files[0]){ csmRawReadFile(e.target.files[0]); return; }
     if (e.target.id === 'csmRawCity'){ csmRawCity = e.target.value; csmLoadRaw(); return; }
+    if (e.target.id === 'csmRawKind'){ csmRawKind = e.target.value; csmLoadRaw(); return; }
     if (e.target.id === 'csmRawSort'){ csmRawSort = e.target.value; csmLoadRaw(); return; }
     const m = e.target.closest('[data-csm-raw-map]');
     if (m && csmRawImport){ csmRawImport.map[m.dataset.csmRawMap] = m.value; csmRawImport.rows = csmRawRows(); csmRawImport.report = null; document.getElementById('csmRawImport').innerHTML = csmRawImportHtml(); return; }
