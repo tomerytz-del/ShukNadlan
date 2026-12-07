@@ -3299,7 +3299,7 @@ async function openReviewFromParam(id){
 const REMINDER_FILTERS = {
   missing_images: 'no_images', expiring_listings: 'expiring',
   stale_listings: 'stale', video_opportunity: 'no_video', idle_listings: 'new',
-  unpublished_listings: 'unpublished',
+  unpublished_listings: 'unpublished', missing_house_number: 'no_house',
 };
 
 /* כל פקדי הסינון של "הנכסים שלי" (בלי המיון). רשימה אחת, כי שלושה מקומות
@@ -16740,6 +16740,12 @@ function propertyIsStale(p){
                            new Date(p.updated_at || p.created_at).getTime());
   return touched < Date.now() - priceOf('agent_reminder_stale_days', 60) * 86400000;
 }
+/* כמו missing_house_number ב-agent_reminder_findings: פעיל, עם רחוב ובלי מספר
+   בית. קרקע (אותו regex כמו LAND_TYPE_RE) פטורה - אין לה מספר בית. */
+function propertyMissingHouseNumber(p){
+  return !!p && p.status === 'active' && !/מגרש|קרקע|נחל|משק|חקלא/.test(p.property_type || '')
+    && !!String(p.street || '').trim() && !String(p.house_number || '').trim();
+}
 /* כמו unpublished_listings ב-agent_reminder_findings: unpublished, לא ממתין
    לרישיון, unpublished_at עבר את הסף, ולא snooze/השתקה. בלי העמודה
    (המיגרציה עוד לא עלתה) לא נופלים ל-created_at. */
@@ -16876,6 +16882,7 @@ function filterProperties(rows, f){
     if (f.extra === 'not_shared' && p.shared_with_partners) return false;
     if (f.extra === 'no_images'  && propertyHasImage(p)) return false;
     if (f.extra === 'no_video'   && propertyHasVideo(p)) return false;
+    if (f.extra === 'no_house'   && !propertyMissingHouseNumber(p)) return false;
     if (f.extra === 'expiring'   && !propertyIsExpiring(p)) return false;
     if (f.extra === 'stale'      && !propertyIsStale(p)) return false;
     if (f.extra === 'expired'    && !propertyIsExpired(p)) return false;
@@ -29654,6 +29661,8 @@ const REMINDER_KINDS = [
     sub:'לא נכנסה מודעה חדשה מזה זמן. זו התזכורת היחידה שאינה על נכס מסוים אלא על הקצב.' },
   { kind:'video_opportunity', title:'נכסים בלי סרטון או סיור',
     sub:'טיפ ולא משימה, ולכן הוא חוזר לכל היותר פעם בחודש גם כשהתדירות יומית.' },
+  { kind:'missing_house_number', title:'נכסים בלי מספר בית',
+    sub:'מודעה פעילה עם רחוב ובלי מספר בית. בלי המספר הסיכה על המפה מקורבת והנכס לא משויך לשכונה. חוזר לכל היותר אחת לשבועיים.' },
   { kind:'unpublished_listings', title:'נכסים שלא באוויר',
     sub:'טיוטה שלא פורסמה, או מודעה שירדה. הגיל נמדד מרגע הירידה, לא מיצירת הנכס. המתנה לרישיון, לא עכשיו, ובלי תזכורת לא נספרים. השורה הזו בתזכורת הישנה כבויה עד שמדליקים אותה.' },
 ];
