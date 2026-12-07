@@ -111,6 +111,7 @@
 | `stale_listings` | נכס פעיל שלא עודכן ולא הוקפץ 60 יום | 14 יום | "הנכסים שלי" |
 | `idle_listings` | לא נכנס נכס חדש 7 יום | 7 יום | "הנכסים שלי" |
 | `video_opportunity` | נכס פעיל בלי `video_url`, בלי `tour_3d_url` ובלי `has_virtual_tour` | 30 יום | "הנכסים שלי" |
+| `missing_house_number` | נכס `active` עם `street` ובלי `house_number`. בלי מספר הסיכה מקורבת ו-`properties_set_neighborhood` לא משייך שכונה; השלמת המספר ממלאת את שניהם | 14 יום | "הנכסים שלי", מסונן ל"בלי מספר בית" |
 | `unpublished_listings` | `unpublished`, בלי `license_hold_at`, ו-`unpublished_at` ישן מ-`agent_reminder_unpublished_days` (7). לא `created_at`. שורה שמסומנת "לא עכשיו" או "בלי תזכורת" לא נספרת. `taken_down` מוזכר לכל היותר פעם ב-30 יום. מקור ריק וטיוטה נשארים שבועיים. השורה הזו בתזכורת הישנה יוצאת רק כש-`gabriela_unpublished_digest_enabled=1` | 7 יום, ו-30 ל-`taken_down` | "הנכסים שלי", מסונן לנכסים שלא באוויר |
 
 **המרווח המינימלי הוא פר סוג, ולא פר הודעה** (`agent_reminder_kind_interval`).
@@ -409,6 +410,7 @@ claim ב-06:15:04.998 → מייל 1 ב-+2.1s · מייל 2 ב-+3.9s · מייל
 | `stale_listings` | `/crm?goto=accProperties&filter=stale` |
 | `video_opportunity` | `/crm?goto=accProperties&filter=no_video` |
 | `idle_listings` | `/crm?goto=accProperties&focus=new` - טופס נכס חדש |
+| `missing_house_number` | `/crm?goto=accProperties&filter=no_house` |
 | `unpublished_listings` | `/crm?goto=accProperties&filter=unpublished` - נכסים שלא באוויר, לא "מפורסם" |
 
 שלושה מקומות חייבים להסכים: `FINDING_PARAMS` ב-`agent-reminders`,
