@@ -231,6 +231,8 @@ const ACC_BY_TYPE: Record<string, string> = {
   unpublished_nudge: "accProperties",
   // שת״פ שנפתח אחרי בקשת הבעלים. הנכס של משרד אחר נפתח ב"שותפו איתי".
   collab_offer: "accProperties",
+  // תוצאת בדיקת בלעדיות שהועלתה (agreement-upload). הכרטיס נפתח לנכס עצמו דרך related_property_id.
+  external_exclusivity: "accProperties",
 };
 
 function json(obj: unknown, status = 200) {
