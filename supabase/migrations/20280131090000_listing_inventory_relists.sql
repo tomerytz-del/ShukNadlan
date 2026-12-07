@@ -18,8 +18,6 @@ comment on table public.listing_inventory_relists is
 
 create index if not exists listing_inventory_relists_listing_idx
   on public.listing_inventory_relists (listing_id, returned_at);
-create index if not exists listing_inventory_relists_city_idx
-  on public.listing_inventory_relists (source, city, returned_at desc);
 
 alter table public.listing_inventory_relists enable row level security;
 revoke all on table public.listing_inventory_relists from public, anon, authenticated;
