@@ -101,6 +101,8 @@ Deno.serve(async (req: Request) => {
   switch (action) {
     case "view":
       return await handleView(supabase, showcase, body.preview === true);
+    case "item_view":
+      return await handleItemView(supabase, showcase, body);
     case "react":
       return await handleReact(supabase, showcase, body);
     case "message":
@@ -123,6 +125,23 @@ Deno.serve(async (req: Request) => {
       return json({ error: "unknown_action" }, 400);
   }
 });
+
+// ---------------------------------------------------------------------------
+// item_view: אילו נכסים הלקוח/ה באמת ראה/ה (הדף שולח אחרי שנייה וחצי בגלוי).
+// נספר רק בעמוד הלקוח/ה, לא בתצוגה המקדימה (הדף אינו שולח אותה), וכשל כאן
+// אינו מפריע לאיש: זו מדידה, לא פעולה.
+// ---------------------------------------------------------------------------
+async function handleItemView(supabase: SupabaseClient, showcase: Row, body: Record<string, unknown>) {
+  const ids = (Array.isArray(body.ids) ? body.ids : [])
+    .map((v) => String(v))
+    .filter((v) => UUID_RE.test(v))
+    .slice(0, 40);
+  if (!ids.length) return json({ ok: true, counted: 0 });
+  const { data, error } = await supabase.rpc("showcase_items_viewed", { p_showcase: showcase.id, p_items: ids });
+  // הפריסה לפני המיגרציה: הפונקציה עוד לא קיימת
+  if (error) return json({ ok: false });
+  return json({ ok: true, counted: data ?? 0 });
+}
 
 // ---------------------------------------------------------------------------
 // view

@@ -7845,7 +7845,7 @@ async function toolShowcaseStatus(ctx: ToolContext, input: Record<string, unknow
   ctx.conv.last_client_id = clientId;
   if (!sc) return { ok: true, client_name: client.full_name, has_showcase: false };
 
-  const [{ data: items }, { data: msgs }, { data: meets }] = await Promise.all([
+  const [{ data: items }, { data: msgs }, { data: meets }, { data: viewRows }] = await Promise.all([
     ctx.supabase
       .from("client_showcase_items")
       .select("id, property_id, source, reaction, reaction_reasons, coop_status, properties(property_type, street, city, price, deal_type)")
@@ -7862,7 +7862,15 @@ async function toolShowcaseStatus(ctx: ToolContext, input: Record<string, unknow
       .eq("showcase_id", sc.id)
       .in("status", ["requested", "confirmed"])
       .order("starts_at", { ascending: true }),
+    // צפיות לכל נכס, בשאילתה נפרדת: פריסה לפני המיגרציה אינה מפילה את הכלי
+    ctx.supabase
+      .from("client_showcase_items")
+      .select("id, view_count")
+      .eq("showcase_id", sc.id)
+      .is("removed_at", null),
   ]);
+  const viewsBy = new Map(((viewRows || []) as Array<Record<string, unknown>>)
+    .map((v) => [String(v.id), Number(v.view_count) || 0]));
 
   // פרטי המתווך/ת המקורי/ת - רק לנכסי השת"פ שבעמוד, ולסוכן/ת בלבד (לעולם לא ללקוח/ה)
   const sharedIds = ((items || []) as Array<Record<string, unknown>>)
@@ -7909,7 +7917,14 @@ async function toolShowcaseStatus(ctx: ToolContext, input: Record<string, unknow
     })),
     pending: rows.filter((r) => !r.reaction).length,
     // לזיהוי נכס לפי שם ב-remove_from_showcase
-    items: rows.map((r) => ({ item_id: r.id, property: label(r), reaction: r.reaction || null })),
+    items: rows.map((r) => ({
+      item_id: r.id, property: label(r), reaction: r.reaction || null,
+      ...(viewsBy.size ? { views: viewsBy.get(String(r.id)) ?? 0 } : {}),
+    })),
+    // במה התעניין/ה בלי להגיב: נצפה פעמיים ומעלה ועדיין בלי "אהבתי" או "לא בשבילי"
+    viewed_not_reacted: rows
+      .filter((r) => !r.reaction && (viewsBy.get(String(r.id)) ?? 0) >= 2)
+      .map((r) => ({ property: label(r), views: viewsBy.get(String(r.id)) })),
     waiting_questions: waiting,
     meetings: (meets || []).map((m) => ({ starts_at: m.starts_at, status: m.status, note: m.note })),
     coop_to_arrange: rows
@@ -11647,7 +11662,7 @@ const SYSTEM_STATIC: string = (() => {
       "(נפתח/עודכן ל<שם>, כמה נכסים נוספו): הכפתורים לשליחה, לתצוגה מקדימה ולנוסח יוצאים " +
       "אחריו מעצמם. בלי buttons_sent - wa_client_url (או wa_share_url) ו-preview_url כקישורים. " +
       "**אל תאמרי שנשלח ללקוח/ה** - הסוכן/ת שולח/ת.",
-    "- \"מה <שם> אהב/ה\", \"<שם> ענה/תה?\", \"יש בקשת סיור?\" = showcase_status. נכס שת\"פ " +
+    "- \"מה <שם> אהב/ה\", \"<שם> ענה/תה?\", \"יש בקשת סיור?\", \"במה <שם> התעניין/ה?\" = showcase_status (views לכל נכס, ו-viewed_not_reacted = נצפה ולא הגיב/ה). נכס שת\"פ " +
       "ב-coop_to_arrange - הזכירי לתאם עם listing_agent (שם וטלפון) לפני הסיור.",
     "- \"תורידי/תסירי את <נכס> מהמיניסייט של <שם>\" = remove_from_showcase. נכס לפי תיאור " +
       "(רחוב, סוג) - קודם showcase_status ומ-items את ה-item_id. אם יותר מנכס אחד מתאים לתיאור - " +

@@ -56,6 +56,54 @@
     return data;
   }
 
+  /* ---------- צפיות לכל נכס ----------
+     כרטיס שהיה גלוי (60%, או חצי מסך) שנייה וחצי נחשב נצפה. שולחים בקבוצות, פעם אחת לנכס
+     בלשונית הדפדפן (sessionStorage), ובכשל לא עושים כלום: זו מדידה. תצוגה
+     מקדימה של הסוכן/ת אינה נספרת. הספירה עצמה (ביקור כל 30 דקות) במסד. */
+  const viewSeen = new Set();
+  const viewQueue = new Set();
+  let viewTimer = null;
+  let viewObserver = null;
+  const viewKey = id => 'sc-iv-' + TOKEN.slice(0, 12) + '-' + id;
+  function flushViews(){
+    clearTimeout(viewTimer); viewTimer = null;
+    if (!viewQueue.size) return;
+    const ids = Array.from(viewQueue); viewQueue.clear();
+    try {
+      fetch(FN_URL, {
+        method:'POST', keepalive:true,
+        headers:{ 'Content-Type':'application/json', apikey: SUPABASE_ANON_KEY },
+        body: JSON.stringify({ action:'item_view', t: TOKEN, ids }),
+      }).catch(()=>{});
+    } catch(_){ /* מדידה בלבד */ }
+  }
+  function trackView(el, it){
+    if (PREVIEW || !('IntersectionObserver' in window) || viewSeen.has(it.id)) return;
+    try { if (sessionStorage.getItem(viewKey(it.id))) return; } catch(_){ /* מצב פרטי */ }
+    if (!viewObserver){
+      viewObserver = new IntersectionObserver(entries => entries.forEach(en => {
+        const id = en.target.dataset.itemView;
+        // 60% מהכרטיס, או מחצית מהמסך כשהכרטיס גבוה ממנו (תמונות ותיאור ארוך)
+        const seen = en.isIntersecting && (en.intersectionRatio >= 0.6
+          || en.intersectionRect.height >= window.innerHeight * 0.5);
+        if (seen){
+          en.target._viewTimer = setTimeout(()=>{
+            viewObserver.unobserve(en.target);
+            if (viewSeen.has(id)) return;
+            viewSeen.add(id); viewQueue.add(id);
+            try { sessionStorage.setItem(viewKey(id), '1'); } catch(_){ /* מצב פרטי */ }
+            clearTimeout(viewTimer); viewTimer = setTimeout(flushViews, 2000);
+          }, 1500);
+        } else {
+          clearTimeout(en.target._viewTimer);
+        }
+      }), { threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] });
+      document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'hidden') flushViews(); });
+    }
+    el.dataset.itemView = it.id;
+    viewObserver.observe(el);
+  }
+
   /* ---------- עזרי תצוגה ---------- */
   function esc(s){ return escapeHtml(s == null ? '' : String(s)); }
   const shekel = n => n == null || n === '' ? '' : '₪' + Number(n).toLocaleString('he-IL');
@@ -340,6 +388,7 @@
       else { openThreads.delete(it.id); th.hidden = true; }
     });
     if (openThreads.has(it.id)) drawThread(el.querySelector('.thread'), it.id);
+    trackView(el, it);
     return el;
   }
 
