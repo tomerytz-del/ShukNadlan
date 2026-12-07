@@ -16743,6 +16743,11 @@ function propertyIsStale(p){
 /* כמו unpublished_listings ב-agent_reminder_findings: unpublished, לא ממתין
    לרישיון, unpublished_at עבר את הסף, ולא snooze/השתקה. בלי העמודה
    (המיגרציה עוד לא עלתה) לא נופלים ל-created_at. */
+/* כמו missing_house_number ב-agent_reminder_findings: פעיל, עם רחוב ובלי מספר בית. */
+function propertyMissingHouseNumber(p){
+  return !!p && p.status === 'active'
+    && !!String(p.street || '').trim() && !String(p.house_number || '').trim();
+}
 let unpublishedReminderHidden = new Set();
 function propertyIsUnpublishedWaiting(p){
   if (!p || p.status !== 'unpublished' || p.license_hold_at) return false;
@@ -16876,8 +16881,7 @@ function filterProperties(rows, f){
     if (f.extra === 'not_shared' && p.shared_with_partners) return false;
     if (f.extra === 'no_images'  && propertyHasImage(p)) return false;
     if (f.extra === 'no_video'   && propertyHasVideo(p)) return false;
-    /* כמו missing_house_number ב-agent_reminder_findings: פעיל, עם רחוב ובלי מספר בית */
-    if (f.extra === 'no_house'   && !(p.status === 'active' && String(p.street || '').trim() && !String(p.house_number || '').trim())) return false;
+    if (f.extra === 'no_house'   && !propertyMissingHouseNumber(p)) return false;
     if (f.extra === 'expiring'   && !propertyIsExpiring(p)) return false;
     if (f.extra === 'stale'      && !propertyIsStale(p)) return false;
     if (f.extra === 'expired'    && !propertyIsExpired(p)) return false;
