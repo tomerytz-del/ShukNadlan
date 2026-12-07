@@ -3299,7 +3299,7 @@ async function openReviewFromParam(id){
 const REMINDER_FILTERS = {
   missing_images: 'no_images', expiring_listings: 'expiring',
   stale_listings: 'stale', video_opportunity: 'no_video', idle_listings: 'new',
-  unpublished_listings: 'unpublished',
+  unpublished_listings: 'unpublished', missing_house_number: 'no_house',
 };
 
 /* כל פקדי הסינון של "הנכסים שלי" (בלי המיון). רשימה אחת, כי שלושה מקומות
@@ -16740,6 +16740,12 @@ function propertyIsStale(p){
                            new Date(p.updated_at || p.created_at).getTime());
   return touched < Date.now() - priceOf('agent_reminder_stale_days', 60) * 86400000;
 }
+/* כמו missing_house_number ב-agent_reminder_findings: פעיל, עם רחוב ובלי מספר
+   בית. קרקע (אותו regex כמו LAND_TYPE_RE) פטורה - אין לה מספר בית. */
+function propertyMissingHouseNumber(p){
+  return !!p && p.status === 'active' && !/מגרש|קרקע|נחל|משק|חקלא/.test(p.property_type || '')
+    && !!String(p.street || '').trim() && !String(p.house_number || '').trim();
+}
 /* כמו unpublished_listings ב-agent_reminder_findings: unpublished, לא ממתין
    לרישיון, unpublished_at עבר את הסף, ולא snooze/השתקה. בלי העמודה
    (המיגרציה עוד לא עלתה) לא נופלים ל-created_at. */
@@ -16876,6 +16882,7 @@ function filterProperties(rows, f){
     if (f.extra === 'not_shared' && p.shared_with_partners) return false;
     if (f.extra === 'no_images'  && propertyHasImage(p)) return false;
     if (f.extra === 'no_video'   && propertyHasVideo(p)) return false;
+    if (f.extra === 'no_house'   && !propertyMissingHouseNumber(p)) return false;
     if (f.extra === 'expiring'   && !propertyIsExpiring(p)) return false;
     if (f.extra === 'stale'      && !propertyIsStale(p)) return false;
     if (f.extra === 'expired'    && !propertyIsExpired(p)) return false;
@@ -17541,6 +17548,13 @@ function tabShortDate(ts){
 
 /* יחידת המחיר (‏price_unit, docs/price-unit.md): 'sqm' = למ״ר (בהשכרה למ״ר
    לחודש), ריק = לפי סוג העסקה. אותו כלל באתר (‏property-card.js). */
+/* טיוטה בלי מחיר נשמרת עם price = 0 (מציין מקום, create_property בגבריאלה; טריגר חוסם עלייה לאוויר).
+   "חסר מחיר" במקום ₪0, ורק לנכס שאינו באוויר ואינו סגור. */
+function propPriceMissingHtml(p){
+  return !(Number(p.price) > 0) && (p.status === 'unpublished' || p.status === 'draft')
+    ? '<span style="color:var(--brick);font-weight:700">חסר מחיר</span>' : '';
+}
+
 function propPriceUnitNote(p){
   const unit = p.price_unit || (p.deal_type === 'rent' ? 'month' : 'total');
   if (unit === 'sqm') return p.deal_type === 'rent' ? 'למ״ר לחודש' : 'למ״ר';
@@ -17557,7 +17571,9 @@ function buildPropertyTab(p, agentId){
   // המחיר בגדול, ומתחתיו "לחודש + מע״מ" (3.13)
   const priceNote = [propPriceUnitNote(p),
     p.category === 'commercial' && p.price_includes_vat !== true ? '+ מע״מ' : ''].filter(Boolean).join(' ');
-  const priceHtml = `<span>${shekel(p.price)}</span>` + (priceNote ? `<span class="per">${priceNote}</span>` : '');
+  // טיוטה בלי מחיר נשמרת עם price = 0 (מציין מקום, ‏create_property בגבריאלה): "חסר מחיר" ולא ₪0, והעלייה לאוויר חסומה במסד
+  const priceHtml = propPriceMissingHtml(p)
+    || `<span>${shekel(p.price)}</span>` + (priceNote ? `<span class="per">${priceNote}</span>` : '');
   // השורה השנייה היא רק מה שמזהה ומה שדחוף: המספר שנמסר בטלפון, הסטטוס,
   // וכוכב הקידום. כל השאר מחכה לפתיחת הכרטיס.
   // ‏**וגם הימים בשוק** (propertyDaysOnMarket), לנכס שבאוויר: זה המספר
@@ -17627,8 +17643,9 @@ function buildPropertyCard(p, agentId){
   const officeView = propIsOfficeView(p, agentId);
 
   const unitNote = propPriceUnitNote(p);
-  const priceHtml = shekel(p.price) + (unitNote ? ` <span class="per">${unitNote}</span>` : '')
-    + (p.category === 'commercial' && p.price_includes_vat !== true ? ' <span class="per">+ מע״מ</span>' : '');
+  const priceHtml = propPriceMissingHtml(p)
+    || shekel(p.price) + (unitNote ? ` <span class="per">${unitNote}</span>` : '')
+      + (p.category === 'commercial' && p.price_includes_vat !== true ? ' <span class="per">+ מע״מ</span>' : '');
   // ‏promoted_until ריק = קידום ידני/היסטורי בלי מועד סיום, נחשב פעיל
   const isCurrentlyPromoted = propertyIsPromoted(p);
   // תוקף המודעה הוא תזכורת לסוכן/ת בלבד — הוא לא מוריד את הנכס מהאתר
@@ -17885,6 +17902,16 @@ function buildPropertyCard(p, agentId){
       label:'דף נכס', icon:'link', cls:'pc-wide-only',
       title:'פתיחת עמוד הנכס באתר בלשונית חדשה',
       href:'/property?id=' + encodeURIComponent(p.id), blank:true,
+    });
+  }
+
+  // ניווט לנכס ב-Waze, בכל סטטוס: מגיעים גם לנכס שעוד לא באוויר. בלי כתובת
+  // ובלי פין מדויק אין אריח (propertyWazeHref), כדי לא לנווט לנקודה משוערת.
+  const wazeHref = propertyWazeHref(p);
+  if (wazeHref){
+    addQuickAction(actions, {
+      label:'ניווט', icon:'map',
+      title:'ניווט לנכס ב-Waze', href: wazeHref, blank:true,
     });
   }
 
@@ -22999,6 +23026,57 @@ function buildCardTile(opts, kind){
   return el;
 }
 
+/* קישור הניווט של נכס. כתובת מלאה (רחוב ועיר) קודמת לפין: זה מה שהסוכן/ת
+   מכיר/ה, ו-Waze מוצא אותה. פין רק כשהוא מדויק - פין משוער (אזור תעשייה,
+   מרכז חלקה) היה שולח למקום שאין בו את הנכס, כמו בדף הנכס הציבורי. */
+function propertyWazeHref(p){
+  const street = [p.street, p.house_number].map(v => String(v ?? '').trim()).filter(Boolean).join(' ');
+  const city = String(p.city || '').trim();
+  if (p.street && city){
+    return 'https://waze.com/ul?q=' + encodeURIComponent(street + ', ' + city) + '&navigate=yes';
+  }
+  const lat = Number(p.lat), lng = Number(p.lng);
+  const approx = !!(window.ApproxLocation && ApproxLocation.isApprox(p));
+  if (p.lat != null && p.lng != null && Number.isFinite(lat) && Number.isFinite(lng) && !approx){
+    return `https://waze.com/ul?ll=${lat},${lng}&navigate=yes`;
+  }
+  return '';
+}
+
+/* כרטיס איש קשר (vCard 3.0) לשמירה בטלפון. בנייד נפתח חלון השיתוף של המכשיר
+   עם הקובץ (שם בוחרים "אנשי קשר"); בלי שיתוף קבצים, או במחשב, הקובץ יורד.
+   הקובץ נבנה בדפדפן ואינו נשלח לשום שרת. */
+function vcardEscape(v){
+  return String(v ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
+}
+function contactVcard(name, phone, note){
+  const digits = String(phone || '').replace(/\D/g, '');
+  const raw = String(phone || '').trim();
+  // כבר עם קידומת מדינה (‎+44…, ‎00972…) נשמר כמו שהוא; מספר מקומי מקבל ‎+972
+  const intl = /^(\+|00)/.test(raw) ? '+' + digits.replace(/^00/, '')
+    : digits.startsWith('972') ? '+' + digits : '+972' + digits.replace(/^0+/, '');
+  return ['BEGIN:VCARD', 'VERSION:3.0',
+    'N:;' + vcardEscape(name) + ';;;', 'FN:' + vcardEscape(name),
+    'TEL;TYPE=CELL:' + intl,
+    note ? 'NOTE:' + vcardEscape(note) : '',
+    'END:VCARD'].filter(Boolean).join('\r\n') + '\r\n';
+}
+async function saveContactToPhone(name, phone, note){
+  const clean = String(name || '').trim() || 'איש קשר';
+  const file = new File([contactVcard(clean, phone, note)],
+    clean.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.vcf', { type:'text/vcard' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files:[file] })){
+      await navigator.share({ files:[file], title: clean });
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;   // סגרו את חלון השיתוף
+  }
+  downloadBlob(file, file.name);
+  showToast('הקובץ ירד. פתיחה שלו מוסיפה את איש הקשר לטלפון.');
+}
+
 function addQuickAction(grid, opts){
   const el = buildCardTile(opts, 'pc-tile');
   grid.appendChild(el);
@@ -25333,6 +25411,12 @@ function buildClientCard(c){
     moreItems.push({ label:'⭐ בקשת חוות דעת',
       onClick:()=> requestReviewInvite('client', c.id, (c.full_name || '').trim(), c.phone) });
   }
+  // שמירה באנשי הקשר של הטלפון (saveContactToPhone). לפני "היסטוריית קשר",
+  // שחייבת להישאר האחרונה: השורה שאחרי buildCardMenu מסמנת את הכפתור האחרון.
+  if (tel.replace(/\D/g, '').length >= 9){
+    moreItems.push({ label:'📇 שמירה באנשי הקשר',
+      onClick:()=> saveContactToPhone(c.full_name, c.phone, owner ? 'בעל/ת נכס' : 'לקוח/ה') });
+  }
   // היסטוריית הקשר - לכולם; השיחות שבה רק למי שיש לו/ה יומן שיחות (toggleClientCalls)
   moreItems.push({ label:'🕓 היסטוריית קשר',
     onClick:()=> toggleClientCalls(c, more.querySelector('.client-calls-btn'), el) });
@@ -25536,10 +25620,14 @@ function boardMatchRow(m){
     stated.length ? `צוין במודעה: ${stated.join(', ')}` : '',
     unverified.length ? `לוודא במודעה: ${unverified.join(', ')}` : '',
   ].filter(Boolean).map(esc).join(' · ');
+  // למה הציון אינו 100%: אותם reasons של client_property_match שמוצגים בנכסים.
+  // המסד מחזיר אותם מ-20271215090000, והשורה לא הציגה אותם.
+  const gaps = Array.isArray(m.reasons) ? m.reasons.filter(Boolean) : [];
   return `<div class="mb-row">
       <div class="mb-main">
         <div class="mb-line">${bits}</div>
         ${feats ? `<div class="lead-meta">${feats}</div>` : ''}
+        ${gaps.length ? `<div class="match-gap">${gaps.map(esc).join(' · ')}</div>` : ''}
         <div class="mb-price"><b>${shekel(m.price)}</b>${m.deal_type === 'rent' ? ' לחודש' : ''}${esc(psm)}${was}</div>
       </div>
       <span class="mb-score" title="לפי מה שמופיע במודעה, כולל מאפיינים שהיא ציינה">${esc(m.score)}%</span>
@@ -28214,6 +28302,12 @@ const NOTIF_TYPES = [
   { type:'match_digest',   tone:'',       goto:'accAlerts',   focus:'#alertsList',
     title:'סיכום התאמות - שלוש פעמים ביום',
     sub:'כמה נכסים חדשים התאימו ללקוחות שלך, והבולטים שבהם; וכמה מהנכסים שלך מתאימים ללקוחות של סוכנים אחרים, עם הפרטים שלהם ליצירת קשר - לפי רמת השיתוף שהם הגדירו.' },
+  /* ירידת מחיר במודעת לוח (יד2 / מדלן) שמתאימה ללקוח/ה בקובץ. התראה אחת ביום
+     לכל היותר (board_price_drop_run, 20280122100000), ועם לקוח/ה אחד/ת היא
+     נפתחת על ההתאמות שלו/ה. docs/listing-inventory.md */
+  { type:'board_price_drop', tone:'',     goto:'accClients',  focus:'#clientsList',
+    title:'ירידת מחיר במודעה שמתאימה ללקוח/ה',
+    sub:'מודעה ביד2 או במדלן שמתאימה ללקוח/ה בקובץ שלך ירדה במחיר. לכל היותר פעם ביום, ורק מודעה שעדיין באוויר.' },
   /* הסיכום היומי של המנטור (office-coach, kind=agent): התראה אחת בבוקר, רק כשנכתב
      סיכום חדש - יום בלי שינוי מאתמול אינו מצלצל. docs/coaches.md */
   { type:'coach_daily',    tone:'',       goto:'accMyDashboard', focus:'#myDash',
@@ -28256,6 +28350,13 @@ const NOTIF_TYPES = [
   { type:'agenda_reminder', tone:'deal', goto:'accAgenda',  focus:'#agList',
     title:'תזכורות מהיומן',
     sub:'פגישה שמתקרבת, משימה שהגיע זמנה או שבאיחור. בוואטסאפ היא יוצאת גם בשעות השקט, כי את השעה קבעת בעצמך.',
+    when: ()=> assistantTierOk(),
+    refresh: ()=> loadAgenda() },
+  /* סדר היום: הודעה אחת בבוקר עם הפגישות והמשימות של היום, רק ביום שיש בו
+     משהו ביומן (agent_agenda_daily_run, 20280122100000). docs/agent-agenda.md */
+  { type:'agenda_daily', tone:'', goto:'accAgenda', focus:'#agList',
+    title:'סדר היום בבוקר',
+    sub:'הודעה אחת בבוקר: הפגישות והמשימות של היום, ומה שנשאר פתוח מהימים הקודמים. רק ביום שיש בו משהו ביומן.',
     when: ()=> assistantTierOk(),
     refresh: ()=> loadAgenda() },
   { type:'deal_closed',    tone:'deal',   goto:'accTeam',     focus:'#teamList',
@@ -29560,6 +29661,8 @@ const REMINDER_KINDS = [
     sub:'לא נכנסה מודעה חדשה מזה זמן. זו התזכורת היחידה שאינה על נכס מסוים אלא על הקצב.' },
   { kind:'video_opportunity', title:'נכסים בלי סרטון או סיור',
     sub:'טיפ ולא משימה, ולכן הוא חוזר לכל היותר פעם בחודש גם כשהתדירות יומית.' },
+  { kind:'missing_house_number', title:'נכסים בלי מספר בית',
+    sub:'מודעה פעילה עם רחוב ובלי מספר בית. בלי המספר הסיכה על המפה מקורבת והנכס לא משויך לשכונה. חוזר לכל היותר אחת לשבועיים.' },
   { kind:'unpublished_listings', title:'נכסים שלא באוויר',
     sub:'טיוטה שלא פורסמה, או מודעה שירדה. הגיל נמדד מרגע הירידה, לא מיצירת הנכס. המתנה לרישיון, לא עכשיו, ובלי תזכורת לא נספרים. השורה הזו בתזכורת הישנה כבויה עד שמדליקים אותה.' },
 ];

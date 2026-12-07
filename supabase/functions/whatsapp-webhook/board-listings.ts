@@ -53,6 +53,8 @@ export type BoardListingRow = {
   neighborhood?: unknown;
   score?: unknown;
   price_was?: unknown;
+  // הפערים שהמנוע החזיר (client_property_match.reasons): למה הציון אינו 100%
+  reasons?: unknown;
   // מ-20271215090000, בשמות בעברית (agent.ts ממיר מהקודים): מה שהלקוח/ה ביקש/ה
   // והמודעה ציינה, ודרישות החובה שהיא לא ציינה. ריק במודעה הוא "לא צוין", לא "אין".
   features_matched?: unknown;
@@ -717,6 +719,9 @@ export function presentBoardListings(
     if (score !== null) item.score = score;
     const was = finite(row.price_was);
     if (was !== null && was > 0) item.price_was = was;
+    // למה הציון אינו 100%: אותם reasons של המנוע שחוזרים בנכסים (gaps)
+    const gaps = texts(row.reasons);
+    if (gaps.length) item.gaps = gaps;
     const stated = texts(row.features_matched);
     if (stated.length) item.features_matched = stated;
     const unverified = texts(row.features_unverified);
@@ -747,7 +752,8 @@ export function presentBoardListings(
           "score הוא אותו ציון התאמה של הנכסים. features_matched: מה שהלקוח/ה ביקש/ה והמודעה ציינה, " +
           "וזה כבר בציון. features_unverified: דרישת חובה שהמודעה לא ציינה. זה לא אומר שאין אותה בנכס, " +
           "ולכן אל תאמרי שחסר, אמרי שיש לוודא. condition הוא מצב הנכס כפי שכתוב במודעה. " +
-          "price_was הוא המחיר לפני ירידה ב-30 הימים האחרונים. הסדר כבר מדורג: אל תמייני מחדש."
+          "price_was הוא המחיר לפני ירידה ב-30 הימים האחרונים. gaps: למה הציון אינו 100%, כמו בנכסים. " +
+          "הסדר כבר מדורג: אל תמייני מחדש."
         : "אין שכונה במודעות. אם נשאלה שכונה, אל תאמרי שהמודעה בה."),
   ];
   if (opts.buttons) {
