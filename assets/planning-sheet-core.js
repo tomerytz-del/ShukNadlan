@@ -513,16 +513,23 @@
   // מימין לשמאל, והעמודים מופרדים. pages: מערך לכל עמוד של { str, transform }.
   // זו הצורה של scripts/fixtures/planning_sheet/*.pdfjs.txt - שינוי כאן משנה
   // את מה שהמפענח נבדק מולו.
+  var ROW_GAP = 2.5;   // בנקודות PDF. שורות הדף רחוקות זו מזו פי כמה
   function textFromItems(pages) {
     return pages.map(function (items) {
-      var rows = {};
+      var list = [];
       items.forEach(function (it) {
-        if (!it || !it.str || !it.str.trim()) return;
-        var y = Math.round(it.transform[5] / 3) * 3;
-        (rows[y] = rows[y] || []).push({ x: it.transform[4], s: it.str });
+        if (it && it.str && it.str.trim()) list.push({ x: it.transform[4], y: it.transform[5], s: it.str });
       });
-      return Object.keys(rows).map(Number).sort(function (a, b) { return b - a; }).map(function (y) {
-        return rows[y].sort(function (a, b) { return b.x - a.x; }).map(function (i) { return i.s; }).join(' ');
+      list.sort(function (a, b) { return b.y - a.y; });
+      // שורה = פריטים שהגובה שלהם קרוב לראשון בה. לא עיגול לרשת קבועה: תווית
+      // ב-700.4 והערך שלה ב-700.6 היו נופלים לשני צדי הגבול ונקראים כשתי שורות.
+      var rows = [], top = null;
+      list.forEach(function (it) {
+        if (top === null || top - it.y > ROW_GAP) { rows.push([]); top = it.y; }
+        rows[rows.length - 1].push(it);
+      });
+      return rows.map(function (row) {
+        return row.sort(function (a, b) { return b.x - a.x; }).map(function (i) { return i.s; }).join(' ');
       }).join('\n');
     }).join('\n\f\n');
   }

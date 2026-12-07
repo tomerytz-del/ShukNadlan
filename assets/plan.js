@@ -232,9 +232,11 @@
   const PDF_BASE = '/vendor/pdfjs-dist@6.5.438/';   // אותה גרסה כמו ב-assets/tour3d.js
   const UP_SITE = 'https://up.intertown.co.il/afl/public';
   const MAX_PDF = 15 * 1024 * 1024, MAX_PAGES = 40, STALE_DAYS = 90;
+  const AFULA_CODE = 7700;   // סמל היישוב בלמ"ס, כפי שהוא חוזר משכבת המגרשים
   const SAVE_FAILED = 'השמירה לא הצליחה. נסה/י שוב בעוד רגע.';
   let sheetOn = false;   // השרת מכיר את הפעולה sheet, והתוצאה של הקישור כבר שמורה
   let saved = null;      // { sheet, built_main, built_service, saved_at }
+  let uploading = false;
   let draft = null;      // מה שהוקלד במחשבון: { area, main, service } כמחרוזות
 
   /* תשובה של open/complete/sheet. שרת מלפני המיגרציה אינו מחזיר את המפתח, ואז
@@ -250,7 +252,10 @@
   function heDate(iso){ const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? m[3] + '.' + m[2] + '.' + m[1] : ''; }
 
   function sheetAllowed(link, s){
-    return !!(sheetOn && PS && s && s.gush && s.helka && (!link.city || /עפולה/.test(link.city)));
+    // עפולה בלבד: לפי העיר של הקישור, ובקישור של גוש/חלקה (שאין בו עיר) לפי
+    // קוד היישוב של המגרש. בלי אחד מהם החלק אינו מוצג - לא מנחשים עיר.
+    const afula = link.city ? /עפולה/.test(link.city) : s && s.settlement_code === AFULA_CODE;
+    return !!(sheetOn && PS && s && s.gush && s.helka && afula);
   }
   function sheetIsStale(sheet){
     const t = sheet.issued ? Date.parse(sheet.issued) : NaN;
@@ -309,7 +314,8 @@
     const str = v => v == null ? '' : String(v);
     const lot = PS.lotArea(saved.sheet, s.area_sqm);
     draft = { area: str(lot.area), main: str(saved.built_main), service: str(saved.built_service),
-      areaFrom: lot.from === 'registered' ? 'השטח הרשום של החלקה' : 'שטח המגרש מדף המידע' };
+      areaFrom: lot.from === 'registered' ? 'השטח הרשום של החלקה, ואפשר לשנות'
+        : lot.from === 'sheet' ? 'שטח המגרש מדף המידע, ואפשר לשנות' : 'שטח המגרש לא נמצא בדף - מזינים אותו כאן' };
   }
 
   function calcHtml(){
@@ -318,7 +324,7 @@
     return '<div class="card"><p class="sec-title">כמה נשאר לבנות</p>' +
       '<div class="calc-in">' + field('calcArea', 'שטח המגרש (מ"ר)', 'area') +
       field('calcMain', 'בנוי היום - עיקרי (מ"ר)', 'main') + field('calcService', 'בנוי היום - שירות (מ"ר)', 'service') + '</div>' +
-      '<p class="note">' + esc(draft.areaFrom) + ', ואפשר לשנות. השטח הבנוי אינו מופיע בדף המידע: לוקחים אותו מהיתר הבנייה או מתיק הבניין.</p>' +
+      '<p class="note">' + esc(draft.areaFrom) + '. השטח הבנוי אינו מופיע בדף המידע: לוקחים אותו מהיתר הבנייה או מתיק הבניין.</p>' +
       '<div id="calcOut"></div>' +
       '<button class="act no-print" type="button" data-act="built-save">שמירת השטח הבנוי</button>' +
       '<p class="act-msg" id="calcMsg" role="status"></p></div>';
@@ -387,8 +393,10 @@
     const task = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
     try {
       const doc = await task.promise;
+      // קובץ ארוך מהתקרה אינו נקרא חלקית: זכויות שבעמוד שלא נקרא היו מוצגות "לא חולץ"
+      if (doc.numPages > MAX_PAGES) { const e = new Error('too_long'); e.tooLong = true; throw e; }
       const pages = [];
-      for (let p = 1; p <= Math.min(doc.numPages, MAX_PAGES); p++) {
+      for (let p = 1; p <= doc.numPages; p++) {
         pages.push((await (await doc.getPage(p)).getTextContent()).items);
       }
       return PS.textFromItems(pages);
@@ -409,7 +417,8 @@
       rec = PS.parse(await pdfText(file));
     } catch(err) {
       console.warn('planning sheet pdf:', err);
-      setMsg('sheetMsg', 'לא הצלחנו לקרוא את הקובץ. כדאי לשמור אותו שוב מאתר הוועדה ולנסות שוב.', true);
+      setMsg('sheetMsg', err.tooLong ? 'הקובץ ארוך מדי (עד ' + MAX_PAGES + ' עמודים). דף מידע תכנוני קצר בהרבה - כדאי לבדוק שזה הקובץ הנכון.'
+        : 'לא הצלחנו לקרוא את הקובץ. כדאי לשמור אותו שוב מאתר הוועדה ולנסות שוב.', true);
       return;
     }
     if (!rec.ok) {
@@ -418,13 +427,24 @@
         : 'לא זיהינו דף מידע תכנוני בקובץ הזה.', true);
       return;
     }
-    if (!PS.matchesParcel(rec, s.gush, s.helka)) {
-      setMsg('sheetMsg', 'הדף שהועלה שייך לגוש ' + rec.land.gush + (rec.land.parcels && rec.land.parcels.length
-        ? ' חלקה ' + rec.land.parcels.slice(0, 6).join(', ') : '') + ', והבדיקה כאן היא על גוש ' + s.gush + ' חלקה ' + s.helka + '. הדף לא צורף.', true);
+    if (rec.land.gush == null || !(rec.land.parcels || []).length) {
+      setMsg('sheetMsg', 'לא הצלחנו לקרוא מהדף את הגוש והחלקה, ולכן אי אפשר לוודא שהוא שייך לחלקה הזו. הדף לא צורף.', true);
       return;
     }
+    if (!PS.matchesParcel(rec, s.gush, s.helka)) {
+      setMsg('sheetMsg', 'הדף שהועלה שייך לגוש ' + rec.land.gush + ' חלקה ' + rec.land.parcels.slice(0, 6).join(', ') + ', והבדיקה כאן היא על גוש ' + s.gush + ' חלקה ' + s.helka + '. הדף לא צורף.', true);
+      return;
+    }
+    // מה שהוקלד במחשבון (שטח מגרש שתוקן, שטח בנוי שעוד לא נשמר) נשאר אחרי החלפת הדף
+    const typed = draft;
     try {
-      takeSheet(await call('sheet', { sheet: rec }));
+      const res = await call('sheet', { sheet: rec });
+      if (!res.sheet || !res.sheet.sheet) {
+        setMsg('sheetMsg', 'הדף נשמר, אבל לא הצלחנו להציג אותו כרגע. רענן/י את העמוד.', true);
+        return;
+      }
+      takeSheet(res);
+      if (typed) draft = typed;
     } catch(err) {
       console.warn('planning-link sheet:', err);
       setMsg('sheetMsg', err.userMessage || SAVE_FAILED, true);
@@ -438,7 +458,10 @@
     if (e.target.id !== 'sheetFile' || !shareState) return;
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
-    if (file) uploadSheet(file);
+    if (!file || uploading) return;
+    // קובץ שני בזמן שהראשון נקרא: שתי התשובות היו מתחרות על מה שמוצג
+    uploading = true;
+    uploadSheet(file).finally(() => { uploading = false; });
   });
 
   /* מה שנכנס לשיתוף: הזכויות שחולצו, ומה שנשאר לבנות אם הוזן שטח בנוי */
@@ -469,6 +492,7 @@
       designation: r.land_use_designation || (approved ? approved.designation : null),
       neighborhood: r.neighborhood || null, pin_source: r.pin_source || null,
       plans, detailed: (r.applicable_plans || []).map(p => p && p.number).filter(Boolean).slice(0, 8),
+      settlement_code: r.cbs_settlement_code || null,
     };
   }
 
