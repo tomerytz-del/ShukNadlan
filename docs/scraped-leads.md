@@ -398,7 +398,7 @@ select public.scraped_lead_add('{
 - **ליד בעלים פתוח גם ל-Pay&GO (`free`)** - גם בסבב וגם למי שתפס/ה את הביקוש,
   בחינם, כי הליד נולד `unlocked` ולא עובר ב-`claim_lead`. אחרי ההשקה הליד
   נולד `masked` ונפתח דרך `claim_lead` - ומ-9.11.2026 גם `free` יכול/ה לפתוח
-  אותו, ב-₪69 (‏`ppl_price_owner_free`), מול ₪50 במנוי (‏`docs/pricing-and-tiers.md`).
+  אותו, ב-₪50 (‏`ppl_price_owner_free`), כמו במנוי (‏`docs/pricing-and-tiers.md`).
 - **פוסט שהסתיים לו חלון ההשקה** בעודו `pending_consent` יורד מהתצוגה, וחוזר
   אחרי 7 ימים כביקוש פתוח רגיל, בלי התראה שנייה.
 
