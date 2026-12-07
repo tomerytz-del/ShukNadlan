@@ -178,7 +178,7 @@ const ACC_BY_TYPE: Record<string, string> = {
   market_nudge: "accProperties",
   platform_upgrade: "accSubscriptions",
   agenda_reminder: "accAgenda",
-  // סדר היום בבוקר (20280122090000): היומן, לא פריט אחד
+  // סדר היום בבוקר (20280122100000): היומן, לא פריט אחד
   agenda_daily: "accAgenda",
   // ירידת מחיר במודעת לוח שמתאימה ללקוח/ה. עם לקוח/ה אחד/ת action_path
   // פותח את ההתאמות שלו/ה; עם כמה, רשימת הלקוחות.

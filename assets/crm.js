@@ -28286,7 +28286,7 @@ const NOTIF_TYPES = [
     title:'סיכום התאמות - שלוש פעמים ביום',
     sub:'כמה נכסים חדשים התאימו ללקוחות שלך, והבולטים שבהם; וכמה מהנכסים שלך מתאימים ללקוחות של סוכנים אחרים, עם הפרטים שלהם ליצירת קשר - לפי רמת השיתוף שהם הגדירו.' },
   /* ירידת מחיר במודעת לוח (יד2 / מדלן) שמתאימה ללקוח/ה בקובץ. התראה אחת ביום
-     לכל היותר (board_price_drop_run, 20280122090000), ועם לקוח/ה אחד/ת היא
+     לכל היותר (board_price_drop_run, 20280122100000), ועם לקוח/ה אחד/ת היא
      נפתחת על ההתאמות שלו/ה. docs/listing-inventory.md */
   { type:'board_price_drop', tone:'',     goto:'accClients',  focus:'#clientsList',
     title:'ירידת מחיר במודעה שמתאימה ללקוח/ה',
@@ -28336,7 +28336,7 @@ const NOTIF_TYPES = [
     when: ()=> assistantTierOk(),
     refresh: ()=> loadAgenda() },
   /* סדר היום: הודעה אחת בבוקר עם הפגישות והמשימות של היום, רק ביום שיש בו
-     משהו ביומן (agent_agenda_daily_run, 20280122090000). docs/agent-agenda.md */
+     משהו ביומן (agent_agenda_daily_run, 20280122100000). docs/agent-agenda.md */
   { type:'agenda_daily', tone:'', goto:'accAgenda', focus:'#agList',
     title:'סדר היום בבוקר',
     sub:'הודעה אחת בבוקר: הפגישות והמשימות של היום, ומה שנשאר פתוח מהימים הקודמים. רק ביום שיש בו משהו ביומן.',
