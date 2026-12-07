@@ -403,9 +403,15 @@
     };
   }
 
+  // רשומה של parse, או אותה רשומה כפי שהיא חוזרת מהמסד (‏cleanSheet בשרת אינה
+  // שומרת את ok). נבדק לפי מה שהפונקציות קוראות, לא לפי הדגל.
+  function isRecord(record) {
+    return !!record && record.ok !== false && !!record.land && !!record.rights;
+  }
+
   // הדף שייך לחלקה שנבדקת? מגרש יכול לכלול כמה חלקות, ודי שאחת מהן תתאים.
   function matchesParcel(record, gush, helka) {
-    if (!record || !record.ok || record.land.gush == null) return false;
+    if (!isRecord(record) || record.land.gush == null) return false;
     return Number(record.land.gush) === Number(gush) && record.land.parcels.indexOf(Number(helka)) >= 0;
   }
 
@@ -415,7 +421,7 @@
   // מההיתר. בלי שטח בנוי אין "נשאר": שדה ריק אינו אפס.
   function compute(record, input) {
     var area = Number(input && input.area);
-    if (!record || !record.ok || !(area > 0)) return null;
+    if (!isRecord(record) || !(area > 0)) return null;
     var r = record.rights;
     var main = mainPct(r), service = servicePct(r), total = val(r, 'total');
     // סה"כ שחסר בדף משלימים מעיקרי ועוד שירות. סה"כ שיש עליו סתירה בין
@@ -446,11 +452,99 @@
     };
   }
 
+  // ── תצוגה ────────────────────────────────────────────────────────────────
+  // שם לכל שדה, בסדר שבו הוא מוצג. הדף, ואחריו ה-CRM וגבריאלה, מציגים מאותה
+  // רשימה: שדה שנוסף ל-FIELDS בלי שם כאן היה מחולץ, נשמר ולא מוצג, ולכן
+  // scripts/planning_sheet_test.cjs משווה את שתי הרשימות.
+  var LABELS = [
+    ['total', 'סה"כ שטחי בנייה'], ['main_total', 'שטח עיקרי'], ['main_above', 'עיקרי - על קרקעי'],
+    ['main_below', 'עיקרי - תת קרקעי'], ['service_total', 'שטחי שירות'], ['service_above', 'שירות - על קרקעי'],
+    ['service_below', 'שירות - תת קרקעי'], ['coverage', 'תכסית'], ['units_per_dunam', 'יחידות דיור לדונם'],
+    ['floors', 'מספר קומות'], ['floors_above', 'קומות מעל מפלס הכניסה'], ['floors_below', 'קומות מתחת למפלס הכניסה'],
+    ['height', 'גובה מבנה'], ['setback_front', 'קו בניין קדמי'], ['setback_rear', 'קו בניין אחורי'],
+    ['setback_side', 'קו בניין צדדי'], ['setback_side_right', 'קו בניין צדדי ימני'],
+    ['setback_side_left', 'קו בניין צדדי שמאלי'], ['min_lot', 'גודל מגרש מינימלי']
+  ];
+  var UNIT_TEXT = { pct: '%', sqm: ' מ"ר', m: " מ'", units: ' יח"ד', floors: ' קומות' };
+
+  function fmt(n) { return Number(n).toLocaleString('he-IL', { maximumFractionDigits: 2 }); }
+
+  // השורות להצגה: מה שחולץ, ועוד שדה מרכזי שהדף לא נתן (value: null, "לא חולץ").
+  // value הוא טקסט מוכן: מספר עם יחידה, הערכים שהתוכניות חלוקות בהם, או נוסח הדף.
+  function describe(record) {
+    if (!isRecord(record)) return [];
+    var missing = record.missing || [], rows = [];
+    LABELS.forEach(function (pair) {
+      var r = record.rights[pair[0]];
+      if (!r) {
+        if (missing.indexOf(pair[0]) >= 0) rows.push({ key: pair[0], label: pair[1], value: null, isText: false, notes: [] });
+        return;
+      }
+      var u = UNIT_TEXT[r.unit] || '', split = !!(r.options && r.options.length), value;
+      if (r.value != null) value = fmt(r.value) + u;
+      else if (split) value = r.options.map(function (o) { return fmt(o.value) + u + (o.plan ? ' (' + o.plan + ')' : ''); }).join(' או ');
+      else value = r.text || '';
+      rows.push({
+        key: pair[0], label: pair[1], value: value, isText: r.value == null, perTashrit: !!r.perTashrit,
+        notes: [
+          split ? 'התוכניות חלוקות, ולכן לא נבחר ערך' : (r.plan ? 'מתוכנית ' + r.plan : ''),
+          r.note || '',
+          r.perTashrit ? 'הדף מפנה לתשריט - הערך בפועל לפי התשריט' : '',
+          r.more ? 'יש הוראות נוספות בדף המידע' : ''
+        ].filter(Boolean)
+      });
+    });
+    return rows;
+  }
+
+  // שטח המגרש לחישוב. האחוזים בדף הם משטח המגרש, והדף נותן אותו - אבל מגרש של
+  // כמה חלקות (עפ/מק/22/302: 21 חלקות) אינו השטח של החלקה שנבדקה, ואז ברירת
+  // המחדל היא השטח הרשום שלה. from אומר מאיפה המספר, כדי שיוצג ליד השדה.
+  function lotArea(record, registered) {
+    var land = (record && record.land) || {};
+    var sheet = Number(land.lotArea) > 0 ? Number(land.lotArea) : null;
+    var reg = Number(registered) > 0 ? Number(registered) : null;
+    var single = (land.parcels || []).length === 1;
+    if (sheet && (single || !reg)) return { area: sheet, from: 'sheet' };
+    return reg ? { area: reg, from: 'registered' } : { area: null, from: null };
+  }
+
+  // פריטי הטקסט של pdf.js -> הטקסט ש-parse קורא: פריטים באותו גובה הם שורה,
+  // מימין לשמאל, והעמודים מופרדים. pages: מערך לכל עמוד של { str, transform }.
+  // זו הצורה של scripts/fixtures/planning_sheet/*.pdfjs.txt - שינוי כאן משנה
+  // את מה שהמפענח נבדק מולו.
+  var ROW_GAP = 2.5;   // בנקודות PDF. שורות הדף רחוקות זו מזו פי כמה
+  function textFromItems(pages) {
+    return pages.map(function (items) {
+      var list = [];
+      items.forEach(function (it) {
+        if (it && it.str && it.str.trim()) list.push({ x: it.transform[4], y: it.transform[5], s: it.str });
+      });
+      list.sort(function (a, b) { return b.y - a.y; });
+      // שורה = פריטים שהגובה שלהם קרוב לראשון בה. לא עיגול לרשת קבועה: תווית
+      // ב-700.4 והערך שלה ב-700.6 היו נופלים לשני צדי הגבול ונקראים כשתי שורות.
+      var rows = [], top = null;
+      list.forEach(function (it) {
+        if (top === null || top - it.y > ROW_GAP) { rows.push([]); top = it.y; }
+        rows[rows.length - 1].push(it);
+      });
+      return rows.map(function (row) {
+        return row.sort(function (a, b) { return b.x - a.x; }).map(function (i) { return i.s; }).join(' ');
+      }).join('\n');
+    }).join('\n\f\n');
+  }
+
   root.PlanningSheet = {
     parse: parse,
     compute: compute,
     matchesParcel: matchesParcel,
     normPlan: normPlan,
-    CORE_KEYS: CORE_KEYS
+    describe: describe,
+    lotArea: lotArea,
+    textFromItems: textFromItems,
+    fmt: fmt,
+    CORE_KEYS: CORE_KEYS,
+    LABELS: LABELS,
+    FIELD_KEYS: FIELDS.map(function (f) { return f[0]; })
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
