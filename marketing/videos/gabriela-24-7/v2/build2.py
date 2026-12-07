@@ -1,0 +1,70 @@
+"""Assemble the Gabriela 24/7 reel v2 (9:16): lip-synced clips, a full-width WhatsApp scroll, overlays, captions, audio."""
+import json, subprocess, os
+D = os.path.dirname(os.path.abspath(__file__))
+VO = os.path.join(D, 'vo')
+LIB = os.path.join(D, '..', 'swipe-reel', 'assets', 'lib')
+S = 1080 / 390  # chat css px -> video px
+TOTAL = 28.0
+def run(args): subprocess.run(['ffmpeg', '-v', 'error', '-y'] + args, check=True)
+def o(n): return os.path.join(D, 'o', n + '.png')
+V = ['-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', '-r', '30', '-an']
+
+# A 0-3.5: hook, second line at "תנו לי".
+run(['-i', f'{VO}/lsA.mp4', '-i', o('hook1'), '-i', o('hook2'), '-filter_complex',
+     "[0:v]fps=30[v];[v][1:v]overlay=enable='lt(t,1.4)'[a];[a][2:v]overlay=enable='gte(t,1.4)'[out]",
+     '-map', '[out]', '-t', '3.5'] + V + [f'{D}/segA.mp4'])
+# B 3.5-8.9: name card, 24/7 at "עשרים וארבע שבע" (7.84 global = 4.34 local).
+run(['-i', f'{VO}/lsB.mp4', '-i', o('intro'), '-i', o('intro247'), '-filter_complex',
+     "[0:v]fps=30,tpad=stop_mode=clone:stop_duration=0.1[v];[v][1:v]overlay=enable='lt(t,4.3)'[a];[a][2:v]overlay=enable='gte(t,4.3)'[out]",
+     '-map', '[out]', '-t', '5.4'] + V + [f'{D}/segB.mp4'])
+
+# C 8.9-21.3: the chat, scrolled. Keyframes (local s, list y in css px).
+C0, CLEN, VIEW_TOP, VIEW_H = 8.9, 12.4, 302, 1258
+keys = [(0, 0), (2.5, 0), (3.1, 165), (4.4, 165), (4.9, 463), (5.9, 463), (6.4, 761), (8.7, 761), (9.2, 926), (9.6, 926), (10.1, 1206), (CLEN, 1206)]
+expr = str(keys[-1][1] * S)
+for (t0, y0), (t1, y1) in reversed(list(zip(keys, keys[1:]))):
+    p = f'((t-{t0})/{t1 - t0})'
+    expr = f'if(lt(t,{t1}),{y0 * S:.1f}+{(y1 - y0) * S:.1f}*(3*{p}*{p}-2*{p}*{p}*{p}),{expr})'
+tap_t, bx, by, tap_y = 8.1, 224.5 * S, 1181, 761  # "שמרי לי את החיפוש", tapped while the view rests at 761
+rx, ry = bx - 80, VIEW_TOP + (by - tap_y) * S - 80
+run(['-loop', '1', '-framerate', '30', '-i', o('chatbg'),
+     '-loop', '1', '-framerate', '30', '-i', f'{D}/c_full.png',
+     '-loop', '1', '-framerate', '30', '-i', f'{D}/c_s1.png',
+     '-i', o('ben1'), '-i', o('ben2'), '-i', o('ben3'), '-i', o('ring'), '-filter_complex',
+     f"[1:v]crop=1080:{VIEW_H}:0:'{expr}'[lst];[2:v]crop=1080:{VIEW_H}:0:0[s1];"
+     f"[0:v][lst]overlay=0:{VIEW_TOP}[a];[a][s1]overlay=0:{VIEW_TOP}:enable='lt(t,1.0)'[b];"
+     "[b][3:v]overlay=enable='between(t,5.14,5.94)'[c];[c][4:v]overlay=enable='between(t,5.94,6.78)'[d];"
+     "[d][5:v]overlay=enable='between(t,6.78,8.1)'[e];"
+     f"[e][6:v]overlay={rx:.0f}:{ry:.0f}:enable='between(t,{tap_t},{tap_t + 0.55})'[out]",
+     '-map', '[out]', '-t', str(CLEN)] + V + [f'{D}/segC.mp4'])
+
+# E 21.3-25.3: "אתם חולמים על הדירה..." with the AI label.
+run(['-i', f'{VO}/lsE.mp4', '-i', o('label'), '-filter_complex', "[0:v]fps=30[v];[v][1:v]overlay[out]", '-map', '[out]', '-t', '4.0'] + V + [f'{D}/segE.mp4'])
+# F 25.3-28.0: end card.
+run(['-loop', '1', '-i', o('end'), '-vf', "scale=1080:1920,zoompan=z='1+0.0006*on':d=81:s=1080x1920:fps=30", '-t', '2.7'] + V + [f'{D}/segF.mp4'])
+
+with open(f'{D}/segs.txt', 'w') as f:
+    for s in 'ABCEF': f.write(f"file '{D}/seg{s}.mp4'\n")
+run(['-f', 'concat', '-safe', '0', '-i', f'{D}/segs.txt', '-c', 'copy', f'{D}/body.mp4'])
+
+caps = json.load(open(f'{D}/caps.json'))
+inputs, chain, last = ['-i', f'{D}/body.mp4'], '', '0:v'
+for i, (_, s, e) in enumerate(caps):
+    inputs += ['-i', o(f'cap{i}')]
+    chain += f"[{last}][{i + 1}:v]overlay=enable='between(t,{s},{e - 0.04})'[c{i}];"
+    last = f'c{i}'
+run(inputs + ['-filter_complex', chain.rstrip(';'), '-map', f'[{last}]'] + V + [f'{D}/video_noaudio.mp4'])
+
+sfx = [('sfx-ui-soft-whoosh', 8.9, 0.5), ('sfx-ui-bubble-pop', 9.9, 0.6), ('sfx-ui-bubble-pop', 14.04, 0.45),
+       ('sfx-ui-bubble-pop', 14.84, 0.45), ('sfx-ui-bubble-pop', 15.68, 0.45), ('sfx-ui-glass-tap', 17.0, 0.7),
+       ('sfx-ui-success-chime', 19.0, 0.45), ('sfx-ui-soft-whoosh', 25.3, 0.5)]
+ain = ['-i', f'{D}/video_noaudio.mp4', '-i', f'{VO}/take.mp3', '-i', f'{LIB}/music-viral-dance-pop/track.mp3']
+fl = f"[1:a]volume=1.0[vo];[2:a]atrim=0:{TOTAL},volume=0.13,afade=t=out:st={TOTAL - 1.4}:d=1.4[mu];"
+mix = '[vo][mu]'
+for i, (n, t, vol) in enumerate(sfx):
+    ain += ['-i', f'{LIB}/{n}/clip.mp3']
+    ms = int(t * 1000)
+    fl += f"[{i + 3}:a]adelay={ms}|{ms},volume={vol}[s{i}];"
+    mix += f'[s{i}]'
+fl += f"{mix}amix=inputs={len(sfx) + 2}:normalize=0:duration=longest,atrim=0:{TOTAL},loudnorm=I=-14:TP=-1.5[a]"
+run(ain + ['-filter_complex', fl, '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', f'{D}/gabriela-247-v2.mp4'])

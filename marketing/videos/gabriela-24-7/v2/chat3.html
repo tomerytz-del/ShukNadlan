@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8">
+<style>
+@font-face{font-family:H;font-weight:400;src:url(file:///opt/node22/lib/node_modules/reelkit-cli/node_modules/@fontsource/heebo/files/heebo-hebrew-400-normal.woff2);unicode-range:U+0590-05FF,U+20AA,U+FB1D-FB4F}
+@font-face{font-family:H;font-weight:400;src:url(file:///opt/node22/lib/node_modules/reelkit-cli/node_modules/@fontsource/heebo/files/heebo-latin-400-normal.woff2)}
+@font-face{font-family:H;font-weight:700;src:url(file:///opt/node22/lib/node_modules/reelkit-cli/node_modules/@fontsource/heebo/files/heebo-hebrew-700-normal.woff2);unicode-range:U+0590-05FF,U+20AA,U+FB1D-FB4F}
+@font-face{font-family:H;font-weight:700;src:url(file:///opt/node22/lib/node_modules/reelkit-cli/node_modules/@fontsource/heebo/files/heebo-latin-700-normal.woff2)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:390px;font-family:H,Arial,sans-serif;background:#efeae2}
+.head{height:62px;background:#f0f2f5;display:flex;align-items:center;gap:10px;padding:0 12px;border-bottom:1px solid #e3e3e3;width:390px}
+.head img{width:42px;height:42px;border-radius:50%;object-fit:cover;object-position:top}
+.head .n{font-weight:700;font-size:17px;color:#111b21}.head .s{font-size:13px;color:#667781}
+.back{font-size:26px;color:#027eb5}
+.list{width:390px;padding:10px 10px 12px;display:flex;flex-direction:column;gap:6px;background:#efeae2}
+.day{align-self:center;background:#fff;border-radius:8px;padding:3px 10px;font-size:12.5px;color:#54656f;box-shadow:0 1px .5px rgba(0,0,0,.13);margin:4px 0}
+.m{max-width:84%;padding:6px 9px 19px;border-radius:8px;font-size:15.5px;line-height:1.4;color:#111b21;position:relative;box-shadow:0 1px .5px rgba(0,0,0,.13);white-space:pre-line}
+.out{align-self:flex-end;background:#d9fdd3;border-top-left-radius:0}
+.in{align-self:flex-start;background:#fff;border-top-right-radius:0}
+.t{position:absolute;bottom:3px;left:8px;font-size:11px;color:#667781;direction:ltr}
+.out .t:after{content:" ✓✓";color:#53bdeb}
+.card{padding:3px 3px 19px;width:80%}
+.card img{width:100%;height:200px;object-fit:cover;border-radius:6px;display:block}
+.card .cap{padding:5px 6px 0;white-space:pre-line}
+.btns{align-self:flex-start;width:84%;display:flex;flex-direction:column;gap:3px;margin-top:-3px}
+.btn{background:#fff;border-radius:8px;text-align:center;color:#027eb5;font-size:15.5px;padding:8px;box-shadow:0 1px .5px rgba(0,0,0,.13)}
+.ub{border-top:1px solid #e9edef;text-align:center;color:#027eb5;padding:8px 0 0;font-size:15.5px}
+.bar{height:64px;background:#f0f2f5;display:flex;align-items:center;gap:8px;padding:0 10px;width:390px}
+.inp{flex:1;height:42px;background:#fff;border-radius:21px;padding:0 14px;display:flex;align-items:center;color:#8696a0;font-size:15.5px}
+.mic{width:44px;height:44px;border-radius:50%;background:#00a884;color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px}
+</style></head><body>
+<div class="head" id="head"><span class="back">›</span><img src="gabriela-avatar.webp"><div><div class="n">גבריאלה · שוק נדל״ן</div><div class="s">עוזרת דיגיטלית</div></div></div>
+<div class="list" id="list">
+<div class="day">אתמול</div>
+<div class="m out">מחפשת 4 חדרים בעפולה עד מיליון וחצי<span class="t">20:14</span></div>
+<div class="m in">היי, אני גבריאלה, העוזרת של שוק נדל״ן 👋
+מצאתי כמה נכסים שמתאימים, הנה שלושה:<span class="t">20:14</span></div>
+<div class="m in card"><img src="p2.jpg"><div class="cap"><b>דופלקס 4 חדרים ברחוב סחלב, עפולה</b>
+סחלב, גבעת המורה, עפולה
+1,120,000 ₪ · 4 חד' · 116 מ"ר</div><span class="t">20:14</span></div>
+<div class="m in card"><img src="q1.jpg"><div class="cap"><b>דירה 4 חדרים באוסישקין, עפולה</b>
+מנחם אוסישקין, מערב העיר, עפולה
+1,240,000 ₪ · 4 חד' · קומה 3</div><span class="t">20:14</span></div>
+<div class="m in card"><img src="q4.jpg"><div class="cap"><b>קוטג' 4 חדרים בשלום שבזי, עפולה</b>
+שלום שבזי, עפולה עלית, עפולה
+1,400,000 ₪ · 4 חד' · 270 מ"ר</div><span class="t">20:14</span></div>
+<div class="m in">רוצה לראות עוד, או שאשמור לך את החיפוש?<span class="t">20:15</span></div>
+<div class="btns"><div class="btn">🏘️ תראי נכסים דומים</div><div class="btn">🔔 שמרי לי את החיפוש</div></div>
+<div class="m out">🔔 שמרי לי את החיפוש<span class="t">20:15</span></div>
+<div class="m in">מעולה ✓ שמרתי:
+4 חדרים • עפולה • עד 1.5 מיליון ₪
+ברגע שיעלה נכס מתאים, אשלח לך הודעה כאן בוואטסאפ.<span class="t">20:15</span></div>
+<div class="day">היום</div>
+<div class="m in" style="padding-bottom:6px">🔔 נכס חדש שמתאים לחיפוש שלך: <b>למכירה ברחוב העלייה דירת 4 חדרים מעלית ומרפסת</b> - דרום העיר, עלייה, עפולה
+1,100,000 ₪ · 4 חדרים · 128 מ״ר · קומה 7
+החיפוש השמור: 4 חדרים • עפולה • עד 1.5 מיליון ₪
+<span style="display:block;height:14px"></span><span class="t" style="position:static;display:block;text-align:left">09:02</span><div class="ub">↗ לצפייה בנכס</div><div class="ub">↗ הפסקת התראות</div></div>
+</div>
+<div class="bar" id="bar"><div class="inp">הודעה</div><div class="mic">🎤</div></div>
+</body></html>
