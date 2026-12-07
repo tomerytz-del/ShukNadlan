@@ -808,8 +808,9 @@ export async function runCsmTool(
     if (error) return dbFail("raw import", error);
     const r = (data ?? {}) as Row;
     if (r.error) return { ok: false, error: RAW_ERRORS[String(r.error)] || "לא נכנס." };
-    await supabase.storage.from("csm-calls").remove([key]);
+    // לא נכתב כלום (למשל המספרים נכנסו בינתיים מהאזור): הרשימה נשארת שמורה, ונמחקת לבד אחרי יומיים
     if (!r.committed) return { ok: false, error: "אין ברשימה מספרים חדשים או פרטים חסרים." };
+    await supabase.storage.from("csm-calls").remove([key]);
     return { ok: true, added: r.added, updated: r.fill, note: "added נכנסו למאגר, ול-updated מספרים שכבר היו בו הושלמו פרטים חסרים. אפשר לבטל את ההעלאה באזור ההטמעה (מאגר טלפונים ← העלאות אחרונות)." };
   }
 
