@@ -406,3 +406,6 @@ verify_jwt = false          # סורק מלאי יד2/מדלן - סוד משות
 
 [functions.csp-report]
 verify_jwt = false          # הדפדפן שולח דיווחי CSP בלי כותרות שלנו; הגנה מהצפה בתקרה היומית במסד
+
+[functions.agreement-upload]
+verify_jwt = true            # JWT של סוכן/ת (העלאה) או של מנהל/ת פלטפורמה (אישור ידני)
