@@ -122,6 +122,8 @@ ok("מגרש של כמה חלקות - זו שבכיתוב", pickParcel([122, 123
 ok("מספר הגוש בכיתוב אינו מבלבל", pickParcel([122, 123], "גוש 16663 חלקה 122") === 122);
 ok("כמה חלקות בלי כיתוב, או שתיים בכיתוב - לא מנחשים", pickParcel([122, 123], "") === null && pickParcel([122, 123], "122 או 123") === null);
 ok("מספר שאינו בדף אינו נבחר", pickParcel([122, 123], "חלקה 5") === null);
+ok("מספר בית או תאריך בכיתוב אינו חלקה", pickParcel([12, 13], "דף מידע להרצל 12") === null && pickParcel([12, 13], "מה-12.7") === null);
+ok("כיתוב שכולו מספר הוא החלקה", pickParcel([12, 13], " 13 ") === 13 && pickParcel([12, 13], "חלקה מס' 12") === 12);
 ok("תווית הכפתור עד 20 תווים (Meta דוחה מעבר לזה)", PLANNING_BUTTON_LABEL.length <= 20);
 ok("הענף אינו שולח את הזכויות כטקסט: רק כפתור או בקשה למספר חלקה",
   !/describe|rights\[|PS\.compute/.test(readFileSync(new URL("../supabase/functions/whatsapp-webhook/planning-sheet-intake.ts", import.meta.url), "utf8")));

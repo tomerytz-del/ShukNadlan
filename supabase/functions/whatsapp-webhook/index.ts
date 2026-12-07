@@ -2880,6 +2880,9 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
           supabase, agentId: agent.id, bytes: file.bytes, caption, siteBase: SITE_BASE,
         });
         if (sheet) {
+          // התור נסגר כאן, ולכן ההודעה הנכנסת נרשמת כאן (כמו במסלול הרגיל למטה)
+          await supabase.from("whatsapp_messages")
+            .update({ body: `[מסמך] ${fileName || file.mimeType}` }).eq("wa_message_id", msg.id);
           if (sheet.kind === "cta") {
             await sendOutbox(from, [sheet], agent.id);
           } else {

@@ -20,6 +20,8 @@ import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
 // deno-lint-ignore no-explicit-any
 const PS = (globalThis as any).PlanningSheet;
 
+const READ_TIMEOUT_MS = 8000;
+const SHEET_KEPT_BODY = "לחלקה כבר שמור דף מידע עדכני יותר, ולכן הוא נשאר. לצפייה בזכויות הבנייה ובמידע התכנוני:";
 const SHEET_BUTTON_BODY = "דף המידע נקלט. לצפייה בזכויות הבנייה ובמידע התכנוני של החלקה:";
 
 export type SheetOutcome =
@@ -27,14 +29,17 @@ export type SheetOutcome =
   | { kind: "text"; text: string };
 
 /**
- * איזו חלקה מהדף. דף של חלקה אחת - היא. מגרש של כמה חלקות - זו שמספרה בכיתוב,
- * ורק אם היא אחת: לא מנחשים חלקה, כי הדף נשמר לה.
+ * איזו חלקה מהדף. דף של חלקה אחת - היא. מגרש של כמה חלקות - זו שנכתבה בכיתוב
+ * אחרי המילה "חלקה", או כיתוב שכולו מספר. מספר אחר בכיתוב (מספר בית, תאריך)
+ * אינו נבחר: לא מנחשים חלקה, כי הדף נשמר לה.
  */
 export function pickParcel(parcels: unknown, caption: string): number | null {
   const list = Array.isArray(parcels) ? parcels.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
   if (list.length === 1) return list[0];
-  const named = new Set((caption.match(/\d{1,5}/g) || []).map(Number).filter((n) => list.includes(n)));
-  return named.size === 1 ? [...named][0] : null;
+  const named = [...caption.matchAll(/חלק(?:ה|ת)\s*(?:מס(?:פר|')?\s*)?(\d{1,5})(?!\d)/g)].map((m) => Number(m[1]));
+  const bare = /^\s*\d{1,5}\s*$/.test(caption) ? [Number(caption)] : [];
+  const hits = new Set([...named, ...bare].filter((n) => list.includes(n)));
+  return hits.size === 1 ? [...hits][0] : null;
 }
 
 /** הרשומה מה-PDF, או null: לא PDF קריא, ארוך מדי, או לא דף מידע תכנוני. */
@@ -56,7 +61,8 @@ async function sheetFromPdf(bytes: Uint8Array): Promise<any | null> {
     const rec = PS.parse(PS.textFromItems(pages));
     return rec && rec.ok ? rec : null;
   } finally {
-    try { await doc.destroy(); } catch (_) { /* כבר שוחרר */ }
+    // לפרוקסי של המסמך אין destroy; משחררים דרך משימת הטעינה (כמו בדפדפן)
+    await doc.loadingTask.destroy().catch((e: unknown) => console.warn("planning sheet pdf release:", e));
   }
 }
 
@@ -69,7 +75,11 @@ export async function planningSheetIntake(opts: {
   siteBase: string;
 }): Promise<SheetOutcome | null> {
   try {
-    const rec = await sheetFromPdf(opts.bytes);
+    // קריאה שנתקעת אינה מעכבת את המסלול הרגיל של המסמך
+    const rec = await Promise.race([
+      sheetFromPdf(opts.bytes),
+      new Promise<null>((done) => setTimeout(() => done(null), READ_TIMEOUT_MS)),
+    ]);
     const sheet = rec ? cleanSheet(rec) : null;
     if (!sheet || sheet.land.gush == null || !sheet.land.parcels.length) return null;
 
@@ -79,20 +89,28 @@ export async function planningSheetIntake(opts: {
         "שלח/י את הקובץ שוב, ובכיתוב את מספר החלקה (למשל: חלקה 123)." };
     }
     const gush = String(sheet.land.gush), parcel = String(helka);
-    const { data: put, error: putErr } = await opts.supabase.rpc("planning_sheet_agent_put",
-      { p_agent: opts.agentId, p_gush: gush, p_helka: parcel, p_sheet: sheet, p_built: null });
-    if (putErr || put?.status !== "saved") {
-      console.warn("planning sheet intake:", putErr?.message || put?.status);
-      return null;
+    // קובץ שהועבר יכול להיות ישן מהדף שכבר שמור (שהועלה ב-/plan או ב-CRM): לא דורסים
+    // דף עדכני יותר. התאריכים בפורמט YYYY-MM-DD, ולכן השוואת טקסט מספיקה.
+    const { data: stored } = await opts.supabase.rpc("planning_sheet_agent_get",
+      { p_agent: opts.agentId, p_gush: gush, p_helka: parcel });
+    const storedIssued = String(stored?.sheet?.issued || "");
+    const keepStored = !!storedIssued && (!sheet.issued || storedIssued > sheet.issued);
+    if (!keepStored) {
+      const { data: put, error: putErr } = await opts.supabase.rpc("planning_sheet_agent_put",
+        { p_agent: opts.agentId, p_gush: gush, p_helka: parcel, p_sheet: sheet, p_built: null });
+      if (putErr || put?.status !== "saved") {
+        console.warn("planning sheet intake:", putErr?.message || put?.status);
+        return null;
+      }
     }
     const url = await planningLinkUrl(opts.supabase, opts.agentId, opts.siteBase, { gush, helka: parcel });
     if (!url) {
       // תקרת הקישורים היומית או תקלה: הדף כבר שמור, ויופיע בבדיקה הבאה של החלקה
-      return { kind: "text", text: "דף המידע נקלט ונשמר לחלקה. לא הצלחתי ליצור כרגע קישור לדף - " +
+      return { kind: "text", text: (keepStored ? "לחלקה כבר שמור דף מידע עדכני יותר. " : "דף המידע נקלט ונשמר לחלקה. ") + "לא הצלחתי ליצור כרגע קישור לדף - " +
         "אפשר לבקש ממני מידע תכנוני על החלקה בעוד כמה דקות, והזכויות יחכו שם." };
     }
-    console.log("planning sheet intake: saved");
-    return { kind: "cta", body: SHEET_BUTTON_BODY, label: PLANNING_BUTTON_LABEL, url };
+    console.log("planning sheet intake:", keepStored ? "kept newer" : "saved");
+    return { kind: "cta", body: keepStored ? SHEET_KEPT_BODY : SHEET_BUTTON_BODY, label: PLANNING_BUTTON_LABEL, url };
   } catch (err) {
     console.warn("planning sheet intake failed:", err instanceof Error ? err.message : err);
     return null;

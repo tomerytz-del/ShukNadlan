@@ -11922,7 +11922,11 @@ function renderPlanSheet(d, city){
     const ui = PlanningSheetUI.create({ save: call });
     ui.set(res.sheet);
     ui.mount(el, { gush, helka, areaSqm: d.parcel_area_sqm });
-  }).catch(err => console.warn('planning sheet:', err));
+  }).catch(err => {
+    console.warn('planning sheet:', err);
+    // כשל בטעינה אינו נועל את החלקה: הצגה חוזרת שלה מנסה שוב
+    if (planSheetKey === key) planSheetKey = null;
+  });
 }
 
 let planningPlansSeq = 0;
@@ -11942,8 +11946,8 @@ function renderPlanningResult(d, city){
   ];
   fieldsEl.innerHTML = fields.map(([label, value]) => `
     <div style="background:var(--paper);border-radius:var(--radius-sm);padding:10px 12px">
-      <div style="font-size:.7rem;color:var(--ink-soft);font-weight:700">${label}</div>
-      <div style="font-size:.9rem;margin-top:2px">${value}</div>
+      <div style="font-size:.7rem;color:var(--ink-soft);font-weight:700">${esc(label)}</div>
+      <div style="font-size:.9rem;margin-top:2px">${esc(value)}</div>
     </div>`).join('');
 
   const renderPlans = () => {
