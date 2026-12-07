@@ -23043,7 +23043,6 @@ function contactVcard(name, phone, note){
 }
 async function saveContactToPhone(name, phone, note){
   const clean = String(name || '').trim() || 'איש קשר';
-  if (String(phone || '').replace(/\D/g, '').length < 9){ showToast('אין מספר טלפון לשמירה.'); return; }
   const file = new File([contactVcard(clean, phone, note)],
     clean.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.vcf', { type:'text/vcard' });
   try {
@@ -23054,11 +23053,7 @@ async function saveContactToPhone(name, phone, note){
   } catch (e) {
     if (e && e.name === 'AbortError') return;   // סגרו את חלון השיתוף
   }
-  const url = URL.createObjectURL(file);
-  const a = document.createElement('a');
-  a.href = url; a.download = file.name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  downloadBlob(file, file.name);
   showToast('הקובץ ירד. פתיחה שלו מוסיפה את איש הקשר לטלפון.');
 }
 

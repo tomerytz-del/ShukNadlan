@@ -291,6 +291,7 @@ declare
   t          record;
   v_title    text;
   v_body     text;
+  v_from     int;
 begin
   if coalesce((select c.value::int from public.pricing_config c
                 where c.key = 'board_price_drop_enabled'), 0) <> 1 then
@@ -302,8 +303,8 @@ begin
                        where c.key = 'board_price_drop_time'), 1437);
   v_il_min := extract(hour   from (v_now at time zone 'Asia/Jerusalem'))::int * 60
             + extract(minute from (v_now at time zone 'Asia/Jerusalem'))::int;
-  if v_il_min < (v_hhmm / 100) * 60 + v_hhmm % 100
-     or v_il_min >= (v_hhmm / 100) * 60 + v_hhmm % 100 + 10 then
+  v_from   := (v_hhmm / 100) * 60 + v_hhmm % 100;
+  if v_il_min < v_from or v_il_min >= v_from + 10 then
     return 0;
   end if;
   -- שתי הרצות באותו חלון לא אוספות ולא שולחות במקביל
@@ -350,7 +351,6 @@ begin
     select c.agent_id,
            count(*)::int                    as n_pairs,
            count(distinct a.listing_id)::int as n_listings,
-           count(distinct a.client_id)::int  as n_clients,
            case when count(distinct a.client_id) = 1 then (array_agg(a.client_id))[1] end as one_client
       from public.board_price_drop_alerts a
       join public.agent_clients c on c.id = a.client_id and c.status = 'active'
@@ -395,7 +395,7 @@ begin
 
     v_title := case
       when r.n_listings > 1 then 'ירידת מחיר ב-' || r.n_listings || ' מודעות שמתאימות ללקוחות שלך'
-      when r.n_clients = 1 then 'ירידת מחיר במודעה שמתאימה ל' || t.client_name
+      when r.one_client is not null then 'ירידת מחיר במודעה שמתאימה ל' || t.client_name
       else 'ירידת מחיר במודעה שמתאימה ללקוחות שלך' end;
     v_body := t.what || coalesce(' ב' || nullif(t.place, ''), '')
       || ': ירדה מ-₪' || pg_catalog.to_char(t.old_price, 'FM999,999,999')
@@ -446,7 +446,6 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_now    timestamptz := pg_catalog.now();
   v_local  timestamp   := pg_catalog.now() at time zone 'Asia/Jerusalem';
   v_today  date;
   v_start  timestamptz;
