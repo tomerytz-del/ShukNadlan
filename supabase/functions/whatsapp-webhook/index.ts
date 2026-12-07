@@ -2777,7 +2777,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
           const f = await downloadMedia(msg.image.id);
           const stagedId = await stageExternalFile(supabase, agent, f.bytes, f.mimeType, null);
           if (stagedId) {
-            userText = exclusivityStagedLine(String(msg.image.caption || ""));
+            userText = exclusivityStagedLine(String(msg.image.caption || ""), stagedId);
             break;
           }
         } catch (err) {
@@ -2856,7 +2856,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
           await reply(from, "לא הצלחתי לשמור את המסמך. אפשר לשלוח אותו שוב כ-PDF או כתמונה, עד 7MB?", agent.id);
           return;
         }
-        userText = exclusivityStagedLine(caption);
+        userText = exclusivityStagedLine(caption, stagedId);
         break;
       }
 

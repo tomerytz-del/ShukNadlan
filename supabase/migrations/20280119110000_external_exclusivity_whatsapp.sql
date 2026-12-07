@@ -1,6 +1,6 @@
 -- בלעדיות חיצונית בוואטסאפ (PR 3): הקובץ מגיע לפני שנבחר הנכס, ולכן שורת 'staged' בלי property_id.
--- שורה כזו אינה חיה: אינה נספרת ככפילות ואינה בתור של מנהל/ת הפלטפורמה, ונמחקת אחרי יום
--- (stageExternalFile ב-_shared/external-agreement-run.ts). אידמפוטנטית.
+-- שורה כזו אינה חיה: אינה נספרת ככפילות ואינה בתור של מנהל/ת הפלטפורמה, ואינה נבחרת לצירוף אחרי יום.
+-- היא נמחקת (עם הקובץ) כשהסוכן/ת שולח/ת קובץ נוסף אחרי יום (stageExternalFile ב-_shared/external-agreement-run.ts); אין ניקוי מתוזמן. אידמפוטנטית.
 
 alter table public.agreement_uploads alter column property_id drop not null;
 

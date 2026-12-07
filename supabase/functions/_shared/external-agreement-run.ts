@@ -5,7 +5,8 @@
 // שמירת הקובץ, תקרה יומית, כפילות, קריאה במודל, החלטה, אישור במסד והתראות.
 //
 // וואטסאפ מעלה בשני שלבים: הקובץ מגיע קודם (stageExternalFile, בלי נכס), והכלי מצרף אותו לנכס
-// (הסוכן/ת אומר/ת איזה). שורה 'staged' אינה חיה: לא נספרת ככפילות, ונמחקת אחרי יום.
+// (הסוכן/ת אומר/ת איזה). שורה 'staged' אינה חיה: לא נספרת ככפילות. היא נמחקת (עם הקובץ) כשהסוכן/ת שולח/ת קובץ נוסף אחרי יום,
+// ובדיקת הצירוף מתעלמת ממנה אחרי יום. אין ניקוי מתוזמן.
 // docs/external-exclusivity.md.
 // ============================================================================
 import {
@@ -94,13 +95,20 @@ export async function stageExternalFile(
   }
 }
 
-/** הקובץ האחרון שהסוכן/ת שלח/ה ועדיין לא צורף (עד יום) */
-export async function latestStaged(supabase: Sb, agentId: string): Promise<{ id: string; file_name: string | null } | null> {
-  const { data } = await supabase.from("agreement_uploads").select("id, file_name")
-    .eq("agent_id", agentId).eq("status", "staged")
-    .gte("created_at", new Date(Date.now() - STAGED_TTL_MS).toISOString())
-    .order("created_at", { ascending: false }).limit(1).maybeSingle();
-  return data ?? null;
+/**
+ * הקובץ שמצרפים לנכס: לפי המזהה שבבלוק, ובלי מזהה - רק אם ממתין קובץ אחד (עד יום). שניים ויותר = 'ambiguous':
+ * לא מנחשים איזה מסמך שייך לאיזה נכס.
+ */
+export async function findStaged(
+  supabase: Sb, agentId: string, id?: string | null,
+): Promise<{ ok: true; id: string } | { ok: false; error: "staged_not_found" | "staged_ambiguous" }> {
+  let q = supabase.from("agreement_uploads").select("id").eq("agent_id", agentId).eq("status", "staged")
+    .gte("created_at", new Date(Date.now() - STAGED_TTL_MS).toISOString()).order("created_at", { ascending: false }).limit(2);
+  if (id) q = q.eq("id", id);
+  const { data } = await q;
+  if (!data?.length) return { ok: false, error: "staged_not_found" };
+  if (!id && data.length > 1) return { ok: false, error: "staged_ambiguous" };
+  return { ok: true, id: data[0].id };
 }
 
 /**
@@ -157,9 +165,11 @@ export async function runExternalUpload(
 
   let uploadId: string;
   if (stagedId) {
-    const { error } = await supabase.from("agreement_uploads")
-      .update({ property_id: prop.id, status: "analyzing", channel: o.channel }).eq("id", stagedId).eq("status", "staged");
+    // תפיסה בתנאי: שתי קריאות מקבילות לאותו קובץ (ניסיון חוזר של וואטסאפ) לא משלמות פעמיים על קריאה
+    const { data: claimed, error } = await supabase.from("agreement_uploads")
+      .update({ property_id: prop.id, status: "analyzing", channel: o.channel }).eq("id", stagedId).eq("status", "staged").select("id");
     if (error) return { status: error.code === "23505" ? 409 : 500, body: { error: error.code === "23505" ? "duplicate" : "db_error" } };
+    if (!claimed?.length) return { status: 409, body: { error: "duplicate" } };
     uploadId = stagedId;
   } else {
     path = `${agent.agency_id ?? "none"}/${prop.id}/${crypto.randomUUID()}.${EXT[mime]}`;
@@ -203,10 +213,12 @@ export async function runExternalUpload(
     reasons = d.reasons; auto = d.auto; from = d.from; until = d.until;
   }
 
-  await supabase.from("agreement_uploads").update({
+  // רק מ-'analyzing': ריצה איטית שנסחפה ל-'failed' ושמנהל/ת כבר החליט/ה עליה לא נדרסת בחזרה ל-needs_review
+  const { data: settled } = await supabase.from("agreement_uploads").update({
     ai: reading ?? { error: (read as { error: string }).error },
     review_reasons: reasons, doc_from: from, doc_until: until, status: "needs_review",
-  }).eq("id", uploadId);
+  }).eq("id", uploadId).eq("status", "analyzing").select("id");
+  if (!settled?.length) return { status: 409, body: { error: "superseded", upload_id: uploadId } };
 
   if (auto) {
     const { data: ap } = await supabase.rpc("agreement_upload_approve", { p_upload: uploadId, p_auto: true, p_by: null, p_note: null });
@@ -225,10 +237,10 @@ export async function runExternalUpload(
 }
 
 /** מה גבריאלה רואה כשהגיע קובץ בלעדיות: אין בו תוכן המסמך (פרטי הבעלים נשארים בדלי), רק הוראה מה לעשות */
-export function exclusivityStagedLine(caption: string): string {
+export function exclusivityStagedLine(caption: string, stagedId: string): string {
   return "[הסכם בלעדיות שנשלח] הסוכן/ת שלח/ה הסכם בלעדיות שנחתם מחוץ למערכת, והוא נשמר. " +
-    "לרשום אותו על נכס: external_exclusivity_upload עם property_id. אם לא ברור על איזה נכס - לשאול (אפשר search_properties). " +
-    "תוכן המסמך לא נקרא כאן ואין לנחש אותו." +
+    `לרשום אותו על נכס: external_exclusivity_upload עם property_id ו-upload_id: ${stagedId}. ` +
+    "אם לא ברור על איזה נכס - לשאול (אפשר search_properties). תוכן המסמך לא נקרא כאן ואין לנחש אותו." +
     (caption.trim() ? `\nהסוכן/ת כתב/ה עם הקובץ: ${caption.trim().slice(0, 300)}` : "") +
     "\n[סוף הסכם בלעדיות שנשלח]";
 }

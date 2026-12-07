@@ -248,7 +248,7 @@ import {
   GoogleRevokedError,
 } from "../_shared/google-calendar.ts";
 import { configureImportVocab, runImportJob } from "./property-import.ts";
-import { latestStaged, runExternalUpload } from "../_shared/external-agreement-run.ts";
+import { findStaged, runExternalUpload } from "../_shared/external-agreement-run.ts";
 import { answerLeadImport, runLeadImport } from "./lead-import.ts";
 import { buildLeadUpdatePayload, leadUpdateReply } from "./lead-update.ts";
 import { clientPhoneE164 } from "../_shared/phone-il.ts";
@@ -719,8 +719,9 @@ const TOOLS: Anthropic.Tool[] = [
       type: "object",
       properties: {
         property_id: { type: "string", description: "מזהה הנכס (uuid) שההסכם שלו." },
+        upload_id: { type: "string", description: "המזהה מהבלוק [הסכם בלעדיות שנשלח]. חובה כשנשלחו כמה מסמכים." },
       },
-      required: ["property_id"],
+      required: ["property_id", "upload_id"],
     },
   },
   {
@@ -3294,6 +3295,8 @@ const EXT_EXCL_SAY: Record<string, string> = {
   duplicate: "המסמך הזה כבר הועלה לנכס הזה.",
   daily_cap: "הגעת למכסת ההעלאות היומית. אפשר להמשיך מחר.",
   staged_not_found: "לא מצאתי קובץ שממתין. אפשר לשלוח אותו שוב עם המילה בלעדיות בכיתוב.",
+  staged_ambiguous: "יש כמה מסמכים שממתינים. אפשר לשלוח כל אחד מהם שוב, אחד אחד, עם המילה בלעדיות בכיתוב.",
+  superseded: "ההעלאה כבר טופלה. אפשר לבדוק את מצב הנכס ב-CRM.",
   property_not_yours: "אפשר לרשום בלעדיות רק על נכס שלך.",
 };
 
@@ -3301,8 +3304,9 @@ const EXT_EXCL_SAY: Record<string, string> = {
 async function toolExternalExclusivityUpload(ctx: ToolContext, input: Record<string, unknown>) {
   const propertyId = String(input.property_id || "").trim();
   if (!/^[0-9a-f-]{36}$/i.test(propertyId)) return { ok: false, error: "חסר property_id תקין." };
-  const staged = await latestStaged(ctx.supabase, ctx.agent.id);
-  if (!staged) return { ok: false, say: EXT_EXCL_SAY.staged_not_found };
+  const uploadId = String(input.upload_id || "").trim();
+  const staged = await findStaged(ctx.supabase, ctx.agent.id, /^[0-9a-f-]{36}$/i.test(uploadId) ? uploadId : null);
+  if (!staged.ok) return { ok: false, say: EXT_EXCL_SAY[staged.error] };
   const { data: prop } = await ctx.supabase.from("properties")
     .select("id, agent_id, title, city, street, house_number, rooms, floor, deal_type, status")
     .eq("id", propertyId).eq("agent_id", ctx.agent.id).maybeSingle();
