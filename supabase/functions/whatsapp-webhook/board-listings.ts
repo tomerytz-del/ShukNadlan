@@ -35,6 +35,8 @@ export const BOARD_COLUMNS = "id, source, city, deal_type, property_type, rooms,
 /** בלי no_broker, אם המיגרציה עוד לא רצה. חיפוש הלוחות נשאר. */
 const BOARD_COLUMNS_BASE = "id, source, city, deal_type, property_type, rooms, price, url";
 
+// מזהה שאינו קיים: in על מערך ריק הוא תחביר שבור ב-PostgREST
+const NO_ID = "00000000-0000-0000-0000-000000000000";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type BoardListingRow = {
@@ -112,13 +114,18 @@ export type BoardCriteria = {
   neighborhoodText?: string | null;
   /** מילות שם הרחוב, בלי מספר בית (listing_inventory.street). כל מילה חייבת להופיע, בכל סדר. מודעה בלי רחוב אינה נכללת. */
   streetWords?: string[];
+  /**
+   * מזהי מודעות שירדו במחיר (listing_inventory_price_drop_ids). מוגדר רק כשביקשו
+   * סינון לפי ירידה: אז רק המודעות האלה, וריק אינו "בלי סינון".
+   */
+  dropIds?: string[];
 };
 
 export type BoardOp =
   | { op: "is"; column: "removed_at"; value: null }
   | { op: "eq"; column: string; value: string }
   | { op: "gte" | "lte"; column: string; value: number }
-  | { op: "in"; column: "city_id" | "city" | "source"; value: string[] }
+  | { op: "in"; column: "city_id" | "city" | "source" | "id"; value: string[] }
   | { op: "or"; value: string }
   | { op: "order"; column: "last_seen_at"; ascending: false }
   | { op: "limit"; value: number };
@@ -310,9 +317,50 @@ export function boardQueryOps(
   // רחוב: טקסט בלבד, מאותו ניקוי של hoodText (בלי פסיק וסוגריים). מודעה בלי רחוב אינה נכללת.
   // כל מילה בפעולה משלה, ולכן הסדר לא משנה ("רום יעל" ו"יעל רום").
   for (const w of criteria.streetWords || []) ops.push({ op: "or", value: `street.ilike.*${w}*` });
+  // ירידת מחיר: רק מזהים שהמסד החזיר. מערך ריק לא מגיע לכאן (הקורא עונה "אין" לפני כן),
+  // וגם אם יגיע, in על ריק מחזיר אפס שורות ולא את כל המלאי.
+  if (criteria.dropIds) ops.push({ op: "in", column: "id", value: criteria.dropIds.length ? criteria.dropIds : [NO_ID] });
   ops.push({ op: "order", column: "last_seen_at", ascending: false });
   ops.push({ op: "limit", value: BOARD_CAP });
   return ops;
+}
+
+/** ירידה מינימלית שהמשתמש/ת יכול/ה לבקש, באחוזים. מתחת ל-1% זה רעש, ומעל 50% הפונקציה במסד אינה סופרת. */
+export const BOARD_DROP_MIN = 1;
+export const BOARD_DROP_MAX = 50;
+
+/** "ירדו לפחות X%": מספר בטווח, או null כשלא ביקשו (או שהערך אינו מספר). */
+export function dropPctOf(value: unknown): number | null {
+  if (value === null || value === undefined || value === "" || value === false) return null;
+  if (value === true) return 5;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.min(BOARD_DROP_MAX, Math.max(BOARD_DROP_MIN, Math.round(n)));
+}
+
+/**
+ * מזהי המודעות שירדו במחיר, בערי הקריטריונים. null = לא ידוע (כשל, או שהמיגרציה
+ * עוד לא רצה): הקורא אינו מציג מודעות לא מסוננות כאילו סוננו.
+ */
+export async function fetchPriceDropIds(
+  db: { rpc(name: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }> },
+  criteria: BoardCriteria,
+  minPct: number,
+  days = 30,
+): Promise<string[] | null> {
+  if (!criteria.cityIds.length && !criteria.cityNames.length) return null;
+  try {
+    const { data, error } = await db.rpc("listing_inventory_price_drop_ids", {
+      p_min_pct: minPct,
+      p_days: days,
+      p_city_ids: criteria.cityIds.length ? criteria.cityIds : null,
+      p_city_names: criteria.cityIds.length ? null : criteria.cityNames,
+    });
+    if (error || !Array.isArray(data)) return null;
+    return uuids(data.map((r) => String((r as Record<string, unknown>)?.listing_id ?? "")));
+  } catch {
+    return null;
+  }
 }
 
 export function sourceLabel(source: unknown): "יד2" | "מדלן" | "פייסבוק" | null {

@@ -109,7 +109,9 @@ import {
   boardUnverified,
   boardVerifyFields,
   boardToolFields,
+  dropPctOf,
   fetchBoardListings,
+  fetchPriceDropIds,
   presentBoardListings,
   rankedBoardRows,
   recordBoardPresentation,
@@ -902,6 +904,12 @@ const TOOLS: Anthropic.Tool[] = [
           type: "array",
           items: { type: "string" },
           description: "parking, elevator, balcony, sun_balcony, ac, mamad, renovated_feature, furnished, storage, accessible, bars, ev_charger.",
+        },
+        min_price_drop_pct: {
+          type: "number",
+          description:
+            "רק מודעות יד2 ומדלן שירדו במחיר לפחות כך באחוזים ב-30 הימים האחרונים ('מודעות שירדו במחיר', " +
+            "'ירידה של 5% ומעלה'). 1 עד 50, ו'ירדו במחיר' בלי מספר = 5. לא משפיע על הנכסים של הסוכנים.",
         },
         limit: { type: "integer", description: "ברירת מחדל 10, מקסימום 20." },
       },
@@ -4165,6 +4173,8 @@ async function boardSection(
     area?: unknown;
     /** שכונות שכבר ידועות (שכונת כרטיס הלקוח/ה). */
     neighborhoodIds?: readonly string[];
+    /** רק מודעות שירדו במחיר לפחות כך באחוזים ב-30 הימים האחרונים (listing_inventory_price_drop_ids). */
+    minDropPct?: unknown;
   },
 ): Promise<Record<string, unknown>> {
   if (!shouldAttachBoardListings(filters)) return boardStatusFields("skipped_feature");
@@ -4186,6 +4196,21 @@ async function boardSection(
     maxRooms: filters.maxRooms,
   });
   if (!criteria) return boardStatusFields("unavailable");
+  // ירידת מחיר: המסד מחזיר את המזהים, והשאילתה הרגילה מסננת אותם. כשל (או מיגרציה
+  // שעוד לא רצה) הוא unavailable ולא רשימה לא מסוננת שנראית כאילו סוננה.
+  const dropPct = dropPctOf(filters.minDropPct);
+  if (dropPct !== null){
+    const ids = await fetchPriceDropIds(ctx.supabase, criteria, dropPct);
+    if (ids === null) return boardStatusFields("unavailable");
+    if (!ids.length){
+      return {
+        board_status: "none",
+        board_say: `בלוחות יד 2 ומדלן אין כרגע מודעות שירדו במחיר לפחות ${dropPct}% ב-30 הימים האחרונים.`,
+        board_note: "החיפוש בלוחות רץ ואין מודעה שירדה במחיר כך. כתבי את board_say כמו שהוא, בתוך התשובה. בלי הודעה נוספת.",
+      };
+    }
+    criteria.dropIds = ids;
+  }
   // יד2 ומדלן נשארים חמשת המקומות. פייסבוק נשאל בנפרד ומצטרף אחריהם.
   const [boards, facebook] = await Promise.all([
     fetchBoardListings(ctx.supabase, criteria, ["yad2", "madlan"]),
@@ -4223,7 +4248,18 @@ async function boardSection(
   if (ctx.outbox && presented.message) {
     ctx.pendingBoard = { lines: presented.lines, message: presented.message, tool, logged: presented.logged };
   }
-  return { ...boardToolFields(presented), ...boardStatusFields("matches"), ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length) };
+  return {
+    ...boardToolFields(presented),
+    ...boardStatusFields("matches"),
+    ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length),
+    ...(dropPct !== null
+      ? {
+        board_drop_note:
+          `מודעות הלוחות סוננו: רק אלה שירדו במחיר לפחות ${dropPct}% ב-30 הימים האחרונים (נטו, לפי היסטוריית המחירים שלנו שנצברת מנובמבר 2026). ` +
+          "הסינון חל על יד2 ומדלן בלבד, לא על הנכסים של הסוכנים.",
+      }
+      : {}),
+  };
 }
 
 /** המודעות סוננו לפי שכונה: אומרים על מה, ושמודעה בלי שכונה לא נבדקה. */
@@ -4455,6 +4491,7 @@ async function toolSearchProperties(ctx: ToolContext, input: Record<string, unkn
     features: feats,
     area: input.area,
     street: input.street,
+    minDropPct: input.min_price_drop_pct,
   });
   return {
     ok: true,
