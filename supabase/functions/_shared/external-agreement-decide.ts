@@ -109,3 +109,6 @@ export function decideUpload(r: Reading, p: PropertyFacts, today: string): Decis
   }
   return { auto: reasons.length === 0, reasons, from, until };
 }
+
+/** כיתוב של קובץ שנשלח בוואטסאפ שאומר שזה הסכם בלעדיות (אחרת הקובץ מטופל כמו כל מסמך או תמונה) */
+export const isExclusivityCaption = (caption: string | null | undefined) => /בלעדי/.test(String(caption || ""));

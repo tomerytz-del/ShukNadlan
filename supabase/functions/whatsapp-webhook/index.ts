@@ -154,6 +154,8 @@ import {
   wrapDocument,
   wrapRecording,
 } from "./media-intake.ts";
+import { exclusivityStagedLine, stageExternalFile } from "../_shared/external-agreement-run.ts";
+import { isExclusivityCaption } from "../_shared/external-agreement-decide.ts";
 import { handleWaSignVerify } from "../_shared/agreement-wa-verify.ts";
 import { VIDEOS_BUCKET } from "../_shared/property-video.ts";
 import { checkVideo, pendingVideoFolder, VIDEO_CRM_WHERE, videoReceivedLine } from "./video-intake.ts";
@@ -2769,6 +2771,21 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       break;
 
     case "image": {
+      // תמונה של הסכם בלעדיות (המילה בכיתוב): נשמרת בדלי הפרטי ולא כתמונת נכס, כדי שלא תתפרסם
+      if (isExclusivityCaption(msg.image?.caption)) {
+        try {
+          const f = await downloadMedia(msg.image.id);
+          const stagedId = await stageExternalFile(supabase, agent, f.bytes, f.mimeType, null);
+          if (stagedId) {
+            userText = exclusivityStagedLine(String(msg.image.caption || ""));
+            break;
+          }
+        } catch (err) {
+          console.error("exclusivity image stage failed", err);
+        }
+        await reply(from, "לא הצלחתי לשמור את המסמך. אפשר לנסות לשלוח אותו שוב?", agent.id);
+        return;
+      }
       try {
         newImageUrl = await storeImage(msg.image.id, agent.id);
       } catch (err) {
@@ -2829,6 +2846,18 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
           .eq("wa_message_id", msg.id);
         await reply(from, "לא הצלחתי להוריד את הקובץ. אפשר לנסות לשלוח אותו שוב?", agent.id);
         return;
+      }
+
+      // הסכם בלעדיות שנחתם מחוץ למערכת (PDF או תמונה, המילה בכיתוב): נשמר בדלי הפרטי, ולא נקרא כטקסט
+      // לשיחה (יש בו פרטים של הבעלים). הצירוף לנכס הוא external_exclusivity_upload.
+      if ((kind === "pdf" || kind === "image") && isExclusivityCaption(caption)) {
+        const stagedId = await stageExternalFile(supabase, agent, file.bytes, file.mimeType, fileName || null);
+        if (!stagedId) {
+          await reply(from, "לא הצלחתי לשמור את המסמך. אפשר לשלוח אותו שוב כ-PDF או כתמונה, עד 7MB?", agent.id);
+          return;
+        }
+        userText = exclusivityStagedLine(caption);
+        break;
       }
 
       // תמונה שנשלחה כקובץ ולא כתמונה - אותו טיפול כמו תמונה רגילה.
