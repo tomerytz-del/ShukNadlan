@@ -40,6 +40,15 @@ assert.equal(addressMatches("הרצל 20, חיפה", prop), false, "אותו ר�
 assert.equal(addressMatches("רחוב ויצמן 20", prop), false);
 assert.equal(addressMatches("עפולה הרצל", { ...prop, house_number: null }), true, "בלי מספר בית בנכס: הרחוב מספיק לטקסט, והמסד חוסם אישור אוטומטי בלי מפתח כתובת");
 
+// סיומת בבית: 12א אינו 12ב ואינו 12
+const prop12a: PropertyFacts = { ...prop, house_number: "12א" };
+assert.equal(addressMatches("עפולה הרצל 12א", prop12a), true);
+assert.equal(addressMatches("עפולה הרצל 12 א", prop12a), true);
+assert.equal(addressMatches("עפולה הרצל 12ב", prop12a), false, "בניין אחר");
+assert.equal(addressMatches("עפולה הרצל 12", prop12a), false, "בלי סיומת");
+assert.equal(addressMatches("עפולה הרצל 12ב", { ...prop, house_number: "12" }), false, "המסמך מוסיף סיומת");
+assert.equal(addressMatches("עפולה הרצל 12, דירה 3", { ...prop, house_number: "12" }), true);
+
 // חודשים: סוף חודש נחתך כמו interval '6 months' במסד
 assert.equal(addMonths("2026-08-31", 6), "2027-02-28");
 assert.equal(addMonths("2026-12-01", 6), "2027-06-01");

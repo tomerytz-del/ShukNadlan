@@ -248,6 +248,7 @@ import {
   GoogleRevokedError,
 } from "../_shared/google-calendar.ts";
 import { configureImportVocab, runImportJob } from "./property-import.ts";
+import { findStaged, runExternalUpload } from "../_shared/external-agreement-run.ts";
 import { answerLeadImport, runLeadImport } from "./lead-import.ts";
 import { buildLeadUpdatePayload, leadUpdateReply } from "./lead-update.ts";
 import { clientPhoneE164 } from "../_shared/phone-il.ts";
@@ -704,6 +705,23 @@ const TOOLS: Anthropic.Tool[] = [
         },
       },
       required: ["job_id"],
+    },
+  },
+  {
+    name: "external_exclusivity_upload",
+    description:
+      "רושם בלעדיות מהסכם בלעדיות שנחתם מחוץ למערכת, שהסוכן/ת שלח/ה כקובץ (PDF או תמונה) עם המילה בלעדיות בכיתוב. " +
+      "הקובץ נשמר ובהודעה מופיע בלוק [הסכם בלעדיות שנשלח]. מקבל את property_id של הנכס שהסכם הבלעדיות שלו: " +
+      "אם לא ברור על איזה נכס, לשאול ולא לנחש (search_properties). המערכת קוראת את המסמך ומאשרת אוטומטית רק כשהתאריכים, " +
+      "הכתובת והחתימות תקינים ועד 6 חודשים; אחרת היא נשלחת לבדיקה ידנית והסוכן/ת יקבל/תקבל התראה. " +
+      "לא להבטיח אישור ולא לפרט תוכן של המסמך: למסור את say כמו שהוא.",
+    input_schema: {
+      type: "object",
+      properties: {
+        property_id: { type: "string", description: "מזהה הנכס (uuid) שההסכם שלו." },
+        upload_id: { type: "string", description: "המזהה מהבלוק [הסכם בלעדיות שנשלח]. חובה כשנשלחו כמה מסמכים." },
+      },
+      required: ["property_id", "upload_id"],
     },
   },
   {
@@ -3273,6 +3291,41 @@ async function gabrielaAsksBeforePublish(ctx: ToolContext): Promise<boolean> {
  * create_property, כדי ששכונה מכינוי תוכרע לפי הכתובת כמו באשף. השורות
  * שנפסלו נפתחות לתיקון באשף מאותו קובץ - בלי לשלוח אותו שוב.
  */
+const EXT_EXCL_SAY: Record<string, string> = {
+  duplicate: "המסמך הזה כבר הועלה לנכס הזה.",
+  daily_cap: "הגעת למכסת ההעלאות היומית. אפשר להמשיך מחר.",
+  staged_not_found: "לא מצאתי קובץ שממתין. אפשר לשלוח אותו שוב עם המילה בלעדיות בכיתוב.",
+  staged_ambiguous: "יש כמה מסמכים שממתינים. אפשר לשלוח כל אחד מהם שוב, אחד אחד, עם המילה בלעדיות בכיתוב.",
+  superseded: "ההעלאה כבר טופלה. אפשר לבדוק את מצב הנכס ב-CRM.",
+  property_not_yours: "אפשר לרשום בלעדיות רק על נכס שלך.",
+};
+
+/** שלב ב' של העלאת בלעדיות מהוואטסאפ: הקובץ הושמר כשהגיע, וכאן מצרפים אותו לנכס ומריצים את אותו צינור של ה-CRM */
+async function toolExternalExclusivityUpload(ctx: ToolContext, input: Record<string, unknown>) {
+  const propertyId = String(input.property_id || "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(propertyId)) return { ok: false, error: "חסר property_id תקין." };
+  const uploadId = String(input.upload_id || "").trim();
+  const staged = await findStaged(ctx.supabase, ctx.agent.id, /^[0-9a-f-]{36}$/i.test(uploadId) ? uploadId : null);
+  if (!staged.ok) return { ok: false, say: EXT_EXCL_SAY[staged.error] };
+  const { data: prop } = await ctx.supabase.from("properties")
+    .select("id, agent_id, title, city, street, house_number, rooms, floor, deal_type, status")
+    .eq("id", propertyId).eq("agent_id", ctx.agent.id).maybeSingle();
+  if (!prop) return { ok: false, say: EXT_EXCL_SAY.property_not_yours };
+  const res = await runExternalUpload(ctx.supabase, {
+    agent: { id: ctx.agent.id, agency_id: ctx.agent.agency_id ?? null }, prop, channel: "whatsapp",
+    file: { stagedId: staged.id },
+  });
+  const b = res.body as { status?: string; error?: string; ends_on?: string; reasons_text?: string };
+  if (res.status !== 200) return { ok: false, say: EXT_EXCL_SAY[String(b.error)] || "לא הצלחתי לקלוט את המסמך. אפשר לנסות שוב בעוד כמה דקות." };
+  if (b.status === "auto_approved") {
+    return { ok: true, status: "approved", say: `הבלעדיות אושרה ותקפה עד ${b.ends_on}. הנכס מסומן בבלעדיות.` };
+  }
+  return {
+    ok: true, status: "needs_review",
+    say: "קיבלתי את המסמך והוא ממתין לבדיקה ידנית" + (b.reasons_text ? ` (${b.reasons_text})` : "") + ". תקבל/י התראה כשיוחלט.",
+  };
+}
+
 async function toolImportPropertiesFile(ctx: ToolContext, input: Record<string, unknown>) {
   const jobId = String(input.job_id || "").trim();
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) return { ok: false, error: "חסר job_id תקין מהבלוק [ייבוא נכסים]." };
@@ -11212,6 +11265,7 @@ async function runTool(
       // נכסים
       case "create_property": return await toolCreateProperty(ctx, input);
       case "import_properties_file": return await toolImportPropertiesFile(ctx, input);
+      case "external_exclusivity_upload": return await toolExternalExclusivityUpload(ctx, input);
       case "update_property": return await toolUpdateProperty(ctx, input);
       case "set_property_status": return await toolSetStatus(ctx, input);
       case "choose_publish_destination": return await toolChooseDestination(ctx, input);
@@ -11342,7 +11396,7 @@ const SYSTEM_STATIC: string = (() => {
     "כללים כלליים:",
     "- ענה/י בעברית, קצר, בסגנון וואטסאפ. אימוג'י אחד לכל היותר.",
     "- **אל תאמרי \"אני לא יכולה\" / \"אין לי אפשרות\" כשיש כלי.** תמונות (סדר, ראשית, מחיקה) = manage_images. " +
-      "מיניסייט = create_showcase / showcase_status / remove_from_showcase. ייבוא מיד2 = קובץ ואז import_properties_file. קובץ לידים (בלוק [ייבוא לידים]) = import_leads_file ואחריו lead_import_answer על כל שורה עם חסר. " +
+      "מיניסייט = create_showcase / showcase_status / remove_from_showcase. ייבוא מיד2 = קובץ ואז import_properties_file. בלעדיות שנחתמה מחוץ למערכת = קובץ (PDF/תמונה) עם המילה בלעדיות בכיתוב, ואז external_exclusivity_upload על הנכס; בלי המילה בכיתוב הקובץ לא נשמר, ולבקש לשלוח שוב איתה. קובץ לידים (בלוק [ייבוא לידים]) = import_leads_file ואחריו lead_import_answer על כל שורה עם חסר. " +
       "קובץ בלי סוג עסקה: לא לפסול את כל השורות ולא לנחש לפי מחיר. אחרי האישור יוצאים כפתורים, ו-summary הוא התשובה. " +
       "מידע תכנוני בכל עיר בארץ (לא רק עפולה) = planning_lookup או planning_info. יומן ופגישות = agenda_add / agenda_list. " +
       "חיפוש לקוח/ה גם בכתיב שונה = list_clients עם query. " +

@@ -3,15 +3,14 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { corsHeaders, json } from "../_shared/projects.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
 import { base64ToBytes } from "../_shared/visualization.ts";
-import {
-  ALLOWED_MIME, analyzeDocument, decideUpload, MAX_FILE_BYTES, REASON_TEXT, type Reading,
-} from "../_shared/external-agreement.ts";
+import { ALLOWED_MIME, MAX_FILE_BYTES } from "../_shared/external-agreement.ts";
+import { BUCKET, notifyAgent, reasonsText, runExternalUpload } from "../_shared/external-agreement-run.ts";
 
 // ============================================================================
 // הסכם בלעדיות שנחתם מחוץ למערכת (docs/external-exclusivity.md)
 //
 // POST עם JWT. פעולות:
-//   create   { property_id, file_base64, mime, file_name?, channel? }  - סוכן/ת מעלה. הקובץ נשמר בדלי הפרטי,
+//   create   { property_id, file_base64, mime, file_name? }  - סוכן/ת מעלה. הקובץ נשמר בדלי הפרטי,
 //            נקרא במודל, ואם **כל** התנאים מתקיימים (decideUpload) המסד מאשר אוטומטית. אחרת ממתין לתומר.
 //   status   { upload_id }                                          - מצב ההעלאה, לבעלים
 //   pending  {}                                                     - מנהל/ת פלטפורמה: ההעלאות שממתינות
@@ -25,51 +24,13 @@ import {
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const BUCKET = "external-agreements";
-const EXT: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 // ‏base64 של 7MB
 const MAX_B64 = Math.ceil(MAX_FILE_BYTES * 4 / 3) + 16;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DAILY_UPLOAD_CAP = 10;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // deno-lint-ignore no-explicit-any
 type Sb = any;
-
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource));
-  return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function reasonsText(codes: string[]): string {
-  return codes.map((c) => REASON_TEXT[c] || c).join(", ");
-}
-
-/** התראה למנהלי הפלטפורמה: מסמך שממתין. נכשל בשקט, כי ההעלאה כבר נשמרה והתור ב"בדיקת בלעדיות" */
-async function notifyAdmins(supabase: Sb, propertyId: string, propertyTitle: string, reasons: string[]) {
-  try {
-    const { data: admins } = await supabase.from("agency_members").select("id").eq("is_platform_admin", true).eq("active", true);
-    const rows = (admins || []).map((a: { id: string }) => ({
-      agent_id: a.id, type: "external_exclusivity", related_property_id: propertyId,
-      title: "בלעדיות ממסמך חיצוני ממתינה לאישור",
-      body: `${propertyTitle || "נכס"}: ${reasonsText(reasons) || "בדיקה ידנית"}`.slice(0, 300),
-    }));
-    if (rows.length) await supabase.from("notifications").insert(rows);
-  } catch (e) {
-    console.error("agreement-upload: notify admins", String(e));
-  }
-}
-
-/** התראה לסוכן/ת על התוצאה, עם קישור לנכס עצמו */
-async function notifyAgent(supabase: Sb, agentId: string, propertyId: string, title: string, body: string) {
-  try {
-    await supabase.from("notifications").insert({
-      agent_id: agentId, type: "external_exclusivity", title, body: body.slice(0, 300), related_property_id: propertyId,
-    });
-  } catch (e) {
-    console.error("agreement-upload: notify agent", String(e));
-  }
-}
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders() });
@@ -183,7 +144,6 @@ Deno.serve(async (req: Request) => {
   const mime = typeof body.mime === "string" ? body.mime.toLowerCase() : "";
   const b64 = typeof body.file_base64 === "string" ? body.file_base64 : "";
   const fileName = typeof body.file_name === "string" ? body.file_name.slice(0, 120) : null;
-  const channel = body.channel === "whatsapp" ? "whatsapp" : "crm";
   if (!propertyId || !b64) return json({ error: "missing_fields" }, 400);
   if (!(ALLOWED_MIME as readonly string[]).includes(mime)) return json({ error: "bad_mime" }, 400);
   if (b64.length > MAX_B64) return json({ error: "file_too_large" }, 413);
@@ -197,80 +157,10 @@ Deno.serve(async (req: Request) => {
   let bytes: Uint8Array;
   try { bytes = base64ToBytes(b64); } catch { return json({ error: "bad_file" }, 400); }
   if (!bytes.length || bytes.length > MAX_FILE_BYTES) return json({ error: "bad_file" }, 400);
-  const hash = await sha256Hex(bytes);
 
-  // ריצה שנקטעה באמצע הקריאה משאירה 'analyzing' שחוסם העלאה חוזרת של אותו קובץ: אחרי 10 דקות היא נחשבת כושלת
-  await supabase.from("agreement_uploads").update({ status: "failed", review_reasons: ["read_failed"] })
-    .eq("agent_id", me).eq("status", "analyzing").lt("created_at", new Date(Date.now() - 10 * 60_000).toISOString());
-
-  // תקרה יומית להעלאות: כל העלאה היא קריאה למודל
-  const { count: today24h } = await supabase.from("agreement_uploads").select("id", { count: "exact", head: true })
-    .eq("agent_id", me).gte("created_at", new Date(Date.now() - 24 * 3600_000).toISOString());
-  if ((today24h ?? 0) >= DAILY_UPLOAD_CAP) return json({ error: "daily_cap" }, 429);
-
-  // אותו קובץ על אותו נכס פעם אחת, כל עוד הוא חי (גם אינדקס ייחודי במסד)
-  const { data: dup } = await supabase.from("agreement_uploads").select("id, status")
-    .eq("property_id", propertyId).eq("file_sha256", hash)
-    .in("status", ["analyzing", "auto_approved", "approved", "needs_review"]).maybeSingle();
-  if (dup) return json({ error: "duplicate", upload_id: dup.id, status: dup.status }, 409);
-
-  const path = `${self.agency_id ?? "none"}/${propertyId}/${crypto.randomUUID()}.${EXT[mime]}`;
-  const up = await supabase.storage.from(BUCKET).upload(path, bytes, { contentType: mime, upsert: false });
-  if (up.error) {
-    console.error("agreement-upload: storage", up.error.message);
-    return json({ error: "storage_error" }, 500);
-  }
-
-  const { data: row, error: insErr } = await supabase.from("agreement_uploads").insert({
-    agent_id: me, agency_id: self.agency_id ?? null, property_id: propertyId, channel,
-    storage_path: path, mime_type: mime, file_name: fileName, file_bytes: bytes.length, file_sha256: hash,
-  }).select("id").single();
-  if (insErr || !row) {
-    await supabase.storage.from(BUCKET).remove([path]);
-    // מירוץ בין שתי העלאות של אותו קובץ: האינדקס הייחודי עצר את השנייה
-    return json({ error: insErr?.code === "23505" ? "duplicate" : "db_error" }, insErr?.code === "23505" ? 409 : 500);
-  }
-
-  let read: Awaited<ReturnType<typeof analyzeDocument>>;
-  try {
-    read = await analyzeDocument(bytes, mime, { agent_id: me, agency_id: self.agency_id ?? null });
-  } catch (e) {
-    console.error("agreement-upload: analyze", String(e));
-    read = { error: "model_failed" };
-  }
-  // אותו "היום" כמו current_date במסד (UTC), כדי שההחלטה כאן והאישור שם לא יחלקו בלילה
-  const today = new Date().toISOString().slice(0, 10);
-
-  let reasons: string[];
-  let reading: Reading | null = null;
-  let auto = false;
-  let from: string | null = null;
-  let until: string | null = null;
-  if ("error" in read) {
-    reasons = ["read_failed"];
-  } else {
-    reading = read.reading;
-    const d = decideUpload(reading, prop, today);
-    reasons = d.reasons; auto = d.auto; from = d.from; until = d.until;
-  }
-
-  await supabase.from("agreement_uploads").update({
-    ai: reading ?? { error: (read as { error: string }).error },
-    review_reasons: reasons, doc_from: from, doc_until: until,
-    status: "needs_review",
-  }).eq("id", row.id);
-
-  if (auto) {
-    const { data: ap } = await supabase.rpc("agreement_upload_approve", { p_upload: row.id, p_auto: true, p_by: null, p_note: null });
-    if (ap?.ok) {
-      await notifyAgent(supabase, me, propertyId, "הבלעדיות אושרה", `מסמך הבלעדיות נקרא ואושר, ותקף עד ${until}.`);
-      return json({ ok: true, upload_id: row.id, status: "auto_approved", ends_on: until });
-    }
-    // המסד סירב (התנגשות, כתובת חסרה): נשאר לאישור ידני, עם הסיבה
-    reasons = [...reasons, String(ap?.error || "approve_failed")];
-    await supabase.from("agreement_uploads").update({ review_reasons: reasons }).eq("id", row.id);
-  }
-
-  await notifyAdmins(supabase, propertyId, prop.title || [prop.street, prop.house_number, prop.city].filter(Boolean).join(" "), reasons);
-  return json({ ok: true, upload_id: row.id, status: "needs_review", reasons, reasons_text: reasonsText(reasons) });
+  const res = await runExternalUpload(supabase, {
+    agent: { id: me, agency_id: self.agency_id ?? null }, prop, channel: "crm",
+    file: { bytes, mime, fileName },
+  });
+  return json(res.body, res.status);
 });

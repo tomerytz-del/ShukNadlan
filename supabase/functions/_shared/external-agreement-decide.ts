@@ -64,8 +64,16 @@ export function addressMatches(text: string | null, p: PropertyFacts): boolean {
   const cityWords = norm(p.city).split(" ").filter((w) => w.length >= 2);
   if (cityWords.length && !cityWords.every((w) => t.includes(w))) return false;
   if (!words.every((w) => t.includes(w))) return false;
-  const house = norm(p.house_number).replace(/\D/g, "");
-  if (house && !new RegExp(`(^|[^\\d])${house}([^\\d]|$)`).test(t)) return false;
+  const houseRaw = norm(p.house_number);
+  const house = houseRaw.replace(/\D/g, "");
+  if (house) {
+    // סיומת אות (12א) היא בניין אחר מ-12: הסיומת חייבת להיות זהה, ובנכס בלי סיומת אסור שהמסמך יוסיף אחת
+    const suffix = (houseRaw.match(/\d\s*\/?\s*([א-תa-z])(?![א-תa-z])/i) || [])[1] || "";
+    const re = suffix
+      ? new RegExp(`(^|[^\\d])${house}\\s?/?\\s?${suffix}(?![א-תa-z])`, "i")
+      : new RegExp(`(^|[^\\d])${house}(?![\\d]|\\s?/?\\s?[א-תa-z](?![א-תa-z]))`, "i");
+    if (!re.test(t)) return false;
+  }
   return true;
 }
 
@@ -109,3 +117,6 @@ export function decideUpload(r: Reading, p: PropertyFacts, today: string): Decis
   }
   return { auto: reasons.length === 0, reasons, from, until };
 }
+
+/** כיתוב של קובץ שנשלח בוואטסאפ שאומר שזה הסכם בלעדיות (אחרת הקובץ מטופל כמו כל מסמך או תמונה) */
+export const isExclusivityCaption = (caption: string | null | undefined) => /בלעדי/.test(String(caption || ""));
