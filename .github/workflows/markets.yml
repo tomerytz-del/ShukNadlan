@@ -26,6 +26,8 @@ on:
       - "assets/plan.js"
       - "scripts/plan_layers_test.ts"
       - "scripts/planning_link_test.ts"
+      - "assets/planning-sheet-core.js"
+      - "scripts/fixtures/planning_sheet/**"
       - "supabase/functions/planning-link/**"
       - "supabase/functions/_shared/xplan.ts"
       - "netlify/functions/**"
