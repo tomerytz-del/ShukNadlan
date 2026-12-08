@@ -6,7 +6,7 @@ import {
   LEAD_CTA, type LeadInfo, leadListTitle, leadTemplateLine, leadText, loadLeadInfo,
 } from "./lead-alert.ts";
 import { clipWhatsappBody, showingCloseNotifyButton } from "../whatsapp-webhook/showing-match.ts";
-import { unpublishedNudgeButtons } from "../whatsapp-webhook/listing-actions.ts";
+import { negotiationCheckButtons, unpublishedNudgeButtons } from "../whatsapp-webhook/listing-actions.ts";
 import { matchDigestButtons, type MatchRow } from "../whatsapp-webhook/match-feedback.ts";
 import { paceRecipient, setPairReserve } from "../_shared/wa-pair-pace.ts";
 import { isLessKeptType, LESS_TITLE, parseLessButton, topicBreak } from "./notif-digest.ts";
@@ -229,6 +229,7 @@ const ACC_BY_TYPE: Record<string, string> = {
   // תזכורת שבועית על נכסים שלא באוויר (20271029190000). נכס אחד נפתח
   // בכרטיס; כמה נכסים נפתחים לרשימה המסוננת.
   unpublished_nudge: "accProperties",
+  negotiation_check: "accProperties",
   // שת״פ שנפתח אחרי בקשת הבעלים. הנכס של משרד אחר נפתח ב"שותפו איתי".
   collab_offer: "accProperties",
   // תוצאת בדיקת בלעדיות שהועלתה (agreement-upload). הכרטיס נפתח לנכס עצמו דרך related_property_id.
@@ -498,10 +499,14 @@ function textBody(
 
 /** כפתורי לפרסם / שת״פ / לא עכשיו רק על תזכורת של נכס אחד, בתוך החלון. */
 function nudgeReplyButtons(items: Item[]): { id: string; title: string }[] | null {
-  if (items.length !== 1 || items[0].type !== "unpublished_nudge") return null;
+  if (items.length !== 1) return null;
+  const type = items[0].type;
+  if (type !== "unpublished_nudge" && type !== "negotiation_check") return null;
   const property = uuidOr(items[0].property_id);
   if (!property) return null;
-  return unpublishedNudgeButtons(property);
+  return type === "negotiation_check"
+    ? negotiationCheckButtons(property)
+    : unpublishedNudgeButtons(property);
 }
 
 function screensOf(items: Item[]) {
