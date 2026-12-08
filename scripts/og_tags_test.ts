@@ -339,6 +339,11 @@ const rated = agencyNode(await agencyWithRating({ score: "4.67", review_count: 3
 const ratedOne = agencyNode(await agencyWithRating({ score: "5", review_count: 1 }));
 const ratedNull = agencyNode(await agencyWithRating({ score: null, review_count: 0 }));
 const ratedErr = agencyNode(await agencyWithRating({}, 500));
+/* הנשיא 5 הוא מוק של משרד הדר. הכתובת החיה של נדלן-עפולה היא בלי פסיק. */
+const liveOffice = agencyNode(await ldAt("/agency?slug=" + encodeURIComponent("נדלן-עפולה"), {
+  name: "נדל״ן עפולה",
+  address: "חטיבה תשע 18 עפולה",
+}));
 
 const more: [string, boolean][] = [
   ["משרד עם 3 ביקורות: AggregateRating 4.7 מתוך 3", rated?.aggregateRating?.ratingValue === 4.7 &&
@@ -352,6 +357,8 @@ const more: [string, boolean][] = [
     agencyLd?.address?.streetAddress === "הנשיא 5" && agencyLd?.address?.addressLocality === "עפולה" &&
     agencyLd?.["@context"] === undefined &&
     agencyLd?.logo === "https://shuknadlan.co.il/l.png"],
+  ["נדלן עפולה: הרחוב בלי העיר, כמו agencies.address החי", liveOffice?.address?.streetAddress === "חטיבה תשע 18" &&
+    liveOffice?.address?.addressLocality === "עפולה"],
   ["סוכן/ת: Person עם רישיון התיווך", agentLd?.["@type"] === "Person" &&
     agentLd?.hasCredential?.identifier === "123456"],
   ["סוכן/ת בלי רישיון: בלי hasCredential", agentNoLicense?.["@type"] === "Person" && agentNoLicense?.hasCredential === undefined],
