@@ -1,4 +1,4 @@
--- cma_deal_pool: הסיווג פעם אחת לצירוף, ומסגרת לאינדקס (20271223120000)
+-- cma_deal_pool: הסיווג פעם אחת לצירוף, ומסגרת לאינדקס (20280212120000)
 --
 -- הממצא performance:slow_query (3.12.2026): property_recent_deals - "עסקאות
 -- אחרונות בסביבה" בדף הנכס - ממוצע 912ms, 52 קריאות ביום. כל הזמן בבריכה:
@@ -77,7 +77,7 @@ as $$
       ) b
      where b.lat is not null and b.lng is not null
        and b.sold_at >= p_cutoff
-       -- מסגרת סביב הרדיוס, רק כדי שהאינדקס (lat, lng) יעבוד (20271223120000):
+       -- מסגרת סביב הרדיוס, רק כדי שהאינדקס (lat, lng) יעבוד (20280212120000):
        -- 111,000 מ' למעלה (קצת פחות מ-111,195, כלומר מסגרת רחבה יותר) ו-10%
        -- מרווח לקו האורך. המרחק המדויק נבדק בשורה שאחריה, והתוצאה זהה.
        and b.lat between p_lat - p_max_radius::double precision / 111000
@@ -122,7 +122,7 @@ as $$
      where c.n = 1
        and (po.legal_area is null or po.legal_area <= 1500)
   ), ty as materialized (
-    -- הסיווג פעם אחת לכל (סוג, חדרים) ולא לכל עסקה (20271223120000, ההסבר בראש
+    -- הסיווג פעם אחת לכל (סוג, חדרים) ולא לכל עסקה (20280212120000, ההסבר בראש
     -- הקובץ). materialized: בלי זה ה-CTE מוטמע ב-lateral ומחושב מחדש לכל עסקה.
     select x.property_type, x.rooms,
            public.deal_type_class(x.property_type, x.rooms) as cls,
@@ -199,7 +199,7 @@ as $$
 $$;
 
 comment on function public.cma_deal_pool(double precision, double precision, date, numeric, uuid, text, numeric) is
-  'הסיווג פעם אחת לכל (סוג, חדרים) ומסגרת לאינדקס (lat, lng), בלי שינוי בתוצאה (20271223120000). עסקה בלי סוג נכס אבל עם חדרים נחשבת דירה (20271110120000). פנטהאוז לעסקה רשמית: הקומה העליונה וגדולה פי 1.25 מהחציון בבניין (20271105140000). בני ההשוואה לדוח CMA: איחוד market_deals ו-market_deals_official ברדיוס ובחלון הזמן, עם מרחק, התאמת מחלקה, הפרש חדרים, קבוצת קומה (מסחרי, גן/גג) ותת-סוג. לבית: עסקת "דירה" בלי קומה שהיא היחידה בחלקה שלה (עד 1,500 מ"ר) נחשבת לבית (kind = house_parcel, plot_sqm מ-parcels_open). 20271105090000.';
+  'הסיווג פעם אחת לכל (סוג, חדרים) ומסגרת לאינדקס (lat, lng), בלי שינוי בתוצאה (20280212120000). עסקה בלי סוג נכס אבל עם חדרים נחשבת דירה (20271110120000). פנטהאוז לעסקה רשמית: הקומה העליונה וגדולה פי 1.25 מהחציון בבניין (20271105140000). בני ההשוואה לדוח CMA: איחוד market_deals ו-market_deals_official ברדיוס ובחלון הזמן, עם מרחק, התאמת מחלקה, הפרש חדרים, קבוצת קומה (מסחרי, גן/גג) ותת-סוג. לבית: עסקת "דירה" בלי קומה שהיא היחידה בחלקה שלה (עד 1,500 מ"ר) נחשבת לבית (kind = house_parcel, plot_sqm מ-parcels_open). 20271105090000.';
 
 revoke all on function public.cma_deal_pool(double precision, double precision, date, numeric, uuid, text, numeric) from public, anon, authenticated;
 grant execute on function public.cma_deal_pool(double precision, double precision, date, numeric, uuid, text, numeric) to service_role;

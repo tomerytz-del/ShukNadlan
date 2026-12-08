@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""cma_deal_pool אחרי 20271223120000 מחזירה בדיוק את מה שהחזירה לפני.
+"""cma_deal_pool אחרי 20280212120000 מחזירה בדיוק את מה שהחזירה לפני.
 
     python3 scripts/cma_deal_pool_test.py
 
@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MIGS = ROOT / "supabase/migrations"
 OLD = MIGS / "20271110120000_cma_untyped_deals_street_pin.sql"
-NEW = MIGS / "20271223120000_cma_deal_pool_classify_once.sql"
+NEW = MIGS / "20280212120000_cma_deal_pool_classify_once.sql"
 # פונקציות העזר - כל אחת מהמיגרציה האחרונה שמגדירה אותה, נמצאת בזמן ריצה,
 # כדי שהגדרה חדשה שלהן תיבדק בלי לעדכן את הקובץ הזה
 HELPERS = ["geo_distance_meters", "land_parcel_num", "floor_group", "floor_num",
