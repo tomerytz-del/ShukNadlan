@@ -16233,7 +16233,10 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
       restoredProperty = duplicate.match;
       const patch = propNonEmptyPatch(payload);
       sentText = patch;
-      patch.status = 'active';
+      // היעד שבטופס חל גם כאן: "רק לשמור במאגר" אינו מעלה את המודעה לאוויר
+      patch.publish_channels = formPublishChannels();
+      savedToPoolOnly = patch.publish_channels[0] === 'save';
+      patch.status = savedToPoolOnly ? 'unpublished' : 'active';
       // תוקף שכבר עבר היה מחזיר את המודעה למצב "פג תוקף" באותו רגע — כמו
       // ב-setPropertyStatus, הוא מתאפס והסוכן/ת יכול/ה להגדיר חדש בעריכה
       if (propertyIsExpired(restoredProperty) && !payload.listing_expires_at){
@@ -16262,8 +16265,9 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
       // היעד שנבחר בטופס. "רק לשמור במאגר" = הנכס נשמר ואינו עולה לאתר.
       payload.publish_channels = formPublishChannels();
       if (payload.publish_channels[0] === 'save'){
+        // נכס שנחסם ממילא לא עולה, והודעת החסימה (עם ההחתמה) היא שנשארת
+        savedToPoolOnly = publishAfterInsert;
         publishAfterInsert = false;
-        savedToPoolOnly = true;
       }
       btn.textContent = publishAfterInsert ? 'מפרסם…' : 'שומר…';
 
@@ -16461,6 +16465,7 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
   renderPropertyStatusPanel(null);
   pfShowStep(1);
   editingPropertyId = null;
+  syncPublishDestRow();
   editingPropertyOriginalAddress = null;
   editingPropertyApproxPin = null;
   currentCategory = 'residential';
@@ -19076,6 +19081,7 @@ async function deletePropertyForever(property, btn, agentId){
   // שכבר לא קיימת ותחזור עם שגיאה שאי אפשר להבין
   if (editingPropertyId === property.id){
     editingPropertyId = null;
+    syncPublishDestRow();
     editingPropertyOriginalAddress = null;
     editingPropertyApproxPin = null;
     renderPropertyStatusPanel(null);
@@ -20830,6 +20836,7 @@ function openEditProperty(p){
   pfShowStep(1);
   addForm.style.display = 'block';
   document.getElementById('addPropertyBtn').textContent = 'שמירת שינויים';
+  syncPublishDestRow();   // הטופס אולי כבר פתוח, ואז המשקיף על style לא נורה
   toggleBtn.textContent = '✕ ביטול';
   openAcc('accProperties');
   pfScrollToForm();
