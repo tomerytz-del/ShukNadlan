@@ -30,6 +30,7 @@ on:
       - "scripts/ops_live_queue_test.py"
       - "scripts/ops_frontend_images_test.py"
       - "scripts/ops_engine_silent_test.py"
+      - "scripts/ops_inventory_sync_test.py"
       - "scripts/ops_ads_test.py"
       - "scripts/check_markets.py"
       - "assets/markets.js"
@@ -57,6 +58,7 @@ on:
       - "scripts/ops_live_queue_test.py"
       - "scripts/ops_frontend_images_test.py"
       - "scripts/ops_engine_silent_test.py"
+      - "scripts/ops_inventory_sync_test.py"
       - "scripts/ops_ads_test.py"
       - "scripts/check_markets.py"
       - "assets/markets.js"
@@ -147,6 +149,8 @@ jobs:
       # ‏30.11.2026 (58.4 שעות בלי מבזק, שש ריצות ירוקות).
       - name: ‏engine_silent מבדיל בין "לא רץ" ל"אין מה לשמור"
         run: python3 scripts/ops_engine_silent_test.py
+      - name: inventory_sync_silent
+        run: python3 scripts/ops_inventory_sync_test.py
 
       # ‏קונסולת השיווק (probes/ads.py): טוקן פג נמדד על הקריאה האחרונה,
       # וקמפיין תנועה שמעולם לא הביא לידים אינו "קמפיין בלי לידים".

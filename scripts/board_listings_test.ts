@@ -28,6 +28,8 @@ import {
   boardUnverified,
   boardVerifyFields,
   boardCityStockCriteria,
+  dropPctOf,
+  fetchPriceDropIds,
   hoodText,
   shouldAttachBoardListings,
   type BoardListingRow,
@@ -416,6 +418,46 @@ check("כשכל מודעות הציון הגבוה מוצגות אין הערה"
   boardRankNote({ top_score: 100, top_count: 2 }, 2) === null && boardRankNote({}, 2) === null);
 check("היומן נכתב רק אחרי שהתשובה מציגה",
   agent.includes("boardPresentationLog") && agent.includes("recordBoardPresentation"));
+
+// ---- סינון לפי ירידת מחיר (א4) ----
+check("ירידה מבוקשת: מספר בטווח 1-50, 'ירדו במחיר' בלי מספר = 5, וריק = לא ביקשו",
+  dropPctOf(8) === 8 && dropPctOf("12") === 12 && dropPctOf(true) === 5 && dropPctOf(0.2) === 1 &&
+  dropPctOf(90) === 50 && dropPctOf(null) === null && dropPctOf(undefined) === null &&
+  dropPctOf(0) === null && dropPctOf("abc") === null && dropPctOf(-5) === null && dropPctOf(false) === null);
+{
+  const base = boardCriteria({ askedCity: true, cityIds: ["11111111-1111-4111-8111-111111111111"], dealType: "sale" });
+  if (!base) throw new Error("criteria");
+  const plain = boardQueryOps(base) || [];
+  check("בלי dropIds אין סינון מזהים", !plain.some((o) => o.op === "in" && o.column === "id"));
+  const ids = ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"];
+  const withDrops = boardQueryOps({ ...base, dropIds: ids }) || [];
+  const idOp = withDrops.find((o) => o.op === "in" && o.column === "id");
+  check("dropIds הופך ל-in על id, ושאר הסינונים נשארים",
+    !!idOp && idOp.op === "in" && idOp.value.join() === ids.join() &&
+    withDrops.some((o) => o.op === "eq" && o.column === "deal_type") &&
+    withDrops.some((o) => o.op === "in" && o.column === "city_id"));
+  const empty = boardQueryOps({ ...base, dropIds: [] }) || [];
+  const emptyOp = empty.find((o) => o.op === "in" && o.column === "id");
+  check("dropIds ריק לעולם אינו 'בלי סינון'", !!emptyOp && emptyOp.op === "in" && emptyOp.value.length === 1);
+  check("הסינון נשמר גם ל-boardCityStockCriteria לא", boardCityStockCriteria({ ...base, dropIds: ids }).dropIds === undefined);
+
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const db = (data: unknown, error: unknown = null) => ({
+    rpc: (name: string, args: Record<string, unknown>) => { calls.push([name, args]); return Promise.resolve({ data, error }); },
+  });
+  const got = await fetchPriceDropIds(db([{ listing_id: ids[0], drop_pct: 7 }, { listing_id: "x" }, { listing_id: ids[0] }]), base, 5);
+  check("המזהים נקראים מהמסד, כפילות ומזהה שבור נופלים",
+    got !== null && got.length === 1 && got[0] === ids[0] && calls[0][0] === "listing_inventory_price_drop_ids" &&
+    calls[0][1].p_min_pct === 5 && calls[0][1].p_days === 30 && Array.isArray(calls[0][1].p_city_ids) && calls[0][1].p_city_names === null,
+    calls);
+  check("כשל במסד הוא null ולא רשימה ריקה", (await fetchPriceDropIds(db(null, { message: "no function" }), base, 5)) === null);
+  check("בלי עיר: null וללא קריאה", (await fetchPriceDropIds(db([]), { ...base, cityIds: [], cityNames: [] }, 5)) === null);
+  check("שמות ערים נשלחים כשאין מזהים",
+    (await fetchPriceDropIds(db([]), { ...base, cityIds: [], cityNames: ["עפולה"] }, 5)) !== null &&
+    JSON.stringify(calls[calls.length - 1][1].p_city_names) === JSON.stringify(["עפולה"]) && calls[calls.length - 1][1].p_city_ids === null);
+}
+check("גבריאלה: הפרמטר בכלי ובקריאה ללוחות", agent.includes("min_price_drop_pct") && agent.includes("minDropPct: input.min_price_drop_pct"));
+check("כשל בסינון הוא unavailable ולא רשימה לא מסוננת", /ids === null\) return boardStatusFields\("unavailable"\)/.test(agent));
 
 if (failed) {
   console.error(`נכשלו ${failed}`);
