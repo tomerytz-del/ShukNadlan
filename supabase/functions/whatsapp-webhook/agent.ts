@@ -3557,14 +3557,10 @@ async function toolSetStatus(ctx: ToolContext, input: Record<string, unknown>) {
     return askPublishConfirm(ctx, propertyId, String(existing.title || ""));
   }
 
-  // unpublished כותב גם את המקור: נכס שהיה במשא ומתן וחוזר ל"ירד מפרסום" אינו
-  // משנה status, ולכן הטריגר לא היה מנקה את הסימון.
   const patch: Record<string, unknown> = { status, updated_at: new Date().toISOString() };
   if (status === "negotiation") {
     patch.status = "unpublished";
     patch.unpublished_origin = "negotiation";
-  } else if (status === "unpublished") {
-    patch.unpublished_origin = "taken_down";
   }
   const { error } = await ctx.supabase
     .from("properties")
@@ -3579,6 +3575,19 @@ async function toolSetStatus(ctx: ToolContext, input: Record<string, unknown>) {
       return { ok: false, error: "הסימון \"במשא ומתן\" עוד לא זמין. אפשר להוריד את הנכס מפרסום (unpublished) בינתיים." };
     }
     return { ok: false, error: publishErrorText(error.message) };
+  }
+
+  // נכס שהיה במשא ומתן וחוזר ל"ירד מפרסום" אינו משנה status, ולכן הטריגר במסד
+  // אינו מנקה את הסימון. רק שורה כזו מתעדכנת: טיוטה נשארת טיוטה.
+  if (status === "unpublished") {
+    const cleared = await ctx.supabase
+      .from("properties")
+      .update({ unpublished_origin: "taken_down" })
+      .eq("id", propertyId)
+      .eq("agent_id", ctx.agent.id)
+      .eq("status", "unpublished")
+      .eq("unpublished_origin", "negotiation");
+    if (cleared.error) console.error("negotiation clear failed", cleared.error.code);
   }
 
   ctx.conv.last_property_id = propertyId;
