@@ -2919,10 +2919,11 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
           (caption ? `\nהסוכן/ת כתב/ה עם הקובץ: ${caption}` : "");
       } else {
         userText = wrapDocument(result.text, fileName, caption, forwarded);
-        // PDF בלי כיתוב שנראה כהסכם בלעדיות: נשמר, וגבריאלה שואלת אם לרשום אותו (בלי זה הוא נקרא ונשכח)
-        if (kind === "pdf" && !caption && looksLikeExclusivityAgreement(result.text)) {
+        // PDF בלי המילה בלעדיות שנראה כהסכם בלעדיות (ולא הועבר): נשמר, וגבריאלה שואלת אם לרשום אותו.
+        // תוכן המסמך לא נכנס לשיחה (פרטי הבעלים), כמו בנתיב עם הכיתוב.
+        if (kind === "pdf" && !forwarded && looksLikeExclusivityAgreement(result.text)) {
           const offerId = await stageExternalFile(supabase, agent, file.bytes, file.mimeType, fileName || null);
-          if (offerId) userText += "\n\n" + exclusivityOfferLine(offerId);
+          if (offerId) userText = exclusivityOfferLine(offerId) + (caption ? `\nהסוכן/ת כתב/ה עם הקובץ: ${caption.slice(0, 300)}` : "");
         }
         // קובץ נכסים (Excel/CSV, כולל יד2): עותק לקליטה וסיכום יבש באותה ליבה
         // של האשף ב-CRM. אחרי "כן" הקובץ כבר אינו בשיחה (ההיסטוריה שומרת ממנו
