@@ -467,7 +467,7 @@
     if (shell) shell.remove();
     box.innerHTML = H.render(d);
     box.dataset.ssr = '1';
-    document.title = H.title(d) + ' | שוק נדל״ן';
+    document.title = H.title(d) + ' | שוק הנדל״ן';
     var md = document.querySelector('meta[name="description"]');
     if (md) md.setAttribute('content', H.description(d));
     rows = null;

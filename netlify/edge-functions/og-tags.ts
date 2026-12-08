@@ -210,6 +210,16 @@ function clamp(s: string, max: number): string {
   return t.length <= max ? t : t.slice(0, max - 1).trimEnd() + "…";
 }
 
+/* ‏מדריך בלי תקציר קצר: חיתוך על גבול מילה, בלי מקף ארוך ובלי שלוש נקודות. */
+function clipWords(s: string, max: number): string {
+  const t = String(s || "").replace(/[—–]/g, " ").replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  let cut = t.slice(0, max);
+  const sp = cut.lastIndexOf(" ");
+  if (sp > 40) cut = cut.slice(0, sp);
+  return cut.replace(/[—–\s]+$/g, "").trim();
+}
+
 /* כתובת מוחלטת: הסורק של וואטסאפ אינו פותר נתיבים יחסיים ב-og:image. */
 function absolute(u: unknown): string {
   const s = String(u || "").trim();
@@ -496,10 +506,31 @@ const LISTING_NOUN: Record<string, string> = {
 
 /* מקום הוא שם שכונה או שם עיר בלבד. רחוב ומספר בית לא נכנסים.
    מילה אחת לסוג העסקה: למכירה, או להשכרה. */
-function tailSentence(p: Record<string, unknown>, place: string): string {
+function priceFact(p: Record<string, unknown>): string {
+  if (p.price === null || p.price === undefined || String(p.price).trim() === "") return "";
+  const v = Number(p.price);
+  if (!Number.isFinite(v) || v <= 0) return "";
+  const unit = p.price_unit || (p.deal_type === "rent" ? "month" : "total");
+  const suffix = unit === "sqm"
+    ? (p.deal_type === "rent" ? " למ״ר לחודש" : " למ״ר")
+    : unit === "month" ? "/חוד׳" : "";
+  return nis(v) + suffix;
+}
+
+/* ‏רחוב בלי מספר בית, ואם אין רחוב - השכונה. לעולם לא מספר בית. */
+function metaAddress(p: Record<string, unknown>): string {
+  return streetNameOf(p) || propertyHoodName(p) || "";
+}
+
+function listingMetaDescription(p: Record<string, unknown>): string {
+  const size = num(p.size_sqm) ? `${num(p.size_sqm)} מ״ר` : "";
+  const facts = [priceFact(p), size, metaAddress(p)].filter(Boolean);
   const noun = LISTING_NOUN[String(p.property_type || "").trim()] || "נכס";
   const deal = p.deal_type === "rent" ? "להשכרה" : "למכירה";
-  return `${noun} ${deal} ב${place}. תמונות, מפה ופנייה מהירה דרך האתר.`;
+  const place = listingPlace(p);
+  const where = place ? ` ב${place}` : "";
+  const sentence = `${noun} ${deal}${where}. תמונות, מפה ופנייה ישירה דרך האתר.`;
+  return facts.length ? `${facts.join(" · ")}. ${sentence}` : sentence;
 }
 
 function propertyHoodName(p: Record<string, unknown>): string {
@@ -513,32 +544,6 @@ function listingPlace(p: Record<string, unknown>): string {
   const city = String(p.city || "").trim();
   if (hood && hood !== city) return hood;
   return city;
-}
-
-const DESC_SHORT = 70;
-const DESC_MAX = 155;
-
-function listingDescription(
-  facts: string[],
-  air: string,
-  tail: string,
-  /* מסחרי: נקודה בין הכתובת לסוג הנכס ("הפרסה 6, עפולה. משרד להשכרה"). */
-  commercial = false,
-): string {
-  const lead = [...facts, air].filter(Boolean).join(" · ");
-  if (lead.length >= DESC_SHORT) return clamp(lead, 200);
-  let kept = facts.slice();
-  const sep = commercial ? ". " : " ";
-  const build = () => {
-    const head = [...kept, air].filter(Boolean).join(" · ");
-    return head ? `${head}${sep}${tail}` : tail;
-  };
-  let text = build();
-  while (kept.length && text.length > DESC_MAX) {
-    kept.pop();
-    text = build();
-  }
-  return text.length <= DESC_MAX ? text : clamp(text, DESC_MAX);
 }
 
 /* אותו siblingFilter כמו ב-assets/listing-title.js. בלי רחוב: עיר, סוג,
@@ -1324,27 +1329,8 @@ async function propertyMeta(id: string, canonical: string, timing?: Timing): Pro
   /* כותרת "נכסים דומים ב…" רק משם שכונה ציבורי, כמו loadAndRenderSimilar.
      sales_area נשאר בכתובת ובתיאור, לא בכותרת הבלוק. */
   const hoodName = propertyHoodName(p);
-  const area = String(p.sales_area || "").trim();
-  const whereHood = hoodName || area;
   const street = publicStreetLine(p);
-  const where = [street, whereHood && whereHood !== p.city ? whereHood : "", p.city]
-    .filter(Boolean).join(", ");
-
-  // יחידת המחיר (‏price_unit, docs/price-unit.md): 'sqm' = למ״ר, ריק = לפי סוג העסקה
-  const unit = p.price_unit || (p.deal_type === "rent" ? "month" : "total");
-  const facts = [
-    nis(p.price) + (unit === "sqm" ? (p.deal_type === "rent" ? " למ״ר לחודש" : " למ״ר") : unit === "month" ? "/חוד׳" : ""),
-    num(p.rooms) ? `${num(p.rooms)} חד׳` : "",
-    num(p.size_sqm) ? `${num(p.size_sqm)} מ״ר` : "",
-    where,
-  ].filter(Boolean);
-  const airClause = (globalThis as { ShukAirLiving?: {
-    metaClause: (dirs: unknown, sqm: unknown) => string;
-  } }).ShukAirLiving?.metaClause(p.air_directions, p.living_room_sqm) || "";
-  const place = listingPlace(p);
-  const description = place
-    ? listingDescription(facts, airClause, tailSentence(p, place), p.category === "commercial")
-    : clamp([...facts, airClause].filter(Boolean).join(" · "), 200);
+  const description = listingMetaDescription(p);
 
   const images = Array.isArray(p.images) ? p.images : [];
 
@@ -1638,6 +1624,7 @@ async function agencyMeta(slug: string, canonical: string): Promise<MetaResult> 
       aboutFirst: a.tagline ? "" : aboutFirst,
       hasPhone: !!phone,
       hasAgents: !!(members && members.length),
+      slug,
     })
     : agencyBlurb(a.name, city, listingCount, aboutText);
 
@@ -1785,26 +1772,70 @@ async function agencyMeta(slug: string, canonical: string): Promise<MetaResult> 
   };
 }
 
+/* ‏גרש ישר בשם משרד ("נדל"ן") יוצא ב-meta כגרשיים עבריים. */
+function gershayimName(s: string): string {
+  return s.replace(/"/g, "״").replace(/\s+/g, " ").trim();
+}
+
+/* ‏ידוע: יועץ או יועצת. לא ידוע: בלי לוכסן. חוות דעת רק כשיש ביקורת מפורסמת. */
+function agentPublicDescription(opts: {
+  name: string;
+  gender: string;
+  city: string;
+  agency: string;
+  reviews: number;
+}): string {
+  const name = gershayimName(opts.name) || "יועץ נדל״ן";
+  const city = opts.city.replace(/\s+/g, " ").trim();
+  const agency = gershayimName(opts.agency);
+  const known = opts.gender === "female" ? "יועצת" : opts.gender === "male" ? "יועץ" : "";
+  if (known) {
+    const bits = [city ? `ב${city}` : "", agency ? `ב${agency}` : ""].filter(Boolean);
+    const place = bits.length ? ` ${bits.join(" ")}` : "";
+    const tail = opts.reviews >= 1
+      ? "הנכסים הפעילים, חוות דעת של לקוחות ויצירת קשר ישירה בוואטסאפ."
+      : "הנכסים הפעילים ויצירת קשר ישירה בוואטסאפ.";
+    return `${name}, ${known} נדל״ן${place}: ${tail}`;
+  }
+  const from = agency ? ` מ${agency}` : "";
+  const inCity = city ? ` ב${city}` : "";
+  return `${name}${from}, תיווך נדל״ן${inCity}: הנכסים הפעילים ויצירת קשר ישירה בוואטסאפ.`;
+}
+
 async function agentMeta(slug: string, canonical: string): Promise<MetaResult> {
-  const got = await sbFetch(
-    `agency_members_public?slug=eq.${encodeURIComponent(slug)}&select=display_name,bio,photo_url,cover_url,license_number,agency_id`,
-  );
+  const base = `agency_members_public?slug=eq.${encodeURIComponent(slug)}&select=`;
+  const withGender = "id,agency_id,display_name,bio,photo_url,cover_url,license_number,gender";
+  const bare = "id,agency_id,display_name,bio,photo_url,cover_url,license_number";
+  /* ‏gender נוסף ל-view אחרי שהאתר כבר באוויר. עמודה חסרה היא 400, לא "אין סוכן". */
+  let got = await sbFetch(base + encodeURIComponent(withGender));
+  if (got.kind === "error" && got.status === 400) got = await sbFetch(base + encodeURIComponent(bare));
   if (got.kind !== "row") return got.kind === "missing" ? "missing" : null;
   const m = got.row;
   let office: Record<string, unknown> | null = null;
-  if (m.agency_id) {
-    const ag = await sbFetch(
-      `agencies?id=eq.${encodeURIComponent(String(m.agency_id))}&select=name,slug,address`,
-    );
-    if (ag.kind === "row") office = ag.row;
+  let city = "";
+  let reviews = 0;
+  if (m.agency_id || m.id) {
+    const [ag, rated] = await Promise.all([
+      m.agency_id
+        ? sbFetch(`agencies?id=eq.${encodeURIComponent(String(m.agency_id))}&select=${encodeURIComponent("name,slug,address,specialty_areas")}`)
+        : Promise.resolve(null),
+      m.id
+        ? sbFetch(`agent_ratings_public?agent_id=eq.${encodeURIComponent(String(m.id))}&select=review_count`)
+        : Promise.resolve(null),
+    ]);
+    if (ag && ag.kind === "row") {
+      office = ag.row;
+      city = shared.ShukAgencyPlace?.officeCity(office) || "";
+    }
+    if (rated && rated.kind === "row") reviews = Number(rated.row.review_count) || 0;
   }
-  /* ‏בלי ביו: משפט שאומר מה יש בדף, ולא רק את שם האתר (56 תווים היו מעט
-     מכדי שגוגל תציג אותו, ביקורת 5.11.2026). */
-  const description = clamp(
-    String(m.bio || "") ||
-      `${String(m.display_name || "").trim() || "יועץ/ת נדל״ן"} - יועץ/ת נדל״ן בעפולה והעמק: הנכסים הפעילים, חוות דעת של לקוחות ויצירת קשר ישירה בוואטסאפ, ב${SITE_NAME}.`,
-    200,
-  );
+  const description = agentPublicDescription({
+    name: String(m.display_name || ""),
+    gender: String(m.gender || ""),
+    city,
+    agency: office ? String(office.name || "") : "",
+    reviews,
+  });
 
   /* ‏רישיון התיווך כ-hasCredential: מספר שמאומת מול רשם המתווכים
      (‏docs/broker-registry.md) הוא סיגנל אמון נדיר, ובחוק הוא ממילא מוצג
@@ -2061,7 +2092,21 @@ async function articleMeta(key: string): Promise<MetaResult> {
   const body = String(a.body || "").replace(/<[^>]*>/g, " ");
 
   const canonical = canonicalBySlug("article", a, key);
-  const description = clamp(String(a.subtitle || "") || body, 155);
+  /* ‏מדריכים: התקציר (subtitle) הוא ה-meta. בלי תקציר, או כשהוא ארוך מ-155,
+     חותכים על גבול מילה. כתבה שאינה מדריך נשארת ב-clamp הישן. */
+  const subtitleRaw = String(a.subtitle || "").replace(/\s+/g, " ").trim();
+  const isGuide = String(a.category || "") === "מדריכים";
+  /* ‏אותו נוסח כמו במיגרציה 20280208100000. עד שהיא רצה ה-subtitle במסד
+     עדיין ארוך, וה-meta כאן כבר הנוסח המאושר. */
+  const GUIDE_META: Record<string, string> = {
+    "מדריך-שכונת-לב-העמק-C1-בעפולה-שכונת-הרכבת-החדשה-301685":
+      "מדריך לשכונת לב העמק C1 בעפולה, שכונת הרכבת: אופי השכונה, פארק, תחבורה, חינוך ומחירי עסקאות, עם מעבר לנכסים בשכונה.",
+    "מדריך-אחוזת-ברק-בעמק-יזרעאל-יישוב-קהילתי-ליד-עפולה-3b0af1":
+      "מדריך לאחוזת ברק, יישוב קהילתי כקילומטר מעפולה עילית: קהילה, חינוך, תנועות נוער ומה לבדוק לפני שקונים בית ביישוב.",
+  };
+  const approved = GUIDE_META[String(a.slug || "")];
+  const description = approved
+    || (isGuide ? clipWords(subtitleRaw || body, 155) : clamp(subtitleRaw || body, 155));
   const image = absolute(a.cover_url) || DEFAULT_IMAGE;
   const publishedAt = String(a.published_at || "").trim() || undefined;
 
@@ -2094,7 +2139,7 @@ async function articleMeta(key: string): Promise<MetaResult> {
      (‏ShukArticleBody.html): מבנה, בריחה, וקישורי http(s). גוף שנכתב
      בעורך עם תגיות יוצא כטקסט, כמו בדפדפן. */
   const bodyHtml = shared.ShukArticleBody.html(String(a.body || ""));
-  const subtitle = String(a.subtitle || "").trim();
+  const subtitle = approved || String(a.subtitle || "").trim();
 
   /* ‏סיכום מגזין הבלוק: כותרת המסמך והתיאור מהשורה, ה-H1 קצר, בלי כותרת
      משנה גלויה, ו-JSON-LD של WebPage + Article (לא NewsArticle). */

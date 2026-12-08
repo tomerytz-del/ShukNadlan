@@ -81,33 +81,10 @@
     return short + suffix;
   }
 
-  /* תגית ה-meta. חלקים חסרים נופלים, בלי משפט "בדף הזה".
-     total/sale/rent הם null כשהספירה לא הצליחה - לא ממציאים מספר.
-     tagline גובר על המשפט הראשון של התיאור. */
-  /* נכס בודד בפיצול נכתב "נכס אחד למכירה" או "נכס אחד להשכרה", בלי לוכסן.
-     שניים ויותר הם המספר. "ו-" רק לפני ספרה ("2 למכירה ו-3 להשכרה").
-     לפני מילה הוו נדבקת ("3 למכירה ונכס אחד להשכרה").
-     כשכל הנכסים באותו צד אין לחזור על המספר: "4 נכסים פעילים למכירה",
-     ונכס יחיד הוא "נכס פעיל אחד למכירה". */
-  function dealCount(n, one, many) {
-    return n === 1 ? one : (n + many);
-  }
-
-  function countSentence(total, sale, rent) {
-    if (total == null || !isFinite(total) || total <= 0) return '';
-    var head = total === 1 ? 'נכס פעיל אחד' : (total + ' נכסים פעילים');
-    if (sale == null || rent == null) return head;
-    var saleN = Number(sale) || 0;
-    var rentN = Number(rent) || 0;
-    var n = Number(total);
-    if (rentN === 0 && saleN === n) return n === 1 ? 'נכס פעיל אחד למכירה' : (n + ' נכסים פעילים למכירה');
-    if (saleN === 0 && rentN === n) return n === 1 ? 'נכס פעיל אחד להשכרה' : (n + ' נכסים פעילים להשכרה');
-    var saleText = saleN > 0 ? dealCount(saleN, 'נכס אחד למכירה', ' למכירה') : '';
-    var rentText = rentN > 0 ? dealCount(rentN, 'נכס אחד להשכרה', ' להשכרה') : '';
-    var join = rentText && /^[0-9]/.test(rentText) ? ' ו-' : ' ו';
-    var split = saleText && rentText ? (saleText + join + rentText) : (saleText || rentText);
-    return split ? (head + ': ' + split) : head;
-  }
+  /* תגית ה-meta. בלי ספירת מודעות. חלקים חסרים נופלים.
+     tagline גובר על המשפט הראשון של התיאור.
+     נדלן-עפולה: נוסח מאושר, אחרי שהכתובת והפעילות אומתו. */
+  var AFULA_OFFICE_META = 'נדל״ן עפולה, משרד תיווך בעפולה (חטיבה תשע 18): מכירה והשכרה של דירות, בתים ונכסים מסחריים בעפולה והעמק. יועצי הנדל״ן של המשרד, טלפון ווואטסאפ ישיר.';
 
   function firstSentence(text) {
     var t = clean(text);
@@ -118,13 +95,12 @@
 
   function description(opts) {
     var o = opts || {};
+    if (clean(o.slug) === 'נדלן-עפולה') return AFULA_OFFICE_META;
     var name = clean(o.name) || 'משרד תיווך';
     var city = clean(o.city);
     var who = city ? ('משרד תיווך ב' + city) : 'משרד תיווך';
     var address = clean(o.address);
     var lead = name + ', ' + (address ? (who + ' (' + address + ')') : who) + '.';
-    var counts = countSentence(o.total, o.sale, o.rent);
-    if (counts) lead += ' ' + counts + '.';
     var extra = clean(o.tagline) || firstSentence(o.aboutFirst);
     if (extra && /[.!?]$/.test(extra) === false) extra += '.';
     var close = '';

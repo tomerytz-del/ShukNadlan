@@ -490,6 +490,18 @@ const ldOf = (h: string) => {
   try { return m ? JSON.parse(m[1]) : null; } catch { return null; }
 };
 const agentPage = await serve("agent.html", "/agent?slug=a", { display_name: "דנה <לוי>", bio: null, license_number: "1" });
+const agentMale = await serve("agent.html", "/agent?slug=a", {
+  id: "m1", agency_id: "ag1", display_name: "תומר יצחק", gender: "male",
+  name: "נדל\"ן עפולה", address: "חטיבה תשע 18 עפולה", review_count: 2, license_number: "1", bio: "ביו",
+});
+const agentOpen = await serve("agent.html", "/agent?slug=a", {
+  id: "m2", agency_id: "ag1", display_name: "טל אטדגי", gender: null,
+  name: "נדל\"ן עפולה", address: "חטיבה תשע 18 עפולה", review_count: 0, license_number: "1",
+});
+const guideLong = "מילה ".repeat(40).trim() + " סוףהמילהשנחתכתלאבאמצע";
+const guidePage = await serve("article.html", "/article?slug=g", {
+  slug: "g", category: "מדריכים", title: "מדריך", subtitle: "", body: guideLong,
+});
 const projPage = await serve("project.html", "/project?slug=a", { name: "מגדלי העמק", city: "עפולה", tagline: "ס", description: "על <הפרויקט>" });
 const projBare = await serve("project.html", "/project?slug=a", { name: "מגדלי העמק", city: null, tagline: null, description: null });
 const devPage = await serve("developer.html", "/developer?slug=a", { name: "יזם בע\"מ", city: "עפולה", tagline: null, description: "על החברה", logo_url: "/l.png" });
@@ -497,6 +509,17 @@ const proPage = await serve("professional.html", "/professional?slug=a", { slug:
 bodies.push(
   ["סוכן/ת: H1 מוברח וביו ברירת מחדל בשרת", /id="profileName">דנה &lt;לוי&gt;<\/h1>/.test(agentPage) &&
     agentPage.includes('id="profileBio">סוכן/ת נדל״ן פעיל/ה באזור עפולה והעמק.</p>')],
+  ["יועץ עם ביקורת: לשון זכר וחוות דעת", (agentMale.match(/<meta name="description" content="([^"]*)">/) || [])[1]
+    === "תומר יצחק, יועץ נדל״ן בעפולה בנדל״ן עפולה: הנכסים הפעילים, חוות דעת של לקוחות ויצירת קשר ישירה בוואטסאפ."],
+  ["בלי מגדר ובלי ביקורת: בלי יועץ/ת ובלי חוות דעת", (() => {
+    const d = (agentOpen.match(/<meta name="description" content="([^"]*)">/) || [])[1];
+    return d === "טל אטדגי מנדל״ן עפולה, תיווך נדל״ן בעפולה: הנכסים הפעילים ויצירת קשר ישירה בוואטסאפ."
+      && !d.includes("יועץ/ת") && !d.includes("חוות דעת");
+  })()],
+  ["מדריך בלי תקציר: חיתוך על גבול מילה", (() => {
+    const d = (guidePage.match(/name="description"[^>]*content="([^"]*)"/) || [])[1] || "";
+    return d.length > 0 && d.length <= 155 && !d.includes("סוףהמילה") && !/[—–]/.test(d) && /מילה$/.test(d);
+  })()],
   ["פרויקט: ApartmentComplex עם עיר, H1, סלוגן ותיאור נחשפים", ldOf(projPage)?.["@type"] === "ApartmentComplex" &&
     ldOf(projPage)?.address?.addressLocality === "עפולה" && /id="projectName">מגדלי העמק<\/h1>/.test(projPage) &&
     /id="projectTagline">ס<\/p>/.test(projPage) && /id="aboutSec">/.test(projPage) && projPage.includes("על &lt;הפרויקט&gt;")],
@@ -640,13 +663,13 @@ const agencyHead: [string, boolean][] = [
   ["JSON-LD נשאר RealEstateAgent והתיאור שבו הוא על המשרד, לא שורת הספירה",
     Array.isArray(agLd?.["@type"]) && agLd["@type"].includes("RealEstateAgent") &&
     agLd?.description === "פסקה א פסקה <ב>" && agLd?.name === "משרד הדר"],
-  ["אדל נכסים: כותרת (מתחת ל-65 תווים) ו-2 נכסים פעילים",
+  ["אדל נכסים: כותרת (מתחת ל-65 תווים), בלי ספירת מודעות",
     /* ביקורת 5.11.2026: כותרת עד 65 תווים. שם ארוך מאבד את "משרד תיווך בעיר" ונשאר "שם | שוק נדל״ן" */
     titleOf(adelHtml) === "אדל נכסים - פתרונות נדל״ן | שוק נדל״ן"
-    && metaOf(adelHtml).includes("2 נכסים פעילים") && !metaOf(adelHtml).includes("בדף הזה")],
+    && !/\d+ נכס/.test(metaOf(adelHtml)) && metaOf(adelHtml).includes("משרד תיווך בעפולה") && !metaOf(adelHtml).includes("בדף הזה")],
   ["s.p: כותרת מתחת ל-65 תווים",
     titleOf(spHtml) === "s.p שיווק ניהול ומכירת נכסים | שוק נדל״ן"],
-  ["נכס אחד: נכס פעיל אחד", metaOf(oneHtml).includes("נכס פעיל אחד")],
+  ["נכס אחד: התיאור בלי ספירה", !/\d+ נכס/.test(metaOf(oneHtml)) && metaOf(oneHtml).includes("משרד תיווך")],
   ["בלי Content-Range גם כשיש id: בלי מספר", !metaOf(noRange).includes("נכסים פעילים")],
   ["כותרת מתחת ל-65 תווים גם כשהעיר נלקחת מהכתובת (גוברת על עיר ארוכה באזורי הפעילות)",
     titleOf(areasFirst) === "אביה גולדברג - תיווך | שוק נדל״ן" && metaOf(areasFirst).includes("משרד תיווך בעפולה")],
@@ -667,18 +690,15 @@ const saleAndOneRent = countMeta(3, 1);
 const oneSaleAndRent = countMeta(1, 3);
 const oneAndOne = countMeta(1, 1);
 agencyHead.push(
-  ["שני מספרים: ו- לפני הספרה",
-    bothCounts.includes("3 למכירה ו-2 להשכרה") && !bothCounts.includes("/") && !bothCounts.includes("–")],
-  ["רק מכירה: נכס פעיל אחד למכירה, בלי כפילות",
-    oneSale.includes("נכס פעיל אחד למכירה") && !oneSale.includes("להשכרה") && !oneSale.includes(":")],
-  ["רק השכרה: נכס פעיל אחד להשכרה",
-    oneRent.includes("נכס פעיל אחד להשכרה") && !oneRent.includes("למכירה") && !oneRent.includes(":")],
-  ["ארבעה למכירה: 4 נכסים פעילים למכירה",
-    countMeta(4, 0).includes("4 נכסים פעילים למכירה") && !countMeta(4, 0).includes(":")],
-  ["מספר למכירה ונכס אחד להשכרה, בלי מקף אחרי הוו",
-    saleAndOneRent.includes("3 למכירה ונכס אחד להשכרה") && !saleAndOneRent.includes("ו-נכס")],
-  ["נכס אחד למכירה ו-מספר להשכרה", oneSaleAndRent.includes("נכס אחד למכירה ו-3 להשכרה")],
-  ["נכס אחד למכירה ונכס אחד להשכרה", oneAndOne.includes("נכס אחד למכירה ונכס אחד להשכרה")],
+  ["בלי ספירת מודעות בתיאור",
+    [bothCounts, oneSale, oneRent, saleAndOneRent, oneSaleAndRent, oneAndOne, countMeta(4, 0)]
+      .every((t) => !t.includes("נכס") && !t.includes("למכירה") && !t.includes("להשכרה"))
+    && bothCounts.includes("משרד הדר, משרד תיווך בעפולה (הנשיא 5).")
+    && bothCounts.includes("טלפון, וואטסאפ ויועצי הנדל״ן של המשרד.")
+    && !bothCounts.includes("–")],
+  ["נדלן-עפולה: הנוסח המאושר, בלי ספירה",
+    describe({ slug: "נדלן-עפולה", name: "נדל\"ן עפולה", city: "עפולה", total: 81, sale: 22, rent: 59 })
+      === "נדל״ן עפולה, משרד תיווך בעפולה (חטיבה תשע 18): מכירה והשכרה של דירות, בתים ונכסים מסחריים בעפולה והעמק. יועצי הנדל״ן של המשרד, טלפון ווואטסאפ ישיר."],
   ["הכותרת נשארת עם מקף רגיל", (() => {
     const titled = (globalThis as { ShukAgencyPlace?: { title: (n: string, c: string) => string } }).ShukAgencyPlace!.title("משרד הדר", "עפולה");
     return titled.includes(" - ") && !titled.includes("–") && !titled.includes("—");
@@ -1031,18 +1051,18 @@ propHttp.push(
   ["כותרת כפולה מקבלת שטח, וה-H1 נשאר בלי מבדיל",
     twinTitle.includes("80 מ״ר") && !twinTitle.includes("140")
     && /<h1 class="prop-title" id="propTitle">משרדים בהמלאכה 25, עפולה<\/h1>/.test(twinHtml)],
-  ["תיאור קצר: משפט מכירה, שכונה, בלי רחוב ובלי פרטי קשר",
-    aloneDesc.includes("משרד למכירה באזור התעשייה. תמונות, מפה ופנייה מהירה דרך האתר.")
-    && !aloneDesc.includes("משרד למכירה בהמלאכה")
+  ["תיאור: מחיר, שטח ורחוב בלי מספר בית, ואז סוג העסקה",
+    aloneDesc.includes("המלאכה") && !aloneDesc.includes("25")
+    && aloneDesc.includes("80 מ״ר")
+    && aloneDesc.includes("משרד למכירה באזור התעשייה. תמונות, מפה ופנייה ישירה דרך האתר.")
     && !aloneDesc.includes("פרטי קשר")
     && !aloneDesc.includes("למכירה/להשכרה")
-    && aloneDesc.length <= 155],
-  ["כיווני אוויר וסלון נשארים בנוסח מספרי",
-    airDesc.includes("כיווני אוויר") && airDesc.includes("סלון של")
-    && !airDesc.includes("סלון גדול") && !airDesc.includes("מרווח")
-    && airDesc.length <= 155],
+    && !aloneDesc.includes(" · .")],
+  ["כיווני אוויר וסלון אינם בתיאור",
+    !airDesc.includes("כיווני אוויר") && !airDesc.includes("סלון")
+    && airDesc.includes("משרד למכירה באזור התעשייה. תמונות, מפה ופנייה ישירה דרך האתר.")],
   ["השכרה: מילה אחת, לא למכירה",
-    rentDesc.includes("משרד להשכרה באזור התעשייה. תמונות, מפה ופנייה מהירה דרך האתר.")
+    rentDesc.includes("משרד להשכרה באזור התעשייה. תמונות, מפה ופנייה ישירה דרך האתר.")
     && !rentDesc.includes("למכירה")],
   ["בלי מחיר: אין ₪0 בכותרת",
     freeTitle.includes("80 מ״ר") && !freeTitle.includes("₪0") && !freeTitle.includes("₪")],
@@ -1236,8 +1256,8 @@ const manyRes = await handler(new Request("https://shuknadlan.co.il/agency?slug=
 } as never);
 const manyMeta = metaOf(await manyRes.text());
 richSeo.push(
-  ["מעל 12 נכסים: הפיצול מהרשימה המלאה, לא מ-12 הכרטיסים",
-    manyMeta.includes("14 נכסים פעילים: 10 למכירה ו-4 להשכרה")],
+  ["מעל 12 נכסים: התיאור בלי ספירה, עם העיר והכתובת",
+    !/\d+ נכס/.test(manyMeta) && manyMeta.includes("משרד הדר, משרד תיווך בעפולה (הנשיא 5 עפולה).")],
 );
 for (const [name, pass] of richSeo) {
   if (!pass) failed++;

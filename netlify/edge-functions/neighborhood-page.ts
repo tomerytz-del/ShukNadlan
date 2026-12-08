@@ -126,7 +126,7 @@ export function inject(html: string, d: Hood): string {
   const box = /<div id="dealsBody"[^>]*>[\s\S]*?<!--\/deals-->/;
   if (!box.test(html)) return html;
   const t = H.title(d);
-  const full = `${t} | שוק נדל״ן`;
+  const full = `${t} | שוק הנדל״ן`;
   const desc = H.description(d);
   /* ‏ה-H1 יושב על תמונת השער, בתוך הרינדור. בלי זה נשארת גם הכותרת של המעטפת. */
   const preload = H.lcpPreload ? H.lcpPreload(d) : "";
