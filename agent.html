@@ -3167,10 +3167,17 @@ function initBuyerWizard(agent, sb){
   // תיבת האזור נפתחת עם אזור הפעילות של הסוכן/ת — זה האזור שהמחפש/ת בא/ה בשבילו
   document.getElementById('buyArea').value = leadContext.city || '';
 
-  bindLeadBanner({
+  const openBuyerWizard = bindLeadBanner({
     banner:'buyerBanner', teaser:'buyerStartBtn', panel:'buyerPanel',
     onOpen(){ buyGoToStep(1); },
   });
+  /* ‏?need=1: קישור "טופס דרישות" שהסוכן/ת שולח/ת ללקוח/ה מה-CRM. הטופס נפתח
+     מיד וגולל אליו, כי מי שקיבל/ה קישור בוואטסאפ לא אמור/ה לחפש אותו בדף. */
+  if (new URLSearchParams(window.location.search).has('need')){
+    openBuyerWizard(true);
+    const bn = document.getElementById('buyerBanner');
+    if (bn) bn.scrollIntoView({ block:'start' });
+  }
 
   /* --- שלב 1: סוג החיפוש --- */
   document.getElementById('buyDealToggle').addEventListener('click', (e)=>{

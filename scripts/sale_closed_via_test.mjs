@@ -50,7 +50,7 @@ let r = await runStatus();
 check("סימון נמכר כותב את איך נסגרה בעדכון אחד עם הסטטוס והמחיר",
   r.updates.length === 1 && r.updates[0].status === "sold" && r.updates[0].sale_closed_via === "owner_direct" && r.updates[0].sale_closed_price === 1000, r);
 r = await runStatus({ via: null });
-check("לא דווח: העמודה אינה נשלחת", r.updates.length === 1 && !("sale_closed_via" in r.updates[0]), r);
+check("לא דווח: נכתב null, כדי שמכירה חוזרת לא תשאיר את התשובה הישנה", r.updates.length === 1 && r.updates[0].sale_closed_via === null, r);
 r = await runStatus({ failFirstWith: 'column "sale_closed_via" of relation "properties" does not exist' });
 check("עמודה שעוד אינה קיימת: עדכון שני בלעדיה, והסטטוס והמחיר נכתבים",
   r.updates.length === 2 && r.updates[1].status === "sold" && r.updates[1].sale_closed_price === 1000 && !("sale_closed_via" in r.updates[1]) &&
