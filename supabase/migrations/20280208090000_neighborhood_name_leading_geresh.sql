@@ -1,4 +1,4 @@
--- supabase/migrations/20280206090000_neighborhood_name_leading_geresh.sql
+-- supabase/migrations/20280208090000_neighborhood_name_leading_geresh.sql
 -- 66 שכונות ב-26 ערים שמורות עם הגרש בתחילת השם ולא בסופו: 'רובע א במקום רובע א',
 -- 'אזור תעשייה ב במקום אזור תעשייה ב'. טעות מהייבוא המקורי (היא קיימת גם ב-
 -- neighborhood_boundary_backup), שנמצאה כש"אזור תעשייה ב'" בעפולה שוחזר ב-
