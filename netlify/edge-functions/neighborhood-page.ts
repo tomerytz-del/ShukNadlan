@@ -55,35 +55,6 @@ function hood(): Render {
   return (globalThis as unknown as { ShukHood: Render }).ShukHood;
 }
 
-/* מדריך מגזין שה-slug שלו מכיל את slug השכונה. כשל אינו 503 ואינו noindex. */
-async function hoodGuide(d: Hood): Promise<{ slug: string } | null> {
-  const slug = String(d.slug || "").trim();
-  if (!slug) return null;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 1200);
-  try {
-    const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/articles_public?select=slug,title&slug=ilike.${encodeURIComponent("*" + slug + "*")}&limit=8`,
-      {
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-          Accept: "application/json",
-        },
-        signal: ctrl.signal,
-      },
-    );
-    if (!res.ok) return null;
-    const rows = await res.json();
-    const pick = (globalThis as unknown as { ShukHood?: { pickGuide?: (rows: unknown, d: Hood) => { slug: string } | null } }).ShukHood?.pickGuide;
-    return pick ? pick(rows, d) : null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /* ‏undefined = המסד לא ענה (כשל זמני). null = ענה שאין. */
 async function rpc(name: string, body: unknown): Promise<unknown | undefined> {
   const ctrl = new AbortController();
@@ -201,8 +172,7 @@ export default async function handler(request: Request, context: Context) {
         status = 404;
       } else if (data && typeof data === "object" && !Array.isArray(data)) {
         const d = data as Hood;
-        const guide = await hoodGuide(d);
-        if (guide) d.guide = guide;
+        /* המדריך נטען בדפדפן אחרי הציור, כדי לא לעכב את ה-HTML. */
         const filled = inject(out, d);
         cache = filled !== out;
         out = filled;

@@ -328,6 +328,15 @@
     return String(t || '').split(/\n\s*\n/).map(function (x) { return x.trim(); }).filter(Boolean)
       .map(function (x) { return '<p>' + escapeHtml(x) + '</p>'; }).join('');
   }
+  /* שאילתה מדויקת: slug השכונה כמפתח שלם (שווה, או תחום במקפים), לא ilike פתוח.
+     בלי limit נמוך שחותך את המדריך הנכון. */
+  function guideQuery(slug) {
+    var raw = String(slug || '').trim();
+    if (!raw) return '';
+    function pat(s) { return 'slug.ilike.' + encodeURIComponent(s); }
+    return 'or=(' + [pat(raw), pat('*-' + raw + '-*'), pat('*-' + raw), pat(raw + '-*')].join(',') + ')';
+  }
+
   /* slug של המדריך מכיל את slug השכונה כמו קטע שלם, והעיר מופיעה בכותרת או ב-slug. */
   function pickGuide(rows, d) {
     if (!Array.isArray(rows) || !d || !d.slug) return null;
@@ -741,7 +750,7 @@
     render: render, title: title, description: description, jsonLd: jsonLd, path: path,
     lcpHref: lcpHref, lcpPreload: lcpPreload, ogImage: ogImage, heading: heading,
     hoodLabel: hoodLabel, hoodPlace: hoodPlace, hoodHello: hoodHello, visAvailable: visAvailable,
-    pickGuide: pickGuide,
+    pickGuide: pickGuide, guideQuery: guideQuery,
     countLine: countLine,
     resultsHtml: resultsHtml,
   };

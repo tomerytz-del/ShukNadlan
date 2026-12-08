@@ -1163,12 +1163,15 @@ function hoodPageOf(p: Record<string, unknown>, row: HoodRow | null): { name: st
 
 function listingAddressHtml(p: Record<string, unknown>, hoodPage: { name: string; url: string } | null): string {
   const street = publicStreetLine(p);
-  const hood = propertyHoodName(p);
+  /* אותו סדר כמו publicAddressHtml: שכונה ציבורית, ואם אין - sales_area כטקסט. */
+  const named = propertyHoodName(p);
+  const area = String(p.sales_area || "").trim();
+  const hood = named || area;
   const city = String(p.city || "").trim();
   const bits: string[] = [];
   if (street) bits.push(esc(street));
   if (hood && hood !== city) {
-    const path = hoodPage ? hoodPage.url.replace(SITE, "") : "";
+    const path = named && hoodPage ? hoodPage.url.replace(SITE, "") : "";
     bits.push(path ? `<a href="${esc(path)}">${esc(hood)}</a>` : esc(hood));
   }
   if (city) bits.push(esc(city));
@@ -1318,9 +1321,13 @@ async function propertyMeta(id: string, canonical: string, timing?: Timing): Pro
   const { p, siblings, agentDisplay } = parts;
 
   const title = publicHeadline(p);
-  const hood = propertyHoodName(p) || p.sales_area || "";
+  /* כותרת "נכסים דומים ב…" רק משם שכונה ציבורי, כמו loadAndRenderSimilar.
+     sales_area נשאר בכתובת ובתיאור, לא בכותרת הבלוק. */
+  const hoodName = propertyHoodName(p);
+  const area = String(p.sales_area || "").trim();
+  const whereHood = hoodName || area;
   const street = publicStreetLine(p);
-  const where = [street, hood && hood !== p.city ? hood : "", p.city]
+  const where = [street, whereHood && whereHood !== p.city ? whereHood : "", p.city]
     .filter(Boolean).join(", ");
 
   // יחידת המחיר (‏price_unit, docs/price-unit.md): 'sqm' = למ״ר, ריק = לפי סוג העסקה
@@ -1349,7 +1356,7 @@ async function propertyMeta(id: string, canonical: string, timing?: Timing): Pro
   const hoodPage = hoodPageOf(p, parts.hood);
   const addressHtml = listingAddressHtml(p, hoodPage);
   const similarRows = Array.isArray(parts.similar) ? parts.similar.filter((row) => row && row.id) : [];
-  const similarHtml = hood && similarRows.length >= 3 ? hoodSimilarHtml(similarRows.slice(0, 6)) : "";
+  const similarHtml = hoodName && similarRows.length >= 3 ? hoodSimilarHtml(similarRows.slice(0, 6)) : "";
   const afulaBrokers = String(p.city || "").trim() === "עפולה"
     ? `<a href="/afula/מתווכים">משרדי תיווך בעפולה</a>`
     : "";
@@ -1369,7 +1376,7 @@ async function propertyMeta(id: string, canonical: string, timing?: Timing): Pro
     fills: [
       { id: "propTitle", text: title },
       { id: "propDescription", text: body },
-      ...(similarHtml ? [{ id: "similarTitle", text: `נכסים דומים ב${hood}` }] : []),
+      ...(similarHtml ? [{ id: "similarTitle", text: `נכסים דומים ב${hoodName}` }] : []),
       ...(visible.fills || []),
     ],
     reveal: [
