@@ -15507,6 +15507,7 @@ function pfSyncSheet(){
   const open = addForm.style.display !== 'none' && PF_SHEET_MQ.matches;
   document.documentElement.classList.toggle('pf-sheet-open', open);
   if (open) document.getElementById('pfSheetTitle').textContent = editingPropertyId ? 'עריכת נכס' : 'נכס חדש';
+  syncPublishDestRow();
   if (open && !pfHistoryEntry){
     try{ history.pushState({ pfSheet:true }, ''); pfHistoryEntry = true; }
     catch(e){ pfHistoryEntry = false; }
@@ -16204,6 +16205,7 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
   // ‏publishAfterInsert מכבה את הצעד הזה כשהסוכן/ת בחר/ה לשמור בלי לפרסם,
   // ו-publishError נושא את סיבת הסירוב אל הודעת הסיום.
   let publishAfterInsert = false;
+  let savedToPoolOnly = false;   // הסוכן/ת בחר/ה "רק לשמור במאגר" בבורר היעד
   let publishError = null;
   let signExclusivityAfterSave = false;
   const ownerName = document.getElementById('npOwnerName').value.trim();
@@ -16256,6 +16258,12 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
         // בסוף השמירה. כפילות בתוך אותו משרד אינה עניין של בלעדיות אלא של
         // תיאום בין שני סוכנים, ולכן שם האשף לא נפתח.
         signExclusivityAfterSave = verdict.state !== 'duplicate_same_agency';
+      }
+      // היעד שנבחר בטופס. "רק לשמור במאגר" = הנכס נשמר ואינו עולה לאתר.
+      payload.publish_channels = formPublishChannels();
+      if (payload.publish_channels[0] === 'save'){
+        publishAfterInsert = false;
+        savedToPoolOnly = true;
       }
       btn.textContent = publishAfterInsert ? 'מפרסם…' : 'שומר…';
 
@@ -16353,7 +16361,10 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
   }
   // הנכס נשמר אך לא עלה לאתר — או כי הסוכן/ת בחר/ה בכך, או כי המסד סירב
   let savedWithoutPublishing = false;
-  if (publishError || (!editingPropertyId && !restoredProperty && !publishAfterInsert)){
+  if (savedToPoolOnly && !publishError){
+    feedback.style.color = 'var(--teal)';
+    feedback.textContent = 'הנכס נשמר במאגר ולא עלה לאתר, לפי יעד הפרסום שנבחר. אפשר לשנות את היעד מכרטיס הנכס.';
+  } else if (publishError || (!editingPropertyId && !restoredProperty && !publishAfterInsert)){
     savedWithoutPublishing = true;
     feedback.style.color = 'var(--brick)';
     feedback.textContent = (publishError
@@ -18855,6 +18866,28 @@ const PUBLISH_DEST_OPTIONS = [
   ['site,brokers', 'אתר + יועצי נדל״ן'],
   ['save', 'רק לשמור במאגר'],
 ];
+
+/* ברירת המחדל של כל נכס חדש (החלטת תומר, 8.12.2026): אתר + רשתות + יועצי נדל״ן,
+   אלא אם הסוכן/ת בחר/ה אחרת. אותו ערך הוא ברירת המחדל של העמודה במסד
+   (20280210090000), בשביל נכס שלא נוצר מהטופס הזה (גבריאלה, ייבוא, מייל). */
+const PUBLISH_DEST_DEFAULT = PUBLISH_DEST_OPTIONS[0][0];
+
+// בורר היעד שבטופס "נכס חדש". נבנה בפתיחה הראשונה, ומוסתר בעריכה.
+function syncPublishDestRow(){
+  const row = document.getElementById('npPublishDestRow');
+  const sel = document.getElementById('npPublishDest');
+  if (!row || !sel) return;
+  if (!sel.options.length){
+    // ‏selected כמאפיין ב-HTML ולא כתכונה: כך form.reset() מחזיר לברירת המחדל
+    sel.innerHTML = PUBLISH_DEST_OPTIONS.map(([value, label]) =>
+      `<option value="${esc(value)}"${value === PUBLISH_DEST_DEFAULT ? ' selected' : ''}>${esc(label)}</option>`).join('');
+  }
+  row.style.display = editingPropertyId ? 'none' : '';
+}
+function formPublishChannels(){
+  const sel = document.getElementById('npPublishDest');
+  return String((sel && sel.value) || PUBLISH_DEST_DEFAULT).split(',').filter(Boolean);
+}
 
 function publishDestinationHtml(p, agentId){
   if (!p || !Object.prototype.hasOwnProperty.call(p, 'publish_channels')) return '';
