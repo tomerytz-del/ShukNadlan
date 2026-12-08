@@ -62,7 +62,7 @@
         key: "listings",
         shape: "array",
         count: true,
-        url: SUPABASE + "/rest/v1/properties?select=id,title,price,rooms,size_sqm,property_type,deal_type,images,city,created_at,features,sales_area,neighborhoods(name)&"
+        url: SUPABASE + "/rest/v1/properties?select=id,title,price,rooms,size_sqm,property_type,deal_type,category,images,city,created_at,features,sales_area,neighborhoods(name)&"
           + active + "&order=created_at.desc&limit=6",
       },
       {
@@ -236,15 +236,56 @@
     return bits.join(" · ");
   }
 
+  /* ?1 בטלפון, ?0 במחשב. בלי הרמז: רוחב אם נשלח, ואחרת מזהה הדפדפן. */
+  function listingLimitOf(hint) {
+    var mobile = String(hint && hint.mobile || "");
+    if (mobile.indexOf("?1") >= 0) return 4;
+    if (mobile.indexOf("?0") >= 0) return 6;
+    var width = Number(hint && hint.width);
+    if (isFinite(width) && width > 0) return width <= 519 ? 4 : 6;
+    var ua = String(hint && hint.ua || "");
+    if (/iPhone|iPod|Android.+Mobile|Mobile|IEMobile|Opera Mini/i.test(ua)) return 4;
+    return 6;
+  }
+
   function priceHtml(p) {
     var price = money(p.price);
     if (!price) return '<b class="land-price">מחיר לפי פנייה</b>';
-    return '<b class="land-price">' + bdi(escapeHtml(price)) + "</b>";
+    var rent = p.deal_type === "rent" ? " לחודש" : "";
+    return '<b class="land-price">' + bdi(escapeHtml(price)) + rent + "</b>";
+  }
+
+  function roomsLabel(rooms) {
+    var n = Number(rooms);
+    if (!isFinite(n) || n <= 0) return "";
+    if (n === 1) return "חדר אחד";
+    var label = String(Math.round(n * 10) / 10);
+    return bdi(escapeHtml(label)) + " חדרים";
+  }
+
+  /* מקום אחד. שם שכונה מהמסד. אם הכותרת נגמרת ביישוב אחר, הוא לא מוצג לידה. */
+  function cardTitle(p) {
+    var title = String(p.title || "").trim();
+    var hood = hoodName(p);
+    var city = String(p.city || "").trim();
+    var cut = title.match(/,\s*([^,]+)$/);
+    if (cut && hood) {
+      var place = cut[1].trim();
+      if (place && place !== hood && place !== city) title = title.slice(0, cut.index).trim();
+    }
+    return title || "נכס";
+  }
+
+  function dealTag(p) {
+    if (p.category === "commercial") return "מסחרי";
+    if (p.deal_type === "rent") return "להשכרה";
+    return "למכירה";
   }
 
   function metaLine(p) {
     var bits = [];
-    if (p.rooms) bits.push(bdi(escapeHtml(String(p.rooms))) + " חדרים");
+    var rooms = roomsLabel(p.rooms);
+    if (rooms) bits.push(rooms);
     if (p.size_sqm && Number(p.size_sqm) > 0) bits.push(bdi(num(p.size_sqm)) + " מ״ר");
     var hood = hoodName(p);
     if (hood) bits.push(escapeHtml(hood));
@@ -268,10 +309,10 @@
     }
     var meta = metaLine(p);
     return '<li><a class="land-card" href="/property?id=' + enc(p.id) + '">'
-      + '<span class="land-media">' + pic + "</span>"
+      + '<span class="land-media">' + pic + '<span class="land-badge">' + dealTag(p) + "</span></span>"
       + '<span class="land-card-body">' + priceHtml(p)
       + (meta ? '<span class="land-meta">' + meta + "</span>" : "")
-      + "<strong>" + escapeHtml(p.title || "נכס") + "</strong>"
+      + "<strong>" + escapeHtml(cardTitle(p)) + "</strong>"
       + "</span></a></li>";
   }
 
@@ -281,8 +322,9 @@
       return '<div class="land-empty"><p>אין כרגע מודעות פעילות.</p>'
         + '<button type="button" class="land-btn land-btn-primary" data-land-alert>קבלו התראה</button></div>';
     }
+    var limit = data.listingLimit === 4 ? 4 : 6;
     var html = '<section class="hub-listings"><h2>מודעות אחרונות</h2><ul class="land-grid">';
-    for (var i = 0; i < rows.length && i < 6; i++) html += cardHtml(rows[i], i === 0);
+    for (var i = 0; i < rows.length && i < limit; i++) html += cardHtml(rows[i], i === 0);
     html += "</ul>";
     if (data.counted && data.total > 0) {
       html += '<p class="land-more"><a class="land-btn land-btn-primary" data-land-cta data-count="' + data.total
@@ -365,7 +407,9 @@
       }
       strip += "</ul>";
     }
-    return '<section class="land-trust hub-offices"><h2>משרדי תיווך</h2>' + strip
+    var head = "משרדי תיווך";
+    if (data.agencyCounted && data.agencyTotal > 0) head += " · " + num(data.agencyTotal);
+    return '<section class="land-trust hub-offices"><h2>' + escapeHtml(head) + "</h2>" + strip
       + '<p class="land-more"><a class="land-btn land-btn-primary" href="/afula/מתווכים">לכל המשרדים בעפולה</a></p></section>';
   }
 
@@ -402,7 +446,6 @@
       var when = heDate(a.published_at);
       if (when) stamp.push(escapeHtml(when));
       var cat = catLabel(a.category);
-      if (cat) stamp.push(escapeHtml(cat));
       html += '<a class="art-card" href="/article?slug=' + enc(a.slug) + '">'
         + '<span class="cover"' + coverStyle(a.cover_url) + "></span>"
         + '<span class="body">'
@@ -538,6 +581,7 @@
     requests: requests,
     taken: taken,
     model: model,
+    listingLimitOf: listingLimitOf,
     statsText: statsText,
     render: render,
     jsonLd: jsonLd,

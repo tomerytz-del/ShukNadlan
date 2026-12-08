@@ -44,6 +44,31 @@ const LISTINGS = [
     images: ["https://evil.example/x.jpg"],
     created_at: "2026-11-01T00:00:00.000Z",
   },
+  {
+    id: "p3",
+    title: "דירה 2 חדרים בשרת 10, כפר גדעון",
+    property_type: "דירה",
+    deal_type: "rent",
+    category: "residential",
+    price: 2500,
+    rooms: 2,
+    city: "עפולה",
+    neighborhoods: { name: "מרכז העיר" },
+    images: [],
+    created_at: "2026-10-01T00:00:00.000Z",
+  },
+  {
+    id: "p4",
+    title: "חנות",
+    property_type: "משרדים",
+    deal_type: "rent",
+    category: "commercial",
+    price: 1700,
+    rooms: 1,
+    city: "עפולה",
+    images: [],
+    created_at: "2026-09-01T00:00:00.000Z",
+  },
 ];
 
 const STOCK = [
@@ -90,7 +115,20 @@ function bodyFor(url: string): { status: number; body: unknown; range?: string }
   return { status: 500, body: { error: "unexpected" } };
 }
 
-let mode: "ok" | "down" | "empty" = "ok";
+const MANY = [1, 2, 3, 4, 5, 6].map((n) => ({
+  id: "m" + n,
+  title: "נכס " + n,
+  property_type: "דירה",
+  deal_type: n % 2 ? "rent" : "sale",
+  category: "residential",
+  price: 1000 * n,
+  rooms: n === 1 ? 1 : 3,
+  city: "עפולה",
+  images: [],
+  created_at: "2026-12-0" + n + "T00:00:00.000Z",
+}));
+
+let mode: "ok" | "down" | "empty" | "many" = "ok";
 function installFetch() {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const u = String(input);
@@ -100,6 +138,12 @@ function installFetch() {
     if (mode === "empty" && u.includes("limit=6")) {
       return new Response("[]", { status: 200, headers: { "content-type": "application/json", "content-range": "*/0" } });
     }
+    if (mode === "many" && u.includes("limit=6")) {
+      return new Response(JSON.stringify(MANY), {
+        status: 200,
+        headers: { "content-type": "application/json", "content-range": "0-5/6" },
+      });
+    }
     const got = bodyFor(u);
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (got.range) headers["content-range"] = got.range;
@@ -107,12 +151,12 @@ function installFetch() {
   }) as typeof fetch;
 }
 
-async function run(url: string): Promise<Response> {
+async function run(url: string, headers?: Record<string, string>): Promise<Response> {
   installFetch();
   const ctx = {
     next: async () => new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } }),
   } as never;
-  return await handler(new Request(url), ctx);
+  return await handler(new Request(url, { headers }), ctx);
 }
 
 let failed = 0;
@@ -178,6 +222,13 @@ resetLastGood();
   const hubOnly = (html.split('id="hubBody"')[1] || "").split("<!--/hub-->")[0];
   check("בלי מקף ארוך", !/[—–―]/.test(hubOnly));
   check("בלי הבטחות", !html.includes("מכל משרדי התיווך") && !html.includes("תמונות לכל מודעה") && !html.includes("בכל מודעה"));
+  check("השכרה עם לחודש ותגית", html.includes("לחודש") && html.includes(">להשכרה<") && html.includes(">למכירה<"));
+  check("מסחרי וחדר אחד", html.includes(">מסחרי<") && html.includes("חדר אחד") && !html.includes("1 חדרים"));
+  check("מקום אחד בכרטיס", html.includes("מרכז העיר") && !html.includes("כפר גדעון"));
+  check("מספר משרדים מהמסד", html.includes("משרדי תיווך · 4"));
+  const guideCard = (html.split('class="hub-guides"')[1] || "").split("</section>")[0];
+  check("קטגוריית מדריך פעם אחת", (guideCard.match(/class="kicker"/g) || []).length === 1
+    && (guideCard.split("הבלוג").length - 1) === 1);
   check("מטמון", (res.headers.get("Cache-Control") || "").includes("must-revalidate")
     && (res.headers.get("Netlify-CDN-Cache-Control") || "").includes("max-age=3600"));
 }
@@ -201,6 +252,18 @@ resetLastGood();
   const res = await run(SITE + "/afula");
   const html = await res.text();
   check("רשימה ריקה: 200 בלי noindex", res.status === 200 && !/noindex/.test(html) && html.includes("אין כרגע מודעות פעילות"));
+}
+
+{
+  resetLastGood();
+  mode = "many";
+  const phone = await run(SITE + "/afula", { "sec-ch-ua-mobile": "?1" });
+  const phoneHtml = await phone.text();
+  const desk = await run(SITE + "/afula", { "sec-ch-ua-mobile": "?0" });
+  const deskHtml = await desk.text();
+  check("טלפון: 4 כרטיסים ב-HTML", (phoneHtml.match(/class="land-card"/g) || []).length === 4);
+  check("מחשב: 6 כרטיסים ב-HTML", (deskHtml.match(/class="land-card"/g) || []).length === 6);
+  check("בלי הסתרה ב-CSS", !phoneHtml.includes("nth-child(n + 5)"));
 }
 
 {

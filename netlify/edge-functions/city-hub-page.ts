@@ -41,6 +41,7 @@ type Hub = {
   requests: () => Spec[];
   taken: (spec: Spec, ok: boolean, body: unknown, contentRange: string) => unknown;
   model: (raw: Record<string, unknown>) => Record<string, unknown> | null;
+  listingLimitOf: (hint: { mobile?: string; width?: string; ua?: string }) => number;
   statsText: (data: Record<string, unknown>) => string;
   render: (data: Record<string, unknown>) => string;
   jsonLd: (data: Record<string, unknown>, site: string) => string;
@@ -152,8 +153,18 @@ export default async function handler(request: Request, context: Context) {
     if (!data) {
       status = 503;
     } else {
+      const hint = {
+        mobile: request.headers.get("sec-ch-ua-mobile") || "",
+        width: request.headers.get("sec-ch-viewport-width") || "",
+        ua: request.headers.get("user-agent") || "",
+      };
+      data.listingLimit = hub().listingLimitOf(hint);
+      /* בלי רמז הדפדפן המספר תלוי ב-User-Agent, ואין לשתף אותו במטמון. */
+      cache = !hint.mobile.includes("?") && !(Number(hint.width) > 0) && data.listingLimit === 4
+        ? false
+        : true;
       const filled = inject(out, data);
-      cache = filled !== out;
+      if (filled === out) cache = false;
       out = filled;
     }
   } catch {
@@ -170,8 +181,12 @@ export default async function handler(request: Request, context: Context) {
   const headers = new Headers(res.headers);
   headers.delete("content-length");
   if (cache) {
+    headers.set("Netlify-Vary", "header=sec-ch-ua-mobile");
     headers.set("Netlify-CDN-Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
     headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+  } else if (status === 200) {
+    headers.set("Cache-Control", "no-store");
+    headers.set("Netlify-CDN-Cache-Control", "no-store");
   }
   const response = new Response(out, { status: res.status, headers });
   if (cache) await remember(lastGoodKey(request.url), response, waitUntilOf(context));
