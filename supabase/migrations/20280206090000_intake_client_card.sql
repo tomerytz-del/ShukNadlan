@@ -59,6 +59,14 @@ begin
      order by c.created_at
      limit 1;
     if v_exist is not null then
+      -- לקוח/ה שחזר/ה וממלא/ת שוב: הכרטיס הקיים לא נערך (הדרישות שלו/ה הן של הסוכן/ת),
+      -- אבל הסוכן/ת חייב/ת לדעת שהוא/היא חזר/ה, והחיפוש החדש נשמר לצד הליד.
+      insert into public.notifications (agent_id, type, title, body, related_client_id, suppress_push)
+      values (
+        v_agent.id, 'new_lead',
+        'לקוח/ה קיים/ת מילא/ה שוב את הטופס: ' || s.full_name,
+        'הדרישות החדשות נשמרו בחיפוש. הכרטיס הקיים לא שונה, כדאי לעדכן אותו אם משהו השתנה',
+        v_exist, false);
       return jsonb_build_object('created', false, 'reason', 'existing', 'client_id', v_exist);
     end if;
   end if;

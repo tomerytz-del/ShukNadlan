@@ -18958,7 +18958,8 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
   if (nextStatus === 'sold'){
     Object.assign(patch, askClosingDetails(property));
     const via = askClosingVia();
-    if (via) patch.sale_closed_via = via;
+    // גם "לא דווח" נכתב (null): נכס שנמכר, חזר לשוק ונמכר שוב היה נשאר עם התשובה הישנה
+    patch.sale_closed_via = via || null;
   }
 
   const original = actionLabel(btn);
@@ -18968,7 +18969,7 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
     await sb.from('properties').update(patch).eq('id', property.id).select('id'), deniedMsg);
   // האתר עולה לפני המיגרציה: עמודה שעוד אינה קיימת לא תעצור את סימון "נמכר".
   // הסטטוס והמחיר נכתבים, ורק איך נסגרה המכירה לא נשמר.
-  if (error && patch.sale_closed_via && /sale_closed_via/.test(String(error.message || ''))){
+  if (error && 'sale_closed_via' in patch && /sale_closed_via/.test(String(error.message || ''))){
     delete patch.sale_closed_via;
     error = propUpdateError(
       await sb.from('properties').update(patch).eq('id', property.id).select('id'), deniedMsg);
