@@ -3305,7 +3305,7 @@ const REMINDER_FILTERS = {
 /* כל פקדי הסינון של "הנכסים שלי" (בלי המיון). רשימה אחת, כי שלושה מקומות
    מאפסים אותם - "איפוס סינונים", קישור לנכס בודד, וקישור מהתזכורת - ופקד
    שנוסף לשניים מהם ולא לשלישי השאיר נכס מבוקש מוסתר מאחורי סינון ישן. */
-const PROP_FILTER_IDS = ['propSearch','propStatusFilter','propDealFilter','propTypeFilter','propAirDirs','propAirMin','propLivingMin',
+const PROP_FILTER_IDS = ['propSearch','propStatusFilter','propCategoryFilter','propDealFilter','propTypeFilter','propAirDirs','propAirMin','propLivingMin',
   'propCityFilter','propRoomsFilter','propPriceMin','propPriceMax','propSizeMin','propSizeMax',
   'propPsmMin','propPsmMax','propExtraFilter','propSmartFilter'];
 
@@ -16899,6 +16899,7 @@ function propertyFilterState(){
     q: val('propSearch').trim().toLowerCase(),
     status: val('propStatusFilter'),
     deal: val('propDealFilter'),
+    category: val('propCategoryFilter'),   // residential / commercial (properties.category)
     type: val('propTypeFilter'),
     city: val('propCityFilter'),
     rooms: Number(val('propRoomsFilter')) || 0,
@@ -16942,7 +16943,7 @@ function inPropRange(value, range){
 
 // האם משהו מסונן - לשורת הספירה, לכפתור האיפוס, ולתיבת "רק מה שמסונן" בייצוא
 function propertyFilterActive(f){
-  return !!(f.q || f.status || f.deal || f.type || f.city || f.rooms
+  return !!(f.q || f.status || f.category || f.deal || f.type || f.city || f.rooms
     || f.price || f.size || f.psm || f.extra || f.smart
     || (f.air && f.air.length) || f.airMin || (f.livingMin != null && f.livingMin !== ''));
 }
@@ -16955,6 +16956,8 @@ function filterProperties(rows, f){
   return rows.filter(p => {
     // "במשא ומתן" אינו ערך של status (propertyInNegotiation). "ירד מפרסום" כולל אותו.
     if (f.status === 'negotiation' ? !propertyInNegotiation(p) : (f.status && p.status !== f.status)) return false;
+    // נכס בלי קטגוריה (שורות ישנות) נחשב פרטי, כמו ברירת המחדל של הטופס
+    if (f.category && (p.category || 'residential') !== f.category) return false;
     if (f.deal && p.deal_type !== f.deal) return false;
     if (f.type && p.property_type !== f.type) return false;
     if (f.city && p.city !== f.city) return false;
@@ -17071,7 +17074,7 @@ function renderProperties(){
   // המונה על כפתור "סינון" בטלפון, שם התיבות מקופלות. החיפוש גלוי ממילא,
   // והמיון אינו סינון; כל טווח (מחיר, שטח, מחיר למ״ר) נספר פעם אחת -
   // propRange מחזירה null כששני השדות שלו ריקים.
-  const activeFilters = [f.status, f.deal, f.type, f.city, f.rooms,
+  const activeFilters = [f.status, f.category, f.deal, f.type, f.city, f.rooms,
     f.price, f.size, f.psm, f.extra, f.smart,
     (f.air && f.air.length) || f.airMin, f.livingMin].filter(Boolean).length;
   const badge = document.getElementById('propFilterBadge');
@@ -17155,7 +17158,7 @@ function renderPropertiesFromTop(){
 
 ['propSearch','propPriceMin','propPriceMax','propSizeMin','propSizeMax','propPsmMin','propPsmMax','propLivingMin']
   .forEach(id => document.getElementById(id).addEventListener('input', renderPropertiesFromTop));
-['propStatusFilter','propDealFilter','propTypeFilter','propCityFilter','propRoomsFilter','propExtraFilter','propSort']
+['propStatusFilter','propCategoryFilter','propDealFilter','propTypeFilter','propCityFilter','propRoomsFilter','propExtraFilter','propSort']
   .forEach(id => document.getElementById(id).addEventListener('change', renderPropertiesFromTop));
 document.getElementById('propClearFilters').addEventListener('click', clearPropertyFilters);
 /* בורר ההיקף: הבחירה הראשונה שאינה "הנכסים שלי" טוענת את נכסי המשרד.
