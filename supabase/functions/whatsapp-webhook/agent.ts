@@ -200,6 +200,8 @@ import {
   parseImageDeleteButton,
   confirmWritesNow,
   parsePublishButton,
+  closedViaButtons,
+  parseClosedViaButton,
   parseNegotiationCheckButton,
   parseUnpublishedNudgeButton,
   unpublishedNudgeButtonFresh,
@@ -9327,6 +9329,9 @@ export async function listingActionReply(
   const negotiation = parseNegotiationCheckButton(buttonId);
   if (negotiation) return negotiationCheckReply(supabase, agent, negotiation);
 
+  const closedVia = parseClosedViaButton(buttonId);
+  if (closedVia) return closedViaReply(supabase, agent, closedVia);
+
   const publish = parsePublishButton(buttonId);
   if (!publish) return null;
   if (publish.action === "no") {
@@ -9599,7 +9604,7 @@ async function negotiationCheckReply(
   supabase: SupabaseClient,
   agent: AgentRow,
   btn: { action: "keep" | "publish" | "closed"; propertyId: string },
-): Promise<{ text: string }> {
+): Promise<{ text: string; outbox?: OutboxItem[] }> {
   const { data: prop, error: propErr } = await supabase.from("properties")
     .select("id, title, status, unpublished_origin, negotiation_on_site, deal_type, agent_id, agency_id")
     .eq("id", btn.propertyId)
@@ -9650,10 +9655,36 @@ async function negotiationCheckReply(
     return { text: "לא הצלחתי לסמן. אפשר לסמן את הנכס מאזור האישי." };
   }
   const link = crmPropertyLink(prop.id);
+  // אותה שאלה שה-CRM שואל בסימון נמכר/הושכר (closed_via_platform), בשני כפתורים
+  const viaButtons = closedViaButtons(prop.id);
   return {
     text: `מזל טוב! ${name} סומן ${closed === "rented" ? "כהושכר" : "כנמכר"}.` +
       (link ? ` את מחיר הסגירה אפשר להוסיף בכרטיס הנכס:\n${link}` : ""),
+    outbox: viaButtons
+      ? [{ kind: "buttons", body: "ושאלה אחת: איך נסגרה העסקה?", buttons: viaButtons }]
+      : undefined,
   };
+}
+
+/** התשובה להודעת ההמשך: בזכות שוק נדל״ן או מחוץ למערכת. רק על נכס שכבר נסגר. */
+async function closedViaReply(
+  supabase: SupabaseClient,
+  agent: AgentRow,
+  btn: { viaPlatform: boolean; propertyId: string },
+): Promise<{ text: string }> {
+  const { data, error } = await supabase.from("properties")
+    .update({ closed_via_platform: btn.viaPlatform })
+    .eq("id", btn.propertyId)
+    .eq("agent_id", agent.id)
+    .in("status", ["sold", "rented"])
+    .select("id");
+  if (error) {
+    console.error("closed via save failed", error.code, error.message);
+    return { text: "לא הצלחתי לשמור את התשובה. אפשר לנסות שוב מאוחר יותר." };
+  }
+  // הכפתור נשאר לחיץ גם אחרי שהנכס חזר לשוק
+  if (!data?.length) return { text: "הנכס אינו מסומן כנמכר או כהושכר, ולכן לא נשמרה תשובה." };
+  return { text: btn.viaPlatform ? "רשמתי: העסקה נסגרה בזכות שוק נדל״ן. תודה!" : "רשמתי: העסקה נסגרה מחוץ למערכת. תודה!" };
 }
 
 /** לערוך פותח את הכרטיס ב-CRM. לא מפרסם, ולא סוגר את בקשת הפרסום. */

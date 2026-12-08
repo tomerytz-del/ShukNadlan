@@ -298,7 +298,7 @@ authenticated`, בלי `grant`. הן רצות מתוך `office_dashboard` בהר
 `closed_via_platform` של `set_property_status`. זו שאלה אחרת מ-`sale_closed_via`
 (מי סגר את המכירה). `office_closing_split` מחזירה את הספירה במפתח `platform`
 (נמכר והושכר יחד), והדאשבורד מציג אותה בשורה מתחת ל"איך נסגרו המכירות"
-(`odPlatformHtml`). כפתור "העסקה נסגרה" בוואטסאפ אינו שואל, והתשובה נשארת `null`.
+(`odPlatformHtml`). אחרי כפתור "העסקה נסגרה" בוואטסאפ יוצאת הודעת המשך עם שני כפתורים (`closedViaButtons`, המזהה `negv:(y|n):<uuid>`), ו-`closedViaReply` כותב את התשובה רק לנכס שמסומן נמכר או הושכר.
 
 ### נכסים במשא ומתן (9.12.2026)
 
