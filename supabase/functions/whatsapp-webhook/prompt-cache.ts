@@ -52,7 +52,13 @@ export function withTurnContext(
   const text = context.trim();
   if (!text) return content;
   const blocks = typeof content === "string" ? [{ type: "text" as const, text: content }] : content;
-  return [{ type: "text", text: `[הקשר מהמערכת - לא נכתב בהודעה]\n${text}` }, ...blocks];
+  // שורת הסיום אינה קישוט: בלי גבול מפורש, הודעה קצרה שבאה אחרי הקשר ארוך
+  // (תזכורת ביו, התראה אחרונה) נקראה כהמשך שלו, וגבריאלה ענתה שההודעה "הגיעה
+  // כהקשר מהמערכת ולא כבקשה" ולא ביצעה אותה (8.12.2026, הודעה קולית של סוכן).
+  return [{
+    type: "text",
+    text: `[הקשר מהמערכת - לא נכתב בהודעה]\n${text}\n[סוף ההקשר מהמערכת. כל מה שאחריו הוא ההודעה עצמה, והיא הבקשה שיש לטפל בה.]`,
+  }, ...blocks];
 }
 
 /** גזימה במדרגות: עד `limit + step` הודעות נשמרות כמו שהן, ומעבר לזה נשארות

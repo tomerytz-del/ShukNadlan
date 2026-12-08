@@ -16532,8 +16532,18 @@ const PROPERTY_LICENSE_HOLD_LABEL = 'ממתין לאישור רישיון';
 function propertyHeldForLicense(p){
   return !!(p && p.license_hold_at && p.status === 'unpublished');
 }
+/* "במשא ומתן" אינו סטטוס במסד אלא נכס שירד מפרסום עם unpublished_origin =
+   'negotiation' (20280214090000): לפני חתימה, לא באתר, ועוד לא נמכר. כל מי שקורא
+   status ממשיך לראות unpublished, ולכן שום רשימה אחרת לא הייתה צריכה להשתנות. */
+const PROPERTY_NEGOTIATION_LABEL = 'במשא ומתן';
+function propertyInNegotiation(p){
+  return !!(p && p.status === 'unpublished' && p.unpublished_origin === 'negotiation');
+}
+// המפתח של הנכס בתפריט הסטטוס: כמו status, ועוד 'negotiation'
+function propertyStatusKey(p){ return propertyInNegotiation(p) ? 'negotiation' : p?.status; }
 function propertyStatusLabel(p){
   if (propertyHeldForLicense(p)) return PROPERTY_LICENSE_HOLD_LABEL;
+  if (propertyInNegotiation(p)) return PROPERTY_NEGOTIATION_LABEL;
   return PROPERTY_STATUS_LABELS[p?.status] || p?.status || '';
 }
 
@@ -16829,7 +16839,7 @@ function propertyMissingHouseNumber(p){
 let unpublishedReminderHidden = new Set();
 function propertyIsUnpublishedWaiting(p){
   if (!p || p.status !== 'unpublished' || p.license_hold_at) return false;
-  if (unpublishedReminderHidden.has(p.id)) return false;
+  if (unpublishedReminderHidden.has(p.id) || propertyInNegotiation(p)) return false;
   if (!p.unpublished_at) return false;
   const at = new Date(p.unpublished_at).getTime();
   if (!Number.isFinite(at)) return false;
@@ -16839,6 +16849,7 @@ function propertyIsUnpublishedWaiting(p){
 function unpublishedOriginLabel(p){
   if (p?.unpublished_origin === 'draft') return 'טיוטה שלא פורסמה';
   if (p?.unpublished_origin === 'taken_down') return 'ירד מפרסום';
+  if (p?.unpublished_origin === 'negotiation') return PROPERTY_NEGOTIATION_LABEL;
   return 'לא באוויר';
 }
 
@@ -17964,6 +17975,9 @@ function buildPropertyCard(p, agentId){
       title: age + '. פרסום מחזיר את הנכס למדף ולחיפוש',
       onClick: btn => setPropertyStatus(p, 'active', btn, agentId),
     });
+  }
+  // נכס במשא ומתן ירד בכוונה ואינו מקבל תזכורות, ולכן אין לו שת״פ והשתקה
+  if (p.status === 'unpublished' && !propertyInNegotiation(p) && !propertyHeldForLicense(p) && (!p.agent_id || p.agent_id === agentId)){
     addQuickAction(actions, {
       label:'שת״פ', icon:'partners',
       title:'בקשה לשת״פ. ההפצה למשרדים אחרים יוצאת רק כשהאפשרות דלוקה, אחרי שהנכס באוויר, בלי מספר טלפון, ועד תקרה של משרדים לנכס',
@@ -18805,6 +18819,7 @@ function propertyStatusErrorText(error){
 const PROPERTY_STATUS_CONFIRM = {
   active:      'להחזיר את הנכס לפרסום? המודעה תופיע שוב באתר.',
   unpublished: 'להוריד את הנכס מפרסום? המודעה תיעלם מהאתר ותישאר אצלך במערכת - אפשר להחזיר אותה בכל רגע.',
+  negotiation: 'לסמן את הנכס "במשא ומתן"? המודעה תרד מהאתר עד לחתימה, והנכס לא יסומן כנמכר. אפשר להחזיר אותה לפרסום בכל רגע.',
   sold:        'לסמן את הנכס כנמכר? המודעה תרד מהאתר והנכס ייכנס ל"עסקאות אחרונות".',
   rented:      'לסמן את הנכס כהושכר? המודעה תרד מהאתר.',
   archived:    'להעביר את הנכס לארכיון? המודעה תרד מהאתר והנכס יצא מרשימת העבודה היומית.',
@@ -18986,10 +19001,18 @@ async function requestUnpublishedCollab(p, btn){
 }
 
 async function setPropertyStatus(property, nextStatus, btn, agentId){
-  if (property.status === nextStatus) return;
+  if (propertyStatusKey(property) === nextStatus) return;
   if (!confirm(PROPERTY_STATUS_CONFIRM[nextStatus] || 'לשנות את סטטוס הנכס?')) return;
 
   const patch = { status: nextStatus };
+  // "במשא ומתן" נכתב כ-unpublished עם המקור. ויציאה ממנו ל"ירד מפרסום" אינה משנה
+  // status, ולכן המקור נכתב במפורש (הטריגר במסד רץ רק על שינוי סטטוס).
+  if (nextStatus === 'negotiation'){
+    patch.status = 'unpublished';
+    patch.unpublished_origin = 'negotiation';
+  } else if (nextStatus === 'unpublished' && propertyInNegotiation(property)){
+    patch.unpublished_origin = 'taken_down';
+  }
   if (nextStatus === 'active' && propertyIsExpired(property)) patch.listing_expires_at = null;
   // חייב להיות באותו update: ‏trg_property_sold רץ על השורה הזו ורואה רק
   // את `new`. כתיבה שנייה אחרי שינוי הסטטוס הייתה מאחרת את הטריגר.
@@ -19014,7 +19037,10 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
   }
   if (error){
     if (btn){ btn.disabled = false; setActionLabel(btn, original); }
-    showToast(propertyStatusErrorText(error), 6000);
+    // האתר עולה לפני המיגרציה שמתירה את הערך: עד אז אין סימון כזה
+    showToast(nextStatus === 'negotiation' && /unpublished_origin/.test(String(error.message || ''))
+      ? 'הסימון "במשא ומתן" ייפתח בדקות הקרובות. בינתיים אפשר לבחור "ירד מפרסום".'
+      : propertyStatusErrorText(error), 6000);
     return;
   }
   // רישיון שעוד לא אושר: המסד השאיר את הנכס unpublished (license_hold_at),
@@ -19027,6 +19053,7 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
     heldForLicense               ? 'הנכס יעלה לאוויר אוטומטית ברגע שרישיון התיווך שלך יאושר'
     : nextStatus === 'active'      ? 'הנכס חזר לפרסום ומופיע שוב באתר'
     : nextStatus === 'unpublished' ? 'הנכס ירד מפרסום - הוא נשאר במערכת'
+    : nextStatus === 'negotiation' ? 'הנכס סומן "במשא ומתן" וירד מהאתר עד לחתימה'
     : nextStatus === 'sold'        ? (patch.sale_closed_price
         ? 'הנכס סומן כנמכר, ומחיר הסגירה נרשם במאגר העסקאות'
         : 'הנכס סומן כנמכר - המחיר המבוקש נרשם במאגר ומסומן ככזה')
@@ -19153,6 +19180,7 @@ function propertyStatusChoices(p){
   return [
     { status:'active',      label:'מפורסם',     title:'המודעה מופיעה באתר' },
     { status:'unpublished', label:'ירד מפרסום', title:'המודעה יורדת מהאתר ונשארת אצלך במערכת' },
+    { status:'negotiation', label:PROPERTY_NEGOTIATION_LABEL, title:'לפני חתימה: המודעה יורדת מהאתר, והנכס עוד לא מסומן כנמכר' },
     { status:deal,          label: deal === 'rented' ? 'הושכר' : 'נמכר',
       title:'העסקה נסגרה - המודעה יורדת מהאתר והנכס נכנס ל״עסקאות אחרונות״' },
     { status:'archived',    label:'ארכיון',     title:'הנכס יוצא מרשימת העבודה היומית' },
@@ -19290,7 +19318,7 @@ function buildPropertyStatusPanel(p, agentId, opts){
   };
 
   propertyStatusChoices(p).forEach(choice=>{
-    const current = choice.status === p.status;
+    const current = choice.status === propertyStatusKey(p);
     const btn = addChoice({
       label: choice.label, title: choice.title,
       cls: current ? 'is-current' : '',

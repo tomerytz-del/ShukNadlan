@@ -366,3 +366,23 @@ insert properties (status='unpublished')
 ההשוואה בבוט (`sameOwnerName`) ובמסד (`owner_names_match`) זהה: אותן מילים בכל סדר, או שם של
 שתי מילים לפחות שכולו בתוך הארוך. מיגרציה `20271211140000`, בדיקות:
 `scripts/duplicate_guard_owner_test.py` ו-`scripts/address_unit_test.ts`.
+
+## "במשא ומתן" (9.12.2026, `20280214090000`)
+
+נכס לפני חתימה: יורד מהאתר, נשאר ברשימת העבודה, ואינו מסומן כנמכר. **זה אינו
+ערך ב-`properties.status`** אלא `status = 'unpublished'` עם
+`unpublished_origin = 'negotiation'`. כל מה שקורא `status` (ה-RLS של האתר,
+המדפים, הדשבורדים, חסימת הכפילות, השיתופים) ממשיך לראות נכס שאינו באוויר, ושום
+רשימת סטטוסים לא הייתה צריכה להתעדכן. מי שמציג סטטוס קורא גם את המקור
+(`propertyInNegotiation`, `propertyStatusKey` ב-`assets/crm.js`).
+
+- **מי כותב:** הכרטיס ב-CRM (תפריט הסטטוס, "במשא ומתן") וגבריאלה
+  (`set_property_status` עם `negotiation`). שניהם כותבים את שתי העמודות יחד.
+  יציאה ל"ירד מפרסום" כותבת `unpublished_origin = 'taken_down'` במפורש, כי
+  `status` אינו משתנה והטריגר `properties_stamp_unpublished_at` רץ רק על שינוי שלו.
+- **תזכורות:** נכס במשא ומתן אינו מקבל "נכס מחכה לפרסום". הטריגר
+  `properties_negotiation_snooze` מכניס אותו ל-`unpublished_reminder_snooze`
+  כ-`muted` ומוציא אותו כשהסימון יורד.
+- **גבריאלה ו"להוריד מפרסום":** עד אז הכלי שלה הכיר רק פעיל, נמכר, הושכר
+  וארכיון, ולכן "תורידי מהפרסום" הפך לארכיון. עכשיו זה `unpublished`.
+

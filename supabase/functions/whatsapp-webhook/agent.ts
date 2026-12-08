@@ -361,6 +361,10 @@ const PROJECT_STATUSES = [
   "planning", "permit_requested", "permit_issued", "construction_complete",
 ];
 const STATUSES = ["active", "sold", "rented", "archived"];
+// מה ש-set_property_status מקבל. unpublished = ירד מפרסום ונשאר בעבודה.
+// negotiation אינו סטטוס במסד: unpublished עם unpublished_origin = 'negotiation'
+// (20280214090000), כדי שכל מי שקורא status ימשיך לראות נכס שאינו באוויר.
+const SET_STATUSES = [...STATUSES, "unpublished", "negotiation"];
 
 // ליבת ייבוא הנכסים מקובץ (משותפת עם האשף ב-CRM) מקבלת את אותם סוגי נכס
 // שהבוט מכיר - בלי רשימה מקבילה נוספת (property-import.ts)
@@ -788,7 +792,10 @@ const TOOLS: Anthropic.Tool[] = [
   {
     name: "set_property_status",
     description:
-      "משנה את סטטוס הנכס. archived = הסרה מהאתר (זו הדרך למחוק נכס - אין מחיקה " +
+      "משנה את סטטוס הנכס. unpublished = ירד מפרסום: המודעה יורדת מהאתר והנכס נשאר " +
+      "בעבודה (\"להוריד מהפרסום\", \"להסיר מהאתר בינתיים\"). negotiation = במשא ומתן: " +
+      "יורד מהאתר עד לחתימה, בלי לסמן נמכר (\"במשא ומתן\", \"לפני חתימה\", \"יש קונה\"). " +
+      "archived = ארכיון, יוצא מרשימת העבודה (זו הדרך למחוק נכס - אין מחיקה " +
       "אמיתית, בדיוק כמו בדשבורד). sold/rented = נמכר/הושכר. active = פרסום לאוויר. " +
       "בוואטסאפ יוצאת רשימת יעד והנכס לא עולה לפני הבחירה, גם אם נשלח confirm. " +
       "confirm=true מפרסם לאתר רק בנתיב בלי רשימה (מייל), אחרי אישור מפורש. " +
@@ -797,7 +804,7 @@ const TOOLS: Anthropic.Tool[] = [
       type: "object",
       properties: {
         property_id: { type: "string" },
-        status: { type: "string", enum: STATUSES },
+        status: { type: "string", enum: SET_STATUSES },
         confirm: {
           type: "boolean",
           description:
@@ -3541,7 +3548,7 @@ async function toolUpdateProperty(ctx: ToolContext, input: Record<string, unknow
 async function toolSetStatus(ctx: ToolContext, input: Record<string, unknown>) {
   const propertyId = String(input.property_id || "");
   const status = String(input.status || "");
-  if (!STATUSES.includes(status)) return { ok: false, error: "סטטוס לא חוקי." };
+  if (!SET_STATUSES.includes(status)) return { ok: false, error: "סטטוס לא חוקי." };
 
   const existing = await ownedProperty(ctx, propertyId);
   if (!existing) return { ok: false, error: "לא נמצא נכס כזה אצל הסוכן/ת." };
@@ -3550,14 +3557,27 @@ async function toolSetStatus(ctx: ToolContext, input: Record<string, unknown>) {
     return askPublishConfirm(ctx, propertyId, String(existing.title || ""));
   }
 
+  // unpublished כותב גם את המקור: נכס שהיה במשא ומתן וחוזר ל"ירד מפרסום" אינו
+  // משנה status, ולכן הטריגר לא היה מנקה את הסימון.
+  const patch: Record<string, unknown> = { status, updated_at: new Date().toISOString() };
+  if (status === "negotiation") {
+    patch.status = "unpublished";
+    patch.unpublished_origin = "negotiation";
+  } else if (status === "unpublished") {
+    patch.unpublished_origin = "taken_down";
+  }
   const { error } = await ctx.supabase
     .from("properties")
-    .update({ status, updated_at: new Date().toISOString() })
+    .update(patch)
     .eq("id", propertyId)
     .eq("agent_id", ctx.agent.id);
 
   if (error) {
     console.error("set status failed", error.code, error.message);
+    // האילוץ על unpublished_origin מתרחב במיגרציה. עד שהיא רצה אין סימון כזה.
+    if (status === "negotiation" && /unpublished_origin/.test(String(error.message || ""))) {
+      return { ok: false, error: "הסימון \"במשא ומתן\" עוד לא זמין. אפשר להוריד את הנכס מפרסום (unpublished) בינתיים." };
+    }
     return { ok: false, error: publishErrorText(error.message) };
   }
 
@@ -11522,6 +11542,9 @@ const SYSTEM_STATIC: string = (() => {
     "- ‏**אל תדווח/י על גודל הרשימה שהוחזרה כאילו הוא מספר הנכסים.** ‏total הוא " +
       "כמה יש באמת, ו-truncated אומר שהוחזר חלק. אם הוחזר note - אמור/אמרי אותו.",
     "- \"תמחק את הנכס\" = set_property_status עם archived. אין מחיקה אמיתית.",
+    "- \"תוריד מהפרסום\" / \"תסיר מהאתר\" בלי \"למחוק\" = set_property_status עם unpublished, לא archived: " +
+      "הנכס נשאר בעבודה ואפשר להחזיר אותו. \"במשא ומתן\", \"לפני חתימה\", \"יש קונה, עוד לא נסגר\" = " +
+      "negotiation: יורד מהאתר ומסומן במשא ומתן, בלי נמכר. אל תאמרי שאין סטטוס כזה.",
     "- **חברה יזמית של בניין:** \"מי בנה\" או \"מי היזם\" של בניין ברחוב = building_developer_lookup " +
       "עם עיר, רחוב ומספר בית. אמרי את speech כמו שהוא. בלי מספר בית אל תעני שם. " +
       "אל תנחשי חברה, גם אם שמעת על פרויקט בעיר.",
