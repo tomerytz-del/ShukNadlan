@@ -107,14 +107,16 @@ function check(name: string, ok: boolean) {
   check("FAQPage ב-JSON-LD", html.includes('"@type":"FAQPage"'));
   check("קישור לשכונה סמוכה", html.includes("/n/afula/" + encodeURIComponent("מרכז-העיר")));
   check("בלי קישור ל-swipe", !html.includes("/swipe"));
-  check("פירורי לחם גלויים", html.includes('aria-label="פירורי לחם"') && html.includes(">בית</a>")
+  check("פירורי לחם גלויים", html.includes('aria-label="פירורי לחם"') && html.includes(">דף הבית</a>")
     && html.includes(">שכונת גבעת המורה</span>"));
   const ld = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
   const graph = ld ? JSON.parse(ld[1]) : null;
   const crumbs = graph && graph["@graph"].find((x: { "@type": string }) => x["@type"] === "BreadcrumbList");
   check("JSON-LD תקין ותואם לפירורים", !!crumbs
-    && crumbs.itemListElement[0].name === "בית"
+    && crumbs.itemListElement[0].name === "דף הבית"
+    && crumbs.itemListElement[1].item === "https://shuknadlan.co.il/afula"
     && crumbs.itemListElement[2].name === "שכונת גבעת המורה");
+  check("פירור עפולה לדף העיר", html.includes('href="/afula">עפולה</a>'));
   check("שאלות נפוצות כ-3 לכל היותר", (html.match(/<details class="hood-faq-item">/g) || []).length === 1);
   check("חלון העסקאות הוא שנתיים", html.includes("עסקאות · שנתיים") && !html.includes("12 חודשים"));
   check("בלי הדמיה כשאין עמודה", !html.includes("רק עם הדמיה") && !html.includes('data-hood="vis"'));

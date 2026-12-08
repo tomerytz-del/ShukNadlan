@@ -37,6 +37,12 @@ type Sb = any;
 export const OPEN_STATUSES = ["pending_reel", "rendering", "generating_clips", "merging", "uploading"];
 export const REEL_STATUSES = ["pending_reel", "rendering"];
 
+// נכס עם תמונה ראשית לרוחב: רילס בתבנית HyperFrames אצל הגיבוי (התמונות נשארות
+// רחבות בתוך 9:16), במקום fal 16:9. **כבוי עד שהסוד REEL_HF_LANDSCAPE = on**:
+// התבנית נבדקת קודם ב-workflow בלי חיוב (‏request_render). כישלון שלה הוא
+// המסלול הקיים - ‏fail → fal ביחס 16:9, שנשאר על הבקשה ב-aspect_ratio.
+export const hfLandscapeEnabled = () => (Deno.env.get("REEL_HF_LANDSCAPE") || "").trim().toLowerCase() === "on";
+
 // ‏Grok "חי" אם דיווח בעשר הדקות האחרונות. הוא דוגם כל 2-3 דקות, ולכן
 // עשר דקות הן שלושה סבבים שהוחמצו ולא תור עמוס.
 export const PRODUCER_FRESH_MINUTES = 10;
@@ -72,7 +78,13 @@ export async function grokIsOnline(supabase: Sb): Promise<boolean> {
 // ה-workflow מקבל רק את מזהה הבקשה. את הנתונים הוא שולף מ-‎reel-producer‎
 // עם סוד משלו (‏REEL_SITE_SECRET), ולא מחזיק מפתח service_role.
 // ---------------------------------------------------------------------------
-export async function dispatchSiteReel(jobId: string): Promise<{ ok: boolean; error?: string }> {
+export function dispatchSiteReel(jobId: string): Promise<{ ok: boolean; error?: string }> {
+  return dispatchReelWorkflow({ job_id: jobId });
+}
+
+// ‏inputs: ‏job_id לבקשה של סוכן/ת, או property_id + request_id (+ variant) לרילס
+// ש-Grok ביקש לשיווק (‏reel-producer?action=request_render) - שם אין בקשה ואין חיוב.
+export async function dispatchReelWorkflow(inputs: Record<string, string>): Promise<{ ok: boolean; error?: string }> {
   const token = Deno.env.get("GH_DISPATCH_TOKEN");
   if (!token) return { ok: false, error: "gh_dispatch_not_configured" };
   const repo = Deno.env.get("GH_REPO") || "tomerytz-del/ShukNadlan";
@@ -87,7 +99,7 @@ export async function dispatchSiteReel(jobId: string): Promise<{ ok: boolean; er
         "Content-Type": "application/json",
         "User-Agent": "shuknadlan-reel",
       },
-      body: JSON.stringify({ ref, inputs: { job_id: jobId } }),
+      body: JSON.stringify({ ref, inputs }),
     });
     if (res.status === 204) return { ok: true };
     return { ok: false, error: `gh_${res.status}: ${(await res.text()).slice(0, 200)}` };

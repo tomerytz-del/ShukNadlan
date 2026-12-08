@@ -37,7 +37,9 @@ permissions:
 jobs:
   push:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # שלושה ניסיונות של db push, כל אחד עד שתי דקות המתנה לנעילה (ראו "הרצת
+    # המיגרציות"), ודקה ביניהם.
+    timeout-minutes: 15
 
     steps:
       - name: משיכת הקוד
@@ -348,7 +350,27 @@ jobs:
         run: |
           ARGS="--include-all"
           if [ "$DRY_RUN" = "true" ]; then ARGS="$ARGS --dry-run"; fi
-          supabase db push --db-url "$SUPABASE_DB_URL" $ARGS
+          # ‏alter table מחכה ל-ACCESS EXCLUSIVE, ו-pg_dump של "החלת מיגרציות על
+          # Postgres" (כל PR עם מיגרציה חדשה) מחזיק ACCESS SHARE על כל הטבלאות
+          # כשתיים וחצי דקות. statement_timeout במסד הוא שתי דקות, ולכן מיגרציה
+          # שפוגשת dump כזה נופלת ב-57014 בלי שהשתנה דבר (2.12.2026, אחרי #1478:
+          # ה-dump של PR אחר רץ 23:59:06 עד 00:01:54, וה-alter חיכה מ-23:59:24).
+          # מנסים שוב, רק על ביטול בגלל זמן או נעילה. כל שגיאה אחרת נכשלת מיד.
+          # בטוח לחזור: מיגרציה שנרשמה אינה רצה שוב, והשאר אידמפוטנטיות.
+          attempt=1
+          while :; do
+            set +e
+            supabase db push --db-url "$SUPABASE_DB_URL" $ARGS 2>&1 | tee "$RUNNER_TEMP/db_push.log"
+            code=${PIPESTATUS[0]}
+            set -e
+            if [ "$code" -eq 0 ]; then break; fi
+            if [ "$attempt" -ge 3 ] || ! grep -Eq 'SQLSTATE (57014|55P03)' "$RUNNER_TEMP/db_push.log"; then
+              exit "$code"
+            fi
+            echo "::warning::db push בוטל בגלל זמן או נעילה (ניסיון $attempt מתוך 3). מנסים שוב בעוד דקה."
+            attempt=$((attempt + 1))
+            sleep 60
+          done
 
       - name: מצב המיגרציות אחרי ההרצה
         if: success()

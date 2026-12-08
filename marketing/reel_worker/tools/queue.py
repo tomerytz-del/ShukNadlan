@@ -578,6 +578,14 @@ def deal_word(p):
     return {"sale": "למכירה", "rent": "להשכרה"}.get(p.get("deal_type"), "")
 
 
+def outdoor_label(p):
+    """garden_sqm הוא "גינה / מרפסת" בטופס: פנטהאוז / גג, או קומה 4 ומעלה - מרפסת; כל השאר - גינה (הסף של has_own_garden).
+    העתק של outdoorLabel ב-assets/property.js."""
+    t = p.get("property_type") or ""
+    if re.search("פנטהאוז|גג", t): return "מרפסת"
+    try: return "מרפסת" if float(p.get("floor") or 0) >= 4 else "גינה"
+    except (TypeError, ValueError): return "גינה"
+
 def floor_text(p):
     f = p.get("floor")
     if f is None or is_lot(p):
@@ -706,7 +714,7 @@ def ad_html(p, disc):
         if p.get("rooms"): chips.append(chip("rooms", f"{fmt_num(p['rooms'])} חדרים"))
         if sz: chips.append(chip("sqm", f'{fmt_num(sz)} מ"ר'))
         if floor_text(p): chips.append(chip("floor", floor_text(p)))
-        if p.get("garden_sqm"): chips.append(chip("garden", f'גינה {fmt_num(p["garden_sqm"])} מ"ר'))
+        if p.get("garden_sqm"): chips.append(chip("garden", f'{outdoor_label(p)} {fmt_num(p["garden_sqm"])} מ"ר'))
         for f in features(p, 6 - len(chips)):
             chips.append(chip(f if f in ICON else "check", FEAT[f]))
     else:
@@ -743,7 +751,7 @@ def hashtags(p):
         kind = "#מגרשלמכירה"
     else:
         kind = "#דירהלמכירה" if p["deal_type"] == "sale" else "#דירהלהשכרה"
-        if p.get("property_type") not in ("דירה", "דירת גן", "גג/פנטהאוז", "דופלקס", "טריפלקס"):
+        if p.get("property_type") not in ("דירה", "דירת גן", "גג/פנטהאוז", "מיני פנטהאוז", "דופלקס", "טריפלקס"):
             kind = "#ביתלמכירה" if p["deal_type"] == "sale" else "#ביתלהשכרה"
     # FB max 3: the agency tag (owner rule 2026-10-24) replaces the generic #נדלן; #נדלן only if there is no agency
     tags = [f"#{city}" if city else None, kind, agency_hashtag(p) or "#נדלן"]
@@ -837,7 +845,7 @@ def post_text(p, disc, platform="fb"):
                 (f'₪{fmt_num(p["price_per_sqm"])} למ"ר' + (" לחודש" if p["deal_type"] == "rent" else "")) if p.get("price_per_sqm") and not per_sqm(p) else None]
         if any(bits): L.append("📐 " + " | ".join(b for b in bits if b))
     if floor_text(p): L.append(f"🏢 {floor_text(p)}")
-    if p.get("garden_sqm"): L.append(f'🌳 גינה {fmt_num(p["garden_sqm"])} מ"ר')
+    if p.get("garden_sqm"): L.append(f'{"🌳" if outdoor_label(p) == "גינה" else "☀️"} {outdoor_label(p)} {fmt_num(p["garden_sqm"])} מ"ר')
     if is_lot(p) and p.get("land_zoning"): L.append(f"🗺️ ייעוד: {p['land_zoning']}")
     if is_lot(p) and p.get("sales_area"): L.append(f"🗺️ {p['sales_area']}")
     fs = features(p)
@@ -923,7 +931,7 @@ def reel_caption(p, st, platform):
     elif is_lot(p):
         what = "מגרש"
     else:
-        what = "דירה" if p.get("property_type") in ("דירה", "דירת גן", "גג/פנטהאוז", "דופלקס", "טריפלקס") else "בית"
+        what = "דירה" if p.get("property_type") in ("דירה", "דירת גן", "גג/פנטהאוז", "מיני פנטהאוז", "דופלקס", "טריפלקס") else "בית"
         if p.get("deal_type") == "rent": what += " להשכרה"
     L += ["", f"מכירים מישהו שמחפש {what}" + (f" ב{city}" if city else "") + "? תייגו אותו 👇", ""]
     L += closing_lines(p, disclosure_for(p, st), platform)

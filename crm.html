@@ -889,16 +889,17 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pf-chips .checkbox-item:hover{border-color:var(--teal)}
   .pf-chips .checkbox-item:has(input:checked){background:var(--teal);border-color:var(--teal);color:#fff}
   .pf-chips .checkbox-item:has(input:focus-visible){outline:2px solid var(--teal);outline-offset:2px}
+  /* התפריט והחלון נפתחים מתוך טופס הנכס, שמתחת ל-1024px הוא שכבה ב-z-index 250 */
   .img-tools{margin:8px 0}
-  .img-thumb .more{position:absolute;top:4px;left:4px;border:0;background:#fff;border-radius:8px;min-width:28px;min-height:28px;cursor:pointer}
-  .img-menu{position:fixed;z-index:40;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:4px;min-width:160px}
+  .img-thumb .more{position:absolute;top:2px;right:2px;border:0;background:#fff;border-radius:8px;min-width:28px;min-height:28px;cursor:pointer}
+  .img-menu{position:fixed;z-index:270;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:4px;min-width:160px}
   .img-menu button{display:block;width:100%;text-align:right;background:none;border:0;padding:8px;font:inherit;cursor:pointer}
   .img-menu button.danger{color:#9f1239}
-  .photo-sheet{position:fixed;inset:0;z-index:90;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center}
+  .photo-sheet{position:fixed;inset:0;z-index:280;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center}
   .photo-sheet[hidden]{display:none}
   .photo-sheet-card{background:#fff;width:min(520px,100%);max-height:88vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px}
   @media (min-width:760px){ .photo-sheet{align-items:center} .photo-sheet-card{border-radius:16px} }
-  .photo-undo{position:fixed;z-index:95;left:12px;right:12px;bottom:76px;background:#0e2a6b;color:#fff;border-radius:12px;padding:12px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+  .photo-undo{position:fixed;z-index:285;left:12px;right:12px;bottom:76px;background:#0e2a6b;color:#fff;border-radius:12px;padding:12px;display:flex;gap:8px;align-items:center;justify-content:space-between}
   .air-chips .checkbox-item{min-height:40px}
   .air-chips .checkbox-item:has(input:checked){background:#0e2a6b;border-color:#0e2a6b;color:#fff}
   .air-living-row{display:flex;gap:8px;align-items:center}
@@ -931,6 +932,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .calls-block{border:1px solid #E2E8F0;border-radius:16px;padding:14px 16px;margin-bottom:14px;background:#fff}
   .calls-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
   .call-row{border-top:1px solid #EEF2F6;padding:10px 0}
+  /* היסטוריית הקשר בכרטיס הלקוח/ה (timelineItemHtml ב-crm.js), לצד שורות השיחה */
+  .tl-item{border-top:1px solid #EEF2F6;padding:10px 0}
+  .client-calls > .tl-item:first-child{border-top:0}
+  .tl-head{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;font-size:.88rem}
+  .tl-when{margin-inline-start:auto;font-size:.75rem;color:#8a8f9c}
+  .tl-body{margin:4px 0 0;font-size:.84rem;line-height:1.6;white-space:pre-wrap;color:#344054}
   .call-row:first-child{border-top:0}
   .call-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
   .call-who{font-weight:800}
@@ -959,6 +966,23 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .client-calls{margin-top:10px;padding:4px 12px;border:1px solid #EEF2F6;border-radius:12px;background:#FAFBFD}
   .call-audio{width:100%;margin-top:8px}
   .call-transcript{font-size:.8rem;line-height:1.7;background:#F8FAFC;border-radius:10px;padding:10px;margin-top:8px;white-space:pre-wrap}
+  /* ניתוח המנטור לשיחה (callReviewHtml ב-crm.js, docs/call-tracking.md) */
+  .call-review{font-size:.85rem;line-height:1.65;background:#FBF8EE;border:1px solid #EFE3BE;border-radius:10px;padding:10px 12px;margin-top:8px}
+  .call-review h5{margin:10px 0 4px;font-size:.8rem;font-weight:800;color:#6b5a1e}
+  .call-review p{margin:0 0 4px}
+  .call-review .cr-verdict{font-weight:600}
+  .call-review .cr-list,.call-review .cr-tips{margin:0;padding-inline-start:18px;display:flex;flex-direction:column;gap:8px}
+  .call-review .cr-obj{list-style:none;margin-inline-start:-18px;background:#fff;border-radius:8px;padding:8px 10px}
+  .call-review .cr-obj-h{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
+  .call-review .cr-tag{font-size:.72rem;font-weight:700;background:#EEF1F7;border-radius:999px;padding:1px 8px}
+  .call-review .cr-handled{font-size:.72rem;font-weight:700;border-radius:999px;padding:1px 8px}
+  .call-review .cr-handled.is-ok{background:#E3F4EA;color:#1d6b3f}
+  .call-review .cr-handled.is-mid{background:#FFF3D6;color:#8a5d00}
+  .call-review .cr-handled.is-miss{background:#FBE4E4;color:#9b2c2c}
+  .call-review q{display:block;font-style:italic;margin-bottom:4px}
+  .call-review .cr-reply{color:#1d5b3f}
+  .call-review .cr-empty{color:#667085;margin:0 0 6px}
+  .call-review .cr-foot{font-size:.72rem;color:#8a8f9c;margin-top:8px}
   /* ---------- ייבוא אנשי קשר ---------- */
   .ci-src{display:grid;gap:8px}
   .ci-src .btn{justify-content:flex-start;text-align:right}
@@ -1654,6 +1678,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .img-thumb img{width:100%;height:100%;object-fit:cover;display:block}
   .img-thumb .main-tag{position:absolute;bottom:0;right:0;left:0;background:rgba(28,58,94,.85);color:#fff;font-size:.6rem;font-weight:800;text-align:center;padding:1px 0}
   .img-thumb .x{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:rgba(27,31,38,.72);color:#fff;font-size:.75rem;line-height:20px;text-align:center;padding:0}
+  .img-thumb .enh{position:absolute;bottom:2px;left:2px;font-size:.7rem;line-height:1;background:rgba(255,255,255,.9);border-radius:6px;padding:2px 3px;pointer-events:none}
+  .img-thumb .enh:has(+ .main-tag){bottom:16px}
+  .field label.img-auto{display:flex;align-items:center;gap:6px;font-size:.8rem;font-weight:600;margin:8px 0 0;cursor:pointer}
+  .field label.img-auto input{width:auto;min-height:0;margin:0;flex:none}
   .img-thumb .star{position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;background:rgba(27,31,38,.72);color:#fff;font-size:.65rem;line-height:20px;text-align:center;padding:0}
   /* תצוגה מקדימה של הסרטון — רחבה מהתמונות (16:9) כי פריים בודד בריבוע 78px
      לא אומר כלום, וכי כאן יש נגן אמיתי שצריך מקום לפקדים שלו. שורת הפרטים
@@ -4231,6 +4259,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .od-pend-t{flex:1;min-width:0;display:flex;flex-direction:column}
   .od-pend-t b{font-size:.9rem}
   .od-pend-t small{font-size:.78rem;color:var(--od-muted)}
+  .od-closing{margin:10px 0 0;font-size:.86rem;color:var(--od-ink,#0F172A);line-height:1.6}
+  .od-closing small{display:block;font-size:.76rem;color:var(--od-muted)}
   .od-pend-cta{flex-shrink:0;font-size:.8rem;font-weight:800;color:#1F5BF0}
   .od-teams{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
   .od-team{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--od-line);border-radius:16px;
@@ -6832,18 +6862,19 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* מודעות מהלוחות (יד2 / מדלן) במגירת ההתאמות - boardMatchesHtml ב-assets/crm.js.
      נפרד מהנכסים בקו ובכותרת: מודעה ציבורית אינה נכס של הסוכן/ת. */
   .cc .match-board:not(:empty){margin-top:14px;padding-top:12px;border-top:1px dashed #CBD5E1}
-  .cc .match-board .mb-h{font-weight:800;font-size:.86rem;color:#0F172A;margin-bottom:4px}
-  .cc .match-board .lead-meta{margin-bottom:8px}
-  .cc .match-board .mb-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 10px;border:1px solid #E2E8F0;border-radius:12px;background:#fff;margin-bottom:6px}
-  .cc .match-board .mb-main{flex:1 1 180px;min-width:0}
-  .cc .match-board .mb-line{font-size:.8rem;color:#334155;overflow-wrap:anywhere}
-  .cc .match-board .mb-price{font-size:.84rem;color:#0F172A;margin-top:2px}
-  .cc .match-board .mb-was{color:#B45309;font-weight:700;font-size:.74rem;white-space:nowrap}
-  .cc .match-board .mb-sum{font-size:.76rem;color:#64748B;margin-top:2px;overflow-wrap:anywhere}
-  .cc .match-board .mb-nb{font-size:.76rem;color:#92400E;background:#FFFBEB;border-radius:8px;padding:5px 8px;margin-top:4px;overflow-wrap:anywhere}
-  .cc .match-board .mb-age{color:#64748B;font-size:.76rem}
-  .cc .match-board .mb-score{font-weight:800;font-size:.8rem;color:#0F766E;background:#F0FDFA;border-radius:999px;padding:3px 9px}
-  .cc .match-board .mb-open{padding:6px 12px;font-size:.78rem;white-space:nowrap}
+  :is(.cc,.lp-details) .match-board .mb-h{font-weight:800;font-size:.86rem;color:#0F172A;margin-bottom:4px}
+  :is(.cc,.lp-details) .match-board .lead-meta{margin-bottom:8px}
+  :is(.cc,.lp-details) .match-board .mb-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 10px;border:1px solid #E2E8F0;border-radius:12px;background:#fff;margin-bottom:6px}
+  :is(.cc,.lp-details) .match-board .mb-main{flex:1 1 180px;min-width:0}
+  :is(.cc,.lp-details) .match-board .mb-line{font-size:.8rem;color:#334155;overflow-wrap:anywhere}
+  :is(.cc,.lp-details) .match-board .mb-price{font-size:.84rem;color:#0F172A;margin-top:2px}
+  :is(.cc,.lp-details) .match-board .mb-was{color:#B45309;font-weight:700;font-size:.74rem;white-space:nowrap}
+  :is(.cc,.lp-details) .match-board .mb-sum{font-size:.76rem;color:#64748B;margin-top:2px;overflow-wrap:anywhere}
+  :is(.cc,.lp-details) .match-board .mb-nb{font-size:.76rem;color:#92400E;background:#FFFBEB;border-radius:8px;padding:5px 8px;margin-top:4px;overflow-wrap:anywhere}
+  :is(.cc,.lp-details) .match-board .mb-age{color:#64748B;font-size:.76rem}
+  :is(.cc,.lp-details) .match-board .mb-score{font-weight:800;font-size:.8rem;color:#0F766E;background:#F0FDFA;border-radius:999px;padding:3px 9px}
+  :is(.cc,.lp-details) .match-board .mb-open{padding:6px 12px;font-size:.78rem;white-space:nowrap}
+  :is(.cc,.lp-details) .match-board .mb-more{display:block;width:100%;margin-top:6px;padding:8px 12px;font-size:.82rem}
   .cc .cc-match{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;margin:0;padding:9px;background:#fff;border:1px solid var(--edge,var(--line));
     border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.05)}
   .cc-thumb{width:88px;height:88px;flex-shrink:0;border-radius:10px;overflow:hidden;background:var(--surface-2,#f1f5f9);
@@ -7256,37 +7287,35 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   #leadPrefsSheet .leads-set-row{margin-top:14px}
   @media (min-width:1024px){#leadPrefsSheet{display:none !important}}
   body.lp-sheet-open{overflow:hidden}
-  .lp-list{display:flex;flex-direction:column;gap:12px}
-  .lp-card{background:#fff;border:1px solid var(--nv-line);border-radius:18px;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+  /* כרטיס העדיפות (assets/crm-leads.js, docs/lead-card.md): ראש, מה רוצה, שלוש
+     פעולות ושורת "פרטים / ⋯". ‏@container ולא @media (הסקיל lead-card, כלל 4):
+     ברוחב של מחשב הפעולות עוברות לצד, והכרטיס יורד לשלוש-ארבע שורות. */
+  .lp-list{display:flex;flex-direction:column;gap:10px;container-type:inline-size}
+  .lp-card{background:#fff;border:1px solid var(--nv-line);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
   .lp-card.is-urgent{border:1.5px solid #E8A07A;box-shadow:inset -4px 0 0 var(--nv-urgent)}
-  .lp-head{display:flex;align-items:center;gap:12px}
-  .lp-rank{width:26px;height:26px;flex:none;border-radius:50%;background:var(--nv-ink);color:#fff;font-size:13px;font-weight:700;
-    display:flex;align-items:center;justify-content:center}
-  .lp-avatar{width:44px;height:44px;flex:none;border-radius:50%;background:#EEF2F8;color:var(--nv-navy);font-size:16px;font-weight:700;
+  .lp-head{display:flex;align-items:flex-start;gap:10px}
+  .lp-avatar{width:40px;height:40px;flex:none;border-radius:50%;background:#EEF2F8;color:var(--nv-navy);font-size:16px;font-weight:700;
     display:flex;align-items:center;justify-content:center}
   .lp-card.is-urgent .lp-avatar{background:var(--nv-urgent);color:#fff}
-  .lp-who{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px}
-  .lp-name{font-size:17px;font-weight:700;overflow-wrap:anywhere}
-  .lp-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px}
-  .lp-wants{margin:0;font-size:15px;line-height:1.5;overflow-wrap:anywhere}
+  .lp-who{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+  .lp-name{font-size:16px;font-weight:700;overflow-wrap:anywhere}
+  .lp-meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;font-size:13px;color:var(--nv-muted)}
+  .lp-phone{color:#3A4458;unicode-bidi:isolate}
+  .lp-top{display:flex;align-items:flex-start;justify-content:space-between;gap:4px 8px;flex-wrap:wrap}
+  .lp-tags{display:flex;flex-wrap:wrap;gap:4px}
+  .lp-wants{margin:0;font-size:14.5px;line-height:1.5;overflow-wrap:anywhere;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .lp-referral{margin:0;font-size:13px}
-  .lp-why{margin:0;font-size:14px;color:var(--nv-muted)}
-  .lp-why strong{color:var(--nv-ink)}
+  .lp-why{margin:0;font-size:13.5px;color:var(--nv-urgent-ink);font-weight:600}
+  /* מתי לחזור וניסיונות (lead_work.next_action_at); באיחור - בצבע הדחוף */
+  .lp-next{margin:0;font-size:13.5px;font-weight:600;color:var(--nv-navy)}
+  .lp-next.is-late{color:var(--nv-urgent-ink)}
+  #leadsTabs .ui-tab[hidden]{display:none}
   .lp-facts{display:flex;flex-wrap:wrap;gap:6px}
-  .lp-steps{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px}
-  .lp-step{min-height:44px;padding:0 12px;border-radius:999px;border:1px solid var(--nv-chip-line);background:#fff;font:inherit;font-size:13px;
-    color:var(--nv-muted);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
-  .lp-step::before{content:"";width:10px;height:10px;border-radius:50%;background:#D5DBE6}
-  .lp-step.is-on::before{background:var(--nv-accent)}
-  .lp-step.is-current{border-color:var(--nv-accent);color:var(--nv-ink);font-weight:700;background:var(--nv-accent-soft)}
-  .lp-step:disabled{cursor:default}
-  .lp-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-  .lp-acts .lp-archive{color:var(--nv-urgent-ink);margin-inline-start:auto}
   .lp-card.is-unread{box-shadow:inset -4px 0 0 var(--nv-accent)}
   .lp-card.is-urgent.is-unread{box-shadow:inset -4px 0 0 var(--nv-urgent)}
   .lp-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--nv-accent);margin-inline-end:6px;vertical-align:middle}
-  .lp-phone{font-size:14px;color:#3A4458;direction:ltr;text-align:right}
-  .lp-time{color:var(--nv-muted);font-weight:700}
+  .lp-time{font-weight:700}
   .lp-st{font-size:12px;font-weight:800;border-radius:999px;padding:2px 8px;white-space:nowrap}
   .lp-st-new{background:var(--nv-accent-soft);color:var(--nv-accent-ink)}
   .lp-st-contacted{background:#EEF2F8;color:var(--nv-navy)}
@@ -7294,11 +7323,95 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .lp-st-not_relevant{background:#F1F3F8;color:var(--nv-muted)}
   .lp-st-won{background:var(--nv-ok-soft);color:var(--nv-ok)}
   .lp-quick{display:flex;flex-wrap:wrap;gap:8px}
+  .lp-hint{flex-basis:100%;margin:0;font-size:12.5px;line-height:1.45;color:var(--nv-muted)}
   .lp-quick[hidden]{display:none}
-  .lp-quick .lp-q{flex:1 1 96px;min-height:44px;min-width:96px;justify-content:center;box-sizing:border-box}
+  .lp-quick .lp-q{flex:1 1 0;min-height:44px;min-width:0;padding:0 10px;justify-content:center;box-sizing:border-box}
   .lp-quick .lp-q-call{background:var(--nv-navy);color:#fff;border-color:var(--nv-navy)}
   .lp-quick .lp-q-wa{background:var(--nv-ok);color:#fff;border-color:var(--nv-ok)}
-  .lp-quick .lp-q-done{background:#fff;color:var(--nv-ink)}
+  .lp-quick .lp-q-outcome{flex:0 0 92px;background:#fff;color:var(--nv-navy)}
+  .lp-quick .lp-q-outcome[aria-expanded="true"]{border-color:var(--nv-navy);background:#EEF2F8}
+  .lp-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:-4px}
+  .lp-more{position:relative}
+  .lp-more>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;color:var(--nv-navy)}
+  .lp-more>summary::-webkit-details-marker{display:none}
+  .lp-more-list{position:absolute;inset-inline-end:0;bottom:calc(100% + 6px);z-index:5;min-width:230px;background:#fff;
+    border:1px solid var(--nv-line);border-radius:14px;box-shadow:0 10px 30px rgba(14,26,51,.16);padding:6px;display:flex;flex-direction:column}
+  .lp-more-list .btn{background:transparent;border:0;justify-content:flex-start;text-align:start;min-height:44px;padding:0 12px;
+    font-size:14px;font-weight:600;color:var(--nv-ink);border-radius:10px;width:100%}
+  .lp-more-list .btn:hover{background:var(--nv-ground)}
+  .lp-more-list>*:not(.btn){padding:6px 12px;font-size:13px}
+  .lp-outcome{border:1px solid var(--nv-line);border-radius:14px;background:var(--nv-ground);padding:10px;display:flex;flex-direction:column;gap:8px}
+  .lp-outcome[hidden]{display:none}
+  .lp-oc-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}
+  .lp-oc{min-height:52px;border:1px solid var(--nv-chip-line);border-radius:12px;background:#fff;font:inherit;text-align:start;
+    padding:6px 12px;display:flex;flex-direction:column;justify-content:center;gap:1px;cursor:pointer;color:var(--nv-ink)}
+  .lp-oc b{font-size:14.5px}
+  .lp-oc span{font-size:12.5px;color:var(--nv-muted)}
+  .lp-oc[data-oc="not_relevant"] b{color:var(--nv-urgent-ink)}
+  .lp-oc[aria-pressed="true"]{border-color:var(--nv-accent);background:var(--nv-accent-soft)}
+  .lp-oc:disabled{opacity:.6}
+  .lp-sched{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+  .lp-sched-h{margin:0;font-size:14px;font-weight:700}
+  .lp-sched-opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px;width:100%}
+  .lp-sched-custom{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;width:100%}
+  .lp-sched-custom label{display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:var(--nv-muted);flex:1 1 200px}
+  .lp-sched-input{min-height:44px;box-sizing:border-box;font:inherit;font-size:14px;border:1px solid var(--nv-chip-line);border-radius:10px;padding:0 10px;background:#fff;color:var(--nv-ink)}
+  .lp-oc-note{width:100%;box-sizing:border-box;font:inherit;font-size:14px;border:1px solid var(--nv-chip-line);border-radius:10px;padding:8px 10px;resize:vertical}
+  .lp-call{border-top:1px solid var(--nv-line-soft);padding-top:10px;display:flex;flex-direction:column;gap:6px}
+  .lp-call-h{margin:0;font-size:13px;font-weight:800;color:var(--nv-muted)}
+  .lp-call-tabs{align-self:flex-start}
+  .lp-call-tabs .ui-tab{min-height:36px;padding:0 10px;font-size:14px}
+  .lp-call-panel .lc-work{border-top:0;padding-top:0;margin-top:0}
+  .lp-call-panel .call-transcript{margin-top:0;max-height:420px;overflow:auto}
+  .lp-call-empty{margin:0;font-size:13px;color:var(--nv-muted)}
+  .lp-details .lead-card.lp-need{background:transparent;border:0;box-shadow:none;padding:0;margin:0}
+  /* היסטוריה והתאמות בפרטי ליד (fillLeadExtras ב-crm-leads.js, שלב 5). השורות של מודעות הלוחות
+     משתמשות בכללי .match-board שבמגירת ההתאמות של כרטיס הלקוח/ה (:is(.cc,.lp-details)). */
+  .lp-sec{border-top:1px solid var(--nv-line-soft);margin-top:12px;padding-top:10px}
+  .lp-sec-h{margin:0 0 6px;font-size:14px;font-weight:800;color:var(--nv-ink)}
+  .lp-sec-note{margin:0 0 8px;font-size:13px;color:var(--nv-muted);overflow-wrap:anywhere}
+  .lp-mrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 10px;margin-bottom:6px;border:1px solid var(--nv-line);border-radius:12px;background:#fff;color:var(--nv-ink);text-decoration:none;font-size:13px}
+  .lp-mrow:hover{border-color:var(--nv-chip-line);background:var(--nv-ground)}
+  .lp-mrow b{flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
+  .lp-mrow span{color:var(--nv-muted)}
+  .lp-mrow .lp-mscore{font-weight:800;color:#0F766E;background:#F0FDFA;border-radius:999px;padding:2px 9px}
+  .lp-details .match-board:not(:empty){margin-top:10px}
+  .lp-hist > .tl-item:first-child,.lp-hist > .call-row:first-child{border-top:0}
+  /* שורות ההצעה בביקוש הפתוח (renderOpenDemand) */
+  .lp-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  @container (min-width:720px){
+    .lp-card{display:grid;grid-template-columns:minmax(0,1fr) 300px;column-gap:20px;row-gap:6px;align-items:start}
+    .lp-card>*{grid-column:1}
+    .lp-card>.lp-quick{grid-column:2;grid-row:1}
+    .lp-card>.lp-foot{grid-column:2;grid-row:2;margin-top:0}
+    .lp-card>.lp-outcome,.lp-card>.lp-details{grid-column:1 / -1}
+  }
+  /* חיפוש ורשימה-ופרטים במחשב (שלב 3, docs/lead-card.md). הסף ב-@container של
+     העטיפה ולא ב-@media: רוחב האזור תלוי בתפריט הצד. ‏leadsWideNow קורא את
+     ה-display של החלונית, כדי שהסף יהיה רק כאן. */
+  .lp-search{width:100%;box-sizing:border-box}
+  .lp-search[hidden]{display:none}
+  .leads-split-wrap{container-type:inline-size}
+  .lp-pane{display:none}
+  .lp-row{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;text-align:start;font:inherit;color:var(--nv-ink);
+    background:#fff;border:1px solid var(--nv-line);border-radius:12px;padding:8px 10px;cursor:pointer;min-height:60px}
+  .lp-row .lp-avatar{width:34px;height:34px;font-size:14px}
+  .lp-row:hover{border-color:var(--nv-chip-line);background:var(--nv-ground)}
+  .lp-row[aria-current="true"]{border-color:var(--nv-navy);background:#EEF2F8;box-shadow:inset -3px 0 0 var(--nv-navy)}
+  .lp-row.is-unread{box-shadow:inset -3px 0 0 var(--nv-accent)}
+  .lp-row.is-urgent{box-shadow:inset -3px 0 0 var(--nv-urgent)}
+  .lp-row.is-urgent .lp-avatar{background:var(--nv-urgent);color:#fff}
+  .lp-row-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
+  .lp-row-top,.lp-row-sub{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+  .lp-row .lp-name{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+  .lp-row-time{flex:none;font-size:12px;color:var(--nv-muted)}
+  .lp-row-text{min-width:0;font-size:13px;color:var(--nv-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lp-row-sub .ui-tag,.lp-row-sub .lp-st{flex:none}
+  @container (min-width:860px){
+    .leads-split.has-pane{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:16px;align-items:start}
+    .leads-split.has-pane .lp-list{gap:6px}
+    .lp-pane{display:block;container-type:inline-size;position:sticky;top:101px;max-height:calc(100vh - 121px);max-height:calc(100dvh - 121px);overflow:auto}
+  }
   .lp-skel-wrap{display:flex;flex-direction:column;gap:12px}
   .lp-skel{display:flex;gap:12px;padding:16px 18px;border:1px solid var(--nv-line);border-radius:18px;background:#fff}
   .lp-skel>span:first-child{width:44px;height:44px;border-radius:50%;background:#EEF2F8;flex:none}
@@ -7309,8 +7422,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   @keyframes lpShimmer{from{background-position:100% 0}to{background-position:-100% 0}}
   #dashboard .empty-state p{margin:0 0 8px}
   #dashboard .empty-state .ui-btn{margin-top:8px;min-height:44px}
-  .lp-audio{max-width:100%;height:44px}
   .lp-details{border-top:1px solid var(--nv-line-soft);padding-top:10px}
+  .lp-details[hidden]{display:none}
   .clients-top{display:flex;flex-direction:column;gap:12px;margin-bottom:14px}
   .clients-leads-link{border:1px solid var(--nv-line);border-radius:14px;background:#fff;padding:8px 14px;min-height:56px}
   .clients-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
@@ -7338,7 +7451,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* הצעות לשיפור (assets/crm-suggestions.js) */
   .sug-dialog{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:0;border-radius:20px;padding:24px;
     background:#fff;box-shadow:0 24px 60px rgba(14,26,51,.25)}
-  .sug-dialog::backdrop{background:rgba(14,26,51,.45)}
+  .sug-dialog::backdrop,.wn-dialog::backdrop{background:rgba(14,26,51,.45)}
   .sug-dialog form,.sug-done{display:flex;flex-direction:column;gap:12px}
   /* האייקון בשורה של הכותרת, וההסבר מתחת לשניהם ברוחב מלא - כשהאייקון
      תפס עמודה משלו, ההסבר נשבר לארבע שורות בטלפון */
@@ -7350,8 +7463,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .sug-text{width:100%;min-height:120px;resize:vertical;border:1px solid var(--nv-chip-line);border-radius:12px;padding:12px 14px;
     font:inherit;font-size:16px;color:var(--nv-ink)}
   .sug-meta{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--nv-muted)}
-  .sug-err{margin:0;font-size:14px;font-weight:600;color:var(--nv-urgent-ink)}
-  .sug-err:empty{display:none}
+  .sug-err,.wn-err{margin:0;font-size:14px;font-weight:600;color:var(--nv-urgent-ink)}
+  .sug-err:empty,.wn-err:empty{display:none}
   .sug-dialog-acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
   .sug-done{align-items:flex-start}
   .sug-admin{display:flex;flex-direction:column;gap:12px}
@@ -7361,6 +7474,72 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .sug-when{margin-inline-start:auto;font-size:13px}
   .sug-body{margin:0;font-size:15px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
   .sug-acts{display:flex;justify-content:flex-end}
+
+  /* ---------- "מה חדש" (#wnDialog, assets/crm-whats-new.js, docs/whats-new.md) ---------- */
+  .wn-dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:0;border-radius:20px;padding:0;
+    background:var(--nv-ground);box-shadow:0 24px 60px rgba(14,26,51,.25);overflow:hidden}
+  .wn-dialog[open]{display:flex;flex-direction:column}
+  .wn-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;
+    background:#fff;border-bottom:1px solid var(--nv-line)}
+  .wn-close{width:44px;height:44px;flex:none;border:0;border-radius:50%;background:transparent;color:var(--nv-ink);
+    display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+  .wn-close:hover{background:var(--nv-ground)}
+  .wn-close:focus-visible{outline:2px solid var(--nv-accent);outline-offset:-2px}
+  .wn-close svg{width:22px;height:22px}
+  .wn-note{flex:none;margin:0;padding:10px 20px;background:var(--nv-accent-soft);color:var(--nv-accent-ink);font-size:14px;font-weight:600}
+  .wn-note:empty{display:none}
+  .wn-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:14px 16px;
+    display:flex;flex-direction:column;gap:10px}
+  .wn-item,.wn-draft{background:#fff;border:1px solid var(--nv-line);border-radius:14px}
+  .wn-item>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:14px}
+  .wn-item>summary::-webkit-details-marker{display:none}
+  .wn-item>summary:focus-visible{outline:2px solid var(--nv-accent);outline-offset:-2px}
+  /* הנקודה: צהובה לעדכון שעוד לא נראה, אפורה למה שכבר נקרא */
+  .wn-dot{width:12px;height:12px;flex:none;border-radius:50%;background:#D5DAE4}
+  .wn-item.is-new .wn-dot{background:#F2C230;box-shadow:0 0 0 4px rgba(242,194,48,.25)}
+  .wn-sum{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+  .wn-title{font-size:16px;font-weight:700;line-height:1.35;color:var(--nv-ink);overflow-wrap:anywhere}
+  .wn-item:not(.is-new) .wn-title{font-weight:600}
+  .wn-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:13px;color:var(--nv-muted);
+    font-variant-numeric:tabular-nums}
+  .wn-chev{width:20px;height:20px;flex:none;color:var(--nv-muted);transition:transform .15s ease}
+  .wn-item[open] .wn-chev{transform:rotate(180deg)}
+  .wn-item-body{padding:0 16px 16px;padding-inline-start:40px;display:flex;flex-direction:column;gap:12px}
+  .wn-text-body{margin:0;font-size:15px;line-height:1.65;color:var(--nv-ink);white-space:pre-wrap;overflow-wrap:anywhere}
+  .wn-acts{display:flex;flex-wrap:wrap;gap:8px}
+  .wn-head h2:focus{outline:none}
+  .wn-foot{flex:none;display:flex;align-items:center;gap:14px;padding:12px 20px;background:#fff;border-top:1px solid var(--nv-line)}
+  .wn-foot-text{min-width:0;display:flex;flex-direction:column;gap:2px}
+  .wn-foot-text b{font-size:15px;font-weight:600;color:var(--nv-ink)}
+  .wn-foot-text small{font-size:13px;color:var(--nv-muted)}
+  /* החלק של מנהל/ת הפלטפורמה: טיוטות שממתינות לאישור */
+  .wn-admin{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px dashed var(--nv-gold-dark);border-radius:16px;
+    background:#FFFBEF}
+  .wn-admin-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:15px;color:var(--nv-ink)}
+  .wn-admin-hint,.wn-admin-empty,.wn-draft-goto{margin:0;font-size:13px;line-height:1.5;color:var(--nv-muted)}
+  .wn-draft{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+  .wn-draft-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+  .wn-form{display:flex;flex-direction:column;gap:8px}
+  .wn-input{width:100%;min-height:44px;border:1px solid var(--nv-chip-line);border-radius:12px;padding:10px 12px;
+    font:inherit;font-size:16px;color:var(--nv-ink);background:#fff}
+  .wn-input:focus-visible{outline:2px solid var(--nv-accent);outline-offset:1px}
+  .wn-text{min-height:130px;resize:vertical;line-height:1.55}
+  .wn-form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .wn-form-row>div{display:flex;flex-direction:column;gap:6px;min-width:0}
+  @media(max-width:480px){
+    .wn-form-row{grid-template-columns:1fr}
+    .wn-item-body{padding-inline-start:16px}
+  }
+  @media(prefers-reduced-motion:reduce){.wn-chev{transition:none}}
+  /* הכפתור בתחתית סרגל הצד, והמונה שלו */
+  .sn-link.sn-wn{flex:0 0 36px;position:relative}
+  .sn-wn .sn-label{flex:1;text-align:start}
+  .sn-count.sn-wn-n{background:#F2C230;color:#0E1A33}
+  /* נקודה על האווטאר כשיש עדכון שלא נראה: בטלפון אין סרגל צד, והכניסה ל"מה
+     חדש" היא מתפריט הפרופיל. אלמנט אח ולא ::after, כי האווטאר חותך (overflow). */
+  .avatar-holder{position:relative;display:flex;flex-shrink:0}
+  .wn-avatar-dot{position:absolute;top:-1px;inset-inline-end:-1px;width:12px;height:12px;border-radius:50%;
+    background:#F2C230;border:2px solid #fff;box-sizing:content-box;pointer-events:none}
 
   /* "נכסים" - שתי לשוניות, "דורש תשומת לב" ו"כלים לנכס" (assets/crm-properties.js,
      docs/properties-unified.md). הרשימה עצמה היא עדיין .prop-tab, והכרטיס
@@ -7917,12 +8096,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
            ה-DOM (אווטאר ← שם) הוא גם סדר ה-Tab וגם הסדר שנראה על המסך משמאל
            לימין, בלי לסדר מחדש את הקוד. -->
       <div class="agent-id menu-wrap profile-wrap">
-        <button type="button" class="avatar" id="avatarBtn"
+        <span class="avatar-holder"><button type="button" class="avatar" id="avatarBtn"
                 aria-haspopup="true" aria-expanded="false" aria-controls="profilePanel"
                 aria-label="הפרופיל וההגדרות שלי" title="הפרופיל וההגדרות שלי">
           <span id="avatarInitial">·</span>
           <img id="avatarPhoto" alt="" hidden>
-        </button>
+        </button><span class="wn-avatar-dot" id="wnAvatarDot" hidden></span></span>
         <div class="agent-id-text">
           <div class="agent-name" id="agentName">-</div>
           <!-- התגית היא קישור ולא תווית: "מה יש לי" ו"מה אפשר לשדרג" הן אותה
@@ -9147,6 +9326,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <select id="npCondition">
               <option value="">- לא צוין -</option>
               <option value="new_from_contractor">חדש מקבלן (לא גרו בכלל)</option>
+              <option value="new_from_contractor_no_fee">חדש מקבלן - ללא עמלת תיווך (שיווק ישיר מהקבלן)</option>
               <option value="new">חדש (נכס בן עד 10 שנים)</option>
               <option value="renovated">משופץ (שופץ ב-5 שנים האחרונות)</option>
               <option value="maintained">במצב שמור (במצב טוב, לא שופץ)</option>
@@ -9240,6 +9420,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <input type="file" id="npImages" accept="image/jpeg,image/png,image/webp" multiple>
             <div class="hint">עד 8 תמונות · התמונה הראשונה היא הראשית · הקבצים מוקטנים אוטומטית לפני ההעלאה</div>
           </div>
+          <label class="img-auto"><input type="checkbox" id="npPhotoAuto" checked> שיפור אוטומטי של תמונות חדשות (תאורה, צבע וחדות)</label>
+          <div class="hint">המקור נשמר. עריכה, חיתוך, טשטוש וביטול השיפור - בתפריט ⋮ שעל כל תמונה.</div>
           <div class="img-tools"><button type="button" class="mkt-btn" id="npImageSelect">בחירה</button></div>
           <div class="img-preview" id="npImagePreview"></div>
         </div>
@@ -9410,6 +9592,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <option value="matched">יש לקוחות מתאימים</option>
           <option value="no_images">ללא תמונות</option>
           <option value="no_video">בלי סרטון או סיור</option>
+          <option value="no_house">בלי מספר בית</option>
           <option value="expiring">תוקף נגמר בקרוב</option>
           <option value="stale">לא עודכנו מזמן</option>
           <option value="expired">פג תוקף</option>
@@ -9533,7 +9716,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
              מאז 20270712090000. הלשוניות לפי שלב (lead_work), והמקור כצ'יפ.
              הכרטיס המלא הקיים (buildLeadCard) נפתח מתחת לכל ליד ב"פרטים". -->
         <div class="ui-scope leads-top">
-          <p class="ui-hint"><span>כל הלידים במקום אחד: פניות מהאתר, לידי בעלים, שיחות ולידים שנרכשו.</span><span>מסודרים לפי מי שכדאי לחזור אליו קודם.</span></p>
           <div class="ui-banner ui-banner--urgent" id="leadsUrgent" hidden><span class="ui-banner-text" id="leadsUrgentText"></span><button type="button" class="ui-link" id="leadsUrgentGo">לליד</button></div>
           <div class="leads-pref-strip is-unset" id="leadsPrefStrip">
             <span class="leads-pref-gear" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1.3H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span>
@@ -9543,16 +9725,23 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <div class="ui-tabs" role="tablist" id="leadsTabs" aria-label="שלב הטיפול">
             <button type="button" class="ui-tab" role="tab" data-leads-tab="new" aria-selected="true">חדשים · <span data-n>0</span></button>
             <button type="button" class="ui-tab" role="tab" data-leads-tab="work" aria-selected="false">בטיפול · <span data-n>0</span></button>
+            <!-- מתי לחזור (lead_work.next_action_at): מוסתר עד שהמיגרציה רצה (leadNextReady) -->
+            <button type="button" class="ui-tab" role="tab" data-leads-tab="sched" aria-selected="false" hidden>מתוזמנים · <span data-n>0</span></button>
             <!-- ביקוש פתוח: פוסטים מפייסבוק בלי פרטים, חינם לכל הסוכנים בעיר (docs/scraped-leads.md).
                  לפני הארכיון, ומודגש כשיש ביקושים פתוחים (‏has-open ב-crm-leads.js) -->
             <button type="button" class="ui-tab" role="tab" data-leads-tab="demand" aria-selected="false">ביקוש פתוח · <span data-n>·</span></button>
             <button type="button" class="ui-tab" role="tab" data-leads-tab="archive" aria-selected="false">ארכיון · <span data-n>0</span></button>
           </div>
+          <input type="search" id="leadsSearch" class="filter-input lp-search" placeholder="חיפוש לפי שם, טלפון או עיר" aria-label="חיפוש לידים" autocomplete="off">
           <div class="ui-chips ui-chips--scroll" data-ui-single id="leadsSrc" role="group" aria-label="מקור הליד"></div>
           <div class="ui-count" id="leadsCountLine"></div>
         </div>
         <div id="fairClickHost" hidden></div>
-        <div id="leadsList" class="lp-list"></div>
+        <!-- במחשב: רשימה ופרטים זה לצד זה (@container, ‏#leadsPane מוצגת רק ברוחב; leadsWideNow ב-crm-leads.js) -->
+        <div class="leads-split-wrap" id="leadsSplitWrap"><div class="leads-split" id="leadsSplit">
+          <div id="leadsList" class="lp-list"></div>
+          <aside id="leadsPane" class="lp-pane" aria-label="פרטי הליד"></aside>
+        </div></div>
         <div class="ui-more-row ui-scope" id="leadsMore"></div>
 
         <!-- "הגדרות לידים" - קיצור, לא עותק: ההעדפות עצמן ב"ההגדרות שלי"
@@ -9626,6 +9815,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <summary class="btn btn-ghost prop-act-sub" aria-label="פעולות נוספות">⋯ עוד</summary>
             <div class="prop-more-menu" role="menu">
               <button type="button" role="menuitem" id="openClientImport">📊 ייבוא לקוחות מאקסל</button>
+              <!-- ב2: קישור לטופס "מחפשים נכס" בדף הסוכן/ת. מי שממלא/ת אותו נכנס/ת כלקוח/ה (client_from_saved_search) -->
+              <button type="button" role="menuitem" id="copyIntakeLink">🔗 קישור לטופס דרישות</button>
               <!-- ייצוא ומסירה - מנהל/ת משרד בלבד (syncOfficeExportButtons ב-crm-office.js) -->
               <button type="button" role="menuitem" id="openClientExport" style="display:none">📤 ייצוא לקוחות לאקסל</button>
               <button type="button" role="menuitem" id="openBulkRefer" style="display:none">🤝 מסירת לקוחות לסוכן/ת</button>
@@ -9681,6 +9872,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
                   <option value="yad2">יד 2</option>
                   <option value="sign">שלט על נכס</option>
                   <option value="referral">המלצה / לקוח חוזר</option>
+                  <option value="intake_form">טופס דרישות</option>
                   <option value="other">אחר</option>
                 </select></div>
               <div class="field"><label for="clShareLevel">רמת שיתוף</label>
@@ -9986,6 +10178,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <summary>＋ פגישה, תזכורת או משימה חדשה</summary>
           <form id="agForm" class="ag-form" novalidate>
             <input type="hidden" id="agEditId">
+            <input type="hidden" id="agLeadId">
             <div class="field">
               <label for="agTitle">מה</label>
               <input type="text" id="agTitle" maxlength="200" required placeholder="למשל: סיור עם רונית בהרצל 12">
@@ -10279,6 +10472,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div id="planFields" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px"></div>
         <div id="planPlansList" style="margin-bottom:14px"></div>
         <div id="planMap" style="height:280px;border-radius:var(--radius-md);overflow:hidden;border:1px solid var(--line)"></div>
+        <!-- זכויות בנייה מדף מידע תכנוני (assets/planning-sheet-ui.js), לחלקות בעפולה -->
+        <div id="planSheetBox" style="margin-top:14px"></div>
       </div>
       </div>
     </details>
@@ -10670,7 +10865,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           </p>
           <div class="csm-tabs" role="tablist" aria-label="הטמעת סוכנים">
             <button type="button" role="tab" data-csm-tab="pipeline" aria-selected="true">צנרת</button>
-            <button type="button" role="tab" data-csm-tab="prospects" aria-selected="false">לידים</button>
+            <button type="button" role="tab" data-csm-tab="prospects" aria-selected="false">מתעניינים</button>
+            <button type="button" role="tab" data-csm-tab="raw" aria-selected="false">מאגר טלפונים</button>
+            <button type="button" role="tab" data-csm-tab="funnel" aria-selected="false">דוח משפך</button>
             <button type="button" role="tab" data-csm-tab="agenda" aria-selected="false" hidden>יומן</button>
             <button type="button" role="tab" data-csm-tab="offices" aria-selected="false">משרדים</button>
             <button type="button" role="tab" data-csm-tab="notifications" aria-selected="false" hidden>התראות</button>
@@ -11136,6 +11333,19 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div class="acc-body">
           <p class="acc-sub">סוכנים מדווחים על ליד לא תקין תוך 48 שעות מפתיחתו, וההחזר לארנק אוטומטי. כאן רק מי שעבר/ה את תקרת הניצול: יותר משני דיווחים ב-30 יום ומעל 20% מהלידים שפתח/ה. אישור מחזיר לארנק ומעביר את הליד לארכיון, דחייה משאירה אותו אצל הסוכן/ת.</p>
           <div id="leadReportsList"></div>
+        </div>
+      </details>
+
+      <!-- הסכמי בלעדיות שנחתמו מחוץ למערכת והקריאה האוטומטית לא אישרה. docs/external-exclusivity.md -->
+      <details class="acc" id="accExtExcl">
+        <summary>
+          <span class="acc-title">בלעדיות חיצונית</span>
+          <span class="acc-count hot" id="accExtExclCount"></span>
+          <svg class="acc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </summary>
+        <div class="acc-body">
+          <p class="acc-sub">סוכנים מעלים הסכם בלעדיות שנחתם מחוץ למערכת. מסמך תקין עד 6 חודשים מאושר אוטומטית; כאן מה שנשאר לבדיקה, עם הסיבה. אישור רושם בלעדיות בתוקף על הנכס, ודחייה שולחת לסוכן/ת הודעה.</p>
+          <div id="extExclList"></div>
         </div>
       </details>
     </div>
@@ -11678,11 +11888,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <div class="field">
             <label for="pfInstagram">שם משתמש באינסטגרם</label>
             <input type="text" id="pfInstagram" maxlength="80" placeholder="למשל tomer.nadlan" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
-            <p class="pg-field-hint">אפשר להדביק גם קישור לפרופיל או לכתוב עם @.</p>
+            <p class="pg-field-hint">שם המשתמש באינסטגרם, בלי @. אפשר גם להדביק קישור לפרופיל.</p>
           </div>
           <div class="field">
-            <label for="pfFacebook">קישור לפרופיל או לדף בפייסבוק</label>
-            <input type="url" id="pfFacebook" maxlength="300" placeholder="https://www.facebook.com/..." dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+            <label for="pfFacebook">הדף העסקי שלך בפייסבוק</label>
+            <input type="text" id="pfFacebook" maxlength="300" placeholder="facebook.com/Nadlan.Afula" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+            <p class="pg-field-hint">הדביקו את כתובת הדף העסקי שלכם בפייסבוק, למשל facebook.com/Nadlan.Afula - לא קישור שיתוף. אפשר גם שם משתמש בלבד. תיוג בפייסבוק עובד רק לדף עסקי, לא לפרופיל אישי.</p>
+            <p class="pg-field-hint" id="pfFacebookWarn" style="color:var(--wine)" hidden></p>
           </div>
           <div class="field">
             <label class="checkbox-item"><input type="checkbox" id="pfSocialConsent"> אני מאשר/ת לשוק הנדל״ן לתייג אותי בפרסומי הנכסים שלי ברשתות החברתיות</label>
@@ -11838,10 +12050,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <div class="field">
             <label for="brInstagram">שם המשתמש של המשרד באינסטגרם</label>
             <input type="text" id="brInstagram" maxlength="80" placeholder="למשל alpha.nadlan" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+            <div class="hint">שם המשתמש באינסטגרם, בלי @. אפשר גם להדביק קישור לפרופיל.</div>
           </div>
           <div class="field">
             <label for="brFacebook">קישור לדף העסקי בפייסבוק</label>
-            <input type="url" id="brFacebook" maxlength="300" placeholder="https://www.facebook.com/..." dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+            <input type="text" id="brFacebook" maxlength="300" placeholder="facebook.com/Nadlan.Afula" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+            <div class="hint">הדביקו את כתובת הדף העסקי שלכם בפייסבוק, למשל facebook.com/Nadlan.Afula - לא קישור שיתוף. אפשר גם שם משתמש בלבד. תיוג בפייסבוק עובד רק לדף עסקי, לא לפרופיל אישי.</div>
+            <div class="hint" id="brFacebookWarn" style="color:var(--brick)" hidden></div>
           </div>
           <div class="field">
             <label class="checkbox-item"><input type="checkbox" id="brSocialConsent"> אני מאשר/ת לשוק הנדל״ן לתייג את המשרד בפרסומי הנכסים שלו ברשתות החברתיות</label>
@@ -12841,6 +13056,25 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <h2 class="ui-h2">תודה! ההצעה נשלחה</h2>
     <p class="ui-hint"><span>אנחנו קוראים כל הצעה.</span><span>אם יהיו לנו שאלות, נחזור אליך.</span></p>
     <button type="button" class="ui-btn" id="sugDoneBtn">סגירה</button>
+  </div>
+</dialog>
+
+<!-- "מה חדש" - יומן העדכונים של המערכת (assets/crm-whats-new.js, docs/whats-new.md).
+     נפתח מ"מה חדש" בתחתית סרגל הצד ומתפריט הפרופיל, ולבד כשיש עדכון שלא נראה
+     או כשהמתג שבתחתיתו דלוק (wnAutoOpen ב-assets/crm.js). הרשימה נבנית ב-wnRender. -->
+<dialog class="ui-scope wn-dialog" id="wnDialog" aria-labelledby="wnTitle">
+  <div class="wn-head">
+    <h2 class="ui-h2" id="wnTitle" tabindex="-1">מה חדש</h2>
+    <button type="button" class="wn-close" id="wnClose" aria-label="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <p class="wn-note" id="wnNote" role="status"></p>
+  <div class="wn-list" id="wnList"><div class="empty-state">טוען…</div></div>
+  <div class="wn-foot">
+    <button type="button" class="ui-switch" id="wnShowSwitch" aria-pressed="false" aria-labelledby="wnShowLabel"></button>
+    <div class="wn-foot-text">
+      <b id="wnShowLabel">הצג תמיד בכניסה למערכת</b>
+      <small>כשהמתג כבוי, החלון נפתח רק כשיש עדכון חדש.</small>
+    </div>
   </div>
 </dialog>
 

@@ -178,6 +178,11 @@ const ACC_BY_TYPE: Record<string, string> = {
   market_nudge: "accProperties",
   platform_upgrade: "accSubscriptions",
   agenda_reminder: "accAgenda",
+  // סדר היום בבוקר (20280122100000): היומן, לא פריט אחד
+  agenda_daily: "accAgenda",
+  // ירידת מחיר במודעת לוח שמתאימה ללקוח/ה. עם לקוח/ה אחד/ת action_path
+  // פותח את ההתאמות שלו/ה; עם כמה, רשימת הלקוחות.
+  board_price_drop: "accClients",
   showcase_activity: "accClients",
   showcase_meeting: "accClients",
   // ‏כרטיס שיימחק בעוד שבוע לפי מדיניות השמירה (docs/data-retention.md)
@@ -226,6 +231,8 @@ const ACC_BY_TYPE: Record<string, string> = {
   unpublished_nudge: "accProperties",
   // שת״פ שנפתח אחרי בקשת הבעלים. הנכס של משרד אחר נפתח ב"שותפו איתי".
   collab_offer: "accProperties",
+  // תוצאת בדיקת בלעדיות שהועלתה (agreement-upload). הכרטיס נפתח לנכס עצמו דרך related_property_id.
+  external_exclusivity: "accProperties",
 };
 
 function json(obj: unknown, status = 200) {

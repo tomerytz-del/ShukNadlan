@@ -1,0 +1,94 @@
+/* דף העיר /afula. אחרי silo-commercial.css, כדי שהפירורים הקומפקטיים
+   יישארו גלויים בטלפון ועם אזור מגע של 44px. */
+
+body.hub-page { overflow-x: clip; padding-bottom: var(--shuk-cookie-h, 0px); }
+
+body.hub-page .land-hero--compact nav[aria-label="נתיב ניווט"] { display: block; }
+body.hub-page .land-hero--compact .land-crumbs a,
+body.hub-page .land-hero--compact .land-crumbs [aria-current="page"] {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* תמונה נמוכה יותר רק בכרטיסי המודעות, כדי שהכרטיס הראשון ייכנס
+   למסך בגובה 800px. אותו HTML לכולם: בטלפון מוסתרים כרטיסים 5 ו-6. */
+body.hub-page .hub-listings .land-media { aspect-ratio: 2 / 1; max-height: 168px; }
+@media (max-width: 519px) {
+  body.hub-page .hub-listings .land-grid > li:nth-child(n + 5) { display: none; }
+}
+
+body.hub-page .land-filters[aria-label="סינון מהיר"] a {
+  white-space: normal;
+  line-height: 1.25;
+  text-align: center;
+  padding: 8px 6px;
+}
+
+body.hub-page .hub-more .land-filters {
+  flex-wrap: wrap;
+  overflow: visible;
+  scroll-snap-type: none;
+}
+body.hub-page .hub-more .land-filters a {
+  flex: 0 1 auto;
+  white-space: normal;
+  text-align: center;
+}
+
+body.hub-page .land-hood { height: auto; align-items: center; }
+body.hub-page .land-hood > span { overflow-wrap: anywhere; }
+
+body.hub-page .hub-note { margin: 0 0 10px; color: #243356; font-size: 14px; }
+
+body.hub-page .hub-deals .deals-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 0 0 12px;
+}
+@media (min-width: 800px) {
+  body.hub-page .hub-deals .deals-cards { grid-template-columns: repeat(3, 1fr); }
+}
+body.hub-page .hub-deals .deals-card {
+  min-width: 0;
+  background: #f4f7fe;
+  border: 1px solid #e3e7ef;
+  border-top: 3px solid #b08a3e;
+  border-radius: 16px;
+  padding: 14px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+body.hub-page .hub-deals .deals-card-label { font-size: 13px; color: #6b7796; font-weight: 600; }
+body.hub-page .hub-deals .deals-card-value {
+  font-size: clamp(18px, 5vw, 26px);
+  color: #0e2a6b;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+body.hub-page .hub-deals .deals-card-note { font-size: 12px; color: #8b93b0; }
+
+body.hub-page .hub-guides {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  margin: 0 0 8px;
+}
+@media (min-width: 760px) {
+  body.hub-page .hub-guides { grid-template-columns: repeat(3, 1fr); }
+}
+body.hub-page .hub-guides .art-card { text-decoration: none; color: inherit; min-width: 0; }
+
+body.hub-page .hub-more { margin: 8px 0 16px; }
+body.hub-page .hub-more > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 800;
+  color: #0e2a6b;
+}
+body.hub-page .hub-more > summary h2 { margin: 0; font-size: 1.15rem; }

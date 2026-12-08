@@ -8,6 +8,8 @@
    ומאינדקס התמונה בגלריה. אין תיאור של מה שרואים בתמונה, ואין ספירת מודעות.
    כתובת שאינה /storage/v1/object/public/ חוזרת כמו שהיא.
    render/image מגיש WebP לפי Accept. quality ברירת מחדל 70.
+   resize=contain: width לבדו הוא cover, כלומר רצועה מהמרכז בגובה המקור ולא
+   תמונה מוקטנת (docs/image-sizes.md).
    ========================================================================== */
 (function (root) {
   var MARKER = "/storage/v1/object/public/";
@@ -41,7 +43,7 @@
     if (!isFinite(w) || w <= 0) return s;
     var q = quality == null ? QUALITY : Math.round(Number(quality));
     if (!isFinite(q) || q <= 0 || q > 100) q = QUALITY;
-    return s.slice(0, at) + RENDER + path + "?width=" + w + "&quality=" + q;
+    return s.slice(0, at) + RENDER + path + "?width=" + w + "&resize=contain&quality=" + q;
   }
 
   function isRender(url) {

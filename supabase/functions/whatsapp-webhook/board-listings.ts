@@ -35,6 +35,8 @@ export const BOARD_COLUMNS = "id, source, city, deal_type, property_type, rooms,
 /** בלי no_broker, אם המיגרציה עוד לא רצה. חיפוש הלוחות נשאר. */
 const BOARD_COLUMNS_BASE = "id, source, city, deal_type, property_type, rooms, price, url";
 
+// מזהה שאינו קיים: in על מערך ריק הוא תחביר שבור ב-PostgREST
+const NO_ID = "00000000-0000-0000-0000-000000000000";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type BoardListingRow = {
@@ -53,6 +55,8 @@ export type BoardListingRow = {
   neighborhood?: unknown;
   score?: unknown;
   price_was?: unknown;
+  // הפערים שהמנוע החזיר (client_property_match.reasons): למה הציון אינו 100%
+  reasons?: unknown;
   // מ-20271215090000, בשמות בעברית (agent.ts ממיר מהקודים): מה שהלקוח/ה ביקש/ה
   // והמודעה ציינה, ודרישות החובה שהיא לא ציינה. ריק במודעה הוא "לא צוין", לא "אין".
   features_matched?: unknown;
@@ -104,13 +108,24 @@ export type BoardCriteria = {
   maxPrice: number | null;
   minRooms: number | null;
   maxRooms: number | null;
+  /** שכונות מפוענחות (listing_inventory.neighborhood_id), לפי אותו מפענח של חיפוש הנכסים. */
+  neighborhoodIds?: string[];
+  /** השם שנשאל, להתאמה גם לטקסט החופשי שבמודעה (neighborhood), כשהשכונה לא התפענחה. */
+  neighborhoodText?: string | null;
+  /** מילות שם הרחוב, בלי מספר בית (listing_inventory.street). כל מילה חייבת להופיע, בכל סדר. מודעה בלי רחוב אינה נכללת. */
+  streetWords?: string[];
+  /**
+   * מזהי מודעות שירדו במחיר (listing_inventory_price_drop_ids). מוגדר רק כשביקשו
+   * סינון לפי ירידה: אז רק המודעות האלה, וריק אינו "בלי סינון".
+   */
+  dropIds?: string[];
 };
 
 export type BoardOp =
   | { op: "is"; column: "removed_at"; value: null }
   | { op: "eq"; column: string; value: string }
   | { op: "gte" | "lte"; column: string; value: number }
-  | { op: "in"; column: "city_id" | "city" | "source"; value: string[] }
+  | { op: "in"; column: "city_id" | "city" | "source" | "id"; value: string[] }
   | { op: "or"; value: string }
   | { op: "order"; column: "last_seen_at"; ascending: false }
   | { op: "limit"; value: number };
@@ -210,6 +225,9 @@ export function boardCriteria(input: {
   maxPrice?: unknown;
   minRooms?: unknown;
   maxRooms?: unknown;
+  neighborhoodIds?: readonly string[];
+  neighborhoodText?: unknown;
+  streetText?: unknown;
 }): BoardCriteria | null {
   const ids = uuids(input.cityIds || []);
   const names = texts(input.cityNames).slice(0, 12);
@@ -234,7 +252,31 @@ export function boardCriteria(input: {
     maxPrice: finite(input.maxPrice),
     minRooms: finite(input.minRooms),
     maxRooms: finite(input.maxRooms),
+    neighborhoodIds: uuids(input.neighborhoodIds || []).slice(0, 12),
+    neighborhoodText: hoodText(input.neighborhoodText),
+    streetWords: streetWords(input.streetText),
   };
+}
+
+/**
+ * שם שכונה לתוך `or` של PostgREST: אות, ספרה ורווח בלבד (פסיק או סוגריים שוברים את התחביר),
+ * בלי "שכונת"/"שכונה" בהתחלה, כי במודעה כתוב "שכונת גבעת המורה" ובשאלה "גבעת המורה".
+ */
+export function hoodText(value: unknown): string | null {
+  const s = String(value ?? "").replace(/[^א-תa-zA-Z0-9\s]/g, " ")
+    .replace(/^\s*שכונ[הת]\s+/, "").trim().replace(/\s+/g, "*");
+  return s.length >= 2 ? s.slice(0, 40) : null;
+}
+
+/**
+ * מילות שם רחוב לתוך `or` של PostgREST: אות וספרה בלבד, בלי "רחוב"/"רח'" בהתחלה
+ * (במודעה נשמר "יפה ירקוני" ובשאלה "רחוב יפה ירקוני"), עד ארבע מילים.
+ */
+export function streetWords(value: unknown): string[] {
+  const s = String(value ?? "").replace(/^\s*(רחוב|רח['׳]?)\s+/u, "")
+    .replace(/[^א-תa-zA-Z0-9\s]/g, " ").trim();
+  // מספר בית ("הרצל 20") אינו חלק מהשם: במסד נשמר הרחוב בלבד.
+  return s.split(/\s+/).filter((w) => w.length >= 2 && !/^\d+$/.test(w)).slice(0, 4).map((w) => w.slice(0, 30));
 }
 
 /** כמה פוסטים מפייסבוק מצטרפים אחרי חמש המודעות מיד2 וממדלן. */
@@ -267,9 +309,58 @@ export function boardQueryOps(
     .map((t) => typePattern(t))
     .filter((p): p is string => !!p);
   if (patterns.length) ops.push({ op: "or", value: patterns.join(",") });
+  // שכונה: המזהה המפוענח, או הטקסט שבמודעה. מודעה בלי שכונה כלל אינה נכללת.
+  const hoodClauses: string[] = [];
+  if (criteria.neighborhoodIds?.length) hoodClauses.push(`neighborhood_id.in.(${criteria.neighborhoodIds.join(",")})`);
+  if (criteria.neighborhoodText) hoodClauses.push(`neighborhood.ilike.*${criteria.neighborhoodText}*`);
+  if (hoodClauses.length) ops.push({ op: "or", value: hoodClauses.join(",") });
+  // רחוב: טקסט בלבד, מאותו ניקוי של hoodText (בלי פסיק וסוגריים). מודעה בלי רחוב אינה נכללת.
+  // כל מילה בפעולה משלה, ולכן הסדר לא משנה ("רום יעל" ו"יעל רום").
+  for (const w of criteria.streetWords || []) ops.push({ op: "or", value: `street.ilike.*${w}*` });
+  // ירידת מחיר: רק מזהים שהמסד החזיר. מערך ריק לא מגיע לכאן (הקורא עונה "אין" לפני כן),
+  // וגם אם יגיע, in על ריק מחזיר אפס שורות ולא את כל המלאי.
+  if (criteria.dropIds) ops.push({ op: "in", column: "id", value: criteria.dropIds.length ? criteria.dropIds : [NO_ID] });
   ops.push({ op: "order", column: "last_seen_at", ascending: false });
   ops.push({ op: "limit", value: BOARD_CAP });
   return ops;
+}
+
+/** ירידה מינימלית שהמשתמש/ת יכול/ה לבקש, באחוזים. מתחת ל-1% זה רעש, ומעל 50% הפונקציה במסד אינה סופרת. */
+export const BOARD_DROP_MIN = 1;
+export const BOARD_DROP_MAX = 50;
+
+/** "ירדו לפחות X%": מספר בטווח, או null כשלא ביקשו (או שהערך אינו מספר). */
+export function dropPctOf(value: unknown): number | null {
+  if (value === null || value === undefined || value === "" || value === false) return null;
+  if (value === true) return 5;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.min(BOARD_DROP_MAX, Math.max(BOARD_DROP_MIN, Math.round(n)));
+}
+
+/**
+ * מזהי המודעות שירדו במחיר, בערי הקריטריונים. null = לא ידוע (כשל, או שהמיגרציה
+ * עוד לא רצה): הקורא אינו מציג מודעות לא מסוננות כאילו סוננו.
+ */
+export async function fetchPriceDropIds(
+  db: { rpc(name: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }> },
+  criteria: BoardCriteria,
+  minPct: number,
+  days = 30,
+): Promise<string[] | null> {
+  if (!criteria.cityIds.length && !criteria.cityNames.length) return null;
+  try {
+    const { data, error } = await db.rpc("listing_inventory_price_drop_ids", {
+      p_min_pct: minPct,
+      p_days: days,
+      p_city_ids: criteria.cityIds.length ? criteria.cityIds : null,
+      p_city_names: criteria.cityIds.length ? null : criteria.cityNames,
+    });
+    if (error || !Array.isArray(data)) return null;
+    return uuids(data.map((r) => String((r as Record<string, unknown>)?.listing_id ?? "")));
+  } catch {
+    return null;
+  }
 }
 
 export function sourceLabel(source: unknown): "יד2" | "מדלן" | "פייסבוק" | null {
@@ -349,6 +440,9 @@ export function boardCityStockCriteria(criteria: BoardCriteria): BoardCriteria {
     maxPrice: null,
     minRooms: null,
     maxRooms: null,
+    neighborhoodIds: [],
+    neighborhoodText: null,
+    streetWords: [],
   };
 }
 
@@ -673,6 +767,9 @@ export function presentBoardListings(
     if (score !== null) item.score = score;
     const was = finite(row.price_was);
     if (was !== null && was > 0) item.price_was = was;
+    // למה הציון אינו 100%: אותם reasons של המנוע שחוזרים בנכסים (gaps)
+    const gaps = texts(row.reasons);
+    if (gaps.length) item.gaps = gaps;
     const stated = texts(row.features_matched);
     if (stated.length) item.features_matched = stated;
     const unverified = texts(row.features_unverified);
@@ -703,7 +800,8 @@ export function presentBoardListings(
           "score הוא אותו ציון התאמה של הנכסים. features_matched: מה שהלקוח/ה ביקש/ה והמודעה ציינה, " +
           "וזה כבר בציון. features_unverified: דרישת חובה שהמודעה לא ציינה. זה לא אומר שאין אותה בנכס, " +
           "ולכן אל תאמרי שחסר, אמרי שיש לוודא. condition הוא מצב הנכס כפי שכתוב במודעה. " +
-          "price_was הוא המחיר לפני ירידה ב-30 הימים האחרונים. הסדר כבר מדורג: אל תמייני מחדש."
+          "price_was הוא המחיר לפני ירידה ב-30 הימים האחרונים. gaps: למה הציון אינו 100%, כמו בנכסים. " +
+          "הסדר כבר מדורג: אל תמייני מחדש."
         : "אין שכונה במודעות. אם נשאלה שכונה, אל תאמרי שהמודעה בה."),
   ];
   if (opts.buttons) {

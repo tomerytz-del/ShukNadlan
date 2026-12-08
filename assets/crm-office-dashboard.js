@@ -462,7 +462,13 @@ async function loadOfficeDashboard(force){
   if (!odState.data) host.innerHTML = odSkeleton();
   else host.classList.add('od-refreshing');
   const range = odPeriodRange(key);
-  const { data, error } = await sb.rpc('office_dashboard', { p_from: range.from, p_to: range.to });
+  // ‏office_closing_split (איך נסגרו המכירות) נטען במקביל. כשל בו, או לפני המיגרציה,
+  // משאיר את הדאשבורד בלי השורה הזו ולא נוגע בשאר.
+  const [{ data, error }, closing] = await Promise.all([
+    sb.rpc('office_dashboard', { p_from: range.from, p_to: range.to }),
+    sb.rpc('office_closing_split', { p_from: range.from, p_to: range.to }).then(r => r, () => ({ error: true })),
+  ]);
+  odState.closing = closing && !closing.error ? closing.data : null;
   odState.busy = false;
   host.classList.remove('od-refreshing');
   if (error){
@@ -534,6 +540,7 @@ function renderOfficeDashboard(){
     ${officeLead || ''}
     ${odHero(full, view, data, range, picked)}
     ${odKpis(view, range)}
+    ${picked ? '' : odClosingHtml(odState.closing)}
     ${officeLead ? '' : odPendingHtml(raw)}
     ${odTeamsHtml(raw)}
     <section class="od-grid">
@@ -798,6 +805,18 @@ function odSparkSvg(values){
     <path d="${line}" fill="none" stroke="#e5c76a" stroke-width="2" vector-effect="non-scaling-stroke"/>
     ${last3.map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3" fill="#e5c76a"/>`).join('')}
   </svg>`;
+}
+
+/* איך נסגרו המכירות בתקופה (office_closing_split). שורה אחת, ורק כשיש מכירה. המספר
+   "עסקאות" למעלה אינו משתנה: מכירה בלי המשרד נספרת בו עדיין (docs/office-dashboard.md). */
+function odClosingHtml(c){
+  if (!c || !odNum(c.sold)) return '';
+  const parts = [
+    [c.office, 'דרך המשרד'], [c.other_agent, 'דרך יועץ/ת נדל״ן אחר/ת'],
+    [c.owner_direct, 'הבעלים מכר/ה בעצמו/ה'], [c.other, 'אחר'], [c.unreported, 'לא דווח'],
+  ].filter(([n]) => odNum(n)).map(([n, t]) => `${t}: <b>${odInt(n)}</b>`);
+  return `<p class="od-closing">${odCount(c.sold, '<b>מכירה אחת</b> נסגרה', 'מכירות נסגרו', '<b>' + odInt(c.sold) + '</b>')} בתקופה. ${parts.join(' · ')}.
+    <small>מכירה שנסגרה בלי המשרד אינה נספרת בעסקאות ובעמלה המוערכת.</small></p>`;
 }
 
 function odKpis(view, range){

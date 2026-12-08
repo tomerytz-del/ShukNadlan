@@ -265,7 +265,8 @@
 .csm-call-tools{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:10px}
 .csm-call-tools .csm-search{flex:1 1 220px;margin-bottom:0}
 .csm-call-tools label{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;font-weight:700;color:var(--ink-soft)}
-.csm-call-tools input[type=date],.csm-retry-at input{border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:8px 10px;font:inherit;font-size:.8rem;background:#fff;min-height:40px}
+.csm-call-tools select{flex:1 1 130px;min-width:0}
+.csm-call-tools select,.csm-call-tools input[type=date],.csm-retry-at input{border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:8px 10px;font:inherit;font-size:.8rem;background:#fff;min-height:40px}
 .csm-ret{margin-inline-start:6px;white-space:nowrap}
 button.csm-tag.csm-ret{border:0;cursor:pointer;font-family:inherit}
 .btn.csm-ret{padding:3px 10px;font-size:.72rem;min-height:32px}
@@ -321,3 +322,41 @@ button.csm-tag.csm-ret{border:0;cursor:pointer;font-family:inherit}
 .csm-note p{margin:4px 0 0;font-size:.86rem;line-height:1.5;white-space:normal}
 .csm-dial-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .csm-dial-row input{flex:1 1 140px;min-width:0;border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:8px 10px;font:inherit;font-size:.86rem}
+
+/* גיוס (assets/csm-prospecting.js): תור החיוג, מאגר הטלפונים, ההעלאה ודוח המשפך */
+.csm-kpi.is-static{cursor:default}
+.csm-kpi.is-static:hover{border-color:var(--line);box-shadow:0 1px 2px rgba(18,40,64,.05)}
+.csm-kpi small{font-size:.72rem;color:var(--ink-soft)}
+.csm-q-outcome{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.csm-q-btns{display:flex;flex-wrap:wrap;gap:8px}
+.csm-q-btns .btn{min-height:44px}
+.csm-q-when{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:10px}
+.csm-q-when label{display:flex;flex-direction:column;font-size:.75rem;font-weight:700;color:var(--ink-soft);gap:4px}
+.btn.csm-danger{color:var(--gold);border-color:var(--gold)}
+.csm-raw-map{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.csm-raw-extra,.csm-more dl.csm-raw-extra{margin:6px 0;display:grid;grid-template-columns:none;gap:3px;font-size:.86rem;line-height:1.45}
+.csm-raw-extra>div{display:flex;gap:6px;align-items:baseline;min-width:0}
+.csm-raw-extra dt{flex:none;color:var(--ink-soft);max-width:45%}
+.csm-raw-extra dt::after{content:":"}
+.csm-raw-extra dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.csm-raw-counts{list-style:none;padding:0;margin:4px 0 8px;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.86rem}
+.csm-raw-row .csm-card-head .csm-tag,.csm-q-card .csm-card-head .csm-tag{white-space:nowrap}
+.csm-raw-row .csm-card-id,.csm-q-card .csm-card-id{flex:1;min-width:0}
+.csm-av .csm-ico{width:18px;height:18px}
+.csm-icon-btn{flex-shrink:0;width:44px;height:44px;display:grid;place-items:center;border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--teal);cursor:pointer}
+.csm-icon-btn:hover{border-color:var(--teal)}
+/* שתי פעולות בכרטיס: התקשרות ותוצאה, כל אחת חצי רוחב */
+.csm-raw-acts{flex-wrap:nowrap}
+.csm-raw-acts>*{flex:1 1 0;min-width:0;max-width:220px}
+.csm-raw-acts .csm-call-menu>summary{width:100%;justify-content:center;box-sizing:border-box}
+.csm-raw-acts>.btn{min-height:44px}
+.csm-card.is-late{border-color:#C9675D}
+.csm-kpis.csm-kpis-3{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media (max-width:640px){
+  .csm-raw-map{grid-template-columns:repeat(2,minmax(0,1fr))}
+  /* דוח המשפך: תווית בשורה אחת (שניים בשורה), וההטמעה בשלושה טורים בלי אריח יתום */
+  .csm-kpis.csm-kpis-2{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .csm-kpis.csm-kpis-3{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .csm-kpis.csm-kpis-2 .csm-kpi,.csm-kpis.csm-kpis-3 .csm-kpi{align-items:flex-start;text-align:start;padding:10px 12px}
+  .csm-kpis.csm-kpis-2 .csm-kpi span{font-size:.78rem}
+}

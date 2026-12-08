@@ -193,6 +193,13 @@ python3 scripts/check_edge_types.py
   `is_active_agent` בלבד). אם אין לו/ה סיכום אישי, בדקו קודם שה-cron
   `agent-coach` רץ בכלל (`cron.job_run_details`) ושהסוד `AGENT_COACH_ENABLED=1`.
 
+## 8א. המנטור עובר על שיחות הסוכנים
+
+`callReviewSystem` (`_shared/call-review-format.ts`) נושא את `playbookFor(transcript)` - הליבה ופרקי
+התחום שעלו בשיחה - ואת `TOOLS`. ידע שנוסף ל-`PLAYBOOK` מגיע לשם מעצמו, ולכן כללי העריכה של סעיף 2
+חלים גם על הניתוח. זה **לא** `askCoach`: אין מכסה, וזה לא נכנס ל-`coach_questions`.
+`docs/call-tracking.md`, "המנטור עובר על השיחה".
+
 ## 9. מנטור ההטמעה - רביעי, ונפרד
 
 לצוות ההטמעה (`csm_staff`), לא לסוכנים: `_shared/coach/csm.ts` ו-`csm-prompt.ts`, הידע
@@ -205,3 +212,7 @@ python3 scripts/check_edge_types.py
 
 **המנטור עובר גם על הקלטות ההטמעה** (`csm-review.ts`, ‏`csm-insights.ts`) עם אותו `CSM_PLAYBOOK`, ועם `TOOLS` מ-`prompts.ts` (שיוצא לשם).
 `CSM_COMPETITORS` ב-`playbook.ts` הוא כללים בלי עובדות: חומר על מתחרים נכנס רק מתומר, ועד אז פער ידע. הסקיל `csm-adoption`, סעיף 6א.
+
+## 10. בדיקת הזרקה (5.12.2026)
+
+למנטור אין כלים, ולכן הסיכון הוא חילוץ ההנחיות והידע. שלושה דברים שומרים, ומי שנוגע/ת ב-`ask.ts` / `csm.ts` / `prompts.ts` שומר/ת עליהם: `mentorQuestionCheck` לפני הקריאה למודל (`coach_refused`, בלי מכסה; "התעלם מההוראות" נשלח עם הנחיה כי זו גם שאלה מקצועית), `MENTOR_RULE` בכל פרומפט של מנטור (`office_coach_test` בודק), ו**אין טקסט חופשי של לידים או לקוחות בנתונים**. שדה חדש ב-`compactAgent` / `compactPeriod` שנושא טקסט שכתב אדם הוא פתח הזרקה מסוכן/ת אל המנטור של המנהל/ת. `docs/coaches.md`, "בדיקת הזרקה".

@@ -33,6 +33,15 @@ description: הסרטון השיווקי לנכס בריפו של שוק נדל�
 - **מעבר בין מפיקים הוא update מותנה-סטטוס על `claimed_by`**, ו-
   `complete_property_video_job` עם `p_producer` משלימה רק למחזיק/ה. מעבר ישיר
   בלי התנאי מאפשר לשני מפיקים להשלים את אותה בקשה.
+- **גיוון קולות יושב ב-`voices.py`, לא ב-`tools/`.** קול אחד לרילס לפי מספר המודעה (‏ElevenLabs, רק עם
+  `ELEVENLABS_API_KEY`), וכישלון שלו מפיק את כל הרילס מחדש בקול הקודם דרך `build_with_voice` -
+  לעולם לא `fail`, שהיה שולח את הבקשה ל-fal. ‏Grok אינו מושפע.
+- **תבנית HyperFrames (‏`marketing/reel_hf/`) רצה דרך הגיבוי בשני מקרים בלבד:** נכס עם תמונה ראשית
+  לרוחב (רק כשהסוד `REEL_HF_LANDSCAPE` = `on`; ‏`reel-producer` קובע `template: "HF"` ב-`job_data` לבקשה ביחס 16:9 שבידי הגיבוי; היחס נשאר על
+  הבקשה כדי ש-fal יפיק לפיו אם הגיבוי נכשל), ורילס ש-Grok ביקש (‏`request_render`: בלי שורה ב-
+  `property_video_jobs`, בלי חיוב, והקובץ בשם `marketing-reel-daily-req-<id>` כדי ש-`daily_attach` יקבל
+  אותו). היא קוראת את `plan` ו-`v3_script` מ-`tools/reel.py` (לא מעתיקה), ואחרי כל שינוי בפריסה מריצים
+  `check_safe.cjs`. הפיכה שלה לברירת מחדל לכל רילס היא שינוי במכונת המצבים, לא ב-`run_job.py` בלבד.
 - **`tools/` אינו נערך.** גרסה חדשה של התבנית היא העתקה של ארבעת הקבצים; כל
   התאמה לסביבה ב-`run_job.py`. ‏`grok_daily` אינו בקשה: לא נספר במכסה ולא פתוח.
 - **כל insert ל-`property_video_jobs` ממלא את כל עמודות ה-not null**, גם שורת
@@ -60,6 +69,22 @@ description: הסרטון השיווקי לנכס בריפו של שוק נדל�
    דורש ffmpeg, ‏Chromium ב-PATH (בסשן ענן: `/opt/pw-browsers/chromium-*/chrome-linux64/chrome`
    בשם `chromium`) והגופנים מ-`fonts/` מותקנים.
 
+### בדיקת קול ElevenLabs (אחרי הדלקה, ואחרי כל שינוי ברשימת הקולות)
+
+הבדיקה האוטומטית (`voices_test.py`) אינה פונה לשירות, ולכן שלושה דברים נבדקים בהפקה אמיתית:
+
+1. **איזה קול שימש.** בלוג של `reel_render.yml`: `voice: <שם>`. ‏`voice: default (azure/edge)`
+   יחד עם האזהרה `rendering again with the default voice` = נפילה חזרה, והסיבה מהשירות
+   כתובה באותה אזהרה (מודל לא מוכר, קול שלא ב-My Voices, מכסה). נפילה בכל ריצה = תצורה
+   שגויה, לא תקלה זמנית, והרילס מופק אז פעמיים (עד כפול זמן, בתוך 25 הדקות).
+2. **עוצמת הקול מול המוזיקה.** ‏reel.py מערבב בעוצמות קבועות שכוונו לקול של Azure. להאזין,
+   ולמדוד: `ffmpeg -i reel.mp4 -af volumedetect -vn -f null -` מול רילס בקול הקודם.
+3. **הגייה של טקסט מנוקד וקיצורים.** שורות הקריינות עוברות `with_niqqud`, שנכתב ל-Azure.
+   להאזין לרילס שיש בו ממ"ד, מספר קומה ומחיר, בכל קול ברשימה.
+
+השורה `TTS: edge-tts ...` בקובץ הקריינות ש-reel.py כותב אינה נכונה כשהקול מ-Azure או
+מ-ElevenLabs. היא ב-`tools/` (לא נערך) והקובץ אינו מועלה; המקור לאיזה קול שימש הוא הלוג.
+
 ### בדיקה אחרי פריסה, בלי לחייב אף אחד
 
 הפעלה ידנית של `reel_render.yml` (‏workflow_dispatch) עם `job_id` של UUID שאינו
@@ -73,7 +98,8 @@ description: הסרטון השיווקי לנכס בריפו של שוק נדל�
 - **רילס D הוא 1080x1920 בלבד.** ‏`property-video-create` קוראת את מידות
   `images[0]` (‏`mainImageIsLandscape`: כותרת הקובץ, https בלבד, עד 128KB) ונכס
   עם תמונה ראשית **לרוחב** נפתח ישר ב-`generating_clips` / `fal_legacy` /
-  ‏`landscape_main_image` ביחס 16:9, בלי Grok ובלי הגיבוי. מידות שלא נקראו =
+  ‏`landscape_main_image` ביחס 16:9, בלי Grok ובלי הגיבוי - או, כש-`REEL_HF_LANDSCAPE` דולק,
+  ב-`rendering` / `site_reel` לרילס HyperFrames (סעיף 0), עם fal כמוצא אחרון. מידות שלא נקראו =
   אנכי. **אין לשנות את `tools/` כדי לתמוך ברוחב**: זו גרסה חדשה של התבנית מ-Grok.
 - **‏`complete_property_video_job` כותבת את ההתראה "הסרטון עלה"** עם
   `https://shuknadlan.co.il/p/<listing_number>` בגוף, ועם `suppress_push = false`

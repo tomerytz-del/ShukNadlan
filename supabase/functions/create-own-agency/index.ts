@@ -6,7 +6,7 @@ import { checkBrokerLicense, licenseSummary } from "../_shared/broker-license-ga
 import { agencyName } from "../_shared/agency-lookup.ts";
 import { cleanAgencyAddress, resolveAgencyCityId } from "../_shared/agency-city.ts";
 import { cleanServiceMarkets, serviceAreaText } from "../_shared/service-markets.ts";
-import { writeVisitInsert } from "../_shared/visit-attr.ts";
+import { writeVisitInsert, writeClickIds } from "../_shared/visit-attr.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -179,6 +179,8 @@ Deno.serve(async (req: Request) => {
         await supabase.from("agencies").delete().eq("id", agency.id);
         return json({ error: "db_error", detail: moveErr.message }, 500);
       }
+      // רק אחרי שהמעבר הצליח: בכשל המשרד נמחק, ושורה כאן הייתה נשארת יתומה.
+      await writeClickIds(supabase, "office_signup", agency.id, body);
 
       // תוצאת בדיקת הרישיון על הכרטיס שאומץ. ‏adopt_released_member_into_agency
       // כותבת את license_number בעצמה ואינה מכירה את שדות הבדיקה, ולכן הם
@@ -254,6 +256,7 @@ Deno.serve(async (req: Request) => {
       }
       return json({ error: "db_error", detail: memberErr.message }, 500);
     }
+    await writeClickIds(supabase, "office_signup", agency.id, body);
 
     // חתימת הקוד האתי — ראו ההסבר המלא ב-agency-signup: עדכון נפרד אחרי
     // ה-INSERT, כדי שכשל כאן לא יפיל את פתיחת המשרד כולה.

@@ -1,0 +1,34 @@
+name: שדה הפייסבוק לתיוג — שני עותקים זהים
+
+# ‏socialParseFacebook קיימת פעמיים, ב-assets/crm.js וב-agency-signup.html
+# (דף ההרשמה אינו טוען את crm.js). עותק שנשכח מאחור אינו שובר כלום: ההרשמה
+# פשוט מקבלת קישור שה-CRM דוחה, או להפך. docs/social-tagging.md.
+#
+# קבצים בלבד: בלי רשת ובלי סודות.
+
+on:
+  pull_request:
+    paths:
+      - "assets/crm.js"
+      - "agency-signup.html"
+      - "scripts/check_social_parser.py"
+      - ".github/workflows/social_parser.yml"
+  push:
+    branches: [main]
+    paths:
+      - "assets/crm.js"
+      - "agency-signup.html"
+      - "scripts/check_social_parser.py"
+      - ".github/workflows/social_parser.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: השוואת שני העותקים
+        run: python3 scripts/check_social_parser.py

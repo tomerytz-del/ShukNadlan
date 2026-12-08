@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { cleanExternalRef, isInternalCaller, normalizeSource, socialSourceLabel } from "../_shared/lead-routing.ts";
-import { writeVisitInsert } from "../_shared/visit-attr.ts";
+import { writeVisitInsert, writeClickIds } from "../_shared/visit-attr.ts";
 
 // מודול 3 §4.2 — פנייה ישירה מדף פרופיל סוכן אישי. אין property_id
 // (לא קשורה לנכס ספציפי) — הסוכן כבר ידוע, אז לא דורש מנגנון התאמה.
@@ -103,6 +103,8 @@ Deno.serve(async (req: Request) => {
       }
       return json({ error: "db_error", detail: leadErr.message }, 500);
     }
+
+    await writeClickIds(supabase, "lead", lead.id, body);
 
     return json({
       success: true,

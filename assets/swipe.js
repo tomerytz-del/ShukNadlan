@@ -3407,6 +3407,8 @@
       if (im_.complete) setR_(); else im_.addEventListener('load', setR_, { once: true });
     }
   }
+  /* הדמיה ראשונה עם פרטים בנכס היא הליד; הבאות באותו נכס מסומנות is_duplicate */
+  var vizLeadSeen = {};
   function vizGenerate(contact) {
     if (!VIZ_SWIPE_GENERATE || !st || st.busy) return;
     if (!vizLeft()) { st.msg = VIZ_LIMIT; st.limit = true; renderStudio(); return; }
@@ -3446,6 +3448,8 @@
           done(res, d.message || (res === 'visitor_rate_limited' ? VIZ_LIMIT : VIZ_FAIL));
           return;
         }
+        /* ליד נוצר רק כשהשרת החזיר lead_id (בקשה עם פרטים) */
+        if (d.lead_id) { shukTrack('generate_lead', { form_id: 'visualize', is_duplicate: !!vizLeadSeen[p.id] }); vizLeadSeen[p.id] = 1; }
         merge(d.ready);
         if (!d.job_id) { done('cached'); return; }
         store('sk_viz_gen_' + vizDay(), String(vizUsed() + 1));   // רק בקשה שיצרה עבודה נספרת
@@ -3724,12 +3728,12 @@
       // מקור הליד ב-CRM: ‏swipe (‏KNOWN_SOURCES ב-lead-routing.ts). השורה האחרונה בהודעה אומרת לסוכן/ת מאיפה הגיע
       var src = c.source === 'photo_request' ? 'photo_request' : 'swipe';
       req = post(INQUIRY_URL, { property_id: c.p.id, name: name, phone: phone, message: (msg ? msg + '\n' : '') + (line ? line + '\n' : '') + SOURCE_LINE + (fairLive(c.p) ? ' · ביריד הבתים הפתוחים' : ''), source: src })
-        .then(function () { shukTrack('generate_lead', { form_id: src === 'photo_request' ? 'photo_request' : 'swipe_up', item_name: c.p.title || '', value: Number(c.p.price) || 0, currency: 'ILS' }); });
+        .then(function (d) { shukTrack('generate_lead', { form_id: src === 'photo_request' ? 'photo_request' : 'swipe_up', item_name: c.p.title || '', value: Number(c.p.price) || 0, currency: 'ILS', is_duplicate: !!(d && d.duplicate) }); });
     } else if (c.sponsor.kind === 'pro') {
       // משכנתאות - לצינור הקיים (‏mortgage-lead-intake), כמו הטופס בדף הבית
       req = c.sponsor.mortgage
         ? post(SUPABASE_URL + '/functions/v1/mortgage-lead-intake', { full_name: name, phone: phone, owns_property: false })
-            .then(function () { shukTrack('generate_lead', { form_id: 'mortgage' }); })
+            .then(function (d) { shukTrack('generate_lead', { form_id: 'mortgage', is_duplicate: !!(d && d.duplicate) }); })
         : Promise.reject(new Error('no_pipeline'));
     } else {
       var interest = answers.interest || '';
@@ -3739,7 +3743,7 @@
         cities: [mainCity] };
       if (interest === 'קנייה') body.deal_type = 'sale';
       if (interest === 'השכרה') body.deal_type = 'rent';
-      req = post(SAVED_SEARCH_URL, body).then(function () { shukTrack('generate_lead', { form_id: 'swipe_sponsored' }); });
+      req = post(SAVED_SEARCH_URL, body).then(function (d) { shukTrack('generate_lead', { form_id: 'swipe_sponsored', is_duplicate: !!(d && d.duplicate) }); });
     }
     req.then(function () {
       sent = true;
@@ -3772,8 +3776,8 @@
       : (market && market.places ? market.places.slice(0, 10) : [mainCity]);
     var btn = form.querySelector('[type=submit]');
     btn.disabled = true;
-    post(SAVED_SEARCH_URL, body).then(function () {
-      shukTrack('generate_lead', { form_id: 'swipe_end_alert' });
+    post(SAVED_SEARCH_URL, body).then(function (d) {
+      shukTrack('generate_lead', { form_id: 'swipe_end_alert', is_duplicate: !!(d && d.duplicate) });
       store('sk_swipe_alert_sent', '1');
       try { var sg = JSON.parse(store('sk_swipe_alert_sigs') || '[]') || []; if (sg.indexOf(alertSig()) < 0) sg.push(alertSig()); store('sk_swipe_alert_sigs', JSON.stringify(sg.slice(-20))); } catch (e) {}
       form.hidden = true;
@@ -3947,10 +3951,10 @@
         note: (when ? 'תזמון: ' + when + ' · ' : '') + 'מקור: גלישה בהחלקה (חושבים למכור)',
         consent_contact: true, consent_text: SELLER_CONSENT, consent_version: 'seller-v1', source: 'swipe_seller' };
       var btn = $('swSGo'); btn.disabled = true;
-      post(SELLER_URL, body).then(function () {
+      post(SELLER_URL, body).then(function (d) {
         sellerSent = true;
         store('sk_seller_sent', String(Date.now()));
-        shukTrack('generate_lead', { form_id: 'swipe_seller' });
+        shukTrack('generate_lead', { form_id: 'swipe_seller', is_duplicate: !!(d && d.duplicate) });
         form.hidden = true; box.querySelector('.sw-sdone').hidden = false;
         box.querySelector('[data-sback]').focus();
       }, function () { err('send', 'השליחה נכשלה - בדקו חיבור לאינטרנט ונסו שוב'); }).then(function () { btn.disabled = false; });

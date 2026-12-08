@@ -35,20 +35,30 @@
     govmap: [
       ['assets/govmap.js', ''],
     ],
+    /* זכויות בנייה מדף מידע תכנוני: נטען רק כשמוצגת חלקה בעפולה
+       (renderPlanSheet ב-crm.js), ולא עם פתיחת הכלי. */
+    planSheet: [
+      ['assets/planning-sheet-core.js', ''],
+      ['assets/planning-sheet-ui.js', ''],
+    ],
     ui: [['assets/crm-ui.js', '']],
     markets: [
       ['assets/markets.js', ''],
       ['assets/agency-markets.js', ''],
     ],
     contacts: [['assets/contact-import.js', '']],
+    /* ייחוס, מזהי לחיצה ו-event_id לפתיחת משרד בלבד (create-own-agency). נטען כשהטופס
+       נשלח ולא עם הדף: רשימת סקריפטי האתחול של ה-CRM סגורה (crm_lazy_test.mjs). */
+    visitattr: [['assets/visit-attr.js', '']],
     office: [['assets/crm-office.js', '']],
     settings: [['assets/crm-settings.js', '']],
     areas: [['assets/crm-areas.js', '']],
     profilePages: [['assets/crm-profile-pages.js', '']],
     leads: [['assets/crm-leads.js', ''], ['assets/crm-lead-reports.js', '']],
-    properties: [['assets/crm-properties.js', ''], ['assets/crm-owner-report.js', '']],
+    properties: [['assets/crm-properties.js', ''], ['assets/crm-owner-report.js', ''], ['assets/crm-external-exclusivity.js', '']],
     matches: [['assets/crm-matches.js', '']],
     suggestions: [['assets/crm-suggestions.js', '']],
+    whatsNew: [['assets/crm-whats-new.js', '']],
     coach: [['assets/crm-coach.js', '']],
     officeDash: [['assets/crm-office-dashboard.js', '']],
     myDash: [['assets/crm-my-dashboard.js', '']],
@@ -60,7 +70,7 @@
       ['assets/crm-onboarding.js', ''],
       ['assets/crm-profile-nudge.js', ''],
     ],
-    csm: [['assets/crm-csm.js', '']],
+    csm: [['assets/crm-csm.js', ''], ['assets/csm-prospecting.js', '']],
     adminInbox: [['assets/crm-admin-inbox.js', '']],
     command: [['assets/crm-command-center.js', '']],
     growth: [['assets/crm-growth.js', '']],
@@ -70,6 +80,8 @@
     import: [['assets/property-import-core.js', '']],
     cma: [['assets/cma-render.js', '']],
     air: [['assets/air-living.js', '']],
+    /* שיפור אוטומטי ועורך התמונות של טופס הנכס. נטען כשבוחרים או עורכים תמונה. */
+    photo: [['assets/photo-editor.js', '']],
   };
 
   /* קבוצה שנשענת על אחרת מחכה לה, ולא נטענת לפניה. בלי זה ערכת הרכיבים
@@ -131,6 +143,7 @@
     promote: ['properties'],
     waShare: ['properties'],
     mentor: ['coach'],
+    whatsnew: ['whatsNew'],
     adminHome: ['command', 'coach'],
     accGrowth: ['growth'],
     /* ייבוא השכונות מ-GovMap יושב בפאנל הזה: בלי 'govmap' כאן כפתור
@@ -138,6 +151,7 @@
        אחרי ביקור בפאנל אחר שטוען אותו (21.11.2026, חדרה). */
     accNeighborhoods: ['hoodDrafts', 'areas', 'govmap'],
     accSuggestions: ['suggestions'],
+    accExtExcl: ['properties'],
     accCoachGaps: ['coach'],
     accAdminInbox: ['adminInbox'],
     accPlatformNews: ['command'],

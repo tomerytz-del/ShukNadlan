@@ -8,12 +8,33 @@
 // ============================================================================
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { CSM_ANALYSIS_MODEL, forcedToolCall } from "./csm-model.ts";
+import { background } from "./background.ts";
 import { cleanInsightsReport, csmInsightsSystem, INSIGHTS_TOOL, MIN_REVIEWED_CALLS } from "./csm-insights-format.ts";
 
 const MODEL = CSM_ANALYSIS_MODEL("CSM_INSIGHTS_MODEL");
 
 async function finish(service: SupabaseClient, id: string, patch: Record<string, unknown>) {
   await service.from("csm_insight_reports").update({ ...patch, finished_at: new Date().toISOString() }).eq("id", id);
+}
+
+/** פתיחת ניתוח כולל ברקע - מהאזור (insights_report) ומגבריאלה (csm_insights, run). ניתוח שכבר רץ
+    (עשר הדקות האחרונות) מוחזר כמו שהוא, וכשל מסומן בשורה. פחות משלוש שיחות - runInsightsReport נכשלת עם הסבר. */
+export async function startInsightsReport(
+  service: SupabaseClient, staffId: string, daysIn: unknown,
+): Promise<{ report_id: string; already?: boolean; days: number } | { error: string }> {
+  const days = Math.min(365, Math.max(7, Math.round(Number(daysIn) || 90)));
+  const recent = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const { data: running } = await service.from("csm_insight_reports").select("id")
+    .eq("status", "processing").gte("created_at", recent).limit(1).maybeSingle();
+  if (running) return { report_id: running.id as string, already: true, days };
+  const { data: row, error } = await service.from("csm_insight_reports")
+    .insert({ staff_id: staffId, days }).select("id").single();
+  if (error || !row) return { error: "db_error" };
+  await background(runInsightsReport(service, row.id as string, days).catch(async (err) => {
+    console.error("csm insights threw", err);
+    await finish(service, row.id as string, { status: "failed", error: "הניתוח הכולל נכשל. אפשר לנסות שוב." });
+  }));
+  return { report_id: row.id as string, days };
 }
 
 export async function runInsightsReport(service: SupabaseClient, reportId: string, days: number): Promise<void> {

@@ -15,7 +15,7 @@
 // שיפוץ, ונכס להשכרה מקבל הלבשת בית בלבד — ראו RenderMode.
 // ============================================================================
 
-import { geminiRow, logAiUsage } from "./ai-usage.ts";
+import { type AiFeature, geminiRow, logAiUsage } from "./ai-usage.ts";
 
 const IMAGE_MODEL = Deno.env.get("GEMINI_IMAGE_MODEL") ?? "gemini-3.1-flash-image-preview";
 const VISION_MODEL = Deno.env.get("GEMINI_VISION_MODEL") ?? "gemini-3.5-flash-lite";
@@ -712,7 +712,7 @@ export function imageRequestBody(
   return { contents: [{ parts: [{ inline_data: { mime_type: mime, data } }, { text: prompt }] }], generationConfig };
 }
 
-async function generateOnce(apiKey: string, mime: string, data: string, prompt: string): Promise<GenResult> {
+async function generateOnce(apiKey: string, mime: string, data: string, prompt: string, feature: AiFeature): Promise<GenResult> {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${IMAGE_MODEL}:generateContent?key=${apiKey}`,
     {
@@ -733,7 +733,7 @@ async function generateOnce(apiKey: string, mime: string, data: string, prompt: 
   }
 
   const json = await res.json();
-  logAiUsage(geminiRow("image_visualize", IMAGE_MODEL, json?.usageMetadata));
+  logAiUsage(geminiRow(feature, IMAGE_MODEL, json?.usageMetadata));
   for (const part of json?.candidates?.[0]?.content?.parts ?? []) {
     const inline = part.inlineData || part.inline_data;
     if (inline?.data) {
@@ -744,21 +744,23 @@ async function generateOnce(apiKey: string, mime: string, data: string, prompt: 
   return { ok: false, reason: finish ? `אין תמונה בתגובה (${finish})` : "אין תמונה בתגובה" };
 }
 
-/** שלושה ניסיונות — Gemini מחזיר מדי פעם תשובה בלי תמונה גם על קלט תקין. */
+/** שלושה ניסיונות — Gemini מחזיר מדי פעם תשובה בלי תמונה גם על קלט תקין.
+ *  ‏feature: תחת מה העלות נרשמת ב-ai_usage_log (ניקוי ריהוט אינו הדמיה). */
 export async function generateImage(
   apiKey: string,
   mime: string,
   data: string,
-  prompt: string
+  prompt: string,
+  feature: AiFeature = "image_visualize",
 ): Promise<GenResult> {
   const delays = [2000, 5000];
-  let last = await generateOnce(apiKey, mime, data, prompt);
+  let last = await generateOnce(apiKey, mime, data, prompt, feature);
   if (last.ok) return last;
 
   const reasons = [last.reason];
   for (const delay of delays) {
     await new Promise((r) => setTimeout(r, delay));
-    last = await generateOnce(apiKey, mime, data, prompt);
+    last = await generateOnce(apiKey, mime, data, prompt, feature);
     if (last.ok) return last;
     reasons.push(last.reason);
   }
