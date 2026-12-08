@@ -445,7 +445,16 @@
         box.innerHTML = '<p class="deals-note">השכונה לא נמצאה. <a href="/">לדף הבית</a>.</p>';
         return;
       }
-      show(d);
+      var slug = d.slug;
+      if (!slug || !window.ShukHood || !ShukHood.pickGuide) { show(d); return; }
+      fetch(SUPABASE_URL + '/rest/v1/articles_public?select=slug,title&slug=ilike.'
+        + encodeURIComponent('*' + slug + '*') + '&limit=8', {
+        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY },
+      }).then(function (r) { return r.ok ? r.json() : []; }).then(function (rows) {
+        var g = ShukHood.pickGuide(rows, d);
+        if (g) d.guide = g;
+        show(d);
+      }).catch(function () { show(d); });
     }).catch(function () {
       box.innerHTML = '<p class="deals-note">לא הצלחנו לטעון את הנתונים כרגע. נסו לרענן את הדף בעוד דקה.</p>';
     });

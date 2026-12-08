@@ -291,7 +291,7 @@ async function loadProperty(){
     });
     // לא חוסם את רינדור הנכס: הקרוסלה נטענת ומתמלאת ברקע, ותופיע ברגע
     // שהיא מוכנה.
-    loadSimilarProperties(data).then(renderSimilarProperties);
+    loadAndRenderSimilar(data);
     // גם ההדמיות נטענות ברקע: הן דורשות קריאת RPC נוספת ואין סיבה שהן
     // יעכבו את רינדור הנכס עצמו.
     //
@@ -2668,6 +2668,60 @@ function similarityScore(p, c){
   return s;
 }
 
+/* אותה שכונה, אותו סוג עסקה ואותו סוג נכס. מתחת ל-3 נשאר הבלוק הקיים. */
+async function loadHoodSimilar(p){
+  const hood = publicNeighborhoodName(p);
+  if (!hood || !p || !p.id || !p.deal_type || !p.property_type) return [];
+  if (!p.neighborhood_id && !p.city) return [];
+  if (!window.supabase) return [];
+  try{
+    const sb = sbClient();
+    let q = sb.from('properties').select('*, agencies(name, logo_url), neighborhoods(name, is_planned)')
+      .eq('status', 'active').neq('id', p.id)
+      .eq('deal_type', p.deal_type)
+      .eq('property_type', p.property_type)
+      .order('updated_at', { ascending: false })
+      .limit(6);
+    if (p.neighborhood_id) q = q.eq('neighborhood_id', p.neighborhood_id);
+    else q = q.eq('city', p.city);
+    const { data, error } = await q;
+    if (error) return [];
+    return (data || []).filter(c => {
+      if (p.neighborhood_id) return true;
+      const n = c.neighborhoods;
+      const row = Array.isArray(n) ? n[0] : n;
+      return row && !row.is_planned && row.name === hood;
+    }).slice(0, 6);
+  } catch (e){
+    return [];
+  }
+}
+
+function setSimilarMode(hood){
+  const section = document.getElementById('similarSection');
+  const title = document.getElementById('similarTitle');
+  if (!section) return;
+  if (hood){
+    section.classList.add('is-hood');
+    if (title) title.textContent = 'נכסים דומים ב' + hood;
+  } else {
+    section.classList.remove('is-hood');
+    if (title) title.textContent = 'נכסים דומים שעשויים לעניין אתכם';
+  }
+}
+
+async function loadAndRenderSimilar(p){
+  const hood = publicNeighborhoodName(p);
+  const hoodList = hood ? await loadHoodSimilar(p) : [];
+  if (hood && hoodList.length >= 3){
+    setSimilarMode(hood);
+    renderSimilarProperties(hoodList.slice(0, 6));
+    return;
+  }
+  setSimilarMode('');
+  renderSimilarProperties(await loadSimilarProperties(p));
+}
+
 async function loadSimilarProperties(p){
   if (!window.supabase) return [];
   try{
@@ -2993,6 +3047,19 @@ function agencyReadableOn(hex){
   }).reduce((acc, ch, i)=> acc + [0.2126,0.7152,0.0722][i] * ch, 0);
   return (1.05 / (lum + 0.05)) >= 3.2 ? '#fff' : '#0d1b3d';
 }
+/* מתחת לרצועת המשרד, לא בתוכה: הרצועה עצמה היא קישור, וקישור בתוך קישור נשבר. */
+function renderAgencyCityLink(p){
+  const el = document.getElementById('agencyCityLink');
+  if (!el) return;
+  if (!p || String(p.city || '').trim() !== 'עפולה'){
+    el.hidden = true;
+    el.innerHTML = '';
+    return;
+  }
+  el.innerHTML = '<a href="/afula/מתווכים">משרדי תיווך בעפולה</a>';
+  el.hidden = false;
+}
+
 function applyAgencyAccent(agency){
   const brand = agencyHex(agency && agency.colors && agency.colors.primary);
   if (!brand) return;
@@ -3109,6 +3176,29 @@ function publicAddressText(p){
   const line = publicStreetLine(p);
   return [line, hood && hood !== p.city ? hood : '', p.city]
     .filter(Boolean).join(', ');
+}
+
+/* קישור לדף השכונה כשה-slug ידוע, כולל מודעה מסחרית. בלי slug אין קישור. */
+function hoodPageHref(p){
+  const name = publicNeighborhoodName(p);
+  if (!name || !p || !p.city || name === p.city) return '';
+  if (String(p.city).trim() !== 'עפולה') return '';
+  const slug = AFULA_HOOD_SLUGS[name];
+  return slug ? '/n/afula/' + encodeURIComponent(slug) : '';
+}
+function publicAddressHtml(p){
+  const hood = publicNeighborhoodName(p) || (p && p.sales_area) || '';
+  const line = publicStreetLine(p);
+  const href = hoodPageHref(p);
+  const bits = [];
+  if (line) bits.push(escapeHtml(line));
+  if (hood && hood !== p.city){
+    bits.push(href
+      ? '<a href="' + escapeHtml(href) + '">' + escapeHtml(hood) + '</a>'
+      : escapeHtml(hood));
+  }
+  if (p && p.city) bits.push(escapeHtml(p.city));
+  return bits.join(', ');
 }
 
 /* שכונות עפולה שה-slug שלהן ידוע. אותו מילון כמו AFULA_HOODS ב-og-tags.ts.
@@ -3352,9 +3442,9 @@ function renderProperty(p){
   }
   // השורה מוצגת גם בלי מספר מודעה: כפתור גודל הטקסט יושב בה
   document.getElementById('listingNo').hidden = false;
-  const addressText = publicAddressText(p);
+  const addressText = publicAddressHtml(p);
   const addressEl = document.getElementById('propAddress');
-  addressEl.innerHTML = addressText ? ICON.pin + `<span>${escapeHtml(addressText)}</span>` : '';
+  addressEl.innerHTML = addressText ? ICON.pin + `<span>${addressText}</span>` : '';
   renderPropCrumbs(p);
   renderHoodCard(p);
   renderMarketDistance(p, addressEl);
@@ -3376,6 +3466,7 @@ function renderProperty(p){
   document.getElementById('sbPriceValue').textContent = flatPrice;
 
   document.getElementById('agencyName').textContent = p.agencies?.name || 'משרד תיווך';
+  renderAgencyCityLink(p);
   renderAgencyAvatar(p.agencies);
   applyAgencyAccent(p.agencies);
   // שם הסוכן/ת המטפל/ת לא חוזר כאן: הרצועה היא הקישור למשרד, והכרטיס שמתחתיה

@@ -101,7 +101,7 @@ function ldBlocks(html: string): Record<string, unknown>[] {
   const types = blocks.map((b) => b["@type"]);
   const crumbs = blocks.find((b) => b["@type"] === "BreadcrumbList") as { itemListElement: { position: number; name: string; item: string }[] } | undefined;
   const list = blocks.find((b) => b["@type"] === "ItemList") as { numberOfItems: number; itemListElement: { position: number; url: string }[] } | undefined;
-  const web = blocks.find((b) => b["@type"] === "WebPage") as { url?: string; name?: string } | undefined;
+  const web = blocks.find((b) => b["@type"] === "CollectionPage") as { url?: string; name?: string } | undefined;
   check("200", res.status === 200);
   check("עפולה: city=eq ומסוג אחד", urls.some((u) => u.includes("/properties?")
     && u.includes("city=eq." + encodeURIComponent("עפולה"))
@@ -116,8 +116,8 @@ function ldBlocks(html: string): Record<string, unknown>[] {
   check("תמונה זרה בחוץ", !html.includes("evil.example"));
   check("script לא נשבר", !html.includes("</script><b>"));
   check("מקום לתמונה", html.includes('width="320"') && html.includes('height="200"'));
-  check("שלושה סוגים", types.includes("WebPage") && types.includes("BreadcrumbList") && types.includes("ItemList"), types.join(","));
-  check("WebPage.url", web?.url === CANON && web?.name === "בית פרטי למכירה בעפולה");
+  check("שלושה סוגים", types.includes("CollectionPage") && types.includes("BreadcrumbList") && types.includes("ItemList"), types.join(","));
+  check("CollectionPage.url", web?.url === CANON && web?.name === "בית פרטי למכירה בעפולה");
   check("פירורי לחם", !!crumbs && crumbs.itemListElement.length === 3
     && crumbs.itemListElement.every((x, i) => x.position === i + 1 && !!x.item && !!x.name));
   check("ItemList", !!list && list.numberOfItems === 2 && list.itemListElement[0].position === 1
@@ -294,7 +294,7 @@ resetLastGood();
       && blocks.some((b) => b["@type"] === "ItemList")
       && !blocks.some((b) => b["@type"] === "WebPage")
       && pageLd?.url === canon && pageLd?.name === heading && pageLd?.description === desc);
-    check(`${n} חדרים: פירורים`, crumbs?.itemListElement?.[0]?.name === "דף הבית"
+    check(`${n} חדרים: פירורים`, crumbs?.itemListElement?.[0]?.name === "שוק נדל״ן"
       && crumbs?.itemListElement?.[0]?.item === SITE + "/"
       && crumbs?.itemListElement?.[1]?.name === "דירות למכירה בעפולה"
       && crumbs?.itemListElement?.[1]?.item === SITE + "/afula/דירות-למכירה"
@@ -536,7 +536,7 @@ resetLastGood();
     && u.includes(encodeURIComponent("דירה"))
     && u.includes(encodeURIComponent("גג/פנטהאוז"))
     && !u.includes("rooms=eq.")));
-  check("דירות למכירה: JSON-LD", types.includes("WebPage") && types.includes("BreadcrumbList") && types.includes("ItemList") && types.includes("FAQPage"));
+  check("דירות למכירה: JSON-LD", types.includes("CollectionPage") && types.includes("BreadcrumbList") && types.includes("ItemList") && types.includes("FAQPage"));
   check("דירות למכירה: קישור לנכס", html.includes('href="/property?id=apt-1"'));
 }
 

@@ -522,13 +522,16 @@ function listingDescription(
   facts: string[],
   air: string,
   tail: string,
+  /* מסחרי: נקודה בין הכתובת לסוג הנכס ("הפרסה 6, עפולה. משרד להשכרה"). */
+  commercial = false,
 ): string {
   const lead = [...facts, air].filter(Boolean).join(" · ");
   if (lead.length >= DESC_SHORT) return clamp(lead, 200);
   let kept = facts.slice();
+  const sep = commercial ? ". " : " ";
   const build = () => {
     const head = [...kept, air].filter(Boolean).join(" · ");
-    return head ? `${head} ${tail}` : tail;
+    return head ? `${head}${sep}${tail}` : tail;
   };
   let text = build();
   while (kept.length && text.length > DESC_MAX) {
@@ -663,7 +666,9 @@ function listingCrumbHtml(p: Record<string, unknown>, title: string): string {
   return `<ol>${bits.join("")}</ol>`;
 }
 
-function listingSubject(p: Record<string, unknown>, title: string, street: string) {
+function listingSubject(
+  p: Record<string, unknown>, title: string, street: string, hoodPage: { name: string; url: string } | null,
+) {
   const type = String(p.property_type || "");
   const kind = APARTMENT_TYPES.has(type) ? "Apartment" : HOUSE_TYPES.has(type) ? "SingleFamilyResidence" : "Place";
   const subject: Record<string, unknown> = {
@@ -676,26 +681,41 @@ function listingSubject(p: Record<string, unknown>, title: string, street: strin
       addressCountry: "IL",
     },
   };
+  const size = num(p.size_sqm);
+  const airLiving = (globalThis as { ShukAirLiving?: {
+    jsonLd: (dirs: unknown, sqm: unknown) => Array<Record<string, unknown>>;
+  } }).ShukAirLiving;
+  const extra = airLiving ? airLiving.jsonLd(p.air_directions, p.living_room_sqm) : [];
+  if (size) extra.push({ "@type": "PropertyValue", name: "שטח", value: Number(size), unitCode: "MTK" });
   if (kind !== "Place") {
     const rooms = num(p.rooms);
     if (rooms) subject.numberOfRooms = Number(rooms);
-    const size = num(p.size_sqm);
     if (size) subject.floorSize = { "@type": "QuantitativeValue", value: Number(size), unitCode: "MTK" };
     if (p.floor !== null && p.floor !== undefined && String(p.floor).trim() !== "") {
       subject.floorLevel = String(p.floor);
     }
-    const airLiving = (globalThis as { ShukAirLiving?: {
-      jsonLd: (dirs: unknown, sqm: unknown) => Array<Record<string, unknown>>;
-    } }).ShukAirLiving;
-    const extra = airLiving ? airLiving.jsonLd(p.air_directions, p.living_room_sqm) : [];
-    if (extra.length) subject.additionalProperty = extra;
+  }
+  if (extra.length) subject.additionalProperty = extra;
+  if (hoodPage) {
+    subject.containedInPlace = { "@type": "Place", name: hoodPage.name, url: hoodPage.url };
+  }
+  const lat = Number(p.lat);
+  const lng = Number(p.lng);
+  if (p.lat != null && p.lng != null && p.lat !== "" && p.lng !== "" && Number.isFinite(lat) && Number.isFinite(lng)) {
+    subject.geo = { "@type": "GeoCoordinates", latitude: lat, longitude: lng };
   }
   return subject;
 }
 
+/* השכרה שהשדה price_unit שלה הוא sqm: המחיר הוא למ״ר לחודש, לא סכום לנכס.
+   null אינו sqm. לא מנחשים לפי גובה המחיר. */
+function perSqmRent(p: Record<string, unknown>): boolean {
+  return p.deal_type === "rent" && p.price_unit === "sqm";
+}
+
 function listingJsonLd(
   p: Record<string, unknown>, url: string, title: string, description: string,
-  images: string[], street: string,
+  images: string[], street: string, hoodPage: { name: string; url: string } | null,
 ) {
   const price = Number(p.price);
   const listing: Record<string, unknown> = {
@@ -704,21 +724,38 @@ function listingJsonLd(
     url,
     name: title,
     inLanguage: "he",
-    about: listingSubject(p, title, street),
+    about: listingSubject(p, title, street, hoodPage),
   };
   if (description) listing.description = clamp(description, 500);
   if (images.length) listing.image = images;
+  if (p.created_at) listing.datePosted = String(p.created_at);
   if (p.updated_at) listing.dateModified = String(p.updated_at);
+  const agencySlug = agencySlugOf(p);
+  if (agencySlug) {
+    listing.offeredBy = { "@id": `${SITE}/agency?slug=${encodeURIComponent(agencySlug)}#agency` };
+  }
   if (Number.isFinite(price) && price > 0) {
-    listing.offers = {
+    const offer: Record<string, unknown> = {
       "@type": "Offer",
-      price,
       priceCurrency: "ILS",
       availability: "https://schema.org/InStock",
       businessFunction: p.deal_type === "rent"
         ? "http://purl.org/goodrelations/v1#LeaseOut"
         : "http://purl.org/goodrelations/v1#Sell",
     };
+    if (perSqmRent(p)) {
+      offer.priceSpecification = {
+        "@type": "UnitPriceSpecification",
+        price,
+        priceCurrency: "ILS",
+        referenceQuantity: { "@type": "QuantitativeValue", value: 1, unitCode: "MTK" },
+        billingDuration: { "@type": "QuantitativeValue", value: 1, unitCode: "MON" },
+        unitText: "למ״ר לחודש",
+      };
+    } else {
+      offer.price = price;
+    }
+    listing.offers = offer;
   }
   return {
     "@context": "https://schema.org",
@@ -1108,6 +1145,49 @@ function hoodCard(p: Record<string, unknown>, row: HoodRow | null): string {
   return hoodCardHtml(`/n/${encodeURIComponent(row.city_slug)}/${encodeURIComponent(row.slug)}`, key.hood);
 }
 
+/* קישור לדף השכונה כשיש slug אמיתי: מהשורה הציבורית, או ממילון עפולה.
+   אותו מילון לכרטיס ולכתובת, כולל מודעה מסחרית. בלי slug אין קישור. */
+function hoodPageOf(p: Record<string, unknown>, row: HoodRow | null): { name: string; url: string } | null {
+  const key = hoodLookup(p);
+  if (!key) return null;
+  if (row && row.city_slug && row.slug) {
+    return {
+      name: key.hood,
+      url: `${SITE}/n/${encodeURIComponent(row.city_slug)}/${encodeURIComponent(row.slug)}`,
+    };
+  }
+  const slug = String(p.city || "").trim() === "עפולה" ? AFULA_HOODS[key.hood] : "";
+  if (!slug) return null;
+  return { name: key.hood, url: `${SITE}/n/afula/${encodeURIComponent(slug)}` };
+}
+
+function listingAddressHtml(p: Record<string, unknown>, hoodPage: { name: string; url: string } | null): string {
+  const street = publicStreetLine(p);
+  const hood = propertyHoodName(p);
+  const city = String(p.city || "").trim();
+  const bits: string[] = [];
+  if (street) bits.push(esc(street));
+  if (hood && hood !== city) {
+    const path = hoodPage ? hoodPage.url.replace(SITE, "") : "";
+    bits.push(path ? `<a href="${esc(path)}">${esc(hood)}</a>` : esc(hood));
+  }
+  if (city) bits.push(esc(city));
+  return bits.join(", ");
+}
+
+function hoodSimilarHtml(rows: Record<string, unknown>[]): string {
+  const items = rows.map((row) => {
+    const id = String(row.id || "").trim();
+    if (!id) return "";
+    const name = String(row.title || row.property_type || "נכס").replace(/\s+/g, " ").trim() || "נכס";
+    const price = heNum(row.price);
+    const label = price ? `${name} · ${price} ₪` : name;
+    return `<li><a href="/property?id=${encodeURIComponent(id)}">${esc(label)}</a></li>`;
+  }).filter(Boolean);
+  if (items.length < 3) return "";
+  return `<ul class="hood-similar-list">${items.join("")}</ul>`;
+}
+
 /* ---------- שליפת דף הנכס: סבב אחד, ושני סבבים כגיבוי ---------- */
 
 /* מה ש-propertyMeta צריך מהמסד. siblings: null הוא "לא יודעים" (בלי מבדיל). */
@@ -1116,6 +1196,9 @@ type PropertyParts = {
   siblings: Record<string, unknown>[] | null;
   agentDisplay: string;
   hood: HoodRow | null;
+  /* מודעות באותה שכונה, אותו סוג עסקה ואותו סוג נכס. undefined = הפונקציה
+     במסד עוד בלי השדה, והדפדפן ממלא. מערך (גם ריק) הוא תשובה. */
+  similar?: Record<string, unknown>[];
   /* המסלול הישן: שלוש השאילתות המשניות יכולות להיכשל כל אחת לבדה, והדף
      יוצא חלקי. תשובה כזו אינה נשמרת ב-CDN. */
   legacy?: boolean;
@@ -1163,6 +1246,7 @@ async function propertyBundle(id: string): Promise<PropertyParts | "missing" | n
       siblings: Array.isArray(data.siblings) ? data.siblings as Record<string, unknown>[] : null,
       agentDisplay: String(data.agent_display || ""),
       hood: key ? hoods.find((h) => h && h.name === key.hood) || null : null,
+      ...(Array.isArray(data.similar) ? { similar: data.similar as Record<string, unknown>[] } : {}),
     };
   } catch {
     return null;
@@ -1175,7 +1259,7 @@ async function propertyPartsLegacy(id: string): Promise<PropertyParts | "missing
   const cols =
     "title,house_number,address,street,city,sales_area,images,price,deal_type," +
     "rooms,size_sqm,status,neighborhoods(name,is_planned)," +
-    "description,marketing_description,marketing_description_stale,property_type,floor,updated_at," +
+    "description,marketing_description,marketing_description_stale,property_type,floor,updated_at,created_at," +
     "price_per_sqm,category,price_includes_vat,price_unit,total_floors,built_size_sqm,garden_sqm,condition," +
     "move_in_date,move_in_soon,project_status,furniture_details,maintenance_fee,arnona,features," +
     "air_directions,living_room_sqm," +
@@ -1252,7 +1336,7 @@ async function propertyMeta(id: string, canonical: string, timing?: Timing): Pro
   } }).ShukAirLiving?.metaClause(p.air_directions, p.living_room_sqm) || "";
   const place = listingPlace(p);
   const description = place
-    ? listingDescription(facts, airClause, tailSentence(p, place))
+    ? listingDescription(facts, airClause, tailSentence(p, place), p.category === "commercial")
     : clamp([...facts, airClause].filter(Boolean).join(" · "), 200);
 
   const images = Array.isArray(p.images) ? p.images : [];
@@ -1262,6 +1346,13 @@ async function propertyMeta(id: string, canonical: string, timing?: Timing): Pro
   const body = String(marketing || p.description || "").trim();
 
   const hoodHtml = hoodCard(p, parts.hood);
+  const hoodPage = hoodPageOf(p, parts.hood);
+  const addressHtml = listingAddressHtml(p, hoodPage);
+  const similarRows = Array.isArray(parts.similar) ? parts.similar.filter((row) => row && row.id) : [];
+  const similarHtml = hood && similarRows.length >= 3 ? hoodSimilarHtml(similarRows.slice(0, 6)) : "";
+  const afulaBrokers = String(p.city || "").trim() === "עפולה"
+    ? `<a href="/afula/מתווכים">משרדי תיווך בעפולה</a>`
+    : "";
   const suffix = siblings ? titleSuffix({ ...p, id }, siblings) : "";
   const visible = propertyVisible(p, agentDisplay);
   const offMarket = !p.city_id && !inMarketBox(p.lat, p.lng);
@@ -1273,20 +1364,31 @@ async function propertyMeta(id: string, canonical: string, timing?: Timing): Pro
     canonical,
     jsonLd: listingJsonLd(
       p, canonical, title, body,
-      images.slice(0, 6).map(absolute).filter(Boolean), street,
+      images.slice(0, 6).map(absolute).filter(Boolean), street, hoodPage,
     ),
     fills: [
       { id: "propTitle", text: title },
-      { id: "propAddress", text: where },
       { id: "propDescription", text: body },
+      ...(similarHtml ? [{ id: "similarTitle", text: `נכסים דומים ב${hood}` }] : []),
       ...(visible.fills || []),
     ],
-    reveal: [...(body ? ["descSection"] : []), ...(hoodHtml ? ["hoodCard"] : []), "propCrumbs", ...(visible.reveal || [])],
+    reveal: [
+      ...(body ? ["descSection"] : []),
+      ...(hoodHtml ? ["hoodCard"] : []),
+      "propCrumbs",
+      ...(similarHtml ? ["similarSection"] : []),
+      ...(afulaBrokers ? ["agencyCityLink"] : []),
+      ...(visible.reveal || []),
+    ],
     inner: [
       ...(visible.inner || []),
+      ...(addressHtml ? [{ id: "propAddress", html: addressHtml }] : []),
       ...(hoodHtml ? [{ id: "hoodCard", html: hoodHtml }] : []),
       { id: "propCrumbs", html: listingCrumbHtml(p, title) },
+      ...(similarHtml ? [{ id: "similarScroll", html: similarHtml }] : []),
+      ...(afulaBrokers ? [{ id: "agencyCityLink", html: afulaBrokers }] : []),
     ],
+    addClass: similarHtml ? [{ id: "similarSection", className: "is-hood" }] : undefined,
     paint: heroPaint(p),
     noindex: offMarket,
     noStore: parts.legacy,
@@ -1368,6 +1470,15 @@ function agencyBlurb(name: unknown, city: string, count: number | null, aboutTex
   return clamp(`${lead}. ${aboutText}`, 160);
 }
 
+/* העיר יושבת ב-addressLocality. streetAddress נשאר הרחוב, בלי שם העיר בסוף. */
+function streetWithoutCity(address: string, city: string): string {
+  const raw = address.replace(/\s+/g, " ").trim();
+  const place = city.trim();
+  if (!raw || !place) return raw;
+  const escCity = place.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return raw.replace(new RegExp(`(?:\\s*,\\s*|\\s+)${escCity}\\s*$`), "").replace(/[,\s]+$/, "").trim();
+}
+
 async function agencyMeta(slug: string, canonical: string): Promise<MetaResult> {
   const got = await sbFetch(
     `agencies?slug=eq.${encodeURIComponent(slug)}&select=id,name,description,logo_url,cover_url,tagline,address,specialty_areas,specialties,ethics_code_accepted_at,ethics_badge_revoked_at`,
@@ -1387,22 +1498,23 @@ async function agencyMeta(slug: string, canonical: string): Promise<MetaResult> 
 
   /* ‏משרד תיווך הוא עסק עם כתובת ציבורית - הכתובת כאן היא של המשרד, לא של
      אדם, ולכן היא נכנסת כמו שהיא (בשונה מנכס, שבו מספר הבית ממוסך). */
+  const realImage = absolute(a.cover_url || a.logo_url);
   const agency: Record<string, unknown> = {
-    "@context": "https://schema.org",
     "@type": ["RealEstateAgent", "LocalBusiness"],
     "@id": `${canonical}#agency`,
     name: String(a.name || ""),
     url: canonical,
     description: aboutText,
-    image,
   };
+  if (realImage) agency.image = realImage;
   if (a.logo_url) agency.logo = absolute(a.logo_url);
   if (a.tagline) agency.slogan = String(a.tagline);
 
   const city = shared.ShukAgencyPlace?.officeCity(a) || "";
-  if (a.address || city) {
+  const street = streetWithoutCity(String(a.address || ""), city);
+  if (street || city) {
     const postal: Record<string, unknown> = { "@type": "PostalAddress", addressCountry: "IL" };
-    if (a.address) postal.streetAddress = String(a.address);
+    if (street) postal.streetAddress = street;
     if (city) postal.addressLocality = city;
     agency.address = postal;
   }
@@ -1666,10 +1778,17 @@ async function agencyMeta(slug: string, canonical: string): Promise<MetaResult> 
 
 async function agentMeta(slug: string, canonical: string): Promise<MetaResult> {
   const got = await sbFetch(
-    `agency_members_public?slug=eq.${encodeURIComponent(slug)}&select=display_name,bio,photo_url,cover_url,license_number`,
+    `agency_members_public?slug=eq.${encodeURIComponent(slug)}&select=display_name,bio,photo_url,cover_url,license_number,agency_id`,
   );
   if (got.kind !== "row") return got.kind === "missing" ? "missing" : null;
   const m = got.row;
+  let office: Record<string, unknown> | null = null;
+  if (m.agency_id) {
+    const ag = await sbFetch(
+      `agencies?id=eq.${encodeURIComponent(String(m.agency_id))}&select=name,slug,address`,
+    );
+    if (ag.kind === "row") office = ag.row;
+  }
   /* ‏בלי ביו: משפט שאומר מה יש בדף, ולא רק את שם האתר (56 תווים היו מעט
      מכדי שגוגל תציג אותו, ביקורת 5.11.2026). */
   const description = clamp(
@@ -1691,6 +1810,10 @@ async function agentMeta(slug: string, canonical: string): Promise<MetaResult> {
     description,
   };
   if (m.photo_url) person.image = absolute(m.photo_url);
+  const officeSlug = String(office?.slug || "").trim();
+  if (officeSlug) {
+    person.worksFor = { "@id": `${SITE}/agency?slug=${encodeURIComponent(officeSlug)}#agency` };
+  }
   const license = String(m.license_number || "").trim();
   if (license) {
     person.hasCredential = {
@@ -1712,7 +1835,23 @@ async function agentMeta(slug: string, canonical: string): Promise<MetaResult> {
       { id: "profileName", text: String(m.display_name || "") },
       { id: "profileBio", text: String(m.bio || "") || "סוכן/ת נדל״ן פעיל/ה באזור עפולה והעמק." },
     ],
+    inner: officeLinkHtml(office) ? [{ id: "profileAgency", html: officeLinkHtml(office) }] : [],
   };
+}
+
+/* אותו קישור ש-renderProfileHeader כותב: ייעוץ נדל״ן, ושם המשרד הוא הקישור. */
+function officeLinkHtml(office: Record<string, unknown> | null): string {
+  const name = String(office?.name || "").trim();
+  const slug = String(office?.slug || "").trim();
+  if (!name || !slug) return "";
+  const place = (globalThis as { ShukAgencyPlace?: {
+    officeCity: (a: unknown) => string;
+    officeLinkLabel: (name: string, city: string) => string;
+  } }).ShukAgencyPlace;
+  const city = place ? place.officeCity(office) : "";
+  const label = place ? place.officeLinkLabel(name, city) : name;
+  if (!label) return "";
+  return `ייעוץ נדל״ן · <a class="profile-office" href="/agency?slug=${encodeURIComponent(slug)}">${esc(label)}</a>`;
 }
 
 /* ‏שלושת הדפים הבאים בונים את הכותרת והתיאור **באותו כלל בדיוק** שבו

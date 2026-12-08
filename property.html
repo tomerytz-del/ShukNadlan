@@ -942,6 +942,21 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   }
   #similarSection{padding-bottom:34px}
   #similarSection h2{font-size:1.05rem;margin-bottom:12px}
+  /* שכונה: עמודה, בלי גלילה אופקית של המסלול ובלי שבירת רוחב המסך. */
+  #similarSection.is-hood{overflow-x:clip;max-width:100%}
+  #similarSection.is-hood .featured-scroll{
+    display:grid;grid-template-columns:1fr;overflow:visible;scroll-snap-type:none;
+    margin-inline:0;padding:0;max-width:100%;
+  }
+  #similarSection.is-hood .prop-card{box-sizing:border-box;flex:none;width:100%;max-width:100%;min-width:0}
+  .hood-similar-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;max-width:100%}
+  .hood-similar-list a{display:block;padding:12px 14px;border:1px solid var(--hair);color:inherit;text-decoration:none;overflow-wrap:anywhere}
+  .agency-city-link{margin:8px 0 0;font-size:.92rem;font-weight:800;max-width:100%}
+  .agency-city-link a{color:var(--teal);text-decoration:underline;text-underline-offset:3px}
+  .agency-city-link[hidden]{display:none}
+  @media(min-width:760px){
+    #similarSection.is-hood .featured-scroll{grid-template-columns:1fr 1fr}
+  }
 
   /* ====== לייטבוקס גלריה ====== */
   .lb{position:fixed;inset:0;z-index:400;background:rgba(8,14,24,.97);display:none;flex-direction:column}
@@ -2118,6 +2133,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 6-6 6 6 6"/></svg>
           </span>
         </a>
+        <p class="agency-city-link" id="agencyCityLink" hidden></p>
 
         <!-- ====== כרטיס ההמרה ====== -->
         <div class="agent-card">
@@ -2264,7 +2280,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
        עם הצצה לרביעי. מוסתרת לגמרי כשאין מספיק נכסים דומים, כמו הקרוסלות
        המקבילות בדף הבית (משרדי תיווך מובילים וכו'). -->
   <section class="wrap" id="similarSection" hidden>
-    <h2>נכסים דומים שעשויים לעניין אתכם</h2>
+    <h2 id="similarTitle">נכסים דומים שעשויים לעניין אתכם</h2>
     <div class="featured-scroll" id="similarScroll"></div>
   </section>
 </div>

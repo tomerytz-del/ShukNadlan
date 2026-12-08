@@ -48,6 +48,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <script src="assets/page-bg.js"></script>
 <!-- ערכת העיצוב של המשרד - חלה על דפי כל הסוכנים שלו (docs/agency-page.md) -->
 <script src="assets/agency-theme.js"></script>
+<script src="assets/markets.js"></script>
+<script src="assets/agency-place.js"></script>
 <style>
   /* ---------- ערכת הצבעים ----------
      אלה ברירות המחדל. דף הסוכן/ת לובש את ערכת המשרד שלו - זו שמנהל/ת
@@ -195,7 +197,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .hero-text{min-width:0;flex:1 1 auto}
   .profile-name{font-size:1.5rem;line-height:1.2}
   @media(max-width:520px){.profile-name{font-size:1.22rem}}
-  .profile-agency{font-size:.85rem;color:var(--ink-soft);margin-top:4px}
+  .profile-agency{font-size:.85rem;color:var(--ink-soft);margin-top:4px;max-width:100%}
+  .profile-agency a.profile-office{font-weight:800;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
   /* משרד שהגדיר ערכת צבעים מקבל את שמו כצ׳יפ בגוון שלו. הצבעים נכנסים
      כמשתנים על האלמנט הזה בלבד — דף הסוכן/ת הוא של הפלטפורמה, ואסור שהוא
      יחליף עיצוב בין סוכן/ת לסוכן/ת. */
@@ -1854,10 +1857,14 @@ function renderProfileHeader(agent){
 
   document.getElementById('profileName').textContent = agent.display_name;
   const agencyEl = document.getElementById('profileAgency');
-  // ‏P1-D: "ייעוץ נדל״ן · <משרד>", ושם המשרד הוא הקישור לדף המשרד (פעם אחת בדף)
+  // קישור אחד לדף המשרד. העוגן: "{שם}, משרד תיווך ב{עיר}" כשיש עיר בכתובת.
   const agName = agent.agencies?.name || '';
   const agHref = agencyPageHref(agent.agencies);
-  agencyEl.innerHTML = 'ייעוץ נדל״ן' + (agName ? ' · ' + (agHref ? `<a href="${escapeHtml(agHref)}">${escapeHtml(agName)}</a>` : escapeHtml(agName)) : '');
+  const agCity = (window.ShukAgencyPlace && agent.agencies) ? ShukAgencyPlace.officeCity(agent.agencies) : '';
+  const agLabel = (window.ShukAgencyPlace && agName)
+    ? ShukAgencyPlace.officeLinkLabel(agName, agCity)
+    : agName;
+  agencyEl.innerHTML = 'ייעוץ נדל״ן' + (agLabel ? ' · ' + (agHref ? `<a class="profile-office" href="${escapeHtml(agHref)}">${escapeHtml(agLabel)}</a>` : escapeHtml(agLabel)) : '');
   if (agName) applyAgencyChip(agencyEl, agent.agencies);
   document.getElementById('profileBio').textContent = agent.bio || 'יועץ נדל״ן באזור עפולה והעמק.';
 
@@ -1910,7 +1917,7 @@ async function loadAgentProfile(){
 
     if (agent.agency_id){
       const { data: agency } = await sb.from('agencies')
-        .select('name, slug, logo_url, cover_url, colors').eq('id', agent.agency_id).maybeSingle();
+        .select('name, slug, logo_url, cover_url, colors, address').eq('id', agent.agency_id).maybeSingle();
       agent.agencies = agency || null;
     }
 

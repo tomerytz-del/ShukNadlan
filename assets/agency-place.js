@@ -136,8 +136,17 @@
     return out.length <= 200 ? out : out.slice(0, 199).trimEnd() + '…';
   }
 
+  /* עוגן הקישור מדף היועץ/ת: "{שם}, משרד תיווך ב{עיר}". בלי עיר נשאר השם. */
+  function officeLinkLabel(name, city) {
+    var n = clean(name);
+    if (!n) return '';
+    var c = clean(city);
+    return c ? (n + ', משרד תיווך ב' + c) : n;
+  }
+
   root.ShukAgencyPlace = {
     officeCity: officeCity,
+    officeLinkLabel: officeLinkLabel,
     title: title,
     description: description,
     SITE_NAME: SITE_NAME,
