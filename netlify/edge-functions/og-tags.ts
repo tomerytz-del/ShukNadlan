@@ -2096,17 +2096,11 @@ async function articleMeta(key: string): Promise<MetaResult> {
      חותכים על גבול מילה. כתבה שאינה מדריך נשארת ב-clamp הישן. */
   const subtitleRaw = String(a.subtitle || "").replace(/\s+/g, " ").trim();
   const isGuide = String(a.category || "") === "מדריכים";
-  /* ‏אותו נוסח כמו במיגרציה 20280208100000. עד שהיא רצה ה-subtitle במסד
-     עדיין ארוך, וה-meta כאן כבר הנוסח המאושר. */
-  const GUIDE_META: Record<string, string> = {
-    "מדריך-שכונת-לב-העמק-C1-בעפולה-שכונת-הרכבת-החדשה-301685":
-      "מדריך לשכונת לב העמק C1 בעפולה, שכונת הרכבת: אופי השכונה, פארק, תחבורה, חינוך ומחירי עסקאות, עם מעבר לנכסים בשכונה.",
-    "מדריך-אחוזת-ברק-בעמק-יזרעאל-יישוב-קהילתי-ליד-עפולה-3b0af1":
-      "מדריך לאחוזת ברק, יישוב קהילתי כקילומטר מעפולה עילית: קהילה, חינוך, תנועות נוער ומה לבדוק לפני שקונים בית ביישוב.",
-  };
-  const approved = GUIDE_META[String(a.slug || "")];
-  const description = approved
-    || (isGuide ? clipWords(subtitleRaw || body, 155) : clamp(subtitleRaw || body, 155));
+  /* ‏התקציר המאושר יושב ב-subtitle (מיגרציה). מדריך בלי תקציר, או עם תקציר
+     ארוך מ-155, נחתך על גבול מילה. כתבה שאינה מדריך נשארת ב-clamp הישן. */
+  const description = isGuide
+    ? clipWords(subtitleRaw || body, 155)
+    : clamp(subtitleRaw || body, 155);
   const image = absolute(a.cover_url) || DEFAULT_IMAGE;
   const publishedAt = String(a.published_at || "").trim() || undefined;
 
@@ -2139,7 +2133,7 @@ async function articleMeta(key: string): Promise<MetaResult> {
      (‏ShukArticleBody.html): מבנה, בריחה, וקישורי http(s). גוף שנכתב
      בעורך עם תגיות יוצא כטקסט, כמו בדפדפן. */
   const bodyHtml = shared.ShukArticleBody.html(String(a.body || ""));
-  const subtitle = approved || String(a.subtitle || "").trim();
+  const subtitle = String(a.subtitle || "").trim();
 
   /* ‏סיכום מגזין הבלוק: כותרת המסמך והתיאור מהשורה, ה-H1 קצר, בלי כותרת
      משנה גלויה, ו-JSON-LD של WebPage + Article (לא NewsArticle). */
