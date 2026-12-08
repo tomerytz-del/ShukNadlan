@@ -25,7 +25,7 @@ check("ברירת המחדל של השאלה ריקה (לא מסומנת מרא�
 
 // ---- setPropertyStatus: הנפילה כשהעמודה חסרה ----
 const stSrc = cut(crm, "async function setPropertyStatus", "/* הכרטיס נבנה מחדש ב-loadProperties");
-function runStatus({ failFirstWith = null, via = "owner_direct" } = {}) {
+function runStatus({ failFirstWith = null, via = "owner_direct", platform = true } = {}) {
   const updates = []; const toasts = [];
   let call = 0;
   const sb = { from: () => ({ update: (patch) => ({ eq: () => ({ select: async () => {
@@ -41,6 +41,10 @@ function runStatus({ failFirstWith = null, via = "owner_direct" } = {}) {
     propertyStatusErrorText: (e) => "ERR " + e.message, showToast: (m) => toasts.push(m),
     propIsOfficeView: () => false, licenseState: null, refreshLicenseHold() {}, loadProperties: async () => {},
     propRowById: () => null, refreshOpenPropertyStatusPanel() {},
+    // משא ומתן (20280216090000) והשאלה "בזכות שוק נדל״ן" (20280217090000)
+    propertyStatusKey: (p) => p.status, propertyInNegotiation: () => false, propertyNegotiationOnSite: () => false,
+    propertyNegotiationInfo: () => null, negotiationDaysText: () => "", askNegotiationDetails: async () => {},
+    askClosedViaPlatform: () => platform,
   };
   const names = Object.keys(env);
   const fn = new Function(...names, stSrc + "; return setPropertyStatus;")(...names.map((n) => env[n]));
@@ -55,6 +59,11 @@ r = await runStatus({ failFirstWith: 'column "sale_closed_via" of relation "prop
 check("עמודה שעוד אינה קיימת: עדכון שני בלעדיה, והסטטוס והמחיר נכתבים",
   r.updates.length === 2 && r.updates[1].status === "sold" && r.updates[1].sale_closed_price === 1000 && !("sale_closed_via" in r.updates[1]) &&
   !r.toasts.some((t) => /^ERR/.test(t)), r);
+r = await runStatus({ platform: false });
+check("בזכות שוק נדל״ן או מחוץ למערכת נכתב באותו עדכון", r.updates.length === 1 && r.updates[0].closed_via_platform === false, r);
+r = await runStatus({ failFirstWith: 'column "closed_via_platform" of relation "properties" does not exist' });
+check("closed_via_platform שעוד אינה קיימת: עדכון שני בלעדיה",
+  r.updates.length === 2 && r.updates[1].status === "sold" && !("closed_via_platform" in r.updates[1]) && !r.toasts.some((t) => /^ERR/.test(t)), r);
 r = await runStatus({ failFirstWith: "permission denied" });
 check("שגיאה אחרת לא מנוסה שוב, ומוצגת", r.updates.length === 1 && r.toasts.some((t) => t.startsWith("ERR permission denied")), r);
 

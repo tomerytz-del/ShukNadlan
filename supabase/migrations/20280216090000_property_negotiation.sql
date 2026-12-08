@@ -418,6 +418,11 @@ grant execute on function public.property_negotiations_overview(boolean) to auth
 -- סוג התראה משלו לשאלה של 14 הימים: כך notification-push מצרף לה שלושה כפתורים.
 select public.notification_types_add(array['negotiation_check']);
 
+-- קבוצת הקצב של הסוג החדש, כמו unpublished_nudge (notif-cadence.ts, crm-settings.js)
+insert into public.notif_cadence_group_map (notif_type, cadence_group) values
+  ('negotiation_check', 'system_mentor')
+on conflict (notif_type) do update set cadence_group = excluded.cadence_group;
+
 -- הסבב היומי. (1) שאלה לסוכן/ת כל 14 יום, בפעמון ובוואטסאפ עם כפתורים, וקישור
 -- לכרטיס הנכס. (2) פעם אחת למשא ומתן, אחרי 45 יום: התראה למנהלי המשרד.
 create or replace function public.property_negotiation_followup_run()
