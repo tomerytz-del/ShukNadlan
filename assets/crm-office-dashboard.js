@@ -816,7 +816,7 @@ function odClosingHtml(c){
     [c.owner_direct, 'הבעלים מכר/ה בעצמו/ה'], [c.other, 'אחר'], [c.unreported, 'לא דווח'],
   ].filter(([n]) => odNum(n)).map(([n, t]) => `${t}: <b>${odInt(n)}</b>`);
   return `<p class="od-closing">${odCount(c.sold, '<b>מכירה אחת</b> נסגרה', 'מכירות נסגרו', '<b>' + odInt(c.sold) + '</b>')} בתקופה. ${parts.join(' · ')}.
-    <small>מכירה שנסגרה בלי המשרד עדיין נספרת בעסקאות ובעמלה המוערכת.</small></p>`;
+    <small>מכירה שנסגרה בלי המשרד אינה נספרת בעסקאות ובעמלה המוערכת.</small></p>`;
 }
 
 function odKpis(view, range){
