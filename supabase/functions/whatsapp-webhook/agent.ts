@@ -3959,7 +3959,8 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
   // סטטוס שה-CRM מסנן (propStatusFilter). חיפוש חופשי בעברית אינו נתיב,
   // ולכן "הכול" אינו מתיימר להיות תוצאת החיפוש.
   const propertiesCategory = status && (SET_STATUSES as readonly string[]).includes(status)
-    ? `/crm?goto=accProperties&status=${status}`
+    // בבורר של ה-CRM יש "במשא ומתן" אחד לשני המצבים
+    ? `/crm?goto=accProperties&status=${status === "negotiation_on_site" ? "negotiation" : status}`
     : "/crm?goto=accProperties";
   // בורר חיפוש (origin lookup). הנתיב להשוואה בלי wc ו-wt, אחרת כל שורה
   // ברשימה מקבלת גם כרטיס "פתיחה ב-CRM".

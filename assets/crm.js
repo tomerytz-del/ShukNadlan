@@ -19067,7 +19067,10 @@ async function askNegotiationDetails(property, quiet){
   }
   if (!quiet){
     showToast('פרטי המשא ומתן נשמרו', 3500);
-    if (myPropertyAgentId) await loadProperties(myPropertyAgentId);
+    // רק האריח של הנכס הזה השתנה: מעדכנים את מה שנטען ומציירים, בלי טעינה מחדש
+    negotiationByProperty.set(property.id, Object.assign({}, info, {
+      property_id: property.id, offer_price: price > 0 ? price : null, buyer_name: name || null }));
+    if (typeof renderProperties === 'function') renderProperties();
   }
 }
 
@@ -19082,11 +19085,7 @@ function openNegotiationList(office){
       scopeSel.dispatchEvent(new Event('change'));
     }
   }
-  const sel = document.getElementById('propStatusFilter');
-  if (!sel) return;
-  PROP_FILTER_IDS.forEach(fid => { const el = document.getElementById(fid); if (el) el.value = ''; });
-  sel.value = 'negotiation';
-  renderPropertiesFromTop();
+  openPropertyStatusFromParam('negotiation');
 }
 
 async function setPropertyStatus(property, nextStatus, btn, agentId){

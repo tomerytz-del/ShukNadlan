@@ -442,10 +442,13 @@ begin
   perform set_config('app.keep_updated_at', '1', true);
 
   for r in
+    -- מהיומן ולא מסריקה של properties: השורות הפתוחות הן מעטות ומכוסות באינדקס
     select p.id, p.agent_id, p.title, p.city, p.status
-      from public.properties p
+      from public.property_negotiations n
+      join public.properties p on p.id = n.property_id
       join public.agency_members m on m.id = p.agent_id and m.active
-     where public.property_in_negotiation(p.status, p.unpublished_origin, p.negotiation_on_site)
+     where n.ended_at is null
+       and public.property_in_negotiation(p.status, p.unpublished_origin, p.negotiation_on_site)
        and coalesce(p.negotiation_checked_at, p.unpublished_at, now())
            < now() - make_interval(days => v_days)
      order by coalesce(p.negotiation_checked_at, p.unpublished_at)

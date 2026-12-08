@@ -1086,7 +1086,7 @@ function odNegotiationHtml(nego, opts){
   const rows = opts && opts.agentId ? all.filter(r => r.agent_id === opts.agentId) : all;
   const stuck = odNum(nego.stuck_days) || 45;
   const closed = nego.closed || {};
-  const days = n => { const d = odNum(n); return d <= 0 ? 'היום' : d === 1 ? 'יום אחד' : odInt(d) + (d > 10 ? ' יום' : ' ימים'); };
+  const days = negotiationDaysText;  // אותו ניסוח כמו בכרטיס הנכס (crm.js)
   // כמה לכל סוכן/ת, מהגבוה לנמוך
   const perAgent = new Map();
   if (office) rows.forEach(r => perAgent.set(r.agent || 'ללא סוכן/ת', (perAgent.get(r.agent || 'ללא סוכן/ת') || 0) + 1));
