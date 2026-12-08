@@ -1635,7 +1635,7 @@
     var list = listOf(rows);
     var web = {
       "@context": "https://schema.org",
-      "@type": "WebPage",
+      "@type": "CollectionPage",
       name: page.h1,
       url: url,
       description: page.description,

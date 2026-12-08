@@ -159,6 +159,8 @@ SEO/GEO מהקוד מצאה את שניהם:
 | קורא | מה ראה עד היום | מה רואה עכשיו |
 | --- | --- | --- |
 | גוגל, לתוצאה עשירה | דף, בלי לדעת שזה נכס | `RealEstateListing` עם `Offer` (מחיר ב-ILS, מכירה/השכרה), `Apartment` / `SingleFamilyResidence` עם חדרים, מ״ר וקומה, ו-`BreadcrumbList` |
+
+השכרה שמסומנת `price_unit = sqm` נכתבת כ-`UnitPriceSpecification` (למ״ר לחודש, `MTK` ו-`MON`), בלי `offers.price` עירום. `datePosted` הוא `created_at` כשהוא באה מהמסד, `offeredBy` מצביע ל-`#agency` כשיש slug, ו-`geo` נכנס רק כשיש קואורדינטות. בדף משרד אין `@context` בתוך `@graph`, ו-`streetAddress` אינו כולל את העיר. בדף יועץ/ת, `worksFor` מצביע לאותו `#agency` כשהשיוך ידוע, ו-`image` רק כשיש תמונה. פירור "עפולה" מצביע אל `/afula` בכל סוג עסקה, והפריט הראשון הוא "דף הבית".
 | ‏ChatGPT, ‏Perplexity, ‏Claude (לא מריצים JS) | `<h1>-</h1>` ותיאור ריק | הכותרת והתיאור השיווקי כבר ב-HTML |
 
 **המודעה גלויה כבר בתשובה, לא אחרי ה-JS.** `#propertyContent` היה

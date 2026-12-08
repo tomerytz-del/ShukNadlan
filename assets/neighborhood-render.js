@@ -328,11 +328,60 @@
     return String(t || '').split(/\n\s*\n/).map(function (x) { return x.trim(); }).filter(Boolean)
       .map(function (x) { return '<p>' + escapeHtml(x) + '</p>'; }).join('');
   }
+  /* שאילתה מדויקת: slug השכונה כמפתח שלם (שווה, או תחום במקפים), לא ilike פתוח.
+     בלי limit נמוך שחותך את המדריך הנכון. */
+  function guideQuery(slug) {
+    var raw = String(slug || '').trim();
+    if (!raw) return '';
+    /* % _ * הם תווי ilike. פסיק וגרשיים שייכים לתחביר של or, ולכן הערך
+       עטוף בגרשיים כפולים כפי ש-PostgREST דורש. */
+    var safe = raw.replace(/[%_*]/g, function (ch) { return '\\' + ch; }).replace(/"/g, '""');
+    function pat(s) { return 'slug.ilike.' + encodeURIComponent('"' + s + '"'); }
+    return 'or=(' + [pat(safe), pat('*-' + safe + '-*'), pat('*-' + safe), pat(safe + '-*')].join(',') + ')';
+  }
+
+  /* slug של המדריך מכיל את slug השכונה כמו קטע שלם, והעיר מופיעה בכותרת או ב-slug. */
+  function pickGuide(rows, d) {
+    if (!Array.isArray(rows) || !d || !d.slug) return null;
+    var hood = String(d.slug).toLowerCase();
+    function hasHood(slug) {
+      var a = String(slug || '').toLowerCase();
+      return a === hood || a.indexOf('-' + hood + '-') !== -1 || a.slice(-(hood.length + 1)) === '-' + hood || a.indexOf(hood + '-') === 0;
+    }
+    var hits = rows.filter(function (r) { return r && hasHood(r.slug); });
+    if (!hits.length) return null;
+    var city = String(d.city || '').trim().toLowerCase();
+    if (city) {
+      var local = hits.filter(function (r) {
+        return (String(r.slug || '') + ' ' + String(r.title || '')).toLowerCase().indexOf(city) !== -1;
+      });
+      if (local.length) hits = local;
+      else if (hits.length > 1) return null;
+    }
+    hits.sort(function (a, b) {
+      var ag = String(a.slug || '').indexOf('מדריך-שכונת') === 0 ? 0 : 1;
+      var bg = String(b.slug || '').indexOf('מדריך-שכונת') === 0 ? 0 : 1;
+      return ag - bg;
+    });
+    return hits[0] && hits[0].slug ? { slug: String(hits[0].slug) } : null;
+  }
+
+  function guideHtml(d) {
+    var g = d && d.guide;
+    var name = String((d && d.name) || '').trim();
+    if (!g || !g.slug || !name) return '';
+    return '<a class="hood-guide" href="/article?slug=' + encodeURIComponent(g.slug) + '">'
+      + escapeHtml('מדריך שכונת ' + name) + '</a>';
+  }
+
   function aboutBlock(d) {
     var a = d.about;
-    if (!a || !a.intro) return '';
+    var guide = guideHtml(d);
+    if ((!a || !a.intro) && !guide) return '';
+    var head = '<div class="hood-about-head"><h2>על השכונה</h2>' + guide + '</div>';
+    if (!a || !a.intro) return '<section class="hood-about">' + head + '</section>';
     var parts = splitIntro(a.intro);
-    var html = '<section class="hood-about"><h2>על השכונה</h2>'
+    var html = '<section class="hood-about">' + head
       + '<div class="hood-about-clip" id="hoodAboutClip">' + paras(parts.head) + '</div>';
     if (parts.rest) {
       html += '<input type="checkbox" id="hoodAboutOpen" class="hood-about-toggle">'
@@ -676,15 +725,20 @@
   function jsonLd(d, site) {
     var url = site + path(d.city_slug, d.slug);
     var cityUrl = site + cityCrumbHref(d);
+    var place = { '@type': 'Place', name: heading(d), url: url,
+      description: description(d),
+      containedInPlace: { '@type': 'City', name: d.city } };
+    var lat = Number(d.lat), lng = Number(d.lng);
+    if (d.lat != null && d.lng != null && d.lat !== '' && d.lng !== '' && isFinite(lat) && isFinite(lng)) {
+      place.geo = { '@type': 'GeoCoordinates', latitude: lat, longitude: lng };
+    }
     var graph = [
       { '@type': 'BreadcrumbList', itemListElement: [
         { '@type': 'ListItem', position: 1, name: 'דף הבית', item: site + '/' },
         { '@type': 'ListItem', position: 2, name: d.city, item: cityUrl },
         { '@type': 'ListItem', position: 3, name: hoodLabel(d.name), item: url },
       ] },
-      { '@type': 'Place', name: heading(d), url: url,
-        description: description(d),
-        containedInPlace: { '@type': 'City', name: d.city } },
+      place,
     ];
     var c = coverModel(d);
     if (c) graph[1].image = c.full;
@@ -699,6 +753,7 @@
     render: render, title: title, description: description, jsonLd: jsonLd, path: path,
     lcpHref: lcpHref, lcpPreload: lcpPreload, ogImage: ogImage, heading: heading,
     hoodLabel: hoodLabel, hoodPlace: hoodPlace, hoodHello: hoodHello, visAvailable: visAvailable,
+    pickGuide: pickGuide, guideQuery: guideQuery,
     countLine: countLine,
     resultsHtml: resultsHtml,
   };

@@ -172,6 +172,7 @@ export default async function handler(request: Request, context: Context) {
         status = 404;
       } else if (data && typeof data === "object" && !Array.isArray(data)) {
         const d = data as Hood;
+        /* המדריך נטען בדפדפן אחרי הציור, כדי לא לעכב את ה-HTML. */
         const filled = inject(out, d);
         cache = filled !== out;
         out = filled;
