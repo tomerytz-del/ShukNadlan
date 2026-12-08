@@ -259,7 +259,7 @@ async function marketCities(): Promise<Row[] | undefined> {
 
 /* ‏כשל בשליפת המשרדים או במיפוי הערים: אין רשימה. לא מפרסמים את כל המשרדים
    תחת שם האזור, ולא שומרים את זה במטמון (הקריא ב-handler). */
-async function loadDefaultMarketAgencies(): Promise<{ ok: true; rows: Row[]; total: number } | { ok: false }> {
+async function loadDefaultMarketAgencies(): Promise<{ ok: true; rows: Row[]; total: number; partial?: boolean } | { ok: false }> {
   const [offices, staff, marketMembers, cities] = await Promise.all([
     rest("agencies?select=id,slug,name,city_id&slug=not.is.null&order=name.asc&limit=1000"),
     rest(`agency_members_public?select=agency_id,active&limit=${STAFF_LIMIT}`),
@@ -268,7 +268,9 @@ async function loadDefaultMarketAgencies(): Promise<{ ok: true; rows: Row[]; tot
   ]);
   if (!offices || !cities) return { ok: false };
   const rows = filterDefaultMarketOffices(offices, cities, staff ?? null, marketMembers ?? null);
-  return { ok: true, rows, total: rows.length };
+  /* ‏partial: שליפת הצוות נכשלה, והסינון "יש סוכן/ת פעיל/ה" או אזורי הפעילות
+     דולג. הרשימה מוגשת, אבל אינה נשמרת ב-CDN (הקריא ב-handler). */
+  return { ok: true, rows, total: rows.length, partial: !staff || !marketMembers };
 }
 
 function graph(page: Page, rows: Row[], total: number): Record<string, unknown> {
@@ -329,14 +331,24 @@ function graph(page: Page, rows: Row[], total: number): Record<string, unknown> 
 export default async function handler(request: Request, context: Context) {
   const res = await context.next();
   const type = res.headers.get("content-type") || "";
-  if (!res.ok || !type.includes("text/html")) return res;
   const page = pageOf(new URL(request.url).pathname);
-  if (!page) return res;
+  if (!res.ok || !type.includes("text/html") || !page) {
+    /* גם יציאה בלי נגיעה בגוף אינה נשמרת ב-CDN (cache: "manual" למטה). */
+    const untouched = new Headers(res.headers);
+    untouched.set("Netlify-CDN-Cache-Control", "no-store");
+    return new Response(res.body, { status: res.status, headers: untouched });
+  }
 
   const html = await res.text();
   const headers = new Headers(res.headers);
   headers.delete("content-length");
-  const passthrough = () => new Response(html, { status: res.status, headers });
+  /* דף שיוצא בלי מילוי (כשל מסד, או בלוק שכבר קיים) אינו נשמר ב-CDN: עם
+     cache: "manual" תשובה בלי הכותרת הייתה תלויה בכותרות של הקובץ הסטטי,
+     וכשל מסד היה יכול להיתקע במטמון (כמו unfilled ב-og-tags.ts). */
+  const passthrough = () => {
+    headers.set("Netlify-CDN-Cache-Control", "no-store");
+    return new Response(html, { status: res.status, headers });
+  };
   if (html.includes("CollectionPage")) return passthrough();
 
   const got = page.path === "/agencies" ? await loadDefaultMarketAgencies() : await rowsOf(page.query);
@@ -348,8 +360,12 @@ export default async function handler(request: Request, context: Context) {
   /* בלי מטמון כל בקשה חיכתה לשאילתה ל-Supabase (‏count=exact, עד 1,000 שורות):
      ‏/agencies הגיע ל-1.1-1.5 שניות עד הבייט הראשון (‏slow_ttfb, 25.10.2026).
      הרשימה שהגולש/ת רואה נבנית בדפדפן, והבלוק הזה הוא לסורק בלבד - שעה של
-     בלוק ישן אינה מסתירה משרד מאיש. רק תשובה שמולאה נשמרת, כמו ב-brokers-page. */
-  headers.set("Netlify-CDN-Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+     בלוק ישן אינה מסתירה משרד מאיש. רק תשובה שמולאה במלואה נשמרת.
+     ‏stale-while-revalidate של שעה ולא של יממה: מרגע ש-cache: "manual" מחיל
+     את הכותרת, משרד או סוכן/ת שירדו מהאוויר (רישיון בהמתנה) היו נשארים בקישורים
+     של דף שנקרא לעתים רחוקות עד 25 שעות. עכשיו לכל היותר שעתיים. */
+  if ("partial" in got && got.partial) headers.set("Netlify-CDN-Cache-Control", "no-store");
+  else headers.set("Netlify-CDN-Cache-Control", "public, max-age=3600, stale-while-revalidate=3600");
   headers.set("Cache-Control", "public, max-age=0, must-revalidate");
   return new Response(out, { status: res.status, headers });
 }
@@ -361,4 +377,9 @@ export const config: Config = {
     "/professionals", "/professionals.html",
     "/articles", "/articles.html",
   ],
+  /* ‏cache: "manual" הוא מה שגורם ל-Netlify-CDN-Cache-Control לחול. בלעדיו
+     הכותרת נכתבה והפונקציה רצה בכל בקשה בכל זאת, כולל חמש הקריאות למסד של
+     ‏/agencies (נמדד 6.12.2026: חמש בקשות רצופות, 485-1,150ms עד הבייט הראשון,
+     מול 150-280ms לדף סטטי; slow_ttfb בשלוש סריקות רצופות). */
+  cache: "manual",
 };
