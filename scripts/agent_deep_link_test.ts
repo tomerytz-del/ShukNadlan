@@ -96,6 +96,7 @@ const labels = [
   "/crm?goto=accProperties&filter=expiring",
   "/crm?goto=accProperties&filter=stale",
   "/crm?goto=accProperties&filter=no_video",
+  "/crm?goto=accProperties&filter=no_house",
   "/crm?goto=accProperties&focus=new",
   "/crm?goto=accLeads&tab=demand",
   "/crm?goto=bell",

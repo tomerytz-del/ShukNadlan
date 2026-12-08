@@ -106,7 +106,8 @@ function prRenderSmart(){
   const input = document.getElementById('propSmartFilter');
   if (!box || !input) return;
   const cur = input.value;
-  const rows = typeof myPropertyRows !== 'undefined' ? myPropertyRows : [];
+  // לפי ההיקף שעל המסך: שלי, או נכסי המשרד שמנהל/ת בחר/ה (propScopeRows)
+  const rows = typeof propScopeRows === 'function' ? propScopeRows() : [];
   const chips = PR_SMART.map(s => ({ s, n: rows.filter(s.test).length }))
     .filter(c => c.n || c.s.key === cur);
   box.hidden = !chips.length;
@@ -211,7 +212,7 @@ function prOpenDeals(p){
 
 function prOpenPlanning(p, planning){
   if (planning && typeof renderPlanningResult === 'function'){
-    renderPlanningResult(planning);
+    renderPlanningResult(planning, p.city);
     gotoSection('accPlanning', null, { scrollTo:'#planResultPanel' });
     return;
   }

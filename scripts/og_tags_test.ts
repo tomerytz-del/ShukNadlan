@@ -195,11 +195,11 @@ checks.push(
     const city = (crumbs?.itemListElement || []).find((x: { name: string }) => x.name === "עפולה");
     return names.join("|") === "שוק נדל״ן|עפולה|גבעת המורה|דירה 4 חד׳ בהרצל 12, עפולה"
       && decodeURIComponent(hood?.item || "").includes("/n/afula/גבעת-המורה")
-      && decodeURIComponent(city?.item || "") === "https://shuknadlan.co.il/afula/דירות-למכירה";
+      && decodeURIComponent(city?.item || "") === "https://shuknadlan.co.il/afula";
   }],
-  ["פירור גלוי: מכירה בעפולה אל דף הדירות", (h) =>
+  ["פירור גלוי: מכירה בעפולה אל דף העיר", (h) =>
     h.includes('id="propCrumbs"') && !/id="propCrumbs"[^>]*hidden/.test(h)
-    && h.includes('href="/afula/דירות-למכירה">עפולה</a>')
+    && h.includes('href="/afula">עפולה</a>')
     && h.includes('href="/n/afula/גבעת-המורה">גבעת המורה</a>')],
   ["רחוב ומספר בכתובת המובנית, בלי גוש", () =>
     listing?.about?.address?.streetAddress === "הרצל 12" &&
@@ -239,14 +239,14 @@ function cityCrumbItem(html: string): string {
   return String(city?.item || "");
 }
 const rentCity = cityCrumbItem(await render({ ...RICH, deal_type: "rent" }));
-const rentPass = rentCity === "https://shuknadlan.co.il/"
-  && (await render({ ...RICH, deal_type: "rent" })).includes('href="/">עפולה</a>');
+const rentPass = rentCity === "https://shuknadlan.co.il/afula"
+  && (await render({ ...RICH, deal_type: "rent" })).includes('href="/afula">עפולה</a>');
 if (!rentPass) failed++;
-console.log(`${rentPass ? "✓" : "✗"} השכרה בעפולה: הפירור נשאר על דף הבית`);
+console.log(`${rentPass ? "✓" : "✗"} השכרה בעפולה: הפירור לדף העיר`);
 const commCity = cityCrumbItem(await render({ ...RICH, category: "commercial" }));
-const commPass = commCity === "https://shuknadlan.co.il/";
+const commPass = commCity === "https://shuknadlan.co.il/afula";
 if (!commPass) failed++;
-console.log(`${commPass ? "✓" : "✗"} מסחרי בעפולה: הפירור אינו דף הדירות`);
+console.log(`${commPass ? "✓" : "✗"} מסחרי בעפולה: הפירור לדף העיר`);
 
 /* בלי תיאור: הבלוק נשאר מוסתר, כמו ב-JS */
 const bareHtml = await render({ ...RICH, description: null, marketing_description: null });
@@ -459,6 +459,69 @@ bodies.push(
     /id="profileName">שמאות רון<\/h1>/.test(proPage) && /id="profilePerson">רון<\/span>/.test(proPage) &&
     /id="profileHeadline" dir="auto">שמאי מוסמך<\/span>/.test(proPage) &&
     /id="profileSub">/.test(proPage) && /id="aboutBlock">/.test(proPage)],
+);
+
+const PRESS_SLUG = "איך-זה-לא-קרה-קודם-מגזין-הבלוק";
+const PRESS_TITLE = "איך זה לא קרה קודם? תומר יצחק ושוק נדל״ן במגזין הבלוק";
+const PRESS_DESC = "ב-30 בנובמבר 2026 פרסם מגזין הבלוק כתבה על תומר יצחק ועל שוק נדל״ן, פלטפורמה למתווכים שמחברת ניהול, שיתופי פעולה, שיווק וגבריאלה בוואטסאפ.";
+const PRESS_BODY = [
+  "ב-30 בנובמבר 2026 פרסם מגזין הבלוק כתבה מאת קרן שרה חיות על תומר יצחק ועל שוק נדל״ן. הכותרת על השער: «איך זה לא קרה קודם?».",
+  "",
+  "הכתבה מתארת מציאות מוכרת למתווכים: הנכסים במקום אחד, הלקוחות במקום אחר, והפניות מתפזרות בין וואטסאפ, קבוצות ומערכות נפרדות. שוק נדל״ן מוצג שם כסביבת עבודה אחת: ניהול העסק, שיתופי פעולה בין משרדים, שיווק, וגבריאלה, עוזרת AI בוואטסאפ.",
+  "",
+  "«נכסים במקום אחד, לקוחות במקום אחר, והזדמנויות שנבלעות בין הודעות הוואטסאפ וקבוצות הפייסבוק.»",
+  "> מתוך הכתבה במגזין הבלוק, מאת קרן שרה חיות.",
+  "",
+  "[הכתבה המלאה במגזין הבלוק](https://www.theblock.co.il/2026/11/30/shuk-nadlan-tomer-yitzhak/)",
+  "",
+  "רוצים לראות את הפלטפורמה מקרוב? [הפלטפורמה למתווכים](/for-brokers)",
+].join("\n");
+const pressHtml = ab.html(PRESS_BODY);
+const pressPage = await serve("article.html", "/article?slug=" + encodeURIComponent(PRESS_SLUG), {
+  slug: PRESS_SLUG, title: PRESS_TITLE, subtitle: PRESS_DESC,
+  published_at: "2026-12-04T06:00:00+00:00", body: PRESS_BODY,
+});
+const pressLd = ldOf(pressPage) as { "@graph"?: Record<string, any>[] } | null;
+const pressNodes = pressLd?.["@graph"] || [];
+const pressArticle = pressNodes.find((n) => n["@type"] === "Article");
+const pressPageNode = pressNodes.find((n) => n["@type"] === "WebPage");
+bodies.push(
+  ["סיכום הבלוק: ציטוט עם ייחוס, וקישורים עם הטקסט שאושר",
+    pressHtml.includes("<blockquote>«נכסים במקום אחד, לקוחות במקום אחר, והזדמנויות שנבלעות בין הודעות הוואטסאפ וקבוצות הפייסבוק.»<footer>מתוך הכתבה במגזין הבלוק, מאת קרן שרה חיות.</footer></blockquote>") &&
+    pressHtml.includes('<a href="https://www.theblock.co.il/2026/11/30/shuk-nadlan-tomer-yitzhak/" rel="noopener" target="_blank">הכתבה המלאה במגזין הבלוק</a>') &&
+    pressHtml.includes('רוצים לראות את הפלטפורמה מקרוב? <a href="/for-brokers">הפלטפורמה למתווכים</a>') &&
+    !pressHtml.includes("nofollow") &&
+    pressHtml.indexOf("הכתבה המלאה") < pressHtml.indexOf("הפלטפורמה למתווכים") &&
+    !ab.html("[x](javascript:alert(1))").includes("<a")],
+  ["סיכום הבלוק: H1 קצר, בלי כותרת משנה גלויה, וכותרת ותיאור כלשונם",
+    pressPage.includes('<h1 class="title" id="articleTitle">איך זה לא קרה קודם?</h1>') &&
+    pressPage.includes('id="articleSubtitle" hidden></p>') &&
+    !pressPage.includes(`id="articleSubtitle">${PRESS_DESC}`) &&
+    pressPage.includes(`<title>${PRESS_TITLE}</title>`) &&
+    pressPage.includes(`id="metaDescription" content="${PRESS_DESC}"`) &&
+    pressPage.includes(`id="ogTitle" content="${PRESS_TITLE}"`) &&
+    pressPage.includes(pressHtml.slice(0, 80))],
+  ["סיכום הבלוק: WebPage + Article, והמקור הוא NewsArticle בלי רישיון",
+    pressNodes.length === 2 && !!pressPageNode && !!pressArticle &&
+    pressArticle.headline === "איך זה לא קרה קודם?" &&
+    pressArticle.name === PRESS_TITLE &&
+    pressArticle.description === PRESS_DESC &&
+    pressArticle.author?.["@type"] === "Organization" &&
+    pressArticle.author?.name === "שוק נדל״ן" &&
+    pressArticle.about?.["@type"] === "Person" &&
+    pressArticle.about?.name === "תומר יצחק" &&
+    Object.keys(pressArticle.about).sort().join() === "@type,name" &&
+    pressArticle.isBasedOn?.["@type"] === "NewsArticle" &&
+    pressArticle.isBasedOn?.datePublished === "2026-11-30" &&
+    pressArticle.isBasedOn?.author?.name === "קרן שרה חיות" &&
+    pressArticle.isBasedOn?.publisher?.name === "מגזין הבלוק" &&
+    pressArticle.isBasedOn?.url === "https://www.theblock.co.il/2026/11/30/shuk-nadlan-tomer-yitzhak/" &&
+    pressArticle.citation?.["@type"] === "NewsArticle" &&
+    pressArticle.citation?.datePublished === "2026-11-30" &&
+    pressPageNode.url === "https://shuknadlan.co.il/article?slug=" + encodeURIComponent(PRESS_SLUG) &&
+    !JSON.stringify(pressLd).includes("3134355") &&
+    !JSON.stringify(pressLd).includes("רישיון") &&
+    !pressNodes.some((n) => n["@type"] === "NewsArticle")],
 );
 for (const [name, pass] of bodies) {
   if (!pass) failed++;
@@ -703,8 +766,8 @@ propHttp.push(
 );
 const ORIG = "https://obookujgolazrwycsiyn.supabase.co/storage/v1/object/public/property-images/a.jpg?token=1";
 const PATH = "https://obookujgolazrwycsiyn.supabase.co/storage/v1/render/image/public/property-images/a.jpg";
-const R800 = `${PATH}?width=800&quality=70`;
-const RSET = [400, 800, 1200, 1600].map((w) => `${PATH}?width=${w}&quality=70 ${w}w`).join(", ");
+const R800 = `${PATH}?width=800&resize=contain&quality=70`;
+const RSET = [400, 800, 1200, 1600].map((w) => `${PATH}?width=${w}&resize=contain&quality=70 ${w}w`).join(", ");
 const amp = (s: string) => s.replace(/&/g, "&amp;");
 const stored = await visible({
   ...VISIBLE_ROW,

@@ -17,6 +17,10 @@ MIG = ROOT / "supabase/migrations/20271121160000_board_cross_source_duplicate.sq
 HISTORY = ROOT / "supabase/migrations/20271119140000_listing_inventory_price_history.sql"
 # גוף scraped_lead_add שהמיגרציה בונה עליו: פייסבוק, גודל, קומה, אזור וחסימת תיווך.
 FACEBOOK = ROOT / "supabase/migrations/20271121120000_facebook_listing_inventory.sql"
+# מאפייני המודעה (מרפסת, ממ״ד, מעלית...) ומצב הנכס. מחליפה את listing_inventory_sync.
+FEATURES = ROOT / "supabase/migrations/20271214090000_listing_inventory_features.sql"
+# מדלן: בלי טלפון אין ליד, ופרסום חוזר לא נפתח לפני 30 יום. מחליפה את הפונקציה שוב.
+MADLAN_LEAD = ROOT / "supabase/migrations/20280106090000_madlan_lead_phone_dedupe.sql"
 DB = os.environ.get("BOARD_CROSS_SOURCE_DB", "board_cross_source_test")
 C1 = "11111111-1111-1111-1111-111111111111"
 C2 = "22222222-2222-2222-2222-222222222222"
@@ -391,6 +395,234 @@ def facebook_helpers():
     return "\n".join(out)
 
 
+def listing_features(sync):
+    """מאפיין נשמר רק כ-true, חסר אינו דורס, ושאר הסנכרון לא השתנה."""
+    # העמודות מגיעות מהמיגרציה של המאפיינים. הפונקציה החיה היא זו שאחריה,
+    # והיא רצה פעמיים: המיגרציה חייבת להיות אידמפוטנטית.
+    psql(DB, FEATURES)
+    psql(DB, MADLAN_LEAD)
+    psql(DB, MADLAN_LEAD)
+    base = "https://www.yad2.co.il/realestate/item/"
+    feats = """
+      select string_agg(array_to_string(features, '+') || '/' || coalesce(condition, '-'),
+                        ',' order by external_ref)
+        from public.listing_inventory where external_ref ~ '/ft[0-9]$'
+    """
+
+    def feat(ref, price, extra=""):
+        return ("jsonb_build_object('url', '%s%s', 'deal_type', 'sale', 'rooms', 3, "
+                "'price', %s, 'property_type', 'דירה'%s)" % (base, ref, price, extra))
+
+    got = sync("yad2", "טבריה", [
+        feat("ft1", 1310000, ", 'balcony', true, 'mamad', true, 'elevator', true, 'parking', true,"
+                             " 'storeroom', true, 'air_conditioner', true, 'condition', 'חדש מקבלן'"),
+        # false, מחרוזת (גם "true"), 1 וריק: אף אחד מהם אינו "סומן", ואינו "אין".
+        feat("ft2", 1520000, ", 'balcony', false, 'mamad', 'כן', 'elevator', 1, 'parking', '',"
+                             " 'storeroom', null, 'air_conditioner', 'true', 'condition', '   '"),
+        # טלפון שחוצה את התו ה-40: נזרק כולו, ולא נשמרת התחלה שלו.
+        feat("ft3", 1730000, ", 'condition', 'משופץ מהיסוד, שמור מאוד, כניסה מיידית 052-1111111'"),
+        feat("ft4", 1940000, ", 'condition', 'משופץ, dana@example.com'"),
+    ])
+    if not got.startswith("4|0|0|0|true|false|added,new_leads,price_changes,removals_skipped,removed,seeded,updated"):
+        fail(f"סנכרון עם מאפיינים: {got}")
+    eq(feats, "ac+balcony+elevator+mamad+parking+storage/חדש מקבלן,/-,/-,/-", "קליטת מאפיינים")
+
+    # פריט בלי השדות, ופריט עם false, אינם דורסים true שכבר נשמר. מאפיין חדש מתווסף.
+    got = sync("yad2", "טבריה", [
+        feat("ft1", 1310000, ", 'elevator', false"),
+        feat("ft2", 1520000),
+        feat("ft3", 1730000),
+        feat("ft4", 1940000, ", 'mamad', true, 'condition', 'משופץ'"),
+    ])
+    if not got.startswith("0|4|0|0|false|false|"):
+        fail(f"סנכרון שני עם מאפיינים: {got}")
+    eq(feats, "ac+balcony+elevator+mamad+parking+storage/חדש מקבלן,/-,/-,mamad/משופץ", "חסר דרס מאפיין")
+
+    # הגוף החדש גם במסלולים שאינם זריעה: מודעה חדשה פותחת ליד, ומודעה שנעלמה יורדת.
+    got = sync("yad2", "טבריה", [
+        feat("ft1", 1310000),
+        feat("ft2", 1520000),
+        feat("ft3", 1730000),
+        feat("ft5", 2150000, ", 'parking', true"),
+    ])
+    if not got.startswith("1|3|1|1|false|false|"):
+        fail(f"מודעה חדשה וירידה אחרי המיגרציה: {got}")
+    eq("""
+      select (i.scraped_lead_id is not null)::text || '|' || array_to_string(i.features, '+')
+             || '|' || (select (removed_at is not null)::text || '|' || array_to_string(features, '+')
+                          from public.listing_inventory where external_ref like '%/ft4')
+        from public.listing_inventory i where i.external_ref like '%/ft5'
+    """, "true|parking|true|mamad", "ליד, ירידה ומאפיינים אחרי המיגרציה")
+
+
+def madlan_lead_gate(sync):
+    """מדלן בלי טלפון לא פותח ליד. אותו מזהה או אותו טלפון ב-30 יום לא נפתח שוב.
+    יד2 בלי טלפון נשאר ליד. המלאי, המחיקה והמחיר לא נעצרים."""
+    psql(DB, sql_text=r"""
+      create or replace function public.normalize_msisdn(p_phone text)
+      returns text language plpgsql immutable strict set search_path = '' as $n$
+      declare d text;
+      begin
+        d := regexp_replace(p_phone, '\D', '', 'g');
+        if d = '' then return null; end if;
+        if left(d, 2) = '00' then d := substr(d, 3); end if;
+        if left(d, 3) = '972' then d := '972' || ltrim(substr(d, 4), '0');
+        elsif left(d, 1) = '0' then d := '972' || substr(d, 2);
+        elsif left(d, 1) = '5' and length(d) = 9 then d := '972' || d;
+        end if;
+        if length(d) < 10 then return null; end if;
+        return d;
+      end $n$;
+      create or replace function public.madlan_switchboard_phone(p text)
+      returns boolean language sql immutable set search_path = '' as $s$
+        select regexp_replace(coalesce(p, ''), '\D', '', 'g')
+               ~ '^(972)?0?(73|83|93|33)[0-9]{7}$'
+      $s$;
+      alter table public.leads
+        add column if not exists phone_e164 text
+        generated always as (public.normalize_msisdn(raw_phone)) stored;
+    """)
+
+    def item(url, price, phone=None):
+        extra = ", 'raw_phone', '%s'" % phone if phone else ""
+        return (
+            "jsonb_build_object('url', '%s', 'deal_type', 'sale', 'rooms', 4, "
+            "'price', %s, 'property_type', 'דירה'%s)" % (url, price, extra)
+        )
+
+    base = "https://www.madlan.co.il/listings/"
+    city = "קריית טבעון"
+    seed = item(base + "seed1", 1000000, "052-555-0101")
+    first = sync("madlan", city, [seed])
+    if not first.startswith("1|0|0|0|true|false|"):
+        fail("זריעת מדלן: " + first)
+    psql(DB, sql_text="""
+      update public.listing_inventory_seeds
+         set item_count = 100, seeded_at = now() - interval '10 days'
+       where source = 'madlan' and city = 'קריית טבעון'
+    """)
+    notes = psql(DB, sql_text="select count(*)::text from public._notify_log")
+    opened = sync("madlan", city, [seed, item(base + "nophone", 1100000)])
+    if not opened.startswith("1|1|0|0|false|false|"):
+        fail("מדלן בלי טלפון פתח ליד: " + opened)
+    eq("""
+      select coalesce(lead_skip_reason, '') || '|' || (scraped_lead_id is null)::text
+             || '|' || price::int::text
+        from public.listing_inventory
+       where external_ref = 'madlan.co.il/listings/nophone'
+    """, "missing_phone|true|1100000", "דילוג בלי טלפון")
+    if psql(DB, sql_text="select count(*)::text from public._notify_log") != notes:
+        fail("מודעה בלי טלפון שלחה התראה")
+    changed = sync("madlan", city, [seed, item(base + "nophone", 1200000)])
+    if not changed.startswith("0|2|0|0|false|false|"):
+        fail("שינוי מחיר בלי טלפון: " + changed)
+    eq("""
+      select count(*)::text from public.listing_inventory_price_history
+       where source = 'madlan' and city = 'קריית טבעון'
+    """, "1", "שינוי מחיר נרשם בלי ליד")
+    # התמונה הקודמת השאירה את nophone. עכשיו היא יורדת, בלי ליד.
+    gone = sync("madlan", city, [seed])
+    if not gone.startswith("0|1|1|0|false|false|"):
+        fail("הסרה של מודעה בלי טלפון: " + gone)
+    eq("""
+      select (removed_at is not null)::text || '|' || (scraped_lead_id is null)::text
+        from public.listing_inventory
+       where external_ref = 'madlan.co.il/listings/nophone'
+    """, "true|true", "ירדה בלי ליד")
+
+    personal = sync("madlan", city, [seed, item(base + "p1", 1300000, "052-555-0199")])
+    if not personal.startswith("1|1|0|1|false|false|"):
+        fail("מדלן עם טלפון לא נפתח: " + personal)
+    again = sync("madlan", city, [
+        seed,
+        item(base + "p1", 1300000, "052-555-0199"),
+        item(base + "p2", 1310000, "972525550199"),
+    ])
+    if not again.startswith("1|2|0|0|false|false|"):
+        fail("אותו טלפון נפתח שוב: " + again)
+    eq("""
+      select coalesce(lead_skip_reason, '') || '|' || (scraped_lead_id is null)::text
+        from public.listing_inventory
+       where external_ref = 'madlan.co.il/listings/p2'
+    """, "recent_lead|true", "כפילות טלפון")
+
+    psql(DB, sql_text="""
+      insert into public.leads (lead_type, source, external_ref, raw_phone, status)
+      values ('owner_inbound', 'facebook_group', 'facebook.com/x', '052-555-0188', 'unlocked');
+    """)
+    held = [
+        seed,
+        item(base + "p1", 1300000, "052-555-0199"),
+        item(base + "p2", 1310000, "972525550199"),
+    ]
+    via_lead = sync("madlan", city, held + [
+        item(base + "fromlead", 1400000, "0525550188"),
+    ])
+    if not via_lead.startswith("1|3|0|0|false|false|"):
+        fail("טלפון שכבר ב-leads נפתח: " + via_lead)
+    eq("""
+      select lead_skip_reason from public.listing_inventory
+       where external_ref = 'madlan.co.il/listings/fromlead'
+    """, "recent_lead", "phone_e164")
+
+    psql(DB, sql_text="""
+      insert into public.leads (lead_type, source, external_ref, raw_phone, status)
+      values ('owner_inbound', 'madlan', 'madlan.co.il/listings/sameid',
+              '052-555-0177', 'unlocked');
+    """)
+    held = held + [item(base + "fromlead", 1400000, "0525550188")]
+    same = sync("madlan", city, held + [
+        item(base + "sameid", 1500000, "052-555-0166"),
+    ])
+    if not same.startswith("1|4|0|0|false|false|"):
+        fail("אותו מזהה מודעה נפתח: " + same)
+    eq("""
+      select lead_skip_reason from public.listing_inventory
+       where external_ref = 'madlan.co.il/listings/sameid'
+    """, "recent_lead", "מזהה מודעה")
+    psql(DB, sql_text="""
+      update public.leads
+         set created_at = now() - interval '31 days'
+       where external_ref = 'madlan.co.il/listings/sameid';
+      update public.listing_inventory
+         set lead_attempted_at = now() - interval '31 days'
+       where external_ref = 'madlan.co.il/listings/sameid';
+    """)
+    held = held + [item(base + "sameid", 1500000, "052-555-0166")]
+    reoffer = sync("madlan", city, held)
+    if not reoffer.startswith("0|5|0|1|false|false|"):
+        fail("אחרי 30 יום מודעה חיה לא נפתחה: " + reoffer)
+    eq("""
+      select (scraped_lead_id is not null)::text || '|' || coalesce(lead_skip_reason, '')
+        from public.listing_inventory
+       where external_ref = 'madlan.co.il/listings/sameid'
+    """, "true|", "פתיחה מחדש")
+
+    sw = sync("madlan", city, held + [
+        item(base + "sw1", 1600000, "073-111-0001"),
+        item(base + "sw2", 1610000, "0731110001"),
+    ])
+    if not sw.startswith("2|5|0|2|false|false|"):
+        fail("מרכזיה אוחדה בטעות: " + sw)
+
+    ycity = "יבנה"
+    ybase = "https://www.yad2.co.il/realestate/item/"
+    yseed = sync("yad2", ycity, [item(ybase + "y1", 900000, "052-555-0102")])
+    if not yseed.startswith("1|0|0|0|true|false|"):
+        fail("זריעת יד2: " + yseed)
+    psql(DB, sql_text="""
+      update public.listing_inventory_seeds
+         set item_count = 100, seeded_at = now() - interval '10 days'
+       where source = 'yad2' and city = 'יבנה'
+    """)
+    yopen = sync("yad2", ycity, [
+        item(ybase + "y1", 900000, "052-555-0102"),
+        item(ybase + "y-none", 910000),
+    ])
+    if not yopen.startswith("1|1|0|1|false|false|"):
+        fail("יד2 בלי טלפון לא נפתח: " + yopen)
+
+
 def main():
     static_checks()
     subprocess.check_call(["dropdb", "--if-exists", "--maintenance-db=postgres", DB])
@@ -755,6 +987,8 @@ def main():
         "true",
         "service_role על פונקציית ההתאמה",
     )
+    listing_features(sync)
+    madlan_lead_gate(sync)
     print("board cross source: ok")
 
 

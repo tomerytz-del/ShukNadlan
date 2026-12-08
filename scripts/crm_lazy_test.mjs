@@ -35,7 +35,7 @@ const BOOT_SRC = [
 const SECTION_SRC = [
   'markets.js', 'agency-markets.js', 'contact-import.js', 'crm-office.js',
   'crm-ui.js', 'crm-settings.js', 'crm-areas.js', 'crm-profile-pages.js',
-  'crm-leads.js', 'crm-properties.js', 'crm-matches.js', 'crm-suggestions.js',
+  'crm-leads.js', 'crm-properties.js', 'crm-external-exclusivity.js', 'crm-matches.js', 'crm-suggestions.js', 'crm-whats-new.js',
   'crm-coach.js', 'crm-office-dashboard.js', 'crm-my-dashboard.js',
   'crm-team-dashboard.js', 'crm-showcase.js', 'crm-teams.js', 'crm-home.js',
   'crm-onboarding.js', 'crm-profile-nudge.js', 'crm-csm.js',

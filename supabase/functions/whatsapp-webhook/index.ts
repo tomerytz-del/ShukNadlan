@@ -48,6 +48,14 @@ import {
   warmPromptCache,
 } from "./agent.ts";
 import { type PublicConversationState, runPublicTurn, warmPublicPromptCache } from "./public-agent.ts";
+import {
+  FORWARDED_FLAGGED_DENIED,
+  FORWARDED_FLAGGED_HISTORY,
+  FORWARDED_MARK,
+  forwardedNotice,
+  hasForwardedGuard,
+  inboundText,
+} from "../_shared/injection-scan.ts";
 import { serviceMarketLabels as marketLabelsOf } from "../_shared/service-markets.ts";
 import { loadAgency } from "../_shared/agency-lookup.ts";
 import { collapseCreatedPropertyEdits } from "./listing-defaults.ts";
@@ -134,6 +142,7 @@ import {
 } from "../_shared/notif-cadence.ts";
 import { directPostUrl } from "../_shared/open-demand-brief.ts";
 import { runEmailIntake } from "./email-intake.ts";
+import { planningSheetIntake } from "./planning-sheet-intake.ts";
 import {
   docKind,
   documentToText,
@@ -146,7 +155,11 @@ import {
   wrapDocument,
   wrapRecording,
 } from "./media-intake.ts";
+import { exclusivityStagedLine, stageExternalFile } from "../_shared/external-agreement-run.ts";
+import { isExclusivityCaption } from "../_shared/external-agreement-decide.ts";
 import { handleWaSignVerify } from "../_shared/agreement-wa-verify.ts";
+import { VIDEOS_BUCKET } from "../_shared/property-video.ts";
+import { checkVideo, pendingVideoFolder, VIDEO_CRM_WHERE, videoReceivedLine } from "./video-intake.ts";
 import { handleLawyerLeadVerify } from "../_shared/lawyer-lead-wa.ts";
 import { feedbackToMeeting, parseMeetingPayload, respondToMeeting } from "../_shared/meeting-client.ts";
 import {
@@ -903,6 +916,56 @@ async function storeImageBytes(
   return supabase.storage.from(IMAGES_BUCKET).getPublicUrl(path).data.publicUrl;
 }
 
+/**
+ * סרטון שהסוכן/ת שלח/ה: מוריד, בודק (סוג, משקל, אורך) ושומר כ"ממתין" בתיקיית
+ * הוואטסאפ של הסוכן/ת. סרטון ממתין קודם נמחק - יש תמיד אחד, האחרון.
+ */
+async function storeInboundVideo(
+  mediaId: string,
+  mimeHint: string,
+  agentId: string,
+): Promise<{ ok: true; seconds: number | null } | { ok: false; error: string; reply: string }> {
+  const retry = "לא הצלחתי לשמור את הסרטון. אפשר לנסות לשלוח אותו שוב? ואפשר גם להעלות מה-CRM: " + VIDEO_CRM_WHERE;
+  const bucket = supabase.storage.from(VIDEOS_BUCKET);
+  const folder = pendingVideoFolder(agentId);
+  // ממתין קודם יורד גם כשהחדש נדחה: אחרת "צרפי את הסרטון" אחרי דחייה היה
+  // מצרף סרטון של נכס אחר מהבוקר.
+  const dropOld = async () => {
+    const { data } = await bucket.list(folder, { limit: 20 });
+    const paths = (data || []).filter((f) => f.id).map((f) => `${folder}/${f.name}`);
+    if (paths.length) await bucket.remove(paths).catch(() => {});
+  };
+  const reject = async (check: { code: string; reply: string }) => {
+    await dropOld();
+    return { ok: false as const, error: `video_${check.code}`, reply: check.reply };
+  };
+  // סוג שלא יתנגן נדחה לפי מה ש-Meta הצהירה, לפני שמורידים את הקובץ.
+  if (mimeHint) {
+    const early = checkVideo(new Uint8Array(0), mimeHint);
+    if (!early.ok) return reject(early);
+  }
+  let file: { bytes: Uint8Array; mimeType: string };
+  try {
+    [file] = await Promise.all([downloadMedia(mediaId), dropOld()]);
+  } catch (err) {
+    console.error("video download failed", err);
+    return { ok: false, error: "media_download_failed", reply: retry };
+  }
+  const check = checkVideo(file.bytes, file.mimeType);
+  if (!check.ok) return reject(check);
+
+  const { error } = await bucket.upload(`${folder}/${crypto.randomUUID()}.${check.ext}`, file.bytes, {
+    contentType: check.mime,
+    cacheControl: "31536000",
+    upsert: false,
+  });
+  if (error) {
+    console.error("video upload failed", error);
+    return { ok: false, error: "video_upload_failed", reply: retry };
+  }
+  return { ok: true, seconds: check.seconds };
+}
+
 /** מתמללת הודעה קולית דרך Whisper. מחזירה null אם אין מפתח/נכשל.
  *  הצינור המשותף (‏_shared/whisper.ts) מנסה שוב בשם אחר כשהקובץ נדחה
  *  כ-"Invalid file format" - הקלטות מאנדרואיד (מעטפת 3gp, ‏aac) נדחו כאן
@@ -1011,10 +1074,25 @@ async function contactsToText(raw: unknown, agentId: string): Promise<string> {
 
 /** ‏Meta מסמנת הודעה מועברת ב-`context.forwarded`. בלי הסימון הזה המודל היה
  *  קורא "תוריד לי את המחיר" של לקוח/ה כהוראה של הסוכן/ת. */
+/**
+ * בדיקת ההזרקה על טקסט שנכנס לעוזרת של הסוכנים (‏injection-scan.ts). נסרק
+ * **הטקסט הגולמי** של ההודעה, לפני שהקוד מוסיף לו בלוקים משלו. מחזיר שורה
+ * שנצמדת להודעה. מחזיר את ההודעה כפי שהיא נכנסת לתור: סימון מועברת, הטקסט, והשורה.
+ *
+ * מועברת: כל הסוגים, והתור רץ בקריאה בלבד (‏hasForwardedGuard ב-playTextTurn).
+ * מוקלדת: הסוכן/ת נותן/ת את ההוראות, ולכן רק זהירות - בלי צמצום כלים.
+ */
+function inbound(body: string, msg: Record<string, any>, agentId: string): string {
+  const forwarded = !!forwardedPrefix(msg);
+  const { text, findings } = inboundText(body, forwarded);
+  if (findings.length) {
+    console.warn("agent inbound injection flagged", agentId, forwarded ? "forwarded" : "typed", JSON.stringify(findings));
+  }
+  return text;
+}
+
 function forwardedPrefix(msg: Record<string, any>): string {
-  return msg.context?.forwarded || msg.context?.frequently_forwarded
-    ? "[הודעה מועברת - נכתבה במקור על ידי מישהו אחר]\n"
-    : "";
+  return msg.context?.forwarded || msg.context?.frequently_forwarded ? FORWARDED_MARK + "\n" : "";
 }
 
 // ---------------------------------------------------------------------------
@@ -2680,8 +2758,8 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
           return;
         }
       }
-      userText = forwardedPrefix(msg) + (msg.text?.body || "") +
-        (await catalogLinksToText(String(msg.text?.body || ""), agent.id, from));
+      const body = String(msg.text?.body || "");
+      userText = inbound(body, msg, agent.id) + (await catalogLinksToText(body, agent.id, from));
       break;
     }
 
@@ -2694,6 +2772,21 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       break;
 
     case "image": {
+      // תמונה של הסכם בלעדיות (המילה בכיתוב): נשמרת בדלי הפרטי ולא כתמונת נכס, כדי שלא תתפרסם
+      if (isExclusivityCaption(msg.image?.caption)) {
+        try {
+          const f = await downloadMedia(msg.image.id);
+          const stagedId = await stageExternalFile(supabase, agent, f.bytes, f.mimeType, null);
+          if (stagedId) {
+            userText = exclusivityStagedLine(String(msg.image.caption || ""), stagedId);
+            break;
+          }
+        } catch (err) {
+          console.error("exclusivity image stage failed", err);
+        }
+        await reply(from, "לא הצלחתי לשמור את המסמך. אפשר לנסות לשלוח אותו שוב?", agent.id);
+        return;
+      }
       try {
         newImageUrl = await storeImage(msg.image.id, agent.id);
       } catch (err) {
@@ -2703,7 +2796,24 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
         await reply(from, "לא הצלחתי לשמור את התמונה. אפשר לנסות לשלוח אותה שוב?", agent.id);
         return;
       }
-      userText = msg.image?.caption ? forwardedPrefix(msg) + msg.image.caption : "";
+      userText = msg.image?.caption ? inbound(String(msg.image.caption), msg, agent.id) : "";
+      break;
+    }
+
+    // סרטון: נשמר בדלי property-videos תחת `<agent>/whatsapp/`, והתור מקבל
+    // שורת סימון. הצירוף עצמו הוא `attach_video`, ורק לנכס שהסוכן/ת אמר/ה
+    // (‏video-intake.ts). עד 1.12.2026 סרטון נענה במשפט קבוע ולא נשמר, והתור
+    // שאחריו ענה "לא הגיע אליי סרטון".
+    case "video": {
+      const stored = await storeInboundVideo(String(msg.video?.id || ""), String(msg.video?.mime_type || ""), agent.id);
+      if (!stored.ok) {
+        await supabase.from("whatsapp_messages").update({ error: stored.error })
+          .eq("wa_message_id", msg.id);
+        await reply(from, stored.reply, agent.id);
+        return;
+      }
+      const caption = String(msg.video?.caption || "").trim();
+      userText = videoReceivedLine(stored.seconds) + (caption ? "\n" + inbound(caption, msg, agent.id) : "");
       break;
     }
 
@@ -2739,6 +2849,18 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
         return;
       }
 
+      // הסכם בלעדיות שנחתם מחוץ למערכת (PDF או תמונה, המילה בכיתוב): נשמר בדלי הפרטי, ולא נקרא כטקסט
+      // לשיחה (יש בו פרטים של הבעלים). הצירוף לנכס הוא external_exclusivity_upload.
+      if ((kind === "pdf" || kind === "image") && isExclusivityCaption(caption)) {
+        const stagedId = await stageExternalFile(supabase, agent, file.bytes, file.mimeType, fileName || null);
+        if (!stagedId) {
+          await reply(from, "לא הצלחתי לשמור את המסמך. אפשר לשלוח אותו שוב כ-PDF או כתמונה, עד 7MB?", agent.id);
+          return;
+        }
+        userText = exclusivityStagedLine(caption, stagedId);
+        break;
+      }
+
       // תמונה שנשלחה כקובץ ולא כתמונה - אותו טיפול כמו תמונה רגילה.
       if (kind === "image") {
         newImageUrl = await storeImageBytes(file.bytes, file.mimeType, agent.id).catch(() => null);
@@ -2746,8 +2868,28 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
           await reply(from, "לא הצלחתי לשמור את התמונה. אפשר לנסות לשלוח אותה שוב?", agent.id);
           return;
         }
-        userText = caption ? forwardedPrefix(msg) + caption : "";
+        userText = caption ? inbound(caption, msg, agent.id) : "";
         break;
+      }
+
+      // "דף מידע תכנוני" של הוועדה: נשמר לחלקה, והתשובה היא רק הכפתור לדף הבדיקה -
+      // לא טקסט עם הזכויות (הסקיל planning-page). כל דבר אחר, וכל כשל, ממשיך
+      // למסלול הרגיל של מסמכים. ‏planning-sheet-intake.ts.
+      if (kind === "pdf") {
+        const sheet = await planningSheetIntake({
+          supabase, agentId: agent.id, bytes: file.bytes, caption, siteBase: SITE_BASE,
+        });
+        if (sheet) {
+          // התור נסגר כאן, ולכן ההודעה הנכנסת נרשמת כאן (כמו במסלול הרגיל למטה)
+          await supabase.from("whatsapp_messages")
+            .update({ body: `[מסמך] ${fileName || file.mimeType}` }).eq("wa_message_id", msg.id);
+          if (sheet.kind === "cta") {
+            await sendOutbox(from, [sheet], agent.id);
+          } else {
+            await reply(from, sheet.text, agent.id);
+          }
+          return;
+        }
       }
 
       let result: MediaResult;
@@ -2771,7 +2913,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       if (kind === "audio" && voiceNote) {
         // הקלטה מועברת היא לרוב לקוח/ה שמתאר/ת מה מחפש/ת — הסימון הוא מה
         // שמבדיל אותה מהוראה קולית של הסוכן/ת עצמו/ה.
-        userText = forwardedPrefix(msg) + result.text;
+        userText = inbound(result.text, msg, agent.id);
       } else if (kind === "audio") {
         userText = wrapRecording(result.text, fileName, forwarded) +
           (caption ? `\nהסוכן/ת כתב/ה עם הקובץ: ${caption}` : "");
@@ -2963,8 +3105,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     default:
       await reply(
         from,
-        "אני יודעת לקבל טקסט, תמונות, הודעות קוליות, הקלטות שיחה, מסמכים (PDF, ‏Word, ‏Excel) ואנשי קשר. " +
-          "סרטונים אפשר להעלות מהדשבורד.",
+        "אני יודעת לקבל טקסט, תמונות, הודעות קוליות, סרטון לנכס, הקלטות שיחה, מסמכים (PDF, ‏Word, ‏Excel) ואנשי קשר.",
         agent.id,
       );
       return;
@@ -3086,7 +3227,9 @@ async function playTextTurn(opts: {
   if (turnImage) content.push({ type: "image", source: { type: "url", url: turnImage } });
   content.push({ type: "text", text: turnText });
   conv.introduce = !(await assistantIntroduced(agent.id));
-  const mediaTurn = hasMediaBlock(turnText);
+  // מסמך/הקלטה, או הודעה מועברת שבדיקת ההזרקה סימנה: קריאה בלבד
+  const flaggedForward = hasForwardedGuard(turnText);
+  const mediaTurn = hasMediaBlock(turnText) || flaggedForward;
   let answer: string;
   const outbox: OutboxItem[] = [];
   const clock = takeTurnClock(agent.id, timing.startedAt);
@@ -3102,9 +3245,12 @@ async function playTextTurn(opts: {
       conv,
       outbox,
       userContent: content,
-      userSummary: (turnImage ? "[תמונה] " : "") + (mediaTurn ? mediaForHistory(turnText) : turnText),
+      userSummary: (turnImage ? "[תמונה] " : "") +
+        (flaggedForward ? FORWARDED_FLAGGED_HISTORY : hasMediaBlock(turnText) ? mediaForHistory(turnText) : turnText),
       signal: opts.signal,
-      ...(mediaTurn ? { allowedTools: MEDIA_TOOLS, deniedToolMessage: MEDIA_TOOLS_DENIED } : {}),
+      ...(mediaTurn
+        ? { allowedTools: MEDIA_TOOLS, deniedToolMessage: flaggedForward ? FORWARDED_FLAGGED_DENIED : MEDIA_TOOLS_DENIED }
+        : {}),
     });
   } catch (err) {
     if (opts.signal?.aborted || (err as { name?: string })?.name === "AbortError") {
@@ -3132,6 +3278,8 @@ async function playTextTurn(opts: {
     return "work";
   }
   await saveConversation(agent.id, from, conv);
+  // האזהרה מודבקת בקוד, ולכן אינה תלויה במה שהמודל כתב
+  if (flaggedForward) answer = `${forwardedNotice()}\n\n${answer}`;
   const sendStartedAt = Date.now();
   await reply(from, answer + (await profileNudge(agent.id, conv)), agent.id);
   const sendMs = Date.now() - sendStartedAt;

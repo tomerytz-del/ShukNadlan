@@ -114,6 +114,14 @@ $0.006 ≈ ‏31 אגורות; מספר $5.5 לחודש. אחסון ב-Twilio א
   (`callInsightsHtml` ב-`assets/crm-leads.js`, משותף לשורת השיחה, לתצוגת
   המשרד ולכרטיס הליד). ‏`docs/call-tracking.md`, "תגיות, הצעד הבא ושיחה שנקטעה".
 
+## 7ב. המנטור עובר על השיחה
+
+`reviewAgentCall` (`_shared/call-review.ts`) רץ **אחרי** הסיכום, ההודעה ומחיקת ההקלטה מ-Twilio, ולעולם
+לא זורק - כשל נרשם ב-`agent_calls.review_error`. הודעה קולית ותמלול קצר מ-200 תווים לא מנותחים.
+ב-CRM הניתוח נטען רק כשנפתח (`callReviewLoad`), ואל תוסיפו את `review` לשאילתות של היומן או
+הלידים. סוג התנגדות או שלב חדש - ב-`call-review-format.ts` **וגם** ב-`CALL_OBJECTION_HE` / `CALL_STAGE_HE`
+(‏`office_coach_test`). `docs/call-tracking.md`, "המנטור עובר על השיחה".
+
 ## 7א. תא קולי
 
 שיחה שלא נענתה מקבלת `<Record>` (‏`voicemailXml`) ולא "נחזור אליכם" - **רק

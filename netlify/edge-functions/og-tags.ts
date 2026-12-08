@@ -123,11 +123,16 @@ import { registry } from "./lib/markets.ts";
 import "../../assets/air-living.js";
 import "../../assets/listing-title.js";
 
-type ArticleBlock = { tag: "p" | "h2" | "blockquote" | "ul"; text?: string; items?: string[]; lead?: boolean };
+type ArticleBlock = { tag: "p" | "h2" | "blockquote" | "ul"; text?: string; items?: string[]; lead?: boolean; cite?: string };
 const shared = globalThis as unknown as {
   ShukArticleBody: {
     parse: (text: string) => ArticleBlock[];
     html: (text: string) => string;
+    isPressSummary: (a: Record<string, unknown>) => boolean;
+    pageH1: (a: Record<string, unknown>) => string;
+    pressDocumentTitle: (a: Record<string, unknown>) => string;
+    pressDescription: (a: Record<string, unknown>) => string;
+    pressJsonLd: (a: Record<string, unknown>, canonical: string) => Record<string, unknown>;
   };
   ShukAgencyAbout: { paragraphs: (a: Record<string, unknown>) => string[] };
   ShukAgencyPlace?: {
@@ -378,7 +383,7 @@ const num = (n: unknown): string => {
    נוסח כמו publicHeadline ב-assets/property.js. גוש, חלקה וקואורדינטות
    לא נכנסים. docs/property-address-privacy.md. */
 
-const APARTMENT_TYPES = new Set(["דירה", "דירת גן", "גג/פנטהאוז", "דופלקס", "טריפלקס"]);
+const APARTMENT_TYPES = new Set(["דירה", "דירת גן", "גג/פנטהאוז", "מיני פנטהאוז", "דופלקס", "טריפלקס"]);
 const HOUSE_TYPES = new Set(["בית פרטי/קוטג'", "דו משפחתי"]);
 
 /* ‏Accommodation (דירה/בית) נושא חדרים, שטח וקומה; נכס מסחרי או מגרש אינו
@@ -476,6 +481,7 @@ const LISTING_NOUN: Record<string, string> = {
   "דירת גן": "דירת גן",
   "דירת גג": "דירת גג",
   "גג/פנטהאוז": "פנטהאוז",
+  "מיני פנטהאוז": "מיני פנטהאוז",
   "דופלקס": "דופלקס",
   "טריפלקס": "טריפלקס",
   "בית פרטי/קוטג'": "בית פרטי",
@@ -605,15 +611,12 @@ const AFULA_HOODS: Record<string, string> = {
   "רובע יזרעאל": "רובע-יזרעאל",
 };
 
-/* מכירה בעפולה (לא מסחרי) מצביעה לדף הדירות. השכרה ומסחרי נשארים על /.
-   אותו נתיב ב-listingCrumbHtml וב-renderPropCrumbs ב-assets/property.js. */
+/* עפולה מצביעה לדף העיר, בכל סוג עסקה. אותו נתיב ב-listingCrumbHtml
+   וב-renderPropCrumbs ב-assets/property.js. */
 function cityCrumbPath(p: Record<string, unknown>): string {
   const city = String(p.city || "").trim();
   if (city !== "עפולה") return "";
-  if (String(p.deal_type || "") === "sale" && String(p.category || "") !== "commercial") {
-    return "/afula/דירות-למכירה";
-  }
-  return "/";
+  return "/afula";
 }
 
 function listingCrumbs(p: Record<string, unknown>, title: string, url: string) {
@@ -797,6 +800,14 @@ function floorLabel(p: Record<string, unknown>): string {
   return p.total_floors ? base + " מ־" + p.total_floors : base;
 }
 
+/* השדה garden_sqm הוא "גינה / מרפסת" בטופס. העתק של outdoorLabel ב-assets/property.js:
+   פנטהאוז / גג, או קומה 4 ומעלה - מרפסת; כל השאר - גינה (הסף של has_own_garden). */
+function outdoorLabel(p: Record<string, unknown>): string {
+  const t = String(p.property_type ?? "");
+  if (/פנטהאוז|גג/.test(t)) return "מרפסת";
+  return Number(p.floor) >= 4 ? "מרפסת" : "גינה";
+}
+
 function specPillsHtml(p: Record<string, unknown>): string {
   const isRent = p.deal_type === "rent";
   const moveIn = p.move_in_date
@@ -809,7 +820,7 @@ function specPillsHtml(p: Record<string, unknown>): string {
   add(floorLabel(p), p.floor === 0 || p.floor === "0" ? "גישה ישירה" : "קומה");
   if (heNum(p.price_per_sqm)) add(heNum(p.price_per_sqm) + " ₪", isRent ? "למ״ר לחודש" : "מחיר למ״ר");
   if (heNum(p.built_size_sqm)) add(heNum(p.built_size_sqm) + " מ״ר", "שטח בנוי");
-  if (heNum(p.garden_sqm)) add(heNum(p.garden_sqm) + " מ״ר", "גינה");
+  if (heNum(p.garden_sqm)) add(heNum(p.garden_sqm) + " מ״ר", outdoorLabel(p));
   const airLiving = (globalThis as { ShukAirLiving?: {
     customerLivingLine: (v: unknown) => string;
     customerAirLine: (v: unknown) => string;
@@ -1943,6 +1954,23 @@ async function articleMeta(key: string): Promise<MetaResult> {
      בעורך עם תגיות יוצא כטקסט, כמו בדפדפן. */
   const bodyHtml = shared.ShukArticleBody.html(String(a.body || ""));
   const subtitle = String(a.subtitle || "").trim();
+
+  /* ‏סיכום מגזין הבלוק: כותרת המסמך והתיאור מהשורה, ה-H1 קצר, בלי כותרת
+     משנה גלויה, ו-JSON-LD של WebPage + Article (לא NewsArticle). */
+  if (shared.ShukArticleBody.isPressSummary(a)) {
+    return {
+      title: shared.ShukArticleBody.pressDocumentTitle(a),
+      description: shared.ShukArticleBody.pressDescription(a),
+      image,
+      canonical,
+      publishedAt,
+      modifiedAt: updatedAt && updatedAt !== publishedAt ? updatedAt : undefined,
+      jsonLd: shared.ShukArticleBody.pressJsonLd(a, canonical),
+      fills: [{ id: "articleTitle", text: shared.ShukArticleBody.pageH1(a) }],
+      reveal: [],
+      inner: bodyHtml ? [{ id: "articleBody", html: bodyHtml }] : [],
+    };
+  }
 
   return {
     title: clamp(`${a.title || "כתבה"} | ${SITE_NAME}`, 90),

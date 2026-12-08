@@ -225,7 +225,7 @@ async function loadCsm(force){
 
 // רשומים על csm_staff.id (היא), ולכן לא בתצוגת הפיקוח ב-CRM
 // יומן השיחות (calls) אינו כאן: מנהל/ת הפלטפורמה רואה אותו כמו הצוות (csm_calls פתוחה ל-current_is_csm)
-const CSM_STAFF_TABS = ['today', 'mentor', 'insights', 'agenda', 'notifications', 'settings'];
+const CSM_STAFF_TABS = ['today', 'queue', 'mentor', 'insights', 'agenda', 'notifications', 'settings'];
 
 function csmRender(){
   const ctx = csmCtx();
@@ -258,6 +258,10 @@ function csmRender(){
   else if (csmTab === 'settings') { host.innerHTML = '<div class="empty-state">טוען…</div>'; csmLoadSettings(); }
   else if (csmTab === 'feedback') { host.innerHTML = '<div class="empty-state">טוען…</div>'; csmLoadFeedback(); }
   else if (csmTab === 'stories') { host.innerHTML = '<div class="empty-state">טוען…</div>'; csmLoadStories(); }
+  // גיוס (assets/csm-prospecting.js): תור החיוג, מאגר הטלפונים ודוח המשפך
+  else if (csmTab === 'queue' && typeof csmLoadQueue === 'function') { host.innerHTML = '<div class="empty-state">טוען…</div>'; csmLoadQueue(); }
+  else if (csmTab === 'raw' && typeof csmRenderRaw === 'function') csmRenderRaw();
+  else if (csmTab === 'funnel' && typeof csmLoadFunnel === 'function') { host.innerHTML = '<div class="empty-state">טוען…</div>'; csmLoadFunnel(); }
   else host.innerHTML = csmLibraryHtml();
 }
 
@@ -266,7 +270,8 @@ function csmRender(){
 function csmHasPageHead(){ return !!document.getElementById('csmPageAction'); }
 function csmPageActionHtml(tab){
   if (tab === 'agenda') return '<button type="button" class="btn btn-gold" data-csm-ev-new="">+ פגישה חדשה</button>';
-  if (tab === 'prospects') return '<button type="button" class="btn btn-gold" data-csm-prospect-new>+ ליד חדש</button>';
+  if (tab === 'prospects') return '<button type="button" class="btn btn-gold" data-csm-prospect-new>+ מתעניין/ת</button>';
+  if (tab === 'raw') return '<button type="button" class="btn btn-gold" data-csm-raw-new>+ מספר</button> <button type="button" class="btn btn-ghost" data-csm-raw-upload>העלאת רשימה</button>';
   if (tab === 'calls' && csmCtx().isStaff) return `<button type="button" class="btn btn-gold" data-csm-call-new aria-controls="csmDialPanel" aria-expanded="false">${CSM_PHONE_SVG} שיחה חדשה</button>`;
   return '';
 }
@@ -631,6 +636,8 @@ const CSM_CALL_STATUS = { pending:'ממתינה', processing:'מתמללת ומ�
 let csmCalls = [];
 let csmCallAgentFilter = '';   // הקלטות של סוכן/ת אחד/ת (מכפתור בכרטיס)
 let csmCallCounts = {};        // agent_id -> כמה הקלטות משויכות אליו/ה
+let csmCallProspectFilter = '';  // השיחות של ליד אחד (מכפתור בכרטיס הליד)
+let csmProspCallCounts = {};     // prospect_id -> כמה שיחות
 let csmCallOpen = null;
 let csmCallTab = 'summary';   // לשונית בשיחה הפתוחה: summary / mentor / transcript
 let csmCallPoll = null;
@@ -652,7 +659,7 @@ const CSM_CALL_FILTERS = [['all', 'הכל'], ['inbound', 'נכנסות'], ['outb
 let csmCallSearch = '', csmCallSearchT = null;        // חיפוש חופשי בשורות שנטענו: כותרת, שם, טלפון, סיכום
 let csmCallFrom = '', csmCallTo = '';   // טווח תאריכים (YYYY-MM-DD) - מסונן במסד, לא רק ב-300 האחרונות
 let csmStaffNames = null;      // staff_id -> שם, לעמודת "בצוות" בפיקוח (csm_staff_list - מנהל/ת הפלטפורמה בלבד)
-// abandoned: השורה נפתחת עם הגעת השיחה, ומי שנשאר/ה כך ניתק/ה בזמן ההודעה "השיחה מוקלטת" (twilio-voice, csmIncoming)
+// abandoned: השורה נפתחת עם הגעת השיחה, ומי שנשאר/ה כך ניתק/ה לפני שהחיוג אלייך התחיל (twilio-voice, csmIncoming)
 const CSM_CALL_OUTCOME = { answered:['נענתה', 'seen'], no_answer:['לא נענתה', 'miss'], busy:['תפוס', 'miss'], failed:['השיחה נכשלה', 'miss'],
   voicemail:['תא קולי', 'rec'], abandoned:['ניתק/ה לפני החיבור', 'miss'], ringing:['מצלצלת', ''] };
 
@@ -789,6 +796,10 @@ async function csmLoadCalls(){
     .order('created_at', { ascending:false }).limit(300);
   if (csmCallFrom) q = q.gte('created_at', csmIlDayStart(csmCallFrom).toISOString());
   if (csmCallTo) q = q.lt('created_at', csmIlDayStart(csmCallTo, 1).toISOString());
+  // מכפתור בכרטיס (סוכן/ת או ליד): השיחות שלו/ה נשלפות במסד, ולא מסוננות מתוך 300 האחרונות של כולם -
+  // אחרת המונה על הכפתור (כל השיחות) והרשימה לא תאמו
+  if (csmCallAgentFilter) q = q.eq('agent_id', csmCallAgentFilter);
+  else if (csmCallProspectFilter) q = q.eq('prospect_id', csmCallProspectFilter);
   if (csmCtx().isAdmin && !csmStaffNames){
     csmStaffNames = {};
     sb.rpc('csm_staff_list').then(({ data: st }) => {
@@ -835,9 +846,12 @@ async function csmPollCalls(){
 
 /* כמה הקלטות משויכות לכל סוכן/ת (לכפתור בכרטיס). שורה לכל הקלטה, בלי תמלול */
 async function csmLoadCallCounts(){
-  const { data } = await sb.from('csm_calls').select('agent_id').not('agent_id', 'is', null).limit(5000);
-  csmCallCounts = {};
-  (data || []).forEach(c => { csmCallCounts[c.agent_id] = (csmCallCounts[c.agent_id] || 0) + 1; });
+  const { data } = await sb.from('csm_calls').select('agent_id, prospect_id').or('agent_id.not.is.null,prospect_id.not.is.null').limit(5000);
+  csmCallCounts = {}; csmProspCallCounts = {};
+  (data || []).forEach(c => {
+    if (c.agent_id) csmCallCounts[c.agent_id] = (csmCallCounts[c.agent_id] || 0) + 1;
+    else if (c.prospect_id) csmProspCallCounts[c.prospect_id] = (csmProspCallCounts[c.prospect_id] || 0) + 1;
+  });
 }
 
 /* הלשונית מצוירת בשני חלקים: חלון ההעלאה נבנה פעם אחת ונשאר (קובץ שנבחר, שדות, פתוח/סגור),
@@ -906,7 +920,10 @@ function csmCallUploadHtml(){
 
 function csmCallListHtml(){
   const names = Object.fromEntries(csmRows.map(r => [r.agent_id, r.display_name]));
-  const mine = csmCallAgentFilter ? csmCalls.filter(c => c.agent_id === csmCallAgentFilter) : csmCalls;
+  const mine = csmCallAgentFilter ? csmCalls.filter(c => c.agent_id === csmCallAgentFilter)
+    : csmCallProspectFilter ? csmCalls.filter(c => c.prospect_id === csmCallProspectFilter) : csmCalls;
+  const prosp = csmCallProspectFilter ? (csmProspects || []).find(x => x.id === csmCallProspectFilter) : null;
+  const prospName = prosp ? prosp.name || csmLocalPhone(prosp.phone_e164) : 'הליד';
   const q = csmCallSearch.trim().toLowerCase(), digits = q.replace(/\D/g, '');
   const shown = mine.filter(c => csmCallMatches(c, csmCallFilter) && csmCallSearchHit(c, names, q, digits));
   // "ממתינות לחזרה": לפי מועד התזכורת, הקרובה (או שעברה) ראשונה; בלי תזכורת - בסוף
@@ -914,13 +931,14 @@ function csmCallListHtml(){
   if (csmCallFilter === 'callback') shown.sort((a, b) => dueAt(a) - dueAt(b));
   const staffCol = csmCtx().isAdmin;   // בפיקוח: מי מהצוות ביצעה או קיבלה את השיחה
   const cols = staffCol ? 7 : 6;
-  const filterBar = csmCallAgentFilter
-    ? `<p class="csm-hint">מוצגות השיחות של <strong>${escapeHtml(names[csmCallAgentFilter] || 'הסוכן/ת')}</strong>. <button type="button" class="btn btn-ghost" data-csm-calls-all>הצגת הכל</button></p>` : '';
+  const filterBar = csmCallAgentFilter || csmCallProspectFilter
+    ? `<p class="csm-hint">מוצגות השיחות של <strong>${escapeHtml(csmCallAgentFilter ? names[csmCallAgentFilter] || 'הסוכן/ת' : prospName)}</strong>. <button type="button" class="btn btn-ghost" data-csm-calls-all>הצגת הכל</button></p>` : '';
   const chips = `<div class="csm-stage-chips csm-call-filters" role="group" aria-label="סינון השיחות">${CSM_CALL_FILTERS.map(([k, lbl]) =>
     `<button type="button" data-csm-call-filter="${k}" aria-pressed="${csmCallFilter === k}">${lbl}<span>${mine.filter(c => csmCallMatches(c, k)).length}</span></button>`).join('')}</div>`;
   const rows = shown.map(c => {
     const open = csmCallOpen === c.id;
-    const who = c.agent_id ? names[c.agent_id] || 'סוכן/ת' : c.prospect_id ? 'ליד' : 'לא משויכת';
+    const pr = c.prospect_id ? (csmProspects || []).find(x => x.id === c.prospect_id) : null;
+    const who = c.agent_id ? names[c.agent_id] || 'סוכן/ת' : c.prospect_id ? 'ליד' + (pr && pr.name ? ': ' + pr.name : '') : 'לא משויכת';
     // רק מה שחריג: "מוכנה" היא ברירת המחדל ולא מוצגת, כדי שהעין תיפול על "נכשלה" ו"מתמללת"
     const proc = c.status === 'logged' || c.status === 'done' ? '' : `<span class="csm-tag ${c.status === 'failed' ? 'rec' : ''}">${escapeHtml(CSM_CALL_STATUS[c.status] || c.status)}</span>`;
     return `<tr class="csm-call-row${open ? ' is-open' : ''}" data-csm-call="${escapeHtml(c.id)}">
@@ -937,9 +955,10 @@ function csmCallListHtml(){
         ${csmCallDetailHtml(c)}</td></tr>` : ''}`;
   }).join('');
   const narrowed = csmCallSearch.trim() || csmCallFrom || csmCallTo;
-  const empty = csmCallAgentFilter ? 'אין שיחות של הסוכן/ת הזה/זו בסינון הזה.' : csmCalls.length || narrowed ? 'אין שיחות בסינון הזה.' : 'עוד אין שיחות.';
+  const empty = csmCallAgentFilter ? 'אין שיחות של הסוכן/ת הזה/זו בסינון הזה.'
+    : csmCallProspectFilter ? 'אין עדיין שיחות עם הליד הזה. שיחה מוקלטת ("התקשרות" ← "מוקלט") תופיע כאן עם ההקלטה, התמלול והניתוח.' : csmCalls.length || narrowed ? 'אין שיחות בסינון הזה.' : 'עוד אין שיחות.';
   return `    ${filterBar}${chips}
-    ${csmCalls.length === 300 ? '<p class="csm-hint">מוצגות 300 השיחות האחרונות בטווח. לשיחות ישנות יותר אפשר לצמצם את התאריכים.</p>' : ''}
+    ${csmCalls.length === 300 ? `<p class="csm-hint">מוצגות 300 השיחות האחרונות${csmCallAgentFilter || csmCallProspectFilter ? '' : ' בטווח'}. לשיחות ישנות יותר אפשר לצמצם את התאריכים.</p>` : ''}
     ${rows ? `<div class="csm-call-wrap"><table class="csm-call-table">
       <thead><tr><th scope="col">כיוון</th><th scope="col">מתי</th><th scope="col">שיחה</th><th scope="col">משך</th>${staffCol ? '<th scope="col">בצוות</th>' : ''}<th scope="col">סטטוס</th><th scope="col">סיכום</th></tr></thead>
       <tbody>${rows}</tbody></table></div>` : '<div class="empty-state">' + empty + '</div>'}`;
@@ -998,7 +1017,7 @@ function csmCallDetailHtml(c){
   return `<div class="csm-call-detail">
     ${facts}
     ${csmRetryHtml(c)}
-    ${logged ? `<p class="csm-hint">${csmCallOutcome(c) === 'abandoned' ? 'המתקשר/ת ניתק/ה בזמן ההודעה "השיחה מוקלטת", לפני שהשיחה הגיעה אלייך' : csmCallOutcome(c) === 'answered' || csmCallOutcome(c) === 'ringing' ? 'ההקלטה עוד לא הגיעה' : 'השיחה לא נענתה'}, ולכן אין הקלטה, תמלול או סיכום.</p>` : csmAudioHtml(c)}
+    ${logged ? `<p class="csm-hint">${csmCallOutcome(c) === 'abandoned' ? 'המתקשר/ת ניתק/ה לפני שהשיחה הגיעה אלייך' : csmCallOutcome(c) === 'answered' || csmCallOutcome(c) === 'ringing' ? 'ההקלטה עוד לא הגיעה' : 'השיחה לא נענתה'}, ולכן אין הקלטה, תמלול או סיכום.</p>` : csmAudioHtml(c)}
     ${tabBar}
     <div class="csm-tab-body" role="tabpanel">${body}</div>
     <div class="csm-call-actions csm-sticky">
@@ -1315,6 +1334,7 @@ const CSM_C2C_ERR = {
   invalid_phone:'מספר הטלפון אינו תקין. אפשר נייד, קו קבוע או 07x ישראלי.', prospect_not_found:'הליד לא נמצא', prospect_no_phone:'אין טלפון בכרטיס הליד.',
   phone_is_staff:'המספר הזה שייך לצוות ההטמעה.', phone_is_agent:'המספר הזה שייך לסוכן/ת שאינו/ה פעיל/ה, ולא אפשר להוסיף אותו/ה כליד.',
   not_allowed:'החיוג זמין לצוות ההטמעה בלבד.', unauthorized:'פג תוקף החיבור. יש להתחבר מחדש.',
+  do_not_contact:'המספר ברשימת "לא לפנות", ולכן אין חיוג אליו.', raw_not_found:'המספר לא נמצא במאגר.',
 };
 
 async function csmTwilio(task, body){
@@ -2136,7 +2156,7 @@ function csmWatchNewCall(since, tries){
   }, 60000);
 }
 async function csmStartC2c(btn, body, name){
-  if (!confirm('המערכת תצלצל קודם אלייך, ואחרי שתעני תחבר אותך ל' + name + '. השיחה מוקלטת ומנותחת, והצד השני שומע על כך לפני החיבור. להמשיך?')) return;
+  if (!confirm('המערכת תצלצל קודם אלייך, ואחרי שתעני תחבר אותך ל' + name + '. השיחה מוקלטת ומנותחת, ואין הודעת הקלטה לצד השני - באחריותך לומר לו/ה שהשיחה מוקלטת. להמשיך?')) return;
   btn.disabled = true;
   const r = await csmTwilio('csm-click2call', body);
   // שגיאה משאירה את התפריט או את טופס החיוג פתוח, כדי לתקן את המספר ולנסות שוב
@@ -2211,6 +2231,7 @@ function csmProspectCardHtml(p){
     ${p.notes ? `<p class="csm-fb-desc">${escapeHtml(p.notes).replace(/\n/g, '<br>')}</p>` : ''}
     <div class="csm-card-actions">
       ${csmProspCallMenu(p)}
+      <button type="button" class="btn btn-ghost" data-csm-prospect-calls="${escapeHtml(p.id)}" aria-label="השיחות, ההקלטות והתמלול של ${who}">🎙 שיחות והקלטות${csmProspCallCounts[p.id] ? ` (${csmProspCallCounts[p.id]})` : ''}</button>
       ${p.phone_e164 ? `<a class="btn btn-icon btn-wa" href="https://wa.me/${escapeHtml(p.phone_e164)}" target="_blank" rel="noopener noreferrer" aria-label="וואטסאפ ל${who} (נפתח בלשונית חדשה)" title="וואטסאפ">${CSM_WA_SVG}</a>` : ''}
       <button type="button" class="btn btn-ghost" data-csm-prospect-edit="${escapeHtml(p.id)}">✏️ עריכה</button>
       <button type="button" class="btn btn-icon btn-ghost" data-csm-prospect-del="${escapeHtml(p.id)}" aria-label="מחיקת ${who}" title="מחיקה">🗑</button>
@@ -2419,7 +2440,7 @@ async function csmAgentEditClick(e){
 }
 
 function csmSetTab(tab){
-  if (['today','pipeline','prospects','offices','mentor','calls','agenda','notifications','settings','feedback','stories','library','staff'].includes(tab)) csmTab = tab;
+  if (['today','queue','raw','funnel','pipeline','prospects','offices','mentor','calls','agenda','notifications','settings','feedback','stories','library','staff'].includes(tab)) csmTab = tab;
 }
 
 /* ---------- חיבורים ---------- */
@@ -2590,8 +2611,11 @@ function csmSetTab(tab){
       return;
     }
     const agentCalls = e.target.closest('[data-csm-agent-calls]');
-    if (agentCalls){ csmCallAgentFilter = agentCalls.dataset.csmAgentCalls; csmTab = 'calls'; csmRender(); return; }
-    if (e.target.closest('[data-csm-calls-all]')){ csmCallAgentFilter = ''; csmRenderCalls(); return; }
+    if (agentCalls){ csmCallAgentFilter = agentCalls.dataset.csmAgentCalls; csmCallProspectFilter = ''; csmCallFrom = csmCallTo = ''; csmTab = 'calls'; csmRender(); return; }
+    const prospCalls = e.target.closest('[data-csm-prospect-calls]');
+    if (prospCalls){ csmCallProspectFilter = prospCalls.dataset.csmProspectCalls; csmCallAgentFilter = ''; csmCallFrom = csmCallTo = ''; csmTab = 'calls'; csmRender(); return; }
+    // הרשימה נשלפה מסוננת במסד, ולכן "הצגת הכל" טוען מחדש
+    if (e.target.closest('[data-csm-calls-all]')){ csmCallAgentFilter = ''; csmCallProspectFilter = ''; csmLoadCalls(); return; }
     const reviewBtn = e.target.closest('[data-csm-review]');
     if (reviewBtn){
       reviewBtn.disabled = true;

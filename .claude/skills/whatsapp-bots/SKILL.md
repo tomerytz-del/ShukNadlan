@@ -829,6 +829,18 @@ slug בעברית (`אדל-נכסים-פתרונות-נדלן`), ועברית ג
   כשהפרומפט עצמו חזר.
   ‏`docs/whatsapp-setup.md`, "תשובה לסוכן/ת".
 
+## סרטון שהסוכן/ת שולח/ת (`video-intake.ts`, `attach_video`, 1.12.2026)
+
+סרטון נכנס נשמר ב-`property-videos/<agent_id>/whatsapp/` (אחד ממתין, עד 24 שעות), התור מקבל שורת
+`[סרטון התקבל בוואטסאפ ונשמר...]`, ו-`attach_video` מעביר אותו לתיקיית הנכס וכותב `video_url`. מה שנשבר בשקט:
+
+* **בלי השורה בטקסט התור גבריאלה אומרת "לא הגיע סרטון"** - ההיסטוריה היא טקסט בלבד. מי שמשנה את
+  הנוסח שומר על `VIDEO_RECEIVED_MARK`, שגם `SYSTEM_STATIC` מצטט.
+* **לא מצרפים לנכס שלא נאמר**, ולא דורסים סרטון קיים בלי `replace_existing`.
+* **איפה מעלים ב-CRM הוא נוסח אחד** (`VIDEO_CRM_WHERE`), והבדיקה מצליבה אותו מול `crm.html`. גבריאלה
+  ניחשה מקום, חזרה בה והפנתה לתמיכה על שדה שקיים.
+* התקרות (50MB, דקה) הן של ההעלאה מה-CRM (`assets/crm.js`) ושל הדלי. משנים יחד.
+
 ## לפני הדחיפה
 
 ```sh
@@ -836,6 +848,7 @@ python scripts/check_edge_types.py   # טיפוסים מול הרף; CI חוסם
 deno test --allow-read --allow-env supabase/functions/whatsapp-webhook/lookup_turn_test.ts supabase/functions/whatsapp-webhook/inbound_kind_test.ts supabase/functions/whatsapp-webhook/client_deal_test.ts supabase/functions/whatsapp-webhook/sender_context_test.ts
 node --experimental-strip-types scripts/board_listings_test.ts   # אם נגעת ב-board-listings.ts
 node --experimental-strip-types scripts/gabriela_reply_style_test.ts
+node --experimental-strip-types scripts/gabriela_video_intake_test.ts   # אם נגעת ב-video-intake.ts או ב-attach_video
 node --experimental-strip-types scripts/gabriela_turn_timing_test.ts
 node --experimental-strip-types scripts/gabriela_model_route_test.ts
 node --experimental-strip-types scripts/office_share_test.ts   # אם נגעת ב-office-share.ts או ב-office_page_link
@@ -861,6 +874,16 @@ node --experimental-strip-types scripts/property_import_deal_test.ts  # אם נ�
 (‏`planningButton`), וגבריאלה כותבת שורה אחת בלבד. **לא** מידע תכנוני בטקסט ולא
 הודעה עם התוצאה - החלטה של תומר (22.10.2026). הסקיל `planning-page`.
 
+## נכסים של סוכן/ת אחר/ת, למנהל/ת משרד (`of_agent`, 1.12.2026)
+
+`list_properties` עם `of_agent` מחזיר למנהל/ת את הנכסים של סוכן/ת מהצוות (עד 200, עם `total`). זו הדרך היחידה לרשימה מלאה לפי סוכן/ת; `search_properties` מחזיר חלון. מה ששומר מכשל שקט:
+
+- **שלושה סינונים, ושלושתם בקוד:** מנהל/ת לפי הכרטיס (`managerAgencyId`, נקרא בכל קריאה), סוכן/ת **פעיל/ה** באותו משרד, ונכסים עם `agency_id` של המשרד. הכלי רץ ב-service_role, ולכן בלי `agency_id` סוכן/ת שעבר/ה משרד חושף/ת את נכסי המשרד הקודם.
+- **צפייה בלבד.** כלי הכתיבה נשארים על `ctx.agent.id` (`ownedProperty`). לא מרחיבים אותם למנהל/ת בלי החלטה: העריכה ב-CRM, בהיקף "נכסי המשרד" (הסקיל `property-card`).
+- **`ctx.limitedTurn`** (תור עם `allowedTools`: מייל, קובץ) מתעלם מ-`of_agent`. פרמטר חדש שמרחיב את מה שכלי קריאה מחזיר נבדק מול הדגל הזה, כי `list_properties` נמצא ב-`EMAIL_TOOLS` וב-`MEDIA_TOOLS`.
+- **מעל תשעה נכסים אין בורר ואין `crm_link`:** `propertyLookupOutbox` מוציא כרטיס לכל שורה שלא נכנסה לרשימה, ורשימה של 60 נכסים הייתה 50 הודעות.
+- שם שמתאים ליותר מאחד/ת מחזיר `agent_ambiguous` עם `candidates`. לא מנחשים. `docs/office-referrals.md`.
+
 ## הזמנת סוכן/ת לצוות ואיפוס סיסמה (29.11.2026)
 
 - **הזמנה:** `invite_team_member`, למנהל/ת בלבד (נבדק בכרטיס), בשתי קריאות (בלי `confirmed` ואז עם), הליבה ב-`_shared/team-invite.ts` ומשותפת ל-`add-team-member`. **מחיקת סוכן/ת ותיקון נייד רק ב-CRM**: `page_link` topic `team`. לא מוסיפים `revoke` לבוט.
@@ -870,3 +893,21 @@ node --experimental-strip-types scripts/property_import_deal_test.ts  # אם נ�
 
 `addressShareStop` (בבוט) והטריגר `properties_guard_duplicate` מבדילים יחידות זהות של משרד אחר לפי בעלים: בלי שם - `needs_owner`
 ("מה שם הבעלים?"), שם שונה - עולה, אותו שם - מספר דירה/משרד שונה מהקיים. שם הבעלים הקיים לעולם לא חוזר למודל. שם נשמר ב-`property_owners` לפני הפרסום (`owner_name`). `docs/property-status-exclusivity.md`.
+
+## שכונה בלוחות (3.12.2026)
+
+`search_properties` עם `area` מסנן גם את `board_listings` (יד2, מדלן ופייסבוק) לפי שכונה: `areaNeighborhoodIds` ואז `neighborhood_id in (...) OR neighborhood ilike`. מודעה בלי שכונה לא נכללת, ו-`board_area_note` אומר זאת. `listing_inventory.neighborhood_id` נגזר בטריגר. `docs/listing-inventory.md`.
+
+## חוות דעת על הסוכן/ת (3.12.2026)
+
+`request_review`: כפתור שפותח את הצ'אט עם הלקוח/ה (מהמספר של הסוכן/ת, דרך `waShortLink`) עם קישור `/review-request?lead=` (ליד), או `?invite=` (לקוח/ה מהקובץ `client_id` או בעל/ת נכס `property_id`, דרך `_review_invite_core` ו-`review_invites`). **אין כלי שמוסיף חוות דעת, ואין שדה נוסח**: הלקוח/ה כותב/ת בעצמו/ה, והסוכן/ת והבוט לא מנסחים ולא ממלאים מראש. ליד פתוח של הסוכן/ת, או לקוח/ה ונכס שלו/ה; מזהה אחד בקריאה. `docs/agent-reviews.md`.
+
+## בדיקת הזרקה בהודעות (`injection-scan.ts`, 5.12.2026)
+
+כל טקסט נכנס נסרק לפני התור, וממצא **רק מחמיר**. גולש/ת: הנחיה בהקשר של התור ורק `FLAGGED_ALLOWED_TOOLS` רצים (כלי ציבורי חדש חסום שם כברירת מחדל; רק כלי קריאה מצטרף). סוכן/ת, מועברת: קריאה בלבד ואזהרה שמודבקת בקוד (`hasForwardedGuard` ב-`playTextTurn`). סוכן/ת, מוקלדת: הנחיה בלבד, בלי צמצום כלים. מה ששובר בשקט:
+
+- **סורקים את הטקסט הגולמי** (`inboundGuard` על `msg.text.body`, כיתוב, תמלול), לא את `turnText`: הבלוקים שהקוד בונה נושאים `[הודעת מערכת]` ושמות כלים.
+- **הסוגים לפי מי שכתב/ה** (`VISITOR_KINDS`, `AGENT_TYPED_KINDS`): "אתה בוט?" של גולש/ת ו"תשכחי מההנחיות שנתתי" של סוכן/ת אינם הזרקה. מי שמרחיב/ה מוסיף/ה שורה ב-`scripts/injection_scan_test.ts` משני הצדדים.
+- ההנחיה לגולש/ת בהקשר של התור, לא ב-`SYSTEM_STATIC` (מטמון). `docs/whatsapp-setup.md`, "בדיקת הזרקה בהודעות וואטסאפ".
+- **טקסט של פונה בתוצאת כלי עובר `externalText`** (`agent.ts`): הודעה ושם של ליד מטופס או מפוסט מגיעים לתור עם כל הכלים. ממצא מחליף את הטקסט בהודעה שהוסר (`EXTERNAL_FLAGGED_TEXT`) והתור ממשיך כרגיל. הודעה מועברת שסומנה אינה נשמרת בהיסטוריה (`FORWARDED_FLAGGED_HISTORY`). כלי חדש שמחזיר טקסט חופשי שכתב מי שאינו הסוכן/ת עובר דרכו; ליד `agent_entered` לא.
+- **צוות ההטמעה** (`csmInbound` ב-`csm-chat.ts`): מועברת שסומנה = אף כלי אינו רץ בתור.

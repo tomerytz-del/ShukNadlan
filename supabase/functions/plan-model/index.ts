@@ -43,6 +43,10 @@ const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const PLAN_MODEL = Deno.env.get("GEMINI_PLAN_MODEL") ?? Deno.env.get("GEMINI_VISION_MODEL") ?? "gemini-3.5-flash-lite";
 
 const BUCKET = "plan-sources";
+/** תמונות השער של סיורים שפורסמו. דלי ציבורי: דף הנכס מציג אותן לכל גולש */
+const POSTER_BUCKET = "plan-posters";
+/** ‏512KB של הדלי, ב-base64 */
+const MAX_POSTER_B64 = 700_000;
 const MIME_EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 // ‏base64 של כ-6MB. תוכנית דירה סרוקה היא מאות KB; מעבר לזה זו לא תוכנית אחת
 const MAX_B64 = 8_000_000;
@@ -169,6 +173,20 @@ const REJECT_TEXT: Record<string, string> = {
 };
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** שורת הדגם לבעלים בלבד, או תשובת הסירוב. השורה נקראת ב-service_role (עמודות הבעלות אינן פתוחות
+ *  ל-authenticated), ולכן הבעלות נבדקת כאן מול current_agent_id / current_developer_id */
+// deno-lint-ignore no-explicit-any
+async function ownedModel(supabase: Sb, authed: Sb, id: unknown, cols: string): Promise<Record<string, any> | Response> {
+  if (typeof id !== "string" || !id) return json({ error: "missing_fields" }, 400);
+  const { data: m, error } = await supabase.from("plan_models")
+    .select(`id, owner_kind, agent_id, developer_id, ${cols}`).eq("id", id).maybeSingle();
+  if (error) return json({ error: "db_error" }, 500);
+  if (!m) return json({ error: "not_found" }, 404);
+  const me = await resolveOwner(authed, m.owner_kind as OwnerKind);
+  if (!me || me !== (m.agent_id ?? m.developer_id)) return json({ error: "forbidden" }, 403);
+  return m;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders() });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -195,18 +213,42 @@ Deno.serve(async (req: Request) => {
   // הבעלות נבדקת כאן מול current_agent_id / current_developer_id. הדלי פרטי.
   // ---------------------------------------------------------------------
   if (action === "plan_url") {
-    const modelId = typeof body.model_id === "string" ? body.model_id : "";
-    if (!modelId) return json({ error: "missing_fields" }, 400);
-    const { data: m, error } = await supabase.from("plan_models")
-      .select("id, owner_kind, agent_id, developer_id, source_plan_path").eq("id", modelId).maybeSingle();
-    if (error) return json({ error: "db_error" }, 500);
-    if (!m) return json({ error: "not_found" }, 404);
-    const me = await resolveOwner(authed, m.owner_kind as OwnerKind);
-    if (!me || me !== (m.agent_id ?? m.developer_id)) return json({ error: "forbidden" }, 403);
+    const m = await ownedModel(supabase, authed, body.model_id, "source_plan_path");
+    if (m instanceof Response) return m;
     if (!m.source_plan_path) return json({ error: "not_found" }, 404);
     const { data: signed, error: signErr } = await supabase.storage.from(BUCKET).createSignedUrl(m.source_plan_path, 3600);
     if (signErr || !signed?.signedUrl) return json({ error: "db_error" }, 500);
     return json({ ok: true, url: signed.signedUrl });
+  }
+
+  // ---------------------------------------------------------------------
+  // תמונת השער של הסיור בדף הנכס: צילום שהצופה של הבעלים יצר. רק לדגם שפורסם (הדלי ציבורי),
+  // ו-image: null מוחק (הסרה מפרסום). הקלט מהדפדפן ולכן נבדק מהבייטים: JPEG בלבד, במידות סבירות.
+  // אין חיוב ואין שינוי בשורה: הנתיב נגזר מהמזהה, ודף הנכס מנסה לטעון אותו.
+  // מטמון של 5 דקות בלבד: הצילום עולה כמה שניות אחרי השמירה שמשנה את updated_at (ה-v שבכתובת),
+  // ולכן גולש/ת שנכנס/ה בפער הזה היה/הייתה נשאר/ת עם התמונה הישנה לכל אורך המטמון.
+  // ---------------------------------------------------------------------
+  if (action === "poster") {
+    const m = await ownedModel(supabase, authed, body.model_id, "status, published");
+    if (m instanceof Response) return m;
+    const path = `${m.id}.jpg`;
+    if (body.image == null) {
+      const { error: rmErr } = await supabase.storage.from(POSTER_BUCKET).remove([path]);
+      if (rmErr) return json({ error: "db_error" }, 500);
+      return json({ ok: true, removed: true });
+    }
+    if (m.status !== "ready" || !m.published) return json({ error: "not_published" }, 409);
+    if (typeof body.image !== "string" || !body.image || body.image.length > MAX_POSTER_B64) return json({ error: "invalid_image" }, 400);
+    let bytes: Uint8Array;
+    try { bytes = base64ToBytes(body.image); } catch { return json({ error: "invalid_image" }, 400); }
+    const size = imageSize(bytes);
+    if (!size || size.mime !== "image/jpeg" || size.w < 320 || size.h < 240 || size.w > 1600 || size.h > 1600) {
+      return json({ error: "invalid_image" }, 400);
+    }
+    const { error: upErr } = await supabase.storage.from(POSTER_BUCKET)
+      .upload(path, bytes, { contentType: "image/jpeg", upsert: true, cacheControl: "300" });
+    if (upErr) { console.error("plan-model: poster", m.id, upErr.message); return json({ error: "db_error" }, 500); }
+    return json({ ok: true });
   }
 
   if (action !== "create" && action !== "mirror") return json({ error: "unknown_action" }, 400);
@@ -289,6 +331,10 @@ Deno.serve(async (req: Request) => {
     if (!base) return json({ error: "not_found" }, 404);
     if (base.owner_kind !== kind || ownerId !== (base.agent_id ?? base.developer_id)) return json({ error: "forbidden" }, 403);
     if (base.status !== "ready") return json({ error: "floor_base_not_ready", detail: "אפשר להוסיף קומה רק לסיור שהסתיימה בו הקריאה." }, 409);
+    // קומה חדשה בסיור שבארכיון הייתה נולדת פעילה, והסיור היה נשאר חצי בארכיון. בשאילתה נפרדת, ושגיאה בה
+    // אינה חוסמת: הפונקציה עשויה לעלות לפני המיגרציה שמוסיפה את archived_at.
+    const { data: arch } = await supabase.from("plan_models").select("archived_at").eq("id", floorOf).maybeSingle();
+    if (arch?.archived_at) return json({ error: "floor_base_archived", detail: "הסיור בארכיון. משחזרים אותו מרשימת הסיורים, ואז אפשר להוסיף קומה." }, 409);
     const tourId = (base.tour_id as string | null) ?? base.id as string;
     const { data: sibs, error: sibErr } = await supabase.from("plan_models")
       .select("floor_no").eq("tour_id", tourId).neq("status", "failed");

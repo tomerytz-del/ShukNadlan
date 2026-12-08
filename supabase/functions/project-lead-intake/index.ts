@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { writeVisitInsert } from "../_shared/visit-attr.ts";
+import { writeVisitInsert, writeClickIds } from "../_shared/visit-attr.ts";
 import {
   corsHeaders, email, freeList, intentScore, json, LEAD_PURPOSES, LEAD_TIMELINES,
   longText, num, numberList, oneOf, phoneE164, text,
@@ -102,6 +102,8 @@ Deno.serve(async (req: Request) => {
     );
 
     if (error) return json({ error: "db_error", detail: error.message }, 500);
+
+    await writeClickIds(supabase, "project_lead", data.id, body);
 
     // התשובה לא מחזירה את הליד עצמו, רק שהוא נקלט: הדף הציבורי לא צריך
     // שום דבר ממנו, ומה שלא נשלח לא דולף.

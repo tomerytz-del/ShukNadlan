@@ -53,12 +53,16 @@ import {
   cleanCallReview, csmReviewSystem, PROBLEM_TYPES, reviewInsightRows, REVIEW_TOOL, SOLUTION_TYPES,
 } from "../supabase/functions/_shared/csm-review-format.ts";
 import {
+  CALL_REVIEW_TOOL, CALL_STAGES, callReviewSystem, cleanAgentCallReview, maskContacts, OBJECTION_TYPES,
+} from "../supabase/functions/_shared/call-review-format.ts";
+import {
   cleanInsightsReport, csmInsightsSystem, INSIGHTS_TOOL, MIN_REVIEWED_CALLS,
 } from "../supabase/functions/_shared/csm-insights-format.ts";
 import { CSM_KIND_TIPS, callFollowupHint, kindTipLine } from "../supabase/functions/whatsapp-webhook/csm-tips.ts";
 import { CSM_TIP_QUESTION } from "../supabase/functions/_shared/coach/csm-prompt.ts";
 import { CSM_LINKS, csmLinkFor, csmLinkIsPublic, csmOutreachText, ilMobileDigits, waComposeUrl } from "../supabase/functions/whatsapp-webhook/csm-links.ts";
 import { CSM_GREETING, CSM_TOOLS, csmCapabilities, gcalTemplateUrl, ilLocalToIso, isCapabilitiesQuestion } from "../supabase/functions/whatsapp-webhook/csm-tools.ts";
+import { importReportText, rowsFromGrid, rowsFromText } from "../supabase/functions/whatsapp-webhook/csm-raw-file.ts";
 import { readFileSync } from "node:fs";
 
 let failed = 0;
@@ -388,6 +392,9 @@ check("ידע: שגרת עבודה, וליד שנכנס באמצע הבלוק מ
 // המנטור כותב בלי אימוג'י, ותבנית עם אימוג'י הייתה מלמדת אותו את ההפך
 check("ידע: פחד משיחות בבוקר, בלי ההסבר ההורמונלי", PLAYBOOK.includes("call reluctance") && PLAYBOOK.includes("חוק 5 השניות") && !PLAYBOOK.includes("קורטיזול") && !PLAYBOOK.includes("אני יודע שקיבלת"));
 check("ידע: גישור ומבוי סתום, בלי לחשוף קו אדום", ["BATNA", "שיחות נפרדות", "להקפיא ולעבור לסעיף אחר", "סכום בנאמנות", "מה שנאמר בחדר נשאר בחדר", "שאלות לשיחה הנפרדת", "בלי אישור מפורש ממך", "החזרה לחדר המשותף", "לחיצת יד היא לא חוזה"].every((h) => PLAYBOOK.includes(h)));
+// בדיקת ההזרקה (_shared/injection-scan.ts): כלל אי-החשיפה בכל מנטור, ובניתוח שיחה
+check("אבטחה: כלל אי-החשיפה בשלושת המנטורים ובמנטור ההטמעה",
+  ["agent", "team", "office"].every((k) => askSystemPrompt(k as "agent").includes("אינם נחשפים")) && CSM_SYSTEM.includes("אינם נחשפים"));
 check("ידע: ניהול צוות רק למנהלים", ["ניהול צוות", "90 הימים הראשונים", "משחקן למאמן", "תוכנית התנעה", "שעות זהב", "לצפות - ", "אלה דוגמאות", "מחוץ למערכת", "בהסכמתם"].every((h) => MANAGER_PLAYBOOK.includes(h))
   && !askSystemPrompt("agent").includes("משחקן למאמן") && askSystemPrompt("team").includes("משחקן למאמן") && askSystemPrompt("office").includes("משחקן למאמן"));
 check("ידע: ניהול צוות כללי, בלי שם של רשת, ובלי מקף ארוך", !/רימקס|RE\/MAX/i.test(MANAGER_PLAYBOOK) && !/[–—―]/.test(MANAGER_PLAYBOOK));
@@ -600,6 +607,9 @@ for (const kind of ["agent", "team", "office"] as const) {
     csm_agenda_list: /היומן/, csm_agenda_add: /היומן/, csm_agenda_update: /היומן/,
     csm_notifications: /התראות/, csm_settings: /הגדרות/,
     csm_links: /קישורים לסוכנים/, csm_send_to_agent: /קישורים לסוכנים/, csm_draft_message: /הודעה לסוכן\/ת/,
+    csm_call_agent: /חיוג מוקלט/, csm_call_review: /מה המנטור אמר על שיחה/, csm_insights: /מה חוזר בשיחות/,
+    csm_agent_notes: /הערות על סוכן\/ת/, csm_call_followup: /יומן השיחות/, csm_prospects: /לידים של ההטמעה/,
+    csm_update_agent: /עדכון פרטי סוכן\/ת/, csm_raw: /מאגר טלפונים/, csm_raw_import_confirm: /קובץ Excel/,
   };
   check("גבריאלה לצוות ההטמעה: ההיכרות מפרטת כל כלי, בשם, בלי מקף ארוך",
     CSM_TOOLS.every((t) => capAreas[t.name] && capAreas[t.name].test(caps)) && /^היי רותם, אני גבריאלה/.test(caps)
@@ -612,6 +622,32 @@ for (const kind of ["agent", "team", "office"] as const) {
   check("גבריאלה לצוות ההטמעה: ההיכרות בהודעה הראשונה ובשאלה, ולפני התור",
     chatSrc.indexOf("csmCapabilities(staff.display_name, first)") > 0
       && chatSrc.indexOf("csmCapabilities(staff.display_name, first)") < chatSrc.indexOf("answer = await runCsmTurn"));
+  // מאגר הטלפונים: קובץ עם כותרות, בלי כותרות, וטקסט חופשי (csm-raw-file.ts)
+  {
+    const withHead = rowsFromGrid([["שם", "טלפון נייד", "משרד", "עיר"], ["משה כהן", "050-1234567", "רימקס", "עפולה"], ["", "", "", ""], ["דנה", "052 765 4321", "", ""]]);
+    const noHead = rowsFromGrid([["050-1234567", "משה"], ["0527654321", "דנה"]]);
+    const txt = rowsFromText("050-1234567, משה כהן, רימקס\nשלום\n052-7654321");
+    check("מאגר טלפונים: קובץ עם כותרות ממופה לפי השם",
+      withHead.rows.length === 2 && withHead.rows[0].phone === "050-1234567" && withHead.rows[0].name === "משה כהן"
+        && withHead.rows[0].office === "רימקס" && withHead.rows[0].city === "עפולה" && withHead.mapped.phone === "טלפון נייד", withHead);
+    check("מאגר טלפונים: בלי כותרות - עמודת הטלפון לפי התוכן, והשם אחריה",
+      noHead.rows.length === 2 && noHead.rows[1].phone === "0527654321" && noHead.rows[1].name === "דנה", noHead);
+    check("מאגר טלפונים: טקסט חופשי - שורה לכל מספר, שורה בלי מספר נשמטת",
+      txt.length === 2 && txt[0].office === "רימקס" && txt[1].phone === "052-7654321", txt);
+    const moreG = rowsFromGrid([["שם", "טלפון", "כתובת", "אתר", "אזור"], ["משה", "050-1234567", "הנשיא 5 עפולה", "", "עפולה"]]);
+    const more = moreG.rows[0];
+    check("מאגר טלפונים: עמודה שלא שויכה נשמרת עם הכותרת שלה (extra), ריקה לא, ו\"אזור\" הוא העיר",
+      more.city === "עפולה" && JSON.stringify(more.extra) === JSON.stringify([{ k: "כתובת", v: "הנשיא 5 עפולה" }]) && moreG.extraCols.join() === "כתובת", moreG);
+    const both = rowsFromGrid([["טלפון", "אזור", "עיר"], ["050-1234567", "צפון", "עפולה"]]).rows[0];
+    const dial = rowsFromGrid([["טלפון", "אזור חיוג"], ["050-1234567", "04"]]).rows[0];
+    check("מאגר טלפונים: \"אזור\" הוא העיר רק כשאין עמודת עיר, ורק ככותרת שלמה",
+      both.city === "עפולה" && both.extra?.[0]?.k === "אזור" && dial.city === undefined, { both, dial });
+    const fillRep = importReportText("a.xlsx", { total: 3, counts: { ok: 0, raw: 3 }, fill: 2 }, { phone: "טלפון" }, ["כתובת"]);
+    check("מאגר טלפונים: קובץ שכולו כבר במאגר מציע להשלים פרטים, והדוח מונה את העמודות הנוספות",
+      /להשלים/.test(fillRep) && /כן/.test(fillRep) && /עמודות נוספות[^\n]*כתובת/.test(fillRep), fillRep);
+    const rep = importReportText("a.xlsx", { total: 3, counts: { ok: 2, invalid: 1 } }, { phone: "טלפון" });
+    check("מאגר טלפונים: הדוח מבקש \"כן\" ומקור, ובלי מקף ארוך", /כן/.test(rep) && /מאיפה/.test(rep) && !/[\u2013\u2014]/.test(rep), rep);
+  }
   // היומן: שעון ישראל עם קיץ/חורף, וקישור Google בלי OAuth
   check("יומן ההטמעה: שעה מקומית → UTC בקיץ ובחורף, ותאריך לא תקין נדחה",
     ilLocalToIso("2026-07-01", "10:00") === "2026-07-01T07:00:00.000Z"
@@ -828,6 +864,38 @@ check("cleanSummaryV2 מנקה אסימונים בכותרת ובנימוק", le
 // ---------------------------------------------------------------------------
 check("addDays חוצה חודש", addDays("2026-09-28", 7) === "2026-10-05");
 check("addDays אחורה", addDays("2026-10-04", -7) === "2026-09-27");
+
+// ---- המנטור עובר על שיחה של סוכן/ת (call-review-format.ts, docs/call-tracking.md) ----
+{
+  const sys = callReviewSystem("הלקוח אמר שהעמלה גבוהה מדי ושהוא רוצה למכור לבד");
+  check("שיחת סוכן/ת: הפרומפט נושא את השיטה של הסוכנים", sys.includes("התנגדויות נפוצות"));
+  check("שיחת סוכן/ת: בלי ידע ההטמעה", !sys.includes("מנהלת ההדרכות וההטמעה"));
+  check("שיחת סוכן/ת: אין מקף ארוך בפרומפט", !/[\u2013\u2014]/.test(sys));
+  check("שיחת סוכן/ת: לא חוזרים על פרטי הלקוח/ה", sys.includes("לא חוזרים על שמות, מספרי טלפון"));
+  const props = CALL_REVIEW_TOOL.input_schema.properties as Record<string, any>;
+  check("שיחת סוכן/ת: enum סוגי ההתנגדות מהרשימה", JSON.stringify(props.objections.items.properties.type.enum) === JSON.stringify(Object.keys(OBJECTION_TYPES)));
+  check("שיחת סוכן/ת: enum השלבים מהרשימה", JSON.stringify(props.notes.items.properties.stage.enum) === JSON.stringify(Object.keys(CALL_STAGES)));
+  const rv = cleanAgentCallReview({
+    verdict: "פתיחה טובה \u2014 אבל לא נקבע צעד הבא",
+    objections: [{ quote: "העמלה גבוהה", type: "commission", handled: "maybe", suggested_reply: "x" }, { quote: "", type: "price" },
+      { quote: "רוצה לחשוב", type: "nonsense", handled: "well" }],
+    notes: [{ stage: "close", note: "לא נקבעה פגישה", suggestion: "להציע שני מועדים" }, { stage: "zzz", note: "טון רגוע" }],
+    tips: ["לקבוע מועד", "", "x", "לשאול על מימון", "עוד", "ועוד"],
+  });
+  check("שיחת סוכן/ת: מקף ארוך מנוקה", !!rv && !rv.verdict.includes("\u2014"));
+  check("שיחת סוכן/ת: handled לא מוכר = not_handled", rv?.objections[0].handled === "not_handled");
+  check("שיחת סוכן/ת: התנגדות בלי ציטוט נזרקת", rv?.objections.length === 2);
+  check("שיחת סוכן/ת: סוג לא מוכר = other", rv?.objections[1].type === "other");
+  check("שיחת סוכן/ת: שלב לא מוכר = tone", rv?.notes[1].stage === "tone");
+  check("שיחת סוכן/ת: עד שלוש עצות, בלי ריקות", rv?.tips.length === 3 && !rv.tips.includes(""));
+  check("שיחת סוכן/ת: בלי verdict נדחה", cleanAgentCallReview({ objections: [] }) === null);
+  const masked = maskContacts("תתקשרו ל-052-1234567 או +972 52 123 4567, מייל a.b@x.co.il, המחיר 1.6 מיליון, 1,600,000 ₪");
+  check("שיחת סוכן/ת: טלפון ומייל מוסתרים, מחיר נשאר", !/1234567|123 4567|@/.test(masked) && masked.includes("1.6 מיליון") && masked.includes("1,600,000"), masked);
+  // הרשימות בדפדפן הן עותק (crm.js) - מפתח שנוסף רק בצד אחד מוצג כ"אחר"
+  const crm = readFileSync(new URL("../assets/crm.js", import.meta.url), "utf8");
+  for (const k of Object.keys(OBJECTION_TYPES)) check(`שיחת סוכן/ת: ${k} ב-CALL_OBJECTION_HE`, new RegExp(`CALL_OBJECTION_HE = \\{[^}]*\\b${k}:`).test(crm));
+  for (const k of Object.keys(CALL_STAGES)) check(`שיחת סוכן/ת: ${k} ב-CALL_STAGE_HE`, new RegExp(`CALL_STAGE_HE = \\{[^}]*\\b${k}:`).test(crm));
+}
 
 if (failed) {
   console.log(`\n${failed} בדיקות נכשלו`);

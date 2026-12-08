@@ -38,6 +38,8 @@
     { slug: "afula", name: "עפולה", market: "afula-emek",
       cityId: "c2a8426f-7bac-4c48-bcb5-53a5ca06f001",
       home: "/",
+      /* פירור "עפולה" מוביל לדף העיר. home נשאר /, כי החיפוש והשוק הם דף הבית. */
+      hub: "/afula",
       homeLabel: "עפולה והעמק",
       hoods: [
         ["אזור התעשייה", "אזור-התעשייה"],
@@ -117,7 +119,7 @@
           dynamicStock: true,
           collection: true,
           crumbName: "עפולה",
-          crumbPath: "/afula/דירות-למכירה",
+          crumbPath: "/afula",
           /* ‏בלי מספרים ובלי הבטחת מלאי. שלוש הראשונות היו כאן קודם; הראשונה
              נכתבת מחדש ב-withStock לפי הסוגים שבמלאי. */
           faqs: [
@@ -149,7 +151,7 @@
             ["מה עושים אם אין כרגע מודעות?", "אפשר להשאיר התראה ולקבל עדכון כשעולה נכס שמתאים."],
           ],
           property_type: null,
-          property_types: ["דירה", "דופלקס", "טריפלקס", "סטודיו/לופט", "יחידת דיור", "מרתף/פרטר", "דירת גן", "גג/פנטהאוז"],
+          property_types: ["דירה", "דופלקס", "טריפלקס", "סטודיו/לופט", "יחידת דיור", "מרתף/פרטר", "דירת גן", "גג/פנטהאוז", "מיני פנטהאוז"],
           rooms: null,
         },
       ],
@@ -1598,7 +1600,7 @@
           "@id": url + "#breadcrumb",
           itemListElement: [
             { "@type": "ListItem", position: 1, name: "דף הבית", item: site + "/" },
-            { "@type": "ListItem", position: 2, name: page.crumbName || c.homeLabel || c.name, item: site + (page.crumbPath || c.home) },
+            { "@type": "ListItem", position: 2, name: page.crumbName || c.homeLabel || c.name, item: site + (page.crumbPath || c.hub || c.home) },
             { "@type": "ListItem", position: 3, name: page.crumbHere || page.h1, item: url },
           ],
         },
@@ -1645,7 +1647,7 @@
       "@type": "BreadcrumbList",
       itemListElement: [
         { "@type": "ListItem", position: 1, name: "דף הבית", item: site + "/" },
-        { "@type": "ListItem", position: 2, name: page.crumbName || cityOf(page).name, item: site + (page.crumbPath || cityOf(page).home) },
+        { "@type": "ListItem", position: 2, name: page.crumbName || cityOf(page).name, item: site + (page.crumbPath || cityOf(page).hub || cityOf(page).home) },
         { "@type": "ListItem", position: 3, name: page.h1, item: url },
       ],
     };

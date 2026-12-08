@@ -20,11 +20,13 @@ on:
       - "scripts/edge_types_baseline.json"
       - "scripts/catalog_link_test.ts"
       - "scripts/cost_mail_test.ts"
+      - "scripts/injection_scan_test.ts"
       - "scripts/prompt_cache_test.ts"
       - "scripts/gabriela_showings_test.ts"
       - "scripts/gabriela_quick_wins_test.ts"
       - "scripts/office_share_test.ts"
       - "scripts/gabriela_reply_style_test.ts"
+      - "scripts/gabriela_video_intake_test.ts"
       - "scripts/gabriela_model_route_test.ts"
       - "scripts/gabriela_notif_digest_test.ts"
       - "scripts/match_feedback_test.ts"
@@ -50,11 +52,13 @@ on:
       - "scripts/edge_types_baseline.json"
       - "scripts/catalog_link_test.ts"
       - "scripts/cost_mail_test.ts"
+      - "scripts/injection_scan_test.ts"
       - "scripts/prompt_cache_test.ts"
       - "scripts/gabriela_showings_test.ts"
       - "scripts/gabriela_quick_wins_test.ts"
       - "scripts/office_share_test.ts"
       - "scripts/gabriela_reply_style_test.ts"
+      - "scripts/gabriela_video_intake_test.ts"
       - "scripts/gabriela_model_route_test.ts"
       - "scripts/gabriela_notif_digest_test.ts"
       - "scripts/match_feedback_test.ts"
@@ -126,6 +130,11 @@ jobs:
       - name: קליטת קבלות לעלויות
         run: node --experimental-strip-types scripts/cost_mail_test.ts
 
+      # בדיקת ההזרקה במייל ובקבצים (‏_shared/injection-scan.ts): ניסוח של
+      # הוראה למודל נתפס, ומייל רגיל של סוכן/ת או של אתר מודעות אינו נתפס.
+      - name: בדיקת הזרקה בתוכן חיצוני
+        run: node --experimental-strip-types scripts/injection_scan_test.ts
+
       # נקודות השבירה של המטמון בשני הבוטים: עד ארבע לבקשה, היסטוריה שנשלחת
       # זהה בין תורים, וגזימה במדרגות (‏docs/platform-costs.md, "המטמון של גבריאלה")
       - name: המטמון של גבריאלה
@@ -147,6 +156,10 @@ jobs:
       # שאלה שכבר נענתה, תזכורת על נושא אחר, תפריט, והודעה קולית בלי מילים.
       - name: תשובות גבריאלה בלי עומס
         run: node --experimental-strip-types scripts/gabriela_reply_style_test.ts
+
+      # סרטון שנשלח לגבריאלה: אורך, דחיות, והשדה ב-CRM שהנוסח מפנה אליו.
+      - name: סרטון בוואטסאפ לנכס
+        run: node --experimental-strip-types scripts/gabriela_video_intake_test.ts
 
       # ניתוב Sonnet/Opus על טקסט קבוע, בלי מפתח ובלי קריאה למודל.
       - name: ניתוב המודל של גבריאלה

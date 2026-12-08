@@ -14,6 +14,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <script src="assets/markets.js"></script>
 <script src="assets/city-context.js"></script>
 <script src="assets/market-scope.js"></script>
+<script defer src="assets/visit-attr.js"></script>
 <script src="assets/events.js"></script>
 <script src="assets/dm-filters.js" defer></script>
 <link rel="preconnect" href="https://obookujgolazrwycsiyn.supabase.co">
@@ -920,7 +921,7 @@ function shotSrc(u, w){
   if (at < 0) return s;
   const path = s.slice(at + mark.length).split(/[?#]/)[0];
   if (!path) return s;
-  return s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=' + (w || 480) + '&quality=60';
+  return s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=' + (w || 480) + '&resize=contain&quality=60';
 }
 /* ‏phone_e164 שמור כספרות בלבד (972521112222) — בדיוק מה ש-wa.me ו-tel:
    מצפים לו. הבדיקה היא גם שער אבטחה: המספר נכנס ל-href. */

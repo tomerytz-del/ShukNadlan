@@ -27,6 +27,8 @@ export type VectorWalls = { pen: number; h: VecLine[]; v: VecLine[]; wh: VWall[]
 const MAX_VEC_PENS = 6, MAX_VEC_LINES = 2000;
 /** הצמדה: עד כמה קו נקרא יכול לסטות מקו וקטורי, והטיית צלע חדר פנימה (כחצי עובי קיר). כוונון על קובץ אחד (דירה 19) */
 const SNAP_TOL_CM = 22, END_TOL_K = 1.1, ROOM_BIAS_CM = 7, MIN_TOL_PX = 4;
+/** תקרה לזוגות בכל קריאה ל-wallPairs: קלט עוין (אלפי קווים בצפיפות) יוצר מאות אלפי זוגות כשקנה המידה קטן והטווח בפיקסלים רחב */
+const MAX_WALL_PAIRS = 20_000;
 /** עובי קיר בס"מ, ומה נחשב קיר ארוך (לבחירת העט) */
 const WALL_MIN_CM = 9, WALL_MAX_CM = 32, LONG_CM = 150, MIN_LONG_PAIRS = 20;
 
@@ -86,7 +88,10 @@ function wallPairs(s: VecLine[], tMin: number, tMax: number, minLen: number): VW
       if (d > tMax) break;
       if (d < tMin) continue;
       const a = Math.max(s[i][1], s[j][1]), b = Math.min(s[i][2], s[j][2]);
-      if (b - a > minLen) out.push({ c: (s[i][0] + s[j][0]) / 2, t: d, a, b });
+      if (b - a > minLen) {
+        out.push({ c: (s[i][0] + s[j][0]) / 2, t: d, a, b });
+        if (out.length >= MAX_WALL_PAIRS) return out;
+      }
     }
   }
   return out;

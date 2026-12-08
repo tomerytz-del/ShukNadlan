@@ -270,9 +270,12 @@ const guardAt = eventsSrc.indexOf("function shukVisitAttrTagged");
 const writeAt = eventsSrc.lastIndexOf("document.write");
 ok("events.js checks for an existing tag before document.write", guardAt > 0 && writeAt > guardAt && eventsSrc.includes("if (!shukVisitAttrTagged())"));
 
-function runAttrLoader(srcs: Array<string | null>, readyState: string) {
+/* אחרי הטוען של visit-attr יושב ב-events.js גם הטוען של הודעת העוגיות
+   (assets/cookie-notice.js), ולכן ההזרקות נספרות לפי הקובץ. */
+function runAttrLoader(srcs: Array<string | null>, readyState: string, noticeSeen = false) {
   const written: string[] = [];
   const appended: string[] = [];
+  const notice: string[] = [];
   const start = eventsSrc.indexOf("function shukVisitAttrTagged");
   const scripts = srcs.map((src) => ({ getAttribute: (name: string) => (name === "src" ? src : null) }));
   const sandbox: Record<string, unknown> = {
@@ -281,13 +284,14 @@ function runAttrLoader(srcs: Array<string | null>, readyState: string) {
       getElementsByTagName: () => scripts,
       write: (html: string) => { written.push(html); },
       createElement: () => ({ src: "" }),
-      head: { appendChild: (el: { src: string }) => { appended.push(el.src); } },
+      head: { appendChild: (el: { src: string }) => { (el.src.includes("cookie-notice") ? notice : appended).push(el.src); } },
     },
+    localStorage: { getItem: (key: string) => (noticeSeen && key === "shukCookieNotice" ? "1" : null) },
   };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(eventsSrc.slice(start), sandbox);
-  return { written, appended };
+  return { written, appended, notice };
 }
 const skipped = runAttrLoader(["assets/visit-attr.js"], "interactive");
 ok("a page that already tags visit-attr is not injected again", skipped.written.length === 0 && skipped.appended.length === 0);
@@ -295,6 +299,9 @@ const parsing = runAttrLoader([], "loading");
 ok("a page without the tag still document.writes while parsing", parsing.written.length === 1 && parsing.written[0].includes("/assets/visit-attr.js") && parsing.appended.length === 0);
 const late = runAttrLoader([], "interactive");
 ok("a deferred events.js without the tag appends the script", late.written.length === 0 && late.appended[0] === "/assets/visit-attr.js");
+
+ok("events.js loads the cookie notice for a first-time visitor", late.notice.length === 1 && late.notice[0] === "/assets/cookie-notice.js");
+ok("events.js does not load the cookie notice once it was acknowledged", runAttrLoader([], "interactive", true).notice.length === 0);
 
 const mig = readFileSync(new URL("../supabase/migrations/20271031280000_visit_click_attribution.sql", import.meta.url), "utf8");
 ok("migration has no ip column", !/ip_address|user_agent|inet/i.test(mig));

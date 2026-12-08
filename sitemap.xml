@@ -65,6 +65,12 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://shuknadlan.co.il/broker-software-comparison</loc>
+    <lastmod>2026-12-05</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://shuknadlan.co.il/join-mortgage-advisor</loc>
     <lastmod>2026-11-07</lastmod>
     <changefreq>monthly</changefreq>
@@ -170,6 +176,11 @@
   <!-- כתובות הסינון לפי סוג העסקה אינן כאן. ה-canonical שלהן הוא דף נחיתה
        (או דף הבית, להשכרה בלי סינון), והן מתחרות בו באינדקס. דפי הנחיתה
        למטה נשארים. search-pages.ts והקישורים בפוטר עדיין מסכימים. -->
+  <url>
+    <loc>https://shuknadlan.co.il/afula</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
   <url>
     <loc>https://shuknadlan.co.il/afula/מתווכים</loc>
     <changefreq>daily</changefreq>

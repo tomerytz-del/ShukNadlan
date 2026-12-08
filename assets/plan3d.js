@@ -1205,11 +1205,12 @@ function commitView(v){
 /* התקרה מטילה צל רק במבט ראשון. במבט מלמעלה היא שקופה, ואם היא מטילה צל כל הדירה אפורה
    ושטוחה והשמש לא מורגשת; בלי הצל שלה הקירות מטילים צללים שזזים עם השעה */
 function ceilShadow(){if(ceilGroup)ceilGroup.children.forEach(function(c){c.castShadow=S.mode==='fp'});shadowDirty()}
+/* מה שהסצנה עצמה צריכה כשהמצב משתנה, בלי הממשק (רמז, מיקוד, ג'ויסטיק). גם תמונת השער קוראת לזה */
+function modeScene(){labelGroup.visible=S.labels&&S.mode==='drone';ceilShadow()}
 function syncMode(){
   $('mDrone').setAttribute('aria-pressed',S.mode==='drone');$('mFp').setAttribute('aria-pressed',S.mode==='fp');
-  labelGroup.visible=S.labels&&S.mode==='drone';
+  modeScene();
   $('stage').dataset.mode=S.mode;
-  ceilShadow();
   if(S.mode==='fp'){try{canvas.focus({preventScroll:true})}catch(e){}}else{if(document.pointerLockElement)document.exitPointerLock();if(marker)marker.visible=false}
   $('joy').classList.toggle('on',S.mode==='fp'&&matchMedia('(pointer:coarse)').matches);
   showHint();
@@ -1848,6 +1849,38 @@ function dropChecks(codes){
 }
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(ch){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]})}
 
+/* המבט מלמעלה שבו הסיור נפתח, וגם זה של תמונת השער */
+function homeDrone(){var c=center();return {az:0.35,pol:0.95,rad:span()*1.55,tx:c.x,tz:c.z}}
+/* תמונת השער של הסיור (דף הנכס): מבט מלמעלה קרוב, קירות חתוכים (כך רואים את החדרים), 4:3, בלי תוויות.
+   מחזירה Promise של Blob (JPEG), או null כשאי אפשר לצלם עכשיו (באמצע מעבר, במה בלי גודל).
+   הציור וההעתקה באותה משימה, ולכן המסך אינו מהבהב: עד הציור הבא של הלולאה המצב של הבעלים כבר חזר.
+   **התמונה ציבורית:** שכבות של העורך (תוכנית המקור, סימוני בחירה) מוסתרות לפני הציור. שכבת עזר חדשה נכנסת לרשימה.
+   modeScene ולא syncMode, כדי שהרמז והמיקוד לא יקפצו בכל שמירה */
+var POSTER_W=1200,POSTER_H=900;
+function poster(){
+  if(tw||!stage.getBoundingClientRect().width)return null;
+  var prev={mode:S.mode,drone:S.drone,cut:S.cut,labels:S.labels},pr=renderer.getPixelRatio(),size=renderer.getSize(new T.Vector2()),asp=camera.aspect;
+  var h=homeDrone(),hid=[],out=document.createElement('canvas');
+  h.pol=0.8;h.rad=span()*1.42;
+  /* applyCut בונה מחדש את המתאר, ולכן רק כשהחיתוך באמת משתנה */
+  function set(o){var ch=S.mode!==o.mode||S.cut!==o.cut;S.mode=o.mode;S.drone=o.drone;S.cut=o.cut;S.labels=o.labels;modeScene();if(ch)applyCut()}
+  try{
+    set({mode:'drone',drone:h,cut:true,labels:false});
+    [planMesh,selBox,wBox,marker].forEach(function(o){if(o&&o.visible){o.visible=false;hid.push(o)}});
+    renderer.setPixelRatio(1);renderer.setSize(POSTER_W,POSTER_H,false);
+    camera.aspect=POSTER_W/POSTER_H;camera.updateProjectionMatrix();applyCamera();
+    renderer.render(scene,camera);
+    out.width=POSTER_W;out.height=POSTER_H;
+    out.getContext('2d').drawImage(canvas,0,0,POSTER_W,POSTER_H);
+  }finally{
+    hid.forEach(function(o){o.visible=true});
+    renderer.setPixelRatio(pr);renderer.setSize(size.x,size.y,false);
+    camera.aspect=asp;camera.updateProjectionMatrix();
+    set(prev);
+  }
+  return new Promise(function(ok){out.toBlob(ok,'image/jpeg',.82)});
+}
+
 function init(){
   fillCities();fillCat();fillCal();buildMatUI();
   resetFurn();
@@ -1856,8 +1889,8 @@ function init(){
   if(!VIEWS.length)VIEWS=defaultViews();
   if(!LIGHTS.length)LIGHTS=defaultLights();
   if(!CITIES[S.city])S.city='עפולה';
-  var c=center();S.fp=startFp();
-  S.drone={az:0.35,pol:0.95,rad:span()*1.55,tx:c.x,tz:c.z};
+  S.fp=startFp();
+  S.drone=homeDrone();
   $('app').classList.toggle('viewer',!EDIT);
   selTab(EDIT?'dims':'style');
   fillChecks();
@@ -1868,5 +1901,5 @@ function init(){
   requestAnimationFrame(loop);
 }
 init();
-return {data:payload};
+return {data:payload,poster:poster};
 }};

@@ -397,7 +397,7 @@
     if (typeof navLayer !== 'undefined' && navLayer) return true;
     if (document.body.classList.contains('nav-layer-open')) return true;
     if (document.documentElement.classList.contains('pf-sheet-open')) return true;
-    var nodes = document.querySelectorAll('[role="dialog"][aria-modal="true"], .welcome-modal, .pm-overlay, .imp-overlay');
+    var nodes = document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"], .welcome-modal, .pm-overlay, .imp-overlay');
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
       if (el.closest && el.closest('#profileNudge')) continue;

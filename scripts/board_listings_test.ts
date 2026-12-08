@@ -25,7 +25,12 @@ import {
   rankedBoardRows,
   recordBoardPresentation,
   safeListingUrl,
+  boardUnverified,
   boardVerifyFields,
+  boardCityStockCriteria,
+  dropPctOf,
+  fetchPriceDropIds,
+  hoodText,
   shouldAttachBoardListings,
   type BoardListingRow,
 } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
@@ -179,9 +184,25 @@ check("חיפוש בלי מאפיין מצרף", shouldAttachBoardListings({ fea
 check("דרישת חובה של לקוח/ה אינה חוסמת את הלוחות",
   shouldAttachBoardListings({ features: [] }) === true && shouldAttachBoardListings({ features: ["mamad"] }) === false);
 const verify = boardVerifyFields(["ממ״ד", "מעלית"]);
-check("הערת וידוא במודעה", String(verify.board_verify_say) === "בהתאמות יד 2 ומדלן יש לוודא במודעה את הדרישות: ממ״ד, מעלית." &&
-  String(verify.board_verify_note).includes("אל תאמרי שהן מתאימות"));
+check("הערת וידוא במודעה", String(verify.board_verify_say) === "בחלק מהמודעות ביד 2 ובמדלן לא צוין: ממ״ד, מעלית. יש לוודא במודעה." &&
+  String(verify.board_verify_note).includes("features_unverified"));
 check("בלי דרישות אין הערה", Object.keys(boardVerifyFields([])).length === 0);
+// שכונה (3.12.2026): הסינון בשאילתה, לפי מזהה מפוענח או לפי הטקסט שבמודעה.
+const HOOD_ID = "aaaaaaaa-0000-4000-8000-000000000001";
+check("שם שכונה בלי 'שכונת' ובלי תווים שוברי or", hoodText("שכונת גבעת המורה") === "גבעת*המורה" && hoodText("סי, 1)(") === "סי*1" && hoodText("א") === null);
+const hoodCrit = boardCriteria({
+  askedCity: true, cityNames: ["עפולה"], dealType: "sale",
+  neighborhoodIds: [HOOD_ID, "לא-uuid"], neighborhoodText: "שכונת גבעת המורה",
+});
+const hoodOps = boardQueryOps(hoodCrit, ["yad2", "madlan", "facebook"]) || [];
+const hoodOr = hoodOps.find((o) => o.op === "or" && String(o.value).includes("neighborhood"));
+check("שכונה: מזהה תקין בלבד, והטקסט כ-ilike, באותה פסקת or",
+  !!hoodOr && hoodOr.value === `neighborhood_id.in.(${HOOD_ID}),neighborhood.ilike.*גבעת*המורה*`, hoodOr);
+const plainOps = boardQueryOps(boardCriteria({ askedCity: true, cityNames: ["עפולה"], dealType: "sale" }), ["yad2"]) || [];
+check("בלי שכונה אין תנאי שכונה", !plainOps.some((o) => o.op === "or" && String(o.value).includes("neighborhood")));
+check("ספירת המלאי לעיר אינה מסוננת לפי שכונה",
+  !(boardQueryOps(boardCityStockCriteria(hoodCrit), ["yad2"]) || []).some((o) => o.op === "or"));
+
 const noneFields = boardStatusFields(boardSearchStatus({ filtered: 0, cityStock: 12 }));
 check("אפס בעיר עם מלאי הוא none והשורה המדויקת",
   noneFields.board_status === "none" && noneFields.board_say === BOARD_NONE_LINE &&
@@ -271,6 +292,22 @@ check("שכירות לא נראית כמחיר קנייה",
   String(mailed?.listings[0].line || "").includes("לחודש") && String(mailed?.listings[0].line || "").includes("להשכרה"));
 check("כתובת לא תקינה לא מוצגת",
   presentBoardListings([row(1, { url: "notaurl" })], 1, { buttons: true }) === null);
+const featLine = boardLine(row(2, { features_matched: ["ממ״ד", "מעלית"], features_unverified: ["מרפסת"] })) || "";
+check("מה שהמודעה ציינה ומה שיש לוודא נאמרים בשורה, ומודעה בלי מאפיינים נשארת כמו שהיא",
+  featLine.includes("צוין במודעה: ממ״ד, מעלית") && featLine.includes("לוודא במודעה: מרפסת") &&
+  boardLine(row(2))?.includes("צוין במודעה") === false && boardLine(row(2))?.includes("לוודא") === false);
+const featRows = [
+  row(1, { features_matched: ["ממ״ד"], features_unverified: [] }),
+  row(2, { features_matched: [], features_unverified: ["מעלית", "ממ״ד"] }),
+  row(3, { url: "http://not-a-board.example/x", features_unverified: ["חניה"] }),
+];
+const featShown = presentBoardListings(featRows, 3, { buttons: true, ranked: true });
+check("לוודא רק מה שמודעה שהוצגה לא ציינה, ושורה שנפלה אינה נספרת",
+  boardUnverified(featShown).join(",") === "מעלית,ממ״ד" && boardUnverified(null).length === 0);
+check("תיאור שורת הרשימה בלי זנב המאפיינים, והשורה בטקסט איתו",
+  boardLine(row(2, { features_unverified: ["מעלית"] }), { features: false })?.includes("לוודא") === false &&
+  JSON.stringify(featShown?.message || {}).includes("לוודא במודעה") === false &&
+  featShown?.lines.some((l) => l.includes("לוודא במודעה: מעלית, ממ״ד")) === true);
 check("השורה בלי כתובת אתר", boardLine(row(2))?.includes("http") === false && boardLine(row(2))?.startsWith("יד2") === true);
 check("תוויות", boardButtonLabel("yad2") === "פתיחה ביד2" && boardButtonLabel("madlan") === "פתיחה במדלן" && safeListingUrl("http://x") === null);
 check("ללא תיווך מופיע בשורת פייסבוק",
@@ -335,7 +372,12 @@ const rankedFn = agent.slice(agent.indexOf("async function clientBoardRanked"), 
 check("התאמה עם מאפיין חובה מצרפת לוחות, עם הערת וידוא",
   clientFn.includes("clientBoardRanked(ctx") &&
   !rankedFn.includes("shouldAttachBoardListings({ required, waived: waive })") &&
-  rankedFn.includes("boardVerifyFields(featureNames(required))"));
+  rankedFn.includes("boardVerifyFields(verify)") && rankedFn.includes(": featureNames(required)") &&
+  // מהמודעות שהוצגו בפועל, בשני המסלולים (עם פוסטים ובלי); אחרת כל הדרישות.
+  rankedFn.split("board_unverified: boardUnverified(presented)").length === 3 &&
+  // לפני המיגרציה אין נתון לשורה: חוזרים לכל הדרישות, לא ל"אין מה לוודא".
+  rankedFn.split("perRow ? { board_unverified").length === 3 &&
+  rankedFn.includes("features_matched: featureNames(row.features_matched)"));
 check("ההתאמות ללקוח/ה מדורגות במסד, עם הוויתור של הסוכן/ת",
   rankedFn.includes('"agent_client_board_matches_for_agent"') && rankedFn.includes("p_waive_features: waive") &&
   rankedFn.includes("p_agent_id: ctx.agent.id"));
@@ -376,6 +418,46 @@ check("כשכל מודעות הציון הגבוה מוצגות אין הערה"
   boardRankNote({ top_score: 100, top_count: 2 }, 2) === null && boardRankNote({}, 2) === null);
 check("היומן נכתב רק אחרי שהתשובה מציגה",
   agent.includes("boardPresentationLog") && agent.includes("recordBoardPresentation"));
+
+// ---- סינון לפי ירידת מחיר (א4) ----
+check("ירידה מבוקשת: מספר בטווח 1-50, 'ירדו במחיר' בלי מספר = 5, וריק = לא ביקשו",
+  dropPctOf(8) === 8 && dropPctOf("12") === 12 && dropPctOf(true) === 5 && dropPctOf(0.2) === 1 &&
+  dropPctOf(90) === 50 && dropPctOf(null) === null && dropPctOf(undefined) === null &&
+  dropPctOf(0) === null && dropPctOf("abc") === null && dropPctOf(-5) === null && dropPctOf(false) === null);
+{
+  const base = boardCriteria({ askedCity: true, cityIds: ["11111111-1111-4111-8111-111111111111"], dealType: "sale" });
+  if (!base) throw new Error("criteria");
+  const plain = boardQueryOps(base) || [];
+  check("בלי dropIds אין סינון מזהים", !plain.some((o) => o.op === "in" && o.column === "id"));
+  const ids = ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"];
+  const withDrops = boardQueryOps({ ...base, dropIds: ids }) || [];
+  const idOp = withDrops.find((o) => o.op === "in" && o.column === "id");
+  check("dropIds הופך ל-in על id, ושאר הסינונים נשארים",
+    !!idOp && idOp.op === "in" && idOp.value.join() === ids.join() &&
+    withDrops.some((o) => o.op === "eq" && o.column === "deal_type") &&
+    withDrops.some((o) => o.op === "in" && o.column === "city_id"));
+  const empty = boardQueryOps({ ...base, dropIds: [] }) || [];
+  const emptyOp = empty.find((o) => o.op === "in" && o.column === "id");
+  check("dropIds ריק לעולם אינו 'בלי סינון'", !!emptyOp && emptyOp.op === "in" && emptyOp.value.length === 1);
+  check("הסינון נשמר גם ל-boardCityStockCriteria לא", boardCityStockCriteria({ ...base, dropIds: ids }).dropIds === undefined);
+
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const db = (data: unknown, error: unknown = null) => ({
+    rpc: (name: string, args: Record<string, unknown>) => { calls.push([name, args]); return Promise.resolve({ data, error }); },
+  });
+  const got = await fetchPriceDropIds(db([{ listing_id: ids[0], drop_pct: 7 }, { listing_id: "x" }, { listing_id: ids[0] }]), base, 5);
+  check("המזהים נקראים מהמסד, כפילות ומזהה שבור נופלים",
+    got !== null && got.length === 1 && got[0] === ids[0] && calls[0][0] === "listing_inventory_price_drop_ids" &&
+    calls[0][1].p_min_pct === 5 && calls[0][1].p_days === 30 && Array.isArray(calls[0][1].p_city_ids) && calls[0][1].p_city_names === null,
+    calls);
+  check("כשל במסד הוא null ולא רשימה ריקה", (await fetchPriceDropIds(db(null, { message: "no function" }), base, 5)) === null);
+  check("בלי עיר: null וללא קריאה", (await fetchPriceDropIds(db([]), { ...base, cityIds: [], cityNames: [] }, 5)) === null);
+  check("שמות ערים נשלחים כשאין מזהים",
+    (await fetchPriceDropIds(db([]), { ...base, cityIds: [], cityNames: ["עפולה"] }, 5)) !== null &&
+    JSON.stringify(calls[calls.length - 1][1].p_city_names) === JSON.stringify(["עפולה"]) && calls[calls.length - 1][1].p_city_ids === null);
+}
+check("גבריאלה: הפרמטר בכלי ובקריאה ללוחות", agent.includes("min_price_drop_pct") && agent.includes("minDropPct: input.min_price_drop_pct"));
+check("כשל בסינון הוא unavailable ולא רשימה לא מסוננת", /ids === null\) return boardStatusFields\("unavailable"\)/.test(agent));
 
 if (failed) {
   console.error(`נכשלו ${failed}`);
