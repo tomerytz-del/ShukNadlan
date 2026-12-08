@@ -117,6 +117,15 @@ PUBLISH_CHANNELS_UPDATE_RE = re.compile(
 )
 
 
+# מילוי שתומר אישר במפורש, לפי גרסת המיגרציה, והסיבה שהוא אינו גל.
+PUBLISH_CHANNELS_APPROVED = {
+    # 'site,brokers' -> 'site,social,brokers' בלבד (8.12.2026). השת"פ כבר דלוק
+    # בשורות האלה ולכן אין הפצה ואין התראות, והטריגר של תור הרשתות נורה רק
+    # במעבר ל-active. social הוא סימון שמחכה לדגל הכבוי.
+    '20280210090000',
+}
+
+
 def publish_channels_backfill(sql: str) -> bool:
     """מילוי publish_channels על נכסים קיימים מכניס גל לתור הרשתות.
 
@@ -164,7 +173,7 @@ def main(root: str = '.') -> int:
             print('    ב-insert, או select public.notification_push_suppress(true)')
             print('    לפני הכתיבה באותו גוף.')
             print('    התיעוד: docs/notifications-center.md, "שמירה מפני התפרצות".')
-        if publish_channels_backfill(sql):
+        if version_of(path) not in PUBLISH_CHANNELS_APPROVED and publish_channels_backfill(sql):
             bad += 1
             print(f'✗ {rel}')
             print('    update של properties.publish_channels במיגרציה.')
