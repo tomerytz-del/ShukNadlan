@@ -367,7 +367,7 @@ insert properties (status='unpublished')
 שתי מילים לפחות שכולו בתוך הארוך. מיגרציה `20271211140000`, בדיקות:
 `scripts/duplicate_guard_owner_test.py` ו-`scripts/address_unit_test.ts`.
 
-## "במשא ומתן" (9.12.2026, `20280214090000`)
+## "במשא ומתן" (9.12.2026, `20280216090000`)
 
 נכס לפני חתימה: יורד מהאתר, נשאר ברשימת העבודה, ואינו מסומן כנמכר. **זה אינו
 ערך ב-`properties.status`** אלא `status = 'unpublished'` עם
@@ -385,4 +385,9 @@ insert properties (status='unpublished')
   כ-`muted` ומוציא אותו כשהסימון יורד.
 - **גבריאלה ו"להוריד מפרסום":** עד אז הכלי שלה הכיר רק פעיל, נמכר, הושכר
   וארכיון, ולכן "תורידי מהפרסום" הפך לארכיון. עכשיו זה `unpublished`.
-
+- **מעקב כל 14 יום** (`negotiation_followup_days`): `property_negotiation_followup_run`
+  רצה מ-`pg_cron` בבוקר, א'-ה', ושולחת לסוכן/ת התראה (סוג `system`, עם
+  `related_property_id`, כלומר קישור לכרטיס הנכס) ששואלת אם הנכס עדיין במשא
+  ומתן. השעון הוא `properties.negotiation_checked_at`: נקבע בכניסה למצב
+  (`properties_negotiation_clock`) ומתקדם בכל שאלה. התשובה היא פעולה בכרטיס או
+  הודעה לגבריאלה; אין כפתורי תשובה בוואטסאפ.

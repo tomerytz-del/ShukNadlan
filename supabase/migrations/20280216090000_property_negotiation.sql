@@ -124,6 +124,115 @@ create trigger properties_negotiation_snooze
   after insert or update of status, unpublished_origin on public.properties
   for each row execute function public.properties_negotiation_snooze();
 
+-- ---------------------------------------------------------------------------
+-- מעקב: כל 14 יום שואלים אם הנכס עדיין במשא ומתן (בקשת תומר, 9.12.2026).
+-- negotiation_checked_at הוא השעון: נקבע בכניסה למצב, ומתקדם בכל שאלה.
+-- ---------------------------------------------------------------------------
+alter table public.properties
+  add column if not exists negotiation_checked_at timestamptz;
+
+comment on column public.properties.negotiation_checked_at is
+  'נכס במשא ומתן: מתי נכנס למצב, או מתי נשאל/ה הסוכן/ת בפעם האחרונה אם הוא עדיין שם. null כשאינו במשא ומתן.';
+
+insert into public.pricing_config (key, value, description) values
+  ('negotiation_followup_days', 14,
+   'כל כמה ימים שואלים סוכן/ת אם נכס שסומן "במשא ומתן" עדיין שם, או שאפשר להחזיר אותו לפרסום.')
+on conflict (key) do nothing;
+
+-- השם ממוין אחרי properties_stamp_unpublished_at: טריגרי BEFORE רצים לפי שם,
+-- וזה צריך לראות את המקור אחרי שהוא הוכרע שם.
+create or replace function public.properties_negotiation_clock()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_now boolean := new.status = 'unpublished' and new.unpublished_origin = 'negotiation';
+  v_was boolean := tg_op = 'UPDATE'
+                   and old.status = 'unpublished' and old.unpublished_origin = 'negotiation';
+begin
+  if v_now and not v_was then
+    new.negotiation_checked_at := now();
+  elsif not v_now then
+    new.negotiation_checked_at := null;
+  end if;
+  return new;
+end $$;
+
+revoke all on function public.properties_negotiation_clock() from public, anon, authenticated;
+
+drop trigger if exists properties_stamp_z_negotiation_clock on public.properties;
+create trigger properties_stamp_z_negotiation_clock
+  before insert or update of status, unpublished_origin on public.properties
+  for each row execute function public.properties_negotiation_clock();
+
+-- הסבב היומי. התראה אחת לנכס (פעמון ווואטסאפ), עם קישור לכרטיס הנכס עצמו, ושם
+-- תפריט הסטטוס. סוג 'system' הקיים, כדי לא לפתוח סוג התראה חדש.
+create or replace function public.property_negotiation_followup_run()
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_days int;
+  v_n int := 0;
+  r record;
+begin
+  select coalesce(value::int, 14) into v_days
+    from public.pricing_config where key = 'negotiation_followup_days';
+  v_days := greatest(coalesce(v_days, 14), 1);
+  -- קידום השעון אינו עריכה של המודעה
+  perform set_config('app.keep_updated_at', '1', true);
+
+  for r in
+    select p.id, p.agent_id, p.title, p.city
+      from public.properties p
+      join public.agency_members m on m.id = p.agent_id and m.active
+     where p.status = 'unpublished'
+       and p.unpublished_origin = 'negotiation'
+       and coalesce(p.negotiation_checked_at, p.unpublished_at, now())
+           < now() - make_interval(days => v_days)
+     order by coalesce(p.negotiation_checked_at, p.unpublished_at)
+     limit 200
+  loop
+    insert into public.notifications
+      (agent_id, type, title, body, related_property_id, suppress_push)
+    values (
+      r.agent_id,
+      'system',
+      'הנכס עדיין במשא ומתן?',
+      left('"' || coalesce(nullif(btrim(r.title), ''), 'נכס')
+        || case when nullif(btrim(r.city), '') is not null then ', ' || btrim(r.city) else '' end
+        || '" מסומן במשא ומתן ואינו מופיע באתר. אם העסקה נסגרה אפשר לסמן נמכר או הושכר, '
+        || 'ואם לא יצאה לפועל אפשר להחזיר את הנכס לפרסום. אם הוא עדיין במשא ומתן, אין צורך לעשות דבר.', 500),
+      r.id,
+      false);
+    update public.properties set negotiation_checked_at = now() where id = r.id;
+    v_n := v_n + 1;
+  end loop;
+  return v_n;
+end $$;
+
+comment on function public.property_negotiation_followup_run() is
+  'פעם ב-negotiation_followup_days (14) שואל את הסוכן/ת בהתראה אם נכס במשא ומתן עדיין שם. רץ מ-pg_cron.';
+
+revoke all on function public.property_negotiation_followup_run() from public, anon, authenticated;
+grant execute on function public.property_negotiation_followup_run() to service_role;
+
+do $$
+begin
+  if not exists (select 1 from pg_extension where extname = 'pg_cron') then
+    raise notice 'pg_cron אינו מותקן - יש לתזמן את property_negotiation_followup_run בדרך אחרת';
+    return;
+  end if;
+  perform cron.unschedule('property-negotiation-followup')
+    where exists (select 1 from cron.job where jobname = 'property-negotiation-followup');
+  -- 07:40 UTC, א'-ה': בוקר בישראל, לא בסוף השבוע
+  perform cron.schedule('property-negotiation-followup', '40 7 * * 0-4',
+    'select public.property_negotiation_followup_run()');
+end $$;
+
 -- הדירה שבגללה זה נכתב (משה שרת 51, עפולה): הסוכן ביקש "משא ומתן", והיא הועברה
 -- לארכיון. חוזרת למה שביקש, רק אם היא עדיין בארכיון (אולי כבר סומנה נמכרה).
 -- לא עריכה של המודעה, ולכן השעון "לא עודכן מזמן" נשאר.
@@ -136,6 +245,6 @@ update public.properties
 select public.crm_update_propose(
   'property-negotiation-status',
   'נכס במשא ומתן: יורד מהאתר בלי לסמן נמכר',
-  E'נכס שנמצא לפני חתימה אפשר לסמן "במשא ומתן". המודעה יורדת מהאתר, הנכס נשאר ברשימה שלך, והוא לא נספר כנמכר.\n\n• בכרטיס הנכס: סטטוס, ואז "במשא ומתן"\n• בוואטסאפ: לכתוב לגבריאלה "תעבירי את הנכס למשא ומתן"\n• גבריאלה יודעת עכשיו גם "להוריד מפרסום" בלי להעביר לארכיון\n• נסגרה העסקה? מסמנים נמכר. לא נסגרה? מחזירים לפרסום בלחיצה',
+  E'נכס שנמצא לפני חתימה אפשר לסמן "במשא ומתן". המודעה יורדת מהאתר, הנכס נשאר ברשימה שלך, והוא לא נספר כנמכר.\n\n• בכרטיס הנכס: סטטוס, ואז "במשא ומתן"\n• בוואטסאפ: לכתוב לגבריאלה "תעבירי את הנכס למשא ומתן"\n• גבריאלה יודעת עכשיו גם "להוריד מפרסום" בלי להעביר לארכיון\n• כל 14 יום תגיע תזכורת לבדוק אם הנכס עדיין במשא ומתן\n• נסגרה העסקה? מסמנים נמכר. לא נסגרה? מחזירים לפרסום בלחיצה',
   'all',
   'accProperties');

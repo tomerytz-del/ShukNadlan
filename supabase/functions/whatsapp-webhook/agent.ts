@@ -363,7 +363,7 @@ const PROJECT_STATUSES = [
 const STATUSES = ["active", "sold", "rented", "archived"];
 // מה ש-set_property_status מקבל. unpublished = ירד מפרסום ונשאר בעבודה.
 // negotiation אינו סטטוס במסד: unpublished עם unpublished_origin = 'negotiation'
-// (20280214090000), כדי שכל מי שקורא status ימשיך לראות נכס שאינו באוויר.
+// (20280216090000), כדי שכל מי שקורא status ימשיך לראות נכס שאינו באוויר.
 const SET_STATUSES = [...STATUSES, "unpublished", "negotiation"];
 
 // ליבת ייבוא הנכסים מקובץ (משותפת עם האשף ב-CRM) מקבלת את אותם סוגי נכס
