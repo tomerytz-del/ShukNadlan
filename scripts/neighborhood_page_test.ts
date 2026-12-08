@@ -114,7 +114,9 @@ function check(name: string, ok: boolean) {
   const crumbs = graph && graph["@graph"].find((x: { "@type": string }) => x["@type"] === "BreadcrumbList");
   check("JSON-LD תקין ותואם לפירורים", !!crumbs
     && crumbs.itemListElement[0].name === "בית"
+    && crumbs.itemListElement[1].item === "https://shuknadlan.co.il/afula"
     && crumbs.itemListElement[2].name === "שכונת גבעת המורה");
+  check("פירור עפולה לדף העיר", html.includes('href="/afula">עפולה</a>'));
   check("שאלות נפוצות כ-3 לכל היותר", (html.match(/<details class="hood-faq-item">/g) || []).length === 1);
   check("חלון העסקאות הוא שנתיים", html.includes("עסקאות · שנתיים") && !html.includes("12 חודשים"));
   check("בלי הדמיה כשאין עמודה", !html.includes("רק עם הדמיה") && !html.includes('data-hood="vis"'));

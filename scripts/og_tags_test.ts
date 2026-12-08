@@ -195,11 +195,11 @@ checks.push(
     const city = (crumbs?.itemListElement || []).find((x: { name: string }) => x.name === "עפולה");
     return names.join("|") === "שוק נדל״ן|עפולה|גבעת המורה|דירה 4 חד׳ בהרצל 12, עפולה"
       && decodeURIComponent(hood?.item || "").includes("/n/afula/גבעת-המורה")
-      && decodeURIComponent(city?.item || "") === "https://shuknadlan.co.il/afula/דירות-למכירה";
+      && decodeURIComponent(city?.item || "") === "https://shuknadlan.co.il/afula";
   }],
-  ["פירור גלוי: מכירה בעפולה אל דף הדירות", (h) =>
+  ["פירור גלוי: מכירה בעפולה אל דף העיר", (h) =>
     h.includes('id="propCrumbs"') && !/id="propCrumbs"[^>]*hidden/.test(h)
-    && h.includes('href="/afula/דירות-למכירה">עפולה</a>')
+    && h.includes('href="/afula">עפולה</a>')
     && h.includes('href="/n/afula/גבעת-המורה">גבעת המורה</a>')],
   ["רחוב ומספר בכתובת המובנית, בלי גוש", () =>
     listing?.about?.address?.streetAddress === "הרצל 12" &&
@@ -239,14 +239,14 @@ function cityCrumbItem(html: string): string {
   return String(city?.item || "");
 }
 const rentCity = cityCrumbItem(await render({ ...RICH, deal_type: "rent" }));
-const rentPass = rentCity === "https://shuknadlan.co.il/"
-  && (await render({ ...RICH, deal_type: "rent" })).includes('href="/">עפולה</a>');
+const rentPass = rentCity === "https://shuknadlan.co.il/afula"
+  && (await render({ ...RICH, deal_type: "rent" })).includes('href="/afula">עפולה</a>');
 if (!rentPass) failed++;
-console.log(`${rentPass ? "✓" : "✗"} השכרה בעפולה: הפירור נשאר על דף הבית`);
+console.log(`${rentPass ? "✓" : "✗"} השכרה בעפולה: הפירור לדף העיר`);
 const commCity = cityCrumbItem(await render({ ...RICH, category: "commercial" }));
-const commPass = commCity === "https://shuknadlan.co.il/";
+const commPass = commCity === "https://shuknadlan.co.il/afula";
 if (!commPass) failed++;
-console.log(`${commPass ? "✓" : "✗"} מסחרי בעפולה: הפירור אינו דף הדירות`);
+console.log(`${commPass ? "✓" : "✗"} מסחרי בעפולה: הפירור לדף העיר`);
 
 /* בלי תיאור: הבלוק נשאר מוסתר, כמו ב-JS */
 const bareHtml = await render({ ...RICH, description: null, marketing_description: null });

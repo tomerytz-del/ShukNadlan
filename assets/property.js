@@ -3127,13 +3127,11 @@ var AFULA_HOOD_SLUGS = {
   'רובע יזרעאל': 'רובע-יזרעאל'
 };
 
-/* מכירה בעפולה (לא מסחרי) לדף הדירות. השאר, כולל השכרה, לדף הבית.
-   אותו כלל כמו cityCrumbPath ב-og-tags.ts. */
+/* עפולה מובילה לדף העיר, בכל סוג עסקה. אותו נתיב כמו cityCrumbPath ב-og-tags.ts. */
 function cityCrumbPath(p){
   var city = String((p && p.city) || '').trim();
   if (city !== 'עפולה') return '';
-  if (p.deal_type === 'sale' && p.category !== 'commercial') return '/afula/דירות-למכירה';
-  return '/';
+  return '/afula';
 }
 
 /* פירור גלוי. אותו סדר כמו BreadcrumbList: האתר, העיר, השכונה, המודעה.

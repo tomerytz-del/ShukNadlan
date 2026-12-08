@@ -590,8 +590,14 @@
       + caption + '</figure>';
   }
 
+  /* עפולה מובילה לדף העיר. שאר היישובים נשארים על דף העסקאות. */
+  function cityCrumbHref(d) {
+    if (d && d.city_slug === 'afula') return '/afula';
+    return '/deals/' + encodeURIComponent(d && d.city_slug || '');
+  }
+
   function crumbs(d) {
-    var cityHref = '/deals/' + encodeURIComponent(d.city_slug || '');
+    var cityHref = cityCrumbHref(d);
     return '<nav class="hood-crumbs" aria-label="פירורי לחם">'
       + '<a href="/">בית</a><span aria-hidden="true"> › </span>'
       + '<a href="' + escapeHtml(cityHref) + '">' + escapeHtml(d.city || '') + '</a>'
@@ -669,7 +675,7 @@
 
   function jsonLd(d, site) {
     var url = site + path(d.city_slug, d.slug);
-    var cityUrl = site + '/deals/' + encodeURIComponent(d.city_slug || '');
+    var cityUrl = site + cityCrumbHref(d);
     var graph = [
       { '@type': 'BreadcrumbList', itemListElement: [
         { '@type': 'ListItem', position: 1, name: 'בית', item: site + '/' },

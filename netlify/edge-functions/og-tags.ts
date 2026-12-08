@@ -611,15 +611,12 @@ const AFULA_HOODS: Record<string, string> = {
   "רובע יזרעאל": "רובע-יזרעאל",
 };
 
-/* מכירה בעפולה (לא מסחרי) מצביעה לדף הדירות. השכרה ומסחרי נשארים על /.
-   אותו נתיב ב-listingCrumbHtml וב-renderPropCrumbs ב-assets/property.js. */
+/* עפולה מצביעה לדף העיר, בכל סוג עסקה. אותו נתיב ב-listingCrumbHtml
+   וב-renderPropCrumbs ב-assets/property.js. */
 function cityCrumbPath(p: Record<string, unknown>): string {
   const city = String(p.city || "").trim();
   if (city !== "עפולה") return "";
-  if (String(p.deal_type || "") === "sale" && String(p.category || "") !== "commercial") {
-    return "/afula/דירות-למכירה";
-  }
-  return "/";
+  return "/afula";
 }
 
 function listingCrumbs(p: Record<string, unknown>, title: string, url: string) {
