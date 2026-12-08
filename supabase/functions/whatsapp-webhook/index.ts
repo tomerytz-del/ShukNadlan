@@ -155,8 +155,8 @@ import {
   wrapDocument,
   wrapRecording,
 } from "./media-intake.ts";
-import { exclusivityStagedLine, stageExternalFile } from "../_shared/external-agreement-run.ts";
-import { isExclusivityCaption } from "../_shared/external-agreement-decide.ts";
+import { exclusivityOfferLine, exclusivityStagedLine, stageExternalFile } from "../_shared/external-agreement-run.ts";
+import { isExclusivityCaption, looksLikeExclusivityAgreement } from "../_shared/external-agreement-decide.ts";
 import { handleWaSignVerify } from "../_shared/agreement-wa-verify.ts";
 import { VIDEOS_BUCKET } from "../_shared/property-video.ts";
 import { checkVideo, pendingVideoFolder, VIDEO_CRM_WHERE, videoReceivedLine } from "./video-intake.ts";
@@ -2919,6 +2919,12 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
           (caption ? `\nהסוכן/ת כתב/ה עם הקובץ: ${caption}` : "");
       } else {
         userText = wrapDocument(result.text, fileName, caption, forwarded);
+        // PDF בלי המילה בלעדיות שנראה כהסכם בלעדיות (ולא הועבר): נשמר, וגבריאלה שואלת אם לרשום אותו.
+        // תוכן המסמך לא נכנס לשיחה (פרטי הבעלים), כמו בנתיב עם הכיתוב.
+        if (kind === "pdf" && !forwarded && looksLikeExclusivityAgreement(result.text)) {
+          const offerId = await stageExternalFile(supabase, agent, file.bytes, file.mimeType, fileName || null);
+          if (offerId) userText = exclusivityOfferLine(offerId) + (caption ? `\nהסוכן/ת כתב/ה עם הקובץ: ${caption.slice(0, 300)}` : "");
+        }
         // קובץ נכסים (Excel/CSV, כולל יד2): עותק לקליטה וסיכום יבש באותה ליבה
         // של האשף ב-CRM. אחרי "כן" הקובץ כבר אינו בשיחה (ההיסטוריה שומרת ממנו
         // 2,500 תווים), ולכן הקליטה עצמה רצה מהעותק (property-import.ts).

@@ -246,3 +246,11 @@ export function exclusivityStagedLine(caption: string, stagedId: string): string
     (caption.trim() ? `\nהסוכן/ת כתב/ה עם הקובץ: ${caption.trim().slice(0, 300)}` : "") +
     "\n[סוף הסכם בלעדיות שנשלח]";
 }
+
+/** קובץ בלי כיתוב שנראה כהסכם בלעדיות: נשמר, וגבריאלה שואלת אם לרשום אותו. לא נרשם בלי אישור */
+export function exclusivityOfferLine(stagedId: string): string {
+  return "[הצעה לרישום בלעדיות] הקובץ שנשלח נראה כהסכם בלעדיות, והוא נשמר בדלי הפרטי. " +
+    "לשאול את הסוכן/ת בקצרה אם לרשום אותו כבלעדיות, ועל איזה נכס (אפשר search_properties). " +
+    `רק אחרי אישור: external_exclusivity_upload עם property_id ו-upload_id: ${stagedId}. ` +
+    "בלי אישור לא לרשום; ואם אמר/ה שזה לא הסכם בלעדיות - להמשיך כרגיל ולא להזכיר אותו שוב.\n[סוף הצעה]";
+}
