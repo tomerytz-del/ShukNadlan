@@ -28,7 +28,6 @@
     for (var i = 0; i < specs.length; i++) raw[specs[i].key] = values[i];
     var data = H.model(raw);
     if (!data) throw new Error("listings");
-    data.listingLimit = window.matchMedia("(max-width:519px)").matches ? 4 : 6;
     box.innerHTML = H.render(data);
     box.setAttribute("data-ssr", "0");
     var more = box.querySelector(".hub-more");

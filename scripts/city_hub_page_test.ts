@@ -69,6 +69,18 @@ const LISTINGS = [
     images: [],
     created_at: "2026-09-01T00:00:00.000Z",
   },
+  {
+    id: "p5",
+    title: "חנות, היצירה 3 - 230 מ״ר",
+    property_type: "חנויות/שטח מסחרי",
+    deal_type: "rent",
+    category: "commercial",
+    price_unit: "sqm",
+    price: 45,
+    city: "עפולה",
+    images: [],
+    created_at: "2026-08-01T00:00:00.000Z",
+  },
 ];
 
 const STOCK = [
@@ -214,7 +226,7 @@ resetLastGood();
     && types.some((t) => t.includes("BreadcrumbList"))
     && types.some((t) => t.includes("City"))
     && !!crumbs
-    && crumbs.itemListElement?.[0]?.name === "שוק הנדל״ן"
+    && crumbs.itemListElement?.[0]?.name === "דף הבית"
     && crumbs.itemListElement?.[1]?.name === "עפולה"
     && crumbs.itemListElement?.[1]?.item === SITE + "/afula");
   check("FAQ רק מהגלוי", !!faq && questions.length === faq.mainEntity!.length
@@ -224,7 +236,10 @@ resetLastGood();
   check("בלי הבטחות", !html.includes("מכל משרדי התיווך") && !html.includes("תמונות לכל מודעה") && !html.includes("בכל מודעה"));
   check("השכרה עם לחודש ותגית", html.includes("לחודש") && html.includes(">להשכרה<") && html.includes(">למכירה<"));
   check("מסחרי וחדר אחד", html.includes(">מסחרי<") && html.includes("חדר אחד") && !html.includes("1 חדרים"));
-  check("מקום אחד בכרטיס", html.includes("מרכז העיר") && !html.includes("כפר גדעון"));
+  check("מקום אחד בכרטיס", html.includes("מרכז העיר") && !html.includes("כפר גדעון")
+    && html.includes("דירה 2 חדרים בשרת 10"));
+  check("כותרת מסחרית לא נחתכת", html.includes("חנות, היצירה 3 - 230 מ״ר"));
+  check("שכירות למ״ר", html.includes("למ״ר לחודש"));
   check("מספר משרדים מהמסד", html.includes("משרדי תיווך · 4"));
   const guideCard = (html.split('class="hub-guides"')[1] || "").split("</section>")[0];
   check("קטגוריית מדריך פעם אחת", (guideCard.match(/class="kicker"/g) || []).length === 1
@@ -257,13 +272,14 @@ resetLastGood();
 {
   resetLastGood();
   mode = "many";
-  const phone = await run(SITE + "/afula", { "sec-ch-ua-mobile": "?1" });
+  const phone = await run(SITE + "/afula", { "sec-ch-ua-mobile": "?1", "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile" });
   const phoneHtml = await phone.text();
-  const desk = await run(SITE + "/afula", { "sec-ch-ua-mobile": "?0" });
+  const desk = await run(SITE + "/afula", { "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" });
   const deskHtml = await desk.text();
-  check("טלפון: 4 כרטיסים ב-HTML", (phoneHtml.match(/class="land-card"/g) || []).length === 4);
-  check("מחשב: 6 כרטיסים ב-HTML", (deskHtml.match(/class="land-card"/g) || []).length === 6);
-  check("בלי הסתרה ב-CSS", !phoneHtml.includes("nth-child(n + 5)"));
+  check("טלפון וסורק: אותם 6 כרטיסים", (phoneHtml.match(/class="land-card"/g) || []).length === 6
+    && (deskHtml.match(/class="land-card"/g) || []).length === 6);
+  const css = readFileSync(new URL("../assets/city-hub.css", import.meta.url), "utf8");
+  check("בטלפון מוסתרים כרטיסים 5 ו-6", css.includes("nth-child(n + 5)") && css.includes("display: none"));
 }
 
 {

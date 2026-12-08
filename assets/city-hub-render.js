@@ -62,7 +62,7 @@
         key: "listings",
         shape: "array",
         count: true,
-        url: SUPABASE + "/rest/v1/properties?select=id,title,price,rooms,size_sqm,property_type,deal_type,category,images,city,created_at,features,sales_area,neighborhoods(name)&"
+        url: SUPABASE + "/rest/v1/properties?select=id,title,price,price_unit,rooms,size_sqm,property_type,deal_type,category,images,city,created_at,features,sales_area,neighborhoods(name)&"
           + active + "&order=created_at.desc&limit=6",
       },
       {
@@ -236,23 +236,16 @@
     return bits.join(" · ");
   }
 
-  /* ?1 בטלפון, ?0 במחשב. בלי הרמז: רוחב אם נשלח, ואחרת מזהה הדפדפן. */
-  function listingLimitOf(hint) {
-    var mobile = String(hint && hint.mobile || "");
-    if (mobile.indexOf("?1") >= 0) return 4;
-    if (mobile.indexOf("?0") >= 0) return 6;
-    var width = Number(hint && hint.width);
-    if (isFinite(width) && width > 0) return width <= 519 ? 4 : 6;
-    var ua = String(hint && hint.ua || "");
-    if (/iPhone|iPod|Android.+Mobile|Mobile|IEMobile|Opera Mini/i.test(ua)) return 4;
-    return 6;
+  function priceSuffix(p) {
+    if (p.deal_type !== "rent") return "";
+    if (p.price_unit === "sqm") return " למ״ר לחודש";
+    return " לחודש";
   }
 
   function priceHtml(p) {
     var price = money(p.price);
     if (!price) return '<b class="land-price">מחיר לפי פנייה</b>';
-    var rent = p.deal_type === "rent" ? " לחודש" : "";
-    return '<b class="land-price">' + bdi(escapeHtml(price)) + rent + "</b>";
+    return '<b class="land-price">' + bdi(escapeHtml(price)) + priceSuffix(p) + "</b>";
   }
 
   function roomsLabel(rooms) {
@@ -263,17 +256,36 @@
     return bdi(escapeHtml(label)) + " חדרים";
   }
 
-  /* מקום אחד. שם שכונה מהמסד. אם הכותרת נגמרת ביישוב אחר, הוא לא מוצג לידה. */
-  function cardTitle(p) {
-    var title = String(p.title || "").trim();
-    var hood = hoodName(p);
-    var city = String(p.city || "").trim();
-    var cut = title.match(/,\s*([^,]+)$/);
-    if (cut && hood) {
-      var place = cut[1].trim();
-      if (place && place !== hood && place !== city) title = title.slice(0, cut.index).trim();
+  /* שמות יישוב מ-markets.js ושמות שכונה שכבר נטענו לדף. בלי הרשימה לא חותכים. */
+  function placeSet(data) {
+    var set = {};
+    function add(s) {
+      var t = String(s || "").replace(/\s+/g, " ").trim();
+      if (t) set[t] = 1;
     }
-    return title || "נכס";
+    var markets = root.ShukMarkets && root.ShukMarkets.list;
+    if (markets) {
+      for (var i = 0; i < markets.length; i++) {
+        add(markets[i].city);
+        var places = markets[i].places || [];
+        for (var j = 0; j < places.length; j++) add(places[j]);
+      }
+    }
+    var hoods = data && data.hoods;
+    if (hoods) for (var h = 0; h < hoods.length; h++) add(hoods[h].name);
+    return set;
+  }
+
+  /* חותכים רק פסיק אחרון שהקטע שאחריו הוא שם מקום מהרשימה. «היצירה 3 - 230 מ״ר» נשאר. */
+  function cardTitle(p, places) {
+    var title = String(p.title || "").trim();
+    if (!title) return "נכס";
+    var cut = title.match(/,\s*([^,]+)$/);
+    if (!cut || !places) return title;
+    var place = cut[1].replace(/\s+/g, " ").trim();
+    if (!places[place]) return title;
+    var rest = title.slice(0, cut.index).trim();
+    return rest || title;
   }
 
   function dealTag(p) {
@@ -294,7 +306,7 @@
 
   var HOUSE_ICON = '<span class="land-ph" aria-hidden="true"><svg viewBox="0 0 48 48" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M6 22 24 8l18 14"/><path d="M12 20v18h24V20"/><path d="M20 38V28h8v10"/></svg></span>';
 
-  function cardHtml(p, first) {
+  function cardHtml(p, first, places) {
     var img = firstImage(p);
     var pic = HOUSE_ICON;
     var LM = root.ListingMedia;
@@ -312,19 +324,19 @@
       + '<span class="land-media">' + pic + '<span class="land-badge">' + dealTag(p) + "</span></span>"
       + '<span class="land-card-body">' + priceHtml(p)
       + (meta ? '<span class="land-meta">' + meta + "</span>" : "")
-      + "<strong>" + escapeHtml(cardTitle(p)) + "</strong>"
+      + "<strong>" + escapeHtml(cardTitle(p, places)) + "</strong>"
       + "</span></a></li>";
   }
 
   function listingsHtml(data) {
+    var places = placeSet(data);
     var rows = data.rows || [];
     if (!rows.length) {
       return '<div class="land-empty"><p>אין כרגע מודעות פעילות.</p>'
         + '<button type="button" class="land-btn land-btn-primary" data-land-alert>קבלו התראה</button></div>';
     }
-    var limit = data.listingLimit === 4 ? 4 : 6;
     var html = '<section class="hub-listings"><h2>מודעות אחרונות</h2><ul class="land-grid">';
-    for (var i = 0; i < rows.length && i < limit; i++) html += cardHtml(rows[i], i === 0);
+    for (var i = 0; i < rows.length && i < 6; i++) html += cardHtml(rows[i], i === 0, places);
     html += "</ul>";
     if (data.counted && data.total > 0) {
       html += '<p class="land-more"><a class="land-btn land-btn-primary" data-land-cta data-count="' + data.total
@@ -546,7 +558,7 @@
         "@type": "BreadcrumbList",
         "@id": url + "#breadcrumb",
         itemListElement: [
-          { "@type": "ListItem", position: 1, name: SITE_NAME, item: site + "/" },
+          { "@type": "ListItem", position: 1, name: "דף הבית", item: site + "/" },
           { "@type": "ListItem", position: 2, name: CITY, item: url },
         ],
       },
@@ -581,7 +593,6 @@
     requests: requests,
     taken: taken,
     model: model,
-    listingLimitOf: listingLimitOf,
     statsText: statsText,
     render: render,
     jsonLd: jsonLd,

@@ -12,8 +12,11 @@ body.hub-page .land-hero--compact .land-crumbs [aria-current="page"] {
 }
 
 /* תמונה נמוכה יותר רק בכרטיסי המודעות, כדי שהכרטיס הראשון ייכנס
-   למסך בגובה 800px. בטלפון השרת כותב 4 כרטיסים, בלי להסתיר את השאר. */
+   למסך בגובה 800px. אותו HTML לכולם: בטלפון מוסתרים כרטיסים 5 ו-6. */
 body.hub-page .hub-listings .land-media { aspect-ratio: 2 / 1; max-height: 168px; }
+@media (max-width: 519px) {
+  body.hub-page .hub-listings .land-grid > li:nth-child(n + 5) { display: none; }
+}
 
 body.hub-page .land-filters[aria-label="סינון מהיר"] a {
   white-space: normal;

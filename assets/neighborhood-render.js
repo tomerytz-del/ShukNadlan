@@ -599,7 +599,7 @@
   function crumbs(d) {
     var cityHref = cityCrumbHref(d);
     return '<nav class="hood-crumbs" aria-label="פירורי לחם">'
-      + '<a href="/">בית</a><span aria-hidden="true"> › </span>'
+      + '<a href="/">דף הבית</a><span aria-hidden="true"> › </span>'
       + '<a href="' + escapeHtml(cityHref) + '">' + escapeHtml(d.city || '') + '</a>'
       + '<span aria-hidden="true"> › </span><span class="hood-crumbs-here">' + escapeHtml(hoodLabel(d.name)) + '</span>'
       + '</nav>';
@@ -678,7 +678,7 @@
     var cityUrl = site + cityCrumbHref(d);
     var graph = [
       { '@type': 'BreadcrumbList', itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'בית', item: site + '/' },
+        { '@type': 'ListItem', position: 1, name: 'דף הבית', item: site + '/' },
         { '@type': 'ListItem', position: 2, name: d.city, item: cityUrl },
         { '@type': 'ListItem', position: 3, name: hoodLabel(d.name), item: url },
       ] },
