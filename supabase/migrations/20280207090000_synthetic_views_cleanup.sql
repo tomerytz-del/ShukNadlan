@@ -39,6 +39,7 @@ begin
         v.viewed_at >= timestamptz '2026-10-29 00:00 Asia/Jerusalem'
         and extract(dow from v.viewed_at at time zone 'Asia/Jerusalem') between 0 and 4
         and (v.viewed_at at time zone 'Asia/Jerusalem')::time between time '09:30' and time '10:10'
+        and v.visitor_session_id is not null
         and not exists (
           select 1 from public.property_views o
           where o.visitor_session_id = v.visitor_session_id and o.id <> v.id
