@@ -294,7 +294,8 @@ export function inject(html: string, page: Page, rows: Row[], extras: Extras = {
   /* מחליפים את ה-preload של העמק שבמעטפת, כדי שהדפדפן לא ימשוך גם אותו. */
   const preload = S.heroPreload(view);
   const benefit = view.benefit || view.description;
-  const midHref = view.crumbHere ? (view.crumbPath || city.home) : city.home;
+  const hub = (city as City & { hub?: string }).hub || "";
+  const midHref = view.crumbPath || hub || city.home;
   const midName = view.crumbHere ? (view.crumbName || city.name) : city.name;
   const hereName = view.crumbHere || view.h1;
   const compact = !!S.isCommercial?.(page);

@@ -39,6 +39,7 @@ type Page = {
   cityId: string;
   market: string;
   home: string;
+  hub?: string;
 };
 type Row = Record<string, unknown>;
 type Data = { agencies: Row[]; agents: Row[]; related?: Row[]; hoods?: Row[] };
@@ -172,7 +173,7 @@ export function inject(html: string, page: Page, data: Data): string {
     .replace(/(<h1 id="brokersH1">)[\s\S]*?(<\/h1>)/, (_m, a, b) => `${a}${text(page.h1)}${b}`)
     .replace(/(<p class="land-benefit" id="brokersBenefit">)[\s\S]*?(<\/p>)/, (_m, a, b) => `${a}${text(page.benefit || page.description)}${b}`)
     .replace(/(<a\b[^>]*\bid="landCityCrumb"[^>]*)(>)[\s\S]*?(<\/a>)/, (_m, open, gt, close) =>
-      `${String(open).replace(/\bhref="[^"]*"/, `href="${attr(page.home)}"`)}${gt}${text(page.cityName)}${close}`)
+      `${String(open).replace(/\bhref="[^"]*"/, `href="${attr(page.hub || page.home)}"`)}${gt}${text(page.cityName)}${close}`)
     .replace(/(<span id="brokersCrumb">)[\s\S]*?(<\/span>)/, (_m, a, b) => `${a}${text(page.h1)}${b}`)
     .replace(/<div id="landChips">[\s\S]*?<\/div>/, () => `<div id="landChips">${A.chipsHtml(data)}</div>`)
     .replace(/<p class="land-updated" id="landUpdated">[\s\S]*?<\/p>/, () => `<p class="land-updated" id="landUpdated">${A.updatedHtml(data)}</p>`)

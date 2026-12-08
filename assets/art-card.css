@@ -1,0 +1,46 @@
+/* כרטיס כתבה. היה בתוך articles.html, ודף העיר (/afula) משתמש באותו רכיב.
+   נטען אחרי design-system.css כדי שהמשתנים (--line, --radius-md, --teal) קיימים. */
+.art-card{
+  background:#fff;border:1px solid var(--line);border-radius:var(--radius-md);
+  overflow:hidden;display:flex;flex-direction:column;
+  transition:border-color .15s ease, transform .15s ease, box-shadow .15s ease;
+}
+@media (hover:hover) and (pointer:fine){.art-card:hover{border-color:var(--teal);transform:translateY(-3px);box-shadow:var(--shadow)}}
+.art-card .cover{height:168px;background-size:cover;background-position:center;background-color:var(--teal-tint)}
+.art-card .body{padding:15px 16px 17px;display:flex;flex-direction:column;gap:8px;flex:1}
+.art-card .kicker{
+  align-self:flex-start;background:var(--gold-tint);color:var(--gold-dark);
+  font-size:.65rem;font-weight:800;padding:3px 9px;border-radius:0;
+}
+.art-card h2{
+  font-family:'Heebo',sans-serif;font-size:1rem;font-weight:700;line-height:1.35;color:var(--ink);
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+}
+.art-card p{
+  font-size:.82rem;color:var(--ink-soft);margin:0;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+}
+.art-card .stamp{
+  font-size:.72rem;color:var(--ink-soft);margin-top:auto;padding-top:8px;
+  display:flex;flex-wrap:wrap;gap:6px;align-items:center;
+}
+.art-card .stamp .dot{opacity:.45}
+
+/* הכתבה הראשונה בארכיון היא הכותרת הראשית של המגזין: בדסקטופ היא
+   תופסת את כל הרוחב ומציגה תמונה גדולה לצד הטקסט. בטלפון היא כרטיס
+   רגיל ככל השאר. */
+@media(min-width:980px){
+  .art-card.lead{grid-column:1 / -1;flex-direction:row-reverse}
+  .art-card.lead .cover{height:auto;flex:0 0 52%}
+  .art-card.lead .body{padding:28px 30px;justify-content:center;gap:12px}
+  .art-card.lead h2{font-family:'Frank Ruhl Libre',serif;font-size:1.7rem;color:var(--teal-dark);-webkit-line-clamp:3}
+  .art-card.lead p{font-size:.95rem;-webkit-line-clamp:3}
+  .art-card.lead .stamp{margin-top:0;padding-top:4px}
+}
+/* כשהסינון פעיל אין כתבה ראשית. הכרטיס הראשון של תוצאת חיפוש הוא
+   לא הכותרת הראשית של המגזין. */
+.grid.filtered .art-card.lead{grid-column:auto;flex-direction:column}
+.grid.filtered .art-card.lead .cover{height:168px;flex:none}
+.grid.filtered .art-card.lead .body{padding:15px 16px 17px;gap:8px}
+.grid.filtered .art-card.lead h2{font-family:'Heebo',sans-serif;font-size:1rem;color:var(--ink)}
+.grid.filtered .art-card.lead p{font-size:.82rem}

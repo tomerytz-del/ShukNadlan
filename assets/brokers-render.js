@@ -22,7 +22,7 @@
      אותו. השורה הראשונה של כל עיר נקראת ב-scripts/check_canonical.py. */
   var CITIES = [
     { slug: "afula", name: "עפולה", market: "afula-emek",
-      cityId: "c2a8426f-7bac-4c48-bcb5-53a5ca06f001", home: "/", homeLabel: "עפולה והעמק" },
+      cityId: "c2a8426f-7bac-4c48-bcb5-53a5ca06f001", home: "/", homeLabel: "עפולה והעמק", hub: "/afula" },
     { slug: "haifa", name: "חיפה", market: "haifa",
       cityId: "751fcf13-a02b-4370-97a5-fc4ec42ea4fe", home: "/haifa", homeLabel: "חיפה והסביבה" },
     { slug: "kiryat-ata", name: "קריית אתא", market: "krayot",
@@ -76,6 +76,7 @@
       cityId: c.cityId,
       market: c.market,
       home: c.home,
+      hub: c.hub || "",
       homeLabel: c.homeLabel,
       also: also,
     };
@@ -360,7 +361,7 @@
         "@type": "BreadcrumbList",
         itemListElement: [
           { "@type": "ListItem", position: 1, name: "דף הבית", item: site + "/" },
-          { "@type": "ListItem", position: 2, name: p.cityName, item: site + p.home },
+          { "@type": "ListItem", position: 2, name: p.cityName, item: site + (p.hub || p.home) },
           { "@type": "ListItem", position: 3, name: p.h1, item: url },
         ],
       },

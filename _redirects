@@ -162,6 +162,10 @@
 /n/    /neighborhood    200
 /n/*    /neighborhood    200
 
+# דף העיר /afula הוא afula.html (pretty URL). אין כאן /afula/*:
+# rewrite כזה היה מגיש גם את /afula/מתווכים מאותו קובץ.
+/afula.html    /afula    301!
+
 # ‏דפי נחיתה עיר → סוג נכס (docs/search-landing-pages.md). silo.html מגיש
 # אותם; netlify/edge-functions/silo-page.ts ממלא מודעות פעילות.
 # ‏200 ולא הפניה - הכתובת בדפדפן נשארת של הדף.
