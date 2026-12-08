@@ -88,6 +88,9 @@
         '<p class="sub">' + esc(notFoundText(link, reason)) + '</p></div>';
       return;
     }
+    const withSheet = sheetAllowed(link, s);
+    // לפני הטקסט לשיתוף: הוא כולל את הזכויות של החלקה הזו
+    if (withSheet) sheetUi.setParcel(sheetParcel(s));
     shareState = { link, s, text: shareText(link, s) };
     const facts = [];
     if (s.gush && s.helka) facts.push(['גוש ' + s.gush + ' חלקה ' + s.helka, 'גוש וחלקה']);
@@ -117,11 +120,13 @@
           'ולפעמים דמי היתר. כדאי לבדוק בנסח טאבו.</div>' : '') +
       '</div>' +
       ((plans || detailed) ? '<div class="card"><p class="sec-title">תוכניות החלות במקום</p>' + detailed + plans + '</div>' : '') +
+      (withSheet ? '<div id="sheetBox"></div>' : '') +
       actionsHtml(shareState.text) +
       '<p class="note">המידע כללי, מבוסס על GovMap (המרכז למיפוי ישראל) ומבא"ת, ואינו תחליף לבדיקה מול הוועדה המקומית לתכנון ובנייה. ' +
       (s.ownership ? 'סוג הבעלות מפנקסי המקרקעין' + (s.ownership.as_of ? ' (נכון ל-' + esc(s.ownership.as_of) + ')' : '') +
         ' ואינו קובע זכות משפטית. ' : '') +
       'כל זכויות היוצרים שמורות למרכז למיפוי ישראל.</p>';
+    if (withSheet) sheetUi.mount(document.getElementById('sheetBox'), sheetParcel(s));
   }
 
   /* ---------- שיתוף והורדה ----------
@@ -145,19 +150,24 @@
     if ((s.plans || []).some(p => p.notice)) {
       lines.push('', 'יש הודעה לפי סעיף 77-78: ייתכנו מגבלות על היתרים באזור עד שהתוכנית תאושר או תבוטל.');
     }
+    if (sheetAllowed(link, s)) lines.push(...sheetUi.shareLines());
     lines.push('', 'המידע כללי, מבוסס על GovMap (המרכז למיפוי ישראל) ומבא"ת, ואינו תחליף לבדיקה מול הוועדה המקומית לתכנון ובנייה.',
       'נבדק ב' + new Date().toLocaleDateString('he-IL') + ' דרך שוק נדל״ן');
     return lines.join('\n');
   }
 
+  function shareHrefs(text){
+    return { wa: 'https://wa.me/?text=' + encodeURIComponent(text),
+      mail: 'mailto:?subject=' + encodeURIComponent('מידע תכנוני') + '&body=' + encodeURIComponent(text) };
+  }
+
   function actionsHtml(text){
-    const wa = 'https://wa.me/?text=' + encodeURIComponent(text);
-    const mail = 'mailto:?subject=' + encodeURIComponent('מידע תכנוני') + '&body=' + encodeURIComponent(text);
+    const { wa, mail } = shareHrefs(text);
     return '<div class="card actions"><p class="sec-title">שיתוף והורדה</p><div class="act-grid">' +
       '<a class="act act-wa" data-share href="' + esc(wa) + '" target="_blank" rel="noopener">שיתוף בוואטסאפ</a>' +
       (navigator.share ? '<button class="act" type="button" data-act="share">שיתוף…</button>' : '') +
       '<button class="act" type="button" data-act="copy">העתקה</button>' +
-      '<a class="act" data-share href="' + esc(mail) + '">שליחה במייל</a>' +
+      '<a class="act act-mail" data-share href="' + esc(mail) + '">שליחה במייל</a>' +
       '<button class="act" type="button" data-act="pdf">הורדה כ-PDF</button>' +
       '<button class="act" type="button" data-act="txt">הורדה כקובץ טקסט</button>' +
       '</div><p class="act-msg" id="actMsg" role="status"></p></div>';
@@ -167,10 +177,7 @@
     return ('מידע-תכנוני-' + label(link)).replace(/[\\/:*?"<>|,]+/g, ' ').replace(/\s+/g, '-').slice(0, 80);
   }
 
-  function actMsg(t){
-    const el = document.getElementById('actMsg');
-    if (el) el.textContent = t;
-  }
+  function actMsg(t){ const el = document.getElementById('actMsg'); if (el) el.textContent = t; }
 
   app.addEventListener('click', async function(e){
     const btn = e.target.closest('[data-act]');
@@ -203,6 +210,37 @@
     }
   });
 
+  /* ---------- זכויות בנייה מדף מידע תכנוני ----------
+     התצוגה, ההעלאה והמחשבון ברכיב משותף עם ה-CRM (‏assets/planning-sheet-ui.js).
+     כאן רק מה שמיוחד לדף: השמירה עוברת דרך הקישור (‏planning-link, הפעולה
+     sheet), והשרת בודק שהדף שייך לחלקה של הקישור. ‏docs/govmap.md. */
+  const PSU = window.PlanningSheet && window.PlanningSheetUI || null;   // עותק ישן של plan.html במטמון - בלי הרכיב
+  let sheetOn = false;   // השרת מכיר את הפעולה sheet, והתוצאה של הקישור כבר שמורה
+  const sheetUi = PSU ? PSU.create({
+    save: payload => call('sheet', payload),
+    // הסיכום לשיתוף כולל את הזכויות ואת "נשאר לבנות", ולכן הקישורים מתעדכנים איתם
+    onChange(){
+      if (!shareState) return;
+      const href = shareHrefs(shareState.text = shareText(shareState.link, shareState.s));
+      const wa = app.querySelector('.act-wa'), mail = app.querySelector('.act-mail');
+      if (wa) wa.href = href.wa;
+      if (mail) mail.href = href.mail;
+    },
+  }) : null;
+
+  /* תשובה של open/complete. שרת מלפני המיגרציה אינו מחזיר את המפתח, ואז החלק
+     הזה של הדף פשוט אינו מוצג. */
+  function takeSheet(res){
+    if (!sheetUi || !res || !('sheet' in res)) return;
+    sheetOn = true;
+    sheetUi.set(res.sheet);
+  }
+
+  function sheetAllowed(link, s){
+    return !!(sheetOn && s && s.gush && s.helka && PSU.isAfula(link.city, s.settlement_code));
+  }
+  function sheetParcel(s){ return { gush: s.gush, helka: s.helka, areaSqm: s.area_sqm }; }
+
   /* אותו סיכום שהשרת שומר (‏summary.ts) - כדי שהדף והוואטסאפ יראו אותו דבר */
   function summarize(r){
     if (!r) return null;
@@ -214,6 +252,7 @@
       designation: r.land_use_designation || (approved ? approved.designation : null),
       neighborhood: r.neighborhood || null, pin_source: r.pin_source || null,
       plans, detailed: (r.applicable_plans || []).map(p => p && p.number).filter(Boolean).slice(0, 8),
+      settlement_code: Number.isInteger(r.cbs_settlement_code) && r.cbs_settlement_code > 0 ? r.cbs_settlement_code : null,
     };
   }
 
@@ -227,7 +266,10 @@
     const ready = window.govmapReady ? window.govmapReady().catch(() => null) : Promise.resolve(null);
     let link;
     try {
-      link = (await call('open')).link;
+      const opened = await call('open');
+      link = opened.link;
+      // דף מידע שכבר הועלה לחלקה. רק לקישור שנענה: עד אז המסד אינו יודע את החלקה
+      if (link.done) takeSheet(opened);
     } catch(err) {
       if (err.status === 404 || err.status === 401) {
         showError('הקישור פג תוקף', err.userMessage || 'בקש/י מגבריאלה בוואטסאפ קישור חדש לבדיקה.');
@@ -265,7 +307,12 @@
     try {
       const res = await call('complete', { record, reason });
       // סוג הבעלות בטאבו מגיע מהשרת (‏land_ownership_of) - הדף מוצג מחדש איתו
-      if (s && res.ownership) { s.ownership = res.ownership; render(link, s); }
+      // ומאותה תשובה - דף המידע שהסוכן/ת כבר העלה/תה לחלקה הזו, אם יש
+      if (s) {
+        if (res.ownership) s.ownership = res.ownership;
+        takeSheet(res);
+        if (res.ownership || sheetOn) render(link, s);
+      }
     } catch(err) {
       console.warn('planning-link complete:', err);
     }

@@ -28,6 +28,8 @@ export interface PlanningSummary {
   pin_source: "address" | "parcel" | null;
   plans: PlanLine[];
   detailed: string[];
+  /** סמל היישוב בלמ"ס משכבת המגרשים. הדף מציג לפיו את העלאת דף המידע (עפולה). */
+  settlement_code: number | null;
 }
 
 const MAVAT_URL_RE = /^https:\/\/mavat\.iplan\.gov\.il\/[A-Za-z0-9\/]{1,200}$/;
@@ -80,6 +82,8 @@ export function summarize(record: unknown): PlanningSummary | null {
     pin_source: r.pin_source === "parcel" ? "parcel" : r.pin_source === "address" ? "address" : null,
     plans,
     detailed,
+    settlement_code: Number.isInteger(r.cbs_settlement_code) && r.cbs_settlement_code > 0 && r.cbs_settlement_code < 100000
+      ? r.cbs_settlement_code : null,
   };
 }
 

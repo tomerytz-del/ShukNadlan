@@ -2752,6 +2752,13 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
       else if (key === 'agenda') await start('agenda', () => loadAgenda());
       else if (key === 'reviews' && (agent.role === 'manager' || agent.is_platform_admin) && agent.agency_id){
         await start('reviews', () => loadPendingReviews(agent.agency_id));
+      } else if (key === 'notifPrefs'){
+        /* המסך עצמו כבר ב-HTML. השורה מהמסד ממלאת אותו אחר כך, והניתוב
+           לא מחכה לה: המתנה כאן (ועוד יותר loadPreferences, כל השכונות)
+           דחתה את handleGotoParam בעשרות שניות, והלחיצה נרשמה כנטישה
+           למרות שהסוכן/ת כבר היה/הייתה מחובר/ת. deeplink_timings, דצמבר 2026. */
+        start('notifPrefs', () => loadNotifPrefs(agent.id))
+          .catch(err => console.warn('טעינת ההתראות נכשלה:', err));
       } else if (key === 'prefs'){
         await Promise.all([
           start('notifPrefs', () => loadNotifPrefs(agent.id)),
@@ -2973,7 +2980,11 @@ function gotoLoadKeys(raw, tab){
   if (raw === 'accAgreements' || raw === 'sign') return ['agreements'];
   if (raw === 'accAgenda') return ['agenda'];
   if (raw === 'accReviews') return ['reviews'];
-  if (raw === 'accPrefs' || raw === 'accNotifPrefs') return ['prefs'];
+  /* accPrefs מצייר את כל השכונות (loadPreferences). accNotifPrefs הוא
+     כפתור "ניהול ההתראות" בוואטסאפ, והמסך שלו לא קורא שכונה. אותו מפתח
+     'prefs' חיכה לשכונות לפני שהיעד סומן, ולכן כל לחיצה עליו ננטשה. */
+  if (raw === 'accNotifPrefs') return ['notifPrefs'];
+  if (raw === 'accPrefs') return ['prefs'];
   if (raw === 'bell') return ['notifications'];
   /* ‏ADMIN_GOTO_LOADS: טעינות אזור הניהול שיעד מקישור צריך לפני שהוא נפתח.
      המפתח הוא מפתח ה-start של adminLoadsP (ADMIN_LOAD_FNS), ולכן הטעינה לא
@@ -2992,6 +3003,7 @@ function gotoLoadKeys(raw, tab){
     accUnroutedLeads: 'adm:unroutedLeads',
     accSuggestions: 'adm:suggestions',
     accLeadReports: 'adm:leadReports',
+    accExtExcl: 'adm:extExcl',
     accAdminInbox: 'adm:adminInbox',
   };
   if (Object.prototype.hasOwnProperty.call(ADMIN_GOTO_LOADS, raw)) return [ADMIN_GOTO_LOADS[raw]];
@@ -3011,6 +3023,7 @@ const ADMIN_LOAD_FNS = {
   'adm:unroutedLeads': () => loadUnroutedLeads(),
   'adm:suggestions': () => (typeof loadSuggestionsAdmin === 'function' ? loadSuggestionsAdmin() : crmNeedThen('suggestions', () => (typeof loadSuggestionsAdmin === 'function' ? loadSuggestionsAdmin() : null))),
   'adm:leadReports': () => (typeof loadLeadReportsAdmin === 'function' ? loadLeadReportsAdmin() : crmNeedThen('leads', () => (typeof loadLeadReportsAdmin === 'function' ? loadLeadReportsAdmin() : null))),
+  'adm:extExcl': () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : crmNeedThen('properties', () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : null))),
   'adm:adminInbox': () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : crmNeedThen('adminInbox', () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : null))),
 };
 
@@ -3286,7 +3299,7 @@ async function openReviewFromParam(id){
 const REMINDER_FILTERS = {
   missing_images: 'no_images', expiring_listings: 'expiring',
   stale_listings: 'stale', video_opportunity: 'no_video', idle_listings: 'new',
-  unpublished_listings: 'unpublished',
+  unpublished_listings: 'unpublished', missing_house_number: 'no_house',
 };
 
 /* כל פקדי הסינון של "הנכסים שלי" (בלי המיון). רשימה אחת, כי שלושה מקומות
@@ -7583,6 +7596,7 @@ const AI_FEATURES = {
   platform_coach:    { label: 'המנטור של מנהל/ת הפלטפורמה', sub: 'סיכום שבועי, ועדכון על חריגה חדשה', unit: 'לסיכום' },
   // קריאת תוכנית דירה לסיור התלת-ממדי (plan-model, docs/plan-3d-tour.md)
   plan_read:         { label: 'קריאת תוכנית דירה', sub: 'הסיור התלת-ממדי, קריאה אחת לכל דגם', unit: 'לתוכנית' },
+  external_agreement_read: { label: 'קריאת הסכם בלעדיות חיצוני', sub: 'העלאת מסמך שנחתם מחוץ למערכת', unit: 'למסמך' },
   // ‏viz-speed: הדמיה שהוגשה מהמטמון, בלי קריאה למודל ובלי עלות - כדי לראות את שיעור הפגיעה מול image_visualize
   viz_cache_hit:     { label: 'הדמיות מהמטמון', sub: 'הוגשו בלי קריאה למודל (ללא עלות)', unit: 'לתמונה' },
 };
@@ -11797,7 +11811,7 @@ async function govmapPlanningLookup(q, feedback, upgradeNotice){
       feedback.textContent = 'הכתובת לא נמצאה ב-GovMap - המידע לפי הגוש והחלקה';
     }
     renderPlanningResult(Object.assign({}, res.planning, {
-      lat: res.lat, lng: res.lng, looked_up_at: new Date().toISOString() }));
+      lat: res.lat, lng: res.lng, looked_up_at: new Date().toISOString() }), q.city);
   } catch(err){
     console.warn('GovMap planning lookup failed:', err);
     feedback.style.color = 'var(--red)';
@@ -11861,7 +11875,7 @@ document.getElementById('planLookupBtn').addEventListener('click', async ()=>{
       return;
     }
 
-    renderPlanningResult(data.data);
+    renderPlanningResult(data.data, city);
   } catch(err){
     console.error(err);
     feedback.style.color = 'var(--red)';
@@ -11871,8 +11885,53 @@ document.getElementById('planLookupBtn').addEventListener('click', async ()=>{
   }
 });
 
+/* ---------- זכויות בנייה מדף מידע תכנוני ----------
+   אותו רכיב של דף הבדיקה /plan (‏assets/planning-sheet-ui.js): העלאת ה-PDF שהופק
+   באתר הוועדה, הזכויות שחולצו ממנו, ומחשבון "כמה נשאר לבנות". כאן השמירה לפי
+   הכניסה (‏planning-link, הפעולה agent_sheet) ולא לפי קישור, ואותה שורה במסד:
+   דף שהועלה מהקישור של גבריאלה מופיע כאן, ולהפך. כרגע עפולה בלבד.
+   ‏docs/govmap.md, "זכויות בנייה מדף מידע תכנוני". */
+const PLANNING_LINK_URL = SUPABASE_URL + '/functions/v1/planning-link';
+let planSheetKey = null;
+function renderPlanSheet(d, city){
+  const box = document.getElementById('planSheetBox');
+  if (!box) return;
+  const gush = String(d.gush || '').replace(/^0+/, ''), helka = String(d.helka || '').replace(/^0+/, '');
+  // עפולה בלבד, ולפי העיר שהקורא יודע (הבדיקה או הנכס) - לא לפי מה שנשאר בשדה העיר
+  const key = /עפולה/.test(city || '') && /^\d{1,7}$/.test(gush) && /^\d{1,5}$/.test(helka) ? gush + '|' + helka : '';
+  // אותה תוצאה מצוירת שוב (ספריות המפה הגיעו): מה שהוקלד במחשבון נשאר
+  if (key === planSheetKey) return;
+  planSheetKey = key;
+  box.innerHTML = '';
+  if (!key || !window.crmNeed) return;
+  const call = async extra => {
+    const { ok, data } = await edgeCall(PLANNING_LINK_URL, Object.assign({ action: 'agent_sheet', gush, helka }, extra));
+    if (ok) return data;
+    const err = new Error(data.error || 'failed');
+    err.userMessage = data.message || '';
+    throw err;
+  };
+  crmNeed('planSheet').then(async () => {
+    if (key !== planSheetKey || !window.PlanningSheetUI) return;
+    // שרת מלפני המיגרציה, או תקלה: החלק פשוט אינו מוצג, ושאר התוצאה כן
+    const res = await call({});
+    if (key !== planSheetKey) return;
+    // אלמנט חדש לכל חלקה: המאזינים של הרכיב הקודם הולכים עם האלמנט הקודם
+    const el = document.createElement('div');
+    box.appendChild(el);
+    const ui = PlanningSheetUI.create({ save: call });
+    ui.set(res.sheet);
+    ui.mount(el, { gush, helka, areaSqm: d.parcel_area_sqm });
+  }).catch(err => {
+    console.warn('planning sheet:', err);
+    // כשל בטעינה אינו נועל את החלקה: הצגה חוזרת שלה מנסה שוב
+    if (planSheetKey === key) planSheetKey = null;
+  });
+}
+
 let planningPlansSeq = 0;
-function renderPlanningResult(d){
+/* city - העיר של החלקה, כשהקורא יודע אותה. בלעדיה אין חלק של זכויות בנייה. */
+function renderPlanningResult(d, city){
   const fieldsEl = document.getElementById('planFields');
   const plansEl = document.getElementById('planPlansList');
   const resultPanel = document.getElementById('planResultPanel');
@@ -11887,8 +11946,8 @@ function renderPlanningResult(d){
   ];
   fieldsEl.innerHTML = fields.map(([label, value]) => `
     <div style="background:var(--paper);border-radius:var(--radius-sm);padding:10px 12px">
-      <div style="font-size:.7rem;color:var(--ink-soft);font-weight:700">${label}</div>
-      <div style="font-size:.9rem;margin-top:2px">${value}</div>
+      <div style="font-size:.7rem;color:var(--ink-soft);font-weight:700">${esc(label)}</div>
+      <div style="font-size:.9rem;margin-top:2px">${esc(value)}</div>
     </div>`).join('');
 
   const renderPlans = () => {
@@ -11916,6 +11975,7 @@ function renderPlanningResult(d){
   }
 
   resultPanel.style.display = 'block';
+  renderPlanSheet(d, city);
 
   // מפת החלקה — נבנית מחדש בכל חיפוש (Leaflet לא תומך ביצירה כפולה על אותו div)
   const mapEl = document.getElementById('planMap');
@@ -11924,7 +11984,7 @@ function renderPlanningResult(d){
     mapEl.style.display = 'none';
     if (d.lat && d.lng && window.crmNeed && !d._mapLibs){
       d._mapLibs = true;
-      crmNeed('map').then(() => renderPlanningResult(d)).catch(() => {});
+      crmNeed('map').then(() => renderPlanningResult(d, city)).catch(() => {});
     }
     return;
   }
@@ -15278,6 +15338,26 @@ document.getElementById('npAgent2Pick').addEventListener('change', ()=>{
   syncAgent2Fields();
 });
 
+/* קובץ שנבחר או צולם -> סלוט של גלריה (blob, origBlob, ואם השתפר - enhBlob).
+   משותף לטופס ולצילום מכרטיס הנכס, כדי ששניהם יעברו אותו שיפור ואותו קידוד. */
+async function photoFileToSlot(file, autoOn){
+  // תמונות הנכס מתפרסמות בפייסבוק ונשלחות במיילי ההתראות - ראו
+  // fileToResizedBlob. לכן JPEG ולא WebP.
+  const canvas = await fileToCanvas(file, MAX_IMAGE_DIM);
+  const origBlob = await canvasToImageBlob(canvas, 0.82, IMAGE_TYPE_EXTERNAL);
+  const slot = { blob: origBlob, origBlob };
+  // כשל בשיפור לעולם לא עוצר העלאה: התמונה נכנסת כמו שהיא
+  if (autoOn && typeof PhotoEditor !== 'undefined'){
+    try{
+      if (PhotoEditor.enhanceCanvas(canvas).changed){
+        slot.enhBlob = await canvasToImageBlob(canvas, 0.82, IMAGE_TYPE_EXTERNAL);
+        slot.blob = slot.enhBlob;
+      }
+    } catch(err){ console.warn('enhance failed', file.name, err); }
+  }
+  return slot;
+}
+
 document.getElementById('npImages').addEventListener('change', async (e)=>{
   const files = Array.from(e.target.files || []);
   e.target.value = ''; // מאפשר לבחור שוב את אותו קובץ אחרי הסרה
@@ -15286,20 +15366,7 @@ document.getElementById('npImages').addEventListener('change', async (e)=>{
   const autoOn = photoAutoOn() && await photoEditorReady();
   for (const file of files.slice(0, room)){
     try{
-      // תמונות הנכס מתפרסמות בפייסבוק ונשלחות במיילי ההתראות — ראו
-      // fileToResizedBlob. לכן JPEG ולא WebP.
-      const canvas = await fileToCanvas(file, MAX_IMAGE_DIM);
-      const origBlob = await canvasToImageBlob(canvas, 0.82, IMAGE_TYPE_EXTERNAL);
-      const slot = { blob: origBlob, origBlob };
-      // כשל בשיפור לעולם לא עוצר העלאה: התמונה נכנסת כמו שהיא
-      if (autoOn && typeof PhotoEditor !== 'undefined'){
-        try{
-          if (PhotoEditor.enhanceCanvas(canvas).changed){
-            slot.enhBlob = await canvasToImageBlob(canvas, 0.82, IMAGE_TYPE_EXTERNAL);
-            slot.blob = slot.enhBlob;
-          }
-        } catch(err){ console.warn('enhance failed', file.name, err); }
-      }
+      const slot = await photoFileToSlot(file, autoOn);
       slot.previewUrl = URL.createObjectURL(slot.blob);
       imageSlots.push(slot);
       renderImagePreview(); // תמונה אחרי תמונה, ולא רק בסוף הסבב
@@ -15312,27 +15379,35 @@ document.getElementById('npImages').addEventListener('change', async (e)=>{
   renderImagePreview();
 });
 
+/* מעלה סלוט אחד (התמונה, והמקור לצדה אם שופרה או נערכה) ומחזיר את הכתובת
+   הציבורית והמזהה של העלאת המקור. כשל בהעלאת המקור אינו עוצר שמירה: בלי קובץ
+   מקור התמונה עצמה היא המקור (photoOrigUrl גוזרת את הכתובת). משותף לטופס
+   ולצילום מכרטיס הנכס. */
+async function uploadPhotoSlot(propertyId, slot){
+  const name = `${currentAgent.id}/${propertyId}/${crypto.randomUUID()}.${imageBlobExt(slot.blob)}`;
+  const store = sb.storage.from(IMAGES_BUCKET);
+  const { error } = await store.upload(name, slot.blob, {
+    contentType:imageBlobType(slot.blob), cacheControl:'31536000', upsert:false,
+  });
+  if (error) throw error;
+  const origDone = (slot.origBlob && slot.origBlob !== slot.blob)
+    ? store.upload(photoOrigPath(name), slot.origBlob, {
+        contentType:imageBlobType(slot.origBlob), cacheControl:'31536000', upsert:false,
+      }).then(r => { if (r.error) console.warn('orig upload failed', r.error); }, e => console.warn('orig upload failed', e))
+    : Promise.resolve();
+  return { name, url: store.getPublicUrl(name).data.publicUrl, origDone };
+}
+
 // מעלה את הקבצים החדשים ומחזיר את רשימת ה-URLs המלאה לפי סדר התצוגה.
 async function resolveImageUrls(propertyId){
   const urls = [];
   const origUploads = [];
   for (const slot of imageSlots){
     if (slot.url){ urls.push(slot.url); continue; }
-    const name = `${currentAgent.id}/${propertyId}/${crypto.randomUUID()}.${imageBlobExt(slot.blob)}`;
-    const { error } = await sb.storage.from(IMAGES_BUCKET).upload(name, slot.blob, {
-      contentType:imageBlobType(slot.blob), cacheControl:'31536000', upsert:false,
-    });
-    if (error) throw error;
-    // המקור נשמר לצד תמונה ששופרה או נערכה (photoOrigUrl גוזרת את הכתובת).
-    // כשל כאן אינו עוצר שמירה: בלי קובץ מקור התמונה עצמה היא המקור.
-    if (slot.origBlob && slot.origBlob !== slot.blob){
-      origUploads.push(sb.storage.from(IMAGES_BUCKET).upload(photoOrigPath(name), slot.origBlob, {
-        contentType:imageBlobType(slot.origBlob), cacheControl:'31536000', upsert:false,
-      }).then(r => { if (r.error) console.warn('orig upload failed', r.error); }, e => console.warn('orig upload failed', e)));
-    }
-    const url = sb.storage.from(IMAGES_BUCKET).getPublicUrl(name).data.publicUrl;
-    slot.url = url; // כדי שניסיון שמירה חוזר לא יעלה את אותו קובץ פעמיים
-    urls.push(url);
+    const up = await uploadPhotoSlot(propertyId, slot);
+    origUploads.push(up.origDone);
+    slot.url = up.url; // כדי שניסיון שמירה חוזר לא יעלה את אותו קובץ פעמיים
+    urls.push(up.url);
   }
   await Promise.all(origUploads);
   return urls;
@@ -16726,6 +16801,12 @@ function propertyIsStale(p){
                            new Date(p.updated_at || p.created_at).getTime());
   return touched < Date.now() - priceOf('agent_reminder_stale_days', 60) * 86400000;
 }
+/* כמו missing_house_number ב-agent_reminder_findings: פעיל, עם רחוב ובלי מספר
+   בית. קרקע (אותו regex כמו LAND_TYPE_RE) פטורה - אין לה מספר בית. */
+function propertyMissingHouseNumber(p){
+  return !!p && p.status === 'active' && !/מגרש|קרקע|נחל|משק|חקלא/.test(p.property_type || '')
+    && !!String(p.street || '').trim() && !String(p.house_number || '').trim();
+}
 /* כמו unpublished_listings ב-agent_reminder_findings: unpublished, לא ממתין
    לרישיון, unpublished_at עבר את הסף, ולא snooze/השתקה. בלי העמודה
    (המיגרציה עוד לא עלתה) לא נופלים ל-created_at. */
@@ -16862,6 +16943,7 @@ function filterProperties(rows, f){
     if (f.extra === 'not_shared' && p.shared_with_partners) return false;
     if (f.extra === 'no_images'  && propertyHasImage(p)) return false;
     if (f.extra === 'no_video'   && propertyHasVideo(p)) return false;
+    if (f.extra === 'no_house'   && !propertyMissingHouseNumber(p)) return false;
     if (f.extra === 'expiring'   && !propertyIsExpiring(p)) return false;
     if (f.extra === 'stale'      && !propertyIsStale(p)) return false;
     if (f.extra === 'expired'    && !propertyIsExpired(p)) return false;
@@ -17527,6 +17609,13 @@ function tabShortDate(ts){
 
 /* יחידת המחיר (‏price_unit, docs/price-unit.md): 'sqm' = למ״ר (בהשכרה למ״ר
    לחודש), ריק = לפי סוג העסקה. אותו כלל באתר (‏property-card.js). */
+/* טיוטה בלי מחיר נשמרת עם price = 0 (מציין מקום, create_property בגבריאלה; טריגר חוסם עלייה לאוויר).
+   "חסר מחיר" במקום ₪0, ורק לנכס שאינו באוויר ואינו סגור. */
+function propPriceMissingHtml(p){
+  return !(Number(p.price) > 0) && (p.status === 'unpublished' || p.status === 'draft')
+    ? '<span style="color:var(--brick);font-weight:700">חסר מחיר</span>' : '';
+}
+
 function propPriceUnitNote(p){
   const unit = p.price_unit || (p.deal_type === 'rent' ? 'month' : 'total');
   if (unit === 'sqm') return p.deal_type === 'rent' ? 'למ״ר לחודש' : 'למ״ר';
@@ -17543,7 +17632,9 @@ function buildPropertyTab(p, agentId){
   // המחיר בגדול, ומתחתיו "לחודש + מע״מ" (3.13)
   const priceNote = [propPriceUnitNote(p),
     p.category === 'commercial' && p.price_includes_vat !== true ? '+ מע״מ' : ''].filter(Boolean).join(' ');
-  const priceHtml = `<span>${shekel(p.price)}</span>` + (priceNote ? `<span class="per">${priceNote}</span>` : '');
+  // טיוטה בלי מחיר נשמרת עם price = 0 (מציין מקום, ‏create_property בגבריאלה): "חסר מחיר" ולא ₪0, והעלייה לאוויר חסומה במסד
+  const priceHtml = propPriceMissingHtml(p)
+    || `<span>${shekel(p.price)}</span>` + (priceNote ? `<span class="per">${priceNote}</span>` : '');
   // השורה השנייה היא רק מה שמזהה ומה שדחוף: המספר שנמסר בטלפון, הסטטוס,
   // וכוכב הקידום. כל השאר מחכה לפתיחת הכרטיס.
   // ‏**וגם הימים בשוק** (propertyDaysOnMarket), לנכס שבאוויר: זה המספר
@@ -17613,8 +17704,9 @@ function buildPropertyCard(p, agentId){
   const officeView = propIsOfficeView(p, agentId);
 
   const unitNote = propPriceUnitNote(p);
-  const priceHtml = shekel(p.price) + (unitNote ? ` <span class="per">${unitNote}</span>` : '')
-    + (p.category === 'commercial' && p.price_includes_vat !== true ? ' <span class="per">+ מע״מ</span>' : '');
+  const priceHtml = propPriceMissingHtml(p)
+    || shekel(p.price) + (unitNote ? ` <span class="per">${unitNote}</span>` : '')
+      + (p.category === 'commercial' && p.price_includes_vat !== true ? ' <span class="per">+ מע״מ</span>' : '');
   // ‏promoted_until ריק = קידום ידני/היסטורי בלי מועד סיום, נחשב פעיל
   const isCurrentlyPromoted = propertyIsPromoted(p);
   // תוקף המודעה הוא תזכורת לסוכן/ת בלבד — הוא לא מוריד את הנכס מהאתר
@@ -17838,6 +17930,17 @@ function buildPropertyCard(p, agentId){
     title:'עריכת פרטי המודעה', onClick:()=> openEditProperty(p),
   });
 
+  /* צילום ישיר: בטלפון פותח את המצלמה, והתמונה עולה לנכס ונכנסת לסוף הגלריה
+     בלי לפתוח את הטופס. רק לנכס של הסוכן/ת עצמו/ה, מאותה סיבה שהעלאה
+     נכתבת תחת התיקייה שלו/ה. */
+  if (!officeView && (!p.agent_id || p.agent_id === agentId)){
+    addQuickAction(actions, {
+      label:'צילום', icon:'camera', cls:'pc-capture',
+      title:'צילום תמונה לנכס: במכשיר נייד נפתחת המצלמה, והתמונה נוספת לגלריה',
+      onClick: btn => capturePropertyPhoto(p, btn, agentId),
+    });
+  }
+
   if (p.status === 'unpublished' && !propertyHeldForLicense(p) && (!p.agent_id || p.agent_id === agentId)){
     const age = unpublishedOriginLabel(p);
     addQuickAction(actions, {
@@ -17871,6 +17974,16 @@ function buildPropertyCard(p, agentId){
       label:'דף נכס', icon:'link', cls:'pc-wide-only',
       title:'פתיחת עמוד הנכס באתר בלשונית חדשה',
       href:'/property?id=' + encodeURIComponent(p.id), blank:true,
+    });
+  }
+
+  // ניווט לנכס ב-Waze, בכל סטטוס: מגיעים גם לנכס שעוד לא באוויר. בלי כתובת
+  // ובלי פין מדויק אין אריח (propertyWazeHref), כדי לא לנווט לנקודה משוערת.
+  const wazeHref = propertyWazeHref(p);
+  if (wazeHref){
+    addQuickAction(actions, {
+      label:'ניווט', icon:'map',
+      title:'ניווט לנכס ב-Waze', href: wazeHref, blank:true,
     });
   }
 
@@ -18027,7 +18140,7 @@ function buildPropertyCard(p, agentId){
     addHubAction(hubRow, {
       label:'מידע תכנוני', icon:'map', title:'המידע התכנוני השמור של הנכס',
       onClick:()=>{
-        renderPlanningResult(planning);
+        renderPlanningResult(planning, p.city);
         // הכפתור יושב בכרטיס נכס, והמידע התכנוני יושב בלשונית אחרת של
         // הסרגל התחתון: בלי המעבר ללשונית הגלילה הגיעה לאלמנט שנמצא
         // ב-display:none, כלומר לשום מקום
@@ -18720,6 +18833,21 @@ function askClosingDetails(property){
   return { sale_closed_price: price, sale_closed_on: on };
 }
 
+/* איך נסגרה המכירה (sale_closed_via, 20280204090000). שאלה נפרדת ממחיר הסגירה:
+   מי שוויתר/ה על המחיר עדיין יכול/ה לומר איך נמכר. ריק או ביטול = לא דווח, ולא
+   "דרך המשרד": ברירת מחדל שמסומנת מראש הייתה מזהמת את המספר שהשאלה באה לנקות. */
+const CLOSING_VIA = { '1':'office', '2':'other_agent', '3':'owner_direct', '4':'other' };
+function askClosingVia(){
+  const raw = prompt(
+    'איך נסגרה המכירה?\n\n'
+    + '1 - דרך המשרד שלכם\n'
+    + '2 - דרך יועץ/ת נדל״ן אחר/ת\n'
+    + '3 - הבעלים מכר/ה בעצמו/ה\n'
+    + '4 - אחר\n\n'
+    + 'ביטול או שדה ריק - לא לדווח.', '');
+  return CLOSING_VIA[String(raw ?? '').trim()] || null;
+}
+
 const PUBLISH_DEST_OPTIONS = [
   ['site,social,brokers', 'אתר + רשתות + יועצי נדל״ן'],
   ['site,social', 'אתר + רשתות'],
@@ -18827,13 +18955,25 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
   if (nextStatus === 'active' && propertyIsExpired(property)) patch.listing_expires_at = null;
   // חייב להיות באותו update: ‏trg_property_sold רץ על השורה הזו ורואה רק
   // את `new`. כתיבה שנייה אחרי שינוי הסטטוס הייתה מאחרת את הטריגר.
-  if (nextStatus === 'sold') Object.assign(patch, askClosingDetails(property));
+  if (nextStatus === 'sold'){
+    Object.assign(patch, askClosingDetails(property));
+    const via = askClosingVia();
+    // גם "לא דווח" נכתב (null): נכס שנמכר, חזר לשוק ונמכר שוב היה נשאר עם התשובה הישנה
+    patch.sale_closed_via = via || null;
+  }
 
   const original = actionLabel(btn);
   if (btn){ btn.disabled = true; setActionLabel(btn, 'מעדכן…'); }
-  const error = propUpdateError(
-    await sb.from('properties').update(patch).eq('id', property.id).select('id'),
-    'אין לך הרשאה לעדכן את הנכס הזה. הסטטוס לא השתנה.');
+  const deniedMsg = 'אין לך הרשאה לעדכן את הנכס הזה. הסטטוס לא השתנה.';
+  let error = propUpdateError(
+    await sb.from('properties').update(patch).eq('id', property.id).select('id'), deniedMsg);
+  // האתר עולה לפני המיגרציה: עמודה שעוד אינה קיימת לא תעצור את סימון "נמכר".
+  // הסטטוס והמחיר נכתבים, ורק איך נסגרה המכירה לא נשמר.
+  if (error && 'sale_closed_via' in patch && /sale_closed_via/.test(String(error.message || ''))){
+    delete patch.sale_closed_via;
+    error = propUpdateError(
+      await sb.from('properties').update(patch).eq('id', property.id).select('id'), deniedMsg);
+  }
   if (error){
     if (btn){ btn.disabled = false; setActionLabel(btn, original); }
     showToast(propertyStatusErrorText(error), 6000);
@@ -19149,6 +19289,14 @@ function buildPropertyStatusPanel(p, agentId, opts){
     }
     // הסכם בלעדיות חתום ובתוקף - הדרך לפרסם נכס שחסום, ולהצהיר על בלעדיות
     // שכבר קיימת גם כשהוא אינו חסום.
+    // בלעדיות שנחתמה מחוץ למערכת: מעלים את המסמך, והמערכת קוראת ומאשרת (docs/external-exclusivity.md)
+    if (ctx.state !== 'exclusive_mine' && !propIsOfficeView(p, agentId) && typeof pickExternalExclusivity === 'function'){
+      addChoice({
+        label:'📎 העלאת בלעדיות שנחתמה מחוץ למערכת', cls:'psp-claim',
+        title:'מעלים הסכם בלעדיות חתום (PDF או תמונה). המערכת בודקת תאריכים וחתימות ומאשרת, ובמקרה של ספק הוא עובר לבדיקה ידנית',
+        onClick: b => pickExternalExclusivity(p, b),
+      });
+    }
     if (ctx.signed_agreement_id && ctx.state !== 'exclusive_mine'){
       addChoice({
         label:'🔒 פרסום בבלעדיות', cls:'psp-claim',
@@ -22798,8 +22946,9 @@ function claimCost(lead){
   if (lead.source === 'madlan') return { price: 0, note: 'ליד ממדלן, בלי חיוב' };
   if (lead.source === 'yad2') return { price: 0, note: 'ליד מיד2, בלי חיוב' };
   if (lead.lead_type === 'owner_inbound' && !ownChannel){
-    // ‏9.11.2026: פתוח לכל המסלולים במחיר ליחידה - ₪69 ב-Pay&GO, ₪50 במנוי (claim_lead)
-    if (tier === 'free') return { price: priceOf('ppl_price_owner_free', 69) };
+    // ‏9.11.2026: פתוח לכל המסלולים במחיר ליחידה. מ-7.12.2026 ₪50 ב-Pay&GO
+    // ובמנוי (claim_lead, ppl_price_owner_free / ppl_price_owner_mid).
+    if (tier === 'free') return { price: priceOf('ppl_price_owner_free', 50) };
     return { price: priceOf('ppl_price_owner_mid', 50) };
   }
   if (tier === 'mid' || tier === 'premium') return { price:0, note:'הפניות כלולות במסלול שלך, ללא הגבלה' };
@@ -22922,6 +23071,7 @@ function addCardAction(actions, opts){
    תלוי בגופן, וצבעו קבוע. */
 const CARD_ICONS = {
   eye:      '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  camera:   '<path d="M4 8h3l1.6-2.4h6.8L17 8h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13.5" r="3.6"/>',
   pencil:   '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
   link:     '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/>',
   signature:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6"/><path d="M14 3v5h5"/><path d="M19.4 12.6a1.9 1.9 0 0 1 2.7 2.7L17 20.4l-3.4.6.6-3.4Z"/>',
@@ -22974,6 +23124,57 @@ function buildCardTile(opts, kind){
   }
   if (opts.onClick) el.addEventListener('click', ()=> opts.onClick(el));
   return el;
+}
+
+/* קישור הניווט של נכס. כתובת מלאה (רחוב ועיר) קודמת לפין: זה מה שהסוכן/ת
+   מכיר/ה, ו-Waze מוצא אותה. פין רק כשהוא מדויק - פין משוער (אזור תעשייה,
+   מרכז חלקה) היה שולח למקום שאין בו את הנכס, כמו בדף הנכס הציבורי. */
+function propertyWazeHref(p){
+  const street = [p.street, p.house_number].map(v => String(v ?? '').trim()).filter(Boolean).join(' ');
+  const city = String(p.city || '').trim();
+  if (p.street && city){
+    return 'https://waze.com/ul?q=' + encodeURIComponent(street + ', ' + city) + '&navigate=yes';
+  }
+  const lat = Number(p.lat), lng = Number(p.lng);
+  const approx = !!(window.ApproxLocation && ApproxLocation.isApprox(p));
+  if (p.lat != null && p.lng != null && Number.isFinite(lat) && Number.isFinite(lng) && !approx){
+    return `https://waze.com/ul?ll=${lat},${lng}&navigate=yes`;
+  }
+  return '';
+}
+
+/* כרטיס איש קשר (vCard 3.0) לשמירה בטלפון. בנייד נפתח חלון השיתוף של המכשיר
+   עם הקובץ (שם בוחרים "אנשי קשר"); בלי שיתוף קבצים, או במחשב, הקובץ יורד.
+   הקובץ נבנה בדפדפן ואינו נשלח לשום שרת. */
+function vcardEscape(v){
+  return String(v ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
+}
+function contactVcard(name, phone, note){
+  const digits = String(phone || '').replace(/\D/g, '');
+  const raw = String(phone || '').trim();
+  // כבר עם קידומת מדינה (‎+44…, ‎00972…) נשמר כמו שהוא; מספר מקומי מקבל ‎+972
+  const intl = /^(\+|00)/.test(raw) ? '+' + digits.replace(/^00/, '')
+    : digits.startsWith('972') ? '+' + digits : '+972' + digits.replace(/^0+/, '');
+  return ['BEGIN:VCARD', 'VERSION:3.0',
+    'N:;' + vcardEscape(name) + ';;;', 'FN:' + vcardEscape(name),
+    'TEL;TYPE=CELL:' + intl,
+    note ? 'NOTE:' + vcardEscape(note) : '',
+    'END:VCARD'].filter(Boolean).join('\r\n') + '\r\n';
+}
+async function saveContactToPhone(name, phone, note){
+  const clean = String(name || '').trim() || 'איש קשר';
+  const file = new File([contactVcard(clean, phone, note)],
+    clean.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.vcf', { type:'text/vcard' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files:[file] })){
+      await navigator.share({ files:[file], title: clean });
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;   // סגרו את חלון השיתוף
+  }
+  downloadBlob(file, file.name);
+  showToast('הקובץ ירד. פתיחה שלו מוסיפה את איש הקשר לטלפון.');
 }
 
 function addQuickAction(grid, opts){
@@ -24239,6 +24440,70 @@ async function shareProperty(p, btn, agentId){
   await loadProperties(agentId);
 }
 
+/* ---------- צילום ישיר מכרטיס הנכס ----------
+   קלט קובץ אחד ל-DOM כולו, עם capture=environment: בנייד בורר הקבצים הרגיל
+   אינו פותח מצלמה, וזה מה שהסוכן/ת צריך/ה בדירה. במחשב capture נבלע וזה
+   בורר קבצים רגיל. תמונה אחת לכל לחיצה (capture אינו תומך בכמה), והיא עוברת
+   אותו שיפור אוטומטי כמו בטופס (photoFileToSlot).
+   התמונות נקראות מחדש מהמסד לפני הכתיבה ולא מהשורה שבזיכרון: הכרטיס עלול
+   להיות ישן, וכתיבה ממנו הייתה מוחקת תמונה שנוספה בינתיים. */
+let captureInput = null;
+let captureBusy = false;
+function capturePropertyPhoto(p, btn, agentId){
+  if (captureBusy){ showToast('התמונה הקודמת עדיין עולה. עוד רגע.'); return; }
+  if (editingPropertyId === p.id){
+    showToast('הנכס פתוח בעריכה. הוסיפו את התמונה מתוך הטופס, כדי שלא תידרס בשמירה.');
+    return;
+  }
+  if ((p.images || []).length >= MAX_IMAGES){
+    showToast(`אפשר עד ${MAX_IMAGES} תמונות לנכס. הסירו תמונה בעריכה כדי להוסיף.`);
+    return;
+  }
+  if (!captureInput){
+    captureInput = document.createElement('input');
+    captureInput.type = 'file';
+    captureInput.accept = 'image/*';
+    captureInput.setAttribute('capture', 'environment');
+    captureInput.style.display = 'none';
+    document.body.appendChild(captureInput);
+  }
+  captureInput.onchange = async ()=>{
+    const file = captureInput.files && captureInput.files[0];
+    captureInput.value = '';
+    if (!file) return;
+    captureBusy = true;
+    const original = actionLabel(btn);
+    btn.disabled = true; setActionLabel(btn, 'מעלה…');
+    try{
+      await uploadCapturedPhoto(p, file, agentId);
+    } catch(err){
+      console.warn('capture upload failed', err);
+      showToast('התמונה לא עלתה: ' + heErr(err));
+      btn.disabled = false; setActionLabel(btn, original);
+    } finally { captureBusy = false; }
+  };
+  captureInput.click();
+}
+
+async function uploadCapturedPhoto(p, file, agentId){
+  const slot = await photoFileToSlot(file, photoAutoOn() && await photoEditorReady());
+  const { name, url, origDone } = await uploadPhotoSlot(p.id, slot);
+  const store = sb.storage.from(IMAGES_BUCKET);
+  const { data: fresh, error: readErr } = await sb.from('properties').select('images').eq('id', p.id).single();
+  // אחרי העלאת המקור: מחיקה שרצה לפניה משאירה אותו יתום באחסון
+  const cleanup = ()=> origDone.then(()=> store.remove([name, photoOrigPath(name)])).catch(()=>{});
+  if (readErr){ cleanup(); throw readErr; }
+  const images = Array.isArray(fresh && fresh.images) ? fresh.images : [];
+  if (images.length >= MAX_IMAGES){
+    cleanup();
+    throw new Error(`אפשר עד ${MAX_IMAGES} תמונות לנכס`);
+  }
+  const { error } = await sb.from('properties').update({ images: [...images, url] }).eq('id', p.id);
+  if (error){ cleanup(); throw error; }
+  showToast(`התמונה נוספה לנכס (${images.length + 1} מתוך ${MAX_IMAGES})`);
+  await loadProperties(agentId);
+}
+
 async function unshareProperty(p, btn, agentId){
   if (!confirm(`להסיר את "${p.title}" מכל משרדי השת״פ? הנכס ייעלם מהרשימה "נכסים ששותפו איתי" אצלם.`)) return;
   const original = actionLabel(btn);
@@ -24739,6 +25004,7 @@ const CLIENT_FINANCING_LABELS = {
 };
 const CLIENT_SOURCE_LABELS = {
   social:'פייסבוק / אינסטגרם', yad2:'יד 2', sign:'שלט על נכס', referral:'המלצה / לקוח חוזר', other:'אחר',
+  intake_form:'טופס דרישות',
 };
 const MATCH_SOURCE_LABELS = { own:'הנכס שלי', agency:'נכס של המשרד', shared:'שותף איתי' };
 
@@ -25310,6 +25576,12 @@ function buildClientCard(c){
     moreItems.push({ label:'⭐ בקשת חוות דעת',
       onClick:()=> requestReviewInvite('client', c.id, (c.full_name || '').trim(), c.phone) });
   }
+  // שמירה באנשי הקשר של הטלפון (saveContactToPhone). לפני "היסטוריית קשר",
+  // שחייבת להישאר האחרונה: השורה שאחרי buildCardMenu מסמנת את הכפתור האחרון.
+  if (tel.replace(/\D/g, '').length >= 9){
+    moreItems.push({ label:'📇 שמירה באנשי הקשר',
+      onClick:()=> saveContactToPhone(c.full_name, c.phone, owner ? 'בעל/ת נכס' : 'לקוח/ה') });
+  }
   // היסטוריית הקשר - לכולם; השיחות שבה רק למי שיש לו/ה יומן שיחות (toggleClientCalls)
   moreItems.push({ label:'🕓 היסטוריית קשר',
     onClick:()=> toggleClientCalls(c, more.querySelector('.client-calls-btn'), el) });
@@ -25513,10 +25785,14 @@ function boardMatchRow(m){
     stated.length ? `צוין במודעה: ${stated.join(', ')}` : '',
     unverified.length ? `לוודא במודעה: ${unverified.join(', ')}` : '',
   ].filter(Boolean).map(esc).join(' · ');
+  // למה הציון אינו 100%: אותם reasons של client_property_match שמוצגים בנכסים.
+  // המסד מחזיר אותם מ-20271215090000, והשורה לא הציגה אותם.
+  const gaps = Array.isArray(m.reasons) ? m.reasons.filter(Boolean) : [];
   return `<div class="mb-row">
       <div class="mb-main">
         <div class="mb-line">${bits}</div>
         ${feats ? `<div class="lead-meta">${feats}</div>` : ''}
+        ${gaps.length ? `<div class="match-gap">${gaps.map(esc).join(' · ')}</div>` : ''}
         <div class="mb-price"><b>${shekel(m.price)}</b>${m.deal_type === 'rent' ? ' לחודש' : ''}${esc(psm)}${was}</div>
       </div>
       <span class="mb-score" title="לפי מה שמופיע במודעה, כולל מאפיינים שהיא ציינה">${esc(m.score)}%</span>
@@ -25550,7 +25826,18 @@ function boardMatchesHtml(r){
     + (Array.isArray(r.features_ignored) && r.features_ignored.length
         ? `<div class="lead-meta">בחלק מהמודעות ביד 2 ובמדלן לא צוין: ${esc(r.features_ignored.map(featureLabel).join(', '))}. יש לוודא במודעה.</div>`
         : '')
-    + items.map(boardMatchRow).join('');
+    + items.map(boardMatchRow).join('')
+    + boardMoreHtml(items.length, total);
+}
+// הפונקציה במסד חותכת ב-20 (client_board_matches), ולכן "הצגת עוד" מבקשת 20 בבת
+// אחת ולא עמוד אחר עמוד. מעל 20 הדרך היחידה לצמצם היא דרישות מפורטות יותר.
+const BOARD_MATCHES_MAX = 20;
+function boardMoreHtml(shown, total){
+  if (total <= shown) return '';
+  if (shown < BOARD_MATCHES_MAX){
+    return `<button type="button" class="btn btn-ghost mb-more" data-board-more="1">הצגת עוד (עד ${BOARD_MATCHES_MAX})</button>`;
+  }
+  return `<div class="lead-meta">מוצגות ${shown} המתאימות ביותר מתוך ${total}. דרישות מפורטות יותר בכרטיס (שכונה, שטח, קומה) יצמצמו את הרשימה.</div>`;
 }
 /* ---------- פוסטים בפייסבוק (ביקוש פתוח) במגירת ההתאמות ----------
    בעלי נכס שפרסמו בקבוצות ושעוד אין להם סוכן. אותו דירוג של הנכסים
@@ -25609,19 +25896,32 @@ async function loadClientBoardMatches(panel, client){
   box.className = 'match-board';
   panel.appendChild(box);
   if (!client || !client.id) return;
+  let boardLimit = 5;   // "הצגת עוד" מעלה אותו, והוא נשמר גם בציור מחדש אחרי "אני פונה"
   const fetchBlocks = async () => {
     // שתי הקריאות במקביל. כשל באחת (לפני המיגרציה) משאיר רק את השנייה.
     const [boards, demand] = await Promise.all([
-      sb.rpc('agent_client_board_matches', { p_client_id: client.id, p_limit: 5 }).then(r => r, () => ({ error: true })),
+      sb.rpc('agent_client_board_matches', { p_client_id: client.id, p_limit: boardLimit }).then(r => r, () => ({ error: true })),
       sb.rpc('agent_client_demand_matches', { p_client_id: client.id, p_limit: 5 }).then(r => r, () => ({ error: true })),
     ]);
     // המגירה נסגרה ונפתחה ללקוח/ה אחר/ת בינתיים: התיבה כבר אינה במסמך
     if (!box.isConnected) return;
+    // כשל בקריאה (רשת) משאיר את מה שכבר על המסך, ולא מרוקן את הבלוק
+    if (boards.error && box.innerHTML) return;
     box.innerHTML = (boards.error ? '' : boardMatchesHtml(boards.data)) + (demand.error ? '' : demandMatchesHtml(demand.data));
   };
   // המאזין נקשר מיד, לפני הטעינה: כשל בטעינה אינו משאיר כפתורים מתים.
   let claiming = false;
   box.addEventListener('click', async e => {
+    const more = e.target.closest('[data-board-more]');
+    if (more){
+      if (more.disabled) return;
+      more.disabled = true; more.textContent = 'טוען…';
+      boardLimit = BOARD_MATCHES_MAX;
+      try { await fetchBlocks(); } catch (_e) { /* ננסה שוב בלחיצה הבאה */ }
+      // הכפתור עדיין במסמך = הקריאה נכשלה והבלוק לא צויר מחדש
+      if (more.isConnected){ more.disabled = false; more.textContent = `הצגת עוד (עד ${BOARD_MATCHES_MAX})`; boardLimit = 5; }
+      return;
+    }
     const b = e.target.closest('[data-demand-claim]');
     if (!b || claiming || typeof claimOpenDemand !== 'function') return;
     claiming = true;   // לחיצה כפולה לא תופסת פעמיים ולא פותחת שני חלונות
@@ -26523,6 +26823,16 @@ async function ciFromGoogle(){
 }
 
 document.getElementById('openContactImport').addEventListener('click', openContactImport);
+
+/* ב2: הקישור שהסוכן/ת שולח/ת ללקוח/ה. הוא פותח את דף הסוכן/ת עם אשף "מחפשים נכס"
+   פתוח (?need=1), ומי שממלא/ת ונותן/ת הסכמה נכנס/ת לקובץ הלקוחות כ"טופס דרישות"
+   (saved-search-intake → client_from_saved_search). */
+function clientIntakeUrl(){ return location.origin + miniSiteUrl() + '&need=1'; }
+document.getElementById('copyIntakeLink').addEventListener('click', async ()=>{
+  const url = clientIntakeUrl();
+  try{ await navigator.clipboard.writeText(url); showToast('הקישור לטופס הדרישות הועתק. שלחו אותו ללקוח/ה בוואטסאפ.'); }
+  catch(e){ showToast(url, 8000); }
+});
 document.getElementById('ciClose').addEventListener('click', ciClose);
 document.getElementById('ciFile').addEventListener('change', async e => {
   const file = e.target.files && e.target.files[0];
@@ -28174,6 +28484,9 @@ const NOTIF_TYPES = [
   { type:'collab_offer', tone:'', goto:'accProperties', focus:'#propertiesList',
     title:'נכס נפתח לשת״פ',
     sub:'משרד אחר פתח נכס לשת״פ. ההודעה בלי מספר טלפון, והכרטיס נפתח במה ששותף איתך.' },
+  { type:'external_exclusivity', tone:'', goto:'accProperties', focus:'#propertiesList',
+    title:'בלעדיות שהועלתה מחוץ למערכת',
+    sub:'תוצאת הבדיקה של הסכם בלעדיות שהועלה: אושר, נדחה, או ממתין לבדיקה של הצוות. בכרטיס: פתיחת הנכס.' },
   { type:'review_new',     tone:'review', goto:'accReviews',  focus:'#reviewModerationList',
     title:'ביקורת חדשה',
     sub:'חוות דעת שהתקבלה עליך, ולמנהל/ת המשרד גם ביקורת של סוכן/ת בצוות שממתינה לאישור.' },
@@ -28191,6 +28504,12 @@ const NOTIF_TYPES = [
   { type:'match_digest',   tone:'',       goto:'accAlerts',   focus:'#alertsList',
     title:'סיכום התאמות - שלוש פעמים ביום',
     sub:'כמה נכסים חדשים התאימו ללקוחות שלך, והבולטים שבהם; וכמה מהנכסים שלך מתאימים ללקוחות של סוכנים אחרים, עם הפרטים שלהם ליצירת קשר - לפי רמת השיתוף שהם הגדירו.' },
+  /* ירידת מחיר במודעת לוח (יד2 / מדלן) שמתאימה ללקוח/ה בקובץ. התראה אחת ביום
+     לכל היותר (board_price_drop_run, 20280122100000), ועם לקוח/ה אחד/ת היא
+     נפתחת על ההתאמות שלו/ה. docs/listing-inventory.md */
+  { type:'board_price_drop', tone:'',     goto:'accClients',  focus:'#clientsList',
+    title:'ירידת מחיר במודעה שמתאימה ללקוח/ה',
+    sub:'מודעה ביד2 או במדלן שמתאימה ללקוח/ה בקובץ שלך ירדה במחיר. לכל היותר פעם ביום, ורק מודעה שעדיין באוויר.' },
   /* הסיכום היומי של המנטור (office-coach, kind=agent): התראה אחת בבוקר, רק כשנכתב
      סיכום חדש - יום בלי שינוי מאתמול אינו מצלצל. docs/coaches.md */
   { type:'coach_daily',    tone:'',       goto:'accMyDashboard', focus:'#myDash',
@@ -28233,6 +28552,13 @@ const NOTIF_TYPES = [
   { type:'agenda_reminder', tone:'deal', goto:'accAgenda',  focus:'#agList',
     title:'תזכורות מהיומן',
     sub:'פגישה שמתקרבת, משימה שהגיע זמנה או שבאיחור. בוואטסאפ היא יוצאת גם בשעות השקט, כי את השעה קבעת בעצמך.',
+    when: ()=> assistantTierOk(),
+    refresh: ()=> loadAgenda() },
+  /* סדר היום: הודעה אחת בבוקר עם הפגישות והמשימות של היום, רק ביום שיש בו
+     משהו ביומן (agent_agenda_daily_run, 20280122100000). docs/agent-agenda.md */
+  { type:'agenda_daily', tone:'', goto:'accAgenda', focus:'#agList',
+    title:'סדר היום בבוקר',
+    sub:'הודעה אחת בבוקר: הפגישות והמשימות של היום, ומה שנשאר פתוח מהימים הקודמים. רק ביום שיש בו משהו ביומן.',
     when: ()=> assistantTierOk(),
     refresh: ()=> loadAgenda() },
   { type:'deal_closed',    tone:'deal',   goto:'accTeam',     focus:'#teamList',
@@ -28669,7 +28995,27 @@ function notifVisibleTypes(){
   return NOTIF_TYPES.filter(t => !t.when || t.when());
 }
 
+/* ההבטחה של הטעינה הנוכחית. קישור עם focus=lead_wa או cadence_*
+   מחכה לה לפני שהוא מצייר, כדי לא להציג ברירות מחדל ואז לדרוס אותן.
+   כפתור בלי focus לא מחכה: סימון ההגעה נשאר מיידי. */
+let notifPrefsLoad = null;
+const notifPrefsLoadWaiters = [];
+
+/* קישור שהגיע לפני שהטעינה התחילה נרשם כאן, כדי לא להישאר בלי הבטחה. */
+function notifPrefsWhenStarted(){
+  if (notifPrefsLoad) return Promise.resolve();
+  return new Promise(resolve => { notifPrefsLoadWaiters.push(resolve); });
+}
+
 async function loadNotifPrefs(agentId, opts){
+  const job = loadNotifPrefsJob(agentId, opts);
+  notifPrefsLoad = job;
+  const waiters = notifPrefsLoadWaiters.splice(0);
+  for (let i = 0; i < waiters.length; i++) waiters[i]();
+  return job;
+}
+
+async function loadNotifPrefsJob(agentId, opts){
   if (typeof renderNotifPrefs !== 'function' && window.crmNeed) {
     try { await crmNeed('settings'); }
     catch (e) {
@@ -29517,6 +29863,8 @@ const REMINDER_KINDS = [
     sub:'לא נכנסה מודעה חדשה מזה זמן. זו התזכורת היחידה שאינה על נכס מסוים אלא על הקצב.' },
   { kind:'video_opportunity', title:'נכסים בלי סרטון או סיור',
     sub:'טיפ ולא משימה, ולכן הוא חוזר לכל היותר פעם בחודש גם כשהתדירות יומית.' },
+  { kind:'missing_house_number', title:'נכסים בלי מספר בית',
+    sub:'מודעה פעילה עם רחוב ובלי מספר בית. בלי המספר הסיכה על המפה מקורבת והנכס לא משויך לשכונה. חוזר לכל היותר אחת לשבועיים.' },
   { kind:'unpublished_listings', title:'נכסים שלא באוויר',
     sub:'טיוטה שלא פורסמה, או מודעה שירדה. הגיל נמדד מרגע הירידה, לא מיצירת הנכס. המתנה לרישיון, לא עכשיו, ובלי תזכורת לא נספרים. השורה הזו בתזכורת הישנה כבויה עד שמדליקים אותה.' },
 ];
@@ -30030,6 +30378,7 @@ const NAV_GROUPS = [
     { acc:'accUnroutedLeads',   label:'לידים ללא יעד',    icon:'alert',   tab:'admin' },
     { acc:'accSuggestions',     label:'הצעות לשיפור',     icon:'bug',     tab:'admin' },
     { acc:'accLeadReports',     label:'דיווחי לידים',     icon:'alert',   tab:'admin' },
+    { acc:'accExtExcl',         label:'בלעדיות חיצונית',  icon:'alert',   tab:'admin' },
   ]},
   { key:'aMarket', label:'שוק ומשתמשים', icon:'users', adminOnly:true, open:true, items:[
     { acc:'accGrowth',          label:'שווקים וצמיחה',    icon:'chart',   tab:'admin' },
@@ -30095,7 +30444,7 @@ const ADMIN_BOTTOM_NAV = [
 
 /* אילו קטגוריות מצדיקות תגית אדומה. "אדום = דורש ממך פעולה עכשיו", ולכן מדף
    הלידים (הזדמנות, לא חוב) ויתרת הארנק אינם כאן. */
-const NAV_HOT_ACCS = new Set(['accLeads','accAlerts','accReviews','accUnroutedLeads','accSuggestions','accLeadReports','accLicenseAppeals','accCoachGaps']);
+const NAV_HOT_ACCS = new Set(['accLeads','accAlerts','accReviews','accUnroutedLeads','accSuggestions','accLeadReports','accExtExcl','accLicenseAppeals','accCoachGaps']);
 /* קטגוריות שאדומות לפי מצב ולא לפי סוג: תיבת המשימות של הניהול
    (assets/crm-admin-inbox.js) אדומה רק כשיש בה פריט שחרג מזמן היעד, ואחרת
    המונה שלה כהה - "ממתין", לא "דחוף" (docs/admin-inbox.md). */

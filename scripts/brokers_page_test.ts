@@ -103,7 +103,7 @@ function blocks(html: string): Record<string, unknown>[] {
   check("סוגים", types.includes("WebPage") && types.includes("BreadcrumbList") && types.includes("ItemList"));
   check("פירורים", !!crumbs && crumbs.itemListElement.length === 3
     && (crumbs.itemListElement[1] as { name: string; item: string }).name === "עפולה"
-    && (crumbs.itemListElement[1] as { item: string }).item === SITE + "/");
+    && (crumbs.itemListElement[1] as { item: string }).item === SITE + "/afula");
   check("LocalBusiness", !!list && list.itemListElement[0].item["@type"].includes("LocalBusiness")
     && list.itemListElement[0].item["@type"].includes("RealEstateAgent"));
   check("מקום ללוגו", html.includes('width="48"') && html.includes('height="48"'));

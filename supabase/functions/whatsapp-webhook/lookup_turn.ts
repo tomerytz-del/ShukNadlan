@@ -289,6 +289,7 @@ const MUTATING_TOOLS = new Set([
   "import_leads_file",
   "lead_import_answer",
   "import_properties_file",
+  "external_exclusivity_upload",
   "update_property",
   "set_property_status",
   "attach_images",

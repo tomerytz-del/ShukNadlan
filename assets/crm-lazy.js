@@ -35,6 +35,12 @@
     govmap: [
       ['assets/govmap.js', ''],
     ],
+    /* זכויות בנייה מדף מידע תכנוני: נטען רק כשמוצגת חלקה בעפולה
+       (renderPlanSheet ב-crm.js), ולא עם פתיחת הכלי. */
+    planSheet: [
+      ['assets/planning-sheet-core.js', ''],
+      ['assets/planning-sheet-ui.js', ''],
+    ],
     ui: [['assets/crm-ui.js', '']],
     markets: [
       ['assets/markets.js', ''],
@@ -49,7 +55,7 @@
     areas: [['assets/crm-areas.js', '']],
     profilePages: [['assets/crm-profile-pages.js', '']],
     leads: [['assets/crm-leads.js', ''], ['assets/crm-lead-reports.js', '']],
-    properties: [['assets/crm-properties.js', ''], ['assets/crm-owner-report.js', '']],
+    properties: [['assets/crm-properties.js', ''], ['assets/crm-owner-report.js', ''], ['assets/crm-external-exclusivity.js', '']],
     matches: [['assets/crm-matches.js', '']],
     suggestions: [['assets/crm-suggestions.js', '']],
     whatsNew: [['assets/crm-whats-new.js', '']],
@@ -145,6 +151,7 @@
        אחרי ביקור בפאנל אחר שטוען אותו (21.11.2026, חדרה). */
     accNeighborhoods: ['hoodDrafts', 'areas', 'govmap'],
     accSuggestions: ['suggestions'],
+    accExtExcl: ['properties'],
     accCoachGaps: ['coach'],
     accAdminInbox: ['adminInbox'],
     accPlatformNews: ['command'],

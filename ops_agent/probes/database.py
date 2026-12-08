@@ -52,6 +52,7 @@ def run(ctx) -> Iterator[Finding]:
     yield from _cron(ctx)
     yield from _queues(ctx)
     yield from _engines(ctx)
+    yield from _inventory_sync(ctx)
     yield from _slow_queries(ctx)
     yield from _seq_scans(ctx)
     yield from _bloat(ctx)
@@ -389,6 +390,49 @@ def _engines(ctx) -> Iterator[Finding]:
         )
 
 
+def _inventory_sync(ctx) -> Iterator[Finding]:
+    """סורק יד2/מדלן שנדם: אף עיר של המקור לא סונכרנה מעבר לסף.
+
+    הסף ברמת המקור (`inventory_sync_silence_hours`), כי לעיר בודדת יש
+    פערים ארוכים רגילים. ‏`listing_inventory_sync_log` נכתב גם בצילום ריק,
+    ולכן שקט כאן הוא שהסוכן החיצוני לא שלח, לא שלא היה מה לשלוח.
+    מקור שמעולם לא סונכרן אינו ממצא (עוד לא הופעל).
+    """
+    table = "listing_inventory_sync_log"
+    if not ctx.db.has_table(table):
+        return
+    limits = ctx.settings.thresholds.inventory_sync_silence_hours
+    ctx.count()
+    rows = ctx.db.rows(
+        """
+        select source, max(created_at) as last_sync,
+               round(extract(epoch from (now() - max(created_at))) / 3600.0, 1)
+                 as silent_hours
+          from public.listing_inventory_sync_log
+         group by source
+        """
+    )
+    for r in rows or []:
+        limit = limits.get(r["source"])
+        silent = r.get("silent_hours")
+        if limit is None or silent is None or float(silent) < limit:
+            continue
+        name = {"yad2": "יד2", "madlan": "מדלן"}.get(r["source"], r["source"])
+        yield Finding(
+            area="health", code="inventory_sync_silent", severity="medium",
+            subject=r["source"],
+            title="סורק המלאי של %s נדם" % name,
+            detail="אף עיר של %s לא סונכרנה כבר %.0f שעות (הסף: %d)."
+                   % (name, float(silent), limit),
+            suggestion="הסוכן החיצוני שמזין את `listing-inventory-intake` לא "
+                       "שלח צילום. לבדוק שהוא רץ ושהסוד `LISTING_INTAKE_SECRET` "
+                       "בתוקף; בלי סנכרון המודעות שהוסרו נשארות פעילות והלידים "
+                       "החדשים לא נכנסים. docs/listing-inventory.md",
+            metric=float(silent), metric_unit="שעות",
+            evidence={"last_sync": r.get("last_sync"), "limit_hours": limit},
+        )
+
+
 # ---------------------------------------------------------------- שאילתות
 
 # חלון מינימלי לחישוב קצב. שתי סריקות במרווח של דקה אינן ראיה לשום
@@ -633,6 +677,12 @@ def _slow_queries(ctx) -> Iterator[Finding]:
               from extensions.pg_stat_statements
              where query not ilike '%%pg_stat_statements%%'
                and query not ilike '%%ops_agent%%'
+               -- ‏LOCK TABLE הוא pg_dump (הסכימה ש-migration_apply.yml מושך
+               -- בכל PR). הזמן שנרשם לו הוא המתנה לנעילה ולא עבודה של המסד:
+               -- 3-8ms בקריאה רגילה, ו-50 שניות בקריאה אחת שחיכתה לנעילה.
+               -- והטקסט מונה את כל הטבלאות, ולכן כל טבלה חדשה היא טביעת
+               -- אצבע חדשה וממצא "חדש" (1.12.2026).
+               and query not ilike 'lock table %%'
              group by md5(query)
             having sum(calls) >= %s
              order by sum(total_exec_time) desc

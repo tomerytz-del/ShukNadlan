@@ -145,6 +145,9 @@ function ldBlocks(html: string): Record<string, unknown>[] {
     && !houseQa.some((q) => q.name.includes("בלי תיווך"))
     && html.includes("שיועצי נדל״ן ומשרדים מפרסמים באתר"));
   check("פירור גלוי", html.includes('aria-label="נתיב ניווט"') && html.includes(">דף הבית</a>") && html.includes(">עפולה</a>") && html.includes('aria-current="page"'));
+  check("פירור עפולה לדף העיר", html.includes('href="/afula" id="landCityCrumb">עפולה</a>')
+    && crumbs?.itemListElement[1]?.name === "עפולה"
+    && crumbs?.itemListElement[1]?.item === SITE + "/afula");
   check("התראה", html.includes("קבלו התראה") && html.includes("data-land-alert"));
   check("בלי שמירה", !html.includes("land-save") && !html.includes("שמור נכס"));
   check("תג ירד מחיר", html.includes('class="land-badge">ירד מחיר'));

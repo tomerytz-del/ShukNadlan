@@ -4259,6 +4259,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .od-pend-t{flex:1;min-width:0;display:flex;flex-direction:column}
   .od-pend-t b{font-size:.9rem}
   .od-pend-t small{font-size:.78rem;color:var(--od-muted)}
+  .od-closing{margin:10px 0 0;font-size:.86rem;color:var(--od-ink,#0F172A);line-height:1.6}
+  .od-closing small{display:block;font-size:.76rem;color:var(--od-muted)}
   .od-pend-cta{flex-shrink:0;font-size:.8rem;font-weight:800;color:#1F5BF0}
   .od-teams{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
   .od-team{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--od-line);border-radius:16px;
@@ -6872,6 +6874,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   :is(.cc,.lp-details) .match-board .mb-age{color:#64748B;font-size:.76rem}
   :is(.cc,.lp-details) .match-board .mb-score{font-weight:800;font-size:.8rem;color:#0F766E;background:#F0FDFA;border-radius:999px;padding:3px 9px}
   :is(.cc,.lp-details) .match-board .mb-open{padding:6px 12px;font-size:.78rem;white-space:nowrap}
+  :is(.cc,.lp-details) .match-board .mb-more{display:block;width:100%;margin-top:6px;padding:8px 12px;font-size:.82rem}
   .cc .cc-match{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;margin:0;padding:9px;background:#fff;border:1px solid var(--edge,var(--line));
     border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.05)}
   .cc-thumb{width:88px;height:88px;flex-shrink:0;border-radius:10px;overflow:hidden;background:var(--surface-2,#f1f5f9);
@@ -9589,6 +9592,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <option value="matched">יש לקוחות מתאימים</option>
           <option value="no_images">ללא תמונות</option>
           <option value="no_video">בלי סרטון או סיור</option>
+          <option value="no_house">בלי מספר בית</option>
           <option value="expiring">תוקף נגמר בקרוב</option>
           <option value="stale">לא עודכנו מזמן</option>
           <option value="expired">פג תוקף</option>
@@ -9811,6 +9815,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <summary class="btn btn-ghost prop-act-sub" aria-label="פעולות נוספות">⋯ עוד</summary>
             <div class="prop-more-menu" role="menu">
               <button type="button" role="menuitem" id="openClientImport">📊 ייבוא לקוחות מאקסל</button>
+              <!-- ב2: קישור לטופס "מחפשים נכס" בדף הסוכן/ת. מי שממלא/ת אותו נכנס/ת כלקוח/ה (client_from_saved_search) -->
+              <button type="button" role="menuitem" id="copyIntakeLink">🔗 קישור לטופס דרישות</button>
               <!-- ייצוא ומסירה - מנהל/ת משרד בלבד (syncOfficeExportButtons ב-crm-office.js) -->
               <button type="button" role="menuitem" id="openClientExport" style="display:none">📤 ייצוא לקוחות לאקסל</button>
               <button type="button" role="menuitem" id="openBulkRefer" style="display:none">🤝 מסירת לקוחות לסוכן/ת</button>
@@ -9866,6 +9872,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
                   <option value="yad2">יד 2</option>
                   <option value="sign">שלט על נכס</option>
                   <option value="referral">המלצה / לקוח חוזר</option>
+                  <option value="intake_form">טופס דרישות</option>
                   <option value="other">אחר</option>
                 </select></div>
               <div class="field"><label for="clShareLevel">רמת שיתוף</label>
@@ -10465,6 +10472,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div id="planFields" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px"></div>
         <div id="planPlansList" style="margin-bottom:14px"></div>
         <div id="planMap" style="height:280px;border-radius:var(--radius-md);overflow:hidden;border:1px solid var(--line)"></div>
+        <!-- זכויות בנייה מדף מידע תכנוני (assets/planning-sheet-ui.js), לחלקות בעפולה -->
+        <div id="planSheetBox" style="margin-top:14px"></div>
       </div>
       </div>
     </details>
@@ -11324,6 +11333,19 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div class="acc-body">
           <p class="acc-sub">סוכנים מדווחים על ליד לא תקין תוך 48 שעות מפתיחתו, וההחזר לארנק אוטומטי. כאן רק מי שעבר/ה את תקרת הניצול: יותר משני דיווחים ב-30 יום ומעל 20% מהלידים שפתח/ה. אישור מחזיר לארנק ומעביר את הליד לארכיון, דחייה משאירה אותו אצל הסוכן/ת.</p>
           <div id="leadReportsList"></div>
+        </div>
+      </details>
+
+      <!-- הסכמי בלעדיות שנחתמו מחוץ למערכת והקריאה האוטומטית לא אישרה. docs/external-exclusivity.md -->
+      <details class="acc" id="accExtExcl">
+        <summary>
+          <span class="acc-title">בלעדיות חיצונית</span>
+          <span class="acc-count hot" id="accExtExclCount"></span>
+          <svg class="acc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </summary>
+        <div class="acc-body">
+          <p class="acc-sub">סוכנים מעלים הסכם בלעדיות שנחתם מחוץ למערכת. מסמך תקין עד 6 חודשים מאושר אוטומטית; כאן מה שנשאר לבדיקה, עם הסיבה. אישור רושם בלעדיות בתוקף על הנכס, ודחייה שולחת לסוכן/ת הודעה.</p>
+          <div id="extExclList"></div>
         </div>
       </details>
     </div>

@@ -100,6 +100,7 @@ import {
   BOARD_CAP,
   boardCityStockCriteria,
   boardCriteria,
+  streetWords,
   boardInteractiveForReply,
   boardPresentationLog,
   boardRankNote,
@@ -108,7 +109,9 @@ import {
   boardUnverified,
   boardVerifyFields,
   boardToolFields,
+  dropPctOf,
   fetchBoardListings,
+  fetchPriceDropIds,
   presentBoardListings,
   rankedBoardRows,
   recordBoardPresentation,
@@ -184,6 +187,7 @@ import {
   type OutboxItem,
 } from "./lookup_turn.ts";
 export type { OutboxItem };
+import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
 import {
   agreementConfirmButtons,
   IMAGE_DELETE_STALE,
@@ -247,6 +251,7 @@ import {
   GoogleRevokedError,
 } from "../_shared/google-calendar.ts";
 import { configureImportVocab, runImportJob } from "./property-import.ts";
+import { findStaged, runExternalUpload } from "../_shared/external-agreement-run.ts";
 import { answerLeadImport, runLeadImport } from "./lead-import.ts";
 import { buildLeadUpdatePayload, leadUpdateReply } from "./lead-update.ts";
 import { clientPhoneE164 } from "../_shared/phone-il.ts";
@@ -673,7 +678,7 @@ const TOOLS: Anthropic.Tool[] = [
             "לא מצרף תמונה ישנה מיממה.",
         },
       },
-      required: ["property_type", "deal_type", "price"],
+      required: ["property_type", "deal_type"],
     },
   },
   {
@@ -703,6 +708,23 @@ const TOOLS: Anthropic.Tool[] = [
         },
       },
       required: ["job_id"],
+    },
+  },
+  {
+    name: "external_exclusivity_upload",
+    description:
+      "רושם בלעדיות מהסכם בלעדיות שנחתם מחוץ למערכת, שהסוכן/ת שלח/ה כקובץ (PDF או תמונה) עם המילה בלעדיות בכיתוב. " +
+      "הקובץ נשמר ובהודעה מופיע בלוק [הסכם בלעדיות שנשלח]. מקבל את property_id של הנכס שהסכם הבלעדיות שלו: " +
+      "אם לא ברור על איזה נכס, לשאול ולא לנחש (search_properties). המערכת קוראת את המסמך ומאשרת אוטומטית רק כשהתאריכים, " +
+      "הכתובת והחתימות תקינים ועד 6 חודשים; אחרת היא נשלחת לבדיקה ידנית והסוכן/ת יקבל/תקבל התראה. " +
+      "לא להבטיח אישור ולא לפרט תוכן של המסמך: למסור את say כמו שהוא.",
+    input_schema: {
+      type: "object",
+      properties: {
+        property_id: { type: "string", description: "מזהה הנכס (uuid) שההסכם שלו." },
+        upload_id: { type: "string", description: "המזהה מהבלוק [הסכם בלעדיות שנשלח]. חובה כשנשלחו כמה מסמכים." },
+      },
+      required: ["property_id", "upload_id"],
     },
   },
   {
@@ -857,6 +879,10 @@ const TOOLS: Anthropic.Tool[] = [
         category: { type: "string", enum: ["residential", "commercial"] },
         city: { type: "string", description: "שם עיר, התאמה חלקית." },
         area: { type: "string", description: "שכונה או אזור בתוך העיר ('לב העמק', 'C1', 'הרובע')." },
+        street: {
+          type: "string",
+          description: "שם רחוב בלי מספר בית ('יפה ירקוני'). מסנן את נכסי הסוכנים ואת מודעות יד2 ומדלן. מודעה בלי רחוב שמור אינה נכללת.",
+        },
         property_types: {
           type: "array",
           items: { type: "string" },
@@ -879,6 +905,12 @@ const TOOLS: Anthropic.Tool[] = [
           type: "array",
           items: { type: "string" },
           description: "parking, elevator, balcony, sun_balcony, ac, mamad, renovated_feature, furnished, storage, accessible, bars, ev_charger.",
+        },
+        min_price_drop_pct: {
+          type: "number",
+          description:
+            "רק מודעות יד2 ומדלן שירדו במחיר לפחות כך באחוזים ב-30 הימים האחרונים ('מודעות שירדו במחיר', " +
+            "'ירידה של 5% ומעלה'). 1 עד 50, ו'ירדו במחיר' בלי מספר = 5. לא משפיע על הנכסים של הסוכנים.",
         },
         limit: { type: "integer", description: "ברירת מחדל 10, מקסימום 20." },
       },
@@ -2402,15 +2434,7 @@ async function planningPageUrl(
   ctx: ToolContext,
   q: { city?: string; street?: string; house_number?: string; gush?: string; helka?: string },
 ): Promise<string | undefined> {
-  if (SITE_BASE_URL) {
-    const { data, error } = await ctx.supabase.rpc("planning_link_create", {
-      p_agent: ctx.agent.id, p_city: q.city ?? null, p_street: q.street ?? null,
-      p_house_number: q.house_number ?? null, p_gush: q.gush ?? null, p_helka: q.helka ?? null,
-    });
-    if (error) console.warn("planning link:", error.message);
-    if (data) return `${SITE_BASE_URL}/plan?k=${data}`;
-  }
-  return planningToolUrl(q);
+  return await planningLinkUrl(ctx.supabase, ctx.agent.id, SITE_BASE_URL, q) ?? planningToolUrl(q);
 }
 
 /**
@@ -2422,7 +2446,6 @@ async function planningPageUrl(
  * הכפתור ב-20 תווים (Meta דוחה מעבר לזה את ההודעה כולה), ולכן הנוסח
  * המלא - "לצפייה במידע תכנוני לנכס המבוקש" - הוא גוף ההודעה שמעליו.
  */
-const PLANNING_BUTTON_LABEL = "📄 מידע תכנוני";
 const PLANNING_BUTTON_BODY = "לצפייה במידע תכנוני לנכס המבוקש:";
 
 async function planningButton(
@@ -2755,7 +2778,8 @@ async function findDuplicateProperty(ctx: ToolContext, payload: Record<string, u
       streetSame && sameHouseNumber(p.house_number, house));
   };
   const sameTitlePrice = (p: Record<string, unknown>) =>
-    !!(title && normText(p.title) === title && Number(p.price) === Number(payload.price));
+    // מחיר 0 הוא "לא נאמר" (טיוטה בלי מחיר): שתי טיוטות עם אותה כותרת אוטומטית אינן כפילות.
+    !!(title && Number(payload.price) > 0 && normText(p.title) === title && Number(p.price) === Number(payload.price));
   const sameUnit = (p: Record<string, unknown>) => {
     const incoming: UnitAddress = {
       floor: floorOrNull(payload.floor),
@@ -3053,6 +3077,13 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   const airErr = applyAirLiving(payload, input);
   if (airErr) return { ok: false, error: airErr };
   payload.category ??= "residential";
+  // בלי מחיר: טיוטה עם price = 0 כמציין מקום (not null במסד). טריגר חוסם העלאה לאוויר עד שיש מחיר.
+  // מחיר שהגיע כמחרוזת ("1,500,000") נקרא כמספר: אחרת הוא נשמר בשקט כטיוטה בלי מחיר.
+  const priceNum = typeof payload.price === "string"
+    ? Number(payload.price.replace(/[,\s₪]/g, ""))
+    : Number(payload.price);
+  const noPrice = !(priceNum > 0);
+  payload.price = noPrice ? 0 : priceNum;
   // עיר שנאמרה נשמרת. שדה ריק או חסר = העיר השמורה, ואז עיר המשרד.
   const statedCity = String(payload.city ?? "").trim();
   payload.city = statedCity || await listingCityWhenOmitted(ctx);
@@ -3065,7 +3096,7 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   // ברירת המחדל: טיוטה. האתר, החיפוש, ה-sitemap, השיתוף והתראות ההתאמה
   // רצים רק על status=active, ולכן unpublished לא נראה ולא מצלצל.
   const askFirst = await gabrielaAsksBeforePublish(ctx);
-  payload.status = listingStatusForCreate(askFirst);
+  payload.status = noPrice ? "unpublished" : listingStatusForCreate(askFirst);
   if (!payload.title) payload.title = autoTitle(payload);
   // address נגזר משני השדות בדיוק כמו בטופס בדשבורד
   const street = payload.street as string | undefined;
@@ -3169,7 +3200,7 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   else ctx.conv.pending_images = ctx.conv.pending_images.filter((u) => !images.includes(u));
 
   // אישור קצר רק במקרה הנקי. אזהרה, תמונות שלא צורפו, מיקום משוער או שער פרסום חייבים להימסר, ואין לקצר מעליהם
-  const plainCreate = !heldCount && !hoodWarning && !elsewhereWarning &&
+  const plainCreate = !heldCount && !hoodWarning && !elsewhereWarning && !noPrice &&
     !["zone", "street", "neighborhood", "city"].includes(String(data.location_precision || ""));
   const created = {
     ok: true,
@@ -3177,6 +3208,14 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
     title: data.title,
     status: payload.status,
     published: payload.status === "active",
+    ...(noPrice
+      ? {
+        needs_price: true,
+        price_note:
+          "הנכס נשמר כטיוטה בלי מחיר ואינו באתר. שאלי את הסוכן/ת מה המחיר. כשנאמר: update_property עם price, ואז פרסום. " +
+          "אל תאמרי שהנכס באוויר, ואל תכתבי מחיר.",
+      }
+      : {}),
     images_attached: images.length,
     ...(heldCount
       ? {
@@ -3206,7 +3245,8 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
     ...(payload.status === "active" ? modelLink(ctx, propertyLink(data.id), "לדף הנכס", "הדף באתר:", "link") : {}),
     ...propertyCreatedEdit(ctx, data.id, data.title),
   };
-  if (!askFirst) {
+  // בלי מחיר אין מה לפרסם, ולכן גם אין רשימת יעד.
+  if (!askFirst || noPrice) {
     return {
       ...created,
       ...(plainCreate ? { reply_note: CREATE_REPLY_NOTE } : {}),
@@ -3251,6 +3291,41 @@ async function gabrielaAsksBeforePublish(ctx: ToolContext): Promise<boolean> {
  * create_property, כדי ששכונה מכינוי תוכרע לפי הכתובת כמו באשף. השורות
  * שנפסלו נפתחות לתיקון באשף מאותו קובץ - בלי לשלוח אותו שוב.
  */
+const EXT_EXCL_SAY: Record<string, string> = {
+  duplicate: "המסמך הזה כבר הועלה לנכס הזה.",
+  daily_cap: "הגעת למכסת ההעלאות היומית. אפשר להמשיך מחר.",
+  staged_not_found: "לא מצאתי קובץ שממתין. אפשר לשלוח אותו שוב עם המילה בלעדיות בכיתוב.",
+  staged_ambiguous: "יש כמה מסמכים שממתינים. אפשר לשלוח כל אחד מהם שוב, אחד אחד, עם המילה בלעדיות בכיתוב.",
+  superseded: "ההעלאה כבר טופלה. אפשר לבדוק את מצב הנכס ב-CRM.",
+  property_not_yours: "אפשר לרשום בלעדיות רק על נכס שלך.",
+};
+
+/** שלב ב' של העלאת בלעדיות מהוואטסאפ: הקובץ הושמר כשהגיע, וכאן מצרפים אותו לנכס ומריצים את אותו צינור של ה-CRM */
+async function toolExternalExclusivityUpload(ctx: ToolContext, input: Record<string, unknown>) {
+  const propertyId = String(input.property_id || "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(propertyId)) return { ok: false, error: "חסר property_id תקין." };
+  const uploadId = String(input.upload_id || "").trim();
+  const staged = await findStaged(ctx.supabase, ctx.agent.id, /^[0-9a-f-]{36}$/i.test(uploadId) ? uploadId : null);
+  if (!staged.ok) return { ok: false, say: EXT_EXCL_SAY[staged.error] };
+  const { data: prop } = await ctx.supabase.from("properties")
+    .select("id, agent_id, title, city, street, house_number, rooms, floor, deal_type, status")
+    .eq("id", propertyId).eq("agent_id", ctx.agent.id).maybeSingle();
+  if (!prop) return { ok: false, say: EXT_EXCL_SAY.property_not_yours };
+  const res = await runExternalUpload(ctx.supabase, {
+    agent: { id: ctx.agent.id, agency_id: ctx.agent.agency_id ?? null }, prop, channel: "whatsapp",
+    file: { stagedId: staged.id },
+  });
+  const b = res.body as { status?: string; error?: string; ends_on?: string; reasons_text?: string };
+  if (res.status !== 200) return { ok: false, say: EXT_EXCL_SAY[String(b.error)] || "לא הצלחתי לקלוט את המסמך. אפשר לנסות שוב בעוד כמה דקות." };
+  if (b.status === "auto_approved") {
+    return { ok: true, status: "approved", say: `הבלעדיות אושרה ותקפה עד ${b.ends_on}. הנכס מסומן בבלעדיות.` };
+  }
+  return {
+    ok: true, status: "needs_review",
+    say: "קיבלתי את המסמך והוא ממתין לבדיקה ידנית" + (b.reasons_text ? ` (${b.reasons_text})` : "") + ". תקבל/י התראה כשיוחלט.",
+  };
+}
+
 async function toolImportPropertiesFile(ctx: ToolContext, input: Record<string, unknown>) {
   const jobId = String(input.job_id || "").trim();
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) return { ok: false, error: "חסר job_id תקין מהבלוק [ייבוא נכסים]." };
@@ -3946,13 +4021,17 @@ async function agentPropertySearch(
     cityId = canon?.id || null;
     args = { ...args, ...citySearchArgs(canon, raw) };
   }
+  // רחוב: כל מילה בשאילתה עצמה (לא אחרי חיתוך ל-400 שורות), בכל סדר ("רום יעל").
+  const streetFilter = streetWords(args.street);
+  // deno-lint-ignore no-explicit-any
+  const withStreet = (q: any) => streetFilter.reduce((acc, w) => acc.ilike("street", `%${w}%`), q);
   const searchSelect = AGENT_SEARCH_FIELDS + ", air_directions, living_room_sqm";
   let built = applyPropertyFilters(
     ctx.supabase.from("properties").select(searchSelect).eq("status", "active"),
     args,
     [ors],
   );
-  let { data, error } = await built.query
+  let { data, error } = await withStreet(built.query)
     .order("is_promoted", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(AREA_SCAN_LIMIT);
@@ -3966,7 +4045,7 @@ async function agentPropertySearch(
       bare,
       [ors],
     );
-    ({ data, error } = await built.query
+    ({ data, error } = await withStreet(built.query)
       .order("is_promoted", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(AREA_SCAN_LIMIT));
@@ -4080,10 +4159,14 @@ async function boardSection(
     minRooms?: unknown;
     maxRooms?: unknown;
     features?: readonly unknown[] | null;
+    /** רחוב שנשאל (בלי מספר בית). */
+    street?: unknown;
     /** שכונה או אזור שנשאלו: מסננים בלוחות לפי שכונה מפוענחת, ולפי הטקסט שבמודעה. */
     area?: unknown;
     /** שכונות שכבר ידועות (שכונת כרטיס הלקוח/ה). */
     neighborhoodIds?: readonly string[];
+    /** רק מודעות שירדו במחיר לפחות כך באחוזים ב-30 הימים האחרונים (listing_inventory_price_drop_ids). */
+    minDropPct?: unknown;
   },
 ): Promise<Record<string, unknown>> {
   if (!shouldAttachBoardListings(filters)) return boardStatusFields("skipped_feature");
@@ -4092,6 +4175,7 @@ async function boardSection(
   const criteria = boardCriteria({
     neighborhoodIds: [...(filters.neighborhoodIds || []), ...areaIds],
     neighborhoodText: areaText,
+    streetText: filters.street,
     askedCity: scope.askedCity,
     cityIds: scope.cityIds,
     cityNames: scope.cityNames,
@@ -4104,6 +4188,23 @@ async function boardSection(
     maxRooms: filters.maxRooms,
   });
   if (!criteria) return boardStatusFields("unavailable");
+  // ירידת מחיר: המסד מחזיר את המזהים, והשאילתה הרגילה מסננת אותם. כשל (או מיגרציה
+  // שעוד לא רצה) הוא unavailable ולא רשימה לא מסוננת שנראית כאילו סוננה.
+  const dropPct = dropPctOf(filters.minDropPct);
+  let dropIdsCapped = false; // התקרה של listing_inventory_price_drop_ids
+  if (dropPct !== null){
+    const ids = await fetchPriceDropIds(ctx.supabase, criteria, dropPct);
+    if (ids === null) return boardStatusFields("unavailable");
+    if (!ids.length){
+      return {
+        board_status: "none",
+        board_say: `בלוחות יד 2 ומדלן אין כרגע מודעות שירדו במחיר לפחות ${dropPct}% ב-30 הימים האחרונים.`,
+        board_note: "החיפוש בלוחות רץ ואין מודעה שירדה במחיר כך. כתבי את board_say כמו שהוא, בתוך התשובה. בלי הודעה נוספת.",
+      };
+    }
+    criteria.dropIds = ids;
+    dropIdsCapped = ids.length >= 150;
+  }
   // יד2 ומדלן נשארים חמשת המקומות. פייסבוק נשאל בנפרד ומצטרף אחריהם.
   const [boards, facebook] = await Promise.all([
     fetchBoardListings(ctx.supabase, criteria, ["yad2", "madlan"]),
@@ -4141,7 +4242,19 @@ async function boardSection(
   if (ctx.outbox && presented.message) {
     ctx.pendingBoard = { lines: presented.lines, message: presented.message, tool, logged: presented.logged };
   }
-  return { ...boardToolFields(presented), ...boardStatusFields("matches"), ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length) };
+  return {
+    ...boardToolFields(presented),
+    ...boardStatusFields("matches"),
+    ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length),
+    ...(dropPct !== null
+      ? {
+        board_drop_note:
+          `מודעות הלוחות סוננו: רק אלה שירדו במחיר לפחות ${dropPct}% ב-30 הימים האחרונים (נטו, לפי היסטוריית המחירים שלנו שנצברת מנובמבר 2026). ` +
+          "הסינון חל על יד2 ומדלן בלבד, לא על הנכסים של הסוכנים." +
+          (dropIdsCapped ? " הרשימה חלקית: נבחרו הירידות הגדולות ביותר בעיר, ויש עוד מודעות שירדו. לומר זאת ולהציע לצמצם." : ""),
+      }
+      : {}),
+  };
 }
 
 /** המודעות סוננו לפי שכונה: אומרים על מה, ושמודעה בלי שכונה לא נבדקה. */
@@ -4372,6 +4485,8 @@ async function toolSearchProperties(ctx: ToolContext, input: Record<string, unkn
     maxRooms: input.max_rooms,
     features: feats,
     area: input.area,
+    street: input.street,
+    minDropPct: input.min_price_drop_pct,
   });
   return {
     ok: true,
@@ -7762,7 +7877,7 @@ async function toolShowcaseStatus(ctx: ToolContext, input: Record<string, unknow
   ctx.conv.last_client_id = clientId;
   if (!sc) return { ok: true, client_name: client.full_name, has_showcase: false };
 
-  const [{ data: items }, { data: msgs }, { data: meets }] = await Promise.all([
+  const [{ data: items }, { data: msgs }, { data: meets }, { data: viewRows }] = await Promise.all([
     ctx.supabase
       .from("client_showcase_items")
       .select("id, property_id, source, reaction, reaction_reasons, coop_status, properties(property_type, street, city, price, deal_type)")
@@ -7779,7 +7894,15 @@ async function toolShowcaseStatus(ctx: ToolContext, input: Record<string, unknow
       .eq("showcase_id", sc.id)
       .in("status", ["requested", "confirmed"])
       .order("starts_at", { ascending: true }),
+    // צפיות לכל נכס, בשאילתה נפרדת: פריסה לפני המיגרציה אינה מפילה את הכלי
+    ctx.supabase
+      .from("client_showcase_items")
+      .select("id, view_count")
+      .eq("showcase_id", sc.id)
+      .is("removed_at", null),
   ]);
+  const viewsBy = new Map(((viewRows || []) as Array<Record<string, unknown>>)
+    .map((v) => [String(v.id), Number(v.view_count) || 0]));
 
   // פרטי המתווך/ת המקורי/ת - רק לנכסי השת"פ שבעמוד, ולסוכן/ת בלבד (לעולם לא ללקוח/ה)
   const sharedIds = ((items || []) as Array<Record<string, unknown>>)
@@ -7826,7 +7949,14 @@ async function toolShowcaseStatus(ctx: ToolContext, input: Record<string, unknow
     })),
     pending: rows.filter((r) => !r.reaction).length,
     // לזיהוי נכס לפי שם ב-remove_from_showcase
-    items: rows.map((r) => ({ item_id: r.id, property: label(r), reaction: r.reaction || null })),
+    items: rows.map((r) => ({
+      item_id: r.id, property: label(r), reaction: r.reaction || null,
+      ...(viewsBy.size ? { views: viewsBy.get(String(r.id)) ?? 0 } : {}),
+    })),
+    // במה התעניין/ה בלי להגיב: נצפה פעמיים ומעלה ועדיין בלי "אהבתי" או "לא בשבילי" (אותו סף ב-itemViewsHtml, crm-showcase.js)
+    viewed_not_reacted: rows
+      .filter((r) => !r.reaction && (viewsBy.get(String(r.id)) ?? 0) >= 2)
+      .map((r) => ({ property: label(r), views: viewsBy.get(String(r.id)) })),
     waiting_questions: waiting,
     meetings: (meets || []).map((m) => ({ starts_at: m.starts_at, status: m.status, note: m.note })),
     coop_to_arrange: rows
@@ -11182,6 +11312,7 @@ async function runTool(
       // נכסים
       case "create_property": return await toolCreateProperty(ctx, input);
       case "import_properties_file": return await toolImportPropertiesFile(ctx, input);
+      case "external_exclusivity_upload": return await toolExternalExclusivityUpload(ctx, input);
       case "update_property": return await toolUpdateProperty(ctx, input);
       case "set_property_status": return await toolSetStatus(ctx, input);
       case "choose_publish_destination": return await toolChooseDestination(ctx, input);
@@ -11312,7 +11443,7 @@ const SYSTEM_STATIC: string = (() => {
     "כללים כלליים:",
     "- ענה/י בעברית, קצר, בסגנון וואטסאפ. אימוג'י אחד לכל היותר.",
     "- **אל תאמרי \"אני לא יכולה\" / \"אין לי אפשרות\" כשיש כלי.** תמונות (סדר, ראשית, מחיקה) = manage_images. " +
-      "מיניסייט = create_showcase / showcase_status / remove_from_showcase. ייבוא מיד2 = קובץ ואז import_properties_file. קובץ לידים (בלוק [ייבוא לידים]) = import_leads_file ואחריו lead_import_answer על כל שורה עם חסר. " +
+      "מיניסייט = create_showcase / showcase_status / remove_from_showcase. ייבוא מיד2 = קובץ ואז import_properties_file. בלעדיות שנחתמה מחוץ למערכת = קובץ (PDF/תמונה) עם המילה בלעדיות בכיתוב, ואז external_exclusivity_upload על הנכס; בלי המילה בכיתוב הקובץ לא נשמר, ולבקש לשלוח שוב איתה. קובץ לידים (בלוק [ייבוא לידים]) = import_leads_file ואחריו lead_import_answer על כל שורה עם חסר. " +
       "קובץ בלי סוג עסקה: לא לפסול את כל השורות ולא לנחש לפי מחיר. אחרי האישור יוצאים כפתורים, ו-summary הוא התשובה. " +
       "מידע תכנוני בכל עיר בארץ (לא רק עפולה) = planning_lookup או planning_info. יומן ופגישות = agenda_add / agenda_list. " +
       "חיפוש לקוח/ה גם בכתיב שונה = list_clients עם query. " +
@@ -11397,6 +11528,8 @@ const SYSTEM_STATIC: string = (() => {
     "- אם create_property או update_property החזירו developer_question_sent: אל תשאל/י מי בנה, " +
       "הכפתור כבר יצא, ואל תחכי לתשובה כדי לאשר את הנכס. שם שהסוכן/ת כותב/ת אחר כך = " +
       "record_building_developer עם company כמו שנאמר ו-property_id. \"לא יודע\" הוא הכפתור, לא שם חברה.",
+    "- **נכס בלי מחיר:** אם הסוכן/ת לא אמר/ה מחיר, אל תשאלי לפני היצירה: create_property בלי price. " +
+      "אם חזר needs_price הנכס נשמר כטיוטה ואינו באתר. שאלי פעם אחת מה המחיר, ואז update_property עם price ופרסום.",
     "- create_property: אם חזר published=true הנכס באוויר. אם חזר needs_confirmation, " +
       "בוואטסאפ יוצאת רשימת יעד אחת, רק היעדים שאפשר לבצע עכשיו. אל תמני יעד שלא יצא ברשימה. " +
       "אל תאמרי שהנכס באתר, ואל תקראי ל-set_property_status באותו תור. " +
@@ -11561,7 +11694,7 @@ const SYSTEM_STATIC: string = (() => {
       "(נפתח/עודכן ל<שם>, כמה נכסים נוספו): הכפתורים לשליחה, לתצוגה מקדימה ולנוסח יוצאים " +
       "אחריו מעצמם. בלי buttons_sent - wa_client_url (או wa_share_url) ו-preview_url כקישורים. " +
       "**אל תאמרי שנשלח ללקוח/ה** - הסוכן/ת שולח/ת.",
-    "- \"מה <שם> אהב/ה\", \"<שם> ענה/תה?\", \"יש בקשת סיור?\" = showcase_status. נכס שת\"פ " +
+    "- \"מה <שם> אהב/ה\", \"<שם> ענה/תה?\", \"יש בקשת סיור?\", \"במה <שם> התעניין/ה?\" = showcase_status (views לכל נכס, ו-viewed_not_reacted = נצפה ולא הגיב/ה). נכס שת\"פ " +
       "ב-coop_to_arrange - הזכירי לתאם עם listing_agent (שם וטלפון) לפני הסיור.",
     "- \"תורידי/תסירי את <נכס> מהמיניסייט של <שם>\" = remove_from_showcase. נכס לפי תיאור " +
       "(רחוב, סוג) - קודם showcase_status ומ-items את ה-item_id. אם יותר מנכס אחד מתאים לתיאור - " +
