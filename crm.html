@@ -9815,6 +9815,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <summary class="btn btn-ghost prop-act-sub" aria-label="פעולות נוספות">⋯ עוד</summary>
             <div class="prop-more-menu" role="menu">
               <button type="button" role="menuitem" id="openClientImport">📊 ייבוא לקוחות מאקסל</button>
+              <!-- ב2: קישור לטופס "מחפשים נכס" בדף הסוכן/ת. מי שממלא/ת אותו נכנס/ת כלקוח/ה (client_from_saved_search) -->
+              <button type="button" role="menuitem" id="copyIntakeLink">🔗 קישור לטופס דרישות</button>
               <!-- ייצוא ומסירה - מנהל/ת משרד בלבד (syncOfficeExportButtons ב-crm-office.js) -->
               <button type="button" role="menuitem" id="openClientExport" style="display:none">📤 ייצוא לקוחות לאקסל</button>
               <button type="button" role="menuitem" id="openBulkRefer" style="display:none">🤝 מסירת לקוחות לסוכן/ת</button>
@@ -9870,6 +9872,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
                   <option value="yad2">יד 2</option>
                   <option value="sign">שלט על נכס</option>
                   <option value="referral">המלצה / לקוח חוזר</option>
+                  <option value="intake_form">טופס דרישות</option>
                   <option value="other">אחר</option>
                 </select></div>
               <div class="field"><label for="clShareLevel">רמת שיתוף</label>
