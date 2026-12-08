@@ -286,7 +286,8 @@ const sqmPass = sqmListing?.offers?.price === undefined
   && sqmListing?.offeredBy?.["@id"] === "https://shuknadlan.co.il/agency?slug=%D7%A0%D7%93%D7%9C%D7%9F-%D7%A2%D7%A4%D7%95%D7%9C%D7%94#agency"
   && sqmListing?.about?.geo?.latitude === 32.616817
   && sqmListing?.about?.additionalProperty?.some((x: { unitCode?: string }) => x.unitCode === "MTK")
-  && /עפולה\. משרד להשכרה/.test(sqmHtml);
+  && /הפרסה\. משרד להשכרה בעפולה/.test(sqmHtml)
+  && !/הפרסה 6/.test((sqmHtml.match(/name="description"[^>]*content="([^"]*)"/) || [])[1] || "");
 if (!sqmPass) failed++;
 console.log(`${sqmPass ? "✓" : "✗"} מסחרי למ״ר: UnitPriceSpecification, תאריכים, משרד ונקודה בתיאור`);
 
