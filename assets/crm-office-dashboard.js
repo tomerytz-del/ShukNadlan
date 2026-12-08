@@ -543,6 +543,7 @@ function renderOfficeDashboard(){
     ${odHero(full, view, data, range, picked)}
     ${odKpis(view, range)}
     ${picked ? '' : odClosingHtml(odState.closing)}
+    ${picked ? '' : odPlatformHtml(odState.closing)}
     ${odNegotiationHtml(odState.nego, { office: true, agentId: odState.picked })}
     ${officeLead ? '' : odPendingHtml(raw)}
     ${odTeamsHtml(raw)}
@@ -812,6 +813,15 @@ function odSparkSvg(values){
 
 /* איך נסגרו המכירות בתקופה (office_closing_split). שורה אחת, ורק כשיש מכירה. המספר
    "עסקאות" למעלה אינו משתנה: מכירה בלי המשרד נספרת בו עדיין (docs/office-dashboard.md). */
+// כמה מהעסקאות (נמכר והושכר) נסגרו בזכות שוק נדל״ן (closed_via_platform)
+function odPlatformHtml(c){
+  const p = c && c.platform;
+  if (!p || !odNum(p.closed)) return '';
+  const parts = [[p.yes, 'בזכות שוק נדל״ן'], [p.no, 'מחוץ למערכת'], [p.unreported, 'לא דווח']]
+    .filter(([n]) => odNum(n)).map(([n, t]) => `${t}: <b>${odInt(n)}</b>`);
+  return `<p class="od-closing">${odCount(p.closed, '<b>עסקה אחת</b> נסגרה', 'עסקאות נסגרו', '<b>' + odInt(p.closed) + '</b>')} בתקופה (נמכר והושכר). ${parts.join(' · ')}.</p>`;
+}
+
 function odClosingHtml(c){
   if (!c || !odNum(c.sold)) return '';
   const parts = [

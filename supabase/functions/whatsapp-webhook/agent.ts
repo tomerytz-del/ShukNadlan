@@ -812,6 +812,12 @@ const TOOLS: Anthropic.Tool[] = [
       properties: {
         property_id: { type: "string" },
         status: { type: "string", enum: SET_STATUSES },
+        closed_via_platform: {
+          type: "boolean",
+          description:
+            "רק עם sold/rented: true = העסקה נסגרה בזכות שוק נדל״ן (ליד מהאתר, התאמה, שת״פ, גבריאלה), " +
+            "false = מחוץ למערכת. שואלים את הסוכן/ת לפני הסימון; אם לא ענה/תה, משמיטים.",
+        },
         confirm: {
           type: "boolean",
           description:
@@ -3586,6 +3592,8 @@ async function toolSetStatus(ctx: ToolContext, input: Record<string, unknown>) {
   if (status === "negotiation") {
     patch.status = "unpublished";
     patch.unpublished_origin = "negotiation";
+  } else if ((status === "sold" || status === "rented") && typeof input.closed_via_platform === "boolean") {
+    patch.closed_via_platform = input.closed_via_platform;
   } else if (status === "negotiation_on_site") {
     // התווית היא על מודעה שבאוויר. נכס שאינו באוויר עולה רק דרך בקשת הפרסום.
     if (existing.status !== "active") {
@@ -3594,11 +3602,17 @@ async function toolSetStatus(ctx: ToolContext, input: Record<string, unknown>) {
     patch.status = "active";
     patch.negotiation_on_site = true;
   }
-  const { error } = await ctx.supabase
+  const write = () => ctx.supabase
     .from("properties")
     .update(patch)
     .eq("id", propertyId)
     .eq("agent_id", ctx.agent.id);
+  let { error } = await write();
+  // העמודה עולה עם המיגרציה 20280217090000. עד אז הסימון נכתב בלי התשובה.
+  if (error && "closed_via_platform" in patch && /closed_via_platform/.test(String(error.message || ""))) {
+    delete patch.closed_via_platform;
+    ({ error } = await write());
+  }
 
   if (error) {
     console.error("set status failed", error.code, error.message);
@@ -11666,6 +11680,8 @@ const SYSTEM_STATIC: string = (() => {
       "הנכס נשאר בעבודה ואפשר להחזיר אותו. \"במשא ומתן\", \"לפני חתימה\", \"יש קונה, עוד לא נסגר\" = " +
       "negotiation: יורד מהאתר ומסומן במשא ומתן, בלי נמכר. אל תאמרי שאין סטטוס כזה. " +
       "רק אם ביקשו במפורש שהמודעה תישאר באתר: negotiation_on_site. " +
+      "לפני sold או rented שאלי שאלה אחת: האם העסקה נסגרה בזכות שוק נדל״ן (ליד מהאתר, התאמה, שת״פ) או מחוץ " +
+      "למערכת, והעבירי את התשובה ב-closed_via_platform. אם כבר נאמר בהודעה, אל תשאלי שוב; אם הסוכן/ת לא עונה, סמני בלי השדה. " +
       "\"אילו נכסים במשא ומתן\" = list_properties עם status negotiation (ולמנהל/ת, עם of_agent לסוכן/ת מהצוות).",
     "- **חברה יזמית של בניין:** \"מי בנה\" או \"מי היזם\" של בניין ברחוב = building_developer_lookup " +
       "עם עיר, רחוב ומספר בית. אמרי את speech כמו שהוא. בלי מספר בית אל תעני שם. " +

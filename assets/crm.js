@@ -18919,6 +18919,18 @@ function askClosingVia(){
   return CLOSING_VIA[String(raw ?? '').trim()] || null;
 }
 
+/* האם העסקה נסגרה בזכות שוק נדל״ן (closed_via_platform, 20280217090000). נשאלת
+   בנמכר וגם בהושכר. ריק או ביטול = לא דווח (undefined), בלי ברירת מחדל. */
+function askClosedViaPlatform(nextStatus){
+  const raw = prompt(
+    (nextStatus === 'rented' ? 'איך נסגרה ההשכרה?' : 'איך נסגרה העסקה?') + '\n\n'
+    + '1 - בזכות שוק נדל״ן (ליד מהאתר, התאמה ללקוח/ה, שת״פ או גבריאלה)\n'
+    + '2 - מחוץ למערכת\n\n'
+    + 'ביטול או שדה ריק - לא לדווח.', '');
+  const v = String(raw ?? '').trim();
+  return v === '1' ? true : v === '2' ? false : null;
+}
+
 const PUBLISH_DEST_OPTIONS = [
   ['site,social,brokers', 'אתר + רשתות + יועצי נדל״ן'],
   ['site,social', 'אתר + רשתות'],
@@ -19118,6 +19130,10 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
     // גם "לא דווח" נכתב (null): נכס שנמכר, חזר לשוק ונמכר שוב היה נשאר עם התשובה הישנה
     patch.sale_closed_via = via || null;
   }
+  // גם "לא דווח" נכתב (null), מאותה סיבה כמו sale_closed_via
+  if (nextStatus === 'sold' || nextStatus === 'rented'){
+    patch.closed_via_platform = askClosedViaPlatform(nextStatus);
+  }
 
   const original = actionLabel(btn);
   if (btn){ btn.disabled = true; setActionLabel(btn, 'מעדכן…'); }
@@ -19128,6 +19144,11 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
   // הסטטוס והמחיר נכתבים, ורק איך נסגרה המכירה לא נשמר.
   if (error && 'sale_closed_via' in patch && /sale_closed_via/.test(String(error.message || ''))){
     delete patch.sale_closed_via;
+    error = propUpdateError(
+      await sb.from('properties').update(patch).eq('id', property.id).select('id'), deniedMsg);
+  }
+  if (error && 'closed_via_platform' in patch && /closed_via_platform/.test(String(error.message || ''))){
+    delete patch.closed_via_platform;
     error = propUpdateError(
       await sb.from('properties').update(patch).eq('id', property.id).select('id'), deniedMsg);
   }
