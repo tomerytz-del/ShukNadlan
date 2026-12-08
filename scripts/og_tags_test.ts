@@ -193,12 +193,13 @@ checks.push(
     const names = (crumbs?.itemListElement || []).map((x: { name: string }) => x.name);
     const hood = (crumbs?.itemListElement || []).find((x: { name: string }) => x.name === "גבעת המורה");
     const city = (crumbs?.itemListElement || []).find((x: { name: string }) => x.name === "עפולה");
-    return names.join("|") === "שוק נדל״ן|עפולה|גבעת המורה|דירה 4 חד׳ בהרצל 12, עפולה"
+    return names.join("|") === "דף הבית|עפולה|גבעת המורה|דירה 4 חד׳ בהרצל 12, עפולה"
       && decodeURIComponent(hood?.item || "").includes("/n/afula/גבעת-המורה")
       && decodeURIComponent(city?.item || "") === "https://shuknadlan.co.il/afula";
   }],
   ["פירור גלוי: מכירה בעפולה אל דף העיר", (h) =>
     h.includes('id="propCrumbs"') && !/id="propCrumbs"[^>]*hidden/.test(h)
+    && h.includes('>דף הבית</a>')
     && h.includes('href="/afula">עפולה</a>')
     && h.includes('href="/n/afula/גבעת-המורה">גבעת המורה</a>')],
   ["רחוב ומספר בכתובת המובנית, בלי גוש", () =>
@@ -207,7 +208,7 @@ checks.push(
     !/גוש|חלקה|geo/.test(JSON.stringify(ld))],
   ["‏</script> מתיאור אינו סוגר את התגית", (h) => (h.match(/<script/g) || []).length === 1],
   ["‏H1 עם רחוב ומספר", (h) => /<h1 class="prop-title" id="propTitle">דירה 4 חד׳ בהרצל 12, עפולה<\/h1>/.test(h)],
-  ["שורת כתובת ב-HTML", (h) => /id="propAddress">הרצל 12, גבעת המורה, עפולה</.test(h)],
+  ["שורת כתובת ב-HTML", (h) => /id="propAddress">הרצל 12, <a href="\/n\/afula\/%D7%92%D7%91%D7%A2%D7%AA-%D7%94%D7%9E%D7%95%D7%A8%D7%94">גבעת המורה<\/a>, עפולה</.test(h)],
   ["התיאור השיווקי בגוף הדף, מוברח", (h) => /id="propDescription">דירה מוארת &lt;\/script&gt;/.test(h)],
   ["‏descSection נחשף", (h) => /<div class="desc-block" id="descSection">/.test(h)],
 );
@@ -247,6 +248,47 @@ const commCity = cityCrumbItem(await render({ ...RICH, category: "commercial" })
 const commPass = commCity === "https://shuknadlan.co.il/afula";
 if (!commPass) failed++;
 console.log(`${commPass ? "✓" : "✗"} מסחרי בעפולה: הפירור לדף העיר`);
+const sqmHtml = await render({
+  ...RICH,
+  category: "commercial",
+  property_type: "משרדים",
+  deal_type: "rent",
+  price_unit: "sqm",
+  price: 40,
+  rooms: null,
+  size_sqm: "735",
+  street: "הפרסה",
+  house_number: "6",
+  neighborhoods: null,
+  sales_area: null,
+  created_at: "2026-11-04T14:27:10Z",
+  updated_at: "2026-12-02T11:37:05Z",
+  lat: 32.616817,
+  lng: 35.302557,
+  agencies: { name: "נדלן עפולה", slug: "נדלן-עפולה" },
+  description: "משרד",
+  marketing_description: null,
+});
+const sqmLd = JSON.parse(sqmHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)![1]);
+const sqmListing = sqmLd["@graph"].find((n: { "@type": string }) => n["@type"] === "RealEstateListing");
+const spec = sqmListing?.offers?.priceSpecification;
+const sqmPass = sqmListing?.offers?.price === undefined
+  && spec?.["@type"] === "UnitPriceSpecification"
+  && spec?.price === 40
+  && spec?.priceCurrency === "ILS"
+  && spec?.referenceQuantity?.unitCode === "MTK"
+  && spec?.referenceQuantity?.value === 1
+  && spec?.billingDuration?.unitCode === "MON"
+  && spec?.unitText === "למ״ר לחודש"
+  && sqmListing?.offers?.businessFunction === "http://purl.org/goodrelations/v1#LeaseOut"
+  && sqmListing?.datePosted === "2026-11-04T14:27:10Z"
+  && sqmListing?.dateModified === "2026-12-02T11:37:05Z"
+  && sqmListing?.offeredBy?.["@id"] === "https://shuknadlan.co.il/agency?slug=%D7%A0%D7%93%D7%9C%D7%9F-%D7%A2%D7%A4%D7%95%D7%9C%D7%94#agency"
+  && sqmListing?.about?.geo?.latitude === 32.616817
+  && sqmListing?.about?.additionalProperty?.some((x: { unitCode?: string }) => x.unitCode === "MTK")
+  && /עפולה\. משרד להשכרה/.test(sqmHtml);
+if (!sqmPass) failed++;
+console.log(`${sqmPass ? "✓" : "✗"} מסחרי למ״ר: UnitPriceSpecification, תאריכים, משרד ונקודה בתיאור`);
 
 /* בלי תיאור: הבלוק נשאר מוסתר, כמו ב-JS */
 const bareHtml = await render({ ...RICH, description: null, marketing_description: null });
@@ -298,6 +340,11 @@ const rated = agencyNode(await agencyWithRating({ score: "4.67", review_count: 3
 const ratedOne = agencyNode(await agencyWithRating({ score: "5", review_count: 1 }));
 const ratedNull = agencyNode(await agencyWithRating({ score: null, review_count: 0 }));
 const ratedErr = agencyNode(await agencyWithRating({}, 500));
+/* הנשיא 5 הוא מוק של משרד הדר. הכתובת החיה של נדלן-עפולה היא בלי פסיק. */
+const liveOffice = agencyNode(await ldAt("/agency?slug=" + encodeURIComponent("נדלן-עפולה"), {
+  name: "נדל״ן עפולה",
+  address: "חטיבה תשע 18 עפולה",
+}));
 
 const more: [string, boolean][] = [
   ["משרד עם 3 ביקורות: AggregateRating 4.7 מתוך 3", rated?.aggregateRating?.ratingValue === 4.7 &&
@@ -308,8 +355,11 @@ const more: [string, boolean][] = [
   ["כשל בשאילתת הדירוג: הדף יוצא בלי דירוג", Array.isArray(ratedErr?.["@type"]) && ratedErr?.aggregateRating === undefined],
   ["משרד: RealEstateAgent ו-LocalBusiness עם כתובת ולוגו", Array.isArray(agencyLd?.["@type"]) &&
     agencyLd["@type"].includes("RealEstateAgent") && agencyLd["@type"].includes("LocalBusiness") &&
-    agencyLd?.address?.streetAddress === "הנשיא 5, עפולה" && agencyLd?.address?.addressLocality === "עפולה" &&
+    agencyLd?.address?.streetAddress === "הנשיא 5" && agencyLd?.address?.addressLocality === "עפולה" &&
+    agencyLd?.["@context"] === undefined &&
     agencyLd?.logo === "https://shuknadlan.co.il/l.png"],
+  ["נדלן עפולה: הרחוב בלי העיר, כמו agencies.address החי", liveOffice?.address?.streetAddress === "חטיבה תשע 18" &&
+    liveOffice?.address?.addressLocality === "עפולה"],
   ["סוכן/ת: Person עם רישיון התיווך", agentLd?.["@type"] === "Person" &&
     agentLd?.hasCredential?.identifier === "123456"],
   ["סוכן/ת בלי רישיון: בלי hasCredential", agentNoLicense?.["@type"] === "Person" && agentNoLicense?.hasCredential === undefined],

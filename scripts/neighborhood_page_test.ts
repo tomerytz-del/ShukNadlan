@@ -108,6 +108,7 @@ function check(name: string, ok: boolean) {
   check("קישור לשכונה סמוכה", html.includes("/n/afula/" + encodeURIComponent("מרכז-העיר")));
   check("בלי קישור ל-swipe", !html.includes("/swipe"));
   check("פירורי לחם גלויים", html.includes('aria-label="פירורי לחם"') && html.includes(">דף הבית</a>")
+    && html.includes('href="/afula">עפולה</a>')
     && html.includes(">שכונת גבעת המורה</span>"));
   const ld = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
   const graph = ld ? JSON.parse(ld[1]) : null;
