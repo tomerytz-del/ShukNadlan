@@ -3086,6 +3086,8 @@ function renderTags(p){
   // היריד בא לפני הבלעדיות ואחרי הקידום: מתוך כל התגיות כאן זו היחידה
   // שמשנה את הסכום שהקונה ישלם בפועל.
   if (OpenHouse.live(p)) badges.push({ cls:'badge-openhouse', icon:'', text:OpenHouse.NO_FEE });
+  // הסוכן/ת בחר/ה להשאיר את המודעה באתר בזמן משא ומתן (properties.negotiation_on_site)
+  if (p.negotiation_on_site === true) badges.push({ cls:'badge-promo', icon:'', text:'במשא ומתן' });
   if (features.includes('exclusive')) badges.push({ cls:'badge-exclusive', icon:ICON.star, text:'בבלעדיות' });
   if (p.property_type) badges.push({ cls:'', icon:'', text:p.property_type });
   if (p.sales_area) badges.push({ cls:'', icon:ICON.pin, text:p.sales_area });

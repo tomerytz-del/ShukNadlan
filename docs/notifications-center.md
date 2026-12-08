@@ -833,4 +833,6 @@ select stage, escalated_at, escalated_to_role, resolved_at, resolution
 | `agenda_daily` | פעם ביום בבוקר, רק כשיש היום פריט ביומן | `accAgenda` |
 | `board_price_drop` | פעם ביום לכל היותר, כשמודעה מיד2/מדלן שמתאימה ללקוח/ה ירדה במחיר | כרטיס הלקוח/ה כשמדובר בלקוח/ה אחד/ת (`related_client_id`), אחרת `accClients` |
 
+‏`negotiation_check` (‏9.12.2026): השאלה של 14 הימים על נכס במשא ומתן, עם שלושה כפתורי תשובה בוואטסאפ; נפתח בכרטיס הנכס. `docs/property-status-exclusivity.md`.
+
 שניהם נרשמו בארבעת המקומות (`notification_types_add`, ‏`NOTIF_TYPES`, ‏`ACC_BY_TYPE`, והיעד), נכתבים עם `suppress_push = false`, ואינם סוגי עדיפות. הפרטים: `docs/agent-agenda.md`, ‏`docs/listing-inventory.md`.

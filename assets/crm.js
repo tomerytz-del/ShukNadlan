@@ -3305,7 +3305,7 @@ const REMINDER_FILTERS = {
 /* כל פקדי הסינון של "הנכסים שלי" (בלי המיון). רשימה אחת, כי שלושה מקומות
    מאפסים אותם - "איפוס סינונים", קישור לנכס בודד, וקישור מהתזכורת - ופקד
    שנוסף לשניים מהם ולא לשלישי השאיר נכס מבוקש מוסתר מאחורי סינון ישן. */
-const PROP_FILTER_IDS = ['propSearch','propStatusFilter','propDealFilter','propTypeFilter','propAirDirs','propAirMin','propLivingMin',
+const PROP_FILTER_IDS = ['propSearch','propStatusFilter','propCategoryFilter','propDealFilter','propTypeFilter','propAirDirs','propAirMin','propLivingMin',
   'propCityFilter','propRoomsFilter','propPriceMin','propPriceMax','propSizeMin','propSizeMax',
   'propPsmMin','propPsmMax','propExtraFilter','propSmartFilter'];
 
@@ -3329,7 +3329,7 @@ function openPropertyFilterFromParam(filter){
   if (rows.length === 1) openPropertyFromParamKeepFilters(rows[0].id);
 }
 
-/* ‏?status=active|unpublished|sold|rented|archived לצד ?goto=accProperties.
+/* ‏?status=active|unpublished|negotiation|sold|rented|archived לצד ?goto=accProperties.
    "הכול" אחרי list_properties עם סטטוס. ערך שאינו בבורר לא נוגע בסינון. */
 function openPropertyStatusFromParam(status){
   const sel = document.getElementById('propStatusFilter');
@@ -15507,6 +15507,7 @@ function pfSyncSheet(){
   const open = addForm.style.display !== 'none' && PF_SHEET_MQ.matches;
   document.documentElement.classList.toggle('pf-sheet-open', open);
   if (open) document.getElementById('pfSheetTitle').textContent = editingPropertyId ? 'עריכת נכס' : 'נכס חדש';
+  syncPublishDestRow();
   if (open && !pfHistoryEntry){
     try{ history.pushState({ pfSheet:true }, ''); pfHistoryEntry = true; }
     catch(e){ pfHistoryEntry = false; }
@@ -16204,6 +16205,7 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
   // ‏publishAfterInsert מכבה את הצעד הזה כשהסוכן/ת בחר/ה לשמור בלי לפרסם,
   // ו-publishError נושא את סיבת הסירוב אל הודעת הסיום.
   let publishAfterInsert = false;
+  let savedToPoolOnly = false;   // הסוכן/ת בחר/ה "רק לשמור במאגר" בבורר היעד
   let publishError = null;
   let signExclusivityAfterSave = false;
   const ownerName = document.getElementById('npOwnerName').value.trim();
@@ -16231,7 +16233,10 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
       restoredProperty = duplicate.match;
       const patch = propNonEmptyPatch(payload);
       sentText = patch;
-      patch.status = 'active';
+      // היעד שבטופס חל גם כאן: "רק לשמור במאגר" אינו מעלה את המודעה לאוויר
+      patch.publish_channels = formPublishChannels();
+      savedToPoolOnly = patch.publish_channels[0] === 'save';
+      patch.status = savedToPoolOnly ? 'unpublished' : 'active';
       // תוקף שכבר עבר היה מחזיר את המודעה למצב "פג תוקף" באותו רגע — כמו
       // ב-setPropertyStatus, הוא מתאפס והסוכן/ת יכול/ה להגדיר חדש בעריכה
       if (propertyIsExpired(restoredProperty) && !payload.listing_expires_at){
@@ -16256,6 +16261,13 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
         // בסוף השמירה. כפילות בתוך אותו משרד אינה עניין של בלעדיות אלא של
         // תיאום בין שני סוכנים, ולכן שם האשף לא נפתח.
         signExclusivityAfterSave = verdict.state !== 'duplicate_same_agency';
+      }
+      // היעד שנבחר בטופס. "רק לשמור במאגר" = הנכס נשמר ואינו עולה לאתר.
+      payload.publish_channels = formPublishChannels();
+      if (payload.publish_channels[0] === 'save'){
+        // נכס שנחסם ממילא לא עולה, והודעת החסימה (עם ההחתמה) היא שנשארת
+        savedToPoolOnly = publishAfterInsert;
+        publishAfterInsert = false;
       }
       btn.textContent = publishAfterInsert ? 'מפרסם…' : 'שומר…';
 
@@ -16353,7 +16365,10 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
   }
   // הנכס נשמר אך לא עלה לאתר — או כי הסוכן/ת בחר/ה בכך, או כי המסד סירב
   let savedWithoutPublishing = false;
-  if (publishError || (!editingPropertyId && !restoredProperty && !publishAfterInsert)){
+  if (savedToPoolOnly && !publishError){
+    feedback.style.color = 'var(--teal)';
+    feedback.textContent = 'הנכס נשמר במאגר ולא עלה לאתר, לפי יעד הפרסום שנבחר. אפשר לשנות את היעד מכרטיס הנכס.';
+  } else if (publishError || (!editingPropertyId && !restoredProperty && !publishAfterInsert)){
     savedWithoutPublishing = true;
     feedback.style.color = 'var(--brick)';
     feedback.textContent = (publishError
@@ -16450,6 +16465,7 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
   renderPropertyStatusPanel(null);
   pfShowStep(1);
   editingPropertyId = null;
+  syncPublishDestRow();
   editingPropertyOriginalAddress = null;
   editingPropertyApproxPin = null;
   currentCategory = 'residential';
@@ -16516,8 +16532,35 @@ const PROPERTY_LICENSE_HOLD_LABEL = 'ממתין לאישור רישיון';
 function propertyHeldForLicense(p){
   return !!(p && p.license_hold_at && p.status === 'unpublished');
 }
+/* "במשא ומתן" אינו סטטוס במסד אלא נכס שירד מפרסום עם unpublished_origin =
+   'negotiation' (20280216090000): לפני חתימה, לא באתר, ועוד לא נמכר. כל מי שקורא
+   status ממשיך לראות unpublished, ולכן שום רשימה אחרת לא הייתה צריכה להשתנות. */
+const PROPERTY_NEGOTIATION_LABEL = 'במשא ומתן';
+// המצב השני: הנכס נשאר באוויר, והמודעה מוצגת עם התווית (properties.negotiation_on_site)
+function propertyNegotiationOnSite(p){
+  return !!(p && p.status === 'active' && p.negotiation_on_site === true);
+}
+function propertyInNegotiation(p){
+  return !!(p && p.status === 'unpublished' && p.unpublished_origin === 'negotiation')
+    || propertyNegotiationOnSite(p);
+}
+// המפתח של הנכס בתפריט הסטטוס: כמו status, ועוד שני המצבים של משא ומתן
+function propertyStatusKey(p){
+  if (propertyNegotiationOnSite(p)) return 'negotiation_site';
+  return propertyInNegotiation(p) ? 'negotiation' : p?.status;
+}
+/* היומן של המשא ומתן (property_negotiations_overview): ימים, מחיר ההצעה ושם
+   הקונה, לפי מזהה נכס. נטען פעם אחת ב-loadProperties, לא לכל כרטיס. */
+let negotiationByProperty = new Map();
+function propertyNegotiationInfo(p){ return (p && negotiationByProperty.get(p.id)) || null; }
+function negotiationDaysText(days){
+  const n = Number(days) || 0;
+  return n <= 0 ? 'פחות מיום' : n === 1 ? 'יום אחד' : n + (n > 10 ? ' יום' : ' ימים');
+}
 function propertyStatusLabel(p){
   if (propertyHeldForLicense(p)) return PROPERTY_LICENSE_HOLD_LABEL;
+  if (propertyNegotiationOnSite(p)) return PROPERTY_NEGOTIATION_LABEL + ' (באתר)';
+  if (propertyInNegotiation(p)) return PROPERTY_NEGOTIATION_LABEL;
   return PROPERTY_STATUS_LABELS[p?.status] || p?.status || '';
 }
 
@@ -16813,7 +16856,7 @@ function propertyMissingHouseNumber(p){
 let unpublishedReminderHidden = new Set();
 function propertyIsUnpublishedWaiting(p){
   if (!p || p.status !== 'unpublished' || p.license_hold_at) return false;
-  if (unpublishedReminderHidden.has(p.id)) return false;
+  if (unpublishedReminderHidden.has(p.id) || propertyInNegotiation(p)) return false;
   if (!p.unpublished_at) return false;
   const at = new Date(p.unpublished_at).getTime();
   if (!Number.isFinite(at)) return false;
@@ -16823,6 +16866,7 @@ function propertyIsUnpublishedWaiting(p){
 function unpublishedOriginLabel(p){
   if (p?.unpublished_origin === 'draft') return 'טיוטה שלא פורסמה';
   if (p?.unpublished_origin === 'taken_down') return 'ירד מפרסום';
+  if (p?.unpublished_origin === 'negotiation') return PROPERTY_NEGOTIATION_LABEL;
   return 'לא באוויר';
 }
 
@@ -16872,6 +16916,7 @@ function propertyFilterState(){
     q: val('propSearch').trim().toLowerCase(),
     status: val('propStatusFilter'),
     deal: val('propDealFilter'),
+    category: val('propCategoryFilter'),   // residential / commercial (properties.category)
     type: val('propTypeFilter'),
     city: val('propCityFilter'),
     rooms: Number(val('propRoomsFilter')) || 0,
@@ -16915,7 +16960,7 @@ function inPropRange(value, range){
 
 // האם משהו מסונן - לשורת הספירה, לכפתור האיפוס, ולתיבת "רק מה שמסונן" בייצוא
 function propertyFilterActive(f){
-  return !!(f.q || f.status || f.deal || f.type || f.city || f.rooms
+  return !!(f.q || f.status || f.category || f.deal || f.type || f.city || f.rooms
     || f.price || f.size || f.psm || f.extra || f.smart
     || (f.air && f.air.length) || f.airMin || (f.livingMin != null && f.livingMin !== ''));
 }
@@ -16926,7 +16971,10 @@ function filterProperties(rows, f){
     neighborhood_name: neighborhoodById.get(p.neighborhood_id)?.name || '' }), propertyNamesBlob);
   propQueryNote = query ? query.note : '';
   return rows.filter(p => {
-    if (f.status && p.status !== f.status) return false;
+    // "במשא ומתן" אינו ערך של status (propertyInNegotiation). "ירד מפרסום" כולל אותו.
+    if (f.status === 'negotiation' ? !propertyInNegotiation(p) : (f.status && p.status !== f.status)) return false;
+    // נכס בלי קטגוריה (שורות ישנות) נחשב פרטי, כמו ברירת המחדל של הטופס
+    if (f.category && (p.category || 'residential') !== f.category) return false;
     if (f.deal && p.deal_type !== f.deal) return false;
     if (f.type && p.property_type !== f.type) return false;
     if (f.city && p.city !== f.city) return false;
@@ -17043,7 +17091,7 @@ function renderProperties(){
   // המונה על כפתור "סינון" בטלפון, שם התיבות מקופלות. החיפוש גלוי ממילא,
   // והמיון אינו סינון; כל טווח (מחיר, שטח, מחיר למ״ר) נספר פעם אחת -
   // propRange מחזירה null כששני השדות שלו ריקים.
-  const activeFilters = [f.status, f.deal, f.type, f.city, f.rooms,
+  const activeFilters = [f.status, f.category, f.deal, f.type, f.city, f.rooms,
     f.price, f.size, f.psm, f.extra, f.smart,
     (f.air && f.air.length) || f.airMin, f.livingMin].filter(Boolean).length;
   const badge = document.getElementById('propFilterBadge');
@@ -17127,7 +17175,7 @@ function renderPropertiesFromTop(){
 
 ['propSearch','propPriceMin','propPriceMax','propSizeMin','propSizeMax','propPsmMin','propPsmMax','propLivingMin']
   .forEach(id => document.getElementById(id).addEventListener('input', renderPropertiesFromTop));
-['propStatusFilter','propDealFilter','propTypeFilter','propCityFilter','propRoomsFilter','propExtraFilter','propSort']
+['propStatusFilter','propCategoryFilter','propDealFilter','propTypeFilter','propCityFilter','propRoomsFilter','propExtraFilter','propSort']
   .forEach(id => document.getElementById(id).addEventListener('change', renderPropertiesFromTop));
 document.getElementById('propClearFilters').addEventListener('click', clearPropertyFilters);
 /* בורר ההיקף: הבחירה הראשונה שאינה "הנכסים שלי" טוענת את נכסי המשרד.
@@ -17199,8 +17247,8 @@ const PROPERTY_DEST_COLUMNS = ', publish_channels, share_with_brokers';
 function destSchemaMissing(error){ return !!error && /publish_channels|share_with_brokers/.test(error.message || ''); }
 /* unpublished_at (20271029190000) בנפרד: האתר עולה לפני המיגרציה. בלי
    העמודה הסינון "ירדו מפרסום" ריק, ולא נופלים ל-created_at. */
-const PROPERTY_UNPUBLISHED_COLUMNS = ', unpublished_at, unpublished_origin';
-function unpublishedSchemaMissing(error){ return !!error && /unpublished_(at|origin)/.test(error.message || ''); }
+const PROPERTY_UNPUBLISHED_COLUMNS = ', unpublished_at, unpublished_origin, negotiation_on_site';
+function unpublishedSchemaMissing(error){ return !!error && /unpublished_(at|origin)|negotiation_on_site/.test(error.message || ''); }
 
 /* צפיות לכל נכס, נספרות במסד (property_view_counts). קודם הורדו כאן כל
    שורות property_views ונספרו בדפדפן - אלף שורות ויותר בכל כניסה, ומעבר
@@ -17335,6 +17383,9 @@ async function loadProperties(agentId, opts){
      עכשיו (.then - כדי שתצא ולא תחכה ל-await) ולא סבב שלם אחרי הנכסים:
      הלידים, הלקוחות והתראות ההתאמה ממתינים כולם לסוף הפונקציה הזו. */
   const hiddenIdsP = sb.rpc('unpublished_reminder_hidden_ids').then(r => r, err => ({ data: null, error: err }));
+  // יומן המשא ומתן (ימים ופרטי ההצעה). לפני המיגרציה, או בכשל: בלי הנתון.
+  const negotiationP = sb.rpc('property_negotiations_overview', { p_office: !!propScopeValue() })
+    .then(r => r, err => ({ data: null, error: err }));
   /* נכסי שאר המשרד - רק למנהל/ת שבחר/ה בהיקף המשרד, ובמקביל לרשימה שלי.
      שגיאה משאירה את הרשימה שלי כמו שהיא. עמודות שעוד לא במסד: נפילה לבסיס. */
   const wantOffice = !!propScopeValue();
@@ -17424,6 +17475,8 @@ async function loadProperties(agentId, opts){
   unpublishedReminderHidden = new Set();
   const { data: hiddenIds, error: hiddenErr } = await hiddenIdsP;
   if (!hiddenErr && Array.isArray(hiddenIds)) hiddenIds.forEach(id => unpublishedReminderHidden.add(id));
+  const { data: negotiations } = await negotiationP;
+  negotiationByProperty = new Map(((negotiations && negotiations.open) || []).map(n => [n.property_id, n]));
   accSetCount('accProperties', (props||[]).length);
   renderShareLevelNotice('property', (props||[]).filter(p => p.agent_id === agentId || p.agent_id === undefined));
   // סיכום ללא פתיחה: כמה מהם חיים באתר עכשיו, וכמה כסף הם מייצגים
@@ -17948,6 +18001,22 @@ function buildPropertyCard(p, agentId){
       title: age + '. פרסום מחזיר את הנכס למדף ולחיפוש',
       onClick: btn => setPropertyStatus(p, 'active', btn, agentId),
     });
+  }
+  if (propertyInNegotiation(p)){
+    const info = propertyNegotiationInfo(p);
+    const bits = [
+      info ? 'במשא ומתן ' + negotiationDaysText(info.days) : null,
+      info && info.offer_price ? 'הצעה: ₪' + Math.round(info.offer_price).toLocaleString('he-IL') : null,
+      info && info.buyer_name ? (p.deal_type === 'rent' ? 'שוכר/ת: ' : 'קונה: ') + info.buyer_name : null,
+    ].filter(Boolean);
+    addQuickAction(actions, {
+      label:'פרטי המו״מ', icon:'tag',
+      title: (bits.length ? bits.join(' · ') + '. ' : '') + 'מחיר ההצעה ושם הקונה, לעיניך ולעיני מנהל/ת המשרד בלבד',
+      onClick: () => askNegotiationDetails(p, false),
+    });
+  }
+  // נכס במשא ומתן ירד בכוונה ואינו מקבל תזכורות, ולכן אין לו שת״פ והשתקה
+  if (p.status === 'unpublished' && !propertyInNegotiation(p) && !propertyHeldForLicense(p) && (!p.agent_id || p.agent_id === agentId)){
     addQuickAction(actions, {
       label:'שת״פ', icon:'partners',
       title:'בקשה לשת״פ. ההפצה למשרדים אחרים יוצאת רק כשהאפשרות דלוקה, אחרי שהנכס באוויר, בלי מספר טלפון, ועד תקרה של משרדים לנכס',
@@ -18789,6 +18858,8 @@ function propertyStatusErrorText(error){
 const PROPERTY_STATUS_CONFIRM = {
   active:      'להחזיר את הנכס לפרסום? המודעה תופיע שוב באתר.',
   unpublished: 'להוריד את הנכס מפרסום? המודעה תיעלם מהאתר ותישאר אצלך במערכת - אפשר להחזיר אותה בכל רגע.',
+  negotiation: 'לסמן את הנכס "במשא ומתן"? המודעה תרד מהאתר עד לחתימה, והנכס לא יסומן כנמכר. אפשר להחזיר אותה לפרסום בכל רגע.',
+  negotiation_site: 'לסמן את הנכס "במשא ומתן" ולהשאיר אותו באתר? המודעה תמשיך להופיע, עם התווית "במשא ומתן". אפשר להוריד את התווית בכל רגע.',
   sold:        'לסמן את הנכס כנמכר? המודעה תרד מהאתר והנכס ייכנס ל"עסקאות אחרונות".',
   rented:      'לסמן את הנכס כהושכר? המודעה תרד מהאתר.',
   archived:    'להעביר את הנכס לארכיון? המודעה תרד מהאתר והנכס יצא מרשימת העבודה היומית.',
@@ -18848,6 +18919,18 @@ function askClosingVia(){
   return CLOSING_VIA[String(raw ?? '').trim()] || null;
 }
 
+/* האם העסקה נסגרה בזכות שוק נדל״ן (closed_via_platform, 20280217090000). נשאלת
+   בנמכר וגם בהושכר. ריק או ביטול = לא דווח (undefined), בלי ברירת מחדל. */
+function askClosedViaPlatform(nextStatus){
+  const raw = prompt(
+    (nextStatus === 'rented' ? 'איך נסגרה ההשכרה?' : 'איך נסגרה העסקה?') + '\n\n'
+    + '1 - בזכות שוק נדל״ן (ליד מהאתר, התאמה ללקוח/ה, שת״פ או גבריאלה)\n'
+    + '2 - מחוץ למערכת\n\n'
+    + 'ביטול או שדה ריק - לא לדווח.', '');
+  const v = String(raw ?? '').trim();
+  return v === '1' ? true : v === '2' ? false : null;
+}
+
 const PUBLISH_DEST_OPTIONS = [
   ['site,social,brokers', 'אתר + רשתות + יועצי נדל״ן'],
   ['site,social', 'אתר + רשתות'],
@@ -18855,6 +18938,28 @@ const PUBLISH_DEST_OPTIONS = [
   ['site,brokers', 'אתר + יועצי נדל״ן'],
   ['save', 'רק לשמור במאגר'],
 ];
+
+/* ברירת המחדל של כל נכס חדש (החלטת תומר, 8.12.2026): אתר + רשתות + יועצי נדל״ן,
+   אלא אם הסוכן/ת בחר/ה אחרת. אותו ערך הוא ברירת המחדל של העמודה במסד
+   (20280215090000), בשביל נכס שלא נוצר מהטופס הזה (גבריאלה, ייבוא, מייל). */
+const PUBLISH_DEST_DEFAULT = PUBLISH_DEST_OPTIONS[0][0];
+
+// בורר היעד שבטופס "נכס חדש". נבנה בפתיחה הראשונה, ומוסתר בעריכה.
+function syncPublishDestRow(){
+  const row = document.getElementById('npPublishDestRow');
+  const sel = document.getElementById('npPublishDest');
+  if (!row || !sel) return;
+  if (!sel.options.length){
+    // ‏selected כמאפיין ב-HTML ולא כתכונה: כך form.reset() מחזיר לברירת המחדל
+    sel.innerHTML = PUBLISH_DEST_OPTIONS.map(([value, label]) =>
+      `<option value="${esc(value)}"${value === PUBLISH_DEST_DEFAULT ? ' selected' : ''}>${esc(label)}</option>`).join('');
+  }
+  row.style.display = editingPropertyId ? 'none' : '';
+}
+function formPublishChannels(){
+  const sel = document.getElementById('npPublishDest');
+  return String((sel && sel.value) || PUBLISH_DEST_DEFAULT).split(',').filter(Boolean);
+}
 
 function publishDestinationHtml(p, agentId){
   if (!p || !Object.prototype.hasOwnProperty.call(p, 'publish_channels')) return '';
@@ -18947,11 +19052,75 @@ async function requestUnpublishedCollab(p, btn){
   showToast('רשמתי את הבקשה לשת״פ.', 4000);
 }
 
+/* פרטי המשא ומתן (רשות): מחיר ההצעה ושם הקונה/השוכר. נשמרים ב-
+   property_negotiations דרך property_negotiation_details, וגלויים לסוכן/ת
+   ולמנהל/ת המשרד בלבד. quiet: אחרי שינוי סטטוס, בלי הודעה משלה. */
+async function askNegotiationDetails(property, quiet){
+  const info = propertyNegotiationInfo(property) || {};
+  const rawPrice = prompt(
+    'מה מחיר ההצעה שעל השולחן? (רשות)\n\n'
+    + 'נשמר אצלך ואצל מנהל/ת המשרד בלבד, ואינו מוצג באתר. ביטול או שדה ריק - בלי מחיר.',
+    info.offer_price ? String(info.offer_price) : '');
+  if (rawPrice === null && quiet) return;
+  const price = Number(String(rawPrice || '').replace(/[^\d.]/g, ''));
+  const rawName = prompt(
+    (property.deal_type === 'rent' ? 'שם השוכר/ת' : 'שם הקונה') + ' (רשות):',
+    info.buyer_name || '');
+  if (rawPrice === null && rawName === null) return;
+  const name = String(rawName === null ? (info.buyer_name || '') : rawName).trim();
+  if (quiet && !(price > 0) && !name) return;
+  const { data, error } = await sb.rpc('property_negotiation_details', {
+    p_property_id: property.id, p_offer_price: price > 0 ? price : null, p_buyer_name: name || null,
+  });
+  // האתר עולה לפני המיגרציה: עד אז אין איפה לשמור, והסימון עצמו כבר נעשה
+  if (error || (data && data.ok === false)){
+    if (!quiet) showToast(error && error.code !== 'PGRST202' ? heErr(error) : 'אי אפשר לשמור את הפרטים כרגע.', 5000);
+    return;
+  }
+  if (!quiet){
+    showToast('פרטי המשא ומתן נשמרו', 3500);
+    // רק האריח של הנכס הזה השתנה: מעדכנים את מה שנטען ומציירים, בלי טעינה מחדש
+    negotiationByProperty.set(property.id, Object.assign({}, info, {
+      property_id: property.id, offer_price: price > 0 ? price : null, buyer_name: name || null }));
+    if (typeof renderProperties === 'function') renderProperties();
+  }
+}
+
+/* הרשימה המסוננת "במשא ומתן", מהדשבורדים. office: כל המשרד (מנהל/ת). */
+function openNegotiationList(office){
+  gotoSection('accProperties');
+  const scopeSel = document.getElementById('propScope');
+  if (scopeSel && propIsManager()){
+    const want = office ? 'all' : '';
+    if (scopeSel.value !== want && [...scopeSel.options].some(o => o.value === want)){
+      scopeSel.value = want;
+      scopeSel.dispatchEvent(new Event('change'));
+    }
+  }
+  openPropertyStatusFromParam('negotiation');
+}
+
 async function setPropertyStatus(property, nextStatus, btn, agentId){
-  if (property.status === nextStatus) return;
+  if (propertyStatusKey(property) === nextStatus) return;
   if (!confirm(PROPERTY_STATUS_CONFIRM[nextStatus] || 'לשנות את סטטוס הנכס?')) return;
 
   const patch = { status: nextStatus };
+  // "במשא ומתן" נכתב כ-unpublished עם המקור. ויציאה ממנו ל"ירד מפרסום" אינה משנה
+  // status, ולכן המקור נכתב במפורש (הטריגר במסד רץ רק על שינוי סטטוס).
+  const wasNegotiation = propertyInNegotiation(property);
+  const toNegotiation = nextStatus === 'negotiation' || nextStatus === 'negotiation_site';
+  if (nextStatus === 'negotiation'){
+    patch.status = 'unpublished';
+    patch.unpublished_origin = 'negotiation';
+  } else if (nextStatus === 'negotiation_site'){
+    patch.status = 'active';
+    patch.negotiation_on_site = true;
+  } else if (nextStatus === 'unpublished' && wasNegotiation && property.status === 'unpublished'){
+    patch.unpublished_origin = 'taken_down';
+  } else if (nextStatus === 'active' && propertyNegotiationOnSite(property)){
+    // חזרה לפרסום רגיל: הסטטוס אינו משתנה, רק התווית יורדת
+    patch.negotiation_on_site = false;
+  }
   if (nextStatus === 'active' && propertyIsExpired(property)) patch.listing_expires_at = null;
   // חייב להיות באותו update: ‏trg_property_sold רץ על השורה הזו ורואה רק
   // את `new`. כתיבה שנייה אחרי שינוי הסטטוס הייתה מאחרת את הטריגר.
@@ -18960,6 +19129,10 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
     const via = askClosingVia();
     // גם "לא דווח" נכתב (null): נכס שנמכר, חזר לשוק ונמכר שוב היה נשאר עם התשובה הישנה
     patch.sale_closed_via = via || null;
+  }
+  // גם "לא דווח" נכתב (null), מאותה סיבה כמו sale_closed_via
+  if (nextStatus === 'sold' || nextStatus === 'rented'){
+    patch.closed_via_platform = askClosedViaPlatform(nextStatus);
   }
 
   const original = actionLabel(btn);
@@ -18974,9 +19147,17 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
     error = propUpdateError(
       await sb.from('properties').update(patch).eq('id', property.id).select('id'), deniedMsg);
   }
+  if (error && 'closed_via_platform' in patch && /closed_via_platform/.test(String(error.message || ''))){
+    delete patch.closed_via_platform;
+    error = propUpdateError(
+      await sb.from('properties').update(patch).eq('id', property.id).select('id'), deniedMsg);
+  }
   if (error){
     if (btn){ btn.disabled = false; setActionLabel(btn, original); }
-    showToast(propertyStatusErrorText(error), 6000);
+    // האתר עולה לפני המיגרציה שמתירה את הערך: עד אז אין סימון כזה
+    showToast(toNegotiation && /unpublished_origin|negotiation_on_site/.test(String(error.message || ''))
+      ? 'הסימון "במשא ומתן" ייפתח בדקות הקרובות. בינתיים אפשר לבחור "ירד מפרסום".'
+      : propertyStatusErrorText(error), 6000);
     return;
   }
   // רישיון שעוד לא אושר: המסד השאיר את הנכס unpublished (license_hold_at),
@@ -18985,15 +19166,24 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
   const officeView = propIsOfficeView(property, agentId);
   const heldForLicense = !officeView && nextStatus === 'active' && licenseState && !licenseState.cleared;
   if (heldForLicense) refreshLicenseHold();
+  // נכס שנסגר מתוך משא ומתן: כמה זמן זה לקח (מהיומן שנטען עם הרשימה)
+  const negInfo = wasNegotiation ? propertyNegotiationInfo(property) : null;
+  const negTook = negInfo && (nextStatus === 'sold' || nextStatus === 'rented')
+    ? ' המשא ומתן נמשך ' + negotiationDaysText(negInfo.days) + '.' : '';
+  // רשות: מחיר ההצעה ושם הקונה. נשמרים ביומן, לא על המודעה.
+  if (toNegotiation && !wasNegotiation) await askNegotiationDetails(property, true);
   showToast(
     heldForLicense               ? 'הנכס יעלה לאוויר אוטומטית ברגע שרישיון התיווך שלך יאושר'
-    : nextStatus === 'active'      ? 'הנכס חזר לפרסום ומופיע שוב באתר'
+    : nextStatus === 'active'      ? (wasNegotiation && property.status === 'active'
+        ? 'התווית "במשא ומתן" ירדה, והמודעה באתר כרגיל' : 'הנכס חזר לפרסום ומופיע שוב באתר')
     : nextStatus === 'unpublished' ? 'הנכס ירד מפרסום - הוא נשאר במערכת'
+    : nextStatus === 'negotiation' ? 'הנכס סומן "במשא ומתן" וירד מהאתר עד לחתימה'
+    : nextStatus === 'negotiation_site' ? 'הנכס סומן "במשא ומתן" ונשאר באתר עם התווית'
     : nextStatus === 'sold'        ? (patch.sale_closed_price
-        ? 'הנכס סומן כנמכר, ומחיר הסגירה נרשם במאגר העסקאות'
-        : 'הנכס סומן כנמכר - המחיר המבוקש נרשם במאגר ומסומן ככזה')
-    : nextStatus === 'rented'      ? 'הנכס סומן כהושכר'
-    : 'הנכס הועבר לארכיון');
+        ? 'הנכס סומן כנמכר, ומחיר הסגירה נרשם במאגר העסקאות.' + negTook
+        : 'הנכס סומן כנמכר - המחיר המבוקש נרשם במאגר ומסומן ככזה.' + negTook)
+    : nextStatus === 'rented'      ? 'הנכס סומן כהושכר.' + negTook
+    : 'הנכס הועבר לארכיון', negTook ? 6500 : undefined);
   await loadProperties(agentId);
   if (officeView && nextStatus === 'active' && propRowById(property.id)?.status !== 'active'){
     showToast('הנכס יעלה לאוויר אוטומטית ברגע שרישיון התיווך של הסוכן/ת יאושר', 6000);
@@ -19043,6 +19233,7 @@ async function deletePropertyForever(property, btn, agentId){
   // שכבר לא קיימת ותחזור עם שגיאה שאי אפשר להבין
   if (editingPropertyId === property.id){
     editingPropertyId = null;
+    syncPublishDestRow();
     editingPropertyOriginalAddress = null;
     editingPropertyApproxPin = null;
     renderPropertyStatusPanel(null);
@@ -19114,6 +19305,10 @@ function propertyStatusChoices(p){
   return [
     { status:'active',      label:'מפורסם',     title:'המודעה מופיעה באתר' },
     { status:'unpublished', label:'ירד מפרסום', title:'המודעה יורדת מהאתר ונשארת אצלך במערכת' },
+    { status:'negotiation', label:PROPERTY_NEGOTIATION_LABEL, title:'לפני חתימה: המודעה יורדת מהאתר, והנכס עוד לא מסומן כנמכר' },
+    // התווית היא על מודעה שבאוויר, ולכן רק לנכס מפורסם
+    ...(p.status === 'active' ? [{ status:'negotiation_site', label:PROPERTY_NEGOTIATION_LABEL + ', נשאר באתר',
+      title:'לפני חתימה: המודעה נשארת באתר עם התווית "במשא ומתן"' }] : []),
     { status:deal,          label: deal === 'rented' ? 'הושכר' : 'נמכר',
       title:'העסקה נסגרה - המודעה יורדת מהאתר והנכס נכנס ל״עסקאות אחרונות״' },
     { status:'archived',    label:'ארכיון',     title:'הנכס יוצא מרשימת העבודה היומית' },
@@ -19251,7 +19446,7 @@ function buildPropertyStatusPanel(p, agentId, opts){
   };
 
   propertyStatusChoices(p).forEach(choice=>{
-    const current = choice.status === p.status;
+    const current = choice.status === propertyStatusKey(p);
     const btn = addChoice({
       label: choice.label, title: choice.title,
       cls: current ? 'is-current' : '',
@@ -20797,6 +20992,7 @@ function openEditProperty(p){
   pfShowStep(1);
   addForm.style.display = 'block';
   document.getElementById('addPropertyBtn').textContent = 'שמירת שינויים';
+  syncPublishDestRow();   // הטופס אולי כבר פתוח, ואז המשקיף על style לא נורה
   toggleBtn.textContent = '✕ ביטול';
   openAcc('accProperties');
   pfScrollToForm();
@@ -28481,6 +28677,9 @@ const NOTIF_TYPES = [
   { type:'unpublished_nudge', tone:'', goto:'accProperties', focus:'#propertiesList',
     title:'נכסים שלא באוויר',
     sub:'תזכורת שבועית אחת: טיוטה שלא פורסמה, או נכס שירד מהמדף. בכרטיס: לפרסם, שת״פ, או לא עכשיו.' },
+  { type:'negotiation_check', tone:'', goto:'accProperties', focus:'#propertiesList',
+    title:'נכסים במשא ומתן',
+    sub:'פעם ב-14 יום: האם הנכס עדיין במשא ומתן, נסגר, או חוזר לפרסום.' },
   { type:'collab_offer', tone:'', goto:'accProperties', focus:'#propertiesList',
     title:'נכס נפתח לשת״פ',
     sub:'משרד אחר פתח נכס לשת״פ. ההודעה בלי מספר טלפון, והכרטיס נפתח במה ששותף איתך.' },

@@ -1055,6 +1055,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pf-feedback:not(:empty){margin-bottom:8px}
   .pf-planning{font-size:.75rem;text-align:center;color:var(--ink-soft)}
   .pf-planning:not(:empty){margin-bottom:8px}
+  .pf-dest{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:.8rem;font-weight:700;color:var(--ink-soft)}
+  .pf-dest select{flex:1;min-width:0;font:inherit;font-weight:700;color:var(--ink,#0F3435);background:var(--surface,#fff);
+    border:1.5px solid var(--edge,var(--line));border-radius:10px;padding:7px 8px}
   .pf-actions{display:flex;align-items:center;gap:8px}
   .pf-actions .btn{padding:10px 16px}
   .pf-actions #addPropertyBtn{padding:11px 22px;flex:1}
@@ -9510,6 +9513,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <span class="pf-progress" id="pfProgress">שלב 1 מתוך 6</span>
           <button type="button" class="pf-nav pf-next" id="npNextStep" aria-label="המקטע הבא">הבא: <span id="pfNextLabel">מיקום ורישום</span> <span aria-hidden="true">←</span></button>
         </div>
+        <!-- יעד הפרסום של נכס חדש. ברירת המחדל היא הכול (אתר, רשתות, יועצי נדל״ן),
+             והסוכן/ת משנה כאן לפני הפרסום. בעריכה השורה מוסתרת: שם היעד משתנה מהכרטיס. -->
+        <label class="pf-dest" id="npPublishDestRow">יעד פרסום
+          <select id="npPublishDest" title="אתר, רשתות, יועצי נדל״ן, או רק מאגר. אפשר לשנות אחר כך מכרטיס הנכס."></select>
+        </label>
         <div class="pf-actions">
           <button type="submit" class="btn btn-gold" id="addPropertyBtn">פרסום הנכס</button>
           <button type="button" class="btn btn-ghost" id="npCancel">ביטול</button>
@@ -9539,6 +9547,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <select id="propScope" class="ui-pill-select" aria-label="של מי הנכסים" style="display:none">
           <option value="">הנכסים שלי</option>
           <option value="all">כל נכסי המשרד</option>
+        </select>
+        <!-- פרטי מול מסחרי: properties.category, אותה חלוקה של הלשוניות בטופס הנכס -->
+        <select id="propCategoryFilter" class="ui-pill-select" aria-label="סינון לפי פרטי או מסחרי">
+          <option value="">פרטי ומסחרי</option>
+          <option value="residential">פרטי</option>
+          <option value="commercial">מסחרי</option>
         </select>
         <select id="propDealFilter" class="ui-pill-select" aria-label="סינון לפי סוג עסקה">
           <option value="">מכירה והשכרה</option>
@@ -9578,6 +9592,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <option value="">כל הסטטוסים</option>
           <option value="active">מפורסם</option>
           <option value="unpublished">ירד מפרסום</option>
+          <option value="negotiation">במשא ומתן</option>
           <option value="sold">נמכר</option>
           <option value="rented">הושכר</option>
           <option value="archived">בארכיון</option>

@@ -76,6 +76,7 @@ export const CADENCE_GROUP_MAP: Record<string, CadenceGroupId> = {
   retention_warning: "system_mentor",
   platform_broadcast: "system_mentor",
   unpublished_nudge: "system_mentor",
+  negotiation_check: "system_mentor",
   publish_ask_nudge: "system_mentor",
   call_deleted_by_manager: "system_mentor",
 };

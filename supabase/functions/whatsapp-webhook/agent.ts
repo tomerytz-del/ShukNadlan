@@ -200,6 +200,9 @@ import {
   parseImageDeleteButton,
   confirmWritesNow,
   parsePublishButton,
+  closedViaButtons,
+  parseClosedViaButton,
+  parseNegotiationCheckButton,
   parseUnpublishedNudgeButton,
   unpublishedNudgeButtonFresh,
   unpublishedNudgeCanPublish,
@@ -361,6 +364,14 @@ const PROJECT_STATUSES = [
   "planning", "permit_requested", "permit_issued", "construction_complete",
 ];
 const STATUSES = ["active", "sold", "rented", "archived"];
+// מה ש-set_property_status מקבל. unpublished = ירד מפרסום ונשאר בעבודה.
+// negotiation אינו סטטוס במסד: unpublished עם unpublished_origin = 'negotiation'
+// (20280216090000), כדי שכל מי שקורא status ימשיך לראות נכס שאינו באוויר.
+// negotiation_on_site: נשאר active עם התווית "במשא ומתן" (properties.negotiation_on_site).
+const SET_STATUSES = [...STATUSES, "unpublished", "negotiation", "negotiation_on_site"];
+// שני המצבים של משא ומתן, כתנאי PostgREST אחד
+const NEGOTIATION_OR =
+  "and(status.eq.unpublished,unpublished_origin.eq.negotiation),and(status.eq.active,negotiation_on_site.is.true)";
 
 // ליבת ייבוא הנכסים מקובץ (משותפת עם האשף ב-CRM) מקבלת את אותם סוגי נכס
 // שהבוט מכיר - בלי רשימה מקבילה נוספת (property-import.ts)
@@ -788,7 +799,12 @@ const TOOLS: Anthropic.Tool[] = [
   {
     name: "set_property_status",
     description:
-      "משנה את סטטוס הנכס. archived = הסרה מהאתר (זו הדרך למחוק נכס - אין מחיקה " +
+      "משנה את סטטוס הנכס. unpublished = ירד מפרסום: המודעה יורדת מהאתר והנכס נשאר " +
+      "בעבודה (\"להוריד מהפרסום\", \"להסיר מהאתר בינתיים\"). negotiation = במשא ומתן: " +
+      "יורד מהאתר עד לחתימה, בלי לסמן נמכר (\"במשא ומתן\", \"לפני חתימה\", \"יש קונה\"). " +
+      "negotiation_on_site = במשא ומתן אבל נשאר באתר עם התווית \"במשא ומתן\", רק לנכס שכבר באוויר " +
+      "ורק כשהסוכן/ת ביקש/ה במפורש שהמודעה תישאר. " +
+      "archived = ארכיון, יוצא מרשימת העבודה (זו הדרך למחוק נכס - אין מחיקה " +
       "אמיתית, בדיוק כמו בדשבורד). sold/rented = נמכר/הושכר. active = פרסום לאוויר. " +
       "בוואטסאפ יוצאת רשימת יעד והנכס לא עולה לפני הבחירה, גם אם נשלח confirm. " +
       "confirm=true מפרסם לאתר רק בנתיב בלי רשימה (מייל), אחרי אישור מפורש. " +
@@ -797,7 +813,13 @@ const TOOLS: Anthropic.Tool[] = [
       type: "object",
       properties: {
         property_id: { type: "string" },
-        status: { type: "string", enum: STATUSES },
+        status: { type: "string", enum: SET_STATUSES },
+        closed_via_platform: {
+          type: "boolean",
+          description:
+            "רק עם sold/rented: true = העסקה נסגרה בזכות שוק נדל״ן (ליד מהאתר, התאמה, שת״פ, גבריאלה), " +
+            "false = מחוץ למערכת. שואלים את הסוכן/ת לפני הסימון; אם לא ענה/תה, משמיטים.",
+        },
         confirm: {
           type: "boolean",
           description:
@@ -846,8 +868,10 @@ const TOOLS: Anthropic.Tool[] = [
         },
         status: {
           type: "string",
-          enum: STATUSES,
-          description: "סינון לפי סטטוס. ברירת מחדל: כל הסטטוסים.",
+          enum: SET_STATUSES,
+          description:
+            "סינון לפי סטטוס. ברירת מחדל: כל הסטטוסים. negotiation = הנכסים שבמשא ומתן " +
+            "(\"אילו נכסים במשא ומתן\"). unpublished = כל מה שירד מפרסום, כולל אלה.",
         },
         limit: { type: "integer", description: "כמה להחזיר. ברירת מחדל 20, מקסימום 200." },
         of_agent: {
@@ -3541,24 +3565,77 @@ async function toolUpdateProperty(ctx: ToolContext, input: Record<string, unknow
 async function toolSetStatus(ctx: ToolContext, input: Record<string, unknown>) {
   const propertyId = String(input.property_id || "");
   const status = String(input.status || "");
-  if (!STATUSES.includes(status)) return { ok: false, error: "סטטוס לא חוקי." };
+  if (!SET_STATUSES.includes(status)) return { ok: false, error: "סטטוס לא חוקי." };
 
   const existing = await ownedProperty(ctx, propertyId);
   if (!existing) return { ok: false, error: "לא נמצא נכס כזה אצל הסוכן/ת." };
+  // נכס באוויר עם התווית "במשא ומתן" שחוזר לפרסום רגיל: רק התווית יורדת, ואין
+  // מה לפרסם. עמודה שעוד אינה במסד: ממשיכים כרגיל.
+  if (status === "active" && existing.status === "active") {
+    const cleared = await ctx.supabase
+      .from("properties")
+      .update({ negotiation_on_site: false })
+      .eq("id", propertyId)
+      .eq("agent_id", ctx.agent.id)
+      .eq("negotiation_on_site", true)
+      .select("id");
+    if (cleared.error) console.error("negotiation label clear failed", cleared.error.code);
+    else if (cleared.data?.length) {
+      ctx.conv.last_property_id = propertyId;
+      return { ok: true, property_id: propertyId, title: existing.title, status, note: "התווית \"במשא ומתן\" ירדה, והמודעה באתר כרגיל." };
+    }
+  }
   // הדגל 0: כתיבה מיידית, כמו ב-main. 1: רשימת יעד בוואטסאפ, ו-confirm במייל.
   if (status === "active" && await gabrielaAsksBeforePublish(ctx) && !publishWritesNow(!!ctx.outbox, input.confirm)) {
     return askPublishConfirm(ctx, propertyId, String(existing.title || ""));
   }
 
-  const { error } = await ctx.supabase
+  const patch: Record<string, unknown> = { status, updated_at: new Date().toISOString() };
+  if (status === "negotiation") {
+    patch.status = "unpublished";
+    patch.unpublished_origin = "negotiation";
+  } else if ((status === "sold" || status === "rented") && typeof input.closed_via_platform === "boolean") {
+    patch.closed_via_platform = input.closed_via_platform;
+  } else if (status === "negotiation_on_site") {
+    // התווית היא על מודעה שבאוויר. נכס שאינו באוויר עולה רק דרך בקשת הפרסום.
+    if (existing.status !== "active") {
+      return { ok: false, error: "הנכס אינו באוויר, ולכן אין מודעה לסמן. אפשר לסמן אותו במשא ומתן רגיל (negotiation)." };
+    }
+    patch.status = "active";
+    patch.negotiation_on_site = true;
+  }
+  const write = () => ctx.supabase
     .from("properties")
-    .update({ status, updated_at: new Date().toISOString() })
+    .update(patch)
     .eq("id", propertyId)
     .eq("agent_id", ctx.agent.id);
+  let { error } = await write();
+  // העמודה עולה עם המיגרציה 20280217090000. עד אז הסימון נכתב בלי התשובה.
+  if (error && "closed_via_platform" in patch && /closed_via_platform/.test(String(error.message || ""))) {
+    delete patch.closed_via_platform;
+    ({ error } = await write());
+  }
 
   if (error) {
     console.error("set status failed", error.code, error.message);
+    // האילוץ על unpublished_origin מתרחב במיגרציה. עד שהיא רצה אין סימון כזה.
+    if (status.startsWith("negotiation") && /unpublished_origin|negotiation_on_site/.test(String(error.message || ""))) {
+      return { ok: false, error: "הסימון \"במשא ומתן\" עוד לא זמין. אפשר להוריד את הנכס מפרסום (unpublished) בינתיים." };
+    }
     return { ok: false, error: publishErrorText(error.message) };
+  }
+
+  // נכס שהיה במשא ומתן וחוזר ל"ירד מפרסום" אינו משנה status, ולכן הטריגר במסד
+  // אינו מנקה את הסימון. רק שורה כזו מתעדכנת: טיוטה נשארת טיוטה.
+  if (status === "unpublished") {
+    const cleared = await ctx.supabase
+      .from("properties")
+      .update({ unpublished_origin: "taken_down" })
+      .eq("id", propertyId)
+      .eq("agent_id", ctx.agent.id)
+      .eq("status", "unpublished")
+      .eq("unpublished_origin", "negotiation");
+    if (cleared.error) console.error("negotiation clear failed", cleared.error.code);
   }
 
   ctx.conv.last_property_id = propertyId;
@@ -3804,7 +3881,7 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
   const build = (or: string | null) => {
     let query = ctx.supabase
       .from("properties")
-      .select("id, listing_number, title, address, city, street, price, rooms, deal_type, status, created_at")
+      .select("id, listing_number, title, address, city, street, price, rooms, deal_type, status, unpublished_origin, created_at")
       .eq("agent_id", ownerId)
       .order("created_at", { ascending: false })
       .limit(limit);
@@ -3817,7 +3894,14 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
       .select("id", { count: "exact", head: true })
       .eq("agent_id", ownerId);
     if (other) counter = counter.eq("agency_id", ctx.agent.agency_id);
-    if (status) {
+    // "במשא ומתן" אינו ערך של status: unpublished עם המקור negotiation
+    if (status === "negotiation") {
+      query = query.or(NEGOTIATION_OR);
+      counter = counter.or(NEGOTIATION_OR);
+    } else if (status === "negotiation_on_site") {
+      query = query.eq("status", "active").eq("negotiation_on_site", true);
+      counter = counter.eq("status", "active").eq("negotiation_on_site", true);
+    } else if (status) {
       query = query.eq("status", status);
       counter = counter.eq("status", status);
     }
@@ -3836,11 +3920,13 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
   const wantFuzzy = !!q && !/^\d+$/.test(q);
   let scan = ctx.supabase
     .from("properties")
-    .select("id, listing_number, title, address, city, price, rooms, deal_type, status, created_at, street, house_number")
+    .select("id, listing_number, title, address, city, price, rooms, deal_type, status, unpublished_origin, created_at, street, house_number")
     .eq("agent_id", ownerId)
     .order("created_at", { ascending: false })
     .limit(FUZZY_SCAN_LIMIT);
-  if (status) scan = scan.eq("status", status);
+  if (status === "negotiation") scan = scan.or(NEGOTIATION_OR);
+  else if (status === "negotiation_on_site") scan = scan.eq("status", "active").eq("negotiation_on_site", true);
+  else if (status) scan = scan.eq("status", status);
   if (other) scan = scan.eq("agency_id", ctx.agent.agency_id);
 
   const [first, firstCount, scanRes] = await Promise.all([
@@ -3879,13 +3965,18 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
     [...data, ...variants].slice(0, limit) as Record<string, unknown>[],
   );
   const rows = shownRows.map((p) => {
-    const { street: _street, house_number: _house, ...rest } = p;
+    const { street: _street, house_number: _house, unpublished_origin: origin, ...rest } = p;
+    // המודל רואה "negotiation" כסטטוס, כמו שהוא כותב אותו ב-set_property_status
+    if (rest.status === "unpublished" && origin === "negotiation") return { ...rest, status: "negotiation" };
+    // נכס פעיל חוזר בסינון הזה רק כשהוא במשא ומתן עם תווית באתר
+    if (rest.status === "active" && status?.startsWith("negotiation")) return { ...rest, status: "negotiation_on_site" };
     return rest;
   });
   // סטטוס שה-CRM מסנן (propStatusFilter). חיפוש חופשי בעברית אינו נתיב,
   // ולכן "הכול" אינו מתיימר להיות תוצאת החיפוש.
-  const propertiesCategory = status && (STATUSES as readonly string[]).includes(status)
-    ? `/crm?goto=accProperties&status=${status}`
+  const propertiesCategory = status && (SET_STATUSES as readonly string[]).includes(status)
+    // בבורר של ה-CRM יש "במשא ומתן" אחד לשני המצבים
+    ? `/crm?goto=accProperties&status=${status === "negotiation_on_site" ? "negotiation" : status}`
     : "/crm?goto=accProperties";
   // בורר חיפוש (origin lookup). הנתיב להשוואה בלי wc ו-wt, אחרת כל שורה
   // ברשימה מקבלת גם כרטיס "פתיחה ב-CRM".
@@ -9235,6 +9326,12 @@ export async function listingActionReply(
   const nudge = parseUnpublishedNudgeButton(buttonId);
   if (nudge) return unpublishedNudgeReply(supabase, agent, nudge);
 
+  const negotiation = parseNegotiationCheckButton(buttonId);
+  if (negotiation) return negotiationCheckReply(supabase, agent, negotiation);
+
+  const closedVia = parseClosedViaButton(buttonId);
+  if (closedVia) return closedViaReply(supabase, agent, closedVia);
+
   const publish = parsePublishButton(buttonId);
   if (!publish) return null;
   if (publish.action === "no") {
@@ -9500,6 +9597,94 @@ async function unpublishedNudgeReply(
   const row = (data || null) as { ok?: boolean } | null;
   if (!row || row.ok === false) return { text: "לא הצלחתי לשמור. אפשר לנסות מאזור האישי." };
   return { text: mode === "mute" ? "הנכס לא יוזכר שוב." : "הנכס לא יוזכר 30 יום." };
+}
+
+/** שלושת הכפתורים על השאלה של 14 הימים: עדיין במשא ומתן, להחזיר לפרסום, העסקה נסגרה. */
+async function negotiationCheckReply(
+  supabase: SupabaseClient,
+  agent: AgentRow,
+  btn: { action: "keep" | "publish" | "closed"; propertyId: string },
+): Promise<{ text: string; outbox?: OutboxItem[] }> {
+  const { data: prop, error: propErr } = await supabase.from("properties")
+    .select("id, title, status, unpublished_origin, negotiation_on_site, deal_type, agent_id, agency_id")
+    .eq("id", btn.propertyId)
+    .eq("agent_id", agent.id)
+    .maybeSingle();
+  if (propErr) {
+    console.error("negotiation check load failed", propErr.code);
+    return { text: "לא הצלחתי לקרוא את הנכס. אפשר לנסות שוב." };
+  }
+  if (!prop || !ownsRow(agent, prop)) return { text: "לא נמצא נכס כזה אצל הסוכן/ת." };
+  const offSite = prop.status === "unpublished" && prop.unpublished_origin === "negotiation";
+  const onSite = prop.status === "active" && prop.negotiation_on_site === true;
+  // הכפתור נשאר לחיץ גם אחרי שהמצב השתנה ב-CRM
+  if (!offSite && !onSite) return { text: "הנכס כבר אינו מסומן במשא ומתן." };
+  const title = String(prop.title || "").trim();
+  const name = title ? `"${title}"` : "הנכס";
+
+  if (btn.action === "keep") {
+    return { text: `${name} נשאר במשא ומתן. אשאל שוב בעוד שבועיים.` };
+  }
+
+  const nowIso = new Date().toISOString();
+  if (btn.action === "publish") {
+    const { data: updated, error } = await supabase.from("properties")
+      .update({ status: "active", negotiation_on_site: false, updated_at: nowIso })
+      .eq("id", prop.id)
+      .eq("agent_id", agent.id)
+      .select("status, license_hold_at")
+      .maybeSingle();
+    if (error) {
+      console.error("negotiation publish failed", error.code, error.message);
+      return { text: publishErrorText(error.message) };
+    }
+    if (updated?.license_hold_at || updated?.status !== "active") {
+      return { text: "הנכס יעלה לאוויר ברגע שרישיון התיווך יאושר." };
+    }
+    return { text: `${name} חזר לפרסום רגיל ומופיע באתר.` };
+  }
+
+  // נסגרה: נמכר או הושכר לפי סוג העסקה. המחיר ואיך נסגרה נרשמים בכרטיס הנכס.
+  const closed = prop.deal_type === "rent" ? "rented" : "sold";
+  const { error } = await supabase.from("properties")
+    .update({ status: closed, updated_at: nowIso })
+    .eq("id", prop.id)
+    .eq("agent_id", agent.id);
+  if (error) {
+    console.error("negotiation close failed", error.code, error.message);
+    return { text: "לא הצלחתי לסמן. אפשר לסמן את הנכס מאזור האישי." };
+  }
+  const link = crmPropertyLink(prop.id);
+  // אותה שאלה שה-CRM שואל בסימון נמכר/הושכר (closed_via_platform), בשני כפתורים
+  const viaButtons = closedViaButtons(prop.id);
+  return {
+    text: `מזל טוב! ${name} סומן ${closed === "rented" ? "כהושכר" : "כנמכר"}.` +
+      (link ? ` את מחיר הסגירה אפשר להוסיף בכרטיס הנכס:\n${link}` : ""),
+    outbox: viaButtons
+      ? [{ kind: "buttons", body: "ושאלה אחת: איך נסגרה העסקה?", buttons: viaButtons }]
+      : undefined,
+  };
+}
+
+/** התשובה להודעת ההמשך: בזכות שוק נדל״ן או מחוץ למערכת. רק על נכס שכבר נסגר. */
+async function closedViaReply(
+  supabase: SupabaseClient,
+  agent: AgentRow,
+  btn: { viaPlatform: boolean; propertyId: string },
+): Promise<{ text: string }> {
+  const { data, error } = await supabase.from("properties")
+    .update({ closed_via_platform: btn.viaPlatform })
+    .eq("id", btn.propertyId)
+    .eq("agent_id", agent.id)
+    .in("status", ["sold", "rented"])
+    .select("id");
+  if (error) {
+    console.error("closed via save failed", error.code, error.message);
+    return { text: "לא הצלחתי לשמור את התשובה. אפשר לנסות שוב מאוחר יותר." };
+  }
+  // הכפתור נשאר לחיץ גם אחרי שהנכס חזר לשוק
+  if (!data?.length) return { text: "הנכס אינו מסומן כנמכר או כהושכר, ולכן לא נשמרה תשובה." };
+  return { text: btn.viaPlatform ? "רשמתי: העסקה נסגרה בזכות שוק נדל״ן. תודה!" : "רשמתי: העסקה נסגרה מחוץ למערכת. תודה!" };
 }
 
 /** לערוך פותח את הכרטיס ב-CRM. לא מפרסם, ולא סוגר את בקשת הפרסום. */
@@ -11522,6 +11707,13 @@ const SYSTEM_STATIC: string = (() => {
     "- ‏**אל תדווח/י על גודל הרשימה שהוחזרה כאילו הוא מספר הנכסים.** ‏total הוא " +
       "כמה יש באמת, ו-truncated אומר שהוחזר חלק. אם הוחזר note - אמור/אמרי אותו.",
     "- \"תמחק את הנכס\" = set_property_status עם archived. אין מחיקה אמיתית.",
+    "- \"תוריד מהפרסום\" / \"תסיר מהאתר\" בלי \"למחוק\" = set_property_status עם unpublished, לא archived: " +
+      "הנכס נשאר בעבודה ואפשר להחזיר אותו. \"במשא ומתן\", \"לפני חתימה\", \"יש קונה, עוד לא נסגר\" = " +
+      "negotiation: יורד מהאתר ומסומן במשא ומתן, בלי נמכר. אל תאמרי שאין סטטוס כזה. " +
+      "רק אם ביקשו במפורש שהמודעה תישאר באתר: negotiation_on_site. " +
+      "לפני sold או rented שאלי שאלה אחת: האם העסקה נסגרה בזכות שוק נדל״ן (ליד מהאתר, התאמה, שת״פ) או מחוץ " +
+      "למערכת, והעבירי את התשובה ב-closed_via_platform. אם כבר נאמר בהודעה, אל תשאלי שוב; אם הסוכן/ת לא עונה, סמני בלי השדה. " +
+      "\"אילו נכסים במשא ומתן\" = list_properties עם status negotiation (ולמנהל/ת, עם of_agent לסוכן/ת מהצוות).",
     "- **חברה יזמית של בניין:** \"מי בנה\" או \"מי היזם\" של בניין ברחוב = building_developer_lookup " +
       "עם עיר, רחוב ומספר בית. אמרי את speech כמו שהוא. בלי מספר בית אל תעני שם. " +
       "אל תנחשי חברה, גם אם שמעת על פרויקט בעיר.",
