@@ -48,8 +48,6 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <script src="assets/page-bg.js"></script>
 <!-- ערכת העיצוב של המשרד - חלה על דפי כל הסוכנים שלו (docs/agency-page.md) -->
 <script src="assets/agency-theme.js"></script>
-<script src="assets/markets.js"></script>
-<script src="assets/agency-place.js"></script>
 <style>
   /* ---------- ערכת הצבעים ----------
      אלה ברירות המחדל. דף הסוכן/ת לובש את ערכת המשרד שלו - זו שמנהל/ת
@@ -1857,14 +1855,10 @@ function renderProfileHeader(agent){
 
   document.getElementById('profileName').textContent = agent.display_name;
   const agencyEl = document.getElementById('profileAgency');
-  // קישור אחד לדף המשרד. העוגן: "{שם}, משרד תיווך ב{עיר}" כשיש עיר בכתובת.
+  // קישור אחד לדף המשרד, בשם המשרד בלבד, כדי שלא יישבר לשלוש שורות בטלפון.
   const agName = agent.agencies?.name || '';
   const agHref = agencyPageHref(agent.agencies);
-  const agCity = (window.ShukAgencyPlace && agent.agencies) ? ShukAgencyPlace.officeCity(agent.agencies) : '';
-  const agLabel = (window.ShukAgencyPlace && agName)
-    ? ShukAgencyPlace.officeLinkLabel(agName, agCity)
-    : agName;
-  agencyEl.innerHTML = 'ייעוץ נדל״ן' + (agLabel ? ' · ' + (agHref ? `<a class="profile-office" href="${escapeHtml(agHref)}">${escapeHtml(agLabel)}</a>` : escapeHtml(agLabel)) : '');
+  agencyEl.innerHTML = 'ייעוץ נדל״ן' + (agName ? ' · ' + (agHref ? `<a class="profile-office" href="${escapeHtml(agHref)}">${escapeHtml(agName)}</a>` : escapeHtml(agName)) : '');
   if (agName) applyAgencyChip(agencyEl, agent.agencies);
   document.getElementById('profileBio').textContent = agent.bio || 'יועץ נדל״ן באזור עפולה והעמק.';
 

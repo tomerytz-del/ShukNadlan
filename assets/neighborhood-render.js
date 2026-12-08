@@ -333,8 +333,10 @@
   function guideQuery(slug) {
     var raw = String(slug || '').trim();
     if (!raw) return '';
+    /* % _ * הם תווי ilike, ופסיק חותך את or. בורחים לפני הדפוס. */
+    var safe = raw.replace(/[%_*,]/g, function (ch) { return '\\' + ch; });
     function pat(s) { return 'slug.ilike.' + encodeURIComponent(s); }
-    return 'or=(' + [pat(raw), pat('*-' + raw + '-*'), pat('*-' + raw), pat(raw + '-*')].join(',') + ')';
+    return 'or=(' + [pat(safe), pat('*-' + safe + '-*'), pat('*-' + safe), pat(safe + '-*')].join(',') + ')';
   }
 
   /* slug של המדריך מכיל את slug השכונה כמו קטע שלם, והעיר מופיעה בכותרת או ב-slug. */

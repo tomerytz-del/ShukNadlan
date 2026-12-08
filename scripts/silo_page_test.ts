@@ -146,6 +146,7 @@ function ldBlocks(html: string): Record<string, unknown>[] {
     && html.includes("שיועצי נדל״ן ומשרדים מפרסמים באתר"));
   check("פירור גלוי", html.includes('aria-label="נתיב ניווט"') && html.includes(">דף הבית</a>") && html.includes(">עפולה</a>") && html.includes('aria-current="page"'));
   check("פירור עפולה לדף העיר", html.includes('href="/afula" id="landCityCrumb">עפולה</a>')
+    && crumbs?.itemListElement[0]?.name === "דף הבית"
     && crumbs?.itemListElement[1]?.name === "עפולה"
     && crumbs?.itemListElement[1]?.item === SITE + "/afula");
   check("התראה", html.includes("קבלו התראה") && html.includes("data-land-alert"));
@@ -294,7 +295,7 @@ resetLastGood();
       && blocks.some((b) => b["@type"] === "ItemList")
       && !blocks.some((b) => b["@type"] === "WebPage")
       && pageLd?.url === canon && pageLd?.name === heading && pageLd?.description === desc);
-    check(`${n} חדרים: פירורים`, crumbs?.itemListElement?.[0]?.name === "שוק נדל״ן"
+    check(`${n} חדרים: פירורים`, crumbs?.itemListElement?.[0]?.name === "דף הבית"
       && crumbs?.itemListElement?.[0]?.item === SITE + "/"
       && crumbs?.itemListElement?.[1]?.name === "דירות למכירה בעפולה"
       && crumbs?.itemListElement?.[1]?.item === SITE + "/afula/דירות-למכירה"

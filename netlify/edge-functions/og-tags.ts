@@ -626,7 +626,7 @@ function listingCrumbs(p: Record<string, unknown>, title: string, url: string) {
   const city = String(p.city || "").trim();
   const hood = propertyHoodName(p);
   const items: Record<string, unknown>[] = [
-    { "@type": "ListItem", position: 1, name: SITE_NAME, item: `${SITE}/` },
+    { "@type": "ListItem", position: 1, name: "דף הבית", item: `${SITE}/` },
   ];
   if (city) {
     const cityItem: Record<string, unknown> = { "@type": "ListItem", position: items.length + 1, name: city };
@@ -649,7 +649,7 @@ function listingCrumbs(p: Record<string, unknown>, title: string, url: string) {
 function listingCrumbHtml(p: Record<string, unknown>, title: string): string {
   const city = String(p.city || "").trim();
   const hood = propertyHoodName(p);
-  const bits = [`<li><a href="/">${esc(SITE_NAME)}</a></li>`];
+  const bits = [`<li><a href="/">דף הבית</a></li>`];
   if (city) {
     const path = cityCrumbPath(p);
     bits.push(path
@@ -1358,7 +1358,7 @@ async function propertyMeta(id: string, canonical: string, timing?: Timing): Pro
   const similarRows = Array.isArray(parts.similar) ? parts.similar.filter((row) => row && row.id) : [];
   const similarHtml = hoodName && similarRows.length >= 3 ? hoodSimilarHtml(similarRows.slice(0, 6)) : "";
   const afulaBrokers = String(p.city || "").trim() === "עפולה"
-    ? `<a href="/afula/מתווכים">משרדי תיווך בעפולה</a>`
+    ? `<a class="btn agency-city-btn" href="/afula/מתווכים">משרדי תיווך בעפולה</a>`
     : "";
   const suffix = siblings ? titleSuffix({ ...p, id }, siblings) : "";
   const visible = propertyVisible(p, agentDisplay);
@@ -1640,7 +1640,7 @@ async function agencyMeta(slug: string, canonical: string): Promise<MetaResult> 
     : agencyBlurb(a.name, city, listingCount, aboutText);
 
   const crumbs: Record<string, unknown>[] = [
-    { "@type": "ListItem", position: 1, name: "שוק נדל״ן", item: `${SITE}/` },
+    { "@type": "ListItem", position: 1, name: "דף הבית", item: `${SITE}/` },
     { "@type": "ListItem", position: 2, name: "משרדי תיווך", item: `${SITE}/agencies` },
   ];
   if (city === "עפולה") {
@@ -1851,14 +1851,7 @@ function officeLinkHtml(office: Record<string, unknown> | null): string {
   const name = String(office?.name || "").trim();
   const slug = String(office?.slug || "").trim();
   if (!name || !slug) return "";
-  const place = (globalThis as { ShukAgencyPlace?: {
-    officeCity: (a: unknown) => string;
-    officeLinkLabel: (name: string, city: string) => string;
-  } }).ShukAgencyPlace;
-  const city = place ? place.officeCity(office) : "";
-  const label = place ? place.officeLinkLabel(name, city) : name;
-  if (!label) return "";
-  return `ייעוץ נדל״ן · <a class="profile-office" href="/agency?slug=${encodeURIComponent(slug)}">${esc(label)}</a>`;
+  return `ייעוץ נדל״ן · <a class="profile-office" href="/agency?slug=${encodeURIComponent(slug)}">${esc(name)}</a>`;
 }
 
 /* ‏שלושת הדפים הבאים בונים את הכותרת והתיאור **באותו כלל בדיוק** שבו

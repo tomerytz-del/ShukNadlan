@@ -3056,7 +3056,7 @@ function renderAgencyCityLink(p){
     el.innerHTML = '';
     return;
   }
-  el.innerHTML = '<a href="/afula/מתווכים">משרדי תיווך בעפולה</a>';
+  el.innerHTML = '<a class="btn agency-city-btn" href="/afula/מתווכים">משרדי תיווך בעפולה</a>';
   el.hidden = false;
 }
 
@@ -3232,7 +3232,7 @@ function renderPropCrumbs(p){
   var city = String(p.city || '').trim();
   var hoodName = publicNeighborhoodName(p);
   hoodName = String(hoodName || '').trim();
-  var bits = ['<li><a href="/">שוק נדל״ן</a></li>'];
+  var bits = ['<li><a href="/">דף הבית</a></li>'];
   if (city){
     var path = cityCrumbPath(p);
     bits.push(path

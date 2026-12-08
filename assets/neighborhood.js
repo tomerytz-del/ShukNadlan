@@ -411,14 +411,24 @@
   function mountGuide(name, slug) {
     if (!name || !slug || document.querySelector('.hood-guide')) return;
     var about = document.querySelector('.hood-about');
-    if (!about) return;
-    var head = about.querySelector('.hood-about-head');
+    var head = about && about.querySelector('.hood-about-head');
     if (!head) {
       head = document.createElement('div');
       head.className = 'hood-about-head';
-      var h2 = about.querySelector('h2');
-      if (h2) head.appendChild(h2);
-      about.insertBefore(head, about.firstChild);
+      if (about) {
+        var h2 = about.querySelector('h2');
+        if (h2) head.appendChild(h2);
+        about.insertBefore(head, about.firstChild);
+      } else {
+        var page = document.querySelector('.hood-page') || document.getElementById('dealsBody');
+        if (!page) return;
+        var slot = document.createElement('div');
+        slot.className = 'hood-guide-slot';
+        slot.appendChild(head);
+        var hero = page.querySelector('.hood-figure');
+        if (hero && hero.parentNode) hero.parentNode.insertBefore(slot, hero.nextSibling);
+        else page.appendChild(slot);
+      }
     }
     var a = document.createElement('a');
     a.className = 'hood-guide';

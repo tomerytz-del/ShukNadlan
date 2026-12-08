@@ -310,6 +310,15 @@
     return html;
   }
 
+  /* העיר יושבת ב-addressLocality. streetAddress נשאר הרחוב בלבד. */
+  function streetWithoutCity(address, city) {
+    var raw = String(address || "").replace(/\s+/g, " ").trim();
+    var place = String(city || "").trim();
+    if (!raw || !place) return raw;
+    var escCity = place.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return raw.replace(new RegExp("(?:\\s*,\\s*|\\s+)" + escCity + "\\s*$"), "").replace(/[,\s]+$/, "").trim();
+  }
+
   function entry(name, url, locality) {
     return {
       "@type": ["LocalBusiness", "RealEstateAgent"],
@@ -330,7 +339,10 @@
       if (!agencies[i].slug) continue;
       n += 1;
       var office = entry(String(agencies[i].name || "משרד תיווך"), site + "/agency?slug=" + encodeURIComponent(agencies[i].slug), p.cityName);
-      if (agencies[i].address) office.address.streetAddress = String(agencies[i].address);
+      if (agencies[i].address) {
+        var street = streetWithoutCity(String(agencies[i].address), p.cityName);
+        if (street) office.address.streetAddress = street;
+      }
       items.push({ "@type": "ListItem", position: n, item: office });
     }
     for (var j = 0; j < agents.length; j++) {

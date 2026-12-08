@@ -193,12 +193,13 @@ checks.push(
     const names = (crumbs?.itemListElement || []).map((x: { name: string }) => x.name);
     const hood = (crumbs?.itemListElement || []).find((x: { name: string }) => x.name === "גבעת המורה");
     const city = (crumbs?.itemListElement || []).find((x: { name: string }) => x.name === "עפולה");
-    return names.join("|") === "שוק נדל״ן|עפולה|גבעת המורה|דירה 4 חד׳ בהרצל 12, עפולה"
+    return names.join("|") === "דף הבית|עפולה|גבעת המורה|דירה 4 חד׳ בהרצל 12, עפולה"
       && decodeURIComponent(hood?.item || "").includes("/n/afula/גבעת-המורה")
       && decodeURIComponent(city?.item || "") === "https://shuknadlan.co.il/afula";
   }],
   ["פירור גלוי: מכירה בעפולה אל דף העיר", (h) =>
     h.includes('id="propCrumbs"') && !/id="propCrumbs"[^>]*hidden/.test(h)
+    && h.includes('>דף הבית</a>')
     && h.includes('href="/afula">עפולה</a>')
     && h.includes('href="/n/afula/גבעת-המורה">גבעת המורה</a>')],
   ["רחוב ומספר בכתובת המובנית, בלי גוש", () =>

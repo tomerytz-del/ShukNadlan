@@ -107,8 +107,10 @@ function blocks(html: string): Record<string, unknown>[] {
     && (crumbs.itemListElement[0] as { name: string }).name === "דף הבית");
   check("LocalBusiness", !!list && list.itemListElement[0].item["@type"].includes("LocalBusiness")
     && list.itemListElement[0].item["@type"].includes("RealEstateAgent"));
+  const officeAddr = (list?.itemListElement[0].item as { address?: { streetAddress?: string; addressLocality?: string } }).address;
+  check("רחוב בלי העיר", officeAddr?.streetAddress === "הולנד 12" && officeAddr?.addressLocality === "עפולה");
   check("מקום ללוגו", html.includes('width="48"') && html.includes('height="48"'));
-  check("פירור גלוי", html.includes('aria-label="נתיב ניווט"') && html.includes(">עפולה</a>"));
+  check("פירור גלוי", html.includes('aria-label="נתיב ניווט"') && html.includes(">דף הבית</a>") && html.includes('href="/afula" id="landCityCrumb">עפולה</a>'));
   const web = ld.find((b) => b["@type"] === "WebPage") as { name?: string; description?: string } | undefined;
   check("JSON-LD תואם ל-H1 ולתיאור", web?.name === "מתווכים בעפולה"
     && web.description === "מתווכים בעפולה: משרדי התיווך ויועצי הנדל״ן הפעילים בעיר, הנכסים שכל משרד משווק כרגע, ומעבר לדף המשרד.");
