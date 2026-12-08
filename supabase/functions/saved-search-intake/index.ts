@@ -357,6 +357,16 @@ Deno.serve(async (req: Request) => {
       body,
     );
     if (!result.duplicate) await writeClickIds(serviceClient, "saved_search", result.search_id, body);
+    /* ב2: חיפוש ששויך לסוכן/ת הופך גם לכרטיס לקוח/ה עם התראה שמובילה אליו.
+       הכתיבה אחרי השמירה ולא בתוכה, וכשלה אינו מפיל את הבקשה: המחפש/ת כבר
+       נרשם/ה, והסוכן/ת עדיין מקבל/ת את הליד כמו קודם (מסד שטרם הריץ את
+       המיגרציה מחזיר כאן "function does not exist"). */
+    if (!result.duplicate && assignedAgentId && consent) {
+      const { error: cardErr } = await serviceClient.rpc("client_from_saved_search", {
+        p_search_id: result.search_id,
+      });
+      if (cardErr) console.warn("client_from_saved_search failed:", cardErr.message);
+    }
     /* ליד של משרד אינו נמדד מול המדף: הוא לא אמור להיות שם, ויש לו נמען
        אחד ידוע. שלושת המצבים שנשארו הם של ליד הפלטפורמה כמו קודם. */
     const assigned = !!assignedAgencyId;

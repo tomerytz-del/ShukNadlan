@@ -18958,7 +18958,8 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
   if (nextStatus === 'sold'){
     Object.assign(patch, askClosingDetails(property));
     const via = askClosingVia();
-    if (via) patch.sale_closed_via = via;
+    // גם "לא דווח" נכתב (null): נכס שנמכר, חזר לשוק ונמכר שוב היה נשאר עם התשובה הישנה
+    patch.sale_closed_via = via || null;
   }
 
   const original = actionLabel(btn);
@@ -18968,7 +18969,7 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
     await sb.from('properties').update(patch).eq('id', property.id).select('id'), deniedMsg);
   // האתר עולה לפני המיגרציה: עמודה שעוד אינה קיימת לא תעצור את סימון "נמכר".
   // הסטטוס והמחיר נכתבים, ורק איך נסגרה המכירה לא נשמר.
-  if (error && patch.sale_closed_via && /sale_closed_via/.test(String(error.message || ''))){
+  if (error && 'sale_closed_via' in patch && /sale_closed_via/.test(String(error.message || ''))){
     delete patch.sale_closed_via;
     error = propUpdateError(
       await sb.from('properties').update(patch).eq('id', property.id).select('id'), deniedMsg);
@@ -25003,6 +25004,7 @@ const CLIENT_FINANCING_LABELS = {
 };
 const CLIENT_SOURCE_LABELS = {
   social:'פייסבוק / אינסטגרם', yad2:'יד 2', sign:'שלט על נכס', referral:'המלצה / לקוח חוזר', other:'אחר',
+  intake_form:'טופס דרישות',
 };
 const MATCH_SOURCE_LABELS = { own:'הנכס שלי', agency:'נכס של המשרד', shared:'שותף איתי' };
 
@@ -26821,6 +26823,16 @@ async function ciFromGoogle(){
 }
 
 document.getElementById('openContactImport').addEventListener('click', openContactImport);
+
+/* ב2: הקישור שהסוכן/ת שולח/ת ללקוח/ה. הוא פותח את דף הסוכן/ת עם אשף "מחפשים נכס"
+   פתוח (?need=1), ומי שממלא/ת ונותן/ת הסכמה נכנס/ת לקובץ הלקוחות כ"טופס דרישות"
+   (saved-search-intake → client_from_saved_search). */
+function clientIntakeUrl(){ return location.origin + miniSiteUrl() + '&need=1'; }
+document.getElementById('copyIntakeLink').addEventListener('click', async ()=>{
+  const url = clientIntakeUrl();
+  try{ await navigator.clipboard.writeText(url); showToast('הקישור לטופס הדרישות הועתק. שלחו אותו ללקוח/ה בוואטסאפ.'); }
+  catch(e){ showToast(url, 8000); }
+});
 document.getElementById('ciClose').addEventListener('click', ciClose);
 document.getElementById('ciFile').addEventListener('change', async e => {
   const file = e.target.files && e.target.files[0];
