@@ -80,10 +80,28 @@
     return 'בשכונת ' + n;
   }
 
+  function hasDeals(d) {
+    return Number(d && d.deals) > 0;
+  }
+  function priceOk(n) {
+    if (n == null || n === '') return false;
+    var v = Number(n);
+    return isFinite(v) && v > 0;
+  }
+  /* ‏השם כפי שהוא שמור. בלי "שכונת" מוסף, ובלי לתקן כתיב (עפולה עלית). */
+  function titleHead(d) {
+    var name = String(d && d.name || '').replace(/\s+/g, ' ').trim();
+    var city = String(d && d.city || '').replace(/\s+/g, ' ').trim();
+    if (name && city) return name + ' ' + city;
+    return name || city;
+  }
   function title(d) {
-    /* ‏קצר: עם "| שוק נדל״ן" הכותרת הגיעה ל-71-74 תווים ונחתכה בתוצאה
-       (ביקורת 5.11.2026). "למכירה ולהשכרה" נשאר בתיאור ובגוף הדף. */
-    return heading(d) + ' - נכסים ומחירי עסקאות';
+    /* ‏לב העמק C1: נוסח קבוע. שאר השכונות לפי יש/אין עסקאות.
+       הסיומת "| שוק הנדל״ן" מתווספת במזריק, לא כאן. */
+    if (d && d.slug === 'לב-העמק-c1') return 'לב העמק C1 עפולה (שכונת הרכבת): דירות ונכסים';
+    var head = titleHead(d);
+    var tail = hasDeals(d) ? 'דירות למכירה ומחירי עסקאות' : 'דירות ונכסים בשכונה';
+    return head ? (head + ': ' + tail) : tail;
   }
 
   /* ‏ב' היחס. ה' הידיעה בתחילת שם כללי נבלעת: "העמק" → "בעמק", לא "בהעמק".
@@ -132,10 +150,9 @@
     if (sp > 40) cut = cut.slice(0, sp);
     return cut.trim();
   }
-  /* בלי מספרים שמשתנים: לא מלאי, לא מחיר ולא ספירת עסקאות. */
-  function description(d) {
-    var lead = heroIntro(d);
-    if (lead) return clipMeta(lead);
+  /* ‏הפסקה הגלויה מתחת ל-H1. אינה תגית ה-meta: פתיחה מאושרת קודמת,
+     ואחרת המשפט הישן בלי ספירת מודעות. */
+  function leadSentence(d) {
     var parts = [hoodLabel(d.name) + ' ' + inPlace(d.city)];
     if (d.deals && d.median_price != null) {
       parts.push(num(d.deals) + ' עסקאות שדווחו לרשות המסים בשנתיים האחרונות, מחיר חציוני ₪' + num(d.median_price)
@@ -144,11 +161,30 @@
     var tail = topicTail(d);
     return parts.join('. ') + (tail ? '. ' + tail : '') + '.';
   }
+  function metaWhere(d) {
+    var name = String(d && d.name || '').replace(/\s+/g, ' ').trim();
+    var city = String(d && d.city || '').replace(/\s+/g, ' ').trim();
+    if (name && city) return name + ' ' + inPlace(city);
+    return name || (city ? inPlace(city) : '');
+  }
+  /* ‏תגית ה-meta. מחירים רק כששניהם קיימים. בלי ספירת מודעות. */
+  function description(d) {
+    if (d && d.slug === 'לב-העמק-c1') {
+      return 'לב העמק C1, שכונת הרכבת בצפון עפולה: בנייה חדשה, פארק שכונתי וקרבה לתחנת הרכבת. נכסים פעילים למכירה ולהשכרה ומשרדי התיווך שפועלים בשכונה.';
+    }
+    var where = metaWhere(d);
+    var head = where ? (where + ': ') : '';
+    if (hasDeals(d) && priceOk(d.median_price) && priceOk(d.median_ppsqm)) {
+      return head + 'מחיר חציוני ₪' + num(d.median_price) + ' ו-₪' + num(d.median_ppsqm)
+        + ' למ״ר לפי עסקאות שדווחו לרשות המסים, נכסים פעילים למכירה ולהשכרה, משרדי התיווך שפועלים בשכונה ושכונות סמוכות.';
+    }
+    return head + 'נכסים פעילים למכירה ולהשכרה, משרדי התיווך שפועלים בשכונה ושכונות סמוכות.';
+  }
   function heroLead(d) {
     var lead = heroIntro(d);
     if (lead) return lead;
     var intro = d.about && d.about.intro ? String(d.about.intro).replace(/\s+/g, ' ').trim() : '';
-    if (!intro) return description(d);
+    if (!intro) return leadSentence(d);
     return clipMeta(intro);
   }
   /* אחרי כ-120 מילים, בסוף משפט. השאר נשאר ב-HTML ומוסתר ב-CSS. */

@@ -895,6 +895,7 @@ function syncAgencyDescription(){
     aboutFirst: tagline ? '' : about,
     hasPhone: !!document.querySelector('#brandCta a[href^="tel:"], #contactCard a[href^="tel:"]'),
     hasAgents: !!(document.getElementById('teamRail') && document.getElementById('teamRail').querySelector('.team-card')),
+    slug: currentAgency.slug || '',
   });
   ['meta[name="description"]', 'meta[property="og:description"]', 'meta[name="twitter:description"]'].forEach(sel => {
     const el = document.querySelector(sel);

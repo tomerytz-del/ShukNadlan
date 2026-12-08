@@ -245,7 +245,7 @@ for (const [name, url, query] of SAME) {
       r.title === "דירות 3 חדרים למכירה בעפולה | שוק נדל״ן" &&
       r.ogTitles.length === 1 && r.ogTitles[0] === r.title &&
       r.ogUrls.length === 1 && r.ogUrls[0] === r.canonical &&
-      desc === "כל דירות 3 החדרים שמוצעות היום למכירה בעפולה, מכל משרדי התיווך באזור, עם מחיר, תמונות ופרטי קשר ישירים." &&
+      desc === "כל דירות 3 החדרים שמוצעות היום למכירה בעפולה, עם מחיר, תמונות ופרטי קשר ישירים." &&
       !r.citySlot,
     JSON.stringify({ ...r, desc }),
   );
