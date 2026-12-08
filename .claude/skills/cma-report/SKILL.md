@@ -175,3 +175,7 @@ python3 scripts/check_migration_versions.py --base-ref origin/main
 משנה טיפוס החזרה ולכן `drop` + `create`; ‏`agent_cma_report` היא PL/pgSQL,
 כלומר שגיאה בגוף שלה תתגלה רק בקריאה, לא ביצירה - **להריץ אותה** על נכס
 מכל סוג (דירה, בית, פנטהאוז, חנות).
+
+## היצע בלוחות בשכונה (3.12.2026)
+
+`board_supply` יורד לשכונת הנכס רק כשיש בה לפחות 8 מודעות דומות (`scope = 'neighborhood'`), אחרת העיר עם `hood_sample`. `listing_supply_stats` מקבלת שכונה כארגומנט שישי, ו-`cma_report_finish` מעבירה `data_coverage.neighborhood_id`. אין לחשב את זה בתצוגה. `docs/cma.md`.

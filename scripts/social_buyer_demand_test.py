@@ -107,7 +107,7 @@ create table public.pricing_config (key text primary key, value numeric);
 insert into public.pricing_config (key, value) values
   ('owner_lead_exclusivity_hours', 12),
   ('ppl_price_owner_mid', 50),
-  ('ppl_price_owner_free', 69),
+  ('ppl_price_owner_free', 50),
   ('ppl_price_buyer_renter', 50),
   ('free_lead_quota_monthly', 2);
 create table public.agency_members (

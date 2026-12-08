@@ -45,6 +45,7 @@
       method:'POST',
       headers:{ 'Content-Type':'application/json', apikey: SUPABASE_ANON_KEY },
       body: JSON.stringify(Object.assign({ action, t: TOKEN }, payload || {})),
+      keepalive: true,   // גם צפיות ששולחים כשהדף נסגר; הגופים כאן קטנים
     });
     let data = {};
     try { data = await res.json(); } catch(_){ /* גוף ריק */ }
@@ -54,6 +55,57 @@
       throw err;
     }
     return data;
+  }
+
+  /* ---------- צפיות לכל נכס ----------
+     כרטיס שהיה גלוי (60%, או חצי מסך) שנייה וחצי נחשב נצפה. שולחים בקבוצות, פעם אחת לנכס
+     בלשונית הדפדפן (sessionStorage), ובכשל לא עושים כלום: זו מדידה. תצוגה
+     מקדימה של הסוכן/ת אינה נספרת. הספירה עצמה (ביקור כל 30 דקות) במסד. */
+  const viewSeen = new Set();
+  const viewQueue = new Set();
+  let viewTimer = null;
+  let viewObserver = null;
+  const viewKey = id => 'sc-iv-' + TOKEN.slice(0, 12) + '-' + id;
+  function unmarkViews(ids){
+    ids.forEach(id => {
+      viewSeen.delete(id);
+      try { sessionStorage.removeItem(viewKey(id)); } catch(_){ /* מצב פרטי */ }
+    });
+  }
+  function flushViews(){
+    clearTimeout(viewTimer); viewTimer = null;
+    if (!viewQueue.size) return;
+    const ids = Array.from(viewQueue); viewQueue.clear();
+    // כשל (רשת, או ok:false לפני שהמיגרציה רצה) מבטל את הסימון, והנכס ייספר בפעם הבאה
+    call('item_view', { ids }).then(r => { if (!r || r.ok === false) unmarkViews(ids); }, () => unmarkViews(ids));
+  }
+  function trackView(el, it){
+    if (PREVIEW || !('IntersectionObserver' in window) || viewSeen.has(it.id)) return;
+    try { if (sessionStorage.getItem(viewKey(it.id))) return; } catch(_){ /* מצב פרטי */ }
+    if (!viewObserver){
+      const arm = target => {
+        if (target._viewTimer) return;   // טיימר אחד לכרטיס, גם כשהסף נחצה כמה פעמים
+        target._viewTimer = setTimeout(()=>{
+          target._viewTimer = null;
+          const id = target.dataset.itemView;
+          if (document.visibilityState !== 'visible' || viewSeen.has(id)) return;   // טאב ברקע אינו צפייה
+          viewObserver.unobserve(target);
+          viewSeen.add(id); viewQueue.add(id);
+          try { sessionStorage.setItem(viewKey(id), '1'); } catch(_){ /* מצב פרטי */ }
+          clearTimeout(viewTimer); viewTimer = setTimeout(flushViews, 2000);
+        }, 1500);
+      };
+      const disarm = target => { clearTimeout(target._viewTimer); target._viewTimer = null; };
+      viewObserver = new IntersectionObserver(entries => entries.forEach(en => {
+        // 60% מהכרטיס, או מחצית מהמסך כשהכרטיס גבוה ממנו (תמונות ותיאור ארוך)
+        const seen = en.isIntersecting && (en.intersectionRatio >= 0.6
+          || en.intersectionRect.height >= window.innerHeight * 0.5);
+        if (seen) arm(en.target); else disarm(en.target);
+      }), { threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] });   // צעדים של 10% כדי לבדוק גם את כלל חצי המסך בכרטיס גבוה
+      document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'hidden') flushViews(); });
+    }
+    el.dataset.itemView = it.id;
+    viewObserver.observe(el);
   }
 
   /* ---------- עזרי תצוגה ---------- */
@@ -277,6 +329,52 @@
     renderBanner(liked);
   }
 
+  /* ---------- לפני ואחרי ----------
+     הצילום המקורי וההדמיה שלו, בסרגל אמיתי (input range: מקלדת וקורא מסך
+     עובדים בלי קוד). ההדמיה תמיד מסומנת כהדמיה, והנוסח בהשכרה אומר "ריהוט
+     ועיצוב" ולא "שיפוץ": שוכר/ת אינו/ה מקבל/ת קיר חדש. */
+  const VIZ_TARGETS = { exterior:'החזית והחצר', living_room:'הסלון', kitchen:'המטבח', bedroom:'חדר השינה', business:'הנכס', interior_main:'החלל' };
+  const VIZ_STYLES = { modern_clean:'מודרני נקי', mediterranean_white:'ים תיכוני לבן', warm_scandi:'סקנדינבי חמים', modern_luxury:'יוקרה מודרנית' };
+  function vizHtml(it){
+    const list = it.viz || [];
+    if (!list.length) return '';
+    const note = it.deal_type === 'rent'
+      ? 'הדמיית AI של ריהוט ועיצוב, להמחשה בלבד. הנכס מושכר כפי שהוא.'
+      : 'הדמיית AI של שיפוץ ועיצוב, להמחשה בלבד ואינה התחייבות לביצוע.';
+    return `<div class="viz" data-viz>
+      <div class="viz-head"><b>לפני ואחרי</b><span>${esc(note)}</span></div>
+      ${list.length > 1 ? `<div class="viz-tabs">${list.map((v, i) => `<button type="button" data-viz-tab="${i}" aria-pressed="${i === 0}">${esc(VIZ_TARGETS[v.target] || 'הדמיה')}</button>`).join('')}</div>` : ''}
+      <div class="viz-box" style="--pos:50%">
+        <img class="viz-before" alt="לפני" loading="lazy">
+        <img class="viz-after" alt="הדמיה של ${esc(VIZ_TARGETS[list[0].target] || 'הנכס')}" loading="lazy">
+        <span class="viz-tag viz-tag-b">לפני</span><span class="viz-tag viz-tag-a">אחרי (הדמיה)</span>
+        <div class="viz-line"></div>
+      </div>
+      <input type="range" class="viz-range" min="0" max="100" value="50" aria-label="השוואה בין לפני לאחרי">
+      <div class="viz-style"></div>
+    </div>`;
+  }
+  function wireViz(el, it){
+    const root = el.querySelector('[data-viz]');
+    if (!root) return;
+    const list = it.viz;
+    const box = root.querySelector('.viz-box');
+    const range = root.querySelector('.viz-range');
+    const show = i => {
+      const v = list[i];
+      box.querySelector('.viz-before').src = v.before;
+      const after = box.querySelector('.viz-after');
+      after.src = v.after;
+      after.alt = 'הדמיה של ' + (VIZ_TARGETS[v.target] || 'הנכס');
+      root.querySelector('.viz-style').textContent = VIZ_STYLES[v.style_key] ? 'סגנון: ' + VIZ_STYLES[v.style_key] : '';
+      root.querySelectorAll('[data-viz-tab]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.vizTab) === i)));
+    };
+    // value = כמה מה"אחרי" נחשף משמאל; ב-RTL "לפני" מימין
+    range.addEventListener('input', ()=> box.style.setProperty('--pos', (100 - range.value) + '%'));
+    root.querySelectorAll('[data-viz-tab]').forEach(b => b.addEventListener('click', ()=> show(Number(b.dataset.vizTab))));
+    show(0);
+  }
+
   function propCard(it){
     const el = document.createElement('article');
     el.className = 'card prop';
@@ -300,6 +398,7 @@
         ? imgs.map((u, i) => `<img src="${esc(u)}" alt="${esc(shortWhere(it))} - תמונה ${i + 1}" loading="${i ? 'lazy' : 'eager'}">`).join('')
         : '<div class="noimg">תמונות יישלחו בהמשך</div>'}</div>
       ${imgs.length > 1 ? `<div class="gal-count">${imgs.length} תמונות - החליקו לצפייה</div>` : ''}
+      ${vizHtml(it)}
       <div class="prop-body">
         <div class="price">${esc(priceText(it))}</div>
         <div class="what">${esc(whatText(it))}</div>
@@ -340,6 +439,8 @@
       else { openThreads.delete(it.id); th.hidden = true; }
     });
     if (openThreads.has(it.id)) drawThread(el.querySelector('.thread'), it.id);
+    wireViz(el, it);
+    trackView(el, it);
     return el;
   }
 

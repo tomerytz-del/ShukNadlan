@@ -610,3 +610,45 @@ export async function filterByArea<T>(
     },
   };
 }
+
+
+/**
+ * שכונות שתואמות שם אזור שנשאל, לסינון מודעות הלוחות (listing_inventory.neighborhood_id).
+ * אותו מפענח של filterByArea (שם, כינוי, "סי 1", "ברובע"), רק בלי השורות: הלוחות מוגבלים
+ * לחמש מודעות, ולכן הסינון חייב לקרות בשאילתה ולא אחריה. ריק = לא מוכר, והטקסט שבמודעה
+ * עדיין מחפש. כשל אינו מפיל את החיפוש.
+ */
+export async function areaNeighborhoodIds(
+  supabase: SupabaseClient,
+  area: string,
+  scope: { cityIds: readonly string[]; cityNames: readonly string[]; fallbackCityIds: readonly string[] },
+): Promise<string[]> {
+  try {
+    if (!SearchCore || !SearchCore.areaKey(area)) return [];
+    const uuid = /^[0-9a-f-]{36}$/i;
+    const cityIds = (scope.cityIds.length ? scope.cityIds : scope.cityNames.length ? [] : scope.fallbackCityIds)
+      .filter((id) => uuid.test(id));
+    let hq = supabase.from("neighborhoods").select("id, name, city");
+    if (cityIds.length) hq = hq.in("city_id", cityIds);
+    else if (scope.cityNames.length) hq = hq.in("city", [...scope.cityNames]);
+    else return [];
+    const [{ data: hoods }, { data: aliases }] = await Promise.all([
+      hq.limit(1000),
+      supabase.from("neighborhood_aliases").select("neighborhood_id, alias"),
+    ]);
+    const byHood: Record<string, string[]> = {};
+    for (const a of aliases || []) {
+      const id = String(a.neighborhood_id);
+      (byHood[id] = byHood[id] || []).push(String(a.alias));
+    }
+    const cities = [...new Set((hoods || []).map((h) => String(h.city || "")).filter(Boolean))];
+    const index = SearchCore.areaIndex((hoods || []).map((h) => ({
+      target: String(h.id), label: String(h.name), aliases: byHood[String(h.id)] || [],
+    })), { stop: [...scope.cityNames, ...cities] });
+    const hit = SearchCore.findAreas(area, index, { partial: true }) as { targets: string[] } | null;
+    return hit ? hit.targets.map(String).filter((id) => uuid.test(id)).slice(0, 12) : [];
+  } catch (err) {
+    console.warn("area neighborhood ids skipped", err instanceof Error ? err.message : "error");
+    return [];
+  }
+}

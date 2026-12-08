@@ -709,7 +709,7 @@ key = 'notif_proactive_daily_cap'`. חזרה ל-12 מחזירה את הרוחב 
 | `generate_client_match_alerts` + `client_match_digest_run` | התאמה בזמן הדגל מקבלת `push_site_only`. סיכום שכולו כאלה לא יוצא לוואטסאפ, גם כשאין עדיין `last_sent_at`. התאמה חיה כן |
 | `properties_client_match_alerts` / `properties_prune_stale_alerts` | רצים גם כש-`properties.neighborhood_id` משתנה (`20271029170000`). מילוי שכונה לנכסים פעילים הוא גל התאמות: `notification_push_suppress(true)` לפני ה-update, או מנות. `check_notification_backfill.py` חוסם מיגרציה בלי הסימון |
 | `notify_agent_on_new_lead` | לא שונתה. `photo_request` מטופל ב-`notification_push_burst_prepare` לפי `leads.source` |
-| `property_offers_claim` | לא כותב ל-`notifications`. תקרה קיימת: עד 4 ביממה. בלי שינוי |
+| `property_offers_claim` | לא כותב ל-`notifications`. תקרה קיימת: עד 4 ביממה. שת"פ גם לנכס מעל 30 יום בלי שיתוף, שוב אחת ל-30 יום (`round`), ו-3 דחיות ב-30 יום עוצרות שת"פ לסוכן/ת (6.12.2026) |
 | רילס יומי | עד 3 ביום, ושעות שקט. בלי שינוי (`docs/property-marketing-video.md`) |
 | `gabriela_social_drain` / `properties_queue_publication` | לא כותב ל-`notifications`. לכל נכס עד 2 שורות תור (`facebook_page` ו-`instagram`). סבב עד 10 נכסים, ואז ההשהיה והתקרה היומית של התור (12 לערוץ). דגל `gabriela_social_publish_enabled` נולד 0. מילוי `publish_channels` במיגרציה חסום (`docs/facebook-auto-publish.md`, "יעד מוואטסאפ") |
 | `share_with_brokers` / `unpublished_collab_fanout` | שת״פ למשרדים. לכל נכס עד `gabriela_collab_fanout_cap` משרדים (ברירת מחדל 5, גג 20), התראה אחת למשרד, פעמון, בלי מספר טלפון. דגל `gabriela_collab_share_enabled` נולד 0. הסבב השעתי מרוקן עד 20 נכסים. `shared_with_partners` אינו הבקשה |
@@ -825,3 +825,12 @@ select stage, escalated_at, escalated_to_role, resolved_at, resolution
 ב-`pg_stat_statements`, ובהרצה בודדת במסד הפונקציה לוקחת 115-170ms. כדי להבדיל בין
 המתנה לנעילה, סבב עם שורות לשליחה ועומס, מחפשים את השורה ביומני הפונקציה ומשווים
 `ms` ל-`rows` ולשעה. ‏`ms` הוא השהיית הקריאה כולה (PostgREST ורשת, לא רק ה-SQL), ולכן משווים אותו גם ל-`pg_stat_statements` לפני שמאשימים נעילה; סבב ריק (`rows: 0`) עם `ms` גבוה הוא ההמתנה עצמה. אחרי שנקבעה הסיבה אפשר להסיר.
+
+## שני סוגים מ-7.12.2026 (`20280122100000`)
+
+| סוג | מתי | לאן מוביל |
+| --- | --- | --- |
+| `agenda_daily` | פעם ביום בבוקר, רק כשיש היום פריט ביומן | `accAgenda` |
+| `board_price_drop` | פעם ביום לכל היותר, כשמודעה מיד2/מדלן שמתאימה ללקוח/ה ירדה במחיר | כרטיס הלקוח/ה כשמדובר בלקוח/ה אחד/ת (`related_client_id`), אחרת `accClients` |
+
+שניהם נרשמו בארבעת המקומות (`notification_types_add`, ‏`NOTIF_TYPES`, ‏`ACC_BY_TYPE`, והיעד), נכתבים עם `suppress_push = false`, ואינם סוגי עדיפות. הפרטים: `docs/agent-agenda.md`, ‏`docs/listing-inventory.md`.

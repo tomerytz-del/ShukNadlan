@@ -123,11 +123,16 @@ import { registry } from "./lib/markets.ts";
 import "../../assets/air-living.js";
 import "../../assets/listing-title.js";
 
-type ArticleBlock = { tag: "p" | "h2" | "blockquote" | "ul"; text?: string; items?: string[]; lead?: boolean };
+type ArticleBlock = { tag: "p" | "h2" | "blockquote" | "ul"; text?: string; items?: string[]; lead?: boolean; cite?: string };
 const shared = globalThis as unknown as {
   ShukArticleBody: {
     parse: (text: string) => ArticleBlock[];
     html: (text: string) => string;
+    isPressSummary: (a: Record<string, unknown>) => boolean;
+    pageH1: (a: Record<string, unknown>) => string;
+    pressDocumentTitle: (a: Record<string, unknown>) => string;
+    pressDescription: (a: Record<string, unknown>) => string;
+    pressJsonLd: (a: Record<string, unknown>, canonical: string) => Record<string, unknown>;
   };
   ShukAgencyAbout: { paragraphs: (a: Record<string, unknown>) => string[] };
   ShukAgencyPlace?: {
@@ -606,15 +611,12 @@ const AFULA_HOODS: Record<string, string> = {
   "רובע יזרעאל": "רובע-יזרעאל",
 };
 
-/* מכירה בעפולה (לא מסחרי) מצביעה לדף הדירות. השכרה ומסחרי נשארים על /.
-   אותו נתיב ב-listingCrumbHtml וב-renderPropCrumbs ב-assets/property.js. */
+/* עפולה מצביעה לדף העיר, בכל סוג עסקה. אותו נתיב ב-listingCrumbHtml
+   וב-renderPropCrumbs ב-assets/property.js. */
 function cityCrumbPath(p: Record<string, unknown>): string {
   const city = String(p.city || "").trim();
   if (city !== "עפולה") return "";
-  if (String(p.deal_type || "") === "sale" && String(p.category || "") !== "commercial") {
-    return "/afula/דירות-למכירה";
-  }
-  return "/";
+  return "/afula";
 }
 
 function listingCrumbs(p: Record<string, unknown>, title: string, url: string) {
@@ -1952,6 +1954,23 @@ async function articleMeta(key: string): Promise<MetaResult> {
      בעורך עם תגיות יוצא כטקסט, כמו בדפדפן. */
   const bodyHtml = shared.ShukArticleBody.html(String(a.body || ""));
   const subtitle = String(a.subtitle || "").trim();
+
+  /* ‏סיכום מגזין הבלוק: כותרת המסמך והתיאור מהשורה, ה-H1 קצר, בלי כותרת
+     משנה גלויה, ו-JSON-LD של WebPage + Article (לא NewsArticle). */
+  if (shared.ShukArticleBody.isPressSummary(a)) {
+    return {
+      title: shared.ShukArticleBody.pressDocumentTitle(a),
+      description: shared.ShukArticleBody.pressDescription(a),
+      image,
+      canonical,
+      publishedAt,
+      modifiedAt: updatedAt && updatedAt !== publishedAt ? updatedAt : undefined,
+      jsonLd: shared.ShukArticleBody.pressJsonLd(a, canonical),
+      fills: [{ id: "articleTitle", text: shared.ShukArticleBody.pageH1(a) }],
+      reveal: [],
+      inner: bodyHtml ? [{ id: "articleBody", html: bodyHtml }] : [],
+    };
+  }
 
   return {
     title: clamp(`${a.title || "כתבה"} | ${SITE_NAME}`, 90),

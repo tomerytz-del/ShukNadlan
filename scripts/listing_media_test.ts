@@ -57,14 +57,14 @@ check("עפולה עלית", LM.alt({
   neighborhoods: { name: "עפולה עלית" }, city: "עפולה",
 }) === "דירת 4 חדרים למכירה בעפולה עלית");
 
-check("המרת object ל-render", LM.renderUrl(ORIG, 400) === `${BASE}?width=400&quality=70`);
-check("איכות מפורשת", LM.renderUrl(ORIG, 800, 60) === `${BASE}?width=800&quality=60`);
+check("המרת object ל-render", LM.renderUrl(ORIG, 400) === `${BASE}?width=400&resize=contain&quality=70`);
+check("איכות מפורשת", LM.renderUrl(ORIG, 800, 60) === `${BASE}?width=800&resize=contain&quality=60`);
 check("כתובת זרה נשארת", LM.renderUrl("https://cdn.example/a.jpg", 400) === "https://cdn.example/a.jpg");
 check("נתיב מקומי נשאר", LM.renderUrl("/assets/property-placeholder.jpg", 800) === "/assets/property-placeholder.jpg");
 check("ריק נשאר ריק", LM.renderUrl("", 400) === "");
-check("render קיים לא נעטף שוב", LM.renderUrl(`${BASE}?width=400&quality=70`, 800) === `${BASE}?width=400&quality=70`);
+check("render קיים לא נעטף שוב", LM.renderUrl(`${BASE}?width=400&resize=contain&quality=70`, 800) === `${BASE}?width=400&resize=contain&quality=70`);
 const set = LM.srcset(ORIG, [400, 800, 1200]);
-check("srcset", set === [400, 800, 1200].map((w) => `${BASE}?width=${w}&quality=70 ${w}w`).join(", "));
+check("srcset", set === [400, 800, 1200].map((w) => `${BASE}?width=${w}&resize=contain&quality=70 ${w}w`).join(", "));
 check("srcset לכתובת זרה ריק", LM.srcset("https://cdn.example/a.jpg") === "");
 
 if (failed) {

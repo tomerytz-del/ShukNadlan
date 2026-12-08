@@ -81,7 +81,9 @@ test("list_leads: חיפוש לפי שם, מצב עריכה בלי כפתורי 
   const agent = read("supabase/functions/whatsapp-webhook/agent.ts");
   const start = agent.indexOf("async function toolListLeads");
   const body = agent.slice(start, agent.indexOf("async function toolListNotifications", start));
-  assert(/property_details/.test(body) && /details: l\.property_details/.test(body), "details חייב להגיע למודל (update_lead מחליף אותו כולו)");
+  assert(/property_details/.test(body) && /details: ext\(l\.property_details\)/.test(body), "details חייב להגיע למודל (update_lead מחליף אותו כולו)");
+  // ‏ext היא בדיקת ההזרקה על טקסט של פונה. ליד שהסוכן/ת הזין/ה (היחיד ש-update_lead עורך) עובר כמו שהוא.
+  assert(/const ext = \(v: string \| null\) => own \? v : externalText\(ctx, v\)/.test(body), "ליד agent_entered מחזיר את השורה המקורית");
   assert(/source: l\.source/.test(body), "source (agent_entered) חייב להגיע למודל");
   assert(/input\.query/.test(body) && /display_name\.ilike/.test(body), "חיפוש לפי שם");
   assert(/&& !forEdit/.test(body), "for_edit לא שולח כפתורי CRM");

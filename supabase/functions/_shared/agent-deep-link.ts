@@ -235,6 +235,7 @@ export const REMINDER_FILTER_QUERY: Record<string, string> = {
   video_opportunity: "&filter=no_video",
   idle_listings: "&focus=new",
   unpublished_listings: "&filter=unpublished",
+  missing_house_number: "&filter=no_house",
 };
 
 export function reminderFindingPath(kind: string, action: string | null): string {
@@ -255,6 +256,7 @@ export function ctaLabel(url: string): string {
   if (url.includes("filter=expiring")) return "⏳ שעומדות לפוג";
   if (url.includes("filter=stale")) return "🕒 נכסים ישנים";
   if (url.includes("filter=no_video")) return "🎬 בלי סרטון";
+  if (url.includes("filter=no_house")) return "🏠 בלי מספר בית";
   if (url.includes("focus=new")) return "➕ נכס חדש";
   if (url.includes("tab=demand")) return "📣 לביקוש הפתוח";
   if (url.includes("accLeads") && !/[?&]lead=/.test(url)) return "👈 ללידים";

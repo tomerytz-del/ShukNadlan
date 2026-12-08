@@ -206,7 +206,7 @@
       post('saved-search-intake', body).then(function (d) {
         // רשימת האימייל הקיימת ממשיכה לעבוד; כישלון שלה אינו מכשיל את ההרשמה
         if (email) post('open-house-subscribe', { email: email, source: formId }).catch(function () {});
-        shukTrack('generate_lead', { form_id: formId });
+        shukTrack('generate_lead', { form_id: formId, is_duplicate: !!(d && d.duplicate) });
         done(!!(d && d.duplicate));
       }, function () {
         err('send', 'השליחה נכשלה - בדקו חיבור לאינטרנט ונסו שוב');

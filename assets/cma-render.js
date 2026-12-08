@@ -294,7 +294,10 @@ function cmaBoardSupply(r){
   const kind  = CMA_BOARD_KINDS[b.kind] || 'נכסים';
   const rooms = (b.rooms_from != null && b.rooms_to != null)
     ? `, ${esc(b.rooms_from)} עד ${esc(b.rooms_to)} חדרים` : '';
-  const where = `${esc(kind)} ${deal}${b.city ? ' ב' + esc(b.city) : ''}${rooms}`;
+  // scope מהמסד: neighborhood = נספר בשכונה בלבד; city (עם hood_sample) = בשכונה היו מעט מדי מודעות
+  const inHood = b.scope === 'neighborhood' && b.neighborhood;
+  const hoodShort = b.scope === 'city' && b.neighborhood && Number(b.hood_sample) >= 0;
+  const where = `${esc(kind)} ${deal}${b.city ? ' ב' + esc(b.city) : ''}${inHood ? ', בשכונת ' + esc(b.neighborhood) : ''}${rooms}`;
   if (b.status !== 'ok'){
     if (b.status !== 'too_few') return '';
     return `
@@ -318,7 +321,9 @@ function cmaBoardSupply(r){
       <h3 class="cma-h">ההיצע בלוחות</h3>
       <p class="cma-cap">מודעות פעילות ב${esc(from)}: ${where}.${asOf}
         <strong>אלה מחירים מבוקשים ולא מחירי עסקה</strong>, ולכן הם אינם נכנסים לממוצע שלמעלה.
-        ההשוואה היא ברמת העיר, בלי התאמה לשכונה, לשטח או למאפיינים, ואותו נכס יכול להופיע ביותר ממודעה אחת.</p>
+        ${inHood ? 'ההשוואה היא ברמת השכונה, בלי התאמה לשטח או למאפיינים' : 'ההשוואה היא ברמת העיר, בלי התאמה לשטח או למאפיינים'
+          + (hoodShort ? ` (בשכונת ${esc(b.neighborhood)} יש רק ${esc(Number(b.hood_sample) || 0)} מודעות דומות, מעט מדי כדי להשוות בה)` : '')},
+        ואותו נכס יכול להופיע ביותר ממודעה אחת.</p>
       <div class="cma-stats">
         <div class="cma-stat"><div class="n">${esc(b.sample)}</div><div class="l">מודעות מתחרות</div></div>
         <div class="cma-stat"><div class="n">${shekel(b.p25_price)}</div><div class="l">רבעון תחתון</div></div>

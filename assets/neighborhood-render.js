@@ -190,7 +190,7 @@
     if (at < 0) return '';
     var p = s.slice(at + marker.length).split(/[?#]/)[0];
     if (!p) return '';
-    return s.slice(0, at) + '/storage/v1/render/image/public/' + p + '?width=' + w + '&quality=70';
+    return s.slice(0, at) + '/storage/v1/render/image/public/' + p + '?width=' + w + '&resize=contain&quality=70';
   }
 
   function coverModel(d) {
@@ -590,10 +590,16 @@
       + caption + '</figure>';
   }
 
+  /* עפולה מובילה לדף העיר. שאר היישובים נשארים על דף העסקאות. */
+  function cityCrumbHref(d) {
+    if (d && d.city_slug === 'afula') return '/afula';
+    return '/deals/' + encodeURIComponent(d && d.city_slug || '');
+  }
+
   function crumbs(d) {
-    var cityHref = '/deals/' + encodeURIComponent(d.city_slug || '');
+    var cityHref = cityCrumbHref(d);
     return '<nav class="hood-crumbs" aria-label="פירורי לחם">'
-      + '<a href="/">בית</a><span aria-hidden="true"> › </span>'
+      + '<a href="/">דף הבית</a><span aria-hidden="true"> › </span>'
       + '<a href="' + escapeHtml(cityHref) + '">' + escapeHtml(d.city || '') + '</a>'
       + '<span aria-hidden="true"> › </span><span class="hood-crumbs-here">' + escapeHtml(hoodLabel(d.name)) + '</span>'
       + '</nav>';
@@ -669,10 +675,10 @@
 
   function jsonLd(d, site) {
     var url = site + path(d.city_slug, d.slug);
-    var cityUrl = site + '/deals/' + encodeURIComponent(d.city_slug || '');
+    var cityUrl = site + cityCrumbHref(d);
     var graph = [
       { '@type': 'BreadcrumbList', itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'בית', item: site + '/' },
+        { '@type': 'ListItem', position: 1, name: 'דף הבית', item: site + '/' },
         { '@type': 'ListItem', position: 2, name: d.city, item: cityUrl },
         { '@type': 'ListItem', position: 3, name: hoodLabel(d.name), item: url },
       ] },

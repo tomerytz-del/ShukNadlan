@@ -9,7 +9,7 @@ import {
   normalizeSource,
   socialSourceLabel,
 } from "../_shared/lead-routing.ts";
-import { writeVisitInsert } from "../_shared/visit-attr.ts";
+import { writeVisitInsert, writeClickIds } from "../_shared/visit-attr.ts";
 
 // מודול 1 (המנגנון המקורי) — פניית קונה/שוכר על נכס קיים.
 // שונה מ-owner-lead-intake בנקודה אחת חשובה: אין כאן מנגנון התאמה/רוטציה
@@ -191,6 +191,8 @@ Deno.serve(async (req: Request) => {
       }
       return json({ error: "db_error", detail: leadErr.message }, 500);
     }
+
+    await writeClickIds(supabase, "lead", lead.id, body);
 
     /* רישום הניתוב (‏docs/lead-routing.md). פנייה על נכס הולכת תמיד לסוכן/ת
        שמפרסם/ת אותו, ולכן assigned. ‏property_page_inquiry - אותו שם שבקרת

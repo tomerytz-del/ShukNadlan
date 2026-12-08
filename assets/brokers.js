@@ -57,7 +57,7 @@
     if (crumb) crumb.textContent = page.h1;
     if (cityCrumb) {
       cityCrumb.textContent = page.cityName;
-      cityCrumb.setAttribute("href", page.home);
+      cityCrumb.setAttribute("href", page.hub || page.home);
     }
     document.title = B.fullTitle(page);
     var chips = document.getElementById("landChips");

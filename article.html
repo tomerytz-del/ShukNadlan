@@ -10,6 +10,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 })(window,document,'script','dataLayer','GTM-NZHD7ZHT');</script>
 <!-- End Google Tag Manager -->
 <script src="assets/esc.js"></script>
+<script defer src="assets/visit-attr.js"></script>
 <script src="assets/events.js"></script>
 <script src="assets/article-body.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -188,6 +189,11 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     background:var(--paper-raised);border-radius:0 var(--radius-md) var(--radius-md) 0;
     font-family:'Frank Ruhl Libre',serif;font-size:1.08rem;line-height:1.55;
     color:var(--teal-dark);font-weight:500;
+  }
+  .body blockquote footer{
+    display:block;margin-top:10px;
+    font-family:'Heebo',system-ui,sans-serif;
+    font-size:.82rem;font-weight:500;line-height:1.45;color:var(--ink-soft);
   }
   .body ul{margin:0 0 18px;padding-inline-start:4px;list-style:none}
   .body li{font-size:1.02rem;margin-bottom:9px;padding-inline-start:20px;position:relative}
@@ -785,9 +791,11 @@ function renderHead(a){
     el('articleSheet').classList.add('has-cover');
   }
   el('articleKicker').textContent = (a.category === 'בלוג המתווכים' ? 'הבלוג של יועצי הנדל״ן' : a.category) || 'מגזין שוק נדל״ן';
-  el('articleTitle').textContent = a.title || 'כתבה';
-  el('crumbTitle').textContent = a.title || 'כתבה';
-  if (a.subtitle){
+  const heading = window.ShukArticleBody.pageH1(a);
+  el('articleTitle').textContent = heading;
+  el('crumbTitle').textContent = heading;
+  /* ‏בסיכום מגזין הבלוק כותרת המשנה היא תיאור המטא, לא פסקה גלויה. */
+  if (a.subtitle && !window.ShukArticleBody.isPressSummary(a)){
     el('articleSubtitle').textContent = a.subtitle;
     el('articleSubtitle').hidden = false;
   }
@@ -950,9 +958,13 @@ function bindReadProgress(){
 
 /* ---------- מטא ונתונים מובנים ---------- */
 function renderMeta(a){
-  const title = (a.title || 'כתבה') + ' | שוק נדל״ן';
-  const description = String(a.subtitle || a.body || '')
-    .replace(/\s+/g, ' ').trim().slice(0, 155);
+  const press = window.ShukArticleBody.isPressSummary(a);
+  const title = press
+    ? window.ShukArticleBody.pressDocumentTitle(a)
+    : (a.title || 'כתבה') + ' | שוק נדל״ן';
+  const description = press
+    ? window.ShukArticleBody.pressDescription(a)
+    : String(a.subtitle || a.body || '').replace(/\s+/g, ' ').trim().slice(0, 155);
 
   document.title = title;
   el('metaDescription').content = description;
@@ -961,17 +973,26 @@ function renderMeta(a){
   const image = safeUrl(a.cover_url);
   if (image) el('ogImage').content = image;
 
-  const ld = {
-    '@context':'https://schema.org',
-    '@type':'NewsArticle',
-    headline: a.title || 'כתבה',
-    description,
-    datePublished: a.published_at || undefined,
-    url: location.href,
-    publisher: { '@type':'Organization', name:'שוק הנדל״ן של עפולה והסביבה' },
-  };
-  if (image) ld.image = image;
-  if (a.author_name) ld.author = { '@type':'Person', name:a.author_name };
+  /* ‏סיכום מגזין הבלוק: WebPage + Article, לא NewsArticle. הגרף שהשרת
+     הזריק מוחלף באותו גרף, כדי שלא יישאר עותק שני. */
+  let ld;
+  if (press){
+    const canonical = location.origin + '/article?slug=' + encodeURIComponent(a.slug || a.id);
+    ld = window.ShukArticleBody.pressJsonLd(a, canonical);
+    document.querySelectorAll('script[type="application/ld+json"]').forEach(node => node.remove());
+  } else {
+    ld = {
+      '@context':'https://schema.org',
+      '@type':'NewsArticle',
+      headline: a.title || 'כתבה',
+      description,
+      datePublished: a.published_at || undefined,
+      url: location.href,
+      publisher: { '@type':'Organization', name:'שוק הנדל״ן של עפולה והסביבה' },
+    };
+    if (image) ld.image = image;
+    if (a.author_name) ld.author = { '@type':'Person', name:a.author_name };
+  }
 
   const script = document.createElement('script');
   script.type = 'application/ld+json';

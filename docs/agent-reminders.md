@@ -111,6 +111,7 @@
 | `stale_listings` | נכס פעיל שלא עודכן ולא הוקפץ 60 יום | 14 יום | "הנכסים שלי" |
 | `idle_listings` | לא נכנס נכס חדש 7 יום | 7 יום | "הנכסים שלי" |
 | `video_opportunity` | נכס פעיל בלי `video_url`, בלי `tour_3d_url` ובלי `has_virtual_tour` | 30 יום | "הנכסים שלי" |
+| `missing_house_number` | נכס `active` עם `street` ובלי `house_number`. בלי מספר הסיכה מקורבת ו-`properties_set_neighborhood` לא משייך שכונה; השלמת המספר ממלאת את שניהם | 14 יום | "הנכסים שלי", מסונן ל"בלי מספר בית" |
 | `unpublished_listings` | `unpublished`, בלי `license_hold_at`, ו-`unpublished_at` ישן מ-`agent_reminder_unpublished_days` (7). לא `created_at`. שורה שמסומנת "לא עכשיו" או "בלי תזכורת" לא נספרת. `taken_down` מוזכר לכל היותר פעם ב-30 יום. מקור ריק וטיוטה נשארים שבועיים. השורה הזו בתזכורת הישנה יוצאת רק כש-`gabriela_unpublished_digest_enabled=1` | 7 יום, ו-30 ל-`taken_down` | "הנכסים שלי", מסונן לנכסים שלא באוויר |
 
 **המרווח המינימלי הוא פר סוג, ולא פר הודעה** (`agent_reminder_kind_interval`).
@@ -409,6 +410,7 @@ claim ב-06:15:04.998 → מייל 1 ב-+2.1s · מייל 2 ב-+3.9s · מייל
 | `stale_listings` | `/crm?goto=accProperties&filter=stale` |
 | `video_opportunity` | `/crm?goto=accProperties&filter=no_video` |
 | `idle_listings` | `/crm?goto=accProperties&focus=new` - טופס נכס חדש |
+| `missing_house_number` | `/crm?goto=accProperties&filter=no_house` |
 | `unpublished_listings` | `/crm?goto=accProperties&filter=unpublished` - נכסים שלא באוויר, לא "מפורסם" |
 
 שלושה מקומות חייבים להסכים: `FINDING_PARAMS` ב-`agent-reminders`,
@@ -455,6 +457,17 @@ claim ב-06:15:04.998 → מייל 1 ב-+2.1s · מייל 2 ב-+3.9s · מייל
 | --- | --- | --- |
 | `agent_reminder_idle_days` | 7 | כמה ימים בלי נכס חדש נחשבים לשתיקה |
 | `agent_reminder_stale_days` | 60 | מתי מודעה נחשבת "לא נגעו בה" |
+
+### מה נחשב "נגעו בה" (7.12.2026, `20280203090000`)
+
+השעון הוא הגדול מבין `bumped_at`, `created_at` ו-`updated_at`. `updated_at` נקבע בטריגר
+`properties_touch_updated_at`, ו**תיקון טכני אינו נוגע בו**: עדכון שכל מה שהשתנה בו הוא עמודות
+שמערכת כותבת (ניסיונות גיאוקוד ותכנון, טביעת האצבע וסטטוס "מתיישן" של התיאור, מפתח הרחוב, קישור
+לבניין, דיוק המיקום, פוסטר הסרטון, חותמות סטטוס, ושכונה שהושלמה מריק), או כל `update` בטרנזקציה
+שהוגדר בה `set local app.keep_updated_at = '1'` (backfill). לפני כן 43 נכסים פעילים קיבלו את
+אותו תאריך ביום אחד (10.11.2026), ונכס שנשכח נראה טרי. מה שנשאר "עריכה" בכוונה: כל שדה תוכן,
+וגם `lat`/`lng` ותיאור שיווקי שנכתב מחדש. עמודת מערכת חדשה נכנסת לרשימה בפונקציה, ולא לטריגר.
+המיגרציות והנתונים שכבר נגעו בשעון אינם מתוקנים למפרע.
 | `agent_reminder_expiry_days` | 14 | כמה ימים לפני פקיעת תוקף מזכירים |
 | `agent_reminder_unpublished_days` | 7 | כמה ימים אחרי `unpublished_at` נכס unpublished בלי המתנה לרישיון נחשב לתזכורת. מילוי ראשון של העמודה הוא `now()`, ולכן הסבב הראשון אחרי המיגרציה לא שולח |
 | `gabriela_unpublished_nudge_enabled` | 0 | 1 כותב התראה אחת לסוכן/ת לשבוע (`unpublished_nudge`) דרך הפעמון. 0 רק סופר |

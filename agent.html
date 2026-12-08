@@ -10,6 +10,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 })(window,document,'script','dataLayer','GTM-NZHD7ZHT');</script>
 <!-- End Google Tag Manager -->
 <script src="assets/esc.js"></script>
+<script defer src="assets/visit-attr.js"></script>
 <script src="assets/events.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>סוכן | שוק נדל״ן</title>
@@ -1562,7 +1563,7 @@ function cardImgUrl(url, w){
   if (at < 0) return s;
   const path = s.slice(at + marker.length).split(/[?#]/)[0];
   if (!path) return s;
-  return s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=' + (w || 640) + '&quality=60';
+  return s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=' + (w || 640) + '&resize=contain&quality=60';
 }
 function thumbStyle(p){
   const img = safeImageUrl(p.images && p.images[0]);
@@ -1983,7 +1984,7 @@ async function loadAgentProperties(sb, agent){
   const { data: props } = await sb.from('properties')
     // ‏created_at, is_promoted ו-promoted_until נוספו בשביל המדף: הוא ממיין
     // לפי סדר ההעלאה ומצמיד עד שני נכסים מקודמים לראש, כמו בדף הבית.
-    .select('id, title, price, price_unit, price_total, deal_type, category, price_includes_vat, mamad_location, rooms, property_type, size_sqm, floor, city, street, features, images, tour_3d_url, has_virtual_tour, video_url, created_at, is_promoted, promoted_until')
+    .select('id, title, price, price_unit, price_total, deal_type, category, price_includes_vat, mamad_location, rooms, property_type, size_sqm, floor, city, street, features, images, tour_3d_url, has_virtual_tour, video_url, video_poster_url, created_at, is_promoted, promoted_until')
     .eq('agent_id', agent.id).eq('status', 'active').order('created_at', { ascending:false });
 
   if (!props || props.length === 0){
@@ -2068,6 +2069,8 @@ function buildShelves(){
     bindCard: bindPropCard,
     countText: SHELF_COUNT,
     headingTag: 'h3',
+    // בטלפון: רצועת הרילס במקום הוויטרינה, כמו בדף הבית (‏docs/home-property-shelves.md)
+    reels: true,
   };
 
   privateShelf = PropShelf.create({
@@ -2457,6 +2460,8 @@ document.getElementById('inquiryForm').addEventListener('submit', async (e)=>{
     if (!res.ok || data.error) throw new Error(data.error || 'שגיאה');
     feedback.style.color = 'var(--teal)';
     feedback.textContent = 'הפנייה נשלחה בהצלחה!';
+    /* רק אחרי שהשרת אישר. ליד שנכשל בשליחה אינו ליד. */
+    if (window.shukTrack) shukTrack('generate_lead', { form_id: 'agent_inquiry', is_duplicate: !!data.duplicate });
     document.getElementById('inquiryForm').reset();
   } catch(err){
     console.error(err);
@@ -2512,6 +2517,8 @@ async function sendAgentLead(payload){
   });
   const data = await res.json().catch(()=> ({}));
   if (!res.ok || data.error) throw new Error(data.error || 'שגיאה');
+  /* רק אחרי שהשרת אישר. ליד שנכשל בשליחה אינו ליד. */
+  if (window.shukTrack) shukTrack('generate_lead', { form_id: 'agent_owner_lead', is_duplicate: !!data.duplicate });
   return data;
 }
 
@@ -3120,6 +3127,7 @@ async function submitBuyerWizard(e){
        ‏assigned_to_agency מגיע מהשרת ולא מנוחש כאן: רק הוא יודע אם הפרטים
        באמת הגיעו לסוכן/ת (הסכמה שניתנה, ‏slug מוכר, מיגרציה שרצה), ומסך
        סיום שמבטיח משהו שלא קרה גרוע ממסך סיום סתמי. */
+    if (window.shukTrack) shukTrack('generate_lead', { form_id: 'agent_saved_search', is_duplicate: !!data.duplicate });
     const who = leadContext.name;
     document.getElementById('buyDoneText').textContent = data.duplicate
       ? 'החיפוש הזה כבר שמור אצלנו - נעדכן אתכם ברגע שיעלה נכס מתאים.'
@@ -3159,10 +3167,17 @@ function initBuyerWizard(agent, sb){
   // תיבת האזור נפתחת עם אזור הפעילות של הסוכן/ת — זה האזור שהמחפש/ת בא/ה בשבילו
   document.getElementById('buyArea').value = leadContext.city || '';
 
-  bindLeadBanner({
+  const openBuyerWizard = bindLeadBanner({
     banner:'buyerBanner', teaser:'buyerStartBtn', panel:'buyerPanel',
     onOpen(){ buyGoToStep(1); },
   });
+  /* ‏?need=1: קישור "טופס דרישות" שהסוכן/ת שולח/ת ללקוח/ה מה-CRM. הטופס נפתח
+     מיד וגולל אליו, כי מי שקיבל/ה קישור בוואטסאפ לא אמור/ה לחפש אותו בדף. */
+  if (new URLSearchParams(window.location.search).has('need')){
+    openBuyerWizard(true);
+    const bn = document.getElementById('buyerBanner');
+    if (bn) bn.scrollIntoView({ block:'start' });
+  }
 
   /* --- שלב 1: סוג החיפוש --- */
   document.getElementById('buyDealToggle').addEventListener('click', (e)=>{

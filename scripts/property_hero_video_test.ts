@@ -269,8 +269,8 @@ function check(name: string, ok: boolean) {
 
 const OBJECT = "https://obookujgolazrwycsiyn.supabase.co/storage/v1/object/public/property-images/a.jpg?token=1";
 const RENDER_BASE = "https://obookujgolazrwycsiyn.supabase.co/storage/v1/render/image/public/property-images/a.jpg";
-const RENDER = `${RENDER_BASE}?width=800&quality=70`;
-const RENDER_SET = [400, 800, 1200, 1600].map((w) => `${RENDER_BASE}?width=${w}&quality=70 ${w}w`).join(", ");
+const RENDER = `${RENDER_BASE}?width=800&resize=contain&quality=70`;
+const RENDER_SET = [400, 800, 1200, 1600].map((w) => `${RENDER_BASE}?width=${w}&resize=contain&quality=70 ${w}w`).join(", ");
 
 {
   const dom = makeDom();

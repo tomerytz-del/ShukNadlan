@@ -167,6 +167,12 @@ description: קובץ הלקוחות ומנוע ההתאמות בריפו של �
 הסגנון כולו תחת `.cc` ב-`crm.html`, כי `.match-card` ו-`.lead-actions`
 משותפים לכרטיסים אחרים. הפריסה לפי `@container` (רוחב הכרטיס) ולא `@media`.
 
+- **היסטוריית הקשר** ("🕓 היסטוריית קשר", `toggleClientCalls`): השיחות מהדפדפן, וכל השאר מ-
+  `client_timeline` - רק המגע של הסוכן/ת הנוכחי/ת, ובליד נעול בלי הודעה וסיכום. ערוץ חדש = `union all`
+  ב-`_contact_timeline` (הגוף המשותף ל-`client_timeline` ול-`lead_timeline`, ‏`20280117090000`) ותווית ב-`timelineItemHtml`. ‏`docs/client-matching.md`, "היסטוריית הקשר".
+- **התאמות לליד** (`lead_matches`): כרטיס בזיכרון שעובר ב-`client_property_match` - לא לשכפל כלל בפונקציה
+  הזו. בליד של בעלים, כרטיס בלי עיר אינו "מחפש/ת כזה", ובלי עיר או עסקה בליד אין התאמות.
+
 ## ‏4ד. המאגר השלישי (`property_shares`) ומספר ההתאמות בבוט
 
 - **שתי פונקציות בלבד כותבות ל-`property_shares`:** ‏`share_property_for_agent`

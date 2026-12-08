@@ -116,11 +116,6 @@ UNDECIDED_DEFINER_OK = {
     'public.platform_prior_rating':
         'ה-view agency_rating_scores קורא לה בהרשאות הקורא/ת - ‏PUBLIC_RPC '
         'ב-ops_agent/config.py.',
-    'public.compute_agency_rankings':
-        'סגורה במסד (proacl: service_role בלבד, נבדק 8.10.2026), אבל שורת '
-        'ה-revoke אינה בריפו.',
-    'public.compute_agent_rankings':
-        'כמו compute_agency_rankings.',
 }
 
 CREATE_RE = re.compile(

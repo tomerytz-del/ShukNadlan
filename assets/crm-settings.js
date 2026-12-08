@@ -574,6 +574,8 @@ const NOTIF_CADENCE_TYPE_GROUP = {
   new_lead: 'new_leads',
   onboarding_lead: 'new_leads',
   agenda_reminder: 'meetings',
+  agenda_daily: 'meetings',
+  board_price_drop: 'matches',
   showcase_meeting: 'meetings',
   open_demand: 'open_demand',
   listing_match: 'matches',
@@ -599,6 +601,7 @@ const NOTIF_CADENCE_TYPE_GROUP = {
   market_alert: 'system_mentor',
   collab_offer: 'system_mentor',
   exclusivity_taken: 'system_mentor',
+  external_exclusivity: 'system_mentor',
   retention_warning: 'system_mentor',
   platform_broadcast: 'system_mentor',
   unpublished_nudge: 'system_mentor',
@@ -705,14 +708,37 @@ function syncCadenceOffConfirm() {
   });
 }
 
-function focusNotifCadence(focus) {
+/* קישור עם focus מצייר רק אחרי ששורת ההעדפות נטענה. ציור מוקדם מראה
+   ברירות מחדל, ושמירה בחלון הזה נחסמת (notifPrefsReady) ואז נדרסת
+   בציור שאחרי הטעינה. בלי focus אין המתנה: סימון ההגעה לא נחסם. */
+function lockNotifScreen(on){
+  const screen = document.getElementById('npScreen');
+  if (!screen) return;
+  if (on && !notifPrefsReady) screen.setAttribute('data-ui-lock', '');
+  else screen.removeAttribute('data-ui-lock');
+}
+
+async function focusNotifCadence(focus) {
   let id = focus === 'lead_wa' || focus === 'cadence_new_lead' ? 'new_leads' : String(focus || '').replace(/^cadence_/, '');
   if (!NOTIF_CADENCE_GROUP_IDS.includes(id)) id = 'new_leads';
-  if (typeof renderNotifScreen === 'function') renderNotifScreen();
-  setTimeout(() => {
-    const el = document.getElementById('npCadence-' + id);
-    if (el && typeof scrollToTopOf === 'function') scrollToTopOf(el);
-  }, 400);
+  lockNotifScreen(true);
+  let pending = typeof notifPrefsLoad !== 'undefined' ? notifPrefsLoad : null;
+  if (!pending && typeof notifPrefsWhenStarted === 'function') {
+    // אין טעינה עדיין. מנעול בלי הבטחה נשאר לתמיד, אז משחררים עד שהיא מתחילה.
+    lockNotifScreen(false);
+    await notifPrefsWhenStarted();
+    pending = typeof notifPrefsLoad !== 'undefined' ? notifPrefsLoad : null;
+    lockNotifScreen(true);
+  }
+  if (pending && typeof pending.then === 'function') {
+    try { await pending; } catch (e) { /* בלי השורה לא מציירים ברירת מחדל */ }
+  }
+  // כשל ראשון (crmNeed) נגמר בלי notifPrefsReady. המנעול נשאר עד הציור
+  // של הניסיון הבא: renderNotifPrefs מוריד אותו.
+  if (!notifPrefsReady) return;
+  lockNotifScreen(false);
+  const el = document.getElementById('npCadence-' + id);
+  if (el && typeof scrollToTopOf === 'function') scrollToTopOf(el);
 }
 
 let notifPrefsReady = false;
@@ -1015,7 +1041,13 @@ function syncNotifScreen(){
 
 /* נקראות מ-loadNotifPrefs ומ-loadReminders ב-crm.js, ומהשמירה של מספר
    הוואטסאפ (syncNotifWaNote) */
-function renderNotifPrefs(){ notifPrefsReady = true; renderNotifScreen(); }
+function renderNotifPrefs(){
+  notifPrefsReady = true;
+  // גם אם focusNotifCadence כבר חזר (כשל טעינה, או קישור לפני שהטעינה התחילה).
+  const screen = document.getElementById('npScreen');
+  if (screen) screen.removeAttribute('data-ui-lock');
+  renderNotifScreen();
+}
 function renderReminderPrefs(){ remindersReady = true; renderNotifScreen(); renderQuietEditors(); }
 function syncNotifWaNote(){ syncNotifScreen(); }
 
@@ -1179,16 +1211,19 @@ function wireNotifScreen(){
   quietBars.np = { isDirty: () => !!(notifBar && notifBar.isDirty()), setBaseline: () => notifBar && notifBar.setBaseline() };
 
   screen.addEventListener('input', e => {
+    if (screen.hasAttribute('data-ui-lock')) return;
     if (e.target.closest('#npQuietEditor')) quietPaint('np');
     applyCadenceGroupToTypeToggles();
     syncCadenceOffConfirm();
     syncNotifScreen();
   });
   screen.addEventListener('change', e => {
+    if (screen.hasAttribute('data-ui-lock')) return;
     if (e.target.closest('#npQuietEditor')) quietPaint('np');
   });
 
   screen.addEventListener('click', e => {
+    if (screen.hasAttribute('data-ui-lock')) return;
     const offYes = e.target.closest('[data-cadence-off-yes]');
     if (offYes) {
       cadenceOffArmed.add(offYes.getAttribute('data-cadence-off-yes'));

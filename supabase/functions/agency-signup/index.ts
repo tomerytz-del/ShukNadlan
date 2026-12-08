@@ -5,7 +5,7 @@ import { announcePlatformSignup } from "../_shared/platform-signup-alert.ts";
 import { checkBrokerLicense, licenseSummary } from "../_shared/broker-license-gate.ts";
 import { cleanAgencyAddress, resolveAgencyCityId } from "../_shared/agency-city.ts";
 import { cleanServiceMarkets, serviceAreaText } from "../_shared/service-markets.ts";
-import { writeVisitInsert } from "../_shared/visit-attr.ts";
+import { writeVisitInsert, writeClickIds } from "../_shared/visit-attr.ts";
 
 // פתיחת משרד חדש ("פתיחת משרד"). זו הדרך היחידה שמישהו נכנסת
 // למערכת לראשונה (רובמנו) — אין הרשמה עצמאית לסוכן, רק למשרד.
@@ -185,6 +185,8 @@ Deno.serve(async (req: Request) => {
       await supabase.from("agencies").delete().eq("id", agency.id);
       return json({ error: "db_error", detail: memberErr.message }, 500);
     }
+    // אחרי שהמשרד, המשתמש והכרטיס נוצרו: בכשל קודם המשרד נמחק.
+    await writeClickIds(supabase, "office_signup", agency.id, body);
 
     // ---------------------------------------------------------------------
     // אישור הקוד האתי

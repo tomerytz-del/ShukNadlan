@@ -222,7 +222,7 @@
     if (at < 0) return s;
     var path = s.slice(at + RENDER_MARK.length).split(/[?#]/)[0];
     if (!path) return s;
-    return s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=' + w + '&quality=70';
+    return s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=' + w + '&resize=contain&quality=70';
   }
   /* ‏src + ‎data-full‎ + חזרה למקור בכשל, כמחרוזת מאפיינים מוכנה ל-‎<img>‎. */
   function imgAttrs(u, w) {

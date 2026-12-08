@@ -16,11 +16,13 @@ on:
       - "scripts/ops_market_data_test.py"
       - "scripts/ops_deal_sync_test.py"
       - "scripts/ops_agency_no_city_test.py"
+      - "scripts/ops_neighborhood_pins_test.py"
       - "scripts/ops_market_snapshot_test.py"
       - "scripts/ops_make_scenario_test.py"
       - "scripts/ops_workflow_health_test.py"
       - "scripts/ops_probe_codes_test.py"
       - "scripts/ops_rpc_sample_test.py"
+      - "scripts/ops_seq_scan_test.py"
       - "scripts/ops_search_rules_test.py"
       - "scripts/ops_area_names_test.py"
       - "scripts/ops_search_words_test.py"
@@ -29,6 +31,7 @@ on:
       - "scripts/ops_live_queue_test.py"
       - "scripts/ops_frontend_images_test.py"
       - "scripts/ops_engine_silent_test.py"
+      - "scripts/ops_inventory_sync_test.py"
       - "scripts/ops_ads_test.py"
       - "scripts/check_markets.py"
       - "assets/markets.js"
@@ -42,11 +45,13 @@ on:
       - "scripts/ops_market_data_test.py"
       - "scripts/ops_deal_sync_test.py"
       - "scripts/ops_agency_no_city_test.py"
+      - "scripts/ops_neighborhood_pins_test.py"
       - "scripts/ops_market_snapshot_test.py"
       - "scripts/ops_make_scenario_test.py"
       - "scripts/ops_workflow_health_test.py"
       - "scripts/ops_probe_codes_test.py"
       - "scripts/ops_rpc_sample_test.py"
+      - "scripts/ops_seq_scan_test.py"
       - "scripts/ops_search_rules_test.py"
       - "scripts/ops_area_names_test.py"
       - "scripts/ops_search_words_test.py"
@@ -55,6 +60,7 @@ on:
       - "scripts/ops_live_queue_test.py"
       - "scripts/ops_frontend_images_test.py"
       - "scripts/ops_engine_silent_test.py"
+      - "scripts/ops_inventory_sync_test.py"
       - "scripts/ops_ads_test.py"
       - "scripts/check_markets.py"
       - "assets/markets.js"
@@ -98,6 +104,10 @@ jobs:
       - name: ‏agency_no_city מדווחת בדיוק מתי שצריך
         run: python3 scripts/ops_agency_no_city_test.py
 
+      # ‏נכס מדויק בלי שכונה: חפיפת פוליגונים, מחוץ לכולם, ועיר בלי פוליגונים.
+      - name: ‏neighborhood_pin מדווחת בדיוק מתי שצריך
+        run: python3 scripts/ops_neighborhood_pins_test.py
+
       # ‏התמונה השמורה של פאנל השווקים: שוק שהרענון שלו נכשל, ורענון שנעצר.
       # שקט כשהטבלה עוד לא קיימת ובסבב אחד באיחור (20270629090000).
       - name: ‏market_snapshot מדווחת בדיוק מתי שצריך
@@ -123,6 +133,11 @@ jobs:
       - name: ‏שאילתה איטית נושאת את שם הפונקציה
         run: python3 scripts/ops_rpc_sample_test.py
 
+      # ‏seq_scan נמדד בסריקות ליום ולא במונה המצטבר, ומשפט מתוך פקודת cron
+      # מזוהה ככזה. על pwa_install_events ו-csm_notify_run ב-6.12.2026.
+      - name: ‏seq_scan לפי קצב, ופקודת cron מזוהה
+        run: python3 scripts/ops_seq_scan_test.py
+
       # ‏פונקציות פומביות מוצהרות (PUBLIC_RPC): משתיקות רק קריאה, וכל שם קיים.
       - name: ‏anon_secdef מדווחת בדיוק מתי שצריך
         run: python3 scripts/ops_anon_rpc_test.py
@@ -141,6 +156,8 @@ jobs:
       # ‏30.11.2026 (58.4 שעות בלי מבזק, שש ריצות ירוקות).
       - name: ‏engine_silent מבדיל בין "לא רץ" ל"אין מה לשמור"
         run: python3 scripts/ops_engine_silent_test.py
+      - name: inventory_sync_silent
+        run: python3 scripts/ops_inventory_sync_test.py
 
       # ‏קונסולת השיווק (probes/ads.py): טוקן פג נמדד על הקריאה האחרונה,
       # וקמפיין תנועה שמעולם לא הביא לידים אינו "קמפיין בלי לידים".

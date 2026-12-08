@@ -42,7 +42,7 @@ PROBE_CODES = {
     "database": ("cron_", "queue_", "engine_", "slow_query", "heavy_query",
                  "seq_scan", "table_bloat", "cache_hit_low", "unused_index",
                  "unindexed_fk", "connections_", "idle_in_transaction",
-                 "stat_statements_"),
+                 "stat_statements_", "inventory_sync_"),
     # ‏"public_" מכסה גם public_bucket וגם public_edge_function
     "security": ("rls_", "anon_", "secdef_", "public_", "key_in_",
                  "target_blank", "mixed_content", "open_edge_function",
@@ -53,6 +53,8 @@ PROBE_CODES = {
     # קוד שאינו מכוסה כאן, כי זו כבר הפעם השלישית (אחרי "make_").
     "behavior": ("views_without_leads", "pwa_", "alerts_failing", "leads_",
                  "listings_", "saved_search_", "market_", "agency_",
+                 # ‏נכס מדויק בלי שכונה (‏_neighborhood_pins)
+                 "neighborhood_pin_",
                  # ‏ליבת החיפוש מול פונקציות המסד (‏_search_rules_drift)
                  "search_rules_",
                  # ‏שמות מקום שלא זוהו (‏_area_names_unrecognized)

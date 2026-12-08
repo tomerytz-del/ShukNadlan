@@ -29,6 +29,8 @@ export type AiFeature =
   | "transcribe"
   | "image_classify"
   | "image_visualize"
+  | "image_declutter"
+  | "image_tidy"
   | "showcase_branding"
   | "lead_analyzer"
   | "news_analyzer"
@@ -37,6 +39,8 @@ export type AiFeature =
   | "csm_call"
   | "csm_review"
   | "csm_insights"
+  // המנטור עובר על שיחה של סוכן/ת: התנגדויות ועצות (twilio-voice, docs/call-tracking.md)
+  | "call_review"
   | "gabriela_csm"
   // טיוטות תיאור לדפי השכונות (docs/neighborhood-pages.md)
   | "neighborhood_describe"
@@ -44,6 +48,8 @@ export type AiFeature =
   | "platform_coach"
   // קריאת תוכנית דירה לסיור התלת-ממדי (plan-model, docs/plan-3d-tour.md)
   | "plan_read"
+  // קריאת הסכם בלעדיות שהועלה מחוץ למערכת (agreement-upload, docs/external-exclusivity.md)
+  | "external_agreement_read"
   // הדמיה שהוגשה מהמטמון בלי קריאה למודל (‏units = מספר התמונות) - כדי למדוד את שיעור הפגיעה
   | "viz_cache_hit";
 
