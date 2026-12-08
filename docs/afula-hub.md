@@ -22,7 +22,8 @@
 
 ה-H1, הקישורים והבלוקים נכתבים ל-`#hubBody` לפני `<!--/hub-->`.
 ה-canonical נכתב מהכתובת לפני הקריאה למסד. `cache: "manual"`, ומטמון
-ההצלחה הוא שעה עם `stale-while-revalidate` של יממה.
+ההצלחה הוא שעה עם `stale-while-revalidate` של יממה. השורה ב-`sitemap.xml`
+מופיעה גם ב-`llms.txt`, תחת «דפי נחיתה».
 
 תמונת הכרטיס הראשון היא ה-LCP של הבלוק: `fetchpriority="high"`, בלי
 `loading="lazy"`, ו-`preload` לאותה כתובת `render/image` (רוחב 800).
