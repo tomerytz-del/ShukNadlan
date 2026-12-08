@@ -3329,7 +3329,7 @@ function openPropertyFilterFromParam(filter){
   if (rows.length === 1) openPropertyFromParamKeepFilters(rows[0].id);
 }
 
-/* ‏?status=active|unpublished|sold|rented|archived לצד ?goto=accProperties.
+/* ‏?status=active|unpublished|negotiation|sold|rented|archived לצד ?goto=accProperties.
    "הכול" אחרי list_properties עם סטטוס. ערך שאינו בבורר לא נוגע בסינון. */
 function openPropertyStatusFromParam(status){
   const sel = document.getElementById('propStatusFilter');
@@ -16953,7 +16953,8 @@ function filterProperties(rows, f){
     neighborhood_name: neighborhoodById.get(p.neighborhood_id)?.name || '' }), propertyNamesBlob);
   propQueryNote = query ? query.note : '';
   return rows.filter(p => {
-    if (f.status && p.status !== f.status) return false;
+    // "במשא ומתן" אינו ערך של status (propertyInNegotiation). "ירד מפרסום" כולל אותו.
+    if (f.status === 'negotiation' ? !propertyInNegotiation(p) : (f.status && p.status !== f.status)) return false;
     if (f.deal && p.deal_type !== f.deal) return false;
     if (f.type && p.property_type !== f.type) return false;
     if (f.city && p.city !== f.city) return false;

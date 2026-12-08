@@ -391,3 +391,9 @@ insert properties (status='unpublished')
   ומתן. השעון הוא `properties.negotiation_checked_at`: נקבע בכניסה למצב
   (`properties_negotiation_clock`) ומתקדם בכל שאלה. התשובה היא פעולה בכרטיס או
   הודעה לגבריאלה; אין כפתורי תשובה בוואטסאפ.
+- **לראות ולסנן:** ב"הנכסים שלי" - האפשרות "במשא ומתן" בבורר הסטטוס
+  (`#propStatusFilter`, וגם `?status=negotiation`), וצ'יפ עם מונה ב"דורש תשומת
+  לב" (`PR_SMART`). שניהם לפי ההיקף שעל המסך, ולכן מנהל/ת שבחר/ה "כל המשרד"
+  רואה את של כל הסוכנים. "ירד מפרסום" כולל גם אותם. אצל גבריאלה:
+  `list_properties` עם `status = negotiation` (ולמנהל/ת, עם `of_agent`).
+

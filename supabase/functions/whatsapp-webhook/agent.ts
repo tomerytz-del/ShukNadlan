@@ -853,8 +853,10 @@ const TOOLS: Anthropic.Tool[] = [
         },
         status: {
           type: "string",
-          enum: STATUSES,
-          description: "סינון לפי סטטוס. ברירת מחדל: כל הסטטוסים.",
+          enum: SET_STATUSES,
+          description:
+            "סינון לפי סטטוס. ברירת מחדל: כל הסטטוסים. negotiation = הנכסים שבמשא ומתן " +
+            "(\"אילו נכסים במשא ומתן\"). unpublished = כל מה שירד מפרסום, כולל אלה.",
         },
         limit: { type: "integer", description: "כמה להחזיר. ברירת מחדל 20, מקסימום 200." },
         of_agent: {
@@ -3833,7 +3835,7 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
   const build = (or: string | null) => {
     let query = ctx.supabase
       .from("properties")
-      .select("id, listing_number, title, address, city, street, price, rooms, deal_type, status, created_at")
+      .select("id, listing_number, title, address, city, street, price, rooms, deal_type, status, unpublished_origin, created_at")
       .eq("agent_id", ownerId)
       .order("created_at", { ascending: false })
       .limit(limit);
@@ -3846,7 +3848,11 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
       .select("id", { count: "exact", head: true })
       .eq("agent_id", ownerId);
     if (other) counter = counter.eq("agency_id", ctx.agent.agency_id);
-    if (status) {
+    // "במשא ומתן" אינו ערך של status: unpublished עם המקור negotiation
+    if (status === "negotiation") {
+      query = query.eq("status", "unpublished").eq("unpublished_origin", "negotiation");
+      counter = counter.eq("status", "unpublished").eq("unpublished_origin", "negotiation");
+    } else if (status) {
       query = query.eq("status", status);
       counter = counter.eq("status", status);
     }
@@ -3865,11 +3871,12 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
   const wantFuzzy = !!q && !/^\d+$/.test(q);
   let scan = ctx.supabase
     .from("properties")
-    .select("id, listing_number, title, address, city, price, rooms, deal_type, status, created_at, street, house_number")
+    .select("id, listing_number, title, address, city, price, rooms, deal_type, status, unpublished_origin, created_at, street, house_number")
     .eq("agent_id", ownerId)
     .order("created_at", { ascending: false })
     .limit(FUZZY_SCAN_LIMIT);
-  if (status) scan = scan.eq("status", status);
+  if (status === "negotiation") scan = scan.eq("status", "unpublished").eq("unpublished_origin", "negotiation");
+  else if (status) scan = scan.eq("status", status);
   if (other) scan = scan.eq("agency_id", ctx.agent.agency_id);
 
   const [first, firstCount, scanRes] = await Promise.all([
@@ -3908,12 +3915,13 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
     [...data, ...variants].slice(0, limit) as Record<string, unknown>[],
   );
   const rows = shownRows.map((p) => {
-    const { street: _street, house_number: _house, ...rest } = p;
-    return rest;
+    const { street: _street, house_number: _house, unpublished_origin: origin, ...rest } = p;
+    // המודל רואה "negotiation" כסטטוס, כמו שהוא כותב אותו ב-set_property_status
+    return rest.status === "unpublished" && origin === "negotiation" ? { ...rest, status: "negotiation" } : rest;
   });
   // סטטוס שה-CRM מסנן (propStatusFilter). חיפוש חופשי בעברית אינו נתיב,
   // ולכן "הכול" אינו מתיימר להיות תוצאת החיפוש.
-  const propertiesCategory = status && (STATUSES as readonly string[]).includes(status)
+  const propertiesCategory = status && (SET_STATUSES as readonly string[]).includes(status)
     ? `/crm?goto=accProperties&status=${status}`
     : "/crm?goto=accProperties";
   // בורר חיפוש (origin lookup). הנתיב להשוואה בלי wc ו-wt, אחרת כל שורה
