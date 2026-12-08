@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Iterator
 
 from ..config import ENGINES, QUEUES
@@ -484,9 +485,41 @@ def _rpc_name(sample: str | None) -> str | None:
     return None
 
 
-def _is_cron(m: dict) -> bool:
-    """פקודת cron (`net.http_post`), עם שער בכותרת או בלעדיו."""
-    return "net.http_post" in (m["sample"] or "")
+def _is_cron(m: dict, cron_commands: tuple[str, ...] = ()) -> bool:
+    """פקודת cron: `net.http_post`, או משפט שיושב בפקודה של job ב-pg_cron.
+
+    ‏pg_stat_statements רושם כל משפט בפקודה מרובת משפטים בנפרד, ולכן
+    ‏`select public.csm_notify_run()` - המשפט הראשון של ה-job ‏`csm-notify`,
+    שרץ כל דקה - נראה כמו שאילתה רגילה וקיבל את ההנחיה "האם צריך לקרוא לה
+    כל כך הרבה" במקום את זו של החיבור הקר (6.12.2026: ‏42ms לקריאה על
+    טבלאות של עשרות שורות, כשכל משפט בה רץ ב-0.1ms בחיבור חם).
+    """
+    sample = (m["sample"] or "").strip()
+    if "net.http_post" in sample:
+        return True
+    # לפי שם הפונקציה ולא לפי הטקסט: pg_stat_statements מחליף קבועים ב-$1,
+    # ולכן `select public.x_run(50)` שבפקודה נרשם כ-`select public.x_run($1)`.
+    # רק משפט ש**מתחיל** בקריאה, כך ש-RPC של PostgREST לאותה פונקציה אינו cron.
+    found = re.match(r"select\s+(public\.[a-z_0-9]+\()", sample, re.IGNORECASE)
+    if not found:
+        return False
+    call = found.group(1).lower()
+    return any(call in command.lower() for command in cron_commands)
+
+
+def _cron_commands(ctx) -> tuple[str, ...]:
+    """הפקודות של ה-jobs הפעילים, ברווח אחד - כמו הדגימה ב-`_SAMPLE_SQL`."""
+    try:
+        rows = ctx.db.rows(
+            """
+            select regexp_replace(command, '[[:space:]]+', ' ', 'g') as command
+              from cron.job
+             where active
+            """
+        )
+    except Exception:  # noqa: BLE001
+        return ()  # ‏בלי הרשימה נשארים עם הזיהוי לפי net.http_post
+    return tuple(str(row["command"]) for row in rows if row["command"])
 
 
 # פקודת cron (‏`net.http_post ... where <gate>()`) נמדדת בחיבור **קר**:
@@ -671,6 +704,7 @@ def _slow_queries(ctx) -> Iterator[Finding]:
 
     measured = [_measure(row, samples) for row in rows]
     measured.sort(key=lambda m: m["sec_per_day"], reverse=True)
+    cron_commands = _cron_commands(ctx)
 
     for m in measured[:10]:
         evidence = {
@@ -717,7 +751,7 @@ def _slow_queries(ctx) -> Iterator[Finding]:
                        "בלבד. %s"
                        % (m["sec_per_day"], m["calls_per_day"], m["mean_ms"],
                           _window_text(m)),
-                suggestion=_CRON_COLD_START_HINT if _is_cron(m) else
+                suggestion=_CRON_COLD_START_HINT if _is_cron(m, cron_commands) else
                            "כל קריאה נראית זולה, ולכן היא לא מופיעה בשום דוח "
                            "'שאילתות איטיות'. השאלה כאן אינה כמה היא לוקחת אלא "
                            "האם צריך לקרוא לה כל כך הרבה.",
@@ -778,8 +812,42 @@ def _window_text(m: dict) -> str:
     return "נמדד על פני %s — אין עדיין דגימה קודמת להשוות אליה." % span
 
 
+def _seq_rate(seq_scan: int, reset_age_sec: float, prev: dict | None) -> dict:
+    """סריקות רצף **ליום**, מול הדגימה הקודמת אם יש כזו.
+
+    ‏`pg_stat_user_tables.seq_scan` הוא מונה מצטבר מאז איפוס הסטטיסטיקה,
+    בדיוק כמו `pg_stat_statements` - ואותו לקח (`_slow_queries`): ממצא שנשען
+    על הסכום אינו יכול להיסגר, והסף אומר דבר אחר בכל יום. ‏6.12.2026:
+    ‏`pwa_install_events` דווחה על 1,255 סריקות - שנצברו ב-135 יום, כלומר 9
+    ביום, והממצא נפתח רק כי הטבלה חצתה 2,000 שורות.
+
+    קודם כול דלתא מול הדגימה שנשמרה ב-`evidence` של הסריקה הקודמת; בלי בסיס
+    (טבלה שלא דווחה מעולם), או כשהמונה ירד (איפוס), נופלים לממוצע מאז
+    האיפוס - שמותח את החלון ושוגה לכיוון הבטוח.
+    """
+    scans, window_sec, source = seq_scan, reset_age_sec, "lifetime"
+    if prev is not None:
+        prev_scans = prev.get("seq_scan")
+        prev_age = float(prev.get("age_sec") or 0.0)
+        if (prev_scans is not None and prev_age > 0
+                and seq_scan >= int(prev_scans)
+                and (reset_age_sec <= 0 or reset_age_sec >= prev_age)):
+            scans = seq_scan - int(prev_scans)
+            window_sec = prev_age
+            source = "delta"
+    if window_sec <= 0:
+        # אין דגימה קודמת וגם אין תאריך איפוס: אין חלון, ולכן אין קצב. שקט
+        # עדיף על חלוקה ברצפת השעה, שהייתה מנפחת מונה של חודשים פי אלף.
+        return {"per_day": 0.0, "window_sec": 0.0, "source": source}
+    days = max(window_sec, _RATE_FLOOR_SEC) / 86_400.0
+    return {"per_day": scans / days, "window_sec": window_sec, "source": source}
+
+
 def _seq_scans(ctx) -> Iterator[Finding]:
-    """סריקת טבלה מלאה על טבלה גדולה = אינדקס חסר שממתין לקרות."""
+    """סריקת טבלה מלאה על טבלה גדולה = אינדקס חסר שממתין לקרות.
+
+    הסף הוא על **קצב** (סריקות ליום, `_seq_rate`) ולא על המונה המצטבר.
+    """
     t = ctx.settings.thresholds
     ctx.count()
     rows = ctx.db.rows(
@@ -788,30 +856,65 @@ def _seq_scans(ctx) -> Iterator[Finding]:
                seq_scan,
                idx_scan,
                n_live_tup                     as live_rows,
-               seq_tup_read / greatest(seq_scan, 1) as rows_per_scan
+               seq_tup_read / greatest(seq_scan, 1) as rows_per_scan,
+               (select extract(epoch from (now() - stats_reset))
+                  from pg_stat_database
+                 where datname = current_database()) as reset_age_sec
           from pg_stat_user_tables
          where schemaname = 'public'
-           and seq_scan >= %s
            and n_live_tup >= %s
            and seq_scan > coalesce(idx_scan, 0)
          order by seq_tup_read desc
-         limit 10
+         limit 50
         """,
-        (t.seq_scan_min_scans, t.seq_scan_min_rows),
+        (t.seq_scan_min_rows,),
     )
+    samples: dict[str, dict] = {}
+    if rows and ctx.db.has_table("ops_findings"):
+        try:
+            for prev in ctx.db.rows(
+                """
+                select subject,
+                       (evidence->>'seq_scan')::bigint         as seq_scan,
+                       extract(epoch from (now() - last_seen)) as age_sec
+                  from public.ops_findings
+                 where code = 'seq_scan'
+                   and subject is not null
+                   and evidence ? 'seq_scan'
+                 order by last_seen desc
+                """
+            ):
+                samples.setdefault(str(prev["subject"]), prev)
+        except Exception:  # noqa: BLE001
+            samples = {}  # ‏בלי בסיס נופלים לממוצע מאז האיפוס, לא מפילים את ה-probe
+
     for row in rows:
+        rate = _seq_rate(int(row["seq_scan"] or 0),
+                         float(row["reset_age_sec"] or 0.0),
+                         samples.get(str(row["table_name"])))
+        if rate["per_day"] < t.seq_scan_min_per_day:
+            continue
         yield Finding(
             area="performance", code="seq_scan", severity="medium",
             subject=row["table_name"],
             title="סריקה מלאה על %s" % row["table_name"],
-            detail="%d סריקות רצף מול %d שימושי אינדקס, %d שורות בטבלה."
-                   % (row["seq_scan"], row["idx_scan"] or 0, row["live_rows"]),
+            detail="%.0f סריקות רצף ביום, כ-%d שורות בכל סריקה, %d שורות "
+                   "בטבלה. %s מאז איפוס הסטטיסטיקה: %d סריקות רצף מול %d "
+                   "שימושי אינדקס."
+                   % (rate["per_day"], row["rows_per_scan"] or 0,
+                      row["live_rows"], _window_text(rate),
+                      row["seq_scan"], row["idx_scan"] or 0),
             suggestion="לזהות את השאילתה (ראו 'שאילתה איטית' באותו דוח) ולהוסיף "
                        "אינדקס במיגרציה. ‏**לא** להריץ create index ידנית — "
                        "זה מפיל את צינור המיגרציות (CLAUDE.md).",
-            metric=float(row["seq_scan"]), metric_unit="סריקות",
+            metric=round(rate["per_day"], 1), metric_unit="סריקות/יום",
             evidence={"live_rows": row["live_rows"],
-                      "rows_per_scan": float(row["rows_per_scan"] or 0)},
+                      "rows_per_scan": float(row["rows_per_scan"] or 0),
+                      "window_hours": round(rate["window_sec"] / 3_600.0, 1),
+                      "window_source": rate["source"],
+                      # הדגימה הגולמית - **הבסיס של הסריקה הבאה**. בלי המפתח
+                      # הזה הבדיקה חוזרת בשקט לממוצע מאז האיפוס.
+                      "seq_scan": int(row["seq_scan"] or 0)},
         )
 
 
