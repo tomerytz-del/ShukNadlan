@@ -1482,8 +1482,10 @@ function streetWithoutCity(address: string, city: string): string {
   const raw = address.replace(/\s+/g, " ").trim();
   const place = city.trim();
   if (!raw || !place) return raw;
+  if (raw === place) return "";
   const escCity = place.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return raw.replace(new RegExp(`(?:\\s*,\\s*|\\s+)${escCity}\\s*$`), "").replace(/[,\s]+$/, "").trim();
+  const stripped = raw.replace(new RegExp(`(?:\\s*,\\s*|\\s+)${escCity}\\s*$`), "").replace(/[,\s]+$/, "").trim();
+  return stripped === place ? "" : stripped;
 }
 
 async function agencyMeta(slug: string, canonical: string): Promise<MetaResult> {

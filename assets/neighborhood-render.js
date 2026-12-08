@@ -333,9 +333,10 @@
   function guideQuery(slug) {
     var raw = String(slug || '').trim();
     if (!raw) return '';
-    /* % _ * הם תווי ilike, ופסיק חותך את or. בורחים לפני הדפוס. */
-    var safe = raw.replace(/[%_*,]/g, function (ch) { return '\\' + ch; });
-    function pat(s) { return 'slug.ilike.' + encodeURIComponent(s); }
+    /* % _ * הם תווי ilike. פסיק וגרשיים שייכים לתחביר של or, ולכן הערך
+       עטוף בגרשיים כפולים כפי ש-PostgREST דורש. */
+    var safe = raw.replace(/[%_*]/g, function (ch) { return '\\' + ch; }).replace(/"/g, '""');
+    function pat(s) { return 'slug.ilike.' + encodeURIComponent('"' + s + '"'); }
     return 'or=(' + [pat(safe), pat('*-' + safe + '-*'), pat('*-' + safe), pat(safe + '-*')].join(',') + ')';
   }
 

@@ -1911,7 +1911,7 @@ async function loadAgentProfile(){
 
     if (agent.agency_id){
       const { data: agency } = await sb.from('agencies')
-        .select('name, slug, logo_url, cover_url, colors, address').eq('id', agent.agency_id).maybeSingle();
+        .select('name, slug, logo_url, cover_url, colors').eq('id', agent.agency_id).maybeSingle();
       agent.agencies = agency || null;
     }
 

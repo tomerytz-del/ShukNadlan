@@ -315,8 +315,10 @@
     var raw = String(address || "").replace(/\s+/g, " ").trim();
     var place = String(city || "").trim();
     if (!raw || !place) return raw;
+    if (raw === place) return "";
     var escCity = place.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return raw.replace(new RegExp("(?:\\s*,\\s*|\\s+)" + escCity + "\\s*$"), "").replace(/[,\s]+$/, "").trim();
+    var stripped = raw.replace(new RegExp("(?:\\s*,\\s*|\\s+)" + escCity + "\\s*$"), "").replace(/[,\s]+$/, "").trim();
+    return stripped === place ? "" : stripped;
   }
 
   function entry(name, url, locality) {
