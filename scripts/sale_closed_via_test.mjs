@@ -67,7 +67,7 @@ check("בלי מכירות או בלי נתון: אין שורה", html(null) ==
 const row = html({ sold: 5, office: 2, other_agent: 1, owner_direct: 0, other: 0, unreported: 2 });
 check("השורה סופרת, מדלגת על אפסים ואומרת שהעסקאות לא השתנו",
   /<b>5<\/b> מכירות נסגרו/.test(row) && /דרך המשרד: <b>2<\/b>/.test(row) && /לא דווח: <b>2<\/b>/.test(row) &&
-  !/הבעלים/.test(row) && /עדיין נספרת בעסקאות/.test(row), row);
+  !/הבעלים/.test(row) && /אינה נספרת בעסקאות/.test(row), row);
 check("מכירה אחת בלשון יחיד", /מכירה אחת<\/b> נסגרה/.test(html({ sold: 1, office: 1 })));
 check("הדאשבורד קורא ל-office_closing_split במקביל ואינו נופל בכשל",
   /office_closing_split/.test(dash) && /Promise\.all\(\[\s*sb\.rpc\('office_dashboard'/.test(dash) && /\.then\(r => r, \(\) => \(\{ error: true \}\)\)/.test(dash));
