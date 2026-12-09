@@ -627,31 +627,45 @@ function cityCrumbPath(p: Record<string, unknown>): string {
   return "/afula";
 }
 
-function listingCrumbs(p: Record<string, unknown>, title: string, url: string) {
+/* ‏BreadcrumbList דורשת `item` לכל פריט חוץ מהאחרון, ופריט אמצעי בלי כתובת
+   פוסל את כל הפירור בגוגל (נמדד ב-9.12.2026: 43 מתוך 358 נכסים פעילים, 41 מהם
+   בעיר בלי דף ו-2 בשכונת עפולה שאינה במילון). לכן פריט בלי יעד נשמט מהנתונים
+   המובנים, והפירור הגלוי ממשיך להראות אותו כטקסט (listingCrumbHtml).
+   דף השכונה בא קודם מהמסד (hoodPageOf), ורק אחריו ממילון עפולה. */
+function listingCrumbs(
+  p: Record<string, unknown>, title: string, url: string, hoodPage: { name: string; url: string } | null = null,
+) {
   const city = String(p.city || "").trim();
   const hood = propertyHoodName(p);
   const items: Record<string, unknown>[] = [
     { "@type": "ListItem", position: 1, name: "דף הבית", item: `${SITE}/` },
   ];
   if (city) {
-    const cityItem: Record<string, unknown> = { "@type": "ListItem", position: items.length + 1, name: city };
     const path = cityCrumbPath(p);
-    if (path) cityItem.item = `${SITE}${path === "/" ? "/" : path}`;
-    items.push(cityItem);
+    if (path) items.push({ "@type": "ListItem", position: items.length + 1, name: city, item: `${SITE}${path}` });
   }
   if (hood && hood !== city) {
-    const slug = city === "עפולה" ? AFULA_HOODS[hood] : "";
-    const hoodItem: Record<string, unknown> = { "@type": "ListItem", position: items.length + 1, name: hood };
-    if (slug) hoodItem.item = `${SITE}/n/afula/${encodeURIComponent(slug)}`;
-    items.push(hoodItem);
+    const href = crumbHoodHref(p, hood, hoodPage);
+    if (href) items.push({ "@type": "ListItem", position: items.length + 1, name: hood, item: `${SITE}${href}` });
   }
   items.push({ "@type": "ListItem", position: items.length + 1, name: title, item: url });
   return items;
 }
 
+/* היעד של פריט השכונה בפירור: הדף מהמסד, ואחרת מילון עפולה. בלי slug אין יעד. */
+function crumbHoodHref(
+  p: Record<string, unknown>, hood: string, hoodPage: { name: string; url: string } | null,
+): string {
+  if (hoodPage) return hoodPage.url.replace(SITE, "");
+  const slug = String(p.city || "").trim() === "עפולה" ? AFULA_HOODS[hood] : "";
+  return slug ? `/n/afula/${encodeURIComponent(slug)}` : "";
+}
+
 /* הפירור הגלוי. אותו סדר ואותם יעדים כמו listingCrumbs. #propCrumbs ריק
    ב-property.html, ו-renderPropCrumbs כותב את אותו HTML כשהשרת לא הספיק. */
-function listingCrumbHtml(p: Record<string, unknown>, title: string): string {
+function listingCrumbHtml(
+  p: Record<string, unknown>, title: string, hoodPage: { name: string; url: string } | null = null,
+): string {
   const city = String(p.city || "").trim();
   const hood = propertyHoodName(p);
   const bits = [`<li><a href="/">דף הבית</a></li>`];
@@ -662,9 +676,9 @@ function listingCrumbHtml(p: Record<string, unknown>, title: string): string {
       : `<li><span>${esc(city)}</span></li>`);
   }
   if (hood && hood !== city) {
-    const slug = city === "עפולה" ? AFULA_HOODS[hood] : "";
-    bits.push(slug
-      ? `<li><a href="/n/afula/${esc(slug)}">${esc(hood)}</a></li>`
+    const href = crumbHoodHref(p, hood, hoodPage);
+    bits.push(href
+      ? `<li><a href="${esc(decodeURIComponent(href))}">${esc(hood)}</a></li>`
       : `<li><span>${esc(hood)}</span></li>`);
   }
   bits.push(`<li aria-current="page"><span>${esc(title)}</span></li>`);
@@ -768,7 +782,7 @@ function listingJsonLd(
       listing,
       {
         "@type": "BreadcrumbList",
-        itemListElement: listingCrumbs(p, title, url),
+        itemListElement: listingCrumbs(p, title, url, hoodPage),
       },
     ],
   };
@@ -1207,6 +1221,9 @@ type PropertyParts = {
   /* מודעות באותה שכונה, אותו סוג עסקה ואותו סוג נכס. undefined = הפונקציה
      במסד עוד בלי השדה, והדפדפן ממלא. מערך (גם ריק) הוא תשובה. */
   similar?: Record<string, unknown>[];
+  /* באיזה שלב נבחרו המודעות: hood, hood_deal (אותה שכונה), city_type, city (אותה
+     עיר). חסר = פונקציה ישנה במסד, וכותרת הבלוק נשארת לפי השכונה כמו קודם. */
+  similarScope?: string;
   /* המסלול הישן: שלוש השאילתות המשניות יכולות להיכשל כל אחת לבדה, והדף
      יוצא חלקי. תשובה כזו אינה נשמרת ב-CDN. */
   legacy?: boolean;
@@ -1255,6 +1272,7 @@ async function propertyBundle(id: string): Promise<PropertyParts | "missing" | n
       agentDisplay: String(data.agent_display || ""),
       hood: key ? hoods.find((h) => h && h.name === key.hood) || null : null,
       ...(Array.isArray(data.similar) ? { similar: data.similar as Record<string, unknown>[] } : {}),
+      ...(typeof data.similar_scope === "string" ? { similarScope: data.similar_scope } : {}),
     };
   } catch {
     return null;
@@ -1342,8 +1360,11 @@ async function propertyMeta(id: string, canonical: string, timing?: Timing): Pro
   const hoodPage = hoodPageOf(p, parts.hood);
   const addressHtml = listingAddressHtml(p, hoodPage);
   const similarRows = Array.isArray(parts.similar) ? parts.similar.filter((row) => row && row.id) : [];
-  const similarHtml = hoodName && similarRows.length >= 3 ? hoodSimilarHtml(similarRows.slice(0, 6)) : "";
-  const afulaBrokers = String(p.city || "").trim() === "עפולה"
+  /* שלב עירוני כותב "נכסים דומים ב{עיר}", כדי שהכותרת לא תבטיח שכונה שהמודעות אינן ממנה */
+  const cityName = String(p.city || "").trim();
+  const similarPlace = parts.similarScope === "city_type" || parts.similarScope === "city" ? cityName : hoodName;
+  const similarHtml = similarPlace && similarRows.length >= 3 ? hoodSimilarHtml(similarRows.slice(0, 6)) : "";
+  const afulaBrokers = cityName === "עפולה"
     ? `<a class="btn agency-city-btn" href="/afula/מתווכים">משרדי תיווך בעפולה</a>`
     : "";
   const suffix = siblings ? titleSuffix({ ...p, id }, siblings) : "";
@@ -1362,7 +1383,7 @@ async function propertyMeta(id: string, canonical: string, timing?: Timing): Pro
     fills: [
       { id: "propTitle", text: title },
       { id: "propDescription", text: body },
-      ...(similarHtml ? [{ id: "similarTitle", text: `נכסים דומים ב${hoodName}` }] : []),
+      ...(similarHtml ? [{ id: "similarTitle", text: `נכסים דומים ב${similarPlace}` }] : []),
       ...(visible.fills || []),
     ],
     reveal: [
@@ -1377,7 +1398,7 @@ async function propertyMeta(id: string, canonical: string, timing?: Timing): Pro
       ...(visible.inner || []),
       ...(addressHtml ? [{ id: "propAddress", html: addressHtml }] : []),
       ...(hoodHtml ? [{ id: "hoodCard", html: hoodHtml }] : []),
-      { id: "propCrumbs", html: listingCrumbHtml(p, title) },
+      { id: "propCrumbs", html: listingCrumbHtml(p, title, hoodPage) },
       ...(similarHtml ? [{ id: "similarScroll", html: similarHtml }] : []),
       ...(afulaBrokers ? [{ id: "agencyCityLink", html: afulaBrokers }] : []),
     ],
