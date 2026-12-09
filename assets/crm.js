@@ -17252,10 +17252,12 @@ const PROPERTY_DEST_COLUMNS = ', publish_channels, share_with_brokers';
 function destSchemaMissing(error){ return !!error && /publish_channels|share_with_brokers/.test(error.message || ''); }
 /* unpublished_at (20271029190000) בנפרד: האתר עולה לפני המיגרציה. בלי
    העמודה הסינון "ירדו מפרסום" ריק, ולא נופלים ל-created_at. */
-/* ‏verified_at (‏20280227090000, "אימתתי") נוסעת באותה קבוצה: עמודה אחת חדשה פחות היא
-   נפילה אחת פחות בשרשרת למטה. */
-const PROPERTY_UNPUBLISHED_COLUMNS = ', unpublished_at, unpublished_origin, negotiation_on_site, verified_at';
-function unpublishedSchemaMissing(error){ return !!error && /unpublished_(at|origin)|negotiation_on_site|verified_at/.test(error.message || ''); }
+const PROPERTY_UNPUBLISHED_COLUMNS = ', unpublished_at, unpublished_origin, negotiation_on_site';
+function unpublishedSchemaMissing(error){ return !!error && /unpublished_(at|origin)|negotiation_on_site/.test(error.message || ''); }
+/* ‏verified_at (‏20280227090000, "אימתתי") בנפרד, בשאילתה הראשונה בלבד: האתר עולה לפני
+   המיגרציה, ועמודה שחסרה לא צריכה להפיל איתה את קבוצת "לא פורסם" והמשא ומתן. */
+const PROPERTY_VERIFIED_COLUMN = ', verified_at';
+function verifiedSchemaMissing(error){ return !!error && /verified_at/.test(error.message || ''); }
 
 /* צפיות לכל נכס, נספרות במסד (property_view_counts). קודם הורדו כאן כל
    שורות property_views ונספרו בדפדפן - אלף שורות ויותר בכל כניסה, ומעבר
@@ -17409,16 +17411,22 @@ async function loadProperties(agentId, opts){
     }
   };
   const officeP = !wantOffice ? null
-    : officeQuery(propSelect + ', air_directions, living_room_sqm')
+    : officeQuery(propSelect + ', air_directions, living_room_sqm' + PROPERTY_VERIFIED_COLUMN)
         .then(r => r.error ? officeQuery(PROPERTY_SELECT_COLUMNS + PROPERTY_REFERRAL_COLUMNS) : r)
         .then(r => r, err => ({ data: null, error: err }));
   // שמות הסוכנים לבורר ולשורות - במקביל, לא סבב נוסף אחרי הנכסים
   const colleaguesP = wantOffice ? ensureColleaguesLoaded().catch(() => {}) : null;
   let { data: props, error } = await sb
     .from('properties')
-    .select(propSelect + ', air_directions, living_room_sqm')
+    .select(propSelect + ', air_directions, living_room_sqm' + PROPERTY_VERIFIED_COLUMN)
     .or(`agent_id.eq.${agentId},referred_by.eq.${agentId}`)
     .order('created_at', { ascending:false });
+  if (verifiedSchemaMissing(error)){
+    ({ data: props, error } = await sb.from('properties')
+      .select(propSelect + ', air_directions, living_room_sqm')
+      .or(`agent_id.eq.${agentId},referred_by.eq.${agentId}`)
+      .order('created_at', { ascending:false }));
+  }
   if (airLivingColumnMissing(error)) {
     ({ data: props, error } = await sb.from('properties').select(propSelect)
       .or(`agent_id.eq.${agentId},referred_by.eq.${agentId}`)
@@ -17881,7 +17889,7 @@ function buildPropertyCard(p, agentId){
     planning && { text:`📍 גו״ח ${planning.gush||'-'}/${planning.helka||'-'}`, cls:'tag-info',
       title:`גוש ${planning.gush||'-'} · חלקה ${planning.helka||'-'}` },
     !expired && p.listing_expires_at && { text:`⏳ בתוקף עד ${tabShortDate(p.listing_expires_at)}` },
-    p.verified_at && { text:`✔ נבדק ${tabShortDate(p.verified_at)}`, title:`סומן "אימתתי" ב-${hebDate(p.verified_at)}. פנימי, לא מוצג באתר` },
+    p.verified_at && { text:`✔ נבדק ${tabShortDate(p.verified_at)}`, title:`סומן "אימתתי" ב-${hebDate(p.verified_at)}. לא מוצג באתר` },
   ]);
 
   /* שלושה בנים ישירים: הכותרת, שורת העובדות (תגיות + בעלים), והפעולות.
@@ -18178,14 +18186,14 @@ function buildPropertyCard(p, agentId){
       });
     }
 
-    // מדבקה להדבקה על השלט בשטח - עמוד הנכס באתר מוצג רק לנכס פעיל,
-    // ולכן גם הכפתור נמצא כאן ולא לצד "עריכה"
-    // רק לנכס שלי: אימות שהנכס עדיין זמין (ב12). לא משנה את "עודכן לאחרונה".
-    if (p.status === 'active' && !officeView) addQuickAction(actions, {
+    // רק לבעלים של הנכס (לא למי שהפנה אותו הלאה, ו-RLS היה מחזיר 0 שורות): אימות שהנכס עדיין זמין (ב12). לא משנה את "עודכן לאחרונה".
+    if (p.status === 'active' && !officeView && (!p.agent_id || p.agent_id === agentId)) addQuickAction(actions, {
       label:'אימתתי', icon:'check',
-      title:'סימון שבדקתי מול הבעלים והנכס עדיין זמין. התאריך פנימי ואינו מוצג באתר',
+      title:'סימון שבדקתי מול הבעלים והנכס עדיין זמין. התאריך אינו מוצג באתר',
       onClick: btn => verifyProperty(p, btn, agentId),
     });
+    // מדבקה להדבקה על השלט בשטח - עמוד הנכס באתר מוצג רק לנכס פעיל,
+    // ולכן גם הכפתור נמצא כאן ולא לצד "עריכה"
     addQuickAction(actions, {
       label:'מדבקת QR', icon:'qr',
       title:'הפקת מדבקת QR להדבקה על השלט',

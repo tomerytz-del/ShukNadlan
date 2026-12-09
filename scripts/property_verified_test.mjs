@@ -47,7 +47,9 @@ r = await run({ rows: [] });
 check("0 שורות (RLS) אינו הצלחה", /אין הרשאה/.test(r.toasts[0]) && r.reloads === 0 && r.btn.disabled === false, r);
 r = await run({ rows: null, error: { message: 'column "verified_at" does not exist' } });
 check("עמודה חסרה: הודעה שהיכולת עוד לא הופעלה", /לא הופעל/.test(r.toasts[0]) && r.reloads === 0, r);
-check("העמודה נטענת עם הרשימה ונופלת איתה כשהמיגרציה חסרה",
-  /PROPERTY_UNPUBLISHED_COLUMNS = '[^']*verified_at/.test(crm) && /unpublishedSchemaMissing[^\n]*verified_at/.test(crm));
+check("העמודה נטענת בשאילתה הראשונה בלבד ונופלת בנפרד מקבוצת \"לא פורסם\"",
+  /PROPERTY_VERIFIED_COLUMN = ', verified_at'/.test(crm) && !/PROPERTY_UNPUBLISHED_COLUMNS = '[^']*verified_at/.test(crm) &&
+  /if \(verifiedSchemaMissing\(error\)\)/.test(crm));
+check("הכפתור רק לבעלים של הנכס", /label:'אימתתי'/.test(crm) && /p\.agent_id === agentId\)\) addQuickAction\(actions, \{\s*label:'אימתתי'/.test(crm));
 
 process.exit(failed ? 1 : 0);
