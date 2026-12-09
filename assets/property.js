@@ -3242,9 +3242,17 @@ function renderPropCrumbs(p){
       : '<li><span>' + escapeHtml(city) + '</span></li>');
   }
   if (hoodName && hoodName !== city){
-    var slug = city === 'עפולה' ? AFULA_HOOD_SLUGS[hoodName] : '';
-    bits.push(slug
-      ? '<li><a href="/n/afula/' + escapeHtml(slug) + '">' + escapeHtml(hoodName) + '</a></li>'
+    /* הקישור שהשרת כבר כתב (דף השכונה מהמסד, גם בעיר שאינה עפולה) נשמר; המילון
+       של עפולה הוא רק גיבוי כשהשרת לא הספיק. אחרת הפירור הגלוי היה מאבד את הקישור
+       ברגע שה-JS רץ, והוא שונה מה-BreadcrumbList. */
+    var prev = nav.querySelector('a[href^="/n/"]');
+    var href = prev && String(prev.textContent || '').trim() === hoodName ? prev.getAttribute('href') : '';
+    if (!href){
+      var slug = city === 'עפולה' ? AFULA_HOOD_SLUGS[hoodName] : '';
+      href = slug ? '/n/afula/' + slug : '';
+    }
+    bits.push(href
+      ? '<li><a href="' + escapeHtml(href) + '">' + escapeHtml(hoodName) + '</a></li>'
       : '<li><span>' + escapeHtml(hoodName) + '</span></li>');
   }
   bits.push('<li aria-current="page"><span>' + escapeHtml(publicTitle(p)) + '</span></li>');
