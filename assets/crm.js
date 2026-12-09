@@ -18183,9 +18183,7 @@ function buildPropertyCard(p, agentId){
     // רק לנכס שלי: אימות שהנכס עדיין זמין (ב12). לא משנה את "עודכן לאחרונה".
     if (p.status === 'active' && !officeView) addQuickAction(actions, {
       label:'אימתתי', icon:'check',
-      title: p.verified_at
-        ? 'סימון שהנכס נבדק היום (הפעם הקודמת: ' + hebDate(p.verified_at) + ')'
-        : 'סימון שבדקתי מול הבעלים והנכס עדיין זמין. התאריך פנימי ואינו מוצג באתר',
+      title:'סימון שבדקתי מול הבעלים והנכס עדיין זמין. התאריך פנימי ואינו מוצג באתר',
       onClick: btn => verifyProperty(p, btn, agentId),
     });
     addQuickAction(actions, {
