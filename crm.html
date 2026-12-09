@@ -7469,6 +7469,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .sug-err,.wn-err{margin:0;font-size:14px;font-weight:600;color:var(--nv-urgent-ink)}
   .sug-err:empty,.wn-err:empty{display:none}
   .sug-err.ok{color:var(--nv-ink,inherit)}
+  .bs-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}
+  .bs-grid .set-field-label{grid-column:auto}
+  .bs-feats{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0}
+  #bsDialog select,#bsDialog input[type=text],#bsDialog input[type=number]{width:100%}
+  #bsResults{margin-top:12px}
   .sug-dialog-acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
   .psh-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line,#e5e7eb)}
   #pshDialog select,#pshDialog input[type=text]{width:100%;box-sizing:border-box}
@@ -13078,6 +13083,39 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <p class="ui-hint"><span>אנחנו קוראים כל הצעה.</span><span>אם יהיו לנו שאלות, נחזור אליך.</span></p>
     <button type="button" class="ui-btn" id="sugDoneBtn">סגירה</button>
   </div>
+</dialog>
+
+<!-- חיפוש חופשי במלאי הלוחות (ב1, docs/listing-inventory.md). הדירוג מ-agent_board_search, אותו מנוע של מגירת ההתאמות. -->
+<dialog class="ui-scope sug-dialog" id="bsDialog" aria-labelledby="bsTitle">
+  <form id="bsForm">
+    <h2 class="ui-h2" id="bsTitle">חיפוש בלוחות יד 2 ומדלן</h2>
+    <p class="ui-hint">מודעות ציבוריות, לא נכסים שלך או של המשרד. מאפיין שהמודעה לא ציינה נחשב "לא צוין" ולא "אין".</p>
+    <div class="bs-grid">
+      <label class="set-field-label" for="bsDeal">עסקה</label>
+      <select id="bsDeal"><option value="sale">מכירה</option><option value="rent">השכרה</option></select>
+      <label class="set-field-label" for="bsCity">עיר (עד 5, בפסיקים)</label>
+      <input id="bsCity" type="text" list="clCityOptions" maxlength="120" placeholder="עפולה">
+      <label class="set-field-label" for="bsType">סוג נכס</label>
+      <select id="bsType"><option value="">הכול (מגורים)</option></select>
+      <label class="set-field-label" for="bsPriceMin">מחיר מ-</label>
+      <input id="bsPriceMin" type="number" min="0" inputmode="numeric">
+      <label class="set-field-label" for="bsPriceMax">מחיר עד</label>
+      <input id="bsPriceMax" type="number" min="0" inputmode="numeric">
+      <label class="set-field-label" for="bsRoomsMin">חדרים מ-</label>
+      <input id="bsRoomsMin" type="number" min="0" step="0.5" inputmode="decimal">
+      <label class="set-field-label" for="bsRoomsMax">חדרים עד</label>
+      <input id="bsRoomsMax" type="number" min="0" step="0.5" inputmode="decimal">
+      <label class="set-field-label" for="bsSize">שטח מ-(מ״ר)</label>
+      <input id="bsSize" type="number" min="0" inputmode="numeric">
+    </div>
+    <div class="bs-feats" id="bsFeats"></div>
+    <p class="sug-err" id="bsErr" role="alert"></p>
+    <div class="sug-dialog-acts">
+      <button type="button" class="ui-btn ui-btn--secondary" id="bsClose">סגירה</button>
+      <button type="submit" class="ui-btn" id="bsGo">חיפוש</button>
+    </div>
+  </form>
+  <div id="bsResults"></div>
 </dialog>
 
 <!-- הסתרת נכס בודד ממשרד מסוים (ב7, openPropertyShareExclusions ב-assets/crm.js, docs/property-sharing.md) -->
