@@ -1803,7 +1803,7 @@ $('mini').addEventListener('pointerdown',function(e){
 var backdrop=[],bdLoading=false;
 /* נוף ברירת מחדל לכל דירה בעיר, כשלמודל אין settings.view משלו. הפנורמות הן הדמיה (לא צילום) של עפולה. רק כש-`settings.city` נקבעה במפורש
    (`S.city` היא עיר השמש ויש לה ברירת מחדל), והצפון ידוע וקרוב ל-0. אחרת הכיוונים לא יתאימו לחלונות, ואז אין נוף ולא ניחוש */
-var CITY_VIEWS={'עפולה':[{dir:'n',url:'/assets/views/afula-n.jpg'},{dir:'e',url:'/assets/views/afula-e.jpg'},{dir:'s',url:'/assets/views/afula-s.jpg'}]};
+var CITY_VIEWS={'עפולה':[{dir:'n',url:'/assets/views/afula-n.jpg',arc:1.55},{dir:'e',url:'/assets/views/afula-e.jpg',arc:1.55},{dir:'s',url:'/assets/views/afula-s.jpg',arc:1.55},{dir:'w',url:'/assets/views/afula-s.jpg',arc:1.55}]};
 function cityViewOk(){var c=SETTINGS.checks;
   return !!CITY_VIEWS[SETTINGS.city]&&Math.abs(+SETTINGS.north||0)<15&&!(Array.isArray(c)&&c.some(function(x){return x&&x.code==='no_north'}))}
 var BD_THETA={s:0,e:Math.PI/2,n:Math.PI,w:-Math.PI/2};
