@@ -25620,7 +25620,6 @@ const CF_ERRORS = {
   client_field_option_invalid: 'כל אפשרות עד 40 תווים.',
 };
 async function cfRender(){
-  const err = document.getElementById('cfErr');
   await loadAgencyClientFields();
   const rows = agencyClientFields || [];
   const kinds = { text:'טקסט', number:'מספר', select:'בחירה' };
@@ -25630,7 +25629,6 @@ async function cfRender(){
     + `<button type="button" class="ui-btn ui-btn--secondary" data-cf-del="${esc(f.id)}">מחיקה</button></div></div>`).join('')
     : '<div class="lead-meta">עוד לא הוגדרו שדות.</div>';
   document.getElementById('cfAdd').disabled = rows.length >= 10;
-  if (!err.textContent) err.textContent = '';
 }
 let cfBusy = false;
 async function cfSubmit(){
