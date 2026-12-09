@@ -21,6 +21,8 @@ IGNORE = ROOT / "supabase/migrations/20271211130000_board_matches_ignore_require
 # המאפיינים שהמודעה ציינה נכנסים לדירוג. העמודות עצמן מגיעות ב-20271214090000.
 FEATS = ROOT / "supabase/migrations/20271215090000_board_matches_use_listing_features.sql"
 # שכונה מהמלאי, ואזור שלא זוהה אינו התאמה.
+# ההתראות על מודעת לוח (ירידת מחיר, ליד מודעה): אותה פונקציה לפני ואחרי.
+ALERTS = ROOT / "supabase/migrations/20280122100000_board_alerts_agenda_daily.sql"
 AREA = ROOT / "supabase/migrations/20280223090000_board_matches_area_state.sql"
 DB = os.environ.get("CLIENT_BOARD_DB", "client_board_matches_test")
 CITY = "11111111-1111-1111-1111-111111111111"
@@ -41,7 +43,7 @@ create table public.agent_clients (
   id uuid primary key default gen_random_uuid(), agent_id uuid, client_kind text default 'seeker',
   status text default 'active', deal_type text, category text default 'residential',
   property_types text[] default '{{}}', cities text[] default '{{}}', min_price numeric, max_price numeric,
-  min_rooms numeric, required_features text[] default '{{}}', neighborhood_id uuid,
+  full_name text, min_rooms numeric, required_features text[] default '{{}}', neighborhood_id uuid,
   preferred_features text[] default '{{}}'
 );
 create table public.properties (
@@ -63,6 +65,8 @@ create function public.current_agent_id() returns uuid language sql stable as $$
   select nullif(current_setting('test.agent', true), '')::uuid $$;
 create function public.city_ids_for_name(p_name text) returns uuid[] language sql stable as $$
   select case when btrim(p_name) = 'עפולה' then array['{CITY}'::uuid] else '{{}}'::uuid[] end $$;
+create table public.agency_members (id uuid primary key, active boolean default true);
+insert into public.agency_members (id) values ('{A1}'), ('{A2}');
 create table public.neighborhoods (id uuid primary key, city text, city_id uuid, name text);
 insert into public.neighborhoods values ('{HOOD}', 'עפולה', '{CITY}', 'גבעת המורה'),
   ('{HOOD2}', 'עפולה', '{CITY}', 'לב העמק');
@@ -199,6 +203,10 @@ def main():
         psql(MIG.read_text(encoding="utf-8"))
         psql(IGNORE.read_text(encoding="utf-8"))
         psql(FEATS.read_text(encoding="utf-8"))
+        if not _:  # הפונקציה של ההתראות כפי שהיא בפרודקשן, לפני המיגרציה הזו
+            alerts = ALERTS.read_text(encoding="utf-8")
+            a = alerts.index("create or replace function public.board_listing_client_fit(")
+            psql(alerts[a:alerts.index("comment on function public.board_listing_client_fit")])
         psql(AREA.read_text(encoding="utf-8"))
 
     expect(psql("""
@@ -308,6 +316,18 @@ def main():
       select concat_ws('|', r->>'total', r->>'area_unverified')
         from (select {board('c0000000-0000-0000-0000-0000000000a2')} as r) s
     """), "1|0", "בלי שכונה בכרטיס אין סינון אזור")
+    # אותו כלל בהתראות (board_listing_client_fit): אזור שלא זוהה אינו התאמה ללקוח עם שכונה.
+    def fit(hood, hood_id="null"):
+        h = "null" if hood is None else "'" + hood + "'"
+        return as_agent(A1, f"""
+          select count(*)::text from public.board_listing_client_fit('{A1}', 'sale', 'עפולה', '{CITY}', 'דירה',
+                 4, 1000000, 100, 3, {h}, {hood_id}, '{{}}', 50) where client_id = '{hood_client}'
+        """)
+    expect(fit("דרום עפולה"), "0", "התראה: אזור שלא זוהה אינו התאמה")
+    expect(fit("גבעת המורה"), "1", "התראה: שכונה שהתפענחה")
+    expect(fit(None), "1", "התראה: בלי שכונה נשארת")
+    expect(fit("אומן"), "1", "התראה: שם יישוב אינו אזור")
+    expect(fit("דרום עפולה", f"'{HOOD}'"), "1", "התראה: מזהה שמור גובר על הטקסט")
     psql("""
       update public.listing_inventory set neighborhood_id = null where url like '%/item/b';
       update public.listing_inventory set removed_at = now() where url like '%/item/u' or url like '%/item/z';

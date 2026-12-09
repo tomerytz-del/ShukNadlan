@@ -26053,7 +26053,7 @@ function boardAreaNoteHtml(r){
   const names = (Array.isArray(r.area_unverified_names) ? r.area_unverified_names : [])
     .filter(x => typeof x === 'string' && x.trim()).slice(0, 3);
   return `<div class="lead-meta">עוד ${n} מודעות מפורסמות באזור רחב${names.length ? ` (${esc(names.join(', '))})` : ''}`
-    + ' ולא בשכונה שבכרטיס, ולכן לא נכללו. אפשר לבדוק אותן ידנית ביד 2.</div>';
+    + ' ולא בשכונה שבכרטיס, ולכן לא נכללו. אפשר לבדוק אותן ידנית בלוחות.</div>';
 }
 function boardMatchesHtml(r){
   // unavailable / unsupported: לא נבדק (העיר אינה במלאי, או לקוח/ה מסחרי/ת). בלי בלוק.

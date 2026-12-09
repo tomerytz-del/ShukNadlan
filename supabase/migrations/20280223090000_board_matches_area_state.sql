@@ -287,3 +287,119 @@ end $$;
 revoke all on function public.client_board_matches(public.agent_clients, int, text[])
   from public, anon, authenticated;
 grant execute on function public.client_board_matches(public.agent_clients, int, text[]) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- אותו כלל בהתראות על מודעת לוח (ירידת מחיר, ליד מודעה): board_listing_client_fit
+-- התאימה מודעה מ"דרום עפולה" ללקוח שביקש שכונה. עכשיו אזור שלא זוהה אינו התאמה, והשכונה
+-- שהמפענח מצא (ולא רק השמורה) נשלחת למנוע. הבסיס: 20280122100000, ללא שינוי אחר.
+-- ---------------------------------------------------------------------------
+create or replace function public.board_listing_client_fit(
+  p_agent     uuid,      -- null: כל הסוכנים הפעילים
+  p_deal      text,
+  p_city      text,
+  p_city_id   uuid,
+  p_type      text,      -- סוג הנכס כפי שכתוב בלוח
+  p_rooms     numeric,
+  p_price     numeric,
+  p_size      numeric,
+  p_floor     int,
+  p_hood      text,      -- שם השכונה שבמודעה, אם יש
+  p_hood_id   uuid,
+  p_features  text[],
+  p_min_score int default 50
+)
+returns table (client_id uuid, agent_id uuid, full_name text, score int)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with l as (
+    select public.board_listing_kind(p_type) as kind,
+           public.board_listing_site_type(p_type) as site_type,
+           case when p_price is not null and p_price > 0 and p_price <> 'NaN'::numeric
+                then p_price end as price
+  )
+  select ac.id, ac.agent_id, ac.full_name, m.score
+    from l
+    join public.agent_clients ac
+      on ac.status = 'active'
+     and ac.client_kind = 'seeker'
+     and ac.deal_type = p_deal
+     -- כרטיס בלי עיר מתאים לכל נכס, ולכן אינו "מחפש/ת כזה"
+     and cardinality(coalesce(ac.cities, '{}'::text[])) > 0
+    join public.agency_members am on am.id = ac.agent_id and am.active
+    -- השכונה של המודעה מול הכרטיס. eff_id: המזהה השמור, ואם אין - מה שהמפענח מצא
+    -- (שכונת הכרטיס אם היא ביניהן). zone: יש טקסט, אין מזהה, והוא אינו שם יישוב:
+    -- אזור שאי אפשר לשייך לשכונה (20280223090000, כמו client_board_matches).
+    cross join lateral (
+      select e.eff_id,
+             (ac.neighborhood_id is not null
+              and e.eff_id is null
+              and nullif(btrim(coalesce(p_hood, '')), '') is not null
+              and public.city_id_for_name(p_hood) is null
+              and exists (select 1 from public.neighborhoods n
+                           where n.id = ac.neighborhood_id
+                             and coalesce(n.city_id, public.city_id_for_name(n.city))
+                                 = coalesce(p_city_id, public.city_id_for_name(p_city)))) as zone
+        from (select case
+                       when p_hood_id is not null then p_hood_id
+                       when ac.neighborhood_id is not null and p_hood is not null
+                            and ac.neighborhood_id = any (public.neighborhood_ids_for(p_city, p_hood))
+                         then ac.neighborhood_id
+                       else (public.neighborhood_ids_for(p_city, p_hood))[1]
+                     end as eff_id) e
+    ) hd
+    cross join lateral public.client_property_match(
+      -- בלי מחיר במודעה, התקציב של הלקוח/ה לא נבדק (נכס בלי מחיר נפסל
+      -- במנוע), ובלי סוג, הסוג לא נבדק. כמו lead_matches בליד בעלים.
+      jsonb_populate_record(ac,
+        case when l.price is null then '{"min_price": null, "max_price": null}'::jsonb else '{}'::jsonb end
+        || case when l.site_type is null then '{"property_types": []}'::jsonb else '{}'::jsonb end),
+      jsonb_populate_record(null::public.properties, jsonb_build_object(
+        'status', 'active',
+        'deal_type', p_deal,
+        -- מגרש אינו "מגורים" או "מסחרי" במודעת לוח: הוא מקבל את הקטגוריה ואת
+        -- שם הסוג שבכרטיס, אם הכרטיס מבקש מגרש (client_board_matches).
+        'category', case when l.kind = 'land' then ac.category else 'residential' end,
+        'property_type', case
+            when l.kind = 'land' then coalesce(
+              (select t from unnest(coalesce(ac.property_types, '{}'::text[])) t
+                where t in ('מגרש', 'מגרשים') limit 1), l.site_type)
+            else l.site_type end,
+        'price', l.price,
+        'rooms', p_rooms,
+        'size_sqm', p_size,
+        'floor', p_floor,
+        'city', p_city,
+        'city_id', p_city_id,
+        'neighborhood_id', hd.eff_id,
+        'features', coalesce(p_features, '{}'::text[]))),
+      -- מאפיין שלא צוין במודעה אינו "אין": דרישות החובה מוותרות למנוע
+      coalesce(ac.required_features, '{}'::text[])
+    ) m
+   where p_deal in ('sale', 'rent')
+     and not hd.zone
+     and (p_agent is null or ac.agent_id = p_agent)
+     -- סוג בלי סיווג (משק, בניין, מסחרי) אינו נכס מגורים ואינו מגרש
+     and (l.kind is not null or l.site_type is null and p_type is null)
+     and (l.kind is distinct from 'land'
+          or coalesce(ac.property_types, '{}'::text[]) && array['מגרש', 'מגרשים'])
+     and (l.kind = 'land' or ac.category = 'residential')
+     and (
+       exists (select 1 from unnest(ac.cities) cn(name) where btrim(cn.name) = btrim(p_city))
+       or (p_city_id is not null and exists (
+             select 1 from unnest(ac.cities) cn(name)
+              where p_city_id = any (public.city_ids_for_name(cn.name))))
+     )
+     -- סינון זול לפני המנוע, אותם גבולות של השער שלו
+     and (l.price is null or ac.max_price is null or l.price <= ac.max_price * 1.10)
+     and (l.price is null or ac.min_price is null or l.price >= ac.min_price * 0.85)
+     and m.score >= greatest(coalesce(p_min_score, 50), 1)
+$$;
+
+comment on function public.board_listing_client_fit(uuid, text, text, uuid, text, numeric, numeric, numeric, int, text, uuid, text[], int) is
+  'הלקוחות (מחפשים פעילים) שמודעת לוח אחת מתאימה להם, דרך client_property_match על נכס בזיכרון. אותו מיפוי של client_board_matches: סוג בכתיב האתר, מגרש רק למי שביקש, ודרישות החובה מוותרות (לא צוין אינו אין). p_agent null: כל הסוכנים הפעילים. קריאה בלבד. docs/listing-inventory.md';
+
+revoke all on function public.board_listing_client_fit(uuid, text, text, uuid, text, numeric, numeric, numeric, int, text, uuid, text[], int) from public, anon, authenticated;
+grant execute on function public.board_listing_client_fit(uuid, text, text, uuid, text, numeric, numeric, numeric, int, text, uuid, text[], int) to service_role;
