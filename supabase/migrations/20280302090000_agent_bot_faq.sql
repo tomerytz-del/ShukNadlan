@@ -42,6 +42,8 @@ language plpgsql
 set search_path = ''
 as $$
 begin
+  -- נעילה לסוכן/ת: שתי הוספות במקביל (לחיצה כפולה, שתי לשוניות) לא יעברו שתיהן ב-14
+  perform pg_advisory_xact_lock(hashtextextended('agent_bot_faq:' || new.agent_id::text, 0));
   if (select count(*) from public.agent_bot_faq f where f.agent_id = new.agent_id) >= 15 then
     raise exception 'bot_faq_limit' using errcode = 'P0001';
   end if;
@@ -62,5 +64,4 @@ select public.crm_update_propose(
   'bot-faq',
   'תשובות משלכם לגבריאלה',
   E'בתפריט, תחת "עוד", יש "תשובות לגבריאלה": כותבים עד 15 שאלות ותשובות משלכם ("יש גמישות במחיר?", "איך מתאמים סיור?"). כשפונה שואל/ת את גבריאלה על נכס שלכם, היא עונה לפי מה שכתבתם, במקום להעביר אליכם כל שאלה.\n\n• התשובות נראות לגולשים, אז לא לכתוב מה שלא מיועד להם\n• אפשר לכבות תשובה בלי למחוק אותה\n• זה חל על נכסים שלכם בלבד',
-  'all',
-  'accProperties');
+  'all');

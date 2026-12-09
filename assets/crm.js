@@ -26295,14 +26295,18 @@ async function faqLoad(){
     + `<div><button type="button" class="ui-btn ui-btn--secondary" data-faq-toggle="${esc(r.id)}">${r.active ? 'כיבוי' : 'הפעלה'}</button> `
     + `<button type="button" class="ui-btn ui-btn--secondary" data-faq-del="${esc(r.id)}">מחיקה</button></div></div>`).join('')
     : '<div class="lead-meta">עוד לא הוגדרו תשובות.</div>';
-  document.getElementById('faqAdd').disabled = faqRows.length >= 15;
+  document.getElementById('faqAdd').disabled = !!error || faqRows.length >= 15;
 }
+let faqBusy = false;
 async function faqSubmit(){
+  if (faqBusy) return;
   const q = document.getElementById('faqQ').value.trim(), a = document.getElementById('faqA').value.trim();
   const err = document.getElementById('faqErr');
   err.textContent = '';
   if (q.length < 3 || a.length < 3){ err.textContent = 'כתבו שאלה ותשובה (לפחות 3 תווים).'; return; }
+  faqBusy = true;
   const { error } = await sb.from('agent_bot_faq').insert({ agent_id: currentAgent.id, question: q, answer: a, sort_order: faqRows.length });
+  faqBusy = false;
   if (error){
     err.textContent = Object.keys(FAQ_ERRORS).map(k => String(error.message || '').includes(k) ? FAQ_ERRORS[k] : '').find(Boolean)
       || 'שגיאה בשמירה: ' + heErr(error);
@@ -26312,6 +26316,7 @@ async function faqSubmit(){
   await faqLoad();
 }
 async function faqRowAction(btn){
+  if (faqBusy) return;
   const err = document.getElementById('faqErr');
   err.textContent = '';
   const del = btn.dataset.faqDel, tog = btn.dataset.faqToggle;
@@ -26320,7 +26325,9 @@ async function faqRowAction(btn){
   // מסננים גם לפי הסוכן/ת: RLS ממילא חוסם, וכך 0 שורות אינו נראה כהצלחה
   let q = sb.from('agent_bot_faq');
   q = del ? q.delete() : q.update({ active: !row.active });
+  faqBusy = true;
   const { data, error } = await q.eq('id', row.id).eq('agent_id', currentAgent.id).select('id');
+  faqBusy = false;
   if (error || !(data && data.length)){ err.textContent = error ? 'שגיאה: ' + heErr(error) : 'לא נמצאה שורה לעדכון.'; return; }
   await faqLoad();
 }

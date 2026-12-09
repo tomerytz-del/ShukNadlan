@@ -1187,7 +1187,16 @@ function wantsShopNotOffice(args: Record<string, unknown>): boolean {
 
 // שאלות ותשובות שהסוכן/ת הגדיר/ה (agent_bot_faq, ב14). שגיאה או טבלה חסרה: בלי, והבוט
 // ממשיך כמו קודם. scrubPublicText: אותו ניקוי גוש/חלקה של שאר הטקסט החופשי של הנכס (ולא maskPublicText, שחותך מספר בסוף המשפט).
-async function loadAgentFaq(ctx: PublicContext, agentId: string): Promise<{ question: string; answer: string }[]> {
+async function loadAgentFaq(
+  ctx: PublicContext,
+  agentId: string,
+  houseNumber: string | null,
+): Promise<{ question: string; answer: string }[]> {
+  // מספר הבית והטלפון של הנכס אינם נחשפים בבוט הציבורי: בלי ניקוי, תשובה של הסוכן/ת
+  // ("הרצל 12, 050-1234567") הייתה מצוטטת כלשונה. בלי מספר בית לא חותכים מספר בסוף
+  // המשפט (maskPublicText עושה זאת), כי "אני גובה 2%" אינו כתובת.
+  const clean = (t: string) =>
+    scrubPublicText(houseNumber ? maskHouseNumber(t, houseNumber) : t).replace(/0\d[\d\s-]{7,}\d/g, "").trim();
   const { data, error } = await ctx.supabase
     .from("agent_bot_faq")
     .select("question, answer")
@@ -1198,8 +1207,8 @@ async function loadAgentFaq(ctx: PublicContext, agentId: string): Promise<{ ques
     .limit(15);
   if (error || !Array.isArray(data)) return [];
   return data.map((r) => ({
-    question: scrubPublicText(String(r.question ?? "")),
-    answer: scrubPublicText(String(r.answer ?? "")),
+    question: clean(String(r.question ?? "")),
+    answer: clean(String(r.answer ?? "")),
   })).filter((r) => r.question && r.answer);
 }
 
@@ -1260,7 +1269,7 @@ async function getProperty(
     agent = row ?? null;
   }
 
-  const agentFaq = p.agent_id ? await loadAgentFaq(ctx, String(p.agent_id)) : [];
+  const agentFaq = p.agent_id ? await loadAgentFaq(ctx, String(p.agent_id), p.house_number ?? null) : [];
 
   return {
     found: true,

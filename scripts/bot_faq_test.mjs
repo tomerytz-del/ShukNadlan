@@ -69,7 +69,7 @@ check("0 שורות (RLS) אינו הצלחה", /לא נמצאה/.test(t.els.faq
 check("הדיאלוג ב-crm.html", ["faqDialog", "faqForm", "faqList", "faqQ", "faqA", "faqErr", "faqAdd", "faqClose"].every((id) => html.includes(`id="${id}"`)));
 check("שורת ניווט (פעולה) ופתיחה מ-navGo", /acc:NAV_FAQ,/.test(crm) && /item\.acc === NAV_FAQ\)\{ openBotFaq\(\); return; \}/.test(crm));
 check("get_property מחזיר את התשובות הפעילות של הסוכן/ת של הנכס, מנוקות",
-  /loadAgentFaq\(ctx, String\(p\.agent_id\)\)/.test(agent) && /\.eq\("active", true\)/.test(agent) && /scrubPublicText\(String\(r\.answer/.test(agent) && /agent_faq_note/.test(agent));
+  /loadAgentFaq\(ctx, String\(p\.agent_id\)\)/.test(agent) && /\.eq\("active", true\)/.test(agent) && /clean\(String\(r\.answer/.test(agent) && /agent_faq_note/.test(agent) && /maskHouseNumber\(t, houseNumber\)/.test(agent));
 check("המסד: RLS של הסוכן/ת, תקרת 15 בטריגר, והרשאות מפורשות",
   /current_agent_id\(\)/.test(mig) && />= 15/.test(mig) && /enable row level security/.test(mig) && /grant all on table public\.agent_bot_faq to service_role/.test(mig));
 
