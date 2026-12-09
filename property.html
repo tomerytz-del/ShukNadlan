@@ -532,29 +532,81 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   /* ====== סיור תלת-ממדי ======
      מחליף את תיבת ההדמיות בנכס שיש לו סיור (assets/property.js, loadTour3d). הצופה ב-iframe ולא בדף עצמו: הוא
      ספריית 3D שלמה עם מסך משלה, ונטען רק בלחיצה (#tour3dStart), כדי שגולש שלא נכנס לא ישלם עליו. */
-  #tour3dSection:not([hidden]){background:var(--paper-raised);border:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:12px}
-  #tour3dSection h2{margin:0;font-size:1.05rem;color:var(--ink)}
-  #tour3dSection .t3-sub{margin:4px 0 0;font-size:.85rem;color:var(--ink-soft);line-height:1.5}
-  .t3-stage{position:relative;width:100%;height:clamp(360px,62vh,560px);background:#0f1a1e;overflow:hidden}
+  /* ====== עיצוב הסקשן: כרטיס כהה רחב, ותנועה במעברים ======
+     כל התנועות ב-CSS/WAAPI בלבד, ומכובות ב-prefers-reduced-motion (בסוף הבלוק). ה-iframe לא זז מהמקום: הרחבה למסך מלא היא
+     clip-path שנפתח (property.js, t3Expand), כי העברת iframe ב-DOM טוענת אותו מחדש. */
+  #tour3dSection:not([hidden]){
+    position:relative;overflow:hidden;color:#fff;display:flex;flex-direction:column;gap:14px;padding:18px 16px 14px;
+    border:1px solid rgba(255,255,255,.08);border-radius:24px;
+    background:radial-gradient(120% 80% at 85% -10%,#2a6fb8 0%,rgba(42,111,184,0) 55%),linear-gradient(160deg,#0f2747 0%,#0a1a33 60%,#071326 100%);
+    box-shadow:0 24px 60px -24px rgba(7,19,38,.7);
+    opacity:0;transform:translateY(26px) scale(.985);transition:opacity .7s ease,transform .8s cubic-bezier(.2,.8,.2,1)}
+  #tour3dSection.t3-in{opacity:1;transform:none}
+  #tour3dSection .t3-head{display:flex;flex-direction:column;gap:6px}
+  #tour3dSection .t3-chip{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;font-size:.72rem;font-weight:700;letter-spacing:.06em;color:#bfe0ff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);padding:4px 11px 4px 12px;border-radius:999px}
+  #tour3dSection .t3-chip i{width:7px;height:7px;border-radius:50%;background:#5eead4;box-shadow:0 0 0 0 rgba(94,234,212,.6);animation:t3Ping 2s infinite}
+  #tour3dSection h2{margin:0;font-size:1.35rem;line-height:1.2;color:#fff}
+  #tour3dSection .t3-sub{margin:0;font-size:.88rem;color:rgba(255,255,255,.72);line-height:1.55;max-width:56ch}
+  .t3-stage{position:relative;width:100%;height:clamp(440px,76vh,640px);background:#0b1620;overflow:hidden;border-radius:18px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),0 18px 40px -18px rgba(0,0,0,.6)}
+  @media (min-width:760px){.t3-stage{height:auto;aspect-ratio:16/9;max-height:74vh;min-height:420px}}
   .t3-stage > *{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+  .t3-stage > iframe{opacity:0;transform:scale(1.03);transition:opacity .7s ease,transform .9s cubic-bezier(.2,.8,.2,1)}
+  .t3-stage > iframe.t3-ready{opacity:1;transform:none}
   .t3-poster{
-    cursor:pointer;color:#fff;font:inherit;
-    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
-    background:radial-gradient(120% 90% at 50% 20%,#2563a8 0%,#0e2a6b 55%,#08194a 100%);
-  }
-  .t3-poster svg.t3-house{width:min(46%,210px);height:auto;opacity:.95}
-  .t3-poster .t3-go{display:inline-flex;align-items:center;gap:8px;background:#fff;color:var(--teal-dark);font-weight:800;font-size:1rem;padding:11px 20px;border:1.5px solid var(--bronze-soft,#c9a227);box-shadow:0 6px 18px rgba(0,0,0,.3)}
+    cursor:pointer;color:#fff;font:inherit;overflow:hidden;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;
+    background:radial-gradient(90% 70% at 20% 10%,#2f7cc7 0%,rgba(47,124,199,0) 60%),radial-gradient(80% 70% at 90% 90%,#14b8a6 0%,rgba(20,184,166,0) 55%),#0a1a33;
+    background-size:140% 140%;animation:t3Mesh 14s ease-in-out infinite alternate;
+    transition:opacity .55s ease,transform .7s cubic-bezier(.5,0,.2,1)}
+  .t3-poster.t3-leave{opacity:0;transform:scale(1.12);pointer-events:none}
+  .t3-poster svg.t3-house{width:min(46%,210px);height:auto;filter:drop-shadow(0 8px 24px rgba(0,0,0,.35));animation:t3Float 6s ease-in-out infinite}
+  .t3-poster svg.t3-house path{stroke-dasharray:420;stroke-dashoffset:420;animation:t3Draw 2.2s cubic-bezier(.4,0,.2,1) .2s forwards}
+  .t3-poster svg.t3-house path:nth-child(3){stroke-dasharray:3 6;stroke-dashoffset:0;animation:none;opacity:.6}
+  .t3-poster .t3-go{position:relative;display:inline-flex;align-items:center;gap:9px;background:#fff;color:#0a1a33;font-weight:800;font-size:1rem;padding:13px 24px;border-radius:999px;box-shadow:0 10px 30px rgba(0,0,0,.35);transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s}
+  .t3-poster .t3-go::after{content:"";position:absolute;inset:0;border-radius:inherit;border:2px solid rgba(255,255,255,.7);animation:t3Ripple 2.4s ease-out infinite;pointer-events:none}
+  .t3-poster:hover .t3-go{transform:translateY(-2px) scale(1.04);box-shadow:0 16px 38px rgba(0,0,0,.45)}
+  .t3-poster:active .t3-go{transform:scale(.97)}
   .t3-poster .t3-go svg{width:18px;height:18px}
   .t3-poster:focus-visible{outline:3px solid #fff;outline-offset:-6px}
   .t3-poster .t3-cap{font-size:.78rem;opacity:.85;max-width:90%}
   /* תמונת הדגם במקום האיור (tour.poster ב-assets/property.js). התמונה נצמדת למעלה, והכפתור יושב למטה על הצללה */
-  .t3-poster.has-img{background:#dee4e4;justify-content:flex-end;padding:0 12px 20px}
-  .t3-poster .t3-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:50% 0}
-  .t3-poster.has-img::after{content:"";position:absolute;inset:auto 0 0 0;height:46%;background:linear-gradient(to bottom,rgba(8,25,74,0),rgba(8,25,74,.82) 70%);pointer-events:none}
+  .t3-poster.has-img{background:#dee4e4;animation:none;justify-content:flex-end;padding:0 12px 24px}
+  .t3-poster .t3-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:50% 0;animation:t3Zoom 18s ease-in-out infinite alternate}
+  .t3-poster.has-img::after{content:"";position:absolute;inset:auto 0 0 0;height:52%;background:linear-gradient(to bottom,rgba(8,25,74,0),rgba(8,25,74,.88) 70%);pointer-events:none}
   .t3-poster.has-img .t3-go,.t3-poster.has-img .t3-cap{position:relative;z-index:1}
   .t3-poster.has-img .t3-cap{opacity:1}
-  #tour3dSection .t3-foot{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;align-items:center;font-size:.78rem;color:var(--ink-soft)}
-  #tour3dSection .t3-foot a{color:var(--teal);font-weight:700}
+  /* טעינת הצופה: טבעת קטנה עד שה-iframe נטען */
+  .t3-load{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;transition:opacity .5s}
+  .t3-load::before{content:"";width:46px;height:46px;border-radius:50%;border:3px solid rgba(255,255,255,.18);border-top-color:#fff;animation:t3Spin .9s linear infinite}
+  .t3-load.t3-done{opacity:0}
+  /* כפתור ההרחבה בכותרת, ו"סגירה" צפה מעל הצופה במסך מלא (בפינה שהצופה משאיר פנויה) */
+  #tour3dSection .t3-head{position:relative;padding-inline-end:116px}
+  .t3-expand{position:absolute;inset-block-start:0;inset-inline-end:0;display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:#fff;font:700 .8rem/1 inherit;font-family:inherit;cursor:pointer;transition:background .2s,transform .25s cubic-bezier(.2,.8,.2,1)}
+  .t3-expand:hover{background:rgba(255,255,255,.16);transform:translateY(-1px)}
+  .t3-expand:active{transform:scale(.96)}
+  .t3-expand:focus-visible,.t3-close:focus-visible{outline:3px solid #fff;outline-offset:2px}
+  .t3-expand svg{width:16px;height:16px}
+  .t3-stage > .t3-close{display:none;position:absolute;z-index:3;inset:22px auto auto 84px;width:auto;height:44px;padding:0 16px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(10,26,51,.6);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#fff;font:700 .85rem/1 inherit;font-family:inherit;cursor:pointer}
+  .t3-stage.t3-full > .t3-close{display:inline-flex;align-items:center;gap:6px}
+  /* מסך מלא: הסטייג' קבוע על כל החלון (ה-iframe משנה גודל פעם אחת), ו-clip-path נפתח מהמלבן שהיה לו */
+  .t3-slot{position:relative}
+  .t3-stage.t3-full{position:fixed;inset:0;z-index:2147483000;width:100vw;height:100dvh;max-height:none;aspect-ratio:auto;border-radius:0;box-shadow:none}
+  body.t3-lock{overflow:hidden}
+  #tour3dSection .t3-foot{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;align-items:center;font-size:.78rem;color:rgba(255,255,255,.7)}
+  #tour3dSection .t3-foot a{color:#9fd0ff;font-weight:700}
+  @keyframes t3Ping{70%{box-shadow:0 0 0 9px rgba(94,234,212,0)}100%{box-shadow:0 0 0 0 rgba(94,234,212,0)}}
+  @keyframes t3Mesh{from{background-position:0% 0%}to{background-position:100% 100%}}
+  @keyframes t3Float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+  @keyframes t3Draw{to{stroke-dashoffset:0}}
+  @keyframes t3Ripple{0%{transform:scale(1);opacity:.8}100%{transform:scale(1.35,1.6);opacity:0}}
+  @keyframes t3Zoom{from{transform:scale(1)}to{transform:scale(1.06)}}
+  @keyframes t3Spin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){
+    #tour3dSection:not([hidden]){opacity:1;transform:none;transition:none}
+    .t3-poster,.t3-poster svg.t3-house,.t3-poster svg.t3-house path,.t3-poster .t3-go::after,.t3-poster .t3-img,.t3-chip i{animation:none!important}
+    .t3-poster svg.t3-house path{stroke-dashoffset:0}
+    .t3-stage > iframe,.t3-poster,.t3-expand{transition:none}
+  }
   /* הסמל בשלט שעל התמונה: באותו גודל של הווילון שהוא מחליף */
   #vizJumpBtn .vj-tour3d-thumb{display:grid;place-items:center;background:linear-gradient(135deg,#0e2a6b,#2563a8);color:#fff;border:0}
   #vizJumpBtn .vj-tour3d-thumb svg{width:56%;height:auto;max-height:86%}
@@ -1765,16 +1817,20 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
              נכס שיש לו דגם מפורסם (plan_models.property_id) מקבל כאן סיור אינטראקטיבי, ותיבת ההדמיות שמתחתיו לא עולה.
              hidden עד ש-loadTour3d אישרה. ה-iframe נבנה בלחיצה על #tour3dStart או על השלט שעל התמונה. -->
       <section id="tour3dSection" aria-labelledby="tour3dTitle" hidden>
-        <div>
+        <div class="t3-head">
+          <span class="t3-chip"><i aria-hidden="true"></i>תלת-ממד</span>
+          <button type="button" class="t3-expand" id="tour3dExpand" aria-label="הרחבת הסיור למסך מלא"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>מסך מלא</button>
           <h2 id="tour3dTitle">סיור תלת-ממדי בנכס</h2>
           <p class="t3-sub">הליכה חופשית בין החדרים, מבט על מלמעלה והחלפת שעה ביום. אפשר לראות איך הבית נראה לפי הדגם של הנכס.</p>
         </div>
+        <div class="t3-slot" id="tour3dSlot">
         <div class="t3-stage" id="tour3dStage">
           <button type="button" class="t3-poster" id="tour3dStart" aria-label="כניסה לסיור התלת-ממדי">
             <svg class="t3-house" viewBox="0 0 200 130" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M100 10 20 40v52l80 28 80-28V40z"/><path d="M20 40l80 28 80-28M100 68v52"/><path d="M60 54v48M140 54v48" stroke-dasharray="3 6" opacity=".6"/></svg>
             <span class="t3-go"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>כניסה לסיור</span>
             <span class="t3-cap">הדמיה להמחשה בלבד, לפי תוכנית הנכס</span>
           </button>
+        </div>
         </div>
         <div class="t3-foot">
           <span id="tour3dNote">גוררים כדי להסתכל, ובלשונית "הליכה" נכנסים אל תוך הבית.</span>

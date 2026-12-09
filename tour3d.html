@@ -305,6 +305,21 @@ a.btn{text-decoration:none;display:inline-block}
 .rcard .rimg[hidden]{display:none}
 .rcard .rimg img{display:block;width:100%;height:100%;object-fit:cover}
 .rcard .rimg span{position:absolute;inset-inline-start:8px;bottom:6px;font-family:inherit;font-size:10px;font-weight:500;line-height:1.2;color:rgba(255,255,255,.9);background:rgba(13,27,32,.45);padding:2px 7px;border-radius:8px}
+.rcard .rimg{cursor:zoom-in;-webkit-tap-highlight-color:transparent}
+.rcard .rimg img{transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+.rcard .rimg:hover img,.rcard .rimg:focus-visible img{transform:scale(1.04)}
+.rcard .rimg.lift img{visibility:hidden}
+.rcard .rimg:focus-visible{outline:3px solid var(--accent,#e9b872);outline-offset:-3px}
+.rcard .rimg .rzi{position:absolute;inset-inline-end:8px;top:8px;width:28px;height:28px;border-radius:50%;background:rgba(13,27,32,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);pointer-events:none}
+.rcard .rimg .rzi::before{content:"\2922";position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:15px;line-height:1}
+.rzoom{position:absolute;inset:0;z-index:12;display:grid;place-items:center;padding:20px 12px;background:rgba(6,12,15,0);-webkit-backdrop-filter:blur(0);backdrop-filter:blur(0);transition:background .4s,backdrop-filter .4s,-webkit-backdrop-filter .4s;cursor:zoom-out}
+.rzoom.on{background:rgba(6,12,15,.78);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.rzoom figure{margin:0;width:min(100%,1100px);display:flex;flex-direction:column;gap:10px}
+.rzoom img{display:block;width:100%;max-height:calc(100% - 40px);object-fit:contain;border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.5)}
+.rzoom figcaption{font-size:12px;color:rgba(255,255,255,.78);text-align:center}
+.rzoom .rzc{position:absolute;top:max(12px,env(safe-area-inset-top));inset-inline-end:12px;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:24px;cursor:pointer}
+.rzoom button:focus-visible{outline:3px solid var(--accent,#e9b872);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.rcard .rimg img,.rzoom{transition:none}}
 .rcard .rk{font-size:11px;letter-spacing:.08em;color:#b9c8cc}
 .rcard .rn{margin:0;font:600 22px/1.2 var(--display,inherit);padding-inline-end:40px}
 .rcard .rs{display:grid;grid-template-columns:1fr 1fr;gap:10px}

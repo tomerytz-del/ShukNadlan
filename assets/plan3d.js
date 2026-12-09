@@ -1871,7 +1871,7 @@ function initPins(){
   /* הסיכות נושאות את שם החדר: תוויות השם התלת-ממדיות מעליהן הן כפילות (צופה בלבד, ההגדרה אינה נשמרת) */
   S.labels=false;if($('labels'))$('labels').checked=false;modeScene();
   rcardEl=document.createElement('div');rcardEl.className='rcard';rcardEl.hidden=true;
-  rcardEl.innerHTML='<button class="rx" type="button" aria-label="סגירה">×</button><div class="rimg" hidden><img alt="" decoding="async"><span>הדמיה להמחשה בלבד</span></div><div class="rk"></div><h3 class="rn"></h3>'+
+  rcardEl.innerHTML='<button class="rx" type="button" aria-label="סגירה">×</button><div class="rimg" role="button" tabindex="0" aria-label="הגדלת התמונה" hidden><img alt="" decoding="async"><span>הדמיה להמחשה בלבד</span><i class="rzi" aria-hidden="true"></i></div><div class="rk"></div><h3 class="rn"></h3>'+
     '<div class="rs"><div><small>שטח</small><b class="ra"></b></div><div><small>מידות</small><b class="rd"></b></div></div>'+
     '<div class="ra2"><button class="go" type="button">כניסה לחדר</button><button class="nx" type="button">החדר הבא</button></div>';
   stage.appendChild(rcardEl);
@@ -1880,7 +1880,38 @@ function initPins(){
   rcardEl.querySelector('.go').addEventListener('click',function(){enterPin(pinSel)});
   rcardEl.querySelector('.nx').addEventListener('click',function(){pickPin((pinSel+1)%PINS.length)});
   rcardEl.querySelector('.rx').addEventListener('click',closePin);
+  var rb=rcardEl.querySelector('.rimg');rb.addEventListener('click',roomZoomOpen);
+  rb.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();roomZoomOpen()}});
 }
+/* הגדלת תמונת ההדמיה: אותה תמונה עוברת מהכרטיס למסך (FLIP עם clip-path, כך שגם החיתוך 5:2 נפתח בתנועה),
+   ולחיצה נוספת, Esc או סגירת הכרטיס מחזירות אותה למקומה. בלי תנועה למי שביקש/ה פחות תנועה */
+var rzEl=null,rzAnim=null;
+function rzMotion(){return !(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)}
+function rzFrames(img,src,out){
+  var r0=src.getBoundingClientRect(),r1=img.getBoundingClientRect();if(!r1.width||!r0.width)return null;
+  var k=r0.width/r1.width,ty=r0.top+r0.height/2-r1.top-r1.height*k/2,tx=r0.left-r1.left,v=Math.max(0,(r1.height*k-r0.height)/2/k);
+  var a={transform:'translate('+tx+'px,'+ty+'px) scale('+k+')',clipPath:'inset('+v+'px 0px round '+(22/k)+'px '+(22/k)+'px 0 0)'},b={transform:'none',clipPath:'inset(0px 0px round 14px)'};
+  return out?[b,a]:[a,b];
+}
+function roomZoomOpen(){
+  if(rzEl||!rcardEl)return;var box=rcardEl.querySelector('.rimg'),im=box.firstChild,u=im.getAttribute('src');if(!u)return;
+  rzEl=document.createElement('div');rzEl.className='rzoom';rzEl.setAttribute('role','dialog');rzEl.setAttribute('aria-label','הדמיית החדר בהגדלה');
+  rzEl.innerHTML='<figure><img alt="" decoding="async"><figcaption>'+esc(rcardEl.querySelector('.rn').textContent)+' · הדמיה להמחשה בלבד</figcaption></figure><button type="button" class="rzc" aria-label="סגירה">×</button>';
+  var zi=rzEl.querySelector('img');zi.alt=im.alt;zi.src=u;stage.appendChild(rzEl);rzEl.querySelector('.rzc').focus({preventScroll:true});
+  rzEl.addEventListener('click',roomZoomClose);
+  var go=function(){if(!rzEl)return;var fr=rzMotion()&&rzFrames(zi,box,false);rzEl.classList.add('on');box.classList.add('lift');
+    if(fr){rzAnim=zi.animate(fr,{duration:460,easing:'cubic-bezier(.2,.85,.2,1)'});rzEl.querySelector('figcaption').animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:380,delay:220,easing:'ease-out',fill:'backwards'})}};
+  if(zi.complete)go();else{zi.addEventListener('load',go);zi.addEventListener('error',roomZoomClose)}
+}
+function roomZoomClose(now){
+  if(!rzEl)return;var el=rzEl,box=rcardEl&&rcardEl.querySelector('.rimg'),zi=el.querySelector('img');rzEl=null;
+  var done=function(){el.remove();if(box)box.classList.remove('lift');if(box&&now!==true&&box.offsetParent)box.focus({preventScroll:true})};
+  var fr=now!==true&&rzMotion()&&box&&box.offsetParent&&rzFrames(zi,box,true);
+  el.classList.remove('on');
+  if(!fr){done();return}
+  var a=zi.animate(fr,{duration:360,easing:'cubic-bezier(.5,0,.2,1)',fill:'forwards'});a.onfinish=done;a.oncancel=done;
+}
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&rzEl){e.stopPropagation();roomZoomClose()}},true);
 /* settings.room_images = {מזהה חדר: כתובת}: הדמיית AI לחדר, בכתובת יחסית באתר בלבד. בלעדיה הכרטיס נשאר כמו שהיה */
 function roomImage(o){var m=SETTINGS.room_images,u;if(!m||typeof m!=='object')return '';
   for(var i=0;i<o.ids.length;i++){u=m[o.ids[i]];if(typeof u==='string'&&/^\/assets\/tour-rooms\/[\w.-]+$/.test(u))return u}return ''}
@@ -1899,7 +1930,7 @@ function pickPin(i){
 }
 function enterPin(i){var o=PINS[i];if(!o)return;closePin(true);goView({mode:'fp',fp:roomSpot(o.room)})}
 function closePin(keepView){
-  pinSel=-1;if(!rcardEl)return;rcardEl.hidden=true;[].forEach.call(pinsEl.children,function(b){b.setAttribute('aria-pressed','false')});
+  roomZoomClose(true);pinSel=-1;if(!rcardEl)return;rcardEl.hidden=true;[].forEach.call(pinsEl.children,function(b){b.setAttribute('aria-pressed','false')});
   if(keepView!==true)goView({mode:'drone',drone:homeDrone()});
 }
 var bdInside=null;

@@ -1894,21 +1894,62 @@ async function loadTour3d(p){
     return tour;
   }catch(e){ console.warn('טעינת סיור תלת-ממדי נכשלה:', e); return null; }
 }
+/* מעברים: הפוסטר דועך ומתנפח כשהצופה מוכן, הצופה עולה בהדרגה, והרחבה למסך מלא היא clip-path שנפתח מהמלבן שהיה לו
+   (ה-iframe אינו עובר ב-DOM כי זה טוען אותו מחדש, והוא משנה גודל פעם אחת). כל זה כבוי ב-prefers-reduced-motion */
+const t3Calm = ()=> !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 function startTour3d(tour){
   const stage = document.getElementById('tour3dStage');
   if (!stage || stage.querySelector('iframe')) return;
+  const poster = document.getElementById('tour3dStart');
+  const ring = document.createElement('div'); ring.className = 't3-load'; ring.setAttribute('aria-hidden', 'true');
   const f = document.createElement('iframe');
   f.src = tour.href + '&embed=1';
   f.title = 'סיור תלת-ממדי בנכס';
   f.allow = 'fullscreen';
   f.setAttribute('allowfullscreen', '');
   f.referrerPolicy = 'same-origin';
-  stage.replaceChildren(f);
+  const reveal = ()=>{
+    if (f.classList.contains('t3-ready')) return;
+    f.classList.add('t3-ready'); ring.classList.add('t3-done');
+    if (poster) poster.classList.add('t3-leave');
+    setTimeout(()=>{ if (poster) poster.remove(); ring.remove(); }, t3Calm() ? 0 : 800);
+  };
+  f.addEventListener('load', reveal);
+  setTimeout(reveal, 9000);   // אם load לא הגיע (רשת איטית), לא משאירים את הפוסטר לתמיד
+  if (poster) poster.disabled = true;
+  stage.append(ring, f);
+  const close = document.createElement('button');
+  close.type = 'button'; close.className = 't3-close'; close.textContent = 'סגירה ×';
+  close.addEventListener('click', ()=> t3Expand(false));
+  stage.append(close);
 }
+function t3Expand(on){
+  const stage = document.getElementById('tour3dStage'), slot = document.getElementById('tour3dSlot');
+  if (!stage || !slot || stage.classList.contains('t3-full') === on) return;
+  const calm = t3Calm(), W = window.innerWidth, H = window.innerHeight;
+  const clip = r => `inset(${Math.max(0, r.top)}px ${Math.max(0, W - r.right)}px ${Math.max(0, H - r.bottom)}px ${Math.max(0, r.left)}px round 18px)`;
+  const full = 'inset(0px 0px 0px 0px round 0px)', ease = 'cubic-bezier(.2,.85,.2,1)';
+  if (on){
+    if (!stage.querySelector('iframe')) document.getElementById('tour3dStart').click();
+    const r = stage.getBoundingClientRect();
+    slot.style.height = r.height + 'px';   // המקום נשמר בעמוד כשהסטייג' יוצא ממנו
+    document.body.classList.add('t3-lock');
+    stage.classList.add('t3-full');
+    if (!calm) stage.animate([{ clipPath: clip(r) }, { clipPath: full }], { duration: 560, easing: ease });
+    const c = stage.querySelector('.t3-close'); if (c) c.focus({ preventScroll:true });
+  } else {
+    const done = ()=>{ stage.classList.remove('t3-full'); document.body.classList.remove('t3-lock'); slot.style.height = ''; document.getElementById('tour3dExpand').focus({ preventScroll:true }); };
+    if (calm){ done(); return; }
+    const a = stage.animate([{ clipPath: full }, { clipPath: clip(slot.getBoundingClientRect()) }], { duration: 440, easing: 'cubic-bezier(.5,0,.2,1)', fill: 'forwards' });
+    a.onfinish = done; a.oncancel = done;
+  }
+}
+document.addEventListener('keydown', e=>{ if (e.key === 'Escape' && document.getElementById('tour3dStage')?.classList.contains('t3-full')) t3Expand(false); });
 function mountTour3d(tour){
   const section = document.getElementById('tour3dSection');
   if (!section) return;
   document.getElementById('tour3dStart').addEventListener('click', ()=> startTour3d(tour));
+  document.getElementById('tour3dExpand').addEventListener('click', ()=> t3Expand(true));
   document.getElementById('tour3dFull').href = tour.href;
   // התמונה מחליפה את האיור רק אחרי שנטענה (אין צילום: האיור נשאר), ונטענת רק כשהתיבה מתקרבת למסך
   const start = document.getElementById('tour3dStart');
@@ -1923,6 +1964,11 @@ function mountTour3d(tour){
     io.observe(section);
   } else loadPoster();
   section.hidden = false;
+  // כניסה בגלילה: הכרטיס עולה ונעצר במקומו כשהוא מתקרב למסך (בלי IntersectionObserver הוא מופיע מיד)
+  if ('IntersectionObserver' in window && !t3Calm()){
+    const rv = new IntersectionObserver(es=>{ if (es.some(e=> e.isIntersecting)){ rv.disconnect(); section.classList.add('t3-in'); } }, { threshold:.12 });
+    rv.observe(section);
+  } else section.classList.add('t3-in');
   // השלט שעל התמונה: אותו כפתור ואותו מיקום של שלט ההדמיה, בנוסח אחר
   const btn = document.getElementById('vizJumpBtn');
   if (btn){
