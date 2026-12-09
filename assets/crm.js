@@ -18209,16 +18209,17 @@ function buildPropertyCard(p, agentId){
         onClick:btn => toggleShareExposure(p, btn, agentId),
       });
       addQuickAction(actions, {
-        label:'הסתרה ממשרד', icon:'close',
-        title:'להחריג משרד מסוים מהנכס הזה בלבד, בלי לגעת בשאר הנכסים',
-        onClick:btn => openPropertyShareExclusions(p, btn),
-      });
-      addQuickAction(actions, {
         label:'ביטול שת״פ', icon:'close', tone:'red', cls:'pc-unshare',
         title:'הפסקת השיתוף - הנכס יורד מרשימת השת״פ של המשרדים',
         onClick:btn => unshareProperty(p, btn, agentId),
       });
     }
+    // גם בלי שיתוף פעיל: החרגה מראש, וגם החזרה אחרי שההחרגה הסירה את השיתוף האחרון
+    if (!officeView) addQuickAction(actions, {
+      label:'הסתרה ממשרד', icon:'close',
+      title:'להחריג משרד מסוים מהנכס הזה בלבד, בלי לגעת בשאר הנכסים',
+      onClick:btn => openPropertyShareExclusions(p, btn),
+    });
   }
 
   // הכפתור מוצג רק ל-mid/premium; ה-gating עצמו נאכף ב-cma_report ב-DB.
@@ -24876,8 +24877,9 @@ async function pshCall(agencyId, excluded, reason){
     return false;
   }
   pshDirty = true;
-  showToast(excluded ? 'הנכס הוסר מהמשרד ולא יופץ אליו שוב' : 'ההחרגה הוסרה. לחצו "עדכון הפצה" כדי להפיץ שוב');
   await pshRender();
+  // הודעה בתוך הדיאלוג: toast נחבא מאחורי חלון מודאלי
+  err.textContent = excluded ? 'הנכס הוסר מהמשרד ולא יופץ אליו שוב' : 'ההחרגה הוסרה. לחצו "עדכון הפצה" כדי להפיץ שוב';
   return true;
 }
 async function openPropertyShareExclusions(p, btn){
@@ -24892,7 +24894,8 @@ async function openPropertyShareExclusions(p, btn){
   if (!dlg.open) dlg.showModal();
   if (!dlg._pshBound){
     dlg._pshBound = true;
-    document.getElementById('pshClose').addEventListener('click', ()=>{ dlg.close(); if (pshDirty) loadProperties(currentAgent && currentAgent.id); });
+    document.getElementById('pshClose').addEventListener('click', ()=>dlg.close());
+    dlg.addEventListener('close', ()=>{ if (pshDirty) loadProperties(currentAgent && currentAgent.id); });
     document.getElementById('pshForm').addEventListener('submit', async e=>{
       e.preventDefault();
       const id = document.getElementById('pshOffice').value;

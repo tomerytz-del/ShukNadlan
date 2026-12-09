@@ -35,7 +35,7 @@ async function call({ data = { success: true }, error = null } = {}) {
 let r = await call();
 check("החרגה קוראת ל-RPC עם הנכס, המשרד והסיבה", r.ok && r.calls[0].n === "set_property_share_exclusion" &&
   r.calls[0].a.p_property_id === "p1" && r.calls[0].a.p_agency_id === "a1" && r.calls[0].a.p_excluded === true, r);
-check("הצלחה מציירת מחדש ומודיעה", r.renders === 1 && /הוסר/.test(r.toasts[0]), r);
+check("הצלחה מציירת מחדש ומודיעה", r.renders === 1 && /הוסר/.test(r.err.textContent), r);
 r = await call({ data: { error: "not_your_property" } });
 check("שגיאה מהשרת מוצגת, בלי הצלחה", !r.ok && /רק נכס שפורסם/.test(r.err.textContent) && r.renders === 0, r);
 r = await call({ data: null, error: { message: "boom" } });
@@ -43,8 +43,8 @@ check("כשל רשת מוצג", !r.ok && /boom/.test(r.err.textContent), r);
 
 // ---- המבנה ----
 check("הדיאלוג קיים ב-crm.html עם שדה הסיבה", /id="pshDialog"/.test(html) && /id="pshReason"[^>]*maxlength="200"/.test(html));
-check("הכפתור בכרטיס רק לנכס משותף ומחוץ לתצוגת משרד",
-  /if \(p\.shared_with_partners && !officeView\)\{\s*addQuickAction\(actions, \{\s*label:'חשיפה בשת״פ'[\s\S]*?label:'הסתרה ממשרד'/.test(crm));
+check("הכפתור בכרטיס מחוץ לתצוגת משרד, גם בלי שיתוף פעיל (החרגה מראש והחזרה)",
+  /if \(!officeView\) addQuickAction\(actions, \{\s*label:'הסתרה ממשרד'/.test(crm) && !/if \(p\.shared_with_partners && !officeView\)\{[^}]*?label:'הסתרה ממשרד'/.test(crm));
 check("סיבה לחסימת משרד נשמרת, ונופלת לבלעדיה כשהעמודה חסרה",
   /shareReasonColumn/.test(crm) && /select\('agency_id, reason'\)/.test(crm) && /reason: String\(shareExcludedReasons/.test(crm));
 

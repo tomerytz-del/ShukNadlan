@@ -5,7 +5,7 @@
 -- שלה בלבד, ולכן סימנה כמוסרות את כל מה שנקלט במנות הקודמות (מגדל העמק: removed=300
 -- ו-256). עכשיו מודעה פעילה שנקלטה במנה חלקית מאז הצילום הסופי האחרון של אותו מקור
 -- ועיר (חלון עד 6 שעות) אינה מוסרת, והיא נספרת גם בשומר ה-50%. הגוף הוא של
--- 20280226090000 עם שני שינויים. אידמפוטנטית.
+-- 20280226090000 עם שלושה שינויים (ההגנה, שומר ה-50%, וסדר ה-note: partial גובר על snapshot_too_small). אידמפוטנטית.
 -- ============================================================================
 
 create or replace function public.listing_inventory_sync(p_source text, p_city text, p_items jsonb, p_partial boolean default false)
@@ -291,10 +291,12 @@ begin
       and v_n::numeric >= v_seed_count::numeric * v_catchup_ratio;
   end if;
 
-  if v_skip then
-    v_note := case when v_n = 0 then 'empty_snapshot' else 'snapshot_too_small' end;
-  elsif coalesce(p_partial, false) and not v_is_seed and not v_catchup then
+  -- מנה חלקית קטנה מ-50% היא הרגילה, ולכן 'partial' גובר על 'snapshot_too_small': אחרת היא
+  -- נקראת צילום סופי והמנה הסופית אינה מגינה על מה שנקלט בה.
+  if coalesce(p_partial, false) and not v_is_seed and not v_catchup then
     v_note := 'partial';
+  elsif v_skip then
+    v_note := case when v_n = 0 then 'empty_snapshot' else 'snapshot_too_small' end;
   elsif v_is_seed then
     v_note := 'seed';
   elsif v_catchup then
