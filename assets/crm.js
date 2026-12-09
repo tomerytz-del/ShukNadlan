@@ -16843,8 +16843,10 @@ function propertyIsExpiring(p){
   return d >= today && d <= end;
 }
 function propertyIsStale(p){
+  // כמו agent_reminder_findings: הקפצה, עדכון ואימות ("אימתתי") הם כולם נגיעה
   const touched = Math.max(new Date(p.bumped_at || p.created_at).getTime(),
-                           new Date(p.updated_at || p.created_at).getTime());
+                           new Date(p.updated_at || p.created_at).getTime(),
+                           new Date(p.verified_at || p.created_at).getTime());
   return touched < Date.now() - priceOf('agent_reminder_stale_days', 60) * 86400000;
 }
 /* כמו missing_house_number ב-agent_reminder_findings: פעיל, עם רחוב ובלי מספר
@@ -17252,6 +17254,10 @@ function destSchemaMissing(error){ return !!error && /publish_channels|share_wit
    העמודה הסינון "ירדו מפרסום" ריק, ולא נופלים ל-created_at. */
 const PROPERTY_UNPUBLISHED_COLUMNS = ', unpublished_at, unpublished_origin, negotiation_on_site';
 function unpublishedSchemaMissing(error){ return !!error && /unpublished_(at|origin)|negotiation_on_site/.test(error.message || ''); }
+/* ‏verified_at (‏20280227090000, "אימתתי") בנפרד, בשאילתה הראשונה בלבד: האתר עולה לפני
+   המיגרציה, ועמודה שחסרה לא צריכה להפיל איתה את קבוצת "לא פורסם" והמשא ומתן. */
+const PROPERTY_VERIFIED_COLUMN = ', verified_at';
+function verifiedSchemaMissing(error){ return !!error && /verified_at/.test(error.message || ''); }
 
 /* צפיות לכל נכס, נספרות במסד (property_view_counts). קודם הורדו כאן כל
    שורות property_views ונספרו בדפדפן - אלף שורות ויותר בכל כניסה, ומעבר
@@ -17405,16 +17411,23 @@ async function loadProperties(agentId, opts){
     }
   };
   const officeP = !wantOffice ? null
-    : officeQuery(propSelect + ', air_directions, living_room_sqm')
+    : officeQuery(propSelect + ', air_directions, living_room_sqm' + PROPERTY_VERIFIED_COLUMN)
+        .then(r => verifiedSchemaMissing(r.error) ? officeQuery(propSelect + ', air_directions, living_room_sqm') : r)
         .then(r => r.error ? officeQuery(PROPERTY_SELECT_COLUMNS + PROPERTY_REFERRAL_COLUMNS) : r)
         .then(r => r, err => ({ data: null, error: err }));
   // שמות הסוכנים לבורר ולשורות - במקביל, לא סבב נוסף אחרי הנכסים
   const colleaguesP = wantOffice ? ensureColleaguesLoaded().catch(() => {}) : null;
   let { data: props, error } = await sb
     .from('properties')
-    .select(propSelect + ', air_directions, living_room_sqm')
+    .select(propSelect + ', air_directions, living_room_sqm' + PROPERTY_VERIFIED_COLUMN)
     .or(`agent_id.eq.${agentId},referred_by.eq.${agentId}`)
     .order('created_at', { ascending:false });
+  if (verifiedSchemaMissing(error)){
+    ({ data: props, error } = await sb.from('properties')
+      .select(propSelect + ', air_directions, living_room_sqm')
+      .or(`agent_id.eq.${agentId},referred_by.eq.${agentId}`)
+      .order('created_at', { ascending:false }));
+  }
   if (airLivingColumnMissing(error)) {
     ({ data: props, error } = await sb.from('properties').select(propSelect)
       .or(`agent_id.eq.${agentId},referred_by.eq.${agentId}`)
@@ -17877,6 +17890,7 @@ function buildPropertyCard(p, agentId){
     planning && { text:`📍 גו״ח ${planning.gush||'-'}/${planning.helka||'-'}`, cls:'tag-info',
       title:`גוש ${planning.gush||'-'} · חלקה ${planning.helka||'-'}` },
     !expired && p.listing_expires_at && { text:`⏳ בתוקף עד ${tabShortDate(p.listing_expires_at)}` },
+    p.verified_at && { text:`✔ נבדק ${tabShortDate(p.verified_at)}`, title:`סומן "אימתתי" ב-${hebDate(p.verified_at)}. לא מוצג באתר` },
   ]);
 
   /* שלושה בנים ישירים: הכותרת, שורת העובדות (תגיות + בעלים), והפעולות.
@@ -18173,6 +18187,12 @@ function buildPropertyCard(p, agentId){
       });
     }
 
+    // רק לבעלים של הנכס: מי שהפנה אותו הלאה אינו מי שמדבר עם הבעלים (בחירה בממשק, לא הגבלת RLS): אימות שהנכס עדיין זמין (ב12). לא משנה את "עודכן לאחרונה".
+    if (p.status === 'active' && !officeView && (!p.agent_id || p.agent_id === agentId)) addQuickAction(actions, {
+      label:'אימתתי', icon:'check',
+      title:'סימון שבדקתי מול הבעלים והנכס עדיין זמין. התאריך אינו מוצג באתר',
+      onClick: btn => verifyProperty(p, btn, agentId),
+    });
     // מדבקה להדבקה על השלט בשטח - עמוד הנכס באתר מוצג רק לנכס פעיל,
     // ולכן גם הכפתור נמצא כאן ולא לצד "עריכה"
     addQuickAction(actions, {
@@ -18183,6 +18203,11 @@ function buildPropertyCard(p, agentId){
     // בטלפון הוא עולה למקום של "דף נכס", שני ברשת (‏order ב-CSS); במחשב
     // הוא נשאר אחרון
     if (p.shared_with_partners && !officeView){
+      addQuickAction(actions, {
+        label:'חשיפה בשת״פ', icon:'partners',
+        title:'מה השותפים רואים: מלאה (עם מספר בית ותמונות) או חלקית (בלעדיהם)',
+        onClick:btn => toggleShareExposure(p, btn, agentId),
+      });
       addQuickAction(actions, {
         label:'ביטול שת״פ', icon:'close', tone:'red', cls:'pc-unshare',
         title:'הפסקת השיתוף - הנכס יורד מרשימת השת״פ של המשרדים',
@@ -23332,6 +23357,7 @@ const CARD_ICONS = {
   sparkles: '<path d="m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9Z"/><path d="m18.5 15 .8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8Z"/>',
   film:     '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7.5 3v18"/><path d="M16.5 3v18"/><path d="M3 9h4.5"/><path d="M16.5 9H21"/><path d="M3 15h4.5"/><path d="M16.5 15H21"/>',
   globe:    '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18Z"/>',
+  check:    '<path d="m5 12 5 5L20 7"/>',
   close:    '<path d="m18 6-12 12"/><path d="m6 6 12 12"/>',
   clock:    '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 16 14"/>',
   // ממלא את משבצת התמונה בכרטיס נכס שאין לו אף תמונה
@@ -24749,6 +24775,51 @@ async function uploadCapturedPhoto(p, file, agentId){
   const { error } = await sb.from('properties').update({ images: [...images, url] }).eq('id', p.id);
   if (error){ cleanup(); throw error; }
   showToast(`התמונה נוספה לנכס (${images.length + 1} מתוך ${MAX_IMAGES})`);
+  await loadProperties(agentId);
+}
+
+/* חשיפה בשת"פ (ב6): ‏properties.share_exposure, 'full' או 'partial'. העמודה לא
+   נטענת עם הכרטיס (האתר עולה לפני המיגרציה, ושאילתת הרשימה כולה הייתה נופלת),
+   ולכן הערך הנוכחי נקרא מהמסד בלחיצה. העמודה חסרה = היכולת עוד לא הופעלה. */
+async function toggleShareExposure(p, btn, agentId){
+  const { data, error } = await sb.from('properties').select('share_exposure').eq('id', p.id).single();
+  if (error){
+    showToast(missingSchema(error)
+      ? 'חשיפה חלקית בשת״פ עוד לא הופעלה בפרויקט הזה'
+      : 'שגיאה בקריאת החשיפה: ' + heErr(error));
+    return;
+  }
+  const next = data && data.share_exposure === 'partial' ? 'full' : 'partial';
+  const question = next === 'partial'
+    ? `להעביר את "${p.title}" לחשיפה חלקית? השותפים יראו רחוב, שכונה, מחיר ומפרט, בלי מספר בית ובלי תמונות. אם מספר הבית כתוב בכותרת או בתיאור, הוא יישאר שם.`
+    : `להחזיר את "${p.title}" לחשיפה מלאה? השותפים יראו גם מספר בית ותמונות.`;
+  if (!confirm(question)) return;
+  const original = actionLabel(btn);
+  btn.disabled = true; setActionLabel(btn, 'מעדכן…');
+  const { data: upd, error: upErr } = await sb.from('properties').update({ share_exposure: next }).eq('id', p.id).select('id');
+  btn.disabled = false; setActionLabel(btn, original);
+  // RLS שחוסם מחזיר 0 שורות ולא שגיאה
+  if (upErr || !(upd && upd.length)){ showToast('שגיאה בעדכון החשיפה' + (upErr ? ': ' + heErr(upErr) : '. אין הרשאה לנכס הזה.')); return; }
+  showToast(next === 'partial'
+    ? 'החשיפה בשת״פ חלקית: בלי מספר בית ובלי תמונות'
+    : 'החשיפה בשת״פ מלאה');
+}
+
+/* "אימתתי" (ב12): properties.verified_at = עכשיו, לפי שעון המסד ('now' ולא שעון
+   המכשיר, כדי שמכשיר מקדים לא ינעל את התזכורת). הטריגר לא מזיז updated_at.
+   0 שורות (RLS) אינו הצלחה. */
+async function verifyProperty(p, btn, agentId){
+  const original = actionLabel(btn);
+  btn.disabled = true; setActionLabel(btn, 'מסמן…');
+  const { data, error } = await sb.from('properties').update({ verified_at: 'now' }).eq('id', p.id).select('id');
+  btn.disabled = false; setActionLabel(btn, original);
+  if (error || !(data && data.length)){
+    showToast(error && missingSchema(error)
+      ? 'סימון "אימתתי" עוד לא הופעל בפרויקט הזה'
+      : 'שגיאה בסימון' + (error ? ': ' + heErr(error) : '. אין הרשאה לנכס הזה.'));
+    return;
+  }
+  showToast('סומן שהנכס נבדק היום');
   await loadProperties(agentId);
 }
 
