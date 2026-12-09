@@ -17412,6 +17412,7 @@ async function loadProperties(agentId, opts){
   };
   const officeP = !wantOffice ? null
     : officeQuery(propSelect + ', air_directions, living_room_sqm' + PROPERTY_VERIFIED_COLUMN)
+        .then(r => verifiedSchemaMissing(r.error) ? officeQuery(propSelect + ', air_directions, living_room_sqm') : r)
         .then(r => r.error ? officeQuery(PROPERTY_SELECT_COLUMNS + PROPERTY_REFERRAL_COLUMNS) : r)
         .then(r => r, err => ({ data: null, error: err }));
   // שמות הסוכנים לבורר ולשורות - במקביל, לא סבב נוסף אחרי הנכסים
@@ -18186,7 +18187,7 @@ function buildPropertyCard(p, agentId){
       });
     }
 
-    // רק לבעלים של הנכס (לא למי שהפנה אותו הלאה, ו-RLS היה מחזיר 0 שורות): אימות שהנכס עדיין זמין (ב12). לא משנה את "עודכן לאחרונה".
+    // רק לבעלים של הנכס: מי שהפנה אותו הלאה אינו מי שמדבר עם הבעלים (בחירה בממשק, לא הגבלת RLS): אימות שהנכס עדיין זמין (ב12). לא משנה את "עודכן לאחרונה".
     if (p.status === 'active' && !officeView && (!p.agent_id || p.agent_id === agentId)) addQuickAction(actions, {
       label:'אימתתי', icon:'check',
       title:'סימון שבדקתי מול הבעלים והנכס עדיין זמין. התאריך אינו מוצג באתר',

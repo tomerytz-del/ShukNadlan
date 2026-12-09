@@ -10,6 +10,7 @@
 -- `properties.verified_at`: חותמת אחת, נקבעת בכפתור "אימתתי" בכרטיס הנכס.
 --   * היא נכנסת לשעון "לא נגעו בו" (‏agent_reminder_findings, ‏propertyIsStale)
 --     לצד `bumped_at` ו-`updated_at`.
+--   * תאריך עתידי נחתך ל-now() בעדכון (בטריגר), כדי שלא ישתיק את התזכורת לתמיד.
 --   * היא **אינה עריכה**: נוספה לעמודות המערכת של הטריגר, כך שסימון אימות לא
 --     מזיז "עודכן לאחרונה" (אותו עיקרון של 20280203090000).
 --   * היא לא מוצגת באתר ולא נשלחת ללקוחות: "אומת" בדף ציבורי הוא הבטחה לקונה, וזו
@@ -44,6 +45,11 @@ declare
     'license_hold_at', 'open_house_joined_at', 'verified_at'
   ];
 begin
+  -- אימות הוא "עכשיו או קודם": תאריך עתידי (דרך ה-API) היה משתיק את תזכורת
+  -- "לא עודכנה" על הנכס לתמיד.
+  if new.verified_at is not null and new.verified_at > pg_catalog.now() then
+    new.verified_at := pg_catalog.now();
+  end if;
   if pg_catalog.current_setting('app.keep_updated_at', true) = '1' then
     new.updated_at := old.updated_at;
     return new;

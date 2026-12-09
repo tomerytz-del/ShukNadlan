@@ -51,5 +51,7 @@ check("העמודה נטענת בשאילתה הראשונה בלבד ונופל
   /PROPERTY_VERIFIED_COLUMN = ', verified_at'/.test(crm) && !/PROPERTY_UNPUBLISHED_COLUMNS = '[^']*verified_at/.test(crm) &&
   /if \(verifiedSchemaMissing\(error\)\)/.test(crm));
 check("הכפתור רק לבעלים של הנכס", /label:'אימתתי'/.test(crm) && /p\.agent_id === agentId\)\) addQuickAction\(actions, \{\s*label:'אימתתי'/.test(crm));
+check("שאילתת המשרד שומרת את כיווני האוויר גם כשרק verified_at חסרה",
+  /verifiedSchemaMissing\(r\.error\) \? officeQuery\(propSelect \+ ', air_directions, living_room_sqm'\)/.test(crm));
 
 process.exit(failed ? 1 : 0);
