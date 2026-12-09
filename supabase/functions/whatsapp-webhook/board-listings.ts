@@ -95,6 +95,23 @@ export function boardRankNote(result: unknown, shown: number): string | null {
     "ואחריהן לפי מחיר למ״ר. אמרי את זה במשפט אחד, והציעי לפרט בכרטיס שכונה, שטח או קומה כדי לצמצם.";
 }
 
+/**
+ * מודעות שבכרטיס עם שכונה לא נבדקו מולה: האזור במודעה ("דרום עפולה") אינו שכונה
+ * שהמסד מכיר (20280223090000). הן לא מדורגות כהתאמה, והסוכן/ת צריך/ה לשמוע שהן קיימות.
+ * null כשאין כאלה.
+ */
+export function boardAreaNote(result: unknown): string | null {
+  const r = (result && typeof result === "object" ? result : {}) as Record<string, unknown>;
+  const n = finite(r.area_unverified);
+  if (n === null || n <= 0) return null;
+  const names = Array.isArray(r.area_unverified_names)
+    ? r.area_unverified_names.filter((x): x is string => typeof x === "string" && x.trim() !== "").slice(0, 3)
+    : [];
+  const where = names.length ? ` (${names.join(", ")})` : "";
+  return `עוד ${n} מודעות בלוחות מפורסמות באזור רחב${where} ולא בשכונה שבכרטיס, ולא ניתן לדעת אם הן בשכונה. ` +
+    "הן לא נכללו כהתאמות. אמרי את זה במשפט אחד, ואל תציגי אותן כהתאמות.";
+}
+
 export type BoardScope = {
   /** true כשהסוכן/ת או כרטיס הלקוח/ה ציינו עיר. בלי מזהה לא נופלים לשוק המשרד. */
   askedCity: boolean;

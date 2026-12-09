@@ -26047,6 +26047,14 @@ function boardMatchRow(m){
       ${href ? `<a class="btn btn-ghost mb-open" href="${esc(href)}" target="_blank" rel="noopener noreferrer">פתיחה ב${esc(src || 'לוח')}</a>` : ''}
     </div>`;
 }
+function boardAreaNoteHtml(r){
+  const n = Number(r && r.area_unverified) || 0;
+  if (n <= 0) return '';
+  const names = (Array.isArray(r.area_unverified_names) ? r.area_unverified_names : [])
+    .filter(x => typeof x === 'string' && x.trim()).slice(0, 3);
+  return `<div class="lead-meta">עוד ${n} מודעות מפורסמות באזור רחב${names.length ? ` (${esc(names.join(', '))})` : ''}`
+    + ' ולא בשכונה שבכרטיס, ולכן לא נכללו. אפשר לבדוק אותן ידנית בלוחות.</div>';
+}
 function boardMatchesHtml(r){
   // unavailable / unsupported: לא נבדק (העיר אינה במלאי, או לקוח/ה מסחרי/ת). בלי בלוק.
   if (!r || typeof r !== 'object' || r.status === 'unavailable' || r.status === 'unsupported') return '';
@@ -26057,8 +26065,10 @@ function boardMatchesHtml(r){
   if (r.status === 'no_city'){
     return head + '<div class="lead-meta">כדי לראות מודעות מהלוחות צריך עיר בכרטיס הלקוח/ה.</div>';
   }
+  // מודעות באזור רחב ("דרום עפולה") שאי אפשר לשייך לשכונה שבכרטיס: לא מדורגות, ונאמר שהן קיימות.
+  const areaNote = boardAreaNoteHtml(r);
   if (r.status === 'none'){
-    return head + '<div class="lead-meta">בלוחות אין כרגע מודעות שעונות על הדרישות.</div>';
+    return head + '<div class="lead-meta">בלוחות אין כרגע מודעות שעונות על הדרישות.</div>' + areaNote;
   }
   const items = Array.isArray(r.items) ? r.items : [];
   if (r.status !== 'ok' || !items.length) return '';
@@ -26071,6 +26081,7 @@ function boardMatchesHtml(r){
   return head
     + `<div class="lead-meta">מודעות ציבוריות, לא נכסים שלך או של המשרד. ${total === items.length
         ? `${total} מודעות מתאימות.` : `מוצגות ${items.length} מתוך ${total} מודעות מתאימות.`}${tie}</div>`
+    + areaNote
     + (Array.isArray(r.features_ignored) && r.features_ignored.length
         ? `<div class="lead-meta">בחלק מהמודעות ביד 2 ובמדלן לא צוין: ${esc(r.features_ignored.map(featureLabel).join(', '))}. יש לוודא במודעה.</div>`
         : '')
