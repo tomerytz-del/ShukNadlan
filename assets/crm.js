@@ -26276,6 +26276,61 @@ function boardMoreHtml(shown, total){
   }
   return `<div class="lead-meta">מוצגות ${shown} המתאימות ביותר מתוך ${total}. דרישות מפורטות יותר בכרטיס (שכונה, שטח, קומה) יצמצמו את הרשימה.</div>`;
 }
+/* ---------- חיפוש חופשי בלוחות (ב1) ----------
+   agent_board_search בונה כרטיס זמני מהסינון ומריצה את client_board_matches, ולכן
+   אותו דירוג ואותם כללים של המגירה (boardMatchesHtml): מאפיין שלא צוין אינו "אין".
+   אין כאן חישוב. לפני המיגרציה הפונקציה אינה קיימת, ואז נאמר שהחיפוש עוד לא הופעל. */
+const BS_FEATS = [['mamad','ממ״ד'], ['elevator','מעלית'], ['parking','חניה'], ['balcony','מרפסת']];
+const BS_ERRORS = {
+  invalid_filters: 'הסינון אינו תקין. בדקו את המספרים.',
+  too_many_cities: 'אפשר עד חמש ערים בחיפוש אחד.',
+};
+function bsFilters(){
+  const num = id => { const v = document.getElementById(id).value; return v === '' ? null : Number(v); };
+  const cities = document.getElementById('bsCity').value.split(',').map(x => x.trim()).filter(Boolean);
+  const type = document.getElementById('bsType').value;
+  const feats = [...document.querySelectorAll('#bsFeats input:checked')].map(i => i.value);
+  const f = { deal_type: document.getElementById('bsDeal').value, cities };
+  const put = (k, v) => { if (v !== null && Number.isFinite(v) && v > 0) f[k] = v; };
+  put('min_price', num('bsPriceMin')); put('max_price', num('bsPriceMax'));
+  put('min_rooms', num('bsRoomsMin')); put('max_rooms', num('bsRoomsMax'));
+  put('min_size_sqm', num('bsSize'));
+  if (type) f.property_types = [type];
+  if (feats.length) f.preferred_features = feats;
+  return f;
+}
+async function runBoardSearch(){
+  const err = document.getElementById('bsErr');
+  const out = document.getElementById('bsResults');
+  err.textContent = '';
+  const f = bsFilters();
+  if (!f.cities.length){ err.textContent = 'כתבו עיר אחת לפחות.'; return; }
+  out.innerHTML = '<div class="lead-meta">מחפש…</div>';
+  const { data, error } = await sb.rpc('agent_board_search', { p_filters: f, p_limit: BOARD_MATCHES_MAX });
+  if (error){
+    out.innerHTML = '';
+    err.textContent = missingSchema(error) ? 'החיפוש בלוחות עוד לא הופעל בפרויקט הזה.' : 'שגיאה בחיפוש: ' + heErr(error);
+    return;
+  }
+  if (data && data.error){ out.innerHTML = ''; err.textContent = BS_ERRORS[data.error] || 'החיפוש נכשל.'; return; }
+  // unavailable / unsupported מוחזרים מ-boardMatchesHtml כריק: כאן אומרים מה קרה
+  out.innerHTML = boardMatchesHtml(data)
+    || '<div class="lead-meta">העיר שנבחרה אינה במלאי הלוחות כרגע, ולכן לא נבדקה.</div>';
+}
+function openBoardSearch(){
+  const dlg = document.getElementById('bsDialog');
+  if (!dlg) return;
+  if (!dlg._bsBound){
+    dlg._bsBound = true;
+    document.getElementById('bsType').insertAdjacentHTML('beforeend',
+      RESIDENTIAL_PTYPE_OPTIONS.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join(''));
+    document.getElementById('bsFeats').innerHTML = BS_FEATS.map(([k, l]) =>
+      `<label><input type="checkbox" value="${esc(k)}"> ${esc(l)}</label>`).join('');
+    document.getElementById('bsClose').addEventListener('click', () => dlg.close());
+    document.getElementById('bsForm').addEventListener('submit', e => { e.preventDefault(); runBoardSearch(); });
+  }
+  if (!dlg.open) dlg.showModal();
+}
 /* ---------- פוסטים בפייסבוק (ביקוש פתוח) במגירת ההתאמות ----------
    בעלי נכס שפרסמו בקבוצות ושעוד אין להם סוכן. אותו דירוג של הנכסים
    (agent_client_demand_matches -> client_property_match), בלי קישור, טלפון או
@@ -30718,6 +30773,8 @@ const NAV_MINISITE = '__minisite';
 const NAV_CMA = '__cma';
 /* "אזור ההטמעה" - פעולה ולא קטגוריה: מעבר ל-/csm, רק למי שרשומה גם ב-csm_staff
    (detectCsmStaff, docs/csm-adoption.md "גם סוכנת"). */
+/* "חיפוש בלוחות" - פעולה ולא קטגוריה: חלון חיפוש חופשי במלאי יד 2 ומדלן (openBoardSearch). */
+const NAV_BOARD = '__boardSearch';
 const NAV_CSM = '__csm';
 let csmStaff = false;
 let csmProbedFor = null;   // ה-user.id שכבר נבדק: loadDashboard רץ גם אחרי פעולות
@@ -30749,6 +30806,8 @@ const NAV_GROUPS = [
       also:['accDealsLookup'], sub:'עסקאות שנסגרו באזור · מידע תכנוני', tabs:true },
     { acc:NAV_CMA,               label:'דוח CMA',           icon:'chart',    tab:'more',
       sub:'לנכס במערכת או לכל כתובת' },
+    { acc:NAV_BOARD,             label:'חיפוש בלוחות',      icon:'search',   tab:'more',
+      sub:'מודעות יד 2 ומדלן, בלי כרטיס לקוח/ה' },
     { acc:NAV_CSM,               label:'אזור ההטמעה',       icon:'target',   tab:'more',
       sub:'ההדרכה וההטמעה של הסוכנים' },
   ]},
@@ -30946,6 +31005,7 @@ function navItemVisible(item){
   if (item.acc === NAV_HOME) return dashView === 'agent';
   if (item.acc === NAV_ADMIN_HOME) return dashView === 'admin';
   if (item.acc === NAV_MINISITE) return dashView === 'agent' && !!currentAgent;
+  if (item.acc === NAV_BOARD) return dashView === 'agent' && !!currentAgent;
   if (item.acc === NAV_CSM) return dashView === 'agent' && csmStaff;
   if (item.acc === NAV_CMA) return dashView === 'agent' && !!currentAgent
     && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium');
@@ -31367,6 +31427,7 @@ function navGo(item){
   closeNavLayers();
   if (item.acc === NAV_MINISITE){ openMiniSite(); return; }
   if (item.acc === NAV_CMA){ openCmaPicker(); return; }
+  if (item.acc === NAV_BOARD){ openBoardSearch(); return; }
   if (item.acc === NAV_CSM){ location.assign('/csm'); return; }
   if (item.acc === NAV_HOME || item.acc === NAV_ADMIN_HOME){
     setNavTab('home');
