@@ -16,7 +16,7 @@ const cut = (src, from, to) => {
 
 // ---- partialExposureIds (agent.ts) ----
 const agent = readFileSync("supabase/functions/whatsapp-webhook/agent.ts", "utf8");
-const tsSrc = cut(agent, "export async function partialExposureIds", "/** הליבה של search_properties");
+const tsSrc = cut(agent, "export async function partialExposureIds", "/** מוחק מספר בית מטקסט");
 const jsSrc = stripTypeScriptTypes(tsSrc.replace("export ", "")).replace(/\/\/ deno-lint-ignore[^\n]*\n/g, "");
 const partialExposureIds = new Function(jsSrc + "; return partialExposureIds;")();
 const fakeDb = (res) => ({ from: () => ({ select: () => ({ in: () => ({ eq: async () => res }) }) }) });
@@ -28,8 +28,16 @@ s = await partialExposureIds(fakeDb({ data: null, error: { code: "57014", messag
 check("כל שגיאה אחרת נכשלת סגור: כל המספרים בשת\"פ מוסתרים", s.size === 2, [...s]);
 s = await partialExposureIds(fakeDb({ data: null, error: { code: "42703", message: "x" } }), ["a"]);
 check("קוד 42703: אותה התייחסות לעמודה חסרה", s.size === 0, [...s]);
+s = await partialExposureIds(fakeDb({ data: null, error: { code: "42501", message: "permission denied for column share_exposure" } }), ["a"]);
+check("שגיאת הרשאה שמזכירה את העמודה נכשלת סגור", s.size === 1, [...s]);
 s = await partialExposureIds(fakeDb({ data: [], error: null }), []);
 check("בלי נכסים בשת\"פ אין שאילתה", s.size === 0);
+
+const mSrc = stripTypeScriptTypes(cut(agent, "export function maskHouseNumberInText", "/** הליבה של search_properties")).replace("export ", "");
+const mask = new Function(mSrc + "; return maskHouseNumberInText;")();
+check("מספר הבית יורד מהכותרת", mask("דירת 4 חדרים ברחוב הרצל 12, עפולה", "12") === "דירת 4 חדרים ברחוב הרצל, עפולה", mask("דירת 4 חדרים ברחוב הרצל 12, עפולה", "12"));
+check("מספר שהוא חלק ממספר גדול יותר לא נמחק", mask("דירה 4 חדרים בקומה 112", "12") === "דירה 4 חדרים בקומה 112");
+check("בלי מספר בית הטקסט נשאר", mask("דירה", null) === "דירה");
 
 // ---- toggleShareExposure (crm.js) ----
 const crm = readFileSync("assets/crm.js", "utf8");

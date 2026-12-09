@@ -4106,10 +4106,19 @@ export async function partialExposureIds(
     .in("id", ids)
     .eq("share_exposure", "partial");
   if (error) {
-    const missing = error.code === "42703" || error.code === "PGRST204" || /share_exposure/i.test(error.message || "");
+    const missing = error.code === "42703" || error.code === "PGRST204" ||
+      /share_exposure.*(does not exist|schema cache)|could not find.*share_exposure/i.test(error.message || "");
     return missing ? new Set() : new Set(ids);
   }
   return new Set((data || []).map((r: { id: string }) => String(r.id)));
+}
+
+/** מוחק מספר בית מטקסט (כותרת) - אותו כלל של maskHouseNumber ב-client-showcase/scrub.ts. */
+export function maskHouseNumberInText(text: string, houseNumber: unknown): string {
+  const hn = String(houseNumber ?? "").trim();
+  if (!text || !hn) return text;
+  const re = new RegExp("(^|[^\\d])" + hn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\d)", "g");
+  return text.replace(re, "$1").replace(/[ \t]+/g, " ").replace(/ ([,.])/g, "$1").trim();
 }
 
 /** הליבה של search_properties: ארבעת המאגרים, הסינון המשותף, ו-source לכל נכס. */
@@ -4223,12 +4232,13 @@ async function agentPropertySearch(
     // מספר בית - רק במה שהמשרד מחזיק או שותף איתו. נכס של משרד אחר שלא שיתף
     // מוצג כמו באתר: רחוב ושכונה.
     // נכס בשת"פ בחשיפה חלקית (share_exposure) - גם בלי מספר בית.
-    const showNumber = source !== "market" && !(source === "shared" && partialShared.has(String(p.id)));
+    const hidden = source === "shared" && partialShared.has(String(p.id));
+    const showNumber = source !== "market" && !hidden;
     return {
       property_id: p.id,
       listing_number: p.listing_number,
       source,
-      title: p.title,
+      title: hidden ? maskHouseNumberInText(String(p.title ?? ""), p.house_number) : p.title,
       property_type: p.property_type,
       deal_type: p.deal_type,
       address: [p.street, showNumber ? p.house_number : null].filter(Boolean).join(" "),
