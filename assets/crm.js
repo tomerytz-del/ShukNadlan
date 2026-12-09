@@ -18907,7 +18907,7 @@ function askClosingDetails(property){
   return { sale_closed_price: price, sale_closed_on: on };
 }
 
-/* תום חוזה השכירות (lease_ends_on, 20280221090000). נשאל בסימון "הושכר": 60 יום לפני
+/* תום חוזה השכירות (lease_ends_on, 20280222090000). נשאל בסימון "הושכר": 60 יום לפני
    הסיום היומן פותח משימה לפנות לבעלים. ריק, ביטול או תאריך שעבר = לא דווח (null), ונכתב
    גם הוא: נכס שהושכר, חזר לשוק והושכר שוב היה נשאר עם התאריך הישן. */
 function parseLeaseEnd(raw, today){
@@ -20916,7 +20916,7 @@ function loadNoBrokerFee(p){
     if (data.no_broker_fee && !npCondTouched && sel.value === 'new_from_contractor') sel.value = NO_FEE_CONDITION;
   })().catch(()=>{});
 }
-/* תום חוזה השכירות (lease_ends_on, 20280221090000): שדה בטופס רק לנכס שהושכר. נקרא בנפרד ולא
+/* תום חוזה השכירות (lease_ends_on, 20280222090000): שדה בטופס רק לנכס שהושכר. נקרא בנפרד ולא
    ברשימת העמודות (האתר עולה לפני המיגרציה), ונכתב רק כשיש מה לכתוב או כשידוע שהעמודה קיימת. */
 let npLeaseKnownFor = null, npLeaseLoad = Promise.resolve();
 function npLeasePayload(){
