@@ -637,6 +637,26 @@ var KITCHEN={base:['#c4c1ba','#aaa79f','#d2cfc8'],modern_clean:['#7f878e','#f4f4
 /* שורת ארונות: גוף, פסי דלתות וידיות. y0 תחתית, h גובה, z חזית */
 /* שורת ארונות מטבח. עיצוב החזית לפי הסגנון: מודרני בלי ידיות (חריץ אחיזה), ים תיכוני עם מסגרת שייקר וכפתור,
    סקנדינבי בעץ עם ידית אנכית שחורה דקה, יוקרתי עם ידית פליז ארוכה. בסיס: ידית נירוסטה אופקית */
+/* [lo,hi] פחות רשימת טווחים: מחזיר את הקטעים שנשארו */
+function segsMinus(lo,hi,cuts){
+  var out=[[lo,hi]];
+  cuts.forEach(function(c){var nx=[];out.forEach(function(sg){
+    if(c[1]<=sg[0]||c[0]>=sg[1]){nx.push(sg);return}
+    if(c[0]>sg[0])nx.push([sg[0],c[0]]);if(c[1]<sg[1])nx.push([c[1],sg[1]])});out=nx});
+  return out;
+}
+/* חלונות על הקיר שמאחורי יחידת מטבח, בקואורדינטות היחידה (רק בסיבובים של 90 מעלות) */
+function kitchenGaps(f,w,d){
+  var r=((Math.round(f.rot)%360)+360)%360;if(r%90)return [];
+  var hz=r===0||r===180,sg=(r===0||r===90)?1:-1,gaps=[];
+  /* הקיר מאחור: r=0 צפון (y קטן), 90 מזרח, 180 דרום, 270 מערב */
+  var back=r===0?f.y-d/2:r===90?f.x+d/2:r===180?f.y+d/2:f.x-d/2,ctr=hz?f.x:f.y;
+  MODEL.walls.forEach(function(wl){
+    if((wl.h!==undefined)!==hz)return;var c=hz?wl.h:wl.v;if(Math.abs(c-back)>30)return;
+    (wl.o||[]).forEach(function(o){if(o[0]!=='w'&&o[0]!=='s')return;
+      var a=(o[1]-ctr)*sg,b=(o[2]-ctr)*sg;gaps.push([Math.min(a,b)-8,Math.max(a,b)+8])})});
+  return gaps;
+}
 function cabRow(g,m,w,h,d,y0,zc,handleTop){
   var k=m.sk,n=Math.max(2,Math.round(w/60)),zf=zc+d/2,dw=w/n,i;
   B(g,m.kcase,w,h,d,0,y0,zc);
@@ -867,11 +887,14 @@ var BUILD={
       else if(k==='warm_scandi'||k==='modern_luxury'){var gl=new T.Mesh(new T.SphereGeometry(10,16,12),k==='modern_luxury'?m.metal:m.lampshade);gl.position.set(sx,155,5);gl.castShadow=true;g.add(gl)}
       else Cy(g,m.metal,6.5,6.5,22,sx,142,5,20)}
   },
-  kitchen:function(g,m,w,d){
+  kitchen:function(g,m,w,d,gaps){
     /* תחתונים: צוקל שקוע, ארונות, משטח עם בליטה */
     B(g,m.dark,w,10,d-6,0,0,-3);cabRow(g,m,w,76,d,10,0,true);B(g,m.ktop,w,4,d+3,0,86,1.5);
-    /* חיפוי קיר בין המשטח לעליונים, ועליונים */
-    B(g,m.ksplash,w,60,1.5,0,90,-d/2+.8);cabRow(g,m,w,72,35,150,-d/2+17.5,false);
+    /* חיפוי קיר בין המשטח לעליונים, ועליונים: לא מול חלון (בתוכנית החלון מעל הכיור/הדלפק).
+       gaps הם טווחי חלון בקואורדינטות היחידה; מה שנשאר בין הטווחים נבנה כקטעים נפרדים */
+    segsMinus(-w/2,w/2,gaps||[]).forEach(function(sg){var sw=sg[1]-sg[0];if(sw<30)return;
+      var u=new T.Group();u.position.x=(sg[0]+sg[1])/2;g.add(u);
+      B(u,m.ksplash,sw,60,1.5,0,90,-d/2+.8);cabRow(u,m,sw,72,35,150,-d/2+17.5,false)});
     /* כיריים: זכוכית שחורה וארבע להבות */
     var hx=-w*.24;B(g,m.hob,60,1,50,hx,90,0);
     [[-14,-11],[14,-11],[-14,12],[14,12]].forEach(function(c){Cy(g,m.steel,8,8,.6,hx+c[0],91,c[1],20)});
@@ -984,7 +1007,7 @@ function bed(g,m,w,d,n){
 }
 function buildFurn(f){
   var def=CAT[f.t],w=f.w||def.w,d=f.d||def.d,g=new T.Group();
-  BUILD[f.t](g,MATS.fx,w,d);
+  BUILD[f.t](g,MATS.fx,w,d,f.t==='kitchen'?kitchenGaps(f,w,d):null);
   if(!def.noBlob){var bl=new T.Mesh(new T.PlaneGeometry(w*1.25+16,d*1.25+16),blobMat());
     bl.rotation.x=-Math.PI/2;bl.position.y=.45;bl.renderOrder=1;g.add(bl)}
   g.userData.fid=f.id;g.userData.w=w;g.userData.d=d;
