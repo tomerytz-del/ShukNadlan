@@ -1800,10 +1800,14 @@ $('mini').addEventListener('pointerdown',function(e){
    מאחורי הדירה בכיוון שלה (n = מעל התוכנית), בגובה שבו קו האופק של התמונה יושב בגובה העיניים. הרצפה האינסופית מוסתרת בתוך הדירה, אחרת היא
    חותכת את מה שמתחת לאופק (הבניינים). הקשתות לא חופפות (ברירת מחדל 1.5 רדיאן, פחות מ-90 מעלות). כתובת יחסית או https בלבד.
    בלי settings.view הצופה לא משתנה */
-var backdrop=[];
+var backdrop=[],bdLoading=false;
+/* נוף ברירת מחדל לכל דירה בעיר, כשלמודל אין settings.view משלו. הפנורמות הן הדמיה (לא צילום) של עפולה. רק כשהתוכנית מכוונת צפון
+   למעלה (north קרוב ל-0), אחרת הכיוונים לא יתאימו לחלונות, ואז אין נוף ולא ניחוש */
+var CITY_VIEWS={'עפולה':[{dir:'n',url:'/assets/views/afula-n.jpg'},{dir:'e',url:'/assets/views/afula-e.jpg'},{dir:'s',url:'/assets/views/afula-s.jpg'}]};
 var BD_THETA={s:0,e:Math.PI/2,n:Math.PI,w:-Math.PI/2};
 function buildBackdrop(){
-  var list=[].concat(SETTINGS.view||[]).slice(0,4);
+  if(bdLoading)return;bdLoading=true;
+  var list=[].concat(SETTINGS.view||(Math.abs(+S.north||0)<15?CITY_VIEWS[S.city]:0)||[]).slice(0,4);
   list.forEach(function(v){
     if(!v||!/^(\/|https:\/\/)/.test(String(v.url||'')))return;
     new T.TextureLoader().load(v.url,function(tex){
@@ -1811,7 +1815,7 @@ function buildBackdrop(){
       var c=center(),R=span()*2.2,arc=clamp(+v.arc||1.5,.8,1.55),w=R*arc,h=w/(tex.image.width/tex.image.height),hz=clamp(+v.horizon||.42,.2,.8),
         th=BD_THETA[v.dir]!=null?BD_THETA[v.dir]:Math.PI;
       var m=new T.Mesh(new T.CylinderGeometry(R,R,h,32,1,true,th-arc/2,arc),new T.MeshBasicMaterial({map:tex,side:T.BackSide,fog:false,toneMapped:false}));
-      m.position.set(c.x,EYE_H-(1-hz)*h+h/2,c.z);m.renderOrder=-1;m.visible=false;scene.add(m);backdrop.push(m);shadowDirty();
+      m.position.set(c.x,EYE_H-(1-hz)*h+h/2,c.z);m.renderOrder=-1;m.visible=bdInside===true;if(m.visible)ground.visible=false;scene.add(m);backdrop.push(m);
     });
   });
 }
@@ -1866,10 +1870,13 @@ function closePin(keepView){
   pinSel=-1;if(!rcardEl)return;rcardEl.hidden=true;[].forEach.call(pinsEl.children,function(b){b.setAttribute('aria-pressed','false')});
   if(keepView!==true)goView({mode:'drone',drone:homeDrone()});
 }
+var bdInside=null;
+function headingFp(){return S.mode==='fp'||!!(tw&&tw.v.mode==='fp')}
 function drawPins(){
-  if(backdrop.length){var inside=S.mode==='fp'||!!(tw&&tw.v.mode==='fp');backdrop.forEach(function(m){m.visible=inside});ground.visible=!inside}
+  var fp=headingFp();
+  if(fp!==bdInside){bdInside=fp;if(backdrop.length){backdrop.forEach(function(m){m.visible=fp});ground.visible=!fp}if(fp)buildBackdrop()}
   if(!pinsEl)return;
-  var on=S.mode==='drone'&&!(tw&&tw.v.mode==='fp');
+  var on=S.mode==='drone'&&!fp;
   if(pinsEl.hidden!==!on)pinsEl.hidden=!on;
   if(!on){if(rcardEl&&!rcardEl.hidden&&S.mode==='fp')closePin(true);return}
   var w=stage.clientWidth,h=stage.clientHeight;camera.updateMatrixWorld();
@@ -1972,7 +1979,6 @@ function init(){
   if(!VIEWS.length)VIEWS=defaultViews();
   if(!LIGHTS.length)LIGHTS=defaultLights();
   if(!CITIES[S.city])S.city='עפולה';
-  buildBackdrop();
   S.fp=startFp();
   S.drone=homeDrone();
   $('app').classList.toggle('viewer',!EDIT);
