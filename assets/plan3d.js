@@ -637,6 +637,28 @@ var KITCHEN={base:['#c4c1ba','#aaa79f','#d2cfc8'],modern_clean:['#7f878e','#f4f4
 /* שורת ארונות: גוף, פסי דלתות וידיות. y0 תחתית, h גובה, z חזית */
 /* שורת ארונות מטבח. עיצוב החזית לפי הסגנון: מודרני בלי ידיות (חריץ אחיזה), ים תיכוני עם מסגרת שייקר וכפתור,
    סקנדינבי בעץ עם ידית אנכית שחורה דקה, יוקרתי עם ידית פליז ארוכה. בסיס: ידית נירוסטה אופקית */
+/* [lo,hi] פחות רשימת טווחים: מחזיר את הקטעים שנשארו */
+function segsMinus(lo,hi,cuts){
+  var out=[[lo,hi]];
+  cuts.forEach(function(c){var nx=[];out.forEach(function(sg){
+    if(c[1]<=sg[0]||c[0]>=sg[1]){nx.push(sg);return}
+    if(c[0]>sg[0])nx.push([sg[0],c[0]]);if(c[1]<sg[1])nx.push([c[1],sg[1]])});out=nx});
+  return out;
+}
+/* חלונות על הקיר שמאחורי יחידת מטבח, בקואורדינטות היחידה (רק בסיבובים של 90 מעלות) */
+function kitchenGaps(f,w,d){
+  /* f.x/f.y ופתחי הקירות בפיקסלי תוכנית; w,d וה-gaps שמוחזרים בסנטימטרים של העולם (S.scale = ס"מ לפיקסל).
+     ערבוב היחידות הזיז את הפתחים בדגם שה-scale שלו אינו 1 */
+  var r=((Math.round(f.rot)%360)+360)%360;if(r%90)return [];
+  var hz=r===0||r===180,sg=(r===0||r===90)?1:-1,gaps=[],k=S.scale||1,dp=d/2/k;
+  /* הקיר מאחור: r=0 צפון (y קטן), 90 מזרח, 180 דרום, 270 מערב */
+  var back=r===0?f.y-dp:r===90?f.x+dp:r===180?f.y+dp:f.x-dp,ctr=hz?f.x:f.y;
+  MODEL.walls.forEach(function(wl){
+    if((wl.h!==undefined)!==hz)return;var c=hz?wl.h:wl.v;if(Math.abs(c-back)*k>30)return;
+    (wl.o||[]).forEach(function(o){if(o[0]!=='w'&&o[0]!=='s')return;
+      var a=(o[1]-ctr)*sg*k,b=(o[2]-ctr)*sg*k;gaps.push([Math.min(a,b)-8,Math.max(a,b)+8])})});
+  return gaps;
+}
 function cabRow(g,m,w,h,d,y0,zc,handleTop){
   var k=m.sk,n=Math.max(2,Math.round(w/60)),zf=zc+d/2,dw=w/n,i;
   B(g,m.kcase,w,h,d,0,y0,zc);
@@ -867,11 +889,14 @@ var BUILD={
       else if(k==='warm_scandi'||k==='modern_luxury'){var gl=new T.Mesh(new T.SphereGeometry(10,16,12),k==='modern_luxury'?m.metal:m.lampshade);gl.position.set(sx,155,5);gl.castShadow=true;g.add(gl)}
       else Cy(g,m.metal,6.5,6.5,22,sx,142,5,20)}
   },
-  kitchen:function(g,m,w,d){
+  kitchen:function(g,m,w,d,gaps){
     /* תחתונים: צוקל שקוע, ארונות, משטח עם בליטה */
     B(g,m.dark,w,10,d-6,0,0,-3);cabRow(g,m,w,76,d,10,0,true);B(g,m.ktop,w,4,d+3,0,86,1.5);
-    /* חיפוי קיר בין המשטח לעליונים, ועליונים */
-    B(g,m.ksplash,w,60,1.5,0,90,-d/2+.8);cabRow(g,m,w,72,35,150,-d/2+17.5,false);
+    /* חיפוי קיר בין המשטח לעליונים, ועליונים: לא מול חלון (בתוכנית החלון מעל הכיור/הדלפק).
+       gaps הם טווחי חלון בקואורדינטות היחידה; מה שנשאר בין הטווחים נבנה כקטעים נפרדים */
+    segsMinus(-w/2,w/2,gaps||[]).forEach(function(sg){var sw=sg[1]-sg[0];if(sw<30)return;
+      var u=new T.Group();u.position.x=(sg[0]+sg[1])/2;g.add(u);
+      B(u,m.ksplash,sw,60,1.5,0,90,-d/2+.8);cabRow(u,m,sw,72,35,150,-d/2+17.5,false)});
     /* כיריים: זכוכית שחורה וארבע להבות */
     var hx=-w*.24;B(g,m.hob,60,1,50,hx,90,0);
     [[-14,-11],[14,-11],[-14,12],[14,12]].forEach(function(c){Cy(g,m.steel,8,8,.6,hx+c[0],91,c[1],20)});
@@ -984,7 +1009,7 @@ function bed(g,m,w,d,n){
 }
 function buildFurn(f){
   var def=CAT[f.t],w=f.w||def.w,d=f.d||def.d,g=new T.Group();
-  BUILD[f.t](g,MATS.fx,w,d);
+  BUILD[f.t](g,MATS.fx,w,d,f.t==='kitchen'?kitchenGaps(f,w,d):null);
   if(!def.noBlob){var bl=new T.Mesh(new T.PlaneGeometry(w*1.25+16,d*1.25+16),blobMat());
     bl.rotation.x=-Math.PI/2;bl.position.y=.45;bl.renderOrder=1;g.add(bl)}
   g.userData.fid=f.id;g.userData.w=w;g.userData.d=d;
@@ -1271,6 +1296,7 @@ function panDrone(dx,dy){var d=S.drone,s=d.rad*0.0013;
   d.tx+= -Math.sin(d.az)*dy*s;d.tz+=-Math.cos(d.az)*dy*s}
 function endPtr(e){
   var p=ptrs.get(e.pointerId);ptrs.delete(e.pointerId);
+  if(drag&&drag.kind==='furn')reKitchen(getF(drag.id));
   if(p&&p.moved<6&&ptrs.size===0&&!tw){
     if(S.mode==='fp'){tapMove(e,locked)}
     else if(S.wedit){wSel=pickWall(e);showWSel();wTools()}
@@ -1388,7 +1414,8 @@ function getF(id){return FURN.filter(function(f){return f.id===id})[0]}
 function selectF(id){selId=id;if(id)showSel();else{if(selBox){world.remove(selBox);selBox=null}}refreshLists();selTools()}
 function showSel(){if(selBox)world.remove(selBox);var g=furnMap[selId];if(!g)return;selBox=new T.BoxHelper(g,0x0b9aa5);selBox.material.depthTest=false;selBox.renderOrder=9;world.add(selBox)}
 function updSel(){if(selBox&&furnMap[selId])selBox.update()}
-function rotSel(a){var f=getF(selId);if(!f)return;f.rot=(f.rot+a+360)%360;placeFurn(furnMap[f.id],f);updSel();dirty()}
+function reKitchen(f){if(f&&f.t==='kitchen'){furnGroup.remove(furnMap[f.id]);var g=buildFurn(f);furnMap[f.id]=g;furnGroup.add(g)}}
+function rotSel(a){var f=getF(selId);if(!f)return;f.rot=(f.rot+a+360)%360;placeFurn(furnMap[f.id],f);reKitchen(f);updSel();dirty()}
 function delSel(){var f=getF(selId);if(!f)return;furnGroup.remove(furnMap[f.id]);delete furnMap[f.id];FURN=FURN.filter(function(x){return x.id!==f.id});selId=null;
   if(selBox){world.remove(selBox);selBox=null}refreshLists();selTools();dirty()}
 function addFurn(){
@@ -1848,7 +1875,7 @@ function initPins(){
   /* הסיכות נושאות את שם החדר: תוויות השם התלת-ממדיות מעליהן הן כפילות (צופה בלבד, ההגדרה אינה נשמרת) */
   S.labels=false;if($('labels'))$('labels').checked=false;modeScene();
   rcardEl=document.createElement('div');rcardEl.className='rcard';rcardEl.hidden=true;
-  rcardEl.innerHTML='<button class="rx" type="button" aria-label="סגירה">×</button><div class="rimg" hidden><img alt="" decoding="async"><span>הדמיה להמחשה בלבד</span></div><div class="rk"></div><h3 class="rn"></h3>'+
+  rcardEl.innerHTML='<button class="rx" type="button" aria-label="סגירה">×</button><div class="rimg" role="button" tabindex="0" aria-label="הגדלת התמונה" hidden><img alt="" decoding="async"><span>הדמיה להמחשה בלבד</span><i class="rzi" aria-hidden="true"></i></div><div class="rk"></div><h3 class="rn"></h3>'+
     '<div class="rs"><div><small>שטח</small><b class="ra"></b></div><div><small>מידות</small><b class="rd"></b></div></div>'+
     '<div class="ra2"><button class="go" type="button">כניסה לחדר</button><button class="nx" type="button">החדר הבא</button></div>';
   stage.appendChild(rcardEl);
@@ -1857,7 +1884,39 @@ function initPins(){
   rcardEl.querySelector('.go').addEventListener('click',function(){enterPin(pinSel)});
   rcardEl.querySelector('.nx').addEventListener('click',function(){pickPin((pinSel+1)%PINS.length)});
   rcardEl.querySelector('.rx').addEventListener('click',closePin);
+  var rb=rcardEl.querySelector('.rimg');rb.addEventListener('click',roomZoomOpen);
+  rb.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();roomZoomOpen()}});
 }
+/* הגדלת תמונת ההדמיה: אותה תמונה עוברת מהכרטיס למסך (FLIP עם clip-path, כך שגם החיתוך 5:2 נפתח בתנועה),
+   ולחיצה נוספת, Esc או סגירת הכרטיס מחזירות אותה למקומה. בלי תנועה למי שביקש/ה פחות תנועה */
+var rzEl=null;
+function rzMotion(){return !(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)}
+function rzFrames(img,src,out){
+  var r0=src.getBoundingClientRect(),r1=img.getBoundingClientRect();if(!r1.width||!r0.width)return null;
+  var k=r0.width/r1.width,ty=r0.top+r0.height/2-r1.top-r1.height*k/2,tx=r0.left-r1.left,v=Math.max(0,(r1.height*k-r0.height)/2/k);
+  var a={transform:'translate('+tx+'px,'+ty+'px) scale('+k+')',clipPath:'inset('+v+'px 0px round '+(22/k)+'px '+(22/k)+'px 0 0)'},b={transform:'none',clipPath:'inset(0px 0px round 14px)'};
+  return out?[b,a]:[a,b];
+}
+function roomZoomOpen(){
+  if(rzEl||!rcardEl)return;var box=rcardEl.querySelector('.rimg'),im=box.firstChild,u=im.getAttribute('src');if(!u)return;
+  rzEl=document.createElement('div');rzEl.className='rzoom';rzEl.setAttribute('role','dialog');rzEl.setAttribute('aria-label','הדמיית החדר בהגדלה');
+  rzEl.innerHTML='<figure><img alt="" decoding="async"><figcaption>'+esc(rcardEl.querySelector('.rn').textContent)+' · הדמיה להמחשה בלבד</figcaption></figure><button type="button" class="rzc" aria-label="סגירה">×</button>';
+  var zi=rzEl.querySelector('img');zi.alt=im.alt;zi.src=u;stage.appendChild(rzEl);rzEl.querySelector('.rzc').focus({preventScroll:true});
+  rzEl.addEventListener('click',roomZoomClose);
+  var go=function(){if(!rzEl)return;var fr=rzMotion()&&rzFrames(zi,box,false);rzEl.classList.add('on');box.classList.add('lift');
+    if(fr){zi.animate(fr,{duration:460,easing:'cubic-bezier(.2,.85,.2,1)'});rzEl.querySelector('figcaption').animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:380,delay:220,easing:'ease-out',fill:'backwards'})}};
+  if(zi.complete)go();else{zi.addEventListener('load',go);zi.addEventListener('error',roomZoomClose)}
+}
+function roomZoomClose(now){
+  if(!rzEl)return;var el=rzEl,box=rcardEl&&rcardEl.querySelector('.rimg'),zi=el.querySelector('img');rzEl=null;
+  var done=function(){el.remove();if(box)box.classList.remove('lift');if(box&&now!==true&&box.offsetParent)box.focus({preventScroll:true})};
+  var fr=now!==true&&rzMotion()&&box&&box.offsetParent&&rzFrames(zi,box,true);
+  el.classList.remove('on');
+  if(!fr){done();return}
+  var a=zi.animate(fr,{duration:360,easing:'cubic-bezier(.5,0,.2,1)',fill:'forwards'});a.onfinish=done;a.oncancel=done;
+}
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&rzEl){e.stopPropagation();roomZoomClose()}},true);
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!rzEl&&window.parent!==window)try{window.parent.postMessage('t3-esc',location.origin)}catch(_){}});
 /* settings.room_images = {מזהה חדר: כתובת}: הדמיית AI לחדר, בכתובת יחסית באתר בלבד. בלעדיה הכרטיס נשאר כמו שהיה */
 function roomImage(o){var m=SETTINGS.room_images,u;if(!m||typeof m!=='object')return '';
   for(var i=0;i<o.ids.length;i++){u=m[o.ids[i]];if(typeof u==='string'&&/^\/assets\/tour-rooms\/[\w.-]+$/.test(u))return u}return ''}
@@ -1876,7 +1935,7 @@ function pickPin(i){
 }
 function enterPin(i){var o=PINS[i];if(!o)return;closePin(true);goView({mode:'fp',fp:roomSpot(o.room)})}
 function closePin(keepView){
-  pinSel=-1;if(!rcardEl)return;rcardEl.hidden=true;[].forEach.call(pinsEl.children,function(b){b.setAttribute('aria-pressed','false')});
+  roomZoomClose(true);pinSel=-1;if(!rcardEl)return;rcardEl.hidden=true;[].forEach.call(pinsEl.children,function(b){b.setAttribute('aria-pressed','false')});
   if(keepView!==true)goView({mode:'drone',drone:homeDrone()});
 }
 var bdInside=null;
