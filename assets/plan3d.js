@@ -1798,7 +1798,7 @@ $('mini').addEventListener('pointerdown',function(e){
 
 /* נוף מהחלונות (ניסיוני): settings.view = רשימה של {dir:'n'|'e'|'s'|'w', url, arc?, horizon?}, או אובייקט אחד (צפון). כל פנורמה על קשת
    מאחורי הדירה בכיוון שלה (n = מעל התוכנית), בגובה שבו קו האופק של התמונה יושב בגובה העיניים. הרצפה האינסופית מוסתרת בתוך הדירה, אחרת היא
-   חותכת את מה שמתחת לאופק (הבניינים). הקשתות לא חופפות (ברירת מחדל 1.5 רדיאן, פחות מ-90 מעלות). כתובת יחסית או https בלבד.
+   חותכת את מה שמתחת לאופק (הבניינים). הקשתות לא חופפות (ברירת מחדל 1.5 רדיאן, פחות מ-90 מעלות). כתובת יחסית באתר בלבד (לא https חיצוני).
    בלי settings.view הצופה לא משתנה */
 var backdrop=[],bdLoading=false;
 /* נוף ברירת מחדל לכל דירה בעיר, כשלמודל אין settings.view משלו. הפנורמות הן הדמיה (לא צילום) של עפולה. רק כש-`settings.city` נקבעה במפורש
@@ -1811,13 +1811,13 @@ function buildBackdrop(){
   if(bdLoading)return;bdLoading=true;
   var list=[].concat(SETTINGS.view||(cityViewOk()?CITY_VIEWS[SETTINGS.city]:0)||[]).slice(0,4);
   list.forEach(function(v){
-    if(!v||!/^(\/|https:\/\/)/.test(String(v.url||'')))return;
+    if(!v||!/^\/(?!\/)/.test(String(v.url||'')))return;
     new T.TextureLoader().load(v.url,function(tex){
       tex.encoding=T.sRGBEncoding;tex.wrapS=T.RepeatWrapping;tex.repeat.x=-1;tex.offset.x=1;
       var c=center(),R=span()*2.2,arc=clamp(+v.arc||1.5,.8,1.55),w=R*arc,h=w/(tex.image.width/tex.image.height),hz=clamp(+v.horizon||.42,.2,.8),
         th=BD_THETA[v.dir]!=null?BD_THETA[v.dir]:Math.PI;
       var m=new T.Mesh(new T.CylinderGeometry(R,R,h,32,1,true,th-arc/2,arc),new T.MeshBasicMaterial({map:tex,side:T.BackSide,fog:false,toneMapped:false}));
-      m.position.set(c.x,EYE_H-(1-hz)*h+h/2,c.z);m.renderOrder=-1;m.visible=bdInside===true;if(m.visible)ground.visible=false;scene.add(m);backdrop.push(m);
+      m.position.set(c.x,EYE_H-(1-hz)*h+h/2,c.z);m.renderOrder=-1;m.visible=bdInside===true;if(m.visible){ground.visible=false;var vn=$('vnote');if(vn)vn.hidden=false}scene.add(m);backdrop.push(m);
     });
   });
 }
@@ -1877,7 +1877,7 @@ function headingFp(){return S.mode==='fp'||!!(tw&&tw.v.mode==='fp')}
 function drawPins(){
   var fp=headingFp(),inside=S.mode==='fp';
   if(fp)buildBackdrop();
-  if(inside!==bdInside){bdInside=inside;if(backdrop.length){backdrop.forEach(function(m){m.visible=inside});ground.visible=!inside}}
+  if(inside!==bdInside){bdInside=inside;if(backdrop.length){backdrop.forEach(function(m){m.visible=inside});ground.visible=!inside;var vn=$('vnote');if(vn)vn.hidden=!inside}}
   if(!pinsEl)return;
   var on=S.mode==='drone'&&!fp;
   if(pinsEl.hidden!==!on)pinsEl.hidden=!on;

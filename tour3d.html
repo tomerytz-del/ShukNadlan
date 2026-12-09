@@ -292,6 +292,8 @@ a.btn{text-decoration:none;display:inline-block}
 .pins{position:absolute;inset:0;z-index:3;pointer-events:none;overflow:hidden}
 .pins[hidden]{display:none}
 .pin{position:absolute;left:0;top:0;width:32px;height:32px;margin:-16px 0 0 -16px;border-radius:50%;padding:0;pointer-events:auto;cursor:pointer;display:grid;place-items:center;font:700 13px/1 var(--display,inherit);background:rgba(13,27,32,.82);color:#fff;border:1.5px solid #fff;box-shadow:0 2px 10px rgba(0,0,0,.45)}
+.vnote{position:absolute;z-index:4;inset-inline-end:10px;bottom:calc(var(--sheet,0px) + 8px);font:500 10px/1.2 inherit;color:rgba(255,255,255,.85);background:rgba(13,27,32,.4);padding:2px 7px;border-radius:8px;pointer-events:none}
+[data-mode="drone"] .vnote{display:none}
 .pin::after{content:"";position:absolute;inset:-6px;border-radius:50%}
 .pin:hover,.pin[aria-pressed="true"]{background:#fff;color:#0d1b20}
 .pin:focus-visible{outline:3px solid var(--accent,#e9b872);outline-offset:2px}
@@ -511,6 +513,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <div class="seg" role="group" aria-label="מצב מבט"><button id="mDrone" aria-pressed="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3l7 4-7 4-7-4z"/><path d="M3 11l7 4 7-4"/></svg>מלמעלה</button><button id="mFp" aria-pressed="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="4.5" r="2"/><path d="M10 7v6M10 13l-3 5M10 13l3 5M6 10l4-2 4 2"/></svg>הליכה</button></div>
       <button class="tg ic" id="tgFull" type="button" aria-pressed="false" aria-label="מסך מלא" title="מסך מלא"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     </div>
+    <div class="vnote" id="vnote" hidden>הדמיית נוף להמחשה בלבד</div>
     <div class="now" id="now"><b id="nowRoom"></b><span id="nowSub"></span></div>
     <div class="hud tl">
       <button class="tg droneOnly" id="tgCut" aria-pressed="false">קירות חתוכים</button>
