@@ -14,6 +14,9 @@ export const BOARD_CAP = 5;
 /** הכותרת לסוכן/ת. לא מערבים את השורות עם הנכסים שלו/ה. */
 export const BOARD_HEADING = "מודעות מהלוחות יד 2 / מדלן";
 
+/** מודעות שירדו מהלוח. מתחילה ב-BOARD_HEADING, כדי ש-replyPresentsBoard יזהה אותה. */
+export const BOARD_REMOVED_HEADING = `${BOARD_HEADING} שירדו מהלוח`;
+
 /**
  * הכותרת של פוסטים בפייסבוק (ביקוש פתוח) שמתאימים ללקוח/ה. מקור נפרד מהלוחות:
  * הלחיצה על שורה כזו מסמנת "אני פונה" (demand-matches.ts). הכותרת היא גם מה
@@ -334,6 +337,8 @@ export function boardQueryOps(
   // וגם אם יגיע, in על ריק מחזיר אפס שורות ולא את כל המלאי.
   if (criteria.dropIds) ops.push({ op: "in", column: "id", value: criteria.dropIds.length ? criteria.dropIds : [NO_ID] });
   ops.push({ op: "order", column: removed ? "removed_at" : "last_seen_at", ascending: false });
+  // סנכרון אחד מסמן הרבה שורות באותו רגע: בלי מפתח שני הבחירה של חמש מתוך המסומנות אקראית
+  if (removed) ops.push({ op: "order", column: "last_seen_at", ascending: false });
   ops.push({ op: "limit", value: BOARD_CAP });
   return ops;
 }
@@ -355,20 +360,29 @@ export function dropPctOf(value: unknown): number | null {
 export const BOARD_REMOVED_DEFAULT_DAYS = 30;
 export const BOARD_REMOVED_MAX_DAYS = 90;
 
-/** "שירדו מהלוח בN הימים האחרונים": מספר בטווח, או null כשלא ביקשו. true = ברירת המחדל. */
+/** "שירדו מהלוח בN הימים האחרונים": מספר בטווח, או null כשלא ביקשו. true וערך לא תקין = ברירת המחדל. */
 export function removedDaysOf(value: unknown): number | null {
   if (value === null || value === undefined || value === "" || value === false) return null;
   if (value === true) return BOARD_REMOVED_DEFAULT_DAYS;
+  // ביקשו "שירדו" אבל הערך אינו מספר תקין ("שבוע שעבר", 0): ברירת המחדל, ולא חיפוש של מה שבאוויר
   const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) return null;
+  if (!Number.isFinite(n) || n <= 0) return BOARD_REMOVED_DEFAULT_DAYS;
   return Math.min(BOARD_REMOVED_MAX_DAYS, Math.max(1, Math.round(n)));
 }
 
-/** "ירדה מהלוח היום / אתמול / לפני N ימים". null כשאין תאריך תקין. */
+/** מפתח יום קלנדרי בשעון ישראל (YYYY-MM-DD). */
+function israelDayKey(ms: number): string {
+  return new Date(ms).toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+}
+
+/** "ירדה מהלוח היום / אתמול / לפני N ימים", לפי ימים קלנדריים בישראל. null כשאין תאריך תקין. */
 export function removedAgoText(removedAt: unknown, now: Date = new Date()): string | null {
   const t = typeof removedAt === "string" ? Date.parse(removedAt) : NaN;
   if (!Number.isFinite(t)) return null;
-  const days = Math.max(0, Math.floor((now.getTime() - t) / 864e5));
+  const days = Math.max(
+    0,
+    Math.round((Date.parse(israelDayKey(now.getTime())) - Date.parse(israelDayKey(t))) / 864e5),
+  );
   if (days === 0) return "ירדה מהלוח היום";
   if (days === 1) return "ירדה מהלוח אתמול";
   return `ירדה מהלוח לפני ${days} ימים`;
@@ -659,6 +673,8 @@ export function boardLine(row: BoardListingRow, opts: { features?: boolean; now?
   const unverified = withFeatures ? texts(row.features_unverified) : [];
   return [
     label,
+    // מוקדם בשורה: תיאור שורת רשימה בוואטסאפ נחתך ב-72 תווים, והגיל הוא מה שמבדיל מודעה שירדה
+    removedAgoText(row.removed_at, opts.now),
     kind || null,
     rooms !== null && rooms > 0 ? roomsLabel(rooms) : null,
     size !== null && size > 0 ? `${size} מ״ר` : null,
@@ -667,7 +683,6 @@ export function boardLine(row: BoardListingRow, opts: { features?: boolean; now?
     hood || null,
     city || null,
     noFee,
-    removedAgoText(row.removed_at, opts.now),
     stated.length ? `צוין במודעה: ${stated.join(", ")}` : null,
     unverified.length ? `לוודא במודעה: ${unverified.join(", ")}` : null,
   ].filter(Boolean).join(" - ");
@@ -709,6 +724,7 @@ export function boardListRows(
  */
 export function boardInteractiveMessage(
   picked: readonly { row: BoardListingRow; line: string; url: string; label: string }[],
+  opts: { removed?: boolean } = {},
 ): BoardInteractive | null {
   const openable = picked.flatMap((item) => {
     const id = boardRowId(item.url);
@@ -716,7 +732,7 @@ export function boardInteractiveMessage(
   });
   if (!openable.length) return null;
   const head = openable.some((item) => item.row.source !== "facebook")
-    ? BOARD_HEADING
+    ? (opts.removed ? BOARD_REMOVED_HEADING : BOARD_HEADING)
     : "מודעות מקבוצות פייסבוק";
   if (openable.length === 1) {
     const one = openable[0];
@@ -819,7 +835,7 @@ export function presentBoardListings(
     return item;
   });
   const lines = picked.map((item) => item.line);
-  const message = opts.buttons ? boardInteractiveMessage(picked) : null;
+  const message = opts.buttons ? boardInteractiveMessage(picked, { removed: opts.removed }) : null;
   const logged: { id: string; source: "yad2" | "madlan" | "facebook" }[] = [];
   for (const item of picked) {
     if (!boardRowId(item.url)) continue;
@@ -829,7 +845,7 @@ export function presentBoardListings(
       : null;
     if (id && source) logged.push({ id, source });
   }
-  const heading = boards.length ? BOARD_HEADING : "מודעות מקבוצות פייסבוק";
+  const heading = boards.length ? (opts.removed ? BOARD_REMOVED_HEADING : BOARD_HEADING) : "מודעות מקבוצות פייסבוק";
   const bits = [
     `${heading}. אלה מודעות ציבוריות, לא נכסים שלך ולא של המשרד. ` +
       "להציג אותן אחרי הנכסים שלך ושל המשרד, בכותרת הזו, בלי לערבב.",
@@ -857,8 +873,8 @@ export function presentBoardListings(
   if (opts.removed) {
     bits.push(
       "אלה מודעות שירדו מהלוח. לא ידוע אם הנכס נמכר או הושכר: אל תאמרי שהוא נמכר ואל תאמרי שהוא עדיין פנוי, " +
-        "אמרי רק מתי המודעה ירדה (removed). הקישור עשוי שלא להיפתח. זו הזדמנות לבדוק מול הבעלים דרך הסוכן/ת, " +
-        "לא פנייה של המערכת.",
+        "אמרי רק מתי המודעה ירדה (removed). הקישור עשוי שלא להיפתח, וייתכן שהנכס פורסם מחדש במקור אחר או בכתובת " +
+        "אחרת. המערכת אינה פונה לבעלים: אם הסוכן/ת רוצה לבדוק את הנכס, זו החלטה שלו/ה.",
     );
   }
   if (more > 0) bits.push(`מוצגות ${shown} מתוך ${counted}. יש עוד ${more}.`);

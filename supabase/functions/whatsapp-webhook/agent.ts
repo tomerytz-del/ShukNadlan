@@ -4289,6 +4289,19 @@ async function boardSection(
     maxRooms: filters.maxRooms,
   });
   if (!criteria) return boardStatusFields("unavailable");
+  // שם אזור שלא זוהה כשכונה (רחוב, כינוי) ואין בו מודעה בטקסט: לא מסננים לאפס אלא חוזרים לעיר, ואומרים זאת.
+  const areaNotFound = !!(areaText || filters.neighborhoodIds?.length) && !areaIds.length;
+  const widenToCity = async (): Promise<Record<string, unknown>> => {
+    const wide = await boardSection(ctx, scope, tool, { ...filters, area: undefined });
+    return wide.board_status === "matches"
+      ? {
+        ...wide,
+        board_area_note: areaText
+          ? `לא זוהתה שכונה בשם "${areaText}" בלוחות, ולכן אלה מודעות מכל העיר ולא מהאזור. אמרי זאת.`
+          : "אין בלוחות מודעה שמציינת את שכונת הלקוח/ה, ולכן אלה מודעות מכל העיר. אמרי זאת.",
+      }
+      : wide;
+  };
   // מודעות שירדו מהלוח: במקום מה שבאוויר, ביד2 ובמדלן בלבד (פוסט שנמחק מפייסבוק נמחק מהטבלה, לא מסומן).
   // סינון ירידת מחיר חל על מודעות שבאוויר, ולכן הבקשה השנייה אינה מופעלת, ואומרים זאת.
   const removedDays = removedDaysOf(filters.removedDays);
@@ -4296,6 +4309,7 @@ async function boardSection(
     criteria.removedWithinDays = removedDays;
     const found = await fetchBoardListings(ctx.supabase, criteria, ["yad2", "madlan"]);
     if (!found) return boardStatusFields("unavailable");
+    if (!found.rows.length && areaNotFound) return widenToCity();
     if (!found.rows.length){
       return {
         board_status: "none",
@@ -4343,18 +4357,7 @@ async function boardSection(
   if (!boards && !facebook) return boardStatusFields("unavailable");
   const rows = [...(boards?.rows || []), ...(facebook?.rows || [])];
   const total = (boards?.total || 0) + (facebook?.total || 0);
-  // שם אזור שלא זוהה כשכונה (רחוב, כינוי) ואין בו מודעה בטקסט: לא מסננים לאפס אלא חוזרים לעיר, ואומרים זאת.
-  if (!rows.length && (areaText || filters.neighborhoodIds?.length) && !areaIds.length) {
-    const wide = await boardSection(ctx, scope, tool, { ...filters, area: undefined });
-    return wide.board_status === "matches"
-      ? {
-        ...wide,
-        board_area_note: areaText
-          ? `לא זוהתה שכונה בשם "${areaText}" בלוחות, ולכן אלה מודעות מכל העיר ולא מהאזור. אמרי זאת.`
-          : "אין בלוחות מודעה שמציינת את שכונת הלקוח/ה, ולכן אלה מודעות מכל העיר. אמרי זאת.",
-      }
-      : wide;
-  }
+  if (!rows.length && areaNotFound) return widenToCity();
   if (!rows.length) {
     const stock = await fetchBoardListings(ctx.supabase, boardCityStockCriteria(criteria), ["yad2", "madlan"]);
     return {
