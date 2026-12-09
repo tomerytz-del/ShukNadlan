@@ -1796,6 +1796,19 @@ $('mini').addEventListener('pointerdown',function(e){
   if(inRooms(px,py))goTo(px*S.scale,py*S.scale);
 });
 
+/* נוף מהחלונות (ניסיוני): settings.view = {url, arc?, horizon?}. פנורמה על קשת מאחורי הדירה, בכיוון שמעל התוכנית (צפון), בגובה
+   שבו קו האופק של התמונה יושב בגובה העיניים. הרצפה האינסופית מוסתרת, אחרת היא חותכת את מה שמתחת לאופק (הבניינים). התמונה עצמה מגיעה
+   מהמסד או מהתיקייה: כתובת יחסית או https בלבד. בלי settings.view הצופה לא משתנה */
+var backdrop=null;
+function buildBackdrop(){
+  var v=SETTINGS.view;if(!v||!/^(\/|https:\/\/)/.test(String(v.url||'')))return;
+  new T.TextureLoader().load(v.url,function(tex){
+    tex.encoding=T.sRGBEncoding;tex.wrapS=T.RepeatWrapping;tex.repeat.x=-1;tex.offset.x=1;
+    var c=center(),R=span()*2.2,arc=clamp(+v.arc||1.9,.8,3.6),w=R*arc,h=w/(tex.image.width/tex.image.height),hz=clamp(+v.horizon||.42,.2,.8);
+    var m=new T.Mesh(new T.CylinderGeometry(R,R,h,48,1,true,Math.PI-arc/2,arc),new T.MeshBasicMaterial({map:tex,side:T.BackSide,fog:false,toneMapped:false}));
+    m.position.set(c.x,EYE_H-(1-hz)*h+h/2,c.z);m.renderOrder=-1;m.visible=false;scene.add(m);backdrop=m;shadowDirty();
+  });
+}
 /* ================= סיכות חדרים וכרטיס חדר (צופה בלבד) =================
    סיכה ממוספרת על כל חדר שיש בו מה להראות, וכרטיס עם שם, שטח ומידות. "כניסה לחדר" מעבירה למבט ראשון באותו חדר.
    חדר שנקרא בכמה חתיכות סמוכות (סלון שחלקו בולט, סוויטה בצורת L) הוא סיכה אחת. הכול מהמודל: אין תמונות ואין טקסט ממולא */
@@ -1848,6 +1861,7 @@ function closePin(keepView){
   if(keepView!==true)goView({mode:'drone',drone:homeDrone()});
 }
 function drawPins(){
+  if(backdrop){var inside=S.mode==='fp'||!!(tw&&tw.v.mode==='fp');backdrop.visible=inside;ground.visible=!inside}
   if(!pinsEl)return;
   var on=S.mode==='drone'&&!(tw&&tw.v.mode==='fp');
   if(pinsEl.hidden!==!on)pinsEl.hidden=!on;
@@ -1952,6 +1966,7 @@ function init(){
   if(!VIEWS.length)VIEWS=defaultViews();
   if(!LIGHTS.length)LIGHTS=defaultLights();
   if(!CITIES[S.city])S.city='עפולה';
+  buildBackdrop();
   S.fp=startFp();
   S.drone=homeDrone();
   $('app').classList.toggle('viewer',!EDIT);
