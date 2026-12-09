@@ -1938,13 +1938,15 @@ function t3Expand(on){
     if (!calm) stage.animate([{ clipPath: clip(r) }, { clipPath: full }], { duration: 560, easing: ease });
     const c = stage.querySelector('.t3-close'); if (c) c.focus({ preventScroll:true });
   } else {
-    const done = ()=>{ stage.classList.remove('t3-full'); document.body.classList.remove('t3-lock'); slot.style.height = ''; document.getElementById('tour3dExpand').focus({ preventScroll:true }); };
+    const done = ()=>{ try{ stage.getAnimations().forEach(x=>x.cancel()); }catch(_){} stage.classList.remove('t3-full'); document.body.classList.remove('t3-lock'); slot.style.height = ''; document.getElementById('tour3dExpand').focus({ preventScroll:true }); };
     if (calm){ done(); return; }
     const a = stage.animate([{ clipPath: full }, { clipPath: clip(slot.getBoundingClientRect()) }], { duration: 440, easing: 'cubic-bezier(.5,0,.2,1)', fill: 'forwards' });
     a.onfinish = done; a.oncancel = done;
   }
 }
 document.addEventListener('keydown', e=>{ if (e.key === 'Escape' && document.getElementById('tour3dStage')?.classList.contains('t3-full')) t3Expand(false); });
+/* המקלדת בתוך ה-iframe לא מגיעה ל-document של העמוד, ולכן הסיור שולח הודעה */
+window.addEventListener('message', e=>{ if (e.origin === location.origin && e.data === 't3-esc' && document.getElementById('tour3dStage')?.classList.contains('t3-full')) t3Expand(false); });
 function mountTour3d(tour){
   const section = document.getElementById('tour3dSection');
   if (!section) return;

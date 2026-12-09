@@ -1296,6 +1296,7 @@ function panDrone(dx,dy){var d=S.drone,s=d.rad*0.0013;
   d.tx+= -Math.sin(d.az)*dy*s;d.tz+=-Math.cos(d.az)*dy*s}
 function endPtr(e){
   var p=ptrs.get(e.pointerId);ptrs.delete(e.pointerId);
+  if(drag&&drag.kind==='furn')reKitchen(getF(drag.id));
   if(p&&p.moved<6&&ptrs.size===0&&!tw){
     if(S.mode==='fp'){tapMove(e,locked)}
     else if(S.wedit){wSel=pickWall(e);showWSel();wTools()}
@@ -1413,7 +1414,8 @@ function getF(id){return FURN.filter(function(f){return f.id===id})[0]}
 function selectF(id){selId=id;if(id)showSel();else{if(selBox){world.remove(selBox);selBox=null}}refreshLists();selTools()}
 function showSel(){if(selBox)world.remove(selBox);var g=furnMap[selId];if(!g)return;selBox=new T.BoxHelper(g,0x0b9aa5);selBox.material.depthTest=false;selBox.renderOrder=9;world.add(selBox)}
 function updSel(){if(selBox&&furnMap[selId])selBox.update()}
-function rotSel(a){var f=getF(selId);if(!f)return;f.rot=(f.rot+a+360)%360;placeFurn(furnMap[f.id],f);updSel();dirty()}
+function reKitchen(f){if(f&&f.t==='kitchen'){furnGroup.remove(furnMap[f.id]);var g=buildFurn(f);furnMap[f.id]=g;furnGroup.add(g)}}
+function rotSel(a){var f=getF(selId);if(!f)return;f.rot=(f.rot+a+360)%360;placeFurn(furnMap[f.id],f);reKitchen(f);updSel();dirty()}
 function delSel(){var f=getF(selId);if(!f)return;furnGroup.remove(furnMap[f.id]);delete furnMap[f.id];FURN=FURN.filter(function(x){return x.id!==f.id});selId=null;
   if(selBox){world.remove(selBox);selBox=null}refreshLists();selTools();dirty()}
 function addFurn(){
@@ -1914,6 +1916,7 @@ function roomZoomClose(now){
   var a=zi.animate(fr,{duration:360,easing:'cubic-bezier(.5,0,.2,1)',fill:'forwards'});a.onfinish=done;a.oncancel=done;
 }
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&rzEl){e.stopPropagation();roomZoomClose()}},true);
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!rzEl&&window.parent!==window)try{window.parent.postMessage('t3-esc',location.origin)}catch(_){}});
 /* settings.room_images = {מזהה חדר: כתובת}: הדמיית AI לחדר, בכתובת יחסית באתר בלבד. בלעדיה הכרטיס נשאר כמו שהיה */
 function roomImage(o){var m=SETTINGS.room_images,u;if(!m||typeof m!=='object')return '';
   for(var i=0;i<o.ids.length;i++){u=m[o.ids[i]];if(typeof u==='string'&&/^\/assets\/tour-rooms\/[\w.-]+$/.test(u))return u}return ''}
