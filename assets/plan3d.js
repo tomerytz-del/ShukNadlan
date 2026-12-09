@@ -1837,7 +1837,7 @@ function buildPins(){
     var big=null,area=0,bal=false;
     g.rooms.forEach(function(r){bal=bal||!!r.bal;r.r.forEach(function(q){var a=(q[2]-q[0])*(q[3]-q[1]);area+=a;if(!big||a>big.a)big={a:a,q:q,r:r}})});
     if(Math.min(big.q[2]-big.q[0],big.q[3]-big.q[1])<minPx)return;
-    PINS.push({name:g.name,room:big.r,x:(big.q[0]+big.q[2])/2,z:(big.q[1]+big.q[3])/2,
+    PINS.push({name:g.name,room:big.r,ids:g.rooms.map(function(r){return r.id}),x:(big.q[0]+big.q[2])/2,z:(big.q[1]+big.q[3])/2,
       area:area*S.scale*S.scale/10000,w:(big.q[2]-big.q[0])*S.scale/100,d:(big.q[3]-big.q[1])*S.scale/100,bal:bal})});
 }
 function initPins(){
@@ -1848,7 +1848,7 @@ function initPins(){
   /* הסיכות נושאות את שם החדר: תוויות השם התלת-ממדיות מעליהן הן כפילות (צופה בלבד, ההגדרה אינה נשמרת) */
   S.labels=false;if($('labels'))$('labels').checked=false;modeScene();
   rcardEl=document.createElement('div');rcardEl.className='rcard';rcardEl.hidden=true;
-  rcardEl.innerHTML='<button class="rx" type="button" aria-label="סגירה">×</button><div class="rk"></div><h3 class="rn"></h3>'+
+  rcardEl.innerHTML='<button class="rx" type="button" aria-label="סגירה">×</button><div class="rimg" hidden><img alt="" decoding="async"><span>הדמיה להמחשה בלבד</span></div><div class="rk"></div><h3 class="rn"></h3>'+
     '<div class="rs"><div><small>שטח</small><b class="ra"></b></div><div><small>מידות</small><b class="rd"></b></div></div>'+
     '<div class="ra2"><button class="go" type="button">כניסה לחדר</button><button class="nx" type="button">החדר הבא</button></div>';
   stage.appendChild(rcardEl);
@@ -1857,8 +1857,13 @@ function initPins(){
   rcardEl.querySelector('.nx').addEventListener('click',function(){pickPin((pinSel+1)%PINS.length)});
   rcardEl.querySelector('.rx').addEventListener('click',closePin);
 }
+/* settings.room_images = {מזהה חדר: כתובת}: הדמיית AI לחדר, בכתובת יחסית באתר בלבד. בלעדיה הכרטיס נשאר כמו שהיה */
+function roomImage(o){var m=SETTINGS.room_images,u;if(!m||typeof m!=='object')return '';
+  for(var i=0;i<o.ids.length;i++){u=m[o.ids[i]];if(typeof u==='string'&&/^\/(?!\/)/.test(u))return u}return ''}
 function pickPin(i){
   var o=PINS[i];if(!o)return;pinSel=i;
+  var ri=roomImage(o),box=rcardEl.querySelector('.rimg');
+  if(ri){var im=box.firstChild;if(im.getAttribute('src')!==ri)im.src=ri;im.alt='הדמיה של '+o.name}box.hidden=!ri;
   rcardEl.hidden=false;rcardEl.querySelector('.rk').textContent='חדר '+(i+1)+' מתוך '+PINS.length;rcardEl.querySelector('.rn').textContent=o.name;
   rcardEl.querySelector('.ra').textContent=o.area.toFixed(1)+' מ"ר';rcardEl.querySelector('.rd').textContent=o.w.toFixed(1)+' × '+o.d.toFixed(1)+' מ\'';
   [].forEach.call(pinsEl.children,function(b,k){b.setAttribute('aria-pressed',k===i)});
