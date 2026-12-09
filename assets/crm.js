@@ -26276,6 +26276,77 @@ function boardMoreHtml(shown, total){
   }
   return `<div class="lead-meta">מוצגות ${shown} המתאימות ביותר מתוך ${total}. דרישות מפורטות יותר בכרטיס (שכונה, שטח, קומה) יצמצמו את הרשימה.</div>`;
 }
+/* ---------- תשובות מוגדרות לגבריאלה הציבורית (ב14) ----------
+   agent_bot_faq: עד 15 זוגות לסוכן/ת, RLS של הסוכן/ת עצמו/ה והמגבלה בטריגר במסד.
+   הבוט קורא אותם ב-get_property (public-agent.ts) כשפונה שואל על נכס של הסוכן/ת. */
+let faqRows = [];
+const FAQ_ERRORS = { bot_faq_limit: 'אפשר עד 15 תשובות. מחקו אחת כדי להוסיף.' };
+async function faqLoad(){
+  const err = document.getElementById('faqErr');
+  const { data, error } = await sb.from('agent_bot_faq')
+    .select('id, question, answer, active').eq('agent_id', currentAgent.id)
+    .order('sort_order', { ascending: true }).order('created_at', { ascending: true });
+  if (error){
+    err.textContent = missingSchema(error) ? 'התשובות לגבריאלה עוד לא הופעלו בפרויקט הזה.' : 'שגיאה בטעינה: ' + heErr(error);
+    faqRows = [];
+  } else { faqRows = data || []; }
+  document.getElementById('faqList').innerHTML = faqRows.length ? faqRows.map(r =>
+    `<div class="faq-row${r.active ? '' : ' off'}"><div><b>${esc(r.question)}</b><div class="faq-a">${esc(r.answer)}</div></div>`
+    + `<div><button type="button" class="ui-btn ui-btn--secondary" data-faq-toggle="${esc(r.id)}">${r.active ? 'כיבוי' : 'הפעלה'}</button> `
+    + `<button type="button" class="ui-btn ui-btn--secondary" data-faq-del="${esc(r.id)}">מחיקה</button></div></div>`).join('')
+    : '<div class="lead-meta">עוד לא הוגדרו תשובות.</div>';
+  document.getElementById('faqAdd').disabled = !!error || faqRows.length >= 15;
+}
+let faqBusy = false;
+async function faqSubmit(){
+  if (faqBusy) return;
+  const q = document.getElementById('faqQ').value.trim(), a = document.getElementById('faqA').value.trim();
+  const err = document.getElementById('faqErr');
+  err.textContent = '';
+  if (q.length < 3 || a.length < 3){ err.textContent = 'כתבו שאלה ותשובה (לפחות 3 תווים).'; return; }
+  faqBusy = true;
+  const { error } = await sb.from('agent_bot_faq').insert({ agent_id: currentAgent.id, question: q, answer: a, sort_order: faqRows.length });
+  faqBusy = false;
+  if (error){
+    err.textContent = Object.keys(FAQ_ERRORS).map(k => String(error.message || '').includes(k) ? FAQ_ERRORS[k] : '').find(Boolean)
+      || 'שגיאה בשמירה: ' + heErr(error);
+    return;
+  }
+  document.getElementById('faqQ').value = ''; document.getElementById('faqA').value = '';
+  await faqLoad();
+}
+async function faqRowAction(btn){
+  if (faqBusy) return;
+  const err = document.getElementById('faqErr');
+  err.textContent = '';
+  const del = btn.dataset.faqDel, tog = btn.dataset.faqToggle;
+  const row = faqRows.find(r => r.id === (del || tog));
+  if (!row) return;
+  // מסננים גם לפי הסוכן/ת: RLS ממילא חוסם, וכך 0 שורות אינו נראה כהצלחה
+  let q = sb.from('agent_bot_faq');
+  q = del ? q.delete() : q.update({ active: !row.active });
+  faqBusy = true;
+  const { data, error } = await q.eq('id', row.id).eq('agent_id', currentAgent.id).select('id');
+  faqBusy = false;
+  if (error || !(data && data.length)){ err.textContent = error ? 'שגיאה: ' + heErr(error) : 'לא נמצאה שורה לעדכון.'; return; }
+  await faqLoad();
+}
+function openBotFaq(){
+  const dlg = document.getElementById('faqDialog');
+  if (!dlg || !currentAgent) return;
+  if (!dlg._faqBound){
+    dlg._faqBound = true;
+    document.getElementById('faqClose').addEventListener('click', () => dlg.close());
+    document.getElementById('faqForm').addEventListener('submit', e => { e.preventDefault(); faqSubmit(); });
+    document.getElementById('faqList').addEventListener('click', e => {
+      const b = e.target.closest('[data-faq-toggle],[data-faq-del]');
+      if (b) faqRowAction(b);
+    });
+  }
+  document.getElementById('faqErr').textContent = '';
+  faqLoad();
+  if (!dlg.open) dlg.showModal();
+}
 /* ---------- חיפוש חופשי בלוחות (ב1) ----------
    agent_board_search בונה כרטיס זמני מהסינון ומריצה את client_board_matches, ולכן
    אותו דירוג ואותם כללים של המגירה (boardMatchesHtml): מאפיין שלא צוין אינו "אין".
@@ -30778,6 +30849,8 @@ const NAV_MINISITE = '__minisite';
 const NAV_CMA = '__cma';
 /* "חיפוש בלוחות" - פעולה ולא קטגוריה: חלון חיפוש חופשי במלאי יד 2 ומדלן (openBoardSearch). */
 const NAV_BOARD = '__boardSearch';
+/* "תשובות לגבריאלה" - פעולה ולא קטגוריה: חלון שאלות ותשובות לבוט הציבורי (openBotFaq). */
+const NAV_FAQ = '__botFaq';
 /* "אזור ההטמעה" - פעולה ולא קטגוריה: מעבר ל-/csm, רק למי שרשומה גם ב-csm_staff
    (detectCsmStaff, docs/csm-adoption.md "גם סוכנת"). */
 const NAV_CSM = '__csm';
@@ -30813,6 +30886,8 @@ const NAV_GROUPS = [
       sub:'לנכס במערכת או לכל כתובת' },
     { acc:NAV_BOARD,             label:'חיפוש בלוחות',      icon:'search',   tab:'more',
       sub:'מודעות יד 2 ומדלן, בלי כרטיס לקוח/ה' },
+    { acc:NAV_FAQ,               label:'תשובות לגבריאלה',   icon:'chat',     tab:'more',
+      sub:'מה היא עונה לפונים על הנכסים שלך' },
     { acc:NAV_CSM,               label:'אזור ההטמעה',       icon:'target',   tab:'more',
       sub:'ההדרכה וההטמעה של הסוכנים' },
   ]},
@@ -31011,6 +31086,7 @@ function navItemVisible(item){
   if (item.acc === NAV_ADMIN_HOME) return dashView === 'admin';
   if (item.acc === NAV_MINISITE) return dashView === 'agent' && !!currentAgent;
   if (item.acc === NAV_BOARD) return dashView === 'agent' && !!currentAgent;
+  if (item.acc === NAV_FAQ) return dashView === 'agent' && !!currentAgent;
   if (item.acc === NAV_CSM) return dashView === 'agent' && csmStaff;
   if (item.acc === NAV_CMA) return dashView === 'agent' && !!currentAgent
     && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium');
@@ -31433,6 +31509,7 @@ function navGo(item){
   if (item.acc === NAV_MINISITE){ openMiniSite(); return; }
   if (item.acc === NAV_CMA){ openCmaPicker(); return; }
   if (item.acc === NAV_BOARD){ openBoardSearch(); return; }
+  if (item.acc === NAV_FAQ){ openBotFaq(); return; }
   if (item.acc === NAV_CSM){ location.assign('/csm'); return; }
   if (item.acc === NAV_HOME || item.acc === NAV_ADMIN_HOME){
     setNavTab('home');

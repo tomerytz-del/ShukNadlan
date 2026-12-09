@@ -7473,6 +7473,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .bs-grid .set-field-label{grid-column:auto}
   .bs-feats{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0}
   #bsDialog select,#bsDialog input[type=text],#bsDialog input[type=number]{width:100%}
+  #faqDialog input[type=text],#faqDialog textarea{width:100%;box-sizing:border-box}
+  .faq-row{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--nv-line,#e5e7eb)}
+  .faq-row.off{opacity:.55}
+  .faq-row .faq-a{font-size:14px;color:var(--nv-ink-soft,#475569);white-space:pre-wrap}
   #bsResults{margin-top:12px}
   .sug-dialog-acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
   .psh-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line,#e5e7eb)}
@@ -13083,6 +13087,24 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <p class="ui-hint"><span>אנחנו קוראים כל הצעה.</span><span>אם יהיו לנו שאלות, נחזור אליך.</span></p>
     <button type="button" class="ui-btn" id="sugDoneBtn">סגירה</button>
   </div>
+</dialog>
+
+<!-- תשובות מוגדרות לגבריאלה הציבורית (ב14, openBotFaq ב-assets/crm.js, docs/whatsapp-public-bot.md) -->
+<dialog class="ui-scope sug-dialog" id="faqDialog" aria-labelledby="faqTitle">
+  <form id="faqForm">
+    <h2 class="ui-h2" id="faqTitle">תשובות לגבריאלה</h2>
+    <p class="ui-hint">כשפונה שואל/ת את גבריאלה על נכס שלכם, היא עונה לפי התשובות האלה. הן נראות לגולשים, ולא מחליפות מה שגבריאלה יודעת על הנכס. עד 15.</p>
+    <div id="faqList"></div>
+    <label class="set-field-label" for="faqQ">שאלה</label>
+    <input id="faqQ" type="text" maxlength="200" placeholder="למשל: יש גמישות במחיר?">
+    <label class="set-field-label" for="faqA">תשובה</label>
+    <textarea id="faqA" rows="3" maxlength="600" placeholder="מה גבריאלה תענה"></textarea>
+    <p class="sug-err" id="faqErr" role="alert"></p>
+    <div class="sug-dialog-acts">
+      <button type="button" class="ui-btn ui-btn--secondary" id="faqClose">סגירה</button>
+      <button type="submit" class="ui-btn" id="faqAdd">הוספה</button>
+    </div>
+  </form>
 </dialog>
 
 <!-- חיפוש חופשי במלאי הלוחות (ב1, docs/listing-inventory.md). הדירוג מ-agent_board_search, אותו מנוע של מגירת ההתאמות. -->
