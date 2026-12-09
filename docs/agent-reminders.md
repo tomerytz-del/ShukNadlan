@@ -108,7 +108,7 @@
 | --- | --- | --- | --- |
 | `missing_images` | נכס פעיל בלי אף תמונה ובלי תמונת שיווק | 7 יום | "הנכסים שלי" |
 | `expiring_listings` | `listing_expires_at` בתוך 14 יום | 7 יום | "הנכסים שלי" |
-| `stale_listings` | נכס פעיל שלא עודכן ולא הוקפץ 60 יום | 14 יום | "הנכסים שלי" |
+| `stale_listings` | נכס פעיל שלא עודכן, לא הוקפץ ולא אומת ("אימתתי") 60 יום | 14 יום | "הנכסים שלי" |
 | `idle_listings` | לא נכנס נכס חדש 7 יום | 7 יום | "הנכסים שלי" |
 | `video_opportunity` | נכס פעיל בלי `video_url`, בלי `tour_3d_url` ובלי `has_virtual_tour` | 30 יום | "הנכסים שלי" |
 | `missing_house_number` | נכס `active` עם `street` ובלי `house_number`. בלי מספר הסיכה מקורבת ו-`properties_set_neighborhood` לא משייך שכונה; השלמת המספר ממלאת את שניהם | 14 יום | "הנכסים שלי", מסונן ל"בלי מספר בית" |
@@ -594,3 +594,18 @@ select agent_id, kinds, email_status, whatsapp_status, last_error, created_at, s
 **והטקסט של הממצאים בלי מקף ארוך** (‏`20270413090000`). הוא נבנה במסד, ולכן
 `check_long_dash.py` אינו רואה אותו: ממצא חדש ב-`agent_reminder_findings`
 נכתב עם `-`.
+
+## "אימתתי": תאריך אימות נפרד (`properties.verified_at`, ב12)
+
+`created_at` הוא מתי המודעה נכנסה, `updated_at` מתי נערכה, `bumped_at` מתי הוקפצה. "מתי בדקנו
+שהנכס עדיין זמין" לא נשמר בשום מקום, ותזכורת `stale_listings` יצאה גם על נכס שהסוכן/ת התקשר/ה
+לבעלים עליו אתמול. מאז `20280227090000`:
+
+- כפתור **"אימתתי"** בתפריט "עוד" בכרטיס נכס פעיל שלי (`verifyProperty`) כותב `verified_at = 'now'`
+  (שעון המסד, לא שעון המכשיר), ותגית "נבדק ..." מופיעה בכרטיס.
+- התאריך נכנס לשעון "לא נגעו בו": `greatest(bumped_at, updated_at, verified_at)` ב-`agent_reminder_findings`,
+  ובאותו כלל ב-`propertyIsStale` (סינון "לא עודכנו" ב-CRM). שני המקומות משתנים יחד.
+- הוא **אינו עריכה**: נוסף לעמודות המערכת של `properties_touch_updated_at`, ולכן סימון אימות לא
+  מזיז "עודכן לאחרונה".
+- **פנימי.** לא מוצג באתר ולא נשלח ללקוחות: "אומת" בדף ציבורי הוא הבטחה לקונה, והחלטה נפרדת.
+- הבדיקה: `node scripts/property_verified_test.mjs`.
