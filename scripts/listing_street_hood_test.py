@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-MIG = Path(__file__).resolve().parents[1] / "supabase/migrations/20280224090000_listing_hood_from_street.sql"
+MIG = Path(__file__).resolve().parents[1] / "supabase/migrations/20280225090000_listing_hood_from_street.sql"
 DB = os.environ.get("LISTING_STREET_HOOD_DB", "listing_street_hood_test")
 A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
