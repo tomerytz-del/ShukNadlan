@@ -1801,13 +1801,15 @@ $('mini').addEventListener('pointerdown',function(e){
    חותכת את מה שמתחת לאופק (הבניינים). הקשתות לא חופפות (ברירת מחדל 1.5 רדיאן, פחות מ-90 מעלות). כתובת יחסית או https בלבד.
    בלי settings.view הצופה לא משתנה */
 var backdrop=[],bdLoading=false;
-/* נוף ברירת מחדל לכל דירה בעיר, כשלמודל אין settings.view משלו. הפנורמות הן הדמיה (לא צילום) של עפולה. רק כשהתוכנית מכוונת צפון
-   למעלה (north קרוב ל-0), אחרת הכיוונים לא יתאימו לחלונות, ואז אין נוף ולא ניחוש */
+/* נוף ברירת מחדל לכל דירה בעיר, כשלמודל אין settings.view משלו. הפנורמות הן הדמיה (לא צילום) של עפולה. רק כש-`settings.city` נקבעה במפורש
+   (`S.city` היא עיר השמש ויש לה ברירת מחדל), והצפון ידוע וקרוב ל-0. אחרת הכיוונים לא יתאימו לחלונות, ואז אין נוף ולא ניחוש */
 var CITY_VIEWS={'עפולה':[{dir:'n',url:'/assets/views/afula-n.jpg'},{dir:'e',url:'/assets/views/afula-e.jpg'},{dir:'s',url:'/assets/views/afula-s.jpg'}]};
+function cityViewOk(){var c=SETTINGS.checks;
+  return !!CITY_VIEWS[SETTINGS.city]&&Math.abs(+SETTINGS.north||0)<15&&!(Array.isArray(c)&&c.some(function(x){return x&&x.code==='no_north'}))}
 var BD_THETA={s:0,e:Math.PI/2,n:Math.PI,w:-Math.PI/2};
 function buildBackdrop(){
   if(bdLoading)return;bdLoading=true;
-  var list=[].concat(SETTINGS.view||(Math.abs(+S.north||0)<15?CITY_VIEWS[S.city]:0)||[]).slice(0,4);
+  var list=[].concat(SETTINGS.view||(cityViewOk()?CITY_VIEWS[SETTINGS.city]:0)||[]).slice(0,4);
   list.forEach(function(v){
     if(!v||!/^(\/|https:\/\/)/.test(String(v.url||'')))return;
     new T.TextureLoader().load(v.url,function(tex){
@@ -1844,7 +1846,7 @@ function initPins(){
   pinsEl.innerHTML=PINS.map(function(o,i){return '<button class="pin" type="button" data-i="'+i+'" aria-pressed="false" aria-label="'+esc(o.name)+'"><span>'+(i+1)+'</span></button>'}).join('');
   stage.appendChild(pinsEl);
   /* הסיכות נושאות את שם החדר: תוויות השם התלת-ממדיות מעליהן הן כפילות (צופה בלבד, ההגדרה אינה נשמרת) */
-  S.labels=false;modeScene();
+  S.labels=false;if($('labels'))$('labels').checked=false;modeScene();
   rcardEl=document.createElement('div');rcardEl.className='rcard';rcardEl.hidden=true;
   rcardEl.innerHTML='<button class="rx" type="button" aria-label="סגירה">×</button><div class="rk"></div><h3 class="rn"></h3>'+
     '<div class="rs"><div><small>שטח</small><b class="ra"></b></div><div><small>מידות</small><b class="rd"></b></div></div>'+
@@ -1873,8 +1875,9 @@ function closePin(keepView){
 var bdInside=null;
 function headingFp(){return S.mode==='fp'||!!(tw&&tw.v.mode==='fp')}
 function drawPins(){
-  var fp=headingFp();
-  if(fp!==bdInside){bdInside=fp;if(backdrop.length){backdrop.forEach(function(m){m.visible=fp});ground.visible=!fp}if(fp)buildBackdrop()}
+  var fp=headingFp(),inside=S.mode==='fp';
+  if(fp)buildBackdrop();
+  if(inside!==bdInside){bdInside=inside;if(backdrop.length){backdrop.forEach(function(m){m.visible=inside});ground.visible=!inside}}
   if(!pinsEl)return;
   var on=S.mode==='drone'&&!fp;
   if(pinsEl.hidden!==!on)pinsEl.hidden=!on;
