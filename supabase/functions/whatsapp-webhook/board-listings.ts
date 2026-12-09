@@ -724,7 +724,7 @@ export function boardListRows(
  */
 export function boardInteractiveMessage(
   picked: readonly { row: BoardListingRow; line: string; url: string; label: string }[],
-  opts: { removed?: boolean } = {},
+  opts: { removed?: boolean; now?: Date } = {},
 ): BoardInteractive | null {
   const openable = picked.flatMap((item) => {
     const id = boardRowId(item.url);
@@ -749,7 +749,7 @@ export function boardInteractiveMessage(
     button: "למודעות",
     section: boardSectionTitle(openable),
     rows: openable.map((item) => {
-      const description = clipChars(boardLine(item.row, { features: false }) || item.line, 72);
+      const description = clipChars(boardLine(item.row, { features: false, now: opts.now }) || item.line, 72);
       const title = rowTitle(item.row, sourceLabel(item.row.source) || item.label);
       return {
         id: item.id,
@@ -835,7 +835,7 @@ export function presentBoardListings(
     return item;
   });
   const lines = picked.map((item) => item.line);
-  const message = opts.buttons ? boardInteractiveMessage(picked, { removed: opts.removed }) : null;
+  const message = opts.buttons ? boardInteractiveMessage(picked, { removed: opts.removed, now: opts.now }) : null;
   const logged: { id: string; source: "yad2" | "madlan" | "facebook" }[] = [];
   for (const item of picked) {
     if (!boardRowId(item.url)) continue;

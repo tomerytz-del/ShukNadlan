@@ -494,15 +494,15 @@ check("כשל בסינון הוא unavailable ולא רשימה לא מסוננ�
   check("שורת מודעה שירדה נושאת את הגיל, ושורה שבאוויר לא", /ירדה מהלוח לפני 3 ימים/.test(boardLine(row, { now }) || "") &&
     !/ירדה/.test(boardLine({ ...row, removed_at: null }, { now }) || ""));
   // שורת רשימה בוואטסאפ נחתכת ב-72 תווים: הגיל חייב לשרוד, גם בשורה ארוכה
-  const long: BoardListingRow = { ...row, removed_at: new Date(Date.now() - 3 * 864e5).toISOString(), property_type: "דירת גן", size_sqm: 195, neighborhood: "גבעת המורה", no_broker: "post" };
+  const long: BoardListingRow = { ...row, removed_at: "2026-12-07T08:00:00Z", property_type: "דירת גן", size_sqm: 195, neighborhood: "גבעת המורה", no_broker: "post" };
   const list = boardInteractiveMessage(
     [1, 2].map((n) => ({ row: { ...long, id: `33333333-3333-4333-8333-33333333330${n}`, url: `https://www.yad2.co.il/realestate/item/abc${n}` },
       line: boardLine(long, { now }) || "", url: `https://www.yad2.co.il/realestate/item/abc${n}`, label: "למודעה" })),
-    { removed: true },
+    { removed: true, now },
   );
   check("הודעת רשימה: כותרת 'שירדו מהלוח', והגיל בתיאור של כל שורה גם אחרי חיתוך ל-72",
     !!list && list.kind === "list" && list.body === BOARD_REMOVED_HEADING &&
-    list.rows.every((r) => /ירדה מהלוח לפני \d+ ימים/.test(r.description || "")), list);
+    list.rows.every((r) => /ירדה מהלוח לפני 3 ימים/.test(r.description || "")), list);
   check("הכותרת של שירדו מתחילה בכותרת הרגילה (replyPresentsBoard ממשיך לזהות)", BOARD_REMOVED_HEADING.startsWith(BOARD_HEADING));
   const shown = presentBoardListings([row], 1, { buttons: true, removed: true, now });
   check("ההצגה אומרת מתי ירדה, ולא אומרת שנמכרה ולא פונה לבעלים",
