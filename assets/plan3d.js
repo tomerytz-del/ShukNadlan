@@ -647,14 +647,16 @@ function segsMinus(lo,hi,cuts){
 }
 /* חלונות על הקיר שמאחורי יחידת מטבח, בקואורדינטות היחידה (רק בסיבובים של 90 מעלות) */
 function kitchenGaps(f,w,d){
+  /* f.x/f.y ופתחי הקירות בפיקסלי תוכנית; w,d וה-gaps שמוחזרים בסנטימטרים של העולם (S.scale = ס"מ לפיקסל).
+     ערבוב היחידות הזיז את הפתחים בדגם שה-scale שלו אינו 1 */
   var r=((Math.round(f.rot)%360)+360)%360;if(r%90)return [];
-  var hz=r===0||r===180,sg=(r===0||r===90)?1:-1,gaps=[];
+  var hz=r===0||r===180,sg=(r===0||r===90)?1:-1,gaps=[],k=S.scale||1,dp=d/2/k;
   /* הקיר מאחור: r=0 צפון (y קטן), 90 מזרח, 180 דרום, 270 מערב */
-  var back=r===0?f.y-d/2:r===90?f.x+d/2:r===180?f.y+d/2:f.x-d/2,ctr=hz?f.x:f.y;
+  var back=r===0?f.y-dp:r===90?f.x+dp:r===180?f.y+dp:f.x-dp,ctr=hz?f.x:f.y;
   MODEL.walls.forEach(function(wl){
-    if((wl.h!==undefined)!==hz)return;var c=hz?wl.h:wl.v;if(Math.abs(c-back)>30)return;
+    if((wl.h!==undefined)!==hz)return;var c=hz?wl.h:wl.v;if(Math.abs(c-back)*k>30)return;
     (wl.o||[]).forEach(function(o){if(o[0]!=='w'&&o[0]!=='s')return;
-      var a=(o[1]-ctr)*sg,b=(o[2]-ctr)*sg;gaps.push([Math.min(a,b)-8,Math.max(a,b)+8])})});
+      var a=(o[1]-ctr)*sg*k,b=(o[2]-ctr)*sg*k;gaps.push([Math.min(a,b)-8,Math.max(a,b)+8])})});
   return gaps;
 }
 function cabRow(g,m,w,h,d,y0,zc,handleTop){
