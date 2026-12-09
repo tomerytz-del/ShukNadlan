@@ -1191,12 +1191,23 @@ async function loadAgentFaq(
   ctx: PublicContext,
   agentId: string,
   houseNumber: string | null,
+  street: string | null,
 ): Promise<{ question: string; answer: string }[]> {
   // מספר הבית והטלפון של הנכס אינם נחשפים בבוט הציבורי: בלי ניקוי, תשובה של הסוכן/ת
   // ("הרצל 12, 050-1234567") הייתה מצוטטת כלשונה. בלי מספר בית לא חותכים מספר בסוף
   // המשפט (maskPublicText עושה זאת), כי "אני גובה 2%" אינו כתובת.
+  // מספר בית נמחק רק כשהוא צמוד לשם הרחוב של הנכס ("הרצל 12"), לא כל מספר שווה לו:
+  // "עד 5%" ו"15 דקות מהמרכז" צריכים להישאר שלמים. טלפון: 0XX... וגם +972 / 972.
+  const streetRe = street && houseNumber
+    ? new RegExp(
+      "(" + street.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")\\s*,?\\s*" +
+        houseNumber.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\d)",
+      "g",
+    )
+    : null;
   const clean = (t: string) =>
-    scrubPublicText(houseNumber ? maskHouseNumber(t, houseNumber) : t).replace(/0\d[\d\s-]{7,}\d/g, "").trim();
+    scrubPublicText(streetRe ? t.replace(streetRe, "$1") : t)
+      .replace(/(?:\+|00)?972[\d\s-]{8,}\d|0\d[\d\s-]{7,}\d/g, "").trim();
   const { data, error } = await ctx.supabase
     .from("agent_bot_faq")
     .select("question, answer")
@@ -1269,7 +1280,7 @@ async function getProperty(
     agent = row ?? null;
   }
 
-  const agentFaq = p.agent_id ? await loadAgentFaq(ctx, String(p.agent_id), p.house_number ?? null) : [];
+  const agentFaq = p.agent_id ? await loadAgentFaq(ctx, String(p.agent_id), p.house_number ?? null, p.street ?? null) : [];
 
   return {
     found: true,
