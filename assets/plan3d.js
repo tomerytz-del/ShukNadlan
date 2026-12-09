@@ -1887,7 +1887,7 @@ function initPins(){
 }
 /* הגדלת תמונת ההדמיה: אותה תמונה עוברת מהכרטיס למסך (FLIP עם clip-path, כך שגם החיתוך 5:2 נפתח בתנועה),
    ולחיצה נוספת, Esc או סגירת הכרטיס מחזירות אותה למקומה. בלי תנועה למי שביקש/ה פחות תנועה */
-var rzEl=null,rzAnim=null;
+var rzEl=null;
 function rzMotion(){return !(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)}
 function rzFrames(img,src,out){
   var r0=src.getBoundingClientRect(),r1=img.getBoundingClientRect();if(!r1.width||!r0.width)return null;
@@ -1902,7 +1902,7 @@ function roomZoomOpen(){
   var zi=rzEl.querySelector('img');zi.alt=im.alt;zi.src=u;stage.appendChild(rzEl);rzEl.querySelector('.rzc').focus({preventScroll:true});
   rzEl.addEventListener('click',roomZoomClose);
   var go=function(){if(!rzEl)return;var fr=rzMotion()&&rzFrames(zi,box,false);rzEl.classList.add('on');box.classList.add('lift');
-    if(fr){rzAnim=zi.animate(fr,{duration:460,easing:'cubic-bezier(.2,.85,.2,1)'});rzEl.querySelector('figcaption').animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:380,delay:220,easing:'ease-out',fill:'backwards'})}};
+    if(fr){zi.animate(fr,{duration:460,easing:'cubic-bezier(.2,.85,.2,1)'});rzEl.querySelector('figcaption').animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:380,delay:220,easing:'ease-out',fill:'backwards'})}};
   if(zi.complete)go();else{zi.addEventListener('load',go);zi.addEventListener('error',roomZoomClose)}
 }
 function roomZoomClose(now){

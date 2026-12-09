@@ -542,7 +542,7 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
     box-shadow:0 24px 60px -24px rgba(7,19,38,.7);
     opacity:0;transform:translateY(26px) scale(.985);transition:opacity .7s ease,transform .8s cubic-bezier(.2,.8,.2,1)}
   #tour3dSection.t3-in{opacity:1;transform:none}
-  #tour3dSection .t3-head{display:flex;flex-direction:column;gap:6px}
+  #tour3dSection .t3-head{display:flex;flex-direction:column;gap:6px;position:relative;padding-inline-end:116px}
   #tour3dSection .t3-chip{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;font-size:.72rem;font-weight:700;letter-spacing:.06em;color:#bfe0ff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);padding:4px 11px 4px 12px;border-radius:999px}
   #tour3dSection .t3-chip i{width:7px;height:7px;border-radius:50%;background:#5eead4;box-shadow:0 0 0 0 rgba(94,234,212,.6);animation:t3Ping 2s infinite}
   #tour3dSection h2{margin:0;font-size:1.35rem;line-height:1.2;color:#fff}
@@ -580,7 +580,6 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .t3-load::before{content:"";width:46px;height:46px;border-radius:50%;border:3px solid rgba(255,255,255,.18);border-top-color:#fff;animation:t3Spin .9s linear infinite}
   .t3-load.t3-done{opacity:0}
   /* כפתור ההרחבה בכותרת, ו"סגירה" צפה מעל הצופה במסך מלא (בפינה שהצופה משאיר פנויה) */
-  #tour3dSection .t3-head{position:relative;padding-inline-end:116px}
   .t3-expand{position:absolute;inset-block-start:0;inset-inline-end:0;display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:#fff;font:700 .8rem/1 inherit;font-family:inherit;cursor:pointer;transition:background .2s,transform .25s cubic-bezier(.2,.8,.2,1)}
   .t3-expand:hover{background:rgba(255,255,255,.16);transform:translateY(-1px)}
   .t3-expand:active{transform:scale(.96)}
