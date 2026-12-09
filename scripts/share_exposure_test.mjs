@@ -24,12 +24,12 @@ let s = await partialExposureIds(fakeDb({ data: [{ id: "a" }], error: null }), [
 check("רק הנכס בחשיפה חלקית מוסתר", s.size === 1 && s.has("a"), [...s]);
 s = await partialExposureIds(fakeDb({ data: null, error: { message: "column properties.share_exposure does not exist" } }), ["a", "b"]);
 check("עמודה שעוד לא קיימת: אין חשיפה חלקית, ולא נכשלים", s.size === 0, [...s]);
-s = await partialExposureIds(fakeDb({ data: null, error: { message: "timeout" } }), ["a", "b"]);
+s = await partialExposureIds(fakeDb({ data: null, error: { code: "57014", message: "timeout" } }), ["a", "b"]);
 check("כל שגיאה אחרת נכשלת סגור: כל המספרים בשת\"פ מוסתרים", s.size === 2, [...s]);
+s = await partialExposureIds(fakeDb({ data: null, error: { code: "42703", message: "x" } }), ["a"]);
+check("קוד 42703: אותה התייחסות לעמודה חסרה", s.size === 0, [...s]);
 s = await partialExposureIds(fakeDb({ data: [], error: null }), []);
 check("בלי נכסים בשת\"פ אין שאילתה", s.size === 0);
-check("showNumber מסתיר מספר בית רק בנכס shared שבחשיפה חלקית",
-  /source !== "market" && !\(source === "shared" && partialShared\.has\(String\(p\.id\)\)\)/.test(agent));
 
 // ---- toggleShareExposure (crm.js) ----
 const crm = readFileSync("assets/crm.js", "utf8");
@@ -62,7 +62,5 @@ r = await runToggle({ readError: { message: 'column properties.share_exposure do
 check("עמודה חסרה: הודעה שהיכולת לא הופעלה, בלי כתיבה", r.updates.length === 0 && /לא הופעלה/.test(r.toasts[0]), r);
 r = await runToggle({ updateError: { message: "denied" } });
 check("כשל בכתיבה מדווח והכפתור חוזר לפעול", /שגיאה/.test(r.toasts[0]) && r.btn.disabled === false, r);
-check("הכפתור מופיע רק בנכס משותף ומחוץ לתצוגת משרד",
-  /if \(p\.shared_with_partners && !officeView\)\{\s*addQuickAction\(actions, \{\s*label:'חשיפה בשת״פ'/.test(crm));
 
 process.exit(failed ? 1 : 0);

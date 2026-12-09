@@ -4106,7 +4106,8 @@ export async function partialExposureIds(
     .in("id", ids)
     .eq("share_exposure", "partial");
   if (error) {
-    return /share_exposure/i.test(error.message || "") ? new Set() : new Set(ids);
+    const missing = error.code === "42703" || error.code === "PGRST204" || /share_exposure/i.test(error.message || "");
+    return missing ? new Set() : new Set(ids);
   }
   return new Set((data || []).map((r: { id: string }) => String(r.id)));
 }
@@ -4193,7 +4194,6 @@ async function agentPropertySearch(
   hint = applyGroupAreaHint(hint, args.city_group, area);
 
   const sharedSet = new Set(shared);
-  const partialShared = await partialExposureIds(ctx.supabase, rows.map((p) => String(p.id)).filter((id) => sharedSet.has(id)));
   const sourceOf = (p: Record<string, unknown>): string =>
     p.agent_id === ctx.agent.id ? "own"
       : pools.agencyId && p.agency_id === pools.agencyId ? "agency"
@@ -4210,6 +4210,11 @@ async function agentPropertySearch(
   for (const t of tagged) bySource[t.source] = (bySource[t.source] || 0) + 1;
 
   const page = tagged.slice(0, limit);
+  // רק מה שמוצג, ורק נכס שמקורו שת"פ: רשימה קצרה ושאילתה אחת
+  const partialShared = await partialExposureIds(
+    ctx.supabase,
+    page.filter((t) => t.source === "shared").map((t) => String(t.p.id)),
+  );
   const shownPage = await applyShownStreets(ctx.supabase, page.map((t) => t.p));
   const results = page.map(({ source }, i) => {
     const p = shownPage[i];
