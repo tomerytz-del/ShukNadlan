@@ -4089,6 +4089,28 @@ async function searchPools(ctx: ToolContext): Promise<SearchPools> {
   };
 }
 
+/**
+ * נכסים בשת"פ שהבעלים בחרו להם חשיפה חלקית (‏`properties.share_exposure`): השותף
+ * לא מקבל מספר בית. עמודה שעוד לא קיימת (הפונקציה עולה לפני המיגרציה) = אין
+ * חשיפה חלקית; כל שגיאה אחרת **נכשלת סגור** ומסתירה את כל המספרים בשת"פ.
+ */
+export async function partialExposureIds(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  ids: string[],
+): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const { data, error } = await supabase
+    .from("properties")
+    .select("id")
+    .in("id", ids)
+    .eq("share_exposure", "partial");
+  if (error) {
+    return /share_exposure/i.test(error.message || "") ? new Set() : new Set(ids);
+  }
+  return new Set((data || []).map((r: { id: string }) => String(r.id)));
+}
+
 /** הליבה של search_properties: ארבעת המאגרים, הסינון המשותף, ו-source לכל נכס. */
 async function agentPropertySearch(
   ctx: ToolContext,
@@ -4171,6 +4193,7 @@ async function agentPropertySearch(
   hint = applyGroupAreaHint(hint, args.city_group, area);
 
   const sharedSet = new Set(shared);
+  const partialShared = await partialExposureIds(ctx.supabase, rows.map((p) => String(p.id)).filter((id) => sharedSet.has(id)));
   const sourceOf = (p: Record<string, unknown>): string =>
     p.agent_id === ctx.agent.id ? "own"
       : pools.agencyId && p.agency_id === pools.agencyId ? "agency"
@@ -4194,7 +4217,8 @@ async function agentPropertySearch(
     const hood = neighborhoodPublicName(one(p.neighborhoods)) || p.sales_area || null;
     // מספר בית - רק במה שהמשרד מחזיק או שותף איתו. נכס של משרד אחר שלא שיתף
     // מוצג כמו באתר: רחוב ושכונה.
-    const showNumber = source !== "market";
+    // נכס בשת"פ בחשיפה חלקית (share_exposure) - גם בלי מספר בית.
+    const showNumber = source !== "market" && !(source === "shared" && partialShared.has(String(p.id)));
     return {
       property_id: p.id,
       listing_number: p.listing_number,

@@ -18184,6 +18184,11 @@ function buildPropertyCard(p, agentId){
     // הוא נשאר אחרון
     if (p.shared_with_partners && !officeView){
       addQuickAction(actions, {
+        label:'חשיפה בשת״פ', icon:'partners',
+        title:'מה השותפים רואים: מלאה (עם מספר בית ותמונות) או חלקית (בלעדיהם)',
+        onClick:btn => toggleShareExposure(p, btn, agentId),
+      });
+      addQuickAction(actions, {
         label:'ביטול שת״פ', icon:'close', tone:'red', cls:'pc-unshare',
         title:'הפסקת השיתוף - הנכס יורד מרשימת השת״פ של המשרדים',
         onClick:btn => unshareProperty(p, btn, agentId),
@@ -24750,6 +24755,32 @@ async function uploadCapturedPhoto(p, file, agentId){
   if (error){ cleanup(); throw error; }
   showToast(`התמונה נוספה לנכס (${images.length + 1} מתוך ${MAX_IMAGES})`);
   await loadProperties(agentId);
+}
+
+/* חשיפה בשת"פ (ב6): ‏properties.share_exposure, 'full' או 'partial'. העמודה לא
+   נטענת עם הכרטיס (האתר עולה לפני המיגרציה, ושאילתת הרשימה כולה הייתה נופלת),
+   ולכן הערך הנוכחי נקרא מהמסד בלחיצה. העמודה חסרה = היכולת עוד לא הופעלה. */
+async function toggleShareExposure(p, btn, agentId){
+  const { data, error } = await sb.from('properties').select('share_exposure').eq('id', p.id).single();
+  if (error){
+    showToast(missingSchema(error)
+      ? 'חשיפה חלקית בשת״פ עוד לא הופעלה בפרויקט הזה'
+      : 'שגיאה בקריאת החשיפה: ' + heErr(error));
+    return;
+  }
+  const next = data && data.share_exposure === 'partial' ? 'full' : 'partial';
+  const question = next === 'partial'
+    ? `להעביר את "${p.title}" לחשיפה חלקית? השותפים יראו רחוב, שכונה, מחיר ומפרט, בלי מספר בית ובלי תמונות. אם מספר הבית כתוב בכותרת או בתיאור, הוא יישאר שם.`
+    : `להחזיר את "${p.title}" לחשיפה מלאה? השותפים יראו גם מספר בית ותמונות.`;
+  if (!confirm(question)) return;
+  const original = actionLabel(btn);
+  btn.disabled = true; setActionLabel(btn, 'מעדכן…');
+  const { error: upErr } = await sb.from('properties').update({ share_exposure: next }).eq('id', p.id);
+  btn.disabled = false; setActionLabel(btn, original);
+  if (upErr){ showToast('שגיאה בעדכון החשיפה: ' + heErr(upErr)); return; }
+  showToast(next === 'partial'
+    ? 'החשיפה בשת״פ חלקית: בלי מספר בית ובלי תמונות'
+    : 'החשיפה בשת״פ מלאה');
 }
 
 async function unshareProperty(p, btn, agentId){
