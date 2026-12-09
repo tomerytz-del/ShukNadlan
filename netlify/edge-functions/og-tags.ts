@@ -1289,7 +1289,7 @@ async function propertyPartsLegacy(id: string): Promise<PropertyParts | "missing
     "price_per_sqm,category,price_includes_vat,price_unit,total_floors,built_size_sqm,garden_sqm,condition," +
     "move_in_date,move_in_soon,project_status,furniture_details,maintenance_fee,arnona,features," +
     "air_directions,living_room_sqm," +
-    "mamad_location,storage_location,restrooms_location,agent_id,agent2_name,agencies(name,slug,logo_url)," +
+    "mamad_location,storage_location,restrooms_location,agent_id,agent2_name,agencies!properties_agency_id_fkey(name,slug,logo_url)," +
     "video_url,video_poster_url,city_id,lat,lng";
   const base = `properties?id=eq.${encodeURIComponent(id)}&status=eq.active&select=`;
   let got = await sbFetch(base + encodeURIComponent(cols));

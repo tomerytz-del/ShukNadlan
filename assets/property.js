@@ -253,7 +253,7 @@ async function loadProperty(){
     const sb = sbClient();
     const { data, error } = await sb
       .from('properties')
-      .select('*, agencies(name, slug, logo_url, colors, cover_url), neighborhoods(name,is_planned)')
+      .select('*, agencies!properties_agency_id_fkey(name, slug, logo_url, colors, cover_url), neighborhoods(name,is_planned)')
       .eq('id', id)
       .eq('status', 'active')
       .single();
@@ -2676,7 +2676,7 @@ async function loadHoodSimilar(p){
   if (!window.supabase) return [];
   try{
     const sb = sbClient();
-    let q = sb.from('properties').select('*, agencies(name, logo_url), neighborhoods(name, is_planned)')
+    let q = sb.from('properties').select('*, agencies!properties_agency_id_fkey(name, logo_url), neighborhoods(name, is_planned)')
       .eq('status', 'active').neq('id', p.id)
       .eq('deal_type', p.deal_type)
       .eq('property_type', p.property_type)
@@ -2728,7 +2728,7 @@ async function loadSimilarProperties(p){
     const sb = sbClient();
     // הלוגו של המשרד נטען יחד עם הנכס כדי שאריח בלי תמונות יציג את מיתוגו
     const base = () => {
-      let q = sb.from('properties').select('*, agencies(name, logo_url)').eq('status', 'active').neq('id', p.id);
+      let q = sb.from('properties').select('*, agencies!properties_agency_id_fkey(name, logo_url)').eq('status', 'active').neq('id', p.id);
       if (p.deal_type) q = q.eq('deal_type', p.deal_type);
       return q;
     };
