@@ -4089,6 +4089,38 @@ async function searchPools(ctx: ToolContext): Promise<SearchPools> {
   };
 }
 
+/**
+ * נכסים בשת"פ שהבעלים בחרו להם חשיפה חלקית (‏`properties.share_exposure`): השותף
+ * לא מקבל מספר בית. עמודה שעוד לא קיימת (הפונקציה עולה לפני המיגרציה) = אין
+ * חשיפה חלקית; כל שגיאה אחרת **נכשלת סגור** ומסתירה את כל המספרים בשת"פ.
+ */
+export async function partialExposureIds(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  ids: string[],
+): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const { data, error } = await supabase
+    .from("properties")
+    .select("id")
+    .in("id", ids)
+    .eq("share_exposure", "partial");
+  if (error) {
+    const missing = error.code === "42703" || error.code === "PGRST204" ||
+      /share_exposure.*(does not exist|schema cache)|could not find.*share_exposure/i.test(error.message || "");
+    return missing ? new Set() : new Set(ids);
+  }
+  return new Set((data || []).map((r: { id: string }) => String(r.id)));
+}
+
+/** מוחק מספר בית מטקסט (כותרת) - אותו כלל של maskHouseNumber ב-client-showcase/scrub.ts. */
+export function maskHouseNumberInText(text: string, houseNumber: unknown): string {
+  const hn = String(houseNumber ?? "").trim();
+  if (!text || !hn) return text;
+  const re = new RegExp("(^|[^\\d])" + hn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\d)", "g");
+  return text.replace(re, "$1").replace(/[ \t]+/g, " ").replace(/ ([,.])/g, "$1").trim();
+}
+
 /** הליבה של search_properties: ארבעת המאגרים, הסינון המשותף, ו-source לכל נכס. */
 async function agentPropertySearch(
   ctx: ToolContext,
@@ -4187,6 +4219,11 @@ async function agentPropertySearch(
   for (const t of tagged) bySource[t.source] = (bySource[t.source] || 0) + 1;
 
   const page = tagged.slice(0, limit);
+  // רק מה שמוצג, ורק נכס שמקורו שת"פ: רשימה קצרה ושאילתה אחת
+  const partialShared = await partialExposureIds(
+    ctx.supabase,
+    page.filter((t) => t.source === "shared").map((t) => String(t.p.id)),
+  );
   const shownPage = await applyShownStreets(ctx.supabase, page.map((t) => t.p));
   const results = page.map(({ source }, i) => {
     const p = shownPage[i];
@@ -4194,12 +4231,14 @@ async function agentPropertySearch(
     const hood = neighborhoodPublicName(one(p.neighborhoods)) || p.sales_area || null;
     // מספר בית - רק במה שהמשרד מחזיק או שותף איתו. נכס של משרד אחר שלא שיתף
     // מוצג כמו באתר: רחוב ושכונה.
-    const showNumber = source !== "market";
+    // נכס בשת"פ בחשיפה חלקית (share_exposure) - גם בלי מספר בית.
+    const hidden = source === "shared" && partialShared.has(String(p.id));
+    const showNumber = source !== "market" && !hidden;
     return {
       property_id: p.id,
       listing_number: p.listing_number,
       source,
-      title: p.title,
+      title: hidden ? maskHouseNumberInText(String(p.title ?? ""), p.house_number) : p.title,
       property_type: p.property_type,
       deal_type: p.deal_type,
       address: [p.street, showNumber ? p.house_number : null].filter(Boolean).join(" "),
