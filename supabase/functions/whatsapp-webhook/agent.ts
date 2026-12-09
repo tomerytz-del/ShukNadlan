@@ -110,6 +110,7 @@ import {
   boardVerifyFields,
   boardToolFields,
   dropPctOf,
+  removedDaysOf,
   fetchBoardListings,
   fetchPriceDropIds,
   presentBoardListings,
@@ -935,6 +936,13 @@ const TOOLS: Anthropic.Tool[] = [
           description:
             "רק מודעות יד2 ומדלן שירדו במחיר לפחות כך באחוזים ב-30 הימים האחרונים ('מודעות שירדו במחיר', " +
             "'ירידה של 5% ומעלה'). 1 עד 50, ו'ירדו במחיר' בלי מספר = 5. לא משפיע על הנכסים של הסוכנים.",
+        },
+        removed_within_days: {
+          type: "number",
+          description:
+            "רק מודעות יד2 ומדלן שירדו מהלוח ב-N הימים האחרונים ('מודעות שירדו מהלוח', 'מה ירד לאחרונה', " +
+            "'מודעות שירדו ולא נמכרו'). 1 עד 90, ובלי מספר = 30. במקום המודעות שבאוויר, ולא יחד איתן. " +
+            "אינו אומר שהנכס נמכר. לא משפיע על הנכסים של הסוכנים.",
         },
         limit: { type: "integer", description: "ברירת מחדל 10, מקסימום 20." },
       },
@@ -4258,6 +4266,8 @@ async function boardSection(
     neighborhoodIds?: readonly string[];
     /** רק מודעות שירדו במחיר לפחות כך באחוזים ב-30 הימים האחרונים (listing_inventory_price_drop_ids). */
     minDropPct?: unknown;
+    /** רק מודעות שירדו מהלוח בימים האחרונים, במקום מה שבאוויר (listing_inventory.removed_at). */
+    removedDays?: unknown;
   },
 ): Promise<Record<string, unknown>> {
   if (!shouldAttachBoardListings(filters)) return boardStatusFields("skipped_feature");
@@ -4279,6 +4289,35 @@ async function boardSection(
     maxRooms: filters.maxRooms,
   });
   if (!criteria) return boardStatusFields("unavailable");
+  // מודעות שירדו מהלוח: במקום מה שבאוויר, ביד2 ובמדלן בלבד (פוסט שנמחק מפייסבוק נמחק מהטבלה, לא מסומן).
+  // סינון ירידת מחיר חל על מודעות שבאוויר, ולכן הבקשה השנייה אינה מופעלת, ואומרים זאת.
+  const removedDays = removedDaysOf(filters.removedDays);
+  if (removedDays !== null){
+    criteria.removedWithinDays = removedDays;
+    const found = await fetchBoardListings(ctx.supabase, criteria, ["yad2", "madlan"]);
+    if (!found) return boardStatusFields("unavailable");
+    if (!found.rows.length){
+      return {
+        board_status: "none",
+        board_say: `בלוחות יד 2 ומדלן אין מודעות שירדו מהלוח ב-${removedDays} הימים האחרונים לפי הסינון.`,
+        board_note: "החיפוש בלוחות רץ ואין מודעה שירדה. כתבי את board_say כמו שהוא, בתוך התשובה. בלי הודעה נוספת.",
+      };
+    }
+    const shown = presentBoardListings(found.rows, found.total, { buttons: !!ctx.outbox, removed: true });
+    if (!shown) return boardStatusFields("unavailable");
+    if (ctx.outbox && shown.message) {
+      ctx.pendingBoard = { lines: shown.lines, message: shown.message, tool, logged: shown.logged };
+    }
+    return {
+      ...boardToolFields(shown),
+      ...boardStatusFields("matches"),
+      ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length),
+      board_removed_note:
+        `מודעות הלוחות הן אלה שירדו ב-${removedDays} הימים האחרונים, החדשות ביותר קודם. ` +
+        (dropPctOf(filters.minDropPct) !== null ? "סינון ירידת המחיר לא הופעל: הוא חל רק על מודעות שבאוויר. " : "") +
+        "הסינון חל על יד2 ומדלן בלבד, לא על הנכסים של הסוכנים.",
+    };
+  }
   // ירידת מחיר: המסד מחזיר את המזהים, והשאילתה הרגילה מסננת אותם. כשל (או מיגרציה
   // שעוד לא רצה) הוא unavailable ולא רשימה לא מסוננת שנראית כאילו סוננה.
   const dropPct = dropPctOf(filters.minDropPct);
@@ -4578,6 +4617,7 @@ async function toolSearchProperties(ctx: ToolContext, input: Record<string, unkn
     area: input.area,
     street: input.street,
     minDropPct: input.min_price_drop_pct,
+    removedDays: input.removed_within_days,
   });
   return {
     ok: true,

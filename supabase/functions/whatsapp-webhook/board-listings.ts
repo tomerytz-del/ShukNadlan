@@ -31,9 +31,9 @@ export const BOARD_FEATURE_LINE =
 export type BoardStatus = "matches" | "none" | "skipped_feature" | "unavailable";
 
 /** רק העמודות לחיפוש. id ליומן ההצגה, לא לתשובה לסוכן/ת. */
-export const BOARD_COLUMNS = "id, source, city, deal_type, property_type, rooms, price, url, no_broker";
+export const BOARD_COLUMNS = "id, source, city, deal_type, property_type, rooms, price, url, no_broker, removed_at";
 /** בלי no_broker, אם המיגרציה עוד לא רצה. חיפוש הלוחות נשאר. */
-const BOARD_COLUMNS_BASE = "id, source, city, deal_type, property_type, rooms, price, url";
+const BOARD_COLUMNS_BASE = "id, source, city, deal_type, property_type, rooms, price, url, removed_at";
 
 // מזהה שאינו קיים: in על מערך ריק הוא תחביר שבור ב-PostgREST
 const NO_ID = "00000000-0000-0000-0000-000000000000";
@@ -49,6 +49,8 @@ export type BoardListingRow = {
   price?: unknown;
   url?: unknown;
   no_broker?: unknown;
+  /** מתי ירדה מהלוח. ריק במודעה שבאוויר. */
+  removed_at?: unknown;
   // רק בשורה מדורגת (client_board_matches): מה שהמודעה נושאת מעבר לבסיס
   size_sqm?: unknown;
   floor?: unknown;
@@ -119,15 +121,21 @@ export type BoardCriteria = {
    * סינון לפי ירידה: אז רק המודעות האלה, וריק אינו "בלי סינון".
    */
   dropIds?: string[];
+  /**
+   * מוגדר רק כשביקשו "מודעות שירדו מהלוח": אז רק מודעות שירדו בימים האחרונים, ולא
+   * המודעות שבאוויר. אינו נכנס לשום חיפוש אחר (הברירה היא removed_at ריק).
+   */
+  removedWithinDays?: number;
 };
 
 export type BoardOp =
   | { op: "is"; column: "removed_at"; value: null }
+  | { op: "since"; column: "removed_at"; value: string }
   | { op: "eq"; column: string; value: string }
   | { op: "gte" | "lte"; column: string; value: number }
   | { op: "in"; column: "city_id" | "city" | "source" | "id"; value: string[] }
   | { op: "or"; value: string }
-  | { op: "order"; column: "last_seen_at"; ascending: false }
+  | { op: "order"; column: "last_seen_at" | "removed_at"; ascending: false }
   | { op: "limit"; value: number };
 
 /** מזהה שורת רשימה. הלחיצה נתפסת לפני המודל ופותחת את המודעה בכפתור. */
@@ -291,11 +299,16 @@ const BOARD_SOURCES = ["yad2", "madlan", "facebook"] as const;
 export function boardQueryOps(
   criteria: BoardCriteria | null,
   sources: readonly string[] = ["yad2", "madlan"],
+  now: Date = new Date(),
 ): BoardOp[] | null {
   if (!criteria) return null;
   const sourceList = sources.filter((s) => (BOARD_SOURCES as readonly string[]).includes(s));
   if (!sourceList.length) return null;
-  const ops: BoardOp[] = [{ op: "is", column: "removed_at", value: null }];
+  // שירדו בימים האחרונים (gte מוציא גם שורה בלי removed_at), או מה שבאוויר
+  const removed = criteria.removedWithinDays;
+  const ops: BoardOp[] = removed
+    ? [{ op: "since", column: "removed_at", value: new Date(now.getTime() - removed * 864e5).toISOString() }]
+    : [{ op: "is", column: "removed_at", value: null }];
   if (criteria.cityIds.length) ops.push({ op: "in", column: "city_id", value: criteria.cityIds });
   else if (criteria.cityNames.length) ops.push({ op: "in", column: "city", value: criteria.cityNames });
   else return null;
@@ -320,7 +333,7 @@ export function boardQueryOps(
   // ירידת מחיר: רק מזהים שהמסד החזיר. מערך ריק לא מגיע לכאן (הקורא עונה "אין" לפני כן),
   // וגם אם יגיע, in על ריק מחזיר אפס שורות ולא את כל המלאי.
   if (criteria.dropIds) ops.push({ op: "in", column: "id", value: criteria.dropIds.length ? criteria.dropIds : [NO_ID] });
-  ops.push({ op: "order", column: "last_seen_at", ascending: false });
+  ops.push({ op: "order", column: removed ? "removed_at" : "last_seen_at", ascending: false });
   ops.push({ op: "limit", value: BOARD_CAP });
   return ops;
 }
@@ -336,6 +349,29 @@ export function dropPctOf(value: unknown): number | null {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return null;
   return Math.min(BOARD_DROP_MAX, Math.max(BOARD_DROP_MIN, Math.round(n)));
+}
+
+/** כמה ימים אחורה מחפשים מודעות שירדו מהלוח. ברירת מחדל 30, ותקרה 90 (אחרי זה הן לא "טריות"). */
+export const BOARD_REMOVED_DEFAULT_DAYS = 30;
+export const BOARD_REMOVED_MAX_DAYS = 90;
+
+/** "שירדו מהלוח בN הימים האחרונים": מספר בטווח, או null כשלא ביקשו. true = ברירת המחדל. */
+export function removedDaysOf(value: unknown): number | null {
+  if (value === null || value === undefined || value === "" || value === false) return null;
+  if (value === true) return BOARD_REMOVED_DEFAULT_DAYS;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.min(BOARD_REMOVED_MAX_DAYS, Math.max(1, Math.round(n)));
+}
+
+/** "ירדה מהלוח היום / אתמול / לפני N ימים". null כשאין תאריך תקין. */
+export function removedAgoText(removedAt: unknown, now: Date = new Date()): string | null {
+  const t = typeof removedAt === "string" ? Date.parse(removedAt) : NaN;
+  if (!Number.isFinite(t)) return null;
+  const days = Math.max(0, Math.floor((now.getTime() - t) / 864e5));
+  if (days === 0) return "ירדה מהלוח היום";
+  if (days === 1) return "ירדה מהלוח אתמול";
+  return `ירדה מהלוח לפני ${days} ימים`;
 }
 
 /**
@@ -603,7 +639,7 @@ function dealLabel(deal: "sale" | "rent" | null): string | null {
  * features: false - בלי "צוין במודעה" ו"לוודא במודעה". לתיאור שורת רשימה
  * בוואטסאפ, שנחתך ב-72 תווים: שם הזנב הזה היה נקטע באמצע מילה.
  */
-export function boardLine(row: BoardListingRow, opts: { features?: boolean } = {}): string | null {
+export function boardLine(row: BoardListingRow, opts: { features?: boolean; now?: Date } = {}): string | null {
   const label = sourceLabel(row.source);
   const url = safeListingUrl(row.url);
   if (!label || !url) return null;
@@ -631,6 +667,7 @@ export function boardLine(row: BoardListingRow, opts: { features?: boolean } = {
     hood || null,
     city || null,
     noFee,
+    removedAgoText(row.removed_at, opts.now),
     stated.length ? `צוין במודעה: ${stated.join(", ")}` : null,
     unverified.length ? `לוודא במודעה: ${unverified.join(", ")}` : null,
   ].filter(Boolean).join(" - ");
@@ -724,12 +761,12 @@ function boardSectionTitle(
 export function presentBoardListings(
   rows: readonly BoardListingRow[],
   total: number,
-  opts: { buttons: boolean; ranked?: boolean },
+  opts: { buttons: boolean; ranked?: boolean; removed?: boolean; now?: Date },
 ): BoardPresentation | null {
   const boards: { row: BoardListingRow; line: string; url: string; label: string }[] = [];
   const facebook: { row: BoardListingRow; line: string; url: string; label: string }[] = [];
   for (const row of rows) {
-    const line = boardLine(row);
+    const line = boardLine(row, { now: opts.now });
     const url = safeListingUrl(row.url);
     const label = boardButtonLabel(row.source);
     if (!line || !url || !label) continue;
@@ -776,6 +813,8 @@ export function presentBoardListings(
     if (unverified.length) item.features_unverified = unverified;
     const condition = String(row.condition || "").trim();
     if (condition) item.condition = condition;
+    const gone = removedAgoText(row.removed_at, opts.now);
+    if (gone) item.removed = gone;
     if (!opts.buttons) item.url = url;
     return item;
   });
@@ -814,6 +853,13 @@ export function presentBoardListings(
   }
   if (picked.some((item) => item.row.no_broker === "post" || item.row.no_broker === "group")) {
     bits.push("מסומן ללא תיווך: הבעלים לא משלמים עמלה. מותר להציג את המודעה.");
+  }
+  if (opts.removed) {
+    bits.push(
+      "אלה מודעות שירדו מהלוח. לא ידוע אם הנכס נמכר או הושכר: אל תאמרי שהוא נמכר ואל תאמרי שהוא עדיין פנוי, " +
+        "אמרי רק מתי המודעה ירדה (removed). הקישור עשוי שלא להיפתח. זו הזדמנות לבדוק מול הבעלים דרך הסוכן/ת, " +
+        "לא פנייה של המערכת.",
+    );
   }
   if (more > 0) bits.push(`מוצגות ${shown} מתוך ${counted}. יש עוד ${more}.`);
   bits.push("אם אין נכסים שלך או של המשרד ויש כאן מודעות - יש מה להראות, לא אפס.");
@@ -864,6 +910,22 @@ type BoardResult = {
 // deno-lint-ignore no-explicit-any
 type BoardQuery = any;
 
+/** מפעיל את סדר הפעולות על שאילתת supabase-js. */
+function applyBoardOps(query: BoardQuery, ops: readonly BoardOp[]): BoardQuery {
+  for (const op of ops) {
+    if (op.op === "is") query = query.is(op.column, op.value);
+    else if (op.op === "since") query = query.gte(op.column, op.value);
+    else if (op.op === "eq") query = query.eq(op.column, op.value);
+    else if (op.op === "gte") query = query.gte(op.column, op.value);
+    else if (op.op === "lte") query = query.lte(op.column, op.value);
+    else if (op.op === "in") query = query.in(op.column, op.value);
+    else if (op.op === "or") query = query.or(op.value);
+    else if (op.op === "order") query = query.order(op.column, { ascending: op.ascending });
+    else if (op.op === "limit") query = query.limit(op.value);
+  }
+  return query;
+}
+
 /**
  * קריאה ל-listing_inventory דרך לקוח service_role. שגיאה או טבלה חסרה
  * מחזירות null, והכלי לא מספר על זה.
@@ -876,31 +938,9 @@ export async function fetchBoardListings(
   const ops = boardQueryOps(criteria, sources);
   if (!ops) return null;
   try {
-    let query = db.from("listing_inventory").select(BOARD_COLUMNS, { count: "exact" });
-    for (const op of ops) {
-      if (op.op === "is") query = query.is(op.column, op.value);
-      else if (op.op === "eq") query = query.eq(op.column, op.value);
-      else if (op.op === "gte") query = query.gte(op.column, op.value);
-      else if (op.op === "lte") query = query.lte(op.column, op.value);
-      else if (op.op === "in") query = query.in(op.column, op.value);
-      else if (op.op === "or") query = query.or(op.value);
-      else if (op.op === "order") query = query.order(op.column, { ascending: op.ascending });
-      else if (op.op === "limit") query = query.limit(op.value);
-    }
-    let res = await query as BoardResult;
+    let res = await applyBoardOps(db.from("listing_inventory").select(BOARD_COLUMNS, { count: "exact" }), ops) as BoardResult;
     if (res.error && /no_broker/i.test(res.error.message || "")) {
-      let again = db.from("listing_inventory").select(BOARD_COLUMNS_BASE, { count: "exact" });
-      for (const op of ops) {
-        if (op.op === "is") again = again.is(op.column, op.value);
-        else if (op.op === "eq") again = again.eq(op.column, op.value);
-        else if (op.op === "gte") again = again.gte(op.column, op.value);
-        else if (op.op === "lte") again = again.lte(op.column, op.value);
-        else if (op.op === "in") again = again.in(op.column, op.value);
-        else if (op.op === "or") again = again.or(op.value);
-        else if (op.op === "order") again = again.order(op.column, { ascending: op.ascending });
-        else if (op.op === "limit") again = again.limit(op.value);
-      }
-      res = await again as BoardResult;
+      res = await applyBoardOps(db.from("listing_inventory").select(BOARD_COLUMNS_BASE, { count: "exact" }), ops) as BoardResult;
     }
     if (res.error || !res.data) {
       console.warn("board listings skipped", res.error?.message || "empty");
