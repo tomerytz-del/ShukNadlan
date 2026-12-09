@@ -7468,7 +7468,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .sug-meta{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--nv-muted)}
   .sug-err,.wn-err{margin:0;font-size:14px;font-weight:600;color:var(--nv-urgent-ink)}
   .sug-err:empty,.wn-err:empty{display:none}
+  .sug-err.ok{color:var(--nv-ink,inherit)}
   .sug-dialog-acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+  .psh-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line,#e5e7eb)}
+  #pshDialog select,#pshDialog input[type=text]{width:100%;box-sizing:border-box}
+  .sp-reason{display:block;width:100%;box-sizing:border-box;margin:2px 0 8px;font-size:.85rem}
   .sug-done{align-items:flex-start}
   .sug-admin{display:flex;flex-direction:column;gap:12px}
   .sug-list{display:flex;flex-direction:column;gap:10px}
@@ -13074,6 +13078,24 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <p class="ui-hint"><span>אנחנו קוראים כל הצעה.</span><span>אם יהיו לנו שאלות, נחזור אליך.</span></p>
     <button type="button" class="ui-btn" id="sugDoneBtn">סגירה</button>
   </div>
+</dialog>
+
+<!-- הסתרת נכס בודד ממשרד מסוים (ב7, openPropertyShareExclusions ב-assets/crm.js, docs/property-sharing.md) -->
+<dialog class="ui-scope sug-dialog" id="pshDialog" aria-labelledby="pshTitle">
+  <form id="pshForm">
+    <h2 class="ui-h2" id="pshTitle">הסתרה ממשרד</h2>
+    <p class="ui-hint"><span id="pshProp"></span><span>הנכס יוסר מהמשרד שתבחרו ולא יופץ אליו שוב. הסיבה נראית רק לכם.</span></p>
+    <div id="pshList"></div>
+    <label class="set-field-label" for="pshOffice">משרד</label>
+    <select id="pshOffice"></select>
+    <label class="set-field-label" for="pshReason">סיבה (לא חובה)</label>
+    <input id="pshReason" type="text" maxlength="200" placeholder="למשל: לקוח של המשרד הזה">
+    <p class="sug-err" id="pshErr" role="alert"></p>
+    <div class="sug-dialog-acts">
+      <button type="button" class="ui-btn ui-btn--secondary" id="pshClose">סגירה</button>
+      <button type="submit" class="ui-btn" id="pshAdd">הסתרה</button>
+    </div>
+  </form>
 </dialog>
 
 <!-- "מה חדש" - יומן העדכונים של המערכת (assets/crm-whats-new.js, docs/whats-new.md).
