@@ -1796,6 +1796,99 @@ $('mini').addEventListener('pointerdown',function(e){
   if(inRooms(px,py))goTo(px*S.scale,py*S.scale);
 });
 
+/* נוף מהחלונות (ניסיוני): settings.view = רשימה של {dir:'n'|'e'|'s'|'w', url, arc?, horizon?}, או אובייקט אחד (צפון). כל פנורמה על קשת
+   מאחורי הדירה בכיוון שלה (n = מעל התוכנית), בגובה שבו קו האופק של התמונה יושב בגובה העיניים. הרצפה האינסופית מוסתרת בתוך הדירה, אחרת היא
+   חותכת את מה שמתחת לאופק (הבניינים). הקשתות לא חופפות (ברירת מחדל 1.5 רדיאן, פחות מ-90 מעלות). כתובת יחסית באתר בלבד (לא https חיצוני).
+   בלי settings.view הצופה לא משתנה */
+var backdrop=[],bdLoading=false;
+/* נוף ברירת מחדל לכל דירה בעיר, כשלמודל אין settings.view משלו. הפנורמות הן הדמיה (לא צילום) של עפולה. רק כש-`settings.city` נקבעה במפורש
+   (`S.city` היא עיר השמש ויש לה ברירת מחדל), והצפון ידוע וקרוב ל-0. אחרת הכיוונים לא יתאימו לחלונות, ואז אין נוף ולא ניחוש */
+var CITY_VIEWS={'עפולה':[{dir:'n',url:'/assets/views/afula-n.jpg',arc:1.55},{dir:'e',url:'/assets/views/afula-e.jpg',arc:1.55},{dir:'s',url:'/assets/views/afula-s.jpg',arc:1.55},{dir:'w',url:'/assets/views/afula-s.jpg',arc:1.55}]};
+function cityViewOk(){var c=SETTINGS.checks;
+  return !!CITY_VIEWS[SETTINGS.city]&&Math.abs(+SETTINGS.north||0)<15&&!(Array.isArray(c)&&c.some(function(x){return x&&x.code==='no_north'}))}
+var BD_THETA={s:0,e:Math.PI/2,n:Math.PI,w:-Math.PI/2};
+function buildBackdrop(){
+  if(bdLoading)return;bdLoading=true;
+  var list=[].concat(SETTINGS.view||(cityViewOk()?CITY_VIEWS[SETTINGS.city]:0)||[]).slice(0,4);
+  list.forEach(function(v){
+    if(!v||!/^\/(?!\/)/.test(String(v.url||'')))return;
+    new T.TextureLoader().load(v.url,function(tex){
+      tex.encoding=T.sRGBEncoding;tex.wrapS=T.RepeatWrapping;tex.repeat.x=-1;tex.offset.x=1;
+      var c=center(),R=span()*2.2,arc=clamp(+v.arc||1.5,.8,1.55),w=R*arc,h=w/(tex.image.width/tex.image.height),hz=clamp(+v.horizon||.42,.2,.8),
+        th=BD_THETA[v.dir]!=null?BD_THETA[v.dir]:Math.PI;
+      var m=new T.Mesh(new T.CylinderGeometry(R,R,h,32,1,true,th-arc/2,arc),new T.MeshBasicMaterial({map:tex,side:T.BackSide,fog:false,toneMapped:false}));
+      m.position.set(c.x,EYE_H-(1-hz)*h+h/2,c.z);m.renderOrder=-1;m.visible=bdInside===true;if(m.visible){ground.visible=false;var vn=$('vnote');if(vn)vn.hidden=false}scene.add(m);backdrop.push(m);
+    });
+  });
+}
+/* ================= סיכות חדרים וכרטיס חדר (צופה בלבד) =================
+   סיכה ממוספרת על כל חדר שיש בו מה להראות, וכרטיס עם שם, שטח ומידות. "כניסה לחדר" מעבירה למבט ראשון באותו חדר.
+   חדר שנקרא בכמה חתיכות סמוכות (סלון שחלקו בולט, סוויטה בצורת L) הוא סיכה אחת. הכול מהמודל: אין תמונות ואין טקסט ממולא */
+var PINS=[],pinSel=-1,pinsEl=null,rcardEl=null,pinV=new T.Vector3();
+function rectsTouch(a,b){return a[0]<=b[2]+6&&b[0]<=a[2]+6&&a[1]<=b[3]+6&&b[1]<=a[3]+6}
+function buildPins(){
+  var grp=[],minPx=150/S.scale;
+  MODEL.rooms.forEach(function(r){
+    if(r.svc||!r.r.length||/^(corridor|other)/.test(r.id))return;
+    var g=grp.filter(function(x){return x.name===r.name&&x.rooms.some(function(y){return y.r.some(function(a){return r.r.some(function(b){return rectsTouch(a,b)})})})})[0];
+    if(g)g.rooms.push(r);else grp.push({name:r.name,rooms:[r]})});
+  PINS=[];
+  grp.forEach(function(g){
+    var big=null,area=0,bal=false;
+    g.rooms.forEach(function(r){bal=bal||!!r.bal;r.r.forEach(function(q){var a=(q[2]-q[0])*(q[3]-q[1]);area+=a;if(!big||a>big.a)big={a:a,q:q,r:r}})});
+    if(Math.min(big.q[2]-big.q[0],big.q[3]-big.q[1])<minPx)return;
+    PINS.push({name:g.name,room:big.r,x:(big.q[0]+big.q[2])/2,z:(big.q[1]+big.q[3])/2,
+      area:area*S.scale*S.scale/10000,w:(big.q[2]-big.q[0])*S.scale/100,d:(big.q[3]-big.q[1])*S.scale/100,bal:bal})});
+}
+function initPins(){
+  if(EDIT)return;buildPins();if(!PINS.length)return;
+  pinsEl=document.createElement('div');pinsEl.className='pins';
+  pinsEl.innerHTML=PINS.map(function(o,i){return '<button class="pin" type="button" data-i="'+i+'" aria-pressed="false" aria-label="'+esc(o.name)+'"><span>'+(i+1)+'</span></button>'}).join('');
+  stage.appendChild(pinsEl);
+  /* הסיכות נושאות את שם החדר: תוויות השם התלת-ממדיות מעליהן הן כפילות (צופה בלבד, ההגדרה אינה נשמרת) */
+  S.labels=false;if($('labels'))$('labels').checked=false;modeScene();
+  rcardEl=document.createElement('div');rcardEl.className='rcard';rcardEl.hidden=true;
+  rcardEl.innerHTML='<button class="rx" type="button" aria-label="סגירה">×</button><div class="rk"></div><h3 class="rn"></h3>'+
+    '<div class="rs"><div><small>שטח</small><b class="ra"></b></div><div><small>מידות</small><b class="rd"></b></div></div>'+
+    '<div class="ra2"><button class="go" type="button">כניסה לחדר</button><button class="nx" type="button">החדר הבא</button></div>';
+  stage.appendChild(rcardEl);
+  pinsEl.addEventListener('click',function(e){var b=e.target.closest('.pin');if(b)pickPin(+b.dataset.i)});
+  rcardEl.querySelector('.go').addEventListener('click',function(){enterPin(pinSel)});
+  rcardEl.querySelector('.nx').addEventListener('click',function(){pickPin((pinSel+1)%PINS.length)});
+  rcardEl.querySelector('.rx').addEventListener('click',closePin);
+}
+function pickPin(i){
+  var o=PINS[i];if(!o)return;pinSel=i;
+  rcardEl.hidden=false;rcardEl.querySelector('.rk').textContent='חדר '+(i+1)+' מתוך '+PINS.length;rcardEl.querySelector('.rn').textContent=o.name;
+  rcardEl.querySelector('.ra').textContent=o.area.toFixed(1)+' מ"ר';rcardEl.querySelector('.rd').textContent=o.w.toFixed(1)+' × '+o.d.toFixed(1)+' מ\'';
+  [].forEach.call(pinsEl.children,function(b,k){b.setAttribute('aria-pressed',k===i)});
+  sheet(false);
+  /* קרוב לחדר, בלי לאבד את הזווית שהצופה בחר */
+  var rad=clamp(Math.max(o.w,o.d)*100*2.3,520,span()*1.55);
+  goView({mode:'drone',drone:{az:S.drone.az,pol:Math.min(S.drone.pol,0.9),rad:rad,tx:o.x*S.scale,tz:o.z*S.scale}});
+}
+function enterPin(i){var o=PINS[i];if(!o)return;closePin(true);goView({mode:'fp',fp:roomSpot(o.room)})}
+function closePin(keepView){
+  pinSel=-1;if(!rcardEl)return;rcardEl.hidden=true;[].forEach.call(pinsEl.children,function(b){b.setAttribute('aria-pressed','false')});
+  if(keepView!==true)goView({mode:'drone',drone:homeDrone()});
+}
+var bdInside=null;
+function headingFp(){return S.mode==='fp'||!!(tw&&tw.v.mode==='fp')}
+function drawPins(){
+  var fp=headingFp(),inside=S.mode==='fp';
+  if(fp)buildBackdrop();
+  if(inside!==bdInside){bdInside=inside;if(backdrop.length){backdrop.forEach(function(m){m.visible=inside});ground.visible=!inside;var vn=$('vnote');if(vn)vn.hidden=!inside}}
+  if(!pinsEl)return;
+  var on=S.mode==='drone'&&!fp;
+  if(pinsEl.hidden!==!on)pinsEl.hidden=!on;
+  if(!on){if(rcardEl&&!rcardEl.hidden&&S.mode==='fp')closePin(true);return}
+  var w=stage.clientWidth,h=stage.clientHeight;camera.updateMatrixWorld();
+  for(var i=0;i<PINS.length;i++){var o=PINS[i],b=pinsEl.children[i];
+    pinV.set(o.x*S.scale,90,o.z*S.scale).project(camera);
+    var vis=pinV.z<1&&Math.abs(pinV.x)<1.05&&Math.abs(pinV.y)<1.05;
+    b.style.display=vis?'':'none';if(vis)b.style.transform='translate('+Math.round((pinV.x+1)/2*w)+'px,'+Math.round((1-pinV.y)/2*h)+'px)'}
+}
+
 /* ================= לולאה ================= */
 function resize(){var r=stage.getBoundingClientRect();if(!r.width)return;renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();if(S.mode==='fp'&&!tw)applyCamera()}
 new ResizeObserver(resize).observe(stage);
@@ -1820,7 +1913,7 @@ function loop(now){
   stepTween(now);
   if(!tw&&S.mode==='fp')walk(dt);
   if(waterTex){waterTex.offset.x=now*.000025;waterTex.offset.y=now*.000018}
-  applyCamera();updSel();drawCompass();drawMini();nowLabel(now);
+  applyCamera();updSel();drawCompass();drawMini();nowLabel(now);drawPins();
   renderer.render(scene,camera);
 }
 
@@ -1896,7 +1989,7 @@ function init(){
   fillChecks();
   marker=new T.Mesh(new T.RingGeometry(14,22,32),new T.MeshBasicMaterial({color:lin(0x0b9aa5),transparent:true,opacity:.9,depthTest:false,side:T.DoubleSide}));
   marker.rotation.x=-Math.PI/2;marker.renderOrder=8;marker.visible=false;scene.add(marker);
-  syncInputs();syncMat();fillChips();rebuild();selTools();resize();syncMode();applyCamera();
+  syncInputs();syncMat();fillChips();rebuild();selTools();resize();syncMode();applyCamera();initPins();
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){rebuild()});
   requestAnimationFrame(loop);
 }

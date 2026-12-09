@@ -181,9 +181,16 @@ async function openModel(){
   var edit=mine&&WANT_EDIT;
   var planUrl='';
   if(edit){try{planUrl=(await callFn({action:'plan_url',model_id:m.id})).url||''}catch(e){/* בלי תוכנית מקור העורך עובד, רק בלי שכבת ההשוואה */}}
+  /* עיר הדירה לנוף מהחלונות: לפי הנכס שהסיור מקושר אליו. במקביל להורדת Three.js, וכל כשל הוא "בלי נוף" ולא שגיאה.
+     settings.city נקבעת רק אם חסרה, ורק לעיר שיש לה פנורמות (assets/plan3d.js, CITY_VIEWS) */
+  var cityP=(m.settings&&m.settings.city)?Promise.resolve(null):sb.from('plan_models').select('property_id').eq('id',m.id).maybeSingle().then(function(x){
+    var pid=x&&x.data&&x.data.property_id;
+    return pid?sb.from('properties').select('city').eq('id',pid).maybeSingle().then(function(y){return y&&y.data&&y.data.city||null}):null;
+  }).catch(function(){return null});
   try{await threeP}catch(e){return fail('הסיור לא נטען. בדקו את החיבור לרשת ורעננו.')}
 
   var st=m.settings||{};
+  var propCity=await cityP;if(propCity&&!st.city)st=Object.assign({},st,{city:propCity});
   document.title=m.name+' | סיור תלת-ממדי | שוק נדל״ן';
   $('mName').textContent=m.name;
   var sub=[];if(+st.declared_area_sqm>0)sub.push('שטח דירה '+st.declared_area_sqm+' מ"ר');
