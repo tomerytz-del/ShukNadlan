@@ -49,6 +49,8 @@ on:
       - "scripts/check_baseline_view_grants_test.py"
       - "scripts/check_data_retention_generated.py"
       - "scripts/check_data_retention_generated_test.py"
+      - "scripts/check_embed_ambiguity.py"
+      - "scripts/check_embed_ambiguity_test.py"
       - "schema.sql"
       - ".github/workflows/function_grants.yml"
   workflow_dispatch:
@@ -110,3 +112,13 @@ jobs:
 
       - name: data_retention_run בלי השמה לעמודה מחושבת
         run: python3 scripts/check_data_retention_generated.py
+
+      # ‏מיגרציה שמוסיפה קשר שני בין שתי טבלאות (מפתח זר, או טבלת קישור עם
+      # primary key מורכב) שוברת כל embed בלי רמז: PGRST201, ודף הנכס הציג
+      # "הנכס לא נמצא" לכל הנכסים (9.12.2026). הבדיקה סורקת את הקוד, לא רק את
+      # המיגרציה. הבדיקה העצמית קודם, מאותה סיבה כמו leads_masked.
+      - name: בדיקה עצמית - embed דו-משמעי
+        run: python3 scripts/check_embed_ambiguity_test.py
+
+      - name: embed בלי רמז בין טבלאות עם יותר מקשר אחד
+        run: python3 scripts/check_embed_ambiguity.py
