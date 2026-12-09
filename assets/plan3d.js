@@ -1853,17 +1853,19 @@ function initPins(){
     '<div class="ra2"><button class="go" type="button">כניסה לחדר</button><button class="nx" type="button">החדר הבא</button></div>';
   stage.appendChild(rcardEl);
   pinsEl.addEventListener('click',function(e){var b=e.target.closest('.pin');if(b)pickPin(+b.dataset.i)});
+  rcardEl.querySelector('.rimg img').addEventListener('error',function(){this.parentNode.hidden=true});
   rcardEl.querySelector('.go').addEventListener('click',function(){enterPin(pinSel)});
   rcardEl.querySelector('.nx').addEventListener('click',function(){pickPin((pinSel+1)%PINS.length)});
   rcardEl.querySelector('.rx').addEventListener('click',closePin);
 }
 /* settings.room_images = {מזהה חדר: כתובת}: הדמיית AI לחדר, בכתובת יחסית באתר בלבד. בלעדיה הכרטיס נשאר כמו שהיה */
 function roomImage(o){var m=SETTINGS.room_images,u;if(!m||typeof m!=='object')return '';
-  for(var i=0;i<o.ids.length;i++){u=m[o.ids[i]];if(typeof u==='string'&&/^\/(?!\/)/.test(u))return u}return ''}
+  for(var i=0;i<o.ids.length;i++){u=m[o.ids[i]];if(typeof u==='string'&&/^\/assets\/tour-rooms\/[\w.-]+$/.test(u))return u}return ''}
 function pickPin(i){
   var o=PINS[i];if(!o)return;pinSel=i;
   var ri=roomImage(o),box=rcardEl.querySelector('.rimg');
-  if(ri){var im=box.firstChild;if(im.getAttribute('src')!==ri)im.src=ri;im.alt='הדמיה של '+o.name}box.hidden=!ri;
+  var im=box.firstChild;box.hidden=!ri;
+  if(ri){if(im.getAttribute('src')!==ri){im.removeAttribute('src');im.src=ri}im.alt='הדמיה של '+o.name}else im.removeAttribute('src');
   rcardEl.hidden=false;rcardEl.querySelector('.rk').textContent='חדר '+(i+1)+' מתוך '+PINS.length;rcardEl.querySelector('.rn').textContent=o.name;
   rcardEl.querySelector('.ra').textContent=o.area.toFixed(1)+' מ"ר';rcardEl.querySelector('.rd').textContent=o.w.toFixed(1)+' × '+o.d.toFixed(1)+' מ\'';
   [].forEach.call(pinsEl.children,function(b,k){b.setAttribute('aria-pressed',k===i)});
