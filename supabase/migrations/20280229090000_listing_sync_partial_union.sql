@@ -291,9 +291,9 @@ begin
       and v_n::numeric >= v_seed_count::numeric * v_catchup_ratio;
   end if;
 
-  -- מנה חלקית קטנה מ-50% היא הרגילה, ולכן 'partial' גובר על 'snapshot_too_small': אחרת היא
-  -- נקראת צילום סופי והמנה הסופית אינה מגינה על מה שנקלט בה.
-  if coalesce(p_partial, false) and not v_is_seed and not v_catchup then
+  -- מנה חלקית קטנה מ-50% היא הרגילה, וזריעה של עיר חדשה בכמה מנות גם: 'partial' גובר על
+  -- snapshot_too_small ועל seed, אחרת היא נקראת צילום סופי והמנה הסופית אינה מגינה עליה.
+  if coalesce(p_partial, false) then
     v_note := 'partial';
   elsif v_skip then
     v_note := case when v_n = 0 then 'empty_snapshot' else 'snapshot_too_small' end;
@@ -572,6 +572,6 @@ begin
 end $$;
 
 comment on function public.listing_inventory_sync(text, text, jsonb, boolean) is
-  'מעדכן מלאי מודעות למקור ועיר (יד2/מדלן). p_partial = true: מנה שאינה אחרונה של עיר, בלי סימון הסרות (note = partial). מנה סופית אינה מסמנת הסרה למודעה שנקלטה במנה חלקית מאז הצילום האחרון (עד 6 שעות). שאר ההתנהגות כפי שב-20280118100000.';
+  'מעדכן מלאי מודעות למקור ועיר (יד2/מדלן). p_partial = true: מנה שאינה אחרונה של עיר, בלי סימון הסרות (note = partial). מנה סופית אינה מסמנת הסרה למודעה שנקלטה במנה חלקית מאז הצילום האחרון (עד 6 שעות). שאר ההתנהגות כפי שב-20280226090000.';
 revoke all on function public.listing_inventory_sync(text, text, jsonb, boolean) from public, anon, authenticated;
 grant execute on function public.listing_inventory_sync(text, text, jsonb, boolean) to service_role;

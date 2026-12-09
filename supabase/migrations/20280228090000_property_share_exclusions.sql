@@ -87,7 +87,7 @@ begin
   if not found then
     return jsonb_build_object('error', 'property_not_found');
   end if;
-  if v_prop.agent_id <> v_agent.id then
+  if v_prop.agent_id is distinct from v_agent.id then
     return jsonb_build_object('error', 'not_your_property');
   end if;
   if p_agency_id is null or p_agency_id is not distinct from v_agent.agency_id
@@ -198,12 +198,13 @@ begin
     returning shared_with_agency_id
   ),
   notified as (
-    insert into public.notifications (agent_id, type, title, body, related_property_id)
+    insert into public.notifications (agent_id, type, title, body, related_property_id, suppress_push)
     select m.id,
            'system',
            'נכס חדש שותף איתך',
            coalesce(v_agency_name, 'משרד שותף') || ' שיתף/ה איתך נכס: ' || v_prop.title,
-           p_property_id
+           p_property_id,
+           false
       from ins
       join public.agency_members m
         on m.agency_id = ins.shared_with_agency_id

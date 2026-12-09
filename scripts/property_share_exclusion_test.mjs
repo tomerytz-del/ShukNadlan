@@ -20,7 +20,7 @@ const cut = (src, from, to) => {
 const src = cut(crm, "async function pshCall", "async function openPropertyShareExclusions");
 async function call({ data = { success: true }, error = null } = {}) {
   const calls = [], toasts = []; let renders = 0;
-  const err = { textContent: "" };
+  const err = { textContent: "", classList: { add() {}, remove() {} } };
   const env = {
     sb: { rpc: async (n, a) => { calls.push({ n, a }); return { data, error }; } },
     pshProperty: { id: "p1" }, showToast: (m) => toasts.push(m), heErr: (e) => e.message,

@@ -24851,6 +24851,7 @@ async function pshOfficeList(){
 async function pshRender(){
   const err = document.getElementById('pshErr');
   err.textContent = '';
+  err.classList.remove('ok');
   const { data, error } = await sb.from('property_share_exclusions').select('agency_id, reason').eq('property_id', pshProperty.id);
   if (error){
     err.textContent = missingSchema(error) ? 'הסתרה ממשרד עוד לא הופעלה בפרויקט הזה.' : 'שגיאה בטעינה: ' + heErr(error);
@@ -24879,6 +24880,7 @@ async function pshCall(agencyId, excluded, reason){
   pshDirty = true;
   await pshRender();
   // הודעה בתוך הדיאלוג: toast נחבא מאחורי חלון מודאלי
+  err.classList.add('ok');
   err.textContent = excluded ? 'הנכס הוסר מהמשרד ולא יופץ אליו שוב' : 'ההחרגה הוסרה. לחצו "עדכון הפצה" כדי להפיץ שוב';
   return true;
 }
