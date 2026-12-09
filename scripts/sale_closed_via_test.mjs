@@ -74,7 +74,7 @@ const html = new Function("odNum", "odInt", "odCount", dashSrc + "; return odClo
   (n, one, many, countText) => (Math.round(Number(n)) === 1 ? one : (countText === undefined ? String(n) : countText) + " " + many));
 check("בלי מכירות או בלי נתון: אין שורה", html(null) === "" && html({ sold: 0 }) === "");
 const row = html({ sold: 5, office: 2, other_agent: 1, owner_direct: 0, other: 0, unreported: 2 });
-check("השורה סופרת, מדלגת על אפסים ואומרת שהעסקאות לא השתנו",
+check("השורה סופרת, מדלגת על אפסים ואומרת שמכירה חיצונית אינה נספרת בעסקאות",
   /<b>5<\/b> מכירות נסגרו/.test(row) && /דרך המשרד: <b>2<\/b>/.test(row) && /לא דווח: <b>2<\/b>/.test(row) &&
   !/הבעלים/.test(row) && /אינה נספרת בעסקאות/.test(row), row);
 check("מכירה אחת בלשון יחיד", /מכירה אחת<\/b> נסגרה/.test(html({ sold: 1, office: 1 })));
