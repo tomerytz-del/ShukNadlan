@@ -69,6 +69,7 @@ python scripts/check_gtm_container.py
 | `docs/gtm-events-import.json` | ייבוא מוכן: שמונת אירועי האתר |
 | `docs/gtm-pwa-import.json` | ייבוא מוכן: ששת אירועי ה-PWA |
 | `docs/gtm-ads-meta-import.json` | ייבוא מוכן: המרות לקמפיינים (‏`Lead`, ‏`CompleteRegistration`, ‏GA4 ו-Ads ל-`sign_up`) |
+| `docs/gtm-production-host-import.json` | ייבוא מוכן: כל תגית נחסמת מחוץ ל-`shuknadlan.co.il` / `www`, ו-`engaged_10s` |
 
 שני קובצי הייבוא הם הכיוון ההפוך מהייצוא: הם **נכנסים** ל-GTM
 (‏`Admin ← Import Container`, במצב `Merge`), ומחזיקים את הטריגרים,
@@ -229,6 +230,27 @@ Google Ads (‏`gclidw`) שנכנסה בגרסה 17 בלי הצהרה; היא א
 בתגית `awct` הוא ממצא, וטריגר `CUSTOM_EVENT` שאינו השוואה מדויקת (הטריגר החוסם, שמאזין
 ל-`.*`) אינו נספר כאירוע. ‏`check_gtm_container_test.py` בודק גם את קובץ הייבוא עצמו:
 שתי תגיות ה-Ads מושהות, ‏`Lead` חסום בכפילות ואינו על `sign_up`, ואין `value` או UPD.
+
+### המחזור השביעי: רק האתר החי, ו-`engaged_10s` (9.12.2026)
+
+תצוגת הפריסה של Netlify (`*.netlify.app`) טוענת את אותו `GTM-NZHD7ZHT`, ולכן
+GA4, הפיקסל ו-Ads נורו גם שם. אין בריפו פרסום אוטומטי של המכולה: `gtm_container.yml`
+רק מצליב את הייצוא. `gtm/container.json` לא נערך ביד.
+
+`docs/gtm-production-host-import.json` נבנה מ-`scripts/gtm_production_host.py`
+על הייצוא שבריפו (גרסה 23). הוא מוסיף שלושה טריגרים חוסמים, כולם עם אותו תנאי:
+‏`Page Hostname` אינו תואם `^(www\.)?shuknadlan\.co\.il$`. שלושה, כי חריג נבדק
+באותו אירוע שהטריגר היורה נדלק בו: Initialization לתגית ה-Google, ‏All Pages
+לפיקסל, ו-`.*` לתגיות האירוע. על האתר החי אף טריגר חוסם לא נדלק.
+
+באותו קובץ גם `CE — engaged_10s` ו-`GA4 — engaged_10s` (`page_path` בלבד).
+הקוד ב-`assets/engaged-10s.js` כבר דוחף, והאירוע ב-`PENDING_GTM_EVENTS` עד
+הייצוא שאחרי הפרסום. תגיות הקמפיינים שטרם יובאו (`docs/gtm-ads-meta-import.json`)
+נושאות את אותם שלושה טריגרים, כדי שייבוא מאוחר יותר לא ייצור תגית בלי החסימה.
+
+**הסדר:** קודם בודקים ב-Admin ← Versions שהגרסה שפורסמה היא עדיין 23
+(‏2026-11-21). אם פורסמה גרסה חדשה יותר, לא מייבאים את הקובץ שבריפו: מייצאים
+את הגרסה שפורסמה ומריצים עליה את הסקריפט. אחרת הייבוא דורס תגיות שכבר השתנו.
 
 ## מה הבדיקה מצליבה
 
