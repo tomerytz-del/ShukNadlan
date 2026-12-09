@@ -21,6 +21,7 @@ import {
   boardUrlFromRowId,
   fetchBoardListings,
   presentBoardListings,
+  boardAreaNote,
   boardRankNote,
   rankedBoardRows,
   recordBoardPresentation,
@@ -420,6 +421,10 @@ check("כשהרבה מודעות באותו ציון, נאמר כמה ולפי �
   (boardRankNote(rankedResult, 2) || "").includes("203") && (boardRankNote(rankedResult, 2) || "").includes("100%"));
 check("כשכל מודעות הציון הגבוה מוצגות אין הערה",
   boardRankNote({ top_score: 100, top_count: 2 }, 2) === null && boardRankNote({}, 2) === null);
+check("אזור שלא זוהה נאמר, עם השמות, ואינו נאמר כשאין",
+  (boardAreaNote({ area_unverified: 3, area_unverified_names: ["דרום עפולה"] }) || "").includes("3 מודעות") &&
+  (boardAreaNote({ area_unverified: 3, area_unverified_names: ["דרום עפולה"] }) || "").includes("דרום עפולה") &&
+  boardAreaNote({ area_unverified: 0 }) === null && boardAreaNote({}) === null && boardAreaNote(null) === null);
 check("היומן נכתב רק אחרי שהתשובה מציגה",
   agent.includes("boardPresentationLog") && agent.includes("recordBoardPresentation"));
 
