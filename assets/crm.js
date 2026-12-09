@@ -24703,7 +24703,7 @@ async function saveSharePartners(){
   btn.disabled = false; btn.textContent = original;
   if (error){
     feedback.style.color = 'var(--brick)';
-    feedback.textContent = 'שגיאה בשמירה: ' + heErr(error);
+    feedback.textContent = /custom_field_invalid/.test(error.message || '') ? 'ערך לא תקין באחד השדות המותאמים של המשרד.' : 'שגיאה בשמירה: ' + heErr(error);
     return;
   }
   feedback.style.color = 'var(--teal)';
@@ -25616,7 +25616,7 @@ function collectClientCustom(){
   return out;
 }
 const CF_ERRORS = {
-  client_fields_limit: 'אפשר עד 10 שדות. מחקו או כבו אחד.',
+  client_fields_limit: 'אפשר עד 10 שדות, גם כבויים. מחקו אחד כדי להוסיף.',
   client_field_option_invalid: 'כל אפשרות עד 40 תווים.',
 };
 async function cfRender(){
@@ -25630,7 +25630,7 @@ async function cfRender(){
     : '<div class="lead-meta">עוד לא הוגדרו שדות.</div>';
   document.getElementById('cfAdd').disabled = rows.length >= 10;
 }
-let cfBusy = false;
+let cfBusy = false, cfDirty = false;
 async function cfSubmit(){
   if (cfBusy) return;
   const err = document.getElementById('cfErr');
@@ -25650,6 +25650,7 @@ async function cfSubmit(){
     return;
   }
   document.getElementById('cfLabel').value = ''; document.getElementById('cfOpts').value = '';
+  cfDirty = true;
   await cfRender();
 }
 async function cfRowAction(btn){
@@ -25666,6 +25667,7 @@ async function cfRowAction(btn){
   const { data, error } = await q.eq('id', row.id).eq('agency_id', currentAgent.agency_id).select('id');
   cfBusy = false;
   if (error || !(data && data.length)){ err.textContent = error ? 'שגיאה: ' + heErr(error) : 'לא נמצאה שורה לעדכון (רק מנהל/ת המשרד יכול/ה).'; return; }
+  cfDirty = true;
   await cfRender();
 }
 function openClientFields(){
@@ -25674,7 +25676,7 @@ function openClientFields(){
   if (!dlg._cfBound){
     dlg._cfBound = true;
     document.getElementById('cfClose').addEventListener('click', () => dlg.close());
-    dlg.addEventListener('close', () => { if (typeof loadClients === 'function' && currentAgent) loadClients(); });
+    dlg.addEventListener('close', () => { if (cfDirty && currentAgent){ cfDirty = false; loadClients(); } });
     document.getElementById('cfKind').addEventListener('change', e => { document.getElementById('cfOptsWrap').hidden = e.target.value !== 'select'; });
     document.getElementById('cfForm').addEventListener('submit', e => { e.preventDefault(); cfSubmit(); });
     document.getElementById('cfList').addEventListener('click', e => {
@@ -27160,7 +27162,9 @@ document.getElementById('addClientForm').addEventListener('submit', async (e)=>{
     status: document.getElementById('clStatus').value,
   };
   const customValues = collectClientCustom();
-  if (agencyClientFields && agencyClientFields.length) payload.custom_fields = customValues;
+  // לקוח/ה של משרד אחר (הפניה): השדות הם של המשרד שלו/ה והטריגר היה דורס אותם, לכן לא נוגעים
+  const foreignClient = editingClientRow && editingClientRow.agency_id && editingClientRow.agency_id !== currentAgent.agency_id;
+  if (agencyClientFields && agencyClientFields.length && !foreignClient) payload.custom_fields = customValues;
   // פרופיל החיפוש מוסתר אצל בעל/ת נכס ולא נשלח - ראו setClientFormKind()
   if (seeker) Object.assign(payload, {
     property_types: getCheckedValues('clPropertyTypes'),

@@ -54,7 +54,7 @@ check("בלי שדות: הבלוק מוסתר", t.els.clCustomWrap.hidden === tr
 check("העמודה חסרה מזוהה", t.fns.clientCustomColumnMissing({ code: "PGRST204", message: "Could not find the 'custom_fields' column" }) && !t.fns.clientCustomColumnMissing({ code: "23505", message: "custom_fields" }));
 
 check("שמירה: custom_fields נשלח רק כשיש שדות, עם גיבוי לעמודה חסרה",
-  /if \(agencyClientFields && agencyClientFields\.length\) payload\.custom_fields = customValues;/.test(crm) && /clientCustomColumnMissing\(error\)\)\{ delete payload\.custom_fields/.test(crm));
+  /if \(agencyClientFields && agencyClientFields\.length && !foreignClient\) payload\.custom_fields = customValues;/.test(crm) && /clientCustomColumnMissing\(error\)\)\{ delete payload\.custom_fields/.test(crm));
 check("חיפוש וכרטיס משתמשים באותם זוגות", /clientCustomPairs\(c\)\.map\(\(\[, v\]\) => v\)/.test(crm) && /clientCustomPairs\(c\)\.map\(\(\[l, v\]\)/.test(crm));
 check("הדיאלוג, הבלוק בטופס ושורת הניווט (מנהל/ת בלבד)", ["cfDialog", "cfForm", "cfList", "cfLabel", "cfKind", "cfOpts", "cfErr", "clCustomWrap", "clCustom"].every((id) => html.includes(`id="${id}"`))
   && /item\.acc === NAV_CFIELDS\) return dashView === 'agent' && propIsManager\(\)/.test(crm) && /NAV_CFIELDS\)\{ openClientFields\(\)/.test(crm));

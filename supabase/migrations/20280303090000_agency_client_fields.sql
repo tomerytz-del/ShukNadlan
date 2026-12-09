@@ -99,7 +99,7 @@ begin
     raise exception 'custom_field_invalid' using errcode = 'P0001';
   end if;
   for e in select key, value from jsonb_each(v_in) loop
-    if e.key !~ '^[0-9a-f-]{36}$' then
+    if e.key !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
       continue;
     end if;
     select * into f from public.agency_client_fields x
