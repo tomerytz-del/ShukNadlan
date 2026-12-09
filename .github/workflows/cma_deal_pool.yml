@@ -1,0 +1,42 @@
+name: בריכת ה-CMA זהה אחרי האופטימיזציה
+
+# cma_deal_pool (20280212120000) מחושבת אחרת - סיווג פעם אחת לצירוף ומסגרת
+# לאינדקס - ומחזירה בדיוק את מה שהחזירה. הבדיקה מריצה את שתי הגרסאות זו לצד זו.
+
+on:
+  pull_request:
+    paths:
+      # כל מיגרציה: הבדיקה טוענת את ההגדרה האחרונה של פונקציות העזר
+      - "supabase/migrations/**"
+      - "scripts/cma_deal_pool_test.py"
+      - ".github/workflows/cma_deal_pool.yml"
+  push:
+    branches: [main]
+    paths:
+      # כל מיגרציה: הבדיקה טוענת את ההגדרה האחרונה של פונקציות העזר
+      - "supabase/migrations/**"
+      - "scripts/cma_deal_pool_test.py"
+      - ".github/workflows/cma_deal_pool.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Postgres מקומי
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql
+          cluster="$(sudo pg_lsclusters --no-header | awk 'NR==1 {print $1, $2}')"
+          sudo pg_ctlcluster $cluster start || true
+          sudo -u postgres createuser --superuser "$USER" || true
+
+      - name: הבריכה הישנה מול החדשה
+        run: python3 scripts/cma_deal_pool_test.py

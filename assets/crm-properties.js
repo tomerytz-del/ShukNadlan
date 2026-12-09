@@ -90,6 +90,9 @@ const PR_SMART = [
     test:p => p.status === 'active' && !propertyHasImage(p) },
   { key:'excl',    label:'בלעדיות מסתיימת', warn:true,
     test:p => { const d = exclusivityDaysLeft(p); return d !== null && d <= PR_EXCL_SOON_DAYS; } },
+  // נכסים שירדו מהאתר עד לחתימה. לפי ההיקף שעל המסך, כך שמנהל/ת רואה את של המשרד
+  { key:'negotiation', label:'במשא ומתן',  warn:false,
+    test:p => propertyInNegotiation(p) },
   { key:'archive', label:'בארכיון',          warn:false,
     test:p => p.status === 'archived' },
 ];
@@ -122,7 +125,7 @@ document.addEventListener('click', e => {
   const input = document.getElementById('propSmartFilter');
   input.value = input.value === chip.dataset.prSmart ? '' : chip.dataset.prSmart;
   /* "בארכיון" מראה את מה שבארכיון גם כשבורר הסטטוס מסנן אחרת */
-  if (input.value === 'archive') document.getElementById('propStatusFilter').value = '';
+  if (input.value === 'archive' || input.value === 'negotiation') document.getElementById('propStatusFilter').value = '';
   renderPropertiesFromTop();
 });
 
@@ -212,7 +215,7 @@ function prOpenDeals(p){
 
 function prOpenPlanning(p, planning){
   if (planning && typeof renderPlanningResult === 'function'){
-    renderPlanningResult(planning);
+    renderPlanningResult(planning, p.city);
     gotoSection('accPlanning', null, { scrollTo:'#planResultPanel' });
     return;
   }

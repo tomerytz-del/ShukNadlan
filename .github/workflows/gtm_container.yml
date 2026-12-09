@@ -30,6 +30,10 @@ on:
       - "privacy.html"
       - "scripts/check_gtm_container.py"
       - "scripts/check_events.py"
+      - "scripts/gtm_production_host.py"
+      - "scripts/engaged_10s_test.mjs"
+      - "docs/gtm-production-host-import.json"
+      - "docs/gtm-ads-meta-import.json"
       - ".github/workflows/gtm_container.yml"
   push:
     branches: [main]
@@ -41,6 +45,10 @@ on:
       - "privacy.html"
       - "scripts/check_gtm_container.py"
       - "scripts/check_events.py"
+      - "scripts/gtm_production_host.py"
+      - "scripts/engaged_10s_test.mjs"
+      - "docs/gtm-production-host-import.json"
+      - "docs/gtm-ads-meta-import.json"
       - ".github/workflows/gtm_container.yml"
   workflow_dispatch:
 
@@ -62,3 +70,10 @@ jobs:
       # לתקן ואיפה. חוסר בייצוא עצמו הוא ממצא ולא דילוג.
       - name: הצלבה מול הייצוא
         run: python3 scripts/check_gtm_container.py
+
+      # קובץ הייבוא נגזר מהייצוא. אם מישהו עורך אחד מהם ביד, השניים נפרדים.
+      - name: ייבוא המארח תואם את הייצוא
+        run: python3 scripts/gtm_production_host.py --check
+
+      - name: engaged_10s נעצר כשהלשונית מוסתרת
+        run: node --test scripts/engaged_10s_test.mjs

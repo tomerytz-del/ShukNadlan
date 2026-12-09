@@ -39,6 +39,7 @@ def run(ctx) -> Iterator[Finding]:
     yield from _market_data(ctx)
     yield from _deal_sync_cycle(ctx)
     yield from _agencies_no_city(ctx)
+    yield from _neighborhood_pins(ctx)
     yield from _market_snapshots(ctx)
 
 
@@ -882,6 +883,13 @@ MARKET_HOOD_ALIAS_MIN = 20
 # "עדכן עסקאות" לא הורץ, ולא יותר: מחזור של 30 יום + 14 = כמעט חודש וחצי
 # בלי עסקאות חדשות בדוח ה-CMA.
 DEAL_SYNC_GRACE_DAYS = 14
+# ‏יישוב שאין לו אף עסקה ב-market_deals_official חוזר לתור של deal_sync_plan
+# פעם ב-120 יום ולא ב-sync_every_days (‏5.11.2026: כמעט תמיד אין לו נתונים
+# ב-GovMap). ‏**המספר חייב להיות זהה לזה שבפונקציה במסד.** ‏2.12.2026: הממצא
+# מדד את כולם לפי 30 יום, ו-41 מתוך 43 ה"חורגים" היו יישובים כאלה שהמחזור
+# כלל לא אמור להגיע אליהם עדיין - ממצא שאף הרצה של הסוכן לא יכלה לסגור,
+# ושהיה גדל ל-252 תוך יומיים (‏docs/settlement-deals.md).
+DEAL_SYNC_EMPTY_DAYS = 120
 
 
 def _deal_sync_cycle(ctx) -> Iterator[Finding]:
@@ -906,12 +914,26 @@ def _deal_sync_cycle(ctx) -> Iterator[Finding]:
     rows = ctx.db.rows(
         """
         -- deal_sync:cycle
-        select count(*) filter (where s.active and not (
-                   s.last_synced_at is null and s.last_status like 'שגיאה:%%')
-                 and (
-                 (s.last_synced_at is null and s.created_at < now() - make_interval(days => %s))
-                 or s.last_synced_at < now() - make_interval(days => s.sync_every_days + %s)))
-                                                                         as overdue,
+        with s as (
+          select x.*,
+                 not (x.last_synced_at is null and x.last_status like 'שגיאה:%%') as in_cycle,
+                 -- אותו מחזור ש-deal_sync_plan מתכנן לפיו: יישוב בלי אף עסקה
+                 -- במאגר חוזר לתור פעם ב-DEAL_SYNC_EMPTY_DAYS, לא ב-sync_every_days.
+                 case when exists (select 1 from public.market_deals_official o
+                                    where o.city = x.name)
+                      then x.sync_every_days else %s end                 as cycle_days
+            from public.deal_settlements x
+        ), o as (
+          select s.*,
+                 s.active and s.in_cycle and (
+                   (s.last_synced_at is null and s.created_at < now() - make_interval(days => %s))
+                   or s.last_synced_at < now() - make_interval(days => s.cycle_days + %s))
+                                                                         as is_overdue
+            from s
+        )
+        select count(*) filter (where s.is_overdue)                      as overdue,
+               count(*) filter (where s.is_overdue
+                                  and s.last_status like 'שגיאה:%%')  as overdue_failing,
                count(*) filter (where s.active and s.last_synced_at is not null
                                   and s.last_status like 'שגיאה:%%')  as failing,
                count(*) filter (where s.active and s.last_synced_at is null
@@ -930,12 +952,10 @@ def _deal_sync_cycle(ctx) -> Iterator[Finding]:
                max(s.last_synced_at)                                     as last_ok,
                extract(day from now() - max(s.last_synced_at))::int      as last_ok_days,
                (array_agg(s.name order by coalesce(s.last_synced_at, s.created_at))
-                  filter (where s.active and not (
-                    s.last_synced_at is null and s.last_status like 'שגיאה:%%')))[1:5]
-                                                                         as oldest
-          from public.deal_settlements s
+                  filter (where s.is_overdue))[1:5]                      as oldest
+          from o s
         """,
-        (DEAL_SYNC_GRACE_DAYS, DEAL_SYNC_GRACE_DAYS),
+        (DEAL_SYNC_EMPTY_DAYS, DEAL_SYNC_GRACE_DAYS, DEAL_SYNC_GRACE_DAYS),
     ) or []
     if not rows:
         return
@@ -945,11 +965,15 @@ def _deal_sync_cycle(ctx) -> Iterator[Finding]:
     overdue = int(r.get("overdue") or 0)
     if not overdue:
         return
-    failing = int(r.get("failing") or 0)
+    # ‏"מהם נכשלים" נספר בתוך החורגים. ‏`failing` הוא כל מי שעודכן בעבר ונכשל
+    # עכשיו, גם אם עוד לא חרג - ולכן הכותרת אמרה "43 חורגים - 18 מהם" על
+    # קבוצה שאינה תת-קבוצה.
+    failing = int(r.get("overdue_failing") or 0)
     days = r.get("last_ok_days")
     stopped = days is None or int(days) > DEAL_SYNC_GRACE_DAYS
     evidence = {"overdue": overdue, "active": int(r.get("active") or 0),
-                "failing": failing, "last_ok": str(r.get("last_ok")),
+                "failing": failing, "failing_all": int(r.get("failing") or 0),
+                "last_ok": str(r.get("last_ok")),
                 "oldest": list(r.get("oldest") or [])}
     if stopped:
         yield Finding(
@@ -1358,6 +1382,93 @@ def _agencies_no_city(ctx) -> Iterator[Finding]:
         evidence={"agencies": [{"name": r.get("name"), "joined": r.get("joined"),
                                 "props": int(r.get("props") or 0)} for r in rows[:20]]},
     )
+
+
+def _neighborhood_pins(ctx) -> Iterator[Finding]:
+    """נכס פעיל עם סיכה מדויקת שנשאר בלי שכונה - ולמה.
+
+    ‏**למה זה שקט בלי הבדיקה:** `neighborhood_for_city_point` מחזירה שכונה רק
+    כשהנקודה נמצאת בפוליגון **אחד**, ובכל מקרה אחר היא מחזירה null. הנכס
+    נראה תקין, הדף נטען, ופשוט אינו מופיע בחיפוש לפי שכונה ובדף השכונה.
+    בעפולה 22 פוליגונים חפפו עד 90% (כפילויות ופוליגונים מפורטים שנוספו
+    ליד הישנים), ו-6 מ-7 הנכסים המדויקים נשארו בלי שכונה (20280124090000).
+
+    שלוש סיבות, וכל אחת עם תיקון אחר, ולכן שלושה ממצאים:
+    חפיפה (נתוני הפוליגונים), מחוץ לכולם (פער בגבול), ועיר בלי פוליגונים
+    (חסרה כיסוי). הבדיקה על נכסים אמיתיים ולא על כל זוגות הפוליגונים:
+    בלי PostGIS החישוב הכולל עובר את 60 השניות.
+    """
+    if not (ctx.db.has_table("properties") and ctx.db.has_table("neighborhoods")):
+        return
+    ctx.count()
+    rows = ctx.db.rows(
+        """
+        with p as (
+          select id, city, city_id, lat, lng
+            from public.properties
+           where status = 'active' and neighborhood_id is null
+             and lat is not null and lng is not null
+             and public.location_pin_is_exact(location_precision)
+             -- חפיפה שהכלל "אזור תעשייה גובר" פותר אינה ממצא
+             and public.neighborhood_for_city_point(city_id, city, lat, lng) is null),
+        c as (
+          select p.id, p.city,
+                 (select count(*) from public.neighborhoods n
+                   where (case when p.city_id is not null then n.city_id = p.city_id
+                                else n.city = p.city end)
+                     and n.boundary is not null
+                     and not coalesce(n.is_planned, false)) as polys,
+                 (select array_agg(n.name order by n.name) from public.neighborhoods n
+                   where (case when p.city_id is not null then n.city_id = p.city_id
+                                else n.city = p.city end)
+                     and n.boundary is not null
+                     and not coalesce(n.is_planned, false)
+                     and public.point_in_ring(n.boundary, p.lat, p.lng)) as inside
+            from p)
+        select id::text, city, polys::int as polys, coalesce(array_length(inside, 1), 0) as k,
+               inside
+          from c
+        """
+    ) or []
+    if not rows:
+        return
+
+    def pick(pred):
+        return [r for r in rows if pred(r)]
+
+    groups = (
+        ("neighborhood_pin_overlap", "medium", "neighborhood_pin_overlap",
+         pick(lambda r: int(r.get("k") or 0) > 1),
+         "נכסים עם סיכה מדויקת בתוך כמה פוליגונים של שכונות",
+         "הנקודה בכמה שכונות בבת אחת, ולכן אין שיוך אוטומטי. כמעט תמיד כפילות או "
+         "פוליגון מפורט שנוסף ליד הישן.",
+         "לאחד או לחתוך את הפוליגונים החופפים (מדגם הנקודות בשמות ב-evidence). "
+         "‏docs/neighborhood-pages.md, 'פוליגונים חופפים'."),
+        ("neighborhood_pin_outside", "low", "neighborhood_pin_outside",
+         pick(lambda r: int(r.get("polys") or 0) > 0 and int(r.get("k") or 0) == 0),
+         "נכסים עם סיכה מדויקת מחוץ לכל פוליגוני השכונות של העיר",
+         "לעיר יש פוליגונים אבל הנקודה אינה בהם, בדרך כלל פער בגבול העיר או "
+         "סיכה שזזה.",
+         "לבדוק את הסיכה בנכס, ואם היא נכונה - להרחיב את הפוליגון הקרוב."),
+        ("neighborhood_pin_no_polygons", "low", "neighborhood_pin_no_polygons",
+         pick(lambda r: int(r.get("polys") or 0) == 0),
+         "ערים עם נכסים מדויקים ובלי פוליגוני שכונות",
+         "אין לעיר גבולות שכונות, ולכן אף נכס בה לא ישויך לשכונה.",
+         "להוסיף גבולות שכונות לעיר, או להשאיר אם אין בה חלוקה לשכונות."),
+    )
+    for code, severity, subject, group, title, detail, suggestion in groups:
+        if not group:
+            continue
+        cities = sorted({str(r.get("city") or "") for r in group})
+        yield Finding(
+            area="behavior", code=code, severity=severity, subject=subject,
+            title="‏%d %s" % (len(group), title),
+            detail=detail + " ערים: " + ", ".join(cities[:8]) + ("…" if len(cities) > 8 else ""),
+            suggestion=suggestion,
+            metric=len(group), metric_unit="נכסים",
+            evidence={"properties": [{"id": r.get("id"), "city": r.get("city"),
+                                      "inside": r.get("inside")} for r in group[:20]]},
+        )
 
 
 # ‏התמונה השמורה מתעדכנת כל שעה (בדקה 17); שלוש שעות = שני סבבים שהוחמצו,

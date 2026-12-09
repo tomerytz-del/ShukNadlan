@@ -21,6 +21,7 @@ import {
   boardUrlFromRowId,
   fetchBoardListings,
   presentBoardListings,
+  boardAreaNote,
   boardRankNote,
   rankedBoardRows,
   recordBoardPresentation,
@@ -28,6 +29,12 @@ import {
   boardUnverified,
   boardVerifyFields,
   boardCityStockCriteria,
+  dropPctOf,
+  BOARD_REMOVED_HEADING,
+  boardInteractiveMessage,
+  removedAgoText,
+  removedDaysOf,
+  fetchPriceDropIds,
   hoodText,
   shouldAttachBoardListings,
   type BoardListingRow,
@@ -414,8 +421,106 @@ check("כשהרבה מודעות באותו ציון, נאמר כמה ולפי �
   (boardRankNote(rankedResult, 2) || "").includes("203") && (boardRankNote(rankedResult, 2) || "").includes("100%"));
 check("כשכל מודעות הציון הגבוה מוצגות אין הערה",
   boardRankNote({ top_score: 100, top_count: 2 }, 2) === null && boardRankNote({}, 2) === null);
+check("אזור שלא זוהה נאמר, עם השמות, ואינו נאמר כשאין",
+  (boardAreaNote({ area_unverified: 3, area_unverified_names: ["דרום עפולה"] }) || "").includes("3 מודעות") &&
+  (boardAreaNote({ area_unverified: 3, area_unverified_names: ["דרום עפולה"] }) || "").includes("דרום עפולה") &&
+  boardAreaNote({ area_unverified: 0 }) === null && boardAreaNote({}) === null && boardAreaNote(null) === null);
 check("היומן נכתב רק אחרי שהתשובה מציגה",
   agent.includes("boardPresentationLog") && agent.includes("recordBoardPresentation"));
+
+// ---- סינון לפי ירידת מחיר (א4) ----
+check("ירידה מבוקשת: מספר בטווח 1-50, 'ירדו במחיר' בלי מספר = 5, וריק = לא ביקשו",
+  dropPctOf(8) === 8 && dropPctOf("12") === 12 && dropPctOf(true) === 5 && dropPctOf(0.2) === 1 &&
+  dropPctOf(90) === 50 && dropPctOf(null) === null && dropPctOf(undefined) === null &&
+  dropPctOf(0) === null && dropPctOf("abc") === null && dropPctOf(-5) === null && dropPctOf(false) === null);
+{
+  const base = boardCriteria({ askedCity: true, cityIds: ["11111111-1111-4111-8111-111111111111"], dealType: "sale" });
+  if (!base) throw new Error("criteria");
+  const plain = boardQueryOps(base) || [];
+  check("בלי dropIds אין סינון מזהים", !plain.some((o) => o.op === "in" && o.column === "id"));
+  const ids = ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"];
+  const withDrops = boardQueryOps({ ...base, dropIds: ids }) || [];
+  const idOp = withDrops.find((o) => o.op === "in" && o.column === "id");
+  check("dropIds הופך ל-in על id, ושאר הסינונים נשארים",
+    !!idOp && idOp.op === "in" && idOp.value.join() === ids.join() &&
+    withDrops.some((o) => o.op === "eq" && o.column === "deal_type") &&
+    withDrops.some((o) => o.op === "in" && o.column === "city_id"));
+  const empty = boardQueryOps({ ...base, dropIds: [] }) || [];
+  const emptyOp = empty.find((o) => o.op === "in" && o.column === "id");
+  check("dropIds ריק לעולם אינו 'בלי סינון'", !!emptyOp && emptyOp.op === "in" && emptyOp.value.length === 1);
+  check("הסינון נשמר גם ל-boardCityStockCriteria לא", boardCityStockCriteria({ ...base, dropIds: ids }).dropIds === undefined);
+
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const db = (data: unknown, error: unknown = null) => ({
+    rpc: (name: string, args: Record<string, unknown>) => { calls.push([name, args]); return Promise.resolve({ data, error }); },
+  });
+  const got = await fetchPriceDropIds(db([{ listing_id: ids[0], drop_pct: 7 }, { listing_id: "x" }, { listing_id: ids[0] }]), base, 5);
+  check("המזהים נקראים מהמסד, כפילות ומזהה שבור נופלים",
+    got !== null && got.length === 1 && got[0] === ids[0] && calls[0][0] === "listing_inventory_price_drop_ids" &&
+    calls[0][1].p_min_pct === 5 && calls[0][1].p_days === 30 && Array.isArray(calls[0][1].p_city_ids) && calls[0][1].p_city_names === null,
+    calls);
+  check("כשל במסד הוא null ולא רשימה ריקה", (await fetchPriceDropIds(db(null, { message: "no function" }), base, 5)) === null);
+  check("בלי עיר: null וללא קריאה", (await fetchPriceDropIds(db([]), { ...base, cityIds: [], cityNames: [] }, 5)) === null);
+  check("שמות ערים נשלחים כשאין מזהים",
+    (await fetchPriceDropIds(db([]), { ...base, cityIds: [], cityNames: ["עפולה"] }, 5)) !== null &&
+    JSON.stringify(calls[calls.length - 1][1].p_city_names) === JSON.stringify(["עפולה"]) && calls[calls.length - 1][1].p_city_ids === null);
+}
+check("גבריאלה: הפרמטר בכלי ובקריאה ללוחות", agent.includes("min_price_drop_pct") && agent.includes("minDropPct: input.min_price_drop_pct"));
+check("כשל בסינון הוא unavailable ולא רשימה לא מסוננת", /ids === null\) return boardStatusFields\("unavailable"\)/.test(agent));
+
+// ---- מודעות שירדו מהלוח (ב4) ----
+{
+  const now = new Date("2026-12-10T12:00:00Z");
+  const base = boardCriteria({ askedCity: true, cityNames: ["עפולה"], dealType: "sale" });
+  const live = boardQueryOps(base, ["yad2", "madlan"], now) || [];
+  check("בלי הבקשה: רק מה שבאוויר, ממוין לפי last_seen_at",
+    live.some((o) => o.op === "is" && o.column === "removed_at") && !live.some((o) => o.op === "since") &&
+    live.some((o) => o.op === "order" && o.column === "last_seen_at"), live);
+  const gone = boardQueryOps({ ...base!, removedWithinDays: 30 }, ["yad2", "madlan"], now) || [];
+  const since = gone.find((o) => o.op === "since");
+  check("שירדו: מסנן לפי removed_at מ-30 הימים האחרונים, החדשות קודם, ולא 'removed_at is null'",
+    !!since && since.op === "since" && since.value === "2026-11-10T12:00:00.000Z" &&
+    !gone.some((o) => o.op === "is") && gone.some((o) => o.op === "order" && o.column === "removed_at"), gone);
+  check("removedDaysOf: ברירת מחדל, טווח, ולא-מספר",
+    removedDaysOf(true) === 30 && removedDaysOf(7) === 7 && removedDaysOf(500) === 90 && removedDaysOf(0.2) === 1 &&
+    removedDaysOf(0) === 30 && removedDaysOf("שבוע שעבר") === 30 && removedDaysOf(false) === null && removedDaysOf("") === null && removedDaysOf("x") === 30 && removedDaysOf(undefined) === null);
+  check("גיל: היום, אתמול, לפני N ימים, ותאריך שבור",
+    removedAgoText("2026-12-10T08:00:00Z", now) === "ירדה מהלוח היום" &&
+    // 23:00 בישראל אתמול (21:00 UTC) הוא "אתמול" גם בשעה 08:00 בבוקר, ולא "היום"
+    removedAgoText("2026-12-09T21:00:00Z", new Date("2026-12-10T06:00:00Z")) === "ירדה מהלוח אתמול" &&
+    removedAgoText("2026-12-12T08:00:00Z", now) === "ירדה מהלוח היום" &&
+    removedAgoText("2026-12-09T08:00:00Z", now) === "ירדה מהלוח אתמול" &&
+    removedAgoText("2026-12-01T08:00:00Z", now) === "ירדה מהלוח לפני 9 ימים" &&
+    removedAgoText(null, now) === null && removedAgoText("לא תאריך", now) === null);
+  const row: BoardListingRow = {
+    id: "33333333-3333-4333-8333-333333333301", source: "yad2", city: "עפולה", deal_type: "sale", property_type: "דירה",
+    rooms: 4, price: 1200000, url: "https://www.yad2.co.il/realestate/item/abc", removed_at: "2026-12-07T08:00:00Z",
+  };
+  check("שורת מודעה שירדה נושאת את הגיל, ושורה שבאוויר לא", /ירדה מהלוח לפני 3 ימים/.test(boardLine(row, { now }) || "") &&
+    !/ירדה/.test(boardLine({ ...row, removed_at: null }, { now }) || ""));
+  // שורת רשימה בוואטסאפ נחתכת ב-72 תווים: הגיל חייב לשרוד, גם בשורה ארוכה
+  const long: BoardListingRow = { ...row, removed_at: "2026-12-07T08:00:00Z", property_type: "דירת גן", size_sqm: 195, neighborhood: "גבעת המורה", no_broker: "post" };
+  const list = boardInteractiveMessage(
+    [1, 2].map((n) => ({ row: { ...long, id: `33333333-3333-4333-8333-33333333330${n}`, url: `https://www.yad2.co.il/realestate/item/abc${n}` },
+      line: boardLine(long, { now }) || "", url: `https://www.yad2.co.il/realestate/item/abc${n}`, label: "למודעה" })),
+    { removed: true, now },
+  );
+  check("הודעת רשימה: כותרת 'שירדו מהלוח', והגיל בתיאור של כל שורה גם אחרי חיתוך ל-72",
+    !!list && list.kind === "list" && list.body === BOARD_REMOVED_HEADING &&
+    list.rows.every((r) => /ירדה מהלוח לפני 3 ימים/.test(r.description || "")), list);
+  check("הכותרת של שירדו מתחילה בכותרת הרגילה (replyPresentsBoard ממשיך לזהות)", BOARD_REMOVED_HEADING.startsWith(BOARD_HEADING));
+  const shown = presentBoardListings([row], 1, { buttons: true, removed: true, now });
+  check("ההצגה אומרת מתי ירדה, ולא אומרת שנמכרה ולא פונה לבעלים",
+    !!shown && shown.listings[0].removed === "ירדה מהלוח לפני 3 ימים" && /לא ידוע אם הנכס נמכר/.test(shown.note) &&
+    /המערכת אינה פונה לבעלים/.test(shown.note) && !/טלפון:/.test(shown.note), shown?.note);
+  const plain = presentBoardListings([{ ...row, removed_at: null }], 1, { buttons: true, now });
+  check("חיפוש רגיל: בלי שדה removed ובלי הסבר", !!plain && plain.listings[0].removed === undefined && !/שירדו מהלוח/.test(plain.note));
+  check("BOARD_COLUMNS כוללת removed_at", BOARD_COLUMNS.includes("removed_at"));
+}
+check("גבריאלה: הפרמטר בכלי ובקריאה", agent.includes("removed_within_days") && agent.includes("removedDays: input.removed_within_days"));
+check("שירדו מהלוח: ביד2 ומדלן בלבד, וכשל הוא unavailable, ויש חזרה לעיר כששם האזור לא זוהה",
+  agent.includes("criteria.removedWithinDays = removedDays;") && /const found = await fetchBoardListings\(ctx\.supabase, criteria, \["yad2", "madlan"\]\);/.test(agent) &&
+  /if \(!found\) return boardStatusFields\("unavailable"\)/.test(agent) && /if \(!found\.rows\.length && areaNotFound\) return widenToCity\(\)/.test(agent));
 
 if (failed) {
   console.error(`נכשלו ${failed}`);

@@ -80,10 +80,28 @@
     return 'בשכונת ' + n;
   }
 
+  function hasDeals(d) {
+    return Number(d && d.deals) > 0;
+  }
+  function priceOk(n) {
+    if (n == null || n === '') return false;
+    var v = Number(n);
+    return isFinite(v) && v > 0;
+  }
+  /* ‏השם כפי שהוא שמור. בלי "שכונת" מוסף, ובלי לתקן כתיב (עפולה עלית). */
+  function titleHead(d) {
+    var name = String(d && d.name || '').replace(/\s+/g, ' ').trim();
+    var city = String(d && d.city || '').replace(/\s+/g, ' ').trim();
+    if (name && city) return name + ' ' + city;
+    return name || city;
+  }
   function title(d) {
-    /* ‏קצר: עם "| שוק נדל״ן" הכותרת הגיעה ל-71-74 תווים ונחתכה בתוצאה
-       (ביקורת 5.11.2026). "למכירה ולהשכרה" נשאר בתיאור ובגוף הדף. */
-    return heading(d) + ' - נכסים ומחירי עסקאות';
+    /* ‏לב העמק C1: נוסח קבוע. שאר השכונות לפי יש/אין עסקאות.
+       הסיומת "| שוק הנדל״ן" מתווספת במזריק, לא כאן. */
+    if (d && d.slug === 'לב-העמק-c1') return 'לב העמק C1 עפולה (שכונת הרכבת): דירות ונכסים';
+    var head = titleHead(d);
+    var tail = hasDeals(d) ? 'דירות למכירה ומחירי עסקאות' : 'דירות ונכסים בשכונה';
+    return head ? (head + ': ' + tail) : tail;
   }
 
   /* ‏ב' היחס. ה' הידיעה בתחילת שם כללי נבלעת: "העמק" → "בעמק", לא "בהעמק".
@@ -132,10 +150,9 @@
     if (sp > 40) cut = cut.slice(0, sp);
     return cut.trim();
   }
-  /* בלי מספרים שמשתנים: לא מלאי, לא מחיר ולא ספירת עסקאות. */
-  function description(d) {
-    var lead = heroIntro(d);
-    if (lead) return clipMeta(lead);
+  /* ‏הפסקה הגלויה מתחת ל-H1. אינה תגית ה-meta: פתיחה מאושרת קודמת,
+     ואחרת המשפט הישן בלי ספירת מודעות. */
+  function leadSentence(d) {
     var parts = [hoodLabel(d.name) + ' ' + inPlace(d.city)];
     if (d.deals && d.median_price != null) {
       parts.push(num(d.deals) + ' עסקאות שדווחו לרשות המסים בשנתיים האחרונות, מחיר חציוני ₪' + num(d.median_price)
@@ -144,11 +161,30 @@
     var tail = topicTail(d);
     return parts.join('. ') + (tail ? '. ' + tail : '') + '.';
   }
+  function metaWhere(d) {
+    var name = String(d && d.name || '').replace(/\s+/g, ' ').trim();
+    var city = String(d && d.city || '').replace(/\s+/g, ' ').trim();
+    if (name && city) return name + ' ' + inPlace(city);
+    return name || (city ? inPlace(city) : '');
+  }
+  /* ‏תגית ה-meta. מחירים רק כששניהם קיימים. בלי ספירת מודעות. */
+  function description(d) {
+    if (d && d.slug === 'לב-העמק-c1') {
+      return 'לב העמק C1, שכונת הרכבת בצפון עפולה: בנייה חדשה, פארק שכונתי וקרבה לתחנת הרכבת. נכסים פעילים למכירה ולהשכרה ומשרדי התיווך שפועלים בשכונה.';
+    }
+    var where = metaWhere(d);
+    var head = where ? (where + ': ') : '';
+    if (hasDeals(d) && priceOk(d.median_price) && priceOk(d.median_ppsqm)) {
+      return head + 'מחיר חציוני ₪' + num(d.median_price) + ' ו-₪' + num(d.median_ppsqm)
+        + ' למ״ר לפי עסקאות שדווחו לרשות המסים, נכסים פעילים למכירה ולהשכרה, משרדי התיווך שפועלים בשכונה ושכונות סמוכות.';
+    }
+    return head + 'נכסים פעילים למכירה ולהשכרה, משרדי התיווך שפועלים בשכונה ושכונות סמוכות.';
+  }
   function heroLead(d) {
     var lead = heroIntro(d);
     if (lead) return lead;
     var intro = d.about && d.about.intro ? String(d.about.intro).replace(/\s+/g, ' ').trim() : '';
-    if (!intro) return description(d);
+    if (!intro) return leadSentence(d);
     return clipMeta(intro);
   }
   /* אחרי כ-120 מילים, בסוף משפט. השאר נשאר ב-HTML ומוסתר ב-CSS. */
@@ -328,11 +364,60 @@
     return String(t || '').split(/\n\s*\n/).map(function (x) { return x.trim(); }).filter(Boolean)
       .map(function (x) { return '<p>' + escapeHtml(x) + '</p>'; }).join('');
   }
+  /* שאילתה מדויקת: slug השכונה כמפתח שלם (שווה, או תחום במקפים), לא ilike פתוח.
+     בלי limit נמוך שחותך את המדריך הנכון. */
+  function guideQuery(slug) {
+    var raw = String(slug || '').trim();
+    if (!raw) return '';
+    /* % _ * הם תווי ilike. פסיק וגרשיים שייכים לתחביר של or, ולכן הערך
+       עטוף בגרשיים כפולים כפי ש-PostgREST דורש. */
+    var safe = raw.replace(/[%_*]/g, function (ch) { return '\\' + ch; }).replace(/"/g, '""');
+    function pat(s) { return 'slug.ilike.' + encodeURIComponent('"' + s + '"'); }
+    return 'or=(' + [pat(safe), pat('*-' + safe + '-*'), pat('*-' + safe), pat(safe + '-*')].join(',') + ')';
+  }
+
+  /* slug של המדריך מכיל את slug השכונה כמו קטע שלם, והעיר מופיעה בכותרת או ב-slug. */
+  function pickGuide(rows, d) {
+    if (!Array.isArray(rows) || !d || !d.slug) return null;
+    var hood = String(d.slug).toLowerCase();
+    function hasHood(slug) {
+      var a = String(slug || '').toLowerCase();
+      return a === hood || a.indexOf('-' + hood + '-') !== -1 || a.slice(-(hood.length + 1)) === '-' + hood || a.indexOf(hood + '-') === 0;
+    }
+    var hits = rows.filter(function (r) { return r && hasHood(r.slug); });
+    if (!hits.length) return null;
+    var city = String(d.city || '').trim().toLowerCase();
+    if (city) {
+      var local = hits.filter(function (r) {
+        return (String(r.slug || '') + ' ' + String(r.title || '')).toLowerCase().indexOf(city) !== -1;
+      });
+      if (local.length) hits = local;
+      else if (hits.length > 1) return null;
+    }
+    hits.sort(function (a, b) {
+      var ag = String(a.slug || '').indexOf('מדריך-שכונת') === 0 ? 0 : 1;
+      var bg = String(b.slug || '').indexOf('מדריך-שכונת') === 0 ? 0 : 1;
+      return ag - bg;
+    });
+    return hits[0] && hits[0].slug ? { slug: String(hits[0].slug) } : null;
+  }
+
+  function guideHtml(d) {
+    var g = d && d.guide;
+    var name = String((d && d.name) || '').trim();
+    if (!g || !g.slug || !name) return '';
+    return '<a class="hood-guide" href="/article?slug=' + encodeURIComponent(g.slug) + '">'
+      + escapeHtml('מדריך שכונת ' + name) + '</a>';
+  }
+
   function aboutBlock(d) {
     var a = d.about;
-    if (!a || !a.intro) return '';
+    var guide = guideHtml(d);
+    if ((!a || !a.intro) && !guide) return '';
+    var head = '<div class="hood-about-head"><h2>על השכונה</h2>' + guide + '</div>';
+    if (!a || !a.intro) return '<section class="hood-about">' + head + '</section>';
     var parts = splitIntro(a.intro);
-    var html = '<section class="hood-about"><h2>על השכונה</h2>'
+    var html = '<section class="hood-about">' + head
       + '<div class="hood-about-clip" id="hoodAboutClip">' + paras(parts.head) + '</div>';
     if (parts.rest) {
       html += '<input type="checkbox" id="hoodAboutOpen" class="hood-about-toggle">'
@@ -590,10 +675,16 @@
       + caption + '</figure>';
   }
 
+  /* עפולה מובילה לדף העיר. שאר היישובים נשארים על דף העסקאות. */
+  function cityCrumbHref(d) {
+    if (d && d.city_slug === 'afula') return '/afula';
+    return '/deals/' + encodeURIComponent(d && d.city_slug || '');
+  }
+
   function crumbs(d) {
-    var cityHref = '/deals/' + encodeURIComponent(d.city_slug || '');
+    var cityHref = cityCrumbHref(d);
     return '<nav class="hood-crumbs" aria-label="פירורי לחם">'
-      + '<a href="/">בית</a><span aria-hidden="true"> › </span>'
+      + '<a href="/">דף הבית</a><span aria-hidden="true"> › </span>'
       + '<a href="' + escapeHtml(cityHref) + '">' + escapeHtml(d.city || '') + '</a>'
       + '<span aria-hidden="true"> › </span><span class="hood-crumbs-here">' + escapeHtml(hoodLabel(d.name)) + '</span>'
       + '</nav>';
@@ -669,16 +760,21 @@
 
   function jsonLd(d, site) {
     var url = site + path(d.city_slug, d.slug);
-    var cityUrl = site + '/deals/' + encodeURIComponent(d.city_slug || '');
+    var cityUrl = site + cityCrumbHref(d);
+    var place = { '@type': 'Place', name: heading(d), url: url,
+      description: description(d),
+      containedInPlace: { '@type': 'City', name: d.city } };
+    var lat = Number(d.lat), lng = Number(d.lng);
+    if (d.lat != null && d.lng != null && d.lat !== '' && d.lng !== '' && isFinite(lat) && isFinite(lng)) {
+      place.geo = { '@type': 'GeoCoordinates', latitude: lat, longitude: lng };
+    }
     var graph = [
       { '@type': 'BreadcrumbList', itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'בית', item: site + '/' },
+        { '@type': 'ListItem', position: 1, name: 'דף הבית', item: site + '/' },
         { '@type': 'ListItem', position: 2, name: d.city, item: cityUrl },
         { '@type': 'ListItem', position: 3, name: hoodLabel(d.name), item: url },
       ] },
-      { '@type': 'Place', name: heading(d), url: url,
-        description: description(d),
-        containedInPlace: { '@type': 'City', name: d.city } },
+      place,
     ];
     var c = coverModel(d);
     if (c) graph[1].image = c.full;
@@ -693,6 +789,7 @@
     render: render, title: title, description: description, jsonLd: jsonLd, path: path,
     lcpHref: lcpHref, lcpPreload: lcpPreload, ogImage: ogImage, heading: heading,
     hoodLabel: hoodLabel, hoodPlace: hoodPlace, hoodHello: hoodHello, visAvailable: visAvailable,
+    pickGuide: pickGuide, guideQuery: guideQuery,
     countLine: countLine,
     resultsHtml: resultsHtml,
   };

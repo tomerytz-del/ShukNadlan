@@ -101,7 +101,7 @@ function ldBlocks(html: string): Record<string, unknown>[] {
   const types = blocks.map((b) => b["@type"]);
   const crumbs = blocks.find((b) => b["@type"] === "BreadcrumbList") as { itemListElement: { position: number; name: string; item: string }[] } | undefined;
   const list = blocks.find((b) => b["@type"] === "ItemList") as { numberOfItems: number; itemListElement: { position: number; url: string }[] } | undefined;
-  const web = blocks.find((b) => b["@type"] === "WebPage") as { url?: string; name?: string } | undefined;
+  const web = blocks.find((b) => b["@type"] === "CollectionPage") as { url?: string; name?: string } | undefined;
   check("200", res.status === 200);
   check("עפולה: city=eq ומסוג אחד", urls.some((u) => u.includes("/properties?")
     && u.includes("city=eq." + encodeURIComponent("עפולה"))
@@ -116,8 +116,8 @@ function ldBlocks(html: string): Record<string, unknown>[] {
   check("תמונה זרה בחוץ", !html.includes("evil.example"));
   check("script לא נשבר", !html.includes("</script><b>"));
   check("מקום לתמונה", html.includes('width="320"') && html.includes('height="200"'));
-  check("שלושה סוגים", types.includes("WebPage") && types.includes("BreadcrumbList") && types.includes("ItemList"), types.join(","));
-  check("WebPage.url", web?.url === CANON && web?.name === "בית פרטי למכירה בעפולה");
+  check("שלושה סוגים", types.includes("CollectionPage") && types.includes("BreadcrumbList") && types.includes("ItemList"), types.join(","));
+  check("CollectionPage.url", web?.url === CANON && web?.name === "בית פרטי למכירה בעפולה");
   check("פירורי לחם", !!crumbs && crumbs.itemListElement.length === 3
     && crumbs.itemListElement.every((x, i) => x.position === i + 1 && !!x.item && !!x.name));
   check("ItemList", !!list && list.numberOfItems === 2 && list.itemListElement[0].position === 1
@@ -145,6 +145,10 @@ function ldBlocks(html: string): Record<string, unknown>[] {
     && !houseQa.some((q) => q.name.includes("בלי תיווך"))
     && html.includes("שיועצי נדל״ן ומשרדים מפרסמים באתר"));
   check("פירור גלוי", html.includes('aria-label="נתיב ניווט"') && html.includes(">דף הבית</a>") && html.includes(">עפולה</a>") && html.includes('aria-current="page"'));
+  check("פירור עפולה לדף העיר", html.includes('href="/afula" id="landCityCrumb">עפולה</a>')
+    && crumbs?.itemListElement[0]?.name === "דף הבית"
+    && crumbs?.itemListElement[1]?.name === "עפולה"
+    && crumbs?.itemListElement[1]?.item === SITE + "/afula");
   check("התראה", html.includes("קבלו התראה") && html.includes("data-land-alert"));
   check("בלי שמירה", !html.includes("land-save") && !html.includes("שמור נכס"));
   check("תג ירד מחיר", html.includes('class="land-badge">ירד מחיר'));
@@ -388,7 +392,7 @@ resetLastGood();
   const EMEK = SITE + "/emek-yizrael/" + encodeURIComponent("בתים-ומגרשים");
   const CANON_E = SITE + "/emek-yizrael/%D7%91%D7%AA%D7%99%D7%9D-%D7%95%D7%9E%D7%92%D7%A8%D7%A9%D7%99%D7%9D";
   const H1 = "בתים ומגרשים למכירה ביישובי עמק יזרעאל";
-  const DESC = "בתים פרטיים ומגרשים למכירה במושבים וביישובים שסביב עפולה, מכל משרדי התיווך באתר, עם מחיר, גודל ותמונות לכל מודעה פעילה.";
+  const DESC = "בתים פרטיים ומגרשים למכירה במושבים וביישובים שסביב עפולה, מיועצי הנדל״ן באתר, עם מחיר, גודל ומיקום.";
   const INTRO = "בעמוד הזה מרוכזים בתים פרטיים ומגרשים למכירה ביישובים שסביב עפולה, ביניהם היוגב, אומן וחבר. המודעות מתפרסמות על ידי משרדי תיווך שפועלים בעפולה ובעמק, ובכל אחת מופיעים המחיר, הגודל והתמונות כפי שפורסמו. דירות בעפולה עצמה מופיעות בדפים של העיר: בתים פרטיים, דירות גן ודירות 3 חדרים.";
   const FAQ: [string, string][] = [
     ["אילו יישובים כלולים בעמוד?", "היישובים שסביב עפולה שהאתר משייך לאזור עפולה והעמק, ביניהם היוגב, אומן, חבר, גן נר, כפר תבור, תל עדשים, בלפוריה, מרחביה, כפר גדעון, מגן שאול, נורית, גדיש, אביטל ואחוזת ברק. נכסים בעפולה עצמה מופיעים בדפים של העיר."],
@@ -517,7 +521,7 @@ resetLastGood();
     && html.includes('<h1 id="siloH1">דירות למכירה בעפולה</h1>'));
   check("דירות למכירה: canonical", html.includes('<link rel="canonical" href="https://shuknadlan.co.il/afula/דירות-למכירה">'));
   check("דירות למכירה: פתיח", html.includes("דירות למכירה בעפולה מיועצי הנדל״ן והמשרדים בעיר. בכל מודעה מופיעים המחיר, הגודל והתמונות."));
-  check("דירות למכירה: תיאור", html.includes("דירות למכירה בעפולה מיועצי הנדל״ן והמשרדים בעיר: מחיר, גודל ותמונות לכל מודעה פעילה, ופנייה מהירה דרך האתר."));
+  check("דירות למכירה: תיאור", html.includes("דירות למכירה בעפולה מיועצי הנדל״ן והמשרדים בעיר, עם מחיר, גודל ומיקום, מעבר לפי שכונה ופנייה ישירה דרך האתר."));
   check("דירות למכירה: FAQ", html.includes("אלה נכסים למכירה בעפולה שיועצי נדל״ן ומשרדים מפרסמים באתר.")
     && html.includes("איפה רואים את המחיר ואת כל הפרטים?")
     && html.includes("בדף של כל נכס מופיעים המחיר שפורסם והמפרט המלא. אם אין מחיר במודעה, אפשר לפנות דרך האתר ולשאול.")
@@ -533,7 +537,7 @@ resetLastGood();
     && u.includes(encodeURIComponent("דירה"))
     && u.includes(encodeURIComponent("גג/פנטהאוז"))
     && !u.includes("rooms=eq.")));
-  check("דירות למכירה: JSON-LD", types.includes("WebPage") && types.includes("BreadcrumbList") && types.includes("ItemList") && types.includes("FAQPage"));
+  check("דירות למכירה: JSON-LD", types.includes("CollectionPage") && types.includes("BreadcrumbList") && types.includes("ItemList") && types.includes("FAQPage"));
   check("דירות למכירה: קישור לנכס", html.includes('href="/property?id=apt-1"'));
 }
 

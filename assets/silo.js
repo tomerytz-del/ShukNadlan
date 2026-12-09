@@ -86,7 +86,7 @@
     if (cityCrumb) {
       var city = S.cityOf(page);
       cityCrumb.textContent = view.crumbHere ? (view.crumbName || city.name) : city.name;
-      cityCrumb.setAttribute("href", view.crumbHere ? (view.crumbPath || city.home) : city.home);
+      cityCrumb.setAttribute("href", view.crumbPath || city.hub || city.home);
     }
     if (h1) h1.textContent = view.h1;
     if (benefit) benefit.textContent = view.benefit || view.description;

@@ -462,7 +462,15 @@ async function loadOfficeDashboard(force){
   if (!odState.data) host.innerHTML = odSkeleton();
   else host.classList.add('od-refreshing');
   const range = odPeriodRange(key);
-  const { data, error } = await sb.rpc('office_dashboard', { p_from: range.from, p_to: range.to });
+  // ‏office_closing_split (איך נסגרו המכירות) נטען במקביל. כשל בו, או לפני המיגרציה,
+  // משאיר את הדאשבורד בלי השורה הזו ולא נוגע בשאר.
+  const [{ data, error }, closing, nego] = await Promise.all([
+    sb.rpc('office_dashboard', { p_from: range.from, p_to: range.to }),
+    sb.rpc('office_closing_split', { p_from: range.from, p_to: range.to }).then(r => r, () => ({ error: true })),
+    odLoadNegotiations(true),
+  ]);
+  odState.closing = closing && !closing.error ? closing.data : null;
+  odState.nego = nego;
   odState.busy = false;
   host.classList.remove('od-refreshing');
   if (error){
@@ -534,6 +542,9 @@ function renderOfficeDashboard(){
     ${officeLead || ''}
     ${odHero(full, view, data, range, picked)}
     ${odKpis(view, range)}
+    ${picked ? '' : odClosingHtml(odState.closing)}
+    ${picked ? '' : odPlatformHtml(odState.closing)}
+    ${odNegotiationHtml(odState.nego, { office: true, agentId: odState.picked })}
     ${officeLead ? '' : odPendingHtml(raw)}
     ${odTeamsHtml(raw)}
     <section class="od-grid">
@@ -800,6 +811,27 @@ function odSparkSvg(values){
   </svg>`;
 }
 
+/* איך נסגרו המכירות בתקופה (office_closing_split). שורה אחת, ורק כשיש מכירה. המספר
+   "עסקאות" למעלה אינו משתנה: מכירה בלי המשרד נספרת בו עדיין (docs/office-dashboard.md). */
+// כמה מהעסקאות (נמכר והושכר) נסגרו בזכות שוק נדל״ן (closed_via_platform)
+function odPlatformHtml(c){
+  const p = c && c.platform;
+  if (!p || !odNum(p.closed)) return '';
+  const parts = [[p.yes, 'בזכות שוק נדל״ן'], [p.no, 'מחוץ למערכת'], [p.unreported, 'לא דווח']]
+    .filter(([n]) => odNum(n)).map(([n, t]) => `${t}: <b>${odInt(n)}</b>`);
+  return `<p class="od-closing">${odCount(p.closed, '<b>עסקה אחת</b> נסגרה', 'עסקאות נסגרו', '<b>' + odInt(p.closed) + '</b>')} בתקופה (נמכר והושכר). ${parts.join(' · ')}.</p>`;
+}
+
+function odClosingHtml(c){
+  if (!c || !odNum(c.sold)) return '';
+  const parts = [
+    [c.office, 'דרך המשרד'], [c.other_agent, 'דרך יועץ/ת נדל״ן אחר/ת'],
+    [c.owner_direct, 'הבעלים מכר/ה בעצמו/ה'], [c.other, 'אחר'], [c.unreported, 'לא דווח'],
+  ].filter(([n]) => odNum(n)).map(([n, t]) => `${t}: <b>${odInt(n)}</b>`);
+  return `<p class="od-closing">${odCount(c.sold, '<b>מכירה אחת</b> נסגרה', 'מכירות נסגרו', '<b>' + odInt(c.sold) + '</b>')} בתקופה. ${parts.join(' · ')}.
+    <small>מכירה שנסגרה בלי המשרד אינה נספרת בעסקאות ובעמלה המוערכת.</small></p>`;
+}
+
 function odKpis(view, range){
   const o = view.office;
   const vs = 'מול התקופה הקודמת';
@@ -1048,6 +1080,54 @@ function odExpiringHtml(rows, agents){
   }).join('')}</tbody></table>`;
 }
 
+/* נכסים במשא ומתן (property_negotiations_overview): אותו כרטיס בדאשבורד המשרד
+   (כל הצוות, עם שם הסוכן/ת) ובדשבורד האישי. אינו תלוי בתקופה שנבחרה: זו תמונת
+   מצב של עכשיו, ו-90 הימים האחרונים למה שנסגר. כשל, או לפני המיגרציה: null,
+   והכרטיס פשוט לא מוצג. */
+function odLoadNegotiations(office){
+  return sb.rpc('property_negotiations_overview', { p_office: !!office })
+    .then(r => (r.error ? null : r.data), () => null);
+}
+
+function odNegotiationHtml(nego, opts){
+  if (!nego) return '';
+  const office = !!(opts && opts.office);
+  const all = nego.open || [];
+  const rows = opts && opts.agentId ? all.filter(r => r.agent_id === opts.agentId) : all;
+  const stuck = odNum(nego.stuck_days) || 45;
+  const closed = nego.closed || {};
+  const days = negotiationDaysText;  // אותו ניסוח כמו בכרטיס הנכס (crm.js)
+  // כמה לכל סוכן/ת, מהגבוה לנמוך
+  const perAgent = new Map();
+  if (office) rows.forEach(r => perAgent.set(r.agent || 'ללא סוכן/ת', (perAgent.get(r.agent || 'ללא סוכן/ת') || 0) + 1));
+  const agentsLine = [...perAgent.entries()].sort((a, b) => b[1] - a[1])
+    .map(([name, n]) => `${escapeHtml(name)} <b>${odInt(n)}</b>`).join(' · ');
+  const closedLine = odNum(closed.deals) || odNum(closed.returned)
+    ? `ב-90 הימים האחרונים: ${odCount(odNum(closed.deals), 'עסקה אחת נסגרה', 'עסקאות נסגרו')} מתוך משא ומתן${
+        closed.avg_days_to_deal != null ? ', בממוצע אחרי ' + days(closed.avg_days_to_deal) : ''}${
+        odNum(closed.returned) ? ' · ' + odCount(odNum(closed.returned), 'נכס אחד חזר', 'נכסים חזרו') + ' לפרסום בלי עסקה' : ''}.`
+    : '';
+  const table = !rows.length
+    ? `<p class="od-ok">${office ? 'אין כרגע נכסים במשא ומתן במשרד.' : 'אין לך כרגע נכסים במשא ומתן.'}</p>`
+    : `<table class="od-table"><thead><tr><th>נכס</th>${office ? '<th>סוכן/ת</th>' : ''}<th>במשא ומתן</th><th class="n">מחיר מבוקש</th><th class="n">ההצעה</th><th>${'קונה / שוכר/ת'}</th><th>באתר</th></tr></thead>
+  <tbody>${rows.map(r => `<tr><td><button type="button" class="od-link" data-od-property="${escapeHtml(r.property_id)}">${escapeHtml(r.property || 'נכס')}</button>${r.city ? `<small class="od-sub"> ${escapeHtml(r.city)}</small>` : ''}</td>
+      ${office ? `<td>${escapeHtml(r.agent || '')}</td>` : ''}
+      <td>${days(r.days)}${odNum(r.days) >= stuck ? ' <span class="od-badge bad">ממושך</span>' : ''}</td>
+      <td class="n">${r.asking_price ? odIls(r.asking_price) : '-'}</td>
+      <td class="n">${r.offer_price ? odIls(r.offer_price) : '-'}</td>
+      <td>${escapeHtml(r.buyer_name || '-')}</td>
+      <td>${r.on_site ? 'מוצג עם תווית' : 'ירד מהאתר'}</td></tr>`).join('')}</tbody></table>`;
+  return `<section class="od-sec" id="odNegotiation">
+    <div class="od-card">
+      <div class="od-card-h"><h3>נכסים במשא ומתן <span class="od-badge warn" style="font-size:.85rem">${odInt(rows.length)}</span></h3>
+        <p>${office ? 'כל הנכסים של הצוות שסומנו "במשא ומתן", ומכמה זמן.' : 'הנכסים שלך שסומנו "במשא ומתן", ומכמה זמן.'} ${closedLine}</p>
+        ${agentsLine ? `<p>${agentsLine}</p>` : ''}</div>
+      <div class="od-tablewrap">${table}</div>
+      ${rows.length ? `<p style="margin:10px 0 0"><button type="button" class="od-link" data-od-negotiation-list="${office ? 'office' : 'mine'}">לרשימה ב"הנכסים שלי"</button></p>` : ''}
+    </div>
+  </section>`;
+}
+
 function odDefsHtml(data){
   const notes = data.data_notes || {};
   const rate = notes.commission_sale_rate ? Math.round(notes.commission_sale_rate * 1000) / 10 : 2;
@@ -1146,6 +1226,8 @@ async function odOpenProperty(id){
     }
     const prop = e.target.closest('[data-od-property]');
     if (prop){ odOpenProperty(prop.dataset.odProperty); return; }
+    const negList = e.target.closest('[data-od-negotiation-list]');
+    if (negList && typeof openNegotiationList === 'function'){ openNegotiationList(negList.dataset.odNegotiationList === 'office'); return; }
     if (e.target.closest('input')) return;
     const pick = e.target.closest('[data-od-pick]');
     if (pick){ odPick(pick.dataset.odPick); return; }

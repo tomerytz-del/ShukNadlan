@@ -405,6 +405,60 @@
     fillListings();
   }
 
+  /* המדריך לא מעכב את הציור: השאילתה מדויקת לפי slug, עם תקרה קצרה, והכפתור נכנס כשהתשובה מגיעה. */
+  var GUIDE_MS = 1500;
+
+  function mountGuide(name, slug) {
+    if (!name || !slug || document.querySelector('.hood-guide')) return;
+    var about = document.querySelector('.hood-about');
+    var head = about && about.querySelector('.hood-about-head');
+    if (!head) {
+      head = document.createElement('div');
+      head.className = 'hood-about-head';
+      if (about) {
+        var h2 = about.querySelector('h2');
+        if (h2) head.appendChild(h2);
+        about.insertBefore(head, about.firstChild);
+      } else {
+        var page = document.querySelector('.hood-page') || document.getElementById('dealsBody');
+        if (!page) return;
+        var slot = document.createElement('div');
+        slot.className = 'hood-guide-slot';
+        slot.appendChild(head);
+        var hero = page.querySelector('.hood-figure');
+        if (hero && hero.parentNode) hero.parentNode.insertBefore(slot, hero.nextSibling);
+        else page.appendChild(slot);
+      }
+    }
+    var a = document.createElement('a');
+    a.className = 'hood-guide';
+    a.href = '/article?slug=' + encodeURIComponent(slug);
+    a.textContent = 'מדריך שכונת ' + name;
+    head.appendChild(a);
+  }
+
+  function loadGuide() {
+    var H = window.ShukHood;
+    if (!H || !H.guideQuery || !H.pickGuide || document.querySelector('.hood-guide')) return;
+    var data = readPayload();
+    var parts = partsFromPath();
+    var slug = (data && data.slug) || (parts && parts[1]) || '';
+    var name = (data && data.name) || '';
+    var city = (data && data.city) || '';
+    if (!slug || !name) return;
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, GUIDE_MS);
+    fetch(SUPABASE_URL + '/rest/v1/articles_public?select=slug,title&' + H.guideQuery(slug), {
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY },
+      signal: ctrl ? ctrl.signal : undefined,
+    }).then(function (r) { return r.ok ? r.json() : []; }).then(function (rows) {
+      var g = H.pickGuide(rows, { slug: slug, name: name, city: city });
+      if (g) mountGuide(name, g.slug);
+    }).catch(function () { /* אין מדריך, או שהתקרה נגמרה - הדף כבר מצויר */ }).finally(function () {
+      clearTimeout(timer);
+    });
+  }
+
   function show(d) {
     var H = window.ShukHood;
     var box = document.getElementById('dealsBody');
@@ -413,7 +467,7 @@
     if (shell) shell.remove();
     box.innerHTML = H.render(d);
     box.dataset.ssr = '1';
-    document.title = H.title(d) + ' | שוק נדל״ן';
+    document.title = H.title(d) + ' | שוק הנדל״ן';
     var md = document.querySelector('meta[name="description"]');
     if (md) md.setAttribute('content', H.description(d));
     rows = null;
@@ -423,7 +477,7 @@
   function run() {
     var box = document.getElementById('dealsBody');
     if (!box || !window.ShukHood) return;
-    if (box.dataset.ssr) { wire(); return; }
+    if (box.dataset.ssr) { wire(); loadGuide(); return; }
     var parts = partsFromPath();
     if (!parts) {
       box.innerHTML = '<p class="deals-note">השכונה לא נמצאה. <a href="/">לדף הבית</a>.</p>';
@@ -446,6 +500,7 @@
         return;
       }
       show(d);
+      loadGuide();
     }).catch(function () {
       box.innerHTML = '<p class="deals-note">לא הצלחנו לטעון את הנתונים כרגע. נסו לרענן את הדף בעוד דקה.</p>';
     });

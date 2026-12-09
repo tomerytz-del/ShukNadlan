@@ -195,7 +195,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .hero-text{min-width:0;flex:1 1 auto}
   .profile-name{font-size:1.5rem;line-height:1.2}
   @media(max-width:520px){.profile-name{font-size:1.22rem}}
-  .profile-agency{font-size:.85rem;color:var(--ink-soft);margin-top:4px}
+  .profile-agency{font-size:.85rem;color:var(--ink-soft);margin-top:4px;max-width:100%}
+  .profile-agency a.profile-office{font-weight:800;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
   /* משרד שהגדיר ערכת צבעים מקבל את שמו כצ׳יפ בגוון שלו. הצבעים נכנסים
      כמשתנים על האלמנט הזה בלבד — דף הסוכן/ת הוא של הפלטפורמה, ואסור שהוא
      יחליף עיצוב בין סוכן/ת לסוכן/ת. */
@@ -1854,10 +1855,10 @@ function renderProfileHeader(agent){
 
   document.getElementById('profileName').textContent = agent.display_name;
   const agencyEl = document.getElementById('profileAgency');
-  // ‏P1-D: "ייעוץ נדל״ן · <משרד>", ושם המשרד הוא הקישור לדף המשרד (פעם אחת בדף)
+  // קישור אחד לדף המשרד, בשם המשרד בלבד, כדי שלא יישבר לשלוש שורות בטלפון.
   const agName = agent.agencies?.name || '';
   const agHref = agencyPageHref(agent.agencies);
-  agencyEl.innerHTML = 'ייעוץ נדל״ן' + (agName ? ' · ' + (agHref ? `<a href="${escapeHtml(agHref)}">${escapeHtml(agName)}</a>` : escapeHtml(agName)) : '');
+  agencyEl.innerHTML = 'ייעוץ נדל״ן' + (agName ? ' · ' + (agHref ? `<a class="profile-office" href="${escapeHtml(agHref)}">${escapeHtml(agName)}</a>` : escapeHtml(agName)) : '');
   if (agName) applyAgencyChip(agencyEl, agent.agencies);
   document.getElementById('profileBio').textContent = agent.bio || 'יועץ נדל״ן באזור עפולה והעמק.';
 
@@ -3167,10 +3168,17 @@ function initBuyerWizard(agent, sb){
   // תיבת האזור נפתחת עם אזור הפעילות של הסוכן/ת — זה האזור שהמחפש/ת בא/ה בשבילו
   document.getElementById('buyArea').value = leadContext.city || '';
 
-  bindLeadBanner({
+  const openBuyerWizard = bindLeadBanner({
     banner:'buyerBanner', teaser:'buyerStartBtn', panel:'buyerPanel',
     onOpen(){ buyGoToStep(1); },
   });
+  /* ‏?need=1: קישור "טופס דרישות" שהסוכן/ת שולח/ת ללקוח/ה מה-CRM. הטופס נפתח
+     מיד וגולל אליו, כי מי שקיבל/ה קישור בוואטסאפ לא אמור/ה לחפש אותו בדף. */
+  if (new URLSearchParams(window.location.search).has('need')){
+    openBuyerWizard(true);
+    const bn = document.getElementById('buyerBanner');
+    if (bn) bn.scrollIntoView({ block:'start' });
+  }
 
   /* --- שלב 1: סוג החיפוש --- */
   document.getElementById('buyDealToggle').addEventListener('click', (e)=>{

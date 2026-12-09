@@ -126,7 +126,7 @@ export function inject(html: string, d: Hood): string {
   const box = /<div id="dealsBody"[^>]*>[\s\S]*?<!--\/deals-->/;
   if (!box.test(html)) return html;
   const t = H.title(d);
-  const full = `${t} | שוק נדל״ן`;
+  const full = `${t} | שוק הנדל״ן`;
   const desc = H.description(d);
   /* ‏ה-H1 יושב על תמונת השער, בתוך הרינדור. בלי זה נשארת גם הכותרת של המעטפת. */
   const preload = H.lcpPreload ? H.lcpPreload(d) : "";
@@ -172,6 +172,7 @@ export default async function handler(request: Request, context: Context) {
         status = 404;
       } else if (data && typeof data === "object" && !Array.isArray(data)) {
         const d = data as Hood;
+        /* המדריך נטען בדפדפן אחרי הציור, כדי לא לעכב את ה-HTML. */
         const filled = inject(out, d);
         cache = filled !== out;
         out = filled;

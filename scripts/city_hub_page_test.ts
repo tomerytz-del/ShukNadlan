@@ -1,0 +1,299 @@
+/* ============================================================================
+   הבדיקה של netlify/edge-functions/city-hub-page.ts
+   ----------------------------------------------------------------------------
+   מריצה את הפונקציה על afula.html:
+
+     · יש מודעות → כותרת, H1, קישורים, data-ssr, canonical ו-JSON-LD
+     · שליפת המודעות נכשלת → 503, canonical, בלי noindex
+     · רשימה ריקה → 200 בלי noindex, ומצב ריק
+     · נתיב אחר תחת /afula לא נעצר כאן
+
+       node --experimental-strip-types scripts/city_hub_page_test.ts
+   ========================================================================== */
+
+import { readFileSync } from "node:fs";
+import handler from "../netlify/edge-functions/city-hub-page.ts";
+import { resetLastGood } from "../netlify/edge-functions/lib/last-good.ts";
+
+const PAGE = readFileSync(new URL("../afula.html", import.meta.url), "utf8");
+const SITE = "https://shuknadlan.co.il";
+const IMG = "https://obookujgolazrwycsiyn.supabase.co/storage/v1/object/public/property-images/a.jpg";
+
+const LISTINGS = [
+  {
+    id: "p1",
+    title: "דירה </script><b>x",
+    property_type: "דירה",
+    deal_type: "sale",
+    price: 900000,
+    rooms: 4,
+    size_sqm: 100,
+    city: "עפולה",
+    images: [IMG],
+    neighborhoods: { name: "גבעת המורה" },
+    created_at: "2026-12-01T00:00:00.000Z",
+  },
+  {
+    id: "p2",
+    title: "בית",
+    property_type: "בית פרטי/קוטג'",
+    deal_type: "sale",
+    price: 1500000,
+    rooms: 5,
+    city: "עפולה",
+    images: ["https://evil.example/x.jpg"],
+    created_at: "2026-11-01T00:00:00.000Z",
+  },
+  {
+    id: "p3",
+    title: "דירה 2 חדרים בשרת 10, כפר גדעון",
+    property_type: "דירה",
+    deal_type: "rent",
+    category: "residential",
+    price: 2500,
+    rooms: 2,
+    city: "עפולה",
+    neighborhoods: { name: "מרכז העיר" },
+    images: [],
+    created_at: "2026-10-01T00:00:00.000Z",
+  },
+  {
+    id: "p4",
+    title: "חנות",
+    property_type: "משרדים",
+    deal_type: "rent",
+    category: "commercial",
+    price: 1700,
+    rooms: 1,
+    city: "עפולה",
+    images: [],
+    created_at: "2026-09-01T00:00:00.000Z",
+  },
+  {
+    id: "p5",
+    title: "חנות, היצירה 3 - 230 מ״ר",
+    property_type: "חנויות/שטח מסחרי",
+    deal_type: "rent",
+    category: "commercial",
+    price_unit: "sqm",
+    price: 45,
+    city: "עפולה",
+    images: [],
+    created_at: "2026-08-01T00:00:00.000Z",
+  },
+];
+
+const STOCK = [
+  { category: "residential", deal_type: "sale", rooms: 3, property_type: "דירה" },
+  { category: "residential", deal_type: "sale", rooms: 5, property_type: "בית פרטי/קוטג'" },
+  { category: "commercial", deal_type: "rent", rooms: null, property_type: "משרדים" },
+];
+
+const PAGES = [
+  { city_slug: "afula", slug: "גבעת-המורה", name: "גבעת המורה", props: 1 },
+  { city_slug: "afula", slug: "רובע-יזרעאל", name: "רובע יזרעאל", props: 9 },
+  { city_slug: "haifa", slug: "אחוזה", name: "אחוזה", props: 40 },
+];
+
+const COUNTS = [
+  { slug: "גבעת-המורה", name: "גבעת המורה", properties: [{ count: 6 }] },
+];
+
+const DEALS = { name: "עפולה", slug: "afula", deals: 120, median_price: 980000, median_ppsqm: 12500 };
+const GUIDES = [{
+  slug: "מדריך-השכונות-של-עפולה-dd9519",
+  title: "מדריך השכונות של עפולה",
+  subtitle: "איפה לגור",
+  category: "בלוג המתווכים",
+  cover_url: "https://shuknadlan.co.il/assets/articles/x.webp",
+  published_at: "2026-08-29T04:57:44.000Z",
+}];
+const AGENCIES = [{
+  id: "ag1",
+  slug: "hadar",
+  name: "משרד הדר",
+  logo_url: IMG,
+}];
+
+function bodyFor(url: string): { status: number; body: unknown; range?: string } {
+  const u = String(url);
+  if (u.includes("/properties?") && u.includes("limit=6")) return { status: 200, body: LISTINGS, range: "0-1/8" };
+  if (u.includes("/properties?") && u.includes("limit=1000")) return { status: 200, body: STOCK, range: "0-2/3" };
+  if (u.includes("/agencies?")) return { status: 200, body: AGENCIES, range: "0-0/4" };
+  if (u.includes("neighborhood_pages_public")) return { status: 200, body: PAGES };
+  if (u.includes("/neighborhoods?")) return { status: 200, body: COUNTS };
+  if (u.includes("deal_settlement_page")) return { status: 200, body: DEALS };
+  if (u.includes("articles_public")) return { status: 200, body: GUIDES };
+  return { status: 500, body: { error: "unexpected" } };
+}
+
+const MANY = [1, 2, 3, 4, 5, 6].map((n) => ({
+  id: "m" + n,
+  title: "נכס " + n,
+  property_type: "דירה",
+  deal_type: n % 2 ? "rent" : "sale",
+  category: "residential",
+  price: 1000 * n,
+  rooms: n === 1 ? 1 : 3,
+  city: "עפולה",
+  images: [],
+  created_at: "2026-12-0" + n + "T00:00:00.000Z",
+}));
+
+let mode: "ok" | "down" | "empty" | "many" = "ok";
+function installFetch() {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const u = String(input);
+    if (mode === "down" && u.includes("limit=6")) {
+      return new Response("no", { status: 500 });
+    }
+    if (mode === "empty" && u.includes("limit=6")) {
+      return new Response("[]", { status: 200, headers: { "content-type": "application/json", "content-range": "*/0" } });
+    }
+    if (mode === "many" && u.includes("limit=6")) {
+      return new Response(JSON.stringify(MANY), {
+        status: 200,
+        headers: { "content-type": "application/json", "content-range": "0-5/6" },
+      });
+    }
+    const got = bodyFor(u);
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (got.range) headers["content-range"] = got.range;
+    return new Response(JSON.stringify(got.body), { status: got.status, headers });
+  }) as typeof fetch;
+}
+
+async function run(url: string, headers?: Record<string, string>): Promise<Response> {
+  installFetch();
+  const ctx = {
+    next: async () => new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } }),
+  } as never;
+  return await handler(new Request(url, { headers }), ctx);
+}
+
+let failed = 0;
+function check(name: string, ok: boolean, detail = "") {
+  if (!ok) failed++;
+  console.log((ok ? "✓ " : "✗ ") + name + (ok ? "" : "  " + detail));
+}
+
+function graphOf(html: string): Record<string, unknown>[] {
+  const m = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  if (!m) return [];
+  const parsed = JSON.parse(m[1]) as { "@graph"?: Record<string, unknown>[] };
+  return parsed["@graph"] || [];
+}
+
+resetLastGood();
+{
+  mode = "ok";
+  const res = await run(SITE + "/afula");
+  const html = await res.text();
+  const graph = graphOf(html);
+  const types = graph.map((n) => JSON.stringify(n["@type"]));
+  const crumbs = graph.find((n) => n["@type"] === "BreadcrumbList") as { itemListElement?: { name: string; item: string }[] } | undefined;
+  const faq = graph.find((n) => n["@type"] === "FAQPage") as { mainEntity?: { name: string; acceptedAnswer: { text: string } }[] } | undefined;
+  const questions = [...html.matchAll(/<details><summary>([^<]*)<\/summary><p>([^<]*)<\/p><\/details>/g)];
+  check("200", res.status === 200);
+  check("כותרת ומטא", html.includes("<title>נדל״ן בעפולה: דירות ובתים למכירה ולהשכרה, שכונות ומחירי עסקאות | שוק הנדל״ן</title>")
+    && html.includes("מיועצי הנדל״ן בעיר"));
+  check("canonical עצמי", html.includes('<link rel="canonical" href="https://shuknadlan.co.il/afula">'));
+  check("H1", html.includes('<h1 id="hubH1">נדל״ן בעפולה</h1>'));
+  check("ממולא", html.includes('id="hubBody" data-ssr="1"'));
+  check("בלי noindex", !/noindex/.test(html));
+  check("פירורים", html.includes('href="/">דף הבית</a>') && html.includes(">עפולה</span>"));
+  check("שורת נתונים", html.includes("8 מודעות") && html.includes("4 משרדים") && html.includes("2 שכונות"));
+  check("קישורי קטגוריה", ["/afula/דירות-למכירה", "/afula/דירות-3-חדרים", "/afula/דירות-4-חדרים", "/afula/דירות-5-חדרים", "/afula/בתים-פרטיים", "/afula/נדלן-מסחרי", "/afula/מתווכים"].every((p) => html.includes('href="' + p + '"')));
+  check("צ'יפ בלי מספר כשאין", html.includes(">4 חדרים</span></a>") || html.includes(">4 חדרים</span> </a>") || /4 חדרים<\/span><\/a>/.test(html));
+  check("צ'יפ עם מספר", html.includes(">3 חדרים</span>"));
+  check("שכונות מהמקור החי", html.includes("/n/afula/" + encodeURIComponent("גבעת-המורה"))
+    && html.includes("/n/afula/" + encodeURIComponent("רובע-יזרעאל"))
+    && html.includes(">6</bdi>")
+    && html.includes(">9</bdi>")
+    && !html.includes("אחוזה")
+    && html.includes("נכסים פעילים"));
+  check("עסקאות", html.includes('href="/deals/afula"') && html.includes("120") && html.includes("980,000"));
+  check("לוגו משרד", html.includes('href="/agency?slug=hadar"') && html.includes("משרד הדר") && html.includes('href="/afula/מתווכים"'));
+  check("מדריך", html.includes("/article?slug=" + encodeURIComponent("מדריך-השכונות-של-עפולה-dd9519"))
+    && html.includes("הבלוג של יועצי")
+    && !html.includes(">בלוג המתווכים<"));
+  check("חיפושים נוספים ב-HTML", html.includes("חיפושים נוספים") && html.includes("/afula/דירות-גן") && html.includes("/prices"));
+  check("התראה בתוך הדף", html.includes("data-land-alert") && html.includes("קבלו התראה") && !html.includes("land-bar"));
+  check("כרטיס ראשון eager", html.includes('fetchpriority="high"') && html.includes("/render/image/") && html.includes('rel="preload" as="image"'));
+  check("תמונה זרה בחוץ", !html.includes("evil.example"));
+  check("script לא נשבר", !html.includes("</script><b>"));
+  check("JSON-LD", types.some((t) => t.includes("CollectionPage"))
+    && types.some((t) => t.includes("BreadcrumbList"))
+    && types.some((t) => t.includes("City"))
+    && !!crumbs
+    && crumbs.itemListElement?.[0]?.name === "דף הבית"
+    && crumbs.itemListElement?.[1]?.name === "עפולה"
+    && crumbs.itemListElement?.[1]?.item === SITE + "/afula");
+  check("FAQ רק מהגלוי", !!faq && questions.length === faq.mainEntity!.length
+    && questions.every((q, i) => q[1] === faq.mainEntity![i].name && q[2] === faq.mainEntity![i].acceptedAnswer.text));
+  const hubOnly = (html.split('id="hubBody"')[1] || "").split("<!--/hub-->")[0];
+  check("בלי מקף ארוך", !/[—–―]/.test(hubOnly));
+  check("בלי הבטחות", !html.includes("מכל משרדי התיווך") && !html.includes("תמונות לכל מודעה") && !html.includes("בכל מודעה"));
+  check("השכרה עם לחודש ותגית", html.includes("לחודש") && html.includes(">להשכרה<") && html.includes(">למכירה<"));
+  check("מסחרי וחדר אחד", html.includes(">מסחרי<") && html.includes("חדר אחד") && !html.includes("1 חדרים"));
+  check("מקום אחד בכרטיס", html.includes("מרכז העיר") && !html.includes("כפר גדעון")
+    && html.includes("דירה 2 חדרים בשרת 10"));
+  check("כותרת מסחרית לא נחתכת", html.includes("חנות, היצירה 3 - 230 מ״ר"));
+  check("שכירות למ״ר", html.includes("למ״ר לחודש"));
+  check("מספר משרדים מהמסד", html.includes("משרדי תיווך · 4"));
+  const guideCard = (html.split('class="hub-guides"')[1] || "").split("</section>")[0];
+  check("קטגוריית מדריך פעם אחת", (guideCard.match(/class="kicker"/g) || []).length === 1
+    && (guideCard.split("הבלוג").length - 1) === 1);
+  check("מטמון", (res.headers.get("Cache-Control") || "").includes("must-revalidate")
+    && (res.headers.get("Netlify-CDN-Cache-Control") || "").includes("max-age=3600"));
+}
+
+{
+  resetLastGood();
+  mode = "down";
+  const res = await run(SITE + "/afula");
+  const html = await res.text();
+  check("כשל מסד: 503", res.status === 503);
+  check("כשל מסד: בלי noindex", !/noindex/.test(html));
+  check("כשל מסד: canonical", html.includes('rel="canonical" href="https://shuknadlan.co.il/afula"'));
+  check("כשל מסד: no-store ו-Retry-After", res.headers.get("Cache-Control") === "no-store"
+    && res.headers.get("Netlify-CDN-Cache-Control") === "no-store"
+    && res.headers.get("Retry-After") === "60");
+}
+
+{
+  resetLastGood();
+  mode = "empty";
+  const res = await run(SITE + "/afula");
+  const html = await res.text();
+  check("רשימה ריקה: 200 בלי noindex", res.status === 200 && !/noindex/.test(html) && html.includes("אין כרגע מודעות פעילות"));
+}
+
+{
+  resetLastGood();
+  mode = "many";
+  const phone = await run(SITE + "/afula", { "sec-ch-ua-mobile": "?1", "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile" });
+  const phoneHtml = await phone.text();
+  const desk = await run(SITE + "/afula", { "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" });
+  const deskHtml = await desk.text();
+  check("טלפון וסורק: אותם 6 כרטיסים", (phoneHtml.match(/class="land-card"/g) || []).length === 6
+    && (deskHtml.match(/class="land-card"/g) || []).length === 6);
+  const css = readFileSync(new URL("../assets/city-hub.css", import.meta.url), "utf8");
+  check("בטלפון מוסתרים כרטיסים 5 ו-6", css.includes("nth-child(n + 5)") && css.includes("display: none"));
+}
+
+{
+  mode = "ok";
+  const res = await run(SITE + "/afula/" + encodeURIComponent("דירות-למכירה"));
+  const html = await res.text();
+  check("קטגוריה לא נעצרת כאן", res.status === 200 && !html.includes('id="hubBody" data-ssr="1"') && !html.includes("מודעות אחרונות"));
+  const brokers = await run(SITE + "/afula/" + encodeURIComponent("מתווכים"));
+  const brokersHtml = await brokers.text();
+  check("מתווכים לא נעצרים כאן", !brokersHtml.includes('id="hubBody" data-ssr="1"'));
+}
+
+if (failed) {
+  console.log(`\n✗ ${failed} כשלו`);
+  process.exit(1);
+}
+console.log("\n✓ דף העיר /afula");

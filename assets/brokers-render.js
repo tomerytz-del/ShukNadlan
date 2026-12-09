@@ -22,7 +22,7 @@
      אותו. השורה הראשונה של כל עיר נקראת ב-scripts/check_canonical.py. */
   var CITIES = [
     { slug: "afula", name: "עפולה", market: "afula-emek",
-      cityId: "c2a8426f-7bac-4c48-bcb5-53a5ca06f001", home: "/", homeLabel: "עפולה והעמק" },
+      cityId: "c2a8426f-7bac-4c48-bcb5-53a5ca06f001", home: "/", homeLabel: "עפולה והעמק", hub: "/afula" },
     { slug: "haifa", name: "חיפה", market: "haifa",
       cityId: "751fcf13-a02b-4370-97a5-fc4ec42ea4fe", home: "/haifa", homeLabel: "חיפה והסביבה" },
     { slug: "kiryat-ata", name: "קריית אתא", market: "krayot",
@@ -76,6 +76,7 @@
       cityId: c.cityId,
       market: c.market,
       home: c.home,
+      hub: c.hub || "",
       homeLabel: c.homeLabel,
       also: also,
     };
@@ -309,6 +310,17 @@
     return html;
   }
 
+  /* העיר יושבת ב-addressLocality. streetAddress נשאר הרחוב בלבד. */
+  function streetWithoutCity(address, city) {
+    var raw = String(address || "").replace(/\s+/g, " ").trim();
+    var place = String(city || "").trim();
+    if (!raw || !place) return raw;
+    if (raw === place) return "";
+    var escCity = place.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    var stripped = raw.replace(new RegExp("(?:\\s*,\\s*|\\s+)" + escCity + "\\s*$"), "").replace(/[,\s]+$/, "").trim();
+    return stripped === place ? "" : stripped;
+  }
+
   function entry(name, url, locality) {
     return {
       "@type": ["LocalBusiness", "RealEstateAgent"],
@@ -329,7 +341,10 @@
       if (!agencies[i].slug) continue;
       n += 1;
       var office = entry(String(agencies[i].name || "משרד תיווך"), site + "/agency?slug=" + encodeURIComponent(agencies[i].slug), p.cityName);
-      if (agencies[i].address) office.address.streetAddress = String(agencies[i].address);
+      if (agencies[i].address) {
+        var street = streetWithoutCity(String(agencies[i].address), p.cityName);
+        if (street) office.address.streetAddress = street;
+      }
       items.push({ "@type": "ListItem", position: n, item: office });
     }
     for (var j = 0; j < agents.length; j++) {
@@ -360,7 +375,7 @@
         "@type": "BreadcrumbList",
         itemListElement: [
           { "@type": "ListItem", position: 1, name: "דף הבית", item: site + "/" },
-          { "@type": "ListItem", position: 2, name: p.cityName, item: site + p.home },
+          { "@type": "ListItem", position: 2, name: p.cityName, item: site + (p.hub || p.home) },
           { "@type": "ListItem", position: 3, name: p.h1, item: url },
         ],
       },
