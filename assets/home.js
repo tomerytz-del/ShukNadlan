@@ -1085,7 +1085,7 @@ const PROPERTY_SELECT =
   'location_precision, location_radius_m, ' +
   /* ‏P1-U1: מי מפרסם את הנכס - לסינון משרדים ויועצי נדל״ן לפי התמחות ואזור */
   'agent_id, agency_id, ' +
-  'video_poster_url, agencies(name, logo_url, cover_url), neighborhoods(name,is_planned)';
+  'video_poster_url, agencies!properties_agency_id_fkey(name, logo_url, cover_url), neighborhoods(name,is_planned)';
 
 const shapeProperty = p => ({
   ...p,
