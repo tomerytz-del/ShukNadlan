@@ -24866,6 +24866,7 @@ async function pshRender(){
     .map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
   document.getElementById('pshAdd').disabled = !sel.options.length;
 }
+let pshDirty = false;
 async function pshCall(agencyId, excluded, reason){
   const { data, error } = await sb.rpc('set_property_share_exclusion',
     { p_property_id: pshProperty.id, p_agency_id: agencyId, p_excluded: excluded, p_reason: reason || null });
@@ -24874,6 +24875,7 @@ async function pshCall(agencyId, excluded, reason){
     err.textContent = (data && shareErrorMessages[data.error]) || (data && data.error === 'invalid_agency' ? 'משרד לא תקין' : 'שגיאה: ' + heErr(error || { message: data.error }));
     return false;
   }
+  pshDirty = true;
   showToast(excluded ? 'הנכס הוסר מהמשרד ולא יופץ אליו שוב' : 'ההחרגה הוסרה. לחצו "עדכון הפצה" כדי להפיץ שוב');
   await pshRender();
   return true;
@@ -24882,6 +24884,7 @@ async function openPropertyShareExclusions(p, btn){
   const dlg = document.getElementById('pshDialog');
   if (!dlg) return;
   pshProperty = p;
+  pshDirty = false;
   document.getElementById('pshProp').textContent = p.title || '';
   document.getElementById('pshReason').value = '';
   await pshOfficeList();
@@ -24889,7 +24892,7 @@ async function openPropertyShareExclusions(p, btn){
   if (!dlg.open) dlg.showModal();
   if (!dlg._pshBound){
     dlg._pshBound = true;
-    document.getElementById('pshClose').addEventListener('click', ()=>{ dlg.close(); loadProperties(currentAgent && currentAgent.id); });
+    document.getElementById('pshClose').addEventListener('click', ()=>{ dlg.close(); if (pshDirty) loadProperties(currentAgent && currentAgent.id); });
     document.getElementById('pshForm').addEventListener('submit', async e=>{
       e.preventDefault();
       const id = document.getElementById('pshOffice').value;
