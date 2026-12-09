@@ -16099,8 +16099,10 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
 
   // הדגל נקרא בנפרד בפתיחת העריכה: ממתינים לו, כדי ששמירה מהירה לא תשאיר אותו כמו שהיה
   await npNoFeeLoad;
+  await npLeaseLoad;
   const payload = {
     ...npNoFeePayload(),
+    ...npLeasePayload(),
     title: document.getElementById('npTitle').value,
     category: currentCategory,
     property_type: document.getElementById('npType').value,
@@ -16465,6 +16467,7 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
   renderPropertyStatusPanel(null);
   pfShowStep(1);
   editingPropertyId = null;
+  loadLeaseEnd(null);
   syncPublishDestRow();
   editingPropertyOriginalAddress = null;
   editingPropertyApproxPin = null;
@@ -18904,6 +18907,23 @@ function askClosingDetails(property){
   return { sale_closed_price: price, sale_closed_on: on };
 }
 
+/* תום חוזה השכירות (lease_ends_on, 20280222090000). נשאל בסימון "הושכר": 60 יום לפני
+   הסיום היומן פותח משימה לפנות לבעלים. ריק, ביטול או תאריך שעבר = לא דווח (null), ונכתב
+   גם הוא: נכס שהושכר, חזר לשוק והושכר שוב היה נשאר עם התאריך הישן. */
+function parseLeaseEnd(raw, today){
+  const v = String(raw || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(v + 'T00:00:00Z');
+  if (isNaN(d) || d.toISOString().slice(0, 10) !== v || v < today) return null;
+  return v;
+}
+function askLeaseEnd(){
+  return parseLeaseEnd(prompt(
+    'עד מתי החוזה עם הדייר/ת? (YYYY-MM-DD)\n\n'
+    + '60 יום לפני הסיום תיפתח ביומן משימה לפנות לבעלים.\n'
+    + 'ביטול או שדה ריק - לא לדווח.', ''), isoToday());
+}
+
 /* איך נסגרה המכירה (sale_closed_via, 20280204090000). שאלה נפרדת ממחיר הסגירה:
    מי שוויתר/ה על המחיר עדיין יכול/ה לומר איך נמכר. ריק או ביטול = לא דווח, ולא
    "דרך המשרד": ברירת מחדל שמסומנת מראש הייתה מזהמת את המספר שהשאלה באה לנקות. */
@@ -19134,6 +19154,7 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
   if (nextStatus === 'sold' || nextStatus === 'rented'){
     patch.closed_via_platform = askClosedViaPlatform(nextStatus);
   }
+  if (nextStatus === 'rented') patch.lease_ends_on = askLeaseEnd();
 
   const original = actionLabel(btn);
   if (btn){ btn.disabled = true; setActionLabel(btn, 'מעדכן…'); }
@@ -19149,6 +19170,11 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
   }
   if (error && 'closed_via_platform' in patch && /closed_via_platform/.test(String(error.message || ''))){
     delete patch.closed_via_platform;
+    error = propUpdateError(
+      await sb.from('properties').update(patch).eq('id', property.id).select('id'), deniedMsg);
+  }
+  if (error && 'lease_ends_on' in patch && /lease_ends_on/.test(String(error.message || ''))){
+    delete patch.lease_ends_on;
     error = propUpdateError(
       await sb.from('properties').update(patch).eq('id', property.id).select('id'), deniedMsg);
   }
@@ -19196,7 +19222,11 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
 function refreshOpenPropertyStatusPanel(propertyId){
   if (editingPropertyId !== propertyId) return;
   const fresh = propRowById(propertyId);
-  if (fresh) renderPropertyStatusPanel(fresh, myPropertyAgentId);
+  if (fresh){
+    renderPropertyStatusPanel(fresh, myPropertyAgentId);
+    // סימון "הושכר" מתוך הטופס פותח את שדה תום החוזה, ויציאה ממנו סוגרת אותו
+    loadLeaseEnd(fresh);
+  }
 }
 
 /* מחיקה סופית. שני אישורים ולא אחד: זו הפעולה היחידה בכרטיס שאין ממנה דרך
@@ -20890,6 +20920,27 @@ function loadNoBrokerFee(p){
     if (data.no_broker_fee && !npCondTouched && sel.value === 'new_from_contractor') sel.value = NO_FEE_CONDITION;
   })().catch(()=>{});
 }
+/* תום חוזה השכירות (lease_ends_on, 20280222090000): שדה בטופס רק לנכס שהושכר. נקרא בנפרד ולא
+   ברשימת העמודות (האתר עולה לפני המיגרציה), ונכתב רק כשיש מה לכתוב או כשידוע שהעמודה קיימת. */
+let npLeaseKnownFor = null, npLeaseLoad = Promise.resolve();
+function npLeasePayload(){
+  const input = document.getElementById('npLeaseEnds');
+  if (input.closest('.field').hidden) return {};
+  const v = input.value || null;
+  return (v || (editingPropertyId && npLeaseKnownFor === editingPropertyId)) ? { lease_ends_on: v } : {};
+}
+function loadLeaseEnd(p){
+  const input = document.getElementById('npLeaseEnds');
+  npLeaseKnownFor = null; input.value = '';
+  input.closest('.field').hidden = !(p && p.status === 'rented');
+  npLeaseLoad = (async ()=>{
+    if (!p || !p.id || p.status !== 'rented') return;
+    const { data, error } = await sb.from('properties').select('lease_ends_on').eq('id', p.id).maybeSingle();
+    if (error || !data || editingPropertyId !== p.id) return;
+    npLeaseKnownFor = p.id;
+    if (!input.value) input.value = data.lease_ends_on || '';
+  })().catch(()=>{});
+}
 function openEditProperty(p){
   editingPropertyId = p.id;
   // בלוק הסטטוס ראשון בטופס — זו הפעולה שמחפשים כשנכנסים ל"עריכה" בלי
@@ -20959,6 +21010,7 @@ function openEditProperty(p){
   document.getElementById('npOwnerPhone').value = owner?.owner_phone || '';
   document.getElementById('npCondition').value = p.condition || '';
   loadNoBrokerFee(p);
+  loadLeaseEnd(p);
   document.getElementById('npProjectStatus').value = p.project_status || '';
   document.getElementById('npMoveInDate').value = p.move_in_date || '';
   document.getElementById('npMoveInSoon').checked = !!p.move_in_soon;
@@ -29278,6 +29330,8 @@ const AGENDA_AUTO_KINDS = [
     sub:'שבוע לפני שהבלעדיות בהסכם חתום נגמרת - לחדש או לסכם עם הלקוח/ה.' },
   { kind:'listing_expiry',     title:'תוקף מודעה שנגמר',
     sub:'שבוע לפני שתוקף ההתקשרות על נכס פעיל נגמר והמודעה יורדת מהמדפים.' },
+  { kind:'lease_end',          title:'שכירות שמסתיימת',
+    sub:'60 יום לפני שחוזה שכירות של נכס שהושכר נגמר - לפנות לבעלים: שכירות חדשה, דייר/ת חדש/ה או מכירה.' },
   { kind:'showing_feedback',   title:'לחזור ללקוח/ה אחרי סיור',
     sub:'הלקוח/ה ענה/תה איך היה הסיור - משימה לחזור עם הצעה, או לשלוח נכסים אחרים.' },
 ];
