@@ -18209,6 +18209,11 @@ function buildPropertyCard(p, agentId){
         onClick:btn => toggleShareExposure(p, btn, agentId),
       });
       addQuickAction(actions, {
+        label:'הסתרה ממשרד', icon:'close',
+        title:'להחריג משרד מסוים מהנכס הזה בלבד, בלי לגעת בשאר הנכסים',
+        onClick:btn => openPropertyShareExclusions(p, btn),
+      });
+      addQuickAction(actions, {
         label:'ביטול שת״פ', icon:'close', tone:'red', cls:'pc-unshare',
         title:'הפסקת השיתוף - הנכס יורד מרשימת השת״פ של המשרדים',
         onClick:btn => unshareProperty(p, btn, agentId),
@@ -24533,6 +24538,8 @@ document.getElementById('savedSearchRefreshBtn').addEventListener('click', ()=> 
    לפי המשרד של המשתמש/ת המחובר/ת — ולכן הוא לא מקבל פרמטר של מזהה.        */
 let sharePartnerAgencies = [];      // כל המשרדים בפלטפורמה חוץ מהמשרד שלי
 let shareExcludedIds = new Set();   // המשרדים שהוסרו מהשת"פ שלי
+let shareExcludedReasons = {};      // agency_id → למה (של הסוכן/ת בלבד, ב7)
+let shareReasonColumn = true;       // false אחרי כשל על העמודה (המיגרציה עוד לא רצה)
 let sharedWithMeRows = [];
 let propertyShareCounts = {};       // property_id → כמה משרדים קיבלו את הנכס
 let shareFeatureReady = false;      // false כל עוד המיגרציה לא רצה בפרויקט
@@ -24557,7 +24564,10 @@ async function loadSharePartners(agent){
 
   const [agenciesRes, exclusionsRes, modeRes] = await Promise.all([
     sb.from('agencies').select('id, name'),
-    sb.from('agent_share_exclusions').select('agency_id').eq('agent_id', agent.id),
+    // ‏reason (‏20280228090000) בנפרד: לפני המיגרציה נופלים לשאילתה בלעדיה
+    sb.from('agent_share_exclusions').select('agency_id, reason').eq('agent_id', agent.id)
+      .then(r => (r.error && /reason/.test(r.error.message || ''))
+        ? sb.from('agent_share_exclusions').select('agency_id').eq('agent_id', agent.id) : r),
     // ‏share_mode (‏20270715090000) בנפרד, עם נפילה: לפני המיגרציה המצב נגזר מההסרות
     sb.from('agency_members').select('share_mode').eq('id', agent.id).maybeSingle(),
   ]);
@@ -24581,6 +24591,7 @@ async function loadSharePartners(agent){
     .filter(a => a.id !== agent.agency_id)
     .sort((a, b) => String(a.name).localeCompare(String(b.name), 'he'));
   shareExcludedIds = new Set((exclusionsRes.data || []).map(r => r.agency_id));
+  shareExcludedReasons = Object.fromEntries((exclusionsRes.data || []).filter(r => r.reason).map(r => [r.agency_id, r.reason]));
   shareModeReady = !modeRes.error;
   shareMode = !modeRes.error && modeRes.data && modeRes.data.share_mode
     ? modeRes.data.share_mode : (shareExcludedIds.size ? 'selected' : 'all');
@@ -24637,6 +24648,16 @@ function renderSharePartners(){
     label.appendChild(cb);
     label.appendChild(document.createTextNode(' ' + a.name));
     listEl.appendChild(label);
+    // סיבה לחסימה: רק למשרד שהוסר, ורק לסוכן/ת. המשרד לא רואה אותה.
+    if (shareExcludedIds.has(a.id)){
+      const why = document.createElement('input');
+      why.type = 'text'; why.maxLength = 200; why.className = 'sp-reason';
+      why.placeholder = 'למה? (לא חובה, רק אתם רואים)';
+      why.value = shareExcludedReasons[a.id] || '';
+      why.setAttribute('aria-label', 'סיבה לחסימת ' + a.name);
+      why.addEventListener('input', ()=>{ shareExcludedReasons[a.id] = why.value; });
+      listEl.appendChild(why);
+    }
   });
 }
 
@@ -24661,9 +24682,17 @@ async function saveSharePartners(){
   }
 
   if (!error && excluded.length){
-    ({ error } = await sb.from('agent_share_exclusions').upsert(
-      excluded.map(id => ({ agent_id: currentAgent.id, agency_id: id })),
-      { onConflict: 'agent_id,agency_id', ignoreDuplicates: true }));
+    // עם סיבה: upsert שמעדכן. לפני המיגרציה (אין עמודה) - כמו קודם, בלעדיה
+    const rowsOf = withReason => excluded.map(id => withReason
+      ? { agent_id: currentAgent.id, agency_id: id, reason: String(shareExcludedReasons[id] || '').trim().slice(0, 200) || null }
+      : { agent_id: currentAgent.id, agency_id: id });
+    ({ error } = await sb.from('agent_share_exclusions').upsert(rowsOf(shareReasonColumn),
+      { onConflict: 'agent_id,agency_id', ignoreDuplicates: !shareReasonColumn }));
+    if (error && shareReasonColumn && /reason/.test(error.message || '')){
+      shareReasonColumn = false;
+      ({ error } = await sb.from('agent_share_exclusions').upsert(rowsOf(false),
+        { onConflict: 'agent_id,agency_id', ignoreDuplicates: true }));
+    }
   }
   if (!error && included.length){
     ({ error } = await sb.from('agent_share_exclusions')
@@ -24803,6 +24832,76 @@ async function toggleShareExposure(p, btn, agentId){
   showToast(next === 'partial'
     ? 'החשיפה בשת״פ חלקית: בלי מספר בית ובלי תמונות'
     : 'החשיפה בשת״פ מלאה');
+}
+
+/* הסתרת נכס בודד ממשרד מסוים (ב7): property_share_exclusions + set_property_share_exclusion.
+   הדיאלוג מציג את ההחרגות הקיימות (עם "הסרה"), ובורר משרד חדש + סיבה. הסיבה נראית
+   לבעל/ת הנכס בלבד. החזרת משרד אינה מפיצה מחדש: "עדכון הפצה". */
+let pshProperty = null, pshAgencyNames = {};
+async function pshOfficeList(){
+  if (!sharePartnerAgencies.length){
+    const { data } = await sb.from('agencies').select('id, name');
+    sharePartnerAgencies = (data || []).filter(a => a.id !== (currentAgent && currentAgent.agency_id))
+      .sort((x, y) => String(x.name).localeCompare(String(y.name), 'he'));
+  }
+  pshAgencyNames = Object.fromEntries(sharePartnerAgencies.map(a => [a.id, a.name]));
+  return sharePartnerAgencies;
+}
+async function pshRender(){
+  const err = document.getElementById('pshErr');
+  err.textContent = '';
+  const { data, error } = await sb.from('property_share_exclusions').select('agency_id, reason').eq('property_id', pshProperty.id);
+  if (error){
+    err.textContent = missingSchema(error) ? 'הסתרה ממשרד עוד לא הופעלה בפרויקט הזה.' : 'שגיאה בטעינה: ' + heErr(error);
+    return;
+  }
+  const rows = data || [];
+  const taken = new Set(rows.map(r => r.agency_id));
+  const list = document.getElementById('pshList');
+  list.innerHTML = rows.length
+    ? '<p class="set-field-label">מוסתר מ:</p>' + rows.map(r => `<div class="psh-row"><span>${esc(pshAgencyNames[r.agency_id] || 'משרד')}${r.reason ? ' - ' + esc(r.reason) : ''}</span> <button type="button" class="ui-btn ui-btn--secondary" data-psh-undo="${esc(r.agency_id)}">החזרה</button></div>`).join('')
+    : '<p class="ui-hint"><span>הנכס לא מוסתר משום משרד.</span></p>';
+  const sel = document.getElementById('pshOffice');
+  sel.innerHTML = sharePartnerAgencies.filter(a => !taken.has(a.id))
+    .map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+  document.getElementById('pshAdd').disabled = !sel.options.length;
+}
+async function pshCall(agencyId, excluded, reason){
+  const { data, error } = await sb.rpc('set_property_share_exclusion',
+    { p_property_id: pshProperty.id, p_agency_id: agencyId, p_excluded: excluded, p_reason: reason || null });
+  const err = document.getElementById('pshErr');
+  if (error || (data && data.error)){
+    err.textContent = (data && shareErrorMessages[data.error]) || (data && data.error === 'invalid_agency' ? 'משרד לא תקין' : 'שגיאה: ' + heErr(error || { message: data.error }));
+    return false;
+  }
+  showToast(excluded ? 'הנכס הוסר מהמשרד ולא יופץ אליו שוב' : 'ההחרגה הוסרה. לחצו "עדכון הפצה" כדי להפיץ שוב');
+  await pshRender();
+  return true;
+}
+async function openPropertyShareExclusions(p, btn){
+  const dlg = document.getElementById('pshDialog');
+  if (!dlg) return;
+  pshProperty = p;
+  document.getElementById('pshProp').textContent = p.title || '';
+  document.getElementById('pshReason').value = '';
+  await pshOfficeList();
+  await pshRender();
+  if (!dlg.open) dlg.showModal();
+  if (!dlg._pshBound){
+    dlg._pshBound = true;
+    document.getElementById('pshClose').addEventListener('click', ()=>{ dlg.close(); loadProperties(currentAgent && currentAgent.id); });
+    document.getElementById('pshForm').addEventListener('submit', async e=>{
+      e.preventDefault();
+      const id = document.getElementById('pshOffice').value;
+      if (!id) return;
+      const ok = await pshCall(id, true, document.getElementById('pshReason').value.trim());
+      if (ok) document.getElementById('pshReason').value = '';
+    });
+    document.getElementById('pshList').addEventListener('click', e=>{
+      const b = e.target.closest('[data-psh-undo]');
+      if (b) pshCall(b.dataset.pshUndo, false, null);
+    });
+  }
 }
 
 /* "אימתתי" (ב12): properties.verified_at = עכשיו, לפי שעון המסד ('now' ולא שעון
