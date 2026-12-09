@@ -74,6 +74,9 @@ Deno.serve(async (req: Request) => {
     p_source: source,
     p_city: city,
     p_items: rec.items,
+    // מנה שאינה האחרונה של עיר שנשלחת בכמה קריאות: בלי סימון הסרות. נשלח רק כשנכון,
+    // כדי שהפריסה לפני המיגרציה לא תשבור קליטה רגילה.
+    ...(rec.partial === true ? { p_partial: true } : {}),
   });
   if (error) {
     console.error("listing-inventory-intake rpc failed", error.message);
