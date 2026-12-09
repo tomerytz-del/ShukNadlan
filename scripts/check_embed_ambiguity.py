@@ -259,15 +259,15 @@ def scan(text, pairs):
             if MARK in lines[ln - 1]:
                 continue
             before = text[max(0, m.start() - 12):m.start()]
-            if re.search(r'(from|into|table|join|on|update|function|\.rpc)\s*\(?$', before):
-                continue  # SQL ולא embed
+            # SQL ולא embed: מילת מפתח ורווח בלבד. בלי `(` אחריה, כדי שקריאה כמו
+            # foo(sb.from('x').select('agencies(...)')) לא תדלג על ה-embed שבתוכה.
+            if re.search(r'\b(from|into|table|join|update)\s+$', before, re.I):
+                continue
             par = parent_of(text, m.start())
             if par is None:
                 out.append((ln, target, None, max(related[target].values())))
             elif par in related[target]:
                 out.append((ln, target, par, related[target][par]))
-            elif par == target:
-                continue
     return out
 
 

@@ -45,6 +45,7 @@ CODE_URL = "url + '/rest/v1/properties?select=id,agencies(name)'"
 CODE_CONST = "const SEL = 'id, agencies(name)';"
 CODE_MARKED = "const SEL = 'id, agencies(name)'; // embed-ok"
 CODE_COMMENT = "// ‏(agencies(name)) לא ב-embed\nsb.from('properties').select('id')"
+CODE_IN_CALL = "run(sb.from('properties').select('*, agencies(name)'))"
 CODE_SQL = "create table x as select * from agencies(1)"
 
 CASES = [
@@ -61,6 +62,7 @@ CASES = [
     ('מחרוזת בלי אב ידוע נחסמת', [BASE, JUNCTION], CODE_CONST, 1),
     ('embed-ok על השורה מתיר', [BASE, JUNCTION], CODE_MARKED, 0),
     ('הערה שמזכירה embed אינה נספרת', [BASE, JUNCTION], CODE_COMMENT, 0),
+    ('embed בתוך קריאה לפונקציה נבדק', [BASE, JUNCTION], CODE_IN_CALL, 1),
     ('קריאת SQL אינה embed', [BASE, JUNCTION], CODE_SQL, 0),
 ]
 
