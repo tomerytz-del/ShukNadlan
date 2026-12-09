@@ -103,6 +103,7 @@ import {
   streetWords,
   boardInteractiveForReply,
   boardPresentationLog,
+  boardAreaNote,
   boardRankNote,
   boardSearchStatus,
   boardStatusFields,
@@ -110,6 +111,7 @@ import {
   boardVerifyFields,
   boardToolFields,
   dropPctOf,
+  removedDaysOf,
   fetchBoardListings,
   fetchPriceDropIds,
   presentBoardListings,
@@ -935,6 +937,13 @@ const TOOLS: Anthropic.Tool[] = [
           description:
             "רק מודעות יד2 ומדלן שירדו במחיר לפחות כך באחוזים ב-30 הימים האחרונים ('מודעות שירדו במחיר', " +
             "'ירידה של 5% ומעלה'). 1 עד 50, ו'ירדו במחיר' בלי מספר = 5. לא משפיע על הנכסים של הסוכנים.",
+        },
+        removed_within_days: {
+          type: "number",
+          description:
+            "רק מודעות יד2 ומדלן שירדו מהלוח ב-N הימים האחרונים ('מודעות שירדו מהלוח', 'מה ירד לאחרונה', " +
+            "'מודעות שירדו ולא נמכרו'). 1 עד 90, ובלי מספר = 30. במקום המודעות שבאוויר, ולא יחד איתן. " +
+            "אינו אומר שהנכס נמכר. לא משפיע על הנכסים של הסוכנים.",
         },
         limit: { type: "integer", description: "ברירת מחדל 10, מקסימום 20." },
       },
@@ -4258,6 +4267,8 @@ async function boardSection(
     neighborhoodIds?: readonly string[];
     /** רק מודעות שירדו במחיר לפחות כך באחוזים ב-30 הימים האחרונים (listing_inventory_price_drop_ids). */
     minDropPct?: unknown;
+    /** רק מודעות שירדו מהלוח בימים האחרונים, במקום מה שבאוויר (listing_inventory.removed_at). */
+    removedDays?: unknown;
   },
 ): Promise<Record<string, unknown>> {
   if (!shouldAttachBoardListings(filters)) return boardStatusFields("skipped_feature");
@@ -4279,6 +4290,49 @@ async function boardSection(
     maxRooms: filters.maxRooms,
   });
   if (!criteria) return boardStatusFields("unavailable");
+  // שם אזור שלא זוהה כשכונה (רחוב, כינוי) ואין בו מודעה בטקסט: לא מסננים לאפס אלא חוזרים לעיר, ואומרים זאת.
+  const areaNotFound = !!(areaText || filters.neighborhoodIds?.length) && !areaIds.length;
+  const widenToCity = async (): Promise<Record<string, unknown>> => {
+    const wide = await boardSection(ctx, scope, tool, { ...filters, area: undefined });
+    return wide.board_status === "matches"
+      ? {
+        ...wide,
+        board_area_note: areaText
+          ? `לא זוהתה שכונה בשם "${areaText}" בלוחות, ולכן אלה מודעות מכל העיר ולא מהאזור. אמרי זאת.`
+          : "אין בלוחות מודעה שמציינת את שכונת הלקוח/ה, ולכן אלה מודעות מכל העיר. אמרי זאת.",
+      }
+      : wide;
+  };
+  // מודעות שירדו מהלוח: במקום מה שבאוויר, ביד2 ובמדלן בלבד (פוסט שנמחק מפייסבוק נמחק מהטבלה, לא מסומן).
+  // סינון ירידת מחיר חל על מודעות שבאוויר, ולכן הבקשה השנייה אינה מופעלת, ואומרים זאת.
+  const removedDays = removedDaysOf(filters.removedDays);
+  if (removedDays !== null){
+    criteria.removedWithinDays = removedDays;
+    const found = await fetchBoardListings(ctx.supabase, criteria, ["yad2", "madlan"]);
+    if (!found) return boardStatusFields("unavailable");
+    if (!found.rows.length && areaNotFound) return widenToCity();
+    if (!found.rows.length){
+      return {
+        board_status: "none",
+        board_say: `בלוחות יד 2 ומדלן אין מודעות שירדו מהלוח ב-${removedDays} הימים האחרונים לפי הסינון.`,
+        board_note: "החיפוש בלוחות רץ ואין מודעה שירדה. כתבי את board_say כמו שהוא, בתוך התשובה. בלי הודעה נוספת.",
+      };
+    }
+    const shown = presentBoardListings(found.rows, found.total, { buttons: !!ctx.outbox, removed: true });
+    if (!shown) return boardStatusFields("unavailable");
+    if (ctx.outbox && shown.message) {
+      ctx.pendingBoard = { lines: shown.lines, message: shown.message, tool, logged: shown.logged };
+    }
+    return {
+      ...boardToolFields(shown),
+      ...boardStatusFields("matches"),
+      ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length),
+      board_removed_note:
+        `מודעות הלוחות הן אלה שירדו ב-${removedDays} הימים האחרונים, החדשות ביותר קודם. ` +
+        (dropPctOf(filters.minDropPct) !== null ? "סינון ירידת המחיר לא הופעל: הוא חל רק על מודעות שבאוויר. " : "") +
+        "הסינון חל על יד2 ומדלן בלבד, לא על הנכסים של הסוכנים.",
+    };
+  }
   // ירידת מחיר: המסד מחזיר את המזהים, והשאילתה הרגילה מסננת אותם. כשל (או מיגרציה
   // שעוד לא רצה) הוא unavailable ולא רשימה לא מסוננת שנראית כאילו סוננה.
   const dropPct = dropPctOf(filters.minDropPct);
@@ -4304,18 +4358,7 @@ async function boardSection(
   if (!boards && !facebook) return boardStatusFields("unavailable");
   const rows = [...(boards?.rows || []), ...(facebook?.rows || [])];
   const total = (boards?.total || 0) + (facebook?.total || 0);
-  // שם אזור שלא זוהה כשכונה (רחוב, כינוי) ואין בו מודעה בטקסט: לא מסננים לאפס אלא חוזרים לעיר, ואומרים זאת.
-  if (!rows.length && (areaText || filters.neighborhoodIds?.length) && !areaIds.length) {
-    const wide = await boardSection(ctx, scope, tool, { ...filters, area: undefined });
-    return wide.board_status === "matches"
-      ? {
-        ...wide,
-        board_area_note: areaText
-          ? `לא זוהתה שכונה בשם "${areaText}" בלוחות, ולכן אלה מודעות מכל העיר ולא מהאזור. אמרי זאת.`
-          : "אין בלוחות מודעה שמציינת את שכונת הלקוח/ה, ולכן אלה מודעות מכל העיר. אמרי זאת.",
-      }
-      : wide;
-  }
+  if (!rows.length && areaNotFound) return widenToCity();
   if (!rows.length) {
     const stock = await fetchBoardListings(ctx.supabase, boardCityStockCriteria(criteria), ["yad2", "madlan"]);
     return {
@@ -4462,7 +4505,10 @@ async function clientBoardRankedCore(
       }))
       : [];
     if (!boardRowsAll.length && !demandAll.length) {
-      if (r.status === "none") return boardStatusFields("none");
+      if (r.status === "none") {
+        const areaNote = boardAreaNote(r);
+        return { ...boardStatusFields("none"), ...(areaNote ? { board_area_note: areaNote } : {}) };
+      }
       return boardStatusFields("unavailable");
     }
     // חמש שורות בסך הכול, לפי ציון: ראשונות השורות עם הציון הגבוה, ובשוויון הלוח.
@@ -4485,10 +4531,12 @@ async function clientBoardRankedCore(
         };
       }
       const rankNote = boardRankNote(r, presented.shown);
+      const areaNote = boardAreaNote(r);
       return {
         ...boardToolFields(presented),
         ...boardStatusFields("matches"),
         ...(rankNote ? { board_rank_note: rankNote } : {}),
+        ...(areaNote ? { board_area_note: areaNote } : {}),
         ...(perRow ? { board_unverified: boardUnverified(presented) } : {}),
       };
     }
@@ -4517,6 +4565,11 @@ async function clientBoardRankedCore(
         const rankNote = boardRankNote(r, presented.shown);
         return rankNote ? { board_rank_note: rankNote } : {};
       })() : {}),
+      // גם בלי מודעות לוח מוצגות (רק פוסטים): האזור שלא נבדק נאמר
+      ...(() => {
+        const areaNote = boardAreaNote(r);
+        return areaNote ? { board_area_note: areaNote } : {};
+      })(),
       demand_heading: DEMAND_HEADING,
       demand_posts: demandListings(merged.demand),
       demand_shown: merged.demand.length,
@@ -4578,6 +4631,7 @@ async function toolSearchProperties(ctx: ToolContext, input: Record<string, unkn
     area: input.area,
     street: input.street,
     minDropPct: input.min_price_drop_pct,
+    removedDays: input.removed_within_days,
   });
   return {
     ok: true,
