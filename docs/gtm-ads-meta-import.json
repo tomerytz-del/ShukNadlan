@@ -297,6 +297,131 @@
           }
         ],
         "fingerprint": "0"
+      },
+      {
+        "accountId": "0",
+        "containerId": "0",
+        "triggerId": "810",
+        "name": "BLOCK — not production host",
+        "type": "CUSTOM_EVENT",
+        "notes": "חוסם את התגית כשהדף אינו על shuknadlan.co.il או www.shuknadlan.co.il (תצוגת Netlify, localhost). על האתר החי התנאי שקרי והתגית נורית כרגיל.",
+        "customEventFilter": [
+          {
+            "type": "MATCH_REGEX",
+            "parameter": [
+              {
+                "type": "TEMPLATE",
+                "key": "arg0",
+                "value": "{{_event}}"
+              },
+              {
+                "type": "TEMPLATE",
+                "key": "arg1",
+                "value": ".*"
+              }
+            ]
+          }
+        ],
+        "filter": [
+          {
+            "type": "MATCH_REGEX",
+            "parameter": [
+              {
+                "type": "TEMPLATE",
+                "key": "arg0",
+                "value": "{{Page Hostname}}"
+              },
+              {
+                "type": "TEMPLATE",
+                "key": "arg1",
+                "value": "^(www\\.)?shuknadlan\\.co\\.il$"
+              },
+              {
+                "type": "BOOLEAN",
+                "key": "negate",
+                "value": "true"
+              },
+              {
+                "type": "BOOLEAN",
+                "key": "ignore_case",
+                "value": "true"
+              }
+            ]
+          }
+        ],
+        "fingerprint": "0"
+      },
+      {
+        "accountId": "0",
+        "containerId": "0",
+        "triggerId": "811",
+        "name": "BLOCK — not production host pageview",
+        "type": "PAGEVIEW",
+        "notes": "חוסם את התגית כשהדף אינו על shuknadlan.co.il או www.shuknadlan.co.il (תצוגת Netlify, localhost). על האתר החי התנאי שקרי והתגית נורית כרגיל.",
+        "filter": [
+          {
+            "type": "MATCH_REGEX",
+            "parameter": [
+              {
+                "type": "TEMPLATE",
+                "key": "arg0",
+                "value": "{{Page Hostname}}"
+              },
+              {
+                "type": "TEMPLATE",
+                "key": "arg1",
+                "value": "^(www\\.)?shuknadlan\\.co\\.il$"
+              },
+              {
+                "type": "BOOLEAN",
+                "key": "negate",
+                "value": "true"
+              },
+              {
+                "type": "BOOLEAN",
+                "key": "ignore_case",
+                "value": "true"
+              }
+            ]
+          }
+        ],
+        "fingerprint": "0"
+      },
+      {
+        "accountId": "0",
+        "containerId": "0",
+        "triggerId": "812",
+        "name": "BLOCK — not production host init",
+        "type": "INIT",
+        "notes": "חוסם את התגית כשהדף אינו על shuknadlan.co.il או www.shuknadlan.co.il (תצוגת Netlify, localhost). על האתר החי התנאי שקרי והתגית נורית כרגיל.",
+        "filter": [
+          {
+            "type": "MATCH_REGEX",
+            "parameter": [
+              {
+                "type": "TEMPLATE",
+                "key": "arg0",
+                "value": "{{Page Hostname}}"
+              },
+              {
+                "type": "TEMPLATE",
+                "key": "arg1",
+                "value": "^(www\\.)?shuknadlan\\.co\\.il$"
+              },
+              {
+                "type": "BOOLEAN",
+                "key": "negate",
+                "value": "true"
+              },
+              {
+                "type": "BOOLEAN",
+                "key": "ignore_case",
+                "value": "true"
+              }
+            ]
+          }
+        ],
+        "fingerprint": "0"
       }
     ],
     "tag": [
@@ -393,6 +518,11 @@
         "firingTriggerId": [
           "802"
         ],
+        "blockingTriggerId": [
+          "810",
+          "811",
+          "812"
+        ],
         "fingerprint": "0",
         "tagFiringOption": "ONCE_PER_EVENT",
         "monitoringMetadata": {
@@ -433,7 +563,10 @@
           "consentStatus": "NOT_SET"
         },
         "blockingTriggerId": [
-          "803"
+          "803",
+          "810",
+          "811",
+          "812"
         ]
       },
       {
@@ -457,6 +590,11 @@
         ],
         "firingTriggerId": [
           "802"
+        ],
+        "blockingTriggerId": [
+          "810",
+          "811",
+          "812"
         ],
         "fingerprint": "0",
         "tagFiringOption": "ONCE_PER_EVENT",
@@ -528,6 +666,11 @@
         ],
         "firingTriggerId": [
           "802"
+        ],
+        "blockingTriggerId": [
+          "810",
+          "811",
+          "812"
         ],
         "paused": true,
         "fingerprint": "0",
@@ -611,7 +754,10 @@
           "consentStatus": "NOT_SET"
         },
         "blockingTriggerId": [
-          "803"
+          "803",
+          "810",
+          "811",
+          "812"
         ]
       }
     ]

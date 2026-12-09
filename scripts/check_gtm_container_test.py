@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import check_gtm_container as chk  # noqa: E402
+import gtm_production_host as host  # noqa: E402
 
 PIXEL_HTML = (
     "<script>!function(f,b,e,v,n,t,s){...}"
@@ -180,6 +181,10 @@ def main() -> int:
 
     case("sign_up ממתין לתגית ב-GTM ואינו ממצא",
          lambda c: drop_event(c, "sign_up", "both"),
+         None)
+
+    case("engaged_10s ממתין לתגית ב-GTM ואינו ממצא",
+         lambda c: drop_event(c, "engaged_10s", "both"),
          None)
 
     case("טריגר בלי תגית שנורית ממנו",
@@ -362,6 +367,7 @@ def main() -> int:
     ads_trig = {t["name"]: str(t["triggerId"]) for t in ads["trigger"]}
     ads_raw = json.dumps(ads, ensure_ascii=False)
     block_id = ads_trig.get("BLOCK — is_duplicate")
+    prod_block_ids = [ads_trig[name] for name, _kind in host.BLOCK_SPECS]
     lead_html = chk.param(ads_tags["meta pixel lead"], "html") or ""
     reg_html = chk.param(ads_tags["meta pixel completeregistration"], "html") or ""
     ads_checks = (
@@ -373,9 +379,11 @@ def main() -> int:
         ("אין UPD", not any(sig in ads_raw for sig in chk.UPD_SIGNATURES)),
         ("Lead נורה מ-generate_lead וחסום ב-is_duplicate",
          ads_tags["meta pixel lead"]["firingTriggerId"] == [ads_trig["CE — generate_lead"]]
-         and ads_tags["meta pixel lead"].get("blockingTriggerId") == [block_id]),
+         and ads_tags["meta pixel lead"].get("blockingTriggerId") == [block_id] + prod_block_ids),
         ("תגית ה-Ads ללידים חסומה ב-is_duplicate",
-         ads_tags["Ads — conversion generate_lead"].get("blockingTriggerId") == [block_id]),
+         ads_tags["Ads — conversion generate_lead"].get("blockingTriggerId") == [block_id] + prod_block_ids),
+        ("כל תגית בייבוא הקמפיינים חסומה מחוץ לאתר החי",
+         all(all(pid in (t.get("blockingTriggerId") or []) for pid in prod_block_ids) for t in ads["tag"])),
         ("CompleteRegistration נורה רק מ-sign_up",
          ads_tags["meta pixel completeregistration"]["firingTriggerId"] == [ads_trig["CE — sign_up"]]),
         ("אין Lead על sign_up",
@@ -399,6 +407,13 @@ def main() -> int:
     )
     for label, ok in ads_checks:
         print("[%s] gtm-ads-meta-import: %s" % ("תפס " if ok else "החמיץ", label))
+        failures += 0 if ok else 1
+
+    for name, kind in host.BLOCK_SPECS:
+        got = host.comparable_trigger(next(t for t in ads["trigger"] if t["name"] == name))
+        expect = host.comparable_trigger(host.block_trigger("0", name, kind, "0", "0"))
+        ok = got == expect
+        print("[%s] gtm-ads-meta-import: טריגר `%s` זהה לייבוא המארח" % ("תפס " if ok else "החמיץ", name))
         failures += 0 if ok else 1
 
     # ‏קובצי הייבוא שבריפו: מכולה בלי האירוע שלהם נכשלת, ואחרי מיזוג
@@ -458,6 +473,62 @@ def main() -> int:
     ok = any("מזהה מדידה שאינו" in p for p in problems)
     print("[%s] מזהה מדידה שני בתגית נפרדת" % ("תפס " if ok else "החמיץ"))
     failures += 0 if ok else 1
+
+    # ייבוא המארח: כל תגית בייצוא חסומה, engaged_10s מחובר, וההצלבה על הקובץ ירוקה.
+    # הקובץ עצמו נבדק מול הסקריפט ב-workflow (`gtm_production_host.py --check`).
+    prod_path = ROOT / "docs" / "gtm-production-host-import.json"
+    if not prod_path.exists():
+        print("[החמיץ] אין docs/gtm-production-host-import.json")
+        failures += 1
+    else:
+        prod = json.loads(prod_path.read_text(encoding="utf-8"))
+        built = host.build(json.loads((ROOT / "gtm" / "container.json").read_text(encoding="utf-8")))
+        same_file = prod == built
+        print("[%s] קובץ הייבוא הוא מה שהסקריפט בונה מהייצוא" % ("תפס " if same_file else "החמיץ"))
+        failures += 0 if same_file else 1
+
+        cv = prod["containerVersion"]
+        block_ids = [str(next(t["triggerId"] for t in cv["trigger"] if t["name"] == name))
+                     for name, _kind in host.BLOCK_SPECS]
+        covered = all(all(bid in [str(x) for x in (tag.get("blockingTriggerId") or [])] for bid in block_ids)
+                      for tag in cv["tag"])
+        export_names = {t["name"] for t in json.loads((ROOT / "gtm" / "container.json").read_text(encoding="utf-8"))["containerVersion"]["tag"]}
+        import_names = {t["name"] for t in cv["tag"]}
+        kept = export_names <= import_names and import_names - export_names == {host.ENGAGED_TAG}
+        engaged = next(t for t in cv["tag"] if t["name"] == host.ENGAGED_TAG)
+        params = chk.event_param_names(engaged)
+        fired = any(str(engaged.get("firingTriggerId", [None])[0]) == str(t["triggerId"])
+                    and chk.ce_event_name(t) == "engaged_10s"
+                    for t in cv["trigger"])
+        host_ok = all(t.get("filter") == host.host_filter() for t in cv["trigger"] if t["name"].startswith("BLOCK — not production host"))
+        problems, _info = run(prod)
+        clean = not problems
+        print("[%s] כל תגית בייבוא חסומה מחוץ לאתר החי" % ("תפס " if covered else "החמיץ"))
+        print("[%s] לא נשמטה תגית מהייצוא, ונוספה רק engaged_10s" % ("תפס " if kept else "החמיץ"))
+        print("[%s] engaged_10s שולח page_path בלבד ונורה מהטריגר שלו" % (
+            "תפס " if params == ["page_path"] and fired and not any(chk.is_pii(n) for n in params) else "החמיץ"))
+        print("[%s] תנאי המארח הוא התאמה שלילית ומדויקת" % ("תפס " if host_ok else "החמיץ"))
+        print("[%s] ההצלבה על קובץ הייבוא ירוקה%s" % (
+            "תפס " if clean else "החמיץ",
+            "" if clean else "\n        " + problems[0].splitlines()[0]))
+        failures += 0 if covered and kept and params == ["page_path"] and fired and host_ok and clean else 1
+
+        import re as _re
+        pat = _re.compile(host.HOST_RE, _re.IGNORECASE)
+        samples = (
+            ("shuknadlan.co.il", True),
+            ("www.shuknadlan.co.il", True),
+            ("WWW.ShukNadlan.co.il", True),
+            ("deploy-preview-12--shuknadlan.netlify.app", False),
+            ("shuknadlan.netlify.app", False),
+            ("localhost", False),
+            ("notshuknadlan.co.il", False),
+            ("shuknadlan.co.il.evil.com", False),
+            ("evil.shuknadlan.co.il", False),
+        )
+        hosts_ok = all(bool(pat.fullmatch(h)) is want for h, want in samples)
+        print("[%s] הרשימה הסגורה של המארחים" % ("תפס " if hosts_ok else "החמיץ"))
+        failures += 0 if hosts_ok else 1
 
     print()
     if failures:

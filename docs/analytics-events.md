@@ -57,6 +57,7 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 | `crm_lead_handled_undo` | ביטול הסימון מטוסט "ביטול", בתוך כחמש שניות | — |
 | `crm_home_summary` | לחיצה על שורה ב"הנה תמונת המצב שלך להיום" | `summary_item`: `leads` \| `meetings` \| `late` \| `expiring` \| `exclusive` |
 | `sign_up` | הרשמת משרד שהשרת אישר, פעם אחת, בשני המסלולים: `agency-signup.html` ו-`/crm?new_agency=1` (‏`create-own-agency`) | `method`: `email` \| `google_or_crm`. `role`: `manager`. `signup_path`: `agency_signup` \| `crm_new_agency` \| `crm_adopted_agency`. `event_id`. בלי אימייל, טלפון או שם |
+| `engaged_10s` | הדף היה גלוי 10 שניות מצטברות, פעם אחת בטעינה. הקוד רץ רק ב-`/agency-signup` (גם אם הסקריפט נטען במקום אחר הוא יוצא מיד) | `page_path`: הנתיב בלי סיומת ובלי שאילתה (`/agency-signup`). בלי שם, טלפון, אימייל או פרמטר מהכתובת |
 
 `sign_up` נדחף מ-`agency-signup.html` רק אחרי `res.ok && data.success`, פעם אחת
 בטעינה. הדף אינו טוען את `events.js`, ולכן כש-`shukTrack` אינו קיים אותה
@@ -79,6 +80,14 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 ב-`docs/gtm-ads-meta-import.json` וממתינים לייבוא ולפרסום (‏`gtm/README.md`, "המחזור השישי").
 עד אז `sign_up` נשאר ב-`PENDING_GTM_EVENTS`. ‏`signup_path` הוא פרמטר מותאם, ולכן צריך
 רישום כמימד מותאם ב-GA4 כדי להופיע בדוחות.
+
+`engaged_10s` נדחף מ-`assets/engaged-10s.js` (‏`defer` ב-`agency-signup.html`,
+אחרי קטע ה-GTM). השעון רץ רק כשהדף גלוי: `document.hidden` עוצר אותו, והזמן
+שכבר נצבר נשמר. אין בו מדידה של מה שהוקלד בטופס. הדף אינו טוען את `events.js`,
+ולכן בלי `shukTrack` הדחיפה יוצאת ישר ל-`dataLayer` עם `event` ו-`page_path`.
+הטריגר, תגית ה-GA4 והחסימה למארח האתר החי יושבים ב-`docs/gtm-production-host-import.json`
+וממתינים לייבוא ולפרסום (‏`gtm/README.md`). עד אז `engaged_10s` נשאר
+ב-`PENDING_GTM_EVENTS`: הדחיפה חיה, והאירוע אינו מגיע ל-GA4.
 
 ### ‏`event_id`: אותו אירוע בדפדפן ובשרת
 
