@@ -1403,7 +1403,75 @@ for (const [name, pass] of bundleChecks) {
   console.log(`${pass ? "✓" : "✗"} ${name}`);
 }
 
-const total = CASES.length + checks.length + 3 + more.length + bodies.length + propHttp.length + richSeo.length + bundleChecks.length;
+/* ---------------------------------------------------------------------------
+   פירורי לחם בלי פריט אמצעי בלי כתובת, ו"נכסים דומים" במדרג
+   ---------------------------------------------------------------------------
+   ‏9.12.2026: 43 מתוך 358 נכסים פעילים נשאו BreadcrumbList עם פריט בלי `item`
+   באמצע (עיר בלי דף, או שכונה שאינה במילון עפולה), וגוגל פוסלת כך את כל הפירור.
+   ובלוק "נכסים דומים" יצא ריק מה-HTML הראשון אצל 44% מהנכסים. */
+const simPage = `<!doctype html><html><head><title>x</title></head><body>
+<nav id="propCrumbs" hidden></nav><h1 id="propTitle">-</h1><div id="propAddress"></div><div id="propDescription"></div>
+<section id="similarSection" hidden><h2 id="similarTitle">נכסים דומים שעשויים לעניין אתכם</h2><div id="similarScroll"></div></section>
+</body></html>`;
+const simRows = (n: number) => Array.from({ length: n }, (_, i) => ({
+  id: `3333333${i}-3333-4333-8333-333333333333`, title: `דירה ${i}`, price: 1000000 + i, deal_type: "sale",
+  property_type: "דירה", city: "נוף הגליל", images: [],
+}));
+async function simRun(bundle: Record<string, unknown>) {
+  resetLastGood();
+  globalThis.fetch = (async () => json(bundle)) as typeof fetch;
+  const res = await handler(new Request(`https://shuknadlan.co.il/property?id=${BUNDLE_ID}`), {
+    next: async () => new Response(simPage, { headers: { "content-type": "text/html" } }),
+  } as never);
+  const html = await res.text();
+  const ld = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)![1]);
+  const crumbs = ld["@graph"].find((n: { "@type": string }) => n["@type"] === "BreadcrumbList").itemListElement as
+    { position: number; name: string; item?: string }[];
+  return { html, crumbs };
+}
+const noHub = { ...BUNDLE_PROP, city: "נוף הגליל", neighborhoods: null };
+const noHubRun = await simRun({ found: true, property: noHub, siblings: [], hoods: [], similar: simRows(4), similar_scope: "city" });
+const hoodDb = await simRun({
+  found: true, property: { ...BUNDLE_PROP, city: "עפולה", neighborhoods: { name: "עפולה עילית", is_planned: false } },
+  siblings: [], hoods: [{ name: "עפולה עילית", city_slug: "afula", slug: "עפולה-עילית", props: 3 }],
+  similar: simRows(3), similar_scope: "hood_deal",
+});
+const hoodNoPage = await simRun({
+  found: true, property: { ...BUNDLE_PROP, city: "אומן", neighborhoods: { name: "שכונה בלי דף", is_planned: false } },
+  siblings: [], hoods: [], similar: [], similar_scope: null,
+});
+const legacyScope = await simRun({ found: true, property: BUNDLE_PROP, siblings: [], hoods: [], similar: simRows(3) });
+const sparse = await simRun({ found: true, property: BUNDLE_PROP, siblings: [], hoods: [], similar: simRows(2), similar_scope: "city" });
+const allLinked = (r: { crumbs: { item?: string }[] }) => r.crumbs.slice(0, -1).every((c) => !!c.item);
+const simChecks: [string, boolean][] = [
+  ["פירור: עיר בלי דף נשמטת מהנתונים המובנים, וכל פריט אמצעי נושא כתובת",
+    allLinked(noHubRun) && noHubRun.crumbs.map((c) => c.name).join("|") === "דף הבית|דירה 4 חד׳ בהרצל 12, נוף הגליל"
+      && noHubRun.crumbs.map((c) => c.position).join() === "1,2"],
+  ["פירור: העיר ללא דף נשארת טקסט בפירור הגלוי",
+    /<li><span>נוף הגליל<\/span><\/li>/.test(noHubRun.html)],
+  ["פירור: שכונה שאינה במילון עפולה מקבלת את דף המסד, בנתונים ובגלוי",
+    hoodDb.crumbs.some((c) => c.name === "עפולה עילית" && decodeURIComponent(c.item || "") === "https://shuknadlan.co.il/n/afula/עפולה-עילית")
+      && allLinked(hoodDb) && hoodDb.html.includes('href="/n/afula/עפולה-עילית">עפולה עילית</a>')],
+  ["פירור: שכונה בלי דף ובלי מילון נשמטת, ושאר הפירור תקין",
+    allLinked(hoodNoPage) && !hoodNoPage.crumbs.some((c) => c.name === "שכונה בלי דף")
+      && /<li><span>שכונה בלי דף<\/span><\/li>/.test(hoodNoPage.html)],
+  ["דומים: שלב עירוני כותב כותרת עם העיר, לא שכונה, וכל הקישורים ב-HTML",
+    noHubRun.html.includes(">נכסים דומים בנוף הגליל<") && (noHubRun.html.match(/href="\/property\?id=/g) || []).length === 4
+      && /id="similarSection"(?![^>]*hidden)/.test(noHubRun.html)],
+  ["דומים: שלב שכונתי כותב כותרת עם השכונה",
+    hoodDb.html.includes(">נכסים דומים בעפולה עילית<") && (hoodDb.html.match(/href="\/property\?id=/g) || []).length === 3],
+  ["דומים: פונקציה ישנה בלי similar_scope נשארת לפי השכונה",
+    legacyScope.html.includes(">נכסים דומים בגבעת המורה<")],
+  ["דומים: פחות מ-3 אינו בלוק, והדפדפן ממלא",
+    !sparse.html.includes("hood-similar-list") && /id="similarSection"[^>]*hidden/.test(sparse.html)
+      && !hoodNoPage.html.includes("hood-similar-list")],
+];
+for (const [name, pass] of simChecks) {
+  if (!pass) failed++;
+  console.log(`${pass ? "✓" : "✗"} ${name}`);
+}
+
+const total = CASES.length + checks.length + 3 + more.length + bodies.length + propHttp.length + richSeo.length + bundleChecks.length + simChecks.length;
 if (failed) {
   console.error(`\n✗ ${failed} מתוך ${total} מקרים התנהגו אחרת.`);
   process.exit(1);
