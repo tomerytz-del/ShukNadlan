@@ -26285,6 +26285,7 @@ const BS_ERRORS = {
   invalid_filters: 'הסינון אינו תקין. בדקו את המספרים.',
   too_many_cities: 'אפשר עד חמש ערים בחיפוש אחד.',
 };
+let bsSeq = 0;
 function bsFilters(){
   const num = id => { const v = document.getElementById(id).value; return v === '' ? null : Number(v); };
   const cities = document.getElementById('bsCity').value.split(',').map(x => x.trim()).filter(Boolean);
@@ -26306,7 +26307,9 @@ async function runBoardSearch(){
   const f = bsFilters();
   if (!f.cities.length){ err.textContent = 'כתבו עיר אחת לפחות.'; return; }
   out.innerHTML = '<div class="lead-meta">מחפש…</div>';
+  const seq = bsSeq = bsSeq + 1;   // תשובה איטית של חיפוש קודם אינה דורסת חדש
   const { data, error } = await sb.rpc('agent_board_search', { p_filters: f, p_limit: BOARD_MATCHES_MAX });
+  if (seq !== bsSeq) return;
   if (error){
     out.innerHTML = '';
     err.textContent = missingSchema(error) ? 'החיפוש בלוחות עוד לא הופעל בפרויקט הזה.' : 'שגיאה בחיפוש: ' + heErr(error);
@@ -26315,7 +26318,8 @@ async function runBoardSearch(){
   if (data && data.error){ out.innerHTML = ''; err.textContent = BS_ERRORS[data.error] || 'החיפוש נכשל.'; return; }
   // unavailable / unsupported מוחזרים מ-boardMatchesHtml כריק: כאן אומרים מה קרה
   out.innerHTML = boardMatchesHtml(data)
-    || '<div class="lead-meta">העיר שנבחרה אינה במלאי הלוחות כרגע, ולכן לא נבדקה.</div>';
+    || `<div class="lead-meta">${data && data.status === 'unavailable'
+        ? 'העיר שנבחרה אינה במלאי הלוחות כרגע, ולכן לא נבדקה.' : 'החיפוש לא החזיר תשובה. נסו שוב.'}</div>`;
 }
 function openBoardSearch(){
   const dlg = document.getElementById('bsDialog');
@@ -26329,6 +26333,7 @@ function openBoardSearch(){
     document.getElementById('bsClose').addEventListener('click', () => dlg.close());
     document.getElementById('bsForm').addEventListener('submit', e => { e.preventDefault(); runBoardSearch(); });
   }
+  if (typeof syncClientCityOptions === 'function') syncClientCityOptions();
   if (!dlg.open) dlg.showModal();
 }
 /* ---------- פוסטים בפייסבוק (ביקוש פתוח) במגירת ההתאמות ----------
@@ -30771,10 +30776,10 @@ const NAV_MINISITE = '__minisite';
 /* "דוח CMA" - פעולה ולא קטגוריה: פותח את הגיליון (openCmaPicker), כמו
    הפעולה המהירה בדף הבית. PROFESSIONAL ו-Elite בלבד, כמו הגייט במסד. */
 const NAV_CMA = '__cma';
-/* "אזור ההטמעה" - פעולה ולא קטגוריה: מעבר ל-/csm, רק למי שרשומה גם ב-csm_staff
-   (detectCsmStaff, docs/csm-adoption.md "גם סוכנת"). */
 /* "חיפוש בלוחות" - פעולה ולא קטגוריה: חלון חיפוש חופשי במלאי יד 2 ומדלן (openBoardSearch). */
 const NAV_BOARD = '__boardSearch';
+/* "אזור ההטמעה" - פעולה ולא קטגוריה: מעבר ל-/csm, רק למי שרשומה גם ב-csm_staff
+   (detectCsmStaff, docs/csm-adoption.md "גם סוכנת"). */
 const NAV_CSM = '__csm';
 let csmStaff = false;
 let csmProbedFor = null;   // ה-user.id שכבר נבדק: loadDashboard רץ גם אחרי פעולות
