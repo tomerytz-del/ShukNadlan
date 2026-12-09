@@ -103,6 +103,7 @@ import {
   streetWords,
   boardInteractiveForReply,
   boardPresentationLog,
+  boardAreaNote,
   boardRankNote,
   boardSearchStatus,
   boardStatusFields,
@@ -4504,7 +4505,10 @@ async function clientBoardRankedCore(
       }))
       : [];
     if (!boardRowsAll.length && !demandAll.length) {
-      if (r.status === "none") return boardStatusFields("none");
+      if (r.status === "none") {
+        const areaNote = boardAreaNote(r);
+        return { ...boardStatusFields("none"), ...(areaNote ? { board_area_note: areaNote } : {}) };
+      }
       return boardStatusFields("unavailable");
     }
     // חמש שורות בסך הכול, לפי ציון: ראשונות השורות עם הציון הגבוה, ובשוויון הלוח.
@@ -4527,10 +4531,12 @@ async function clientBoardRankedCore(
         };
       }
       const rankNote = boardRankNote(r, presented.shown);
+      const areaNote = boardAreaNote(r);
       return {
         ...boardToolFields(presented),
         ...boardStatusFields("matches"),
         ...(rankNote ? { board_rank_note: rankNote } : {}),
+        ...(areaNote ? { board_area_note: areaNote } : {}),
         ...(perRow ? { board_unverified: boardUnverified(presented) } : {}),
       };
     }
@@ -4559,6 +4565,11 @@ async function clientBoardRankedCore(
         const rankNote = boardRankNote(r, presented.shown);
         return rankNote ? { board_rank_note: rankNote } : {};
       })() : {}),
+      // גם בלי מודעות לוח מוצגות (רק פוסטים): האזור שלא נבדק נאמר
+      ...(() => {
+        const areaNote = boardAreaNote(r);
+        return areaNote ? { board_area_note: areaNote } : {};
+      })(),
       demand_heading: DEMAND_HEADING,
       demand_posts: demandListings(merged.demand),
       demand_shown: merged.demand.length,
