@@ -38,7 +38,7 @@ NOT_IN_NAV = {
 # שלי" — דף הסוכן/ת הציבורי, שנפתח בלשונית חדשה, ו"דוח CMA" — הגיליון של
 # הדוח (openCmaPicker), פעולה ולא קטגוריה (docs/crm-navigation.md), ו"אזור
 # ההטמעה" - מעבר ל-/csm, רק למי שרשומה בצוות ההטמעה.
-SENTINELS = {'__home', '__adminHome', '__tasks', '__minisite', '__cma', '__csm', '__boardSearch', '__botFaq'}
+SENTINELS = {'__home', '__adminHome', '__tasks', '__minisite', '__cma', '__csm', '__boardSearch', '__botFaq', '__clientFields'}
 
 
 def main():

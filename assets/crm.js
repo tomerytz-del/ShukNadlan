@@ -25467,11 +25467,13 @@ async function loadClients(opts){
   // ולא מפורק: ‏loadClients נמסרת גם ככולבק, עם ארגומנטים שאינם שלה.
   const topsP = (opts && opts.topsP) || sb.rpc('client_match_top').then(r => r);
   const showcasesP = typeof loadShowcaseSummaries === 'function' ? loadShowcaseSummaries() : null;
+  const fieldsP = loadAgencyClientFields();
   const { data, error } = await sb
     .from('agent_clients')
     .select('*')
     .order('created_at', { ascending:false });
 
+  await fieldsP;
   if (error){
     listEl.innerHTML = '<div class="empty-state">' +
       (missingSchema(error)
@@ -25567,6 +25569,126 @@ function refreshClientNeighborhoodSelect(){
   populateClientNeighborhoodSelect(select ? select.value : '');
 }
 
+/* ---------- שדות מותאמים למשרד (ב11) ----------
+   ההגדרה ב-agency_client_fields (מנהל/ת כותב/ת, כולם קוראים), הערכים ב-
+   agent_clients.custom_fields ומנוקים בטריגר במסד. לא משפיעים על ההתאמות. */
+let agencyClientFields = null;   // null: עוד לא נטען
+function clientCustomColumnMissing(error){
+  return !!error && (error.code === '42703' || error.code === 'PGRST204') && /custom_fields/.test(error.message || '');
+}
+async function loadAgencyClientFields(){
+  if (!currentAgent || !currentAgent.agency_id){ agencyClientFields = []; return agencyClientFields; }
+  const { data, error } = await sb.from('agency_client_fields')
+    .select('id, label, kind, options, active, sort_order').eq('agency_id', currentAgent.agency_id)
+    .order('sort_order', { ascending: true }).order('created_at', { ascending: true });
+  agencyClientFields = error ? [] : (data || []);
+  return agencyClientFields;
+}
+// [תווית, ערך] לשדות שמולאו, לפי סדר ההגדרה. שדה שכבה מוצג כל עוד יש בו ערך.
+function clientCustomPairs(c){
+  const vals = (c && c.custom_fields) || {};
+  return (agencyClientFields || []).map(f => {
+    const v = vals[f.id];
+    return v == null || v === '' ? null : [f.label, String(v)];
+  }).filter(Boolean);
+}
+function renderClientCustom(values){
+  const wrap = document.getElementById('clCustomWrap');
+  if (!wrap) return;
+  const fields = (agencyClientFields || []).filter(f => f.active);
+  wrap.hidden = !fields.length;
+  document.getElementById('clCustom').innerHTML = fields.map(f => {
+    const v = values && values[f.id] != null ? values[f.id] : '';
+    const id = 'clcf_' + f.id;
+    const input = f.kind === 'select'
+      ? `<select id="${esc(id)}" data-cf="${esc(f.id)}"><option value="">-</option>${(f.options || []).map(o =>
+          `<option value="${esc(o)}"${String(v) === o ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+      : `<input id="${esc(id)}" data-cf="${esc(f.id)}" type="${f.kind === 'number' ? 'number' : 'text'}" ${f.kind === 'number' ? 'step="any"' : 'maxlength="200"'} value="${esc(v)}">`;
+    return `<div class="field"><label for="${esc(id)}">${esc(f.label)}</label>${input}</div>`;
+  }).join('');
+}
+// ערכי השדות הפעילים מהטופס, ובעריכה גם ערכי שדות שכבו (הם אינם בטופס, ולא נמחקים)
+function collectClientCustom(){
+  const out = {};
+  const old = (typeof editingClientRow !== 'undefined' && editingClientRow && editingClientRow.custom_fields) || {};
+  (agencyClientFields || []).filter(f => !f.active).forEach(f => { if (old[f.id] != null) out[f.id] = old[f.id]; });
+  document.querySelectorAll('#clCustom [data-cf]').forEach(el => { if (el.value.trim() !== '') out[el.dataset.cf] = el.value.trim(); });
+  return out;
+}
+const CF_ERRORS = {
+  client_fields_limit: 'אפשר עד 10 שדות. מחקו או כבו אחד.',
+  client_field_option_invalid: 'כל אפשרות עד 40 תווים.',
+};
+async function cfRender(){
+  const err = document.getElementById('cfErr');
+  await loadAgencyClientFields();
+  const rows = agencyClientFields || [];
+  const kinds = { text:'טקסט', number:'מספר', select:'בחירה' };
+  document.getElementById('cfList').innerHTML = rows.length ? rows.map(f =>
+    `<div class="faq-row${f.active ? '' : ' off'}"><div><b>${esc(f.label)}</b> <span class="lead-meta">${esc(kinds[f.kind] || f.kind)}${f.kind === 'select' ? ': ' + esc((f.options || []).join(', ')) : ''}</span></div>`
+    + `<div><button type="button" class="ui-btn ui-btn--secondary" data-cf-toggle="${esc(f.id)}">${f.active ? 'כיבוי' : 'הפעלה'}</button> `
+    + `<button type="button" class="ui-btn ui-btn--secondary" data-cf-del="${esc(f.id)}">מחיקה</button></div></div>`).join('')
+    : '<div class="lead-meta">עוד לא הוגדרו שדות.</div>';
+  document.getElementById('cfAdd').disabled = rows.length >= 10;
+  if (!err.textContent) err.textContent = '';
+}
+let cfBusy = false;
+async function cfSubmit(){
+  if (cfBusy) return;
+  const err = document.getElementById('cfErr');
+  err.textContent = '';
+  const label = document.getElementById('cfLabel').value.trim();
+  const kind = document.getElementById('cfKind').value;
+  const options = kind === 'select' ? document.getElementById('cfOpts').value.split(',').map(x => x.trim()).filter(Boolean) : [];
+  if (!label){ err.textContent = 'כתבו שם לשדה.'; return; }
+  if (kind === 'select' && (options.length < 2 || options.length > 20)){ err.textContent = 'בחירה מרשימה צריכה בין 2 ל-20 אפשרויות.'; return; }
+  cfBusy = true;
+  const { error } = await sb.from('agency_client_fields').insert({
+    agency_id: currentAgent.agency_id, label, kind, options, sort_order: (agencyClientFields || []).length });
+  cfBusy = false;
+  if (error){
+    err.textContent = Object.keys(CF_ERRORS).map(k => String(error.message || '').includes(k) ? CF_ERRORS[k] : '').find(Boolean)
+      || (missingSchema(error) ? 'השדות המותאמים עוד לא הופעלו בפרויקט הזה.' : 'שגיאה בשמירה: ' + heErr(error));
+    return;
+  }
+  document.getElementById('cfLabel').value = ''; document.getElementById('cfOpts').value = '';
+  await cfRender();
+}
+async function cfRowAction(btn){
+  if (cfBusy) return;
+  const err = document.getElementById('cfErr');
+  err.textContent = '';
+  const del = btn.dataset.cfDel, tog = btn.dataset.cfToggle;
+  const row = (agencyClientFields || []).find(f => f.id === (del || tog));
+  if (!row) return;
+  if (del && !confirm(`למחוק את השדה "${row.label}"? הערכים שמולאו בו לא יוצגו יותר.`)) return;
+  let q = sb.from('agency_client_fields');
+  q = del ? q.delete() : q.update({ active: !row.active });
+  cfBusy = true;
+  const { data, error } = await q.eq('id', row.id).eq('agency_id', currentAgent.agency_id).select('id');
+  cfBusy = false;
+  if (error || !(data && data.length)){ err.textContent = error ? 'שגיאה: ' + heErr(error) : 'לא נמצאה שורה לעדכון (רק מנהל/ת המשרד יכול/ה).'; return; }
+  await cfRender();
+}
+function openClientFields(){
+  const dlg = document.getElementById('cfDialog');
+  if (!dlg || !propIsManager()) return;
+  if (!dlg._cfBound){
+    dlg._cfBound = true;
+    document.getElementById('cfClose').addEventListener('click', () => dlg.close());
+    dlg.addEventListener('close', () => { if (typeof loadClients === 'function' && currentAgent) loadClients(); });
+    document.getElementById('cfKind').addEventListener('change', e => { document.getElementById('cfOptsWrap').hidden = e.target.value !== 'select'; });
+    document.getElementById('cfForm').addEventListener('submit', e => { e.preventDefault(); cfSubmit(); });
+    document.getElementById('cfList').addEventListener('click', e => {
+      const b = e.target.closest('[data-cf-toggle],[data-cf-del]');
+      if (b) cfRowAction(b);
+    });
+  }
+  document.getElementById('cfErr').textContent = '';
+  cfRender();
+  if (!dlg.open) dlg.showModal();
+}
+
 function clientNeighborhoodColumnMissing(error){
   return !!error && (error.code === '42703' || error.code === 'PGRST204')
     && /neighborhood_id/.test(error.message || '');
@@ -25607,6 +25729,7 @@ function syncClientFilterOptions(){
 function clientSearchBlob(c){
   return [
     c.full_name, c.phone, c.email, c.notes,
+    ...clientCustomPairs(c).map(([, v]) => v),
     ...(c.cities || []), ...(c.property_types || []),
     ...(c.required_features || []).map(featureLabel),
     clientSideLabel(c), isOwnerClient(c) ? 'בעל/ת נכס בעלים' : null,
@@ -25884,6 +26007,7 @@ function clientParamTags(c){
     !owner && budget && { text:'💰 ' + budget, cls:'tag-info' },
     !owner && c.max_floor != null && { text:'🏢 עד קומה ' + c.max_floor },
     !owner && (c.required_features || []).length && { text:'✓ ' + c.required_features.map(featureLabel).join(', ') },
+    ...clientCustomPairs(c).map(([l, v]) => ({ text: l + ': ' + v })),
   ]);
 }
 
@@ -26844,6 +26968,7 @@ function resetClientForm(){
   setClientFormKind('seeker');
   setClientAirMin('');
   syncLargeLivingChip();
+  renderClientCustom({});
 }
 
 function openClientForm(){
@@ -26884,6 +27009,7 @@ function openEditClient(c){
   document.getElementById('clMaxFloor').value = c.max_floor ?? '';
   document.getElementById('clNotes').value    = c.notes || '';
   document.getElementById('clStatus').value   = c.status;
+  renderClientCustom(c.custom_fields || {});
   clientFormCities = (c.cities || []).slice();
   renderClientCityChips();
   populateClientNeighborhoodSelect(c.neighborhood_id || '');
@@ -27035,6 +27161,8 @@ document.getElementById('addClientForm').addEventListener('submit', async (e)=>{
     category:  clientFormCategory,
     status: document.getElementById('clStatus').value,
   };
+  const customValues = collectClientCustom();
+  if (agencyClientFields && agencyClientFields.length) payload.custom_fields = customValues;
   // פרופיל החיפוש מוסתר אצל בעל/ת נכס ולא נשלח - ראו setClientFormKind()
   if (seeker) Object.assign(payload, {
     property_types: getCheckedValues('clPropertyTypes'),
@@ -27087,6 +27215,8 @@ document.getElementById('addClientForm').addEventListener('submit', async (e)=>{
     stripAirLiving(payload);
     error = await persist();
   }
+  // העמודה עולה עם 20280303090000, אחרי ה-HTML: בלי זה השמירה כולה נכשלת
+  if (clientCustomColumnMissing(error)){ delete payload.custom_fields; error = await persist(); }
   let neighborhoodDeferred = false;
   // הדקה שבין פרסום ה-HTML לריצת 20270426090000 - שומרים בלי רמת השיתוף
   if (shareLevelSchemaMissing(error)){
@@ -30851,6 +30981,8 @@ const NAV_CMA = '__cma';
 const NAV_BOARD = '__boardSearch';
 /* "תשובות לגבריאלה" - פעולה ולא קטגוריה: חלון שאלות ותשובות לבוט הציבורי (openBotFaq). */
 const NAV_FAQ = '__botFaq';
+/* "שדות לקוחות המשרד" - פעולה ולא קטגוריה: הגדרת שדות מותאמים, למנהל/ת (openClientFields). */
+const NAV_CFIELDS = '__clientFields';
 /* "אזור ההטמעה" - פעולה ולא קטגוריה: מעבר ל-/csm, רק למי שרשומה גם ב-csm_staff
    (detectCsmStaff, docs/csm-adoption.md "גם סוכנת"). */
 const NAV_CSM = '__csm';
@@ -30888,6 +31020,8 @@ const NAV_GROUPS = [
       sub:'מודעות יד 2 ומדלן, בלי כרטיס לקוח/ה' },
     { acc:NAV_FAQ,               label:'תשובות לגבריאלה',   icon:'chat',     tab:'more',
       sub:'מה היא עונה לפונים על הנכסים שלך' },
+    { acc:NAV_CFIELDS,           label:'שדות לקוחות המשרד', icon:'users',    tab:'more',
+      sub:'שדות משלכם בכרטיס הלקוח/ה' },
     { acc:NAV_CSM,               label:'אזור ההטמעה',       icon:'target',   tab:'more',
       sub:'ההדרכה וההטמעה של הסוכנים' },
   ]},
@@ -31087,6 +31221,7 @@ function navItemVisible(item){
   if (item.acc === NAV_MINISITE) return dashView === 'agent' && !!currentAgent;
   if (item.acc === NAV_BOARD) return dashView === 'agent' && !!currentAgent;
   if (item.acc === NAV_FAQ) return dashView === 'agent' && !!currentAgent;
+  if (item.acc === NAV_CFIELDS) return dashView === 'agent' && propIsManager();
   if (item.acc === NAV_CSM) return dashView === 'agent' && csmStaff;
   if (item.acc === NAV_CMA) return dashView === 'agent' && !!currentAgent
     && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium');
@@ -31510,6 +31645,7 @@ function navGo(item){
   if (item.acc === NAV_CMA){ openCmaPicker(); return; }
   if (item.acc === NAV_BOARD){ openBoardSearch(); return; }
   if (item.acc === NAV_FAQ){ openBotFaq(); return; }
+  if (item.acc === NAV_CFIELDS){ openClientFields(); return; }
   if (item.acc === NAV_CSM){ location.assign('/csm'); return; }
   if (item.acc === NAV_HOME || item.acc === NAV_ADMIN_HOME){
     setNavTab('home');

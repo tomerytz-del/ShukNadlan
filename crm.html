@@ -7474,6 +7474,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .bs-feats{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0}
   #bsDialog select,#bsDialog input[type=text],#bsDialog input[type=number]{width:100%}
   #faqDialog input[type=text],#faqDialog textarea{width:100%;box-sizing:border-box}
+  #cfDialog input[type=text],#cfDialog select{width:100%;box-sizing:border-box}
+  #clCustom .field{margin-bottom:8px}
   .faq-row{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--nv-line,#e5e7eb)}
   .faq-row.off{opacity:.55}
   .faq-row .faq-a{font-size:14px;color:var(--nv-ink-soft,#475569);white-space:pre-wrap}
@@ -10024,6 +10026,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <div class="cf-block-title">מאפייני חובה</div>
             <div class="pf-chips cf-chips" id="clFeatures"></div>
             <button type="button" class="cf-more" id="clFeaturesMore" hidden>+ עוד מאפיינים</button>
+            </div>
+
+            <div id="clCustomWrap" hidden>
+              <div class="cf-block-title">שדות המשרד</div>
+              <div id="clCustom"></div>
             </div>
 
             <div class="cf-block-title"><label for="clNotes">הערות פנימיות</label></div>
@@ -13087,6 +13094,28 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <p class="ui-hint"><span>אנחנו קוראים כל הצעה.</span><span>אם יהיו לנו שאלות, נחזור אליך.</span></p>
     <button type="button" class="ui-btn" id="sugDoneBtn">סגירה</button>
   </div>
+</dialog>
+
+<!-- שדות מותאמים ללקוחות המשרד (ב11, openClientFields ב-assets/crm.js, מנהל/ת בלבד) -->
+<dialog class="ui-scope sug-dialog" id="cfDialog" aria-labelledby="cfTitle">
+  <form id="cfForm">
+    <h2 class="ui-h2" id="cfTitle">שדות לקוחות המשרד</h2>
+    <p class="ui-hint">עד 10 שדות שיופיעו בטופס ובכרטיס של כל לקוח/ה במשרד. הם לא משפיעים על התאמת הנכסים. שדה שכובה נשאר בכרטיסים שכבר מילאו אותו.</p>
+    <div id="cfList"></div>
+    <label class="set-field-label" for="cfLabel">שם השדה</label>
+    <input id="cfLabel" type="text" maxlength="40" placeholder="למשל: מקור ההפניה">
+    <label class="set-field-label" for="cfKind">סוג</label>
+    <select id="cfKind"><option value="text">טקסט</option><option value="number">מספר</option><option value="select">בחירה מרשימה</option></select>
+    <div id="cfOptsWrap" hidden>
+      <label class="set-field-label" for="cfOpts">האפשרויות (בפסיקים, 2 עד 20)</label>
+      <input id="cfOpts" type="text" placeholder="למשל: פייסבוק, חבר מביא חבר, שלט">
+    </div>
+    <p class="sug-err" id="cfErr" role="alert"></p>
+    <div class="sug-dialog-acts">
+      <button type="button" class="ui-btn ui-btn--secondary" id="cfClose">סגירה</button>
+      <button type="submit" class="ui-btn" id="cfAdd">הוספה</button>
+    </div>
+  </form>
 </dialog>
 
 <!-- תשובות מוגדרות לגבריאלה הציבורית (ב14, openBotFaq ב-assets/crm.js, docs/whatsapp-public-bot.md) -->
