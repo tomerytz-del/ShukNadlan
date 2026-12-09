@@ -42,11 +42,11 @@ check("בלי מספר בית הטקסט נשאר", mask("דירה", null) === "
 // ---- toggleShareExposure (crm.js) ----
 const crm = readFileSync("assets/crm.js", "utf8");
 const tSrc = cut(crm, "async function toggleShareExposure", "async function unshareProperty");
-function runToggle({ current = "full", readError = null, confirmAnswer = true, updateError = null } = {}) {
+function runToggle({ current = "full", readError = null, confirmAnswer = true, updateError = null, noRows = false } = {}) {
   const updates = [], toasts = [], asked = [];
   const sb = { from: () => ({
     select: () => ({ eq: () => ({ single: async () => readError ? { data: null, error: readError } : { data: { share_exposure: current }, error: null } }) }),
-    update: (patch) => ({ eq: async () => { updates.push(patch); return { error: updateError }; } }),
+    update: (patch) => ({ eq: () => ({ select: async () => { updates.push(patch); return { data: updateError || noRows ? [] : [{ id: "p1" }], error: updateError }; } }) }),
   }) };
   const env = {
     sb, missingSchema: (e) => /does not exist|schema cache|could not find/i.test(e?.message || ""), heErr: (e) => e.message,
@@ -70,5 +70,8 @@ r = await runToggle({ readError: { message: 'column properties.share_exposure do
 check("עמודה חסרה: הודעה שהיכולת לא הופעלה, בלי כתיבה", r.updates.length === 0 && /לא הופעלה/.test(r.toasts[0]), r);
 r = await runToggle({ updateError: { message: "denied" } });
 check("כשל בכתיבה מדווח והכפתור חוזר לפעול", /שגיאה/.test(r.toasts[0]) && r.btn.disabled === false, r);
+
+r = await runToggle({ noRows: true });
+check("0 שורות (RLS) אינו מדווח כהצלחה", /אין הרשאה/.test(r.toasts[0]) && !/חלקית|מלאה/.test(r.toasts[0]), r);
 
 process.exit(failed ? 1 : 0);

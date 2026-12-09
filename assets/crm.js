@@ -24775,9 +24775,10 @@ async function toggleShareExposure(p, btn, agentId){
   if (!confirm(question)) return;
   const original = actionLabel(btn);
   btn.disabled = true; setActionLabel(btn, 'מעדכן…');
-  const { error: upErr } = await sb.from('properties').update({ share_exposure: next }).eq('id', p.id);
+  const { data: upd, error: upErr } = await sb.from('properties').update({ share_exposure: next }).eq('id', p.id).select('id');
   btn.disabled = false; setActionLabel(btn, original);
-  if (upErr){ showToast('שגיאה בעדכון החשיפה: ' + heErr(upErr)); return; }
+  // RLS שחוסם מחזיר 0 שורות ולא שגיאה
+  if (upErr || !(upd && upd.length)){ showToast('שגיאה בעדכון החשיפה' + (upErr ? ': ' + heErr(upErr) : '. אין הרשאה לנכס הזה.')); return; }
   showToast(next === 'partial'
     ? 'החשיפה בשת״פ חלקית: בלי מספר בית ובלי תמונות'
     : 'החשיפה בשת״פ מלאה');

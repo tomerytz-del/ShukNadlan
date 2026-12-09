@@ -222,6 +222,7 @@ View בלי `security_invoker` — אותה תבנית כמו `rss_leads_public`
 | --- | --- |
 | `shared_properties_for_me` ("נכסים ששותפו איתי") | `house_number` הוא `null`, `images` הוא `{}`, ועמודה חדשה `share_exposure` בסוף ה-view |
 | חיפוש גבריאלה (`agentPropertySearch`, נכס מקור `shared`) | בלי מספר בית; `partialExposureIds` קוראת את העמודה, ובשגיאה שאינה "עמודה חסרה" **נכשלת סגור** ומסתירה את כל המספרים בשת"פ |
+| מגירת ההתאמות ללקוח/ה (`match_properties_for_client`, `agent_client_matches`, גם גבריאלה) | בשורה שמקורה `shared`: `house_number` הוא `null`, ובראשונה גם `images` הוא `{}`. נכס של הסוכן/ת או של המשרד לא נחתך |
 | המיניסייט של הלקוח/ה | לא נחתך: הוא גם כך בלי מספר בית, ומסנן תמונות עם לוגו |
 
 בלחיצה על "חשיפה בשת״פ" בכרטיס נכס משותף (`toggleShareExposure`) הערך הנוכחי נקרא
