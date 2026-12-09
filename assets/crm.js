@@ -19222,7 +19222,11 @@ async function setPropertyStatus(property, nextStatus, btn, agentId){
 function refreshOpenPropertyStatusPanel(propertyId){
   if (editingPropertyId !== propertyId) return;
   const fresh = propRowById(propertyId);
-  if (fresh) renderPropertyStatusPanel(fresh, myPropertyAgentId);
+  if (fresh){
+    renderPropertyStatusPanel(fresh, myPropertyAgentId);
+    // סימון "הושכר" מתוך הטופס פותח את שדה תום החוזה, ויציאה ממנו סוגרת אותו
+    loadLeaseEnd(fresh);
+  }
 }
 
 /* מחיקה סופית. שני אישורים ולא אחד: זו הפעולה היחידה בכרטיס שאין ממנה דרך

@@ -11,6 +11,26 @@ alter table public.properties add column if not exists lease_ends_on date;
 comment on column public.properties.lease_ends_on is
   'מתי נגמר חוזה השכירות של נכס שהושכר. ריק = לא דווח. הסריקה השעתית של היומן פותחת משימה lease_end 60 יום לפני. docs/agent-agenda.md';
 
+-- נכס שיוצא מ"הושכר" (חזר לשוק, נמכר, ירד מפרסום) מאבד את התאריך. הטבלה קריאה למבקרים באתר, ותאריך
+-- של חוזה שנגמר אינו צריך להישאר שם. הניקוי במסד ולא ב-CRM, כי הסטטוס משתנה גם מהבוט ומהייבוא.
+create or replace function public.properties_clear_lease_end()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.lease_ends_on := null;
+  return new;
+end;
+$$;
+revoke all on function public.properties_clear_lease_end() from public, anon, authenticated;
+
+drop trigger if exists properties_clear_lease_end on public.properties;
+create trigger properties_clear_lease_end
+  before update of status on public.properties
+  for each row when (old.status = 'rented' and new.status is distinct from 'rented')
+  execute function public.properties_clear_lease_end();
+
 alter table public.agent_agenda_items drop constraint if exists agent_agenda_items_auto_kind_check;
 alter table public.agent_agenda_items add constraint agent_agenda_items_auto_kind_check
   check (auto_kind is null or auto_kind in

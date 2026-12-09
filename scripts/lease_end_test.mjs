@@ -76,6 +76,8 @@ check("יש תאריך: נכתב", pay(false, "2027-01-01", null, "p1").lease_en
 check("תאריך שנמחק, והעמודה ידועה: נכתב null", "lease_ends_on" in pay(false, "", "p1", "p1") && pay(false, "", "p1", "p1").lease_ends_on === null);
 check("ריק והעמודה לא ידועה (המיגרציה עוד לא עלתה): לא נכתב", JSON.stringify(pay(false, "", null, "p1")) === "{}");
 check("השדה מוסתר כברירת מחדל ב-crm.html", /<div class="field" hidden><label for="npLeaseEnds">/.test(html));
+const refreshSrc = cut(crm, "function refreshOpenPropertyStatusPanel", "/* מחיקה סופית");
+check("שינוי סטטוס מתוך הטופס מרענן את שדה תום החוזה", /loadLeaseEnd\(fresh\)/.test(refreshSrc), refreshSrc);
 check("סוג המשימה מופיע בהגדרות היומן", /kind:'lease_end'/.test(crm));
 
 if (failed) { console.error(`\n${failed} בדיקות נכשלו`); process.exit(1); }

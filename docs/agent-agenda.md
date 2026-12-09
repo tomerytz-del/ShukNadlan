@@ -297,4 +297,4 @@ select count(*) from agent_agenda_alerts where fired_at is null and fire_at < no
 נשאל בסימון "הושכר" (`askLeaseEnd`, ריק או תאריך שעבר = לא דווח), נכתב באותו `update` של הסטטוס
 (וגם `null`, כדי שהשכרה חוזרת לא תשאיר תאריך ישן), ונערך בכרטיס הנכס רק כשהנכס `rented`
 (`#npLeaseEnds`, נקרא בנפרד כמו `no_broker_fee` כי האתר עולה לפני המיגרציה). בלי תאריך אין
-משימה, ושכירות שהוארכה מקבלת משימה חדשה על התאריך החדש. הבדיקה: `scripts/lease_end_test.mjs`.
+משימה. נכס שיוצא מ"הושכר" מאבד את התאריך בטריגר `properties_clear_lease_end` (הטבלה קריאה למבקרים באתר), ושכירות שהוארכה מקבלת משימה חדשה על התאריך החדש. הבדיקה: `scripts/lease_end_test.mjs`.
