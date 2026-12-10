@@ -340,14 +340,16 @@ let heroVideoEl = null;
    של הקובץ לא נכנסת ל-src לפני לחיצה או לפני שהדף סיים להיטען והדפדפן
    פנוי, ו-preload=none כדי שהקובץ (עד 50MB) לא יתחרה בתמונה. ניגון רק
    בלחיצה, לא בזמן הציור.                                                    */
+/* וידאו שמתנגן מעצמו: לא ב-reduced-motion, לא ב-Save-Data ולא ב-2G (גם פתיח הסיור) */
+function autoVideoOk(){
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  const conn = navigator.connection;
+  return !(conn && (conn.saveData || /^(slow-)?2g$/.test(conn.effectiveType || '')));
+}
 function heroVideoSource(p){
   const embed = videoEmbed(p.video_url);
   if (!embed || embed.type !== 'video') return null;
-  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
-  const conn = navigator.connection;
-  if (conn && conn.saveData) return null;
-  if (conn && /^(slow-)?2g$/.test(conn.effectiveType || '')) return null;
-  return embed.src;
+  return autoVideoOk() ? embed.src : null;
 }
 
 /* ילד לפי מחלקה. בלי querySelector של מחלקה, כי בדיקת הסרטון מחקה
@@ -935,6 +937,14 @@ function tourPanoFile(url, ext){
 function tourAssetOk(url){
   return url.startsWith(TOUR_PUBLIC_PREFIX) || tourPanoFile(url, 'jpg');
 }
+/* כרטיס החדר: שטח (מהמודל), עד ארבעה מאפיינים ושורה שיווקית - שלושתם טקסט בלבד */
+function tourSafeInfo(raw){
+  if (!raw || typeof raw !== 'object') return null;
+  const area = tourSafeNum(raw.area, 1, 500, null);
+  const features = Array.isArray(raw.features) ? raw.features.map(f => tourSafeText(f, 30)).filter(Boolean).slice(0, 4) : [];
+  const line = tourSafeText(raw.line, 120);
+  return (area || features.length || line) ? { area, features, line } : null;
+}
 function tourSafeText(raw, max){
   return String(raw == null ? '' : raw).replace(/[<>]/g, '').trim().slice(0, max);
 }
@@ -962,6 +972,7 @@ function sanitizeTourScenes(raw){
         yaw:   tourSafeNum(s.yaw, -360, 360, 0),
         hfov:  tourSafeNum(s.hfov, 50, 120, 110),
         hotSpots: Array.isArray(s.hotSpots) ? s.hotSpots.slice(0, 20) : [],
+        info: tourSafeInfo(s.info),
       };
     })
     // הגבול היחיד שאינו טכני: פנורמה היא קובץ שהועלה אלינו, ולא כתובת כלשהי
@@ -988,11 +999,12 @@ async function loadVirtualTour(p){
     const sb = sbClient();
     const { data, error } = await sb
       .from('property_virtual_tours')
-      .select('initial_scene, scenes')
+      .select('*')   // ‏* ולא רשימה: intro נוסף במיגרציה, והאתר עולה לפניה
       .eq('property_id', p.id)
       .maybeSingle();
     if (error || !data) return;
 
+    try{ mountTourIntro(sanitizeTourIntro(data.intro)); }catch(e){ console.warn('פתיח הסיור:', e); }   // תקלה בפתיח לא מפילה את הסיור
     const scenes = sanitizeTourScenes(data.scenes);
     if (!scenes.length) return;
 
@@ -1030,7 +1042,9 @@ async function loadVirtualTour(p){
         panorama: s.panorama,
         pitch: s.pitch, yaw: s.yaw, hfov: s.hfov,
         hotSpots: s.hotSpots.map(h=>{
-          const hs = { pitch:h.pitch, yaw:h.yaw, type:'scene', text:h.text, sceneId:h.sceneId };
+          // תגית גלויה עם שם החדר הבא, ולא החץ של הספרייה שהשם שלו מופיע רק במעבר עכבר
+          const hs = { pitch:h.pitch, yaw:h.yaw, type:'scene', text:h.text, sceneId:h.sceneId,
+                       cssClass:'tour-tag', createTooltipFunc:tourTagTip, createTooltipArgs:h.text };
           if (h.targetYaw !== null) hs.targetYaw = h.targetYaw;
           return hs;
         }),
@@ -1041,7 +1055,7 @@ async function loadVirtualTour(p){
     });
 
     document.getElementById('tourNote').textContent = scenes.length > 1
-      ? `${scenes.length} חללים · גוררים כדי להסתכל מסביב, ולוחצים על החצים כדי לעבור ביניהם`
+      ? `${scenes.length} חללים · גוררים כדי להסתכל מסביב, ולוחצים על שם החדר כדי לעבור אליו`
       : 'גוררים כדי להסתכל מסביב · אפשר להגדיל למסך מלא';
     // הסקציה נפתחת **לפני** יצירת הנגן: ‏Pannellum מודדת את המיכל שלה
     // ברגע האתחול, ומיכל שיושב בתוך ‎display:none‎ נמדד 0×0 ולא מתאושש
@@ -1049,10 +1063,141 @@ async function loadVirtualTour(p){
     document.getElementById('tourSection').hidden = false;
     const tv = pannellum.viewer('tourViewer', cfg);
     wireTourSound(tv, scenes, firstScene);
+    wireTourCard(tv, scenes, firstScene);
     revealTourJumpButton();
   } catch(e){
     console.warn('טעינת הסיור נכשלה:', e);
   }
+}
+
+/* פתיח הסיור: intro ב-property_virtual_tours. רק קבצים שלנו (/assets/tour-pano/), והיעד
+   באחוזים מתמונת החזית (x, y לפינה, w, h לגודל), כי התמונה נפרסת באותו יחס 16:9 של הבמה */
+function sanitizeTourIntro(raw){
+  if (!raw || typeof raw !== 'object') return null;
+  const file = (v, ext)=> tourPanoFile(String(v || ''), ext) ? v : '';
+  const still = file(raw.still, 'jpg');
+  const t = raw.target || {};
+  const n = (v, lo)=> (v === null || v === '' || v === undefined) ? null : tourSafeNum(v, lo, 100, null);
+  const target = { x: n(t.x, 0), y: n(t.y, 0), w: n(t.w, 1), h: n(t.h, 1) };
+  if (!still || Object.values(target).some(v => v === null) || target.x + target.w > 100 || target.y + target.h > 100) return null;
+  return {
+    still, stillSm: file(raw.still_sm, 'jpg') || still,
+    video: file(raw.video, 'mp4'), videoSm: file(raw.video_sm, 'mp4'),
+    target, label: tourSafeText(raw.label, 60),
+  };
+}
+
+function mountTourIntro(intro){
+  const sec = document.getElementById('tourIntro');
+  if (!intro || !sec) return;
+  const $ = id => document.getElementById(id);
+  const stage = $('tiStage'), world = $('tiWorld'), still = $('tiStill'), video = $('tiVideo'), frame = $('tiFrame'), cta = $('tiCta');
+  const { x, y, w, h } = intro.target;
+  Object.assign(frame.style, { left: x + '%', top: y + '%', width: w + '%', height: h + '%' });
+  $('tiLabel').textContent = intro.label || 'הדירה';
+  $('tiNextLabel').textContent = intro.label || '';
+  const small = !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);   // אותו גבול של הפריסה ב-CSS
+  const calm = t3Calm();
+  const isEnded = ()=> stage.classList.contains('ti-ended'), isZoomed = ()=> sec.classList.contains('ti-zoomed');
+  const ended = ()=>{
+    if (isEnded()) return;
+    stage.classList.add('ti-ended');
+    cta.hidden = false;
+    video.pause();
+    setTimeout(()=>{ video.removeAttribute('src'); video.load(); }, 600);   // אחרי הדעיכה: לא מחזיקים וידאו מפוענח
+  };
+  const zoom = ()=>{
+    if (!isEnded() || isZoomed()) return;
+    cta.hidden = true;
+    // מרכז היעד עובר למרכז הבמה, והיעד ממלא כמחצית מהרוחב. יעד ליד הקצה לא נמשך עד
+    // למרכז, כדי שהתמונה המוגדלת תמשיך לכסות את כל הבמה
+    const k = Math.min(4, 50 / w, 60 / h), edge = 50 / k;
+    const clamp = v => Math.min(100 - edge, Math.max(edge, v));
+    const cx = clamp(x + w / 2), cy = clamp(y + h / 2);
+    world.style.transformOrigin = `${cx}% ${cy}%`;
+    world.style.setProperty('--k', k);
+    world.style.transform = `translate(${50 - cx}%, ${50 - cy}%) scale(${k})`;
+    $('tiPlan').hidden = !$('tour3dStart') || $('tour3dSection').hidden;
+    $('ti360').hidden = $('tourSection').hidden;
+    $('tiNext').hidden = false;
+    requestAnimationFrame(()=> sec.classList.add('ti-zoomed'));
+  };
+  const back = ()=>{
+    sec.classList.remove('ti-zoomed');
+    world.style.transform = '';
+    world.style.removeProperty('--k');
+    $('tiNext').hidden = true;
+    cta.hidden = false;
+  };
+  stage.addEventListener('click', e=>{
+    if (e.target.closest('.ti-skip')) return;
+    if (isEnded()) zoom(); else ended();
+  });
+  $('tiSkip').addEventListener('click', ended);
+  $('tiBack').addEventListener('click', back);
+  const goTo = id => $(id).scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+  // ‏tour3dStart יורד מהדף אחרי שהסיור נטען, ולכן הלחיצה רק כשהוא עוד שם
+  $('tiPlan').addEventListener('click', ()=>{ goTo('tour3dSection'); $('tour3dStart')?.click(); });
+  $('ti360').addEventListener('click', ()=> goTo('tourSection'));
+  video.addEventListener('ended', ended);
+  video.addEventListener('error', ended);
+
+  // הקבצים יורדים רק כשהפתיח מתקרב, והמעוף מתחיל כשרובו גלוי. בלי וידאו, או ב-reduced-motion - ישר לחזית
+  const load = ()=>{
+    still.src = small ? intro.stillSm : intro.still;
+    const src = (small && intro.videoSm) || intro.video;
+    if (!src || !autoVideoOk()){ ended(); return; }
+    video.src = src;
+  };
+  const play = ()=>{
+    if (isEnded() || !video.src) return;
+    const p = video.play();
+    if (p && p.catch) p.catch(ended);   // ניגון אוטומטי שנחסם (חיסכון בסוללה) - החזית במקום
+  };
+  sec.hidden = false;
+  if ('IntersectionObserver' in window){
+    const near = new IntersectionObserver(es=>{ if (es.some(e=> e.isIntersecting)){ near.disconnect(); load(); } }, { rootMargin: '500px' });
+    near.observe(sec);
+    const seen = new IntersectionObserver(es=>{ if (es.some(e=> e.intersectionRatio >= .6)){ seen.disconnect(); play(); } }, { threshold: [.6] });
+    seen.observe(sec);
+  } else { load(); play(); }
+}
+
+function tourSpan(cls, text){
+  const b = document.createElement('span');
+  if (cls) b.className = cls;
+  b.textContent = text;
+  return b;
+}
+function tourTagTip(div, text){ div.appendChild(tourSpan('tour-tag-label', text)); }
+
+/* כרטיס החדר שעל התמונה: מתחלף עם החלל, ודועך בזמן גרירה כדי לא להסתיר את מה שמסתכלים עליו */
+function wireTourCard(viewer, scenes, firstScene){
+  const card = document.getElementById('tourCard');
+  const infoOf = {};
+  scenes.forEach(s=>{ if (s.info) infoOf[s.id] = { title: s.title, ...s.info }; });
+  if (!card || !Object.keys(infoOf).length) return;
+  /* בתוך מכל הצופה, כדי שיישאר גלוי גם במסך מלא */
+  const stage = viewer.getContainer();
+  stage.appendChild(card);
+  const [title, area, line, chips] = ['.tc-title', '.tc-area', '.tc-line', '.tc-chips'].map(q=> card.querySelector(q));
+  const show = id=>{
+    const info = infoOf[id];
+    card.hidden = !info;
+    stage.classList.toggle('tc-on', !!info);
+    if (!info) return;
+    title.textContent = info.title;
+    area.textContent = info.area ? `כ-${info.area.toLocaleString('he-IL', { maximumFractionDigits:1 })} מ״ר` : '';
+    line.textContent = info.line || '';
+    chips.replaceChildren(...info.features.map(f=> tourSpan('', f)));
+  };
+  show(firstScene);
+  viewer.on('scenechange', show);
+  const undim = ()=> card.classList.remove('tc-dim');
+  stage.addEventListener('pointerdown', e=>{ if (!e.target.closest('.pnlm-controls-container, .pnlm-hotspot-base')) card.classList.add('tc-dim'); });
+  stage.addEventListener('pointerup', undim);
+  stage.addEventListener('pointercancel', undim);
+  stage.addEventListener('pointerleave', undim);
 }
 
 /* קריינות לחלל: **מושתקת כברירת מחדל** ומתחילה רק בלחיצה על הרמקול (דפדפנים
