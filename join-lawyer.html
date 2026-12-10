@@ -81,6 +81,14 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   html body .faq details{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px 16px;margin:0 0 10px}
   html body .faq summary{cursor:pointer;font-weight:800;color:var(--ink)}
   html body .faq details p{margin:8px 0 0;max-width:65ch}
+  /* קישור לדף ההשוואה המפורט: רצועה שקטה, קישור טקסט ולא כפתור */
+  html body .cmp-link{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 22px;margin:18px 0 8px}
+  html body .cmp-link > div{flex:1 1 320px;min-width:0}
+  html body .cmp-link p{margin:0}
+  html body .cmp-link .cmp-link-q{font-weight:800;color:var(--ink);line-height:1.4}
+  html body .cmp-link .cmp-link-d{color:var(--ink-soft);font-size:15px;line-height:1.55;margin-top:4px}
+  html body .cmp-link a{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:44px;font-weight:700;color:var(--sapphire);text-decoration:underline;text-underline-offset:3px}
+  html body .cmp-link a:hover{color:var(--sapphire-deep)}
   html body .closer{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px 18px;margin-top:8px}
 </style>
 

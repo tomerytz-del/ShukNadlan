@@ -589,7 +589,7 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .t3-stage.t3-full > .t3-close{display:inline-flex;align-items:center;gap:6px}
   /* מסך מלא: הסטייג' קבוע על כל החלון (ה-iframe משנה גודל פעם אחת), ו-clip-path נפתח מהמלבן שהיה לו */
   .t3-slot{position:relative}
-  .t3-stage.t3-full{position:fixed;inset:0;z-index:2147483000;width:100vw;height:100dvh;max-height:none;aspect-ratio:auto;border-radius:0;box-shadow:none}
+  .t3-stage.t3-full{position:fixed;inset:0;z-index:2147483000;width:100vw;height:var(--t3h,100dvh);max-height:none;aspect-ratio:auto;border-radius:0;box-shadow:none}
   body.t3-lock{overflow:hidden}
   #tour3dSection .t3-foot{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;align-items:center;font-size:.78rem;color:rgba(255,255,255,.7)}
   #tour3dSection .t3-foot a{color:#9fd0ff;font-weight:700}
@@ -2639,6 +2639,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <a href="/faq">שאלות נפוצות</a>
           <a href="/pricing">מסלולים ומחירים</a>
           <a href="/for-brokers">פלטפורמה למתווכים</a>
+          <a href="/broker-software-comparison">השוואת תוכנות תיווך</a>
           <a href="/course">קורס הכנה למבחן המתווכים</a>
           <a href="/ethics-code">הקוד האתי ותו האיכות</a>
           <a href="/terms#t27">פרטי בית העסק</a>

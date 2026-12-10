@@ -82,6 +82,14 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   html body .faq details{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px 16px;margin:0 0 10px}
   html body .faq summary{cursor:pointer;font-weight:800;color:var(--ink)}
   html body .faq details p{margin:8px 0 0;max-width:65ch}
+  /* קישור לדף ההשוואה המפורט: רצועה שקטה, קישור טקסט ולא כפתור */
+  html body .cmp-link{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 22px;margin:18px 0 8px}
+  html body .cmp-link > div{flex:1 1 320px;min-width:0}
+  html body .cmp-link p{margin:0}
+  html body .cmp-link .cmp-link-q{font-weight:800;color:var(--ink);line-height:1.4}
+  html body .cmp-link .cmp-link-d{color:var(--ink-soft);font-size:15px;line-height:1.55;margin-top:4px}
+  html body .cmp-link a{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:44px;font-weight:700;color:var(--sapphire);text-decoration:underline;text-underline-offset:3px}
+  html body .cmp-link a:hover{color:var(--sapphire-deep)}
   html body .closer{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px 18px;margin-top:8px}
 </style>
 
@@ -471,7 +479,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     </ul>
 
     <h2><span class="nw">למה פלטפורמה אחת עדיפה</span> <span class="nw">על CRM נפרד</span> <span class="nw">+ לוחות מודעות</span></h2>
-    <p>בלי להכפיש מתחרים ובלי לנקוב בשמות: הרבה משרדים עובדים עם לוח מודעות אחד, רשתות חברתיות בנפרד, וקובץ לקוחות באקסל או ב-CRM אחר. שוק נדל״ן מחברת את השכבות האלה:</p>
+    <p>בלי להכפיש מתחרים: הרבה משרדים עובדים עם לוח מודעות אחד, רשתות חברתיות בנפרד, וקובץ לקוחות באקסל או ב-CRM אחר. שוק נדל״ן מחברת את השכבות האלה:</p>
     <div class="table-scroll">
       <table class="cmp">
         <thead>
@@ -511,7 +519,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       </table>
     </div>
     <p>אפשר להמשיך לפרסם גם בלוחות אחרים. הפלטפורמה מוסיפה את מה שחסר ביניהם: סדר, אוטומציה וחשיפה ממותגת בשוק המקומי שלכם.</p>
-    <p>רוצים לראות איך זה נראה מול מערכות ולוחות אחרים? <a href="/broker-software-comparison">השוואת תוכנות תיווך ו-CRM למתווכים</a>.</p>
+    <div class="cmp-link">
+      <div>
+        <p class="cmp-link-q">רוצים השוואה מפורטת, מערכת מול מערכת?</p>
+        <p class="cmp-link-d">ריכזנו בדף נפרד את מערכות ה-CRM והלוחות למתווכים בישראל, לפי מה שכל ספק מפרסם באתר שלו.</p>
+      </div>
+      <a href="/broker-software-comparison">להשוואת תוכנות התיווך
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></svg></a>
+    </div>
 
     <h2>למי זה מתאים</h2>
     <ul>
