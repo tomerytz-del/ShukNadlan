@@ -1447,6 +1447,34 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   #tourViewer .tour-tag::after{content:"";position:absolute;inset:7px;border-radius:50%;background:#0e2a6b}
   #tourViewer .tour-tag .tour-tag-label{direction:rtl;position:absolute;left:50%;bottom:30px;transform:translateX(-50%);white-space:nowrap;padding:6px 12px;border-radius:999px;background:rgba(14,22,38,.72);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font-size:.82rem;font-weight:700;border:1px solid rgba(255,255,255,.2)}
   .tour-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  /* פתיח הסיור: הרחפן, החזית והזום לקומה. המסגרת בתוך ti-world ולכן זזה עם התמונה בזום */
+  .tour-intro{position:relative;margin:14px 0 6px}
+  .ti-stage{position:relative;aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#1d2a44;isolation:isolate;cursor:pointer}
+  .ti-world{position:absolute;inset:0;transition:transform 1.25s cubic-bezier(.55,.05,.2,1)}
+  .ti-still{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+  .ti-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:opacity .45s}
+  .ti-stage.ti-ended .ti-video{opacity:0;pointer-events:none}
+  /* ‏--k הוא קנה המידה של הזום: המסגרת מוגדלת יחד עם התמונה, ולכן העובי והזוהר מחולקים בו */
+  .ti-world{--k:1}
+  .ti-frame{position:absolute;border:calc(2px / var(--k)) solid #ffd58a;border-radius:calc(6px / var(--k));box-shadow:0 0 calc(22px / var(--k)) calc(4px / var(--k)) rgba(255,190,90,.75);opacity:0;transition:opacity .5s}
+  .ti-stage.ti-ended .ti-frame{opacity:1;animation:tiGlow 1.8s ease-in-out infinite}
+  @keyframes tiGlow{50%{box-shadow:0 0 calc(34px / var(--k)) calc(9px / var(--k)) rgba(255,190,90,.95)}}
+  .ti-cta{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 20px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(14,22,38,.66);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#fff;font:inherit;cursor:pointer;white-space:nowrap}
+  .ti-cta b{font-size:1rem}
+  .ti-cta span{font-size:.78rem;opacity:.85}
+  .ti-skip{position:absolute;top:10px;left:10px;padding:5px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(14,22,38,.45);color:#fff;font:inherit;font-size:.8rem;cursor:pointer}
+  .ti-stage.ti-ended .ti-skip{display:none}
+  .ti-note{position:absolute;top:10px;right:12px;font-size:.72rem;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6);pointer-events:none}
+  .ti-next{position:absolute;inset:auto 0 0 0;padding:16px;display:flex;flex-direction:column;align-items:center;gap:10px;border-radius:0 0 18px 18px;background:linear-gradient(to top,rgba(10,16,30,.82),rgba(10,16,30,0));color:#fff;opacity:0;transition:opacity .4s}
+  .tour-intro.ti-zoomed .ti-next{opacity:1}
+  .tour-intro.ti-zoomed .ti-stage{cursor:default}
+  .ti-next strong{font-size:1.05rem}
+  .ti-next-btns{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+  .ti-go{padding:9px 16px;border-radius:999px;border:0;background:#fff;color:#0e2a6b;font:inherit;font-weight:700;font-size:.88rem;cursor:pointer}
+  .ti-go.ti-back{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.35)}
+  /* בטלפון הבמה נמוכה מדי לכפתורים מעליה: הם יורדים מתחתיה ולא מסתירים את המרפסת */
+  @media (max-width:640px){ .ti-stage{border-radius:14px} .ti-cta{bottom:10px;padding:7px 14px} .ti-cta b{font-size:.9rem} .ti-next{position:static;margin-top:8px;padding:12px 10px;border-radius:14px;background:#0e1a33} .ti-go{padding:7px 12px;font-size:.8rem} }
+  @media (prefers-reduced-motion:reduce){ .ti-world,.ti-video,.ti-frame,.ti-next{transition:none} .ti-stage.ti-ended .ti-frame{animation:none} }
   .tour-actions[hidden],.tour-act[hidden]{display:none}
   .tour-act{display:inline-flex;align-items:center;gap:7px;padding:9px 15px;border-radius:999px;border:1px solid var(--line,#d5dbe5);background:#fff;color:var(--ink,#0e2a6b);font:inherit;font-size:.86rem;font-weight:700;cursor:pointer}
   .tour-act i{font-style:normal}
@@ -1736,6 +1764,32 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
              מאשר מודעת מכירה; בהשכרה המחשבון כולו יורד. כפתור ולא קישור פנייה: בלי data-share -->
         <button type="button" class="prop-fin" id="finBtn" aria-controls="calcCard" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h3M13 11h3M8 15h3M13 15h3"/></svg><span><span class="act-long">אפשרויות </span>מימון</span></button>
         </div>
+
+        <!-- ====== פתיח הסיור (10.12.2026, פיילוט) ======
+             מעוף רחפן קצר סביב הבניין, עצירה על החזית, ולחיצה שמתקרבת אל הקומה של
+             הדירה ומובילה לתוכנית ולסיור. נפתח רק כש-mountTourIntro (property.js)
+             קיבל intro תקין מ-property_virtual_tours, ולכן hidden כברירת מחדל.
+             הקבצים נטענים רק כשהפתיח מתקרב למסך. -->
+        <section class="tour-intro" id="tourIntro" aria-label="הבניין והדירה" hidden>
+          <div class="ti-stage" id="tiStage">
+            <div class="ti-world" id="tiWorld">
+              <img class="ti-still" id="tiStill" alt="" decoding="async">
+              <span class="ti-frame" id="tiFrame" aria-hidden="true"></span>
+            </div>
+            <video class="ti-video" id="tiVideo" muted playsinline preload="none" aria-hidden="true"></video>
+            <button type="button" class="ti-cta" id="tiCta" hidden><b id="tiLabel"></b><span>לחצו לכניסה לדירה</span></button>
+            <button type="button" class="ti-skip" id="tiSkip">דלג</button>
+            <span class="ti-note">הדמיה להמחשה בלבד</span>
+          </div>
+          <div class="ti-next" id="tiNext" hidden>
+            <strong id="tiNextLabel"></strong>
+            <div class="ti-next-btns">
+              <button type="button" class="ti-go" id="tiPlan" hidden>תוכנית הדירה בתלת-ממד</button>
+              <button type="button" class="ti-go" id="ti360" hidden>סיור 360° בחדרים</button>
+              <button type="button" class="ti-go ti-back" id="tiBack">חזרה לבניין</button>
+            </div>
+          </div>
+        </section>
 
         <!-- ====== יריד הבתים הפתוחים ======
              הרצועה יושבת מעל התיאור ולא בתחתית העמוד: "בלי עמלת תיווך"

@@ -997,11 +997,12 @@ async function loadVirtualTour(p){
     const sb = sbClient();
     const { data, error } = await sb
       .from('property_virtual_tours')
-      .select('initial_scene, scenes')
+      .select('*')   // ‏* ולא רשימה: intro נוסף במיגרציה, והאתר עולה לפניה
       .eq('property_id', p.id)
       .maybeSingle();
     if (error || !data) return;
 
+    mountTourIntro(sanitizeTourIntro(data.intro));
     const scenes = sanitizeTourScenes(data.scenes);
     if (!scenes.length) return;
 
@@ -1065,6 +1066,101 @@ async function loadVirtualTour(p){
   } catch(e){
     console.warn('טעינת הסיור נכשלה:', e);
   }
+}
+
+/* פתיח הסיור: intro ב-property_virtual_tours. רק קבצים שלנו (/assets/tour-pano/), והיעד
+   באחוזים מתמונת החזית (x, y לפינה, w, h לגודל), כי התמונה נפרסת באותו יחס 16:9 של הבמה */
+function sanitizeTourIntro(raw){
+  if (!raw || typeof raw !== 'object') return null;
+  const file = (v, ext)=> tourPanoFile(String(v || ''), ext) ? v : '';
+  const still = file(raw.still, 'jpg');
+  const t = raw.target || {};
+  const target = { x: tourSafeNum(t.x, 0, 100, null), y: tourSafeNum(t.y, 0, 100, null), w: tourSafeNum(t.w, 1, 100, null), h: tourSafeNum(t.h, 1, 100, null) };
+  if (!still || Object.values(target).some(v => v === null)) return null;
+  return {
+    still, stillSm: file(raw.still_sm, 'jpg') || still,
+    video: file(raw.video, 'mp4'), videoSm: file(raw.video_sm, 'mp4'),
+    target, label: tourSafeText(raw.label, 60),
+  };
+}
+
+function mountTourIntro(intro){
+  const sec = document.getElementById('tourIntro');
+  if (!intro || !sec) return;
+  const $ = id => document.getElementById(id);
+  const stage = $('tiStage'), world = $('tiWorld'), still = $('tiStill'), video = $('tiVideo'), frame = $('tiFrame'), cta = $('tiCta');
+  const { x, y, w, h } = intro.target;
+  Object.assign(frame.style, { left: x + '%', top: y + '%', width: w + '%', height: h + '%' });
+  $('tiLabel').textContent = intro.label || 'הדירה';
+  $('tiNextLabel').textContent = intro.label || '';
+  const small = window.matchMedia('(max-width: 760px)').matches;
+  const calm = t3Calm();
+  let state = 'idle';
+  const ended = ()=>{
+    if (state !== 'playing' && state !== 'idle') return;
+    state = 'ended';
+    video.pause();
+    stage.classList.add('ti-ended');
+    cta.hidden = false;
+  };
+  const zoom = ()=>{
+    if (state !== 'ended') return;
+    state = 'zoomed';
+    cta.hidden = true;
+    // מרכז היעד עובר למרכז הבמה, והיעד ממלא כמחצית מהרוחב
+    const cx = x + w / 2, cy = y + h / 2, k = Math.min(4, 50 / w, 60 / h);
+    world.style.transformOrigin = `${cx}% ${cy}%`;
+    world.style.setProperty('--k', k);
+    world.style.transform = `translate(${50 - cx}%, ${50 - cy}%) scale(${k})`;
+    $('tiPlan').hidden = !document.getElementById('tour3dStart') || document.getElementById('tour3dSection').hidden;
+    $('ti360').hidden = document.getElementById('tourSection').hidden;
+    $('tiNext').hidden = false;
+    requestAnimationFrame(()=> sec.classList.add('ti-zoomed'));
+  };
+  const back = ()=>{
+    state = 'ended';
+    sec.classList.remove('ti-zoomed');
+    world.style.transform = '';
+    world.style.removeProperty('--k');
+    $('tiNext').hidden = true;
+    cta.hidden = false;
+  };
+  stage.addEventListener('click', e=>{
+    if (e.target.closest('.ti-skip')) return;
+    if (state === 'playing') ended(); else zoom();
+  });
+  $('tiSkip').addEventListener('click', ended);
+  $('tiBack').addEventListener('click', back);
+  $('tiPlan').addEventListener('click', ()=>{
+    const t3 = document.getElementById('tour3dSection');
+    t3.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+    document.getElementById('tour3dStart')?.click();
+  });
+  $('ti360').addEventListener('click', ()=> document.getElementById('tourSection').scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }));
+  video.addEventListener('ended', ended);
+  video.addEventListener('error', ended);
+
+  // הקבצים יורדים רק כשהפתיח מתקרב, והמעוף מתחיל כשרובו גלוי. בלי וידאו, או ב-reduced-motion - ישר לחזית
+  const load = ()=>{
+    still.src = small ? intro.stillSm : intro.still;
+    const src = (small && intro.videoSm) || intro.video;
+    if (!src || calm){ ended(); return; }
+    video.src = src;
+    video.poster = still.src;
+  };
+  const play = ()=>{
+    if (state !== 'idle' || !video.src) return;
+    state = 'playing';
+    const p = video.play();
+    if (p && p.catch) p.catch(ended);   // ניגון אוטומטי שנחסם (חיסכון בסוללה) - החזית במקום
+  };
+  sec.hidden = false;
+  if ('IntersectionObserver' in window){
+    const near = new IntersectionObserver(es=>{ if (es.some(e=> e.isIntersecting)){ near.disconnect(); load(); } }, { rootMargin: '500px' });
+    near.observe(sec);
+    const seen = new IntersectionObserver(es=>{ if (es.some(e=> e.intersectionRatio >= .6)){ seen.disconnect(); play(); } }, { threshold: [.6] });
+    seen.observe(sec);
+  } else { load(); play(); }
 }
 
 function tourSpan(cls, text){
