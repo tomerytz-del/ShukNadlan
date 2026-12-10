@@ -935,6 +935,14 @@ function tourPanoFile(url, ext){
 function tourAssetOk(url){
   return url.startsWith(TOUR_PUBLIC_PREFIX) || tourPanoFile(url, 'jpg');
 }
+/* כרטיס החדר: שטח (מהמודל), עד ארבעה מאפיינים ושורה שיווקית - שלושתם טקסט בלבד */
+function tourSafeInfo(raw){
+  if (!raw || typeof raw !== 'object') return null;
+  const area = tourSafeNum(raw.area, 1, 500, null);
+  const features = Array.isArray(raw.features) ? raw.features.map(f => tourSafeText(f, 30)).filter(Boolean).slice(0, 4) : [];
+  const line = tourSafeText(raw.line, 120);
+  return (area || features.length || line) ? { area, features, line } : null;
+}
 function tourSafeText(raw, max){
   return String(raw == null ? '' : raw).replace(/[<>]/g, '').trim().slice(0, max);
 }
@@ -962,6 +970,7 @@ function sanitizeTourScenes(raw){
         yaw:   tourSafeNum(s.yaw, -360, 360, 0),
         hfov:  tourSafeNum(s.hfov, 50, 120, 110),
         hotSpots: Array.isArray(s.hotSpots) ? s.hotSpots.slice(0, 20) : [],
+        info: tourSafeInfo(s.info),
       };
     })
     // הגבול היחיד שאינו טכני: פנורמה היא קובץ שהועלה אלינו, ולא כתובת כלשהי
@@ -1030,7 +1039,9 @@ async function loadVirtualTour(p){
         panorama: s.panorama,
         pitch: s.pitch, yaw: s.yaw, hfov: s.hfov,
         hotSpots: s.hotSpots.map(h=>{
-          const hs = { pitch:h.pitch, yaw:h.yaw, type:'scene', text:h.text, sceneId:h.sceneId };
+          // תגית גלויה עם שם החדר הבא, ולא החץ של הספרייה שהשם שלו מופיע רק במעבר עכבר
+          const hs = { pitch:h.pitch, yaw:h.yaw, type:'scene', text:h.text, sceneId:h.sceneId,
+                       cssClass:'tour-tag', createTooltipFunc:tourTagTip, createTooltipArgs:h.text };
           if (h.targetYaw !== null) hs.targetYaw = h.targetYaw;
           return hs;
         }),
@@ -1041,7 +1052,7 @@ async function loadVirtualTour(p){
     });
 
     document.getElementById('tourNote').textContent = scenes.length > 1
-      ? `${scenes.length} חללים · גוררים כדי להסתכל מסביב, ולוחצים על החצים כדי לעבור ביניהם`
+      ? `${scenes.length} חללים · גוררים כדי להסתכל מסביב, ולוחצים על שם החדר כדי לעבור אליו`
       : 'גוררים כדי להסתכל מסביב · אפשר להגדיל למסך מלא';
     // הסקציה נפתחת **לפני** יצירת הנגן: ‏Pannellum מודדת את המיכל שלה
     // ברגע האתחול, ומיכל שיושב בתוך ‎display:none‎ נמדד 0×0 ולא מתאושש
@@ -1049,10 +1060,42 @@ async function loadVirtualTour(p){
     document.getElementById('tourSection').hidden = false;
     const tv = pannellum.viewer('tourViewer', cfg);
     wireTourSound(tv, scenes, firstScene);
+    wireTourCard(tv, scenes, firstScene);
     revealTourJumpButton();
   } catch(e){
     console.warn('טעינת הסיור נכשלה:', e);
   }
+}
+
+function tourTagTip(div, text){
+  const b = document.createElement('span');
+  b.className = 'tour-tag-label';
+  b.textContent = text;
+  div.appendChild(b);
+}
+
+/* כרטיס החדר שעל התמונה: מתחלף עם החלל, ודועך בזמן גרירה כדי לא להסתיר את מה שמסתכלים עליו */
+function wireTourCard(viewer, scenes, firstScene){
+  const card = document.getElementById('tourCard');
+  if (!card) return;
+  const byId = {};
+  scenes.forEach(s=>{ byId[s.id] = s; });
+  const show = id=>{
+    const s = byId[id], info = s && s.info;
+    if (!info){ card.hidden = true; return; }
+    card.querySelector('.tc-title').textContent = s.title;
+    card.querySelector('.tc-area').textContent = info.area ? `כ-${info.area.toLocaleString('he-IL', { maximumFractionDigits:1 })} מ״ר` : '';
+    card.querySelector('.tc-line').textContent = info.line || '';
+    const chips = card.querySelector('.tc-chips');
+    chips.replaceChildren(...info.features.map(f=>{ const c = document.createElement('span'); c.textContent = f; return c; }));
+    card.hidden = false;
+  };
+  show(firstScene);
+  viewer.on('scenechange', show);
+  const stage = document.getElementById('tourViewer');
+  const dim = on=> card.classList.toggle('tc-dim', on);
+  stage.addEventListener('pointerdown', ()=> dim(true));
+  window.addEventListener('pointerup', ()=> dim(false));
 }
 
 /* קריינות לחלל: **מושתקת כברירת מחדל** ומתחילה רק בלחיצה על הרמקול (דפדפנים

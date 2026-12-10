@@ -1427,6 +1427,24 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .pano-frame{position:relative;aspect-ratio:16/9;min-height:280px;border-radius:var(--radius-lg);overflow:hidden;background:#0d1117}
   @media (max-width:640px){ .pano-frame{aspect-ratio:4/3} }
   .pano-note{margin:9px 0 0;font-size:.75rem;color:var(--ink-soft);line-height:1.6}
+  .tour-stage{position:relative}
+  /* Pannellum ממקמת נקודות ב-translate מהפינה השמאלית, ובדף RTL נקודה מוחלטת בלי left מתחילה מימין - כל נקודות המעבר זזו אל מחוץ לתמונה */
+  #tourViewer{direction:ltr}
+  .tour-card{position:absolute;left:12px;bottom:12px;z-index:3;max-width:min(300px,62%);padding:11px 14px;border-radius:14px;background:rgba(14,22,38,.62);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#fff;border:1px solid rgba(255,255,255,.16);box-shadow:0 8px 24px rgba(0,0,0,.25);pointer-events:none;transition:opacity .25s}
+  .tour-card[hidden]{display:none}
+  .tour-card.tc-dim{opacity:.18}
+  .tour-card .tc-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+  .tour-card .tc-title{font-size:1rem}
+  .tour-card .tc-area{font-size:.78rem;color:#bfe0ff;font-weight:700}
+  .tour-card .tc-line{margin:4px 0 0;font-size:.8rem;line-height:1.45;color:rgba(255,255,255,.88)}
+  .tour-card .tc-line:empty,.tour-card .tc-chips:empty{display:none}
+  .tour-card .tc-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+  .tour-card .tc-chips span{font-size:.7rem;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.14)}
+  @media (max-width:640px){ .tour-card{left:8px;bottom:8px;max-width:58%;padding:7px 10px} .tour-card .tc-title{font-size:.9rem} .tour-card .tc-line{font-size:.72rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden} .tour-card .tc-chips{display:none} }
+  /* תגית המעבר לחדר הבא: הנקודה היא העוגן, והשם תמיד גלוי לידה */
+  #tourViewer .pnlm-hotspot-base.tour-tag{width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#fff;box-shadow:0 0 0 6px rgba(255,255,255,.28),0 4px 14px rgba(0,0,0,.35);cursor:pointer}
+  #tourViewer .tour-tag::after{content:"";position:absolute;inset:7px;border-radius:50%;background:#0e2a6b}
+  #tourViewer .tour-tag .tour-tag-label{position:absolute;left:50%;bottom:30px;transform:translateX(-50%);white-space:nowrap;padding:6px 12px;border-radius:999px;background:rgba(14,22,38,.72);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font-size:.82rem;font-weight:700;border:1px solid rgba(255,255,255,.2)}
   .tour-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
   .tour-actions[hidden],.tour-act[hidden]{display:none}
   .tour-act{display:inline-flex;align-items:center;gap:7px;padding:9px 15px;border-radius:999px;border:1px solid var(--line,#d5dbe5);background:#fff;color:var(--ink,#0e2a6b);font:inherit;font-size:.86rem;font-weight:700;cursor:pointer}
@@ -1750,7 +1768,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
              אישרה שיש סיור תקין — ולכן היא ‎hidden‎ כברירת מחדל. -->
         <section class="panel" id="tourSection" hidden>
           <h2>סיור וירטואלי 360°</h2>
-          <div class="pano-frame" id="tourViewer"></div>
+          <div class="tour-stage">
+            <div class="pano-frame" id="tourViewer"></div>
+            <aside class="tour-card" id="tourCard" hidden>
+              <div class="tc-head"><strong class="tc-title"></strong><span class="tc-area"></span></div>
+              <p class="tc-line"></p>
+              <div class="tc-chips"></div>
+            </aside>
+          </div>
           <div class="tour-actions" id="tourActions" hidden>
             <button type="button" class="tour-act" id="tourSoundBtn" aria-pressed="false" hidden><i aria-hidden="true">🔇</i><span>קריינות</span></button>
             <button type="button" class="tour-act" id="tourWalkBtn" hidden><i aria-hidden="true">🚶</i><span>סיור הליכה בדירה</span></button>
