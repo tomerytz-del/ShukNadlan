@@ -589,7 +589,7 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .t3-stage.t3-full > .t3-close{display:inline-flex;align-items:center;gap:6px}
   /* מסך מלא: הסטייג' קבוע על כל החלון (ה-iframe משנה גודל פעם אחת), ו-clip-path נפתח מהמלבן שהיה לו */
   .t3-slot{position:relative}
-  .t3-stage.t3-full{position:fixed;inset:0;z-index:2147483000;width:100vw;height:100dvh;max-height:none;aspect-ratio:auto;border-radius:0;box-shadow:none}
+  .t3-stage.t3-full{position:fixed;inset:0;z-index:2147483000;width:100vw;height:var(--t3h,100dvh);max-height:none;aspect-ratio:auto;border-radius:0;box-shadow:none}
   body.t3-lock{overflow:hidden}
   #tour3dSection .t3-foot{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;align-items:center;font-size:.78rem;color:rgba(255,255,255,.7)}
   #tour3dSection .t3-foot a{color:#9fd0ff;font-weight:700}
@@ -1427,6 +1427,11 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .pano-frame{position:relative;aspect-ratio:16/9;min-height:280px;border-radius:var(--radius-lg);overflow:hidden;background:#0d1117}
   @media (max-width:640px){ .pano-frame{aspect-ratio:4/3} }
   .pano-note{margin:9px 0 0;font-size:.75rem;color:var(--ink-soft);line-height:1.6}
+  .tour-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .tour-actions[hidden],.tour-act[hidden]{display:none}
+  .tour-act{display:inline-flex;align-items:center;gap:7px;padding:9px 15px;border-radius:999px;border:1px solid var(--line,#d5dbe5);background:#fff;color:var(--ink,#0e2a6b);font:inherit;font-size:.86rem;font-weight:700;cursor:pointer}
+  .tour-act i{font-style:normal}
+  .tour-act[aria-pressed="true"]{background:#0e2a6b;color:#fff;border-color:#0e2a6b}
 
   /* ‏16:9 קבוע לנגן: גובה שנקבע מהמדיה עצמה גורם לקפיצת פריסה כשה-metadata
      נטענת, וסרטוני נכסים מגיעים גם לאורך וגם לרוחב. */
@@ -1746,6 +1751,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <section class="panel" id="tourSection" hidden>
           <h2>סיור וירטואלי 360°</h2>
           <div class="pano-frame" id="tourViewer"></div>
+          <div class="tour-actions" id="tourActions" hidden>
+            <button type="button" class="tour-act" id="tourSoundBtn" aria-pressed="false" hidden><i aria-hidden="true">🔇</i><span>קריינות</span></button>
+            <button type="button" class="tour-act" id="tourWalkBtn" hidden><i aria-hidden="true">🚶</i><span>סיור הליכה בדירה</span></button>
+          </div>
           <p class="pano-note" id="tourNote"></p>
         </section>
 
@@ -2639,6 +2648,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <a href="/faq">שאלות נפוצות</a>
           <a href="/pricing">מסלולים ומחירים</a>
           <a href="/for-brokers">פלטפורמה למתווכים</a>
+          <a href="/broker-software-comparison">השוואת תוכנות תיווך</a>
           <a href="/course">קורס הכנה למבחן המתווכים</a>
           <a href="/ethics-code">הקוד האתי ותו האיכות</a>
           <a href="/terms#t27">פרטי בית העסק</a>

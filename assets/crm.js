@@ -19807,6 +19807,7 @@ function tourScenesFromRow(row){
         id,
         title: String(s.title || 'חלל'),
         panorama: String(s.panorama || ''),
+        audio: String(s.audio || ''),   // קריינות של פנורמת הדמיה: עובר כמו שהוא, אחרת שמירה בעורך מוחקת אותה
         path: tourStoragePath(s.panorama),
         isNew: false,
         order: Number.isFinite(s.order) ? s.order : i,
@@ -19918,6 +19919,7 @@ function tourScenesObject(){
       title: s.title,
       type: 'equirectangular',
       panorama: s.panorama,
+      ...(s.audio ? { audio: s.audio } : {}),
       order: i,
       pitch: s.pitch, yaw: s.yaw, hfov: s.hfov,
       hotSpots: (s.hotSpots || []).filter(h => known.has(h.sceneId)).map(h=>{

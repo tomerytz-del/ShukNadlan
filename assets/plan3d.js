@@ -1021,6 +1021,42 @@ function placeFurn(g,f){g.position.set(f.x*S.scale,0,f.y*S.scale);g.rotation.y=-
 /* ---- בניית הסצנה ---- */
 function dispose(g){if(!g)return;g.traverse(function(o){if(o.geometry)o.geometry.dispose()});world.remove(g)}
 var selBox=null;
+/* שטח סגור בין קירות שאין לו חדר: בלעדיו רואים דרך הרצפה והתקרה החוצה (מבואה שהקריאה לא סימנה).
+   סריג של 10 פיקסלים: חדרים וקירות (חוץ מפתחי דלת) חוסמים, ומה שלא מגיע מהחוץ ושטחו מעל 2 מ"ר מקבל רצפה ותקרה */
+function gapRects(){
+  var G=10,x1=1e9,y1=1e9,x2=-1e9,y2=-1e9,a;
+  MODEL.rooms.forEach(function(r){r.r.forEach(function(q){x1=Math.min(x1,q[0]);y1=Math.min(y1,q[1]);x2=Math.max(x2,q[2]);y2=Math.max(y2,q[3])})});
+  if(x1>x2)return [];
+  x1=Math.floor(x1/G)-3;y1=Math.floor(y1/G)-3;x2=Math.ceil(x2/G)+3;y2=Math.ceil(y2/G)+3;
+  var W=x2-x1+1,H=y2-y1+1,blk=new Uint8Array(W*H),seen=new Uint8Array(W*H);
+  function ix(i,j){return (j-y1)*W+(i-x1)}
+  MODEL.rooms.forEach(function(r){r.r.forEach(function(q){for(var j=Math.floor(q[1]/G);j<=q[3]/G;j++)for(var i=Math.floor(q[0]/G);i<=q[2]/G;i++)if(i>=x1&&i<=x2&&j>=y1&&j<=y2)blk[ix(i,j)]=1})});
+  (MODEL.walls||[]).forEach(function(w){var hz=w.h!=null,L=hz?w.h:w.v;
+    for(var p=Math.floor(w.a/G);p<=w.b/G;p++){
+      if((w.o||[]).some(function(o){return o[0]==='d'&&o[1]<=p*G&&p*G<=o[2]}))continue;
+      var i=hz?p:Math.round(L/G),j=hz?Math.round(L/G):p;
+      if(i>=x1&&i<=x2&&j>=y1&&j<=y2)blk[ix(i,j)]=1}});
+  var q=[[x1,y1]];seen[0]=1;
+  while(q.length){var c=q.pop(),d=[[1,0],[-1,0],[0,1],[0,-1]];
+    d.forEach(function(v){var i=c[0]+v[0],j=c[1]+v[1];if(i<x1||i>x2||j<y1||j>y2)return;var k=ix(i,j);if(seen[k]||blk[k])return;seen[k]=1;q.push([i,j])})}
+  var out=[],minC=20000/(S.scale*S.scale)/(G*G);
+  for(var j=y1;j<=y2;j++)for(var i=x1;i<=x2;i++){
+    if(seen[ix(i,j)]||blk[ix(i,j)])continue;
+    var cells=[],st=[[i,j]];seen[ix(i,j)]=1;
+    while(st.length){var c2=st.pop();cells.push(c2);
+      [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(v){var a2=c2[0]+v[0],b2=c2[1]+v[1];if(a2<x1||a2>x2||b2<y1||b2>y2)return;var k=ix(a2,b2);if(seen[k]||blk[k])return;seen[k]=1;st.push([a2,b2])})}
+    if(cells.length<minC)continue;
+    var rows={};cells.forEach(function(c3){(rows[c3[1]]=rows[c3[1]]||[]).push(c3[0])});
+    var open={};
+    Object.keys(rows).map(Number).sort(function(a,b){return a-b}).concat([1e9]).forEach(function(jj){
+      var runs=[],xs=(rows[jj]||[]).sort(function(a,b){return a-b}),st2=null,pv=null;
+      xs.forEach(function(xx){if(st2===null){st2=xx}else if(xx!==pv+1){runs.push([st2,pv]);st2=xx}pv=xx});
+      if(st2!==null)runs.push([st2,pv]);
+      var next={};runs.forEach(function(r){var key=r[0]+'_'+r[1];if(open[key]&&open[key].j2===jj-1){open[key].j2=jj;next[key]=open[key]}else next[key]={i1:r[0],i2:r[1],j1:jj,j2:jj}});
+      Object.keys(open).forEach(function(k){if(!next[k]){var o=open[k];out.push([o.i1*G,o.j1*G,(o.i2+1)*G,(o.j2+1)*G])}});
+      open=next});
+  }
+  return out}
 function rebuild(){
   [wallGroup,floorGroup,furnGroup,labelGroup,lampGroup,ceilGroup,edgeGroup].forEach(dispose);
   /* dispose() משחרר גאומטריה בלבד. לרצפות, לתוויות ולשכבת התוכנית יש טקסטורה וחומר משלהן לכל בנייה,
@@ -1041,6 +1077,10 @@ function rebuild(){
     m.position.set((q[0]+q[2])/2*s,.2,(q[1]+q[3])/2*s);m.receiveShadow=true;m.userData.room=r.id;floorGroup.add(m);floorMeshes.push(m);
     if(!r.nc){var c=new T.Mesh(new T.PlaneGeometry(w,d),MATS.ceil);if(MATS.ceil.userData.cm)uvScale(c.geometry,w/MATS.ceil.userData.cm,d/MATS.ceil.userData.cm);c.rotation.x=Math.PI/2;c.position.set((q[0]+q[2])/2*s,H,(q[1]+q[3])/2*s);c.castShadow=true;c.receiveShadow=true;ceilGroup.add(c);ceilFeatures(ceilGroup,q,H)}
   })});
+  gapRects().forEach(function(q){var w=(q[2]-q[0])*s,d=(q[3]-q[1])*s,fm=floorMat('tile',w,d),m=new T.Mesh(new T.PlaneGeometry(w,d),fm);
+    if(fm.userData.cm){var fa=arch(),fk=fa?fa.floorK:1;uvScale(m.geometry,w/(fm.userData.cm*fk),d/(fm.userData.cm*fk),fa&&fm.userData.rot?fa.rot:0)}
+    m.rotation.x=-Math.PI/2;m.position.set((q[0]+q[2])/2*s,.2,(q[1]+q[3])/2*s);m.receiveShadow=true;floorGroup.add(m);floorMeshes.push(m);
+    var c=new T.Mesh(new T.PlaneGeometry(w,d),MATS.ceil);if(MATS.ceil.userData.cm)uvScale(c.geometry,w/MATS.ceil.userData.cm,d/MATS.ceil.userData.cm);c.rotation.x=Math.PI/2;c.position.set((q[0]+q[2])/2*s,H,(q[1]+q[3])/2*s);c.castShadow=true;c.receiveShadow=true;ceilGroup.add(c)});
   world.add(floorGroup);world.add(ceilGroup);
   /* קירות וליבה */
   wallGroup=new T.Group();
@@ -2040,6 +2080,46 @@ function poster(){
   return new Promise(function(ok){out.toBlob(ok,'image/jpeg',.82)});
 }
 
+/* פנורמה 360 (equirectangular, יחס 2:1) מנקודה בתוכנית, בגובה העיניים: שש פאות של 90 מעלות שנתפרות בצד הלקוח.
+   מרכז התמונה הוא "צפונה" בתוכנית (מינוס z) וימינה הוא x חיובי, כמו yaw של Pannellum. אותו הליך ניקוי כמו poster() */
+function pano(px,py,W){
+  if(tw||!stage.getBoundingClientRect().width)return null;
+  W=W||4096;var F=W/4,H=W/2,s=S.scale;
+  var prev={mode:S.mode,drone:S.drone,cut:S.cut,labels:S.labels},pr=renderer.getPixelRatio(),size=renderer.getSize(new T.Vector2()),asp=camera.aspect,fov=camera.fov;
+  var pos=camera.position.clone(),quat=camera.quaternion.clone(),hid=[];
+  function set(o){var ch=S.mode!==o.mode||S.cut!==o.cut;S.mode=o.mode;S.drone=o.drone;S.cut=o.cut;S.labels=o.labels;modeScene();if(ch)applyCut()}
+  var DIRS=[[1,0,0,0,1,0],[-1,0,0,0,1,0],[0,0,1,0,1,0],[0,0,-1,0,1,0],[0,1,0,0,0,-1],[0,-1,0,0,0,1]],faces=[],tmp=document.createElement('canvas');
+  tmp.width=tmp.height=F;var tc=tmp.getContext('2d');
+  try{
+    set({mode:'fp',drone:S.drone,cut:false,labels:false});
+    [planMesh,selBox,wBox,marker].forEach(function(o){if(o&&o.visible){o.visible=false;hid.push(o)}});
+    renderer.setPixelRatio(1);renderer.setSize(F,F,false);
+    camera.aspect=1;camera.fov=90;camera.updateProjectionMatrix();
+    DIRS.forEach(function(d){
+      var f=new T.Vector3(d[0],d[1],d[2]),u=new T.Vector3(d[3],d[4],d[5]);
+      camera.position.set(px*s,EYE_H,py*s);camera.up.copy(u);camera.lookAt(camera.position.clone().add(f));camera.updateMatrixWorld(true);
+      renderer.render(scene,camera);tc.drawImage(canvas,0,0,F,F);
+      faces.push({f:f,u:u,r:new T.Vector3().crossVectors(f,u),px:tc.getImageData(0,0,F,F).data});
+    });
+  }finally{
+    hid.forEach(function(o){o.visible=true});
+    camera.up.set(0,1,0);camera.position.copy(pos);camera.quaternion.copy(quat);
+    renderer.setPixelRatio(pr);renderer.setSize(size.x,size.y,false);
+    camera.aspect=asp;camera.fov=fov;camera.updateProjectionMatrix();
+    set(prev);
+  }
+  var out=document.createElement('canvas');out.width=W;out.height=H;
+  var oc=out.getContext('2d'),img=oc.createImageData(W,H),o=img.data,d=new T.Vector3();
+  for(var y=0;y<H;y++){var lat=Math.PI/2-(y+.5)/H*Math.PI,cl=Math.cos(lat),sl=Math.sin(lat);
+    for(var x=0;x<W;x++){var lon=(x+.5)/W*2*Math.PI-Math.PI;
+      d.set(Math.sin(lon)*cl,sl,-Math.cos(lon)*cl);
+      var best=null,bd=-2;for(var i=0;i<6;i++){var dd=d.dot(faces[i].f);if(dd>bd){bd=dd;best=faces[i]}}
+      var X=(d.dot(best.r)/bd+1)/2*F,Y=(1-d.dot(best.u)/bd)/2*F,xi=Math.min(F-1,Math.max(0,X|0)),yi=Math.min(F-1,Math.max(0,Y|0)),k=(yi*F+xi)*4,q=(y*W+x)*4;
+      o[q]=best.px[k];o[q+1]=best.px[k+1];o[q+2]=best.px[k+2];o[q+3]=255}}
+  oc.putImageData(img,0,0);
+  return new Promise(function(ok){out.toBlob(ok,'image/jpeg',.92)});
+}
+
 function init(){
   fillCities();fillCat();fillCal();buildMatUI();
   resetFurn();
@@ -2060,5 +2140,5 @@ function init(){
   requestAnimationFrame(loop);
 }
 init();
-return {data:payload,poster:poster};
+return {data:payload,poster:poster,pano:pano};
 }};
