@@ -31,3 +31,12 @@ returns text language sql stable security definer set search_path to 'public' as
   select role from agency_members
    where user_id = (select auth.uid()) and released_at is null limit 1;
 $$;
+
+-- נקראות מתוך מדיניות RLS בהרשאת הקורא/ת, ולכן חייבות להישאר פתוחות לשלושת
+-- התפקידים (כך הן במסד כבר היום). מצהירים במפורש במקום לסמוך על ההרשאה הקיימת.
+revoke all on function public.current_agency_id()  from public, anon, authenticated;
+revoke all on function public.current_agent_id()   from public, anon, authenticated;
+revoke all on function public.current_member_role() from public, anon, authenticated;
+grant execute on function public.current_agency_id()  to anon, authenticated, service_role;
+grant execute on function public.current_agent_id()   to anon, authenticated, service_role;
+grant execute on function public.current_member_role() to anon, authenticated, service_role;
