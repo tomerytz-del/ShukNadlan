@@ -1923,6 +1923,7 @@ function startTour3d(tour){
   close.addEventListener('click', ()=> t3Expand(false));
   stage.append(close);
 }
+let t3Fit = ()=>{};
 function t3Expand(on){
   const stage = document.getElementById('tour3dStage'), slot = document.getElementById('tour3dSlot');
   if (!stage || !slot || stage.classList.contains('t3-full') === on) return;
@@ -1934,11 +1935,15 @@ function t3Expand(on){
     const r = stage.getBoundingClientRect();
     slot.style.height = r.height + 'px';   // המקום נשמר בעמוד כשהסטייג' יוצא ממנו
     document.body.classList.add('t3-lock');
+    /* גובה אמיתי של האזור הנראה: בדפדפן נייד 100dvh כולל לעיתים את סרגל הדפדפן, והסרגל התחתון של הסיור נחתך */
+    const vv = window.visualViewport;
+    t3Fit = ()=>{ stage.style.setProperty('--t3h', Math.round(vv ? vv.height : window.innerHeight) + 'px'); stage.style.top = Math.round(vv ? vv.offsetTop : 0) + 'px'; };
+    t3Fit(); (vv || window).addEventListener('resize', t3Fit); if (vv) vv.addEventListener('scroll', t3Fit);
     stage.classList.add('t3-full');
     if (!calm) stage.animate([{ clipPath: clip(r) }, { clipPath: full }], { duration: 560, easing: ease });
     const c = stage.querySelector('.t3-close'); if (c) c.focus({ preventScroll:true });
   } else {
-    const done = ()=>{ try{ stage.getAnimations().forEach(x=>x.cancel()); }catch(_){} stage.classList.remove('t3-full'); document.body.classList.remove('t3-lock'); slot.style.height = ''; document.getElementById('tour3dExpand').focus({ preventScroll:true }); };
+    const done = ()=>{ { const vv = window.visualViewport; (vv || window).removeEventListener('resize', t3Fit); if (vv) vv.removeEventListener('scroll', t3Fit); stage.style.removeProperty('--t3h'); stage.style.removeProperty('top'); } try{ stage.getAnimations().forEach(x=>x.cancel()); }catch(_){} stage.classList.remove('t3-full'); document.body.classList.remove('t3-lock'); slot.style.height = ''; document.getElementById('tour3dExpand').focus({ preventScroll:true }); };
     if (calm){ done(); return; }
     const a = stage.animate([{ clipPath: full }, { clipPath: clip(slot.getBoundingClientRect()) }], { duration: 440, easing: 'cubic-bezier(.5,0,.2,1)', fill: 'forwards' });
     a.onfinish = done; a.oncancel = done;
