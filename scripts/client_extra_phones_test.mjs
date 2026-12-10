@@ -6,7 +6,7 @@ let failed = 0;
 const check = (name, ok) => { console.log(`${ok ? "✓" : "✗"} ${name}`); if (!ok) failed++; };
 const crm = readFileSync("assets/crm.js", "utf8");
 const html = readFileSync("crm.html", "utf8");
-const mig = readFileSync("supabase/migrations/20280305090000_client_extra_phones.sql", "utf8");
+const mig = readFileSync("supabase/migrations/20280306090000_client_extra_phones.sql", "utf8");
 
 check("הטופס: הערה לטלפון ומקום לטלפונים נוספים", ["clPhoneNote", "clExtraPhones", "clAddPhone"].every((id) => html.includes(`id="${id}"`)));
 check("השמירה שולחת את שני השדות, עם גיבוי לעמודה חסרה",

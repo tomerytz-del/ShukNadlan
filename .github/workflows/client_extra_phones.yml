@@ -5,7 +5,7 @@ on:
     paths:
       - "assets/crm.js"
       - "crm.html"
-      - "supabase/migrations/20280305090000_client_extra_phones.sql"
+      - "supabase/migrations/20280306090000_client_extra_phones.sql"
       - "scripts/client_extra_phones_test.mjs"
       - ".github/workflows/client_extra_phones.yml"
   push:
@@ -13,7 +13,7 @@ on:
     paths:
       - "assets/crm.js"
       - "crm.html"
-      - "supabase/migrations/20280305090000_client_extra_phones.sql"
+      - "supabase/migrations/20280306090000_client_extra_phones.sql"
       - "scripts/client_extra_phones_test.mjs"
       - ".github/workflows/client_extra_phones.yml"
   workflow_dispatch:
