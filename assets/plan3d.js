@@ -1080,7 +1080,7 @@ function rebuild(){
   gapRects().forEach(function(q){var w=(q[2]-q[0])*s,d=(q[3]-q[1])*s,fm=floorMat('tile',w,d),m=new T.Mesh(new T.PlaneGeometry(w,d),fm);
     if(fm.userData.cm){var fa=arch(),fk=fa?fa.floorK:1;uvScale(m.geometry,w/(fm.userData.cm*fk),d/(fm.userData.cm*fk),fa&&fm.userData.rot?fa.rot:0)}
     m.rotation.x=-Math.PI/2;m.position.set((q[0]+q[2])/2*s,.2,(q[1]+q[3])/2*s);m.receiveShadow=true;floorGroup.add(m);floorMeshes.push(m);
-    var c=new T.Mesh(new T.PlaneGeometry(w,d),MATS.ceil);if(MATS.ceil.userData.cm)uvScale(c.geometry,w/MATS.ceil.userData.cm,d/MATS.ceil.userData.cm);c.rotation.x=Math.PI/2;c.position.set((q[0]+q[2])/2*s,H,(q[1]+q[3])/2*s);c.receiveShadow=true;ceilGroup.add(c)});
+    var c=new T.Mesh(new T.PlaneGeometry(w,d),MATS.ceil);if(MATS.ceil.userData.cm)uvScale(c.geometry,w/MATS.ceil.userData.cm,d/MATS.ceil.userData.cm);c.rotation.x=Math.PI/2;c.position.set((q[0]+q[2])/2*s,H,(q[1]+q[3])/2*s);c.castShadow=true;c.receiveShadow=true;ceilGroup.add(c)});
   world.add(floorGroup);world.add(ceilGroup);
   /* קירות וליבה */
   wallGroup=new T.Group();
