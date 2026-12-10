@@ -3598,6 +3598,25 @@ var l=document.createElement('link');l.rel='preload';l.as='image';l.href=a[0];l.
   html.beta-hero body .hdr-login{background:#fff;color:var(--v10-navy);border:1.5px solid var(--v10-navy)}
   html.beta-hero body .hdr-login:hover,html.beta-hero body .hdr-login:focus-visible{background:rgba(14,42,107,.06);color:var(--v10-navy);border-color:var(--v10-navy)}
   html.beta-hero body .hero.map-closed .gabv8-band .hero-sub{margin:4px 0 0;color:var(--v10-gold-l);font-size:14px;font-weight:500;text-align:center}
+  /* שורת אמון סטטית, מיד אחרי hero-sub. ב-v10 הטקסט לבן על הפס הכהה והמגן זהוב. */
+  html body .hero-trust-line{
+    margin:6px auto 0;padding:0;max-width:36em;
+    font-size:13px;font-weight:600;line-height:1.4;
+    color:var(--sapphire,#0e2a6b);text-align:center;text-wrap:balance;
+  }
+  html body .hero-trust-line .hero-trust-ico{
+    display:inline-block;width:1.15em;height:1.15em;margin-inline-end:5px;
+    vertical-align:-0.22em;color:var(--brass-ink,#8a6d10);
+  }
+  html.beta-hero body .hero.map-closed .gabv8-band .hero-trust-line{color:#fff}
+  html.beta-hero body .hero.map-closed .gabv8-band .hero-trust-line .hero-trust-ico{color:var(--v10-gold-l,#e5c76a)}
+  @media(max-width:759px){
+    html.beta-hero .gabv8-band:has(.hero-trust-line){padding-bottom:36px}
+  }
+  @media(min-width:760px){
+    html body .hero-trust-line{margin-top:8px;font-size:15px}
+  }
+  html.a11y-contrast .hero-trust-line,html.a11y-contrast .hero-trust-line .hero-trust-ico{color:#fff}
   @media(prefers-reduced-transparency:reduce){html.beta-hero .gabv8-band{background:#0d1b3d}}
   html.a11y-contrast.beta-hero .gabv8-band{background:#000}
   html.a11y-contrast.beta-hero .gabv8-img{filter:none}
@@ -4566,6 +4585,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           </script>
 
           <p class="hero-sub">להשכרה, לקנייה או להשקעה, <span class="nw">הכל כאן.</span></p>
+          <p class="hero-trust-line"><svg class="hero-trust-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l7 3v5c0 4.4-3 8.3-7 9.5C8 19.3 5 15.4 5 11V6z"/><path d="m9 11.6 2.1 2.1 4-4.2"/></svg><span>רק משרדי תיווך ויועצי נדל״ן עם רישיון תיווך מפרסמים כאן.</span></p>
 
         </div>
         <script>
