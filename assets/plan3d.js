@@ -2080,6 +2080,46 @@ function poster(){
   return new Promise(function(ok){out.toBlob(ok,'image/jpeg',.82)});
 }
 
+/* פנורמה 360 (equirectangular, יחס 2:1) מנקודה בתוכנית, בגובה העיניים: שש פאות של 90 מעלות שנתפרות בצד הלקוח.
+   מרכז התמונה הוא "צפונה" בתוכנית (מינוס z) וימינה הוא x חיובי, כמו yaw של Pannellum. אותו הליך ניקוי כמו poster() */
+function pano(px,py,W){
+  if(tw||!stage.getBoundingClientRect().width)return null;
+  W=W||4096;var F=W/4,H=W/2,s=S.scale;
+  var prev={mode:S.mode,drone:S.drone,cut:S.cut,labels:S.labels},pr=renderer.getPixelRatio(),size=renderer.getSize(new T.Vector2()),asp=camera.aspect,fov=camera.fov;
+  var pos=camera.position.clone(),quat=camera.quaternion.clone(),hid=[];
+  function set(o){var ch=S.mode!==o.mode||S.cut!==o.cut;S.mode=o.mode;S.drone=o.drone;S.cut=o.cut;S.labels=o.labels;modeScene();if(ch)applyCut()}
+  var DIRS=[[1,0,0,0,1,0],[-1,0,0,0,1,0],[0,0,1,0,1,0],[0,0,-1,0,1,0],[0,1,0,0,0,-1],[0,-1,0,0,0,1]],faces=[],tmp=document.createElement('canvas');
+  tmp.width=tmp.height=F;var tc=tmp.getContext('2d');
+  try{
+    set({mode:'fp',drone:S.drone,cut:false,labels:false});
+    [planMesh,selBox,wBox,marker].forEach(function(o){if(o&&o.visible){o.visible=false;hid.push(o)}});
+    renderer.setPixelRatio(1);renderer.setSize(F,F,false);
+    camera.aspect=1;camera.fov=90;camera.updateProjectionMatrix();
+    DIRS.forEach(function(d){
+      var f=new T.Vector3(d[0],d[1],d[2]),u=new T.Vector3(d[3],d[4],d[5]);
+      camera.position.set(px*s,EYE_H,py*s);camera.up.copy(u);camera.lookAt(camera.position.clone().add(f));camera.updateMatrixWorld(true);
+      renderer.render(scene,camera);tc.drawImage(canvas,0,0,F,F);
+      faces.push({f:f,u:u,r:new T.Vector3().crossVectors(f,u),px:tc.getImageData(0,0,F,F).data});
+    });
+  }finally{
+    hid.forEach(function(o){o.visible=true});
+    camera.up.set(0,1,0);camera.position.copy(pos);camera.quaternion.copy(quat);
+    renderer.setPixelRatio(pr);renderer.setSize(size.x,size.y,false);
+    camera.aspect=asp;camera.fov=fov;camera.updateProjectionMatrix();
+    set(prev);
+  }
+  var out=document.createElement('canvas');out.width=W;out.height=H;
+  var oc=out.getContext('2d'),img=oc.createImageData(W,H),o=img.data,d=new T.Vector3();
+  for(var y=0;y<H;y++){var lat=Math.PI/2-(y+.5)/H*Math.PI,cl=Math.cos(lat),sl=Math.sin(lat);
+    for(var x=0;x<W;x++){var lon=(x+.5)/W*2*Math.PI-Math.PI;
+      d.set(Math.sin(lon)*cl,sl,-Math.cos(lon)*cl);
+      var best=null,bd=-2;for(var i=0;i<6;i++){var dd=d.dot(faces[i].f);if(dd>bd){bd=dd;best=faces[i]}}
+      var X=(d.dot(best.r)/bd+1)/2*F,Y=(1-d.dot(best.u)/bd)/2*F,xi=Math.min(F-1,Math.max(0,X|0)),yi=Math.min(F-1,Math.max(0,Y|0)),k=(yi*F+xi)*4,q=(y*W+x)*4;
+      o[q]=best.px[k];o[q+1]=best.px[k+1];o[q+2]=best.px[k+2];o[q+3]=255}}
+  oc.putImageData(img,0,0);
+  return new Promise(function(ok){out.toBlob(ok,'image/jpeg',.92)});
+}
+
 function init(){
   fillCities();fillCat();fillCal();buildMatUI();
   resetFurn();
@@ -2100,5 +2140,5 @@ function init(){
   requestAnimationFrame(loop);
 }
 init();
-return {data:payload,poster:poster};
+return {data:payload,poster:poster,pano:pano};
 }};

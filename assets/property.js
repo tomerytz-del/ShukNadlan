@@ -927,6 +927,14 @@ function loadPannellum(){
   return pannellumPromise;
 }
 
+/* פנורמה מורשית: קובץ בדלי ‎property-tours‎ (שהסוכן/ת העלה/תה), או פנורמת הדמיה
+   שנוצרה מהמודל התלת-ממדי ויושבת באתר עצמו ב-‎/assets/tour-pano/‎ */
+function tourPanoFile(url, ext){
+  return new RegExp('^/assets/tour-pano/[\\w.-]+\\.' + ext + '$').test(url);
+}
+function tourAssetOk(url){
+  return url.startsWith(TOUR_PUBLIC_PREFIX) || tourPanoFile(url, 'jpg');
+}
 function tourSafeText(raw, max){
   return String(raw == null ? '' : raw).replace(/[<>]/g, '').trim().slice(0, max);
 }
@@ -948,6 +956,8 @@ function sanitizeTourScenes(raw){
         order: Number.isFinite(s.order) ? s.order : i,
         title: tourSafeText(s.title, 60) || 'חלל',
         panorama: String(s.panorama || ''),
+        // קריינות היא קובץ אודיו שלנו בלבד, ובלעדיו החלל פשוט שקט
+        audio: tourPanoFile(String(s.audio || ''), 'mp3') ? s.audio : '',
         pitch: tourSafeNum(s.pitch, -90, 90, 0),
         yaw:   tourSafeNum(s.yaw, -360, 360, 0),
         hfov:  tourSafeNum(s.hfov, 50, 120, 110),
@@ -955,7 +965,7 @@ function sanitizeTourScenes(raw){
       };
     })
     // הגבול היחיד שאינו טכני: פנורמה היא קובץ שהועלה אלינו, ולא כתובת כלשהי
-    .filter(s => s.panorama.startsWith(TOUR_PUBLIC_PREFIX))
+    .filter(s => tourAssetOk(s.panorama))
     .sort((a, b) => a.order - b.order)
     .slice(0, 20);
 
@@ -1037,11 +1047,43 @@ async function loadVirtualTour(p){
     // ברגע האתחול, ומיכל שיושב בתוך ‎display:none‎ נמדד 0×0 ולא מתאושש
     // מזה כשהוא נחשף אחר כך.
     document.getElementById('tourSection').hidden = false;
-    pannellum.viewer('tourViewer', cfg);
+    const tv = pannellum.viewer('tourViewer', cfg);
+    wireTourSound(tv, scenes, firstScene);
     revealTourJumpButton();
   } catch(e){
     console.warn('טעינת הסיור נכשלה:', e);
   }
+}
+
+/* קריינות לחלל: **מושתקת כברירת מחדל** ומתחילה רק בלחיצה על הרמקול (דפדפנים
+   חוסמים ניגון אוטומטי, וגולש/ת שלא ביקש/ה קול לא צריך/ה לקבל אותו). הקובץ
+   נבנה מראש - קריינות ומוזיקת רקע - והוא יורד רק אחרי הלחיצה הראשונה. בכל
+   מעבר חלל הקריינות הקודמת נעצרת והחדשה מתחילה, אם יש לחלל קובץ. */
+function wireTourSound(viewer, scenes, firstScene){
+  const btn = document.getElementById('tourSoundBtn');
+  const audioOf = {};
+  scenes.forEach(s=>{ if (s.audio) audioOf[s.id] = s.audio; });
+  if (!btn || !Object.keys(audioOf).length) return;
+  /* אלמנט אחד נוצר בלחיצה (מחווה של הגולש/ת), ובמעבר חלל רק מחליפים לו מקור:
+     ב-iOS אלמנט חדש שמנגן בלי מחווה נחסם, והקריינות הייתה נכבית באמצע הסיור */
+  let el = null, on = false, cur = firstScene;
+  const play = ()=>{
+    if (!el) return;
+    el.pause();
+    if (!on || !audioOf[cur]) return;
+    el.src = audioOf[cur];
+    el.play().catch(()=>{ on = false; paint(); });
+  };
+  const paint = ()=>{
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.querySelector('i').textContent = on ? '🔊' : '🔇';
+  };
+  btn.addEventListener('click', ()=>{ on = !on; if (!el) el = new Audio(); paint(); play(); });
+  viewer.on('scenechange', id=>{ cur = id; play(); });
+  window.addEventListener('pagehide', ()=>{ if (el) el.pause(); });
+  paint();
+  btn.hidden = false;
+  document.getElementById('tourActions').hidden = false;
 }
 
 // אותו דפוס של כפתור ההדמיות: הוא רק מוביל לסקציה שכבר קיימת בעמוד
@@ -1971,6 +2013,16 @@ function mountTour3d(tour){
     io.observe(section);
   } else loadPoster();
   section.hidden = false;
+  // מסיור 360° אל סיור ההליכה באותה דירה
+  const walk = document.getElementById('tourWalkBtn');
+  if (walk){
+    if (!walk.dataset.bound){
+      walk.dataset.bound = '1';
+      walk.addEventListener('click', ()=>{ section.scrollIntoView({ behavior:'smooth', block:'start' }); startTour3d(tour); });
+    }
+    walk.hidden = false;
+    document.getElementById('tourActions').hidden = false;
+  }
   // כניסה בגלילה: הכרטיס עולה ונעצר במקומו כשהוא מתקרב למסך (בלי IntersectionObserver הוא מופיע מיד)
   if ('IntersectionObserver' in window && !t3Calm()){
     const rv = new IntersectionObserver(es=>{ if (es.some(e=> e.isIntersecting)){ rv.disconnect(); section.classList.add('t3-in'); } }, { threshold:.12 });

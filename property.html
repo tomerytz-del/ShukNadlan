@@ -1427,6 +1427,11 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .pano-frame{position:relative;aspect-ratio:16/9;min-height:280px;border-radius:var(--radius-lg);overflow:hidden;background:#0d1117}
   @media (max-width:640px){ .pano-frame{aspect-ratio:4/3} }
   .pano-note{margin:9px 0 0;font-size:.75rem;color:var(--ink-soft);line-height:1.6}
+  .tour-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .tour-actions[hidden],.tour-act[hidden]{display:none}
+  .tour-act{display:inline-flex;align-items:center;gap:7px;padding:9px 15px;border-radius:999px;border:1px solid var(--line,#d5dbe5);background:#fff;color:var(--ink,#0e2a6b);font:inherit;font-size:.86rem;font-weight:700;cursor:pointer}
+  .tour-act i{font-style:normal}
+  .tour-act[aria-pressed="true"]{background:#0e2a6b;color:#fff;border-color:#0e2a6b}
 
   /* ‏16:9 קבוע לנגן: גובה שנקבע מהמדיה עצמה גורם לקפיצת פריסה כשה-metadata
      נטענת, וסרטוני נכסים מגיעים גם לאורך וגם לרוחב. */
@@ -1746,6 +1751,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <section class="panel" id="tourSection" hidden>
           <h2>סיור וירטואלי 360°</h2>
           <div class="pano-frame" id="tourViewer"></div>
+          <div class="tour-actions" id="tourActions" hidden>
+            <button type="button" class="tour-act" id="tourSoundBtn" aria-pressed="false" hidden><i aria-hidden="true">🔇</i><span>קריינות</span></button>
+            <button type="button" class="tour-act" id="tourWalkBtn" hidden><i aria-hidden="true">🚶</i><span>סיור הליכה בדירה</span></button>
+          </div>
           <p class="pano-note" id="tourNote"></p>
         </section>
 
