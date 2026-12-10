@@ -1067,35 +1067,40 @@ async function loadVirtualTour(p){
   }
 }
 
-function tourTagTip(div, text){
+function tourSpan(cls, text){
   const b = document.createElement('span');
-  b.className = 'tour-tag-label';
+  if (cls) b.className = cls;
   b.textContent = text;
-  div.appendChild(b);
+  return b;
 }
+function tourTagTip(div, text){ div.appendChild(tourSpan('tour-tag-label', text)); }
 
 /* כרטיס החדר שעל התמונה: מתחלף עם החלל, ודועך בזמן גרירה כדי לא להסתיר את מה שמסתכלים עליו */
 function wireTourCard(viewer, scenes, firstScene){
   const card = document.getElementById('tourCard');
-  if (!card) return;
-  const byId = {};
-  scenes.forEach(s=>{ byId[s.id] = s; });
+  const infoOf = {};
+  scenes.forEach(s=>{ if (s.info) infoOf[s.id] = { title: s.title, ...s.info }; });
+  if (!card || !Object.keys(infoOf).length) return;
+  /* בתוך מכל הצופה, כדי שיישאר גלוי גם במסך מלא */
+  const stage = viewer.getContainer();
+  stage.appendChild(card);
+  const [title, area, line, chips] = ['.tc-title', '.tc-area', '.tc-line', '.tc-chips'].map(q=> card.querySelector(q));
   const show = id=>{
-    const s = byId[id], info = s && s.info;
-    if (!info){ card.hidden = true; return; }
-    card.querySelector('.tc-title').textContent = s.title;
-    card.querySelector('.tc-area').textContent = info.area ? `כ-${info.area.toLocaleString('he-IL', { maximumFractionDigits:1 })} מ״ר` : '';
-    card.querySelector('.tc-line').textContent = info.line || '';
-    const chips = card.querySelector('.tc-chips');
-    chips.replaceChildren(...info.features.map(f=>{ const c = document.createElement('span'); c.textContent = f; return c; }));
-    card.hidden = false;
+    const info = infoOf[id];
+    card.hidden = !info;
+    if (!info) return;
+    title.textContent = info.title;
+    area.textContent = info.area ? `כ-${info.area.toLocaleString('he-IL', { maximumFractionDigits:1 })} מ״ר` : '';
+    line.textContent = info.line || '';
+    chips.replaceChildren(...info.features.map(f=> tourSpan('', f)));
   };
   show(firstScene);
   viewer.on('scenechange', show);
-  const stage = document.getElementById('tourViewer');
-  const dim = on=> card.classList.toggle('tc-dim', on);
-  stage.addEventListener('pointerdown', ()=> dim(true));
-  window.addEventListener('pointerup', ()=> dim(false));
+  const undim = ()=> card.classList.remove('tc-dim');
+  stage.addEventListener('pointerdown', ()=> card.classList.add('tc-dim'));
+  stage.addEventListener('pointerup', undim);
+  stage.addEventListener('pointercancel', undim);
+  stage.addEventListener('pointerleave', undim);
 }
 
 /* קריינות לחלל: **מושתקת כברירת מחדל** ומתחילה רק בלחיצה על הרמקול (דפדפנים
