@@ -340,14 +340,16 @@ let heroVideoEl = null;
    של הקובץ לא נכנסת ל-src לפני לחיצה או לפני שהדף סיים להיטען והדפדפן
    פנוי, ו-preload=none כדי שהקובץ (עד 50MB) לא יתחרה בתמונה. ניגון רק
    בלחיצה, לא בזמן הציור.                                                    */
+/* וידאו שמתנגן מעצמו: לא ב-reduced-motion, לא ב-Save-Data ולא ב-2G (גם פתיח הסיור) */
+function autoVideoOk(){
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  const conn = navigator.connection;
+  return !(conn && (conn.saveData || /^(slow-)?2g$/.test(conn.effectiveType || '')));
+}
 function heroVideoSource(p){
   const embed = videoEmbed(p.video_url);
   if (!embed || embed.type !== 'video') return null;
-  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
-  const conn = navigator.connection;
-  if (conn && conn.saveData) return null;
-  if (conn && /^(slow-)?2g$/.test(conn.effectiveType || '')) return null;
-  return embed.src;
+  return autoVideoOk() ? embed.src : null;
 }
 
 /* ילד לפי מחלקה. בלי querySelector של מחלקה, כי בדיקת הסרטון מחקה
@@ -997,11 +999,12 @@ async function loadVirtualTour(p){
     const sb = sbClient();
     const { data, error } = await sb
       .from('property_virtual_tours')
-      .select('initial_scene, scenes')
+      .select('*')   // ‏* ולא רשימה: intro נוסף במיגרציה, והאתר עולה לפניה
       .eq('property_id', p.id)
       .maybeSingle();
     if (error || !data) return;
 
+    try{ mountTourIntro(sanitizeTourIntro(data.intro)); }catch(e){ console.warn('פתיח הסיור:', e); }   // תקלה בפתיח לא מפילה את הסיור
     const scenes = sanitizeTourScenes(data.scenes);
     if (!scenes.length) return;
 
@@ -1065,6 +1068,99 @@ async function loadVirtualTour(p){
   } catch(e){
     console.warn('טעינת הסיור נכשלה:', e);
   }
+}
+
+/* פתיח הסיור: intro ב-property_virtual_tours. רק קבצים שלנו (/assets/tour-pano/), והיעד
+   באחוזים מתמונת החזית (x, y לפינה, w, h לגודל), כי התמונה נפרסת באותו יחס 16:9 של הבמה */
+function sanitizeTourIntro(raw){
+  if (!raw || typeof raw !== 'object') return null;
+  const file = (v, ext)=> tourPanoFile(String(v || ''), ext) ? v : '';
+  const still = file(raw.still, 'jpg');
+  const t = raw.target || {};
+  const n = (v, lo)=> (v === null || v === '' || v === undefined) ? null : tourSafeNum(v, lo, 100, null);
+  const target = { x: n(t.x, 0), y: n(t.y, 0), w: n(t.w, 1), h: n(t.h, 1) };
+  if (!still || Object.values(target).some(v => v === null) || target.x + target.w > 100 || target.y + target.h > 100) return null;
+  return {
+    still, stillSm: file(raw.still_sm, 'jpg') || still,
+    video: file(raw.video, 'mp4'), videoSm: file(raw.video_sm, 'mp4'),
+    target, label: tourSafeText(raw.label, 60),
+  };
+}
+
+function mountTourIntro(intro){
+  const sec = document.getElementById('tourIntro');
+  if (!intro || !sec) return;
+  const $ = id => document.getElementById(id);
+  const stage = $('tiStage'), world = $('tiWorld'), still = $('tiStill'), video = $('tiVideo'), frame = $('tiFrame'), cta = $('tiCta');
+  const { x, y, w, h } = intro.target;
+  Object.assign(frame.style, { left: x + '%', top: y + '%', width: w + '%', height: h + '%' });
+  $('tiLabel').textContent = intro.label || 'הדירה';
+  $('tiNextLabel').textContent = intro.label || '';
+  const small = !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);   // אותו גבול של הפריסה ב-CSS
+  const calm = t3Calm();
+  const isEnded = ()=> stage.classList.contains('ti-ended'), isZoomed = ()=> sec.classList.contains('ti-zoomed');
+  const ended = ()=>{
+    if (isEnded()) return;
+    stage.classList.add('ti-ended');
+    cta.hidden = false;
+    video.pause();
+    setTimeout(()=>{ video.removeAttribute('src'); video.load(); }, 600);   // אחרי הדעיכה: לא מחזיקים וידאו מפוענח
+  };
+  const zoom = ()=>{
+    if (!isEnded() || isZoomed()) return;
+    cta.hidden = true;
+    // מרכז היעד עובר למרכז הבמה, והיעד ממלא כמחצית מהרוחב. יעד ליד הקצה לא נמשך עד
+    // למרכז, כדי שהתמונה המוגדלת תמשיך לכסות את כל הבמה
+    const k = Math.min(4, 50 / w, 60 / h), edge = 50 / k;
+    const clamp = v => Math.min(100 - edge, Math.max(edge, v));
+    const cx = clamp(x + w / 2), cy = clamp(y + h / 2);
+    world.style.transformOrigin = `${cx}% ${cy}%`;
+    world.style.setProperty('--k', k);
+    world.style.transform = `translate(${50 - cx}%, ${50 - cy}%) scale(${k})`;
+    $('tiPlan').hidden = !$('tour3dStart') || $('tour3dSection').hidden;
+    $('ti360').hidden = $('tourSection').hidden;
+    $('tiNext').hidden = false;
+    requestAnimationFrame(()=> sec.classList.add('ti-zoomed'));
+  };
+  const back = ()=>{
+    sec.classList.remove('ti-zoomed');
+    world.style.transform = '';
+    world.style.removeProperty('--k');
+    $('tiNext').hidden = true;
+    cta.hidden = false;
+  };
+  stage.addEventListener('click', e=>{
+    if (e.target.closest('.ti-skip')) return;
+    if (isEnded()) zoom(); else ended();
+  });
+  $('tiSkip').addEventListener('click', ended);
+  $('tiBack').addEventListener('click', back);
+  const goTo = id => $(id).scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+  // ‏tour3dStart יורד מהדף אחרי שהסיור נטען, ולכן הלחיצה רק כשהוא עוד שם
+  $('tiPlan').addEventListener('click', ()=>{ goTo('tour3dSection'); $('tour3dStart')?.click(); });
+  $('ti360').addEventListener('click', ()=> goTo('tourSection'));
+  video.addEventListener('ended', ended);
+  video.addEventListener('error', ended);
+
+  // הקבצים יורדים רק כשהפתיח מתקרב, והמעוף מתחיל כשרובו גלוי. בלי וידאו, או ב-reduced-motion - ישר לחזית
+  const load = ()=>{
+    still.src = small ? intro.stillSm : intro.still;
+    const src = (small && intro.videoSm) || intro.video;
+    if (!src || !autoVideoOk()){ ended(); return; }
+    video.src = src;
+  };
+  const play = ()=>{
+    if (isEnded() || !video.src) return;
+    const p = video.play();
+    if (p && p.catch) p.catch(ended);   // ניגון אוטומטי שנחסם (חיסכון בסוללה) - החזית במקום
+  };
+  sec.hidden = false;
+  if ('IntersectionObserver' in window){
+    const near = new IntersectionObserver(es=>{ if (es.some(e=> e.isIntersecting)){ near.disconnect(); load(); } }, { rootMargin: '500px' });
+    near.observe(sec);
+    const seen = new IntersectionObserver(es=>{ if (es.some(e=> e.intersectionRatio >= .6)){ seen.disconnect(); play(); } }, { threshold: [.6] });
+    seen.observe(sec);
+  } else { load(); play(); }
 }
 
 function tourSpan(cls, text){
