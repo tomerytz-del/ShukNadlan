@@ -340,14 +340,16 @@ let heroVideoEl = null;
    של הקובץ לא נכנסת ל-src לפני לחיצה או לפני שהדף סיים להיטען והדפדפן
    פנוי, ו-preload=none כדי שהקובץ (עד 50MB) לא יתחרה בתמונה. ניגון רק
    בלחיצה, לא בזמן הציור.                                                    */
+/* וידאו שמתנגן מעצמו: לא ב-reduced-motion, לא ב-Save-Data ולא ב-2G (גם פתיח הסיור) */
+function autoVideoOk(){
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  const conn = navigator.connection;
+  return !(conn && (conn.saveData || /^(slow-)?2g$/.test(conn.effectiveType || '')));
+}
 function heroVideoSource(p){
   const embed = videoEmbed(p.video_url);
   if (!embed || embed.type !== 'video') return null;
-  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
-  const conn = navigator.connection;
-  if (conn && conn.saveData) return null;
-  if (conn && /^(slow-)?2g$/.test(conn.effectiveType || '')) return null;
-  return embed.src;
+  return autoVideoOk() ? embed.src : null;
 }
 
 /* ילד לפי מחלקה. בלי querySelector של מחלקה, כי בדיקת הסרטון מחקה
@@ -1095,48 +1097,42 @@ function mountTourIntro(intro){
   $('tiNextLabel').textContent = intro.label || '';
   const small = window.matchMedia('(max-width: 760px)').matches;
   const calm = t3Calm();
-  let state = 'idle';
+  const isEnded = ()=> stage.classList.contains('ti-ended'), isZoomed = ()=> sec.classList.contains('ti-zoomed');
   const ended = ()=>{
-    if (state !== 'playing' && state !== 'idle') return;
-    state = 'ended';
-    video.pause();
+    if (isEnded()) return;
     stage.classList.add('ti-ended');
     cta.hidden = false;
+    video.pause();
+    setTimeout(()=>{ video.removeAttribute('src'); video.load(); }, 600);   // אחרי הדעיכה: לא מחזיקים וידאו מפוענח
   };
   const zoom = ()=>{
-    if (state !== 'ended') return;
-    state = 'zoomed';
+    if (!isEnded() || isZoomed()) return;
     cta.hidden = true;
     // מרכז היעד עובר למרכז הבמה, והיעד ממלא כמחצית מהרוחב
     const cx = x + w / 2, cy = y + h / 2, k = Math.min(4, 50 / w, 60 / h);
     world.style.transformOrigin = `${cx}% ${cy}%`;
     world.style.setProperty('--k', k);
     world.style.transform = `translate(${50 - cx}%, ${50 - cy}%) scale(${k})`;
-    $('tiPlan').hidden = !document.getElementById('tour3dStart') || document.getElementById('tour3dSection').hidden;
-    $('ti360').hidden = document.getElementById('tourSection').hidden;
+    $('tiPlan').hidden = !$('tour3dStart') || $('tour3dSection').hidden;
+    $('ti360').hidden = $('tourSection').hidden;
     $('tiNext').hidden = false;
     requestAnimationFrame(()=> sec.classList.add('ti-zoomed'));
   };
   const back = ()=>{
-    state = 'ended';
     sec.classList.remove('ti-zoomed');
     world.style.transform = '';
-    world.style.removeProperty('--k');
     $('tiNext').hidden = true;
     cta.hidden = false;
   };
   stage.addEventListener('click', e=>{
     if (e.target.closest('.ti-skip')) return;
-    if (state === 'playing') ended(); else zoom();
+    if (isEnded()) zoom(); else ended();
   });
   $('tiSkip').addEventListener('click', ended);
   $('tiBack').addEventListener('click', back);
-  $('tiPlan').addEventListener('click', ()=>{
-    const t3 = document.getElementById('tour3dSection');
-    t3.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
-    document.getElementById('tour3dStart')?.click();
-  });
-  $('ti360').addEventListener('click', ()=> document.getElementById('tourSection').scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }));
+  const goTo = id => $(id).scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+  $('tiPlan').addEventListener('click', ()=>{ goTo('tour3dSection'); $('tour3dStart').click(); });
+  $('ti360').addEventListener('click', ()=> goTo('tourSection'));
   video.addEventListener('ended', ended);
   video.addEventListener('error', ended);
 
@@ -1144,13 +1140,11 @@ function mountTourIntro(intro){
   const load = ()=>{
     still.src = small ? intro.stillSm : intro.still;
     const src = (small && intro.videoSm) || intro.video;
-    if (!src || calm){ ended(); return; }
+    if (!src || !autoVideoOk()){ ended(); return; }
     video.src = src;
-    video.poster = still.src;
   };
   const play = ()=>{
-    if (state !== 'idle' || !video.src) return;
-    state = 'playing';
+    if (isEnded() || !video.src) return;
     const p = video.play();
     if (p && p.catch) p.catch(ended);   // ניגון אוטומטי שנחסם (חיסכון בסוללה) - החזית במקום
   };
