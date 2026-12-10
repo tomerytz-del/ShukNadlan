@@ -1088,6 +1088,7 @@ function wireTourCard(viewer, scenes, firstScene){
   const show = id=>{
     const info = infoOf[id];
     card.hidden = !info;
+    stage.classList.toggle('tc-on', !!info);
     if (!info) return;
     title.textContent = info.title;
     area.textContent = info.area ? `כ-${info.area.toLocaleString('he-IL', { maximumFractionDigits:1 })} מ״ר` : '';
@@ -1097,7 +1098,7 @@ function wireTourCard(viewer, scenes, firstScene){
   show(firstScene);
   viewer.on('scenechange', show);
   const undim = ()=> card.classList.remove('tc-dim');
-  stage.addEventListener('pointerdown', ()=> card.classList.add('tc-dim'));
+  stage.addEventListener('pointerdown', e=>{ if (!e.target.closest('.pnlm-controls-container, .pnlm-hotspot-base')) card.classList.add('tc-dim'); });
   stage.addEventListener('pointerup', undim);
   stage.addEventListener('pointercancel', undim);
   stage.addEventListener('pointerleave', undim);

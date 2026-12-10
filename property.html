@@ -1429,6 +1429,8 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .pano-note{margin:9px 0 0;font-size:.75rem;color:var(--ink-soft);line-height:1.6}
   /* Pannellum ממקמת נקודות ב-translate מהפינה השמאלית, ובדף RTL נקודה מוחלטת בלי left מתחילה מימין - כל נקודות המעבר זזו אל מחוץ לתמונה */
   #tourViewer{direction:ltr}
+  /* הכרטיס מחליף את תיבת הכותרת של Pannellum באותה פינה, אחרת שם החדר מופיע פעמיים */
+  #tourViewer.tc-on .pnlm-panorama-info{display:none !important}
   .tour-card{direction:rtl;position:absolute;left:12px;bottom:12px;z-index:3;max-width:min(300px,62%);padding:11px 14px;border-radius:14px;background:rgba(14,22,38,.62);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#fff;border:1px solid rgba(255,255,255,.16);box-shadow:0 8px 24px rgba(0,0,0,.25);pointer-events:none;transition:opacity .25s}
   .tour-card[hidden]{display:none}
   .tour-card.tc-dim{opacity:.18}
@@ -1769,11 +1771,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <h2>סיור וירטואלי 360°</h2>
           <div class="pano-frame" id="tourViewer"></div>
           <aside class="tour-card" id="tourCard" hidden>
-              <div class="tc-head"><strong class="tc-title"></strong><span class="tc-area"></span></div>
-              <p class="tc-line"></p>
-              <div class="tc-chips"></div>
-            </aside>
-          </div>
+            <div class="tc-head"><strong class="tc-title"></strong><span class="tc-area"></span></div>
+            <p class="tc-line"></p>
+            <div class="tc-chips"></div>
+          </aside>
           <div class="tour-actions" id="tourActions" hidden>
             <button type="button" class="tour-act" id="tourSoundBtn" aria-pressed="false" hidden><i aria-hidden="true">🔇</i><span>קריינות</span></button>
             <button type="button" class="tour-act" id="tourWalkBtn" hidden><i aria-hidden="true">🚶</i><span>סיור הליכה בדירה</span></button>
