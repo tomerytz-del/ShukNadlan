@@ -1004,7 +1004,7 @@ async function loadVirtualTour(p){
       .maybeSingle();
     if (error || !data) return;
 
-    mountTourIntro(sanitizeTourIntro(data.intro));
+    try{ mountTourIntro(sanitizeTourIntro(data.intro)); }catch(e){ console.warn('פתיח הסיור:', e); }   // תקלה בפתיח לא מפילה את הסיור
     const scenes = sanitizeTourScenes(data.scenes);
     if (!scenes.length) return;
 
@@ -1077,8 +1077,9 @@ function sanitizeTourIntro(raw){
   const file = (v, ext)=> tourPanoFile(String(v || ''), ext) ? v : '';
   const still = file(raw.still, 'jpg');
   const t = raw.target || {};
-  const target = { x: tourSafeNum(t.x, 0, 100, null), y: tourSafeNum(t.y, 0, 100, null), w: tourSafeNum(t.w, 1, 100, null), h: tourSafeNum(t.h, 1, 100, null) };
-  if (!still || Object.values(target).some(v => v === null)) return null;
+  const n = (v, lo)=> (v === null || v === '' || v === undefined) ? null : tourSafeNum(v, lo, 100, null);
+  const target = { x: n(t.x, 0), y: n(t.y, 0), w: n(t.w, 1), h: n(t.h, 1) };
+  if (!still || Object.values(target).some(v => v === null) || target.x + target.w > 100 || target.y + target.h > 100) return null;
   return {
     still, stillSm: file(raw.still_sm, 'jpg') || still,
     video: file(raw.video, 'mp4'), videoSm: file(raw.video_sm, 'mp4'),
@@ -1095,7 +1096,7 @@ function mountTourIntro(intro){
   Object.assign(frame.style, { left: x + '%', top: y + '%', width: w + '%', height: h + '%' });
   $('tiLabel').textContent = intro.label || 'הדירה';
   $('tiNextLabel').textContent = intro.label || '';
-  const small = window.matchMedia('(max-width: 760px)').matches;
+  const small = !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);   // אותו גבול של הפריסה ב-CSS
   const calm = t3Calm();
   const isEnded = ()=> stage.classList.contains('ti-ended'), isZoomed = ()=> sec.classList.contains('ti-zoomed');
   const ended = ()=>{
@@ -1108,8 +1109,11 @@ function mountTourIntro(intro){
   const zoom = ()=>{
     if (!isEnded() || isZoomed()) return;
     cta.hidden = true;
-    // מרכז היעד עובר למרכז הבמה, והיעד ממלא כמחצית מהרוחב
-    const cx = x + w / 2, cy = y + h / 2, k = Math.min(4, 50 / w, 60 / h);
+    // מרכז היעד עובר למרכז הבמה, והיעד ממלא כמחצית מהרוחב. יעד ליד הקצה לא נמשך עד
+    // למרכז, כדי שהתמונה המוגדלת תמשיך לכסות את כל הבמה
+    const k = Math.min(4, 50 / w, 60 / h), edge = 50 / k;
+    const clamp = v => Math.min(100 - edge, Math.max(edge, v));
+    const cx = clamp(x + w / 2), cy = clamp(y + h / 2);
     world.style.transformOrigin = `${cx}% ${cy}%`;
     world.style.setProperty('--k', k);
     world.style.transform = `translate(${50 - cx}%, ${50 - cy}%) scale(${k})`;
@@ -1121,6 +1125,7 @@ function mountTourIntro(intro){
   const back = ()=>{
     sec.classList.remove('ti-zoomed');
     world.style.transform = '';
+    world.style.removeProperty('--k');
     $('tiNext').hidden = true;
     cta.hidden = false;
   };
@@ -1131,7 +1136,8 @@ function mountTourIntro(intro){
   $('tiSkip').addEventListener('click', ended);
   $('tiBack').addEventListener('click', back);
   const goTo = id => $(id).scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
-  $('tiPlan').addEventListener('click', ()=>{ goTo('tour3dSection'); $('tour3dStart').click(); });
+  // ‏tour3dStart יורד מהדף אחרי שהסיור נטען, ולכן הלחיצה רק כשהוא עוד שם
+  $('tiPlan').addEventListener('click', ()=>{ goTo('tour3dSection'); $('tour3dStart')?.click(); });
   $('ti360').addEventListener('click', ()=> goTo('tourSection'));
   video.addEventListener('ended', ended);
   video.addEventListener('error', ended);
