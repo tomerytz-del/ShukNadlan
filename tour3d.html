@@ -374,6 +374,15 @@ a.btn{text-decoration:none;display:inline-block}
 .viewer #play{grid-column:1/-1}
 .viewer #play{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .viewer #sunTbl{display:none}
+/* מגש השמש כסרגל עליון: ההדמיה נשארת גלויה בזמן הגרירה, והלשוניות נשארות למטה */
+.app.viewer.sheet-open:has(#sunSec.on) .body{position:fixed;z-index:7;top:calc(max(16px,env(safe-area-inset-top,0px)) + 64px);inset-inline:12px;max-width:600px;margin-inline:auto;padding:10px 14px 12px;border-radius:20px;max-height:min(52dvh,420px);order:0}
+.app.viewer.sheet-open:has(#sunSec.on) .disc{display:none}
+.app.viewer.sheet-open:has(#sunSec.on) .timeRow{margin:0}
+.app.viewer.sheet-open:has(#sunSec.on) .timeBig{font-size:24px;display:inline-block;margin-inline-end:10px}
+.app.viewer.sheet-open:has(#sunSec.on) #time{margin:8px 0 6px}
+.app.viewer.sheet-open:has(#sunSec.on) .sec[data-s="sun"] .chips{grid-template-columns:repeat(5,1fr);gap:6px}
+.app.viewer.sheet-open:has(#sunSec.on) .sec[data-s="sun"] .chips .btn{min-height:36px;font-size:12.5px;padding:0 2px}
+.app.viewer.sheet-open:has(#sunSec.on) #play{grid-column:auto}
 .viewer .sec[data-s="style"]>.ck,.viewer .sec[data-s="style"]>.note{display:none}
 /* מגש החדרים */
 .viewer #viewChips .chip{min-height:44px;padding:0 16px;font-size:14.5px;background:#fff}
