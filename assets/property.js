@@ -935,6 +935,14 @@ function tourPanoFile(url, ext){
 function tourAssetOk(url){
   return url.startsWith(TOUR_PUBLIC_PREFIX) || tourPanoFile(url, 'jpg');
 }
+/* כרטיס החדר: שטח (מהמודל), עד ארבעה מאפיינים ושורה שיווקית - שלושתם טקסט בלבד */
+function tourSafeInfo(raw){
+  if (!raw || typeof raw !== 'object') return null;
+  const area = tourSafeNum(raw.area, 1, 500, null);
+  const features = Array.isArray(raw.features) ? raw.features.map(f => tourSafeText(f, 30)).filter(Boolean).slice(0, 4) : [];
+  const line = tourSafeText(raw.line, 120);
+  return (area || features.length || line) ? { area, features, line } : null;
+}
 function tourSafeText(raw, max){
   return String(raw == null ? '' : raw).replace(/[<>]/g, '').trim().slice(0, max);
 }
@@ -962,6 +970,7 @@ function sanitizeTourScenes(raw){
         yaw:   tourSafeNum(s.yaw, -360, 360, 0),
         hfov:  tourSafeNum(s.hfov, 50, 120, 110),
         hotSpots: Array.isArray(s.hotSpots) ? s.hotSpots.slice(0, 20) : [],
+        info: tourSafeInfo(s.info),
       };
     })
     // הגבול היחיד שאינו טכני: פנורמה היא קובץ שהועלה אלינו, ולא כתובת כלשהי
@@ -1030,7 +1039,9 @@ async function loadVirtualTour(p){
         panorama: s.panorama,
         pitch: s.pitch, yaw: s.yaw, hfov: s.hfov,
         hotSpots: s.hotSpots.map(h=>{
-          const hs = { pitch:h.pitch, yaw:h.yaw, type:'scene', text:h.text, sceneId:h.sceneId };
+          // תגית גלויה עם שם החדר הבא, ולא החץ של הספרייה שהשם שלו מופיע רק במעבר עכבר
+          const hs = { pitch:h.pitch, yaw:h.yaw, type:'scene', text:h.text, sceneId:h.sceneId,
+                       cssClass:'tour-tag', createTooltipFunc:tourTagTip, createTooltipArgs:h.text };
           if (h.targetYaw !== null) hs.targetYaw = h.targetYaw;
           return hs;
         }),
@@ -1041,7 +1052,7 @@ async function loadVirtualTour(p){
     });
 
     document.getElementById('tourNote').textContent = scenes.length > 1
-      ? `${scenes.length} חללים · גוררים כדי להסתכל מסביב, ולוחצים על החצים כדי לעבור ביניהם`
+      ? `${scenes.length} חללים · גוררים כדי להסתכל מסביב, ולוחצים על שם החדר כדי לעבור אליו`
       : 'גוררים כדי להסתכל מסביב · אפשר להגדיל למסך מלא';
     // הסקציה נפתחת **לפני** יצירת הנגן: ‏Pannellum מודדת את המיכל שלה
     // ברגע האתחול, ומיכל שיושב בתוך ‎display:none‎ נמדד 0×0 ולא מתאושש
@@ -1049,10 +1060,48 @@ async function loadVirtualTour(p){
     document.getElementById('tourSection').hidden = false;
     const tv = pannellum.viewer('tourViewer', cfg);
     wireTourSound(tv, scenes, firstScene);
+    wireTourCard(tv, scenes, firstScene);
     revealTourJumpButton();
   } catch(e){
     console.warn('טעינת הסיור נכשלה:', e);
   }
+}
+
+function tourSpan(cls, text){
+  const b = document.createElement('span');
+  if (cls) b.className = cls;
+  b.textContent = text;
+  return b;
+}
+function tourTagTip(div, text){ div.appendChild(tourSpan('tour-tag-label', text)); }
+
+/* כרטיס החדר שעל התמונה: מתחלף עם החלל, ודועך בזמן גרירה כדי לא להסתיר את מה שמסתכלים עליו */
+function wireTourCard(viewer, scenes, firstScene){
+  const card = document.getElementById('tourCard');
+  const infoOf = {};
+  scenes.forEach(s=>{ if (s.info) infoOf[s.id] = { title: s.title, ...s.info }; });
+  if (!card || !Object.keys(infoOf).length) return;
+  /* בתוך מכל הצופה, כדי שיישאר גלוי גם במסך מלא */
+  const stage = viewer.getContainer();
+  stage.appendChild(card);
+  const [title, area, line, chips] = ['.tc-title', '.tc-area', '.tc-line', '.tc-chips'].map(q=> card.querySelector(q));
+  const show = id=>{
+    const info = infoOf[id];
+    card.hidden = !info;
+    stage.classList.toggle('tc-on', !!info);
+    if (!info) return;
+    title.textContent = info.title;
+    area.textContent = info.area ? `כ-${info.area.toLocaleString('he-IL', { maximumFractionDigits:1 })} מ״ר` : '';
+    line.textContent = info.line || '';
+    chips.replaceChildren(...info.features.map(f=> tourSpan('', f)));
+  };
+  show(firstScene);
+  viewer.on('scenechange', show);
+  const undim = ()=> card.classList.remove('tc-dim');
+  stage.addEventListener('pointerdown', e=>{ if (!e.target.closest('.pnlm-controls-container, .pnlm-hotspot-base')) card.classList.add('tc-dim'); });
+  stage.addEventListener('pointerup', undim);
+  stage.addEventListener('pointercancel', undim);
+  stage.addEventListener('pointerleave', undim);
 }
 
 /* קריינות לחלל: **מושתקת כברירת מחדל** ומתחילה רק בלחיצה על הרמקול (דפדפנים
