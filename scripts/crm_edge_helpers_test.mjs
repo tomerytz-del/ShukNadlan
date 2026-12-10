@@ -129,6 +129,7 @@ async function runSave(editing, errors) {
     const airLivingColumnMissing = e => !!e && /air/.test(e.message || '');
     const shareLevelSchemaMissing = e => !!e && /share_level/.test(e.message || '');
     const clientNeighborhoodColumnMissing = e => !!e && /hood/.test(e.message || '');
+    const clientCustomColumnMissing = e => !!e && /custom_fields/.test(e.message || '');
     const stripAirLiving = p => { delete p.min_air_directions; };
     const sb = { from: () => ({
       update: p => ({ eq: async () => { ctx.log.push(['update', Object.keys(p).join(',')]); return { error: ctx.queue.shift() || null }; } }),

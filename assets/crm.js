@@ -24703,7 +24703,7 @@ async function saveSharePartners(){
   btn.disabled = false; btn.textContent = original;
   if (error){
     feedback.style.color = 'var(--brick)';
-    feedback.textContent = /custom_field_invalid/.test(error.message || '') ? 'ערך לא תקין באחד השדות המותאמים של המשרד.' : 'שגיאה בשמירה: ' + heErr(error);
+    feedback.textContent = 'שגיאה בשמירה: ' + heErr(error);
     return;
   }
   feedback.style.color = 'var(--teal)';
@@ -27235,7 +27235,7 @@ document.getElementById('addClientForm').addEventListener('submit', async (e)=>{
 
   if (error){
     feedback.style.color = 'var(--brick)';
-    feedback.textContent = 'שגיאה בשמירה: ' + heErr(error);
+    feedback.textContent = /custom_field_invalid/.test(error.message || '') ? 'ערך לא תקין באחד השדות המותאמים של המשרד.' : 'שגיאה בשמירה: ' + heErr(error);
     return;
   }
   const wasEditing = !!editingClientId;
