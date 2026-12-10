@@ -25573,6 +25573,48 @@ function refreshClientNeighborhoodSelect(){
   populateClientNeighborhoodSelect(select ? select.value : '');
 }
 
+/* ---------- טלפונים נוספים והערה לטלפון (ב9) ----------
+   הטלפון הראשי (phone) נשאר המזהה היחיד לכפילויות ולהתאמות. הנוספים הם מידע בלבד. */
+function clientPhonesColumnMissing(error){
+  return !!error && (error.code === '42703' || error.code === 'PGRST204') && /extra_phones|phone_note/.test(error.message || '');
+}
+function clientPhoneRowHtml(p){
+  return `<div class="cf-grid cf-grid-2 cl-phone-row" style="margin-bottom:6px">`
+    + `<input type="tel" class="cl-xp-phone" dir="ltr" style="text-align:right" placeholder="050-1234567" value="${esc(p && p.phone || '')}">`
+    + `<span style="display:flex;gap:6px"><input type="text" class="cl-xp-note" maxlength="40" placeholder="הערה" value="${esc(p && p.note || '')}" style="flex:1">`
+    + `<button type="button" class="btn btn-ghost cl-xp-del" aria-label="הסרת טלפון" style="padding:4px 10px">×</button></span></div>`;
+}
+function renderClientPhones(c){
+  const box = document.getElementById('clExtraPhones');
+  if (!box) return;
+  document.getElementById('clPhoneNote').value = (c && c.phone_note) || '';
+  const rows = ((c && c.extra_phones) || []).slice(0, 3);
+  box.innerHTML = rows.map(clientPhoneRowHtml).join('');
+  document.getElementById('clAddPhone').hidden = rows.length >= 3;
+}
+function collectClientPhones(){
+  return [...document.querySelectorAll('#clExtraPhones .cl-phone-row')].map(r => ({
+    phone: r.querySelector('.cl-xp-phone').value.trim(), note: r.querySelector('.cl-xp-note').value.trim(),
+  })).filter(p => p.phone);
+}
+document.getElementById('clAddPhone')?.addEventListener('click', () => {
+  const box = document.getElementById('clExtraPhones');
+  if (box.querySelectorAll('.cl-phone-row').length >= 3){ document.getElementById('clAddPhone').hidden = true; return; }
+  box.insertAdjacentHTML('beforeend', clientPhoneRowHtml(null));
+  if (box.querySelectorAll('.cl-phone-row').length >= 3) document.getElementById('clAddPhone').hidden = true;
+});
+document.getElementById('clExtraPhones')?.addEventListener('click', e => {
+  const b = e.target.closest('.cl-xp-del');
+  if (b){ b.closest('.cl-phone-row').remove(); document.getElementById('clAddPhone').hidden = false; }
+});
+function clientExtraPhoneLinks(c){
+  return (c.extra_phones || []).map(p => {
+    const t = String(p.phone || '').replace(/[^\d+]/g, '');
+    return t.replace(/\D/g, '').length >= 9
+      ? `<a class="cc-call" href="tel:${esc(t)}" title="${esc(p.note || 'טלפון נוסף')}">📞 <span dir="ltr">${esc(p.phone)}</span>${p.note ? ' <small>' + esc(p.note) + '</small>' : ''}</a>` : '';
+  }).join('');
+}
+
 /* ---------- שדות מותאמים למשרד (ב11) ----------
    ההגדרה ב-agency_client_fields (מנהל/ת כותב/ת, כולם קוראים), הערכים ב-
    agent_clients.custom_fields ומנוקים בטריגר במסד. לא משפיעים על ההתאמות. */
@@ -25732,7 +25774,8 @@ function syncClientFilterOptions(){
 // ש"מי חיפש חנות בעפולה" ייענה מאותו שדה שבו מחפשים לפי שם
 function clientSearchBlob(c){
   return [
-    c.full_name, c.phone, c.email, c.notes,
+    c.full_name, c.phone, c.email, c.notes, c.phone_note,
+    ...(c.extra_phones || []).map(p => p.phone + ' ' + (p.note || '')),
     ...clientCustomPairs(c).map(([, v]) => v),
     ...(c.cities || []), ...(c.property_types || []),
     ...(c.required_features || []).map(featureLabel),
@@ -26063,7 +26106,8 @@ function buildClientCard(c){
     <div class="cc-bar lead-actions">
       <div class="cc-contact">
         ${tel.replace(/\D/g, '').length >= 9 ? `<a class="cc-call" href="tel:${esc(tel)}"
-            title="חיוג ל${esc(c.full_name)}" aria-label="חיוג ל${esc(c.full_name)}">📞 <span dir="ltr">${esc(c.phone)}</span></a>` : ''}
+            title="חיוג ל${esc(c.full_name)}" aria-label="חיוג ל${esc(c.full_name)}">📞 <span dir="ltr">${esc(c.phone)}</span>${c.phone_note ? ' <small>' + esc(c.phone_note) + '</small>' : ''}</a>` : ''}
+        ${clientExtraPhoneLinks(c)}
         ${wa ? `<a class="cc-ico cc-wa" href="${esc(wa)}" target="_blank" rel="noopener noreferrer"
             title="וואטסאפ ל${esc(c.full_name)}" aria-label="וואטסאפ ל${esc(c.full_name)}">💬</a>` : ''}
       </div>
@@ -26973,6 +27017,7 @@ function resetClientForm(){
   setClientAirMin('');
   syncLargeLivingChip();
   renderClientCustom({});
+  renderClientPhones(null);
 }
 
 function openClientForm(){
@@ -27014,6 +27059,7 @@ function openEditClient(c){
   document.getElementById('clNotes').value    = c.notes || '';
   document.getElementById('clStatus').value   = c.status;
   renderClientCustom(c.custom_fields || {});
+  renderClientPhones(c);
   clientFormCities = (c.cities || []).slice();
   renderClientCityChips();
   populateClientNeighborhoodSelect(c.neighborhood_id || '');
@@ -27154,6 +27200,8 @@ document.getElementById('addClientForm').addEventListener('submit', async (e)=>{
   const payload = {
     full_name: document.getElementById('clName').value.trim(),
     phone:  document.getElementById('clPhone').value.trim() || null,
+    phone_note: document.getElementById('clPhoneNote').value.trim() || null,
+    extra_phones: collectClientPhones(),
     email:  document.getElementById('clEmail').value.trim() || null,
     address:   document.getElementById('clAddress').value.trim() || null,
     financing_status: document.getElementById('clFinancing').value || null,
@@ -27223,6 +27271,7 @@ document.getElementById('addClientForm').addEventListener('submit', async (e)=>{
   }
   // העמודה עולה עם 20280303090000, אחרי ה-HTML: בלי זה השמירה כולה נכשלת
   if (clientCustomColumnMissing(error)){ delete payload.custom_fields; error = await persist(); }
+  if (clientPhonesColumnMissing(error)){ delete payload.phone_note; delete payload.extra_phones; error = await persist(); }
   let neighborhoodDeferred = false;
   // הדקה שבין פרסום ה-HTML לריצת 20270426090000 - שומרים בלי רמת השיתוף
   if (shareLevelSchemaMissing(error)){
@@ -27239,7 +27288,7 @@ document.getElementById('addClientForm').addEventListener('submit', async (e)=>{
 
   if (error){
     feedback.style.color = 'var(--brick)';
-    feedback.textContent = /custom_field_invalid/.test(error.message || '') ? 'ערך לא תקין באחד השדות המותאמים של המשרד.' : 'שגיאה בשמירה: ' + heErr(error);
+    feedback.textContent = /custom_field_invalid/.test(error.message || '') ? 'ערך לא תקין באחד השדות המותאמים של המשרד.' : /client_phones_limit/.test(error.message || '') ? 'אפשר עד שלושה טלפונים נוספים.' : 'שגיאה בשמירה: ' + heErr(error);
     return;
   }
   const wasEditing = !!editingClientId;
