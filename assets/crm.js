@@ -25586,8 +25586,9 @@ function renderClientPhones(c){
   const box = document.getElementById('clExtraPhones');
   if (!box) return;
   document.getElementById('clPhoneNote').value = (c && c.phone_note) || '';
-  box.innerHTML = ((c && c.extra_phones) || []).map(clientPhoneRowHtml).join('');
-  document.getElementById('clAddPhone').hidden = false;
+  const rows = ((c && c.extra_phones) || []).slice(0, 3);
+  box.innerHTML = rows.map(clientPhoneRowHtml).join('');
+  document.getElementById('clAddPhone').hidden = rows.length >= 3;
 }
 function collectClientPhones(){
   return [...document.querySelectorAll('#clExtraPhones .cl-phone-row')].map(r => ({
