@@ -1165,7 +1165,8 @@ function mountTourIntro(intro){
     world.style.transformOrigin = `${cx}% ${cy}%`;
     world.style.setProperty('--k', k);
     world.style.transform = `translate(${50 - cx}%, ${50 - cy}%) scale(${k})`;
-    $('tiPlan').hidden = !$('tour3dStart') || $('tour3dSection').hidden;
+    // לפי הסקציה ולא לפי tour3dStart: הכפתור יורד מהדף כשהסיור נטען, והכפתור כאן צריך לחזור גם אחרי זה
+    $('tiPlan').hidden = $('tour3dSection').hidden;
     $('ti360').hidden = $('tourSection').hidden;
     $('tiNext').hidden = false;
     requestAnimationFrame(()=> sec.classList.add('ti-zoomed'));
