@@ -156,7 +156,8 @@ CSS_VARIANT = {
 html, body, #root { width:1920px; height:1080px; }
 .bg { left:-100px; top:-100px; width:2120px; height:1280px; }
 .ph { position:absolute; left:-60px; top:-30px; width:2040px; height:1140px; object-fit:cover; }
-.ph.contain { left:0; top:0; width:1920px; height:1080px; object-fit:contain; filter:drop-shadow(0 10px 40px rgba(0,0,0,.55)); }
+/* תמונה לאורך: כולה, משמאל למרכז, כדי שהכיתוב (מימין למטה) לא יעלה עליה */
+.ph.contain { left:40px; top:0; width:1240px; height:1080px; object-fit:contain; filter:drop-shadow(0 10px 40px rgba(0,0,0,.55)); }
 .scrim { position:absolute; inset:0; background:linear-gradient(180deg, rgba(18,40,64,.9) 0%, rgba(18,40,64,.55) 15%, rgba(18,40,64,0) 28%, rgba(18,40,64,0) 52%, rgba(18,40,64,.6) 74%, rgba(18,40,64,.93) 100%); }
 .label { right:96px; top:226px; }
 .cap { position:absolute; right:96px; width:1150px; bottom:84px; padding-right:30px; border-right:10px solid var(--gold); text-align:right; text-shadow:0 3px 18px rgba(0,0,0,.7); }
