@@ -1428,9 +1428,9 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   @media (max-width:640px){ .pano-frame{aspect-ratio:4/3} }
   .pano-note{margin:9px 0 0;font-size:.75rem;color:var(--ink-soft);line-height:1.6}
   /* Pannellum ממקמת נקודות ב-translate מהפינה השמאלית, ובדף RTL נקודה מוחלטת בלי left מתחילה מימין - כל נקודות המעבר זזו אל מחוץ לתמונה */
-  #tourViewer{direction:ltr}
+  .tour-pano{direction:ltr}
   /* הכרטיס מחליף את תיבת הכותרת של Pannellum באותה פינה, אחרת שם החדר מופיע פעמיים */
-  #tourViewer.tc-on .pnlm-panorama-info{display:none !important}
+  .tour-pano.tc-on .pnlm-panorama-info{display:none !important}
   .tour-card{direction:rtl;position:absolute;left:12px;bottom:12px;z-index:3;max-width:min(300px,62%);padding:11px 14px;border-radius:14px;background:rgba(14,22,38,.62);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#fff;border:1px solid rgba(255,255,255,.16);box-shadow:0 8px 24px rgba(0,0,0,.25);pointer-events:none;transition:opacity .25s}
   .tour-card[hidden]{display:none}
   .tour-card.tc-dim{opacity:.18}
@@ -1443,9 +1443,20 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .tour-card .tc-chips span{font-size:.7rem;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.14)}
   @media (max-width:640px){ .tour-card{left:8px;bottom:8px;max-width:58%;padding:7px 10px} .tour-card .tc-title{font-size:.9rem} .tour-card .tc-line{font-size:.72rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden} .tour-card .tc-chips{display:none} }
   /* תגית המעבר לחדר הבא: הנקודה היא העוגן, והשם תמיד גלוי לידה */
-  #tourViewer .pnlm-hotspot-base.tour-tag{width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#fff;box-shadow:0 0 0 6px rgba(255,255,255,.28),0 4px 14px rgba(0,0,0,.35);cursor:pointer}
-  #tourViewer .tour-tag::after{content:"";position:absolute;inset:7px;border-radius:50%;background:#0e2a6b}
-  #tourViewer .tour-tag .tour-tag-label{direction:rtl;position:absolute;left:50%;bottom:30px;transform:translateX(-50%);white-space:nowrap;padding:6px 12px;border-radius:999px;background:rgba(14,22,38,.72);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font-size:.82rem;font-weight:700;border:1px solid rgba(255,255,255,.2)}
+  /* המפה הקטנה בפינה של הצופה (wireTourMinimap): החדר הנוכחי בכתום, ולחיצה על חדר עוברת אליו */
+  .tour-mini{position:absolute;right:12px;bottom:12px;z-index:3;width:min(240px,34%);border-radius:12px;overflow:hidden;background:#ece9e4;border:1px solid rgba(255,255,255,.6);box-shadow:0 6px 20px rgba(0,0,0,.3)}
+  .tour-mini[hidden]{display:none}
+  .tour-mini .tm-inner{position:absolute}
+  .tour-mini img,.tour-mini svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .tour-mini img{object-fit:fill}
+  .tour-mini g{cursor:pointer}
+  .tour-mini polygon{fill:rgba(255,255,255,0);stroke:rgba(0,0,0,0);vector-effect:non-scaling-stroke;transition:fill .2s}
+  .tour-mini g:hover polygon{fill:rgba(255,255,255,.4);stroke:rgba(14,42,107,.55);stroke-width:1}
+  .tour-mini g.cur polygon{fill:rgba(245,165,36,.5);stroke:#f5a524;stroke-width:1.5}
+  @media (max-width:640px){ .tour-mini{right:8px;bottom:8px;width:40%;border-radius:10px} }
+  .tour-pano .pnlm-hotspot-base.tour-tag{width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#fff;box-shadow:0 0 0 6px rgba(255,255,255,.28),0 4px 14px rgba(0,0,0,.35);cursor:pointer}
+  .tour-pano .tour-tag::after{content:"";position:absolute;inset:7px;border-radius:50%;background:#0e2a6b}
+  .tour-pano .tour-tag .tour-tag-label{direction:rtl;position:absolute;left:50%;bottom:30px;transform:translateX(-50%);white-space:nowrap;padding:6px 12px;border-radius:999px;background:rgba(14,22,38,.72);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font-size:.82rem;font-weight:700;border:1px solid rgba(255,255,255,.2)}
   .tour-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
   /* פתיח הסיור: הרחפן, החזית והזום לקומה. המסגרת בתוך ti-world ולכן זזה עם התמונה בזום */
   .tour-intro{position:relative;margin:14px 0 6px}
@@ -1473,8 +1484,31 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .ti-go{padding:9px 16px;border-radius:999px;border:0;background:#fff;color:#0e2a6b;font:inherit;font-weight:700;font-size:.88rem;cursor:pointer}
   .ti-go.ti-back{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.35)}
   /* בטלפון הבמה נמוכה מדי לכפתורים מעליה: הם יורדים מתחתיה ולא מסתירים את המרפסת */
-  @media (max-width:640px){ .ti-stage{border-radius:14px} .ti-cta{bottom:10px;padding:7px 14px} .ti-cta b{font-size:.9rem} .ti-next{position:static;margin-top:8px;padding:12px 10px;border-radius:14px;background:#0e1a33} .ti-go{padding:7px 12px;font-size:.8rem} }
-  @media (prefers-reduced-motion:reduce){ .ti-world,.ti-video,.ti-frame,.ti-next{transition:none} .ti-stage.ti-ended .ti-frame{animation:none} }
+  /* התוכנית מלמעלה: התמונה באותו יחס 16:9 של הבמה, ולכן אחוזי המצולעים הם אחוזי הבמה */
+  .ti-planview{position:absolute;inset:0;opacity:0;transition:opacity .6s;background:#ece9e4}
+  .tour-intro.ti-planon .ti-planview{opacity:1}
+  .ti-plan-img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;display:block}
+  .ti-plan-svg{position:absolute;inset:0;width:100%;height:100%}
+  .ti-plan-svg g{cursor:pointer}
+  .ti-plan-svg polygon{fill:rgba(255,213,138,0);stroke:rgba(255,190,90,0);stroke-width:.35;vector-effect:non-scaling-stroke;transition:fill .2s,stroke .2s}
+  .ti-plan-svg g:hover polygon,.ti-plan-svg g.on polygon{fill:rgba(255,213,138,.3);stroke:#f5a524;stroke-width:2}
+  .ti-plan-tags{position:absolute;inset:0;pointer-events:none}
+  .ti-room{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;padding:4px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.4);background:rgba(14,22,38,.72);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);color:#fff;font:inherit;font-size:.74rem;font-weight:700;white-space:nowrap;cursor:pointer;transition:background .2s,opacity .2s}
+  .ti-room:hover,.ti-room.on,.ti-room:focus-visible{background:#0e2a6b}
+  .ti-room.ti-room-sm{opacity:0}
+  .ti-room.ti-room-sm.on,.ti-room.ti-room-sm:focus-visible{opacity:1}
+  .ti-pano{position:absolute;inset:0;z-index:2}
+  .ti-toplan{position:absolute;top:10px;left:10px;z-index:3;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.4);background:rgba(14,22,38,.66);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font:inherit;font-size:.82rem;font-weight:700;cursor:pointer}
+  .ti-pano .pnlm-controls-container{top:46px}
+  .ti-note{z-index:3}
+  .ti-plan-hint{position:absolute;top:10px;left:50%;transform:translateX(-50%);padding:5px 14px;border-radius:999px;background:rgba(14,22,38,.72);color:#fff;font-size:.8rem;font-weight:700;white-space:nowrap;pointer-events:none}
+  /* בתוכנית הסרגל רק כפתורים, בלי רקע ובלי כותרת, כדי שלא יסתיר את החדרים שבתחתית */
+  .tour-intro.ti-planon .ti-next{background:none;padding:10px;pointer-events:none}
+  .tour-intro.ti-planon .ti-next strong{display:none}
+  .tour-intro.ti-planon .ti-next-btns{pointer-events:auto}
+  .tour-intro.ti-inroom .ti-next{display:none}
+  @media (max-width:640px){ .ti-stage{border-radius:14px} .ti-cta{bottom:10px;padding:7px 14px} .ti-cta b{font-size:.9rem} .ti-next{position:static;margin-top:8px;padding:12px 10px;border-radius:14px;background:#0e1a33} .ti-go{padding:7px 12px;font-size:.8rem} .ti-plan-hint{font-size:.68rem;top:6px} .tour-intro.ti-planon .ti-next{background:#0e1a33;padding:12px 10px} .ti-room{font-size:.66rem;padding:3px 7px} .ti-room.ti-room-md{opacity:0} .ti-room.ti-room-md.on{opacity:1} }
+  @media (prefers-reduced-motion:reduce){ .ti-world,.ti-video,.ti-frame,.ti-next,.ti-planview{transition:none} .ti-stage.ti-ended .ti-frame{animation:none} }
   .tour-actions[hidden],.tour-act[hidden]{display:none}
   .tour-act{display:inline-flex;align-items:center;gap:7px;padding:9px 15px;border-radius:999px;border:1px solid var(--line,#d5dbe5);background:#fff;color:var(--ink,#0e2a6b);font:inherit;font-size:.86rem;font-weight:700;cursor:pointer}
   .tour-act i{font-style:normal}
@@ -1779,12 +1813,21 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <video class="ti-video" id="tiVideo" muted playsinline preload="none" aria-hidden="true"></video>
             <button type="button" class="ti-cta" id="tiCta" hidden><b id="tiLabel"></b><span>לחצו לכניסה לדירה</span></button>
             <button type="button" class="ti-skip" id="tiSkip">דלג</button>
+            <!-- התוכנית מלמעלה והחדר ב-360°: נבנים בזום, רק כשיש intro.plan ויש סיור 360 (mountTourIntro) -->
+            <div class="ti-planview" id="tiPlanView" hidden>
+              <img class="ti-plan-img" id="tiPlanImg" alt="" decoding="async">
+              <svg class="ti-plan-svg" id="tiPlanSvg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+              <div class="ti-plan-tags" id="tiPlanTags"></div>
+              <span class="ti-plan-hint">לחצו על חדר כדי להיכנס אליו</span>
+            </div>
+            <div class="ti-pano tour-pano" id="tiPano" hidden></div>
+            <button type="button" class="ti-toplan" id="tiToPlan" hidden>חזרה לתוכנית</button>
             <span class="ti-note">הדמיה להמחשה בלבד</span>
           </div>
           <div class="ti-next" id="tiNext" hidden>
             <strong id="tiNextLabel"></strong>
             <div class="ti-next-btns">
-              <button type="button" class="ti-go" id="tiPlan" hidden>תוכנית הדירה בתלת-ממד</button>
+              <button type="button" class="ti-go" id="tiPlan" hidden>סיור תלת-ממד מלא</button>
               <button type="button" class="ti-go" id="ti360" hidden>סיור 360° בחדרים</button>
               <button type="button" class="ti-go ti-back" id="tiBack">חזרה לבניין</button>
             </div>
@@ -1823,7 +1866,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
              אישרה שיש סיור תקין — ולכן היא ‎hidden‎ כברירת מחדל. -->
         <section class="panel" id="tourSection" hidden>
           <h2>סיור וירטואלי 360°</h2>
-          <div class="pano-frame" id="tourViewer"></div>
+          <div class="pano-frame tour-pano" id="tourViewer"></div>
           <aside class="tour-card" id="tourCard" hidden>
             <div class="tc-head"><strong class="tc-title"></strong><span class="tc-area"></span></div>
             <p class="tc-line"></p>
