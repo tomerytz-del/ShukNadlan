@@ -5,7 +5,8 @@
 
 מה שנבדק: בחירת העריכה לפי מספר המודעה, מבנה הקומפוזיציה ש-HyperFrames דורש
 (שורש אחד, clip עם data-start/data-duration, ציר זמן אחד רשום), שהאורך הוא סכום
-הסצנות, שטקסט מהמסד עובר בריחה, שאין מקף ארוך, ושכיתוב ארוך מקבל גופן קטן יותר.
+הסצנות, שטקסט מהמסד עובר בריחה, שאין מקף ארוך, שכיתוב ארוך מקבל גופן קטן יותר,
+ושהעריכה לרוחב (‏wide) יוצאת 1920x1080 בלי לשנות את שלוש העריכות לאורך.
 מה שלא: המיקום בפועל על המסך - את זה מודד check_safe.cjs בדפדפן.
 """
 import os
@@ -78,6 +79,22 @@ def main():
     assert C.fit_text(None, 830, 40, 28) == ("", 40)
     doc = C.compose(model(scenes=[{"img": "assets/p0.jpg", "label": "", "title": long, "sub": "", "dur": 4.0}]), "gallery")
     assert "מיזוג" not in doc
+
+    # העריכה לרוחב: במה 1920x1080, ושלוש העריכות לאורך לא השתנו
+    assert C.pick_variant(1178, C.LANDSCAPE_VARIANTS) == "wide" and "wide" not in C.VARIANTS
+    assert C.orientation("wide") == "landscape" and C.orientation("band") == "portrait"
+    wide = model(scenes=[{"img": "assets/p0.jpg", "label": "מטבח", "title": "מטבח", "sub": "", "dur": 4.0, "contain": True},
+                         {"img": "assets/p1.jpg", "label": "", "title": "סלון", "sub": "מרווח", "dur": 3.0}])
+    doc = C.compose(wide, "wide")
+    assert 'data-resolution="landscape"' in doc and 'data-width="1920" data-height="1080"' in doc
+    assert 'content="width=1920, height=1080"' in doc and 'data-duration="12.0"' in doc
+    assert 'id="ph0" class="ph contain"' in doc and 'id="ph1" class="ph"' in doc   # תמונה לאורך: כולה
+    assert "html, body, #root { width:1920px; height:1080px; }" in doc
+    assert not re.search("[–—―]", doc)
+    for v in C.VARIANTS:
+        d = C.compose(model(), v)
+        assert 'data-resolution="portrait"' in d and 'data-width="1080" data-height="1920"' in d, v
+        assert "1920px; height:1080px" not in d, v
     print("ok")
 
 

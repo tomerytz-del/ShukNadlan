@@ -19,7 +19,7 @@
     ואם הוא חסר - funky_house (CC0) שבריפו, עם אזהרה בלוג.
 
 שני מקרים יוצאים בתבנית HyperFrames (‏marketing/reel_hf) ולא בתבנית D: בקשה
-לנכס עם תמונה ראשית לרוחב (‏template = HF ב-job_data), ורילס ש-Grok ביקש
+לנכס עם תמונה ראשית לרוחב (‏template = HF ב-job_data, סרטון 1920x1080), ורילס ש-Grok ביקש
 לשיווק (‏--property/--request, בלי בקשה ובלי חיוב).
 
 כל כישלון נגמר ב-action=fail, שמעביר את הבקשה ל-fal. הבקשה אינה נסגרת
@@ -174,11 +174,12 @@ def fetch_music(data):
     return track
 
 
-def render_hf(data, wide=False, variant=None):
-    """רילס בתבנית HyperFrames (‏marketing/reel_hf). מחזיר (video, cover)."""
+def render_hf(data, landscape=False, variant=None):
+    """רילס בתבנית HyperFrames (‏marketing/reel_hf). מחזיר (video, cover).
+    landscape: סרטון 1920x1080 לנכס עם תמונה ראשית לרוחב; אחרת רילס 1080x1920."""
     sys.path.insert(0, os.path.join(os.path.dirname(HERE), "reel_hf"))
     import build as HF
-    res = HF.build_voiced(data, os.path.join(HERE, "hf_out"), render=True, wide=wide,
+    res = HF.build_voiced(data, os.path.join(HERE, "hf_out"), render=True, landscape=landscape,
                           variant=variant or None, track=fetch_music(data))
     print(f"voice: {res['voice']}")
     print(f"template: HF variant={res['variant']} duration={res['duration']}s")
@@ -244,9 +245,10 @@ def render_request(property_id, request_id, variant):
 
 def render(job_id):
     data = call("job_data", {"job_id": job_id})
-    # ‏reel-producer קובע את התבנית: HF לנכס עם תמונה ראשית לרוחב (התמונות נשארות רחבות;
-    # תבנית D חותכת אותן לאורך), ‏D לכל השאר. כישלון בשתיהן הוא fail רגיל - המפיק הבא הוא fal.
-    video, cover = render_hf(data, wide=True) if data["job"].get("template") == "HF" else render_d(data)
+    # ‏reel-producer קובע את התבנית: HF לנכס עם תמונה ראשית לרוחב - סרטון 1920x1080, כמו
+    # היחס 16:9 שעל הבקשה (‏upload_urls נותן לו שם ‎marketing-wide-…‎, כדי שהאתר לא יציג
+    # אותו כרילס לאורך); ‏D לכל השאר. כישלון בשתיהן הוא fail רגיל - המפיק הבא הוא fal.
+    video, cover = render_hf(data, landscape=True) if data["job"].get("template") == "HF" else render_d(data)
     urls = call("upload_urls", {"job_id": job_id})
     cover_path = upload(urls, video, cover)
     done = call("complete", {"job_id": job_id, "video_path": urls["video"]["path"], "cover_path": cover_path})
