@@ -2712,7 +2712,7 @@ let mapNavAt = 0;
    ‏initLeadingAgencies יושב מוקדם יותר בקובץ מהשורה הזאת, וכותב לכאן —
    אבל רק *אחרי* ה-await שלו, כלומר במיקרו־משימה שרצה כשכל הסקריפט כבר
    הורץ. אין TDZ, וגם לא תלות בסדר הכתיבה בקובץ. */
-const heroStatsState = { props:null, agencies:null, ai:null, today:null };
+const heroStatsState = { props:null, agencies:null, today:null };
 
 /* שלושת הסגנונות נגזרים כולם מאותם אריחים בעזרת פילטרים ב-CSS (ראו
    ‏body[data-map-style="…"] למעלה), ולכן מעבר בין סגנונות לא עולה ולו בקשת
@@ -4563,19 +4563,6 @@ function renderHeroStats(){
   if (box && (heroStatsState.props || heroStatsState.agencies)) box.hidden = false;
   renderDmStats();
 
-  const aiBadge = document.getElementById('heroAiBadge');
-  const aiCount = document.getElementById('heroAiCount');
-  if (aiBadge && aiCount && heroStatsState.ai){
-    /* v10 (בדיקה חוזרת P1-12): בלי מספר שמשתנה מיום ליום בטקסט שיווקי - "הדמיה לנכסים באתר",
-       כמו כותרת הבאנר. בלי הדגל - כמו קודם */
-    aiCount.textContent = v10On() ? 'הדמיה לנכסים באתר' : heroStatsState.ai === 1
-      ? 'נכס אחד עם הדמיית AI'
-      : `${heroStatsState.ai.toLocaleString('he-IL')} נכסים עם הדמיית AI`;
-    // v10 (‏F/V1): "✨ N נכסים עם הדמיית AI · לפני ואחרי" - נקודה במקום הקו
-    if (v10On()){ const sep = aiBadge.querySelector('.hero-badge-sep'); if (sep) sep.textContent = '·'; }
-    aiBadge.hidden = false;
-  }
-
   const todayBadge = document.getElementById('heroTodayBadge');
   const todayCount = document.getElementById('heroTodayCount');
   if (todayBadge && todayCount && heroStatsState.today){
@@ -4595,6 +4582,7 @@ function countAddedToday(properties){
 }
 
 // התגית היא הדרך הקצרה ביותר למסנן ההדמיות, שעד היום הגיעו אליו רק דרך ‎?ai=1‎
+// הוסרה מה-hero (11.12.2026). המאזין נשאר עד ייצוא GTM בלי הטריגר שלו (check_gtm_container).
 document.getElementById('heroAiBadge')?.addEventListener('click', ()=>{
   if (v10On() && window.shukTrack) shukTrack('ai_hero_chip_click', {});
   ShukSearch.applyAiFilter();
@@ -4952,10 +4940,6 @@ try {
       // גם קבוצה ריקה: ‎?ai=1‎ בלי אף נכס עם הדמיה הוא אפס תוצאות, לא "הכול"
       if (sentence && !ids.size) sentence.setAiIds(ids);
       if (!ids.size) return;
-      // התגית שב-hero סופרת את אותה קבוצה בדיוק — נכסים *פעילים* עם הדמיה
-      // מפורסמת — ולא את כל ההדמיות שבמסד, שרובן שייכות למודעות שכבר ירדו
-      heroStatsState.ai = ids.size;
-      renderHeroStats();
       // התיבה מחזיקה עותק משלה של הקבוצה (היא מציירת את האריח), ולכן
       // היא מקבלת אותה במפורש במקום לקרוא את המשתנה של העמוד
       propsShelf.setVisualized(ids);
