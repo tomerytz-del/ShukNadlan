@@ -1269,7 +1269,7 @@ function mountTourIntro(intro){
   // ‏tour3dStart יורד מהדף אחרי שהסיור נטען, ולכן הלחיצה רק כשהוא עוד שם
   // במסך מלא: הסיור התלת-ממדי נפתח גם הוא במסך מלא, במקום הפתיח
   $('tiPlan').addEventListener('click', ()=>{
-    if (isFull()){ exit(false); t3Expand(true); return; }
+    if (isFull()){ exit(true); t3Expand(true, { replace: true }); return; }   // הרשומה של הפתיח הופכת לרשומה של התלת-ממד
     goTo('tour3dSection'); $('tour3dStart')?.click();
   });
   // כשהתוכנית בבמה, הסיור נפתח בה בחלל הראשון; בלעדיה - גלילה לסיור שבהמשך הדף
@@ -1462,8 +1462,14 @@ function mountLux(p, intro, row){
       b.addEventListener('click', ()=>{
         if (TI_FULL){ TI_FULL.open(sc.id); return; }
         go('tourSection', 'center');
-        const tv = TOUR_SHARED && TOUR_SHARED.tv;
-        if (tv) tv.loadScene(sc.id);
+        const open = ()=>{
+          const tv = TOUR_SHARED.tv;
+          if (tv.isLoaded && tv.isLoaded()){ tv.loadScene(sc.id); return; }
+          const once = ()=>{ tv.off('load', once); if (tv.getScene() !== sc.id) tv.loadScene(sc.id); };
+          tv.on('load', once);
+        };
+        // בלי הפתיח (intro פגום) ולפני שהסיור נטען: החלל שנבחר נפתח כשהסיור מוכן
+        if (TOUR_SHARED) open(); else window.addEventListener('shuk:tourready', open, { once: true });
       });
       return b;
     }));
@@ -2497,13 +2503,21 @@ function startTour3d(tour){
   stage.append(close);
 }
 let t3Fit = ()=>{};
-function t3Expand(on){
+/* ‏history: במסך מלא נוספת רשומה, ו"אחורה" בטלפון סוגר את הסיור ולא יוצא מהדף (כמו TI_FULL).
+   replace: כשהסיור נפתח מתוך הפתיח במסך מלא, הרשומה שלו מוחלפת ולא נוספת. fromHistory: הסגירה באה מ"אחורה" */
+function t3Expand(on, { replace = false, fromHistory = false } = {}){
   const stage = document.getElementById('tour3dStage'), slot = document.getElementById('tour3dSlot');
   if (!stage || !slot || stage.classList.contains('t3-full') === on) return;
+  // הסגירה מונפשת, והמחלקה יורדת רק בסופה: "אחורה" שמגיע באמצע (גם זה שהסגירה עצמה שלחה) אינו סוגר שוב
+  if (!on && stage.dataset.closing) return;
   const calm = t3Calm(), W = window.innerWidth, H = window.innerHeight;
   const clip = r => `inset(${Math.max(0, r.top)}px ${Math.max(0, W - r.right)}px ${Math.max(0, H - r.bottom)}px ${Math.max(0, r.left)}px round 18px)`;
   const full = 'inset(0px 0px 0px 0px round 0px)', ease = 'cubic-bezier(.2,.85,.2,1)';
   if (on){
+    // הכניסה בגלילה (t3-in) מסירה את ה-transform של הסקציה. מסך מלא שנפתח לפני שגללו אליה (מהתמונה הראשית)
+    // היה נשאר כלוא בתוכה: ‏position:fixed בתוך אב עם transform נמדד ביחס אליו
+    document.getElementById('tour3dSection').classList.add('t3-in');
+    try{ replace ? history.replaceState({ t3Full: 1 }, '') : history.pushState({ t3Full: 1 }, ''); }catch(_){}
     if (!stage.querySelector('iframe')) document.getElementById('tour3dStart').click();
     const r = stage.getBoundingClientRect();
     slot.style.height = r.height + 'px';   // המקום נשמר בעמוד כשהסטייג' יוצא ממנו
@@ -2516,13 +2530,19 @@ function t3Expand(on){
     if (!calm) stage.animate([{ clipPath: clip(r) }, { clipPath: full }], { duration: 560, easing: ease });
     const c = stage.querySelector('.t3-close'); if (c) c.focus({ preventScroll:true });
   } else {
-    const done = ()=>{ { const vv = window.visualViewport; (vv || window).removeEventListener('resize', t3Fit); if (vv) vv.removeEventListener('scroll', t3Fit); stage.style.removeProperty('--t3h'); stage.style.removeProperty('top'); } try{ stage.getAnimations().forEach(x=>x.cancel()); }catch(_){} stage.classList.remove('t3-full'); document.body.classList.remove('t3-lock'); slot.style.height = ''; document.getElementById('tour3dExpand').focus({ preventScroll:true }); };
+    if (!fromHistory && history.state && history.state.t3Full) history.back();
+    stage.dataset.closing = '1';
+    const done = ()=>{ delete stage.dataset.closing; { const vv = window.visualViewport; (vv || window).removeEventListener('resize', t3Fit); if (vv) vv.removeEventListener('scroll', t3Fit); stage.style.removeProperty('--t3h'); stage.style.removeProperty('top'); } try{ stage.getAnimations().forEach(x=>x.cancel()); }catch(_){} stage.classList.remove('t3-full'); document.body.classList.remove('t3-lock'); slot.style.height = ''; document.getElementById('tour3dExpand').focus({ preventScroll:true }); };
     if (calm){ done(); return; }
     const a = stage.animate([{ clipPath: full }, { clipPath: clip(slot.getBoundingClientRect()) }], { duration: 440, easing: 'cubic-bezier(.5,0,.2,1)', fill: 'forwards' });
     a.onfinish = done; a.oncancel = done;
   }
 }
 document.addEventListener('keydown', e=>{ if (e.key === 'Escape' && document.getElementById('tour3dStage')?.classList.contains('t3-full')) t3Expand(false); });
+window.addEventListener('popstate', e=>{
+  if (document.getElementById('tour3dStage')?.classList.contains('t3-full')) t3Expand(false, { fromHistory: true });
+  else if (e.state && e.state.t3Full) history.back();   // "קדימה" אל סיור שכבר נסגר
+});
 /* המקלדת בתוך ה-iframe לא מגיעה ל-document של העמוד, ולכן הסיור שולח הודעה */
 window.addEventListener('message', e=>{ if (e.origin === location.origin && e.data === 't3-esc' && document.getElementById('tour3dStage')?.classList.contains('t3-full')) t3Expand(false); });
 function mountTour3d(tour){
