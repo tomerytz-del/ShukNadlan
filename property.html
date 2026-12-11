@@ -542,6 +542,8 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
     box-shadow:0 24px 60px -24px rgba(7,19,38,.7);
     opacity:0;transform:translateY(26px) scale(.985);transition:opacity .7s ease,transform .8s cubic-bezier(.2,.8,.2,1)}
   #tour3dSection.t3-in{opacity:1;transform:none}
+  /* מסך מלא: בלי transform על הסקציה, אחרת ה-fixed שבתוכה נמדד ביחס אליה (גם במעבר של הכניסה) */
+  #tour3dSection:has(.t3-full){opacity:1;transform:none;transition:none}
   #tour3dSection .t3-head{display:flex;flex-direction:column;gap:6px;position:relative;padding-inline-end:116px}
   #tour3dSection .t3-chip{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;font-size:.72rem;font-weight:700;letter-spacing:.06em;color:#bfe0ff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);padding:4px 11px 4px 12px;border-radius:999px}
   #tour3dSection .t3-chip i{width:7px;height:7px;border-radius:50%;background:#5eead4;box-shadow:0 0 0 0 rgba(94,234,212,.6);animation:t3Ping 2s infinite}
@@ -1509,6 +1511,20 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .tour-intro.ti-inroom .ti-next{display:none}
   @media (max-width:640px){ .ti-stage{border-radius:14px} .ti-cta{bottom:10px;padding:7px 14px} .ti-cta b{font-size:.9rem} .ti-next{position:static;margin-top:8px;padding:12px 10px;border-radius:14px;background:#0e1a33} .ti-go{padding:7px 12px;font-size:.8rem} .ti-plan-hint{font-size:.68rem;top:6px} .tour-intro.ti-planon .ti-next{background:#0e1a33;padding:12px 10px} .ti-room{font-size:.66rem;padding:3px 7px} .ti-room.ti-room-md{opacity:0} .ti-room.ti-room-md.on{opacity:1} }
   @media (prefers-reduced-motion:reduce){ .ti-world,.ti-video,.ti-frame,.ti-next,.ti-planview{transition:none} .ti-stage.ti-ended .ti-frame{animation:none} }
+  /* מסך מלא (TI_FULL, מדף התצוגה): הבמה ממלאת את המסך. הבניין בקנה מידה של כיסוי והתוכנית בקנה מידה
+     שמכיל אותה, שניהם 16:9 במרכז (fitFull ב-property.js), ולכן אחוזי המסגרת והמצולעים נשארים נכונים */
+  .ti-close{display:none}
+  .tour-intro.ti-full{position:fixed;inset:0;z-index:2147483000;margin:0;height:var(--tih,100dvh);background:#0b0f18}
+  .tour-intro.ti-full .ti-stage{position:absolute;inset:0;aspect-ratio:auto;border-radius:0}
+  .tour-intro.ti-full.ti-planon .ti-stage{background:#ece9e4}
+  .tour-intro.ti-full .ti-world{transition:transform 1.25s cubic-bezier(.55,.05,.2,1),--k 1.25s cubic-bezier(.55,.05,.2,1),opacity .6s}
+  .tour-intro.ti-full.ti-planon .ti-world{opacity:0}   /* התוכנית מוכלת במסך, והבניין המוגדל לא מציץ סביבה */
+  .tour-intro.ti-full .ti-next{position:absolute;inset:auto 0 0 0;margin:0;border-radius:0;padding:16px 12px calc(16px + env(safe-area-inset-bottom));background:linear-gradient(to top,rgba(10,16,30,.86),rgba(10,16,30,0))}
+  .tour-intro.ti-full.ti-planon .ti-next{background:none}
+  .tour-intro.ti-full .ti-close{display:inline-flex;align-items:center;position:absolute;z-index:6;top:calc(12px + env(safe-area-inset-top));right:12px;height:42px;padding:0 16px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(10,16,30,.62);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#fff;font:inherit;font-weight:700;cursor:pointer}
+  .tour-intro.ti-full .ti-note{top:calc(62px + env(safe-area-inset-top))}
+  .tour-intro.ti-full .ti-toplan,.tour-intro.ti-full .ti-skip{top:calc(12px + env(safe-area-inset-top))}
+  .tour-intro.ti-full .ti-pano .pnlm-controls-container{top:calc(62px + env(safe-area-inset-top))}
   .tour-actions[hidden],.tour-act[hidden]{display:none}
   .tour-act{display:inline-flex;align-items:center;gap:7px;padding:9px 15px;border-radius:999px;border:1px solid var(--line,#d5dbe5);background:#fff;color:var(--ink,#0e2a6b);font:inherit;font-size:.86rem;font-weight:700;cursor:pointer}
   .tour-act i{font-style:normal}
@@ -1659,6 +1675,10 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .lux-hero[hidden],.lx-chap[hidden],.lx-rooms[hidden],.lx-near[hidden]{display:none}
   .lux-hero{position:relative;height:min(calc(100svh - 144px),820px);min-height:520px;overflow:hidden;color:#fff;background:#1b1e25}
   .lux-hero .lx-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .lux-hero .lx-vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .6s}
+  .lux-hero .lx-vid.on{opacity:1}
+  /* הפתיח של הסיור נפתח מהתמונה הראשית במסך מלא, ולא יושב שוב באמצע הדף */
+  body.lux #tourIntro:not(.ti-full){display:none}
   .lux-hero::after{content:"";position:absolute;inset:0;pointer-events:none;
     background:linear-gradient(180deg,rgba(10,12,16,.35) 0,rgba(10,12,16,0) 22%,rgba(10,12,16,.05) 42%,rgba(10,12,16,.85) 100%)}
   .lux-hero .lx-in{position:absolute;inset:auto 0 0;z-index:2;max-width:var(--maxw);margin:0 auto;padding:0 18px 30px}
@@ -1734,7 +1754,10 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   @media (max-width:760px){
     .lux-hero{height:calc(100svh - 126px);min-height:500px}
     .lux-hero::after{background:linear-gradient(180deg,rgba(10,12,16,.3) 0,rgba(10,12,16,.05) 18%,rgba(10,12,16,.4) 42%,rgba(10,12,16,.92) 78%)}
-    .lux-hero .lx-ctas{display:none}
+    /* בטלפון: שני כפתורי הסיור בשורה, ותיאום הביקור בסרגל התחתון */
+    .lux-hero .lx-ctas{margin-top:14px;gap:8px;flex-wrap:nowrap;width:100%}
+    .lux-hero .lx-ctas .lx-btn{height:44px;padding:0 10px;font-size:.9rem;flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .lux-hero .lx-ctas .lx-visit{display:none}
     .lux-hero .lx-facts{flex-wrap:wrap;row-gap:12px;margin-top:18px}
     .lux-hero .lx-facts div{flex:0 0 33.33%;border:0;padding:0}
     .lux-hero .lx-facts b{font-size:1.3rem}
@@ -1836,13 +1859,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
        לכאן מעמודת התוכן כצמתים, ולכן hidden כברירת מחדל ואין כאן טקסט משלו -->
   <section class="lux-hero" id="luxHero" aria-label="הנכס" hidden>
     <img class="lx-bg" id="lxBg" alt="" fetchpriority="high" decoding="async">
+    <!-- מעוף הרחפן אל הבניין: מתנגן פעם אחת מעל התמונה, שהיא הפריים האחרון שלו -->
+    <video class="lx-vid" id="lxVid" muted playsinline preload="none" aria-hidden="true"></video>
     <div class="lx-in">
       <div class="lx-top">
         <div class="lx-main" id="lxMain">
           <span class="lx-badge" id="lxBadge"></span>
           <div class="lx-ctas" id="lxCtas">
             <button type="button" class="lx-btn lx-gold" id="lxTour">כניסה לסיור בדירה</button>
-            <button type="button" class="lx-btn lx-ghost" id="lxVisit">תיאום ביקור</button>
+            <button type="button" class="lx-btn lx-ghost" id="lx3d" hidden>סיור תלת-ממד</button>
+            <button type="button" class="lx-btn lx-ghost lx-visit" id="lxVisit">תיאום ביקור</button>
           </div>
         </div>
         <div class="lx-price"><b id="lxPrice"></b><span id="lxPriceSub"></span></div>
@@ -1946,6 +1972,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <button type="button" class="ti-toplan" id="tiToPlan" hidden>חזרה לתוכנית</button>
             <span class="ti-note">הדמיה להמחשה בלבד</span>
           </div>
+          <!-- רק במסך מלא (ti-full): הסיור שנפתח מהתמונה הראשית של דף התצוגה -->
+          <button type="button" class="ti-close" id="tiClose">סגירה ×</button>
           <div class="ti-next" id="tiNext" hidden>
             <strong id="tiNextLabel"></strong>
             <div class="ti-next-btns">
