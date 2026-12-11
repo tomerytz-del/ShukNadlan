@@ -424,7 +424,7 @@ function paintHeroImg(img, original){
 /* הווידאו בלי src. תמונת data-lcp שכבר ב-HTML נשארת אותו צומת, כדי
    שה-LCP לא יתחיל מחדש אחרי שה-JS בונה את הגלריה. */
 function attachHeroVideo(main, videoSrc, poster){
-  if (document.body.classList.contains('lux')) return;   // דף התצוגה: הגלריה מוסתרת, ואין טעם להוריד סרטון שלא נראה
+  if (document.body?.classList?.contains('lux')) return;   // דף התצוגה: הגלריה מוסתרת, ואין טעם להוריד סרטון שלא נראה
   main.classList.add('bento-video');
   const v = document.createElement('video');
   v.dataset.pendingSrc = videoSrc;
@@ -555,7 +555,7 @@ function renderGallery(p){
       // פוסטר של סרטון נשאר בלי alt: התא הוא aria-hidden.
       const imgAlt = videoSrc && hero ? '' : galleryAlt(p, index);
       open.innerHTML = hero
-        ? `<img data-lcp="1" src="${escapeAttr(posterForHero(raw))}" alt="${escapeAttr(imgAlt)}" width="800" height="500" ${document.body.classList.contains('lux') ? 'loading="lazy"' : 'fetchpriority="high"'}${heroImgExtra(raw)}>`
+        ? `<img data-lcp="1" src="${escapeAttr(posterForHero(raw))}" alt="${escapeAttr(imgAlt)}" width="800" height="500" ${document.body?.classList?.contains('lux') ? 'loading="lazy"' : 'fetchpriority="high"'}${heroImgExtra(raw)}>`
         : (typeof ListingMedia !== 'undefined'
           ? ListingMedia.imgTag(raw, p, {
               index: index, total: galleryImages.length, className: '',
