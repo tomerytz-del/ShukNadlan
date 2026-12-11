@@ -1654,7 +1654,7 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
      לפני הבלוק הזה, וכלל ששם היה גובר על כלל באותה ספציפיות */
   body.lux{--lx-ink:#111318;--lx-ivory:#f7f3ec;--lx-paper:#fffdf9;--lx-line:#e6dfd2;--lx-gold:#b8995c;--lx-gold2:#d8c08e;--lx-mute:#6f6a62;
     --lx-serif:'Frank Ruhl Libre','Heebo',serif;background:var(--lx-paper)}
-  body.lux #propertyContent>.wrap>.hero,body.lux #specPills,body.lux #highlightsSection,body.lux .buyer-lead.prop-lead,
+  body.lux #propertyContent>.wrap>.hero,body.lux #specPills,body.lux .buyer-lead.prop-lead,
   body.lux #agencyStrip,body.lux #agencyCityLink,body.lux #pageBg{display:none}
   .lux-hero[hidden],.lx-chap[hidden],.lx-rooms[hidden],.lx-near[hidden]{display:none}
   .lux-hero{position:relative;height:min(calc(100svh - 144px),820px);min-height:520px;overflow:hidden;color:#fff;background:#1b1e25}
@@ -1683,7 +1683,16 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .lux-hero .lx-facts div:first-child{border:0;padding:0}
   .lux-hero .lx-facts b{display:block;font-family:var(--lx-serif);font-weight:500;font-size:1.55rem;line-height:1.2}
   .lux-hero .lx-facts span{font-size:.8rem;opacity:.78}
-  body.lux.lx-onhero .sticky-bar{transform:translateY(110%);visibility:hidden}
+  /* במחשב יש בתמונה הראשית מחיר וכפתור תיאום ביקור, ולכן הסרגל התחתון מחכה. בטלפון הכפתורים שם מוסתרים, והסרגל נשאר */
+  @media (min-width:761px){ body.lux.lx-onhero .sticky-bar{transform:translateY(110%);visibility:hidden} }
+  /* השיתוף והמדיה שעברו מהגלריה: בפינות העליונות של התמונה. 360 וההדמיה בתלת-ממד כפולים לכפתורי הסיור ולפרק התלת-ממד, והקול והמסך המלא שייכים לסרטון הגלריה */
+  body.lux .lux-hero .hero-tools{top:16px;inset-inline-end:18px}
+  body.lux .lux-hero .hero-actions{top:16px;bottom:auto;inset-inline-end:auto;inset-inline-start:18px;flex-direction:row;flex-wrap:wrap;max-width:calc(100% - 90px)}
+  body.lux .lux-hero #vizJumpBtn,body.lux .lux-hero #tour360Btn,body.lux .lux-hero #heroSoundBtn,body.lux .lux-hero #heroFullscreenBtn{display:none}
+  body.lux .lux-hero .media-btn{border-radius:999px}
+  /* הסרגל הדביק (60px) לא מסתיר את כותרת הפרק שגוללים אליו, ולא את ראש כרטיס הסוכן/ת */
+  body.lux #propertyContent [id]{scroll-margin-top:72px}
+  @media (min-width:980px){ body.lux .sidebar{top:72px;max-height:calc(100dvh - 84px)} }
   .lx-chap{position:sticky;top:0;z-index:40;background:rgba(255,253,249,.94);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--lx-line)}
   .lx-chap-in{max-width:var(--maxw);margin:0 auto;padding:0 18px;display:flex;align-items:center;justify-content:space-between;gap:20px;height:60px}
   .lx-links{display:flex;gap:26px;overflow-x:auto;scrollbar-width:none;white-space:nowrap;height:100%;align-items:center}
@@ -1706,6 +1715,9 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .lx-room-grid{display:grid;grid-template-columns:1.5fr 1fr 1fr;grid-template-rows:210px 210px;gap:12px}
   .lx-room{position:relative;border:0;padding:0;border-radius:16px;overflow:hidden;cursor:pointer;background:#ddd;color:#fff;text-align:right;font:inherit}
   .lx-room:first-child{grid-row:span 2}
+  /* שלושה או ארבעה חללים: שורה אחת שווה, בלי תאים ריקים */
+  .lx-room-grid.few{grid-template-columns:repeat(var(--n),1fr);grid-template-rows:300px}
+  .lx-room-grid.few .lx-room:first-child{grid-row:auto}
   .lx-room img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .7s ease}
   .lx-room:hover img{transform:scale(1.04)}
   .lx-room::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 45%,rgba(0,0,0,.62))}

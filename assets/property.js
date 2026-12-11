@@ -424,6 +424,7 @@ function paintHeroImg(img, original){
 /* הווידאו בלי src. תמונת data-lcp שכבר ב-HTML נשארת אותו צומת, כדי
    שה-LCP לא יתחיל מחדש אחרי שה-JS בונה את הגלריה. */
 function attachHeroVideo(main, videoSrc, poster){
+  if (document.body.classList.contains('lux')) return;   // דף התצוגה: הגלריה מוסתרת, ואין טעם להוריד סרטון שלא נראה
   main.classList.add('bento-video');
   const v = document.createElement('video');
   v.dataset.pendingSrc = videoSrc;
@@ -554,7 +555,7 @@ function renderGallery(p){
       // פוסטר של סרטון נשאר בלי alt: התא הוא aria-hidden.
       const imgAlt = videoSrc && hero ? '' : galleryAlt(p, index);
       open.innerHTML = hero
-        ? `<img data-lcp="1" src="${escapeAttr(posterForHero(raw))}" alt="${escapeAttr(imgAlt)}" width="800" height="500" fetchpriority="high"${heroImgExtra(raw)}>`
+        ? `<img data-lcp="1" src="${escapeAttr(posterForHero(raw))}" alt="${escapeAttr(imgAlt)}" width="800" height="500" ${document.body.classList.contains('lux') ? 'loading="lazy"' : 'fetchpriority="high"'}${heroImgExtra(raw)}>`
         : (typeof ListingMedia !== 'undefined'
           ? ListingMedia.imgTag(raw, p, {
               index: index, total: galleryImages.length, className: '',
@@ -1005,6 +1006,8 @@ function sanitizeTourScenes(raw){
 
 /* הסיור כפי שנבנה ל-#tourViewer, כדי שהפתיח יפתח חדר בתוך הבמה שלו מאותה הגדרה. null עד שהסיור נטען */
 let TOUR_SHARED = null;
+/* חלל שנבחר בגלריית החדרים של דף התצוגה לפני שהסיור סיים להיטען: נפתח ברגע שהוא מוכן */
+let LUX_PENDING_SCENE = null;
 
 // ‏null כשאין סיור או כשהשאילתה נכשלה: הדף ממשיך בלי הסיור
 async function fetchTourRow(sb, propertyId){
@@ -1091,6 +1094,12 @@ async function loadVirtualTour(p, rowP){
     const narrow = !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);
     const tv = pannellum.viewer('tourViewer', cfg);
     TOUR_SHARED = { cfg, scenes, tv, plan: planRooms.length ? { src: narrow ? plan.imageSm : plan.image, rooms: planRooms } : null };
+    if (LUX_PENDING_SCENE && cfg.scenes[LUX_PENDING_SCENE]){
+      const want = LUX_PENDING_SCENE;
+      LUX_PENDING_SCENE = null;
+      const once = ()=>{ tv.off('load', once); if (tv.getScene() !== want) tv.loadScene(want); };
+      tv.on('load', once);
+    }
     wireTourSound(tv, scenes, firstScene);
     wireTourCard(tv, scenes, firstScene);
     wireTourMinimap(tv, TOUR_SHARED.plan);
@@ -1314,7 +1323,8 @@ function mountLux(p, intro, row){
     b.textContent = v; sp.textContent = k; d.append(b, sp);
     return d;
   };
-  const small = !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);
+  // אותו גבול כמו הפריסה של דף התצוגה ב-CSS
+  const small = !!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
   $('lxBg').src = small ? intro.stillSm : intro.still;
   $('lxBadge').textContent = [p.city, intro.label].filter(Boolean).join(' · ');
   $('lxMain').insertBefore($('propAddress'), $('lxCtas'));
@@ -1333,6 +1343,11 @@ function mountLux(p, intro, row){
   $('lxFacts').replaceChildren(...facts.map(([v, k])=> kv(v, k)));
   $('lxTour').addEventListener('click', ()=> go('tourIntro', 'center'));
   $('lxVisit').addEventListener('click', ()=> openInquiry(false));
+  // השיתוף, הסרטון, הסיור החיצוני וכל התמונות יושבים על הגלריה שמוסתרת כאן, ולכן עוברים לתמונה הראשית כצמתים.
+  // הקוד שמדליק אותם (לפעמים מאוחר יותר) כותב אליהם לפי id וממשיך לעבוד
+  const photos = $('photoCountBtn');
+  if (photos && !photos.hidden) $('heroActions')?.appendChild(photos);
+  ['heroTools', 'heroActions'].forEach(id=>{ const el = $(id); if (el) hero.appendChild(el); });
   hero.hidden = false;
   // הסרגל התחתון מחכה עד שהתמונה הראשית יוצאת מהמסך: בה כבר יש מחיר וכפתור תיאום ביקור
   if ('IntersectionObserver' in window){
@@ -1344,7 +1359,10 @@ function mountLux(p, intro, row){
   const scenes = allScenes.filter(sc => intro.stills[sc.id]);
   if (scenes.length >= 3){
     $('lxRoomsTitle').textContent = `${allScenes.length} חללים, כל אחד ב-360°`;
-    $('lxRoomGrid').replaceChildren(...scenes.slice(0, 5).map(sc=>{
+    const shown = scenes.slice(0, 5), grid = $('lxRoomGrid');
+    grid.classList.toggle('few', shown.length < 5);
+    grid.style.setProperty('--n', shown.length);
+    grid.replaceChildren(...shown.map(sc=>{
       const b = document.createElement('button'), img = document.createElement('img'), cap = document.createElement('span');
       b.type = 'button';
       b.className = 'lx-room';
@@ -1362,7 +1380,7 @@ function mountLux(p, intro, row){
       b.addEventListener('click', ()=>{
         const tv = TOUR_SHARED && TOUR_SHARED.tv;
         go('tourSection', 'center');
-        if (tv) tv.loadScene(sc.id);
+        if (tv) tv.loadScene(sc.id); else LUX_PENDING_SCENE = sc.id;
       });
       return b;
     }));
@@ -1402,9 +1420,9 @@ function mountLux(p, intro, row){
   }
 }
 
+/* כרטיס החדר שעל התמונה: מתחלף עם החלל, ודועך בזמן גרירה כדי לא להסתיר את מה שמסתכלים עליו */
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /* מצולעי החדרים של intro.plan בתוך svg של 0-100. קבוצה אחת לכל חלל, כי לחדר יכולים להיות כמה מלבנים */
-/* כרטיס החדר שעל התמונה: מתחלף עם החלל, ודועך בזמן גרירה כדי לא להסתיר את מה שמסתכלים עליו */
 function drawPlanRooms(svg, rooms){
   const groups = {};
   rooms.forEach(r=>{
