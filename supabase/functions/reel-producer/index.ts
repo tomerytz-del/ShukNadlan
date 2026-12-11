@@ -46,6 +46,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MUSIC_BUCKET = "reel-assets";
 const MUSIC_PATH = "music/pixabay/candidate_1.mp3";
 const REEL_PREFIX = "marketing-reel-";
+// סרטון 1920x1080 של תבנית HyperFrames (בקשה ביחס 16:9). שם משלו, כי האתר מציג כל
+// ‎marketing-reel-…‎ במסגרת 9:16 (‏isReelVideo ב-property.js, ‏REEL_FILE ב-property-card.js).
+// ‏property_video_is_system מכיר כל ‎marketing-…‎, ולכן הוא נמחק כשמוחלף כמו רילס.
+const WIDE_PREFIX = "marketing-wide-";
 const DAILY_PREFIX = "marketing-reel-daily-";
 // רילס ש-Grok ביקש: מתחיל בקידומת של הרילס היומי, כדי ש-daily_attach יקבל אותו.
 const REQUEST_PREFIX = `${DAILY_PREFIX}req-`;
@@ -197,6 +201,11 @@ function templateOf(job: { aspect_ratio?: string | null }, producer: Producer): 
   return producer === "site_reel" && job.aspect_ratio === "16:9" ? "HF" : "D";
 }
 
+// ‏HF כאן הוא סרטון לרוחב (‏run_job.py מפיק 1920x1080), ולכן גם השם שלו לרוחב.
+function jobPrefix(job: { aspect_ratio?: string | null }, producer: Producer): string {
+  return templateOf(job, producer) === "HF" ? WIDE_PREFIX : REEL_PREFIX;
+}
+
 async function signedUploads(supabase: Sb, dir: string, prefix: string, id: string = crypto.randomUUID()) {
   const paths = reelPaths(dir, prefix, id);
   const [video, cover] = await Promise.all([
@@ -311,7 +320,8 @@ Deno.serve(async (req: Request) => {
     case "upload_urls": {
       const owned = await loadOwnedJob(supabase, body.job_id, producer);
       if ("error" in owned) return json({ error: owned.error }, owned.error === "not_owner" ? 409 : 404);
-      const urls = await signedUploads(supabase, `${owned.job.agent_id}/${owned.job.property_id}`, REEL_PREFIX);
+      const urls = await signedUploads(supabase, `${owned.job.agent_id}/${owned.job.property_id}`,
+        jobPrefix(owned.job, producer));
       if ("error" in urls) return json({ error: "storage_error", detail: urls.error }, 500);
       return json({ ok: true, ...urls });
     }
@@ -323,8 +333,9 @@ Deno.serve(async (req: Request) => {
       const dir = `${job.agent_id}/${job.property_id}`;
       const videoPath = body.video_path;
       const coverPath = body.cover_path;
-      if (!pathOk(videoPath, dir, REEL_PREFIX, ".mp4")) return json({ error: "bad_video_path" }, 400);
-      if (coverPath != null && !pathOk(coverPath, dir, REEL_PREFIX, "-cover.jpg")) {
+      const prefix = jobPrefix(job, producer);
+      if (!pathOk(videoPath, dir, prefix, ".mp4")) return json({ error: "bad_video_path" }, 400);
+      if (coverPath != null && !pathOk(coverPath, dir, prefix, "-cover.jpg")) {
         return json({ error: "bad_cover_path" }, 400);
       }
       if (!(await fileExists(supabase, videoPath))) return json({ error: "video_not_uploaded" }, 400);
@@ -348,7 +359,7 @@ Deno.serve(async (req: Request) => {
         if (done.previous_is_system) await removeStoredVideo(supabase, done.previous_video_url ?? null);
         await removeSystemPoster(supabase, done.previous_poster_url ?? null);
       }
-      // איזו תבנית הפיקה (‏HF = רילס HyperFrames לתמונה לרוחב). לתיעוד בלבד.
+      // איזו תבנית הפיקה (‏HF = סרטון HyperFrames לרוחב, לתמונה לרוחב). לתיעוד בלבד.
       if (templateOf(job, producer) === "HF" && !done.already_done) {
         await supabase.from("property_video_jobs").update({ template: "HF" }).eq("id", job.id);
       }
