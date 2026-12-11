@@ -87,6 +87,7 @@ def main():
     assert 'data-resolution="landscape"' in doc and 'data-width="1920" data-height="1080"' in doc
     assert 'content="width=1920, height=1080"' in doc and 'data-duration="12.0"' in doc
     assert 'id="ph0" class="ph contain"' in doc and 'id="ph1" class="ph"' in doc   # תמונה לאורך: כולה
+    assert 'id="cp0" class="cap narrow"' in doc and 'id="cp1" class="cap"' in doc   # והכיתוב לידה, לא עליה
     assert "html, body, #root { width:1920px; height:1080px; }" in doc
     assert not re.search("[–—―]", doc)
     for v in C.VARIANTS:

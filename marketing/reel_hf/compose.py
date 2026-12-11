@@ -32,7 +32,8 @@ XF = 0.5  # חפיפה בין סצנות, בשניות
 
 # רוחב השורה שבה הכיתוב חייב להיכנס, לכל עריכה (פיקסלים)
 CAP_W = {"band": 830, "full": 790, "gallery": 650,   # gallery: הלוגו יושב משמאל לכיתוב
-         "wide": 1150}                                # wide: הלוגו יושב למטה משמאל, הכיתוב מימין לו
+         "wide": 1150,                                # wide: הלוגו יושב למטה משמאל, הכיתוב מימין לו
+         "wide_contain": 700}                         # wide עם תמונה לאורך: הכיתוב מימין לתמונה, לא עליה
 
 # מידות לפי כיוון: גודל הבמה, רוחב השורה העליונה, התקרה למחיר בה, רוחב שורה בכרטיס הסיום,
 # והגופן הבסיסי של כיתוב הסצנה
@@ -154,8 +155,10 @@ CSS_VARIANT = {
 html, body, #root { width:1920px; height:1080px; }
 .bg { left:-100px; top:-100px; width:2120px; height:1280px; }
 .ph { position:absolute; left:-60px; top:-30px; width:2040px; height:1140px; object-fit:cover; }
-/* תמונה לאורך: כולה, משמאל למרכז, כדי שהכיתוב (מימין למטה) לא יעלה עליה */
-.ph.contain { left:40px; top:0; width:1240px; height:1080px; object-fit:contain; filter:drop-shadow(0 10px 40px rgba(0,0,0,.55)); }
+/* תמונה לאורך או כמעט ריבועית: כולה, בתיבה x 40..1060 (עם הזום של 1.05 - עד כ-1085),
+   והכיתוב של הסצנה צר יותר ומתחיל ב-x 1124, כדי שלא יעלה עליה */
+.ph.contain { left:40px; top:0; width:1020px; height:1080px; object-fit:contain; filter:drop-shadow(0 10px 40px rgba(0,0,0,.55)); }
+.cap.narrow { width:700px; }
 .scrim { position:absolute; inset:0; background:linear-gradient(180deg, rgba(18,40,64,.9) 0%, rgba(18,40,64,.55) 15%, rgba(18,40,64,0) 28%, rgba(18,40,64,0) 52%, rgba(18,40,64,.6) 74%, rgba(18,40,64,.93) 100%); }
 .label { right:96px; top:226px; }
 .cap { position:absolute; right:96px; width:1150px; bottom:84px; padding-right:30px; border-right:10px solid var(--gold); text-align:right; text-shadow:0 3px 18px rgba(0,0,0,.7); }
@@ -174,7 +177,8 @@ html, body, #root { width:1920px; height:1080px; }
 def _scene_html(v, i, s, a, d):
     """סצנה אחת. a = זמן התחלה, d = אורך כולל החפיפה."""
     t = round(a + 1.6, 2)   # הרגע שבו הכיתוב כבר במקומו - לשם check_safe מדלג
-    w = CAP_W[v]
+    narrow = v == "wide" and s.get("contain")
+    w = CAP_W["wide_contain" if narrow else v]
     F = FORMATS[orientation(v)]
     title, f1 = fit_text(s["title"], w, F["title_base"], 46)
     sub, f2 = fit_text(s.get("sub"), w, F["sub_base"], 28, 0.52)
@@ -193,7 +197,7 @@ def _scene_html(v, i, s, a, d):
         # cover היה חותך ממנה חצי. ‏full ממלאת את המסך ואין לה contain.
         ph = "ph contain" if s.get("contain") else "ph"
         body = (f'{bg if v == "wide" else ""}<img id="ph{i}" class="{ph}" src="{img}" alt=""><div class="scrim"></div>'
-                f'{label}<div id="cp{i}" class="cap">{cap}</div>')
+                f'{label}<div id="cp{i}" class="{"cap narrow" if narrow else "cap"}">{cap}</div>')
     else:
         body = (f'{bg}<div class="cap">{cap}<div id="r{i}" class="rule"></div></div>'
                 f'<div id="cd{i}" class="card"><img id="ph{i}" class="ph" src="{img}" alt=""></div>{label}')
