@@ -993,6 +993,9 @@ function sanitizeTourScenes(raw){
   return scenes;
 }
 
+/* הסיור כפי שנבנה ל-#tourViewer, כדי שהפתיח יפתח חדר בתוך הבמה שלו מאותה הגדרה. null עד שהסיור נטען */
+let TOUR_SHARED = null;
+
 async function loadVirtualTour(p){
   if (!window.supabase) return;
   try{
@@ -1004,7 +1007,8 @@ async function loadVirtualTour(p){
       .maybeSingle();
     if (error || !data) return;
 
-    try{ mountTourIntro(sanitizeTourIntro(data.intro)); }catch(e){ console.warn('פתיח הסיור:', e); }   // תקלה בפתיח לא מפילה את הסיור
+    let intro = null;
+    try{ intro = sanitizeTourIntro(data.intro); mountTourIntro(intro); }catch(e){ console.warn('פתיח הסיור:', e); }   // תקלה בפתיח לא מפילה את הסיור
     const scenes = sanitizeTourScenes(data.scenes);
     if (!scenes.length) return;
 
@@ -1061,9 +1065,14 @@ async function loadVirtualTour(p){
     // ברגע האתחול, ומיכל שיושב בתוך ‎display:none‎ נמדד 0×0 ולא מתאושש
     // מזה כשהוא נחשף אחר כך.
     document.getElementById('tourSection').hidden = false;
+    // התוכנית נשמרת רק עם החדרים שיש להם חלל בסיור, ועם קובץ אחד לפי המסך: הבמה והמפות הקטנות טוענות אותו קובץ
+    const plan = intro && intro.plan, planRooms = plan ? plan.rooms.filter(r => cfg.scenes[r.scene]) : [];
+    const narrow = !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);
+    TOUR_SHARED = { cfg, scenes, plan: planRooms.length ? { src: narrow ? plan.imageSm : plan.image, rooms: planRooms } : null };
     const tv = pannellum.viewer('tourViewer', cfg);
     wireTourSound(tv, scenes, firstScene);
     wireTourCard(tv, scenes, firstScene);
+    wireTourMinimap(tv, TOUR_SHARED.plan);
     revealTourJumpButton();
   } catch(e){
     console.warn('טעינת הסיור נכשלה:', e);
@@ -1084,7 +1093,21 @@ function sanitizeTourIntro(raw){
     still, stillSm: file(raw.still_sm, 'jpg') || still,
     video: file(raw.video, 'mp4'), videoSm: file(raw.video_sm, 'mp4'),
     target, label: tourSafeText(raw.label, 60),
+    plan: sanitizeIntroPlan(raw.plan),
   };
+}
+
+/* התוכנית מלמעלה: תמונה 16:9 ומצולע רצפה לכל חדר, באחוזים מהתמונה, עם החלל ב-360 שהוא פותח.
+   המצולעים נגזרים מאותה מצלמה שצילמה את התמונה, ולכן הם יושבים על הרצפה בדיוק */
+function sanitizeIntroPlan(raw){
+  if (!raw || typeof raw !== 'object' || !tourPanoFile(String(raw.image || ''), 'jpg')) return null;
+  const pt = q => Array.isArray(q) && q.length === 2 ? q.map(v => tourSafeNum(v, -5, 105, null)) : null;
+  const rooms = (Array.isArray(raw.rooms) ? raw.rooms : []).slice(0, 60).map(r => ({
+    scene: String((r && r.scene) || ''),
+    pts: (Array.isArray(r && r.pts) ? r.pts : []).slice(0, 12).map(pt),
+  })).filter(r => /^[\w-]{1,64}$/.test(r.scene) && r.pts.length >= 3 && r.pts.every(q => q && q.every(v => v !== null)));
+  if (!rooms.length) return null;
+  return { image: raw.image, imageSm: tourPanoFile(String(raw.image_sm || ''), 'jpg') ? raw.image_sm : raw.image, rooms };
 }
 
 function mountTourIntro(intro){
@@ -1121,13 +1144,89 @@ function mountTourIntro(intro){
     $('ti360').hidden = $('tourSection').hidden;
     $('tiNext').hidden = false;
     requestAnimationFrame(()=> sec.classList.add('ti-zoomed'));
+    // התוכנית מחליפה את הבניין כשהזום נגמר. התמונה יורדת כבר עכשיו, כדי שתהיה מוכנה
+    if (buildPlan()) planTimer = setTimeout(showPlan, calm ? 0 : 1300);
   };
   const back = ()=>{
-    sec.classList.remove('ti-zoomed');
+    clearTimeout(planTimer);
+    closeRoom();
+    if (pv){ pv.destroy(); pv = null; $('tiPano').replaceChildren(); }
+    sec.classList.remove('ti-zoomed', 'ti-planon');
+    $('tiPlanView').hidden = true;
     world.style.transform = '';
     world.style.removeProperty('--k');
     $('tiNext').hidden = true;
     cta.hidden = false;
+  };
+
+  /* ---- התוכנית מלמעלה, וחדר ב-360 בתוך הבמה ---- */
+  let planTimer = 0, planBuilt = false, pv = null;
+  const buildPlan = ()=>{
+    if (planBuilt) return true;
+    // הסיור נטען אחרי הפתיח, ולכן התוכנית נבדקת בזום ולא בהרכבה
+    const plan = TOUR_SHARED && TOUR_SHARED.plan;
+    if (!plan) return false;
+    planBuilt = true;
+    const rooms = plan.rooms, titleOf = id => TOUR_SHARED.cfg.scenes[id].title;
+    $('tiPlanImg').src = plan.src;
+    // התווית יושבת במרכז המצולע הגדול של החדר. חדר קטן (שירותים, כביסה) מקבל תווית רק במעבר עכבר
+    const areaOf = pts => Math.abs(pts.reduce((a, q, i)=>{ const n = pts[(i + 1) % pts.length]; return a + q[0] * n[1] - n[0] * q[1]; }, 0)) / 2;
+    const best = {};
+    rooms.forEach(r=>{ const a = areaOf(r.pts); if (!best[r.scene] || a > best[r.scene].a) best[r.scene] = { a, pts: r.pts }; });
+    const svg = $('tiPlanSvg'), tags = $('tiPlanTags'), groups = drawPlanRooms(svg, rooms);
+    Object.keys(best).forEach(id=>{
+      const b = best[id], cx = b.pts.reduce((a, q)=> a + q[0], 0) / b.pts.length, cy = b.pts.reduce((a, q)=> a + q[1], 0) / b.pts.length;
+      const tag = document.createElement('button');
+      tag.type = 'button';
+      tag.className = 'ti-room' + (b.a < 60 ? ' ti-room-sm' : b.a < 130 ? ' ti-room-md' : '');   // שטח באחוזים רבועים מהבמה (100x100)
+      tag.dataset.scene = id;
+      tag.textContent = titleOf(id);
+      tag.setAttribute('aria-label', 'כניסה אל ' + titleOf(id) + ' בסיור 360°');
+      Object.assign(tag.style, { left: cx + '%', top: cy + '%' });
+      tags.appendChild(tag);
+    });
+    // מעבר עכבר על החדר מדליק גם את התווית, ומעבר על התווית מדליק את החדר
+    const hl = (id, on)=>{ groups[id]?.classList.toggle('on', on); tags.querySelector(`[data-scene="${id}"]`)?.classList.toggle('on', on); };
+    const sceneAt = e => e.target.closest('[data-scene]')?.dataset.scene;
+    [svg, tags].forEach(el=>{
+      el.addEventListener('pointerover', e=>{ const id = sceneAt(e); if (id) hl(id, true); });
+      el.addEventListener('pointerout', e=>{ const id = sceneAt(e); if (id) hl(id, false); });
+      el.addEventListener('click', e=>{ const id = sceneAt(e); if (id){ e.stopPropagation(); openRoom(id); } });
+    });
+    return true;
+  };
+  const showPlan = ()=>{
+    if (!isZoomed()) return;
+    $('tiPlanView').hidden = false;
+    requestAnimationFrame(()=> sec.classList.add('ti-planon'));
+  };
+  // הגדרת הסיור של #tourViewer, עם החדר שנבחר כחלל הפתיחה. נגן נפרד, כדי שהסיור שבהמשך הדף לא יזוז
+  const openRoom = id=>{
+    if (!TOUR_SHARED || !window.pannellum) return;
+    sec.classList.add('ti-inroom');
+    $('tiPano').hidden = false;
+    $('tiToPlan').hidden = false;
+    if (pv){ pv.loadScene(id); return; }
+    const { cfg, scenes } = TOUR_SHARED;
+    // מיכל חדש לכל נגן: wireTourCard מוסיף מאזינים ומחלקות למיכל, ומיכל שנשאר אחרי destroy היה צובר אותם
+    const host = document.createElement('div');
+    host.className = 'tour-pano';
+    host.style.cssText = 'position:absolute;inset:0';
+    $('tiPano').replaceChildren(host);
+    // ‏Pannellum כותבת על כל hotSpot את ה-div שלו (hs.div) ומוחקת אותו בהחלפת חלל. שני נגנים על אותם
+    // אובייקטים מזיזים ומוחקים את התגיות זה של זה, ולכן לנגן הזה עותק משלו של החללים והתגיות
+    const ownScenes = Object.fromEntries(Object.entries(cfg.scenes).map(([k, sc]) => [k, { ...sc, hotSpots: (sc.hotSpots || []).map(h => ({ ...h })) }]));
+    pv = pannellum.viewer(host, { ...cfg, scenes: ownScenes, default: { ...cfg.default, firstScene: id, autoLoad: true } });
+    const card = $('tourCard').cloneNode(true);
+    card.removeAttribute('id');
+    wireTourCard(pv, scenes, id, card);
+    wireTourMinimap(pv, TOUR_SHARED.plan);
+  };
+  // חזרה לתוכנית רק מסתירה את הנגן, והחדר הבא נטען בו. הוא נהרס ב"חזרה לבניין" (back)
+  const closeRoom = ()=>{
+    $('tiPano').hidden = true;
+    $('tiToPlan').hidden = true;
+    sec.classList.remove('ti-inroom');
   };
   stage.addEventListener('click', e=>{
     if (e.target.closest('.ti-skip')) return;
@@ -1138,7 +1237,9 @@ function mountTourIntro(intro){
   const goTo = id => $(id).scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
   // ‏tour3dStart יורד מהדף אחרי שהסיור נטען, ולכן הלחיצה רק כשהוא עוד שם
   $('tiPlan').addEventListener('click', ()=>{ goTo('tour3dSection'); $('tour3dStart')?.click(); });
-  $('ti360').addEventListener('click', ()=> goTo('tourSection'));
+  // כשהתוכנית בבמה, הסיור נפתח בה בחלל הראשון; בלעדיה - גלילה לסיור שבהמשך הדף
+  $('ti360').addEventListener('click', ()=> planBuilt ? openRoom(TOUR_SHARED.cfg.default.firstScene) : goTo('tourSection'));
+  $('tiToPlan').addEventListener('click', e=>{ e.stopPropagation(); closeRoom(); });
   video.addEventListener('ended', ended);
   video.addEventListener('error', ended);
 
@@ -1172,8 +1273,58 @@ function tourSpan(cls, text){
 function tourTagTip(div, text){ div.appendChild(tourSpan('tour-tag-label', text)); }
 
 /* כרטיס החדר שעל התמונה: מתחלף עם החלל, ודועך בזמן גרירה כדי לא להסתיר את מה שמסתכלים עליו */
-function wireTourCard(viewer, scenes, firstScene){
-  const card = document.getElementById('tourCard');
+const SVG_NS = 'http://www.w3.org/2000/svg';
+/* מצולעי החדרים של intro.plan בתוך svg של 0-100. קבוצה אחת לכל חלל, כי לחדר יכולים להיות כמה מלבנים */
+function drawPlanRooms(svg, rooms){
+  const groups = {};
+  rooms.forEach(r=>{
+    let g = groups[r.scene];
+    if (!g){ g = groups[r.scene] = document.createElementNS(SVG_NS, 'g'); g.dataset.scene = r.scene; svg.appendChild(g); }
+    const poly = document.createElementNS(SVG_NS, 'polygon');
+    poly.setAttribute('points', r.pts.map(q => q.join(',')).join(' '));
+    g.appendChild(poly);
+  });
+  return groups;
+}
+
+/* מפה קטנה בפינה של הצופה: החדר הנוכחי מסומן, ולחיצה על חדר אחר עוברת אליו. אותה תוכנית של הפתיח,
+   חתוכה סביב הדירה. מוסתרת עד שהפנורמה נטענה, כדי שלא תפעיל מעבר חלל לפני שהסיור התחיל */
+function wireTourMinimap(viewer, plan){
+  if (!plan) return;
+  const rooms = plan.rooms;
+  const xs = rooms.flatMap(r => r.pts.map(q => q[0])), ys = rooms.flatMap(r => r.pts.map(q => q[1]));
+  const x0 = Math.max(0, Math.min(...xs) - 2), x1 = Math.min(100, Math.max(...xs) + 2);
+  const y0 = Math.max(0, Math.min(...ys) - 2), y1 = Math.min(100, Math.max(...ys) + 2);
+  const bw = x1 - x0, bh = y1 - y0;
+  const box = document.createElement('div'), inner = document.createElement('div'), img = document.createElement('img');
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  box.className = 'tour-mini';
+  box.hidden = true;
+  box.style.aspectRatio = `${bw * 16} / ${bh * 9}`;
+  inner.className = 'tm-inner';
+  Object.assign(inner.style, { width: 1e4 / bw + '%', height: 1e4 / bh + '%', left: -x0 * 100 / bw + '%', top: -y0 * 100 / bh + '%' });
+  img.src = plan.src;
+  img.alt = '';
+  img.loading = 'lazy';
+  svg.setAttribute('viewBox', '0 0 100 100');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  inner.append(img, svg);
+  box.append(inner);
+  viewer.getContainer().appendChild(box);
+  const groups = drawPlanRooms(svg, rooms);
+  const show = id => Object.keys(groups).forEach(k => groups[k].classList.toggle('cur', k === id));
+  viewer.on('load', ()=>{ box.hidden = false; show(viewer.getScene()); });
+  viewer.on('scenechange', show);
+  // גרירה על המפה אינה גרירה של הפנורמה
+  ['pointerdown', 'mousedown', 'touchstart', 'wheel'].forEach(t => box.addEventListener(t, e => e.stopPropagation(), { passive: true }));
+  svg.addEventListener('click', e=>{
+    const id = e.target.closest('[data-scene]')?.dataset.scene;
+    if (id && id !== viewer.getScene()) viewer.loadScene(id);
+  });
+}
+
+function wireTourCard(viewer, scenes, firstScene, card = document.getElementById('tourCard')){
   const infoOf = {};
   scenes.forEach(s=>{ if (s.info) infoOf[s.id] = { title: s.title, ...s.info }; });
   if (!card || !Object.keys(infoOf).length) return;
@@ -1194,7 +1345,7 @@ function wireTourCard(viewer, scenes, firstScene){
   show(firstScene);
   viewer.on('scenechange', show);
   const undim = ()=> card.classList.remove('tc-dim');
-  stage.addEventListener('pointerdown', e=>{ if (!e.target.closest('.pnlm-controls-container, .pnlm-hotspot-base')) card.classList.add('tc-dim'); });
+  stage.addEventListener('pointerdown', e=>{ if (!e.target.closest('.pnlm-controls-container, .pnlm-hotspot-base, .tour-mini')) card.classList.add('tc-dim'); });
   stage.addEventListener('pointerup', undim);
   stage.addEventListener('pointercancel', undim);
   stage.addEventListener('pointerleave', undim);
