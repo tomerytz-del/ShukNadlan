@@ -1208,7 +1208,15 @@ function mountTourIntro(intro){
     $('tiToPlan').hidden = false;
     if (pv){ pv.loadScene(id); return; }
     const { cfg, scenes } = TOUR_SHARED;
-    pv = pannellum.viewer($('tiPano'), { ...cfg, default: { ...cfg.default, firstScene: id, autoLoad: true } });
+    // מיכל חדש לכל נגן: wireTourCard מוסיף מאזינים ומחלקות למיכל, ומיכל שנשאר אחרי destroy היה צובר אותם
+    const host = document.createElement('div');
+    host.className = 'tour-pano';
+    host.style.cssText = 'position:absolute;inset:0';
+    $('tiPano').replaceChildren(host);
+    // ‏Pannellum כותבת על כל hotSpot את ה-div שלו (hs.div) ומוחקת אותו בהחלפת חלל. שני נגנים על אותם
+    // אובייקטים מזיזים ומוחקים את התגיות זה של זה, ולכן לנגן הזה עותק משלו של החללים והתגיות
+    const ownScenes = Object.fromEntries(Object.entries(cfg.scenes).map(([k, sc]) => [k, { ...sc, hotSpots: (sc.hotSpots || []).map(h => ({ ...h })) }]));
+    pv = pannellum.viewer(host, { ...cfg, scenes: ownScenes, default: { ...cfg.default, firstScene: id, autoLoad: true } });
     const card = $('tourCard').cloneNode(true);
     card.removeAttribute('id');
     wireTourCard(pv, scenes, id, card);
