@@ -93,13 +93,3 @@ body.hub-page .hub-more > summary {
 }
 body.hub-page .hub-more > summary h2 { margin: 0; font-size: 1.15rem; }
 
-/* שורת אמון סטטית מתחת למספרי /afula. זהב בהיר על ה-hero הכהה. */
-body.hub-page .land-trust{
-  margin:6px 0 0;padding:0;
-  font-size:13.5px;font-weight:600;line-height:1.4;
-  color:#e5c76a;text-wrap:balance;
-}
-body.hub-page .land-trust .land-trust-ico{
-  display:inline-block;width:1.15em;height:1.15em;margin-inline-end:5px;vertical-align:-0.22em;
-}
-@media(min-width:760px){ body.hub-page .land-trust{font-size:15px;margin-top:8px} }
