@@ -1065,11 +1065,14 @@ async function loadVirtualTour(p){
     // ברגע האתחול, ומיכל שיושב בתוך ‎display:none‎ נמדד 0×0 ולא מתאושש
     // מזה כשהוא נחשף אחר כך.
     document.getElementById('tourSection').hidden = false;
-    TOUR_SHARED = { cfg, scenes, plan: (intro && intro.plan) || null };
+    // התוכנית נשמרת רק עם החדרים שיש להם חלל בסיור, ועם קובץ אחד לפי המסך: הבמה והמפות הקטנות טוענות אותו קובץ
+    const plan = intro && intro.plan, planRooms = plan ? plan.rooms.filter(r => cfg.scenes[r.scene]) : [];
+    const narrow = !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);
+    TOUR_SHARED = { cfg, scenes, plan: planRooms.length ? { src: narrow ? plan.imageSm : plan.image, rooms: planRooms } : null };
     const tv = pannellum.viewer('tourViewer', cfg);
     wireTourSound(tv, scenes, firstScene);
     wireTourCard(tv, scenes, firstScene);
-    wireTourMinimap(tv, TOUR_SHARED.plan, scenes);
+    wireTourMinimap(tv, TOUR_SHARED.plan);
     revealTourJumpButton();
   } catch(e){
     console.warn('טעינת הסיור נכשלה:', e);
@@ -1147,6 +1150,7 @@ function mountTourIntro(intro){
   const back = ()=>{
     clearTimeout(planTimer);
     closeRoom();
+    if (pv){ pv.destroy(); pv = null; $('tiPano').replaceChildren(); }
     sec.classList.remove('ti-zoomed', 'ti-planon');
     $('tiPlanView').hidden = true;
     world.style.transform = '';
@@ -1157,20 +1161,14 @@ function mountTourIntro(intro){
 
   /* ---- התוכנית מלמעלה, וחדר ב-360 בתוך הבמה ---- */
   let planTimer = 0, planBuilt = false, pv = null;
-  // רק חדרים שיש להם חלל בסיור. הסיור נטען אחרי הפתיח, ולכן נבדק בזום ולא בהרכבה
-  const planRooms = ()=>{
-    const known = new Set(((TOUR_SHARED && TOUR_SHARED.scenes) || []).map(x => x.id));
-    return intro.plan ? intro.plan.rooms.filter(r => known.has(r.scene)) : [];
-  };
   const buildPlan = ()=>{
     if (planBuilt) return true;
-    const rooms = planRooms();
-    if (!rooms.length) return false;
+    // הסיור נטען אחרי הפתיח, ולכן התוכנית נבדקת בזום ולא בהרכבה
+    const plan = TOUR_SHARED && TOUR_SHARED.plan;
+    if (!plan) return false;
     planBuilt = true;
-    $('tiPlanImg').src = small ? intro.plan.imageSm : intro.plan.image;
-    $('tiPlanImg').alt = 'תוכנית הדירה מלמעלה';
-    const titleOf = {};
-    TOUR_SHARED.scenes.forEach(x=>{ titleOf[x.id] = x.title; });
+    const rooms = plan.rooms, titleOf = id => TOUR_SHARED.cfg.scenes[id].title;
+    $('tiPlanImg').src = plan.src;
     // התווית יושבת במרכז המצולע הגדול של החדר. חדר קטן (שירותים, כביסה) מקבל תווית רק במעבר עכבר
     const areaOf = pts => Math.abs(pts.reduce((a, q, i)=>{ const n = pts[(i + 1) % pts.length]; return a + q[0] * n[1] - n[0] * q[1]; }, 0)) / 2;
     const best = {};
@@ -1182,8 +1180,8 @@ function mountTourIntro(intro){
       tag.type = 'button';
       tag.className = 'ti-room' + (b.a < 60 ? ' ti-room-sm' : b.a < 130 ? ' ti-room-md' : '');   // שטח באחוזים רבועים מהבמה (100x100)
       tag.dataset.scene = id;
-      tag.textContent = titleOf[id];
-      tag.setAttribute('aria-label', 'כניסה אל ' + titleOf[id] + ' בסיור 360°');
+      tag.textContent = titleOf(id);
+      tag.setAttribute('aria-label', 'כניסה אל ' + titleOf(id) + ' בסיור 360°');
       Object.assign(tag.style, { left: cx + '%', top: cy + '%' });
       tags.appendChild(tag);
     });
@@ -1214,11 +1212,10 @@ function mountTourIntro(intro){
     const card = $('tourCard').cloneNode(true);
     card.removeAttribute('id');
     wireTourCard(pv, scenes, id, card);
-    wireTourMinimap(pv, intro.plan, scenes);
+    wireTourMinimap(pv, TOUR_SHARED.plan);
   };
+  // חזרה לתוכנית רק מסתירה את הנגן, והחדר הבא נטען בו. הוא נהרס ב"חזרה לבניין" (back)
   const closeRoom = ()=>{
-    if (pv){ pv.destroy(); pv = null; }
-    $('tiPano').replaceChildren();
     $('tiPano').hidden = true;
     $('tiToPlan').hidden = true;
     sec.classList.remove('ti-inroom');
@@ -1284,11 +1281,9 @@ function drawPlanRooms(svg, rooms){
 
 /* מפה קטנה בפינה של הצופה: החדר הנוכחי מסומן, ולחיצה על חדר אחר עוברת אליו. אותה תוכנית של הפתיח,
    חתוכה סביב הדירה. מוסתרת עד שהפנורמה נטענה, כדי שלא תפעיל מעבר חלל לפני שהסיור התחיל */
-function wireTourMinimap(viewer, plan, scenes){
+function wireTourMinimap(viewer, plan){
   if (!plan) return;
-  const known = new Set(scenes.map(x => x.id));
-  const rooms = plan.rooms.filter(r => known.has(r.scene));
-  if (!rooms.length) return;
+  const rooms = plan.rooms;
   const xs = rooms.flatMap(r => r.pts.map(q => q[0])), ys = rooms.flatMap(r => r.pts.map(q => q[1]));
   const x0 = Math.max(0, Math.min(...xs) - 2), x1 = Math.min(100, Math.max(...xs) + 2);
   const y0 = Math.max(0, Math.min(...ys) - 2), y1 = Math.min(100, Math.max(...ys) + 2);
@@ -1300,7 +1295,7 @@ function wireTourMinimap(viewer, plan, scenes){
   box.style.aspectRatio = `${bw * 16} / ${bh * 9}`;
   inner.className = 'tm-inner';
   Object.assign(inner.style, { width: 1e4 / bw + '%', height: 1e4 / bh + '%', left: -x0 * 100 / bw + '%', top: -y0 * 100 / bh + '%' });
-  img.src = plan.imageSm;
+  img.src = plan.src;
   img.alt = '';
   img.loading = 'lazy';
   svg.setAttribute('viewBox', '0 0 100 100');
