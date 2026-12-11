@@ -34,20 +34,18 @@ XF = 0.5  # חפיפה בין סצנות, בשניות
 CAP_W = {"band": 830, "full": 790, "gallery": 650,   # gallery: הלוגו יושב משמאל לכיתוב
          "wide": 1150}                                # wide: הלוגו יושב למטה משמאל, הכיתוב מימין לו
 
-# מידות לפי כיוון: גודל הבמה, רוחב השורה העליונה, התקרה למחיר בה, ורוחב שורה בכרטיס הסיום
+# מידות לפי כיוון: גודל הבמה, רוחב השורה העליונה, התקרה למחיר בה, רוחב שורה בכרטיס הסיום,
+# והגופן הבסיסי של כיתוב הסצנה
 FORMATS = {
-    "portrait": {"w": 1080, "h": 1920, "top_w": 950, "price_w": 470, "price_base": 78, "end_w": 880},
-    "landscape": {"w": 1920, "h": 1080, "top_w": 1728, "price_w": 700, "price_base": 84, "end_w": 760},
+    "portrait": {"w": 1080, "h": 1920, "top_w": 950, "price_w": 470, "price_base": 78, "end_w": 880,
+                 "title_base": 78, "sub_base": 40},
+    "landscape": {"w": 1920, "h": 1080, "top_w": 1728, "price_w": 700, "price_base": 84, "end_w": 760,
+                  "title_base": 84, "sub_base": 44},
 }
 
 
 def orientation(variant):
     return "landscape" if variant in LANDSCAPE_VARIANTS else "portrait"
-
-
-# עריכות שבהן תמונה לרוחב נשארת רחבה. ‏full ממלאת את המסך ולכן חותכת אותה לאורך -
-# בדיוק מה שנכס עם תמונה ראשית לרוחב נשלח לכאן כדי להימנע ממנו.
-WIDE_VARIANTS = ["band", "gallery"]
 
 
 def pick_variant(listing_number, allowed=None):
@@ -177,9 +175,9 @@ def _scene_html(v, i, s, a, d):
     """סצנה אחת. a = זמן התחלה, d = אורך כולל החפיפה."""
     t = round(a + 1.6, 2)   # הרגע שבו הכיתוב כבר במקומו - לשם check_safe מדלג
     w = CAP_W[v]
-    big = v == "wide"
-    title, f1 = fit_text(s["title"], w, 84 if big else 78, 46)
-    sub, f2 = fit_text(s.get("sub"), w, 44 if big else 40, 28, 0.52)
+    F = FORMATS[orientation(v)]
+    title, f1 = fit_text(s["title"], w, F["title_base"], 46)
+    sub, f2 = fit_text(s.get("sub"), w, F["sub_base"], 28, 0.52)
     img = e(s["img"])
     label = f'<div id="lb{i}" class="label" data-safe="{t}">{e(s["label"])}</div>' if s.get("label") else ""
     l2 = f'<div id="b{i}" class="l2" data-safe="{t}" style="font-size:{f2}px">{e(sub)}</div>' if sub else ""
@@ -190,13 +188,11 @@ def _scene_html(v, i, s, a, d):
     if v == "band":
         body = (f'{bg}<div class="band"><img id="ph{i}" class="ph" src="{img}" alt=""><div class="scrim"></div></div>'
                 f'{label}<div class="cap">{cap}</div>')
-    elif v == "full":
-        body = (f'<img id="ph{i}" class="ph" src="{img}" alt=""><div class="scrim"></div>'
-                f'{label}<div id="cp{i}" class="cap">{cap}</div>')
-    elif v == "wide":
-        # ‏contain: תמונה לאורך (או ריבועית) מוצגת כולה על הרקע המטושטש; cover היה חותך ממנה חצי
+    elif v in ("full", "wide"):
+        # ‏wide: הרקע המטושטש מאחור, ותמונה לאורך (או ריבועית) מוצגת עליו כולה (‏contain);
+        # cover היה חותך ממנה חצי. ‏full ממלאת את המסך ואין לה contain.
         ph = "ph contain" if s.get("contain") else "ph"
-        body = (f'{bg}<img id="ph{i}" class="{ph}" src="{img}" alt=""><div class="scrim"></div>'
+        body = (f'{bg if v == "wide" else ""}<img id="ph{i}" class="{ph}" src="{img}" alt=""><div class="scrim"></div>'
                 f'{label}<div id="cp{i}" class="cap">{cap}</div>')
     else:
         body = (f'{bg}<div class="cap">{cap}<div id="r{i}" class="rule"></div></div>'

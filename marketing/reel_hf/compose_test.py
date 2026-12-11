@@ -31,8 +31,6 @@ def model(**kw):
 def main():
     assert [C.pick_variant(n) for n in (0, 1, 2, 3)] == ["band", "full", "gallery", "band"]
     assert C.pick_variant(None) == "band" and C.pick_variant("1494") == C.VARIANTS[1494 % 3]
-    # נכס עם תמונה ראשית לרוחב: רק עריכות שמשאירות אותה רחבה
-    assert {C.pick_variant(n, C.WIDE_VARIANTS) for n in range(6)} == {"band", "gallery"}
 
     for v in C.VARIANTS:
         doc = C.compose(model(), v)

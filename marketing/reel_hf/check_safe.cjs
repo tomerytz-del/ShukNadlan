@@ -9,6 +9,7 @@
 // כפתורים: שוליים של 5% - x 96..1824, y 54..1026.
 // תמונות אינן נבדקות - מותר להן לצאת. יציאה 1 על כל חריגה, עם המספרים.
 const { chromium } = require("playwright");
+const fs = require("node:fs");
 const path = require("node:path");
 
 (async () => {
@@ -18,7 +19,7 @@ const ZONES = {
   landscape: { w: 1920, h: 1080, left: 96, right: 1824, top: 54, bottom: 1026, iconX: Infinity, iconY: Infinity },
 };
 const file = path.join(dir, "index.html");
-const res = (require("node:fs").readFileSync(file, "utf8").match(/data-resolution="(\w+)"/) || [])[1] || "portrait";
+const res = (fs.readFileSync(file, "utf8").match(/data-resolution="(\w+)"/) || [])[1] || "portrait";
 const SAFE = ZONES[res];
 if (!SAFE) { console.log(`unknown data-resolution ${res}`); process.exit(1); }
 const browser = await chromium.launch();
