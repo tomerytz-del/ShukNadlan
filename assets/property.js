@@ -1273,7 +1273,8 @@ function mountTourIntro(intro){
     goTo('tour3dSection'); $('tour3dStart')?.click();
   });
   // כשהתוכנית בבמה, הסיור נפתח בה בחלל הראשון; בלעדיה - גלילה לסיור שבהמשך הדף
-  $('ti360').addEventListener('click', ()=> planBuilt ? openRoom(TOUR_SHARED.cfg.default.firstScene) : goTo('tourSection'));
+  // במסך מלא תמיד בבמה: גלילה לסיור שבדף הייתה מתרחשת מאחורי השכבה
+  $('ti360').addEventListener('click', ()=> (planBuilt || (isFull() && TOUR_SHARED)) ? openRoom(TOUR_SHARED.cfg.default.firstScene) : goTo('tourSection'));
   $('tiToPlan').addEventListener('click', e=>{ e.stopPropagation(); closeRoom(); });
   video.addEventListener('ended', ended);
   video.addEventListener('error', ended);
@@ -1304,32 +1305,46 @@ function mountTourIntro(intro){
     // מסך מלא אמיתי היכן שאפשר (אנדרואיד, מחשב). באייפון אין לזה תמיכה, והשכבה הקבועה ממלאת את החלון
     try{ const r = sec.requestFullscreen ? sec.requestFullscreen() : sec.webkitRequestFullscreen && sec.webkitRequestFullscreen(); if (r && r.catch) r.catch(()=>{}); }catch(_){}
     $('tiClose').focus({ preventScroll: true });
-    let went = false;
-    const go = ()=>{
-      if (went || !isFull()) return;
-      went = true;
-      window.removeEventListener('shuk:tourready', go);
-      ended();
-      if (sceneId){ zoom(); openRoom(sceneId); }
-      else setTimeout(zoom, calm ? 0 : 450);
+    ended();   // מיד, לפני שהסקציה נחשפת: אחרת המשקיפים שלמטה מורידים ומנגנים את המעוף שוב
+    // הזום מחכה לסיור כדי שהתוכנית תעלה אחריו. סיור שלא נטען תוך 4 שניות - הזום בלי התוכנית, והתוכנית
+    // (והחדר שנבחר) עולים כשהסיור מגיע. כל זה נשמר ב-pending ומבוטל ב-exit
+    const run = ()=>{
+      if (!isFull()) return;
+      if (isZoomed()){ if (buildPlan()) showPlan(); }
+      else zoom();
+      if (sceneId) openRoom(sceneId);
     };
-    if (TOUR_SHARED) go();
-    else { window.addEventListener('shuk:tourready', go, { once: true }); setTimeout(go, 4000); }   // סיור שלא נטען: הזום בלי התוכנית
+    if (TOUR_SHARED){ if (sceneId) run(); else pending.timer = setTimeout(run, calm ? 0 : 450); }
+    else {
+      pending.ready = ()=>{ pending.ready = null; run(); };
+      window.addEventListener('shuk:tourready', pending.ready, { once: true });
+      pending.timer = setTimeout(()=>{ if (isFull()) zoom(); }, 4000);
+    }
   };
+  const pending = { ready: null, timer: 0 };
+  const fsEl = ()=> document.fullscreenElement || document.webkitFullscreenElement;
   const exit = fromHistory =>{
     if (!isFull()) return;
+    clearTimeout(pending.timer);
+    if (pending.ready){ window.removeEventListener('shuk:tourready', pending.ready); pending.ready = null; }
     back();
     sec.classList.remove('ti-full');
     document.body.classList.remove('t3-lock');
     vvOn(false);
     ['--tih', 'top'].forEach(k => sec.style.removeProperty(k));
     [world, planView].forEach(el => ['inset', 'left', 'top', 'width', 'height'].forEach(k => el.style.removeProperty(k)));
-    if (document.fullscreenElement){ try{ document.exitFullscreen().catch(()=>{}); }catch(_){} }
+    if (fsEl()){ try{ const r = document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen(); if (r && r.catch) r.catch(()=>{}); }catch(_){} }
     if (!fromHistory && history.state && history.state.tiFull) history.back();
   };
   $('tiClose').addEventListener('click', ()=> exit(false));
-  window.addEventListener('popstate', ()=> exit(true));   // "אחורה" בטלפון סוגר את הסיור ולא יוצא מהדף
-  document.addEventListener('fullscreenchange', ()=>{ if (!document.fullscreenElement && isFull()) exit(false); });
+  // "אחורה" בטלפון סוגר את הסיור ולא יוצא מהדף. "קדימה" אל הרשומה של סיור שכבר נסגר - חוזרים ממנה
+  window.addEventListener('popstate', e=>{
+    if (isFull()) exit(true);
+    else if (e.state && e.state.tiFull) history.back();
+  });
+  const onFs = ()=>{ if (!fsEl() && isFull()) exit(false); };
+  document.addEventListener('fullscreenchange', onFs);
+  document.addEventListener('webkitfullscreenchange', onFs);
   document.addEventListener('keydown', e=>{ if (e.key === 'Escape' && isFull()) exit(false); });
   TI_FULL = { open: enter };
 
@@ -1405,9 +1420,9 @@ function mountLux(p, intro, row){
     const done = ()=>{ vid.classList.remove('on'); setTimeout(()=>{ vid.removeAttribute('src'); vid.load(); }, 700); };
     vid.addEventListener('ended', done);
     vid.addEventListener('error', done);
-    vid.src = vsrc;
-    const pl = vid.play();
-    if (pl && pl.catch) pl.catch(done);
+    // אחרי load: הווידאו אינו מתחרה בתמונה הראשית (LCP), כמו המדיניות של סרטון הנכס
+    const start = ()=>{ vid.src = vsrc; const pl = vid.play(); if (pl && pl.catch) pl.catch(done); };
+    if (document.readyState === 'complete') start(); else window.addEventListener('load', start, { once: true });
   }
   $('lxVisit').addEventListener('click', ()=> openInquiry(false));
   // השיתוף, הסרטון, הסיור החיצוני וכל התמונות יושבים על הגלריה שמוסתרת כאן, ולכן עוברים לתמונה הראשית כצמתים.
