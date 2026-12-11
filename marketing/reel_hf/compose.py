@@ -1,4 +1,4 @@
-"""רילס נכס ב-HyperFrames - ה-HTML של הקומפוזיציה, בשלוש עריכות.
+"""רילס נכס ב-HyperFrames - ה-HTML של הקומפוזיציה, בשלוש עריכות לאורך ואחת לרוחב.
 
 פונקציה טהורה: מקבלת מודל (מחרוזות תצוגה, שמות קבצים ואורכים) ומחזירה
 index.html אחד. אין כאן רשת, מסד או קול - זה ב-build.py - ולכן אפשר לבדוק
@@ -15,19 +15,38 @@ index.html אחד. אין כאן רשת, מסד או קול - זה ב-build.py -
   band     התמונה כפס רוחב מלא, הכיתוב עליה, תנועה אופקית, מעבר בעמעום
   full     התמונה על כל המסך, הכיתוב בלוח כהה, מעבר בדחיפת זום
   gallery  הכיתוב למעלה על רקע כהה, התמונה בכרטיס ממוסגר, מעבר בהחלקה מהצד
+
+ועריכה אחת לרוחב, 1920x1080, לנכס שהתמונה הראשית שלו לרוחב (בקשה ביחס 16:9):
+
+  wide     התמונה על כל המסך (תמונה לאורך: כולה, על רקע מטושטש), השורה העליונה
+           למעלה, הכיתוב למטה מימין, הלוגו שלנו למטה משמאל, כרטיס סיום בשני טורים
+
+לסרטון לרוחב אין עמודת כפתורים של Reels, ולכן האזור הבטוח שלו הוא שוליים של 5%:
+x 96..1824, y 54..1026 (‏check_safe.cjs קורא את data-resolution ובוחר את הגבולות).
 """
 import html
 
-VARIANTS = ["band", "full", "gallery"]
+VARIANTS = ["band", "full", "gallery"]          # 1080x1920
+LANDSCAPE_VARIANTS = ["wide"]                    # 1920x1080
 XF = 0.5  # חפיפה בין סצנות, בשניות
 
 # רוחב השורה שבה הכיתוב חייב להיכנס, לכל עריכה (פיקסלים)
-CAP_W = {"band": 830, "full": 790, "gallery": 650}   # gallery: הלוגו יושב משמאל לכיתוב
+CAP_W = {"band": 830, "full": 790, "gallery": 650,   # gallery: הלוגו יושב משמאל לכיתוב
+         "wide": 1150,                                # wide: הלוגו יושב למטה משמאל, הכיתוב מימין לו
+         "wide_contain": 700}                         # wide עם תמונה לאורך: הכיתוב מימין לתמונה, לא עליה
+
+# מידות לפי כיוון: גודל הבמה, רוחב השורה העליונה, התקרה למחיר בה, רוחב שורה בכרטיס הסיום,
+# והגופן הבסיסי של כיתוב הסצנה
+FORMATS = {
+    "portrait": {"w": 1080, "h": 1920, "top_w": 950, "price_w": 470, "price_base": 78, "end_w": 880,
+                 "title_base": 78, "sub_base": 40},
+    "landscape": {"w": 1920, "h": 1080, "top_w": 1728, "price_w": 700, "price_base": 84, "end_w": 760,
+                  "title_base": 84, "sub_base": 44},
+}
 
 
-# עריכות שבהן תמונה לרוחב נשארת רחבה. ‏full ממלאת את המסך ולכן חותכת אותה לאורך -
-# בדיוק מה שנכס עם תמונה ראשית לרוחב נשלח לכאן כדי להימנע ממנו.
-WIDE_VARIANTS = ["band", "gallery"]
+def orientation(variant):
+    return "landscape" if variant in LANDSCAPE_VARIANTS else "portrait"
 
 
 def pick_variant(listing_number, allowed=None):
@@ -131,15 +150,38 @@ CSS_VARIANT = {
 .ph { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
 .label { right:100px; top:770px; z-index:3; }
 """,
+    # הבמה לרוחב: הכללים כאן דורסים את CSS_BASE (אותה ספציפיות, ואחריו)
+    "wide": """
+html, body, #root { width:1920px; height:1080px; }
+.bg { left:-100px; top:-100px; width:2120px; height:1280px; }
+.ph { position:absolute; left:-60px; top:-30px; width:2040px; height:1140px; object-fit:cover; }
+/* תמונה לאורך או כמעט ריבועית: כולה, בתיבה x 40..1060 (עם הזום של 1.05 - עד כ-1085),
+   והכיתוב של הסצנה צר יותר ומתחיל ב-x 1124, כדי שלא יעלה עליה */
+.ph.contain { left:40px; top:0; width:1020px; height:1080px; object-fit:contain; filter:drop-shadow(0 10px 40px rgba(0,0,0,.55)); }
+.cap.narrow { width:700px; }
+.scrim { position:absolute; inset:0; background:linear-gradient(180deg, rgba(18,40,64,.9) 0%, rgba(18,40,64,.55) 15%, rgba(18,40,64,0) 28%, rgba(18,40,64,0) 52%, rgba(18,40,64,.6) 74%, rgba(18,40,64,.93) 100%); }
+.label { right:96px; top:226px; }
+.cap { position:absolute; right:96px; width:1150px; bottom:84px; padding-right:30px; border-right:10px solid var(--gold); text-align:right; text-shadow:0 3px 18px rgba(0,0,0,.7); }
+#top { left:96px; right:96px; top:54px; height:140px; }
+#brand { left:96px; top:914px; }
+#end .inner { left:96px; right:96px; top:90px; height:820px; display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr auto auto; column-gap:60px; row-gap:34px; align-items:center; justify-items:center; }
+#e1, #e2 { display:flex; flex-direction:column; align-items:center; }
+#e1 { grid-column:1; grid-row:1; }
+#e2 { grid-column:2; grid-row:1; }
+#ephone { grid-column:1 / span 2; grid-row:2; }
+#esite { grid-column:1 / span 2; grid-row:3; }
+""",
 }
 
 
 def _scene_html(v, i, s, a, d):
     """סצנה אחת. a = זמן התחלה, d = אורך כולל החפיפה."""
     t = round(a + 1.6, 2)   # הרגע שבו הכיתוב כבר במקומו - לשם check_safe מדלג
-    w = CAP_W[v]
-    title, f1 = fit_text(s["title"], w, 78, 46)
-    sub, f2 = fit_text(s.get("sub"), w, 40, 28, 0.52)
+    narrow = v == "wide" and s.get("contain")
+    w = CAP_W["wide_contain" if narrow else v]
+    F = FORMATS[orientation(v)]
+    title, f1 = fit_text(s["title"], w, F["title_base"], 46)
+    sub, f2 = fit_text(s.get("sub"), w, F["sub_base"], 28, 0.52)
     img = e(s["img"])
     label = f'<div id="lb{i}" class="label" data-safe="{t}">{e(s["label"])}</div>' if s.get("label") else ""
     l2 = f'<div id="b{i}" class="l2" data-safe="{t}" style="font-size:{f2}px">{e(sub)}</div>' if sub else ""
@@ -150,9 +192,12 @@ def _scene_html(v, i, s, a, d):
     if v == "band":
         body = (f'{bg}<div class="band"><img id="ph{i}" class="ph" src="{img}" alt=""><div class="scrim"></div></div>'
                 f'{label}<div class="cap">{cap}</div>')
-    elif v == "full":
-        body = (f'<img id="ph{i}" class="ph" src="{img}" alt=""><div class="scrim"></div>'
-                f'{label}<div id="cp{i}" class="cap">{cap}</div>')
+    elif v in ("full", "wide"):
+        # ‏wide: הרקע המטושטש מאחור, ותמונה לאורך (או ריבועית) מוצגת עליו כולה (‏contain);
+        # cover היה חותך ממנה חצי. ‏full ממלאת את המסך ואין לה contain.
+        ph = "ph contain" if s.get("contain") else "ph"
+        body = (f'{bg if v == "wide" else ""}<img id="ph{i}" class="{ph}" src="{img}" alt=""><div class="scrim"></div>'
+                f'{label}<div id="cp{i}" class="{"cap narrow" if narrow else "cap"}">{cap}</div>')
     else:
         body = (f'{bg}<div class="cap">{cap}<div id="r{i}" class="rule"></div></div>'
                 f'<div id="cd{i}" class="card"><img id="ph{i}" class="ph" src="{img}" alt=""></div>{label}')
@@ -176,6 +221,16 @@ def _scene_js(v, i, s, a, d):
             js.append(f'tl.fromTo("#s{i}", {{opacity:0, scale:1.12}}, {{opacity:1, scale:1, duration:{XF}, ease:"power2.out"}}, {a:.2f});')
         js.append(f'tl.fromTo("#cp{i}", {{opacity:0, x:60}}, {{opacity:1, x:0, duration:.45, ease:"power3.out"}}, {a + 0.25:.2f});')
         tx = 'opacity:0, y:18'
+    elif v == "wide":
+        if s.get("contain"):
+            js.append(f'tl.fromTo("#ph{i}", {{scale:1}}, {{scale:1.05, duration:{d:.2f}, ease:"none"}}, {a:.2f});')
+        else:
+            x0, x1 = (50, -50) if not odd else (-50, 50)
+            js.append(f'tl.fromTo("#ph{i}", {{scale:1, x:{x0}}}, {{scale:1.04, x:{x1}, duration:{d:.2f}, ease:"power1.inOut"}}, {a:.2f});')
+        if i:
+            js.append(f'tl.fromTo("#s{i}", {{opacity:0, scale:1.06}}, {{opacity:1, scale:1, duration:{XF}, ease:"power2.out"}}, {a:.2f});')
+        js.append(f'tl.fromTo("#cp{i}", {{opacity:0, x:-50}}, {{opacity:1, x:0, duration:.45, ease:"power3.out"}}, {a + 0.25:.2f});')
+        tx = 'opacity:0, y:18'
     else:
         js.append(f'tl.fromTo("#ph{i}", {{scale:1.02}}, {{scale:1.13, duration:{d:.2f}, ease:"none"}}, {a:.2f});')
         if i:
@@ -194,8 +249,10 @@ def _scene_js(v, i, s, a, d):
 def compose(m, variant):
     """m: {scenes:[{img,label,title,sub,dur}], closing:{dur,bg}, deal, price, price_suffix, agent, agency,
     logo, listing, spec, addr, phone, site, site_logo, disclosure, audio}. מחזיר את index.html."""
-    if variant not in VARIANTS:
+    if variant not in VARIANTS + LANDSCAPE_VARIANTS:
         raise ValueError(f"unknown variant {variant!r}")
+    o = orientation(variant)
+    F = FORMATS[o]
     scenes = m["scenes"]
     if not scenes:
         raise ValueError("a reel needs at least one photo scene")
@@ -216,9 +273,9 @@ def compose(m, variant):
     name, office = m.get("agent") or "", m.get("agency") or ""
     price = m.get("price") or ""
     deal = " · ".join(x for x in (m.get("deal"), m.get("price_suffix")) if x)
-    # השורה העליונה: 950 פיקסלים לשני הצדדים. המחיר קודם, והשם מתכווץ למה שנשאר.
-    fp = fit(price, 470, 78, 50, 0.58)
-    ag_w = 950 - 40 - int(max(len(price) * fp * 0.58, len(deal) * 30 * 0.55)) - (126 if has_logo else 0)
+    # השורה העליונה: 950 פיקסלים לשני הצדדים (לרוחב: 1728). המחיר קודם, והשם מתכווץ למה שנשאר.
+    fp = fit(price, F["price_w"], F["price_base"], 50, 0.58)
+    ag_w = F["top_w"] - 40 - int(max(len(price) * fp * 0.58, len(deal) * 30 * 0.55)) - (126 if has_logo else 0)
     fn = fit(name, ag_w, 34, 22, 0.56)
     office_top = office if len(office) * 27 * 0.52 <= ag_w else ""
     logo_top = f'<img src="{e(m["logo"])}" alt="">' if has_logo else ""
@@ -236,7 +293,7 @@ def compose(m, variant):
              f'<img src="{e(m["site_logo"])}" alt=""><div class="w">שוק נדל״ן</div></div>') if m.get("site_logo") else ""
 
     et = round(c + 2.6, 2)
-    W = 880
+    W = F["end_w"]
     e1 = ((f'<img id="elogo" src="{e(m["logo"])}" alt="">' if has_logo else "")
           + f'<div id="en" style="font-size:{fit(name, W, 56, 34)}px">{e(name)}</div>'
           + (f'<div id="eo" style="font-size:{fit(office, W, 32, 22, 0.52)}px">{e(office)}</div>' if office else ""))
@@ -268,15 +325,15 @@ def compose(m, variant):
         f'tl.to({{}}, {{duration:0.01}}, {total - 0.01:.2f});',
     ]
     return f"""<!doctype html>
-<html lang="he" dir="rtl" data-resolution="portrait" data-variant="{variant}">
+<html lang="he" dir="rtl" data-resolution="{o}" data-variant="{variant}">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=1080, height=1920">
+<meta name="viewport" content="width={F["w"]}, height={F["h"]}">
 <script src="assets/gsap.min.js"></script>
 <style>{CSS_BASE}{CSS_VARIANT[variant]}</style>
 </head>
 <body>
-<div id="root" data-composition-id="main" data-start="0" data-duration="{total}" data-width="1080" data-height="1920">{"".join(parts)}
+<div id="root" data-composition-id="main" data-start="0" data-duration="{total}" data-width="{F["w"]}" data-height="{F["h"]}">{"".join(parts)}
   {top}
   {brand}
   {end}{audio}
