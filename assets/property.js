@@ -261,6 +261,7 @@ async function loadProperty(){
     // הסיור נשאל במקביל לסוכן/ת: נכס עם הפתיח המלא מקבל את דף התצוגה (mountLux), וההחלטה חייבת
     // לקדום לרינדור, אחרת הדף מצויר פעם רגילה ופעם בעיצוב אחר. רוב הנכסים אינם שואלים בכלל
     const tourP = data.has_virtual_tour ? fetchTourRow(sb, data.id) : null;
+    const luxCandidate = !!tourP && data.condition === 'new_from_contractor';
 
     // agent_id -> agency_members_public בשאילתה נפרדת, מאותה סיבה שכבר תועדה
     // ב-index.html: embed חוצה-שם (properties -> agency_members_public) לא מובטח.
@@ -276,10 +277,10 @@ async function loadProperty(){
     }
 
     currentProperty = data;
-    // עד שנייה וחצי: סיור איטי לא מעכב את הדף, והוא פשוט מוצג בפריסה הרגילה
-    const tourRow = tourP ? await Promise.race([tourP, new Promise(res => setTimeout(()=> res(undefined), 1500))]) : null;
-    // דף התצוגה: דירה חדשה מקבלן עם הפתיח המלא (החלטת תומר, 11.12.2026)
-    const luxIntro = tourRow && data.condition === 'new_from_contractor' ? safeTourIntro(tourRow.intro) : null;
+    // דף התצוגה: דירה חדשה מקבלן עם הפתיח המלא (החלטת תומר, 11.12.2026). רק נכס כזה מחכה לסיור,
+    // ועד שנייה וחצי: סיור איטי לא מעכב את הדף, והוא פשוט מוצג בפריסה הרגילה
+    const tourRow = luxCandidate ? await Promise.race([tourP, new Promise(res => setTimeout(()=> res(undefined), 1500))]) : null;
+    const luxIntro = tourRow ? safeTourIntro(tourRow.intro) : null;
     if (luxIntro) document.body.classList.add('lux');
     initSave(data.id);
     if (window.NoPhoto && NoPhoto.on()) NoPhoto.useClient(sb);
@@ -1298,7 +1299,6 @@ function tourSpan(cls, text){
 }
 function tourTagTip(div, text){ div.appendChild(tourSpan('tour-tag-label', text)); }
 
-/* כרטיס החדר שעל התמונה: מתחלף עם החלל, ודועך בזמן גרירה כדי לא להסתיר את מה שמסתכלים עליו */
 /* ---------- דף התצוגה (docs/virtual-tour-360.md, "דף התצוגה") ----------
    נכס עם הפתיח המלא (intro תקין) מקבל body.lux: תמונת הבניין על כל המסך עם הכותרת, המחיר והנתונים,
    סרגל פרקים, גלריית חדרים מהסיור ו"מה יש בסביבה". הכותרת והכתובת עוברות לכאן כצמתים (appendChild),
@@ -1307,11 +1307,13 @@ function mountLux(p, intro, row){
   const $ = id => document.getElementById(id);
   const hero = $('luxHero');
   if (!hero) return;
-  const font = document.createElement('link');
-  font.rel = 'stylesheet';
-  font.href = 'https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@400;500;700&display=swap';
-  document.head.appendChild(font);
-
+  // הגופן (Frank Ruhl Libre 500) כבר נטען ב-<head> של הדף
+  const go = (id, block = 'start') => $(id)?.scrollIntoView({ behavior: t3Calm() ? 'auto' : 'smooth', block });
+  const kv = (v, k)=>{
+    const d = document.createElement('div'), b = document.createElement('b'), sp = document.createElement('span');
+    b.textContent = v; sp.textContent = k; d.append(b, sp);
+    return d;
+  };
   const small = !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);
   $('lxBg').src = small ? intro.stillSm : intro.still;
   $('lxBadge').textContent = [p.city, intro.label].filter(Boolean).join(' · ');
@@ -1319,21 +1321,17 @@ function mountLux(p, intro, row){
   $('lxMain').insertBefore($('propTitle'), $('propAddress'));
   const pp = priceParts(p);
   $('lxPrice').textContent = pp.num;
-  $('lxPriceSub').textContent = pp.suffix.trim() || (p.condition === 'new_from_contractor' ? 'חדש מקבלן' : '');
+  $('lxPriceSub').textContent = pp.suffix.trim() || 'חדש מקבלן';
   const n = v => Number(v).toLocaleString('he-IL');
   const facts = [
     p.rooms && [n(p.rooms), 'חדרים'],
     p.size_sqm && [n(p.size_sqm), 'מ״ר'],
-    (p.floor || p.floor === 0) && [String(p.floor), 'קומה'],
-    p.price_unit !== 'sqm' && p.price_per_sqm && ['₪' + n(p.price_per_sqm), 'למ״ר'],
+    (p.floor || p.floor === 0) && (p.floor === 0 ? ['קרקע', 'קומה'] : [String(p.floor), 'קומה']),
+    p.price_unit !== 'sqm' && p.price_per_sqm && ['₪' + n(p.price_per_sqm), p.deal_type === 'rent' ? 'למ״ר לחודש' : 'למ״ר'],
     p.no_broker_fee && ['ללא', 'דמי תיווך'],
   ].filter(Boolean);
-  $('lxFacts').replaceChildren(...facts.map(([v, k])=>{
-    const d = document.createElement('div'), b = document.createElement('b'), sp = document.createElement('span');
-    b.textContent = v; sp.textContent = k; d.append(b, sp);
-    return d;
-  }));
-  $('lxTour').addEventListener('click', ()=> $('tourIntro').scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  $('lxFacts').replaceChildren(...facts.map(([v, k])=> kv(v, k)));
+  $('lxTour').addEventListener('click', ()=> go('tourIntro', 'center'));
   $('lxVisit').addEventListener('click', ()=> openInquiry(false));
   hero.hidden = false;
   // הסרגל התחתון מחכה עד שהתמונה הראשית יוצאת מהמסך: בה כבר יש מחיר וכפתור תיאום ביקור
@@ -1342,9 +1340,10 @@ function mountLux(p, intro, row){
   }
 
   // גלריית החדרים: תמונה לכל חלל שיש לו אחת, לפי סדר הסיור. לחיצה פותחת את החלל בסיור שבהמשך הדף
-  const scenes = sanitizeTourScenes(row.scenes).filter(sc => intro.stills[sc.id]);
+  const allScenes = sanitizeTourScenes(row.scenes);
+  const scenes = allScenes.filter(sc => intro.stills[sc.id]);
   if (scenes.length >= 3){
-    $('lxRoomsTitle').textContent = `${sanitizeTourScenes(row.scenes).length} חללים, כל אחד ב-360°`;
+    $('lxRoomsTitle').textContent = `${allScenes.length} חללים, כל אחד ב-360°`;
     $('lxRoomGrid').replaceChildren(...scenes.slice(0, 5).map(sc=>{
       const b = document.createElement('button'), img = document.createElement('img'), cap = document.createElement('span');
       b.type = 'button';
@@ -1362,7 +1361,7 @@ function mountLux(p, intro, row){
       b.append(img, cap, tag);
       b.addEventListener('click', ()=>{
         const tv = TOUR_SHARED && TOUR_SHARED.tv;
-        $('tourSection').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        go('tourSection', 'center');
         if (tv) tv.loadScene(sc.id);
       });
       return b;
@@ -1371,11 +1370,7 @@ function mountLux(p, intro, row){
   }
 
   if (intro.nearby.length){
-    $('lxNearList').replaceChildren(...intro.nearby.map(x=>{
-      const d = document.createElement('div'), b = document.createElement('b'), sp = document.createElement('span');
-      b.textContent = x.t; sp.textContent = x.d; d.append(b, sp);
-      return d;
-    }));
+    $('lxNearList').replaceChildren(...intro.nearby.map(x=> kv(x.t, x.d)));
     $('lxNear').hidden = false;
   }
 
@@ -1387,14 +1382,15 @@ function mountLux(p, intro, row){
     const a = document.createElement('a');
     a.href = '#' + id;
     a.textContent = label;
-    a.addEventListener('click', e=>{ e.preventDefault(); const el = $(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: id === 'inquiryForm' ? 'center' : 'start' }); });
+    a.addEventListener('click', e=>{ e.preventDefault(); go(id, id === 'inquiryForm' ? 'center' : 'start'); });
     links.appendChild(a);
     return { a, id };
   });
-  const sync = ()=> items.forEach(({ a, id })=>{ const el = $(id); a.hidden = !el || !!el.closest('[hidden]'); });
+  // משנים רק כשהערך שונה: השמה של אותו hidden היא מוטציה בעצמה, והמשקיף שלמטה היה רץ בלולאה
+  const sync = ()=> items.forEach(({ a, id })=>{ const el = $(id), off = !el || !!el.closest('[hidden]'); if (a.hidden !== off) a.hidden = off; });
   sync();
-  setTimeout(sync, 2500);
-  window.addEventListener('load', sync);
+  // הפרקים נחשפים כשהטעינה שלהם מסתיימת (עסקאות, מפה, תלת-ממד): מסנכרנים על כל שינוי של hidden
+  new MutationObserver(sync).observe($('propertyContent') || document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
   $('lxChapPrice').textContent = pp.num;
   $('lxChapVisit').addEventListener('click', ()=> openInquiry(false));
   nav.hidden = false;
@@ -1408,6 +1404,7 @@ function mountLux(p, intro, row){
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /* מצולעי החדרים של intro.plan בתוך svg של 0-100. קבוצה אחת לכל חלל, כי לחדר יכולים להיות כמה מלבנים */
+/* כרטיס החדר שעל התמונה: מתחלף עם החלל, ודועך בזמן גרירה כדי לא להסתיר את מה שמסתכלים עליו */
 function drawPlanRooms(svg, rooms){
   const groups = {};
   rooms.forEach(r=>{
