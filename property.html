@@ -1693,6 +1693,7 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
      התוכנית - אינה מהבהבת. property.js מוריד את המחלקה, והשהיה של 3 שניות חושפת גם בלי JS */
   body.lux-wait .hero{visibility:hidden;animation:luxWaitOut 0s 3s forwards}
   @keyframes luxWaitOut{to{visibility:visible}}
+  html.a11y-nomotion body.lux-wait .hero{visibility:visible}   /* שם animation:none, וההשהיה לא הייתה חושפת */
   .lux-hero::after{content:"";position:absolute;inset:0;pointer-events:none;
     background:linear-gradient(180deg,rgba(10,12,16,.35) 0,rgba(10,12,16,0) 22%,rgba(10,12,16,.05) 42%,rgba(10,12,16,.85) 100%)}
   .lux-hero .lx-in{position:absolute;inset:auto 0 0;z-index:2;max-width:var(--maxw);margin:0 auto;padding:0 18px 30px}

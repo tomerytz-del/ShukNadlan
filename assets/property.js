@@ -319,6 +319,7 @@ async function loadProperty(){
     if (tourP) loadVirtualTour(data, tourP);
   } catch(e){
     console.warn('טעינת נכס נכשלה:', e);
+    document.body.classList.remove('lux-wait');
     showNotFound();
   }
 }
@@ -1096,8 +1097,8 @@ async function loadVirtualTour(p, rowP){
     const narrow = !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);
     const tv = pannellum.viewer('tourViewer', cfg);
     TOUR_SHARED = { cfg, scenes, tv, plan: planRooms.length ? { src: narrow ? plan.imageSm : plan.image, rooms: planRooms } : null };
+    wireTourSound(tv, scenes, firstScene);   // לפני האירוע: החדר שהמסך המלא פותח בו צריך את TOUR_NARR
     window.dispatchEvent(new Event('shuk:tourready'));   // הפתיח במסך מלא מחכה לזה כשנפתח לפני שהסיור נטען
-    wireTourSound(tv, scenes, firstScene);
     wireTourCard(tv, scenes, firstScene);
     wireTourMinimap(tv, TOUR_SHARED.plan);
     revealTourJumpButton();
@@ -1521,7 +1522,8 @@ function mountLux(p, intro, row){
     const io = new IntersectionObserver(es=>{
       es.forEach(e=>{ if (e.isIntersecting) items.forEach(({ a, id })=> a.classList.toggle('on', id === e.target.id)); });
     }, { rootMargin: '-45% 0px -50% 0px' });
-    items.forEach(({ id })=>{ const el = $(id); if (el) io.observe(el); });
+    // שני הסיורים קבועים בראש המסך (בלתי נראים), והמשקיף היה מסמן אותם תמיד
+    items.forEach(({ id })=>{ const el = $(id); if (el && !OPEN[id]) io.observe(el); });
   }
 }
 
@@ -1619,7 +1621,8 @@ function wireTourSound(viewer, scenes, firstScene){
   const audioOf = {};
   scenes.forEach(s=>{ if (s.audio) audioOf[s.id] = s.audio; });
   if (!Object.keys(audioOf).length) return;
-  let el = null, on = document.body.classList.contains('lux'), cur = null;
+  const lux = document.body.classList.contains('lux');
+  let el = null, on = lux, cur = null;
   const unlock = ()=>{
     if (el) return;
     el = new Audio();
@@ -1632,7 +1635,8 @@ function wireTourSound(viewer, scenes, firstScene){
     if (!on || !cur || !audioOf[cur]) return;
     if (!el) el = new Audio();   // בלי מחווה קודמת הניגון נחסם, והכפתור חוזר למושתק
     el.src = audioOf[cur];
-    el.play().catch(()=>{ on = false; paint(); });
+    // ‏AbortError הוא רק חלל שהוחלף באמצע הטעינה (גם at כפול: openRoom ו-scenechange) - לא חסימה
+    el.play().catch(e=>{ if (e && e.name === 'AbortError') return; on = false; paint(); });
   };
   const paint = ()=> btns.forEach(btn=>{
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -1640,15 +1644,20 @@ function wireTourSound(viewer, scenes, firstScene){
   });
   TOUR_NARR = {
     unlock,
-    at(id){ cur = id; play(); },
-    stop(){ cur = null; if (el) el.pause(); },
+    at(id){ if (id === cur && el && !el.paused) return; cur = id; play(); },
+    // יציאה מהחדר במסך המלא: בדף רגיל הקריינות חוזרת לסיור שבדף (אותו חלל - לא מתחילה מחדש)
+    stop(){
+      const back = lux ? null : (viewer.getScene && viewer.getScene()) || null;
+      if (back === cur) return;
+      cur = back; play();
+    },
   };
   btns.forEach(btn=>{
     btn.addEventListener('click', e=>{ e.stopPropagation(); on = !on; unlock(); paint(); play(); });
     btn.hidden = false;
   });
   // הסיור שבדף: החלל שלו נחשב "על המסך" מהטעינה. בדף התצוגה הסקציה מוסתרת, והקריינות שייכת לחדר במסך המלא
-  if (!document.body.classList.contains('lux')){
+  if (!lux){
     cur = firstScene;
     viewer.on('scenechange', id=> TOUR_NARR.at(id));
   }
@@ -2567,7 +2576,7 @@ function t3Expand(on, { replace = false, fromHistory = false } = {}){
   } else {
     if (!fromHistory && history.state && history.state.t3Full) history.back();
     stage.dataset.closing = '1';
-    const done = ()=>{ delete stage.dataset.closing; { const vv = window.visualViewport; (vv || window).removeEventListener('resize', t3Fit); if (vv) vv.removeEventListener('scroll', t3Fit); stage.style.removeProperty('--t3h'); stage.style.removeProperty('top'); } try{ stage.getAnimations().forEach(x=>x.cancel()); }catch(_){} stage.classList.remove('t3-full'); document.body.classList.remove('t3-lock'); slot.style.height = ''; document.getElementById('tour3dExpand').focus({ preventScroll:true }); };
+    const done = ()=>{ delete stage.dataset.closing; { const vv = window.visualViewport; (vv || window).removeEventListener('resize', t3Fit); if (vv) vv.removeEventListener('scroll', t3Fit); stage.style.removeProperty('--t3h'); stage.style.removeProperty('top'); } try{ stage.getAnimations().forEach(x=>x.cancel()); }catch(_){} stage.classList.remove('t3-full'); document.body.classList.remove('t3-lock'); slot.style.height = ''; (document.body.classList.contains('lux') ? document.getElementById('lx3d') : document.getElementById('tour3dExpand')).focus({ preventScroll:true }); };
     if (calm){ done(); return; }
     const a = stage.animate([{ clipPath: full }, { clipPath: clip(slot.getBoundingClientRect()) }], { duration: 440, easing: 'cubic-bezier(.5,0,.2,1)', fill: 'forwards' });
     a.onfinish = done; a.oncancel = done;
@@ -2637,7 +2646,8 @@ function mountTour3d(tour){
     watchHeroPriceWidth();
   }
   // ‏#viz (התגית "הדמיית AI" בדף הבית) ו-#tour3d: ישר לסיור
-  if (location.hash === '#viz' || location.hash === '#tour3d') setTimeout(()=> section.scrollIntoView({ block:'start' }), 300);
+  // בדף התצוגה הסקציה אינה בעמוד: הכפתור "סיור תלת-ממד" כבר במסך הראשון
+  if ((location.hash === '#viz' || location.hash === '#tour3d') && !document.body.classList.contains('lux')) setTimeout(()=> section.scrollIntoView({ block:'start' }), 300);
 }
 
 /* ---------- רצועת ההדמיות של הנכס ----------
@@ -4144,7 +4154,9 @@ function renderProperty(p){
   }
   // השורה מוצגת גם בלי מספר מודעה: כפתור גודל הטקסט יושב בה
   document.getElementById('listingNo').hidden = false;
-  const addressText = publicAddressHtml(p, document.body.classList.contains('lux'));
+  // הרחוב יורד רק כשהכותרת באמת אומרת אותו (כותרת חופשית של היועץ/ת אינה)
+  const streetLine = publicStreetLine(p);
+  const addressText = publicAddressHtml(p, document.body.classList.contains('lux') && !!streetLine && publicTitle(p).includes(streetLine));
   const addressEl = document.getElementById('propAddress');
   addressEl.innerHTML = addressText ? ICON.pin + `<span>${addressText}</span>` : '';
   renderPropCrumbs(p);
