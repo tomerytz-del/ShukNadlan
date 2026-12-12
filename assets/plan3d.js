@@ -1065,11 +1065,14 @@ function seamRects(gaps){
   R.forEach(function(r){r.r.forEach(function(q){x1=Math.min(x1,q[0]);y1=Math.min(y1,q[1]);x2=Math.max(x2,q[2]);y2=Math.max(y2,q[3])})});
   if(x1>x2)return [];
   x1=Math.floor(x1/G)-4;y1=Math.floor(y1/G)-4;x2=Math.ceil(x2/G)+4;y2=Math.ceil(y2/G)+4;
-  var W=x2-x1+1,Hh=y2-y1+1,lab=new Int16Array(W*Hh);   /* 0 ריק, ‎-1 חסום, k+1 חדר */
+  var W=x2-x1+1,Hh=y2-y1+1,lab=new Int16Array(W*Hh);   /* 0 ריק, ‎-1 חסום, ‎-2 סף דלת, k+1 חדר */
   function mark(q,v){var a=Math.ceil(Math.min(q[0],q[2])/G),b=Math.floor(Math.max(q[0],q[2])/G)-1,c=Math.ceil(Math.min(q[1],q[3])/G),d=Math.floor(Math.max(q[1],q[3])/G)-1;
     for(var j=Math.max(c,y1);j<=Math.min(d,y2);j++)for(var i=Math.max(a,x1);i<=Math.min(b,x2);i++){var k=(j-y1)*W+i-x1;if(!lab[k])lab[k]=v}}
+  /* מתחת לדלת בקיר פנימי אין קיר (addWall): הסף מסומן ‎-2, חוסם את ההצפה מהחוץ (דלת למרפסת שירות פתוחה) ומתמלא כמו פס */
   (MODEL.walls||[]).forEach(function(w){var th=w.t==='ext'?S.wExt:w.t==='int'?S.wInt:4;th=th/S.scale/2;
-    mark(w.h!=null?[w.a,w.h-th,w.b,w.h+th]:[w.v-th,w.a,w.v+th,w.b],-1)});
+    var rect=function(p,q){return w.h!=null?[p,w.h-th,q,w.h+th]:[w.v-th,p,w.v+th,q]};
+    if(w.t==='int')(w.o||[]).forEach(function(o){if(o[0]==='d')mark(rect(o[1],o[2]),-2)});
+    mark(rect(w.a,w.b),-1)});
   (MODEL.solids||[]).forEach(function(q){mark(q,-1)});(gaps||[]).forEach(function(q){mark(q,-1)});
   R.forEach(function(r,n){r.r.forEach(function(q){mark(q,n+1)})});
   var out=new Uint8Array(W*Hh),st=[],k,i,j;
@@ -1077,9 +1080,10 @@ function seamRects(gaps){
   function nb(c,f){var x=c%W;if(x>0)f(c-1);if(x<W-1)f(c+1);if(c>=W)f(c-W);if(c<W*(Hh-1))f(c+W)}
   while(st.length){k=st.pop();if(out[k]||lab[k])continue;out[k]=1;nb(k,function(d){st.push(d)})}
   var res=[];
-  for(k=0;k<W*Hh;k++){if(lab[k]||out[k])continue;
+  var free=function(v){return !v||v===-2};
+  for(k=0;k<W*Hh;k++){if(!free(lab[k])||out[k])continue;
     var cells=[],vote={},s2=[k];out[k]=1;
-    while(s2.length){var c=s2.pop();cells.push(c);nb(c,function(d){if(lab[d]>0)vote[lab[d]]=(vote[lab[d]]||0)+1;else if(!lab[d]&&!out[d]){out[d]=1;s2.push(d)}})}
+    while(s2.length){var c=s2.pop();cells.push(c);nb(c,function(d){if(lab[d]>0)vote[lab[d]]=(vote[lab[d]]||0)+1;else if(free(lab[d])&&!out[d]){out[d]=1;s2.push(d)}})}
     var best=0;Object.keys(vote).forEach(function(v){if(!best||vote[v]>vote[best])best=v});
     var r=best?R[best-1]:null,f=r?r.f:'tile',ceil=!r||!r.nc;
     /* שורות של תאים רצופים, ושורות זהות זו מתחת לזו מתאחדות למלבן */
