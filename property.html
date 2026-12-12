@@ -1522,7 +1522,10 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .tour-intro.ti-full .ti-next{position:absolute;inset:auto 0 0 0;margin:0;border-radius:0;padding:16px 12px calc(16px + env(safe-area-inset-bottom));background:linear-gradient(to top,rgba(10,16,30,.86),rgba(10,16,30,0))}
   .tour-intro.ti-full.ti-planon .ti-next{background:none}
   .tour-intro.ti-full .ti-close{display:inline-flex;align-items:center;position:absolute;z-index:6;top:calc(12px + env(safe-area-inset-top));right:12px;height:42px;padding:0 16px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(10,16,30,.62);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#fff;font:inherit;font-weight:700;cursor:pointer}
-  .tour-intro.ti-full .ti-note{top:calc(62px + env(safe-area-inset-top))}
+  .tour-intro.ti-full .ti-note{top:calc(112px + env(safe-area-inset-top))}
+  /* הקריינות מתחת לסגירה, באותו צד: הפינה השמאלית שייכת ל"חזרה לתוכנית" ולפקדי הנגן */
+  .tour-intro.ti-full .ti-close.ti-sound{top:calc(62px + env(safe-area-inset-top));gap:6px}
+  .tour-intro.ti-full .ti-sound[hidden]{display:none}
   .tour-intro.ti-full .ti-toplan,.tour-intro.ti-full .ti-skip{top:calc(12px + env(safe-area-inset-top))}
   .tour-intro.ti-full .ti-pano .pnlm-controls-container{top:calc(62px + env(safe-area-inset-top))}
   .tour-actions[hidden],.tour-act[hidden]{display:none}
@@ -1679,6 +1682,17 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .lux-hero .lx-vid.on{opacity:1}
   /* הפתיח של הסיור נפתח מהתמונה הראשית במסך מלא, ולא יושב שוב באמצע הדף */
   body.lux #tourIntro:not(.ti-full){display:none}
+  /* שני הסיורים נפתחים מהתמונה הראשית (ומהפרקים) במסך מלא, ולכן אינם חוזרים כקטע בעמוד. בלתי נראים ולא
+     display:none: ‏Pannellum מודדת את המיכל של #tourViewer (TOUR_SHARED), והסטייג' של התלת-ממד נפתח מתוכו.
+     ‏fixed ולא left שלילי: בדף RTL גלישה שמאלה נגללת, והעמוד כולו זז הצידה בטלפון. ‏fixed יוצר הקשר
+     ערימה, ולכן כשהתלת-ממד במסך מלא הסקציה עצמה עולה מעל העמוד, אחרת הסטייג׳ כלוא מאחורי ה-hero */
+  body.lux.ti-ready #tourSection,body.lux #tour3dSection{position:fixed;left:0;top:0;width:min(100vw,1100px);margin:0;visibility:hidden;pointer-events:none}
+  body.lux #tour3dSection:has(.t3-full){z-index:2147483000}
+  body.lux #tour3dStage.t3-full{visibility:visible;pointer-events:auto}
+  /* עד שהדפדפן מחליט אם זה דף התצוגה (og-tags מסמן דירה חדשה מקבלן עם סיור), הגלריה הרגילה - תמונות
+     התוכנית - אינה מהבהבת. property.js מוריד את המחלקה, והשהיה של 3 שניות חושפת גם בלי JS */
+  body.lux-wait .hero{visibility:hidden;animation:luxWaitOut 0s 3s forwards}
+  @keyframes luxWaitOut{to{visibility:visible}}
   .lux-hero::after{content:"";position:absolute;inset:0;pointer-events:none;
     background:linear-gradient(180deg,rgba(10,12,16,.35) 0,rgba(10,12,16,0) 22%,rgba(10,12,16,.05) 42%,rgba(10,12,16,.85) 100%)}
   .lux-hero .lx-in{position:absolute;inset:auto 0 0;z-index:2;max-width:var(--maxw);margin:0 auto;padding:0 18px 30px}
@@ -1974,6 +1988,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           </div>
           <!-- רק במסך מלא (ti-full): הסיור שנפתח מהתמונה הראשית של דף התצוגה -->
           <button type="button" class="ti-close" id="tiClose">סגירה ×</button>
+          <button type="button" class="ti-close ti-sound" id="tiSound" aria-pressed="false" hidden><i aria-hidden="true">🔇</i><span>קריינות</span></button>
           <div class="ti-next" id="tiNext" hidden>
             <strong id="tiNextLabel"></strong>
             <div class="ti-next-btns">

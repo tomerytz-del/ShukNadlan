@@ -1290,7 +1290,7 @@ async function propertyPartsLegacy(id: string): Promise<PropertyParts | "missing
     "move_in_date,move_in_soon,project_status,furniture_details,maintenance_fee,arnona,features," +
     "air_directions,living_room_sqm," +
     "mamad_location,storage_location,restrooms_location,agent_id,agent2_name,agencies!properties_agency_id_fkey(name,slug,logo_url)," +
-    "video_url,video_poster_url,city_id,lat,lng";
+    "video_url,video_poster_url,city_id,lat,lng,has_virtual_tour";
   const base = `properties?id=eq.${encodeURIComponent(id)}&status=eq.active&select=`;
   let got = await sbFetch(base + encodeURIComponent(cols));
   // האתר עולה לפני המיגרציה. עמודה חסרה היא 400, לא "אין נכס".
@@ -1404,6 +1404,10 @@ async function propertyMeta(id: string, canonical: string, timing?: Timing): Pro
     ],
     addClass: similarHtml ? [{ id: "similarSection", className: "is-hood" }] : undefined,
     paint: heroPaint(p),
+    /* דירה חדשה מקבלן עם סיור עשויה להפוך לדף התצוגה (mountLux ב-assets/property.js), וההחלטה
+       נופלת בדפדפן. עד אז הגלריה הרגילה מוסתרת (property.html, ‏lux-wait) במקום להבהב עם תמונות
+       התוכנית. ה-JS מוריד את המחלקה בכל מקרה, וה-CSS חושף לבד אחרי 3 שניות */
+    bodyClass: p.condition === "new_from_contractor" && p.has_virtual_tour === true ? "lux-wait" : undefined,
     noindex: offMarket,
     noStore: parts.legacy,
     attrs: agencySlugOf(p)
