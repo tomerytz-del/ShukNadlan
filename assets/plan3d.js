@@ -1057,6 +1057,41 @@ function gapRects(){
       open=next});
   }
   return out}
+/* פסים פתוחים בתוך הדירה: בין שולי חדר לפני הקיר, בסף של דלת ובשולי מילוי של gapRects. כל אחד צר, ויחד הם קווים
+   שרואים דרכם את הנוף ברצפה ובתקרה. סריג של 3 פיקסלים: תא "מכוסה" רק כשחדר, קיר או גוש מכילים אותו כולו, ותא ריק
+   שאינו מגיע מהחוץ מקבל רצפה בחומר של החדר שגובל בו הכי הרבה (ותקרה, אם לחדר הזה יש תקרה) */
+function seamRects(gaps){
+  var G=3,x1=1e9,y1=1e9,x2=-1e9,y2=-1e9,R=MODEL.rooms;
+  R.forEach(function(r){r.r.forEach(function(q){x1=Math.min(x1,q[0]);y1=Math.min(y1,q[1]);x2=Math.max(x2,q[2]);y2=Math.max(y2,q[3])})});
+  if(x1>x2)return [];
+  x1=Math.floor(x1/G)-4;y1=Math.floor(y1/G)-4;x2=Math.ceil(x2/G)+4;y2=Math.ceil(y2/G)+4;
+  var W=x2-x1+1,Hh=y2-y1+1,lab=new Int16Array(W*Hh);   /* 0 ריק, ‎-1 חסום, k+1 חדר */
+  function mark(q,v){var a=Math.ceil(Math.min(q[0],q[2])/G),b=Math.floor(Math.max(q[0],q[2])/G)-1,c=Math.ceil(Math.min(q[1],q[3])/G),d=Math.floor(Math.max(q[1],q[3])/G)-1;
+    for(var j=Math.max(c,y1);j<=Math.min(d,y2);j++)for(var i=Math.max(a,x1);i<=Math.min(b,x2);i++){var k=(j-y1)*W+i-x1;if(!lab[k])lab[k]=v}}
+  (MODEL.walls||[]).forEach(function(w){var th=w.t==='ext'?S.wExt:w.t==='int'?S.wInt:4;th=th/S.scale/2;
+    mark(w.h!=null?[w.a,w.h-th,w.b,w.h+th]:[w.v-th,w.a,w.v+th,w.b],-1)});
+  (MODEL.solids||[]).forEach(function(q){mark(q,-1)});(gaps||[]).forEach(function(q){mark(q,-1)});
+  R.forEach(function(r,n){r.r.forEach(function(q){mark(q,n+1)})});
+  var out=new Uint8Array(W*Hh),st=[],k,i,j;
+  for(i=0;i<W;i++)st.push(i,(Hh-1)*W+i);for(j=0;j<Hh;j++)st.push(j*W,j*W+W-1);
+  function nb(c,f){var x=c%W;if(x>0)f(c-1);if(x<W-1)f(c+1);if(c>=W)f(c-W);if(c<W*(Hh-1))f(c+W)}
+  while(st.length){k=st.pop();if(out[k]||lab[k])continue;out[k]=1;nb(k,function(d){st.push(d)})}
+  var res=[];
+  for(k=0;k<W*Hh;k++){if(lab[k]||out[k])continue;
+    var cells=[],vote={},s2=[k];out[k]=1;
+    while(s2.length){var c=s2.pop();cells.push(c);nb(c,function(d){if(lab[d]>0)vote[lab[d]]=(vote[lab[d]]||0)+1;else if(!lab[d]&&!out[d]){out[d]=1;s2.push(d)}})}
+    var best=0;Object.keys(vote).forEach(function(v){if(!best||vote[v]>vote[best])best=v});
+    var r=best?R[best-1]:null,f=r?r.f:'tile',ceil=!r||!r.nc;
+    /* שורות של תאים רצופים, ושורות זהות זו מתחת לזו מתאחדות למלבן */
+    var rows={};cells.forEach(function(c3){var y=(c3/W)|0;(rows[y]=rows[y]||[]).push(c3%W)});
+    var open={};Object.keys(rows).map(Number).sort(function(a,b){return a-b}).concat([1e9]).forEach(function(y){
+      var runs=[],xs=(rows[y]||[]).sort(function(a,b){return a-b}),a0=null,pv=null;
+      xs.forEach(function(x){if(a0===null)a0=x;else if(x!==pv+1){runs.push([a0,pv]);a0=x}pv=x});if(a0!==null)runs.push([a0,pv]);
+      var next={};runs.forEach(function(u){var key=u[0]+'_'+u[1],o=open[key];if(o&&o.y2===y-1){o.y2=y;next[key]=o}else next[key]={a:u[0],b:u[1],y1:y,y2:y}});
+      Object.keys(open).forEach(function(key){if(next[key]!==open[key]){var o=open[key];res.push({q:[(o.a+x1)*G,(o.y1+y1)*G,(o.b+x1+1)*G,(o.y2+y1+1)*G],f:f,ceil:ceil})}});
+      open=next});
+  }
+  return res}
 function rebuild(){
   [wallGroup,floorGroup,furnGroup,labelGroup,lampGroup,ceilGroup,edgeGroup].forEach(dispose);
   /* dispose() משחרר גאומטריה בלבד. לרצפות, לתוויות ולשכבת התוכנית יש טקסטורה וחומר משלהן לכל בנייה,
@@ -1071,16 +1106,14 @@ function rebuild(){
   scene.background=scene.background||new T.Color('#cfe3ee');
   /* רצפות ותקרות */
   floorGroup=new T.Group();ceilGroup=new T.Group();
-  MODEL.rooms.forEach(function(r){r.r.forEach(function(q){
-    var w=(q[2]-q[0])*s,d=(q[3]-q[1])*s;
-    var fm=floorMat(r.f,w,d),m=new T.Mesh(new T.PlaneGeometry(w,d),fm);if(fm.userData.cm){var fa=arch(),fk=fa?fa.floorK:1;uvScale(m.geometry,w/(fm.userData.cm*fk),d/(fm.userData.cm*fk),fa&&fm.userData.rot?fa.rot:0)}m.rotation.x=-Math.PI/2;
-    m.position.set((q[0]+q[2])/2*s,.2,(q[1]+q[3])/2*s);m.receiveShadow=true;m.userData.room=r.id;floorGroup.add(m);floorMeshes.push(m);
-    if(!r.nc){var c=new T.Mesh(new T.PlaneGeometry(w,d),MATS.ceil);if(MATS.ceil.userData.cm)uvScale(c.geometry,w/MATS.ceil.userData.cm,d/MATS.ceil.userData.cm);c.rotation.x=Math.PI/2;c.position.set((q[0]+q[2])/2*s,H,(q[1]+q[3])/2*s);c.castShadow=true;c.receiveShadow=true;ceilGroup.add(c);ceilFeatures(ceilGroup,q,H)}
-  })});
-  gapRects().forEach(function(q){var w=(q[2]-q[0])*s,d=(q[3]-q[1])*s,fm=floorMat('tile',w,d),m=new T.Mesh(new T.PlaneGeometry(w,d),fm);
-    if(fm.userData.cm){var fa=arch(),fk=fa?fa.floorK:1;uvScale(m.geometry,w/(fm.userData.cm*fk),d/(fm.userData.cm*fk),fa&&fm.userData.rot?fa.rot:0)}
-    m.rotation.x=-Math.PI/2;m.position.set((q[0]+q[2])/2*s,.2,(q[1]+q[3])/2*s);m.receiveShadow=true;floorGroup.add(m);floorMeshes.push(m);
-    var c=new T.Mesh(new T.PlaneGeometry(w,d),MATS.ceil);if(MATS.ceil.userData.cm)uvScale(c.geometry,w/MATS.ceil.userData.cm,d/MATS.ceil.userData.cm);c.rotation.x=Math.PI/2;c.position.set((q[0]+q[2])/2*s,H,(q[1]+q[3])/2*s);c.castShadow=true;c.receiveShadow=true;ceilGroup.add(c)});
+  /* לוח רצפה (ותקרה) למלבן אחד בפיקסלי התוכנית. y נמוך מ-.2 ותקרה מעל H: מילוי שחופף לחדר נבלע מתחתיו ולא מהבהב */
+  var slab=function(q,f,y,ceil,room){var w=(q[2]-q[0])*s,d=(q[3]-q[1])*s,cx=(q[0]+q[2])/2*s,cz=(q[1]+q[3])/2*s;
+    var fm=floorMat(f,w,d),m=new T.Mesh(new T.PlaneGeometry(w,d),fm);if(fm.userData.cm){var fa=arch(),fk=fa?fa.floorK:1;uvScale(m.geometry,w/(fm.userData.cm*fk),d/(fm.userData.cm*fk),fa&&fm.userData.rot?fa.rot:0)}m.rotation.x=-Math.PI/2;
+    m.position.set(cx,y,cz);m.receiveShadow=true;if(room)m.userData.room=room;floorGroup.add(m);floorMeshes.push(m);
+    if(ceil){var c=new T.Mesh(new T.PlaneGeometry(w,d),MATS.ceil);if(MATS.ceil.userData.cm)uvScale(c.geometry,w/MATS.ceil.userData.cm,d/MATS.ceil.userData.cm);c.rotation.x=Math.PI/2;c.position.set(cx,H+(y<.2?.1:0),cz);c.castShadow=true;c.receiveShadow=true;ceilGroup.add(c)}};
+  MODEL.rooms.forEach(function(r){r.r.forEach(function(q){slab(q,r.f,.2,!r.nc,r.id);if(!r.nc)ceilFeatures(ceilGroup,q,H)})});
+  var gaps=gapRects();gaps.forEach(function(q){slab(q,'tile',.2,true)});
+  seamRects(gaps).forEach(function(g){slab(g.q,g.f,.1,g.ceil)});
   world.add(floorGroup);world.add(ceilGroup);
   /* קירות וליבה */
   wallGroup=new T.Group();
@@ -1217,7 +1250,8 @@ function updateSun(){
   var ek=p.el>8?'day':p.el>-3?'dusk':'night';try{var ev=envFor(ek);if(scene.environment!==ev)scene.environment=ev}catch(err){scene.environment=null}
   renderer.toneMappingExposure=p.el>8?0.95:p.el>-3?0.9:0.85;
   ground.material.color.copy(mixC('#161d1c','#b9c3bf',dayT).convertSRGBToLinear());
-  var lampsOn=S.lamps==='on'||(S.lamps==='auto'&&p.el<6);
+  var lampsOn=!EDIT||S.lamps==='on'||   /* בצופה המנורות דלוקות תמיד, ואין לו בורר (תומר, 12.12.2026) */
+    (S.lamps==='auto'&&p.el<6);
   lampGroup.children.forEach(function(L){L.intensity=lampsOn?0.55:0});
   lampGroup.visible=true;
   var ll2=sunDay(ll[0],ll[1],S.date);
@@ -1586,7 +1620,6 @@ var sunDrag=false;
 function sunPeek(){if(!appEl)return;appEl.classList.toggle('sun-peek',(sunDrag||playing)&&$('sunSec').classList.contains('on'))}   /* רק כשלשונית השמש פתוחה: בלשונית אחרת המגש היה שקוף ולא לחיץ */
 function sunEnd(){sunDrag=false;sunPeek();window.removeEventListener('pointerup',sunEnd);window.removeEventListener('pointercancel',sunEnd)}
 $('time').addEventListener('pointerdown',function(){sunDrag=true;sunPeek();window.addEventListener('pointerup',sunEnd);window.addEventListener('pointercancel',sunEnd)});
-$('sunMore').addEventListener('click',function(){var on=$('sunSec').classList.toggle('more');this.setAttribute('aria-expanded',on)});
 $('info').addEventListener('click',function(){selTab('sun');sheet(true)});
 /* מסך מלא: הלוח נעלם לגמרי. באייפון אין requestFullscreen לאלמנט, והמחלקה לבדה עושה את העבודה */
 function setFull(on){
