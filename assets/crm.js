@@ -18320,7 +18320,11 @@ function buildPropertyCard(p, agentId){
      הסוכן/ת של הנכס, מיקום מדויק) נבדקת רק במסד, ב-property_area_eligible, והעורך אומר כשהנכס
      אינו זכאי. כאן אין עותק שלה: מנהל/ת שפותח/ת נכס של סוכן/ת היה/הייתה נבדק/ת לפי המסלול שלו/ה.
      areaEligibleIds (נטען ב-loadProperties מ-property_area_eligible_ids) מכבה את הכפתור מראש, עם הסיבה */
-  if (p.status === 'active' && p.lat && p.lng){
+  /* רק למי שיכול/ה לערוך (כמו property_area_can_edit): בנכס שהופנה ממני (referred_by) אין עורך,
+     והכפתור הכבוי היה מסביר "מסלול ומיקום" על סיבה אחרת */
+  const areaCanEdit = p.agent_id === agentId || !!currentAgent.is_platform_admin
+    || (currentAgent.role === 'manager' && p.agency_id && p.agency_id === currentAgent.agency_id);
+  if (p.status === 'active' && p.lat && p.lng && areaCanEdit){
     const areaOff = areaEligibleIds && !areaEligibleIds.has(p.id);
     const areaBtn = addHubAction(hubRow, {
       label:'סביבה בתלת-ממד', icon:'building',

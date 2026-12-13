@@ -4,6 +4,7 @@
 -- ה-CRM מציג את הכפתור "סביבה בתלת-ממד" בכל נכס פעיל עם מיקום, והסוכן/ת גילה/תה
 -- שהנכס אינו זכאי רק בתוך העורך. הפונקציה מחזירה בקריאה אחת את הנכסים הפעילים
 -- שהקורא/ת יכול/ה לערוך וזכאים, והכפתור בשאר מוצג כבוי עם הסיבה.
+-- מנהל/ת הפלטפורמה רואה את כל הנכסים שעורכ/ת (כמו property_area_can_edit).
 -- הזכאות עצמה נשארת ב-property_area_eligible: אין כאן עותק של הכלל.
 -- ============================================================================
 
@@ -19,6 +20,7 @@ as $$
    where p.status = 'active'
      and p.lat is not null and p.lng is not null
      and (p.agent_id = public.current_agent_id()
+          or coalesce(public.current_is_platform_admin(), false)
           or (p.agency_id = public.current_agency_id()
               and public.current_member_role() = 'manager'))
      -- הבדיקות הזולות על השורה קודם, ורק אז הזכאות (שמריצה כמה שאילתות לנכס)
