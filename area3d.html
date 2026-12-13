@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-NZHD7ZHT');</script>
+<!-- End Google Tag Manager -->
+<!-- ‏בלי assets/events.js, בכוונה: הדף הוא ההדמיה עצמה וכלי העבודה של הסוכן/ת, ואין בו
+     קישור קשר. ‏area3d ב-PRIVATE_PAGES של check_events.py. docs/area-3d.md -->
+<script src="assets/esc.js"></script>
+<script src="assets/friendly-error.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>הסביבה בתלת-ממד | שוק נדל״ן</title>
+<link rel="icon" href="/assets/favicon-192.png" type="image/png" sizes="192x192">
+<link rel="icon" href="/assets/favicon-96.png" type="image/png" sizes="96x96">
+<link rel="icon" href="/assets/favicon-48.png" type="image/png" sizes="48x48">
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" type="image/x-icon">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" sizes="any">
+<!-- התקנה כאפליקציה (PWA) — מניפסט, אייקוני מסך הבית וכפתור ההתקנה
+     שבתוך הדף. הבלוק הזה חוזר בכל דף מאותה סיבה שתגיות ה-GTM חוזרות:
+     לאתר אין תבנית משותפת. הפרטים: docs/pwa-install.md -->
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0e2a6b">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="שוק נדל״ן">
+<script defer src="assets/pwa-install.js" data-no-auto></script>
+<!-- אימות הבעלות מול Google Search Console. הבלוק חוזר בכל דף מאותה
+     סיבה שתגיות ה-GTM חוזרות: לאתר אין תבנית משותפת. הפרטים:
+     docs/security-headers.md -->
+<meta name="google-site-verification" content="_ALC1h51UGYFz3-d53Q9wYeB88QS5ow5DbJ-ZgV1PDA">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;800&display=swap" rel="stylesheet">
+<!-- ה-CSS מוטבע, כמו בכל האתר (CLAUDE.md, "ה-CSS נשאר מוטבע"). docs/area-3d.md -->
+<style>
+:root{--ink:#2b2a26;--muted:#6b665c;--bg:#e9e4d8;--teal:#0f766e}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);font-family:Heebo,Arial,sans-serif;color:var(--ink)}
+#a3Stage{position:fixed;inset:0}
+#a3Stage canvas{display:block;touch-action:none;cursor:grab}
+body.a3-adding #a3Stage canvas{cursor:crosshair}
+#a3Labs{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.a3-lab{position:absolute;transform:translate(-50%,-100%);text-align:center}
+.a3-lab .card{background:rgba(255,253,247,.96);border:2px solid var(--c,var(--ink));border-radius:12px;padding:5px 11px;box-shadow:0 3px 0 var(--c,var(--ink));font-weight:800;font-size:14px;white-space:nowrap}
+.a3-lab .card i{font-style:normal;margin-left:5px}
+.a3-lab .card small{display:block;font-weight:600;font-size:11.5px;color:var(--muted)}
+.a3-lab .stem{width:2px;height:34px;background:var(--c,var(--ink));margin:0 auto}
+.a3-lab .dot{width:10px;height:10px;border-radius:50%;background:var(--c,#e2682d);border:2px solid #fff;margin:-4px auto 0}
+.a3-lab.site{--c:#0b4f4a}
+.a3-lab.site .card{background:var(--teal);color:#fff;font-size:16px}
+.a3-lab.site .card small{color:#cdeee9}
+.a3-chips{position:fixed;top:12px;left:0;right:0;display:flex;gap:6px;justify-content:center;flex-wrap:wrap;padding:0 56px;pointer-events:none}
+.a3-chip{pointer-events:auto;font:700 13px Heebo,Arial,sans-serif;border:2px solid var(--c);background:#fffdf7;color:var(--ink);border-radius:999px;padding:6px 12px;cursor:pointer;box-shadow:0 2px 0 var(--c)}
+.a3-chip.on{background:var(--c);color:#fff}
+.a3-close{position:fixed;top:10px;right:10px;width:40px;height:40px;border-radius:50%;border:0;background:rgba(43,42,38,.85);color:#fff;font-size:20px;cursor:pointer}
+.a3-tag{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:rgba(43,42,38,.82);color:#fff;font-size:11.5px;padding:5px 12px;border-radius:999px;white-space:nowrap;pointer-events:none}
+.a3-credit{position:fixed;left:8px;bottom:4px;font-size:10px;color:var(--muted);pointer-events:none}
+.a3-hint{position:fixed;left:50%;bottom:46px;transform:translateX(-50%);font-size:12px;color:var(--muted);background:rgba(255,253,247,.9);padding:3px 10px;border-radius:999px;pointer-events:none}
+.a3-load,.a3-fail{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:24px}
+.a3-load[hidden],.a3-fail[hidden]{display:none}
+.a3-spin{width:34px;height:34px;border-radius:50%;border:3px solid #cfc7b6;border-top-color:var(--teal);animation:a3s 1s linear infinite}
+@keyframes a3s{to{transform:rotate(360deg)}}
+/* העורך: לוח בצד במחשב, מגירה תחתונה בטלפון */
+.a3-edit{position:fixed;top:0;bottom:0;left:0;width:340px;background:#fffdf7;border-right:1px solid #ddd3c0;display:flex;flex-direction:column;box-shadow:4px 0 18px rgba(0,0,0,.08)}
+.a3-edit[hidden]{display:none}
+body.a3-editing #a3Stage{left:340px}
+body.a3-editing .a3-tag,body.a3-editing .a3-hint{left:calc(50% + 170px)}
+body.a3-editing .a3-chips{left:340px}
+.a3-edit header{padding:14px 16px 8px;border-bottom:1px solid #eee5d3}
+.a3-edit h2{margin:0;font-size:18px}
+.a3-edit .st{font-size:12.5px;color:var(--muted);margin-top:2px}
+.a3-scroll{flex:1;overflow:auto;padding:4px 16px 12px}
+.a3-scroll h3{font-size:13.5px;margin:14px 0 4px}
+.a3-row{display:flex;gap:8px;align-items:flex-start;padding:5px 0;font-size:14px;cursor:pointer}
+.a3-row small{color:var(--muted);font-size:11.5px}
+.a3-row input{margin-top:3px}
+.a3-add{border-top:1px solid #eee5d3;padding:10px 16px;display:grid;gap:6px}
+.a3-add .r{display:flex;gap:6px}
+.a3-add input,.a3-add select{flex:1;min-width:0;font:inherit;font-size:14px;padding:6px 8px;border:1px solid #d6ccb8;border-radius:8px;background:#fff}
+.a3-btn{font:700 14px Heebo,Arial,sans-serif;border-radius:10px;padding:9px 12px;border:1px solid #cfc5b1;background:#fff;color:var(--ink);cursor:pointer}
+.a3-btn.pri{background:var(--teal);border-color:var(--teal);color:#fff}
+.a3-btn.on{background:#fde68a}
+.a3-btn:disabled{opacity:.5;cursor:default}
+.a3-actions{padding:10px 16px 14px;display:flex;gap:6px;flex-wrap:wrap;border-top:1px solid #eee5d3}
+.a3-note{font-size:12px;color:var(--muted);margin:6px 0;line-height:1.5}
+.a3-say{font-size:13px;margin:0 16px 8px;color:#7c2d12}
+@media (max-width:760px){
+  .a3-edit{top:auto;left:0;right:0;width:auto;height:58vh;border-right:0;border-top:1px solid #ddd3c0;border-radius:16px 16px 0 0}
+  body.a3-editing #a3Stage{left:0;bottom:58vh}
+  body.a3-editing .a3-tag{left:50%;bottom:calc(58vh + 10px)}
+  body.a3-editing .a3-hint{left:50%;bottom:calc(58vh + 38px)}
+  body.a3-editing .a3-credit{bottom:calc(58vh + 2px)}
+  body.a3-editing .a3-hint{display:none}
+  body.a3-editing .a3-chips{left:0}
+  .a3-add{grid-template-columns:1fr auto;padding:8px 16px}.a3-add .r{grid-column:1/-1}
+}
+</style>
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-NZHD7ZHT"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div id="a3Stage"><div id="a3Labs"></div></div>
+<div class="a3-chips" id="a3Chips" hidden></div>
+<button type="button" class="a3-close" id="a3Close" aria-label="סגירה">✕</button>
+<div class="a3-hint">גררו לסיבוב · צביטה או גלגלת לזום</div>
+<div class="a3-tag">הדמיה להמחשה בלבד · גובה הבניינים משוער</div>
+<div class="a3-credit" id="a3Credit"></div>
+<div class="a3-load" id="a3Load"><div class="a3-spin"></div><div>טוענים את השכונה…</div></div>
+<div class="a3-fail" id="a3Fail" hidden><strong id="a3FailMsg"></strong><a href="/" target="_top">לדף הבית</a></div>
+
+<aside class="a3-edit" id="a3Edit" hidden aria-label="עריכת נקודות העניין">
+  <header>
+    <h2>נקודות עניין <small id="a3Count"></small></h2>
+    <div class="st" id="a3Status"></div>
+    <p class="a3-note" id="a3Elig" hidden>אפשר לשמור, אבל לא לפרסם: הדמיה מוצגת רק לנכס שמוצגת לו מפה בדף הנכס, במיקום מדויק.</p>
+  </header>
+  <div class="a3-scroll">
+    <p class="a3-note">סמנו מה יוצג. ההצעות מהמפה (OpenStreetMap) וממאגר מוסדות החינוך של משרד החינוך. בדקו שהמקום עדיין פעיל, והוסיפו מה שחסר, למשל בית הכנסת הקרוב.</p>
+    <p class="a3-note" id="a3SugLoad">מחפשים נקודות בסביבה…</p>
+    <p class="a3-note" id="a3MoeNote" hidden>מאגר מוסדות החינוך לא נטען כרגע. אפשר להוסיף גן או בית ספר ידנית.</p>
+    <div id="a3List"></div>
+  </div>
+  <div class="a3-add">
+    <div class="r"><input id="a3AddName" maxlength="40" placeholder="שם הנקודה, למשל בית כנסת אוהל משה"><select id="a3AddCat" aria-label="קטגוריה"></select></div>
+    <button type="button" class="a3-btn" id="a3AddBtn">➕ הוספה בלחיצה על המפה</button>
+    <p class="a3-note" id="a3AddHint" hidden>לחצו על המקום בהדמיה.</p>
+  </div>
+  <p class="a3-say" id="a3Say" hidden></p>
+  <div class="a3-actions">
+    <button type="button" class="a3-btn pri" id="a3Publish">פרסום בדף הנכס</button>
+    <button type="button" class="a3-btn" id="a3Draft">שמירה בלי פרסום</button>
+    <button type="button" class="a3-btn" id="a3Unpublish" hidden>הסרה מדף הנכס</button>
+  </div>
+</aside>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/dist/umd/supabase.js"
+        integrity="sha384-iLddHTLokph6Omwoyid4XKxHaWa6w41BnoEj0q5oOrzmYPpHIKt1wyjReA7s//pP"
+        crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="assets/area3d.js"></script>
+</body>
+</html>

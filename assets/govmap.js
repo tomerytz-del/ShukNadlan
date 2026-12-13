@@ -877,6 +877,8 @@
   window.GOVMAP_TOKEN = GOVMAP_TOKEN;
   window.govmapReady = govmapReady;
   window.GovmapLookup = {
+    projReady: projReady,              // גם ל-area3d.js: הגדרה אחת של ITM_DEF באתר
+    itmToWgs84: itmToWgs84,
     lookupAddress: lookupAddress,
     lookupParcel: lookupParcel,
     planningAt: planningAt,

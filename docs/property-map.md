@@ -149,3 +149,9 @@ CMA. ב-9.11.2026 אלה היו 19 מתוך 33 הנכסים הפעילים מח�
   from public.properties
   where status = 'active' and house_number is not null and lat is null;
   ```
+
+## הסביבה בתלת-ממד
+
+לנכס זכאי עם מיקום מדויק, הסוכן/ת יכול/ה לפרסם הדמיה תלת-ממדית של השכונה עם
+נקודות עניין. הכפתור שלה יושב בפינת המפה (`.map-area3d`). הפרטים:
+[area-3d.md](area-3d.md).

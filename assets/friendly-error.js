@@ -95,6 +95,10 @@
     [['ai_unavailable'], 'היכולת הזו אינה זמינה כרגע. כדאי לנסות שוב מאוחר יותר.'],
     [['too_large'], 'הקובץ גדול מדי.'],
     [['insufficient_balance', 'insufficient_credit', 'insufficient_funds'], 'אין מספיק יתרה בארנק. אפשר לטעון אותו ולנסות שוב.'],
+    // הסביבה בתלת-ממד (property_area_save, docs/area-3d.md)
+    [['area_not_eligible'], 'הנכס אינו זכאי להדמיה: נדרשים מפה בדף הנכס ומיקום מדויק.'],
+    [['area_empty'], 'בחרו לפחות נקודה אחת לפני הפרסום.'],
+    [['area_poi_too_far'], 'אחת הנקודות רחוקה מדי מהנכס (עד 2.5 ק"מ).'],
     // הסיור התלת-ממדי (plan-model, docs/plan-3d-tour.md)
     [['mirror_source_invalid'], 'אי אפשר ליצור תמונת מראה מהדגם הזה.'],
     [['name_required'], 'חסר שם לדגם.'],
