@@ -17350,7 +17350,10 @@ function showLazyMiss(listEl, group, opts){
   paintError(false);
 }
 
+/* מזהי הנכסים שזכאים לסביבה בתלת-ממד, או null כשלא ידוע (ואז הכפתור פעיל) */
+let areaEligibleIds = null;
 async function loadProperties(agentId, opts){
+  areaEligibleIds = null;
   // הכרטיס וההפנייה נטענים לפני הציור. בלי זה השאילתה חוזרת והקריאה
   // ל-prRenderSmart נופלת, ו-Promise.all של הדשבורד נעצר כולל ה-goto.
   // קובץ המשרד מוסיף שמות. בלי הוא הרשימה עדיין עולה.
@@ -17395,6 +17398,9 @@ async function loadProperties(agentId, opts){
   // יומן המשא ומתן (ימים ופרטי ההצעה). לפני המיגרציה, או בכשל: בלי הנתון.
   const negotiationP = sb.rpc('property_negotiations_overview', { p_office: !!propScopeValue() })
     .then(r => r, err => ({ data: null, error: err }));
+  // אילו נכסים זכאים לסביבה בתלת-ממד (docs/area-3d.md). כשל או לפני המיגרציה: null, והכפתור פעיל
+  const areaEligibleP = sb.rpc('property_area_eligible_ids')
+    .then(r => r.error ? null : new Set(r.data || []), () => null);
   /* נכסי שאר המשרד - רק למנהל/ת שבחר/ה בהיקף המשרד, ובמקביל לרשימה שלי.
      שגיאה משאירה את הרשימה שלי כמו שהיא. עמודות שעוד לא במסד: נפילה לבסיס. */
   const wantOffice = !!propScopeValue();
@@ -17493,6 +17499,7 @@ async function loadProperties(agentId, opts){
   if (!hiddenErr && Array.isArray(hiddenIds)) hiddenIds.forEach(id => unpublishedReminderHidden.add(id));
   const { data: negotiations } = await negotiationP;
   negotiationByProperty = new Map(((negotiations && negotiations.open) || []).map(n => [n.property_id, n]));
+  areaEligibleIds = await areaEligibleP;
   accSetCount('accProperties', (props||[]).length);
   renderShareLevelNotice('property', (props||[]).filter(p => p.agent_id === agentId || p.agent_id === undefined));
   // סיכום ללא פתיחה: כמה מהם חיים באתר עכשיו, וכמה כסף הם מייצגים
@@ -18311,13 +18318,22 @@ function buildPropertyCard(p, agentId){
 
   /* הסביבה בתלת-ממד (docs/area-3d.md): העורך של נקודות העניין, בלשונית חדשה. הזכאות (מסלול
      הסוכן/ת של הנכס, מיקום מדויק) נבדקת רק במסד, ב-property_area_eligible, והעורך אומר כשהנכס
-     אינו זכאי. כאן אין עותק שלה: מנהל/ת שפותח/ת נכס של סוכן/ת היה/הייתה נבדק/ת לפי המסלול שלו/ה */
-  if (p.status === 'active' && p.lat && p.lng){
-    addHubAction(hubRow, {
+     אינו זכאי. כאן אין עותק שלה: מנהל/ת שפותח/ת נכס של סוכן/ת היה/הייתה נבדק/ת לפי המסלול שלו/ה.
+     areaEligibleIds (נטען ב-loadProperties מ-property_area_eligible_ids) מכבה את הכפתור מראש, עם הסיבה */
+  /* רק למי שיכול/ה לערוך (כמו property_area_can_edit): בנכס שהופנה ממני (referred_by) אין עורך,
+     והכפתור הכבוי היה מסביר "מסלול ומיקום" על סיבה אחרת */
+  const areaCanEdit = p.agent_id === agentId || !!currentAgent.is_platform_admin
+    || (currentAgent.role === 'manager' && p.agency_id && p.agency_id === currentAgent.agency_id);
+  if (p.status === 'active' && p.lat && p.lng && areaCanEdit){
+    const areaOff = areaEligibleIds && !areaEligibleIds.has(p.id);
+    const areaBtn = addHubAction(hubRow, {
       label:'סביבה בתלת-ממד', icon:'building',
-      title:'הדמיה של השכונה עם חיצים לגנים, בתי ספר, תחבורה ופארקים - מוצגת על המפה בדף הנכס',
+      title: areaOff
+        ? 'לא זמין לנכס הזה: נדרשים מפה בדף הנכס (מסלול בתשלום פעיל, כתובת עם מספר בית) ומיקום מדויק. בעורך יש פירוט'
+        : 'הדמיה של השכונה עם חיצים לגנים, בתי ספר, תחבורה ופארקים - מוצגת על המפה בדף הנכס',
       href:'/area3d?p=' + encodeURIComponent(p.id) + '&edit=1', blank:true,
     });
+    if (areaOff) areaBtn.classList.add('is-off');
   }
 
   // בלוק כלי ה-AI מוצג רק אם נכנס אליו משהו: במסלול החינמי, ועל נכס
