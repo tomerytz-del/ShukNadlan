@@ -318,16 +318,26 @@ function fit(){
   var pts=[[SITE.c[0],SITE.c[1]]].concat(STATE.pois.map(function(p){return toLocal(p.lng,p.lat)}));
   var xs=pts.map(function(p){return p[0]}),ys=pts.map(function(p){return p[1]});
   var cx=(Math.min.apply(0,xs)+Math.max.apply(0,xs))/2,cy=(Math.min.apply(0,ys)+Math.max.apply(0,ys))/2;
-  TGT.set((cx+SITE.c[0])/2,10,-(cy+SITE.c[1])/2);
+  /* נקודות קרובות: באמצע בין הבניין למרכזן. פרושות על יותר מק"מ: מרכז המלבן שכולל את הבניין,
+     אחרת הצד הרחוק יוצא מהמסך */
+  var span=Math.max(Math.max.apply(0,xs)-Math.min.apply(0,xs),Math.max.apply(0,ys)-Math.min.apply(0,ys));
+  TGT.set(span>1000?cx:(cx+SITE.c[0])/2,10,-(span>1000?cy:(cy+SITE.c[1])/2));
   view.el=W<H?1.0:.85;introT=1;
-  /* בטלפון לאורך המסך צר: מנסים גם לסובב עד כ-45 מעלות מהכיוון שנבחר (הצד הרחוק מהכביש),
-     ובוחרים את הקרוב ביותר שבו הכול נכנס. סטייה מהכיוון עולה קצת, כדי לא לסובב בלי צורך */
-  var az0=view.az,best=null;
-  for(var k=0;k<=8;k++){var az=az0+(k%2?1:-1)*Math.ceil(k/2)*.2;view.az=az;
-    for(var d=420;d<=2000;d+=40){view.d=d;frameCam();
-      if(pts.every(function(p){var v=new T.Vector3(p[0],0,-p[1]).project(CAM);return Math.abs(v.x)<.8&&v.y>-.82&&v.y<.62})){
-        var score=d*(1+Math.abs(az-az0)*.25);if(!best||score<best.s)best={s:score,az:az,d:d};break}}}
-  view.az=best?best.az:az0;view.d=best?best.d:1400;
+  /* בטלפון לאורך המסך צר: אם הנקודות פרושות לרוחב (מזרח-מערב), סיבוב קטן אינו מספיק,
+     ולכן מנסים סיבוב מלא, ובוחרים את הקרוב ביותר שבו הכול נכנס. סטייה מהכיוון שנבחר (הצד
+     הרחוק מהכביש) עולה, כדי לא לסובב בלי צורך. בלי פתרון: הסיבוב שבו נכנסות הכי הרבה נקודות */
+  var az0=view.az,best=null,most=null,P=new T.Vector3();
+  function inView(p){P.set(p[0],0,-p[1]).project(CAM);return Math.abs(P.x)<.8&&P.y>-.82&&P.y<.62}
+  /* וגם זווית נמוכה יותר: מבט משופע פורש יותר קרקע לעומק, כשהנקודות רחוקות זו מזו */
+  var el0=view.el;
+  [el0,el0-.2,el0-.35].forEach(function(el){view.el=el;
+  for(var k=0;k<=31;k++){var off=(k%2?1:-1)*Math.ceil(k/2)*.2,az=az0+off;view.az=az;
+    for(var d=420;d<=2600;d+=40){view.d=d;frameCam();var n=pts.filter(inView).length;
+      if(!most||n>most.n||(n===most.n&&d<most.d))most={n:n,az:az,d:d,el:el};
+      if(n===pts.length){var score=d*(1+Math.abs(off)*.25)*(1+(el0-el));if(!best||score<best.s)best={s:score,az:az,d:d,el:el};break}}}});
+  if(!best)best=most;
+  view.el=best.el;
+  view.az=best.az;view.d=best.d;
   /* ערפל לפי המרחק, כדי שמבט רחוק לא ייבלע בו */
   SC.fog.near=view.d*1.25;SC.fog.far=view.d*2.6;
 }
@@ -361,11 +371,21 @@ async function suggestions(A,city){
   var seen={};list.sort(function(a,b){return a.d-b.d});
   return list.filter(function(o){var k2=key(o);if(seen[k2]||o.d>SUGGEST_M)return false;seen[k2]=1;return true});
 }
+/* שם היישוב במאגר משרד החינוך אינו תמיד בכתיב שלנו ("קרית"/"קריית", מקף או רווח). מסנן
+   של CKAN מקבל מערך, ולכן כל הווריאציות בבקשה אחת. בלי זה, יישוב בכתיב אחר לא מקבל הצעות */
+function cityVariants(city){
+  var c=String(city||'').trim(),out=[c];
+  function add(v){if(out.indexOf(v)<0)out.push(v)}
+  out.slice().forEach(function(v){add(v.replace(/קריית/g,'קרית'));add(v.replace(/קרית(?!ת)/g,'קריית'))});
+  out.slice().forEach(function(v){add(v.replace(/-/g,' '));add(v.replace(/ /g,'-'))});
+  out.slice().forEach(function(v){add(v.replace(/[״"]/g,'"').replace(/[׳']/g,"'"))});
+  return out;
+}
 async function moeNear(city){
   /* ההמרה מ-ITM דרך govmap.js: הגדרה אחת של ITM_DEF באתר (ולא נטען שם GovMap עצמו) */
   if(!window.GovmapLookup)await loadScript('/assets/govmap.js');
   var u=MOE_URL+'?resource_id='+MOE_RESOURCE+'&limit=1500&fields=SHEM_MOSAD,TEUR_TAT_SUG_MISGERET,X,Y'
-    +'&filters='+encodeURIComponent(JSON.stringify({ISV_SHEM_ISHUV:city,TEUR_STATUS:'פעיל'}));
+    +'&filters='+encodeURIComponent(JSON.stringify({ISV_SHEM_ISHUV:cityVariants(city),TEUR_STATUS:'פעיל'}));
   var res=await Promise.all([GovmapLookup.projReady(),fetch(u)]),proj4=res[0],r=res[1];
   if(!r.ok)throw new Error('moe');var j=await r.json();
   return ((j.result&&j.result.records)||[]).filter(function(x){return +x.X&&+x.Y&&/גן ילדים|בית ספר/.test(x.TEUR_TAT_SUG_MISGERET||'')})
