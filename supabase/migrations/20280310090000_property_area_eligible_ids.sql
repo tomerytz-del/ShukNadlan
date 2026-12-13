@@ -21,6 +21,8 @@ as $$
      and (p.agent_id = public.current_agent_id()
           or (p.agency_id = public.current_agency_id()
               and public.current_member_role() = 'manager'))
+     -- הבדיקות הזולות על השורה קודם, ורק אז הזכאות (שמריצה כמה שאילתות לנכס)
+     and coalesce(p.location_precision, 'exact') = 'exact'
      and public.property_area_eligible(p.id);
 $$;
 

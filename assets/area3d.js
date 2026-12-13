@@ -24,7 +24,7 @@ var THREE_SRC=['https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js','
 var MOE_URL='https://data.gov.il/api/3/action/datastore_search';
 var MOE_RESOURCE='2055063b-93e8-4d6a-b2c5-c253d18c0cf6';   /* "מוסדות חינוך", משרד החינוך */
 var TILEJSON='https://tiles.openfreemap.org/planet';
-var Z=14,RADIUS=900,MAX_POIS=10,SUGGEST_M=1200,MAX_DIST=2400;// MAX_DIST: מתחת ל-2,500 מ׳ שהמסד מקבל (property_area_save)
+var Z=14,RADIUS=900,MAX_POIS=10,SUGGEST_M=1200,MAX_DIST=2400,MAX_VIEW_D=2600;// MAX_DIST: מתחת ל-2,500 מ׳ שהמסד מקבל (property_area_save)
 var CATS={
   edu:{n:'חינוך',i:'🎓',c:'#2563eb'},
   bus:{n:'תחבורה',i:'🚆',c:'#7c3aed'},
@@ -332,14 +332,18 @@ function fit(){
   var el0=view.el;
   [el0,el0-.2,el0-.35].forEach(function(el){view.el=el;
   for(var k=0;k<=31;k++){var off=(k%2?1:-1)*Math.ceil(k/2)*.2,az=az0+off;view.az=az;
-    for(var d=420;d<=2600;d+=40){view.d=d;frameCam();var n=pts.filter(inView).length;
-      if(!most||n>most.n||(n===most.n&&d<most.d))most={n:n,az:az,d:d,el:el};
-      if(n===pts.length){var score=d*(1+Math.abs(off)*.25)*(1+(el0-el));if(!best||score<best.s)best={s:score,az:az,d:d,el:el};break}}}});
+    for(var d=420;d<=MAX_VIEW_D;d+=60){view.d=d;frameCam();var n=0;for(var i=0;i<pts.length;i++)if(inView(pts[i]))n++;
+      var score=d*(1+Math.abs(off)*.25)*(1+(el0-el));
+      /* בלי פתרון מלא: הכי הרבה נקודות, ובשוויון אותו ציון (בלי להסתובב אל הכביש בלי צורך) */
+      if(!most||n>most.n||(n===most.n&&score<most.s))most={n:n,s:score,az:az,d:d,el:el};
+      if(n===pts.length){if(!best||score<best.s)best={s:score,az:az,d:d,el:el};break}}}});
   if(!best)best=most;
   view.el=best.el;
   view.az=best.az;view.d=best.d;
   /* ערפל לפי המרחק, כדי שמבט רחוק לא ייבלע בו */
   SC.fog.near=view.d*1.25;SC.fog.far=view.d*2.6;
+  /* והמישור הרחוק: הפתיח מתחיל ב-1.6 מהמרחק, ובמבט רחוק הוא היה חותך את כל הסצנה */
+  CAM.far=Math.max(4000,view.d*2.8);CAM.updateProjectionMatrix();
 }
 function controls(el){
   var pts={},last=null,pinch=0;
@@ -347,11 +351,11 @@ function controls(el){
   el.addEventListener('pointermove',function(e){if(!pts[e.pointerId])return;var p=pts[e.pointerId],ids=Object.keys(pts);
     if(ids.length===1){view.az+=(e.clientX-p[0])*.006;view.el=Math.max(.35,Math.min(1.4,view.el+(e.clientY-p[1])*.004))}
     pts[e.pointerId]=[e.clientX,e.clientY];
-    if(ids.length===2){var a=pts[ids[0]],b=pts[ids[1]],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)view.d=Math.max(200,Math.min(1800,view.d*pinch/d));pinch=d}
+    if(ids.length===2){var a=pts[ids[0]],b=pts[ids[1]],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)view.d=Math.max(200,Math.min(MAX_VIEW_D,view.d*pinch/d));pinch=d}
     need=true});
   function up(e){delete pts[e.pointerId];pinch=0}
   el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
-  el.addEventListener('wheel',function(e){e.preventDefault();view.d=Math.max(200,Math.min(1800,view.d*(e.deltaY>0?1.1:.9)));introT=1;need=true},{passive:false});
+  el.addEventListener('wheel',function(e){e.preventDefault();view.d=Math.max(200,Math.min(MAX_VIEW_D,view.d*(e.deltaY>0?1.1:.9)));introT=1;need=true},{passive:false});
   addEventListener('resize',function(){W=$('a3Stage').clientWidth;H=$('a3Stage').clientHeight;R.setSize(W,H);CAM.aspect=W/H;CAM.fov=W<H?44:34;CAM.updateProjectionMatrix();need=true});
 }
 
@@ -377,8 +381,8 @@ function cityVariants(city){
   var c=String(city||'').trim(),out=[c];
   function add(v){if(out.indexOf(v)<0)out.push(v)}
   out.slice().forEach(function(v){add(v.replace(/קריית/g,'קרית'));add(v.replace(/קרית(?!ת)/g,'קריית'))});
-  out.slice().forEach(function(v){add(v.replace(/-/g,' '));add(v.replace(/ /g,'-'))});
-  out.slice().forEach(function(v){add(v.replace(/[״"]/g,'"').replace(/[׳']/g,"'"))});
+  out.slice().forEach(function(v){var b=v.replace(/\s*-\s*/g,'-');add(b);add(b.replace(/-/g,' '));add(b.replace(/-/g,' - '));add(v.replace(/ /g,'-'))});
+  out.slice().forEach(function(v){add(v.replace(/[״"]/g,'"').replace(/[׳']/g,"'"));add(v.replace(/[״"]/g,'״').replace(/[׳']/g,'׳'))});
   return out;
 }
 async function moeNear(city){

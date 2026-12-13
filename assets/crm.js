@@ -17353,6 +17353,7 @@ function showLazyMiss(listEl, group, opts){
 /* מזהי הנכסים שזכאים לסביבה בתלת-ממד, או null כשלא ידוע (ואז הכפתור פעיל) */
 let areaEligibleIds = null;
 async function loadProperties(agentId, opts){
+  areaEligibleIds = null;
   // הכרטיס וההפנייה נטענים לפני הציור. בלי זה השאילתה חוזרת והקריאה
   // ל-prRenderSmart נופלת, ו-Promise.all של הדשבורד נעצר כולל ה-goto.
   // קובץ המשרד מוסיף שמות. בלי הוא הרשימה עדיין עולה.
@@ -18324,11 +18325,11 @@ function buildPropertyCard(p, agentId){
     const areaBtn = addHubAction(hubRow, {
       label:'סביבה בתלת-ממד', icon:'building',
       title: areaOff
-        ? 'זמין בנכס שמוצגת לו מפה בדף הנכס (מסלול PROFESSIONAL או Elite) ומיקומו מדויק'
+        ? 'לא זמין לנכס הזה: נדרשים מפה בדף הנכס (מסלול בתשלום פעיל, כתובת עם מספר בית) ומיקום מדויק. בעורך יש פירוט'
         : 'הדמיה של השכונה עם חיצים לגנים, בתי ספר, תחבורה ופארקים - מוצגת על המפה בדף הנכס',
       href:'/area3d?p=' + encodeURIComponent(p.id) + '&edit=1', blank:true,
     });
-    if (areaOff){ areaBtn.classList.add('is-off'); areaBtn.setAttribute('aria-disabled', 'true'); }
+    if (areaOff) areaBtn.classList.add('is-off');
   }
 
   // בלוק כלי ה-AI מוצג רק אם נכנס אליו משהו: במסלול החינמי, ועל נכס
