@@ -730,7 +730,8 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   /* פינת ההגדלה יושבת בקצה העליון־חיצוני, כי התחתית שמורה לקרדיטים של
      Leaflet ופקדי הזום כבויים במפה הקטנה */
   .map-expand{
-    position:absolute;z-index:3;top:10px;inset-inline-end:10px;
+    /* מעל השכבות של Leaflet (עד 1000): ב-z-index:3 הכפתור ישב מתחת לאריחים ולא נראה */
+    position:absolute;z-index:1001;top:10px;inset-inline-end:10px;
     display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:0;
     background:rgba(255,255,255,.94);backdrop-filter:blur(8px);box-shadow:var(--shadow-sm);
     font-size:.75rem;font-weight:700;color:var(--teal-dark);
@@ -741,7 +742,8 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   /* הסביבה בתלת-ממד (docs/area-3d.md): כפתור בפינה השנייה של המפה, רק כשהסוכן/ת פרסם/ה נקודות
      עניין, וההדמיה במסך מלא ב-iframe שנבנה בלחיצה */
   .map-area3d{
-    position:absolute;z-index:3;top:10px;inset-inline-start:10px;
+    /* מעל השכבות של Leaflet (עד 1000). ‏.map-frame הוא הקשר ערימה (z-index:0), ולכן זה לא עולה על מפת המסך המלא */
+    position:absolute;z-index:1001;top:10px;inset-inline-start:10px;
     display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;border:0;cursor:pointer;
     background:var(--teal-dark,#0f766e);color:#fff;box-shadow:var(--shadow-sm);font:inherit;font-size:.75rem;font-weight:700;
   }
