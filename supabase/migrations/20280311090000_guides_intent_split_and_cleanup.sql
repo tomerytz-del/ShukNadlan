@@ -651,24 +651,26 @@ update public.articles
 [בתים ומגרשים בעמק יזרעאל](/emek-yizrael/בתים-ומגרשים)
 [עסקאות בעפולה (הקשר עירוני סמוך)](/deals/afula)
 תמונת שער: ניר ודל, CC BY-SA 4.0, ויקישיתוף$ab_body$);
--- אחרי העדכון: ארבע הכותרות החדשות, בלי מקף ארוך, בלי "עפולה עילית",
--- ובלי כתובת גולמית של האתר בגוף.
+-- אחרי העדכון: שורה שקיימת חייבת להיות על הכותרת החדשה, בלי מקף ארוך,
+-- בלי "עפולה עילית" ובלי כתובת גולמית של האתר. בסכימה המקומית של CI
+-- אין את שורות המדריכים, ולכן אפס שורות הוא תקין.
 do $$
 declare
-  n int;
+  present int;
+  bad int;
 begin
-  select count(*) into n
+  select count(*) into present
     from public.articles
-   where id in ('c4a8e1d2-7b36-4f90-9c15-2d6e8a0b4f71', '30168573-04e8-4275-a17e-0335fd9db7c3', '8f2b6c40-1d9e-4a73-b582-0e7c3d5a9b14', '3b0af137-bcf9-4840-b94b-93ca878e172b')
-     and title in ($giv_ok$איך זה לגור בגבעת המורה בעפולה? מדריך לשכונה$giv_ok$, $c1_ok$איך זה לגור בלב העמק C1 בעפולה? מדריך לשכונת הרכבת החדשה$c1_ok$, $gan_ok$איפה זה גן נר? מדריך ליישוב בגלבוע, כ-10 דקות נסיעה מעפולה$gan_ok$, $ab_ok$איך זה לגור באחוזת ברק? מדריך ליישוב קהילתי ליד עפולה$ab_ok$);
-  if n <> 4 then
-    raise exception 'guides intent: expected 4 titles, got %', n;
+   where id in ('c4a8e1d2-7b36-4f90-9c15-2d6e8a0b4f71', '30168573-04e8-4275-a17e-0335fd9db7c3', '8f2b6c40-1d9e-4a73-b582-0e7c3d5a9b14', '3b0af137-bcf9-4840-b94b-93ca878e172b');
+  if present = 0 then
+    return;
   end if;
 
-  select count(*) into n
+  select count(*) into bad
     from public.articles
    where id in ('c4a8e1d2-7b36-4f90-9c15-2d6e8a0b4f71', '30168573-04e8-4275-a17e-0335fd9db7c3', '8f2b6c40-1d9e-4a73-b582-0e7c3d5a9b14', '3b0af137-bcf9-4840-b94b-93ca878e172b')
-     and (body like '%' || chr(8211) || '%'
+     and (title not in ($giv_ok$איך זה לגור בגבעת המורה בעפולה? מדריך לשכונה$giv_ok$, $c1_ok$איך זה לגור בלב העמק C1 בעפולה? מדריך לשכונת הרכבת החדשה$c1_ok$, $gan_ok$איפה זה גן נר? מדריך ליישוב בגלבוע, כ-10 דקות נסיעה מעפולה$gan_ok$, $ab_ok$איך זה לגור באחוזת ברק? מדריך ליישוב קהילתי ליד עפולה$ab_ok$)
+          or body like '%' || chr(8211) || '%'
           or body like '%' || chr(8212) || '%'
           or subtitle like '%' || chr(8211) || '%'
           or title like '%' || chr(8211) || '%'
@@ -678,7 +680,7 @@ begin
           or body like '%בנייה/%'
           or body like '%https://shuknadlan.co.il%'
           or body like '%טיוטה%');
-  if n <> 0 then
-    raise exception 'guides intent: cleanup incomplete on % rows', n;
+  if bad <> 0 then
+    raise exception 'guides intent: cleanup incomplete on % rows', bad;
   end if;
 end $$;
