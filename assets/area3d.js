@@ -1,0 +1,472 @@
+/* ============================================================================
+   הסביבה בתלת-ממד (/area3d?p=<property_id>) - docs/area-3d.md
+
+   השכונה נבנית בדפדפן מאריחי הווקטור של OpenFreeMap (נתוני OpenStreetMap):
+   בניינים, כבישים, פארקים ועצים. הבניין של הנכס מודגש, וקשתות יוצאות ממנו
+   לנקודות העניין שהסוכן/ת אישר/ה (property_area_get / property_area_save).
+
+   * הגבהים משוערים: ב-OSM כמעט אין מספר קומות בישראל, ולכן גובה לפי שטח
+     הבניין. ההסתייגות "גובה הבניינים משוער" נשארת תמיד על המסך.
+   * המצלמה מסתכלת מתוך השכונה החוצה: מהצד הרחוק מהכביש הראשי הקרוב, כדי
+     שהכביש לא יהיה בפרונט (בקשת תומר, 13.12.2026).
+   * ‏?edit=1: עורך לסוכן/ת. ההצעות מגיעות מהדפדפן - נקודות בשכבת ה-poi של
+     האריחים, ומאגר מוסדות החינוך של משרד החינוך ב-data.gov.il (ITM, ולכן
+     proj4). הבדיקה של מה נשמר - במסד, ב-property_area_save.
+   * ‏CATS זהה לרשימה ב-property_area_save. קטגוריה חדשה נכנסת לשניהם.
+   ============================================================================ */
+(function(){
+'use strict';
+var SUPABASE_URL='https://obookujgolazrwycsiyn.supabase.co';
+var SUPABASE_ANON_KEY='sb_publishable_oq0dgmwKy83K7sDO3hoDMA_VpSnR5Fx';
+/* אותו קובץ ואותו SRI כמו ב-assets/tour3d.js */
+var THREE_SRI='sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu';
+var THREE_SRC=['https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js','https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'];
+/* אותה הגדרה כמו ITM_DEF ב-assets/govmap.js וב-_shared/geocode/itm.ts */
+var PROJ4_SRC='https://cdn.jsdelivr.net/npm/proj4@2.9.0/dist/proj4.js';
+var ITM_DEF='+proj=tmerc +lat_0=31.7343936111111 +lon_0=35.2045169444444 +k=1.0000067 +x_0=219529.584 +y_0=626907.39 +ellps=GRS80 +towgs84=23.772,17.49,17.859,-0.3132,-1.85274,1.67299,-5.4262 +units=m +no_defs +type=crs';
+var MOE_URL='https://data.gov.il/api/3/action/datastore_search';
+var MOE_RESOURCE='2055063b-93e8-4d6a-b2c5-c253d18c0cf6';   /* "מוסדות חינוך", משרד החינוך */
+var TILEJSON='https://tiles.openfreemap.org/planet';
+var Z=14,RADIUS=900,MAX_POIS=10,SUGGEST_M=1200;
+var CATS={
+  edu:{n:'חינוך',i:'🎓',c:'#2563eb'},
+  bus:{n:'תחבורה',i:'🚆',c:'#7c3aed'},
+  park:{n:'פארקים',i:'🌳',c:'#16a34a'},
+  sport:{n:'פנאי וספורט',i:'🏀',c:'#ea580c'},
+  shop:{n:'קניות',i:'🛒',c:'#db2777'},
+  worship:{n:'בתי כנסת',i:'🕍',c:'#a16207'},
+  health:{n:'בריאות',i:'🩺',c:'#0891b2'}
+};
+var Q=new URLSearchParams(location.search);
+var PID=Q.get('p')||'',EDIT=Q.get('edit')==='1',EMBED=Q.get('embed')==='1';
+var $=function(id){return document.getElementById(id)};
+var sb=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY):null;
+function esc(s){return escapeHtml(s)}
+function heText(e){return window.FriendlyError?FriendlyError.text(e):'משהו השתבש. נסו שוב.'}
+
+function fail(msg){$('a3Load').hidden=true;$('a3Fail').hidden=false;$('a3FailMsg').textContent=msg}
+function loadScript(src,sri){
+  return new Promise(function(ok,no){
+    var s=document.createElement('script');if(sri){s.integrity=sri;s.crossOrigin='anonymous'}s.referrerPolicy='no-referrer';
+    s.onload=function(){ok()};s.onerror=function(){no(new Error('script'))};s.src=src;document.head.appendChild(s);
+  });
+}
+function loadThree(i){
+  i=i||0;if(window.THREE)return Promise.resolve();
+  if(i>=THREE_SRC.length)return Promise.reject(new Error('three'));
+  return loadScript(THREE_SRC[i],THREE_SRI).catch(function(){return loadThree(i+1)});
+}
+
+/* ---------------- אריח וקטורי (Mapbox Vector Tile) ----------------
+   מפענח מינימלי: שכבות, תכונות, תגיות וגיאומטריה. בלי ספרייה, כי MapLibre
+   (שכבר באתר) אינו חושף את המפענח שלו. */
+function Pbf(b){this.b=b;this.p=0}
+Pbf.prototype.varint=function(){var v=0,s=1,x;do{x=this.b[this.p++];v+=(x&127)*s;s*=128}while(x&128);return v};
+Pbf.prototype.bytes=function(){var n=this.varint(),st=this.p;this.p+=n;return this.b.subarray(st,st+n)};
+Pbf.prototype.skip=function(w){if(w===0)this.varint();else if(w===1)this.p+=8;else if(w===2)this.p+=this.varint();else if(w===5)this.p+=4;else throw new Error('wire')};
+var TD=new TextDecoder();
+function packed(b){var r=new Pbf(b),o=[];while(r.p<b.length)o.push(r.varint());return o}
+function readValue(b){
+  var r=new Pbf(b),v=null;
+  while(r.p<b.length){var t=r.varint(),f=t>>3,w=t&7;
+    if(f===1)v=TD.decode(r.bytes());
+    else if(f===2){v=new DataView(b.buffer,b.byteOffset+r.p,4).getFloat32(0,true);r.p+=4}
+    else if(f===3){v=new DataView(b.buffer,b.byteOffset+r.p,8).getFloat64(0,true);r.p+=8}
+    else if(f===4||f===5)v=r.varint();
+    else if(f===6){var z=r.varint();v=(z%2)?-(z+1)/2:z/2}
+    else if(f===7)v=!!r.varint();
+    else r.skip(w)}
+  return v;
+}
+function readTile(buf,want){
+  var r=new Pbf(new Uint8Array(buf)),out={};
+  while(r.p<r.b.length){var t=r.varint();
+    if((t>>3)!==3){r.skip(t&7);continue}
+    var lb=r.bytes(),l=new Pbf(lb),name='',feats=[],keys=[],vals=[],ext=4096;
+    while(l.p<lb.length){var lt=l.varint(),lf=lt>>3;
+      if(lf===1)name=TD.decode(l.bytes());else if(lf===2)feats.push(l.bytes());else if(lf===3)keys.push(TD.decode(l.bytes()));
+      else if(lf===4)vals.push(readValue(l.bytes()));else if(lf===5)ext=l.varint();else l.skip(lt&7)}
+    if(want.indexOf(name)<0)continue;
+    out[name]=feats.map(function(fb){
+      var f=new Pbf(fb),tags=[],type=0,geom=[];
+      while(f.p<fb.length){var ft=f.varint(),ff=ft>>3;
+        if(ff===2)tags=packed(f.bytes());else if(ff===3)type=f.varint();else if(ff===4)geom=packed(f.bytes());else f.skip(ft&7)}
+      var props={};for(var i=0;i+1<tags.length;i+=2)props[keys[tags[i]]]=vals[tags[i+1]];
+      return {type:type,props:props,geom:geom,ext:ext};
+    });
+  }
+  return out;
+}
+/* פקודות הגיאומטריה -> קווים (מערכים של [x,y] באריח) */
+function lines(g){
+  var out=[],cur=null,x=0,y=0,i=0;
+  while(i<g.length){var c=g[i++],id=c&7,n=c>>3;
+    if(id===7){if(cur&&cur.length)cur.push(cur[0]);continue}
+    for(var k=0;k<n;k++){var dx=g[i++],dy=g[i++];x+=(dx%2)?-(dx+1)/2:dx/2;y+=(dy%2)?-(dy+1)/2:dy/2;
+      if(id===1){cur=[];out.push(cur)}cur.push([x,y])}}
+  return out;
+}
+function ringArea(r){var a=0;for(var i=0,j=r.length-1;i<r.length;j=i++)a+=(r[j][0]-r[i][0])*(r[j][1]+r[i][1]);return a/2}
+
+/* ---------------- הנתונים סביב הנכס ---------------- */
+var LAT,LNG,MLAT=111320,MLNG;
+function toLocal(lng,lat){return [(lng-LNG)*MLNG,(lat-LAT)*MLAT]}
+function toLngLat(x,y){return [LNG+x/MLNG,LAT+y/MLAT]}
+function tileXY(lat,lng){var n=Math.pow(2,Z);return [(lng+180)/360*n,(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*n]}
+
+async function fetchArea(){
+  var tj=await (await fetch(TILEJSON)).json();var tpl=tj&&tj.tiles&&tj.tiles[0];if(!tpl)throw new Error('tilejson');
+  var dLat=(RADIUS+200)/MLAT,dLng=(RADIUS+200)/MLNG;
+  var a=tileXY(LAT+dLat,LNG-dLng),b=tileXY(LAT-dLat,LNG+dLng),jobs=[];
+  for(var tx=Math.floor(a[0]);tx<=Math.floor(b[0]);tx++)for(var ty=Math.floor(a[1]);ty<=Math.floor(b[1]);ty++)(function(tx,ty){
+    jobs.push(fetch(tpl.replace('{z}',Z).replace('{x}',tx).replace('{y}',ty)).then(function(r){if(!r.ok)throw new Error('tile');return r.arrayBuffer()})
+      .then(function(buf){return {tx:tx,ty:ty,l:readTile(buf,['building','transportation','park','landcover','water','poi'])}}));
+  })(tx,ty);
+  var tiles=await Promise.all(jobs),A={B:[],R:[],G:[],W:[],P:[]},seenB={},n=Math.pow(2,Z);
+  tiles.forEach(function(t){
+    function conv(p,ext){var px=(t.tx+p[0]/ext)/n,py=(t.ty+p[1]/ext)/n,lng=px*360-180,lat=Math.atan(Math.sinh(Math.PI*(1-2*py)))*180/Math.PI;return toLocal(lng,lat)}
+    function each(name,fn){(t.l[name]||[]).forEach(function(f){fn(f,lines(f.geom).map(function(l){return l.map(function(p){return conv(p,f.ext)})}))})}
+    each('building',function(f,ls){ls.forEach(function(r){
+      if(r.length<4)return;var ar=ringArea(r);if(ar>=0)return;   /* חיצוני: נגד כיוון השעון אחרי היפוך ציר ה-y */
+      var cx=0,cy=0;r.forEach(function(p){cx+=p[0];cy+=p[1]});cx/=r.length;cy/=r.length;
+      if(Math.hypot(cx,cy)>RADIUS+150)return;
+      var key=Math.round(cx/3)+':'+Math.round(cy/3);if(seenB[key])return;seenB[key]=1;
+      A.B.push({r:r,c:[cx,cy],a:-ar,h:+f.props.render_height||0});
+    })});
+    each('transportation',function(f,ls){if(f.type!==2)return;ls.forEach(function(l){if(l.some(function(p){return Math.hypot(p[0],p[1])<RADIUS+300}))A.R.push({c:f.props.class,l:l,b:f.props.brunnel})})});
+    each('park',function(f,ls){if(f.type===3)ls.forEach(function(r){if(ringArea(r)<0)A.G.push(r)})});
+    each('landcover',function(f,ls){if(f.type===3&&/grass|wood|farmland/.test(f.props.class||''))ls.forEach(function(r){if(ringArea(r)<0)A.G.push(r)})});
+    each('water',function(f,ls){if(f.type===3)ls.forEach(function(r){if(ringArea(r)<0)A.W.push(r)})});
+    each('poi',function(f,ls){var p=ls[0]&&ls[0][0];if(p&&f.props.name&&Math.hypot(p[0],p[1])<SUGGEST_M)A.P.push({p:p,c:f.props.class,s:f.props.subclass,n:f.props['name:he']||f.props.name})});
+  });
+  return A;
+}
+
+/* קטגוריה לנקודה בשכבת ה-poi של OpenMapTiles, או null */
+function osmCat(p){
+  var c=p.c,s=p.s||'';
+  if(c==='railway'&&/station|halt/.test(s))return 'bus';
+  if(c==='park'&&s==='park')return 'park';
+  if(c==='school'||c==='college')return 'edu';
+  if(c==='place_of_worship')return 'worship';
+  if(c==='sports_centre'||c==='swimming_pool'||c==='stadium'||c==='library'||(c==='town_hall'&&s==='community_centre'))return 'sport';
+  if(c==='grocery'&&/supermarket|marketplace/.test(s))return 'shop';
+  if(c==='shop'&&s==='mall')return 'shop';
+  if(c==='hospital'||c==='pharmacy'||c==='doctors')return 'health';
+  return null;
+}
+
+/* ---------------- הסצנה ---------------- */
+var T,R,SC,CAM,W,H,SITE=null,TGT,ARCS=[],LABS=[],ON={},view={az:0,el:1.1,d:900},introT=1,need=true;
+function walkMin(d){return Math.max(1,Math.round(d*1.3/80))}
+
+function heightOf(b,i){
+  if(b.h&&b.h!==5)return b.h;            /* render_height אמיתי. 5 הוא ברירת המחדל של OpenMapTiles */
+  var r=((i*2654435761)>>>0)/4294967296,a=b.a;
+  var f=a<150?1+Math.round(r):a<350?2+Math.round(r*2):a<900?4+Math.round(r*4):3+Math.round(r*3);
+  return f*3.1;
+}
+function winTex(){
+  var c=document.createElement('canvas');c.width=64;c.height=64;var x=c.getContext('2d');
+  x.fillStyle='#f3efe6';x.fillRect(0,0,64,64);x.fillStyle='#9aa3ab';
+  for(var i=0;i<4;i++)for(var j=0;j<2;j++)x.fillRect(4+i*15,8+j*32,9,14);
+  var t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;return t;
+}
+function shape(r){var s=new T.Shape();r.forEach(function(q,i){i?s.lineTo(q[0],q[1]):s.moveTo(q[0],q[1])});return s}
+function flat(r,col,y){var g=new T.ShapeGeometry(shape(r));g.rotateX(-Math.PI/2);var m=new T.Mesh(g,new T.MeshLambertMaterial({color:col}));m.position.y=y;m.receiveShadow=true;SC.add(m);return m}
+function inPoly(poly,x,y){var c=false;for(var i=0,j=poly.length-1;i<poly.length;j=i++){var xi=poly[i][0],yi=poly[i][1],xj=poly[j][0],yj=poly[j][1];if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)c=!c}return c}
+var ROAD_W={motorway:16,trunk:14,primary:12,secondary:10,tertiary:8,minor:6,service:4,track:3,path:1.6,rail:3};
+var MAJOR={motorway:1,trunk:1,primary:1,secondary:1};
+
+function buildScene(A,site){
+  W=$('a3Stage').clientWidth;H=$('a3Stage').clientHeight;
+  R=new T.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(2,devicePixelRatio||1));R.setSize(W,H);
+  R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap;
+  $('a3Stage').prepend(R.domElement);
+  SC=new T.Scene();SC.background=new T.Color('#e9e4d8');SC.fog=new T.Fog('#e9e4d8',1300,2600);
+  CAM=new T.PerspectiveCamera(W<H?44:34,W/H,5,4000);
+  SC.add(new T.HemisphereLight('#fffaf0','#b9b29f',.62));
+  var sun=new T.DirectionalLight('#fff3df',.72);sun.position.set(-260,420,180);sun.castShadow=true;
+  Object.assign(sun.shadow.camera,{left:-700,right:700,top:700,bottom:-700,near:10,far:1500});sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-0.0006;SC.add(sun);
+
+  var ground=new T.Mesh(new T.CircleGeometry(2600,48),new T.MeshLambertMaterial({color:'#e3dccb'}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;SC.add(ground);
+  A.G.forEach(function(r){flat(r,'#bcd29a',.15)});
+  A.W.forEach(function(r){flat(r,'#9cc3d9',.2)});
+
+  /* כבישים: רצועות שטוחות, וקו מקווקו באמצע כביש ראשי */
+  var asph=new T.MeshLambertMaterial({color:'#5b5a57'}),railM=new T.MeshLambertMaterial({color:'#7d7368'}),pathM=new T.MeshLambertMaterial({color:'#efe7d6'}),dash=new T.MeshBasicMaterial({color:'#f5f1e6'});
+  var box=new T.BoxGeometry(1,1,1);
+  A.R.forEach(function(rd){
+    var w=ROAD_W[rd.c]||5,mat=rd.c==='rail'?railM:rd.c==='path'?pathM:asph,y=rd.b==='bridge'?3:.3;
+    for(var i=0;i<rd.l.length-1;i++){var a=rd.l[i],b=rd.l[i+1],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy);if(L<.1)continue;
+      var m=new T.Mesh(box,mat);m.scale.set(L+w*.5,.2,w);m.position.set((a[0]+b[0])/2,y,-(a[1]+b[1])/2);m.rotation.y=Math.atan2(dy,dx);m.receiveShadow=true;SC.add(m);
+      if(w>=10)for(var s=6;s<L;s+=12){var d=new T.Mesh(box,dash);d.scale.set(4,.22,.5);d.position.set(a[0]+dx*s/L,y+.05,-(a[1]+dy*s/L));d.rotation.y=m.rotation.y;SC.add(d)}}
+  });
+
+  /* בניינים */
+  var wt=winTex(),roofM=new T.MeshLambertMaterial({color:'#d9d2c4'}),roofSite=new T.MeshLambertMaterial({color:'#5eead4'});
+  A.B.forEach(function(b,i){
+    var isSite=b===site,h=isSite?site.hh:heightOf(b,i);
+    var g=new T.ExtrudeGeometry(shape(b.r),{depth:h,bevelEnabled:false});g.rotateX(-Math.PI/2);
+    var pos=g.attributes.position,nor=g.attributes.normal,uv=g.attributes.uv;
+    for(var k=0;k<pos.count;k++)if(Math.abs(nor.getY(k))<.5){var along=Math.abs(nor.getX(k))>Math.abs(nor.getZ(k))?pos.getZ(k):pos.getX(k);uv.setXY(k,along/4,pos.getY(k)/3.1)}
+    var wall=new T.MeshLambertMaterial({map:wt,color:isSite?'#8fe3d6':'#ece6da'});
+    var m=new T.Mesh(g,[isSite?roofSite:roofM,wall]);m.castShadow=m.receiveShadow=true;SC.add(m);
+    if(isSite){var pts=b.r.map(function(q){return new T.Vector3(q[0],h+.4,-q[1])});SC.add(new T.Line(new T.BufferGeometry().setFromPoints(pts),new T.LineBasicMaterial({color:'#0f766e'})));
+      var lot=new T.Mesh(new T.ShapeGeometry(shape(b.r.map(function(q){return [b.c[0]+(q[0]-b.c[0])*1.35,b.c[1]+(q[1]-b.c[1])*1.35]}))),new T.MeshBasicMaterial({color:'#14b8a6',transparent:true,opacity:.35}));
+      lot.geometry.rotateX(-Math.PI/2);lot.position.y=.4;SC.add(lot)}
+  });
+
+  /* עצים: בפארקים ולאורך רחובות. בלי עצים בתוך בניין */
+  var spots=[],rnd=(function(s){return function(){s=(s*1103515245+12345)&0x7fffffff;return s/0x7fffffff}})(7);
+  A.G.forEach(function(r){var xs=r.map(function(p){return p[0]}),ys=r.map(function(p){return p[1]}),x0=Math.min.apply(0,xs),x1=Math.max.apply(0,xs),y0=Math.min.apply(0,ys),y1=Math.max.apply(0,ys);
+    var n=Math.min(60,Math.round((x1-x0)*(y1-y0)/500));for(var i=0;i<n;i++){var x=x0+rnd()*(x1-x0),y=y0+rnd()*(y1-y0);if(inPoly(r,x,y))spots.push([x,y])}});
+  A.R.forEach(function(rd){if(!/minor|tertiary|secondary/.test(rd.c||''))return;var w=(ROAD_W[rd.c]||6)/2+3;
+    for(var i=0;i<rd.l.length-1;i++){var a=rd.l[i],b=rd.l[i+1],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy);if(L<1)continue;
+      for(var s=7;s<L;s+=16){var nx=-dy/L,ny=dx/L,px=a[0]+dx*s/L,py=a[1]+dy*s/L;spots.push([px+nx*w,py+ny*w],[px-nx*w,py-ny*w])}}});
+  spots=spots.filter(function(p){return Math.hypot(p[0],p[1])<RADIUS&&!A.B.some(function(b){return Math.abs(b.c[0]-p[0])<60&&Math.abs(b.c[1]-p[1])<60&&inPoly(b.r,p[0],p[1])})}).slice(0,2500);
+  if(spots.length){
+    var crown=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshLambertMaterial({color:'#5f9a4a'}),spots.length);crown.castShadow=true;
+    var mtx=new T.Matrix4();spots.forEach(function(p,i){var s=2.4+rnd()*1.6;mtx.compose(new T.Vector3(p[0],2+s,-p[1]),new T.Quaternion(),new T.Vector3(s,s*.9,s));crown.setMatrixAt(i,mtx)});SC.add(crown);
+  }
+
+  /* מבט מתוך השכונה: המצלמה בצד הרחוק מהכביש הראשי הקרוב */
+  var best=null;
+  A.R.forEach(function(rd){if(!MAJOR[rd.c])return;for(var i=0;i<rd.l.length-1;i++){var a=rd.l[i],b=rd.l[i+1],dx=b[0]-a[0],dy=b[1]-a[1],L2=dx*dx+dy*dy;if(!L2)continue;
+    var t=Math.max(0,Math.min(1,((site.c[0]-a[0])*dx+(site.c[1]-a[1])*dy)/L2)),px=a[0]+dx*t,py=a[1]+dy*t,d=Math.hypot(px-site.c[0],py-site.c[1]);
+    if(d<350&&(!best||d<best.d))best={d:d,x:px-site.c[0],y:py-site.c[1]}}});
+  /* במערכת של three: x מזרח, z = -צפון. המצלמה בכיוון ההפוך לכביש */
+  view.az=best?Math.atan2(best.y,-best.x):2.2;
+  TGT=new T.Vector3(site.c[0],10,-site.c[1]);
+}
+
+/* ---------------- קשתות ותוויות ---------------- */
+function clearArcs(){ARCS.forEach(function(a){SC.remove(a.m);SC.remove(a.ring);a.m.geometry.dispose()});ARCS=[];
+  LABS=LABS.filter(function(l){if(l.poi){l.d.remove();return false}return true})}
+function addLabel(html,x,y,h,cls,color){
+  var d=document.createElement('div');d.className='a3-lab '+(cls||'');d.innerHTML=html+'<div class="stem"></div><div class="dot"></div>';
+  if(color)d.style.setProperty('--c',color);$('a3Labs').appendChild(d);
+  var l={d:d,v:new T.Vector3(x,h,-y)};LABS.push(l);return l;
+}
+function drawPois(pois){
+  clearArcs();
+  var S0=new T.Vector3(SITE.c[0],SITE.hh+1,-SITE.c[1]);
+  pois.forEach(function(p,j){
+    var C=CATS[p.k];if(!C)return;var xy=toLocal(p.lng,p.lat),d=Math.hypot(xy[0]-SITE.c[0],xy[1]-SITE.c[1]);
+    var E=new T.Vector3(xy[0],1.5,-xy[1]),M=S0.clone().lerp(E,.5);M.y=SITE.hh+8+d*.12;
+    var g=new T.TubeGeometry(new T.QuadraticBezierCurve3(S0,M,E),80,2.2,8,false);
+    var m=new T.Mesh(g,new T.MeshBasicMaterial({color:C.c}));SC.add(m);
+    var ring=new T.Mesh(new T.RingGeometry(6,9,32),new T.MeshBasicMaterial({color:C.c,side:T.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.set(E.x,1.2,E.z);SC.add(ring);
+    var l=addLabel('<div class="card"><i>'+C.i+'</i>'+esc(p.n)+'<small>'+walkMin(d)+' דק\' הליכה · '+Math.round(d/10)*10+' מ\'</small></div>',xy[0],xy[1],14,'poi',C.c);
+    l.poi=true;l.k=p.k;
+    ARCS.push({k:p.k,m:m,ring:ring,l:l,n:g.index.count,j:j});
+  });
+  renderChips(pois);need=true;
+}
+function renderChips(pois){
+  var have={};pois.forEach(function(p){have[p.k]=1});
+  var box=$('a3Chips');box.replaceChildren();
+  Object.keys(CATS).forEach(function(k){if(!have[k])return;if(!(k in ON))ON[k]=true;
+    var C=CATS[k],b=document.createElement('button');b.type='button';b.className='a3-chip'+(ON[k]?' on':'');b.style.setProperty('--c',C.c);
+    b.textContent=C.i+' '+C.n;b.setAttribute('aria-pressed',ON[k]?'true':'false');
+    b.addEventListener('click',function(){ON[k]=!ON[k];b.classList.toggle('on',ON[k]);b.setAttribute('aria-pressed',ON[k]?'true':'false');need=true});
+    box.appendChild(b)});
+  box.hidden=!box.children.length;
+}
+
+/* ---------------- מצלמה ומסגרת ---------------- */
+function frameCam(e){
+  if(e==null)e=1;
+  var d=view.d*(1.6-.6*e),el=view.el+(1.35-view.el)*(1-e);
+  CAM.position.set(TGT.x+Math.cos(view.az)*Math.cos(el)*d,TGT.y+Math.sin(el)*d,TGT.z+Math.sin(view.az)*Math.cos(el)*d);
+  CAM.lookAt(TGT);CAM.updateMatrixWorld();
+}
+function frame(){
+  var e=introT<.5?2*introT*introT:1-Math.pow(-2*introT+2,2)/2;
+  frameCam(e);
+  var grow=Math.max(0,Math.min(1,(introT-.35)/.6))*1.5;
+  ARCS.forEach(function(a){var on=ON[a.k]!==false,f=on?Math.max(0,Math.min(1,(grow-a.j*.1)/.4)):0;
+    a.m.visible=a.ring.visible=f>0;a.m.geometry.setDrawRange(0,Math.floor(a.n*f/6)*6);a.ring.scale.setScalar(f>=1?1:.01);
+    a.l.hide=!on;a.l.d.style.opacity=on?Math.max(0,(f-.75)/.25):0});
+  R.render(SC,CAM);place();
+}
+function place(){
+  var placed=[];
+  LABS.slice().sort(function(a,b){return a.poi===b.poi?0:a.poi?1:-1}).forEach(function(l){
+    var v=l.v.clone().project(CAM),vis=!l.hide&&v.z<1&&Math.abs(v.x)<1.05&&Math.abs(v.y)<1.05;
+    l.d.style.display=vis?'':'none';if(!vis)return;
+    var x=Math.min(W-80,Math.max(80,(v.x+1)/2*W)),y=(1-v.y)/2*H,stem=34,cw=l.d.firstChild.offsetWidth||140,ch=(l.d.firstChild.offsetHeight||40)+6;
+    /* תווית שעולה על תווית קודמת עולה למעלה, עד שלוש קומות */
+    for(var t=0;t<3;t++){var top=y-stem-ch,hit=placed.some(function(p){return Math.abs(p.x-x)<(p.w+cw)/2&&top<p.b&&top+ch>p.t});if(!hit)break;stem+=ch}
+    l.d.querySelector('.stem').style.height=stem+'px';l.d.style.left=x+'px';l.d.style.top=y+'px';
+    placed.push({x:x,w:cw,t:y-stem-ch,b:y-stem});
+  });
+}
+var lastT=0;
+function loop(now){
+  /* הפתיח לפי זמן ולא לפי פריימים: בטלפון איטי הוא נמשך אותן 3.5 שניות */
+  if(introT<1&&lastT){introT=Math.min(1,introT+Math.min(100,now-lastT)/3500);need=true}
+  lastT=now||0;
+  if(need){need=false;frame()}
+  requestAnimationFrame(loop);
+}
+function fit(){
+  /* המרכז: באמצע בין הבניין לנקודות. המרחק: הקטן שבו כל הנקודות והבניין בתוך המסך */
+  var pts=[[SITE.c[0],SITE.c[1]]].concat(STATE.pois.map(function(p){return toLocal(p.lng,p.lat)}));
+  var xs=pts.map(function(p){return p[0]}),ys=pts.map(function(p){return p[1]});
+  var cx=(Math.min.apply(0,xs)+Math.max.apply(0,xs))/2,cy=(Math.min.apply(0,ys)+Math.max.apply(0,ys))/2;
+  TGT.set((cx+SITE.c[0])/2,10,-(cy+SITE.c[1])/2);
+  view.el=W<H?1.0:.85;introT=1;
+  /* בטלפון לאורך המסך צר: מנסים גם לסובב עד כ-45 מעלות מהכיוון שנבחר (הצד הרחוק מהכביש),
+     ובוחרים את הקרוב ביותר שבו הכול נכנס. סטייה מהכיוון עולה קצת, כדי לא לסובב בלי צורך */
+  var az0=view.az,best=null;
+  for(var k=0;k<=8;k++){var az=az0+(k%2?1:-1)*Math.ceil(k/2)*.2;view.az=az;
+    for(var d=420;d<=2000;d+=40){view.d=d;frameCam();
+      if(pts.every(function(p){var v=new T.Vector3(p[0],0,-p[1]).project(CAM);return Math.abs(v.x)<.8&&v.y>-.82&&v.y<.62})){
+        var score=d*(1+Math.abs(az-az0)*.25);if(!best||score<best.s)best={s:score,az:az,d:d};break}}}
+  view.az=best?best.az:az0;view.d=best?best.d:1400;
+  /* ערפל לפי המרחק, כדי שמבט רחוק לא ייבלע בו */
+  SC.fog.near=view.d*1.25;SC.fog.far=view.d*2.6;
+}
+function controls(el){
+  var pts={},last=null,pinch=0;
+  el.addEventListener('pointerdown',function(e){if(EDIT&&addMode)return;pts[e.pointerId]=[e.clientX,e.clientY];el.setPointerCapture(e.pointerId);introT=1});
+  el.addEventListener('pointermove',function(e){if(!pts[e.pointerId])return;var p=pts[e.pointerId],ids=Object.keys(pts);
+    if(ids.length===1){view.az+=(e.clientX-p[0])*.006;view.el=Math.max(.35,Math.min(1.4,view.el+(e.clientY-p[1])*.004))}
+    pts[e.pointerId]=[e.clientX,e.clientY];
+    if(ids.length===2){var a=pts[ids[0]],b=pts[ids[1]],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)view.d=Math.max(200,Math.min(1800,view.d*pinch/d));pinch=d}
+    need=true});
+  function up(e){delete pts[e.pointerId];pinch=0}
+  el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
+  el.addEventListener('wheel',function(e){e.preventDefault();view.d=Math.max(200,Math.min(1800,view.d*(e.deltaY>0?1.1:.9)));introT=1;need=true},{passive:false});
+  addEventListener('resize',function(){W=$('a3Stage').clientWidth;H=$('a3Stage').clientHeight;R.setSize(W,H);CAM.aspect=W/H;CAM.fov=W<H?44:34;CAM.updateProjectionMatrix();need=true});
+}
+
+/* ---------------- עורך ---------------- */
+var STATE={pois:[],published:false,eligible:false},SUG=[],addMode=false;
+function key(p){return p.k+':'+p.n}
+async function suggestions(A,city){
+  var list=[];
+  A.P.forEach(function(p){var k=osmCat(p);if(!k)return;var ll=toLngLat(p.p[0],p.p[1]),nm=String(p.n);
+    if(p.c==='railway'&&nm.indexOf('רכבת')<0)nm='תחנת רכבת '+nm.replace(/\s*\(.*\)\s*$/,'');
+    list.push({k:k,n:nm.slice(0,40),lat:ll[1],lng:ll[0],src:'osm',x:p.p[0],y:p.p[1],d:Math.hypot(p.p[0]-SITE.c[0],p.p[1]-SITE.c[1])})});
+  try{
+    var moe=await moeNear(city);list=list.filter(function(o){return o.k!=='edu'||!moe.some(function(m){return Math.hypot(m.x-o.x,m.y-o.y)<150})}).concat(moe);
+  }catch(e){console.warn('מאגר מוסדות החינוך לא נטען',e);$('a3MoeNote').hidden=false}
+  /* אותו שם ואותה קטגוריה: הקרובה בלבד */
+  var seen={};list.sort(function(a,b){return a.d-b.d});
+  return list.filter(function(o){var k2=key(o);if(seen[k2]||o.d>SUGGEST_M)return false;seen[k2]=1;return true});
+}
+async function moeNear(city){
+  if(!window.proj4)await loadScript(PROJ4_SRC);
+  var u=MOE_URL+'?resource_id='+MOE_RESOURCE+'&limit=1500&filters='+encodeURIComponent(JSON.stringify({ISV_SHEM_ISHUV:city}));
+  var r=await fetch(u);if(!r.ok)throw new Error('moe');var j=await r.json();
+  return ((j.result&&j.result.records)||[]).filter(function(x){return x.TEUR_STATUS==='פעיל'&&+x.X&&+x.Y&&/גן ילדים|בית ספר/.test(x.TEUR_TAT_SUG_MISGERET||'')})
+    .map(function(x){var ll=proj4(ITM_DEF,'WGS84',[+x.X,+x.Y]),xy=toLocal(ll[0],ll[1]);
+      return {k:'edu',n:String(x.SHEM_MOSAD||'').slice(0,40),lat:ll[1],lng:ll[0],src:'moe',x:xy[0],y:xy[1],d:Math.hypot(xy[0]-SITE.c[0],xy[1]-SITE.c[1])}})
+    .filter(function(o){return o.n&&o.d<SUGGEST_M});
+}
+function renderEditor(){
+  var chosen={};STATE.pois.forEach(function(p){chosen[key(p)]=1});
+  var all=STATE.pois.filter(function(p){return !SUG.some(function(s){return key(s)===key(p)})}).map(function(p){var xy=toLocal(p.lng,p.lat);return Object.assign({d:Math.hypot(xy[0]-SITE.c[0],xy[1]-SITE.c[1])},p)}).concat(SUG);
+  var box=$('a3List');box.replaceChildren();
+  Object.keys(CATS).forEach(function(k){
+    var rows=all.filter(function(o){return o.k===k});if(!rows.length)return;
+    var h=document.createElement('h3');h.textContent=CATS[k].i+' '+CATS[k].n;box.appendChild(h);
+    rows.slice(0,k==='edu'?14:8).forEach(function(o){
+      var lab=document.createElement('label');lab.className='a3-row';
+      var cb=document.createElement('input');cb.type='checkbox';cb.checked=!!chosen[key(o)];
+      cb.addEventListener('change',function(){
+        if(cb.checked){if(STATE.pois.length>=MAX_POIS){cb.checked=false;say('עד '+MAX_POIS+' נקודות. הסירו נקודה כדי להוסיף אחרת.');return}
+          STATE.pois.push({k:o.k,n:o.n,lat:o.lat,lng:o.lng,src:o.src})}
+        else STATE.pois=STATE.pois.filter(function(p){return key(p)!==key(o)});
+        dirty();drawPois(STATE.pois);});
+      var t=document.createElement('span');t.innerHTML=esc(o.n)+' <small>'+walkMin(o.d)+' דק\' · '+(o.src==='moe'?'משרד החינוך':o.src==='osm'?'מפה':'נוספה ידנית')+'</small>';
+      lab.append(cb,t);box.appendChild(lab);
+    });
+  });
+  $('a3Count').textContent=STATE.pois.length+' / '+MAX_POIS;
+  $('a3Status').textContent=STATE.published?'מוצג בדף הנכס':'טיוטה - לא מוצג בדף הנכס';
+  $('a3Publish').textContent=STATE.published?'עדכון בדף הנכס':'פרסום בדף הנכס';
+  $('a3Unpublish').hidden=!STATE.published;
+  $('a3Elig').hidden=STATE.eligible;$('a3Publish').disabled=!STATE.eligible;
+}
+var isDirty=false;
+function dirty(){isDirty=true;$('a3Count').textContent=STATE.pois.length+' / '+MAX_POIS}
+function say(m){var el=$('a3Say');el.textContent=m;el.hidden=!m}
+async function save(pub){
+  say('');var btns=document.querySelectorAll('.a3-actions button');btns.forEach(function(b){b.disabled=true});
+  try{
+    var r=await sb.rpc('property_area_save',{p_property_id:PID,p_pois:STATE.pois.map(function(p){return {k:p.k,n:p.n,lat:p.lat,lng:p.lng,src:p.src}}),p_published:pub});
+    if(r.error)throw r.error;
+    STATE.published=!!r.data.published;STATE.pois=r.data.pois||[];isDirty=false;
+    say(pub?'נשמר ומוצג בדף הנכס.':'נשמר.');
+  }catch(e){
+    var m=String(e&&e.message||'');
+    say(/not_eligible/.test(m)?'הנכס אינו זכאי להדמיה: נדרשים מפה בדף הנכס ומיקום מדויק.':/empty/.test(m)?'בחרו לפחות נקודה אחת לפני הפרסום.':/poi_too_far/.test(m)?'אחת הנקודות רחוקה מדי מהנכס (עד 2.5 ק"מ).':/not_allowed/.test(m)?'אין לך הרשאה לערוך את הנכס הזה.':heText(e));
+  }finally{btns.forEach(function(b){b.disabled=false});renderEditor();drawPois(STATE.pois)}
+}
+function setAdd(on){addMode=on;$('a3AddBtn').classList.toggle('on',on);$('a3AddHint').hidden=!on;document.body.classList.toggle('a3-adding',on)}
+function initEditor(A,city){
+  $('a3Edit').hidden=false;
+  $('a3Publish').addEventListener('click',function(){save(true)});
+  $('a3Draft').addEventListener('click',function(){save(false)});
+  $('a3Unpublish').addEventListener('click',function(){save(false)});
+  $('a3AddBtn').addEventListener('click',function(){setAdd(!addMode)});
+  $('a3AddCat').replaceChildren.apply($('a3AddCat'),Object.keys(CATS).map(function(k){var o=document.createElement('option');o.value=k;o.textContent=CATS[k].i+' '+CATS[k].n;return o}));
+  R.domElement.addEventListener('click',function(e){
+    if(!addMode)return;
+    var rc=R.domElement.getBoundingClientRect(),ray=new T.Raycaster(),v=new T.Vector2((e.clientX-rc.left)/W*2-1,-((e.clientY-rc.top)/H)*2+1);ray.setFromCamera(v,CAM);
+    var hit=new T.Vector3();if(!ray.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),0),hit))return;
+    var x=hit.x,y=-hit.z;if(Math.hypot(x,y)>2400){say('הנקודה רחוקה מדי מהנכס.');return}
+    var name=($('a3AddName').value||'').trim().slice(0,40);if(!name){say('כתבו שם לנקודה, ואז לחצו על המקום במפה.');$('a3AddName').focus();return}
+    if(STATE.pois.length>=MAX_POIS){say('עד '+MAX_POIS+' נקודות.');return}
+    var ll=toLngLat(x,y);STATE.pois.push({k:$('a3AddCat').value,n:name,lat:ll[1],lng:ll[0],src:'manual'});
+    $('a3AddName').value='';setAdd(false);
+    dirty();renderEditor();drawPois(STATE.pois);say('הנקודה נוספה. שמרו כדי שתישאר.');
+  });
+  addEventListener('beforeunload',function(e){if(isDirty){e.preventDefault();e.returnValue=''}});
+  renderEditor();
+  suggestions(A,city).then(function(s){SUG=s;$('a3SugLoad').hidden=true;renderEditor()});
+}
+
+/* ---------------- כניסה ---------------- */
+async function main(){
+  if(EMBED)document.body.classList.add('a3-embed');
+  if(!sb)return fail('הדף לא נטען. רעננו את הדף.');
+  if(!/^[0-9a-f-]{36}$/i.test(PID))return fail('הקישור אינו נכון.');
+  var threeP=loadThree();threeP.catch(function(){});
+  var r=await sb.rpc('property_area_get',{p_property_id:PID});
+  if(r.error)return fail(heText(r.error));
+  var d=r.data;
+  if(!d||d.lat==null)return fail(EDIT?'אין הרשאה לערוך את הנכס הזה, או שאין לו מיקום. התחברו ל-CRM עם החשבון של הנכס ופתחו שוב מכרטיס הנכס.':'ההדמיה אינה זמינה לנכס הזה.');
+  if(EDIT&&!d.can_edit)return fail('אין הרשאה לערוך את הנכס הזה.');
+  LAT=+d.lat;LNG=+d.lng;MLNG=111320*Math.cos(LAT*Math.PI/180);
+  STATE={pois:d.pois||[],published:!!d.published,eligible:!!d.eligible};
+  var A;
+  try{A=await fetchArea();await threeP}catch(e){console.warn(e);return fail('ההדמיה לא נטענה. בדקו את החיבור לרשת ורעננו.')}
+  T=window.THREE;
+  /* הבניין של הנכס: זה שהנקודה בתוכו, אחרת הקרוב עד 40 מ' */
+  var site=null,bd=1e9;A.B.forEach(function(b){var dd=inPoly(b.r,0,0)?0:Math.hypot(b.c[0],b.c[1]);if(dd<bd){bd=dd;site=b}});
+  if(!site||bd>40){site={r:[[-8,-8],[8,-8],[8,8],[-8,8],[-8,-8]],c:[0,0],a:256,h:0};A.B.push(site)}
+  site.hh=Math.max(heightOf(site,0),+d.floors>0?d.floors*3.1:27);
+  SITE=site;
+  if(EDIT)document.body.classList.add('a3-editing');
+  buildScene(A,site);
+  addLabel('<div class="card">'+esc(d.label||'הנכס')+(d.city?'<small>'+esc(d.city)+'</small>':'')+'</div>',site.c[0],site.c[1],site.hh+2,'site');
+  fit();
+  introT=Q.get('t')!=null?+Q.get('t'):(matchMedia('(prefers-reduced-motion: reduce)').matches?1:0);
+  drawPois(STATE.pois);
+  controls(R.domElement);
+  $('a3Load').hidden=true;$('a3Credit').innerHTML='© OpenStreetMap contributors'+(STATE.pois.some(function(p){return p.src==='moe'})||EDIT?' · מוסדות חינוך: משרד החינוך':'');
+  if(EDIT)initEditor(A,d.city||'');
+  requestAnimationFrame(loop);window.a3Ready=true;
+}
+/* סגירה: בתוך דף הנכס (iframe) ההורה סוגר. בדף עצמאי - חזרה, ואם אין לאן (לשונית חדשה מה-CRM) הכפתור לא מוצג */
+if(EMBED&&parent!==window){$('a3Close').addEventListener('click',function(){parent.postMessage('a3-close',location.origin)});
+  addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage('a3-close',location.origin)})}
+else if(history.length>1)$('a3Close').addEventListener('click',function(){history.back()});
+else $('a3Close').hidden=true;
+main().catch(function(e){console.error(e);fail('ההדמיה לא נטענה. רעננו את הדף.')});
+window.a3SetT=function(t){introT=+t;need=true;frame()};
+})();

@@ -2146,11 +2146,48 @@ async function initPropertyMap(p, addressText){
       note.textContent = addressText || '';
     }
     propMapReady = true;
+    mountArea3d(p);
   } catch(e){
     console.warn('מפת הנכס לא נטענה:', e);
     section.hidden = true;
   }
 }
+
+/* הסביבה בתלת-ממד (docs/area-3d.md): הכפתור עולה רק לנכס שהסוכן/ת פרסם/ה לו נקודות עניין
+   (property_area_get מחזירה null לכל השאר, וגם לפני שהמיגרציה רצה - אז שגיאה, ושום דבר לא מוצג).
+   ההדמיה עצמה (/area3d) היא ספריית 3D ואריחי מפה, ולכן נטענת רק בלחיצה */
+async function mountArea3d(p){
+  try{
+    const { data, error } = await sbClient().rpc('property_area_get', { p_property_id: p.id });
+    if (error || !data || !data.published || !(data.pois || []).length) return;
+  } catch(_){ return; }
+  const frame = document.querySelector('#mapSection .map-frame');
+  if (!frame || frame.querySelector('.map-area3d')) return;
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'map-area3d'; btn.textContent = '🏙️ הסביבה בתלת-ממד';
+  btn.addEventListener('click', ()=> openArea3d(p.id));
+  frame.appendChild(btn);
+}
+function openArea3d(id){
+  let ov = document.getElementById('area3dOverlay');
+  if (!ov){
+    ov = document.createElement('div'); ov.id = 'area3dOverlay'; ov.className = 'a3-overlay';
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'הסביבה בתלת-ממד');
+    const f = document.createElement('iframe'); f.title = 'הסביבה בתלת-ממד';
+    ov.appendChild(f); document.body.appendChild(ov);
+  }
+  ov.querySelector('iframe').src = '/area3d?p=' + encodeURIComponent(id) + '&embed=1';
+  ov.hidden = false; document.body.style.overflow = 'hidden';
+  ov.querySelector('iframe').focus();
+}
+function closeArea3d(){
+  const ov = document.getElementById('area3dOverlay');
+  if (!ov || ov.hidden) return;
+  ov.hidden = true; ov.querySelector('iframe').src = 'about:blank'; document.body.style.overflow = '';
+  document.querySelector('.map-area3d')?.focus({ preventScroll:true });
+}
+window.addEventListener('message', e=>{ if (e.origin === location.origin && e.data === 'a3-close') closeArea3d(); });
+document.addEventListener('keydown', e=>{ if (e.key === 'Escape') closeArea3d(); });
 
 function mapFullOpen(){
   const p = currentProperty;

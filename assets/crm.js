@@ -18309,6 +18309,18 @@ function buildPropertyCard(p, agentId){
     }
   }
 
+  /* הסביבה בתלת-ממד (docs/area-3d.md): העורך של נקודות העניין, בלשונית חדשה. אותה זכאות כמו
+     המפה בדף הנכס (מסלול בתשלום, נכס פעיל, מספר בית ומיקום) - ההגבלה עצמה ב-property_area_save
+     וב-property_area_eligible, וכאן רק לא מציעים מה שלא יוכל להתפרסם. מנהל/ת המשרד עורך/ת גם כן */
+  if (p.status === 'active' && p.lat && p.lng && p.house_number
+      && currentAgent && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium')){
+    addHubAction(hubRow, {
+      label:'סביבה בתלת-ממד', icon:'building',
+      title:'הדמיה של השכונה עם חיצים לגנים, בתי ספר, תחבורה ופארקים - מוצגת על המפה בדף הנכס',
+      href:'/area3d?p=' + encodeURIComponent(p.id) + '&edit=1', blank:true,
+    });
+  }
+
   // בלוק כלי ה-AI מוצג רק אם נכנס אליו משהו: במסלול החינמי, ועל נכס
   // שאינו פעיל, כל הכלים שלו מסוננים - וכותרת מעל שורה ריקה היא הבטחה
   // שלא נשמרת. ‏:empty ב-CSS לא היה עוזר כאן, כי הכותרת עצמה בפנים.
