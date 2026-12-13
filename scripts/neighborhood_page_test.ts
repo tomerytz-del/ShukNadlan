@@ -518,6 +518,37 @@ resetLastGood();
   check("כשל מדריך: 200 בלי הקישור ובלי noindex", res.status === 200
     && html.includes('data-ssr="1"') && !html.includes('class="hood-guide-link"') && !html.includes("noindex"));
 }
+{
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("articles_public")) {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, 5000);
+        const signal = init && init.signal;
+        if (!signal) return;
+        const abort = () => {
+          clearTimeout(timer);
+          reject(new DOMException("The operation was aborted.", "AbortError"));
+        };
+        if (signal.aborted) abort();
+        else signal.addEventListener("abort", abort, { once: true });
+      });
+      return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify(HOOD), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const started = Date.now();
+  const res = await handler(new Request(URL_HOOD), context());
+  const waited = Date.now() - started;
+  const html = await res.text();
+  const hoodJs = readFileSync(new URL("../assets/neighborhood.js", import.meta.url), "utf8");
+  check("מדריך איטי: לא מחזיק את התשובה, והכפתור התחתון לא נחסם", waited < 1000
+    && res.status === 200 && html.includes('data-ssr="1"') && html.includes("נכסים בשכונה")
+    && !html.includes('class="hood-guide-link"') && !html.includes('class="hood-guide"')
+    && hoodJs.includes("a.className = 'hood-guide'")
+    && hoodJs.includes("mountTopGuide(name, g.slug)")
+    && hoodJs.includes("mountGuide(name, g.slug)"));
+}
 
 if (failed) {
   console.error(`\n${failed} בדיקות נכשלו`);

@@ -60,8 +60,10 @@ function hood(): HoodRender {
   return (globalThis as unknown as { ShukHood: HoodRender }).ShukHood;
 }
 
-/* המדריך לא קובע את סטטוס הדף. כשל או תקרה: 200 בלי הקישור, בלי noindex. */
-const GUIDE_MS = 1200;
+/* המדריך לא קובע את סטטוס הדף ולא מחזיק את הבייט הראשון. תקרה קצרה:
+   אם השאילתה לא חזרה, הדף יוצא בלי הקישור העליון. הכפתור התחתון
+   (hood-guide) נשאר לדפדפן, כי הקישור העליון אינו נושא את המחלקה הזו. */
+const GUIDE_MS = 300;
 
 async function guideRows(slug: string): Promise<unknown[] | undefined> {
   const qfn = hood().guideQuery;
