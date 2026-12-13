@@ -291,19 +291,48 @@ function frame(){
   R.render(SC,CAM);place();
 }
 var PV=null;
+/* פריסת התוויות: לכל תווית כמה מקומות אפשריים - מעל הנקודה בשלושה גבהים, מתחתיה בשלושה, וכל אחד גם מוזז
+   הצידה (העמוד נשאר על הנקודה ונוגע בכרטיס). נבחר הראשון שלא חופף לכרטיס קודם ולא מכסה נקודה של תווית
+   אחרת, ושנשאר בתוך המסך מעל שורת ההסתייגות. בלי מקום נקי - זה שהחפיפה בו הכי קטנה. במסגרת המפה בדף
+   הנכס (טלפון) חמש תוויות מעל הנקודה בלבד כיסו זו את זו */
 function place(){
   if(!PV)PV=new T.Vector3();
-  var placed=[];
-  /* תווית הבניין נוספת לפני תוויות הנקודות, ולכן היא ממוקמת ראשונה בלי מיון */
+  var dots=[],BOT=H-(INLINE?44:72),TOP=INLINE?50:4;/* במסגרת: הפינות העליונות שייכות לכפתורי הדף */
   LABS.forEach(function(l){
-    var v=PV.copy(l.v).project(CAM),vis=!l.hide&&v.z<1&&Math.abs(v.x)<1.05&&Math.abs(v.y)<1.05;
-    l.d.style.display=vis?'':'none';if(!vis)return;
-    var x=Math.min(W-80,Math.max(80,(v.x+1)/2*W)),y=(1-v.y)/2*H,stem=34,cw=l.w||(l.w=l.d.firstChild.offsetWidth)||140,ch=(l.h||(l.h=l.d.firstChild.offsetHeight)||40)+6;
-    /* תווית שעולה על תווית קודמת עולה למעלה, עד שלוש קומות */
-    /* אבל לא מעבר לראש המסך: במסגרת נמוכה (דף הנכס) כרטיס שנדחף למעלה נחתך, וחפיפה עדיפה על כרטיס שאינו נקרא */
-    for(var t=0;t<3;t++){var top=y-stem-ch,hit=placed.some(function(p){return Math.abs(p.x-x)<(p.w+cw)/2&&top<p.b&&top+ch>p.t});if(!hit||top-ch<4)break;stem+=ch}
-    l.d.querySelector('.stem').style.height=stem+'px';l.d.style.left=x+'px';l.d.style.top=y+'px';
-    placed.push({x:x,w:cw,t:y-stem-ch,b:y-stem});
+    var v=PV.copy(l.v).project(CAM);l.vis=!l.hide&&v.z<1&&Math.abs(v.x)<1.05&&Math.abs(v.y)<1.05;
+    l.d.style.display=l.vis?'':'none';if(!l.vis)return;
+    l.x=(v.x+1)/2*W;l.y=(1-v.y)/2*H;dots.push(l);
+  });
+  function ov(a,b){var w=Math.min(a.r,b.r)-Math.max(a.l,b.l),h=Math.min(a.b,b.b)-Math.max(a.t,b.t);return w>0&&h>0?w*h:0}
+  /* המועמדים של כל תווית */
+  dots.forEach(function(l){
+    var x=l.x,y=l.y,cw=l.w||(l.w=l.d.firstChild.offsetWidth)||140,ch=(l.h||(l.h=l.d.firstChild.offsetHeight)||40)+6;
+    var sh=Math.max(0,cw/2-14),k=0;l.cand=[];
+    [[0,34],[0,34+ch],[0,34+2*ch],[1,26],[1,26+ch],[1,26+2*ch]].forEach(function(st){
+      [0,-sh,sh,-sh/2,sh/2].forEach(function(dx){
+        var c=x+dx,r={l:c-cw/2,r:c+cw/2,t:st[0]?y+st[1]:y-st[1]-ch,b:st[0]?y+st[1]+ch:y-st[1]};
+        /* סדר ההעדפה, ומחוץ למסך (או מתחת לכפתורים / להסתייגות) - כמעט אסור */
+        var base=k*3+(Math.max(0,TOP-r.t)+Math.max(0,r.b-BOT)+Math.max(0,4-r.l)+Math.max(0,r.r-(W-4)))*400;
+        dots.forEach(function(o){if(o!==l)base+=ov(r,{l:o.x-9,r:o.x+9,t:o.y-9,b:o.y+9})*4});
+        l.cand.push({r:r,dx:dx,dn:st[0],stem:st[1],k:k,base:base});k++;
+      });
+    });
+  });
+  /* בחירה חמדנית ואחריה שלושה סבבי שיפור: כל תווית בוחרת מחדש מול המקום הנוכחי של כל השאר. המקום
+     הקודם (מהפריים הקודם) מקבל העדפה, כדי שהתוויות לא יקפצו בזמן סיבוב */
+  function pick(l,others){
+    var best=null;l.cand.forEach(function(c){
+      var cost=c.base-(l.k===c.k?60:0);others.forEach(function(o){cost+=ov(c.r,o.sel.r)});
+      if(!best||cost<best.cost)best={cost:cost,c:c};
+    });l.sel=best.c;
+  }
+  dots.forEach(function(l,i){pick(l,dots.slice(0,i))});
+  for(var pass=0;pass<3;pass++)dots.forEach(function(l){pick(l,dots.filter(function(o){return o!==l}))});
+  dots.forEach(function(l){var c=l.sel;
+    l.k=c.k;l.d.classList.toggle('dn',!!c.dn);
+    l.d.querySelector('.stem').style.height=c.stem+'px';
+    l.d.firstChild.style.transform=c.dx?'translateX('+Math.round(c.dx)+'px)':'';
+    l.d.style.left=l.x+'px';l.d.style.top=l.y+'px';
   });
 }
 var lastT=0;
@@ -471,7 +500,9 @@ function initEditor(A,city){
 async function main(){
   if(EMBED)document.body.classList.add('a3-embed');
   if(INLINE){document.body.classList.add('a3-inline');
-    document.querySelector('.a3-hint').textContent=matchMedia('(pointer:coarse)').matches?'גררו הצידה לסיבוב':'גררו לסיבוב · Ctrl וגלגלת לזום'}
+    /* במסגרת אין מקום לשורת הרמז מעל ההסתייגות: הוא מוצג כמה שניות ונעלם, והתוויות יכולות לרדת לשם */
+    var hint=document.querySelector('.a3-hint');hint.textContent=matchMedia('(pointer:coarse)').matches?'גררו הצידה לסיבוב':'גררו לסיבוב · Ctrl וגלגלת לזום';
+    setTimeout(function(){hint.hidden=true},5000)}
   if(!sb)return fail('הדף לא נטען. רעננו את הדף.');
   if(!/^[0-9a-f-]{36}$/i.test(PID))return fail('הקישור אינו נכון.');
   var threeP=loadThree();threeP.catch(function(){});

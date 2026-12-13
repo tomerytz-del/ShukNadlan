@@ -612,7 +612,7 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   #vizJumpBtn .vj-tour3d-thumb{display:grid;place-items:center;background:linear-gradient(135deg,#0e2a6b,#2563a8);color:#fff;border:0}
   #vizJumpBtn .vj-tour3d-thumb svg{width:56%;height:auto;max-height:86%}
 
-  .content-col > #mapSection{margin-top:22px}
+  #mapSection{margin-top:22px}
   /* באנר מחפשי הנכס, מתחת למפה: אותו מרווח של שאר הבלוקים בעמודה. הצל
      רך יותר מזה שבפוטר — שם הוא צף מעל ספיר כהה, וכאן מעל נייר — ופס
      הזהב העליון נשאר. הפינות ישרות כמו בכל האתר (‏design-system.css
@@ -2051,6 +2051,57 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
              hidden עד שיש קישור: שכונה בלי דף שנכנס לאינדקס אינה מקבלת כרטיס. -->
         <aside class="hood-card" id="hoodCard" hidden></aside>
 
+        <!-- ====== מיקום וסביבה ======
+             עלתה לכאן מתחתית העמוד (13.12.2026): מיד אחרי פרטי הנכס והתיאור, ולפני הסיורים, הסרטון
+             והמידע התכנוני. מי שבוחן/ת דירה שואל/ת קודם איפה היא, והמפה (עם ההדמיה בתלת-ממד) הייתה
+             בסוף העמוד. אחריה מה שיש בסביבה והעסקאות האחרונות, שעוסקים באותה שאלה.
+             מוצגת רק לנכס זכאי (מסלול Mid ומעלה + כתובת מדויקת), ולכן hidden
+             כברירת מחדל ונפתחת רק אחרי ש-initPropertyMap אישר את הזכאות
+             והמפה עלתה בפועל. -->
+        <!-- עסקאות אחרונות בסביבה (6.11.2026, PR B): עובדות מרשות המיסים ליד המחיר
+             המבוקש, בלי ציון. property_recent_deals במסד; renderRecentDeals ב-property.js.
+             hidden עד שהמסד ענה, ונשאר מוסתר בהשכרה ובלי עסקאות. -->
+        <div id="mapNear" aria-hidden="true"></div>
+        <section class="panel" id="mapSection" hidden>
+            <div class="panel-head">
+              <h2>מיקום וסביבה</h2>
+              <a class="panel-link" id="mapDirections" href="#" target="_blank" rel="noopener noreferrer" hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 22 2l-9 19-2-8-8-2Z"/></svg>
+                ניווט למקום
+              </a>
+            </div>
+            <div class="map-frame">
+              <div id="propMap"></div>
+              <button type="button" class="map-expand" id="mapExpandBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                הגדלת המפה
+              </button>
+            </div>
+          <p class="map-note" id="mapNote"></p>
+        </section>
+
+        <!-- דף התצוגה: מה יש בסביבה (intro.nearby) -->
+        <section class="panel lx-near" id="lxNear" hidden>
+          <div class="lx-eyebrow">הסביבה</div>
+          <h2>מה יש בסביבה</h2>
+          <div class="lx-near-list" id="lxNearList"></div>
+        </section>
+
+        <section class="panel" id="dealsSection" hidden>
+            <div class="panel-head">
+              <h2>עסקאות אחרונות בסביבה</h2>
+              <span class="panel-sub">רשות המיסים · אותו סוג נכס · עד 2 ק״מ</span>
+            </div>
+            <div class="deals-compare" id="dealsCompare" hidden></div>
+            <div class="deals-wrap">
+              <table class="deals-table">
+                <thead><tr><th>מתי</th><th>רחוב</th><th>חדרים</th><th>מ״ר</th><th>מחיר</th><th>למ״ר</th></tr></thead>
+                <tbody id="dealsBody"></tbody>
+              </table>
+            </div>
+            <p class="deals-fine">עסקאות שדווחו לרשות המיסים ב-24 החודשים האחרונים, ללא מספר בית. זה מידע, לא הערכת שווי ולא תחליף לשומה של שמאי/ת מקרקעין.</p>
+        </section>
+
         <!-- ====== סיור 360° ======
              הסיור העצמאי: פנורמות שהסוכן/ת העלה/תה ב-CRM, מתנגנות כאן
              ב-Pannellum בלי לצאת מהעמוד. נפתחת רק אחרי ש-loadVirtualTour
@@ -2126,7 +2177,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
              במקום מרשת. הכותרת, השבבים, הכפתור, הווילון והתמונונות
              מגיעים כולם מ-assets/ai-showcase.js.
 
-             מקומה כאן, מיד אחרי פרטי הנכס ולפני המפה — בכל רוחב. במובייל
+             מקומה כאן, אחרי פרטי הנכס והמפה (המפה עלתה לתוך עמודת הפרטים ב-13.12.2026) — בכל רוחב. במובייל
              זה סדר ה-DOM עצמו, ובמחשב זו השורה השנייה ברשת התוכן (ראו
              ‎.content-grid‎ ב-CSS). בסוף העמוד היא הייתה עומק שגולש/ת
              כמעט לא מגיע/ה אליו, וזה בדיוק הרכיב שבאו לראות.
@@ -2249,54 +2300,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
               <p id="olDoneNote">הפרטים הועברו לצוות התיווך להמשך טיפול.</p>
             </div>
           </section>
-      </section>
-
-      <!-- ====== מיקום וסביבה ======
-           מוצגת רק לנכס זכאי (מסלול Mid ומעלה + כתובת מדויקת), ולכן hidden
-           כברירת מחדל ונפתחת רק אחרי ש-initPropertyMap אישר את הזכאות
-           והמפה עלתה בפועל. -->
-      <!-- עסקאות אחרונות בסביבה (6.11.2026, PR B): עובדות מרשות המיסים ליד המחיר
-           המבוקש, בלי ציון. property_recent_deals במסד; renderRecentDeals ב-property.js.
-           hidden עד שהמסד ענה, ונשאר מוסתר בהשכרה ובלי עסקאות. -->
-      <!-- דף התצוגה: מה יש בסביבה (intro.nearby) -->
-      <section class="panel lx-near" id="lxNear" hidden>
-        <div class="lx-eyebrow">הסביבה</div>
-        <h2>מה יש בסביבה</h2>
-        <div class="lx-near-list" id="lxNearList"></div>
-      </section>
-
-      <section class="panel" id="dealsSection" hidden>
-          <div class="panel-head">
-            <h2>עסקאות אחרונות בסביבה</h2>
-            <span class="panel-sub">רשות המיסים · אותו סוג נכס · עד 2 ק״מ</span>
-          </div>
-          <div class="deals-compare" id="dealsCompare" hidden></div>
-          <div class="deals-wrap">
-            <table class="deals-table">
-              <thead><tr><th>מתי</th><th>רחוב</th><th>חדרים</th><th>מ״ר</th><th>מחיר</th><th>למ״ר</th></tr></thead>
-              <tbody id="dealsBody"></tbody>
-            </table>
-          </div>
-          <p class="deals-fine">עסקאות שדווחו לרשות המיסים ב-24 החודשים האחרונים, ללא מספר בית. זה מידע, לא הערכת שווי ולא תחליף לשומה של שמאי/ת מקרקעין.</p>
-      </section>
-
-      <div id="mapNear" aria-hidden="true"></div>
-      <section class="panel" id="mapSection" hidden>
-          <div class="panel-head">
-            <h2>מיקום וסביבה</h2>
-            <a class="panel-link" id="mapDirections" href="#" target="_blank" rel="noopener noreferrer" hidden>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 22 2l-9 19-2-8-8-2Z"/></svg>
-              ניווט למקום
-            </a>
-          </div>
-          <div class="map-frame">
-            <div id="propMap"></div>
-            <button type="button" class="map-expand" id="mapExpandBtn">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
-              הגדלת המפה
-            </button>
-          </div>
-        <p class="map-note" id="mapNote"></p>
       </section>
 
       <!-- ====== באנר מחפשי הנכס ======
