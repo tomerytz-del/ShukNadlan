@@ -75,14 +75,22 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_edit boolean := public.property_area_can_edit(p_property_id);
-  v_ok   boolean := public.property_area_eligible(p_property_id);
+  v_edit boolean;
+  v_ok   boolean;
   v_area public.property_area;
   v_p    record;
+  v_show boolean;
 begin
+  -- דף הנכס קורא לפונקציה בכל צפייה, ולרוב אין תצוגה מפורסמת: הבדיקה הזולה קודם
   select * into v_area from public.property_area where property_id = p_property_id;
-  if not v_edit and not (v_ok and coalesce(v_area.published, false)
-                         and jsonb_array_length(coalesce(v_area.pois, '[]'::jsonb)) > 0) then
+  v_show := coalesce(v_area.published, false)
+            and jsonb_array_length(coalesce(v_area.pois, '[]'::jsonb)) > 0;
+  v_edit := (auth.uid() is not null) and public.property_area_can_edit(p_property_id);
+  if not v_edit and not v_show then
+    return null;
+  end if;
+  v_ok := public.property_area_eligible(p_property_id);
+  if not v_edit and not v_ok then
     return null;
   end if;
   select p.lat, p.lng, p.city, p.street, p.house_number, p.total_floors into v_p from public.properties p where p.id = p_property_id;
@@ -136,7 +144,7 @@ begin
     raise exception 'no_location' using errcode = '22023';
   end if;
   if coalesce(p_published, false) and not public.property_area_eligible(p_property_id) then
-    raise exception 'not_eligible' using errcode = '22023';
+    raise exception 'area_not_eligible' using errcode = '22023';
   end if;
 
   for v_it in select * from jsonb_array_elements(p_pois) loop
@@ -154,10 +162,8 @@ begin
     end if;
     v_plat := (v_it->>'lat')::double precision;
     v_plng := (v_it->>'lng')::double precision;
-    -- מרחק במטרים בקירוב שטוח: מספיק לגבול של 2.5 ק"מ
-    if sqrt(power((v_plat - v_lat) * 111320, 2)
-          + power((v_plng - v_lng) * 111320 * cos(radians(v_lat)), 2)) > 2500 then
-      raise exception 'poi_too_far' using errcode = '22023';
+    if public.geo_distance_meters(v_lat, v_lng, v_plat, v_plng) > 2500 then
+      raise exception 'area_poi_too_far' using errcode = '22023';
     end if;
     v_out := v_out || jsonb_build_array(jsonb_build_object(
       'k', v_k, 'n', v_n, 'src', v_src,
@@ -165,7 +171,7 @@ begin
   end loop;
 
   if coalesce(p_published, false) and jsonb_array_length(v_out) = 0 then
-    raise exception 'empty' using errcode = '22023';
+    raise exception 'area_empty' using errcode = '22023';
   end if;
 
   insert into public.property_area (property_id, pois, published, updated_at, updated_by)

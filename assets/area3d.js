@@ -21,13 +21,10 @@ var SUPABASE_ANON_KEY='sb_publishable_oq0dgmwKy83K7sDO3hoDMA_VpSnR5Fx';
 /* אותו קובץ ואותו SRI כמו ב-assets/tour3d.js */
 var THREE_SRI='sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu';
 var THREE_SRC=['https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js','https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'];
-/* אותה הגדרה כמו ITM_DEF ב-assets/govmap.js וב-_shared/geocode/itm.ts */
-var PROJ4_SRC='https://cdn.jsdelivr.net/npm/proj4@2.9.0/dist/proj4.js';
-var ITM_DEF='+proj=tmerc +lat_0=31.7343936111111 +lon_0=35.2045169444444 +k=1.0000067 +x_0=219529.584 +y_0=626907.39 +ellps=GRS80 +towgs84=23.772,17.49,17.859,-0.3132,-1.85274,1.67299,-5.4262 +units=m +no_defs +type=crs';
 var MOE_URL='https://data.gov.il/api/3/action/datastore_search';
 var MOE_RESOURCE='2055063b-93e8-4d6a-b2c5-c253d18c0cf6';   /* "מוסדות חינוך", משרד החינוך */
 var TILEJSON='https://tiles.openfreemap.org/planet';
-var Z=14,RADIUS=900,MAX_POIS=10,SUGGEST_M=1200;
+var Z=14,RADIUS=900,MAX_POIS=10,SUGGEST_M=1200,MAX_DIST=2400;// MAX_DIST: מתחת ל-2,500 מ׳ שהמסד מקבל (property_area_save)
 var CATS={
   edu:{n:'חינוך',i:'🎓',c:'#2563eb'},
   bus:{n:'תחבורה',i:'🚆',c:'#7c3aed'},
@@ -196,22 +193,25 @@ function buildScene(A,site){
   /* כבישים: רצועות שטוחות, וקו מקווקו באמצע כביש ראשי */
   var asph=new T.MeshLambertMaterial({color:'#5b5a57'}),railM=new T.MeshLambertMaterial({color:'#7d7368'}),pathM=new T.MeshLambertMaterial({color:'#efe7d6'}),dash=new T.MeshBasicMaterial({color:'#f5f1e6'});
   var box=new T.BoxGeometry(1,1,1);
+  /* מופע אחד לכל חומר (InstancedMesh), ולא Mesh לכל קטע: אלפי קריאות ציור בכל פריים */
+  var segs=new Map(),q=new T.Quaternion(),up=new T.Vector3(0,1,0);
+  function seg(mat,x,y,z,sx,sy,sz,rot){if(!segs.has(mat))segs.set(mat,[]);q.setFromAxisAngle(up,rot);segs.get(mat).push(new T.Matrix4().compose(new T.Vector3(x,y,z),q.clone(),new T.Vector3(sx,sy,sz)))}
   A.R.forEach(function(rd){
     var w=ROAD_W[rd.c]||5,mat=rd.c==='rail'?railM:rd.c==='path'?pathM:asph,y=rd.b==='bridge'?3:.3;
     for(var i=0;i<rd.l.length-1;i++){var a=rd.l[i],b=rd.l[i+1],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy);if(L<.1)continue;
-      var m=new T.Mesh(box,mat);m.scale.set(L+w*.5,.2,w);m.position.set((a[0]+b[0])/2,y,-(a[1]+b[1])/2);m.rotation.y=Math.atan2(dy,dx);m.receiveShadow=true;SC.add(m);
-      if(w>=10)for(var s=6;s<L;s+=12){var d=new T.Mesh(box,dash);d.scale.set(4,.22,.5);d.position.set(a[0]+dx*s/L,y+.05,-(a[1]+dy*s/L));d.rotation.y=m.rotation.y;SC.add(d)}}
+      var rot=Math.atan2(dy,dx);seg(mat,(a[0]+b[0])/2,y,-(a[1]+b[1])/2,L+w*.5,.2,w,rot);
+      if(w>=10)for(var s=6;s<L;s+=12)seg(dash,a[0]+dx*s/L,y+.05,-(a[1]+dy*s/L),4,.22,.5,rot)}
   });
+  segs.forEach(function(list,mat){var im=new T.InstancedMesh(box,mat,list.length);list.forEach(function(m,i){im.setMatrixAt(i,m)});im.receiveShadow=mat!==dash;SC.add(im)});
 
   /* בניינים */
-  var wt=winTex(),roofM=new T.MeshLambertMaterial({color:'#d9d2c4'}),roofSite=new T.MeshLambertMaterial({color:'#5eead4'});
+  var wt=winTex(),wallM=new T.MeshLambertMaterial({map:wt,color:'#ece6da'}),wallSite=new T.MeshLambertMaterial({map:wt,color:'#8fe3d6'}),roofM=new T.MeshLambertMaterial({color:'#d9d2c4'}),roofSite=new T.MeshLambertMaterial({color:'#5eead4'});
   A.B.forEach(function(b,i){
     var isSite=b===site,h=isSite?site.hh:heightOf(b,i);
     var g=new T.ExtrudeGeometry(shape(b.r),{depth:h,bevelEnabled:false});g.rotateX(-Math.PI/2);
     var pos=g.attributes.position,nor=g.attributes.normal,uv=g.attributes.uv;
     for(var k=0;k<pos.count;k++)if(Math.abs(nor.getY(k))<.5){var along=Math.abs(nor.getX(k))>Math.abs(nor.getZ(k))?pos.getZ(k):pos.getX(k);uv.setXY(k,along/4,pos.getY(k)/3.1)}
-    var wall=new T.MeshLambertMaterial({map:wt,color:isSite?'#8fe3d6':'#ece6da'});
-    var m=new T.Mesh(g,[isSite?roofSite:roofM,wall]);m.castShadow=m.receiveShadow=true;SC.add(m);
+    var m=new T.Mesh(g,isSite?[roofSite,wallSite]:[roofM,wallM]);m.castShadow=m.receiveShadow=true;SC.add(m);
     if(isSite){var pts=b.r.map(function(q){return new T.Vector3(q[0],h+.4,-q[1])});SC.add(new T.Line(new T.BufferGeometry().setFromPoints(pts),new T.LineBasicMaterial({color:'#0f766e'})));
       var lot=new T.Mesh(new T.ShapeGeometry(shape(b.r.map(function(q){return [b.c[0]+(q[0]-b.c[0])*1.35,b.c[1]+(q[1]-b.c[1])*1.35]}))),new T.MeshBasicMaterial({color:'#14b8a6',transparent:true,opacity:.35}));
       lot.geometry.rotateX(-Math.PI/2);lot.position.y=.4;SC.add(lot)}
@@ -241,7 +241,7 @@ function buildScene(A,site){
 }
 
 /* ---------------- קשתות ותוויות ---------------- */
-function clearArcs(){ARCS.forEach(function(a){SC.remove(a.m);SC.remove(a.ring);a.m.geometry.dispose()});ARCS=[];
+function clearArcs(){ARCS.forEach(function(a){[a.m,a.ring].forEach(function(o){SC.remove(o);o.geometry.dispose();o.material.dispose()})});ARCS=[];
   LABS=LABS.filter(function(l){if(l.poi){l.d.remove();return false}return true})}
 function addLabel(html,x,y,h,cls,color){
   var d=document.createElement('div');d.className='a3-lab '+(cls||'');d.innerHTML=html+'<div class="stem"></div><div class="dot"></div>';
@@ -252,7 +252,7 @@ function drawPois(pois){
   clearArcs();
   var S0=new T.Vector3(SITE.c[0],SITE.hh+1,-SITE.c[1]);
   pois.forEach(function(p,j){
-    var C=CATS[p.k];if(!C)return;var xy=toLocal(p.lng,p.lat),d=Math.hypot(xy[0]-SITE.c[0],xy[1]-SITE.c[1]);
+    var C=CATS[p.k];if(!C)return;var xy=toLocal(p.lng,p.lat),d=distSite(xy[0],xy[1]);
     var E=new T.Vector3(xy[0],1.5,-xy[1]),M=S0.clone().lerp(E,.5);M.y=SITE.hh+8+d*.12;
     var g=new T.TubeGeometry(new T.QuadraticBezierCurve3(S0,M,E),80,2.2,8,false);
     var m=new T.Mesh(g,new T.MeshBasicMaterial({color:C.c}));SC.add(m);
@@ -268,8 +268,8 @@ function renderChips(pois){
   var box=$('a3Chips');box.replaceChildren();
   Object.keys(CATS).forEach(function(k){if(!have[k])return;if(!(k in ON))ON[k]=true;
     var C=CATS[k],b=document.createElement('button');b.type='button';b.className='a3-chip'+(ON[k]?' on':'');b.style.setProperty('--c',C.c);
-    b.textContent=C.i+' '+C.n;b.setAttribute('aria-pressed',ON[k]?'true':'false');
-    b.addEventListener('click',function(){ON[k]=!ON[k];b.classList.toggle('on',ON[k]);b.setAttribute('aria-pressed',ON[k]?'true':'false');need=true});
+    b.textContent=C.i+' '+C.n;function set(){b.classList.toggle('on',ON[k]);b.setAttribute('aria-pressed',String(ON[k]))}set();
+    b.addEventListener('click',function(){ON[k]=!ON[k];set();need=true});
     box.appendChild(b)});
   box.hidden=!box.children.length;
 }
@@ -287,15 +287,18 @@ function frame(){
   var grow=Math.max(0,Math.min(1,(introT-.35)/.6))*1.5;
   ARCS.forEach(function(a){var on=ON[a.k]!==false,f=on?Math.max(0,Math.min(1,(grow-a.j*.1)/.4)):0;
     a.m.visible=a.ring.visible=f>0;a.m.geometry.setDrawRange(0,Math.floor(a.n*f/6)*6);a.ring.scale.setScalar(f>=1?1:.01);
-    a.l.hide=!on;a.l.d.style.opacity=on?Math.max(0,(f-.75)/.25):0});
+    a.l.hide=!on;var op=on?Math.max(0,(f-.75)/.25):0;if(a.op!==op){a.op=op;a.l.d.style.opacity=op}});
   R.render(SC,CAM);place();
 }
+var PV=null;
 function place(){
+  if(!PV)PV=new T.Vector3();
   var placed=[];
-  LABS.slice().sort(function(a,b){return a.poi===b.poi?0:a.poi?1:-1}).forEach(function(l){
-    var v=l.v.clone().project(CAM),vis=!l.hide&&v.z<1&&Math.abs(v.x)<1.05&&Math.abs(v.y)<1.05;
+  /* תווית הבניין נוספת לפני תוויות הנקודות, ולכן היא ממוקמת ראשונה בלי מיון */
+  LABS.forEach(function(l){
+    var v=PV.copy(l.v).project(CAM),vis=!l.hide&&v.z<1&&Math.abs(v.x)<1.05&&Math.abs(v.y)<1.05;
     l.d.style.display=vis?'':'none';if(!vis)return;
-    var x=Math.min(W-80,Math.max(80,(v.x+1)/2*W)),y=(1-v.y)/2*H,stem=34,cw=l.d.firstChild.offsetWidth||140,ch=(l.d.firstChild.offsetHeight||40)+6;
+    var x=Math.min(W-80,Math.max(80,(v.x+1)/2*W)),y=(1-v.y)/2*H,stem=34,cw=l.w||(l.w=l.d.firstChild.offsetWidth)||140,ch=(l.h||(l.h=l.d.firstChild.offsetHeight)||40)+6;
     /* תווית שעולה על תווית קודמת עולה למעלה, עד שלוש קומות */
     for(var t=0;t<3;t++){var top=y-stem-ch,hit=placed.some(function(p){return Math.abs(p.x-x)<(p.w+cw)/2&&top<p.b&&top+ch>p.t});if(!hit)break;stem+=ch}
     l.d.querySelector('.stem').style.height=stem+'px';l.d.style.left=x+'px';l.d.style.top=y+'px';
@@ -349,7 +352,7 @@ async function suggestions(A,city){
   var list=[];
   A.P.forEach(function(p){var k=osmCat(p);if(!k)return;var ll=toLngLat(p.p[0],p.p[1]),nm=String(p.n);
     if(p.c==='railway'&&nm.indexOf('רכבת')<0)nm='תחנת רכבת '+nm.replace(/\s*\(.*\)\s*$/,'');
-    list.push({k:k,n:nm.slice(0,40),lat:ll[1],lng:ll[0],src:'osm',x:p.p[0],y:p.p[1],d:Math.hypot(p.p[0]-SITE.c[0],p.p[1]-SITE.c[1])})});
+    list.push({k:k,n:nm.slice(0,40),lat:ll[1],lng:ll[0],src:'osm',x:p.p[0],y:p.p[1],d:distSite(p.p[0],p.p[1])})});
   try{
     var moe=await moeNear(city);list=list.filter(function(o){return o.k!=='edu'||!moe.some(function(m){return Math.hypot(m.x-o.x,m.y-o.y)<150})}).concat(moe);
   }catch(e){console.warn('מאגר מוסדות החינוך לא נטען',e);$('a3MoeNote').hidden=false}
@@ -358,17 +361,20 @@ async function suggestions(A,city){
   return list.filter(function(o){var k2=key(o);if(seen[k2]||o.d>SUGGEST_M)return false;seen[k2]=1;return true});
 }
 async function moeNear(city){
-  if(!window.proj4)await loadScript(PROJ4_SRC);
-  var u=MOE_URL+'?resource_id='+MOE_RESOURCE+'&limit=1500&filters='+encodeURIComponent(JSON.stringify({ISV_SHEM_ISHUV:city}));
-  var r=await fetch(u);if(!r.ok)throw new Error('moe');var j=await r.json();
-  return ((j.result&&j.result.records)||[]).filter(function(x){return x.TEUR_STATUS==='פעיל'&&+x.X&&+x.Y&&/גן ילדים|בית ספר/.test(x.TEUR_TAT_SUG_MISGERET||'')})
-    .map(function(x){var ll=proj4(ITM_DEF,'WGS84',[+x.X,+x.Y]),xy=toLocal(ll[0],ll[1]);
-      return {k:'edu',n:String(x.SHEM_MOSAD||'').slice(0,40),lat:ll[1],lng:ll[0],src:'moe',x:xy[0],y:xy[1],d:Math.hypot(xy[0]-SITE.c[0],xy[1]-SITE.c[1])}})
+  /* ההמרה מ-ITM דרך govmap.js: הגדרה אחת של ITM_DEF באתר (ולא נטען שם GovMap עצמו) */
+  if(!window.GovmapLookup)await loadScript('/assets/govmap.js');
+  var u=MOE_URL+'?resource_id='+MOE_RESOURCE+'&limit=1500&fields=SHEM_MOSAD,TEUR_TAT_SUG_MISGERET,X,Y'
+    +'&filters='+encodeURIComponent(JSON.stringify({ISV_SHEM_ISHUV:city,TEUR_STATUS:'פעיל'}));
+  var res=await Promise.all([GovmapLookup.projReady(),fetch(u)]),proj4=res[0],r=res[1];
+  if(!r.ok)throw new Error('moe');var j=await r.json();
+  return ((j.result&&j.result.records)||[]).filter(function(x){return +x.X&&+x.Y&&/גן ילדים|בית ספר/.test(x.TEUR_TAT_SUG_MISGERET||'')})
+    .map(function(x){var ll=GovmapLookup.itmToWgs84(proj4,+x.X,+x.Y),xy=toLocal(ll[0],ll[1]);
+      return {k:'edu',n:String(x.SHEM_MOSAD||'').slice(0,40),lat:ll[1],lng:ll[0],src:'moe',x:xy[0],y:xy[1],d:distSite(xy[0],xy[1])}})
     .filter(function(o){return o.n&&o.d<SUGGEST_M});
 }
 function renderEditor(){
   var chosen={};STATE.pois.forEach(function(p){chosen[key(p)]=1});
-  var all=STATE.pois.filter(function(p){return !SUG.some(function(s){return key(s)===key(p)})}).map(function(p){var xy=toLocal(p.lng,p.lat);return Object.assign({d:Math.hypot(xy[0]-SITE.c[0],xy[1]-SITE.c[1])},p)}).concat(SUG);
+  var all=STATE.pois.filter(function(p){return !SUG.some(function(s){return key(s)===key(p)})}).map(function(p){var xy=toLocal(p.lng,p.lat);return Object.assign({d:distSite(xy[0],xy[1])},p)}).concat(SUG);
   var box=$('a3List');box.replaceChildren();
   Object.keys(CATS).forEach(function(k){
     var rows=all.filter(function(o){return o.k===k});if(!rows.length)return;
@@ -380,7 +386,7 @@ function renderEditor(){
         if(cb.checked){if(STATE.pois.length>=MAX_POIS){cb.checked=false;say('עד '+MAX_POIS+' נקודות. הסירו נקודה כדי להוסיף אחרת.');return}
           STATE.pois.push({k:o.k,n:o.n,lat:o.lat,lng:o.lng,src:o.src})}
         else STATE.pois=STATE.pois.filter(function(p){return key(p)!==key(o)});
-        dirty();drawPois(STATE.pois);});
+        changed();});
       var t=document.createElement('span');t.innerHTML=esc(o.n)+' <small>'+walkMin(o.d)+' דק\' · '+(o.src==='moe'?'משרד החינוך':o.src==='osm'?'מפה':'נוספה ידנית')+'</small>';
       lab.append(cb,t);box.appendChild(lab);
     });
@@ -392,7 +398,9 @@ function renderEditor(){
   $('a3Elig').hidden=STATE.eligible;$('a3Publish').disabled=!STATE.eligible;
 }
 var isDirty=false;
-function dirty(){isDirty=true;$('a3Count').textContent=STATE.pois.length+' / '+MAX_POIS}
+function distSite(x,y){return Math.hypot(x-SITE.c[0],y-SITE.c[1])}
+// כל שינוי ברשימה: מסמן שיש מה לשמור, ומצייר מחדש את העורך ואת הקשתות
+function changed(){isDirty=true;renderEditor();drawPois(STATE.pois)}
 function say(m){var el=$('a3Say');el.textContent=m;el.hidden=!m}
 async function save(pub){
   say('');var btns=document.querySelectorAll('.a3-actions button');btns.forEach(function(b){b.disabled=true});
@@ -402,8 +410,7 @@ async function save(pub){
     STATE.published=!!r.data.published;STATE.pois=r.data.pois||[];isDirty=false;
     say(pub?'נשמר ומוצג בדף הנכס.':'נשמר.');
   }catch(e){
-    var m=String(e&&e.message||'');
-    say(/not_eligible/.test(m)?'הנכס אינו זכאי להדמיה: נדרשים מפה בדף הנכס ומיקום מדויק.':/empty/.test(m)?'בחרו לפחות נקודה אחת לפני הפרסום.':/poi_too_far/.test(m)?'אחת הנקודות רחוקה מדי מהנכס (עד 2.5 ק"מ).':/not_allowed/.test(m)?'אין לך הרשאה לערוך את הנכס הזה.':heText(e));
+    say(heText(e));
   }finally{btns.forEach(function(b){b.disabled=false});renderEditor();drawPois(STATE.pois)}
 }
 function setAdd(on){addMode=on;$('a3AddBtn').classList.toggle('on',on);$('a3AddHint').hidden=!on;document.body.classList.toggle('a3-adding',on)}
@@ -418,12 +425,12 @@ function initEditor(A,city){
     if(!addMode)return;
     var rc=R.domElement.getBoundingClientRect(),ray=new T.Raycaster(),v=new T.Vector2((e.clientX-rc.left)/W*2-1,-((e.clientY-rc.top)/H)*2+1);ray.setFromCamera(v,CAM);
     var hit=new T.Vector3();if(!ray.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),0),hit))return;
-    var x=hit.x,y=-hit.z;if(Math.hypot(x,y)>2400){say('הנקודה רחוקה מדי מהנכס.');return}
+    var x=hit.x,y=-hit.z;if(Math.hypot(x,y)>MAX_DIST){say('הנקודה רחוקה מדי מהנכס.');return}
     var name=($('a3AddName').value||'').trim().slice(0,40);if(!name){say('כתבו שם לנקודה, ואז לחצו על המקום במפה.');$('a3AddName').focus();return}
     if(STATE.pois.length>=MAX_POIS){say('עד '+MAX_POIS+' נקודות.');return}
     var ll=toLngLat(x,y);STATE.pois.push({k:$('a3AddCat').value,n:name,lat:ll[1],lng:ll[0],src:'manual'});
     $('a3AddName').value='';setAdd(false);
-    dirty();renderEditor();drawPois(STATE.pois);say('הנקודה נוספה. שמרו כדי שתישאר.');
+    changed();say('הנקודה נוספה. שמרו כדי שתישאר.');
   });
   addEventListener('beforeunload',function(e){if(isDirty){e.preventDefault();e.returnValue=''}});
   renderEditor();
