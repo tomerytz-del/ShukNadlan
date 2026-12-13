@@ -4515,6 +4515,21 @@ function initFinBtn(p){
    עובדות, בלי "מעל/מתחת למחיר": המחיר למ"ר של הנכס וחציון העסקאות מוצגים
    זה ליד זה והגולש/ת משווה. הפונקציה חסרה (האתר עלה לפני המיגרציה) או
    נכשלת - הבלוק נשאר מוסתר. docs/cma.md. */
+/* מקום העסקאות לפי רוחב: בטלפון (עמודה אחת) הן איבר ברשת אחרי עמודת הצד, כלומר מתחת למחשבון המשכנתא; מ-760px
+   (שתי עמודות) הן עוברות לסוף עמודת התוכן. כאיבר בשורה השנייה של הרשת הן התחילו רק אחרי סוף עמודת הצד, ומעליהן
+   נשאר חלל לבן כשהיא ארוכה מהתוכן (ההערה ליד .content-col ב-property.html) */
+(function placeDeals(){
+  /* scripts/property_hero_video_test.ts מריצה את הקובץ עם document חלקי, בלי querySelector ובלי matchMedia */
+  if (typeof document.querySelector !== 'function' || typeof matchMedia !== 'function') return;
+  const deals = document.getElementById('dealsSection'), grid = document.querySelector('.content-grid');
+  const main = document.querySelector('.content-col .main-col');
+  if (!deals || !grid || !main) return;
+  const mq = matchMedia('(min-width:760px)');
+  const put = ()=>{ const to = mq.matches ? main : grid; if (deals.parentElement !== to) to.appendChild(deals); };
+  put();
+  mq.addEventListener ? mq.addEventListener('change', put) : mq.addListener(put);
+})();
+
 async function loadRecentDeals(p){
   const sec = document.getElementById('dealsSection');
   if (!sec || !p || p.deal_type === 'rent' || !window.supabase) return;
