@@ -4519,6 +4519,8 @@ function initFinBtn(p){
    (שתי עמודות) הן עוברות לסוף עמודת התוכן. כאיבר בשורה השנייה של הרשת הן התחילו רק אחרי סוף עמודת הצד, ומעליהן
    נשאר חלל לבן כשהיא ארוכה מהתוכן (ההערה ליד .content-col ב-property.html) */
 (function placeDeals(){
+  /* scripts/property_hero_video_test.ts מריצה את הקובץ עם document חלקי, בלי querySelector ובלי matchMedia */
+  if (typeof document.querySelector !== 'function' || typeof matchMedia !== 'function') return;
   const deals = document.getElementById('dealsSection'), grid = document.querySelector('.content-grid');
   const main = document.querySelector('.content-col .main-col');
   if (!deals || !grid || !main) return;
