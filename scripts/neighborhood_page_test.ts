@@ -75,7 +75,7 @@ function check(name: string, ok: boolean) {
 {
   const res = await run(URL_HOOD, 200, HOOD);
   const html = await res.text();
-  check("כותרת", html.includes("<title>גבעת המורה עפולה: דירות למכירה ומחירי עסקאות | שוק הנדל״ן</title>"));
+  check("כותרת", html.includes("<title>גבעת המורה עפולה: דירות למכירה ומחירי עסקאות | שוק נדל״ן</title>"));
   check("H1", html.includes('<h1 id="dealsH1">שכונת גבעת המורה, עפולה</h1>'));
   check("ממולא בשרת", html.includes('data-ssr="1"') && html.includes("נכסים בשכונה"));
   check("canonical מקודד מהכתובת", html.includes(`<link rel="canonical" href="${CANON}">`));
@@ -324,7 +324,7 @@ const HREFS_BEFORE = ["/", "/assets/favicon-192.png", "/assets/favicon-96.png", 
   check("תיאור אחד ב-meta, og, twitter ו-JSON-LD", sameCopy(html) && m.meta === many);
   check("בלי ספירת מודעות", !LISTING_COUNT.test(m.meta) && !LISTING_COUNT.test(m.ld));
   check("בלי מקף ארוך בתיאור", !EM_DASH.test(m.meta));
-  check("כותרת", html.includes("<title>גבעת המורה עפולה: דירות למכירה ומחירי עסקאות | שוק הנדל״ן</title>"));
+  check("כותרת", html.includes("<title>גבעת המורה עפולה: דירות למכירה ומחירי עסקאות | שוק נדל״ן</title>"));
   check("H1 לא זז", html.includes('<h1 id="dealsH1">שכונת גבעת המורה, עפולה</h1>'));
   check("canonical לא זז", html.includes(`<link rel="canonical" href="${CANON}">`));
   // רק הקישורים שהדף הזה בונה מהנתונים (שכונות, נכסים, עסקאות, חיפוש). הפוטר והכותרת של התבנית
@@ -350,7 +350,7 @@ const NO_PRICE = ": נכסים פעילים למכירה ולהשכרה, משר�
   });
   const html = await res.text();
   check("לב העמק C1: כותרת ומטא מאושרים",
-    html.includes("<title>לב העמק C1 עפולה (שכונת הרכבת): דירות ונכסים | שוק הנדל״ן</title>")
+    html.includes("<title>לב העמק C1 עפולה (שכונת הרכבת): דירות ונכסים | שוק נדל״ן</title>")
     && html.includes('content="לב העמק C1, שכונת הרכבת בצפון עפולה: בנייה חדשה, פארק שכונתי וקרבה לתחנת הרכבת. נכסים פעילים למכירה ולהשכרה ומשרדי התיווך שפועלים בשכונה."')
     && html.includes('<h1 id="dealsH1">שכונת לב העמק C1, עפולה</h1>'));
 }
@@ -485,6 +485,38 @@ resetLastGood();
       && url.includes(encodeURIComponent(msg))
       && text === msg);
   }
+}
+
+{
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("articles_public")) {
+      return new Response(JSON.stringify([{
+        slug: "מדריך-שכונת-גבעת-המורה-בעפולה-נוף-יער-וקהילה-על-ההר",
+        title: "מדריך שכונת גבעת המורה בעפולה",
+      }]), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify(HOOD), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const res = await handler(new Request(URL_HOOD), context());
+  const html = await res.text();
+  const top = html.match(/<p class="hood-guide-top"><a class="hood-guide-link"[^>]*>[^<]+<\/a><\/p>/);
+  check("קישור עליון למדריך, בלי מחלקת הכפתור", res.status === 200
+    && !!top && top[0].includes("איך זה לגור בגבעת המורה? מדריך לשכונה")
+    && !top[0].includes('class="hood-guide"'));
+  check("כפתור המדריך התחתון נשאר", html.includes('class="hood-guide"')
+    && html.includes("מדריך שכונת גבעת המורה"));
+}
+{
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("articles_public")) return new Response("no", { status: 500 });
+    return new Response(JSON.stringify(HOOD), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const res = await handler(new Request(URL_HOOD), context());
+  const html = await res.text();
+  check("כשל מדריך: 200 בלי הקישור ובלי noindex", res.status === 200
+    && html.includes('data-ssr="1"') && !html.includes('class="hood-guide-link"') && !html.includes("noindex"));
 }
 
 if (failed) {

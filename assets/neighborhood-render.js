@@ -483,6 +483,16 @@
   /* deals, median_price ו-median_ppsqm הם אותו חלון: 24 חודשים אחורה
      מהעסקה האחרונה (neighborhood_deal_stats_refresh, interval '24 months').
      "נכסים פעילים" הוא המלאי עכשיו, בלי חלון. אין לכתוב כאן "12 חודשים". */
+  /* קישור עליון למדריך. המחלקה אינה hood-guide: neighborhood.js מוסיף את
+     הכפתור «מדריך שכונת …» רק כשאין .hood-guide בדף. */
+  function topGuideLink(d) {
+    var g = d && d.guide;
+    var name = String((d && d.name) || '').trim();
+    if (!g || !g.slug || !name) return '';
+    return '<p class="hood-guide-top"><a class="hood-guide-link" href="/article?slug=' + encodeURIComponent(g.slug) + '">'
+      + escapeHtml('איך זה לגור ב' + name + '? מדריך לשכונה') + '</a></p>';
+  }
+
   function kpis(d) {
     var saleNote = [d.props_sale ? num(d.props_sale) + ' למכירה' : '', d.props_rent ? num(d.props_rent) + ' להשכרה' : '']
       .filter(Boolean).join(' · ');
@@ -739,6 +749,7 @@
       + crumbs(d)
       + hero(d)
       + kpis(d)
+      + topGuideLink(d)
       + '<div class="hood-layout"><div class="hood-main">'
       + filters(d)
       + '<div id="hoodResults"><h2>נכסים בשכונה</h2>' + resultsHtml(all, 12, !cover, d.props_active) + '</div>'

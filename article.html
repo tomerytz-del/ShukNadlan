@@ -993,6 +993,8 @@ function renderMeta(a){
     };
     if (image) ld.image = image;
     if (a.author_name) ld.author = { '@type':'Person', name:a.author_name };
+    const aboutPlace = window.ShukArticleBody.guideAbout(a, location.origin);
+    if (aboutPlace) ld.about = aboutPlace;
   }
 
   const script = document.createElement('script');
