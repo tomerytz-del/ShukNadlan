@@ -90,6 +90,7 @@
 | דוח CMA לכתובת | `agent_cma_report_address` - `premium` בלבד, פעיל ובמנוי בתוקף (כמו שאילתת העסקאות); ‏`cma_report_address` העטיפה לדפדפן, וגבריאלה קוראת לה מ-`cma_report_address` ב-`agent.ts` |
 | שאילתת עסקאות היסטוריות | `agent_market_deals_lookup` — `premium` בלבד, ‏`market_deals_lookup` היא העטיפה לדפדפן. לפי גוש/חלקה: `agent_market_deals_by_parcel` בודקת את אותו גייט בעצמה |
 | מפת מיקום ומידע תכנוני | `property_map_enabled` — `mid`/`premium`; ‏`agent_property_planning` בודקת את אותו מסלול. בערים שאינן עפולה המידע נשלף מ-GovMap בדפדפן, ולכן הגייט הוא **בשמירה**: ‏`govmap_save_planning` בודקת בעלות, מסלול ו-`billing_status` (`docs/govmap.md`). בוואטסאפ, על כתובת או גוש/חלקה בלי נכס: ‏`toolPlanningLookup` ב-`whatsapp-webhook/agent.ts` בודקת `tier` ו-`billing_status` |
+| הסביבה בתלת-ממד בדף הנכס | `property_area_eligible` — דרך `property_map_enabled` (`mid`/`premium`) ומיקום מדויק; `property_area_save` מסרבת לפרסם נכס לא זכאי, ו-`property_area_get` לא מחזירה אותו לגולשים (`docs/area-3d.md`) |
 | סרטון שיווקי | `property_video_tier` במסד |
 | מחיר משרד ב-Elite | `subscription_price` (העומס עם הסוכן/ת) ← `office_elite_price`: **Elite בלבד**, מחיר לכל סוכן/ת לפי גודל הצוות ברגע החיוב. ראו "מחיר משרד" למטה |
 | הדמיות AI | `property_visualizations_enabled` — `premium` בלבד, ובנוסף ב-policies של טבלת `property_visualizations` |

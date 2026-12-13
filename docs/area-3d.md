@@ -62,7 +62,8 @@
 | --- | --- | --- |
 | אריחי וקטור | `tiles.openfreemap.org` | קיים (`map-tiles.md`) |
 | מוסדות חינוך | `data.gov.il` (CKAN datastore, משאב `2055063b-…`) | נוסף ל-`connect-src` |
-| Three.js r128, proj4 | cdnjs, עם SRI | קיים |
+| Three.js r128 | `cdn.jsdelivr.net` עם SRI, ו-cdnjs כגיבוי | קיים |
+| proj4 2.9.0 | `cdn.jsdelivr.net`, דרך `assets/govmap.js` (בלי SRI, כמו בשאר האתר) | קיים |
 
 GovMap **אינו** בשימוש כאן: ההצעות נשלפות בדפדפן מהמאגרים הפתוחים בלבד.
 

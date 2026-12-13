@@ -154,15 +154,15 @@ begin
     v_k := v_it->>'k';
     v_n := btrim(regexp_replace(translate(coalesce(v_it->>'n', ''), '—–<>', '--'), '[[:cntrl:]]', '', 'g'));
     v_src := coalesce(nullif(v_it->>'src', ''), 'manual');
-    if v_k not in ('edu', 'bus', 'park', 'sport', 'shop', 'worship', 'health')
+    if v_k is null or v_k not in ('edu', 'bus', 'park', 'sport', 'shop', 'worship', 'health')
        or length(v_n) not between 1 and 40
        or v_src not in ('osm', 'moe', 'manual')
-       or jsonb_typeof(v_it->'lat') <> 'number' or jsonb_typeof(v_it->'lng') <> 'number' then
+       or coalesce(jsonb_typeof(v_it->'lat'), '') <> 'number' or coalesce(jsonb_typeof(v_it->'lng'), '') <> 'number' then
       raise exception 'bad_pois' using errcode = '22023';
     end if;
     v_plat := (v_it->>'lat')::double precision;
     v_plng := (v_it->>'lng')::double precision;
-    if public.geo_distance_meters(v_lat, v_lng, v_plat, v_plng) > 2500 then
+    if coalesce(public.geo_distance_meters(v_lat, v_lng, v_plat, v_plng), 1e9) > 2500 then
       raise exception 'area_poi_too_far' using errcode = '22023';
     end if;
     v_out := v_out || jsonb_build_array(jsonb_build_object(

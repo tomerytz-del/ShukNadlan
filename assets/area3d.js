@@ -347,7 +347,8 @@ function controls(el){
 
 /* ---------------- עורך ---------------- */
 var STATE={pois:[],published:false,eligible:false},SUG=[],addMode=false;
-function key(p){return p.k+':'+p.n}
+/* השם מנורמל כמו ב-property_area_save, אחרת נקודה שנשמרה לא מזוהה כהצעה שממנה באה */
+function key(p){return p.k+':'+String(p.n||'').replace(/[<>\u0000-\u001f]/g,'').replace(/[\u2013\u2014]/g,'-').trim()}
 async function suggestions(A,city){
   var list=[];
   A.P.forEach(function(p){var k=osmCat(p);if(!k)return;var ll=toLngLat(p.p[0],p.p[1]),nm=String(p.n);
@@ -434,7 +435,7 @@ function initEditor(A,city){
   });
   addEventListener('beforeunload',function(e){if(isDirty){e.preventDefault();e.returnValue=''}});
   renderEditor();
-  suggestions(A,city).then(function(s){SUG=s;$('a3SugLoad').hidden=true;renderEditor()});
+  suggestions(A,city).then(function(s){SUG=s;$('a3SugLoad').hidden=true;renderEditor()},function(e){console.warn(e);$('a3SugLoad').hidden=true;say('לא הצלחנו להציע נקודות. אפשר להוסיף נקודה ידנית מהמפה.')});
 }
 
 /* ---------------- כניסה ---------------- */
@@ -456,7 +457,8 @@ async function main(){
   /* הבניין של הנכס: זה שהנקודה בתוכו, אחרת הקרוב עד 40 מ' */
   var site=null,bd=1e9;A.B.forEach(function(b){var dd=inPoly(b.r,0,0)?0:Math.hypot(b.c[0],b.c[1]);if(dd<bd){bd=dd;site=b}});
   if(!site||bd>40){site={r:[[-8,-8],[8,-8],[8,8],[-8,8],[-8,-8]],c:[0,0],a:256,h:0};A.B.push(site)}
-  site.hh=Math.max(heightOf(site,0),+d.floors>0?d.floors*3.1:27);
+  /* בלי מספר קומות: ההערכה לפי שטח (בית פרטי אינו מגדל של 27 מ') */
+  site.hh=+d.floors>0?Math.max(heightOf(site,0),d.floors*3.1):heightOf(site,0);
   SITE=site;
   if(EDIT)document.body.classList.add('a3-editing');
   buildScene(A,site);
