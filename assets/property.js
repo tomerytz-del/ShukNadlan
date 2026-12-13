@@ -1497,8 +1497,8 @@ function mountLux(p, intro, row){
     tour3dSection: ()=> t3Expand(true),
   };
   const CHAPTERS = [['הדירה', 'descSection'], ['הסיור', 'tourSection'], ['החדרים', 'lxRooms'], ['תלת-ממד', 'tour3dSection'],
-                    ['מפה', 'mapSection'], ['הסביבה', 'lxNear'], ['עסקאות', 'dealsSection'], ['יועץ הנכס', 'inquiryForm']];
-  /* בסדר של העמוד: המפה עלתה אל לפני "הסביבה" והעסקאות (13.12.2026, property.html) */
+                    ['מפה', 'mapSection'], ['הסביבה', 'lxNear'], ['יועץ הנכס', 'inquiryForm'], ['עסקאות', 'dealsSection']];
+  /* בסדר של העמוד: המפה לפני "הסביבה", והעסקאות אחרי עמודת הצד (המחשבון) - 13.12.2026, property.html */
   const items = CHAPTERS.map(([label, id])=>{
     const a = document.createElement('a');
     a.href = '#' + id;

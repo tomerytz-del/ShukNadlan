@@ -529,6 +529,8 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   /* ההדמיות צמודות לפרטי הנכס — הן ההמשך שלהם ולא מקטע חדש. שאר
      הבלוקים בעמודה שומרים על מרווח מלא, כי הם כן מקטעים נפרדים. */
   .content-col > #vizSection,.content-col > #tour3dSection{margin-top:10px}
+  /* העסקאות הן איבר ברשת, והרווח ביניהן לבין הקודם הוא ה-gap; במחשב בעמודה הראשית */
+  .content-grid > #dealsSection{margin-top:0;grid-column:1}
   /* ====== סיור תלת-ממדי ======
      מחליף את תיבת ההדמיות בנכס שיש לו סיור (assets/property.js, loadTour3d). הצופה ב-iframe ולא בדף עצמו: הוא
      ספריית 3D שלמה עם מסך משלה, ונטען רק בלחיצה (#tour3dStart), כדי שגולש שלא נכנס לא ישלם עליו. */
@@ -2087,20 +2089,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <div class="lx-near-list" id="lxNearList"></div>
         </section>
 
-        <section class="panel" id="dealsSection" hidden>
-            <div class="panel-head">
-              <h2>עסקאות אחרונות בסביבה</h2>
-              <span class="panel-sub">רשות המיסים · אותו סוג נכס · עד 2 ק״מ</span>
-            </div>
-            <div class="deals-compare" id="dealsCompare" hidden></div>
-            <div class="deals-wrap">
-              <table class="deals-table">
-                <thead><tr><th>מתי</th><th>רחוב</th><th>חדרים</th><th>מ״ר</th><th>מחיר</th><th>למ״ר</th></tr></thead>
-                <tbody id="dealsBody"></tbody>
-              </table>
-            </div>
-            <p class="deals-fine">עסקאות שדווחו לרשות המיסים ב-24 החודשים האחרונים, ללא מספר בית. זה מידע, לא הערכת שווי ולא תחליף לשומה של שמאי/ת מקרקעין.</p>
-        </section>
 
         <!-- ====== סיור 360° ======
              הסיור העצמאי: פנורמות שהסוכן/ת העלה/תה ב-CRM, מתנגנות כאן
@@ -2658,6 +2646,25 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <button type="button" class="lq-open" id="lqOpenBtn">יש לכם שאלה משפטית על הנכס? שאלו עורך דין</button>
         </div>
       </div>
+
+      <!-- ====== עסקאות אחרונות בסביבה ======
+           איבר שלישי ברשת, אחרי עמודת הצד (בקשת תומר, 13.12.2026): בטלפון הוא יורד אל מתחת למחשבון
+           המשכנתא, ובמחשב הוא בעמודה הראשית, אחרי עמודת התוכן. לא בתוך עמודת הצד - הטבלה רחבה מ-340px,
+           והעמודה דביקה ונגללת בתוכה. -->
+      <section class="panel" id="dealsSection" hidden>
+          <div class="panel-head">
+            <h2>עסקאות אחרונות בסביבה</h2>
+            <span class="panel-sub">רשות המיסים · אותו סוג נכס · עד 2 ק״מ</span>
+          </div>
+          <div class="deals-compare" id="dealsCompare" hidden></div>
+          <div class="deals-wrap">
+            <table class="deals-table">
+              <thead><tr><th>מתי</th><th>רחוב</th><th>חדרים</th><th>מ״ר</th><th>מחיר</th><th>למ״ר</th></tr></thead>
+              <tbody id="dealsBody"></tbody>
+            </table>
+          </div>
+          <p class="deals-fine">עסקאות שדווחו לרשות המיסים ב-24 החודשים האחרונים, ללא מספר בית. זה מידע, לא הערכת שווי ולא תחליף לשומה של שמאי/ת מקרקעין.</p>
+      </section>
     </div>
   </div>
 
