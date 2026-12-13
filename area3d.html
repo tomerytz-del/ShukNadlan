@@ -65,6 +65,15 @@ body.a3-adding #a3Stage canvas{cursor:crosshair}
 .a3-load[hidden],.a3-fail[hidden]{display:none}
 .a3-spin{width:34px;height:34px;border-radius:50%;border:3px solid #cfc7b6;border-top-color:var(--teal);animation:a3s 1s linear infinite}
 @keyframes a3s{to{transform:rotate(360deg)}}
+/* בתוך מסגרת המפה בדף הנכס (inline=1): גרירה אנכית גוללת את הדף, הכפתורים של הדף יושבים בפינות העליונות */
+body.a3-inline #a3Stage canvas{touch-action:pan-y}
+/* הסינון לפי סוג נשאר במסך המלא ("הגדלת המפה"): במסגרת נמוכה ארבעה כפתורים מסתירים את הנכס עצמו */
+body.a3-inline .a3-chips{display:none}
+body.a3-inline .a3-close{display:none}
+/* תוויות קומפקטיות במסגרת: חמש תוויות בגודל המסך המלא מכסות זו את זו בטלפון */
+body.a3-inline .a3-lab .card{font-size:12px;padding:3px 8px;border-radius:10px}
+body.a3-inline .a3-lab .card small{font-size:10.5px}
+body.a3-inline .a3-lab.site .card{font-size:13.5px}
 /* העורך: לוח בצד במחשב, מגירה תחתונה בטלפון */
 .a3-edit{position:fixed;top:0;bottom:0;left:0;width:340px;background:#fffdf7;border-right:1px solid #ddd3c0;display:flex;flex-direction:column;box-shadow:4px 0 18px rgba(0,0,0,.08)}
 .a3-edit[hidden]{display:none}
