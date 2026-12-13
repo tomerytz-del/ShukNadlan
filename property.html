@@ -722,15 +722,17 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
      המוטמעת (‎z-index:800‎ אצל Leaflet) מטפסים מעל שכבת המסך המלא (400)
      ושורת הקרדיטים שלה נדבקת מעל כפתורי הניווט */
   .map-frame{position:relative;z-index:0;border-radius:0;overflow:hidden;border:1px solid var(--hair)}
-  #propMap{height:230px}
+  /* מפה גבוהה (בקשת תומר, 13.12.2026): גם ההדמיה בתלת-ממד יושבת במסגרת הזו */
+  #propMap{height:400px}
   /* נקודת התצפית של המפה. גובה אפס לא נספר כ-intersection בדפדפנים
      מסוימים; פיקסל אחד לא מזיז את הסקציה. */
   #mapNear{height:1px;margin:0;padding:0;border:0;overflow:hidden;pointer-events:none}
-  @media(min-width:760px){#propMap{height:290px}}
+  @media(min-width:760px){#propMap{height:460px}}
   /* פינת ההגדלה יושבת בקצה העליון־חיצוני, כי התחתית שמורה לקרדיטים של
      Leaflet ופקדי הזום כבויים במפה הקטנה */
   .map-expand{
-    position:absolute;z-index:3;top:10px;inset-inline-end:10px;
+    /* מעל השכבות של Leaflet (עד 1000): ב-z-index:3 הכפתור ישב מתחת לאריחים ולא נראה */
+    position:absolute;z-index:1001;top:10px;inset-inline-end:10px;
     display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:0;
     background:rgba(255,255,255,.94);backdrop-filter:blur(8px);box-shadow:var(--shadow-sm);
     font-size:.75rem;font-weight:700;color:var(--teal-dark);
@@ -741,11 +743,15 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   /* הסביבה בתלת-ממד (docs/area-3d.md): כפתור בפינה השנייה של המפה, רק כשהסוכן/ת פרסם/ה נקודות
      עניין, וההדמיה במסך מלא ב-iframe שנבנה בלחיצה */
   .map-area3d{
-    position:absolute;z-index:3;top:10px;inset-inline-start:10px;
+    /* מעל השכבות של Leaflet (עד 1000). ‏.map-frame הוא הקשר ערימה (z-index:0), ולכן זה לא עולה על מפת המסך המלא */
+    position:absolute;z-index:1001;top:10px;inset-inline-start:10px;
     display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;border:0;cursor:pointer;
     background:var(--teal-dark,#0f766e);color:#fff;box-shadow:var(--shadow-sm);font:inherit;font-size:.75rem;font-weight:700;
   }
   .map-area3d:hover{box-shadow:var(--shadow-md)}
+  /* ההדמיה מעל המפה ולא במקומה: Leaflet נשאר בגודלו, והמעבר למפה רגילה מיידי */
+  .map-3d{position:absolute;inset:0;width:100%;height:100%;border:0;z-index:1000;background:#e9e4d8;display:none}
+  .map-frame.is-3d .map-3d{display:block}
   .a3-overlay{position:fixed;inset:0;z-index:1000;background:#e9e4d8}
   .a3-overlay[hidden]{display:none}
   .a3-overlay iframe{width:100%;height:100%;border:0;display:block}

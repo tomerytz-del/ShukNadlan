@@ -2153,9 +2153,9 @@ async function initPropertyMap(p, addressText){
   }
 }
 
-/* הסביבה בתלת-ממד (docs/area-3d.md): הכפתור עולה רק לנכס שהסוכן/ת פרסם/ה לו נקודות עניין
-   (property_area_get מחזירה null לכל השאר, וגם לפני שהמיגרציה רצה - אז שגיאה, ושום דבר לא מוצג).
-   ההדמיה עצמה (/area3d) היא ספריית 3D ואריחי מפה, ולכן נטענת רק בלחיצה */
+/* הסביבה בתלת-ממד (docs/area-3d.md): לנכס שהסוכן/ת פרסם/ה לו נקודות עניין (property_area_get מחזירה null
+   לכל השאר, ושגיאה לפני שהמיגרציה רצה - ואז נשארת המפה הרגילה) המסגרת נפתחת בהדמיה, והכפתור מחליף למפה.
+   ההדמיה (ספריית 3D ואריחים) נטענת רק כאן, כלומר כשהמפה עצמה נטענת - קרוב לסקציה */
 async function mountArea3d(p){
   try{
     const { data, error } = await sbClient().rpc('property_area_get', { p_property_id: p.id });
@@ -2163,10 +2163,18 @@ async function mountArea3d(p){
   } catch(_){ return; }
   const frame = document.querySelector('#mapSection .map-frame');
   if (!frame || frame.querySelector('.map-area3d')) return;
+  const f = document.createElement('iframe');
+  f.className = 'map-3d'; f.title = 'הסביבה בתלת-ממד';
+  f.src = '/area3d?p=' + encodeURIComponent(p.id) + '&embed=1&inline=1';
   const btn = document.createElement('button');
-  btn.type = 'button'; btn.className = 'map-area3d'; btn.textContent = '🏙️ הסביבה בתלת-ממד';
-  btn.addEventListener('click', ()=> openArea3d(p.id));
-  frame.appendChild(btn);
+  btn.type = 'button'; btn.className = 'map-area3d';
+  const show3d = on => {
+    frame.classList.toggle('is-3d', on);
+    btn.textContent = on ? '🗺️ מפה רגילה' : '🏙️ הסביבה בתלת-ממד';
+  };
+  btn.addEventListener('click', ()=> show3d(!frame.classList.contains('is-3d')));
+  frame.append(f, btn);
+  show3d(true);
 }
 function openArea3d(id){
   let ov = document.getElementById('area3dOverlay');
@@ -2212,7 +2220,11 @@ function mapFullClose(){
   const btn = document.getElementById('mapExpandBtn');
   if (btn) btn.focus();
 }
-document.getElementById('mapExpandBtn').addEventListener('click', mapFullOpen);
+/* במצב התלת-ממד ההגדלה פותחת את ההדמיה במסך מלא, ובמפה הרגילה את המפה */
+document.getElementById('mapExpandBtn').addEventListener('click', ()=>{
+  const p = currentProperty;
+  if (p && document.querySelector('#mapSection .map-frame.is-3d')) openArea3d(p.id); else mapFullOpen();
+});
 document.getElementById('mapFullClose').addEventListener('click', mapFullClose);
 document.addEventListener('keydown', (e)=>{
   if (e.key === 'Escape' && document.getElementById('mapFull').classList.contains('open')) mapFullClose();

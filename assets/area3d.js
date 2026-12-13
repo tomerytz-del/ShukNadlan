@@ -35,7 +35,7 @@ var CATS={
   health:{n:'בריאות',i:'🩺',c:'#0891b2'}
 };
 var Q=new URLSearchParams(location.search);
-var PID=Q.get('p')||'',EDIT=Q.get('edit')==='1',EMBED=Q.get('embed')==='1';
+var PID=Q.get('p')||'',EDIT=Q.get('edit')==='1',EMBED=Q.get('embed')==='1',INLINE=EMBED&&Q.get('inline')==='1';
 var $=function(id){return document.getElementById(id)};
 var sb=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY):null;
 function esc(s){return escapeHtml(s)}
@@ -300,7 +300,8 @@ function place(){
     l.d.style.display=vis?'':'none';if(!vis)return;
     var x=Math.min(W-80,Math.max(80,(v.x+1)/2*W)),y=(1-v.y)/2*H,stem=34,cw=l.w||(l.w=l.d.firstChild.offsetWidth)||140,ch=(l.h||(l.h=l.d.firstChild.offsetHeight)||40)+6;
     /* תווית שעולה על תווית קודמת עולה למעלה, עד שלוש קומות */
-    for(var t=0;t<3;t++){var top=y-stem-ch,hit=placed.some(function(p){return Math.abs(p.x-x)<(p.w+cw)/2&&top<p.b&&top+ch>p.t});if(!hit)break;stem+=ch}
+    /* אבל לא מעבר לראש המסך: במסגרת נמוכה (דף הנכס) כרטיס שנדחף למעלה נחתך, וחפיפה עדיפה על כרטיס שאינו נקרא */
+    for(var t=0;t<3;t++){var top=y-stem-ch,hit=placed.some(function(p){return Math.abs(p.x-x)<(p.w+cw)/2&&top<p.b&&top+ch>p.t});if(!hit||top-ch<4)break;stem+=ch}
     l.d.querySelector('.stem').style.height=stem+'px';l.d.style.left=x+'px';l.d.style.top=y+'px';
     placed.push({x:x,w:cw,t:y-stem-ch,b:y-stem});
   });
@@ -327,7 +328,10 @@ function fit(){
      ולכן מנסים סיבוב מלא, ובוחרים את הקרוב ביותר שבו הכול נכנס. סטייה מהכיוון שנבחר (הצד
      הרחוק מהכביש) עולה, כדי לא לסובב בלי צורך. בלי פתרון: הסיבוב שבו נכנסות הכי הרבה נקודות */
   var az0=view.az,best=null,most=null,P=new T.Vector3();
-  function inView(p){P.set(p[0],0,-p[1]).project(CAM);return Math.abs(P.x)<.8&&P.y>-.82&&P.y<.62}
+  /* השוליים בפיקסלים ולא רק בשבר מהמסך: התווית (כרטיס ועמוד, כ-130 פיקסלים) עולה מעל הנקודה, וכשהמסך
+     נמוך (מסגרת המפה בדף הנכס) נקודה ב-0.62 הייתה משאירה את הכרטיס מחוץ למסך */
+  var XL=Math.min(.8,1-180/W),YT=Math.min(.62,1-260/H),YB=Math.max(-.82,-1+120/H);
+  function inView(p){P.set(p[0],0,-p[1]).project(CAM);return Math.abs(P.x)<XL&&P.y>YB&&P.y<YT}
   /* וגם זווית נמוכה יותר: מבט משופע פורש יותר קרקע לעומק, כשהנקודות רחוקות זו מזו */
   var el0=view.el;
   [el0,el0-.2,el0-.35].forEach(function(el){view.el=el;
@@ -355,7 +359,8 @@ function controls(el){
     need=true});
   function up(e){delete pts[e.pointerId];pinch=0}
   el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
-  el.addEventListener('wheel',function(e){e.preventDefault();view.d=Math.max(200,Math.min(MAX_VIEW_D,view.d*(e.deltaY>0?1.1:.9)));introT=1;need=true},{passive:false});
+  /* בתוך הדף הגלגלת גוללת את הדף, וזום רק עם Ctrl (גם צביטה במשטח מגע) */
+  el.addEventListener('wheel',function(e){if(INLINE&&!e.ctrlKey)return;e.preventDefault();view.d=Math.max(200,Math.min(MAX_VIEW_D,view.d*(e.deltaY>0?1.1:.9)));introT=1;need=true},{passive:false});
   addEventListener('resize',function(){W=$('a3Stage').clientWidth;H=$('a3Stage').clientHeight;R.setSize(W,H);CAM.aspect=W/H;CAM.fov=W<H?44:34;CAM.updateProjectionMatrix();need=true});
 }
 
@@ -465,6 +470,8 @@ function initEditor(A,city){
 /* ---------------- כניסה ---------------- */
 async function main(){
   if(EMBED)document.body.classList.add('a3-embed');
+  if(INLINE){document.body.classList.add('a3-inline');
+    document.querySelector('.a3-hint').textContent=matchMedia('(pointer:coarse)').matches?'גררו הצידה לסיבוב':'גררו לסיבוב · Ctrl וגלגלת לזום'}
   if(!sb)return fail('הדף לא נטען. רעננו את הדף.');
   if(!/^[0-9a-f-]{36}$/i.test(PID))return fail('הקישור אינו נכון.');
   var threeP=loadThree();threeP.catch(function(){});
@@ -496,7 +503,8 @@ async function main(){
   requestAnimationFrame(loop);window.a3Ready=true;
 }
 /* סגירה: בתוך דף הנכס (iframe) ההורה סוגר. בדף עצמאי - חזרה, ואם אין לאן (לשונית חדשה מה-CRM) הכפתור לא מוצג */
-if(EMBED&&parent!==window){$('a3Close').addEventListener('click',function(){parent.postMessage('a3-close',location.origin)});
+if(INLINE)$('a3Close').hidden=true;
+else if(EMBED&&parent!==window){$('a3Close').addEventListener('click',function(){parent.postMessage('a3-close',location.origin)});
   addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage('a3-close',location.origin)})}
 else if(history.length>1)$('a3Close').addEventListener('click',function(){history.back()});
 else $('a3Close').hidden=true;
