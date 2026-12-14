@@ -151,6 +151,9 @@ verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role
 [functions.agreement-staged-cleanup]
 verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role
 
+[functions.pano-upgrade-trial]
+verify_jwt = false          # ‏net.http_post מהמסד עם service role (authorizeInternalCaller): ניסוי שדרוג פנורמות ב-Gemini, שלב 0 בהפקת חבילת הסיורים
+
 [functions.plan-posters-sweep]
 verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role: ניקוי תמונות שער של סיורים שאינם מפורסמים
 
