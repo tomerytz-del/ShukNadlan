@@ -1846,22 +1846,22 @@ if (window.AgencyMarkets) AgencyMarkets.mount(document.getElementById('caAgencyM
 
 /* שגיאה ליד השדה, כמו ב-agency-signup.html (fieldError): מסגרת ושורה מתחת
    לשדה, ופוקוס לראשון שחסר. השורה מתחת לכפתור נשארת כסיכום. */
-const CA_FIELDS = ['caAgencyName', 'caAgencyAddress', 'caAgencyMarkets', 'caManagerName', 'caPhone', 'caLicense', 'caEthicsConsent'];
 function caBox(id){
   const el = document.getElementById(id);
   return el && (el.closest('.field') || el.closest('.ethics-consent'));
 }
-function caClearError(id){
-  const box = caBox(id);
-  if (!box) return;
+function caClearBox(box){
   box.classList.remove('has-error');
   box.querySelector('.field-err')?.remove();
-  document.getElementById(id).removeAttribute('aria-invalid');
+  box.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
+}
+function caClearError(id){
+  const box = caBox(id);
+  if (box) caClearBox(box);
 }
 function caFieldError(id, msg){
   const box = caBox(id);
   if (!box) return;
-  caClearError(id);
   box.classList.add('has-error');
   const err = document.createElement('div');
   err.className = 'field-err';
@@ -1869,7 +1869,7 @@ function caFieldError(id, msg){
   err.textContent = msg;
   box.appendChild(err);
   const el = document.getElementById(id);
-  if (el.tagName === 'INPUT'){ el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', err.id); }
+  if (el?.tagName === 'INPUT'){ el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', err.id); }
 }
 ['input', 'change'].forEach(t => document.getElementById('createAgencyScreen').addEventListener(t, e => {
   if (e.target.id) caClearError(e.target.id);
@@ -1895,7 +1895,7 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
   else if (!/^05\d{8}$/.test(localPhone(phone))) errs.push(['caPhone', 'נדרש מספר נייד ישראלי, למשל 050-1234567']);
   if (!license) errs.push(['caLicense', 'נא למלא את מספר רישיון התיווך']);
   if (!document.getElementById('caEthicsConsent').checked) errs.push(['caEthicsConsent', 'כדי להמשיך יש לאשר את תנאי השימוש וקוד האתיקה']);
-  CA_FIELDS.forEach(caClearError);
+  document.querySelectorAll('#createAgencyScreen .has-error').forEach(caClearBox);
   if (errs.length){
     errs.forEach(([id, msg]) => caFieldError(id, msg));
     feedback.style.color = 'var(--red)';

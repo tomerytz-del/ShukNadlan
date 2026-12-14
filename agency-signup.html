@@ -484,20 +484,19 @@ function fieldBox(id){
   const el = document.getElementById(id);
   return el && (el.closest('.field') || el.closest('.consent'));
 }
+function clearBoxError(box){
+  box.classList.remove('has-error');
+  box.querySelector('.field-err')?.remove();
+  box.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
+}
 function clearFieldError(id){
   const box = fieldBox(id);
-  if (!box) return;
-  box.classList.remove('has-error');
-  const err = box.querySelector('.field-err');
-  if (err) err.remove();
-  const el = document.getElementById(id);
-  if (el) el.removeAttribute('aria-invalid');
+  if (box) clearBoxError(box);
 }
 function fieldError(id, msg){
   const box = fieldBox(id);
   const el = document.getElementById(id);
   if (!box) return;
-  clearFieldError(id);
   box.classList.add('has-error');
   const err = document.createElement('div');
   err.className = 'field-err';
@@ -550,8 +549,7 @@ signupForm.addEventListener('submit', async (e)=>{
 
   const errs = validateSignup({ agencyName, agencyAddress, serviceMarkets, managerName, managerPhone,
     licenseNumber, managerEmail, managerPassword, ethics: document.getElementById('ethicsConsent').checked });
-  ['agencyName','agencyAddress','agencyMarkets','managerName','managerPhone','licenseNumber',
-   'managerEmail','managerPassword','ethicsConsent'].forEach(clearFieldError);
+  signupForm.querySelectorAll('.has-error').forEach(clearBoxError);
   if (errs.length){
     errs.forEach(([id, msg]) => fieldError(id, msg));
     feedback.style.color = 'var(--red)';

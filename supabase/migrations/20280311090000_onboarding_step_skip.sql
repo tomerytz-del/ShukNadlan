@@ -14,9 +14,9 @@
 --   • הדרבון בפעמון על צעד שדולג (onboarding_client) לא נשלח.
 --   • ביטול: אותה פונקציה עם p_skip = false.
 --
--- הרשימה הסגורה נמצאת כאן פעם אחת (agent_onboarding_skippable) ונקראת גם
--- מפונקציית המצב, כך שערך שנכתב לעמודה בדרך אחרת אינו סוגר צעד חובה.
--- ב-JS: ONB_STEP_DEFS[*].skippable ב-assets/crm-onboarding.js - אותה רשימה.
+-- הרשימה הסגורה נמצאת כאן פעם אחת (agent_onboarding_skippable). פונקציית
+-- המצב מחזירה אותה (skippable) והכרטיס קורא ממנה - אין עותק ב-JS - ומסננת
+-- דרכה את skipped, כך שערך שנכתב לעמודה בדרך אחרת אינו סוגר צעד חובה.
 --
 -- המיגרציה אידמפוטנטית.
 -- ===========================================================================
@@ -67,11 +67,8 @@ begin
   end if;
 
   update agency_members
-     set onboarding_skipped = case
-           when coalesce(p_skip, true)
-             then array(select distinct x from unnest(onboarding_skipped || array[p_step]) x order by x)
-           else array_remove(onboarding_skipped, p_step)
-         end
+     set onboarding_skipped = array_remove(onboarding_skipped, p_step)
+                           || case when coalesce(p_skip, true) then array[p_step] else '{}'::text[] end
    where id = v_id;
 end;
 $$;
@@ -107,8 +104,10 @@ returns table (
   invite_done       boolean,
   whatsapp_included boolean,
   agent_steps       boolean,
-  -- מכאן החדשה (20280311090000): הצעדים שסומנו "אל תזכיר לי יותר"
-  skipped           text[]
+  -- מכאן החדשות (20280311090000): הצעדים שסומנו "אל תזכיר לי יותר", ואלה
+  -- שמותר לסמן (agent_onboarding_skippable - הכרטיס קורא מכאן ולא מרשימה משלו)
+  skipped           text[],
+  skippable         text[]
 )
 language plpgsql
 security definer
@@ -136,6 +135,7 @@ declare
   v_invite   boolean;
   v_agent    boolean;
   v_skip     text[];
+  v_can_skip text[];
   v_complete boolean;
   v_just     boolean := false;
   v_rows     integer;
@@ -175,9 +175,12 @@ begin
 
   v_mgr     := coalesce(v_member.role, '') = 'manager';
   v_agent   := coalesce(v_member.is_active_agent, true);
+  v_can_skip := array(select k from unnest(array['whatsapp', 'client', 'calendar', 'prefs',
+                                                  'cover', 'review', 'office', 'invite']) k
+                        where public.agent_onboarding_skippable(k, v_agent));
   -- רק מה שברשימה הסגורה: ערך שנכתב לעמודה בדרך אחרת אינו סוגר צעד חובה
   v_skip    := array(select x from unnest(coalesce(v_member.onboarding_skipped, '{}'::text[])) x
-                      where public.agent_onboarding_skippable(x, v_agent));
+                      where x = any(v_can_skip));
   v_wa_in   := coalesce(v_member.tier, '') in ('mid', 'premium');
   v_wa      := exists (select 1 from whatsapp_conversations w where w.agent_id = v_id);
   v_agr     := exists (select 1 from agreements a where a.agent_id = v_id);
@@ -231,7 +234,7 @@ begin
 
   return query select
     v_mgr, v_wa, v_profile, v_agency, v_prop, v_client, v_agr, v_lead, v_just, v_about,
-    v_license, v_bio, v_cal, v_prefs, v_cover, v_review, v_invite, v_wa_in, v_agent, v_skip;
+    v_license, v_bio, v_cal, v_prefs, v_cover, v_review, v_invite, v_wa_in, v_agent, v_skip, v_can_skip;
 end;
 $$;
 
@@ -243,8 +246,9 @@ comment on function public.agent_onboarding_state() is
 -- ---------------------------------------------------------------------------
 -- 4. הדרבון: לא על צעד שדולג
 -- ---------------------------------------------------------------------------
--- הגוף מ-20261123090000, ועוד בדיקה אחת. רק onboarding_client הוא צעד שאפשר
--- לדלג עליו; onboarding_property הוא "להופיע באתר", והסכם/ליד כבר אינם צעדים.
+-- הגוף מ-20261123090000, ועוד בדיקה אחת: הסוג onboarding_<צעד> שהצעד שלו דולג
+-- (ונמצא ברשימה הסגורה). היום זה רק onboarding_client - property הוא "להופיע
+-- באתר", והסכם/ליד כבר אינם צעדים - אבל דרבון חדש על צעד אחר נתפס מעצמו.
 create or replace function public.agent_onboarding_nudge(p_agent_id uuid, p_type text)
 returns void
 language plpgsql
@@ -263,9 +267,10 @@ begin
   if not public.agent_onboarding_active(p_agent_id) then
     return;
   end if;
-  if p_type = 'onboarding_client' and exists (
-       select 1 from agency_members m
-        where m.id = p_agent_id and 'client' = any(m.onboarding_skipped)) then
+  if exists (select 1 from agency_members m
+              where m.id = p_agent_id
+                and substr(p_type, 12) = any(m.onboarding_skipped)
+                and public.agent_onboarding_skippable(substr(p_type, 12), m.is_active_agent)) then
     return;                       -- "אל תזכיר לי יותר"
   end if;
   if exists (select 1 from notifications n

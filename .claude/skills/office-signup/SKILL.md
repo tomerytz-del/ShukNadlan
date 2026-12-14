@@ -36,7 +36,7 @@ description: הצטרפות משרד חדש בריפו של שוק נדל״ן - 
 **שגיאה ליד השדה, לא שורה מתחת לכפתור.** כל שדה חסר או שגוי מקבל מסגרת
 והודעה משלו, והפוקוס עובר לראשון (`fieldError` ב-`agency-signup.html`,
 `caFieldError` ב-`assets/crm.js`). שדה חדש נכנס גם לבדיקה וגם לרשימת הניקוי
-(`validateSignup` / `CA_FIELDS`), בשני הטפסים. ו-`agency-signup.html` הוא
+(`validateSignup` ב-`agency-signup.html`, רשימת `errs` ב-`assets/crm.js`), בשני הטפסים. ו-`agency-signup.html` הוא
 `<form>`: כפתור שנוסף בתוכו בלי `type="button"` שולח את הטופס.
 
 **רשתות חברתיות אינן בהרשמה** (14.12.2026) - הן בפרופיל ובמיתוג המשרד ב-CRM.
@@ -110,8 +110,8 @@ description: הצטרפות משרד חדש בריפו של שוק נדל״ן - 
   נשארת למי שדילג/ה. גבריאלה והיומן מגודרים ל-mid/premium ולא נספרים בלעדיהם.
 * מנהל/ת שאינו/ה סוכן/ת פעיל/ה רואה רק את צעדי המשרד (`agent_steps`).
 * **"אל תזכיר לי יותר"** לצעד בודד (`20280311090000`): `onboarding_skipped`,
-  נכתב רק ב-`agent_onboarding_skip`. הרשימה הסגורה **בשני מקומות** -
-  `agent_onboarding_skippable()` במסד ו-`skippable` ב-`ONB_STEP_DEFS` - ו"להופיע
+  נכתב רק ב-`agent_onboarding_skip`. הרשימה הסגורה **במקום אחד** -
+  `agent_onboarding_skippable()` במסד, שהמצב מחזיר כ-`skippable` - ו"להופיע
   באתר" לעולם לא בה. צעד שדולג = סגור לסיום (כמו נעול), והדרבון עליו לא נשלח.
   הכרטיס קורא את `skipped` מהשורה ולא מחשב. פירוט: `docs/agent-onboarding.md`.
 * "חיבור גבריאלה בלחיצה" פותח את הצ'אט כשיש `currentAgent.phone`, וזה נכון

@@ -24,7 +24,7 @@
    מנהל/ת שאינו/ה סוכן/ת פעיל/ה (‏agent_steps = false) רואה רק את צעדי המשרד.
 
    **"אל תזכיר לי יותר"** (20280311090000): צעד שהסוכן/ת לא מעוניין/ת בו.
-   ‏s.skipped מגיע מהמסד, וצעד שדולג נחשב סגור כמו צעד נעול: לא נספר, לא
+   ‏s.skipped ו-s.skippable מגיעים מהמסד, וצעד שדולג נחשב סגור כמו צעד נעול: לא נספר, לא
    "הצעד הבא", והמדריך יכול להסתיים בגללו. ‏"להחזיר" מבטל.
 
    הקובץ נטען לפני assets/crm.js. הפונקציות כאן נקראות רק אחרי שהוא רץ
@@ -34,9 +34,8 @@
 
 /* הצעדים. ‏min - הזמן המשוער בדקות. ‏acc - הקטגוריה שהכפתור פותח, כדי
    לא להציע כפתור לקטגוריה שמוסתרת לקורא/ת (navAccVisible).
-   ‏skippable - אפשר לסמן "אל תזכיר לי יותר" (agent_onboarding_skip). זהה
-   לרשימה ב-agent_onboarding_skippable במסד (20280311090000): "להופיע באתר"
-   אינו ברשימה, כי בלעדיו הדף והמודעות לא מוצגים לגולשים. */
+   אילו צעדים אפשר לסמן "אל תזכיר לי יותר" - לא כאן: s.skippable מהמסד
+   (agent_onboarding_skippable, 20280311090000). */
 const ONB_STEP_DEFS = {
   license: {
     title: 'אימות רישיון תיווך', min: 1,
@@ -62,7 +61,6 @@ const ONB_STEP_DEFS = {
   /* גבריאלה היא העוזרת האישית: מעלה נכסים ולקוחות, קובעת פגישות ועונה על
      שאלות (החלטה 6). המספר כבר נשמר בהרשמה, ולכן "בלחיצה". */
   whatsapp: {
-    skippable: true,
     title: 'חיבור גבריאלה, העוזרת האישית בוואטסאפ', min: 10 / 60,
     hint: 'מעלה נכסים ולקוחות מהוואטסאפ, קובעת פגישות ועונה על שאלות',
     why: 'שולחים לגבריאלה הודעה, תמונות או הקלטה, והיא פותחת נכס או לקוח/ה במערכת, מוסיפה פגישה ליומן או עונה על שאלה מהמידע שלך. כך עובדים מהשטח בלי לפתוח את המחשב.',
@@ -71,7 +69,6 @@ const ONB_STEP_DEFS = {
     lockedHint: 'גבריאלה כלולה במסלול PROFESSIONAL ומעלה',
     done: s => s.whatsapp_done },
   client: {
-    skippable: true,
     title: 'הוספת הלקוח/ה הראשון/ה', min: 2, acc: 'accClients',
     hint: 'קונה, שוכר/ת או בעל/ת נכס - מהטופס או דרך גבריאלה',
     why: 'מרגע שיש לקוח/ה עם דרישות, ההתאמות החכמות מתחילות לעבוד: כל נכס חדש שמתאים, שלך או של שותפים, יגיע אליך כהתאמה.',
@@ -81,7 +78,6 @@ const ONB_STEP_DEFS = {
   /* יומן Google חזר להיות צעד - החלטה 5 של תומר. מי שדילג/ה עדיין מקבל/ת
      את ההצעה אחרי הפגישה הראשונה (offerGcalAfterMeeting). */
   calendar: {
-    skippable: true,
     title: 'חיבור יומן Google', min: 0.5, acc: 'accAgenda',
     hint: 'פגישות וסיורים מהמערכת מופיעים ביומן שלך',
     why: 'כל פגישה, סיור ותזכורת שנקבעים במערכת או דרך גבריאלה נכנסים ליומן שבטלפון, כך ששום פגישה לא נשכחת.',
@@ -91,26 +87,22 @@ const ONB_STEP_DEFS = {
     lockedHint: 'היומן כלול במסלול PROFESSIONAL ומעלה',
     done: s => s.calendar_done },
   prefs: {
-    skippable: true,
     title: 'העדפות לידים', min: 2, acc: 'accPrefs',
     hint: 'אזורים וסוגי נכסים, כדי לקבל לידי בעלים שמתאימים לך',
     why: 'לפי ההעדפות המערכת מחליטה אילו לידי בעלים להציע לך. ליד בעלים בלעדי לך 12 שעות, וההתראה עליו מגיעה מיד.',
     cta: 'הגדרת העדפות', run: () => gotoSection('accPrefs'),
     done: s => s.prefs_done },
   cover: {
-    skippable: true,
     title: 'תמונת נושא, ניסיון והתמחויות', min: 3, acc: 'accProfile',
     hint: 'מוסיף אמינות לדף שלך',
     cta: 'הוספה', run: () => gotoSection('accProfile'),
     done: s => s.cover_done },
   review: {
-    skippable: true,
     title: 'חוות דעת ראשונה מלקוח/ה', min: 1, acc: 'accLeads',
     hint: 'מכרטיס הליד: "בקשת חוות דעת" שולח ללקוח/ה קישור בוואטסאפ',
     cta: 'ללידים', run: () => gotoSection('accLeads'),
     done: s => s.review_done },
   office: {
-    skippable: true,
     title: 'לוגו המשרד ו"על המשרד"', min: 4, acc: 'accBranding',
     hint: 'הטקסט שבראש דף המשרד, ומה שגוגל ומנועי AI קוראים עליו',
     why: 'דף המשרד בלי לוגו ובלי תיאור הוא שם ורשימת נכסים. כמה משפטים על הניסיון, האזורים וסוגי הנכסים מוצגים בראש הדף.',
@@ -118,7 +110,6 @@ const ONB_STEP_DEFS = {
     when: s => s.is_manager,
     done: s => s.agency_done && s.about_done },
   invite: {
-    skippable: true,
     title: 'הזמנת הסוכנים למשרד', min: 2, acc: 'accTeam',
     hint: 'קישור הזמנה במייל או בוואטסאפ',
     why: 'כל סוכן/ת שמצטרף/ת מקבל/ת דף משלו/ה תחת המשרד, והנכסים שלו/ה נכנסים לדאשבורד המשרד.',
@@ -217,7 +208,9 @@ function onbBioFocus(){
 
 /* ---------- החישוב ---------- */
 function onbModel(s){
-  const canSkipAny = Array.isArray(s.skipped) && s.agent_steps !== false;
+  // ‏skippable חסר בחלון שבין עליית האתר למיגרציה: אז אין דילוג בכלל
+  const skippable = Array.isArray(s.skippable) ? s.skippable : [];
+  const skipped = Array.isArray(s.skipped) ? s.skipped : [];
   const stages = (s.agent_steps === false ? ONB_STAGES_OFFICE : ONB_STAGES).map(st => {
     const steps = st.steps
       .map(key => Object.assign({ key }, ONB_STEP_DEFS[key]))
@@ -225,11 +218,10 @@ function onbModel(s){
       .map(d => {
         const isDone = !!d.done(s);
         const isLocked = !!(d.locked && d.locked(s));
+        const canSkip = skippable.includes(d.key) && !isDone && !isLocked;
         return Object.assign(d, {
-          isDone, isLocked,
-          // ‏skipped חסר בחלון שבין עליית האתר למיגרציה: אז אין דילוג בכלל
-          canSkip: canSkipAny && !!d.skippable && !isDone && !isLocked,
-          isSkipped: canSkipAny && !!d.skippable && !isDone && !isLocked && s.skipped.includes(d.key),
+          isDone, isLocked, canSkip,
+          isSkipped: canSkip && skipped.includes(d.key),
           canRun: !d.acc || typeof navAccVisible !== 'function' || navAccVisible(d.acc),
         });
       });
@@ -276,6 +268,10 @@ function onbHeroText(m, s){
 function onbStepButtons(step, main){
   const wrap = document.createElement('div');
   wrap.className = 'onb2-acts';
+  if (step.isSkipped){
+    wrap.appendChild(onbSkipButton(step, false));
+    return wrap;
+  }
   if (step.isLocked){
     if (typeof navAccVisible !== 'function' || navAccVisible('accSubscriptions')){
       const b = document.createElement('button');
@@ -428,12 +424,7 @@ function renderOnboarding(){
         <div class="onb2-step-body"><b>${escapeHtml(step.title)}</b>
           <span>${escapeHtml(hint)}</span></div>
         ${step.isDone || step.isLocked || step.isSkipped || !step.min ? '' : `<span class="onb2-time">${escapeHtml(onbTime(step.min))}</span>`}`;
-      if (step.isSkipped){
-        const wrap = document.createElement('div');
-        wrap.className = 'onb2-acts';
-        wrap.appendChild(onbSkipButton(step, false));
-        li.appendChild(wrap);
-      } else if (!step.isDone && !isNext) li.appendChild(onbStepButtons(step, false));
+      if (!step.isDone && !isNext) li.appendChild(onbStepButtons(step, false));
       ol.appendChild(li);
     });
     sec.appendChild(ol);
