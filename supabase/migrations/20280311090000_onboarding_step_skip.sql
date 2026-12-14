@@ -28,21 +28,38 @@ comment on column public.agency_members.onboarding_skipped is
   'צעדי מדריך ההתחלה שהסוכן/ת ביקש/ה לא להזכיר (agent_onboarding_skip). docs/agent-onboarding.md';
 
 -- ---------------------------------------------------------------------------
--- 1. הרשימה הסגורה
+-- 1. הרשימה הסגורה - מקום אחד
 -- ---------------------------------------------------------------------------
+-- הצעדים עצמם (agent_onboarding_skip_steps), ומי רשאי/ת (agent_onboarding_skippable).
+-- גם הסימון וגם המצב קוראים מכאן; הכרטיס קורא את skippable שהמצב מחזיר.
+create or replace function public.agent_onboarding_skip_steps(p_agent_steps boolean)
+returns text[]
+language sql
+immutable
+set search_path = ''
+as $$
+  -- מנהל/ת שאינו/ה סוכן/ת פעיל/ה: המשרד והזמנת הסוכנים הם כל המדריך, ואין דילוג
+  select case when coalesce(p_agent_steps, true)
+              then array['whatsapp', 'client', 'calendar', 'prefs', 'cover', 'review', 'office', 'invite']
+              else '{}'::text[] end;
+$$;
+
+revoke all on function public.agent_onboarding_skip_steps(boolean) from public, anon, authenticated;
+comment on function public.agent_onboarding_skip_steps(boolean) is
+  'הצעדים במדריך ההתחלה שאפשר לסמן "אל תזכיר לי יותר" - הרשימה היחידה. docs/agent-onboarding.md';
+
 create or replace function public.agent_onboarding_skippable(p_step text, p_agent_steps boolean)
 returns boolean
 language sql
 immutable
 set search_path = ''
 as $$
-  select coalesce(p_agent_steps, true)
-     and p_step in ('whatsapp', 'client', 'calendar', 'prefs', 'cover', 'review', 'office', 'invite');
+  select p_step is not null and p_step = any(public.agent_onboarding_skip_steps(p_agent_steps));
 $$;
 
 revoke all on function public.agent_onboarding_skippable(text, boolean) from public, anon, authenticated;
 comment on function public.agent_onboarding_skippable(text, boolean) is
-  'אילו צעדים במדריך ההתחלה אפשר לסמן "אל תזכיר לי יותר". זהה ל-skippable ב-ONB_STEP_DEFS. docs/agent-onboarding.md';
+  'האם צעד במדריך ההתחלה ניתן לסימון "אל תזכיר לי יותר" (agent_onboarding_skip_steps). הכרטיס קורא את agent_onboarding_state().skippable. docs/agent-onboarding.md';
 
 -- ---------------------------------------------------------------------------
 -- 2. הסימון והביטול
@@ -175,9 +192,7 @@ begin
 
   v_mgr     := coalesce(v_member.role, '') = 'manager';
   v_agent   := coalesce(v_member.is_active_agent, true);
-  v_can_skip := array(select k from unnest(array['whatsapp', 'client', 'calendar', 'prefs',
-                                                  'cover', 'review', 'office', 'invite']) k
-                        where public.agent_onboarding_skippable(k, v_agent));
+  v_can_skip := public.agent_onboarding_skip_steps(v_agent);
   -- רק מה שברשימה הסגורה: ערך שנכתב לעמודה בדרך אחרת אינו סוגר צעד חובה
   v_skip    := array(select x from unnest(coalesce(v_member.onboarding_skipped, '{}'::text[])) x
                       where x = any(v_can_skip));

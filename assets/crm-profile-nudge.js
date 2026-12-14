@@ -624,10 +624,13 @@
         return;
       }
       if (act === 'skip') {
-        /* הסימון במסד (onbSetSkip, crm-onboarding.js), והגיליון נסגר בלי
-           שעון של 24 שעות: הפריט הזה כבר לא יחזור, והבא בתור יעלה בביקור הבא. */
-        closeSheet();
-        if (typeof onbSetSkip === 'function') onbSetSkip(item.skipStep, true);
+        /* הסימון במסד (onbSetSkip, crm-onboarding.js), בלי שעון של 24 שעות:
+           הפריט הזה כבר לא יחזור, והבא בתור יעלה בביקור הבא. ביטול באישור
+           (הצעד האחרון) הוא "אחר כך". נמדד כ-dismissed: אירוע נפרד צריך
+           טריגר ותגית ב-GTM (gtm/README.md), ולא עריכה של container.json. */
+        track('dismissed', item.id);
+        Promise.resolve(typeof onbSetSkip === 'function' ? onbSetSkip(item.skipStep, true) : false)
+          .then(function (ok) { if (!ok) writeSnooze(storage(), Date.now()); closeSheet(); });
         return;
       }
       if (act === 'later') {

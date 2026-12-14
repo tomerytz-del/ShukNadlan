@@ -62,7 +62,7 @@
 | --- | --- |
 | `supabase/migrations/20261123090000_agent_onboarding.sql` | שתי העמודות, פונקציית המצב, ארבעת סוגי ההתראה וחמשת הטריגרים |
 | `supabase/migrations/20270602100000_onboarding_seven_steps.sql` | שבעת הצעדים, `agent_license_ok()` והמדריך לכל המסלולים |
-| `supabase/migrations/20280311090000_onboarding_step_skip.sql` | "אל תזכיר לי יותר": `onboarding_skipped`, `agent_onboarding_skip()`, `agent_onboarding_skippable()` |
+| `supabase/migrations/20280311090000_onboarding_step_skip.sql` | "אל תזכיר לי יותר": `onboarding_skipped`, `agent_onboarding_skip()`, `agent_onboarding_skip_steps()`, `agent_onboarding_skippable()` |
 | `assets/crm-onboarding.js` (‏`ONB_STEP_DEFS`, ‏`ONB_STAGES`) + `#onbGuide` ב-`crm.html` | הכרטיס: ההתקדמות, הצעד הבא, תצוגת הדף והצעדים |
 | `assets/crm-profile-nudge.js` | גיליון אחד במובייל על הפריט החסר הבא. קורא את `onbModel`, לא מחשב מצב משלו |
 | `crm.html` → `NOTIF_TYPES` | הניתוב בלחיצה על ארבע התראות הדרבון |
@@ -315,7 +315,7 @@
 
 | | |
 | --- | --- |
-| **מה אפשר לדלג** | גבריאלה, הלקוח/ה הראשון/ה, יומן Google, העדפות לידים, וכל צעדי הרשות. רשימה סגורה **אחת**, ב-`agent_onboarding_skippable()` במסד. ‏`agent_onboarding_state()` מחזירה אותה כ-`skippable`, והכרטיס קורא ממנה - אין עותק ב-JS |
+| **מה אפשר לדלג** | גבריאלה, הלקוח/ה הראשון/ה, יומן Google, העדפות לידים, וכל צעדי הרשות. רשימה סגורה **אחת**, ב-`agent_onboarding_skip_steps()` במסד (ו-`agent_onboarding_skippable()` שקוראת ממנה). ‏`agent_onboarding_state()` מחזירה אותה כ-`skippable`, והכרטיס קורא ממנה - אין עותק ב-JS |
 | **מה לא** | "להופיע באתר" (רישיון, פרופיל, נכס ראשון): בלעדיהם הדף והמודעות לא מוצגים לגולשים. וגם לא מנהל/ת שאינו/ה סוכן/ת פעיל/ה: המשרד והזמנת הסוכנים הם כל המדריך שלו/ה |
 | **איפה נשמר** | `agency_members.onboarding_skipped` (‏`text[]`), נכתב רק דרך `agent_onboarding_skip(step, skip)`. ‏`agent_onboarding_state()` מחזירה אותו כ-`skipped`, **מסונן לרשימה הסגורה** - ערך שנכתב בדרך אחרת אינו סוגר צעד חובה |
 | **הסיום** | צעד שדולג נחשב סגור, כמו צעד נעול במסלול: לא נספר בטבעת, אינו "הצעד הבא", ו-`v_complete` מתעלם ממנו. דילוג על הצעד האחרון שנשאר מסיים את המדריך, ולכן הכרטיס שואל לפני (`onbSetSkip`) - אחרי הסיום אין "להחזיר" |
