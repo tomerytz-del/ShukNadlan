@@ -465,6 +465,7 @@ azimuth 1.5708, ‏polar 0.42, מרחק 0.86, ‏1920×1080), והמצולעים
   סוג החלל (`ROOMS`, תבנית אחת לכל החללים, כמו שהפקה אוטומטית תצטרך), ‏`imageSize: 2K`, והתוצאה
   ונתוני הקריאה (`<scene>.json`: זמן, ‏finishReason, טוקנים) בדלי `property-tours` תחת
   `_trials/pano/<run>/<model>/`. העלות נרשמת ב-`ai_usage_log` תחת `image_visualize`.
+הדלי ציבורי, ולכן הדוח שומר רק קוד שגיאה (`gemini_INVALID_ARGUMENT`, `upload_failed`) ולא את גוף השגיאה, והפירוט נשאר ביומן הפונקציה. בסוף הניסוי מוחקים את `_trials/pano/<run>/` מהדלי.
 - **הקלט:** 14 הפנורמות הגולמיות של דירה 19 ב-`scripts/pano_trial/raw/` (‏2048×1024), והפונקציה
   מורידה אותן מ-`raw.githubusercontent.com` של הריפו שלנו בלבד.
 - **הקריאה:** מהמסד, `net.http_post` עם המפתח שב-vault, קריאה לכל חלל. הפונקציה עונה 202 ומריצה

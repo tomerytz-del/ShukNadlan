@@ -99,7 +99,10 @@ async function runJob(job: Job, apiKey: string): Promise<void> {
     report.http = res.status;
     report.seconds = Math.round((Date.now() - started) / 100) / 10;
     if (!res.ok) {
-      report.error = (await res.text()).slice(0, 400);
+      // הדוח יושב בדלי ציבורי: רק הקוד והסטטוס של Gemini, לא גוף השגיאה.
+      const err = await res.json().catch(() => null);
+      report.error = `gemini_${err?.error?.status ?? res.status}`;
+      console.error("pano-upgrade-trial gemini", res.status, String(err?.error?.message ?? "").slice(0, 300));
     } else {
       const out = await res.json();
       logAiUsage(geminiRow("image_visualize", job.model, out?.usageMetadata));
@@ -114,13 +117,15 @@ async function runJob(job: Job, apiKey: string): Promise<void> {
         const { error } = await supabase.storage.from(BUCKET)
           .upload(`${dir}/${job.scene}.${ext}`, base64ToBytes(inline.data), { contentType: mime, upsert: true });
         report.image = error ? null : `${dir}/${job.scene}.${ext}`;
-        if (error) report.error = `upload: ${error.message}`;
+        if (error) report.error = "upload_failed";
       } else {
         report.error = "no image in response";
       }
     }
   } catch (e) {
-    report.error = String((e as Error)?.message ?? e).slice(0, 400);
+    // הודעת חריגה עלולה לכלול כתובת או כותרות; בדלי ציבורי נשמר רק סוג השגיאה.
+    report.error = `exception_${(e as Error)?.name ?? "unknown"}`;
+    console.error("pano-upgrade-trial exception", (e as Error)?.name);
   }
   report.total_seconds = Math.round((Date.now() - started) / 100) / 10;
   await supabase.storage.from(BUCKET).upload(`${dir}/${job.scene}.json`,
@@ -142,7 +147,11 @@ Deno.serve(async (req) => {
   const aspect = body?.aspect == null ? null : String(body.aspect);
   if (!/^[a-z0-9-]{1,40}$/.test(run)) return json({ error: "bad_run" }, 400);
   if (!ROOMS[scene]) return json({ error: "bad_scene" }, 400);
-  if (!sourceUrl.startsWith(SOURCE_PREFIX) || sourceUrl.includes("..")) return json({ error: "bad_source" }, 400);
+  // תבנית מלאה במקום חסימת "..": גם `%2e%2e` וכל קידוד אחר נופלים כאן.
+  if (!sourceUrl.startsWith(SOURCE_PREFIX) ||
+      !/^[0-9a-f]{7,40}\/scripts\/pano_trial\/raw\/[a-z0-9]+\.jpg$/.test(sourceUrl.slice(SOURCE_PREFIX.length))) {
+    return json({ error: "bad_source" }, 400);
+  }
   if (!MODELS.includes(model)) return json({ error: "bad_model" }, 400);
   if (aspect && !ASPECTS.includes(aspect)) return json({ error: "bad_aspect" }, 400);
 
