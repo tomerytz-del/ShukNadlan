@@ -439,15 +439,10 @@ function attachHeroVideo(main, videoSrc, poster){
   if (wide) main.classList.add('is-wide');
   // בטלפון ובטאבלט: הגרסה הקלה (‏…-m.mp4, ‏720p, כעשירית מהגודל), כי הסרטון יורד בלי לחיצה.
   // סרטון שהופק לפני שהיא נוספה אין לו אחת: השגיאה מחזירה למלאה וממשיכה לנגן.
-  const light = wide && window.matchMedia && window.matchMedia('(max-width: 1024px)').matches
-    ? lightVideoSrc(videoSrc) : '';
+  const light = wide && matchMedia('(max-width: 1024px)').matches ? lightVideoSrc(videoSrc) : '';
   v.dataset.pendingSrc = light || videoSrc;
   if (light){
-    v.addEventListener('error', ()=>{
-      if (v.getAttribute('src') !== light) return;
-      v.src = videoSrc;
-      v.play().catch(()=>{});
-    });
+    v.addEventListener('error', ()=>{ v.src = videoSrc; v.play().catch(()=>{}); }, { once: true });
   }
   v.loop = !wide;
   v.playsInline = true;
