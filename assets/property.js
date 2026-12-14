@@ -441,9 +441,7 @@ function attachHeroVideo(main, videoSrc, poster){
   // סרטון שהופק לפני שהיא נוספה אין לו אחת: השגיאה מחזירה למלאה וממשיכה לנגן.
   const light = wide && matchMedia('(max-width: 1024px)').matches ? lightVideoSrc(videoSrc) : '';
   v.dataset.pendingSrc = light || videoSrc;
-  if (light){
-    v.addEventListener('error', ()=>{ v.src = videoSrc; v.play().catch(()=>{}); }, { once: true });
-  }
+  if (light) v.dataset.fullSrc = videoSrc;   // setupHeroSound חוזר אליה כשהקלה חסרה
   v.loop = !wide;
   v.playsInline = true;
   v.setAttribute('aria-label', 'סרטון הנכס');
@@ -687,6 +685,21 @@ function setupHeroSound(){
   const video = heroVideoEl;
   const pending = video.dataset.pendingSrc || '';
   let started = false;
+  // גרסה קלה שחסרה (סרטון שהופק לפניה): עוברים למלאה וממשיכים. ה-error נורה לפני הדחייה של
+  // play(), ולכן fellBack כבר דלוק כש-begin תופס אותה. בלי מחווה (התחלה אוטומטית, או מסך מלא
+  // שאיבד אותה) ניגון עם קול נחסם - ואז מושתק, ואם גם זה נחסם, חוזרים ל"לא התחיל".
+  const full = video.dataset.fullSrc || '';
+  let fellBack = false;
+  if (full){
+    video.addEventListener('error', ()=>{
+      fellBack = true;
+      video.src = full;
+      video.play().catch(()=>{
+        video.muted = true;
+        video.play().catch(()=>{ started = false; paint(); });
+      });
+    }, { once: true });
+  }
 
   const ensureSrc = ()=>{
     if (pending && !video.getAttribute('src')) video.src = pending;
@@ -716,7 +729,7 @@ function setupHeroSound(){
     const played = video.play();
     if (!played || !played.catch) return;
     played.catch(()=>{
-      if (video.error) return;   // הקובץ לא נטען (גרסה קלה חסרה): ה-error של attachHeroVideo עובר למלאה
+      if (fellBack) return;   // הגרסה הקלה חסרה, וה-error שלמעלה כבר עבר למלאה
       if (auto === true){ started = false; paint(); return; }
       video.controls = true; video.style.visibility = '';
     });

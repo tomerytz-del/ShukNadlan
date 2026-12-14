@@ -228,7 +228,8 @@ async function signedUploads(supabase: Sb, dir: string, prefix: string, id: stri
     cover: slot(cover.data, "image/jpeg"),
     // בלי הגרסה הקלה הסרטון עדיין תקין (הדף חוזר למלאה), ולכן כשל בה אינו מפיל את ההעלאה
     ...(mobile?.data ? { mobile: slot(mobile.data, "video/mp4") } : {}),
-  };}
+  };
+}
 
 // ---------------------------------------------------------------------------
 // רילס לפי בקשה של Grok. אין שורה ב-property_video_jobs: המצב הוא הקובץ עצמו.

@@ -229,7 +229,7 @@ def upload_light(urls, video):
     לחיצה (‏lightVideoSrc). כשל כאן אינו מפיל את הסרטון: הדף חוזר למלאה."""
     out = os.path.splitext(video)[0] + "-m.mp4"
     try:
-        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", video, "-vf", "scale=1280:720:flags=lanczos",
+        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", video, "-vf", "scale=-2:720:flags=lanczos",
                             "-c:v", "libx264", "-preset", "medium", "-crf", "28", "-profile:v", "high",
                             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-ac", "2",
                             "-movflags", "+faststart", out], capture_output=True, text=True, timeout=600)
@@ -241,15 +241,16 @@ def upload_light(urls, video):
 
 
 def upload(urls, video, cover):
-    """השער והגרסה הקלה עולים לפני הסרטון: request_status מדווח "מוכן" לפי הסרטון, ולכן
-    כשהוא שם השאר כבר חייבים להיות שם. מחזיר את נתיב השער, או None כשאין."""
+    """השער עולה לפני הסרטון: request_status מדווח "מוכן" לפי הסרטון, ולכן כשהוא שם
+    השער כבר חייב להיות שם. הגרסה הקלה אחרי הסרטון (ולפני complete, שממנו הדף גוזר אותה),
+    כדי שהעלאה שנכשלה לא תשאיר אותה יתומה. מחזיר את נתיב השער, או None כשאין."""
     cover_path = None
     if cover and os.path.exists(cover):
         put_file(urls["cover"]["signed_url"], cover, "image/jpeg")
         cover_path = urls["cover"]["path"]
+    put_file(urls["video"]["signed_url"], video, "video/mp4")
     if urls.get("mobile"):
         upload_light(urls, video)
-    put_file(urls["video"]["signed_url"], video, "video/mp4")
     return cover_path
 
 
