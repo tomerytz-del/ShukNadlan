@@ -430,7 +430,6 @@ function attachHeroVideo(main, videoSrc, poster){
   if (document.body?.classList?.contains('lux')) return;   // דף התצוגה: הגלריה מוסתרת, ואין טעם להוריד סרטון שלא נראה
   main.classList.add('bento-video');
   const v = document.createElement('video');
-  v.dataset.pendingSrc = videoSrc;
   v.preload = 'none';
   v.autoplay = false;
   v.muted = true;
@@ -438,6 +437,11 @@ function attachHeroVideo(main, videoSrc, poster){
   // של הדף יורדות ממנו (‏vid-on). בסופו הן חוזרות, ולכן אין לולאה: לולאה הייתה מסתירה אותן לתמיד.
   const wide = isWideVideo(videoSrc);
   if (wide) main.classList.add('is-wide');
+  // בטלפון ובטאבלט: הגרסה הקלה (‏…-m.mp4, ‏720p, כעשירית מהגודל), כי הסרטון יורד בלי לחיצה.
+  // סרטון שהופק לפני שהיא נוספה אין לו אחת: השגיאה מחזירה למלאה וממשיכה לנגן.
+  const light = wide && matchMedia('(max-width: 1024px)').matches ? lightVideoSrc(videoSrc) : '';
+  v.dataset.pendingSrc = light || videoSrc;
+  if (light) v.dataset.fullSrc = videoSrc;   // setupHeroSound חוזר אליה כשהקלה חסרה
   v.loop = !wide;
   v.playsInline = true;
   v.setAttribute('aria-label', 'סרטון הנכס');
@@ -681,6 +685,23 @@ function setupHeroSound(){
   const video = heroVideoEl;
   const pending = video.dataset.pendingSrc || '';
   let started = false;
+  // גרסה קלה שחסרה (סרטון שהופק לפניה): עוברים למלאה וממשיכים. ה-error נורה לפני הדחייה של
+  // play(), ולכן fellBack כבר דלוק כש-begin תופס אותה. בלי מחווה (התחלה אוטומטית, או מסך מלא
+  // שאיבד אותה) ניגון עם קול נחסם - ואז מושתק, ואם גם זה נחסם, חוזרים ל"לא התחיל".
+  const full = video.dataset.fullSrc || '';
+  let fellBack = false;
+  if (full){
+    video.addEventListener('error', ()=>{
+      fellBack = true;
+      const at = video.currentTime || 0;   // שגיאת רשת באמצע: ממשיכים מאותו רגע ולא מההתחלה
+      video.src = full;
+      if (at > 0) video.addEventListener('loadedmetadata', ()=>{ video.currentTime = at; }, { once: true });
+      video.play().catch(()=>{
+        video.muted = true;
+        video.play().catch(()=>{ started = false; paint(); });
+      });
+    }, { once: true });
+  }
 
   const ensureSrc = ()=>{
     if (pending && !video.getAttribute('src')) video.src = pending;
@@ -710,6 +731,7 @@ function setupHeroSound(){
     const played = video.play();
     if (!played || !played.catch) return;
     played.catch(()=>{
+      if (fellBack) return;   // הגרסה הקלה חסרה, וה-error שלמעלה כבר עבר למלאה
       if (auto === true){ started = false; paint(); return; }
       video.controls = true; video.style.visibility = '';
     });
@@ -855,6 +877,10 @@ function isReelVideo(src){
 // נושא בתוך הפריים מחיר, כיתובים ופס סוכן/ת, ולכן נכנס שלם ולא נחתך (docs/property-marketing-video.md).
 function isWideVideo(src){
   return /\/marketing-wide-[^/?#]*\.mp4(?:[?#]|$)/i.test(String(src || ''));
+}
+// הגרסה הקלה של סרטון לרוחב יושבת ליד המלאה (‏reel-producer, ‏reelPaths): ‎…-m.mp4‎.
+function lightVideoSrc(src){
+  return String(src || '').replace(/\.mp4(?=[?#]|$)/i, '-m.mp4');
 }
 
 function renderVideoPanel(embed, poster){

@@ -492,7 +492,10 @@ export async function removeStoredVideo(supabase: any, url: string | null): Prom
   if (at === -1) return;
   const path = decodeURIComponent(url.slice(at + marker.length).split("?")[0]);
   if (!path) return;
-  await supabase.storage.from(VIDEOS_BUCKET).remove([path]).catch(() => {});
+  // לסרטון לרוחב יש גרסה קלה לטלפון לידו (‏…-m.mp4, ‏reelPaths ב-reel-producer). בלי זה היא
+  // נשארת בדלי לתמיד, כי הדף גוזר אותה רק מהכתובת הנוכחית. אין קובץ כזה - remove מתעלם.
+  const paths = /\/marketing-wide-[^/]*\.mp4$/.test("/" + path) ? [path, path.replace(/\.mp4$/, "-m.mp4")] : [path];
+  await supabase.storage.from(VIDEOS_BUCKET).remove(paths).catch(() => {});
 }
 
 // ---------------------------------------------------------------------------
