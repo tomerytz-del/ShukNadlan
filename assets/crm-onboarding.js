@@ -23,13 +23,20 @@
 
    מנהל/ת שאינו/ה סוכן/ת פעיל/ה (‏agent_steps = false) רואה רק את צעדי המשרד.
 
+   **"אל תזכיר לי יותר"** (20280311090000): צעד שהסוכן/ת לא מעוניין/ת בו.
+   ‏s.skipped מגיע מהמסד, וצעד שדולג נחשב סגור כמו צעד נעול: לא נספר, לא
+   "הצעד הבא", והמדריך יכול להסתיים בגללו. ‏"להחזיר" מבטל.
+
    הקובץ נטען לפני assets/crm.js. הפונקציות כאן נקראות רק אחרי שהוא רץ
    (loadDashboard), ולכן הגלובלים שלו (gotoSection, openInlineForm, esc,
    currentAgent...) זמינים בזמן הקריאה.
    ========================================================================== */
 
 /* הצעדים. ‏min - הזמן המשוער בדקות. ‏acc - הקטגוריה שהכפתור פותח, כדי
-   לא להציע כפתור לקטגוריה שמוסתרת לקורא/ת (navAccVisible). */
+   לא להציע כפתור לקטגוריה שמוסתרת לקורא/ת (navAccVisible).
+   ‏skippable - אפשר לסמן "אל תזכיר לי יותר" (agent_onboarding_skip). זהה
+   לרשימה ב-agent_onboarding_skippable במסד (20280311090000): "להופיע באתר"
+   אינו ברשימה, כי בלעדיו הדף והמודעות לא מוצגים לגולשים. */
 const ONB_STEP_DEFS = {
   license: {
     title: 'אימות רישיון תיווך', min: 1,
@@ -55,6 +62,7 @@ const ONB_STEP_DEFS = {
   /* גבריאלה היא העוזרת האישית: מעלה נכסים ולקוחות, קובעת פגישות ועונה על
      שאלות (החלטה 6). המספר כבר נשמר בהרשמה, ולכן "בלחיצה". */
   whatsapp: {
+    skippable: true,
     title: 'חיבור גבריאלה, העוזרת האישית בוואטסאפ', min: 10 / 60,
     hint: 'מעלה נכסים ולקוחות מהוואטסאפ, קובעת פגישות ועונה על שאלות',
     why: 'שולחים לגבריאלה הודעה, תמונות או הקלטה, והיא פותחת נכס או לקוח/ה במערכת, מוסיפה פגישה ליומן או עונה על שאלה מהמידע שלך. כך עובדים מהשטח בלי לפתוח את המחשב.',
@@ -63,6 +71,7 @@ const ONB_STEP_DEFS = {
     lockedHint: 'גבריאלה כלולה במסלול PROFESSIONAL ומעלה',
     done: s => s.whatsapp_done },
   client: {
+    skippable: true,
     title: 'הוספת הלקוח/ה הראשון/ה', min: 2, acc: 'accClients',
     hint: 'קונה, שוכר/ת או בעל/ת נכס - מהטופס או דרך גבריאלה',
     why: 'מרגע שיש לקוח/ה עם דרישות, ההתאמות החכמות מתחילות לעבוד: כל נכס חדש שמתאים, שלך או של שותפים, יגיע אליך כהתאמה.',
@@ -72,6 +81,7 @@ const ONB_STEP_DEFS = {
   /* יומן Google חזר להיות צעד - החלטה 5 של תומר. מי שדילג/ה עדיין מקבל/ת
      את ההצעה אחרי הפגישה הראשונה (offerGcalAfterMeeting). */
   calendar: {
+    skippable: true,
     title: 'חיבור יומן Google', min: 0.5, acc: 'accAgenda',
     hint: 'פגישות וסיורים מהמערכת מופיעים ביומן שלך',
     why: 'כל פגישה, סיור ותזכורת שנקבעים במערכת או דרך גבריאלה נכנסים ליומן שבטלפון, כך ששום פגישה לא נשכחת.',
@@ -81,22 +91,26 @@ const ONB_STEP_DEFS = {
     lockedHint: 'היומן כלול במסלול PROFESSIONAL ומעלה',
     done: s => s.calendar_done },
   prefs: {
+    skippable: true,
     title: 'העדפות לידים', min: 2, acc: 'accPrefs',
     hint: 'אזורים וסוגי נכסים, כדי לקבל לידי בעלים שמתאימים לך',
     why: 'לפי ההעדפות המערכת מחליטה אילו לידי בעלים להציע לך. ליד בעלים בלעדי לך 12 שעות, וההתראה עליו מגיעה מיד.',
     cta: 'הגדרת העדפות', run: () => gotoSection('accPrefs'),
     done: s => s.prefs_done },
   cover: {
+    skippable: true,
     title: 'תמונת נושא, ניסיון והתמחויות', min: 3, acc: 'accProfile',
     hint: 'מוסיף אמינות לדף שלך',
     cta: 'הוספה', run: () => gotoSection('accProfile'),
     done: s => s.cover_done },
   review: {
+    skippable: true,
     title: 'חוות דעת ראשונה מלקוח/ה', min: 1, acc: 'accLeads',
     hint: 'מכרטיס הליד: "בקשת חוות דעת" שולח ללקוח/ה קישור בוואטסאפ',
     cta: 'ללידים', run: () => gotoSection('accLeads'),
     done: s => s.review_done },
   office: {
+    skippable: true,
     title: 'לוגו המשרד ו"על המשרד"', min: 4, acc: 'accBranding',
     hint: 'הטקסט שבראש דף המשרד, ומה שגוגל ומנועי AI קוראים עליו',
     why: 'דף המשרד בלי לוגו ובלי תיאור הוא שם ורשימת נכסים. כמה משפטים על הניסיון, האזורים וסוגי הנכסים מוצגים בראש הדף.',
@@ -104,6 +118,7 @@ const ONB_STEP_DEFS = {
     when: s => s.is_manager,
     done: s => s.agency_done && s.about_done },
   invite: {
+    skippable: true,
     title: 'הזמנת הסוכנים למשרד', min: 2, acc: 'accTeam',
     hint: 'קישור הזמנה במייל או בוואטסאפ',
     why: 'כל סוכן/ת שמצטרף/ת מקבל/ת דף משלו/ה תחת המשרד, והנכסים שלו/ה נכנסים לדאשבורד המשרד.',
@@ -202,22 +217,29 @@ function onbBioFocus(){
 
 /* ---------- החישוב ---------- */
 function onbModel(s){
+  const canSkipAny = Array.isArray(s.skipped) && s.agent_steps !== false;
   const stages = (s.agent_steps === false ? ONB_STAGES_OFFICE : ONB_STAGES).map(st => {
     const steps = st.steps
       .map(key => Object.assign({ key }, ONB_STEP_DEFS[key]))
       .filter(d => !d.when || d.when(s))
-      .map(d => Object.assign(d, {
-        isDone: !!d.done(s),
-        isLocked: !!(d.locked && d.locked(s)),
-        canRun: !d.acc || typeof navAccVisible !== 'function' || navAccVisible(d.acc),
-      }));
-    return Object.assign({}, st, { steps, allDone: steps.every(x => x.isDone || x.isLocked) });
+      .map(d => {
+        const isDone = !!d.done(s);
+        const isLocked = !!(d.locked && d.locked(s));
+        return Object.assign(d, {
+          isDone, isLocked,
+          // ‏skipped חסר בחלון שבין עליית האתר למיגרציה: אז אין דילוג בכלל
+          canSkip: canSkipAny && !!d.skippable && !isDone && !isLocked,
+          isSkipped: canSkipAny && !!d.skippable && !isDone && !isLocked && s.skipped.includes(d.key),
+          canRun: !d.acc || typeof navAccVisible !== 'function' || navAccVisible(d.acc),
+        });
+      });
+    return Object.assign({}, st, { steps, allDone: steps.every(x => x.isDone || x.isLocked || x.isSkipped) });
   }).filter(st => st.steps.length);
-  // הצעדים שנספרים: לא רשות ולא נעולים במסלול
-  const required = stages.filter(st => !st.optional).flatMap(st => st.steps).filter(x => !x.isLocked);
+  // הצעדים שנספרים: לא רשות, לא נעולים במסלול ולא כאלה שדולגו
+  const required = stages.filter(st => !st.optional).flatMap(st => st.steps).filter(x => !x.isLocked && !x.isSkipped);
   const done = required.filter(x => x.isDone).length;
   const next = required.find(x => !x.isDone)
-    || stages.filter(st => st.optional).flatMap(st => st.steps).find(x => !x.isDone && !x.isLocked) || null;
+    || stages.filter(st => st.optional).flatMap(st => st.steps).find(x => !x.isDone && !x.isLocked && !x.isSkipped) || null;
   const minutes = required.filter(x => !x.isDone).reduce((t, x) => t + (x.min || 0), 0);
   const nextStage = next ? stages.find(st => st.steps.includes(next)) : null;
   return { stages, required, done, total: required.length, next, nextStage, minutes };
@@ -265,7 +287,10 @@ function onbStepButtons(step, main){
     }
     return wrap;
   }
-  if (!step.canRun) return wrap;
+  if (!step.canRun){
+    if (step.canSkip) wrap.appendChild(onbSkipButton(step, true));
+    return wrap;
+  }
   const b = document.createElement('button');
   b.type = 'button';
   b.className = main ? 'onb2-go' : 'onb2-link';
@@ -280,7 +305,19 @@ function onbStepButtons(step, main){
     a.addEventListener('click', () => step.altRun());
     wrap.appendChild(a);
   }
+  if (step.canSkip) wrap.appendChild(onbSkipButton(step, true));
   return wrap;
+}
+
+/* "אל תזכיר לי יותר" / "להחזיר". ‏data-onb-skip נתפס במאזין של הכרטיס. */
+function onbSkipButton(step, skip){
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'onb2-skip';
+  b.dataset.onbSkip = step.key;
+  b.dataset.onbSkipOn = skip ? '1' : '0';
+  b.textContent = skip ? 'אל תזכיר לי יותר' : 'להחזיר';
+  return b;
 }
 
 /* "כך רואים אותך באתר": רק מה שכבר בזיכרון (currentAgent, myPropertyRows),
@@ -383,18 +420,49 @@ function renderOnboarding(){
     st.steps.forEach(step => {
       const isNext = step === m.next;
       const li = document.createElement('li');
-      li.className = 'onb2-step' + (step.isDone ? ' is-done' : '') + (isNext ? ' is-now' : '') + (step.isLocked ? ' is-locked' : '');
+      li.className = 'onb2-step' + (step.isDone ? ' is-done' : '') + (isNext ? ' is-now' : '')
+        + (step.isLocked ? ' is-locked' : '') + (step.isSkipped ? ' is-skipped' : '');
       const n = st.optional ? '+' : String(m.required.indexOf(step) + 1 || '•');
-      li.innerHTML = `<span class="onb2-mark" aria-hidden="true">${step.isDone ? '✓' : escapeHtml(n)}</span>
+      const hint = step.isLocked ? step.lockedHint : step.isSkipped ? 'דילגת - לא נזכיר לך את הצעד הזה' : step.hint;
+      li.innerHTML = `<span class="onb2-mark" aria-hidden="true">${step.isDone ? '✓' : step.isSkipped ? '↷' : escapeHtml(n)}</span>
         <div class="onb2-step-body"><b>${escapeHtml(step.title)}</b>
-          <span>${escapeHtml(step.isLocked ? step.lockedHint : step.hint)}</span></div>
-        ${step.isDone || step.isLocked || !step.min ? '' : `<span class="onb2-time">${escapeHtml(onbTime(step.min))}</span>`}`;
-      if (!step.isDone && !isNext) li.appendChild(onbStepButtons(step, false));
+          <span>${escapeHtml(hint)}</span></div>
+        ${step.isDone || step.isLocked || step.isSkipped || !step.min ? '' : `<span class="onb2-time">${escapeHtml(onbTime(step.min))}</span>`}`;
+      if (step.isSkipped){
+        const wrap = document.createElement('div');
+        wrap.className = 'onb2-acts';
+        wrap.appendChild(onbSkipButton(step, false));
+        li.appendChild(wrap);
+      } else if (!step.isDone && !isNext) li.appendChild(onbStepButtons(step, false));
       ol.appendChild(li);
     });
     sec.appendChild(ol);
     list.appendChild(sec);
   });
+}
+
+/* ---------- "אל תזכיר לי יותר" ----------
+   גם הגיליון במובייל קורא לזה (crm-profile-nudge.js). הסימון במסד, והמצב
+   נטען מחדש ממנו - לא מסמנים כאן מקומית, כי המסד הוא שמחליט אם המדריך הסתיים. */
+async function onbSetSkip(key, skip, btn){
+  if (skip){
+    // הצעד האחרון שנשאר: הדילוג סוגר את המדריך, ואחרי זה אין "להחזיר"
+    const m = onbModel(onbState());
+    const left = m.required.filter(x => !x.isDone);
+    if (left.length === 1 && left[0].key === key
+        && !confirm('זה הצעד האחרון שנשאר. אחרי הדילוג מדריך ההתחלה ייסגר ולא יחזור. להמשיך?')) return false;
+  }
+  if (btn) btn.disabled = true;
+  try{
+    const { error } = await sb.rpc('agent_onboarding_skip', { p_step: key, p_skip: !!skip });
+    if (error) throw error;
+  } catch(err){
+    if (btn) btn.disabled = false;
+    showToast('השמירה נכשלה: ' + heErr(err));
+    return false;
+  }
+  await loadOnboarding();
+  return true;
 }
 
 /* ---------- אירועים ---------- */
@@ -409,6 +477,11 @@ function renderOnboarding(){
         else sessionStorage.removeItem(ONB_COMPACT_KEY);
       } catch(_){ }
       renderOnboarding();
+      return;
+    }
+    const sk = e.target.closest('[data-onb-skip]');
+    if (sk){
+      onbSetSkip(sk.dataset.onbSkip, sk.dataset.onbSkipOn === '1', sk);
       return;
     }
     /* הסתרה היא בקשה להפסיק, ולא רק להעלים כרטיס: אותה חותמת במסד סוגרת
