@@ -30,6 +30,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
 import traceback
@@ -222,13 +223,36 @@ def render_d(data):
     return video, os.path.join(rd, "cover_v4.jpg")
 
 
+def light_version(video):
+    """הגרסה הקלה של סרטון לרוחב: 720p ‏CRF 28 (‏9.2MB → כ-0.8MB לסרטון של 17 שניות; תמונות
+    וכיתוב שזזים לאט, ולכן ההבדל לא נראה בתא של דף הנכס). דף הנכס מנגן אותה בטלפון בלי
+    לחיצה (‏lightVideoSrc). כשל כאן אינו מפיל את הסרטון: הדף חוזר למלאה."""
+    out = os.path.splitext(video)[0] + "-m.mp4"
+    try:
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", video, "-vf", "scale=1280:720:flags=lanczos",
+                        "-c:v", "libx264", "-preset", "slow", "-crf", "28", "-profile:v", "high",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-ac", "2",
+                        "-movflags", "+faststart", out], check=True, timeout=600)
+        return out
+    except Exception as e:
+        print(f"::warning::light version failed ({e}); the page falls back to the full video", file=sys.stderr)
+        return None
+
+
 def upload(urls, video, cover):
-    """השער עולה לפני הסרטון: request_status מדווח "מוכן" לפי הסרטון, ולכן כשהוא שם
-    השער כבר חייב להיות שם. מחזיר את נתיב השער, או None כשאין."""
+    """השער והגרסה הקלה עולים לפני הסרטון: request_status מדווח "מוכן" לפי הסרטון, ולכן
+    כשהוא שם השאר כבר חייבים להיות שם. מחזיר את נתיב השער, או None כשאין."""
     cover_path = None
     if cover and os.path.exists(cover):
         put_file(urls["cover"]["signed_url"], cover, "image/jpeg")
         cover_path = urls["cover"]["path"]
+    if urls.get("mobile"):
+        light = light_version(video)
+        if light:
+            try:
+                put_file(urls["mobile"]["signed_url"], light, "video/mp4")
+            except Exception as e:
+                print(f"::warning::light version upload failed ({e})", file=sys.stderr)
     put_file(urls["video"]["signed_url"], video, "video/mp4")
     return cover_path
 

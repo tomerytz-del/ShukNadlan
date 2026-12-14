@@ -185,7 +185,9 @@ async function loadOwnedJob(supabase: Sb, jobId: unknown, producer: Producer) {
 // שמות הקבצים של רילס אחד. מקום אחד, כי request_status מחפש את מה ש-request_upload_urls יצר.
 function reelPaths(dir: string, prefix: string, id: string) {
   const stem = `${dir}/${prefix}${id}`;
-  return { video_path: `${stem}.mp4`, cover_path: `${stem}-cover.jpg` };
+  // ‏mobile_path: הגרסה הקלה (‏720p) של סרטון לרוחב, שדף הנכס מנגן בטלפון בלי לחיצה
+  // (‏lightVideoSrc ב-assets/property.js גוזר אותה מהשם, ולכן השם הוא החוזה).
+  return { video_path: `${stem}.mp4`, cover_path: `${stem}-cover.jpg`, mobile_path: `${stem}-m.mp4` };
 }
 
 // המוזיקה ברישיון Pixabay יושבת בדלי פרטי. כתובת לחצי שעה - מספיק לרינדור
@@ -208,14 +210,20 @@ function jobPrefix(job: { aspect_ratio?: string | null }, producer: Producer): s
 
 async function signedUploads(supabase: Sb, dir: string, prefix: string, id: string = crypto.randomUUID()) {
   const paths = reelPaths(dir, prefix, id);
-  const [video, cover] = await Promise.all([
+  const wide = prefix === WIDE_PREFIX;
+  const [video, cover, mobile] = await Promise.all([
     supabase.storage.from(VIDEOS_BUCKET).createSignedUploadUrl(paths.video_path),
     supabase.storage.from(VIDEOS_BUCKET).createSignedUploadUrl(paths.cover_path),
+    wide ? supabase.storage.from(VIDEOS_BUCKET).createSignedUploadUrl(paths.mobile_path) : null,
   ]);
   if (video.error || cover.error) return { error: video.error?.message ?? cover.error?.message };
   return {
     video: { path: video.data.path, signed_url: video.data.signedUrl, token: video.data.token, content_type: "video/mp4" },
     cover: { path: cover.data.path, signed_url: cover.data.signedUrl, token: cover.data.token, content_type: "image/jpeg" },
+    // בלי הגרסה הקלה הסרטון עדיין תקין (הדף חוזר למלאה), ולכן כשל בה אינו מפיל את ההעלאה
+    ...(mobile?.data
+      ? { mobile: { path: mobile.data.path, signed_url: mobile.data.signedUrl, token: mobile.data.token, content_type: "video/mp4" } }
+      : {}),
   };
 }
 

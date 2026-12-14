@@ -430,7 +430,6 @@ function attachHeroVideo(main, videoSrc, poster){
   if (document.body?.classList?.contains('lux')) return;   // דף התצוגה: הגלריה מוסתרת, ואין טעם להוריד סרטון שלא נראה
   main.classList.add('bento-video');
   const v = document.createElement('video');
-  v.dataset.pendingSrc = videoSrc;
   v.preload = 'none';
   v.autoplay = false;
   v.muted = true;
@@ -438,6 +437,18 @@ function attachHeroVideo(main, videoSrc, poster){
   // של הדף יורדות ממנו (‏vid-on). בסופו הן חוזרות, ולכן אין לולאה: לולאה הייתה מסתירה אותן לתמיד.
   const wide = isWideVideo(videoSrc);
   if (wide) main.classList.add('is-wide');
+  // בטלפון ובטאבלט: הגרסה הקלה (‏…-m.mp4, ‏720p, כעשירית מהגודל), כי הסרטון יורד בלי לחיצה.
+  // סרטון שהופק לפני שהיא נוספה אין לו אחת: השגיאה מחזירה למלאה וממשיכה לנגן.
+  const light = wide && window.matchMedia && window.matchMedia('(max-width: 1024px)').matches
+    ? lightVideoSrc(videoSrc) : '';
+  v.dataset.pendingSrc = light || videoSrc;
+  if (light){
+    v.addEventListener('error', ()=>{
+      if (v.getAttribute('src') !== light) return;
+      v.src = videoSrc;
+      v.play().catch(()=>{});
+    });
+  }
   v.loop = !wide;
   v.playsInline = true;
   v.setAttribute('aria-label', 'סרטון הנכס');
@@ -710,6 +721,7 @@ function setupHeroSound(){
     const played = video.play();
     if (!played || !played.catch) return;
     played.catch(()=>{
+      if (video.error) return;   // הקובץ לא נטען (גרסה קלה חסרה): ה-error של attachHeroVideo עובר למלאה
       if (auto === true){ started = false; paint(); return; }
       video.controls = true; video.style.visibility = '';
     });
@@ -855,6 +867,10 @@ function isReelVideo(src){
 // נושא בתוך הפריים מחיר, כיתובים ופס סוכן/ת, ולכן נכנס שלם ולא נחתך (docs/property-marketing-video.md).
 function isWideVideo(src){
   return /\/marketing-wide-[^/?#]*\.mp4(?:[?#]|$)/i.test(String(src || ''));
+}
+// הגרסה הקלה של סרטון לרוחב יושבת ליד המלאה (‏reel-producer, ‏reelPaths): ‎…-m.mp4‎.
+function lightVideoSrc(src){
+  return String(src || '').replace(/\.mp4(?=[?#]|$)/i, '-m.mp4');
 }
 
 function renderVideoPanel(embed, poster){
