@@ -698,7 +698,9 @@ function setupHeroSound(){
     btn.setAttribute('aria-pressed', String(!video.muted));
     btn.title = video.muted ? 'השמעת הקול' : 'השתקה';
   };
-  const begin = ()=>{
+  // auto: התחלה בלי לחיצה (סרטון לרוחב). אם הדפדפן חוסם אותה (מצב חיסכון באייפון), חוזרים
+  // בשקט למצב "לא התחיל", והלחיצה הראשונה מתחילה כרגיל - בלי פקדי נגן מעל פריים ריק.
+  const begin = (auto)=>{
     if (started) return;
     ensureSrc();
     started = true;
@@ -706,7 +708,11 @@ function setupHeroSound(){
     video.setAttribute('aria-label', 'סרטון הנכס - מנגן מושתק');
     paint();
     const played = video.play();
-    if (played && played.catch) played.catch(()=>{ video.controls = true; video.style.visibility = ''; });
+    if (!played || !played.catch) return;
+    played.catch(()=>{
+      if (auto === true){ started = false; paint(); return; }
+      video.controls = true; video.style.visibility = '';
+    });
   };
 
   const toggle = ()=>{
@@ -775,10 +781,12 @@ function setupHeroSound(){
   // החזיר null ב-reduced-motion, ב-Save-Data וב-2G, ולכן כאן אין סרטון בכלל במקרים האלה.
   // רק כשהשער במסך ובלשונית גלויה: אחרת הקובץ יורד בשביל מי שכבר גלל, וה-observer
   // (שמתעלם עד שהניגון התחיל) לא היה עוצר אותו. אחרת - מתחיל בכניסה הראשונה למסך.
-  let inView = false;
-  const arm = ()=>{
-    if (isWideVideo(pending) && inView && !document.hidden) begin(); else ensureSrc();
+  let inView = false, armed = false;
+  const autoStart = ()=>{
+    if (armed && inView && !document.hidden && isWideVideo(pending)) begin(true);
   };
+  const arm = ()=>{ armed = true; ensureSrc(); autoStart(); };
+  document.addEventListener('visibilitychange', autoStart);
   const schedule = ()=>{
     if (window.requestIdleCallback) window.requestIdleCallback(arm, { timeout: 4000 });
     else setTimeout(arm, 2000);
@@ -787,16 +795,13 @@ function setupHeroSound(){
   else window.addEventListener('load', schedule, { once: true });
 
   /* סרטון שממשיך לרוץ אחרי שגללו ממנו הוא סוללה וגלישה שנשרפות על משהו
-     שאיש לא רואה. רק אחרי שהניגון התחיל, ורק כשהוא מושתק. בלי זה הגלריה
-     הייתה מנגנת מעצמה ברגע שהשער נראה. */
+     שאיש לא רואה. רק אחרי שהניגון התחיל, ורק כשהוא מושתק. לפני ההתחלה הוא
+     מתחיל מעצמו רק סרטון לרוחב של המערכת (autoStart); כל סרטון אחר מחכה ללחיצה. */
   if (!('IntersectionObserver' in window)) return;
   new IntersectionObserver((entries)=>{
     for (const entry of entries){
       inView = entry.isIntersecting;
-      if (!started){
-        if (inView && !document.hidden && video.getAttribute('src') && isWideVideo(pending)) begin();
-        continue;
-      }
+      if (!started){ autoStart(); continue; }
       if (!video.muted) continue;
       if (!inView) video.pause();
       else if (!video.ended) video.play().catch(()=>{});
