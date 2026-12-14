@@ -147,6 +147,7 @@ Deno.serve(async (req) => {
   if (aspect && !ASPECTS.includes(aspect)) return json({ error: "bad_aspect" }, 400);
 
   // הקריאה ל-Gemini לוקחת עשרות שניות; net.http_post אינו מחכה לה
-  EdgeRuntime.waitUntil(runJob({ run, scene, sourceUrl, model, aspect }, apiKey));
+  // deno-lint-ignore no-explicit-any
+  (globalThis as any).EdgeRuntime.waitUntil(runJob({ run, scene, sourceUrl, model, aspect }, apiKey));
   return json({ ok: true, queued: `${run}/${model}/${scene}` }, 202);
 });
