@@ -693,7 +693,9 @@ function setupHeroSound(){
   if (full){
     video.addEventListener('error', ()=>{
       fellBack = true;
+      const at = video.currentTime || 0;   // שגיאת רשת באמצע: ממשיכים מאותו רגע ולא מההתחלה
       video.src = full;
+      if (at > 0) video.addEventListener('loadedmetadata', ()=>{ video.currentTime = at; }, { once: true });
       video.play().catch(()=>{
         video.muted = true;
         video.play().catch(()=>{ started = false; paint(); });

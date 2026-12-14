@@ -221,6 +221,7 @@ async function signedUploads(supabase: Sb, dir: string, prefix: string, id: stri
     paths.mobile_path ? bucket.createSignedUploadUrl(paths.mobile_path) : null,
   ]);
   if (video.error || cover.error) return { error: video.error?.message ?? cover.error?.message };
+  if (mobile?.error) console.warn("reel-producer: no light upload url", paths.mobile_path, mobile.error.message);
   const slot = (d: { path: string; signedUrl: string; token: string }, content_type: string) =>
     ({ path: d.path, signed_url: d.signedUrl, token: d.token, content_type });
   return {
