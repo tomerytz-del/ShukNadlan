@@ -469,19 +469,18 @@ function attachHeroVideo(main, videoSrc, poster){
   if (isReelVideo(videoSrc)) portrait();
   v.addEventListener('loadedmetadata', ()=>{ if (v.videoHeight > v.videoWidth) portrait(); });
   if (wide){
-    v.addEventListener('playing', ()=> main.classList.add('vid-on'));
     const off = ()=> main.classList.remove('vid-on');
     v.addEventListener('pause', off);
     v.addEventListener('ended', off);
   }
   v.addEventListener('playing', ()=>{
+    if (wide) main.classList.add('vid-on');
     /* פריים אמיתי: הווידאו מכסה את הפלייסהולדר. ה-img נשאר ב-DOM.
        הסרה שלו לפני הפריים מוסרת את מועמד ה-LCP, והפסקה
        #planningSummary (שנכתבת אחר כך) תופסת את מקומו. */
     v.style.visibility = '';
     const shot = (main.querySelector && main.querySelector('img[data-lcp]')) || img;
     // סרטון שנכנס שלם (רילס או סרטון לרוחב): השער שמאחוריו הופך לרקע מטושטש במקום רצועות.
-    // השער של og-tags אינו נושא את המחלקה, ולכן היא נוספת כאן.
     if (shot && (main.classList.contains('is-portrait') || wide)){
       shot.classList.add('bento-video-bg');
       shot.style.filter = '';
@@ -774,7 +773,12 @@ function setupHeroSound(){
 
   // סרטון לרוחב של המערכת מתחיל מעצמו, מושתק (החלטת תומר, 14.12.2026). heroVideoSource כבר
   // החזיר null ב-reduced-motion, ב-Save-Data וב-2G, ולכן כאן אין סרטון בכלל במקרים האלה.
-  const arm = ()=>{ if (isWideVideo(pending)) begin(); else ensureSrc(); };
+  // רק כשהשער במסך ובלשונית גלויה: אחרת הקובץ יורד בשביל מי שכבר גלל, וה-observer
+  // (שמתעלם עד שהניגון התחיל) לא היה עוצר אותו. אחרת - מתחיל בכניסה הראשונה למסך.
+  let inView = false;
+  const arm = ()=>{
+    if (isWideVideo(pending) && inView && !document.hidden) begin(); else ensureSrc();
+  };
   const schedule = ()=>{
     if (window.requestIdleCallback) window.requestIdleCallback(arm, { timeout: 4000 });
     else setTimeout(arm, 2000);
@@ -788,9 +792,14 @@ function setupHeroSound(){
   if (!('IntersectionObserver' in window)) return;
   new IntersectionObserver((entries)=>{
     for (const entry of entries){
-      if (!started || !video.muted) continue;
-      if (entry.isIntersecting){ if (!video.ended) video.play().catch(()=>{}); }
-      else video.pause();
+      inView = entry.isIntersecting;
+      if (!started){
+        if (inView && !document.hidden && video.getAttribute('src') && isWideVideo(pending)) begin();
+        continue;
+      }
+      if (!video.muted) continue;
+      if (!inView) video.pause();
+      else if (!video.ended) video.play().catch(()=>{});
     }
   }, { threshold: 0.15 }).observe(video);
 }
