@@ -434,7 +434,11 @@ function attachHeroVideo(main, videoSrc, poster){
   v.preload = 'none';
   v.autoplay = false;
   v.muted = true;
-  v.loop = true;
+  // סרטון לרוחב של המערכת מתנגן פעם אחת, מושתק ומעצמו (setupHeroSound), ובזמן הניגון התגיות
+  // של הדף יורדות ממנו (‏vid-on). בסופו הן חוזרות, ולכן אין לולאה: לולאה הייתה מסתירה אותן לתמיד.
+  const wide = isWideVideo(videoSrc);
+  if (wide) main.classList.add('is-wide');
+  v.loop = !wide;
   v.playsInline = true;
   v.setAttribute('aria-label', 'סרטון הנכס');
   v.style.visibility = 'hidden';
@@ -464,13 +468,22 @@ function attachHeroVideo(main, videoSrc, poster){
   };
   if (isReelVideo(videoSrc)) portrait();
   v.addEventListener('loadedmetadata', ()=>{ if (v.videoHeight > v.videoWidth) portrait(); });
+  if (wide){
+    v.addEventListener('playing', ()=> main.classList.add('vid-on'));
+    const off = ()=> main.classList.remove('vid-on');
+    v.addEventListener('pause', off);
+    v.addEventListener('ended', off);
+  }
   v.addEventListener('playing', ()=>{
     /* פריים אמיתי: הווידאו מכסה את הפלייסהולדר. ה-img נשאר ב-DOM.
        הסרה שלו לפני הפריים מוסרת את מועמד ה-LCP, והפסקה
        #planningSummary (שנכתבת אחר כך) תופסת את מקומו. */
     v.style.visibility = '';
     const shot = (main.querySelector && main.querySelector('img[data-lcp]')) || img;
-    if (shot && main.classList.contains('is-portrait')){
+    // סרטון שנכנס שלם (רילס או סרטון לרוחב): השער שמאחוריו הופך לרקע מטושטש במקום רצועות.
+    // השער של og-tags אינו נושא את המחלקה, ולכן היא נוספת כאן.
+    if (shot && (main.classList.contains('is-portrait') || wide)){
+      shot.classList.add('bento-video-bg');
       shot.style.filter = '';
       shot.style.transform = '';
     }
@@ -759,7 +772,9 @@ function setupHeroSound(){
     }
   }
 
-  const arm = ()=> ensureSrc();
+  // סרטון לרוחב של המערכת מתחיל מעצמו, מושתק (החלטת תומר, 14.12.2026). heroVideoSource כבר
+  // החזיר null ב-reduced-motion, ב-Save-Data וב-2G, ולכן כאן אין סרטון בכלל במקרים האלה.
+  const arm = ()=>{ if (isWideVideo(pending)) begin(); else ensureSrc(); };
   const schedule = ()=>{
     if (window.requestIdleCallback) window.requestIdleCallback(arm, { timeout: 4000 });
     else setTimeout(arm, 2000);
@@ -774,7 +789,7 @@ function setupHeroSound(){
   new IntersectionObserver((entries)=>{
     for (const entry of entries){
       if (!started || !video.muted) continue;
-      if (entry.isIntersecting) video.play().catch(()=>{});
+      if (entry.isIntersecting){ if (!video.ended) video.play().catch(()=>{}); }
       else video.pause();
     }
   }, { threshold: 0.15 }).observe(video);
@@ -821,6 +836,11 @@ let panelVideoEl = null;
 // רילס בתבנית D (1080x1920) - הקבצים שהמערכת שומרת בשם ‎marketing-reel-…‎.
 function isReelVideo(src){
   return /\/marketing-reel-[^/?#]*\.mp4(?:[?#]|$)/i.test(String(src || ''));
+}
+// סרטון לרוחב של המערכת (תבנית HyperFrames, 1920x1080) - ‎marketing-wide-…‎. כמו הרילס, הוא
+// נושא בתוך הפריים מחיר, כיתובים ופס סוכן/ת, ולכן נכנס שלם ולא נחתך (docs/property-marketing-video.md).
+function isWideVideo(src){
+  return /\/marketing-wide-[^/?#]*\.mp4(?:[?#]|$)/i.test(String(src || ''));
 }
 
 function renderVideoPanel(embed, poster){
