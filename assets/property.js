@@ -434,7 +434,11 @@ function attachHeroVideo(main, videoSrc, poster){
   v.preload = 'none';
   v.autoplay = false;
   v.muted = true;
-  v.loop = true;
+  // סרטון לרוחב של המערכת מתנגן פעם אחת, מושתק ומעצמו (setupHeroSound), ובזמן הניגון התגיות
+  // של הדף יורדות ממנו (‏vid-on). בסופו הן חוזרות, ולכן אין לולאה: לולאה הייתה מסתירה אותן לתמיד.
+  const wide = isWideVideo(videoSrc);
+  if (wide) main.classList.add('is-wide');
+  v.loop = !wide;
   v.playsInline = true;
   v.setAttribute('aria-label', 'סרטון הנכס');
   v.style.visibility = 'hidden';
@@ -464,13 +468,21 @@ function attachHeroVideo(main, videoSrc, poster){
   };
   if (isReelVideo(videoSrc)) portrait();
   v.addEventListener('loadedmetadata', ()=>{ if (v.videoHeight > v.videoWidth) portrait(); });
+  if (wide){
+    const off = ()=> main.classList.remove('vid-on');
+    v.addEventListener('pause', off);
+    v.addEventListener('ended', off);
+  }
   v.addEventListener('playing', ()=>{
+    if (wide) main.classList.add('vid-on');
     /* פריים אמיתי: הווידאו מכסה את הפלייסהולדר. ה-img נשאר ב-DOM.
        הסרה שלו לפני הפריים מוסרת את מועמד ה-LCP, והפסקה
        #planningSummary (שנכתבת אחר כך) תופסת את מקומו. */
     v.style.visibility = '';
     const shot = (main.querySelector && main.querySelector('img[data-lcp]')) || img;
-    if (shot && main.classList.contains('is-portrait')){
+    // סרטון שנכנס שלם (רילס או סרטון לרוחב): השער שמאחוריו הופך לרקע מטושטש במקום רצועות.
+    if (shot && (main.classList.contains('is-portrait') || wide)){
+      shot.classList.add('bento-video-bg');
       shot.style.filter = '';
       shot.style.transform = '';
     }
@@ -686,7 +698,9 @@ function setupHeroSound(){
     btn.setAttribute('aria-pressed', String(!video.muted));
     btn.title = video.muted ? 'השמעת הקול' : 'השתקה';
   };
-  const begin = ()=>{
+  // auto: התחלה בלי לחיצה (סרטון לרוחב). אם הדפדפן חוסם אותה (מצב חיסכון באייפון), חוזרים
+  // בשקט למצב "לא התחיל", והלחיצה הראשונה מתחילה כרגיל - בלי פקדי נגן מעל פריים ריק.
+  const begin = (auto)=>{
     if (started) return;
     ensureSrc();
     started = true;
@@ -694,7 +708,11 @@ function setupHeroSound(){
     video.setAttribute('aria-label', 'סרטון הנכס - מנגן מושתק');
     paint();
     const played = video.play();
-    if (played && played.catch) played.catch(()=>{ video.controls = true; video.style.visibility = ''; });
+    if (!played || !played.catch) return;
+    played.catch(()=>{
+      if (auto === true){ started = false; paint(); return; }
+      video.controls = true; video.style.visibility = '';
+    });
   };
 
   const toggle = ()=>{
@@ -759,7 +777,16 @@ function setupHeroSound(){
     }
   }
 
-  const arm = ()=> ensureSrc();
+  // סרטון לרוחב של המערכת מתחיל מעצמו, מושתק (החלטת תומר, 14.12.2026). heroVideoSource כבר
+  // החזיר null ב-reduced-motion, ב-Save-Data וב-2G, ולכן כאן אין סרטון בכלל במקרים האלה.
+  // רק כשהשער במסך ובלשונית גלויה: אחרת הקובץ יורד בשביל מי שכבר גלל, וה-observer
+  // (שמתעלם עד שהניגון התחיל) לא היה עוצר אותו. אחרת - מתחיל בכניסה הראשונה למסך.
+  let inView = false, armed = false;
+  const autoStart = ()=>{
+    if (armed && inView && !document.hidden && isWideVideo(pending)) begin(true);
+  };
+  const arm = ()=>{ armed = true; ensureSrc(); autoStart(); };
+  document.addEventListener('visibilitychange', autoStart);
   const schedule = ()=>{
     if (window.requestIdleCallback) window.requestIdleCallback(arm, { timeout: 4000 });
     else setTimeout(arm, 2000);
@@ -768,14 +795,16 @@ function setupHeroSound(){
   else window.addEventListener('load', schedule, { once: true });
 
   /* סרטון שממשיך לרוץ אחרי שגללו ממנו הוא סוללה וגלישה שנשרפות על משהו
-     שאיש לא רואה. רק אחרי שהניגון התחיל, ורק כשהוא מושתק. בלי זה הגלריה
-     הייתה מנגנת מעצמה ברגע שהשער נראה. */
+     שאיש לא רואה. רק אחרי שהניגון התחיל, ורק כשהוא מושתק. לפני ההתחלה הוא
+     מתחיל מעצמו רק סרטון לרוחב של המערכת (autoStart); כל סרטון אחר מחכה ללחיצה. */
   if (!('IntersectionObserver' in window)) return;
   new IntersectionObserver((entries)=>{
     for (const entry of entries){
-      if (!started || !video.muted) continue;
-      if (entry.isIntersecting) video.play().catch(()=>{});
-      else video.pause();
+      inView = entry.isIntersecting;
+      if (!started){ autoStart(); continue; }
+      if (!video.muted) continue;
+      if (!inView) video.pause();
+      else if (!video.ended) video.play().catch(()=>{});
     }
   }, { threshold: 0.15 }).observe(video);
 }
@@ -821,6 +850,11 @@ let panelVideoEl = null;
 // רילס בתבנית D (1080x1920) - הקבצים שהמערכת שומרת בשם ‎marketing-reel-…‎.
 function isReelVideo(src){
   return /\/marketing-reel-[^/?#]*\.mp4(?:[?#]|$)/i.test(String(src || ''));
+}
+// סרטון לרוחב של המערכת (תבנית HyperFrames, 1920x1080) - ‎marketing-wide-…‎. כמו הרילס, הוא
+// נושא בתוך הפריים מחיר, כיתובים ופס סוכן/ת, ולכן נכנס שלם ולא נחתך (docs/property-marketing-video.md).
+function isWideVideo(src){
+  return /\/marketing-wide-[^/?#]*\.mp4(?:[?#]|$)/i.test(String(src || ''));
 }
 
 function renderVideoPanel(embed, poster){
