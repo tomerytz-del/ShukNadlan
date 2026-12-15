@@ -566,6 +566,28 @@ check("שוק חי: canonical עצמי, אחת בלבד",
 check("שוק חי: בלי noindex", !/noindex/.test(html));
 krayot.live = false;
 
+const OG_PAGE = PAGE.replace("</head>",
+  '<meta property="og:image" content="https://shuknadlan.co.il/assets/og-default.png">\n</head>');
+html = inject(OG_PAGE, { ...krayot, ogImage: "/assets/og-krayot.png" });
+check("ogImage: תמונת השיתוף של השוק, אחת בלבד",
+  (html.match(/property="og:image"/g) || []).length === 1 &&
+  html.includes('property="og:image" content="https://shuknadlan.co.il/assets/og-krayot.png"'));
+html = inject(OG_PAGE, { ...krayot, ogImage: undefined });
+check("בלי ogImage: התמונה של הדף נשארת", html.includes("assets/og-default.png"));
+
+/* ‏index.html נושא את הכרטיס של עפולה ("בעפולה והעמק"). שוק חי שאינו ברירת
+   המחדל בלי תמונה משלו נראה בוואטסאפ כמו עפולה (טבריה, 15.12.2026). */
+for (const m of reg.list) {
+  if (!m.live || m.isDefault) continue;
+  let ok = false;
+  try {
+    const fs = await import("node:fs");
+    ok = !!m.ogImage && /^\/assets\/og-[a-z0-9-]+\.png$/.test(m.ogImage) &&
+      fs.existsSync(new URL(".." + m.ogImage, import.meta.url));
+  } catch { ok = false; }
+  check(`שוק חי ${m.slug}: ogImage עם קובץ ב-assets`, ok, String(m.ogImage));
+}
+
 const evil = { ...krayot, label: "</script><script>alert(1)</script>" };
 html = inject(PAGE, evil);
 check("תווית עם ‎</script>‎ אינה סוגרת את התג", !html.includes("</script><script>alert(1)"));
