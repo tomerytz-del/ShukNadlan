@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { authorizeInternalCaller } from "../_shared/cron-auth.ts";
+import { mapPool } from "../_shared/pool.ts";
 import { type CityStreets, DEFAULT_RESOURCE_ID, fetchAllRows, streetsByCity } from "./gov.ts";
 
 // ============================================================================
@@ -130,11 +131,7 @@ async function syncGov(supabase: ReturnType<typeof createClient>): Promise<Respo
       });
       return { city, error: error.message };
     };
-    const entries = [...byCity];
-    const results: unknown[] = [];
-    for (let i = 0; i < entries.length; i += 8) {
-      results.push(...await Promise.all(entries.slice(i, i + 8).map(absorb)));
-    }
+    const results = await mapPool([...byCity], 8, absorb);
     return json({ ok: true, source: "gov", rows: rows.length, cities: results });
   } catch (err) {
     const detail = String((err && (err as Error).message) || err);
