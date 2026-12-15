@@ -133,6 +133,7 @@ const shared = globalThis as unknown as {
     pressDocumentTitle: (a: Record<string, unknown>) => string;
     pressDescription: (a: Record<string, unknown>) => string;
     pressJsonLd: (a: Record<string, unknown>, canonical: string) => Record<string, unknown>;
+    guideAbout: (a: Record<string, unknown>, origin: string) => Record<string, unknown> | null;
   };
   ShukAgencyAbout: { paragraphs: (a: Record<string, unknown>) => string[] };
   ShukAgencyPlace?: {
@@ -2153,6 +2154,8 @@ async function articleMeta(key: string): Promise<MetaResult> {
   if (publishedAt) article.datePublished = publishedAt;
   if (updatedAt && updatedAt !== publishedAt) article.dateModified = updatedAt;
   if (wordCount) article.wordCount = wordCount;
+  const aboutPlace = shared.ShukArticleBody.guideAbout(a, SITE);
+  if (aboutPlace) article.about = aboutPlace;
 
   /* ‏גוף הכתבה עצמו - הטקסט שמנוע AI יצטט. אותו HTML ש-renderBody מכניס
      (‏ShukArticleBody.html): מבנה, בריחה, וקישורי http(s). גוף שנכתב

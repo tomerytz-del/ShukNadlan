@@ -195,7 +195,7 @@ resetLastGood();
   const faq = graph.find((n) => n["@type"] === "FAQPage") as { mainEntity?: { name: string; acceptedAnswer: { text: string } }[] } | undefined;
   const questions = [...html.matchAll(/<details><summary>([^<]*)<\/summary><p>([^<]*)<\/p><\/details>/g)];
   check("200", res.status === 200);
-  check("כותרת ומטא", html.includes("<title>נדל״ן בעפולה: דירות ובתים למכירה ולהשכרה, שכונות ומחירי עסקאות | שוק הנדל״ן</title>")
+  check("כותרת ומטא", html.includes("<title>נדל״ן בעפולה: דירות ובתים למכירה ולהשכרה, שכונות ומחירי עסקאות | שוק נדל״ן</title>")
     && html.includes("מיועצי הנדל״ן בעיר"));
   check("canonical עצמי", html.includes('<link rel="canonical" href="https://shuknadlan.co.il/afula">'));
   check("H1", html.includes('<h1 id="hubH1">נדל״ן בעפולה</h1>'));

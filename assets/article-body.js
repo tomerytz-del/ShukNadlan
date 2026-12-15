@@ -203,7 +203,9 @@
     if (external) {
       return '<a href="' + safeHref + '" rel="noopener" target="_blank">' + safeText + '</a>';
     }
-    return '<a href="' + safeHref + '">' + safeText + '</a>';
+    /* עוגן קצר נשאר בשורה אחת, כדי ש«דירות» לא תישאר לבד בסוף השורה ב-360. */
+    var nowrap = text.length <= 36 ? ' class="nw"' : '';
+    return '<a href="' + safeHref + '"' + nowrap + '>' + safeText + '</a>';
   }
 
   function linkifyBare(text) {
@@ -346,9 +348,29 @@
     };
   }
 
+  /* מדריך שכונה או יישוב: about הוא Place. ה-slug לא משתנה עם הכותרת. */
+  var GUIDE_ABOUT = {
+    'מדריך-שכונת-גבעת-המורה-בעפולה-נוף-יער-וקהילה-על-ההר': { name: 'גבעת המורה, עפולה', url: '/n/afula/גבעת-המורה', city: 'עפולה' },
+    'מדריך-שכונת-לב-העמק-C1-בעפולה-שכונת-הרכבת-החדשה-301685': { name: 'לב העמק C1, עפולה', url: '/n/afula/לב-העמק-c1', city: 'עפולה' },
+    'מדריך-גן-נר-בגלבוע-יישוב-קהילתי-בשיפולי-ההר-עשר-דקות-מעפולה': { name: 'גן נר', council: 'המועצה האזורית הגלבוע' },
+    'מדריך-אחוזת-ברק-בעמק-יזרעאל-יישוב-קהילתי-ליד-עפולה-3b0af1': { name: 'אחוזת ברק', council: 'המועצה האזורית עמק יזרעאל' }
+  };
+
+  function guideAbout(a, origin) {
+    var g = GUIDE_ABOUT[String((a && a.slug) || '')];
+    if (!g) return null;
+    var place = { '@type': 'Place', name: g.name };
+    var base = String(origin || '').replace(/\/$/, '');
+    if (g.url) place.url = base + encodeURI(g.url);
+    if (g.city) place.containedInPlace = { '@type': 'City', name: g.city };
+    else if (g.council) place.containedInPlace = { '@type': 'AdministrativeArea', name: g.council };
+    return place;
+  }
+
   root.ShukArticleBody = {
     parse: parse,
     html: html,
+    guideAbout: guideAbout,
     isPressSummary: isPressSummary,
     pageH1: pageH1,
     pressDocumentTitle: pressDocumentTitle,
