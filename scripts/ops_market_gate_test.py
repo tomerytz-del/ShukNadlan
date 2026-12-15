@@ -66,7 +66,11 @@ def root_with(haifa_live: bool) -> Path:
     src = (ROOT / "assets" / "markets.js").read_text(encoding="utf-8")
     i = src.index("slug: 'haifa'")
     head, tail = src[:i], src[i:]
-    tail = tail.replace("live: true", "live: false", 1) if not haifa_live else tail.replace("live: false", "live: true", 1)
+    # כל שוק אחר מלבד ברירת המחדל - סגור: שוק חי בלי שורות היה מדווח
+    # 'מתחת לסף' ומלכלך כל מקרה כאן (כך נכשלה הבדיקה כשטבריה נדלקה).
+    tail = tail.replace("live: true", "live: false")
+    if haifa_live:
+        tail = tail.replace("live: false", "live: true", 1)
     (tmp / "assets" / "markets.js").write_text(head + tail, encoding="utf-8")
     return tmp
 
@@ -94,7 +98,7 @@ check("חיפה סגורה עם 6 נכסים - עוד לא 'מתקרב'", got ==
 got = codes([{"market_slug": "haifa", "props": 7, "agencies": 1}])
 check("חיפה סגורה עם 7 נכסים - 'מתקרב לסף'", got == [("market_near", "market:haifa")])
 
-f = list(_market_gate(_Ctx([{"market_slug": "haifa", "props": 11, "agencies": 1, "pinned": 1}])))
+f = list(_market_gate(_Ctx([{"market_slug": "haifa", "props": 11, "agencies": 1, "pinned": 1}], root=CLOSED)))
 check("11 נכסים ופין אחד - 'מוכן', ו-10 בלי פין כתובים בפירוט",
       [x.code for x in f] == ["market_ready"] and "10 מהם בלי פין" in f[0].detail)
 
