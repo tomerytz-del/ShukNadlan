@@ -104,7 +104,7 @@ async function syncGov(supabase: ReturnType<typeof createClient>): Promise<Respo
     // מערך אחד מהמסד ולא select על cities: PostgREST חותך ב-1,000 שורות
     // בשקט, ועד 12.2026 כך נקלטו רק 1,000 מתוך 1,163 ערי השווקים (טבריה,
     // צפת, שדרות ויקנעם לא קיבלו רחובות מעולם). הערים שלא נקלטו בראש הרשימה
-    // (‏20280313090000), כדי שסבב שנקטע יספיק אותן קודם.
+    // (‏20280316090000), כדי שסבב שנקטע יספיק אותן קודם.
     const { data: cities, error: cErr } = await supabase.rpc("street_registry_gov_cities");
     if (cErr) throw new Error("cities: " + cErr.message);
     const names = (cities || []) as string[];
@@ -117,15 +117,23 @@ async function syncGov(supabase: ReturnType<typeof createClient>): Promise<Respo
     // ארבע קליטות במקביל, כמו שאר הקוראים של mapPool: 1,000 ערים ברצף
     // לקחו כ-70 שניות, ואחרי הורדה של עד 110 שניות זה כבר ליד תקרת הזמן של
     // הפונקציה. כל עיר היא קריאה עצמאית, ועיר שלא הספקנו נשארת בראש הרשימה.
+    // ‏mapPool אינו תופס (‏_shared/pool.ts): כשל רשת בעיר אחת נרשם לעיר
+    // הזו, ולא מפיל את כל הסבב.
     const absorb = async ([city, { streets, aliases }]: [string, CityStreets]) => {
-      const { data, error } = await supabase.rpc("street_registry_absorb_gov", {
-        p_city: city, p_names: streets, p_aliases: aliases,
-      });
-      if (!error) return data;
+      let message: string;
+      try {
+        const { data, error } = await supabase.rpc("street_registry_absorb_gov", {
+          p_city: city, p_names: streets, p_aliases: aliases,
+        });
+        if (!error) return data;
+        message = error.message;
+      } catch (e) {
+        message = String((e && (e as Error).message) || e);
+      }
       await supabase.rpc("street_registry_sync_failed_source", {
-        p_city: city, p_error: "absorb: " + error.message, p_source: "gov",
+        p_city: city, p_error: "absorb: " + message, p_source: "gov",
       });
-      return { city, error: error.message };
+      return { city, error: message };
     };
     const results = await mapPool([...byCity], 4, absorb);
     return json({ ok: true, source: "gov", rows: rows.length, cities: results });
