@@ -1003,10 +1003,13 @@ function loadPannellum(){
   return pannellumPromise;
 }
 
-/* פנורמה מורשית: קובץ בדלי ‎property-tours‎ (שהסוכן/ת העלה/תה), או פנורמת הדמיה
-   שנוצרה מהמודל התלת-ממדי ויושבת באתר עצמו ב-‎/assets/tour-pano/‎ */
+/* פנורמה מורשית: קובץ בדלי ‎property-tours‎ (שהסוכן/ת העלה/תה), או קובץ של חבילת סיורים
+   שהופקה מהמודל התלת-ממדי: בדלי תחת ‎pkg/<property_id>/‎ (שם כותב רק service_role), או
+   באתר עצמו ב-‎/assets/tour-pano/‎ (הפיילוט, עד שעבר לדלי). docs/virtual-tour-360.md */
 function tourPanoFile(url, ext){
-  return new RegExp('^/assets/tour-pano/[\\w.-]+\\.' + ext + '$').test(url);
+  return new RegExp('^/assets/tour-pano/[\\w.-]+\\.' + ext + '$').test(url) ||
+    (url.startsWith(TOUR_PUBLIC_PREFIX) &&
+     new RegExp('^pkg/[0-9a-f-]{36}/[\\w.-]+\\.' + ext + '$').test(url.slice(TOUR_PUBLIC_PREFIX.length)));
 }
 function tourAssetOk(url){
   return url.startsWith(TOUR_PUBLIC_PREFIX) || tourPanoFile(url, 'jpg');
@@ -1167,7 +1170,7 @@ async function loadVirtualTour(p, rowP){
   }
 }
 
-/* פתיח הסיור: intro ב-property_virtual_tours. רק קבצים שלנו (/assets/tour-pano/), והיעד
+/* פתיח הסיור: intro ב-property_virtual_tours. רק קבצים של חבילה (tourPanoFile), והיעד
    באחוזים מתמונת החזית (x, y לפינה, w, h לגודל), כי התמונה נפרסת באותו יחס 16:9 של הבמה */
 function sanitizeTourIntro(raw){
   if (!raw || typeof raw !== 'object') return null;
