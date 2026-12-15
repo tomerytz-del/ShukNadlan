@@ -29,6 +29,11 @@ const MAX_BYTES = 8 * 1024 * 1024;
 /** המודלים שהניסוי משווה. ברירת המחדל היא המודל של ההדמיות בייצור */
 const MODELS = ["gemini-3.1-flash-image-preview", "gemini-3-pro-image-preview"];
 const ASPECTS = ["16:9", "21:9"];
+const SIZES = ["1K", "2K"];
+// ההרצה הראשונה (14.12.2026) נהרגה אחרי 200 שניות בלי תשובה מ-Gemini ובלי דוח.
+// תקרה מפורשת לכל קריאה, כדי שהדוח ייכתב לפני שהריצה ברקע נעצרת.
+const SOURCE_TIMEOUT_MS = 20_000;
+const GEMINI_TIMEOUT_MS = 140_000;
 
 /** סוג החלל → מה הוא, ממה הוא עשוי, והאם הוא בחוץ (בלי תקרה להשלים) */
 const ROOMS: Record<string, { name: string; materials: string; outdoor?: boolean }> = {
@@ -74,23 +79,35 @@ function bytesToBase64(b: Uint8Array): string {
   return btoa(s);
 }
 
-type Job = { run: string; scene: string; sourceUrl: string; model: string; aspect: string | null };
+type Job = { run: string; scene: string; sourceUrl: string; model: string; aspect: string | null; size: string };
 
 async function runJob(job: Job, apiKey: string): Promise<void> {
   const supabase = createClient(supabaseUrl, serviceRoleKey);
-  const dir = `_trials/pano/${job.run}/${job.model}`;
+  const dir = `_trials/pano/${job.run}/${job.model}-${job.size}`;
   const started = Date.now();
   const report: Record<string, unknown> = { ...job, started_at: new Date(started).toISOString() };
+  const writeReport = async () => {
+    const { error } = await supabase.storage.from(BUCKET).upload(`${dir}/${job.scene}.json`,
+      JSON.stringify(report, null, 2), { contentType: "application/json", upsert: true });
+    if (error) console.error("pano-upgrade-trial report upload failed", job.scene, report.stage);
+  };
+  // דוח "רץ" מיד: אם הריצה נהרגת באמצע, רואים שהיא התחילה ואיפה נעצרה.
+  report.stage = "source";
+  await writeReport();
   try {
-    const src = await fetch(job.sourceUrl);
+    const src = await fetch(job.sourceUrl, { signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS) });
     if (!src.ok) throw new Error(`source HTTP ${src.status}`);
     const bytes = new Uint8Array(await src.arrayBuffer());
     if (!bytes.length || bytes.length > MAX_BYTES) throw new Error(`source size ${bytes.length}`);
-    const imageConfig: Record<string, unknown> = { imageSize: "2K" };
+    report.stage = "gemini";
+    await writeReport();
+    console.log("pano-upgrade-trial gemini start", job.scene, job.model, job.size);
+    const imageConfig: Record<string, unknown> = { imageSize: job.size };
     if (job.aspect) imageConfig.aspectRatio = job.aspect;
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${job.model}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
       body: JSON.stringify({
         contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: bytesToBase64(bytes) } }, { text: promptFor(job.scene) }] }],
         generationConfig: { responseModalities: ["IMAGE"], temperature: 0.2, imageConfig },
@@ -127,9 +144,9 @@ async function runJob(job: Job, apiKey: string): Promise<void> {
     report.error = `exception_${(e as Error)?.name ?? "unknown"}`;
     console.error("pano-upgrade-trial exception", (e as Error)?.name);
   }
+  report.stage = "done";
   report.total_seconds = Math.round((Date.now() - started) / 100) / 10;
-  await supabase.storage.from(BUCKET).upload(`${dir}/${job.scene}.json`,
-    new TextEncoder().encode(JSON.stringify(report, null, 1)), { contentType: "application/json", upsert: true });
+  await writeReport();
 }
 
 Deno.serve(async (req) => {
@@ -145,6 +162,7 @@ Deno.serve(async (req) => {
   const run = String(body?.run ?? ""), scene = String(body?.scene ?? ""), sourceUrl = String(body?.source_url ?? "");
   const model = String(body?.model ?? MODELS[0]);
   const aspect = body?.aspect == null ? null : String(body.aspect);
+  const size = String(body?.size ?? "2K");
   if (!/^[a-z0-9-]{1,40}$/.test(run)) return json({ error: "bad_run" }, 400);
   if (!ROOMS[scene]) return json({ error: "bad_scene" }, 400);
   // תבנית מלאה במקום חסימת "..": גם `%2e%2e` וכל קידוד אחר נופלים כאן.
@@ -154,9 +172,10 @@ Deno.serve(async (req) => {
   }
   if (!MODELS.includes(model)) return json({ error: "bad_model" }, 400);
   if (aspect && !ASPECTS.includes(aspect)) return json({ error: "bad_aspect" }, 400);
+  if (!SIZES.includes(size)) return json({ error: "bad_size" }, 400);
 
   // הקריאה ל-Gemini לוקחת עשרות שניות; net.http_post אינו מחכה לה
   // deno-lint-ignore no-explicit-any
-  (globalThis as any).EdgeRuntime.waitUntil(runJob({ run, scene, sourceUrl, model, aspect }, apiKey));
-  return json({ ok: true, queued: `${run}/${model}/${scene}` }, 202);
+  (globalThis as any).EdgeRuntime.waitUntil(runJob({ run, scene, sourceUrl, model, aspect, size }, apiKey));
+  return json({ ok: true, queued: `${run}/${model}-${size}/${scene}` }, 202);
 });
