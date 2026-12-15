@@ -51,8 +51,43 @@ type Render = {
   heading?: (d: Hood) => string;
 };
 
-function hood(): Render {
-  return (globalThis as unknown as { ShukHood: Render }).ShukHood;
+type HoodRender = Render & {
+  guideQuery?: (slug: string) => string;
+  pickGuide?: (rows: unknown[], d: Hood) => { slug: string } | null;
+};
+
+function hood(): HoodRender {
+  return (globalThis as unknown as { ShukHood: HoodRender }).ShukHood;
+}
+
+/* המדריך לא קובע את סטטוס הדף ולא מחזיק את הבייט הראשון. תקרה קצרה:
+   אם השאילתה לא חזרה, הדף יוצא בלי הקישור העליון. הכפתור התחתון
+   (hood-guide) נשאר לדפדפן, כי הקישור העליון אינו נושא את המחלקה הזו. */
+const GUIDE_MS = 300;
+
+async function guideRows(slug: string): Promise<unknown[] | undefined> {
+  const qfn = hood().guideQuery;
+  if (!qfn) return undefined;
+  const q = qfn(slug);
+  if (!q) return undefined;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), GUIDE_MS);
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/articles_public?select=slug,title&${q}`,
+      {
+        headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+        signal: ctrl.signal,
+      },
+    );
+    if (!res.ok) return undefined;
+    const body = await res.json();
+    return Array.isArray(body) ? body : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /* ‏undefined = המסד לא ענה (כשל זמני). null = ענה שאין. */
@@ -126,7 +161,7 @@ export function inject(html: string, d: Hood): string {
   const box = /<div id="dealsBody"[^>]*>[\s\S]*?<!--\/deals-->/;
   if (!box.test(html)) return html;
   const t = H.title(d);
-  const full = `${t} | שוק הנדל״ן`;
+  const full = `${t} | שוק נדל״ן`;
   const desc = H.description(d);
   /* ‏ה-H1 יושב על תמונת השער, בתוך הרינדור. בלי זה נשארת גם הכותרת של המעטפת. */
   const preload = H.lcpPreload ? H.lcpPreload(d) : "";
@@ -166,13 +201,20 @@ export default async function handler(request: Request, context: Context) {
       status = 404;
     } else {
       out = withUrl(html, parts[0], parts[1]);
-      const data = await rpc("neighborhood_page", { p_city: parts[0], p_slug: parts[1] });
+      /* במקביל: כשל המדריך אינו מאריך את כשל השכונה, וההפך. */
+      const dataP = rpc("neighborhood_page", { p_city: parts[0], p_slug: parts[1] });
+      const guideP = guideRows(parts[1]);
+      const data = await dataP;
+      const guide = await guideP;
       if (data === null) {
         out = noindex(out);
         status = 404;
       } else if (data && typeof data === "object" && !Array.isArray(data)) {
         const d = data as Hood;
-        /* המדריך נטען בדפדפן אחרי הציור, כדי לא לעכב את ה-HTML. */
+        /* הקישור העליון ב-HTML הראשון. כשל המדריך אינו כשל של הדף. */
+        const pick = hood().pickGuide;
+        const picked = Array.isArray(guide) && pick ? pick(guide, d) : null;
+        if (picked && picked.slug) d.guide = { slug: picked.slug };
         const filled = inject(out, d);
         cache = filled !== out;
         out = filled;
