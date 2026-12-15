@@ -149,7 +149,9 @@ window.shukArmTrackers = function () {
   .login-card .field label{font-size:.86rem}
   .login-card .field input,.login-card .field select{font-size:1rem}
   /* שגיאה ליד השדה בפתיחת משרד (caFieldError, כמו fieldError ב-agency-signup.html) */
-  .login-card .field.has-error input,.login-card .ethics-consent.has-error{border-color:#b42318}
+  .login-card .ethics-consent.has-error{border-color:#b42318;flex-wrap:wrap}
+  .login-card .ethics-consent.has-error label{flex:1;min-width:0}
+  .login-card .ethics-consent .field-err{flex-basis:100%;margin-top:0}
   .login-card .field-err{font-size:.8rem;font-weight:600;color:#b42318;margin-top:6px}
   .login-card .promo-tag{background:#f7f1e2;border:1.5px solid #e5c76a;border-radius:var(--radius-sm);
     padding:10px 12px;margin-bottom:14px;font-size:.9rem;text-align:center}
@@ -191,6 +193,11 @@ window.shukArmTrackers = function () {
     transition:border-color .15s,box-shadow .15s,background .15s}
   #loginScreen .field input:hover{border-color:#c3cad3}
   #loginScreen .field input:focus{background:#fff;border-color:#1C3A5E;box-shadow:0 0 0 4px rgba(28,58,94,.12)}
+  /* אחרי שלושת הכללים של #loginScreen: הם נושאים ID וגוברים על .login-card, ולכן
+     השגיאה נכתבת כאן ועם אותו ID - גם ב-hover וב-focus המסגרת נשארת אדומה */
+  #loginScreen .field.has-error input,#loginScreen .field.has-error input:hover{border-color:#b42318}
+  #loginScreen .field.has-error .rp-card,#loginScreen .field.has-error .rp-soon{border-color:#b42318}
+  #loginScreen .field.has-error input:focus{border-color:#b42318;box-shadow:0 0 0 4px rgba(180,35,24,.14)}
   #loginScreen .btn{transition:transform .15s,box-shadow .15s,background .15s,border-color .15s}
   #loginScreen .btn-gold{background:linear-gradient(180deg,#9a2a3a,#7c1d2b);box-shadow:0 10px 22px -10px rgba(139,35,50,.75)}
   @media (hover:hover) and (pointer:fine){#loginScreen .btn-gold:not(:disabled):hover{transform:translateY(-1px);box-shadow:0 14px 26px -10px rgba(139,35,50,.85)}}
