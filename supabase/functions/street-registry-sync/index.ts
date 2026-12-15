@@ -101,26 +101,22 @@ async function wfsPage(startIndex: number): Promise<{ features: unknown[] }> {
 async function syncGov(supabase: ReturnType<typeof createClient>): Promise<Response> {
   const startedAt = Date.now();
   try {
-    // בעמודים: PostgREST חותך ב-1,000 שורות בשקט. עד 12.2026 כך נקראו רק
-    // 1,000 מתוך 1,163 ערי השווקים, ו-123 ערים (טבריה, צפת, שדרות, יקנעם)
-    // לא קיבלו רחובות מעולם - בלי שגיאה ובלי שורה ביומן.
-    const names: string[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data: cities, error: cErr } = await supabase
-        .from("cities").select("name").not("market_slug", "is", null)
-        .order("id").range(from, from + 999);
-      if (cErr) throw new Error("cities: " + cErr.message);
-      for (const c of (cities || []) as Array<{ name: string }>) names.push(c.name);
-      if (!cities || cities.length < 1000) break;
-    }
+    // מערך אחד מהמסד ולא select על cities: PostgREST חותך ב-1,000 שורות
+    // בשקט, ועד 12.2026 כך נקלטו רק 1,000 מתוך 1,163 ערי השווקים (טבריה,
+    // צפת, שדרות ויקנעם לא קיבלו רחובות מעולם). הערים שלא נקלטו בראש הרשימה
+    // (‏20280311090000), כדי שסבב שנקטע יספיק אותן קודם.
+    const { data: cities, error: cErr } = await supabase.rpc("street_registry_gov_cities");
+    if (cErr) throw new Error("cities: " + cErr.message);
+    const names = (cities || []) as string[];
     if (!names.length) throw new Error("no market cities");
 
     const resourceId = Deno.env.get("STREETS_RESOURCE_ID") || DEFAULT_RESOURCE_ID;
     const rows = await fetchAllRows(fetch, resourceId, startedAt + 110_000);
     const byCity = streetsByCity(rows, names);
 
-    // קליטה במנות מקבילות: 1,000 ערים ברצף לקחו כ-70 שניות, ו-1,163 ברצף
-    // מתקרבות לתקרת הזמן של הפונקציה. כל עיר היא קריאה עצמאית.
+    // ארבע קליטות במקביל, כמו שאר הקוראים של mapPool: 1,000 ערים ברצף
+    // לקחו כ-70 שניות, ואחרי הורדה של עד 110 שניות זה כבר ליד תקרת הזמן של
+    // הפונקציה. כל עיר היא קריאה עצמאית, ועיר שלא הספקנו נשארת בראש הרשימה.
     const absorb = async ([city, { streets, aliases }]: [string, CityStreets]) => {
       const { data, error } = await supabase.rpc("street_registry_absorb_gov", {
         p_city: city, p_names: streets, p_aliases: aliases,
@@ -131,7 +127,7 @@ async function syncGov(supabase: ReturnType<typeof createClient>): Promise<Respo
       });
       return { city, error: error.message };
     };
-    const results = await mapPool([...byCity], 8, absorb);
+    const results = await mapPool([...byCity], 4, absorb);
     return json({ ok: true, source: "gov", rows: rows.length, cities: results });
   } catch (err) {
     const detail = String((err && (err as Error).message) || err);
