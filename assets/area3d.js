@@ -24,7 +24,7 @@ var THREE_SRC=['https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js','
 var MOE_URL='https://data.gov.il/api/3/action/datastore_search';
 var MOE_RESOURCE='2055063b-93e8-4d6a-b2c5-c253d18c0cf6';   /* "מוסדות חינוך", משרד החינוך */
 var TILEJSON='https://tiles.openfreemap.org/planet';
-var Z=14,RADIUS=900,MAX_POIS=10,SUGGEST_M=1200,MAX_DIST=2400;// MAX_DIST: מתחת ל-2,500 מ׳ שהמסד מקבל (property_area_save)
+var Z=14,RADIUS=900,MAX_POIS=10,SUGGEST_M=1200,MAX_DIST=2400,MAX_VIEW_D=2600;// MAX_DIST: מתחת ל-2,500 מ׳ שהמסד מקבל (property_area_save)
 var CATS={
   edu:{n:'חינוך',i:'🎓',c:'#2563eb'},
   bus:{n:'תחבורה',i:'🚆',c:'#7c3aed'},
@@ -35,7 +35,7 @@ var CATS={
   health:{n:'בריאות',i:'🩺',c:'#0891b2'}
 };
 var Q=new URLSearchParams(location.search);
-var PID=Q.get('p')||'',EDIT=Q.get('edit')==='1',EMBED=Q.get('embed')==='1';
+var PID=Q.get('p')||'',EDIT=Q.get('edit')==='1',EMBED=Q.get('embed')==='1',INLINE=EMBED&&Q.get('inline')==='1';
 var $=function(id){return document.getElementById(id)};
 var sb=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY):null;
 function esc(s){return escapeHtml(s)}
@@ -291,18 +291,48 @@ function frame(){
   R.render(SC,CAM);place();
 }
 var PV=null;
+/* פריסת התוויות: לכל תווית כמה מקומות אפשריים - מעל הנקודה בשלושה גבהים, מתחתיה בשלושה, וכל אחד גם מוזז
+   הצידה (העמוד נשאר על הנקודה ונוגע בכרטיס). נבחר הראשון שלא חופף לכרטיס קודם ולא מכסה נקודה של תווית
+   אחרת, ושנשאר בתוך המסך מעל שורת ההסתייגות. בלי מקום נקי - זה שהחפיפה בו הכי קטנה. במסגרת המפה בדף
+   הנכס (טלפון) חמש תוויות מעל הנקודה בלבד כיסו זו את זו */
 function place(){
   if(!PV)PV=new T.Vector3();
-  var placed=[];
-  /* תווית הבניין נוספת לפני תוויות הנקודות, ולכן היא ממוקמת ראשונה בלי מיון */
+  var dots=[],BOT=H-(INLINE?44:72),TOP=INLINE?50:4;/* במסגרת: הפינות העליונות שייכות לכפתורי הדף */
   LABS.forEach(function(l){
-    var v=PV.copy(l.v).project(CAM),vis=!l.hide&&v.z<1&&Math.abs(v.x)<1.05&&Math.abs(v.y)<1.05;
-    l.d.style.display=vis?'':'none';if(!vis)return;
-    var x=Math.min(W-80,Math.max(80,(v.x+1)/2*W)),y=(1-v.y)/2*H,stem=34,cw=l.w||(l.w=l.d.firstChild.offsetWidth)||140,ch=(l.h||(l.h=l.d.firstChild.offsetHeight)||40)+6;
-    /* תווית שעולה על תווית קודמת עולה למעלה, עד שלוש קומות */
-    for(var t=0;t<3;t++){var top=y-stem-ch,hit=placed.some(function(p){return Math.abs(p.x-x)<(p.w+cw)/2&&top<p.b&&top+ch>p.t});if(!hit)break;stem+=ch}
-    l.d.querySelector('.stem').style.height=stem+'px';l.d.style.left=x+'px';l.d.style.top=y+'px';
-    placed.push({x:x,w:cw,t:y-stem-ch,b:y-stem});
+    var v=PV.copy(l.v).project(CAM);l.vis=!l.hide&&v.z<1&&Math.abs(v.x)<1.05&&Math.abs(v.y)<1.05;
+    l.d.style.display=l.vis?'':'none';if(!l.vis)return;
+    l.x=(v.x+1)/2*W;l.y=(1-v.y)/2*H;dots.push(l);
+  });
+  function ov(a,b){var w=Math.min(a.r,b.r)-Math.max(a.l,b.l),h=Math.min(a.b,b.b)-Math.max(a.t,b.t);return w>0&&h>0?w*h:0}
+  /* המועמדים של כל תווית */
+  dots.forEach(function(l){
+    var x=l.x,y=l.y,cw=l.w||(l.w=l.d.firstChild.offsetWidth)||140,ch=(l.h||(l.h=l.d.firstChild.offsetHeight)||40)+6;
+    var sh=Math.max(0,cw/2-14),k=0;l.cand=[];
+    [[0,34],[0,34+ch],[0,34+2*ch],[1,26],[1,26+ch],[1,26+2*ch]].forEach(function(st){
+      [0,-sh,sh,-sh/2,sh/2].forEach(function(dx){
+        var c=x+dx,r={l:c-cw/2,r:c+cw/2,t:st[0]?y+st[1]:y-st[1]-ch,b:st[0]?y+st[1]+ch:y-st[1]};
+        /* סדר ההעדפה, ומחוץ למסך (או מתחת לכפתורים / להסתייגות) - כמעט אסור */
+        var base=k*3+(Math.max(0,TOP-r.t)+Math.max(0,r.b-BOT)+Math.max(0,4-r.l)+Math.max(0,r.r-(W-4)))*400;
+        dots.forEach(function(o){if(o!==l)base+=ov(r,{l:o.x-9,r:o.x+9,t:o.y-9,b:o.y+9})*4});
+        l.cand.push({r:r,dx:dx,dn:st[0],stem:st[1],k:k,base:base});k++;
+      });
+    });
+  });
+  /* בחירה חמדנית ואחריה שלושה סבבי שיפור: כל תווית בוחרת מחדש מול המקום הנוכחי של כל השאר. המקום
+     הקודם (מהפריים הקודם) מקבל העדפה, כדי שהתוויות לא יקפצו בזמן סיבוב */
+  function pick(l,others){
+    var best=null;l.cand.forEach(function(c){
+      var cost=c.base-(l.k===c.k?60:0);others.forEach(function(o){cost+=ov(c.r,o.sel.r)});
+      if(!best||cost<best.cost)best={cost:cost,c:c};
+    });l.sel=best.c;
+  }
+  dots.forEach(function(l,i){pick(l,dots.slice(0,i))});
+  for(var pass=0;pass<3;pass++)dots.forEach(function(l){pick(l,dots.filter(function(o){return o!==l}))});
+  dots.forEach(function(l){var c=l.sel;
+    l.k=c.k;l.d.classList.toggle('dn',!!c.dn);
+    l.d.querySelector('.stem').style.height=c.stem+'px';
+    l.d.firstChild.style.transform=c.dx?'translateX('+Math.round(c.dx)+'px)':'';
+    l.d.style.left=l.x+'px';l.d.style.top=l.y+'px';
   });
 }
 var lastT=0;
@@ -318,18 +348,35 @@ function fit(){
   var pts=[[SITE.c[0],SITE.c[1]]].concat(STATE.pois.map(function(p){return toLocal(p.lng,p.lat)}));
   var xs=pts.map(function(p){return p[0]}),ys=pts.map(function(p){return p[1]});
   var cx=(Math.min.apply(0,xs)+Math.max.apply(0,xs))/2,cy=(Math.min.apply(0,ys)+Math.max.apply(0,ys))/2;
-  TGT.set((cx+SITE.c[0])/2,10,-(cy+SITE.c[1])/2);
+  /* נקודות קרובות: באמצע בין הבניין למרכזן. פרושות על יותר מק"מ: מרכז המלבן שכולל את הבניין,
+     אחרת הצד הרחוק יוצא מהמסך */
+  var span=Math.max(Math.max.apply(0,xs)-Math.min.apply(0,xs),Math.max.apply(0,ys)-Math.min.apply(0,ys));
+  TGT.set(span>1000?cx:(cx+SITE.c[0])/2,10,-(span>1000?cy:(cy+SITE.c[1])/2));
   view.el=W<H?1.0:.85;introT=1;
-  /* בטלפון לאורך המסך צר: מנסים גם לסובב עד כ-45 מעלות מהכיוון שנבחר (הצד הרחוק מהכביש),
-     ובוחרים את הקרוב ביותר שבו הכול נכנס. סטייה מהכיוון עולה קצת, כדי לא לסובב בלי צורך */
-  var az0=view.az,best=null;
-  for(var k=0;k<=8;k++){var az=az0+(k%2?1:-1)*Math.ceil(k/2)*.2;view.az=az;
-    for(var d=420;d<=2000;d+=40){view.d=d;frameCam();
-      if(pts.every(function(p){var v=new T.Vector3(p[0],0,-p[1]).project(CAM);return Math.abs(v.x)<.8&&v.y>-.82&&v.y<.62})){
-        var score=d*(1+Math.abs(az-az0)*.25);if(!best||score<best.s)best={s:score,az:az,d:d};break}}}
-  view.az=best?best.az:az0;view.d=best?best.d:1400;
+  /* בטלפון לאורך המסך צר: אם הנקודות פרושות לרוחב (מזרח-מערב), סיבוב קטן אינו מספיק,
+     ולכן מנסים סיבוב מלא, ובוחרים את הקרוב ביותר שבו הכול נכנס. סטייה מהכיוון שנבחר (הצד
+     הרחוק מהכביש) עולה, כדי לא לסובב בלי צורך. בלי פתרון: הסיבוב שבו נכנסות הכי הרבה נקודות */
+  var az0=view.az,best=null,most=null,P=new T.Vector3();
+  /* השוליים בפיקסלים ולא רק בשבר מהמסך: התווית (כרטיס ועמוד, כ-130 פיקסלים) עולה מעל הנקודה, וכשהמסך
+     נמוך (מסגרת המפה בדף הנכס) נקודה ב-0.62 הייתה משאירה את הכרטיס מחוץ למסך */
+  var XL=Math.min(.8,1-180/W),YT=Math.min(.62,1-260/H),YB=Math.max(-.82,-1+120/H);
+  function inView(p){P.set(p[0],0,-p[1]).project(CAM);return Math.abs(P.x)<XL&&P.y>YB&&P.y<YT}
+  /* וגם זווית נמוכה יותר: מבט משופע פורש יותר קרקע לעומק, כשהנקודות רחוקות זו מזו */
+  var el0=view.el;
+  [el0,el0-.2,el0-.35].forEach(function(el){view.el=el;
+  for(var k=0;k<=31;k++){var off=(k%2?1:-1)*Math.ceil(k/2)*.2,az=az0+off;view.az=az;
+    for(var d=420;d<=MAX_VIEW_D;d+=60){view.d=d;frameCam();var n=0;for(var i=0;i<pts.length;i++)if(inView(pts[i]))n++;
+      var score=d*(1+Math.abs(off)*.25)*(1+(el0-el));
+      /* בלי פתרון מלא: הכי הרבה נקודות, ובשוויון אותו ציון (בלי להסתובב אל הכביש בלי צורך) */
+      if(!most||n>most.n||(n===most.n&&score<most.s))most={n:n,s:score,az:az,d:d,el:el};
+      if(n===pts.length){if(!best||score<best.s)best={s:score,az:az,d:d,el:el};break}}}});
+  if(!best)best=most;
+  view.el=best.el;
+  view.az=best.az;view.d=best.d;
   /* ערפל לפי המרחק, כדי שמבט רחוק לא ייבלע בו */
   SC.fog.near=view.d*1.25;SC.fog.far=view.d*2.6;
+  /* והמישור הרחוק: הפתיח מתחיל ב-1.6 מהמרחק, ובמבט רחוק הוא היה חותך את כל הסצנה */
+  CAM.far=Math.max(4000,view.d*2.8);CAM.updateProjectionMatrix();
 }
 function controls(el){
   var pts={},last=null,pinch=0;
@@ -337,11 +384,12 @@ function controls(el){
   el.addEventListener('pointermove',function(e){if(!pts[e.pointerId])return;var p=pts[e.pointerId],ids=Object.keys(pts);
     if(ids.length===1){view.az+=(e.clientX-p[0])*.006;view.el=Math.max(.35,Math.min(1.4,view.el+(e.clientY-p[1])*.004))}
     pts[e.pointerId]=[e.clientX,e.clientY];
-    if(ids.length===2){var a=pts[ids[0]],b=pts[ids[1]],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)view.d=Math.max(200,Math.min(1800,view.d*pinch/d));pinch=d}
+    if(ids.length===2){var a=pts[ids[0]],b=pts[ids[1]],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)view.d=Math.max(200,Math.min(MAX_VIEW_D,view.d*pinch/d));pinch=d}
     need=true});
   function up(e){delete pts[e.pointerId];pinch=0}
   el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
-  el.addEventListener('wheel',function(e){e.preventDefault();view.d=Math.max(200,Math.min(1800,view.d*(e.deltaY>0?1.1:.9)));introT=1;need=true},{passive:false});
+  /* בתוך הדף הגלגלת גוללת את הדף, וזום רק עם Ctrl (גם צביטה במשטח מגע) */
+  el.addEventListener('wheel',function(e){if(INLINE&&!e.ctrlKey)return;e.preventDefault();view.d=Math.max(200,Math.min(MAX_VIEW_D,view.d*(e.deltaY>0?1.1:.9)));introT=1;need=true},{passive:false});
   addEventListener('resize',function(){W=$('a3Stage').clientWidth;H=$('a3Stage').clientHeight;R.setSize(W,H);CAM.aspect=W/H;CAM.fov=W<H?44:34;CAM.updateProjectionMatrix();need=true});
 }
 
@@ -361,11 +409,21 @@ async function suggestions(A,city){
   var seen={};list.sort(function(a,b){return a.d-b.d});
   return list.filter(function(o){var k2=key(o);if(seen[k2]||o.d>SUGGEST_M)return false;seen[k2]=1;return true});
 }
+/* שם היישוב במאגר משרד החינוך אינו תמיד בכתיב שלנו ("קרית"/"קריית", מקף או רווח). מסנן
+   של CKAN מקבל מערך, ולכן כל הווריאציות בבקשה אחת. בלי זה, יישוב בכתיב אחר לא מקבל הצעות */
+function cityVariants(city){
+  var c=String(city||'').trim(),out=[c];
+  function add(v){if(out.indexOf(v)<0)out.push(v)}
+  out.slice().forEach(function(v){add(v.replace(/קריית/g,'קרית'));add(v.replace(/קרית(?!ת)/g,'קריית'))});
+  out.slice().forEach(function(v){var b=v.replace(/\s*-\s*/g,'-');add(b);add(b.replace(/-/g,' '));add(b.replace(/-/g,' - '));add(v.replace(/ /g,'-'))});
+  out.slice().forEach(function(v){add(v.replace(/[״"]/g,'"').replace(/[׳']/g,"'"));add(v.replace(/[״"]/g,'״').replace(/[׳']/g,'׳'))});
+  return out;
+}
 async function moeNear(city){
   /* ההמרה מ-ITM דרך govmap.js: הגדרה אחת של ITM_DEF באתר (ולא נטען שם GovMap עצמו) */
   if(!window.GovmapLookup)await loadScript('/assets/govmap.js');
   var u=MOE_URL+'?resource_id='+MOE_RESOURCE+'&limit=1500&fields=SHEM_MOSAD,TEUR_TAT_SUG_MISGERET,X,Y'
-    +'&filters='+encodeURIComponent(JSON.stringify({ISV_SHEM_ISHUV:city,TEUR_STATUS:'פעיל'}));
+    +'&filters='+encodeURIComponent(JSON.stringify({ISV_SHEM_ISHUV:cityVariants(city),TEUR_STATUS:'פעיל'}));
   var res=await Promise.all([GovmapLookup.projReady(),fetch(u)]),proj4=res[0],r=res[1];
   if(!r.ok)throw new Error('moe');var j=await r.json();
   return ((j.result&&j.result.records)||[]).filter(function(x){return +x.X&&+x.Y&&/גן ילדים|בית ספר/.test(x.TEUR_TAT_SUG_MISGERET||'')})
@@ -441,6 +499,10 @@ function initEditor(A,city){
 /* ---------------- כניסה ---------------- */
 async function main(){
   if(EMBED)document.body.classList.add('a3-embed');
+  if(INLINE){document.body.classList.add('a3-inline');
+    /* במסגרת אין מקום לשורת הרמז מעל ההסתייגות: הוא מוצג כמה שניות ונעלם, והתוויות יכולות לרדת לשם */
+    var hint=document.querySelector('.a3-hint');hint.textContent=matchMedia('(pointer:coarse)').matches?'גררו הצידה לסיבוב':'גררו לסיבוב · Ctrl וגלגלת לזום';
+    setTimeout(function(){hint.hidden=true},5000)}
   if(!sb)return fail('הדף לא נטען. רעננו את הדף.');
   if(!/^[0-9a-f-]{36}$/i.test(PID))return fail('הקישור אינו נכון.');
   var threeP=loadThree();threeP.catch(function(){});
@@ -472,7 +534,8 @@ async function main(){
   requestAnimationFrame(loop);window.a3Ready=true;
 }
 /* סגירה: בתוך דף הנכס (iframe) ההורה סוגר. בדף עצמאי - חזרה, ואם אין לאן (לשונית חדשה מה-CRM) הכפתור לא מוצג */
-if(EMBED&&parent!==window){$('a3Close').addEventListener('click',function(){parent.postMessage('a3-close',location.origin)});
+if(INLINE)$('a3Close').hidden=true;
+else if(EMBED&&parent!==window){$('a3Close').addEventListener('click',function(){parent.postMessage('a3-close',location.origin)});
   addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage('a3-close',location.origin)})}
 else if(history.length>1)$('a3Close').addEventListener('click',function(){history.back()});
 else $('a3Close').hidden=true;

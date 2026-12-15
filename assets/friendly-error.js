@@ -48,6 +48,9 @@
     [['session_not_found', 'refresh_token_not_found', 'bad_jwt', 'PGRST301', 'PGRST303', /jwt expired|invalid jwt|refresh token|auth session missing/i],
       'החיבור פג. יש לרענן את הדף ולהתחבר מחדש.'],
     [['user_banned'], 'החשבון הזה חסום. לבירור - כתבו לנו.'],
+    // מדריך ההתחלה, "אל תזכיר לי יותר" (agent_onboarding_skip, 20280311090000)
+    [['step_not_skippable'], 'על הצעד הזה אי אפשר לדלג - בלעדיו הדף שלך לא מוצג לגולשים. כדאי לרענן את הדף.'],
+    [['not_agent'], 'לא מצאנו כרטיס סוכן/ת לחשבון הזה. כדאי לרענן את הדף ולהתחבר מחדש.'],
     // אימות כניסה (docs/mfa.md). ‏mfa_required ו-mfa_check_failed מגיעים
     // מ-_shared/mfa-gate.ts בפונקציות ה-Edge; השאר מ-Supabase Auth (אפליקציה).
     [['mfa_verification_failed', /invalid totp code/i],

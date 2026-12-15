@@ -148,6 +148,9 @@ window.shukArmTrackers = function () {
   .login-card p.sub{text-align:center;color:var(--ink-soft);font-size:.95rem;margin-bottom:22px}
   .login-card .field label{font-size:.86rem}
   .login-card .field input,.login-card .field select{font-size:1rem}
+  /* שגיאה ליד השדה בפתיחת משרד (caFieldError, כמו fieldError ב-agency-signup.html) */
+  .login-card .field.has-error input,.login-card .ethics-consent.has-error{border-color:#b42318}
+  .login-card .field-err{font-size:.8rem;font-weight:600;color:#b42318;margin-top:6px}
   .login-card .promo-tag{background:#f7f1e2;border:1.5px solid #e5c76a;border-radius:var(--radius-sm);
     padding:10px 12px;margin-bottom:14px;font-size:.9rem;text-align:center}
   .login-card .micro{font-size:.8rem;color:var(--ink-soft);margin-top:6px}
@@ -2172,6 +2175,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     transition:border-color .12s ease,box-shadow .12s ease}
   .pc-chip:hover{border-color:var(--navy,var(--teal));box-shadow:0 2px 8px rgba(15,52,53,.1)}
   .pc-chip:disabled{opacity:.55;cursor:not-allowed;box-shadow:none}
+  /* כפתור שהנכס אינו זכאי לו: נראה כבוי ועדיין נפתח, והעורך אומר למה (docs/area-3d.md) */
+  .pc-chip.is-off{opacity:.55;box-shadow:none}
   .pc-chip .pc-ico{width:15px;height:15px;color:var(--navy,var(--teal))}
 
   /* ==========================================================================
@@ -4512,6 +4517,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pn-go:hover{background:#122840}
   .pn-later{display:block;width:100%;margin-top:6px;min-height:44px;border:0;background:transparent;color:#1C3A5E;cursor:pointer;
     font-weight:700;font-size:.95rem;font-family:inherit;text-decoration:underline;text-underline-offset:3px}
+  .pn-skip{display:block;width:100%;min-height:40px;border:0;background:transparent;color:#5B6477;cursor:pointer;
+    font-weight:600;font-size:.85rem;font-family:inherit}
+  .pn-skip:focus-visible{outline:3px solid #c9a227;outline-offset:2px}
   @media (prefers-reduced-motion:reduce){
     .pn-backdrop,.pn-sheet{transition:none}
     .pn-sheet{transform:none}
@@ -4613,13 +4621,22 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .onb2-step.is-done .onb2-step-body b{color:var(--nv-muted);text-decoration:line-through}
   .onb2-step.is-done .onb2-step-body span{display:none}
   .onb2-step.is-locked{opacity:.75}
+  /* "אל תזכיר לי יותר" - קישור שקט, לא קריאה לפעולה (20280311090000) */
+  .onb2-skip{border:0;background:transparent;color:var(--nv-muted);font-size:.76rem;font-weight:700;padding:6px 4px;min-height:32px;white-space:nowrap;text-decoration:underline;text-underline-offset:2px}
+  .onb2-skip:hover{color:var(--nv-ink)}
+  .onb2-skip:focus-visible{outline:2px solid #6E9BFF;outline-offset:2px}
+  .onb2-skip:disabled{opacity:.5}
+  .onb2-step.is-skipped .onb2-mark{border-style:dashed}
+  .onb2-step.is-skipped .onb2-step-body b{color:var(--nv-muted)}
   @media(max-width:600px){
     .onb2-hero{padding:14px 14px 20px;gap:12px}
     .onb2-ring{width:60px;height:60px}
     .onb2-hero h2{font-size:1.05rem}
     .onb2-prev{display:none}
-    .onb2-step{min-height:40px}
+    .onb2-step{min-height:40px;flex-wrap:wrap}
     .onb2-step .onb2-time{display:none}
+    /* הפעולה ו"אל תזכיר לי יותר" בשורה משלהן, מתחת לטקסט, ולא דוחסות אותו */
+    .onb2-step > .onb2-acts{flex-basis:100%;padding-inline-start:36px;gap:2px 12px}
   }
 
   /* ---------- ברכה ---------- */

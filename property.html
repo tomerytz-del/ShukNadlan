@@ -284,10 +284,20 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
      שב-hero-tools. ‏object-fit:cover כמו בתמונה, כדי שסרטון אנכי מהטלפון
      ימלא את התא במקום להשאיר שתי רצועות שחורות. */
   .bento-video video{width:100%;height:100%;object-fit:cover;display:block}
+  /* השער (img[data-lcp], מ-og-tags או מ-JS) והסרטון יושבים באותו תא. בלי זה השער של og-tags
+     דחף את הסרטון אל מתחת לתא (overflow:hidden), והשער שה-JS יוצר (absolute) נצבע מעליו:
+     הסרטון התנגן ונשמע, ולא נראה. עד 14.12.2026 זה קרה לכל סרטון לרוחב בתמונה הראשית. */
+  .bento-video > img[data-lcp]{position:absolute;inset:0}
+  .bento-video > video{position:relative;z-index:0}
   /* רילס אנכי (תבנית D) נושא טקסט ופס סוכן/ת בתוך הפריים, ו-cover היה חותך
      אותם בתא רחב. לכן הוא נכנס שלם (contain), ומאחוריו שער הרילס מטושטש
      במקום רצועות שחורות. ‏is-portrait נקבע ב-heroVideo לפי הקובץ עצמו. */
-  .bento-video.is-portrait video{object-fit:contain;position:relative;z-index:0}
+  .bento-video.is-portrait video{object-fit:contain}
+  /* סרטון לרוחב של המערכת (‏marketing-wide-…): אותו טיפול - שלם, על השער המטושטש. בזמן הניגון
+     התגיות של הדף יורדות, כי הסרטון נושא מחיר, כיתוב ופס סוכן/ת משלו, והן חוזרות בסופו. */
+  .bento-video.is-wide video{object-fit:contain}
+  .bento-video > :is(.hero-badges,.hero-price,.hero-actions),.bento-video::after{transition:opacity .4s,visibility .4s}
+  .bento-video.vid-on > :is(.hero-badges,.hero-price,.hero-actions),.bento-video.vid-on::after{opacity:0;visibility:hidden;pointer-events:none}
   .bento-video .bento-video-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
     filter:blur(22px) brightness(.6);transform:scale(1.15);transition:none}
   @media (hover:hover) and (pointer:fine){.bento-video:hover .bento-video-bg{transform:scale(1.15)}}
@@ -508,7 +518,7 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   /* ====== היררכיית התוכן ====== */
   /* ‏**שתי עמודות, ובעמודת התוכן הכול בזה אחר זה.**
 
-       עמודת התוכן   פרטי הנכס ← ההדמיות ← מיקום וסביבה
+       עמודת התוכן   פרטי הנכס ← מיקום וסביבה ← הסיורים והמידע התכנוני ← העסקאות ← ההדמיות
        עמודת הצד     רצועת המשרד ← כרטיס הפנייה ← מחשבון המשכנתא
 
      קודם ישבה תיבת ההדמיות בתחתית הדף, אחרי המפה ואחרי פרטי המשרד:
@@ -516,19 +526,24 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
      ממשיכה ישירות את פרטי הנכס — קראת מה יש בנכס, ומיד רואה איך הוא
      יכול להיראות — ורק אחריה באה השאלה "איפה זה".
 
+     העסקאות (13.12.2026) הן איבר שלישי ברשת רק בטלפון, כדי לרדת אל מתחת למחשבון; מ-760px placeDeals
+     ב-assets/property.js מעבירה אותן לסוף עמודת התוכן, מאותה סיבה שבפסקה הבאה.
+
      הרשת עצמה מחזיקה שני איברים בלבד (‎.content-col‎ ו-‎.sidebar‎) ולא
      שורות של חצאי עמודות. הסיבה בהערה שליד ‎.content-col‎ ב-HTML: איבר
      שנפרש על שתי שורות וגבוה מהן פותח חלל לבן בין השורות, ובדיוק שם
      יושב הגבול בין פרטי הנכס לתיבת ההדמיות.
 
-     במובייל זו ממילא עמודה אחת בסדר ה-DOM: פרטים ← הדמיות ← מפה ←
-     משרד. */
+     במובייל זו ממילא עמודה אחת בסדר ה-DOM: פרטים ← מפה ← סיורים ←
+     הדמיות ← משרד ומחשבון ← עסקאות. */
   /* ‏minmax(0,1fr) גם בטלפון: פריט גריד עם min-width:auto מתרחב לרוחב הטבלה
      שבתוכו (עסקאות אחרונות, 420px) ודוחף את כל הדף לגלילה אופקית */
   .content-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;padding:22px 0 40px}
   /* ההדמיות צמודות לפרטי הנכס — הן ההמשך שלהם ולא מקטע חדש. שאר
      הבלוקים בעמודה שומרים על מרווח מלא, כי הם כן מקטעים נפרדים. */
   .content-col > #vizSection,.content-col > #tour3dSection{margin-top:10px}
+  /* העסקאות הן איבר ברשת, והרווח ביניהן לבין הקודם הוא ה-gap; במחשב בעמודה הראשית */
+  .content-grid > #dealsSection{margin-top:0;grid-column:1}
   /* ====== סיור תלת-ממדי ======
      מחליף את תיבת ההדמיות בנכס שיש לו סיור (assets/property.js, loadTour3d). הצופה ב-iframe ולא בדף עצמו: הוא
      ספריית 3D שלמה עם מסך משלה, ונטען רק בלחיצה (#tour3dStart), כדי שגולש שלא נכנס לא ישלם עליו. */
@@ -612,7 +627,7 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   #vizJumpBtn .vj-tour3d-thumb{display:grid;place-items:center;background:linear-gradient(135deg,#0e2a6b,#2563a8);color:#fff;border:0}
   #vizJumpBtn .vj-tour3d-thumb svg{width:56%;height:auto;max-height:86%}
 
-  .content-col > #mapSection{margin-top:22px}
+  #mapSection{margin-top:22px}
   /* באנר מחפשי הנכס, מתחת למפה: אותו מרווח של שאר הבלוקים בעמודה. הצל
      רך יותר מזה שבפוטר — שם הוא צף מעל ספיר כהה, וכאן מעל נייר — ופס
      הזהב העליון נשאר. הפינות ישרות כמו בכל האתר (‏design-system.css
@@ -722,15 +737,17 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
      המוטמעת (‎z-index:800‎ אצל Leaflet) מטפסים מעל שכבת המסך המלא (400)
      ושורת הקרדיטים שלה נדבקת מעל כפתורי הניווט */
   .map-frame{position:relative;z-index:0;border-radius:0;overflow:hidden;border:1px solid var(--hair)}
-  #propMap{height:230px}
+  /* מפה גבוהה (בקשת תומר, 13.12.2026): גם ההדמיה בתלת-ממד יושבת במסגרת הזו */
+  #propMap{height:400px}
   /* נקודת התצפית של המפה. גובה אפס לא נספר כ-intersection בדפדפנים
      מסוימים; פיקסל אחד לא מזיז את הסקציה. */
   #mapNear{height:1px;margin:0;padding:0;border:0;overflow:hidden;pointer-events:none}
-  @media(min-width:760px){#propMap{height:290px}}
+  @media(min-width:760px){#propMap{height:460px}}
   /* פינת ההגדלה יושבת בקצה העליון־חיצוני, כי התחתית שמורה לקרדיטים של
      Leaflet ופקדי הזום כבויים במפה הקטנה */
   .map-expand{
-    position:absolute;z-index:3;top:10px;inset-inline-end:10px;
+    /* מעל השכבות של Leaflet (עד 1000): ב-z-index:3 הכפתור ישב מתחת לאריחים ולא נראה */
+    position:absolute;z-index:1001;top:10px;inset-inline-end:10px;
     display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:0;
     background:rgba(255,255,255,.94);backdrop-filter:blur(8px);box-shadow:var(--shadow-sm);
     font-size:.75rem;font-weight:700;color:var(--teal-dark);
@@ -741,11 +758,15 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   /* הסביבה בתלת-ממד (docs/area-3d.md): כפתור בפינה השנייה של המפה, רק כשהסוכן/ת פרסם/ה נקודות
      עניין, וההדמיה במסך מלא ב-iframe שנבנה בלחיצה */
   .map-area3d{
-    position:absolute;z-index:3;top:10px;inset-inline-start:10px;
+    /* מעל השכבות של Leaflet (עד 1000). ‏.map-frame הוא הקשר ערימה (z-index:0), ולכן זה לא עולה על מפת המסך המלא */
+    position:absolute;z-index:1001;top:10px;inset-inline-start:10px;
     display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;border:0;cursor:pointer;
     background:var(--teal-dark,#0f766e);color:#fff;box-shadow:var(--shadow-sm);font:inherit;font-size:.75rem;font-weight:700;
   }
   .map-area3d:hover{box-shadow:var(--shadow-md)}
+  /* ההדמיה מעל המפה ולא במקומה: Leaflet נשאר בגודלו, והמעבר למפה רגילה מיידי */
+  .map-3d{position:absolute;inset:0;width:100%;height:100%;border:0;z-index:1000;background:#e9e4d8;display:none}
+  .map-frame.is-3d .map-3d{display:block}
   .a3-overlay{position:fixed;inset:0;z-index:1000;background:#e9e4d8}
   .a3-overlay[hidden]{display:none}
   .a3-overlay iframe{width:100%;height:100%;border:0;display:block}
@@ -1920,8 +1941,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>
         </button>
         <!-- נדלק רק כשהסרטון תפס את תמונת השער, ולכן הוא שני: כפתור השיתוף
-             קיים בכל נכס ונשאר מעוגן בפינה. זה לא פקד ניגון אלא מתג קול —
-             הסרטון רץ בלולאה ממילא, והשאלה היחידה היא אם שומעים אותו. -->
+             קיים בכל נכס ונשאר מעוגן בפינה. אחרי ההתחלה זה מתג קול ולא פקד ניגון.
+             סרטון לרוחב של המערכת (marketing-wide-) מתחיל מעצמו ומתנגן פעם אחת. -->
         <button type="button" class="hero-tool" id="heroSoundBtn" hidden></button>
         <button type="button" class="hero-tool" id="heroFullscreenBtn" aria-label="צפייה בסרטון במסך מלא" title="מסך מלא" hidden></button>
       </div>
@@ -2045,6 +2066,43 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
              hidden עד שיש קישור: שכונה בלי דף שנכנס לאינדקס אינה מקבלת כרטיס. -->
         <aside class="hood-card" id="hoodCard" hidden></aside>
 
+        <!-- ====== מיקום וסביבה ======
+             עלתה לכאן מתחתית העמוד (13.12.2026): מיד אחרי פרטי הנכס והתיאור, ולפני הסיורים, הסרטון
+             והמידע התכנוני. מי שבוחן/ת דירה שואל/ת קודם איפה היא, והמפה (עם ההדמיה בתלת-ממד) הייתה
+             בסוף העמוד. אחריה מה שיש בסביבה והעסקאות האחרונות, שעוסקים באותה שאלה.
+             מוצגת רק לנכס זכאי (מסלול Mid ומעלה + כתובת מדויקת), ולכן hidden
+             כברירת מחדל ונפתחת רק אחרי ש-initPropertyMap אישר את הזכאות
+             והמפה עלתה בפועל. -->
+        <!-- עסקאות אחרונות בסביבה (6.11.2026, PR B): עובדות מרשות המיסים ליד המחיר
+             המבוקש, בלי ציון. property_recent_deals במסד; renderRecentDeals ב-property.js.
+             hidden עד שהמסד ענה, ונשאר מוסתר בהשכרה ובלי עסקאות. -->
+        <div id="mapNear" aria-hidden="true"></div>
+        <section class="panel" id="mapSection" hidden>
+            <div class="panel-head">
+              <h2>מיקום וסביבה</h2>
+              <a class="panel-link" id="mapDirections" href="#" target="_blank" rel="noopener noreferrer" hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 22 2l-9 19-2-8-8-2Z"/></svg>
+                ניווט למקום
+              </a>
+            </div>
+            <div class="map-frame">
+              <div id="propMap"></div>
+              <button type="button" class="map-expand" id="mapExpandBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                הגדלת המפה
+              </button>
+            </div>
+          <p class="map-note" id="mapNote"></p>
+        </section>
+
+        <!-- דף התצוגה: מה יש בסביבה (intro.nearby) -->
+        <section class="panel lx-near" id="lxNear" hidden>
+          <div class="lx-eyebrow">הסביבה</div>
+          <h2>מה יש בסביבה</h2>
+          <div class="lx-near-list" id="lxNearList"></div>
+        </section>
+
+
         <!-- ====== סיור 360° ======
              הסיור העצמאי: פנורמות שהסוכן/ת העלה/תה ב-CRM, מתנגנות כאן
              ב-Pannellum בלי לצאת מהעמוד. נפתחת רק אחרי ש-loadVirtualTour
@@ -2120,9 +2178,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
              במקום מרשת. הכותרת, השבבים, הכפתור, הווילון והתמונונות
              מגיעים כולם מ-assets/ai-showcase.js.
 
-             מקומה כאן, מיד אחרי פרטי הנכס ולפני המפה — בכל רוחב. במובייל
-             זה סדר ה-DOM עצמו, ובמחשב זו השורה השנייה ברשת התוכן (ראו
-             ‎.content-grid‎ ב-CSS). בסוף העמוד היא הייתה עומק שגולש/ת
+             מקומה כאן, בתוך עמודת התוכן אחרי פרטי הנכס, המפה, הסיורים והמידע התכנוני (המפה עלתה לתוך
+             עמודת הפרטים ב-13.12.2026) - בכל רוחב, כי זה סדר ה-DOM. פעם היא ישבה בסוף העמוד, עומק שגולש/ת
              כמעט לא מגיע/ה אליו, וזה בדיוק הרכיב שבאו לראות.
 
              ‏hidden כברירת מחדל ונפתחת רק אחרי ש-loadVisualizations אישרה
@@ -2243,54 +2300,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
               <p id="olDoneNote">הפרטים הועברו לצוות התיווך להמשך טיפול.</p>
             </div>
           </section>
-      </section>
-
-      <!-- ====== מיקום וסביבה ======
-           מוצגת רק לנכס זכאי (מסלול Mid ומעלה + כתובת מדויקת), ולכן hidden
-           כברירת מחדל ונפתחת רק אחרי ש-initPropertyMap אישר את הזכאות
-           והמפה עלתה בפועל. -->
-      <!-- עסקאות אחרונות בסביבה (6.11.2026, PR B): עובדות מרשות המיסים ליד המחיר
-           המבוקש, בלי ציון. property_recent_deals במסד; renderRecentDeals ב-property.js.
-           hidden עד שהמסד ענה, ונשאר מוסתר בהשכרה ובלי עסקאות. -->
-      <!-- דף התצוגה: מה יש בסביבה (intro.nearby) -->
-      <section class="panel lx-near" id="lxNear" hidden>
-        <div class="lx-eyebrow">הסביבה</div>
-        <h2>מה יש בסביבה</h2>
-        <div class="lx-near-list" id="lxNearList"></div>
-      </section>
-
-      <section class="panel" id="dealsSection" hidden>
-          <div class="panel-head">
-            <h2>עסקאות אחרונות בסביבה</h2>
-            <span class="panel-sub">רשות המיסים · אותו סוג נכס · עד 2 ק״מ</span>
-          </div>
-          <div class="deals-compare" id="dealsCompare" hidden></div>
-          <div class="deals-wrap">
-            <table class="deals-table">
-              <thead><tr><th>מתי</th><th>רחוב</th><th>חדרים</th><th>מ״ר</th><th>מחיר</th><th>למ״ר</th></tr></thead>
-              <tbody id="dealsBody"></tbody>
-            </table>
-          </div>
-          <p class="deals-fine">עסקאות שדווחו לרשות המיסים ב-24 החודשים האחרונים, ללא מספר בית. זה מידע, לא הערכת שווי ולא תחליף לשומה של שמאי/ת מקרקעין.</p>
-      </section>
-
-      <div id="mapNear" aria-hidden="true"></div>
-      <section class="panel" id="mapSection" hidden>
-          <div class="panel-head">
-            <h2>מיקום וסביבה</h2>
-            <a class="panel-link" id="mapDirections" href="#" target="_blank" rel="noopener noreferrer" hidden>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 22 2l-9 19-2-8-8-2Z"/></svg>
-              ניווט למקום
-            </a>
-          </div>
-          <div class="map-frame">
-            <div id="propMap"></div>
-            <button type="button" class="map-expand" id="mapExpandBtn">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
-              הגדלת המפה
-            </button>
-          </div>
-        <p class="map-note" id="mapNote"></p>
       </section>
 
       <!-- ====== באנר מחפשי הנכס ======
@@ -2649,6 +2658,25 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <button type="button" class="lq-open" id="lqOpenBtn">יש לכם שאלה משפטית על הנכס? שאלו עורך דין</button>
         </div>
       </div>
+
+      <!-- ====== עסקאות אחרונות בסביבה ======
+           איבר שלישי ברשת, אחרי עמודת הצד (בקשת תומר, 13.12.2026): בטלפון הוא יורד אל מתחת למחשבון
+           המשכנתא. מ-760px placeDeals (assets/property.js) מעבירה אותו לסוף .main-col, כי בשורה השנייה של
+           הרשת הוא היה מתחיל רק אחרי עמודת הצד. לא בתוך עמודת הצד - הטבלה רחבה מ-340px, והעמודה דביקה. -->
+      <section class="panel" id="dealsSection" hidden>
+          <div class="panel-head">
+            <h2>עסקאות אחרונות בסביבה</h2>
+            <span class="panel-sub">רשות המיסים · אותו סוג נכס · עד 2 ק״מ</span>
+          </div>
+          <div class="deals-compare" id="dealsCompare" hidden></div>
+          <div class="deals-wrap">
+            <table class="deals-table">
+              <thead><tr><th>מתי</th><th>רחוב</th><th>חדרים</th><th>מ״ר</th><th>מחיר</th><th>למ״ר</th></tr></thead>
+              <tbody id="dealsBody"></tbody>
+            </table>
+          </div>
+          <p class="deals-fine">עסקאות שדווחו לרשות המיסים ב-24 החודשים האחרונים, ללא מספר בית. זה מידע, לא הערכת שווי ולא תחליף לשומה של שמאי/ת מקרקעין.</p>
+      </section>
     </div>
   </div>
 

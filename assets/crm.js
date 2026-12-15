@@ -1844,6 +1844,38 @@ document.getElementById('accSecurity').addEventListener('toggle', (e)=>{
 // האזורים להצגת המשרד - הרשימה הסגורה של השווקים (assets/agency-markets.js)
 if (window.AgencyMarkets) AgencyMarkets.mount(document.getElementById('caAgencyMarkets'));
 
+/* שגיאה ליד השדה, כמו ב-agency-signup.html (fieldError): מסגרת ושורה מתחת
+   לשדה, ופוקוס לראשון שחסר. השורה מתחת לכפתור נשארת כסיכום. */
+function caBox(id){
+  const el = document.getElementById(id);
+  return el && (el.closest('.field') || el.closest('.ethics-consent'));
+}
+function caClearBox(box){
+  box.classList.remove('has-error');
+  box.querySelector('.field-err')?.remove();
+  box.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
+}
+function caClearError(id){
+  const box = caBox(id);
+  if (box) caClearBox(box);
+}
+function caFieldError(id, msg){
+  const box = caBox(id);
+  if (!box) return;
+  box.classList.add('has-error');
+  const err = document.createElement('div');
+  err.className = 'field-err';
+  err.id = id + 'Err';
+  err.textContent = msg;
+  box.appendChild(err);
+  const el = document.getElementById(id);
+  if (el?.tagName === 'INPUT'){ el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', err.id); }
+}
+['input', 'change'].forEach(t => document.getElementById('createAgencyScreen').addEventListener(t, e => {
+  if (e.target.id) caClearError(e.target.id);
+  if (e.target.closest('#caAgencyMarkets')) caClearError('caAgencyMarkets');
+}));
+
 document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
   const agencyName = document.getElementById('caAgencyName').value.trim();
   const managerName = document.getElementById('caManagerName').value.trim();
@@ -1851,32 +1883,27 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
   const phone = document.getElementById('caPhone').value.trim();
   const feedback = document.getElementById('createAgencyFeedback');
   const btn = document.getElementById('createAgencyBtn');
-  if (!agencyName || !managerName || !license || !phone){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נא למלא את כל השדות';
-    return;
-  }
-  // נייד ישראלי - אותו כלל של normalizeMobile בשרת, כי זה המספר שגבריאלה מזהה
-  if (!/^05\d{8}$/.test(localPhone(phone))){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נדרש מספר נייד ישראלי, למשל 050-1234567.';
-    return;
-  }
   const agencyAddress = document.getElementById('caAgencyAddress').value.replace(/\s+/g, ' ').trim();
-  if (!agencyAddress){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נא למלא את כתובת המשרד המלאה (רחוב, מספר ועיר)';
-    return;
-  }
   const serviceMarkets = window.AgencyMarkets ? AgencyMarkets.value(document.getElementById('caAgencyMarkets')) : [];
-  if (window.AgencyMarkets && !serviceMarkets.length){
+  // לפי סדר השדות בטופס. נייד - אותו כלל של normalizeMobile בשרת, כי זה המספר שגבריאלה מזהה
+  const errs = [];
+  if (!agencyName) errs.push(['caAgencyName', 'נא למלא את שם המשרד']);
+  if (!agencyAddress) errs.push(['caAgencyAddress', 'נא למלא את כתובת המשרד המלאה (רחוב, מספר ועיר)']);
+  if (window.AgencyMarkets && !serviceMarkets.length) errs.push(['caAgencyMarkets', 'נא לבחור לפחות אזור אחד שבו יוצג המשרד']);
+  if (!managerName) errs.push(['caManagerName', 'נא למלא שם מלא']);
+  if (!phone) errs.push(['caPhone', 'נא למלא מספר נייד']);
+  else if (!/^05\d{8}$/.test(localPhone(phone))) errs.push(['caPhone', 'נדרש מספר נייד ישראלי, למשל 050-1234567']);
+  if (!license) errs.push(['caLicense', 'נא למלא את מספר רישיון התיווך']);
+  if (!document.getElementById('caEthicsConsent').checked) errs.push(['caEthicsConsent', 'כדי להמשיך יש לאשר את תנאי השימוש וקוד האתיקה']);
+  document.querySelectorAll('#createAgencyScreen .has-error').forEach(caClearBox);
+  if (errs.length){
+    errs.forEach(([id, msg]) => caFieldError(id, msg));
     feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נא לבחור לפחות אזור אחד שבו יוצג המשרד';
-    return;
-  }
-  if (!document.getElementById('caEthicsConsent').checked){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'כדי להמשיך יש לאשר את תנאי השימוש וקוד האתיקה';
+    feedback.textContent = errs.length === 1 ? errs[0][1] : 'יש ' + errs.length + ' שדות לתקן - הם מסומנים באדום';
+    const first = document.getElementById(errs[0][0]);
+    const target = first.id === 'caAgencyMarkets' ? first.querySelector('input') || first : first;
+    target.scrollIntoView({ block:'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    try { target.focus({ preventScroll:true }); } catch(_){ }
     return;
   }
   btn.disabled = true; btn.textContent = 'מקימים את המשרד…'; feedback.textContent = '';
@@ -17350,7 +17377,10 @@ function showLazyMiss(listEl, group, opts){
   paintError(false);
 }
 
+/* מזהי הנכסים שזכאים לסביבה בתלת-ממד, או null כשלא ידוע (ואז הכפתור פעיל) */
+let areaEligibleIds = null;
 async function loadProperties(agentId, opts){
+  areaEligibleIds = null;
   // הכרטיס וההפנייה נטענים לפני הציור. בלי זה השאילתה חוזרת והקריאה
   // ל-prRenderSmart נופלת, ו-Promise.all של הדשבורד נעצר כולל ה-goto.
   // קובץ המשרד מוסיף שמות. בלי הוא הרשימה עדיין עולה.
@@ -17395,6 +17425,9 @@ async function loadProperties(agentId, opts){
   // יומן המשא ומתן (ימים ופרטי ההצעה). לפני המיגרציה, או בכשל: בלי הנתון.
   const negotiationP = sb.rpc('property_negotiations_overview', { p_office: !!propScopeValue() })
     .then(r => r, err => ({ data: null, error: err }));
+  // אילו נכסים זכאים לסביבה בתלת-ממד (docs/area-3d.md). כשל או לפני המיגרציה: null, והכפתור פעיל
+  const areaEligibleP = sb.rpc('property_area_eligible_ids')
+    .then(r => r.error ? null : new Set(r.data || []), () => null);
   /* נכסי שאר המשרד - רק למנהל/ת שבחר/ה בהיקף המשרד, ובמקביל לרשימה שלי.
      שגיאה משאירה את הרשימה שלי כמו שהיא. עמודות שעוד לא במסד: נפילה לבסיס. */
   const wantOffice = !!propScopeValue();
@@ -17493,6 +17526,7 @@ async function loadProperties(agentId, opts){
   if (!hiddenErr && Array.isArray(hiddenIds)) hiddenIds.forEach(id => unpublishedReminderHidden.add(id));
   const { data: negotiations } = await negotiationP;
   negotiationByProperty = new Map(((negotiations && negotiations.open) || []).map(n => [n.property_id, n]));
+  areaEligibleIds = await areaEligibleP;
   accSetCount('accProperties', (props||[]).length);
   renderShareLevelNotice('property', (props||[]).filter(p => p.agent_id === agentId || p.agent_id === undefined));
   // סיכום ללא פתיחה: כמה מהם חיים באתר עכשיו, וכמה כסף הם מייצגים
@@ -18311,13 +18345,22 @@ function buildPropertyCard(p, agentId){
 
   /* הסביבה בתלת-ממד (docs/area-3d.md): העורך של נקודות העניין, בלשונית חדשה. הזכאות (מסלול
      הסוכן/ת של הנכס, מיקום מדויק) נבדקת רק במסד, ב-property_area_eligible, והעורך אומר כשהנכס
-     אינו זכאי. כאן אין עותק שלה: מנהל/ת שפותח/ת נכס של סוכן/ת היה/הייתה נבדק/ת לפי המסלול שלו/ה */
-  if (p.status === 'active' && p.lat && p.lng){
-    addHubAction(hubRow, {
+     אינו זכאי. כאן אין עותק שלה: מנהל/ת שפותח/ת נכס של סוכן/ת היה/הייתה נבדק/ת לפי המסלול שלו/ה.
+     areaEligibleIds (נטען ב-loadProperties מ-property_area_eligible_ids) מכבה את הכפתור מראש, עם הסיבה */
+  /* רק למי שיכול/ה לערוך (כמו property_area_can_edit): בנכס שהופנה ממני (referred_by) אין עורך,
+     והכפתור הכבוי היה מסביר "מסלול ומיקום" על סיבה אחרת */
+  const areaCanEdit = p.agent_id === agentId || !!currentAgent.is_platform_admin
+    || (currentAgent.role === 'manager' && p.agency_id && p.agency_id === currentAgent.agency_id);
+  if (p.status === 'active' && p.lat && p.lng && areaCanEdit){
+    const areaOff = areaEligibleIds && !areaEligibleIds.has(p.id);
+    const areaBtn = addHubAction(hubRow, {
       label:'סביבה בתלת-ממד', icon:'building',
-      title:'הדמיה של השכונה עם חיצים לגנים, בתי ספר, תחבורה ופארקים - מוצגת על המפה בדף הנכס',
+      title: areaOff
+        ? 'לא זמין לנכס הזה: נדרשים מפה בדף הנכס (מסלול בתשלום פעיל, כתובת עם מספר בית) ומיקום מדויק. בעורך יש פירוט'
+        : 'הדמיה של השכונה עם חיצים לגנים, בתי ספר, תחבורה ופארקים - מוצגת על המפה בדף הנכס',
       href:'/area3d?p=' + encodeURIComponent(p.id) + '&edit=1', blank:true,
     });
+    if (areaOff) areaBtn.classList.add('is-off');
   }
 
   // בלוק כלי ה-AI מוצג רק אם נכנס אליו משהו: במסלול החינמי, ועל נכס

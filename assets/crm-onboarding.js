@@ -23,13 +23,19 @@
 
    מנהל/ת שאינו/ה סוכן/ת פעיל/ה (‏agent_steps = false) רואה רק את צעדי המשרד.
 
+   **"אל תזכיר לי יותר"** (20280311090000): צעד שהסוכן/ת לא מעוניין/ת בו.
+   ‏s.skipped ו-s.skippable מגיעים מהמסד, וצעד שדולג נחשב סגור כמו צעד נעול: לא נספר, לא
+   "הצעד הבא", והמדריך יכול להסתיים בגללו. ‏"להחזיר" מבטל.
+
    הקובץ נטען לפני assets/crm.js. הפונקציות כאן נקראות רק אחרי שהוא רץ
    (loadDashboard), ולכן הגלובלים שלו (gotoSection, openInlineForm, esc,
    currentAgent...) זמינים בזמן הקריאה.
    ========================================================================== */
 
 /* הצעדים. ‏min - הזמן המשוער בדקות. ‏acc - הקטגוריה שהכפתור פותח, כדי
-   לא להציע כפתור לקטגוריה שמוסתרת לקורא/ת (navAccVisible). */
+   לא להציע כפתור לקטגוריה שמוסתרת לקורא/ת (navAccVisible).
+   אילו צעדים אפשר לסמן "אל תזכיר לי יותר" - לא כאן: s.skippable מהמסד
+   (agent_onboarding_skippable, 20280311090000). */
 const ONB_STEP_DEFS = {
   license: {
     title: 'אימות רישיון תיווך', min: 1,
@@ -202,22 +208,30 @@ function onbBioFocus(){
 
 /* ---------- החישוב ---------- */
 function onbModel(s){
+  // ‏skippable חסר בחלון שבין עליית האתר למיגרציה: אז אין דילוג בכלל
+  const skippable = Array.isArray(s.skippable) ? s.skippable : [];
+  const skipped = Array.isArray(s.skipped) ? s.skipped : [];
   const stages = (s.agent_steps === false ? ONB_STAGES_OFFICE : ONB_STAGES).map(st => {
     const steps = st.steps
       .map(key => Object.assign({ key }, ONB_STEP_DEFS[key]))
       .filter(d => !d.when || d.when(s))
-      .map(d => Object.assign(d, {
-        isDone: !!d.done(s),
-        isLocked: !!(d.locked && d.locked(s)),
-        canRun: !d.acc || typeof navAccVisible !== 'function' || navAccVisible(d.acc),
-      }));
-    return Object.assign({}, st, { steps, allDone: steps.every(x => x.isDone || x.isLocked) });
+      .map(d => {
+        const isDone = !!d.done(s);
+        const isLocked = !!(d.locked && d.locked(s));
+        const canSkip = skippable.includes(d.key) && !isDone && !isLocked;
+        return Object.assign(d, {
+          isDone, isLocked, canSkip,
+          isSkipped: canSkip && skipped.includes(d.key),
+          canRun: !d.acc || typeof navAccVisible !== 'function' || navAccVisible(d.acc),
+        });
+      });
+    return Object.assign({}, st, { steps, allDone: steps.every(x => x.isDone || x.isLocked || x.isSkipped) });
   }).filter(st => st.steps.length);
-  // הצעדים שנספרים: לא רשות ולא נעולים במסלול
-  const required = stages.filter(st => !st.optional).flatMap(st => st.steps).filter(x => !x.isLocked);
+  // הצעדים שנספרים: לא רשות, לא נעולים במסלול ולא כאלה שדולגו
+  const required = stages.filter(st => !st.optional).flatMap(st => st.steps).filter(x => !x.isLocked && !x.isSkipped);
   const done = required.filter(x => x.isDone).length;
   const next = required.find(x => !x.isDone)
-    || stages.filter(st => st.optional).flatMap(st => st.steps).find(x => !x.isDone && !x.isLocked) || null;
+    || stages.filter(st => st.optional).flatMap(st => st.steps).find(x => !x.isDone && !x.isLocked && !x.isSkipped) || null;
   const minutes = required.filter(x => !x.isDone).reduce((t, x) => t + (x.min || 0), 0);
   const nextStage = next ? stages.find(st => st.steps.includes(next)) : null;
   return { stages, required, done, total: required.length, next, nextStage, minutes };
@@ -254,6 +268,10 @@ function onbHeroText(m, s){
 function onbStepButtons(step, main){
   const wrap = document.createElement('div');
   wrap.className = 'onb2-acts';
+  if (step.isSkipped){
+    wrap.appendChild(onbSkipButton(step, false));
+    return wrap;
+  }
   if (step.isLocked){
     if (typeof navAccVisible !== 'function' || navAccVisible('accSubscriptions')){
       const b = document.createElement('button');
@@ -265,7 +283,10 @@ function onbStepButtons(step, main){
     }
     return wrap;
   }
-  if (!step.canRun) return wrap;
+  if (!step.canRun){
+    if (step.canSkip) wrap.appendChild(onbSkipButton(step, true));
+    return wrap;
+  }
   const b = document.createElement('button');
   b.type = 'button';
   b.className = main ? 'onb2-go' : 'onb2-link';
@@ -280,7 +301,19 @@ function onbStepButtons(step, main){
     a.addEventListener('click', () => step.altRun());
     wrap.appendChild(a);
   }
+  if (step.canSkip) wrap.appendChild(onbSkipButton(step, true));
   return wrap;
+}
+
+/* "אל תזכיר לי יותר" / "להחזיר". ‏data-onb-skip נתפס במאזין של הכרטיס. */
+function onbSkipButton(step, skip){
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'onb2-skip';
+  b.dataset.onbSkip = step.key;
+  b.dataset.onbSkipOn = skip ? '1' : '0';
+  b.textContent = skip ? 'אל תזכיר לי יותר' : 'להחזיר';
+  return b;
 }
 
 /* "כך רואים אותך באתר": רק מה שכבר בזיכרון (currentAgent, myPropertyRows),
@@ -383,18 +416,44 @@ function renderOnboarding(){
     st.steps.forEach(step => {
       const isNext = step === m.next;
       const li = document.createElement('li');
-      li.className = 'onb2-step' + (step.isDone ? ' is-done' : '') + (isNext ? ' is-now' : '') + (step.isLocked ? ' is-locked' : '');
+      li.className = 'onb2-step' + (step.isDone ? ' is-done' : '') + (isNext ? ' is-now' : '')
+        + (step.isLocked ? ' is-locked' : '') + (step.isSkipped ? ' is-skipped' : '');
       const n = st.optional ? '+' : String(m.required.indexOf(step) + 1 || '•');
-      li.innerHTML = `<span class="onb2-mark" aria-hidden="true">${step.isDone ? '✓' : escapeHtml(n)}</span>
+      const hint = step.isLocked ? step.lockedHint : step.isSkipped ? 'דילגת - לא נזכיר לך את הצעד הזה' : step.hint;
+      li.innerHTML = `<span class="onb2-mark" aria-hidden="true">${step.isDone ? '✓' : step.isSkipped ? '↷' : escapeHtml(n)}</span>
         <div class="onb2-step-body"><b>${escapeHtml(step.title)}</b>
-          <span>${escapeHtml(step.isLocked ? step.lockedHint : step.hint)}</span></div>
-        ${step.isDone || step.isLocked || !step.min ? '' : `<span class="onb2-time">${escapeHtml(onbTime(step.min))}</span>`}`;
+          <span>${escapeHtml(hint)}</span></div>
+        ${step.isDone || step.isLocked || step.isSkipped || !step.min ? '' : `<span class="onb2-time">${escapeHtml(onbTime(step.min))}</span>`}`;
       if (!step.isDone && !isNext) li.appendChild(onbStepButtons(step, false));
       ol.appendChild(li);
     });
     sec.appendChild(ol);
     list.appendChild(sec);
   });
+}
+
+/* ---------- "אל תזכיר לי יותר" ----------
+   גם הגיליון במובייל קורא לזה (crm-profile-nudge.js). הסימון במסד, והמצב
+   נטען מחדש ממנו - לא מסמנים כאן מקומית, כי המסד הוא שמחליט אם המדריך הסתיים. */
+async function onbSetSkip(key, skip, btn){
+  if (skip){
+    // הצעד האחרון שנשאר: הדילוג סוגר את המדריך, ואחרי זה אין "להחזיר"
+    const m = onbModel(onbState());
+    const left = m.required.filter(x => !x.isDone);
+    if (left.length === 1 && left[0].key === key
+        && !confirm('זה הצעד האחרון שנשאר. אחרי הדילוג מדריך ההתחלה ייסגר ולא יחזור. להמשיך?')) return false;
+  }
+  if (btn) btn.disabled = true;
+  try{
+    const { error } = await sb.rpc('agent_onboarding_skip', { p_step: key, p_skip: !!skip });
+    if (error) throw error;
+  } catch(err){
+    if (btn) btn.disabled = false;
+    showToast('השמירה נכשלה: ' + heErr(err));
+    return false;
+  }
+  await loadOnboarding();
+  return true;
 }
 
 /* ---------- אירועים ---------- */
@@ -409,6 +468,11 @@ function renderOnboarding(){
         else sessionStorage.removeItem(ONB_COMPACT_KEY);
       } catch(_){ }
       renderOnboarding();
+      return;
+    }
+    const sk = e.target.closest('[data-onb-skip]');
+    if (sk){
+      onbSetSkip(sk.dataset.onbSkip, sk.dataset.onbSkipOn === '1', sk);
       return;
     }
     /* הסתרה היא בקשה להפסיק, ולא רק להעלים כרטיס: אותה חותמת במסד סוגרת

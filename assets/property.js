@@ -430,11 +430,19 @@ function attachHeroVideo(main, videoSrc, poster){
   if (document.body?.classList?.contains('lux')) return;   // דף התצוגה: הגלריה מוסתרת, ואין טעם להוריד סרטון שלא נראה
   main.classList.add('bento-video');
   const v = document.createElement('video');
-  v.dataset.pendingSrc = videoSrc;
   v.preload = 'none';
   v.autoplay = false;
   v.muted = true;
-  v.loop = true;
+  // סרטון לרוחב של המערכת מתנגן פעם אחת, מושתק ומעצמו (setupHeroSound), ובזמן הניגון התגיות
+  // של הדף יורדות ממנו (‏vid-on). בסופו הן חוזרות, ולכן אין לולאה: לולאה הייתה מסתירה אותן לתמיד.
+  const wide = isWideVideo(videoSrc);
+  if (wide) main.classList.add('is-wide');
+  // בטלפון ובטאבלט: הגרסה הקלה (‏…-m.mp4, ‏720p, כעשירית מהגודל), כי הסרטון יורד בלי לחיצה.
+  // סרטון שהופק לפני שהיא נוספה אין לו אחת: השגיאה מחזירה למלאה וממשיכה לנגן.
+  const light = wide && matchMedia('(max-width: 1024px)').matches ? lightVideoSrc(videoSrc) : '';
+  v.dataset.pendingSrc = light || videoSrc;
+  if (light) v.dataset.fullSrc = videoSrc;   // setupHeroSound חוזר אליה כשהקלה חסרה
+  v.loop = !wide;
   v.playsInline = true;
   v.setAttribute('aria-label', 'סרטון הנכס');
   v.style.visibility = 'hidden';
@@ -464,13 +472,21 @@ function attachHeroVideo(main, videoSrc, poster){
   };
   if (isReelVideo(videoSrc)) portrait();
   v.addEventListener('loadedmetadata', ()=>{ if (v.videoHeight > v.videoWidth) portrait(); });
+  if (wide){
+    const off = ()=> main.classList.remove('vid-on');
+    v.addEventListener('pause', off);
+    v.addEventListener('ended', off);
+  }
   v.addEventListener('playing', ()=>{
+    if (wide) main.classList.add('vid-on');
     /* פריים אמיתי: הווידאו מכסה את הפלייסהולדר. ה-img נשאר ב-DOM.
        הסרה שלו לפני הפריים מוסרת את מועמד ה-LCP, והפסקה
        #planningSummary (שנכתבת אחר כך) תופסת את מקומו. */
     v.style.visibility = '';
     const shot = (main.querySelector && main.querySelector('img[data-lcp]')) || img;
-    if (shot && main.classList.contains('is-portrait')){
+    // סרטון שנכנס שלם (רילס או סרטון לרוחב): השער שמאחוריו הופך לרקע מטושטש במקום רצועות.
+    if (shot && (main.classList.contains('is-portrait') || wide)){
+      shot.classList.add('bento-video-bg');
       shot.style.filter = '';
       shot.style.transform = '';
     }
@@ -669,6 +685,23 @@ function setupHeroSound(){
   const video = heroVideoEl;
   const pending = video.dataset.pendingSrc || '';
   let started = false;
+  // גרסה קלה שחסרה (סרטון שהופק לפניה): עוברים למלאה וממשיכים. ה-error נורה לפני הדחייה של
+  // play(), ולכן fellBack כבר דלוק כש-begin תופס אותה. בלי מחווה (התחלה אוטומטית, או מסך מלא
+  // שאיבד אותה) ניגון עם קול נחסם - ואז מושתק, ואם גם זה נחסם, חוזרים ל"לא התחיל".
+  const full = video.dataset.fullSrc || '';
+  let fellBack = false;
+  if (full){
+    video.addEventListener('error', ()=>{
+      fellBack = true;
+      const at = video.currentTime || 0;   // שגיאת רשת באמצע: ממשיכים מאותו רגע ולא מההתחלה
+      video.src = full;
+      if (at > 0) video.addEventListener('loadedmetadata', ()=>{ video.currentTime = at; }, { once: true });
+      video.play().catch(()=>{
+        video.muted = true;
+        video.play().catch(()=>{ started = false; paint(); });
+      });
+    }, { once: true });
+  }
 
   const ensureSrc = ()=>{
     if (pending && !video.getAttribute('src')) video.src = pending;
@@ -686,7 +719,9 @@ function setupHeroSound(){
     btn.setAttribute('aria-pressed', String(!video.muted));
     btn.title = video.muted ? 'השמעת הקול' : 'השתקה';
   };
-  const begin = ()=>{
+  // auto: התחלה בלי לחיצה (סרטון לרוחב). אם הדפדפן חוסם אותה (מצב חיסכון באייפון), חוזרים
+  // בשקט למצב "לא התחיל", והלחיצה הראשונה מתחילה כרגיל - בלי פקדי נגן מעל פריים ריק.
+  const begin = (auto)=>{
     if (started) return;
     ensureSrc();
     started = true;
@@ -694,7 +729,12 @@ function setupHeroSound(){
     video.setAttribute('aria-label', 'סרטון הנכס - מנגן מושתק');
     paint();
     const played = video.play();
-    if (played && played.catch) played.catch(()=>{ video.controls = true; video.style.visibility = ''; });
+    if (!played || !played.catch) return;
+    played.catch(()=>{
+      if (fellBack) return;   // הגרסה הקלה חסרה, וה-error שלמעלה כבר עבר למלאה
+      if (auto === true){ started = false; paint(); return; }
+      video.controls = true; video.style.visibility = '';
+    });
   };
 
   const toggle = ()=>{
@@ -759,7 +799,16 @@ function setupHeroSound(){
     }
   }
 
-  const arm = ()=> ensureSrc();
+  // סרטון לרוחב של המערכת מתחיל מעצמו, מושתק (החלטת תומר, 14.12.2026). heroVideoSource כבר
+  // החזיר null ב-reduced-motion, ב-Save-Data וב-2G, ולכן כאן אין סרטון בכלל במקרים האלה.
+  // רק כשהשער במסך ובלשונית גלויה: אחרת הקובץ יורד בשביל מי שכבר גלל, וה-observer
+  // (שמתעלם עד שהניגון התחיל) לא היה עוצר אותו. אחרת - מתחיל בכניסה הראשונה למסך.
+  let inView = false, armed = false;
+  const autoStart = ()=>{
+    if (armed && inView && !document.hidden && isWideVideo(pending)) begin(true);
+  };
+  const arm = ()=>{ armed = true; ensureSrc(); autoStart(); };
+  document.addEventListener('visibilitychange', autoStart);
   const schedule = ()=>{
     if (window.requestIdleCallback) window.requestIdleCallback(arm, { timeout: 4000 });
     else setTimeout(arm, 2000);
@@ -768,14 +817,16 @@ function setupHeroSound(){
   else window.addEventListener('load', schedule, { once: true });
 
   /* סרטון שממשיך לרוץ אחרי שגללו ממנו הוא סוללה וגלישה שנשרפות על משהו
-     שאיש לא רואה. רק אחרי שהניגון התחיל, ורק כשהוא מושתק. בלי זה הגלריה
-     הייתה מנגנת מעצמה ברגע שהשער נראה. */
+     שאיש לא רואה. רק אחרי שהניגון התחיל, ורק כשהוא מושתק. לפני ההתחלה הוא
+     מתחיל מעצמו רק סרטון לרוחב של המערכת (autoStart); כל סרטון אחר מחכה ללחיצה. */
   if (!('IntersectionObserver' in window)) return;
   new IntersectionObserver((entries)=>{
     for (const entry of entries){
-      if (!started || !video.muted) continue;
-      if (entry.isIntersecting) video.play().catch(()=>{});
-      else video.pause();
+      inView = entry.isIntersecting;
+      if (!started){ autoStart(); continue; }
+      if (!video.muted) continue;
+      if (!inView) video.pause();
+      else if (!video.ended) video.play().catch(()=>{});
     }
   }, { threshold: 0.15 }).observe(video);
 }
@@ -821,6 +872,15 @@ let panelVideoEl = null;
 // רילס בתבנית D (1080x1920) - הקבצים שהמערכת שומרת בשם ‎marketing-reel-…‎.
 function isReelVideo(src){
   return /\/marketing-reel-[^/?#]*\.mp4(?:[?#]|$)/i.test(String(src || ''));
+}
+// סרטון לרוחב של המערכת (תבנית HyperFrames, 1920x1080) - ‎marketing-wide-…‎. כמו הרילס, הוא
+// נושא בתוך הפריים מחיר, כיתובים ופס סוכן/ת, ולכן נכנס שלם ולא נחתך (docs/property-marketing-video.md).
+function isWideVideo(src){
+  return /\/marketing-wide-[^/?#]*\.mp4(?:[?#]|$)/i.test(String(src || ''));
+}
+// הגרסה הקלה של סרטון לרוחב יושבת ליד המלאה (‏reel-producer, ‏reelPaths): ‎…-m.mp4‎.
+function lightVideoSrc(src){
+  return String(src || '').replace(/\.mp4(?=[?#]|$)/i, '-m.mp4');
 }
 
 function renderVideoPanel(embed, poster){
@@ -1497,7 +1557,8 @@ function mountLux(p, intro, row){
     tour3dSection: ()=> t3Expand(true),
   };
   const CHAPTERS = [['הדירה', 'descSection'], ['הסיור', 'tourSection'], ['החדרים', 'lxRooms'], ['תלת-ממד', 'tour3dSection'],
-                    ['הסביבה', 'lxNear'], ['עסקאות', 'dealsSection'], ['מפה', 'mapSection'], ['יועץ הנכס', 'inquiryForm']];
+                    ['מפה', 'mapSection'], ['הסביבה', 'lxNear'], ['יועץ הנכס', 'inquiryForm'], ['עסקאות', 'dealsSection']];
+  /* בסדר של העמוד: המפה לפני "הסביבה", והעסקאות אחרי עמודת הצד (המחשבון) - 13.12.2026, property.html */
   const items = CHAPTERS.map(([label, id])=>{
     const a = document.createElement('a');
     a.href = '#' + id;
@@ -2153,9 +2214,9 @@ async function initPropertyMap(p, addressText){
   }
 }
 
-/* הסביבה בתלת-ממד (docs/area-3d.md): הכפתור עולה רק לנכס שהסוכן/ת פרסם/ה לו נקודות עניין
-   (property_area_get מחזירה null לכל השאר, וגם לפני שהמיגרציה רצה - אז שגיאה, ושום דבר לא מוצג).
-   ההדמיה עצמה (/area3d) היא ספריית 3D ואריחי מפה, ולכן נטענת רק בלחיצה */
+/* הסביבה בתלת-ממד (docs/area-3d.md): לנכס שהסוכן/ת פרסם/ה לו נקודות עניין (property_area_get מחזירה null
+   לכל השאר, ושגיאה לפני שהמיגרציה רצה - ואז נשארת המפה הרגילה) המסגרת נפתחת בהדמיה, והכפתור מחליף למפה.
+   ההדמיה (ספריית 3D ואריחים) נטענת רק כאן, כלומר כשהמפה עצמה נטענת - קרוב לסקציה */
 async function mountArea3d(p){
   try{
     const { data, error } = await sbClient().rpc('property_area_get', { p_property_id: p.id });
@@ -2163,10 +2224,18 @@ async function mountArea3d(p){
   } catch(_){ return; }
   const frame = document.querySelector('#mapSection .map-frame');
   if (!frame || frame.querySelector('.map-area3d')) return;
+  const f = document.createElement('iframe');
+  f.className = 'map-3d'; f.title = 'הסביבה בתלת-ממד';
+  f.src = '/area3d?p=' + encodeURIComponent(p.id) + '&embed=1&inline=1';
   const btn = document.createElement('button');
-  btn.type = 'button'; btn.className = 'map-area3d'; btn.textContent = '🏙️ הסביבה בתלת-ממד';
-  btn.addEventListener('click', ()=> openArea3d(p.id));
-  frame.appendChild(btn);
+  btn.type = 'button'; btn.className = 'map-area3d';
+  const show3d = on => {
+    frame.classList.toggle('is-3d', on);
+    btn.textContent = on ? '🗺️ מפה רגילה' : '🏙️ הסביבה בתלת-ממד';
+  };
+  btn.addEventListener('click', ()=> show3d(!frame.classList.contains('is-3d')));
+  frame.append(f, btn);
+  show3d(true);
 }
 function openArea3d(id){
   let ov = document.getElementById('area3dOverlay');
@@ -2212,7 +2281,11 @@ function mapFullClose(){
   const btn = document.getElementById('mapExpandBtn');
   if (btn) btn.focus();
 }
-document.getElementById('mapExpandBtn').addEventListener('click', mapFullOpen);
+/* במצב התלת-ממד ההגדלה פותחת את ההדמיה במסך מלא, ובמפה הרגילה את המפה */
+document.getElementById('mapExpandBtn').addEventListener('click', ()=>{
+  const p = currentProperty;
+  if (p && document.querySelector('#mapSection .map-frame.is-3d')) openArea3d(p.id); else mapFullOpen();
+});
 document.getElementById('mapFullClose').addEventListener('click', mapFullClose);
 document.addEventListener('keydown', (e)=>{
   if (e.key === 'Escape' && document.getElementById('mapFull').classList.contains('open')) mapFullClose();
@@ -4502,6 +4575,21 @@ function initFinBtn(p){
    עובדות, בלי "מעל/מתחת למחיר": המחיר למ"ר של הנכס וחציון העסקאות מוצגים
    זה ליד זה והגולש/ת משווה. הפונקציה חסרה (האתר עלה לפני המיגרציה) או
    נכשלת - הבלוק נשאר מוסתר. docs/cma.md. */
+/* מקום העסקאות לפי רוחב: בטלפון (עמודה אחת) הן איבר ברשת אחרי עמודת הצד, כלומר מתחת למחשבון המשכנתא; מ-760px
+   (שתי עמודות) הן עוברות לסוף עמודת התוכן. כאיבר בשורה השנייה של הרשת הן התחילו רק אחרי סוף עמודת הצד, ומעליהן
+   נשאר חלל לבן כשהיא ארוכה מהתוכן (ההערה ליד .content-col ב-property.html) */
+(function placeDeals(){
+  /* scripts/property_hero_video_test.ts מריצה את הקובץ עם document חלקי, בלי querySelector ובלי matchMedia */
+  if (typeof document.querySelector !== 'function' || typeof matchMedia !== 'function') return;
+  const deals = document.getElementById('dealsSection'), grid = document.querySelector('.content-grid');
+  const main = document.querySelector('.content-col .main-col');
+  if (!deals || !grid || !main) return;
+  const mq = matchMedia('(min-width:760px)');
+  const put = ()=>{ const to = mq.matches ? main : grid; if (deals.parentElement !== to) to.appendChild(deals); };
+  put();
+  mq.addEventListener ? mq.addEventListener('change', put) : mq.addListener(put);
+})();
+
 async function loadRecentDeals(p){
   const sec = document.getElementById('dealsSection');
   if (!sec || !p || p.deal_type === 'rent' || !window.supabase) return;
