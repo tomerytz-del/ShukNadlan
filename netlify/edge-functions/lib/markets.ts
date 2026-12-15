@@ -23,6 +23,8 @@ export type Market = {
   boxes?: [number, number, number, number][];
   title: string;
   description: string;
+  /* תמונת השיתוף של שוק חי (‏/assets/og-...png). ‏index.html נושא את של עפולה. */
+  ogImage?: string;
 };
 
 export type Registry = {

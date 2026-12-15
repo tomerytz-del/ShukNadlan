@@ -67,6 +67,10 @@ export function inject(html: string, m: Market): string {
   out = setMeta(out, 'property="og:title"', m.title);
   out = setMeta(out, 'property="og:description"', m.description);
   out = setMeta(out, 'property="og:url"', url);
+  /* ‏index.html נושא את כרטיס השיתוף של עפולה ("בעפולה והעמק"), ולכן שוק
+     חי מחליף אותו בשלו. ‏markets_test.ts דורש ogImage לכל שוק חי שאינו
+     ברירת המחדל, וקובץ שקיים. */
+  if (m.ogImage) out = setMeta(out, 'property="og:image"', `${SITE}${m.ogImage}`);
 
   /* ‏שתי תגיות canonical גורמות לגוגל להתעלם משתיהן - לכן תמיד מסירים את
      הקיימת (‏index.html מצהיר על ‎/‎) לפני שמחליטים. */
