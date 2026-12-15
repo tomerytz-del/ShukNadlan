@@ -65,6 +65,10 @@ function promptFor(scene: string): string | null {
     "residential buildings, rooftops, trees, flat green fields, distant hills, clear blue sky - absolutely NO sea, NO lake, NO water.",
     r.outdoor ? "" : "Where the render shows no ceiling, complete a plain white ceiling with recessed spot lights.",
     "Do not add or remove furniture or built-in elements, no people, no text or watermarks.",
+    // ניסוי apt19-v2: Gemini הוסיף שני חלונות עם וילונות בקיר אטום בסלון, והחליש דלת.
+    "STRICT: every wall area that is solid in the render stays a solid wall - do NOT add any window, glass, curtain,",
+    "blind or opening that is not in the render, and do not move, widen or remove any existing window or door;",
+    "every door in the render stays clearly visible as a door. Curtains only on windows that already exist.",
     "Output the full 2:1 equirectangular panorama.",
   ].filter(Boolean).join(" ");
 }
@@ -86,21 +90,18 @@ async function runJob(job: Job, apiKey: string): Promise<void> {
   const dir = `_trials/pano/${job.run}/${job.model}-${job.size}`;
   const started = Date.now();
   const report: Record<string, unknown> = { ...job, started_at: new Date(started).toISOString() };
-  const writeReport = async () => {
-    const { error } = await supabase.storage.from(BUCKET).upload(`${dir}/${job.scene}.json`,
-      JSON.stringify(report, null, 2), { contentType: "application/json", upsert: true });
-    if (error) console.error("pano-upgrade-trial report upload failed", job.scene, report.stage);
-  };
+  // הדלי מקבל רק JPEG/WebP, ולכן הדוח נכתב ליומן הפונקציה ולא לדלי (14.12.2026: כל שמירת JSON נדחתה).
+  const writeReport = () => console.log("pano-upgrade-trial report", JSON.stringify(report));
   // דוח "רץ" מיד: אם הריצה נהרגת באמצע, רואים שהיא התחילה ואיפה נעצרה.
   report.stage = "source";
-  await writeReport();
+  writeReport();
   try {
     const src = await fetch(job.sourceUrl, { signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS) });
     if (!src.ok) throw new Error(`source HTTP ${src.status}`);
     const bytes = new Uint8Array(await src.arrayBuffer());
     if (!bytes.length || bytes.length > MAX_BYTES) throw new Error(`source size ${bytes.length}`);
     report.stage = "gemini";
-    await writeReport();
+    writeReport();
     console.log("pano-upgrade-trial gemini start", job.scene, job.model, job.size);
     const imageConfig: Record<string, unknown> = { imageSize: job.size };
     if (job.aspect) imageConfig.aspectRatio = job.aspect;
@@ -146,7 +147,7 @@ async function runJob(job: Job, apiKey: string): Promise<void> {
   }
   report.stage = "done";
   report.total_seconds = Math.round((Date.now() - started) / 100) / 10;
-  await writeReport();
+  writeReport();
 }
 
 Deno.serve(async (req) => {
