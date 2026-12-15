@@ -86,9 +86,11 @@ async function runJob(job: Job, apiKey: string): Promise<void> {
   const dir = `_trials/pano/${job.run}/${job.model}-${job.size}`;
   const started = Date.now();
   const report: Record<string, unknown> = { ...job, started_at: new Date(started).toISOString() };
-  const writeReport = () =>
-    supabase.storage.from(BUCKET).upload(`${dir}/${job.scene}.json`, JSON.stringify(report, null, 2),
-      { contentType: "application/json", upsert: true });
+  const writeReport = async () => {
+    const { error } = await supabase.storage.from(BUCKET).upload(`${dir}/${job.scene}.json`,
+      JSON.stringify(report, null, 2), { contentType: "application/json", upsert: true });
+    if (error) console.error("pano-upgrade-trial report upload failed", job.scene, report.stage);
+  };
   // דוח "רץ" מיד: אם הריצה נהרגת באמצע, רואים שהיא התחילה ואיפה נעצרה.
   report.stage = "source";
   await writeReport();
@@ -175,5 +177,5 @@ Deno.serve(async (req) => {
   // הקריאה ל-Gemini לוקחת עשרות שניות; net.http_post אינו מחכה לה
   // deno-lint-ignore no-explicit-any
   (globalThis as any).EdgeRuntime.waitUntil(runJob({ run, scene, sourceUrl, model, aspect, size }, apiKey));
-  return json({ ok: true, queued: `${run}/${model}/${scene}` }, 202);
+  return json({ ok: true, queued: `${run}/${model}-${size}/${scene}` }, 202);
 });
