@@ -1844,6 +1844,38 @@ document.getElementById('accSecurity').addEventListener('toggle', (e)=>{
 // האזורים להצגת המשרד - הרשימה הסגורה של השווקים (assets/agency-markets.js)
 if (window.AgencyMarkets) AgencyMarkets.mount(document.getElementById('caAgencyMarkets'));
 
+/* שגיאה ליד השדה, כמו ב-agency-signup.html (fieldError): מסגרת ושורה מתחת
+   לשדה, ופוקוס לראשון שחסר. השורה מתחת לכפתור נשארת כסיכום. */
+function caBox(id){
+  const el = document.getElementById(id);
+  return el && (el.closest('.field') || el.closest('.ethics-consent'));
+}
+function caClearBox(box){
+  box.classList.remove('has-error');
+  box.querySelector('.field-err')?.remove();
+  box.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
+}
+function caClearError(id){
+  const box = caBox(id);
+  if (box) caClearBox(box);
+}
+function caFieldError(id, msg){
+  const box = caBox(id);
+  if (!box) return;
+  box.classList.add('has-error');
+  const err = document.createElement('div');
+  err.className = 'field-err';
+  err.id = id + 'Err';
+  err.textContent = msg;
+  box.appendChild(err);
+  const el = document.getElementById(id);
+  if (el?.tagName === 'INPUT'){ el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', err.id); }
+}
+['input', 'change'].forEach(t => document.getElementById('createAgencyScreen').addEventListener(t, e => {
+  if (e.target.id) caClearError(e.target.id);
+  if (e.target.closest('#caAgencyMarkets')) caClearError('caAgencyMarkets');
+}));
+
 document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
   const agencyName = document.getElementById('caAgencyName').value.trim();
   const managerName = document.getElementById('caManagerName').value.trim();
@@ -1851,32 +1883,27 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
   const phone = document.getElementById('caPhone').value.trim();
   const feedback = document.getElementById('createAgencyFeedback');
   const btn = document.getElementById('createAgencyBtn');
-  if (!agencyName || !managerName || !license || !phone){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נא למלא את כל השדות';
-    return;
-  }
-  // נייד ישראלי - אותו כלל של normalizeMobile בשרת, כי זה המספר שגבריאלה מזהה
-  if (!/^05\d{8}$/.test(localPhone(phone))){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נדרש מספר נייד ישראלי, למשל 050-1234567.';
-    return;
-  }
   const agencyAddress = document.getElementById('caAgencyAddress').value.replace(/\s+/g, ' ').trim();
-  if (!agencyAddress){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נא למלא את כתובת המשרד המלאה (רחוב, מספר ועיר)';
-    return;
-  }
   const serviceMarkets = window.AgencyMarkets ? AgencyMarkets.value(document.getElementById('caAgencyMarkets')) : [];
-  if (window.AgencyMarkets && !serviceMarkets.length){
+  // לפי סדר השדות בטופס. נייד - אותו כלל של normalizeMobile בשרת, כי זה המספר שגבריאלה מזהה
+  const errs = [];
+  if (!agencyName) errs.push(['caAgencyName', 'נא למלא את שם המשרד']);
+  if (!agencyAddress) errs.push(['caAgencyAddress', 'נא למלא את כתובת המשרד המלאה (רחוב, מספר ועיר)']);
+  if (window.AgencyMarkets && !serviceMarkets.length) errs.push(['caAgencyMarkets', 'נא לבחור לפחות אזור אחד שבו יוצג המשרד']);
+  if (!managerName) errs.push(['caManagerName', 'נא למלא שם מלא']);
+  if (!phone) errs.push(['caPhone', 'נא למלא מספר נייד']);
+  else if (!/^05\d{8}$/.test(localPhone(phone))) errs.push(['caPhone', 'נדרש מספר נייד ישראלי, למשל 050-1234567']);
+  if (!license) errs.push(['caLicense', 'נא למלא את מספר רישיון התיווך']);
+  if (!document.getElementById('caEthicsConsent').checked) errs.push(['caEthicsConsent', 'כדי להמשיך יש לאשר את תנאי השימוש וקוד האתיקה']);
+  document.querySelectorAll('#createAgencyScreen .has-error').forEach(caClearBox);
+  if (errs.length){
+    errs.forEach(([id, msg]) => caFieldError(id, msg));
     feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נא לבחור לפחות אזור אחד שבו יוצג המשרד';
-    return;
-  }
-  if (!document.getElementById('caEthicsConsent').checked){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'כדי להמשיך יש לאשר את תנאי השימוש וקוד האתיקה';
+    feedback.textContent = errs.length === 1 ? errs[0][1] : 'יש ' + errs.length + ' שדות לתקן - הם מסומנים באדום';
+    const first = document.getElementById(errs[0][0]);
+    const target = first.id === 'caAgencyMarkets' ? first.querySelector('input') || first : first;
+    target.scrollIntoView({ block:'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    try { target.focus({ preventScroll:true }); } catch(_){ }
     return;
   }
   btn.disabled = true; btn.textContent = 'מקימים את המשרד…'; feedback.textContent = '';

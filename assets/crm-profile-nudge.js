@@ -119,8 +119,9 @@
     return null;
   }
 
+  /* צעד שדולג ("אל תזכיר לי יותר") יוצא מהגיליון כמו צעד נעול */
   function usable(step) {
-    return !!(step && !step.isLocked && step.canRun !== false);
+    return !!(step && !step.isLocked && !step.isSkipped && step.canRun !== false);
   }
 
   function textOf(agent, key) {
@@ -139,6 +140,8 @@
       kind: extra.kind || 'field',
       acc: extra.acc || '',
       focus: extra.focus || '',
+      // הצעד שאפשר לסמן עליו "אל תזכיר לי יותר" (ריק = אי אפשר)
+      skipStep: extra.step && extra.step.canSkip ? extra.step.key : '',
     };
     bag[id] = item;
   }
@@ -192,8 +195,8 @@
     var wa = stepOf(model, 'whatsapp');
     if (usable(wa)) {
       var phoneDone = !!wa.isDone || !!textOf(a, 'phone');
-      pushItem(bag, 'phone', phoneDone, { kind: 'field', acc: 'accWhatsapp', focus: 'waPhone' });
-      pushItem(bag, 'whatsapp', !!wa.isDone, { kind: 'gabriela', acc: 'accWhatsapp', focus: 'waStartBtn' });
+      pushItem(bag, 'phone', phoneDone, { kind: 'field', acc: 'accWhatsapp', focus: 'waPhone', step: wa });
+      pushItem(bag, 'whatsapp', !!wa.isDone, { kind: 'gabriela', acc: 'accWhatsapp', focus: 'waStartBtn', step: wa });
     }
 
     var property = stepOf(model, 'property');
@@ -201,23 +204,23 @@
 
     var office = stepOf(model, 'office');
     if (usable(office)) {
-      pushItem(bag, 'logo', state.agency_done === true, { kind: 'field', acc: 'accBranding', focus: 'brLogoPick' });
-      pushItem(bag, 'about', state.about_done === true, { kind: 'field', acc: 'accBranding', focus: 'brDescription' });
+      pushItem(bag, 'logo', state.agency_done === true, { kind: 'field', acc: 'accBranding', focus: 'brLogoPick', step: office });
+      pushItem(bag, 'about', state.about_done === true, { kind: 'field', acc: 'accBranding', focus: 'brDescription', step: office });
     }
 
     var client = stepOf(model, 'client');
-    if (usable(client)) pushItem(bag, 'client', !!client.isDone, { kind: 'client', acc: 'accClients', focus: 'clName' });
+    if (usable(client)) pushItem(bag, 'client', !!client.isDone, { kind: 'client', acc: 'accClients', focus: 'clName', step: client });
 
     var calendar = stepOf(model, 'calendar');
-    if (usable(calendar)) pushItem(bag, 'calendar', !!calendar.isDone, { kind: 'calendar', acc: 'accGcal', focus: 'agGcalConnect' });
+    if (usable(calendar)) pushItem(bag, 'calendar', !!calendar.isDone, { kind: 'calendar', acc: 'accGcal', focus: 'agGcalConnect', step: calendar });
 
     var prefs = stepOf(model, 'prefs');
-    if (usable(prefs)) pushItem(bag, 'prefs', !!prefs.isDone, { kind: 'prefs', acc: 'accPrefs', focus: 'setOwnerSwitch' });
+    if (usable(prefs)) pushItem(bag, 'prefs', !!prefs.isDone, { kind: 'prefs', acc: 'accPrefs', focus: 'setOwnerSwitch', step: prefs });
 
     /* הזמנת סוכנים היא חובה רק למנהל/ת שאינו/ה סוכן/ת פעיל/ה. אצל השאר היא רשות. */
     var invite = stepOf(model, 'invite');
     if (state.agent_steps === false && usable(invite)) {
-      pushItem(bag, 'invite', !!invite.isDone, { kind: 'invite', acc: 'accTeam', focus: 'nmEmail' });
+      pushItem(bag, 'invite', !!invite.isDone, { kind: 'invite', acc: 'accTeam', focus: 'nmEmail', step: invite });
     }
 
     var out = [];
@@ -345,6 +348,7 @@
       + '<div class="pn-bars" aria-hidden="true">' + bars(prog) + '</div>'
       + '<button type="button" class="pn-go" data-pn="go">' + esc(item.cta) + '</button>'
       + '<button type="button" class="pn-later" data-pn="later">אעדכן אחר כך</button>'
+      + (item.skipStep ? '<button type="button" class="pn-skip" data-pn="skip">אל תזכיר לי יותר</button>' : '')
       + '</div>';
   }
 
@@ -617,6 +621,16 @@
       if (act === 'go') {
         track('completed_click', item.id);
         go(item, hit);
+        return;
+      }
+      if (act === 'skip') {
+        /* הסימון במסד (onbSetSkip, crm-onboarding.js), בלי שעון של 24 שעות:
+           הפריט הזה כבר לא יחזור, והבא בתור יעלה בביקור הבא. ביטול באישור
+           (הצעד האחרון) הוא "אחר כך". נמדד כ-dismissed: אירוע נפרד צריך
+           טריגר ותגית ב-GTM (gtm/README.md), ולא עריכה של container.json. */
+        track('dismissed', item.id);
+        Promise.resolve(typeof onbSetSkip === 'function' ? onbSetSkip(item.skipStep, true) : false)
+          .then(function (ok) { if (!ok) writeSnooze(storage(), Date.now()); closeSheet(); });
         return;
       }
       if (act === 'later') {
