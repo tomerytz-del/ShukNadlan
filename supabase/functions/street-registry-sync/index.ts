@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { authorizeInternalCaller } from "../_shared/cron-auth.ts";
-import { DEFAULT_RESOURCE_ID, fetchAllRows, streetsByCity } from "./gov.ts";
+import { type CityStreets, DEFAULT_RESOURCE_ID, fetchAllRows, streetsByCity } from "./gov.ts";
 
 // ============================================================================
 // רשימת הרחובות של עפולה — סנכרון משכבת הכתובות של העירייה
@@ -100,29 +100,40 @@ async function wfsPage(startIndex: number): Promise<{ features: unknown[] }> {
 async function syncGov(supabase: ReturnType<typeof createClient>): Promise<Response> {
   const startedAt = Date.now();
   try {
-    const { data: cities, error: cErr } = await supabase
-      .from("cities").select("name").not("market_slug", "is", null);
-    if (cErr) throw new Error("cities: " + cErr.message);
-    const names = (cities || []).map((c: { name: string }) => c.name);
+    // בעמודים: PostgREST חותך ב-1,000 שורות בשקט. עד 12.2026 כך נקראו רק
+    // 1,000 מתוך 1,163 ערי השווקים, ו-123 ערים (טבריה, צפת, שדרות, יקנעם)
+    // לא קיבלו רחובות מעולם - בלי שגיאה ובלי שורה ביומן.
+    const names: string[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data: cities, error: cErr } = await supabase
+        .from("cities").select("name").not("market_slug", "is", null)
+        .order("id").range(from, from + 999);
+      if (cErr) throw new Error("cities: " + cErr.message);
+      for (const c of (cities || []) as Array<{ name: string }>) names.push(c.name);
+      if (!cities || cities.length < 1000) break;
+    }
     if (!names.length) throw new Error("no market cities");
 
     const resourceId = Deno.env.get("STREETS_RESOURCE_ID") || DEFAULT_RESOURCE_ID;
     const rows = await fetchAllRows(fetch, resourceId, startedAt + 110_000);
     const byCity = streetsByCity(rows, names);
 
-    const results: unknown[] = [];
-    for (const [city, { streets, aliases }] of byCity) {
+    // קליטה במנות מקבילות: 1,000 ערים ברצף לקחו כ-70 שניות, ו-1,163 ברצף
+    // מתקרבות לתקרת הזמן של הפונקציה. כל עיר היא קריאה עצמאית.
+    const absorb = async ([city, { streets, aliases }]: [string, CityStreets]) => {
       const { data, error } = await supabase.rpc("street_registry_absorb_gov", {
         p_city: city, p_names: streets, p_aliases: aliases,
       });
-      if (error) {
-        await supabase.rpc("street_registry_sync_failed_source", {
-          p_city: city, p_error: "absorb: " + error.message, p_source: "gov",
-        });
-        results.push({ city, error: error.message });
-      } else {
-        results.push(data);
-      }
+      if (!error) return data;
+      await supabase.rpc("street_registry_sync_failed_source", {
+        p_city: city, p_error: "absorb: " + error.message, p_source: "gov",
+      });
+      return { city, error: error.message };
+    };
+    const entries = [...byCity];
+    const results: unknown[] = [];
+    for (let i = 0; i < entries.length; i += 8) {
+      results.push(...await Promise.all(entries.slice(i, i + 8).map(absorb)));
     }
     return json({ ok: true, source: "gov", rows: rows.length, cities: results });
   } catch (err) {
