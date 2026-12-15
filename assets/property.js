@@ -1004,12 +1004,11 @@ function loadPannellum(){
 }
 
 /* פנורמה מורשית: קובץ בדלי ‎property-tours‎ (שהסוכן/ת העלה/תה), או קובץ של חבילת סיורים
-   שהופקה מהמודל התלת-ממדי: בדלי תחת ‎pkg/<property_id>/‎ (שם כותב רק service_role), או
-   באתר עצמו ב-‎/assets/tour-pano/‎ (הפיילוט, עד שעבר לדלי). docs/virtual-tour-360.md */
+   שהופקה מהמודל התלת-ממדי: בדלי תחת ‎pkg/<property_id>/‎ (שם כותב רק service_role).
+   docs/virtual-tour-360.md */
 function tourPanoFile(url, ext){
-  return new RegExp('^/assets/tour-pano/[\\w.-]+\\.' + ext + '$').test(url) ||
-    (url.startsWith(TOUR_PUBLIC_PREFIX) &&
-     new RegExp('^pkg/[0-9a-f-]{36}/[\\w.-]+\\.' + ext + '$').test(url.slice(TOUR_PUBLIC_PREFIX.length)));
+  return url.startsWith(TOUR_PUBLIC_PREFIX) &&
+    new RegExp('^pkg/[0-9a-f-]{36}/[\\w.-]+\\.' + ext + '$').test(url.slice(TOUR_PUBLIC_PREFIX.length));
 }
 function tourAssetOk(url){
   return url.startsWith(TOUR_PUBLIC_PREFIX) || tourPanoFile(url, 'jpg');
