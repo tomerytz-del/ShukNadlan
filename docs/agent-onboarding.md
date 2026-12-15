@@ -62,7 +62,7 @@
 | --- | --- |
 | `supabase/migrations/20261123090000_agent_onboarding.sql` | שתי העמודות, פונקציית המצב, ארבעת סוגי ההתראה וחמשת הטריגרים |
 | `supabase/migrations/20270602100000_onboarding_seven_steps.sql` | שבעת הצעדים, `agent_license_ok()` והמדריך לכל המסלולים |
-| `supabase/migrations/20280312090000_onboarding_step_skip.sql` | "אל תזכיר לי יותר": `onboarding_skipped`, `agent_onboarding_skip()`, `agent_onboarding_skip_steps()`, `agent_onboarding_skippable()` |
+| `supabase/migrations/20280311090000_onboarding_step_skip.sql` | "אל תזכיר לי יותר": `onboarding_skipped`, `agent_onboarding_skip()`, `agent_onboarding_skip_steps()`, `agent_onboarding_skippable()` |
 | `assets/crm-onboarding.js` (‏`ONB_STEP_DEFS`, ‏`ONB_STAGES`) + `#onbGuide` ב-`crm.html` | הכרטיס: ההתקדמות, הצעד הבא, תצוגת הדף והצעדים |
 | `assets/crm-profile-nudge.js` | גיליון אחד במובייל על הפריט החסר הבא. קורא את `onbModel`, לא מחשב מצב משלו |
 | `crm.html` → `NOTIF_TYPES` | הניתוב בלחיצה על ארבע התראות הדרבון |
@@ -310,7 +310,7 @@
 
 ### "אל תזכיר לי יותר" - צעד בודד
 
-עד 14.12.2026 לא היה דילוג על צעד בודד. מאז (החלטת תומר, `20280312090000`)
+עד 14.12.2026 לא היה דילוג על צעד בודד. מאז (החלטת תומר, `20280311090000`)
 לצד כל צעד שאפשר לוותר עליו יש "אל תזכיר לי יותר", ולצד צעד שדולג "להחזיר".
 
 | | |
