@@ -653,17 +653,32 @@ update public.articles
 תמונת שער: ניר ודל, CC BY-SA 4.0, ויקישיתוף$ab_body$);
 -- אחרי העדכון: שורה שקיימת חייבת להיות על הכותרת החדשה, בלי מקף ארוך,
 -- בלי "עפולה עילית" ובלי כתובת גולמית של האתר. בסכימה המקומית של CI
--- אין את שורות המדריכים, ולכן אפס שורות הוא תקין.
+-- אין את שורות המדריכים, ולכן אפס שורות הוא תקין. אחת עד שלוש היא חסר.
 do $$
 declare
+  expected text[] := array[
+    'c4a8e1d2-7b36-4f90-9c15-2d6e8a0b4f71',
+    '30168573-04e8-4275-a17e-0335fd9db7c3',
+    '8f2b6c40-1d9e-4a73-b582-0e7c3d5a9b14',
+    '3b0af137-bcf9-4840-b94b-93ca878e172b'
+  ];
   present int;
+  missing text;
   bad int;
 begin
   select count(*) into present
     from public.articles
-   where id in ('c4a8e1d2-7b36-4f90-9c15-2d6e8a0b4f71', '30168573-04e8-4275-a17e-0335fd9db7c3', '8f2b6c40-1d9e-4a73-b582-0e7c3d5a9b14', '3b0af137-bcf9-4840-b94b-93ca878e172b');
+   where id::text = any (expected);
   if present = 0 then
     return;
+  end if;
+  if present < 4 then
+    select string_agg(e, ', ' order by e) into missing
+      from unnest(expected) as e
+     where not exists (
+       select 1 from public.articles a where a.id::text = e
+     );
+    raise exception 'guides intent: expected 4 guide rows, found %, missing %', present, missing;
   end if;
 
   select count(*) into bad
