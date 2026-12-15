@@ -312,8 +312,10 @@ begin
   end if;
 
   begin
-    insert into notifications (agent_id, type, title, body)
-    values (p_agent_id, p_type, v_title, v_body);
+    -- ‏suppress_push = false במפורש: זה דרבון חי על פעולה של הסוכן/ת עצמו/ה
+    -- (ולא מילוי), ונשלח גם בוואטסאפ למי שבחר/ה בכך (check_notification_backfill.py)
+    insert into notifications (agent_id, type, title, body, suppress_push)
+    values (p_agent_id, p_type, v_title, v_body, false);
   exception when others then
     raise warning 'agent_onboarding_nudge failed for % (%): %', p_agent_id, p_type, sqlerrm;
   end;
