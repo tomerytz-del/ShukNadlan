@@ -104,7 +104,7 @@ async function syncGov(supabase: ReturnType<typeof createClient>): Promise<Respo
     // מערך אחד מהמסד ולא select על cities: PostgREST חותך ב-1,000 שורות
     // בשקט, ועד 12.2026 כך נקלטו רק 1,000 מתוך 1,163 ערי השווקים (טבריה,
     // צפת, שדרות ויקנעם לא קיבלו רחובות מעולם). הערים שלא נקלטו בראש הרשימה
-    // (‏20280311090000), כדי שסבב שנקטע יספיק אותן קודם.
+    // (‏20280312090000), כדי שסבב שנקטע יספיק אותן קודם.
     const { data: cities, error: cErr } = await supabase.rpc("street_registry_gov_cities");
     if (cErr) throw new Error("cities: " + cErr.message);
     const names = (cities || []) as string[];

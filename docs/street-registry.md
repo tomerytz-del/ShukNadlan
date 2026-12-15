@@ -328,7 +328,7 @@ GeoJSON — היא **כישלון**, ולא "מה שהספקנו".
 | ההורדה, ההתאמה ליישובים שלנו, והכללים | `supabase/functions/street-registry-sync/gov.ts` |
 | הסבב | `street-registry-sync` עם `{"source":"gov"}` |
 | הקליטה לעיר | `street_registry_absorb_gov` (‏source = `gov`) |
-| התזמון | cron `street-registry-sync-gov`, 4:35, כל ארבעה חודשים - **או** בלילה שאחרי עיר בשוק שאין לה קליטת gov מוצלחת (אחרי כישלון: שבוע), `street_registry_gov_sync_due` (‏`20280311090000`) |
+| התזמון | cron `street-registry-sync-gov`, 4:35, כל ארבעה חודשים - **או** בלילה שאחרי עיר בשוק שאין לה קליטת gov מוצלחת (אחרי כישלון: שבוע), `street_registry_gov_sync_due` (‏`20280312090000`) |
 | רשימת הערים | `street_registry_gov_cities()` - מערך אחד, בלי תקרת 1,000, והערים שלא נקלטו בראשו |
 | הבדיקה | `scripts/street_gov_test.ts`, ב-CI של `markets.yml` |
 
@@ -413,7 +413,7 @@ CMA ומידע תכנוני, ומציגה את השם המלא. נכס שכבר 
 השווקים ב-select אחד, ומ-1,163 ערים נקלטו 1,000. ‏123 ערים - טבריה, צפת,
 שדרות, ירוחם ויקנעם עילית ביניהן - נשארו בלי רחובות ובלי שורה ביומן. הסימן:
 עיר בשוק שאין לה אף שורה ב-`street_registry_syncs`. מאז הרשימה מגיעה
-מ-`street_registry_gov_cities()` כמערך אחד (‏`20280311090000`).
+מ-`street_registry_gov_cities()` כמערך אחד (‏`20280312090000`).
 
 ## סכימה
 
