@@ -10,6 +10,7 @@ on:
       - "supabase/migrations/**"
       - "scripts/listing_inventory_test.py"
       - "scripts/listing_sync_multi_batch_test.py"
+      - "scripts/listing_inventory_commercial_test.py"
       - "scripts/board_cross_source_test.py"
       - "scripts/listing_supply_test.py"
       - "scripts/client_board_matches_test.py"
@@ -17,6 +18,8 @@ on:
       - "scripts/listing_inventory_body_test.ts"
       - "supabase/functions/listing-inventory-intake/body.ts"
       - "supabase/functions/listing-inventory-intake/index.ts"
+      - "supabase/functions/listing-inventory-intake/chunks.ts"
+      - "scripts/listing_inventory_chunks_test.ts"
       - ".github/workflows/listing_inventory.yml"
   push:
     branches: [main]
@@ -24,6 +27,7 @@ on:
       - "supabase/migrations/**"
       - "scripts/listing_inventory_test.py"
       - "scripts/listing_sync_multi_batch_test.py"
+      - "scripts/listing_inventory_commercial_test.py"
       - "scripts/board_cross_source_test.py"
       - "scripts/listing_supply_test.py"
       - "scripts/client_board_matches_test.py"
@@ -31,6 +35,8 @@ on:
       - "scripts/listing_inventory_body_test.ts"
       - "supabase/functions/listing-inventory-intake/body.ts"
       - "supabase/functions/listing-inventory-intake/index.ts"
+      - "supabase/functions/listing-inventory-intake/chunks.ts"
+      - "scripts/listing_inventory_chunks_test.ts"
       - ".github/workflows/listing_inventory.yml"
   workflow_dispatch:
 
@@ -60,11 +66,17 @@ jobs:
       - name: בדיקת תקרת הבתים בקליטה
         run: node --experimental-strip-types scripts/listing_inventory_body_test.ts
 
+      - name: פיצול מנות בקליטה
+        run: node --experimental-strip-types scripts/listing_inventory_chunks_test.ts
+
       - name: בדיקת מלאי מודעות
         run: python3 scripts/listing_inventory_test.py
 
       - name: זריעה בכמה מנות נשארת שקטה
         run: python3 scripts/listing_sync_multi_batch_test.py
+
+      - name: מודעות מסחריות - למלאי בלי לידים
+        run: python3 scripts/listing_inventory_commercial_test.py
 
       - name: בדיקת ההיצע בלוחות
         run: python3 scripts/listing_supply_test.py

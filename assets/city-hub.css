@@ -18,19 +18,24 @@ body.hub-page .hub-listings .land-media { aspect-ratio: 2 / 1; max-height: 168px
   body.hub-page .hub-listings .land-grid > li:nth-child(n + 5) { display: none; }
 }
 
-/* בטלפון שורת הסינון של דפי הנחיתה גוללת לרוחב. כאן הצ'יפים נשברים
-   לשורה הבאה, וכל צ'יפ נשאר בשורה אחת, בלי גלילה אופקית של הדף. */
+body.hub-page .land-filters[aria-label="סינון מהיר"] a {
+  white-space: normal;
+  line-height: 1.25;
+  text-align: center;
+  padding: 8px 6px;
+}
+
+/* רק שוק שאינו עפולה (המחלקה hub-market). /afula נשאר על הכלל שלמעלה:
+   הצ'יפ נשבר לשתי שורות. כאן כל צ'יפ בשורה אחת, והשורה יורדת לצ'יפ הבא. */
 @media (max-width: 759px) {
-  body.hub-page .land-filters[aria-label="סינון מהיר"] {
+  body.hub-page.hub-market .land-filters[aria-label="סינון מהיר"] {
     flex-wrap: wrap;
     overflow-x: visible;
     scroll-snap-type: none;
   }
 }
-body.hub-page .land-filters[aria-label="סינון מהיר"] a {
+body.hub-page.hub-market .land-filters[aria-label="סינון מהיר"] a {
   white-space: nowrap;
-  line-height: 1.25;
-  text-align: center;
   padding: 8px 10px;
 }
 

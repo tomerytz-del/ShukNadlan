@@ -156,6 +156,8 @@ export function paintShell(html: string, H: Hub): string {
       out = out.replace(/(<meta property="og:image" content=")[^"]*(")/, (_m, a, b) => `${a}${attr(img)}${b}`);
     }
     if (H.home) out = pointHome(out, H.home, H.saleHref || `${H.home}#allProps-sale`, H.rentHref || `${H.home}#allProps-rent`);
+    /* הצ'יפים בשורה אחת חלים רק על המחלקה הזו. /afula לא מקבל אותה. */
+    out = out.replace(/<body class="land-page hub-page">/, '<body class="land-page hub-page hub-market">');
   }
   return out;
 }
