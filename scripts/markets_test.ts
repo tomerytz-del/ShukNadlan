@@ -676,6 +676,24 @@ check("שוק חיפה: שכונה של חיפה, בלי שכונת עפולה",
   filled.includes("/n/haifa/") && !filled.includes("גבעת המורה") && filled.includes('href="/prices"'));
 check("שם שכונה עם < אינו שובר את ה-HTML", filled.includes("&lt;script&gt;") && !filled.includes("<script>"));
 
+// ‏/tiberias: דף העסקאות ודפי הנחיתה בבלוק השכונות (links ב-markets.js), גם כשהשכונות לא נטענו.
+const tib = reg.bySlug("tiberias")!;
+const tibLinks = linksFor(tib, [{ name: "קריית שמואל", city: "טבריה", path_key: "tiberias/קריית-שמואל", props: 3 }]);
+check("שוק טבריה: קישור לעסקאות ולדפי הנחיתה",
+  tibLinks.some((l) => l.href === "/deals/tiberias")
+  && tibLinks.some((l) => l.href === "/tiberias/דירות-למכירה")
+  && tibLinks.some((l) => l.href === "/tiberias/מתווכים")
+  && tibLinks.some((l) => l.href.startsWith("/n/tiberias/")));
+globalThis.fetch = (async () => new Response("x", { status: 500 })) as typeof fetch;
+{
+  const r = await marketPages(new Request("https://shuknadlan.co.il/tiberias"), {
+    next: async () => new Response(SHELL, { headers: { "content-type": "text/html; charset=utf-8" } }),
+  } as never);
+  const h = await r.text();
+  check("דף טבריה, השכונות נכשלו: עדיין /prices ו-/deals/tiberias",
+    h.includes('href="/prices"') && h.includes('href="/deals/tiberias"') && !h.includes("גבעת המורה"));
+}
+
 globalThis.fetch = (async () =>
   new Response(JSON.stringify([
     { name: "הדר", city: "חיפה", path_key: "haifa/הדר", props: 3 },

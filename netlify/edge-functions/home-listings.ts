@@ -9,15 +9,23 @@
    על התשובה. כשל או timeout: הדף כמו שהוא, בלי מטמון ובלי noindex.
 
    רק / בלי פרמטרי חיפוש. ?deal=sale וחבריו הם עמודי תוצאות.
+
+   ‏ושוק חי שאינו ברירת המחדל (‏/tiberias, מ-16.12.2026): אותה רשימה מערי
+   השוק. הערים מ-market_cities_public (‏cities סגורה ל-anon), ולכן שני סבבים
+   ו-timeout ארוך יותר. כתובת השוק נכנסת ל-config.path כשהשוק נדלק
+   (‏markets_test.ts חוסם שוק חי שחסר שם; הסקיל market-go-live).
    ========================================================================== */
 
 import type { Config, Context } from "https://edge.netlify.com/v1/index.ts";
 import { HOME_VARY, setHomeCache, withHomeVary } from "./lib/page-cache.ts";
+import { registry, type Market } from "./lib/markets.ts";
 
 const SITE = "https://shuknadlan.co.il";
 const SUPABASE_URL = "https://obookujgolazrwycsiyn.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_oq0dgmwKy83K7sDO3hoDMA_VpSnR5Fx";
 const FETCH_TIMEOUT_MS = 800;
+/* שני סבבים (ערי השוק, ואז הנכסים). התשובה נשמרת ב-CDN לשעה. */
+const MARKET_TIMEOUT_MS = 1500;
 const LIMIT = 12;
 
 /* עפולה, ואז יישובי afula-emek מ-assets/silo-render.js (עמק יזרעאל).
@@ -34,9 +42,20 @@ const NOT_CONTENT = new Set([
 
 type Row = { id?: unknown; title?: unknown; price?: unknown; deal_type?: unknown };
 
+function pageOf(url: URL): string {
+  return url.pathname.replace(/\.html$/, "").replace(/\/+$/, "") || "/";
+}
+
 function isHome(url: URL): boolean {
-  const page = url.pathname.replace(/\.html$/, "").replace(/\/+$/, "") || "/";
+  const page = pageOf(url);
   return page === "/" || page === "/index";
+}
+
+/* שוק חי שאינו ברירת המחדל, לפי הכתובת. שוק שאינו חי (‏market-soon) - null. */
+function liveMarket(url: URL): Market | null {
+  const reg = registry();
+  const m = reg ? reg.byPath(pageOf(url)) : null;
+  return m && m.live && !m.isDefault ? m : null;
 }
 
 function hasContent(params: URLSearchParams): boolean {
@@ -80,15 +99,31 @@ function cityFilter(): string {
   return `city=in.(${parts.join(",")})`;
 }
 
-async function latest(signal: AbortSignal): Promise<Row[] | undefined> {
+async function latest(signal: AbortSignal, filter = cityFilter()): Promise<Row[] | undefined> {
   const res = await fetch(
-    `${SUPABASE_URL}/rest/v1/properties?select=id,title,price,deal_type&status=eq.active&${cityFilter()}&order=is_promoted.desc,created_at.desc&limit=${LIMIT}`,
+    `${SUPABASE_URL}/rest/v1/properties?select=id,title,price,deal_type&status=eq.active&${filter}&order=is_promoted.desc,created_at.desc&limit=${LIMIT}`,
     { headers: authHeaders(), signal, cache: "manual" },
   );
   if (!res.ok) return undefined;
   const data = await res.json();
   if (!Array.isArray(data)) return undefined;
   return data as Row[];
+}
+
+/* ‏ערי השוק (city_id), ואז הנכסים בהן. undefined = כשל; מערך ריק = אין. */
+async function latestInMarket(slug: string, signal: AbortSignal): Promise<Row[] | undefined> {
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/market_cities_public?select=city_id&market_slug=eq.${encodeURIComponent(slug)}`,
+    { headers: authHeaders(), signal, cache: "manual" },
+  );
+  if (!res.ok) return undefined;
+  const data = await res.json();
+  if (!Array.isArray(data)) return undefined;
+  const ids = data
+    .map((r) => String((r as { city_id?: unknown }).city_id || ""))
+    .filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  if (!ids.length) return [];
+  return latest(signal, `city_id=in.(${ids.join(",")})`);
 }
 
 function linksHtml(rows: Row[]): string {
@@ -103,12 +138,12 @@ function linksHtml(rows: Row[]): string {
   return `<nav class="home-ssr" aria-label="נכסים אחרונים">${anchors.join("")}</nav>`;
 }
 
-function itemList(rows: Row[]): string {
+function itemList(rows: Row[], label: string): string {
   const items = rows.filter((row) => String(row.id || "").trim() && String(row.title || "").trim()).slice(0, LIMIT);
   const list = {
     "@context": "https://schema.org",
     "@type": "ItemList",
-    name: "נכסים אחרונים בעפולה והעמק",
+    name: `נכסים אחרונים ב${label}`,
     numberOfItems: items.length,
     itemListElement: items.map((row, i) => ({
       "@type": "ListItem",
@@ -120,7 +155,7 @@ function itemList(rows: Row[]): string {
   return JSON.stringify(list).replace(/</g, "\\u003c");
 }
 
-function inject(html: string, rows: Row[]): string | null {
+function inject(html: string, rows: Row[], label = "עפולה והעמק"): string | null {
   const nav = linksHtml(rows);
   if (!nav) return null;
   const box = /(<section\b[^>]*\bid="allProps"[^>]*)(>\s*)(<\/section>)/i;
@@ -131,7 +166,7 @@ function inject(html: string, rows: Row[]): string | null {
     return `${tag}${mid}${nav}${close}`;
   });
   if (!out.includes('"@type":"ItemList"') && !out.includes('"@type": "ItemList"')) {
-    const json = itemList(rows);
+    const json = itemList(rows, label);
     out = out.replace(/<\/head>/i, () => `<script type="application/ld+json">${json}</script>\n</head>`);
   }
   return out;
@@ -147,11 +182,12 @@ export default async function handler(request: Request, context: Context) {
   if (request.method !== "GET" && request.method !== "HEAD") return withHomeVary(await context.next());
   let url: URL;
   try { url = new URL(request.url); } catch { return withHomeVary(await context.next()); }
-  if (!isHome(url) || hasContent(url.searchParams)) return withHomeVary(await context.next());
+  const market = isHome(url) ? null : liveMarket(url);
+  if ((!isHome(url) && !market) || hasContent(url.searchParams)) return withHomeVary(await context.next());
 
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
-  const rowsP = latest(ctrl.signal).catch(() => undefined);
+  const timer = setTimeout(() => ctrl.abort(), market ? MARKET_TIMEOUT_MS : FETCH_TIMEOUT_MS);
+  const rowsP = (market ? latestInMarket(market.slug, ctrl.signal) : latest(ctrl.signal)).catch(() => undefined);
   const res = await context.next();
   const type = res.headers.get("content-type") || "";
   if (!res.ok || !type.includes("text/html") || (res.status >= 300 && res.status < 400)) {
@@ -174,7 +210,7 @@ export default async function handler(request: Request, context: Context) {
   try {
     const rows = await rowsP;
     if (!rows) return passthrough();
-    const out = inject(html, rows);
+    const out = market ? inject(html, rows, market.label) : inject(html, rows);
     if (!out) return passthrough();
     cacheHeaders(headers);
     return new Response(out, { status: res.status, headers });
@@ -185,4 +221,4 @@ export default async function handler(request: Request, context: Context) {
 
 /* cache: "manual" הוא מה שגורם ל-Netlify-CDN-Cache-Control לחול.
    בלי זה כל בקשה ל-/ מריצה את הפונקציה מחדש. */
-export const config: Config = { cache: "manual", path: ["/", "/index.html"] };
+export const config: Config = { cache: "manual", path: ["/", "/index.html", "/tiberias"] };
