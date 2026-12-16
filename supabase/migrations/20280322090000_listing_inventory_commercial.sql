@@ -16,9 +16,8 @@
 --    הסכום החודשי או הכולל בלבד, ולכן שני שדות חדשים: price_per_sqm (כפי
 --    שכתוב, בלי חישוב) ו-price_vat (plus_vat / incl_vat, ריק = לא צוין).
 --
--- מסחרי = הסורק שלח "segment": "commercial", או - בלי segment - סוג שהוא
--- commercial ב-property_type_class ואין לו השוואת מגורים ב-board_listing_kind
--- ("סטודיו/ לופט" של יד2 הוא דירה). סימון מסחרי אינו מתבטל בסנכרון הבא.
+-- מסחרי = הסורק שלח "segment": "commercial", או - בלי segment - סוג מסחרי
+-- (listing_type_is_commercial). סימון מסחרי אינו מתבטל בסנכרון הבא.
 --
 -- הגופים של listing_inventory_sync (20280321090000) ו-board_price_drop_run
 -- (20280122100000) הועתקו כמו שהם, ו-md5(prosrc) שלהם נבדק מול הפרודקשן
@@ -51,14 +50,29 @@ comment on column public.listing_inventory.price_vat is
 alter table public.listing_inventory_sync_log
   add column if not exists commercial int;
 
+-- סוג מודעת לוח שהוא מסחרי, כשהסורק לא אמר מאיזה מדור היא. שני מסווגים, כי
+-- הם חלוקים על "סטודיו": property_type_class אומרת מסחרי, board_listing_kind
+-- אומרת דירה (וזו המשמעות בלוחות). כלל אחד לסנכרון ולמילוי שלמטה.
+create or replace function public.listing_type_is_commercial(p_type text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce(public.property_type_class(p_type) = 'commercial', false)
+     and public.board_listing_kind(p_type) is null
+$$;
+
+revoke all on function public.listing_type_is_commercial(text) from public, anon, authenticated;
+grant execute on function public.listing_type_is_commercial(text) to service_role;
+
 -- מודעות קיימות מסוג מסחרי (לפני שהסורק שולח segment). בלי זה הן היו נכנסות
 -- ללולאת הלידים בפעם הבאה שהן משנות מחיר. הטריגרים שנורים: listing_inventory_set_hood
 -- בלבד (שכונה מהטקסט, אידמפוטנטי); הרצה שנייה מעדכנת 0 שורות.
 update public.listing_inventory i
    set is_commercial = true
  where not i.is_commercial
-   and public.property_type_class(i.property_type) = 'commercial'
-   and public.board_listing_kind(i.property_type) is null;
+   and public.listing_type_is_commercial(i.property_type);
 
 create or replace function public.listing_inventory_sync(p_source text, p_city text, p_items jsonb, p_partial boolean default false)
 returns jsonb
@@ -302,13 +316,10 @@ begin
     if v_vat is not null and v_vat not in ('plus_vat', 'incl_vat') then
       v_vat := null;
     end if;
-    -- מסחרי: הסורק אומר מאיזה מדור המודעה (segment). בלי הסימון - לפי הסוג,
-    -- רק כשהוא מסחרי ואין לו השוואת מגורים ("סטודיו/ לופט" הוא דירה).
+    -- מסחרי: הסורק אומר מאיזה מדור המודעה (segment). בלי הסימון - לפי הסוג.
     v_seg := nullif(btrim(v_item ->> 'segment'), '');
-    v_comm := coalesce(v_seg = 'commercial', false)
-      or (v_seg is null
-          and coalesce(public.property_type_class(v_type) = 'commercial', false)
-          and public.board_listing_kind(v_type) is null);
+    v_comm := case when v_seg is not null then v_seg = 'commercial'
+                   else public.listing_type_is_commercial(v_type) end;
     insert into _li_in (external_ref, url, deal_type, property_type, rooms, price,
                         size_sqm, floor, neighborhood, street, features, condition,
                         raw_phone, raw_name, summary, price_per_sqm, price_vat, is_commercial)
@@ -775,7 +786,7 @@ begin
      and i.price = d.new_price
      and not coalesce(i.is_duplicate, false)
      -- מסחרי: בלי התראות (20280322090000)
-     and not coalesce(i.is_commercial, false)
+     and not i.is_commercial
      and i.source in ('yad2', 'madlan')
      and i.url ~ '^https://(www\.)?(yad2|madlan)\.co\.il/'
   on conflict (history_id, client_id) do nothing;

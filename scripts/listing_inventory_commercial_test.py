@@ -20,37 +20,17 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 os.environ.setdefault("BOARD_CROSS_SOURCE_DB", "listing_inventory_commercial_test")
 import listing_sync_multi_batch_test as mb  # noqa: E402
+import cma_deal_pool_test as cdp  # noqa: E402
 
 base = mb.base
 DB = base.DB
 NEW = ROOT / "supabase/migrations/20280322090000_listing_inventory_commercial.sql"
 CITY = "עפולה-בדיקה"
 
-# העתק מהפרודקשן (16.12.2026). הבדיקה אינה בודקת אותן, רק נשענת עליהן.
-TYPE_FUNCS = r"""
-create or replace function public.board_listing_kind(p_type text)
-returns text language sql immutable set search_path = '' as $f$
-  select case
-    when t is null then null
-    when t ~ '^מגרש' then 'land'
-    when t ~ '(פנטהאוז|^גג|דירת גג)' then 'roof'
-    when t ~ 'דירת גן' then 'garden'
-    when t ~ '(קוטג|^בית פרטי|^דו משפחתי|^דו-משפחתי|^וילה)' then 'house'
-    when t ~ '^(דירה|דופלקס|טריפלקס|יחידת דיור|סטודיו)' then 'unit'
-  end
-  from (select nullif(regexp_replace(btrim(coalesce(p_type, '')), '\s*/\s*', '/', 'g'), '') as t) s
-$f$;
-create or replace function public.property_type_class(p_type text)
-returns text language sql immutable set search_path = '' as $f$
-  select case
-    when nullif(btrim(coalesce(p_type, '')), '') is null then null
-    when btrim(p_type) in ('דירה', 'סטודיו/לופט') then 'dwelling'
-    when btrim(p_type) in ('חנויות/שטח מסחרי', 'משרדים', 'מבני תעשייה', 'מחסן', 'סטודיו')
-      then 'commercial'
-    else null
-  end
-$f$;
-"""
+# המסווגים האמיתיים, מהמיגרציה האחרונה שמגדירה כל אחד מהם (לא העתק ביד).
+def type_funcs():
+    return "".join(cdp.function_sql(cdp.latest_definition(n), n)
+                   for n in ("property_type_class", "board_listing_kind"))
 
 
 def item(ref, ptype, price, extra=""):
@@ -72,17 +52,20 @@ def sync(array):
     """)
 
 
+def col(ref, expr):
+    return f"select {expr} from public.listing_inventory where source = 'yad2' and url like '%/{ref}'"
+
+
 def lead_of(ref):
-    return base.psql(DB, sql_text=f"""
-      select (scraped_lead_id is not null)::text from public.listing_inventory
-       where source = 'yad2' and url like '%/{ref}'
-    """)
+    return base.psql(DB, sql_text=col(ref, "(scraped_lead_id is not null)::text"))
 
 
 RESIDENTIAL = [item("r%d" % k, "דירה", 4000 + k * 100, ", 'rooms', 3") for k in range(4)]
 SHOP = item("shop1", "חנויות/שטח מסחרי", 12000)
 FACTORY = item("fac1", "מבני תעשייה", "null",
                ", 'segment', 'commercial', 'price_per_sqm', 45, 'price_vat', 'plus_vat'")
+# אותה מודעה בסנכרון הבא: בלי segment, ועם ערך מע"מ שאינו מוכר.
+FACTORY_AGAIN = item("fac1", "מחסן-לא-מוכר", "null", ", 'price_per_sqm', 45, 'price_vat', 'maybe'")
 
 
 def scenario():
@@ -95,14 +78,14 @@ def scenario():
 def main():
     # 1. הגוף הקודם: המודעה המסחרית פותחת ליד, אחרת הבדיקה אינה משחזרת דבר.
     mb.fresh_db(with_fix=True)
-    base.psql(DB, sql_text=TYPE_FUNCS)
+    base.psql(DB, sql_text=type_funcs())
     scenario()
     if lead_of("shop1") != "true":
         base.fail("הגוף הקודם לא פתח ליד למודעה מסחרית - הבדיקה אינה משחזרת את הבעיה")
 
     # 2. הגוף החדש, פעמיים (אידמפוטנטית).
     mb.fresh_db(with_fix=True)
-    base.psql(DB, sql_text=TYPE_FUNCS)
+    base.psql(DB, sql_text=type_funcs())
     base.psql(DB, NEW)
     base.psql(DB, NEW)
     out = scenario()
@@ -114,31 +97,24 @@ def main():
     if lead_of("r9") != "true":
         base.fail("מודעת מגורים חדשה לא פתחה ליד")
 
-    got = base.psql(DB, sql_text="""
-      select concat_ws('|', is_commercial::text, (price is null)::text, price_per_sqm, price_vat)
-        from public.listing_inventory where url like '%/fac1'
-    """)
-    if got != "true|true|45|plus_vat":
-        base.fail(f"מחיר למ\"ר / מע\"מ / סימון לא נשמרו כפי שנשלחו: {got}")
+    base.eq(col("fac1", "concat_ws('|', is_commercial::text, (price is null)::text, price_per_sqm, price_vat)"),
+            "true|true|45|plus_vat", "מחיר למ\"ר / מע\"מ / סימון כפי שנשלחו")
+    # חנות בלי segment: מסחרית לפי הסוג.
+    base.eq(col("shop1", "is_commercial::text"), "true", "חנות בלי segment לפי הסוג")
 
-    # פריט בלי segment אינו מחזיר מודעה מסחרית ללידים, וערך מע"מ לא מוכר נזרק.
-    sync(arr(*RESIDENTIAL, SHOP, FACTORY.replace("'segment', 'commercial', ", "")
-             .replace("'plus_vat'", "'maybe'")))
-    if base.psql(DB, sql_text="""
-      select concat_ws('|', is_commercial::text, price_vat) from public.listing_inventory
-       where url like '%/fac1'""") != "true|plus_vat":
-        base.fail("סימון מסחרי או מע\"מ נדרסו בסנכרון הבא")
+    # פריט בלי segment (וסוג שאינו מוכר) אינו מחזיר מודעה מסחרית ללידים, וערך מע"מ לא מוכר נזרק.
+    sync(arr(*RESIDENTIAL, SHOP, FACTORY_AGAIN))
+    base.eq(col("fac1", "concat_ws('|', is_commercial::text, price_vat)"), "true|plus_vat",
+            "סימון מסחרי ומע\"מ אחרי סנכרון בלי segment")
+    base.eq(col("fac1", "(scraped_lead_id is not null)::text"), "false", "מסחרית שהפכה לליד")
 
     # "סטודיו/ לופט" של יד2 הוא דירה ולא מסחרי.
     sync(arr(*RESIDENTIAL, SHOP, FACTORY, item("st1", "סטודיו/ לופט", 3500, ", 'rooms', 1")))
-    if base.psql(DB, sql_text="""
-      select is_commercial::text from public.listing_inventory where url like '%/st1'""") != "false":
-        base.fail("סטודיו/ לופט סומן מסחרי")
+    base.eq(col("st1", "is_commercial::text"), "false", "סטודיו/ לופט סומן מסחרי")
 
-    if base.psql(DB, sql_text=f"""
-      select commercial::text from public.listing_inventory_sync_log
-       where city = '{CITY}' order by created_at desc, id desc limit 1""") != "2":
-        base.fail("היומן לא רשם את מספר המודעות המסחריות")
+    base.eq(f"""select commercial::text from public.listing_inventory_sync_log
+                 where city = '{CITY}' order by created_at desc, id desc limit 1""",
+            "2", "מספר המסחריות ביומן")
 
     print("✓ מודעות מסחריות נכנסות למלאי בלי ליד, ומחיר למ\"ר ומע\"מ נשמרים כפי שנשלחו")
 
