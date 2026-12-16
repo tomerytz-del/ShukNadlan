@@ -284,5 +284,8 @@ export const config: Config = {
     "/migdal-haemek/*",
     "/migdal-haemek/מתווכים",
     "/migdal-haemek/%D7%9E%D7%AA%D7%95%D7%95%D7%9B%D7%99%D7%9D",
+    "/tiberias/*",
+    "/tiberias/מתווכים",
+    "/tiberias/%D7%9E%D7%AA%D7%95%D7%95%D7%9B%D7%99%D7%9D",
   ],
 };
