@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""מודעות מסחריות מיד2 וממדלן: למלאי, בלי לידים ובלי התראות (20280322090000).
+"""מודעות מסחריות מיד2 וממדלן: למלאי, בלי לידים ובלי התראות (20280323090000).
 
 הסנכרון הראשון שקט לפי מקור ועיר, לא לפי סוג נכס. בעיר שכבר נזרעה, מודעה
 מסחרית שמופיעה לראשונה הייתה "מודעה חדשה" ופותחת ליד. הבדיקה מריצה את אותו
@@ -24,7 +24,7 @@ import cma_deal_pool_test as cdp  # noqa: E402
 
 base = mb.base
 DB = base.DB
-NEW = ROOT / "supabase/migrations/20280322090000_listing_inventory_commercial.sql"
+NEW = ROOT / "supabase/migrations/20280323090000_listing_inventory_commercial.sql"
 CITY = "עפולה-בדיקה"
 
 # המסווגים האמיתיים, מהמיגרציה האחרונה שמגדירה כל אחד מהם (לא העתק ביד).
@@ -133,6 +133,22 @@ def main():
     out = sync(arr(*flats, item("new1", "דירה", 4700, ", 'rooms', 3"), *shops), other)
     if out != "1|10" or lead_of("new1") != "true":
         base.fail(f"מסחריות הפכו את המנה להשלמה והשתיקו דירה חדשה: {out}")
+
+    # אותו מקרה כשהקליטה מפצלת: המסחריות בחלק הראשון, והדירה החדשה באחרון. כל חלק
+    # נושא את המנה המלאה (14), ובלי p_batch_commercial החלק האחרון נשפט כהשלמה.
+    def chunked(city, ref, batch_commercial):
+        bc = "null" if batch_commercial is None else str(batch_commercial)
+        sync(arr(*flats), city)
+        base.psql(DB, sql_text=f"""
+          select public.listing_inventory_sync('yad2', '{city}', {arr(*shops)}, true, 14, {bc}) is not null""")
+        return base.psql(DB, sql_text=f"""
+          select (r->>'new_leads') from (select public.listing_inventory_sync('yad2', '{city}',
+                   {arr(*flats, item(ref, "דירה", 4700, ", 'rooms', 3"))}, false, 14, {bc}) as r) s""")
+    if chunked("גבע-בדיקה", "nA", None) != "0":
+        base.fail("בלי p_batch_commercial המנה המפוצלת אמורה להישפט כהשלמה - הבדיקה אינה בודקת כלום")
+    out = chunked("נוריה-בדיקה", "nB", 10)
+    if out != "1":
+        base.fail(f"מנה מפוצלת עם p_batch_commercial השתיקה דירה חדשה: {out}")
 
     print("✓ מודעות מסחריות נכנסות למלאי בלי ליד, ומחיר למ\"ר ומע\"מ נשמרים כפי שנשלחו")
 

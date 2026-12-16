@@ -19,10 +19,17 @@
 -- מסחרי = הסורק שלח "segment": "commercial", או - בלי segment - סוג מסחרי
 -- (listing_type_is_commercial). סימון מסחרי אינו מתבטל בסנכרון הבא.
 --
--- הגופים של listing_inventory_sync (20280321090000) ו-board_price_drop_run
+-- הגופים של listing_inventory_sync (20280322090000, 5 פרמטרים) ו-board_price_drop_run
 -- (20280122100000) הועתקו כמו שהם, ו-md5(prosrc) שלהם נבדק מול הפרודקשן
 -- ב-16.12.2026 לפני השינוי. אידמפוטנטית. docs/listing-inventory.md, "נכסים מסחריים".
+--
+-- פרמטר שישי, p_batch_commercial: כמה מהמנה המלאה סומנו segment = commercial, כדי
+-- שההשלמה במנה מפוצלת תישפט על המגורים בלבד. החתימה משתנה, ולכן הגרסה בת חמשת
+-- הפרמטרים נמחקת (שתי גרסאות עם ברירות מחדל הן קריאה דו-משמעית ב-PostgREST).
+-- הקליטה נפרסת אחרי המיגרציות של אותו קומיט, וקריאה בלי הפרמטר נשארת תקינה.
 -- ============================================================================
+
+drop function if exists public.listing_inventory_sync(text, text, jsonb, boolean, int);
 
 alter table public.listing_inventory
   add column if not exists is_commercial boolean not null default false;
@@ -41,11 +48,11 @@ do $$ begin
 end $$;
 
 comment on column public.listing_inventory.is_commercial is
-  'מודעה מהמדור המסחרי (segment = commercial מהסורק, או סוג מסחרי). נכנסת למלאי ולחיפוש, לא ללידים ולא להתראות. 20280322090000';
+  'מודעה מהמדור המסחרי (segment = commercial מהסורק, או סוג מסחרי). נכנסת למלאי ולחיפוש, לא ללידים ולא להתראות. 20280323090000';
 comment on column public.listing_inventory.price_per_sqm is
-  'מחיר למ"ר כפי שכתוב במודעה (חודשי בהשכרה). לא מחושב ולא מחליף את price. 20280322090000';
+  'מחיר למ"ר כפי שכתוב במודעה (חודשי בהשכרה). לא מחושב ולא מחליף את price. 20280323090000';
 comment on column public.listing_inventory.price_vat is
-  'plus_vat = "+ מע"מ", incl_vat = "כולל מע"מ", ריק = לא צוין במודעה. 20280322090000';
+  'plus_vat = "+ מע"מ", incl_vat = "כולל מע"מ", ריק = לא צוין במודעה. 20280323090000';
 
 alter table public.listing_inventory_sync_log
   add column if not exists commercial int;
@@ -77,7 +84,9 @@ update public.listing_inventory i
  where not i.is_commercial
    and public.listing_type_is_commercial(i.property_type);
 
-create or replace function public.listing_inventory_sync(p_source text, p_city text, p_items jsonb, p_partial boolean default false)
+create or replace function public.listing_inventory_sync(p_source text, p_city text, p_items jsonb, p_partial boolean default false,
+                                                      p_batch_total int default null,
+                                                      p_batch_commercial int default null)
 returns jsonb
 language plpgsql
 security definer
@@ -89,6 +98,8 @@ declare
   v_ratio    numeric := 0.5;
   v_active   int := 0;
   v_n        int := 0;
+  v_total    int := 0;
+  v_total_skip boolean := false;
   v_added    int := 0;
   v_updated  int := 0;
   v_removed  int := 0;
@@ -128,7 +139,7 @@ declare
   v_seg      text;
   v_comm     boolean;
   v_commercial int := 0;
-  v_n_res    int := 0;
+  v_total_res int := 0;
   v_payload  jsonb;
   v_res      jsonb;
   v_e164     text;
@@ -354,9 +365,14 @@ begin
 
   select count(*)::int, (count(*) filter (where is_commercial))::int
     into v_n, v_commercial from _li_in;
+  -- גודל המנה המלאה כשהקליטה פיצלה אותה (p_batch_total). ריק = המנה הזו בלבד.
+  v_total := greatest(coalesce(p_batch_total, 0), v_n);
   -- הזריעה וההשלמה נספרות על המגורים בלבד: מסחרי אינו פותח לידים, ומדור מסחרי
-  -- שמתחיל להישלח אינו "השלמה" שמשתיקה מודעות מגורים חדשות.
-  v_n_res := v_n - v_commercial;
+  -- שמתחיל להישלח אינו "השלמה" שמשתיקה מודעות מגורים חדשות. במנה מפוצלת
+  -- הקליטה מעבירה כמה מהמנה המלאה סומנו segment = commercial (p_batch_commercial).
+  v_total_res := case
+    when p_batch_commercial is null then v_total - v_commercial
+    else greatest(v_total - p_batch_commercial, v_n - v_commercial) end;
   select count(*)::int into v_active
     from public.listing_inventory
    where source = p_source and city = v_city and removed_at is null;
@@ -387,16 +403,20 @@ begin
   );
   v_skip := v_active > 0 and ((v_n + v_protected)::numeric / v_active::numeric) < v_ratio;
   v_is_seed := (not v_seeded_before) and v_n > 0 and not v_skip;
+  v_total_skip := v_active > 0 and ((v_total + v_protected)::numeric / v_active::numeric) < v_ratio;
   -- זריעה של 10 מודעות ואחר כך 200 הייתה פותחת 190 לידים. בתוך חלון
   -- הימים, תמונה שגדולה לפחות פי היחס מהזריעה האחרונה היא השלמה שקטה.
-  if v_seeded_before and v_catchup_days > 0 and not v_skip then
+  -- ההשלמה נשפטת מול המנה המלאה (v_total) ולא מול החלק: מנה של 1,357 שהקליטה
+  -- פיצלה לחלקים של 100 היא השלמה, והחלק הראשון שלה פותח מחדש את הזריעה
+  -- (seeded_at) - כך שאר החלקים נופלים ב-v_seed_open ונשארים שקטים.
+  if v_seeded_before and v_catchup_days > 0 and not v_total_skip then
     select s.item_count, s.seeded_at into v_seed_count, v_seeded_at
       from public.listing_inventory_seeds s
      where s.source = p_source and s.city = v_city;
     v_catchup := coalesce(v_seed_count, 0) > 0
       and v_seeded_at >= pg_catalog.now() - make_interval(days => v_catchup_days)
-      and v_n_res > v_seed_count
-      and v_n_res::numeric >= v_seed_count::numeric * v_catchup_ratio;
+      and v_total_res > v_seed_count
+      and v_total_res::numeric >= v_seed_count::numeric * v_catchup_ratio;
   end if;
 
   -- זריעה שנשלחת בכמה מנות היא עדיין זריעה (16.12.2026, טבריה: 800 לידים).
@@ -525,7 +545,8 @@ begin
      where i.source = p_source
        and i.external_ref = t.external_ref;
     insert into public.listing_inventory_seeds (source, city, item_count)
-    values (p_source, v_city, v_n_res)
+    -- גודל המנה המלאה: זריעה שנשלחת מפוצלת אינה זריעה של 100.
+    values (p_source, v_city, v_total_res)
     on conflict (source, city) do nothing;
   elsif v_catchup then
     update public.listing_inventory i
@@ -535,7 +556,7 @@ begin
        and i.external_ref = t.external_ref
        and i.scraped_lead_id is null;
     update public.listing_inventory_seeds
-       set item_count = v_n_res,
+       set item_count = v_total_res,
            seeded_at = pg_catalog.now()
      where source = p_source and city = v_city;
   elsif v_seed_open then
@@ -716,10 +737,10 @@ begin
     'commercial', v_commercial
   );
 end $$;
-comment on function public.listing_inventory_sync(text, text, jsonb, boolean) is
-  'מעדכן מלאי מודעות למקור ועיר (יד2/מדלן). p_partial = true: מנה שאינה אחרונה של עיר, בלי סימון הסרות (note = partial). מנה סופית אינה מסמנת הסרה למודעה שנקלטה במנה חלקית מאז הצילום האחרון (עד 6 שעות). זריעה בכמה מנות שקטה עד המנה הסופית הראשונה (עד 6 שעות). מודעה מסחרית (is_commercial) נכנסת למלאי בלי ליד (20280322090000), ו-price_per_sqm / price_vat נשמרים כפי שנשלחו.';
-revoke all on function public.listing_inventory_sync(text, text, jsonb, boolean) from public, anon, authenticated;
-grant execute on function public.listing_inventory_sync(text, text, jsonb, boolean) to service_role;
+comment on function public.listing_inventory_sync(text, text, jsonb, boolean, int, int) is
+  'מעדכן מלאי מודעות למקור ועיר (יד2/מדלן). p_partial = true: מנה שאינה אחרונה של עיר, בלי סימון הסרות (note = partial). מנה סופית אינה מסמנת הסרה למודעה שנקלטה במנה חלקית מאז הצילום האחרון (עד 6 שעות). זריעה בכמה מנות שקטה עד המנה הסופית הראשונה (עד 6 שעות). ההשלמה נשפטת מול המנה המלאה (p_batch_total), על המגורים בלבד (p_batch_commercial). מודעה מסחרית (is_commercial) נכנסת למלאי בלי ליד (20280323090000), ו-price_per_sqm / price_vat נשמרים כפי שנשלחו.';
+revoke all on function public.listing_inventory_sync(text, text, jsonb, boolean, int, int) from public, anon, authenticated;
+grant execute on function public.listing_inventory_sync(text, text, jsonb, boolean, int, int) to service_role;
 
 create or replace function public.board_price_drop_run()
 returns integer
@@ -794,7 +815,7 @@ begin
      and i.removed_at is null
      and i.price = d.new_price
      and not coalesce(i.is_duplicate, false)
-     -- מסחרי: בלי התראות (20280322090000)
+     -- מסחרי: בלי התראות (20280323090000)
      and not i.is_commercial
      and i.source in ('yad2', 'madlan')
      and i.url ~ '^https://(www\.)?(yad2|madlan)\.co\.il/'
