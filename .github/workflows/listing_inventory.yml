@@ -17,6 +17,8 @@ on:
       - "scripts/listing_inventory_body_test.ts"
       - "supabase/functions/listing-inventory-intake/body.ts"
       - "supabase/functions/listing-inventory-intake/index.ts"
+      - "supabase/functions/listing-inventory-intake/chunks.ts"
+      - "scripts/listing_inventory_chunks_test.ts"
       - ".github/workflows/listing_inventory.yml"
   push:
     branches: [main]
@@ -31,6 +33,8 @@ on:
       - "scripts/listing_inventory_body_test.ts"
       - "supabase/functions/listing-inventory-intake/body.ts"
       - "supabase/functions/listing-inventory-intake/index.ts"
+      - "supabase/functions/listing-inventory-intake/chunks.ts"
+      - "scripts/listing_inventory_chunks_test.ts"
       - ".github/workflows/listing_inventory.yml"
   workflow_dispatch:
 
@@ -59,6 +63,9 @@ jobs:
 
       - name: בדיקת תקרת הבתים בקליטה
         run: node --experimental-strip-types scripts/listing_inventory_body_test.ts
+
+      - name: פיצול מנות בקליטה
+        run: node --experimental-strip-types scripts/listing_inventory_chunks_test.ts
 
       - name: בדיקת מלאי מודעות
         run: python3 scripts/listing_inventory_test.py
