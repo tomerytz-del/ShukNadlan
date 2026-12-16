@@ -43,6 +43,8 @@ on:
       - "scripts/board_listings_test.ts"
       - "scripts/street_alias_test.ts"
       - "scripts/plan_model_test.ts"
+      - "scripts/tour_shots_test.ts"
+      - "scripts/fixtures/tour_shots_apt19.json"
       - ".github/workflows/edge_types.yml"
   push:
     branches: [main]
@@ -75,6 +77,8 @@ on:
       - "scripts/board_listings_test.ts"
       - "scripts/street_alias_test.ts"
       - "scripts/plan_model_test.ts"
+      - "scripts/tour_shots_test.ts"
+      - "scripts/fixtures/tour_shots_apt19.json"
       - ".github/workflows/edge_types.yml"
   workflow_dispatch:
 
@@ -220,3 +224,7 @@ jobs:
       # קריאת תוכנית דירה לסיור התלת-ממדי: המרה למודל, קנה מידה והיפוך מראה (docs/plan-3d-tour.md)
       - name: דגם דירה תלת-ממדי
         run: node --experimental-strip-types scripts/plan_model_test.ts
+
+      # מתכנן הצילומים של חבילת הסיורים, מול הפיילוט של דירה 19 (docs/virtual-tour-360.md)
+      - name: מתכנן הצילומים לסיור 360
+        run: node --experimental-strip-types scripts/tour_shots_test.ts
