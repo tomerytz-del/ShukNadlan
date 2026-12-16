@@ -72,6 +72,7 @@
 import type { Config, Context } from "https://edge.netlify.com/v1/index.ts";
 import "../../assets/silo-render.js";
 import "../../assets/brokers-render.js";
+import "../../assets/city-hub-render.js";
 import { SEARCH_PAGES } from "./search-pages.ts";
 import {
   landingIndexable,
@@ -686,6 +687,16 @@ async function polish(
       }
       out = keepLanding(out, `${SITE}${page.path}`, newestDay(matched, "updated_at"));
     }
+  }
+
+  /* דף עיר של שוק חי שאינו /afula (השורה שלו סטטית). שוק כבוי יורד,
+     גם אם נשארה שורה בקובץ. אותו כיוון כמו דפי הנחיתה. */
+  const hubs = (globalThis as unknown as {
+    ShukCityHub?: { hubs?: () => { path: string; live: boolean }[] };
+  }).ShukCityHub?.hubs?.() || [];
+  for (const hub of hubs) {
+    const loc = `${SITE}${hub.path}`;
+    out = hub.live ? appendUrl(out, loc, "") : removeLoc(out, loc);
   }
 
   return dedupeLocs(encodeLocs(out));

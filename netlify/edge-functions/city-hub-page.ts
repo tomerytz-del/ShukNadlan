@@ -55,7 +55,10 @@ type Hub = {
   preload: (data: Record<string, unknown>) => string;
 };
 
-type HubApi = { forPath: (pathname: string) => Hub | null };
+type HubApi = {
+  forPath: (pathname: string) => Hub | null;
+  knownPath?: (pathname: string) => boolean;
+};
 
 function api(): HubApi | null {
   return (globalThis as unknown as { ShukCityHub?: HubApi }).ShukCityHub || null;
@@ -141,6 +144,9 @@ export function paintShell(html: string, H: Hub): string {
     if (hint && anchor.test(out) && !out.includes("window.SHUK_MARKET")) {
       out = out.replace(anchor, (tag) => `${hint}${tag}`);
     }
+    /* מעטפת /afula עדיין מצביעה ל-/agency-signup. שאר הדפים הציבוריים
+       מצביעים ל-/for-brokers. /afula עצמו לא עובר כאן. */
+    out = out.replace(/href="\/agency-signup"/g, 'href="/for-brokers"');
   }
   return out;
 }
@@ -170,7 +176,19 @@ export default async function handler(request: Request, context: Context) {
   const res = await context.next();
   const pathname = new URL(request.url).pathname;
   const H = hubFor(pathname);
-  if (!H) return res;
+  if (!H) {
+    /* נתיב של דף עיר שהשוק שלו אינו חי: 404 כמו כתובת שכונה שאינה קיימת,
+       לא 200 של מעטפת עפולה. נתיב אחר עובר כמו שהוא. */
+    if (!api()?.knownPath?.(normalizeHubPath(pathname))) return res;
+    const type = res.headers.get("content-type") || "";
+    const html = type.includes("text/html") ? await res.text() : "";
+    const out = html && !/noindex/i.test(html)
+      ? html.replace(/<\/head>/i, `<meta name="robots" content="noindex,follow">\n</head>`)
+      : html;
+    const headers = failureHeaders(res.headers, 404);
+    headers.set("X-Robots-Tag", "noindex, follow");
+    return new Response(out, { status: 404, headers });
+  }
   const type = res.headers.get("content-type") || "";
   if (!res.ok || !type.includes("text/html")) return res;
   const html = await res.text();

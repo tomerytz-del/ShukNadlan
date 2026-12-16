@@ -714,6 +714,10 @@ check("טבריה: שם השוק והעיר בטקסט הקבוע",
   && copied.includes('data-market-default-only open hidden>'));
 check("שוק שאינו חי: הטקסט הקבוע נשאר עפולה", applyMarketCopy(COPY, haifa) === COPY);
 check("עפולה: applyMarketCopy אינו נוגע", applyMarketCopy(COPY, reg.defaultMarket()) === COPY);
+const LD = '<script type="application/ld+json">{"alternateName": ["שוק הנדל״ן של עפולה והסביבה", "Shuk Nadlan"]}</script>';
+const ldOut = applyMarketCopy(LD, tib);
+check("JSON-LD: alternateName של טבריה", ldOut.includes("שוק הנדל״ן של טבריה והכנרת") && !ldOut.includes("עפולה"));
+check("JSON-LD: עפולה נשארת בייט", applyMarketCopy(LD, reg.defaultMarket()) === LD);
 {
   const same = await marketPages(new Request("https://shuknadlan.co.il/"), {
     next: async () => new Response(COPY, { headers: { "content-type": "text/html; charset=utf-8" } }),

@@ -71,6 +71,9 @@ export function applyMarketCopy(html: string, m: MarketCopy): string {
     (_m, a, _t, b) => `${a}${esc(label)}${b}`,
   );
   out = out.replace(/כל עפולה והעמק/g, `כל ${label}`);
+  /* alternateName ב-JSON-LD של הארגון. שאר הבלוק (כתובת החברה, רשימת
+     השווקים) נשאר. / ו-/afula לא מגיעים לכאן. */
+  out = out.replace(/("alternateName"\s*:\s*\[[^\]]*\])/g, (block) => block.replace(OLD_LABELS, label));
   out = eachTag(out, "data-market-default-only", (tag) =>
     /\bhidden\b/.test(tag) ? tag : tag.replace(/>$/, " hidden>"));
   return out;

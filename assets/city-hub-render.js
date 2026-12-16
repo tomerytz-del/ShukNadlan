@@ -654,11 +654,31 @@
     return path;
   }
 
+  /* שוק ברירת המחדל (/afula) תמיד פתוח. שוק אחר רק כש-live ב-markets.js.
+     בלי הרשימה, או כשהשוק כבוי, אין דף: 404 ולא מעטפת של עפולה. */
+  function marketOpen(place) {
+    if (!place.marketSlug) return true;
+    var M = root.ShukMarkets;
+    if (!M || typeof M.bySlug !== "function") return false;
+    var market = M.bySlug(place.marketSlug);
+    return !!(market && market.live);
+  }
+
+  var HUBS = [AFULA, TIBERIAS];
+
   function placeFor(pathname) {
     var path = normPath(pathname);
-    if (path === "/afula") return AFULA;
-    if (path === "/n/tiberias") return TIBERIAS;
+    for (var i = 0; i < HUBS.length; i++) {
+      if (HUBS[i].path !== path) continue;
+      return marketOpen(HUBS[i]) ? HUBS[i] : null;
+    }
     return null;
+  }
+
+  function knownPath(pathname) {
+    var path = normPath(pathname);
+    for (var i = 0; i < HUBS.length; i++) if (HUBS[i].path === path) return true;
+    return false;
   }
 
   function bind(place) {
@@ -684,6 +704,16 @@
     forPath: function (pathname) {
       var place = placeFor(pathname);
       return place ? bind(place) : null;
+    },
+    knownPath: knownPath,
+    /* נתיבים ש-sitemap.ts מוסיף רק לשוק חי. /afula הוא קובץ סטטי. */
+    hubs: function () {
+      var out = [];
+      for (var i = 0; i < HUBS.length; i++) {
+        if (HUBS[i].path === "/afula") continue;
+        out.push({ path: HUBS[i].path, live: marketOpen(HUBS[i]) });
+      }
+      return out;
     },
   };
 })(typeof globalThis !== "undefined" ? globalThis : window);
