@@ -48,26 +48,6 @@ export function pickParcel(parcels: unknown, caption: string): number | null {
   return hits.size === 1 ? [...hits][0] : null;
 }
 
-/**
- * רחוב ומספר מהכתובת שבדף, לקישור לדף הבדיקה. הדף מחפש קודם לפי כתובת ורק
- * אחריה לפי גוש/חלקה - וחיפוש הגוש/חלקה של GovMap לא תמיד מוצא חלקה קיימת
- * (16712/155, ‏16.12.2026: "אופק 4" נמצא, "16712/155" לא). מגרש פינתי
- * ("הנשיא וייצמן 32, משה שרת 2") - הכתובת הראשונה; תוספת כמו "4 א+ 4" נזרקת.
- * בלי רחוב ומספר ברורים - null, והקישור לפי גוש/חלקה בלבד, כמו קודם.
- */
-/* הליבה מזהה רק את המבנה של עפולה, ולכן העיר של כתובת מהדף היא עפולה. כמו
-   PLANNING_CITY ב-_shared/afula-planning.ts, שלא מיובא כאן: הוא מושך תלות npm:,
-   ו-planning_link_test.ts מריץ את הקובץ הזה ב-node (אין Deno בסשן). */
-const SHEET_CITY = "עפולה";
-
-export function sheetAddress(address: unknown): { street: string; house_number: string } | null {
-  const first = String(address ?? "").split(",")[0].replace(/\s+/g, " ").trim();
-  const m = first.match(/^(\D*[א-ת]\D*?)\s+(\d{1,4})(?!\d)/);
-  if (!m) return null;
-  const street = m[1].trim();
-  return street.length >= 2 && street.length <= 120 ? { street, house_number: m[2] } : null;
-}
-
 /** הרשומה מה-PDF, או null: לא PDF קריא, ארוך מדי, או לא דף מידע תכנוני. */
 // deno-lint-ignore no-explicit-any
 async function sheetFromPdf(bytes: Uint8Array, deadline: number): Promise<any | null> {
@@ -132,10 +112,7 @@ export async function planningSheetIntake(opts: {
         return null;
       }
     }
-    // הכתובת שבדף נוסעת עם הגוש והחלקה: הדף ינסה אותה קודם (‏sheetAddress)
-    const addr = sheetAddress(sheet.land.address);
-    const url = await planningLinkUrl(opts.supabase, opts.agentId, opts.siteBase,
-      addr ? { city: SHEET_CITY, ...addr, gush, helka: parcel } : { gush, helka: parcel });
+    const url = await planningLinkUrl(opts.supabase, opts.agentId, opts.siteBase, { gush, helka: parcel });
     if (!url) {
       // תקרת הקישורים היומית או תקלה: הדף כבר שמור, ויופיע בבדיקה הבאה של החלקה
       return { kind: "text", text: (keepStored ? "לחלקה כבר שמור דף מידע עדכני יותר. " : "דף המידע נקלט ונשמר לחלקה. ") + "לא הצלחתי ליצור כרגע קישור לדף - " +

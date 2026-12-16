@@ -253,13 +253,7 @@
   }
 
   function sheetAllowed(link, s){
-    return !!(sheetOn && s && s.gush && s.helka && PSU.isAfula(link.city, s.settlement_code) && sameParcel(link, s));
-  }
-  /* קישור עם כתובת **וגם** גוש/חלקה (דף מידע שנשלח לגבריאלה): הדף השמור הוא של
-     החלקה שבקישור (‏_planning_link_parcel). אם הכתובת נפלה על חלקה אחרת, הזכויות
-     אינן שלה ואינן מוצגות לידה. */
-  function sameParcel(link, s){
-    return !(link.gush && link.helka) || (nz(link.gush) === nz(s.gush) && nz(link.helka) === nz(s.helka));
+    return !!(sheetOn && s && s.gush && s.helka && PSU.isAfula(link.city, s.settlement_code));
   }
   /** גוש/חלקה להשוואה: הקישור שומר את מה שהוקלד ("016712"), GovMap מחזיר מספר */
   function nz(v){ return String(v == null ? '' : v).replace(/^0+/, ''); }
