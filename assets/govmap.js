@@ -855,7 +855,7 @@
   }
 
   function addressRecordWhy(r) {
-    var pinSource = 'address';
+    var pinSource = 'address', fallback = false;
     var hasAddress = !!(r.street && r.house_number);
     var byAddress = hasAddress
       ? lookupAddress({ street: r.street, houseNumber: r.house_number, city: r.city })
@@ -865,13 +865,16 @@
       if (pt || !(r.gush && r.helka)) return pt;
       pinSource = 'parcel';
       return lookupParcel(r.gush, r.helka).then(function (found) {
-        return found || parcelPointItm(r.parcel_point);
+        if (found) return found;
+        fallback = true;
+        return parcelPointItm(r.parcel_point);
       });
     }).then(function (pt) {
       if (!pt) return { record: null, reason: pinSource === 'parcel' ? 'no_parcel' : 'no_address' };
       return planningAtWhy(pt, wantOf(r), pinSource === 'parcel').then(function (at) {
         var planning = at.planning;
-        if (!planning) return { record: null, reason: at.reason };
+        // נקודת הגיבוי שלא נתנה את החלקה: החיפוש הוא שלא מצא, ולא "נמצאה בחיפוש ואינה בנקודה"
+        if (!planning) return { record: null, reason: fallback ? 'no_parcel' : at.reason };
         // ארציות, מתאר ו-77-78 הן העשרה: תקלה בהן אינה מפילה את הגוש והייעוד.
         // offPoint: הנקודה על חלקה שכנה, והתוכניות שבה אינן של החלקה שביקשנו.
         return Promise.all([

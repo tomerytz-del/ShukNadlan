@@ -94,7 +94,7 @@ const hitPar = { type: 'parcel', text: 'גוש 16659 חלקה 59', centroid: 'PO
   ok('גיבוי parcels_open: החלקה נמצאת לפי המרכז', r.record && r.record.helka === '59' && r.record.pin_source === 'parcel');
   ok('גיבוי parcels_open: השכבות נשאלות בנקודה שהומרה', t.calls.some(c => /POINT\(35\.2798101 32\.6112\)/.test(c.geometry)));
   r = await load({ results: [], r0: [P(16659, 58)], r10: [P(16659, 58)] }).G.addressRecordWhy(Object.assign({ parcel_point: PT }, PAR));
-  ok('גיבוי parcels_open: מרכז על שכנה בלבד -> לא השכנה (strict)', r.record === null && r.reason === 'no_parcel_at_point');
+  ok('גיבוי parcels_open: מרכז על שכנה בלבד -> לא השכנה, והסיבה no_parcel (החיפוש לא מצא)', r.record === null && r.reason === 'no_parcel');
   r = await load({ results: [] }).G.addressRecordWhy(Object.assign({ parcel_point: { lat: 35.2, lng: 32.6 } }, PAR));
   ok('גיבוי parcels_open: צירים הפוכים נדחים -> no_parcel', r.record === null && r.reason === 'no_parcel');
   t = load({ results: [hitPar], r0: [P(16659, 59)] });
