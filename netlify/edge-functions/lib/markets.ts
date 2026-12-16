@@ -25,6 +25,9 @@ export type Market = {
   description: string;
   /* תמונת השיתוף של שוק חי (‏/assets/og-...png). ‏index.html נושא את של עפולה. */
   ogImage?: string;
+  /* קישורים קבועים של השוק לבלוק השכונות בפוטר (‏area-links), אחרי השכונות:
+     דף העסקאות של העיר ודפי הנחיתה שלה. ‏market-pages.ts, ‏assets/markets.js. */
+  links?: { href: string; text: string }[];
 };
 
 export type Registry = {

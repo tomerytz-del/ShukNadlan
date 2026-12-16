@@ -142,8 +142,14 @@ export function linksFor(m: Market, rows: HoodRow[]): { href: string; text: stri
     if (!text || parts.length < 2) return [];
     return [{ href: "/n/" + parts.map(encodeURIComponent).join("/"), text }];
   });
-  links.push(PRICES_ONLY[0]);
+  links.push(PRICES_ONLY[0], ...marketLinks(m));
   return links;
+}
+
+/* ‏הקישורים הקבועים של השוק (עסקאות, דפי נחיתה). נכנסים גם כשהשכונות לא
+   נטענו: סורק שמגיע ל-/tiberias צריך את הדרך ל-/deals/tiberias בכל מקרה. */
+function marketLinks(m: Market): { href: string; text: string }[] {
+  return (m.links || []).filter((l) => l && typeof l.href === "string" && typeof l.text === "string");
 }
 
 /* ‏מחליף רק את הבלוק המסומן. בלי הסמן ה-HTML נשאר. כישלון הקריאה מעביר
@@ -172,7 +178,7 @@ export default async function handler(request: Request, context: Context) {
 
     const html = await res.text();
     const rows = await loadHoods();
-    const links = rows ? linksFor(market, rows) : PRICES_ONLY;
+    const links = rows ? linksFor(market, rows) : [...PRICES_ONLY, ...marketLinks(market)];
     const out = fillAreaLinks(inject(html, market), links);
     const headers = new Headers(res.headers);
     headers.delete("content-length");
