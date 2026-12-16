@@ -69,6 +69,10 @@
     listingsHref: "/tiberias",
     marketSlug: "tiberias",
     marketLabel: "טבריה והכנרת",
+    /* דף השוק, לא /. דירות למכירה הוא דף נחיתה חי. אין דף השכרה נפרד. */
+    home: "/tiberias",
+    saleHref: "/tiberias/דירות-למכירה",
+    rentHref: "/tiberias#allProps-rent",
   };
 
   function enc(s) { return encodeURIComponent(s); }
@@ -304,11 +308,16 @@
     };
   }
 
+  function countPhrase(n, one, many) {
+    if (n === 1) return one;
+    return num(n) + " " + many;
+  }
+
   function statsText(data) {
     var bits = [];
-    if (data.counted && data.total > 0) bits.push(num(data.total) + " מודעות");
-    if (data.agencyCounted && data.agencyTotal > 0) bits.push(num(data.agencyTotal) + " משרדים");
-    if (data.hoods && data.hoods.length) bits.push(num(data.hoods.length) + " שכונות");
+    if (data.counted && data.total > 0) bits.push(countPhrase(data.total, "מודעה אחת", "מודעות"));
+    if (data.agencyCounted && data.agencyTotal > 0) bits.push(countPhrase(data.agencyTotal, "משרד אחד", "משרדים"));
+    if (data.hoods && data.hoods.length) bits.push(countPhrase(data.hoods.length, "שכונה אחת", "שכונות"));
     return bits.join(" · ");
   }
 
@@ -659,7 +668,7 @@
         "@type": "BreadcrumbList",
         "@id": url + "#breadcrumb",
         itemListElement: [
-          { "@type": "ListItem", position: 1, name: "דף הבית", item: site + "/" },
+          { "@type": "ListItem", position: 1, name: "דף הבית", item: site + (place.home || "/") },
           { "@type": "ListItem", position: 2, name: place.city, item: url },
         ],
       },
@@ -726,6 +735,9 @@
       path: place.path,
       city: place.city,
       marketSlug: place.marketSlug,
+      home: place.home || "",
+      saleHref: place.saleHref || "",
+      rentHref: place.rentHref || "",
       h1: place.h1,
       title: place.title,
       description: place.description,

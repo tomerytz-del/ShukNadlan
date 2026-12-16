@@ -44,6 +44,9 @@ type Hub = {
   path: string;
   city: string;
   marketSlug: string;
+  home: string;
+  saleHref: string;
+  rentHref: string;
   h1: string;
   title: string;
   description: string;
@@ -148,8 +151,25 @@ export function paintShell(html: string, H: Hub): string {
     /* מעטפת /afula עדיין מצביעה ל-/agency-signup. שאר הדפים הציבוריים
        מצביעים ל-/for-brokers. /afula עצמו לא עובר כאן. */
     out = out.replace(/href="\/agency-signup"/g, 'href="/for-brokers"');
+    if (market?.ogImage) {
+      const img = SITE + market.ogImage;
+      out = out.replace(/(<meta property="og:image" content=")[^"]*(")/, (_m, a, b) => `${a}${attr(img)}${b}`);
+    }
+    if (H.home) out = pointHome(out, H.home, H.saleHref || `${H.home}#allProps-sale`, H.rentHref || `${H.home}#allProps-rent`);
   }
   return out;
+}
+
+/* הלוגו, "דף הבית" והפוטר של המעטפת מצביעים ל-/. בשוק אחר הם מצביעים
+   לדף השוק. למכירה: דף נחיתה חי אם יש. להשכרה: העוגן בדף השוק. */
+function pointHome(html: string, home: string, sale: string, rent: string): string {
+  return html
+    .replace(/<a href="\/" class="logo"/, `<a href="${attr(home)}" class="logo"`)
+    .replace(/<a href="\/" class="back-link"/, `<a href="${attr(home)}" class="back-link"`)
+    .replace(/<a href="\/" class="footer-logo"/, `<a href="${attr(home)}" class="footer-logo"`)
+    .replace(/<li><a href="\/">דף הבית<\/a><\/li>/, `<li><a href="${attr(home)}">דף הבית</a></li>`)
+    .replace(/href="\/#allProps-sale"/g, `href="${attr(sale)}"`)
+    .replace(/href="\/#allProps-rent"/g, `href="${attr(rent)}"`);
 }
 
 export function inject(html: string, data: Record<string, unknown>, H: Hub): string {
