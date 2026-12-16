@@ -55,7 +55,7 @@ async function start(sb: Sb, req: Request, body: Record<string, unknown>) {
   const mfa = await mfaGate(auth);
   if (mfa) return json({ error: mfa.error }, mfa.status);
   const { data: member, error: mErr } = await sb.from("agency_members").select("id, is_platform_admin, active")
-    .eq("user_id", u.user.id).maybeSingle();
+    .eq("user_id", u.user.id).eq("active", true).eq("is_platform_admin", true).limit(1).maybeSingle();
   if (mErr) return json({ error: "db_error" }, 500);
   if (!member?.active || !member?.is_platform_admin) return json({ error: "forbidden" }, 403);
 
@@ -73,7 +73,7 @@ async function start(sb: Sb, req: Request, body: Record<string, unknown>) {
     .insert({ property_id: m.property_id, plan_model_id: mid, created_by: member.id }).select("id").single();
   if (iErr) return json({ error: iErr.code === "23505" ? "job_running" : "db_error" }, iErr.code === "23505" ? 409 : 500);
 
-  const d = await dispatchWorkflow("tour_capture.yml", { job_id: job.id });
+  const d = await dispatchWorkflow("tour_capture.yml", { job_id: job.id }, Deno.env.get("GH_TOUR_REF") || "main");
   if (!d.ok) {
     console.error("tour-package dispatch:", d.error);
     await failJobs(sb, "dispatch_failed", (q) => q.eq("id", job.id));

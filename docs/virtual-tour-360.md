@@ -548,7 +548,7 @@ azimuth 1.5708, ‏polar 0.42, מרחק 0.86, ‏1920×1080), והמצולעים
 
 1. **התחלה:** `tour-package` עם `action: "start"` ו-`plan_model_id` (מנהל/ת פלטפורמה בלבד, JWT). הדגם חייב להיות `ready`,
    לא בארכיון, וקשור לנכס. נוצרת שורה ב-`tour_package_jobs` (‏`queued`), ו-`tour_capture.yml` מופעל עם מזהה העבודה בלבד
-   (‏`GH_DISPATCH_TOKEN`, ‏`_shared/gh-dispatch.ts`). בשלב הזה אין חיוב ואין כפתור לסוכנים: זה שלב 7.
+   (‏`GH_DISPATCH_TOKEN`, ‏`_shared/gh-dispatch.ts`, הענף ב-`GH_TOUR_REF` או `main`). בשלב הזה אין חיוב ואין כפתור לסוכנים: זה שלב 7.
 2. **העובד** (`scripts/tour_capture/capture.mjs`) קורא `job_data`. הפונקציה תופסת את העבודה (‏`capturing`, תפיסה מותנית),
    מריצה את `planShots` ושומרת את הנקודות ואת `unreached` בשורה, ומחזירה את המודל, הנקודות וכתובות העלאה חתומות.
 3. העובד פותח את **ה-DOM של `tour3d.html` מהריפו** בכרום בלי ממשק (SwiftShader). `assets/tour3d.js` ו-supabase-js לא
@@ -564,6 +564,8 @@ azimuth 1.5708, ‏polar 0.42, מרחק 0.86, ‏1920×1080), והמצולעים
   `Plan3D.start`, או ב-`pano`/`poster` עלול לשבור את העובד בלי שום סימן בדף. מי שנוגע שם מריץ:
   `node scripts/tour_capture/capture.mjs --fixture <job.json> --out <dir> --width 2048`
   (‏fixture = `{model, settings, shots}`; בלי גישה ל-CDN, `THREE_FILE` טוען את three@0.128.0 מקובץ מקומי).
+- **מצלמים רק אחרי שכל הטקסטורות הגיעו.** העובד סופר את הטעינות במנהל הטעינה של Three, ונכשל ב-`textures_timeout`
+  או `textures_failed`. פנורמה בלי ריצוף או בלי נוף נראית תקינה, ובלי הבדיקה הייתה עוברת לשדרוג.
 - **הסוד** הוא `REEL_SITE_SECRET` (אותו סוד של עובד הרילס, בכותרת `x-tour-worker-secret`), ולעובד אין service_role.
 - **עבודה פעילה אחת לדגם** (אינדקס ייחודי חלקי). `job_data` תופס רק עבודה ב-`queued`. עבודה בלי דופק 15 דקות
   נחשבת מתה: ה-`start` הבא לאותו דגם מסמן אותה `stale`, ויוצר עבודה חדשה.

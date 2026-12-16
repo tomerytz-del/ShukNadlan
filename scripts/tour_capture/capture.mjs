@@ -80,13 +80,27 @@ async function capture(job, sink) {
     await page.goto(`${base}/tour3d.html`);
     await page.addScriptTag(process.env.THREE_FILE ? { content: fs.readFileSync(process.env.THREE_FILE, "utf8") } : { url: THREE_URL });
     await page.evaluate((j) => {
+      // כל הטקסטורות (ריצוף, חיפוי, הנוף מהחלון) נטענות ב-TextureLoader דרך מנהל הטעינה של Three.
+      // סופרים התחלות וסיומים, כדי לצלם רק כשהכול הגיע: פנורמה בלי ריצוף נראית תקינה ועוברת הלאה
+      const M = window.THREE.DefaultLoadingManager, tex = window.__tex = { started: 0, ended: 0, failed: 0, last: Date.now() };
+      const start = M.itemStart.bind(M), end = M.itemEnd.bind(M), error = M.itemError.bind(M);
+      M.itemStart = (u) => { tex.started++; tex.last = Date.now(); start(u); };
+      M.itemEnd = (u) => { tex.ended++; tex.last = Date.now(); end(u); };
+      M.itemError = (u) => { tex.failed++; error(u); };
       document.getElementById("home").hidden = true;
       document.getElementById("app").hidden = false;
       window.__plan3d = window.Plan3D.start({ title: "", model: j.model, settings: j.settings || {}, views: j.views || [], lights: j.lights || [], editable: false });
     }, job);
-    // טקסטורות הריצוף והנוף נטענות אחרי ההתחלה
     await page.evaluate(() => document.fonts && document.fonts.ready);
-    await page.waitForTimeout(4000);
+    // הכול הסתיים ושקט שתי שניות (הבנייה מחדש אחרי הגופנים עלולה לבקש עוד)
+    try {
+      await page.waitForFunction(() => window.__tex.ended >= window.__tex.started && Date.now() - window.__tex.last > 2000, null, { timeout: 90000, polling: 250 });
+    } catch {
+      throw err("textures_timeout");
+    }
+    const tex = await page.evaluate(() => window.__tex);
+    if (tex.failed) throw err("textures_failed", `${tex.failed} of ${tex.started} textures failed`);
+    console.log(`  טקסטורות: ${tex.ended}`);
 
     // הקובץ חוזר מהדף כ-base64 (‏page.evaluate מעביר רק JSON)
     const jpeg = (fn, a) => page.evaluate(async ([fn, a]) => {

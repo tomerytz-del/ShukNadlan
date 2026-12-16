@@ -86,7 +86,7 @@ export function dispatchSiteReel(jobId: string): Promise<{ ok: boolean; error?: 
 // ‏inputs: ‏job_id לבקשה של סוכן/ת, או property_id + request_id (+ variant) לרילס
 // ש-Grok ביקש לשיווק (‏reel-producer?action=request_render) - שם אין בקשה ואין חיוב.
 export function dispatchReelWorkflow(inputs: Record<string, string>): Promise<{ ok: boolean; error?: string }> {
-  return dispatchWorkflow("reel_render.yml", inputs);
+  return dispatchWorkflow("reel_render.yml", inputs, Deno.env.get("GH_REEL_REF") || "main");
 }
 
 // ‏Grok לא לקח / נתקע / ויתר → הגיבוי של האתר. ‏fromClaimedBy: מי מחזיק
