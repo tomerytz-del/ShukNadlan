@@ -84,8 +84,14 @@
 
   function render(link, s, reason){
     if (!s) {
+      // GovMap לא מצא, אבל דף מידע שכבר נשמר לגוש ולחלקה של הקישור אינו תלוי בו:
+      // הזכויות מוצגות מתחת להודעה (16712/155, ‏16.12.2026 - הדף נשמר והוסתר)
+      const parcel = notFoundParcel(link);
       app.innerHTML = '<div class="card"><h1>' + esc(label(link)) + '</h1>' +
-        '<p class="sub">' + esc(notFoundText(link, reason)) + '</p></div>';
+        '<p class="sub">' + esc(notFoundText(link, reason)) + '</p>' +
+        (parcel ? '<p class="sub">זכויות הבנייה למטה הן מדף המידע התכנוני שנשמר לגוש ' + esc(parcel.gush) +
+          ' חלקה ' + esc(parcel.helka) + ', ואינן תלויות ב-GovMap.</p></div><div id="sheetBox"></div>' : '</div>');
+      if (parcel) sheetUi.mount(document.getElementById('sheetBox'), parcel);
       return;
     }
     const withSheet = sheetAllowed(link, s);
@@ -216,6 +222,7 @@
      sheet), והשרת בודק שהדף שייך לחלקה של הקישור. ‏docs/govmap.md. */
   const PSU = window.PlanningSheet && window.PlanningSheetUI || null;   // עותק ישן של plan.html במטמון - בלי הרכיב
   let sheetOn = false;   // השרת מכיר את הפעולה sheet, והתוצאה של הקישור כבר שמורה
+  let sheetSaved = false;   // ויש דף שמור לחלקה של הקישור
   const sheetUi = PSU ? PSU.create({
     save: payload => call('sheet', payload),
     // הסיכום לשיתוף כולל את הזכויות ואת "נשאר לבנות", ולכן הקישורים מתעדכנים איתם
@@ -233,12 +240,23 @@
   function takeSheet(res){
     if (!sheetUi || !res || !('sheet' in res)) return;
     sheetOn = true;
+    sheetSaved = !!(res.sheet && res.sheet.sheet);   // אותה בדיקה של set ברכיב
     sheetUi.set(res.sheet);
+  }
+
+  /* "לא נמצא" עם דף שמור: החלקה מהקישור עצמו. רק כשיש דף - בלי GovMap אין
+     עיר לבדוק (‏sheetAllowed), והשרת שומר דף רק כשהליבה זיהתה דף של עפולה. */
+  function notFoundParcel(link){
+    if (!sheetOn || !sheetSaved) return null;
+    const gush = nz(link.gush), helka = nz(link.helka);
+    return /^\d+$/.test(gush) && /^\d+$/.test(helka) ? { gush, helka, areaSqm: null } : null;
   }
 
   function sheetAllowed(link, s){
     return !!(sheetOn && s && s.gush && s.helka && PSU.isAfula(link.city, s.settlement_code));
   }
+  /** גוש/חלקה להשוואה: הקישור שומר את מה שהוקלד ("016712"), GovMap מחזיר מספר */
+  function nz(v){ return String(v == null ? '' : v).replace(/^0+/, ''); }
   function sheetParcel(s){ return { gush: s.gush, helka: s.helka, areaSqm: s.area_sqm }; }
 
   /* אותו סיכום שהשרת שומר (‏summary.ts) - כדי שהדף והוואטסאפ יראו אותו דבר */
@@ -306,12 +324,15 @@
     render(link, s, reason);
     try {
       const res = await call('complete', { record, reason });
+      takeSheet(res);
       // סוג הבעלות בטאבו מגיע מהשרת (‏land_ownership_of) - הדף מוצג מחדש איתו
       // ומאותה תשובה - דף המידע שהסוכן/ת כבר העלה/תה לחלקה הזו, אם יש
       if (s) {
         if (res.ownership) s.ownership = res.ownership;
-        takeSheet(res);
         if (res.ownership || sheetOn) render(link, s);
+      } else if (notFoundParcel(link)) {
+        // לא נמצא: דף שכבר נשמר לגוש ולחלקה של הקישור מוצג בכל זאת
+        render(link, null, reason);
       }
     } catch(err) {
       console.warn('planning-link complete:', err);
