@@ -224,6 +224,8 @@
 /nof-hagalil/דירות-למכירה    /silo    200
 /migdal-haemek/%D7%93%D7%99%D7%A8%D7%95%D7%AA-%D7%9C%D7%9E%D7%9B%D7%99%D7%A8%D7%94    /silo    200
 /migdal-haemek/דירות-למכירה    /silo    200
+/tiberias/%D7%93%D7%99%D7%A8%D7%95%D7%AA-%D7%9C%D7%9E%D7%9B%D7%99%D7%A8%D7%94    /silo    200
+/tiberias/דירות-למכירה    /silo    200
 # ‏יישובי עמק יזרעאל חוץ מעפולה. שוק afula-emek חי.
 /emek-yizrael/%D7%91%D7%AA%D7%99%D7%9D-%D7%95%D7%9E%D7%92%D7%A8%D7%A9%D7%99%D7%9D    /silo    200
 /emek-yizrael/בתים-ומגרשים    /silo    200
@@ -251,6 +253,8 @@
 /nof-hagalil/מתווכים    /brokers    200
 /migdal-haemek/%D7%9E%D7%AA%D7%95%D7%95%D7%9B%D7%99%D7%9D    /brokers    200
 /migdal-haemek/מתווכים    /brokers    200
+/tiberias/%D7%9E%D7%AA%D7%95%D7%95%D7%9B%D7%99%D7%9D    /brokers    200
+/tiberias/מתווכים    /brokers    200
 
 /crm-share    /crm?share=error    303
 

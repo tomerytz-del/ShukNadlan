@@ -191,6 +191,11 @@
     <changefreq>daily</changefreq>
     <priority>0.7</priority>
   </url>
+  <url>
+    <loc>https://shuknadlan.co.il/tiberias/מתווכים</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.7</priority>
+  </url>
 
   <!-- ‏דפי נחיתה עם המודעות עצמן (silo-page.ts). צירוף סינון שה-canonical
        שלו מצביע לכאן אינו שורה נפרדת. lastmod נכתב ב-sitemap.ts מהמסד. -->
@@ -226,6 +231,11 @@
   </url>
   <url>
     <loc>https://shuknadlan.co.il/afula/נדלן-מסחרי</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://shuknadlan.co.il/tiberias/דירות-למכירה</loc>
     <changefreq>daily</changefreq>
     <priority>0.7</priority>
   </url>

@@ -510,6 +510,21 @@ resetLastGood();
 }
 
 {
+  // ‏טבריה: השוק חי (מ-15.12.2026), ולכן בניגוד לנוף הגליל הדף לאינדקס.
+  const TIB = SITE + "/tiberias/" + encodeURIComponent("דירות-למכירה");
+  const row = { ...ROWS[1], id: "tib-1", city: "טבריה", property_type: "דירה", rooms: 4 };
+  const res = await run(TIB, 200, [row]);
+  const html = await res.text();
+  check("טבריה: 200 בלי noindex", res.status === 200 && html.includes('data-ssr="1"')
+    && !/noindex/.test(html) && !res.headers.get("X-Robots-Tag"));
+  check("טבריה: כותרת, canonical ושאילתה", html.includes("<title>דירות למכירה בטבריה | שוק נדל״ן</title>")
+    && html.includes("702 עסקאות")
+    && html.includes(`<link rel="canonical" href="${TIB}">`)
+    && urls.some((u) => u.includes("city=eq." + encodeURIComponent("טבריה"))));
+  check("טבריה: רמז השוק", html.includes('<script>window.SHUK_MARKET={"slug":"tiberias"};</script>'));
+}
+
+{
   const SALE = SITE + "/afula/" + encodeURIComponent("דירות-למכירה");
   const row = { ...ROWS[1], id: "apt-1", title: "דירת 4 חדרים", property_type: "דירה", price: 1250000, rooms: 4 };
   const res = await run(SALE, 200, [row]);
