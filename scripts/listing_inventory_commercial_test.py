@@ -45,10 +45,10 @@ def arr(*items):
     return "jsonb_build_array(" + ", ".join(items) + ")"
 
 
-def sync(array):
+def sync(array, city=CITY):
     return base.psql(DB, sql_text=f"""
       select (r->>'new_leads') || '|' || coalesce(r->>'commercial', '-')
-        from (select public.listing_inventory_sync('yad2', '{CITY}', {array}, false) as r) s
+        from (select public.listing_inventory_sync('yad2', '{city}', {array}, false) as r) s
     """)
 
 
@@ -112,9 +112,27 @@ def main():
     sync(arr(*RESIDENTIAL, SHOP, FACTORY, item("st1", "סטודיו/ לופט", 3500, ", 'rooms', 1")))
     base.eq(col("st1", "is_commercial::text"), "false", "סטודיו/ לופט סומן מסחרי")
 
+    # segment בכתיב אחר נופל לסיווג לפי הסוג, ו"חנויות/ שטח מסחרי" (רווח אחרי הלוכסן, כמו ביד2) מוכר.
+    sync(arr(*RESIDENTIAL, SHOP, FACTORY,
+             item("big1", "מבני תעשייה", 30000, ", 'segment', 'Commercial'"),
+             item("shop2", "חנויות/ שטח מסחרי", 9000)))
+    for ref in ("big1", "shop2"):
+        base.eq(col(ref, "concat_ws('|', is_commercial::text, (scraped_lead_id is not null)::text)"),
+                "true|false", f"{ref} לא זוהתה מסחרית")
+
     base.eq(f"""select commercial::text from public.listing_inventory_sync_log
                  where city = '{CITY}' order by created_at desc, id desc limit 1""",
-            "2", "מספר המסחריות ביומן")
+            "4", "מספר המסחריות ביומן")
+
+    # מדור מסחרי שמתחיל להישלח יום אחרי הזריעה אינו "השלמה" שמשתיקה דירה חדשה:
+    # 3 דירות בזריעה, ואז 3 + דירה חדשה + 10 מסחריות (פי 2 מהזריעה רק עם המסחריות).
+    other = "בית שאן-בדיקה"
+    flats = [item("b%d" % k, "דירה", 4000 + k * 100, ", 'rooms', 3") for k in range(3)]
+    sync(arr(*flats), other)
+    shops = [item("c%d" % k, "משרדים", 8000 + k, ", 'segment', 'commercial'") for k in range(10)]
+    out = sync(arr(*flats, item("new1", "דירה", 4700, ", 'rooms', 3"), *shops), other)
+    if out != "1|10" or lead_of("new1") != "true":
+        base.fail(f"מסחריות הפכו את המנה להשלמה והשתיקו דירה חדשה: {out}")
 
     print("✓ מודעות מסחריות נכנסות למלאי בלי ליד, ומחיר למ\"ר ומע\"מ נשמרים כפי שנשלחו")
 

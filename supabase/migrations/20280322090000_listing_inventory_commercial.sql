@@ -59,8 +59,11 @@ language sql
 immutable
 set search_path = ''
 as $$
-  select coalesce(public.property_type_class(p_type) = 'commercial', false)
-     and public.board_listing_kind(p_type) is null
+  -- יד2 כותב "חנויות/ שטח מסחרי" עם רווח אחרי הלוכסן, ו-property_type_class
+  -- מכירה רק את הכתיב בלי הרווח. אותו נרמול כמו ב-board_listing_kind.
+  select coalesce(public.property_type_class(t) = 'commercial', false)
+     and public.board_listing_kind(t) is null
+    from (select regexp_replace(btrim(coalesce(p_type, '')), '\s*/\s*', '/', 'g') as t) s
 $$;
 
 revoke all on function public.listing_type_is_commercial(text) from public, anon, authenticated;
@@ -125,6 +128,7 @@ declare
   v_seg      text;
   v_comm     boolean;
   v_commercial int := 0;
+  v_n_res    int := 0;
   v_payload  jsonb;
   v_res      jsonb;
   v_e164     text;
@@ -317,9 +321,11 @@ begin
       v_vat := null;
     end if;
     -- מסחרי: הסורק אומר מאיזה מדור המודעה (segment). בלי הסימון - לפי הסוג.
-    v_seg := nullif(btrim(v_item ->> 'segment'), '');
-    v_comm := case when v_seg is not null then v_seg = 'commercial'
-                   else public.listing_type_is_commercial(v_type) end;
+    -- ערך אחר מ-commercial / residential (כתיב אחר, "מסחרי") - כאילו לא נשלח.
+    v_seg := lower(nullif(btrim(v_item ->> 'segment'), ''));
+    v_comm := case v_seg when 'commercial' then true
+                         when 'residential' then false
+                         else public.listing_type_is_commercial(v_type) end;
     insert into _li_in (external_ref, url, deal_type, property_type, rooms, price,
                         size_sqm, floor, neighborhood, street, features, condition,
                         raw_phone, raw_name, summary, price_per_sqm, price_vat, is_commercial)
@@ -348,6 +354,9 @@ begin
 
   select count(*)::int, (count(*) filter (where is_commercial))::int
     into v_n, v_commercial from _li_in;
+  -- הזריעה וההשלמה נספרות על המגורים בלבד: מסחרי אינו פותח לידים, ומדור מסחרי
+  -- שמתחיל להישלח אינו "השלמה" שמשתיקה מודעות מגורים חדשות.
+  v_n_res := v_n - v_commercial;
   select count(*)::int into v_active
     from public.listing_inventory
    where source = p_source and city = v_city and removed_at is null;
@@ -386,8 +395,8 @@ begin
      where s.source = p_source and s.city = v_city;
     v_catchup := coalesce(v_seed_count, 0) > 0
       and v_seeded_at >= pg_catalog.now() - make_interval(days => v_catchup_days)
-      and v_n > v_seed_count
-      and v_n::numeric >= v_seed_count::numeric * v_catchup_ratio;
+      and v_n_res > v_seed_count
+      and v_n_res::numeric >= v_seed_count::numeric * v_catchup_ratio;
   end if;
 
   -- זריעה שנשלחת בכמה מנות היא עדיין זריעה (16.12.2026, טבריה: 800 לידים).
@@ -516,7 +525,7 @@ begin
      where i.source = p_source
        and i.external_ref = t.external_ref;
     insert into public.listing_inventory_seeds (source, city, item_count)
-    values (p_source, v_city, v_n)
+    values (p_source, v_city, v_n_res)
     on conflict (source, city) do nothing;
   elsif v_catchup then
     update public.listing_inventory i
@@ -526,7 +535,7 @@ begin
        and i.external_ref = t.external_ref
        and i.scraped_lead_id is null;
     update public.listing_inventory_seeds
-       set item_count = v_n,
+       set item_count = v_n_res,
            seeded_at = pg_catalog.now()
      where source = p_source and city = v_city;
   elsif v_seed_open then
