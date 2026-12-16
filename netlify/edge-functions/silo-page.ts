@@ -66,6 +66,7 @@ type Extras = {
   related?: Row[];
   agencies?: Row[];
   stock?: Row[];
+  officesDegraded?: boolean;
   contacts?: Record<string, { name: string; phone: string }>;
 };
 
@@ -212,8 +213,12 @@ async function extrasFor(page: Page, got: ListingResult): Promise<Extras> {
         cityIdsOf: (rows: unknown, fallback?: string) => string[];
         pickAgencies: (agencies: Row[], members: Row[], market: string, cityIds: string[]) => Row[];
       } }).ShukBrokerAreas;
-      /* ‏כשל בהצהרות אינו רשימה בלי הצהרות: הרצועה יורדת, הדף לא. */
-      if (!Areas || !Array.isArray(agencies) || !Array.isArray(members)) return;
+      /* ‏כשל בהצהרות אינו רשימה בלי הצהרות: הרצועה יורדת, והדף לא נשמר. */
+      if (!Array.isArray(members)) {
+        extras.officesDegraded = true;
+        return;
+      }
+      if (!Areas || !Array.isArray(agencies)) return;
       const cityIds = Areas.cityIdsOf(cities, page.cityId);
       const rows = Areas.pickAgencies(
         agencies as Row[],
@@ -368,6 +373,7 @@ export default async function handler(request: Request, context: Context) {
   const html = await res.text();
   let out = html;
   let cache = false;
+  let degraded = false;
   let status = res.status;
   let empty = false;
   let hidden = false;
@@ -383,6 +389,7 @@ export default async function handler(request: Request, context: Context) {
         status = 503;
       } else {
         const extras = await extrasFor(page, got);
+        if (extras.officesDegraded) degraded = true;
         if (got.rows.length === 0) {
           /* מערך ריק הוא תשובה: אין מודעות. noindex, לא 503. */
           out = noindex(inject(out, page, got.rows, extras));
@@ -390,7 +397,7 @@ export default async function handler(request: Request, context: Context) {
           status = 200;
         } else {
           const filled = inject(out, page, got.rows, extras);
-          cache = filled !== out;
+          cache = !degraded && filled !== out;
           out = filled;
           /* ‏שוק שעוד לא נדלק: הדף מלא לגולש/ת, ומחוץ לאינדקס. */
           if (!landingIndexable(page.market, liveMarketSlugs())) {
@@ -419,6 +426,12 @@ export default async function handler(request: Request, context: Context) {
 
   const headers = new Headers(res.headers);
   headers.delete("content-length");
+  if (degraded && status === 200 && !empty) {
+    headers.set("Cache-Control", "no-store");
+    headers.set("Netlify-CDN-Cache-Control", "no-store");
+    if (hidden) headers.set("X-Robots-Tag", "noindex, follow");
+    return new Response(out, { status: 200, headers });
+  }
   if (hidden) headers.set("X-Robots-Tag", "noindex, follow");
   if (cache) {
     headers.set("Netlify-CDN-Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");

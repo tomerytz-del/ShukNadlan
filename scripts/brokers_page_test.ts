@@ -9,6 +9,7 @@ import { resetLastGood } from "../netlify/edge-functions/lib/last-good.ts";
 import "../assets/silo-render.js";
 
 const PAGE = readFileSync(new URL("../brokers.html", import.meta.url), "utf8");
+const CLIENT = readFileSync(new URL("../assets/brokers.js", import.meta.url), "utf8");
 const SITE = "https://shuknadlan.co.il";
 const URL_PAGE = SITE + "/afula/" + encodeURIComponent("מתווכים");
 const CANON = SITE + "/afula/מתווכים";
@@ -276,6 +277,8 @@ resetLastGood();
     && !tiberiasHtml.includes("/agent?slug=tal") && !afulaHtml.includes("/agent?slug=tal"));
   check("טבריה: בלי noindex כשיש משרד", !/noindex/.test(tiberiasHtml));
   const tiberiasBody = (tiberiasHtml.split('id="brokersBody"')[1] || "").split("<!--/brokers-->")[0];
+  check("כשל הצהרות בדפדפן לא מצייר רשימה ריקה", CLIENT.includes(".catch(function () { return null; })")
+    && CLIENT.includes("if (!Array.isArray(parts[1])) return"));
   check("טבריה: הנוסח על מי שפועל באזור", tiberiasBody.includes("יועצי נדל״ן שפועלים בטבריה והכנרת")
     && !tiberiasBody.includes("מתווך/ת") && !/[—–]/.test(tiberiasBody) && !tiberiasBody.includes("מיד"));
 }

@@ -290,6 +290,7 @@
     if (!counted && rows.length < 6) counted = true;
     var stock = raw.stock;
     var stockOk = stock && Array.isArray(stock.rows) && stock.counted && stock.total === stock.rows.length;
+    var membersOk = !!(raw && raw.members && Array.isArray(raw.members.rows));
     var agencyRows = officesOf(place, raw);
     var countedOffices = agencyCount(raw.agencies, agencyRows);
     var deals = raw.deals;
@@ -302,6 +303,8 @@
       agencies: agencyRows,
       agencyTotal: countedOffices.total,
       agencyCounted: countedOffices.counted,
+      /* כשל בהצהרות: הרצועה חסרה. אסור לשמור את זה כעותק תקין. */
+      officesDegraded: !membersOk,
       hoods: hoodsOf(place, raw.pages, raw.counts),
       deals: deals && typeof deals === "object" ? deals : null,
       guides: guidesOf(raw.guides),

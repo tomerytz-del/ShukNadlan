@@ -28,13 +28,16 @@
   if (!Areas) return;
   Promise.all([
     get("agencies?" + B.agencyQuery(page)),
-    get("agency_members_public?select=slug,display_name,agency_id,service_markets,is_active_agent&order=display_name.asc&limit=1000").catch(function () { return []; }),
+    get("agency_members_public?select=slug,display_name,agency_id,service_markets,is_active_agent&order=display_name.asc&limit=1000").catch(function () { return null; }),
     get("market_cities_public?select=city_id&market_slug=eq." + encodeURIComponent(page.market) + "&limit=1000").catch(function () { return []; }),
     get("rpc/homepage_agency_cards", { method: "POST", body: "{}" }).catch(function () { return []; }),
   ]).then(function (parts) {
     var agencies = parts[0];
     if (!Array.isArray(agencies)) throw new Error("shape");
-    var members = Array.isArray(parts[1]) ? parts[1] : [];
+    /* כשל בהצהרות אינו "אין משרדים". לא מחליפים רשימה שכבר צוירה,
+       ולא מציירים רשימה ריקה או ספירה 0. */
+    if (!Array.isArray(parts[1])) return;
+    var members = parts[1];
     var cityIds = Areas.cityIdsOf(parts[2], page.cityId);
     var chosen = Areas.pickAgencies(agencies, members, page.market, cityIds);
     var ids = {};

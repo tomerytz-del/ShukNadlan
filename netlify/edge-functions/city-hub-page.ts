@@ -217,6 +217,7 @@ export default async function handler(request: Request, context: Context) {
   const html = await res.text();
   let out = paintShell(withUrl(html, H), H);
   let cache = false;
+  let degraded = false;
   let status = 200;
 
   try {
@@ -230,7 +231,10 @@ export default async function handler(request: Request, context: Context) {
       status = 503;
     } else {
       const filled = inject(out, data, H);
-      cache = filled !== out;
+      /* רצועת המשרדים חסרה כי ההצהרות לא נענו. 200 בלי noindex,
+         אבל לא נשמר ולא הופך לעותק האחרון. */
+      degraded = data.officesDegraded === true;
+      cache = !degraded && filled !== out;
       out = filled;
     }
   } catch {
@@ -246,6 +250,11 @@ export default async function handler(request: Request, context: Context) {
 
   const headers = new Headers(res.headers);
   headers.delete("content-length");
+  if (degraded) {
+    headers.set("Cache-Control", "no-store");
+    headers.set("Netlify-CDN-Cache-Control", "no-store");
+    return new Response(out, { status: 200, headers });
+  }
   if (cache) {
     headers.set("Netlify-CDN-Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
     headers.set("Cache-Control", "public, max-age=0, must-revalidate");

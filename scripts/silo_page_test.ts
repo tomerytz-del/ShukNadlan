@@ -692,6 +692,31 @@ function descOf(html: string): string {
   check("canonical עצמי גם עם type ו-utm", withQuery.includes(`<link rel="canonical" href="${COMM}">`) && h1Of(withQuery) === h1Of(html));
 }
 
+{
+  resetLastGood();
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("agency_members_public") && url.includes("service_markets")) {
+      return new Response("no", { status: 500 });
+    }
+    if (url.includes("/properties?")) {
+      return new Response(JSON.stringify(ROWS), {
+        status: 200,
+        headers: { "content-type": "application/json", "content-range": "0-1/2" },
+      });
+    }
+    return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const res = await handler(new Request(SITE + PATH), context());
+  const html = await res.text();
+  check("כשל בהצהרות בדף נחיתה: 200 בלי שמירה", res.status === 200 && !/noindex/.test(html)
+    && html.includes('data-ssr="1"')
+    && html.includes("/property?id=p1")
+    && res.headers.get("Cache-Control") === "no-store"
+    && res.headers.get("Netlify-CDN-Cache-Control") === "no-store"
+    && !(res.headers.get("Netlify-CDN-Cache-Control") || "").includes("max-age=3600"));
+}
+
 if (failed) {
   console.error(`\n✗ ${failed} מקרים התנהגו אחרת.`);
   process.exit(1);

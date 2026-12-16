@@ -479,6 +479,26 @@ resetLastGood();
   tib.live = was;
 }
 
+{
+  resetLastGood();
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const u = String(input);
+    if (u.includes("agency_members_public")) return new Response("no", { status: 500 });
+    const got = bodyFor(u);
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (got.range) headers["content-range"] = got.range;
+    return new Response(JSON.stringify(got.body), { status: got.status, headers });
+  }) as typeof fetch;
+  const ctx = { next: async () => new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } }) } as never;
+  const res = await handler(new Request(SITE + "/afula"), ctx);
+  const html = await res.text();
+  check("כשל בהצהרות בדף העיר: 200 בלי שמירה", res.status === 200 && !/noindex/.test(html)
+    && html.includes('data-ssr="1"')
+    && res.headers.get("Cache-Control") === "no-store"
+    && res.headers.get("Netlify-CDN-Cache-Control") === "no-store"
+    && !(res.headers.get("Netlify-CDN-Cache-Control") || "").includes("max-age=3600"));
+}
+
 if (failed) {
   console.log(`\n✗ ${failed} כשלו`);
   process.exit(1);

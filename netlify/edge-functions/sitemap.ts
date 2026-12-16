@@ -650,8 +650,9 @@ type BrokerAreas = {
   ) => Record<string, unknown>[];
 };
 
-/* ‏שליפה אחת לכל דפי המתווכים. כשל במשרדים או בהצהרות: ok=false,
-   והכתובת נשארת. כשל במיפוי הערים נופל לעיר הדף. */
+/* ‏שליפה אחת לכל דפי המתווכים. כשל במשרדים, בהצהרות או במיפוי
+   הערים: ok=false, והכתובת נשארת. נפילה לעיר אחת בלבד מוחקת דף
+   שהמשרדים בו יושבים בעיר אחרת של אותו שוק. */
 async function brokerDirectory(): Promise<{
   ok: boolean;
   agencies: Record<string, unknown>[];
@@ -669,7 +670,7 @@ async function brokerDirectory(): Promise<{
       ? sbGet(`market_cities_public?select=city_id,market_slug&market_slug=in.(${slugs.join(",")})&limit=1000`)
       : Promise.resolve({ ok: true as const, rows: [] as Record<string, unknown>[] }),
   ]);
-  if (!agencies.ok || !members.ok) return empty;
+  if (!agencies.ok || !members.ok || !cities.ok) return empty;
   const cityIds = new Map<string, string[]>();
   if (cities.ok) {
     for (const row of cities.rows) {

@@ -44,7 +44,11 @@
         var Areas = window.ShukBrokerAreas;
         var agencies = got[0] && Array.isArray(got[0].data) ? got[0].data : null;
         var members = got[1] && Array.isArray(got[1].data) ? got[1].data : null;
-        if (!Areas || !agencies || !members) return;
+        if (!members) {
+          extras.officesDegraded = true;
+          return;
+        }
+        if (!Areas || !agencies) return;
         var cities = got[2] && Array.isArray(got[2].data) ? got[2].data : [];
         extras.agencies = Areas.pickAgencies(agencies, members, page.market, Areas.cityIdsOf(cities, page.cityId)).slice(0, 48);
       }).catch(function () {}),
