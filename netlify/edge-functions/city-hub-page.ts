@@ -1,9 +1,11 @@
 /* ============================================================================
-   דף העיר /afula
+   דף העיר
    ----------------------------------------------------------------------------
-   afula.html הוא דף אחד. Netlify מגיש אותו ב-/afula (בלי rewrite של
-   /afula/*, כדי לא לבלוע את /afula/מתווכים). הפונקציה ממלאת אותו בשרת,
-   כמו silo-page.ts.
+   afula.html הוא המעטפת. Netlify מגיש אותה ב-/afula (בלי rewrite של
+   /afula/*, כדי לא לבלוע את /afula/מתווכים). טבריה: /tiberias הוא דף
+   השוק, ולכן דף העיר הוא /n/tiberias, ו-_redirects מגיש את אותה מעטפת
+   (לפני /n/*, כדי לא ליפול לדף השכונה). הפונקציה ממלאת בשרת, כמו
+   silo-page.ts.
 
    canonical מהכתובת, לפני הקריאה למסד. כשל בשליפת המודעות (timeout,
    !ok, זריקה, גוף שאינו מערך) מגיש את הדף המלא האחרון ב-200 אם נשמר.
@@ -20,6 +22,8 @@ import type { Config, Context } from "https://edge.netlify.com/v1/index.ts";
 import "../../assets/listing-media.js";
 import "../../assets/markets.js";
 import "../../assets/city-hub-render.js";
+import { applyMarketCopy } from "./lib/market-copy.ts";
+import { marketHint, registry } from "./lib/markets.ts";
 import { lastGoodKey, recall, remember, waitUntilOf } from "./lib/last-good.ts";
 
 const SITE = "https://shuknadlan.co.il";
@@ -36,6 +40,9 @@ type Spec = {
 };
 
 type Hub = {
+  path: string;
+  city: string;
+  marketSlug: string;
   h1: string;
   title: string;
   description: string;
@@ -48,8 +55,22 @@ type Hub = {
   preload: (data: Record<string, unknown>) => string;
 };
 
-function hub(): Hub {
-  return (globalThis as unknown as { ShukCityHub: Hub }).ShukCityHub;
+type HubApi = { forPath: (pathname: string) => Hub | null };
+
+function api(): HubApi | null {
+  return (globalThis as unknown as { ShukCityHub?: HubApi }).ShukCityHub || null;
+}
+
+export function normalizeHubPath(pathname: string): string {
+  let path = pathname;
+  try { path = decodeURIComponent(path); } catch { /* נשאר */ }
+  if (path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
+  return path;
+}
+
+function hubFor(pathname: string): Hub | null {
+  const lib = api();
+  return lib ? lib.forPath(normalizeHubPath(pathname)) : null;
 }
 
 function authHeaders(spec: Spec): HeadersInit {
@@ -63,7 +84,7 @@ function authHeaders(spec: Spec): HeadersInit {
   return headers;
 }
 
-async function one(spec: Spec): Promise<unknown> {
+async function one(spec: Spec, taken: Hub["taken"]): Promise<unknown> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
   try {
@@ -73,11 +94,11 @@ async function one(spec: Spec): Promise<unknown> {
       body: spec.body,
       signal: ctrl.signal,
     });
-    if (!res.ok) return hub().taken(spec, false, null, "");
+    if (!res.ok) return taken(spec, false, null, "");
     const body = await res.json();
-    return hub().taken(spec, true, body, res.headers.get("content-range") || "");
+    return taken(spec, true, body, res.headers.get("content-range") || "");
   } catch {
-    return hub().taken(spec, false, null, "");
+    return taken(spec, false, null, "");
   } finally {
     clearTimeout(timer);
   }
@@ -91,15 +112,11 @@ function text(s: string): string {
 }
 
 export function isHub(pathname: string): boolean {
-  let path = pathname;
-  try { path = decodeURIComponent(path); } catch { /* נשאר */ }
-  if (path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
-  return path === "/afula";
+  return hubFor(pathname) !== null;
 }
 
-export function withUrl(html: string): string {
-  const url = SITE + "/afula";
-  const H = hub();
+export function withUrl(html: string, H: Hub): string {
+  const url = SITE + H.path;
   return html
     .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${text(H.title)}</title>`)
     .replace(/(<meta property="og:title" content=")[^"]*(">)/, (_m, a, b) => `${a}${attr(H.title)}${b}`)
@@ -110,8 +127,25 @@ export function withUrl(html: string): string {
     .replace(/<\/head>/i, () => `<link rel="canonical" href="${attr(url)}">\n</head>`);
 }
 
-export function inject(html: string, data: Record<string, unknown>): string {
-  const H = hub();
+/* כותרת, פירור ושם השוק לפני הקריאה למסד, כדי ש-503 לא יישאר על עפולה.
+   /afula לא עובר ב-applyMarketCopy: הטקסט הקבוע שלו נשאר כמו בקובץ. */
+export function paintShell(html: string, H: Hub): string {
+  let out = html
+    .replace(/(<h1 id="hubH1">)[\s\S]*?(<\/h1>)/, (_m, a, b) => `${a}${text(H.h1)}${b}`)
+    .replace(/(<li aria-current="page"><span>)[\s\S]*?(<\/span><\/li>)/, (_m, a, b) => `${a}${text(H.city)}${b}`);
+  if (H.marketSlug) {
+    const market = registry()?.bySlug(H.marketSlug);
+    if (market) out = applyMarketCopy(out, market);
+    const hint = marketHint(H.path, H.marketSlug);
+    const anchor = /<script\s+[^>]*src="assets\/markets\.js"[^>]*><\/script>/i;
+    if (hint && anchor.test(out) && !out.includes("window.SHUK_MARKET")) {
+      out = out.replace(anchor, (tag) => `${hint}${tag}`);
+    }
+  }
+  return out;
+}
+
+export function inject(html: string, data: Record<string, unknown>, H: Hub): string {
   const box = /<div id="hubBody"[^>]*>[\s\S]*?<!--\/hub-->/;
   if (!box.test(html)) return html;
   const stats = H.statsText(data);
@@ -135,25 +169,26 @@ function failureHeaders(base: Headers, status: number): Headers {
 export default async function handler(request: Request, context: Context) {
   const res = await context.next();
   const pathname = new URL(request.url).pathname;
-  if (!isHub(pathname)) return res;
+  const H = hubFor(pathname);
+  if (!H) return res;
   const type = res.headers.get("content-type") || "";
   if (!res.ok || !type.includes("text/html")) return res;
   const html = await res.text();
-  let out = withUrl(html);
+  let out = paintShell(withUrl(html, H), H);
   let cache = false;
   let status = 200;
 
   try {
-    const specs = hub().requests();
+    const specs = H.requests();
     const raw: Record<string, unknown> = {};
     await Promise.all(specs.map(async (spec) => {
-      raw[spec.key] = await one(spec);
+      raw[spec.key] = await one(spec, H.taken);
     }));
-    const data = hub().model(raw);
+    const data = H.model(raw);
     if (!data) {
       status = 503;
     } else {
-      const filled = inject(out, data);
+      const filled = inject(out, data, H);
       cache = filled !== out;
       out = filled;
     }
@@ -180,7 +215,9 @@ export default async function handler(request: Request, context: Context) {
 }
 
 export const config: Config = {
-  /* ‏/afula בלבד. /afula/* נשאר ל-silo-page ול-brokers-page. */
-  path: ["/afula"],
+  /* ‏/afula בלבד מתוך /afula/* (השאר ל-silo ול-brokers). /n/tiberias הוא
+     דף העיר, כי /tiberias תפוס לדף השוק. /n/* האחר נשאר ל-neighborhood-page,
+     שמדלג על הנתיב הזה. */
+  path: ["/afula", "/n/tiberias"],
   cache: "manual",
 };

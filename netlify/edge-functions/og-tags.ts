@@ -620,12 +620,14 @@ const AFULA_HOODS: Record<string, string> = {
   "רובע יזרעאל": "רובע-יזרעאל",
 };
 
-/* עפולה מצביעה לדף העיר, בכל סוג עסקה. אותו נתיב ב-listingCrumbHtml
-   וב-renderPropCrumbs ב-assets/property.js. */
+/* עפולה מצביעה ל-/afula, וטבריה ל-/n/tiberias (דף העיר; /tiberias הוא השוק).
+   אותו נתיב ב-listingCrumbHtml וב-renderPropCrumbs ב-assets/property.js.
+   עיר בלי דף נשארת בלי יעד, כדי לא לפסול את ה-BreadcrumbList. */
 function cityCrumbPath(p: Record<string, unknown>): string {
   const city = String(p.city || "").trim();
-  if (city !== "עפולה") return "";
-  return "/afula";
+  if (city === "עפולה") return "/afula";
+  if (city === "טבריה") return "/n/tiberias";
+  return "";
 }
 
 /* ‏BreadcrumbList דורשת `item` לכל פריט חוץ מהאחרון, ופריט אמצעי בלי כתובת

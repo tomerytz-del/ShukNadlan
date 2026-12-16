@@ -312,6 +312,8 @@
     { slug: "tiberias", name: "טבריה", market: "tiberias",
       cityId: "7214fb88-79d7-4391-94ee-3b797b535ea3",
       home: "/tiberias",
+      /* /tiberias הוא דף השוק. דף העיר יושב ב-/n/tiberias. */
+      hub: "/n/tiberias",
       homeLabel: "טבריה והכנרת",
       hoods: [], near: [], focus: [],
       ld: "collection",

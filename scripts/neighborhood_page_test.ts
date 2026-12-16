@@ -76,6 +76,22 @@ function check(name: string, ok: boolean) {
   const res = await run(URL_HOOD, 200, HOOD);
   const html = await res.text();
   check("כותרת", html.includes("<title>גבעת המורה עפולה: דירות למכירה ומחירי עסקאות | שוק נדל״ן</title>"));
+  const Hood = (globalThis as unknown as {
+    ShukHood: { title: (d: { name: string; city: string; deals: number; slug: string }) => string };
+  }).ShukHood;
+  check("כותרות עפולה לא זזות",
+    Hood.title({ name: "גבעת המורה", city: "עפולה", deals: 3, slug: "גבעת-המורה" })
+      === "גבעת המורה עפולה: דירות למכירה ומחירי עסקאות"
+    && Hood.title({ name: "עפולה עלית", city: "עפולה", deals: 3, slug: "עפולה-עלית" })
+      === "עפולה עלית עפולה: דירות למכירה ומחירי עסקאות"
+    && Hood.title({ name: "לב העמק C1", city: "עפולה", deals: 0, slug: "לב-העמק-c1" })
+      === "לב העמק C1 עפולה (שכונת הרכבת): דירות ונכסים");
+  check("בלי עיר כפולה בכותרת",
+    Hood.title({ name: "מורדות טבריה", city: "טבריה", deals: 3, slug: "מורדות-טבריה" })
+      === "מורדות טבריה: דירות למכירה ומחירי עסקאות"
+    && Hood.title({ name: "טבריה המושבה", city: "טבריה", deals: 0, slug: "טבריה-המושבה" })
+      === "טבריה המושבה: דירות ונכסים בשכונה"
+    && !Hood.title({ name: "מורדות טבריה", city: "טבריה", deals: 1, slug: "z" }).includes("טבריה טבריה"));
   check("H1", html.includes('<h1 id="dealsH1">שכונת גבעת המורה, עפולה</h1>'));
   check("ממולא בשרת", html.includes('data-ssr="1"') && html.includes("נכסים בשכונה"));
   check("canonical מקודד מהכתובת", html.includes(`<link rel="canonical" href="${CANON}">`));
@@ -548,6 +564,34 @@ resetLastGood();
     && hoodJs.includes("a.className = 'hood-guide'")
     && hoodJs.includes("mountTopGuide(name, g.slug)")
     && hoodJs.includes("mountGuide(name, g.slug)"));
+}
+
+{
+  const tib = {
+    ...HOOD,
+    name: "מורדות טבריה",
+    slug: "מורדות-טבריה",
+    city: "טבריה",
+    city_slug: "tiberias",
+    market_slug: "tiberias",
+  };
+  const url = "https://shuknadlan.co.il/n/tiberias/" + encodeURIComponent("מורדות-טבריה");
+  const res = await run(url, 200, tib);
+  const html = await res.text();
+  const crumb = html.match(/<nav class="hood-crumbs"[\s\S]*?<\/nav>/);
+  check("פירור טבריה לדף העיר", !!crumb
+    && crumb[0].includes('href="/n/tiberias"')
+    && crumb[0].includes(">טבריה</a>")
+    && !crumb[0].includes("/deals/"));
+  check("כותרת טבריה בלי עיר כפולה", html.includes("<title>מורדות טבריה: דירות למכירה ומחירי עסקאות | שוק נדל״ן</title>")
+    && !html.includes("מורדות טבריה טבריה"));
+  const graph = JSON.parse((html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/) || [])[1] || "{}");
+  const ld = (graph["@graph"] || []).find((x: { "@type": string }) => x["@type"] === "BreadcrumbList");
+  check("JSON-LD של טבריה לדף העיר", ld && ld.itemListElement[1].item === "https://shuknadlan.co.il/n/tiberias");
+}
+{
+  const res = await handler(new Request("https://shuknadlan.co.il/n/tiberias"), context()) as Response | undefined;
+  check("דף העיר אינו נבלע כשכונה", res == null);
 }
 
 if (failed) {
