@@ -3,6 +3,7 @@
 //     node --experimental-strip-types scripts/listing_inventory_chunks_test.ts
 import assert from "node:assert/strict";
 import {
+  batchCommercial,
   batchTotal,
   CHUNK_SIZE,
   MAX_BATCH_TOTAL,
@@ -61,10 +62,18 @@ assert.deepEqual(merged, {
   removed: 4,
   new_leads: 0,
   price_changes: 3,
+  commercial: 0,
   seeded: true,
   removals_skipped: false,
   chunks: 3,
 });
+
+// מסחריות במנה: segment בלי תלות באותיות וברווחים, וכל ערך אחר אינו נספר.
+assert.equal(batchCommercial([
+  { segment: "commercial" }, { segment: " Commercial " }, { segment: "residential" },
+  { segment: 1 }, {}, null, "x",
+]), 2);
+assert.equal(batchCommercial([]), 0);
 
 // שדה חסר או לא מספרי נספר כאפס, ולא הופך את הסכום ל-NaN.
 assert.equal(mergeResults([{ added: 1 }, { added: "x" }, {}]).added, 1);

@@ -24,6 +24,19 @@ export function batchTotal(given: unknown, count: number): number | null {
   return Math.max(given, count);
 }
 
+/** כמה מהמנה סומנו segment = commercial (בלי תלות באותיות, כמו במסד). ההשלמה
+    אחרי זריעה נשפטת על המגורים בלבד, ובמנה מפוצלת החלק שבו הדירות אינו יודע
+    כמה מסחריות היו בחלקים האחרים (20280323090000). מסחרית שזוהתה רק לפי הסוג
+    אינה נספרת כאן: המסד סופר אותה בחלק שלה, והטעות היא לכיוון השלמה שקטה. */
+export function batchCommercial(items: unknown[]): number {
+  let n = 0;
+  for (const it of items) {
+    const seg = it && typeof it === "object" ? (it as Record<string, unknown>).segment : undefined;
+    if (typeof seg === "string" && seg.trim().toLowerCase() === "commercial") n++;
+  }
+  return n;
+}
+
 export interface Chunk<T> {
   items: T[];
   partial: boolean;
@@ -40,7 +53,7 @@ export function planChunks<T>(items: T[], partial: boolean, size = CHUNK_SIZE): 
   return out;
 }
 
-const SUMS = ["added", "updated", "removed", "new_leads", "price_changes"] as const;
+const SUMS = ["added", "updated", "removed", "new_leads", "price_changes", "commercial"] as const;
 
 export type SyncResult = Record<string, unknown>;
 

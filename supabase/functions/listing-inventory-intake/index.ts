@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { MAX_BODY_BYTES, readLimitedBody } from "./body.ts";
-import { batchTotal, mergeResults, planChunks, type SyncResult } from "./chunks.ts";
+import { batchCommercial, batchTotal, mergeResults, planChunks, type SyncResult } from "./chunks.ts";
 
 // ============================================================================
 // קליטת מלאי מודעות מיד2 וממדלן. הסורק שולח פעמיים ביום את מה שחי עכשיו
@@ -72,6 +72,8 @@ Deno.serve(async (req: Request) => {
   const total = batchTotal(rec.batch_total, rec.items.length);
   if (total === null) return json({ error: "invalid_batch_total" }, 400);
 
+  const commercial = batchCommercial(rec.items as unknown[]);
+
   const sb = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
   // מנה גדולה נשלחת בחלקים, כל אחד קריאה (וטרנזקציה) משלו - chunks.ts.
   const plan = planChunks(rec.items as unknown[], rec.partial === true);
@@ -83,6 +85,8 @@ Deno.serve(async (req: Request) => {
       p_items: chunk.items,
       // ההשלמה אחרי זריעה נשפטת מול המנה המלאה ולא מול החלק (chunks.ts).
       p_batch_total: total,
+      // ועל המגורים בלבד: כמה מהמנה המלאה סומנו מסחריות (chunks.ts).
+      p_batch_commercial: commercial,
       // מנה שאינה האחרונה של עיר: בלי סימון הסרות. נשלח רק כשנכון.
       ...(chunk.partial ? { p_partial: true } : {}),
     });
