@@ -270,6 +270,14 @@ test('סה"כ שיש עליו סתירה אינו מחושב מחדש מעיקר
   assert.strictEqual(c.allowed.main, 554.4);
 });
 
+test('בנוי כסה"כ בלבד (builtTotal): נשאר וחריגה מאותו חישוב; עיקרי ושירות קודמים לו', () => {
+  const r = sheet('שטחים למטרות עיקריות - על קרקעי - 100 % מתוכנית: ג/ 1\nשטחי שרות - על קרקעי - 30 % מתוכנית: ג/ 1');
+  assert.strictEqual(PS.compute(r, { area: 500, builtTotal: 140 }).remaining.total, 510);
+  assert.strictEqual(PS.compute(r, { area: 500, builtTotal: 700 }).over, true);
+  assert.strictEqual(PS.compute(r, { area: 500, builtTotal: 140, builtMain: 100, builtService: 50 }).built.total, 150);
+  assert.strictEqual(PS.compute(r, { area: 500, builtTotal: '' }).remaining.total, null);
+});
+
 test('סה"כ שחסר בדף כן מושלם מעיקרי ועוד שירות', () => {
   const r = sheet('שטחים למטרות עיקריות - על קרקעי - 100 % מתוכנית: ג/ 1\nשטחי שרות - על קרקעי - 30 % מתוכנית: ג/ 1');
   assert.strictEqual(PS.compute(r, { area: 500 }).allowed.total, 650);
