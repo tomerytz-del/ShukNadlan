@@ -225,7 +225,9 @@ resetLastGood();
     && html.includes('<a href="/" class="footer-logo"')
     && html.includes('href="/#allProps-sale"')
     && html.includes('href="/#allProps-rent"')
-    && html.includes('og:image" content="https://shuknadlan.co.il/assets/og-default.png"'));
+    && html.includes('og:image" content="https://shuknadlan.co.il/assets/og-default.png"')
+    && html.includes('<body class="land-page hub-page">')
+    && !html.includes("hub-market"));
   check("עסקאות", html.includes('href="/deals/afula"') && html.includes("120") && html.includes("980,000"));
   check("לוגו משרד", html.includes('href="/agency?slug=hadar"') && html.includes("משרד הדר") && html.includes('href="/afula/מתווכים"'));
   check("מדריך", html.includes("/article?slug=" + encodeURIComponent("מדריך-השכונות-של-עפולה-dd9519"))
@@ -294,9 +296,14 @@ resetLastGood();
     && (deskHtml.match(/class="land-card"/g) || []).length === 6);
   const css = readFileSync(new URL("../assets/city-hub.css", import.meta.url), "utf8");
   check("בטלפון מוסתרים כרטיסים 5 ו-6", css.includes("nth-child(n + 5)") && css.includes("display: none"));
-  const quick = (css.split('סינון מהיר"] a')[1] || "").split("}")[0];
-  check("צ'יפ בשורה אחת בלי גלילה", quick.includes("white-space: nowrap")
-    && css.includes('סינון מהיר"]')
+  const blocks = css.split('סינון מהיר"] a');
+  const afulaChip = (blocks[1] || "").split("}")[0];
+  const marketChip = (blocks[2] || "").split("}")[0];
+  check("עפולה: הצ'יפ נשבר כמו קודם", afulaChip.includes("white-space: normal")
+    && afulaChip.includes("padding: 8px 6px")
+    && !afulaChip.includes("nowrap"));
+  check("שוק אחר: צ'יפ בשורה אחת בלי גלילה", marketChip.includes("white-space: nowrap")
+    && css.includes("body.hub-page.hub-market .land-filters")
     && css.includes("flex-wrap: wrap")
     && css.includes("overflow-x: visible"));
 }
@@ -350,7 +357,8 @@ resetLastGood();
     && html.includes('href="/tiberias#allProps-rent"')
     && !html.includes('href="/#allProps-sale"')
     && !html.includes('href="/#allProps-rent"')
-    && html.includes('og:image" content="https://shuknadlan.co.il/assets/og-tiberias.png"'));
+    && html.includes('og:image" content="https://shuknadlan.co.il/assets/og-tiberias.png"')
+    && html.includes('<body class="land-page hub-page hub-market">'));
   const statsApi = (globalThis as unknown as {
     ShukCityHub: { forPath: (p: string) => { statsText: (d: Record<string, unknown>) => string } };
   }).ShukCityHub;

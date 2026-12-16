@@ -714,6 +714,19 @@ check("טבריה: שם השוק והעיר בטקסט הקבוע",
   && copied.includes('data-market-default-only open hidden>'));
 check("שוק שאינו חי: הטקסט הקבוע נשאר עפולה", applyMarketCopy(COPY, haifa) === COPY);
 check("עפולה: applyMarketCopy אינו נוגע", applyMarketCopy(COPY, reg.defaultMarket()) === COPY);
+const LOGOS = [
+  '<a href="/" class="logo" aria-label="שוק הנדל״ן של עפולה והסביבה - לדף הבית" data-market-aria="aria-label"></a>',
+  '<a href="/" class="back-link">דף הבית</a>',
+  '<a href="/" class="footer-logo" aria-label="שוק הנדל״ן, עפולה והעמק - לדף הבית" data-market-aria="aria-label"></a>',
+  '<a href="/#allProps-sale">למכירה</a>',
+].join("");
+const logos = applyMarketCopy(LOGOS, tib);
+check("טבריה: הלוגו לדף השוק", logos.includes('<a href="/tiberias" class="logo"')
+  && logos.includes('<a href="/tiberias" class="footer-logo"')
+  && logos.includes('<a href="/" class="back-link">')
+  && logos.includes('href="/#allProps-sale"'));
+check("עפולה: הלוגו נשאר /", applyMarketCopy(LOGOS, reg.defaultMarket()) === LOGOS);
+check("שוק שאינו חי: הלוגו נשאר /", applyMarketCopy(LOGOS, haifa) === LOGOS);
 const LD = '<script type="application/ld+json">{"alternateName": ["שוק הנדל״ן של עפולה והסביבה", "Shuk Nadlan"]}</script>';
 const ldOut = applyMarketCopy(LD, tib);
 check("JSON-LD: alternateName של טבריה", ldOut.includes("שוק הנדל״ן של טבריה והכנרת") && !ldOut.includes("עפולה"));

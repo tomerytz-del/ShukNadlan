@@ -13,6 +13,7 @@
 export type MarketCopy = {
   label: string;
   city?: string;
+  path?: string;
   live: boolean;
   isDefault: boolean;
 };
@@ -76,5 +77,12 @@ export function applyMarketCopy(html: string, m: MarketCopy): string {
   out = out.replace(/("alternateName"\s*:\s*\[[^\]]*\])/g, (block) => block.replace(OLD_LABELS, label));
   out = eachTag(out, "data-market-default-only", (tag) =>
     /\bhidden\b/.test(tag) ? tag : tag.replace(/>$/, " hidden>"));
+  /* הלוגו בכותרת ובפוטר. שאר הקישורים ל-/ נשארים. / ו-/afula לא מגיעים לכאן. */
+  if (m.path && m.path.startsWith("/") && m.path !== "/") {
+    const home = esc(m.path);
+    out = out
+      .replace(/<a href="\/" class="logo"/, `<a href="${home}" class="logo"`)
+      .replace(/<a href="\/" class="footer-logo"/, `<a href="${home}" class="footer-logo"`);
+  }
   return out;
 }
