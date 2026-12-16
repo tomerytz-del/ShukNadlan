@@ -225,7 +225,8 @@ resetLastGood();
   check("עפולה: הטקסט הקבוע לא הוחלף", html.includes('data-market-label>עפולה והעמק<')
     && html.includes('<h1 id="hubH1">נדל״ן בעפולה</h1>')
     && !html.includes("נדל״ן בטבריה")
-    && !html.includes("window.SHUK_MARKET"));
+    && !html.includes("window.SHUK_MARKET")
+    && html.includes('href="/agency-signup"'));
   check("עסקאות", html.includes('href="/deals/afula"') && html.includes("120") && html.includes("980,000"));
   check("לוגו משרד", html.includes('href="/agency?slug=hadar"') && html.includes("משרד הדר") && html.includes('href="/afula/מתווכים"'));
   check("מדריך", html.includes("/article?slug=" + encodeURIComponent("מדריך-השכונות-של-עפולה-dd9519"))
@@ -323,7 +324,9 @@ resetLastGood();
     && html.includes('data-ssr="1"'));
   check("טבריה: שם השוק במעטפת", html.includes('data-market-label>טבריה והכנרת<')
     && html.includes('window.SHUK_MARKET={"slug":"tiberias"}')
-    && html.includes('data-market-default-only open hidden'));
+    && html.includes('data-market-default-only open hidden')
+    && html.includes('href="/for-brokers"')
+    && !html.includes('href="/agency-signup"'));
   const hub = (html.split('id="hubBody"')[1] || "").split("<!--/hub-->")[0];
   check("טבריה: קישורים לעיר, לא לעפולה", html.includes('href="/deals/tiberias"')
     && html.includes('href="/tiberias/דירות-למכירה"')
@@ -414,6 +417,29 @@ resetLastGood();
   (globalThis as unknown as { ShukBrokerAreas?: unknown }).ShukBrokerAreas = saved;
   const slugs = (filtered.agencies || []).map((row) => row.slug);
   check("בלי מודול האזורים נשארת עיר השוק", slugs.join(",") === "in-city");
+}
+
+{
+  resetLastGood();
+  const markets = (globalThis as unknown as {
+    ShukMarkets: { bySlug: (slug: string) => { live: boolean } };
+    ShukCityHub: { forPath: (p: string) => unknown };
+  });
+  const tib = markets.ShukMarkets.bySlug("tiberias");
+  const was = tib.live;
+  tib.live = false;
+  mode = "ok";
+  const res = await run(SITE + "/n/tiberias");
+  const html = await res.text();
+  check("שוק שאינו חי: 404", res.status === 404
+    && /noindex/.test(html)
+    && !html.includes('data-ssr="1"')
+    && res.headers.get("Cache-Control") === "no-store"
+    && res.headers.get("Netlify-CDN-Cache-Control") === "no-store"
+    && !res.headers.get("Retry-After"));
+  check("שוק שאינו חי: forPath ריק, עפולה נשארת", markets.ShukCityHub.forPath("/n/tiberias") === null
+    && markets.ShukCityHub.forPath("/afula") !== null);
+  tib.live = was;
 }
 
 if (failed) {

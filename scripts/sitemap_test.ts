@@ -501,6 +501,21 @@ check("מסחרי בלי מלאי יורד מה-sitemap", !noComm.includes("נד
   check("פרויקט ישן לא מחליף תאריך ידני חדש יותר", lm("/projects") === "2026-11-18", String(lm("/projects")));
 }
 
+{
+  const markets = (globalThis as unknown as { ShukMarkets: { bySlug: (slug: string) => { live: boolean } } }).ShukMarkets;
+  const tib = markets.bySlug("tiberias");
+  const was = tib.live;
+  tib.live = true;
+  resetLastGood();
+  const on = await run(DEALS_ROW);
+  check("דף עיר של שוק חי נכנס ל-sitemap", on.res.status === 200 && on.html.includes("https://shuknadlan.co.il/n/tiberias"));
+  tib.live = false;
+  resetLastGood();
+  const off = await run(DEALS_ROW);
+  check("דף עיר של שוק שאינו חי אינו ב-sitemap", off.res.status === 200 && !off.html.includes("/n/tiberias"));
+  tib.live = was;
+}
+
 if (failed) {
   console.error(`\n✗ ${failed} בדיקות נכשלו.`);
   process.exit(1);
