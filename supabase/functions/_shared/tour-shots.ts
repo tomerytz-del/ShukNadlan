@@ -119,8 +119,9 @@ function edgePassages(e: { axis: "h" | "v"; c: number; lo: number; hi: number },
     covered.push([a, b]);
     for (const o of w.o || []) {
       if (o[0] === "w") continue;
-      const oa = Math.max(o[1], e.lo), ob = Math.min(o[2], e.hi);
-      if (ob - oa > 0) out.push({ at: (o[1] + o[2]) / 2, c: wc, type: o[0] });
+      // פתח ששייך לגבול הזה: האמצע שלו עליו (דלת בפינה לא נותנת מעבר גם לחדר השכן)
+      const mid = (o[1] + o[2]) / 2;
+      if (mid >= e.lo && mid <= e.hi) out.push({ at: mid, c: wc, type: o[0] });
     }
   }
   covered.sort((p, q) => p[0] - q[0]);
@@ -276,6 +277,16 @@ export function planShots(model: PlanModel, settings: { scale?: number; start?: 
     adj[d].push({ to: e, x: last.x, y: last.y });
   }
 
+  for (let d = 0; d < adj.length; d++) {
+    // שתי הזזות לאותה מרפסת הן תגית אחת: הקרובה לנקודה
+    const best = new Map<number, Edge>();
+    for (const e of adj[d]) {
+      const b = best.get(e.to);
+      if (!b || Math.hypot(e.x - drafts[d].x, e.y - drafts[d].y) < Math.hypot(b.x - drafts[d].x, b.y - drafts[d].y)) best.set(e.to, e);
+    }
+    adj[d] = [...best.values()];
+  }
+
   // 5. סדר (לעומק, חדרים לפני המשך המסדרון) והחלל הראשון: זה שבו מתחיל הסיור התלת-ממדי
   const st = settings.start;
   const startPiece = st ? pieces.findIndex((p) => inRect(p.r, st.x, st.y)) : -1;
@@ -304,7 +315,13 @@ export function planShots(model: PlanModel, settings: { scale?: number; start?: 
   for (const d of order) {
     const at = parentAt.get(d), dr = drafts[d];
     if (!at || !bedHit(model, dr.x, dr.y, scale)) continue;
-    const r = pieces[dr.piece].r, [px, py] = at;
+    const [px, py] = at;
+    const onEdge = (k: number) => {
+      const q = pieces[k].r;
+      return ((Math.abs(py - q[1]) <= TOL || Math.abs(py - q[3]) <= TOL) && px >= q[0] - TOL && px <= q[2] + TOL) ||
+        ((Math.abs(px - q[0]) <= TOL || Math.abs(px - q[2]) <= TOL) && py >= q[1] - TOL && py <= q[3] + TOL);
+    };
+    const r = pieces[onEdge(dr.piece) ? dr.piece : (spaces[dr.space].pieces.find(onEdge) ?? dr.piece)].r;
     const horizDoor = Math.abs(py - r[1]) <= TOL || Math.abs(py - r[3]) <= TOL;
     const inward = 70 / scale, side = 35 / scale;
     if (horizDoor) {
@@ -319,13 +336,13 @@ export function planShots(model: PlanModel, settings: { scale?: number; start?: 
   // 7. מזהים, כותרות, כיוון פתיחה ושטח
   const ids = new Map<number, string>(), titles = new Map<number, string>();
   const used = new Map<string, number>();
-  const bedrooms = order.filter((d) => spaces[drafts[d].space].kind === "bedroom")
-    .sort((p, q) => model.rooms.indexOf(pieces[drafts[p].piece].room) - model.rooms.indexOf(pieces[drafts[q].piece].room));
+  const bedrooms = [...new Set(order.filter((d) => spaces[drafts[d].space].kind === "bedroom").map((d) => drafts[d].space))]
+    .sort((p, q) => model.rooms.indexOf(pieces[spaces[p].pieces[0]].room) - model.rooms.indexOf(pieces[spaces[q].pieces[0]].room));
   for (const d of order) {
     const sp = spaces[drafts[d].space];
     let base = IDS[sp.kind], title = TITLES[sp.kind] ?? sp.name;
     const nb = adj[d].map((e) => spaces[drafts[e.to].space]);
-    if (sp.kind === "bedroom") base = `bed${bedrooms.indexOf(d) + 1}`;
+    if (sp.kind === "bedroom") base = `bed${bedrooms.indexOf(drafts[d].space) + 1}`;
     if (sp.kind === "bath" && nb.length && nb.every((s) => s.kind === "master")) { base = "mbath"; title = "מקלחת הורים"; }
     if (sp.kind === "corridor" && order.some((o) => o !== d && drafts[o].space === drafts[d].space && order.indexOf(o) < order.indexOf(d))) {
       const rooms = nb.filter((s) => s.kind !== "corridor");
@@ -333,7 +350,7 @@ export function planShots(model: PlanModel, settings: { scale?: number; start?: 
     }
     const n = (used.get(base) ?? 0) + 1;
     used.set(base, n);
-    ids.set(d, n === 1 ? base : `${base}${n}`);
+    ids.set(d, n === 1 ? base : `${base}_${n}`);
     titles.set(d, title);
   }
 
@@ -359,7 +376,7 @@ export function planShots(model: PlanModel, settings: { scale?: number; start?: 
     let area: number | null = null;
     if (sp.kind !== "corridor" && !areaShown.has(dr.space)) {
       areaShown.add(dr.space);
-      const sqm = sp.pieces.reduce((s, k) => s + pieces[k].area, 0) * scale * scale / 10000;
+      const sqm = unionArea(sp.pieces.map((k) => pieces[k].r)) * scale * scale / 10000;
       area = sqm >= 10 ? Math.round(sqm) : Math.round(sqm * 10) / 10;
     }
     return {
@@ -375,9 +392,27 @@ export function planShots(model: PlanModel, settings: { scale?: number; start?: 
         .filter((l) => l.to),
     };
   });
-  const reached = new Set(order.map((d) => drafts[d].space));
-  const unreached = spaces.filter((_, s) => !reached.has(s)).map((s) => s.name);
+  // חלל שאחת הנקודות שלו לא הושגה נחשב לא מושג: נקודה לא נעלמת בשקט
+  const inOrder = new Set(order);
+  const missing = new Set(drafts.filter((_, d) => !inOrder.has(d)).map((d) => d.space));
+  const unreached = spaces.filter((_, s) => missing.has(s) || !drafts.some((d) => d.space === s)).map((s) => s.name);
   return { shots, unreached };
+}
+
+function unionArea(rs: Rect[]): number {
+  const xs = [...new Set(rs.flatMap((r) => [r[0], r[2]]))].sort((a, b) => a - b);
+  let sum = 0;
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const mx = (xs[i] + xs[i + 1]) / 2;
+    const ys = rs.filter((r) => r[0] <= mx && mx <= r[2]).map((r) => [r[1], r[3]]).sort((a, b) => a[0] - b[0]);
+    let len = 0, lo = -Infinity, hi = -Infinity;
+    for (const [a, b] of ys) {
+      if (a > hi) { len += hi - lo > 0 ? hi - lo : 0; lo = a; hi = b; } else hi = Math.max(hi, b);
+    }
+    len += hi - lo > 0 ? hi - lo : 0;
+    sum += len * (xs[i + 1] - xs[i]);
+  }
+  return sum;
 }
 
 function rectsOverlap(A: Rect, B: Rect): boolean {

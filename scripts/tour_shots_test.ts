@@ -176,6 +176,41 @@ test("שני חדרים באותו שם עם קיר ביניהם הם שני ח�
   assert.equal(p.shots.find((s) => s.id === "bed1")!.area, 6);
 });
 
+test("שני פתחים לאותו חדר הם תגית אחת, הקרובה לנקודה", () => {
+  const m = small({ walls: [
+    { v: 600, a: 0, b: 400, t: "int", o: [["d", 150, 230], ["d", 300, 380]] },
+    { h: 0, a: 0, b: 900, t: "ext", o: [["s", 100, 500]] },
+  ] });
+  const l = planShots(m, { scale: 1 }).shots.find((s) => s.id === "living")!;
+  assert.equal(l.links.length, 1);
+  assert.deepEqual([l.links[0].x, l.links[0].y], [600, 190]);
+});
+
+test("דלת שאמצעה מחוץ לגבול אינה מעבר לחדר השכן", () => {
+  // הדלת 560-620 בקיר האופקי: האמצע (590) אצל החדר השמאלי בלבד
+  const m = small({
+    rooms: [
+      { id: "living1", name: "סלון", f: "tile", r: [[0, 400, 900, 600]] },
+      { id: "bedroom1", name: "חדר", f: "wood", r: [[0, 0, 600, 400]] },
+      { id: "bedroom2", name: "חדר", f: "wood", r: [[600, 0, 900, 400]] },
+    ],
+    walls: [
+      { h: 400, a: 0, b: 900, t: "int", o: [["d", 560, 620], ["d", 700, 780]] },
+      { v: 600, a: 0, b: 400, t: "int" },
+    ],
+  });
+  const l = planShots(m, { scale: 1 }).shots.find((s) => s.id === "living")!;
+  assert.deepEqual(l.links.map((k) => [k.to, k.x]).sort(), [["bed1", 590], ["bed2", 740]]);
+});
+
+test("שטח של חלל משני מלבנים חופפים נספר פעם אחת", () => {
+  const m = small({ rooms: [
+    { id: "living1", name: "סלון", f: "tile", r: [[0, 0, 400, 400], [300, 0, 600, 400]] },
+    { id: "bedroom1", name: "חדר", f: "wood", r: [[600, 0, 900, 400]] },
+  ] });
+  assert.equal(planShots(m, { scale: 1 }).shots.find((s) => s.id === "living")!.area, 24);
+});
+
 console.log(`✓ ${passed} בדיקות`);
 for (const s of plan.shots) {
   const [x, y, yaw] = PILOT[s.id];
