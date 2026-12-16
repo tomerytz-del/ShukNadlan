@@ -211,7 +211,7 @@ resetLastGood();
   check("ממולא", html.includes('id="hubBody" data-ssr="1"'));
   check("בלי noindex", !/noindex/.test(html));
   check("פירורים", html.includes('href="/">דף הבית</a>') && html.includes(">עפולה</span>"));
-  check("שורת נתונים", html.includes("8 מודעות") && html.includes("1 משרדים") && html.includes("2 שכונות"));
+  check("שורת נתונים", html.includes("8 מודעות") && html.includes("משרד אחד") && html.includes("2 שכונות"));
   check("קישורי קטגוריה", ["/afula/דירות-למכירה", "/afula/דירות-3-חדרים", "/afula/דירות-4-חדרים", "/afula/דירות-5-חדרים", "/afula/בתים-פרטיים", "/afula/נדלן-מסחרי", "/afula/מתווכים"].every((p) => html.includes('href="' + p + '"')));
   check("צ'יפ בלי מספר כשאין", html.includes(">4 חדרים</span></a>") || html.includes(">4 חדרים</span> </a>") || /4 חדרים<\/span><\/a>/.test(html));
   check("צ'יפ עם מספר", html.includes(">3 חדרים</span>"));
