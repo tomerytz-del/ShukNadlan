@@ -756,7 +756,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <div class="base-item">
         <span class="ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="0.8" fill="currentColor"/></svg></span>
         <h3>מנוע התאמות ללקוחות</h3>
-        <p>כל לקוח/ה שלך נבדק/ת לא רק מול הנכסים שבמערכת, אלא גם מול המודעות הפעילות ביד2 ובמדלן ומול פוסטים של בעלי נכסים בקבוצות הפייסבוק. מקבלים סיכום של ההתאמות, והתראה כשמודעה שמתאימה ללקוח/ה יורדת במחיר. ולכל לקוח/ה מיניסייט אישי ממותג עם הנכסים שמתאימים לו/ה, "אהבתי" ושאלה על כל נכס.</p>
+        <p>כל לקוח/ה שלך נבדק/ת מול הנכסים שבמערכת, וגם מול המודעות הפעילות ביד2 ובמדלן ופוסטים של בעלי נכסים בקבוצות הפייסבוק. סיכום ההתאמות מגיע שלוש פעמים ביום, במקום צלצול על כל התאמה. ולכל לקוח/ה מיניסייט אישי ממותג עם הנכסים שמתאימים לו/ה, "אהבתי" ושאלה על כל נכס.</p>
       </div>
       <div class="base-item">
         <span class="ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></span>
@@ -767,6 +767,57 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <span class="ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/><path d="M16 9h2a2 2 0 0 1 2 2v10"/><path d="M8 7h4M8 11h4M8 15h4"/><path d="M2.5 21h19"/></svg></span>
         <h3>ניהול משרד וצוות</h3>
         <p>דאשבורד ניהולי עם הביצועים של כל יועץ/ת, ומנטור AI שבועי למנהלי הצוותים ולבעלי המשרד. הזמנת יועצים בקישור, מסירת לקוח/ה, נכס או ליד, ייבוא מאקסל ומהטלפון, ומדבקת QR לשלט.</p>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ‏השוק כולו, אצלך: מה המערכת יודעת על השוק שמחוץ לפלטפורמה, ומה היא נותנת
+       לשיחה עם בעלים. כל משפט מגובה (16.12.2026): התאמות מהלוחות ומפייסבוק -
+       agent_client_board_matches ו-client_demand_matches, בלי גייט
+       (docs/listing-inventory.md, docs/scraped-leads.md); מודעה חדשה -
+       scraped_lead_notify_demand ו-board_listing_client_fit, לא ליד בתשלום;
+       ירידת מחיר - board_price_drop (‏board_price_drop_enabled = 1); הדוח לבעלים -
+       owner_report_create, כל המסלולים (docs/owner-report.md); ההיצע בלוחות -
+       propertyBoardSupply, בחלון הדוח ובכרטיס הנכס; CMA ומידע תכנוני - mid/premium,
+       כמו בשורות COMPARE. מי שמכבה אחד מהם מוריד/ה את הכרטיס באותו יום. -->
+  <section class="wrap sec" id="market" aria-labelledby="marketTitle">
+    <div class="sec-head">
+      <span class="pill green">כלול בכל מסלול · גם ב-Pay&amp;GO</span>
+      <h2 id="marketTitle">כל השוק, לא רק מה שבמערכת:<br>יודעים ראשונים, מגיעים עם מספרים</h2>
+      <p>המערכת עוקבת אחרי המודעות ביד2 ובמדלן ואחרי קבוצות הפייסבוק באזור, ומחברת אותן ללקוחות ולנכסים שלך. בלי לפנות לבעלי המודעות בשמך.</p>
+    </div>
+    <div class="base-grid">
+      <div class="base-item">
+        <span class="ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 12l5-5"/><circle cx="12" cy="12" r="4"/></svg></span>
+        <h3>הלקוחות שלך מול כל השוק</h3>
+        <p>גם מודעה שלא נמצאת במערכת יכולה להיות הדירה של הלקוח/ה שלך. כל כרטיס לקוח/ה נבדק מול המודעות הפעילות ביד2 ובמדלן ומול פוסטים של בעלי נכסים בקבוצות הפייסבוק, באותו דירוג כמו הנכסים במערכת, עם הסיבה לכל התאמה.</p>
+      </div>
+      <div class="base-item">
+        <span class="ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></span>
+        <h3>מודעה חדשה של בעלים? יודעים למי היא מתאימה</h3>
+        <p>כשעולה ביד2 או במדלן מודעה חדשה באזור שלך, מגיעה התראה עם המיקום, החדרים והמחיר. אם היא מתאימה ללקוח/ה שלך, כתוב בהתראה למי ובאיזה אחוז. בלי תשלום על ליד.</p>
+      </div>
+      <div class="base-item">
+        <span class="ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l6 6 4-4 8 8"/><path d="M21 10v6h-6"/></svg></span>
+        <h3>התראה על ירידת מחיר</h3>
+        <p>מודעה ביד2 או במדלן שמתאימה ללקוח/ה שלך ירדה במחיר? מקבלים התראה אחת ביום עם המחיר הקודם, המחיר החדש ושם הלקוח/ה, וזו סיבה טובה להרים טלפון.</p>
+      </div>
+      <div class="base-item">
+        <span class="ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 17v-3M12 17v-6M16 17V8"/></svg></span>
+        <h3>דוח שבועי לבעל הנכס</h3>
+        <p>בלחיצה מכרטיס הנכס: מבקרים, צפיות ופניות בשבוע האחרון מול השבוע שלפניו, וכמה נכסים דומים בעיר קיבלו פחות צפיות. הדוח יוצא ממך, בוואטסאפ או במייל ועם הערה אישית שלך, ומראה לבעלים שהנכס עובד.</p>
+      </div>
+      <div class="base-item">
+        <span class="ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M7 21h10"/><path d="M5 7h14"/><path d="M5 7l-3 6a3 3 0 0 0 6 0zM19 7l-3 6a3 3 0 0 0 6 0z"/></svg></span>
+        <h3>המחיר של הנכס מול הלוחות</h3>
+        <p>לכל נכס שלך: כמה מודעות דומות יש ביד2 ובמדלן, המחיר המבוקש החציוני, ואיפה המחיר שלך ביניהן. הנתון מוצג לך בלבד, כדי שתבחר/י אם ומתי לדבר על מחיר.</p>
+      </div>
+      <div class="base-item">
+        <span class="ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg></span>
+        <h3>דוח CMA ומידע תכנוני</h3>
+        <p>דוח השוואת שוק מעסקאות רשמיות שנסגרו, עם ההיצע בלוחות, ומידע תכנוני על הגוש והחלקה. מגיעים לפגישת הגיוס עם מספרים, לא עם תחושה.</p>
+        <span class="tier-note">ב-PROFESSIONAL וב-Elite</span>
       </div>
     </div>
   </section>
@@ -1533,6 +1584,11 @@ const COMPARE = [
        ירידת מחיר (board_price_drop_enabled) דלוקה מ-7.12.2026. */
     ['התאמות ללקוחות שלך גם ממודעות פעילות ביד2 ובמדלן ומפוסטים בקבוצות הפייסבוק, והתראה כשמודעה מתאימה יורדת במחיר', true, true, true],
     ['חיפוש חופשי במודעות הפעילות ביד2 ובמדלן מתוך ה-CRM', true, true, true],
+    /* client_match_digest_run - בלי גייט (docs/client-matching.md). */
+    ['סיכום התאמות שלוש פעמים ביום, במקום התראה על כל התאמה', true, true, true],
+    /* owner_report_create - כל המסלולים (docs/owner-report.md). */
+    ['דוח שבועי לבעל הנכס - צפיות, פניות והשוואה לשוק, נשלח ממך בוואטסאפ או במייל', true, true, true],
+    ['המחיר של הנכס מול מודעות דומות ביד2 ובמדלן - לעיניך בלבד', true, true, true],
     /* פתוח לכל המסלולים, בלי גייט (docs/client-showcase.md). */
     ['מיניסייט אישי ללקוח/ה - הנכסים המתאימים בעמוד ממותג, עם "אהבתי" ושאלה על כל נכס', true, true, true],
     ['למנהל/ת המשרד: מסירת לקוח/ה, נכס או ליד לסוכן/ת, וייצוא הנכסים והלקוחות לאקסל', true, true, true],
@@ -1660,6 +1716,11 @@ const COMPARE = [
     /* ביקוש פתוח (docs/scraped-leads.md): הרשימה האנונימית ו"אני פונה" פתוחים לכל
        המסלולים; הליד המלא אחרי הסכמה עובר באותם כללי מחיר של שורות הלידים למעלה. */
     ['ביקוש פתוח מקבוצות הפייסבוק והמרקטפלייס - בעלי נכסים ומחפשי דירה באזור, אנונימי, עם כפתור "אני פונה"', true, true, true],
+    /* scraped_lead_notify_demand: לידים מיד2 ומדלן אינם נמכרים ואינם מחויבים
+       (CLAUDE.md, Listing inventory, כלל 3). */
+    ['התראה על מודעה חדשה של בעלים ביד2 ובמדלן באזור שלך, עם הלקוח/ה שהיא מתאימה לו/ה - ללא עלות', true, true, true],
+    /* _lead_report_apply - חלון 48 שעות, אוטומטי עד תקרת הניצול (docs/lead-refunds.md). */
+    ['ליד לא תקין? דיווח תוך 48 שעות, והסכום חוזר לארנק', true, true, true],
     ['חנות הלידים - משכנתאות, חיפושים שמורים ולידים חיצוניים',
       'בתשלום לפי ליד', 'בתשלום לפי ליד', 'בתשלום לפי ליד'],
   ]],
