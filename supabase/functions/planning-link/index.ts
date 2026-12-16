@@ -5,6 +5,9 @@
 // שולחת קישור לדף קטן שעושה את זה בדפדפן של הסוכן/ת. הפונקציה הזו:
 //
 //   open      - הכתובת של הקישור (‏planning_link_open). קישור לא תקין / שפג -> 404.
+//               קישור של גוש/חלקה שעוד לא נענה מקבל גם parcel_point: מרכז החלקה מהשכבה
+//               הפתוחה (‏parcel_open_of, data.gov.il - לא GovMap), לגיבוי כשהחיפוש של
+//               GovMap אינו מוצא חלקה קיימת (16712/155, ‏16.12.2026).
 //   complete  - התוצאה מהדפדפן: נשמרת (‏planning_link_complete -> _govmap_address_store),
 //               ומקבלת את סוג הבעלות מהטאבו (‏land_ownership_of) להצגה בדף.
 //               "לא נמצא" נשמר עם הסיבה (‏result = { not_found, reason }).
@@ -70,6 +73,17 @@ async function ownershipOf(supabase: any, gush: string | null, helka: string | n
   const row = data as { ownership: string; mixed_units: boolean; as_of: string | null };
   const type = OWNERSHIP_LABEL[row.ownership];
   return type ? { type, mixed_units: !!row.mixed_units, as_of: row.as_of ? String(row.as_of).slice(0, 10) : null } : null;
+}
+
+/** מרכז החלקה מהשכבה הפתוחה (‏parcels_open), או null. רק המספרים: הדפדפן ממיר ל-ITM
+ *  ושואל את השכבות של GovMap בנקודה, והחלקה שם חייבת להיות זו שביקשו (‏strict). */
+// deno-lint-ignore no-explicit-any
+async function parcelPoint(supabase: any, link: Record<string, unknown>) {
+  if (link.done || !link.gush || !link.helka) return null;
+  const { data, error } = await supabase.rpc("parcel_open_of", { p_gush: String(link.gush), p_helka: String(link.helka) });
+  if (error) console.warn("planning-link parcel_open_of:", error.message);
+  const lat = Number(data?.lat), lng = Number(data?.lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
 }
 
 /** הדף השמור של הסוכן/ת לחלקה של הקישור. כשל כאן אינו מפיל את הדף: בלי זכויות הוא עדיין עובד. */
@@ -170,7 +184,8 @@ Deno.serve(async (req: Request) => {
     const [{ data, error }, sheet] = await Promise.all([
       supabase.rpc("planning_link_open", { p_id: k }), savedSheet(supabase, k)]);
     if (error) return TEMPORARY();
-    return data ? json({ link: data, sheet }) : gone();
+    if (!data) return gone();
+    return json({ link: data, sheet, parcel_point: await parcelPoint(supabase, data) });
   }
 
   if (body.action === "complete") {

@@ -839,6 +839,20 @@
        ambiguous_parcel   - נקודת כתובת עם שתי חלקות ויותר בטווח (לא מנחשים)
      עד 18.11.2026 שלושתם היו null אחד, ודף הבדיקה אמר על כולם "GovMap לא מצא
      את הכתובת" - גם כשהכתובת נמצאה. */
+  /* גיבוי לחיפוש הגוש/חלקה: מרכז החלקה מהשכבה הפתוחה (‏parcels_open), שהשרת מצרף
+     לקישור (‏planning-link, ‏parcel_point). החיפוש של GovMap לא מצא את 16712/155 -
+     חלקה רשומה שהכתובת שלה נמצאת (16.12.2026). הנקודה עוברת ב-strict כמו נקודה
+     מהחיפוש: רק החלקה שביקשנו מתקבלת, ומרכז שנפל על שכנה נותן offPoint או "לא נמצא".
+     מחוץ לתיבת ישראל (צירים הפוכים) - null. */
+  function parcelPointItm(p) {
+    var lat = p && Number(p.lat), lng = p && Number(p.lng);
+    if (!(lat > 29 && lat < 33.5 && lng > 34 && lng < 36)) return Promise.resolve(null);
+    return projReady().then(function (proj4) {
+      var xy = proj4('WGS84', ITM_DEF, [lng, lat]);
+      return { x: xy[0], y: xy[1] };
+    });
+  }
+
   function addressRecordWhy(r) {
     var pinSource = 'address';
     var hasAddress = !!(r.street && r.house_number);
@@ -849,7 +863,9 @@
       // הכתובת אינה בשכבת הכתובות: הגוש והחלקה שבעסקה עצמה
       if (pt || !(r.gush && r.helka)) return pt;
       pinSource = 'parcel';
-      return lookupParcel(r.gush, r.helka);
+      return lookupParcel(r.gush, r.helka).then(function (found) {
+        return found || parcelPointItm(r.parcel_point);
+      });
     }).then(function (pt) {
       if (!pt) return { record: null, reason: pinSource === 'parcel' ? 'no_parcel' : 'no_address' };
       return planningAtWhy(pt, wantOf(r), pinSource === 'parcel').then(function (at) {

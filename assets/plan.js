@@ -285,7 +285,8 @@
     let link;
     try {
       const opened = await call('open');
-      link = opened.link;
+      // מרכז החלקה מהשכבה הפתוחה, כשהחיפוש של GovMap לא מוצא את הגוש/חלקה (‏govmap.js)
+      link = Object.assign({}, opened.link, opened.parcel_point ? { parcel_point: opened.parcel_point } : null);
       // דף מידע שכבר הועלה לחלקה. רק לקישור שנענה: עד אז המסד אינו יודע את החלקה
       if (link.done) takeSheet(opened);
     } catch(err) {
