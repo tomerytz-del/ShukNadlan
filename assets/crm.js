@@ -2613,7 +2613,7 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
       sb.from('cities').select('name, market_slug').eq('id', agency.city_id).maybeSingle()
         .then(({ data }) => {
           if (data?.name) window.currentAgencyCityName = data.name;
-          if (data?.market_slug) pointSiteLinkToMarket(data.market_slug);
+          if (data) pointSiteLinkToMarket(data.market_slug);
         })
         .catch(() => {});
     }
@@ -8189,16 +8189,37 @@ async function loadAllNeighborhoods(){
 }
 
 /* סמל הבית בכותרת (.crm-home) מוביל לדף השוק של המשרד - סוכן/ת בטבריה
-   ל-/tiberias ולא לדף הבית, שבלי עוגיית שוק הוא עפולה והעמק. רק לשוק
-   שבאוויר: שוק שעוד לא נפתח מגיש "נפתחים בקרוב", ואז עדיף דף הבית. נקרא
-   מהשאילתה של עיר המשרד, ובכל כשל הקישור נשאר "/". docs/regional-pages.md */
+   ל-/tiberias, ובעפולה ל-"/". שוק שעוד לא באוויר, או משרד בלי שוק - שוק
+   ברירת המחדל. ‏"/" לבדו אינו מספיק: ה-edge מפנה אותו לפי עוגיית השוק
+   האחרון (`shuk_market`, ‏search-pages.ts), וביקור אחד ב-/tiberias שמר
+   אותה - כך סוכן/ת מעפולה נשלח/ה לטבריה. לכן הלחיצה כותבת את העוגייה
+   לשוק של הסוכן/ת לפני הניווט, באותה צורה כמו `writeMarketCookie` ב-
+   assets/city-context.js. לא `/?region=`: ‏Netlify מחזיר את ה-query
+   להפניה שאין לה, ו-`/?region=afula-emek` נכנס ללולאה. בכל כשל הקישור
+   נשאר "/". docs/regional-pages.md */
 function pointSiteLinkToMarket(slug){
   crmNeedThen('markets', () => {
-    const m = window.ShukMarkets && window.ShukMarkets.bySlug(slug);
-    if (!m || !m.live || !m.path) return;
-    document.querySelectorAll('a.crm-home').forEach(a => { a.href = m.path; });
+    const M = window.ShukMarkets;
+    if (!M) return;
+    const own = slug ? M.bySlug(slug) : null;
+    const m = own && own.live && own.path ? own : M.defaultMarket();
+    if (!m || !m.path) return;
+    document.querySelectorAll('a.crm-home').forEach(a => {
+      a.href = m.path;
+      a.dataset.market = m.slug;
+    });
   });
 }
+function rememberSiteMarket(e){
+  const a = e.target.closest && e.target.closest('a.crm-home[data-market]');
+  if (!a || !/^[a-z0-9-]+$/.test(a.dataset.market)) return;
+  try {
+    document.cookie = 'shuk_market=' + encodeURIComponent(a.dataset.market + '|choice') +
+      '; Max-Age=31536000; Path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+  } catch {}
+}
+document.addEventListener('click', rememberSiteMarket);
+document.addEventListener('auxclick', rememberSiteMarket);
 
 /* השוק של הסוכן/ת: לפי העיר של המשרד. משרד בלי עיר רשומה (או עיר שאינה
    בשום שוק) - שוק ברירת המחדל, כמו שדף הבית עושה לגולש/ת בלי מיקום. */
