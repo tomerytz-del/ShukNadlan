@@ -5,7 +5,7 @@
 // שולחת קישור לדף קטן שעושה את זה בדפדפן של הסוכן/ת. הפונקציה הזו:
 //
 //   open      - הכתובת של הקישור (‏planning_link_open). קישור לא תקין / שפג -> 404.
-//               קישור של גוש/חלקה שעוד לא נענה מקבל גם parcel_point: מרכז החלקה מהשכבה
+//               קישור של גוש/חלקה שעוד לא נענה מקבל ב-link גם parcel_point: מרכז החלקה מהשכבה
 //               הפתוחה (‏parcel_open_of, data.gov.il - לא GovMap), לגיבוי כשהחיפוש של
 //               GovMap אינו מוצא חלקה קיימת (16712/155, ‏16.12.2026).
 //   complete  - התוצאה מהדפדפן: נשמרת (‏planning_link_complete -> _govmap_address_store),
@@ -180,12 +180,13 @@ Deno.serve(async (req: Request) => {
   if (!TOKEN_RE.test(k)) return json({ error: "unauthorized" }, 401);
 
   if (body.action === "open") {
-    // שתי הקריאות צריכות רק את הקישור, ולכן יוצאות יחד.
+    // הדף השמור צריך רק את הקישור, ונקודת הגיבוי את הגוש/חלקה שבו: שתיהן יחד.
     const [{ data, error }, sheet] = await Promise.all([
-      supabase.rpc("planning_link_open", { p_id: k }), savedSheet(supabase, k)]);
+      supabase.rpc("planning_link_open", { p_id: k }).then(async (r: { data: Record<string, unknown> | null; error: unknown }) =>
+        r.data ? { ...r, data: { ...r.data, parcel_point: await parcelPoint(supabase, r.data) } } : r),
+      savedSheet(supabase, k)]);
     if (error) return TEMPORARY();
-    if (!data) return gone();
-    return json({ link: data, sheet, parcel_point: await parcelPoint(supabase, data) });
+    return data ? json({ link: data, sheet }) : gone();
   }
 
   if (body.action === "complete") {

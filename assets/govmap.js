@@ -428,9 +428,14 @@
 
   /** אותו דבר מ-lat/lng - לנכס שכבר יש לו פין (עפולה, וההשלמה לנכסים קיימים). */
   function plansAtLatLng(lat, lng) {
+    return itmOf(lat, lng).then(plansAt);
+  }
+
+  /** {lat, lng} -> נקודה ב-ITM. הכיוון ההפוך של latLngOf; ‏proj4 מקבל [lng, lat]. */
+  function itmOf(lat, lng) {
     return projReady().then(function (proj4) {
       var xy = proj4('WGS84', ITM_DEF, [Number(lng), Number(lat)]);
-      return plansAt({ x: xy[0], y: xy[1] });
+      return { x: xy[0], y: xy[1] };
     });
   }
 
@@ -846,11 +851,7 @@
      מחוץ לתיבת ישראל (צירים הפוכים) - null. */
   function parcelPointItm(p) {
     var lat = p && Number(p.lat), lng = p && Number(p.lng);
-    if (!(lat > 29 && lat < 33.5 && lng > 34 && lng < 36)) return Promise.resolve(null);
-    return projReady().then(function (proj4) {
-      var xy = proj4('WGS84', ITM_DEF, [lng, lat]);
-      return { x: xy[0], y: xy[1] };
-    });
+    return lat > 29 && lat < 33.5 && lng > 34 && lng < 36 ? itmOf(lat, lng) : Promise.resolve(null);
   }
 
   function addressRecordWhy(r) {
