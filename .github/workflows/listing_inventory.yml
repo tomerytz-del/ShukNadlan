@@ -9,6 +9,8 @@ on:
     paths:
       - "supabase/migrations/**"
       - "scripts/listing_inventory_test.py"
+      - "scripts/listing_sync_multi_batch_test.py"
+      - "scripts/board_cross_source_test.py"
       - "scripts/listing_supply_test.py"
       - "scripts/client_board_matches_test.py"
       - "scripts/client_demand_matches_test.py"
@@ -21,6 +23,8 @@ on:
     paths:
       - "supabase/migrations/**"
       - "scripts/listing_inventory_test.py"
+      - "scripts/listing_sync_multi_batch_test.py"
+      - "scripts/board_cross_source_test.py"
       - "scripts/listing_supply_test.py"
       - "scripts/client_board_matches_test.py"
       - "scripts/client_demand_matches_test.py"
@@ -58,6 +62,9 @@ jobs:
 
       - name: בדיקת מלאי מודעות
         run: python3 scripts/listing_inventory_test.py
+
+      - name: זריעה בכמה מנות נשארת שקטה
+        run: python3 scripts/listing_sync_multi_batch_test.py
 
       - name: בדיקת ההיצע בלוחות
         run: python3 scripts/listing_supply_test.py
