@@ -2610,8 +2610,11 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
     // ‏העיר של המשרד - ברירת המחדל לנכס חדש (defaultPropertyCity). שאילתה
     // נפרדת ולא embed, כדי שכשל בה לא יפיל את טעינת המשרד עצמו.
     if (agency?.city_id){
-      sb.from('cities').select('name').eq('id', agency.city_id).maybeSingle()
-        .then(({ data }) => { if (data?.name) window.currentAgencyCityName = data.name; })
+      sb.from('cities').select('name, market_slug').eq('id', agency.city_id).maybeSingle()
+        .then(({ data }) => {
+          if (data?.name) window.currentAgencyCityName = data.name;
+          if (data?.market_slug) pointSiteLinkToMarket(data.market_slug);
+        })
         .catch(() => {});
     }
   }
@@ -8183,6 +8186,18 @@ async function loadAllNeighborhoods(){
   if (!marketCityMap){
     marketCityMap = new Map((mc || []).map(r => [r.city_id, r.market_slug]));
   }
+}
+
+/* סמל הבית בכותרת (.crm-home) מוביל לדף השוק של המשרד - סוכן/ת בטבריה
+   ל-/tiberias ולא לדף הבית, שבלי עוגיית שוק הוא עפולה והעמק. רק לשוק
+   שבאוויר: שוק שעוד לא נפתח מגיש "נפתחים בקרוב", ואז עדיף דף הבית. נקרא
+   מהשאילתה של עיר המשרד, ובכל כשל הקישור נשאר "/". docs/regional-pages.md */
+function pointSiteLinkToMarket(slug){
+  crmNeedThen('markets', () => {
+    const m = window.ShukMarkets && window.ShukMarkets.bySlug(slug);
+    if (!m || !m.live || !m.path) return;
+    document.querySelectorAll('a.crm-home').forEach(a => { a.href = m.path; });
+  });
 }
 
 /* השוק של הסוכן/ת: לפי העיר של המשרד. משרד בלי עיר רשומה (או עיר שאינה

@@ -212,6 +212,7 @@ CRM ← תצוגת מנהל/ת ← **ניהול שכונות** ← "ייבוא �
 | הכתובת קובעת את השוק שהדף מציג; בחירה ומיקום קובעים לאן מפנים | `assets/city-context.js` (`market()`, `choose()`) |
 | "הצג נכסים לידי" - בלחיצה, השוק בלבד נשמר | `assets/near-me.js`, `index.html`, `_headers` (`geolocation=(self)`), `privacy.html` |
 | ‏CRM: עיר לשכונה חדשה, שכונות לפי העיר בטופס, עיר המשרד כברירת מחדל | `assets/crm.js`, `crm.html` |
+| ‏CRM: סמל הבית בכותרת מוביל לדף השוק של עיר המשרד (`/tiberias`), כשהשוק באוויר; אחרת `/` | `pointSiteLinkToMarket` ב-`assets/crm.js` |
 | ‏`geocode-backfill` בוחר ספק לפי העיר של השורה | `supabase/functions/geocode-backfill/index.ts` |
 | בוט הסוכנים: עיר המשרד כברירת מחדל, ופין בכל עיר עם ספק | `supabase/functions/whatsapp-webhook/agent.ts` |
 | תצוגת שוק למנהל/ת הפלטפורמה, וסרגל ניווט בין לוחות המנהל/ת | `platform_market_report`, `market_snapshots` (מ-`20270629090000`), פאנל `#dashPanelMarkets` ב-`crm.html` |
