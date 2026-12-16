@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { MAX_BODY_BYTES, readLimitedBody } from "./body.ts";
-import { mergeResults, planChunks, type SyncResult } from "./chunks.ts";
+import { batchTotal, mergeResults, planChunks, type SyncResult } from "./chunks.ts";
 
 // ============================================================================
 // קליטת מלאי מודעות מיד2 וממדלן. הסורק שולח פעמיים ביום את מה שחי עכשיו
@@ -69,6 +69,8 @@ Deno.serve(async (req: Request) => {
   if (!city || city.length > 80) return json({ error: "missing_city" }, 400);
   if (!Array.isArray(rec.items)) return json({ error: "invalid_items" }, 400);
   if (rec.items.length > MAX_ITEMS) return json({ error: "too_many_items" }, 400);
+  const total = batchTotal(rec.batch_total, rec.items.length);
+  if (total === null) return json({ error: "invalid_batch_total" }, 400);
 
   const sb = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
   // מנה גדולה נשלחת בחלקים, כל אחד קריאה (וטרנזקציה) משלו - chunks.ts.
@@ -79,6 +81,8 @@ Deno.serve(async (req: Request) => {
       p_source: source,
       p_city: city,
       p_items: chunk.items,
+      // ההשלמה אחרי זריעה נשפטת מול המנה המלאה ולא מול החלק (chunks.ts).
+      p_batch_total: total,
       // מנה שאינה האחרונה של עיר: בלי סימון הסרות. נשלח רק כשנכון.
       ...(chunk.partial ? { p_partial: true } : {}),
     });
@@ -93,7 +97,10 @@ Deno.serve(async (req: Request) => {
       return json({ error: "db_error", chunks_done: results.length, chunks_total: plan.length }, 500);
     }
     const result = data as SyncResult | null;
-    if (result && typeof result.error === "string") return json(result, 400);
+    if (result && typeof result.error === "string") {
+      // החלקים שכבר נכתבו נשארים, כמו ב-db_error.
+      return json(plan.length > 1 ? { ...result, chunks_done: results.length, chunks_total: plan.length } : result, 400);
+    }
     results.push(result ?? {});
   }
   return json(mergeResults(results));

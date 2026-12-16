@@ -30,6 +30,8 @@ CHAIN = [
     MIGS / "20280229090000_listing_sync_partial_union.sql",
 ]
 NEW = MIGS / "20280321090000_listing_sync_multi_batch_seed.sql"
+# ההשלמה נשפטת מול המנה המלאה כשהקליטה מפצלת אותה (p_batch_total).
+TOTAL = MIGS / "20280322090000_listing_sync_batch_total.sql"
 CITY = "טבריה"
 
 
@@ -54,6 +56,8 @@ def fresh_db(with_fix: bool):
     if with_fix:
         base.psql(DB, NEW)
         base.psql(DB, NEW)  # אידמפוטנטית
+        base.psql(DB, TOTAL)
+        base.psql(DB, TOTAL)
 
 
 def items(prefix, n, start=0):
@@ -67,12 +71,24 @@ def items(prefix, n, start=0):
     return "jsonb_build_array(" + ", ".join(parts) + ")"
 
 
-def sync(city, array, partial):
+def sync(city, array, partial, total=None):
     """new_leads|seeded"""
+    extra = f", {total}" if total is not None else ""
     return base.psql(DB, sql_text=f"""
       select (r->>'new_leads') || '|' || (r->>'seeded')
-        from (select public.listing_inventory_sync('yad2', '{city}', {array}, {str(partial).lower()}) as r) s
+        from (select public.listing_inventory_sync('yad2', '{city}', {array}, {str(partial).lower()}{extra}) as r) s
     """)
+
+
+def split_after_closed_seed(city, prefix, with_total):
+    """זריעה סגורה של 3, ואז מנה של 12 שהקליטה מפצלת לחלקים של 4 (כמו 157 ואז
+    1,357 בחלקים של 100). בקריאה אחת זו השלמה שקטה (פי 2 ומעלה מהזריעה)."""
+    sync(city, items(prefix, 3), False)
+    total = 12 if with_total else None
+    out = []
+    for start in (0, 4, 8):
+        out.append(sync(city, items(prefix, 4, start), start != 8, total))
+    return out
 
 
 def leads(city):
@@ -139,7 +155,27 @@ def main():
     if not late.startswith("1|") or leads(stale) != 1:
         base.fail(f"זריעה חלקית ישנה (7 שעות) עדיין שקטה: {late}")
 
+    # מנה גדולה שהקליטה פיצלה אחרי זריעה סגורה (ביקורת #1654). בלי גודל המנה
+    # המלאה כל חלק נשפט לבד ופותח לידים - כך הבדיקה מוכיחה שהיא מכסה משהו.
+    control = "פוריה"
+    split_after_closed_seed(control, "d", with_total=False)
+    if leads(control) == 0:
+        base.fail("פיצול בלי p_batch_total לא פתח לידים - הבדיקה אינה משחזרת את הבאג")
+    big = "כנרת"
+    parts = split_after_closed_seed(big, "e", with_total=True)
+    if leads(big) != 0:
+        base.fail(f"מנה מפוצלת אחרי זריעה סגורה פתחה {leads(big)} לידים: {parts}")
+    if base.psql(DB, sql_text=f"""
+      select item_count from public.listing_inventory_seeds where source = 'yad2' and city = '{big}'
+    """) != "12":
+        base.fail("ההשלמה לא רשמה את גודל המנה המלאה")
+    # והזריעה נסגרת במנה הסופית: הסריקה הבאה, עם מודעה חדשה אחת, פותחת ליד.
+    again = sync(big, items("e", 13), False, 13)
+    if not again.startswith("1|") or leads(big) != 1:
+        base.fail(f"אחרי מנה מפוצלת מודעה חדשה לא פתחה ליד: {again}")
+
     print("✓ זריעה בכמה מנות שקטה עד המנה הסופית, ונסגרת אחריה או אחרי שש שעות")
+    print("✓ מנה שהקליטה פיצלה נשפטת כהשלמה לפי גודלה המלא")
 
 
 if __name__ == "__main__":

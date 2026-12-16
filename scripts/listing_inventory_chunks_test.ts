@@ -3,7 +3,9 @@
 //     node --experimental-strip-types scripts/listing_inventory_chunks_test.ts
 import assert from "node:assert/strict";
 import {
+  batchTotal,
   CHUNK_SIZE,
+  MAX_BATCH_TOTAL,
   mergeResults,
   planChunks,
 } from "../supabase/functions/listing-inventory-intake/chunks.ts";
@@ -21,16 +23,27 @@ for (const partial of [false, true]) {
   assert.equal(one[0].items.length, CHUNK_SIZE);
 }
 
-// 1,357 (טבריה): עשרה חלקים, כל הפריטים פעם אחת ובסדר, כולם partial חוץ מהאחרון.
+// מחצית מתקרת ה-8 שניות: 100 מודעות חדשות נמדדו ב-4.1-4.8 שניות.
+assert.ok(CHUNK_SIZE <= 100);
+
+// 1,357 (טבריה): כל הפריטים פעם אחת ובסדר, כולם partial חוץ מהאחרון.
 const tib = planChunks(range(1357), false);
-assert.equal(tib.length, 10);
+assert.equal(tib.length, Math.ceil(1357 / CHUNK_SIZE));
 assert.deepEqual(tib.flatMap((c) => c.items), range(1357));
 assert.ok(tib.every((c) => c.items.length <= CHUNK_SIZE));
-assert.deepEqual(tib.map((c) => c.partial), [...Array(9).fill(true), false]);
+assert.deepEqual(tib.map((c) => c.partial), [...Array(tib.length - 1).fill(true), false]);
 
 // סורק ששלח בעצמו מנה חלקית גדולה: גם החלק האחרון נשאר partial.
 const already = planChunks(range(400), true);
 assert.ok(already.every((c) => c.partial));
+
+// גודל המנה המלאה: חסר = מספר הפריטים; מהסורק - לא פחות ממספר הפריטים.
+assert.equal(batchTotal(undefined, 1357), 1357);
+assert.equal(batchTotal(null, 40), 40);
+assert.equal(batchTotal(1357, 150), 1357);
+assert.equal(batchTotal(10, 150), 150);
+assert.equal(batchTotal(MAX_BATCH_TOTAL, 0), MAX_BATCH_TOTAL);
+for (const bad of ["1357", 1.5, -1, MAX_BATCH_TOTAL + 1, true, {}]) assert.equal(batchTotal(bad, 10), null);
 
 // מיזוג: חלק אחד חוזר כמו שהוא, בלי chunks.
 const single = { added: 3, updated: 1, removed: 0, new_leads: 1, seeded: false, removals_skipped: false, price_changes: 0 };

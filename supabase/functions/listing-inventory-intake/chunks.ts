@@ -2,13 +2,27 @@
 //
 // הקריאה ל-RPC עוברת ב-PostgREST, שם statement_timeout הוא 8 שניות. מודעה
 // חדשה שפותחת ליד עולה כ-40ms, ולכן מנה של 300-400 מודעות חדשות נעצרה
-// באמצע ונכשלה ב-500 (טבריה, 16.12.2026). מנה גדולה מ-CHUNK_SIZE נשלחת
+// באמצע ונכשלה ב-500 (טבריה, 16.12.2026). 100 מודעות חדשות נמדדו ב-4.1-4.8
+// שניות, כלומר מחצית מהתקרה. מנה גדולה מ-CHUNK_SIZE נשלחת
 // בחלקים: כולם partial (בלי סימון הסרות), והאחרון עם הדגל שהסורק שלח -
 // בדיוק כמו שסורק ששולח בעצמו בכמה מנות היה עושה. המנה הסופית אינה מסירה
 // את מה שנקלט בחלקים הקודמים (חלון ההגנה של 20280229090000), וזריעה בכמה
 // חלקים נשארת שקטה (20280321090000).
+//
+// כל חלק נושא את גודל המנה המלאה (p_batch_total), כי ההשלמה אחרי זריעה
+// נשפטת מול גודל המנה: בלי זה מנה של 1,357 שהייתה השלמה שקטה בקריאה אחת
+// הייתה פותחת ליד לכל מודעה כשהיא מפוצלת (20280322090000).
 
-export const CHUNK_SIZE = 150;
+export const CHUNK_SIZE = 100;
+export const MAX_BATCH_TOTAL = 20000;
+
+/** גודל המנה המלאה: batch_total מהסורק (כששלח בעצמו בכמה מנות), ולא פחות
+    ממספר הפריטים בקריאה. undefined = לא נשלח. null = ערך לא תקין. */
+export function batchTotal(given: unknown, count: number): number | null {
+  if (given === undefined || given === null) return count;
+  if (typeof given !== "number" || !Number.isInteger(given) || given < 0 || given > MAX_BATCH_TOTAL) return null;
+  return Math.max(given, count);
+}
 
 export interface Chunk<T> {
   items: T[];
