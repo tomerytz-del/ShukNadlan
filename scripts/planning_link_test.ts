@@ -10,7 +10,7 @@
    ========================================================================== */
 import { summarize, targetLabel } from "../supabase/functions/planning-link/summary.ts";
 import { cleanBuilt, cleanSheet, MISSING_KEYS, RIGHT_UNITS } from "../supabase/functions/_shared/planning-sheet-clean.ts";
-import { MAX_INTAKE_BYTES, pickParcel } from "../supabase/functions/whatsapp-webhook/planning-sheet-intake.ts";
+import { MAX_INTAKE_BYTES, pickParcel, sheetAddress } from "../supabase/functions/whatsapp-webhook/planning-sheet-intake.ts";
 import { PLANNING_BUTTON_LABEL } from "../supabase/functions/whatsapp-webhook/planning-button.ts";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -124,6 +124,11 @@ ok("כמה חלקות בלי כיתוב, או שתיים בכיתוב - לא מ�
 ok("מספר שאינו בדף אינו נבחר", pickParcel([122, 123], "חלקה 5") === null);
 ok("מספר בית או תאריך בכיתוב אינו חלקה", pickParcel([12, 13], "דף מידע להרצל 12") === null && pickParcel([12, 13], "מה-12.7") === null);
 ok("כיתוב שכולו מספר הוא החלקה", pickParcel([12, 13], " 13 ") === 13 && pickParcel([12, 13], "חלקה מס' 12") === 12);
+// הכתובת שבדף לקישור: הדף מחפש לפיה קודם, כי חיפוש הגוש/חלקה של GovMap לא תמיד מוצא (16712/155)
+const addr = (a: unknown) => JSON.stringify(sheetAddress(a));
+ok("כתובת עם תוספת יחידות - רחוב ומספר", addr("אופק 4 א+ 4") === JSON.stringify({ street: "אופק", house_number: "4" }));
+ok("מגרש פינתי - הכתובת הראשונה", addr("הנשיא וייצמן 32, משה שרת 2") === JSON.stringify({ street: "הנשיא וייצמן", house_number: "32" }));
+ok("בלי מספר או בלי רחוב - אין כתובת", sheetAddress("שכונת בנה ביתך") === null && sheetAddress("32") === null && sheetAddress(null) === null);
 ok("הבדיקה בשרת רק לקובץ קטן (עד 2MB), הרבה מתחת לתקרת הדפדפן", MAX_INTAKE_BYTES === 2 * 1024 * 1024);
 ok("תווית הכפתור עד 20 תווים (Meta דוחה מעבר לזה)", PLANNING_BUTTON_LABEL.length <= 20);
 ok("הענף אינו שולח את הזכויות כטקסט: רק כפתור או בקשה למספר חלקה",

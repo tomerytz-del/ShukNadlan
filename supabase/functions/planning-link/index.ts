@@ -191,8 +191,10 @@ Deno.serve(async (req: Request) => {
     if (!data) return gone();
     const row = data as Record<string, string>;
     console.log("planning-link:", targetLabel(row), row.status);
-    // עכשיו הקישור יודע חלקה: אם הסוכן/ת כבר העלה/תה לה דף, הוא חוזר איתה.
-    return json({ ok: true, status: row.status, ownership, sheet: summary ? await savedSheet(supabase, k) : null });
+    // עכשיו הקישור יודע חלקה: אם הסוכן/ת כבר העלה/תה לה דף, הוא חוזר איתה. גם כש-GovMap
+    // לא מצא: קישור עם גוש וחלקה יודע אותם מעצמו, והדף השמור אינו תלוי ב-GovMap
+    // (16712/155, ‏16.12.2026). קישור של כתובת בלבד שלא נמצא - אין חלקה, ו-null.
+    return json({ ok: true, status: row.status, ownership, sheet: await savedSheet(supabase, k) });
   }
 
   if (body.action === "sheet") {
