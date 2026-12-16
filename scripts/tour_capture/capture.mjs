@@ -1,16 +1,17 @@
 // עובד הצילום של חבילת הסיורים (שלב 3). docs/virtual-tour-360.md, "עובד הצילום".
 //
-// מה הוא עושה: מקבל עבודה מ-tour-package (job_data), פותח את tour3d.html האמיתי מהריפו בכרום בלי ממשק
+// מה הוא עושה: מקבל עבודה מ-tour-package (job_data), פותח את tour3d.html מהריפו בכרום בלי ממשק
 // (WebGL דרך SwiftShader), ומכל נקודה שהמתכנן בחר מצלם Plan3D.pano(x, y, 4096) - פנורמה גולמית
 // equirect 2:1. בנוסף תמונה מלמעלה (poster). כל קובץ עולה לכתובת חתומה, ובסוף captured.
 //
 // למה הדף האמיתי ולא דף צילום נפרד: plan3d.js תלוי בכל ה-DOM של tour3d.html, ועותק שלו היה מתפצל.
-// הדף מקבל לקוח Supabase מדומה שמחזיר את הדגם מהעבודה (כמו בפיילוט של דירה 19), ולכן אינו פונה למסד.
+// אבל רק ה-DOM: tour3d.js (המסד, ההרשאות, העורך) ו-supabase-js לא נטענים, והעובד קורא בעצמו ל-
+// Plan3D.start עם הדגם מהעבודה - אותה קריאה ש-tour3d.js עושה לצופה. כך אין תלות בשאילתות של הדף.
 //
 // הרצה ב-CI:   node scripts/tour_capture/capture.mjs --job <uuid>        (TOUR_PACKAGE_URL, TOUR_WORKER_SECRET)
 // הרצה מקומית: node scripts/tour_capture/capture.mjs --fixture <job.json> --out <dir> [--width 2048]
-//   fixture = {model, settings, views, lights, shots} - בלי רשת ובלי העלאה. THREE_FILE מגיש את three.min.js
-//   מקובץ מקומי כשאין גישה ל-CDN (הקובץ חייב להיות זהה ל-three@0.128.0: הדף בודק SRI).
+//   fixture = {model, settings, views, lights, shots} - בלי רשת ובלי העלאה. THREE_FILE טוען את three.min.js
+//   מקובץ מקומי כשאין גישה ל-CDN (three@0.128.0, כמו THREE_SRC ב-assets/tour3d.js).
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -20,9 +21,12 @@ import { createRequire } from "node:module";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const API = process.env.TOUR_PACKAGE_URL || "https://obookujgolazrwycsiyn.supabase.co/functions/v1/tour-package";
 const SECRET = process.env.TOUR_WORKER_SECRET || "";
+// כמו THREE_SRC ב-assets/tour3d.js
+const THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => (v.startsWith("--") ? a.concat([[v.slice(2), all[i + 1]]]) : a), []));
 const WIDTH = Number(args.width) || 4096;
+const err = (code, msg) => Object.assign(new Error(msg || code), { code });
 
 async function call(action, body = {}) {
   const res = await fetch(API, {
@@ -32,18 +36,17 @@ async function call(action, body = {}) {
   });
   let data = null;
   try { data = await res.json(); } catch { /* גוף ריק */ }
-  if (!res.ok || !data || data.error) throw Object.assign(new Error(`${action}: ${res.status} ${data && data.error}`), { code: data && data.error });
+  if (!res.ok || !data || data.error) throw err(data && data.error, `${action}: ${res.status} ${data && data.error}`);
   return data;
 }
 
-async function loadChromium() {
-  // ESM אינו רואה חבילה גלובלית (NODE_PATH), ולכן גם require
+// ב-CI מותקן playwright-core; בסביבה מקומית לפעמים playwright גלובלי, ש-ESM אינו רואה (NODE_PATH)
+function loadChromium() {
   const req = createRequire(import.meta.url);
-  for (const name of ["playwright", "playwright-core"]) {
-    try { return (await import(name)).chromium; } catch { /* הבא */ }
+  for (const name of ["playwright-core", "playwright"]) {
     try { return req(name).chromium; } catch { /* הבא */ }
   }
-  throw new Error("playwright is not installed");
+  throw new Error("playwright-core is not installed");
 }
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "application/javascript", ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
@@ -61,19 +64,10 @@ function serve() {
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
 }
 
-// הלקוח המדומה: כל שאילתה מחזירה את שורת הדגם, אין סשן ואין RPC
-function supabaseStub(row) {
-  return `window.supabase={createClient:function(){var ROW=${JSON.stringify(row).replace(/</g, "\\u003c")};
-var q=function(){var c={select:function(){return c},eq:function(){return c},order:function(){return c},in:function(){return c},
-maybeSingle:function(){return Promise.resolve({data:ROW,error:null})},then:function(f){return f({data:[],error:null})}};return c};
-return {auth:{getSession:async function(){return {data:{session:null}}}},rpc:async function(){return {data:null,error:null}},from:q}}}`;
-}
-
 async function capture(job, sink) {
-  const chromium = await loadChromium();
   const server = await serve();
   const base = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch({
+  const browser = await loadChromium().launch({
     executablePath: process.env.CHROME_PATH || undefined,
     args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
   });
@@ -81,45 +75,35 @@ async function capture(job, sink) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    const row = {
-      id: job.plan_model_id || "capture", name: "capture", status: "ready", published: true, project_id: null,
-      model: job.model, settings: job.settings || {}, views: job.views || [], lights: job.lights || [],
-      updated_at: "", tour_id: null, floor_no: 0, floor_label: null,
-    };
-    // הלקוח המדומה נכנס לפני הדף, ו-supabase-js האמיתי לא נטען (ממילא היה נכשל ב-SRI אילו הוחלף).
-    // מדידה (GTM) לא נטענת: עמוד צילום אינו ביקור
-    await page.addInitScript(supabaseStub(row));
-    await page.route(/supabase-js|googletagmanager|google-analytics/, (r) => r.abort());
-    if (process.env.THREE_FILE) {
-      await page.route(/three(\.min)?\.js/, (r) => r.fulfill({ contentType: "application/javascript", body: fs.readFileSync(process.env.THREE_FILE) }));
-    }
-    // Plan3D.start מחזיר את {pano, poster}; tour3d.js אינו שומר אותו בחלון, ולכן עוטפים את start
-    await page.addInitScript(() => {
-      let P;
-      Object.defineProperty(window, "Plan3D", { get() { return P; }, set(v) { P = { ...v, start(o) { const r = v.start(o); window.__plan3d = r; return r; } }; } });
-    });
-    await page.goto(`${base}/tour3d.html?m=${encodeURIComponent(row.id)}`);
-    await page.waitForFunction(() => window.__plan3d && window.__plan3d.pano, null, { timeout: 60000 });
+    // רק ה-DOM של הדף: בלי הלוגיקה שלו, בלי המסד, ובלי מדידה (עמוד צילום אינו ביקור)
+    await page.route(/assets\/tour3d\.js|supabase-js|googletagmanager|google-analytics/, (r) => r.abort());
+    await page.goto(`${base}/tour3d.html`);
+    await page.addScriptTag(process.env.THREE_FILE ? { content: fs.readFileSync(process.env.THREE_FILE, "utf8") } : { url: THREE_URL });
+    await page.evaluate((j) => {
+      document.getElementById("home").hidden = true;
+      document.getElementById("app").hidden = false;
+      window.__plan3d = window.Plan3D.start({ title: "", model: j.model, settings: j.settings || {}, views: j.views || [], lights: j.lights || [], editable: false });
+    }, job);
     // טקסטורות הריצוף והנוף נטענות אחרי ההתחלה
     await page.evaluate(() => document.fonts && document.fonts.ready);
     await page.waitForTimeout(4000);
 
-    const grab = (fn, a) => page.evaluate(async ([fn, a]) => {
+    // הקובץ חוזר מהדף כ-base64 (‏page.evaluate מעביר רק JSON)
+    const jpeg = (fn, a) => page.evaluate(async ([fn, a]) => {
       const blob = await (fn === "pano" ? window.__plan3d.pano(a[0], a[1], a[2]) : window.__plan3d.poster());
       if (!blob) return null;
-      const r = new FileReader();
-      return await new Promise((ok) => { r.onload = () => ok(String(r.result).split(",")[1]); r.readAsDataURL(blob); });
+      return await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.readAsDataURL(blob); });
     }, [fn, a]);
 
     for (const s of job.shots) {
       const t0 = Date.now();
-      const b64 = await grab("pano", [s.x, s.y, WIDTH]);
-      if (!b64) throw Object.assign(new Error(`pano ${s.id} returned nothing`), { code: "pano_empty" });
+      const b64 = await jpeg("pano", [s.x, s.y, WIDTH]);
+      if (!b64) throw err("pano_empty", `pano ${s.id} returned nothing`);
       await sink(s.id, Buffer.from(b64, "base64"));
       console.log(`  ${s.id.padEnd(10)} ${Date.now() - t0}ms`);
     }
-    const top = await grab("poster", []);
-    if (!top) throw Object.assign(new Error("poster returned nothing"), { code: "poster_empty" });
+    const top = await jpeg("poster", []);
+    if (!top) throw err("poster_empty");
     await sink("top", Buffer.from(top, "base64"));
     if (errors.length) console.log("page errors:", errors.slice(0, 5).join(" | "));
   } finally {
@@ -139,7 +123,7 @@ async function put(url, buf) {
     }
     await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
   }
-  throw Object.assign(new Error("upload failed"), { code: "upload_failed" });
+  throw err("upload_failed");
 }
 
 async function main() {
@@ -156,16 +140,21 @@ async function main() {
   const job = await call("job_data", { job_id: args.job });
   console.log(`עבודה ${args.job}: ${job.shots.length} נקודות${job.unreached.length ? `, בלי מעבר: ${job.unreached.join(", ")}` : ""}`);
   const beat = setInterval(() => call("heartbeat", { job_id: args.job }).catch((e) => console.log("heartbeat:", e.message)), 60000);
+  // ההעלאה רצה ברקע בזמן שהפנורמה הבאה מתרנדרת; captured רק אחרי שכולן הסתיימו
+  const uploads = [];
   try {
     await capture(job, async (name, buf) => {
-      if (!job.uploads[name]) throw Object.assign(new Error(`no upload url for ${name}`), { code: "upload_failed" });
-      await put(job.uploads[name], buf);
+      if (!job.uploads[name]) throw err("upload_failed", `no upload url for ${name}`);
+      const p = put(job.uploads[name], buf);
+      p.catch(() => {});
+      uploads.push(p);
     });
-    const done = await call("captured", { job_id: args.job });
-    console.log(`✓ ${Object.keys(done.files).length} קבצים בדלי`);
+    await Promise.all(uploads);
+    await call("captured", { job_id: args.job });
+    console.log(`✓ ${uploads.length} קבצים בדלי`);
   } catch (e) {
     console.error(e);
-    await call("fail", { job_id: args.job, error: /^[a-z0-9_]{1,40}$/.test(e.code || "") ? e.code : "capture_failed" }).catch(() => {});
+    await call("fail", { job_id: args.job, error: e.code || "capture_failed" }).catch(() => {});
     process.exitCode = 1;
   } finally {
     clearInterval(beat);

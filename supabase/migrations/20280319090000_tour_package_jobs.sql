@@ -3,7 +3,7 @@
 --
 -- עבודה אחת = הפקה אחת מדגם דירה (plan_models) שקשור לנכס. בשלב הזה העבודה מצלמת בלבד:
 -- המתכנן (planShots) בוחר נקודות, ו-GitHub Actions מרנדר מכל נקודה פנורמה גולמית בכרום בלי ממשק
--- ומעלה אותה לדלי property-tours תחת pkg/<property_id>/raw/<job_id>/. תיקייה לכל עבודה, כדי
+-- ומעלה אותה לדלי property-tours תחת pkg/<property_id>/raw/<job_id>/<shot>.jpg (הנתיבים נגזרים מ-shots). תיקייה לכל עבודה, כדי
 -- שהפקה חדשה לא תדרוס קבצים של חבילה שכבר באוויר. שדרוג (שלב 4) וקריינות (שלב 5) יוסיפו סטטוסים.
 --
 -- אין חיוב בשלב הזה (רק מנהל/ת פלטפורמה מתחיל/ה עבודה), ולכן אין עמודת סכום.
@@ -17,11 +17,8 @@ create table if not exists public.tour_package_jobs (
   -- מה המתכנן החזיר בתחילת הצילום: נקודות, תגיות, ושמות חללים שאין אליהם מעבר
   shots jsonb,
   unreached text[],
-  -- shot id -> נתיב בדלי, ו-"top" לתוכנית מלמעלה
-  files jsonb,
   -- קוד בלבד (raw_capture_failed, no_shots...), לא טקסט שגיאה גולמי: הוא עלול לחשוף כתובות וסודות
   error text,
-  attempts integer not null default 0,
   created_by uuid references public.agency_members(id) on delete set null,
   heartbeat_at timestamptz,
   captured_at timestamptz,

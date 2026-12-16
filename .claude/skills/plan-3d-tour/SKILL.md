@@ -273,8 +273,7 @@ python3 scripts/check_ai_usage.py        # feature חדש ב-AiFeature צריך 
 
 ## עובד הצילום של חבילת הסיורים (16.12.2026)
 
-`pano()` ו-`poster()` רצים גם בלי אדם: `scripts/tour_capture/capture.mjs` פותח את `tour3d.html` האמיתי בכרום בלי ממשק
-(GitHub Actions, `tour_capture.yml`), עם לקוח Supabase מדומה, ועוטף את `Plan3D.start` כדי להגיע לפונקציות. לכן **שינוי בזרימת
-הטעינה של `tour3d.js`** (איך נוצר הלקוח, הפרמטר `m`, מה `Plan3D.start` מחזיר) **או בחתימה של `pano`/`poster`** שובר את
-ההפקה האוטומטית בלי שום סימן בדף. מריצים `node scripts/tour_capture/capture.mjs --fixture <job.json> --out <dir> --width 2048`
+`pano()` ו-`poster()` רצים גם בלי אדם: `scripts/tour_capture/capture.mjs` פותח את ה-DOM של `tour3d.html` בכרום בלי ממשק
+(GitHub Actions, `tour_capture.yml`), בלי `tour3d.js`, וקורא בעצמו ל-`Plan3D.start`. לכן **שינוי ב-`#home`/`#app`, בחתימה של
+`Plan3D.start` או במה שהוא מחזיר (`pano`, `poster`)** שובר את ההפקה האוטומטית בלי שום סימן בדף. מריצים `node scripts/tour_capture/capture.mjs --fixture <job.json> --out <dir> --width 2048`
 לפני הדחיפה. הפרטים: `docs/virtual-tour-360.md`, "עובד הצילום".
