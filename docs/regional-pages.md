@@ -212,7 +212,8 @@ CRM ← תצוגת מנהל/ת ← **ניהול שכונות** ← "ייבוא �
 | הכתובת קובעת את השוק שהדף מציג; בחירה ומיקום קובעים לאן מפנים | `assets/city-context.js` (`market()`, `choose()`) |
 | "הצג נכסים לידי" - בלחיצה, השוק בלבד נשמר | `assets/near-me.js`, `index.html`, `_headers` (`geolocation=(self)`), `privacy.html` |
 | ‏CRM: עיר לשכונה חדשה, שכונות לפי העיר בטופס, עיר המשרד כברירת מחדל | `assets/crm.js`, `crm.html` |
-| ‏CRM: סמל הבית בכותרת מוביל לדף השוק של עיר המשרד (`/tiberias`) כשהשוק באוויר, ואחרת ל-`/`; הלחיצה כותבת את `shuk_market` לשוק של הסוכן/ת, כי `/` מפנה לפי עוגיית השוק האחרון (סוכן/ת מעפולה שביקר/ה ב-`/tiberias` נשלח/ה לטבריה). לא `/?region=`: ‏Netlify מחזיר את ה-query להפניה, ו-`/?region=afula-emek` נכנס ללולאה | `pointSiteLinkToMarket` ב-`assets/crm.js` |
+| ‏CRM: סמל הבית בכותרת מוביל לדף השוק של עיר המשרד (`/tiberias`) כשהשוק באוויר, ואחרת ל-`/`; הלחיצה כותבת את `shuk_market` לשוק של הסוכן/ת, כי `/` מפנה לפי עוגיית השוק האחרון (סוכן/ת מעפולה שביקר/ה ב-`/tiberias` נשלח/ה לטבריה). משרד בלי עיר או סוכן/ת בלי משרד - שוק ברירת המחדל | `pointSiteLinkToMarket` ב-`assets/crm.js` |
+| ‏`/?region=<שוק ברירת המחדל>` מוגש במקום, עם העוגייה, ולא מופנה ל-`/`: ‏Netlify מחזירה את ה-query להפניה שאין לה query, וההפניה חזרה לעצמה בלולאה (16.12.2026). עם פרמטר נוסף (`&utm_source=`) ההפניה נשארת | `search-pages.ts` (`samePageOnlyQuery`), `scripts/search_pages_test.ts` |
 | ‏`geocode-backfill` בוחר ספק לפי העיר של השורה | `supabase/functions/geocode-backfill/index.ts` |
 | בוט הסוכנים: עיר המשרד כברירת מחדל, ופין בכל עיר עם ספק | `supabase/functions/whatsapp-webhook/agent.ts` |
 | תצוגת שוק למנהל/ת הפלטפורמה, וסרגל ניווט בין לוחות המנהל/ת | `platform_market_report`, `market_snapshots` (מ-`20270629090000`), פאנל `#dashPanelMarkets` ב-`crm.html` |

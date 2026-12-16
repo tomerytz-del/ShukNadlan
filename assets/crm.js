@@ -2613,10 +2613,14 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
       sb.from('cities').select('name, market_slug').eq('id', agency.city_id).maybeSingle()
         .then(({ data }) => {
           if (data?.name) window.currentAgencyCityName = data.name;
-          if (data) pointSiteLinkToMarket(data.market_slug);
+          pointSiteLinkToMarket(data?.market_slug);
         })
-        .catch(() => {});
+        .catch(() => pointSiteLinkToMarket(null));
+    } else {
+      pointSiteLinkToMarket(null);
     }
+  } else {
+    pointSiteLinkToMarket(null);
   }
 
   // ניתוק מהמשרד קודם לכל השאר, ובפרט לשער הקוד האתי: מי שכבר לא במשרד לא
@@ -8189,8 +8193,9 @@ async function loadAllNeighborhoods(){
 }
 
 /* סמל הבית בכותרת (.crm-home) מוביל לדף השוק של המשרד - סוכן/ת בטבריה
-   ל-/tiberias, ובעפולה ל-"/". שוק שעוד לא באוויר, או משרד בלי שוק - שוק
-   ברירת המחדל. ‏"/" לבדו אינו מספיק: ה-edge מפנה אותו לפי עוגיית השוק
+   ל-/tiberias, ובעפולה ל-"/". שוק שעוד לא באוויר, משרד בלי שוק או בלי
+   עיר, סוכן/ת בלי משרד, וכשל בשאילתת העיר - שוק ברירת המחדל.
+   ‏"/" לבדו אינו מספיק: ה-edge מפנה אותו לפי עוגיית השוק
    האחרון (`shuk_market`, ‏search-pages.ts), וביקור אחד ב-/tiberias שמר
    אותה - כך סוכן/ת מעפולה נשלח/ה לטבריה. לכן הלחיצה כותבת את העוגייה
    לשוק של הסוכן/ת לפני הניווט, באותה צורה כמו `writeMarketCookie` ב-
@@ -8211,6 +8216,8 @@ function pointSiteLinkToMarket(slug){
   });
 }
 function rememberSiteMarket(e){
+  // ‏auxclick נורה גם בלחיצה ימנית (פתיחת תפריט) - רק כפתור אמצעי מנווט.
+  if (e.type === 'auxclick' && e.button !== 1) return;
   const a = e.target.closest && e.target.closest('a.crm-home[data-market]');
   if (!a || !/^[a-z0-9-]+$/.test(a.dataset.market)) return;
   try {
