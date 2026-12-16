@@ -48,10 +48,6 @@ export function pickParcel(parcels: unknown, caption: string): number | null {
   return hits.size === 1 ? [...hits][0] : null;
 }
 
-/* הליבה מזהה רק את המבנה של עפולה, ולכן העיר של כתובת מהדף היא עפולה. כתובת
-   בעיר אחרת שתיכנס לליבה פשוט לא תימצא ב-GovMap, והדף יעבור לגוש ולחלקה. */
-const SHEET_CITY = "עפולה";
-
 /**
  * רחוב ומספר מהכתובת שבדף, לקישור לדף הבדיקה. הדף מחפש קודם לפי כתובת ורק
  * אחריה לפי גוש/חלקה - וחיפוש הגוש/חלקה של GovMap לא תמיד מוצא חלקה קיימת
@@ -59,6 +55,11 @@ const SHEET_CITY = "עפולה";
  * ("הנשיא וייצמן 32, משה שרת 2") - הכתובת הראשונה; תוספת כמו "4 א+ 4" נזרקת.
  * בלי רחוב ומספר ברורים - null, והקישור לפי גוש/חלקה בלבד, כמו קודם.
  */
+/* הליבה מזהה רק את המבנה של עפולה, ולכן העיר של כתובת מהדף היא עפולה. כמו
+   PLANNING_CITY ב-_shared/afula-planning.ts, שלא מיובא כאן: הוא מושך תלות npm:,
+   ו-planning_link_test.ts מריץ את הקובץ הזה ב-node (אין Deno בסשן). */
+const SHEET_CITY = "עפולה";
+
 export function sheetAddress(address: unknown): { street: string; house_number: string } | null {
   const first = String(address ?? "").split(",")[0].replace(/\s+/g, " ").trim();
   const m = first.match(/^(\D*[א-ת]\D*?)\s+(\d{1,4})(?!\d)/);
