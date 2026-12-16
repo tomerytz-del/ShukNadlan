@@ -428,7 +428,8 @@ begin
      where i.source = p_source
        and i.external_ref = t.external_ref;
     insert into public.listing_inventory_seeds (source, city, item_count)
-    values (p_source, v_city, v_n)
+    -- גודל המנה המלאה: זריעה שנשלחת מפוצלת אינה זריעה של 100.
+    values (p_source, v_city, v_total)
     on conflict (source, city) do nothing;
   elsif v_catchup then
     update public.listing_inventory i

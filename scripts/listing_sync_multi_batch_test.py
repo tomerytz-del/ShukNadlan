@@ -169,6 +169,22 @@ def main():
       select item_count from public.listing_inventory_seeds where source = 'yad2' and city = '{big}'
     """) != "12":
         base.fail("ההשלמה לא רשמה את גודל המנה המלאה")
+    # זריעה ראשונה שהקליטה פיצלה נרשמת בגודל המנה המלאה, לא של החלק הראשון -
+    # אחרת סריקה מלאה רגילה תוך יומיים נראית כהשלמה ומודעות חדשות בה שותקות.
+    # (כשכל חלק נושא p_batch_total גם החלק השני מתקן את הרישום, כהשלמה; הבדיקה
+    # שומרת על התוצאה, לא על השורה שכותבת אותה.)
+    first = "רביד"
+    for start in (0, 4, 8):
+        sync(first, items("f", 4, start), start != 8, 12)
+    if base.psql(DB, sql_text=f"""
+      select item_count from public.listing_inventory_seeds where source = 'yad2' and city = '{first}'
+    """) != "12":
+        base.fail("זריעה מפוצלת נרשמה בגודל החלק הראשון")
+    # 17 = פחות מפי 2 מ-12, ופי 2 ומעלה מ-4 (גודל החלק): רק הרישום הנכון פותח לידים.
+    fresh = sync(first, items("f", 12) + " || " + items("f", 5, 12), False, 17)
+    if not fresh.startswith("5|"):
+        base.fail(f"סריקה כפולה בגודלה אחרי זריעה מפוצלת לא פתחה לידים: {fresh}")
+
     # והזריעה נסגרת במנה הסופית: הסריקה הבאה, עם מודעה חדשה אחת, פותחת ליד.
     again = sync(big, items("e", 13), False, 13)
     if not again.startswith("1|") or leads(big) != 1:
