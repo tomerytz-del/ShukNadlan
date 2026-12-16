@@ -38,7 +38,7 @@
     { slug: "migdal-haemek", name: "מגדל העמק", market: "nof-hagalil-migdal",
       cityId: "fa3283cc-37bd-4042-9185-8a45059f133a", home: "/nof-hagalil-migdal", homeLabel: "נוף הגליל ומגדל העמק" },
     { slug: "tiberias", name: "טבריה", market: "tiberias",
-      cityId: "7214fb88-79d7-4391-94ee-3b797b535ea3", home: "/tiberias", homeLabel: "טבריה והכנרת" },
+      cityId: "7214fb88-79d7-4391-94ee-3b797b535ea3", home: "/tiberias", homeLabel: "טבריה והכנרת", hub: "/n/tiberias" },
   ];
   var BENEFIT = "משרדים ויועצי נדל״ן עם רישיון בתוקף, והמלאי הפעיל של כל משרד.";
   /* ‏נוסח עפולה בלבד, במקום אחד. הכותרת והתיאור מוזרקים ל-<title> ול-meta

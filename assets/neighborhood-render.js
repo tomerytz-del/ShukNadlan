@@ -88,10 +88,14 @@
     var v = Number(n);
     return isFinite(v) && v > 0;
   }
-  /* ‏השם כפי שהוא שמור. בלי "שכונת" מוסף, ובלי לתקן כתיב (עפולה עלית). */
+  /* ‏השם כפי שהוא שמור. בלי "שכונת" מוסף, ובלי לתקן כתיב (עפולה עלית).
+     כשהשם כבר מכיל את העיר כמילה ("מורדות טבריה", "טבריה המושבה") העיר
+     לא נוספת שוב. כותרות עפולה נשארות {שם} {עיר} גם אז ("עפולה עלית עפולה"):
+     הן כבר באינדקס. */
   function titleHead(d) {
     var name = String(d && d.name || '').replace(/\s+/g, ' ').trim();
     var city = String(d && d.city || '').replace(/\s+/g, ' ').trim();
+    if (name && city && city !== 'עפולה' && cityInLabel(name, city)) return name;
     if (name && city) return name + ' ' + city;
     return name || city;
   }
@@ -685,9 +689,12 @@
       + caption + '</figure>';
   }
 
-  /* עפולה מובילה לדף העיר. שאר היישובים נשארים על דף העסקאות. */
+  /* עפולה מובילה ל-/afula. טבריה מובילה ל-/n/tiberias: /tiberias הוא דף
+     השוק, לא דף העיר (city-hub-render.js, forPath). שאר היישובים נשארים
+     על דף העסקאות. */
   function cityCrumbHref(d) {
     if (d && d.city_slug === 'afula') return '/afula';
+    if (d && d.city_slug === 'tiberias') return '/n/tiberias';
     return '/deals/' + encodeURIComponent(d && d.city_slug || '');
   }
 

@@ -95,8 +95,10 @@ function areasApi() {
   } }).ShukBrokerAreas;
 }
 
-/* undefined = המשרדים לא נענו. אובייקט = יש תשובה, גם אם המתווכים חסרים.
-   כשל בשאילתת האזורים או מיפוי הערים אינו 503: נשארת נפילה לעיר הדף. */
+/* undefined = המשרדים או ההצהרות לא נענו. אובייקט = יש תשובה.
+   כשל ב-agency_members_public אינו "אין הצהרות": בלי ההצהרות חיפה,
+   הקריות, נוף הגליל ומגדל העמק נראים ריקים ומקבלים noindex.
+   כשל במיפוי הערים נופל לעיר הדף, כי ההצהרות עצמן נענו. */
 async function load(page: Page): Promise<Data | undefined> {
   const [agencies, members, cities, cards] = await Promise.all([
     getJson("agencies?" + api().agencyQuery(page)),
@@ -104,9 +106,9 @@ async function load(page: Page): Promise<Data | undefined> {
     getJson("market_cities_public?select=city_id&market_slug=eq." + encodeURIComponent(page.market) + "&limit=1000"),
     getJson("rpc/homepage_agency_cards", { method: "POST", body: "{}" }),
   ]);
-  if (!Array.isArray(agencies)) return undefined;
+  if (!Array.isArray(agencies) || !Array.isArray(members)) return undefined;
   const cityIds = areasApi().cityIdsOf(cities, page.cityId);
-  const memberRows = Array.isArray(members) ? members as Row[] : [];
+  const memberRows = members as Row[];
   const chosen = areasApi().pickAgencies(agencies as Row[], memberRows, page.market, cityIds);
   const counts = new Map<string, number>();
   if (Array.isArray(cards)) {

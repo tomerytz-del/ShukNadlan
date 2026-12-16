@@ -212,11 +212,12 @@ async function extrasFor(page: Page, got: ListingResult): Promise<Extras> {
         cityIdsOf: (rows: unknown, fallback?: string) => string[];
         pickAgencies: (agencies: Row[], members: Row[], market: string, cityIds: string[]) => Row[];
       } }).ShukBrokerAreas;
-      if (!Areas || !Array.isArray(agencies)) return;
+      /* ‏כשל בהצהרות אינו רשימה בלי הצהרות: הרצועה יורדת, הדף לא. */
+      if (!Areas || !Array.isArray(agencies) || !Array.isArray(members)) return;
       const cityIds = Areas.cityIdsOf(cities, page.cityId);
       const rows = Areas.pickAgencies(
         agencies as Row[],
-        Array.isArray(members) ? members as Row[] : [],
+        members as Row[],
         page.market,
         cityIds,
       );

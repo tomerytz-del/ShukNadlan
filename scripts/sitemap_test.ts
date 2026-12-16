@@ -194,6 +194,28 @@ check("שאילתת המשרדים לפי אזורי הפעילות", polishedCa
   && c.url.includes("service_markets")));
 check("מתווכי עפולה אינם משוכפלים", polishedHtml.split("/afula/%D7%9E%D7%AA%D7%95%D7%95%D7%9B%D7%99%D7%9D").length - 1 === 1);
 
+{
+  resetLastGood();
+  const withBrokers = STATIC.replace(
+    "</urlset>",
+    `  <url><loc>https://shuknadlan.co.il/afula/מתווכים</loc></url>\n</urlset>\n`,
+  );
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("agency_members_public")) return new Response("no", { status: 500 });
+    if (url.includes("rpc/deal_settlements_public")) {
+      return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const kept = await handler(new Request("https://shuknadlan.co.il/sitemap.xml"), {
+    next: async () => new Response(withBrokers, { headers: { "content-type": "application/xml" } }),
+  } as never);
+  const keptHtml = await kept.text();
+  check("כשל בהצהרות משאיר את דף המתווכים ב-sitemap", kept.status === 200
+    && (keptHtml.includes("/afula/מתווכים") || keptHtml.includes("/afula/%D7%9E%D7%AA%D7%95%D7%95%D7%9B%D7%99%D7%9D")));
+}
+
 /* ‏עיר מ-CITIES שאינה בקובץ: נכנסת רק כשהשוק חי ויש מלאי תואם.
    שוק שאינו חי נשאר בחוץ גם כשיש מודעה. רשימה ריקה נשארת בחוץ. */
 type ExtraPage = {

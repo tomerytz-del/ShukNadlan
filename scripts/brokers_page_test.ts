@@ -145,9 +145,13 @@ resetLastGood();
 }
 
 {
-  const res = await run("/afula/מתווכים", 200, false);
+  resetLastGood();
+  const res = await run("/haifa/" + encodeURIComponent("מתווכים"), 200, false);
   const html = await res.text();
-  check("מתווכים שנכשלו אינם מפילים", res.status === 200 && html.includes("/agency?slug=adel") && !/noindex/.test(html));
+  check("כשל בהצהרות הוא 503 בלי noindex", res.status === 503 && !/noindex/.test(html));
+  check("כשל בהצהרות אינו נשמר", res.headers.get("Cache-Control") === "no-store"
+    && res.headers.get("Netlify-CDN-Cache-Control") === "no-store"
+    && res.headers.get("Retry-After") === "60");
 }
 
 {

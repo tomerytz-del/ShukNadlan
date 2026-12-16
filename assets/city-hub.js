@@ -3,7 +3,8 @@
 (function () {
   var ANON = "sb_publishable_oq0dgmwKy83K7sDO3hoDMA_VpSnR5Fx";
   var box = document.getElementById("hubBody");
-  var H = window.ShukCityHub;
+  var api = window.ShukCityHub;
+  var H = api && api.forPath ? api.forPath(location.pathname) : null;
   if (!box || box.getAttribute("data-ssr") === "1" || !H) return;
 
   function get(spec) {
