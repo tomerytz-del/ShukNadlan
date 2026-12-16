@@ -1408,7 +1408,7 @@ function mountDm(){
   try{
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     const [agenciesRes, rankingsRes, ratingsRes, propsRes, membersRes] = await Promise.allSettled([
-      sb.from('agencies').select('id, name, slug, logo_url, tagline, specialties, specialty_areas, ethics_code_accepted_at, ethics_badge_revoked_at, city_id').limit(500),
+      sb.from('agencies').select('id, name, slug, logo_url, tagline, specialties, specialty_areas, ethics_code_accepted_at, ethics_badge_revoked_at, city_id, service_markets').limit(500),
       sb.from('agency_rankings').select('agency_id, composite_score, active_properties_count').limit(500),
       sb.from('agency_ratings_public').select('agency_id, score, review_count').limit(500),
       sb.from('properties').select(PROPS_SELECT).eq('status', 'active').limit(5000),
@@ -1464,7 +1464,7 @@ function mountDm(){
     const [scope, svc] = MS
       ? await Promise.all([MS.spec(sb), MS.memberMarkets ? MS.memberMarkets(sb) : null])
       : [null, null];
-    const visible = MS ? staffed.filter(a => MS.inMarket(scope, a.city_id, svc && svc.byAgency.get(a.id))) : staffed;
+    const visible = MS ? staffed.filter(a => MS.inMarket(scope, a.city_id, MS.withOffice ? MS.withOffice(svc && svc.byAgency.get(a.id), a.service_markets) : (svc && svc.byAgency.get(a.id)))) : staffed;
 
     finish(visible.map(a => {
       const shaped = shapeAgency(a, propsByAgency.get(a.id) || [], rankByAgency.get(a.id), ratingByAgency.get(a.id), propsLoaded);

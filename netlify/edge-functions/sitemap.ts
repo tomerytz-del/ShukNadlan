@@ -71,6 +71,7 @@
 
 import type { Config, Context } from "https://edge.netlify.com/v1/index.ts";
 import "../../assets/silo-render.js";
+import "../../assets/broker-areas.js";
 import "../../assets/brokers-render.js";
 import { SEARCH_PAGES } from "./search-pages.ts";
 import {
@@ -639,6 +640,55 @@ function dedupeLocs(body: string): string {
   });
 }
 
+type BrokerAreas = {
+  pickAgencies: (
+    agencies: Record<string, unknown>[],
+    members: Record<string, unknown>[],
+    market: string,
+    cityIds: string[],
+  ) => Record<string, unknown>[];
+};
+
+/* ‏שליפה אחת לכל דפי המתווכים. כשל במשרדים: ok=false, והדף נשאר.
+   כשל בחברים או בערים: נפילה להצהרת המשרד ולעיר הדף. */
+async function brokerDirectory(): Promise<{
+  ok: boolean;
+  agencies: Record<string, unknown>[];
+  members: Record<string, unknown>[];
+  cityIds: Map<string, string[]>;
+  areas: BrokerAreas;
+}> {
+  const areas = (globalThis as unknown as { ShukBrokerAreas: BrokerAreas }).ShukBrokerAreas;
+  const slugs = [...new Set(brokersPages().map((page) => page.market))].filter(Boolean);
+  const empty = { ok: false, agencies: [], members: [], cityIds: new Map<string, string[]>(), areas };
+  const [agencies, members, cities] = await Promise.all([
+    sbGet("agencies?slug=not.is.null&select=id,slug,city_id,service_markets,updated_at&order=updated_at.desc&limit=500"),
+    sbGet("agency_members_public?select=agency_id,service_markets&limit=1000"),
+    slugs.length
+      ? sbGet(`market_cities_public?select=city_id,market_slug&market_slug=in.(${slugs.join(",")})&limit=1000`)
+      : Promise.resolve({ ok: true as const, rows: [] as Record<string, unknown>[] }),
+  ]);
+  if (!agencies.ok) return empty;
+  const cityIds = new Map<string, string[]>();
+  if (cities.ok) {
+    for (const row of cities.rows) {
+      const market = String(row.market_slug || "");
+      const id = String(row.city_id || "");
+      if (!market || !id) continue;
+      const cur = cityIds.get(market) || [];
+      if (!cur.includes(id)) cur.push(id);
+      cityIds.set(market, cur);
+    }
+  }
+  return {
+    ok: true,
+    agencies: agencies.rows,
+    members: members.ok ? members.rows : [],
+    cityIds,
+    areas,
+  };
+}
+
 async function polish(
   body: string,
   cities: CityMap,
@@ -654,19 +704,22 @@ async function polish(
   /* /projects נשאר גם כשאין פרויקט: יש בו מדריך קנייה, והוא ניתן לאינדוקס.
      docs/sitemap.md. דפי /project?slug= עדיין מגיעים מ-projects_public. */
 
+  /* ‏אותו כלל כמו דף המתווכים: הצהרה על השוק, או עיר המשרד בשוק.
+     כשל בשליפת המשרדים אינו "רשימה ריקה" ולא מוחק את הדף. */
+  const brokerSet = await brokerDirectory();
   for (const page of brokersPages()) {
     const loc = `${SITE}${page.path}`;
     if (!landingIndexable(page.market, live)) {
       out = removeLoc(out, loc);
       continue;
     }
-    const agencies = await sbGet(
-      `agencies?slug=not.is.null&city_id=eq.${page.cityId}&select=updated_at&order=updated_at.desc&limit=1`,
-    );
-    if (agencies.ok && agencies.rows.length === 0) {
+    if (!brokerSet.ok) continue;
+    const cityIds = brokerSet.cityIds.get(page.market) || [page.cityId];
+    const matched = brokerSet.areas.pickAgencies(brokerSet.agencies, brokerSet.members, page.market, cityIds);
+    if (!matched.length) {
       out = removeLoc(out, loc);
-    } else if (agencies.ok && agencies.rows.length) {
-      out = keepLanding(out, loc, day(agencies.rows[0].updated_at));
+    } else {
+      out = keepLanding(out, loc, newestDay(matched, "updated_at"));
     }
   }
 

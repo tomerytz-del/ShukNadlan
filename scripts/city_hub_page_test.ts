@@ -113,13 +113,18 @@ const AGENCIES = [{
   slug: "hadar",
   name: "משרד הדר",
   logo_url: IMG,
+  city_id: "c2a8426f-7bac-4c48-bcb5-53a5ca06f001",
 }];
 
 function bodyFor(url: string): { status: number; body: unknown; range?: string } {
   const u = String(url);
   if (u.includes("/properties?") && u.includes("limit=6")) return { status: 200, body: LISTINGS, range: "0-1/8" };
   if (u.includes("/properties?") && u.includes("limit=1000")) return { status: 200, body: STOCK, range: "0-2/3" };
-  if (u.includes("/agencies?")) return { status: 200, body: AGENCIES, range: "0-0/4" };
+  if (u.includes("/agencies?")) return { status: 200, body: AGENCIES, range: "0-0/1" };
+  if (u.includes("agency_members_public")) return { status: 200, body: [], range: "0-0/0" };
+  if (u.includes("market_cities_public")) {
+    return { status: 200, body: [{ city_id: "c2a8426f-7bac-4c48-bcb5-53a5ca06f001" }], range: "0-0/1" };
+  }
   if (u.includes("neighborhood_pages_public")) return { status: 200, body: PAGES };
   if (u.includes("/neighborhoods?")) return { status: 200, body: COUNTS };
   if (u.includes("deal_settlement_page")) return { status: 200, body: DEALS };
@@ -202,7 +207,7 @@ resetLastGood();
   check("ממולא", html.includes('id="hubBody" data-ssr="1"'));
   check("בלי noindex", !/noindex/.test(html));
   check("פירורים", html.includes('href="/">דף הבית</a>') && html.includes(">עפולה</span>"));
-  check("שורת נתונים", html.includes("8 מודעות") && html.includes("4 משרדים") && html.includes("2 שכונות"));
+  check("שורת נתונים", html.includes("8 מודעות") && html.includes("1 משרדים") && html.includes("2 שכונות"));
   check("קישורי קטגוריה", ["/afula/דירות-למכירה", "/afula/דירות-3-חדרים", "/afula/דירות-4-חדרים", "/afula/דירות-5-חדרים", "/afula/בתים-פרטיים", "/afula/נדלן-מסחרי", "/afula/מתווכים"].every((p) => html.includes('href="' + p + '"')));
   check("צ'יפ בלי מספר כשאין", html.includes(">4 חדרים</span></a>") || html.includes(">4 חדרים</span> </a>") || /4 חדרים<\/span><\/a>/.test(html));
   check("צ'יפ עם מספר", html.includes(">3 חדרים</span>"));
@@ -240,7 +245,7 @@ resetLastGood();
     && html.includes("דירה 2 חדרים בשרת 10"));
   check("כותרת מסחרית לא נחתכת", html.includes("חנות, היצירה 3 - 230 מ״ר"));
   check("שכירות למ״ר", html.includes("למ״ר לחודש"));
-  check("מספר משרדים מהמסד", html.includes("משרדי תיווך · 4"));
+  check("מספר משרדים אחרי סינון השוק", html.includes("משרדי תיווך שפועלים בעפולה והעמק · 1"));
   const guideCard = (html.split('class="hub-guides"')[1] || "").split("</section>")[0];
   check("קטגוריית מדריך פעם אחת", (guideCard.match(/class="kicker"/g) || []).length === 1
     && (guideCard.split("הבלוג").length - 1) === 1);

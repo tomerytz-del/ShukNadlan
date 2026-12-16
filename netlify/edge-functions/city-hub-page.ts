@@ -19,6 +19,7 @@
 import type { Config, Context } from "https://edge.netlify.com/v1/index.ts";
 import "../../assets/listing-media.js";
 import "../../assets/markets.js";
+import "../../assets/broker-areas.js";
 import "../../assets/city-hub-render.js";
 import { lastGoodKey, recall, remember, waitUntilOf } from "./lib/last-good.ts";
 

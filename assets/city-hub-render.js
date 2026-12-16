@@ -24,6 +24,7 @@
   var IMG_HOST = SUPABASE + "/storage/v1/object/public/";
   var CITY = "עפולה";
   var CITY_ID = "c2a8426f-7bac-4c48-bcb5-53a5ca06f001";
+  var MARKET = "afula-emek";
   var SITE_NAME = "שוק הנדל״ן";
   var H1 = "נדל״ן בעפולה";
   var TITLE = "נדל״ן בעפולה: דירות ובתים למכירה ולהשכרה, שכונות ומחירי עסקאות | שוק נדל״ן";
@@ -76,8 +77,17 @@
         key: "agencies",
         shape: "array",
         count: true,
-        url: SUPABASE + "/rest/v1/agencies?select=id,slug,name,logo_url&city_id=eq." + CITY_ID
-          + "&order=name.asc&limit=48",
+        url: SUPABASE + "/rest/v1/agencies?select=id,slug,name,logo_url,city_id,service_markets&slug=not.is.null&order=name.asc&limit=500",
+      },
+      {
+        key: "members",
+        shape: "array",
+        url: SUPABASE + "/rest/v1/agency_members_public?select=agency_id,service_markets&limit=1000",
+      },
+      {
+        key: "cities",
+        shape: "array",
+        url: SUPABASE + "/rest/v1/market_cities_public?select=city_id&market_slug=eq." + MARKET + "&limit=1000",
       },
       {
         key: "pages",
@@ -201,6 +211,19 @@
   }
 
   /* null כשהשליפה של המודעות נכשלה. מערך ריק הוא דף בלי מודעות. */
+  /* ‏משרד שהצהיר על עפולה והעמק, או שעיר שלו בשוק. כשל במיפוי נופל לעיר הדף. */
+  function officesOf(raw) {
+    var agencies = raw && raw.agencies;
+    var rows = agencies && Array.isArray(agencies.rows) ? agencies.rows : null;
+    if (!rows) return null;
+    var Areas = root.ShukBrokerAreas;
+    if (!Areas) return rows;
+    var members = raw.members && Array.isArray(raw.members.rows) ? raw.members.rows : [];
+    var cities = raw.cities && Array.isArray(raw.cities.rows) ? raw.cities.rows : null;
+    var cityIds = Areas.cityIdsOf(cities, CITY_ID);
+    return Areas.pickAgencies(rows, members, MARKET, cityIds);
+  }
+
   function model(raw) {
     var listings = raw && raw.listings;
     if (!listings || !Array.isArray(listings.rows)) return null;
@@ -210,8 +233,7 @@
     if (!counted && rows.length < 6) counted = true;
     var stock = raw.stock;
     var stockOk = stock && Array.isArray(stock.rows) && stock.counted && stock.total === stock.rows.length;
-    var agencies = raw.agencies;
-    var agencyRows = agencies && Array.isArray(agencies.rows) ? agencies.rows : null;
+    var agencyRows = officesOf(raw);
     var deals = raw.deals;
     if (deals && (deals.name == null && deals.deals == null && deals.median_price == null)) deals = null;
     return {
@@ -220,8 +242,8 @@
       counted: counted && total != null,
       stock: stockOk ? countStock(stock.rows) : null,
       agencies: agencyRows,
-      agencyTotal: agencyRows && agencies.counted && agencies.total != null ? agencies.total : (agencyRows ? agencyRows.length : null),
-      agencyCounted: !!(agencyRows && (agencies.counted || agencyRows.length < 48)),
+      agencyTotal: agencyRows ? agencyRows.length : null,
+      agencyCounted: agencyRows != null,
       hoods: hoodsOf(raw.pages, raw.counts),
       deals: deals && typeof deals === "object" ? deals : null,
       guides: guidesOf(raw.guides),
@@ -419,10 +441,10 @@
       }
       strip += "</ul>";
     }
-    var head = "משרדי תיווך";
+    var head = "משרדי תיווך שפועלים בעפולה והעמק";
     if (data.agencyCounted && data.agencyTotal > 0) head += " · " + num(data.agencyTotal);
     return '<section class="land-trust hub-offices"><h2>' + escapeHtml(head) + "</h2>" + strip
-      + '<p class="land-more"><a class="land-btn land-btn-primary" href="/afula/מתווכים">לכל המשרדים בעפולה</a></p></section>';
+      + '<p class="land-more"><a class="land-btn land-btn-primary" href="/afula/מתווכים">יועצי נדל״ן שפועלים בעפולה והעמק</a></p></section>';
   }
 
   function heDate(iso) {

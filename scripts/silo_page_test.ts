@@ -345,7 +345,9 @@ resetLastGood();
   check("חיפה: canonical", html.includes('<link rel="canonical" href="https://shuknadlan.co.il/haifa/בתים-פרטיים">'));
   check("חיפה: השאילתה לפי העיר", urls.some((u) => u.includes("/properties?") && u.includes("city=eq." + encodeURIComponent("חיפה")))
     && !urls.some((u) => u.includes(encodeURIComponent("עפולה"))));
-  check("חיפה: משרדים לפי city_id", urls.some((u) => u.includes("/agencies?") && u.includes("city_id=eq.751fcf13-a02b-4370-97a5-fc4ec42ea4fe")));
+  check("חיפה: משרדים לפי שוק", urls.some((u) => u.includes("/agencies?") && u.includes("service_markets"))
+    && urls.some((u) => u.includes("market_slug=eq.haifa"))
+    && !urls.some((u) => u.includes("/agencies?") && u.includes("city_id=eq.")));
   check("חיפה: קישורים", html.includes('href="/deals/haifa"') && html.includes("/n/haifa/" + encodeURIComponent("נווה-שאנן"))
     && html.includes('href="/haifa/מתווכים"') && html.includes('href="/haifa/דירות-גן"') && html.includes('href="/haifa">חיפה והסביבה</a>'));
   check("חיפה: החיפוש של חיפה", html.includes('id="landAll"') && /id="landAll"[^>]*href="\/haifa\?deal=sale/.test(html)
