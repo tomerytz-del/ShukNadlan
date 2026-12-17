@@ -25,33 +25,15 @@ export function genderOf(value: unknown): Gender {
 /** תקרת אורך: מעל כדקה של דיבור (512KB ב-64kbps) וואטסאפ מציג סמל הורדה ולא הודעה קולית. */
 export const VOICE_MAX_CHARS = 550;
 
-// סיומות נקבה אחרי לוכסן. כל דבר אחר הוא מילה שלמה.
-const GENDER_SUFFIXES = new Set(["ה", "י", "ת", "תה", "ית", "ים", "ות"]);
-// "את/ה" הפוך מהכלל: הזכר ארוך יותר.
-const ATA: Record<string, [string, string]> = { "את/ה": ["אתה", "את"], "אתה/את": ["אתה", "את"] };
-const FINAL_TO_REGULAR: Record<string, string> = { "ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ" };
-
 /**
- * לוכסן מגדרי ("שלח/י", "הסוכן/ת", "לו/ה", "ענה/תה", "הוא/היא") לפי המין.
- * בלי מין ידוע - null: אין צורה אחת להקריא, והתשובה יוצאת כטקסט.
+ * לוכסן בין שתי מילים בעברית אינו מוקרא: "הלקוח/ה" מתאר אדם שלישי שמינו לא
+ * ידוע, "מכירה/השכרה" אינו מגדר בכלל, ו"כשאת/ה" מתהפך בכל כלל של סיומות. לכן לא
+ * מנחשים - התשובה יוצאת בכתב. ההוראה במודל (addressNote) אומרת לכתוב בלי
+ * לוכסנים כשהתשובה תוקרא. "ו/או" אינו לוכסן כזה והופך ל"או".
  */
-export function resolveGenderSlashes(text: string, gender: Gender): string | null {
-  // "ו/או" אינו מגדרי
-  text = text.replace(/(^|[^\u05D0-\u05EA])ו\/או(?![\u05D0-\u05EA])/g, "$1או");
-  if (!/[\u05D0-\u05EA]\/[\u05D0-\u05EA]/.test(text)) return text;
-  if (!gender) return null;
-  return text.replace(/([\u05D0-\u05EA]+)\/([\u05D0-\u05EA]+)/g, (m, base: string, alt: string) => {
-    const fixed = ATA[m];
-    if (fixed) return gender === "male" ? fixed[0] : fixed[1];
-    // שתי מילים שלמות ("הוא/היא", "לו/לה"): מה שאחרי הלוכסן אינו סיומת
-    if (!GENDER_SUFFIXES.has(alt)) return gender === "male" ? base : alt;
-    if (gender === "male") return base;
-    const last = base.slice(-1);
-    // "רוצה/ה" → רוצה, "ענה/תה" → ענתה, "לו/ה" → לה, "אותו/ה" → אותה
-    if (last === "ה" || (last === "ו" && alt === "ה")) return base.slice(0, -1) + alt;
-    // "הסוכן/ת" → הסוכנת, "שלח/י" → שלחי, "יכול/ה" → יכולה
-    return base.slice(0, -1) + (FINAL_TO_REGULAR[last] || last) + alt;
-  });
+export function dropSlashForms(text: string): string | null {
+  const s = text.replace(/(^|[^\u05D0-\u05EA])ו\/או(?![\u05D0-\u05EA])/g, "$1או");
+  return /[\u05D0-\u05EA]\/[\u05D0-\u05EA]/.test(s) ? null : s;
 }
 
 const URL_RE = /(https?:\/\/|www\.|wa\.me\/|\b[\w-]+\.(co\.il|com|org|net|io|il)\b)/i;
@@ -63,11 +45,11 @@ export type Speakable = { ok: true; text: string } | { ok: false; reason: string
 
 /**
  * הטקסט כפי שיוקרא, או סיבה למה התשובה יוצאת כטקסט.
- * לא מוקראים: קישור, מייל, טלפון (מה שהסוכן/ת צריך/ה לראות), לוכסן מגדרי בלי
- * מין ידוע, ותשובה ארוכה מהתקרה. מוסרים: סימוני עיצוב, אימוג'י, סוגריים.
+ * לא מוקראים: קישור, מייל, טלפון (מה שהסוכן/ת צריך/ה לראות), לוכסן בין מילים
+ * (dropSlashForms), ותשובה ארוכה מהתקרה. מוסרים: סימוני עיצוב, אימוג'י, סוגריים.
  * הסכומים נשארים בספרות - v3 מקריא אותם נכון (מבחן השמיעה, 17.12.2026).
  */
-export function speakableText(raw: string, gender: Gender): Speakable {
+export function speakableText(raw: string): Speakable {
   const text = String(raw || "");
   if (URL_RE.test(text)) return { ok: false, reason: "link" };
   if (EMAIL_RE.test(text)) return { ok: false, reason: "email" };
@@ -82,8 +64,8 @@ export function speakableText(raw: string, gender: Gender): Speakable {
     .replace(/[ \t]+/g, " ")
     .replace(/\n{2,}/g, "\n")
     .trim();
-  const resolved = resolveGenderSlashes(s, gender);
-  if (resolved == null) return { ok: false, reason: "gender_slash" };
+  const resolved = dropSlashForms(s);
+  if (resolved == null) return { ok: false, reason: "slash" };
   s = resolved;
   if (!s) return { ok: false, reason: "empty" };
   if (s.length > VOICE_MAX_CHARS) return { ok: false, reason: "too_long" };
@@ -108,6 +90,8 @@ export function addressNote(gender: Gender, speak: boolean): string {
       "**הסוכן/ת שלח/ה הודעה קולית, והתשובה שלך תוקרא בקול.** לכתוב כמו שמדברים: עד חמישה משפטים " +
         `(עד ${VOICE_MAX_CHARS} תווים), בלי רשימות, בלי כוכביות, בלי אימוג'י ובלי סוגריים. ` +
         (gender ? "" : "לשון הפנייה לא ידועה: לנסח בלי פנייה ממוגדרת (\"אפשר לשלוח\", \"רוצים שאתאם?\") ובלי לוכסנים. ") +
+        "בלי שום לוכסן בין מילים, גם לא על לקוחות ובעלים (\"הלקוח/ה\" - בשם או בלי מגדר; " +
+        "\"מכירה/השכרה\" - \"מכירה או השכרה\"). " +
         "אם חייבים קישור, טלפון או רשימה ארוכה - לכתוב רגיל, והתשובה תצא כטקסט.",
     );
   }

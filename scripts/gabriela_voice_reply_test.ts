@@ -9,7 +9,7 @@ import {
   addressNote,
   isOgg,
   quotaDecision,
-  resolveGenderSlashes,
+  dropSlashForms,
   speakableText,
   VOICE_MAX_CHARS,
 } from "../supabase/functions/whatsapp-webhook/voice-reply.ts";
@@ -31,28 +31,24 @@ eq("סימון אחרי [[rq:1]] (תור שחזר)", takeVoiceMarks([nextRequeue
 eq("ריק בסוף לא קובע", takeVoiceMarks([markVoiceNote("ב"), "  "]).lastIsVoice, true);
 eq("סימון שהמשתמש/ת הקליד/ה באמצע אינו קולית", takeVoiceMarks(["שלום [[vn]]"]).lastIsVoice, false);
 
-// --- לשון פנייה בלוכסן ---
-eq("זכר", resolveGenderSlashes("שלחת/ה לי", "male"), "שלחת לי");
-eq("נקבה, ענה/תה", resolveGenderSlashes("ענה/תה", "female"), "ענתה");
-eq("את/ה לנקבה", resolveGenderSlashes("את/ה צריכה", "female"), "את צריכה");
-eq("את/ה לזכר", resolveGenderSlashes("את/ה צריך", "male"), "אתה צריך");
-eq("לו/לה", resolveGenderSlashes("תגיד לו/לה", "female"), "תגיד לה");
-eq("לו/ה", resolveGenderSlashes("לו/ה", "female"), "לה");
-eq("נקבה, מוסיף/ה", resolveGenderSlashes("מוסיף/ה", "female"), "מוסיפה");
-eq("נקבה, סופית", resolveGenderSlashes("מחפש/ת", "female"), "מחפשת");
-eq("לא ידוע = לא מקריאים", resolveGenderSlashes("שלחת/ה", null), null);
-eq("ו/או אינו מגדר", resolveGenderSlashes("דירה ו/או בית", null), "דירה או בית");
-eq("מילה שלמה", resolveGenderSlashes("הוא/היא", "female"), "היא");
+// --- לוכסן: לא מנחשים (code-review, 17.12.2026) ---
+eq("ו/או הופך לאו", dropSlashForms("דירה ו/או בית"), "דירה או בית");
+eq("הלקוח/ה = בכתב", dropSlashForms("הלקוח/ה ביקש/ה לתאם"), null);
+eq("מכירה/השכרה = בכתב", dropSlashForms("זמין למכירה/השכרה"), null);
+eq("כשאת/ה = בכתב", dropSlashForms("כשאת/ה מגיע/ה"), null);
+eq("בלי לוכסן עובר", dropSlashForms("אפשר לשלוח"), "אפשר לשלוח");
+eq("לוכסן במספר אינו מילים", dropSlashForms("3/4 חדרים"), "3/4 חדרים");
+eq("speakableText: לוכסן = בכתב", speakableText("שלחת/ה לי"), { ok: false, reason: "slash" });
 
 // --- מה מותר להקריא ---
-eq("קישור = בכתב", speakableText("הנה https://shuknadlan.co.il/p/1", "male").ok, false);
-eq("טלפון = בכתב", speakableText("תתקשר ל-050-1234567", "male").ok, false);
-eq("מייל = בכתב", speakableText("כתוב ל-a@b.co", "male").ok, false);
-eq("ארוך = בכתב", speakableText("א".repeat(VOICE_MAX_CHARS + 1), "male"), { ok: false, reason: "too_long" });
-eq("סוגריים מרובעים יורדים (תגיות v3)", speakableText("שלום [laughs] לך", "male"), { ok: true, text: "שלום לך" });
-eq("אימוג'י והדגשה יורדים", speakableText("*מעולה* 🎉 סגרתי", "male"), { ok: true, text: "מעולה סגרתי" });
-eq("סכומים נשארים ספרות", speakableText("המחיר 1,250,000 ₪", "male"), { ok: true, text: "המחיר 1,250,000 ₪" });
-eq("ריק", speakableText("🎉", "male").ok, false);
+eq("קישור = בכתב", speakableText("הנה https://shuknadlan.co.il/p/1").ok, false);
+eq("טלפון = בכתב", speakableText("תתקשר ל-050-1234567").ok, false);
+eq("מייל = בכתב", speakableText("כתוב ל-a@b.co").ok, false);
+eq("ארוך = בכתב", speakableText("א".repeat(VOICE_MAX_CHARS + 1)), { ok: false, reason: "too_long" });
+eq("סוגריים מרובעים יורדים (תגיות v3)", speakableText("שלום [laughs] לך"), { ok: true, text: "שלום לך" });
+eq("אימוג'י והדגשה יורדים", speakableText("*מעולה* 🎉 סגרתי"), { ok: true, text: "מעולה סגרתי" });
+eq("סכומים נשארים ספרות", speakableText("המחיר 1,250,000 ₪"), { ok: true, text: "המחיר 1,250,000 ₪" });
+eq("ריק", speakableText("🎉").ok, false);
 
 // --- Ogg ---
 eq("OggS", isOgg(new Uint8Array([0x4f, 0x67, 0x67, 0x53, 0])), true);
@@ -72,6 +68,7 @@ eq("תחילת חודש", israelStartIso("month", new Date("2026-12-17T10:00:00Z
 // --- הוראת הפנייה ---
 eq("זכר בהוראה", addressNote("male", false).includes("זכר"), true);
 eq("נקבה בהוראה", addressNote("female", false).includes("נקבה"), true);
+eq("בלי לוכסנים גם על לקוחות כשמקריאים", addressNote("female", true).includes("הלקוח/ה"), true);
 eq("הקראה מוזכרת רק כשמקריאים", [addressNote("male", true) !== addressNote("male", false)], [true]);
 
 // --- הכלים החדשים: כתיבה, ולכן לא בתור מייל/מסמך, ובכן ב-MUTATING_TOOLS ---
@@ -87,6 +84,12 @@ for (const tool of ["voice_replies", "set_address_gender"]) {
 // address_note הוא הקשר של התור, לא חלק מ-SYSTEM_STATIC (מטמון)
 const staticBlock = agent.slice(agent.indexOf("const SYSTEM_STATIC"), agent.indexOf("const SYSTEM_STATIC") + 200000);
 eq("address_note לא ב-SYSTEM_STATIC", /SYSTEM_STATIC[^;]*address_note/.test(staticBlock.split("`;")[0]), false);
+
+// Meta קיבלה ואז דחתה (status failed): הטקסט נשלח מהשורה, מאותו מספר
+const index = readFileSync("supabase/functions/whatsapp-webhook/index.ts", "utf8");
+const hs = index.slice(index.indexOf("async function handleStatus("), index.indexOf("async function handlePayload("));
+eq("failed על תשובה קולית שולח טקסט", hs.includes('eq("msg_type", "voice")') && hs.includes("withSender(phoneNumberId") && hs.includes("reply(voiceRow.wa_phone"), true);
+eq("פעם אחת: רק כשהשורה עוד לא failed", hs.includes('voiceRow.status !== "failed"'), true);
 
 if (failed) { console.error(`\n${failed} נכשלו`); process.exit(1); }
 console.log("\nהכול עבר");

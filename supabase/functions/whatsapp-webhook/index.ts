@@ -24,7 +24,6 @@ import {
 import {
   addressNote,
   checkVoiceQuota,
-  type Gender,
   genderOf,
   speakableText,
   synthesizeVoice,
@@ -838,10 +837,9 @@ async function replyVoice(
   to: string,
   raw: string,
   agentId: string,
-  gender: Gender,
   quotaP: Promise<VoiceQuota>,
 ): Promise<boolean> {
-  const spoken = speakableText(formatForWhatsapp(raw), gender);
+  const spoken = speakableText(formatForWhatsapp(raw));
   if (!spoken.ok) {
     console.log("voice reply skipped", agentId, spoken.reason);
     return false;
@@ -3378,7 +3376,7 @@ async function playTextTurn(opts: {
   if (flaggedForward) answer = `${forwardedNotice()}\n\n${answer}`;
   const sendStartedAt = Date.now();
   const fullAnswer = answer + (await profileNudge(agent.id, conv));
-  const spoke = voiceQuota !== null && await replyVoice(from, fullAnswer, agent.id, gender, voiceQuota);
+  const spoke = voiceQuota !== null && await replyVoice(from, fullAnswer, agent.id, voiceQuota);
   if (!spoke) await reply(from, fullAnswer, agent.id);
   const sendMs = Date.now() - sendStartedAt;
   // האלבום עם הכיתוב הוצג. מסמנים את כולן, לא רק את הכתובת שנשלחה למודל.
@@ -3654,10 +3652,18 @@ async function profileNudge(agentId: string, conv: ConversationState): Promise<s
  * ובדיקה-ואז-עדכון משני שלבים בקוד הייתה מורידה הודעה שנקראה בחזרה
  * ל"נמסרה". שם זו שאילתה אחת אטומית.
  */
-async function handleStatus(st: Record<string, any>): Promise<void> {
+async function handleStatus(st: Record<string, any>, phoneNumberId: string): Promise<void> {
   const id: string | undefined = st?.id;
   const status: string | undefined = st?.status;
   if (!id || !status) return;
+  // תשובה קולית ש-Meta קיבלה ואז דחתה (פורמט, קודק): הטקסט לא יצא, כי השליחה
+  // החזירה 200. קוראים את השורה לפני העדכון, כדי לשלוח פעם אחת גם כש-failed חוזר.
+  const voiceRow = status === "failed"
+    ? (await supabase.from("whatsapp_messages")
+      .select("wa_phone, agent_id, body, status, created_at")
+      .eq("wa_message_id", id).eq("direction", "out").eq("msg_type", "voice")
+      .maybeSingle()).data
+    : null;
 
   // ‏timestamp מגיע כשניות (מחרוזת), לא כמילישניות
   const seconds = Number(st.timestamp);
@@ -3679,6 +3685,12 @@ async function handleStatus(st: Record<string, any>): Promise<void> {
     p_detail: detail,
   });
   if (error) console.error("status update failed", error);
+
+  if (voiceRow?.agent_id && voiceRow.body && voiceRow.status !== "failed" &&
+    Date.now() - Date.parse(voiceRow.created_at) < 30 * 60_000) {
+    console.warn("voice reply failed after send, sending text", voiceRow.agent_id, detail);
+    await withSender(phoneNumberId, () => reply(voiceRow.wa_phone, voiceRow.body, voiceRow.agent_id));
+  }
 }
 
 async function handlePayload(payload: Record<string, any>): Promise<void> {
@@ -3733,7 +3745,7 @@ async function handlePayload(payload: Record<string, any>): Promise<void> {
       // מה שהיומן ידע לומר על הודעה יוצאת.
       for (const st of change.value?.statuses || []) {
         try {
-          await handleStatus(st);
+          await handleStatus(st, phoneNumberId);
         } catch (err) {
           console.error("status handling failed", err);
         }
