@@ -21,7 +21,8 @@ description: דוח ה-CMA (השוואת שוק) בריפו של שוק נדל״
 | פונקציה | מה | מי קורא |
 | --- | --- | --- |
 | `cma_report_core(p_agent_id, p_prop)` | הסטטיסטיקה, הסולם, השכבות. 600 שורות, כל גרסה העתק מלא. **הנכס נכנס כשורת `properties`** ויכול להיות בלי `id` | שתי העטיפות |
-| `agent_cma_report` | גייט (PROFESSIONAL ומעלה), שליפת הנכס, שכירות - ואז הליבה | `_full` |
+| `agent_cma_report` | גייט (PROFESSIONAL ומעלה), שליפת הנכס, ואז הליבה - או, בנכס להשכרה, `rent_cma_core` | `_full` |
+| `rent_cma_core(p_agent_id, p_prop)` | **שכירות**: מחירים מבוקשים במודעות פעילות באתר ובלוחות, לא חוזים (`mode = 'rent'`, ‏`basis = 'asking'`). `_full` מחזירה אותו בלי הסיום של המכר, והתצוגה היא `renderRentCmaReport` (‏`docs/cma.md`, "דוח לשכירות") | `agent_cma_report` |
 | `cma_report_finish(p_r, p_gush, p_helka)` | בעלות (טאבו), רבעונים ואחוזון, **וחיתוך** ל-8 העסקאות להצגה | `_full` ו-`_address` |
 | `agent_cma_report_full` | `agent_cma_report` + הגוש/חלקה מהמידע התכנוני + הסיום | `cma_report` (הדשבורד) והבוט |
 | `agent_cma_report_address` | **Elite**: דוח לכל כתובת, נכס בזיכרון, מיקום מ-`cma_locate_address` כשאין | `cma_report_address` והבוט |

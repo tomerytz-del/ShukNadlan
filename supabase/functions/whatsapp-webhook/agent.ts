@@ -1092,7 +1092,9 @@ const TOOLS: Anthropic.Tool[] = [
       "דוח השוואת שוק (CMA) לנכס **למכירה**: עסקאות שנסגרו בסביבה, ממוצע, " +
       "חציון, טווח, מחיר למ\"ר, והפער בין המחיר המבוקש לממוצע השוק. זה הכלי " +
       "ל\"כמה שווה הנכס\", \"מה נמכר באזור\" ו\"האם המחיר ריאלי\". " +
-      "המאגר הוא עסקאות מכר בלבד, ולכן הכלי מסרב על נכס להשכרה. " +
+      "**לנכס להשכרה** (דירה או מסחרי) הכלי מחזיר דוח שכירות: השוואה למחירים מבוקשים " +
+      "במודעות שכירות פעילות באתר ובלוחות, לא לחוזים (report_type = rent_asking_prices, basis_guidance) - " +
+      "זה הכלי ל\"האם השכ\"ד שמבקשים גבוה\". " +
       "הממוצע מחושב על עסקאות מאותו סוג נכס **ומאותו מספר חדרים**; אם לא " +
       "נמצאו די כאלה חוזר comparability_guidance שאומר מה לומר. " +
       "**כשאין די עסקאות להשוואה הכלי אינו מחזיר ממוצע כלל** - במקרה כזה יש " +
@@ -5765,7 +5767,10 @@ async function toolCmaReport(ctx: ToolContext, input: Record<string, unknown>) {
 
   ctx.conv.last_property_id = propertyId;
   const button = await cmaButton(ctx, report, propertyId);
-  const summary: Record<string, unknown> = { ...cmaSummary(report, limit), ...button, property_id: propertyId };
+  const summary: Record<string, unknown> = {
+    ...(report.mode === "rent" ? rentCmaSummary(report, limit) : cmaSummary(report, limit)),
+    ...button, property_id: propertyId,
+  };
   // עם כפתור - הדוח המלא בקישור, ולא "בדשבורד"
   if (button.cma_link_guidance) delete summary.full_report_where;
   return summary;
@@ -6000,6 +6005,57 @@ async function cmaButton(
       ? "כפתור \"📊 דוח CMA\" עם הדוח המלא יוצא אוטומטית מיד אחרי התשובה שלך - אל תכתוב/תכתבי קישור. " +
         "אפשר לסיים במשפט אחד שהדוח המלא בכפתור, ושאפשר להעביר אותו ללקוח/ה."
       : "הוסף/הוסיפי בסוף את cma_report_url, עם המשפט: \"" + CMA_BUTTON_BODY + "\"",
+  };
+}
+
+/**
+ * תקציר דוח השכירות (‏rent_cma_core, 20280324090000): מחירים **מבוקשים**
+ * במודעות שכירות פעילות באתר ובלוחות, לא חוזים. החציון והטווח מגיעים
+ * מהמסד רק מעל הסף, ולכן כאן אין חישוב - רק מה שחזר, וההנחיה מה לומר.
+ */
+function rentCmaSummary(report: Record<string, unknown>, limit: number) {
+  const subject = (report.subject || {}) as Record<string, unknown>;
+  const coverage = (report.data_coverage || {}) as Record<string, unknown>;
+  const stats = (report.stats || null) as Record<string, unknown> | null;
+  const commercial = report.segment === "commercial";
+  const comparables = ((report.comparables || []) as Record<string, unknown>[]).slice(0, limit)
+    .map((c) => ({
+      source: c.source, property_type: c.property_type, city: c.city, neighborhood: c.neighborhood,
+      rooms: c.rooms, size_sqm: c.size_sqm, monthly_rent: c.monthly_rent, rent_per_sqm: c.rent_per_sqm,
+      vat: c.vat, days_listed: c.days_listed,
+    }));
+  return {
+    ok: true,
+    report_type: "rent_asking_prices",
+    basis_guidance:
+      "זה דוח שכירות: ההשוואה היא למחירים **מבוקשים** במודעות שכירות פעילות באתר וביד2/מדלן, " +
+      "לא לחוזים שנחתמו. יש לומר זאת במפורש בתשובה. " +
+      (commercial
+        ? "בנכס מסחרי ההשוואה היא ב-₪ למ\"ר לחודש (stats ו-rent_per_sqm), כי השטחים שונים מאוד. "
+        : "בדירה ההשוואה היא בשכ\"ד חודשי (stats ו-monthly_rent). ") +
+      "מחיר עם vat=plus_vat הוא לפני מע\"מ, כפי שפורסם.",
+    subject: {
+      property_type: subject.property_type, city: subject.city, neighborhood: subject.neighborhood,
+      rooms: subject.rooms, size_sqm: subject.size_sqm, monthly_rent: subject.monthly_rent,
+      rent_per_sqm: subject.rent_per_sqm, vat: subject.vat,
+    },
+    coverage: {
+      status: coverage.status, comparables: coverage.total, min_required: coverage.min_comparables,
+      // scope: neighborhood / city / market (היישובים הסמוכים) / area (האזור), ו-cities - מי נכנס
+      scope: coverage.scope, cities: coverage.cities, rooms_band: coverage.rooms_band,
+      other_commercial_types_included: coverage.group_relaxed, sources: coverage.sources,
+    },
+    // ‏stats הוא null מתחת לסף (במסד), ולכן אין צורך בבדיקה שנייה של has_statistics
+    ...(stats
+      ? { stats: {
+          median: stats.median, p25: stats.p25, p75: stats.p75,
+          median_days_listed: stats.median_days_listed,
+          subject_diff_pct_vs_median: stats.subject_diff_pct, subject_percentile: stats.subject_percentile,
+        } }
+      : { no_statistics_guidance:
+          "אין די מודעות דומות לחציון. אין לחשב או לאמוד ממוצע לבד - רק לפרט את המודעות שנמצאו, כל אחת עם המחיר שלה, " +
+          "ולומר שזה מדגם קטן." }),
+    comparables,
   };
 }
 
