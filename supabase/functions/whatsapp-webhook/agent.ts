@@ -1,4 +1,5 @@
 import { EXTERNAL_FLAGGED_TEXT, neutralizeBrackets, scanInjection, stripInvisible } from "../_shared/injection-scan.ts";
+import { genderOf } from "./voice-reply.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import { askCoach } from "../_shared/coach/ask.ts";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
@@ -409,6 +410,8 @@ export interface AgentRow {
   agency_id: string | null;
   display_name: string | null;
   tier: string;
+  /** לשון הפנייה (male / female / null). index.ts קורא אותה עם השורה. */
+  gender?: string | null;
   agencies?: { name?: string } | null;
 }
 
@@ -10624,7 +10627,7 @@ async function toolVoiceReplies(ctx: ToolContext, input: Record<string, unknown>
 
 /** לשון הפנייה (agency_members.gender). שדה שהסוכן/ת ממילא מעדכן/ת בעצמו/ה בפרופיל. */
 async function toolSetAddressGender(ctx: ToolContext, input: Record<string, unknown>) {
-  const gender = input.gender === "male" || input.gender === "female" ? input.gender : null;
+  const gender = genderOf(input.gender);
   if (!gender) return { error: "gender חייב להיות male או female." };
   const { error } = await ctx.supabase.from("agency_members").update({ gender }).eq("id", ctx.agent.id);
   if (error) {

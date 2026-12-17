@@ -46,11 +46,16 @@ export function shouldFlushPendingImages(opts: {
   return opts.flushImages === true;
 }
 
+// סימני התור שעוברים בתוך הטקסט (pending_texts במסד), כולם כאן: [[rq:n]] לתור
+// שחזר, ואחריו [[vn]] להודעה קולית שהסוכן/ת הקליט/ה (docs/voice-reply-spec.md).
+const RQ_MARK = /^\[\[rq:(\d+)\]\]/;
+const VOICE_MARK = "[[vn]]";
+
 export const REQUEUE_MAX = 2;
 
 /** אחרי שני החזרות לתור שולחים כישלון קצר ולא מחזירים שוב. */
 export function nextRequeue(text: string): { text: string; giveUp: boolean } {
-  const mark = /^\[\[rq:(\d+)\]\]/.exec(text);
+  const mark = RQ_MARK.exec(text);
   const n = mark ? Number(mark[1]) : 0;
   const body = mark ? text.slice(mark[0].length) : text;
   if (n >= REQUEUE_MAX) return { text: body, giveUp: true };
@@ -58,7 +63,28 @@ export function nextRequeue(text: string): { text: string; giveUp: boolean } {
 }
 
 export function stripRequeueMark(text: string): string {
-  return text.replace(/^\[\[rq:\d+\]\]/, "");
+  return text.replace(RQ_MARK, "");
+}
+
+/** מסמן טקסט של הודעה קולית של הסוכן/ת. ריק נשאר ריק. */
+export function markVoiceNote(text: string): string {
+  return text.trim() ? VOICE_MARK + text : text;
+}
+
+/**
+ * מוריד מכל טקסט ברצף את שני הסימנים, ואומר אם הטקסט האחרון שאינו ריק היה
+ * הודעה קולית: גבריאלה עונה בצורה שבה הסוכן/ת פנה/תה אחרון/ה.
+ */
+export function takeQueueMarks(texts: string[]): { texts: string[]; lastIsVoice: boolean } {
+  let lastIsVoice = false;
+  const out = texts.map((raw) => {
+    const rest = stripRequeueMark(String(raw ?? ""));
+    const voice = rest.startsWith(VOICE_MARK);
+    const clean = voice ? rest.slice(VOICE_MARK.length) : rest;
+    if (clean.trim()) lastIsVoice = voice;
+    return clean;
+  });
+  return { texts: out, lastIsVoice };
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

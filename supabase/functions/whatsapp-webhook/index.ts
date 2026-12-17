@@ -17,7 +17,6 @@ import {
   uploadMedia,
   verifySignature,
   WA_CUSTOMER_NOTE,
-  WaMediaError,
   type WaSent,
   withSender,
   senderStamp,
@@ -25,16 +24,16 @@ import {
 import {
   addressNote,
   checkVoiceQuota,
-  claimGlobalCapAlert,
   type Gender,
-  loadVoicePrefs,
-  markVoiceNote,
+  genderOf,
   speakableText,
   synthesizeVoice,
-  takeVoiceMarks,
+  type VoiceQuota,
+  voiceRepliesOn,
   voiceReplyEnabled,
-  VoiceStageError,
 } from "./voice-reply.ts";
+import { MediaStageError } from "./media-error.ts";
+import { israelStartIso } from "./il-time.ts";
 import { continueImportDeal, parseDealButtonId, prepareImportJob, type ImportDealOutcome } from "./property-import.ts";
 import { prepareLeadImportJob } from "./lead-import.ts";
 import { geocodeAfula, geocodeInCity } from "./geocode.ts";
@@ -76,7 +75,7 @@ import { serviceMarketLabels as marketLabelsOf } from "../_shared/service-market
 import { loadAgency } from "../_shared/agency-lookup.ts";
 import { collapseCreatedPropertyEdits } from "./listing-defaults.ts";
 import { setPairReserve } from "../_shared/wa-pair-pace.ts";
-import { alertPlatformAdmins, FALLBACK_AGENT_PATH, fallbackReply, isModelCallError, llmErrorText, llmFailureKind, PUBLIC_FALLBACK_SITE } from "./llm-fallback.ts";
+import { type AdminAlertDb, alertPlatformAdmins, FALLBACK_AGENT_PATH, fallbackReply, isModelCallError, llmErrorText, llmFailureKind, notifyPlatformAdminsOnce, PUBLIC_FALLBACK_SITE } from "./llm-fallback.ts";
 import {
   isLessKeptType,
   LESS_HOLD_DAYS,
@@ -120,7 +119,8 @@ import {
   shouldFlushPendingImages,
   photoAskLead,
   rememberAskedImages,
-  stripRequeueMark,
+  takeQueueMarks,
+  markVoiceNote,
   unsolicitedPhotoAsk,
   urlsHandledByTurn,
   urlsNotAskedRecently,
@@ -311,19 +311,6 @@ const FAIR_USE_RECLAIM_MS = 2 * 60_000;
  *  מכפתור (fairUseBlocks ב-inbound-kind.ts). */
 const FAIR_USE_SESSION_MIN = 30;
 
-/** תחילת החודש הנוכחי בשעון ישראל, כ-ISO. הסטייה האפשרית היא שעת החלפת שעון
- *  בתוך החודש - שעה אחת בגבול, וזה מספיק למונה של שימוש הוגן. */
-function israelMonthStartIso(now = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Jerusalem", hourCycle: "h23",
-    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
-  }).formatToParts(now);
-  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
-  const wall = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
-  const offsetMs = wall - now.getTime();
-  return new Date(Date.UTC(get("year"), get("month") - 1, 1) - offsetMs).toISOString();
-}
-
 /** כמה הודעות טקסט וקול (וכיתובים על תמונות) נחתמו לסוכן/ת החודש (שעון
  *  ישראל), ושתי התקרות. לחיצות על כפתורים ותמונות בלי כיתוב אינן נספרות.
  *  ‏`limit` היא הרכה (gabriela_fair_use_monthly): מעליה נעצרת רק פתיחה של שיחה
@@ -331,7 +318,7 @@ function israelMonthStartIso(now = new Date()): string {
  *  שיחה פעילה. שתיהן פנימיות. קשיחה חסרה או נמוכה מהרכה = רכה × FAIR_USE_HARD_FACTOR
  *  או הרכה עצמה, כך שהקשיחה לעולם אינה מתחת לרכה. */
 async function fairUseUsage(agentId: string): Promise<{ used: number; limit: number; hard: number }> {
-  const monthStart = israelMonthStartIso();
+  const monthStart = israelStartIso("month");
   const counted = () => supabase.from("whatsapp_messages").select("id", { count: "exact", head: true })
     .eq("agent_id", agentId).eq("direction", "in").gte("created_at", monthStart);
   const [{ data: cfg }, typed, captions] = await Promise.all([
@@ -454,10 +441,10 @@ async function maybeFairUseNotice(agent: { id: string; tier?: unknown }, from: s
       if (hard <= limit) return;
       const { count: blocked } = await supabase.from("gabriela_fair_use_blocks")
         .select("agent_id", { count: "exact", head: true })
-        .eq("agent_id", agent.id).gte("claimed_at", israelMonthStartIso());
+        .eq("agent_id", agent.id).gte("claimed_at", israelStartIso("month"));
       if ((blocked ?? 0) > 0) return;
     }
-    const month = israelMonthStartIso().slice(0, 10);
+    const month = israelStartIso("month").slice(0, 10);
     const { data: claimed, error } = await supabase.from("gabriela_fair_use_notices")
       .upsert({ agent_id: agent.id, month, threshold: notice.threshold },
         { onConflict: "agent_id,month,threshold", ignoreDuplicates: true })
@@ -606,28 +593,31 @@ async function replyAfterLlmFailure(
     }
   }
   if (!isModelCallError(err)) return;
-  await alertPlatformAdmins({
-    recentCount: async (type, title, since) => {
-      const { count } = await supabase.from("notifications")
-        .select("id", { count: "exact", head: true })
-        .eq("type", type)
-        .eq("title", title)
-        .gte("created_at", since);
-      return count ?? 0;
-    },
-    adminIds: async () => {
-      const { data } = await supabase.from("agency_members")
-        .select("id")
-        .eq("is_platform_admin", true)
-        .eq("active", true);
-      return (data || []).map((r) => String(r.id));
-    },
-    insert: async (rows) => {
-      const { error } = await supabase.from("notifications").insert(rows);
-      return error?.message ?? null;
-    },
-  }, kind, detail);
+  await alertPlatformAdmins(adminAlertDb, kind, detail);
 }
+
+/** התראות למנהלי הפלטפורמה (llm-fallback.ts): כשל מודל, והתקרה של התשובות הקוליות. */
+const adminAlertDb: AdminAlertDb = {
+  recentCount: async (type, title, since) => {
+    const { count } = await supabase.from("notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("type", type)
+      .eq("title", title)
+      .gte("created_at", since);
+    return count ?? 0;
+  },
+  adminIds: async () => {
+    const { data } = await supabase.from("agency_members")
+      .select("id")
+      .eq("is_platform_admin", true)
+      .eq("active", true);
+    return (data || []).map((r) => String(r.id));
+  },
+  insert: async (rows) => {
+    const { error } = await supabase.from("notifications").insert(rows);
+    return error?.message ?? null;
+  },
+};
 
 // ---------------------------------------------------------------------------
 // יומן הודעות
@@ -844,69 +834,68 @@ async function reply(
  * הנמען הוא תמיד `to` של ההודעה הנכנסת. ניסיון שהגיע ל-ElevenLabs נרשם כ-`voice`
  * (גם בכישלון), כי ממנו נספרות התקרות.
  */
-async function replyVoice(to: string, raw: string, agentId: string, gender: Gender): Promise<boolean> {
+async function replyVoice(
+  to: string,
+  raw: string,
+  agentId: string,
+  gender: Gender,
+  quotaP: Promise<VoiceQuota>,
+): Promise<boolean> {
   const spoken = speakableText(formatForWhatsapp(raw), gender);
   if (!spoken.ok) {
     console.log("voice reply skipped", agentId, spoken.reason);
     return false;
   }
-  const quota = await checkVoiceQuota(supabase, agentId);
+  const quota = await quotaP;
   if (!quota.ok) {
     console.log("voice reply skipped", agentId, quota.reason);
-    if (quota.reason === "global_cap" && await claimGlobalCapAlert(supabase)) await alertVoiceGlobalCap();
+    if (quota.reason === "global_cap") {
+      // פעם אחת ביום (כפילות לפי כותרת מאז חצות בישראל).
+      await notifyPlatformAdminsOnce(adminAlertDb, {
+        type: "ops_alert",
+        title: "גבריאלה: התקרה היומית של הודעות קוליות",
+        body: "הגענו לתקרה היומית של תשובות קוליות בכל הפלטפורמה. עד חצות כל התשובות יוצאות כטקסט. " +
+          "התקרה ב-pricing_config (gabriela_voice_daily_global_cap).",
+        sinceIso: israelStartIso("day"),
+      });
+    }
     return false;
   }
+  const row = {
+    ...senderStamp(),
+    direction: "out",
+    wa_phone: to,
+    agent_id: agentId,
+    msg_type: "voice",
+    body: spoken.text,
+  };
   const startedAt = Date.now();
-  let stage = "tts";
+  let id: string | null;
+  let bytes = 0;
   try {
     const audio = await synthesizeVoice(spoken.text);
-    stage = "upload";
-    const mediaId = await uploadMedia(audio, "audio/ogg", "reply.ogg");
-    stage = "send";
-    const id = await sendVoiceNote(to, mediaId);
-    console.log("voice reply sent", agentId, `chars=${spoken.text.length}`, `bytes=${audio.length}`, `ms=${Date.now() - startedAt}`);
-    await supabase.from("whatsapp_messages").insert({
-      ...senderStamp(),
-      wa_message_id: id,
-      direction: "out",
-      wa_phone: to,
-      agent_id: agentId,
-      msg_type: "voice",
-      body: spoken.text,
-      status: id ? "sent" : null,
-    });
-    return true;
+    bytes = audio.length;
+    id = await sendVoiceNote(to, await uploadMedia(audio, "audio/ogg", "reply.ogg"));
   } catch (err) {
-    const status = err instanceof VoiceStageError || err instanceof WaMediaError ? err.status : null;
-    const at = err instanceof VoiceStageError || err instanceof WaMediaError ? err.stage : stage;
-    console.error("voice reply failed", agentId, at, status, String((err as Error)?.message || err).slice(0, 300));
+    // כל שלב זורק MediaStageError; משהו אחר הוא כשל רשת בהעלאה או בשליחה.
+    const e = err instanceof MediaStageError ? err : null;
+    console.error("voice reply failed", agentId, e?.stage ?? "network", e?.status ?? null,
+      String((err as Error)?.message || err).slice(0, 300));
     await supabase.from("whatsapp_messages").insert({
-      ...senderStamp(),
-      direction: "out",
-      wa_phone: to,
-      agent_id: agentId,
-      msg_type: "voice",
-      body: spoken.text,
-      error: `voice_failed:${at}:${status ?? "-"}`,
+      ...row,
+      error: `voice_failed:${e?.stage ?? "network"}:${e?.status ?? "-"}`,
     });
     return false;
   }
-}
-
-/** התקרה הכללית של הודעות קוליות נחצתה (פעם אחת ביום, claimGlobalCapAlert). */
-async function alertVoiceGlobalCap(): Promise<void> {
-  const { data } = await supabase.from("agency_members")
-    .select("id").eq("is_platform_admin", true).eq("active", true);
-  const rows = (data || []).map((r: { id: string }) => ({
-    agent_id: String(r.id),
-    type: "ops_alert",
-    title: "גבריאלה: התקרה היומית של הודעות קוליות",
-    body: "הגענו לתקרה היומית של תשובות קוליות בכל הפלטפורמה. עד חצות כל התשובות יוצאות כטקסט. " +
-      "התקרה ב-pricing_config (gabriela_voice_daily_global_cap).",
-  }));
-  if (!rows.length) return;
-  const { error } = await supabase.from("notifications").insert(rows);
-  if (error) console.error("voice cap alert failed", error.message);
+  // אחרי השליחה: כשל ביומן אינו הופך את התשובה לטקסט כפול.
+  console.log("voice reply sent", agentId, `chars=${spoken.text.length}`, `bytes=${bytes}`, `ms=${Date.now() - startedAt}`);
+  const { error } = await supabase.from("whatsapp_messages").insert({
+    ...row,
+    wa_message_id: id,
+    status: id ? "sent" : null,
+  });
+  if (error) console.error("voice reply log failed", error.message);
+  return true;
 }
 
 /**
@@ -2706,7 +2695,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     ? { data: null }
     : await supabase
       .from("agency_members")
-      .select("id, agency_id, display_name, tier, active, billing_status")
+      .select("id, agency_id, display_name, tier, active, billing_status, gender")
       .eq("phone_e164", from)
       .maybeSingle();
 
@@ -3332,9 +3321,11 @@ async function playTextTurn(opts: {
   const flaggedForward = hasForwardedGuard(turnText);
   const mediaTurn = hasMediaBlock(turnText) || flaggedForward;
   // לשון הפנייה בכל תור; הקראה רק להודעה קולית של הסוכן/ת, לא בתור של מסמך או מועברת
-  const voicePrefs = await loadVoicePrefs(supabase, agent.id);
-  const speak = !!opts.voiceNote && !mediaTurn && voiceReplyEnabled() && voicePrefs.voiceReplies;
-  conv.address_note = addressNote(voicePrefs.gender, speak);
+  const gender = genderOf(agent.gender);
+  // "רק טקסט" נקרא רק כשהתור עומד לדבר; התקרות מתחילות לרוץ במקביל למודל.
+  const speak = !!opts.voiceNote && !mediaTurn && voiceReplyEnabled() && await voiceRepliesOn(supabase, agent.id);
+  const voiceQuota = speak ? checkVoiceQuota(supabase, agent.id) : null;
+  conv.address_note = addressNote(gender, speak);
   let answer: string;
   const outbox: OutboxItem[] = [];
   const clock = takeTurnClock(agent.id, timing.startedAt);
@@ -3387,7 +3378,7 @@ async function playTextTurn(opts: {
   if (flaggedForward) answer = `${forwardedNotice()}\n\n${answer}`;
   const sendStartedAt = Date.now();
   const fullAnswer = answer + (await profileNudge(agent.id, conv));
-  const spoke = speak && !flaggedForward && await replyVoice(from, fullAnswer, agent.id, voicePrefs.gender);
+  const spoke = voiceQuota !== null && await replyVoice(from, fullAnswer, agent.id, gender, voiceQuota);
   if (!spoke) await reply(from, fullAnswer, agent.id);
   const sendMs = Date.now() - sendStartedAt;
   // האלבום עם הכיתוב הוצג. מסמנים את כולן, לא רק את הכתובת שנשלחה למודל.
@@ -3417,8 +3408,8 @@ async function playQueuedTurn(opts: {
   if (takeErr) console.error("pending texts take failed", takeErr);
   const rawTexts = ((texts as string[]) || []);
   // rawTexts נשארים עם הסימונים: תור שחוזר לרצף שומר גם את סימון ההודעה הקולית
-  const voiceMarks = takeVoiceMarks(rawTexts);
-  const queued = voiceMarks.texts.map(stripRequeueMark).filter((t) => t.trim()).join("\n");
+  const marks = takeQueueMarks(rawTexts);
+  const queued = marks.texts.filter((t) => t.trim()).join("\n");
   opts.conv.pending_images = await freshPendingImages(opts.agent.id);
   if (!queued.trim()) {
     // בלי claim לפני ההחלטה: ריקון היה מסמן "נשאל" בלי לשאול, והמלצר היה שותק.
@@ -3452,7 +3443,7 @@ async function playQueuedTurn(opts: {
     ...opts,
     text: queued,
     requeueTexts: rawTexts,
-    voiceNote: voiceMarks.lastIsVoice,
+    voiceNote: marks.lastIsVoice,
     image: await imageRecentEnoughForModel(opts.agent.id, opts.conv.pending_images),
   });
 }
@@ -3564,7 +3555,7 @@ async function resumePendingTurns(agentId: string): Promise<boolean> {
   const phone = String(row?.wa_phone || "");
   if (!phone || phone === "unknown") return false;
   const { data: agent } = await supabase.from("agency_members")
-    .select("id, agency_id, display_name, tier")
+    .select("id, agency_id, display_name, tier, gender")
     .eq("id", agentId)
     .maybeSingle();
   if (!agent) return false;

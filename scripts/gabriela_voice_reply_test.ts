@@ -8,14 +8,13 @@ import { readFileSync } from "node:fs";
 import {
   addressNote,
   isOgg,
-  israelDayStartIso,
-  markVoiceNote,
   quotaDecision,
   resolveGenderSlashes,
   speakableText,
-  takeVoiceMarks,
   VOICE_MAX_CHARS,
 } from "../supabase/functions/whatsapp-webhook/voice-reply.ts";
+import { israelStartIso } from "../supabase/functions/whatsapp-webhook/il-time.ts";
+import { markVoiceNote, nextRequeue, takeQueueMarks as takeVoiceMarks } from "../supabase/functions/whatsapp-webhook/turn-lock.ts";
 
 let failed = 0;
 function eq(name: string, got: unknown, want: unknown) {
@@ -28,7 +27,7 @@ function eq(name: string, got: unknown, want: unknown) {
 eq("סימון יורד", takeVoiceMarks([markVoiceNote("מה עם הנכס")]), { texts: ["מה עם הנכס"], lastIsVoice: true });
 eq("טקסט אחרי קולית = טקסט", takeVoiceMarks([markVoiceNote("א"), "ב"]).lastIsVoice, false);
 eq("קולית אחרי טקסט = קולית", takeVoiceMarks(["א", markVoiceNote("ב")]).lastIsVoice, true);
-eq("סימון אחרי [[rq:1]]", takeVoiceMarks(["[[rq:1]]" + markVoiceNote("ב")]), { texts: ["[[rq:1]]ב"], lastIsVoice: true });
+eq("סימון אחרי [[rq:1]] (תור שחזר)", takeVoiceMarks([nextRequeue(markVoiceNote("ב")).text]), { texts: ["ב"], lastIsVoice: true });
 eq("ריק בסוף לא קובע", takeVoiceMarks([markVoiceNote("ב"), "  "]).lastIsVoice, true);
 eq("סימון שהמשתמש/ת הקליד/ה באמצע אינו קולית", takeVoiceMarks(["שלום [[vn]]"]).lastIsVoice, false);
 
@@ -65,8 +64,10 @@ eq("סוכן/ת בתקרה", quotaDecision(30, 10, 30, 1000), { ok: false, reaso
 eq("כללית בתקרה גוברת", quotaDecision(30, 1000, 30, 1000), { ok: false, reason: "global_cap" });
 
 // --- תחילת היום בישראל (חורף UTC+2, קיץ UTC+3) ---
-eq("חורף", israelDayStartIso(new Date("2026-12-17T21:30:00Z")), "2026-12-16T22:00:00.000Z");
-eq("קיץ", israelDayStartIso(new Date("2026-07-01T10:00:00Z")), "2026-06-30T21:00:00.000Z");
+eq("חורף", israelStartIso("day", new Date("2026-12-17T21:30:00Z")), "2026-12-16T22:00:00.000Z");
+eq("קיץ", israelStartIso("day", new Date("2026-07-01T10:00:00Z")), "2026-06-30T21:00:00.000Z");
+
+eq("תחילת חודש", israelStartIso("month", new Date("2026-12-17T10:00:00Z")), "2026-11-30T22:00:00.000Z");
 
 // --- הוראת הפנייה ---
 eq("זכר בהוראה", addressNote("male", false).includes("זכר"), true);

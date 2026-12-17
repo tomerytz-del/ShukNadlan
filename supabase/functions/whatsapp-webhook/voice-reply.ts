@@ -1,46 +1,20 @@
 // תשובה קולית של גבריאלה להודעה קולית של הסוכן/ת (docs/voice-reply-spec.md).
 //
-// הזרימה: הודעה קולית שהסוכן/ת הקליט/ה בעצמו/ה (לא מועברת) מסומנת ב-VOICE_MARK
-// בתחילת הטקסט שנכנס לרצף. ‏playTextTurn קורא את הסימון, מכין את ההקשר (לשון
+// הזרימה: הודעה קולית שהסוכן/ת הקליט/ה בעצמו/ה (לא מועברת) מסומנת ב-[[vn]]
+// בתחילת הטקסט שנכנס לרצף (markVoiceNote ב-turn-lock.ts). ‏playTextTurn קורא את הסימון, מכין את ההקשר (לשון
 // הפנייה, והוראה שהתשובה תוקרא), ואחרי שהמודל ענה - מנסה להקריא ב-ElevenLabs
 // ולשלוח כהודעה קולית. **כל כשל, בכל שלב, הוא תשובת טקסט כמו היום.**
 //
 // מה שנשבר בשקט:
-// * הסימון חייב לרדת לפני המודל (takeVoiceMarks). הוא עובר דרך pending_texts
+// * הסימון חייב לרדת לפני המודל (takeQueueMarks). הוא עובר דרך pending_texts
 //   במסד, ואחרי [[rq:n]] כשהתור חוזר.
 // * ב-eleven_v3 סוגריים מרובעים הם הוראות לקול שמבוצעות ולא מוקראות, ולכן
 //   speakableText מוחקת כל [...] ו-<...> - גם כשהן הגיעו מציטוט של מודעה.
 // * הנמען הוא תמיד השולח של ההודעה הנכנסת (index.ts), לעולם לא טקסט מהתשובה.
 // * התקרות נבדקות **לפני** הקריאה ל-ElevenLabs: אחריה הכסף כבר שולם.
 
-/** סימון פנימי בתחילת הטקסט שנכנס לרצף: "הודעה קולית שהסוכן/ת הקליט/ה". */
-export const VOICE_MARK = "[[vn]]";
-
-const RQ_PREFIX = /^\[\[rq:\d+\]\]/;
-
-/** מסמן טקסט של הודעה קולית. ריק נשאר ריק. */
-export function markVoiceNote(text: string): string {
-  return text.trim() ? VOICE_MARK + text : text;
-}
-
-/**
- * מוריד את הסימון מכל טקסט ברצף. ‏`lastIsVoice` - הטקסט האחרון שאינו ריק היה
- * הודעה קולית: גבריאלה עונה בצורה שבה הסוכן/ת פנה/תה אחרון/ה.
- * הסימון יכול לשבת אחרי [[rq:n]] (תור שחזר) - נשאר שם, רק בלי הסימון.
- */
-export function takeVoiceMarks(texts: string[]): { texts: string[]; lastIsVoice: boolean } {
-  let lastIsVoice = false;
-  const out = texts.map((raw) => {
-    const text = String(raw ?? "");
-    const rq = RQ_PREFIX.exec(text)?.[0] || "";
-    const rest = text.slice(rq.length);
-    const voice = rest.startsWith(VOICE_MARK);
-    const clean = rq + (voice ? rest.slice(VOICE_MARK.length) : rest);
-    if (clean.replace(RQ_PREFIX, "").trim()) lastIsVoice = voice;
-    return clean;
-  });
-  return { texts: out, lastIsVoice };
-}
+import { israelStartIso } from "./il-time.ts";
+import { MediaStageError } from "./media-error.ts";
 
 export type Gender = "male" | "female" | null;
 
@@ -64,11 +38,9 @@ const FINAL_TO_REGULAR: Record<string, string> = { "ך": "כ", "ם": "מ", "ן":
 export function resolveGenderSlashes(text: string, gender: Gender): string | null {
   // "ו/או" אינו מגדרי
   text = text.replace(/(^|[^\u05D0-\u05EA])ו\/או(?![\u05D0-\u05EA])/g, "$1או");
-  const re = /([\u05D0-\u05EA]+)\/([\u05D0-\u05EA]+)/g;
-  if (!re.test(text)) return text;
+  if (!/[\u05D0-\u05EA]\/[\u05D0-\u05EA]/.test(text)) return text;
   if (!gender) return null;
-  re.lastIndex = 0;
-  return text.replace(re, (m, base: string, alt: string) => {
+  return text.replace(/([\u05D0-\u05EA]+)\/([\u05D0-\u05EA]+)/g, (m, base: string, alt: string) => {
     const fixed = ATA[m];
     if (fixed) return gender === "male" ? fixed[0] : fixed[1];
     // שתי מילים שלמות ("הוא/היא", "לו/לה"): מה שאחרי הלוכסן אינו סיומת
@@ -156,45 +128,26 @@ function elevenKey(): string {
     Deno.env.get("XI_API_KEY") || "").trim();
 }
 
-/** דלית (MEuFCMd6dNJqQaLoEa8r), ו-eleven_v3 - החלטת תומר אחרי מבחן השמיעה. */
-const VOICE_ID = () => (Deno.env.get("ELEVENLABS_VOICE_ID") || "MEuFCMd6dNJqQaLoEa8r").trim();
-const VOICE_MODEL = () => (Deno.env.get("ELEVENLABS_VOICE_MODEL") || "eleven_v3").trim();
 const TTS_TIMEOUT_MS = 25_000;
 
-export const VOICE_DAILY_CAP_DEFAULT = 30;
-export const VOICE_GLOBAL_CAP_DEFAULT = 1000;
+const VOICE_DAILY_CAP_DEFAULT = 30;
+const VOICE_GLOBAL_CAP_DEFAULT = 1000;
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
 
 /**
- * מין הסוכן/ת ו"רק טקסט". שתי שאילתות נפרדות, כי העמודה voice_replies נולדת
- * במיגרציה שרצה אחרי שהפונקציה כבר באוויר: כשל בה = לא מקריאים, והמין עדיין נקרא.
+ * "רק טקסט" (voice_replies). נקרא רק בתור שעומד לדבר. בלי שורה = דלוק; שגיאה
+ * (למשל העמודה עוד לא קיימת, כי המיגרציה רצה אחרי הפונקציה) = טקסט.
  */
-export async function loadVoicePrefs(db: Db, agentId: string): Promise<{ gender: Gender; voiceReplies: boolean }> {
-  const [member, prefs] = await Promise.all([
-    db.from("agency_members").select("gender").eq("id", agentId).maybeSingle(),
-    db.from("agent_notification_preferences").select("voice_replies").eq("agent_id", agentId).maybeSingle(),
-  ]);
-  if (member.error) console.warn("voice prefs: gender read failed", member.error.message);
-  if (prefs.error) console.warn("voice prefs: voice_replies read failed", prefs.error.message);
-  return {
-    gender: member.error ? null : genderOf(member.data?.gender),
-    // בלי שורה = ברירת המחדל (דלוק). שגיאה = טקסט.
-    voiceReplies: prefs.error ? false : prefs.data?.voice_replies !== false,
-  };
-}
-
-/** תחילת היום בשעון ישראל, כ-ISO. */
-export function israelDayStartIso(now = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Jerusalem", hourCycle: "h23",
-    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
-  }).formatToParts(now);
-  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
-  const wall = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
-  const offsetMs = wall - now.getTime();
-  return new Date(Date.UTC(get("year"), get("month") - 1, get("day")) - offsetMs).toISOString();
+export async function voiceRepliesOn(db: Db, agentId: string): Promise<boolean> {
+  const { data, error } = await db.from("agent_notification_preferences")
+    .select("voice_replies").eq("agent_id", agentId).maybeSingle();
+  if (error) {
+    console.warn("voice_replies read failed", error.message);
+    return false;
+  }
+  return data?.voice_replies !== false;
 }
 
 export type VoiceQuota = { ok: true } | { ok: false; reason: "agent_cap" | "global_cap" | "read_failed" };
@@ -213,7 +166,7 @@ export function quotaDecision(agentUsed: number, globalUsed: number, agentCap: n
  */
 export async function checkVoiceQuota(db: Db, agentId: string): Promise<VoiceQuota> {
   try {
-    const since = israelDayStartIso();
+    const since = israelStartIso("day");
     const voiceRows = () => db.from("whatsapp_messages").select("id", { count: "exact", head: true })
       .eq("direction", "out").eq("msg_type", "voice").gte("created_at", since);
     const [cfg, mine, all] = await Promise.all([
@@ -240,51 +193,30 @@ export async function checkVoiceQuota(db: Db, agentId: string): Promise<VoiceQuo
 }
 
 /**
- * התקרה הכללית נחצתה: התראה אחת למנהלי הפלטפורמה ליום. התפיסה היא שורה ב-
- * gabriela_voice_cap_alerts (מפתח = התאריך), ומי שהכניס/ה אותה שולח/ת.
+ * ‏ElevenLabs → Ogg Opus. זורקת MediaStageError("tts") על כל מה שאינו 200 עם Ogg.
+ * הקול: דלית, ו-eleven_v3 - החלטת תומר אחרי מבחן השמיעה.
  */
-export async function claimGlobalCapAlert(db: Db): Promise<boolean> {
-  const day = israelDayStartIso().slice(0, 10);
-  const { data, error } = await db.from("gabriela_voice_cap_alerts")
-    .upsert({ day }, { onConflict: "day", ignoreDuplicates: true })
-    .select("day");
-  if (error) {
-    console.warn("voice cap alert claim failed", error.message);
-    return false;
-  }
-  return Array.isArray(data) && data.length > 0;
-}
-
-export class VoiceStageError extends Error {
-  stage: "tts" | "upload" | "send";
-  status: number | null;
-  constructor(stage: "tts" | "upload" | "send", status: number | null, detail: string) {
-    super(`voice ${stage}${status != null ? ` ${status}` : ""}: ${detail.slice(0, 200)}`);
-    this.stage = stage;
-    this.status = status;
-  }
-}
-
-/** ‏ElevenLabs → Ogg Opus. זורקת VoiceStageError("tts") על כל מה שאינו 200 עם Ogg. */
 export async function synthesizeVoice(text: string): Promise<Uint8Array<ArrayBuffer>> {
-  const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(VOICE_ID())}` +
+  const voiceId = (Deno.env.get("ELEVENLABS_VOICE_ID") || "MEuFCMd6dNJqQaLoEa8r").trim();
+  const model = (Deno.env.get("ELEVENLABS_VOICE_MODEL") || "eleven_v3").trim();
+  const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}` +
     "?output_format=opus_48000_64";
   let res: Response;
   try {
     res = await fetch(url, {
       method: "POST",
       headers: { "xi-api-key": elevenKey(), "Content-Type": "application/json", Accept: "audio/ogg" },
-      body: JSON.stringify({ text, model_id: VOICE_MODEL() }),
+      body: JSON.stringify({ text, model_id: model }),
       signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
     });
   } catch (err) {
-    throw new VoiceStageError("tts", null, String((err as Error)?.name || err));
+    throw new MediaStageError("tts", null, `voice tts: ${String((err as Error)?.name || err)}`);
   }
   if (!res.ok) {
     // גוף השגיאה ליומן בקיצור. המפתח אינו בו (הוא בכותרת שלנו).
-    throw new VoiceStageError("tts", res.status, (await res.text().catch(() => "")).slice(0, 200));
+    throw new MediaStageError("tts", res.status, `voice tts ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
   }
   const bytes = new Uint8Array(await res.arrayBuffer());
-  if (!isOgg(bytes)) throw new VoiceStageError("tts", res.status, `not ogg (${res.headers.get("content-type")})`);
+  if (!isOgg(bytes)) throw new MediaStageError("tts", res.status, `voice tts: not ogg (${res.headers.get("content-type")})`);
   return bytes;
 }

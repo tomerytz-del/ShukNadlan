@@ -11,9 +11,8 @@
 -- 2. שתי תקרות יומיות (שעון ישראל), נספרות מהיומן (whatsapp_messages,
 --    direction = 'out', msg_type = 'voice'): 30 לסוכן/ת ו-1,000 לכל הפלטפורמה.
 --    מעל התקרה התשובה יוצאת בכתב - לעולם אין חסימה של התשובה עצמה.
--- 3. gabriela_voice_cap_alerts - התראה אחת ביום למנהלי הפלטפורמה כשהתקרה
---    הכללית נתפסת. הכתיבה היא התפיסה (primary key על היום).
--- 4. אינדקס חלקי לספירה.
+-- 3. אינדקס חלקי לספירה. ההתראה למנהלי הפלטפורמה כשהתקרה הכללית נתפסת עוברת
+--    במנגנון הקיים (notifyPlatformAdminsOnce, פעם ביום לפי כותרת), בלי טבלה.
 --
 -- whatsapp-webhook בלבד (service_role). הקוד סובל את היעדר המיגרציה: שגיאה
 -- בקריאת ההעדפה או התקרה = תשובה בכתב. אידמפוטנטית.
@@ -34,18 +33,6 @@ insert into public.pricing_config (key, value, description)
 values ('gabriela_voice_daily_global_cap', 1000,
         'תשובות קוליות של גבריאלה לכל הפלטפורמה ביום (שעון ישראל). מעליה הכול בכתב, והתראה אחת למנהלי הפלטפורמה. whatsapp-webhook/voice-reply.ts')
 on conflict (key) do update set description = excluded.description;
-
-create table if not exists public.gabriela_voice_cap_alerts (
-  day        date primary key,
-  created_at timestamptz not null default now()
-);
-
-alter table public.gabriela_voice_cap_alerts enable row level security;
-revoke all on table public.gabriela_voice_cap_alerts from anon, authenticated;
-grant select, insert, update, delete on table public.gabriela_voice_cap_alerts to service_role;
-
-comment on table public.gabriela_voice_cap_alerts is
-  'יום שבו התקרה היומית הכללית של התשובות הקוליות נתפסה. שורה = ההתראה למנהלי הפלטפורמה נשלחה. whatsapp-webhook בלבד.';
 
 create index if not exists whatsapp_messages_voice_out_idx
   on public.whatsapp_messages (created_at)

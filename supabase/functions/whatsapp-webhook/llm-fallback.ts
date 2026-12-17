@@ -86,14 +86,30 @@ export async function alertPlatformAdmins(
   kind: LlmFailureKind,
   detail: string,
 ): Promise<void> {
-  const type = kind === "billing" ? "budget_alert" : "ops_alert";
-  const title = adminAlertTitle(kind);
-  const since = new Date(Date.now() - 6 * 3600_000).toISOString();
+  await notifyPlatformAdminsOnce(db, {
+    type: kind === "billing" ? "budget_alert" : "ops_alert",
+    title: adminAlertTitle(kind),
+    body: detail,
+    sinceIso: new Date(Date.now() - 6 * 3600_000).toISOString(),
+  });
+}
+
+/**
+ * התראה למנהלי הפלטפורמה, אלא אם התראה עם אותו סוג ואותה כותרת כבר נכתבה מאז
+ * `sinceIso`. הכפילות נבדקת לפני הכתיבה ואינה אטומית: שתי הודעות באותו רגע
+ * יכולות לשלוח שתיים - מספיק להתראה תפעולית. גם התקרה היומית של התשובות
+ * הקוליות עוברת כאן (index.ts, replyVoice).
+ */
+export async function notifyPlatformAdminsOnce(
+  db: AdminAlertDb,
+  alert: { type: string; title: string; body: string; sinceIso: string },
+): Promise<void> {
+  const { type, title, sinceIso } = alert;
   try {
-    if (await db.recentCount(type, title, since) > 0) return;
+    if (await db.recentCount(type, title, sinceIso) > 0) return;
     const ids = await db.adminIds();
     if (!ids.length) return;
-    const body = detail.replace(/\s+/g, " ").slice(0, 300);
+    const body = alert.body.replace(/\s+/g, " ").slice(0, 300);
     const err = await db.insert(ids.map((agent_id) => ({ agent_id, type, title, body })));
     if (err) console.error("gabriela admin alert failed", err);
   } catch (err) {
