@@ -29261,7 +29261,11 @@ function cmaShareReset(request, report){
 }
 
 function cmaShareShow(url, report){
-  const text = cmaShareText(report, url);
+  // ‏cmaShareText / cmaReportName - ב-assets/cma-render.js, שנטען בעצלות. הדוח כבר
+  // הוצג (openCmaReport ממתינה ל-crmNeed('cma')), אבל הסורק דורש שמירה (crm_lazy_test)
+  const lazy = typeof cmaShareText === 'function';
+  const text = lazy ? cmaShareText(report, url) : 'דוח השוואה:\n' + url;
+  const title = typeof cmaReportName === 'function' ? cmaReportName(report) : 'דוח השוואה';
   const panel = document.getElementById('cmaSharePanel');
   // ‏data-share: שיתוף ולא פנייה ליועץ הנדל״ן (CLAUDE.md, "מדידת אירועים")
   panel.innerHTML = `
@@ -29279,7 +29283,7 @@ function cmaShareShow(url, report){
     catch(_){ showToast('לא הצלחנו להעתיק - אפשר להעתיק מהשדה'); }
   });
   panel.querySelector('[data-act=share]')?.addEventListener('click', () => {
-    navigator.share({ title: 'דוח השוואת שוק', text: text.split('\n')[0], url }).catch(() => {});
+    navigator.share({ title, text: text.split('\n')[0], url }).catch(() => {});
   });
   panel.hidden = false;
 }
