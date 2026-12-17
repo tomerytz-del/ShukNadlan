@@ -1050,14 +1050,14 @@
     }
     var stat = "";
     var at = escapeHtml(c.at);
-    if (offices.length > 0) stat = countPhrase(offices.length, "משרד פעיל " + at, "משרדים פעילים " + at);
+    if (offices.length > 0) stat = countPhrase(offices.length, "משרד שפועל באזור", "משרדים שפועלים באזור");
     else {
       var active = activeCount(rows, extras);
       if (active > 0) stat = countPhrase(active, "מודעה פעילה " + at, "מודעות פעילות " + at);
     }
     if (!stat && !offices.length) return "";
     var head = offices.length
-      ? countPhrase(offices.length, "משרד תיווך פעיל " + at, "משרדי תיווך פעילים " + at)
+      ? countPhrase(offices.length, "משרד תיווך שפועל באזור", "משרדי תיווך שפועלים באזור")
       : stat;
     if (!head) return "";
     var strip = "";

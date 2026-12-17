@@ -88,6 +88,16 @@
     return !cityId || s.ids.indexOf(cityId) === -1;
   }
 
+  /** איחוד אזורי הסוכנים עם אזורי המשרד עצמו (agencies.service_markets). */
+  function withOffice(slugs, officeMarkets) {
+    var out = Array.isArray(slugs) ? slugs.slice() : [];
+    var extra = Array.isArray(officeMarkets) ? officeMarkets : [];
+    for (var i = 0; i < extra.length; i++) {
+      if (extra[i] && out.indexOf(extra[i]) === -1) out.push(extra[i]);
+    }
+    return out;
+  }
+
   /** אזורי הפעילות של הסוכנים: ‏{byAgent: Map(id→[slug]), byAgency: Map(id→[slug])}.
    *  שאילתה נפרדת ולא עמודה בשאילתות הקיימות - עמודה שעוד לא קיימת ב-view
    *  הייתה מפילה את כל הרשימה, וכאן היא מפילה רק את התוספת. */
@@ -167,5 +177,5 @@
     });
   }
 
-  global.MarketScope = { spec: spec, inMarket: inMarket, memberMarkets: memberMarkets, orFilter: orFilter, apply: apply, keepRows: keepRows, NO_CITY: NO_CITY, _inBox: inBox, _box: marketBox };
+  global.MarketScope = { spec: spec, inMarket: inMarket, memberMarkets: memberMarkets, withOffice: withOffice, orFilter: orFilter, apply: apply, keepRows: keepRows, NO_CITY: NO_CITY, _inBox: inBox, _box: marketBox };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

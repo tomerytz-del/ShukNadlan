@@ -1295,7 +1295,7 @@ async function loadLeadingAgencies(){
     if (!sb) return [];
     const [agenciesRes, rankingsRes, ratingsRes, activeRes, membersRes] = await Promise.all([
       // התקרות כאן הן רק גבול בטיחות לגודל התשובה, לא מכסת תצוגה.
-      sb.from('agencies').select('id, name, slug, logo_url, cover_url, specialty_areas, ethics_code_accepted_at, ethics_badge_revoked_at, city_id').limit(200),
+      sb.from('agencies').select('id, name, slug, logo_url, cover_url, specialty_areas, ethics_code_accepted_at, ethics_badge_revoked_at, city_id, service_markets').limit(200),
       sb.from('agency_rankings').select('agency_id, composite_score, active_properties_count').limit(200),
       // הדירוג נלקח מה-view ולא מ-agency_rankings.bayesian_rating: הטבלה
       // מתרעננת אחת לשבועיים, וה-view מחושב מהביקורות המפורסמות ברגע הטעינה,
@@ -1329,7 +1329,7 @@ async function loadLeadingAgencies(){
     // מהכתובת הרשומה), או אזור פעילות שאחד/ת מהסוכנים בו בחר/ה. משרד בלי
     // עיר נספר בשוק ברירת המחדל - כמו נכס בלי עיר.
     const [marketSpec, svc] = await Promise.all([marketFilterSpec(), marketMembers()]);
-    const agencies = staffedAgencies.filter(a => inMarket(marketSpec, a.city_id, svc.byAgency.get(a.id)));
+    const agencies = staffedAgencies.filter(a => inMarket(marketSpec, a.city_id, MS && MS.withOffice ? MS.withOffice(svc.byAgency.get(a.id), a.service_markets) : svc.byAgency.get(a.id)));
 
     // מספר הוואטסאפ של כל משרד: מנהל/ת עם מספר תקין, ואם אין — החבר/ה
     // הראשון/ה שיש לו/ה. ‏phone_e164 נכנס ל-href, ולכן הוא עובר את אותה

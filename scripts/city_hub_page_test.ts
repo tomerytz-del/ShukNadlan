@@ -114,13 +114,21 @@ const AGENCIES = [{
   slug: "hadar",
   name: "משרד הדר",
   logo_url: IMG,
+  city_id: "c2a8426f-7bac-4c48-bcb5-53a5ca06f001",
 }];
 
 function bodyFor(url: string): { status: number; body: unknown; range?: string } {
   const u = String(url);
   if (u.includes("/properties?") && u.includes("limit=6")) return { status: 200, body: LISTINGS, range: "0-1/8" };
   if (u.includes("/properties?") && u.includes("limit=1000")) return { status: 200, body: STOCK, range: "0-2/3" };
-  if (u.includes("/agencies?")) return { status: 200, body: AGENCIES, range: "0-0/4" };
+  if (u.includes("/agencies?")) return { status: 200, body: AGENCIES, range: "0-0/1" };
+  if (u.includes("agency_members_public")) return { status: 200, body: [], range: "0-0/0" };
+  if (u.includes("market_cities_public") && u.includes("tiberias")) {
+    return { status: 200, body: [{ city_id: "7214fb88-79d7-4391-94ee-3b797b535ea3" }], range: "0-0/1" };
+  }
+  if (u.includes("market_cities_public")) {
+    return { status: 200, body: [{ city_id: "c2a8426f-7bac-4c48-bcb5-53a5ca06f001" }], range: "0-0/1" };
+  }
   if (u.includes("neighborhood_pages_public")) return { status: 200, body: PAGES };
   if (u.includes("/neighborhoods?")) return { status: 200, body: COUNTS };
   if (u.includes("deal_settlement_page")) return { status: 200, body: DEALS };
@@ -203,7 +211,7 @@ resetLastGood();
   check("ממולא", html.includes('id="hubBody" data-ssr="1"'));
   check("בלי noindex", !/noindex/.test(html));
   check("פירורים", html.includes('href="/">דף הבית</a>') && html.includes(">עפולה</span>"));
-  check("שורת נתונים", html.includes("8 מודעות") && html.includes("4 משרדים") && html.includes("2 שכונות"));
+  check("שורת נתונים", html.includes("8 מודעות") && html.includes("משרד אחד") && html.includes("2 שכונות"));
   check("קישורי קטגוריה", ["/afula/דירות-למכירה", "/afula/דירות-3-חדרים", "/afula/דירות-4-חדרים", "/afula/דירות-5-חדרים", "/afula/בתים-פרטיים", "/afula/נדלן-מסחרי", "/afula/מתווכים"].every((p) => html.includes('href="' + p + '"')));
   check("צ'יפ בלי מספר כשאין", html.includes(">4 חדרים</span></a>") || html.includes(">4 חדרים</span> </a>") || /4 חדרים<\/span><\/a>/.test(html));
   check("צ'יפ עם מספר", html.includes(">3 חדרים</span>"));
@@ -256,7 +264,7 @@ resetLastGood();
     && html.includes("דירה 2 חדרים בשרת 10"));
   check("כותרת מסחרית לא נחתכת", html.includes("חנות, היצירה 3 - 230 מ״ר"));
   check("שכירות למ״ר", html.includes("למ״ר לחודש"));
-  check("מספר משרדים מהמסד", html.includes("משרדי תיווך · 4"));
+  check("מספר משרדים אחרי סינון השוק", html.includes("משרדי תיווך שפועלים בעפולה והעמק · 1"));
   const guideCard = (html.split('class="hub-guides"')[1] || "").split("</section>")[0];
   check("קטגוריית מדריך פעם אחת", (guideCard.match(/class="kicker"/g) || []).length === 1
     && (guideCard.split("הבלוג").length - 1) === 1);
@@ -389,6 +397,67 @@ resetLastGood();
 
 {
   resetLastGood();
+  const AFULA_ID = "c2a8426f-7bac-4c48-bcb5-53a5ca06f001";
+  const TIB_ID = "7214fb88-79d7-4391-94ee-3b797b535ea3";
+  const offices = [
+    { id: "a", slug: "afula-only", name: "רק עפולה", city_id: AFULA_ID, service_markets: [] as string[], logo_url: IMG },
+    { id: "t", slug: "tiberias-only", name: "רק טבריה", city_id: TIB_ID, service_markets: [] as string[], logo_url: IMG },
+    { id: "b", slug: "both-areas", name: "שני האזורים", city_id: AFULA_ID, service_markets: ["tiberias"], logo_url: IMG },
+  ];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const u = String(input);
+    const json = (body: unknown, range: string) => new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "content-type": "application/json", "content-range": range },
+    });
+    if (u.includes("market_cities_public") && u.includes("market_slug=eq.tiberias")) return json([{ city_id: TIB_ID }], "0-0/1");
+    if (u.includes("market_cities_public")) return json([{ city_id: AFULA_ID }], "0-0/1");
+    if (u.includes("agency_members_public")) return json([{ agency_id: "b", service_markets: ["tiberias"] }], "0-0/1");
+    if (u.includes("/agencies?")) return json(offices, "0-2/3");
+    const got = bodyFor(u);
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (got.range) headers["content-range"] = got.range;
+    return new Response(JSON.stringify(got.body), { status: got.status, headers });
+  }) as typeof fetch;
+  const ctx = { next: async () => new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } }) } as never;
+  const afulaHtml = await (await handler(new Request(SITE + "/afula"), ctx)).text();
+  const tiberiasHtml = await (await handler(new Request(SITE + "/n/tiberias"), ctx)).text();
+  const afulaHub = (afulaHtml.split('id="hubBody"')[1] || "").split("<!--/hub-->")[0];
+  const tiberiasHub = (tiberiasHtml.split('id="hubBody"')[1] || "").split("<!--/hub-->")[0];
+  check("עפולה: משרדי העמק, לא משרד שיושב רק בטבריה", afulaHub.includes("/agency?slug=afula-only")
+    && afulaHub.includes("/agency?slug=both-areas")
+    && !afulaHub.includes("/agency?slug=tiberias-only")
+    && afulaHub.includes('href="/afula/מתווכים"')
+    && afulaHub.includes("יועצי נדל״ן שפועלים בעפולה והעמק"));
+  check("טבריה: משרדי הכנרת, לא משרד שיושב רק בעפולה", tiberiasHub.includes("/agency?slug=tiberias-only")
+    && tiberiasHub.includes("/agency?slug=both-areas")
+    && !tiberiasHub.includes("/agency?slug=afula-only")
+    && tiberiasHub.includes('href="/tiberias/מתווכים"')
+    && tiberiasHub.includes("יועצי נדל״ן שפועלים בטבריה והכנרת")
+    && !tiberiasHub.includes("/afula/מתווכים"));
+  const saved = (globalThis as unknown as { ShukBrokerAreas?: unknown }).ShukBrokerAreas;
+  delete (globalThis as unknown as { ShukBrokerAreas?: unknown }).ShukBrokerAreas;
+  const hub = (globalThis as unknown as { ShukCityHub: { forPath: (p: string) => { model: (raw: unknown) => { agencies: { slug: string }[] | null } } } }).ShukCityHub.forPath("/afula")!;
+  const filtered = hub.model({
+    listings: { rows: [{ id: "p" }], counted: true, total: 1 },
+    agencies: {
+      rows: [
+        { id: "1", slug: "in-city", city_id: AFULA_ID },
+        { id: "2", slug: "other-city", city_id: "other" },
+      ],
+      counted: true,
+      total: 2,
+    },
+    members: { rows: [] },
+    cities: { rows: [{ city_id: AFULA_ID }] },
+  });
+  (globalThis as unknown as { ShukBrokerAreas?: unknown }).ShukBrokerAreas = saved;
+  const slugs = (filtered.agencies || []).map((row) => row.slug);
+  check("בלי מודול האזורים נשארת עיר השוק", slugs.join(",") === "in-city");
+}
+
+{
+  resetLastGood();
   const markets = (globalThis as unknown as {
     ShukMarkets: { bySlug: (slug: string) => { live: boolean } };
     ShukCityHub: { forPath: (p: string) => unknown };
@@ -408,6 +477,26 @@ resetLastGood();
   check("שוק שאינו חי: forPath ריק, עפולה נשארת", markets.ShukCityHub.forPath("/n/tiberias") === null
     && markets.ShukCityHub.forPath("/afula") !== null);
   tib.live = was;
+}
+
+{
+  resetLastGood();
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const u = String(input);
+    if (u.includes("agency_members_public")) return new Response("no", { status: 500 });
+    const got = bodyFor(u);
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (got.range) headers["content-range"] = got.range;
+    return new Response(JSON.stringify(got.body), { status: got.status, headers });
+  }) as typeof fetch;
+  const ctx = { next: async () => new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } }) } as never;
+  const res = await handler(new Request(SITE + "/afula"), ctx);
+  const html = await res.text();
+  check("כשל בהצהרות בדף העיר: 200 בלי שמירה", res.status === 200 && !/noindex/.test(html)
+    && html.includes('data-ssr="1"')
+    && res.headers.get("Cache-Control") === "no-store"
+    && res.headers.get("Netlify-CDN-Cache-Control") === "no-store"
+    && !(res.headers.get("Netlify-CDN-Cache-Control") || "").includes("max-age=3600"));
 }
 
 if (failed) {

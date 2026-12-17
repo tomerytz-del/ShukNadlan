@@ -54,6 +54,7 @@
     guides: GUIDE_SLUGS,
     listingsHref: "/?city=" + enc(CITY),
     marketSlug: "",
+    marketLabel: "עפולה והעמק",
   };
   var TIBERIAS = {
     slug: "tiberias",
@@ -114,8 +115,18 @@
         key: "agencies",
         shape: "array",
         count: true,
-        url: SUPABASE + "/rest/v1/agencies?select=id,slug,name,logo_url&city_id=eq." + place.cityId
-          + "&order=name.asc&limit=48",
+        url: SUPABASE + "/rest/v1/agencies?select=id,slug,name,logo_url,city_id,service_markets&slug=not.is.null&order=name.asc&limit=500",
+      },
+      {
+        key: "members",
+        shape: "array",
+        url: SUPABASE + "/rest/v1/agency_members_public?select=agency_id,service_markets&limit=1000",
+      },
+      {
+        key: "cities",
+        shape: "array",
+        url: SUPABASE + "/rest/v1/market_cities_public?select=city_id&market_slug=eq."
+          + enc(place.marketSlug || "afula-emek") + "&limit=1000",
       },
       {
         key: "pages",
@@ -242,6 +253,34 @@
   }
 
   /* null כשהשליפה של המודעות נכשלה. מערך ריק הוא דף בלי מודעות. */
+  /* ‏משרד שהצהיר על השוק של המקום, או שעיר שלו בשוק. בלי המודול: רק ערי השוק.
+     כשל בהצהרות אינו "אין הצהרות": הרצועה יורדת, לא רשימה מצומצמת. */
+  function officesOf(place, raw) {
+    var agencies = raw && raw.agencies;
+    var rows = agencies && Array.isArray(agencies.rows) ? agencies.rows : null;
+    if (!rows) return null;
+    if (!raw.members || !Array.isArray(raw.members.rows)) return null;
+    var market = (place && place.marketSlug) || "afula-emek";
+    var fallback = place && place.cityId ? place.cityId : CITY_ID;
+    var cities = raw.cities && Array.isArray(raw.cities.rows) ? raw.cities.rows : null;
+    var Areas = root.ShukBrokerAreas;
+    if (!Areas) return rows.filter(function (row) {
+      if (!row || !row.slug) return false;
+      if (!cities || !cities.length) return String(row.city_id || "") === String(fallback);
+      for (var i = 0; i < cities.length; i++) {
+        if (cities[i] && String(cities[i].city_id) === String(row.city_id)) return true;
+      }
+      return false;
+    });
+    return Areas.pickAgencies(rows, raw.members.rows, market, Areas.cityIdsOf(cities, fallback));
+  }
+
+  function agencyCount(agencies, agencyRows) {
+    if (!agencyRows || !agencies || !agencies.counted || agencies.total == null) return { total: null, counted: false };
+    if (!Array.isArray(agencies.rows) || agencies.rows.length < agencies.total) return { total: null, counted: false };
+    return { total: agencyRows.length, counted: true };
+  }
+
   function model(place, raw) {
     var listings = raw && raw.listings;
     if (!listings || !Array.isArray(listings.rows)) return null;
@@ -251,8 +290,9 @@
     if (!counted && rows.length < 6) counted = true;
     var stock = raw.stock;
     var stockOk = stock && Array.isArray(stock.rows) && stock.counted && stock.total === stock.rows.length;
-    var agencies = raw.agencies;
-    var agencyRows = agencies && Array.isArray(agencies.rows) ? agencies.rows : null;
+    var membersOk = !!(raw && raw.members && Array.isArray(raw.members.rows));
+    var agencyRows = officesOf(place, raw);
+    var countedOffices = agencyCount(raw.agencies, agencyRows);
     var deals = raw.deals;
     if (deals && (deals.name == null && deals.deals == null && deals.median_price == null)) deals = null;
     return {
@@ -261,8 +301,10 @@
       counted: counted && total != null,
       stock: stockOk ? countStock(stock.rows) : null,
       agencies: agencyRows,
-      agencyTotal: agencyRows && agencies.counted && agencies.total != null ? agencies.total : (agencyRows ? agencyRows.length : null),
-      agencyCounted: !!(agencyRows && (agencies.counted || agencyRows.length < 48)),
+      agencyTotal: countedOffices.total,
+      agencyCounted: countedOffices.counted,
+      /* כשל בהצהרות: הרצועה חסרה. אסור לשמור את זה כעותק תקין. */
+      officesDegraded: !membersOk,
       hoods: hoodsOf(place, raw.pages, raw.counts),
       deals: deals && typeof deals === "object" ? deals : null,
       guides: guidesOf(raw.guides),
@@ -470,10 +512,11 @@
       }
       strip += "</ul>";
     }
-    var head = "משרדי תיווך";
+    var area = place.marketLabel || place.city;
+    var head = "משרדי תיווך שפועלים ב" + area;
     if (data.agencyCounted && data.agencyTotal > 0) head += " · " + num(data.agencyTotal);
     return '<section class="land-trust hub-offices"><h2>' + escapeHtml(head) + "</h2>" + strip
-      + '<p class="land-more"><a class="land-btn land-btn-primary" href="/' + place.slug + '/מתווכים">לכל המשרדים ב' + escapeHtml(place.city) + '</a></p></section>';
+      + '<p class="land-more"><a class="land-btn land-btn-primary" href="/' + place.slug + '/מתווכים">יועצי נדל״ן שפועלים ב' + escapeHtml(area) + '</a></p></section>';
   }
 
   function heDate(iso) {
