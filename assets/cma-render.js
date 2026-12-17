@@ -420,7 +420,231 @@ function cmaDeveloperLine(s){
     + partners + (source ? '. ' + source : '') + '. ' + esc(verify) + '.</div>';
 }
 
+/* ---------- המיתוג והפס, משותפים לדוח המכר ולדוח השכירות ----------
+   הדוח נשלח ללקוח/ה בשם המשרד, ולכן הוא נושא את הלוגו, את הצבעים ואת
+   פרטי הסוכן/ת - ולא את שלנו. הצבעים עוברים normalizeHex (רק hex תקין
+   נכנס ל-style), והתמונות רק ב-https. שוק נדל״ן נשאר בשורה אחת בתחתית,
+   כמקור המערכת. */
+function cmaBrandChrome(brand, kicker, generatedAt){
+  const b = brand || {};
+  const style = `--cma-brand:${b.primary || '#1c3a5e'};--cma-brand-dark:${b.primaryDark || '#122840'};`
+    + `--cma-on-brand:${b.onPrimary || '#ffffff'};--cma-accent:${b.accent || '#c0912f'}`;
+  const agentLine = [
+    b.license ? `רישיון תיווך ${esc(b.license)}` : '',
+    b.phone ? `<a href="tel:${esc(b.phone)}">${esc(b.phone)}</a>` : '',
+    b.email ? `<a href="mailto:${esc(b.email)}">${esc(b.email)}</a>` : '',
+  ].filter(Boolean).join(' · ');
+  const header = `
+    <header class="cma-brandbar">
+      <div class="cma-brand-id">
+        ${b.logo ? `<span class="cma-logo"><img src="${esc(b.logo)}" alt="${esc(b.agencyName || '')}"></span>` : ''}
+        <span class="cma-agency">${esc(b.agencyName || '')}</span>
+      </div>
+      <div class="cma-doc-title">
+        <span class="cma-kicker">${kicker}</span>
+        <span class="cma-date">${new Date(generatedAt).toLocaleDateString('he-IL')}</span>
+      </div>
+    </header>
+
+    ${b.agentName ? `
+    <div class="cma-agent">
+      ${b.agentPhoto ? `<img class="cma-agent-photo" src="${esc(b.agentPhoto)}" alt="">` : `<span class="cma-agent-photo is-initial">${esc((b.agentName || '').trim().charAt(0))}</span>`}
+      <div class="cma-agent-txt">
+        <div class="cma-agent-name">הוכן עבורך על ידי ${esc(b.agentName)}</div>
+        ${agentLine ? `<div class="cma-agent-meta">${agentLine}</div>` : ''}
+      </div>
+    </div>` : ''}`;
+  const footAgent = b.agentName ? `<div class="cma-foot-agent"><strong>${esc(b.agentName)}</strong>${b.agencyName ? ' · ' + esc(b.agencyName) : ''}${agentLine ? ' · ' + agentLine : ''}</div>` : '';
+  return { style, header, footAgent };
+}
+
+/* הפס: הטווח שבין הרבעון התחתון לעליון, החציון והנכס. הכיוון הוא כיוון
+   הקריאה: זול מימין, יקר משמאל. */
+function cmaRangeBar(o){
+  const subj = o.subject == null ? null : Number(o.subject);
+  const vals = [o.min, o.max, subj].filter(v => v != null).map(Number);
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
+  const at = v => Math.max(0, Math.min(100, ((Number(v) - lo) / span) * 100));
+  const p25 = Number(o.p25), p75 = Number(o.p75);
+  const where = subj == null ? '' : subj < p25 ? o.where[0] : subj > p75 ? o.where[2] : o.where[1];
+  return `
+      <div class="cma-range" role="img" aria-label="${o.aria}">
+        <div class="cma-range-track">
+          <div class="cma-range-band" style="inset-inline-start:${at(p25).toFixed(1)}%;width:${(at(p75) - at(p25)).toFixed(1)}%"></div>
+          <div class="cma-range-mid" style="inset-inline-start:${at(o.median).toFixed(1)}%"></div>
+          ${subj != null ? `<div class="cma-range-pin${at(subj) < 12 ? ' is-start' : at(subj) > 88 ? ' is-end' : ''}" style="inset-inline-start:${at(subj).toFixed(1)}%"><span>הנכס · ${shekel(Math.round(subj))}</span></div>` : ''}
+        </div>
+        <div class="cma-range-ends"><span>${shekel(lo)}</span><span>${shekel(hi)}</span></div>
+        <div class="cma-range-legend">
+          <span><i class="k-band"></i>${o.bandLabel}: ${shekel(p25)} - ${shekel(p75)} ${o.unit}</span>
+          <span><i class="k-mid"></i>חציון: ${shekel(o.median)}</span>
+        </div>
+        ${where ? `<p class="cma-range-where">${where}</p>` : ''}
+      </div>`;
+}
+
+/* ---------- דוח לשכירות (20280324090000) ----------
+   ‏`rent_cma_core` משווה למחירים **מבוקשים** במודעות שכירות פעילות - באתר
+   ובלוחות - ולא לחוזים, כי אין מאגר של חוזי שכירות. הדוח אומר את זה בראש
+   ובתחתית. אותו כלל כמו במכר: החציון והטווח מגיעים מהמסד רק מעל הסף
+   (‏`stats` הוא null מתחתיו), והרשימה מוצגת תמיד. מגורים - שכ״ד לחודש;
+   מסחרי - ₪ למ״ר לחודש, כי שטחים שונים בסדרי גודל. */
+/* המקור בטבלה, ובצורת "ב-" לשורת המקורות */
+const RENT_SOURCE = { site:['האתר','באתר'], yad2:['יד2','ביד2'], madlan:['מדלן','במדלן'] };
+const RENT_GROUP = { industrial:'תעשייה, לוגיסטיקה ואחסון', office:'משרדים', retail:'חנויות ושטחי מסחר', hall:'אולמות', other:'נכסים מסחריים' };
+const RENT_VAT = { plus_vat:'+ מע״מ', incl_vat:'כולל מע״מ' };
+
+function rentScopeText(r){
+  const cov = r.data_coverage || {}, s = r.subject || {};
+  const what = r.segment === 'commercial'
+    ? (cov.group_relaxed ? 'נכסים מסחריים מכל הסוגים' : (RENT_GROUP[s.group] || 'נכסים מסחריים'))
+    : (CMA_BOARD_KINDS[s.kind] || 'דירות');
+  /* market / area: היישוב והיישובים הסמוכים לו (השוק המקומי, ואז האזור) -
+     והמסד מחזיר את שמות היישובים שנכנסו בפועל */
+  const near = Array.isArray(cov.cities) && cov.cities.length ? ` (${esc(cov.cities.join(', '))})` : '';
+  const where = cov.scope === 'neighborhood' && s.neighborhood ? `בשכונת ${esc(s.neighborhood)}`
+    : cov.scope === 'market' ? `ב${esc(s.city || '')} וביישובים הסמוכים${near}`
+    : cov.scope === 'area' ? `ב${esc(s.city || '')} ובאזור${near}`
+    : `ב${esc(s.city || '')}`;
+  const band = cov.rooms_band == null ? ''
+    : Number(cov.rooms_band) === 0.5 ? `, ${esc(Number(s.rooms))} חדרים (±0.5)`
+    : `, ${esc(Number(s.rooms) - 1)} עד ${esc(Number(s.rooms) + 1)} חדרים`;
+  return `${esc(what)} להשכרה ${where}${band}`;
+}
+
+function rentSourcesText(cov){
+  const src = cov.sources || {};
+  return Object.keys(RENT_SOURCE).filter(k => Number(src[k]) > 0)
+    .map(k => `${esc(src[k])} ${RENT_SOURCE[k][1]}`).join(', ');
+}
+
+function renderRentCmaReport(r, brand){
+  const s = r.subject || {}, st = r.stats || null, cov = r.data_coverage || {};
+  const comps = r.comparables || [];
+  const commercial = r.segment === 'commercial';
+  const unit = commercial ? 'למ״ר לחודש' : 'לחודש';
+  const hasStats = !!(cov.has_statistics && st);
+  const fmt = v => v == null ? '-' : shekel(v);
+
+  const ch = cmaBrandChrome(brand, 'דוח השוואת שכירות', r.generated_at);
+
+  const facts = [
+    ['סוג', esc(s.property_type || '-')],
+    !commercial && s.rooms ? ['חדרים', esc(String(Number(s.rooms)))] : null,
+    s.size_sqm ? ['שטח', `${esc(Number(s.size_sqm))} מ״ר`] : null,
+    s.monthly_rent ? ['שכ״ד מבוקש', `${shekel(s.monthly_rent)} לחודש`] : null,
+    s.rent_per_sqm ? ['למ״ר', `${shekel(s.rent_per_sqm)} לחודש`] : null,
+    RENT_VAT[s.vat] ? ['מע״מ', RENT_VAT[s.vat]] : null,
+  ].filter(Boolean);
+
+  const diff = hasStats && st.subject_diff_pct != null ? Number(st.subject_diff_pct) : null;
+  const pctile = hasStats && st.subject_percentile != null ? Number(st.subject_percentile) : null;
+  const hero = diff === null ? '' : `
+      <div class="cma-hero-fig">
+        <div class="cma-hero-n">${diff > 0 ? '+' : ''}${esc(diff)}%</div>
+        <div class="cma-hero-l">דמי השכירות המבוקשים (${fmt(st.subject_value)} ${unit}) מול חציון ${fmt(st.median)} ב-${esc(cov.total)} מודעות דומות</div>
+      </div>`;
+  const gauge = pctile === null ? '' : `<div class="cma-gauges">${cmaGaugeCard({
+      title: 'המיקום בין המודעות הדומות', mode: 'percentile', value: pctile,
+      valueText: `${esc(pctile)}%`,
+      caption: `יקר מ-${esc(pctile)}% מהמודעות${commercial ? ', למ״ר' : ''}`,
+    })}</div>`;
+
+  /* הפס: אותו רכיב של דוח המכר */
+  const range = hasStats && st.p25 != null && st.p75 != null ? cmaRangeBar({
+    subject: st.subject_value, min: st.min, max: st.max, p25: st.p25, p75: st.p75, median: st.median,
+    aria: 'טווח דמי השכירות המבוקשים ומיקום הנכס בתוכו',
+    bandLabel: 'מחצית המודעות האמצעיות', unit,
+    where: ['המחיר המבוקש <strong>נמוך מרוב המודעות הדומות</strong>.',
+            'המחיר המבוקש <strong>בתוך הטווח של מחצית המודעות האמצעיות</strong>.',
+            'המחיר המבוקש <strong>גבוה מרוב המודעות הדומות</strong>.'],
+  }) : '';
+
+  const vatMix = Number(cov.plus_vat) > 0
+    ? `<div class="cma-note">ב-${esc(cov.plus_vat)} מהמודעות המחיר מצוין "+ מע״מ"${Number(cov.incl_vat) > 0 ? ` וב-${esc(cov.incl_vat)} "כולל מע״מ"` : ''}; בשאר לא צוין. המחירים מוצגים כפי שפורסמו, בלי המרה.</div>` : '';
+  const scopeNote = `<div class="cma-note">ההשוואה: ${rentScopeText(r)}. מקורות: ${rentSourcesText(cov) || '-'}.`
+    + (cov.group_relaxed ? ' לא נמצאו די מודעות מאותו סוג, ולכן ההשוואה כוללת נכסים מסחריים מסוגים אחרים.' : '')
+    + `</div>`;
+  const noStats = `
+      <div class="cma-note">נמצאו <strong>${esc(cov.total || 0)}</strong> מודעות דומות, פחות מ-${esc(cov.min_comparables)} הנדרשות כדי להציג חציון וטווח.
+        ${comps.length ? 'המודעות עצמן מוצגות למטה, כל אחת עם המחיר שלה.' : 'אין כרגע מודעות שכירות פעילות דומות באזור.'}</div>`;
+
+  const rows = comps.map(c => `
+      <tr>
+        <td>${esc((RENT_SOURCE[c.source] || [c.source || ''])[0])}</td>
+        <td>${esc(c.property_type || '-')}</td>
+        <td>${esc([c.neighborhood, c.city].filter(Boolean).join(', ') || '-')}</td>
+        ${commercial ? '' : `<td>${c.rooms != null ? esc(Number(c.rooms)) : '-'}</td>`}
+        <td>${c.size_sqm != null ? esc(Number(c.size_sqm)) + ' מ״ר' : '-'}</td>
+        <td>${fmt(c.monthly_rent)}</td>
+        <td>${fmt(c.rent_per_sqm)}</td>
+        <td>${esc(RENT_VAT[c.vat] || '-')}</td>
+        <td>${c.days_listed != null ? esc(c.days_listed) : '-'}</td>
+      </tr>`).join('');
+
+  document.getElementById('cmaBody').innerHTML = `
+   <div class="cma-doc" style="${ch.style}">
+    ${ch.header}
+
+    <section class="cma-hero">
+      <h2>${esc(s.title || s.property_type || '')}</h2>
+      <div class="cma-addr">${esc([s.address, s.neighborhood, s.city].filter(Boolean).join(', '))}</div>
+      <dl class="cma-chips">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+    </section>
+
+    <section class="cma-sec">
+      <h3 class="cma-h">לוח המדדים</h3>
+      <div class="cma-note"><strong>הדוח משווה למחירים מבוקשים במודעות שכירות פעילות, ולא לחוזים שנחתמו.</strong>
+        במשא ומתן דמי השכירות בפועל יכולים להיות נמוכים מהמבוקש.</div>
+      ${hasStats ? `
+        ${hero}
+        ${gauge}
+        <div class="cma-stats">
+          <div class="cma-stat"><div class="l">רבעון תחתון</div><div class="n">${fmt(st.p25)}</div></div>
+          <div class="cma-stat"><div class="l">חציון ${unit}</div><div class="n">${fmt(st.median)}</div></div>
+          <div class="cma-stat"><div class="l">רבעון עליון</div><div class="n">${fmt(st.p75)}</div></div>
+          <div class="cma-stat"><div class="l">ימים במודעה (חציון)</div><div class="n">${st.median_days_listed != null ? esc(st.median_days_listed) : '-'}</div></div>
+        </div>
+        ${range}` : noStats}
+      ${scopeNote}
+      ${vatMix}
+    </section>
+
+    ${comps.length ? `
+    <section class="cma-sec">
+      <h3 class="cma-h">מודעות להשוואה</h3>
+      <div class="cma-tablewrap"><table class="cma-table">
+        <thead><tr><th>מקור</th><th>סוג</th><th>מיקום</th>${commercial ? '' : '<th>חדרים</th>'}<th>שטח</th><th>לחודש</th><th>למ״ר</th><th>מע״מ</th><th>ימים במודעה</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+      <div class="cma-note">"ימים במודעה" באתר נספר מפרסום המודעה, ובלוחות מהיום שבו המודעה נקלטה במערכת.</div>
+    </section>` : ''}
+
+    <footer class="cma-foot">
+      ${ch.footAgent}
+      <p>הנתונים הם מחירים מבוקשים במודעות שכירות פעילות באתר שוק נדל״ן וביד2 ובמדלן, כפי שפורסמו,
+      ואינם חוזי שכירות שנחתמו. מודעה שמופיעה גם באתר וגם בלוח נספרת פעם אחת, ככל שזוהתה.
+      הנתונים נכונים למועד ההפקה, מוצגים לצורך התרשמות כללית בלבד, ואינם מהווים שומת
+      מקרקעין, ייעוץ מקצועי או תחליף לבדיקה פרטנית.</p>
+      <div class="cma-made"><img src="assets/logo-shuknadlan.svg" alt="" width="14" height="17"> הופק במערכת שוק נדל״ן</div>
+    </footer>
+   </div>`;
+
+  document.getElementById('cmaOverlay').style.display = 'block';
+}
+
+/* שם הדוח לשיתוף ולכותרת הלשונית - משותף ל-CRM ולדף /cma */
+function cmaReportName(r){
+  return r && r.mode === 'rent' ? 'דוח השוואת שכירות' : 'דוח השוואת שוק';
+}
+function cmaShareText(r, url){
+  const s = (r && r.subject) || {};
+  const what = [s.title, [s.address, s.city].filter(Boolean).join(', ')].filter(Boolean)[0] || 'הנכס';
+  return cmaReportName(r) + (r && r.mode === 'rent' ? '' : ' (CMA)') + ' ל' + what + ':\n' + url;
+}
+
 function renderCmaReport(r, brand){
+  if (r && r.mode === 'rent') return renderRentCmaReport(r, brand);
   const s   = r.subject || {};
   const st  = r.stats || {};
   const cov = r.data_coverage || {};
@@ -656,34 +880,15 @@ function renderCmaReport(r, brand){
      רק מעל הסף (20270227090000), ולכן הפס מופיע רק כשיש לו על מה לעמוד.
      הכיוון הוא כיוון הקריאה: זול מימין, יקר משמאל. */
   const rangeOk = hasStats && st.p25_price_per_sqm != null && st.p75_price_per_sqm != null;
-  const subjPsm = s.price_per_sqm == null ? null : Number(s.price_per_sqm);
-  let rangeBlock = '';
-  if (rangeOk){
-    const vals = [st.min_price_per_sqm, st.max_price_per_sqm, subjPsm].filter(v => v != null).map(Number);
-    const lo = Math.min(...vals), hi = Math.max(...vals);
-    const span = hi - lo || 1;
-    const at = v => Math.max(0, Math.min(100, ((Number(v) - lo) / span) * 100));
-    const p25 = Number(st.p25_price_per_sqm), p75 = Number(st.p75_price_per_sqm);
-    const where = subjPsm == null ? '' : subjPsm < p25
-      ? 'המחיר המבוקש למ״ר <strong>נמוך מרוב העסקאות הדומות</strong>.'
-      : subjPsm > p75
-        ? 'המחיר המבוקש למ״ר <strong>גבוה מרוב העסקאות הדומות</strong>.'
-        : 'המחיר המבוקש למ״ר <strong>בתוך הטווח של מחצית העסקאות האמצעיות</strong>.';
-    rangeBlock = `
-      <div class="cma-range" role="img" aria-label="טווח המחיר למ״ר בעסקאות הדומות ומיקום הנכס בתוכו">
-        <div class="cma-range-track">
-          <div class="cma-range-band" style="inset-inline-start:${at(p25).toFixed(1)}%;width:${(at(p75) - at(p25)).toFixed(1)}%"></div>
-          <div class="cma-range-mid" style="inset-inline-start:${at(st.median_price_per_sqm).toFixed(1)}%"></div>
-          ${subjPsm != null ? `<div class="cma-range-pin${at(subjPsm) < 12 ? ' is-start' : at(subjPsm) > 88 ? ' is-end' : ''}" style="inset-inline-start:${at(subjPsm).toFixed(1)}%"><span>הנכס · ${shekel(Math.round(subjPsm))}</span></div>` : ''}
-        </div>
-        <div class="cma-range-ends"><span>${shekel(lo)}</span><span>${shekel(hi)}</span></div>
-        <div class="cma-range-legend">
-          <span><i class="k-band"></i>מחצית העסקאות האמצעיות: ${shekel(p25)} - ${shekel(p75)} למ״ר</span>
-          <span><i class="k-mid"></i>חציון: ${shekel(st.median_price_per_sqm)}</span>
-        </div>
-        ${where ? `<p class="cma-range-where">${where}</p>` : ''}
-      </div>`;
-  }
+  const rangeBlock = rangeOk ? cmaRangeBar({
+    subject: s.price_per_sqm, min: st.min_price_per_sqm, max: st.max_price_per_sqm,
+    p25: st.p25_price_per_sqm, p75: st.p75_price_per_sqm, median: st.median_price_per_sqm,
+    aria: 'טווח המחיר למ״ר בעסקאות הדומות ומיקום הנכס בתוכו',
+    bandLabel: 'מחצית העסקאות האמצעיות', unit: 'למ״ר',
+    where: ['המחיר המבוקש למ״ר <strong>נמוך מרוב העסקאות הדומות</strong>.',
+            'המחיר המבוקש למ״ר <strong>בתוך הטווח של מחצית העסקאות האמצעיות</strong>.',
+            'המחיר המבוקש למ״ר <strong>גבוה מרוב העסקאות הדומות</strong>.'],
+  }) : '';
 
   /* ---------- לוח המדדים ----------
    מספר גיבור **אחד** (dataviz: hero figure, אחד לכל תצוגה) - הפער למ״ר,
@@ -726,19 +931,7 @@ function renderCmaReport(r, brand){
     }) : '',
   ].filter(Boolean).join('');
 
-  /* ---------- המיתוג ----------
-     הדוח נשלח ללקוח/ה בשם המשרד, ולכן הוא נושא את הלוגו, את הצבעים ואת
-     פרטי הסוכן/ת - ולא את שלנו. הצבעים עוברים normalizeHex (רק hex תקין
-     נכנס ל-style), והתמונות רק ב-https. שוק נדל״ן נשאר בשורה אחת בתחתית,
-     כמקור המערכת. */
-  const b = brand || {};
-  const brandStyle = `--cma-brand:${b.primary || '#1c3a5e'};--cma-brand-dark:${b.primaryDark || '#122840'};`
-    + `--cma-on-brand:${b.onPrimary || '#ffffff'};--cma-accent:${b.accent || '#c0912f'}`;
-  const agentLine = [
-    b.license ? `רישיון תיווך ${esc(b.license)}` : '',
-    b.phone ? `<a href="tel:${esc(b.phone)}">${esc(b.phone)}</a>` : '',
-    b.email ? `<a href="mailto:${esc(b.email)}">${esc(b.email)}</a>` : '',
-  ].filter(Boolean).join(' · ');
+  const ch = cmaBrandChrome(brand, 'דוח השוואת שוק', r.generated_at);
 
   const facts = [
     ['סוג', esc(s.property_type || '-')],
@@ -776,26 +969,8 @@ function renderCmaReport(r, brand){
     : (PROP_LOC_NOTE[s.location_precision] || '');
 
   document.getElementById('cmaBody').innerHTML = `
-   <div class="cma-doc" style="${brandStyle}">
-    <header class="cma-brandbar">
-      <div class="cma-brand-id">
-        ${b.logo ? `<span class="cma-logo"><img src="${esc(b.logo)}" alt="${esc(b.agencyName || '')}"></span>` : ''}
-        <span class="cma-agency">${esc(b.agencyName || '')}</span>
-      </div>
-      <div class="cma-doc-title">
-        <span class="cma-kicker">דוח השוואת שוק</span>
-        <span class="cma-date">${new Date(r.generated_at).toLocaleDateString('he-IL')}</span>
-      </div>
-    </header>
-
-    ${b.agentName ? `
-    <div class="cma-agent">
-      ${b.agentPhoto ? `<img class="cma-agent-photo" src="${esc(b.agentPhoto)}" alt="">` : `<span class="cma-agent-photo is-initial">${esc((b.agentName || '').trim().charAt(0))}</span>`}
-      <div class="cma-agent-txt">
-        <div class="cma-agent-name">הוכן עבורך על ידי ${esc(b.agentName)}</div>
-        ${agentLine ? `<div class="cma-agent-meta">${agentLine}</div>` : ''}
-      </div>
-    </div>` : ''}
+   <div class="cma-doc" style="${ch.style}">
+    ${ch.header}
 
     <section class="cma-hero">
       <h2>${esc(s.title)}</h2>
@@ -897,7 +1072,7 @@ function renderCmaReport(r, brand){
     </section>` : ''}
 
     <footer class="cma-foot">
-      ${b.agentName ? `<div class="cma-foot-agent"><strong>${esc(b.agentName)}</strong>${b.agencyName ? ' · ' + esc(b.agencyName) : ''}${agentLine ? ' · ' + agentLine : ''}</div>` : ''}
+      ${ch.footAgent}
       <p>${sourcesLine}
       המאגר אינו כולל עסקאות שלא נסגרו דרך הפלטפורמה, ולכן אינו תמונה מלאה של השוק באזור.
       ${r.planning ? 'המידע התכנוני מבוסס על שכבות ה-GIS של עיריית עפולה. ' : ''}
