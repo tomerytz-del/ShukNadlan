@@ -105,6 +105,18 @@ export function geminiRow(feature: AiFeature, model: string, meta: any): AiUsage
   };
 }
 
+/** שורה מ-usage של OpenAI בטוקנים (‏gpt-image-2: ‏input_tokens / output_tokens). */
+// deno-lint-ignore no-explicit-any
+export function openaiRow(feature: AiFeature, model: string, usage: any): AiUsageRow {
+  const u = usage ?? {};
+  return {
+    feature, provider: "openai", model: String(model || ""),
+    uncached_input_tokens: n(u.input_tokens), cache_read_tokens: 0,
+    cache_write_tokens: 0, cache_write_1h_tokens: 0, output_tokens: n(u.output_tokens),
+    units: null, agency_id: null, agent_id: null,
+  };
+}
+
 /** שורה ליחידות (דקות תמלול). */
 export function unitsRow(
   feature: AiFeature,
