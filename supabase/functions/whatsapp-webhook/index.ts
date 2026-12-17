@@ -13,12 +13,28 @@ import {
   sendCtaUrl,
   sendList,
   sendText,
+  sendVoiceNote,
+  uploadMedia,
   verifySignature,
   WA_CUSTOMER_NOTE,
+  WaMediaError,
   type WaSent,
   withSender,
   senderStamp,
 } from "./whatsapp.ts";
+import {
+  addressNote,
+  checkVoiceQuota,
+  claimGlobalCapAlert,
+  type Gender,
+  loadVoicePrefs,
+  markVoiceNote,
+  speakableText,
+  synthesizeVoice,
+  takeVoiceMarks,
+  voiceReplyEnabled,
+  VoiceStageError,
+} from "./voice-reply.ts";
 import { continueImportDeal, parseDealButtonId, prepareImportJob, type ImportDealOutcome } from "./property-import.ts";
 import { prepareLeadImportJob } from "./lead-import.ts";
 import { geocodeAfula, geocodeInCity } from "./geocode.ts";
@@ -819,6 +835,78 @@ async function reply(
       error: String((err as Error)?.message || err),
     });
   }
+}
+
+/**
+ * תשובה קולית להודעה קולית של הסוכן/ת (voice-reply.ts, ‏docs/voice-reply-spec.md).
+ * מחזירה true רק אם ההודעה הקולית יצאה; false = הקורא/ת שולח/ת את הטקסט כמו תמיד.
+ * לא מקריאים: קישור, טלפון, לוכסן מגדרי בלי מין, מעל התקרה היומית או האורך.
+ * הנמען הוא תמיד `to` של ההודעה הנכנסת. ניסיון שהגיע ל-ElevenLabs נרשם כ-`voice`
+ * (גם בכישלון), כי ממנו נספרות התקרות.
+ */
+async function replyVoice(to: string, raw: string, agentId: string, gender: Gender): Promise<boolean> {
+  const spoken = speakableText(formatForWhatsapp(raw), gender);
+  if (!spoken.ok) {
+    console.log("voice reply skipped", agentId, spoken.reason);
+    return false;
+  }
+  const quota = await checkVoiceQuota(supabase, agentId);
+  if (!quota.ok) {
+    console.log("voice reply skipped", agentId, quota.reason);
+    if (quota.reason === "global_cap" && await claimGlobalCapAlert(supabase)) await alertVoiceGlobalCap();
+    return false;
+  }
+  const startedAt = Date.now();
+  let stage = "tts";
+  try {
+    const audio = await synthesizeVoice(spoken.text);
+    stage = "upload";
+    const mediaId = await uploadMedia(audio, "audio/ogg", "reply.ogg");
+    stage = "send";
+    const id = await sendVoiceNote(to, mediaId);
+    console.log("voice reply sent", agentId, `chars=${spoken.text.length}`, `bytes=${audio.length}`, `ms=${Date.now() - startedAt}`);
+    await supabase.from("whatsapp_messages").insert({
+      ...senderStamp(),
+      wa_message_id: id,
+      direction: "out",
+      wa_phone: to,
+      agent_id: agentId,
+      msg_type: "voice",
+      body: spoken.text,
+      status: id ? "sent" : null,
+    });
+    return true;
+  } catch (err) {
+    const status = err instanceof VoiceStageError || err instanceof WaMediaError ? err.status : null;
+    const at = err instanceof VoiceStageError || err instanceof WaMediaError ? err.stage : stage;
+    console.error("voice reply failed", agentId, at, status, String((err as Error)?.message || err).slice(0, 300));
+    await supabase.from("whatsapp_messages").insert({
+      ...senderStamp(),
+      direction: "out",
+      wa_phone: to,
+      agent_id: agentId,
+      msg_type: "voice",
+      body: spoken.text,
+      error: `voice_failed:${at}:${status ?? "-"}`,
+    });
+    return false;
+  }
+}
+
+/** התקרה הכללית של הודעות קוליות נחצתה (פעם אחת ביום, claimGlobalCapAlert). */
+async function alertVoiceGlobalCap(): Promise<void> {
+  const { data } = await supabase.from("agency_members")
+    .select("id").eq("is_platform_admin", true).eq("active", true);
+  const rows = (data || []).map((r: { id: string }) => ({
+    agent_id: String(r.id),
+    type: "ops_alert",
+    title: "גבריאלה: התקרה היומית של הודעות קוליות",
+    body: "הגענו לתקרה היומית של תשובות קוליות בכל הפלטפורמה. עד חצות כל התשובות יוצאות כטקסט. " +
+      "התקרה ב-pricing_config (gabriela_voice_daily_global_cap).",
+  }));
+  if (!rows.length) return;
+  const { error } = await supabase.from("notifications").insert(rows);
+  if (error) console.error("voice cap alert failed", error.message);
 }
 
 /**
@@ -2740,6 +2828,8 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
   // הורדה ותמלול של הקלטה, למדידת זמני התור (turn-timing.ts)
   let transcribeMs: number | null = null;
   let voiceKind = false;
+  // הודעה קולית שהסוכן/ת הקליט/ה בעצמו/ה (לא מועברת): גבריאלה עשויה לענות בקול (voice-reply.ts)
+  let ownVoiceNote = false;
 
   switch (msg.type) {
     case "text": {
@@ -2914,6 +3004,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
         // הקלטה מועברת היא לרוב לקוח/ה שמתאר/ת מה מחפש/ת — הסימון הוא מה
         // שמבדיל אותה מהוראה קולית של הסוכן/ת עצמו/ה.
         userText = inbound(result.text, msg, agent.id);
+        ownVoiceNote = !forwarded;
       } else if (kind === "audio") {
         userText = wrapRecording(result.text, fileName, forwarded) +
           (caption ? `\nהסוכן/ת כתב/ה עם הקובץ: ${caption}` : "");
@@ -3129,6 +3220,8 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
   // מי שלא תפס/ה חוזר/ת בלי take. המחזיק/ה מרוקן/ת את מה שנשאר.
   const replyLead = await loadReplyPrefix(supabase, agent.id, msg);
   if (replyLead) userText = replyLead + userText;
+  // הסימון בתחילת הטקסט, אחרי כל תוספת: playQueuedTurn מוריד אותו לפני המודל
+  if (ownVoiceNote) userText = markVoiceNote(userText);
 
   const played = {
     agent: agentRow as unknown as AgentRow,
@@ -3216,6 +3309,8 @@ async function playTextTurn(opts: {
   signal?: AbortSignal;
   /** הטקסטים כפי שנלקחו, כולל סימון [[rq:n]], כדי שתקרת ההחזרה תישמר. */
   requeueTexts?: string[];
+  /** ההודעה האחרונה ברצף הייתה הודעה קולית של הסוכן/ת (voice-reply.ts). */
+  voiceNote?: boolean;
 }): Promise<"work" | "idle"> {
   const { agent, from, conv } = opts;
   let turnText = opts.text;
@@ -3236,6 +3331,10 @@ async function playTextTurn(opts: {
   // מסמך/הקלטה, או הודעה מועברת שבדיקת ההזרקה סימנה: קריאה בלבד
   const flaggedForward = hasForwardedGuard(turnText);
   const mediaTurn = hasMediaBlock(turnText) || flaggedForward;
+  // לשון הפנייה בכל תור; הקראה רק להודעה קולית של הסוכן/ת, לא בתור של מסמך או מועברת
+  const voicePrefs = await loadVoicePrefs(supabase, agent.id);
+  const speak = !!opts.voiceNote && !mediaTurn && voiceReplyEnabled() && voicePrefs.voiceReplies;
+  conv.address_note = addressNote(voicePrefs.gender, speak);
   let answer: string;
   const outbox: OutboxItem[] = [];
   const clock = takeTurnClock(agent.id, timing.startedAt);
@@ -3287,7 +3386,9 @@ async function playTextTurn(opts: {
   // האזהרה מודבקת בקוד, ולכן אינה תלויה במה שהמודל כתב
   if (flaggedForward) answer = `${forwardedNotice()}\n\n${answer}`;
   const sendStartedAt = Date.now();
-  await reply(from, answer + (await profileNudge(agent.id, conv)), agent.id);
+  const fullAnswer = answer + (await profileNudge(agent.id, conv));
+  const spoke = speak && !flaggedForward && await replyVoice(from, fullAnswer, agent.id, voicePrefs.gender);
+  if (!spoke) await reply(from, fullAnswer, agent.id);
   const sendMs = Date.now() - sendStartedAt;
   // האלבום עם הכיתוב הוצג. מסמנים את כולן, לא רק את הכתובת שנשלחה למודל.
   if (turnImage) {
@@ -3315,7 +3416,9 @@ async function playQueuedTurn(opts: {
   });
   if (takeErr) console.error("pending texts take failed", takeErr);
   const rawTexts = ((texts as string[]) || []);
-  const queued = rawTexts.map(stripRequeueMark).filter((t) => t.trim()).join("\n");
+  // rawTexts נשארים עם הסימונים: תור שחוזר לרצף שומר גם את סימון ההודעה הקולית
+  const voiceMarks = takeVoiceMarks(rawTexts);
+  const queued = voiceMarks.texts.map(stripRequeueMark).filter((t) => t.trim()).join("\n");
   opts.conv.pending_images = await freshPendingImages(opts.agent.id);
   if (!queued.trim()) {
     // בלי claim לפני ההחלטה: ריקון היה מסמן "נשאל" בלי לשאול, והמלצר היה שותק.
@@ -3349,6 +3452,7 @@ async function playQueuedTurn(opts: {
     ...opts,
     text: queued,
     requeueTexts: rawTexts,
+    voiceNote: voiceMarks.lastIsVoice,
     image: await imageRecentEnoughForModel(opts.agent.id, opts.conv.pending_images),
   });
 }

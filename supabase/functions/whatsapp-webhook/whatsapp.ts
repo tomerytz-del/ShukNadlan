@@ -405,6 +405,57 @@ export async function sendAudio(to: string, audioUrl: string): Promise<string | 
   }, "whatsapp audio send failed");
 }
 
+/**
+ * העלאת קובץ ל-Meta מהמספר שההודעה הנוכחית יוצאת ממנו, ומזהה המדיה שלו.
+ * לא דרך paceRecipient: זו אינה הודעה לנמען.
+ */
+export async function uploadMedia(bytes: Uint8Array<ArrayBuffer>, mime: string, fileName: string): Promise<string> {
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", mime);
+  form.append("file", new Blob([bytes], { type: mime }), fileName);
+  const res = await fetch(`${GRAPH_BASE}/${senderId()}/media`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: form,
+  });
+  if (!res.ok) throw new WaMediaError("upload", res.status, await res.text().catch(() => ""));
+  const data = await res.json().catch(() => null);
+  const id = data?.id;
+  if (typeof id !== "string" || !id) throw new WaMediaError("upload", res.status, "no media id");
+  return id;
+}
+
+/** שגיאת מדיה עם השלב והסטטוס, ליומן (voice-reply.ts). */
+export class WaMediaError extends Error {
+  stage: "upload" | "send";
+  status: number | null;
+  constructor(stage: "upload" | "send", status: number | null, detail: string) {
+    super(`whatsapp ${stage} failed ${status ?? ""}: ${detail.slice(0, 200)}`);
+    this.stage = stage;
+    this.status = status;
+  }
+}
+
+/**
+ * הודעה קולית (סמל מיקרופון, הורדה אוטומטית) לפי מזהה מדיה. ‏sendAudio שולחת
+ * קובץ שמע לפי קישור, לצוות ההטמעה - לא משנים אותה.
+ */
+export async function sendVoiceNote(to: string, mediaId: string): Promise<string | null> {
+  try {
+    return await postMessage(to, {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      type: "audio",
+      audio: { id: mediaId, voice: true },
+    }, "whatsapp voice send failed");
+  } catch (err) {
+    const m = /failed (\d{3})/.exec(String((err as Error)?.message || ""));
+    throw new WaMediaError("send", m ? Number(m[1]) : null, String((err as Error)?.message || err));
+  }
+}
+
 // מגבלות של הודעת כפתורים ב-Cloud API: עד שלושה כפתורים, כותרת של עד 20
 // תווים לכל אחד, וגוף של עד 1024. חריגה באחת מהן דוחה את ההודעה כולה.
 const MAX_BUTTONS = 3;

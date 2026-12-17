@@ -1,7 +1,9 @@
 # מפרט: תשובה קולית של גבריאלה להודעה קולית בוואטסאפ
 
 תאריך: 17.12.2026
-סטטוס: **תכנון בלבד. לא להתחיל לבנות, לרכוש או להגדיר שום דבר בלי אישור מפורש מתומר.**
+סטטוס: **נבנה (17.12.2026, אישור תומר: "נמשיך עם elevenlabs, תתקדם"), כבוי.** הקוד נפרס עם המתג
+`GABRIELA_VOICE_REPLY` כבוי. ההדלקה, והתקרה ב-Elite (7ג), ממתינות להחלטה של תומר. מה נבנה ואיך מדליקים:
+סעיף 9.
 
 ## 1. מה כבר קיים ומה חסר
 
@@ -369,3 +371,34 @@ ElevenLabs.
 10. **מה חדש:** כשזה ייבנה ויופעל, הסוכנים יראו את זה, ולכן ה-PR מציע טיוטה ב"מה
     חדש" (הסקיל `whats-new`). ה-PR עובר `/simplify` ו-`/code-review`, ונוגע
     בבוטים - הסקיל `whatsapp-bots`.
+
+## 9. מה נבנה (17.12.2026)
+
+| קובץ | מה |
+| --- | --- |
+| `whatsapp-webhook/voice-reply.ts` | הסימון `[[vn]]`, מה מותר להקריא (`speakableText`), לשון הפנייה (`resolveGenderSlashes`, `addressNote`), התקרות (`checkVoiceQuota`), והקריאה ל-ElevenLabs (`synthesizeVoice`) |
+| `whatsapp-webhook/whatsapp.ts` | `uploadMedia` (‏`/{phone_number_id}/media`) ו-`sendVoiceNote` (‏`audio.voice: true`) |
+| `whatsapp-webhook/index.ts` | הודעה קולית **של הסוכן/ת עצמו/ה** (לא מועברת) מסומנת לפני הרצף; `playTextTurn` מחליט לדבר, ו-`replyVoice` שולח או מחזיר `false` ואז יוצא טקסט |
+| `whatsapp-webhook/agent.ts` | `address_note` בהקשר של התור (לא ב-`SYSTEM_STATIC`), והכלים `voice_replies` ו-`set_address_gender` (כתיבה: ב-`MUTATING_TOOLS`, לא ב-`MEDIA_TOOLS`/`EMAIL_TOOLS`) |
+| `migrations/20280325090000_gabriela_voice_reply.sql` | `voice_replies`, שתי התקרות ב-`pricing_config`, `gabriela_voice_cap_alerts`, אינדקס, וטיוטה ל"מה חדש" |
+| `scripts/gabriela_voice_reply_test.ts` | הבדיקות (‏`node --experimental-strip-types`) |
+
+**מתי מדברים:** הודעה קולית של הסוכן/ת היא האחרונה ברצף, התור אינו תור מסמך/הקלטה ואינו הודעה מועברת שסומנה,
+המתג דלוק, יש מפתח, `voice_replies` אינו `false`, והתשובה עוברת `speakableText`. כל דבר אחר - בכתב.
+**כל כשל** (תקרה, ElevenLabs, העלאה, שליחה) נגמר בתשובה בכתב ובשורה ביומן עם `error = voice_failed:<שלב>:<סטטוס>`.
+גוף השורה הוא הטקסט שהוקרא, לא המפתח ולא השמע.
+
+**סודות ב-whatsapp-webhook:**
+
+| סוד | ערך |
+| --- | --- |
+| `ELEVENLABS_API_KEY` | המפתח (גם `ELEVEN_LABS_API_KEY` או `XI_API_KEY` נקראים, אם המפתח נשמר בשם אחר) |
+| `GABRIELA_VOICE_REPLY` | `on` מדליק. כל ערך אחר, או בלעדיו - כבוי |
+| `ELEVENLABS_VOICE_ID`, `ELEVENLABS_VOICE_MODEL` | לא חובה. ברירת מחדל: דלית ו-`eleven_v3` |
+
+**הדלקה:** מיזוג → המיגרציה ירוקה ב-Actions → המפתח → `GABRIELA_VOICE_REPLY=on` → הודעה קולית אחת מטלפון של סוכן/ת
+בדיקה. לוודא ב-function_logs את השורה `voice reply sent ... ms=` (זמן התגובה של v3), ושהשמע מוצג בוואטסאפ עם כפתור הפעלה.
+`voice tts 4xx` עם גוף שאינו Ogg = לבדוק את `output_format`. **כיבוי:** מוחקים את `GABRIELA_VOICE_REPLY`, בלי פריסה.
+
+**לבדוק אחרי שבוע:**
+`select date(created_at at time zone 'Asia/Jerusalem'), count(*) filter (where error is null), count(*) filter (where error is not null) from whatsapp_messages where direction = 'out' and msg_type = 'voice' group by 1 order by 1;`
