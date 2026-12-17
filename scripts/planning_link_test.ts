@@ -117,6 +117,11 @@ ok("תאריך שאינו מחרוזת נזרק", cleanSheet({ ok: true, issued:
   plans: [{ plan: "ג/1", date: ["2026-12-07"] }] })!.issued === null);
 ok("\"יש עוד הוראות\" נשמר", clean.rights.setback_side.more === true && /הנחיות בניה/.test(clean.rights.setback_side.note!));
 
+ok("הנקודה נשמרת בסיכום (לתוכניות בסביבה), מעוגלת", summarize({ ...REC, lat: 32.6109585, lng: 35.28739 })!.lat === 32.61096 &&
+  summarize({ ...REC, lat: 32.6109585, lng: 35.28739 })!.lng === 35.28739);
+ok("נקודה מחוץ לישראל או חסרה - null", summarize({ ...REC, lat: 0, lng: 0 })!.lat === null &&
+  summarize({ ...REC, lat: undefined, lng: undefined })!.lng === null);
+
 // דף שנשלח לגבריאלה כקובץ (‏planning-sheet-intake.ts): איזו חלקה, ואותו כפתור
 ok("דף של חלקה אחת - היא, בלי כיתוב", pickParcel([52], "") === 52);
 ok("מגרש של כמה חלקות - זו שבכיתוב", pickParcel([122, 123, 124], "חלקה 123 בבקשה") === 123);
