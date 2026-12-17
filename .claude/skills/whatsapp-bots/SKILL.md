@@ -122,7 +122,7 @@ description: שני הבוטים בוואטסאפ של שוק נדל״ן (גבר
   נושא את השגיאה עצמה; זה המקום הראשון לחפש כשגבריאלה אומרת "הייתה תקלה".
   ‏`check_edge_types.py` חוסם שם שאינו מוגדר גם מתחת לרף (‏`OWNERSHIP_LABEL`,
   ‏25.10.2026). ובקשה שיש לה כלי ייעודי לא מוחלפת בכלי "קרוב": דוח CMA
-  לכתובת הוא `cma_report_address` ולא `market_deals_lookup` (הסקיל `cma-report`).
+  לכתובת הוא `cma_report_address` ולא `market_deals_lookup` (הסקיל `cma-report`). שכירות לכתובת או לשכונה ("כמה אמורה לעלות שכירות ברובע יזרעאל") היא `rent_cma_address`, ולא `search_properties`.
 * **מדידה לפי שלב:** `llm ... ms=` לכל קריאה למודל ו-`tool <שם> iter=N ms=`
   לכל כלי (‏`public-llm` / `public-tool` בבוט הציבורי), ב-function_logs.
   זה מה שעונה על "גבריאלה הואטה" - המודל או כלי שקורא החוצה (24.10:

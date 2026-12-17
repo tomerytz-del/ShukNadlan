@@ -22,10 +22,12 @@ import cma_deal_pool_test as cdp  # noqa: E402
 
 DB = cdp.DB
 NEW = ROOT / "supabase/migrations/20280324090000_rent_cma.sql"
+ADDR = ROOT / "supabase/migrations/20280325090000_rent_cma_address.sql"
 fail = cdp.fail
 
 AGENT = "a1000000-0000-0000-0000-000000000001"
 BASIC = "a1000000-0000-0000-0000-000000000002"
+ELITE = "a1000000-0000-0000-0000-000000000003"
 AFULA = "c0000000-0000-0000-0000-000000000001"
 GILBOA = "c0000000-0000-0000-0000-000000000002"  # אותו שוק מקומי כמו עפולה
 HAIFA = "c0000000-0000-0000-0000-000000000003"   # שוק ואזור אחרים
@@ -41,14 +43,14 @@ do $$ begin
 end $$;
 create table public.pricing_config (key text primary key, value text);
 insert into public.pricing_config values ('cma_min_comparables', '5'), ('cma_city_comparables_limit', '12');
-create table public.agency_members (id uuid primary key, tier text, active boolean);
-insert into public.agency_members values ('{AGENT}', 'mid', true), ('{BASIC}', 'basic', true);
+create table public.agency_members (id uuid primary key, tier text, active boolean, billing_status text default 'active');
+insert into public.agency_members values ('{AGENT}', 'mid', true), ('{BASIC}', 'basic', true), ('{ELITE}', 'premium', true);
 create table public.cities (id uuid primary key, name text, market_slug text, area_id uuid);
 insert into public.cities values
   ('{AFULA}', 'עפולה', 'afula-emek', 'e0000000-0000-0000-0000-000000000001'),
   ('{GILBOA}', 'מבואות הגלבוע', 'afula-emek', 'e0000000-0000-0000-0000-000000000001'),
   ('{HAIFA}', 'חיפה', 'haifa', 'e0000000-0000-0000-0000-000000000002');
-create table public.neighborhoods (id uuid primary key, name text);
+create table public.neighborhoods (id uuid primary key, name text, city_id uuid default '{AFULA}', is_planned boolean default false);
 insert into public.neighborhoods values ('{HOOD}', 'גבעת המורה'), ('{HOOD2}', 'העיר העתיקה');
 create table public.properties (
   id uuid primary key default gen_random_uuid(), agent_id uuid, agency_id uuid, title text,
@@ -83,6 +85,20 @@ create function public.crm_update_propose(text, text, text, text, text) returns 
   as $f$ select $f$;
 create table public.property_planning_info (property_id uuid, gush text, helka text);
 create table public.parcels_open (gush int, helka int, gush_suffix int, legal_area numeric);
+-- הכתובת: השכונה בשם, מהרחוב ומהנקודה (הפונקציות האמיתיות קוראות עסקאות וגבולות)
+create function public.neighborhood_ids_for(text, text) returns uuid[] language sql
+  as $f$ select array_agg(id) from public.neighborhoods where name = btrim($2) having count(*) > 0 $f$;
+create function public.listing_street_hood_id(text, text) returns uuid language sql
+  as $f$ select case when $2 = 'הנרקיס' then '{HOOD}'::uuid end $f$;
+create function public.cma_locate_address(text, text, text) returns jsonb language sql
+  as $f$ select '{{}}'::jsonb $f$;
+create function public.neighborhood_for_city_point(uuid, text, double precision, double precision) returns uuid
+  language sql as $f$ select null::uuid $f$;
+create function public.current_agent_id() returns uuid language sql
+  as $f$ select '{ELITE}'::uuid $f$;
+create table public.cma_links (id text primary key, report jsonb, expires_at timestamptz default now() + interval '30 days');
+create function public.cma_link_create(uuid, jsonb, uuid) returns text language sql
+  as $f$ insert into public.cma_links (id, report) values (md5(random()::text), $2) returning id $f$;
 create function public.land_parcel_num(text) returns int language sql as $f$ select $1::int $f$;
 """
 
@@ -180,6 +196,8 @@ def main():
     cdp.psql(sql_text=funcs)
     cdp.psql(NEW)
     cdp.psql(NEW)  # אידמפוטנטית
+    cdp.psql(ADDR)
+    cdp.psql(ADDR)
     cdp.psql(sql_text=fixtures())
     # הסנכרון מסמן is_commercial; כאן לפי אותו מסווג
     cdp.psql(sql_text="update public.listing_inventory set is_commercial = "
@@ -238,7 +256,40 @@ def main():
     eq(report(4), {"core": "sale", "finished": True}, "מכירה הולכת לליבת המכר ולסיום")
     eq(report(1, agent=BASIC).get("error"), "upgrade_required", "גייט המסלול")
 
-    # 6. יישוב שהסורק לא ראה בו מודעה מעל listing_supply_stale_days - בלי הלוחות
+    # 6. לכתובת או לשכונה (20280325090000)
+    def addr(agent=ELITE, **kw):
+        req = json.dumps(kw, ensure_ascii=False).replace("'", "''")
+        return json.loads(cdp.psql(sql_text=f"select public.agent_rent_cma_address('{agent}', '{req}'::jsonb)::text"))
+
+    r = addr(city="עפולה", neighborhood="גבעת המורה", property_type="דירה", rooms=4, monthly_rent=5000)
+    cov = r["data_coverage"]
+    eq((r["mode"], r["subject"]["source"], cov["scope"], r["subject"]["neighborhood"]),
+       ("rent", "address", "neighborhood", "גבעת המורה"), "דוח לשכונה")
+    # pid(1) הוא עכשיו מודעה ככל האחרות, והעותק שלו ביד2 נספר פעם אחת
+    eq(cov["sources"], {"site": 3, "yad2": 2, "madlan": 1}, "מקורות בדוח לשכונה")
+    eq((r["stats"]["median"], r["stats"]["subject_diff_pct"]), (4500, 11), "פער מהחציון בדוח לשכונה")
+    r = addr(city="עפולה", street="הנרקיס", house_number="12", property_type="דירה", rooms=4)
+    eq((r["data_coverage"]["scope"], r["subject"]["address"], r["stats"].get("subject_diff_pct")),
+       ("neighborhood", "הנרקיס 12", None), "שכונה מהרחוב, בלי מחיר - בלי פער")
+    r = addr(city="עפולה", neighborhood="שכונה שאין", property_type="דירה")
+    eq((r["error"], sorted(r["neighborhoods"])), ("neighborhood_not_found", ["גבעת המורה", "העיר העתיקה"]),
+       "שכונה שלא זוהתה - הרשימה בעיר")
+    eq(addr(city="עפולה", neighborhood="גבעת המורה").get("error"), "type_required", "בלי סוג לא מנחשים")
+    eq(addr(city="עפולה", property_type="דירה").get("error"), "address_required", "בלי רחוב ושכונה")
+    eq(addr(city="עיר שאין", street="הרצל", property_type="דירה").get("error"), "city_not_found", "עיר לא מוכרת")
+    eq(addr(agent=AGENT, city="עפולה", street="הרצל", property_type="דירה").get("error"),
+       "tier_required", "לכתובת - Elite")
+    r = addr(city="מבואות הגלבוע", street="האלון", property_type="מבני תעשייה", size_sqm=800, rent_per_sqm=40)
+    eq((r["segment"], r["data_coverage"]["scope"], r["subject"]["monthly_rent"], r["stats"]["median"]),
+       ("commercial", "market", 32000, 45), "מפעל לפי כתובת (המפעל שבמערכת נספר כמודעה)")
+    r = json.loads(cdp.psql(sql_text="""select public.rent_cma_report_address('{"city":"עפולה","neighborhood":"גבעת המורה","property_type":"דירה","rooms":4}')::text"""))
+    eq(r["data_coverage"]["scope"], "neighborhood", "הטופס ב-CRM")
+    out = cdp.psql(sql_text="""select public.cma_link_share(null, '{"deal_type":"rent","city":"עפולה","neighborhood":"גבעת המורה","property_type":"דירה","rooms":4}')::text""")
+    link = json.loads(out)
+    stored = json.loads(cdp.psql(sql_text=f"select report::text from public.cma_links where id = '{link['id']}'"))
+    eq((stored["mode"], stored["subject"]["source"]), ("rent", "address"), "הקישור מחושב מחדש כדוח שכירות")
+
+    # 7. יישוב שהסורק לא ראה בו מודעה מעל listing_supply_stale_days - בלי הלוחות
     cdp.psql(sql_text="update public.listing_inventory set last_seen_at = now() - interval '10 days'")
     eq(report(1)["data_coverage"]["sources"], {"site": 4}, "לוח שלא נסרק - לא נכנס (עד הצעד בלי חדרים)")
 
