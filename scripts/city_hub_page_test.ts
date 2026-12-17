@@ -93,6 +93,7 @@ const PAGES = [
   { city_slug: "afula", slug: "גבעת-המורה", name: "גבעת המורה", props: 1 },
   { city_slug: "afula", slug: "רובע-יזרעאל", name: "רובע יזרעאל", props: 9 },
   { city_slug: "haifa", slug: "אחוזה", name: "אחוזה", props: 40 },
+  { city_slug: "tiberias", slug: "מורדות-טבריה", name: "מורדות טבריה", props: 4 },
 ];
 
 const COUNTS = [
@@ -211,7 +212,22 @@ resetLastGood();
     && html.includes(">6</bdi>")
     && html.includes(">9</bdi>")
     && !html.includes("אחוזה")
+    && !html.includes("מורדות טבריה")
     && html.includes("נכסים פעילים"));
+  check("עפולה: הטקסט הקבוע לא הוחלף", html.includes('data-market-label>עפולה והעמק<')
+    && html.includes('<h1 id="hubH1">נדל״ן בעפולה</h1>')
+    && !html.includes("נדל״ן בטבריה")
+    && !html.includes("window.SHUK_MARKET")
+    && html.includes('href="/agency-signup"')
+    && html.includes('<a href="/" class="logo"')
+    && html.includes('<a href="/" class="back-link"')
+    && html.includes('<li><a href="/">דף הבית</a></li>')
+    && html.includes('<a href="/" class="footer-logo"')
+    && html.includes('href="/#allProps-sale"')
+    && html.includes('href="/#allProps-rent"')
+    && html.includes('og:image" content="https://shuknadlan.co.il/assets/og-default.png"')
+    && html.includes('<body class="land-page hub-page">')
+    && !html.includes("hub-market"));
   check("עסקאות", html.includes('href="/deals/afula"') && html.includes("120") && html.includes("980,000"));
   check("לוגו משרד", html.includes('href="/agency?slug=hadar"') && html.includes("משרד הדר") && html.includes('href="/afula/מתווכים"'));
   check("מדריך", html.includes("/article?slug=" + encodeURIComponent("מדריך-השכונות-של-עפולה-dd9519"))
@@ -280,6 +296,16 @@ resetLastGood();
     && (deskHtml.match(/class="land-card"/g) || []).length === 6);
   const css = readFileSync(new URL("../assets/city-hub.css", import.meta.url), "utf8");
   check("בטלפון מוסתרים כרטיסים 5 ו-6", css.includes("nth-child(n + 5)") && css.includes("display: none"));
+  const blocks = css.split('סינון מהיר"] a');
+  const afulaChip = (blocks[1] || "").split("}")[0];
+  const marketChip = (blocks[2] || "").split("}")[0];
+  check("עפולה: הצ'יפ נשבר כמו קודם", afulaChip.includes("white-space: normal")
+    && afulaChip.includes("padding: 8px 6px")
+    && !afulaChip.includes("nowrap"));
+  check("שוק אחר: צ'יפ בשורה אחת בלי גלילה", marketChip.includes("white-space: nowrap")
+    && css.includes("body.hub-page.hub-market .land-filters")
+    && css.includes("flex-wrap: wrap")
+    && css.includes("overflow-x: visible"));
 }
 
 {
@@ -290,6 +316,98 @@ resetLastGood();
   const brokers = await run(SITE + "/afula/" + encodeURIComponent("מתווכים"));
   const brokersHtml = await brokers.text();
   check("מתווכים לא נעצרים כאן", !brokersHtml.includes('id="hubBody" data-ssr="1"'));
+}
+
+{
+  resetLastGood();
+  mode = "ok";
+  const res = await run(SITE + "/n/tiberias");
+  const html = await res.text();
+  const graph = graphOf(html);
+  const crumbs = graph.find((n) => n["@type"] === "BreadcrumbList") as { itemListElement?: { name: string; item: string }[] } | undefined;
+  const api = (globalThis as unknown as { ShukCityHub: { forPath: (p: string) => { requests: () => { key: string; url?: string; body?: string }[] } | null } }).ShukCityHub;
+  const specs = api.forPath("/n/tiberias")!.requests();
+  check("טבריה: 200 ו-canonical", res.status === 200
+    && html.includes('<link rel="canonical" href="https://shuknadlan.co.il/n/tiberias">')
+    && !/noindex/.test(html));
+  check("טבריה: H1 וכותרת מהשרת", html.includes('<h1 id="hubH1">נדל״ן בטבריה</h1>')
+    && html.includes("<title>נדל״ן בטבריה: דירות למכירה ולהשכרה, שכונות ומחירי עסקאות | שוק נדל״ן</title>")
+    && html.includes('data-ssr="1"'));
+  check("טבריה: שם השוק במעטפת", html.includes('data-market-label>טבריה והכנרת<')
+    && html.includes('window.SHUK_MARKET={"slug":"tiberias"}')
+    && html.includes('data-market-default-only open hidden')
+    && html.includes('href="/for-brokers"')
+    && !html.includes('href="/agency-signup"'));
+  const hub = (html.split('id="hubBody"')[1] || "").split("<!--/hub-->")[0];
+  check("טבריה: קישורים לעיר, לא לעפולה", html.includes('href="/deals/tiberias"')
+    && html.includes('href="/tiberias/דירות-למכירה"')
+    && html.includes('href="/tiberias/מתווכים"')
+    && html.includes("/n/tiberias/" + encodeURIComponent("מורדות-טבריה"))
+    && html.includes("יועצי נדל״ן בטבריה")
+    && !hub.includes("/afula/")
+    && !html.includes("<title>נדל״ן בעפולה"));
+  check("טבריה: JSON-LD", crumbs?.itemListElement?.[1]?.name === "טבריה"
+    && crumbs?.itemListElement?.[1]?.item === SITE + "/n/tiberias"
+    && crumbs?.itemListElement?.[0]?.item === SITE + "/tiberias");
+  check("טבריה: הבית הוא דף השוק", html.includes('<a href="/tiberias" class="logo"')
+    && html.includes('<a href="/tiberias" class="back-link"')
+    && html.includes('<li><a href="/tiberias">דף הבית</a></li>')
+    && html.includes('<a href="/tiberias" class="footer-logo"')
+    && html.includes('href="/tiberias/דירות-למכירה"')
+    && html.includes('href="/tiberias#allProps-rent"')
+    && !html.includes('href="/#allProps-sale"')
+    && !html.includes('href="/#allProps-rent"')
+    && html.includes('og:image" content="https://shuknadlan.co.il/assets/og-tiberias.png"')
+    && html.includes('<body class="land-page hub-page hub-market">'));
+  const statsApi = (globalThis as unknown as {
+    ShukCityHub: { forPath: (p: string) => { statsText: (d: Record<string, unknown>) => string } };
+  }).ShukCityHub;
+  const one = { counted: true, total: 1, agencyCounted: true, agencyTotal: 1, hoods: [{}] };
+  const many = { counted: true, total: 9, agencyCounted: true, agencyTotal: 2, hoods: [{}, {}] };
+  check("ספירה: יחיד ורבים", statsApi.forPath("/n/tiberias").statsText(one) === "מודעה אחת · משרד אחד · שכונה אחת"
+    && statsApi.forPath("/afula").statsText(many) === "9 מודעות · 2 משרדים · 2 שכונות");
+  check("טבריה: שאילתות של העיר", specs.some((s) => s.key === "deals" && s.body === '{"p_slug":"tiberias"}')
+    && specs.some((s) => s.key === "listings" && (s.url || "").includes(encodeURIComponent("טבריה")))
+    && !specs.some((s) => s.key === "guides"));
+  check("טבריה: מטמון הצלחה", (res.headers.get("Netlify-CDN-Cache-Control") || "").includes("max-age=3600")
+    && (res.headers.get("Cache-Control") || "").includes("must-revalidate"));
+  check("/tiberias אינו דף העיר", api.forPath("/tiberias") === null && api.forPath("/n/afula") === null);
+}
+
+{
+  resetLastGood();
+  mode = "down";
+  const res = await run(SITE + "/n/tiberias");
+  const html = await res.text();
+  check("טבריה, כשל מסד: 503 בלי noindex", res.status === 503 && !/noindex/.test(html));
+  check("טבריה, כשל מסד: canonical ו-no-store", html.includes('rel="canonical" href="https://shuknadlan.co.il/n/tiberias"')
+    && html.includes('<h1 id="hubH1">נדל״ן בטבריה</h1>')
+    && res.headers.get("Cache-Control") === "no-store"
+    && res.headers.get("Netlify-CDN-Cache-Control") === "no-store"
+    && res.headers.get("Retry-After") === "60");
+}
+
+{
+  resetLastGood();
+  const markets = (globalThis as unknown as {
+    ShukMarkets: { bySlug: (slug: string) => { live: boolean } };
+    ShukCityHub: { forPath: (p: string) => unknown };
+  });
+  const tib = markets.ShukMarkets.bySlug("tiberias");
+  const was = tib.live;
+  tib.live = false;
+  mode = "ok";
+  const res = await run(SITE + "/n/tiberias");
+  const html = await res.text();
+  check("שוק שאינו חי: 404", res.status === 404
+    && /noindex/.test(html)
+    && !html.includes('data-ssr="1"')
+    && res.headers.get("Cache-Control") === "no-store"
+    && res.headers.get("Netlify-CDN-Cache-Control") === "no-store"
+    && !res.headers.get("Retry-After"));
+  check("שוק שאינו חי: forPath ריק, עפולה נשארת", markets.ShukCityHub.forPath("/n/tiberias") === null
+    && markets.ShukCityHub.forPath("/afula") !== null);
+  tib.live = was;
 }
 
 if (failed) {

@@ -20,6 +20,7 @@
 import type { Config, Context } from "https://edge.netlify.com/v1/index.ts";
 import "../../assets/listing-media.js";
 import "../../assets/neighborhood-render.js";
+import { isHub } from "./city-hub-page.ts";
 import { liveMarketSlugs, neighborhoodIndexable } from "./lib/indexability.ts";
 import { lastGoodKey, recall, remember, waitUntilOf } from "./lib/last-good.ts";
 
@@ -185,6 +186,11 @@ export function inject(html: string, d: Hood): string {
 }
 
 export default async function handler(request: Request, context: Context) {
+  /* ‏/n/tiberias הוא דף העיר (city-hub-page, עם cache: manual). הפונקציה
+     הזו רצה לפניה, כי אין לה מטמון. בלי יציאה כאן הנתיב היה 404 של שכונה,
+     והחזרת תשובה הייתה עוצרת את השרשרת לפני המילוי. undefined ממשיך
+     לפונקציה הבאה. */
+  if (isHub(new URL(request.url).pathname)) return undefined as unknown as Response;
   const res = await context.next();
   const type = res.headers.get("content-type") || "";
   if (!res.ok || !type.includes("text/html")) return res;

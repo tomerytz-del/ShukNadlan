@@ -18,6 +18,7 @@
 
 import { decide, registry } from "../netlify/edge-functions/lib/markets.ts";
 import marketPages, { inject, fillAreaLinks, linksFor } from "../netlify/edge-functions/market-pages.ts";
+import { applyMarketCopy } from "../netlify/edge-functions/lib/market-copy.ts";
 import searchPages from "../netlify/edge-functions/search-pages.ts";
 
 const reg = registry()!;
@@ -683,7 +684,62 @@ check("שוק טבריה: קישור לעסקאות ולדפי הנחיתה",
   tibLinks.some((l) => l.href === "/deals/tiberias")
   && tibLinks.some((l) => l.href === "/tiberias/דירות-למכירה")
   && tibLinks.some((l) => l.href === "/tiberias/מתווכים")
+  && tibLinks.some((l) => l.href === "/n/tiberias")
   && tibLinks.some((l) => l.href.startsWith("/n/tiberias/")));
+
+const COPY = [
+  '<h1>כל הנכסים ב<span id="heroCityName">עפולה והעמק</span> <span class="hero-h1-break">בכתובת אחת</span></h1>',
+  '<span data-market-label>עפולה והעמק</span>',
+  '<a href="/#allProps-sale">למכירה ב<span data-market-city>עפולה</span></a>',
+  '<span data-gab-city>עפולה</span>',
+  '<a aria-label="שוק הנדל״ן של עפולה והסביבה - לדף הבית" data-market-aria="aria-label"></a>',
+  '<button title="מירכוז המפה על עפולה" aria-label="מירכוז המפה על עפולה" data-market-city-attrs="title aria-label"></button>',
+  '<input placeholder="לדוגמה: עפולה" data-market-placeholder>',
+  '<span class="ss-slot">כל עפולה והעמק</span>',
+  '<details id="footerSeo" data-market-default-only open><a href="/afula/דירות-למכירה">דירות למכירה בעפולה</a></details>',
+].join("");
+const copied = applyMarketCopy(COPY, tib);
+check("טבריה: ה-H1 מהשרת", copied.includes('<span id="heroCityName">טבריה והכנרת</span>')
+  && copied.includes("כל הנכסים ב") && copied.includes("בכתובת אחת")
+  && !copied.includes("heroCityName\">עפולה"));
+check("טבריה: שם השוק והעיר בטקסט הקבוע",
+  copied.includes("<span data-market-label>טבריה והכנרת</span>")
+  && copied.includes("<span data-market-city>טבריה</span>")
+  && copied.includes("<span data-gab-city>טבריה</span>")
+  && copied.includes('aria-label="שוק הנדל״ן של טבריה והכנרת - לדף הבית"')
+  && copied.includes('title="מירכוז המפה על טבריה"')
+  && copied.includes('aria-label="מירכוז המפה על טבריה"')
+  && copied.includes('placeholder="לדוגמה: טבריה"')
+  && copied.includes("כל טבריה והכנרת")
+  && copied.includes('data-market-default-only open hidden>'));
+check("שוק שאינו חי: הטקסט הקבוע נשאר עפולה", applyMarketCopy(COPY, haifa) === COPY);
+check("עפולה: applyMarketCopy אינו נוגע", applyMarketCopy(COPY, reg.defaultMarket()) === COPY);
+const LOGOS = [
+  '<a href="/" class="logo" aria-label="שוק הנדל״ן של עפולה והסביבה - לדף הבית" data-market-aria="aria-label"></a>',
+  '<a href="/" class="back-link">דף הבית</a>',
+  '<a href="/" class="footer-logo" aria-label="שוק הנדל״ן, עפולה והעמק - לדף הבית" data-market-aria="aria-label"></a>',
+  '<a href="/#allProps-sale">למכירה</a>',
+].join("");
+const logos = applyMarketCopy(LOGOS, tib);
+check("טבריה: הלוגו לדף השוק", logos.includes('<a href="/tiberias" class="logo"')
+  && logos.includes('<a href="/tiberias" class="footer-logo"')
+  && logos.includes('<a href="/" class="back-link">')
+  && logos.includes('href="/#allProps-sale"'));
+check("עפולה: הלוגו נשאר /", applyMarketCopy(LOGOS, reg.defaultMarket()) === LOGOS);
+check("שוק שאינו חי: הלוגו נשאר /", applyMarketCopy(LOGOS, haifa) === LOGOS);
+const LD = '<script type="application/ld+json">{"alternateName": ["שוק הנדל״ן של עפולה והסביבה", "Shuk Nadlan"]}</script>';
+const ldOut = applyMarketCopy(LD, tib);
+check("JSON-LD: alternateName של טבריה", ldOut.includes("שוק הנדל״ן של טבריה והכנרת") && !ldOut.includes("עפולה"));
+check("JSON-LD: עפולה נשארת בייט", applyMarketCopy(LD, reg.defaultMarket()) === LD);
+{
+  const same = await marketPages(new Request("https://shuknadlan.co.il/"), {
+    next: async () => new Response(COPY, { headers: { "content-type": "text/html; charset=utf-8" } }),
+  } as never);
+  const afulaPath = await marketPages(new Request("https://shuknadlan.co.il/afula"), {
+    next: async () => new Response(COPY, { headers: { "content-type": "text/html; charset=utf-8" } }),
+  } as never);
+  check("הדפים / ו-/afula יוצאים כמו שנכנסו", (await same.text()) === COPY && (await afulaPath.text()) === COPY);
+}
 globalThis.fetch = (async () => new Response("x", { status: 500 })) as typeof fetch;
 {
   const r = await marketPages(new Request("https://shuknadlan.co.il/tiberias"), {

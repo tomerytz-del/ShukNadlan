@@ -1,9 +1,13 @@
 /* ============================================================================
-   דף העיר /afula
+   דף העיר
    ----------------------------------------------------------------------------
    מקור אחד לשרת ולדפדפן, כמו assets/silo-render.js. הקובץ נטען כ-<script src>
    ומיובא ב-netlify/edge-functions/city-hub-page.ts (globalThis.ShukCityHub).
    אין export.
+
+   /afula הוא דף העיר של עפולה (דף השוק הוא /). /tiberias הוא דף השוק,
+   ולכן דף העיר של טבריה הוא /n/tiberias. forPath מחזיר null לכתובת שאינה
+   דף עיר, כולל שוק שאינו חי.
 
    המספרים מגיעים מהקריאות ב-requests(). אין כאן מספר קבוע. בלוק בלי נתון
    לא נכתב. ספירת שכונה היא נכסים פעילים (status=active על neighborhood_id),
@@ -36,6 +40,40 @@
     "מדריך-שכונת-לב-העמק-C1-בעפולה-שכונת-הרכבת-החדשה-301685",
   ];
 
+  /* עפולה: אותם מחרוזות שהיו קבועות כאן. טבריה: רק דפים שקיימים
+     (/tiberias/דירות-למכירה ו-/tiberias/מתווכים), בלי מדריכים של עפולה. */
+  var AFULA = {
+    slug: "afula",
+    path: "/afula",
+    city: CITY,
+    cityId: CITY_ID,
+    dealsSlug: "afula",
+    h1: H1,
+    title: TITLE,
+    description: DESCRIPTION,
+    guides: GUIDE_SLUGS,
+    listingsHref: "/?city=" + enc(CITY),
+    marketSlug: "",
+  };
+  var TIBERIAS = {
+    slug: "tiberias",
+    path: "/n/tiberias",
+    city: "טבריה",
+    cityId: "7214fb88-79d7-4391-94ee-3b797b535ea3",
+    dealsSlug: "tiberias",
+    h1: "נדל״ן בטבריה",
+    title: "נדל״ן בטבריה: דירות למכירה ולהשכרה, שכונות ומחירי עסקאות | שוק נדל״ן",
+    description: "נדל״ן בטבריה: דירות ובתים למכירה ולהשכרה מיועצי הנדל״ן בעיר, מחירי עסקאות לפי שכונה ומשרדי התיווך בטבריה.",
+    guides: [],
+    listingsHref: "/tiberias",
+    marketSlug: "tiberias",
+    marketLabel: "טבריה והכנרת",
+    /* דף השוק, לא /. דירות למכירה הוא דף נחיתה חי. אין דף השכרה נפרד. */
+    home: "/tiberias",
+    saleHref: "/tiberias/דירות-למכירה",
+    rentHref: "/tiberias#allProps-rent",
+  };
+
   function enc(s) { return encodeURIComponent(s); }
 
   function pgIn(values) {
@@ -54,10 +92,10 @@
     return "₪" + num(v);
   }
 
-  function requests() {
-    var city = "city=eq." + enc(CITY);
+  function requests(place) {
+    var city = "city=eq." + enc(place.city);
     var active = "status=eq.active&" + city;
-    return [
+    var specs = [
       {
         key: "listings",
         shape: "array",
@@ -76,7 +114,7 @@
         key: "agencies",
         shape: "array",
         count: true,
-        url: SUPABASE + "/rest/v1/agencies?select=id,slug,name,logo_url&city_id=eq." + CITY_ID
+        url: SUPABASE + "/rest/v1/agencies?select=id,slug,name,logo_url&city_id=eq." + place.cityId
           + "&order=name.asc&limit=48",
       },
       {
@@ -89,23 +127,26 @@
       {
         key: "counts",
         shape: "array",
-        url: SUPABASE + "/rest/v1/neighborhoods?city_id=eq." + CITY_ID
+        url: SUPABASE + "/rest/v1/neighborhoods?city_id=eq." + place.cityId
           + "&select=slug,name,properties(count)&properties.status=eq.active",
       },
       {
         key: "deals",
         shape: "object",
         method: "POST",
-        body: '{"p_slug":"afula"}',
+        body: '{"p_slug":"' + place.dealsSlug + '"}',
         url: SUPABASE + "/rest/v1/rpc/deal_settlement_page",
       },
-      {
+    ];
+    if (place.guides && place.guides.length) {
+      specs.push({
         key: "guides",
         shape: "array",
         url: SUPABASE + "/rest/v1/articles_public?select=slug,title,subtitle,category,cover_url,published_at&slug=in."
-          + pgIn(GUIDE_SLUGS),
-      },
-    ];
+          + pgIn(place.guides),
+      });
+    }
+    return specs;
   }
 
   /* ok=false או גוף לא צפוי: null. מערך ריק ואובייקט הם תשובה. */
@@ -156,7 +197,7 @@
     return out;
   }
 
-  function hoodsOf(pages, counts) {
+  function hoodsOf(place, pages, counts) {
     if (!pages || !Array.isArray(pages.rows)) return null;
     var live = null;
     if (counts && Array.isArray(counts.rows)) {
@@ -172,7 +213,7 @@
     var seen = {};
     for (var j = 0; j < pages.rows.length; j++) {
       var p = pages.rows[j];
-      if (!p || p.city_slug !== "afula" || !p.slug || !p.name || seen[p.slug]) continue;
+      if (!p || p.city_slug !== place.slug || !p.slug || !p.name || seen[p.slug]) continue;
       seen[p.slug] = 1;
       var count = null;
       if (live && Object.prototype.hasOwnProperty.call(live, p.slug)) count = live[p.slug];
@@ -201,7 +242,7 @@
   }
 
   /* null כשהשליפה של המודעות נכשלה. מערך ריק הוא דף בלי מודעות. */
-  function model(raw) {
+  function model(place, raw) {
     var listings = raw && raw.listings;
     if (!listings || !Array.isArray(listings.rows)) return null;
     var rows = listings.rows;
@@ -222,17 +263,22 @@
       agencies: agencyRows,
       agencyTotal: agencyRows && agencies.counted && agencies.total != null ? agencies.total : (agencyRows ? agencyRows.length : null),
       agencyCounted: !!(agencyRows && (agencies.counted || agencyRows.length < 48)),
-      hoods: hoodsOf(raw.pages, raw.counts),
+      hoods: hoodsOf(place, raw.pages, raw.counts),
       deals: deals && typeof deals === "object" ? deals : null,
       guides: guidesOf(raw.guides),
     };
   }
 
+  function countPhrase(n, one, many) {
+    if (n === 1) return one;
+    return num(n) + " " + many;
+  }
+
   function statsText(data) {
     var bits = [];
-    if (data.counted && data.total > 0) bits.push(num(data.total) + " מודעות");
-    if (data.agencyCounted && data.agencyTotal > 0) bits.push(num(data.agencyTotal) + " משרדים");
-    if (data.hoods && data.hoods.length) bits.push(num(data.hoods.length) + " שכונות");
+    if (data.counted && data.total > 0) bits.push(countPhrase(data.total, "מודעה אחת", "מודעות"));
+    if (data.agencyCounted && data.agencyTotal > 0) bits.push(countPhrase(data.agencyTotal, "משרד אחד", "משרדים"));
+    if (data.hoods && data.hoods.length) bits.push(countPhrase(data.hoods.length, "שכונה אחת", "שכונות"));
     return bits.join(" · ");
   }
 
@@ -328,7 +374,7 @@
       + "</span></a></li>";
   }
 
-  function listingsHtml(data) {
+  function listingsHtml(place, data) {
     var places = placeSet(data);
     var rows = data.rows || [];
     if (!rows.length) {
@@ -340,7 +386,7 @@
     html += "</ul>";
     if (data.counted && data.total > 0) {
       html += '<p class="land-more"><a class="land-btn land-btn-primary" data-land-cta data-count="' + data.total
-        + '" href="/?city=' + enc(CITY) + '"><span>לכל</span> ' + bdi(num(data.total)) + " <span>הנכסים</span></a></p>";
+        + '" href="' + escapeHtml(place.listingsHref) + '"><span>לכל</span> ' + bdi(num(data.total)) + " <span>הנכסים</span></a></p>";
     }
     return html + "</section>";
   }
@@ -350,9 +396,14 @@
     return '<a href="' + escapeHtml(href) + '"><span>' + escapeHtml(label) + "</span>" + n + "</a>";
   }
 
-  function categoriesHtml(data) {
+  function categoriesHtml(place, data) {
     var s = data.stock;
     var html = '<section class="hub-cats"><h2>קטגוריות</h2><nav class="land-filters" aria-label="סינון מהיר">';
+    if (place.slug !== "afula") {
+      html += chip("/" + place.slug + "/דירות-למכירה", "דירות למכירה", s ? s.flats : 0);
+      html += chip("/" + place.slug + "/מתווכים", "יועצי נדל״ן", 0);
+      return html + "</nav></section>";
+    }
     html += chip("/afula/דירות-למכירה", "דירות למכירה", s ? s.flats : 0);
     html += chip("/afula/דירות-3-חדרים", "3 חדרים", s ? s.r3 : 0);
     html += chip("/afula/דירות-4-חדרים", "4 חדרים", s ? s.r4 : 0);
@@ -363,13 +414,13 @@
     return html + "</nav></section>";
   }
 
-  function hoodsHtml(data) {
+  function hoodsHtml(place, data) {
     var hoods = data.hoods;
     if (!hoods || !hoods.length) return "";
-    var html = '<section class="hub-hoods"><h2>שכונות בעפולה</h2>'
+    var html = '<section class="hub-hoods"><h2>שכונות ב' + escapeHtml(place.city) + '</h2>'
       + '<p class="hub-note">המספר הוא נכסים פעילים.</p><ul class="land-hoods">';
     for (var i = 0; i < hoods.length; i++) {
-      html += '<li><a class="land-hood" href="/n/afula/' + enc(hoods[i].slug) + '"><span>'
+      html += '<li><a class="land-hood" href="/n/' + place.slug + '/' + enc(hoods[i].slug) + '"><span>'
         + escapeHtml(hoods[i].name) + "</span>";
       if (typeof hoods[i].count === "number" && hoods[i].count > 0) html += bdi(num(hoods[i].count));
       html += "</a></li>";
@@ -377,7 +428,7 @@
     return html + "</ul></section>";
   }
 
-  function dealsHtml(data) {
+  function dealsHtml(place, data) {
     var d = data.deals;
     var cards = "";
     if (d && Number(d.deals) > 0) {
@@ -388,7 +439,7 @@
         + "</div>";
     }
     return '<section class="hub-deals"><h2>עסקאות ומחירים</h2>' + cards
-      + '<p class="land-more"><a class="land-btn land-btn-primary" href="/deals/afula">לעסקאות בעפולה</a></p></section>';
+      + '<p class="land-more"><a class="land-btn land-btn-primary" href="/deals/' + place.dealsSlug + '">לעסקאות ב' + escapeHtml(place.city) + '</a></p></section>';
   }
 
   function dealCard(label, value, note) {
@@ -399,7 +450,7 @@
       + "</div>";
   }
 
-  function agenciesHtml(data) {
+  function agenciesHtml(place, data) {
     var rows = data.agencies;
     var logos = [];
     if (rows) {
@@ -422,7 +473,7 @@
     var head = "משרדי תיווך";
     if (data.agencyCounted && data.agencyTotal > 0) head += " · " + num(data.agencyTotal);
     return '<section class="land-trust hub-offices"><h2>' + escapeHtml(head) + "</h2>" + strip
-      + '<p class="land-more"><a class="land-btn land-btn-primary" href="/afula/מתווכים">לכל המשרדים בעפולה</a></p></section>';
+      + '<p class="land-more"><a class="land-btn land-btn-primary" href="/' + place.slug + '/מתווכים">לכל המשרדים ב' + escapeHtml(place.city) + '</a></p></section>';
   }
 
   function heDate(iso) {
@@ -470,8 +521,8 @@
     return html + "</div></section>";
   }
 
-  function moreHtml() {
-    var links = [
+  function moreHtml(place) {
+    var links = place.slug === "afula" ? [
       ["/afula/דירות-גן", "דירות גן למכירה בעפולה"],
       ["/?deal=rent&rooms=3", "דירות 3 חדרים להשכרה בעפולה"],
       ["/?deal=rent&rooms=4", "דירות 4 חדרים להשכרה בעפולה"],
@@ -482,6 +533,12 @@
       ["/prices", "מחירי דירות בעפולה"],
       ["/emek-yizrael/" + enc("בתים-ומגרשים"), "בתים ומגרשים ביישובי עמק יזרעאל"],
       ["/articles", "המגזין"],
+    ] : [
+      ["/" + place.slug + "/דירות-למכירה", "דירות למכירה ב" + place.city],
+      ["/" + place.slug + "/מתווכים", "יועצי נדל״ן ב" + place.city],
+      ["/deals/" + place.dealsSlug, "עסקאות ב" + place.city],
+      ["/prices", "מחירי דירות לפי עסקאות"],
+      [place.listingsHref, "כל הנכסים ב" + (place.marketLabel || place.city)],
     ];
     var html = '<details class="hub-more" open><summary><h2>חיפושים נוספים</h2></summary>'
       + '<nav class="land-filters" aria-label="חיפושים נוספים">';
@@ -493,7 +550,19 @@
     return html;
   }
 
-  function faqs(data) {
+  function faqs(place, data) {
+    if (place.slug !== "afula") {
+      var other = [
+        ["מי מפרסם נכסים ב" + place.city + "?", "רק משרדי תיווך ויועצי נדל״ן עם רישיון תיווך שנבדק בהצטרפות. בעלי נכסים פרטיים פונים ליועץ נדל״ן, והוא מעלה את הנכס."],
+        ["איפה רואים דירות למכירה ב" + place.city + "?", "בעמוד הדירות למכירה של העיר. כל מודעה נפתחת בדף הנכס."],
+        ["איפה רואים מחירי עסקאות ב" + place.city + "?", "בעמוד העסקאות ב" + place.city + ", מתוך דיווחי רשות המסים."],
+      ];
+      if (data.hoods && data.hoods.length) {
+        other.push(["מה אומר המספר ליד שם השכונה?", "זה מספר הנכסים הפעילים בשכונה, אותו מספר שמופיע בדף השכונה."]);
+      }
+      other.push(["מה עושים אם אין כרגע מודעה שמתאימה?", "אפשר להשאיר התראה בעמוד, ולקבל עדכון כשעולה נכס שמתאים."]);
+      return other;
+    }
     var rows = [
       ["מי מפרסם נכסים בעפולה?", "רק משרדי תיווך ויועצי נדל״ן עם רישיון תיווך שנבדק בהצטרפות. בעלי נכסים פרטיים פונים ליועץ נדל״ן, והוא מעלה את הנכס."],
       ["איפה רואים דירות ובתים למכירה בעפולה?", "בעמודי הקטגוריות שבעמוד: דירות למכירה, דירות לפי מספר חדרים ובתים פרטיים. כל מודעה נפתחת בדף הנכס."],
@@ -510,8 +579,8 @@
     return rows;
   }
 
-  function faqHtml(data) {
-    var rows = faqs(data);
+  function faqHtml(place, data) {
+    var rows = faqs(place, data);
     var html = '<section class="land-faq"><h2>שאלות נפוצות</h2>';
     for (var i = 0; i < rows.length; i++) {
       html += "<details><summary>" + escapeHtml(rows[i][0]) + "</summary><p>" + escapeHtml(rows[i][1]) + "</p></details>";
@@ -525,15 +594,15 @@
       + '<button type="button" class="land-btn land-btn-primary" data-land-alert>קבלו התראה</button></section>';
   }
 
-  function render(data) {
-    return listingsHtml(data)
-      + categoriesHtml(data)
-      + hoodsHtml(data)
-      + dealsHtml(data)
-      + agenciesHtml(data)
+  function render(place, data) {
+    return listingsHtml(place, data)
+      + categoriesHtml(place, data)
+      + hoodsHtml(place, data)
+      + dealsHtml(place, data)
+      + agenciesHtml(place, data)
       + guidesHtml(data)
-      + moreHtml()
-      + faqHtml(data)
+      + moreHtml(place)
+      + faqHtml(place, data)
       + finalHtml();
   }
 
@@ -541,15 +610,15 @@
     return JSON.stringify(obj).replace(/</g, "\\u003c");
   }
 
-  function jsonLd(data, site) {
-    var url = site + "/afula";
+  function jsonLd(place, data, site) {
+    var url = site + place.path;
     var graph = [
       {
         "@type": "CollectionPage",
         "@id": url + "#page",
         url: url,
-        name: H1,
-        description: DESCRIPTION,
+        name: place.h1,
+        description: place.description,
         inLanguage: "he",
         isPartOf: { "@type": "WebSite", name: SITE_NAME, url: site + "/" },
         about: { "@id": url + "#place" },
@@ -559,13 +628,13 @@
         "@type": "BreadcrumbList",
         "@id": url + "#breadcrumb",
         itemListElement: [
-          { "@type": "ListItem", position: 1, name: "דף הבית", item: site + "/" },
-          { "@type": "ListItem", position: 2, name: CITY, item: url },
+          { "@type": "ListItem", position: 1, name: "דף הבית", item: site + (place.home || "/") },
+          { "@type": "ListItem", position: 2, name: place.city, item: url },
         ],
       },
-      { "@type": ["Place", "City"], "@id": url + "#place", name: CITY, url: url },
+      { "@type": ["Place", "City"], "@id": url + "#place", name: place.city, url: url },
     ];
-    var qa = faqs(data);
+    var qa = faqs(place, data);
     if (qa.length) {
       graph.push({
         "@type": "FAQPage",
@@ -587,17 +656,76 @@
     return '<link rel="preload" as="image" href="' + escapeHtml(href) + '" fetchpriority="high">';
   }
 
+  function normPath(pathname) {
+    var path = String(pathname || "");
+    try { path = decodeURIComponent(path); } catch (e) { /* נשאר */ }
+    if (path.length > 1 && path.charAt(path.length - 1) === "/") path = path.slice(0, -1);
+    return path;
+  }
+
+  /* שוק ברירת המחדל (/afula) תמיד פתוח. שוק אחר רק כש-live ב-markets.js.
+     בלי הרשימה, או כשהשוק כבוי, אין דף: 404 ולא מעטפת של עפולה. */
+  function marketOpen(place) {
+    if (!place.marketSlug) return true;
+    var M = root.ShukMarkets;
+    if (!M || typeof M.bySlug !== "function") return false;
+    var market = M.bySlug(place.marketSlug);
+    return !!(market && market.live);
+  }
+
+  var HUBS = [AFULA, TIBERIAS];
+
+  function placeFor(pathname) {
+    var path = normPath(pathname);
+    for (var i = 0; i < HUBS.length; i++) {
+      if (HUBS[i].path !== path) continue;
+      return marketOpen(HUBS[i]) ? HUBS[i] : null;
+    }
+    return null;
+  }
+
+  function knownPath(pathname) {
+    var path = normPath(pathname);
+    for (var i = 0; i < HUBS.length; i++) if (HUBS[i].path === path) return true;
+    return false;
+  }
+
+  function bind(place) {
+    return {
+      path: place.path,
+      city: place.city,
+      marketSlug: place.marketSlug,
+      home: place.home || "",
+      saleHref: place.saleHref || "",
+      rentHref: place.rentHref || "",
+      h1: place.h1,
+      title: place.title,
+      description: place.description,
+      requests: function () { return requests(place); },
+      taken: taken,
+      model: function (raw) { return model(place, raw); },
+      statsText: statsText,
+      render: function (data) { return render(place, data); },
+      jsonLd: function (data, site) { return jsonLd(place, data, site); },
+      preload: preload,
+      faqs: function (data) { return faqs(place, data); },
+    };
+  }
+
   root.ShukCityHub = {
-    h1: H1,
-    title: TITLE,
-    description: DESCRIPTION,
-    requests: requests,
-    taken: taken,
-    model: model,
-    statsText: statsText,
-    render: render,
-    jsonLd: jsonLd,
-    preload: preload,
-    faqs: faqs,
+    forPath: function (pathname) {
+      var place = placeFor(pathname);
+      return place ? bind(place) : null;
+    },
+    knownPath: knownPath,
+    /* נתיבים ש-sitemap.ts מוסיף רק לשוק חי. /afula הוא קובץ סטטי. */
+    hubs: function () {
+      var out = [];
+      for (var i = 0; i < HUBS.length; i++) {
+        if (HUBS[i].path === "/afula") continue;
+        out.push({ path: HUBS[i].path, live: marketOpen(HUBS[i]) });
+      }
+      return out;
+    },
   };
 })(typeof globalThis !== "undefined" ? globalThis : window);

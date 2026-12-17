@@ -4033,11 +4033,12 @@ var AFULA_HOOD_SLUGS = {
   'רובע יזרעאל': 'רובע-יזרעאל'
 };
 
-/* עפולה מובילה לדף העיר, בכל סוג עסקה. אותו נתיב כמו cityCrumbPath ב-og-tags.ts. */
+/* עפולה מובילה ל-/afula, וטבריה ל-/n/tiberias. אותו נתיב כמו cityCrumbPath ב-og-tags.ts. */
 function cityCrumbPath(p){
   var city = String((p && p.city) || '').trim();
-  if (city !== 'עפולה') return '';
-  return '/afula';
+  if (city === 'עפולה') return '/afula';
+  if (city === 'טבריה') return '/n/tiberias';
+  return '';
 }
 
 /* פירור גלוי. אותו סדר כמו BreadcrumbList: האתר, העיר, השכונה, המודעה.
