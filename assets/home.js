@@ -1847,35 +1847,127 @@ function articlesFallback(){
   return marketText(FALLBACK_ARTICLES, () => FALLBACK_ARTICLES.filter(a => !/עפולה/.test(a.title || '')));
 }
 
-async function loadArticles(){
-  if (!sb) return articlesFallback();
+/* MARKET_STRIPS_START
+   שיוך רצועת הכתבות ורצועת בעלי המקצוע לשוק. פונקציות טהורות:
+   scripts/market_home_strips_test.mjs מריץ את הבלוק הזה כמו שהוא.
+   market.other = שוק שאינו ברירת המחדל. בלי שדה market_slug בשורות,
+   שוק כזה אינו מציג כתבות (העמודה עוד לא במסד - לא נופלים לעפולה). */
+function articleMarketOf(ctx){
+  const m = ctx && typeof ctx.market === 'function' ? ctx.market() : null;
+  return {
+    slug: (m && m.slug) || 'afula-emek',
+    label: (m && m.label) || '',
+    city: (m && m.city) || '',
+    places: (m && m.places) || [],
+    other: !!(m && !m.isDefault),
+  };
+}
 
-  // 1. המגזין של הפלטפורמה — כתבות שנכתבו ב-CRM. זה המקור המועדף, והוא
-  //    היחיד שיש לו עמוד משלו באתר (article.html).
+function keepArticles(rows, market){
+  const list = Array.isArray(rows) ? rows : [];
+  if (!market || !market.other){
+    if (!list.length || !Object.prototype.hasOwnProperty.call(list[0], 'market_slug')) return list;
+    return list.filter(a => a && (!a.market_slug || a.market_slug === market.slug));
+  }
+  return list.filter(a => a && a.market_slug === market.slug);
+}
+
+/* אזור שירות של בעל מקצוע הוא טקסט חופשי, לא slug של שוק.
+   התאמה רק לטוקן שלם (פסיק או |), לשם מקום של השוק, או ל"כל הארץ".
+   "מגדל העמק" אינו "מגדל". רשימה ריקה אינה אומרת שהאדם משרת את השוק. */
+function proServiceTokens(areas){
+  if (!Array.isArray(areas)) return [];
+  const out = [];
+  areas.forEach(raw => {
+    String(raw || '').split(/[,|]/).forEach(part => {
+      const t = part.replace(/\s+/g, ' ').trim().replace(/^[.\s]+|[.\s]+$/g, '');
+      if (t) out.push(t);
+    });
+  });
+  return out;
+}
+
+function professionalServesMarket(areas, market){
+  if (!market || !market.other) return true;
+  const tokens = proServiceTokens(areas);
+  if (!tokens.length) return false;
+  const names = new Set();
+  const add = (s) => {
+    const n = String(s || '').replace(/\s+/g, ' ').trim();
+    if (n) names.add(n);
+  };
+  (market.places || []).forEach(add);
+  add(market.city);
+  add(market.label);
+  const nationwide = new Set(['כל הארץ', 'בכל הארץ', 'ארצי']);
+  return tokens.some(t => nationwide.has(t) || names.has(t));
+}
+
+function proWaLine(market){
+  if (!market || !market.other) return 'הגעתי דרך שוק הנדל״ן של עפולה והסביבה ואשמח לשמוע פרטים.';
+  return 'הגעתי דרך שוק הנדל״ן של ' + (market.label || '') + ' ואשמח לשמוע פרטים.';
+}
+/* MARKET_STRIPS_END */
+
+function mapMagazineArticle(a){
+  return {
+    title: a.title || 'כתבה',
+    // הקטגוריה במסד "בלוג המתווכים" מוצגת כ"הבלוג של יועצי הנדל״ן"
+    kicker: (a.category === 'בלוג המתווכים' ? 'הבלוג של יועצי הנדל״ן' : a.category) || 'מגזין שוק נדל״ן',
+    excerpt: a.subtitle || '',
+    url: '/article?slug=' + encodeURIComponent(a.slug || a.id),
+    image: a.cover_url || '',
+    published_at: a.published_at,
+    internal: true,
+  };
+}
+
+/* null = אין מגזין לשוק ברירת המחדל, וממשיכים למבזק. [] = שוק אחר בלי
+   כתבות משלו: הרצועה מוסתרת, בלי מבזק ארצי ובלי כותרות הדמו של עפולה. */
+async function loadMagazine(market){
+  const base = 'id, slug, title, subtitle, category, cover_url, published_at';
   try{
     const { data, error } = await sb
       .from('articles_public')
-      .select('id, slug, title, subtitle, category, cover_url, published_at')
+      .select(base + ', market_slug')
+      .eq('market_slug', market.slug)
       .order('published_at', { ascending:false })
       .limit(8);
     if (error) throw error;
-    if (data && data.length){
-      return data.map(a => ({
-        title: a.title || 'כתבה',
-        // הקטגוריה במסד "בלוג המתווכים" מוצגת כ"הבלוג של יועצי הנדל״ן"
-        kicker: (a.category === 'בלוג המתווכים' ? 'הבלוג של יועצי הנדל״ן' : a.category) || 'מגזין שוק נדל״ן',
-        excerpt: a.subtitle || '',
-        url: '/article?slug=' + encodeURIComponent(a.slug || a.id),
-        image: a.cover_url || '',
-        published_at: a.published_at,
-        internal: true,
-      }));
-    }
+    const rows = keepArticles(data || [], market);
+    if (rows.length) return rows.map(mapMagazineArticle);
+    return market.other ? [] : null;
   } catch(e){
-    // טבלה שטרם נוצרה בסביבה הזו (42P01) היא לא שגיאה שהגולש צריך לראות —
-    // ממשיכים למקור הבא.
-    console.warn('טעינת כתבות המגזין נכשלה:', e);
+    // עמודה שעוד אין ב-view (האתר עלה לפני המיגרציה) או טבלה חסרה.
+    // בשוק אחר לא שולפים בלי הסינון: התשובה הייתה כתבות עפולה.
+    if (market.other){
+      console.warn('טעינת כתבות המגזין נכשלה:', e);
+      return [];
+    }
+    try{
+      const { data, error } = await sb
+        .from('articles_public')
+        .select(base)
+        .order('published_at', { ascending:false })
+        .limit(8);
+      if (!error && data && data.length) return data.map(mapMagazineArticle);
+      console.warn('טעינת כתבות המגזין נכשלה:', error || e);
+      return null;
+    } catch(e2){
+      console.warn('טעינת כתבות המגזין בלי שוק נכשלה:', e2);
+      return null;
+    }
   }
+}
+
+async function loadArticles(){
+  const market = articleMarketOf(window.CityContext);
+  if (!sb) return market.other ? [] : articlesFallback();
+
+  const magazine = await loadMagazine(market);
+  // [] הוא תשובה: בשוק אחר אין כתבות, והרצועה מוסתרת. null ממשיך למבזק.
+  if (magazine !== null) return magazine;
+  if (market.other) return [];
 
   // 2. מבזק החדשות החיצוני, אם קיים בסביבה הזו. אותו מקור שמזין את רצועת
   //    ה"מבזק" — הקריאה עוברת ב-view הציבורי, בלי הכתובת הגולמית ובלי
@@ -1905,13 +1997,31 @@ async function loadArticles(){
   }
 }
 
+function setArticlesVisible(on){
+  const section = document.getElementById('articles');
+  if (section) section.hidden = !on;
+  document.querySelectorAll('a[href="#articles"]').forEach(a => {
+    a.hidden = !on;
+    if (!on) a.style.display = 'none';
+    else a.style.removeProperty('display');
+  });
+}
+
 (async function initArticles(){
   const el = document.getElementById('articlesScroll');
   if (!el) return;
+  const market = articleMarketOf(window.CityContext);
+  // בשוק אחר הכותרת לא מחכה לכתבות של עפולה. אם יש כתבות, היא חוזרת.
+  if (market.other) setArticlesVisible(false);
   // המעטפת נקשרת לפני הטעינה, והמדידה נעשית אחריה: הכרטיסים מגיעים
   // מהמסד, וברגע הקשירה השורה עדיין ריקה — כלומר "אין לאן לגלול".
   const refreshScroll = bindRowScroller(el);
   const articles = await loadArticles();
+  if (!articles.length){
+    setArticlesVisible(false);
+    return;
+  }
+  setArticlesVisible(true);
   articles.forEach((a, i)=>{
     const card = document.createElement(a.url ? 'a' : 'article');
     card.className = 'article-card';
@@ -1972,7 +2082,7 @@ const professionalsReady = (async function loadProfessionals(){
     if (!sb) return [];
     const { data, error } = await sb
       .from('professional_cards_public')
-      .select('id, slug, advertiser_name, business_name, advertiser_type, target_region, creative_url, cover_url, click_url, services, phone_e164, years_experience')
+      .select('id, slug, advertiser_name, business_name, advertiser_type, target_region, service_areas, creative_url, cover_url, click_url, services, phone_e164, years_experience')
       .limit(50);
     if (error) throw error;
     return data || [];
@@ -2101,7 +2211,7 @@ function proStripCard(p){
     : (name && name !== title ? name : region);
   const phone = DM_PHONE_RE.test(String(p.phone_e164 || '')) ? p.phone_e164 : '';
   const waText = ['היי' + (name ? ' ' + name : '') + ',',
-    'הגעתי דרך שוק הנדל״ן של עפולה והסביבה ואשמח לשמוע פרטים.',
+    proWaLine(articleMarketOf(window.CityContext)),
     location.origin + href].join('\n');
   // ‏data-professional: פנייה לבעל מקצוע, לא למתווך/ת (contact_professional)
   const wa = phone
@@ -2121,7 +2231,11 @@ function proStripCard(p){
 async function renderProStrip(){
   const host = document.getElementById('proStrip');
   if (!host) return;
-  const pros = (await professionalsReady).filter(p => p.slug || p.id);
+  /* בשוק אחר: רק מי ש-service_areas אומר שהוא משרת את השוק. target_region
+     הוא תווית המיקום ("· עפולה") ולא אזור השירות, ולכן הוא אינו מסנן.
+     בלי התאמה הרצועה נשארת hidden. בעפולה אין סינון. */
+  const market = articleMarketOf(window.CityContext);
+  const pros = (await professionalsReady).filter(p => (p.slug || p.id) && professionalServesMarket(p.service_areas, market));
   if (!pros.length) return;
   const shuffled = pros.slice().sort(() => Math.random() - .5);
   const picked = [], seen = new Set();
