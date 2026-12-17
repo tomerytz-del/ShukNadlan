@@ -186,7 +186,7 @@ async function callOpenAI(
   console.log("pano-upgrade-trial openai start", job.scene, job.size);
   const form = new FormData();
   form.append("model", OPENAI_MODEL);
-  form.append("image[]", new Blob([bytes], { type: "image/jpeg" }), `${job.scene}.jpg`);
+  form.append("image[]", new Blob([bytes.buffer as ArrayBuffer], { type: "image/jpeg" }), `${job.scene}.jpg`);
   form.append("prompt", promptFor(job.scene)!);
   form.append("size", job.size);
   form.append("quality", "high");
