@@ -159,7 +159,11 @@ insert חדש ל-`saved_searches`, כש-`social_buyer_open_demand_enabled` הו�
 ## 7. החלונות: 72 שעות, 7 ימים, 30 יום
 
 - `scraped_lead_add` דוחה פוסט פייסבוק מלפני יותר מ-72 שעות (`post_too_old`).
-  במדלן וביד2 אין פניה לבעלים. `first_seen_at` בלי `date_known` לא נדחף.
+  במדלן וביד2 אין פניה לבעלים. `first_seen_at` בלי `date_known` לא נדחף -
+  אבל עובר לביקוש פתוח אחרי 7 ימים כמו כל שורה. לכן סורק **לא** שולח מודעות
+  יד2/מדלן ל-`scraped_lead_add`; הן נכנסות רק דרך `listing-inventory-intake`,
+  שזורעת עיר חדשה בשקט ופותחת ליד רק למודעה חדשה (64 לידים שגויים בטבריה,
+  15.12.2026, `docs/scraped-leads.md` "מדלן").
   עד `madlan_notify_daily_cap` מודעות מדלן ביום, ועד `yad2_notify_daily_cap`
   מודעות יד2 ביום. כל מקור סופר רק את השורות שלו (`push_site_only = false`,
   מאז חצות בישראל). הספירה ננעלת ב-`pg_advisory_xact_lock` במפתח של המקור
