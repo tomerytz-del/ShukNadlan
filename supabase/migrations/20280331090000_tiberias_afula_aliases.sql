@@ -54,18 +54,20 @@ select n.id, v.alias, false, 'כתיב אחר של אותה שכונה (מלאי
 on conflict (neighborhood_id, alias_key) do nothing;
 
 do $$
-declare v_c integer; v_n integer;
+declare v_missing text[]; v_n integer;
 begin
-  select count(*) into v_c from public.city_aliases a
-   where a.alias in ('יבניאל','טבריא','כפר חטים','חוקק','מסחה','גניגר','גידעונה','יוגב',
-                     'קבוץ לביא','גנוסר','זורעים','סג''רה','שג''רה','בלפוריא','נהלאל');
-  select count(*) into v_n from public.neighborhood_aliases a
-    join public.neighborhoods n on n.id = a.neighborhood_id
-    join public.cities c on c.id = n.city_id
-   where c.name_key in (public.city_name_key('טבריה'), public.city_name_key('עפולה'))
-     and a.note = 'כתיב אחר של אותה שכונה (מלאי הלוחות ועסקאות, 18.12.2026)';
-  raise notice 'כינויי יישוב: % מתוך 15, כינויי שכונה: % מתוך 10', v_c, v_n;
-  if v_c < 15 or v_n < 10 then
-    raise warning 'חסרים כינויים - יישוב או שכונה ששמם השתנה?';
+  -- הבדיקה היא המטרה עצמה: הכינוי נפתר ליישוב
+  select array_agg(a) into v_missing
+    from unnest(array['יבניאל','טבריא','כפר חטים','חוקק','מסחה','גניגר','גידעונה','יוגב',
+                      'קבוץ לביא','גנוסר','זורעים','סג''רה','שג''רה','בלפוריא','נהלאל']) a
+   where public.city_id_for_name(a) is null;
+  select count(*) into v_n from public.neighborhood_aliases
+   where note = 'כתיב אחר של אותה שכונה (מלאי הלוחות ועסקאות, 18.12.2026)';
+  raise notice 'כינויי שכונה: % מתוך 10', v_n;
+  if v_missing is not null then
+    raise warning 'כינויי יישוב שאינם נפתרים: %', v_missing;
+  end if;
+  if v_n <> 10 then
+    raise warning 'צפויים 10 כינויי שכונה; נמצאו % - שכונה ששמה השתנה?', v_n;
   end if;
 end $$;
