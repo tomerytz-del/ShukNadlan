@@ -35071,7 +35071,7 @@ function cmaTierOk(){
   return !!currentAgent && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium');
 }
 
-/* ישר לטופס "דוח CMA לכתובת" (PROFESSIONAL ו-Elite, 20280325090000). ב-Pay&GO -
+/* ישר לטופס "דוח CMA לכתובת" (PROFESSIONAL ו-Elite, 20280327120000). ב-Pay&GO -
    בחירת הנכס, ושם הכפתור לכתובת אומר "זמין ב-PROFESSIONAL ומעלה": קישור שנפתח
    על טופס שיסורב אינו מלמד דבר. */
 function openCmaAddress(){
@@ -35096,13 +35096,13 @@ const CRM_ACTIONS = {
   whatsnew:   () => openWhatsNew(),
 };
 
-/* "דוח CMA לכתובת שאינה במערכת" (PROFESSIONAL ו-Elite; 20270819090000, 20280325090000). אותו דוח בדיוק
+/* "דוח CMA לכתובת שאינה במערכת" (PROFESSIONAL ו-Elite; 20270819090000, 20280327120000). אותו דוח בדיוק
    כמו מכרטיס הנכס - ‏agent_cma_report_address מריצה את אותה ליבה על נכס
    שנבנה בזיכרון - ולכן אותה תצוגה (renderCmaReport). המיקום כמו בחיפוש
    העסקאות (dealsLookupCoords: עפולה דרך העירייה, אחרת GovMap בדפדפן), ואם
    לא נמצא - המסד ממקם בעצמו מהעסקאות ומהחלקות ואומר עד כמה בדיוק. */
 const CMA_ADDR_TYPES = ['דירה', 'דירת גן', 'פנטהאוז', 'בית פרטי', 'דו משפחתי', 'חנות', 'משרד', 'מגרש'];
-/* להשכרה (20280325090000): בלי מגרש (אין די מודעות), ועם אחסון ותעשייה */
+/* להשכרה (20280327120000): בלי מגרש (אין די מודעות), ועם אחסון ותעשייה */
 const CMA_ADDR_RENT_TYPES = [...CMA_ADDR_TYPES.filter(t => t !== 'מגרש'), 'מחסן', 'מבני תעשייה'];
 /* המאפיינים שהדוח סופר - cma_price_features() במסד, באותו סדר. מאפיין אחר
    לא היה משנה דבר (המסד מסנן לפי הרשימה), ולכן אינו מוצע. בלי מאפיינים
@@ -35226,7 +35226,7 @@ async function cmaAddressShow(msg, shareRequest, data, brand){
   renderCmaReport(data, brand);
 }
 
-/* דוח שכירות לכתובת או לשכונה (Elite, 20280325090000). אותה בקשה עוברת גם
+/* דוח שכירות לכתובת או לשכונה (Elite, 20280327120000). אותה בקשה עוברת גם
    לקישור (cmaShareReset עם deal_type = 'rent'), כדי שמה שהלקוח/ה רואה בדף יחושב
    מאותם שדות. */
 async function submitRentCmaAddress(form, msg, { cityV, street, house, n }){
@@ -36578,7 +36578,7 @@ function renderCreateSheet(view){
 
   if (view === 'cma'){
     title.textContent = 'דוח CMA לאיזה נכס?';
-    /* לכתובת שאינה במערכת (20270819090000) - PROFESSIONAL ו-Elite (20280325090000).
+    /* לכתובת שאינה במערכת (20270819090000) - PROFESSIONAL ו-Elite (20280327120000).
        ב-Pay&GO הכפתור מוצג ואומר "זמין ב-PROFESSIONAL ומעלה": כפתור חסר אינו
        מלמד דבר. הגייט עצמו ב-agent_cma_report_address / agent_rent_cma_address. */
     const paid = cmaTierOk();

@@ -26,7 +26,7 @@ description: דוח ה-CMA (השוואת שוק) בריפו של שוק נדל״
 | `agent_rent_cma_address` | **PROFESSIONAL ו-Elite**: דוח שכירות לכתובת **או לשכונה** - `rent_cma_core` על נכס בזיכרון, השכונה מ-`neighborhood_ids_for` או מהרחוב (`listing_street_hood_id`). בקשה אחת (jsonb) לגבריאלה (`rent_cma_address`), לטופס (`rent_cma_report_address`) ולקישור (`cma_link_share`, ‏`deal_type = 'rent'`) | `rent_cma_report_address`, הבוט |
 | `cma_report_finish(p_r, p_gush, p_helka)` | בעלות (טאבו), רבעונים ואחוזון, **וחיתוך** ל-8 העסקאות להצגה | `_full` ו-`_address` |
 | `agent_cma_report_full` | `agent_cma_report` + הגוש/חלקה מהמידע התכנוני + הסיום | `cma_report` (הדשבורד) והבוט |
-| `agent_cma_report_address` | **PROFESSIONAL ו-Elite** (עד `20280325090000` Elite בלבד): דוח לכל כתובת, נכס בזיכרון, מיקום מ-`cma_locate_address` כשאין | `cma_report_address` והבוט |
+| `agent_cma_report_address` | **PROFESSIONAL ו-Elite** (עד `20280327120000` Elite בלבד): דוח לכל כתובת, נכס בזיכרון, מיקום מ-`cma_locate_address` כשאין | `cma_report_address` והבוט |
 
 **בגבריאלה הדוח לכתובת שואל קודם** (`needs_details` → שאלה אחת → `proceed: true`).
 פרט חדש שהדוח נשען עליו נכנס גם לרשימת `missing` ב-`toolCmaReportAddress`,

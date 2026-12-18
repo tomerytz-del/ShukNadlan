@@ -210,7 +210,7 @@ begin
   if p_property_id is not null then
     v_rep := public.agent_cma_report_full(v_agent, p_property_id);
   elsif jsonb_typeof(p_address) = 'object' and p_address->>'deal_type' = 'rent' then
-    -- דוח שכירות לכתובת או לשכונה (20280325090000)
+    -- דוח שכירות לכתובת או לשכונה (20280327120000)
     v_rep := public.agent_rent_cma_address(v_agent, p_address);
   elsif jsonb_typeof(p_address) = 'object' then
     if jsonb_typeof(p_address->'features') = 'array' then
@@ -333,7 +333,7 @@ begin
     return jsonb_build_object('error', 'not_authenticated');
   end if;
 
-  -- מסלול בתשלום (PROFESSIONAL או Elite), פעיל, ומנוי בתוקף (20280325090000)
+  -- מסלול בתשלום (PROFESSIONAL או Elite), פעיל, ומנוי בתוקף (20280327120000)
   select m.tier into v_tier
     from public.agency_members m
    where m.id = p_agent_id and m.active = true and m.billing_status = 'active';
@@ -508,7 +508,7 @@ end;
 $$;
 
 comment on function public.agent_cma_report_address(uuid, text, text, text, text, numeric, numeric, integer, numeric, text[], double precision, double precision, text, text, numeric) is
-  'דוח CMA לכתובת או לגוש/חלקה, גם לנכס שאינו במערכת. PROFESSIONAL ו-Elite (20280325090000). סוג שלא נמסר - מהחלקה של הכתובת, ואחרת type_required (20271105130000). docs/cma.md';
+  'דוח CMA לכתובת או לגוש/חלקה, גם לנכס שאינו במערכת. PROFESSIONAL ו-Elite (20280327120000). סוג שלא נמסר - מהחלקה של הכתובת, ואחרת type_required (20271105130000). docs/cma.md';
 
 revoke all on function public.agent_cma_report_address(uuid, text, text, text, text, numeric, numeric, integer, numeric, text[], double precision, double precision, text, text, numeric) from public, anon, authenticated;
 grant execute on function public.agent_cma_report_address(uuid, text, text, text, text, numeric, numeric, integer, numeric, text[], double precision, double precision, text, text, numeric) to service_role;

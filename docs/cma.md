@@ -153,7 +153,7 @@ PROFESSIONAL ו-Elite (`pricing.html`, ‏`docs/pricing-and-tiers.md`).
 (‏`renderCmaReport` מפנה אליה לפי `mode`), עם אותן מחלקות CSS - בלי CSS חדש. הבוט:
 `rentCmaSummary` ב-`agent.ts`.
 
-### לכתובת או לשכונה (PROFESSIONAL ו-Elite, `20280325090000`)
+### לכתובת או לשכונה (PROFESSIONAL ו-Elite, `20280327120000`)
 
 ‏`agent_rent_cma_address` מריצה את `rent_cma_core` על נכס שנבנה בזיכרון, כמו שדוח המכר
 לכתובת מריץ את `cma_report_core`. היא מקבלת עיר ו**רחוב או שכונה**:
@@ -999,7 +999,7 @@ python3 scripts/cma_gap_test.py
 
 ## דוח לכתובת - גם לנכס שאינו במערכת (PROFESSIONAL ו-Elite)
 
-**המסלול (18.12.2026, `20280325090000`):** עד אז Elite בלבד. החלטת תומר: דוח CMA למכירה
+**המסלול (18.12.2026, `20280327120000`):** עד אז Elite בלבד. החלטת תומר: דוח CMA למכירה
 ולהשכרה, לנכס ולכתובת, בכל מסלול בתשלום - ולכן `agent_cma_report_address` ו-
 `agent_rent_cma_address` בודקות `tier in ('mid','premium')`, `tier_required` מחזיר
 `required_tier = 'mid'`, ובגבריאלה `upgrade_to: 'PROFESSIONAL'`. חיפוש העסקאות לפי כתובת

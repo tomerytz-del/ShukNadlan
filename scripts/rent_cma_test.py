@@ -22,7 +22,7 @@ import cma_deal_pool_test as cdp  # noqa: E402
 
 DB = cdp.DB
 NEW = ROOT / "supabase/migrations/20280324090000_rent_cma.sql"
-ADDR = ROOT / "supabase/migrations/20280325090000_rent_cma_address.sql"
+ADDR = ROOT / "supabase/migrations/20280327120000_rent_cma_address.sql"
 fail = cdp.fail
 
 AGENT = "a1000000-0000-0000-0000-000000000001"
@@ -256,7 +256,7 @@ def main():
     eq(report(4), {"core": "sale", "finished": True}, "מכירה הולכת לליבת המכר ולסיום")
     eq(report(1, agent=BASIC).get("error"), "upgrade_required", "גייט המסלול")
 
-    # 6. לכתובת או לשכונה (20280325090000)
+    # 6. לכתובת או לשכונה (20280327120000)
     def addr(agent=ELITE, **kw):
         req = json.dumps(kw, ensure_ascii=False).replace("'", "''")
         return json.loads(cdp.psql(sql_text=f"select public.agent_rent_cma_address('{agent}', '{req}'::jsonb)::text"))
@@ -280,7 +280,7 @@ def main():
     eq(addr(agent=BASIC, city="עפולה", street="הרצל", property_type="דירה").get("error"),
        "tier_required", "לכתובת - רק במסלול בתשלום")
     eq(addr(agent=AGENT, city="עפולה", street="הרצל", property_type="דירה").get("error"),
-       None, "לכתובת - גם ב-PROFESSIONAL (20280325090000)")
+       None, "לכתובת - גם ב-PROFESSIONAL (20280327120000)")
     # דוח המכר לכתובת: אותו גייט (סעיף 5 במיגרציה). סוג לא מוכר נבדק מיד אחרי
     # הגייט, ולכן הוא מראה שעברנו אותו בלי להריץ את הליבה.
     def sale_gate(agent):

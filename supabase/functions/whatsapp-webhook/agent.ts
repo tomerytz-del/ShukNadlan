@@ -5813,7 +5813,7 @@ async function toolCmaReport(ctx: ToolContext, input: Record<string, unknown>) {
 
 /**
  * דוח CMA לכתובת (מיגרציה 20270819090000) - גם לנכס שאינו במערכת. PROFESSIONAL ו-Elite
- * (20280325090000; עד אז Elite בלבד).
+ * (20280327120000; עד אז Elite בלבד).
  *
  * ‏`agent_cma_report_address` מריצה **אותה ליבה ואותו סיום** כמו הדוח על
  * נכס, על נכס שנבנה בזיכרון. כאן רק המיקום: הגאוקוד בשרת (‏geocodeInCity)
@@ -6018,7 +6018,7 @@ async function toolCmaReportAddress(ctx: ToolContext, input: Record<string, unkn
 }
 
 /**
- * דוח CMA לשכירות לכתובת או לשכונה (20280325090000, PROFESSIONAL ו-Elite): rent_cma_core על נכס
+ * דוח CMA לשכירות לכתובת או לשכונה (20280327120000, PROFESSIONAL ו-Elite): rent_cma_core על נכס
  * שנבנה בזיכרון. השכונה מזוהה במסד (בשם, או מהרחוב), ושם שלא זוהה חוזר עם רשימת
  * השכונות בעיר כדי לשאול. כמו cma_report_address - קודם שואלים, פעם אחת.
  */
