@@ -1120,7 +1120,7 @@ const TOOLS: Anthropic.Tool[] = [
       "דוח השוואת שוק (CMA) **לכתובת**, גם כשהנכס אינו במערכת (לפני לקיחת נכס, נכס של " +
       "לקוח/ה, \"תכין דוח CMA לרוטשילד 1 בראשון לציון\"). אותו דוח בדיוק כמו cma_report: " +
       "עסקאות מכר ברדיוס, ממוצע וחציון מאותו סוג ומספר חדרים, טווח ואחוזון, שכונה ובעלות. " +
-      "**זמין במסלול Elite בלבד**; במסלול אחר חוזר tier_required. " +
+      "**זמין במסלולי PROFESSIONAL ו-Elite**; ב-Pay&GO חוזר tier_required. " +
       "**קודם שואלים, פעם אחת:** בלי proceed הכלי בודק אילו פרטים חסרים (סוג, מספר בית, חדרים, " +
       "שטח, קומה, מחיר מבוקש, מאפיינים) ומחזיר needs_details עם missing - אז שאל/י עליהם בהודעה אחת, " +
       "וקרא/י שוב עם כל מה שנמסר ועם proceed: true (גם אם הסוכן/ת ענה/תה רק על חלק או כתב/ה \"תפיק\"). " +
@@ -1183,7 +1183,7 @@ const TOOLS: Anthropic.Tool[] = [
       "דירת 4 חדרים ברובע יזרעאל בעפולה?\", \"כמה מבקשים על משרד 100 מ\"ר בהרצל 20\". משווה למחירים " +
       "**מבוקשים** במודעות שכירות פעילות באתר וביד2/מדלן, לא לחוזים - יש לומר זאת. דירה: שכ\"ד חודשי, " +
       "באותה שכונה ובאותו מספר חדרים ואז בעיר; מסחרי: ₪ למ\"ר לחודש, ביישוב ואז ביישובים הסמוכים. " +
-      "**זמין במסלול Elite בלבד**; במסלול אחר חוזר tier_required. לנכס להשכרה שכבר במערכת - cma_report. " +
+      "**זמין במסלולי PROFESSIONAL ו-Elite**; ב-Pay&GO חוזר tier_required. לנכס להשכרה שכבר במערכת - cma_report. " +
       "**קודם שואלים, פעם אחת:** בלי proceed הכלי מחזיר needs_details עם missing - שאל/י בהודעה אחת, " +
       "וקרא/י שוב עם כל מה שנמסר ועם proceed: true. ממ\"ד, מרפסת ושאר המאפיינים **אינם** בהשוואה " +
       "(בלוחות מאפיין שלא סומן אינו \"אין\"); אם נשאלו - אמור/אמרי שההשוואה לפי סוג, חדרים ושכונה.",
@@ -5812,7 +5812,8 @@ async function toolCmaReport(ctx: ToolContext, input: Record<string, unknown>) {
 }
 
 /**
- * דוח CMA לכתובת (מיגרציה 20270819090000) - גם לנכס שאינו במערכת. Elite.
+ * דוח CMA לכתובת (מיגרציה 20270819090000) - גם לנכס שאינו במערכת. PROFESSIONAL ו-Elite
+ * (20280325090000; עד אז Elite בלבד).
  *
  * ‏`agent_cma_report_address` מריצה **אותה ליבה ואותו סיום** כמו הדוח על
  * נכס, על נכס שנבנה בזיכרון. כאן רק המיקום: הגאוקוד בשרת (‏geocodeInCity)
@@ -5827,15 +5828,15 @@ async function toolCmaReport(ctx: ToolContext, input: Record<string, unknown>) {
 const COMMERCIAL_TYPE_RE = /חנות|משרד|מסחרי|מחסן|קליניק|אולם|מרלו|לוגיסט|תעשי/;
 
 /**
- * האם ידוע שהסוכן/ת **אינו/ה** ב-Elite פעיל. בדיקת נוחות לפני השאלות של הדוחות
- * לכתובת - לשאול שבעה פרטים ואז לענות "זה ב-Elite" הוא בזבוז. הגייט עצמו במסד,
+ * האם ידוע שהסוכן/ת **אינו/ה** במסלול בתשלום פעיל (PROFESSIONAL או Elite). בדיקת נוחות
+ * לפני השאלות של הדוחות לכתובת - לשאול שבעה פרטים ואז לענות "צריך לשדרג" הוא בזבוז. הגייט עצמו במסד,
  * ולכן כשל בקריאה (null) נחשב "לא ידוע" וממשיך לשאלות.
  */
-async function knownNotElite(ctx: ToolContext): Promise<boolean> {
+async function knownNotPaid(ctx: ToolContext): Promise<boolean> {
   const { data: member } = await ctx.supabase
     .from("agency_members").select("tier, active, billing_status")
     .eq("id", ctx.agent.id).maybeSingle();
-  return Boolean(member && (!member.active || member.billing_status !== "active" || member.tier !== "premium"));
+  return Boolean(member && (!member.active || member.billing_status !== "active" || (member.tier !== "mid" && member.tier !== "premium")));
 }
 
 async function toolCmaReportAddress(ctx: ToolContext, input: Record<string, unknown>) {
@@ -5860,11 +5861,11 @@ async function toolCmaReportAddress(ctx: ToolContext, input: Record<string, unkn
   // אלה. לכן בלי `proceed` הכלי אינו מריץ את הדוח אלא מחזיר את רשימת החסרים
   // ושאלה אחת לשאול. ‏`proceed: true` אחרי תשובה (גם "אין לי", "תפיק כבר").
   //
-  // המסלול נבדק **לפני** השאלות: לשאול שבעה פרטים ואז לענות "זה ב-Elite"
+  // המסלול נבדק **לפני** השאלות: לשאול שבעה פרטים ואז לענות "צריך לשדרג"
   // הוא בזבוז של זמן הסוכן/ת. זו בדיקת נוחות - הגייט עצמו במסד
   // (‏agent_cma_report_address), ולכן כשל בבדיקה כאן פשוט ממשיך.
   if (input.proceed !== true) {
-    if (!(await knownNotElite(ctx))) {
+    if (!(await knownNotPaid(ctx))) {
       const type = String(input.property_type || "").trim();
       const commercial = COMMERCIAL_TYPE_RE.test(type);
       const land = /מגרש|קרקע|נחלה|משק/.test(type);
@@ -5960,9 +5961,9 @@ async function toolCmaReportAddress(ctx: ToolContext, input: Record<string, unkn
   if (report.error === "tier_required") {
     return {
       ok: false,
-      error: String(report.detail || "דוח CMA לכתובת זמין במסלול Elite."),
-      upgrade_to: "Elite",
-      guidance: "אמור/אמרי שדוח לכתובת שאינה נכס במערכת שייך ל-Elite, ושעל נכס שלו/ה במערכת אפשר להפיק דוח כבר עכשיו. אל תמציא/י נתונים ואל תחליף/י ברשימת עסקאות.",
+      error: String(report.detail || "דוח CMA לכתובת זמין במסלולי PROFESSIONAL ו-Elite."),
+      upgrade_to: "PROFESSIONAL",
+      guidance: "אמור/אמרי שדוח CMA (לנכס ולכתובת, למכירה ולהשכרה) זמין במסלולי PROFESSIONAL ו-Elite עם מנוי פעיל. אל תמציא/י נתונים ואל תחליף/י ברשימת עסקאות.",
     };
   }
   if (report.error) return { ok: false, error: String(report.detail || report.error) };
@@ -6017,7 +6018,7 @@ async function toolCmaReportAddress(ctx: ToolContext, input: Record<string, unkn
 }
 
 /**
- * דוח CMA לשכירות לכתובת או לשכונה (20280325090000, Elite): rent_cma_core על נכס
+ * דוח CMA לשכירות לכתובת או לשכונה (20280325090000, PROFESSIONAL ו-Elite): rent_cma_core על נכס
  * שנבנה בזיכרון. השכונה מזוהה במסד (בשם, או מהרחוב), ושם שלא זוהה חוזר עם רשימת
  * השכונות בעיר כדי לשאול. כמו cma_report_address - קודם שואלים, פעם אחת.
  */
@@ -6035,7 +6036,7 @@ async function toolRentCmaAddress(ctx: ToolContext, input: Record<string, unknow
   const commercial = COMMERCIAL_TYPE_RE.test(type);
 
   if (input.proceed !== true) {
-    if (!(await knownNotElite(ctx))) {
+    if (!(await knownNotPaid(ctx))) {
       const missing = [
         !type && "סוג הנכס (דירה, דירת גן, פנטהאוז, בית פרטי, חנות, משרד, מחסן...)",
         !street && !neighborhood && "רחוב או שכונה",
@@ -6091,9 +6092,9 @@ async function toolRentCmaAddress(ctx: ToolContext, input: Record<string, unknow
     return {
       ok: false,
       error: String(report.detail),
-      upgrade_to: "Elite",
-      guidance: "אמור/אמרי שדוח שכירות לכתובת או לשכונה שייך ל-Elite, ושעל נכס להשכרה שלו/ה במערכת אפשר להפיק דוח " +
-        "כבר עכשיו (cma_report). אל תמציא/י מספרים.",
+      upgrade_to: "PROFESSIONAL",
+      guidance: "אמור/אמרי שדוח CMA (לנכס ולכתובת, למכירה ולהשכרה) זמין במסלולי PROFESSIONAL ו-Elite עם מנוי פעיל. " +
+        "אל תמציא/י מספרים.",
     };
   }
   if (report.error) return { ok: false, error: String(report.detail || report.error) };
@@ -12063,7 +12064,7 @@ const SYSTEM_STATIC: string = (() => {
       "אם יש בכתובת נכס במערכת - של הסוכן/ת או נכס פעיל של משרד אחר - cma_report עם המזהה שלו. " +
       "אחרת cma_report_address, **ולא** market_deals_lookup: רשימת עסקאות לפי שם רחוב אינה דוח CMA. " +
       "בקריאה הראשונה הוא מחזיר needs_details - שאל/י על החסר בהודעה אחת, ואז proceed: true. " +
-      "אם חזר tier_required - זו יכולת של Elite; אמור/אמרי זאת ואל תחליף/י ברשימת עסקאות. " +
+      "אם חזר tier_required - הדוח במסלולי PROFESSIONAL ו-Elite; אמור/אמרי זאת ואל תחליף/י ברשימת עסקאות. " +
       "**\"כמה שווה\" עם גוש וחלקה** (בית צמוד קרקע, נכס בלי כתובת) = cma_report_address עם gush ו-helka - " +
       "גם כשאין עסקאות בחלקה עצמה. **לעולם אל תאמר/י \"אני לא יכולה להעריך\" לפני שהרצת אותו.**",
     "- **שכירות לכתובת או לשכונה** (\"כמה אמורה לעלות שכירות של 4 חדרים ברובע יזרעאל\", " +

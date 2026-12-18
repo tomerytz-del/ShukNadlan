@@ -153,7 +153,7 @@ PROFESSIONAL ו-Elite (`pricing.html`, ‏`docs/pricing-and-tiers.md`).
 (‏`renderCmaReport` מפנה אליה לפי `mode`), עם אותן מחלקות CSS - בלי CSS חדש. הבוט:
 `rentCmaSummary` ב-`agent.ts`.
 
-### לכתובת או לשכונה (Elite, `20280325090000`)
+### לכתובת או לשכונה (PROFESSIONAL ו-Elite, `20280325090000`)
 
 ‏`agent_rent_cma_address` מריצה את `rent_cma_core` על נכס שנבנה בזיכרון, כמו שדוח המכר
 לכתובת מריץ את `cma_report_core`. היא מקבלת עיר ו**רחוב או שכונה**:
@@ -163,7 +163,7 @@ PROFESSIONAL ו-Elite (`pricing.html`, ‏`docs/pricing-and-tiers.md`).
 | שכונה בשם | `neighborhood_ids_for` (שם, כינוי). שם שלא זוהה: `neighborhood_not_found` עם רשימת השכונות בעיר, וגבריאלה שואלת. כינוי משותף לכמה שכונות - הדוח מתחיל מהעיר |
 | רחוב | `listing_street_hood_id` (אותו כלל שמשייך מודעות בלוח: 80% מהעסקאות ברחוב בשכונה אחת), ואם אין - מהנקודה (גאוקוד, או `cma_locate_address`) |
 
-סוג הנכס אינו מנוחש (`type_required`). הגייט הוא Elite, כמו הדוח לכתובת למכירה - אותה
+סוג הנכס אינו מנוחש (`type_required`). הגייט הוא PROFESSIONAL ו-Elite, כמו הדוח לכתובת למכירה - אותה
 שורה במחירון. נכס של הסוכן/ת או כל נכס פעיל באתר נכנס להשוואה כמודעה ככל האחרות,
 כי בדוח לכתובת אין "נכס עצמו" להוציא.
 
@@ -237,7 +237,7 @@ PROFESSIONAL ו-Elite (`pricing.html`, ‏`docs/pricing-and-tiers.md`).
 | --- | --- |
 | מקור האמת לדוח | `cma_report_core(p_agent_id, p_prop)` - הגוף; ‏`agent_cma_report(p_agent_id, p_property_id)` הגייט והשליפה |
 | הסיום (בעלות, טווח, 8 העסקאות) | `cma_report_finish(p_r, p_gush, p_helka)`; ‏`agent_cma_report_full` עטיפה |
-| דוח לכתובת (Elite) | `agent_cma_report_address` / ‏`cma_report_address`, ‏`cma_locate_address` - ראו "דוח לכתובת" למטה |
+| דוח לכתובת (PROFESSIONAL ו-Elite) | `agent_cma_report_address` / ‏`cma_report_address`, ‏`cma_locate_address` - ראו "דוח לכתובת" למטה |
 | בריכת בני ההשוואה | `cma_deal_pool(...)` — נקראת פעמיים: לספירת שלבי הסולם ולשליפת הרדיוס שנבחר |
 | שורת "על מה זה נשען" | `cmaSampleNote` ב-`assets/cma-render.js` |
 | דמיון מאפיינים | `cma_price_features()` ו-`cma_feature_similarity()` |
@@ -997,7 +997,13 @@ python3 scripts/cma_gap_test.py
 לתמונת השוק, ומקור ותאריך בתחתית. עסקה בלי סימון מוצגת "-" - היעדר אינו
 "פרטית".
 
-## דוח לכתובת - גם לנכס שאינו במערכת (Elite)
+## דוח לכתובת - גם לנכס שאינו במערכת (PROFESSIONAL ו-Elite)
+
+**המסלול (18.12.2026, `20280325090000`):** עד אז Elite בלבד. החלטת תומר: דוח CMA למכירה
+ולהשכרה, לנכס ולכתובת, בכל מסלול בתשלום - ולכן `agent_cma_report_address` ו-
+`agent_rent_cma_address` בודקות `tier in ('mid','premium')`, `tier_required` מחזיר
+`required_tier = 'mid'`, ובגבריאלה `upgrade_to: 'PROFESSIONAL'`. חיפוש העסקאות לפי כתובת
+(`agent_market_deals_lookup`) נשאר ב-Elite.
 
 מיגרציה `20270819090000_cma_any_address.sql`. עד אז הדוח קיבל מזהה נכס בלבד,
 ו"תכין דוח CMA לרוטשילד 1 בראשון לציון" ענה "אפשר רק על נכס שקיים אצלך" ונתן
@@ -1016,7 +1022,7 @@ python3 scripts/cma_gap_test.py
 
 | | נכס במערכת | כתובת |
 | --- | --- | --- |
-| מסלול | PROFESSIONAL ו-Elite | **Elite** בלבד (`tier_required`), פעיל ומנוי בתוקף |
+| מסלול | PROFESSIONAL ו-Elite | PROFESSIONAL ו-Elite (`tier_required`), פעיל ומנוי בתוקף |
 | איזה נכס | של הסוכן/ת, או כל נכס פעיל באתר | כל כתובת |
 | גוש/חלקה (בעלות, "אותו בניין") | מהמידע התכנוני | `address_parcel_from_deals` - עסקאות שנרשמו בכתובת |
 | סוג נכס | מהנכס | חייב להיות מוכר ל-`property_type_class`, אחרת `unknown_property_type` - סוג לא מוכר היה נותן דוח ריק שנראה כמו "אין עסקאות" |
@@ -1037,7 +1043,7 @@ python3 scripts/cma_gap_test.py
 
 **בתצוגה:** "דוח CMA לבעלים" > "לכתובת שאינה במערכת" (`renderCmaAddressForm`
 ב-`assets/crm.js`), עם המאפיינים שהדוח סופר (`CMA_ADDR_FEATURES`, אותה רשימה
-כמו `cma_price_features()` - מאפיין אחר המסד היה מסנן ממילא). במסלול אחר הכפתור מוצג ואומר "זמין ב-Elite". הדוח עצמו
+כמו `cma_price_features()` - מאפיין אחר המסד היה מסנן ממילא). ב-Pay&GO הכפתור מוצג ואומר "זמין ב-PROFESSIONAL ומעלה" (`cmaTierOk`). הדוח עצמו
 הוא `renderCmaReport` כרגיל; ‏`subject.source = 'address'` מסתיר מחיר מבוקש
 ריק ומוסיף את שורת הדיוק.
 
@@ -1053,9 +1059,9 @@ python3 scripts/cma_gap_test.py
 הוא "נשאל ואין", להבדיל מהיעדר השדה.
 
 **המסלול נבדק לפני השאלות** (בדיקת נוחות ב-`agent.ts`; הגייט עצמו במסד):
-לשאול שבעה פרטים ואז לענות "זה ב-Elite" הוא בזבוז של זמן הסוכן/ת. אחרי
+לשאול שבעה פרטים ואז לענות "צריך לשדרג" הוא בזבוז של זמן הסוכן/ת (`knownNotPaid`). אחרי
 הדוח חוזרים `location_guidance`, ו-`details_guidance` רק כשהדוח רץ בלי
-`proceed` (מנוי שאינו Elite לא מגיע לשם, ולכן בפועל כמעט לעולם לא).
+`proceed` (מנוי שאינו בתשלום לא מגיע לשם, ולכן בפועל כמעט לעולם לא).
 
 ### ‏"תקלה טכנית" על כל דוח בגבריאלה (25.10.2026)
 

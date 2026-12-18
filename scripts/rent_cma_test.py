@@ -277,8 +277,18 @@ def main():
     eq(addr(city="עפולה", neighborhood="גבעת המורה").get("error"), "type_required", "בלי סוג לא מנחשים")
     eq(addr(city="עפולה", property_type="דירה").get("error"), "address_required", "בלי רחוב ושכונה")
     eq(addr(city="עיר שאין", street="הרצל", property_type="דירה").get("error"), "city_not_found", "עיר לא מוכרת")
+    eq(addr(agent=BASIC, city="עפולה", street="הרצל", property_type="דירה").get("error"),
+       "tier_required", "לכתובת - רק במסלול בתשלום")
     eq(addr(agent=AGENT, city="עפולה", street="הרצל", property_type="דירה").get("error"),
-       "tier_required", "לכתובת - Elite")
+       None, "לכתובת - גם ב-PROFESSIONAL (20280325090000)")
+    # דוח המכר לכתובת: אותו גייט (סעיף 5 במיגרציה). סוג לא מוכר נבדק מיד אחרי
+    # הגייט, ולכן הוא מראה שעברנו אותו בלי להריץ את הליבה.
+    def sale_gate(agent):
+        out = cdp.psql(sql_text=f"select (public.agent_cma_report_address('{agent}', 'עפולה', 'הרצל', '1', 'סוג-שאינו'))->>'error'")
+        return out.strip()
+    eq(sale_gate(BASIC), "tier_required", "מכירה לכתובת - רק במסלול בתשלום")
+    eq(sale_gate(AGENT), "unknown_property_type", "מכירה לכתובת - גם ב-PROFESSIONAL")
+    eq(sale_gate(ELITE), "unknown_property_type", "מכירה לכתובת - Elite")
     r = addr(city="מבואות הגלבוע", street="האלון", property_type="מבני תעשייה", size_sqm=800, rent_per_sqm=40)
     eq((r["segment"], r["data_coverage"]["scope"], r["subject"]["monthly_rent"], r["stats"]["median"]),
        ("commercial", "market", 32000, 45), "מפעל לפי כתובת (המפעל שבמערכת נספר כמודעה)")

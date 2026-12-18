@@ -18303,7 +18303,7 @@ function buildPropertyCard(p, agentId){
   //
   // על נכס להשכרה הדוח משווה למחירים מבוקשים במודעות שכירות (rent_cma_core,
   // ‏20280324090000) ולא לעסקאות מכר, ו-renderCmaReport מציגה אותו לפי mode.
-  if (currentAgent && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium')){
+  if (cmaTierOk()){
     addHubAction(hubRow, {
       label:'דוח CMA', icon:'chart',
       title: p.deal_type === 'rent'
@@ -35065,10 +35065,17 @@ function openCmaPicker(){
   navLayerShow('createSheet', 'create', '.cs-row');
 }
 
-/* ישר לטופס "דוח CMA לכתובת" (Elite). במסלול אחר - בחירת הנכס, ושם הכפתור
-   לכתובת אומר "זמין ב-Elite": קישור שנפתח על טופס שיסורב אינו מלמד דבר. */
+/* דוח CMA - לנכס ולכתובת, למכירה ולהשכרה - במסלולים בתשלום. תצוגה בלבד: הגייט
+   במסד (agent_cma_report, agent_cma_report_address, agent_rent_cma_address). */
+function cmaTierOk(){
+  return !!currentAgent && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium');
+}
+
+/* ישר לטופס "דוח CMA לכתובת" (PROFESSIONAL ו-Elite, 20280325090000). ב-Pay&GO -
+   בחירת הנכס, ושם הכפתור לכתובת אומר "זמין ב-PROFESSIONAL ומעלה": קישור שנפתח
+   על טופס שיסורב אינו מלמד דבר. */
 function openCmaAddress(){
-  if (!currentAgent || currentAgent.tier !== 'premium'){ openCmaPicker(); return; }
+  if (!cmaTierOk()){ openCmaPicker(); return; }
   closeMenuPanel();
   closeSearch();
   closeProfilePanelNow();
@@ -35089,7 +35096,7 @@ const CRM_ACTIONS = {
   whatsnew:   () => openWhatsNew(),
 };
 
-/* "דוח CMA לכתובת שאינה במערכת" (Elite, 20270819090000). אותו דוח בדיוק
+/* "דוח CMA לכתובת שאינה במערכת" (PROFESSIONAL ו-Elite; 20270819090000, 20280325090000). אותו דוח בדיוק
    כמו מכרטיס הנכס - ‏agent_cma_report_address מריצה את אותה ליבה על נכס
    שנבנה בזיכרון - ולכן אותה תצוגה (renderCmaReport). המיקום כמו בחיפוש
    העסקאות (dealsLookupCoords: עפולה דרך העירייה, אחרת GovMap בדפדפן), ואם
@@ -36571,18 +36578,18 @@ function renderCreateSheet(view){
 
   if (view === 'cma'){
     title.textContent = 'דוח CMA לאיזה נכס?';
-    /* לכתובת שאינה במערכת (20270819090000) - Elite. במסלול אחר הכפתור
-       מוצג ואומר "זמין ב-Elite": כפתור חסר אינו מלמד דבר. הגייט עצמו
-       ב-agent_cma_report_address. */
-    const elite = !!currentAgent && currentAgent.tier === 'premium';
+    /* לכתובת שאינה במערכת (20270819090000) - PROFESSIONAL ו-Elite (20280325090000).
+       ב-Pay&GO הכפתור מוצג ואומר "זמין ב-PROFESSIONAL ומעלה": כפתור חסר אינו
+       מלמד דבר. הגייט עצמו ב-agent_cma_report_address / agent_rent_cma_address. */
+    const paid = cmaTierOk();
     const addr = document.createElement('button');
     addr.type = 'button';
     addr.className = 'cs-row';
     addr.innerHTML = dashIcon('map')
       + '<span class="cs-row-t">לכתובת שאינה במערכת</span>'
-      + '<span class="cs-row-s">' + (elite ? 'כל כתובת, למכירה או להשכרה, או שכונה להשכרה' : 'זמין ב-Elite') + '</span>';
+      + '<span class="cs-row-s">' + (paid ? 'כל כתובת, למכירה או להשכרה, או שכונה להשכרה' : 'זמין ב-PROFESSIONAL ומעלה') + '</span>';
     addr.addEventListener('click', ()=>{
-      if (!elite){ showToast('דוח CMA לכל כתובת זמין במסלול Elite.', 5000); return; }
+      if (!paid){ showToast('דוח CMA לכל כתובת זמין במסלולי PROFESSIONAL ו-Elite.', 5000); return; }
       renderCreateSheet('cma-address');
     });
     body.appendChild(addr);
