@@ -3,9 +3,10 @@
 //
 // הסוכן/ת מפיק/ה את הדף באתר הוועדה ושולח/ת אותו בוואטסאפ. כאן הוא נקרא באותה
 // ליבה של הדף /plan (‏_shared/planning-sheet-core.js, עותק זהה של assets), נשמר
-// לסוכן/ת ולחלקה (‏planning_sheet_agent_put), והתשובה היא **רק** הכפתור
-// "📄 מידע תכנוני" לדף הבדיקה - שם הזכויות מוצגות. לא טקסט עם אחוזים, קומות או
-// קווי בניין (תומר, 22.10.2026; הסקיל planning-page).
+// לסוכן/ת ולחלקה (‏planning_sheet_agent_put), והתשובה היא הכפתור "📄 מידע תכנוני"
+// לדף הבדיקה - שם הזכויות מוצגות. **חריג אחד** (תומר, 16.12.2026): כשהכיתוב שואל
+// על זכויות או על מה שנשאר לבנות, מעל הכפתור באות כמה שורות - מותר, בנוי ונשאר
+// (‏planning-sheet-answer.ts). בלי שאלה - הכפתור בלבד (הסקיל planning-page).
 //
 // קובץ שאינו דף מידע, או כל כשל בדרך - ‏null, והקובץ ממשיך למסלול הרגיל של
 // מסמכים (‏media-intake.ts). הענף הזה אינו יכול להפיל קליטה של מסמך אחר.
@@ -16,6 +17,7 @@
 import "../_shared/planning-sheet-core.js";
 import { cleanSheet } from "../_shared/planning-sheet-clean.ts";
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
+import { asksRights, builtFromCaption, rightsAnswer } from "./planning-sheet-answer.ts";
 
 // deno-lint-ignore no-explicit-any
 const PS = (globalThis as any).PlanningSheet;
@@ -118,8 +120,13 @@ export async function planningSheetIntake(opts: {
       return { kind: "text", text: (keepStored ? "לחלקה כבר שמור דף מידע עדכני יותר. " : "דף המידע נקלט ונשמר לחלקה. ") + "לא הצלחתי ליצור כרגע קישור לדף - " +
         "אפשר לבקש ממני מידע תכנוני על החלקה בעוד כמה דקות, והזכויות יחכו שם." };
     }
-    console.log("planning sheet intake:", keepStored ? "kept newer" : "saved");
-    return { kind: "cta", body: keepStored ? SHEET_KEPT_BODY : SHEET_BUTTON_BODY, label: PLANNING_BUTTON_LABEL, url };
+    // שאלה בכיתוב: התשובה מהדף שנשאר שמור (העדכני מבין השניים), מעל אותו כפתור
+    const asked = asksRights(opts.caption);
+    const answer = asked ? rightsAnswer(keepStored ? stored.sheet : sheet, parcel, builtFromCaption(opts.caption)) : null;
+    console.log("planning sheet intake:", keepStored ? "kept newer" : "saved", asked ? (answer ? "answered" : "no_answer") : "");
+    const kept = keepStored ? "לחלקה כבר שמור דף מידע עדכני יותר, והחישוב ממנו.\n\n" : "";
+    const body = answer ? kept + answer : keepStored ? SHEET_KEPT_BODY : SHEET_BUTTON_BODY;
+    return { kind: "cta", body, label: PLANNING_BUTTON_LABEL, url };
   } catch (err) {
     console.warn("planning sheet intake failed:", err instanceof Error ? err.message : err);
     return null;
