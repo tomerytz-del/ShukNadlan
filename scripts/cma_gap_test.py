@@ -96,6 +96,10 @@ SAMPLE_CASES = {
     "unfiltered": [{"has_statistics": True, "comparables_found": 35, "rooms_band": None,
                     "subject_rooms": "8.0", "rooms_band_reason": "no_similar_rooms",
                     "excluded_other_rooms": 0}, 750],
+    # יבנאל (20280329090000): אין 4 חדרים עד 3 ק"מ, 6 בטבריה ובפוריה עד 15 ק"מ
+    "nearby": [{"has_statistics": True, "comparables_found": 6, "rooms_band": 0,
+                "subject_rooms": "4.0", "rooms_band_reason": "nearby_rooms",
+                "nearby_cities": ["טבריה", "פוריה עילית"], "excluded_other_rooms": 40}, 15000],
     # מודעה 1090: לנכס עצמו אין מספר חדרים רשום
     "no_rooms": [{"has_statistics": True, "comparables_found": 175, "rooms_band": None,
                   "subject_rooms": None, "rooms_band_reason": "subject_rooms_missing",
@@ -294,6 +298,9 @@ def main() -> int:
         ("בלי עסקאות דומות: נאמר שאין סינון, ושהמ\"ר מהימן יותר",
          "אינה מסוננת לפי מספר חדרים" in text(sample["unfiltered"])
          and "למ״ר" in sample["unfiltered"]),
+        ("יישוב קטן: אותו מספר חדרים ביישובים הסמוכים, בשמם, וכהערכה",
+         "4 חדרים" in text(sample["nearby"]) and "טבריה, פוריה עילית" in text(sample["nearby"])
+         and "15 ק״מ" in text(sample["nearby"]) and "הערכה" in text(sample["nearby"])),
         ("נכס בלי מספר חדרים: הדוח מבקש להשלים אותו",
          "השלימו את מספר החדרים" in text(sample["no_rooms"])),
         ("ואינו מתיימר שההשוואה סוננה",

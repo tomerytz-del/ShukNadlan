@@ -23,6 +23,7 @@ import cma_deal_pool_test as cdp  # noqa: E402
 DB = cdp.DB
 NEW = ROOT / "supabase/migrations/20280324090000_rent_cma.sql"
 ADDR = ROOT / "supabase/migrations/20280327120000_rent_cma_address.sql"
+NEARBY = ROOT / "supabase/migrations/20280329090000_cma_nearby_towns.sql"
 fail = cdp.fail
 
 AGENT = "a1000000-0000-0000-0000-000000000001"
@@ -41,7 +42,7 @@ do $$ begin
   if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
   if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin; end if;
 end $$;
-create table public.pricing_config (key text primary key, value text);
+create table public.pricing_config (key text primary key, value text, description text);
 insert into public.pricing_config values ('cma_min_comparables', '5'), ('cma_city_comparables_limit', '12');
 create table public.agency_members (id uuid primary key, tier text, active boolean, billing_status text default 'active');
 insert into public.agency_members values ('{AGENT}', 'mid', true), ('{BASIC}', 'basic', true), ('{ELITE}', 'premium', true);
@@ -294,6 +295,27 @@ def main():
        ("commercial", "market", 32000, 45), "מפעל לפי כתובת (המפעל שבמערכת נספר כמודעה)")
     r = json.loads(cdp.psql(sql_text="""select public.rent_cma_report_address('{"city":"עפולה","neighborhood":"גבעת המורה","property_type":"דירה","rooms":4}')::text"""))
     eq(r["data_coverage"]["scope"], "neighborhood", "הטופס ב-CRM")
+
+    # 7. יישוב קטן (20280329090000): במבואות הגלבוע אין דירות להשכרה. עד כאן הסולם
+    # נגמר ביישוב בלי סטטיסטיקה; עכשיו אותו מספר חדרים בשוק המקומי (עפולה).
+    # המיגרציה מחליפה גם את cma_report_core, ולכן היא אחרונה בבדיקה.
+    def gilboa():
+        return addr(city="מבואות הגלבוע", street="האלון", property_type="דירה", rooms=4, monthly_rent=4000)
+    eq(gilboa()["data_coverage"]["scope"], "city", "לפני ההרחבה - נשאר ביישוב")
+    cdp.psql(NEARBY)
+    cdp.psql(NEARBY)  # אידמפוטנטית
+    r = gilboa()
+    cov = r["data_coverage"]
+    eq((cov["status"], cov["scope"], cov["rooms_band"], cov["cities"], cov["own_city_count"]),
+       ("ok", "market", 0.5, ["עפולה"], 0), "יישוב קטן - אותו מספר חדרים בשוק המקומי")
+    if any(c["rooms"] is not None and abs(c["rooms"] - 4) > 0.5 for c in r["comparables"]):
+        fail("דירה בגודל אחר בהשוואה ביישובים הסמוכים")
+    # ובעיר שיש בה - שום דבר לא זז
+    eq(report(10)["data_coverage"]["scope"], "city", "עפולה נשארת ביישוב")
+    # יישוב בלי שוק מקומי: שלבי השוק מדולגים, ולא "הורחב ליישובים הסמוכים" על היישוב עצמו
+    cdp.psql(sql_text=f"update public.cities set market_slug = null where id = '{GILBOA}'")
+    cov = gilboa()["data_coverage"]
+    eq((cov["scope"], cov["cities"]), ("city", None), "בלי שוק מקומי - נשאר ביישוב")
     out = cdp.psql(sql_text="""select public.cma_link_share(null, '{"deal_type":"rent","city":"עפולה","neighborhood":"גבעת המורה","property_type":"דירה","rooms":4}')::text""")
     link = json.loads(out)
     stored = json.loads(cdp.psql(sql_text=f"select report::text from public.cma_links where id = '{link['id']}'"))

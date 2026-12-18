@@ -214,6 +214,18 @@ function cmaSampleNote(cov, radiusUsed){
          + `נערכה מול ${esc(n)} עסקאות של <strong>${esc(num(rooms - band))} עד ${esc(num(rooms + band))} חדרים</strong>`
          + `${rad}.${aside}</div>`;
   }
+  /* יישוב קטן (20280329090000): בסביבה הקרובה אין די עסקאות באותו מספר חדרים,
+     והסולם המשיך לאותו מספר חדרים ביישובים הסמוכים במקום לערבב גדלים. הדוח
+     אומר על אילו יישובים הוא נשען, כי מחיר ביישוב שכן אינו המחיר ביישוב עצמו. */
+  if (cov.rooms_band_reason === 'nearby_rooms'){
+    const roomsTxt = band ? `${num(rooms - band)} עד ${num(rooms + band)} חדרים` : `${num(rooms)} חדרים`;
+    const towns = Array.isArray(cov.nearby_cities) && cov.nearby_cities.length
+      ? `: ${cov.nearby_cities.map(esc).join(', ')}` : '';
+    const km = radiusUsed ? ` (עד ${esc(Math.round(Number(radiusUsed) / 1000))} ק״מ מהנכס)` : '';
+    return `<div class="cma-note">בסביבה הקרובה לא נמצאו די עסקאות של ${esc(num(rooms))} חדרים, ולכן ההשוואה `
+         + `נערכה מול ${esc(n)} עסקאות של <strong>${esc(roomsTxt)}</strong> ביישובים הסמוכים${km}${towns}. `
+         + `זו הערכה: מחירים ביישוב שכן אינם בהכרח המחירים ביישוב עצמו.</div>`;
+  }
   if (cov.rooms_band_reason === 'no_similar_rooms'){
     return `<div class="cma-note">לא נמצאו די עסקאות במספר חדרים דומה לנכס, ולכן ההשוואה${rad} `
          + `<strong>אינה מסוננת לפי מספר חדרים</strong> והממוצע מערבב נכסים בגדלים שונים. `

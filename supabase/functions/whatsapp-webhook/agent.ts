@@ -6186,6 +6186,51 @@ async function cmaButton(
 }
 
 /**
+ * איך גבריאלה מוסרת את המספר (20280329090000): תמיד טווח "מ-₪X עד ₪Y", והערכה
+ * "כ-₪X". כשההשוואה יצאה מהיישוב - שמות היישובים, וכמה מהן ביישוב עצמו.
+ */
+function cmaAnswerFormat(line: string, cities: unknown, ownCount: unknown, city: unknown): string {
+  const list = Array.isArray(cities) ? cities.filter(Boolean).map(String) : [];
+  return (
+    `במשפט הראשון של התשובה: ${line}. תמיד טווח "מ- עד-" ולא מספר אחד בלבד, והמספר הבודד ` +
+    `הוא "כ-", לא מחיר מדויק. אל תחשב/י טווח אחר משלך.` +
+    (list.length
+      ? ` ההשוואה יצאה מ${String(city || "היישוב")} ליישובים הסמוכים: ${list.join(", ")} ` +
+        `(${Number(ownCount) || 0} מהן ב${String(city || "יישוב עצמו")}). אמור/אמרי זאת וקרא/י לזה "הערכה", ` +
+        "כי מחירים ביישוב שכן אינם המחיר ביישוב עצמו."
+      : "")
+  );
+}
+
+/**
+ * הערכה למכירה מהרבעונים: למ"ר כפול שטח הנכס, ובלי שטח - המחיר הכולל.
+ *   - למ"ר רק כשהמדגם עם שטח עצמו מעל הסף (sqm_sample_size): רבעונים של שתי
+ *     עסקאות הם בדיוק המספר שההשתקה במסד נועדה לעצור.
+ *   - המחיר הכולל רק כשההשוואה מסוננת לגודל (TOTAL_OK): בלי סינון הוא חציון של
+ *     כל הגדלים, ולא שווי של הנכס.
+ */
+const TOTAL_OK = new Set(["exact", "relaxed", "nearby_rooms", "kind_rooms", "floor_exact"]);
+function saleEstimate(stats: Record<string, unknown>, size: unknown, coverage: Record<string, unknown>) {
+  const sqm = Number(size);
+  const minN = Number(coverage.min_required) || 5;
+  const round = (n: number) => Math.round(n / 10000) * 10000;
+  const per = (k: string) => (stats[k] == null ? NaN : Number(stats[k]));
+  if (sqm > 0 && Number(stats.sqm_sample_size) >= minN &&
+    [per("median_price_per_sqm"), per("p25_price_per_sqm"), per("p75_price_per_sqm")].every(Number.isFinite)) {
+    return {
+      basis: "per_sqm",
+      approx: round(per("median_price_per_sqm") * sqm),
+      from: round(per("p25_price_per_sqm") * sqm), to: round(per("p75_price_per_sqm") * sqm),
+    };
+  }
+  if (TOTAL_OK.has(String(coverage.rooms_band_reason)) &&
+    [per("median_price"), per("p25_price"), per("p75_price")].every(Number.isFinite)) {
+    return { basis: "total", approx: round(per("median_price")), from: round(per("p25_price")), to: round(per("p75_price")) };
+  }
+  return undefined;
+}
+
+/**
  * תקציר דוח השכירות (‏rent_cma_core, 20280324090000): מחירים **מבוקשים**
  * במודעות שכירות פעילות באתר ובלוחות, לא חוזים. החציון והטווח מגיעים
  * מהמסד רק מעל הסף, ולכן כאן אין חישוב - רק מה שחזר, וההנחיה מה לומר.
@@ -6195,6 +6240,8 @@ function rentCmaSummary(report: Record<string, unknown>, limit: number) {
   const coverage = (report.data_coverage || {}) as Record<string, unknown>;
   const stats = (report.stats || null) as Record<string, unknown> | null;
   const commercial = report.segment === "commercial";
+  // היישובים הסמוכים (20280329090000): ההשוואה יצאה מהיישוב של הנכס
+  const widened = coverage.scope === "market" || coverage.scope === "area";
   const comparables = ((report.comparables || []) as Record<string, unknown>[]).slice(0, limit)
     .map((c) => ({
       source: c.source, property_type: c.property_type, city: c.city, neighborhood: c.neighborhood,
@@ -6221,6 +6268,7 @@ function rentCmaSummary(report: Record<string, unknown>, limit: number) {
       // scope: neighborhood / city / market (היישובים הסמוכים) / area (האזור), ו-cities - מי נכנס
       scope: coverage.scope, cities: coverage.cities, rooms_band: coverage.rooms_band,
       other_commercial_types_included: coverage.group_relaxed, sources: coverage.sources,
+      own_city_count: widened ? coverage.own_city_count : undefined,
     },
     // ‏stats הוא null מתחת לסף (במסד), ולכן אין צורך בבדיקה שנייה של has_statistics
     ...(stats
@@ -6228,7 +6276,10 @@ function rentCmaSummary(report: Record<string, unknown>, limit: number) {
           median: stats.median, p25: stats.p25, p75: stats.p75,
           median_days_listed: stats.median_days_listed,
           subject_diff_pct_vs_median: stats.subject_diff_pct, subject_percentile: stats.subject_percentile,
-        } }
+        },
+        answer_format_guidance: cmaAnswerFormat(
+          `${commercial ? "₪ למ\"ר לחודש" : "שכ\"ד חודשי"}: כ-₪{stats.median}, בטווח מ-₪{stats.p25} עד ₪{stats.p75}`,
+          widened ? coverage.cities : null, coverage.own_city_count, subject.city) }
       : { no_statistics_guidance:
           "אין די מודעות דומות לחציון. אין לחשב או לאמוד ממוצע לבד - רק לפרט את המודעות שנמצאו, כל אחת עם המחיר שלה, " +
           "ולומר שזה מדגם קטן." }),
@@ -6274,6 +6325,7 @@ function cmaSummary(report: Record<string, unknown>, limit: number, byAddress = 
       : undefined;
   };
   const gapPct = gap(subject.price, stats.avg_price);
+  const estimate = hasStats ? saleEstimate(stats, subject.size_sqm, coverage) : undefined;
   const gapPerSqmPct = gap(subject.price_per_sqm, stats.avg_price_per_sqm);
 
   // שכבת השוק: נכסים **פעילים** למכירה בסביבה, כלומר מחירים מבוקשים.
@@ -6347,6 +6399,11 @@ function cmaSummary(report: Record<string, unknown>, limit: number, byAddress = 
       "זה נכס מסחרי, ולא נמצאו די עסקאות מסחריות באותה קבוצת קומה, ולכן הממוצע מערבב " +
       "קומת קרקע עם קומות עליונות - ובחנות זה הפער הגדול ביותר במחיר. אמור/אמרי זאת במפורש " +
       "כשאת/ה מוסר/ת את הפער.",
+    // היישובים הסמוכים (20280329090000): אותו מספר חדרים עד 15 ק"מ
+    nearby_rooms:
+      "בסביבה הקרובה לא נמצאו די עסקאות באותו מספר חדרים, ולכן ההשוואה נשענת על אותו מספר " +
+      "חדרים ביישובים הסמוכים (data_coverage.nearby_cities, עד radius_meters_used). " +
+      "אמור/אמרי זאת, ומסור/מסרי את המחיר כהערכה ולא כשווי של הנכס.",
     subject_floor_missing:
       "זה נכס מסחרי ולא רשומה לו קומה, ולכן ההשוואה אינה מסוננת לפי קומה ומערבבת קומת קרקע " +
       `עם קומות עליונות. אמור/אמרי זאת, ובקש/י להשלים את הקומה ${fillIn}. אל תבקש/י מספר חדרים.`,
@@ -6473,6 +6530,17 @@ function cmaSummary(report: Record<string, unknown>, limit: number, byAddress = 
     gap_sample_size: hasStats ? stats.comparables_count : undefined,
     gap_per_sqm_sample_size: hasStats ? stats.sqm_sample_size : undefined,
     stats,
+    // הטווח וההערכה שבתשובה (20280329090000). המסד מחזיר את הרבעונים; כאן רק
+    // מכפילים בשטח הנכס, כשהוא ידוע - כך "מ- עד-" מתאר נכס בגודל הזה ולא את
+    // העסקאות, שהשטחים שלהן שונים.
+    price_estimate: estimate,
+    answer_format_guidance: estimate
+      ? cmaAnswerFormat(
+        "שווי משוער: כ-₪{price_estimate.approx}, בטווח מ-₪{price_estimate.from} עד ₪{price_estimate.to}. " +
+          "כש-basis = per_sqm - לפי המחיר למ\"ר בעסקאות כפול שטח הנכס, ויש לומר זאת",
+        coverage.nearby_used === true ? coverage.nearby_cities : null,
+        coverage.own_city_count, subject.city)
+      : undefined,
     data_coverage: coverage,
     coverage_guidance:
       ((COVERAGE_GUIDANCE[String(coverage.status)] || "") + COMMERCIAL_COVERAGE_NOTE + HOUSE_COVERAGE_NOTE).trim() || undefined,
