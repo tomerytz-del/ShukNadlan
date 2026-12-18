@@ -2571,7 +2571,7 @@ async function planningButton(
   ctx: ToolContext,
   q: { city?: string; street?: string; house_number?: string; gush?: string; helka?: string },
   target: string,
-  rightsP?: Promise<string | null>,
+  rightsP?: Promise<SavedRights>,
 ): Promise<Record<string, unknown>> {
   // הקישור והזכויות אינם תלויים זה בזה
   const [url, rights] = await Promise.all([planningPageUrl(ctx, q), rightsP]);
@@ -2580,20 +2580,32 @@ async function planningButton(
   }
   // החריג של דף מידע ששמור במשרד (תומר, 18.12.2026): הזכויות - או הבקשה ל-PDF כשאין
   // דף - בגוף ההודעה של הכפתור, מהקוד (‏rightsAnswer). המודל אינו כותב מידע תכנוני.
-  const body = rights ?? (rightsP ? PLANNING_NO_SHEET_BODY : PLANNING_BUTTON_BODY);
+  // "אין דף" רק כשהמסד אמר שאין. חלקה שלא ידועה מבקשת לפתוח את הדף קודם, ותקלה
+  // או דף שאין ממנו מה לחשב (מגרש של כמה חלקות) - הכפתור לבד.
+  const body = !rights ? PLANNING_BUTTON_BODY
+    : "answer" in rights ? rights.answer
+    : rights.why === "no_sheet" ? PLANNING_NO_SHEET_BODY
+    : rights.why === "no_parcel" ? PLANNING_NO_PARCEL_BODY
+    : PLANNING_BUTTON_BODY;
   return {
     ok: true,
     target,
-    ...(rightsP ? { rights: rights ? "sent_with_button" : "no_saved_sheet" } : {}),
+    ...(rights ? { rights: "answer" in rights ? "sent_with_button" : rights.why } : {}),
     ...crmButton(ctx, url, PLANNING_BUTTON_LABEL, body, "planning_url"),
     ...(ctx.outbox ? {} : { planning_body: body }),
     guidance: ctx.outbox
-      ? `ההודעה עם הכפתור לדף המידע התכנוני יוצאת אוטומטית מיד אחרי התשובה שלך${rightsP ? ", ובה מה שצריך לומר על הזכויות" : ""}. ` +
+      ? `ההודעה עם הכפתור לדף המידע התכנוני יוצאת אוטומטית מיד אחרי התשובה שלך${rights ? ", ובה מה שצריך לומר על הזכויות" : ""}. ` +
         `כתוב/כתבי רק "${target} 👇" - בלי קישור ובלי שום מידע תכנוני (גם לא גוש, חלקה, ייעוד או זכויות ` +
         "שכבר ידועים לך), בלי התנצלות ובלי הסבר."
       : "כתוב/כתבי את planning_body כמו שהוא, ובשורה הבאה את planning_url - בלי מידע תכנוני משלך.",
   };
 }
+
+type SavedRights = { answer: string } | { why: "no_parcel" | "no_sheet" | "no_calc" | "error" };
+
+const PLANNING_NO_PARCEL_BODY =
+  "כדי למצוא דף מידע שמור במשרד צריך את הגוש והחלקה, ולכתובת הזו עוד לא נבדקו. פתחו את הדף, " +
+  "ואחריו שאלו אותי שוב - או שאלו ישר עם גוש וחלקה.\n\n" + PLANNING_BUTTON_BODY;
 
 const PLANNING_NO_SHEET_BODY =
   "אין במשרד דף מידע תכנוני שמור לחלקה הזו, ואת הזכויות אפשר לחשב רק ממנו. שלחו לי את ה-PDF של דף " +
@@ -2602,31 +2614,34 @@ const PLANNING_NO_SHEET_BODY =
 /**
  * הזכויות מדף מידע ששמור במשרד לחלקה (‏planning_sheet_agent_get: העדכני במשרד, והשטח
  * הבנוי של הסוכן/ת). ‏undefined = לא נשאלה שאלה על זכויות, ואז גם החלקה אינה נפתרת.
- * ‏null = אין דף, אין חלקה, או אין מה לחשב: הכפתור עם בקשה ל-PDF.
+ * אחרת הסיבה: ‏no_parcel (כתובת שלא נבדקה בדף), ‏no_sheet (המסד אמר שאין), ‏no_calc
+ * (יש דף ואין ממנו תשובה בטקסט), ‏error. רק no_sheet הופך ל"אין דף, שלחו PDF".
  */
 function savedRights(
   ctx: ToolContext,
   input: Record<string, unknown>,
   parcel: () => Promise<{ gush: string; helka: string } | null>,
-): Promise<string | null> | undefined {
+): Promise<SavedRights> | undefined {
   if (input.rights_question !== true) return undefined;
-  return (async () => {
-    const p = await parcel();
-    if (!p) return null;
-    const { data, error } = await ctx.supabase.rpc("planning_sheet_agent_get",
-      { p_agent: ctx.agent.id, p_gush: p.gush, p_helka: p.helka });
-    if (error) console.warn("planning saved rights:", error.message);
-    if (error || !data?.sheet) return null;
-    const said = builtSqm(input.built_sqm);
+  return (async (): Promise<SavedRights> => {
     try {
+      const p = await parcel();
+      if (!p) return { why: "no_parcel" };
+      const { data, error } = await ctx.supabase.rpc("planning_sheet_agent_get",
+        { p_agent: ctx.agent.id, p_gush: p.gush, p_helka: p.helka });
+      if (error) {
+        console.warn("planning saved rights:", error.message);
+        return { why: "error" };
+      }
+      if (!data?.sheet) return { why: "no_sheet" };
       const answer = rightsAnswer(data.sheet, p.helka,
-        said ?? { main: data.built_main ?? null, service: data.built_service ?? null },
+        builtSqm(input.built_sqm) ?? { main: data.built_main ?? null, service: data.built_service ?? null },
         { saved: true, office: data.office === true });
       console.log("planning saved rights:", answer ? (data.office ? "office" : "own") : "no_calc");
-      return answer;
+      return answer ? { answer } : { why: "no_calc" };
     } catch (err) {
-      console.warn("planning saved rights answer:", err instanceof Error ? err.message : err);
-      return null;
+      console.warn("planning saved rights failed:", err instanceof Error ? err.message : err);
+      return { why: "error" };
     }
   })();
 }

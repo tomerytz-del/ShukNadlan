@@ -9,8 +9,10 @@
 --   מועד השמירה. בתיקו - של הסוכן/ת עצמו/ה. דף של עמית/ה מסומן ‏office = true.
 -- * **השטח הבנוי:** רק מהשורה של הסוכן/ת עצמו/ה. הוא מה שהסוכן/ת הזין/ה, ולא
 --   עובר בין סוכנים.
--- * **שמירת שטח בנוי בלי שורה משלו/ה:** הדף שמוצג (של עמית/ה) מועתק לשורה של
---   הסוכן/ת, ואז השטח נשמר. אחרת המחשבון היה עונה no_sheet על דף שרואים.
+-- * **שמירת שטח בנוי על דף של עמית/ה:** הדף שמוצג מועתק לשורה של הסוכן/ת (גם כשיש
+--   לו/ה שורה עם דף ישן יותר), ואז השטח נשמר. כך השטח הבנוי תמיד לצד הדף שהוזן מולו,
+--   והמחשבון אינו עונה no_sheet על דף שרואים.
+-- * **דף בלי תאריך הפקה** מדורג לפי יום השמירה, ולא מתחת לכל דף עם תאריך.
 -- * סוכן/ת לא פעיל/ה, או של משרד אחר, אינו/ה מקור.
 --
 -- וחלקה לכתובת (‏planning_sheet_parcel_for_address): גבריאלה מקבלת כתובת, והדף
@@ -60,8 +62,11 @@ as $$
        and s.helka = ltrim(coalesce(p_helka, ''), '0')
        and public._planning_same_office(p_agent, s.agent_id)
   ), best as (
+    -- דף בלי תאריך הפקה (השורה לא נקראה) מדורג לפי יום השמירה, ולא מתחת לכל דף עם תאריך:
+    -- אחרת העלאה טרייה כזו הייתה "נשמרת" ונעלמת מאחורי דף ישן של עמית/ה.
     select * from pool
-     order by coalesce(sheet->>'issued', '') desc, mine desc, updated_at desc
+     order by coalesce(sheet->>'issued', to_char(updated_at at time zone 'Asia/Jerusalem', 'YYYY-MM-DD')) desc,
+              mine desc, updated_at desc
      limit 1
   ), own as (
     select * from pool where mine
@@ -81,8 +86,8 @@ revoke all on function public.planning_sheet_agent_get(uuid, text, text) from pu
 grant execute on function public.planning_sheet_agent_get(uuid, text, text) to service_role;
 
 -- ---------------------------------------------------------------------------
--- שמירה. כמו ב-20280129090000, ועוד: שטח בנוי בלי שורה משלו/ה מעתיק את הדף
--- שמוצג לסוכן/ת (של עמית/ה במשרד) לשורה חדשה.
+-- שמירה. כמו ב-20280129090000, ועוד: שטח בנוי על דף של עמית/ה מעתיק את הדף
+-- שמוצג לסוכן/ת לשורה שלו/ה, כדי שהשטח יישמר לצד הדף שהוזן מולו.
 -- ---------------------------------------------------------------------------
 create or replace function public.planning_sheet_agent_put(p_agent uuid, p_gush text, p_helka text,
                                                            p_sheet jsonb, p_built jsonb)
@@ -100,6 +105,7 @@ declare
   v_set_m  boolean := jsonb_typeof(p_built) = 'object' and p_built ? 'main';
   v_set_s  boolean := jsonb_typeof(p_built) = 'object' and p_built ? 'service';
   v_n      int;
+  v_shown  jsonb;
 begin
   if p_agent is null or v_gush !~ '^\d{1,7}$' or v_helka !~ '^\d{1,5}$' then
     return jsonb_build_object('status', 'no_parcel');
@@ -112,17 +118,23 @@ begin
   end if;
 
   if p_sheet is null or jsonb_typeof(p_sheet) = 'null' then
+    -- השטח הבנוי נשמר לצד הדף שהסוכן/ת רואה. כשזה דף של עמית/ה (גם כשיש לו/ה שורה עם דף
+    -- ישן יותר), הדף המוצג נכנס לשורה שלו/ה, וממשיכים לאותה בדיקה ושמירה של דף.
+    v_shown := public.planning_sheet_agent_get(p_agent, v_gush, v_helka);
+    if v_shown is null then return jsonb_build_object('status', 'no_sheet'); end if;
+    if (v_shown->>'office')::boolean is true then
+      p_sheet := v_shown->'sheet';
+    end if;
+  end if;
+
+  if p_sheet is null or jsonb_typeof(p_sheet) = 'null' then
     update public.planning_sheets t
        set built_main    = case when v_set_m then v_main else t.built_main end,
            built_service = case when v_set_s then v_serv else t.built_service end,
            updated_at = now()
      where t.agent_id = p_agent and t.gush = v_gush and t.helka = v_helka;
     get diagnostics v_n = row_count;
-    if v_n > 0 then return jsonb_build_object('status', 'saved'); end if;
-    -- אין שורה משלו/ה: הדף שמוצג לו/ה הוא של עמית/ה במשרד. ממשיכים איתו כאילו נשלח,
-    -- ונכנסים לאותה בדיקה ולאותה שמירה של דף.
-    p_sheet := public.planning_sheet_agent_get(p_agent, v_gush, v_helka)->'sheet';
-    if p_sheet is null then return jsonb_build_object('status', 'no_sheet'); end if;
+    return jsonb_build_object('status', case when v_n > 0 then 'saved' else 'no_sheet' end);
   end if;
 
   v_land := p_sheet->'land';
