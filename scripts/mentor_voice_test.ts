@@ -72,6 +72,7 @@ ok("channel רק בשאלה בקול (coach-ask כותבת כמו קודם)", as
 const ui = read("assets/crm-coach.js");
 ok("probe ל-coach-voice", ui.includes("{ probe: true }"));
 ok("התשובה של ה-probe נשמרת לחשבון עם תוקף", ui.includes("COACH_VOICE_TTL_MS") && ui.includes("'coachVoiceState:' + (currentAgent"));
+ok("כבוי לא נשמר, ושמירה ישנה שלו נזרקת", ui.includes("if (r.ok || code === 'coach_voice_tier'){") && ui.includes("saved.state !== 'off'"));
 ok("coach_voice_tier = מנעול", ui.includes("code === 'coach_voice_tier' ? 'locked'"));
 ok("🎤 רק במצב on", ui.includes("if (coachVoice.state !== 'on') return '';"));
 ok("המנעול מפנה למסלולים", ui.includes('href="/pricing"'));
