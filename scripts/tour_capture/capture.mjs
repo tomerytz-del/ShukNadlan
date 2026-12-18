@@ -8,7 +8,13 @@
 // אבל רק ה-DOM: tour3d.js (המסד, ההרשאות, העורך) ו-supabase-js לא נטענים, והעובד קורא בעצמו ל-
 // Plan3D.start עם הדגם מהעבודה - אותה קריאה ש-tour3d.js עושה לצופה. כך אין תלות בשאילתות של הדף.
 //
+// שלב 4 (שדרוג ובקרה): אחרי captured העובד מבקש מ-tour-package לשדרג כל פנורמה ב-gpt-image-2 (upgrade,
+// כמה במקביל), ומודד בכל תוצאה כמה מהקווים יושבים על קווי הרינדור (line-score.js, בדפדפן). מתחת ל-
+// SCORE_MIN - ניסיון שני עם עובדות מהמודל; אם גם הוא נמוך, הנקודה ממתינה לבדיקה ידנית. המפתח של OpenAI
+// נשאר בשרת: העובד אינו מדבר עם OpenAI.
+//
 // הרצה ב-CI:   node scripts/tour_capture/capture.mjs --job <uuid>        (TOUR_PACKAGE_URL, TOUR_WORKER_SECRET)
+//              --skip-upgrade: רק צילום (שלבים 1-3)
 // הרצה מקומית: node scripts/tour_capture/capture.mjs --fixture <job.json> --out <dir> [--width 2048]
 //   fixture = {model, settings, views, lights, shots} - בלי רשת ובלי העלאה. THREE_FILE טוען את three.min.js
 //   מקובץ מקומי כשאין גישה ל-CDN (three@0.128.0, כמו THREE_SRC ב-assets/tour3d.js).
@@ -24,8 +30,11 @@ const SECRET = process.env.TOUR_WORKER_SECRET || "";
 // כמו THREE_SRC ב-assets/tour3d.js
 const THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js";
 
-const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => (v.startsWith("--") ? a.concat([[v.slice(2), all[i + 1]]]) : a), []));
+const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => (v.startsWith("--") ? a.concat([[v.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true]]) : a), []));
 const WIDTH = Number(args.width) || 4096;
+// הסף נקבע בניסוי על 14 חדרים (17-18.12.2026): נאמנים 83-89%, המצאות 53-67%, ובדפדפן עד 3 נקודות פחות
+const SCORE_MIN = 0.7;
+const UPGRADE_PARALLEL = 4;
 const err = (code, msg) => Object.assign(new Error(msg || code), { code });
 
 async function call(action, body = {}) {
@@ -126,6 +135,49 @@ async function capture(job, sink) {
   }
 }
 
+// שלב 4. כישלון של המודל בנקודה אחת (openai_*) אינו מפיל את העבודה: הנקודה נשארת לבדיקה ידנית.
+// כל שגיאה אחרת (העבודה, ההרשאה) כן.
+async function upgradeAll(jobId, shots, raws) {
+  const browser = await loadChromium().launch({ executablePath: process.env.CHROME_PATH || undefined });
+  try {
+    const page = await browser.newPage();
+    await page.addScriptTag({ path: path.join(ROOT, "scripts/tour_capture/line-score.js") });
+    const dataUrl = (buf) => `data:image/jpeg;base64,${buf.toString("base64")}`;
+    const tryOnce = async (shot, attempt) => {
+      const t0 = Date.now();
+      let r;
+      try {
+        r = await call("upgrade", { job_id: jobId, shot, attempt });
+      } catch (e) {
+        if (!/^openai_|^upload_failed$/.test(e.code || "")) throw e;
+        console.log(`  ${shot.padEnd(10)} ניסיון ${attempt}: ${e.code}`);
+        return null;
+      }
+      const res = await fetch(r.url);
+      if (!res.ok) throw err("upgraded_fetch_failed", `${shot}: ${res.status}`);
+      const out = Buffer.from(await res.arrayBuffer());
+      const score = await page.evaluate(([a, b]) => window.lineScore(a, b), [dataUrl(raws.get(shot)), dataUrl(out)]);
+      console.log(`  ${shot.padEnd(10)} ניסיון ${attempt}: ${(score * 100).toFixed(0)}% (${Math.round((Date.now() - t0) / 1000)}s)`);
+      return score;
+    };
+    const results = {};
+    const queue = [...shots];
+    await Promise.all(Array.from({ length: UPGRADE_PARALLEL }, async () => {
+      for (let id; (id = queue.shift());) {
+        const s1 = await tryOnce(id, 1);
+        if (s1 !== null && s1 >= SCORE_MIN) { results[id] = { score: s1, attempts: 1, pick: 1, review: false }; continue; }
+        const s2 = await tryOnce(id, 2);
+        const pick = s1 === null && s2 === null ? 0 : (s2 ?? -1) >= (s1 ?? -1) ? 2 : 1;
+        const score = pick === 0 ? null : pick === 2 ? s2 : s1;
+        results[id] = { score, attempts: 2, pick, review: !(score >= SCORE_MIN) };
+      }
+    }));
+    return results;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function put(url, buf) {
   for (let i = 0; i < 3; i++) {
     try {
@@ -156,9 +208,11 @@ async function main() {
   const beat = setInterval(() => call("heartbeat", { job_id: args.job }).catch((e) => console.log("heartbeat:", e.message)), 60000);
   // ההעלאה רצה ברקע בזמן שהפנורמה הבאה מתרנדרת; captured רק אחרי שכולן הסתיימו
   const uploads = [];
+  const raws = new Map();
   try {
     await capture(job, async (name, buf) => {
       if (!job.uploads[name]) throw err("upload_failed", `no upload url for ${name}`);
+      raws.set(name, buf);
       const p = put(job.uploads[name], buf);
       p.catch(() => {});
       uploads.push(p);
@@ -166,6 +220,11 @@ async function main() {
     await Promise.all(uploads);
     await call("captured", { job_id: args.job });
     console.log(`✓ ${uploads.length} קבצים בדלי`);
+    if (!args["skip-upgrade"]) {
+      const results = await upgradeAll(args.job, job.shots.map((s) => s.id), raws);
+      const done = await call("upgraded", { job_id: args.job, results });
+      console.log(`✓ שדרוג: ${job.shots.length - done.review.length} אוטומטית${done.review.length ? `, לבדיקה ידנית: ${done.review.join(", ")}` : ""}`);
+    }
   } catch (e) {
     console.error(e);
     await call("fail", { job_id: args.job, error: e.code || "capture_failed" }).catch(() => {});

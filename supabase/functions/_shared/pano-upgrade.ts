@@ -1,0 +1,126 @@
+// ============================================================================
+// pano-upgrade.ts - שלב 4 בהפקת חבילת הסיורים: שדרוג פנורמה גולמית לצילום (docs/virtual-tour-360.md,
+// "שדרוג ובקרה").
+//
+// הפנורמה הגולמית (Plan3D.pano, לבנה) נשלחת ל-gpt-image-2 של OpenAI (‏/v1/images/edits) עם פרומפט לפי
+// סוג החלל והעיר. מה שנלמד בניסוי על 14 החדרים של דירה 19 (17-18.12.2026) ונכנס לכאן:
+//   * gpt-image-2 נאמן לקירות ולפתחים יותר מ-Gemini, וברוב החדרים גם יותר מ-Higgsfield.
+//   * בחדרים קטנים בלי חלון הוא ממציא חלון (מראה שהפכה לחלון, פתח עם מעקה). הניסיון החוזר מוסיף
+//     `notes`: כמה חלונות ודלתות יש בחלל לפי המודל (Shot.openings), כעובדות שגוברות.
+//   * אין חפצים ואין חומרים קבועים בפרומפט: "מכונת כביסה" בחדר הכביסה וריצוף במרפסת שינו את מה
+//     שנראה ברינדור. הריצוף נשאר של הרינדור, רק נעשה אמיתי.
+//   * הנוף מהחלון לפי העיר. נוף שלא כתוב מקבל ים, גם בעפולה.
+// ============================================================================
+import type { Shot } from "./tour-shots.ts";
+import { logAiUsage, openaiRow } from "./ai-usage.ts";
+
+export const UPGRADE_MODEL = "gpt-image-2";
+/** ‏2048x1024 הוא 2:1, כמו הפנורמה. התקבל ב-API הישיר בניסוי */
+export const UPGRADE_SIZE = "2048x1024";
+// ‏~62 שניות בניסוי. התקרה משאירה את הקריאה כולה (הורדה, מודל, העלאה) מתחת ל-150 שניות של פונקציה
+const OPENAI_TIMEOUT_MS = 120_000;
+
+/** סוג החלל לפי מזהה הנקודה (tour-shots.ts, IDS): bed2, hall_2 → bed, hall */
+const ROOMS: Record<string, { name: string; look: string; outdoor?: boolean }> = {
+  living: { name: "living room", look: "soft fabric sofa, textured off-white walls, sheer curtains on the existing windows" },
+  kitchen: { name: "open-plan kitchen", look: "matte kitchen cabinets with a stone countertop" },
+  hall: { name: "entrance hallway", look: "off-white textured walls, interior doors in the colour of the render" },
+  wing: { name: "bedroom-wing corridor", look: "off-white textured walls, interior doors in the colour of the render" },
+  mamad: { name: "reinforced safe room used as a study", look: "off-white walls, a heavy steel blast window" },
+  bed: { name: "bedroom", look: "soft bedding, textured off-white walls" },
+  master: { name: "master bedroom", look: "soft linen bedding, textured off-white walls" },
+  bath: { name: "family bathroom", look: "porcelain wall tiles, white sanitary ware, matte black fixtures" },
+  mbath: { name: "en-suite shower room", look: "porcelain wall tiles, glass shower screen, white sanitary ware" },
+  wc: { name: "guest toilet", look: "porcelain tiles, white toilet and small basin" },
+  laundry: { name: "laundry room", look: "simple white cabinets" },
+  balcony: { name: "apartment balcony", look: "the railing as in the render", outdoor: true },
+  service: { name: "small open-air utility balcony", look: "the railing as in the render", outdoor: true },
+  room: { name: "room", look: "textured off-white walls" },
+};
+
+/** הנוף מהחלונות לפי עיר. עיר שאינה כאן מקבלת נוף עירוני כללי, ולעולם לא ים */
+const VIEWS: Record<string, string> = {
+  "עפולה": "an inland Israeli city view in the Jezreel Valley (Afula): low residential buildings, rooftops, trees, flat green fields, distant hills",
+};
+const DEFAULT_VIEW = "an inland Israeli residential neighbourhood: low residential buildings, rooftops, trees";
+
+export function roomOf(shotId: string): string {
+  const base = shotId.replace(/_\d+$/, "").replace(/^bed\d+$/, "bed");
+  return ROOMS[base] ? base : "room";
+}
+
+/** מה שיש בחלל לפי המודל, במילים. רק בניסיון החוזר (הניסוי: הפך 53% ל-78% ברחצה) */
+export function roomNotes(shot: Pick<Shot, "openings">): string {
+  // בלי ספירה אין עובדות: "אין חלון" על סלון היה מוחק לו את החלונות
+  const o = shot.openings;
+  if (!o) return "";
+  const count = (n: number, one: string, many: string) => `${n === 1 ? "one" : n} ${n === 1 ? one : many}`;
+  const parts = [
+    o.w ? `This room has exactly ${count(o.w, "window", "windows")}.` : "This room has NO window at all.",
+    o.s ? `It has ${count(o.s, "glass sliding door", "glass sliding doors")}.` : "",
+    o.d ? `It has ${count(o.d, "door or doorway", "doors or doorways")}; through a doorway the next room stays as it is in the render.` : "",
+    "Every other wall area is a solid wall, also at the left and right edges of the panorama.",
+    "A mirror stays a mirror, a cabinet stays a cabinet; nothing becomes a window or an opening.",
+  ];
+  return parts.filter(Boolean).join(" ");
+}
+
+export function promptFor(shotId: string, city: string, notes = ""): string {
+  const r = ROOMS[roomOf(shotId)];
+  return [
+    `Edit this equirectangular 360 panorama of an apartment ${r.name}: keep EXACTLY the same geometry, camera position,`,
+    "layout, furniture and fixture positions, walls, windows, doors, openings and proportions, and keep the left and",
+    "right edges seamlessly matching. Turn the plain CG render into a photorealistic, warm, inviting interior",
+    `photograph: ${r.look}; keep the floor material and colour of the render, only make it real; soft natural daylight,`,
+    "high-end real estate photography look.",
+    `Every window or opening to the outside shows ${VIEWS[city] ?? DEFAULT_VIEW}, clear blue sky - absolutely NO sea, NO lake, NO water.`,
+    r.outdoor ? "" : "Where the render shows no ceiling, complete a plain white ceiling with recessed spot lights.",
+    "Do not add or remove furniture, appliances or built-in elements, no people, no text or watermarks.",
+    "STRICT: every wall area that is solid in the render stays a solid wall - do NOT add any window, glass, curtain,",
+    "blind or opening that is not in the render, and do not move, widen or remove any existing window or door;",
+    "every door in the render stays clearly visible as a door. Curtains only on windows that already exist.",
+    notes ? `Facts about this room that override anything else: ${notes}` : "",
+    "Output the full 2:1 equirectangular panorama.",
+  ].filter(Boolean).join(" ");
+}
+
+export type UpgradeResult =
+  | { ok: true; bytes: Uint8Array }
+  | { ok: false; error: string };
+
+/** קריאה אחת ל-gpt-image-2. שגיאה חוזרת כקוד (‏openai_<code>), בלי גוף התשובה ובלי הכתובת */
+export async function upgradePano(bytes: Uint8Array, prompt: string, key: string): Promise<UpgradeResult> {
+  const form = new FormData();
+  form.append("model", UPGRADE_MODEL);
+  form.append("image[]", new Blob([bytes.buffer as ArrayBuffer], { type: "image/jpeg" }), "pano.jpg");
+  form.append("prompt", prompt);
+  form.append("size", UPGRADE_SIZE);
+  form.append("quality", "high");
+  form.append("output_format", "jpeg");
+  form.append("n", "1");
+  let res: Response;
+  try {
+    res = await fetch("https://api.openai.com/v1/images/edits", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}` },
+      body: form,
+      signal: AbortSignal.timeout(OPENAI_TIMEOUT_MS),
+    });
+  } catch (e) {
+    return { ok: false, error: (e as Error)?.name === "TimeoutError" ? "openai_timeout" : "openai_network" };
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    const code = String(err?.error?.code ?? err?.error?.type ?? res.status).toLowerCase().replace(/[^a-z0-9_]/g, "_");
+    console.error("pano-upgrade openai", res.status, String(err?.error?.message ?? "").slice(0, 300));
+    return { ok: false, error: `openai_${code}`.slice(0, 40) };
+  }
+  const out = await res.json().catch(() => null);
+  logAiUsage(openaiRow("tour_upgrade", UPGRADE_MODEL, out?.usage));
+  const b64 = out?.data?.[0]?.b64_json;
+  if (!b64) return { ok: false, error: "openai_no_image" };
+  // לא base64ToBytes מ-visualization.ts: הוא קורא ל-Deno בטעינה, והבדיקה של הקובץ הזה רצה ב-node
+  const bin = atob(b64), buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return { ok: true, bytes: buf };
+}
