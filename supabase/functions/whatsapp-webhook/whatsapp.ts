@@ -1,7 +1,7 @@
 // עטיפה דקה מעל Meta WhatsApp Cloud API (Graph API).
 // כל הקריאות היוצאות לוואטסאפ עוברות דרך כאן.
 
-import { MediaStageError } from "./media-error.ts";
+import { MediaStageError } from "../_shared/media-error.ts";
 import { encodeNavId, parseNavId, withClick, withClickUrl } from "../_shared/agent-deep-link.ts";
 import { noLongDash } from "../_shared/marketing-copy.ts";
 import { paceRecipient } from "../_shared/wa-pair-pace.ts";

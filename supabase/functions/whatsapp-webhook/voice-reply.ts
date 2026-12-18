@@ -8,13 +8,15 @@
 // מה שנשבר בשקט:
 // * הסימון חייב לרדת לפני המודל (takeQueueMarks). הוא עובר דרך pending_texts
 //   במסד, ואחרי [[rq:n]] כשהתור חוזר.
-// * ב-eleven_v3 סוגריים מרובעים הם הוראות לקול שמבוצעות ולא מוקראות, ולכן
-//   speakableText מוחקת כל [...] ו-<...> - גם כשהן הגיעו מציטוט של מודעה.
+// * ב-eleven_v3 סוגריים מרובעים הם הוראות לקול (_shared/tts.ts, speakableText).
 // * הנמען הוא תמיד השולח של ההודעה הנכנסת (index.ts), לעולם לא טקסט מהתשובה.
 // * התקרות נבדקות **לפני** הקריאה ל-ElevenLabs: אחריה הכסף כבר שולם.
 
-import { israelStartIso } from "./il-time.ts";
-import { MediaStageError } from "./media-error.ts";
+import { israelStartIso } from "../_shared/il-time.ts";
+import { elevenKey, type Speakable, speakableText as speakableFor, synthesize } from "../_shared/tts.ts";
+
+// הניקוי, הבדיקות והקריאה ל-ElevenLabs ב-_shared/tts.ts, משותפים עם המנטור בקול
+export { dropSlashForms, isOgg, type Speakable } from "../_shared/tts.ts";
 
 export type Gender = "male" | "female" | null;
 
@@ -25,56 +27,9 @@ export function genderOf(value: unknown): Gender {
 /** תקרת אורך: מעל כדקה של דיבור (512KB ב-64kbps) וואטסאפ מציג סמל הורדה ולא הודעה קולית. */
 export const VOICE_MAX_CHARS = 550;
 
-/**
- * לוכסן בין שתי מילים בעברית אינו מוקרא: "הלקוח/ה" מתאר אדם שלישי שמינו לא
- * ידוע, "מכירה/השכרה" אינו מגדר בכלל, ו"כשאת/ה" מתהפך בכל כלל של סיומות. לכן לא
- * מנחשים - התשובה יוצאת בכתב. ההוראה במודל (addressNote) אומרת לכתוב בלי
- * לוכסנים כשהתשובה תוקרא. "ו/או" אינו לוכסן כזה והופך ל"או".
- */
-export function dropSlashForms(text: string): string | null {
-  const s = text.replace(/(^|[^\u05D0-\u05EA])ו\/או(?![\u05D0-\u05EA])/g, "$1או");
-  return /[\u05D0-\u05EA]\/[\u05D0-\u05EA]/.test(s) ? null : s;
-}
-
-const URL_RE = /(https?:\/\/|www\.|wa\.me\/|\b[\w-]+\.(co\.il|com|org|net|io|il)\b)/i;
-const EMAIL_RE = /[\w.+-]+@[\w-]+\.[\w.]+/;
-// טלפון: 050-1234567, ‏0501234567, ‏+972..., ‏04-6123456. לא מחיר (1,250,000) ולא שנה.
-const PHONE_RE = /(\+?972[\s-]?|\b0)\d{1,2}[\s-]?\d{3}[\s-]?\d{4}\b/;
-
-export type Speakable = { ok: true; text: string } | { ok: false; reason: string };
-
-/**
- * הטקסט כפי שיוקרא, או סיבה למה התשובה יוצאת כטקסט.
- * לא מוקראים: קישור, מייל, טלפון (מה שהסוכן/ת צריך/ה לראות), לוכסן בין מילים
- * (dropSlashForms), ותשובה ארוכה מהתקרה. מוסרים: סימוני עיצוב, אימוג'י, סוגריים.
- * הסכומים נשארים בספרות - v3 מקריא אותם נכון (מבחן השמיעה, 17.12.2026).
- */
+/** הטקסט כפי שיוקרא בוואטסאפ, בתקרת האורך של הודעה קולית (_shared/tts.ts). */
 export function speakableText(raw: string): Speakable {
-  const text = String(raw || "");
-  if (URL_RE.test(text)) return { ok: false, reason: "link" };
-  if (EMAIL_RE.test(text)) return { ok: false, reason: "email" };
-  if (PHONE_RE.test(text)) return { ok: false, reason: "phone" };
-  let s = text
-    .replace(/\[[^\]\n]*\]/g, " ") // ב-v3: הוראות לקול
-    .replace(/<[^>\n]*>/g, " ")
-    .replace(/\p{Extended_Pictographic}/gu, "")
-    .replace(/[\u200d\ufe0f\u20e3]/g, "")
-    .replace(/[*_~`]/g, "")
-    .replace(/^\s*[-•·]\s+/gm, "")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n{2,}/g, "\n")
-    .trim();
-  const resolved = dropSlashForms(s);
-  if (resolved == null) return { ok: false, reason: "slash" };
-  s = resolved;
-  if (!s) return { ok: false, reason: "empty" };
-  if (s.length > VOICE_MAX_CHARS) return { ok: false, reason: "too_long" };
-  return { ok: true, text: s };
-}
-
-/** קובץ Ogg מתחיל ב-"OggS". כל דבר אחר (JSON של שגיאה) אינו נשלח כשמע. */
-export function isOgg(bytes: Uint8Array): boolean {
-  return bytes.length > 4 && bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53;
+  return speakableFor(raw, VOICE_MAX_CHARS);
 }
 
 /**
@@ -106,13 +61,6 @@ export function addressNote(gender: Gender, speak: boolean): string {
 export function voiceReplyEnabled(): boolean {
   return (Deno.env.get("GABRIELA_VOICE_REPLY") || "").trim().toLowerCase() === "on" && !!elevenKey();
 }
-
-function elevenKey(): string {
-  return (Deno.env.get("ELEVENLABS_API_KEY") || Deno.env.get("ELEVEN_LABS_API_KEY") ||
-    Deno.env.get("XI_API_KEY") || "").trim();
-}
-
-const TTS_TIMEOUT_MS = 25_000;
 
 const VOICE_DAILY_CAP_DEFAULT = 30;
 const VOICE_GLOBAL_CAP_DEFAULT = 1000;
@@ -176,31 +124,8 @@ export async function checkVoiceQuota(db: Db, agentId: string): Promise<VoiceQuo
   }
 }
 
-/**
- * ‏ElevenLabs → Ogg Opus. זורקת MediaStageError("tts") על כל מה שאינו 200 עם Ogg.
- * הקול: דלית, ו-eleven_v3 - החלטת תומר אחרי מבחן השמיעה.
- */
-export async function synthesizeVoice(text: string): Promise<Uint8Array<ArrayBuffer>> {
+/** ‏ElevenLabs → Ogg Opus, בקול של דלית (החלטת תומר אחרי מבחן השמיעה). */
+export function synthesizeVoice(text: string): Promise<Uint8Array<ArrayBuffer>> {
   const voiceId = (Deno.env.get("ELEVENLABS_VOICE_ID") || "MEuFCMd6dNJqQaLoEa8r").trim();
-  const model = (Deno.env.get("ELEVENLABS_VOICE_MODEL") || "eleven_v3").trim();
-  const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}` +
-    "?output_format=opus_48000_64";
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: "POST",
-      headers: { "xi-api-key": elevenKey(), "Content-Type": "application/json", Accept: "audio/ogg" },
-      body: JSON.stringify({ text, model_id: model }),
-      signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
-    });
-  } catch (err) {
-    throw new MediaStageError("tts", null, `voice tts: ${String((err as Error)?.name || err)}`);
-  }
-  if (!res.ok) {
-    // גוף השגיאה ליומן בקיצור. המפתח אינו בו (הוא בכותרת שלנו).
-    throw new MediaStageError("tts", res.status, `voice tts ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
-  }
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (!isOgg(bytes)) throw new MediaStageError("tts", res.status, `voice tts: not ogg (${res.headers.get("content-type")})`);
-  return bytes;
+  return synthesize(text, { voiceId, format: "ogg" });
 }

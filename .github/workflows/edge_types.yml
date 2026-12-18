@@ -32,6 +32,8 @@ on:
       - "scripts/match_feedback_test.ts"
       - "scripts/wa_agent_notify_priority_test.ts"
       - "scripts/office_coach_test.ts"
+      - "scripts/mentor_voice_test.ts"
+      - "scripts/gabriela_voice_reply_test.ts"
       - "scripts/meta_lead_alert_test.ts"
       - "scripts/wa_url_guard_test.ts"
       - "scripts/wa_forward_test.ts"
@@ -66,6 +68,8 @@ on:
       - "scripts/match_feedback_test.ts"
       - "scripts/wa_agent_notify_priority_test.ts"
       - "scripts/office_coach_test.ts"
+      - "scripts/mentor_voice_test.ts"
+      - "scripts/gabriela_voice_reply_test.ts"
       - "scripts/meta_lead_alert_test.ts"
       - "scripts/wa_url_guard_test.ts"
       - "scripts/wa_forward_test.ts"
@@ -185,6 +189,15 @@ jobs:
       # הסגורה (‏docs/coaches.md).
       - name: מאמני ה-AI - מה יוצא למודל ומה נשמר
         run: node --experimental-strip-types scripts/office_coach_test.ts
+
+      # ‏המנטור בקול (coach-voice): מנוי בתשלום בלבד, הגייט לפני כל דבר שעולה
+      # כסף, והתקרה לפני ElevenLabs (docs/mentor-voice-plan.md).
+      - name: המנטור בקול - הגייט, ההקראה והסדר
+        run: node --experimental-strip-types scripts/mentor_voice_test.ts
+
+      # ‏גבריאלה עונה בקול להודעה קולית (docs/voice-reply-spec.md).
+      - name: גבריאלה בקול - הסימון, ההקראה והתקרות
+        run: node --experimental-strip-types scripts/gabriela_voice_reply_test.ts
 
       # התראת וואטסאפ על ליד מטופס מטא: פרמטר תבנית בשורה אחת, נפילה
       # לתבנית ההתראות, ודילוג על ליד ישן או על סוג שאינו ברשימה.

@@ -13,7 +13,7 @@ import {
   speakableText,
   VOICE_MAX_CHARS,
 } from "../supabase/functions/whatsapp-webhook/voice-reply.ts";
-import { israelStartIso } from "../supabase/functions/whatsapp-webhook/il-time.ts";
+import { israelStartIso } from "../supabase/functions/_shared/il-time.ts";
 import { markVoiceNote, nextRequeue, takeQueueMarks as takeVoiceMarks } from "../supabase/functions/whatsapp-webhook/turn-lock.ts";
 
 let failed = 0;

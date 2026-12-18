@@ -81,6 +81,10 @@ GATES = {
     # אותו שם גייט של העוזר: קבוע נפרד בשם זהה ב-whatsapp-webhook/email-intake.ts,
     # עם בדיקת billing_status לפני הקריאה למודל (docs/email-intake.md).
     'העברת מייל לגבריאלה - היא מטפלת בו ועונה לך בוואטסאפ': 'TIER_ALLOWED',
+    # המנטור בקול: הגייט ב-coach-voice לפני התמלול, המודל וההקראה. גבריאלה בקול
+    # בוואטסאפ עוברת ממילא את TIER_ALLOWED של העוזרת (docs/voice-reply-spec.md).
+    'המנטור וגבריאלה בקול - שואלים את המנטור בקול ב-CRM, וגבריאלה עונה בהודעה קולית להודעה קולית':
+        'paidSubscriptionOk',
     'התראות הפעמון גם בוואטסאפ':                   'notification_push_due_agents',
     # הגייט נאכף בטריגר ‏agent_agenda_items_before על כל הוספה (גם מהבוט,
     # שעוקף RLS), ושוב ב-agent_agenda_dispatch לפני כל התראה.
@@ -115,6 +119,7 @@ GATES = {
 EDGE_GATES = {
     'TIER_ALLOWED': 'supabase/functions/whatsapp-webhook/index.ts',
     'findCandidateAgentIds': 'supabase/functions/owner-lead-intake/index.ts',
+    'paidSubscriptionOk': 'supabase/functions/coach-voice/index.ts',
 }
 
 # פונקציות שקיימות בפרודקשן ואין להן קובץ תחת supabase/migrations/, מפני

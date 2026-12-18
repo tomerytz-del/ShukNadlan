@@ -31,8 +31,8 @@ import {
   voiceRepliesOn,
   voiceReplyEnabled,
 } from "./voice-reply.ts";
-import { MediaStageError } from "./media-error.ts";
-import { israelStartIso } from "./il-time.ts";
+import { MediaStageError } from "../_shared/media-error.ts";
+import { israelStartIso } from "../_shared/il-time.ts";
 import { continueImportDeal, parseDealButtonId, prepareImportJob, type ImportDealOutcome } from "./property-import.ts";
 import { prepareLeadImportJob } from "./lead-import.ts";
 import { geocodeAfula, geocodeInCity } from "./geocode.ts";
@@ -74,6 +74,7 @@ import { serviceMarketLabels as marketLabelsOf } from "../_shared/service-market
 import { loadAgency } from "../_shared/agency-lookup.ts";
 import { collapseCreatedPropertyEdits } from "./listing-defaults.ts";
 import { setPairReserve } from "../_shared/wa-pair-pace.ts";
+import { adminAlertDbFor } from "../_shared/admin-alert.ts";
 import { type AdminAlertDb, alertPlatformAdmins, FALLBACK_AGENT_PATH, fallbackReply, isModelCallError, llmErrorText, llmFailureKind, notifyPlatformAdminsOnce, PUBLIC_FALLBACK_SITE } from "./llm-fallback.ts";
 import {
   isLessKeptType,
@@ -595,28 +596,8 @@ async function replyAfterLlmFailure(
   await alertPlatformAdmins(adminAlertDb, kind, detail);
 }
 
-/** התראות למנהלי הפלטפורמה (llm-fallback.ts): כשל מודל, והתקרה של התשובות הקוליות. */
-const adminAlertDb: AdminAlertDb = {
-  recentCount: async (type, title, since) => {
-    const { count } = await supabase.from("notifications")
-      .select("id", { count: "exact", head: true })
-      .eq("type", type)
-      .eq("title", title)
-      .gte("created_at", since);
-    return count ?? 0;
-  },
-  adminIds: async () => {
-    const { data } = await supabase.from("agency_members")
-      .select("id")
-      .eq("is_platform_admin", true)
-      .eq("active", true);
-    return (data || []).map((r) => String(r.id));
-  },
-  insert: async (rows) => {
-    const { error } = await supabase.from("notifications").insert(rows);
-    return error?.message ?? null;
-  },
-};
+/** התראות למנהלי הפלטפורמה (_shared/admin-alert.ts): כשל מודל, והתקרה של התשובות הקוליות. */
+const adminAlertDb: AdminAlertDb = adminAlertDbFor(supabase);
 
 // ---------------------------------------------------------------------------
 // יומן הודעות

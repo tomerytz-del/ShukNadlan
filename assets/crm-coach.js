@@ -375,17 +375,19 @@ function coachAskHtml(kind, questions){
   return `<div class="coach-ask">
     <form class="coach-ask-form" data-coach-ask="${kind}">
       <label class="sr-only" for="${id}">שאלה למנטור</label>
-      <textarea id="${id}" maxlength="300" autocomplete="off" placeholder="שאלה למנטור..." enterkeyhint="send"
+      <textarea id="${id}" maxlength="300" autocomplete="off" placeholder="${coachVoice.rec && coachVoice.rec.kind === kind && coachVoice.rec.from === 'card' ? 'המנטור מקשיב…' : 'שאלה למנטור...'}" enterkeyhint="send"
         rows="${String(st.draft || '').length > 40 ? 3 : 1}"${st.busy ? ' disabled' : ''}>${escapeHtml(st.draft || '')}</textarea>
+      ${coachMicHtml(kind)}
       <button type="submit" aria-label="שליחת השאלה"${st.busy ? ' disabled' : ''}>←</button>
     </form>
+    ${coachVoiceLockHtml()}
     ${sugg.length && !st.q ? `<div class="coach-ask-sugg">${sugg.map(q =>
       `<button type="button" data-coach-q="${kind}" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}</div>` : ''}
     ${st.q ? `<div class="coach-ask-out${st.folded ? ' is-folded' : ''}" aria-live="polite">
       <div class="coach-ask-head"><p class="coach-ask-q">${escapeHtml(st.q)}</p>${coachFoldBtn(kind, st)}</div>
       ${st.folded ? '' : st.busy ? '<p class="coach-ask-a is-busy">המנטור חושב…</p>'
         : st.err ? `<p class="coach-ask-a is-err">${escapeHtml(st.err)}</p>`
-        : `<p class="coach-ask-a">${coachAnswerHtml(st.a)}</p>`}
+        : `${coachVoiceBarHtml(kind, st)}<p class="coach-ask-a">${coachAnswerHtml(st.a)}</p>`}
       ${st.remaining != null && !st.busy && !st.folded ? `<p class="coach-ask-left">${st.remaining
         ? 'נשארו ' + escapeHtml(String(st.remaining)) + ' שאלות להיום' : 'זו הייתה השאלה האחרונה להיום'}</p>` : ''}
     </div>` : ''}
@@ -411,34 +413,375 @@ function coachFoldBtn(kind, st){
     + (st.folded ? 'הצגת התשובה' : 'צמצום') + '</button>';
 }
 
-async function coachAskSend(kind, question){
+/* ‏voice: שאלה בקול (coach-voice) - { audio } כשהגיעה הקלטה (גיבוי Whisper), או {}
+   כשהטקסט מההכתבה בדפדפן. בלי voice - coach-ask, כמו תמיד. */
+async function coachAskSend(kind, question, voice){
   const q = String(question || '').trim();
   const st = coachAsk[kind];
-  if (!q || st.busy) return;
-  if (q.length < 3){ showToast('צריך לכתוב שאלה של כמה מילים לפחות.'); return; }
-  Object.assign(st, { q, a: '', err: '', busy: true, draft: '', folded: false });
+  const audio = voice && voice.audio;
+  if (!st || st.busy || (!q && !audio)) return;
+  if (!audio && q.length < 3){ showToast('צריך לכתוב שאלה של כמה מילים לפחות.'); return; }
+  if (voice) coachVoiceStopPlayback();
+  Object.assign(st, { q: q || '🎤 …', a: '', err: '', busy: true, draft: '', folded: false, voiced: !!voice, hasAudio: false });
   coachRepaint(kind);
+  homeCoachSync();
+  let speech = null;
   try{
     const { data: { session } } = await sb.auth.getSession();
     if (!session) throw { code: 'session_not_found', message: 'session_not_found' };
-    const res = await fetch(SUPABASE_URL + '/functions/v1/coach-ask', {
-      method: 'POST',
-      headers: { 'Content-Type':'application/json', 'apikey': SUPABASE_ANON_KEY, 'Authorization': 'Bearer ' + session.access_token },
-      body: JSON.stringify({ kind, question: q }),
-    });
+    const headers = edgeHeaders(session);
+    let body;
+    if (audio){
+      // ‏multipart: הדפדפן קובע את ה-Content-Type עם ה-boundary
+      delete headers['Content-Type'];
+      body = new FormData();
+      body.append('kind', kind);
+      body.append('speak', coachVoiceMuted() ? '0' : '1');
+      body.append('audio', audio, /mp4|aac/.test(audio.type) ? 'question.m4a' : 'question.webm');
+    } else {
+      body = JSON.stringify(voice ? { kind, question: q, speak: !coachVoiceMuted() } : { kind, question: q });
+    }
+    const res = await fetch(SUPABASE_URL + '/functions/v1/' + (voice ? 'coach-voice' : 'coach-ask'), { method: 'POST', headers, body });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.error){
       if (data.remaining != null) st.remaining = data.remaining;
       throw { code: data.error || String(res.status), message: data.error || ('HTTP ' + res.status) };
     }
+    if (data.question) st.q = data.question;
     st.a = data.answer || '';
     st.remaining = data.remaining;
+    speech = voice && data.audio ? data.audio : null;
+    st.hasAudio = !!speech;
   } catch(err){
     st.err = heErr(err);
   }
   st.busy = false;
   coachRepaint(kind);
+  homeCoachSync();
+  if (speech) coachVoicePlay(kind, speech);
 }
+
+/* ---------- המנטור בקול (docs/mentor-voice-plan.md) ----------
+   🎤 ליד "שליחה" בכרטיס, בשכבה ובשורה שבדף הבית. לחיצה מתחילה להקשיב, שקט של
+   1.6 שניות שולח, לחיצה נוספת שולחת מיד, ✕ מבטל. התשובה מוצגת כמו תמיד, ונשמעת
+   בקול של ארז כשהשאלה נאמרה בקול ("🔇 בלי קול" שומר ב-localStorage).
+   מה שנשבר בשקט:
+   * **מה מוצג נקבע בשרת** (‏probe ל-coach-voice): ‏on = 🎤, ‏coach_voice_tier = מנעול
+     והפניה למסלולים, ‏coach_voice_off = כלום. ‏billing_status אינו נטען לדפדפן,
+     ולכן assistantTierOk לבדו היה מציג 🎤 למנוי/ה שהתשלום שלו/ה נכשל.
+   * **אייפון משמיע רק אחרי מחווה.** ה-AudioContext נפתח בלחיצה על 🎤
+     (coachVoiceUnlock), והתשובה, שמגיעה אחרי כמה שניות, מתנגנת דרכו.
+   * הכתבה בדפדפן קודם (‏he-IL, הטקסט נכתב בשדה תוך כדי); בלי הכתבה, בדפדפן בתוך
+     אפליקציה, או כשההכתבה נכשלה לפני שנשמע דבר - הקלטה (MediaRecorder) שנשלחת
+     לתמלול בשרת. ההקלטה לא נשמרת בשום מקום.
+   * לשונית ברקע: ההקלטה מתבטלת וההשמעה נעצרת, לא ממשיכות בשקט. */
+const coachVoice = { state: 'unknown', probing: false, rec: null, ctx: null, buf: null, src: null, kind: null, paused: false };
+const COACH_VOICE_MUTE_KEY = 'coachVoiceMute';
+const COACH_VOICE_SILENCE_MS = 1600;
+const COACH_VOICE_MAX_MS = 60000;
+
+function coachVoiceMuted(){
+  try { return localStorage.getItem(COACH_VOICE_MUTE_KEY) === '1'; } catch(_){ return false; }
+}
+
+/* פעם אחת בטעינה (ובלשונית - sessionStorage). תקלת רשת אינה נשמרת ותיבדק שוב. */
+async function coachVoiceProbe(){
+  if (coachVoice.state !== 'unknown' || coachVoice.probing) return;
+  try {
+    const saved = sessionStorage.getItem('coachVoiceState');
+    if (saved){ coachVoice.state = saved; coachRepaintAll(); homeCoachSync(); return; }
+  } catch(_){}
+  coachVoice.probing = true;
+  let r;
+  try { r = await edgeCall(SUPABASE_URL + '/functions/v1/coach-voice', { probe: true }); }
+  catch(_){ r = { ok: false, data: {} }; }
+  coachVoice.probing = false;
+  const code = r.data && r.data.error;
+  coachVoice.state = r.ok ? 'on' : code === 'coach_voice_tier' ? 'locked' : 'off';
+  if (r.ok || code === 'coach_voice_tier' || code === 'coach_voice_off'){
+    try { sessionStorage.setItem('coachVoiceState', coachVoice.state); } catch(_){}
+  }
+  if (coachVoice.state !== 'off'){ coachRepaintAll(); homeCoachSync(); }
+}
+
+/* 🎤 בכרטיס: ‏rec = ההקלטה שרצה עכשיו בכרטיס הזה (● שולח, ✕ מבטל) */
+function coachMicHtml(kind){
+  if (coachVoice.state === 'unknown') coachVoiceProbe();
+  if (coachVoice.state !== 'on') return '';
+  const st = coachAsk[kind] || {};
+  const rec = coachVoice.rec && coachVoice.rec.kind === kind && coachVoice.rec.from === 'card';
+  return rec
+    ? `<button type="button" class="coach-mic-x" data-coach-mic-x aria-label="ביטול ההקלטה">✕</button>`
+      + `<button type="button" class="coach-mic is-rec" data-coach-mic="${kind}" aria-label="שליחת השאלה עכשיו">●</button>`
+    : `<button type="button" class="coach-mic" data-coach-mic="${kind}" aria-label="שאלה בקול"${st.busy ? ' disabled' : ''}>🎤</button>`;
+}
+
+/* במסלול בלי קול: מנעול והפניה, ולא כפתור שמחזיר שגיאה */
+function coachVoiceLockHtml(){
+  return coachVoice.state === 'locked'
+    ? '<p class="coach-ask-left">🔒 שאלה בקול למנטור זמינה ב-PROFESSIONAL וב-Elite. <a href="/pricing" target="_blank" rel="noopener">למסלולים</a></p>'
+    : '';
+}
+
+/* נגן מעל התשובה, רק כשהשאלה נאמרה בקול */
+function coachVoiceBarHtml(kind, st){
+  if (!st.voiced || st.busy || st.err || st.folded || !st.a) return '';
+  const muted = coachVoiceMuted();
+  const playing = coachVoice.kind === kind && coachVoice.src && !coachVoice.paused;
+  return `<div class="coach-voice-bar">`
+    + (st.hasAudio && !muted ? `<button type="button" data-coach-play="${kind}">${playing ? '⏸ עצירה' : '▶ השמעה'}</button>` : '')
+    + `<button type="button" data-coach-mute aria-pressed="${muted}">${muted ? '🔊 עם קול' : '🔇 בלי קול'}</button></div>`;
+}
+
+function coachVoicePaint(kind){
+  if (kind) coachRepaint(kind); else coachRepaintAll();
+  homeCoachSync();
+}
+
+/* בתוך הלחיצה: אייפון פותח את השמע רק במחווה של המשתמש/ת */
+function coachVoiceUnlock(){
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  if (!coachVoice.ctx) coachVoice.ctx = new AC();
+  if (coachVoice.ctx.state === 'suspended') coachVoice.ctx.resume().catch(() => {});
+  return coachVoice.ctx;
+}
+
+function coachVoiceStopPlayback(){
+  const src = coachVoice.src;
+  coachVoice.src = null;
+  coachVoice.paused = false;
+  if (src) try { src.stop(); } catch(_){}
+  if (coachVoice.ctx && coachVoice.ctx.state === 'suspended') coachVoice.ctx.resume().catch(() => {});
+}
+
+function coachVoiceStart(){
+  const ctx = coachVoice.ctx;
+  if (!ctx || !coachVoice.buf) return;
+  coachVoiceStopPlayback();
+  const src = ctx.createBufferSource();
+  src.buffer = coachVoice.buf;
+  src.connect(ctx.destination);
+  src.onended = () => {
+    if (coachVoice.src !== src) return;
+    coachVoice.src = null;
+    coachVoicePaint(coachVoice.kind);
+  };
+  src.start();
+  coachVoice.src = src;
+  coachVoicePaint(coachVoice.kind);
+}
+
+async function coachVoicePlay(kind, b64){
+  const ctx = coachVoiceUnlock();
+  if (!ctx || coachVoiceMuted()) return;
+  try {
+    const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    coachVoice.buf = await ctx.decodeAudioData(bytes.buffer);
+    coachVoice.kind = kind;
+    if (!document.hidden) coachVoiceStart();
+  } catch(_){
+    coachVoice.buf = null;
+    const st = coachAsk[kind];
+    if (st){ st.hasAudio = false; coachVoicePaint(kind); }
+  }
+}
+
+/* ▶ / ⏸: עצירה היא השהיה (suspend) ולא סוף, כדי שההמשך יתחיל מאותו מקום */
+function coachVoiceToggle(kind){
+  const ctx = coachVoice.ctx;
+  if (!ctx || !coachVoice.buf || coachVoice.kind !== kind) return;
+  if (coachVoice.src && !coachVoice.paused){ coachVoice.paused = true; ctx.suspend().catch(() => {}); }
+  else if (coachVoice.src){ coachVoice.paused = false; ctx.resume().catch(() => {}); }
+  else coachVoiceStart();
+  coachVoicePaint(kind);
+}
+
+function coachMicTarget(rec){
+  if (rec.from === 'home') return document.getElementById('homeAskInput');
+  return document.querySelector(`[data-coach-ask="${rec.kind}"] textarea`);
+}
+
+/* הטקסט שנשמע עד עכשיו - בשדה, בלי ציור מחדש (שהיה מאפס את המיקוד) */
+function coachMicWrite(rec, text){
+  const st = coachAsk[rec.kind];
+  if (st && rec.from === 'card') st.draft = text;
+  const el = coachMicTarget(rec);
+  if (!el) return;
+  el.value = text;
+  if (rec.from === 'home') el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function coachMicStart(kind, from){
+  if (coachVoice.rec || !kind || !coachAsk[kind] || coachAsk[kind].busy) return;
+  coachVoiceUnlock();
+  coachVoiceStopPlayback();
+  if (from === 'home') homeAskTyper.stop();
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const inApp = /FBAN|FBAV|Instagram|Line\/|TikTok|Snapchat/i.test(navigator.userAgent || '');
+  if (SR && !inApp) coachDictate(kind, from, SR);
+  else coachRecord(kind, from);
+}
+
+/* סוף ההקלטה, בשני המסלולים: מנקה, מצייר, ואז שולח או לא */
+function coachMicEnd(rec){
+  clearTimeout(rec.timer);
+  if (coachVoice.rec === rec) coachVoice.rec = null;
+  if (rec.from === 'home'){ const el = coachMicTarget(rec); if (el){ el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); } }
+  else if (coachAsk[rec.kind]) coachAsk[rec.kind].draft = '';
+  coachVoicePaint(rec.kind);
+}
+
+function coachDictate(kind, from, SR){
+  const r = new SR();
+  r.lang = 'he-IL';
+  r.interimResults = true;
+  r.continuous = true;
+  let final = '', interim = '', done = false, heard = false, silence = 0;
+  const rec = { kind, from };
+  const text = () => (final + ' ' + interim).replace(/\s+/g, ' ').trim();
+  const finish = send => {
+    if (done) return;
+    done = true;
+    clearTimeout(silence);
+    try { r.abort(); } catch(_){}
+    const q = text();
+    coachMicEnd(rec);
+    if (!send) return;
+    if (q.length >= 3) coachAskSend(kind, q, {});
+    else showToast(heErr({ code: 'coach_voice_silent' }));
+  };
+  rec.stop = () => finish(true);
+  rec.cancel = () => finish(false);
+  r.onresult = e => {
+    interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++){
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) final += t + ' '; else interim += t;
+    }
+    heard = heard || !!text();
+    coachMicWrite(rec, text());
+    clearTimeout(silence);
+    silence = setTimeout(() => finish(true), COACH_VOICE_SILENCE_MS);
+  };
+  r.onerror = e => {
+    if (done) return;
+    // שירות ההכתבה לא זמין (רשת, מדיניות) לפני שנשמע דבר - הקלטה ותמלול בשרת
+    if (!heard && ['network', 'service-not-allowed', 'language-not-supported'].includes(e.error)){
+      done = true;
+      coachMicEnd(rec);
+      coachRecord(kind, from);
+      return;
+    }
+    const why = e.error;
+    finish(false);
+    if (why === 'not-allowed') showToast('צריך לאשר גישה למיקרופון בדפדפן.');
+    else if (why === 'no-speech') showToast(heErr({ code: 'coach_voice_silent' }));
+    else if (why !== 'aborted') showToast('ההקלטה נעצרה. אפשר לנסות שוב או לכתוב את השאלה.');
+  };
+  // ספארי מסיים לבד אחרי שתיקה: מה שנשמע עד אז נשלח
+  r.onend = () => finish(true);
+  rec.timer = setTimeout(() => finish(true), COACH_VOICE_MAX_MS);
+  coachVoice.rec = rec;
+  coachVoicePaint(kind);
+  try { r.start(); }
+  catch(_){ done = true; coachMicEnd(rec); coachRecord(kind, from); }
+}
+
+/* שקט אחרי דיבור: עוצמה (RMS) מתחת לסף במשך COACH_VOICE_SILENCE_MS. בלי
+   AudioContext - אין זיהוי שקט, ושולחים בלחיצה או בתקרה. */
+function coachSilenceWatch(stream, onSilence){
+  const ctx = coachVoice.ctx;
+  if (!ctx) return () => {};
+  const node = ctx.createMediaStreamSource(stream);
+  const an = ctx.createAnalyser();
+  an.fftSize = 1024;
+  node.connect(an);
+  const data = new Uint8Array(an.fftSize);
+  let spoke = false, quietSince = 0;
+  const iv = setInterval(() => {
+    an.getByteTimeDomainData(data);
+    let sum = 0;
+    for (let i = 0; i < data.length; i++){ const v = (data[i] - 128) / 128; sum += v * v; }
+    const loud = Math.sqrt(sum / data.length) > 0.03;
+    const now = Date.now();
+    if (loud){ spoke = true; quietSince = 0; }
+    else if (spoke){ quietSince = quietSince || now; if (now - quietSince >= COACH_VOICE_SILENCE_MS) onSilence(); }
+  }, 100);
+  return () => { clearInterval(iv); try { node.disconnect(); } catch(_){} };
+}
+
+async function coachRecord(kind, from){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){
+    showToast('הדפדפן הזה לא תומך בשאלה בקול. אפשר לכתוב את השאלה.');
+    return;
+  }
+  const rec = { kind, from };
+  coachVoice.rec = rec;
+  coachVoicePaint(kind);
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch(_){
+    coachMicEnd(rec);
+    showToast('צריך לאשר גישה למיקרופון בדפדפן.');
+    return;
+  }
+  if (coachVoice.rec !== rec){ stream.getTracks().forEach(t => t.stop()); return; } // בוטל בזמן ההמתנה לאישור
+  const mr = new MediaRecorder(stream);
+  const chunks = [];
+  let done = false, send = false, stopWatch = () => {};
+  mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  mr.onstop = () => {
+    stream.getTracks().forEach(t => t.stop());
+    stopWatch();
+    if (!send) return;
+    const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
+    if (blob.size < 2000){ showToast(heErr({ code: 'coach_voice_silent' })); return; }
+    coachAskSend(kind, '', { audio: blob });
+  };
+  const finish = yes => {
+    if (done) return;
+    done = true;
+    send = yes;
+    coachMicEnd(rec);
+    try { mr.stop(); } catch(_){ stream.getTracks().forEach(t => t.stop()); stopWatch(); }
+  };
+  rec.stop = () => finish(true);
+  rec.cancel = () => finish(false);
+  rec.timer = setTimeout(() => finish(true), COACH_VOICE_MAX_MS);
+  stopWatch = coachSilenceWatch(stream, () => finish(true));
+  mr.start();
+}
+
+(function wireCoachVoice(){
+  document.addEventListener('click', e => {
+    const mic = e.target.closest('[data-coach-mic]');
+    if (mic){
+      if (coachVoice.rec){ coachVoice.rec.stop(); return; }
+      const home = mic.dataset.coachMic === 'home';
+      coachMicStart(home ? homeAskKind() : mic.dataset.coachMic, home ? 'home' : 'card');
+      return;
+    }
+    if (e.target.closest('[data-coach-mic-x]')){ if (coachVoice.rec) coachVoice.rec.cancel(); return; }
+    const play = e.target.closest('[data-coach-play]');
+    if (play){ coachVoiceUnlock(); coachVoiceToggle(play.dataset.coachPlay); return; }
+    if (e.target.closest('[data-coach-mute]')){
+      const muted = !coachVoiceMuted();
+      try { localStorage.setItem(COACH_VOICE_MUTE_KEY, muted ? '1' : '0'); } catch(_){}
+      if (muted) coachVoiceStopPlayback();
+      coachVoicePaint();
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    if (coachVoice.rec) coachVoice.rec.cancel();
+    if (coachVoice.src && !coachVoice.paused){
+      coachVoice.paused = true;
+      if (coachVoice.ctx) coachVoice.ctx.suspend().catch(() => {});
+      coachVoicePaint(coachVoice.kind);
+    }
+  });
+})();
 
 /* ---------- "סמן כבוצע" ----------
    ‏coach_action_done (20270601160000) בודקת שהשורה של הקורא/ת. אופטימי:
@@ -644,6 +987,7 @@ function homeCoachSync(){
   const input = document.getElementById('homeAskInput');
   if (send) send.disabled = !!st.busy;
   if (input) input.disabled = !!st.busy;
+  homeMicSync(row, send, input, st);
 
   const out = document.getElementById('homeAskOut');
   if (out){
@@ -653,11 +997,34 @@ function homeCoachSync(){
       out.innerHTML = `<div class="head"><p class="q">${escapeHtml(st.q)}</p>${coachFoldBtn(kind, st)}</div>`
         + (st.folded ? '' : st.busy ? '<p class="a is-busy">המנטור חושב…</p>'
           : st.err ? `<p class="a is-err">${escapeHtml(st.err)}</p>`
-          : `<p class="a">${coachAnswerHtml(st.a)}</p>`)
+          : `${coachVoiceBarHtml(kind, st)}<p class="a">${coachAnswerHtml(st.a)}</p>`)
         + (st.remaining != null && !st.busy && !st.folded ? `<p class="left">${st.remaining
             ? 'נשארו ' + escapeHtml(String(st.remaining)) + ' שאלות להיום' : 'זו הייתה השאלה האחרונה להיום'}</p>` : '');
     }
   }
+}
+
+/* 🎤 ו-✕ בשורה שבדף הבית. נוצרים פעם אחת לפני "שליחה" (השורה עצמה ב-crm.html
+   נבנית פעם אחת, וציור מחדש היה מוחק את מה שמוקלד). */
+function homeMicSync(row, send, input, st){
+  if (coachVoice.state === 'unknown') coachVoiceProbe();
+  let mic = row.querySelector('.home-ask-mic'), x = row.querySelector('.home-ask-mic-x');
+  if (coachVoice.state === 'on' && !mic && send){
+    x = document.createElement('button');
+    x.type = 'button'; x.className = 'home-ask-mic-x'; x.dataset.coachMicX = ''; x.setAttribute('aria-label', 'ביטול ההקלטה'); x.textContent = '✕';
+    mic = document.createElement('button');
+    mic.type = 'button'; mic.className = 'home-ask-mic'; mic.dataset.coachMic = 'home';
+    send.before(x, mic);
+  }
+  if (!mic) return;
+  const rec = !!(coachVoice.rec && coachVoice.rec.from === 'home');
+  mic.hidden = coachVoice.state !== 'on';
+  mic.disabled = !!st.busy;
+  mic.classList.toggle('is-rec', rec);
+  mic.textContent = rec ? '●' : '🎤';
+  mic.setAttribute('aria-label', rec ? 'שליחת השאלה עכשיו' : 'שאלה בקול');
+  if (x) x.hidden = !rec;
+  if (input) input.placeholder = rec ? 'המנטור מקשיב…' : 'שאלו את המנטור כל שאלה מקצועית';
 }
 
 /* ---------- השאלות המתחלפות בשדה ----------

@@ -317,7 +317,31 @@ select created_at::date day, kind, count(*), sum(input_tokens) i, sum(output_tok
   from coach_questions group by 1, 2 order by 1 desc, 2;
 ```
 
-**בקול (תכנון, 18.12.2026):** כפתור 🎤 שאלה בקול ותשובה בקול של ארז, דרך אותה `askCoach`. התוכנית: [`mentor-voice-plan.md`](mentor-voice-plan.md).
+### בקול (`coach-voice`, 18.12.2026)
+
+כפתור 🎤 ליד "שליחה" בכרטיס, בשכבה ובשורה שבדף הבית. שאלה בקול, ותשובה בטקסט ובקול של ארז (ElevenLabs).
+**כבוי עד `MENTOR_VOICE=on`** בסודות של Supabase. התוכנית וההחלטות: [`mentor-voice-plan.md`](mentor-voice-plan.md).
+
+| מה | איפה | מה שנשבר בשקט |
+| --- | --- | --- |
+| המסלול | `paidSubscriptionOk` (‏`_shared/paid-tier.ts`) ב-`coach-voice` | PROFESSIONAL ו-Elite בחשבון בתשלום בלבד, **לפני** התמלול, המודל וההקראה. המנטור בטקסט נשאר לכל המסלולים |
+| מה מוצג ב-CRM | ‏`coachVoiceProbe` ב-`assets/crm-coach.js` שואלת את `coach-voice` פעם אחת בלשונית | ‏`on` = 🎤, ‏`coach_voice_tier` = מנעול והפניה ל-`/pricing`, ‏`coach_voice_off` = כלום. ‏`billing_status` אינו נטען לדפדפן |
+| השאלה | הכתבה בדפדפן (‏`he-IL`), ובלעדיה הקלטה שנשלחת ל-Whisper | ההקלטה לא נשמרת. שקט של 1.6 שניות שולח, ✕ מבטל, תקרה של דקה |
+| התשובה | `askCoach(..., { voice: true })` | ההוראה המדוברת (‏`spokenAnswerNote`) בטקסט של השאלה, **לא** ב-`askSystemPrompt` - אחרת המטמון נשבר |
+| ההקראה | `_shared/tts.ts` (‏`synthesize`, mp3) | תשובה שלא ניתנת להקראה, התקרה או כשל = `audio: null` והתשובה מוצגת. לעולם לא שגיאה בגלל הקול |
+| אייפון | `coachVoiceUnlock` בלחיצה על 🎤 | השמע מתנגן דרך AudioContext שנפתח במחווה; בלעדיה התשובה שמגיעה אחרי כמה שניות לא נשמעת |
+| היומן | `coach_questions.channel` / `tts_chars` / `audio_skipped` | ‏`tts_chars` נכתב **לפני** ElevenLabs, ולכן גם ניסיון שנכשל נספר בתקרה |
+| התקרה | `mentor_voice_daily_global_cap` (500 ליום) | מעליה טקסט בלבד, והתראה אחת ביום למנהלי הפלטפורמה. המכסה האישית היא המכסה של השאלות (10 ליום, משותפת) |
+
+```sql
+-- שבועיים אחרי ההדלקה (mentor-voice-plan.md, סעיף 8)
+select created_at::date as day, count(*) filter (where channel = 'voice') as voice,
+       count(*) filter (where channel = 'voice' and audio_skipped is null) as spoken,
+       count(distinct agent_id) filter (where channel = 'voice') as agents
+  from coach_questions where created_at > now() - interval '14 days' group by 1 order by 1;
+```
+
+הזמן לכל שלב בלוג: `coach voice <agent> chars= stt_ms= llm_ms= tts_ms= total_ms=`. הבדיקה: `scripts/mentor_voice_test.ts`.
 
 ## הידע המקצועי (`_shared/coach/playbook.ts`)
 

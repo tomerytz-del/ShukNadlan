@@ -2,6 +2,10 @@
 // יתרת Anthropic שנגמרה אינה "נסו שוב בעוד רגע": ניסיון חוזר לא יעזור.
 // אין כאן תור שמעבד מחדש הודעה שנשמרה, ולכן הנוסח לא מבטיח שנחזור אליה.
 
+import { type AdminAlertDb, notifyPlatformAdminsOnce } from "../_shared/admin-alert.ts";
+
+export { type AdminAlertDb, notifyPlatformAdminsOnce } from "../_shared/admin-alert.ts";
+
 export type LlmFailureKind = "billing" | "transient" | "other";
 export type FallbackAudience = "agent" | "visitor";
 
@@ -68,14 +72,6 @@ export function adminAlertTitle(kind: LlmFailureKind): string {
   return "גבריאלה: קריאת המודל נכשלה";
 }
 
-/** שאילתות שהוובהוק ממלא מול supabase. הקובץ עצמו לא מייבא את הלקוח. */
-export interface AdminAlertDb {
-  /** כמה התראות מאותו סוג ואותה כותרת נכתבו מאז `since`. */
-  recentCount(type: string, title: string, sinceIso: string): Promise<number>;
-  adminIds(): Promise<string[]>;
-  insert(rows: { agent_id: string; type: string; title: string; body: string }[]): Promise<string | null>;
-}
-
 /**
  * התראה אחת למנהלי הפלטפורמה, לא בכל הודעה. כפילות של אותה כותרת ב-6 שעות
  * נבלעת. יתרה שנגמרה הולכת ל-budget_alert; כשל מודל אחר ל-ops_alert.
@@ -92,27 +88,4 @@ export async function alertPlatformAdmins(
     body: detail,
     sinceIso: new Date(Date.now() - 6 * 3600_000).toISOString(),
   });
-}
-
-/**
- * התראה למנהלי הפלטפורמה, אלא אם התראה עם אותו סוג ואותה כותרת כבר נכתבה מאז
- * `sinceIso`. הכפילות נבדקת לפני הכתיבה ואינה אטומית: שתי הודעות באותו רגע
- * יכולות לשלוח שתיים - מספיק להתראה תפעולית. גם התקרה היומית של התשובות
- * הקוליות עוברת כאן (index.ts, replyVoice).
- */
-export async function notifyPlatformAdminsOnce(
-  db: AdminAlertDb,
-  alert: { type: string; title: string; body: string; sinceIso: string },
-): Promise<void> {
-  const { type, title, sinceIso } = alert;
-  try {
-    if (await db.recentCount(type, title, sinceIso) > 0) return;
-    const ids = await db.adminIds();
-    if (!ids.length) return;
-    const body = alert.body.replace(/\s+/g, " ").slice(0, 300);
-    const err = await db.insert(ids.map((agent_id) => ({ agent_id, type, title, body })));
-    if (err) console.error("gabriela admin alert failed", err);
-  } catch (err) {
-    console.error("gabriela admin alert failed", err);
-  }
 }

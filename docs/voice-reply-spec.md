@@ -377,11 +377,11 @@ ElevenLabs.
 | קובץ | מה |
 | --- | --- |
 | `whatsapp-webhook/turn-lock.ts` | הסימון `[[vn]]` לצד `[[rq:n]]` (‏`markVoiceNote`, `takeQueueMarks`) |
-| `whatsapp-webhook/voice-reply.ts` | מה מותר להקריא (`speakableText`), לשון הפנייה (`resolveGenderSlashes`, `addressNote`), התקרות (`checkVoiceQuota`), והקריאה ל-ElevenLabs (`synthesizeVoice`) |
-| `whatsapp-webhook/whatsapp.ts` | `uploadMedia` (‏`/{phone_number_id}/media`) ו-`sendVoiceNote` (‏`audio.voice: true`). כל `postMessage` זורק `MediaStageError` (‏`media-error.ts`) עם הסטטוס |
+| `whatsapp-webhook/voice-reply.ts` | לשון הפנייה (`addressNote`), התקרות (`checkVoiceQuota`), ו-`synthesizeVoice` (דלית, Ogg). הניקוי (`speakableText`, `dropSlashForms`) והקריאה ל-ElevenLabs ב-`_shared/tts.ts`, משותפים עם המנטור בקול |
+| `whatsapp-webhook/whatsapp.ts` | `uploadMedia` (‏`/{phone_number_id}/media`) ו-`sendVoiceNote` (‏`audio.voice: true`). כל `postMessage` זורק `MediaStageError` (‏`_shared/media-error.ts`) עם הסטטוס |
 | `whatsapp-webhook/index.ts` | הודעה קולית **של הסוכן/ת עצמו/ה** (לא מועברת) מסומנת לפני הרצף; `playTextTurn` מחליט לדבר, ו-`replyVoice` שולח או מחזיר `false` ואז יוצא טקסט |
 | `whatsapp-webhook/agent.ts` | `address_note` בהקשר של התור (לא ב-`SYSTEM_STATIC`), והכלים `voice_replies` ו-`set_address_gender` (כתיבה: ב-`MUTATING_TOOLS`, לא ב-`MEDIA_TOOLS`/`EMAIL_TOOLS`) |
-| `migrations/20280325090000_gabriela_voice_reply.sql` | `voice_replies`, שתי התקרות ב-`pricing_config`, אינדקס, וטיוטה ל"מה חדש". ההתראה על התקרה הכללית - `notifyPlatformAdminsOnce` (‏`llm-fallback.ts`), פעם ביום |
+| `migrations/20280325090000_gabriela_voice_reply.sql` | `voice_replies`, שתי התקרות ב-`pricing_config`, אינדקס, וטיוטה ל"מה חדש". ההתראה על התקרה הכללית - `notifyPlatformAdminsOnce` (‏`_shared/admin-alert.ts`), פעם ביום |
 | `scripts/gabriela_voice_reply_test.ts` | הבדיקות (‏`node --experimental-strip-types`) |
 
 **מתי מדברים:** הודעה קולית של הסוכן/ת היא האחרונה ברצף, התור אינו תור מסמך/הקלטה ואינו הודעה מועברת שסומנה,
