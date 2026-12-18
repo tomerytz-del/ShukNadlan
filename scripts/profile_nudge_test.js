@@ -82,7 +82,7 @@ assert.deepStrictEqual(fresh.map(i => i.id), [
 assert.equal(N.nextItem(fresh).id, 'whatsapp');
 assert.equal(fresh.find(i => i.id === 'whatsapp').title, 'חברו את גבריאלה לוואטסאפ');
 assert.equal(fresh.find(i => i.id === 'calendar').title, 'חברו את יומן Google שלכם');
-assert.equal(N.progress(fresh).text, '0 מתוך ' + fresh.length + ' הושלמו');
+assert.equal(N.progress(fresh).text, '0 מתוך ' + fresh.length + ' פרטים מוכנים');
 assert.equal(N.progress(fresh).total, fresh.length);
 assertCopy(fresh);
 assert.deepStrictEqual(fresh.map(i => i.focus), [
@@ -242,6 +242,6 @@ const prog = N.progress([
   { done: true }, { done: true }, { done: true },
   { done: false }, { done: false }, { done: false }, { done: false },
 ]);
-assert.equal(prog.text, '3 מתוך 7 הושלמו');
+assert.equal(prog.text, '3 מתוך 7 פרטים מוכנים');
 
 console.log('profile nudge: ' + fresh.length + ' פריטים למנהל/ת חדש/ה, ההחלטה והנוסח עברו');
