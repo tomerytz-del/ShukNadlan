@@ -30,6 +30,16 @@ export interface PlanningSummary {
   detailed: string[];
   /** סמל היישוב בלמ"ס משכבת המגרשים. הדף מציג לפיו את העלאת דף המידע (עפולה). */
   settlement_code: number | null;
+  /** הנקודה (WGS84, 5 ספרות), ל"תוכניות בסביבה" בדף. מחוץ לתחום ישראל - null. */
+  lat: number | null;
+  lng: number | null;
+}
+
+/** אותו תחום ועיגול כמו point ב-assets/plan.js */
+function point(r: Rec): { lat: number | null; lng: number | null } {
+  const lat = Number(r.lat), lng = Number(r.lng);
+  return lat >= 29.3 && lat <= 33.5 && lng >= 34.2 && lng <= 35.9
+    ? { lat: Math.round(lat * 1e5) / 1e5, lng: Math.round(lng * 1e5) / 1e5 } : { lat: null, lng: null };
 }
 
 const MAVAT_URL_RE = /^https:\/\/mavat\.iplan\.gov\.il\/[A-Za-z0-9\/]{1,200}$/;
@@ -84,6 +94,7 @@ export function summarize(record: unknown): PlanningSummary | null {
     detailed,
     settlement_code: Number.isInteger(r.cbs_settlement_code) && r.cbs_settlement_code > 0 && r.cbs_settlement_code < 100000
       ? r.cbs_settlement_code : null,
+    ...point(r),
   };
 }
 
