@@ -191,7 +191,7 @@ PROFESSIONAL ו-Elite (`pricing.html`, ‏`docs/pricing-and-tiers.md`).
   `cma_nearby_radius_meters` (15,000 מ') - 4,500, 7,500 ו-15,000 מ' לכל רמה (0,
   ‎±0.5‎, ‎±1‎). **רק באזור דליל:** מעל 100 עסקאות מאותה מחלקה בשלב הרחב ביותר
   פירושן נכס חריג ולא מחסור, ושם 15 ק"מ הם עשרות אלפי עסקאות לדוח. ‏
-  `rooms_band_reason = 'nearby_rooms'`, ‏`nearby_cities`, ‏`nearby_local_count`.
+  `rooms_band_reason = 'nearby_rooms'`, ‏`nearby_cities`, ‏`own_city_count`.
   שכבת השוק (מודעות למכירה) נשארת ברדיוס הרגיל.
 - **הטווח:** `stats` של המכר נושא עכשיו רבעונים (`p25/p75_price`,
   `median/p25/p75_price_per_sqm`). גבריאלה מקבלת `price_estimate` (למ"ר כפול שטח

@@ -107,7 +107,7 @@ def main():
                  + "".join(deal(10000, 4, "טבריה") for _ in range(6)))
         r = check("A. היישוב השכן", {
             "rooms_band_reason": "nearby_rooms", "rooms_band": 0, "nearby_used": True,
-            "nearby_cities": ["טבריה"], "nearby_local_count": 0, "comparables_found": 6,
+            "nearby_cities": ["טבריה"], "own_city_count": 0, "comparables_found": 6,
             "status": "ok", "max_radius_meters": 15000})
         if r["radius_meters_used"] != 15000:
             fail(f"A. radius_meters_used = {r['radius_meters_used']}")
@@ -120,7 +120,7 @@ def main():
         cdp.psql(sql_text="".join(deal(1500, 4, "יבנאל") for _ in range(2)))
         check("B. שני יישובים", {
             "rooms_band_reason": "nearby_rooms", "nearby_cities": ["טבריה", "יבנאל"],
-            "nearby_local_count": 2, "comparables_found": 8})
+            "own_city_count": 2, "comparables_found": 8})
 
         # D לפני C: 5 עסקאות של 4 חדרים עד 750 מ' - הסולם הרגיל, בלי הרחבה
         cdp.psql(sql_text="".join(deal(500, 4, "יבנאל") for _ in range(5)))

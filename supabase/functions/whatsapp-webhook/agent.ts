@@ -6209,10 +6209,9 @@ function saleEstimate(stats: Record<string, unknown>, size: unknown) {
   const per = (k: string) => (stats[k] == null ? NaN : Number(stats[k]));
   if (sqm > 0 && [per("median_price_per_sqm"), per("p25_price_per_sqm"), per("p75_price_per_sqm")].every(Number.isFinite)) {
     return {
-      basis: "per_sqm", size_sqm: sqm,
+      basis: "per_sqm",
       approx: round(per("median_price_per_sqm") * sqm),
       from: round(per("p25_price_per_sqm") * sqm), to: round(per("p75_price_per_sqm") * sqm),
-      per_sqm: { median: stats.median_price_per_sqm, from: stats.p25_price_per_sqm, to: stats.p75_price_per_sqm },
     };
   }
   if ([per("median_price"), per("p25_price"), per("p75_price")].every(Number.isFinite)) {
@@ -6529,7 +6528,7 @@ function cmaSummary(report: Record<string, unknown>, limit: number, byAddress = 
         "שווי משוער: כ-₪{price_estimate.approx}, בטווח מ-₪{price_estimate.from} עד ₪{price_estimate.to}. " +
           "כש-basis = per_sqm - לפי המחיר למ\"ר בעסקאות כפול שטח הנכס, ויש לומר זאת",
         coverage.nearby_used === true ? coverage.nearby_cities : null,
-        coverage.nearby_local_count, subject.city)
+        coverage.own_city_count, subject.city)
       : undefined,
     data_coverage: coverage,
     coverage_guidance:

@@ -20,7 +20,7 @@
 --    רמת חדרים (הסולם נגמר בשלב בלי חדרים) והאזור דליל (עד 100 עסקאות מאותה
 --    מחלקה בשלב הרחב ביותר), שלב נוסף: אותו מספר חדרים עד
 --    cma_nearby_radius_meters (15,000 מ'): 4.5 ק"מ, חצי וכל הרדיוס, 0 / ±0.5 / ±1.
---    rooms_band_reason = 'nearby_rooms', ו-nearby_cities / nearby_local_count
+--    rooms_band_reason = 'nearby_rooms', ו-nearby_cities / own_city_count
 --    ב-data_coverage. ביישוב עירוני השלב אינו רץ - שם ממילא יש חדרים תואמים.
 --    תקרה לחלקה (cma_nearby_parcel_cap, 3) בשלב הזה: פרויקט שנמכר בבת אחת אינו שוק.
 --    ובכל דוח: רבעונים ב-stats (p25/p75 למחיר ולמ"ר, וחציון למ"ר), לטווח "מ- עד-".
@@ -610,13 +610,19 @@ begin
     -- בהרחבה ליישובים הסמוכים: התקרה לחלקה (עד v_parcel_cap הקרובות מכל חלקה
     -- נכנסות ל-in_stats), ו-comparables נושא רק את מה שנכנס לסטטיסטיקה - ב-15 ק"מ
     -- יש מעל אלף עסקאות בכל הגדלים, ואין טעם לשלוח אותן לדפדפן ולבוט.
-    select coalesce(jsonb_agg(to_jsonb(c) - 'in_raw' - 'pk' - 'prn' order by c.distance_meters)
+    --
+    -- החלקה והעיר: מהמאגר לפי המזהה, ורק בהרחבה (lateral עם v_nearby) - כך הדוח
+    -- הרגיל אינו משלם עליהן. אותו left join כמו בספירת השלבים, כדי שהתקרה בספירה
+    -- ובסטטיסטיקה תהיה אחת.
+    select coalesce(jsonb_agg(to_jsonb(c) - 'in_raw' - 'pk' - 'prn' - 'deal_city' order by c.distance_meters)
                       filter (where not v_nearby or c.in_stats), '[]'::jsonb),
            count(*),
            count(*) filter (where c.same_type),
            count(*) filter (where c.in_stats),
-           count(*) filter (where c.in_raw and not c.in_stats)
-      into v_comps, v_n_all, v_n_class, v_n, v_capped
+           count(*) filter (where c.in_raw and not c.in_stats),
+           jsonb_agg(distinct c.deal_city) filter (where c.in_stats and c.deal_city is not null),
+           case when v_nearby then count(*) filter (where c.in_stats and c.deal_city = v_prop.city) end
+      into v_comps, v_n_all, v_n_class, v_n, v_capped, v_nearby_cities, v_nearby_local
       from (
         select r.*, r.in_raw and (not v_nearby or r.prn <= v_parcel_cap) as in_stats
           from (
@@ -632,33 +638,17 @@ begin
                                 and (v_used_band is null
                                      or (v_dim = 'rooms' and p.rooms_diff <= v_used_band)
                                      or (v_dim = 'floor' and p.floor_group = v_subject_floor)), false) as in_raw,
-                       case when v_nearby
-                            then coalesce((select o.gush || '/' || o.helka
-                                             from public.market_deals_official o where o.id = p.id),
-                                          p.id::text) end as pk
+                       coalesce(o.gush || '/' || o.helka, p.id::text) as pk,
+                       coalesce(o.city, md.city) as deal_city
                   from public.cma_deal_pool(v_prop.lat, v_prop.lng, v_cutoff, v_used_radius,
                                             v_prop.id, v_prop.property_type, v_band_rooms) p
+                  left join lateral (select o.gush, o.helka, o.city from public.market_deals_official o
+                                      where v_nearby and o.id = p.id) o on true
+                  left join lateral (select md.city from public.market_deals md
+                                      where v_nearby and md.id = p.id) md on true
               ) q
           ) r
       ) c;
-
-    -- היישובים שההשוואה נשענת עליהם, כשהיא יצאה מהסביבה הקרובה. העסקה עצמה אינה
-    -- נושאת עיר בבריכה, ולכן לפי המזהה, ורק על מה שנכנס לסטטיסטיקה.
-    if v_nearby then
-      select jsonb_agg(distinct w.city order by w.city),
-             count(*) filter (where w.city = v_prop.city)
-        into v_nearby_cities, v_nearby_local
-        from (
-          select o.city from public.market_deals_official o
-           where o.id in (select (x->>'id')::uuid from jsonb_array_elements(v_comps) x
-                           where (x->>'in_stats')::boolean)
-          union all
-          select md.city from public.market_deals md
-           where md.id in (select (x->>'id')::uuid from jsonb_array_elements(v_comps) x
-                            where (x->>'in_stats')::boolean)
-        ) w
-       where w.city is not null;
-    end if;
 
     -- ---- שכבת השוק: מול מי הנכס הזה מתחרה עכשיו ----
     --
@@ -1015,7 +1005,7 @@ begin
       'nearby_used',            v_nearby,
       'nearby_radius_meters',   v_nearby_max,
       'nearby_cities',          v_nearby_cities,
-      'nearby_local_count',     v_nearby_local,
+      'own_city_count',         v_nearby_local,
       -- תת-הסוג של נכס מגורים, והאם הממוצע נשען על אותו תת-סוג
       'subject_kind',           v_subject_kind,
       'kind_matched',           v_used_kind,
