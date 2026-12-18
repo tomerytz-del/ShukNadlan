@@ -26635,7 +26635,48 @@ function bsFilters(){
   put('min_size_sqm', num('bsSize'));
   if (type) f.property_types = [type];
   if (feats.length) f.preferred_features = feats;
+  const when = Number(document.getElementById('bsWhen').value) || 0;
+  if (when > 0) f.removed_within_days = when;
   return f;
+}
+/* מודעה שירדה מהלוח (agent_board_removed_search, 20280325090000): מתי ירדה, כמה
+   זמן הייתה באוויר, ואם חזרה או ירדה במחיר. בלי ציון התאמה, ובלי "נמכרה": ירידה
+   מהלוח יכולה להיות גם פקיעת תוקף או החלטה של הבעלים. */
+function boardRemovedRow(m){
+  const src = BOARD_SOURCE_LABELS[m.source] || '';
+  const bits = [
+    src,
+    m.property_type,
+    m.rooms ? `${m.rooms} חד׳` : '',
+    m.size_sqm ? `${Number(m.size_sqm)} מ״ר` : '',
+    (m.floor === 0) ? 'קומת קרקע' : (m.floor != null ? `קומה ${m.floor}` : ''),
+    m.neighborhood || m.city,
+  ].filter(Boolean).map(esc).join(' · ');
+  const day = v => { const d = v ? new Date(v) : null; return d && !isNaN(d) ? d.toLocaleDateString('he-IL') : ''; };
+  const live = Number(m.days_live) || 0;
+  const story = [
+    day(m.removed_at) ? `ירדה מהלוח ב-${day(m.removed_at)}` : '',
+    `הייתה באוויר ${m.seen_from_seed ? 'לפחות ' : ''}${live === 1 ? 'יום אחד' : `${live} ימים`}`,
+    Number(m.relists) > 0 ? (Number(m.relists) === 1 ? 'חזרה ללוח פעם אחת' : `חזרה ללוח ${Number(m.relists)} פעמים`) : '',
+  ].filter(Boolean).map(esc).join(' · ');
+  const was = (m.price_first && Number(m.price_first) > Number(m.price))
+    ? ` <span class="mb-was">ירד מ-${shekel(m.price_first)}</span>` : '';
+  const href = boardListingHref(m.url);
+  return `<div class="mb-row">
+      <div class="mb-main">
+        <div class="mb-line">${bits}</div>
+        <div class="lead-meta">${story}</div>
+        <div class="mb-price"><b>${shekel(m.price)}</b>${m.deal_type === 'rent' ? ' לחודש' : ''}${was}</div>
+      </div>
+      ${href ? `<a class="btn btn-ghost mb-open" href="${esc(href)}" target="_blank" rel="noopener noreferrer">פתיחה ב${esc(src || 'לוח')}</a>` : ''}
+    </div>`;
+}
+function boardRemovedHtml(r){
+  const items = (r && Array.isArray(r.items)) ? r.items : [];
+  if (!items.length) return '<div class="lead-meta">לא נמצאו מודעות שירדו מהלוח בטווח הזה.</div>';
+  const more = Number(r.total) > items.length ? ` (מוצגות ${items.length} האחרונות מתוך ${Number(r.total)})` : '';
+  return `<div class="lead-meta">${esc(`${Number(r.total) || items.length} מודעות שירדו מהלוח${more}. ירידה מהלוח אינה אומרת שהנכס נמכר, והקישור עשוי שלא להיפתח.`)}</div>`
+    + items.map(boardRemovedRow).join('');
 }
 async function runBoardSearch(){
   const err = document.getElementById('bsErr');
@@ -26645,7 +26686,10 @@ async function runBoardSearch(){
   if (!f.cities.length){ err.textContent = 'כתבו עיר אחת לפחות.'; return; }
   out.innerHTML = '<div class="lead-meta">מחפש…</div>';
   const seq = bsSeq = bsSeq + 1;   // תשובה איטית של חיפוש קודם אינה דורסת חדש
-  const { data, error } = await sb.rpc('agent_board_search', { p_filters: f, p_limit: BOARD_MATCHES_MAX });
+  const removed = !!f.removed_within_days;
+  const { data, error } = removed
+    ? await sb.rpc('agent_board_removed_search', { p_filters: f, p_limit: 50 })
+    : await sb.rpc('agent_board_search', { p_filters: f, p_limit: BOARD_MATCHES_MAX });
   if (seq !== bsSeq) return;
   if (error){
     out.innerHTML = '';
@@ -26653,6 +26697,7 @@ async function runBoardSearch(){
     return;
   }
   if (data && data.error){ out.innerHTML = ''; err.textContent = BS_ERRORS[data.error] || 'החיפוש נכשל.'; return; }
+  if (removed){ out.innerHTML = boardRemovedHtml(data); return; }
   // unavailable / unsupported מוחזרים מ-boardMatchesHtml כריק: כאן אומרים מה קרה
   out.innerHTML = boardMatchesHtml(data)
     || `<div class="lead-meta">${data && data.status === 'unavailable'

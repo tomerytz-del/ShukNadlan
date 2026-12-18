@@ -373,9 +373,9 @@ export function dropPctOf(value: unknown): number | null {
   return Math.min(BOARD_DROP_MAX, Math.max(BOARD_DROP_MIN, Math.round(n)));
 }
 
-/** כמה ימים אחורה מחפשים מודעות שירדו מהלוח. ברירת מחדל 30, ותקרה 90 (אחרי זה הן לא "טריות"). */
+/** כמה ימים אחורה מחפשים מודעות שירדו מהלוח. ברירת מחדל 30, ותקרה 730: המאגר שומר מודעה שירדה שנתיים (20280325090000). */
 export const BOARD_REMOVED_DEFAULT_DAYS = 30;
-export const BOARD_REMOVED_MAX_DAYS = 90;
+export const BOARD_REMOVED_MAX_DAYS = 730;
 
 /** "שירדו מהלוח בN הימים האחרונים": מספר בטווח, או null כשלא ביקשו. true וערך לא תקין = ברירת המחדל. */
 export function removedDaysOf(value: unknown): number | null {

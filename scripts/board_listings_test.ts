@@ -482,7 +482,7 @@ check("כשל בסינון הוא unavailable ולא רשימה לא מסוננ�
     !!since && since.op === "since" && since.value === "2026-11-10T12:00:00.000Z" &&
     !gone.some((o) => o.op === "is") && gone.some((o) => o.op === "order" && o.column === "removed_at"), gone);
   check("removedDaysOf: ברירת מחדל, טווח, ולא-מספר",
-    removedDaysOf(true) === 30 && removedDaysOf(7) === 7 && removedDaysOf(500) === 90 && removedDaysOf(0.2) === 1 &&
+    removedDaysOf(true) === 30 && removedDaysOf(7) === 7 && removedDaysOf(500) === 500 && removedDaysOf(5000) === 730 && removedDaysOf(0.2) === 1 &&
     removedDaysOf(0) === 30 && removedDaysOf("שבוע שעבר") === 30 && removedDaysOf(false) === null && removedDaysOf("") === null && removedDaysOf("x") === 30 && removedDaysOf(undefined) === null);
   check("גיל: היום, אתמול, לפני N ימים, ותאריך שבור",
     removedAgoText("2026-12-10T08:00:00Z", now) === "ירדה מהלוח היום" &&
