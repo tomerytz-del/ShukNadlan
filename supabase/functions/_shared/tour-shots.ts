@@ -402,7 +402,7 @@ export function planShots(model: PlanModel, settings: { scale?: number; start?: 
   return { shots, unreached };
 }
 
-/** הפתחים שהאמצע שלהם על גבול החלל, ולא על גבול פנימי בין שני חלקים שלו */
+/** הפתחים שהאמצע שלהם על גבול החלל, ולא על קיר פנימי בין שני חלקים שלו */
 function spaceOpenings(rs: Rect[], walls: Wall[], tol: number) {
   const n = { w: 0, d: 0, s: 0 };
   for (const w of walls) for (const o of w.o || []) {
@@ -411,7 +411,9 @@ function spaceOpenings(rs: Rect[], walls: Wall[], tol: number) {
     const onEdge = rs.some((r) => inRect(r, x, y, tol) && (horiz
       ? Math.abs(c - r[1]) <= tol || Math.abs(c - r[3]) <= tol
       : Math.abs(c - r[0]) <= tol || Math.abs(c - r[2]) <= tol));
-    if (onEdge && !rs.some((r) => inRect(r, x, y, -tol))) n[o[0]]++;
+    // גבול פנימי: משני צדי הקיר יש חלק של אותו חלל
+    const side = (k: number) => rs.some((r) => horiz ? inRect(r, x, y + k * tol) : inRect(r, x + k * tol, y));
+    if (onEdge && !(side(1) && side(-1))) n[o[0]]++;
   }
   return n;
 }

@@ -6,7 +6,7 @@
 //   * העובד ב-GitHub Actions (x-tour-worker-secret = REEL_SITE_SECRET, אותו סוד של עובד הרילס):
 //       job_data {job_id}  - תופס עבודה ב-queued, מריץ את planShots ומחזיר מודל, נקודות וכתובות העלאה חתומות
 //       heartbeat {job_id} - העובד חי
-//       captured {job_id}  - כל הקבצים בדלי: הפונקציה בודקת שהם שם לפני שהיא מסמנת
+//       captured {job_id, upgrade} - כל הקבצים בדלי: הפונקציה בודקת שהם שם לפני שהיא מסמנת (עם upgrade - ישר ל-upgrading)
 //       upgrade {job_id, shot, attempt} - שלב 4: פנורמה אחת ל-gpt-image-2, והתוצאה לדלי (pkg/.../up/<job>/)
 //       upgraded {job_id, results} - הציונים של בדיקת הקווים, שהעובד מדד, לכל נקודה
 //       fail {job_id, error} - קוד בלבד
@@ -149,7 +149,8 @@ async function jobData(sb: Sb, jobId: string) {
   return json({ model: m.model, settings, views: m.views || [], lights: m.lights || [], shots: plan.shots, unreached: plan.unreached, uploads });
 }
 
-async function captured(sb: Sb, jobId: string) {
+// עם upgrade: true העבודה עוברת ישר ל-upgrading ונשארת פעילה (האינדקס, הדופק, stale). בלי - captured, ושם היא נגמרת.
+async function captured(sb: Sb, jobId: string, upgrade: boolean) {
   const { data: job, error } = await sb.from("tour_package_jobs").select("id, status, property_id, shots").eq("id", jobId).maybeSingle();
   if (error) return json({ error: "db_error" }, 500);
   if (!job) return json({ error: "not_found" }, 404);
@@ -161,7 +162,7 @@ async function captured(sb: Sb, jobId: string) {
   if (missing.length) return json({ error: "files_missing", missing }, 422);
   const now = new Date().toISOString();
   const { error: uErr } = await sb.from("tour_package_jobs")
-    .update({ status: "captured", captured_at: now, updated_at: now, error: null })
+    .update({ status: upgrade ? "upgrading" : "captured", captured_at: now, heartbeat_at: now, updated_at: now, error: null })
     .eq("id", jobId).eq("status", "capturing");
   if (uErr) return json({ error: "db_error" }, 500);
   return json({ ok: true });
@@ -178,15 +179,9 @@ async function upgrade(sb: Sb, jobId: string, body: Record<string, unknown>) {
   const { data: job, error } = await sb.from("tour_package_jobs").select("id, status, property_id, shots, city").eq("id", jobId).maybeSingle();
   if (error) return json({ error: "db_error" }, 500);
   if (!job) return json({ error: "not_found" }, 404);
-  if (job.status !== "captured" && job.status !== "upgrading") return json({ error: "job_not_captured", status: job.status }, 409);
+  if (job.status !== "upgrading") return json({ error: "job_not_upgrading", status: job.status }, 409);
   const shot = ((job.shots || []) as Shot[]).find((s) => s.id === shotId);
   if (!shot) return json({ error: "bad_shot" }, 400);
-  if (job.status === "captured") {
-    const now = new Date().toISOString();
-    const { error: uErr } = await sb.from("tour_package_jobs").update({ status: "upgrading", heartbeat_at: now, updated_at: now })
-      .eq("id", jobId).eq("status", "captured");
-    if (uErr) return json({ error: "db_error" }, 500);
-  }
 
   const { data: raw, error: dErr } = await sb.storage.from(BUCKET).download(rawFile(job.property_id, jobId, shot.id));
   if (dErr || !raw) return json({ error: "raw_missing" }, 422);
@@ -258,7 +253,7 @@ Deno.serve(async (req) => {
       return error ? json({ error: "db_error" }, 500) : json({ ok: true });
     }
     case "captured":
-      return await captured(sb, jobId);
+      return await captured(sb, jobId, body.upgrade === true);
     case "upgrade":
       return await upgrade(sb, jobId, body);
     case "upgraded":
