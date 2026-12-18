@@ -872,7 +872,8 @@ node --experimental-strip-types scripts/property_import_deal_test.ts  # אם נ�
 ‏`cma_report` ו-`cma_report_address` שולחות אחרי התקציר כפתור "📊 דוח CMA" לדף הדוח
 (‏`cmaButton`, ‏`/cma?k=`, הסקיל `cma-report`). ‏`planning_lookup` ו-`planning_info` שולחות כפתור "📄 מידע תכנוני" לדף הבדיקה
 (‏`planningButton`), וגבריאלה כותבת שורה אחת בלבד. **לא** מידע תכנוני בטקסט ולא
-הודעה עם התוצאה - החלטה של תומר (22.10.2026). הסקיל `planning-page`.
+הודעה עם התוצאה - החלטה של תומר (22.10.2026). הסקיל `planning-page`. חריג אחד (16.12.2026): PDF של דף מידע
+עם שאלה בכיתוב ("כמה נשאר לבנות?") - כמה שורות מעל הכפתור (‏`planning-sheet-answer.ts`).
 
 ## נכסים של סוכן/ת אחר/ת, למנהל/ת משרד (`of_agent`, 1.12.2026)
 
