@@ -15,9 +15,6 @@
 import { israelStartIso } from "../_shared/il-time.ts";
 import { elevenKey, type Speakable, speakableText as speakableFor, synthesize } from "../_shared/tts.ts";
 
-// הניקוי, הבדיקות והקריאה ל-ElevenLabs ב-_shared/tts.ts, משותפים עם המנטור בקול
-export { dropSlashForms, isOgg, type Speakable } from "../_shared/tts.ts";
-
 export type Gender = "male" | "female" | null;
 
 export function genderOf(value: unknown): Gender {

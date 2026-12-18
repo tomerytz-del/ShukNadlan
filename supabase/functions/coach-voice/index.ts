@@ -33,7 +33,7 @@ import { israelStartIso } from "../_shared/il-time.ts";
 import { MediaStageError } from "../_shared/media-error.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import { elevenKey, speakableText, synthesize } from "../_shared/tts.ts";
-import { sniff, transcribeDetail, WHISPER_MAX_BYTES } from "../_shared/whisper.ts";
+import { sniff, transcribeDetail } from "../_shared/whisper.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -42,10 +42,10 @@ const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 // ארז - "Erez - Natural Israeli Hebrew" (החלטת תומר אחרי מבחן השמיעה, 18.12.2026)
 const VOICE_ID = (Deno.env.get("MENTOR_VOICE_ID") || "AZzja2JCoYeMe9vDQBll").trim();
 // כ-90 מילים מדוברות הן כ-500 תווים; התקרה משאירה מרווח לתשובה שהתארכה מעט
-export const MENTOR_VOICE_MAX_CHARS = 900;
+const MENTOR_VOICE_MAX_CHARS = 900;
 const GLOBAL_CAP_DEFAULT = 500;
 // 60 שניות הקלטה ב-webm/opus או mp4/aac הן הרבה פחות מזה; התקרה נגד קובץ אחר
-const AUDIO_MAX_BYTES = Math.min(WHISPER_MAX_BYTES, 4 * 1024 * 1024);
+const AUDIO_MAX_BYTES = 4 * 1024 * 1024;
 
 /** המתג בשרת: כבוי עד ש-MENTOR_VOICE=on, ובלי מפתח של ElevenLabs. */
 function mentorVoiceOn(): boolean {
@@ -86,8 +86,7 @@ async function readInput(req: Request): Promise<Input | null> {
 }
 
 /** תמלול ההקלטה (גיבוי, כשאין הכתבה בדפדפן). ‏null + silent = לא נשמע דיבור. */
-async function transcribeUpload(audio: File): Promise<{ text: string | null; silent: boolean; tooBig?: boolean }> {
-  if (audio.size > AUDIO_MAX_BYTES) return { text: null, silent: false, tooBig: true };
+async function transcribeUpload(audio: File) {
   const bytes = new Uint8Array(await audio.arrayBuffer());
   const kind = sniff(bytes);
   // הסיומת לפי הבתים: ספארי מקליט mp4/aac, כרום webm/opus
@@ -158,14 +157,16 @@ Deno.serve(async (req: Request) => {
   let question = typeof input.question === "string" ? input.question : "";
   let sttMs = 0;
   if (input.audio) {
+    if (input.audio.size > AUDIO_MAX_BYTES) return json({ error: "coach_voice_too_long" }, 413);
     const stt = await transcribeUpload(input.audio);
     sttMs = Date.now() - t0;
-    if (stt.tooBig) return json({ error: "coach_voice_too_long" }, 413);
     if (!stt.text) return json({ error: stt.silent ? "coach_voice_silent" : "coach_voice_stt_failed" }, stt.silent ? 422 : 503);
     question = stt.text;
   }
 
   const t1 = Date.now();
+  // התקרה אינה תלויה בתשובה: נספרת בזמן שהמודל עונה
+  const capP = input.speak ? underGlobalCap(service) : null;
   const r = await askCoach(service, me.id as string, input.kind as CoachKind, question, { voice: true });
   const llmMs = Date.now() - t1;
   if ("error" in r) {
@@ -182,7 +183,7 @@ Deno.serve(async (req: Request) => {
   if (!input.speak) return await skip("muted");
   const spoken = speakableText(r.answer, MENTOR_VOICE_MAX_CHARS);
   if (!spoken.ok) return await skip(spoken.reason);
-  const under = await underGlobalCap(service);
+  const under = await capP;
   if (under === null) return await skip("cap_read_failed");
   if (!under) {
     // פעם אחת ביום (כפילות לפי כותרת מאז חצות בישראל)
@@ -197,10 +198,12 @@ Deno.serve(async (req: Request) => {
   }
 
   // נספר בתקרה מרגע הניסיון: מכאן ElevenLabs מחייבת גם אם משהו נכשל אחר כך
-  await logVoice(service, r.logId, { tts_chars: spoken.text.length });
   const t2 = Date.now();
   try {
-    const bytes = await synthesize(spoken.text, { voiceId: VOICE_ID, format: "mp3" });
+    const [bytes] = await Promise.all([
+      synthesize(spoken.text, { voiceId: VOICE_ID, format: "mp3" }),
+      logVoice(service, r.logId, { tts_chars: spoken.text.length }),
+    ]);
     console.log(`coach voice ${me.id} chars=${spoken.text.length} stt_ms=${sttMs} llm_ms=${llmMs} ` +
       `tts_ms=${Date.now() - t2} total_ms=${Date.now() - t0}`);
     return json({ ...base, audio: encodeBase64(bytes) });

@@ -52,8 +52,9 @@ ok("הגייט לפני התמלול", at("paidSubscriptionOk(me)") > 0 && at("p
 ok("הגייט לפני המודל", at("paidSubscriptionOk(me)") < at("await askCoach("));
 ok("ה-probe אחרי הגייט", at("paidSubscriptionOk(me)") < at("if (input.probe)"));
 ok("askCoach עם voice", fn.includes("askCoach(service, me.id as string, input.kind as CoachKind, question, { voice: true })"));
-ok("התקרה לפני ElevenLabs", at("underGlobalCap(service)") > 0 && at("underGlobalCap(service)") < at("await synthesize("));
-ok("tts_chars נרשם לפני ElevenLabs", at("tts_chars: spoken.text.length") > 0 && at("tts_chars: spoken.text.length") < at("await synthesize("));
+ok("התקרה נקראת לפני ElevenLabs", at("const under = await capP;") > 0 && at("const under = await capP;") < at("synthesize(spoken.text"));
+ok("tts_chars נרשם יחד עם הקריאה ל-ElevenLabs (נספר גם כשנכשלה)",
+  /Promise\.all\(\[\s*synthesize\(spoken\.text[^\]]*tts_chars: spoken\.text\.length/.test(fn));
 ok("ארז כברירת מחדל", fn.includes('"AZzja2JCoYeMe9vDQBll"'));
 ok("mp3 ולא Ogg (ספארי באייפון)", fn.includes('format: "mp3"'));
 ok("כשל בהקראה = תשובה בלי קול, לא שגיאה", /catch \(err\)[\s\S]*?return await skip\(`voice_failed:/.test(fn));
@@ -70,6 +71,7 @@ ok("channel רק בשאלה בקול (coach-ask כותבת כמו קודם)", as
 // --- ה-CRM: מה מוצג נקבע בשרת ---
 const ui = read("assets/crm-coach.js");
 ok("probe ל-coach-voice", ui.includes("{ probe: true }"));
+ok("התשובה של ה-probe נשמרת לחשבון עם תוקף", ui.includes("COACH_VOICE_TTL_MS") && ui.includes("'coachVoiceState:' + (currentAgent"));
 ok("coach_voice_tier = מנעול", ui.includes("code === 'coach_voice_tier' ? 'locked'"));
 ok("🎤 רק במצב on", ui.includes("if (coachVoice.state !== 'on') return '';"));
 ok("המנעול מפנה למסלולים", ui.includes('href="/pricing"'));

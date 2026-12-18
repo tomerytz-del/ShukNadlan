@@ -4,8 +4,6 @@
 
 import { type AdminAlertDb, notifyPlatformAdminsOnce } from "../_shared/admin-alert.ts";
 
-export { type AdminAlertDb, notifyPlatformAdminsOnce } from "../_shared/admin-alert.ts";
-
 export type LlmFailureKind = "billing" | "transient" | "other";
 export type FallbackAudience = "agent" | "visitor";
 

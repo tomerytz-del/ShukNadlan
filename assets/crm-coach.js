@@ -372,10 +372,10 @@ function coachAskHtml(kind, questions){
   const sugg = [...new Set([...questions.slice(0, 2), ...proToday])];
   const tone = coachTone || 'warm';
   const toneNote = kind === 'agent' ? 'חל על הסיכום היומי ועל התשובות' : 'חל על התשובות לשאלות';
-  return `<div class="coach-ask">
+  return `<div class="coach-ask" data-coach-ask-box="${kind}">
     <form class="coach-ask-form" data-coach-ask="${kind}">
       <label class="sr-only" for="${id}">שאלה למנטור</label>
-      <textarea id="${id}" maxlength="300" autocomplete="off" placeholder="${coachVoice.rec && coachVoice.rec.kind === kind && coachVoice.rec.from === 'card' ? 'המנטור מקשיב…' : 'שאלה למנטור...'}" enterkeyhint="send"
+      <textarea id="${id}" maxlength="300" autocomplete="off" placeholder="${coachRecIn('card', kind) ? 'המנטור מקשיב…' : 'שאלה למנטור...'}" enterkeyhint="send"
         rows="${String(st.draft || '').length > 40 ? 3 : 1}"${st.busy ? ' disabled' : ''}>${escapeHtml(st.draft || '')}</textarea>
       ${coachMicHtml(kind)}
       <button type="submit" aria-label="שליחת השאלה"${st.busy ? ' disabled' : ''}>←</button>
@@ -424,7 +424,6 @@ async function coachAskSend(kind, question, voice){
   if (voice) coachVoiceStopPlayback();
   Object.assign(st, { q: q || '🎤 …', a: '', err: '', busy: true, draft: '', folded: false, voiced: !!voice, hasAudio: false });
   coachRepaint(kind);
-  homeCoachSync();
   let speech = null;
   try{
     const { data: { session } } = await sb.auth.getSession();
@@ -457,7 +456,6 @@ async function coachAskSend(kind, question, voice){
   }
   st.busy = false;
   coachRepaint(kind);
-  homeCoachSync();
   if (speech) coachVoicePlay(kind, speech);
 }
 
@@ -484,12 +482,16 @@ function coachVoiceMuted(){
   try { return localStorage.getItem(COACH_VOICE_MUTE_KEY) === '1'; } catch(_){ return false; }
 }
 
-/* פעם אחת בטעינה (ובלשונית - sessionStorage). תקלת רשת אינה נשמרת ותיבדק שוב. */
+/* מה שהשרת אמר נשמר לחשבון ל-6 שעות (localStorage), כדי שכל טעינה של ה-CRM לא
+   תוסיף בקשה. תקלת רשת אינה נשמרת ותיבדק שוב. הגייט עצמו בשרת, בכל שאלה. */
+const COACH_VOICE_TTL_MS = 6 * 3600 * 1000;
+function coachVoiceCacheKey(){ return 'coachVoiceState:' + (currentAgent && currentAgent.id || ''); }
+
 async function coachVoiceProbe(){
-  if (coachVoice.state !== 'unknown' || coachVoice.probing) return;
+  if (coachVoice.state !== 'unknown' || coachVoice.probing || !currentAgent) return;
   try {
-    const saved = sessionStorage.getItem('coachVoiceState');
-    if (saved){ coachVoice.state = saved; coachRepaintAll(); homeCoachSync(); return; }
+    const saved = JSON.parse(localStorage.getItem(coachVoiceCacheKey()) || 'null');
+    if (saved && Date.now() - saved.at < COACH_VOICE_TTL_MS){ coachVoice.state = saved.state; return; }
   } catch(_){}
   coachVoice.probing = true;
   let r;
@@ -499,17 +501,23 @@ async function coachVoiceProbe(){
   const code = r.data && r.data.error;
   coachVoice.state = r.ok ? 'on' : code === 'coach_voice_tier' ? 'locked' : 'off';
   if (r.ok || code === 'coach_voice_tier' || code === 'coach_voice_off'){
-    try { sessionStorage.setItem('coachVoiceState', coachVoice.state); } catch(_){}
+    try { localStorage.setItem(coachVoiceCacheKey(), JSON.stringify({ state: coachVoice.state, at: Date.now() })); } catch(_){}
   }
-  if (coachVoice.state !== 'off'){ coachRepaintAll(); homeCoachSync(); }
+  if (coachVoice.state !== 'off') coachVoicePaint();
+}
+
+/* האם ההקלטה שרצה עכשיו שייכת לכרטיס הזה / לשורה בדף הבית */
+function coachRecIn(from, kind){
+  const rec = coachVoice.rec;
+  return !!rec && rec.from === from && (kind == null || rec.kind === kind);
 }
 
 /* 🎤 בכרטיס: ‏rec = ההקלטה שרצה עכשיו בכרטיס הזה (● שולח, ✕ מבטל) */
 function coachMicHtml(kind){
-  if (coachVoice.state === 'unknown') coachVoiceProbe();
+  coachVoiceProbe();
   if (coachVoice.state !== 'on') return '';
   const st = coachAsk[kind] || {};
-  const rec = coachVoice.rec && coachVoice.rec.kind === kind && coachVoice.rec.from === 'card';
+  const rec = coachRecIn('card', kind);
   return rec
     ? `<button type="button" class="coach-mic-x" data-coach-mic-x aria-label="ביטול ההקלטה">✕</button>`
       + `<button type="button" class="coach-mic is-rec" data-coach-mic="${kind}" aria-label="שליחת השאלה עכשיו">●</button>`
@@ -533,8 +541,14 @@ function coachVoiceBarHtml(kind, st){
     + `<button type="button" data-coach-mute aria-pressed="${muted}">${muted ? '🔊 עם קול' : '🔇 בלי קול'}</button></div>`;
 }
 
+/* מצב הקול השתנה (הקלטה, השמעה, השתקה): מחליפים רק את קופסת השאלה ואת השורה
+   בדף הבית - לא את הדאשבורד כולו, כמו coachRepaint. */
 function coachVoicePaint(kind){
-  if (kind) coachRepaint(kind); else coachRepaintAll();
+  document.querySelectorAll(kind ? `[data-coach-ask-box="${kind}"]` : '[data-coach-ask-box]').forEach(box => {
+    const k = box.dataset.coachAskBox;
+    const s = coachState[k] && coachState[k].summary;
+    box.outerHTML = coachAskHtml(k, s && Array.isArray(s.questions) ? s.questions : []);
+  });
   homeCoachSync();
 }
 
@@ -587,11 +601,16 @@ async function coachVoicePlay(kind, b64){
   }
 }
 
+function coachVoicePause(){
+  coachVoice.paused = true;
+  if (coachVoice.ctx) coachVoice.ctx.suspend().catch(() => {});
+}
+
 /* ▶ / ⏸: עצירה היא השהיה (suspend) ולא סוף, כדי שההמשך יתחיל מאותו מקום */
 function coachVoiceToggle(kind){
   const ctx = coachVoice.ctx;
   if (!ctx || !coachVoice.buf || coachVoice.kind !== kind) return;
-  if (coachVoice.src && !coachVoice.paused){ coachVoice.paused = true; ctx.suspend().catch(() => {}); }
+  if (coachVoice.src && !coachVoice.paused) coachVoicePause();
   else if (coachVoice.src){ coachVoice.paused = false; ctx.resume().catch(() => {}); }
   else coachVoiceStart();
   coachVoicePaint(kind);
@@ -775,11 +794,7 @@ async function coachRecord(kind, from){
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return;
     if (coachVoice.rec) coachVoice.rec.cancel();
-    if (coachVoice.src && !coachVoice.paused){
-      coachVoice.paused = true;
-      if (coachVoice.ctx) coachVoice.ctx.suspend().catch(() => {});
-      coachVoicePaint(coachVoice.kind);
-    }
+    if (coachVoice.src && !coachVoice.paused){ coachVoicePause(); coachVoicePaint(coachVoice.kind); }
   });
 })();
 
@@ -1007,7 +1022,7 @@ function homeCoachSync(){
 /* 🎤 ו-✕ בשורה שבדף הבית. נוצרים פעם אחת לפני "שליחה" (השורה עצמה ב-crm.html
    נבנית פעם אחת, וציור מחדש היה מוחק את מה שמוקלד). */
 function homeMicSync(row, send, input, st){
-  if (coachVoice.state === 'unknown') coachVoiceProbe();
+  coachVoiceProbe();
   let mic = row.querySelector('.home-ask-mic'), x = row.querySelector('.home-ask-mic-x');
   if (coachVoice.state === 'on' && !mic && send){
     x = document.createElement('button');
@@ -1017,7 +1032,7 @@ function homeMicSync(row, send, input, st){
     send.before(x, mic);
   }
   if (!mic) return;
-  const rec = !!(coachVoice.rec && coachVoice.rec.from === 'home');
+  const rec = coachRecIn('home');
   mic.hidden = coachVoice.state !== 'on';
   mic.disabled = !!st.busy;
   mic.classList.toggle('is-rec', rec);
