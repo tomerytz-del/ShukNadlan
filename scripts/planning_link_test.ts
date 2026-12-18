@@ -170,6 +170,8 @@ ok("בלי שטח מגרש בדף - אין תשובה, רק הכפתור", right
 ok("אלף ומאתיים עם פסיק אינו 1.2", builtFromCaption("בנוי 1,200 מ\"ר") === 1200 && builtFromCaption("בנוי 98,5") === 98.5);
 ok("דירות, חדרים ושנים אינם שטח בנוי", builtFromCaption("קיימות 3 דירות, כמה עוד אפשר?") === null &&
   builtFromCaption("הבית קיים 30 שנה") === null && builtFromCaption("בנוי 5 חדרים") === null);
+ok("מספר חלקה או גוש לפני בנוי אינו שטח בנוי", builtFromCaption("חלקה 155 בנויה, כמה נשאר לבנות?") === null &&
+  builtFromCaption("גוש 16712 קיים, מה הזכויות?") === null && builtFromCaption("חלקה 155, 140 מ\"ר בנויים") === 140);
 ok("מגרש של כמה חלקות - בלי טקסט, רק הכפתור", rightsAnswer({ ...OFEK, land: { ...OFEK.land, parcels: [155, 156] } }, "155", 140) === null);
 const tashTotal = rightsAnswer({ ...OFEK, rights: { ...OFEK.rights, total: { ...OFEK.rights.total, perTashrit: true } } }, "155", 400) || "";
 const tashMain = rightsAnswer({ ...OFEK, rights: { main_above: { value: 50, unit: "pct", text: null, plan: null, note: null, perTashrit: true },
