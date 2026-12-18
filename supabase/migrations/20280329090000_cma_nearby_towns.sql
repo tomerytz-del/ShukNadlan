@@ -236,6 +236,8 @@ begin
   end if;
 
   for v_step in select value from jsonb_array_elements(v_steps) loop
+    -- יישוב בלי שוק מקומי: שלבי השוק היו בוחרים בדיוק את היישוב ומדווחים "הסמוכים"
+    continue when v_step->>'scope' = 'market' and v_market is null;
     select coalesce(jsonb_agg(e), '[]'::jsonb) into v_sel
       from jsonb_array_elements(v_pool) e
      where (e->>v_key) is not null
@@ -409,7 +411,9 @@ declare
   v_nb_radii      numeric[];
   v_nearby_cities jsonb   := null;
   v_nearby_local  integer := null;
+  v_nearby_raw    text[];    -- שמות היישובים כפי שבמאגר העסקאות, לפני נרמול
   v_parcel_cap    integer;   -- כמה עסקאות מאותו גוש+חלקה נספרות בשלב הזה
+  v_subject_city  uuid;      -- היישוב של הנכס, לספירת own_city_count
   v_capped        integer := 0;  -- מה שנשאר בחוץ בגלל התקרה לחלקה
 begin
   v_subject_size  := coalesce(v_prop.built_size_sqm, v_prop.size_sqm, v_prop.area_sqm);
@@ -583,6 +587,7 @@ begin
           v_used_band   := v_nb_bands[v_i];
           v_used_radius := v_nb_radii[v_i];
           v_nearby      := true;
+          v_subject_city := coalesce(v_prop.city_id, public.city_id_for_name(v_prop.city));
           exit;
         end if;
       end loop;
@@ -620,9 +625,8 @@ begin
            count(*) filter (where c.same_type),
            count(*) filter (where c.in_stats),
            count(*) filter (where c.in_raw and not c.in_stats),
-           jsonb_agg(distinct c.deal_city) filter (where c.in_stats and c.deal_city is not null),
-           case when v_nearby then count(*) filter (where c.in_stats and c.deal_city = v_prop.city) end
-      into v_comps, v_n_all, v_n_class, v_n, v_capped, v_nearby_cities, v_nearby_local
+           array_agg(c.deal_city) filter (where c.in_stats)
+      into v_comps, v_n_all, v_n_class, v_n, v_capped, v_nearby_raw
       from (
         select r.*, r.in_raw and (not v_nearby or r.prn <= v_parcel_cap) as in_stats
           from (
@@ -649,6 +653,20 @@ begin
               ) q
           ) r
       ) c;
+
+    -- היישובים בשמם הקנוני: רשות המיסים והאתר כותבים אותו יישוב אחרת ("יבנאל" /
+    -- "יבניאל"), ולכן השוואה לפי city_id_for_name ולא לפי הטקסט - אחרת היישוב של
+    -- הנכס היה נספר "שכן" ו-own_city_count היה 0. פעם אחת לכל שם, לא לכל עסקה.
+    if v_nearby then
+      select jsonb_agg(distinct coalesce(ci.name, n.raw)),
+             coalesce(sum(n.cnt) filter (where n.id is not null and n.id = v_subject_city), 0)
+        into v_nearby_cities, v_nearby_local
+        from (select r.raw, r.cnt, public.city_id_for_name(r.raw) as id
+                from (select x as raw, count(*) as cnt
+                        from unnest(v_nearby_raw) x group by x) r) n
+        left join public.cities ci on ci.id = n.id
+       where n.raw is not null;
+    end if;
 
     -- ---- שכבת השוק: מול מי הנכס הזה מתחרה עכשיו ----
     --
@@ -955,7 +973,10 @@ begin
       'excluded_other_type', greatest(v_n_all - v_n_class, 0),
       -- מה שנשאר בחוץ בגלל מספר החדרים. דוח שמשתיק נתונים חייב לומר
       -- שהשתיק, בדיוק כמו excluded_other_type שלידו.
-      'excluded_other_rooms', case when v_used_band is null or v_dim <> 'rooms' or v_used_kind then 0
+      -- בהרחבה ליישובים הסמוכים: null. ב-15 ק"מ "עסקאות בגודל אחר" הן מאות שאינן
+      -- מתארות את סביבת הנכס.
+      'excluded_other_rooms', case when v_nearby then null
+                                   when v_used_band is null or v_dim <> 'rooms' or v_used_kind then 0
                                    else greatest(v_n_class - v_n - v_capped, 0) end,
       -- עסקאות באותו גודל שנשארו בחוץ בגלל התקרה לחלקה (20280329090000)
       'excluded_parcel_cap',    v_capped,

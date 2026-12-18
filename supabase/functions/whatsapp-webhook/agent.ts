@@ -6202,19 +6202,29 @@ function cmaAnswerFormat(line: string, cities: unknown, ownCount: unknown, city:
   );
 }
 
-/** הערכה למכירה מהרבעונים: למ"ר כפול שטח הנכס, ובלי שטח - המחיר הכולל. */
-function saleEstimate(stats: Record<string, unknown>, size: unknown) {
+/**
+ * הערכה למכירה מהרבעונים: למ"ר כפול שטח הנכס, ובלי שטח - המחיר הכולל.
+ *   - למ"ר רק כשהמדגם עם שטח עצמו מעל הסף (sqm_sample_size): רבעונים של שתי
+ *     עסקאות הם בדיוק המספר שההשתקה במסד נועדה לעצור.
+ *   - המחיר הכולל רק כשההשוואה מסוננת לגודל (TOTAL_OK): בלי סינון הוא חציון של
+ *     כל הגדלים, ולא שווי של הנכס.
+ */
+const TOTAL_OK = new Set(["exact", "relaxed", "nearby_rooms", "kind_rooms", "floor_exact"]);
+function saleEstimate(stats: Record<string, unknown>, size: unknown, coverage: Record<string, unknown>) {
   const sqm = Number(size);
+  const minN = Number(coverage.min_required) || 5;
   const round = (n: number) => Math.round(n / 10000) * 10000;
   const per = (k: string) => (stats[k] == null ? NaN : Number(stats[k]));
-  if (sqm > 0 && [per("median_price_per_sqm"), per("p25_price_per_sqm"), per("p75_price_per_sqm")].every(Number.isFinite)) {
+  if (sqm > 0 && Number(stats.sqm_sample_size) >= minN &&
+    [per("median_price_per_sqm"), per("p25_price_per_sqm"), per("p75_price_per_sqm")].every(Number.isFinite)) {
     return {
       basis: "per_sqm",
       approx: round(per("median_price_per_sqm") * sqm),
       from: round(per("p25_price_per_sqm") * sqm), to: round(per("p75_price_per_sqm") * sqm),
     };
   }
-  if ([per("median_price"), per("p25_price"), per("p75_price")].every(Number.isFinite)) {
+  if (TOTAL_OK.has(String(coverage.rooms_band_reason)) &&
+    [per("median_price"), per("p25_price"), per("p75_price")].every(Number.isFinite)) {
     return { basis: "total", approx: round(per("median_price")), from: round(per("p25_price")), to: round(per("p75_price")) };
   }
   return undefined;
@@ -6315,6 +6325,7 @@ function cmaSummary(report: Record<string, unknown>, limit: number, byAddress = 
       : undefined;
   };
   const gapPct = gap(subject.price, stats.avg_price);
+  const estimate = hasStats ? saleEstimate(stats, subject.size_sqm, coverage) : undefined;
   const gapPerSqmPct = gap(subject.price_per_sqm, stats.avg_price_per_sqm);
 
   // שכבת השוק: נכסים **פעילים** למכירה בסביבה, כלומר מחירים מבוקשים.
@@ -6522,8 +6533,8 @@ function cmaSummary(report: Record<string, unknown>, limit: number, byAddress = 
     // הטווח וההערכה שבתשובה (20280329090000). המסד מחזיר את הרבעונים; כאן רק
     // מכפילים בשטח הנכס, כשהוא ידוע - כך "מ- עד-" מתאר נכס בגודל הזה ולא את
     // העסקאות, שהשטחים שלהן שונים.
-    price_estimate: hasStats ? saleEstimate(stats, subject.size_sqm) : undefined,
-    answer_format_guidance: hasStats
+    price_estimate: estimate,
+    answer_format_guidance: estimate
       ? cmaAnswerFormat(
         "שווי משוער: כ-₪{price_estimate.approx}, בטווח מ-₪{price_estimate.from} עד ₪{price_estimate.to}. " +
           "כש-basis = per_sqm - לפי המחיר למ\"ר בעסקאות כפול שטח הנכס, ויש לומר זאת",

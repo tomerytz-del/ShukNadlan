@@ -33,7 +33,7 @@ SETUP = cdp.SETUP.replace(
     "  floor text, total_floors numeric\n);",
     """  floor text, total_floors numeric,
   agent_id uuid, title text, address text, city text, deal_type text, status text,
-  price numeric, features text[], neighborhood_id uuid, location_precision text
+  price numeric, features text[], neighborhood_id uuid, location_precision text, city_id uuid
 );""").replace(
     "sale_price numeric, sold_at date, related_property_id uuid\n);",
     "sale_price numeric, sold_at date, related_property_id uuid, city text\n);").replace(
@@ -50,6 +50,13 @@ create function public.neighborhood_for_point(text, double precision, double pre
 create function public.cma_price_features() returns text[] language sql as $$select '{}'::text[]$$;
 create function public.cma_feature_similarity(text[], text[]) returns numeric language sql as 'select 0';
 create function public.crm_update_propose(text, text, text, text, text) returns void language sql as '';
+-- היישוב בשמו הקנוני; רשות המיסים כותבת "יבנאל" והאתר "יבניאל" (city_id_for_name האמיתית
+-- נשענת על city_aliases ו-city_name_key - כאן stub עם כינוי אחד)
+create table public.cities (id uuid primary key, name text, market_slug text, area_id uuid);
+insert into public.cities values ('c0000000-0000-0000-0000-000000000001', 'יבניאל', 'tiberias', null),
+                                 ('c0000000-0000-0000-0000-000000000002', 'טבריה', 'tiberias', null);
+create function public.city_id_for_name(p_name text) returns uuid language sql as $$
+  select id from public.cities where name = case p_name when 'יבנאל' then 'יבניאל' else p_name end$$;
 """
 
 
@@ -100,7 +107,7 @@ def main():
             fail("cma_nearby_radius_meters לא נוסף")
         cdp.psql(sql_text=f"""insert into public.properties (id, lat, lng, property_type, rooms, size_sqm,
             city, deal_type, status, price) values
-            ('{SUBJECT}', {LAT}, {LNG}, 'דירה', 4, 100, 'יבנאל', 'sale', 'active', 1200000);""")
+            ('{SUBJECT}', {LAT}, {LNG}, 'דירה', 4, 100, 'יבניאל', 'sale', 'active', 1200000);""")
 
         # A. ביישוב: 2 ו-6 חדרים בלבד; 6 עסקאות של 4 חדרים ב-10 ק"מ
         cdp.psql(sql_text="".join(deal(1000, r, "יבנאל") for r in (2, 2, 2, 6, 6, 6))
@@ -119,8 +126,8 @@ def main():
         # B. שתי עסקאות של 4 חדרים ביישוב - עדיין מתחת לסף בסביבה, ונכנסות להשוואה
         cdp.psql(sql_text="".join(deal(1500, 4, "יבנאל") for _ in range(2)))
         check("B. שני יישובים", {
-            "rooms_band_reason": "nearby_rooms", "nearby_cities": ["טבריה", "יבנאל"],
-            "own_city_count": 2, "comparables_found": 8})
+            "rooms_band_reason": "nearby_rooms", "nearby_cities": ["טבריה", "יבניאל"],
+            "own_city_count": 2, "comparables_found": 8, "excluded_other_rooms": None})
 
         # D לפני C: 5 עסקאות של 4 חדרים עד 750 מ' - הסולם הרגיל, בלי הרחבה
         cdp.psql(sql_text="".join(deal(500, 4, "יבנאל") for _ in range(5)))
@@ -133,7 +140,7 @@ def main():
         cdp.psql(sql_text="".join(deal(6000, 4, "פוריה עילית", parcel="55", price=400000) for _ in range(20)))
         r = check("E. תקרה לחלקה", {
             "rooms_band_reason": "nearby_rooms", "comparables_found": 9, "excluded_parcel_cap": 17,
-            "parcel_cap": 3, "excluded_other_rooms": 6, "nearby_cities": ["טבריה", "פוריה עילית"]})
+            "parcel_cap": 3, "excluded_other_rooms": None, "nearby_cities": ["טבריה", "פוריה עילית"]})
         if len(r["comparables"]) != 9 or not all(c["in_stats"] for c in r["comparables"]):
             fail(f"E. comparables בהרחבה - רק מה שבסטטיסטיקה: {len(r['comparables'])}")
         if r["radius_meters_used"] != 15000:

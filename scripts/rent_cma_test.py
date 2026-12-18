@@ -312,6 +312,10 @@ def main():
         fail("דירה בגודל אחר בהשוואה ביישובים הסמוכים")
     # ובעיר שיש בה - שום דבר לא זז
     eq(report(10)["data_coverage"]["scope"], "city", "עפולה נשארת ביישוב")
+    # יישוב בלי שוק מקומי: שלבי השוק מדולגים, ולא "הורחב ליישובים הסמוכים" על היישוב עצמו
+    cdp.psql(sql_text=f"update public.cities set market_slug = null where id = '{GILBOA}'")
+    cov = gilboa()["data_coverage"]
+    eq((cov["scope"], cov["cities"]), ("city", None), "בלי שוק מקומי - נשאר ביישוב")
     out = cdp.psql(sql_text="""select public.cma_link_share(null, '{"deal_type":"rent","city":"עפולה","neighborhood":"גבעת המורה","property_type":"דירה","rooms":4}')::text""")
     link = json.loads(out)
     stored = json.loads(cdp.psql(sql_text=f"select report::text from public.cma_links where id = '{link['id']}'"))
