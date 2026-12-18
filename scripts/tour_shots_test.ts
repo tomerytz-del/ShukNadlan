@@ -255,8 +255,6 @@ test("העובדות לניסיון החוזר", () => {
   assert.match(roomNotes(byId.get("bath")!), /NO window/);
   assert.match(roomNotes(byId.get("master")!), /exactly 2 windows/);
   assert.match(roomNotes(byId.get("living")!), /exactly one window.*one glass sliding door/);
-  // נקודה שצולמה לפני שלב 4 (בלי ספירה) אינה מקבלת "אין חלון"
-  assert.equal(roomNotes({}), "");
   assert.match(promptFor("bath", "עפולה", roomNotes(byId.get("bath")!)), /Facts about this room that override anything else: This room has NO window/);
 });
 

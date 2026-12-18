@@ -51,9 +51,7 @@ export function roomOf(shotId: string): string {
 
 /** מה שיש בחלל לפי המודל, במילים. רק בניסיון החוזר (הניסוי: הפך 53% ל-78% ברחצה) */
 export function roomNotes(shot: Pick<Shot, "openings">): string {
-  // בלי ספירה אין עובדות: "אין חלון" על סלון היה מוחק לו את החלונות
   const o = shot.openings;
-  if (!o) return "";
   const count = (n: number, one: string, many: string) => `${n === 1 ? "one" : n} ${n === 1 ? one : many}`;
   const parts = [
     o.w ? `This room has exactly ${count(o.w, "window", "windows")}.` : "This room has NO window at all.",

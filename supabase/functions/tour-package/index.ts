@@ -28,6 +28,11 @@ const SHOT_ID = /^[a-z][a-z0-9_]{0,30}$/;
 const CODE = /^[a-z0-9_]{1,40}$/;
 // עובד שלא דיווח דופק כל כך הרבה זמן נחשב מת, ולא חוסם עבודה חדשה לאותו דגם
 const STALE_MS = 15 * 60 * 1000;
+// עבודה שעובד עוד מחזיק: אחת לדגם (האינדקס החלקי tour_package_jobs_one_active מונה את אותם שלושה)
+const ACTIVE = ["queued", "capturing", "upgrading"];
+// שלב 4: מתחת לציון הזה בבדיקת הקווים הפנורמה ממתינה לבדיקה ידנית. העובד מחזיק את אותו סף (SCORE_MIN)
+// כדי להחליט על ניסיון שני; ההחלטה מה ממתין לבדיקה היא כאן.
+const SCORE_MIN = 0.7;
 
 // deno-lint-ignore no-explicit-any
 type Sb = any;
@@ -39,20 +44,29 @@ function isWorker(req: Request): boolean {
 
 /** הקבצים של עבודה: נקודה -> נתיב בדלי, ו-"top" לתמונה מלמעלה. מקור אחד לשמות, ל-job_data ול-captured */
 function jobFiles(propertyId: string, jobId: string, shots: { id: string }[]): Record<string, string> {
-  const dir = `pkg/${propertyId}/raw/${jobId}`;
-  return Object.fromEntries([...shots.map((s) => s.id), "top"].map((n) => [n, `${dir}/${n}.jpg`]));
+  return Object.fromEntries([...shots.map((s) => s.id), "top"].map((n) => [n, rawFile(propertyId, jobId, n)]));
 }
+const rawFile = (propertyId: string, jobId: string, name: string) => `pkg/${propertyId}/raw/${jobId}/${name}.jpg`;
+const upDir = (propertyId: string, jobId: string) => `pkg/${propertyId}/up/${jobId}`;
 
 /** הפנורמה המשודרגת: ניסיון ראשון <shot>.jpg, שני <shot>-2.jpg. ליד הגולמיות, בתיקייה של העבודה */
 function upFile(propertyId: string, jobId: string, shot: string, attempt: number): string {
-  return `pkg/${propertyId}/up/${jobId}/${shot}${attempt === 2 ? "-2" : ""}.jpg`;
+  return `${upDir(propertyId, jobId)}/${shot}${attempt === 2 ? "-2" : ""}.jpg`;
+}
+
+/** הנתיבים מתוך paths שאינם בתיקייה, או שהם בה בגודל אפס. null = הדלי לא ענה */
+async function missingFiles(sb: Sb, dir: string, paths: string[]): Promise<string[] | null> {
+  const { data: list, error } = await sb.storage.from(BUCKET).list(dir, { limit: 200 });
+  if (error) return null;
+  const have = new Set((list || []).filter((f: { metadata?: { size?: number } }) => (f.metadata?.size ?? 0) > 0).map((f: { name: string }) => `${dir}/${f.name}`));
+  return paths.filter((p) => !have.has(p));
 }
 
 /** עבודה פעילה עוברת ל-failed עם קוד. filter מצמצם (לפי id, או עבודות מתות של דגם) */
 // deno-lint-ignore no-explicit-any
 function failJobs(sb: Sb, code: string, filter: (q: any) => any) {
   return filter(sb.from("tour_package_jobs").update({ status: "failed", error: code, updated_at: new Date().toISOString() })
-    .in("status", ["queued", "capturing", "upgrading"]));
+    .in("status", ACTIVE));
 }
 
 async function start(sb: Sb, req: Request, body: Record<string, unknown>) {
@@ -118,7 +132,7 @@ async function jobData(sb: Sb, jobId: string) {
   // תפיסה מותנית: שני עובדים שקראו יחד - רק אחד מצליח
   const now = new Date().toISOString();
   const { data: claimed, error: cErr } = await sb.from("tour_package_jobs")
-    .update({ status: "capturing", heartbeat_at: now, updated_at: now, shots: plan.shots, unreached: plan.unreached })
+    .update({ status: "capturing", heartbeat_at: now, updated_at: now, shots: plan.shots, unreached: plan.unreached, city: settings.city || null })
     .eq("id", jobId).eq("status", "queued").select("id");
   if (cErr) return json({ error: "db_error" }, 500);
   if (!claimed?.length) return json({ error: "job_not_queued" }, 409);
@@ -141,11 +155,9 @@ async function captured(sb: Sb, jobId: string) {
   if (!job) return json({ error: "not_found" }, 404);
   if (job.status !== "capturing") return json({ error: "job_not_capturing", status: job.status }, 409);
   const files = jobFiles(job.property_id, jobId, job.shots || []);
-  const dir = files.top.slice(0, files.top.lastIndexOf("/"));
-  const { data: list, error: lErr } = await sb.storage.from(BUCKET).list(dir, { limit: 200 });
-  if (lErr) return json({ error: "storage_error" }, 500);
-  const have = new Set((list || []).filter((f: { metadata?: { size?: number } }) => (f.metadata?.size ?? 0) > 0).map((f: { name: string }) => `${dir}/${f.name}`));
-  const missing = Object.keys(files).filter((n) => !have.has(files[n]));
+  const gone = await missingFiles(sb, files.top.slice(0, files.top.lastIndexOf("/")), Object.values(files));
+  if (!gone) return json({ error: "storage_error" }, 500);
+  const missing = Object.keys(files).filter((n) => gone.includes(files[n]));
   if (missing.length) return json({ error: "files_missing", missing }, 422);
   const now = new Date().toISOString();
   const { error: uErr } = await sb.from("tour_package_jobs")
@@ -163,34 +175,23 @@ async function upgrade(sb: Sb, jobId: string, body: Record<string, unknown>) {
   if (!SHOT_ID.test(shotId) || (attempt !== 1 && attempt !== 2)) return json({ error: "missing_fields" }, 400);
   const key = Deno.env.get("OPENAI_API_KEY");
   if (!key) return json({ error: "openai_not_configured" }, 503);
-  const { data: job, error } = await sb.from("tour_package_jobs").select("id, status, property_id, plan_model_id, shots").eq("id", jobId).maybeSingle();
+  const { data: job, error } = await sb.from("tour_package_jobs").select("id, status, property_id, shots, city").eq("id", jobId).maybeSingle();
   if (error) return json({ error: "db_error" }, 500);
   if (!job) return json({ error: "not_found" }, 404);
   if (job.status !== "captured" && job.status !== "upgrading") return json({ error: "job_not_captured", status: job.status }, 409);
   const shot = ((job.shots || []) as Shot[]).find((s) => s.id === shotId);
   if (!shot) return json({ error: "bad_shot" }, 400);
-  const { data: m, error: mErr } = await sb.from("plan_models").select("model, settings").eq("id", job.plan_model_id).maybeSingle();
-  if (mErr) return json({ error: "db_error" }, 500);
-  // עבודה שצולמה לפני שלב 4 נשמרה בלי ספירת הפתחים: מחשבים מהדגם, כמו שהמתכנן היה מחשב
-  if (attempt === 2 && !shot.openings && m && isPlanModel(m.model)) {
-    shot.openings = planShots(m.model, m.settings || {}).shots.find((s) => s.id === shot.id)?.openings as Shot["openings"];
-  }
   if (job.status === "captured") {
     const now = new Date().toISOString();
     const { error: uErr } = await sb.from("tour_package_jobs").update({ status: "upgrading", heartbeat_at: now, updated_at: now })
-      .eq("id", jobId).in("status", ["captured", "upgrading"]);
+      .eq("id", jobId).eq("status", "captured");
     if (uErr) return json({ error: "db_error" }, 500);
   }
 
-  const { data: raw, error: dErr } = await sb.storage.from(BUCKET).download(jobFiles(job.property_id, jobId, [shot])[shot.id]);
+  const { data: raw, error: dErr } = await sb.storage.from(BUCKET).download(rawFile(job.property_id, jobId, shot.id));
   if (dErr || !raw) return json({ error: "raw_missing" }, 422);
-  // הנוף לפי העיר: כמו ב-job_data, העיר מהדגם ואחרת מהנכס
-  let city = String(m?.settings?.city || "");
-  if (!city) {
-    const { data: p } = await sb.from("properties").select("city").eq("id", job.property_id).maybeSingle();
-    city = String(p?.city || "");
-  }
-  const out = await upgradePano(new Uint8Array(await raw.arrayBuffer()), promptFor(shot.id, city, attempt === 2 ? roomNotes(shot) : ""), key);
+  // העיר נקבעה ב-job_data, אותה עיר שממנה Plan3D צייר את הנוף בגולמית
+  const out = await upgradePano(new Uint8Array(await raw.arrayBuffer()), promptFor(shot.id, job.city || "", attempt === 2 ? roomNotes(shot) : ""), key);
   if (!out.ok) return json({ error: out.error }, 502);
   const path = upFile(job.property_id, jobId, shot.id, attempt);
   const { error: upErr } = await sb.storage.from(BUCKET).upload(path, out.bytes, { contentType: "image/jpeg", upsert: true });
@@ -200,7 +201,8 @@ async function upgrade(sb: Sb, jobId: string, body: Record<string, unknown>) {
 
 type Result = { score: number | null; attempts: number; pick: number; review: boolean };
 
-/** הציונים מהעובד. נבדק שכל נקודה של העבודה מופיעה פעם אחת ושהערכים בטווח, ושהתמונה שנבחרה בדלי */
+/** הציונים מהעובד: לכל נקודה {score, attempts, pick}. נבדק שכל נקודה מופיעה, שהערכים בטווח ושהתמונה שנבחרה
+ * בדלי. מה ממתין לבדיקה ידנית נקבע כאן (SCORE_MIN), לא אצל העובד */
 async function upgraded(sb: Sb, jobId: string, body: Record<string, unknown>) {
   const { data: job, error } = await sb.from("tour_package_jobs").select("id, status, property_id, shots").eq("id", jobId).maybeSingle();
   if (error) return json({ error: "db_error" }, 500);
@@ -211,19 +213,19 @@ async function upgraded(sb: Sb, jobId: string, body: Record<string, unknown>) {
   if (Object.keys(raw).length !== ids.length || !ids.every((id) => raw[id] && typeof raw[id] === "object")) return json({ error: "bad_results" }, 400);
   const results: Record<string, Result> = {};
   for (const id of ids) {
-    const r = raw[id], attempts = Number(r.attempts), pick = Number(r.pick);
-    const score = r.score == null ? null : Number(r.score);
-    if (![1, 2].includes(attempts) || ![0, 1, 2].includes(pick) || pick > attempts || typeof r.review !== "boolean") return json({ error: "bad_results" }, 400);
-    if ((pick === 0) !== (score === null) || (score !== null && !(score >= 0 && score <= 1))) return json({ error: "bad_results" }, 400);
+    const r = raw[id], attempts = Number(r.attempts), pick = Number(r.pick), score = Number(r.score);
+    if (![1, 2].includes(attempts) || ![0, 1, 2].includes(pick) || pick > attempts) return json({ error: "bad_results" }, 400);
+    if (pick && !(score >= 0 && score <= 1)) return json({ error: "bad_results" }, 400);
     // בלי תמונה אין מה לפרסם: נקודה כזו תמיד ממתינה לבדיקה
-    results[id] = { score: score === null ? null : Math.round(score * 1000) / 1000, attempts, pick, review: r.review || pick === 0 };
+    results[id] = pick
+      ? { score: Math.round(score * 1000) / 1000, attempts, pick, review: score < SCORE_MIN }
+      : { score: null, attempts, pick, review: true };
   }
-  const dir = `pkg/${job.property_id}/up/${jobId}`;
-  const { data: list, error: lErr } = await sb.storage.from(BUCKET).list(dir, { limit: 200 });
-  if (lErr) return json({ error: "storage_error" }, 500);
-  const have = new Set((list || []).map((f: { name: string }) => `${dir}/${f.name}`));
-  const missing = ids.filter((id) => results[id].pick && !have.has(upFile(job.property_id, jobId, id, results[id].pick)));
-  if (missing.length) return json({ error: "files_missing", missing }, 422);
+  const dir = upDir(job.property_id, jobId);
+  const wanted = ids.filter((id) => results[id].pick).map((id) => upFile(job.property_id, jobId, id, results[id].pick));
+  const gone = await missingFiles(sb, dir, wanted);
+  if (!gone) return json({ error: "storage_error" }, 500);
+  if (gone.length) return json({ error: "files_missing", missing: gone.map((p) => p.slice(dir.length + 1)) }, 422);
   const now = new Date().toISOString();
   const { error: uErr } = await sb.from("tour_package_jobs")
     .update({ status: "upgraded", upgrade: results, upgraded_at: now, updated_at: now, error: null })

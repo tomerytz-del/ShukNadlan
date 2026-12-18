@@ -9,6 +9,8 @@
 
 alter table public.tour_package_jobs add column if not exists upgrade jsonb;
 alter table public.tour_package_jobs add column if not exists upgraded_at timestamptz;
+-- העיר שממנה Plan3D צייר את הנוף בגולמיות (job_data), כדי שהשדרוג יבקש אותו נוף בלי לחפש שוב
+alter table public.tour_package_jobs add column if not exists city text;
 
 do $$
 begin

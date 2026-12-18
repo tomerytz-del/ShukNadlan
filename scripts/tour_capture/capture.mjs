@@ -135,8 +135,8 @@ async function capture(job, sink) {
   }
 }
 
-// שלב 4. כישלון של המודל בנקודה אחת (openai_*) אינו מפיל את העבודה: הנקודה נשארת לבדיקה ידנית.
-// כל שגיאה אחרת (העבודה, ההרשאה) כן.
+// שלב 4. כישלון של המודל בנקודה אחת (openai_*) אינו מפיל את העבודה: הנקודה עוברת לניסיון השני ובסוף
+// לבדיקה ידנית. כל שגיאה אחרת (העבודה, ההרשאה, הדלי) כן. מה ממתין לבדיקה מחליט השרת (upgraded).
 async function upgradeAll(jobId, shots, raws) {
   const browser = await loadChromium().launch({ executablePath: process.env.CHROME_PATH || undefined });
   try {
@@ -149,14 +149,14 @@ async function upgradeAll(jobId, shots, raws) {
       try {
         r = await call("upgrade", { job_id: jobId, shot, attempt });
       } catch (e) {
-        if (!/^openai_|^upload_failed$/.test(e.code || "")) throw e;
+        if (!/^openai_/.test(e.code || "")) throw e;
         console.log(`  ${shot.padEnd(10)} ניסיון ${attempt}: ${e.code}`);
         return null;
       }
       const res = await fetch(r.url);
       if (!res.ok) throw err("upgraded_fetch_failed", `${shot}: ${res.status}`);
       const out = Buffer.from(await res.arrayBuffer());
-      const score = await page.evaluate(([a, b]) => window.lineScore(a, b), [dataUrl(raws.get(shot)), dataUrl(out)]);
+      const score = await page.evaluate(([k, src]) => window.lineScore(k, src), [shot, dataUrl(out)]);
       console.log(`  ${shot.padEnd(10)} ניסיון ${attempt}: ${(score * 100).toFixed(0)}% (${Math.round((Date.now() - t0) / 1000)}s)`);
       return score;
     };
@@ -164,12 +164,15 @@ async function upgradeAll(jobId, shots, raws) {
     const queue = [...shots];
     await Promise.all(Array.from({ length: UPGRADE_PARALLEL }, async () => {
       for (let id; (id = queue.shift());) {
+        // הבסיס של הגולמית נבנה פעם אחת, ומשמש את שני הניסיונות
+        await page.evaluate(([k, src]) => window.lineBase(k, src), [id, dataUrl(raws.get(id))]);
+        raws.delete(id);
         const s1 = await tryOnce(id, 1);
-        if (s1 !== null && s1 >= SCORE_MIN) { results[id] = { score: s1, attempts: 1, pick: 1, review: false }; continue; }
-        const s2 = await tryOnce(id, 2);
-        const pick = s1 === null && s2 === null ? 0 : (s2 ?? -1) >= (s1 ?? -1) ? 2 : 1;
-        const score = pick === 0 ? null : pick === 2 ? s2 : s1;
-        results[id] = { score, attempts: 2, pick, review: !(score >= SCORE_MIN) };
+        const s2 = s1 !== null && s1 >= SCORE_MIN ? null : await tryOnce(id, 2);
+        const attempts = s1 !== null && s1 >= SCORE_MIN ? 1 : 2;
+        const pick = s2 !== null && (s1 === null || s2 >= s1) ? 2 : s1 !== null ? 1 : 0;
+        results[id] = { score: pick === 2 ? s2 : pick === 1 ? s1 : null, attempts, pick };
+        await page.evaluate((k) => window.lineDrop(k), id);
       }
     }));
     return results;

@@ -7,7 +7,10 @@
 //   קצוות הגולמית מורחבים בריבוע 9x9 (רדיוס 4); הציון = חלק הקצוות של המשודרגת שנופלים בתוכם.
 // ההפרש מהפייתון (הקטנה בדפדפן ולא Lanczos) נמדד על 7 חדרים: עד 3 נקודות, תמיד כלפי מטה.
 //
-// נטען בדף כ-script ומגדיר window.lineScore(rawDataUrl, outDataUrl) -> מספר בין 0 ל-1.
+// נטען בדף כ-script ומגדיר:
+//   window.lineBase(key, rawSrc)   - קצוות הגולמית, מורחבים, נשמרים בדף תחת key (פעם אחת לנקודה)
+//   window.lineScore(key, outSrc)  -> מספר בין 0 ל-1 מול הבסיס שנשמר
+//   window.lineDrop(key)           - שחרור הבסיס כשהנקודה הוכרעה
 (function () {
   var W = 2048, H = 1024;
 
@@ -79,10 +82,14 @@
     return out;
   }
 
-  window.lineScore = async function (rawSrc, outSrc) {
-    var imgs = await Promise.all([load(rawSrc), load(outSrc)]);
-    var base = dilate(edges(imgs[0]), 4), e = edges(imgs[1]), hit = 0, all = 0;
+  var bases = {};
+  window.lineBase = async function (key, rawSrc) {
+    bases[key] = dilate(edges(await load(rawSrc)), 4);
+  };
+  window.lineScore = async function (key, outSrc) {
+    var base = bases[key], e = edges(await load(outSrc)), hit = 0, all = 0;
     for (var i = 0; i < e.length; i++) if (e[i]) { all++; hit += base[i]; }
     return all ? hit / all : 0;
   };
+  window.lineDrop = function (key) { delete bases[key]; };
 })();
