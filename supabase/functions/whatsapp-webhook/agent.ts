@@ -191,6 +191,7 @@ import {
 } from "./lookup_turn.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
+import { builtSqm, rightsAnswer } from "./planning-sheet-answer.ts";
 import {
   agreementConfirmButtons,
   IMAGE_DELETE_STALE,
@@ -264,6 +265,19 @@ import { clientPhoneE164 } from "../_shared/phone-il.ts";
 import {
   fetchOwnLead, isNumberBlocked, leadFollowupPlan, NUMBER_BLOCKED_NOTE, type OwnLead, saveLeadPhone,
 } from "./agenda-lead.ts";
+
+/** שאלה על זכויות בנייה ב-planning_lookup / planning_info (לפני TOOLS: const אינו מורם). */
+const PLANNING_RIGHTS_PROPS = {
+  rights_question: {
+    type: "boolean",
+    description: "true רק כשהסוכן/ת שואל/ת על זכויות בנייה: כמה מותר לבנות, כמה נשאר לבנות, אחוזי בנייה, תכסית, " +
+      "תוספת או הרחבה. אז, כשיש במשרד דף מידע תכנוני שמור לחלקה, הזכויות נשלחות עם הכפתור.",
+  },
+  built_sqm: {
+    type: "number",
+    description: "השטח הבנוי במ\"ר, רק אם הסוכן/ת אמר/ה אותו במפורש (\"בנוי 140 מטר\"). לא לנחש.",
+  },
+} as const;
 
 // ה"מוח" של בוט הוואטסאפ: מקבל את מה שהסוכן/ת כתב/ה (או הכתיב/ה בהקלטה),
 // מריץ לולאת tool-use מול Claude, ומחזיר את הטקסט לשליחה חזרה בוואטסאפ.
@@ -1309,7 +1323,7 @@ const TOOLS: Anthropic.Tool[] = [
       "ייעוד, תוכניות, הודעות 77-78 וסוג הבעלות, עם שיתוף והורדה. לא מחזיר את המידע עצמו.",
     input_schema: {
       type: "object",
-      properties: { property_id: { type: "string" } },
+      properties: { property_id: { type: "string" }, ...PLANNING_RIGHTS_PROPS },
       required: ["property_id"],
     },
   },
@@ -1332,6 +1346,7 @@ const TOOLS: Anthropic.Tool[] = [
         house_number: { type: "string", description: "מספר בית." },
         gush: { type: "string", description: "מספר גוש, ספרות בלבד." },
         helka: { type: "string", description: "מספר חלקה, ספרות בלבד." },
+        ...PLANNING_RIGHTS_PROPS,
       },
       required: [],
     },
@@ -2556,20 +2571,74 @@ async function planningButton(
   ctx: ToolContext,
   q: { city?: string; street?: string; house_number?: string; gush?: string; helka?: string },
   target: string,
+  rightsP?: Promise<string | null>,
 ): Promise<Record<string, unknown>> {
-  const url = await planningPageUrl(ctx, q);
+  // הקישור והזכויות אינם תלויים זה בזה
+  const [url, rights] = await Promise.all([planningPageUrl(ctx, q), rightsP]);
   if (!url) {
     return { ok: false, error: "link_failed", guidance: "לא נוצר קישור לדף. אמור/י שכדאי לנסות שוב בעוד רגע." };
   }
+  // החריג של דף מידע ששמור במשרד (תומר, 18.12.2026): הזכויות - או הבקשה ל-PDF כשאין
+  // דף - בגוף ההודעה של הכפתור, מהקוד (‏rightsAnswer). המודל אינו כותב מידע תכנוני.
+  const body = rights ?? (rightsP ? PLANNING_NO_SHEET_BODY : PLANNING_BUTTON_BODY);
   return {
     ok: true,
     target,
-    ...crmButton(ctx, url, PLANNING_BUTTON_LABEL, PLANNING_BUTTON_BODY, "planning_url"),
+    ...(rightsP ? { rights: rights ? "sent_with_button" : "no_saved_sheet" } : {}),
+    ...crmButton(ctx, url, PLANNING_BUTTON_LABEL, body, "planning_url"),
+    ...(ctx.outbox ? {} : { planning_body: body }),
     guidance: ctx.outbox
-      ? `הכפתור לדף המידע התכנוני יוצא אוטומטית מיד אחרי התשובה שלך. כתוב/כתבי רק "${target} 👇" - ` +
-        "בלי קישור ובלי שום מידע תכנוני (גם לא גוש, חלקה או ייעוד שכבר ידועים לך), בלי התנצלות ובלי הסבר."
-      : `כתוב/כתבי רק "${PLANNING_BUTTON_BODY}" ובשורה הבאה את planning_url - בלי שום מידע תכנוני.`,
+      ? `ההודעה עם הכפתור לדף המידע התכנוני יוצאת אוטומטית מיד אחרי התשובה שלך${rightsP ? ", ובה מה שצריך לומר על הזכויות" : ""}. ` +
+        `כתוב/כתבי רק "${target} 👇" - בלי קישור ובלי שום מידע תכנוני (גם לא גוש, חלקה, ייעוד או זכויות ` +
+        "שכבר ידועים לך), בלי התנצלות ובלי הסבר."
+      : "כתוב/כתבי את planning_body כמו שהוא, ובשורה הבאה את planning_url - בלי מידע תכנוני משלך.",
   };
+}
+
+const PLANNING_NO_SHEET_BODY =
+  "אין במשרד דף מידע תכנוני שמור לחלקה הזו, ואת הזכויות אפשר לחשב רק ממנו. שלחו לי את ה-PDF של דף " +
+  "המידע מאתר הוועדה, עם השאלה בכיתוב (למשל: כמה נשאר לבנות? בנוי 140 מ\"ר).\n\n" + PLANNING_BUTTON_BODY;
+
+/**
+ * הזכויות מדף מידע ששמור במשרד לחלקה (‏planning_sheet_agent_get: העדכני במשרד, והשטח
+ * הבנוי של הסוכן/ת). ‏undefined = לא נשאלה שאלה על זכויות, ואז גם החלקה אינה נפתרת.
+ * ‏null = אין דף, אין חלקה, או אין מה לחשב: הכפתור עם בקשה ל-PDF.
+ */
+function savedRights(
+  ctx: ToolContext,
+  input: Record<string, unknown>,
+  parcel: () => Promise<{ gush: string; helka: string } | null>,
+): Promise<string | null> | undefined {
+  if (input.rights_question !== true) return undefined;
+  return (async () => {
+    const p = await parcel();
+    if (!p) return null;
+    const { data, error } = await ctx.supabase.rpc("planning_sheet_agent_get",
+      { p_agent: ctx.agent.id, p_gush: p.gush, p_helka: p.helka });
+    if (error) console.warn("planning saved rights:", error.message);
+    if (error || !data?.sheet) return null;
+    const said = builtSqm(input.built_sqm);
+    try {
+      const answer = rightsAnswer(data.sheet, p.helka,
+        said ?? { main: data.built_main ?? null, service: data.built_service ?? null },
+        { saved: true, office: data.office === true });
+      console.log("planning saved rights:", answer ? (data.office ? "office" : "own") : "no_calc");
+      return answer;
+    } catch (err) {
+      console.warn("planning saved rights answer:", err instanceof Error ? err.message : err);
+      return null;
+    }
+  })();
+}
+
+/** החלקה של כתובת, מבדיקה שהדף /plan כבר הריץ במשרד. null = לא נבדקה. */
+async function parcelForAddress(
+  ctx: ToolContext, city: string, street: string, houseNumber: string,
+): Promise<{ gush: string; helka: string } | null> {
+  const { data, error } = await ctx.supabase.rpc("planning_sheet_parcel_for_address",
+    { p_agent: ctx.agent.id, p_city: city, p_street: street, p_house_number: houseNumber });
+  if (error) console.warn("planning parcel for address:", error.message);
+  return data?.gush && data?.helka ? { gush: String(data.gush), helka: String(data.helka) } : null;
 }
 
 /** מסלול mid/premium עם מנוי פעיל, כמו afula-planning-lookup. ‏null = מותר. */
@@ -6922,17 +6991,25 @@ async function toolPlanningInfo(ctx: ToolContext, input: Record<string, unknown>
   if (gate) return gate;
   ctx.conv.last_property_id = propertyId;
 
+  // הגוש והחלקה שהסוכן/ת הזין/ה בטופס: לדף כשאין כתובת, ולזכויות מדף שמור
+  const formParcel = async () => {
+    const { data: pi } = await ctx.supabase.from("property_planning_info")
+      .select("gush, helka").eq("property_id", propertyId).maybeSingle();
+    return pi?.gush && pi?.helka ? { gush: String(pi.gush), helka: String(pi.helka) } : null;
+  };
   if (property.street && property.house_number && property.city) {
-    const street = (await resolveStreetAlias(ctx.supabase, property.city, property.street)).display || property.street;
+    const city = property.city;
+    const street = (await resolveStreetAlias(ctx.supabase, city, property.street)).display || property.street;
+    const house = String(property.house_number);
     return await planningButton(
-      ctx, { city: property.city, street, house_number: String(property.house_number) },
-      `${street} ${property.house_number}, ${property.city}`);
+      ctx, { city: property.city, street, house_number: house },
+      `${street} ${property.house_number}, ${property.city}`,
+      savedRights(ctx, input, async () => await formParcel() ?? await parcelForAddress(ctx, city, street, house)));
   }
-  // נכס בלי כתובת מלאה: הגוש והחלקה שהסוכן/ת הזין/ה בטופס
-  const { data: pi } = await ctx.supabase.from("property_planning_info")
-    .select("gush, helka").eq("property_id", propertyId).maybeSingle();
-  if (pi?.gush && pi?.helka) {
-    return await planningButton(ctx, { gush: String(pi.gush), helka: String(pi.helka) }, `גוש ${pi.gush} חלקה ${pi.helka}`);
+  const parcel = await formParcel();
+  if (parcel) {
+    return await planningButton(ctx, parcel, `גוש ${parcel.gush} חלקה ${parcel.helka}`,
+      savedRights(ctx, input, () => Promise.resolve(parcel)));
   }
   return {
     ok: false,
@@ -6974,9 +7051,13 @@ async function toolPlanningLookup(ctx: ToolContext, input: Record<string, unknow
   // clean הופך גרש ASCII לרווח ("קק"ל" → "קק ל") לפני התרגום. הכינוי
   // נפתר מהטקסט המקורי, והשם הרשמי כבר בלי גרשיים.
   if (!byParcel && street) street = clean((await resolveStreetAlias(ctx.supabase, city, String(input.street ?? ""))).display);
+  // שאלה על זכויות: מדף מידע ששמור במשרד. לכתובת - החלקה מבדיקה שכבר רצה בדף /plan.
+  const rights = savedRights(ctx, input, () => byParcel
+    ? Promise.resolve({ gush, helka }) : parcelForAddress(ctx, city, street, houseNumber));
   return byParcel
-    ? await planningButton(ctx, { gush, helka }, `גוש ${gush} חלקה ${helka}`)
-    : await planningButton(ctx, { city, street, house_number: houseNumber }, `${street} ${houseNumber}${city ? ", " + city : ""}`);
+    ? await planningButton(ctx, { gush, helka }, `גוש ${gush} חלקה ${helka}`, rights)
+    : await planningButton(ctx, { city, street, house_number: houseNumber },
+      `${street} ${houseNumber}${city ? ", " + city : ""}`, rights);
 }
 
 // ---------------------------------------------------------------------------
@@ -12218,7 +12299,10 @@ const SYSTEM_STATIC: string = (() => {
       "נכס במערכת = planning_info; כתובת או גוש+חלקה = planning_lookup. שניהם שולחים כפתור " +
       "\"📄 מידע תכנוני\" אוטומטית אחרי התשובה; את/ה כותב/ת רק את מה שה-guidance אומר. **לעולם " +
       "אל תכתוב/תכתבי מידע תכנוני בטקסט** - גם לא גוש או ייעוד שכבר ידועים לך מכלי אחר - ואל תנחש/י. " +
-      "אם חזר tier_required - אמור/אמרי שהיכולת במסלולי PROFESSIONAL ו-Elite עם מנוי פעיל.",
+      "אם חזר tier_required - אמור/אמרי שהיכולת במסלולי PROFESSIONAL ו-Elite עם מנוי פעיל. " +
+      "שאלה על **זכויות בנייה** (\"כמה נשאר לבנות\", \"כמה מותר\", אחוזי בנייה, תכסית, תוספת) = אותו כלי עם " +
+      "rights_question: true, ו-built_sqm רק אם נאמר. כשבמשרד שמור דף מידע לחלקה, הזכויות יוצאות עם הכפתור מהקוד - " +
+      "את/ה לא כותב/ת אותן.",
     "- \"כמה צפיות\" / \"למה אין פניות\" = property_performance. אם יש מעט צפיות והנכס " +
       "בלי תמונות או בלי קידום - זו התשובה, ואמור/אמרי אותה.",
     "",
