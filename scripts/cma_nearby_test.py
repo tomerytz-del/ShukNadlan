@@ -12,6 +12,7 @@
   B. 2 ביישוב ועוד 6 ב-10 ק"מ             → nearby_rooms, שני היישובים, 2 מקומיות
   C. אזור צפוף (מעל 100 עסקאות) בלי 4 חדרים → לא מרחיבים, no_similar_rooms
   D. 5 עסקאות של 4 חדרים ביישוב             → exact, בלי הרחבה
+  E. פרויקט של 20 עסקאות באותה חלקה          → נספרות 3 (cma_nearby_parcel_cap)
 """
 import json
 import os
@@ -59,14 +60,14 @@ def fail(msg):
 n_deal = 0
 
 
-def deal(meters, rooms, city, bearing=0):
+def deal(meters, rooms, city, bearing=0, parcel=None, price=None):
     global n_deal
     n_deal += 1
     lat, lng = cdp.offset(LAT, LNG, meters, bearing + n_deal * 7)
     return ("insert into public.market_deals_official (id, source, property_type, rooms, sale_price, "
-            f"sold_at, lat, lng, size_sqm, city) values ('b0000000-0000-0000-0000-{n_deal:012d}', "
-            f"'tax_authority', 'דירה', {rooms}, {rooms * 300000}, current_date - 30, {lat}, {lng}, "
-            f"{rooms * 25}, {cdp.lit(city)});\n")
+            f"sold_at, lat, lng, size_sqm, city, gush, helka) values ('b0000000-0000-0000-0000-{n_deal:012d}', "
+            f"'tax_authority', 'דירה', {rooms}, {price or rooms * 300000}, current_date - 30, {lat}, {lng}, "
+            f"{rooms * 25}, {cdp.lit(city)}, {cdp.lit(parcel and '17000')}, {cdp.lit(parcel)});\n")
 
 
 def report():
@@ -126,6 +127,18 @@ def main():
         check("D. די עסקאות ביישוב", {
             "rooms_band_reason": "exact", "nearby_used": False, "nearby_cities": None})
         cdp.psql(sql_text="delete from public.market_deals_official where rooms = 4 and city = 'יבנאל'")
+
+        # E. פרויקט: 20 עסקאות של 4 חדרים באותה חלקה ב-6 ק"מ, בזול. נספרות רק 3,
+        # ולכן 7,500 מ' אינו מספיק והשלב ממשיך ל-15,000 (עוד 6 בטבריה)
+        cdp.psql(sql_text="".join(deal(6000, 4, "פוריה עילית", parcel="55", price=400000) for _ in range(20)))
+        r = check("E. תקרה לחלקה", {
+            "rooms_band_reason": "nearby_rooms", "comparables_found": 9, "excluded_parcel_cap": 17,
+            "parcel_cap": 3, "excluded_other_rooms": 6, "nearby_cities": ["טבריה", "פוריה עילית"]})
+        if len(r["comparables"]) != 9 or not all(c["in_stats"] for c in r["comparables"]):
+            fail(f"E. comparables בהרחבה - רק מה שבסטטיסטיקה: {len(r['comparables'])}")
+        if r["radius_meters_used"] != 15000:
+            fail(f"E. radius_meters_used = {r['radius_meters_used']}")
+        cdp.psql(sql_text="delete from public.market_deals_official where helka = '55'")
 
         # C. אזור צפוף: 120 עסקאות של 2 חדרים - נכס חריג, לא מחסור. לא מרחיבים.
         cdp.psql(sql_text="".join(deal(2000, 2, "יבנאל") for _ in range(120)))

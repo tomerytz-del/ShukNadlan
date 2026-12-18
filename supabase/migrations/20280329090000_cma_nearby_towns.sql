@@ -22,6 +22,7 @@
 --    cma_nearby_radius_meters (15,000 מ'): 4.5 ק"מ, חצי וכל הרדיוס, 0 / ±0.5 / ±1.
 --    rooms_band_reason = 'nearby_rooms', ו-nearby_cities / nearby_local_count
 --    ב-data_coverage. ביישוב עירוני השלב אינו רץ - שם ממילא יש חדרים תואמים.
+--    תקרה לחלקה (cma_nearby_parcel_cap, 3) בשלב הזה: פרויקט שנמכר בבת אחת אינו שוק.
 --    ובכל דוח: רבעונים ב-stats (p25/p75 למחיר ולמ"ר, וחציון למ"ר), לטווח "מ- עד-".
 --
 -- הבוט מציג טווח "מ-₪X עד ₪Y" תמיד, ובהרחבה ליישובים הסמוכים - "הערכה: כ-₪X"
@@ -31,6 +32,11 @@
 insert into public.pricing_config (key, value, description)
 values ('cma_nearby_radius_meters', 15000,
         'דוח CMA למכירה: עד לאן מחפשים אותו מספר חדרים ביישובים הסמוכים, כשבסביבה הקרובה (עד 3 ק"מ) אין. רץ רק באזור דליל. docs/cma.md')
+on conflict (key) do nothing;
+
+insert into public.pricing_config (key, value, description)
+values ('cma_nearby_parcel_cap', 3,
+        'דוח CMA למכירה, בהרחבה ליישובים הסמוכים: כמה עסקאות מאותו גוש+חלקה נספרות לכל היותר, כדי שפרויקט שנמכר בבת אחת לא יקבע את הטווח. docs/cma.md')
 on conflict (key) do nothing;
 
 -- ---------------------------------------------------------------------------
@@ -403,6 +409,8 @@ declare
   v_nb_radii      numeric[];
   v_nearby_cities jsonb   := null;
   v_nearby_local  integer := null;
+  v_parcel_cap    integer;   -- כמה עסקאות מאותו גוש+חלקה נספרות בשלב הזה
+  v_capped        integer := 0;  -- מה שנשאר בחוץ בגלל התקרה לחלקה
 begin
   v_subject_size  := coalesce(v_prop.built_size_sqm, v_prop.size_sqm, v_prop.area_sqm);
   v_subject_rooms := nullif(v_prop.rooms, 0);
@@ -422,10 +430,11 @@ begin
          coalesce(max(value) filter (where key = 'cma_market_comparables_limit'), 12),
          coalesce(max(value) filter (where key = 'cma_commercial_max_radius_meters'), 2000),
          coalesce(max(value) filter (where key = 'cma_rare_type_radius_meters'), 2000),
-         coalesce(max(value) filter (where key = 'cma_nearby_radius_meters'), 15000)
+         coalesce(max(value) filter (where key = 'cma_nearby_radius_meters'), 15000),
+         coalesce(max(value) filter (where key = 'cma_nearby_parcel_cap'), 3)
     into v_base_radius, v_min_comps, v_max_age, v_city_limit, v_similar_max,
          v_min_market, v_feat_min, v_market_limit, v_commercial_max, v_rare_max,
-         v_nearby_max
+         v_nearby_max, v_parcel_cap
     from public.pricing_config;
 
   v_cutoff := (current_date - (v_max_age || ' months')::interval)::date;
@@ -535,6 +544,12 @@ begin
     -- רק באזור דליל: כשבשלב הרחב ביותר יש מעל 100 עסקאות מאותה מחלקה, הבעיה אינה
     -- מחסור ביישוב אלא נכס חריג (12 חדרים בתל אביב), ו-15 ק"מ שם הם עשרות אלפי
     -- עסקאות לכל דוח. ובית/גן/גג שנמצא לו תת-סוג - לא נוגעים.
+    --
+    -- **תקרה לחלקה** (cma_nearby_parcel_cap, 3): ביבניאל, ב-7,500 מ', 81 עסקאות
+    -- של 4 חדרים היו בטווח 7,390-7,579 ₪ למ"ר - פרויקט אחד שנמכר בבת אחת, ו"טווח"
+    -- שנשען עליו מתאר את הפרויקט ולא את השוק. לכן כאן נספרות עד 3 עסקאות מכל
+    -- גוש+חלקה (הקרובות), גם בספירת השלבים וגם בסטטיסטיקה. עסקה בלי חלקה (עסקת
+    -- פלטפורמה) נספרת כחלקה משלה.
     if v_dim = 'rooms' and v_subject_rooms is not null and not v_used_kind
        and v_used_band is null and v_nearby_max > v_pool_radius
        and v_counts[array_length(v_counts, 1)] <= 100 then
@@ -544,19 +559,23 @@ begin
                           v_pool_radius, v_nearby_max / 2, v_nearby_max,
                           v_pool_radius, v_nearby_max / 2, v_nearby_max]::numeric[];
       with pool as materialized (
-        select p.same_type, p.distance_meters, p.kind, p.rooms_diff
+        select p.distance_meters, p.rooms_diff,
+               coalesce(o.gush || '/' || o.helka, p.id::text) as pk
           from public.cma_deal_pool(v_prop.lat, v_prop.lng, v_cutoff, v_nearby_max,
                                     v_prop.id, v_prop.property_type, v_band_rooms) p
+          left join public.market_deals_official o on o.id = p.id
+         where p.same_type
       )
       select array_agg(k.n order by g.i)
         into v_nb_counts
         from generate_subscripts(v_nb_radii, 1) g(i)
         cross join lateral (
-          select count(*)::integer as n
-            from pool c
-           where c.same_type
-             and c.rooms_diff <= v_nb_bands[g.i]
-             and c.distance_meters <= v_nb_radii[g.i]
+          select coalesce(sum(least(x.n, v_parcel_cap)), 0)::integer as n
+            from (select count(*) as n
+                    from pool c
+                   where c.rooms_diff <= v_nb_bands[g.i]
+                     and c.distance_meters <= v_nb_radii[g.i]
+                   group by c.pk) x
         ) k;
 
       for v_i in 1 .. array_length(v_nb_radii, 1) loop
@@ -587,23 +606,40 @@ begin
     -- והרדיוס שנבחר, הפעם עם השורות עצמן. ‏`in_stats` נושא לכל עסקה אם
     -- היא זו שהמספרים נשענים עליה - התצוגה מסמנת לפיו, ואין בה לוגיקה
     -- משלה שתוכל להיפרד מהחישוב.
-    select coalesce(jsonb_agg(c order by c.distance_meters), '[]'::jsonb),
+    --
+    -- בהרחבה ליישובים הסמוכים: התקרה לחלקה (עד v_parcel_cap הקרובות מכל חלקה
+    -- נכנסות ל-in_stats), ו-comparables נושא רק את מה שנכנס לסטטיסטיקה - ב-15 ק"מ
+    -- יש מעל אלף עסקאות בכל הגדלים, ואין טעם לשלוח אותן לדפדפן ולבוט.
+    select coalesce(jsonb_agg(to_jsonb(c) - 'in_raw' - 'pk' - 'prn' order by c.distance_meters)
+                      filter (where not v_nearby or c.in_stats), '[]'::jsonb),
            count(*),
            count(*) filter (where c.same_type),
-           count(*) filter (where c.in_stats)
-      into v_comps, v_n_all, v_n_class, v_n
+           count(*) filter (where c.in_stats),
+           count(*) filter (where c.in_raw and not c.in_stats)
+      into v_comps, v_n_all, v_n_class, v_n, v_capped
       from (
-        -- ‏coalesce ולא רק ה-and: עסקה בלי מספר חדרים נותנת
-        -- ‏`true and null` = null, ותצוגה שבודקת `=== false` לא הייתה
-        -- מסמנת אותה. שלושה ערכים לדגל בוליאני הם באג שממתין.
-        select p.*,
-               coalesce(p.same_type
-                        and (not v_used_kind or p.kind = v_subject_kind)
-                        and (v_used_band is null
-                             or (v_dim = 'rooms' and p.rooms_diff <= v_used_band)
-                             or (v_dim = 'floor' and p.floor_group = v_subject_floor)), false) as in_stats
-          from public.cma_deal_pool(v_prop.lat, v_prop.lng, v_cutoff, v_used_radius,
-                                    v_prop.id, v_prop.property_type, v_band_rooms) p
+        select r.*, r.in_raw and (not v_nearby or r.prn <= v_parcel_cap) as in_stats
+          from (
+            select q.*, row_number() over (partition by q.pk, q.in_raw
+                                           order by q.distance_meters, q.sold_at desc) as prn
+              from (
+                -- ‏coalesce ולא רק ה-and: עסקה בלי מספר חדרים נותנת
+                -- ‏`true and null` = null, ותצוגה שבודקת `=== false` לא הייתה
+                -- מסמנת אותה. שלושה ערכים לדגל בוליאני הם באג שממתין.
+                select p.*,
+                       coalesce(p.same_type
+                                and (not v_used_kind or p.kind = v_subject_kind)
+                                and (v_used_band is null
+                                     or (v_dim = 'rooms' and p.rooms_diff <= v_used_band)
+                                     or (v_dim = 'floor' and p.floor_group = v_subject_floor)), false) as in_raw,
+                       case when v_nearby
+                            then coalesce((select o.gush || '/' || o.helka
+                                             from public.market_deals_official o where o.id = p.id),
+                                          p.id::text) end as pk
+                  from public.cma_deal_pool(v_prop.lat, v_prop.lng, v_cutoff, v_used_radius,
+                                            v_prop.id, v_prop.property_type, v_band_rooms) p
+              ) q
+          ) r
       ) c;
 
     -- היישובים שההשוואה נשענת עליהם, כשהיא יצאה מהסביבה הקרובה. העסקה עצמה אינה
@@ -930,7 +966,10 @@ begin
       -- מה שנשאר בחוץ בגלל מספר החדרים. דוח שמשתיק נתונים חייב לומר
       -- שהשתיק, בדיוק כמו excluded_other_type שלידו.
       'excluded_other_rooms', case when v_used_band is null or v_dim <> 'rooms' or v_used_kind then 0
-                                   else greatest(v_n_class - v_n, 0) end,
+                                   else greatest(v_n_class - v_n - v_capped, 0) end,
+      -- עסקאות באותו גודל שנשארו בחוץ בגלל התקרה לחלקה (20280329090000)
+      'excluded_parcel_cap',    v_capped,
+      'parcel_cap',             case when v_nearby then v_parcel_cap end,
       'subject_rooms',      v_subject_rooms,
       'rooms_band',         case when v_dim = 'rooms' then v_used_band end,
       'rooms_band_reason',  v_band_reason,
