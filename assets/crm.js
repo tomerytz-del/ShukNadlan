@@ -11091,6 +11091,28 @@ document.addEventListener('keydown', e=>{
   if (e.key === 'Escape' && caModal.style.display !== 'none') closeCaModal();
 });
 
+/* הסיבות שסומנו והפירוט, בשורה אחת ל-closure_reason (השרת חותך ב-500) */
+function closureReasonText(){
+  const why = Array.from(document.querySelectorAll('input[name="closureWhy"]:checked'), i => i.value);
+  const more = document.getElementById('closureReason').value.trim();
+  return [why.length ? 'סיבות: ' + why.join('; ') : '', more ? 'פירוט: ' + more : '']
+    .filter(Boolean).join(' | ') || null;
+}
+
+/* ההצעה לשיפור נכנסת לרשימה של מנהלי הפלטפורמה לפני המחיקה: אחריה אין
+   משתמש/ת שה-RLS מזהה. כשל אינו עוצר את המחיקה, ואותו נוסח לא נשלח פעמיים
+   כשמנסים שוב אחרי כשל. */
+let closureSuggestSent = '';
+async function sendClosureSuggestion(){
+  const body = document.getElementById('closureSuggest').value.trim();
+  if (body.length < 3 || body === closureSuggestSent || !currentAgent) return;
+  const { error } = await sb.from('improvement_suggestions').insert({
+    agent_id: currentAgent.id, body, screen: 'מחיקת החשבון',
+  });
+  if (error) console.warn('closure suggestion not saved', error);
+  else closureSuggestSent = body;
+}
+
 document.getElementById('caConfirm').addEventListener('click', async ()=>{
   const btn = document.getElementById('caConfirm');
   const modalFeedback = document.getElementById('caModalFeedback');
@@ -11098,12 +11120,13 @@ document.getElementById('caConfirm').addEventListener('click', async ()=>{
   modalFeedback.style.color = 'var(--ink-soft)';
   modalFeedback.textContent = 'מוחקים…';
 
+  await sendClosureSuggestion();
   const { ok, data } = await callCloseAccount({
     action: 'request',
     account: 'agent',
     when: caWhenNow() ? 'now' : 'period_end',
     confirm: CLOSE_PHRASE,
-    reason: (document.getElementById('closureReason').value || '').trim() || null,
+    reason: closureReasonText(),
   });
 
   if (!ok){
