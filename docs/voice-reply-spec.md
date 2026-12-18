@@ -404,5 +404,11 @@ ElevenLabs.
 בדיקה. לוודא ב-function_logs את השורה `voice reply sent ... ms=` (זמן התגובה של v3), ושהשמע מוצג בוואטסאפ עם כפתור הפעלה.
 `voice tts 4xx` עם גוף שאינו Ogg = לבדוק את `output_format`. **כיבוי:** מוחקים את `GABRIELA_VOICE_REPLY`, בלי פריסה.
 
+**מסלול (החלטת תומר, 18.12.2026): גבריאלה בקול רק ב-PROFESSIONAL וב-Elite, ורק בחשבון בתשלום.**
+- **בוואטסאפ זה כבר כך:** כל הודעה לגבריאלה עוברת את `whatsappAgentBlock` (מסלול ב-`TIER_ALLOWED` ו-`billing_status = 'active'`) לפני התור.
+  - **מה זה מכסה:** הודעה קולית של מי שאינו/ה במסלול לא מגיעה לתמלול, למודל או להקראה.
+  - **למה אין בדיקה נפרדת ב-`replyVoice`:** התור כולו, והמודל שעולה יותר מההקראה, לא רץ בלי השער.
+- **בכפתור ב-CRM, ובמנטור בקול (כשייבנו):** אותו שער בשרת. `docs/mentor-voice-plan.md`.
+
 **לבדוק אחרי שבוע:**
 `select date(created_at at time zone 'Asia/Jerusalem'), count(*) filter (where error is null), count(*) filter (where error is not null) from whatsapp_messages where direction = 'out' and msg_type = 'voice' group by 1 order by 1;`
