@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""מאגר המודעות שירדו (20280325090000): ליד חוזר, שמירה לשנתיים וחיפוש ב-CRM.
+"""מאגר המודעות שירדו (20280327090000): ליד חוזר, שמירה לשנתיים וחיפוש ב-CRM.
 
 18.12.2026, עפולה: 25-29 לידים יצאו על מודעות שהיו באוויר מאמצע נובמבר. הליד
 הראשון נמחק אחרי 30 יום, scraped_lead_id התאפס, והתנאי "30 יום מ-lead_offered_at"
@@ -30,7 +30,7 @@ DB = base.DB
 MIGS = ROOT / "supabase/migrations"
 RELISTS = MIGS / "20280205090000_listing_inventory_relists.sql"
 COMMERCIAL = MIGS / "20280323090000_listing_inventory_commercial.sql"
-NEW = MIGS / "20280325090000_listing_inventory_archive.sql"
+NEW = MIGS / "20280327090000_listing_inventory_archive.sql"
 CITY = mb.CITY
 AGENT = "00000000-0000-0000-0000-0000000000aa"
 

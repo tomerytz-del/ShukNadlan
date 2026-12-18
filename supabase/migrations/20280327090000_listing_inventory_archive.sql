@@ -525,7 +525,7 @@ begin
          and not i.is_commercial
          and i.scraped_lead_id is null
          and i.removed_at is null
-         -- ליד חוזר רק אחרי שהמודעה ירדה וחזרה (20280325090000), לא כל 30 יום.
+         -- ליד חוזר רק אחרי שהמודעה ירדה וחזרה (20280327090000), לא כל 30 יום.
          -- החזרה נספרת רק אחרי 30 ימי החיים של הליד הקודם: מודעה ש"קפצה" (צילום
          -- אחד בלעדיה) בזמן שהליד היה פתוח לא יצאה מהשוק, ואינה פותחת ליד שני.
          and (i.lead_offered_at is null
@@ -685,7 +685,7 @@ begin
   );
 end $$;
 comment on function public.listing_inventory_sync(text, text, jsonb, boolean, int, int) is
-  'מעדכן מלאי מודעות למקור ועיר (יד2/מדלן). p_partial = true: מנה שאינה אחרונה של עיר, בלי סימון הסרות (note = partial). מנה סופית אינה מסמנת הסרה למודעה שנקלטה במנה חלקית מאז הצילום האחרון (עד 6 שעות). זריעה בכמה מנות שקטה עד המנה הסופית הראשונה (עד 6 שעות). ההשלמה נשפטת מול המנה המלאה (p_batch_total), על המגורים בלבד (p_batch_commercial). מודעה מסחרית (is_commercial) נכנסת למלאי בלי ליד (20280323090000), ו-price_per_sqm / price_vat נשמרים כפי שנשלחו. מודעה שכבר הוצעה כליד מוצעת שוב רק אחרי שירדה וחזרה (20280325090000).';
+  'מעדכן מלאי מודעות למקור ועיר (יד2/מדלן). p_partial = true: מנה שאינה אחרונה של עיר, בלי סימון הסרות (note = partial). מנה סופית אינה מסמנת הסרה למודעה שנקלטה במנה חלקית מאז הצילום האחרון (עד 6 שעות). זריעה בכמה מנות שקטה עד המנה הסופית הראשונה (עד 6 שעות). ההשלמה נשפטת מול המנה המלאה (p_batch_total), על המגורים בלבד (p_batch_commercial). מודעה מסחרית (is_commercial) נכנסת למלאי בלי ליד (20280323090000), ו-price_per_sqm / price_vat נשמרים כפי שנשלחו. מודעה שכבר הוצעה כליד מוצעת שוב רק אחרי שירדה וחזרה (20280327090000).';
 revoke all on function public.listing_inventory_sync(text, text, jsonb, boolean, int, int) from public, anon, authenticated;
 grant execute on function public.listing_inventory_sync(text, text, jsonb, boolean, int, int) to service_role;
 
