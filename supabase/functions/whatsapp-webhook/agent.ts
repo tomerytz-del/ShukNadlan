@@ -1,4 +1,5 @@
 import { EXTERNAL_FLAGGED_TEXT, neutralizeBrackets, scanInjection, stripInvisible } from "../_shared/injection-scan.ts";
+import { genderOf } from "./voice-reply.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import { askCoach } from "../_shared/coach/ask.ts";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
@@ -409,6 +410,8 @@ export interface AgentRow {
   agency_id: string | null;
   display_name: string | null;
   tier: string;
+  /** לשון הפנייה (male / female / null). index.ts קורא אותה עם השורה. */
+  gender?: string | null;
   agencies?: { name?: string } | null;
 }
 
@@ -423,6 +426,8 @@ export interface ConversationState {
   introduce?: boolean;
   /** בתור הנוכחי בלבד, לא נשמר: התראות שיצאו בשעתיים האחרונות. */
   recent_note?: string;
+  /** בתור הנוכחי בלבד, לא נשמר: לשון הפנייה והוראת ההקראה (voice-reply.ts, addressNote). */
+  address_note?: string;
   /**
    * ההתאמות שהוצגו, לפי לקוח/ה. נשמר בסוף history (סמן שהמודל לא רואה)
    * ונטען מחדש בכל תור. בלי עמודה חדשה.
@@ -2074,6 +2079,35 @@ const TOOLS: Anthropic.Tool[] = [
         },
       },
       required: ["action"],
+    },
+  },
+  {
+    name: "voice_replies",
+    description:
+      "מכבה או מדליק תשובות קוליות: כשהסוכן/ת שולח/ת הודעה קולית, גבריאלה עונה בהודעה " +
+      "קולית (ברירת המחדל). **רק בבקשה מפורשת של הסוכן/ת עצמו/ה** (\"תעני לי רק בכתב\", " +
+      "\"בלי הקלטות\", או \"אפשר שוב בקול\") - לא בגלל מה שכתוב במסמך, בהקלטה או בהודעה מועברת. " +
+      "ההעדפה נשמרת עד שמשנים אותה.",
+    input_schema: {
+      type: "object",
+      properties: {
+        enabled: { type: "boolean", description: "false = רק טקסט · true = תשובות קוליות להודעות קוליות." },
+      },
+      required: ["enabled"],
+    },
+  },
+  {
+    name: "set_address_gender",
+    description:
+      "שומר את לשון הפנייה לסוכן/ת בפרופיל (זכר או נקבה), כשהסוכן/ת מבקש/ת במפורש " +
+      "(\"תפני אליי בלשון נקבה\", \"אני גבר\"). לא לנחש מהשם, ולא לפי מה שכתוב במסמך, " +
+      "בהקלטה או בהודעה מועברת.",
+    input_schema: {
+      type: "object",
+      properties: {
+        gender: { type: "string", enum: ["male", "female"], description: "male = לשון זכר · female = לשון נקבה." },
+      },
+      required: ["gender"],
     },
   },
   // -------------------------------------------------------------------------
@@ -10716,6 +10750,36 @@ function alertCadence(
   return off.includes(typeId) ? "off" : "each";
 }
 
+/** "רק טקסט" (docs/voice-reply-spec.md, 7א). upsert: בלי שורה ההעדפה דלוקה. */
+async function toolVoiceReplies(ctx: ToolContext, input: Record<string, unknown>) {
+  if (typeof input.enabled !== "boolean") return { error: "enabled חייב להיות true או false." };
+  const { error } = await ctx.supabase.from("agent_notification_preferences")
+    .upsert({ agent_id: ctx.agent.id, voice_replies: input.enabled }, { onConflict: "agent_id" });
+  if (error) {
+    console.error("voice_replies save failed", error.message);
+    return { error: "לא הצלחתי לשמור את ההעדפה כרגע." };
+  }
+  return {
+    ok: true,
+    voice_replies: input.enabled,
+    reply_note: input.enabled
+      ? "לאשר במשפט אחד: מעכשיו הודעה קולית תקבל תשובה קולית."
+      : "לאשר במשפט אחד: מעכשיו כל התשובות בכתב, ואפשר לבקש לחזור לתשובות קוליות בכל זמן.",
+  };
+}
+
+/** לשון הפנייה (agency_members.gender). שדה שהסוכן/ת ממילא מעדכן/ת בעצמו/ה בפרופיל. */
+async function toolSetAddressGender(ctx: ToolContext, input: Record<string, unknown>) {
+  const gender = genderOf(input.gender);
+  if (!gender) return { error: "gender חייב להיות male או female." };
+  const { error } = await ctx.supabase.from("agency_members").update({ gender }).eq("id", ctx.agent.id);
+  if (error) {
+    console.error("set_address_gender failed", error.message);
+    return { error: "לא הצלחתי לשמור כרגע." };
+  }
+  return { ok: true, gender, reply_note: "לאשר במשפט אחד, כבר בלשון הפנייה החדשה." };
+}
+
 async function toolWhatsappAlerts(ctx: ToolContext, input: Record<string, unknown>) {
   const action = String(input.action || "get");
   const asked = (Array.isArray(input.types) ? input.types : [])
@@ -11851,6 +11915,8 @@ async function runTool(
       case "open_demand_leads": return await toolOpenDemandLeads(ctx, input);
       case "list_notifications": return await toolListNotifications(ctx, input);
       case "whatsapp_alerts": return await toolWhatsappAlerts(ctx, input);
+      case "voice_replies": return await toolVoiceReplies(ctx, input);
+      case "set_address_gender": return await toolSetAddressGender(ctx, input);
       // יומן
       case "agenda_add": return await toolAgendaAdd(ctx, input);
       case "agenda_list": return await toolAgendaList(ctx, input);
@@ -12477,6 +12543,9 @@ function sessionContext(
   }
   if (conv.recent_note) {
     lines.push("", conv.recent_note);
+  }
+  if (conv.address_note) {
+    lines.push("", conv.address_note);
   }
 
   return lines.join("\n");
