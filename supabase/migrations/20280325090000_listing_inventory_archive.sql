@@ -6,7 +6,8 @@
 --    החיים (scraped_leads_lifecycle, 30 יום), scraped_lead_id התאפס, והתנאי
 --    lead_offered_at <= now() - 30 days פתח אותה שוב. בעפולה, 18.12, כך יצאו
 --    25-29 לידים על מודעות שנראו לראשונה ב-14-18.11. מעכשיו: מודעה שכבר הוצעה
---    כליד מוצעת שוב רק אם יש לה חזרה ללוח (listing_inventory_relists) אחרי ההצעה.
+--    כליד מוצעת שוב רק אם יש לה חזרה ללוח (listing_inventory_relists) אחרי 30 ימי
+--    החיים של הליד הקודם; ירידה וחזרה בזמן שהליד פתוח היא "קפיצה" של הסורק.
 --    הטריגר listing_inventory_relist_trg נורה בתוך ה-upsert של אותו סנכרון, לפני
 --    לולאת הלידים, ולכן מודעה שחוזרת היום נבדקת היום. ה-30 יום של
 --    lead_attempted_at (ניסיון שנכשל) נשארים כמו שהם.
@@ -524,10 +525,13 @@ begin
          and not i.is_commercial
          and i.scraped_lead_id is null
          and i.removed_at is null
-         -- ליד חוזר רק אחרי שהמודעה ירדה וחזרה (20280325090000), לא כל 30 יום
+         -- ליד חוזר רק אחרי שהמודעה ירדה וחזרה (20280325090000), לא כל 30 יום.
+         -- החזרה נספרת רק אחרי 30 ימי החיים של הליד הקודם: מודעה ש"קפצה" (צילום
+         -- אחד בלעדיה) בזמן שהליד היה פתוח לא יצאה מהשוק, ואינה פותחת ליד שני.
          and (i.lead_offered_at is null
               or exists (select 1 from public.listing_inventory_relists r
-                          where r.listing_id = i.id and r.returned_at > i.lead_offered_at))
+                          where r.listing_id = i.id
+                            and r.returned_at > i.lead_offered_at + interval '30 days'))
          and (
            i.lead_attempted_at is null
            or i.lead_attempted_at <= pg_catalog.now() - interval '30 days'
@@ -759,6 +763,8 @@ declare
   v_max_r    numeric;
   v_min_s    numeric;
   v_total    int;
+  v_from     timestamptz;
+  v_land     boolean;
   v_items    jsonb;
 begin
   if v_agent is null then
@@ -792,6 +798,8 @@ begin
 
   select coalesce(array_agg(distinct x), '{}'::uuid[]) into v_city_ids
     from unnest(v_cities) c(name), unnest(public.city_ids_for_name(c.name)) x;
+  v_from := pg_catalog.now() - make_interval(days => v_days);
+  v_land := v_types && array['מגרש', 'מגרשים'];
 
   with hits as (
     select i.*
@@ -799,10 +807,20 @@ begin
      where i.source in ('yad2', 'madlan')
        and i.city_id = any (v_city_ids)
        and i.removed_at is not null
-       and i.removed_at >= pg_catalog.now() - make_interval(days => v_days)
+       and i.removed_at >= v_from
        and i.deal_type = v_f ->> 'deal_type'
        and not i.is_commercial
-       and not coalesce(i.is_duplicate, false)
+       -- כמו client_board_matches: סוג בלי סיווג (משק, בניין, חניה) אינו מגורים,
+       -- מגרש רק למי שביקש מגרש, ובלי מחיר אין מה להציג.
+       and public.board_listing_kind(i.property_type) is not null
+       and (public.board_listing_kind(i.property_type) <> 'land' or v_land)
+       and i.price > 0 and i.price <> 'NaN'::numeric
+       -- עותק כפול מוסתר רק כשהמקור שלו יופיע או עדיין באוויר. is_duplicate אינו
+       -- מתאפס, ולכן עותק שהמקור שלו ירד מזמן (או נמחק) הוא הנכס עצמו כאן.
+       and not (coalesce(i.is_duplicate, false)
+                and exists (select 1 from public.listing_inventory o
+                             where o.id = i.duplicate_of
+                               and (o.removed_at is null or o.removed_at >= v_from)))
        and (cardinality(v_types) = 0 or public.board_listing_site_type(i.property_type) = any (v_types))
        and (v_min_p is null or i.price >= v_min_p)
        and (v_max_p is null or i.price <= v_max_p)

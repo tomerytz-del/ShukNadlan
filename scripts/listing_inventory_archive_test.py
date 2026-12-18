@@ -121,6 +121,17 @@ def main():
     if mb.sync(CITY, mb.items("a", 7), False).split("|")[0] != "0":
         base.fail("חזרה שקדמה לליד פתחה ליד נוסף")
 
+    # "קפיצה" בזמן שהליד פתוח: הליד הוצע לפני 10 ימים, המודעה ירדה וחזרה, והליד
+    # נמחק. היא לא יצאה מהשוק, ולכן אין ליד שני (החזרה לפני תום 30 ימי הליד).
+    q(f"""update public.listing_inventory
+             set lead_offered_at = now() - interval '10 days', last_seen_at = now() - interval '7 hours'
+           where {ref(6)}""")
+    mb.sync(CITY, mb.items("a", 6), False)
+    mb.sync(CITY, mb.items("a", 7), False)
+    lifecycle(6, backdate_offer=False)
+    if mb.sync(CITY, mb.items("a", 7), False).split("|")[0] != "0":
+        base.fail("מודעה שקפצה בזמן שהליד היה פתוח קיבלה ליד שני")
+
     # 3. הניקוי: מה שירד לפני יותר משנתיים נמחק, עם ההיסטוריה; מקור של עותק חי נשאר.
     q(f"""
       update public.listing_inventory set removed_at = now() - interval '2 years 1 day' where {ref(0)};
@@ -145,6 +156,10 @@ def main():
       update public.listing_inventory set city_id = '33333333-3333-3333-3333-333333333333' where city = '{CITY}';
       update public.listing_inventory set removed_at = now() - interval '5 days' where {ref(4)};
       update public.listing_inventory set removed_at = now() - interval '3 days' where {ref(6)};
+      -- a3 עותק של a1, שירדה לפני יותר משנתיים: כאן a3 היא הנכס עצמו
+      update public.listing_inventory set removed_at = now() - interval '10 days' where {ref(3)};
+      -- חניה אינה מגורים ואינה מוצגת
+      update public.listing_inventory set property_type = 'חניה', removed_at = now() - interval '2 days' where {ref(5)};
     """)
     def rpc_sql(f, agent=AGENT, pick="r::text"):
         return f"""set test.agent = '{agent}';
@@ -154,11 +169,11 @@ def main():
     def found(f):  # SQL ל-base.eq: "מודעה:חזרות", לפי הסדר
         return rpc_sql(f, pick="(select string_agg(substring(x->>'url' from '[^/]+$') || ':' || (x->>'relists'), ',' "
                                "order by x->>'url') from jsonb_array_elements(r->'items') x)")
-    base.eq(found(f'{{"deal_type":"sale","cities":["{CITY}"]}}'), "a4:0,a6:1", "30 יום: a4, ו-a6 עם החזרה שלה")
+    base.eq(found(f'{{"deal_type":"sale","cities":["{CITY}"]}}'), "a3:0,a4:0,a6:2", "30 יום: a3 (עותק בלי מקור בטווח), a4, ו-a6 עם החזרות")
     base.eq(found(f'{{"deal_type":"sale","cities":["{CITY}"],"removed_within_days":730}}'),
-            "a2:0,a4:0,a6:1", "730 יום (a1 ירדה לפני שנתיים ויום)")
+            "a2:0,a3:0,a4:0,a6:2", "730 יום (a1 ירדה לפני שנתיים ויום, a5 חניה)")
     base.eq(found(f'{{"deal_type":"sale","cities":["{CITY}"],"removed_within_days":730,"max_price":1503000}}'),
-            "a2:0", "מחיר עד")
+            "a2:0,a3:0", "מחיר עד")
     base.eq(found(f'{{"deal_type":"rent","cities":["{CITY}"],"removed_within_days":730}}'), "", "עסקה אחרת")
     # ירידת מחיר: a2 נשלחה במחיר גבוה ב-1 (old_price) ואז ירדה; a4 בלי היסטוריה.
     q(f"""insert into public.listing_inventory_price_history (listing_id, source, city, deal_type, old_price, new_price)
@@ -166,7 +181,7 @@ def main():
     base.eq(rpc_sql(f'{{"deal_type":"sale","cities":["{CITY}"],"removed_within_days":730}}',
                     pick="(select string_agg(coalesce(x->>'price_was', '-'), ',' order by x->>'url') "
                          "from jsonb_array_elements(r->'items') x) || '|' || (r->>'total')"),
-            "1503000,-,-|3", "price_was ו-total")
+            "1503000,-,-,-|4", "price_was ו-total")
     if '"too_many_cities"' not in search('{"deal_type":"sale","cities":["a","b","c","d","e","f"]}'):
         base.fail("יותר מ-5 ערים לא נדחו")
     if '"invalid_filters"' not in search(f'{{"deal_type":"sale","cities":["{CITY}"],"min_price":"x"}}'):
