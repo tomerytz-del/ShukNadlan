@@ -376,12 +376,12 @@ ElevenLabs.
 
 | קובץ | מה |
 | --- | --- |
-| `whatsapp-webhook/turn-lock.ts` | הסימון `[[vn]]` לצד `[[rq:n]]` (‏`markVoiceNote`, `takeQueueMarks`) |
+| `whatsapp-webhook/turn-lock.ts` | הסימון `VOICE_MARK` (תווים מהטווח הפרטי, שאי אפשר להקליד) לצד `[[rq:n]]` (‏`markVoiceNote`, `takeQueueMarks`) |
 | `whatsapp-webhook/voice-reply.ts` | לשון הפנייה (`addressNote`), התקרות (`checkVoiceQuota`), ו-`synthesizeVoice` (דלית, Ogg). הניקוי (`speakableText`, `dropSlashForms`) והקריאה ל-ElevenLabs ב-`_shared/tts.ts`, משותפים עם המנטור בקול |
 | `whatsapp-webhook/whatsapp.ts` | `uploadMedia` (‏`/{phone_number_id}/media`) ו-`sendVoiceNote` (‏`audio.voice: true`). כל `postMessage` זורק `MediaStageError` (‏`_shared/media-error.ts`) עם הסטטוס |
 | `whatsapp-webhook/index.ts` | הודעה קולית **של הסוכן/ת עצמו/ה** (לא מועברת) מסומנת לפני הרצף; `playTextTurn` מחליט לדבר, ו-`replyVoice` שולח או מחזיר `false` ואז יוצא טקסט |
 | `whatsapp-webhook/agent.ts` | `address_note` בהקשר של התור (לא ב-`SYSTEM_STATIC`), והכלים `voice_replies` ו-`set_address_gender` (כתיבה: ב-`MUTATING_TOOLS`, לא ב-`MEDIA_TOOLS`/`EMAIL_TOOLS`) |
-| `migrations/20280325090000_gabriela_voice_reply.sql` | `voice_replies`, שתי התקרות ב-`pricing_config`, אינדקס, וטיוטה ל"מה חדש". ההתראה על התקרה הכללית - `notifyPlatformAdminsOnce` (‏`_shared/admin-alert.ts`), פעם ביום |
+| `migrations/20280328090000_gabriela_voice_reply.sql` | `voice_replies`, שתי התקרות ב-`pricing_config`, אינדקס, וטיוטה ל"מה חדש". ההתראה על התקרה הכללית - `notifyPlatformAdminsOnce` (‏`_shared/admin-alert.ts`), פעם ביום |
 | `scripts/gabriela_voice_reply_test.ts` | הבדיקות (‏`node --experimental-strip-types`) |
 
 **מתי מדברים:** הודעה קולית של הסוכן/ת היא האחרונה ברצף, התור אינו תור מסמך/הקלטה ואינו הודעה מועברת שסומנה,
@@ -390,7 +390,9 @@ ElevenLabs.
 ולכן לא מנחשים - התשובה בכתב, וההוראה למודל היא לכתוב בלי לוכסנים כשהתשובה תוקרא (code-review, 17.12.2026).
 **ו-Meta שקיבלה ואז דחתה** (status `failed` אחרי 200): `handleStatus` שולח את גוף השורה כטקסט, פעם אחת, עד 30 דקות.
 **כל כשל** (תקרה, ElevenLabs, העלאה, שליחה) נגמר בתשובה בכתב ובשורה ביומן עם `error = voice_failed:<שלב>:<סטטוס>`.
-גוף השורה הוא הטקסט שהוקרא, לא המפתח ולא השמע.
+גוף השורה הוא התשובה המלאה בכתב (זה מה שנשלח כש-Meta דוחה אחרי ה-200), לא המפתח ולא השמע. ה-`failed` המאוחר
+נתפס בעדכון מותנה אחד, ולכן הטקסט יוצא פעם אחת גם כש-Meta שולחת אותו פעמיים. התקרות נספרות לפני השליחה ולא
+ננעלות: תורים מקבילים יכולים לעבור אותן בהודעה או שתיים, וזה מקובל.
 
 **סודות ב-whatsapp-webhook:**
 

@@ -29,6 +29,7 @@ eq("קולית אחרי טקסט = קולית", takeVoiceMarks(["א", markVoiceN
 eq("סימון אחרי [[rq:1]] (תור שחזר)", takeVoiceMarks([nextRequeue(markVoiceNote("ב")).text]), { texts: ["ב"], lastIsVoice: true });
 eq("ריק בסוף לא קובע", takeVoiceMarks([markVoiceNote("ב"), "  "]).lastIsVoice, true);
 eq("סימון שהמשתמש/ת הקליד/ה באמצע אינו קולית", takeVoiceMarks(["שלום [[vn]]"]).lastIsVoice, false);
+eq("[[vn]] מוקלד בתחילת הודעה אינו קולית (code-review)", takeVoiceMarks(["[[vn]] מה נשמע"]), { texts: ["[[vn]] מה נשמע"], lastIsVoice: false });
 
 // --- לוכסן: לא מנחשים (code-review, 17.12.2026) ---
 eq("ו/או הופך לאו", dropSlashForms("דירה ו/או בית"), "דירה או בית");
@@ -88,7 +89,8 @@ eq("address_note לא ב-SYSTEM_STATIC", /SYSTEM_STATIC[^;]*address_note/.test(s
 const index = readFileSync("supabase/functions/whatsapp-webhook/index.ts", "utf8");
 const hs = index.slice(index.indexOf("async function handleStatus("), index.indexOf("async function handlePayload("));
 eq("failed על תשובה קולית שולח טקסט", hs.includes('eq("msg_type", "voice")') && hs.includes("withSender(phoneNumberId") && hs.includes("reply(voiceRow.wa_phone"), true);
-eq("פעם אחת: רק כשהשורה עוד לא failed", hs.includes('voiceRow.status !== "failed"'), true);
+eq("פעם אחת: תפיסה בעדכון מותנה (status עוד לא failed)", hs.includes('.or("status.is.null,status.neq.failed")') && hs.includes(".update({ status: \"failed\""), true);
+eq("גוף השורה הוא התשובה המלאה", index.includes("body: written,"), true);
 
 if (failed) { console.error(`\n${failed} נכשלו`); process.exit(1); }
 console.log("\nהכול עבר");

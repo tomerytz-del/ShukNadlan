@@ -259,7 +259,7 @@ POST coach-voice
 | ההוראה המדוברת | `spokenAnswerNote` ב-`_shared/coach/ask.ts`, בטקסט של השאלה |
 | ההתראה על התקרה | `_shared/admin-alert.ts` (‏`notifyPlatformAdminsOnce`), משותפת עם הוובהוק |
 | ה-CRM | `assets/crm-coach.js` ("המנטור בקול"), וה-CSS ב-`crm.html` |
-| המיגרציה | `20280326090000_mentor_voice.sql`: שלוש העמודות, התקרה, וטיוטה ל"מה חדש" (`mentor-voice`) |
+| המיגרציה | `20280328100000_mentor_voice.sql`: שלוש העמודות, התקרה, וטיוטה ל"מה חדש" (`mentor-voice`) |
 | השורה במחירון | "המנטור וגבריאלה בקול" ב-`pricing.html` |
 | הבדיקה | `scripts/mentor_voice_test.ts`, ב-`edge_types.yml` |
 

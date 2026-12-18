@@ -47,9 +47,11 @@ export function shouldFlushPendingImages(opts: {
 }
 
 // סימני התור שעוברים בתוך הטקסט (pending_texts במסד), כולם כאן: [[rq:n]] לתור
-// שחזר, ואחריו [[vn]] להודעה קולית שהסוכן/ת הקליט/ה (docs/voice-reply-spec.md).
+// שחזר, ואחריו VOICE_MARK להודעה קולית שהסוכן/ת הקליט/ה (docs/voice-reply-spec.md).
 const RQ_MARK = /^\[\[rq:(\d+)\]\]/;
-const VOICE_MARK = "[[vn]]";
+// תווים מהטווח הפרטי (U+E000), ולא "[[vn]]": סימון שאפשר להקליד היה הופך הודעת
+// טקסט שמתחילה בו לתשובה קולית (code-review, 18.12.2026)
+const VOICE_MARK = "\uE000vn\uE000";
 
 export const REQUEUE_MAX = 2;
 

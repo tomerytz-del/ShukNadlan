@@ -820,7 +820,8 @@ async function replyVoice(
   agentId: string,
   quotaP: Promise<VoiceQuota>,
 ): Promise<boolean> {
-  const spoken = speakableText(formatForWhatsapp(raw));
+  const written = formatForWhatsapp(raw);
+  const spoken = speakableText(written);
   if (!spoken.ok) {
     console.log("voice reply skipped", agentId, spoken.reason);
     return false;
@@ -846,7 +847,9 @@ async function replyVoice(
     wa_phone: to,
     agent_id: agentId,
     msg_type: "voice",
-    body: spoken.text,
+    // התשובה המלאה (עם העיצוב), לא הנוסח המנוקה שהוקרא: זה מה שנשלח בכתב
+    // כש-Meta דוחה את ההודעה הקולית אחרי ה-200 (handleStatus)
+    body: written,
   };
   const startedAt = Date.now();
   let id: string | null;
@@ -3637,15 +3640,6 @@ async function handleStatus(st: Record<string, any>, phoneNumberId: string): Pro
   const id: string | undefined = st?.id;
   const status: string | undefined = st?.status;
   if (!id || !status) return;
-  // תשובה קולית ש-Meta קיבלה ואז דחתה (פורמט, קודק): הטקסט לא יצא, כי השליחה
-  // החזירה 200. קוראים את השורה לפני העדכון, כדי לשלוח פעם אחת גם כש-failed חוזר.
-  const voiceRow = status === "failed"
-    ? (await supabase.from("whatsapp_messages")
-      .select("wa_phone, agent_id, body, status, created_at")
-      .eq("wa_message_id", id).eq("direction", "out").eq("msg_type", "voice")
-      .maybeSingle()).data
-    : null;
-
   // ‏timestamp מגיע כשניות (מחרוזת), לא כמילישניות
   const seconds = Number(st.timestamp);
   const at = Number.isFinite(seconds) && seconds > 0
@@ -3659,6 +3653,18 @@ async function handleStatus(st: Record<string, any>, phoneNumberId: string): Pro
     ? [err.code, err.title, err.message].filter(Boolean).join(" · ").slice(0, 300)
     : null;
 
+  // תשובה קולית ש-Meta קיבלה ואז דחתה (פורמט, קודק): הטקסט לא יצא, כי השליחה
+  // החזירה 200. ה-failed נכתב כאן בעדכון מותנה, וזו גם התפיסה: רק מי שהעביר/ה
+  // את השורה ל-failed שולח/ת את הטקסט, גם כשאותו failed מגיע פעמיים במקביל.
+  const voiceRow = status === "failed"
+    ? (await supabase.from("whatsapp_messages")
+      .update({ status: "failed", status_at: at ?? new Date().toISOString(), ...(detail ? { status_detail: detail } : {}) })
+      .eq("wa_message_id", id).eq("direction", "out").eq("msg_type", "voice")
+      .or("status.is.null,status.neq.failed")
+      .select("wa_phone, agent_id, body, created_at")
+      .maybeSingle()).data
+    : null;
+
   const { error } = await supabase.rpc("record_whatsapp_status", {
     p_wa_message_id: id,
     p_status: status,
@@ -3667,7 +3673,7 @@ async function handleStatus(st: Record<string, any>, phoneNumberId: string): Pro
   });
   if (error) console.error("status update failed", error);
 
-  if (voiceRow?.agent_id && voiceRow.body && voiceRow.status !== "failed" &&
+  if (voiceRow?.agent_id && voiceRow.body &&
     Date.now() - Date.parse(voiceRow.created_at) < 30 * 60_000) {
     console.warn("voice reply failed after send, sending text", voiceRow.agent_id, detail);
     await withSender(phoneNumberId, () => reply(voiceRow.wa_phone, voiceRow.body, voiceRow.agent_id));
