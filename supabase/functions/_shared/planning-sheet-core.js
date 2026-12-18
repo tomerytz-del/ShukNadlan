@@ -418,7 +418,7 @@
   function sqm(pct, area) { return pct == null ? null : Math.round(pct * area) / 100; }
 
   // כמה מותר, כמה בנוי, כמה נשאר — לפי שטח החלקה ולפי מה שהסוכן/ת הזין/ה
-  // מההיתר. בלי שטח בנוי אין "נשאר": שדה ריק אינו אפס.
+  // מההיתר (עיקרי ושירות, או builtTotal לבד). בלי שטח בנוי אין "נשאר": שדה ריק אינו אפס.
   function compute(record, input) {
     var area = Number(input && input.area);
     if (!isRecord(record) || !(area > 0)) return null;
@@ -432,7 +432,8 @@
     function left(allowed, used) { return allowed == null || used == null ? null : Math.round((allowed - used) * 100) / 100; }
 
     var bMain = built(input.builtMain), bService = built(input.builtService);
-    var bTotal = bMain != null && bService != null ? bMain + bService : null;
+    // builtTotal: סה"כ בנוי בלי פירוק לעיקרי ושירות (כיתוב לגבריאלה, "בנוי 140 מ"ר").
+    var bTotal = bMain != null && bService != null ? bMain + bService : built(input.builtTotal);
     var allowed = { main: sqm(main, area), service: sqm(service, area), total: sqm(total, area) };
     var units = val(r, 'units_per_dunam');
 
