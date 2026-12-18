@@ -23,6 +23,7 @@ import cma_deal_pool_test as cdp  # noqa: E402
 DB = cdp.DB
 NEW = ROOT / "supabase/migrations/20280324090000_rent_cma.sql"
 ADDR = ROOT / "supabase/migrations/20280327120000_rent_cma_address.sql"
+CITY = ROOT / "supabase/migrations/20280331100000_rent_cma_whole_city.sql"
 NEARBY = ROOT / "supabase/migrations/20280329090000_cma_nearby_towns.sql"
 fail = cdp.fail
 
@@ -199,6 +200,8 @@ def main():
     cdp.psql(NEW)  # אידמפוטנטית
     cdp.psql(ADDR)
     cdp.psql(ADDR)
+    cdp.psql(CITY)
+    cdp.psql(CITY)
     cdp.psql(sql_text=fixtures())
     # הסנכרון מסמן is_commercial; כאן לפי אותו מסווג
     cdp.psql(sql_text="update public.listing_inventory set is_commercial = "
@@ -276,7 +279,11 @@ def main():
     eq((r["error"], sorted(r["neighborhoods"])), ("neighborhood_not_found", ["גבעת המורה", "העיר העתיקה"]),
        "שכונה שלא זוהתה - הרשימה בעיר")
     eq(addr(city="עפולה", neighborhood="גבעת המורה").get("error"), "type_required", "בלי סוג לא מנחשים")
-    eq(addr(city="עפולה", property_type="דירה").get("error"), "address_required", "בלי רחוב ושכונה")
+    # בלי רחוב ושכונה - לכל העיר (20280331100000); בלי עיר - עדיין address_required
+    r = addr(city="עפולה", property_type="דירה", rooms=4)
+    eq((r.get("error"), r["data_coverage"]["scope"], r["subject"]["neighborhood"]),
+       (None, "city", None), "בלי רחוב ושכונה - דוח לכל העיר")
+    eq(addr(property_type="דירה").get("error"), "address_required", "בלי עיר")
     eq(addr(city="עיר שאין", street="הרצל", property_type="דירה").get("error"), "city_not_found", "עיר לא מוכרת")
     eq(addr(agent=BASIC, city="עפולה", street="הרצל", property_type="דירה").get("error"),
        "tier_required", "לכתובת - רק במסלול בתשלום")
