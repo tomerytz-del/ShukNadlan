@@ -146,25 +146,32 @@ def main():
       update public.listing_inventory set removed_at = now() - interval '5 days' where {ref(4)};
       update public.listing_inventory set removed_at = now() - interval '3 days' where {ref(6)};
     """)
+    def rpc_sql(f, agent=AGENT, pick="r::text"):
+        return f"""set test.agent = '{agent}';
+                   select {pick} from (select public.agent_board_removed_search('{f}'::jsonb, 50) as r) s"""
     def search(f):
-        return q(f"""set test.agent = '{AGENT}';
-                     select public.agent_board_removed_search('{f}'::jsonb, 50)::text""")
-    def found(f):  # SQL ל-base.eq
-        return (f"""set test.agent = '{AGENT}';
-                     select string_agg(substring(x->>'url' from '[^/]+$') || ':' || (x->>'relists'), ',' order by x->>'url')
-                       from jsonb_array_elements(public.agent_board_removed_search('{f}'::jsonb, 50)->'items') x""")
+        return q(rpc_sql(f))
+    def found(f):  # SQL ל-base.eq: "מודעה:חזרות", לפי הסדר
+        return rpc_sql(f, pick="(select string_agg(substring(x->>'url' from '[^/]+$') || ':' || (x->>'relists'), ',' "
+                               "order by x->>'url') from jsonb_array_elements(r->'items') x)")
     base.eq(found(f'{{"deal_type":"sale","cities":["{CITY}"]}}'), "a4:0,a6:1", "30 יום: a4, ו-a6 עם החזרה שלה")
     base.eq(found(f'{{"deal_type":"sale","cities":["{CITY}"],"removed_within_days":730}}'),
             "a2:0,a4:0,a6:1", "730 יום (a1 ירדה לפני שנתיים ויום)")
     base.eq(found(f'{{"deal_type":"sale","cities":["{CITY}"],"removed_within_days":730,"max_price":1503000}}'),
             "a2:0", "מחיר עד")
     base.eq(found(f'{{"deal_type":"rent","cities":["{CITY}"],"removed_within_days":730}}'), "", "עסקה אחרת")
+    # ירידת מחיר: a2 נשלחה במחיר גבוה ב-1 (old_price) ואז ירדה; a4 בלי היסטוריה.
+    q(f"""insert into public.listing_inventory_price_history (listing_id, source, city, deal_type, old_price, new_price)
+          select id, source, city, deal_type, price + 1000, price from public.listing_inventory where {ref(2)}""")
+    base.eq(rpc_sql(f'{{"deal_type":"sale","cities":["{CITY}"],"removed_within_days":730}}',
+                    pick="(select string_agg(coalesce(x->>'price_was', '-'), ',' order by x->>'url') "
+                         "from jsonb_array_elements(r->'items') x) || '|' || (r->>'total')"),
+            "1503000,-,-|3", "price_was ו-total")
     if '"too_many_cities"' not in search('{"deal_type":"sale","cities":["a","b","c","d","e","f"]}'):
         base.fail("יותר מ-5 ערים לא נדחו")
     if '"invalid_filters"' not in search(f'{{"deal_type":"sale","cities":["{CITY}"],"min_price":"x"}}'):
         base.fail("מחיר לא תקין לא נדחה")
-    base.eq((f"""set test.agent = '';
-                  select coalesce(public.agent_board_removed_search('{{"deal_type":"sale","cities":["{CITY}"]}}'::jsonb)::text, 'null')"""),
+    base.eq(rpc_sql(f'{{"deal_type":"sale","cities":["{CITY}"]}}', agent="", pick="coalesce(r::text, 'null')"),
             "null", "בלי סוכן/ת מחובר/ת")
 
     print("✓ ליד חוזר רק אחרי ירידה וחזרה, שמירה לשנתיים, וחיפוש מודעות שירדו")

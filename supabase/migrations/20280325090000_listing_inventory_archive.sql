@@ -729,6 +729,12 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 3. חיפוש מודעות שירדו מהלוח, ל-CRM
 -- ---------------------------------------------------------------------------
+-- כל אינדקסי העיר במלאי חלקיים על removed_at is null; בלי זה כל חיפוש של
+-- מודעות שירדו סורק את כל הטבלה, שרובה תהיה מודעות שירדו תוך שנתיים.
+create index if not exists listing_inventory_removed_city_idx
+  on public.listing_inventory (city_id, deal_type, removed_at desc)
+  where removed_at is not null;
+
 -- רשימה סגורה של מפתחות; מגורים בלבד, כמו החיפוש בלוחות שבאוויר; עותק כפול
 -- (is_duplicate) אינו מוצג פעמיים. החדשה שירדה קודם. סוג נכס לפי
 -- board_listing_site_type, אותו מיפוי של agent_board_search.
@@ -804,9 +810,9 @@ begin
        and (v_max_r is null or i.rooms <= v_max_r)
        and (v_min_s is null or i.size_sqm >= v_min_s)
   ), page as (
-    select h.* from hits h order by h.removed_at desc, h.id limit v_limit
+    select h.*, count(*) over () as total from hits h order by h.removed_at desc, h.id limit v_limit
   )
-  select (select count(*) from hits),
+  select coalesce(max(p.total), 0)::int,
          coalesce(jsonb_agg(jsonb_build_object(
            'source', p.source,
            'city', p.city,
@@ -824,11 +830,13 @@ begin
            'days_live', greatest(0, extract(day from p.removed_at - p.first_seen_at)::int),
            'seen_from_seed', p.from_seed,
            'relists', (select count(*) from public.listing_inventory_relists r where r.listing_id = p.id),
-           'price_first', (select h.old_price from public.listing_inventory_price_history h
-                            where h.listing_id = p.id order by h.changed_at limit 1)
+           -- ירידה נטו מהמחיר הראשון, עם אותו סף שפיות של client_board_matches
+           'price_was', case when p.first_old > p.price and p.price >= p.first_old * 0.5 then p.first_old end
          ) order by p.removed_at desc, p.id), '[]'::jsonb)
     into v_total, v_items
-    from page p;
+    from (select pg.*, (select h.old_price from public.listing_inventory_price_history h
+                          where h.listing_id = pg.id order by h.changed_at, h.id limit 1) as first_old
+            from page pg) p;
 
   return jsonb_build_object('status', 'ok', 'days', v_days, 'total', v_total, 'items', v_items);
 end $$;
