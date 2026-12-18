@@ -23,6 +23,8 @@ export type Market = {
   boxes?: [number, number, number, number][];
   title: string;
   description: string;
+  /* העיר המרכזית ("למכירה בעפולה"). ב-assets/markets.js, שדה city. */
+  city?: string;
   /* תמונת השיתוף של שוק חי (‏/assets/og-...png). ‏index.html נושא את של עפולה. */
   ogImage?: string;
   /* קישורים קבועים של השוק לבלוק השכונות בפוטר (‏area-links), אחרי השכונות:

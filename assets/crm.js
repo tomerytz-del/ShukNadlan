@@ -18301,16 +18301,13 @@ function buildPropertyCard(p, agentId){
 
   // הכפתור מוצג רק ל-mid/premium; ה-gating עצמו נאכף ב-cma_report ב-DB.
   //
-  // על נכס להשכרה הוא נשאר לחיץ בכוונה, ו-agent_cma_report היא שמסרבת עם
-  // ‏rent_not_supported: מאגר העסקאות הוא מאגר מכר, והשוואת שכ״ד חודשי מולו
-  // היא מספר חסר משמעות (היא הציגה "נמוך ב-99% מהשוק"). הכלל יושב במסד ולא
-  // כאן מאותה סיבה שהגידור למסלול יושב שם - כפתור שנעלם נראה כמו באג,
-  // וכלל שיושב בדפדפן בלבד אינו חל על העוזר בוואטסאפ.
+  // על נכס להשכרה הדוח משווה למחירים מבוקשים במודעות שכירות (rent_cma_core,
+  // ‏20280324090000) ולא לעסקאות מכר, ו-renderCmaReport מציגה אותו לפי mode.
   if (currentAgent && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium')){
     addHubAction(hubRow, {
       label:'דוח CMA', icon:'chart',
       title: p.deal_type === 'rent'
-        ? 'הדוח מבוסס על עסקאות מכר בלבד, ולכן אינו זמין לנכס להשכרה'
+        ? 'השוואה למחירים המבוקשים במודעות שכירות דומות באתר ובלוחות'
         : 'דוח השוואת מחירים לנכס, מהעסקאות באזור',
       onClick:btn => openCmaReport(p.id, btn),
     });
@@ -29191,7 +29188,7 @@ async function openCmaReport(propertyId, btn){
       no_matching_agent_profile: 'שגיאת הרשאה',
     };
     // ‏detail לפני ברירת המחדל: קוד שגיאה חדש שנוסף ב-agent_cma_report מגיע
-    // עם נוסח עברי משלו (כך נכנס rent_not_supported), וההודעה הכללית
+    // עם נוסח עברי משלו (כך נכנס rent_type_not_supported), וההודעה הכללית
     // "שגיאה בהפקת הדוח" הייתה בולעת אותו בלי שאיש ישים לב.
     showToast(messages[data.error] || data.detail || 'שגיאה בהפקת הדוח', 6000);
     return;
@@ -29264,9 +29261,11 @@ function cmaShareReset(request, report){
 }
 
 function cmaShareShow(url, report){
-  const s = (report && report.subject) || {};
-  const what = [s.title, [s.address, s.city].filter(Boolean).join(', ')].filter(Boolean)[0] || 'הנכס';
-  const text = 'דוח השוואת שוק (CMA) ל' + what + ':\n' + url;
+  // ‏cmaShareText / cmaReportName - ב-assets/cma-render.js, שנטען בעצלות. הדוח כבר
+  // הוצג (openCmaReport ממתינה ל-crmNeed('cma')), אבל הסורק דורש שמירה (crm_lazy_test)
+  const lazy = typeof cmaShareText === 'function';
+  const text = lazy ? cmaShareText(report, url) : 'דוח השוואה:\n' + url;
+  const title = typeof cmaReportName === 'function' ? cmaReportName(report) : 'דוח השוואה';
   const panel = document.getElementById('cmaSharePanel');
   // ‏data-share: שיתוף ולא פנייה ליועץ הנדל״ן (CLAUDE.md, "מדידת אירועים")
   panel.innerHTML = `
@@ -29284,7 +29283,7 @@ function cmaShareShow(url, report){
     catch(_){ showToast('לא הצלחנו להעתיק - אפשר להעתיק מהשדה'); }
   });
   panel.querySelector('[data-act=share]')?.addEventListener('click', () => {
-    navigator.share({ title: 'דוח השוואת שוק', text: text.split('\n')[0], url }).catch(() => {});
+    navigator.share({ title, text: text.split('\n')[0], url }).catch(() => {});
   });
   panel.hidden = false;
 }
@@ -36518,23 +36517,23 @@ function renderCreateSheet(view){
       renderCreateSheet('cma-address');
     });
     body.appendChild(addr);
-    // ‏agent_cma_report מסרב לנכס להשכרה (rent_not_supported), ולכן מכירה בלבד
-    const sale = (typeof myPropertyRows !== 'undefined' ? myPropertyRows : [])
-      .filter(p => p.status === 'active' && p.deal_type !== 'rent');
-    if (!sale.length){
-      body.insertAdjacentHTML('beforeend', '<p class="cs-empty">אין כרגע נכס פעיל למכירה. הדוח מבוסס על עסקאות מכר.</p>');
+    // מכירה - מול עסקאות; השכרה - מול מחירים מבוקשים במודעות (20280324090000)
+    const active = (typeof myPropertyRows !== 'undefined' ? myPropertyRows : [])
+      .filter(p => p.status === 'active');
+    if (!active.length){
+      body.insertAdjacentHTML('beforeend', '<p class="cs-empty">אין כרגע נכס פעיל.</p>');
       return;
     }
     body.insertAdjacentHTML('beforeend', '<div class="cs-more-h" style="margin-top:12px">הנכסים שלי</div>');
     const list = document.createElement('div');
     list.className = 'cs-list';
-    sale.forEach(p=>{
+    active.forEach(p=>{
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'cs-row';
       row.innerHTML = dashIcon('chart')
         + '<span class="cs-row-t">' + esc(p.title || p.address || 'נכס') + '</span>'
-        + '<span class="cs-row-s">' + esc([p.city, p.price ? shekel(p.price) : ''].filter(Boolean).join(' · ')) + '</span>';
+        + '<span class="cs-row-s">' + esc([p.city, p.deal_type === 'rent' ? 'להשכרה' : '', p.price ? shekel(p.price) : ''].filter(Boolean).join(' · ')) + '</span>';
       row.addEventListener('click', async ()=>{
         await openCmaReport(p.id, row);
         closeCreateSheet();
@@ -36542,7 +36541,7 @@ function renderCreateSheet(view){
       list.appendChild(row);
     });
     body.appendChild(list);
-    body.insertAdjacentHTML('beforeend', '<p class="cs-hint">דוח השוואת מחירים לנכס, מהעסקאות באזור - להצגה לבעלים.</p>');
+    body.insertAdjacentHTML('beforeend', '<p class="cs-hint">דוח השוואת מחירים לנכס - למכירה מהעסקאות באזור, להשכרה מהמחירים המבוקשים במודעות.</p>');
     return;
   }
 

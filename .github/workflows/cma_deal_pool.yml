@@ -9,6 +9,7 @@ on:
       # כל מיגרציה: הבדיקה טוענת את ההגדרה האחרונה של פונקציות העזר
       - "supabase/migrations/**"
       - "scripts/cma_deal_pool_test.py"
+      - "scripts/rent_cma_test.py"
       - ".github/workflows/cma_deal_pool.yml"
   push:
     branches: [main]
@@ -16,6 +17,7 @@ on:
       # כל מיגרציה: הבדיקה טוענת את ההגדרה האחרונה של פונקציות העזר
       - "supabase/migrations/**"
       - "scripts/cma_deal_pool_test.py"
+      - "scripts/rent_cma_test.py"
       - ".github/workflows/cma_deal_pool.yml"
   workflow_dispatch:
 
@@ -40,3 +42,7 @@ jobs:
 
       - name: הבריכה הישנה מול החדשה
         run: python3 scripts/cma_deal_pool_test.py
+
+      # דוח השכירות (20280324090000) משתמש באותה תשתית ובאותם מסווגים
+      - name: דוח CMA לשכירות - מחירים מבוקשים
+        run: python3 scripts/rent_cma_test.py
