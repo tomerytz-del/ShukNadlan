@@ -317,6 +317,8 @@ select created_at::date day, kind, count(*), sum(input_tokens) i, sum(output_tok
   from coach_questions group by 1, 2 order by 1 desc, 2;
 ```
 
+**בקול (תכנון, 18.12.2026):** כפתור 🎤 שאלה בקול ותשובה בקול של ארז, דרך אותה `askCoach`. התוכנית: [`mentor-voice-plan.md`](mentor-voice-plan.md).
+
 ## הידע המקצועי (`_shared/coach/playbook.ts`)
 
 מה שהמנטור יודע על העבודה עצמה, מעבר למספרים, בפרקים (קבוע לכל פרק, ו-`PLAYBOOK`
