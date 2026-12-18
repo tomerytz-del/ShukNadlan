@@ -325,7 +325,7 @@ select created_at::date day, kind, count(*), sum(input_tokens) i, sum(output_tok
 | מה | איפה | מה שנשבר בשקט |
 | --- | --- | --- |
 | המסלול | `paidSubscriptionOk` (‏`_shared/paid-tier.ts`) ב-`coach-voice` | PROFESSIONAL ו-Elite בחשבון בתשלום בלבד, **לפני** התמלול, המודל וההקראה. המנטור בטקסט נשאר לכל המסלולים |
-| מה מוצג ב-CRM | ‏`coachVoiceProbe` ב-`assets/crm-coach.js` שואלת את `coach-voice`, והתשובה נשמרת לחשבון ל-6 שעות (localStorage) | ‏`on` = 🎤, ‏`coach_voice_tier` = מנעול והפניה ל-`/pricing`, ‏`coach_voice_off` = כלום. ‏`billing_status` אינו נטען לדפדפן |
+| מה מוצג ב-CRM | ‏`coachVoiceProbe` ב-`assets/crm-coach.js` שואלת את `coach-voice`, והתשובה נשמרת לחשבון ל-6 שעות (localStorage) - חוץ מ"כבוי", שנשאל מחדש בכל טעינה כדי שהדלקה בשרת תופיע מיד | ‏`on` = 🎤, ‏`coach_voice_tier` = מנעול והפניה ל-`/pricing`, ‏`coach_voice_off` = כלום. ‏`billing_status` אינו נטען לדפדפן |
 | השאלה | הכתבה בדפדפן (‏`he-IL`), ובלעדיה הקלטה שנשלחת ל-Whisper | ההקלטה לא נשמרת. שקט של 1.6 שניות שולח, ✕ מבטל, תקרה של דקה |
 | התשובה | `askCoach(..., { voice: true })` | ההוראה המדוברת (‏`spokenAnswerNote`) בטקסט של השאלה, **לא** ב-`askSystemPrompt` - אחרת המטמון נשבר |
 | ההקראה | `_shared/tts.ts` (‏`synthesize`, mp3) | תשובה שלא ניתנת להקראה, התקרה או כשל = `audio: null` והתשובה מוצגת. לעולם לא שגיאה בגלל הקול |

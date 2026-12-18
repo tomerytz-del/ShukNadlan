@@ -491,7 +491,8 @@ async function coachVoiceProbe(){
   if (coachVoice.state !== 'unknown' || coachVoice.probing || !currentAgent) return;
   try {
     const saved = JSON.parse(localStorage.getItem(coachVoiceCacheKey()) || 'null');
-    if (saved && Date.now() - saved.at < COACH_VOICE_TTL_MS){ coachVoice.state = saved.state; return; }
+    // "כבוי" לא נשמר (וגם שמירה ישנה שלו נזרקת): הדלקה בשרת מופיעה בטעינה הבאה
+    if (saved && saved.state !== 'off' && Date.now() - saved.at < COACH_VOICE_TTL_MS){ coachVoice.state = saved.state; return; }
   } catch(_){}
   coachVoice.probing = true;
   let r;
@@ -500,7 +501,7 @@ async function coachVoiceProbe(){
   coachVoice.probing = false;
   const code = r.data && r.data.error;
   coachVoice.state = r.ok ? 'on' : code === 'coach_voice_tier' ? 'locked' : 'off';
-  if (r.ok || code === 'coach_voice_tier' || code === 'coach_voice_off'){
+  if (r.ok || code === 'coach_voice_tier'){
     try { localStorage.setItem(coachVoiceCacheKey(), JSON.stringify({ state: coachVoice.state, at: Date.now() })); } catch(_){}
   }
   if (coachVoice.state !== 'off') coachVoicePaint();
