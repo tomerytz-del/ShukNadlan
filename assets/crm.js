@@ -26667,6 +26667,9 @@ const BS_ERRORS = {
   too_many_cities: 'אפשר עד חמש ערים בחיפוש אחד.',
 };
 let bsSeq = 0;
+// שדה בטופס -> מפתח בסינון. bsFilters קורא מהם, ו-bsApplyFilters (הצעה להרחיב) כותב אליהם.
+const BS_NUM_FIELDS = [['bsPriceMin', 'min_price'], ['bsPriceMax', 'max_price'],
+  ['bsRoomsMin', 'min_rooms'], ['bsRoomsMax', 'max_rooms'], ['bsSize', 'min_size_sqm']];
 function bsFilters(){
   const num = id => { const v = document.getElementById(id).value; return v === '' ? null : Number(v); };
   const cities = document.getElementById('bsCity').value.split(',').map(x => x.trim()).filter(Boolean);
@@ -26674,15 +26677,32 @@ function bsFilters(){
   const feats = [...document.querySelectorAll('#bsFeats input:checked')].map(i => i.value);
   const f = { deal_type: document.getElementById('bsDeal').value, cities };
   const put = (k, v) => { if (v !== null && Number.isFinite(v) && v > 0) f[k] = v; };
-  put('min_price', num('bsPriceMin')); put('max_price', num('bsPriceMax'));
-  put('min_rooms', num('bsRoomsMin')); put('max_rooms', num('bsRoomsMax'));
-  put('min_size_sqm', num('bsSize'));
+  for (const [id, key] of BS_NUM_FIELDS) put(key, num(id));
   if (type) f.property_types = [type];
   // מודעה שירדה אינה מדורגת, ולכן המאפיינים אינם נשלחים (והתיבות מוסתרות)
   const when = Number(document.getElementById('bsWhen').value) || 0;
   if (when > 0) f.removed_within_days = when;
-  else if (feats.length) f.preferred_features = feats;
+  else {
+    if (feats.length) f.preferred_features = feats;
+    // על "אין" המסד מצרף את ההרחבות וכמה מודעות בכל אחת (20280419090000), אותן של גבריאלה
+    f.widen = true;
+  }
   return f;
+}
+/* במקום "אין": הצעה להרחיב. כל כפתור משנה דבר אחד, ממלא את הסינון ומחפש שוב.
+   ההרחבות והמספרים מהמסד (_board_search_widen), לא מחושבים כאן. */
+let bsWiden = [];
+function boardWidenHtml(r){
+  bsWiden = (r && Array.isArray(r.widen)) ? r.widen.filter(w => w && w.filters) : [];
+  if (!bsWiden.length) return '';
+  return '<div class="lead-meta">אפשר להרחיב את החיפוש בדבר אחד:</div><div class="bs-widen">'
+    + bsWiden.map((w, i) => `<button type="button" class="ui-btn ui-btn--secondary" data-bs-widen="${i}">${esc(w.change)} (${esc(plural(Number(w.count), 'מודעה אחת', 'מודעות'))})</button>`).join('')
+    + '</div>';
+}
+function bsApplyFilters(f){
+  const set = (id, v) => { document.getElementById(id).value = (v === null || v === undefined) ? '' : String(v); };
+  for (const [id, key] of BS_NUM_FIELDS) set(id, f[key]);
+  set('bsType', Array.isArray(f.property_types) && f.property_types.length ? f.property_types[0] : '');
 }
 /* מודעה שירדה מהלוח (agent_board_removed_search, 20280406090000): מתי ירדה, כמה
    זמן הייתה באוויר, ואם חזרה או ירדה במחיר. בלי ציון התאמה, ובלי "נמכרה": ירידה
@@ -26735,9 +26755,10 @@ async function runBoardSearch(){
   if (data && data.error){ out.innerHTML = ''; err.textContent = BS_ERRORS[data.error] || 'החיפוש נכשל.'; return; }
   if (removed){ out.innerHTML = boardRemovedHtml(data); return; }
   // unavailable / unsupported מוחזרים מ-boardMatchesHtml כריק: כאן אומרים מה קרה
-  out.innerHTML = boardMatchesHtml(data)
+  out.innerHTML = (boardMatchesHtml(data)
     || `<div class="lead-meta">${data && data.status === 'unavailable'
-        ? 'העיר שנבחרה אינה במלאי הלוחות כרגע, ולכן לא נבדקה.' : 'החיפוש לא החזיר תשובה. נסו שוב.'}</div>`;
+        ? 'העיר שנבחרה אינה במלאי הלוחות כרגע, ולכן לא נבדקה.' : 'החיפוש לא החזיר תשובה. נסו שוב.'}</div>`)
+    + boardWidenHtml(data);
 }
 function openBoardSearch(){
   const dlg = document.getElementById('bsDialog');
@@ -26752,6 +26773,13 @@ function openBoardSearch(){
     const when = document.getElementById('bsWhen');
     when.addEventListener('change', () => { document.getElementById('bsFeats').hidden = !!when.value; });
     document.getElementById('bsForm').addEventListener('submit', e => { e.preventDefault(); runBoardSearch(); });
+    document.getElementById('bsResults').addEventListener('click', e => {
+      const b = e.target.closest('[data-bs-widen]');
+      const w = b && bsWiden[Number(b.dataset.bsWiden)];
+      if (!w) return;
+      bsApplyFilters(w.filters);
+      runBoardSearch();
+    });
   }
   if (typeof syncClientCityOptions === 'function') syncClientCityOptions();
   if (!dlg.open) dlg.showModal();

@@ -120,6 +120,7 @@ import {
   boardWidenOptions,
   boardWidenCounts,
   boardWidenFields,
+  boardWidenFromCore,
   BOARD_FACEBOOK_CAP,
   type BoardCriteria,
   fetchBoardListings,
@@ -4583,12 +4584,19 @@ async function boardSection(
   const total = (boards?.total || 0) + (facebook?.total || 0);
   if (!rows.length && areaNotFound) return widenToCity();
   if (!rows.length) {
-    const stock = await fetchBoardListings(ctx.supabase, boardCityStockCriteria(criteria), ["yad2", "madlan"]);
+    // במקום "אין" במסחרי: כמה מודעות אם משנים דבר אחד. שאילתות ספירה זולות, במקביל למלאי העיר.
+    // מגורים מקבלים את ההרחבות מהמסד (_board_widen_variants); בגיבוי, כשהליבה נכשלה, בלי.
+    const commercial = boardCommercialAsked(criteria.propertyTypes);
+    const [stock, widened] = await Promise.all([
+      fetchBoardListings(ctx.supabase, boardCityStockCriteria(criteria), ["yad2", "madlan"]),
+      commercial
+        ? boardWidenCounts(boardWidenOptions(criteria), async (c) => (await fetchBoardListings(ctx.supabase, c, ["yad2", "madlan"]))?.total ?? null)
+        : Promise.resolve([]),
+    ]);
+    const status = boardSearchStatus({ filtered: 0, cityStock: stock ? stock.total : null });
     return {
-      ...boardStatusFields(boardSearchStatus({
-        filtered: 0,
-        cityStock: stock ? stock.total : null,
-      })),
+      ...boardStatusFields(status),
+      ...(status === "none" ? boardWidenFields(widened) : {}),
       ...areaFields,
     };
   }
@@ -4629,8 +4637,10 @@ async function rankedBoardSection(
   areaNotFound: boolean,
   withFacebook: boolean,
 ): Promise<Record<string, unknown> | "widen" | null> {
+  // widen: על "אין" המסד מצרף את ההרחבות וכמה מודעות בכל אחת, בקריאה הזו (20280419090000).
+  // שם אזור שלא זוהה חוזר ממילא לכל העיר (widenToCity), ולכן שם לא מבקשים.
   const run = (c: BoardCriteria, limit: number) =>
-    fetchLiveBoardSearch(ctx.supabase, ctx.agent.id, liveSearchFilters(c, { sources: ["yad2", "madlan"], features }), limit);
+    fetchLiveBoardSearch(ctx.supabase, ctx.agent.id, liveSearchFilters(c, { sources: ["yad2", "madlan"], features, widen: !areaNotFound }), limit);
   // פייסבוק נשאר בשאילתה הישירה: רוב הפוסטים בלי מחיר (8 מתוך 13, 19.12.2026),
   // והמנוע דורש מחיר. היא אינה בודקת מאפיינים, ולכן לא כשנשאל מאפיין.
   const [boards, facebook] = await Promise.all([
@@ -4650,11 +4660,7 @@ async function rankedBoardSection(
     if (areaNotFound) return "widen";
     if (boards.status !== "none") return boardStatusFields("unavailable");
     // במקום "אין": כמה מודעות יש אם משנים דבר אחד (מחיר, חדרים, אזור, סוג)
-    const widened = await boardWidenCounts(boardWidenOptions(criteria), async (c) => {
-      const r = await run(c, 1);
-      return r && r.status === "ok" ? Number(r.total) || 0 : 0;
-    });
-    return { ...boardStatusFields("none"), ...boardWidenFields(widened) };
+    return { ...boardStatusFields("none"), ...boardWidenFields(boardWidenFromCore(boards)) };
   }
   const total = (Number(boards.total) || 0) + (Number(facebook?.total) || 0);
   const presented = presentBoardRows(ctx, tool, rows, total, { ranked: true });

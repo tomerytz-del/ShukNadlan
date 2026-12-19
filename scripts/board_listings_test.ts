@@ -41,6 +41,7 @@ import {
   boardWidenOptions,
   boardWidenCounts,
   boardWidenFields,
+  boardWidenFromCore,
   fetchRemovedBoardListings,
   fetchPriceDropIds,
   hoodText,
@@ -606,6 +607,9 @@ check("שירדו מהלוח: ביד2 ומדלן בלבד, וכשל הוא unava
   const rent = boardWidenOptions({ ...crit, dealType: "rent", maxPrice: 5000, minRooms: null, maxRooms: 3, neighborhoodText: null, streetWords: [], propertyTypes: [] });
   check("הרחבה בשכירות: מחיר לחודש מעוגל ל-100, ועד חדר נוסף",
     rent.map((o) => o.change).join("|") === "מחיר עד 5,800 ₪ לחודש|עד 4 חדרים", rent.map((o) => o.change));
+  const noDeal = boardWidenOptions({ ...crit, dealType: null, maxPrice: 5000, minRooms: null, neighborhoodText: null, streetWords: [], propertyTypes: ["משרדים"] });
+  check("בלי סוג עסקה ומחיר של שכירות: מדרגות של 100, כמו _board_widen_variants",
+    noDeal[0]?.change === "מחיר עד 5,800 ₪", noDeal.map((o) => o.change));
   check("בלי סינון אין מה להרחיב", boardWidenOptions({ ...crit, maxPrice: null, minRooms: null, propertyTypes: [], neighborhoodText: null, streetWords: [] }).length === 0);
   const counted = await boardWidenCounts(opts, async (c) => c.maxPrice === 1730000 ? 4 : c.minRooms === 3 ? 12 : c.propertyTypes.length ? 0 : null);
   check("ספירה: רק מה שמוצא, מהגדולה, וכשל נבלע",
@@ -616,7 +620,21 @@ check("שירדו מהלוח: ביד2 ומדלן בלבד, וכשל הוא unava
   check("גבריאלה: המנוע לפני השאילתה הישירה, ומאפיין שנשאל אינו חוסם אותו",
     /if \(ranked\) \{\s*const fromCore = await rankedBoardSection\(/.test(agent) &&
     /if \(!ranked && !shouldAttachBoardListings\(filters\)\) return boardStatusFields\("skipped_feature"\)/.test(agent) &&
-    /return \{ \.\.\.boardStatusFields\("none"\), \.\.\.boardWidenFields\(widened\) \}/.test(agent));
+    /return \{ \.\.\.boardStatusFields\("none"\), \.\.\.boardWidenFields\(boardWidenFromCore\(boards\)\) \}/.test(agent) &&
+    /features, widen: !areaNotFound \}/.test(agent));
+  check("ההרחבות מהמסד: רק עם שם ומספר חיובי",
+    JSON.stringify(boardWidenFromCore({ widen: [{ change: "מ-4 חדרים", count: 4, filters: {} }, { change: "x", count: 0 }, { count: 2 }, "y"] })) ===
+      JSON.stringify([{ change: "מ-4 חדרים", count: 4 }]) &&
+    boardWidenFromCore({ status: "none" }).length === 0 && boardWidenFromCore(null).length === 0);
+  check("liveSearchFilters: widen רק כשביקשו",
+    liveSearchFilters(crit, { sources: ["yad2"], widen: true }).widen === true && !("widen" in liveSearchFilters(crit, { sources: ["yad2"] })));
+  const comm = boardWidenOptions({ ...crit, propertyTypes: ["משרדים"], minRooms: null, neighborhoodText: null, streetWords: [] });
+  check("מסחרי: ההרחבה של הסוג היא כל הסוגים המסחריים, לא המגורים",
+    comm.map((o) => o.change).join("|") === "מחיר עד 1,730,000 ₪|כל סוגי הנכסים המסחריים" &&
+    comm[1].criteria.propertyTypes.includes("חנויות/שטח מסחרי") && comm[1].criteria.propertyTypes.includes("משרדים"), comm.map((o) => o.change));
+  check("השאילתה הישירה: הרחבות בספירה רק במסחרי, ורק כשהמצב none",
+    /commercial\s*\? boardWidenCounts\(boardWidenOptions\(criteria\), async \(c\) => \(await fetchBoardListings\(ctx\.supabase, c, \["yad2", "madlan"\]\)\)\?\.total \?\? null\)/.test(agent) &&
+    /\.\.\.\(status === "none" \? boardWidenFields\(widened\) : \{\}\)/.test(agent));
   check("גבריאלה: כשהמנוע נכשל, מאפיין שנשאל עדיין חוסם את השאילתה הישירה; פייסבוק בשאילתה הישירה",
     /\/\/ השאילתה הישירה אינה בודקת מאפיינים[^\n]*\n\s*if \(!shouldAttachBoardListings\(filters\)\) return boardStatusFields\("skipped_feature"\)/.test(agent) &&
     /withFacebook \? fetchBoardListings\(ctx\.supabase, criteria, \["facebook"\]\)/.test(agent));

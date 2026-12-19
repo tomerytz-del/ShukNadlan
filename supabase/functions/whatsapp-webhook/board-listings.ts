@@ -993,9 +993,11 @@ export function removedSearchFilters(criteria: BoardCriteria, days: number): Rec
  */
 export function liveSearchFilters(
   criteria: BoardCriteria,
-  opts: { sources: readonly string[]; features?: readonly unknown[] | null },
+  opts: { sources: readonly string[]; features?: readonly unknown[] | null; widen?: boolean },
 ): Record<string, unknown> {
   const f: Record<string, unknown> = { ...boardCoreFilters(criteria), sources: [...opts.sources] };
+  // על "אין" המסד מצרף את ההרחבות עם מספר המודעות (_board_search_widen, 20280419090000)
+  if (opts.widen) f.widen = true;
   const feats = texts(opts.features);
   if (feats.length) f.required_features = feats;
   if (criteria.dropIds) f.listing_ids = criteria.dropIds;
@@ -1062,8 +1064,23 @@ export async function fetchLiveBoardSearch(
 export type BoardWiden = { change: string; criteria: BoardCriteria };
 
 /**
- * במקום "אין": מה אפשר להרחיב (בקשת תומר, 19.12.2026). כל הרחבה משנה דבר אחד,
- * כדי שהסוכן/ת ידע/תדע מה בדיוק עושה את ההבדל.
+ * ההרחבות שהמסד החזיר (widen של _board_search_core) -> מה להציע. רק מה שמוצא.
+ */
+export function boardWidenFromCore(result: unknown): { change: string; count: number }[] {
+  const w = result && typeof result === "object" ? (result as { widen?: unknown }).widen : null;
+  if (!Array.isArray(w)) return [];
+  return w.flatMap((x) => {
+    const o = (x && typeof x === "object" ? x : {}) as { change?: unknown; count?: unknown };
+    const count = finite(o.count);
+    return typeof o.change === "string" && o.change && count !== null && count > 0 ? [{ change: o.change, count }] : [];
+  });
+}
+
+/**
+ * במקום "אין" בחיפוש מסחרי (השאילתה הישירה; המנוע מדרג מגורים ומגרש בלבד). מגורים
+ * מקבלים את ההרחבות מהמסד (_board_widen_variants), ואותם כללים כאן נבדקים מול אותן
+ * מחרוזות בשתי הבדיקות (board_listings_test.ts, client_board_matches_test.py).
+ * ה"סוג" כאן הוא כל הסוגים המסחריים. כל הרחבה משנה דבר אחד.
  */
 export function boardWidenOptions(criteria: BoardCriteria): BoardWiden[] {
   const out: BoardWiden[] = [];
@@ -1074,7 +1091,8 @@ export function boardWidenOptions(criteria: BoardCriteria): BoardWiden[] {
     });
   }
   if (criteria.maxPrice !== null && criteria.maxPrice > 0) {
-    const step = criteria.dealType === "rent" ? 100 : 10000;
+    // כמו _board_widen_variants: שכירות, או בלי סוג עסקה ומחיר של שכירות, במדרגות של 100
+    const step = criteria.dealType === "rent" || (criteria.dealType === null && criteria.maxPrice < 20000) ? 100 : 10000;
     const up = Math.ceil((criteria.maxPrice * 1.15) / step) * step;
     out.push({
       change: `מחיר עד ${formatNis(up)} ₪${criteria.dealType === "rent" ? " לחודש" : ""}`,
@@ -1088,7 +1106,11 @@ export function boardWidenOptions(criteria: BoardCriteria): BoardWiden[] {
     const up = criteria.maxRooms + 1;
     out.push({ change: `עד ${roomsLabel(up)}`, criteria: { ...criteria, maxRooms: up } });
   }
-  if (criteria.propertyTypes.length) {
+  if (boardCommercialAsked(criteria.propertyTypes)) {
+    if (criteria.propertyTypes.length < BOARD_COMMERCIAL_TYPES.size) {
+      out.push({ change: "כל סוגי הנכסים המסחריים", criteria: { ...criteria, propertyTypes: [...BOARD_COMMERCIAL_TYPES] } });
+    }
+  } else if (criteria.propertyTypes.length) {
     out.push({ change: "כל סוגי המגורים", criteria: { ...criteria, propertyTypes: [] } });
   }
   return out;
