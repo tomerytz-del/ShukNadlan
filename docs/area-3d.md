@@ -37,7 +37,7 @@
 
 כשהשאילתה נכשלת (למשל לפני שהמיגרציה רצה) נשארת המפה הרגילה, בלי כפתור.
 
-`property_area_eligible` עצמה **אינה** פתוחה ל-`anon` ול-`authenticated`, רק ל-`service_role` (‏`20280428090000`): כל הקוראים לה הם
+`property_area_eligible` עצמה **אינה** פתוחה ל-`anon` ול-`authenticated`, רק ל-`service_role` (‏`20280430100000`): כל הקוראים לה הם
 `property_area_get`, `property_area_save` ו-`property_area_eligible_ids`, שלושתן `SECURITY DEFINER`,
 ולכן הגולש/ת מקבל/ת את התשובה דרכן. הרשאה ישירה רק חשפה את דגל המיקום המדויק לכל מזהה.
 
