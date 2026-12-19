@@ -547,7 +547,6 @@ check("כשל בסינון הוא unavailable ולא רשימה לא מסוננ�
     /המערכת אינה פונה לבעלים/.test(shown.note) && !/טלפון:/.test(shown.note), shown?.note);
   const plain = presentBoardListings([{ ...row, removed_at: null }], 1, { buttons: true, now });
   check("חיפוש רגיל: בלי שדה removed ובלי הסבר", !!plain && plain.listings[0].removed === undefined && !/שירדו מהלוח/.test(plain.note));
-  check("BOARD_COLUMNS כוללת removed_at", BOARD_COLUMNS.includes("removed_at"));
   const withRelists = presentBoardListings([{ ...row, relists: 2, price_was: 1350000 }], 1, { buttons: true, removed: true, now });
   check("ההצגה של שירדו נושאת relists ו-price_was ומסבירה אותם",
     !!withRelists && withRelists.listings[0].relists === 2 && withRelists.listings[0].price_was === 1350000 &&

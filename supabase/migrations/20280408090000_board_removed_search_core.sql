@@ -33,6 +33,7 @@ as $$
 declare
   v_f         jsonb := coalesce(p_filters, '{}'::jsonb);
   v_deal      text;
+  v_deals     text[];
   v_cities    text[];
   v_city_ids  uuid[];
   v_types     text[];
@@ -69,7 +70,8 @@ begin
                          where btrim(x) <> '');
     v_hood_ids := array(select x::uuid from jsonb_array_elements_text(coalesce(v_f -> 'neighborhood_ids', '[]'::jsonb)) x);
     -- אות, ספרה ורווח בלבד: % ו-_ של like לא נכנסים מהקלט
-    v_hood_txt := nullif(btrim(regexp_replace(coalesce(v_f ->> 'neighborhood_text', ''), '[^א-תa-zA-Z0-9]+', ' ', 'g')), '');
+    v_hood_txt := (select case when char_length(t) >= 2 then t end
+                     from btrim(regexp_replace(coalesce(v_f ->> 'neighborhood_text', ''), '[^א-תa-zA-Z0-9]+', ' ', 'g')) t);
     v_street   := array(select w from (
                           select nullif(btrim(regexp_replace(x, '[^א-תa-zA-Z0-9]+', ' ', 'g')), '') as w
                             from jsonb_array_elements_text(coalesce(v_f -> 'street_words', '[]'::jsonb)) x) s
@@ -90,9 +92,6 @@ begin
   if cardinality(v_types) > 20 or cardinality(v_hood_ids) > 30 or cardinality(v_street) > 4 then
     return jsonb_build_object('error', 'invalid_filters');
   end if;
-  if char_length(v_hood_txt) < 2 then
-    v_hood_txt := null;
-  end if;
 
   select coalesce(array_agg(distinct x), '{}'::uuid[]) into v_city_ids
     from (select unnest(v_city_ids) as x
@@ -104,6 +103,8 @@ begin
   end if;
 
   v_from := pg_catalog.now() - make_interval(days => v_days);
+  -- מערך ולא "null או שווה": כך גם בלי סוג עסקה deal_type נשאר תנאי באינדקס
+  v_deals := case when v_deal is null then array['sale', 'rent'] else array[v_deal] end;
   v_site := array(select distinct public.board_listing_site_type(t) from unnest(v_types) t);
   v_land := exists (select 1 from unnest(v_types) t where public.board_listing_kind(t) = 'land');
   v_comm := 'מסחרי' = any (v_types);
@@ -115,15 +116,14 @@ begin
        and i.city_id = any (v_city_ids)
        and i.removed_at is not null
        and i.removed_at >= v_from
-       and (v_deal is null or i.deal_type = v_deal)
+       and i.deal_type = any (v_deals)
        and i.price > 0 and i.price <> 'NaN'::numeric
        -- בלי סוג: מגורים מסווגים בלבד, כמו client_board_matches (משק, בניין, חניה
        -- ומסחרי אינם מגורים, ומגרש רק למי שביקש). עם סוג: מה שביקשו, גם מסחרי.
        and (case
               when cardinality(v_types) = 0 then
                 not i.is_commercial
-                and public.board_listing_kind(i.property_type) is not null
-                and public.board_listing_kind(i.property_type) <> 'land'
+                and coalesce(public.board_listing_kind(i.property_type), 'land') <> 'land'
               else
                 public.board_listing_site_type(i.property_type) = any (v_site)
                 or (v_land and public.board_listing_kind(i.property_type) = 'land')
@@ -198,8 +198,8 @@ begin
   if public.current_agent_id() is null then
     return null;
   end if;
-  if jsonb_typeof(coalesce(p_filters, '{}'::jsonb)) <> 'object'
-     or coalesce(p_filters ->> 'deal_type', '') not in ('sale', 'rent') then
+  -- שאר הבדיקות בליבה; כאן רק מה שהמסך מחייב
+  if coalesce(p_filters ->> 'deal_type', '') not in ('sale', 'rent') then
     return jsonb_build_object('error', 'invalid_filters');
   end if;
   return public._board_removed_search_core(p_filters, p_limit);

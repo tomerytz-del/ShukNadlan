@@ -1,7 +1,7 @@
 // מודעות ציבוריות מיד2 וממדלן, כמקור שלישי בחיפוש של גבריאלה לסוכן/ת.
 //
 // המאגר של הסוכן/ת ושל המשרד נשארים כמו שהיו. כאן רק listing_inventory:
-// מודעה באוויר (removed_at ריק), בלי טלפון ובלי שם. הקישור יוצא ככפתור
+// מודעה באוויר (removed_at ריק; מודעות שירדו - fetchRemovedBoardListings), בלי טלפון ובלי שם. הקישור יוצא ככפתור
 // CTA, לא ככתובת בטקסט. כשל או מלאי ריק נבלעים - החיפוש הרגיל לא נפגע.
 // אין כאן ליד, התראה, ארנק או פנייה לבעלים.
 // docs/listing-inventory.md, docs/whatsapp-setup.md
@@ -34,9 +34,9 @@ export const BOARD_FEATURE_LINE =
 export type BoardStatus = "matches" | "none" | "skipped_feature" | "unavailable";
 
 /** רק העמודות לחיפוש. id ליומן ההצגה, לא לתשובה לסוכן/ת. */
-export const BOARD_COLUMNS = "id, source, city, deal_type, property_type, rooms, price, url, no_broker, removed_at";
+export const BOARD_COLUMNS = "id, source, city, deal_type, property_type, rooms, price, url, no_broker";
 /** בלי no_broker, אם המיגרציה עוד לא רצה. חיפוש הלוחות נשאר. */
-const BOARD_COLUMNS_BASE = "id, source, city, deal_type, property_type, rooms, price, url, removed_at";
+const BOARD_COLUMNS_BASE = "id, source, city, deal_type, property_type, rooms, price, url";
 
 // מזהה שאינו קיים: in על מערך ריק הוא תחביר שבור ב-PostgREST
 const NO_ID = "00000000-0000-0000-0000-000000000000";
@@ -946,7 +946,6 @@ type BoardQuery = any;
 function applyBoardOps(query: BoardQuery, ops: readonly BoardOp[]): BoardQuery {
   for (const op of ops) {
     if (op.op === "is") query = query.is(op.column, op.value);
-    else if (op.op === "since") query = query.gte(op.column, op.value);
     else if (op.op === "eq") query = query.eq(op.column, op.value);
     else if (op.op === "gte") query = query.gte(op.column, op.value);
     else if (op.op === "lte") query = query.lte(op.column, op.value);
@@ -994,9 +993,9 @@ export async function fetchRemovedBoardListings(
       p_filters: removedSearchFilters(criteria, days),
       p_limit: BOARD_CAP,
     });
-    const res = data as { status?: string; total?: unknown; items?: unknown } | null;
+    const res = data as { status?: string; total?: unknown; items?: unknown; error?: string } | null;
     if (error || !res || res.status !== "ok" || !Array.isArray(res.items)) {
-      console.warn("removed board listings skipped", error?.message || (res as { error?: string } | null)?.error || "empty");
+      console.warn("removed board listings skipped", error?.message || res?.error || "empty");
       return null;
     }
     const rows = res.items as BoardListingRow[];
