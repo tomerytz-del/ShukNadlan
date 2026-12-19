@@ -1529,6 +1529,16 @@ var l=document.createElement('link');l.rel='preload';l.as='image';l.href=a[0];l.
     background:var(--surface,#fff);color:var(--ink,#1d2a44);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
   #searchResults .sr-more:hover{background:var(--sapphire,#0e2a6b);color:#fff}
   .sr-count{font-size:.78rem;color:var(--ink-soft);font-weight:600}
+  #searchResults .sr-away{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin:0 0 14px;padding:12px 14px;
+    background:#FFF8E6;border:1.5px solid #E7C56B;border-radius:16px}
+  #searchResults .sr-away[hidden]{display:none}
+  #searchResults .sr-away-text{margin:0;flex:1 1 220px;font-size:1rem;font-weight:700;color:var(--ink)}
+  #searchResults .sr-away-go{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:0 1 auto;min-height:44px;
+    padding:10px 16px;border-radius:10px;background:var(--ink);color:#fff;font-weight:700;font-size:.95rem;text-decoration:none}
+  #searchResults .sr-away-go:hover{filter:brightness(1.15);color:#fff}
+  #searchResults .sr-away-go[hidden]{display:none}
+  @media (max-width:520px){ #searchResults .sr-away-go{flex:1 1 100%} }
+  #ssNote .ss-note-link{font-weight:700;text-decoration:underline;color:inherit;white-space:nowrap}
   .sr-clear{
     margin-inline-start:auto;font-size:.75rem;font-weight:700;color:var(--teal);
     border:1.5px solid var(--line);background:#fff;border-radius:0;padding:5px 12px;
@@ -5178,6 +5188,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       </div>
       <!-- סוג הנכס מעל התוצאות: "דירות למכירה" הציג גם מגרשים ומשרדים.
            כל כפתור הוא סוג במשפט (‏KIND_CHIPS ב-assets/home.js, docs/sentence-search.md) -->
+      <div class="sr-away" id="srAway" role="status" hidden>
+        <p class="sr-away-text"></p>
+        <a class="sr-away-go" href="/"><span></span> <b aria-hidden="true">←</b></a>
+      </div>
       <div class="sr-kinds" id="srKinds" role="group" aria-label="סוג נכס">
         <button type="button" data-kind="any" aria-pressed="true">הכול</button>
         <button type="button" data-kind="flats" aria-pressed="false">דירות</button>

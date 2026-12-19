@@ -1601,6 +1601,7 @@
     /* ‏done נקרא אחרי שהנכסים כבר ב-props - והקורא הוא שמחיל את השינוי,
        כדי שהמונה והמפה לא יקפצו קודם לאפס (ו-noteSentenceZero בדף לא
        ירשום חיפוש ריק שלא היה). */
+    var awayTried = null;   // העיר שהטעינה שלה הסתיימה (גם בכשל): עד אז אין מה לומר עליה
     function loadAway(pl, done) {
       if (awayFor === pl.name || typeof opts.loadPlace !== 'function') { done(); return; }
       Promise.resolve(opts.loadPlace(pl)).then(function (list) {
@@ -1608,7 +1609,7 @@
           return assign(p, { _away: true });
         }));
         awayFor = pl.name;
-      }, function () { /* רשת - נשארים עם אפס, והשורה אומרת "אין כרגע" */ }).then(done);
+      }, function () { /* רשת - נשארים עם אפס, והשורה אומרת "אין כרגע" */ }).then(function () { awayTried = pl.name; done(); });
     }
 
     /* ---------- השדה החכם ---------- */
@@ -1687,7 +1688,7 @@
             var a = document.createElement('a');
             a.href = link.href;
             a.textContent = link.text;
-            a.style.cssText = 'font-weight:600;text-decoration:underline;color:inherit;white-space:nowrap';
+            a.className = 'ss-note-link';
             noteEl.appendChild(document.createTextNode(' · '));
             noteEl.appendChild(a);
           }
@@ -2197,11 +2198,22 @@
       results: results,
       areas: function () { return areas; },
       loaded: function () { return loaded; },
+      /* החיפוש הנוכחי הוא עיר של שוק אחר: מה לומר מעל התוצאות ולאן לקשר.
+         מהמצב ולא מההקלדה, ולכן גם ‎?q=‎ מקישור מקבל את אותה הודעה. */
+      away: function () {
+        if (!loaded || !st.area || st.area.indexOf('text:') !== 0) return null;
+        var name = st.area.slice(5);
+        var pl = findPlace(norm(name), opts.places);
+        if (!pl || pl.here || pl.name !== name || awayTried !== name) return null;
+        var n = results().length;
+        return { text: placeNote(pl, n, ctx.marketLabel), link: placeLink(pl, n, st, areas, ctx) };
+      },
       /* הנכסים הגיעו: האזורים נגזרים, ‎?q=‎ נפתר לשכונה, והדף מקבל את
          הרשימה המסוננת הראשונה. */
       setProperties: function (list, extra) {
         props = (list || []).slice();
         awayFor = null;
+        awayTried = null;
         if (extra && extra.aliases) aliasList = extra.aliases;
         if (extra && extra.groups) groupList = extra.groups;
         if (extra && extra.cityAliases) { cityAliasList = extra.cityAliases; setPlaceAliases(opts.places, cityAliasList); }

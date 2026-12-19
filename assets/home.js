@@ -5788,6 +5788,21 @@ function sortSearchRows(list){
     if (srLastRender) renderSearchRows(...srLastRender);
   });
 })();
+/* עיר של שוק אחר ("טבריה" באתר של עפולה): ההודעה והכפתור לאתר שלה יושבים
+   מעל התוצאות. השורה "הבנתי" שמתחת לשדה החיפוש נשארת מאחור ברגע שהדף
+   נגלל לתוצאות, וגולשים לא ראו אותה (דיווח של תומר, 19.12.2026). */
+function renderAwayBanner(mapView){
+  const box = document.getElementById('srAway');
+  if (!box) return;
+  const away = !mapView && sentence && sentence.away ? sentence.away() : null;
+  box.hidden = !away;
+  if (!away) return;
+  box.querySelector('.sr-away-text').textContent = away.text;
+  const a = box.querySelector('.sr-away-go');
+  a.hidden = !away.link;
+  if (away.link){ a.href = away.link.href; a.querySelector('span').textContent = away.link.text; }
+}
+
 function renderSearchRows(properties, isSearchResult, { mapView = false } = {}){
   const section = document.getElementById('searchResults');
   const rows = document.getElementById('searchResultsRows');
@@ -5808,6 +5823,7 @@ function renderSearchRows(properties, isSearchResult, { mapView = false } = {}){
   if (titleEl) titleEl.textContent = mapView ? 'הנכסים שבתחום המפה'
                                              : (searchLandingHeading() || 'תוצאות החיפוש');
   section.hidden = false;
+  renderAwayBanner(mapView);
 
   srLastRender = [properties, isSearchResult, { mapView }];
   // בתחום המפה מוצג רק מה שנכנס לרשימה שימושית; השאר נשאר על המפה, וההודעה
