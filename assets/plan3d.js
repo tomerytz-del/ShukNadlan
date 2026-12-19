@@ -207,14 +207,26 @@ scene.add(sun);scene.add(sun.target);
 var ground=new T.Mesh(new T.PlaneGeometry(40000,40000),new T.MeshStandardMaterial({color:lin(0xb9c3bf),roughness:1}));
 ground.rotation.x=-Math.PI/2;ground.position.y=-2;ground.receiveShadow=true;scene.add(ground);
 /* סביבה: כיפת שמיים פרוצדורלית שנצרבת ל-PMREM. שלוש גרסאות (יום, דמדומים, לילה), כדי שהשתקפויות בזכוכית וברצפה יתאימו לשעה */
-var ENV={};
-function envFor(kind){
-  if(ENV[kind])return ENV[kind];
-  var cols={day:['#7fb0d8','#dbe9f2','#8d8a80'],dusk:['#3f4f7a','#f0b37a','#3a3430'],night:['#05080f','#10192b','#0a0b0d']}[kind];
-  var cv=document.createElement('canvas');cv.width=256;cv.height=128;var g=cv.getContext('2d'),gr=g.createLinearGradient(0,0,0,128);
-  gr.addColorStop(0,cols[0]);gr.addColorStop(.5,cols[1]);gr.addColorStop(.52,cols[2]);gr.addColorStop(1,cols[2]);g.fillStyle=gr;g.fillRect(0,0,256,128);
+var ENV={},ENV_ROOM={};
+/* צריבת סביבה מקנבס 256x128 שצויר ב-paint, למטמון לפי מפתח */
+function bakeEnv(cache,key,paint){
+  if(cache[key])return cache[key];
+  var cv=document.createElement('canvas');cv.width=256;cv.height=128;paint(cv.getContext('2d'));
   var tx=new T.CanvasTexture(cv);tx.encoding=T.sRGBEncoding;tx.mapping=T.EquirectangularReflectionMapping;
-  var pm=new T.PMREMGenerator(renderer),rt=pm.fromEquirectangular(tx);ENV[kind]=rt.texture;pm.dispose();tx.dispose();return ENV[kind];
+  var pm=new T.PMREMGenerator(renderer),rt=pm.fromEquirectangular(tx);cache[key]=rt.texture;pm.dispose();tx.dispose();return cache[key];
+}
+function envFor(kind){
+  var cols={day:['#7fb0d8','#dbe9f2','#8d8a80'],dusk:['#3f4f7a','#f0b37a','#3a3430'],night:['#05080f','#10192b','#0a0b0d']}[kind];
+  return bakeEnv(ENV,kind,function(g){var gr=g.createLinearGradient(0,0,0,128);
+    gr.addColorStop(0,cols[0]);gr.addColorStop(.5,cols[1]);gr.addColorStop(.52,cols[2]);gr.addColorStop(1,cols[2]);g.fillStyle=gr;g.fillRect(0,0,256,128)});
+}
+/* סביבה למראה: חדר (תקרה, קירות, רצפה), לא שמיים. מראה ששיקפה את כיפת השמיים נראתה כחלון,
+   והשדרוג לצילום (שלב 4 בחבילת הסיורים) הפך אותה לחלון עם נוף (19.12.2026).
+   גוון קיר קבוע ולא צבע הקיר של הדגם: ההשתקפות מטושטשת ממילא, ומפתח לפי צבע היה משאיר על ה-GPU סביבה לכל צבע שנבחר בגרירה */
+function envRoom(){
+  return bakeEnv(ENV_ROOM,'room',function(g){
+    g.fillStyle='#f4f2ee';g.fillRect(0,0,256,40);g.fillStyle='#e9e6e0';g.fillRect(0,40,256,52);g.fillStyle='#8f8c86';g.fillRect(0,92,256,36);
+    g.fillStyle='#2a2c30';for(var i=0;i<3;i++)g.fillRect(30+i*85,48,3,44)});
 }
 var cutPlane=new T.Plane(new T.Vector3(0,-1,0),130);
 
@@ -313,7 +325,7 @@ function buildMats(){
   MATS.fx.cushion=mk(hslOf(F.fabric).l>.7?shade(F.fabric,.9):mixC(F.fabric,'#ffffff',.2),.95);
   MATS.fx.rug2=mk(shade(F.rug,.86),.95);
   MATS.fx.green2=mk(shade(F.green,.7),.9);
-  MATS.fx.mirror=mk(st.flat?'#c4c1ba':'#cfd9dd',.05,{metalness:.9,envMapIntensity:1.4});
+  MATS.fx.mirror=mk(st.flat?'#c4c1ba':'#dfe2e0',.05,{metalness:.9,envMapIntensity:1.2});try{MATS.fx.mirror.envMap=envRoom()}catch(err){}
   /* שפת הצורה של הסגנון (sk) והחומרים שלה. הבנאים ב-BUILD מסתעפים לפי m.sk; המידות זהות בכל סגנון */
   var sk=MATS.fx.sk=st.flat?'base':S.style,lux=sk==='modern_luxury';
   MATS.fx.metal=lux?mk('#b8924a',.3,{metalness:.85,envMapIntensity:1.2}):mk(st.flat?F.dark:'#2b2e33',.45,{metalness:.5});
@@ -943,11 +955,11 @@ var BUILD={
     Cy(g,m.steel,1.2,1.2,150,-w/2+8,5,-d/2+8,6);Cy(g,m.steel,8,8,2,-w/2+8,152,-d/2+14,16);
   },
   sink:function(g,m,w,d){
-    /* ארון תלוי מעץ, משטח, כיור מונח, ברז ומראה */
+    /* ארון תלוי מעץ, משטח, כיור מונח, ברז ומראה (משקפת חדר, envRoom) */
     W(g,m.wood,w,50,d-3,0,30,-1.5);B(g,m.dark,w-6,.8,.8,0,55,d/2-2.6);R(g,m.white,w+2,4,d,0,80,0,1.5);
     var bs=Cy(g,m.white,15,11,9,0,84,3,24);bs.scale.z=.82;var hole=Cy(g,m.ksplash,12.5,12.5,.5,0,92.8,3,24);hole.scale.z=.82;
     Cy(g,m.steel,1.3,1.3,20,0,84,-d/2+5,8);B(g,m.steel,2,2,11,0,103,-d/2+10);
-    B(g,m.dark,w-4,74,1.2,0,112,-d/2+.6);B(g,m.mirror,w-7,71,.6,0,113.5,-d/2+1.4)},
+    B(g,m.mirror,w-4,74,.8,0,112,-d/2+1)},   /* מראה בלי מסגרת כהה: מלבן ממוסגר בשחור נראה כחלון */
   osofa:function(g,m,w,d){BUILD.sofa(g,Object.assign({},m,{sk:'out',fabric:m.wood,cushion:m.white,accent:m.accent}),w,d)},
   lounger:function(g,m,w,d){W(g,m.wood,w,22,d,0,0,0);R(g,m.white,w-6,7,d-6,0,22,0,3);var b=R(g,m.white,w-6,7,70,0,38,-d/2+18,3);b.rotation.x=-0.75},
   /* בריכה: מסגרת אבן מוגבהת סביב מים כחולים, ומדרגת כניסה בהירה בצד הדרומי (+z). לא שקועה ברצפה: הרצפה אינה נחתכת */
