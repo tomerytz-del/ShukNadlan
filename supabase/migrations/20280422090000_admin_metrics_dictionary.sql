@@ -118,7 +118,8 @@ begin
   select count(*) into v_agents
     from public.agency_members m where public.metric_member_active(m.active, m.released_at, m.agency_id);
   select count(*) into v_props_new
-    from public.properties p where p.created_at > now() - interval '30 days';
+    from public.properties p where p.created_at > now() - interval '30 days'
+     and not public.agency_is_demo(p.agency_id);
   select count(*) filter (where l.created_at > now() - interval '30 days'),
          count(*) filter (where l.created_at <= now() - interval '30 days')
     into v_leads, v_leads_prev
@@ -143,9 +144,10 @@ begin
     'generated_at', now(),
     'marketplace', jsonb_build_object(
       'agents_active',  v_agents,
-      'agencies',       (select count(*) from public.agencies),
-      'props_active',   (select count(*) from public.properties p where p.status = 'active'),
-      'props_new_7d',   (select count(*) from public.properties p where p.created_at > now() - interval '7 days'),
+      'agencies',       (select count(*) from public.agencies a where not a.is_demo),
+      'props_active',   (select count(*) from public.properties p where p.status = 'active' and not public.agency_is_demo(p.agency_id)),
+      'props_new_7d',   (select count(*) from public.properties p where p.created_at > now() - interval '7 days'
+                                                                  and not public.agency_is_demo(p.agency_id)),
       'props_new_30d',  v_props_new,
       'leads_30d',      v_leads,
       'leads_prev_30d', v_leads_prev,
@@ -557,7 +559,8 @@ begin
     select date_trunc('month', created_at)::date m,
            count(*) n,
            count(*) filter (where role = 'manager') managers,
-           count(*) filter (where tier <> 'free')   paid
+           -- "בתשלום" לפי המילון: הטבת ההשקה אינה תשלום
+           count(*) filter (where public.metric_member_paying(paid_tier, paid_tier_until)) paid
       from agency_members where not public.agency_is_demo(agency_id) and created_at >= v_first group by 1
   ),
   -- ---- לידים לפי סוג ----
@@ -779,10 +782,9 @@ as $$
     'free',            count(*) filter (where tier = 'free'),
     'mid',             count(*) filter (where tier = 'mid'),
     'premium',         count(*) filter (where tier = 'premium'),
-    'promo_active',    count(*) filter (where promo_ends_at > now() and promo_ended_at is null),
-    'promo_ending_30', count(*) filter (where promo_ends_at > now()
-                                          and promo_ends_at <= now() + interval '30 days'
-                                          and promo_ended_at is null),
+    'promo_active',    count(*) filter (where public.metric_member_on_promo(promo_tier, promo_ends_at, promo_ended_at)),
+    'promo_ending_30', count(*) filter (where public.metric_member_on_promo(promo_tier, promo_ends_at, promo_ended_at)
+                                          and promo_ends_at <= now() + interval '30 days'),
     'pending',         count(*) filter (where pending_tier_change is not null),
     'paying',          count(*) filter (where public.metric_member_paying(paid_tier, paid_tier_until))
   ) else '{}'::jsonb end
@@ -816,6 +818,7 @@ begin
                       and public.metric_member_active(m.active, m.released_at, m.agency_id)
                       and public.metric_member_paying(m.paid_tier, m.paid_tier_until)) as paying
       from public.agencies a
+     where not a.is_demo
   ),
   funnel as (
     select w.win,
@@ -867,4 +870,64 @@ begin
 
   return v_out;
 end $$;
+
+-- הרשימה שנפתחת מכל מספר במסך המנויים: אותו סינון בדיוק כמו subscription_overview
+-- (כך נכתב ב-20261121090000), ולכן גם היא עוברת למילון, ויש לה גם 'paying'
+create or replace function public.subscription_members(p_bucket text)
+returns table (
+  member         uuid,
+  member_name    text,
+  member_email   text,
+  member_slug    text,
+  agency_name    text,
+  now_tier       text,
+  source_now     text,
+  wanted_tier    text,
+  asked_on       date,
+  promo_ends     timestamptz,
+  wallet_balance numeric
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select m.id,
+         m.display_name,
+         m.email,
+         coalesce(nullif(m.slug, ''), m.id::text),
+         a.name,
+         m.tier,
+         m.tier_source,
+         m.pending_tier_change,
+         m.pending_tier_change_at,
+         m.promo_ends_at,
+         m.credit_balance
+    from public.agency_members m
+    left join public.agencies a on a.id = m.agency_id
+   where public.current_is_platform_admin()
+     and public.metric_member_active(m.active, m.released_at, m.agency_id)
+     and case p_bucket
+           when 'free'    then m.tier = 'free'
+           when 'mid'     then m.tier = 'mid'
+           when 'premium' then m.tier = 'premium'
+           when 'paying'  then public.metric_member_paying(m.paid_tier, m.paid_tier_until)
+           when 'promo_active' then
+             public.metric_member_on_promo(m.promo_tier, m.promo_ends_at, m.promo_ended_at)
+           when 'promo_ending_30' then
+             public.metric_member_on_promo(m.promo_tier, m.promo_ends_at, m.promo_ended_at)
+             and m.promo_ends_at <= now() + interval '30 days'
+           when 'pending' then m.pending_tier_change is not null
+           -- קטגוריה שאינה מוכרת מחזירה ריק ולא שגיאה: הקורא היחיד הוא
+           -- כפתור במסך, ושם טעות כתיב לא צריכה להפיל את הקטגוריה כולה.
+           else false
+         end
+   -- הסדר הוא סדר השימוש: בקטגוריות ההטבה השאלה היא מי ראשון/ה בתור לגמור,
+   -- בתור הבקשות מי ממתין/ה הכי הרבה זמן, ובשאר פשוט לפי שם.
+   order by case when p_bucket in ('promo_active', 'promo_ending_30')
+                 then m.promo_ends_at end asc nulls last,
+            case when p_bucket = 'pending'
+                 then m.pending_tier_change_at end asc nulls last,
+            m.display_name;
+$$;
 
