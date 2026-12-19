@@ -2095,6 +2095,8 @@ const INVITE_INVALID_TEXT = {
   expired:  'תוקף קישור ההזמנה פג. אפשר לבקש ממנהל/ת המשרד לשלוח אותו שוב.',
   revoked:  'ההזמנה בוטלה על ידי מנהל/ת המשרד.',
   not_found:'קישור ההזמנה אינו תקין. כדאי לוודא שהועתק במלואו.',
+  email_required:'לחשבון הזה אין כתובת מייל. כדאי להתחבר עם המייל שאליו נשלחה ההזמנה.',
+  mismatch_rejected:'מנהל/ת המשרד לא אישר/ה את החיבור מהחשבון הזה. ההזמנה נשלחה לכתובת אחרת - כדאי להתחבר איתה.',
 };
 
 /* תשובת `pending_invite` מ-create-own-agency: משרד כבר הזמין/ה אותך, והכרטיס
@@ -2137,7 +2139,9 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
     return;
   }
 
-  if (data.status === 'claim_pending'){ showClaimPendingScreen(user, data.agency_name); return; }
+  // בקשת שיוך ממתינה - גם כשנפתחה עכשיו מקישור שנכנסו אליו בכתובת אחרת
+  // (‏via:'invite_mismatch'). הקישור כבר עשה את שלו, וההחלטה אצל המנהל/ת.
+  if (data.status === 'claim_pending'){ clearInviteToken(); showClaimPendingScreen(user, data.agency_name); return; }
 
   // נשלח צילום רישיון והוא עוד בבדיקה — לא שוב טופס, ולא "פתיחת משרד חדש".
   if (data.status === 'appeal_pending'){ showAppealPendingScreen(data.license_number); return; }
@@ -10228,6 +10232,7 @@ async function acceptEthicsFor(memberId){
 const GATE_LICENSE_ERRORS = {
   invalid_license: 'מספר הרישיון אינו תקין - ספרות בלבד, בין 3 ל-9.',
   license_in_use:  'מספר הרישיון הזה כבר רשום אצל סוכן/ת אחר/ת במערכת. אם זה שלך - פנו אלינו.',
+  license_mismatch:'מספר הרישיון אינו תואם את הרישיון שעל הכרטיס שאליו הוזמנת.',
 };
 
 document.getElementById('gateAcceptBtn').addEventListener('click', async ()=>{
@@ -10282,6 +10287,14 @@ document.getElementById('gateAcceptBtn').addEventListener('click', async ()=>{
       if (GATE_LICENSE_ERRORS[data.error]) return fail(GATE_LICENSE_ERRORS[data.error]);
       if (data.status === 'invite_invalid'){
         return fail(INVITE_INVALID_TEXT[data.reason] || INVITE_INVALID_TEXT.not_found);
+      }
+      // הקישור נפתח בכתובת אחרת מזו שהוזמנה: המספר נמסר, ובמקום שיוך נפתחה
+      // בקשה למנהל/ת המשרד (‏join-agency, שלב 3א).
+      if (data.status === 'claim_pending'){
+        clearInviteToken();
+        const { data: { user } } = await sb.auth.getUser();
+        showClaimPendingScreen(user, data.agency_name);
+        return;
       }
       if (data.status !== 'joined' && data.status !== 'member'){
         return fail('החיבור לכרטיס לא הצליח: ' + heErr(data.detail || data.error || 'שגיאה לא צפויה'));
