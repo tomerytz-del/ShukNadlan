@@ -7634,8 +7634,10 @@ function renderKindChips(st){
 const QUICK_NAV_KEY = 'sk_qs_nav';
 let quickApplying = false;
 let quickNavArrived = false;
+var homePanelSync = null;   // נקבע ב-initHomeFilterPanel; ‏var כי onSentenceChange יכולה לרוץ לפניו
 function onSentenceChange(results, st, reason){
   syncV10Tabs(st);
+  if (homePanelSync) homePanelSync(st);
   v10SyncSwipe(results);
   renderAdvancedBadge();
   renderClearButton();
@@ -7998,6 +8000,9 @@ let freeTextFeatures = new Set();
   const digits = v => { const n = String(v || '').replace(/[^\d]/g, ''); return n ? Number(n) : null; };
   const fmt = n => n ? Number(n).toLocaleString('he-IL') : '';
   let mode = null;
+  /* העסקה של הפאנל. ‏'all' הוא המצב של הלשונית "כל הנכסים" (v10): שתי העסקאות יחד. עד 19.12.2026
+     הפאנל נפתח שם על "למכירה", ו"הצג" צמצם למכירה חיפוש שלא ביקש עסקה */
+  const panelDeal = () => mode === 'commercial' ? ($('hsCommDeal').value || null) : (mode === 'all' ? null : mode);
 
   function fillSelect(sel, opts, value){
     sel.innerHTML = opts.map(([v, l]) => `<option value="${escAttr(v)}">${escAttr(l)}</option>`).join('');
@@ -8010,8 +8015,11 @@ let freeTextFeatures = new Set();
     const main = areas.mainCity || CityCtx.label();
     const towns = areas.filter(a => a.key.indexOf('city:') === 0);
     const hoods = areas.filter(a => a.key.indexOf('hood:') === 0);
-    const cityVal = (st.area || '').indexOf('city:') === 0 ? st.area : 'all';
-    fillSelect($('hsCity'), [['all', main]].concat(towns.map(a => [a.key, a.label])), cityVal);
+    /* מקום שהוקלד ואינו ברשימה ("טבריה" באתר של עפולה, או רחוב) נשאר אפשרות נבחרת:
+       בלעדיו הפאנל נפתח על השוק כולו, ו"הצג" החליף את החיפוש בטבריה ב-140 נכסים בעפולה */
+    const typed = (st.area || '').indexOf('text:') === 0 ? [[st.area, st.area.slice(5)]] : [];
+    const cityVal = typed.length || (st.area || '').indexOf('city:') === 0 ? st.area : 'all';
+    fillSelect($('hsCity'), [['all', main]].concat(typed, towns.map(a => [a.key, a.label])), cityVal);
     const hoodVal = (st.area || '').indexOf('hood:') === 0 ? st.area : '';
     fillSelect($('hsHood'), [['', 'כל השכונות']].concat(hoods.map(a => [a.key, a.label])), hoodVal);
     $('hsHood').disabled = $('hsCity').value !== 'all' || !hoods.length;
@@ -8079,7 +8087,7 @@ let freeTextFeatures = new Set();
     const commercial = mode === 'commercial';
     const types = [...sel.types], hoods = [...sel.hoods];
     const num = id => { const v = digits($(id).value); return v ? Number(v) : null; };
-    const p = { deal: commercial ? ($('hsCommDeal').value || null) : mode, priceMax: num('hsPriceMax'), priceMin: num('hsPriceMin') };
+    const p = { deal: panelDeal(), priceMax: num('hsPriceMax'), priceMin: num('hsPriceMin') };
     if (types.length) p.types = types; else { p.type = commercial ? 'commercial' : 'any'; p.types = null; }
     if (hoods.length) p.hoods = hoods; else { p.area = $('hsCity').value || 'all'; p.hoods = null; }
     p.rooms = null; p.roomsIn = !commercial && sel.rooms.size ? [...sel.rooms].map(Number) : [];
@@ -8140,6 +8148,20 @@ let freeTextFeatures = new Set();
     refreshCounts();
   }
 
+  /* פאנל פתוח עוקב אחרי החיפוש: הקלדה ("דירה להשכרה טבריה") או לשונית משנות את המשפט, והפאנל
+     מתמלא ממנו שוב - אחרת "הצג" מחזיר את העיר והעסקה שהיו בו כשנפתח. לא בזמן שהפאנל עצמו
+     מחיל (‏busy): מילוי באמצע היה מוחק את השדות שעוד לא נקראו */
+  let busy = false;
+  homePanelSync = (st) => {
+    if (busy || !mode || panel.hidden) return;
+    if (v10On()){
+      const commercial = !!sentence.Core.typeDef(st.type).commercial;
+      mode = commercial ? 'commercial' : (st.deal || 'all');
+      panel.dataset.mode = mode;
+    }
+    fillFromState();
+  };
+
   function setMode(next){
     mode = (mode === next) ? null : next;           // לחיצה שנייה על אותה גלולה סוגרת
     pills.forEach(b => {
@@ -8164,18 +8186,12 @@ let freeTextFeatures = new Set();
     toggle.setAttribute('aria-expanded', String(open));
     if (open){
       // ‏v10: לפי הלשונית שנבחרה (כולל מסחרי), כי שורת העסקה מוסתרת
-      // "כל הנכסים" אינה מצב של הפאנל - נפתח על "למכירה"
-      const tab = v10On() && document.querySelector('[data-v10-deal][aria-selected="true"]:not([data-v10-deal="all"])');
+      const tab = v10On() && document.querySelector('[data-v10-deal][aria-selected="true"]');
       if (tab) { if (mode !== tab.dataset.v10Deal) setMode(tab.dataset.v10Deal); }
       else if (!mode) setMode(sentence.state?.().deal === 'rent' ? 'rent' : 'sale');
       pills.find(b => b.dataset.hsDeal === mode)?.focus({ preventScroll:true });
     } else if (mode) setMode(mode);
   });
-
-  // ‏v10: בלי שורת העסקה הכפולה - הפאנל הפתוח עוקב אחרי הלשונית שנבחרה
-  document.querySelectorAll('[data-v10-deal]:not([data-v10-deal="all"])').forEach(t => t.addEventListener('click', () => {
-    if (v10On() && !wrap.classList.contains('is-collapsed') && mode !== t.dataset.v10Deal) setMode(t.dataset.v10Deal);
-  }));
 
   $('hsCity').addEventListener('change', () => {
     $('hsHood').disabled = $('hsCity').value !== 'all';
@@ -8190,11 +8206,15 @@ let freeTextFeatures = new Set();
   // הצ'קבוקסים והשדות של הפאנל → searchState ושדות המודאל, ואז אותו applyAdvancedFilters
   function applyPanel(){
     if (!sentence.loaded()) return;
+    busy = true;
+    try { applyPanelNow(); } finally { busy = false; }
+  }
+  function applyPanelNow(){
     /* מסחרי = שתי העסקאות יחד (deal ריק), כמו ‎?deal=commercial‎ - אלא אם
        נבחרה עסקה בשדה "השכרה או מכירה", שמופיע רק במסחרי. עד אוקטובר 2026
        הבחירה הזו הייתה רק בחלון הסינון המתקדם. */
     const commercial = mode === 'commercial';
-    const deal = commercial ? ($('hsCommDeal').value || null) : mode;
+    const deal = panelDeal();
     const area = $('hsHood').value || $('hsCity').value || 'all';
     if (v10On()){
       const types = [...sel.types], hoods = [...sel.hoods];
@@ -8207,6 +8227,9 @@ let freeTextFeatures = new Set();
 
     const st = sentence.state();
     syncSearchStateFromSentence(st);
+    /* הסוגים שנשארו מחלון הסינון (‏FilterSheet) אינם של הפאנל: איתם buildAdvanced כופה את העסקה
+       של הלשונית ואת הסוג הישן, ודורס את מה שהפאנל קבע זה עתה */
+    delete searchState.r.types; delete searchState.c.types;
     const s = searchState.activeTab === 'commercial' ? searchState.c : searchState.r;
     const pre = searchState.activeTab === 'commercial' ? 'c' : 'r';
     const rooms = commercial ? '' : $('hsRooms').value;
@@ -8235,8 +8258,9 @@ let freeTextFeatures = new Set();
   function syncPanelDeal(){
     if (!sentence || !sentence.loaded() || !mode) return;
     const commercial = mode === 'commercial';
-    const deal = commercial ? ($('hsCommDeal').value || null) : mode;
-    sentence.patch({ deal, type: $('hsType').value || (commercial ? 'commercial' : 'any') });
+    const deal = panelDeal();
+    busy = true;
+    try { sentence.patch({ deal, type: $('hsType').value || (commercial ? 'commercial' : 'any') }); } finally { busy = false; }
     syncSearchStateFromSentence(sentence.state());
   }
   $('hsMore').addEventListener('click', () => { syncPanelDeal(); document.getElementById('ssAdvancedBtn')?.click(); });
