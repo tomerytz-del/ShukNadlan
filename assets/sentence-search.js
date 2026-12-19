@@ -1616,10 +1616,13 @@
       var n = results().length;
       return { text: placeNote(pl, n, ctx.marketLabel), link: placeLink(pl, n, st, areas, ctx) };
     }
+    var awaySeq = 0;   // תשובה של עיר קודמת שחזרה באיחור אינה דורסת את האחרונה
     function loadAway(pl, done) {
-      var fin = function () { awayTried = pl.name; done(); };
+      var seq = ++awaySeq;
+      var fin = function () { if (seq === awaySeq) awayTried = pl.name; done(); };
       if (awayFor === pl.name || typeof opts.loadPlace !== 'function') { fin(); return; }
       Promise.resolve(opts.loadPlace(pl)).then(function (list) {
+        if (seq !== awaySeq) return;
         props = props.filter(function (p) { return !p._away; }).concat((list || []).map(function (p) {
           return assign(p, { _away: true });
         }));
