@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""שלושה jobs של "כל דקה" עוברים לכל 5 דקות (20280414090000).
+"""שלושה jobs של "כל דקה" עוברים לכל 5 דקות (20280413090000).
 
     python3 scripts/cron_idle_jobs_test.py
 
@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from cron_stagger_test import STUB, check, fails, minutes, peak  # noqa: E402
 from cron_stagger_test import psql as _psql  # noqa: E402
 
-MIG = ROOT / "supabase/migrations/20280414090000_cron_idle_jobs_every_5.sql"
+MIG = ROOT / "supabase/migrations/20280413090000_cron_idle_jobs_every_5.sql"
 DB = os.environ.get("CRON_IDLE_DB", "cron_idle_test")
 
 # שדה הדקות של כל job פעיל שרץ לפחות פעם בשעה (cron.job, 19.12.2026).
