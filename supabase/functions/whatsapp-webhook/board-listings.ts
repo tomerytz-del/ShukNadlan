@@ -988,7 +988,7 @@ export function removedSearchFilters(criteria: BoardCriteria, days: number): Rec
 }
 
 /**
- * חיפוש חופשי במה שבאוויר (_board_search_core, 20280410090000): מקורות, מאפיינים
+ * חיפוש חופשי במה שבאוויר (_board_search_core, 20280411090000): מקורות, מאפיינים
  * שהסוכן/ת ביקש/ה (מסומנים "לוודא במודעה" כשהמודעה לא ציינה), ומזהי ירידת המחיר.
  */
 export function liveSearchFilters(

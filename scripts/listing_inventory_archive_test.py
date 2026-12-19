@@ -10,7 +10,7 @@
   - מודעה שירדה וחזרה מקבלת ליד שוב, וחזרה שקדמה לליד אינה פותחת אותו;
   - הניקוי מוחק רק מה שירד לפני יותר משנתיים, ושומר מקור של עותק חי;
   - agent_board_removed_search מחזירה רק מודעות שירדו, בטווח, עם מספר החזרות;
-  - הליבה המשותפת לגבריאלה (20280409090000): שכונה, רחוב, מסחרי רק כשביקשו,
+  - הליבה המשותפת לגבריאלה (20280410090000): שכונה, רחוב, מסחרי רק כשביקשו,
     וסוג בכתיב של האתר משני הצדדים.
 
     python3 scripts/listing_inventory_archive_test.py
@@ -33,7 +33,7 @@ MIGS = ROOT / "supabase/migrations"
 RELISTS = MIGS / "20280205090000_listing_inventory_relists.sql"
 COMMERCIAL = MIGS / "20280323090000_listing_inventory_commercial.sql"
 NEW = MIGS / "20280406090000_listing_inventory_archive.sql"
-CORE = MIGS / "20280409090000_board_removed_search_core.sql"
+CORE = MIGS / "20280410090000_board_removed_search_core.sql"
 CITY = mb.CITY
 AGENT = "00000000-0000-0000-0000-0000000000aa"
 

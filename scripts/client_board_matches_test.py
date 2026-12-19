@@ -26,7 +26,7 @@ ALERTS = ROOT / "supabase/migrations/20280122100000_board_alerts_agenda_daily.sq
 AREA = ROOT / "supabase/migrations/20280223090000_board_matches_area_state.sql"
 # המנוע עובר ל-_board_matches_core עם p_opts, וחיפוש חופשי אחד ל-CRM ולגבריאלה.
 # כל הבדיקות של הכרטיס למעלה רצות אחריה: הכרטיס לא משתנה.
-SEARCH = ROOT / "supabase/migrations/20280410090000_board_search_core.sql"
+SEARCH = ROOT / "supabase/migrations/20280411090000_board_search_core.sql"
 DB = os.environ.get("CLIENT_BOARD_DB", "client_board_matches_test")
 CITY = "11111111-1111-1111-1111-111111111111"
 HOOD = "22222222-2222-2222-2222-222222222222"
@@ -196,7 +196,7 @@ def listing_features_rank(bot):
 
 
 def free_search():
-    """_board_search_core: החיפוש החופשי של ה-CRM ושל גבריאלה (20280410090000)."""
+    """_board_search_core: החיפוש החופשי של ה-CRM ושל גבריאלה (20280411090000)."""
     def ids(*refs):
         return "[" + ",".join(
             f'"{psql(f"select id from public.listing_inventory where url like '%/item/{r}'")}"' for r in refs) + "]"
@@ -219,7 +219,7 @@ def free_search():
     expect(urls(f'{{{base},"listing_ids":{acd}}}'), "c,a,d", "בלי סוג עסקה: מכירה והשכרה יחד")
     expect(urls(f'{{{base},"deal_type":"sale","neighborhood_text":"גבעת המורה"}}'), "a", "שכונה לפי הטקסט במודעה")
     expect(urls(f'{{{base},"deal_type":"sale","street_words":["ירקוני","יפה"]}}'), "d", "רחוב בכל סדר")
-    # בלי סוג נכס (ב-CRM: "הכול (מגורים)") - עד 20280410090000 תמיד "אין"
+    # בלי סוג נכס (ב-CRM: "הכול (מגורים)") - עד 20280411090000 תמיד "אין"
     expect(urls('{"cities":["עפולה"],"deal_type":"sale","sources":["madlan"]}'), "p", "מקור אחד, בלי סוג נכס")
     expect(urls(f'{{"city_ids":["{CITY}"],"deal_type":"sale","sources":["madlan"]}}'), "p", "רק city_ids, בלי שם עיר")
     expect(urls(f'{{"city_ids":["{CITY}"],"deal_type":"sale","property_types":["דירה"],"listing_ids":{acd}}}'),

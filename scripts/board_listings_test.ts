@@ -564,7 +564,7 @@ check("שירדו מהלוח: ביד2 ומדלן בלבד, וכשל הוא unava
   /const found = await fetchRemovedBoardListings\(ctx\.supabase, criteria, removedDays\);/.test(agent) &&
   /if \(!found\) return boardStatusFields\("unavailable"\)/.test(agent) && /if \(!found\.rows\.length && areaNotFound\) return widenToCity\(\)/.test(agent));
 
-// ---- מה שבאוויר: המנוע של ה-CRM (20280410090000) ----
+// ---- מה שבאוויר: המנוע של ה-CRM (20280411090000) ----
 {
   const crit = boardCriteria({
     askedCity: true, cityIds: ["11111111-1111-4111-8111-111111111111"], dealType: "sale",
