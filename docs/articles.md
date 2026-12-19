@@ -149,7 +149,7 @@ desc` (עד 60), מוצא את מקומה של הכתבה הנוכחית ברש�
 
 ## כמה שווקים, ו"כל השווקים"
 
-מ-`20280423090000` כתבה יכולה להשתייך לכמה שווקים, כדי שכתבה כללית (דמי
+מ-`20280426090000` כתבה יכולה להשתייך לכמה שווקים, כדי שכתבה כללית (דמי
 תיווך, הסכם בלעדיות) לא תשוכפל לכל שוק:
 
 | מה | איפה |
@@ -224,7 +224,7 @@ invoker (ה-RLS של מנהל/ת הפלטפורמה מגביל), בטרנזקצ�
 | --- | --- |
 | `supabase/migrations/20260829180000_articles.sql` | הטבלה, ה-slug וה-`published_at` האוטומטיים, ה-RLS וה-view הציבורי |
 | `supabase/migrations/20280422090000_articles_market_slug.sql` | `market_slug` (ברירת מחדל `afula-emek`, בלי UPDATE על שורות קיימות) והעמודה בסוף `articles_public` |
-| `supabase/migrations/20280423090000_article_markets.sql` | `article_markets`, `is_all_markets`, `set_article_markets`, הטריגר `articles_seed_market` ושתי העמודות בסוף `articles_public` |
+| `supabase/migrations/20280426090000_article_markets.sql` | `article_markets`, `is_all_markets`, `set_article_markets`, הטריגר `articles_seed_market` ושתי העמודות בסוף `articles_public` |
 | `crm.html` | הקטגוריה "כתבות ובלוגים" — טופס, תצוגה מקדימה, העלאת תמונה ורשימת הכתבות |
 | `article.html` | עמוד הכתבה, הניווט בין הכתבות ורצועת "כתבות נוספות" |
 | `articles.html` | הארכיון — כל הכתבות, סינון לפי נושא וחיפוש |

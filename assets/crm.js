@@ -4227,7 +4227,7 @@ const ARTICLES_BUCKET = 'property-images'; // אותו bucket ציבורי; הנ
 let articleState = { editingId:null, cover:null, pendingDeletes:[] };
 /* false אחרי שהמסד ענה ש-article_markets / is_all_markets /
    set_article_markets עוד אינם קיימים (האתר עולה לפני המיגרציה
-   20280423090000). השמירה אז רק עם market_slug הראשי, כמו קודם. */
+   20280426090000). השמירה אז רק עם market_slug הראשי, כמו קודם. */
 let articleMultiKnown = true;
 
 /* רק קודים של אובייקט חסר. שגיאת RLS או check על article_markets נושאת
