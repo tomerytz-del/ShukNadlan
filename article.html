@@ -1063,7 +1063,8 @@ function marketScriptsReady(){
   } catch(e){
     console.warn('טעינת הכתבה נכשלה:', e);
     el('loadingState').style.display = 'none';
-    el('notFoundState').style.display = 'block';
+    // כשל בניווט אחרי שהכתבה כבר מוצגת אינו "לא נמצאה"
+    if (el('articleContent').style.display !== 'block') el('notFoundState').style.display = 'block';
   }
 })();
 </script>
