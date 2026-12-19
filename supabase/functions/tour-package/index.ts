@@ -33,6 +33,8 @@ const ACTIVE = ["queued", "capturing", "upgrading"];
 // שלב 4: מתחת לציון הזה בבדיקת הקווים הפנורמה ממתינה לבדיקה ידנית. העובד מחזיק את אותו סף (SCORE_MIN)
 // כדי להחליט על ניסיון שני; ההחלטה מה ממתין לבדיקה היא כאן.
 const SCORE_MIN = 0.7;
+// ומעל זה בבדיקת הנוף (פיקסלים ב-512x256 של אזור שהומצא על קיר חלק) - גם. העובד מחזיק את אותו סף (VIEW_MAX)
+const VIEW_MAX = 120;
 
 // deno-lint-ignore no-explicit-any
 type Sb = any;
@@ -197,9 +199,9 @@ async function upgrade(sb: Sb, jobId: string, body: Record<string, unknown>) {
   return json({ ok: true, url: sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl });
 }
 
-type Result = { score: number | null; attempts: number; pick: number; review: boolean };
+type Result = { score: number | null; view: number | null; attempts: number; pick: number; review: boolean };
 
-/** הציונים מהעובד: לכל נקודה {score, attempts, pick}. נבדק שכל נקודה מופיעה, שהערכים בטווח ושהתמונה שנבחרה
+/** הציונים מהעובד: לכל נקודה {score, view, attempts, pick}. נבדק שכל נקודה מופיעה, שהערכים בטווח ושהתמונה שנבחרה
  * בדלי. מה ממתין לבדיקה ידנית נקבע כאן (SCORE_MIN), לא אצל העובד */
 async function upgraded(sb: Sb, jobId: string, body: Record<string, unknown>) {
   const { data: job, error } = await sb.from("tour_package_jobs").select("id, status, property_id, shots").eq("id", jobId).maybeSingle();
@@ -214,10 +216,13 @@ async function upgraded(sb: Sb, jobId: string, body: Record<string, unknown>) {
     const r = raw[id], attempts = Number(r.attempts), pick = Number(r.pick), score = Number(r.score);
     if (![1, 2].includes(attempts) || ![0, 1, 2].includes(pick) || pick > attempts) return json({ error: "bad_results" }, 400);
     if (pick && !(score >= 0 && score <= 1)) return json({ error: "bad_results" }, 400);
+    // view חסר אצל עובד שקדם לבדיקת הנוף: נשפט רק לפי הקווים
+    const view = r.view == null ? null : Number(r.view);
+    if (pick && view !== null && !(Number.isInteger(view) && view >= 0)) return json({ error: "bad_results" }, 400);
     // בלי תמונה אין מה לפרסם: נקודה כזו תמיד ממתינה לבדיקה
     results[id] = pick
-      ? { score: Math.round(score * 1000) / 1000, attempts, pick, review: score < SCORE_MIN }
-      : { score: null, attempts, pick, review: true };
+      ? { score: Math.round(score * 1000) / 1000, view, attempts, pick, review: score < SCORE_MIN || (view !== null && view >= VIEW_MAX) }
+      : { score: null, view: null, attempts, pick, review: true };
   }
   const dir = upDir(job.property_id, jobId);
   const wanted = ids.filter((id) => results[id].pick).map((id) => upFile(job.property_id, jobId, id, results[id].pick));

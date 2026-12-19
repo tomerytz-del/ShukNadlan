@@ -4221,6 +4221,49 @@ document.getElementById('addRssSourceBtn').addEventListener('click', async ()=>{
    היחיד ביניהם, ושני כפתורי השמירה נבדלים רק בסטטוס שהם שולחים. */
 const ARTICLES_BUCKET = 'property-images'; // אותו bucket ציבורי; הנתיב מפריד בין נכסים לכתבות
 let articleState = { editingId:null, cover:null, pendingDeletes:[] };
+/* false אחרי שהמסד ענה שהעמודה market_slug עוד אינה קיימת. השמירה אז
+   בלי השדה, והכתבה נשארת בברירת המחדל (עפולה והעמק) כשהמיגרציה רצה. */
+let articleMarketKnown = true;
+
+function articleMarketMissing(error){
+  return /market_slug/.test(String(error && error.message || '') + String(error && error.code || ''));
+}
+
+function fillArticleMarketSelect(selected){
+  const sel = document.getElementById('arMarket');
+  if (!sel) return;
+  const want = selected || sel.value || 'afula-emek';
+  const list = (window.ShukMarkets && window.ShukMarkets.list) || [];
+  if (list.length){
+    sel.replaceChildren();
+    list.filter(m => m && m.slug && m.label).forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m.slug;
+      opt.textContent = m.label;
+      sel.appendChild(opt);
+    });
+  }
+  if (![...sel.options].some(o => o.value === want)){
+    const opt = document.createElement('option');
+    opt.value = want;
+    opt.textContent = want;
+    sel.appendChild(opt);
+  }
+  sel.value = want;
+  sel.disabled = !articleMarketKnown;
+  const note = document.getElementById('arMarketNote');
+  if (note) note.hidden = articleMarketKnown;
+}
+
+function ensureArticleMarkets(selected){
+  const ready = window.crmNeed ? crmNeed('markets') : Promise.resolve();
+  return ready.then(() => fillArticleMarketSelect(selected), () => fillArticleMarketSelect(selected));
+}
+
+function articleMarketLabel(slug){
+  const m = window.ShukMarkets && window.ShukMarkets.bySlug && window.ShukMarkets.bySlug(slug);
+  return (m && m.label) || slug || '';
+}
 
 function articleCoverPath(url){
   const marker = '/storage/v1/object/public/' + ARTICLES_BUCKET + '/';
@@ -4296,6 +4339,7 @@ function resetArticleForm(){
   ['arTitle','arSubtitle','arCategory','arBody','arAuthor'].forEach(id=>{
     document.getElementById(id).value = '';
   });
+  fillArticleMarketSelect('afula-emek');
   document.getElementById('arSaveBtn').textContent = 'שמירה כטיוטה';
   document.getElementById('arPublishBtn').textContent = 'שמירה ופרסום';
   document.getElementById('arCancelBtn').hidden = true;
@@ -4316,6 +4360,7 @@ function startArticleEdit(article){
   document.getElementById('arCategory').value = article.category || '';
   document.getElementById('arBody').value     = article.body || '';
   document.getElementById('arAuthor').value   = article.author_name || '';
+  ensureArticleMarkets(article.market_slug || 'afula-emek');
   // כתבה שכבר פורסמה נשמרת בחזרה כמפורסמת — הכפתור השני הוא "עדכון", לא
   // "פרסום", כדי שלא ייראה כאילו הוא מפרסם משהו בפעם הראשונה
   const published = article.status === 'published';
@@ -4369,14 +4414,11 @@ async function saveArticle(status){
       cover_url:   coverUrl,
       status,
     };
+    const marketSel = document.getElementById('arMarket');
+    if (articleMarketKnown && marketSel) payload.market_slug = marketSel.value || 'afula-emek';
+    if (!articleState.editingId) payload.created_by = currentAgent ? currentAgent.id : null;
 
-    let error;
-    if (articleState.editingId){
-      ({ error } = await sb.from('articles').update(payload).eq('id', articleState.editingId));
-    } else {
-      payload.created_by = currentAgent ? currentAgent.id : null;
-      ({ error } = await sb.from('articles').insert(payload));
-    }
+    let error = await articleWrite(payload, articleState.editingId);
     if (error) throw error;
 
     // התמונות שהוחלפו נמחקות רק עכשיו, אחרי שהשורה כבר לא מצביעה עליהן
@@ -4393,6 +4435,23 @@ async function saveArticle(status){
   } finally {
     saveBtn.disabled = publishBtn.disabled = false;
   }
+}
+
+/* כתיבה לכתבה. אם market_slug עוד אין במסד, שומרים בלי השדה פעם אחת
+   כדי שהטופס לא יישבר בחלון שבין האתר למיגרציה. */
+async function articleWrite(payload, id){
+  const run = (body) => id
+    ? sb.from('articles').update(body).eq('id', id)
+    : sb.from('articles').insert(body);
+  let { error } = await run(payload);
+  if (error && payload.market_slug && articleMarketMissing(error)){
+    articleMarketKnown = false;
+    fillArticleMarketSelect(payload.market_slug);
+    const rest = { ...payload };
+    delete rest.market_slug;
+    ({ error } = await run(rest));
+  }
+  return error;
 }
 
 document.getElementById('articleForm').addEventListener('submit', (e)=>{
@@ -7828,10 +7887,17 @@ async function loadArticlesAdmin(){
   const listEl = document.getElementById('articlesAdminList');
   listEl.innerHTML = '<div class="empty-state">טוען…</div>';
 
-  const { data, error } = await sb
+  await ensureArticleMarkets();
+  const articleCols = 'id, slug, title, subtitle, category, cover_url, body, author_name, status, published_at, updated_at';
+  let { data, error } = await sb
     .from('articles')
-    .select('id, slug, title, subtitle, category, cover_url, body, author_name, status, published_at, updated_at')
+    .select(articleCols + ', market_slug')
     .order('updated_at', { ascending:false });
+  if (error && articleMarketMissing(error)){
+    articleMarketKnown = false;
+    fillArticleMarketSelect();
+    ({ data, error } = await sb.from('articles').select(articleCols).order('updated_at', { ascending:false }));
+  }
 
   if (error){
     // 42P01 = הטבלה לא קיימת עדיין — כלומר המיגרציה טרם הורצה בפרויקט
@@ -7875,6 +7941,12 @@ async function loadArticlesAdmin(){
       cat.style.cssText = 'font-size:.66rem;font-weight:800;background:var(--paper);color:var(--ink-soft);padding:2px 7px;border-radius:5px';
       cat.textContent = article.category;
       head.appendChild(cat);
+    }
+    if (article.market_slug){
+      const mkt = document.createElement('span');
+      mkt.style.cssText = 'font-size:.66rem;font-weight:800;background:var(--paper);color:var(--ink-soft);padding:2px 7px;border-radius:5px';
+      mkt.textContent = articleMarketLabel(article.market_slug);
+      head.appendChild(mkt);
     }
     row.appendChild(head);
 

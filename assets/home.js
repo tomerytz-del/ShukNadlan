@@ -1847,35 +1847,127 @@ function articlesFallback(){
   return marketText(FALLBACK_ARTICLES, () => FALLBACK_ARTICLES.filter(a => !/עפולה/.test(a.title || '')));
 }
 
-async function loadArticles(){
-  if (!sb) return articlesFallback();
+/* MARKET_STRIPS_START
+   שיוך רצועת הכתבות ורצועת בעלי המקצוע לשוק. פונקציות טהורות:
+   scripts/market_home_strips_test.mjs מריץ את הבלוק הזה כמו שהוא.
+   market.other = שוק שאינו ברירת המחדל. בלי שדה market_slug בשורות,
+   שוק כזה אינו מציג כתבות (העמודה עוד לא במסד - לא נופלים לעפולה). */
+function articleMarketOf(ctx){
+  const m = ctx && typeof ctx.market === 'function' ? ctx.market() : null;
+  return {
+    slug: (m && m.slug) || 'afula-emek',
+    label: (m && m.label) || '',
+    city: (m && m.city) || '',
+    places: (m && m.places) || [],
+    other: !!(m && !m.isDefault),
+  };
+}
 
-  // 1. המגזין של הפלטפורמה — כתבות שנכתבו ב-CRM. זה המקור המועדף, והוא
-  //    היחיד שיש לו עמוד משלו באתר (article.html).
+function keepArticles(rows, market){
+  const list = Array.isArray(rows) ? rows : [];
+  if (!market || !market.other){
+    if (!list.length || !Object.prototype.hasOwnProperty.call(list[0], 'market_slug')) return list;
+    return list.filter(a => a && (!a.market_slug || a.market_slug === market.slug));
+  }
+  return list.filter(a => a && a.market_slug === market.slug);
+}
+
+/* אזור שירות של בעל מקצוע הוא טקסט חופשי, לא slug של שוק.
+   התאמה רק לטוקן שלם (פסיק או |), לשם מקום של השוק, או ל"כל הארץ".
+   "מגדל העמק" אינו "מגדל". רשימה ריקה אינה אומרת שהאדם משרת את השוק. */
+function proServiceTokens(areas){
+  if (!Array.isArray(areas)) return [];
+  const out = [];
+  areas.forEach(raw => {
+    String(raw || '').split(/[,|]/).forEach(part => {
+      const t = part.replace(/\s+/g, ' ').trim().replace(/^[.\s]+|[.\s]+$/g, '');
+      if (t) out.push(t);
+    });
+  });
+  return out;
+}
+
+function professionalServesMarket(areas, market){
+  if (!market || !market.other) return true;
+  const tokens = proServiceTokens(areas);
+  if (!tokens.length) return false;
+  const names = new Set();
+  const add = (s) => {
+    const n = String(s || '').replace(/\s+/g, ' ').trim();
+    if (n) names.add(n);
+  };
+  (market.places || []).forEach(add);
+  add(market.city);
+  add(market.label);
+  const nationwide = new Set(['כל הארץ', 'בכל הארץ', 'ארצי']);
+  return tokens.some(t => nationwide.has(t) || names.has(t));
+}
+
+function proWaLine(market){
+  if (!market || !market.other) return 'הגעתי דרך שוק הנדל״ן של עפולה והסביבה ואשמח לשמוע פרטים.';
+  return 'הגעתי דרך שוק הנדל״ן של ' + (market.label || '') + ' ואשמח לשמוע פרטים.';
+}
+/* MARKET_STRIPS_END */
+
+function mapMagazineArticle(a){
+  return {
+    title: a.title || 'כתבה',
+    // הקטגוריה במסד "בלוג המתווכים" מוצגת כ"הבלוג של יועצי הנדל״ן"
+    kicker: (a.category === 'בלוג המתווכים' ? 'הבלוג של יועצי הנדל״ן' : a.category) || 'מגזין שוק נדל״ן',
+    excerpt: a.subtitle || '',
+    url: '/article?slug=' + encodeURIComponent(a.slug || a.id),
+    image: a.cover_url || '',
+    published_at: a.published_at,
+    internal: true,
+  };
+}
+
+/* null = אין מגזין לשוק ברירת המחדל, וממשיכים למבזק. [] = שוק אחר בלי
+   כתבות משלו: הרצועה מוסתרת, בלי מבזק ארצי ובלי כותרות הדמו של עפולה. */
+async function loadMagazine(market){
+  const base = 'id, slug, title, subtitle, category, cover_url, published_at';
   try{
     const { data, error } = await sb
       .from('articles_public')
-      .select('id, slug, title, subtitle, category, cover_url, published_at')
+      .select(base + ', market_slug')
+      .eq('market_slug', market.slug)
       .order('published_at', { ascending:false })
       .limit(8);
     if (error) throw error;
-    if (data && data.length){
-      return data.map(a => ({
-        title: a.title || 'כתבה',
-        // הקטגוריה במסד "בלוג המתווכים" מוצגת כ"הבלוג של יועצי הנדל״ן"
-        kicker: (a.category === 'בלוג המתווכים' ? 'הבלוג של יועצי הנדל״ן' : a.category) || 'מגזין שוק נדל״ן',
-        excerpt: a.subtitle || '',
-        url: '/article?slug=' + encodeURIComponent(a.slug || a.id),
-        image: a.cover_url || '',
-        published_at: a.published_at,
-        internal: true,
-      }));
-    }
+    const rows = keepArticles(data || [], market);
+    if (rows.length) return rows.map(mapMagazineArticle);
+    return market.other ? [] : null;
   } catch(e){
-    // טבלה שטרם נוצרה בסביבה הזו (42P01) היא לא שגיאה שהגולש צריך לראות —
-    // ממשיכים למקור הבא.
-    console.warn('טעינת כתבות המגזין נכשלה:', e);
+    // עמודה שעוד אין ב-view (האתר עלה לפני המיגרציה) או טבלה חסרה.
+    // בשוק אחר לא שולפים בלי הסינון: התשובה הייתה כתבות עפולה.
+    if (market.other){
+      console.warn('טעינת כתבות המגזין נכשלה:', e);
+      return [];
+    }
+    try{
+      const { data, error } = await sb
+        .from('articles_public')
+        .select(base)
+        .order('published_at', { ascending:false })
+        .limit(8);
+      if (!error && data && data.length) return data.map(mapMagazineArticle);
+      console.warn('טעינת כתבות המגזין נכשלה:', error || e);
+      return null;
+    } catch(e2){
+      console.warn('טעינת כתבות המגזין בלי שוק נכשלה:', e2);
+      return null;
+    }
   }
+}
+
+async function loadArticles(){
+  const market = articleMarketOf(window.CityContext);
+  if (!sb) return market.other ? [] : articlesFallback();
+
+  const magazine = await loadMagazine(market);
+  // [] הוא תשובה: בשוק אחר אין כתבות, והרצועה מוסתרת. null ממשיך למבזק.
+  if (magazine !== null) return magazine;
+  if (market.other) return [];
 
   // 2. מבזק החדשות החיצוני, אם קיים בסביבה הזו. אותו מקור שמזין את רצועת
   //    ה"מבזק" — הקריאה עוברת ב-view הציבורי, בלי הכתובת הגולמית ובלי
@@ -1905,13 +1997,31 @@ async function loadArticles(){
   }
 }
 
+function setArticlesVisible(on){
+  const section = document.getElementById('articles');
+  if (section) section.hidden = !on;
+  document.querySelectorAll('a[href="#articles"]').forEach(a => {
+    a.hidden = !on;
+    if (!on) a.style.display = 'none';
+    else a.style.removeProperty('display');
+  });
+}
+
 (async function initArticles(){
   const el = document.getElementById('articlesScroll');
   if (!el) return;
+  const market = articleMarketOf(window.CityContext);
+  // בשוק אחר הכותרת לא מחכה לכתבות של עפולה. אם יש כתבות, היא חוזרת.
+  if (market.other) setArticlesVisible(false);
   // המעטפת נקשרת לפני הטעינה, והמדידה נעשית אחריה: הכרטיסים מגיעים
   // מהמסד, וברגע הקשירה השורה עדיין ריקה — כלומר "אין לאן לגלול".
   const refreshScroll = bindRowScroller(el);
   const articles = await loadArticles();
+  if (!articles.length){
+    setArticlesVisible(false);
+    return;
+  }
+  setArticlesVisible(true);
   articles.forEach((a, i)=>{
     const card = document.createElement(a.url ? 'a' : 'article');
     card.className = 'article-card';
@@ -1972,7 +2082,7 @@ const professionalsReady = (async function loadProfessionals(){
     if (!sb) return [];
     const { data, error } = await sb
       .from('professional_cards_public')
-      .select('id, slug, advertiser_name, business_name, advertiser_type, target_region, creative_url, cover_url, click_url, services, phone_e164, years_experience')
+      .select('id, slug, advertiser_name, business_name, advertiser_type, target_region, service_areas, creative_url, cover_url, click_url, services, phone_e164, years_experience')
       .limit(50);
     if (error) throw error;
     return data || [];
@@ -2101,7 +2211,7 @@ function proStripCard(p){
     : (name && name !== title ? name : region);
   const phone = DM_PHONE_RE.test(String(p.phone_e164 || '')) ? p.phone_e164 : '';
   const waText = ['היי' + (name ? ' ' + name : '') + ',',
-    'הגעתי דרך שוק הנדל״ן של עפולה והסביבה ואשמח לשמוע פרטים.',
+    proWaLine(articleMarketOf(window.CityContext)),
     location.origin + href].join('\n');
   // ‏data-professional: פנייה לבעל מקצוע, לא למתווך/ת (contact_professional)
   const wa = phone
@@ -2121,7 +2231,11 @@ function proStripCard(p){
 async function renderProStrip(){
   const host = document.getElementById('proStrip');
   if (!host) return;
-  const pros = (await professionalsReady).filter(p => p.slug || p.id);
+  /* בשוק אחר: רק מי ש-service_areas אומר שהוא משרת את השוק. target_region
+     הוא תווית המיקום ("· עפולה") ולא אזור השירות, ולכן הוא אינו מסנן.
+     בלי התאמה הרצועה נשארת hidden. בעפולה אין סינון. */
+  const market = articleMarketOf(window.CityContext);
+  const pros = (await professionalsReady).filter(p => (p.slug || p.id) && professionalServesMarket(p.service_areas, market));
   if (!pros.length) return;
   const shuffled = pros.slice().sort(() => Math.random() - .5);
   const picked = [], seen = new Set();
@@ -7634,8 +7748,10 @@ function renderKindChips(st){
 const QUICK_NAV_KEY = 'sk_qs_nav';
 let quickApplying = false;
 let quickNavArrived = false;
+var homePanelSync = null;   // נקבע ב-initHomeFilterPanel; ‏var כי onSentenceChange יכולה לרוץ לפניו
 function onSentenceChange(results, st, reason){
   syncV10Tabs(st);
+  if (homePanelSync) homePanelSync(st);
   v10SyncSwipe(results);
   renderAdvancedBadge();
   renderClearButton();
@@ -7998,6 +8114,9 @@ let freeTextFeatures = new Set();
   const digits = v => { const n = String(v || '').replace(/[^\d]/g, ''); return n ? Number(n) : null; };
   const fmt = n => n ? Number(n).toLocaleString('he-IL') : '';
   let mode = null;
+  /* העסקה של הפאנל. ‏'all' הוא המצב של הלשונית "כל הנכסים" (v10): שתי העסקאות יחד. עד 19.12.2026
+     הפאנל נפתח שם על "למכירה", ו"הצג" צמצם למכירה חיפוש שלא ביקש עסקה */
+  const panelDeal = () => mode === 'commercial' ? ($('hsCommDeal').value || null) : (mode === 'all' ? null : mode);
 
   function fillSelect(sel, opts, value){
     sel.innerHTML = opts.map(([v, l]) => `<option value="${escAttr(v)}">${escAttr(l)}</option>`).join('');
@@ -8010,8 +8129,11 @@ let freeTextFeatures = new Set();
     const main = areas.mainCity || CityCtx.label();
     const towns = areas.filter(a => a.key.indexOf('city:') === 0);
     const hoods = areas.filter(a => a.key.indexOf('hood:') === 0);
-    const cityVal = (st.area || '').indexOf('city:') === 0 ? st.area : 'all';
-    fillSelect($('hsCity'), [['all', main]].concat(towns.map(a => [a.key, a.label])), cityVal);
+    /* מקום שהוקלד ואינו ברשימה ("טבריה" באתר של עפולה, או רחוב) נשאר אפשרות נבחרת:
+       בלעדיו הפאנל נפתח על השוק כולו, ו"הצג" החליף את החיפוש בטבריה ב-140 נכסים בעפולה */
+    const typed = (st.area || '').indexOf('text:') === 0 ? [[st.area, st.area.slice(5)]] : [];
+    const cityVal = typed.length || (st.area || '').indexOf('city:') === 0 ? st.area : 'all';
+    fillSelect($('hsCity'), [['all', main]].concat(typed, towns.map(a => [a.key, a.label])), cityVal);
     const hoodVal = (st.area || '').indexOf('hood:') === 0 ? st.area : '';
     fillSelect($('hsHood'), [['', 'כל השכונות']].concat(hoods.map(a => [a.key, a.label])), hoodVal);
     $('hsHood').disabled = $('hsCity').value !== 'all' || !hoods.length;
@@ -8079,7 +8201,7 @@ let freeTextFeatures = new Set();
     const commercial = mode === 'commercial';
     const types = [...sel.types], hoods = [...sel.hoods];
     const num = id => { const v = digits($(id).value); return v ? Number(v) : null; };
-    const p = { deal: commercial ? ($('hsCommDeal').value || null) : mode, priceMax: num('hsPriceMax'), priceMin: num('hsPriceMin') };
+    const p = { deal: panelDeal(), priceMax: num('hsPriceMax'), priceMin: num('hsPriceMin') };
     if (types.length) p.types = types; else { p.type = commercial ? 'commercial' : 'any'; p.types = null; }
     if (hoods.length) p.hoods = hoods; else { p.area = $('hsCity').value || 'all'; p.hoods = null; }
     p.rooms = null; p.roomsIn = !commercial && sel.rooms.size ? [...sel.rooms].map(Number) : [];
@@ -8140,6 +8262,20 @@ let freeTextFeatures = new Set();
     refreshCounts();
   }
 
+  /* פאנל פתוח עוקב אחרי החיפוש: הקלדה ("דירה להשכרה טבריה") או לשונית משנות את המשפט, והפאנל
+     מתמלא ממנו שוב - אחרת "הצג" מחזיר את העיר והעסקה שהיו בו כשנפתח. לא בזמן שהפאנל עצמו
+     מחיל (‏busy): מילוי באמצע היה מוחק את השדות שעוד לא נקראו */
+  let busy = false;
+  homePanelSync = (st) => {
+    if (busy || !mode || panel.hidden) return;
+    if (v10On()){
+      const commercial = !!sentence.Core.typeDef(st.type).commercial;
+      mode = commercial ? 'commercial' : (st.deal || 'all');
+      panel.dataset.mode = mode;
+    }
+    fillFromState();
+  };
+
   function setMode(next){
     mode = (mode === next) ? null : next;           // לחיצה שנייה על אותה גלולה סוגרת
     pills.forEach(b => {
@@ -8164,18 +8300,12 @@ let freeTextFeatures = new Set();
     toggle.setAttribute('aria-expanded', String(open));
     if (open){
       // ‏v10: לפי הלשונית שנבחרה (כולל מסחרי), כי שורת העסקה מוסתרת
-      // "כל הנכסים" אינה מצב של הפאנל - נפתח על "למכירה"
-      const tab = v10On() && document.querySelector('[data-v10-deal][aria-selected="true"]:not([data-v10-deal="all"])');
+      const tab = v10On() && document.querySelector('[data-v10-deal][aria-selected="true"]');
       if (tab) { if (mode !== tab.dataset.v10Deal) setMode(tab.dataset.v10Deal); }
       else if (!mode) setMode(sentence.state?.().deal === 'rent' ? 'rent' : 'sale');
       pills.find(b => b.dataset.hsDeal === mode)?.focus({ preventScroll:true });
     } else if (mode) setMode(mode);
   });
-
-  // ‏v10: בלי שורת העסקה הכפולה - הפאנל הפתוח עוקב אחרי הלשונית שנבחרה
-  document.querySelectorAll('[data-v10-deal]:not([data-v10-deal="all"])').forEach(t => t.addEventListener('click', () => {
-    if (v10On() && !wrap.classList.contains('is-collapsed') && mode !== t.dataset.v10Deal) setMode(t.dataset.v10Deal);
-  }));
 
   $('hsCity').addEventListener('change', () => {
     $('hsHood').disabled = $('hsCity').value !== 'all';
@@ -8190,11 +8320,15 @@ let freeTextFeatures = new Set();
   // הצ'קבוקסים והשדות של הפאנל → searchState ושדות המודאל, ואז אותו applyAdvancedFilters
   function applyPanel(){
     if (!sentence.loaded()) return;
+    busy = true;
+    try { applyPanelNow(); } finally { busy = false; }
+  }
+  function applyPanelNow(){
     /* מסחרי = שתי העסקאות יחד (deal ריק), כמו ‎?deal=commercial‎ - אלא אם
        נבחרה עסקה בשדה "השכרה או מכירה", שמופיע רק במסחרי. עד אוקטובר 2026
        הבחירה הזו הייתה רק בחלון הסינון המתקדם. */
     const commercial = mode === 'commercial';
-    const deal = commercial ? ($('hsCommDeal').value || null) : mode;
+    const deal = panelDeal();
     const area = $('hsHood').value || $('hsCity').value || 'all';
     if (v10On()){
       const types = [...sel.types], hoods = [...sel.hoods];
@@ -8207,6 +8341,9 @@ let freeTextFeatures = new Set();
 
     const st = sentence.state();
     syncSearchStateFromSentence(st);
+    /* הסוגים שנשארו מחלון הסינון (‏FilterSheet) אינם של הפאנל: איתם buildAdvanced כופה את העסקה
+       של הלשונית ואת הסוג הישן, ודורס את מה שהפאנל קבע זה עתה */
+    delete searchState.r.types; delete searchState.c.types;
     const s = searchState.activeTab === 'commercial' ? searchState.c : searchState.r;
     const pre = searchState.activeTab === 'commercial' ? 'c' : 'r';
     const rooms = commercial ? '' : $('hsRooms').value;
@@ -8235,8 +8372,9 @@ let freeTextFeatures = new Set();
   function syncPanelDeal(){
     if (!sentence || !sentence.loaded() || !mode) return;
     const commercial = mode === 'commercial';
-    const deal = commercial ? ($('hsCommDeal').value || null) : mode;
-    sentence.patch({ deal, type: $('hsType').value || (commercial ? 'commercial' : 'any') });
+    const deal = panelDeal();
+    busy = true;
+    try { sentence.patch({ deal, type: $('hsType').value || (commercial ? 'commercial' : 'any') }); } finally { busy = false; }
     syncSearchStateFromSentence(sentence.state());
   }
   $('hsMore').addEventListener('click', () => { syncPanelDeal(); document.getElementById('ssAdvancedBtn')?.click(); });
