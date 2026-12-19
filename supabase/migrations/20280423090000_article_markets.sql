@@ -99,12 +99,10 @@ security invoker
 set search_path = ''
 as $$
 begin
-  if new.market_slug is not null
-     and not exists (select 1 from public.article_markets where article_id = new.id) then
-    insert into public.article_markets (article_id, market_slug)
-    values (new.id, new.market_slug)
-    on conflict do nothing;
-  end if;
+  -- market_slug הוא not null עם ברירת מחדל, ולכתבה חדשה עוד אין שורות
+  insert into public.article_markets (article_id, market_slug)
+  values (new.id, new.market_slug)
+  on conflict do nothing;
   return null;
 end;
 $$;
@@ -159,32 +157,25 @@ security invoker
 set search_path = ''
 as $$
 declare
+  v_all     boolean := coalesce(p_all, false);
   v_list    text[];
   v_primary text;
-  v_bad     text;
 begin
   if p_article_id is null then
     raise exception 'חסר מזהה כתבה';
   end if;
 
-  -- ניקוי: בלי ריקים ובלי כפולים, בסדר שבו נבחרו.
-  select coalesce(array_agg(s order by ord), '{}'::text[]) into v_list
+  -- ניקוי: בלי ריקים ובלי כפולים, בסדר שבו נבחרו. slug פסול נדחה
+  -- ב-article_markets_slug_check בהכנסה.
+  select coalesce(array_agg(s order by o), '{}'::text[]) into v_list
   from (
-    select distinct on (s) s, ord
-    from unnest(coalesce(p_market_slugs, '{}'::text[])) with ordinality as t(raw, ord),
-         lateral (select lower(btrim(raw)) as s) n
-    where s is not null and s <> ''
-    order by s, ord
-  ) x;
+    select lower(btrim(raw)) as s, min(ord) as o
+    from unnest(coalesce(p_market_slugs, '{}'::text[])) with ordinality as t(raw, ord)
+    group by 1
+  ) x
+  where s <> '';
 
-  select s into v_bad from unnest(v_list) s
-  where s !~ '^[a-z0-9-]+$' or s = 'all'
-  limit 1;
-  if v_bad is not null then
-    raise exception 'שוק לא תקין: %', v_bad;
-  end if;
-
-  if not coalesce(p_all, false) and cardinality(v_list) = 0 then
+  if not v_all and cardinality(v_list) = 0 then
     raise exception 'יש לבחור לפחות שוק אחד, או "כל השווקים"';
   end if;
 
@@ -199,10 +190,10 @@ begin
   end if;
 
   update public.articles
-     set is_all_markets = coalesce(p_all, false),
+     set is_all_markets = v_all,
          market_slug = v_primary
    where id = p_article_id
-     and (is_all_markets is distinct from coalesce(p_all, false)
+     and (is_all_markets is distinct from v_all
           or market_slug is distinct from v_primary);
 
   delete from public.article_markets

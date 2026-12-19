@@ -4197,26 +4197,16 @@ document.getElementById('addRssSourceBtn').addEventListener('click', async ()=>{
    היחיד ביניהם, ושני כפתורי השמירה נבדלים רק בסטטוס שהם שולחים. */
 const ARTICLES_BUCKET = 'property-images'; // אותו bucket ציבורי; הנתיב מפריד בין נכסים לכתבות
 let articleState = { editingId:null, cover:null, pendingDeletes:[] };
-/* false אחרי שהמסד ענה שהעמודה market_slug עוד אינה קיימת. השמירה אז
-   בלי השדה, והכתבה נשארת בברירת המחדל (עפולה והעמק) כשהמיגרציה רצה. */
-let articleMarketKnown = true;
 /* false אחרי שהמסד ענה ש-article_markets / is_all_markets /
    set_article_markets עוד אינם קיימים (האתר עולה לפני המיגרציה
    20280423090000). השמירה אז רק עם market_slug הראשי, כמו קודם. */
 let articleMultiKnown = true;
 
-function articleMarketMissing(error){
-  return /market_slug/.test(String(error && error.message || '') + String(error && error.code || ''));
-}
-
+/* PGRST200 (אין קשר ל-embed) ו-42703 (עמודה חסרה) נושאים את השם בהודעה. */
 function articleMultiMissing(error){
-  const t = String(error && error.message || '') + ' ' + String(error && error.code || '');
-  return /article_markets|is_all_markets|set_article_markets|PGRST202|PGRST200|42883|42P01|42703/.test(t);
+  return rpcMissing(error) || isMissingTableError(error) ||
+    /article_markets|is_all_markets|set_article_markets/.test(String(error && error.message || ''));
 }
-
-/* הבחירה בטופס: { all, slugs }. slugs בסדר התצוגה (שווקים חיים קודם),
-   ולכן הראשון שסומן הוא השוק הראשי. */
-let articleMarketPick = { all:false, slugs:['afula-emek'] };
 
 function articleMarketBox(m, checked){
   const label = document.createElement('label');
@@ -4229,16 +4219,15 @@ function articleMarketBox(m, checked){
   return label;
 }
 
+/* pick = { all, slugs }. בלי pick (רענון הרשימה) נשאר מה שמסומן עכשיו בטופס. */
 function fillArticleMarketPicker(pick){
-  // בלי pick (רענון הרשימה) שומרים את מה שמסומן עכשיו בטופס
-  if (pick) articleMarketPick = { all: !!pick.all, slugs: (pick.slugs || []).slice() };
-  else if (document.querySelector('#arMarkets input')) articleMarketPick = readArticleMarketPicker();
+  const cur = pick || readArticleMarketPicker();
   const liveBox = document.getElementById('arMarkets');
   const soonBox = document.getElementById('arMarketsSoonList');
   const soonWrap = document.getElementById('arMarketsSoon');
   const allBox = document.getElementById('arAllMarkets');
   if (!liveBox || !allBox) return;
-  const want = new Set(articleMarketPick.slugs);
+  const want = new Set(cur.slugs);
   const list = ((window.ShukMarkets && window.ShukMarkets.list) || []).filter(m => m && m.slug && m.label);
   const known = list.length ? list : [{ slug:'afula-emek', label:'עפולה והעמק', live:true }];
   // שוק שמור שאינו ברשימה (נמחק או שגוי) נשאר גלוי, כדי שלא יימחק בשמירה בלי שראו אותו
@@ -4251,9 +4240,10 @@ function fillArticleMarketPicker(pick){
     soonWrap.hidden = !soon.length;
     // שוק שעוד לא נפתח ומסומן לא נשאר מוסתר בתוך הקיפול. ברענון בלי pick
     // הקיפול נשאר כמו שהמשתמש/ת השאיר/ה אותו.
-    if (pick || soon.some(m => want.has(m.slug))) soonWrap.open = soon.some(m => want.has(m.slug));
+    const soonPicked = soon.some(m => want.has(m.slug));
+    if (pick || soonPicked) soonWrap.open = soonPicked;
   }
-  allBox.checked = articleMarketPick.all;
+  allBox.checked = cur.all;
   syncArticleMarketPicker();
 }
 
@@ -4266,21 +4256,17 @@ function syncArticleMarketPicker(){
   allBox.disabled = !articleMultiKnown;
   if (!articleMultiKnown) allBox.checked = false;
   document.querySelectorAll('#arMarkets input, #arMarketsSoonList input').forEach(input => {
-    input.disabled = allBox.checked || !articleMarketKnown;
+    input.disabled = allBox.checked;
   });
   const note = document.getElementById('arMarketNote');
-  if (note) note.hidden = articleMultiKnown && articleMarketKnown;
+  if (note) note.hidden = articleMultiKnown;
 }
 
 function readArticleMarketPicker(){
   const allBox = document.getElementById('arAllMarkets');
-  const slugs = [...document.querySelectorAll('#arMarkets input:checked, #arMarketsSoonList input:checked')]
-    .map(input => input.value).filter(Boolean);
+  // סדר התצוגה (שווקים חיים קודם), ולכן הראשון שסומן הוא השוק הראשי
+  const slugs = [...getCheckedValues('arMarkets'), ...getCheckedValues('arMarketsSoonList')];
   return { all: !!(allBox && allBox.checked), slugs };
-}
-
-function articlePrimaryMarket(pick){
-  return pick.slugs[0] || 'afula-emek';
 }
 
 function ensureArticleMarkets(pick){
@@ -4455,7 +4441,7 @@ async function saveArticle(status){
       cover_url:   coverUrl,
       status,
     };
-    if (articleMarketKnown) payload.market_slug = articlePrimaryMarket(pick);
+    payload.market_slug = pick.slugs[0] || 'afula-emek';
     if (!articleState.editingId) payload.created_by = currentAgent ? currentAgent.id : null;
 
     const { error, id } = await articleWrite(payload, articleState.editingId);
@@ -4491,20 +4477,12 @@ async function saveArticle(status){
   }
 }
 
-/* כתיבה לכתבה. אם market_slug עוד אין במסד, שומרים בלי השדה פעם אחת
-   כדי שהטופס לא יישבר בחלון שבין האתר למיגרציה. */
+/* כתיבה לכתבה. market_slug הוא השוק הראשי; בלי המיגרציה של כמה שווקים
+   הוא כל השיוך. החזרה כוללת את המזהה, ל-set_article_markets. */
 async function articleWrite(payload, id){
-  const run = (body) => id
-    ? sb.from('articles').update(body).eq('id', id)
-    : sb.from('articles').insert(body).select('id').single();
-  let { data, error } = await run(payload);
-  if (error && payload.market_slug && articleMarketMissing(error)){
-    articleMarketKnown = false;
-    syncArticleMarketPicker();
-    const rest = { ...payload };
-    delete rest.market_slug;
-    ({ data, error } = await run(rest));
-  }
+  const { data, error } = id
+    ? await sb.from('articles').update(payload).eq('id', id)
+    : await sb.from('articles').insert(payload).select('id').single();
   return { error, id: id || (data && data.id) || null };
 }
 
@@ -7952,13 +7930,7 @@ async function loadArticlesAdmin(){
       error = null;
     }
   }
-  if (!articleMultiKnown){
-    ({ data, error } = await listQuery(articleCols + ', market_slug'));
-    if (error && articleMarketMissing(error)){
-      articleMarketKnown = false;
-      ({ data, error } = await listQuery(articleCols));
-    }
-  }
+  if (!articleMultiKnown) ({ data, error } = await listQuery(articleCols + ', market_slug'));
   syncArticleMarketPicker();
 
   if (error){
