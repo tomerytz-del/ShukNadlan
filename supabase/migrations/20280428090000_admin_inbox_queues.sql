@@ -104,11 +104,12 @@ as $$
   -- ref_id קבוע, כי חלון שזז ורשימה שנחתכת ב-100 היו מוחקים ויוצרים מחדש
   -- את שורת ההתראה של כל שם, ושולחים עליו שוב. הפריט מחכה מהחיפוש הראשון
   -- בחלון, ונסגר כשאין אף שם פתוח (כולם אושרו ככינוי או יצאו מהחלון).
+  -- הדוח נקרא פעם אחת: "המוביל" הוא השורה הראשונה שלו (with ordinality),
+  -- כלומר אותו סדר בדיוק כמו בדוח - sessions, searches, last_seen.
   select 'area_miss', 'all', min(n.occurred_at),
          jsonb_build_object('count', count(distinct a.phrase_key || '|' || coalesce(a.city, '')),
-                            'top', (select b.phrase from public._area_miss_report(30) b
-                                     order by b.sessions desc, b.last_seen desc limit 1))
-    from public._area_miss_report(30) a
+                            'top', (array_agg(a.phrase order by a.ordinality))[1])
+    from public._area_miss_report(30) with ordinality as a
     join public.area_name_misses n
       on n.phrase_key = a.phrase_key and coalesce(n.city, '') = coalesce(a.city, '')
      and n.occurred_at >= now() - interval '30 days'
