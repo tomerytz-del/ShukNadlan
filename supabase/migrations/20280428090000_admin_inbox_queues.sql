@@ -7,7 +7,7 @@
 --   ext_exclusivity  מסמך בלעדיות חיצוני שממתין לאישור ידני (accExtExcl)
 --   suggestion       הצעה לשיפור שעוד לא טופלה (accSuggestions)
 --   tier_request     בקשה לשינוי מסלול (accSubscriptions)
---   area_miss        שם אזור שלא זוהה בחיפוש (הדוח החודשי, "שמות שלא זוהו")
+--   area_miss        שמות אזור שלא זוהו בחיפוש - שורה אחת לכולם (הדוח החודשי, "שמות שלא זוהו")
 --
 -- כמו בשאר התורים: השורה אומרת מה מחכה ולמי, **בלי טלפון, מייל או תוכן**, וההחלטה
 -- נעשית במסך הקיים של כל תור (docs/admin-inbox.md).
@@ -86,21 +86,33 @@ as $$
     from public.improvement_suggestions s
    where s.status = 'new'
   union all
-  -- בקשה לשינוי מסלול - אותו תנאי כמו pending_tier_requests()
-  select 'tier_request', m.id::text, coalesce(m.pending_tier_change_at, m.created_at),
+  -- בקשה לשינוי מסלול - אותו תנאי כמו pending_tier_requests(). המועד הוא
+  -- pending_tier_change_at, עמודת date (join-agency כותבת את היום בלבד), ולכן
+  -- היא נקראת כחצות **בישראל** ולא כחצות UTC: זמן היעד נמדד מתחילת יום הבקשה,
+  -- כלומר ההתראה יוצאת 24 עד 48 שעות אחרי הבקשה ולא לפניה. בלי תאריך (שורה
+  -- ישנה) - now(): הבקשה בתיבה ואינה חורגת לעולם. **לא** m.created_at, שהיה
+  -- הופך בקשה של סוכן/ת ותיק/ה לחורגת ברגע שנוצרה.
+  select 'tier_request', m.id::text,
+         coalesce(m.pending_tier_change_at::timestamp at time zone 'Asia/Jerusalem', now()),
          jsonb_build_object('agent', m.display_name, 'from', m.tier, 'to', m.pending_tier_change)
     from public.agency_members m
    where m.pending_tier_change is not null and m.active
   union all
-  -- שם אזור שלא זוהה ב-30 הימים האחרונים - אותן שורות כמו בדוח "שמות שלא
-  -- זוהו" (_area_miss_report). הוא מחכה מהחיפוש הראשון בחלון. 32ms במסד החי
-  -- (19.12.2026), ולכן הוא בתיבה ולא רק בדוח
-  select 'area_miss', a.phrase_key || '|' || coalesce(a.city, ''),
-         coalesce((select min(n.occurred_at) from public.area_name_misses n
-                    where n.phrase_key = a.phrase_key and coalesce(n.city, '') = coalesce(a.city, '')
-                      and n.occurred_at >= now() - interval '30 days'), a.last_seen),
-         jsonb_build_object('phrase', a.phrase, 'city', a.city, 'sessions', a.sessions)
+  -- שמות אזור שלא זוהו ב-30 הימים האחרונים (_area_miss_report, 32ms במסד
+  -- החי ב-19.12.2026) - **שורה אחת** לכולם, ולא שורה לכל שם: הדוח מחזיר עד
+  -- 100 שמות, רובם מחיפוש יחיד, והם היו דוחקים את כל השאר מראש התיבה. וה-
+  -- ref_id קבוע, כי חלון שזז ורשימה שנחתכת ב-100 היו מוחקים ויוצרים מחדש
+  -- את שורת ההתראה של כל שם, ושולחים עליו שוב. הפריט מחכה מהחיפוש הראשון
+  -- בחלון, ונסגר כשאין אף שם פתוח (כולם אושרו ככינוי או יצאו מהחלון).
+  select 'area_miss', 'all', min(n.occurred_at),
+         jsonb_build_object('count', count(distinct a.phrase_key || '|' || coalesce(a.city, '')),
+                            'top', (select b.phrase from public._area_miss_report(30) b
+                                     order by b.sessions desc, b.last_seen desc limit 1))
     from public._area_miss_report(30) a
+    join public.area_name_misses n
+      on n.phrase_key = a.phrase_key and coalesce(n.city, '') = coalesce(a.city, '')
+     and n.occurred_at >= now() - interval '30 days'
+  having count(*) > 0
 $$;
 
 revoke all on function public._admin_inbox_rows() from public, anon, authenticated;
@@ -148,7 +160,7 @@ begin
              when 'ext_exclusivity'   then 'מסמך בלעדיות לאישור'
              when 'suggestion'        then 'הצעה לשיפור'
              when 'tier_request'      then 'בקשה לשינוי מסלול'
-             when 'area_miss'         then 'שם אזור שלא זוהה'
+             when 'area_miss'         then 'שמות אזור שלא זוהו'
              else 'פריט'
            end || ' חרג/ה מזמן היעד'
          else count(*) || ' פריטים חרגו מזמן היעד' end
