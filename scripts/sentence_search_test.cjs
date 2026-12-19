@@ -653,4 +653,38 @@ test('אומן לבד הוא רק אומן, לא כל חבל תענך', () => {
   assert.strictEqual(got.n, 1);
 });
 
+/* 19.12.2026: "עמק יזרעאל" באתר של עפולה הוא כל השוק (קבוצה שהיישוב העיקרי חבר בה),
+   ו"מבואות גלבוע" הוא אזור התעשייה מבואות הגלבוע (קבוצה של יישוב אחד, כי האתר טוען
+   רק את כינויי הקבוצות). 20280413090000. */
+const EMEK_GROUPS = [
+  { name: 'עמק יזרעאל', aliases: ['עמק יזרעאל', 'יישובי עמק יזרעאל', 'אזור עמק יזרעאל'],
+    member_names: ['עפולה', 'אומן', 'מבואות הגלבוע', 'יזרעאל'] },
+  { name: 'מבואות הגלבוע', aliases: ['מבואות גלבוע', 'אזור תעשייה מבואות גלבוע', 'אזור תעשיה מבואות הגלבוע'],
+    member_names: ['מבואות הגלבוע'] },
+];
+function emekHits(q) {
+  const props = [
+    P({ id: 'e1', deal_type: 'sale', property_type: 'דירה', rooms: 4, price: 1500000, neighborhood_id: 9, neighborhood_name: 'רובע יזרעאל' }),
+    P({ id: 'e2', deal_type: 'sale', property_type: 'דירה', rooms: 4, price: 1500000 }),
+    P({ id: 'e3', deal_type: 'sale', property_type: 'משרדים', category: 'commercial', rooms: null, price: 900000, neighborhood_id: 8, neighborhood_name: 'אזור התעשייה' }),
+    P({ id: 'e4', deal_type: 'sale', property_type: 'דירה', rooms: 4, price: 1500000, city: 'אומן' }),
+    P({ id: 'e5', deal_type: 'sale', property_type: 'משרדים', category: 'commercial', rooms: null, price: 900000, city: 'מבואות הגלבוע' }),
+  ];
+  const areas = C.deriveAreas(props, [{ neighborhood_id: 8, alias: 'אזור תעשיה ומסחר' }], EMEK_GROUPS);
+  const ctx = { areaIndex: areas.index, marketLabel: 'עפולה והעמק' };
+  const parsed = C.compileQuery(q, C.defaultState(), areas, props, ctx, []);
+  return C.filter(props, C.applyPatch(C.defaultState(), parsed.patch), ctx).map(p => p.id).sort();
+}
+test('עמק יזרעאל הוא כל השוק, כולל עפולה עצמה', () => {
+  assert.deepStrictEqual(emekHits('עמק יזרעאל'), ['e1', 'e2', 'e3', 'e4', 'e5']);
+  assert.deepStrictEqual(emekHits('דירה בעמק יזרעאל'), ['e1', 'e2', 'e4']);
+  assert.deepStrictEqual(emekHits('דירה ברובע יזרעאל'), ['e1'], 'השכונה לא נבלעת בשם האזור');
+});
+test('מבואות גלבוע הוא אזור התעשייה מבואות הגלבוע, לא אזור התעשייה של עפולה', () => {
+  ['מבואות גלבוע', 'משרד במבואות גלבוע', 'אזור תעשייה מבואות גלבוע', 'משרד באזור התעשיה מבואות הגלבוע'].forEach(q => {
+    assert.deepStrictEqual(emekHits(q), ['e5'], q);
+  });
+  assert.deepStrictEqual(emekHits('משרד באזור התעשייה'), ['e3']);
+});
+
 console.log(passed + ' בדיקות עברו' + (process.exitCode ? ' - ויש כישלונות' : ''));
