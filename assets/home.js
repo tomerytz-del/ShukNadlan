@@ -7339,10 +7339,19 @@ function v10MiniSwipe(btn){
   controls.appendChild(view);
 })();
 
-function applyAdvancedFilters(){
+/* הלשונית של חלון הסינון: 'all' כשבמשפט אין עסקה (‏"כל הנכסים"). ‏searchState.activeTab אינו
+   מכיר 'all' (בלי עסקה הוא 'sale'), ולכן buildAdvanced עם סוגים מהחלון היה כופה מכירה. */
+function advSheetTab(){
+  const r = searchState.r;
+  // סינון שחל רק במכירה (מחיר למ"ר, פרויקטים חדשים) נשאר על "מכירה": ב"הכול" הוא מוסתר ואינו חל
+  const saleOnly = r.ppsqmMin || r.ppsqmMax || r.newOnly || r.projectStatus;
+  return searchState.activeTab !== 'commercial' && !saleOnly && sentence && sentence.loaded() && !sentence.state().deal ? 'all' : searchState.activeTab;
+}
+function applyAdvancedFilters(tabOver){
   collectFormValues();
   document.querySelectorAll('.filter-modal-overlay').forEach(m => m.classList.remove('open'));
-  const b = buildAdvanced(searchState.activeTab);
+  const tab = tabOver || (Array.isArray(searchState.r.types) ? advSheetTab() : searchState.activeTab);
+  const b = buildAdvanced(tab);
   const { s, commercial, propFeats, pt, rooms } = b;
   advancedCount = b.checks;
   appliedAdvancedQs = b.checks ? advancedToParams(s, commercial) : '';
@@ -7358,7 +7367,7 @@ function applyAdvancedFilters(){
       .forEach(([k, v]) => { if (v) fields.push(k); });
     let results = null;
     try { results = sentence.count(); } catch (e) {}
-    window.shukTrack('adv_filter_apply', { deal: advDeal(), surface: 'home_modal', fields: fields.join(',').slice(0, 100),
+    window.shukTrack('adv_filter_apply', { deal: tab, surface: 'home_modal', fields: fields.join(',').slice(0, 100),
       field_count: fields.length, result_count: results, missing_shown: 0 });
   }
 }
@@ -7388,7 +7397,7 @@ function buildAdvanced(tab){
   patch.priceMax = s.priceMax ? Number(s.priceMax) : null;
   patch.priceMin = s.priceMin ? Number(s.priceMin) : null;
   if (commercial) patch.deal = s.deal || null;
-  else if (fromSheet) patch.deal = tab;
+  else if (fromSheet) patch.deal = tab === 'all' ? null : tab;
   if (fromSheet) patch.ai = !!searchState.hasAi;
 
   const checks = [];
@@ -7532,7 +7541,7 @@ function fsSelectOpts(id){
   return el ? [...el.options].filter(o => o.value).map(o => ({ value: o.value, label: o.textContent.replace(/\s*\(.*\)\s*$/, '').trim() })) : [];
 }
 function openHomeFilterSheet(trigger){
-  const tab0 = searchState.activeTab;
+  const tab0 = advSheetTab();
   const d = { tab: tab0, r: fsClone(searchState.r), c: fsClone(searchState.c), ai: !!searchState.hasAi };
   d.r.hoods = new Set(searchState.r.hoods || []); d.c.hoods = new Set(searchState.c.hoods || []);
   d.r.types = tab0 !== 'commercial' ? fsTypesFromSentence(false) : [];
@@ -7546,10 +7555,10 @@ function openHomeFilterSheet(trigger){
   const setOf = k => [...(X()[k] || [])];
   const pool = () => (allActiveProperties || []).filter(p => comm()
     ? p.category === 'commercial' && (!d.c.deal || p.deal_type === d.c.deal)
-    : p.category !== 'commercial' && p.deal_type === d.tab);
+    : p.category !== 'commercial' && (d.tab === 'all' || p.deal_type === d.tab));
   const sections = [
     { key: 'deal', title: 'סוג עסקה', kind: 'seg', wide: true,
-      options: () => [{ value: 'sale', label: 'מכירה' }, { value: 'rent', label: 'השכרה' }, { value: 'commercial', label: 'מסחרי' }],
+      options: () => [{ value: 'all', label: 'הכול' }, { value: 'sale', label: 'מכירה' }, { value: 'rent', label: 'השכרה' }, { value: 'commercial', label: 'מסחרי' }],
       get: () => d.tab, set: (_, v) => { d.tab = v; } },
     { key: 'cdeal', title: 'מסחרי למכירה או להשכרה', kind: 'seg', wide: true, hidden: () => !comm(),
       options: () => [{ value: '', label: 'הכול' }, { value: 'sale', label: 'מכירה' }, { value: 'rent', label: 'השכרה' }],
@@ -7572,7 +7581,7 @@ function openHomeFilterSheet(trigger){
       get: () => setOf('rooms'), set: (_, v) => set('rooms', new Set(v)) },
     { key: 'price', title: 'מחיר', kind: 'range', placeholders: ['מ-₪', 'עד ₪'],
       get: () => [X().priceMin, X().priceMax], set: (_, v) => { X().priceMin = v[0]; X().priceMax = v[1]; } },
-    { key: 'ppsqm', title: 'מחיר למ"ר', kind: 'range', placeholders: ['מ-₪ למ״ר', 'עד ₪ למ״ר'], hidden: () => d.tab === 'rent',
+    { key: 'ppsqm', title: 'מחיר למ"ר', kind: 'range', placeholders: ['מ-₪ למ״ר', 'עד ₪ למ״ר'], hidden: () => d.tab === 'rent' || d.tab === 'all',
       get: () => [X().ppsqmMin, X().ppsqmMax], set: (_, v) => { X().ppsqmMin = v[0]; X().ppsqmMax = v[1]; } },
     { key: 'listing', title: 'מאפייני מודעה', kind: 'chips', multi: true, wide: true,
       options: () => {
@@ -7629,10 +7638,12 @@ function openHomeFilterSheet(trigger){
     onApply: dd => {
       const title = document.getElementById('searchResultsTitle');
       const anchor = resultsMode && title ? title.getBoundingClientRect().top : null;
-      searchState.activeTab = dd.tab;
+      // ‏"הכול": מה שחל רק במכירה (מחיר למ"ר, פרויקטים חדשים) יורד, כדי שלא יחזור מהכתובת
+      if (dd.tab === 'all'){ dd.r.ppsqmMin = dd.r.ppsqmMax = null; dd.r.newOnly = false; dd.r.projectStatus = ''; }
+      searchState.activeTab = dd.tab === 'all' ? 'sale' : dd.tab;
       searchState.r = fsClone(dd.r); searchState.c = fsClone(dd.c); searchState.hasAi = dd.ai;
       fsWriteDom(dd);
-      applyAdvancedFilters();
+      applyAdvancedFilters(dd.tab);
       // ‏R0/R1: השורות הן התצוגה אחרי החלה, מכל מקום שהחלון נפתח ממנו
       if (!resultsMode) showSentenceResults({ track: false });
       else if (anchor != null && title){ const dlt = title.getBoundingClientRect().top - anchor; if (Math.abs(dlt) >= 1) window.scrollBy(0, dlt); }
