@@ -1240,6 +1240,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .inbx-chip[aria-pressed="true"] .n.is-late{color:#FDBA8C}
   .inbx-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #EEF1F6}
   .inbx-row:last-child{border-bottom:0}
+  /* הבא בתור אחרי חזרה מ"פתיחה", והשורה שבפוקוס במקלדת (J/K) */
+  .inbx-row.is-next{box-shadow:inset -3px 0 0 #1F5BF0;background:#F4F7FE;border-radius:10px;padding-inline:10px}
+  .inbx-row:focus-visible{outline:2px solid #1F5BF0;outline-offset:2px;border-radius:10px}
+  .inbx-row{animation:inbxIn .16s ease-out both}
+  @keyframes inbxIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  @media(prefers-reduced-motion:reduce){ .inbx-row{animation:none} }
+  .inbx-keys{font-size:.72rem;color:#5A6478;margin:0 0 4px}
+  @media(hover:none){ .inbx-keys{display:none} }
   .inbx-main{flex:1;min-width:0}
   .inbx-kind{font-size:.68rem;font-weight:800;color:#5A6478;letter-spacing:.02em}
   .inbx-title{font-size:.86rem;font-weight:700;color:#0E1A33;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -10898,6 +10906,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div class="acc-body">
           <p class="acc-sub">כל מה שמחכה לך, מהוותיק ביחס לזמן היעד שלו. ירוק בזמן, צהוב אחרי חצי מהזמן, אדום כשחרג. הטיפול עצמו נעשה במסך של כל סוג.</p>
           <div class="inbx-chips" id="adminInboxChips" role="group" aria-label="סינון לפי סוג"></div>
+          <p class="inbx-keys">מקלדת: J ו-K למעבר בין פריטים, Enter לפתיחה</p>
           <div id="adminInboxList"><div class="empty-state">טוען…</div></div>
           <details class="inbx-sla" id="adminSlaBox">
             <summary>כללי זמן תגובה</summary>
