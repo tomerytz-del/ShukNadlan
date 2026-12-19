@@ -8010,8 +8010,11 @@ let freeTextFeatures = new Set();
     const main = areas.mainCity || CityCtx.label();
     const towns = areas.filter(a => a.key.indexOf('city:') === 0);
     const hoods = areas.filter(a => a.key.indexOf('hood:') === 0);
-    const cityVal = (st.area || '').indexOf('city:') === 0 ? st.area : 'all';
-    fillSelect($('hsCity'), [['all', main]].concat(towns.map(a => [a.key, a.label])), cityVal);
+    /* מקום שהוקלד ואינו ברשימה ("טבריה" באתר של עפולה, או רחוב) נשאר אפשרות נבחרת:
+       בלעדיו הפאנל נפתח על השוק כולו, ו"הצג" החליף את החיפוש בטבריה ב-140 נכסים בעפולה */
+    const typed = (st.area || '').indexOf('text:') === 0 ? [[st.area, st.area.slice(5)]] : [];
+    const cityVal = typed.length || (st.area || '').indexOf('city:') === 0 ? st.area : 'all';
+    fillSelect($('hsCity'), [['all', main]].concat(typed, towns.map(a => [a.key, a.label])), cityVal);
     const hoodVal = (st.area || '').indexOf('hood:') === 0 ? st.area : '';
     fillSelect($('hsHood'), [['', 'כל השכונות']].concat(hoods.map(a => [a.key, a.label])), hoodVal);
     $('hsHood').disabled = $('hsCity').value !== 'all' || !hoods.length;
