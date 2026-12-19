@@ -373,7 +373,7 @@ export function dropPctOf(value: unknown): number | null {
   return Math.min(BOARD_DROP_MAX, Math.max(BOARD_DROP_MIN, Math.round(n)));
 }
 
-/** כמה ימים אחורה מחפשים מודעות שירדו מהלוח. ברירת מחדל 30, ותקרה 730: המאגר שומר מודעה שירדה שנתיים (20280327090000). */
+/** כמה ימים אחורה מחפשים מודעות שירדו מהלוח. ברירת מחדל 30, ותקרה 730: המאגר שומר מודעה שירדה שנתיים (20280406090000). */
 export const BOARD_REMOVED_DEFAULT_DAYS = 30;
 export const BOARD_REMOVED_MAX_DAYS = 730;
 

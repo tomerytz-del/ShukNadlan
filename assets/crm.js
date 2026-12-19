@@ -26646,7 +26646,7 @@ function bsFilters(){
   else if (feats.length) f.preferred_features = feats;
   return f;
 }
-/* מודעה שירדה מהלוח (agent_board_removed_search, 20280327090000): מתי ירדה, כמה
+/* מודעה שירדה מהלוח (agent_board_removed_search, 20280406090000): מתי ירדה, כמה
    זמן הייתה באוויר, ואם חזרה או ירדה במחיר. בלי ציון התאמה, ובלי "נמכרה": ירידה
    מהלוח יכולה להיות גם פקיעת תוקף או החלטה של הבעלים. */
 function boardRemovedRow(m){
