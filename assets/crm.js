@@ -2139,8 +2139,9 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
     return;
   }
 
-  // בקשת שיוך ממתינה - גם כשנפתחה עכשיו מקישור שנכנסו אליו בכתובת אחרת
-  // (‏via:'invite_mismatch'). הקישור כבר עשה את שלו, וההחלטה אצל המנהל/ת.
+  // בקשת שיוך ממתינה - גם כשנפתחה מקישור שנכנסו אליו בכתובת אחרת
+  // (‏via:'invite_mismatch', נשמר על הבקשה ולכן חוזר גם בכל טעינה).
+  // הקישור כבר עשה את שלו, וההחלטה אצל המנהל/ת.
   if (data.status === 'claim_pending'){
     clearInviteToken();
     showClaimPendingScreen(user, data.agency_name, { inviteMismatch: data.via === 'invite_mismatch' });
@@ -10285,16 +10286,21 @@ function showEthicsGate(mode = {}){
 
   document.getElementById('gateProfile').style.display = gateMode.needsLicense ? 'block' : 'none';
   document.getElementById('gateNameField').style.display = gateMode.needsName ? 'block' : 'none';
-  document.getElementById('gateSub').textContent = gateMode.inviteMismatch
+  const toAgency = gateMode.agencyName ? ' למשרד ' + gateMode.agencyName : '';
+  let gateSub;
+  if (gateMode.inviteMismatch){
     // הקישור נפתח בכתובת אחרת מזו שאליה ההזמנה נשלחה (‏join-agency, ‏3א):
     // המספר שיימסר כאן פותח בקשה למנהל/ת, ולא מחבר מיד.
-    ? 'ההזמנה' + (gateMode.agencyName ? ' למשרד ' + gateMode.agencyName : '') +
-      ' נשלחה לכתובת מייל אחרת מזו שאיתה נכנסת. הכי מהיר: לצאת ולהיכנס עם הכתובת שהוזמנה. ' +
-      'אפשר גם למסור כאן את מספר הרישיון, ומנהל/ת המשרד יתבקש/תתבקש לאשר את החיבור.'
-    : gateMode.needsLicense
-    ? (gateMode.agencyName ? 'ההזמנה למשרד ' + gateMode.agencyName + ' ממתינה לך. ' : '') +
-      'נותרו מספר הרישיון ואישור הקוד האתי - וזהו, אפשר להתחיל לעבוד.'
-    : 'לפני הכניסה - אישור הקוד האתי של הפלטפורמה. זהו התנאי להצגת תו האיכות בדף שלך ובמודעות הנכסים, והוא נחתם אישית על ידך בלבד.';
+    gateSub = 'ההזמנה' + toAgency + ' נשלחה לכתובת מייל אחרת מזו שאיתה נכנסת. ' +
+      'הכי מהיר: לצאת ולהיכנס עם הכתובת שהוזמנה. ' +
+      'אפשר גם למסור כאן את מספר הרישיון, ומנהל/ת המשרד יתבקש/תתבקש לאשר את החיבור.';
+  } else if (gateMode.needsLicense){
+    gateSub = (toAgency ? 'ההזמנה' + toAgency + ' ממתינה לך. ' : '') +
+      'נותרו מספר הרישיון ואישור הקוד האתי - וזהו, אפשר להתחיל לעבוד.';
+  } else {
+    gateSub = 'לפני הכניסה - אישור הקוד האתי של הפלטפורמה. זהו התנאי להצגת תו האיכות בדף שלך ובמודעות הנכסים, והוא נחתם אישית על ידך בלבד.';
+  }
+  document.getElementById('gateSub').textContent = gateSub;
 
   document.getElementById('gateConsent').checked = false;
   document.getElementById('gateFeedback').textContent = '';
@@ -10383,7 +10389,7 @@ document.getElementById('gateAcceptBtn').addEventListener('click', async ()=>{
       if (data.status === 'claim_pending'){
         clearInviteToken();
         const { data: { user } } = await sb.auth.getUser();
-        showClaimPendingScreen(user, data.agency_name, { inviteMismatch: true });
+        showClaimPendingScreen(user, data.agency_name, { inviteMismatch: data.via === 'invite_mismatch' });
         return;
       }
       if (data.status !== 'joined' && data.status !== 'member'){
@@ -13199,7 +13205,7 @@ async function loadTeam(agencyId, callerId, opts){
     teamsLoad(agencyId),
     sb.rpc('agency_pending_invites').then(r => r, () => ({ data:null })),
   ]);
-  const inviteByMember = Object.fromEntries((invitesRes?.data || []).map(i => [i.member_id, i]));
+  const inviteExpiry = Object.fromEntries((invitesRes?.data || []).map(i => [i.member_id, i.expires_at]));
   if (typeof teamsSchemaMissing === 'function' && teamsSchemaMissing(error)){
     ({ data: members, error } = await sb.from('agency_members').select(MEMBER_COLS)
       .eq('agency_id', agencyId).order('role', { ascending:false }));
@@ -13262,8 +13268,8 @@ async function loadTeam(agencyId, callerId, opts){
     const released = !!m.released_at;
     // ההזמנה האחרונה שנשלחה לכרטיס ממתין: עד מתי הקישור תקף. קישור שפג אינו
     // נפתח, ולכן הוא מסומן כאן - המנהל/ת שולח/ת מחדש לפני שהסוכן/ת נתקע/ת.
-    const inv = pending ? inviteByMember[m.id] : null;
-    const inviteExpired = !!(inv && inv.expires_at && new Date(inv.expires_at) <= new Date());
+    const invExp = pending ? inviteExpiry[m.id] : null;
+    const inviteExpired = !!invExp && new Date(invExp) <= new Date();
     const statusLabel = pending ? (inviteExpired ? 'הקישור פג' : 'ממתין/ה') : released ? 'מנותק/ת' : (m.active ? 'פעיל' : 'לא פעיל');
     const el2 = document.createElement('div');
     el2.className = 'card lead-card';
@@ -13294,16 +13300,16 @@ async function loadTeam(agencyId, callerId, opts){
         // כשפותחים שדה עריכה. כרטיס בלי מספר אינו מציג תגית ריקה — ‏tagsHtml
         // מסנן, וכפתור הפעולה שמתחת ממילא אומר "הוספת נייד".
         m.phone && { text:'📱 ' + localPhone(m.phone) },
-        inv && inv.expires_at && (inviteExpired
-          ? { text:'⏳ הקישור פג ' + hebDate(inv.expires_at), cls:'tag-warn' }
-          : { text:'⏳ הקישור בתוקף עד ' + hebDate(inv.expires_at) }),
+        invExp && (inviteExpired
+          ? { text:'⏳ הקישור פג ' + hebDate(invExp), cls:'tag-warn' }
+          : { text:'⏳ הקישור בתוקף עד ' + hebDate(invExp) }),
         ...(typeof teamsMemberTags === 'function' ? teamsMemberTags(m, teamsCtx) : []),
       ])}
-      ${pending ? `<p style="font-size:.75rem;color:${inviteExpired ? 'var(--brick)' : 'var(--ink-soft)'};line-height:1.5;margin:8px 0 0">
-        ${inviteExpired
-          ? 'תוקף הקישור פג והוא כבר לא נפתח. "שליחה מחדש" שולחת קישור חדש לשבעה ימים.'
-          : 'ההזמנה נשלחה ועדיין לא נענתה. הקישור נפתח רק עם הכתובת שמעל. אם היא שגויה - כאן מתקנים ושולחים שוב.'}
-      </p>` : ''}
+      ${pending ? (inviteExpired
+        ? `<p style="font-size:.75rem;color:var(--brick);line-height:1.5;margin:8px 0 0">
+        תוקף הקישור פג והוא כבר לא נפתח. "שליחה מחדש" שולחת קישור חדש לשבעה ימים.</p>`
+        : `<p style="font-size:.75rem;color:var(--ink-soft);line-height:1.5;margin:8px 0 0">
+        ההזמנה נשלחה ועדיין לא נענתה. הקישור נפתח רק עם הכתובת שמעל. אם היא שגויה - כאן מתקנים ושולחים שוב.</p>`) : ''}
       ${released ? `<p style="font-size:.75rem;color:var(--brick);line-height:1.5;margin:8px 0 0">
         הושעה/תה מהמשרד ב-${esc(hebDate(m.released_at))}. בכניסה הבאה יתבקש/תתבקש לפתוח משרד משלו/ה,
         והנכסים${counts && counts.sale + counts.rent + counts.commercial > 0 ? ` (${counts.sale + counts.rent + counts.commercial})` : ''} יעברו איתו/ה.
@@ -13400,7 +13406,8 @@ async function loadClaimRequests(agencyId, callerId){
   if (!el) return;
   const { data: claims, error } = await sb
     .from('agency_member_claims')
-    .select('id, member_id, claim_email, claim_name, license_number, created_at')
+    // ‏`*`: העמודה `via` נוספת ב-20280428090000, והאתר עולה לפני המיגרציה
+    .select('*')
     .eq('agency_id', agencyId).eq('status', 'pending')
     .order('created_at', { ascending:true });
 
@@ -13415,6 +13422,9 @@ async function loadClaimRequests(agencyId, callerId){
   el.innerHTML = '';
   claims.forEach(c=>{
     const target = byId[c.member_id];
+    const unlinked = target && !target.user_id;
+    // רק בקשה שנפתחה מקישור הזמנה בכתובת אחרת - לא בקשה לפי רישיון לכרטיס ממתין
+    const fromInvite = unlinked && c.via === 'invite_mismatch';
     const card = document.createElement('div');
     card.className = 'card lead-card';
     card.style.borderColor = 'var(--gold)';
@@ -13426,8 +13436,8 @@ async function loadClaimRequests(agencyId, callerId){
       <p style="font-size:.8rem;line-height:1.6;margin:8px 0 0">
         ${esc(c.claim_name || 'סוכן/ת')} מבקש/ת לחבר את החשבון
         <b style="direction:ltr;display:inline-block">${esc(c.claim_email)}</b>
-        ${target && !target.user_id ? 'לכרטיס, עם מספר רישיון' : 'לכרטיס שעל מספר רישיון'} <b>${esc(c.license_number)}</b>.
-        ${target && !target.user_id
+        ${unlinked ? 'לכרטיס, עם מספר רישיון' : 'לכרטיס שעל מספר רישיון'} <b>${esc(c.license_number)}</b>.
+        ${fromInvite
           ? '<br><span style="color:var(--brick)">קישור ההזמנה נשלח ל-<span style="direction:ltr;display:inline-block">' +
             esc(target.email || '') + '</span> ונפתח בכתובת אחרת. הקישור עובר הלאה בקלות, ולכן אשרו רק אם זה אותו אדם.</span>'
           : ''}

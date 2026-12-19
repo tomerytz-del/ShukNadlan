@@ -17,34 +17,40 @@
 -- 3. **ברירת המחדל של `expires_at` - 7 ימים**, כמו `INVITE_TTL_DAYS` בקוד.
 --    הקוד כותב את התוקף במפורש; זו רשת למי שכותב/ת בלעדיו.
 --
--- 4. טיוטה ל"מה חדש" (למנהלי משרדים), לאישור של תומר.
+-- 4. **‏agency_member_claims.via** - מאיזה פתח נפתחה בקשת שיוך: `license`
+--    (מספר רישיון, ‏join-agency claim) או `invite_mismatch` (קישור הזמנה תקף
+--    שנפתח בכתובת אחרת). עד כאן ה-CRM ניחש לפי מצב הכרטיס, והניחוש סימן גם
+--    בקשה לפי רישיון לכרטיס ממתין כאילו באה מקישור; והמבקש/ת ראה/תה את ההסבר
+--    רק בטעינה הראשונה. שורות קיימות נשארות `null` ("לא ידוע", בלי הסבר).
+--
+-- 5. טיוטה ל"מה חדש" (למנהלי משרדים), לאישור של תומר.
 -- ============================================================================
+
+-- משרד אחד בכל קריאה: האינדקס מתחיל ב-agency_id, וסדרו הוא סדר ה-distinct on.
+create index if not exists agency_invitations_pending_agency_idx
+  on public.agency_invitations (agency_id, member_id, created_at desc)
+  where status = 'pending';
 
 create or replace function public.agency_pending_invites()
 returns table (
   member_id   uuid,
-  contact     text,
-  created_at  timestamptz,
-  expires_at  timestamptz,
-  sent_at     timestamptz,
-  wa_sent_at  timestamptz
+  expires_at  timestamptz
 )
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select distinct on (i.member_id)
-         i.member_id, i.contact, i.created_at, i.expires_at, i.sent_at, i.wa_sent_at
+  with me as (
+    -- מנהל/ת פעיל/ה. ‏current_member_role() אינו בודק active.
+    select agency_id from public.agency_members
+     where user_id = (select auth.uid())
+       and released_at is null and active and role = 'manager'
+  )
+  select distinct on (i.member_id) i.member_id, i.expires_at
     from public.agency_invitations i
-    join public.agency_members m on m.id = i.member_id
-   where exists (
-           -- מנהל/ת פעיל/ה של אותו משרד. ‏current_member_role() אינו בודק active.
-           select 1 from public.agency_members me
-            where me.user_id = (select auth.uid())
-              and me.released_at is null and me.active
-              and me.role = 'manager' and me.agency_id = i.agency_id)
-     and m.agency_id = i.agency_id
+    join public.agency_members m on m.id = i.member_id and m.agency_id = i.agency_id
+   where i.agency_id in (select agency_id from me)
      and m.user_id is null
      and i.status = 'pending'
    order by i.member_id, i.created_at desc
@@ -54,7 +60,17 @@ revoke all on function public.agency_pending_invites() from public, anon, authen
 grant execute on function public.agency_pending_invites() to authenticated, service_role;
 
 comment on function public.agency_pending_invites() is
-  'פאנל הצוות: ההזמנה האחרונה של כל כרטיס ממתין במשרד של הקורא/ת (מנהל/ת בלבד) - תוקף ושליחה, בלי אסימון.';
+  'פאנל הצוות: תוקף ההזמנה האחרונה של כל כרטיס ממתין במשרד של הקורא/ת (מנהל/ת בלבד), בלי אסימון.';
+
+alter table public.agency_member_claims add column if not exists via text;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'agency_member_claims_via_check') then
+    alter table public.agency_member_claims
+      add constraint agency_member_claims_via_check check (via in ('license', 'invite_mismatch'));
+  end if;
+end $$;
+comment on column public.agency_member_claims.via is
+  'מאיזה פתח נפתחה הבקשה: license (מספר רישיון) או invite_mismatch (קישור הזמנה שנפתח בכתובת אחרת). null = לפני 20280428090000.';
 
 update public.agency_invitations set token = null where token is not null;
 alter table public.agency_invitations alter column token drop default;
