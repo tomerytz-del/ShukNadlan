@@ -678,7 +678,15 @@ export default async function handler(request: Request, context: Context) {
       const page = url.pathname.replace(/\.html$/, "").replace(/\/+$/, "") || "/";
       here = (page === "/index" ? "/" : page) + url.search;
     } catch { /* בלי כתובת אין לאן להשוות, וההפניה תצא */ }
-    if (routing.location !== here) {
+    /* ‏Netlify מחזירה את ה-query של הבקשה להפניה שאין לה query משלה, גם
+       כשההחלטה הסירה אותו בכוונה: `/?region=afula-emek` → `/` חזר כ-
+       `/?region=afula-emek`, לולאה עד שהדפדפן מוותר (16.12.2026). הפניה
+       לאותו דף בלי query היא רק ניקוי של הכתובת, ולכן הדף מוגש במקום
+       (עם העוגיות של ההחלטה). ה-canonical של "/" נשאר "/". */
+    const target = routing.location;
+    const samePageOnlyQuery = !target.includes("?") && here.includes("?")
+      && target === here.slice(0, here.indexOf("?"));
+    if (routing.location !== here && !samePageOnlyQuery) {
       const headers = new Headers({
         "Location": routing.location,
         "Cache-Control": "private, no-store",

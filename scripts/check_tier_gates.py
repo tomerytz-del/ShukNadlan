@@ -56,15 +56,17 @@ GATES = {
     # סידור הבית (20280114090000): אותו גייט, ותקרה יומית משותפת לשתי הפעולות.
     'סידור הבית בתמונת נכס ב-AI - בלי כביסה, כלים וחפצים': 'photo_ai_begin',
     'מפת מיקום מדויקת בדף הנכס':                   'property_map_enabled',
+    'הסביבה בתלת-ממד בדף הנכס':                    'property_area_eligible',  # דרך property_map_enabled, docs/area-3d.md
     # ‏`claim_lead` חיה בפרודקשן ואין לה קובץ מיגרציה בריפו: היא נוצרה
     # ב"מיגרציה 013", מסדרת מספור שקדמה לתיקייה הזו. זה ממצא בפני עצמו
     # ונרשם כאן ולא מוסתר — ראו LEGACY_GATES.
-    'דוח CMA - ניתוח שוק והשוואת מחירים':          'agent_cma_report',
+    'דוח CMA למכירה ולהשכרה - ניתוח שוק והשוואת מחירים לנכס שלך':          'agent_cma_report',
     'מידע תכנוני - גוש, חלקה וייעוד קרקע':         'agent_property_planning',
     'חיפוש עסקאות שנסגרו לפי כתובת':               'agent_market_deals_lookup',
-    # הדוח לכתובת (20270819090000). ‏Elite בלבד, בנפרד מהשורה של דוח ה-CMA
-    # על נכס במערכת (PROFESSIONAL ומעלה) - אותה הפרדה כמו חיפוש העסקאות.
-    'דוח CMA לכל כתובת, גם לנכס שאינו במערכת - באתר ובגבריאלה':
+    # הדוח לכתובת (20270819090000), למכירה ולהשכרה. מ-20280327120000 PROFESSIONAL
+    # ו-Elite, כמו הדוח על נכס במערכת; שורה נפרדת כי הגייט אחר (ולשכירות -
+    # agent_rent_cma_address, אותו תנאי).
+    'דוח CMA לכל כתובת או שכונה, למכירה ולהשכרה, גם לנכס שאינו במערכת - באתר ובגבריאלה':
         'agent_cma_report_address',
     'לידי קונה/שוכר, פניות מהבאנרים ומהמחשבונים - מכסה אחת משותפת':
         'claim_lead',
@@ -80,6 +82,10 @@ GATES = {
     # אותו שם גייט של העוזר: קבוע נפרד בשם זהה ב-whatsapp-webhook/email-intake.ts,
     # עם בדיקת billing_status לפני הקריאה למודל (docs/email-intake.md).
     'העברת מייל לגבריאלה - היא מטפלת בו ועונה לך בוואטסאפ': 'TIER_ALLOWED',
+    # המנטור בקול: הגייט ב-coach-voice לפני התמלול, המודל וההקראה. גבריאלה בקול
+    # בוואטסאפ עוברת ממילא את TIER_ALLOWED של העוזרת (docs/voice-reply-spec.md).
+    'המנטור וגבריאלה בקול - שואלים את המנטור בקול ב-CRM, וגבריאלה עונה בהודעה קולית להודעה קולית':
+        'paidSubscriptionOk',
     'התראות הפעמון גם בוואטסאפ':                   'notification_push_due_agents',
     # הגייט נאכף בטריגר ‏agent_agenda_items_before על כל הוספה (גם מהבוט,
     # שעוקף RLS), ושוב ב-agent_agenda_dispatch לפני כל התראה.
@@ -114,6 +120,7 @@ GATES = {
 EDGE_GATES = {
     'TIER_ALLOWED': 'supabase/functions/whatsapp-webhook/index.ts',
     'findCandidateAgentIds': 'supabase/functions/owner-lead-intake/index.ts',
+    'paidSubscriptionOk': 'supabase/functions/coach-voice/index.ts',
 }
 
 # פונקציות שקיימות בפרודקשן ואין להן קובץ תחת supabase/migrations/, מפני

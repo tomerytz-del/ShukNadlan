@@ -19,10 +19,18 @@
    הוא ליטרל, כי Netlify קורא אותו בזמן הבנייה - ו-`check_markets.py` מוודא
    שהוא מכסה בדיוק את השווקים שאינם ברירת המחדל.
 
+   ## שם השוק ב-HTML, לא רק בדפדפן
+
+   בשוק חי, `applyMarketCopy` כותב את שם השוק ואת שאר הטקסט הקבוע של עפולה
+   (הסימונים של `market-text.js`, וגם `#heroCityName`) לתוך ה-HTML שיוצא.
+   הקובץ `index.html` נשאר עפולה, ולכן `/` אינו משתנה. שוק שאינו חי לא
+   עובר כאן: המעטפת שלו היא `market-soon.html`.
+
    ## כישלון אינו שובר דף
 
    שם השוק נגזר מהכתובת, בלי רשת. רשימת השכונות היא הקריאה היחידה: כישלון
    שלה משאיר בלוק עם `/prices` בלבד, לא משנה את הסטטוס ולא מוסיף noindex.
+   ההחלפה של השם רצה גם אז, כי היא אינה תלויה במסד.
    כל חריגה אחרת מחזירה את התשובה המקורית - ‏market-soon.html נושא noindex
    משלו, ו-JS בתוכו מסיק את השוק מהכתובת. כלומר הזרקה שנכשלה מאבדת את
    תגיות השיתוף, לא את הדף.
@@ -31,6 +39,7 @@
    ========================================================================== */
 
 import type { Config, Context } from "https://edge.netlify.com/v1/index.ts";
+import { applyMarketCopy } from "./lib/market-copy.ts";
 import { esc, type Market, registry } from "./lib/markets.ts";
 
 const SITE = "https://shuknadlan.co.il";
@@ -67,6 +76,10 @@ export function inject(html: string, m: Market): string {
   out = setMeta(out, 'property="og:title"', m.title);
   out = setMeta(out, 'property="og:description"', m.description);
   out = setMeta(out, 'property="og:url"', url);
+  /* ‏index.html נושא את כרטיס השיתוף של עפולה ("בעפולה והעמק"), ולכן שוק
+     חי מחליף אותו בשלו. ‏markets_test.ts דורש ogImage לכל שוק חי שאינו
+     ברירת המחדל, וקובץ שקיים. */
+  if (m.ogImage) out = setMeta(out, 'property="og:image"', `${SITE}${m.ogImage}`);
 
   /* ‏שתי תגיות canonical גורמות לגוגל להתעלם משתיהן - לכן תמיד מסירים את
      הקיימת (‏index.html מצהיר על ‎/‎) לפני שמחליטים. */
@@ -138,8 +151,14 @@ export function linksFor(m: Market, rows: HoodRow[]): { href: string; text: stri
     if (!text || parts.length < 2) return [];
     return [{ href: "/n/" + parts.map(encodeURIComponent).join("/"), text }];
   });
-  links.push(PRICES_ONLY[0]);
+  links.push(PRICES_ONLY[0], ...marketLinks(m));
   return links;
+}
+
+/* ‏הקישורים הקבועים של השוק (עסקאות, דפי נחיתה). נכנסים גם כשהשכונות לא
+   נטענו: סורק שמגיע ל-/tiberias צריך את הדרך ל-/deals/tiberias בכל מקרה. */
+function marketLinks(m: Market): { href: string; text: string }[] {
+  return (m.links || []).filter((l) => l && typeof l.href === "string" && typeof l.text === "string");
 }
 
 /* ‏מחליף רק את הבלוק המסומן. בלי הסמן ה-HTML נשאר. כישלון הקריאה מעביר
@@ -168,8 +187,8 @@ export default async function handler(request: Request, context: Context) {
 
     const html = await res.text();
     const rows = await loadHoods();
-    const links = rows ? linksFor(market, rows) : PRICES_ONLY;
-    const out = fillAreaLinks(inject(html, market), links);
+    const links = rows ? linksFor(market, rows) : [...PRICES_ONLY, ...marketLinks(market)];
+    const out = applyMarketCopy(fillAreaLinks(inject(html, market), links), market);
     const headers = new Headers(res.headers);
     headers.delete("content-length");
     return new Response(out, { status: res.status, headers });

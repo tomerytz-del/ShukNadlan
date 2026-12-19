@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """רילס נכס ב-HyperFrames, מקצה לקצה, מנתוני נכס אחד.
 
-    python marketing/reel_hf/build.py --data job_data.json --out <dir> [--variant band|full|gallery] [--render]
+    python marketing/reel_hf/build.py --data job_data.json --out <dir> [--variant band|full|gallery|wide] [--landscape] [--render]
 
 --data הוא מה ש-reel-producer?action=job_data מחזיר (property, images,
 image_tags, neighborhood, agent, agency, disclosure_line). הפלט: פרויקט
@@ -11,13 +11,15 @@ HyperFrames ב-<dir> (index.html + assets/), ועם --render גם reel.mp4.
 באים מ-reel_worker/tools/reel.py (‏plan, ‏v3_script) בלי לגעת בו - אותן
 עובדות, אותו ניקוד, אותו סינון של תמונה עם מיתוג של אחרים. הקול דרך
 voices.py (קול אחד לרילס). מה ששונה הוא רק התמונה שעל המסך: HTML + GSAP
-ש-HyperFrames מרנדר, בשלוש עריכות (‏compose.py) שנבחרות לפי מספר המודעה.
+ש-HyperFrames מרנדר, בשלוש עריכות לאורך (‏compose.py) שנבחרות לפי מספר המודעה,
+ובעריכה אחת לרוחב (‏wide, 1920x1080) לבקשה של נכס עם תמונה ראשית לרוחב.
 
 **מה אין כאן, בכוונה:** תמונת הסוכן/ת (בתבנית D היא עוברת הסרת רקע ותלויה
 ב-show_photo_in_ads) - כאן מופיע לוגו המשרד בלבד, ולכן אין שאלת הסכמה.
 
 **בייצור** הקובץ הזה נקרא מ-reel_worker/run_job.py (‏build_voiced) בשני מקרים:
-בקשה של סוכן/ת לנכס עם תמונה ראשית לרוחב, ורילס ש-Grok ביקש לשיווק. הדיווח
+בקשה של סוכן/ת לנכס עם תמונה ראשית לרוחב (‏landscape: סרטון 16:9), ורילס ש-Grok
+ביקש לשיווק (לאורך, כמו כל רילס). הדיווח
 ל-reel-producer, ההעלאה והכישלון נשארים שם. ‏docs/property-marketing-video.md,
 "תבנית HyperFrames".
 """
@@ -72,8 +74,13 @@ def load_kit():
     return R, RJ
 
 
+# ביחס רוחב/גובה מתחת לזה (תמונה לאורך או כמעט ריבועית), תמונה בסרטון לרוחב מוצגת כולה:
+# ב-cover על במה 16:9 היא הייתה מאבדת חצי מגובהה.
+CONTAIN_BELOW = 1.3
+
+
 def to_png(src, dst, max_px=None, trim=False):
-    """ממיר ל-png/jpg ומקטין. trim חותך שוליים אחידים (לבנים או שקופים) (לוגו של משרד מגיע
+    """ממיר ל-png/jpg ומקטין, ומחזיר (רוחב, גובה) אחרי הסיבוב לפי EXIF. trim חותך שוליים אחידים (לבנים או שקופים) (לוגו של משרד מגיע
     לעתים קרובות כסמל קטן באמצע ריבוע לבן, ואז הוא נעלם בגודל של 108 פיקסלים)."""
     from PIL import Image, ImageChops, ImageOps
     im = ImageOps.exif_transpose(Image.open(src))   # תמונה מטלפון: הכיוון ב-EXIF, כמו prep_bg בתבנית D
@@ -88,6 +95,7 @@ def to_png(src, dst, max_px=None, trim=False):
     if max_px:
         im.thumbnail((max_px, max_px))
     im.save(dst)
+    return im.size
 
 
 def model(p, slides, R, disc):
@@ -148,13 +156,17 @@ def pick_music(track=None):
     return None, {}
 
 
-def build(data, out, tts, variant=None, music=None, track=None, render=False, wide=False):
+def build(data, out, tts, variant=None, music=None, track=None, render=False, landscape=False):
     """בונה את הפרויקט ב-out. מחזיר {"variant", "video", "cover", "duration"}.
-    tts(text, dst) כותב משפט אחד לקובץ. wide: רק עריכות שמשאירות תמונה לרוחב רחבה."""
+    tts(text, dst) כותב משפט אחד לקובץ. landscape: סרטון 1920x1080 (העריכה wide);
+    אחרת רילס 1080x1920."""
     R, RJ = load_kit()
     p = RJ.snapshot_property(data)
     n = p.get("listing_number")
-    variant = variant or C.pick_variant(n, C.WIDE_VARIANTS if wide else None)
+    allowed = C.LANDSCAPE_VARIANTS if landscape else C.VARIANTS
+    variant = variant or C.pick_variant(n, allowed)
+    if variant not in allowed:
+        raise ValueError(f"variant {variant!r} does not fit landscape={landscape}; allowed: {allowed}")
     disc = data.get("disclosure_line") or None
 
     story = R.plan(p)
@@ -191,9 +203,11 @@ def build(data, out, tts, variant=None, music=None, track=None, render=False, wi
     for i, s in enumerate(photos):
         raw = os.path.join(assets, f"raw{i}")
         RJ.download(s["url"], raw)
-        to_png(raw, os.path.join(assets, f"p{i}.jpg"), 2200)
+        w, h = to_png(raw, os.path.join(assets, f"p{i}.jpg"), 2200)
         os.remove(raw)
         m["scenes"][i]["img"] = f"assets/p{i}.jpg"
+        if landscape:
+            m["scenes"][i]["contain"] = w < CONTAIN_BELOW * h
     if p.get("agency_logo"):
         try:
             raw = os.path.join(assets, "rawlogo")
@@ -283,13 +297,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True, help="JSON בצורה של reel-producer?action=job_data")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--variant", choices=C.VARIANTS, help="ברירת מחדל: לפי מספר המודעה")
-    ap.add_argument("--wide", action="store_true", help="רק עריכות שמשאירות תמונה לרוחב רחבה")
+    ap.add_argument("--variant", choices=C.VARIANTS + C.LANDSCAPE_VARIANTS, help="ברירת מחדל: לפי מספר המודעה")
+    ap.add_argument("--landscape", action="store_true", help="סרטון לרוחב, 1920x1080")
     ap.add_argument("--music", help="קובץ מוזיקה; ברירת מחדל: brand/music של reel_worker")
     ap.add_argument("--render", action="store_true")
     a = ap.parse_args()
     data = json.load(open(a.data, encoding="utf-8"))
-    res = build_voiced(data, a.out, variant=a.variant, music=a.music, render=a.render, wide=a.wide)
+    res = build_voiced(data, a.out, variant=a.variant, music=a.music, render=a.render, landscape=a.landscape)
     print(f"voice: {res['voice']}")
     print(json.dumps(res, ensure_ascii=False))
 

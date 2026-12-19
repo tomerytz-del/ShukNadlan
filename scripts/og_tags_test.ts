@@ -563,7 +563,7 @@ bodies.push(
   ["סיכום הבלוק: ציטוט עם ייחוס, וקישורים עם הטקסט שאושר",
     pressHtml.includes("<blockquote>«נכסים במקום אחד, לקוחות במקום אחר, והזדמנויות שנבלעות בין הודעות הוואטסאפ וקבוצות הפייסבוק.»<footer>מתוך הכתבה במגזין הבלוק, מאת קרן שרה חיות.</footer></blockquote>") &&
     pressHtml.includes('<a href="https://www.theblock.co.il/2026/11/30/shuk-nadlan-tomer-yitzhak/" rel="noopener" target="_blank">הכתבה המלאה במגזין הבלוק</a>') &&
-    pressHtml.includes('רוצים לראות את הפלטפורמה מקרוב? <a href="/for-brokers">הפלטפורמה למתווכים</a>') &&
+    pressHtml.includes('רוצים לראות את הפלטפורמה מקרוב? <a href="/for-brokers" class="nw">הפלטפורמה למתווכים</a>') &&
     !pressHtml.includes("nofollow") &&
     pressHtml.indexOf("הכתבה המלאה") < pressHtml.indexOf("הפלטפורמה למתווכים") &&
     !ab.html("[x](javascript:alert(1))").includes("<a")],

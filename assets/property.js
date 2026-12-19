@@ -258,6 +258,10 @@ async function loadProperty(){
       .eq('status', 'active')
       .single();
     if (error || !data) throw error || new Error('not found');
+    // הסיור נשאל במקביל לסוכן/ת: נכס עם הפתיח המלא מקבל את דף התצוגה (mountLux), וההחלטה חייבת
+    // לקדום לרינדור, אחרת הדף מצויר פעם רגילה ופעם בעיצוב אחר. רוב הנכסים אינם שואלים בכלל
+    const tourP = data.has_virtual_tour ? fetchTourRow(sb, data.id) : null;
+    const luxCandidate = !!tourP && data.condition === 'new_from_contractor';
 
     // agent_id -> agency_members_public בשאילתה נפרדת, מאותה סיבה שכבר תועדה
     // ב-index.html: embed חוצה-שם (properties -> agency_members_public) לא מובטח.
@@ -273,9 +277,17 @@ async function loadProperty(){
     }
 
     currentProperty = data;
+    // דף התצוגה: דירה חדשה מקבלן עם הפתיח המלא (החלטת תומר, 11.12.2026). רק נכס כזה מחכה לסיור,
+    // ועד שנייה וחצי: סיור איטי לא מעכב את הדף, והוא פשוט מוצג בפריסה הרגילה
+    const tourRow = luxCandidate ? await Promise.race([tourP, new Promise(res => setTimeout(()=> res(undefined), 1500))]) : null;
+    const luxIntro = tourRow ? safeTourIntro(tourRow.intro) : null;
+    if (luxIntro) document.body.classList.add('lux');
     initSave(data.id);
     if (window.NoPhoto && NoPhoto.on()) NoPhoto.useClient(sb);
     renderProperty(data);
+    if (luxIntro){ try{ mountLux(data, luxIntro, tourRow); }catch(e){ console.warn('דף התצוגה:', e); } }
+    // ‏og-tags הסתיר את הגלריה עד ההחלטה (lux-wait): עכשיו היא ידועה, בשני הכיוונים
+    document.body.classList.remove('lux-wait');
     // ‏#contact&ask=photos - "בקשו תמונות" מאריח של נכס בלי תמונות (v10): הטופס, עם ההודעה המלאה
     if (window.NoPhoto && NoPhoto.on() && /ask=photos/.test(location.hash)) openInquiry(true);
     logPropertyView(id);
@@ -304,9 +316,10 @@ async function loadProperty(){
     if (!isLandProperty(data)) loadVisualizations(data, loadTour3d(data));
     // הסיור 360° נטען ברקע גם הוא, ורק לנכס שהדגל שלו דולק — כך שרוב
     // הנכסים אינם משלמים אפילו על השאילתה
-    if (data.has_virtual_tour) loadVirtualTour(data);
+    if (tourP) loadVirtualTour(data, tourP);
   } catch(e){
     console.warn('טעינת נכס נכשלה:', e);
+    document.body.classList.remove('lux-wait');
     showNotFound();
   }
 }
@@ -340,14 +353,16 @@ let heroVideoEl = null;
    של הקובץ לא נכנסת ל-src לפני לחיצה או לפני שהדף סיים להיטען והדפדפן
    פנוי, ו-preload=none כדי שהקובץ (עד 50MB) לא יתחרה בתמונה. ניגון רק
    בלחיצה, לא בזמן הציור.                                                    */
+/* וידאו שמתנגן מעצמו: לא ב-reduced-motion, לא ב-Save-Data ולא ב-2G (גם פתיח הסיור) */
+function autoVideoOk(){
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  const conn = navigator.connection;
+  return !(conn && (conn.saveData || /^(slow-)?2g$/.test(conn.effectiveType || '')));
+}
 function heroVideoSource(p){
   const embed = videoEmbed(p.video_url);
   if (!embed || embed.type !== 'video') return null;
-  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
-  const conn = navigator.connection;
-  if (conn && conn.saveData) return null;
-  if (conn && /^(slow-)?2g$/.test(conn.effectiveType || '')) return null;
-  return embed.src;
+  return autoVideoOk() ? embed.src : null;
 }
 
 /* ילד לפי מחלקה. בלי querySelector של מחלקה, כי בדיקת הסרטון מחקה
@@ -412,13 +427,22 @@ function paintHeroImg(img, original){
 /* הווידאו בלי src. תמונת data-lcp שכבר ב-HTML נשארת אותו צומת, כדי
    שה-LCP לא יתחיל מחדש אחרי שה-JS בונה את הגלריה. */
 function attachHeroVideo(main, videoSrc, poster){
+  if (document.body?.classList?.contains('lux')) return;   // דף התצוגה: הגלריה מוסתרת, ואין טעם להוריד סרטון שלא נראה
   main.classList.add('bento-video');
   const v = document.createElement('video');
-  v.dataset.pendingSrc = videoSrc;
   v.preload = 'none';
   v.autoplay = false;
   v.muted = true;
-  v.loop = true;
+  // סרטון לרוחב של המערכת מתנגן פעם אחת, מושתק ומעצמו (setupHeroSound), ובזמן הניגון התגיות
+  // של הדף יורדות ממנו (‏vid-on). בסופו הן חוזרות, ולכן אין לולאה: לולאה הייתה מסתירה אותן לתמיד.
+  const wide = isWideVideo(videoSrc);
+  if (wide) main.classList.add('is-wide');
+  // בטלפון ובטאבלט: הגרסה הקלה (‏…-m.mp4, ‏720p, כעשירית מהגודל), כי הסרטון יורד בלי לחיצה.
+  // סרטון שהופק לפני שהיא נוספה אין לו אחת: השגיאה מחזירה למלאה וממשיכה לנגן.
+  const light = wide && matchMedia('(max-width: 1024px)').matches ? lightVideoSrc(videoSrc) : '';
+  v.dataset.pendingSrc = light || videoSrc;
+  if (light) v.dataset.fullSrc = videoSrc;   // setupHeroSound חוזר אליה כשהקלה חסרה
+  v.loop = !wide;
   v.playsInline = true;
   v.setAttribute('aria-label', 'סרטון הנכס');
   v.style.visibility = 'hidden';
@@ -448,13 +472,21 @@ function attachHeroVideo(main, videoSrc, poster){
   };
   if (isReelVideo(videoSrc)) portrait();
   v.addEventListener('loadedmetadata', ()=>{ if (v.videoHeight > v.videoWidth) portrait(); });
+  if (wide){
+    const off = ()=> main.classList.remove('vid-on');
+    v.addEventListener('pause', off);
+    v.addEventListener('ended', off);
+  }
   v.addEventListener('playing', ()=>{
+    if (wide) main.classList.add('vid-on');
     /* פריים אמיתי: הווידאו מכסה את הפלייסהולדר. ה-img נשאר ב-DOM.
        הסרה שלו לפני הפריים מוסרת את מועמד ה-LCP, והפסקה
        #planningSummary (שנכתבת אחר כך) תופסת את מקומו. */
     v.style.visibility = '';
     const shot = (main.querySelector && main.querySelector('img[data-lcp]')) || img;
-    if (shot && main.classList.contains('is-portrait')){
+    // סרטון שנכנס שלם (רילס או סרטון לרוחב): השער שמאחוריו הופך לרקע מטושטש במקום רצועות.
+    if (shot && (main.classList.contains('is-portrait') || wide)){
+      shot.classList.add('bento-video-bg');
       shot.style.filter = '';
       shot.style.transform = '';
     }
@@ -542,7 +574,7 @@ function renderGallery(p){
       // פוסטר של סרטון נשאר בלי alt: התא הוא aria-hidden.
       const imgAlt = videoSrc && hero ? '' : galleryAlt(p, index);
       open.innerHTML = hero
-        ? `<img data-lcp="1" src="${escapeAttr(posterForHero(raw))}" alt="${escapeAttr(imgAlt)}" width="800" height="500" fetchpriority="high"${heroImgExtra(raw)}>`
+        ? `<img data-lcp="1" src="${escapeAttr(posterForHero(raw))}" alt="${escapeAttr(imgAlt)}" width="800" height="500" ${document.body?.classList?.contains('lux') ? 'loading="lazy"' : 'fetchpriority="high"'}${heroImgExtra(raw)}>`
         : (typeof ListingMedia !== 'undefined'
           ? ListingMedia.imgTag(raw, p, {
               index: index, total: galleryImages.length, className: '',
@@ -653,6 +685,30 @@ function setupHeroSound(){
   const video = heroVideoEl;
   const pending = video.dataset.pendingSrc || '';
   let started = false;
+  // inView מתעדכן ב-observer שבסוף. בלי IntersectionObserver אין מי שעוצר מחוץ למסך, ולכן השער נחשב גלוי
+  const hasIO = 'IntersectionObserver' in window;
+  let inView = false, armed = false;
+  const onScreen = ()=> inView || !hasIO;
+  // גרסה קלה שחסרה (סרטון שהופק לפניה): עוברים למלאה. ממשיכים לנגן רק אם הניגון התחיל וה-observer
+  // היה משאיר אותו רץ (עם קול, או במסך ובלשונית גלויה); אחרת רק ה-src מוחלף וההתחלה הבאה מנגנת
+  // את המלאה - 404 שהגיע אחרי שגללו לא מתחיל ניגון מחוץ למסך. (לא video.paused: ב-Chrome הוא
+  // כבר true בתוך ה-error.) ה-error נורה לפני הדחייה של play(), ולכן handedOff מעודכן כש-begin
+  // תופס אותה. בלי מחווה ניגון עם קול נחסם - ואז מושתק, ואם גם זה נחסם, חוזרים ל"לא התחיל".
+  const full = video.dataset.fullSrc || '';
+  let handedOff = false;   // ה-error לקח את הניגון לידיו
+  if (full){
+    video.addEventListener('error', ()=>{
+      handedOff = started && (!video.muted || (onScreen() && !document.hidden));
+      const at = video.currentTime || 0;   // שגיאת רשת באמצע: ממשיכים מאותו רגע ולא מההתחלה
+      video.src = full;
+      if (at > 0) video.addEventListener('loadedmetadata', ()=>{ video.currentTime = at; }, { once: true });
+      if (!handedOff) return;
+      video.play().catch(()=>{
+        video.muted = true;
+        video.play().catch(()=>{ started = false; paint(); });
+      });
+    }, { once: true });
+  }
 
   const ensureSrc = ()=>{
     if (pending && !video.getAttribute('src')) video.src = pending;
@@ -670,7 +726,9 @@ function setupHeroSound(){
     btn.setAttribute('aria-pressed', String(!video.muted));
     btn.title = video.muted ? 'השמעת הקול' : 'השתקה';
   };
-  const begin = ()=>{
+  // auto: התחלה בלי לחיצה (סרטון לרוחב). אם הדפדפן חוסם אותה (מצב חיסכון באייפון), חוזרים
+  // בשקט למצב "לא התחיל", והלחיצה הראשונה מתחילה כרגיל - בלי פקדי נגן מעל פריים ריק.
+  const begin = (auto)=>{
     if (started) return;
     ensureSrc();
     started = true;
@@ -678,7 +736,12 @@ function setupHeroSound(){
     video.setAttribute('aria-label', 'סרטון הנכס - מנגן מושתק');
     paint();
     const played = video.play();
-    if (played && played.catch) played.catch(()=>{ video.controls = true; video.style.visibility = ''; });
+    if (!played || !played.catch) return;
+    played.catch(()=>{
+      if (handedOff) return;   // הגרסה הקלה חסרה, וה-error שלמעלה כבר עבר למלאה
+      if (auto === true){ started = false; paint(); return; }
+      video.controls = true; video.style.visibility = '';
+    });
   };
 
   const toggle = ()=>{
@@ -743,7 +806,15 @@ function setupHeroSound(){
     }
   }
 
-  const arm = ()=> ensureSrc();
+  // סרטון לרוחב של המערכת מתחיל מעצמו, מושתק (החלטת תומר, 14.12.2026). heroVideoSource כבר
+  // החזיר null ב-reduced-motion, ב-Save-Data וב-2G, ולכן כאן אין סרטון בכלל במקרים האלה.
+  // רק כשהשער במסך ובלשונית גלויה: אחרת הקובץ יורד בשביל מי שכבר גלל, וה-observer
+  // (שמתעלם עד שהניגון התחיל) לא היה עוצר אותו. אחרת - מתחיל בכניסה הראשונה למסך.
+  const autoStart = ()=>{
+    if (armed && inView && !document.hidden && isWideVideo(pending)) begin(true);
+  };
+  const arm = ()=>{ armed = true; ensureSrc(); autoStart(); };
+  document.addEventListener('visibilitychange', autoStart);
   const schedule = ()=>{
     if (window.requestIdleCallback) window.requestIdleCallback(arm, { timeout: 4000 });
     else setTimeout(arm, 2000);
@@ -752,14 +823,16 @@ function setupHeroSound(){
   else window.addEventListener('load', schedule, { once: true });
 
   /* סרטון שממשיך לרוץ אחרי שגללו ממנו הוא סוללה וגלישה שנשרפות על משהו
-     שאיש לא רואה. רק אחרי שהניגון התחיל, ורק כשהוא מושתק. בלי זה הגלריה
-     הייתה מנגנת מעצמה ברגע שהשער נראה. */
-  if (!('IntersectionObserver' in window)) return;
+     שאיש לא רואה. רק אחרי שהניגון התחיל, ורק כשהוא מושתק. לפני ההתחלה הוא
+     מתחיל מעצמו רק סרטון לרוחב של המערכת (autoStart); כל סרטון אחר מחכה ללחיצה. */
+  if (!hasIO) return;
   new IntersectionObserver((entries)=>{
     for (const entry of entries){
-      if (!started || !video.muted) continue;
-      if (entry.isIntersecting) video.play().catch(()=>{});
-      else video.pause();
+      inView = entry.isIntersecting;
+      if (!started){ autoStart(); continue; }
+      if (!video.muted) continue;
+      if (!inView) video.pause();
+      else if (!video.ended) video.play().catch(()=>{});
     }
   }, { threshold: 0.15 }).observe(video);
 }
@@ -805,6 +878,15 @@ let panelVideoEl = null;
 // רילס בתבנית D (1080x1920) - הקבצים שהמערכת שומרת בשם ‎marketing-reel-…‎.
 function isReelVideo(src){
   return /\/marketing-reel-[^/?#]*\.mp4(?:[?#]|$)/i.test(String(src || ''));
+}
+// סרטון לרוחב של המערכת (תבנית HyperFrames, 1920x1080) - ‎marketing-wide-…‎. כמו הרילס, הוא
+// נושא בתוך הפריים מחיר, כיתובים ופס סוכן/ת, ולכן נכנס שלם ולא נחתך (docs/property-marketing-video.md).
+function isWideVideo(src){
+  return /\/marketing-wide-[^/?#]*\.mp4(?:[?#]|$)/i.test(String(src || ''));
+}
+// הגרסה הקלה של סרטון לרוחב יושבת ליד המלאה (‏reel-producer, ‏reelPaths): ‎…-m.mp4‎.
+function lightVideoSrc(src){
+  return String(src || '').replace(/\.mp4(?=[?#]|$)/i, '-m.mp4');
 }
 
 function renderVideoPanel(embed, poster){
@@ -927,6 +1009,24 @@ function loadPannellum(){
   return pannellumPromise;
 }
 
+/* פנורמה מורשית: קובץ בדלי ‎property-tours‎ (שהסוכן/ת העלה/תה), או קובץ של חבילת סיורים
+   שהופקה מהמודל התלת-ממדי: בדלי תחת ‎pkg/<property_id>/‎ (שם כותב רק service_role).
+   docs/virtual-tour-360.md */
+function tourPanoFile(url, ext){
+  return url.startsWith(TOUR_PUBLIC_PREFIX) &&
+    new RegExp('^pkg/[0-9a-f-]{36}/[\\w.-]+\\.' + ext + '$').test(url.slice(TOUR_PUBLIC_PREFIX.length));
+}
+function tourAssetOk(url){
+  return url.startsWith(TOUR_PUBLIC_PREFIX) || tourPanoFile(url, 'jpg');
+}
+/* כרטיס החדר: שטח (מהמודל), עד ארבעה מאפיינים ושורה שיווקית - שלושתם טקסט בלבד */
+function tourSafeInfo(raw){
+  if (!raw || typeof raw !== 'object') return null;
+  const area = tourSafeNum(raw.area, 1, 500, null);
+  const features = Array.isArray(raw.features) ? raw.features.map(f => tourSafeText(f, 30)).filter(Boolean).slice(0, 4) : [];
+  const line = tourSafeText(raw.line, 120);
+  return (area || features.length || line) ? { area, features, line } : null;
+}
 function tourSafeText(raw, max){
   return String(raw == null ? '' : raw).replace(/[<>]/g, '').trim().slice(0, max);
 }
@@ -948,14 +1048,17 @@ function sanitizeTourScenes(raw){
         order: Number.isFinite(s.order) ? s.order : i,
         title: tourSafeText(s.title, 60) || 'חלל',
         panorama: String(s.panorama || ''),
+        // קריינות היא קובץ אודיו שלנו בלבד, ובלעדיו החלל פשוט שקט
+        audio: tourPanoFile(String(s.audio || ''), 'mp3') ? s.audio : '',
         pitch: tourSafeNum(s.pitch, -90, 90, 0),
         yaw:   tourSafeNum(s.yaw, -360, 360, 0),
         hfov:  tourSafeNum(s.hfov, 50, 120, 110),
         hotSpots: Array.isArray(s.hotSpots) ? s.hotSpots.slice(0, 20) : [],
+        info: tourSafeInfo(s.info),
       };
     })
     // הגבול היחיד שאינו טכני: פנורמה היא קובץ שהועלה אלינו, ולא כתובת כלשהי
-    .filter(s => s.panorama.startsWith(TOUR_PUBLIC_PREFIX))
+    .filter(s => tourAssetOk(s.panorama))
     .sort((a, b) => a.order - b.order)
     .slice(0, 20);
 
@@ -972,24 +1075,42 @@ function sanitizeTourScenes(raw){
   return scenes;
 }
 
-async function loadVirtualTour(p){
-  if (!window.supabase) return;
+/* הסיור כפי שנבנה ל-#tourViewer, כדי שהפתיח יפתח חדר בתוך הבמה שלו מאותה הגדרה. null עד שהסיור נטען */
+let TOUR_SHARED = null;
+/* הפתיח במסך מלא ({ open(sceneId) }), מ-mountTourIntro. דף התצוגה פותח דרכו את הסיור מהתמונה הראשית ומגלריית החדרים */
+let TI_FULL = null;
+
+// ‏null כשאין סיור או כשהשאילתה נכשלה: הדף ממשיך בלי הסיור
+async function fetchTourRow(sb, propertyId){
   try{
-    const sb = sbClient();
     const { data, error } = await sb
       .from('property_virtual_tours')
-      .select('initial_scene, scenes')
-      .eq('property_id', p.id)
+      .select('*')   // ‏* ולא רשימה: intro נוסף במיגרציה, והאתר עולה לפניה
+      .eq('property_id', propertyId)
       .maybeSingle();
-    if (error || !data) return;
+    return error ? null : data;
+  }catch(e){ return null; }
+}
+function safeTourIntro(raw){
+  try{ return sanitizeTourIntro(raw); }catch(e){ console.warn('פתיח הסיור:', e); return null; }
+}
 
+async function loadVirtualTour(p, rowP){
+  if (!window.supabase) return;
+  try{
+    const data = await rowP;
+    if (!data) return;
+
+    const intro = safeTourIntro(data.intro);
+    try{ mountTourIntro(intro); }catch(e){ console.warn('פתיח הסיור:', e); }   // תקלה בפתיח לא מפילה את הסיור
     const scenes = sanitizeTourScenes(data.scenes);
     if (!scenes.length) return;
 
     await loadPannellum();
 
     const firstScene = scenes.some(s => s.id === data.initial_scene) ? data.initial_scene : scenes[0].id;
-    const preview = (Array.isArray(p.images) ? p.images.filter(Boolean)[0] : null) || null;
+    // בדף התצוגה: תמונת החדר עצמו מאחורי כפתור ההפעלה, ולא תמונת המודעה
+    const preview = (intro && intro.stills[firstScene]) || (Array.isArray(p.images) ? p.images.filter(Boolean)[0] : null) || null;
 
     const cfg = {
       default: {
@@ -1020,7 +1141,9 @@ async function loadVirtualTour(p){
         panorama: s.panorama,
         pitch: s.pitch, yaw: s.yaw, hfov: s.hfov,
         hotSpots: s.hotSpots.map(h=>{
-          const hs = { pitch:h.pitch, yaw:h.yaw, type:'scene', text:h.text, sceneId:h.sceneId };
+          // תגית גלויה עם שם החדר הבא, ולא החץ של הספרייה שהשם שלו מופיע רק במעבר עכבר
+          const hs = { pitch:h.pitch, yaw:h.yaw, type:'scene', text:h.text, sceneId:h.sceneId,
+                       cssClass:'tour-tag', createTooltipFunc:tourTagTip, createTooltipArgs:h.text };
           if (h.targetYaw !== null) hs.targetYaw = h.targetYaw;
           return hs;
         }),
@@ -1031,17 +1154,585 @@ async function loadVirtualTour(p){
     });
 
     document.getElementById('tourNote').textContent = scenes.length > 1
-      ? `${scenes.length} חללים · גוררים כדי להסתכל מסביב, ולוחצים על החצים כדי לעבור ביניהם`
+      ? `${scenes.length} חללים · גוררים כדי להסתכל מסביב, ולוחצים על שם החדר כדי לעבור אליו`
       : 'גוררים כדי להסתכל מסביב · אפשר להגדיל למסך מלא';
     // הסקציה נפתחת **לפני** יצירת הנגן: ‏Pannellum מודדת את המיכל שלה
     // ברגע האתחול, ומיכל שיושב בתוך ‎display:none‎ נמדד 0×0 ולא מתאושש
     // מזה כשהוא נחשף אחר כך.
     document.getElementById('tourSection').hidden = false;
-    pannellum.viewer('tourViewer', cfg);
+    // התוכנית נשמרת רק עם החדרים שיש להם חלל בסיור, ועם קובץ אחד לפי המסך: הבמה והמפות הקטנות טוענות אותו קובץ
+    const plan = intro && intro.plan, planRooms = plan ? plan.rooms.filter(r => cfg.scenes[r.scene]) : [];
+    const narrow = !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);
+    const tv = pannellum.viewer('tourViewer', cfg);
+    TOUR_SHARED = { cfg, scenes, tv, plan: planRooms.length ? { src: narrow ? plan.imageSm : plan.image, rooms: planRooms } : null };
+    wireTourSound(tv, scenes, firstScene);   // לפני האירוע: החדר שהמסך המלא פותח בו צריך את TOUR_NARR
+    window.dispatchEvent(new Event('shuk:tourready'));   // הפתיח במסך מלא מחכה לזה כשנפתח לפני שהסיור נטען
+    wireTourCard(tv, scenes, firstScene);
+    wireTourMinimap(tv, TOUR_SHARED.plan);
     revealTourJumpButton();
   } catch(e){
     console.warn('טעינת הסיור נכשלה:', e);
   }
+}
+
+/* פתיח הסיור: intro ב-property_virtual_tours. רק קבצים של חבילה (tourPanoFile), והיעד
+   באחוזים מתמונת החזית (x, y לפינה, w, h לגודל), כי התמונה נפרסת באותו יחס 16:9 של הבמה */
+function sanitizeTourIntro(raw){
+  if (!raw || typeof raw !== 'object') return null;
+  const file = (v, ext)=> tourPanoFile(String(v || ''), ext) ? v : '';
+  const still = file(raw.still, 'jpg');
+  const t = raw.target || {};
+  const n = (v, lo)=> (v === null || v === '' || v === undefined) ? null : tourSafeNum(v, lo, 100, null);
+  const target = { x: n(t.x, 0), y: n(t.y, 0), w: n(t.w, 1), h: n(t.h, 1) };
+  if (!still || Object.values(target).some(v => v === null) || target.x + target.w > 100 || target.y + target.h > 100) return null;
+  return {
+    still, stillSm: file(raw.still_sm, 'jpg') || still,
+    video: file(raw.video, 'mp4'), videoSm: file(raw.video_sm, 'mp4'),
+    target, label: tourSafeText(raw.label, 60),
+    plan: sanitizeIntroPlan(raw.plan),
+    // דף התצוגה: תמונת חדר לכל חלל בגלריה, ומה יש בסביבה (שורה של שם ומרחק)
+    stills: Object.fromEntries(Object.entries(raw.stills && typeof raw.stills === 'object' ? raw.stills : {})
+      .filter(([k, v]) => /^[\w-]{1,64}$/.test(k) && file(v, 'jpg')).slice(0, 24)),
+    nearby: (Array.isArray(raw.nearby) ? raw.nearby : []).slice(0, 8)
+      .map(n => ({ t: tourSafeText(n && n.t, 60), d: tourSafeText(n && n.d, 60) })).filter(n => n.t),
+  };
+}
+
+/* התוכנית מלמעלה: תמונה 16:9 ומצולע רצפה לכל חדר, באחוזים מהתמונה, עם החלל ב-360 שהוא פותח.
+   המצולעים נגזרים מאותה מצלמה שצילמה את התמונה, ולכן הם יושבים על הרצפה בדיוק */
+function sanitizeIntroPlan(raw){
+  if (!raw || typeof raw !== 'object' || !tourPanoFile(String(raw.image || ''), 'jpg')) return null;
+  const pt = q => Array.isArray(q) && q.length === 2 ? q.map(v => tourSafeNum(v, -5, 105, null)) : null;
+  const rooms = (Array.isArray(raw.rooms) ? raw.rooms : []).slice(0, 60).map(r => ({
+    scene: String((r && r.scene) || ''),
+    pts: (Array.isArray(r && r.pts) ? r.pts : []).slice(0, 12).map(pt),
+  })).filter(r => /^[\w-]{1,64}$/.test(r.scene) && r.pts.length >= 3 && r.pts.every(q => q && q.every(v => v !== null)));
+  if (!rooms.length) return null;
+  return { image: raw.image, imageSm: tourPanoFile(String(raw.image_sm || ''), 'jpg') ? raw.image_sm : raw.image, rooms };
+}
+
+function mountTourIntro(intro){
+  const sec = document.getElementById('tourIntro');
+  if (!intro || !sec) return;
+  const $ = id => document.getElementById(id);
+  const stage = $('tiStage'), world = $('tiWorld'), still = $('tiStill'), video = $('tiVideo'), frame = $('tiFrame'), cta = $('tiCta');
+  const { x, y, w, h } = intro.target;
+  Object.assign(frame.style, { left: x + '%', top: y + '%', width: w + '%', height: h + '%' });
+  $('tiLabel').textContent = intro.label || 'הדירה';
+  $('tiNextLabel').textContent = intro.label || '';
+  const small = !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);   // אותו גבול של הפריסה ב-CSS
+  const calm = t3Calm();
+  const isEnded = ()=> stage.classList.contains('ti-ended'), isZoomed = ()=> sec.classList.contains('ti-zoomed');
+  const ended = ()=>{
+    if (isEnded()) return;
+    stage.classList.add('ti-ended');
+    cta.hidden = false;
+    video.pause();
+    setTimeout(()=>{ video.removeAttribute('src'); video.load(); }, 600);   // אחרי הדעיכה: לא מחזיקים וידאו מפוענח
+  };
+  const zoom = ()=>{
+    if (!isEnded() || isZoomed()) return;
+    cta.hidden = true;
+    // מרכז היעד עובר למרכז הבמה, והיעד ממלא כמחצית מהרוחב. יעד ליד הקצה לא נמשך עד
+    // למרכז, כדי שהתמונה המוגדלת תמשיך לכסות את כל הבמה
+    const k = Math.min(4, 50 / w, 60 / h), edge = 50 / k;
+    const clamp = v => Math.min(100 - edge, Math.max(edge, v));
+    const cx = clamp(x + w / 2), cy = clamp(y + h / 2);
+    world.style.transformOrigin = `${cx}% ${cy}%`;
+    world.style.setProperty('--k', k);
+    world.style.transform = `translate(${50 - cx}%, ${50 - cy}%) scale(${k})`;
+    // לפי הסקציה ולא לפי tour3dStart: הכפתור יורד מהדף כשהסיור נטען, והכפתור כאן צריך לחזור גם אחרי זה
+    $('tiPlan').hidden = $('tour3dSection').hidden;
+    $('ti360').hidden = $('tourSection').hidden;
+    $('tiNext').hidden = false;
+    requestAnimationFrame(()=> sec.classList.add('ti-zoomed'));
+    // התוכנית מחליפה את הבניין כשהזום נגמר. התמונה יורדת כבר עכשיו, כדי שתהיה מוכנה
+    if (buildPlan()) planTimer = setTimeout(showPlan, calm ? 0 : 1300);
+  };
+  const back = ()=>{
+    clearTimeout(planTimer);
+    closeRoom();
+    if (pv){ pv.destroy(); pv = null; $('tiPano').replaceChildren(); }
+    sec.classList.remove('ti-zoomed', 'ti-planon');
+    $('tiPlanView').hidden = true;
+    world.style.transform = '';
+    world.style.removeProperty('--k');
+    $('tiNext').hidden = true;
+    cta.hidden = false;
+  };
+
+  /* ---- התוכנית מלמעלה, וחדר ב-360 בתוך הבמה ---- */
+  let planTimer = 0, planBuilt = false, pv = null;
+  const buildPlan = ()=>{
+    if (planBuilt) return true;
+    // הסיור נטען אחרי הפתיח, ולכן התוכנית נבדקת בזום ולא בהרכבה
+    const plan = TOUR_SHARED && TOUR_SHARED.plan;
+    if (!plan) return false;
+    planBuilt = true;
+    const rooms = plan.rooms, titleOf = id => TOUR_SHARED.cfg.scenes[id].title;
+    $('tiPlanImg').src = plan.src;
+    // התווית יושבת במרכז המצולע הגדול של החדר. חדר קטן (שירותים, כביסה) מקבל תווית רק במעבר עכבר
+    const areaOf = pts => Math.abs(pts.reduce((a, q, i)=>{ const n = pts[(i + 1) % pts.length]; return a + q[0] * n[1] - n[0] * q[1]; }, 0)) / 2;
+    const best = {};
+    rooms.forEach(r=>{ const a = areaOf(r.pts); if (!best[r.scene] || a > best[r.scene].a) best[r.scene] = { a, pts: r.pts }; });
+    const svg = $('tiPlanSvg'), tags = $('tiPlanTags'), groups = drawPlanRooms(svg, rooms);
+    Object.keys(best).forEach(id=>{
+      const b = best[id], cx = b.pts.reduce((a, q)=> a + q[0], 0) / b.pts.length, cy = b.pts.reduce((a, q)=> a + q[1], 0) / b.pts.length;
+      const tag = document.createElement('button');
+      tag.type = 'button';
+      tag.className = 'ti-room' + (b.a < 60 ? ' ti-room-sm' : b.a < 130 ? ' ti-room-md' : '');   // שטח באחוזים רבועים מהבמה (100x100)
+      tag.dataset.scene = id;
+      tag.textContent = titleOf(id);
+      tag.setAttribute('aria-label', 'כניסה אל ' + titleOf(id) + ' בסיור 360°');
+      Object.assign(tag.style, { left: cx + '%', top: cy + '%' });
+      tags.appendChild(tag);
+    });
+    // מעבר עכבר על החדר מדליק גם את התווית, ומעבר על התווית מדליק את החדר
+    const hl = (id, on)=>{ groups[id]?.classList.toggle('on', on); tags.querySelector(`[data-scene="${id}"]`)?.classList.toggle('on', on); };
+    const sceneAt = e => e.target.closest('[data-scene]')?.dataset.scene;
+    [svg, tags].forEach(el=>{
+      el.addEventListener('pointerover', e=>{ const id = sceneAt(e); if (id) hl(id, true); });
+      el.addEventListener('pointerout', e=>{ const id = sceneAt(e); if (id) hl(id, false); });
+      el.addEventListener('click', e=>{ const id = sceneAt(e); if (id){ e.stopPropagation(); openRoom(id); } });
+    });
+    return true;
+  };
+  const showPlan = ()=>{
+    if (!isZoomed()) return;
+    $('tiPlanView').hidden = false;
+    requestAnimationFrame(()=> sec.classList.add('ti-planon'));
+  };
+  // הגדרת הסיור של #tourViewer, עם החדר שנבחר כחלל הפתיחה. נגן נפרד, כדי שהסיור שבהמשך הדף לא יזוז
+  const openRoom = id=>{
+    if (!TOUR_SHARED || !window.pannellum) return;
+    sec.classList.add('ti-inroom');
+    $('tiPano').hidden = false;
+    $('tiToPlan').hidden = false;
+    if (TOUR_NARR) TOUR_NARR.at(id);
+    if (pv){ pv.loadScene(id); return; }
+    const { cfg, scenes } = TOUR_SHARED;
+    // מיכל חדש לכל נגן: wireTourCard מוסיף מאזינים ומחלקות למיכל, ומיכל שנשאר אחרי destroy היה צובר אותם
+    const host = document.createElement('div');
+    host.className = 'tour-pano';
+    host.style.cssText = 'position:absolute;inset:0';
+    $('tiPano').replaceChildren(host);
+    // ‏Pannellum כותבת על כל hotSpot את ה-div שלו (hs.div) ומוחקת אותו בהחלפת חלל. שני נגנים על אותם
+    // אובייקטים מזיזים ומוחקים את התגיות זה של זה, ולכן לנגן הזה עותק משלו של החללים והתגיות
+    const ownScenes = Object.fromEntries(Object.entries(cfg.scenes).map(([k, sc]) => [k, { ...sc, hotSpots: (sc.hotSpots || []).map(h => ({ ...h })) }]));
+    pv = pannellum.viewer(host, { ...cfg, scenes: ownScenes, default: { ...cfg.default, firstScene: id, autoLoad: true } });
+    pv.on('scenechange', sid=> TOUR_NARR && TOUR_NARR.at(sid));
+    const card = $('tourCard').cloneNode(true);
+    card.removeAttribute('id');
+    wireTourCard(pv, scenes, id, card);
+    wireTourMinimap(pv, TOUR_SHARED.plan);
+  };
+  // חזרה לתוכנית רק מסתירה את הנגן, והחדר הבא נטען בו. הוא נהרס ב"חזרה לבניין" (back)
+  const closeRoom = ()=>{
+    if (TOUR_NARR) TOUR_NARR.stop();
+    $('tiPano').hidden = true;
+    $('tiToPlan').hidden = true;
+    sec.classList.remove('ti-inroom');
+  };
+  stage.addEventListener('click', e=>{
+    if (e.target.closest('.ti-skip')) return;
+    if (isEnded()) zoom(); else ended();
+  });
+  $('tiSkip').addEventListener('click', ended);
+  $('tiBack').addEventListener('click', back);
+  const goTo = id => $(id).scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+  // ‏tour3dStart יורד מהדף אחרי שהסיור נטען, ולכן הלחיצה רק כשהוא עוד שם
+  // במסך מלא: הסיור התלת-ממדי נפתח גם הוא במסך מלא, במקום הפתיח
+  $('tiPlan').addEventListener('click', ()=>{
+    if (isFull()){ exit(true); t3Expand(true, { replace: true }); return; }   // הרשומה של הפתיח הופכת לרשומה של התלת-ממד
+    goTo('tour3dSection'); $('tour3dStart')?.click();
+  });
+  // כשהתוכנית בבמה, הסיור נפתח בה בחלל הראשון; בלעדיה - גלילה לסיור שבהמשך הדף
+  // במסך מלא תמיד בבמה: גלילה לסיור שבדף הייתה מתרחשת מאחורי השכבה
+  $('ti360').addEventListener('click', ()=> (planBuilt || (isFull() && TOUR_SHARED)) ? openRoom(TOUR_SHARED.cfg.default.firstScene) : goTo('tourSection'));
+  $('tiToPlan').addEventListener('click', e=>{ e.stopPropagation(); closeRoom(); });
+  video.addEventListener('ended', ended);
+  video.addEventListener('error', ended);
+
+  /* ---- מסך מלא: הבמה על כל המסך, בלי המעוף (הוא כבר התנגן בתמונה הראשית), ישר לזום, לתוכנית או לחדר ---- */
+  const isFull = ()=> sec.classList.contains('ti-full');
+  const planView = $('tiPlanView');
+  const fitFull = ()=>{
+    const vv = window.visualViewport;
+    sec.style.setProperty('--tih', Math.round(vv ? vv.height : window.innerHeight) + 'px');
+    sec.style.top = Math.round(vv ? vv.offsetTop : 0) + 'px';
+    const W = stage.clientWidth, H = stage.clientHeight;
+    const box = (el, k)=> Object.assign(el.style, { inset: 'auto', left: (W - 16 * k) / 2 + 'px', top: (H - 9 * k) / 2 + 'px', width: 16 * k + 'px', height: 9 * k + 'px' });
+    box(world, Math.max(W / 16, H / 9));   // הבניין מכסה את המסך, כמו הווידאו (object-fit:cover)
+    box(planView, Math.min(W / 16, H / 9)); // התוכנית כולה גלויה
+    if (pv && pv.resize) pv.resize();   // הנגן של החדר מודד את המיכל מחדש (בלי resize לחלון: הוא היה קורא לכאן שוב)
+  };
+  const vvOn = on =>{ const vv = window.visualViewport, m = on ? 'addEventListener' : 'removeEventListener'; (vv || window)[m]('resize', fitFull); if (vv) vv[m]('scroll', fitFull); };
+  const enter = sceneId =>{
+    if (isFull()) return;
+    sec.hidden = false;
+    sec.classList.add('ti-full');
+    document.body.classList.add('t3-lock');
+    if (!still.getAttribute('src')) still.src = small ? intro.stillSm : intro.still;
+    fitFull();
+    vvOn(true);
+    try{ history.pushState({ tiFull: 1 }, ''); }catch(_){}
+    // מסך מלא אמיתי היכן שאפשר (אנדרואיד, מחשב). באייפון אין לזה תמיכה, והשכבה הקבועה ממלאת את החלון
+    try{ const r = sec.requestFullscreen ? sec.requestFullscreen() : sec.webkitRequestFullscreen && sec.webkitRequestFullscreen(); if (r && r.catch) r.catch(()=>{}); }catch(_){}
+    $('tiClose').focus({ preventScroll: true });
+    if (TOUR_NARR) TOUR_NARR.unlock();   // עדיין בתוך הלחיצה שפתחה: הקריינות תתנגן כשהחדר ייפתח
+    ended();   // מיד, לפני שהסקציה נחשפת: אחרת המשקיפים שלמטה מורידים ומנגנים את המעוף שוב
+    // הזום מחכה לסיור כדי שהתוכנית תעלה אחריו. סיור שלא נטען תוך 4 שניות - הזום בלי התוכנית, והתוכנית
+    // (והחדר שנבחר) עולים כשהסיור מגיע. כל זה נשמר ב-pending ומבוטל ב-exit
+    const run = ()=>{
+      if (!isFull()) return;
+      if (isZoomed()){ if (buildPlan()) showPlan(); }
+      else zoom();
+      if (sceneId) openRoom(sceneId);
+    };
+    if (TOUR_SHARED){ if (sceneId) run(); else pending.timer = setTimeout(run, calm ? 0 : 450); }
+    else {
+      pending.ready = ()=>{ pending.ready = null; run(); };
+      window.addEventListener('shuk:tourready', pending.ready, { once: true });
+      pending.timer = setTimeout(()=>{ if (isFull()) zoom(); }, 4000);
+    }
+  };
+  const pending = { ready: null, timer: 0 };
+  const fsEl = ()=> document.fullscreenElement || document.webkitFullscreenElement;
+  const exit = fromHistory =>{
+    if (!isFull()) return;
+    clearTimeout(pending.timer);
+    if (pending.ready){ window.removeEventListener('shuk:tourready', pending.ready); pending.ready = null; }
+    back();
+    sec.classList.remove('ti-full');
+    document.body.classList.remove('t3-lock');
+    vvOn(false);
+    ['--tih', 'top'].forEach(k => sec.style.removeProperty(k));
+    [world, planView].forEach(el => ['inset', 'left', 'top', 'width', 'height'].forEach(k => el.style.removeProperty(k)));
+    if (fsEl()){ try{ const r = document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen(); if (r && r.catch) r.catch(()=>{}); }catch(_){} }
+    if (!fromHistory && history.state && history.state.tiFull) history.back();
+  };
+  $('tiClose').addEventListener('click', ()=> exit(false));
+  // "אחורה" בטלפון סוגר את הסיור ולא יוצא מהדף. "קדימה" אל הרשומה של סיור שכבר נסגר - חוזרים ממנה
+  window.addEventListener('popstate', e=>{
+    if (isFull()) exit(true);
+    else if (e.state && e.state.tiFull) history.back();
+  });
+  const onFs = ()=>{ if (!fsEl() && isFull()) exit(false); };
+  document.addEventListener('fullscreenchange', onFs);
+  document.addEventListener('webkitfullscreenchange', onFs);
+  document.addEventListener('keydown', e=>{ if (e.key === 'Escape' && isFull()) exit(false); });
+  TI_FULL = { open: enter };
+  document.body.classList.add('ti-ready');   // דף התצוגה מסתיר את הסיור שבעמוד רק כשיש לו דרך אחרת להיפתח
+
+  // הקבצים יורדים רק כשהפתיח מתקרב, והמעוף מתחיל כשרובו גלוי. בלי וידאו, או ב-reduced-motion - ישר לחזית
+  const load = ()=>{
+    still.src = small ? intro.stillSm : intro.still;
+    const src = (small && intro.videoSm) || intro.video;
+    // ‏isEnded: במסך מלא המעוף כבר דולג (הוא התנגן בתמונה הראשית), ואין להוריד אותו כשהסקציה נחשפת
+    if (!src || isEnded() || !autoVideoOk()){ ended(); return; }
+    video.src = src;
+  };
+  const play = ()=>{
+    if (isEnded() || !video.src) return;
+    const p = video.play();
+    if (p && p.catch) p.catch(ended);   // ניגון אוטומטי שנחסם (חיסכון בסוללה) - החזית במקום
+  };
+  sec.hidden = false;
+  if ('IntersectionObserver' in window){
+    const near = new IntersectionObserver(es=>{ if (es.some(e=> e.isIntersecting)){ near.disconnect(); load(); } }, { rootMargin: '500px' });
+    near.observe(sec);
+    const seen = new IntersectionObserver(es=>{ if (es.some(e=> e.intersectionRatio >= .6)){ seen.disconnect(); play(); } }, { threshold: [.6] });
+    seen.observe(sec);
+  } else { load(); play(); }
+}
+
+function tourSpan(cls, text){
+  const b = document.createElement('span');
+  if (cls) b.className = cls;
+  b.textContent = text;
+  return b;
+}
+function tourTagTip(div, text){ div.appendChild(tourSpan('tour-tag-label', text)); }
+
+/* ---------- דף התצוגה (docs/virtual-tour-360.md, "דף התצוגה") ----------
+   נכס עם הפתיח המלא (intro תקין) מקבל body.lux: תמונת הבניין על כל המסך עם הכותרת, המחיר והנתונים,
+   סרגל פרקים, גלריית חדרים מהסיור ו"מה יש בסביבה". הכותרת והכתובת עוברות לכאן כצמתים (appendChild),
+   ולכן ה-H1 שהשרת מילא (og-tags.ts) וכל קוד שכותב אליהן נשארים כמו שהם */
+function mountLux(p, intro, row){
+  const $ = id => document.getElementById(id);
+  const hero = $('luxHero');
+  if (!hero) return;
+  // הגופן (Frank Ruhl Libre 500) כבר נטען ב-<head> של הדף
+  const go = (id, block = 'start') => $(id)?.scrollIntoView({ behavior: t3Calm() ? 'auto' : 'smooth', block });
+  const kv = (v, k)=>{
+    const d = document.createElement('div'), b = document.createElement('b'), sp = document.createElement('span');
+    b.textContent = v; sp.textContent = k; d.append(b, sp);
+    return d;
+  };
+  // אותו גבול כמו הפריסה של דף התצוגה ב-CSS
+  const small = !!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+  $('lxBg').src = small ? intro.stillSm : intro.still;
+  $('lxBadge').textContent = [p.city, intro.label].filter(Boolean).join(' · ');
+  $('lxMain').insertBefore($('propAddress'), $('lxCtas'));
+  $('lxMain').insertBefore($('propTitle'), $('propAddress'));
+  const pp = priceParts(p);
+  $('lxPrice').textContent = pp.num;
+  $('lxPriceSub').textContent = pp.suffix.trim() || 'חדש מקבלן';
+  const n = v => Number(v).toLocaleString('he-IL');
+  const facts = [
+    p.rooms && [n(p.rooms), 'חדרים'],
+    p.size_sqm && [n(p.size_sqm), 'מ״ר'],
+    (p.floor || p.floor === 0) && (p.floor === 0 ? ['קרקע', 'קומה'] : [String(p.floor), 'קומה']),
+    p.price_unit !== 'sqm' && p.price_per_sqm && ['₪' + n(p.price_per_sqm), p.deal_type === 'rent' ? 'למ״ר לחודש' : 'למ״ר'],
+    p.no_broker_fee && ['ללא', 'דמי תיווך'],
+  ].filter(Boolean);
+  $('lxFacts').replaceChildren(...facts.map(([v, k])=> kv(v, k)));
+  $('lxTour').addEventListener('click', ()=> TI_FULL ? TI_FULL.open() : go('tourSection', 'center'));
+  $('lx3d').addEventListener('click', ()=> t3Expand(true));
+  // מעוף הרחפן מעל התמונה: פעם אחת, ובסופו התמונה (הפריים האחרון). בלי ניגון אוטומטי (חיסכון בנתונים, reduced-motion) - התמונה לבד
+  const vid = $('lxVid'), vsrc = (small && intro.videoSm) || intro.video;
+  if (vid && vsrc && autoVideoOk()){
+    vid.addEventListener('playing', ()=> vid.classList.add('on'), { once: true });
+    const done = ()=>{ vid.classList.remove('on'); setTimeout(()=>{ vid.removeAttribute('src'); vid.load(); }, 700); };
+    vid.addEventListener('ended', done);
+    vid.addEventListener('error', done);
+    // אחרי load: הווידאו אינו מתחרה בתמונה הראשית (LCP), כמו המדיניות של סרטון הנכס
+    const start = ()=>{ vid.src = vsrc; const pl = vid.play(); if (pl && pl.catch) pl.catch(done); };
+    if (document.readyState === 'complete') start(); else window.addEventListener('load', start, { once: true });
+  }
+  $('lxVisit').addEventListener('click', ()=> openInquiry(false));
+  // השיתוף, הסרטון, הסיור החיצוני וכל התמונות יושבים על הגלריה שמוסתרת כאן, ולכן עוברים לתמונה הראשית כצמתים.
+  // הקוד שמדליק אותם (לפעמים מאוחר יותר) כותב אליהם לפי id וממשיך לעבוד
+  const photos = $('photoCountBtn');
+  if (photos && !photos.hidden) $('heroActions')?.appendChild(photos);
+  ['heroTools', 'heroActions'].forEach(id=>{ const el = $(id); if (el) hero.appendChild(el); });
+  hero.hidden = false;
+  // הסרגל התחתון מחכה עד שהתמונה הראשית יוצאת מהמסך: בה כבר יש מחיר וכפתור תיאום ביקור
+  if ('IntersectionObserver' in window){
+    new IntersectionObserver(([e])=> document.body.classList.toggle('lx-onhero', e.isIntersecting), { threshold: 0.25 }).observe(hero);
+  }
+
+  // גלריית החדרים: תמונה לכל חלל שיש לו אחת, לפי סדר הסיור. לחיצה פותחת את החלל בסיור שבהמשך הדף
+  const allScenes = sanitizeTourScenes(row.scenes);
+  const scenes = allScenes.filter(sc => intro.stills[sc.id]);
+  if (scenes.length >= 3){
+    $('lxRoomsTitle').textContent = `${allScenes.length} חללים, כל אחד ב-360°`;
+    const shown = scenes.slice(0, 5), grid = $('lxRoomGrid');
+    grid.classList.toggle('few', shown.length < 5);
+    grid.style.setProperty('--n', shown.length);
+    grid.replaceChildren(...shown.map(sc=>{
+      const b = document.createElement('button'), img = document.createElement('img'), cap = document.createElement('span');
+      b.type = 'button';
+      b.className = 'lx-room';
+      b.setAttribute('aria-label', 'כניסה אל ' + sc.title + ' בסיור 360°');
+      img.src = intro.stills[sc.id];
+      img.alt = '';
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      const t = document.createElement('b'), a = document.createElement('small'), tag = document.createElement('i');
+      t.textContent = sc.title;
+      a.textContent = sc.info && sc.info.area ? 'כ-' + sc.info.area + ' מ״ר' : '';
+      tag.textContent = '360°';
+      cap.append(t, a);
+      b.append(img, cap, tag);
+      b.addEventListener('click', ()=>{
+        if (TI_FULL){ TI_FULL.open(sc.id); return; }
+        go('tourSection', 'center');
+        const open = ()=>{
+          const tv = TOUR_SHARED.tv;
+          if (tv.isLoaded && tv.isLoaded()){ tv.loadScene(sc.id); return; }
+          const once = ()=>{ tv.off('load', once); if (tv.getScene() !== sc.id) tv.loadScene(sc.id); };
+          tv.on('load', once);
+        };
+        // בלי הפתיח (intro פגום) ולפני שהסיור נטען: החלל שנבחר נפתח כשהסיור מוכן
+        if (TOUR_SHARED) open(); else window.addEventListener('shuk:tourready', open, { once: true });
+      });
+      return b;
+    }));
+    $('lxRooms').hidden = false;
+  }
+
+  if (intro.nearby.length){
+    $('lxNearList').replaceChildren(...intro.nearby.map(x=> kv(x.t, x.d)));
+    $('lxNear').hidden = false;
+  }
+
+  // סרגל הפרקים: קישור רק לפרק שמוצג כרגע, והפרק שבמסך מסומן
+  const nav = $('lxChap'), links = nav.querySelector('.lx-links');
+  // שני הסיורים אינם בעמוד (הם נפתחים מהתמונה הראשית, property.html), ולכן הפרק שלהם פותח אותם במסך מלא
+  const OPEN = {
+    tourSection: ()=> TI_FULL ? TI_FULL.open() : go('tourSection', 'center'),
+    tour3dSection: ()=> t3Expand(true),
+  };
+  const CHAPTERS = [['הדירה', 'descSection'], ['הסיור', 'tourSection'], ['החדרים', 'lxRooms'], ['תלת-ממד', 'tour3dSection'],
+                    ['מפה', 'mapSection'], ['הסביבה', 'lxNear'], ['יועץ הנכס', 'inquiryForm'], ['עסקאות', 'dealsSection']];
+  /* בסדר של העמוד: המפה לפני "הסביבה", והעסקאות אחרי עמודת הצד (המחשבון) - 13.12.2026, property.html */
+  const items = CHAPTERS.map(([label, id])=>{
+    const a = document.createElement('a');
+    a.href = '#' + id;
+    a.textContent = label;
+    a.addEventListener('click', e=>{ e.preventDefault(); OPEN[id] ? OPEN[id]() : go(id, id === 'inquiryForm' ? 'center' : 'start'); });
+    links.appendChild(a);
+    return { a, id };
+  });
+  // משנים רק כשהערך שונה: השמה של אותו hidden היא מוטציה בעצמה, והמשקיף שלמטה היה רץ בלולאה
+  const sync = ()=>{
+    items.forEach(({ a, id })=>{ const el = $(id), off = !el || !!el.closest('[hidden]'); if (a.hidden !== off) a.hidden = off; });
+    const no3d = $('tour3dSection').hidden;   // כפתור התלת-ממד בתמונה הראשית: רק כשיש דגם
+    if ($('lx3d').hidden !== no3d) $('lx3d').hidden = no3d;
+  };
+  sync();
+  // הפרקים נחשפים כשהטעינה שלהם מסתיימת (עסקאות, מפה, תלת-ממד): מסנכרנים על כל שינוי של hidden
+  new MutationObserver(sync).observe($('propertyContent') || document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  $('lxChapPrice').textContent = pp.num;
+  $('lxChapVisit').addEventListener('click', ()=> openInquiry(false));
+  nav.hidden = false;
+  if ('IntersectionObserver' in window){
+    const io = new IntersectionObserver(es=>{
+      es.forEach(e=>{ if (e.isIntersecting) items.forEach(({ a, id })=> a.classList.toggle('on', id === e.target.id)); });
+    }, { rootMargin: '-45% 0px -50% 0px' });
+    // שני הסיורים קבועים בראש המסך (בלתי נראים), והמשקיף היה מסמן אותם תמיד
+    items.forEach(({ id })=>{ const el = $(id); if (el && !OPEN[id]) io.observe(el); });
+  }
+}
+
+/* כרטיס החדר שעל התמונה: מתחלף עם החלל, ודועך בזמן גרירה כדי לא להסתיר את מה שמסתכלים עליו */
+const SVG_NS = 'http://www.w3.org/2000/svg';
+/* מצולעי החדרים של intro.plan בתוך svg של 0-100. קבוצה אחת לכל חלל, כי לחדר יכולים להיות כמה מלבנים */
+function drawPlanRooms(svg, rooms){
+  const groups = {};
+  rooms.forEach(r=>{
+    let g = groups[r.scene];
+    if (!g){ g = groups[r.scene] = document.createElementNS(SVG_NS, 'g'); g.dataset.scene = r.scene; svg.appendChild(g); }
+    const poly = document.createElementNS(SVG_NS, 'polygon');
+    poly.setAttribute('points', r.pts.map(q => q.join(',')).join(' '));
+    g.appendChild(poly);
+  });
+  return groups;
+}
+
+/* מפה קטנה בפינה של הצופה: החדר הנוכחי מסומן, ולחיצה על חדר אחר עוברת אליו. אותה תוכנית של הפתיח,
+   חתוכה סביב הדירה. מוסתרת עד שהפנורמה נטענה, כדי שלא תפעיל מעבר חלל לפני שהסיור התחיל */
+function wireTourMinimap(viewer, plan){
+  if (!plan) return;
+  const rooms = plan.rooms;
+  const xs = rooms.flatMap(r => r.pts.map(q => q[0])), ys = rooms.flatMap(r => r.pts.map(q => q[1]));
+  const x0 = Math.max(0, Math.min(...xs) - 2), x1 = Math.min(100, Math.max(...xs) + 2);
+  const y0 = Math.max(0, Math.min(...ys) - 2), y1 = Math.min(100, Math.max(...ys) + 2);
+  const bw = x1 - x0, bh = y1 - y0;
+  const box = document.createElement('div'), inner = document.createElement('div'), img = document.createElement('img');
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  box.className = 'tour-mini';
+  box.hidden = true;
+  box.style.aspectRatio = `${bw * 16} / ${bh * 9}`;
+  inner.className = 'tm-inner';
+  Object.assign(inner.style, { width: 1e4 / bw + '%', height: 1e4 / bh + '%', left: -x0 * 100 / bw + '%', top: -y0 * 100 / bh + '%' });
+  img.src = plan.src;
+  img.alt = '';
+  img.loading = 'lazy';
+  svg.setAttribute('viewBox', '0 0 100 100');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  inner.append(img, svg);
+  box.append(inner);
+  viewer.getContainer().appendChild(box);
+  const groups = drawPlanRooms(svg, rooms);
+  const show = id => Object.keys(groups).forEach(k => groups[k].classList.toggle('cur', k === id));
+  viewer.on('load', ()=>{ box.hidden = false; show(viewer.getScene()); });
+  viewer.on('scenechange', show);
+  // גרירה על המפה אינה גרירה של הפנורמה
+  ['pointerdown', 'mousedown', 'touchstart', 'wheel'].forEach(t => box.addEventListener(t, e => e.stopPropagation(), { passive: true }));
+  svg.addEventListener('click', e=>{
+    const id = e.target.closest('[data-scene]')?.dataset.scene;
+    if (id && id !== viewer.getScene()) viewer.loadScene(id);
+  });
+}
+
+function wireTourCard(viewer, scenes, firstScene, card = document.getElementById('tourCard')){
+  const infoOf = {};
+  scenes.forEach(s=>{ if (s.info) infoOf[s.id] = { title: s.title, ...s.info }; });
+  if (!card || !Object.keys(infoOf).length) return;
+  /* בתוך מכל הצופה, כדי שיישאר גלוי גם במסך מלא */
+  const stage = viewer.getContainer();
+  stage.appendChild(card);
+  const [title, area, line, chips] = ['.tc-title', '.tc-area', '.tc-line', '.tc-chips'].map(q=> card.querySelector(q));
+  const show = id=>{
+    const info = infoOf[id];
+    card.hidden = !info;
+    stage.classList.toggle('tc-on', !!info);
+    if (!info) return;
+    title.textContent = info.title;
+    area.textContent = info.area ? `כ-${info.area.toLocaleString('he-IL', { maximumFractionDigits:1 })} מ״ר` : '';
+    line.textContent = info.line || '';
+    chips.replaceChildren(...info.features.map(f=> tourSpan('', f)));
+  };
+  show(firstScene);
+  viewer.on('scenechange', show);
+  const undim = ()=> card.classList.remove('tc-dim');
+  stage.addEventListener('pointerdown', e=>{ if (!e.target.closest('.pnlm-controls-container, .pnlm-hotspot-base, .tour-mini')) card.classList.add('tc-dim'); });
+  stage.addEventListener('pointerup', undim);
+  stage.addEventListener('pointercancel', undim);
+  stage.addEventListener('pointerleave', undim);
+}
+
+/* קריינות לחלל: **מושתקת כברירת מחדל** ומתחילה רק בלחיצה על הרמקול (דפדפנים
+   חוסמים ניגון אוטומטי, וגולש/ת שלא ביקש/ה קול לא צריך/ה לקבל אותו). הקובץ
+   נבנה מראש - קריינות ומוזיקת רקע - והוא יורד רק אחרי הלחיצה הראשונה. בכל
+   מעבר חלל הקריינות הקודמת נעצרת והחדשה מתחילה, אם יש לחלל קובץ. */
+/* הקריינות: אלמנט אחד לכל הדף, שמשרת גם את הסיור שבדף וגם את החדר במסך המלא (TOUR_NARR).
+   ‏at(id) - החלל שעל המסך עכשיו; stop() - אין חלל על המסך. בדף התצוגה (body.lux) היא דלוקה
+   כברירת מחדל, ובשאר הדפים מושתקת עד הלחיצה. דפדפן אינו מנגן קול לפני מחווה של הגולש/ת, ולכן
+   האלמנט נוצר ונפתח (unlock) בלחיצה - בכפתור, או בלחיצה שפותחת את הסיור במסך מלא. ב-iOS אלמנט
+   חדש שמנגן בלי מחווה נחסם, ולכן במעבר חלל רק מחליפים לו מקור */
+let TOUR_NARR = null;
+function wireTourSound(viewer, scenes, firstScene){
+  const btns = [document.getElementById('tourSoundBtn'), document.getElementById('tiSound')].filter(Boolean);
+  const audioOf = {};
+  scenes.forEach(s=>{ if (s.audio) audioOf[s.id] = s.audio; });
+  if (!Object.keys(audioOf).length) return;
+  const lux = document.body.classList.contains('lux');
+  let el = null, on = lux, cur = null;
+  const unlock = ()=>{
+    if (el) return;
+    el = new Audio();
+    // קובץ שקט בתוך המחווה: מכאן האלמנט רשאי לנגן גם כשהחדר נפתח אחרי האנימציה
+    el.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+    el.play().catch(()=>{});
+  };
+  const play = ()=>{
+    if (el) el.pause();
+    if (!on || !cur || !audioOf[cur]) return;
+    if (!el) el = new Audio();   // בלי מחווה קודמת הניגון נחסם, והכפתור חוזר למושתק
+    el.src = audioOf[cur];
+    // ‏AbortError הוא רק חלל שהוחלף באמצע הטעינה (גם at כפול: openRoom ו-scenechange) - לא חסימה
+    el.play().catch(e=>{ if (e && e.name === 'AbortError') return; on = false; paint(); });
+  };
+  const paint = ()=> btns.forEach(btn=>{
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.querySelector('i').textContent = on ? '🔊' : '🔇';
+  });
+  TOUR_NARR = {
+    unlock,
+    at(id){ if (id === cur && el && !el.paused) return; cur = id; play(); },
+    // יציאה מהחדר במסך המלא: בדף רגיל הקריינות חוזרת לסיור שבדף (אותו חלל - לא מתחילה מחדש)
+    stop(){
+      const back = lux ? null : (viewer.getScene && viewer.getScene()) || null;
+      if (back === cur) return;
+      cur = back; play();
+    },
+  };
+  btns.forEach(btn=>{
+    btn.addEventListener('click', e=>{ e.stopPropagation(); on = !on; unlock(); paint(); play(); });
+    btn.hidden = false;
+  });
+  // הסיור שבדף: החלל שלו נחשב "על המסך" מהטעינה. בדף התצוגה הסקציה מוסתרת, והקריינות שייכת לחדר במסך המלא
+  if (!lux){
+    cur = firstScene;
+    viewer.on('scenechange', id=> TOUR_NARR.at(id));
+  }
+  window.addEventListener('pagehide', ()=>{ if (el) el.pause(); });
+  paint();
+  document.getElementById('tourActions').hidden = false;
 }
 
 // אותו דפוס של כפתור ההדמיות: הוא רק מוביל לסקציה שכבר קיימת בעמוד
@@ -1524,11 +2215,56 @@ async function initPropertyMap(p, addressText){
       note.textContent = addressText || '';
     }
     propMapReady = true;
+    mountArea3d(p);
   } catch(e){
     console.warn('מפת הנכס לא נטענה:', e);
     section.hidden = true;
   }
 }
+
+/* הסביבה בתלת-ממד (docs/area-3d.md): לנכס שהסוכן/ת פרסם/ה לו נקודות עניין (property_area_get מחזירה null
+   לכל השאר, ושגיאה לפני שהמיגרציה רצה - ואז נשארת המפה הרגילה) המסגרת נפתחת בהדמיה, והכפתור מחליף למפה.
+   ההדמיה (ספריית 3D ואריחים) נטענת רק כאן, כלומר כשהמפה עצמה נטענת - קרוב לסקציה */
+async function mountArea3d(p){
+  try{
+    const { data, error } = await sbClient().rpc('property_area_get', { p_property_id: p.id });
+    if (error || !data || !data.published || !(data.pois || []).length) return;
+  } catch(_){ return; }
+  const frame = document.querySelector('#mapSection .map-frame');
+  if (!frame || frame.querySelector('.map-area3d')) return;
+  const f = document.createElement('iframe');
+  f.className = 'map-3d'; f.title = 'הסביבה בתלת-ממד';
+  f.src = '/area3d?p=' + encodeURIComponent(p.id) + '&embed=1&inline=1';
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'map-area3d';
+  const show3d = on => {
+    frame.classList.toggle('is-3d', on);
+    btn.textContent = on ? '🗺️ מפה רגילה' : '🏙️ הסביבה בתלת-ממד';
+  };
+  btn.addEventListener('click', ()=> show3d(!frame.classList.contains('is-3d')));
+  frame.append(f, btn);
+  show3d(true);
+}
+function openArea3d(id){
+  let ov = document.getElementById('area3dOverlay');
+  if (!ov){
+    ov = document.createElement('div'); ov.id = 'area3dOverlay'; ov.className = 'a3-overlay';
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'הסביבה בתלת-ממד');
+    const f = document.createElement('iframe'); f.title = 'הסביבה בתלת-ממד';
+    ov.appendChild(f); document.body.appendChild(ov);
+  }
+  ov.querySelector('iframe').src = '/area3d?p=' + encodeURIComponent(id) + '&embed=1';
+  ov.hidden = false; document.body.style.overflow = 'hidden';
+  ov.querySelector('iframe').focus();
+}
+function closeArea3d(){
+  const ov = document.getElementById('area3dOverlay');
+  if (!ov || ov.hidden) return;
+  ov.hidden = true; ov.querySelector('iframe').src = 'about:blank'; document.body.style.overflow = '';
+  document.querySelector('.map-area3d')?.focus({ preventScroll:true });
+}
+window.addEventListener('message', e=>{ if (e.origin === location.origin && e.data === 'a3-close') closeArea3d(); });
+document.addEventListener('keydown', e=>{ if (e.key === 'Escape') closeArea3d(); });
 
 function mapFullOpen(){
   const p = currentProperty;
@@ -1553,7 +2289,11 @@ function mapFullClose(){
   const btn = document.getElementById('mapExpandBtn');
   if (btn) btn.focus();
 }
-document.getElementById('mapExpandBtn').addEventListener('click', mapFullOpen);
+/* במצב התלת-ממד ההגדלה פותחת את ההדמיה במסך מלא, ובמפה הרגילה את המפה */
+document.getElementById('mapExpandBtn').addEventListener('click', ()=>{
+  const p = currentProperty;
+  if (p && document.querySelector('#mapSection .map-frame.is-3d')) openArea3d(p.id); else mapFullOpen();
+});
 document.getElementById('mapFullClose').addEventListener('click', mapFullClose);
 document.addEventListener('keydown', (e)=>{
   if (e.key === 'Escape' && document.getElementById('mapFull').classList.contains('open')) mapFullClose();
@@ -1923,28 +2663,48 @@ function startTour3d(tour){
   close.addEventListener('click', ()=> t3Expand(false));
   stage.append(close);
 }
-function t3Expand(on){
+let t3Fit = ()=>{};
+/* ‏history: במסך מלא נוספת רשומה, ו"אחורה" בטלפון סוגר את הסיור ולא יוצא מהדף (כמו TI_FULL).
+   replace: כשהסיור נפתח מתוך הפתיח במסך מלא, הרשומה שלו מוחלפת ולא נוספת. fromHistory: הסגירה באה מ"אחורה" */
+function t3Expand(on, { replace = false, fromHistory = false } = {}){
   const stage = document.getElementById('tour3dStage'), slot = document.getElementById('tour3dSlot');
   if (!stage || !slot || stage.classList.contains('t3-full') === on) return;
-  const calm = t3Calm(), W = window.innerWidth, H = window.innerHeight;
+  // הסגירה מונפשת, והמחלקה יורדת רק בסופה: "אחורה" שמגיע באמצע (גם זה שהסגירה עצמה שלחה) אינו סוגר שוב
+  if (!on && stage.dataset.closing) return;
+  // בדף התצוגה הסקציה מחוץ למסך, ואין ממנה מה להרחיב: בלי האנימציה
+  const calm = t3Calm() || document.body.classList.contains('lux'), W = window.innerWidth, H = window.innerHeight;
   const clip = r => `inset(${Math.max(0, r.top)}px ${Math.max(0, W - r.right)}px ${Math.max(0, H - r.bottom)}px ${Math.max(0, r.left)}px round 18px)`;
   const full = 'inset(0px 0px 0px 0px round 0px)', ease = 'cubic-bezier(.2,.85,.2,1)';
   if (on){
+    // הכניסה בגלילה (t3-in) מסירה את ה-transform של הסקציה. מסך מלא שנפתח לפני שגללו אליה (מהתמונה הראשית)
+    // היה נשאר כלוא בתוכה: ‏position:fixed בתוך אב עם transform נמדד ביחס אליו
+    document.getElementById('tour3dSection').classList.add('t3-in');
+    try{ replace ? history.replaceState({ t3Full: 1 }, '') : history.pushState({ t3Full: 1 }, ''); }catch(_){}
     if (!stage.querySelector('iframe')) document.getElementById('tour3dStart').click();
     const r = stage.getBoundingClientRect();
     slot.style.height = r.height + 'px';   // המקום נשמר בעמוד כשהסטייג' יוצא ממנו
     document.body.classList.add('t3-lock');
+    /* גובה אמיתי של האזור הנראה: בדפדפן נייד 100dvh כולל לעיתים את סרגל הדפדפן, והסרגל התחתון של הסיור נחתך */
+    const vv = window.visualViewport;
+    t3Fit = ()=>{ stage.style.setProperty('--t3h', Math.round(vv ? vv.height : window.innerHeight) + 'px'); stage.style.top = Math.round(vv ? vv.offsetTop : 0) + 'px'; };
+    t3Fit(); (vv || window).addEventListener('resize', t3Fit); if (vv) vv.addEventListener('scroll', t3Fit);
     stage.classList.add('t3-full');
     if (!calm) stage.animate([{ clipPath: clip(r) }, { clipPath: full }], { duration: 560, easing: ease });
     const c = stage.querySelector('.t3-close'); if (c) c.focus({ preventScroll:true });
   } else {
-    const done = ()=>{ try{ stage.getAnimations().forEach(x=>x.cancel()); }catch(_){} stage.classList.remove('t3-full'); document.body.classList.remove('t3-lock'); slot.style.height = ''; document.getElementById('tour3dExpand').focus({ preventScroll:true }); };
+    if (!fromHistory && history.state && history.state.t3Full) history.back();
+    stage.dataset.closing = '1';
+    const done = ()=>{ delete stage.dataset.closing; { const vv = window.visualViewport; (vv || window).removeEventListener('resize', t3Fit); if (vv) vv.removeEventListener('scroll', t3Fit); stage.style.removeProperty('--t3h'); stage.style.removeProperty('top'); } try{ stage.getAnimations().forEach(x=>x.cancel()); }catch(_){} stage.classList.remove('t3-full'); document.body.classList.remove('t3-lock'); slot.style.height = ''; (document.body.classList.contains('lux') ? document.getElementById('lx3d') : document.getElementById('tour3dExpand')).focus({ preventScroll:true }); };
     if (calm){ done(); return; }
     const a = stage.animate([{ clipPath: full }, { clipPath: clip(slot.getBoundingClientRect()) }], { duration: 440, easing: 'cubic-bezier(.5,0,.2,1)', fill: 'forwards' });
     a.onfinish = done; a.oncancel = done;
   }
 }
 document.addEventListener('keydown', e=>{ if (e.key === 'Escape' && document.getElementById('tour3dStage')?.classList.contains('t3-full')) t3Expand(false); });
+window.addEventListener('popstate', e=>{
+  if (document.getElementById('tour3dStage')?.classList.contains('t3-full')) t3Expand(false, { fromHistory: true });
+  else if (e.state && e.state.t3Full) history.back();   // "קדימה" אל סיור שכבר נסגר
+});
 /* המקלדת בתוך ה-iframe לא מגיעה ל-document של העמוד, ולכן הסיור שולח הודעה */
 window.addEventListener('message', e=>{ if (e.origin === location.origin && e.data === 't3-esc' && document.getElementById('tour3dStage')?.classList.contains('t3-full')) t3Expand(false); });
 function mountTour3d(tour){
@@ -1966,6 +2726,16 @@ function mountTour3d(tour){
     io.observe(section);
   } else loadPoster();
   section.hidden = false;
+  // מסיור 360° אל סיור ההליכה באותה דירה
+  const walk = document.getElementById('tourWalkBtn');
+  if (walk){
+    if (!walk.dataset.bound){
+      walk.dataset.bound = '1';
+      walk.addEventListener('click', ()=>{ section.scrollIntoView({ behavior:'smooth', block:'start' }); startTour3d(tour); });
+    }
+    walk.hidden = false;
+    document.getElementById('tourActions').hidden = false;
+  }
   // כניסה בגלילה: הכרטיס עולה ונעצר במקומו כשהוא מתקרב למסך (בלי IntersectionObserver הוא מופיע מיד)
   if ('IntersectionObserver' in window && !t3Calm()){
     const rv = new IntersectionObserver(es=>{ if (es.some(e=> e.isIntersecting)){ rv.disconnect(); section.classList.add('t3-in'); } }, { threshold:.12 });
@@ -1994,7 +2764,8 @@ function mountTour3d(tour){
     watchHeroPriceWidth();
   }
   // ‏#viz (התגית "הדמיית AI" בדף הבית) ו-#tour3d: ישר לסיור
-  if (location.hash === '#viz' || location.hash === '#tour3d') setTimeout(()=> section.scrollIntoView({ block:'start' }), 300);
+  // בדף התצוגה הסקציה אינה בעמוד: הכפתור "סיור תלת-ממד" כבר במסך הראשון
+  if ((location.hash === '#viz' || location.hash === '#tour3d') && !document.body.classList.contains('lux')) setTimeout(()=> section.scrollIntoView({ block:'start' }), 300);
 }
 
 /* ---------- רצועת ההדמיות של הנכס ----------
@@ -3236,9 +4007,10 @@ function hoodPageHref(p){
   const slug = AFULA_HOOD_SLUGS[name];
   return slug ? '/n/afula/' + encodeURIComponent(slug) : '';
 }
-function publicAddressHtml(p){
+// ‏noStreet: בדף התצוגה הרחוב כבר בכותרת ("... באדמונית 5"), ושורת הכתובת שמתחתיה רק חזרה עליו
+function publicAddressHtml(p, noStreet){
   const hood = publicNeighborhoodName(p) || (p && p.sales_area) || '';
-  const line = publicStreetLine(p);
+  const line = noStreet ? '' : publicStreetLine(p);
   const href = hoodPageHref(p);
   const bits = [];
   if (line) bits.push(escapeHtml(line));
@@ -3267,11 +4039,12 @@ var AFULA_HOOD_SLUGS = {
   'רובע יזרעאל': 'רובע-יזרעאל'
 };
 
-/* עפולה מובילה לדף העיר, בכל סוג עסקה. אותו נתיב כמו cityCrumbPath ב-og-tags.ts. */
+/* עפולה מובילה ל-/afula, וטבריה ל-/n/tiberias. אותו נתיב כמו cityCrumbPath ב-og-tags.ts. */
 function cityCrumbPath(p){
   var city = String((p && p.city) || '').trim();
-  if (city !== 'עפולה') return '';
-  return '/afula';
+  if (city === 'עפולה') return '/afula';
+  if (city === 'טבריה') return '/n/tiberias';
+  return '';
 }
 
 /* פירור גלוי. אותו סדר כמו BreadcrumbList: האתר, העיר, השכונה, המודעה.
@@ -3500,7 +4273,9 @@ function renderProperty(p){
   }
   // השורה מוצגת גם בלי מספר מודעה: כפתור גודל הטקסט יושב בה
   document.getElementById('listingNo').hidden = false;
-  const addressText = publicAddressHtml(p);
+  // הרחוב יורד רק כשהכותרת באמת אומרת אותו (כותרת חופשית של היועץ/ת אינה)
+  const streetLine = publicStreetLine(p);
+  const addressText = publicAddressHtml(p, document.body.classList.contains('lux') && !!streetLine && publicTitle(p).includes(streetLine));
   const addressEl = document.getElementById('propAddress');
   addressEl.innerHTML = addressText ? ICON.pin + `<span>${addressText}</span>` : '';
   renderPropCrumbs(p);
@@ -3551,7 +4326,8 @@ function renderProperty(p){
 
   // המפה נטענת ברקע: היא דורשת בדיקת זכאות נוספת מול ה-DB, ואין סיבה שהיא
   // תעכב את רינדור הנכס עצמו.
-  initPropertyMap(p, addressText);
+  // טקסט ולא ה-HTML של השורה: המפה כותבת אותו ב-textContent ובכותרת המסך המלא
+  initPropertyMap(p, publicAddressText(p));
 
   document.getElementById('loadingState').style.display = 'none';
   document.getElementById('propertyContent').style.display = 'block';
@@ -3808,6 +4584,21 @@ function initFinBtn(p){
    עובדות, בלי "מעל/מתחת למחיר": המחיר למ"ר של הנכס וחציון העסקאות מוצגים
    זה ליד זה והגולש/ת משווה. הפונקציה חסרה (האתר עלה לפני המיגרציה) או
    נכשלת - הבלוק נשאר מוסתר. docs/cma.md. */
+/* מקום העסקאות לפי רוחב: בטלפון (עמודה אחת) הן איבר ברשת אחרי עמודת הצד, כלומר מתחת למחשבון המשכנתא; מ-760px
+   (שתי עמודות) הן עוברות לסוף עמודת התוכן. כאיבר בשורה השנייה של הרשת הן התחילו רק אחרי סוף עמודת הצד, ומעליהן
+   נשאר חלל לבן כשהיא ארוכה מהתוכן (ההערה ליד .content-col ב-property.html) */
+(function placeDeals(){
+  /* scripts/property_hero_video_test.ts מריצה את הקובץ עם document חלקי, בלי querySelector ובלי matchMedia */
+  if (typeof document.querySelector !== 'function' || typeof matchMedia !== 'function') return;
+  const deals = document.getElementById('dealsSection'), grid = document.querySelector('.content-grid');
+  const main = document.querySelector('.content-col .main-col');
+  if (!deals || !grid || !main) return;
+  const mq = matchMedia('(min-width:760px)');
+  const put = ()=>{ const to = mq.matches ? main : grid; if (deals.parentElement !== to) to.appendChild(deals); };
+  put();
+  mq.addEventListener ? mq.addEventListener('change', put) : mq.addListener(put);
+})();
+
 async function loadRecentDeals(p){
   const sec = document.getElementById('dealsSection');
   if (!sec || !p || p.deal_type === 'rent' || !window.supabase) return;

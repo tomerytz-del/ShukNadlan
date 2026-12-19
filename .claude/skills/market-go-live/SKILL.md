@@ -76,6 +76,11 @@ description: הדלקת שוק מקומי לגולשים באתר שוק נדל�
 | `sitemap.xml` | - | `<url><loc>https://shuknadlan.co.il/haifa</loc></url>` |
 | `sitemap.xml`, לכל עיר של השוק שיש לה דפי נחיתה (‏`CITIES` ב-`assets/silo-render.js`, לפי `market`) | - | `/haifa/בתים-פרטיים`, `/haifa/דירות-גן`, `/haifa/דירות-3-חדרים`, `/haifa/מתווכים`; בקריות - ארבע השורות לכל אחת מארבע הערים (‏`/kiryat-ata/…` וחברותיה) |
 | `agents.html`, `agencies.html` (פסקת הפתיחה, `p.lede`) | - | קישור אל `/{עיר}/מתווכים` לכל עיר של השוק («המתווכים בחיפה») |
+| `assets/og-{slug}.png` ו-`ogImage` בשוק ב-`assets/markets.js` | - | כרטיס שיתוף 1200×630 עם שם השוק. בלעדיו הקישור בוואטסאפ מציג את הכרטיס של עפולה ("בעפולה והעמק"), כי `index.html` נושא אותו - כך טבריה ב-15.12.2026. ‏`markets_test.ts` נכשל על שוק חי בלי תמונה. הכרטיס של טבריה נבנה מ-HTML ב-Playwright על הלוגו `assets/logo-shuknadlan.png`, ונדחס ל-256 צבעים (כ-100KB) |
+| `netlify/edge-functions/home-listings.ts`, ‏`config.path` | `["/", "/index.html", ...]` | כתובת השוק. בלעדיה ה-HTML של השרת יוצא בלי רשימת נכסים ובלי `ItemList` - כך `/tiberias` עד 16.12.2026. ‏`home_listings_test.ts` נכשל על שוק חי שחסר |
+| `links` בשוק ב-`assets/markets.js` | - | `/deals/{עיר}` ודפי הנחיתה של העיר. ‏`market-pages.ts` מוסיף אותם לבלוק השכונות בפוטר, גם כשהשכונות לא נטענו; בלעדיהם אין מהדף קישור לעסקאות |
+| `llms.txt` (‏"דפי נחיתה") | - | שורה לשוק. ‏`check_ai_visibility.py` דורש כל כתובת ב-sitemap |
+| `markets.html` | "נפתחים בקרוב" | "באוויר", ושורת הסיכום (`check_markets.py`) |
 דפי הנחיתה של העיר כבר קיימים ויוצאים עם `noindex` עד ההדלקה
 (‏`landingIndexable`); ‏`check_canonical.py` נכשל אם השורות שלהם חסרות
 אחרי `live: true`, או קיימות לפניו. ‏`docs/search-landing-pages.md`.

@@ -133,6 +133,7 @@ const shared = globalThis as unknown as {
     pressDocumentTitle: (a: Record<string, unknown>) => string;
     pressDescription: (a: Record<string, unknown>) => string;
     pressJsonLd: (a: Record<string, unknown>, canonical: string) => Record<string, unknown>;
+    guideAbout: (a: Record<string, unknown>, origin: string) => Record<string, unknown> | null;
   };
   ShukAgencyAbout: { paragraphs: (a: Record<string, unknown>) => string[] };
   ShukAgencyPlace?: {
@@ -619,12 +620,14 @@ const AFULA_HOODS: Record<string, string> = {
   "רובע יזרעאל": "רובע-יזרעאל",
 };
 
-/* עפולה מצביעה לדף העיר, בכל סוג עסקה. אותו נתיב ב-listingCrumbHtml
-   וב-renderPropCrumbs ב-assets/property.js. */
+/* עפולה מצביעה ל-/afula, וטבריה ל-/n/tiberias (דף העיר; /tiberias הוא השוק).
+   אותו נתיב ב-listingCrumbHtml וב-renderPropCrumbs ב-assets/property.js.
+   עיר בלי דף נשארת בלי יעד, כדי לא לפסול את ה-BreadcrumbList. */
 function cityCrumbPath(p: Record<string, unknown>): string {
   const city = String(p.city || "").trim();
-  if (city !== "עפולה") return "";
-  return "/afula";
+  if (city === "עפולה") return "/afula";
+  if (city === "טבריה") return "/n/tiberias";
+  return "";
 }
 
 /* ‏BreadcrumbList דורשת `item` לכל פריט חוץ מהאחרון, ופריט אמצעי בלי כתובת
@@ -1290,7 +1293,7 @@ async function propertyPartsLegacy(id: string): Promise<PropertyParts | "missing
     "move_in_date,move_in_soon,project_status,furniture_details,maintenance_fee,arnona,features," +
     "air_directions,living_room_sqm," +
     "mamad_location,storage_location,restrooms_location,agent_id,agent2_name,agencies!properties_agency_id_fkey(name,slug,logo_url)," +
-    "video_url,video_poster_url,city_id,lat,lng";
+    "video_url,video_poster_url,city_id,lat,lng,has_virtual_tour";
   const base = `properties?id=eq.${encodeURIComponent(id)}&status=eq.active&select=`;
   let got = await sbFetch(base + encodeURIComponent(cols));
   // האתר עולה לפני המיגרציה. עמודה חסרה היא 400, לא "אין נכס".
@@ -1404,6 +1407,10 @@ async function propertyMeta(id: string, canonical: string, timing?: Timing): Pro
     ],
     addClass: similarHtml ? [{ id: "similarSection", className: "is-hood" }] : undefined,
     paint: heroPaint(p),
+    /* דירה חדשה מקבלן עם סיור עשויה להפוך לדף התצוגה (mountLux ב-assets/property.js), וההחלטה
+       נופלת בדפדפן. עד אז הגלריה הרגילה מוסתרת (property.html, ‏lux-wait) במקום להבהב עם תמונות
+       התוכנית. ה-JS מוריד את המחלקה בכל מקרה, וה-CSS חושף לבד אחרי 3 שניות */
+    bodyClass: p.condition === "new_from_contractor" && p.has_virtual_tour === true ? "lux-wait" : undefined,
     noindex: offMarket,
     noStore: parts.legacy,
     attrs: agencySlugOf(p)
@@ -2149,6 +2156,8 @@ async function articleMeta(key: string): Promise<MetaResult> {
   if (publishedAt) article.datePublished = publishedAt;
   if (updatedAt && updatedAt !== publishedAt) article.dateModified = updatedAt;
   if (wordCount) article.wordCount = wordCount;
+  const aboutPlace = shared.ShukArticleBody.guideAbout(a, SITE);
+  if (aboutPlace) article.about = aboutPlace;
 
   /* ‏גוף הכתבה עצמו - הטקסט שמנוע AI יצטט. אותו HTML ש-renderBody מכניס
      (‏ShukArticleBody.html): מבנה, בריחה, וקישורי http(s). גוף שנכתב

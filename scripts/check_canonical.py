@@ -126,6 +126,7 @@ PRIVATE = {
     "plan",
     # ‏הסיור התלת-ממדי: צופה ועורך לפי ?m=, לא דף תוכן (docs/plan-3d-tour.md)
     "tour3d",
+    "area3d",
     # ‏דף הלחיצה על פוסט בביקוש הפתוח - קישור עם טוקן מגבריאלה (docs/scraped-leads.md)
     "demand",
     # ‏דוח ה-CMA מגבריאלה - קישור עם טוקן (docs/cma.md, "הקישור לדוח")
@@ -526,6 +527,17 @@ def check_landing(locs: list[str]) -> list[str]:
     return problems
 
 
+def hub_urls() -> set[str]:
+    """‏דפי עיר שמעטפתם אינה הקובץ בשם הזה: /afula הוא afula.html, ו-/n/tiberias
+    מגיע מאותה מעטפת כי /tiberias תפוס לדף השוק. check_sitemap לא יסמן
+    את השורה ב-sitemap כדף חסר. city-hub-page.ts."""
+    path = ROOT / "netlify" / "edge-functions" / "city-hub-page.ts"
+    if not path.exists():
+        return set()
+    config = path.read_text(encoding="utf-8").split("export const config")[-1]
+    return {SITE + p for p in re.findall(r'"(/[^"]+)"', config)}
+
+
 def market_urls() -> set[str]:
     """‏כתובות השווקים (‏/haifa) - אין להן קובץ משלהן, ‏index.html מגיש
     אותן דרך _redirects. ‏check_markets.py הוא שמוודא ששוק חי נמצא ב-sitemap
@@ -538,7 +550,7 @@ def market_urls() -> set[str]:
 
 def check_sitemap(pages: set[str], locs: list[str]) -> list[str]:
     """‏כתובת ב-sitemap שאין לה דף סטטי — שארית מדף שנמחק או שגיאת הקלדה."""
-    known = {page_url(n) for n in pages - DETAIL - PRIVATE} | market_urls() | broker_urls() | silo_urls()
+    known = {page_url(n) for n in pages - DETAIL - PRIVATE} | market_urls() | broker_urls() | silo_urls() | hub_urls()
     return [
         "<loc>%s</loc> — אין דף סטטי כזה בשורש" % loc
         for loc in locs

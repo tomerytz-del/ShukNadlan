@@ -345,7 +345,9 @@ resetLastGood();
   check("חיפה: canonical", html.includes('<link rel="canonical" href="https://shuknadlan.co.il/haifa/בתים-פרטיים">'));
   check("חיפה: השאילתה לפי העיר", urls.some((u) => u.includes("/properties?") && u.includes("city=eq." + encodeURIComponent("חיפה")))
     && !urls.some((u) => u.includes(encodeURIComponent("עפולה"))));
-  check("חיפה: משרדים לפי city_id", urls.some((u) => u.includes("/agencies?") && u.includes("city_id=eq.751fcf13-a02b-4370-97a5-fc4ec42ea4fe")));
+  check("חיפה: משרדים לפי שוק", urls.some((u) => u.includes("/agencies?") && u.includes("service_markets"))
+    && urls.some((u) => u.includes("market_slug=eq.haifa"))
+    && !urls.some((u) => u.includes("/agencies?") && u.includes("city_id=eq.")));
   check("חיפה: קישורים", html.includes('href="/deals/haifa"') && html.includes("/n/haifa/" + encodeURIComponent("נווה-שאנן"))
     && html.includes('href="/haifa/מתווכים"') && html.includes('href="/haifa/דירות-גן"') && html.includes('href="/haifa">חיפה והסביבה</a>'));
   check("חיפה: החיפוש של חיפה", html.includes('id="landAll"') && /id="landAll"[^>]*href="\/haifa\?deal=sale/.test(html)
@@ -507,6 +509,21 @@ resetLastGood();
     && html.includes("<title>דירות למכירה במגדל העמק | שוק נדל״ן</title>")
     && html.includes("562 עסקאות")
     && urls.some((u) => u.includes("city=eq." + encodeURIComponent("מגדל העמק"))));
+}
+
+{
+  // ‏טבריה: השוק חי (מ-15.12.2026), ולכן בניגוד לנוף הגליל הדף לאינדקס.
+  const TIB = SITE + "/tiberias/" + encodeURIComponent("דירות-למכירה");
+  const row = { ...ROWS[1], id: "tib-1", city: "טבריה", property_type: "דירה", rooms: 4 };
+  const res = await run(TIB, 200, [row]);
+  const html = await res.text();
+  check("טבריה: 200 בלי noindex", res.status === 200 && html.includes('data-ssr="1"')
+    && !/noindex/.test(html) && !res.headers.get("X-Robots-Tag"));
+  check("טבריה: כותרת, canonical ושאילתה", html.includes("<title>דירות למכירה בטבריה | שוק נדל״ן</title>")
+    && html.includes("702 עסקאות")
+    && html.includes(`<link rel="canonical" href="${TIB}">`)
+    && urls.some((u) => u.includes("city=eq." + encodeURIComponent("טבריה"))));
+  check("טבריה: רמז השוק", html.includes('<script>window.SHUK_MARKET={"slug":"tiberias"};</script>'));
 }
 
 {
@@ -673,6 +690,31 @@ function descOf(html: string): string {
   check("canonical עצמי בלי query", html.includes(`<link rel="canonical" href="${COMM}">`));
   const withQuery = await (await handler(new Request(COMM + "?type=offices&utm_source=g&gclid=x"), context())).text();
   check("canonical עצמי גם עם type ו-utm", withQuery.includes(`<link rel="canonical" href="${COMM}">`) && h1Of(withQuery) === h1Of(html));
+}
+
+{
+  resetLastGood();
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("agency_members_public") && url.includes("service_markets")) {
+      return new Response("no", { status: 500 });
+    }
+    if (url.includes("/properties?")) {
+      return new Response(JSON.stringify(ROWS), {
+        status: 200,
+        headers: { "content-type": "application/json", "content-range": "0-1/2" },
+      });
+    }
+    return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const res = await handler(new Request(SITE + PATH), context());
+  const html = await res.text();
+  check("כשל בהצהרות בדף נחיתה: 200 בלי שמירה", res.status === 200 && !/noindex/.test(html)
+    && html.includes('data-ssr="1"')
+    && html.includes("/property?id=p1")
+    && res.headers.get("Cache-Control") === "no-store"
+    && res.headers.get("Netlify-CDN-Cache-Control") === "no-store"
+    && !(res.headers.get("Netlify-CDN-Cache-Control") || "").includes("max-age=3600"));
 }
 
 if (failed) {

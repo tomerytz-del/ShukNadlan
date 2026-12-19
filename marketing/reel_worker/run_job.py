@@ -19,7 +19,7 @@
     ואם הוא חסר - funky_house (CC0) שבריפו, עם אזהרה בלוג.
 
 שני מקרים יוצאים בתבנית HyperFrames (‏marketing/reel_hf) ולא בתבנית D: בקשה
-לנכס עם תמונה ראשית לרוחב (‏template = HF ב-job_data), ורילס ש-Grok ביקש
+לנכס עם תמונה ראשית לרוחב (‏template = HF ב-job_data, סרטון 1920x1080), ורילס ש-Grok ביקש
 לשיווק (‏--property/--request, בלי בקשה ובלי חיוב).
 
 כל כישלון נגמר ב-action=fail, שמעביר את הבקשה ל-fal. הבקשה אינה נסגרת
@@ -30,6 +30,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
 import traceback
@@ -174,11 +175,12 @@ def fetch_music(data):
     return track
 
 
-def render_hf(data, wide=False, variant=None):
-    """רילס בתבנית HyperFrames (‏marketing/reel_hf). מחזיר (video, cover)."""
+def render_hf(data, landscape=False, variant=None):
+    """רילס בתבנית HyperFrames (‏marketing/reel_hf). מחזיר (video, cover).
+    landscape: סרטון 1920x1080 לנכס עם תמונה ראשית לרוחב; אחרת רילס 1080x1920."""
     sys.path.insert(0, os.path.join(os.path.dirname(HERE), "reel_hf"))
     import build as HF
-    res = HF.build_voiced(data, os.path.join(HERE, "hf_out"), render=True, wide=wide,
+    res = HF.build_voiced(data, os.path.join(HERE, "hf_out"), render=True, landscape=landscape,
                           variant=variant or None, track=fetch_music(data))
     print(f"voice: {res['voice']}")
     print(f"template: HF variant={res['variant']} duration={res['duration']}s")
@@ -221,14 +223,34 @@ def render_d(data):
     return video, os.path.join(rd, "cover_v4.jpg")
 
 
+def upload_light(urls, video):
+    """הגרסה הקלה של סרטון לרוחב: 720p ‏CRF 28 (‏9.2MB → כ-0.8MB לסרטון של 17 שניות; תמונות
+    וכיתוב שזזים לאט, ולכן ההבדל לא נראה בתא של דף הנכס). דף הנכס מנגן אותה בטלפון בלי
+    לחיצה (‏lightVideoSrc). כשל כאן אינו מפיל את הסרטון: הדף חוזר למלאה."""
+    out = os.path.splitext(video)[0] + "-m.mp4"
+    try:
+        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", video, "-vf", "scale=-2:720:flags=lanczos",
+                            "-c:v", "libx264", "-preset", "medium", "-crf", "28", "-profile:v", "high",
+                            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-ac", "2",
+                            "-movflags", "+faststart", out], capture_output=True, text=True, timeout=600)
+        if r.returncode:
+            raise RuntimeError(f"ffmpeg {r.returncode}: {r.stderr[-500:]}")
+        put_file(urls["mobile"]["signed_url"], out, "video/mp4")
+    except Exception as e:
+        print(f"::warning::light version skipped ({e}); the page falls back to the full video", file=sys.stderr)
+
+
 def upload(urls, video, cover):
     """השער עולה לפני הסרטון: request_status מדווח "מוכן" לפי הסרטון, ולכן כשהוא שם
-    השער כבר חייב להיות שם. מחזיר את נתיב השער, או None כשאין."""
+    השער כבר חייב להיות שם. הגרסה הקלה אחרי הסרטון (ולפני complete, שממנו הדף גוזר אותה),
+    כדי שהעלאה שנכשלה לא תשאיר אותה יתומה. מחזיר את נתיב השער, או None כשאין."""
     cover_path = None
     if cover and os.path.exists(cover):
         put_file(urls["cover"]["signed_url"], cover, "image/jpeg")
         cover_path = urls["cover"]["path"]
     put_file(urls["video"]["signed_url"], video, "video/mp4")
+    if urls.get("mobile"):
+        upload_light(urls, video)
     return cover_path
 
 
@@ -244,9 +266,10 @@ def render_request(property_id, request_id, variant):
 
 def render(job_id):
     data = call("job_data", {"job_id": job_id})
-    # ‏reel-producer קובע את התבנית: HF לנכס עם תמונה ראשית לרוחב (התמונות נשארות רחבות;
-    # תבנית D חותכת אותן לאורך), ‏D לכל השאר. כישלון בשתיהן הוא fail רגיל - המפיק הבא הוא fal.
-    video, cover = render_hf(data, wide=True) if data["job"].get("template") == "HF" else render_d(data)
+    # ‏reel-producer קובע את התבנית: HF לנכס עם תמונה ראשית לרוחב - סרטון 1920x1080, כמו
+    # היחס 16:9 שעל הבקשה (‏upload_urls נותן לו שם ‎marketing-wide-…‎, כדי שהאתר לא יציג
+    # אותו כרילס לאורך); ‏D לכל השאר. כישלון בשתיהן הוא fail רגיל - המפיק הבא הוא fal.
+    video, cover = render_hf(data, landscape=True) if data["job"].get("template") == "HF" else render_d(data)
     urls = call("upload_urls", {"job_id": job_id})
     cover_path = upload(urls, video, cover)
     done = call("complete", {"job_id": job_id, "video_path": urls["video"]["path"], "cover_path": cover_path})

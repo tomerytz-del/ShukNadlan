@@ -608,6 +608,37 @@ for (const [name, url] of UNTOUCHED) {
   );
 }
 
+/* ‏`?region=` של שוק ברירת המחדל: Netlify מחזירה את ה-query להפניה בלי
+   query, ולכן הפניה ל-"/" הייתה לולאה. הדף מוגש במקום, עם העוגייה. */
+{
+  const tib = { headers: { "user-agent": "Mozilla/5.0", cookie: "shuk_market=tiberias%7Clink" } };
+  const home = await handler(new Request("https://shuknadlan.co.il/?region=afula-emek", tib), context());
+  check(
+    "?region=afula-emek: מוגש בלי הפניה, והעוגייה לעפולה",
+    home.status === 200 && !home.headers.get("Location")
+      && (home.headers.get("Set-Cookie") || "").includes("shuk_market=afula-emek%7Clink"),
+    String(home.status) + " " + home.headers.get("Location"),
+  );
+  const utm = await handler(new Request("https://shuknadlan.co.il/?region=afula-emek&utm_source=x", tib), context());
+  check(
+    "?region=afula-emek עם utm: עדיין הפניה שמנקה את region",
+    utm.status === 302 && utm.headers.get("Location") === "/?utm_source=x",
+    String(utm.status) + " " + utm.headers.get("Location"),
+  );
+  const other = await handler(new Request("https://shuknadlan.co.il/?region=tiberias", { headers: { "user-agent": "Mozilla/5.0" } }), context());
+  check(
+    "?region=tiberias: הפניה לדף השוק",
+    other.status === 302 && other.headers.get("Location") === "/tiberias",
+    String(other.status) + " " + other.headers.get("Location"),
+  );
+  const kept = await handler(new Request("https://shuknadlan.co.il/", tib), context());
+  check(
+    "/ עם עוגיית טבריה: עדיין הפניה ל-/tiberias",
+    kept.status === 302 && kept.headers.get("Location") === "/tiberias",
+    String(kept.status) + " " + kept.headers.get("Location"),
+  );
+}
+
 if (failed) {
   console.error(`\n✗ ${failed} מקרים התנהגו אחרת.`);
   process.exit(1);

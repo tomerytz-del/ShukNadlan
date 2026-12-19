@@ -533,4 +533,22 @@ test("vectorWalls: קלט צפוף מאוד אינו יוצר יותר מ-20,000
   assert.ok(vw.wh.length <= 20_000 && vw.wv.length <= 20_000, `${vw.wh.length} / ${vw.wv.length}`);
 });
 
+test("buildModel: ח.כביסה הוא חדר סגור גם כשהמודל אמר service, ומ.כביסה נשארת מרפסת שירות", () => {
+  const read = (name: string, kind = "service") => {
+    const raw = penthouse();
+    Object.assign(raw.rooms[5] as Record<string, unknown>, { name, kind });   // החדר מסוג service בפנטהאוז
+    return buildModel(raw, PH_W, PH_H).model.rooms.find((r) => r.name === name)!;
+  };
+  for (const name of ["ח.כביסה", "חדר כביסה", "כביסה"]) {
+    const r = read(name);
+    assert.ok(r.id.startsWith("laundry") && !r.nc && !r.svc, `${name}: עם תקרה ובתוך הדירה`);
+  }
+  for (const name of ["מ.כביסה", "מרפסת שירות"]) {
+    for (const kind of ["service", "laundry"]) {
+      const r = read(name, kind);
+      assert.ok(r.id.startsWith("service") && r.nc && r.svc, `${name} (${kind}): פתוחה`);
+    }
+  }
+});
+
 console.log(`✓ ${passed} בדיקות של plan-model עברו`);

@@ -10,6 +10,7 @@
 """
 
 import os
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +25,10 @@ FEATS = ROOT / "supabase/migrations/20271215090000_board_matches_use_listing_fea
 # ההתראות על מודעת לוח (ירידת מחיר, ליד מודעה): אותה פונקציה לפני ואחרי.
 ALERTS = ROOT / "supabase/migrations/20280122100000_board_alerts_agenda_daily.sql"
 AREA = ROOT / "supabase/migrations/20280223090000_board_matches_area_state.sql"
+# המנוע עובר ל-_board_matches_core עם p_opts, וחיפוש חופשי אחד ל-CRM ולגבריאלה.
+# כל הבדיקות של הכרטיס למעלה רצות אחריה: הכרטיס לא משתנה.
+SEARCH = ROOT / "supabase/migrations/20280411090000_board_search_core.sql"
+WIDEN = ROOT / "supabase/migrations/20280419090000_board_search_widen.sql"
 DB = os.environ.get("CLIENT_BOARD_DB", "client_board_matches_test")
 CITY = "11111111-1111-1111-1111-111111111111"
 HOOD = "22222222-2222-2222-2222-222222222222"
@@ -65,6 +70,7 @@ create function public.current_agent_id() returns uuid language sql stable as $$
   select nullif(current_setting('test.agent', true), '')::uuid $$;
 create function public.city_ids_for_name(p_name text) returns uuid[] language sql stable as $$
   select case when btrim(p_name) = 'עפולה' then array['{CITY}'::uuid] else '{{}}'::uuid[] end $$;
+create function public.crm_update_propose(text, text, text, text, text) returns void language sql as $$ select $$;
 create table public.agency_members (id uuid primary key, active boolean default true);
 insert into public.agency_members (id) values ('{A1}'), ('{A2}');
 create table public.neighborhoods (id uuid primary key, city text, city_id uuid, name text);
@@ -191,6 +197,103 @@ def listing_features_rank(bot):
     """), '[] # ["mamad"] # []', "features_ignored רק על מה שהמוצגות לא ציינו")
 
 
+def free_search():
+    """_board_search_core: החיפוש החופשי של ה-CRM ושל גבריאלה (20280411090000)."""
+    def ids(*refs):
+        return "[" + ",".join(
+            f'"{psql(f"select id from public.listing_inventory where url like '%/item/{r}'")}"' for r in refs) + "]"
+    acd = ids("a", "c", "d")
+    psql("""
+      update public.listing_inventory set first_seen_at = now() - interval '3 days' where url like '%/item/a';
+      update public.listing_inventory set first_seen_at = now() - interval '1 day' where url like '%/item/c';
+      update public.listing_inventory set first_seen_at = now(), street = 'יפה ירקוני' where url like '%/item/d';
+    """)
+    def urls(filters, limit=5, agent=A1):
+        f = filters.replace("'", "''")
+        return psql(f"""
+          select coalesce(r ->> 'error', '') || coalesce((select string_agg(substring(x ->> 'url' from '[^/]+$'), ',' order by o)
+                   from jsonb_array_elements(r -> 'items') with ordinality t(x, o)), '')
+            from (select public._board_search_core('{agent}', '{f}'::jsonb, {limit}) as r) s""")
+    base = '"cities":["עפולה"],"property_types":["דירה"]'
+    # c ו-a מלאות (100), d חדשה יותר אבל חלקית (90, בלי שטח): המלאות קודם, ובתוכן החדשה
+    expect(urls(f'{{{base},"deal_type":"sale","listing_ids":{acd}}}'), "c,a,d",
+           "התאמה מלאה קודם, ובתוכה החדשה ראשונה")
+    expect(urls(f'{{{base},"listing_ids":{acd}}}'), "c,a,d", "בלי סוג עסקה: מכירה והשכרה יחד")
+    expect(urls(f'{{{base},"deal_type":"sale","neighborhood_text":"גבעת המורה"}}'), "a", "שכונה לפי הטקסט במודעה")
+    expect(urls(f'{{{base},"deal_type":"sale","street_words":["ירקוני","יפה"]}}'), "d", "רחוב בכל סדר")
+    # בלי סוג נכס (ב-CRM: "הכול (מגורים)") - עד 20280411090000 תמיד "אין"
+    expect(urls('{"cities":["עפולה"],"deal_type":"sale","sources":["madlan"]}'), "p", "מקור אחד, בלי סוג נכס")
+    expect(urls(f'{{"city_ids":["{CITY}"],"deal_type":"sale","sources":["madlan"]}}'), "p", "רק city_ids, בלי שם עיר")
+    expect(urls(f'{{"city_ids":["{CITY}"],"deal_type":"sale","property_types":["דירה"],"listing_ids":{acd}}}'),
+           "c,a,d", "עיר מפוענחת בלי שם")
+    expect(psql(f"""select (r ->> 'status') || '|' || (r ->> 'stock') from (select public._board_search_core('{A1}',
+             '{{"cities":["עפולה"],"deal_type":"sale","property_types":["דירה"],"max_price":10}}'::jsonb, 5) as r) s"""),
+           "none|" + psql("select count(*) from public.listing_inventory where removed_at is null and deal_type = 'sale' "
+                          f"and city_id = '{CITY}'"), "אין: עם מלאי העיר, כדי להציע להרחיב")
+    expect(psql(f"""select public._board_search_core('{A1}',
+             '{{"cities":["עפולה"],"deal_type":"sale","property_types":["דירה"],"max_price":10,"sources":["madlan"]}}'::jsonb, 5) ->> 'stock'"""),
+           psql("select count(*) from public.listing_inventory where removed_at is null and deal_type = 'sale' "
+                f"and city_id = '{CITY}' and source = 'madlan'"), "המלאי לפי המקורות שנשאלו")
+    expect(psql(f"""select (public._board_search_core('{A1}', '{{"cities":["עפולה"],"deal_type":"sale"}}'::jsonb, 5) ? 'top_count')::text"""),
+           "false", "בלי top_count: ההסבר על סדר לפי ציון אינו נכון כאן")
+    expect(urls('{"cities":["עפולה"],"deal_type":"x"}'), "invalid_filters", "סוג עסקה לא תקין")
+    expect(urls('{"cities":["עפולה"],"deal_type":"sale","listing_ids":["x"]}'), "invalid_filters", "מזהה לא תקין")
+    # ה-CRM עובר דרך אותה ליבה, ובלי סף: גם d (90) מוצגת
+    expect(as_agent(A1, f"""select (select string_agg(substring(x ->> 'url' from '[^/]+$'), ',' order by o)
+             from jsonb_array_elements(public.agent_board_search('{{{base},"deal_type":"sale","listing_ids":{acd}}}'::jsonb) -> 'items')
+                  with ordinality t(x, o))"""), "c,a,d", "ה-CRM באותה ליבה")
+    expect(as_agent(A1, "select public.agent_board_search('{\"cities\":[\"עפולה\"]}'::jsonb) ->> 'error'"),
+           "invalid_filters", "ב-CRM סוג עסקה חובה")
+    expect(psql("""select has_function_privilege('authenticated', 'public._board_search_core(uuid,jsonb,int)', 'execute')::text
+                     || '|' || has_function_privilege('authenticated',
+                        'public._board_matches_core(public.agent_clients,int,text[],jsonb)', 'execute')::text"""),
+           "false|false", "הליבות סגורות לדפדפן")
+
+
+def widen():
+    """במקום "אין": ההרחבות במסד, אחת ל-CRM ולגבריאלה (20280419090000)."""
+    def changes(f):
+        return psql(f"select string_agg(x ->> 'change', '|' order by o) from "
+                    f"jsonb_array_elements(public._board_widen_variants('{f}'::jsonb)) with ordinality t(x, o)")
+    # אותם כללים של boardWidenOptions (board_listings_test.ts), שנשארה רק למסחרי
+    expect(changes('{"deal_type":"sale","max_price":1500000,"min_rooms":4,"property_types":["דירה"],"neighborhood_text":"גבעת המורה"}'),
+           "בכל העיר ולא רק בשכונה או ברחוב|מחיר עד 1,730,000 ₪|מ-3 חדרים|כל סוגי המגורים", "ההרחבות: דבר אחד בכל אחת")
+    expect(changes('{"deal_type":"rent","max_price":5000,"max_rooms":3}'), "מחיר עד 5,800 ₪ לחודש|עד 4 חדרים",
+           "שכירות: לחודש, מעוגל ל-100, ועד חדר נוסף")
+    expect(changes('{"deal_type":"sale","min_rooms":3.5}'), "מ-2.5 חדרים", "חצי חדר")
+    expect(changes('{"deal_type":"sale","cities":["עפולה"]}'), "", "בלי סינון אין מה להרחיב")
+    expect(changes('[1]'), "", "סינון שאינו אובייקט")
+
+    a_rooms, a_price = psql("select rooms || '|' || price from public.listing_inventory where url like '%/item/a'").split("|")
+    f = ('{"cities":["עפולה"],"deal_type":"sale","property_types":["דירה"],"neighborhood_text":"גבעת המורה",'
+         f'"min_rooms":{float(a_rooms) + 1},"max_price":{round(float(a_price) / 1.3)}' + '}')
+    got = psql(f"select public._board_search_core('{A1}', '{f}'::jsonb || '{{\"widen\":true}}', 5)")
+    r = json.loads(got)
+    expect(r["status"], "none", "החיפוש עצמו אינו מוצא")
+    # כל הרחבה נספרת על המודעות של ההרחבה המלאה: אותו מספר כמו חיפוש מלא שלה
+    brute = []
+    for v in json.loads(psql(f"select public._board_widen_variants('{f}'::jsonb)")):
+        n = json.loads(psql(f"select public._board_search_core('{A1}', '{json.dumps(v['filters'], ensure_ascii=False)}'::jsonb, 1)"))
+        if n.get("status") == "ok" and n["total"] > 0:
+            brute.append((v["change"], n["total"]))
+    brute.sort(key=lambda x: -x[1])
+    expect(json.dumps([(w["change"], w["count"]) for w in r["widen"]], ensure_ascii=False),
+           json.dumps(brute, ensure_ascii=False), "הספירה כמו חיפוש מלא של כל הרחבה")
+    expect(str(bool(brute)), "True", "לפחות הרחבה אחת מוצאת (הבדיקה אינה ריקה)")
+    expect(psql(f"select public._board_search_widen('{A1}', '{f}'::jsonb, interval '4 seconds')::text"), "[]",
+           "תקציב שנגמר: בלי הרחבות, וה\"אין\" חוזר במקום timeout")
+    expect(psql(f"select jsonb_array_length(public._board_search_widen('{A1}', '{f}'::jsonb, interval '3.9 seconds'))::text"), "0",
+           "הצפי הוא הריצה הארוכה, כולל החיפוש עצמו: 3.9 + 3.9 אינו נכנס")
+    expect(psql(f"select (public._board_search_core('{A1}', '{f}'::jsonb, 5) ? 'widen')::text"), "false", "בלי widen - בלי הרחבות")
+    expect(psql(f"""select (public._board_search_core('{A1}', '{{"cities":["עפולה"],"deal_type":"sale","widen":true}}'::jsonb, 5) ? 'widen')::text"""),
+           "false", "יש מודעות - אין הרחבות")
+    expect(as_agent(A1, f"select jsonb_array_length(public.agent_board_search('{f}'::jsonb || '{{\"widen\":true}}') -> 'widen')::text"),
+           str(len(brute)), "ה-CRM מקבל את אותן הרחבות")
+    expect(psql("""select string_agg(has_function_privilege('authenticated', f, 'execute')::text, '|') from unnest(array[
+                     'public._board_search_base(uuid,jsonb,int)', 'public._board_search_widen(uuid,jsonb,interval)',
+                     'public._board_widen_variants(jsonb)']) f"""), "false|false|false", "ההרחבות סגורות לדפדפן")
+
+
 def main():
     subprocess.check_call(["dropdb", "--if-exists", "--maintenance-db=postgres", DB])
     subprocess.check_call(["createdb", "--maintenance-db=postgres", DB])
@@ -208,6 +311,9 @@ def main():
             a = alerts.index("create or replace function public.board_listing_client_fit(")
             psql(alerts[a:alerts.index("comment on function public.board_listing_client_fit")])
         psql(AREA.read_text(encoding="utf-8"))
+        psql("alter table public.listing_inventory add column if not exists street text")
+        psql(SEARCH.read_text(encoding="utf-8"))
+        psql(WIDEN.read_text(encoding="utf-8"))
 
     expect(psql("""
       select string_agg(coalesce(public.board_listing_site_type(t), '-'), '|' order by ord)
@@ -387,6 +493,8 @@ def main():
     expect(as_agent(A1, f"select ({r1} ->> 'total')"), "3", "is_duplicate לא חוזר")
 
     listing_features_rank(bot)
+    free_search()
+    widen()
 
     subprocess.check_call(["dropdb", "--if-exists", "--maintenance-db=postgres", DB])
     print("client board matches: ok")

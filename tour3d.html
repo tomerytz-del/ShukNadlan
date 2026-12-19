@@ -362,18 +362,25 @@ a.btn{text-decoration:none;display:inline-block}
 .viewer #time::-webkit-slider-thumb{-webkit-appearance:none;width:34px;height:34px;border-radius:50%;background:#f2a521;border:3px solid #fff;box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer}
 .viewer #time::-moz-range-thumb{width:28px;height:28px;border-radius:50%;background:#f2a521;border:3px solid #fff;box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer}
 .viewer .sec[data-s="sun"] .chips{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.sunMoreBtn{display:none}
-/* בצופה המגש מציג שעה וציר בלבד. עיר, תאריך ומנורות מאחורי כפתור: הם משתנים לעיתים רחוקות, והמגש היה תופס כמעט חצי מהמסך */
-.viewer .sunMoreBtn{display:inline-flex;align-self:flex-start;background:#fff}
-.viewer .sec[data-s="sun"]:not(.more)>.grp:not(:nth-child(2)){display:none}
+/* בצופה המגש מציג שעה וציר בלבד: העיר מהגדרות הדגם או מהנכס (tour3d.js), התאריך הוא היום, והמנורות דלוקות תמיד (plan3d.js, lampsOn) */
+.viewer .sec[data-s="sun"]>.grp:not(:nth-child(2)){display:none}
 /* בזמן גרירת הציר או הפעלת יום: המגש שקוף חוץ מהשעה והציר, וההדמיה נראית. אותה פריסה, כדי שהציר לא יזוז */
 .viewer.sun-peek .body{background:transparent;box-shadow:none;overflow:visible}
-.viewer.sun-peek .tabs,.viewer.sun-peek .disc,.viewer.sun-peek .sunMoreBtn,.viewer.sun-peek #sunDesc,.viewer.sun-peek #sunTbl,.viewer.sun-peek .sec[data-s="sun"] .chips .btn:not(#play){opacity:0;pointer-events:none}
+.viewer.sun-peek .tabs,.viewer.sun-peek .disc,.viewer.sun-peek #sunDesc,.viewer.sun-peek #sunTbl,.viewer.sun-peek .sec[data-s="sun"] .chips .btn:not(#play){opacity:0;pointer-events:none}
 .viewer.sun-peek .timeBig{color:#fff;text-shadow:0 1px 10px rgba(0,0,0,.65)}
 .viewer .sec[data-s="sun"] .chips .btn{border-radius:999px;min-height:44px;background:#fff;padding:0 6px;white-space:nowrap}
 .viewer #play{grid-column:1/-1}
 .viewer #play{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .viewer #sunTbl{display:none}
+/* מגש השמש כסרגל עליון: ההדמיה נשארת גלויה בזמן הגרירה, והלשוניות נשארות למטה */
+.app.viewer.sheet-open:has(#sunSec.on) .body{position:fixed;z-index:7;top:calc(max(16px,env(safe-area-inset-top,0px)) + 64px);inset-inline:12px;max-width:600px;margin-inline:auto;padding:10px 14px 12px;border-radius:20px;max-height:min(52dvh,420px);order:0}
+.app.viewer.sheet-open:has(#sunSec.on) .disc{display:none}
+.app.viewer.sheet-open:has(#sunSec.on) .timeRow{margin:0}
+.app.viewer.sheet-open:has(#sunSec.on) .timeBig{font-size:24px;display:inline-block;margin-inline-end:10px}
+.app.viewer.sheet-open:has(#sunSec.on) #time{margin:8px 0 6px}
+.app.viewer.sheet-open:has(#sunSec.on) .sec[data-s="sun"] .chips{grid-template-columns:repeat(5,1fr);gap:6px}
+.app.viewer.sheet-open:has(#sunSec.on) .sec[data-s="sun"] .chips .btn{min-height:36px;font-size:12.5px;padding:0 2px}
+.app.viewer.sheet-open:has(#sunSec.on) #play{grid-column:auto}
 .viewer .sec[data-s="style"]>.ck,.viewer .sec[data-s="style"]>.note{display:none}
 /* מגש החדרים */
 .viewer #viewChips .chip{min-height:44px;padding:0 16px;font-size:14.5px;background:#fff}
@@ -458,7 +465,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <div class="f"><label for="lamps">מנורות</label>
             <select id="lamps"><option value="auto">אוטומטי לפי השעה</option><option value="on">דלוקות</option><option value="off">כבויות</option></select></div>
         </div>
-        <button class="btn sm sunMoreBtn" id="sunMore" type="button" aria-expanded="false">מיקום, תאריך ותאורה</button>
       </section>
 
       <section class="sec" data-s="style">

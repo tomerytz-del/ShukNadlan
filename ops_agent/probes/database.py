@@ -13,10 +13,14 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, time as dtime, timedelta, timezone
 from typing import Iterator
+from zoneinfo import ZoneInfo
 
 from ..config import ENGINES, QUEUES
 from ..models import Finding
+
+_IL = ZoneInfo("Asia/Jerusalem")
 
 
 # ‏שורות תור שיש להן כבר ממצא משלהן, במקום אחר ובמונחים של הסיבה ולא של
@@ -402,35 +406,61 @@ def _inventory_sync(ctx) -> Iterator[Finding]:
     if not ctx.db.has_table(table):
         return
     limits = ctx.settings.thresholds.inventory_sync_silence_hours
+    off_days = ctx.settings.thresholds.inventory_sync_off_days
+    now = getattr(ctx, "now", None) or datetime.now(timezone.utc)
     ctx.count()
     rows = ctx.db.rows(
         """
-        select source, max(created_at) as last_sync,
-               round(extract(epoch from (now() - max(created_at))) / 3600.0, 1)
-                 as silent_hours
+        select source, max(created_at) as last_sync
           from public.listing_inventory_sync_log
          group by source
         """
     )
     for r in rows or []:
         limit = limits.get(r["source"])
-        silent = r.get("silent_hours")
-        if limit is None or silent is None or float(silent) < limit:
+        last = r.get("last_sync")
+        if limit is None or last is None:
+            continue
+        skip = off_days.get(r["source"], ())
+        silent = _hours_outside_days(last, now, skip)
+        if silent < limit:
             continue
         name = {"yad2": "יד2", "madlan": "מדלן"}.get(r["source"], r["source"])
         yield Finding(
             area="health", code="inventory_sync_silent", severity="medium",
             subject=r["source"],
             title="סורק המלאי של %s נדם" % name,
-            detail="אף עיר של %s לא סונכרנה כבר %.0f שעות (הסף: %d)."
-                   % (name, float(silent), limit),
+            detail="אף עיר של %s לא סונכרנה כבר %.0f שעות%s (הסף: %d)."
+                   % (name, silent,
+                      " בימים א'-ה' (שישי ושבת אינם נספרים)" if skip else "",
+                      limit),
             suggestion="הסוכן החיצוני שמזין את `listing-inventory-intake` לא "
                        "שלח צילום. לבדוק שהוא רץ ושהסוד `LISTING_INTAKE_SECRET` "
                        "בתוקף; בלי סנכרון המודעות שהוסרו נשארות פעילות והלידים "
                        "החדשים לא נכנסים. docs/listing-inventory.md",
-            metric=float(silent), metric_unit="שעות",
-            evidence={"last_sync": r.get("last_sync"), "limit_hours": limit},
+            metric=round(silent, 1), metric_unit="שעות",
+            evidence={"last_sync": last, "limit_hours": limit,
+                      "clock_hours": round((now - last).total_seconds() / 3600.0, 1),
+                      "off_days": list(skip)},
         )
+
+
+def _hours_outside_days(start: datetime, end: datetime, off_days) -> float:
+    """שעות בין `start` ל-`end`, בלי החפיפה עם ימי `off_days` (‏weekday של
+    פייתון, שני=0) בשעון ישראל. ההפרש מחושב ב-UTC, ולכן מעבר לשעון קיץ אינו
+    מזיז אותו."""
+    total = (end - start).total_seconds()
+    lo, hi = start.astimezone(_IL), end.astimezone(_IL)
+    day = lo.date()
+    while day <= hi.date():
+        if day.weekday() in off_days:
+            d0 = datetime.combine(day, dtime(), _IL)
+            d1 = datetime.combine(day + timedelta(days=1), dtime(), _IL)
+            overlap = (min(d1, hi).astimezone(timezone.utc)
+                       - max(d0, lo).astimezone(timezone.utc)).total_seconds()
+            total -= max(0.0, overlap)
+        day += timedelta(days=1)
+    return total / 3600.0
 
 
 # ---------------------------------------------------------------- שאילתות

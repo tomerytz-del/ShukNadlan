@@ -284,10 +284,20 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
      שב-hero-tools. ‏object-fit:cover כמו בתמונה, כדי שסרטון אנכי מהטלפון
      ימלא את התא במקום להשאיר שתי רצועות שחורות. */
   .bento-video video{width:100%;height:100%;object-fit:cover;display:block}
+  /* השער (img[data-lcp], מ-og-tags או מ-JS) והסרטון יושבים באותו תא. בלי זה השער של og-tags
+     דחף את הסרטון אל מתחת לתא (overflow:hidden), והשער שה-JS יוצר (absolute) נצבע מעליו:
+     הסרטון התנגן ונשמע, ולא נראה. עד 14.12.2026 זה קרה לכל סרטון לרוחב בתמונה הראשית. */
+  .bento-video > img[data-lcp]{position:absolute;inset:0}
+  .bento-video > video{position:relative;z-index:0}
   /* רילס אנכי (תבנית D) נושא טקסט ופס סוכן/ת בתוך הפריים, ו-cover היה חותך
      אותם בתא רחב. לכן הוא נכנס שלם (contain), ומאחוריו שער הרילס מטושטש
      במקום רצועות שחורות. ‏is-portrait נקבע ב-heroVideo לפי הקובץ עצמו. */
-  .bento-video.is-portrait video{object-fit:contain;position:relative;z-index:0}
+  .bento-video.is-portrait video{object-fit:contain}
+  /* סרטון לרוחב של המערכת (‏marketing-wide-…): אותו טיפול - שלם, על השער המטושטש. בזמן הניגון
+     התגיות של הדף יורדות, כי הסרטון נושא מחיר, כיתוב ופס סוכן/ת משלו, והן חוזרות בסופו. */
+  .bento-video.is-wide video{object-fit:contain}
+  .bento-video > :is(.hero-badges,.hero-price,.hero-actions),.bento-video::after{transition:opacity .4s,visibility .4s}
+  .bento-video.vid-on > :is(.hero-badges,.hero-price,.hero-actions),.bento-video.vid-on::after{opacity:0;visibility:hidden;pointer-events:none}
   .bento-video .bento-video-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
     filter:blur(22px) brightness(.6);transform:scale(1.15);transition:none}
   @media (hover:hover) and (pointer:fine){.bento-video:hover .bento-video-bg{transform:scale(1.15)}}
@@ -508,7 +518,7 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   /* ====== היררכיית התוכן ====== */
   /* ‏**שתי עמודות, ובעמודת התוכן הכול בזה אחר זה.**
 
-       עמודת התוכן   פרטי הנכס ← ההדמיות ← מיקום וסביבה
+       עמודת התוכן   פרטי הנכס ← מיקום וסביבה ← הסיורים והמידע התכנוני ← העסקאות ← ההדמיות
        עמודת הצד     רצועת המשרד ← כרטיס הפנייה ← מחשבון המשכנתא
 
      קודם ישבה תיבת ההדמיות בתחתית הדף, אחרי המפה ואחרי פרטי המשרד:
@@ -516,19 +526,24 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
      ממשיכה ישירות את פרטי הנכס — קראת מה יש בנכס, ומיד רואה איך הוא
      יכול להיראות — ורק אחריה באה השאלה "איפה זה".
 
+     העסקאות (13.12.2026) הן איבר שלישי ברשת רק בטלפון, כדי לרדת אל מתחת למחשבון; מ-760px placeDeals
+     ב-assets/property.js מעבירה אותן לסוף עמודת התוכן, מאותה סיבה שבפסקה הבאה.
+
      הרשת עצמה מחזיקה שני איברים בלבד (‎.content-col‎ ו-‎.sidebar‎) ולא
      שורות של חצאי עמודות. הסיבה בהערה שליד ‎.content-col‎ ב-HTML: איבר
      שנפרש על שתי שורות וגבוה מהן פותח חלל לבן בין השורות, ובדיוק שם
      יושב הגבול בין פרטי הנכס לתיבת ההדמיות.
 
-     במובייל זו ממילא עמודה אחת בסדר ה-DOM: פרטים ← הדמיות ← מפה ←
-     משרד. */
+     במובייל זו ממילא עמודה אחת בסדר ה-DOM: פרטים ← מפה ← סיורים ←
+     הדמיות ← משרד ומחשבון ← עסקאות. */
   /* ‏minmax(0,1fr) גם בטלפון: פריט גריד עם min-width:auto מתרחב לרוחב הטבלה
      שבתוכו (עסקאות אחרונות, 420px) ודוחף את כל הדף לגלילה אופקית */
   .content-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;padding:22px 0 40px}
   /* ההדמיות צמודות לפרטי הנכס — הן ההמשך שלהם ולא מקטע חדש. שאר
      הבלוקים בעמודה שומרים על מרווח מלא, כי הם כן מקטעים נפרדים. */
   .content-col > #vizSection,.content-col > #tour3dSection{margin-top:10px}
+  /* העסקאות הן איבר ברשת, והרווח ביניהן לבין הקודם הוא ה-gap; במחשב בעמודה הראשית */
+  .content-grid > #dealsSection{margin-top:0;grid-column:1}
   /* ====== סיור תלת-ממדי ======
      מחליף את תיבת ההדמיות בנכס שיש לו סיור (assets/property.js, loadTour3d). הצופה ב-iframe ולא בדף עצמו: הוא
      ספריית 3D שלמה עם מסך משלה, ונטען רק בלחיצה (#tour3dStart), כדי שגולש שלא נכנס לא ישלם עליו. */
@@ -542,6 +557,8 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
     box-shadow:0 24px 60px -24px rgba(7,19,38,.7);
     opacity:0;transform:translateY(26px) scale(.985);transition:opacity .7s ease,transform .8s cubic-bezier(.2,.8,.2,1)}
   #tour3dSection.t3-in{opacity:1;transform:none}
+  /* מסך מלא: בלי transform על הסקציה, אחרת ה-fixed שבתוכה נמדד ביחס אליה (גם במעבר של הכניסה) */
+  #tour3dSection:has(.t3-full){opacity:1;transform:none;transition:none}
   #tour3dSection .t3-head{display:flex;flex-direction:column;gap:6px;position:relative;padding-inline-end:116px}
   #tour3dSection .t3-chip{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;font-size:.72rem;font-weight:700;letter-spacing:.06em;color:#bfe0ff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);padding:4px 11px 4px 12px;border-radius:999px}
   #tour3dSection .t3-chip i{width:7px;height:7px;border-radius:50%;background:#5eead4;box-shadow:0 0 0 0 rgba(94,234,212,.6);animation:t3Ping 2s infinite}
@@ -589,7 +606,7 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .t3-stage.t3-full > .t3-close{display:inline-flex;align-items:center;gap:6px}
   /* מסך מלא: הסטייג' קבוע על כל החלון (ה-iframe משנה גודל פעם אחת), ו-clip-path נפתח מהמלבן שהיה לו */
   .t3-slot{position:relative}
-  .t3-stage.t3-full{position:fixed;inset:0;z-index:2147483000;width:100vw;height:100dvh;max-height:none;aspect-ratio:auto;border-radius:0;box-shadow:none}
+  .t3-stage.t3-full{position:fixed;inset:0;z-index:2147483000;width:100vw;height:var(--t3h,100dvh);max-height:none;aspect-ratio:auto;border-radius:0;box-shadow:none}
   body.t3-lock{overflow:hidden}
   #tour3dSection .t3-foot{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;align-items:center;font-size:.78rem;color:rgba(255,255,255,.7)}
   #tour3dSection .t3-foot a{color:#9fd0ff;font-weight:700}
@@ -610,7 +627,7 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   #vizJumpBtn .vj-tour3d-thumb{display:grid;place-items:center;background:linear-gradient(135deg,#0e2a6b,#2563a8);color:#fff;border:0}
   #vizJumpBtn .vj-tour3d-thumb svg{width:56%;height:auto;max-height:86%}
 
-  .content-col > #mapSection{margin-top:22px}
+  #mapSection{margin-top:22px}
   /* באנר מחפשי הנכס, מתחת למפה: אותו מרווח של שאר הבלוקים בעמודה. הצל
      רך יותר מזה שבפוטר — שם הוא צף מעל ספיר כהה, וכאן מעל נייר — ופס
      הזהב העליון נשאר. הפינות ישרות כמו בכל האתר (‏design-system.css
@@ -720,15 +737,17 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
      המוטמעת (‎z-index:800‎ אצל Leaflet) מטפסים מעל שכבת המסך המלא (400)
      ושורת הקרדיטים שלה נדבקת מעל כפתורי הניווט */
   .map-frame{position:relative;z-index:0;border-radius:0;overflow:hidden;border:1px solid var(--hair)}
-  #propMap{height:230px}
+  /* מפה גבוהה (בקשת תומר, 13.12.2026): גם ההדמיה בתלת-ממד יושבת במסגרת הזו */
+  #propMap{height:400px}
   /* נקודת התצפית של המפה. גובה אפס לא נספר כ-intersection בדפדפנים
      מסוימים; פיקסל אחד לא מזיז את הסקציה. */
   #mapNear{height:1px;margin:0;padding:0;border:0;overflow:hidden;pointer-events:none}
-  @media(min-width:760px){#propMap{height:290px}}
+  @media(min-width:760px){#propMap{height:460px}}
   /* פינת ההגדלה יושבת בקצה העליון־חיצוני, כי התחתית שמורה לקרדיטים של
      Leaflet ופקדי הזום כבויים במפה הקטנה */
   .map-expand{
-    position:absolute;z-index:3;top:10px;inset-inline-end:10px;
+    /* מעל השכבות של Leaflet (עד 1000): ב-z-index:3 הכפתור ישב מתחת לאריחים ולא נראה */
+    position:absolute;z-index:1001;top:10px;inset-inline-end:10px;
     display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:0;
     background:rgba(255,255,255,.94);backdrop-filter:blur(8px);box-shadow:var(--shadow-sm);
     font-size:.75rem;font-weight:700;color:var(--teal-dark);
@@ -736,6 +755,21 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .map-expand:hover{background:#fff;box-shadow:var(--shadow-md)}
   .map-expand svg{width:15px;height:15px}
   .map-note{font-size:.75rem;color:var(--ink-soft);margin:10px 0 0}
+  /* הסביבה בתלת-ממד (docs/area-3d.md): כפתור בפינה השנייה של המפה, רק כשהסוכן/ת פרסם/ה נקודות
+     עניין, וההדמיה במסך מלא ב-iframe שנבנה בלחיצה */
+  .map-area3d{
+    /* מעל השכבות של Leaflet (עד 1000). ‏.map-frame הוא הקשר ערימה (z-index:0), ולכן זה לא עולה על מפת המסך המלא */
+    position:absolute;z-index:1001;top:10px;inset-inline-start:10px;
+    display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;border:0;cursor:pointer;
+    background:var(--teal-dark,#0f766e);color:#fff;box-shadow:var(--shadow-sm);font:inherit;font-size:.75rem;font-weight:700;
+  }
+  .map-area3d:hover{box-shadow:var(--shadow-md)}
+  /* ההדמיה מעל המפה ולא במקומה: Leaflet נשאר בגודלו, והמעבר למפה רגילה מיידי */
+  .map-3d{position:absolute;inset:0;width:100%;height:100%;border:0;z-index:1000;background:#e9e4d8;display:none}
+  .map-frame.is-3d .map-3d{display:block}
+  .a3-overlay{position:fixed;inset:0;z-index:1000;background:#e9e4d8}
+  .a3-overlay[hidden]{display:none}
+  .a3-overlay iframe{width:100%;height:100%;border:0;display:block}
   /* הפין: אותה שפה של פין המחיר במפת החיפוש בדף הבית, בלי התווית — כאן יש
      נכס אחד ואין מה לזהות לפיו */
   .map-marker{
@@ -1427,6 +1461,109 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .pano-frame{position:relative;aspect-ratio:16/9;min-height:280px;border-radius:var(--radius-lg);overflow:hidden;background:#0d1117}
   @media (max-width:640px){ .pano-frame{aspect-ratio:4/3} }
   .pano-note{margin:9px 0 0;font-size:.75rem;color:var(--ink-soft);line-height:1.6}
+  /* Pannellum ממקמת נקודות ב-translate מהפינה השמאלית, ובדף RTL נקודה מוחלטת בלי left מתחילה מימין - כל נקודות המעבר זזו אל מחוץ לתמונה */
+  .tour-pano{direction:ltr}
+  /* הכרטיס מחליף את תיבת הכותרת של Pannellum באותה פינה, אחרת שם החדר מופיע פעמיים */
+  .tour-pano.tc-on .pnlm-panorama-info{display:none !important}
+  .tour-card{direction:rtl;position:absolute;left:12px;bottom:12px;z-index:3;max-width:min(300px,62%);padding:11px 14px;border-radius:14px;background:rgba(14,22,38,.62);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#fff;border:1px solid rgba(255,255,255,.16);box-shadow:0 8px 24px rgba(0,0,0,.25);pointer-events:none;transition:opacity .25s}
+  .tour-card[hidden]{display:none}
+  .tour-card.tc-dim{opacity:.18}
+  .tour-card .tc-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+  .tour-card .tc-title{font-size:1rem}
+  .tour-card .tc-area{font-size:.78rem;color:#bfe0ff;font-weight:700}
+  .tour-card .tc-line{margin:4px 0 0;font-size:.8rem;line-height:1.45;color:rgba(255,255,255,.88)}
+  .tour-card .tc-line:empty,.tour-card .tc-chips:empty{display:none}
+  .tour-card .tc-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+  .tour-card .tc-chips span{font-size:.7rem;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.14)}
+  @media (max-width:640px){ .tour-card{left:8px;bottom:8px;max-width:58%;padding:7px 10px} .tour-card .tc-title{font-size:.9rem} .tour-card .tc-line{font-size:.72rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden} .tour-card .tc-chips{display:none} }
+  /* תגית המעבר לחדר הבא: הנקודה היא העוגן, והשם תמיד גלוי לידה */
+  /* המפה הקטנה בפינה של הצופה (wireTourMinimap): החדר הנוכחי בכתום, ולחיצה על חדר עוברת אליו */
+  .tour-mini{position:absolute;right:12px;bottom:12px;z-index:3;width:min(240px,34%);border-radius:12px;overflow:hidden;background:#ece9e4;border:1px solid rgba(255,255,255,.6);box-shadow:0 6px 20px rgba(0,0,0,.3)}
+  .tour-mini[hidden]{display:none}
+  .tour-mini .tm-inner{position:absolute}
+  .tour-mini img,.tour-mini svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .tour-mini img{object-fit:fill}
+  .tour-mini g{cursor:pointer}
+  .tour-mini polygon{fill:rgba(255,255,255,0);stroke:rgba(0,0,0,0);vector-effect:non-scaling-stroke;transition:fill .2s}
+  .tour-mini g:hover polygon{fill:rgba(255,255,255,.4);stroke:rgba(14,42,107,.55);stroke-width:1}
+  .tour-mini g.cur polygon{fill:rgba(245,165,36,.5);stroke:#f5a524;stroke-width:1.5}
+  @media (max-width:640px){ .tour-mini{right:8px;bottom:8px;width:40%;border-radius:10px} }
+  .tour-pano .pnlm-hotspot-base.tour-tag{width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#fff;box-shadow:0 0 0 6px rgba(255,255,255,.28),0 4px 14px rgba(0,0,0,.35);cursor:pointer}
+  .tour-pano .tour-tag::after{content:"";position:absolute;inset:7px;border-radius:50%;background:#0e2a6b}
+  .tour-pano .tour-tag .tour-tag-label{direction:rtl;position:absolute;left:50%;bottom:30px;transform:translateX(-50%);white-space:nowrap;padding:6px 12px;border-radius:999px;background:rgba(14,22,38,.72);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font-size:.82rem;font-weight:700;border:1px solid rgba(255,255,255,.2)}
+  .tour-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  /* פתיח הסיור: הרחפן, החזית והזום לקומה. המסגרת בתוך ti-world ולכן זזה עם התמונה בזום */
+  .tour-intro{position:relative;margin:14px 0 6px}
+  .ti-stage{position:relative;aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#1d2a44;isolation:isolate;cursor:pointer}
+  /* ‏--k הוא קנה המידה של הזום: המסגרת מוגדלת יחד עם התמונה, ולכן העובי והזוהר מחולקים בו */
+  @property --k{syntax:'<number>';inherits:true;initial-value:1}
+  .ti-world{--k:1;position:absolute;inset:0;transition:transform 1.25s cubic-bezier(.55,.05,.2,1),--k 1.25s cubic-bezier(.55,.05,.2,1)}
+  .ti-still,.ti-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+  .ti-video{transition:opacity .45s}
+  .ti-stage.ti-ended .ti-video{opacity:0;pointer-events:none}
+  .ti-frame{position:absolute;border:calc(2px / var(--k)) solid #ffd58a;border-radius:calc(6px / var(--k));box-shadow:0 0 calc(22px / var(--k)) calc(4px / var(--k)) rgba(255,190,90,.75);opacity:0;transition:opacity .5s}
+  .ti-stage.ti-ended .ti-frame{opacity:1;animation:tiGlow 1.8s ease-in-out infinite}
+  @keyframes tiGlow{50%{box-shadow:0 0 calc(34px / var(--k)) calc(9px / var(--k)) rgba(255,190,90,.95)}}
+  .ti-cta{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 20px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(14,22,38,.66);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#fff;font:inherit;cursor:pointer;white-space:nowrap}
+  .ti-cta b{font-size:1rem}
+  .ti-cta span{font-size:.78rem;opacity:.85}
+  .ti-skip{position:absolute;top:10px;left:10px;padding:5px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(14,22,38,.45);color:#fff;font:inherit;font-size:.8rem;cursor:pointer}
+  .ti-stage.ti-ended .ti-skip{display:none}
+  .ti-note{position:absolute;top:10px;right:12px;font-size:.72rem;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6);pointer-events:none}
+  .ti-next{position:absolute;inset:auto 0 0 0;padding:16px;display:flex;flex-direction:column;align-items:center;gap:10px;border-radius:0 0 18px 18px;background:linear-gradient(to top,rgba(10,16,30,.82),rgba(10,16,30,0));color:#fff;opacity:0;transition:opacity .4s}
+  .tour-intro.ti-zoomed .ti-next{opacity:1}
+  .tour-intro.ti-zoomed .ti-stage{cursor:default}
+  .ti-next strong{font-size:1.05rem}
+  .ti-next-btns{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+  .ti-go{padding:9px 16px;border-radius:999px;border:0;background:#fff;color:#0e2a6b;font:inherit;font-weight:700;font-size:.88rem;cursor:pointer}
+  .ti-go.ti-back{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.35)}
+  /* בטלפון הבמה נמוכה מדי לכפתורים מעליה: הם יורדים מתחתיה ולא מסתירים את המרפסת */
+  /* התוכנית מלמעלה: התמונה באותו יחס 16:9 של הבמה, ולכן אחוזי המצולעים הם אחוזי הבמה */
+  .ti-planview{position:absolute;inset:0;opacity:0;transition:opacity .6s;background:#ece9e4}
+  .tour-intro.ti-planon .ti-planview{opacity:1}
+  .ti-plan-img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;display:block}
+  .ti-plan-svg{position:absolute;inset:0;width:100%;height:100%}
+  .ti-plan-svg g{cursor:pointer}
+  .ti-plan-svg polygon{fill:rgba(255,213,138,0);stroke:rgba(255,190,90,0);stroke-width:.35;vector-effect:non-scaling-stroke;transition:fill .2s,stroke .2s}
+  .ti-plan-svg g:hover polygon,.ti-plan-svg g.on polygon{fill:rgba(255,213,138,.3);stroke:#f5a524;stroke-width:2}
+  .ti-plan-tags{position:absolute;inset:0;pointer-events:none}
+  .ti-room{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;padding:4px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.4);background:rgba(14,22,38,.72);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);color:#fff;font:inherit;font-size:.74rem;font-weight:700;white-space:nowrap;cursor:pointer;transition:background .2s,opacity .2s}
+  .ti-room:hover,.ti-room.on,.ti-room:focus-visible{background:#0e2a6b}
+  .ti-room.ti-room-sm{opacity:0}
+  .ti-room.ti-room-sm.on,.ti-room.ti-room-sm:focus-visible{opacity:1}
+  .ti-pano{position:absolute;inset:0;z-index:2}
+  .ti-toplan{position:absolute;top:10px;left:10px;z-index:3;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.4);background:rgba(14,22,38,.66);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font:inherit;font-size:.82rem;font-weight:700;cursor:pointer}
+  .ti-pano .pnlm-controls-container{top:46px}
+  .ti-note{z-index:3}
+  .ti-plan-hint{position:absolute;top:10px;left:50%;transform:translateX(-50%);padding:5px 14px;border-radius:999px;background:rgba(14,22,38,.72);color:#fff;font-size:.8rem;font-weight:700;white-space:nowrap;pointer-events:none}
+  /* בתוכנית הסרגל רק כפתורים, בלי רקע ובלי כותרת, כדי שלא יסתיר את החדרים שבתחתית */
+  .tour-intro.ti-planon .ti-next{background:none;padding:10px;pointer-events:none}
+  .tour-intro.ti-planon .ti-next strong{display:none}
+  .tour-intro.ti-planon .ti-next-btns{pointer-events:auto}
+  .tour-intro.ti-inroom .ti-next{display:none}
+  @media (max-width:640px){ .ti-stage{border-radius:14px} .ti-cta{bottom:10px;padding:7px 14px} .ti-cta b{font-size:.9rem} .ti-next{position:static;margin-top:8px;padding:12px 10px;border-radius:14px;background:#0e1a33} .ti-go{padding:7px 12px;font-size:.8rem} .ti-plan-hint{font-size:.68rem;top:6px} .tour-intro.ti-planon .ti-next{background:#0e1a33;padding:12px 10px} .ti-room{font-size:.66rem;padding:3px 7px} .ti-room.ti-room-md{opacity:0} .ti-room.ti-room-md.on{opacity:1} }
+  @media (prefers-reduced-motion:reduce){ .ti-world,.ti-video,.ti-frame,.ti-next,.ti-planview{transition:none} .ti-stage.ti-ended .ti-frame{animation:none} }
+  /* מסך מלא (TI_FULL, מדף התצוגה): הבמה ממלאת את המסך. הבניין בקנה מידה של כיסוי והתוכנית בקנה מידה
+     שמכיל אותה, שניהם 16:9 במרכז (fitFull ב-property.js), ולכן אחוזי המסגרת והמצולעים נשארים נכונים */
+  .ti-close{display:none}
+  .tour-intro.ti-full{position:fixed;inset:0;z-index:2147483000;margin:0;height:var(--tih,100dvh);background:#0b0f18}
+  .tour-intro.ti-full .ti-stage{position:absolute;inset:0;aspect-ratio:auto;border-radius:0}
+  .tour-intro.ti-full.ti-planon .ti-stage{background:#ece9e4}
+  .tour-intro.ti-full .ti-world{transition:transform 1.25s cubic-bezier(.55,.05,.2,1),--k 1.25s cubic-bezier(.55,.05,.2,1),opacity .6s}
+  .tour-intro.ti-full.ti-planon .ti-world{opacity:0}   /* התוכנית מוכלת במסך, והבניין המוגדל לא מציץ סביבה */
+  .tour-intro.ti-full .ti-next{position:absolute;inset:auto 0 0 0;margin:0;border-radius:0;padding:16px 12px calc(16px + env(safe-area-inset-bottom));background:linear-gradient(to top,rgba(10,16,30,.86),rgba(10,16,30,0))}
+  .tour-intro.ti-full.ti-planon .ti-next{background:none}
+  .tour-intro.ti-full .ti-close{display:inline-flex;align-items:center;position:absolute;z-index:6;top:calc(12px + env(safe-area-inset-top));right:12px;height:42px;padding:0 16px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(10,16,30,.62);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#fff;font:inherit;font-weight:700;cursor:pointer}
+  .tour-intro.ti-full .ti-note{top:calc(112px + env(safe-area-inset-top))}
+  /* הקריינות מתחת לסגירה, באותו צד: הפינה השמאלית שייכת ל"חזרה לתוכנית" ולפקדי הנגן */
+  .tour-intro.ti-full .ti-close.ti-sound{top:calc(62px + env(safe-area-inset-top));gap:6px}
+  .tour-intro.ti-full .ti-sound[hidden]{display:none}
+  .tour-intro.ti-full .ti-toplan,.tour-intro.ti-full .ti-skip{top:calc(12px + env(safe-area-inset-top))}
+  .tour-intro.ti-full .ti-pano .pnlm-controls-container{top:calc(62px + env(safe-area-inset-top))}
+  .tour-actions[hidden],.tour-act[hidden]{display:none}
+  .tour-act{display:inline-flex;align-items:center;gap:7px;padding:9px 15px;border-radius:999px;border:1px solid var(--line,#d5dbe5);background:#fff;color:var(--ink,#0e2a6b);font:inherit;font-size:.86rem;font-weight:700;cursor:pointer}
+  .tour-act i{font-style:normal}
+  .tour-act[aria-pressed="true"]{background:#0e2a6b;color:#fff;border-color:#0e2a6b}
 
   /* ‏16:9 קבוע לנגן: גובה שנקבע מהמדיה עצמה גורם לקפיצת פריסה כשה-metadata
      נטענת, וסרטוני נכסים מגיעים גם לאורך וגם לרוחב. */
@@ -1562,6 +1699,122 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
   .prop-crumbs li+li::before{content:"/";margin-inline:6px;color:#c5cbe0}
   .prop-crumbs a,.prop-crumbs a:hover{color:var(--teal,#0e2a6b);font-weight:700;text-decoration:underline;text-underline-offset:2px}
   .prop-crumbs [aria-current="page"]{color:var(--ink,#0d1b3d);font-weight:600}
+
+  /* ====== דף התצוגה (body.lux, mountLux) ======
+     דירה חדשה מקבלן עם הפתיח המלא של הסיור. כאן ולא בבלוק הראשון: design-system.css נטען
+     לפני הבלוק הזה, וכלל ששם היה גובר על כלל באותה ספציפיות */
+  body.lux{--lx-ink:#111318;--lx-ivory:#f7f3ec;--lx-paper:#fffdf9;--lx-line:#e6dfd2;--lx-gold:#b8995c;--lx-gold2:#d8c08e;--lx-mute:#6f6a62;
+    --lx-serif:'Frank Ruhl Libre','Heebo',serif;background:var(--lx-paper)}
+  body.lux #propertyContent>.wrap>.hero,body.lux #specPills,body.lux .buyer-lead.prop-lead,
+  body.lux #agencyStrip,body.lux #agencyCityLink,body.lux #pageBg{display:none}
+  .lux-hero[hidden],.lx-chap[hidden],.lx-rooms[hidden],.lx-near[hidden]{display:none}
+  .lux-hero{position:relative;height:min(calc(100svh - 144px),820px);min-height:520px;overflow:hidden;color:#fff;background:#1b1e25}
+  .lux-hero .lx-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .lux-hero .lx-vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .6s}
+  .lux-hero .lx-vid.on{opacity:1}
+  /* הפתיח של הסיור נפתח מהתמונה הראשית במסך מלא, ולא יושב שוב באמצע הדף */
+  body.lux #tourIntro:not(.ti-full){display:none}
+  /* שני הסיורים נפתחים מהתמונה הראשית (ומהפרקים) במסך מלא, ולכן אינם חוזרים כקטע בעמוד. בלתי נראים ולא
+     display:none: ‏Pannellum מודדת את המיכל של #tourViewer (TOUR_SHARED), והסטייג' של התלת-ממד נפתח מתוכו.
+     ‏fixed ולא left שלילי: בדף RTL גלישה שמאלה נגללת, והעמוד כולו זז הצידה בטלפון. ‏fixed יוצר הקשר
+     ערימה, ולכן כשהתלת-ממד במסך מלא הסקציה עצמה עולה מעל העמוד, אחרת הסטייג׳ כלוא מאחורי ה-hero */
+  body.lux.ti-ready #tourSection,body.lux #tour3dSection{position:fixed;left:0;top:0;width:min(100vw,1100px);margin:0;visibility:hidden;pointer-events:none}
+  body.lux #tour3dSection:has(.t3-full){z-index:2147483000}
+  body.lux #tour3dStage.t3-full{visibility:visible;pointer-events:auto}
+  /* עד שהדפדפן מחליט אם זה דף התצוגה (og-tags מסמן דירה חדשה מקבלן עם סיור), הגלריה הרגילה - תמונות
+     התוכנית - אינה מהבהבת. property.js מוריד את המחלקה, והשהיה של 3 שניות חושפת גם בלי JS */
+  body.lux-wait .hero{visibility:hidden;animation:luxWaitOut 0s 3s forwards}
+  @keyframes luxWaitOut{to{visibility:visible}}
+  html.a11y-nomotion body.lux-wait .hero{visibility:visible}   /* שם animation:none, וההשהיה לא הייתה חושפת */
+  .lux-hero::after{content:"";position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(180deg,rgba(10,12,16,.35) 0,rgba(10,12,16,0) 22%,rgba(10,12,16,.05) 42%,rgba(10,12,16,.85) 100%)}
+  .lux-hero .lx-in{position:absolute;inset:auto 0 0;z-index:2;max-width:var(--maxw);margin:0 auto;padding:0 18px 30px}
+  .lux-hero .lx-top{display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:760px}
+  .lux-hero .lx-badge{display:inline-flex;padding:6px 14px;border-radius:999px;border:1px solid rgba(216,192,142,.65);color:var(--lx-gold2);background:rgba(10,12,16,.4);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);font-size:.8rem;letter-spacing:.04em}
+  body.lux .lux-hero h1.prop-title{font-family:var(--lx-serif);font-weight:500;font-size:clamp(2.1rem,4.4vw,3.8rem);line-height:1.08;color:#fff;margin:14px 0 10px;letter-spacing:-.01em;text-wrap:balance}
+  body.lux .lux-hero .prop-address{color:rgba(255,255,255,.85);font-size:1.02rem;font-weight:300;margin:0}
+  body.lux .lux-hero .prop-address *{color:inherit}
+  .lux-hero .lx-ctas{display:flex;gap:12px;margin-top:24px;flex-wrap:wrap;order:3}
+  .lx-btn{display:inline-flex;align-items:center;justify-content:center;height:50px;padding:0 26px;border-radius:999px;font:500 1rem 'Heebo',system-ui,sans-serif;border:1px solid transparent;cursor:pointer;transition:background .2s,transform .2s}
+  .lx-btn:hover{transform:translateY(-1px)}
+  .lx-gold{background:var(--lx-gold);color:#fff}
+  .lx-gold:hover{background:#a8894d}
+  .lx-ghost{border-color:rgba(255,255,255,.6);color:#fff;background:rgba(255,255,255,.08);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+  .lx-dark{background:var(--lx-ink);color:#fff;height:42px;padding:0 20px;font-size:.92rem}
+  .lux-hero .lx-price{order:2;display:flex;align-items:baseline;gap:14px;margin-top:4px}
+  .lux-hero .lx-main{display:contents}
+  .lux-hero .lx-price b{display:block;font-family:var(--lx-serif);font-weight:500;font-size:clamp(1.9rem,3.2vw,2.8rem);direction:ltr}
+  .lux-hero .lx-price span{font-size:.85rem;opacity:.8}
+  .lux-hero .lx-facts{display:flex;border-top:1px solid rgba(255,255,255,.25);margin-top:28px;padding-top:18px}
+  .lux-hero .lx-facts div{flex:1;padding-inline-start:18px;border-inline-start:1px solid rgba(255,255,255,.25)}
+  .lux-hero .lx-facts div:first-child{border:0;padding:0}
+  .lux-hero .lx-facts b{display:block;font-family:var(--lx-serif);font-weight:500;font-size:1.55rem;line-height:1.2}
+  .lux-hero .lx-facts span{font-size:.8rem;opacity:.78}
+  /* במחשב יש בתמונה הראשית מחיר וכפתור תיאום ביקור, ולכן הסרגל התחתון מחכה. בטלפון הכפתורים שם מוסתרים, והסרגל נשאר */
+  @media (min-width:761px){ body.lux.lx-onhero .sticky-bar{transform:translateY(110%);visibility:hidden} }
+  /* השיתוף והמדיה שעברו מהגלריה: בפינות העליונות של התמונה. 360 וההדמיה בתלת-ממד כפולים לכפתורי הסיור ולפרק התלת-ממד, והקול והמסך המלא שייכים לסרטון הגלריה */
+  body.lux .lux-hero .hero-tools{top:16px;inset-inline-end:18px}
+  body.lux .lux-hero .hero-actions{top:16px;bottom:auto;inset-inline-end:auto;inset-inline-start:18px;flex-direction:row;flex-wrap:wrap;max-width:calc(100% - 90px)}
+  body.lux .lux-hero #vizJumpBtn,body.lux .lux-hero #tour360Btn,body.lux .lux-hero #heroSoundBtn,body.lux .lux-hero #heroFullscreenBtn{display:none}
+  body.lux .lux-hero .media-btn{border-radius:999px}
+  /* הסרגל הדביק (60px) לא מסתיר את כותרת הפרק שגוללים אליו, ולא את ראש כרטיס הסוכן/ת */
+  body.lux #propertyContent [id]{scroll-margin-top:72px}
+  @media (min-width:980px){ body.lux .sidebar{top:72px;max-height:calc(100dvh - 84px)} }
+  .lx-chap{position:sticky;top:0;z-index:40;background:rgba(255,253,249,.94);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--lx-line)}
+  .lx-chap-in{max-width:var(--maxw);margin:0 auto;padding:0 18px;display:flex;align-items:center;justify-content:space-between;gap:20px;height:60px}
+  .lx-links{display:flex;gap:26px;overflow-x:auto;scrollbar-width:none;white-space:nowrap;height:100%;align-items:center}
+  .lx-links::-webkit-scrollbar{display:none}
+  .lx-links a{color:var(--lx-mute);font-size:.92rem;text-decoration:none;height:100%;display:flex;align-items:center;border-bottom:2px solid transparent}
+  .lx-links a[hidden]{display:none}
+  .lx-links a:hover{color:var(--lx-ink)}
+  .lx-links a.on{color:var(--lx-ink);font-weight:500;border-bottom-color:var(--lx-gold)}
+  .lx-chap-end{display:flex;align-items:center;gap:16px;flex-shrink:0}
+  .lx-chap-end b{font-family:var(--lx-serif);font-weight:500;font-size:1.2rem;direction:ltr}
+  body.lux .content-grid{padding-top:44px}
+  body.lux .panel,body.lux .agent-card,body.lux .calc-card{background:#fff;border:1px solid var(--lx-line);box-shadow:none;border-radius:20px}
+  body.lux .panel h2,body.lux .agent-card h2,body.lux .calc-card h2,body.lux .lx-rooms h2{font-family:var(--lx-serif);font-weight:500;letter-spacing:-.005em}
+  body.lux .panel>h2,body.lux .lx-rooms h2{font-size:1.65rem}
+  body.lux .prop-desc{font-size:1.06rem;line-height:1.85;color:#3b3833}
+  body.lux #tourIntro{border-radius:22px;overflow:hidden}
+  .lx-eyebrow{font-size:.76rem;letter-spacing:.16em;color:var(--lx-gold);font-weight:500;margin-bottom:6px}
+  .lx-rooms{margin:34px 0 10px}
+  .lx-rooms h2{margin:0 0 18px}
+  .lx-room-grid{display:grid;grid-template-columns:1.5fr 1fr 1fr;grid-template-rows:210px 210px;gap:12px}
+  .lx-room{position:relative;border:0;padding:0;border-radius:16px;overflow:hidden;cursor:pointer;background:#ddd;color:#fff;text-align:right;font:inherit}
+  .lx-room:first-child{grid-row:span 2}
+  /* שלושה או ארבעה חללים: שורה אחת שווה, בלי תאים ריקים */
+  .lx-room-grid.few{grid-template-columns:repeat(var(--n),1fr);grid-template-rows:300px}
+  .lx-room-grid.few .lx-room:first-child{grid-row:auto}
+  .lx-room img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .7s ease}
+  .lx-room:hover img{transform:scale(1.04)}
+  .lx-room::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 45%,rgba(0,0,0,.62))}
+  .lx-room>span{position:absolute;inset:auto 16px 14px auto;z-index:2}
+  .lx-room b{display:block;font-family:var(--lx-serif);font-weight:500;font-size:1.3rem}
+  .lx-room small{font-size:.8rem;opacity:.88}
+  .lx-room i{position:absolute;left:14px;bottom:16px;z-index:2;font-style:normal;font-size:.75rem;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.2);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+  .lx-room:focus-visible{outline:3px solid var(--lx-gold);outline-offset:2px}
+  .lx-note{font-size:.76rem;color:var(--lx-mute);margin:10px 0 0}
+  .lx-near h2{margin:0 0 8px}
+  .lx-near-list div{display:flex;justify-content:space-between;gap:16px;padding:15px 0;border-bottom:1px solid var(--lx-line)}
+  .lx-near-list div:last-child{border-bottom:0}
+  .lx-near-list span{color:var(--lx-mute);text-align:left}
+  @media (max-width:760px){
+    .lux-hero{height:calc(100svh - 126px);min-height:500px}
+    .lux-hero::after{background:linear-gradient(180deg,rgba(10,12,16,.3) 0,rgba(10,12,16,.05) 18%,rgba(10,12,16,.4) 42%,rgba(10,12,16,.92) 78%)}
+    /* בטלפון: שני כפתורי הסיור בשורה, ותיאום הביקור בסרגל התחתון */
+    .lux-hero .lx-ctas{margin-top:14px;gap:8px;flex-wrap:nowrap;width:100%}
+    .lux-hero .lx-ctas .lx-btn{height:44px;padding:0 10px;font-size:.9rem;flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .lux-hero .lx-ctas .lx-visit{display:none}
+    .lux-hero .lx-facts{flex-wrap:wrap;row-gap:12px;margin-top:18px}
+    .lux-hero .lx-facts div{flex:0 0 33.33%;border:0;padding:0}
+    .lux-hero .lx-facts b{font-size:1.3rem}
+    .lx-chap-end{display:none}
+    .lx-chap-in{height:52px}
+    .lx-links{gap:20px}
+    .lx-room-grid{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:10px;margin:0 -18px;padding:0 18px;scrollbar-width:none}
+    .lx-room{flex:0 0 76%;height:260px;scroll-snap-align:start}
+  }
+  @media (prefers-reduced-motion:reduce){ .lx-room img,.lx-btn{transition:none} }
 </style>
 <link rel="stylesheet" href="assets/open-house.css" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="assets/open-house.css"></noscript>
@@ -1648,6 +1901,34 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <div id="loadingState">טוען נכס…</div>
 
 <div id="propertyContent">
+  <!-- ====== דף התצוגה (body.lux) ======
+       רק לנכס עם הפתיח המלא של הסיור (mountLux ב-property.js). הכותרת והכתובת עוברות
+       לכאן מעמודת התוכן כצמתים, ולכן hidden כברירת מחדל ואין כאן טקסט משלו -->
+  <section class="lux-hero" id="luxHero" aria-label="הנכס" hidden>
+    <img class="lx-bg" id="lxBg" alt="" fetchpriority="high" decoding="async">
+    <!-- מעוף הרחפן אל הבניין: מתנגן פעם אחת מעל התמונה, שהיא הפריים האחרון שלו -->
+    <video class="lx-vid" id="lxVid" muted playsinline preload="none" aria-hidden="true"></video>
+    <div class="lx-in">
+      <div class="lx-top">
+        <div class="lx-main" id="lxMain">
+          <span class="lx-badge" id="lxBadge"></span>
+          <div class="lx-ctas" id="lxCtas">
+            <button type="button" class="lx-btn lx-gold" id="lxTour">כניסה לסיור בדירה</button>
+            <button type="button" class="lx-btn lx-ghost" id="lx3d" hidden>סיור תלת-ממד</button>
+            <button type="button" class="lx-btn lx-ghost lx-visit" id="lxVisit">תיאום ביקור</button>
+          </div>
+        </div>
+        <div class="lx-price"><b id="lxPrice"></b><span id="lxPriceSub"></span></div>
+      </div>
+      <div class="lx-facts" id="lxFacts"></div>
+    </div>
+  </section>
+  <nav class="lx-chap" id="lxChap" aria-label="פרקי הדף" hidden>
+    <div class="lx-chap-in">
+      <div class="lx-links"></div>
+      <div class="lx-chap-end"><b id="lxChapPrice"></b><button type="button" class="lx-btn lx-dark" id="lxChapVisit">תיאום ביקור</button></div>
+    </div>
+  </nav>
   <div class="wrap">
     <!-- ====== גלריית Bento + אלמנטים מרחפים ====== -->
     <!-- התגיות המרחפות נבנות כאן ועוברות ב-JS לתוך תא התמונה הראשית, כדי
@@ -1660,8 +1941,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>
         </button>
         <!-- נדלק רק כשהסרטון תפס את תמונת השער, ולכן הוא שני: כפתור השיתוף
-             קיים בכל נכס ונשאר מעוגן בפינה. זה לא פקד ניגון אלא מתג קול —
-             הסרטון רץ בלולאה ממילא, והשאלה היחידה היא אם שומעים אותו. -->
+             קיים בכל נכס ונשאר מעוגן בפינה. אחרי ההתחלה זה מתג קול ולא פקד ניגון.
+             סרטון לרוחב של המערכת (marketing-wide-) מתחיל מעצמו ומתנגן פעם אחת. -->
         <button type="button" class="hero-tool" id="heroSoundBtn" hidden></button>
         <button type="button" class="hero-tool" id="heroFullscreenBtn" aria-label="צפייה בסרטון במסך מלא" title="מסך מלא" hidden></button>
       </div>
@@ -1713,6 +1994,44 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <button type="button" class="prop-fin" id="finBtn" aria-controls="calcCard" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h3M13 11h3M8 15h3M13 15h3"/></svg><span><span class="act-long">אפשרויות </span>מימון</span></button>
         </div>
 
+        <!-- ====== פתיח הסיור (10.12.2026, פיילוט) ======
+             מעוף רחפן קצר סביב הבניין, עצירה על החזית, ולחיצה שמתקרבת אל הקומה של
+             הדירה ומובילה לתוכנית ולסיור. נפתח רק כש-mountTourIntro (property.js)
+             קיבל intro תקין מ-property_virtual_tours, ולכן hidden כברירת מחדל.
+             הקבצים נטענים רק כשהפתיח מתקרב למסך. -->
+        <section class="tour-intro" id="tourIntro" aria-label="הבניין והדירה" hidden>
+          <div class="ti-stage" id="tiStage">
+            <div class="ti-world" id="tiWorld">
+              <img class="ti-still" id="tiStill" alt="" decoding="async">
+              <span class="ti-frame" id="tiFrame" aria-hidden="true"></span>
+            </div>
+            <video class="ti-video" id="tiVideo" muted playsinline preload="none" aria-hidden="true"></video>
+            <button type="button" class="ti-cta" id="tiCta" hidden><b id="tiLabel"></b><span>לחצו לכניסה לדירה</span></button>
+            <button type="button" class="ti-skip" id="tiSkip">דלג</button>
+            <!-- התוכנית מלמעלה והחדר ב-360°: נבנים בזום, רק כשיש intro.plan ויש סיור 360 (mountTourIntro) -->
+            <div class="ti-planview" id="tiPlanView" hidden>
+              <img class="ti-plan-img" id="tiPlanImg" alt="תוכנית הדירה מלמעלה" decoding="async">
+              <svg class="ti-plan-svg" id="tiPlanSvg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+              <div class="ti-plan-tags" id="tiPlanTags"></div>
+              <span class="ti-plan-hint">לחצו על חדר כדי להיכנס אליו</span>
+            </div>
+            <div class="ti-pano" id="tiPano" hidden></div>
+            <button type="button" class="ti-toplan" id="tiToPlan" hidden>חזרה לתוכנית</button>
+            <span class="ti-note">הדמיה להמחשה בלבד</span>
+          </div>
+          <!-- רק במסך מלא (ti-full): הסיור שנפתח מהתמונה הראשית של דף התצוגה -->
+          <button type="button" class="ti-close" id="tiClose">סגירה ×</button>
+          <button type="button" class="ti-close ti-sound" id="tiSound" aria-pressed="false" hidden><i aria-hidden="true">🔇</i><span>קריינות</span></button>
+          <div class="ti-next" id="tiNext" hidden>
+            <strong id="tiNextLabel"></strong>
+            <div class="ti-next-btns">
+              <button type="button" class="ti-go" id="tiPlan" hidden>סיור תלת-ממד מלא</button>
+              <button type="button" class="ti-go" id="ti360" hidden>סיור 360° בחדרים</button>
+              <button type="button" class="ti-go ti-back" id="tiBack">חזרה לבניין</button>
+            </div>
+          </div>
+        </section>
+
         <!-- ====== יריד הבתים הפתוחים ======
              הרצועה יושבת מעל התיאור ולא בתחתית העמוד: "בלי עמלת תיווך"
              הוא שיקול שמשנה אם בכלל ממשיכים לקרוא, והוא שייך לשורה
@@ -1727,6 +2046,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <button type="button" class="desc-toggle" id="descToggle" hidden>המשך קריאה</button>
         </div>
 
+        <!-- דף התצוגה: תמונת חדר לכל חלל מהסיור (intro.stills), ולחיצה פותחת אותו ב-360 -->
+        <section class="lx-rooms" id="lxRooms" hidden>
+          <div class="lx-eyebrow">החדרים</div>
+          <h2 id="lxRoomsTitle">החדרים ב-360°</h2>
+          <div class="lx-room-grid" id="lxRoomGrid"></div>
+          <p class="lx-note">הדמיה להמחשה בלבד</p>
+        </section>
+
         <div class="spec-pills" id="specPills"></div>
 
         <section class="panel" id="highlightsSection" hidden>
@@ -1739,13 +2066,59 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
              hidden עד שיש קישור: שכונה בלי דף שנכנס לאינדקס אינה מקבלת כרטיס. -->
         <aside class="hood-card" id="hoodCard" hidden></aside>
 
+        <!-- ====== מיקום וסביבה ======
+             עלתה לכאן מתחתית העמוד (13.12.2026): מיד אחרי פרטי הנכס והתיאור, ולפני הסיורים, הסרטון
+             והמידע התכנוני. מי שבוחן/ת דירה שואל/ת קודם איפה היא, והמפה (עם ההדמיה בתלת-ממד) הייתה
+             בסוף העמוד. אחריה מה שיש בסביבה והעסקאות האחרונות, שעוסקים באותה שאלה.
+             מוצגת רק לנכס זכאי (מסלול Mid ומעלה + כתובת מדויקת), ולכן hidden
+             כברירת מחדל ונפתחת רק אחרי ש-initPropertyMap אישר את הזכאות
+             והמפה עלתה בפועל. -->
+        <!-- עסקאות אחרונות בסביבה (6.11.2026, PR B): עובדות מרשות המיסים ליד המחיר
+             המבוקש, בלי ציון. property_recent_deals במסד; renderRecentDeals ב-property.js.
+             hidden עד שהמסד ענה, ונשאר מוסתר בהשכרה ובלי עסקאות. -->
+        <div id="mapNear" aria-hidden="true"></div>
+        <section class="panel" id="mapSection" hidden>
+            <div class="panel-head">
+              <h2>מיקום וסביבה</h2>
+              <a class="panel-link" id="mapDirections" href="#" target="_blank" rel="noopener noreferrer" hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 22 2l-9 19-2-8-8-2Z"/></svg>
+                ניווט למקום
+              </a>
+            </div>
+            <div class="map-frame">
+              <div id="propMap"></div>
+              <button type="button" class="map-expand" id="mapExpandBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                הגדלת המפה
+              </button>
+            </div>
+          <p class="map-note" id="mapNote"></p>
+        </section>
+
+        <!-- דף התצוגה: מה יש בסביבה (intro.nearby) -->
+        <section class="panel lx-near" id="lxNear" hidden>
+          <div class="lx-eyebrow">הסביבה</div>
+          <h2>מה יש בסביבה</h2>
+          <div class="lx-near-list" id="lxNearList"></div>
+        </section>
+
+
         <!-- ====== סיור 360° ======
              הסיור העצמאי: פנורמות שהסוכן/ת העלה/תה ב-CRM, מתנגנות כאן
              ב-Pannellum בלי לצאת מהעמוד. נפתחת רק אחרי ש-loadVirtualTour
              אישרה שיש סיור תקין — ולכן היא ‎hidden‎ כברירת מחדל. -->
         <section class="panel" id="tourSection" hidden>
           <h2>סיור וירטואלי 360°</h2>
-          <div class="pano-frame" id="tourViewer"></div>
+          <div class="pano-frame tour-pano" id="tourViewer"></div>
+          <aside class="tour-card" id="tourCard" hidden>
+            <div class="tc-head"><strong class="tc-title"></strong><span class="tc-area"></span></div>
+            <p class="tc-line"></p>
+            <div class="tc-chips"></div>
+          </aside>
+          <div class="tour-actions" id="tourActions" hidden>
+            <button type="button" class="tour-act" id="tourSoundBtn" aria-pressed="false" hidden><i aria-hidden="true">🔇</i><span>קריינות</span></button>
+            <button type="button" class="tour-act" id="tourWalkBtn" hidden><i aria-hidden="true">🚶</i><span>סיור הליכה בדירה</span></button>
+          </div>
           <p class="pano-note" id="tourNote"></p>
         </section>
 
@@ -1805,9 +2178,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
              במקום מרשת. הכותרת, השבבים, הכפתור, הווילון והתמונונות
              מגיעים כולם מ-assets/ai-showcase.js.
 
-             מקומה כאן, מיד אחרי פרטי הנכס ולפני המפה — בכל רוחב. במובייל
-             זה סדר ה-DOM עצמו, ובמחשב זו השורה השנייה ברשת התוכן (ראו
-             ‎.content-grid‎ ב-CSS). בסוף העמוד היא הייתה עומק שגולש/ת
+             מקומה כאן, בתוך עמודת התוכן אחרי פרטי הנכס, המפה, הסיורים והמידע התכנוני (המפה עלתה לתוך
+             עמודת הפרטים ב-13.12.2026) - בכל רוחב, כי זה סדר ה-DOM. פעם היא ישבה בסוף העמוד, עומק שגולש/ת
              כמעט לא מגיע/ה אליו, וזה בדיוק הרכיב שבאו לראות.
 
              ‏hidden כברירת מחדל ונפתחת רק אחרי ש-loadVisualizations אישרה
@@ -1928,47 +2300,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
               <p id="olDoneNote">הפרטים הועברו לצוות התיווך להמשך טיפול.</p>
             </div>
           </section>
-      </section>
-
-      <!-- ====== מיקום וסביבה ======
-           מוצגת רק לנכס זכאי (מסלול Mid ומעלה + כתובת מדויקת), ולכן hidden
-           כברירת מחדל ונפתחת רק אחרי ש-initPropertyMap אישר את הזכאות
-           והמפה עלתה בפועל. -->
-      <!-- עסקאות אחרונות בסביבה (6.11.2026, PR B): עובדות מרשות המיסים ליד המחיר
-           המבוקש, בלי ציון. property_recent_deals במסד; renderRecentDeals ב-property.js.
-           hidden עד שהמסד ענה, ונשאר מוסתר בהשכרה ובלי עסקאות. -->
-      <section class="panel" id="dealsSection" hidden>
-          <div class="panel-head">
-            <h2>עסקאות אחרונות בסביבה</h2>
-            <span class="panel-sub">רשות המיסים · אותו סוג נכס · עד 2 ק״מ</span>
-          </div>
-          <div class="deals-compare" id="dealsCompare" hidden></div>
-          <div class="deals-wrap">
-            <table class="deals-table">
-              <thead><tr><th>מתי</th><th>רחוב</th><th>חדרים</th><th>מ״ר</th><th>מחיר</th><th>למ״ר</th></tr></thead>
-              <tbody id="dealsBody"></tbody>
-            </table>
-          </div>
-          <p class="deals-fine">עסקאות שדווחו לרשות המיסים ב-24 החודשים האחרונים, ללא מספר בית. זה מידע, לא הערכת שווי ולא תחליף לשומה של שמאי/ת מקרקעין.</p>
-      </section>
-
-      <div id="mapNear" aria-hidden="true"></div>
-      <section class="panel" id="mapSection" hidden>
-          <div class="panel-head">
-            <h2>מיקום וסביבה</h2>
-            <a class="panel-link" id="mapDirections" href="#" target="_blank" rel="noopener noreferrer" hidden>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 22 2l-9 19-2-8-8-2Z"/></svg>
-              ניווט למקום
-            </a>
-          </div>
-          <div class="map-frame">
-            <div id="propMap"></div>
-            <button type="button" class="map-expand" id="mapExpandBtn">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
-              הגדלת המפה
-            </button>
-          </div>
-        <p class="map-note" id="mapNote"></p>
       </section>
 
       <!-- ====== באנר מחפשי הנכס ======
@@ -2327,6 +2658,25 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <button type="button" class="lq-open" id="lqOpenBtn">יש לכם שאלה משפטית על הנכס? שאלו עורך דין</button>
         </div>
       </div>
+
+      <!-- ====== עסקאות אחרונות בסביבה ======
+           איבר שלישי ברשת, אחרי עמודת הצד (בקשת תומר, 13.12.2026): בטלפון הוא יורד אל מתחת למחשבון
+           המשכנתא. מ-760px placeDeals (assets/property.js) מעבירה אותו לסוף .main-col, כי בשורה השנייה של
+           הרשת הוא היה מתחיל רק אחרי עמודת הצד. לא בתוך עמודת הצד - הטבלה רחבה מ-340px, והעמודה דביקה. -->
+      <section class="panel" id="dealsSection" hidden>
+          <div class="panel-head">
+            <h2>עסקאות אחרונות בסביבה</h2>
+            <span class="panel-sub">רשות המיסים · אותו סוג נכס · עד 2 ק״מ</span>
+          </div>
+          <div class="deals-compare" id="dealsCompare" hidden></div>
+          <div class="deals-wrap">
+            <table class="deals-table">
+              <thead><tr><th>מתי</th><th>רחוב</th><th>חדרים</th><th>מ״ר</th><th>מחיר</th><th>למ״ר</th></tr></thead>
+              <tbody id="dealsBody"></tbody>
+            </table>
+          </div>
+          <p class="deals-fine">עסקאות שדווחו לרשות המיסים ב-24 החודשים האחרונים, ללא מספר בית. זה מידע, לא הערכת שווי ולא תחליף לשומה של שמאי/ת מקרקעין.</p>
+      </section>
     </div>
   </div>
 
@@ -2639,6 +2989,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <a href="/faq">שאלות נפוצות</a>
           <a href="/pricing">מסלולים ומחירים</a>
           <a href="/for-brokers">פלטפורמה למתווכים</a>
+          <a href="/broker-software-comparison">השוואת תוכנות תיווך</a>
           <a href="/course">קורס הכנה למבחן המתווכים</a>
           <a href="/ethics-code">הקוד האתי ותו האיכות</a>
           <a href="/terms#t27">פרטי בית העסק</a>

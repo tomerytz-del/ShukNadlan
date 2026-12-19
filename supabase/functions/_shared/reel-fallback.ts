@@ -20,6 +20,7 @@
 // ============================================================================
 
 import { ensureTagged } from "./visualization.ts";
+import { dispatchWorkflow } from "./gh-dispatch.ts";
 import {
   buildClipInput,
   buildScenePrompt,
@@ -84,28 +85,8 @@ export function dispatchSiteReel(jobId: string): Promise<{ ok: boolean; error?: 
 
 // ‏inputs: ‏job_id לבקשה של סוכן/ת, או property_id + request_id (+ variant) לרילס
 // ש-Grok ביקש לשיווק (‏reel-producer?action=request_render) - שם אין בקשה ואין חיוב.
-export async function dispatchReelWorkflow(inputs: Record<string, string>): Promise<{ ok: boolean; error?: string }> {
-  const token = Deno.env.get("GH_DISPATCH_TOKEN");
-  if (!token) return { ok: false, error: "gh_dispatch_not_configured" };
-  const repo = Deno.env.get("GH_REPO") || "tomerytz-del/ShukNadlan";
-  const ref = Deno.env.get("GH_REEL_REF") || "main";
-  try {
-    const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/reel_render.yml/dispatches`, {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${token}`,
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "Content-Type": "application/json",
-        "User-Agent": "shuknadlan-reel",
-      },
-      body: JSON.stringify({ ref, inputs }),
-    });
-    if (res.status === 204) return { ok: true };
-    return { ok: false, error: `gh_${res.status}: ${(await res.text()).slice(0, 200)}` };
-  } catch (err) {
-    return { ok: false, error: `gh_network: ${(err as Error).message}` };
-  }
+export function dispatchReelWorkflow(inputs: Record<string, string>): Promise<{ ok: boolean; error?: string }> {
+  return dispatchWorkflow("reel_render.yml", inputs, Deno.env.get("GH_REEL_REF") || "main");
 }
 
 // ‏Grok לא לקח / נתקע / ויתר → הגיבוי של האתר. ‏fromClaimedBy: מי מחזיק
