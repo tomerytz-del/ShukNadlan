@@ -251,6 +251,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 </style>
 <link rel="stylesheet" href="assets/design-system.css">
 <script src="assets/project-card.js"></script>
+<script defer src="assets/closure-reasons.js"></script>
 </head>
 <body>
 <!-- Google Tag Manager (noscript) -->
@@ -773,7 +774,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <label style="display:flex;gap:9px;align-items:flex-start;font-size:.85rem;margin-top:10px;cursor:pointer">
         <input type="checkbox" id="ddAck"> <span>קראתי והבנתי. הבקשה היא למחוק את החשבון של החברה.</span>
       </label>
-      <div class="field" style="margin-top:12px"><label for="ddReason">למה מוחקים? (רשות)</label><textarea id="ddReason" rows="2" maxlength="500"></textarea></div>
+      <fieldset style="border:0;margin:12px 0 0;padding:0">
+        <legend style="font-weight:800;font-size:.88rem;padding:0">למה מוחקים? (רשות, אפשר לסמן כמה)</legend>
+        <div id="ddWhy"></div>
+        <div class="field" style="margin-top:6px"><textarea id="ddReason" rows="2" maxlength="500" aria-label="סיבה אחרת או פירוט" placeholder="סיבה אחרת או פירוט. זה לא מעכב כלום - אנחנו רק רוצים ללמוד."></textarea></div>
+      </fieldset>
     </div>
     <div class="sheet-body" id="ddStep2" hidden>
       <p style="font-size:.88rem;margin:0 0 10px">זה האישור האחרון. כדי לוודא שזו לא לחיצה בטעות, הקלידו <b>מחיקת חשבון</b> בשדה שלמטה.</p>
@@ -2109,6 +2114,7 @@ el('devDeleteBtn').addEventListener('click', async ()=>{
       ? 'בארנק יש ' + money(s.credit_balance) + ', אבל אין מזה סכום שנטען בתשלום וטרם מומש, ולכן אין החזר. אין זיכוי על דמי דף נחיתה או קידום שכבר חויבו.'
       : 'אין יתרה בארנק, ולכן אין החזר.');
   resetDeleteSheet();
+  if (window.ClosureReasons) ClosureReasons.load(el('ddWhy'), sb);
   el('devDeleteSheet').showModal();
 });
 el('ddAck').addEventListener('change', e=>{ el('ddNext').disabled = !e.target.checked; });
@@ -2125,6 +2131,7 @@ el('ddConfirm').addEventListener('click', async ()=>{
   const { ok, data } = await callCloseAccount({
     action:'request', confirm: DELETE_PHRASE,
     reason: (el('ddReason').value || '').trim() || null,
+    reason_codes: window.ClosureReasons ? ClosureReasons.codes(el('ddWhy')) : [],
   });
   if (!ok){
     setMsg('ddMsg', data.error === 'already_closed' ? 'החשבון כבר נמחק.' : 'המחיקה נכשלה. אפשר לנסות שוב, או לכתוב אלינו: shuknadlan@gmail.com', 'err');

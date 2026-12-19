@@ -1,5 +1,5 @@
 /* ==========================================================================
-   מדריך ההתחלה - שבעה צעדים בשני שלבים, לפי דחיפות
+   מדריך ההתחלה - עד שבעה צעדים בשני שלבים, לפי דחיפות
    --------------------------------------------------------------------------
    שלב 7 בשדרוג ה-CRM (docs/handoff/crm-redesign/HANDOFF.md, סעיף 7;
    docs/agent-onboarding.md). העיצוב: design/Onboarding-Desktop.dc.html,
@@ -225,7 +225,9 @@ function onbModel(s){
           canRun: !d.acc || typeof navAccVisible !== 'function' || navAccVisible(d.acc),
         });
       });
-    return Object.assign({}, st, { steps, allDone: steps.every(x => x.isDone || x.isLocked || x.isSkipped) });
+    // ‏left: מה שנשאר לעשות בשלב. הטבעת, "הצעד הבא" והמשפט בכותרת קוראים ממנו
+    const left = steps.filter(x => !x.isDone && !x.isLocked && !x.isSkipped).length;
+    return Object.assign({}, st, { steps, left, allDone: left === 0 });
   }).filter(st => st.steps.length);
   // הצעדים שנספרים: לא רשות, לא נעולים במסלול ולא כאלה שדולגו
   const required = stages.filter(st => !st.optional).flatMap(st => st.steps).filter(x => !x.isLocked && !x.isSkipped);
@@ -257,12 +259,22 @@ function onbHeroText(m, s){
     return { title: m.done >= m.total ? 'המשרד מוכן' : 'בוא/י נכין את המשרד',
              sub: 'מנהל/ת שאינו/ה סוכן/ת פעיל/ה: רק מה שהמשרד צריך כדי להופיע ולגדול.' };
   }
-  const live = m.stages.find(st => st.key === 'live');
+  // הספירות מהמודל ולא קבועות: צעד שדולג או ננעל במסלול יורד גם מהמשפט, כמו מהטבעת
+  const left = key => (m.stages.find(st => st.key === key) || {}).left || 0;
+  const nLive = left('live'), nWork = left('work');
+  const work = ' כדי שהמערכת תעבוד בשבילך.';
   if (m.done >= m.total) return { title:'מוכנים! את/ה באוויר והמערכת עובדת בשבילך', sub:'מכאן אפשר להתבלט עם הצעדים שבסוף הרשימה.' };
-  if (live && live.allDone) return { title:'את/ה באתר. עכשיו נכין את המערכת לעבודה',
-    sub:'עוד כמה צעדים קצרים: גבריאלה, הלקוח/ה הראשון/ה, היומן והעדפות הלידים.' };
+  if (!nLive) return { title:'את/ה באתר. עכשיו נכין את המערכת לעבודה', sub:'עוד ' + onbCount(nWork) + work };
   return { title:'בוא/י נעלה אותך לאוויר',
-    sub:'שלושה צעדים כדי שגולשים יראו אותך ואת הנכסים שלך, ועוד ארבעה כדי שהמערכת תעבוד בשבילך.' };
+    sub: onbCount(nLive) + ' כדי שגולשים יראו אותך ואת הנכסים שלך' + (nWork ? ', ועוד ' + onbNum(nWork) + work : '.') };
+}
+
+/* "צעד" זכר: שלושה צעדים, ועוד ארבעה */
+function onbNum(n){
+  return ['', 'אחד', 'שניים', 'שלושה', 'ארבעה', 'חמישה', 'שישה', 'שבעה'][n] || String(n);
+}
+function onbCount(n){
+  return n === 2 ? 'שני צעדים' : plural(n, 'צעד אחד', 'צעדים', onbNum(n));
 }
 
 function onbStepButtons(step, main){

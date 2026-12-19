@@ -3036,6 +3036,7 @@ function gotoLoadKeys(raw, tab){
     accProfessionals: 'adm:professionals',
     accUnroutedLeads: 'adm:unroutedLeads',
     accSuggestions: 'adm:suggestions',
+    accClosures: 'adm:closures',
     accLeadReports: 'adm:leadReports',
     accExtExcl: 'adm:extExcl',
     accAdminInbox: 'adm:adminInbox',
@@ -3056,6 +3057,7 @@ const ADMIN_LOAD_FNS = {
   'adm:professionals': () => loadProfessionalCardsAdmin(),
   'adm:unroutedLeads': () => loadUnroutedLeads(),
   'adm:suggestions': () => (typeof loadSuggestionsAdmin === 'function' ? loadSuggestionsAdmin() : crmNeedThen('suggestions', () => (typeof loadSuggestionsAdmin === 'function' ? loadSuggestionsAdmin() : null))),
+  'adm:closures': () => (typeof loadClosuresAdmin === 'function' ? loadClosuresAdmin() : crmNeedThen('closures', () => (typeof loadClosuresAdmin === 'function' ? loadClosuresAdmin() : null))),
   'adm:leadReports': () => (typeof loadLeadReportsAdmin === 'function' ? loadLeadReportsAdmin() : crmNeedThen('leads', () => (typeof loadLeadReportsAdmin === 'function' ? loadLeadReportsAdmin() : null))),
   'adm:extExcl': () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : crmNeedThen('properties', () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : null))),
   'adm:adminInbox': () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : crmNeedThen('adminInbox', () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : null))),
@@ -7674,6 +7676,7 @@ const AI_FEATURES = {
   transcribe:        { label: 'תמלול הקלטות', sub: 'שיחות והודעות קוליות', unit: 'להקלטה' },
   image_classify:    { label: 'סיווג תמונות', sub: 'תמונות נכסים', unit: 'לתמונה' },
   image_visualize:   { label: 'הדמיות', sub: 'שיפוץ והלבשת בית', unit: 'להדמיה' },
+  tour_upgrade:      { label: 'חבילת סיורים', sub: 'שדרוג פנורמה לצילום', unit: 'לפנורמה' },
   image_declutter:   { label: 'ניקוי ריהוט', sub: 'עורך התמונות, Elite', unit: 'לתמונה' },
   image_tidy:        { label: 'סידור הבית', sub: 'עורך התמונות, Elite', unit: 'לתמונה' },
   showcase_branding: { label: 'בדיקת לוגו בתמונה', sub: 'המיניסייט ללקוח/ה', unit: 'לתמונה' },
@@ -11163,6 +11166,40 @@ document.addEventListener('keydown', e=>{
   if (e.key === 'Escape' && caModal.style.display !== 'none') closeCaModal();
 });
 
+/* רשימת הסיבות מהמסד, דרך assets/closure-reasons.js (אותו טוען של חברה יזמית ובעל/ת מקצוע), כשהמקטע
+   נפתח - לא בטעינת ה-CRM. עד שהיא מגיעה, ובכל כשל, מוצג הגיבוי שב-crm.html (#closureWhyList). */
+document.getElementById('accCloseAccount')?.addEventListener('toggle', e => {
+  if (e.target.open) crmNeedThen('closureReasons', () => typeof ClosureReasons !== 'undefined' && ClosureReasons.load(document.getElementById('closureWhyList'), sb));
+});
+
+/* הסיבות נשלחות כקודים (reason_codes), והמסד בונה מהם את "סיבות: ... | פירוט: ..." בנוסח המאושר,
+   להתראה למנהלים וליומן (20280415090000). reason עדיין נושא גם את הנוסח המלא: האתר עולה לפני
+   המיגרציה ולפני close-account החדשה, והישנה מכירה רק אותו. החדשה מורידה ממנו את "סיבות:" כשיש
+   קודים (closureReason ב-close-account). אחרי שבוע אפשר לשלוח כאן רק את הפירוט. */
+function closureWhyChecked(){
+  return Array.from(document.querySelectorAll('input[name="closureWhy"]:checked'));
+}
+function closureReasonText(){
+  const why = closureWhyChecked().map(i => i.nextElementSibling.textContent.trim());
+  const more = document.getElementById('closureReason').value.trim();
+  return [why.length ? 'סיבות: ' + why.join('; ') : '', more ? 'פירוט: ' + more : '']
+    .filter(Boolean).join(' | ') || null;
+}
+
+/* ההצעה לשיפור נכנסת לרשימה של מנהלי הפלטפורמה לפני המחיקה: אחריה אין
+   משתמש/ת שה-RLS מזהה. כשל אינו עוצר את המחיקה, ואותו נוסח לא נשלח פעמיים
+   כשמנסים שוב אחרי כשל. */
+let closureSuggestSent = '';
+async function sendClosureSuggestion(){
+  const body = document.getElementById('closureSuggest').value.trim();
+  if (body.length < 3 || body === closureSuggestSent || !currentAgent) return;
+  const { error } = await sb.from('improvement_suggestions').insert({
+    agent_id: currentAgent.id, body, screen: 'מחיקת החשבון',
+  });
+  if (error) console.warn('closure suggestion not saved', error);
+  else closureSuggestSent = body;
+}
+
 document.getElementById('caConfirm').addEventListener('click', async ()=>{
   const btn = document.getElementById('caConfirm');
   const modalFeedback = document.getElementById('caModalFeedback');
@@ -11170,12 +11207,14 @@ document.getElementById('caConfirm').addEventListener('click', async ()=>{
   modalFeedback.style.color = 'var(--ink-soft)';
   modalFeedback.textContent = 'מוחקים…';
 
+  await sendClosureSuggestion();
   const { ok, data } = await callCloseAccount({
     action: 'request',
     account: 'agent',
     when: caWhenNow() ? 'now' : 'period_end',
     confirm: CLOSE_PHRASE,
-    reason: (document.getElementById('closureReason').value || '').trim() || null,
+    reason: closureReasonText(),
+    reason_codes: closureWhyChecked().map(i => i.value),
   });
 
   if (!ok){
@@ -16885,6 +16924,7 @@ function propertySearchBlob(p){
    ה-CRM. עד שהם מגיעים החיפוש עובד כמו קודם, ואז מצויר מחדש. */
 let crmQueryAliases = null;
 let crmQueryGroups = null;
+let crmQueryCityAliases = [];
 let crmQueryLoading = null;
 
 function crmQueryReady(){
@@ -16907,9 +16947,12 @@ function ensureCrmQuery(){
     .then(() => Promise.all([
       sb.from('neighborhood_aliases').select('neighborhood_id, alias').then(r => r, () => ({ data: [] })),
       sb.rpc('city_groups_public').then(r => r, () => ({ data: [] })),
+      // כינויי ערים ("מבואות גלבוע"). לפני המיגרציה אין פונקציה, ונשארים שמות הערים
+      sb.rpc('city_aliases_public').then(r => r, () => ({ data: [] })),
     ]))
     .then(pair => {
-      const aliases = pair[0], groups = pair[1];
+      const aliases = pair[0], groups = pair[1], cityAl = pair[2];
+      crmQueryCityAliases = (cityAl && !cityAl.error && cityAl.data) || [];
       crmQueryAliases = (aliases && aliases.data) || [];
       crmQueryGroups = (groups && !groups.error && groups.data) || [];
       return true;
@@ -16937,7 +16980,7 @@ function crmQueryMatches(rows, q, blobOf, asSearchRow, namesOf){
   if (/^[#\d\s\-+()]+$/.test(q)) return plain();
   if (namesOf && rows.some(r => SC.textHas(namesOf(r), q))) return plain();
   const mapped = rows.map(r => Object.assign(asSearchRow(r), { __row: r }));
-  const areas = Core.deriveAreas(mapped, crmQueryAliases, crmQueryGroups);
+  const areas = Core.deriveAreas(mapped, crmQueryAliases, crmQueryGroups, crmQueryCityAliases);
   const ctx = { areaIndex: areas.index };
   const cq = Core.compileQuery(q, Core.defaultState(), areas, mapped, ctx, []);
   if (!cq.fields.length && !cq.features.length) return plain();
@@ -18375,7 +18418,7 @@ function buildPropertyCard(p, agentId){
   //
   // על נכס להשכרה הדוח משווה למחירים מבוקשים במודעות שכירות (rent_cma_core,
   // ‏20280324090000) ולא לעסקאות מכר, ו-renderCmaReport מציגה אותו לפי mode.
-  if (currentAgent && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium')){
+  if (cmaTierOk()){
     addHubAction(hubRow, {
       label:'דוח CMA', icon:'chart',
       title: p.deal_type === 'rent'
@@ -26527,17 +26570,22 @@ function boardListingHref(url){
   const u = String(url || '');
   return /^https:\/\/([a-z0-9-]+\.)?(yad2\.co\.il|madlan\.co\.il|facebook\.com)\//i.test(u) ? u : '';
 }
-function boardMatchRow(m){
-  const src = BOARD_SOURCE_LABELS[m.source] || '';
-  const bits = [
-    src,
+/* שורת התיאור של מודעת לוח: מקור, סוג, חדרים, שטח, קומה ואזור. משותפת לשורת
+   ההתאמה ולשורת "שירדו מהלוח" (boardRemovedRow), עם תוספות לפי השורה. */
+function boardListingBits(m, ...extra){
+  return [
+    BOARD_SOURCE_LABELS[m.source] || '',
     m.property_type,
     m.rooms ? `${m.rooms} חד׳` : '',
     m.size_sqm ? `${Number(m.size_sqm)} מ״ר` : '',
     (m.floor === 0) ? 'קומת קרקע' : (m.floor != null ? `קומה ${m.floor}` : ''),
     m.neighborhood || m.city,
-    (m.no_broker === 'post' || m.no_broker === 'group') ? 'ללא תיווך' : '',
+    ...extra,
   ].filter(Boolean).map(esc).join(' · ');
+}
+function boardMatchRow(m){
+  const src = BOARD_SOURCE_LABELS[m.source] || '';
+  const bits = boardListingBits(m, (m.no_broker === 'post' || m.no_broker === 'group') ? 'ללא תיווך' : '');
   const was = m.price_was ? ` <span class="mb-was">ירד מ-${shekel(m.price_was)}</span>` : '';
   const psm = m.price_per_sqm ? ` · ${shekel(m.price_per_sqm)}/מ״ר` : '';
   const href = boardListingHref(m.url);
@@ -26695,6 +26743,9 @@ const BS_ERRORS = {
   too_many_cities: 'אפשר עד חמש ערים בחיפוש אחד.',
 };
 let bsSeq = 0;
+// שדה בטופס -> מפתח בסינון. bsFilters קורא מהם, ו-bsApplyFilters (הצעה להרחיב) כותב אליהם.
+const BS_NUM_FIELDS = [['bsPriceMin', 'min_price'], ['bsPriceMax', 'max_price'],
+  ['bsRoomsMin', 'min_rooms'], ['bsRoomsMax', 'max_rooms'], ['bsSize', 'min_size_sqm']];
 function bsFilters(){
   const num = id => { const v = document.getElementById(id).value; return v === '' ? null : Number(v); };
   const cities = document.getElementById('bsCity').value.split(',').map(x => x.trim()).filter(Boolean);
@@ -26702,12 +26753,62 @@ function bsFilters(){
   const feats = [...document.querySelectorAll('#bsFeats input:checked')].map(i => i.value);
   const f = { deal_type: document.getElementById('bsDeal').value, cities };
   const put = (k, v) => { if (v !== null && Number.isFinite(v) && v > 0) f[k] = v; };
-  put('min_price', num('bsPriceMin')); put('max_price', num('bsPriceMax'));
-  put('min_rooms', num('bsRoomsMin')); put('max_rooms', num('bsRoomsMax'));
-  put('min_size_sqm', num('bsSize'));
+  for (const [id, key] of BS_NUM_FIELDS) put(key, num(id));
   if (type) f.property_types = [type];
-  if (feats.length) f.preferred_features = feats;
+  // מודעה שירדה אינה מדורגת, ולכן המאפיינים אינם נשלחים (והתיבות מוסתרות)
+  const when = Number(document.getElementById('bsWhen').value) || 0;
+  if (when > 0) f.removed_within_days = when;
+  else {
+    if (feats.length) f.preferred_features = feats;
+    // על "אין" המסד מצרף את ההרחבות וכמה מודעות בכל אחת (20280419090000), אותן של גבריאלה
+    f.widen = true;
+  }
   return f;
+}
+/* במקום "אין": הצעה להרחיב. כל כפתור משנה דבר אחד, ממלא את הסינון ומחפש שוב.
+   ההרחבות והמספרים מהמסד (_board_search_widen), לא מחושבים כאן. */
+let bsWiden = [];
+function boardWidenHtml(r){
+  bsWiden = (r && Array.isArray(r.widen)) ? r.widen.filter(w => w && w.filters) : [];
+  if (!bsWiden.length) return '';
+  return '<div class="lead-meta">אפשר להרחיב את החיפוש בדבר אחד:</div><div class="bs-widen">'
+    + bsWiden.map((w, i) => `<button type="button" class="ui-btn ui-btn--secondary" data-bs-widen="${i}">${esc(w.change)} (${esc(plural(Number(w.count), 'מודעה אחת', 'מודעות'))})</button>`).join('')
+    + '</div>';
+}
+function bsApplyFilters(f){
+  const set = (id, v) => { document.getElementById(id).value = (v === null || v === undefined) ? '' : String(v); };
+  for (const [id, key] of BS_NUM_FIELDS) set(id, f[key]);
+  set('bsType', Array.isArray(f.property_types) && f.property_types.length ? f.property_types[0] : '');
+}
+/* מודעה שירדה מהלוח (agent_board_removed_search, 20280406090000): מתי ירדה, כמה
+   זמן הייתה באוויר, ואם חזרה או ירדה במחיר. בלי ציון התאמה, ובלי "נמכרה": ירידה
+   מהלוח יכולה להיות גם פקיעת תוקף או החלטה של הבעלים. */
+function boardRemovedRow(m){
+  const src = BOARD_SOURCE_LABELS[m.source] || '';
+  const live = Number(m.days_live) || 0;
+  const relists = Number(m.relists) || 0;
+  const story = [
+    `ירדה מהלוח ב-${hebDate(m.removed_at)}`,
+    `הייתה באוויר ${m.seen_from_seed ? 'לפחות ' : ''}${plural(live, 'יום אחד', 'ימים')}`,
+    relists ? `חזרה ללוח ${plural(relists, 'פעם אחת', 'פעמים')}` : '',
+  ].filter(Boolean).map(esc).join(' · ');
+  const was = m.price_was ? ` <span class="mb-was">ירד מ-${shekel(m.price_was)}</span>` : '';
+  const href = boardListingHref(m.url);
+  return `<div class="mb-row">
+      <div class="mb-main">
+        <div class="mb-line">${boardListingBits(m)}</div>
+        <div class="lead-meta">${story}</div>
+        <div class="mb-price"><b>${shekel(m.price)}</b>${m.deal_type === 'rent' ? ' לחודש' : ''}${was}</div>
+      </div>
+      ${href ? `<a class="btn btn-ghost mb-open" href="${esc(href)}" target="_blank" rel="noopener noreferrer">פתיחה ב${esc(src || 'לוח')}</a>` : ''}
+    </div>`;
+}
+function boardRemovedHtml(r){
+  const items = (r && Array.isArray(r.items)) ? r.items : [];
+  if (!items.length) return '<div class="lead-meta">לא נמצאו מודעות שירדו מהלוח בטווח הזה.</div>';
+  const more = Number(r.total) > items.length ? ` (מוצגות ${items.length} האחרונות מתוך ${Number(r.total)})` : '';
+  return `<div class="lead-meta">${esc(`${Number(r.total) || items.length} מודעות שירדו מהלוח${more}. ירידה מהלוח אינה אומרת שהנכס נמכר, והקישור עשוי שלא להיפתח.`)}</div>`
+    + items.map(boardRemovedRow).join('');
 }
 async function runBoardSearch(){
   const err = document.getElementById('bsErr');
@@ -26717,7 +26818,10 @@ async function runBoardSearch(){
   if (!f.cities.length){ err.textContent = 'כתבו עיר אחת לפחות.'; return; }
   out.innerHTML = '<div class="lead-meta">מחפש…</div>';
   const seq = bsSeq = bsSeq + 1;   // תשובה איטית של חיפוש קודם אינה דורסת חדש
-  const { data, error } = await sb.rpc('agent_board_search', { p_filters: f, p_limit: BOARD_MATCHES_MAX });
+  const removed = !!f.removed_within_days;
+  const { data, error } = removed
+    ? await sb.rpc('agent_board_removed_search', { p_filters: f })
+    : await sb.rpc('agent_board_search', { p_filters: f, p_limit: BOARD_MATCHES_MAX });
   if (seq !== bsSeq) return;
   if (error){
     out.innerHTML = '';
@@ -26725,10 +26829,12 @@ async function runBoardSearch(){
     return;
   }
   if (data && data.error){ out.innerHTML = ''; err.textContent = BS_ERRORS[data.error] || 'החיפוש נכשל.'; return; }
+  if (removed){ out.innerHTML = boardRemovedHtml(data); return; }
   // unavailable / unsupported מוחזרים מ-boardMatchesHtml כריק: כאן אומרים מה קרה
-  out.innerHTML = boardMatchesHtml(data)
+  out.innerHTML = (boardMatchesHtml(data)
     || `<div class="lead-meta">${data && data.status === 'unavailable'
-        ? 'העיר שנבחרה אינה במלאי הלוחות כרגע, ולכן לא נבדקה.' : 'החיפוש לא החזיר תשובה. נסו שוב.'}</div>`;
+        ? 'העיר שנבחרה אינה במלאי הלוחות כרגע, ולכן לא נבדקה.' : 'החיפוש לא החזיר תשובה. נסו שוב.'}</div>`)
+    + boardWidenHtml(data);
 }
 function openBoardSearch(){
   const dlg = document.getElementById('bsDialog');
@@ -26740,7 +26846,16 @@ function openBoardSearch(){
     document.getElementById('bsFeats').innerHTML = BS_FEATS.map(([k, l]) =>
       `<label><input type="checkbox" value="${esc(k)}"> ${esc(l)}</label>`).join('');
     document.getElementById('bsClose').addEventListener('click', () => dlg.close());
+    const when = document.getElementById('bsWhen');
+    when.addEventListener('change', () => { document.getElementById('bsFeats').hidden = !!when.value; });
     document.getElementById('bsForm').addEventListener('submit', e => { e.preventDefault(); runBoardSearch(); });
+    document.getElementById('bsResults').addEventListener('click', e => {
+      const b = e.target.closest('[data-bs-widen]');
+      const w = b && bsWiden[Number(b.dataset.bsWiden)];
+      if (!w) return;
+      bsApplyFilters(w.filters);
+      runBoardSearch();
+    });
   }
   if (typeof syncClientCityOptions === 'function') syncClientCityOptions();
   if (!dlg.open) dlg.showModal();
@@ -31320,6 +31435,7 @@ const NAV_GROUPS = [
   ]},
   { key:'aMarket', label:'שוק ומשתמשים', icon:'users', adminOnly:true, open:true, items:[
     { acc:'accGrowth',          label:'שווקים וצמיחה',    icon:'chart',   tab:'admin' },
+    { acc:'accClosures',        label:'למה מוחקים',       icon:'alert',   tab:'admin' },
     { acc:'dashPanelMarkets',   label:'שווקים מקומיים',   icon:'map',     tab:'admin' },
     { acc:'dashPanelInventory', label:'משרדים וסוכנים',   icon:'users',   tab:'admin' },
     { acc:'accSubscriptions',   label:'מנויים ומסלולים',  icon:'wallet',  tab:'admin' },
@@ -35137,10 +35253,17 @@ function openCmaPicker(){
   navLayerShow('createSheet', 'create', '.cs-row');
 }
 
-/* ישר לטופס "דוח CMA לכתובת" (Elite). במסלול אחר - בחירת הנכס, ושם הכפתור
-   לכתובת אומר "זמין ב-Elite": קישור שנפתח על טופס שיסורב אינו מלמד דבר. */
+/* דוח CMA - לנכס ולכתובת, למכירה ולהשכרה - במסלולים בתשלום. תצוגה בלבד: הגייט
+   במסד (agent_cma_report, agent_cma_report_address, agent_rent_cma_address). */
+function cmaTierOk(){
+  return !!currentAgent && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium');
+}
+
+/* ישר לטופס "דוח CMA לכתובת" (PROFESSIONAL ו-Elite, 20280327120000). ב-Pay&GO -
+   בחירת הנכס, ושם הכפתור לכתובת אומר "זמין ב-PROFESSIONAL ומעלה": קישור שנפתח
+   על טופס שיסורב אינו מלמד דבר. */
 function openCmaAddress(){
-  if (!currentAgent || currentAgent.tier !== 'premium'){ openCmaPicker(); return; }
+  if (!cmaTierOk()){ openCmaPicker(); return; }
   closeMenuPanel();
   closeSearch();
   closeProfilePanelNow();
@@ -35161,12 +35284,14 @@ const CRM_ACTIONS = {
   whatsnew:   () => openWhatsNew(),
 };
 
-/* "דוח CMA לכתובת שאינה במערכת" (Elite, 20270819090000). אותו דוח בדיוק
+/* "דוח CMA לכתובת שאינה במערכת" (PROFESSIONAL ו-Elite; 20270819090000, 20280327120000). אותו דוח בדיוק
    כמו מכרטיס הנכס - ‏agent_cma_report_address מריצה את אותה ליבה על נכס
    שנבנה בזיכרון - ולכן אותה תצוגה (renderCmaReport). המיקום כמו בחיפוש
    העסקאות (dealsLookupCoords: עפולה דרך העירייה, אחרת GovMap בדפדפן), ואם
    לא נמצא - המסד ממקם בעצמו מהעסקאות ומהחלקות ואומר עד כמה בדיוק. */
 const CMA_ADDR_TYPES = ['דירה', 'דירת גן', 'פנטהאוז', 'בית פרטי', 'דו משפחתי', 'חנות', 'משרד', 'מגרש'];
+/* להשכרה (20280327120000): בלי מגרש (אין די מודעות), ועם אחסון ותעשייה */
+const CMA_ADDR_RENT_TYPES = [...CMA_ADDR_TYPES.filter(t => t !== 'מגרש'), 'מחסן', 'מבני תעשייה'];
 /* המאפיינים שהדוח סופר - cma_price_features() במסד, באותו סדר. מאפיין אחר
    לא היה משנה דבר (המסד מסנן לפי הרשימה), ולכן אינו מוצע. בלי מאפיינים
    שכבת השוק נשארת subject_features_missing ואינה מדרגת מתחרים. */
@@ -35186,16 +35311,20 @@ function renderCmaAddressForm(body, title){
   const form = document.createElement('form');
   form.className = 'cs-form';
   form.noValidate = true;
+  /* השכרה: מול מחירים מבוקשים במודעות (rent_cma_report_address), לפי רחוב או
+     שכונה. קומה ומאפיינים אינם בהשוואה, ולכן הם מוסתרים. */
   form.innerHTML = `
+    <label class="cs-f-wide">עסקה<select name="deal"><option value="sale">מכירה</option><option value="rent">השכרה</option></select></label>
     <label class="cs-f-wide">רחוב<input name="street" required autocomplete="off" placeholder="למשל רוטשילד"></label>
     <label>מספר בית<input name="house" inputmode="numeric" autocomplete="off"></label>
+    <label data-rent hidden>שכונה<input name="hood" autocomplete="off" placeholder="במקום רחוב, למשל רובע יזרעאל"></label>
     <label>עיר<input name="city" value="${esc(city)}" required></label>
     <label>סוג<select name="type">${CMA_ADDR_TYPES.map(x => `<option>${esc(x)}</option>`).join('')}</select></label>
     <label>חדרים<input name="rooms" type="number" step="0.5" min="1" max="20" inputmode="decimal"></label>
     <label>שטח (מ״ר)<input name="size" type="number" min="1" inputmode="numeric"></label>
-    <label>קומה<input name="floor" type="number" min="-3" max="80" inputmode="numeric"></label>
-    <label>מחיר מבוקש (₪)<input name="price" type="number" min="0" step="1000" inputmode="numeric"></label>
-    <fieldset class="cs-f-wide cs-feats"><legend>מאפיינים</legend>
+    <label data-sale>קומה<input name="floor" type="number" min="-3" max="80" inputmode="numeric"></label>
+    <label><span data-price-l>מחיר מבוקש (₪)</span><input name="price" type="number" min="0" step="1000" inputmode="numeric"></label>
+    <fieldset class="cs-f-wide cs-feats" data-sale><legend>מאפיינים</legend>
       ${CMA_ADDR_FEATURES.map(k => `<label><input type="checkbox" name="feat" value="${esc(k)}">${esc(featureLabel(k))}</label>`).join('')}
     </fieldset>
     <p class="cs-hint cs-f-wide" data-msg>חדרים, שטח ומאפיינים אינם חובה, אבל הם מה שמדייק את ההשוואה.</p>
@@ -35203,14 +35332,28 @@ function renderCmaAddressForm(body, title){
   body.appendChild(form);
   form.elements.street.focus({ preventScroll:true });
 
+  const isRent = () => form.elements.deal.value === 'rent';
+  form.elements.deal.addEventListener('change', () => {
+    const rent = isRent();
+    form.querySelectorAll('[data-rent]').forEach(x => { x.hidden = !rent; });
+    form.querySelectorAll('[data-sale]').forEach(x => { x.hidden = rent; });
+    form.querySelector('[data-price-l]').textContent = rent ? 'שכ״ד חודשי (₪)' : 'מחיר מבוקש (₪)';
+    form.elements.price.step = rent ? '100' : '1000';
+    const sel = form.elements.type, cur = sel.value;
+    const list = rent ? CMA_ADDR_RENT_TYPES : CMA_ADDR_TYPES;
+    sel.innerHTML = list.map(x => `<option>${esc(x)}</option>`).join('');
+    if (list.includes(cur)) sel.value = cur;
+  });
+
   form.addEventListener('submit', async e => {
     e.preventDefault();
     const f = form.elements;
     const msg = form.querySelector('[data-msg]');
     const cityV = f.city.value.trim();
-    const street = canonicalStreet(f.street.value, cityV).name;
+    const street = f.street.value.trim() ? canonicalStreet(f.street.value, cityV).name : '';
     const house = f.house.value.trim();
     const n = el => el.value === '' ? null : Number(el.value);
+    if (isRent()) return submitRentCmaAddress(form, msg, { cityV, street, house, n });
     if (!cityV || !street){
       msg.style.color = 'var(--red)';
       msg.textContent = 'נא למלא רחוב ועיר.';
@@ -35238,24 +35381,14 @@ function renderCmaAddressForm(body, title){
         msg.textContent = data.detail || 'שגיאה בהפקת הדוח';
         return;
       }
-      closeCreateSheet();
-      cmaShareReset({ p_address: {
+      await cmaAddressShow(msg, { p_address: {
         city: cityV, street, house_number: house || null, property_type: f.type.value,
         rooms: n(f.rooms), size_sqm: n(f.size),
         floor: f.floor.value === '' ? null : Math.round(Number(f.floor.value)),
         price: n(f.price),
         features: [...form.querySelectorAll('input[name=feat]:checked')].map(x => x.value),
         lat: coords?.lat ?? null, lng: coords?.lng ?? null,
-      } }, data);
-      if (typeof renderCmaReport !== 'function' && window.crmNeed) {
-        try { await crmNeed('cma'); } catch (e) {}
-      }
-      if (typeof renderCmaReport !== 'function') {
-        msg.style.color = 'var(--red)';
-        msg.textContent = 'הדוח לא נטען. נסו שוב.';
-        return;
-      }
-      renderCmaReport(data, brand);
+      } }, data, brand);
     } catch(err){
       console.error(err);
       msg.style.color = 'var(--red)';
@@ -35264,6 +35397,65 @@ function renderCmaAddressForm(body, title){
       btn.disabled = false; btn.textContent = 'הפקת הדוח';
     }
   });
+}
+
+/* הדוח לכתובת על המסך, ובקשת הקישור שלו - משותף למכירה ולהשכרה */
+async function cmaAddressShow(msg, shareRequest, data, brand){
+  closeCreateSheet();
+  cmaShareReset(shareRequest, data);
+  if (typeof renderCmaReport !== 'function' && window.crmNeed) {
+    try { await crmNeed('cma'); } catch (e) {}
+  }
+  if (typeof renderCmaReport !== 'function') {
+    msg.style.color = 'var(--red)';
+    msg.textContent = 'הדוח לא נטען. נסו שוב.';
+    return;
+  }
+  renderCmaReport(data, brand);
+}
+
+/* דוח שכירות לכתובת או לשכונה (Elite, 20280327120000). אותה בקשה עוברת גם
+   לקישור (cmaShareReset עם deal_type = 'rent'), כדי שמה שהלקוח/ה רואה בדף יחושב
+   מאותם שדות. */
+async function submitRentCmaAddress(form, msg, { cityV, street, house, n }){
+  const f = form.elements;
+  const hood = f.hood.value.trim();
+  if (!cityV || (!street && !hood)){
+    msg.style.color = 'var(--red)';
+    msg.textContent = 'נא למלא עיר, ורחוב או שכונה.';
+    return;
+  }
+  const btn = form.querySelector('button[type=submit]');
+  btn.disabled = true; btn.textContent = 'מפיק…';
+  const brandP = loadCmaBrand().catch(() => null);
+  try{
+    /* הנקודה משמשת רק למציאת השכונה של הרחוב - עם שכונה אין בה צורך */
+    const coords = street && house && !hood ? await dealsLookupCoords(cityV, street, house) : null;
+    const req = {
+      deal_type: 'rent', city: cityV, street: street || null, house_number: house || null,
+      neighborhood: hood || null, property_type: f.type.value,
+      rooms: n(f.rooms), size_sqm: n(f.size), monthly_rent: n(f.price),
+      lat: coords?.lat ?? null, lng: coords?.lng ?? null,
+    };
+    const [{ data, error }, brand] = await Promise.all([
+      sb.rpc('rent_cma_report_address', { p_request: req }), brandP,
+    ]);
+    if (error) throw error;
+    if (data?.error){
+      msg.style.color = 'var(--red)';
+      msg.textContent = (data.detail || 'שגיאה בהפקת הדוח')
+        + (Array.isArray(data.neighborhoods) && data.neighborhoods.length
+          ? ' השכונות ב' + cityV + ': ' + data.neighborhoods.slice(0, 30).join(', ') + '.' : '');
+      return;
+    }
+    await cmaAddressShow(msg, { p_address: req }, data, brand);
+  } catch(err){
+    console.error(err);
+    msg.style.color = 'var(--red)';
+    msg.textContent = 'שגיאה בהפקת הדוח: ' + heErr(err);
+  } finally {
+    btn.disabled = false; btn.textContent = 'הפקת הדוח';
+  }
 }
 
 /* ==========================================================================
@@ -36574,18 +36766,18 @@ function renderCreateSheet(view){
 
   if (view === 'cma'){
     title.textContent = 'דוח CMA לאיזה נכס?';
-    /* לכתובת שאינה במערכת (20270819090000) - Elite. במסלול אחר הכפתור
-       מוצג ואומר "זמין ב-Elite": כפתור חסר אינו מלמד דבר. הגייט עצמו
-       ב-agent_cma_report_address. */
-    const elite = !!currentAgent && currentAgent.tier === 'premium';
+    /* לכתובת שאינה במערכת (20270819090000) - PROFESSIONAL ו-Elite (20280327120000).
+       ב-Pay&GO הכפתור מוצג ואומר "זמין ב-PROFESSIONAL ומעלה": כפתור חסר אינו
+       מלמד דבר. הגייט עצמו ב-agent_cma_report_address / agent_rent_cma_address. */
+    const paid = cmaTierOk();
     const addr = document.createElement('button');
     addr.type = 'button';
     addr.className = 'cs-row';
     addr.innerHTML = dashIcon('map')
       + '<span class="cs-row-t">לכתובת שאינה במערכת</span>'
-      + '<span class="cs-row-s">' + (elite ? 'כל כתובת, גם לפני לקיחת נכס' : 'זמין ב-Elite') + '</span>';
+      + '<span class="cs-row-s">' + (paid ? 'כל כתובת, למכירה או להשכרה, או שכונה להשכרה' : 'זמין ב-PROFESSIONAL ומעלה') + '</span>';
     addr.addEventListener('click', ()=>{
-      if (!elite){ showToast('דוח CMA לכל כתובת זמין במסלול Elite.', 5000); return; }
+      if (!paid){ showToast('דוח CMA לכל כתובת זמין במסלולי PROFESSIONAL ו-Elite.', 5000); return; }
       renderCreateSheet('cma-address');
     });
     body.appendChild(addr);

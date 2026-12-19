@@ -26,7 +26,7 @@
 // כי הפתח הסתתר מאחורי עמוד.
 // ============================================================================
 
-import type { PlanModel, Rect, Room, Wall } from "./plan-model.ts";
+import { SERVICE_BALCONY, type PlanModel, type Rect, type Room, type Wall } from "./plan-model.ts";
 
 export type ShotLink = { to: string; x: number; y: number; yaw: number };
 export type Shot = {
@@ -41,6 +41,9 @@ export type Shot = {
   area: number | null;
   order: number;
   links: ShotLink[];
+  /** הפתחים בקירות החלל: חלונות, דלתות והזזות, ו-r: מעקות על גבול החלל. שלב 4 אומר אותם למודל, כדי שלא ימציא
+   *  חלון. r נוסף ב-19.12.2026: עבודה שצולמה לפניו אין לה אותו, וחסר נקרא "לא ידוע" ולא "אין מעקה" */
+  openings: { w: number; d: number; s: number; r?: number };
 };
 export type ShotPlan = {
   shots: Shot[];
@@ -57,7 +60,7 @@ type Draft = { space: number; piece: number; x: number; y: number; covers: numbe
 const KIND_RULES: [RegExp, Kind][] = [
   [/סלון|מגורים|טרקלין/, "living"],
   [/מטבח/, "kitchen"],
-  [/מ\.\s*כביסה|מרפסת\s*(שירות|כביסה)/, "service"],
+  [SERVICE_BALCONY, "service"],
   [/מרפסת|גינה|גג/, "balcony"],
   [/ממ"?ד|ממ״ד|מרחב\s*מוגן/, "mamad"],
   [/ב\.\s*ש|שירותי|שירותים|wc/i, "wc"],
@@ -390,6 +393,7 @@ export function planShots(model: PlanModel, settings: { scale?: number; start?: 
       order: i,
       links: adj[d].map((e) => ({ to: ids.get(e.to) as string, x: Math.round(e.x), y: Math.round(e.y), yaw: yawTo(dr.x, dr.y, e.x, e.y) }))
         .filter((l) => l.to),
+      openings: spaceOpenings(sp.pieces.map((k) => pieces[k].r), model.walls, TOL),
     };
   });
   // חלל שאחת הנקודות שלו לא הושגה נחשב לא מושג: נקודה לא נעלמת בשקט
@@ -397,6 +401,30 @@ export function planShots(model: PlanModel, settings: { scale?: number; start?: 
   const missing = new Set(drafts.filter((_, d) => !inOrder.has(d)).map((d) => d.space));
   const unreached = spaces.filter((_, s) => missing.has(s) || !drafts.some((d) => d.space === s)).map((s) => s.name);
   return { shots, unreached };
+}
+
+/** הפתחים שהאמצע שלהם על גבול החלל, ולא על קיר פנימי בין שני חלקים שלו */
+function spaceOpenings(rs: Rect[], walls: Wall[], tol: number) {
+  const n = { w: 0, d: 0, s: 0, r: 0 };
+  // מעקה שיושב על צלע של החלל (חופף לה באורך): מרפסת פתוחה, לא סגורה בקירות
+  for (const w of walls) {
+    if (w.t !== "rail") continue;
+    const horiz = w.h != null, c = (horiz ? w.h : w.v) as number;
+    if (rs.some((r) => horiz
+      ? (Math.abs(c - r[1]) <= tol || Math.abs(c - r[3]) <= tol) && Math.min(w.b, r[2]) - Math.max(w.a, r[0]) > tol
+      : (Math.abs(c - r[0]) <= tol || Math.abs(c - r[2]) <= tol) && Math.min(w.b, r[3]) - Math.max(w.a, r[1]) > tol)) n.r++;
+  }
+  for (const w of walls) for (const o of w.o || []) {
+    const horiz = w.h != null, c = (horiz ? w.h : w.v) as number, mid = (o[1] + o[2]) / 2;
+    const x = horiz ? mid : c, y = horiz ? c : mid;
+    const onEdge = rs.some((r) => inRect(r, x, y, tol) && (horiz
+      ? Math.abs(c - r[1]) <= tol || Math.abs(c - r[3]) <= tol
+      : Math.abs(c - r[0]) <= tol || Math.abs(c - r[2]) <= tol));
+    // גבול פנימי: משני צדי הקיר יש חלק של אותו חלל
+    const side = (k: number) => rs.some((r) => horiz ? inRect(r, x, y + k * tol) : inRect(r, x + k * tol, y));
+    if (onEdge && !(side(1) && side(-1))) n[o[0] as "w" | "d" | "s"]++;
+  }
+  return n;
 }
 
 function unionArea(rs: Rect[]): number {

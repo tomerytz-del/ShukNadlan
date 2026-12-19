@@ -82,8 +82,10 @@ assert.deepStrictEqual(fresh.map(i => i.id), [
 assert.equal(N.nextItem(fresh).id, 'whatsapp');
 assert.equal(fresh.find(i => i.id === 'whatsapp').title, 'חברו את גבריאלה לוואטסאפ');
 assert.equal(fresh.find(i => i.id === 'calendar').title, 'חברו את יומן Google שלכם');
-assert.equal(N.progress(fresh).text, '0 מתוך ' + fresh.length + ' הושלמו');
-assert.equal(N.progress(fresh).total, fresh.length);
+// ההתקדמות בצעדים של המדריך, אותו מספר כמו הטבעת, ולא בפריטים
+const freshModel = onbModel(state({ is_manager: true }));
+assert.equal(N.progress(state({ is_manager: true })).text, '0 מתוך ' + freshModel.total + ' צעדים הושלמו');
+assert.notEqual(freshModel.total, fresh.length, 'הבדיקה צריכה מצב שבו צעדים ופריטים שונים');
 assertCopy(fresh);
 assert.deepStrictEqual(fresh.map(i => i.focus), [
   'waStartBtn', 'agGcalConnect', 'pfPhotoPick', 'pfLicense', 'pfAKinds', 'waPhone', 'npTitle',
@@ -238,10 +240,16 @@ const src = fs.readFileSync(path.join(ROOT, 'assets/crm-profile-nudge.js'), 'utf
 assert.ok(src.includes('אעדכן אחר כך'));
 assert.ok(!src.includes('accSubscriptions') && !src.includes('accWallet') && !src.includes('/checkout'));
 
-const prog = N.progress([
-  { done: true }, { done: true }, { done: true },
-  { done: false }, { done: false }, { done: false }, { done: false },
-]);
-assert.equal(prog.text, '3 מתוך 7 הושלמו');
+// רישיון ונכס סגורים: 2 צעדים, גם אם בגיליון נשארו פריטים רבים
+const prog = N.progress(state({ license_done: true, property_done: true }));
+assert.equal(prog.text, '2 מתוך ' + prog.total + ' צעדים הושלמו');
+
+// כל הצעדים הנספרים סגורים ונשאר רק לוגו (רשות): בלי "7 מתוך 7" מעל הבקשה
+const allReq = state({ is_manager: true, license_done: true, bio_done: true, profile_done: true,
+  property_done: true, whatsapp_done: true, client_done: true, calendar_done: true, prefs_done: true });
+assert.equal(onbModel(allReq).done, onbModel(allReq).total);
+const allReqItems = N.items(allReq, agent({ photo_url: 'x', bio: 'x'.repeat(80), phone: '0501234567', license_number: '1', service_markets: ['a'] }));
+assert.equal(N.nextItem(allReqItems).id, 'logo');
+assert.equal(N.progress(allReq).text, '');
 
 console.log('profile nudge: ' + fresh.length + ' פריטים למנהל/ת חדש/ה, ההחלטה והנוסח עברו');

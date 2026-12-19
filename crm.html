@@ -1338,6 +1338,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .ca-when{border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:10px 12px;margin:12px 0 0;font-size:.83rem;line-height:1.45}
   .ca-when legend{font-weight:800;padding:0 4px}
   .ca-when label{display:flex;gap:8px;align-items:flex-start;margin-top:6px;cursor:pointer}
+  .ca-reasons{margin:0 0 12px}
+  .ca-reasons .field{margin:10px 0 0}
   .ca-phrase{display:inline-block;background:#fdf5f4;border:1px solid #e7c3c3;border-radius:6px;
     padding:1px 8px;font-weight:800;color:#b42318}
 
@@ -4373,6 +4375,15 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
                          font-size:1.05rem;font-weight:800;cursor:pointer}
   .coach-ask-form button:disabled{opacity:.6;cursor:default}
   .coach-ask-form:focus-within{outline:2px solid var(--coach-gold);outline-offset:2px}
+  /* המנטור בקול (assets/crm-coach.js, docs/mentor-voice-plan.md): 🎤 במסגרת זהב, ● אדום בזמן הקשבה */
+  .coach-ask-form .coach-mic,.home-ask-mic{background:transparent;border:1.5px solid var(--coach-gold,#E0B84A);color:#fff;font-size:1rem}
+  .coach-ask-form .coach-mic-x,.home-ask-mic-x{background:transparent;border:0;color:#AEB8D6;width:28px;font-size:.95rem}
+  .coach-mic.is-rec,.home-ask-mic.is-rec{background:#C2413A;border-color:#C2413A;color:#fff;animation:coachMicPulse 1.2s ease-in-out infinite}
+  @keyframes coachMicPulse{50%{box-shadow:0 0 0 6px rgba(194,65,58,.25)}}
+  @media (prefers-reduced-motion:reduce){.coach-mic.is-rec,.home-ask-mic.is-rec{animation:none}}
+  .coach-voice-bar{display:flex;gap:6px;margin:4px 0}
+  .coach-voice-bar button{min-height:32px;padding:0 10px;border-radius:9px;border:1px solid currentColor;background:transparent;
+    color:inherit;font:inherit;font-size:.8rem;cursor:pointer;opacity:.85}
   .coach-ask-sugg{display:flex;flex-wrap:wrap;gap:6px}
   .coach-ask-sugg button{min-height:32px;padding:0 12px;border:1px solid var(--coach-line);border-radius:16px;background:transparent;
                          color:#DCE3F5;font-size:.8rem;font-weight:700;cursor:pointer;text-align:start}
@@ -5996,6 +6007,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .home-ask-send{flex-shrink:0;width:44px;height:44px;border:none;border-radius:12px;background:#E0B84A;
     color:#13235B;font-size:1.2rem;font-weight:800}
   .home-ask-send:disabled{opacity:.6}
+  .home-ask-mic{flex-shrink:0;width:44px;height:44px;border-radius:12px;cursor:pointer}
+  .home-ask-mic-x{flex-shrink:0;height:44px;cursor:pointer}
+  .home-ask-mic[hidden],.home-ask-mic-x[hidden]{display:none}
+  .home-ask-mic:disabled{opacity:.6}
   .home-ask-face{flex-shrink:0;width:44px;height:44px;border:none;border-radius:50%;padding:0;background:transparent;display:inline-flex;align-items:center;justify-content:center}
   .home-ask-face:hover img{box-shadow:0 0 0 3px #E0B84A}
   .home-ask-face:focus-visible{outline:2px solid #E0B84A;outline-offset:2px}
@@ -6090,6 +6105,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .cs-form label{display:flex;flex-direction:column;gap:4px;font-size:.8rem;font-weight:700;color:var(--nv-muted)}
   .cs-form input,.cs-form select{min-height:44px;font:inherit;font-size:1rem}
   .cs-form .cs-f-wide{grid-column:1 / -1}
+  .cs-form [hidden]{display:none}
   .cs-form .cs-hint{margin:0}
   .cs-feats{border:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
   .cs-feats legend{font-size:.8rem;font-weight:700;color:var(--nv-muted);padding:0;margin-bottom:4px}
@@ -7496,6 +7512,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .bs-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}
   .bs-grid .set-field-label{grid-column:auto}
   .bs-feats{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0}
+  .bs-widen{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+  .bs-feats[hidden]{display:none}
   #bsDialog select,#bsDialog input[type=text],#bsDialog input[type=number]{width:100%}
   #faqDialog input[type=text],#faqDialog textarea{width:100%;box-sizing:border-box}
   #cfDialog input[type=text],#cfDialog select{width:100%;box-sizing:border-box}
@@ -7516,6 +7534,26 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .sug-when{margin-inline-start:auto;font-size:13px}
   .sug-body{margin:0;font-size:15px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
   .sug-acts{display:flex;justify-content:flex-end}
+  /* למה מוחקים (assets/crm-closures.js) */
+  .cls-lead{margin:0;font-size:15px}
+  .cls-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:10px}
+  .cls-grid section{background:#fff;border:1px solid var(--nv-line);border-radius:14px;padding:12px 14px}
+  .cls-grid .ui-h3{margin:0 0 8px}
+  .cls-tally{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:14px}
+  .cls-tally li{display:grid;grid-template-columns:minmax(0,1fr) auto 3.2em;gap:8px;align-items:baseline}
+  .cls-tally li>span:last-child{text-align:end}
+  .cls-why{display:flex;flex-wrap:wrap;gap:6px}
+  .cls-facts{margin:0;font-size:13px}
+  .cls-reasons-admin{margin-top:8px;display:flex;flex-direction:column;gap:10px}
+  .cls-reasons-admin:empty{display:none}
+  .cls-reasons-admin .ui-h3{margin:0}
+  .cls-reasons{display:flex;flex-direction:column;gap:8px}
+  .cls-reason{background:#fff;border:1px solid var(--nv-line);border-radius:14px;padding:10px 14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+  .cls-reason-main{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:14px;min-width:0}
+  .cls-reason-main code{font-size:12px;direction:ltr}
+  .cls-reason-acts{display:flex;flex-wrap:wrap;gap:6px}
+  .cls-reason-add{display:flex;gap:8px;flex-wrap:wrap}
+  .cls-reason-add input{flex:1 1 220px;min-width:0;border:1px solid var(--nv-chip-line);border-radius:12px;padding:10px 12px;font:inherit;font-size:16px}
 
   /* ---------- "מה חדש" (#wnDialog, assets/crm-whats-new.js, docs/whats-new.md) ---------- */
   .wn-dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:0;border-radius:20px;padding:0;
@@ -10609,7 +10647,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
       <div id="mdUpgradeNotice" style="display:none;margin-top:14px;padding:16px;background:var(--gold-tint);border-radius:var(--radius-sm);text-align:center">
         <p style="font-weight:700;color:var(--red-dark);margin:0 0 6px">שאילתת עסקאות זמינה במסלול Elite</p>
-        <p style="font-size:.82rem;color:var(--ink-soft);margin:0">דוח ה-CMA על נכס שלך זמין גם ב-PROFESSIONAL; חיפוש חופשי של עסקאות לפי כתובת הוא יכולת של Elite.</p>
+        <p style="font-size:.82rem;color:var(--ink-soft);margin:0">דוח ה-CMA - לנכס שלך ולכל כתובת או שכונה, למכירה ולהשכרה - זמין גם ב-PROFESSIONAL; חיפוש חופשי של עסקאות לפי כתובת הוא יכולת של Elite.</p>
       </div>
 
       <div id="mdResults" style="margin-top:16px"></div>
@@ -11378,6 +11416,25 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <div class="ui-chips" data-ui-single id="sugTabs" role="group" aria-label="סינון ההצעות"></div>
           <div class="ui-count" id="sugCountLine"></div>
           <div id="sugAdminList" class="sug-list"></div>
+        </div>
+      </details>
+
+      <!-- למה מוחקים: יומן בקשות מחיקת החשבון, בלי פרטים אישיים
+           (assets/crm-closures.js, account_closure_events, docs/account-closure.md) -->
+      <details class="acc" id="accClosures">
+        <summary>
+          <span class="acc-title">למה מוחקים</span>
+          <span class="acc-count" id="accClosuresCount"></span>
+          <svg class="acc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </summary>
+        <div class="acc-body ui-scope sug-admin">
+          <p class="ui-hint"><span>כל בקשה למחוק חשבון - יועצים, חברות יזמיות ובעלי מקצוע - עם הסיבות, המסלול, הוותק ומה היה בחשבון ברגע הבקשה.</span><span>בלי שמות: היומן נשאר גם אחרי המחיקה. נאסף מ-19.12.2026.</span></p>
+          <div class="ui-chips" data-ui-single id="closureTabs" role="group" aria-label="תקופה"></div>
+          <div id="closureSummary"></div>
+          <div class="ui-count" id="closureCountLine"></div>
+          <div id="closureList" class="sug-list"></div>
+          <section id="closureRiskAdmin" class="cls-reasons-admin"></section>
+          <section id="closureReasonsAdmin" class="cls-reasons-admin"></section>
         </div>
       </details>
 
@@ -12403,9 +12460,28 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <p class="dz-p">כדי להמשיך: למנות ניהול נוסף ב"צוות המשרד", או לשחרר את הסוכנים שנותרו. לעזרה אפשר לפנות לתמיכה בטלפון <a href="tel:+972546929991" dir="ltr">054-6929991</a>.</p>
           </div>
 
-          <div class="field" id="closureReasonField">
-            <label for="closureReason">למה מוחקים? (רשות)</label>
-            <textarea id="closureReason" rows="2" maxlength="500" placeholder="מה גרם להחלטה. זה לא מעכב כלום - אנחנו רק רוצים ללמוד."></textarea>
+          <!-- הסיבה (רשות): בחירה מרשימה ופירוט, ונשמרות יחד ב-closure_reason.
+               ההצעה לשיפור נכנסת לרשימת "הצעות לשיפור" (improvement_suggestions)
+               לפני המחיקה, כי אחרי המחיקה אין כבר משתמש/ת שה-RLS מזהה.
+               docs/account-closure.md, "למה מוחקים". -->
+          <fieldset class="ca-when ca-reasons" id="closureReasonField">
+            <legend>למה מוחקים? (רשות, אפשר לסמן כמה)</legend>
+            <!-- ה-value הוא הקוד הקבוע (account_closure_reasons). loadClosureReasons מחליף את הרשימה
+                 בסיבות הפעילות מהמסד; אלה כאן הן הגיבוי כשהטעינה נכשלת. -->
+            <div id="closureWhyList" data-plain>
+            <label><input type="checkbox" name="closureWhy" value="not_helpful"> <span>המערכת לא עוזרת לי או לא מביאה פניות</span></label>
+            <label><input type="checkbox" name="closureWhy" value="other_system"> <span>אני עובר/ת למערכת או לאפליקציה אחרת</span></label>
+            <label><input type="checkbox" name="closureWhy" value="too_expensive"> <span>יקר לי</span></label>
+            <label><input type="checkbox" name="closureWhy" value="too_complex"> <span>מסובך או לא נוח לשימוש</span></label>
+            <label><input type="checkbox" name="closureWhy" value="leaving_field"> <span>אני מפסיק/ה לעבוד בתחום הנדל״ן</span></label>
+            <label><input type="checkbox" name="closureWhy" value="duplicate_test"> <span>חשבון כפול או חשבון בדיקה</span></label>
+            </div>
+            <div class="field"><textarea id="closureReason" rows="2" maxlength="400" aria-label="סיבה אחרת או פירוט" placeholder="סיבה אחרת או פירוט. זה לא מעכב כלום - אנחנו רק רוצים ללמוד."></textarea></div>
+          </fieldset>
+
+          <div class="field">
+            <label for="closureSuggest">הצעה לשיפור (רשות)</label>
+            <textarea id="closureSuggest" rows="2" maxlength="2000" placeholder="מה היה גורם לך להישאר? כל הצעה מגיעה לצוות הפלטפורמה."></textarea>
           </div>
 
           <button type="button" class="btn btn-block btn-danger" id="closeAccountBtn">מחיקת החשבון</button>
@@ -13173,12 +13249,22 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   </form>
 </dialog>
 
-<!-- חיפוש חופשי במלאי הלוחות (ב1, docs/listing-inventory.md). הדירוג מ-agent_board_search, אותו מנוע של מגירת ההתאמות. -->
+<!-- חיפוש חופשי במלאי הלוחות (ב1, docs/listing-inventory.md). הדירוג מ-agent_board_search, אותו מנוע של מגירת ההתאמות.
+     "שירדו מהלוח" (bsWhen) עובר ל-agent_board_removed_search, עד שנתיים אחורה (20280406090000). -->
 <dialog class="ui-scope sug-dialog" id="bsDialog" aria-labelledby="bsTitle">
   <form id="bsForm">
     <h2 class="ui-h2" id="bsTitle">חיפוש בלוחות יד 2 ומדלן</h2>
     <p class="ui-hint">מודעות ציבוריות, לא נכסים שלך או של המשרד. מאפיין שהמודעה לא ציינה נחשב "לא צוין" ולא "אין".</p>
     <div class="bs-grid">
+      <label class="set-field-label" for="bsWhen">מודעות</label>
+      <select id="bsWhen">
+        <option value="">שבאוויר עכשיו</option>
+        <option value="30">שירדו בחודש האחרון</option>
+        <option value="90">שירדו ב-3 החודשים האחרונים</option>
+        <option value="180">שירדו בחצי השנה האחרונה</option>
+        <option value="365">שירדו בשנה האחרונה</option>
+        <option value="730">שירדו בשנתיים האחרונות</option>
+      </select>
       <label class="set-field-label" for="bsDeal">עסקה</label>
       <select id="bsDeal"><option value="sale">מכירה</option><option value="rent">השכרה</option></select>
       <label class="set-field-label" for="bsCity">עיר (עד 5, בפסיקים)</label>

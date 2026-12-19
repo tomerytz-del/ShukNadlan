@@ -148,7 +148,7 @@
 
   /**
    * הפריטים שחלים על הסוכן/ת, בסדר ההשפעה, כולל מי שכבר הושלם
-   * (כדי ש"3 מתוך 7" ייספר מאותה רשימה). ריק כשאין מדריך.
+   * ריק כשאין מדריך.
    */
   function items(state, agent) {
     /* שורה חיה של המדריך תמיד נושאת license_done. אובייקט ריק (onbState
@@ -230,15 +230,15 @@
     return out;
   }
 
-  function progress(list) {
-    var total = list ? list.length : 0;
-    var done = 0;
-    for (var i = 0; i < total; i++) if (list[i].done) done++;
-    return {
-      done: done,
-      total: total,
-      text: total ? (done + ' מתוך ' + total + ' הושלמו') : '',
-    };
+  /* ההתקדמות בצעדים של המדריך (onbModel), אותו מספר כמו הטבעת שמעל הגיליון
+     ולא ספירת הפריטים (docs/agent-onboarding.md). נקראת רק אחרי ש-items()
+     החזירה פריט, כלומר יש מצב ויש onbModel. כשכל הצעדים הנספרים סגורים, הפריט
+     שנשאר הוא רשות (לוגו, "על המשרד"), ו"7 מתוך 7" מעל בקשה לעוד עבודה נקרא
+     כסתירה - אז אין ספירה ואין פסים. */
+  function progress(state) {
+    var m = onbModel(state);
+    if (m.done >= m.total) return { done: 0, total: 0, text: '' };
+    return { done: m.done, total: m.total, text: m.done + ' מתוך ' + m.total + ' צעדים הושלמו' };
   }
 
   function nextItem(list) {
@@ -344,8 +344,8 @@
       + '<div class="pn-art">' + art(item.id) + '</div>'
       + '<h2 id="profileNudgeTitle">' + esc(item.title) + '</h2>'
       + '<p id="profileNudgeLine">' + esc(item.line) + '</p>'
-      + '<p class="pn-progress">' + esc(prog.text) + '</p>'
-      + '<div class="pn-bars" aria-hidden="true">' + bars(prog) + '</div>'
+      + (prog.text ? '<p class="pn-progress">' + esc(prog.text) + '</p>'
+        + '<div class="pn-bars" aria-hidden="true">' + bars(prog) + '</div>' : '')
       + '<button type="button" class="pn-go" data-pn="go">' + esc(item.cta) + '</button>'
       + '<button type="button" class="pn-later" data-pn="later">אעדכן אחר כך</button>'
       + (item.skipStep ? '<button type="button" class="pn-skip" data-pn="skip">אל תזכיר לי יותר</button>' : '')
@@ -681,7 +681,7 @@
       pending: !!pending,
     });
     if (choice.show && pending) {
-      open(pending, progress(list));
+      open(pending, progress(state));
       return;
     }
     /* חלון פתוח או שעוד לא עברה שניה: ננסה שוב. השאר (דסקטופ, ביקור, 24 שעות, הושלם, מסך כניסה) נעצרים. */

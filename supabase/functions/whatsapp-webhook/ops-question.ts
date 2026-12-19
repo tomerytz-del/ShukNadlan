@@ -15,12 +15,15 @@
 
 export const OPS_Q_PREFIX = "ops_q:";
 export const OPS_TAP_REPLY = "תודה, העברתי לבדיקה";
+import { PAID_TIERS } from "../_shared/paid-tier.ts";
+
 export const OPS_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const OPS_AGENT_DAILY_CAP = 1;
 export const OPS_GLOBAL_DAILY_CAP = 5;
 
-/** השער של העוזרת, של המייל ושל פעולה מהסיכום. השם נקרא ב-check_tier_gates. */
-export const TIER_ALLOWED = new Set(["mid", "premium"]);
+/** השער של העוזרת, של המייל ושל פעולה מהסיכום. השם נקרא ב-check_tier_gates;
+ *  הקבוצה עצמה אחת לכל היכולות בתשלום (_shared/paid-tier.ts). */
+export const TIER_ALLOWED = PAID_TIERS;
 
 export const OPS_HISTORY_NOTE =
   "[הודעת מערכת, לא נכתבה בידי הסוכן/ת: נשלחה אליך שאלה עם כפתורים. " +

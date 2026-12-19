@@ -10,6 +10,9 @@ name: חבילת הסיורים - עובד הצילום
 # את הנתונים העובד שולף מ-tour-package עם REEL_SITE_SECRET (אותו סוד של עובד הרילס), ומעלה
 # לכתובות חתומות. אין לו מפתח service_role. כישלון מדווח action=fail; ריצה שמתה בלי לדווח
 # נחשבת מתה אחרי 15 דקות בלי דופק, ולא חוסמת עבודה חדשה לאותו דגם.
+#
+# שלב 4 (שדרוג ובקרה) רץ באותה ריצה, אחרי הצילום: העובד מבקש מ-tour-package לשדרג כל פנורמה
+# (gpt-image-2, המפתח בשרת ולא כאן) ומודד את הקווים בדפדפן. כ-60 שניות לפנורמה, ארבע במקביל.
 
 on:
   workflow_dispatch:
@@ -29,7 +32,7 @@ permissions:
 jobs:
   capture:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

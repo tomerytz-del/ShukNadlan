@@ -1,6 +1,7 @@
 // עטיפה דקה מעל Meta WhatsApp Cloud API (Graph API).
 // כל הקריאות היוצאות לוואטסאפ עוברות דרך כאן.
 
+import { MediaStageError } from "../_shared/media-error.ts";
 import { encodeNavId, parseNavId, withClick, withClickUrl } from "../_shared/agent-deep-link.ts";
 import { noLongDash } from "../_shared/marketing-copy.ts";
 import { paceRecipient } from "../_shared/wa-pair-pace.ts";
@@ -168,7 +169,7 @@ function postMessage(to: string, payload: unknown, failLabel: string): Promise<s
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
-      throw new Error(`${failLabel} ${res.status}: ${await res.text()}`);
+      throw new MediaStageError("send", res.status, `${failLabel} ${res.status}: ${await res.text()}`);
     }
     return await messageIdFrom(res);
   });
@@ -403,6 +404,45 @@ export async function sendAudio(to: string, audioUrl: string): Promise<string | 
     type: "audio",
     audio: { link: audioUrl },
   }, "whatsapp audio send failed");
+}
+
+/**
+ * העלאת קובץ ל-Meta מהמספר שההודעה הנוכחית יוצאת ממנו, ומזהה המדיה שלו.
+ * לא דרך paceRecipient: זו אינה הודעה לנמען.
+ */
+export async function uploadMedia(bytes: Uint8Array<ArrayBuffer>, mime: string, fileName: string): Promise<string> {
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", mime);
+  form.append("file", new Blob([bytes], { type: mime }), fileName);
+  const res = await fetch(`${GRAPH_BASE}/${senderId()}/media`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: form,
+  });
+  if (!res.ok) {
+    throw new MediaStageError("upload", res.status, `whatsapp media upload failed ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
+  }
+  const data = await res.json().catch(() => null);
+  const id = data?.id;
+  if (typeof id !== "string" || !id) throw new MediaStageError("upload", res.status, "whatsapp media upload: no media id");
+  return id;
+}
+
+/** שגיאת מדיה עם השלב והסטטוס, ליומן (voice-reply.ts). */
+
+/**
+ * הודעה קולית (סמל מיקרופון, הורדה אוטומטית) לפי מזהה מדיה. ‏sendAudio שולחת
+ * קובץ שמע לפי קישור, לצוות ההטמעה - לא משנים אותה.
+ */
+export async function sendVoiceNote(to: string, mediaId: string): Promise<string | null> {
+  return postMessage(to, {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to,
+    type: "audio",
+    audio: { id: mediaId, voice: true },
+  }, "whatsapp voice send failed");
 }
 
 // מגבלות של הודעת כפתורים ב-Cloud API: עד שלושה כפתורים, כותרת של עד 20
