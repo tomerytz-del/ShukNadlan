@@ -25,11 +25,16 @@ description: הניווט והכותרת ב-CRM של שוק נדל״ן - NAV_GRO
 `.sn-*` המקורי. בסרגל, קבוצה שנסגרה ביד נשארת סגורה (`saved[key] === false`),
 כי הוא נבנה מחדש עם כל שינוי מונה.
 
-**תצוגת מנהל/ת הפלטפורמה** היא שבע קבוצות `adminOnly` (‏`aToday` … `aSystem`),
-ושבעת הפאנלים (`dashPanel*`) הם יעדים בהן כמו אקורדיון: `gotoSection` פותח
-אותם דרך `openDashPanel`, ו-`check_crm_nav.py` סופר גם אותם. פאנל ניהול חדש
-נכנס לקבוצה, לא לשורת לשוניות (`#adminNav` ירד ב-19.10.2026). מצב הקבוצות
-שלה נשמר בנפרד (`adminNavOpen`). ‏`docs/admin-navigation.md`.
+**תצוגת מנהל/ת הפלטפורמה** היא חמש קבוצות `adminOnly` וארבעה-עשר מסכים
+(‏19.12.2026), **מסך אחד בכל פעם** כמו בתצוגת הסוכן/ת: `navScreenAccs`,
+‏`screenTabAccs` ו-`renderScreenCrumb` חלים על שתי התצוגות (`navAtHome` הוא דף
+הבית או מרכז הפיקוד). שבעת הפאנלים (`dashPanel*`) הם יעדים כמו אקורדיון:
+‏`gotoSection` פותח אותם דרך `openDashPanel`, ו-`check_crm_nav.py` סופר גם אותם.
+פאנל בלשונית מקבל שם ב-`tabLabels` של השורה (אין לו `acc-title`). פאנל ניהול
+חדש נכנס כשורה או כלשונית, וגם ל-`ADMIN_PANEL_LOADS` - הדוח שלו נטען רק כשהמסך
+נפתח (`adminPanelEnsureLoaded` מתוך `openDashPanel`), לא ב-`setDashView`. מעבר תצוגה מאפס את
+‏`navActive` לדף הבית. מצב הקבוצות נשמר בנפרד (`adminNavOpen`).
+‏`docs/admin-navigation.md`.
 
 **מונה שאדום לפי מצב ולא לפי סוג** נכנס ל-`navHotNow` (ולא ל-`NAV_HOT_ACCS`):
 תיבת המשימות של הניהול אדומה רק כשפריט חרג מזמן היעד (`docs/admin-inbox.md`).
@@ -47,9 +52,9 @@ description: הניווט והכותרת ב-CRM של שוק נדל״ן - NAV_GRO
 ב-18.10.2026 כי היה כפתור שני לתפריט הפרופיל - **התפריט נפתח מהאווטאר**. מי
 שמחזיר/ה כפתור לפרופיל מוציא/ה משהו אחר מהסרגל: חמישה הם המקסימום ברוחב 360px.
 
-**בתצוגת הניהול הסרגל אחר: `ADMIN_BOTTOM_NAV`** - מרכז · משימות · + · צמיחה ·
+**בתצוגת הניהול הסרגל אחר: `ADMIN_BOTTOM_NAV`** - מרכז · משימות · + · שווקים ·
 חיפוש (‏`renderBottomNav` בוחר לפי `dashView`). כפתור עם `acc` עובר ב-`gotoSection`
-ומסומן לפי `navActive`; ה-+ הוא `action:'broadcast'` (‏`openBroadcastComposer`).
+ומסומן כשהמסך של `navActive` הוא שלו (כל לשונית בתיבת המשימות מסמנת "משימות"); ה-+ הוא `action:'broadcast'` (‏`openBroadcastComposer`).
 עד שלב 6 הסרגל הוסתר בניהול - מי שמסתיר/ה אותו שוב משאיר/ה את הנייד בלי ניווט
 מלבד הבורגר (‏`docs/admin-growth.md`).
 

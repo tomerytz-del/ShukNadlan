@@ -176,7 +176,7 @@
 
 הבלוק **"מה מחפשים באתר"** יושב בדשבורד של מנהל/ת הפלטפורמה, מיד אחרי
 בלוק ה-PWA, ונטען מ-RPC נפרד באותו דפוס: `loadAdminSearchReport()` נקראת
-בסוף `loadAdminPwaReport()`. חלון הזמן נגזר מאותו בורר חודשים, כדי שלא
+בסוף `loadAdminPwaReport()`. חלון הזמן הוא אותו בורר תקופה משותף (`adminPeriodDays()`), כדי שלא
 יהיו במסך אחד שני חלונות שאומרים דברים שונים.
 הפרטים על הפאנל: [`platform-admin-dashboard.md`](platform-admin-dashboard.md).
 
