@@ -1338,6 +1338,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .ca-when{border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:10px 12px;margin:12px 0 0;font-size:.83rem;line-height:1.45}
   .ca-when legend{font-weight:800;padding:0 4px}
   .ca-when label{display:flex;gap:8px;align-items:flex-start;margin-top:6px;cursor:pointer}
+  .ca-reasons{margin:0 0 12px}
+  .ca-reasons .field{margin:10px 0 0}
   .ca-phrase{display:inline-block;background:#fdf5f4;border:1px solid #e7c3c3;border-radius:6px;
     padding:1px 8px;font-weight:800;color:#b42318}
 
@@ -7510,6 +7512,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .bs-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}
   .bs-grid .set-field-label{grid-column:auto}
   .bs-feats{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0}
+  .bs-feats[hidden]{display:none}
   #bsDialog select,#bsDialog input[type=text],#bsDialog input[type=number]{width:100%}
   #faqDialog input[type=text],#faqDialog textarea{width:100%;box-sizing:border-box}
   #cfDialog input[type=text],#cfDialog select{width:100%;box-sizing:border-box}
@@ -12409,9 +12412,24 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <p class="dz-p">כדי להמשיך: למנות ניהול נוסף ב"צוות המשרד", או לשחרר את הסוכנים שנותרו. לעזרה אפשר לפנות לתמיכה בטלפון <a href="tel:+972546929991" dir="ltr">054-6929991</a>.</p>
           </div>
 
-          <div class="field" id="closureReasonField">
-            <label for="closureReason">למה מוחקים? (רשות)</label>
-            <textarea id="closureReason" rows="2" maxlength="500" placeholder="מה גרם להחלטה. זה לא מעכב כלום - אנחנו רק רוצים ללמוד."></textarea>
+          <!-- הסיבה (רשות): בחירה מרשימה ופירוט, ונשמרות יחד ב-closure_reason.
+               ההצעה לשיפור נכנסת לרשימת "הצעות לשיפור" (improvement_suggestions)
+               לפני המחיקה, כי אחרי המחיקה אין כבר משתמש/ת שה-RLS מזהה.
+               docs/account-closure.md, "למה מוחקים". -->
+          <fieldset class="ca-when ca-reasons" id="closureReasonField">
+            <legend>למה מוחקים? (רשות, אפשר לסמן כמה)</legend>
+            <label><input type="checkbox" name="closureWhy" value="המערכת לא עוזרת לי"> <span>המערכת לא עוזרת לי או לא מביאה פניות</span></label>
+            <label><input type="checkbox" name="closureWhy" value="עובר/ת למערכת אחרת"> <span>אני עובר/ת למערכת או לאפליקציה אחרת</span></label>
+            <label><input type="checkbox" name="closureWhy" value="יקר"> <span>יקר לי</span></label>
+            <label><input type="checkbox" name="closureWhy" value="מסובך לשימוש"> <span>מסובך או לא נוח לשימוש</span></label>
+            <label><input type="checkbox" name="closureWhy" value="מפסיק/ה לעבוד בתחום"> <span>אני מפסיק/ה לעבוד בתחום הנדל״ן</span></label>
+            <label><input type="checkbox" name="closureWhy" value="חשבון כפול או בדיקה"> <span>חשבון כפול או חשבון בדיקה</span></label>
+            <div class="field"><textarea id="closureReason" rows="2" maxlength="400" aria-label="סיבה אחרת או פירוט" placeholder="סיבה אחרת או פירוט. זה לא מעכב כלום - אנחנו רק רוצים ללמוד."></textarea></div>
+          </fieldset>
+
+          <div class="field">
+            <label for="closureSuggest">הצעה לשיפור (רשות)</label>
+            <textarea id="closureSuggest" rows="2" maxlength="2000" placeholder="מה היה גורם לך להישאר? כל הצעה מגיעה לצוות הפלטפורמה."></textarea>
           </div>
 
           <button type="button" class="btn btn-block btn-danger" id="closeAccountBtn">מחיקת החשבון</button>
@@ -13179,12 +13197,22 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   </form>
 </dialog>
 
-<!-- חיפוש חופשי במלאי הלוחות (ב1, docs/listing-inventory.md). הדירוג מ-agent_board_search, אותו מנוע של מגירת ההתאמות. -->
+<!-- חיפוש חופשי במלאי הלוחות (ב1, docs/listing-inventory.md). הדירוג מ-agent_board_search, אותו מנוע של מגירת ההתאמות.
+     "שירדו מהלוח" (bsWhen) עובר ל-agent_board_removed_search, עד שנתיים אחורה (20280406090000). -->
 <dialog class="ui-scope sug-dialog" id="bsDialog" aria-labelledby="bsTitle">
   <form id="bsForm">
     <h2 class="ui-h2" id="bsTitle">חיפוש בלוחות יד 2 ומדלן</h2>
     <p class="ui-hint">מודעות ציבוריות, לא נכסים שלך או של המשרד. מאפיין שהמודעה לא ציינה נחשב "לא צוין" ולא "אין".</p>
     <div class="bs-grid">
+      <label class="set-field-label" for="bsWhen">מודעות</label>
+      <select id="bsWhen">
+        <option value="">שבאוויר עכשיו</option>
+        <option value="30">שירדו בחודש האחרון</option>
+        <option value="90">שירדו ב-3 החודשים האחרונים</option>
+        <option value="180">שירדו בחצי השנה האחרונה</option>
+        <option value="365">שירדו בשנה האחרונה</option>
+        <option value="730">שירדו בשנתיים האחרונות</option>
+      </select>
       <label class="set-field-label" for="bsDeal">עסקה</label>
       <select id="bsDeal"><option value="sale">מכירה</option><option value="rent">השכרה</option></select>
       <label class="set-field-label" for="bsCity">עיר (עד 5, בפסיקים)</label>

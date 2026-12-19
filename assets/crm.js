@@ -11092,6 +11092,28 @@ document.addEventListener('keydown', e=>{
   if (e.key === 'Escape' && caModal.style.display !== 'none') closeCaModal();
 });
 
+/* הסיבות שסומנו והפירוט, בשורה אחת ל-closure_reason (השרת חותך ב-500) */
+function closureReasonText(){
+  const why = Array.from(document.querySelectorAll('input[name="closureWhy"]:checked'), i => i.value);
+  const more = document.getElementById('closureReason').value.trim();
+  return [why.length ? 'סיבות: ' + why.join('; ') : '', more ? 'פירוט: ' + more : '']
+    .filter(Boolean).join(' | ') || null;
+}
+
+/* ההצעה לשיפור נכנסת לרשימה של מנהלי הפלטפורמה לפני המחיקה: אחריה אין
+   משתמש/ת שה-RLS מזהה. כשל אינו עוצר את המחיקה, ואותו נוסח לא נשלח פעמיים
+   כשמנסים שוב אחרי כשל. */
+let closureSuggestSent = '';
+async function sendClosureSuggestion(){
+  const body = document.getElementById('closureSuggest').value.trim();
+  if (body.length < 3 || body === closureSuggestSent || !currentAgent) return;
+  const { error } = await sb.from('improvement_suggestions').insert({
+    agent_id: currentAgent.id, body, screen: 'מחיקת החשבון',
+  });
+  if (error) console.warn('closure suggestion not saved', error);
+  else closureSuggestSent = body;
+}
+
 document.getElementById('caConfirm').addEventListener('click', async ()=>{
   const btn = document.getElementById('caConfirm');
   const modalFeedback = document.getElementById('caModalFeedback');
@@ -11099,12 +11121,13 @@ document.getElementById('caConfirm').addEventListener('click', async ()=>{
   modalFeedback.style.color = 'var(--ink-soft)';
   modalFeedback.textContent = 'מוחקים…';
 
+  await sendClosureSuggestion();
   const { ok, data } = await callCloseAccount({
     action: 'request',
     account: 'agent',
     when: caWhenNow() ? 'now' : 'period_end',
     confirm: CLOSE_PHRASE,
-    reason: (document.getElementById('closureReason').value || '').trim() || null,
+    reason: closureReasonText(),
   });
 
   if (!ok){
@@ -26456,17 +26479,22 @@ function boardListingHref(url){
   const u = String(url || '');
   return /^https:\/\/([a-z0-9-]+\.)?(yad2\.co\.il|madlan\.co\.il|facebook\.com)\//i.test(u) ? u : '';
 }
-function boardMatchRow(m){
-  const src = BOARD_SOURCE_LABELS[m.source] || '';
-  const bits = [
-    src,
+/* שורת התיאור של מודעת לוח: מקור, סוג, חדרים, שטח, קומה ואזור. משותפת לשורת
+   ההתאמה ולשורת "שירדו מהלוח" (boardRemovedRow), עם תוספות לפי השורה. */
+function boardListingBits(m, ...extra){
+  return [
+    BOARD_SOURCE_LABELS[m.source] || '',
     m.property_type,
     m.rooms ? `${m.rooms} חד׳` : '',
     m.size_sqm ? `${Number(m.size_sqm)} מ״ר` : '',
     (m.floor === 0) ? 'קומת קרקע' : (m.floor != null ? `קומה ${m.floor}` : ''),
     m.neighborhood || m.city,
-    (m.no_broker === 'post' || m.no_broker === 'group') ? 'ללא תיווך' : '',
+    ...extra,
   ].filter(Boolean).map(esc).join(' · ');
+}
+function boardMatchRow(m){
+  const src = BOARD_SOURCE_LABELS[m.source] || '';
+  const bits = boardListingBits(m, (m.no_broker === 'post' || m.no_broker === 'group') ? 'ללא תיווך' : '');
   const was = m.price_was ? ` <span class="mb-was">ירד מ-${shekel(m.price_was)}</span>` : '';
   const psm = m.price_per_sqm ? ` · ${shekel(m.price_per_sqm)}/מ״ר` : '';
   const href = boardListingHref(m.url);
@@ -26635,8 +26663,41 @@ function bsFilters(){
   put('min_rooms', num('bsRoomsMin')); put('max_rooms', num('bsRoomsMax'));
   put('min_size_sqm', num('bsSize'));
   if (type) f.property_types = [type];
-  if (feats.length) f.preferred_features = feats;
+  // מודעה שירדה אינה מדורגת, ולכן המאפיינים אינם נשלחים (והתיבות מוסתרות)
+  const when = Number(document.getElementById('bsWhen').value) || 0;
+  if (when > 0) f.removed_within_days = when;
+  else if (feats.length) f.preferred_features = feats;
   return f;
+}
+/* מודעה שירדה מהלוח (agent_board_removed_search, 20280406090000): מתי ירדה, כמה
+   זמן הייתה באוויר, ואם חזרה או ירדה במחיר. בלי ציון התאמה, ובלי "נמכרה": ירידה
+   מהלוח יכולה להיות גם פקיעת תוקף או החלטה של הבעלים. */
+function boardRemovedRow(m){
+  const src = BOARD_SOURCE_LABELS[m.source] || '';
+  const live = Number(m.days_live) || 0;
+  const relists = Number(m.relists) || 0;
+  const story = [
+    `ירדה מהלוח ב-${hebDate(m.removed_at)}`,
+    `הייתה באוויר ${m.seen_from_seed ? 'לפחות ' : ''}${plural(live, 'יום אחד', 'ימים')}`,
+    relists ? `חזרה ללוח ${plural(relists, 'פעם אחת', 'פעמים')}` : '',
+  ].filter(Boolean).map(esc).join(' · ');
+  const was = m.price_was ? ` <span class="mb-was">ירד מ-${shekel(m.price_was)}</span>` : '';
+  const href = boardListingHref(m.url);
+  return `<div class="mb-row">
+      <div class="mb-main">
+        <div class="mb-line">${boardListingBits(m)}</div>
+        <div class="lead-meta">${story}</div>
+        <div class="mb-price"><b>${shekel(m.price)}</b>${m.deal_type === 'rent' ? ' לחודש' : ''}${was}</div>
+      </div>
+      ${href ? `<a class="btn btn-ghost mb-open" href="${esc(href)}" target="_blank" rel="noopener noreferrer">פתיחה ב${esc(src || 'לוח')}</a>` : ''}
+    </div>`;
+}
+function boardRemovedHtml(r){
+  const items = (r && Array.isArray(r.items)) ? r.items : [];
+  if (!items.length) return '<div class="lead-meta">לא נמצאו מודעות שירדו מהלוח בטווח הזה.</div>';
+  const more = Number(r.total) > items.length ? ` (מוצגות ${items.length} האחרונות מתוך ${Number(r.total)})` : '';
+  return `<div class="lead-meta">${esc(`${Number(r.total) || items.length} מודעות שירדו מהלוח${more}. ירידה מהלוח אינה אומרת שהנכס נמכר, והקישור עשוי שלא להיפתח.`)}</div>`
+    + items.map(boardRemovedRow).join('');
 }
 async function runBoardSearch(){
   const err = document.getElementById('bsErr');
@@ -26646,7 +26707,10 @@ async function runBoardSearch(){
   if (!f.cities.length){ err.textContent = 'כתבו עיר אחת לפחות.'; return; }
   out.innerHTML = '<div class="lead-meta">מחפש…</div>';
   const seq = bsSeq = bsSeq + 1;   // תשובה איטית של חיפוש קודם אינה דורסת חדש
-  const { data, error } = await sb.rpc('agent_board_search', { p_filters: f, p_limit: BOARD_MATCHES_MAX });
+  const removed = !!f.removed_within_days;
+  const { data, error } = removed
+    ? await sb.rpc('agent_board_removed_search', { p_filters: f })
+    : await sb.rpc('agent_board_search', { p_filters: f, p_limit: BOARD_MATCHES_MAX });
   if (seq !== bsSeq) return;
   if (error){
     out.innerHTML = '';
@@ -26654,6 +26718,7 @@ async function runBoardSearch(){
     return;
   }
   if (data && data.error){ out.innerHTML = ''; err.textContent = BS_ERRORS[data.error] || 'החיפוש נכשל.'; return; }
+  if (removed){ out.innerHTML = boardRemovedHtml(data); return; }
   // unavailable / unsupported מוחזרים מ-boardMatchesHtml כריק: כאן אומרים מה קרה
   out.innerHTML = boardMatchesHtml(data)
     || `<div class="lead-meta">${data && data.status === 'unavailable'
@@ -26669,6 +26734,8 @@ function openBoardSearch(){
     document.getElementById('bsFeats').innerHTML = BS_FEATS.map(([k, l]) =>
       `<label><input type="checkbox" value="${esc(k)}"> ${esc(l)}</label>`).join('');
     document.getElementById('bsClose').addEventListener('click', () => dlg.close());
+    const when = document.getElementById('bsWhen');
+    when.addEventListener('change', () => { document.getElementById('bsFeats').hidden = !!when.value; });
     document.getElementById('bsForm').addEventListener('submit', e => { e.preventDefault(); runBoardSearch(); });
   }
   if (typeof syncClientCityOptions === 'function') syncClientCityOptions();
