@@ -16,6 +16,9 @@ import { ilikeNarrow, sameEmailRows } from "../_shared/pending-invite.ts";
 import { classifyInvite, hashInviteToken, type InviteVerdict } from "../_shared/invite-token.ts";
 import { agencyName } from "../_shared/agency-lookup.ts";
 
+/** מאיזה פתח נפתחה בקשת שיוך - נשמר ב-`agency_member_claims.via`. */
+type ClaimVia = "license" | "invite_mismatch";
+
 // ============================================================================
 // חיבור חשבון לכרטיס סוכן/ת קיים — "המערכת מזהה אותי"
 //
@@ -334,16 +337,29 @@ Deno.serve(async (req: Request) => {
     return { member: bound };
   }
 
-  /** בקשת שיוך של החשבון הזה לכרטיס - לשני הפתחים (‏claim, וקישור בכתובת אחרת). */
-  function openClaim(c: { member_id: string; agency_id: string; license: string; name?: string | null }) {
-    return supabase.from("agency_member_claims").insert({
+  /**
+   * בקשת שיוך של החשבון הזה לכרטיס - לשני הפתחים (‏claim, וקישור בכתובת אחרת).
+   * ‏`via` נשמר על הבקשה, כדי שהמנהל/ת והמבקש/ת יראו מאיזה פתח היא באה גם
+   * בטעינה הבאה, ולא לפי ניחוש ממצב הכרטיס.
+   */
+  async function openClaim(c: {
+    member_id: string; agency_id: string; license: string; name?: string | null; via: ClaimVia;
+  }) {
+    const row = {
       member_id: c.member_id,
       agency_id: c.agency_id,
       user_id: user.id,
       claim_email: userEmail,
       claim_name: c.name || user.user_metadata?.full_name || null,
       license_number: c.license,
-    }).select("id").single();
+    };
+    const res = await supabase.from("agency_member_claims").insert({ ...row, via: c.via }).select("id").single();
+    // הפונקציה עשויה לעלות לפני המיגרציה שמוסיפה את `via` (‏20280429090000):
+    // ‏PGRST204 = עמודה שאינה בסכימה. אז הבקשה נפתחת בלעדיה, כמו קודם.
+    if ((res.error as any)?.code === "PGRST204") {
+      return supabase.from("agency_member_claims").insert(row).select("id").single();
+    }
+    return res;
   }
 
   try {
@@ -428,12 +444,15 @@ Deno.serve(async (req: Request) => {
 
       // --- 3. בקשת שיוך שכבר הוגשה וממתינה ---
       const { data: claim } = await supabase
-        .from("agency_member_claims").select("id, agency_id, created_at")
+        // ‏`*` ולא רשימת עמודות: `via` אולי עוד לא קיים (המיגרציה רצה אחרי הפונקציה).
+        .from("agency_member_claims").select("*")
         .eq("user_id", user.id).eq("status", "pending").maybeSingle();
       if (claim) {
         const { data: agency } = await supabase
           .from("agencies").select("name").eq("id", claim.agency_id).maybeSingle();
-        return json({ status: "claim_pending", claim_id: claim.id, agency_name: agency?.name || "" });
+        return json({
+          status: "claim_pending", via: claim.via || undefined, claim_id: claim.id, agency_name: agency?.name || "",
+        });
       }
 
       // --- 3א. קישור תקף, כתובת אחרת: בקשת שיוך במקום שיוך ---
@@ -461,7 +480,13 @@ Deno.serve(async (req: Request) => {
         ]);
         if (rejected) return json({ status: "invite_invalid", reason: "mismatch_rejected", card_waiting: false });
         if ("needs" in got) {
-          return json({ status: "needs_license", via: "invite_mismatch", agency_name: agency_name || "", display_name: "" });
+          // השם הוא של המבקש/ת (מ-Google), לא זה שעל הכרטיס - שהוא של המוזמן/ת.
+          // בלי שם, ה-CRM שואל עליו: המנהל/ת מזהה את הבקשה לפיו, ו-decide כותב אותו
+          // על הכרטיס.
+          return json({
+            status: "needs_license", via: "invite_mismatch", agency_name: agency_name || "",
+            display_name: user.user_metadata?.full_name || "",
+          });
         }
         if ("invalid" in got) return json({ error: got.invalid }, 400);
         if ("taken" in got) return json({ error: "license_in_use" }, 409);
@@ -472,7 +497,7 @@ Deno.serve(async (req: Request) => {
         }
 
         const { data: created, error: insErr } = await openClaim({
-          member_id, agency_id, license: got.license!, name: got.name,
+          member_id, agency_id, license: got.license!, name: got.name, via: "invite_mismatch",
         });
         let claimId = created?.id || null;
         if (insErr) {
@@ -547,7 +572,7 @@ Deno.serve(async (req: Request) => {
       const blocked = await licenseGate(target.id);
       if (blocked) return json(blocked, 403);
 
-      const { error: insErr } = await openClaim({ member_id: target.id, agency_id: target.agency_id, license });
+      const { error: insErr } = await openClaim({ member_id: target.id, agency_id: target.agency_id, license, via: "license" });
       if (insErr) {
         if ((insErr as any).code === "23505") return json({ error: "claim_already_pending" }, 409);
         return json({ error: "db_error", detail: insErr.message }, 500);
