@@ -10948,7 +10948,6 @@ function closureMoneyText(s){
 async function loadClosureSection(){
   const acc = document.getElementById('accCloseAccount');
   if (!acc) return;
-  loadClosureReasons();
   const { ok, data } = await callCloseAccount({ action:'preview' });
   // הפונקציה עוד לא פרוסה, או שהמיגרציה עוד לא רצה. הקטגוריה יורדת מהמסך
   // במקום להציג "סגירת חשבון" שלא תעבוד - ראו את אותה דוקטרינה ב-page_bg.
@@ -11097,7 +11096,11 @@ document.addEventListener('keydown', e=>{
 
 /* רשימת הסיבות מהמסד (account_closure_reasons, רק הפעילות - RLS). ה-value הוא הקוד הקבוע,
    שהספירה בפאנל "למה מוחקים" נשענת עליו; הנוסח מתעדכן באישור של מנהל/ת הפלטפורמה.
-   כשל או רשימה ריקה משאירים את הגיבוי שב-crm.html. */
+   כשל או רשימה ריקה משאירים את הגיבוי שב-crm.html. נטענת פעם אחת, כשהמקטע נפתח - לא בטעינת ה-CRM. */
+let closureReasonsLoaded = false;
+document.getElementById('accCloseAccount')?.addEventListener('toggle', e => {
+  if (e.target.open && !closureReasonsLoaded){ closureReasonsLoaded = true; loadClosureReasons(); }
+});
 async function loadClosureReasons(){
   const box = document.getElementById('closureWhyList');
   if (!box) return;
@@ -11109,16 +11112,18 @@ async function loadClosureReasons(){
     + (checked.has(r.code) ? ' checked' : '') + `> <span>${escapeHtml(r.label)}</span></label>`).join('');
 }
 
+function closureWhyChecked(){
+  return Array.from(document.querySelectorAll('input[name="closureWhy"]:checked'));
+}
 function closureReasonCodes(){
-  return Array.from(document.querySelectorAll('input[name="closureWhy"]:checked'), i => i.value);
+  return closureWhyChecked().map(i => i.value);
 }
 
 /* הסיבות שסומנו (בנוסח שהוצג) והפירוט, בשורה אחת ל-closure_reason (השרת חותך ב-500). זה הטקסט
    שבהתראה למנהלים; הספירה בפאנל לפי הקודים (closureReasonCodes -> reason_codes). בקשות מלפני
    הקודים נקראות מהטקסט ב-closureParseReason (assets/crm-closures.js). */
 function closureReasonText(){
-  const why = Array.from(document.querySelectorAll('input[name="closureWhy"]:checked'),
-    i => (i.nextElementSibling ? i.nextElementSibling.textContent : i.value).trim());
+  const why = closureWhyChecked().map(i => i.nextElementSibling.textContent.trim());
   const more = document.getElementById('closureReason').value.trim();
   return [why.length ? 'סיבות: ' + why.join('; ') : '', more ? 'פירוט: ' + more : '']
     .filter(Boolean).join(' | ') || null;

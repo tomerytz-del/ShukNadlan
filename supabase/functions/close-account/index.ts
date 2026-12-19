@@ -183,7 +183,7 @@ Deno.serve(async (req: Request) => {
     // הקודים הקבועים של הסיבות שסומנו (account_closure_reasons). הטריגר כבר רשם את הבקשה ביומן;
     // הפונקציה מסננת לקודים פעילים ומוסיפה אותם לשורה. כשל כאן אינו עוצר מחיקה.
     const codes = Array.isArray(body?.reason_codes)
-      ? body.reason_codes.filter((c: unknown) => typeof c === "string" && /^[a-z][a-z0-9_]{1,39}$/.test(c)).slice(0, 20)
+      ? body.reason_codes.filter((c: unknown) => typeof c === "string").slice(0, 20)
       : [];
     if (codes.length) {
       const { error: codesErr } = await supabase

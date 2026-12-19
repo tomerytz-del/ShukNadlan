@@ -63,10 +63,14 @@ update public.account_closure_events e
     select ev.id, array_agg(distinct x.code order by x.code) as codes
       from public.account_closure_events ev
       cross join lateral unnest(string_to_array(
-        split_part(substr(ev.reason, 8), ' | פירוט: ', 1), '; ')) as part(txt)
+        split_part(regexp_replace(ev.reason, '^סיבות: ', ''), ' | פירוט: ', 1), '; ')) as part(txt)
+      -- הערכים הקצרים של הטופס הישן, וגם הנוסח המלא: בקשה שנשלחה בין עליית האתר למיגרציה
+      -- נושאת את הנוסח, והקודים שלה לא נשמרו כי account_closure_set_codes עוד לא הייתה
       join (values ('המערכת לא עוזרת לי', 'not_helpful'), ('עובר/ת למערכת אחרת', 'other_system'),
                    ('יקר', 'too_expensive'), ('מסובך לשימוש', 'too_complex'),
-                   ('מפסיק/ה לעבוד בתחום', 'leaving_field'), ('חשבון כפול או בדיקה', 'duplicate_test'))
+                   ('מפסיק/ה לעבוד בתחום', 'leaving_field'), ('חשבון כפול או בדיקה', 'duplicate_test')
+            union all
+            select label, code from public.account_closure_reasons where label is not null)
            as x(txt, code) on x.txt = btrim(part.txt)
      where ev.reason like 'סיבות: %' and ev.reason_codes is null
      group by ev.id

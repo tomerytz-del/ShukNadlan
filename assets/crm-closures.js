@@ -25,6 +25,7 @@ let closureOffices = {};
 let closureReasons = [];
 
 const CLOSURE_REASON_STATUS = { active: 'בטופס', draft: 'ממתינה לאישור', retired: 'הוצאה מהטופס' };
+let closureReasonByCode = new Map();
 
 const CLOSURE_KIND = { agent: 'יועץ/ת', developer: 'חברה יזמית', professional: 'בעל/ת מקצוע' };
 const CLOSURE_NO_REASON = 'לא נמסרה סיבה';
@@ -57,7 +58,7 @@ function closureTenureBucket(d){
 
 /* ‏הנוסח לתצוגה של קוד: הנוסח המאושר, ואם עוד אין - הטיוטה */
 function closureReasonLabel(code){
-  const r = closureReasons.find(x => x.code === code);
+  const r = closureReasonByCode.get(code);
   if (!r) return code;
   const label = r.label || r.draft_label || code;
   return r.status === 'retired' ? label + ' (הוצאה מהטופס)' : label;
@@ -76,10 +77,12 @@ async function loadClosuresAdmin(){
   const cols = 'id, account_kind, requested_at, effective_at, cancelled_at, reason, tier, tenure_days, snapshot';
   const query = c => sb.from('account_closure_events').select(c)
     .gte('requested_at', since).order('requested_at', { ascending: false }).limit(1000);
-  // האתר עולה לפני המיגרציה: עד שהיא רצה אין reason_codes (42703), והפאנל נטען בלעדיה
+  // האתר עולה לפני המיגרציה: עד שהיא רצה אין reason_codes (42703), והפאנל נטען בלעדיה.
+  // הסיבות נטענות במקביל, כדי שהספירה תצויר פעם אחת ובנוסח העדכני
+  const reasonsP = fetchClosureReasons();
   let { data, error } = await query(cols + ', reason_codes');
   if (error && error.code === '42703') ({ data, error } = await query(cols));
-  loadClosureReasonsAdmin();
+  await reasonsP;
   if (error){
     list.innerHTML = '<div class="empty-state">' + escapeHtml(heErr(error)) + '</div>';
     return;
@@ -187,19 +190,19 @@ function renderClosuresAdmin(){
 
 /* ---------- ניהול הסיבות שבטופס ---------- */
 
-async function loadClosureReasonsAdmin(){
+async function fetchClosureReasons(){
   const box = document.getElementById('closureReasonsAdmin');
   if (!box) return;
   const { data, error } = await sb.from('account_closure_reasons')
     .select('code, label, draft_label, sort, status').order('sort').order('code');
   if (error){
-    // לפני שהמיגרציה רצה (42P01) אין מה לנהל, והחלק הזה פשוט לא מוצג
-    box.innerHTML = error.code === '42P01' ? '' : '<div class="empty-state">' + escapeHtml(heErr(error)) + '</div>';
+    // לפני שהמיגרציה רצה אין מה לנהל, והחלק הזה פשוט לא מוצג
+    box.innerHTML = isMissingTableError(error) ? '' : '<div class="empty-state">' + escapeHtml(heErr(error)) + '</div>';
     return;
   }
   closureReasons = data || [];
+  closureReasonByCode = new Map(closureReasons.map(r => [r.code, r]));
   renderClosureReasonsAdmin();
-  if (closureRows.length) renderClosuresAdmin();
 }
 
 function renderClosureReasonsAdmin(){
@@ -214,14 +217,15 @@ function renderClosureReasonsAdmin(){
     + '<p class="ui-hint"><span>סיבה חדשה ונוסח חדש נשמרים כטיוטה, ויועצים רואים אותם רק אחרי "אישור".</span>'
     + '<span>הספירה לפי קוד קבוע, ולכן שינוי נוסח אינו מפצל סיבה לשתי שורות.</span></p>'
     + '<div class="cls-reasons">' + rows.map(r => {
+      const p = pending(r);
       const draft = r.draft_label && r.label ? `<span class="ui-muted">נוסח מוצע: ${escapeHtml(r.draft_label)}</span>` : '';
-      const acts = pending(r)
+      const acts = p
         ? btn('approve', 'אישור', true) + btn('discard', r.label ? 'ביטול הנוסח המוצע' : 'מחיקת הטיוטה')
         : (r.status === 'active' ? btn('edit', 'שינוי נוסח') + btn('retire', 'הוצאה מהטופס')
           : btn('approve', 'החזרה לטופס'));
       return `<div class="cls-reason" data-code="${escapeHtml(r.code)}">`
         + `<div class="cls-reason-main"><strong>${escapeHtml(r.label || r.draft_label)}</strong>`
-        + `<span class="ui-tag${pending(r) ? ' ui-tag--warn' : ''}">${pending(r) ? 'ממתינה לאישור' : CLOSURE_REASON_STATUS[r.status]}</span>`
+        + `<span class="ui-tag${p ? ' ui-tag--warn' : ''}">${CLOSURE_REASON_STATUS[p ? 'draft' : r.status]}</span>`
         + `<code class="ui-muted">${escapeHtml(r.code)}</code>${draft}</div>`
         + `<div class="cls-reason-acts">${acts}</div></div>`;
     }).join('') + '</div>'
@@ -232,9 +236,10 @@ function renderClosureReasonsAdmin(){
 
 async function closureReasonRpc(fn, args){
   const { error } = await sb.rpc(fn, args);
-  if (error){ showToast(heErr(error)); return false; }
-  await loadClosureReasonsAdmin();
-  return true;
+  if (error){ showToast(heErr(error)); return; }
+  await fetchClosureReasons();
+  // רק אישור משנה נוסח שמוצג בספירה וברשימה
+  if (fn === 'closure_reason_approve' && closureRows.length) renderClosuresAdmin();
 }
 
 function closureReasonAct(code, act){
