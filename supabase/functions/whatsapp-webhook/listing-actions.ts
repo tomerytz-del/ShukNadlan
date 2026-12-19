@@ -293,6 +293,64 @@ export function unpublishedNudgeButtons(
   return buttons;
 }
 
+export const NEG_STILL = "עדיין במשא ומתן";
+export const NEG_PUBLISH = "להחזיר לפרסום";
+export const NEG_CLOSED = "העסקה נסגרה";
+
+const NEG_RE = new RegExp(`^neg:(k|p|s):(${UUID})$`, "i");
+
+/** שלושה כפתורים על השאלה של 14 הימים (negotiation_check), לנכס אחד. */
+export function negotiationCheckButtons(
+  propertyId: string,
+): { id: string; title: string }[] | null {
+  if (!PUBLISH_UUID_RE.test(propertyId)) return null;
+  if ([NEG_STILL, NEG_PUBLISH, NEG_CLOSED].some((t) => utf16len(t) > 20)) return null;
+  const id = propertyId.toLowerCase();
+  return [
+    { id: `neg:k:${id}`, title: NEG_STILL },
+    { id: `neg:p:${id}`, title: NEG_PUBLISH },
+    { id: `neg:s:${id}`, title: NEG_CLOSED },
+  ];
+}
+
+export function parseNegotiationCheckButton(
+  buttonId: string,
+): { action: "keep" | "publish" | "closed"; propertyId: string } | null {
+  const m = NEG_RE.exec(String(buttonId || "").trim());
+  if (!m) return null;
+  const letter = m[1].toLowerCase();
+  return {
+    action: letter === "k" ? "keep" : letter === "p" ? "publish" : "closed",
+    propertyId: m[2].toLowerCase(),
+  };
+}
+
+export const CLOSED_VIA_PLATFORM = "בזכות שוק נדל״ן";
+export const CLOSED_OUTSIDE = "מחוץ למערכת";
+
+const CLOSED_VIA_RE = new RegExp(`^negv:(y|n):(${UUID})$`, "i");
+
+/** הודעת ההמשך אחרי "העסקה נסגרה": שני כפתורים ל-closed_via_platform. */
+export function closedViaButtons(
+  propertyId: string,
+): { id: string; title: string }[] | null {
+  if (!PUBLISH_UUID_RE.test(propertyId)) return null;
+  if ([CLOSED_VIA_PLATFORM, CLOSED_OUTSIDE].some((t) => utf16len(t) > 20)) return null;
+  const id = propertyId.toLowerCase();
+  return [
+    { id: `negv:y:${id}`, title: CLOSED_VIA_PLATFORM },
+    { id: `negv:n:${id}`, title: CLOSED_OUTSIDE },
+  ];
+}
+
+export function parseClosedViaButton(
+  buttonId: string,
+): { viaPlatform: boolean; propertyId: string } | null {
+  const m = CLOSED_VIA_RE.exec(String(buttonId || "").trim());
+  if (!m) return null;
+  return { viaPlatform: m[1].toLowerCase() === "y", propertyId: m[2].toLowerCase() };
+}
+
 /** לפרסם מהכפתור רק טיוטה. unpublished הוא הטיוטה במסד. sold ו-archived לא. */
 export function unpublishedNudgeCanPublish(status: string | null | undefined): boolean {
   return status === "unpublished" || status === "draft";

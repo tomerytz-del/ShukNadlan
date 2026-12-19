@@ -9,6 +9,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
 })(window,document,'script','dataLayer','GTM-NZHD7ZHT');</script>
 <!-- End Google Tag Manager -->
+<!-- 10 שניות גלויות, פעם אחת, רק הדף הזה. defer - לא חוסם ציור. -->
+<script defer src="/assets/engaged-10s.js"></script>
 <!-- שגיאות בעברית וקישור עזרה בוואטסאפ - docs/friendly-errors.md -->
 <script src="assets/friendly-error.js"></script>
 <script src="/assets/visit-attr.js"></script>
@@ -89,6 +91,10 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .btn{display:flex;align-items:center;justify-content:center;gap:8px;padding:13px 22px;border-radius:0;font-weight:700;font-size:.95rem;width:100%;background:var(--red);color:#fff;margin-top:6px}
   .btn:disabled{opacity:.5;cursor:not-allowed}
   #feedback{font-size:.82rem;text-align:center;margin-top:12px;min-height:1.2em}
+  /* שגיאה ליד השדה (fieldError): המסגרת, והשורה שמתחת. עד 14.12.2026 הייתה רק
+     שורה אחת מתחת לכפתור, "נא למלא את כל השדות", בלי לומר איזה שדה. */
+  .field.has-error input,.consent.has-error{border-color:#b42318}
+  .field-err{font-size:.8rem;font-weight:600;color:#b42318;margin-top:6px}
   .back-link{display:block;text-align:center;font-size:.8rem;color:var(--blue);margin-top:16px;text-decoration:none}
   .note{font-size:.72rem;color:var(--ink-soft);background:var(--blue-tint);border-radius:var(--radius-sm);padding:10px 12px;margin-top:16px}
   /* הכניסה עם Google: לבן עם מסגרת, כמו בכל מקום אחר שבו היא מוצעת —
@@ -197,6 +203,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     </a>
     <div class="or-divider">- או במילוי הטופס -</div>
 
+    <!-- ‏<form> כדי ש-Enter ישלח ומנהל הסיסמאות ישמור את הסיסמה החדשה.
+         ‏novalidate: הבדיקה ב-JS (validateSignup), עם הודעה בעברית ליד השדה. -->
+    <form id="signupForm" novalidate>
     <div class="field"><label for="agencyName">שם המשרד</label><input type="text" id="agencyName" required placeholder="לדוגמה: אלפא נדל״ן"></div>
     <!-- ‏כתובת מלאה בשדה אחד, ואזורים להצגת המשרד - בלי בחירת עיר. השרת
          גוזר את עיר המשרד מהכתובת (_shared/agency-city.ts; לא הוכרה - היא
@@ -238,33 +247,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <div class="field"><label for="managerEmail">אימייל</label><input type="email" id="managerEmail" required autocomplete="username" dir="ltr" style="text-align:right"></div>
     <div class="field"><label for="managerPassword">סיסמה (8 תווים לפחות)</label><input type="password" id="managerPassword" required minlength="8" autocomplete="new-password"></div>
 
-    <!-- ‏רשתות חברתיות - רשות. לתיוג הסוכן/ת והמשרד בפרסומי הנכסים, ורק עם
-         האישור שבתיבה (docs/social-tagging.md). agency-signup שומר אותם בעדכון
-         נפרד, ואפשר להשלים ולבטל אחר כך בפרופיל ובדף המשרד ב-CRM. -->
-    <div class="field">
-      <label for="managerInstagram">שם משתמש באינסטגרם <span style="font-weight:400">(אופציונלי)</span></label>
-      <input type="text" id="managerInstagram" maxlength="80" placeholder="למשל tomer.nadlan" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
-      <div class="hint" style="font-size:.74rem;color:var(--ink-soft);margin-top:6px">שם המשתמש באינסטגרם, בלי @. אפשר גם להדביק קישור לפרופיל.</div>
-    </div>
-    <div class="field">
-      <label for="managerFacebook">הדף העסקי שלך בפייסבוק <span style="font-weight:400">(אופציונלי)</span></label>
-      <input type="text" id="managerFacebook" maxlength="300" placeholder="facebook.com/Nadlan.Afula" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
-      <div class="hint" style="font-size:.74rem;color:var(--ink-soft);margin-top:6px">הדביקו את כתובת הדף העסקי שלכם בפייסבוק, למשל facebook.com/Nadlan.Afula - לא קישור שיתוף. אפשר גם שם משתמש בלבד. תיוג בפייסבוק עובד רק לדף עסקי, לא לפרופיל אישי.</div>
-    </div>
-    <div class="field">
-      <label for="agencyInstagram">אינסטגרם של המשרד <span style="font-weight:400">(אופציונלי)</span></label>
-      <input type="text" id="agencyInstagram" maxlength="80" placeholder="למשל alpha.nadlan" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
-      <div class="hint" style="font-size:.74rem;color:var(--ink-soft);margin-top:6px">שם המשתמש באינסטגרם, בלי @. אפשר גם להדביק קישור לפרופיל.</div>
-    </div>
-    <div class="field">
-      <label for="agencyFacebook">דף הפייסבוק העסקי של המשרד <span style="font-weight:400">(אופציונלי)</span></label>
-      <input type="text" id="agencyFacebook" maxlength="300" placeholder="facebook.com/Nadlan.Afula" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
-      <div class="hint" style="font-size:.74rem;color:var(--ink-soft);margin-top:6px">הדביקו את כתובת הדף העסקי שלכם בפייסבוק, למשל facebook.com/Nadlan.Afula - לא קישור שיתוף. אפשר גם שם משתמש בלבד. תיוג בפייסבוק עובד רק לדף עסקי, לא לפרופיל אישי.</div>
-    </div>
-    <div class="consent">
-      <input type="checkbox" id="socialConsent">
-      <label for="socialConsent">אני מאשר/ת לשוק הנדל״ן לתייג אותי (ואת המשרד) בפרסומי הנכסים שלי ברשתות החברתיות. אפשר לבטל בכל רגע מהפרופיל.</label>
-    </div>
+    <!-- ‏רשתות חברתיות ירדו מכאן (14.12.2026): ארבעה שדות רשות ותיבת אישור
+         היו שליש מהטופס, ובטופס של Google (‏#createAgencyScreen) הם לא היו
+         בכלל. ממלאים אותם ב-CRM: "רשתות חברתיות" בפרופיל ובמיתוג המשרד
+         (docs/social-tagging.md). -->
 
     <!-- ‏הצטרפות לפלטפורמה = התחייבות לקוד האתי. האישור נרשם במסד ברגע פתיחת
          המשרד (agency-signup חותם על שורת המנהל/ת ועל שורת המשרד), ולכן תו
@@ -274,8 +260,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <label for="ethicsConsent">קראתי ומאשר/ת את <a href="/terms" target="_blank" rel="noopener">תנאי השימוש</a> ו<a href="/ethics-code" target="_blank" rel="noopener">קוד האתיקה</a> של המערכת</label>
     </div>
 
-    <button class="btn btn-go" id="submitBtn">יוצאים לדרך 🚀</button>
-    <div id="feedback"></div>
+    <button type="submit" class="btn btn-go" id="submitBtn">יוצאים לדרך 🚀</button>
+    <div id="feedback" role="alert"></div>
+    </form>
     <a href="/crm" class="back-link">כבר יש לך חשבון? כניסה</a>
     <p style="font-size:.72rem;color:var(--ink-soft);text-align:center;margin:10px 0 0">סוכן/ת שהוזמן/ה למשרד קיים? נכנסים דרך הקישור שבהזמנה.</p>
   </div>
@@ -393,68 +380,6 @@ function ilMobile(raw){
   return /^05\d{8}$/.test(d);
 }
 
-/* ‏קישור לפייסבוק -> { url } מנורמל (https://www.facebook.com/<שם משתמש>),
-   { url: null } לשדה ריק, או { error } בעברית. מקבל כתובת מלאה או חלקית
-   (www / m / fb.com), או שם משתמש בלבד. **לא מנחש**: קישור שיתוף, קבוצה,
-   דף הבית או נתיב בלי שם משתמש נדחים עם הסבר, כי אי אפשר לתייג מהם.
-   עותק זהה ב-crm.js וב-agency-signup.html (docs/social-tagging.md). */
-function socialParseFacebook(v){
-  const raw = String(v || '').trim();
-  if (!raw) return { url: null };
-  const EX = ' פתחו את הדף העסקי בפייסבוק, העתיקו את הכתובת משורת הכתובת (למשל facebook.com/Nadlan.Afula) והדביקו אותה כאן.';
-  const BAD = { error: 'לא זיהינו כאן דף פייסבוק. הדביקו את כתובת הדף העסקי, למשל facebook.com/Nadlan.Afula, או את שם המשתמש בלבד (אותיות באנגלית, ספרות ונקודה).' };
-  if (/\s/.test(raw)) return BAD;
-  const host = raw.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.com)(?=[\/?#]|$)/i);
-  // כתובת של אתר אחר (גם דומיין חשוף כמו www.instagram.com), או נתיב בלי דומיין
-  if (!host && (/[\/:?#]/.test(raw) || /^www\.|\.(com|net|org|il|me|ly|io|app)$/i.test(raw))) return BAD;
-  const path = host ? raw.slice(host[0].length) : raw;
-  const segs = path.replace(/[?#].*$/, '').split('/').filter(Boolean);
-  const first = (segs[0] || '').toLowerCase();
-  if (!segs.length){
-    return { error: 'זו הכתובת של פייסבוק עצמה, בלי שם הדף.' + EX };
-  }
-  if (['share', 'sharer', 'sharer.php', 'share.php'].includes(first)){
-    return { error: 'זה קישור שיתוף, אי אפשר לתייג ממנו.' + EX };
-  }
-  if (first === 'groups'){
-    return { error: 'זה קישור לקבוצה, ואי אפשר לתייג קבוצה.' + EX };
-  }
-  const name = segs[0].replace(/^@+/, '');
-  const RESERVED = ['people','pages','profile','watch','events','photo','photos','reel','reels','marketplace','login','home','stories','story','gaming','hashtag','help','p','l','permalink','posts','videos',
-    'friends','messages','settings','notifications','business','search','saved','bookmarks','me','ads','live','video','public','dialog','plugins','privacy','policies','terms','games','fundraisers','feed','notes','media','login.php'];
-  if (segs.length > 1 || !/^[A-Za-z0-9.]{3,50}$/.test(name) || /\.php$/i.test(name) || !/[A-Za-z]/.test(name)
-      || RESERVED.includes(name.toLowerCase())){
-    return { error: 'בקישור הזה אין שם משתמש של דף, ולכן אי אפשר לתייג ממנו.' + EX };
-  }
-  return { url: 'https://www.facebook.com/' + name };
-}
-/* ‏שדות הרשתות (רשות). אותו נרמול כמו socialReadFields ב-crm.js. המסד
-   (social_instagram_norm / social_facebook_norm) בודק שוב, אבל בפייסבוק הוא
-   מקבל כל כתובת facebook.com - הדחייה של קישור שיתוף היא כאן בלבד. */
-function readSocialFields(){
-  const ig = id => String(document.getElementById(id).value || '').trim().toLowerCase()
-    .replace(/^(https?:\/\/)?(www\.)?(instagram\.com|instagr\.am)\//, '')
-    .replace(/[/?#].*$/, '').replace(/^@+/, '');
-  const fb = id => socialParseFacebook(document.getElementById(id).value);
-  const fbMine = fb('managerFacebook');
-  if (fbMine.error) return { error: 'הדף העסקי שלך בפייסבוק: ' + fbMine.error };
-  const fbOffice = fb('agencyFacebook');
-  if (fbOffice.error) return { error: 'דף הפייסבוק של המשרד: ' + fbOffice.error };
-  const value = {
-    instagram_handle: ig('managerInstagram') || null,
-    facebook_url: fbMine.url,
-    agency_instagram_handle: ig('agencyInstagram') || null,
-    agency_facebook_page_url: fbOffice.url,
-    consent: document.getElementById('socialConsent').checked,
-  };
-  for (const h of [value.instagram_handle, value.agency_instagram_handle]){
-    if (h && !/^[a-z0-9._]{1,30}$/.test(h)){
-      return { error: 'שם המשתמש באינסטגרם אינו תקין - רק אותיות באנגלית, ספרות, נקודה וקו תחתון, עד 30 תווים.' };
-    }
-  }
-  return { value };
-}
-
 /* הרשמה שהשרת אישר, פעם אחת. הדף אינו טוען את events.js (זה דף פתיחת
    משרד, לא מדידת פניות של גולשים), ולכן בלי shukTrack הדחיפה יוצאת
    ישר ל-dataLayer, עם method ו-role בלבד - בלי אימייל, טלפון או שם.
@@ -550,53 +475,91 @@ licenseInput.addEventListener('blur', async ()=>{
   } catch(err){ licenseHint.style.display = 'none'; }
 });
 
-document.getElementById('submitBtn').addEventListener('click', async ()=>{
+/* ---------- שגיאה ליד השדה ----------
+   כל שדה שחסר או שגוי מקבל מסגרת ושורה מתחתיו, והפוקוס עובר לראשון מהם.
+   בטלפון השורה שמתחת לכפתור נמצאת מחוץ למסך, ולכן "לא קרה כלום" היה
+   מה שנראה. ההודעה נמחקת כשמתחילים לתקן. */
+const signupForm = document.getElementById('signupForm');
+function fieldBox(id){
+  const el = document.getElementById(id);
+  return el && (el.closest('.field') || el.closest('.consent'));
+}
+function clearBoxError(box){
+  box.classList.remove('has-error');
+  box.querySelector('.field-err')?.remove();
+  box.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
+}
+function clearFieldError(id){
+  const box = fieldBox(id);
+  if (box) clearBoxError(box);
+}
+function fieldError(id, msg){
+  const box = fieldBox(id);
+  const el = document.getElementById(id);
+  if (!box) return;
+  box.classList.add('has-error');
+  const err = document.createElement('div');
+  err.className = 'field-err';
+  err.id = id + 'Err';
+  err.textContent = msg;
+  box.appendChild(err);
+  if (el && el.tagName === 'INPUT'){
+    el.setAttribute('aria-invalid', 'true');
+    el.setAttribute('aria-describedby', err.id);
+  }
+}
+signupForm.addEventListener('input', e => { if (e.target.id) clearFieldError(e.target.id); });
+signupForm.addEventListener('change', e => {
+  if (e.target.id) clearFieldError(e.target.id);
+  if (e.target.closest('#agencyMarkets')) clearFieldError('agencyMarkets');
+});
+
+/* מחזיר את רשימת השגיאות לפי סדר השדות בדף: [מזהה, הודעה] */
+function validateSignup(v){
+  const errs = [];
+  if (!v.agencyName) errs.push(['agencyName', 'נא למלא את שם המשרד']);
+  if (!v.agencyAddress) errs.push(['agencyAddress', 'נא למלא את כתובת המשרד המלאה (רחוב, מספר ועיר)']);
+  if (window.AgencyMarkets && !v.serviceMarkets.length) errs.push(['agencyMarkets', 'נא לבחור לפחות אזור אחד שבו יוצג המשרד']);
+  if (!v.managerName) errs.push(['managerName', 'נא למלא שם מלא']);
+  // אותו כלל של normalizeMobile בשרת: נייד ישראלי בלבד, כי זה המספר שגבריאלה מזהה
+  if (!v.managerPhone) errs.push(['managerPhone', 'נא למלא מספר נייד']);
+  else if (!ilMobile(v.managerPhone)) errs.push(['managerPhone', 'נדרש מספר נייד ישראלי, למשל 050-1234567']);
+  if (!v.licenseNumber) errs.push(['licenseNumber', 'נא למלא את מספר רישיון התיווך']);
+  if (!v.managerEmail) errs.push(['managerEmail', 'נא למלא כתובת אימייל']);
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.managerEmail)) errs.push(['managerEmail', 'כתובת האימייל אינה תקינה']);
+  if (!v.managerPassword) errs.push(['managerPassword', 'נא לבחור סיסמה']);
+  else if (v.managerPassword.length < 8) errs.push(['managerPassword', 'הסיסמה צריכה להכיל לפחות 8 תווים']);
+  if (!v.ethics) errs.push(['ethicsConsent', 'כדי להמשיך יש לאשר את תנאי השימוש וקוד האתיקה']);
+  return errs;
+}
+
+signupForm.addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const btn = document.getElementById('submitBtn');
+  if (btn.disabled) return;   // לחיצה כפולה או Enter באמצע שליחה
   const agencyName = document.getElementById('agencyName').value.trim();
   const managerName = document.getElementById('managerName').value.trim();
   const licenseNumber = document.getElementById('licenseNumber').value.trim();
   const managerPhone = document.getElementById('managerPhone').value.trim();
   const managerEmail = document.getElementById('managerEmail').value.trim();
   const managerPassword = document.getElementById('managerPassword').value;
-  const feedback = document.getElementById('feedback');
-  const btn = document.getElementById('submitBtn');
-
-  if (!agencyName || !managerName || !managerPhone || !licenseNumber || !managerEmail || !managerPassword){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נא למלא את כל השדות';
-    return;
-  }
   const agencyAddress = document.getElementById('agencyAddress').value.replace(/\s+/g, ' ').trim();
-  if (!agencyAddress){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נא למלא את כתובת המשרד המלאה (רחוב, מספר ועיר)';
-    return;
-  }
   const serviceMarkets = window.AgencyMarkets ? AgencyMarkets.value(document.getElementById('agencyMarkets')) : [];
-  if (window.AgencyMarkets && !serviceMarkets.length){
+  const feedback = document.getElementById('feedback');
+
+  const errs = validateSignup({ agencyName, agencyAddress, serviceMarkets, managerName, managerPhone,
+    licenseNumber, managerEmail, managerPassword, ethics: document.getElementById('ethicsConsent').checked });
+  signupForm.querySelectorAll('.has-error').forEach(clearBoxError);
+  if (errs.length){
+    errs.forEach(([id, msg]) => fieldError(id, msg));
     feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נא לבחור לפחות אזור אחד שבו יוצג המשרד';
-    return;
-  }
-  // אותו כלל של normalizeMobile בשרת: נייד ישראלי בלבד, כי זה המספר שגבריאלה מזהה
-  if (!ilMobile(managerPhone)){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נדרש מספר נייד ישראלי, למשל 050-1234567.';
-    return;
-  }
-  if (managerPassword.length < 8){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'הסיסמה צריכה להכיל לפחות 8 תווים';
-    return;
-  }
-  const social = readSocialFields();
-  if (social.error){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = social.error;
-    return;
-  }
-  if (!document.getElementById('ethicsConsent').checked){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'כדי להמשיך יש לאשר את תנאי השימוש וקוד האתיקה';
+    feedback.textContent = errs.length === 1 ? errs[0][1] : 'יש ' + errs.length + ' שדות לתקן - הם מסומנים באדום';
+    const first = document.getElementById(errs[0][0]);
+    const target = first && first.id === 'agencyMarkets' ? first.querySelector('input') : first;
+    if (target){
+      target.scrollIntoView({ block:'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      try { target.focus({ preventScroll:true }); } catch(_){ }
+    }
     return;
   }
 
@@ -615,7 +578,6 @@ document.getElementById('submitBtn').addEventListener('click', async ()=>{
         address: agencyAddress,
         service_markets: serviceMarkets,
         ethics_code_accepted: true,
-        social: social.value,
       }),
     });
     const data = await res.json();
@@ -685,6 +647,9 @@ document.getElementById('submitBtn').addEventListener('click', async ()=>{
       };
       feedback.style.color = 'var(--red)';
       feedback.textContent = messages[data.error] || (window.FriendlyError ? FriendlyError.text(data.detail || data.error) : data.detail || data.error);
+      // אימייל תפוס: ליד השדה, כי שם מתקנים
+      if (data.error === 'auth_error') fieldError('managerEmail', messages.auth_error);
+      if (data.error === 'weak_password') fieldError('managerPassword', messages.weak_password);
       btn.disabled = false; btn.textContent = SUBMIT_LABEL;
       return;
     }

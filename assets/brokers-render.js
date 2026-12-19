@@ -22,7 +22,7 @@
      אותו. השורה הראשונה של כל עיר נקראת ב-scripts/check_canonical.py. */
   var CITIES = [
     { slug: "afula", name: "עפולה", market: "afula-emek",
-      cityId: "c2a8426f-7bac-4c48-bcb5-53a5ca06f001", home: "/", homeLabel: "עפולה והעמק" },
+      cityId: "c2a8426f-7bac-4c48-bcb5-53a5ca06f001", home: "/", homeLabel: "עפולה והעמק", hub: "/afula" },
     { slug: "haifa", name: "חיפה", market: "haifa",
       cityId: "751fcf13-a02b-4370-97a5-fc4ec42ea4fe", home: "/haifa", homeLabel: "חיפה והסביבה" },
     { slug: "kiryat-ata", name: "קריית אתא", market: "krayot",
@@ -37,14 +37,16 @@
       cityId: "5d1d3382-1094-423f-8e76-9d3e153675dc", home: "/nof-hagalil-migdal", homeLabel: "נוף הגליל ומגדל העמק" },
     { slug: "migdal-haemek", name: "מגדל העמק", market: "nof-hagalil-migdal",
       cityId: "fa3283cc-37bd-4042-9185-8a45059f133a", home: "/nof-hagalil-migdal", homeLabel: "נוף הגליל ומגדל העמק" },
+    { slug: "tiberias", name: "טבריה", market: "tiberias",
+      cityId: "7214fb88-79d7-4391-94ee-3b797b535ea3", home: "/tiberias", homeLabel: "טבריה והכנרת", hub: "/n/tiberias" },
   ];
-  var BENEFIT = "משרדים ומתווכים עם רישיון בתוקף, והמלאי הפעיל של כל משרד.";
+  var BENEFIT = "משרדים ויועצי נדל״ן עם רישיון בתוקף, והמלאי הפעיל של כל משרד.";
   /* ‏נוסח עפולה בלבד, במקום אחד. הכותרת והתיאור מוזרקים ל-<title> ול-meta
      (וגם ל-WebPage.description). ערים אחרות נשארות על h1 + " | שוק נדל״ן".
      בלי מקף ארוך ובלי ספירת מודעות. בדף אין טלפון, וואטסאפ או אימייל,
      ולכן התיאור לא מבטיח "פרטי קשר". */
   var AFULA_TITLE = "מתווכים בעפולה: משרדי התיווך והנכסים שהם משווקים";
-  var AFULA_DESCRIPTION = "מתווכים בעפולה: משרדי התיווך ויועצי הנדל״ן הפעילים בעיר, הנכסים שכל משרד משווק כרגע, ומעבר לדף המשרד.";
+  var AFULA_DESCRIPTION = "מתווכים בעפולה: משרדי התיווך ויועצי הנדל״ן שפועלים בעפולה והעמק, הנכסים שכל משרד משווק כרגע, ומעבר לדף המשרד.";
   var AFULA_REGION_OFFICES = "משרדי תיווך בעמק יזרעאל";
   var IMG_HOST = "https://obookujgolazrwycsiyn.supabase.co/storage/v1/object/public/";
   var TYPES = [
@@ -68,14 +70,15 @@
       path: "/" + c.slug + "/מתווכים",
       h1: "מתווכים " + at,
       benefit: BENEFIT,
-      description: "משרדי תיווך ומתווכים " + at + ", עם המלאי הפעיל של כל משרד וקישור לדף שלו.",
-      intro: "משרדי התיווך " + at + " והמתווכים שפועלים בהם. לכל משרד דף עם המלאי, ולכל מתווך/ת דף עם הרישיון והנכסים.",
+      description: "יועצי נדל״ן שפועלים ב" + c.homeLabel + ", עם המלאי הפעיל של כל משרד וקישור לדף שלו.",
+      intro: "יועצי נדל״ן שפועלים ב" + c.homeLabel + ". לכל משרד דף עם המלאי, ולכל יועץ נדל״ן דף עם הרישיון והנכסים.",
       city: c.slug,
       cityName: c.name,
       at: at,
       cityId: c.cityId,
       market: c.market,
       home: c.home,
+      hub: c.hub || "",
       homeLabel: c.homeLabel,
       also: also,
     };
@@ -105,9 +108,11 @@
     return null;
   }
 
-  function agencyQuery(page) {
-    return "select=id,slug,name,address,tagline,logo_url,updated_at&city_id=eq." + pg(page).cityId
-      + "&order=name.asc&limit=200";
+  /* ‏בלי סינון עיר: הסינון הוא ב-ShukBrokerAreas, לפי אזורי הפעילות
+     ולפי שוק העיר. עמודה שעוד לא ב-select הייתה משאירה רק את עיר המשרד. */
+  function agencyQuery(_page) {
+    return "select=id,slug,name,address,tagline,logo_url,updated_at,city_id,service_markets"
+      + "&slug=not.is.null&order=name.asc&limit=500";
   }
 
   function shortDate(ms) {
@@ -218,9 +223,9 @@
   function faqs(page) {
     var p = pg(page);
     return [
-      ["מי מופיע ברשימה?", "משרדים שמשרתים את " + p.cityName + ", ומתווך או מתווכת עם רישיון בתוקף."],
-      ["איך מגיעים לנכסים של משרד?", "לכל משרד יש דף עם המלאי הפעיל, ולכל מתווך או מתווכת דף עם הרישיון."],
-      ["האם אלה כל המשרדים בעיר?", "אלה המשרדים " + p.at + " שמפרסמים באתר. לכל המשרדים ולכל המתווכים באתר יש עמודים נפרדים."],
+      ["מי מופיע ברשימה?", "משרדים שפועלים ב" + p.homeLabel + ", ויועצי נדל״ן עם רישיון בתוקף."],
+      ["איך מגיעים לנכסים של משרד?", "לכל משרד יש דף עם המלאי הפעיל, ולכל יועץ נדל״ן דף עם הרישיון."],
+      ["האם אלה כל המשרדים באזור?", "אלה המשרדים שפועלים ב" + p.homeLabel + " ומפרסמים באתר. לכל המשרדים ולכל היועצים באתר יש עמודים נפרדים."],
       ["איך מקבלים התראה על נכס חדש?", "כפתור קבלו התראה פותח את החיפוש השמור שכבר באתר."],
     ];
   }
@@ -239,12 +244,12 @@
     var offices = p.regionOffices
       ? '<a href="/agencies">' + escapeHtml(p.regionOffices) + "</a>"
       : '<a href="/agencies">כל משרדי התיווך</a>';
-    var agents = '<a href="/agents">כל המתווכים</a>';
+    var agents = '<a href="/agents">כל יועצי הנדל״ן</a>';
     var directory = p.regionOffices
       ? "להשוואה בכל האזור: " + offices + ". " + agents + " באתר. "
       : offices + " ו-" + agents + " באתר. ";
     return '<section class="land-seo"><h2>על הרשימה</h2><p>' + escapeHtml(p.intro) + "</p>"
-      + "<p>הרשימה היא משרדים שמשרתים את " + escapeHtml(p.cityName) + " ושמתווך/ת בהם עם רישיון בתוקף. לכל משרד ולכל מתווך/ת יש דף משלו, עם המלאי והדירוג. "
+      + "<p>הרשימה היא משרדים שפועלים ב" + escapeHtml(p.homeLabel) + " ויועצי נדל״ן עם רישיון בתוקף. לכל משרד ולכל יועץ נדל״ן יש דף משלו, עם המלאי והדירוג. "
       + directory
       + '<a href="/deals/' + p.city + '">עסקאות ' + escapeHtml(p.at) + '</a> ו-<a href="/prices">מחירי דירות</a>.</p></section>';
   }
@@ -276,7 +281,7 @@
       html += relatedCards(data, p);
     } else {
       if (agencies.length) {
-        html += "<h2>" + countPhrase(agencies.length, "משרד תיווך פעיל " + escapeHtml(p.at), "משרדי תיווך פעילים " + escapeHtml(p.at))
+        html += "<h2>" + countPhrase(agencies.length, "משרד תיווך שפועל ב" + escapeHtml(p.homeLabel), "משרדי תיווך שפועלים ב" + escapeHtml(p.homeLabel))
           + "</h2><ul class=\"land-grid\">";
         for (var i = 0; i < agencies.length; i++) html += officeCard(agencies[i], p);
         html += "</ul>";
@@ -291,7 +296,7 @@
           var person = shownAgents[j];
           html += '<li><a class="land-card land-office" href="/agent?slug=' + encodeURIComponent(person.slug) + '">'
             + '<span class="land-avatar" aria-hidden="true">' + escapeHtml(initials(person.display_name || "")) + "</span>"
-            + '<span class="land-card-body"><strong>' + escapeHtml(person.display_name || "מתווך/ת") + "</strong>"
+            + '<span class="land-card-body"><strong>' + escapeHtml(person.display_name || "יועץ נדל״ן") + "</strong>"
             + (person.agency_name ? "<span>" + escapeHtml(person.agency_name) + "</span>" : "")
             + "</span></a></li>";
         }
@@ -307,6 +312,17 @@
     html += faqHtml(p);
     html += finalCta();
     return html;
+  }
+
+  /* העיר יושבת ב-addressLocality. streetAddress נשאר הרחוב בלבד. */
+  function streetWithoutCity(address, city) {
+    var raw = String(address || "").replace(/\s+/g, " ").trim();
+    var place = String(city || "").trim();
+    if (!raw || !place) return raw;
+    if (raw === place) return "";
+    var escCity = place.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    var stripped = raw.replace(new RegExp("(?:\\s*,\\s*|\\s+)" + escCity + "\\s*$"), "").replace(/[,\s]+$/, "").trim();
+    return stripped === place ? "" : stripped;
   }
 
   function entry(name, url, locality) {
@@ -329,7 +345,10 @@
       if (!agencies[i].slug) continue;
       n += 1;
       var office = entry(String(agencies[i].name || "משרד תיווך"), site + "/agency?slug=" + encodeURIComponent(agencies[i].slug), p.cityName);
-      if (agencies[i].address) office.address.streetAddress = String(agencies[i].address);
+      if (agencies[i].address) {
+        var street = streetWithoutCity(String(agencies[i].address), p.cityName);
+        if (street) office.address.streetAddress = street;
+      }
       items.push({ "@type": "ListItem", position: n, item: office });
     }
     for (var j = 0; j < agents.length; j++) {
@@ -338,7 +357,7 @@
       items.push({
         "@type": "ListItem",
         position: n,
-        item: entry(String(agents[j].display_name || "מתווך/ת"), site + "/agent?slug=" + encodeURIComponent(agents[j].slug), p.cityName),
+        item: entry(String(agents[j].display_name || "יועץ נדל״ן"), site + "/agent?slug=" + encodeURIComponent(agents[j].slug), p.cityName),
       });
     }
     var qa = faqs(p);
@@ -360,7 +379,7 @@
         "@type": "BreadcrumbList",
         itemListElement: [
           { "@type": "ListItem", position: 1, name: "דף הבית", item: site + "/" },
-          { "@type": "ListItem", position: 2, name: p.cityName, item: site + p.home },
+          { "@type": "ListItem", position: 2, name: p.cityName, item: site + (p.hub || p.home) },
           { "@type": "ListItem", position: 3, name: p.h1, item: url },
         ],
       },

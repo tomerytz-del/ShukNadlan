@@ -1,0 +1,107 @@
+-- דף הנכס: תאריך פרסום ונתונים ל"נכסים דומים בשכונה"
+--
+-- created_at כבר עמודה ב-properties. הוא לא היה ב-property_page_bundle,
+-- ולכן datePosted ב-JSON-LD לא יכול היה לבוא ממנו. similar הוא עד 6
+-- מודעות פעילות באותה שכונה, אותו סוג עסקה ואותו סוג נכס, בלי המודעה
+-- עצמה. פחות מ-3 אינו בלוק נפרד: הדפדפן נשאר על "נכסים דומים שעשויים
+-- לעניין אתכם". בלי neighborhood_id הרשימה ריקה, ולא מנחשים שכונה.
+--
+-- האתר סובל היעדר של created_at ושל similar: בלי השדה אין datePosted
+-- ואין בלוק שכונה ב-HTML הראשון, והדפדפן ממלא כמו קודם.
+-- create or replace: אידמפוטנטית. אותן הרשאות כמו 20271201170000.
+
+create or replace function public.property_page_bundle(p_id uuid)
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = ''
+as $fn$
+  with p as (
+    select pr.*
+      from public.properties pr
+     where pr.id = p_id and pr.status = 'active'
+  ), k as (
+    select btrim(coalesce(p.city, '')) as city,
+           btrim(coalesce(p.property_type, '')) as ptype,
+           public.property_public_street_name(p.street, p.address, p.house_number) as street_name
+      from p
+  )
+  select coalesce((
+    select jsonb_build_object(
+      'found', true,
+      'property', (
+        select to_jsonb(t) from (
+          select p.title, p.house_number, p.address, p.street, p.city, p.sales_area, p.images,
+                 p.price, p.deal_type, p.rooms, p.size_sqm, p.status,
+                 (select jsonb_build_object('name', n.name, 'is_planned', n.is_planned)
+                    from public.neighborhoods n where n.id = p.neighborhood_id) as neighborhoods,
+                 p.description, p.marketing_description, p.marketing_description_stale,
+                 p.property_type, p.floor, p.updated_at, p.created_at, p.price_per_sqm, p.category,
+                 p.price_includes_vat, p.price_unit, p.total_floors, p.built_size_sqm,
+                 p.garden_sqm, p.condition, p.move_in_date, p.move_in_soon, p.project_status,
+                 p.furniture_details, p.maintenance_fee, p.arnona, p.features,
+                 p.air_directions, p.living_room_sqm,
+                 p.mamad_location, p.storage_location, p.restrooms_location,
+                 p.agent_id, p.agent2_name,
+                 (select jsonb_build_object('name', a.name, 'slug', a.slug, 'logo_url', a.logo_url)
+                    from public.agencies a where a.id = p.agency_id) as agencies,
+                 p.video_url, p.video_poster_url, p.city_id, p.lat, p.lng
+        ) t
+      ),
+      'siblings', case when k.city = '' or k.ptype = '' then null else (
+        select case when count(*) > 6000 then null
+                    else coalesce(jsonb_agg(to_jsonb(s) order by s.id), '[]'::jsonb) end
+          from (
+          select x.id, x.street, x.address, x.house_number, x.city, x.rooms, x.size_sqm,
+                 x.floor, x.deal_type, x.price, x.property_type, x.title
+            from public.properties x
+           where x.status = 'active'
+             and x.city = k.city
+             and x.property_type = k.ptype
+             and case
+                   when k.street_name <> '' then
+                     x.street = k.street_name
+                     or x.street = 'רחוב ' || k.street_name
+                     or x.address ilike '%' || k.street_name || '%'
+                   else
+                     (x.street is null or x.street = '')
+                     and (x.address is null or x.address = '')
+                 end
+           limit 6001
+        ) s
+      ) end,
+      'agent_display', (
+        select m.display_name from public.agency_members_public m where m.id = p.agent_id
+      ),
+      'hoods', coalesce((
+        select jsonb_agg(jsonb_build_object(
+                 'name', i.name, 'city_slug', i.city_slug, 'slug', i.slug, 'props', i.props))
+          from public.neighborhood_pages_public() i
+          join public.neighborhoods n on n.id = p.neighborhood_id
+         where i.city = k.city
+           and i.name in (n.name, btrim(regexp_replace(n.name, '\s+', ' ', 'g')))
+      ), '[]'::jsonb),
+      'similar', coalesce((
+        select jsonb_agg(to_jsonb(s) order by s.updated_at desc nulls last)
+          from (
+          select x.id, x.title, x.price, x.price_unit, x.deal_type, x.property_type,
+                 x.rooms, x.size_sqm, x.street, x.house_number, x.city, x.images, x.updated_at
+            from public.properties x
+           where p.neighborhood_id is not null
+             and x.neighborhood_id = p.neighborhood_id
+             and x.status = 'active'
+             and x.id <> p.id
+             and x.deal_type is not distinct from p.deal_type
+             and x.property_type is not distinct from p.property_type
+           order by x.updated_at desc nulls last
+           limit 6
+        ) s
+      ), '[]'::jsonb)
+    )
+    from p cross join k
+  ), jsonb_build_object('found', false));
+$fn$;
+
+revoke all on function public.property_page_bundle(uuid) from public, anon, authenticated;
+grant execute on function public.property_page_bundle(uuid) to anon, authenticated, service_role;

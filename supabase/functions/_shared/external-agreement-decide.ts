@@ -120,3 +120,13 @@ export function decideUpload(r: Reading, p: PropertyFacts, today: string): Decis
 
 /** כיתוב של קובץ שנשלח בוואטסאפ שאומר שזה הסכם בלעדיות (אחרת הקובץ מטופל כמו כל מסמך או תמונה) */
 export const isExclusivityCaption = (caption: string | null | undefined) => /בלעדי/.test(String(caption || ""));
+
+/**
+ * קובץ שנשלח בלי כיתוב, והטקסט שלו נראה כהסכם בלעדיות: "בלעדיות" יחד עם תיווך/מתווך/ת ועם "הסכם" או "הזמנה".
+ * משמש רק להציע לרשום אותו (הסוכן/ת מאשר/ת), ולא כדי להחליט במקומו/ה. דורש את שלוש המילים כדי שמסמך
+ * שמזכיר בלעדיות בדרך אגב (חוזה שכירות, פרוספקט) לא יישמר בדלי הפרטי.
+ */
+export const looksLikeExclusivityAgreement = (text: string | null | undefined) => {
+  const t = String(text || "");
+  return /בלעדי/.test(t) && /תיווך|מתווך/.test(t) && /הסכם|הזמנ/.test(t);
+};

@@ -20,7 +20,8 @@
 
 **המודל מ-9.11.2026, במשפט:** הבסיס חינמי כדי לבנות נזילות (מלאי ולקוחות
 לקרוס-ברוקר), PROFESSIONAL קונה את גבריאלה ואת הפניות ללא הגבלה, ו-Elite קונה
-את 8 הסרטונים וכלי הגיוס (הדמיות, 360°, CMA לכתובת, חיפוש עסקאות). מה שכבר
+את 8 הסרטונים וכלי הגיוס (הדמיות, 360°, חיפוש עסקאות). דוח ה-CMA לכתובת
+עבר ל-PROFESSIONAL ומעלה ב-18.12.2026 (`20280327120000`). מה שכבר
 **אינו** מבדיל בין המסלולים: המספר הווירטואלי (₪89 לכל מספר, בכל מסלול, לא
 כלול באף אחד) ולידי בעלים (₪50 במנוי וב-Pay&GO - מחיר ליחידה, לא "כלול").
 הנתונים שמאחורי שתי ההחלטות האלה: 9 לידי בעלים בחצי שנה ל-53 סוכני Elite,
@@ -58,7 +59,7 @@
 | תיאור שיווקי ב-AI | ✗ | ✓ | ✓ |
 | פרסום בקבוצות פייסבוק מקומיות | ✓ | ✓ | ✓ |
 | דוח CMA, מידע תכנוני, מפת מיקום | ✗ | ✓ | ✓ |
-| דוח CMA לכל כתובת (גם נכס שאינו במערכת), באתר ובגבריאלה | ✗ | ✗ | ✓ |
+| דוח CMA לכל כתובת או שכונה, למכירה ולהשכרה (גם נכס שאינו במערכת), באתר ובגבריאלה | ✗ | ✓ | ✓ |
 | סרטון שיווקי | ✗ | ₪25 להפקה | 8 בחודש ללא חיוב |
 | הדמיות AI (פרטי — 4 סגנונות, ומסחרי) | ✗ | ✗ | ✓ |
 | ניקוי ריהוט מתמונת נכס ב-AI (עורך התמונות ב-CRM) | ✗ | ✗ | ✓ |
@@ -87,9 +88,10 @@
 | לידי בעל-נכס, מכסת הפניות החינמית, מחיר הפנייה הנוספת | `claim_lead` במסד — ומי שמכניס את הליד קובע אם הוא נולד `masked` (‏`owner-lead-intake`, `property-inquiry-intake`, `agent-direct-inquiry-intake`, `property-visualize`) |
 | ניתוב אוטומטי של לידי בעל-נכס | `findCandidateAgentIds` ב-`owner-lead-intake` (גייט ב-Edge, רשום ב-`EDGE_GATES` של `check_tier_gates.py`) — קודם `mid`/`premium`; `free` רק כשאין אף סוכן/ת בתשלום שמתאים/ה לסוג הנכס ולעסקה (9.11.2026). `lead_audience_size` רק סופרת את קהל המנויים לדוח הניתוב |
 | דוח CMA | `cma_report` במסד — ולעוזר בוואטסאפ `agent_cma_report`, אותו קוד עם מזהה סוכן/ת מפורש |
-| דוח CMA לכתובת | `agent_cma_report_address` - `premium` בלבד, פעיל ובמנוי בתוקף (כמו שאילתת העסקאות); ‏`cma_report_address` העטיפה לדפדפן, וגבריאלה קוראת לה מ-`cma_report_address` ב-`agent.ts` |
+| דוח CMA לכתובת | `agent_cma_report_address`, ולשכירות `agent_rent_cma_address` - `mid`/`premium`, פעיל ובמנוי בתוקף (עד `20280327120000` - `premium` בלבד); ‏`cma_report_address` העטיפה לדפדפן, וגבריאלה קוראת לה מ-`cma_report_address` ב-`agent.ts` |
 | שאילתת עסקאות היסטוריות | `agent_market_deals_lookup` — `premium` בלבד, ‏`market_deals_lookup` היא העטיפה לדפדפן. לפי גוש/חלקה: `agent_market_deals_by_parcel` בודקת את אותו גייט בעצמה |
 | מפת מיקום ומידע תכנוני | `property_map_enabled` — `mid`/`premium`; ‏`agent_property_planning` בודקת את אותו מסלול. בערים שאינן עפולה המידע נשלף מ-GovMap בדפדפן, ולכן הגייט הוא **בשמירה**: ‏`govmap_save_planning` בודקת בעלות, מסלול ו-`billing_status` (`docs/govmap.md`). בוואטסאפ, על כתובת או גוש/חלקה בלי נכס: ‏`toolPlanningLookup` ב-`whatsapp-webhook/agent.ts` בודקת `tier` ו-`billing_status` |
+| הסביבה בתלת-ממד בדף הנכס | `property_area_eligible` — דרך `property_map_enabled` (`mid`/`premium`) ומיקום מדויק; `property_area_save` מסרבת לפרסם נכס לא זכאי, ו-`property_area_get` לא מחזירה אותו לגולשים (`docs/area-3d.md`) |
 | סרטון שיווקי | `property_video_tier` במסד |
 | מחיר משרד ב-Elite | `subscription_price` (העומס עם הסוכן/ת) ← `office_elite_price`: **Elite בלבד**, מחיר לכל סוכן/ת לפי גודל הצוות ברגע החיוב. ראו "מחיר משרד" למטה |
 | הדמיות AI | `property_visualizations_enabled` — `premium` בלבד, ובנוסף ב-policies של טבלת `property_visualizations` |
@@ -98,6 +100,7 @@
 | סיור תלת-ממדי מתוכנית דירה | `plan_model_eligible` — סוכן/ת ב-`premium` פעיל (אותה הגדרה של `property_virtual_tour_eligible`), יזם/משווק פעיל בלי מסלול. נאכף ב-`start_plan_model`, יחד עם החיוב של `plan_model_price` (‏₪49 לדגם, מראה = דגם נוסף). התצוגה אינה תלויה במסלול: סיור שפורסם נשאר. `docs/plan-3d-tour.md` |
 | תיאור שיווקי אוטומטי ב-AI | `property_description_tier_ok` — שלוש נקודות, ראו למטה |
 | העוזר בוואטסאפ | `TIER_ALLOWED` ב-`whatsapp-webhook/index.ts` — בדיקת `tier` לפני כל עיבוד. מייל מועבר עובר את אותה בדיקה (`tier` + `billing_status`) ב-`whatsapp-webhook/email-intake.ts`, לפני הקריאה למודל (`docs/email-intake.md`) |
+| המנטור וגבריאלה בקול | `paidSubscriptionOk` (‏`_shared/paid-tier.ts`) ב-`coach-voice` (גייט ב-Edge, רשום ב-`EDGE_GATES`) - `mid`/`premium` + `billing_status = 'active'` + `active`, **לפני** התמלול, המודל וההקראה; אחרת `403 coach_voice_tier`. המנטור בטקסט (`coach-ask`) נשאר בכל המסלולים. גבריאלה בקול בוואטסאפ עוברת את `TIER_ALLOWED` של העוזרת. `docs/mentor-voice-plan.md` |
 | התראות בוואטסאפ | `notification_push_due_agents` — `mid`/`premium` + `billing_status` |
 | יומן פגישות ומשימות | `agent_agenda_enabled` — `mid`/`premium` + `billing_status`. נאכף בטריגר `agent_agenda_items_before` על כל הוספה שאינה של המערכת (גם מהבוט, שעוקף RLS), ושוב ב-`agent_agenda_dispatch` ובמשימות האוטומטיות (`agent_agenda_add_auto`). החיבור ליומן Google: אותו גייט ב-`google-calendar-connect` וב-`google-calendar-callback`, ובכל סבב של `google_calendar_sync_claim`; ו-`GCAL_PUBLISHED` (‏true מ-30.9.2026, אחרי אימות האפליקציה ב-Google) - כש-false, מנהל/ת הפלטפורמה בלבד, והשורה ב-`pricing.html` אינה מזכירה את Google. ראו `docs/agent-agenda.md`, `docs/google-calendar.md` |
 | אישור פגישה ללקוח/ה, תזכורות ומשוב | `agent_agenda_enabled` — הפולואפ יוצא רק מפריט ביומן (`client_notify`), וכל פריט עובר את הטריגר של היומן. ראו `docs/meeting-client-followup.md` |

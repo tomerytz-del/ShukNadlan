@@ -59,7 +59,7 @@ test('עם המשפט: מציירים את תוצאות המשפט ולא מרי
   const st = { deal: 'rent' };
   const t = setup({ sentence: loadedSentence(results, st), searchHasRun: true, resultsMode: true });
   await t.ppShelfToMap([], false);
-  assert.deepEqual(t.calls, [['render', results, true], ['mapTag', results, st]]);
+  assert.deepEqual(t.calls, [['render', results, true, { sentenceList: true }], ['mapTag', results, st]]);
   assert.equal(t.isFiltered(), false);
 });
 

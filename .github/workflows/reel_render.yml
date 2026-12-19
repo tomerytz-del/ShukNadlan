@@ -85,7 +85,7 @@ jobs:
 
       # ‏HyperFrames (תבנית marketing/reel_hf) דורש Node 22.19 ומעלה. ה-CLI יורד ב-npx
       # בגרסה שנעולה ב-build.py, ומרנדר ב-Chrome שכבר על ה-runner.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 

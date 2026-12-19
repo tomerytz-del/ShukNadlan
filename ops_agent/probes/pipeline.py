@@ -344,7 +344,14 @@ def _actions(ctx) -> Iterator[Finding]:
             # התאושש. אם זה דפוס ולא אירוע — ‏workflow שנכשל לסירוגין —
             # זה ממצא אחר ובדרגה אחרת, ורק כשיש מספיק הרצות לקרוא לזה דפוס.
             # אחרת ממשיכים לבדיקת השקט למטה, כמו כל workflow תקין.
-            if len(done) >= t.workflow_flaky_min_runs:
+            # ‏**"לסירוגין" הוא לפחות שני רצפי כישלון נפרדים.** רצף אחד שאחריו
+            # רק הרצות ירוקות הוא תקלה אחת שתוקנה: ב-25-26.11.2026 קובץ
+            # address_unit.yml לא נטען (נקודתיים בשם), שש דחיפות רצופות ל-main
+            # נכשלו, התיקון נכנס ושתי ההרצות שאחריו עברו - והממצא נפתח על
+            # "6 מתוך 8". ה-workflow רץ רק כשנוגעים בקבצים שלו, ולכן השיעור
+            # היה נשאר מעל 25% עוד 16 הרצות, כלומר חודשים.
+            if (len(done) >= t.workflow_flaky_min_runs
+                    and _failure_streaks(done) >= 2):
                 yield Finding(
                     area="health", code="workflow_flaky", severity="medium",
                     subject=wf_file,
@@ -414,16 +421,27 @@ def _actions(ctx) -> Iterator[Finding]:
             )
 
 
+def _failure_streaks(done: list[dict]) -> int:
+    """כמה רצפי כישלון נפרדים יש בחלון (הרצות רצופות שנכשלו הן רצף אחד)."""
+    streaks, prev_failed = 0, False
+    for r in done:
+        is_failed = r.get("conclusion") == "failure"
+        if is_failed and not prev_failed:
+            streaks += 1
+        prev_failed = is_failed
+    return streaks
+
+
 def _access_log(ctx) -> Iterator[Finding]:
     """יומן הגישה למידע (תקנה 10) שהפסיק להתמלא.
 
     ‏access_log.yml מעתיק כל שעה מיומני Supabase, שנשמרים שם 7 ימים בלבד.
     **יומן שהפסיק להתמלא נראה בדיוק כמו יומן של שבוע שקט** - ולכן הבדיקה
     היא על הסמן (מתי הריצה האחרונה הצליחה) ולא על מספר השורות. הספים ב-
-    `config.py` (‏`access_log_stale_hours_*`): גבוה אחרי 12 שעות, חמור אחרי
+    `config.py` (‏`access_log_stale_hours_*`): גבוה אחרי 24 שעות, חמור אחרי
     4 ימים, כי משם נשארים פחות מ-3 ימים עד שהתיעוד נמחק אצל Supabase ואובד
-    לתמיד. ‏**12 ולא 6, כי ה-cron של GitHub מאחר:** ה-workflow מתוזמן כל שעה
-    ורץ בפועל כל 5-8 שעות (המדידה ליד הסף). ‏docs/data-access-log.md
+    לתמיד. ‏**24 ולא 6 או 12, כי ה-cron של GitHub מאחר:** ה-workflow מתוזמן
+    כל שעה ורץ בפועל כל 8-12 שעות (המדידות ליד הסף). ‏docs/data-access-log.md
     """
     ctx.count()
     if not ctx.db.has_table("data_access_log_sync"):

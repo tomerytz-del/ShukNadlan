@@ -48,6 +48,9 @@
     [['session_not_found', 'refresh_token_not_found', 'bad_jwt', 'PGRST301', 'PGRST303', /jwt expired|invalid jwt|refresh token|auth session missing/i],
       'החיבור פג. יש לרענן את הדף ולהתחבר מחדש.'],
     [['user_banned'], 'החשבון הזה חסום. לבירור - כתבו לנו.'],
+    // מדריך ההתחלה, "אל תזכיר לי יותר" (agent_onboarding_skip, 20280311090000)
+    [['step_not_skippable'], 'על הצעד הזה אי אפשר לדלג - בלעדיו הדף שלך לא מוצג לגולשים. כדאי לרענן את הדף.'],
+    [['not_agent'], 'לא מצאנו כרטיס סוכן/ת לחשבון הזה. כדאי לרענן את הדף ולהתחבר מחדש.'],
     // אימות כניסה (docs/mfa.md). ‏mfa_required ו-mfa_check_failed מגיעים
     // מ-_shared/mfa-gate.ts בפונקציות ה-Edge; השאר מ-Supabase Auth (אפליקציה).
     [['mfa_verification_failed', /invalid totp code/i],
@@ -95,11 +98,18 @@
     [['ai_unavailable'], 'היכולת הזו אינה זמינה כרגע. כדאי לנסות שוב מאוחר יותר.'],
     [['too_large'], 'הקובץ גדול מדי.'],
     [['insufficient_balance', 'insufficient_credit', 'insufficient_funds'], 'אין מספיק יתרה בארנק. אפשר לטעון אותו ולנסות שוב.'],
+    // הסביבה בתלת-ממד (property_area_save, docs/area-3d.md)
+    [['area_not_eligible'], 'הנכס אינו זכאי להדמיה: נדרשים מפה בדף הנכס ומיקום מדויק.'],
+    [['area_empty'], 'בחרו לפחות נקודה אחת לפני הפרסום.'],
+    [['area_poi_too_far'], 'אחת הנקודות רחוקה מדי מהנכס (עד 2.5 ק"מ).'],
     // הסיור התלת-ממדי (plan-model, docs/plan-3d-tour.md)
     [['mirror_source_invalid'], 'אי אפשר ליצור תמונת מראה מהדגם הזה.'],
     [['name_required'], 'חסר שם לדגם.'],
     [['gemini_not_configured'], 'קריאת התוכנית אינה זמינה כרגע. לא בוצע חיוב.'],
     [['already_member'], 'הסוכן/ת כבר בצוות המשרד.'],
+    // פתיחת משרד למי שמשרד כבר הזמין/ה (‏_shared/pending-invite.ts, docs/agent-invitations.md)
+    [['license_mismatch'], 'מספר הרישיון אינו תואם את הרישיון שכבר רשום על הכרטיס.'],
+    [['pending_invite'], 'כבר ממתינה לך הזמנה להצטרף לצוות של משרד, ולכן אין צורך לפתוח משרד חדש. נכנסים דרך הקישור שנשלח במייל או בוואטסאפ, ואם הוא פג - מבקשים ממנהל/ת המשרד לשלוח אותו שוב.'],
     [['db_error', 'server_error', 'unhandled', 'queue_failed', /^5\d\d$/],
       'הפעולה נכשלה בשרת. כדאי לנסות שוב בעוד רגע.'],
     [['not_configured', 'copy_not_configured', 'meta_not_configured', 'morning_not_configured'],
@@ -113,6 +123,12 @@
     [['coach_ask_quota'], 'הגעת למכסת השאלות למנטור להיום. אפשר לשאול שוב מחר.'],
     [['coach_unavailable'], 'המנטור לא זמין כרגע. כדאי לנסות שוב בעוד כמה דקות.'],
     [['coach_refused'], 'המנטור לא יכול לענות על השאלה הזו. אפשר לנסח אותה אחרת.'],
+    // המנטור בקול (coach-voice, docs/mentor-voice-plan.md)
+    [['coach_voice_tier'], 'שאלה בקול למנטור זמינה ב-PROFESSIONAL וב-Elite. בכתב אפשר לשאול בכל מסלול.'],
+    [['coach_voice_off'], 'השאלה בקול לא זמינה כרגע. אפשר לכתוב את השאלה.'],
+    [['coach_voice_silent'], 'לא שמעתי שאלה. אפשר לנסות שוב, קרוב יותר למיקרופון.'],
+    [['coach_voice_stt_failed'], 'לא הצלחתי לתמלל את ההקלטה. אפשר לנסות שוב או לכתוב את השאלה.'],
+    [['coach_voice_too_long'], 'ההקלטה ארוכה מדי. אפשר לשאול בקצרה, עד דקה.'],
     [['bad_question'], 'צריך לכתוב שאלה של כמה מילים לפחות.'],
     // קורס ההכנה למבחן המתווכים (course-purchase, course_*; docs/exam-course.md)
     [['course_not_enrolled'], 'השיעור הזה נפתח עם הגישה המלאה לקורס.'],

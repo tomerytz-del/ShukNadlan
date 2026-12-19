@@ -1176,6 +1176,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <a href="/faq">שאלות נפוצות</a>
           <a href="/pricing">מסלולים ומחירים</a>
           <a href="/for-brokers">פלטפורמה למתווכים</a>
+          <a href="/broker-software-comparison">השוואת תוכנות תיווך</a>
           <a href="/course">קורס הכנה למבחן המתווכים</a>
           <a href="/ethics-code">הקוד האתי ותו האיכות</a>
           <a href="/terms#t27">פרטי בית העסק</a>
@@ -1288,7 +1289,7 @@ const FAIR_SELECT =
   'id, price, price_unit, title, rooms, size_sqm, floor, city, street, address, property_type, deal_type, category, price_includes_vat, mamad_location, ' +
   'created_at, lat, lng, is_promoted, promoted_until, images, features, video_url, tour_3d_url, has_virtual_tour, ' +
   'open_house, open_house_start, open_house_end, ' +
-  'agencies(name, logo_url), neighborhoods(name)';
+  'agencies!properties_agency_id_fkey(name, logo_url), neighborhoods(name)';
 
 const FAIR_LIMIT = 200;
 

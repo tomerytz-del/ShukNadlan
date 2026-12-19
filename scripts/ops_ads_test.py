@@ -105,7 +105,18 @@ camp = {"campaign_id": "120", "name": "SN · נכס", "spend": 180, "before_resu
 check("קמפיין לידים מהקונסולה, ₪180 בלי ליד - ממצא",
       codes(ads._campaigns_without_leads, _Db({"ads_insights_daily": [camp]})) == ["ads_campaign_no_leads"])
 check("קמפיין שהביא לידים בחודש שלפני והפסיק - ממצא",
-      codes(ads._campaigns_without_leads, _Db({"ads_insights_daily": [{**camp, "console_lead": False, "before_results": 7}]})) == ["ads_campaign_no_leads"])
+      codes(ads._campaigns_without_leads, _Db({"ads_insights_daily": [{**camp, "console_lead": False, "before_results": 7, "before_spend": 300}]})) == ["ads_campaign_no_leads"])
+# ‏2.12.2026, המספרים האמיתיים: קמפיין LPV לדף המחירים, 3 תוצאות אגב ב-₪398.58,
+# ו-₪237.90 בחלון - 1.8 תוצאות צפויות. אפס מהן אינו "משהו השתנה".
+lpv = {**camp, "console_lead": False, "spend": 237.9, "before_results": 3, "before_spend": 398.58}
+check("קמפיין תנועה עם תוצאות אגב, 1.8 צפויות בחלון - שקט (רעש, לא שינוי)",
+      codes(ads._campaigns_without_leads, _Db({"ads_insights_daily": [lpv]})) == [])
+check("אותו קמפיין אחרי ₪450 בלי תוצאה (3.4 צפויות) - ממצא",
+      codes(ads._campaigns_without_leads, _Db({"ads_insights_daily": [{**lpv, "spend": 450}]})) == ["ads_campaign_no_leads"])
+check("תוצאות בחודש שלפני בלי הוצאה רשומה - ממצא (אין קצב להשוות אליו)",
+      codes(ads._campaigns_without_leads, _Db({"ads_insights_daily": [{**camp, "console_lead": False, "before_results": 2, "before_spend": 0}]})) == ["ads_campaign_no_leads"])
+check("קמפיין מהקונסולה אינו תלוי בקצב הקודם - ממצא",
+      codes(ads._campaigns_without_leads, _Db({"ads_insights_daily": [{**camp, "before_results": 1, "before_spend": 5000}]})) == ["ads_campaign_no_leads"])
 check("קמפיין תנועה שמעולם לא הביא לידים - שקט (יחידה אחרת)",
       codes(ads._campaigns_without_leads, _Db({"ads_insights_daily": [{**camp, "console_lead": False, "before_results": 0}]})) == [])
 f = list(ads._campaigns_without_leads(_Ctx(_Db({"ads_insights_daily": [camp]}))))[0]

@@ -13,7 +13,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import { anthropicRow, logAiUsage } from "./ai-usage.ts";
 import type { Reading } from "./external-agreement-decide.ts";
 
-export { AUTO_MAX_MONTHS, AUTO_MAX_FUTURE_START_DAYS, AUTO_MIN_CONFIDENCE, addMonths, addressMatches, decideUpload, isExclusivityCaption, REASON_TEXT } from "./external-agreement-decide.ts";
+export { AUTO_MAX_MONTHS, AUTO_MAX_FUTURE_START_DAYS, AUTO_MIN_CONFIDENCE, addMonths, addressMatches, decideUpload, isExclusivityCaption, looksLikeExclusivityAgreement, REASON_TEXT } from "./external-agreement-decide.ts";
 export type { Decision, PropertyFacts, Reading } from "./external-agreement-decide.ts";
 
 export const EXTERNAL_AGREEMENT_MODEL = () =>

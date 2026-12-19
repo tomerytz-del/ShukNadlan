@@ -24,26 +24,34 @@
     });
   }
 
-  get("agencies?" + B.agencyQuery(page)).then(function (agencies) {
-    if (!Array.isArray(agencies)) throw new Error("shape");
-    return Promise.all([
-      Promise.resolve(agencies),
-      get("agency_members_public?select=slug,display_name,agency_id&is_active_agent=eq.true&order=display_name.asc&limit=1000").catch(function () { return []; }),
-      get("rpc/homepage_agency_cards", { method: "POST", body: "{}" }).catch(function () { return []; }),
-    ]);
-  }).then(function (parts) {
+  var Areas = window.ShukBrokerAreas;
+  if (!Areas) return;
+  Promise.all([
+    get("agencies?" + B.agencyQuery(page)),
+    get("agency_members_public?select=slug,display_name,agency_id,service_markets,is_active_agent&order=display_name.asc&limit=1000").catch(function () { return null; }),
+    get("market_cities_public?select=city_id&market_slug=eq." + encodeURIComponent(page.market) + "&limit=1000").catch(function () { return []; }),
+    get("rpc/homepage_agency_cards", { method: "POST", body: "{}" }).catch(function () { return []; }),
+  ]).then(function (parts) {
     var agencies = parts[0];
+    if (!Array.isArray(agencies)) throw new Error("shape");
+    /* כשל בהצהרות אינו "אין משרדים". לא מחליפים רשימה שכבר צוירה,
+       ולא מציירים רשימה ריקה או ספירה 0. */
+    if (!Array.isArray(parts[1])) return;
+    var members = parts[1];
+    var cityIds = Areas.cityIdsOf(parts[2], page.cityId);
+    var chosen = Areas.pickAgencies(agencies, members, page.market, cityIds);
     var ids = {};
     var counts = {};
-    (parts[2] || []).forEach(function (row) {
+    (parts[3] || []).forEach(function (row) {
       if (row && row.agency_id) counts[row.agency_id] = row.active_count;
     });
-    agencies.forEach(function (a) {
+    chosen.forEach(function (a) {
       ids[a.id] = a.name;
       a.active_count = counts[a.id] || 0;
     });
-    var agents = (parts[1] || []).filter(function (m) { return m && m.slug && ids[m.agency_id]; })
+    var agents = Areas.pickPeople(members, chosen, page.market, cityIds)
       .map(function (m) { return { slug: m.slug, display_name: m.display_name, agency_name: ids[m.agency_id] }; });
+    agencies = chosen;
     var packed = { agencies: agencies, agents: agents };
     box.innerHTML = B.render(packed, page);
     box.setAttribute("data-ssr", "0");
@@ -57,7 +65,7 @@
     if (crumb) crumb.textContent = page.h1;
     if (cityCrumb) {
       cityCrumb.textContent = page.cityName;
-      cityCrumb.setAttribute("href", page.home);
+      cityCrumb.setAttribute("href", page.hub || page.home);
     }
     document.title = B.fullTitle(page);
     var chips = document.getElementById("landChips");

@@ -237,8 +237,10 @@ WRAPPED = {
 # sign_up: הטריגר, תגית ה-GA4, ‏CompleteRegistration של Meta ותגית ההמרה של Ads יושבים
 # ב-docs/gtm-ads-meta-import.json וממתינים לייבוא ולפרסום (גם המשתנה DLV - event_id,
 # שהוא פרמטר ולא אירוע ולכן אינו ברשימה הזו).
+# engaged_10s: הטריגר והתגית ב-docs/gtm-production-host-import.json, עם החסימה
+# למארח האתר החי. אותו כלל: אחרי פרסום וייצוא מחדש מוחקים את השם מכאן.
 # ברגע שהטריגר נכנס לייצוא, מוחקים את השם מכאן כדי שהבדיקה תחזור לשמור עליו.
-PENDING_GTM_EVENTS = {"sign_up"}
+PENDING_GTM_EVENTS = {"sign_up", "engaged_10s"}
 
 # ‏סימון מקום בקובץ ייבוא, למשל <<GOOGLE_ADS_CONVERSION_ID>>. תגית מושהית רשאית לשאת
 # אותו; תגית פעילה שנושאת אותו שולחת המרה למזהה שאינו קיים, בלי שגיאה בשום מקום.
@@ -282,7 +284,8 @@ def site_events() -> dict[str, set[str]]:
         for path in sorted(ROOT.glob(pattern)):
             text = path.read_text(encoding="utf-8")
             for args in track_calls(text):
-                m = re.match(r"\s*'([a-z_]+)'", args)
+                # ספרות מותרות בשם (engaged_10s). בלי זה האירוע נדחף והבדיקה לא רואה אותו.
+                m = re.match(r"\s*'([a-z0-9_]+)'", args)
                 if m:
                     add(m.group(1), path.name)
 
@@ -296,7 +299,7 @@ def site_events() -> dict[str, set[str]]:
 
 def documented_events() -> set[str]:
     text = (ROOT / "docs/analytics-events.md").read_text(encoding="utf-8")
-    table = re.findall(r"^\|\s*`([a-z_]+)`\s*\|", text, re.MULTILINE)
+    table = re.findall(r"^\|\s*`([a-z0-9_]+)`\s*\|", text, re.MULTILINE)
     return set(table)
 
 

@@ -38,7 +38,10 @@ description: הסרטון השיווקי לנכס בריפו של שוק נדל�
   לעולם לא `fail`, שהיה שולח את הבקשה ל-fal. ‏Grok אינו מושפע.
 - **תבנית HyperFrames (‏`marketing/reel_hf/`) רצה דרך הגיבוי בשני מקרים בלבד:** נכס עם תמונה ראשית
   לרוחב (רק כשהסוד `REEL_HF_LANDSCAPE` = `on`; ‏`reel-producer` קובע `template: "HF"` ב-`job_data` לבקשה ביחס 16:9 שבידי הגיבוי; היחס נשאר על
-  הבקשה כדי ש-fal יפיק לפיו אם הגיבוי נכשל), ורילס ש-Grok ביקש (‏`request_render`: בלי שורה ב-
+  הבקשה כדי ש-fal יפיק לפיו אם הגיבוי נכשל). **הסרטון הזה לרוחב, 1920x1080** (העריכה `wide`,
+  ‏`render_hf(landscape=True)`), ונשמר בשם ‎`marketing-wide-…`‎ (‏`jobPrefix` ב-`reel-producer`):
+  האתר מציג כל ‎`marketing-reel-…`‎ במסגרת 9:16, ולכן סרטון לרוחב בשם הזה יוצא עומד בדף הנכס.
+  עד 11.12.2026 יצא כאן רילס 9:16 (מודעה 1178), ורילס ש-Grok ביקש (‏`request_render`: בלי שורה ב-
   `property_video_jobs`, בלי חיוב, והקובץ בשם `marketing-reel-daily-req-<id>` כדי ש-`daily_attach` יקבל
   אותו). היא קוראת את `plan` ו-`v3_script` מ-`tools/reel.py` (לא מעתיקה), ואחרי כל שינוי בפריסה מריצים
   `check_safe.cjs`. הפיכה שלה לברירת מחדל לכל רילס היא שינוי במכונת המצבים, לא ב-`run_job.py` בלבד.
@@ -99,13 +102,20 @@ description: הסרטון השיווקי לנכס בריפו של שוק נדל�
   `images[0]` (‏`mainImageIsLandscape`: כותרת הקובץ, https בלבד, עד 128KB) ונכס
   עם תמונה ראשית **לרוחב** נפתח ישר ב-`generating_clips` / `fal_legacy` /
   ‏`landscape_main_image` ביחס 16:9, בלי Grok ובלי הגיבוי - או, כש-`REEL_HF_LANDSCAPE` דולק,
-  ב-`rendering` / `site_reel` לרילס HyperFrames (סעיף 0), עם fal כמוצא אחרון. מידות שלא נקראו =
+  ב-`rendering` / `site_reel` לסרטון HyperFrames לרוחב (סעיף 0), עם fal כמוצא אחרון. מידות שלא נקראו =
   אנכי. **אין לשנות את `tools/` כדי לתמוך ברוחב**: זו גרסה חדשה של התבנית מ-Grok.
 - **‏`complete_property_video_job` כותבת את ההתראה "הסרטון עלה"** עם
   `https://shuknadlan.co.il/p/<listing_number>` בגוף, ועם `suppress_push = false`
   מפורש (‏`check_notification_backfill.py`). כתובת בגוף יוצאת בוואטסאפ ככפתור
   "לדף הנכס". שינוי בה = העתק מהגרסה האחרונה (`20271212090000`), הסקיל
   `agent-notifications`, סעיף 3.
+- **סרטון לרוחב של המערכת בדף הנכס** (‏`marketing-wide-…`, ‏`isWideVideo`): שלם (‏`is-wide`), מתחיל
+  מעצמו מושתק ופעם אחת, והתגיות של הדף יורדות בזמן הניגון (‏`vid-on`). **השער והסרטון באותו תא:**
+  `.bento-video > img[data-lcp]` ב-`absolute` והסרטון `relative` מעליו - עד 14.12.2026 השער כיסה כל
+  סרטון לרוחב, והוא נשמע ולא נראה. שינוי בפריסת התא נבדק בדפדפן ב-`elementFromPoint` על מרכז הסרטון.
+  **בטלפון (עד 1024px) מתנגנת הגרסה הקלה** ‎`…-m.mp4`‎ (‏720p, ‏`upload_light` ב-worker, ‏`mobile` ב-
+  `upload_urls`); השם הוא החוזה, ובלי הקובץ (סרטון ישן) ה-`error` חוזר למלאה. שינוי בשם הקובץ = שלושת
+  המקומות יחד (‏`reelPaths`, ‏`upload_light`, ‏`lightVideoSrc`).
 - **הסרטון בדף הנכס:** כפתור מסך מלא (`heroFullscreenBtn`, ‏`setupHeroSound` ב-
   `assets/property.js`). דפדפן לא מציג פקדים במסך מלא בלי `controls`, ולכן הם
   נדלקים רק בזמן המסך המלא, והקשה על הסרטון אז אינה מתג קול.

@@ -245,7 +245,7 @@ for (const [name, url, query] of SAME) {
       r.title === "דירות 3 חדרים למכירה בעפולה | שוק נדל״ן" &&
       r.ogTitles.length === 1 && r.ogTitles[0] === r.title &&
       r.ogUrls.length === 1 && r.ogUrls[0] === r.canonical &&
-      desc === "כל דירות 3 החדרים שמוצעות היום למכירה בעפולה, מכל משרדי התיווך באזור, עם מחיר, תמונות ופרטי קשר ישירים." &&
+      desc === "כל דירות 3 החדרים שמוצעות היום למכירה בעפולה, עם מחיר, תמונות ופרטי קשר ישירים." &&
       !r.citySlot,
     JSON.stringify({ ...r, desc }),
   );
@@ -605,6 +605,37 @@ for (const [name, url] of UNTOUCHED) {
       && (missed.headers.get("Netlify-Vary") || "").includes("cookie=shuk_market|shuk_soon")
       && (other.headers.get("Netlify-Vary") || "").includes("cookie=shuk_market|shuk_soon")
       && !plain.headers.get("Netlify-CDN-Cache-Control"),
+  );
+}
+
+/* ‏`?region=` של שוק ברירת המחדל: Netlify מחזירה את ה-query להפניה בלי
+   query, ולכן הפניה ל-"/" הייתה לולאה. הדף מוגש במקום, עם העוגייה. */
+{
+  const tib = { headers: { "user-agent": "Mozilla/5.0", cookie: "shuk_market=tiberias%7Clink" } };
+  const home = await handler(new Request("https://shuknadlan.co.il/?region=afula-emek", tib), context());
+  check(
+    "?region=afula-emek: מוגש בלי הפניה, והעוגייה לעפולה",
+    home.status === 200 && !home.headers.get("Location")
+      && (home.headers.get("Set-Cookie") || "").includes("shuk_market=afula-emek%7Clink"),
+    String(home.status) + " " + home.headers.get("Location"),
+  );
+  const utm = await handler(new Request("https://shuknadlan.co.il/?region=afula-emek&utm_source=x", tib), context());
+  check(
+    "?region=afula-emek עם utm: עדיין הפניה שמנקה את region",
+    utm.status === 302 && utm.headers.get("Location") === "/?utm_source=x",
+    String(utm.status) + " " + utm.headers.get("Location"),
+  );
+  const other = await handler(new Request("https://shuknadlan.co.il/?region=tiberias", { headers: { "user-agent": "Mozilla/5.0" } }), context());
+  check(
+    "?region=tiberias: הפניה לדף השוק",
+    other.status === 302 && other.headers.get("Location") === "/tiberias",
+    String(other.status) + " " + other.headers.get("Location"),
+  );
+  const kept = await handler(new Request("https://shuknadlan.co.il/", tib), context());
+  check(
+    "/ עם עוגיית טבריה: עדיין הפניה ל-/tiberias",
+    kept.status === 302 && kept.headers.get("Location") === "/tiberias",
+    String(kept.status) + " " + kept.headers.get("Location"),
   );
 }
 

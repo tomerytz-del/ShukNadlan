@@ -28,7 +28,7 @@
   var SAVED_SEARCH_URL = SUPABASE_URL + '/functions/v1/saved-search-intake';
   var COLS = 'id, price, price_unit, title, description, marketing_description, rooms, size_sqm, floor, city, city_id, street, address, house_number, ' +
     'property_type, deal_type, category, price_includes_vat, created_at, lat, lng, is_promoted, images, features, agent_id, agency_id, listing_number, ' +
-    'neighborhood_id, sales_area, open_house, open_house_start, open_house_end, video_url, video_poster_url, agencies(name, slug, logo_url, cover_url), neighborhoods(name,is_planned), ' +
+    'neighborhood_id, sales_area, open_house, open_house_start, open_house_end, video_url, video_poster_url, agencies!properties_agency_id_fkey(name, slug, logo_url, cover_url), neighborhoods(name,is_planned), ' +
     /* ‏R5-5: הסינון המתקדם שמגיע מדף הבית (‏hf=) */
     'condition, project_status, move_in_soon, move_in_date, mamad_location, storage_location, restrooms_location';
   var PIN_SVG = '<img src="/assets/logo-shuknadlan.svg" alt="" width="27" height="32">';

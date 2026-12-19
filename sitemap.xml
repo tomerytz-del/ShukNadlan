@@ -177,7 +177,22 @@
        (או דף הבית, להשכרה בלי סינון), והן מתחרות בו באינדקס. דפי הנחיתה
        למטה נשארים. search-pages.ts והקישורים בפוטר עדיין מסכימים. -->
   <url>
+    <loc>https://shuknadlan.co.il/afula</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://shuknadlan.co.il/tiberias</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://shuknadlan.co.il/afula/מתווכים</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://shuknadlan.co.il/tiberias/מתווכים</loc>
     <changefreq>daily</changefreq>
     <priority>0.7</priority>
   </url>
@@ -216,6 +231,11 @@
   </url>
   <url>
     <loc>https://shuknadlan.co.il/afula/נדלן-מסחרי</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://shuknadlan.co.il/tiberias/דירות-למכירה</loc>
     <changefreq>daily</changefreq>
     <priority>0.7</priority>
   </url>

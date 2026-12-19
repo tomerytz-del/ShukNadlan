@@ -36,8 +36,21 @@
         if (m && x.data.length !== Number(m[1])) return;
         extras.hoods = S.hoodRowsFromListings(x.data, page);
       }).catch(function () {}),
-      get(SUPABASE_URL + "/rest/v1/agencies?select=id,slug,name,logo_url&city_id=eq." + page.cityId + "&order=name.asc&limit=48").then(function (x) {
-        if (Array.isArray(x.data)) extras.agencies = x.data;
+      Promise.all([
+        get(SUPABASE_URL + "/rest/v1/agencies?select=id,slug,name,logo_url,city_id,service_markets&slug=not.is.null&order=name.asc&limit=500").catch(function () { return null; }),
+        get(SUPABASE_URL + "/rest/v1/agency_members_public?select=agency_id,service_markets&limit=1000").catch(function () { return null; }),
+        get(SUPABASE_URL + "/rest/v1/market_cities_public?select=city_id&market_slug=eq." + encodeURIComponent(page.market) + "&limit=1000").catch(function () { return null; }),
+      ]).then(function (got) {
+        var Areas = window.ShukBrokerAreas;
+        var agencies = got[0] && Array.isArray(got[0].data) ? got[0].data : null;
+        var members = got[1] && Array.isArray(got[1].data) ? got[1].data : null;
+        if (!members) {
+          extras.officesDegraded = true;
+          return;
+        }
+        if (!Areas || !agencies) return;
+        var cities = got[2] && Array.isArray(got[2].data) ? got[2].data : [];
+        extras.agencies = Areas.pickAgencies(agencies, members, page.market, Areas.cityIdsOf(cities, page.cityId)).slice(0, 48);
       }).catch(function () {}),
     ];
     var ids = [];
@@ -86,7 +99,7 @@
     if (cityCrumb) {
       var city = S.cityOf(page);
       cityCrumb.textContent = view.crumbHere ? (view.crumbName || city.name) : city.name;
-      cityCrumb.setAttribute("href", view.crumbHere ? (view.crumbPath || city.home) : city.home);
+      cityCrumb.setAttribute("href", view.crumbPath || city.hub || city.home);
     }
     if (h1) h1.textContent = view.h1;
     if (benefit) benefit.textContent = view.benefit || view.description;

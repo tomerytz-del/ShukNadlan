@@ -101,7 +101,7 @@ function ldBlocks(html: string): Record<string, unknown>[] {
   const types = blocks.map((b) => b["@type"]);
   const crumbs = blocks.find((b) => b["@type"] === "BreadcrumbList") as { itemListElement: { position: number; name: string; item: string }[] } | undefined;
   const list = blocks.find((b) => b["@type"] === "ItemList") as { numberOfItems: number; itemListElement: { position: number; url: string }[] } | undefined;
-  const web = blocks.find((b) => b["@type"] === "WebPage") as { url?: string; name?: string } | undefined;
+  const web = blocks.find((b) => b["@type"] === "CollectionPage") as { url?: string; name?: string } | undefined;
   check("200", res.status === 200);
   check("עפולה: city=eq ומסוג אחד", urls.some((u) => u.includes("/properties?")
     && u.includes("city=eq." + encodeURIComponent("עפולה"))
@@ -116,8 +116,8 @@ function ldBlocks(html: string): Record<string, unknown>[] {
   check("תמונה זרה בחוץ", !html.includes("evil.example"));
   check("script לא נשבר", !html.includes("</script><b>"));
   check("מקום לתמונה", html.includes('width="320"') && html.includes('height="200"'));
-  check("שלושה סוגים", types.includes("WebPage") && types.includes("BreadcrumbList") && types.includes("ItemList"), types.join(","));
-  check("WebPage.url", web?.url === CANON && web?.name === "בית פרטי למכירה בעפולה");
+  check("שלושה סוגים", types.includes("CollectionPage") && types.includes("BreadcrumbList") && types.includes("ItemList"), types.join(","));
+  check("CollectionPage.url", web?.url === CANON && web?.name === "בית פרטי למכירה בעפולה");
   check("פירורי לחם", !!crumbs && crumbs.itemListElement.length === 3
     && crumbs.itemListElement.every((x, i) => x.position === i + 1 && !!x.item && !!x.name));
   check("ItemList", !!list && list.numberOfItems === 2 && list.itemListElement[0].position === 1
@@ -145,6 +145,10 @@ function ldBlocks(html: string): Record<string, unknown>[] {
     && !houseQa.some((q) => q.name.includes("בלי תיווך"))
     && html.includes("שיועצי נדל״ן ומשרדים מפרסמים באתר"));
   check("פירור גלוי", html.includes('aria-label="נתיב ניווט"') && html.includes(">דף הבית</a>") && html.includes(">עפולה</a>") && html.includes('aria-current="page"'));
+  check("פירור עפולה לדף העיר", html.includes('href="/afula" id="landCityCrumb">עפולה</a>')
+    && crumbs?.itemListElement[0]?.name === "דף הבית"
+    && crumbs?.itemListElement[1]?.name === "עפולה"
+    && crumbs?.itemListElement[1]?.item === SITE + "/afula");
   check("התראה", html.includes("קבלו התראה") && html.includes("data-land-alert"));
   check("בלי שמירה", !html.includes("land-save") && !html.includes("שמור נכס"));
   check("תג ירד מחיר", html.includes('class="land-badge">ירד מחיר'));
@@ -341,7 +345,9 @@ resetLastGood();
   check("חיפה: canonical", html.includes('<link rel="canonical" href="https://shuknadlan.co.il/haifa/בתים-פרטיים">'));
   check("חיפה: השאילתה לפי העיר", urls.some((u) => u.includes("/properties?") && u.includes("city=eq." + encodeURIComponent("חיפה")))
     && !urls.some((u) => u.includes(encodeURIComponent("עפולה"))));
-  check("חיפה: משרדים לפי city_id", urls.some((u) => u.includes("/agencies?") && u.includes("city_id=eq.751fcf13-a02b-4370-97a5-fc4ec42ea4fe")));
+  check("חיפה: משרדים לפי שוק", urls.some((u) => u.includes("/agencies?") && u.includes("service_markets"))
+    && urls.some((u) => u.includes("market_slug=eq.haifa"))
+    && !urls.some((u) => u.includes("/agencies?") && u.includes("city_id=eq.")));
   check("חיפה: קישורים", html.includes('href="/deals/haifa"') && html.includes("/n/haifa/" + encodeURIComponent("נווה-שאנן"))
     && html.includes('href="/haifa/מתווכים"') && html.includes('href="/haifa/דירות-גן"') && html.includes('href="/haifa">חיפה והסביבה</a>'));
   check("חיפה: החיפוש של חיפה", html.includes('id="landAll"') && /id="landAll"[^>]*href="\/haifa\?deal=sale/.test(html)
@@ -388,7 +394,7 @@ resetLastGood();
   const EMEK = SITE + "/emek-yizrael/" + encodeURIComponent("בתים-ומגרשים");
   const CANON_E = SITE + "/emek-yizrael/%D7%91%D7%AA%D7%99%D7%9D-%D7%95%D7%9E%D7%92%D7%A8%D7%A9%D7%99%D7%9D";
   const H1 = "בתים ומגרשים למכירה ביישובי עמק יזרעאל";
-  const DESC = "בתים פרטיים ומגרשים למכירה במושבים וביישובים שסביב עפולה, מכל משרדי התיווך באתר, עם מחיר, גודל ותמונות לכל מודעה פעילה.";
+  const DESC = "בתים פרטיים ומגרשים למכירה במושבים וביישובים שסביב עפולה, מיועצי הנדל״ן באתר, עם מחיר, גודל ומיקום.";
   const INTRO = "בעמוד הזה מרוכזים בתים פרטיים ומגרשים למכירה ביישובים שסביב עפולה, ביניהם היוגב, אומן וחבר. המודעות מתפרסמות על ידי משרדי תיווך שפועלים בעפולה ובעמק, ובכל אחת מופיעים המחיר, הגודל והתמונות כפי שפורסמו. דירות בעפולה עצמה מופיעות בדפים של העיר: בתים פרטיים, דירות גן ודירות 3 חדרים.";
   const FAQ: [string, string][] = [
     ["אילו יישובים כלולים בעמוד?", "היישובים שסביב עפולה שהאתר משייך לאזור עפולה והעמק, ביניהם היוגב, אומן, חבר, גן נר, כפר תבור, תל עדשים, בלפוריה, מרחביה, כפר גדעון, מגן שאול, נורית, גדיש, אביטל ואחוזת ברק. נכסים בעפולה עצמה מופיעים בדפים של העיר."],
@@ -506,6 +512,21 @@ resetLastGood();
 }
 
 {
+  // ‏טבריה: השוק חי (מ-15.12.2026), ולכן בניגוד לנוף הגליל הדף לאינדקס.
+  const TIB = SITE + "/tiberias/" + encodeURIComponent("דירות-למכירה");
+  const row = { ...ROWS[1], id: "tib-1", city: "טבריה", property_type: "דירה", rooms: 4 };
+  const res = await run(TIB, 200, [row]);
+  const html = await res.text();
+  check("טבריה: 200 בלי noindex", res.status === 200 && html.includes('data-ssr="1"')
+    && !/noindex/.test(html) && !res.headers.get("X-Robots-Tag"));
+  check("טבריה: כותרת, canonical ושאילתה", html.includes("<title>דירות למכירה בטבריה | שוק נדל״ן</title>")
+    && html.includes("702 עסקאות")
+    && html.includes(`<link rel="canonical" href="${TIB}">`)
+    && urls.some((u) => u.includes("city=eq." + encodeURIComponent("טבריה"))));
+  check("טבריה: רמז השוק", html.includes('<script>window.SHUK_MARKET={"slug":"tiberias"};</script>'));
+}
+
+{
   const SALE = SITE + "/afula/" + encodeURIComponent("דירות-למכירה");
   const row = { ...ROWS[1], id: "apt-1", title: "דירת 4 חדרים", property_type: "דירה", price: 1250000, rooms: 4 };
   const res = await run(SALE, 200, [row]);
@@ -517,7 +538,7 @@ resetLastGood();
     && html.includes('<h1 id="siloH1">דירות למכירה בעפולה</h1>'));
   check("דירות למכירה: canonical", html.includes('<link rel="canonical" href="https://shuknadlan.co.il/afula/דירות-למכירה">'));
   check("דירות למכירה: פתיח", html.includes("דירות למכירה בעפולה מיועצי הנדל״ן והמשרדים בעיר. בכל מודעה מופיעים המחיר, הגודל והתמונות."));
-  check("דירות למכירה: תיאור", html.includes("דירות למכירה בעפולה מיועצי הנדל״ן והמשרדים בעיר: מחיר, גודל ותמונות לכל מודעה פעילה, ופנייה מהירה דרך האתר."));
+  check("דירות למכירה: תיאור", html.includes("דירות למכירה בעפולה מיועצי הנדל״ן והמשרדים בעיר, עם מחיר, גודל ומיקום, מעבר לפי שכונה ופנייה ישירה דרך האתר."));
   check("דירות למכירה: FAQ", html.includes("אלה נכסים למכירה בעפולה שיועצי נדל״ן ומשרדים מפרסמים באתר.")
     && html.includes("איפה רואים את המחיר ואת כל הפרטים?")
     && html.includes("בדף של כל נכס מופיעים המחיר שפורסם והמפרט המלא. אם אין מחיר במודעה, אפשר לפנות דרך האתר ולשאול.")
@@ -533,7 +554,7 @@ resetLastGood();
     && u.includes(encodeURIComponent("דירה"))
     && u.includes(encodeURIComponent("גג/פנטהאוז"))
     && !u.includes("rooms=eq.")));
-  check("דירות למכירה: JSON-LD", types.includes("WebPage") && types.includes("BreadcrumbList") && types.includes("ItemList") && types.includes("FAQPage"));
+  check("דירות למכירה: JSON-LD", types.includes("CollectionPage") && types.includes("BreadcrumbList") && types.includes("ItemList") && types.includes("FAQPage"));
   check("דירות למכירה: קישור לנכס", html.includes('href="/property?id=apt-1"'));
 }
 
@@ -669,6 +690,31 @@ function descOf(html: string): string {
   check("canonical עצמי בלי query", html.includes(`<link rel="canonical" href="${COMM}">`));
   const withQuery = await (await handler(new Request(COMM + "?type=offices&utm_source=g&gclid=x"), context())).text();
   check("canonical עצמי גם עם type ו-utm", withQuery.includes(`<link rel="canonical" href="${COMM}">`) && h1Of(withQuery) === h1Of(html));
+}
+
+{
+  resetLastGood();
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("agency_members_public") && url.includes("service_markets")) {
+      return new Response("no", { status: 500 });
+    }
+    if (url.includes("/properties?")) {
+      return new Response(JSON.stringify(ROWS), {
+        status: 200,
+        headers: { "content-type": "application/json", "content-range": "0-1/2" },
+      });
+    }
+    return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const res = await handler(new Request(SITE + PATH), context());
+  const html = await res.text();
+  check("כשל בהצהרות בדף נחיתה: 200 בלי שמירה", res.status === 200 && !/noindex/.test(html)
+    && html.includes('data-ssr="1"')
+    && html.includes("/property?id=p1")
+    && res.headers.get("Cache-Control") === "no-store"
+    && res.headers.get("Netlify-CDN-Cache-Control") === "no-store"
+    && !(res.headers.get("Netlify-CDN-Cache-Control") || "").includes("max-age=3600"));
 }
 
 if (failed) {

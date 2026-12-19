@@ -418,7 +418,7 @@
   function sqm(pct, area) { return pct == null ? null : Math.round(pct * area) / 100; }
 
   // כמה מותר, כמה בנוי, כמה נשאר — לפי שטח החלקה ולפי מה שהסוכן/ת הזין/ה
-  // מההיתר. בלי שטח בנוי אין "נשאר": שדה ריק אינו אפס.
+  // מההיתר (עיקרי ושירות, או builtTotal לבד). בלי שטח בנוי אין "נשאר": שדה ריק אינו אפס.
   function compute(record, input) {
     var area = Number(input && input.area);
     if (!isRecord(record) || !(area > 0)) return null;
@@ -432,7 +432,8 @@
     function left(allowed, used) { return allowed == null || used == null ? null : Math.round((allowed - used) * 100) / 100; }
 
     var bMain = built(input.builtMain), bService = built(input.builtService);
-    var bTotal = bMain != null && bService != null ? bMain + bService : null;
+    // builtTotal: סה"כ בנוי בלי פירוק לעיקרי ושירות (כיתוב לגבריאלה, "בנוי 140 מ"ר").
+    var bTotal = bMain != null && bService != null ? bMain + bService : built(input.builtTotal);
     var allowed = { main: sqm(main, area), service: sqm(service, area), total: sqm(total, area) };
     var units = val(r, 'units_per_dunam');
 
@@ -534,6 +535,9 @@
     }).join('\n\f\n');
   }
 
+  // דף שהופק לפני יותר מזה מקבל הערה להפיק עדכני - בדף, ב-CRM ובתשובה של גבריאלה
+  var STALE_DAYS = 90;
+
   root.PlanningSheet = {
     parse: parse,
     compute: compute,
@@ -543,6 +547,11 @@
     lotArea: lotArea,
     textFromItems: textFromItems,
     fmt: fmt,
+    STALE_DAYS: STALE_DAYS,
+    isStale: function (sheet, now) {
+      var t = sheet && sheet.issued ? Date.parse(sheet.issued) : NaN;
+      return isFinite(t) && (now == null ? Date.now() : now) - t > STALE_DAYS * 86400000;
+    },
     // תקרות הקובץ, לדפדפן ולשרת כאחד: קובץ שמתקבל ב-/plan מתקבל גם בוואטסאפ
     MAX_PDF_BYTES: 15 * 1024 * 1024,
     MAX_PAGES: 40,

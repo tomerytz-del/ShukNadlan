@@ -54,7 +54,7 @@ python3 scripts/parcels_open_loader.py --file parcels.zip --dry-run
 
 | מה | |
 | --- | --- |
-| `parcel_open_of(gush, helka)` | חלקה אחת, ‏service_role בלבד |
+| `parcel_open_of(gush, helka)` | חלקה אחת, ‏service_role בלבד - גם `planning-link` (‏`open`): נקודת גיבוי לדף `/plan` כשחיפוש הגוש/חלקה של GovMap מפספס |
 | `address_parcel_from_deals(city, street, house_number)` | כתובת → הגוש והחלקה הנפוצים בעסקאות רשות המיסים שנרשמו בה. ‏62ms; ‏`city_id_for_name` נקראת פעם אחת ולא לכל עסקה (שם זה היה 37 שניות) |
 | הבוט - מידע תכנוני | **לא קורא מכאן** מאז 22.10.2026: מידע תכנוני מגבריאלה הוא רק כפתור לדף הבדיקה (הסקיל `planning-page`). הטבלה, ‏`address_parcel_from_deals` והממסר ל-XPlan נשארים כנכסי נתונים |
 | הבוט - עסקאות והערכת שווי (20271105090000) | **מיקום ושטח בלבד, לא ייעוד:** ‏`agent_market_deals_by_parcel` ממקמת את החלקה מכאן גם כשלא נמכר בה כלום, ו-`agent_cma_report_address` מקבלת גוש/חלקה ולוקחת מכאן מיקום, יישוב ושטח מגרש. ‏`cma_deal_pool` קורא את `legal_area` כדי לזהות בית לפי החלקה (‏`docs/cma.md`, "בית לפי החלקה") |

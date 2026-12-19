@@ -223,6 +223,15 @@ grep -rnE "\.from\(['\"]<הטבלה>['\"]\)" supabase/functions assets *.html \
 3. הטבלה נכנסת ל-`MULTI_FK_TABLES` ב-`scripts/check_agency_embed.py` (אם
    היעד הוא `agency_members`), כדי שגם embed עתידי ייחסם ב-CI.
 
+**וטבלת קישור היא קשר שני גם בלי מפתח זר נוסף.** טבלה עם `primary key
+(property_id, agency_id)` ושני מפתחות זרים (‏`property_share_exclusions`,
+‏#1589) הופכת כל `agencies(...)` מ-`properties` ל-PGRST201 - וב-9.12.2026
+דף הנכס הציג "הנכס לא נמצא" לכל נכס. ‏`scripts/check_embed_ambiguity.py`
+(באותו job `הרשאות פונקציות`) בונה את גרף הקשרים מהמיגרציות ומחסום
+**כל** embed בלי `!hint` בין זוג דו-משמעי, בלי רשימה ידנית. טבלה שנוצרה
+לפני המיגרציות (‏`properties`, `agencies`...) יושבת ב-`BASELINE_FKS` בראש
+הסקריפט. embed מחרוזת שאין לו אב ידוע ושבטוח: `// embed-ok` באותה שורה.
+
 ### 7. ‏policy שפותח שורה לצד שני - `with check` לא נועל את עמודות הבעלות
 
 ‏policy של `update` נבדק על השורה **החדשה** רק במה שכתוב ב-`with check`.

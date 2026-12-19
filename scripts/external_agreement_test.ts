@@ -2,7 +2,7 @@
 //
 //   node --experimental-strip-types scripts/external_agreement_test.ts
 import assert from "node:assert/strict";
-import { addMonths, addressMatches, decideUpload, type PropertyFacts, type Reading } from "../supabase/functions/_shared/external-agreement-decide.ts";
+import { addMonths, addressMatches, decideUpload, looksLikeExclusivityAgreement, type PropertyFacts, type Reading } from "../supabase/functions/_shared/external-agreement-decide.ts";
 
 const prop: PropertyFacts = { city: "עפולה", street: "רחוב הרצל", house_number: "20", deal_type: "sale" };
 const good: Reading = {
@@ -53,3 +53,10 @@ assert.equal(addressMatches("עפולה הרצל 12, דירה 3", { ...prop, hou
 assert.equal(addMonths("2026-08-31", 6), "2027-02-28");
 assert.equal(addMonths("2026-12-01", 6), "2027-06-01");
 console.log("✓ החלטת בלעדיות חיצונית: כל התנאים נבדקו");
+
+// קובץ בלי כיתוב: מוצע לרישום רק כשנראה כהסכם בלעדיות (שלוש המילים יחד)
+assert.ok(looksLikeExclusivityAgreement("הסכם בלעדיות לתיווך במקרקעין בין הבעלים לבין המתווך"), "הסכם בלעדיות");
+assert.ok(looksLikeExclusivityAgreement("הזמנת שירותי תיווך בבלעדיות"), "הזמנה בבלעדיות");
+assert.ok(!looksLikeExclusivityAgreement("חוזה שכירות. השוכר יהיה בעל זכות בלעדית לחניה"), "שכירות שמזכירה בלעדי");
+assert.ok(!looksLikeExclusivityAgreement(""), "ריק");
+assert.ok(!looksLikeExclusivityAgreement(null), "null");

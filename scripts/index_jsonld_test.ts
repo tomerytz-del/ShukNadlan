@@ -1,5 +1,5 @@
 /* ‏JSON-LD של רשימות: @graph תקין, בלי שדות ריקים, ובלי בלוק כפול. */
-import handler, { filterDefaultMarketOffices } from "../netlify/edge-functions/index-jsonld.ts";
+import handler, { config, filterDefaultMarketOffices } from "../netlify/edge-functions/index-jsonld.ts";
 
 const HTML = `<!DOCTYPE html><html><head><title>t</title></head><body><h1>x</h1></body></html>`;
 
@@ -57,6 +57,7 @@ function jsonResponse(body: unknown): Response {
 /* ‏משרד אחד בעיר של שוק ברירת המחדל, עם סוכן/ת פעיל/ה. */
 globalThis.fetch = (async (input: RequestInfo | URL) => {
   const url = String(input);
+  if (url.includes("/agencies?")) return jsonResponse([{ id: "a1", slug: "office", name: "משרד", city_id: "c1" }]);
   if (url.includes("market_cities_public")) return jsonResponse([{ city_id: "c1", market_slug: "afula-emek" }]);
   if (url.includes("service_markets")) return jsonResponse([{ id: "m1", agency_id: "a1", service_markets: [] }]);
   if (url.includes("agency_members_public")) return jsonResponse([{ agency_id: "a1", active: true }]);
@@ -79,6 +80,7 @@ const OFFICES = [
   { id: "afula", slug: "emek", name: "משרד בעמק", city_id: AFULA },
   { id: "nat", slug: "kfar-yona", name: "משרד בנתניה", city_id: NETANYA },
   { id: "covers", slug: "covers-emek", name: "משרד שמכסה את העמק", city_id: NETANYA },
+  { id: "office-decl", slug: "office-decl", name: "הצהרת המשרד", city_id: NETANYA, service_markets: ["afula-emek"] },
   { id: "empty", slug: "no-staff", name: "בלי סוכן", city_id: AFULA },
   { id: DEMO, slug: "demo-office-play-review", name: "משרד הדגמה", city_id: AFULA },
 ];
@@ -90,6 +92,7 @@ const STAFF = [
   { agency_id: "afula", active: true },
   { agency_id: "nat", active: true },
   { agency_id: "covers", active: true },
+  { agency_id: "office-decl", active: true },
   { agency_id: DEMO, active: true },
 ];
 const MARKETS = [
@@ -99,7 +102,7 @@ const MARKETS = [
   { id: "m-d", agency_id: DEMO, service_markets: ["afula-emek"] },
 ];
 const filtered = filterDefaultMarketOffices(OFFICES, CITIES, STAFF, MARKETS).map((r) => r.slug);
-check("סינון השוק כמו הדף", filtered.join(",") === "emek,covers-emek");
+check("סינון השוק כמו הדף", filtered.join(",") === "emek,covers-emek,office-decl");
 const staffDown = filterDefaultMarketOffices(OFFICES, CITIES, null, MARKETS).map((r) => r.slug);
 check("כשל צוות אינו מוחק משרד", staffDown.includes("no-staff")
   && staffDown.includes("emek")
@@ -108,6 +111,7 @@ check("כשל צוות אינו מוחק משרד", staffDown.includes("no-staff
 
 globalThis.fetch = (async (input: RequestInfo | URL) => {
   const url = String(input);
+  if (url.includes("/agencies?")) return jsonResponse(OFFICES);
   if (url.includes("market_cities_public")) return jsonResponse(CITIES);
   if (url.includes("service_markets")) return jsonResponse(MARKETS);
   if (url.includes("agency_members_public")) return jsonResponse(STAFF);
@@ -116,8 +120,8 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 const filteredHtml = await (await handler(new Request("https://shuknadlan.co.il/agencies"), context())).text();
 const filteredGraph = JSON.parse(filteredHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)![1]);
 const filteredItems = filteredGraph["@graph"][2].itemListElement as { name: string; url: string }[];
-check("הרשימה ב-JSON-LD בלי נתניה ובלי הדגמה", filteredItems.map((i) => i.name).join(",") === "משרד בעמק,משרד שמכסה את העמק"
-  && filteredGraph["@graph"][2].numberOfItems === 2
+check("הרשימה ב-JSON-LD בלי נתניה ובלי הדגמה", filteredItems.map((i) => i.name).join(",") === "משרד בעמק,משרד שמכסה את העמק,הצהרת המשרד"
+  && filteredGraph["@graph"][2].numberOfItems === 3
   && !filteredHtml.includes("kfar-yona")
   && !filteredHtml.includes("demo-office-play-review")
   && !filteredHtml.includes("no-staff"));
@@ -134,7 +138,30 @@ check("projects לא בפונקציה הזו", projectsHtml === HTML);
 
 globalThis.fetch = (async () => new Response("no", { status: 500 })) as typeof fetch;
 const downRes = await handler(new Request("https://shuknadlan.co.il/agencies"), context());
-check("כשל מסד לא נשמר במטמון", !downRes.headers.get("Netlify-CDN-Cache-Control") && (await downRes.text()) === HTML);
+check("כשל מסד לא נשמר במטמון", downRes.headers.get("Netlify-CDN-Cache-Control") === "no-store" && (await downRes.text()) === HTML);
+
+/* ‏הכותרת לבדה אינה מטמון: בלי cache: "manual" הפונקציה רצה בכל בקשה. */
+check('cache: "manual" ב-config', (config as { cache?: string }).cache === "manual");
+check("בלוק שכבר קיים לא נשמר במטמון", again.headers.get("Netlify-CDN-Cache-Control") === "no-store");
+
+/* ‏שליפת הצוות נכשלה והשאר הצליח: הרשימה מוגשת בלי הסינון, ואינה נשמרת. */
+globalThis.fetch = (async (input: RequestInfo | URL) => {
+  const url = String(input);
+  if (url.includes("market_cities_public")) return jsonResponse([{ city_id: "c1", market_slug: "afula-emek" }]);
+  if (url.includes("agency_members_public")) return new Response("no", { status: 500 });
+  return jsonResponse([{ id: "a1", slug: "office", name: "משרד", city_id: "c1" }]);
+}) as typeof fetch;
+const partialRes = await handler(new Request("https://shuknadlan.co.il/agencies"), context());
+check("מילוי חלקי מוגש ואינו נשמר במטמון",
+  partialRes.headers.get("Netlify-CDN-Cache-Control") === "no-store" && (await partialRes.text()).includes("CollectionPage"));
+
+/* ‏תשובה של המקור שאינה 200: עוברת כמו שהיא, עם no-store. */
+const notOk = await handler(new Request("https://shuknadlan.co.il/agents"), {
+  next: async () => new Response("down", { status: 502, headers: { "content-type": "text/html" } }),
+} as never);
+check("תשובת מקור שנכשלה אינה נשמרת",
+  notOk.status === 502 && notOk.headers.get("Netlify-CDN-Cache-Control") === "no-store" && (await notOk.text()) === "down");
+check("ישן מוגש לכל היותר שעה נוספת", /stale-while-revalidate=3600$/.test(res.headers.get("Netlify-CDN-Cache-Control") || ""));
 
 if (failed) {
   console.error(`\n${failed} בדיקות נכשלו`);

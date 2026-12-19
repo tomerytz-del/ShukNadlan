@@ -16,7 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from ops_agent.probes.behavior import _deal_fail_kind, _deal_sync_cycle  # noqa: E402
+from ops_agent.probes.behavior import (  # noqa: E402
+    DEAL_SYNC_EMPTY_DAYS, _deal_fail_kind, _deal_sync_cycle)  # noqa: E402
 
 
 class _Db:
@@ -45,7 +46,8 @@ class _Ctx:
 
 
 def row(overdue, last_ok_days, failing=0, no_data=0, paused=0):
-    return {"overdue": overdue, "failing": failing, "active": 243,
+    return {"overdue": overdue, "overdue_failing": min(failing, overdue),
+            "failing": failing, "active": 243,
             "no_data": no_data, "no_data_paused": paused,
             "no_data_top": [{"status": "שגיאה: אין חלקות עם עסקאות", "n": no_data,
                              "names": ["כפר %d" % i for i in range(no_data)]}]
@@ -102,8 +104,23 @@ check("גם בלי נתונים וגם יישובים שנמשכו בעבר ונ
       {f.code for f in fs} == {"deal_sync_no_data", "deal_sync_overdue"})
 
 check("השאילתה מוציאה מ-overdue יישוב שלא נמשך מעולם ונכשל",
-      "not (\n                   s.last_synced_at is null" in
-      _Ctx_sql(row(0, 2)))
+      "not (x.last_synced_at is null and x.last_status like" in _Ctx_sql(row(0, 2))
+      and "s.active and s.in_cycle and (" in _Ctx_sql(row(0, 2)))
+
+# ‏2.12.2026: ‏43 "חורגים", 41 מהם יישובים בלי אף עסקה במאגר. ‏deal_sync_plan
+# מחזיר אותם לתור פעם ב-120 יום, והממצא מדד אותם לפי 30 - כלומר ספר כפיגור
+# את מה שהמחזור מתכנן בכוונה. השאילתה מודדת עכשיו לפי אותו מחזור.
+sql = _Ctx_sql(row(0, 2))
+check("יישוב בלי עסקאות במאגר נמדד לפי המחזור של deal_sync_plan (120 יום)",
+      "market_deals_official" in sql and "s.cycle_days + %s" in sql
+      and DEAL_SYNC_EMPTY_DAYS == 120)
+
+# ‏"מהם נכשלים" נספר בתוך החורגים: 18 שנכשלים בסך הכול ו-2 חורגים אינם
+# "2 חורגים - 18 מהם נכשלים".
+fs = run({**row(2, 6, failing=18), "overdue_failing": 2})
+check("2 חורגים ו-18 נכשלים בסך הכול - הכותרת אומרת 2 מהם, והסך בראיות",
+      len(fs) == 1 and "2 מהם נכשלים" in fs[0].title
+      and fs[0].evidence["failing_all"] == 18)
 
 # ‏33 הנוסחים האמיתיים של 2.11.2026 (‏deal_settlements.last_status), עם הסוג
 # שכל אחד חייב לקבל. נוסח חדש שהסוכן ממציא נופל ל-no_data - וזה הכיוון הבטוח:

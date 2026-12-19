@@ -679,6 +679,7 @@
     } else {
       el('delAck').disabled = false;
     }
+    if (window.ClosureReasons) ClosureReasons.load(el('delWhy'), sb);
     show('delOverlay', true);
   });
   el('delAck').addEventListener('change', (e) => { el('delNext').disabled = !e.target.checked; });
@@ -692,7 +693,11 @@
   el('delConfirm').addEventListener('click', async () => {
     el('delConfirm').disabled = true;
     setMsg('delDlgMsg', 'מוחקים…', 'ok');
-    const { ok, data } = await callCloseAccount({ action: 'request', confirm: DELETE_PHRASE });
+    const { ok, data } = await callCloseAccount({
+      action: 'request', confirm: DELETE_PHRASE,
+      reason: (el('delReason').value || '').trim() || null,
+      reason_codes: window.ClosureReasons ? ClosureReasons.codes(el('delWhy')) : [],
+    });
     if (!ok) {
       const messages = {
         already_closed: 'החשבון כבר נמחק.',

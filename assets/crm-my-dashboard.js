@@ -320,7 +320,11 @@ async function loadMyDashboard(force){
   if (!mdState.data) host.innerHTML = odSkeleton();
   else host.classList.add('od-refreshing');
   const range = odPeriodRange(key);
-  const { data, error } = await sb.rpc('my_dashboard', { p_from: range.from, p_to: range.to });
+  const [{ data, error }, nego] = await Promise.all([
+    sb.rpc('my_dashboard', { p_from: range.from, p_to: range.to }),
+    odLoadNegotiations(false),
+  ]);
+  mdState.nego = nego;
   mdState.busy = false;
   host.classList.remove('od-refreshing');
   if (error){
@@ -417,6 +421,8 @@ function renderMyDashboard(){
     ${agentLead ? '' : todo}
 
     ${mdKpisHtml(v, vsLabel)}
+
+    ${odNegotiationHtml(mdState.nego, { office: false })}
 
     <section class="od-grid">
       <div class="od-card">
@@ -584,7 +590,10 @@ function mdOpen(kind, ref){
     if (e.target.closest('[data-md-refresh]')){ loadMyDashboard(true); return; }
     if (e.target.closest('[data-od-more]')){ mdState.allTips = true; renderMyDashboard(); return; }
     const open = e.target.closest('[data-md-open]');
-    if (open) mdOpen(open.dataset.mdOpen, open.dataset.mdRef);
+    if (open){ mdOpen(open.dataset.mdOpen, open.dataset.mdRef); return; }
+    const prop = e.target.closest('[data-od-property]');
+    if (prop){ odOpenProperty(prop.dataset.odProperty); return; }
+    if (e.target.closest('[data-od-negotiation-list]')) openNegotiationList(false);
   });
   // אותו טולטיפ כמו בדאשבורד המשרד
   let tip = null;

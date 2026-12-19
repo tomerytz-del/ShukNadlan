@@ -428,9 +428,14 @@
 
   /** אותו דבר מ-lat/lng - לנכס שכבר יש לו פין (עפולה, וההשלמה לנכסים קיימים). */
   function plansAtLatLng(lat, lng) {
+    return itmOf(lat, lng).then(plansAt);
+  }
+
+  /** {lat, lng} -> נקודה ב-ITM. הכיוון ההפוך של latLngOf; ‏proj4 מקבל [lng, lat]. */
+  function itmOf(lat, lng) {
     return projReady().then(function (proj4) {
       var xy = proj4('WGS84', ITM_DEF, [Number(lng), Number(lat)]);
-      return plansAt({ x: xy[0], y: xy[1] });
+      return { x: xy[0], y: xy[1] };
     });
   }
 
@@ -839,8 +844,18 @@
        ambiguous_parcel   - נקודת כתובת עם שתי חלקות ויותר בטווח (לא מנחשים)
      עד 18.11.2026 שלושתם היו null אחד, ודף הבדיקה אמר על כולם "GovMap לא מצא
      את הכתובת" - גם כשהכתובת נמצאה. */
+  /* גיבוי לחיפוש הגוש/חלקה: מרכז החלקה מהשכבה הפתוחה (‏parcels_open), שהשרת מצרף
+     לקישור (‏planning-link, ‏parcel_point). החיפוש של GovMap לא מצא את 16712/155 -
+     חלקה רשומה שהכתובת שלה נמצאת (16.12.2026). הנקודה עוברת ב-strict כמו נקודה
+     מהחיפוש: רק החלקה שביקשנו מתקבלת, ומרכז שנפל על שכנה נותן offPoint או "לא נמצא".
+     מחוץ לתיבת ישראל (צירים הפוכים) - null. */
+  function parcelPointItm(p) {
+    var lat = p && Number(p.lat), lng = p && Number(p.lng);
+    return lat > 29 && lat < 33.5 && lng > 34 && lng < 36 ? itmOf(lat, lng) : Promise.resolve(null);
+  }
+
   function addressRecordWhy(r) {
-    var pinSource = 'address';
+    var pinSource = 'address', fallback = false;
     var hasAddress = !!(r.street && r.house_number);
     var byAddress = hasAddress
       ? lookupAddress({ street: r.street, houseNumber: r.house_number, city: r.city })
@@ -849,12 +864,17 @@
       // הכתובת אינה בשכבת הכתובות: הגוש והחלקה שבעסקה עצמה
       if (pt || !(r.gush && r.helka)) return pt;
       pinSource = 'parcel';
-      return lookupParcel(r.gush, r.helka);
+      return lookupParcel(r.gush, r.helka).then(function (found) {
+        if (found) return found;
+        fallback = true;
+        return parcelPointItm(r.parcel_point);
+      });
     }).then(function (pt) {
       if (!pt) return { record: null, reason: pinSource === 'parcel' ? 'no_parcel' : 'no_address' };
       return planningAtWhy(pt, wantOf(r), pinSource === 'parcel').then(function (at) {
         var planning = at.planning;
-        if (!planning) return { record: null, reason: at.reason };
+        // נקודת הגיבוי שלא נתנה את החלקה: החיפוש הוא שלא מצא, ולא "נמצאה בחיפוש ואינה בנקודה"
+        if (!planning) return { record: null, reason: fallback ? 'no_parcel' : at.reason };
         // ארציות, מתאר ו-77-78 הן העשרה: תקלה בהן אינה מפילה את הגוש והייעוד.
         // offPoint: הנקודה על חלקה שכנה, והתוכניות שבה אינן של החלקה שביקשנו.
         return Promise.all([
@@ -877,6 +897,8 @@
   window.GOVMAP_TOKEN = GOVMAP_TOKEN;
   window.govmapReady = govmapReady;
   window.GovmapLookup = {
+    projReady: projReady,              // גם ל-area3d.js: הגדרה אחת של ITM_DEF באתר
+    itmToWgs84: itmToWgs84,
     lookupAddress: lookupAddress,
     lookupParcel: lookupParcel,
     planningAt: planningAt,

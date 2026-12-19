@@ -24,6 +24,8 @@ on:
       - "scripts/govmap_plans_test.cjs"
       - "scripts/govmap_parcel_pick_test.cjs"
       - "assets/plan.js"
+      - "assets/plan-nearby.js"
+      - "scripts/plan_nearby_test.cjs"
       - "scripts/plan_layers_test.ts"
       - "scripts/planning_link_test.ts"
       - "assets/planning-sheet-core.js"
@@ -70,7 +72,7 @@ jobs:
       - name: שם השוק בטקסט הקבוע מסומן
         run: python3 scripts/convert_market_text.py --check
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
@@ -92,6 +94,10 @@ jobs:
       # ‏אותן תוכניות מ-XPlan בבוט: הניקוי זהה לאתר, והממסר סגור בלי הסוד
       - name: תוכניות מ-XPlan - הבוט והממסר
         run: node --experimental-strip-types scripts/plan_layers_test.ts
+
+      # ‏"תוכניות בסביבה" בדף הבדיקה: מה נכנס מתשובת XPlan (XPlan מדומה)
+      - name: תוכניות בסביבה - הבחירה מ-XPlan
+        run: node scripts/plan_nearby_test.cjs
 
       # ‏דף הבדיקה (/plan): הסיכום מהדפדפן וההודעה לסוכן/ת בוואטסאפ
       - name: דף הבדיקה התכנונית - הסיכום וההודעה

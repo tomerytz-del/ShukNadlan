@@ -2,7 +2,9 @@
    מתווכים בעפולה - /afula/מתווכים
    ----------------------------------------------------------------------------
    brokers.html מוגש תחת הכתובת (200 ב-_redirects). הפונקציה ממלאת משרדים
-   חיים בעפולה (RLS של agencies כבר מסנן משרד בלי רישיון) ואת המתווכים שלהם.
+   חיים שפועלים בשוק של העיר: מי שהצהיר על השוק בפרופיל, וגם משרד שעיר
+   שלו באותו שוק (כולל משרד בלי הצהרה). RLS של agencies כבר מסנן משרד
+   בלי רישיון.
 
    canonical מהכתובת, לפני המסד. כשל בשאילתת המשרדים מגיש את הדף המלא
    האחרון ב-200 אם נשמר (lib/last-good.ts); 503 בלי noindex רק בלי עותק.
@@ -18,6 +20,7 @@
 import type { Config, Context } from "https://edge.netlify.com/v1/index.ts";
 import "../../assets/listing-media.js";
 import "../../assets/silo-render.js";
+import "../../assets/broker-areas.js";
 import "../../assets/brokers-render.js";
 import { landingIndexable, liveMarketSlugs } from "./lib/indexability.ts";
 import { lastGoodKey, recall, remember, waitUntilOf } from "./lib/last-good.ts";
@@ -39,6 +42,7 @@ type Page = {
   cityId: string;
   market: string;
   home: string;
+  hub?: string;
 };
 type Row = Record<string, unknown>;
 type Data = { agencies: Row[]; agents: Row[]; related?: Row[]; hoods?: Row[] };
@@ -83,14 +87,29 @@ async function getJson(path: string, init?: RequestInit): Promise<unknown | unde
   }
 }
 
-/* undefined = המשרדים לא נענו. אובייקט = יש תשובה, גם אם המתווכים חסרים. */
+function areasApi() {
+  return (globalThis as unknown as { ShukBrokerAreas: {
+    cityIdsOf: (rows: unknown, fallback?: string) => string[];
+    pickAgencies: (agencies: Row[], members: Row[], market: string, cityIds: string[]) => Row[];
+    pickPeople: (members: Row[], offices: Row[], market: string, cityIds: string[]) => Row[];
+  } }).ShukBrokerAreas;
+}
+
+/* undefined = המשרדים או ההצהרות לא נענו. אובייקט = יש תשובה.
+   כשל ב-agency_members_public אינו "אין הצהרות": בלי ההצהרות חיפה,
+   הקריות, נוף הגליל ומגדל העמק נראים ריקים ומקבלים noindex.
+   כשל במיפוי הערים נופל לעיר הדף, כי ההצהרות עצמן נענו. */
 async function load(page: Page): Promise<Data | undefined> {
-  const agencies = await getJson("agencies?" + api().agencyQuery(page));
-  if (!Array.isArray(agencies)) return undefined;
-  const [members, cards] = await Promise.all([
-    getJson("agency_members_public?select=slug,display_name,agency_id&is_active_agent=eq.true&order=display_name.asc&limit=1000"),
+  const [agencies, members, cities, cards] = await Promise.all([
+    getJson("agencies?" + api().agencyQuery(page)),
+    getJson("agency_members_public?select=slug,display_name,agency_id,service_markets,is_active_agent&order=display_name.asc&limit=1000"),
+    getJson("market_cities_public?select=city_id&market_slug=eq." + encodeURIComponent(page.market) + "&limit=1000"),
     getJson("rpc/homepage_agency_cards", { method: "POST", body: "{}" }),
   ]);
+  if (!Array.isArray(agencies) || !Array.isArray(members)) return undefined;
+  const cityIds = areasApi().cityIdsOf(cities, page.cityId);
+  const memberRows = members as Row[];
+  const chosen = areasApi().pickAgencies(agencies as Row[], memberRows, page.market, cityIds);
   const counts = new Map<string, number>();
   if (Array.isArray(cards)) {
     for (const row of cards as Row[]) {
@@ -98,18 +117,16 @@ async function load(page: Page): Promise<Data | undefined> {
     }
   }
   const names = new Map<string, string>();
-  const offices = (agencies as Row[]).map((a) => {
+  const offices = chosen.map((a) => {
     const id = String(a.id || "");
     names.set(id, String(a.name || ""));
     return { ...a, active_count: counts.get(id) || 0 };
   });
-  const agents = Array.isArray(members)
-    ? (members as Row[]).filter((m) => m && m.slug && names.has(String(m.agency_id))).map((m) => ({
-      slug: m.slug,
-      display_name: m.display_name,
-      agency_name: names.get(String(m.agency_id)) || "",
-    }))
-    : [];
+  const agents = areasApi().pickPeople(memberRows, offices, page.market, cityIds).map((m) => ({
+    slug: m.slug,
+    display_name: m.display_name,
+    agency_name: names.get(String(m.agency_id)) || "",
+  }));
   let related: Row[] = [];
   if (offices.length < 3) {
     const props = await getJson(
@@ -172,7 +189,7 @@ export function inject(html: string, page: Page, data: Data): string {
     .replace(/(<h1 id="brokersH1">)[\s\S]*?(<\/h1>)/, (_m, a, b) => `${a}${text(page.h1)}${b}`)
     .replace(/(<p class="land-benefit" id="brokersBenefit">)[\s\S]*?(<\/p>)/, (_m, a, b) => `${a}${text(page.benefit || page.description)}${b}`)
     .replace(/(<a\b[^>]*\bid="landCityCrumb"[^>]*)(>)[\s\S]*?(<\/a>)/, (_m, open, gt, close) =>
-      `${String(open).replace(/\bhref="[^"]*"/, `href="${attr(page.home)}"`)}${gt}${text(page.cityName)}${close}`)
+      `${String(open).replace(/\bhref="[^"]*"/, `href="${attr(page.hub || page.home)}"`)}${gt}${text(page.cityName)}${close}`)
     .replace(/(<span id="brokersCrumb">)[\s\S]*?(<\/span>)/, (_m, a, b) => `${a}${text(page.h1)}${b}`)
     .replace(/<div id="landChips">[\s\S]*?<\/div>/, () => `<div id="landChips">${A.chipsHtml(data)}</div>`)
     .replace(/<p class="land-updated" id="landUpdated">[\s\S]*?<\/p>/, () => `<p class="land-updated" id="landUpdated">${A.updatedHtml(data)}</p>`)
@@ -283,5 +300,8 @@ export const config: Config = {
     "/migdal-haemek/*",
     "/migdal-haemek/מתווכים",
     "/migdal-haemek/%D7%9E%D7%AA%D7%95%D7%95%D7%9B%D7%99%D7%9D",
+    "/tiberias/*",
+    "/tiberias/מתווכים",
+    "/tiberias/%D7%9E%D7%AA%D7%95%D7%95%D7%9B%D7%99%D7%9D",
   ],
 };

@@ -1,7 +1,7 @@
 // מודעות ציבוריות מיד2 וממדלן, כמקור שלישי בחיפוש של גבריאלה לסוכן/ת.
 //
 // המאגר של הסוכן/ת ושל המשרד נשארים כמו שהיו. כאן רק listing_inventory:
-// מודעה באוויר (removed_at ריק), בלי טלפון ובלי שם. הקישור יוצא ככפתור
+// מודעה באוויר (removed_at ריק; מודעות שירדו - fetchRemovedBoardListings), בלי טלפון ובלי שם. הקישור יוצא ככפתור
 // CTA, לא ככתובת בטקסט. כשל או מלאי ריק נבלעים - החיפוש הרגיל לא נפגע.
 // אין כאן ליד, התראה, ארנק או פנייה לבעלים.
 // docs/listing-inventory.md, docs/whatsapp-setup.md
@@ -13,6 +13,9 @@ export const BOARD_CAP = 5;
 
 /** הכותרת לסוכן/ת. לא מערבים את השורות עם הנכסים שלו/ה. */
 export const BOARD_HEADING = "מודעות מהלוחות יד 2 / מדלן";
+
+/** מודעות שירדו מהלוח. מתחילה ב-BOARD_HEADING, כדי ש-replyPresentsBoard יזהה אותה. */
+export const BOARD_REMOVED_HEADING = `${BOARD_HEADING} שירדו מהלוח`;
 
 /**
  * הכותרת של פוסטים בפייסבוק (ביקוש פתוח) שמתאימים ללקוח/ה. מקור נפרד מהלוחות:
@@ -49,12 +52,16 @@ export type BoardListingRow = {
   price?: unknown;
   url?: unknown;
   no_broker?: unknown;
+  /** מתי ירדה מהלוח. ריק במודעה שבאוויר. */
+  removed_at?: unknown;
   // רק בשורה מדורגת (client_board_matches): מה שהמודעה נושאת מעבר לבסיס
   size_sqm?: unknown;
   floor?: unknown;
   neighborhood?: unknown;
   score?: unknown;
   price_was?: unknown;
+  /** רק במודעה שירדה: כמה פעמים חזרה ללוח אחרי שירדה (listing_inventory_relists). */
+  relists?: unknown;
   // הפערים שהמנוע החזיר (client_property_match.reasons): למה הציון אינו 100%
   reasons?: unknown;
   // מ-20271215090000, בשמות בעברית (agent.ts ממיר מהקודים): מה שהלקוח/ה ביקש/ה
@@ -72,10 +79,12 @@ export type BoardListingRow = {
 export function rankedBoardRows(result: unknown, dealType: unknown): BoardListingRow[] {
   const items = result && typeof result === "object" ? (result as { items?: unknown }).items : null;
   if (!Array.isArray(items)) return [];
+  // בלי סוג עסקה (חיפוש חופשי במכירה ובהשכרה) - מה שבשורה
+  const deal = dealOf(dealType);
   const out: BoardListingRow[] = [];
   for (const raw of items) {
     if (!raw || typeof raw !== "object") continue;
-    out.push({ ...(raw as BoardListingRow), deal_type: dealType });
+    out.push({ ...(raw as BoardListingRow), deal_type: deal ?? (raw as BoardListingRow).deal_type });
   }
   return out;
 }
@@ -88,6 +97,23 @@ export function boardRankNote(result: unknown, shown: number): string | null {
   if (top === null || score === null || top <= shown) return null;
   return `${top} מודעות קיבלו את אותו ציון (${score}%), ולכן מוצגות קודם מודעות שירדו במחיר ` +
     "ואחריהן לפי מחיר למ״ר. אמרי את זה במשפט אחד, והציעי לפרט בכרטיס שכונה, שטח או קומה כדי לצמצם.";
+}
+
+/**
+ * מודעות שבכרטיס עם שכונה לא נבדקו מולה: האזור במודעה ("דרום עפולה") אינו שכונה
+ * שהמסד מכיר (20280223090000). הן לא מדורגות כהתאמה, והסוכן/ת צריך/ה לשמוע שהן קיימות.
+ * null כשאין כאלה.
+ */
+export function boardAreaNote(result: unknown): string | null {
+  const r = (result && typeof result === "object" ? result : {}) as Record<string, unknown>;
+  const n = finite(r.area_unverified);
+  if (n === null || n <= 0) return null;
+  const names = Array.isArray(r.area_unverified_names)
+    ? r.area_unverified_names.filter((x): x is string => typeof x === "string" && x.trim() !== "").slice(0, 3)
+    : [];
+  const where = names.length ? ` (${names.join(", ")})` : "";
+  return `עוד ${n} מודעות בלוחות מפורסמות באזור רחב${where} ולא בשכונה שבכרטיס, ולא ניתן לדעת אם הן בשכונה. ` +
+    "הן לא נכללו כהתאמות. אמרי את זה במשפט אחד, ואל תציגי אותן כהתאמות.";
 }
 
 export type BoardScope = {
@@ -295,6 +321,7 @@ export function boardQueryOps(
   if (!criteria) return null;
   const sourceList = sources.filter((s) => (BOARD_SOURCES as readonly string[]).includes(s));
   if (!sourceList.length) return null;
+  // רק מה שבאוויר. מודעות שירדו - בליבה במסד (fetchRemovedBoardListings).
   const ops: BoardOp[] = [{ op: "is", column: "removed_at", value: null }];
   if (criteria.cityIds.length) ops.push({ op: "in", column: "city_id", value: criteria.cityIds });
   else if (criteria.cityNames.length) ops.push({ op: "in", column: "city", value: criteria.cityNames });
@@ -336,6 +363,38 @@ export function dropPctOf(value: unknown): number | null {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return null;
   return Math.min(BOARD_DROP_MAX, Math.max(BOARD_DROP_MIN, Math.round(n)));
+}
+
+/** כמה ימים אחורה מחפשים מודעות שירדו מהלוח. ברירת מחדל 30, ותקרה 730: המאגר שומר מודעה שירדה שנתיים (20280406090000). */
+export const BOARD_REMOVED_DEFAULT_DAYS = 30;
+export const BOARD_REMOVED_MAX_DAYS = 730;
+
+/** "שירדו מהלוח בN הימים האחרונים": מספר בטווח, או null כשלא ביקשו. true וערך לא תקין = ברירת המחדל. */
+export function removedDaysOf(value: unknown): number | null {
+  if (value === null || value === undefined || value === "" || value === false) return null;
+  if (value === true) return BOARD_REMOVED_DEFAULT_DAYS;
+  // ביקשו "שירדו" אבל הערך אינו מספר תקין ("שבוע שעבר", 0): ברירת המחדל, ולא חיפוש של מה שבאוויר
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return BOARD_REMOVED_DEFAULT_DAYS;
+  return Math.min(BOARD_REMOVED_MAX_DAYS, Math.max(1, Math.round(n)));
+}
+
+/** מפתח יום קלנדרי בשעון ישראל (YYYY-MM-DD). */
+function israelDayKey(ms: number): string {
+  return new Date(ms).toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+}
+
+/** "ירדה מהלוח היום / אתמול / לפני N ימים", לפי ימים קלנדריים בישראל. null כשאין תאריך תקין. */
+export function removedAgoText(removedAt: unknown, now: Date = new Date()): string | null {
+  const t = typeof removedAt === "string" ? Date.parse(removedAt) : NaN;
+  if (!Number.isFinite(t)) return null;
+  const days = Math.max(
+    0,
+    Math.round((Date.parse(israelDayKey(now.getTime())) - Date.parse(israelDayKey(t))) / 864e5),
+  );
+  if (days === 0) return "ירדה מהלוח היום";
+  if (days === 1) return "ירדה מהלוח אתמול";
+  return `ירדה מהלוח לפני ${days} ימים`;
 }
 
 /**
@@ -603,7 +662,7 @@ function dealLabel(deal: "sale" | "rent" | null): string | null {
  * features: false - בלי "צוין במודעה" ו"לוודא במודעה". לתיאור שורת רשימה
  * בוואטסאפ, שנחתך ב-72 תווים: שם הזנב הזה היה נקטע באמצע מילה.
  */
-export function boardLine(row: BoardListingRow, opts: { features?: boolean } = {}): string | null {
+export function boardLine(row: BoardListingRow, opts: { features?: boolean; now?: Date } = {}): string | null {
   const label = sourceLabel(row.source);
   const url = safeListingUrl(row.url);
   if (!label || !url) return null;
@@ -621,13 +680,21 @@ export function boardLine(row: BoardListingRow, opts: { features?: boolean } = {
   const withFeatures = opts.features !== false;
   const stated = withFeatures ? texts(row.features_matched) : [];
   const unverified = withFeatures ? texts(row.features_unverified) : [];
+  // מודעה שירדה: הירידה נטו מהמחיר הראשון, וכמה פעמים חזרה ללוח (מהליבה במסד)
+  const gone = removedAgoText(row.removed_at, opts.now);
+  const was = gone ? finite(row.price_was) : null;
+  const relists = gone ? finite(row.relists) : null;
   return [
     label,
+    // מוקדם בשורה: תיאור שורת רשימה בוואטסאפ נחתך ב-72 תווים, והגיל הוא מה שמבדיל מודעה שירדה
+    gone,
     kind || null,
     rooms !== null && rooms > 0 ? roomsLabel(rooms) : null,
     size !== null && size > 0 ? `${size} מ״ר` : null,
     dealLabel(deal),
     priceText || null,
+    was !== null && price !== null && was > price ? `ירד מ-${formatNis(was)} ₪` : null,
+    relists !== null && relists > 0 ? (relists === 1 ? "חזרה ללוח פעם אחת" : `חזרה ללוח ${relists} פעמים`) : null,
     hood || null,
     city || null,
     noFee,
@@ -672,6 +739,7 @@ export function boardListRows(
  */
 export function boardInteractiveMessage(
   picked: readonly { row: BoardListingRow; line: string; url: string; label: string }[],
+  opts: { removed?: boolean; now?: Date } = {},
 ): BoardInteractive | null {
   const openable = picked.flatMap((item) => {
     const id = boardRowId(item.url);
@@ -679,7 +747,7 @@ export function boardInteractiveMessage(
   });
   if (!openable.length) return null;
   const head = openable.some((item) => item.row.source !== "facebook")
-    ? BOARD_HEADING
+    ? (opts.removed ? BOARD_REMOVED_HEADING : BOARD_HEADING)
     : "מודעות מקבוצות פייסבוק";
   if (openable.length === 1) {
     const one = openable[0];
@@ -696,7 +764,7 @@ export function boardInteractiveMessage(
     button: "למודעות",
     section: boardSectionTitle(openable),
     rows: openable.map((item) => {
-      const description = clipChars(boardLine(item.row, { features: false }) || item.line, 72);
+      const description = clipChars(boardLine(item.row, { features: false, now: opts.now }) || item.line, 72);
       const title = rowTitle(item.row, sourceLabel(item.row.source) || item.label);
       return {
         id: item.id,
@@ -724,12 +792,12 @@ function boardSectionTitle(
 export function presentBoardListings(
   rows: readonly BoardListingRow[],
   total: number,
-  opts: { buttons: boolean; ranked?: boolean },
+  opts: { buttons: boolean; ranked?: boolean; removed?: boolean; now?: Date },
 ): BoardPresentation | null {
   const boards: { row: BoardListingRow; line: string; url: string; label: string }[] = [];
   const facebook: { row: BoardListingRow; line: string; url: string; label: string }[] = [];
   for (const row of rows) {
-    const line = boardLine(row);
+    const line = boardLine(row, { now: opts.now });
     const url = safeListingUrl(row.url);
     const label = boardButtonLabel(row.source);
     if (!line || !url || !label) continue;
@@ -776,11 +844,15 @@ export function presentBoardListings(
     if (unverified.length) item.features_unverified = unverified;
     const condition = String(row.condition || "").trim();
     if (condition) item.condition = condition;
+    const gone = removedAgoText(row.removed_at, opts.now);
+    if (gone) item.removed = gone;
+    const relists = finite(row.relists);
+    if (gone && relists !== null && relists > 0) item.relists = relists;
     if (!opts.buttons) item.url = url;
     return item;
   });
   const lines = picked.map((item) => item.line);
-  const message = opts.buttons ? boardInteractiveMessage(picked) : null;
+  const message = opts.buttons ? boardInteractiveMessage(picked, { removed: opts.removed, now: opts.now }) : null;
   const logged: { id: string; source: "yad2" | "madlan" | "facebook" }[] = [];
   for (const item of picked) {
     if (!boardRowId(item.url)) continue;
@@ -790,7 +862,7 @@ export function presentBoardListings(
       : null;
     if (id && source) logged.push({ id, source });
   }
-  const heading = boards.length ? BOARD_HEADING : "מודעות מקבוצות פייסבוק";
+  const heading = boards.length ? (opts.removed ? BOARD_REMOVED_HEADING : BOARD_HEADING) : "מודעות מקבוצות פייסבוק";
   const bits = [
     `${heading}. אלה מודעות ציבוריות, לא נכסים שלך ולא של המשרד. ` +
       "להציג אותן אחרי הנכסים שלך ושל המשרד, בכותרת הזו, בלי לערבב.",
@@ -802,7 +874,10 @@ export function presentBoardListings(
           "ולכן אל תאמרי שחסר, אמרי שיש לוודא. condition הוא מצב הנכס כפי שכתוב במודעה. " +
           "price_was הוא המחיר לפני ירידה ב-30 הימים האחרונים. gaps: למה הציון אינו 100%, כמו בנכסים. " +
           "הסדר כבר מדורג: אל תמייני מחדש."
-        : "אין שכונה במודעות. אם נשאלה שכונה, אל תאמרי שהמודעה בה."),
+        : opts.removed
+          // הליבה של שירדו מחזירה את השכונה שכתובה במודעה
+          ? "neighborhood הוא שם השכונה שכתוב במודעה. בשורה בלי neighborhood אל תאמרי שהמודעה בשכונה שנשאלה."
+          : "אין שכונה במודעות. אם נשאלה שכונה, אל תאמרי שהמודעה בה."),
   ];
   if (opts.buttons) {
     bits.push(
@@ -814,6 +889,14 @@ export function presentBoardListings(
   }
   if (picked.some((item) => item.row.no_broker === "post" || item.row.no_broker === "group")) {
     bits.push("מסומן ללא תיווך: הבעלים לא משלמים עמלה. מותר להציג את המודעה.");
+  }
+  if (opts.removed) {
+    bits.push(
+      "אלה מודעות שירדו מהלוח. לא ידוע אם הנכס נמכר או הושכר: אל תאמרי שהוא נמכר ואל תאמרי שהוא עדיין פנוי, " +
+        "אמרי רק מתי המודעה ירדה (removed). הקישור עשוי שלא להיפתח, וייתכן שהנכס פורסם מחדש במקור אחר או בכתובת " +
+        "אחרת. המערכת אינה פונה לבעלים: אם הסוכן/ת רוצה לבדוק את הנכס, זו החלטה שלו/ה. " +
+        "price_was הוא המחיר הראשון שנראה במודעה, כשהמחיר ירד ממנו. relists: כמה פעמים המודעה ירדה וחזרה ללוח.",
+    );
   }
   if (more > 0) bits.push(`מוצגות ${shown} מתוך ${counted}. יש עוד ${more}.`);
   bits.push("אם אין נכסים שלך או של המשרד ויש כאן מודעות - יש מה להראות, לא אפס.");
@@ -864,6 +947,221 @@ type BoardResult = {
 // deno-lint-ignore no-explicit-any
 type BoardQuery = any;
 
+/** מפעיל את סדר הפעולות על שאילתת supabase-js. */
+function applyBoardOps(query: BoardQuery, ops: readonly BoardOp[]): BoardQuery {
+  for (const op of ops) {
+    if (op.op === "is") query = query.is(op.column, op.value);
+    else if (op.op === "eq") query = query.eq(op.column, op.value);
+    else if (op.op === "gte") query = query.gte(op.column, op.value);
+    else if (op.op === "lte") query = query.lte(op.column, op.value);
+    else if (op.op === "in") query = query.in(op.column, op.value);
+    else if (op.op === "or") query = query.or(op.value);
+    else if (op.op === "order") query = query.order(op.column, { ascending: op.ascending });
+    else if (op.op === "limit") query = query.limit(op.value);
+  }
+  return query;
+}
+
+/**
+ * מה שנשלח לליבות במסד (_board_search_core למה שבאוויר, _board_removed_search_core
+ * למה שירד). אותן ליבות משרתות את "חיפוש בלוחות" ב-CRM, ולכן אותה שאלה מחזירה
+ * אותן מודעות בבוט ובמסך.
+ */
+function boardCoreFilters(criteria: BoardCriteria): Record<string, unknown> {
+  const f: Record<string, unknown> = {};
+  if (criteria.cityIds.length) f.city_ids = criteria.cityIds;
+  else f.cities = criteria.cityNames.slice(0, 5);
+  if (criteria.dealType) f.deal_type = criteria.dealType;
+  if (criteria.propertyTypes.length) f.property_types = criteria.propertyTypes;
+  if (criteria.minPrice !== null) f.min_price = criteria.minPrice;
+  if (criteria.maxPrice !== null) f.max_price = criteria.maxPrice;
+  if (criteria.minRooms !== null) f.min_rooms = criteria.minRooms;
+  if (criteria.maxRooms !== null) f.max_rooms = criteria.maxRooms;
+  if (criteria.neighborhoodIds?.length) f.neighborhood_ids = criteria.neighborhoodIds;
+  if (criteria.neighborhoodText) f.neighborhood_text = criteria.neighborhoodText;
+  if (criteria.streetWords?.length) f.street_words = criteria.streetWords;
+  return f;
+}
+
+export function removedSearchFilters(criteria: BoardCriteria, days: number): Record<string, unknown> {
+  return { ...boardCoreFilters(criteria), removed_within_days: days };
+}
+
+/**
+ * חיפוש חופשי במה שבאוויר (_board_search_core, 20280411090000): מקורות, מאפיינים
+ * שהסוכן/ת ביקש/ה (מסומנים "לוודא במודעה" כשהמודעה לא ציינה), ומזהי ירידת המחיר.
+ */
+export function liveSearchFilters(
+  criteria: BoardCriteria,
+  opts: { sources: readonly string[]; features?: readonly unknown[] | null; widen?: boolean },
+): Record<string, unknown> {
+  const f: Record<string, unknown> = { ...boardCoreFilters(criteria), sources: [...opts.sources] };
+  // על "אין" המסד מצרף את ההרחבות עם מספר המודעות (_board_search_widen, 20280419090000)
+  if (opts.widen) f.widen = true;
+  const feats = texts(opts.features);
+  if (feats.length) f.required_features = feats;
+  if (criteria.dropIds) f.listing_ids = criteria.dropIds;
+  return f;
+}
+
+/**
+ * סוגי נכס מסחריים. המנוע מדרג מגורים ומגרש בלבד, ולכן חיפוש של סוג מסחרי נשאר
+ * בשאילתה הישירה (boardQueryOps). בלי "מגרשים", "סטודיו" ו"מרתף" של
+ * COMMERCIAL_PTYPES (agent.ts): הם גם סוגי מגורים או מגרש.
+ */
+const BOARD_COMMERCIAL_TYPES = new Set([
+  "מסחרי", "משרדים", "חנויות/שטח מסחרי", "מבני תעשייה", "אולמות", "חלל עבודה משותף",
+  "בניין משרדים", "מחסנים", "מחסן", "חניון", "בית מלון", "קליניקות", "מרלו״ג/מרכז לוגיסטי", "כללי",
+]);
+
+export function boardCommercialAsked(types: readonly string[]): boolean {
+  return types.some((t) => BOARD_COMMERCIAL_TYPES.has(t));
+}
+
+type RpcDb = {
+  rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { message?: string } | null }>;
+};
+
+/**
+ * קריאה לליבה במסד. שגיאה, תשובה בלי status, או פונקציה שעוד לא קיימת מחזירות
+ * null, ונרשמות בלוג תחת label.
+ */
+async function boardCoreRpc(
+  db: RpcDb,
+  fn: string,
+  args: Record<string, unknown>,
+  label: string,
+): Promise<Record<string, unknown> | null> {
+  try {
+    const { data, error } = await db.rpc(fn, args);
+    const r = data && typeof data === "object" && !Array.isArray(data) ? data as Record<string, unknown> : null;
+    if (error || !r || typeof r.status !== "string") {
+      console.warn(`${label} skipped`, error?.message || (r?.error as string) || "empty");
+      return null;
+    }
+    return r;
+  } catch (err) {
+    console.warn(`${label} skipped`, err instanceof Error ? err.message : "error");
+    return null;
+  }
+}
+
+/**
+ * החיפוש החופשי במנוע. התשובה כמו של client_board_matches (status, total, items,
+ * stock כשאין). שגיאה, או פונקציה שעוד לא קיימת, מחזירות null: הקורא חוזר לשאילתה
+ * הישירה, כי פונקציית ה-Edge עולה לפני המיגרציה.
+ */
+export async function fetchLiveBoardSearch(
+  db: RpcDb,
+  agentId: string,
+  filters: Record<string, unknown>,
+  limit: number,
+): Promise<Record<string, unknown> | null> {
+  return boardCoreRpc(db, "_board_search_core", { p_agent: agentId, p_filters: filters, p_limit: limit }, "live board search");
+}
+
+/** הרחבה אחת לבדיקה כשאין מודעות: מה משתנה, בעברית, והקריטריונים אחריה. */
+export type BoardWiden = { change: string; criteria: BoardCriteria };
+
+/**
+ * ההרחבות שהמסד החזיר (widen של _board_search_core) -> מה להציע. רק מה שמוצא.
+ */
+export function boardWidenFromCore(result: unknown): { change: string; count: number }[] {
+  const w = result && typeof result === "object" ? (result as { widen?: unknown }).widen : null;
+  if (!Array.isArray(w)) return [];
+  return w.flatMap((x) => {
+    const o = (x && typeof x === "object" ? x : {}) as { change?: unknown; count?: unknown };
+    const count = finite(o.count);
+    return typeof o.change === "string" && o.change && count !== null && count > 0 ? [{ change: o.change, count }] : [];
+  });
+}
+
+/**
+ * במקום "אין" בחיפוש מסחרי (השאילתה הישירה; המנוע מדרג מגורים ומגרש בלבד). מגורים
+ * מקבלים את ההרחבות מהמסד (_board_widen_variants), ואותם כללים כאן נבדקים מול אותן
+ * מחרוזות בשתי הבדיקות (board_listings_test.ts, client_board_matches_test.py).
+ * ה"סוג" כאן הוא כל הסוגים המסחריים. כל הרחבה משנה דבר אחד.
+ */
+export function boardWidenOptions(criteria: BoardCriteria): BoardWiden[] {
+  const out: BoardWiden[] = [];
+  if (criteria.neighborhoodIds?.length || criteria.neighborhoodText || criteria.streetWords?.length) {
+    out.push({
+      change: "בכל העיר ולא רק בשכונה או ברחוב",
+      criteria: { ...criteria, neighborhoodIds: [], neighborhoodText: null, streetWords: [] },
+    });
+  }
+  if (criteria.maxPrice !== null && criteria.maxPrice > 0) {
+    // כמו _board_widen_variants: שכירות, או בלי סוג עסקה ומחיר של שכירות, במדרגות של 100
+    const step = criteria.dealType === "rent" || (criteria.dealType === null && criteria.maxPrice < 20000) ? 100 : 10000;
+    const up = Math.ceil((criteria.maxPrice * 1.15) / step) * step;
+    out.push({
+      change: `מחיר עד ${formatNis(up)} ₪${criteria.dealType === "rent" ? " לחודש" : ""}`,
+      criteria: { ...criteria, maxPrice: up },
+    });
+  }
+  if (criteria.minRooms !== null && criteria.minRooms > 1) {
+    const down = criteria.minRooms - 1;
+    out.push({ change: `מ-${roomsLabel(down)}`, criteria: { ...criteria, minRooms: down } });
+  } else if (criteria.maxRooms !== null) {
+    const up = criteria.maxRooms + 1;
+    out.push({ change: `עד ${roomsLabel(up)}`, criteria: { ...criteria, maxRooms: up } });
+  }
+  if (boardCommercialAsked(criteria.propertyTypes)) {
+    if (criteria.propertyTypes.length < BOARD_COMMERCIAL_TYPES.size) {
+      out.push({ change: "כל סוגי הנכסים המסחריים", criteria: { ...criteria, propertyTypes: [...BOARD_COMMERCIAL_TYPES] } });
+    }
+  } else if (criteria.propertyTypes.length) {
+    out.push({ change: "כל סוגי המגורים", criteria: { ...criteria, propertyTypes: [] } });
+  }
+  return out;
+}
+
+/** כמה מודעות יש בכל הרחבה. רק מה שמוצא משהו; ממוין מהגדולה. כשל - רשימה ריקה. */
+export async function boardWidenCounts(
+  widen: readonly BoardWiden[],
+  count: (criteria: BoardCriteria) => Promise<number | null>,
+): Promise<{ change: string; count: number }[]> {
+  const counts = await Promise.all(widen.map((w) => count(w.criteria).catch(() => null)));
+  return widen.map((w, i) => ({ change: w.change, count: counts[i] ?? 0 }))
+    .filter((w) => w.count > 0)
+    .sort((a, b) => b.count - a.count);
+}
+
+/** השדות לתשובה: מה להציע במקום "אין". ריק כשאף הרחבה לא מוצאת. */
+export function boardWidenFields(found: readonly { change: string; count: number }[]): Record<string, unknown> {
+  if (!found.length) return {};
+  return {
+    board_widen: found,
+    board_widen_note:
+      "אין מודעה שעונה על הכול, אבל board_widen אומר כמה מודעות יש אם משנים דבר אחד. אל תסתפקי ב\"אין\": " +
+      "כתבי את board_say, ואחריו הציעי במשפט אחד את ההרחבות עם המספרים (למשל \"אם נרחיב ל... יש 12\"), " +
+      "ושאלי אם להרחיב. אל תציגי את המודעות עצמן לפני שהסוכן/ת בחר/ה.",
+  };
+}
+
+/**
+ * מודעות יד2 ומדלן שירדו מהלוח ב-days הימים האחרונים, מהליבה המשותפת עם ה-CRM.
+ * שגיאה, או פונקציה שעוד לא קיימת, מחזירות null (הכלי אומר "לא זמין").
+ */
+export async function fetchRemovedBoardListings(
+  db: RpcDb,
+  criteria: BoardCriteria | null,
+  days: number,
+): Promise<{ rows: BoardListingRow[]; total: number } | null> {
+  if (!criteria || (!criteria.cityIds.length && !criteria.cityNames.length)) return null;
+  const res = await boardCoreRpc(db, "_board_removed_search_core", {
+    p_filters: removedSearchFilters(criteria, days),
+    p_limit: BOARD_CAP,
+  }, "removed board listings");
+  if (!res || res.status !== "ok" || !Array.isArray(res.items)) {
+    if (res) console.warn("removed board listings skipped", res.error || res.status);
+    return null;
+  }
+  const rows = res.items as BoardListingRow[];
+  const total = Number(res.total);
+  return { rows, total: Number.isFinite(total) ? total : rows.length };
+}
+
 /**
  * קריאה ל-listing_inventory דרך לקוח service_role. שגיאה או טבלה חסרה
  * מחזירות null, והכלי לא מספר על זה.
@@ -876,31 +1174,9 @@ export async function fetchBoardListings(
   const ops = boardQueryOps(criteria, sources);
   if (!ops) return null;
   try {
-    let query = db.from("listing_inventory").select(BOARD_COLUMNS, { count: "exact" });
-    for (const op of ops) {
-      if (op.op === "is") query = query.is(op.column, op.value);
-      else if (op.op === "eq") query = query.eq(op.column, op.value);
-      else if (op.op === "gte") query = query.gte(op.column, op.value);
-      else if (op.op === "lte") query = query.lte(op.column, op.value);
-      else if (op.op === "in") query = query.in(op.column, op.value);
-      else if (op.op === "or") query = query.or(op.value);
-      else if (op.op === "order") query = query.order(op.column, { ascending: op.ascending });
-      else if (op.op === "limit") query = query.limit(op.value);
-    }
-    let res = await query as BoardResult;
+    let res = await applyBoardOps(db.from("listing_inventory").select(BOARD_COLUMNS, { count: "exact" }), ops) as BoardResult;
     if (res.error && /no_broker/i.test(res.error.message || "")) {
-      let again = db.from("listing_inventory").select(BOARD_COLUMNS_BASE, { count: "exact" });
-      for (const op of ops) {
-        if (op.op === "is") again = again.is(op.column, op.value);
-        else if (op.op === "eq") again = again.eq(op.column, op.value);
-        else if (op.op === "gte") again = again.gte(op.column, op.value);
-        else if (op.op === "lte") again = again.lte(op.column, op.value);
-        else if (op.op === "in") again = again.in(op.column, op.value);
-        else if (op.op === "or") again = again.or(op.value);
-        else if (op.op === "order") again = again.order(op.column, { ascending: op.ascending });
-        else if (op.op === "limit") again = again.limit(op.value);
-      }
-      res = await again as BoardResult;
+      res = await applyBoardOps(db.from("listing_inventory").select(BOARD_COLUMNS_BASE, { count: "exact" }), ops) as BoardResult;
     }
     if (res.error || !res.data) {
       console.warn("board listings skipped", res.error?.message || "empty");

@@ -178,6 +178,13 @@ def _campaigns_without_leads(ctx) -> Iterator[Finding]:
     לידים, וממצא עליו היה מודד יחידה אחרת ממה שהכותרת אומרת. לכן נכללים
     רק (1) קמפיינים שנוצרו מהקונסולה עם יעד טופס או וואטסאפ, ו-(2) קמפיין
     שהביא לידים בחודש שלפני החלון - כלומר כזה שיודע להביא, והפסיק.
+
+    ‏**"הפסיק" נמדד מול הקצב שלו, לא מול "היה פעם ליד".** ‏2.12.2026: קמפיין
+    תנועה לדף המחירים (‏LPV) הביא 3 תוצאות אגב ב-₪399, כלומר אחת ל-₪133,
+    ונכנס ל-(2). בחלון הוא הוציא ₪237: לפי הקצב שלו היו צפויות 1.8 תוצאות,
+    ואפס מהן קורה בערך בשבוע אחד משישה בלי ששום דבר השתנה. לכן (2) דורש
+    שההוצאה בחלון תספיק ל-ads_no_leads_min_expected תוצאות לפי הקצב הקודם.
+    קמפיין לידים אמיתי (ליד ב-₪20-40) עובר את הסף הזה כבר ב-₪100.
     """
     if not ctx.db.has_table("ads_insights_daily"):
         return
@@ -195,13 +202,15 @@ def _campaigns_without_leads(ctx) -> Iterator[Finding]:
            group by campaign_id
         ),
         before as (
-          select campaign_id, sum(leads) + sum(conversations) as results
+          select campaign_id, sum(leads) + sum(conversations) as results,
+                 sum(spend) as spend
             from public.ads_insights_daily
            where level = 'campaign'
              and day between current_date - %(days)s - 30 and current_date - %(days)s - 1
            group by campaign_id
         )
         select w.campaign_id, w.name, w.spend, coalesce(b.results, 0) as before_results,
+               coalesce(b.spend, 0) as before_spend,
                """ + ("""exists (select 1 from public.ads_campaigns c
                                where c.meta_campaign_id = w.campaign_id
                                  and c.destination in ('lead_form', 'whatsapp')
@@ -214,9 +223,16 @@ def _campaigns_without_leads(ctx) -> Iterator[Finding]:
         {"days": t.ads_no_leads_days + 1, "min_spend": t.ads_no_leads_min_spend},
     )
     for r in rows:
-        if not (r.get("console_lead") or (r.get("before_results") or 0) > 0):
-            continue
         spend = float(r["spend"])
+        before = float(r.get("before_results") or 0)
+        before_spend = float(r.get("before_spend") or 0)
+        # כמה תוצאות היו צפויות בחלון לפי הקצב של החודש שלפני. בלי הוצאה
+        # קודמת (תוצאה שיוחסה באיחור) אין קצב, והתוצאה עצמה היא הראיה.
+        expected = (spend * before / before_spend if before_spend > 0
+                    else (float("inf") if before > 0 else 0.0))
+        stopped = before > 0 and expected >= t.ads_no_leads_min_expected
+        if not (r.get("console_lead") or stopped):
+            continue
         yield Finding(
             area="behavior", code="ads_campaign_no_leads", severity="medium",
             subject=str(r["campaign_id"]),
@@ -224,12 +240,14 @@ def _campaigns_without_leads(ctx) -> Iterator[Finding]:
             detail=("הקמפיין \"%s\" הוציא ₪%d בחמשת הימים המלאים האחרונים, בלי ליד ובלי שיחה. "
                     "%s" % (r.get("name") or r["campaign_id"], spend,
                             "בחודש שלפני כן הוא כן הביא לידים - משהו השתנה."
-                            if (r.get("before_results") or 0) > 0 else
+                            if stopped else
                             "הוא נוצר מהקונסולה כקמפיין לידים.")),
             suggestion=("לבדוק בלשונית הביצועים: מודעה שנדחתה, טופס שנמחק, או קהל ששחק. "
                         "אם זה קמפיין חדש בשלב הלמידה - להחליט אם להמשיך, לא להשאיר בלי מבט."),
             metric=round(spend, 2), metric_unit="₪",
-            evidence={"campaign_id": r["campaign_id"], "before_results": r.get("before_results")},
+            evidence={"campaign_id": r["campaign_id"], "before_results": r.get("before_results"),
+                      "before_spend": round(before_spend, 2),
+                      "expected_results": None if expected == float("inf") else round(expected, 1)},
         )
 
 

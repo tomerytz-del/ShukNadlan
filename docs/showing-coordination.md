@@ -11,7 +11,7 @@
 ## הזרימה
 
 1. **הלקוח/ה מבקש/ת סיור** במיניסייט (`client_showcase_meetings`, ‏`requested`).
-2. **גבריאלה מציעה לסוכן/ת** (תוך דקה, בוואטסאפ):
+2. **גבריאלה מציעה לסוכן/ת** (תוך 5 דקות, בוואטסאפ):
 
    > תומר, דנה ביקש/ה במיניסייט סיור היום ב-17:00:
    > • הרצל 5, עפולה (בעלים: משה לוי)
@@ -132,9 +132,9 @@ payload לפי האינדקס (`COORD_BUTTONS` ב-`showing-coord.ts`). כותר�
 | `showing_coord_claim` | מסמן `sending` **לפני** השליחה - קריסה אינה שולחת פעמיים |
 | `showing_coord_offer_claim` | מסמן `coord_offer = 'sent'` לפני השליחה, מאותה סיבה |
 | `showing_coord_respond(token, answer)` | רושם את התשובה ומתריע לסוכן/ת |
-| `showing_coord_ready()` | התנאי של ה-cron `showing-coord` (כל דקה): בקשה שממתינה, תזכורת שהגיע זמנה, או הצעה |
+| `showing_coord_ready()` | התנאי של ה-cron `showing-coord` (כל 5 דקות, בדקה 3, מ-`20280413090000`): בקשה שממתינה, תזכורת שהגיע זמנה, או הצעה |
 | `showing_coord_nudge_claim` | התזכורת לנמען/ת. ‏`nudged_at` נכתב לפני השליחה, ותזכורת שנכשלה **אינה** משנה את סטטוס הבקשה - המקורית כבר הגיעה |
-| `showing_coord_briefs()` | הסיכום לסוכן/ת, בתוך המסד - ה-cron `showing-coord-briefs` (כל דקה) מעיר את `notification-push` רק כשנוצר סיכום. ‏`client_showcase_meetings.coord_briefs` זוכר מה כבר יצא (`early`, `final`) |
+| `showing_coord_briefs()` | הסיכום לסוכן/ת, בתוך המסד - ה-cron `showing-coord-briefs` (כל 5 דקות, בדקה 4; ה-`final` יוצא 25 עד 30 דקות לפני הסיור) מעיר את `notification-push` רק כשנוצר סיכום. ‏`client_showcase_meetings.coord_briefs` זוכר מה כבר יצא (`early`, `final`) |
 | הטריגר `client_showcase_meetings_cancel_coord` | סיור שבוטל או נדחה - כל בקשה שאינה סופית (`pending`, `sending`, `sent`, `postpone`, `confirmed`) עוברת ל-`canceled`. מי שכבר קיבל הודעה מסומן `cancel_unnotified` |
 
 הסטטוסים: `pending` → `sending` → `sent` → `confirmed` / `postpone` / `declined`,

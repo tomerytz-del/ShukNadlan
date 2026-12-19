@@ -293,6 +293,9 @@
     if (typeof OpenHouse !== 'undefined' && OpenHouse.live(prop)) {
       badges.push({ cls:'is-openhouse', text:OpenHouse.NO_FEE });
     }
+    /* הסוכן/ת השאיר/ה את המודעה באתר בזמן משא ומתן (properties.negotiation_on_site).
+       לפני בלעדיות: מי שמתעניין צריך לדעת את זה לפני שהוא פונה. */
+    if (prop.negotiation_on_site === true) badges.push({ cls:'is-excl', text:'במשא ומתן' });
     if (hasFeature(prop, 'exclusive')) badges.push({ cls:'is-excl', text:'בלעדיות' });
     if (o.aiViz) badges.push({ cls:'is-ai', text:'הדמיית AI' });
     if (prop.category === 'commercial') badges.push({ cls:'is-commercial', text:'מסחרי' });

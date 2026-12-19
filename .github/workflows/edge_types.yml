@@ -32,6 +32,8 @@ on:
       - "scripts/match_feedback_test.ts"
       - "scripts/wa_agent_notify_priority_test.ts"
       - "scripts/office_coach_test.ts"
+      - "scripts/mentor_voice_test.ts"
+      - "scripts/gabriela_voice_reply_test.ts"
       - "scripts/meta_lead_alert_test.ts"
       - "scripts/wa_url_guard_test.ts"
       - "scripts/wa_forward_test.ts"
@@ -43,6 +45,8 @@ on:
       - "scripts/board_listings_test.ts"
       - "scripts/street_alias_test.ts"
       - "scripts/plan_model_test.ts"
+      - "scripts/tour_shots_test.ts"
+      - "scripts/fixtures/tour_shots_apt19.json"
       - ".github/workflows/edge_types.yml"
   push:
     branches: [main]
@@ -64,6 +68,8 @@ on:
       - "scripts/match_feedback_test.ts"
       - "scripts/wa_agent_notify_priority_test.ts"
       - "scripts/office_coach_test.ts"
+      - "scripts/mentor_voice_test.ts"
+      - "scripts/gabriela_voice_reply_test.ts"
       - "scripts/meta_lead_alert_test.ts"
       - "scripts/wa_url_guard_test.ts"
       - "scripts/wa_forward_test.ts"
@@ -75,6 +81,8 @@ on:
       - "scripts/board_listings_test.ts"
       - "scripts/street_alias_test.ts"
       - "scripts/plan_model_test.ts"
+      - "scripts/tour_shots_test.ts"
+      - "scripts/fixtures/tour_shots_apt19.json"
       - ".github/workflows/edge_types.yml"
   workflow_dispatch:
 
@@ -111,7 +119,7 @@ jobs:
 
       # ‏קישור לפריט בקטלוג וואטסאפ (‏whatsapp-webhook/catalog-link.ts). הדף
       # מדומה - wa.me אינו זמין מ-CI - בצורה של הדף האמיתי.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
@@ -182,6 +190,15 @@ jobs:
       - name: מאמני ה-AI - מה יוצא למודל ומה נשמר
         run: node --experimental-strip-types scripts/office_coach_test.ts
 
+      # ‏המנטור בקול (coach-voice): מנוי בתשלום בלבד, הגייט לפני כל דבר שעולה
+      # כסף, והתקרה לפני ElevenLabs (docs/mentor-voice-plan.md).
+      - name: המנטור בקול - הגייט, ההקראה והסדר
+        run: node --experimental-strip-types scripts/mentor_voice_test.ts
+
+      # ‏גבריאלה עונה בקול להודעה קולית (docs/voice-reply-spec.md).
+      - name: גבריאלה בקול - הסימון, ההקראה והתקרות
+        run: node --experimental-strip-types scripts/gabriela_voice_reply_test.ts
+
       # התראת וואטסאפ על ליד מטופס מטא: פרמטר תבנית בשורה אחת, נפילה
       # לתבנית ההתראות, ודילוג על ליד ישן או על סוג שאינו ברשימה.
       - name: התראת ליד ממטא
@@ -220,3 +237,7 @@ jobs:
       # קריאת תוכנית דירה לסיור התלת-ממדי: המרה למודל, קנה מידה והיפוך מראה (docs/plan-3d-tour.md)
       - name: דגם דירה תלת-ממדי
         run: node --experimental-strip-types scripts/plan_model_test.ts
+
+      # מתכנן הצילומים של חבילת הסיורים, מול הפיילוט של דירה 19 (docs/virtual-tour-360.md)
+      - name: מתכנן הצילומים לסיור 360
+        run: node --experimental-strip-types scripts/tour_shots_test.ts
