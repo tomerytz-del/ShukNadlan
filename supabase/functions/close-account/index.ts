@@ -60,8 +60,9 @@ function paidUntil(member: any): string | null {
 const CONFIRM_PHRASES = new Set(["מחיקת חשבון", "סגירת חשבון"]);
 
 // ‏הסיבה: הקודים הקבועים שסומנו (account_closure_reasons) והפירוט החופשי. המסד מסנן לקודים פעילים ובונה
-// מהם את הנוסח להתראה וליומן (_account_closure_notice, 20280413090000), ולכן כאן רק הפירוט. דפדפן
-// שנטען לפני השינוי שולח "סיבות: ... | פירוט: ..." עם הקודים - הסיבות כבר בקודים, ונשאר הפירוט.
+// מהם את הנוסח להתראה וליומן (_account_closure_notice, 20280413090000), ולכן כאן רק הפירוט. לשונית CRM
+// שנפתחה לפני 20.12.2026 שולחת "סיבות: ... | פירוט: ..." עם הקודים - הסיבות כבר בקודים, ונשאר הפירוט.
+// אפשר להוריד את החיתוך הזה אחרי שבוע (אין לשונית שפתוחה כל כך הרבה זמן).
 // deno-lint-ignore no-explicit-any
 function closureReason(body: any): { reason: string | null; codes: string[] | null } {
   const codes = Array.isArray(body?.reason_codes)
@@ -200,12 +201,9 @@ Deno.serve(async (req: Request) => {
       closure_effective_at: effective,
       closure_reason: reason,
     };
-    let { error: markErr } = await supabase
+    // ‏supabase_functions.yml פורס רק אחרי שהמיגרציה של אותו קומיט עברה, ולכן העמודה קיימת
+    const { error: markErr } = await supabase
       .from("agency_members").update({ ...mark, closure_reason_codes: codes }).eq("id", member.id);
-    // הפונקציה עלולה להיפרס לפני המיגרציה שמוסיפה את העמודה (PGRST204): הבקשה נרשמת בלעדיה
-    if (markErr?.code === "PGRST204") {
-      ({ error: markErr } = await supabase.from("agency_members").update(mark).eq("id", member.id));
-    }
     if (markErr) return json({ error: "db_error", detail: markErr.message }, 500);
 
     // מנוי חודשי: הבקשה נרשמה, הסגירה בתאריך (3:40) והמחיקה אחריה (3:55).

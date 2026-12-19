@@ -11094,23 +11094,11 @@ document.addEventListener('keydown', e=>{
   if (e.key === 'Escape' && caModal.style.display !== 'none') closeCaModal();
 });
 
-/* רשימת הסיבות מהמסד (account_closure_reasons, רק הפעילות - RLS). ה-value הוא הקוד הקבוע,
-   שהספירה בפאנל "למה מוחקים" נשענת עליו; הנוסח מתעדכן באישור של מנהל/ת הפלטפורמה.
-   כשל או רשימה ריקה משאירים את הגיבוי שב-crm.html. נטענת פעם אחת, כשהמקטע נפתח - לא בטעינת ה-CRM. */
-let closureReasonsLoaded = false;
+/* רשימת הסיבות מהמסד, דרך assets/closure-reasons.js (אותו טוען של חברה יזמית ובעל/ת מקצוע), כשהמקטע
+   נפתח - לא בטעינת ה-CRM. עד שהיא מגיעה, ובכל כשל, מוצג הגיבוי שב-crm.html (#closureWhyList). */
 document.getElementById('accCloseAccount')?.addEventListener('toggle', e => {
-  if (e.target.open && !closureReasonsLoaded){ closureReasonsLoaded = true; loadClosureReasons(); }
+  if (e.target.open) crmNeedThen('closureReasons', () => typeof ClosureReasons !== 'undefined' && ClosureReasons.load(document.getElementById('closureWhyList'), sb));
 });
-async function loadClosureReasons(){
-  const box = document.getElementById('closureWhyList');
-  if (!box) return;
-  const { data, error } = await sb.from('account_closure_reasons')
-    .select('code, label').eq('status', 'active').order('sort').order('code');
-  if (error || !(data || []).length) return;
-  const checked = new Set(Array.from(box.querySelectorAll('input:checked'), i => i.value));
-  box.innerHTML = data.map(r => `<label><input type="checkbox" name="closureWhy" value="${escapeHtml(r.code)}"`
-    + (checked.has(r.code) ? ' checked' : '') + `> <span>${escapeHtml(r.label)}</span></label>`).join('');
-}
 
 /* הסיבות נשלחות כקודים (reason_codes) והפירוט החופשי בנפרד (reason, השרת חותך ב-500). המסד בונה
    מהם את "סיבות: ... | פירוט: ..." בנוסח המאושר, להתראה למנהלים וליומן (20280413090000). */

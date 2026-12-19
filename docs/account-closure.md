@@ -59,8 +59,9 @@
   המחיקה**, כי אחרי המחיקה אין משתמש/ת שה-RLS מזהה (`agent_id = current_agent_id()`).
   כשל בשמירה אינו עוצר את המחיקה, ואותו נוסח אינו נשלח פעמיים בניסיון חוזר.
 
-רשימת הסיבות נטענת מהמסד (ראו "קודים קבועים" למטה); ב-`crm.html` (`#closureWhyList`) יש
-עותק גיבוי של שש הסיבות הראשונות, שמוצג רק אם הטעינה נכשלה. **חברה יזמית ובעל/ת מקצוע**
+רשימת הסיבות נטענת מהמסד (ראו "קודים קבועים" למטה) דרך `assets/closure-reasons.js`. ב-CRM הקובץ
+נטען בקבוצה העצלה `closureReasons` רק כשהמקטע נפתח, ו-`crm.html` (`#closureWhyList`) נושא עותק גיבוי
+של שש הסיבות הראשונות, שמוצג עד שהרשימה מגיעה ובכל כשל. **חברה יזמית ובעל/ת מקצוע**
 (מ-`20280413090000`) מקבלים את אותה רשימה ואת שדה הפירוט בחלון המחיקה (`developer-crm.html`,
 ‏`professional-crm.html`), דרך `assets/closure-reasons.js` - שם הגיבוי הוא `DEFAULTS` בקובץ.
 
@@ -80,7 +81,7 @@
   `סיבות: א; ב | פירוט: ...` מהנוסח המאושר - אותו טקסט להתראה ולשורת היומן, ו-`reason_codes`
   לספירה. בלי קודים (דפדפן ישן) הטקסט נשמר כמו שהגיע. `closure_reason_codes_guard` מונע
   עדכון של העמודה מהדפדפן בשלוש הטבלאות. `account_closure_set_codes` (הכתיבה השנייה של
-  `20280412090000`) נשארה רק בשביל גרסה ישנה של `close-account`, ואין לה קורא בקוד.
+  `20280412090000`) הוסרה.
 - **שינוי והוספה עוברים אישור של תומר.** `closure_reason_propose(label, code?)` שומרת נוסח
   ב-`draft_label`; סיבה חדשה נולדת `draft` עם קוד שנוצר (`r` + חותמת זמן). יועצים לא רואים
   דבר עד `closure_reason_approve(code)`, שמעבירה את הטיוטה ל-`label` ומדליקה את הסיבה.
@@ -244,7 +245,7 @@
 | `supabase/migrations/20280412090000_account_closure_reasons.sql` | קודי הסיבות (`account_closure_reasons`), `reason_codes` ביומן, והאישור (`closure_reason_*`) |
 | `supabase/migrations/20280413090000_account_closure_reason_codes_inline.sql` | `closure_reason_codes` בשלוש הטבלאות, והנוסח שנבנה במסד |
 | `supabase/migrations/20280414090000_closure_risk_agents.sql` | "היו פעילים ונעצרו" - הסימן המוקדם בפאנל |
-| `assets/closure-reasons.js` | רשימת הסיבות בחלון המחיקה של חברה יזמית ובעל/ת מקצוע |
+| `assets/closure-reasons.js` | רשימת הסיבות בחלון המחיקה - CRM (קבוצה עצלה), חברה יזמית ובעל/ת מקצוע |
 | `assets/crm-closures.js` | הפאנל "למה מוחקים" וניהול הסיבות |
 | `crm.html` | `#accCloseAccount`, `#closeAccountModal`, `#closedScreen`, `loadClosureSection()` |
 | `agency.html` · `agencies.html` · `index.html` | הסתרת משרד שנשאר בלי אף סוכן/ת פעיל/ה |

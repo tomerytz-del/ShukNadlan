@@ -15,7 +15,8 @@
 --   4. שלושת הקוראים מעבירים את הקודים. הגופים הועתקו מ-20280408090000 (md5 זהה לפרודקשן, 19.12.2026),
 --      ושונו רק בשורת הקריאה.
 --
--- account_closure_set_codes נשארת לעת עתה: גרסה קודמת של close-account קוראת לה עד שהפונקציה נפרסת.
+-- account_closure_set_codes (הכתיבה השנייה) יורדת. close-account הישן קורא לה עד שהחדש נפרס - ופריסה
+-- של אותו קומיט ממתינה למיגרציה הזו, כך שהחלון הוא דקות, וכשל בה ממילא נרשם בלבד ואינו עוצר מחיקה.
 -- docs/account-closure.md
 
 alter table public.agency_members        add column if not exists closure_reason_codes text[];
@@ -51,6 +52,8 @@ drop trigger if exists closure_reason_codes_guard on public.professional_account
 create trigger closure_reason_codes_guard
   before update of closure_reason_codes on public.professional_accounts
   for each row execute function public.closure_reason_codes_guard();
+
+drop function if exists public.account_closure_set_codes(text, uuid, text[]);
 
 -- ‏הגרסה בלי הקודים יורדת: קריאה עם תשעה ארגומנטים נפתרת מעכשיו לחדשה (p_codes עם ברירת מחדל)
 drop function if exists public._account_closure_notice(text, uuid, text, text, text, timestamptz, timestamptz, jsonb, text);

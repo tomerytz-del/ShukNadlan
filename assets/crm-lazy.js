@@ -59,6 +59,7 @@
     matches: [['assets/crm-matches.js', '']],
     suggestions: [['assets/crm-suggestions.js', '']],
     closures: [['assets/crm-closures.js', '']],
+    closureReasons: [['assets/closure-reasons.js', '']],
     whatsNew: [['assets/crm-whats-new.js', '']],
     coach: [['assets/crm-coach.js', '']],
     officeDash: [['assets/crm-office-dashboard.js', '']],
