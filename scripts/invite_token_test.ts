@@ -122,7 +122,7 @@ check("CRM: מסך ההמתנה לפי via מהשרת, לא קבוע",
 check("CRM: תוקף הקישור מ-agency_pending_invites, ולא מהטבלה הסגורה",
   /rpc\('agency_pending_invites'\)/.test(crm) && !/from\('agency_invitations'\)/.test(crm));
 
-const mig = readFileSync("supabase/migrations/20280428090000_agency_invites_status_and_token_cleanup.sql", "utf8");
+const mig = readFileSync("supabase/migrations/20280429090000_agency_invites_status_and_token_cleanup.sql", "utf8");
 check("מיגרציה: agency_pending_invites מחזירה רק member_id ו-expires_at (בלי אסימון)",
   /returns table \(\s*member_id\s+uuid,\s*expires_at\s+timestamptz\s*\)/.test(mig) && !/token/.test(mig.slice(mig.indexOf("create or replace function"), mig.indexOf("$$;"))));
 check("מיגרציה: רק מנהל/ת פעיל/ה ולא מנותק/ת",

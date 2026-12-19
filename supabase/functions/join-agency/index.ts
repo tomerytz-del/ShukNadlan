@@ -354,7 +354,7 @@ Deno.serve(async (req: Request) => {
       license_number: c.license,
     };
     const res = await supabase.from("agency_member_claims").insert({ ...row, via: c.via }).select("id").single();
-    // הפונקציה עשויה לעלות לפני המיגרציה שמוסיפה את `via` (‏20280428090000):
+    // הפונקציה עשויה לעלות לפני המיגרציה שמוסיפה את `via` (‏20280429090000):
     // ‏PGRST204 = עמודה שאינה בסכימה. אז הבקשה נפתחת בלעדיה, כמו קודם.
     if ((res.error as any)?.code === "PGRST204") {
       return supabase.from("agency_member_claims").insert(row).select("id").single();

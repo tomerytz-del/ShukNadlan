@@ -70,7 +70,7 @@ do $$ begin
   end if;
 end $$;
 comment on column public.agency_member_claims.via is
-  'מאיזה פתח נפתחה הבקשה: license (מספר רישיון) או invite_mismatch (קישור הזמנה שנפתח בכתובת אחרת). null = לפני 20280428090000.';
+  'מאיזה פתח נפתחה הבקשה: license (מספר רישיון) או invite_mismatch (קישור הזמנה שנפתח בכתובת אחרת). null = לפני 20280429090000.';
 
 update public.agency_invitations set token = null where token is not null;
 alter table public.agency_invitations alter column token drop default;

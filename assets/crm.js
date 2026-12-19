@@ -13198,7 +13198,7 @@ async function loadTeam(agencyId, callerId, opts){
   // לשאילתה הקודמת בדקה שבין פרסום ה-HTML לריצת המיגרציה
   const MEMBER_COLS = 'id, display_name, role, tier, active, license_number, user_id, email, phone, released_at';
   // מצב ההזמנה של כל כרטיס ממתין (תוקף, שליחה) - הטבלה אינה נקראת מהדפדפן,
-  // רק דרך הפונקציה (‏20280428090000). לפני שהמיגרציה רצה, או בכשל - בלי
+  // רק דרך הפונקציה (‏20280429090000). לפני שהמיגרציה רצה, או בכשל - בלי
   // תגיות תוקף, ושאר הרשימה כרגיל.
   let [{ data: members, error }, teamsRes, invitesRes] = await Promise.all([
     sb.from('agency_members').select(MEMBER_COLS + TEAM_COLUMNS)
@@ -13407,7 +13407,7 @@ async function loadClaimRequests(agencyId, callerId){
   if (!el) return;
   const { data: claims, error } = await sb
     .from('agency_member_claims')
-    // ‏`*`: העמודה `via` נוספת ב-20280428090000, והאתר עולה לפני המיגרציה
+    // ‏`*`: העמודה `via` נוספת ב-20280429090000, והאתר עולה לפני המיגרציה
     .select('*')
     .eq('agency_id', agencyId).eq('status', 'pending')
     .order('created_at', { ascending:true });
