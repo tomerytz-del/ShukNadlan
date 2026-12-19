@@ -7634,8 +7634,10 @@ function renderKindChips(st){
 const QUICK_NAV_KEY = 'sk_qs_nav';
 let quickApplying = false;
 let quickNavArrived = false;
+var homePanelSync = null;   // נקבע ב-initHomeFilterPanel; ‏var כי onSentenceChange יכולה לרוץ לפניו
 function onSentenceChange(results, st, reason){
   syncV10Tabs(st);
+  if (homePanelSync) homePanelSync(st);
   v10SyncSwipe(results);
   renderAdvancedBadge();
   renderClearButton();
@@ -8146,6 +8148,20 @@ let freeTextFeatures = new Set();
     refreshCounts();
   }
 
+  /* פאנל פתוח עוקב אחרי החיפוש: הקלדה ("דירה להשכרה טבריה") או לשונית משנות את המשפט, והפאנל
+     מתמלא ממנו שוב - אחרת "הצג" מחזיר את העיר והעסקה שהיו בו כשנפתח. לא בזמן שהפאנל עצמו
+     מחיל (‏busy): מילוי באמצע היה מוחק את השדות שעוד לא נקראו */
+  let busy = false;
+  homePanelSync = (st) => {
+    if (busy || !mode || panel.hidden) return;
+    if (v10On()){
+      const commercial = !!sentence.Core.typeDef(st.type).commercial;
+      mode = commercial ? 'commercial' : (st.deal || 'all');
+      panel.dataset.mode = mode;
+    }
+    fillFromState();
+  };
+
   function setMode(next){
     mode = (mode === next) ? null : next;           // לחיצה שנייה על אותה גלולה סוגרת
     pills.forEach(b => {
@@ -8177,11 +8193,6 @@ let freeTextFeatures = new Set();
     } else if (mode) setMode(mode);
   });
 
-  // ‏v10: בלי שורת העסקה הכפולה - הפאנל הפתוח עוקב אחרי הלשונית שנבחרה
-  document.querySelectorAll('[data-v10-deal]').forEach(t => t.addEventListener('click', () => {
-    if (v10On() && !wrap.classList.contains('is-collapsed') && mode !== t.dataset.v10Deal) setMode(t.dataset.v10Deal);
-  }));
-
   $('hsCity').addEventListener('change', () => {
     $('hsHood').disabled = $('hsCity').value !== 'all';
     if ($('hsHood').disabled) $('hsHood').value = '';
@@ -8195,6 +8206,10 @@ let freeTextFeatures = new Set();
   // הצ'קבוקסים והשדות של הפאנל → searchState ושדות המודאל, ואז אותו applyAdvancedFilters
   function applyPanel(){
     if (!sentence.loaded()) return;
+    busy = true;
+    try { applyPanelNow(); } finally { busy = false; }
+  }
+  function applyPanelNow(){
     /* מסחרי = שתי העסקאות יחד (deal ריק), כמו ‎?deal=commercial‎ - אלא אם
        נבחרה עסקה בשדה "השכרה או מכירה", שמופיע רק במסחרי. עד אוקטובר 2026
        הבחירה הזו הייתה רק בחלון הסינון המתקדם. */
@@ -8212,6 +8227,9 @@ let freeTextFeatures = new Set();
 
     const st = sentence.state();
     syncSearchStateFromSentence(st);
+    /* הסוגים שנשארו מחלון הסינון (‏FilterSheet) אינם של הפאנל: איתם buildAdvanced כופה את העסקה
+       של הלשונית ואת הסוג הישן, ודורס את מה שהפאנל קבע זה עתה */
+    delete searchState.r.types; delete searchState.c.types;
     const s = searchState.activeTab === 'commercial' ? searchState.c : searchState.r;
     const pre = searchState.activeTab === 'commercial' ? 'c' : 'r';
     const rooms = commercial ? '' : $('hsRooms').value;
@@ -8241,7 +8259,8 @@ let freeTextFeatures = new Set();
     if (!sentence || !sentence.loaded() || !mode) return;
     const commercial = mode === 'commercial';
     const deal = panelDeal();
-    sentence.patch({ deal, type: $('hsType').value || (commercial ? 'commercial' : 'any') });
+    busy = true;
+    try { sentence.patch({ deal, type: $('hsType').value || (commercial ? 'commercial' : 'any') }); } finally { busy = false; }
     syncSearchStateFromSentence(sentence.state());
   }
   $('hsMore').addEventListener('click', () => { syncPanelDeal(); document.getElementById('ssAdvancedBtn')?.click(); });
