@@ -20,10 +20,10 @@
 | `coach_gap` | `coach_questions` שלא נענו, לפי `gap_topic` (כמו `coach_knowledge_gaps`) | 72 שעות | `accCoachGaps` |
 | `hood_draft` | `neighborhood_descriptions`, ‏`status = 'draft'` - טיוטת AI לדף שכונה (20270729090000, ‏`docs/neighborhood-pages.md`) | 72 שעות | `accNeighborhoods` |
 | `lead_report` | `lead_invalid_reports`, ‏`status = 'pending_review'` - דיווח על ליד לא תקין שעבר את תקרת הניצול (20271111170000, ‏`docs/lead-refunds.md`) | 24 שעות | `accLeadReports` |
-| `ext_exclusivity` | `agreement_uploads`, ‏`status in ('needs_review','failed')` - מסמך בלעדיות חיצוני שהקריאה האוטומטית לא אישרה (20280428090000, ‏`docs/external-exclusivity.md`) | 24 שעות | `accExtExcl` |
-| `suggestion` | `improvement_suggestions`, ‏`status = 'new'` - הצעה לשיפור, **בלי גוף ההצעה** (20280428090000) | 72 שעות | `accSuggestions` |
-| `tier_request` | `agency_members.pending_tier_change` (סוכן/ת פעיל/ה) - אותו תנאי כמו `pending_tier_requests()` (20280428090000). המועד הוא `pending_tier_change_at` (תאריך בלבד) כחצות בישראל, כלומר ההתראה 24 עד 48 שעות אחרי הבקשה; בלי תאריך - בתיבה ואינה חורגת. לא `created_at` של הסוכן/ת, שהיה הופך כל בקשה לחורגת מיד | 24 שעות | `accSubscriptions` |
-| `area_miss` | `_area_miss_report(30)` - **שורה אחת** לכל השמות שב"שמות שלא זוהו" בדוח החודשי (`ref_id = 'all'`, ב-meta מספר השמות והשם המוביל), ומחכה מהחיפוש הראשון בחלון. שורה לכל שם הייתה דוחקת את התיבה (עד 100, רובם מחיפוש יחיד), והחלון הזז היה מוחק ויוצר מחדש את ההתראות עליהם (20280428090000, ‏`docs/search-analytics.md`). ‏32ms במסד החי, ולכן בתיבה | 72 שעות | `dashPanelAdmin` |
+| `ext_exclusivity` | `agreement_uploads`, ‏`status in ('needs_review','failed')` - מסמך בלעדיות חיצוני שהקריאה האוטומטית לא אישרה (20280430090000, ‏`docs/external-exclusivity.md`) | 24 שעות | `accExtExcl` |
+| `suggestion` | `improvement_suggestions`, ‏`status = 'new'` - הצעה לשיפור, **בלי גוף ההצעה** (20280430090000) | 72 שעות | `accSuggestions` |
+| `tier_request` | `agency_members.pending_tier_change` (סוכן/ת פעיל/ה) - אותו תנאי כמו `pending_tier_requests()` (20280430090000). המועד הוא `pending_tier_change_at` (תאריך בלבד) כחצות בישראל, כלומר ההתראה 24 עד 48 שעות אחרי הבקשה; בלי תאריך - בתיבה ואינה חורגת. לא `created_at` של הסוכן/ת, שהיה הופך כל בקשה לחורגת מיד | 24 שעות | `accSubscriptions` |
+| `area_miss` | `_area_miss_report(30)` - **שורה אחת** לכל השמות שב"שמות שלא זוהו" בדוח החודשי (`ref_id = 'all'`, ב-meta מספר השמות והשם המוביל), ומחכה מהחיפוש הראשון בחלון. שורה לכל שם הייתה דוחקת את התיבה (עד 100, רובם מחיפוש יחיד), והחלון הזז היה מוחק ויוצר מחדש את ההתראות עליהם (20280430090000, ‏`docs/search-analytics.md`). ‏32ms במסד החי, ולכן בתיבה | 72 שעות | `dashPanelAdmin` |
 
 זמני היעד הם החלטה של תומר (19-21.10.2026), ונשמרים ב-`admin_sla`. מנהל/ת
 עורך/ת אותם בתיבה, תחת "כללי זמן תגובה" (`admin_sla_set`, ‏15 דקות עד 30 יום).
