@@ -35,6 +35,12 @@ import {
   removedAgoText,
   removedDaysOf,
   removedSearchFilters,
+  liveSearchFilters,
+  fetchLiveBoardSearch,
+  boardCommercialAsked,
+  boardWidenOptions,
+  boardWidenCounts,
+  boardWidenFields,
   fetchRemovedBoardListings,
   fetchPriceDropIds,
   hoodText,
@@ -557,6 +563,61 @@ check("גבריאלה: הפרמטר בכלי ובקריאה", agent.includes("re
 check("שירדו מהלוח: ביד2 ומדלן בלבד, וכשל הוא unavailable, ויש חזרה לעיר כששם האזור לא זוהה",
   /const found = await fetchRemovedBoardListings\(ctx\.supabase, criteria, removedDays\);/.test(agent) &&
   /if \(!found\) return boardStatusFields\("unavailable"\)/.test(agent) && /if \(!found\.rows\.length && areaNotFound\) return widenToCity\(\)/.test(agent));
+
+// ---- מה שבאוויר: המנוע של ה-CRM (20280410090000) ----
+{
+  const crit = boardCriteria({
+    askedCity: true, cityIds: ["11111111-1111-4111-8111-111111111111"], dealType: "sale",
+    propertyTypes: ["דירה"], minRooms: 4, maxPrice: 1500000, neighborhoodText: "גבעת המורה", streetText: "רום יעל",
+  })!;
+  const lf = liveSearchFilters({ ...crit, dropIds: ["22222222-2222-4222-8222-222222222222"] }, { sources: ["yad2", "madlan"], features: ["mamad", ""] });
+  check("מה שבאוויר: מקורות, מאפיינים כחובה ('לוודא'), מזהי ירידה, שכונה ורחוב",
+    JSON.stringify(lf.sources) === JSON.stringify(["yad2", "madlan"]) && JSON.stringify(lf.required_features) === JSON.stringify(["mamad"]) &&
+    JSON.stringify(lf.listing_ids) === JSON.stringify(["22222222-2222-4222-8222-222222222222"]) &&
+    lf.neighborhood_text === "גבעת*המורה" && JSON.stringify(lf.street_words) === JSON.stringify(["רום", "יעל"]) &&
+    lf.max_price === 1500000 && lf.removed_within_days === undefined, lf);
+  check("בלי מאפיינים ובלי ירידה: לא נשלחים",
+    !("required_features" in liveSearchFilters(crit, { sources: ["facebook"] })) && !("listing_ids" in liveSearchFilters(crit, { sources: ["facebook"] })));
+  check("מסחרי נשאר בשאילתה הישירה; מגרשים וסטודיו אינם מסחרי",
+    boardCommercialAsked(["משרדים"]) && boardCommercialAsked(["דירה", "מסחרי"]) &&
+    !boardCommercialAsked(["מגרשים"]) && !boardCommercialAsked(["סטודיו/לופט", "דירה"]) && !boardCommercialAsked([]));
+  const calls: Record<string, unknown>[] = [];
+  const db = (data: unknown, error: { message?: string } | null = null) => ({
+    rpc(fn: string, args: Record<string, unknown>) { calls.push({ fn, ...args }); return Promise.resolve({ data, error }); },
+  });
+  const ok = await fetchLiveBoardSearch(db({ status: "ok", total: 3, items: [] }), "a1", lf, 5);
+  check("קריאה ל-_board_search_core עם הסוכן/ת והתקרה",
+    !!ok && ok.total === 3 && calls[0].fn === "_board_search_core" && calls[0].p_agent === "a1" && calls[0].p_limit === 5, calls);
+  check("שגיאה, error מהמסד, או תשובה בלי status - null (חוזרים לשאילתה הישירה)",
+    await fetchLiveBoardSearch(db(null, { message: "missing" }), "a1", lf, 5) === null &&
+    await fetchLiveBoardSearch(db({ error: "invalid_filters" }), "a1", lf, 5) === null &&
+    await fetchLiveBoardSearch(db([1]), "a1", lf, 5) === null);
+  check("rankedBoardRows: בלי סוג עסקה - מה שבשורה, עם סוג - הסוג",
+    rankedBoardRows({ items: [{ deal_type: "rent" }] }, null)[0].deal_type === "rent" &&
+    rankedBoardRows({ items: [{ deal_type: "rent" }] }, "sale")[0].deal_type === "sale");
+
+  // במקום "אין": כל הרחבה משנה דבר אחד
+  const opts = boardWidenOptions(crit);
+  check("הרחבות: אזור, מחיר +15% מעוגל, חדרים פחות אחד, וכל הסוגים",
+    opts.map((o) => o.change).join("|") === "בכל העיר ולא רק בשכונה או ברחוב|מחיר עד 1,730,000 ₪|מ-3 חדרים|כל סוגי המגורים" &&
+    opts[0].criteria.neighborhoodText === null && opts[0].criteria.maxPrice === 1500000 &&
+    opts[1].criteria.maxPrice === 1730000 && opts[1].criteria.minRooms === 4 &&
+    opts[2].criteria.minRooms === 3 && opts[3].criteria.propertyTypes.length === 0, opts.map((o) => o.change));
+  const rent = boardWidenOptions({ ...crit, dealType: "rent", maxPrice: 5000, minRooms: null, maxRooms: 3, neighborhoodText: null, streetWords: [], propertyTypes: [] });
+  check("הרחבה בשכירות: מחיר לחודש מעוגל ל-100, ועד חדר נוסף",
+    rent.map((o) => o.change).join("|") === "מחיר עד 5,800 ₪ לחודש|עד 4 חדרים", rent.map((o) => o.change));
+  check("בלי סינון אין מה להרחיב", boardWidenOptions({ ...crit, maxPrice: null, minRooms: null, propertyTypes: [], neighborhoodText: null, streetWords: [] }).length === 0);
+  const counted = await boardWidenCounts(opts, async (c) => c.maxPrice === 1730000 ? 4 : c.minRooms === 3 ? 12 : c.propertyTypes.length ? 0 : null);
+  check("ספירה: רק מה שמוצא, מהגדולה, וכשל נבלע",
+    JSON.stringify(counted) === JSON.stringify([{ change: "מ-3 חדרים", count: 12 }, { change: "מחיר עד 1,730,000 ₪", count: 4 }]), counted);
+  const wf = boardWidenFields(counted);
+  check("השדות: board_widen והוראה להציע ולשאול, לא להציג", Array.isArray(wf.board_widen) && /ושאלי אם להרחיב/.test(String(wf.board_widen_note)) &&
+    Object.keys(boardWidenFields([])).length === 0);
+  check("גבריאלה: המנוע לפני השאילתה הישירה, ומאפיין שנשאל אינו חוסם אותו",
+    /if \(ranked\) \{\s*const fromCore = await rankedBoardSection\(/.test(agent) &&
+    /if \(!ranked && !shouldAttachBoardListings\(filters\)\) return boardStatusFields\("skipped_feature"\)/.test(agent) &&
+    /return \{ \.\.\.boardStatusFields\("none"\), \.\.\.boardWidenFields\(widened\) \}/.test(agent));
+}
 
 if (failed) {
   console.error(`נכשלו ${failed}`);

@@ -82,7 +82,8 @@ export function rankedBoardRows(result: unknown, dealType: unknown): BoardListin
   const out: BoardListingRow[] = [];
   for (const raw of items) {
     if (!raw || typeof raw !== "object") continue;
-    out.push({ ...(raw as BoardListingRow), deal_type: dealType });
+    // בלי סוג עסקה (חיפוש חופשי במכירה ובהשכרה) - מה שבשורה
+    out.push({ ...(raw as BoardListingRow), deal_type: dealOf(dealType) ?? (raw as BoardListingRow).deal_type });
   }
   return out;
 }
@@ -961,12 +962,12 @@ function applyBoardOps(query: BoardQuery, ops: readonly BoardOp[]): BoardQuery {
 }
 
 /**
- * מה שנשלח לליבה במסד (_board_removed_search_core), מאותם קריטריונים של החיפוש
- * שבאוויר. אותה ליבה משרתת את "חיפוש בלוחות" ב-CRM, ולכן אותה שאלה מחזירה
+ * מה שנשלח לליבות במסד (_board_search_core למה שבאוויר, _board_removed_search_core
+ * למה שירד). אותן ליבות משרתות את "חיפוש בלוחות" ב-CRM, ולכן אותה שאלה מחזירה
  * אותן מודעות בבוט ובמסך.
  */
-export function removedSearchFilters(criteria: BoardCriteria, days: number): Record<string, unknown> {
-  const f: Record<string, unknown> = { removed_within_days: days };
+function boardCoreFilters(criteria: BoardCriteria): Record<string, unknown> {
+  const f: Record<string, unknown> = {};
   if (criteria.cityIds.length) f.city_ids = criteria.cityIds;
   else f.cities = criteria.cityNames.slice(0, 5);
   if (criteria.dealType) f.deal_type = criteria.dealType;
@@ -979,6 +980,127 @@ export function removedSearchFilters(criteria: BoardCriteria, days: number): Rec
   if (criteria.neighborhoodText) f.neighborhood_text = criteria.neighborhoodText;
   if (criteria.streetWords?.length) f.street_words = criteria.streetWords;
   return f;
+}
+
+export function removedSearchFilters(criteria: BoardCriteria, days: number): Record<string, unknown> {
+  return { ...boardCoreFilters(criteria), removed_within_days: days };
+}
+
+/**
+ * חיפוש חופשי במה שבאוויר (_board_search_core, 20280410090000): מקורות, מאפיינים
+ * שהסוכן/ת ביקש/ה (מסומנים "לוודא במודעה" כשהמודעה לא ציינה), ומזהי ירידת המחיר.
+ */
+export function liveSearchFilters(
+  criteria: BoardCriteria,
+  opts: { sources: readonly string[]; features?: readonly string[] },
+): Record<string, unknown> {
+  const f: Record<string, unknown> = { ...boardCoreFilters(criteria), sources: [...opts.sources] };
+  const feats = texts(opts.features);
+  if (feats.length) f.required_features = feats;
+  if (criteria.dropIds) f.listing_ids = criteria.dropIds;
+  return f;
+}
+
+/**
+ * סוגי נכס מסחריים. המנוע מדרג מגורים ומגרש בלבד, ולכן חיפוש של סוג מסחרי נשאר
+ * בשאילתה הישירה (boardQueryOps). בלי "מגרשים", "סטודיו" ו"מרתף" של
+ * COMMERCIAL_PTYPES (agent.ts): הם גם סוגי מגורים או מגרש.
+ */
+const BOARD_COMMERCIAL_TYPES = new Set([
+  "מסחרי", "משרדים", "חנויות/שטח מסחרי", "מבני תעשייה", "אולמות", "חלל עבודה משותף",
+  "בניין משרדים", "מחסנים", "מחסן", "חניון", "בית מלון", "קליניקות", "מרלו״ג/מרכז לוגיסטי",
+]);
+
+export function boardCommercialAsked(types: readonly string[]): boolean {
+  return types.some((t) => BOARD_COMMERCIAL_TYPES.has(t));
+}
+
+type RpcDb = {
+  rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { message?: string } | null }>;
+};
+
+/**
+ * החיפוש החופשי במנוע. התשובה כמו של client_board_matches (status, total, items,
+ * stock כשאין). שגיאה, או פונקציה שעוד לא קיימת, מחזירות null: הקורא חוזר לשאילתה
+ * הישירה, כי פונקציית ה-Edge עולה לפני המיגרציה.
+ */
+export async function fetchLiveBoardSearch(
+  db: RpcDb,
+  agentId: string,
+  filters: Record<string, unknown>,
+  limit: number,
+): Promise<Record<string, unknown> | null> {
+  try {
+    const { data, error } = await db.rpc("_board_search_core", { p_agent: agentId, p_filters: filters, p_limit: limit });
+    const r = data && typeof data === "object" && !Array.isArray(data) ? data as Record<string, unknown> : null;
+    if (error || !r || typeof r.status !== "string") {
+      console.warn("live board search skipped", error?.message || (r?.error as string) || "empty");
+      return null;
+    }
+    return r;
+  } catch (err) {
+    console.warn("live board search skipped", err instanceof Error ? err.message : "error");
+    return null;
+  }
+}
+
+/** הרחבה אחת לבדיקה כשאין מודעות: מה משתנה, בעברית, והקריטריונים אחריה. */
+export type BoardWiden = { change: string; criteria: BoardCriteria };
+
+/**
+ * במקום "אין": מה אפשר להרחיב (בקשת תומר, 19.12.2026). כל הרחבה משנה דבר אחד,
+ * כדי שהסוכן/ת ידע/תדע מה בדיוק עושה את ההבדל. עד ארבע.
+ */
+export function boardWidenOptions(criteria: BoardCriteria): BoardWiden[] {
+  const out: BoardWiden[] = [];
+  if (criteria.neighborhoodIds?.length || criteria.neighborhoodText || criteria.streetWords?.length) {
+    out.push({
+      change: "בכל העיר ולא רק בשכונה או ברחוב",
+      criteria: { ...criteria, neighborhoodIds: [], neighborhoodText: null, streetWords: [] },
+    });
+  }
+  if (criteria.maxPrice !== null && criteria.maxPrice > 0) {
+    const step = criteria.dealType === "rent" ? 100 : 10000;
+    const up = Math.ceil((criteria.maxPrice * 1.15) / step) * step;
+    out.push({
+      change: `מחיר עד ${formatNis(up)} ₪${criteria.dealType === "rent" ? " לחודש" : ""}`,
+      criteria: { ...criteria, maxPrice: up },
+    });
+  }
+  if (criteria.minRooms !== null && criteria.minRooms > 1) {
+    const down = criteria.minRooms - 1;
+    out.push({ change: `מ-${roomsLabel(down)}`, criteria: { ...criteria, minRooms: down } });
+  } else if (criteria.maxRooms !== null) {
+    const up = criteria.maxRooms + 1;
+    out.push({ change: `עד ${roomsLabel(up)}`, criteria: { ...criteria, maxRooms: up } });
+  }
+  if (criteria.propertyTypes.length) {
+    out.push({ change: "כל סוגי המגורים", criteria: { ...criteria, propertyTypes: [] } });
+  }
+  return out.slice(0, 4);
+}
+
+/** כמה מודעות יש בכל הרחבה. רק מה שמוצא משהו; ממוין מהגדולה. כשל - רשימה ריקה. */
+export async function boardWidenCounts(
+  widen: readonly BoardWiden[],
+  count: (criteria: BoardCriteria) => Promise<number | null>,
+): Promise<{ change: string; count: number }[]> {
+  const counts = await Promise.all(widen.map((w) => count(w.criteria).catch(() => null)));
+  return widen.map((w, i) => ({ change: w.change, count: counts[i] ?? 0 }))
+    .filter((w) => w.count > 0)
+    .sort((a, b) => b.count - a.count);
+}
+
+/** השדות לתשובה: מה להציע במקום "אין". ריק כשאף הרחבה לא מוצאת. */
+export function boardWidenFields(found: readonly { change: string; count: number }[]): Record<string, unknown> {
+  if (!found.length) return {};
+  return {
+    board_widen: found,
+    board_widen_note:
+      "אין מודעה שעונה על הכול, אבל board_widen אומר כמה מודעות יש אם משנים דבר אחד. אל תסתפקי ב\"אין\": " +
+      "כתבי את board_say, ואחריו הציעי במשפט אחד את ההרחבות עם המספרים (למשל \"אם נרחיב ל... יש 12\"), " +
+      "ושאלי אם להרחיב. אל תציגי את המודעות עצמן לפני שהסוכן/ת בחר/ה.",
+  };
 }
 
 /**

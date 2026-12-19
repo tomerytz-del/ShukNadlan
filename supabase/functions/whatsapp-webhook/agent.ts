@@ -114,6 +114,14 @@ import {
   dropPctOf,
   removedDaysOf,
   fetchRemovedBoardListings,
+  fetchLiveBoardSearch,
+  liveSearchFilters,
+  boardCommercialAsked,
+  boardWidenOptions,
+  boardWidenCounts,
+  boardWidenFields,
+  BOARD_FACEBOOK_CAP,
+  type BoardCriteria,
   fetchBoardListings,
   fetchPriceDropIds,
   presentBoardListings,
@@ -4467,7 +4475,6 @@ async function boardSection(
     removedDays?: unknown;
   },
 ): Promise<Record<string, unknown>> {
-  if (!shouldAttachBoardListings(filters)) return boardStatusFields("skipped_feature");
   const areaText = typeof filters.area === "string" ? filters.area.trim() : "";
   const areaIds = areaText ? await areaNeighborhoodIds(ctx.supabase, areaText, scope) : [];
   const criteria = boardCriteria({
@@ -4502,6 +4509,11 @@ async function boardSection(
   // מודעות שירדו מהלוח: במקום מה שבאוויר, ביד2 ובמדלן בלבד (פוסט שנמחק מפייסבוק נמחק מהטבלה, לא מסומן).
   // סינון ירידת מחיר חל על מודעות שבאוויר, ולכן הבקשה השנייה אינה מופעלת, ואומרים זאת.
   const removedDays = removedDaysOf(filters.removedDays);
+  // מאפיין שנשאל: המנוע של מה שבאוויר מסמן אותו "לוודא במודעה". מודעות שירדו
+  // וחיפוש מסחרי (בשאילתה הישירה) אינם בודקים מאפיינים, ולכן שם הוא "לא נבדק".
+  const featureCodes = (filters.features || []).map((f) => String(f || "").trim()).filter(Boolean);
+  const ranked = removedDays === null && !boardCommercialAsked(criteria.propertyTypes);
+  if (!ranked && !shouldAttachBoardListings(filters)) return boardStatusFields("skipped_feature");
   if (removedDays !== null){
     // הליבה במסד, אותה של "חיפוש בלוחות" ב-CRM: אותם סינונים ואותו סדר
     const found = await fetchRemovedBoardListings(ctx.supabase, criteria, removedDays);
@@ -4546,6 +4558,21 @@ async function boardSection(
     criteria.dropIds = ids;
     dropIdsCapped = ids.length >= 150;
   }
+  const dropFields = dropPct !== null
+    ? {
+      board_drop_note:
+        `מודעות הלוחות סוננו: רק אלה שירדו במחיר לפחות ${dropPct}% ב-30 הימים האחרונים (נטו, לפי היסטוריית המחירים שלנו שנצברת מנובמבר 2026). ` +
+        "הסינון חל על יד2 ומדלן בלבד, לא על הנכסים של הסוכנים." +
+        (dropIdsCapped ? " הרשימה חלקית: נבחרו הירידות הגדולות ביותר בעיר, ויש עוד מודעות שירדו. לומר זאת ולהציע לצמצם." : ""),
+    }
+    : {};
+  // המנוע של ה-CRM (_board_search_core): אותן מודעות ואותו סדר כמו "חיפוש בלוחות".
+  // כשל (או מיגרציה שעוד לא רצה) - השאילתה הישירה למטה.
+  if (ranked) {
+    const fromCore = await rankedBoardSection(ctx, criteria, featureCodes, tool, areaNotFound);
+    if (fromCore === "widen") return widenToCity();
+    if (fromCore) return { ...fromCore, ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length), ...(fromCore.board_status === "matches" ? dropFields : {}) };
+  }
   // יד2 ומדלן נשארים חמשת המקומות. פייסבוק נשאל בנפרד ומצטרף אחריהם.
   const [boards, facebook] = await Promise.all([
     fetchBoardListings(ctx.supabase, criteria, ["yad2", "madlan"]),
@@ -4576,14 +4603,56 @@ async function boardSection(
     ...boardToolFields(presented),
     ...boardStatusFields("matches"),
     ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length),
-    ...(dropPct !== null
-      ? {
-        board_drop_note:
-          `מודעות הלוחות סוננו: רק אלה שירדו במחיר לפחות ${dropPct}% ב-30 הימים האחרונים (נטו, לפי היסטוריית המחירים שלנו שנצברת מנובמבר 2026). ` +
-          "הסינון חל על יד2 ומדלן בלבד, לא על הנכסים של הסוכנים." +
-          (dropIdsCapped ? " הרשימה חלקית: נבחרו הירידות הגדולות ביותר בעיר, ויש עוד מודעות שירדו. לומר זאת ולהציע לצמצם." : ""),
-      }
-      : {}),
+    ...dropFields,
+  };
+}
+
+/**
+ * מודעות שבאוויר מהמנוע (20280410090000): בלי סף ציון, התאמה מלאה קודם ובתוכה
+ * החדשה. "widen": אין, ושם האזור לא זוהה - הקורא חוזר לכל העיר. null: כשל.
+ */
+async function rankedBoardSection(
+  ctx: ToolContext,
+  criteria: BoardCriteria,
+  features: string[],
+  tool: "search_properties" | "client_matches",
+  areaNotFound: boolean,
+): Promise<Record<string, unknown> | "widen" | null> {
+  const run = (c: BoardCriteria, sources: string[], limit: number) =>
+    fetchLiveBoardSearch(ctx.supabase, ctx.agent.id, liveSearchFilters(c, { sources, features }), limit);
+  const [boards, facebook] = await Promise.all([
+    run(criteria, ["yad2", "madlan"], BOARD_CAP),
+    run(criteria, ["facebook"], BOARD_FACEBOOK_CAP),
+  ]);
+  if (!boards) return null;
+  const rows = [boards, facebook]
+    .flatMap((r) => r && r.status === "ok" ? rankedBoardRows(r, criteria.dealType) : [])
+    .map((row) => ({
+      ...row,
+      features_matched: featureNames(row.features_matched),
+      features_unverified: featureNames(row.features_unverified),
+    }));
+  if (!rows.length) {
+    if (areaNotFound) return "widen";
+    if (boards.status !== "none") return boardStatusFields("unavailable");
+    // במקום "אין": כמה מודעות יש אם משנים דבר אחד (מחיר, חדרים, אזור, סוג)
+    const widened = await boardWidenCounts(boardWidenOptions(criteria), async (c) => {
+      const r = await run(c, ["yad2", "madlan"], 1);
+      return r && r.status === "ok" ? Number(r.total) || 0 : 0;
+    });
+    return { ...boardStatusFields("none"), ...boardWidenFields(widened) };
+  }
+  const total = (Number(boards.total) || 0) + (Number(facebook?.total) || 0);
+  const presented = presentBoardListings(rows, total, { buttons: !!ctx.outbox, ranked: true });
+  if (!presented) return boardStatusFields("unavailable");
+  if (ctx.outbox && presented.message) {
+    ctx.pendingBoard = { lines: presented.lines, message: presented.message, tool, logged: presented.logged };
+  }
+  return {
+    ...boardToolFields(presented),
+    ...boardStatusFields("matches"),
+    ...boardVerifyFields(boardUnverified(presented)),
+    board_order_note: "סדר מודעות הלוחות: קודם אלה שעונות על הכול (score 100), מהחדשה לישנה, ואחריהן החלקיות. אל תמייני מחדש.",
   };
 }
 
