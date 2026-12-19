@@ -7998,6 +7998,9 @@ let freeTextFeatures = new Set();
   const digits = v => { const n = String(v || '').replace(/[^\d]/g, ''); return n ? Number(n) : null; };
   const fmt = n => n ? Number(n).toLocaleString('he-IL') : '';
   let mode = null;
+  /* העסקה של הפאנל. ‏'all' הוא המצב של הלשונית "כל הנכסים" (v10): שתי העסקאות יחד. עד 19.12.2026
+     הפאנל נפתח שם על "למכירה", ו"הצג" צמצם למכירה חיפוש שלא ביקש עסקה */
+  const panelDeal = () => mode === 'commercial' ? ($('hsCommDeal').value || null) : (mode === 'all' ? null : mode);
 
   function fillSelect(sel, opts, value){
     sel.innerHTML = opts.map(([v, l]) => `<option value="${escAttr(v)}">${escAttr(l)}</option>`).join('');
@@ -8082,7 +8085,7 @@ let freeTextFeatures = new Set();
     const commercial = mode === 'commercial';
     const types = [...sel.types], hoods = [...sel.hoods];
     const num = id => { const v = digits($(id).value); return v ? Number(v) : null; };
-    const p = { deal: commercial ? ($('hsCommDeal').value || null) : mode, priceMax: num('hsPriceMax'), priceMin: num('hsPriceMin') };
+    const p = { deal: panelDeal(), priceMax: num('hsPriceMax'), priceMin: num('hsPriceMin') };
     if (types.length) p.types = types; else { p.type = commercial ? 'commercial' : 'any'; p.types = null; }
     if (hoods.length) p.hoods = hoods; else { p.area = $('hsCity').value || 'all'; p.hoods = null; }
     p.rooms = null; p.roomsIn = !commercial && sel.rooms.size ? [...sel.rooms].map(Number) : [];
@@ -8167,8 +8170,7 @@ let freeTextFeatures = new Set();
     toggle.setAttribute('aria-expanded', String(open));
     if (open){
       // ‏v10: לפי הלשונית שנבחרה (כולל מסחרי), כי שורת העסקה מוסתרת
-      // "כל הנכסים" אינה מצב של הפאנל - נפתח על "למכירה"
-      const tab = v10On() && document.querySelector('[data-v10-deal][aria-selected="true"]:not([data-v10-deal="all"])');
+      const tab = v10On() && document.querySelector('[data-v10-deal][aria-selected="true"]');
       if (tab) { if (mode !== tab.dataset.v10Deal) setMode(tab.dataset.v10Deal); }
       else if (!mode) setMode(sentence.state?.().deal === 'rent' ? 'rent' : 'sale');
       pills.find(b => b.dataset.hsDeal === mode)?.focus({ preventScroll:true });
@@ -8176,7 +8178,7 @@ let freeTextFeatures = new Set();
   });
 
   // ‏v10: בלי שורת העסקה הכפולה - הפאנל הפתוח עוקב אחרי הלשונית שנבחרה
-  document.querySelectorAll('[data-v10-deal]:not([data-v10-deal="all"])').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('[data-v10-deal]').forEach(t => t.addEventListener('click', () => {
     if (v10On() && !wrap.classList.contains('is-collapsed') && mode !== t.dataset.v10Deal) setMode(t.dataset.v10Deal);
   }));
 
@@ -8197,7 +8199,7 @@ let freeTextFeatures = new Set();
        נבחרה עסקה בשדה "השכרה או מכירה", שמופיע רק במסחרי. עד אוקטובר 2026
        הבחירה הזו הייתה רק בחלון הסינון המתקדם. */
     const commercial = mode === 'commercial';
-    const deal = commercial ? ($('hsCommDeal').value || null) : mode;
+    const deal = panelDeal();
     const area = $('hsHood').value || $('hsCity').value || 'all';
     if (v10On()){
       const types = [...sel.types], hoods = [...sel.hoods];
@@ -8238,7 +8240,7 @@ let freeTextFeatures = new Set();
   function syncPanelDeal(){
     if (!sentence || !sentence.loaded() || !mode) return;
     const commercial = mode === 'commercial';
-    const deal = commercial ? ($('hsCommDeal').value || null) : mode;
+    const deal = panelDeal();
     sentence.patch({ deal, type: $('hsType').value || (commercial ? 'commercial' : 'any') });
     syncSearchStateFromSentence(sentence.state());
   }
