@@ -169,8 +169,9 @@ async function captured(sb: Sb, jobId: string, upgrade: boolean) {
 }
 
 // שלב 4: פנורמה אחת, ניסיון אחד. העובד קורא לזה במקביל (כמה נקודות יחד) ומחכה לתשובה: ~60 שניות.
-// הניסיון השני (attempt 2) מוסיף את העובדות מהמודל (roomNotes). ההחלטה מתי לנסות שוב היא של העובד,
-// כי הוא זה שמודד את הקווים.
+// שני הניסיונות נושאים את העובדות מהמודל (roomNotes): בריצה הראשונה על דירה 19 (19.12.2026) ניסיון בלי
+// עובדות הפך מראה לחלון ועבר את בדיקת הקווים. ניסיון שני הוא הגרלה נוספת, וההחלטה מתי היא של העובד.
+// attempt קובע רק את שם הקובץ.
 async function upgrade(sb: Sb, jobId: string, body: Record<string, unknown>) {
   const shotId = String(body.shot || ""), attempt = Number(body.attempt);
   if (!SHOT_ID.test(shotId) || (attempt !== 1 && attempt !== 2)) return json({ error: "missing_fields" }, 400);
@@ -186,7 +187,7 @@ async function upgrade(sb: Sb, jobId: string, body: Record<string, unknown>) {
   const { data: raw, error: dErr } = await sb.storage.from(BUCKET).download(rawFile(job.property_id, jobId, shot.id));
   if (dErr || !raw) return json({ error: "raw_missing" }, 422);
   // העיר נקבעה ב-job_data, אותה עיר שממנה Plan3D צייר את הנוף בגולמית
-  const out = await upgradePano(new Uint8Array(await raw.arrayBuffer()), promptFor(shot.id, job.city || "", attempt === 2 ? roomNotes(shot) : ""), key);
+  const out = await upgradePano(new Uint8Array(await raw.arrayBuffer()), promptFor(shot.id, job.city || "", roomNotes(shot)), key);
   if (!out.ok) return json({ error: out.error }, 502);
   const path = upFile(job.property_id, jobId, shot.id, attempt);
   const { error: upErr } = await sb.storage.from(BUCKET).upload(path, out.bytes, { contentType: "image/jpeg", upsert: true });
