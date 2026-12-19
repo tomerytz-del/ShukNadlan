@@ -4567,9 +4567,11 @@ async function boardSection(
   // המנוע של ה-CRM (_board_search_core): אותן מודעות ואותו סדר כמו "חיפוש בלוחות".
   // כשל (או מיגרציה שעוד לא רצה) - השאילתה הישירה למטה.
   if (ranked) {
-    const fromCore = await rankedBoardSection(ctx, criteria, filters.features, tool, areaNotFound);
+    const fromCore = await rankedBoardSection(ctx, criteria, filters.features, tool, areaNotFound, shouldAttachBoardListings(filters));
     if (fromCore === "widen") return widenToCity();
     if (fromCore) return { ...fromCore, ...areaFields, ...(fromCore.board_status === "matches" ? dropFields : {}) };
+    // השאילתה הישירה אינה בודקת מאפיינים: מאפיין שנשאל - לא מציגים ממנה
+    if (!shouldAttachBoardListings(filters)) return boardStatusFields("skipped_feature");
   }
   // יד2 ומדלן נשארים חמשת המקומות. פייסבוק נשאל בנפרד ומצטרף אחריהם.
   const [boards, facebook] = await Promise.all([
@@ -4625,27 +4627,31 @@ async function rankedBoardSection(
   features: readonly unknown[] | null | undefined,
   tool: "search_properties" | "client_matches",
   areaNotFound: boolean,
+  withFacebook: boolean,
 ): Promise<Record<string, unknown> | "widen" | null> {
-  const run = (c: BoardCriteria, sources: string[], limit: number) =>
-    fetchLiveBoardSearch(ctx.supabase, ctx.agent.id, liveSearchFilters(c, { sources, features }), limit);
+  const run = (c: BoardCriteria, limit: number) =>
+    fetchLiveBoardSearch(ctx.supabase, ctx.agent.id, liveSearchFilters(c, { sources: ["yad2", "madlan"], features }), limit);
+  // פייסבוק נשאר בשאילתה הישירה: רוב הפוסטים בלי מחיר (8 מתוך 13, 19.12.2026),
+  // והמנוע דורש מחיר. היא אינה בודקת מאפיינים, ולכן לא כשנשאל מאפיין.
   const [boards, facebook] = await Promise.all([
-    run(criteria, ["yad2", "madlan"], BOARD_CAP),
-    run(criteria, ["facebook"], BOARD_FACEBOOK_CAP),
+    run(criteria, BOARD_CAP),
+    withFacebook ? fetchBoardListings(ctx.supabase, criteria, ["facebook"]) : Promise.resolve(null),
   ]);
   if (!boards) return null;
-  const rows = [boards, facebook]
-    .flatMap((r) => r && r.status === "ok" ? rankedBoardRows(r, criteria.dealType) : [])
-    .map((row) => ({
+  const rows = [
+    ...(boards.status === "ok" ? rankedBoardRows(boards, criteria.dealType) : []).map((row) => ({
       ...row,
       features_matched: featureNames(row.features_matched),
       features_unverified: featureNames(row.features_unverified),
-    }));
+    })),
+    ...(facebook?.rows || []).slice(0, BOARD_FACEBOOK_CAP),
+  ];
   if (!rows.length) {
     if (areaNotFound) return "widen";
     if (boards.status !== "none") return boardStatusFields("unavailable");
     // במקום "אין": כמה מודעות יש אם משנים דבר אחד (מחיר, חדרים, אזור, סוג)
     const widened = await boardWidenCounts(boardWidenOptions(criteria), async (c) => {
-      const r = await run(c, ["yad2", "madlan"], 1);
+      const r = await run(c, 1);
       return r && r.status === "ok" ? Number(r.total) || 0 : 0;
     });
     return { ...boardStatusFields("none"), ...boardWidenFields(widened) };

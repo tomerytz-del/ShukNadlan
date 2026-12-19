@@ -101,7 +101,9 @@ begin
     from public.listing_inventory i
    where i.removed_at is null
      and i.deal_type = p_client.deal_type
-     and i.city_id = any (v_city_ids);
+     and i.city_id = any (v_city_ids)
+     -- אותם מקורות של החיפוש: פוסט בפייסבוק אינו "יש מלאי ביד2 ובמדלן"
+     and (cardinality(v_sources) = 0 or i.source = any (v_sources));
   if v_stock = 0 then
     return jsonb_build_object('status', 'unavailable');
   end if;

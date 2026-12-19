@@ -580,7 +580,7 @@ check("שירדו מהלוח: ביד2 ומדלן בלבד, וכשל הוא unava
     !("required_features" in liveSearchFilters(crit, { sources: ["facebook"] })) && !("listing_ids" in liveSearchFilters(crit, { sources: ["facebook"] })));
   check("מסחרי נשאר בשאילתה הישירה; מגרשים וסטודיו אינם מסחרי",
     boardCommercialAsked(["משרדים"]) && boardCommercialAsked(["דירה", "מסחרי"]) &&
-    !boardCommercialAsked(["מגרשים"]) && !boardCommercialAsked(["סטודיו/לופט", "דירה"]) && !boardCommercialAsked([]));
+    !boardCommercialAsked(["מגרשים"]) && !boardCommercialAsked(["סטודיו/לופט", "דירה"]) && !boardCommercialAsked([]) && boardCommercialAsked(["כללי"]));
   const calls: Record<string, unknown>[] = [];
   const db = (data: unknown, error: { message?: string } | null = null) => ({
     rpc(fn: string, args: Record<string, unknown>) { calls.push({ fn, ...args }); return Promise.resolve({ data, error }); },
@@ -617,6 +617,9 @@ check("שירדו מהלוח: ביד2 ומדלן בלבד, וכשל הוא unava
     /if \(ranked\) \{\s*const fromCore = await rankedBoardSection\(/.test(agent) &&
     /if \(!ranked && !shouldAttachBoardListings\(filters\)\) return boardStatusFields\("skipped_feature"\)/.test(agent) &&
     /return \{ \.\.\.boardStatusFields\("none"\), \.\.\.boardWidenFields\(widened\) \}/.test(agent));
+  check("גבריאלה: כשהמנוע נכשל, מאפיין שנשאל עדיין חוסם את השאילתה הישירה; פייסבוק בשאילתה הישירה",
+    /\/\/ השאילתה הישירה אינה בודקת מאפיינים[^\n]*\n\s*if \(!shouldAttachBoardListings\(filters\)\) return boardStatusFields\("skipped_feature"\)/.test(agent) &&
+    /withFacebook \? fetchBoardListings\(ctx\.supabase, criteria, \["facebook"\]\)/.test(agent));
 }
 
 if (failed) {

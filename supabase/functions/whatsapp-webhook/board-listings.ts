@@ -1009,7 +1009,7 @@ export function liveSearchFilters(
  */
 const BOARD_COMMERCIAL_TYPES = new Set([
   "מסחרי", "משרדים", "חנויות/שטח מסחרי", "מבני תעשייה", "אולמות", "חלל עבודה משותף",
-  "בניין משרדים", "מחסנים", "מחסן", "חניון", "בית מלון", "קליניקות", "מרלו״ג/מרכז לוגיסטי",
+  "בניין משרדים", "מחסנים", "מחסן", "חניון", "בית מלון", "קליניקות", "מרלו״ג/מרכז לוגיסטי", "כללי",
 ]);
 
 export function boardCommercialAsked(types: readonly string[]): boolean {

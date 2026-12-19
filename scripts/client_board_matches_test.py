@@ -228,6 +228,10 @@ def free_search():
              '{{"cities":["עפולה"],"deal_type":"sale","property_types":["דירה"],"max_price":10}}'::jsonb, 5) as r) s"""),
            "none|" + psql("select count(*) from public.listing_inventory where removed_at is null and deal_type = 'sale' "
                           f"and city_id = '{CITY}'"), "אין: עם מלאי העיר, כדי להציע להרחיב")
+    expect(psql(f"""select public._board_search_core('{A1}',
+             '{{"cities":["עפולה"],"deal_type":"sale","property_types":["דירה"],"max_price":10,"sources":["madlan"]}}'::jsonb, 5) ->> 'stock'"""),
+           psql("select count(*) from public.listing_inventory where removed_at is null and deal_type = 'sale' "
+                f"and city_id = '{CITY}' and source = 'madlan'"), "המלאי לפי המקורות שנשאלו")
     expect(psql(f"""select (public._board_search_core('{A1}', '{{"cities":["עפולה"],"deal_type":"sale"}}'::jsonb, 5) ? 'top_count')::text"""),
            "false", "בלי top_count: ההסבר על סדר לפי ציון אינו נכון כאן")
     expect(urls('{"cities":["עפולה"],"deal_type":"x"}'), "invalid_filters", "סוג עסקה לא תקין")
