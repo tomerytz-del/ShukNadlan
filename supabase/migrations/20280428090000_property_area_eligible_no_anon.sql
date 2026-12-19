@@ -8,9 +8,10 @@
 -- ‏/rest/v1/rpc/property_area_eligible לכל אחד/ת, עם דגל "המיקום של הנכס מדויק"
 -- לכל מזהה, והסוכן התפעולי דיווח עליה (anon_secdef_unguarded, בינוני).
 --
--- authenticated ו-service_role נשארים: העורך ב-/area3d מחובר, ו-property_area_get
--- ו-property_area_save נשענות על הרשאת הבעלים ולא על זו.
+-- גם authenticated יוצא: אף לקוח אינו קורא לה ישירות (העורך ב-/area3d קורא ל-
+-- property_area_get ו-property_area_save, ה-CRM ל-property_area_eligible_ids),
+-- ושלושתן SECURITY DEFINER ונשענות על הרשאת הבעלים. נשאר service_role בלבד.
 -- ============================================================================
 
 revoke all on function public.property_area_eligible(uuid) from public, anon, authenticated;
-grant execute on function public.property_area_eligible(uuid) to authenticated, service_role;
+grant execute on function public.property_area_eligible(uuid) to service_role;
