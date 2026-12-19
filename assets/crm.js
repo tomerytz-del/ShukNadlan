@@ -4225,44 +4225,109 @@ document.getElementById('addRssSourceBtn').addEventListener('click', async ()=>{
    היחיד ביניהם, ושני כפתורי השמירה נבדלים רק בסטטוס שהם שולחים. */
 const ARTICLES_BUCKET = 'property-images'; // אותו bucket ציבורי; הנתיב מפריד בין נכסים לכתבות
 let articleState = { editingId:null, cover:null, pendingDeletes:[] };
-/* false אחרי שהמסד ענה שהעמודה market_slug עוד אינה קיימת. השמירה אז
-   בלי השדה, והכתבה נשארת בברירת המחדל (עפולה והעמק) כשהמיגרציה רצה. */
-let articleMarketKnown = true;
+/* false אחרי שהמסד ענה ש-article_markets / is_all_markets /
+   set_article_markets עוד אינם קיימים (האתר עולה לפני המיגרציה
+   20280426090000). השמירה אז רק עם market_slug הראשי, כמו קודם. */
+let articleMultiKnown = true;
 
-function articleMarketMissing(error){
-  return /market_slug/.test(String(error && error.message || '') + String(error && error.code || ''));
+/* רק קודים של אובייקט חסר. שגיאת RLS או check על article_markets נושאת
+   גם היא את שם הטבלה, ואסור לה לכבות את השמירה לכמה שווקים. PGRST200
+   (אין קשר ל-embed) ו-42703 (עמודה חסרה) כלליים, ולכן גם השם בהודעה. */
+function articleMultiMissing(error){
+  if (rpcMissing(error) || isMissingTableError(error)) return true;
+  const code = error && error.code;
+  return (code === 'PGRST200' || code === '42703') &&
+    /article_markets|is_all_markets/.test(String(error.message || ''));
 }
 
-function fillArticleMarketSelect(selected){
-  const sel = document.getElementById('arMarket');
-  if (!sel) return;
-  const want = selected || sel.value || 'afula-emek';
-  const list = (window.ShukMarkets && window.ShukMarkets.list) || [];
-  if (list.length){
-    sel.replaceChildren();
-    list.filter(m => m && m.slug && m.label).forEach(m => {
-      const opt = document.createElement('option');
-      opt.value = m.slug;
-      opt.textContent = m.label;
-      sel.appendChild(opt);
-    });
+function articleMarketBox(m, checked){
+  const label = document.createElement('label');
+  label.className = 'checkbox-item';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.value = m.slug;
+  input.checked = checked;
+  label.append(input, ' ' + (m.label || m.slug));
+  return label;
+}
+
+/* pick = { all, slugs }, והראשון ב-slugs הוא השוק הראשי השמור. בלי pick
+   (רענון הרשימה) נשאר מה שמסומן עכשיו בטופס. */
+function fillArticleMarketPicker(pick){
+  const cur = pick || readArticleMarketPicker();
+  const liveBox = document.getElementById('arMarkets');
+  const soonBox = document.getElementById('arMarketsSoonList');
+  const soonWrap = document.getElementById('arMarketsSoon');
+  const allBox = document.getElementById('arAllMarkets');
+  if (!liveBox || !allBox) return;
+  liveBox.dataset.primary = cur.slugs[0] || '';
+  const want = new Set(cur.slugs);
+  const list = ((window.ShukMarkets && window.ShukMarkets.list) || []).filter(m => m && m.slug && m.label);
+  const known = list.length ? list : [{ slug:'afula-emek', label:'עפולה והעמק', live:true }];
+  // שוק שמור שאינו ברשימה (נמחק או שגוי) נשאר גלוי, כדי שלא יימחק בשמירה בלי שראו אותו
+  want.forEach(slug => { if (!known.some(m => m.slug === slug)) known.push({ slug, label:slug, live:true }); });
+  const live = known.filter(m => m.live);
+  const soon = known.filter(m => !m.live);
+  liveBox.replaceChildren(...live.map(m => articleMarketBox(m, want.has(m.slug))));
+  if (soonBox) soonBox.replaceChildren(...soon.map(m => articleMarketBox(m, want.has(m.slug))));
+  if (soonWrap){
+    soonWrap.hidden = !soon.length;
+    // שוק שעוד לא נפתח ומסומן לא נשאר מוסתר בתוך הקיפול. ברענון בלי pick
+    // הקיפול נשאר כמו שהמשתמש/ת השאיר/ה אותו.
+    const soonPicked = soon.some(m => want.has(m.slug));
+    if (pick || soonPicked) soonWrap.open = soonPicked;
   }
-  if (![...sel.options].some(o => o.value === want)){
-    const opt = document.createElement('option');
-    opt.value = want;
-    opt.textContent = want;
-    sel.appendChild(opt);
-  }
-  sel.value = want;
-  sel.disabled = !articleMarketKnown;
+  allBox.checked = cur.all;
+  syncArticleMarketPicker();
+}
+
+/* "כל השווקים" משבית את תיבות השווקים ומשאיר את הסימון שלהן, כדי שביטול
+   יחזיר את הבחירה הקודמת. בלי המיגרציה אין "כל השווקים" ואין יותר משוק
+   אחד: הטופס שומר רק את השוק הראשי. */
+function syncArticleMarketPicker(){
+  const allBox = document.getElementById('arAllMarkets');
+  if (!allBox) return;
+  allBox.disabled = !articleMultiKnown;
+  if (!articleMultiKnown) allBox.checked = false;
+  document.querySelectorAll('#arMarkets input, #arMarketsSoonList input').forEach(input => {
+    input.disabled = allBox.checked;
+  });
   const note = document.getElementById('arMarketNote');
-  if (note) note.hidden = articleMarketKnown;
+  if (note) note.hidden = articleMultiKnown;
 }
 
-function ensureArticleMarkets(selected){
-  const ready = window.crmNeed ? crmNeed('markets') : Promise.resolve();
-  return ready.then(() => fillArticleMarketSelect(selected), () => fillArticleMarketSelect(selected));
+function readArticleMarketPicker(){
+  const allBox = document.getElementById('arAllMarkets');
+  /* סדר התצוגה (שווקים חיים קודם), חוץ מהשוק הראשי השמור שנשאר ראשון כל
+     עוד הוא מסומן: הוספת שוק לכתבה אינה מזיזה אותה מהשוק שלה באתר, שעדיין
+     מסנן לפי market_slug. */
+  const slugs = [...getCheckedValues('arMarkets'), ...getCheckedValues('arMarketsSoonList')];
+  const box = document.getElementById('arMarkets');
+  const primary = box && box.dataset.primary;
+  if (primary && slugs.includes(primary)) slugs.sort((a, b) => (b === primary) - (a === primary));
+  return { all: !!(allBox && allBox.checked), slugs };
 }
+
+function ensureArticleMarkets(pick){
+  const ready = window.crmNeed ? crmNeed('markets') : Promise.resolve();
+  return ready.then(() => fillArticleMarketPicker(pick), () => fillArticleMarketPicker(pick));
+}
+
+/* השווקים של כתבה כפי שנטענה: article_markets, ואם אין (שורה לפני
+   המיגרציה, או בלי ה-embed) - market_slug. */
+function articleMarketsOf(article){
+  const rows = Array.isArray(article.article_markets) ? article.article_markets : [];
+  const slugs = rows.map(r => r && r.market_slug).filter(Boolean);
+  // השוק הראשי ראשון: זה מה ש-fillArticleMarketPicker שומר כראשי
+  if (article.market_slug){
+    const i = slugs.indexOf(article.market_slug);
+    if (i > 0) slugs.splice(i, 1);
+    if (i !== 0) slugs.unshift(article.market_slug);
+  }
+  return { all: !!article.is_all_markets, slugs };
+}
+
+document.getElementById('arAllMarkets').addEventListener('change', syncArticleMarketPicker);
 
 function articleMarketLabel(slug){
   const m = window.ShukMarkets && window.ShukMarkets.bySlug && window.ShukMarkets.bySlug(slug);
@@ -4343,7 +4408,7 @@ function resetArticleForm(){
   ['arTitle','arSubtitle','arCategory','arBody','arAuthor'].forEach(id=>{
     document.getElementById(id).value = '';
   });
-  fillArticleMarketSelect('afula-emek');
+  fillArticleMarketPicker({ all:false, slugs:['afula-emek'] });
   document.getElementById('arSaveBtn').textContent = 'שמירה כטיוטה';
   document.getElementById('arPublishBtn').textContent = 'שמירה ופרסום';
   document.getElementById('arCancelBtn').hidden = true;
@@ -4364,7 +4429,7 @@ function startArticleEdit(article){
   document.getElementById('arCategory').value = article.category || '';
   document.getElementById('arBody').value     = article.body || '';
   document.getElementById('arAuthor').value   = article.author_name || '';
-  ensureArticleMarkets(article.market_slug || 'afula-emek');
+  ensureArticleMarkets(articleMarketsOf(article));
   // כתבה שכבר פורסמה נשמרת בחזרה כמפורסמת — הכפתור השני הוא "עדכון", לא
   // "פרסום", כדי שלא ייראה כאילו הוא מפרסם משהו בפעם הראשונה
   const published = article.status === 'published';
@@ -4396,6 +4461,8 @@ async function uploadArticleCover(blob){
 async function saveArticle(status){
   const title = document.getElementById('arTitle').value.trim();
   if (!title){ showToast('נדרשת כותרת לכתבה'); return; }
+  const pick = readArticleMarketPicker();
+  if (!pick.all && !pick.slugs.length){ showToast('יש לבחור לפחות שוק אחד, או "כל השווקים"'); return; }
 
   const saveBtn = document.getElementById('arSaveBtn');
   const publishBtn = document.getElementById('arPublishBtn');
@@ -4418,12 +4485,25 @@ async function saveArticle(status){
       cover_url:   coverUrl,
       status,
     };
-    const marketSel = document.getElementById('arMarket');
-    if (articleMarketKnown && marketSel) payload.market_slug = marketSel.value || 'afula-emek';
+    payload.market_slug = pick.slugs[0] || 'afula-emek';
     if (!articleState.editingId) payload.created_by = currentAgent ? currentAgent.id : null;
 
-    let error = await articleWrite(payload, articleState.editingId);
+    const { error, id } = await articleWrite(payload, articleState.editingId);
     if (error) throw error;
+    if (articleMultiKnown && id){
+      const { error: mErr } = await sb.rpc('set_article_markets', {
+        p_article_id: id, p_market_slugs: pick.slugs, p_all: pick.all,
+      });
+      if (mErr && articleMultiMissing(mErr)){
+        // הכתבה נשמרה עם השוק הראשי; השאר יחכו למיגרציה
+        articleMultiKnown = false;
+        syncArticleMarketPicker();
+      } else if (mErr){
+        // הכתבה עצמה נשמרה: עוברים לעריכה שלה כדי שהשווקים לא יאבדו בטופס
+        articleState.editingId = id;
+        throw mErr;
+      }
+    }
 
     // התמונות שהוחלפו נמחקות רק עכשיו, אחרי שהשורה כבר לא מצביעה עליהן
     if (articleState.pendingDeletes.length){
@@ -4441,21 +4521,13 @@ async function saveArticle(status){
   }
 }
 
-/* כתיבה לכתבה. אם market_slug עוד אין במסד, שומרים בלי השדה פעם אחת
-   כדי שהטופס לא יישבר בחלון שבין האתר למיגרציה. */
+/* כתיבה לכתבה. market_slug הוא השוק הראשי; בלי המיגרציה של כמה שווקים
+   הוא כל השיוך. החזרה כוללת את המזהה, ל-set_article_markets. */
 async function articleWrite(payload, id){
-  const run = (body) => id
-    ? sb.from('articles').update(body).eq('id', id)
-    : sb.from('articles').insert(body);
-  let { error } = await run(payload);
-  if (error && payload.market_slug && articleMarketMissing(error)){
-    articleMarketKnown = false;
-    fillArticleMarketSelect(payload.market_slug);
-    const rest = { ...payload };
-    delete rest.market_slug;
-    ({ error } = await run(rest));
-  }
-  return error;
+  const { data, error } = id
+    ? await sb.from('articles').update(payload).eq('id', id)
+    : await sb.from('articles').insert(payload).select('id').single();
+  return { error, id: id || (data && data.id) || null };
 }
 
 document.getElementById('articleForm').addEventListener('submit', (e)=>{
@@ -7893,15 +7965,17 @@ async function loadArticlesAdmin(){
 
   await ensureArticleMarkets();
   const articleCols = 'id, slug, title, subtitle, category, cover_url, body, author_name, status, published_at, updated_at';
-  let { data, error } = await sb
-    .from('articles')
-    .select(articleCols + ', market_slug')
-    .order('updated_at', { ascending:false });
-  if (error && articleMarketMissing(error)){
-    articleMarketKnown = false;
-    fillArticleMarketSelect();
-    ({ data, error } = await sb.from('articles').select(articleCols).order('updated_at', { ascending:false }));
+  const listQuery = (cols) => sb.from('articles').select(cols).order('updated_at', { ascending:false });
+  let data = null, error = null;
+  if (articleMultiKnown){
+    ({ data, error } = await listQuery(articleCols + ', market_slug, is_all_markets, article_markets(market_slug)'));
+    if (error && articleMultiMissing(error)){
+      articleMultiKnown = false;
+      error = null;
+    }
   }
+  if (!articleMultiKnown) ({ data, error } = await listQuery(articleCols + ', market_slug'));
+  syncArticleMarketPicker();
 
   if (error){
     // 42P01 = הטבלה לא קיימת עדיין — כלומר המיגרציה טרם הורצה בפרויקט
@@ -7946,12 +8020,13 @@ async function loadArticlesAdmin(){
       cat.textContent = article.category;
       head.appendChild(cat);
     }
-    if (article.market_slug){
+    const markets = articleMarketsOf(article);
+    (markets.all ? ['כל השווקים'] : markets.slugs.map(articleMarketLabel)).forEach(text => {
       const mkt = document.createElement('span');
       mkt.style.cssText = 'font-size:.66rem;font-weight:800;background:var(--paper);color:var(--ink-soft);padding:2px 7px;border-radius:5px';
-      mkt.textContent = articleMarketLabel(article.market_slug);
+      mkt.textContent = text;
       head.appendChild(mkt);
-    }
+    });
     row.appendChild(head);
 
     if (article.subtitle){
