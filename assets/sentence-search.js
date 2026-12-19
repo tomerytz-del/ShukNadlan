@@ -169,13 +169,16 @@
         if (al && als.indexOf(al) < 0) als.push(al);
       });
       (g.member_names || []).forEach(function (name) {
-        if (!name) return;
-        var cur = byCity[name] || (byCity[name] = []);
+        // ‏"רם-און" ביישובים, "רם און" בנכס: מקף הוא רווח (‏cityKey), כמו city_name_key במסד
+        var ck = cityKey(name);
+        if (!ck) return;
+        var cur = byCity[ck] || (byCity[ck] = []);
         als.forEach(function (al) { if (cur.indexOf(al) < 0) cur.push(al); });
       });
     });
     return byCity;
   }
+  function cityKey(name) { return SC.areaKey(name); }
   function pushAlias(index, target, al) {
     var k = SC.areaKey(al);
     if (k.length < 2) return;
@@ -202,15 +205,16 @@
     var list = Object.keys(hoods).map(function (k) { return hoods[k]; });
     list.forEach(function (a) { a.aliases = byHood[a.key.slice(5)] || []; });
     cityNames.slice(1).forEach(function (c) {
-      list.push({ key: 'city:' + c, label: c, count: cities[c], aliases: aliasByCity[c] || [] });
+      list.push({ key: 'city:' + c, label: c, count: cities[c], aliases: aliasByCity[cityKey(c)] || [] });
     });
     // stop: "בעפולה" הוא כל השוק ולא עפולה עלית (מילה מזהה, SearchCore.areaIndex)
     var index = SC.areaIndex(list.map(function (a) { return { target: a.key, label: a.label, aliases: a.aliases }; }), { stop: [mainCity] });
     // היישוב העיקרי אינו city: (השם שלו הוא "כל השוק"). אם הוא חבר בקבוצה,
     // הכינויים של הקבוצה עדיין מגיעים אליו, בלי שהשם עצמו יגנוב את "כל השוק".
-    if (mainCity && aliasByCity[mainCity] && aliasByCity[mainCity].length &&
+    var mainAliases = mainCity ? aliasByCity[cityKey(mainCity)] : null;
+    if (mainAliases && mainAliases.length &&
         !list.some(function (a) { return a.key === 'city:' + mainCity; })) {
-      aliasByCity[mainCity].forEach(function (al) { pushAlias(index, 'city:' + mainCity, al); });
+      mainAliases.forEach(function (al) { pushAlias(index, 'city:' + mainCity, al); });
     }
     // נכס בלי שכונה: ‏sales_area דרך אותו מפענח - ונספר באזור שזוהה
     (props || []).forEach(function (p) {
@@ -726,12 +730,25 @@
     (places || []).forEach(function (pl) {
       // היישוב העיקרי של השוק הוא "הכול" ולא עיר בלי נכסים - גם לפני שהמלאי נטען
       if (pl.here && pl.main) return;
-      var n = norm(pl.name);
-      [n, n.replace(/קריית/g, 'קרית')].forEach(function (v) {
-        if (v.length > bestLen && hasWord(t, v)) { best = pl; bestLen = v.length; }
+      // ‏aliases - כינויי העיר מהמסד ("יבניאל" ← יבנאל), ‏setProperties(extra.cityAliases)
+      [pl.name].concat(pl.aliases || []).forEach(function (name) {
+        var n = norm(name);
+        [n, n.replace(/קריית/g, 'קרית')].forEach(function (v) {
+          if (v.length > bestLen && hasWord(t, v)) { best = pl; bestLen = v.length; }
+        });
       });
     });
     return best;
+  }
+
+  /* ‏rows - ‏[{ city, alias }] מ-city_aliases_public. כינוי נכנס רק לעיר שכבר
+     ברשימה (‏places ב-markets.js); עיר שאינה בה נשארת לא מזוהה כמו קודם. */
+  function setPlaceAliases(places, rows) {
+    var by = {};
+    (rows || []).forEach(function (r) {
+      if (r && r.city && r.alias) (by[cityKey(r.city)] = by[cityKey(r.city)] || []).push(r.alias);
+    });
+    (places || []).forEach(function (pl) { pl.aliases = by[cityKey(pl.name)] || []; });
   }
 
   /* מה שהשורה "הבנתי" מוסיפה על עיר שזוהתה בלי נכסים במלאי של הדף.
@@ -741,6 +758,19 @@
     if (count === null || count === undefined) return place.here ? '' : 'מחפשים נכסים ב' + place.name + '…';
     if (!count) return 'אין כרגע נכסים ב' + place.name;
     return (count === 1 ? 'נכס אחד' : count + ' נכסים') + ' ב' + place.name + ' - מחוץ ל' + (marketLabel || 'אזור הזה');
+  }
+
+  /* הקישור לשוק של העיר ("יבנאל" באתר של עפולה ← טבריה והכנרת), לשוק חי בלבד.
+     יש נכסים בעיר - אותו חיפוש שם; אין - אותו חיפוש בלי העיר, כלומר כל השוק
+     ההוא, כדי שהקישור לא יוביל לעוד דף ריק. ‏null כשאין לאן. */
+  function placeLink(place, count, st, areas, ctx) {
+    var m = place && !place.here && place.market;
+    if (!m || !m.live || !m.path) return null;
+    var qs = toParams(count ? st : applyPatch(st, { area: 'all' }), areas, ctx);
+    return {
+      href: m.path + (qs ? '?' + qs : ''),
+      text: (count ? 'לחיפוש הזה באתר של ' : 'לנכסים באתר של ') + m.label,
+    };
   }
 
   /* "הבנתי: שכירות · גבעת המורה · 4 חדרים · עד ₪5,500" - מה שהפירוש שינה,
@@ -1114,7 +1144,7 @@
     areaLabel: areaLabel, matches: matches, filter: filter, applyPatch: applyPatch,
     slotsFor: slotsFor, options: options, nextSlot: nextSlot, slotOrder: slotOrder, stepOf: stepOf,
     nextOpenSlot: nextOpenSlot, SLOT_TITLES: SLOT_TITLES, widenHint: widenHint, rollLabels: rollLabels,
-    parse: parse, compileQuery: compileQuery, parsedNote: parsedNote, placeNote: placeNote, featuresNote: featuresNote, sentenceText: sentenceText,
+    parse: parse, compileQuery: compileQuery, parsedNote: parsedNote, placeNote: placeNote, placeLink: placeLink, setPlaceAliases: setPlaceAliases, featuresNote: featuresNote, sentenceText: sentenceText,
     fromParams: fromParams, resolveArea: resolveArea, joinSpeech: joinSpeech, toParams: toParams, parseRooms: parseRooms,
     advancedFromParams: advancedFromParams, typesLabel: typesLabel, hoodsLabel: hoodsLabel, roomsInLabel: roomsInLabel,
     spokenNumbers: spokenNumbers, applySearchToUrl: applySearchToUrl,
@@ -1631,7 +1661,19 @@
           if (parsedText !== text) { submitAfterAway = false; return; }   // הגולש/ת כבר כתב/ה משהו אחר
           change(patch, 'freetext');
           applyFeats();
-          noteEl.textContent = heardAway + '. ' + placeNote(pl, filter(props, st, ctx).length, ctx.marketLabel);
+          var awayCount = filter(props, st, ctx).length;
+          noteEl.textContent = heardAway + '. ' + placeNote(pl, awayCount, ctx.marketLabel);
+          /* לא רק תוצאות בתוך הדף: לעיר הזו יש אתר משלה. הקישור הוא ילד של
+             השורה, ולכן כל textContent הבא מנקה אותו יחד איתה. */
+          var link = placeLink(pl, awayCount, st, areas, ctx);
+          if (link) {
+            var a = document.createElement('a');
+            a.href = link.href;
+            a.textContent = link.text;
+            a.style.cssText = 'font-weight:600;text-decoration:underline;color:inherit;white-space:nowrap';
+            noteEl.appendChild(document.createTextNode(' · '));
+            noteEl.appendChild(a);
+          }
           if (submitAfterAway) { submitAfterAway = false; finishSubmit(); }
         });
       } else if (fields.length) {
@@ -2145,6 +2187,7 @@
         awayFor = null;
         if (extra && extra.aliases) aliasList = extra.aliases;
         if (extra && extra.groups) groupList = extra.groups;
+        if (extra && extra.cityAliases) setPlaceAliases(opts.places, extra.cityAliases);
         areas = deriveAreas(props, aliasList, groupList);
         ctx.areaIndex = areas.index;
         loaded = true;

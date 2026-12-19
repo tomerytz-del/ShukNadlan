@@ -687,4 +687,44 @@ test('מבואות גלבוע הוא אזור התעשייה מבואות הגל
   assert.deepStrictEqual(emekHits('משרד באזור התעשייה'), ['e3']);
 });
 
+test('רם און בנכס ורם-און ביישובים הם אותו חבר בקבוצה', () => {
+  const props = [P({ id: 'r1', deal_type: 'sale', property_type: 'דירה', rooms: 4, price: 1, city: 'רם און' }),
+    P({ id: 'r2', deal_type: 'sale', property_type: 'דירה', rooms: 4, price: 1 }),
+    P({ id: 'r3', deal_type: 'sale', property_type: 'דירה', rooms: 4, price: 1 })];
+  const areas = C.deriveAreas(props, [], [{ name: 'עמק יזרעאל', aliases: [], member_names: ['עפולה', 'רם-און'] }]);
+  const ctx = { areaIndex: areas.index, marketLabel: 'עפולה והעמק' };
+  const parsed = C.compileQuery('דירה בעמק יזרעאל', C.defaultState(), areas, props, ctx, []);
+  assert.strictEqual(C.filter(props, C.applyPatch(C.defaultState(), parsed.patch), ctx).length, 3);
+});
+
+/* 19.12.2026: "יבניאל" באתר של עפולה. הכינוי מהמסד (city_aliases_public) מזהה את העיר,
+   והשורה "הבנתי" מקבלת קישור לאתר של השוק שלה. */
+const YAVNEEL = () => [
+  { name: 'יבנאל', market: { label: 'טבריה והכנרת', live: true, path: '/tiberias' }, here: false, main: false },
+  { name: 'קצרין', market: { label: 'רמת הגולן', live: false, path: '/golan' }, here: false, main: false },
+  { name: 'עפולה', market: { label: 'עפולה והעמק', live: true, path: '/' }, here: true, main: true },
+];
+test('יבניאל: כינוי העיר מזוהה כעיר משוק אחר, בשם הקנוני', () => {
+  const places = YAVNEEL();
+  assert.strictEqual(C.parse('בית ביבניאל', C.defaultState(), AREAS, places).place, null, 'בלי הכינויים - לא מזוהה');
+  C.setPlaceAliases(places, [{ city: 'יבנאל', alias: 'יבניאל' }, { city: 'עיר אחרת', alias: 'משהו' }]);
+  const res = C.parse('בית ביבניאל', C.defaultState(), AREAS, places);
+  assert.strictEqual(res.place && res.place.name, 'יבנאל');
+  assert.strictEqual(res.patch.area, 'text:יבנאל');
+  assert.strictEqual(res.patch.type, 'house');
+});
+test('קישור לשוק של העיר: עם החיפוש כשיש נכסים, בלי העיר כשאין, ורק לשוק חי', () => {
+  const [yav, katzrin, afula] = YAVNEEL();
+  const st = C.applyPatch(C.defaultState(), { type: 'house', area: 'text:יבנאל' });
+  const withHits = C.placeLink(yav, 3, st, AREAS, CTX);
+  assert.ok(withHits.href.startsWith('/tiberias?'), withHits.href);
+  assert.ok(withHits.href.includes('q=' + encodeURIComponent('יבנאל')), withHits.href);
+  assert.ok(withHits.text.includes('טבריה והכנרת'));
+  const empty = C.placeLink(yav, 0, st, AREAS, CTX);
+  assert.ok(empty.href.startsWith('/tiberias?') && !empty.href.includes('q='), empty.href);
+  assert.notStrictEqual(empty.text, withHits.text);
+  assert.strictEqual(C.placeLink(katzrin, 0, st, AREAS, CTX), null, 'שוק שעוד לא חי');
+  assert.strictEqual(C.placeLink(afula, 0, st, AREAS, CTX), null, 'העיר של השוק הזה');
+});
+
 console.log(passed + ' בדיקות עברו' + (process.exitCode ? ' - ויש כישלונות' : ''));

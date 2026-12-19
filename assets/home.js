@@ -1579,7 +1579,7 @@ async function loadCommercialProperties(){
   /* החיפוש במשפט צריך גם אותם: ראו searchPool. הרשימה הראשית עשויה להגיע אחרי
      (אז היא כבר תכלול אותם) או לפני (אז מרעננים כאן). */
   if (sentence && sentence.loaded() && items !== FALLBACK_COMMERCIAL){
-    sentence.setProperties(searchPool(allActiveProperties), { aliases: hoodAliases, groups: cityGroups });
+    sentence.setProperties(searchPool(allActiveProperties), { aliases: hoodAliases, groups: cityGroups, cityAliases });
   }
 })();
 
@@ -4699,10 +4699,11 @@ let hoodShapes = [];
 // ‏neighborhood_aliases של השוק - נטענים עם השכונות ועוברים לחיפוש במשפט
 let hoodAliases = [];
 let cityGroups = [];
+let cityAliases = [];   // ‏city_aliases_public: "יבניאל" ← יבנאל, לערים משוק אחר (‏findPlace)
 async function loadNeighborhoods(){
   if (!sb) return [];
   try{
-  const [{ data, error }, spec, aliasRes, groupRes] = await Promise.all([
+  const [{ data, error }, spec, aliasRes, groupRes, cityAliasRes] = await Promise.all([
       /* PostgREST חותך ב-1,000 שורות ובטבלה יותר: קוראים בעמודים */
       (async () => {
         const all = [];
@@ -4728,6 +4729,8 @@ async function loadNeighborhoods(){
       /* קבוצות יישובים (חבל תענך). בלי הפונקציה, לפני המיגרציה, החיפוש
          נשאר על שמות הערים עצמן. */
       sb.rpc('city_groups_public').then(r => r, () => ({ data: [] })),
+      /* כינויי ערים. האתר עולה לפני המיגרציה: בלי הפונקציה נשארים שמות הערים עצמם. */
+      sb.rpc('city_aliases_public').then(r => r, () => ({ data: [] })),
     ]);
     if (error) throw error;
     // ‏השכונות של השוק בלבד - אותו כלל של הנכסים (MARKET_FILTER), על city_id
@@ -4736,6 +4739,7 @@ async function loadNeighborhoods(){
     const ids = new Set(rows.map(n => n.id));
     hoodAliases = ((aliasRes && aliasRes.data) || []).filter(a => ids.has(a.neighborhood_id));
     cityGroups = (groupRes && !groupRes.error && groupRes.data) || [];
+    cityAliases = (cityAliasRes && !cityAliasRes.error && cityAliasRes.data) || [];
     return rows;
   } catch(e){
     console.warn('טעינת השכונות נכשלה, ממשיכים בלי גלולות השכונה:', e);
@@ -4923,7 +4927,7 @@ try {
     renderHomeProps(properties);
 
     // החיפוש במשפט מסנן מכאן והלאה את המפה (ראו onSentenceChange)
-    if (sentence) sentence.setProperties(searchPool(properties), { aliases: hoodAliases, groups: cityGroups });
+    if (sentence) sentence.setProperties(searchPool(properties), { aliases: hoodAliases, groups: cityGroups, cityAliases });
     else if (!searchHasRun) renderPropertyGrid(properties);
     renderQuickSearch(properties);
     v10DefaultAll();
