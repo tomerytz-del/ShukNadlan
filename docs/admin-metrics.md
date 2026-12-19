@@ -1,7 +1,7 @@
 # מילון המדדים של ניהול הפלטפורמה
 
 PR 2 בתוכנית "ניהול הפלטפורמה 2.0" (`docs/admin-redesign/v2-plan.md`). המיגרציה
-`20280423090000_admin_metrics_dictionary.sql`.
+`20280427090000_admin_metrics_dictionary.sql`.
 
 ## למה
 
