@@ -153,6 +153,8 @@ function growthPlannedHtml(rows){
 
 async function growthAction(btn){
   const act = btn.dataset.grAct;
+  // "קמפיין לידים" בשורת שוק שחסרים בו לידים - המסך "קמפיינים"
+  if (act === 'ads'){ gotoSection('dashPanelAds'); return; }
   if (act === 'open'){
     // "שווקים מקומיים" על השוק הזה - שם הבדיקות לפני הפתיחה (הסקיל market-go-live)
     try { localStorage.setItem(MARKET_VIEW_KEY, btn.dataset.slug); } catch(_){ }

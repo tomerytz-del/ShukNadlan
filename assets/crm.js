@@ -2973,7 +2973,9 @@ function openAdminOpsPanel(){
   if (!(currentAgent && currentAgent.is_platform_admin)) return false;
   if (dashView !== 'admin') setDashView('admin');
   if (!document.getElementById('dashPanelOps')) return false;
-  // מסך משלו: gotoSection פותח אותו, ו-applyNavFilter טוען את הדוח
+  /* מסך משלו: gotoSection פותח אותו ו-openDashPanel טוען את הדוח. מגיעים לכאן
+     מהתראה על תקלה, ולכן הדוח נטען מחדש גם אם כבר נטען בכניסה הזו */
+  adminPanelsLoaded.delete('dashPanelOps');
   gotoSection('dashPanelOps');
   return true;
 }
