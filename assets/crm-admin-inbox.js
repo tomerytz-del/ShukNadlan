@@ -151,6 +151,7 @@ function renderAdminInboxChips(c){
       b.addEventListener('click', () => {
         if (adminInboxKind === key) return;
         adminInboxKind = key;
+        adminInboxLast = null;   // הסימון שייך לרשימה שממנה יצאו, לא לסינון אחר
         loadAdminInbox();
       });
       host.appendChild(b);
@@ -160,15 +161,16 @@ function renderAdminInboxChips(c){
 function renderAdminInboxRows(rows){
   const list = document.getElementById('adminInboxList');
   if (!list) return;
+  // הסימון חד-פעמי: נצרך בציור שאחרי החזרה - גם כשהתיבה התרוקנה, אחרת הוא
+  // היה נדבק לפריט שיגיע בעוד שעות
+  const last = adminInboxLast;
+  adminInboxLast = null;
   if (!rows.length){
     list.innerHTML = '<div class="empty-state">' + (adminInboxKind
       ? 'אין כרגע פריטים מהסוג הזה.' : 'אין כרגע שום דבר שמחכה לך. 🎯') + '</div>';
     return;
   }
   list.innerHTML = '';
-  // הסימון חד-פעמי: נצרך בציור שאחרי החזרה, ולא נשאר דבוק אחרי צ'יפ או רענון
-  const last = adminInboxLast;
-  adminInboxLast = null;
   let nextIdx = -1;
   if (last){
     nextIdx = rows.findIndex(r => inboxKey(r) === last.key);
@@ -176,7 +178,13 @@ function renderAdminInboxRows(rows){
   }
   const tabIdx = Math.max(0, nextIdx);   // roving tabindex: Tab נכנס לשורה אחת, J/K זזים
   rows.forEach((row, i) => {
-    const el = buildInboxRow(row, () => { adminInboxLast = { key: inboxKey(row), index: i }; });
+    const el = buildInboxRow(row, () => {
+      adminInboxLast = { key: inboxKey(row), index: i };
+      // התיבה נסגרת ביציאה, כדי שהחזרה אליה (openAcc) תפתח אותה מחדש ותטען
+      // אותה - בלי זה היא נשארת פתוחה, ה-toggle לא יורה והרשימה ישנה
+      const acc = document.getElementById('accAdminInbox');
+      if (acc && acc.open) acc.open = false;
+    });
     if (i === nextIdx) el.classList.add('is-next');
     el.tabIndex = i === tabIdx ? 0 : -1;
     list.appendChild(el);
@@ -217,14 +225,15 @@ function buildInboxRow(row, onOpen){
 function inboxKeydown(e){
   const row = e.target.closest && e.target.closest('.inbx-row');
   if (!row || e.target !== row || e.altKey || e.ctrlKey || e.metaKey) return;
-  const k = e.key;
+  // ‏e.code ולא e.key: בפריסה עברית J ו-K הם ח ו-ל (כמו הקיצורים ב-crm.js)
+  const k = e.key, c = e.code;
   if (k === 'Enter'){
     const open = row.querySelector('.inbx-open');
     if (open){ e.preventDefault(); open.click(); }
     return;
   }
-  const step = (k === 'j' || k === 'J' || k === 'ArrowDown') ? 1
-             : (k === 'k' || k === 'K' || k === 'ArrowUp') ? -1 : 0;
+  const step = (c === 'KeyJ' || k === 'ArrowDown') ? 1
+             : (c === 'KeyK' || k === 'ArrowUp') ? -1 : 0;
   if (!step) return;
   const to = step > 0 ? row.nextElementSibling : row.previousElementSibling;
   if (!to) return;
