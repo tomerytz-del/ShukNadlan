@@ -653,4 +653,83 @@ test('אומן לבד הוא רק אומן, לא כל חבל תענך', () => {
   assert.strictEqual(got.n, 1);
 });
 
+/* 19.12.2026: "עמק יזרעאל" באתר של עפולה הוא כל השוק (קבוצה שהיישוב העיקרי חבר בה),
+   ו"מבואות גלבוע" הוא אזור התעשייה מבואות הגלבוע (כינויי עיר, city_aliases_public).
+   20280420090000. */
+const EMEK_GROUPS = [
+  { name: 'עמק יזרעאל', aliases: ['עמק יזרעאל', 'יישובי עמק יזרעאל', 'אזור עמק יזרעאל'],
+    member_names: ['עפולה', 'אומן', 'מבואות הגלבוע', 'יזרעאל'] },
+];
+const MEVUOT_ALIASES = ['מבואות גלבוע', 'אזור תעשייה מבואות גלבוע', 'אזור תעשייה מבואות הגלבוע', 'פארק תעשיות מבואות גלבוע']
+  .map(alias => ({ city: 'מבואות הגלבוע', alias }));
+function emekHits(q) {
+  const props = [
+    P({ id: 'e1', deal_type: 'sale', property_type: 'דירה', rooms: 4, price: 1500000, neighborhood_id: 9, neighborhood_name: 'רובע יזרעאל' }),
+    P({ id: 'e2', deal_type: 'sale', property_type: 'דירה', rooms: 4, price: 1500000 }),
+    P({ id: 'e3', deal_type: 'sale', property_type: 'משרדים', category: 'commercial', rooms: null, price: 900000, neighborhood_id: 8, neighborhood_name: 'אזור התעשייה' }),
+    P({ id: 'e4', deal_type: 'sale', property_type: 'דירה', rooms: 4, price: 1500000, city: 'אומן' }),
+    P({ id: 'e5', deal_type: 'sale', property_type: 'משרדים', category: 'commercial', rooms: null, price: 900000, city: 'מבואות הגלבוע' }),
+  ];
+  const areas = C.deriveAreas(props, [{ neighborhood_id: 8, alias: 'אזור תעשיה ומסחר' }], EMEK_GROUPS, MEVUOT_ALIASES);
+  const ctx = { areaIndex: areas.index, marketLabel: 'עפולה והעמק' };
+  const parsed = C.compileQuery(q, C.defaultState(), areas, props, ctx, []);
+  return C.filter(props, C.applyPatch(C.defaultState(), parsed.patch), ctx).map(p => p.id).sort();
+}
+test('עמק יזרעאל הוא כל השוק, כולל עפולה עצמה', () => {
+  assert.deepStrictEqual(emekHits('עמק יזרעאל'), ['e1', 'e2', 'e3', 'e4', 'e5']);
+  assert.deepStrictEqual(emekHits('דירה בעמק יזרעאל'), ['e1', 'e2', 'e4']);
+  assert.deepStrictEqual(emekHits('דירה ברובע יזרעאל'), ['e1'], 'השכונה לא נבלעת בשם האזור');
+});
+test('מבואות גלבוע הוא אזור התעשייה מבואות הגלבוע, לא אזור התעשייה של עפולה', () => {
+  ['מבואות גלבוע', 'משרד במבואות גלבוע', 'אזור תעשייה מבואות גלבוע', 'משרד באזור התעשיה מבואות הגלבוע'].forEach(q => {
+    assert.deepStrictEqual(emekHits(q), ['e5'], q);
+  });
+  assert.deepStrictEqual(emekHits('משרד באזור התעשייה'), ['e3']);
+});
+test('מילה מתוך כינוי של עיר אינה מילה מזהה: "דירה קרובה לפארק" נשארת בכל השוק', () => {
+  // "פארק תעשיות מבואות גלבוע" הוא כינוי; "פארק" ו"תעשיות" לבדם אינם העיר
+  assert.deepStrictEqual(emekHits('דירה קרובה לפארק'), ['e1', 'e2', 'e4']);
+  assert.deepStrictEqual(emekHits('משרד בפארק תעשיות מבואות גלבוע'), ['e5']);
+});
+
+test('רם און בנכס ורם-און ביישובים הם אותו חבר בקבוצה', () => {
+  const props = [P({ id: 'r1', deal_type: 'sale', property_type: 'דירה', rooms: 4, price: 1, city: 'רם און' }),
+    P({ id: 'r2', deal_type: 'sale', property_type: 'דירה', rooms: 4, price: 1 }),
+    P({ id: 'r3', deal_type: 'sale', property_type: 'דירה', rooms: 4, price: 1 })];
+  const areas = C.deriveAreas(props, [], [{ name: 'עמק יזרעאל', aliases: [], member_names: ['עפולה', 'רם-און'] }]);
+  const ctx = { areaIndex: areas.index, marketLabel: 'עפולה והעמק' };
+  const parsed = C.compileQuery('דירה בעמק יזרעאל', C.defaultState(), areas, props, ctx, []);
+  assert.strictEqual(C.filter(props, C.applyPatch(C.defaultState(), parsed.patch), ctx).length, 3);
+});
+
+/* 19.12.2026: "יבניאל" באתר של עפולה. הכינוי מהמסד (city_aliases_public) מזהה את העיר,
+   והשורה "הבנתי" מקבלת קישור לאתר של השוק שלה. */
+const YAVNEEL = () => [
+  { name: 'יבנאל', market: { label: 'טבריה והכנרת', live: true, path: '/tiberias' }, here: false, main: false },
+  { name: 'קצרין', market: { label: 'רמת הגולן', live: false, path: '/golan' }, here: false, main: false },
+  { name: 'עפולה', market: { label: 'עפולה והעמק', live: true, path: '/' }, here: true, main: true },
+];
+test('יבניאל: כינוי העיר מזוהה כעיר משוק אחר, בשם הקנוני', () => {
+  const places = YAVNEEL();
+  assert.strictEqual(C.parse('בית ביבניאל', C.defaultState(), AREAS, places).place, null, 'בלי הכינויים - לא מזוהה');
+  C.setPlaceAliases(places, [{ city: 'יבנאל', alias: 'יבניאל' }, { city: 'עיר אחרת', alias: 'משהו' }]);
+  const res = C.parse('בית ביבניאל', C.defaultState(), AREAS, places);
+  assert.strictEqual(res.place && res.place.name, 'יבנאל');
+  assert.strictEqual(res.patch.area, 'text:יבנאל');
+  assert.strictEqual(res.patch.type, 'house');
+});
+test('קישור לשוק של העיר: עם החיפוש כשיש נכסים, בלי העיר כשאין, ורק לשוק חי', () => {
+  const [yav, katzrin, afula] = YAVNEEL();
+  const st = C.applyPatch(C.defaultState(), { type: 'house', area: 'text:יבנאל' });
+  const withHits = C.placeLink(yav, 3, st, AREAS, CTX);
+  assert.ok(withHits.href.startsWith('/tiberias?'), withHits.href);
+  assert.ok(withHits.href.includes('q=' + encodeURIComponent('יבנאל')), withHits.href);
+  assert.ok(withHits.text.includes('טבריה והכנרת'));
+  const empty = C.placeLink(yav, 0, st, AREAS, CTX);
+  assert.ok(empty.href.startsWith('/tiberias?') && !empty.href.includes('q='), empty.href);
+  assert.notStrictEqual(empty.text, withHits.text);
+  assert.strictEqual(C.placeLink(katzrin, 0, st, AREAS, CTX), null, 'שוק שעוד לא חי');
+  assert.strictEqual(C.placeLink(afula, 0, st, AREAS, CTX), null, 'העיר של השוק הזה');
+});
+
 console.log(passed + ' בדיקות עברו' + (process.exitCode ? ' - ויש כישלונות' : ''));
