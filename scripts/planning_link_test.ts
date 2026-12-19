@@ -12,7 +12,7 @@ import { summarize, targetLabel } from "../supabase/functions/planning-link/summ
 import { cleanBuilt, cleanSheet, MISSING_KEYS, RIGHT_UNITS } from "../supabase/functions/_shared/planning-sheet-clean.ts";
 import { MAX_INTAKE_BYTES, pickParcel } from "../supabase/functions/whatsapp-webhook/planning-sheet-intake.ts";
 import { PLANNING_BUTTON_LABEL } from "../supabase/functions/whatsapp-webhook/planning-button.ts";
-import { asksRights, builtFromCaption, rightsAnswer } from "../supabase/functions/whatsapp-webhook/planning-sheet-answer.ts";
+import { asksRights, builtFromCaption, builtSqm, rightsAnswer } from "../supabase/functions/whatsapp-webhook/planning-sheet-answer.ts";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
@@ -166,6 +166,20 @@ const split = cleanSheet({ ok: true, land: { lotArea: 500, gush: 1, parcels: [2]
 const splitAns = rightsAnswer(split, "2", 100) || "";
 ok("תוכניות חלוקות - שורה בלי מ\"ר ובלי 'נשאר'", /65% \(ג\/1\) או 80% \(ג\/2\) - התוכניות חלוקות/.test(splitAns) && !/נשאר לבנות:/.test(splitAns) && !/= \d/.test(splitAns));
 ok("ערך שכפוף לתשריט - בלי מ\"ר, עם הפניה לדף", /תכסית: 30% - כפוף לתשריט, לאימות בדף/.test(splitAns));
+// דף ששמור במשרד (planning_lookup / planning_info עם rights_question)
+const now = Date.parse("2026-12-18");
+const savedOwn = rightsAnswer(OFEK, "155", null, { saved: true, now }) || "";
+ok("דף שמור בלי בנוי - מבקש לכתוב כמה בנוי, לא לשלוח קובץ", /כתבו לי כמה בנוי/.test(savedOwn) && !/שלחו את הקובץ שוב/.test(savedOwn) && !/מהצוות/.test(savedOwn));
+const savedOffice = rightsAnswer(OFEK, "155", { main: 100, service: 40 }, { saved: true, office: true, now }) || "";
+ok("דף של עמית/ה במשרד - אומר את זה, ובנוי שהוזן בדף", /שמור במשרד/.test(savedOffice) && /לפי מה שהוזן בדף/.test(savedOffice) && /נשאר לבנות: כ-185\.89/.test(savedOffice));
+const stale = rightsAnswer(OFEK, "155", null, { saved: true, now: Date.parse("2027-06-01") }) || "";
+ok("דף ישן מ-90 יום - הערה להפיק דף עדכני", /לפני יותר מ-90 יום/.test(stale) && !/90 יום/.test(savedOwn));
+ok("קובץ שנשלח עכשיו - בלי הערת 'ישן' גם כשהוא ישן", !/90 יום/.test(rightsAnswer(OFEK, "155", null, { now: Date.parse("2027-06-01") }) || ""));
+ok("בנוי שמור חלקי (עיקרי בלי שירות) - אין 'נשאר', כמו בדף",
+  !/נשאר לבנות:/.test(rightsAnswer(OFEK, "155", { main: 100, service: null }, { saved: true, now }) || "x"));
+ok("builtSqm: רק שטח סביר", builtSqm(140) === 140 && builtSqm("90.5") === 90.5 && builtSqm(0) === null && builtSqm(-3) === null &&
+  builtSqm(100_000) === null && builtSqm("abc") === null && builtSqm(undefined) === null);
+ok("תשובה מדף שמור נכנסת בגוף הודעת כפתור", savedOffice.length <= 1024 && stale.length <= 1024 && !/[—–]/.test(savedOffice + stale));
 ok("בלי שטח מגרש בדף - אין תשובה, רק הכפתור", rightsAnswer({ ...OFEK, land: { ...OFEK.land, lotArea: null } }, "155", 140) === null);
 ok("אלף ומאתיים עם פסיק אינו 1.2", builtFromCaption("בנוי 1,200 מ\"ר") === 1200 && builtFromCaption("בנוי 98,5") === 98.5);
 ok("דירות, חדרים ושנים אינם שטח בנוי", builtFromCaption("קיימות 3 דירות, כמה עוד אפשר?") === null &&

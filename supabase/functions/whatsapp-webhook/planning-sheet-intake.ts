@@ -124,7 +124,8 @@ export async function planningSheetIntake(opts: {
     const asked = asksRights(opts.caption);
     const answer = asked ? rightsAnswer(keepStored ? stored.sheet : sheet, parcel, builtFromCaption(opts.caption)) : null;
     console.log("planning sheet intake:", keepStored ? "kept newer" : "saved", asked ? (answer ? "answered" : "no_answer") : "");
-    const kept = keepStored ? "לחלקה כבר שמור דף מידע עדכני יותר, והחישוב ממנו.\n\n" : "";
+    const keptWhere = stored?.office ? "במשרד כבר שמור לחלקה דף מידע עדכני יותר" : "לחלקה כבר שמור דף מידע עדכני יותר";
+    const kept = keepStored ? `${keptWhere}, והחישוב ממנו.\n\n` : "";
     const body = answer ? kept + answer : keepStored ? SHEET_KEPT_BODY : SHEET_BUTTON_BODY;
     return { kind: "cta", body, label: PLANNING_BUTTON_LABEL, url };
   } catch (err) {
