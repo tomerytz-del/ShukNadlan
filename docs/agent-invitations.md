@@ -288,6 +288,15 @@ Elite, ושני המסלולים האחרים מוצגים נעולים. כלו�
 - **`agency_invitations`** — הורחבה (הטבלה קיימת במסד מגלגול קודם ומעולם לא
   הייתה בשימוש): `member_id`, `expires_at` (30 יום), `sent_at`, `send_error`,
   `accepted_at`, `accepted_by`, אינדקס ייחודי על `token`.
+  - **‏`token_hash` ו-`revoked_at`** (`20280423090000`). ‏`token_hash` הוא
+    `sha256(token)` ב-hex, עם אינדקס ייחודי; הטריגר `agency_invitations_sync`
+    מחשב אותו מכל `token` שנכתב ומחתים `revoked_at` במעבר ל-`revoked`. זה גשר:
+    השלב הבא כותב רק את ה-hash ומחפש לפיו, ומיגרציה אחריו מרוקנת את `token`.
+  - **אין גישה מהדפדפן.** ה-policy הישן "manager manage own agency invitations"
+    (‏`for all`, בלי `with check`, בלי קובץ בריפו) אפשר למנהל/ת לכתוב הזמנה
+    עם אסימון שבחר/ה ועם `member_id` של כרטיס ממתין **במשרד אחר**. הוא ירד,
+    ואיתו כל ההרשאות של `anon` ו-`authenticated`. הכתיבה והקריאה - רק מפונקציות
+    Edge ומפונקציות `SECURITY DEFINER`.
 - **`agency_member_claims`** — חדשה. בקשת שיוך לפי מספר רישיון, בקשה פתוחה
   אחת לכל חשבון.
 - **`agency_members`** — אינדקס על `lower(email)` לשורות עם `user_id IS NULL`,
