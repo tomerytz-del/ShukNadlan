@@ -7543,6 +7543,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .cls-tally li>span:last-child{text-align:end}
   .cls-why{display:flex;flex-wrap:wrap;gap:6px}
   .cls-facts{margin:0;font-size:13px}
+  .cls-reasons-admin{margin-top:8px;display:flex;flex-direction:column;gap:10px}
+  .cls-reasons-admin:empty{display:none}
+  .cls-reasons-admin .ui-h3{margin:0}
+  .cls-reasons{display:flex;flex-direction:column;gap:8px}
+  .cls-reason{background:#fff;border:1px solid var(--nv-line);border-radius:14px;padding:10px 14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+  .cls-reason-main{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:14px;min-width:0}
+  .cls-reason-main code{font-size:12px;direction:ltr}
+  .cls-reason-acts{display:flex;flex-wrap:wrap;gap:6px}
+  .cls-reason-add{display:flex;gap:8px;flex-wrap:wrap}
+  .cls-reason-add input{flex:1 1 220px;min-width:0;border:1px solid var(--nv-chip-line);border-radius:12px;padding:10px 12px;font:inherit;font-size:16px}
 
   /* ---------- "מה חדש" (#wnDialog, assets/crm-whats-new.js, docs/whats-new.md) ---------- */
   .wn-dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:0;border-radius:20px;padding:0;
@@ -11414,6 +11424,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <div id="closureSummary"></div>
           <div class="ui-count" id="closureCountLine"></div>
           <div id="closureList" class="sug-list"></div>
+          <section id="closureReasonsAdmin" class="cls-reasons-admin"></section>
         </div>
       </details>
 
@@ -12445,12 +12456,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
                docs/account-closure.md, "למה מוחקים". -->
           <fieldset class="ca-when ca-reasons" id="closureReasonField">
             <legend>למה מוחקים? (רשות, אפשר לסמן כמה)</legend>
-            <label><input type="checkbox" name="closureWhy" value="המערכת לא עוזרת לי"> <span>המערכת לא עוזרת לי או לא מביאה פניות</span></label>
-            <label><input type="checkbox" name="closureWhy" value="עובר/ת למערכת אחרת"> <span>אני עובר/ת למערכת או לאפליקציה אחרת</span></label>
-            <label><input type="checkbox" name="closureWhy" value="יקר"> <span>יקר לי</span></label>
-            <label><input type="checkbox" name="closureWhy" value="מסובך לשימוש"> <span>מסובך או לא נוח לשימוש</span></label>
-            <label><input type="checkbox" name="closureWhy" value="מפסיק/ה לעבוד בתחום"> <span>אני מפסיק/ה לעבוד בתחום הנדל״ן</span></label>
-            <label><input type="checkbox" name="closureWhy" value="חשבון כפול או בדיקה"> <span>חשבון כפול או חשבון בדיקה</span></label>
+            <!-- ה-value הוא הקוד הקבוע (account_closure_reasons). loadClosureReasons מחליף את הרשימה
+                 בסיבות הפעילות מהמסד; אלה כאן הן הגיבוי כשהטעינה נכשלת. -->
+            <div id="closureWhyList">
+            <label><input type="checkbox" name="closureWhy" value="not_helpful"> <span>המערכת לא עוזרת לי או לא מביאה פניות</span></label>
+            <label><input type="checkbox" name="closureWhy" value="other_system"> <span>אני עובר/ת למערכת או לאפליקציה אחרת</span></label>
+            <label><input type="checkbox" name="closureWhy" value="too_expensive"> <span>יקר לי</span></label>
+            <label><input type="checkbox" name="closureWhy" value="too_complex"> <span>מסובך או לא נוח לשימוש</span></label>
+            <label><input type="checkbox" name="closureWhy" value="leaving_field"> <span>אני מפסיק/ה לעבוד בתחום הנדל״ן</span></label>
+            <label><input type="checkbox" name="closureWhy" value="duplicate_test"> <span>חשבון כפול או חשבון בדיקה</span></label>
+            </div>
             <div class="field"><textarea id="closureReason" rows="2" maxlength="400" aria-label="סיבה אחרת או פירוט" placeholder="סיבה אחרת או פירוט. זה לא מעכב כלום - אנחנו רק רוצים ללמוד."></textarea></div>
           </fieldset>
 

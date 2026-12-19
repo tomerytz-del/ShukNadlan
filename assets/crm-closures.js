@@ -7,12 +7,14 @@
 
    מה מוצג, לתקופה שנבחרה (30 / 90 / 365 יום):
      * כמה ביקשו למחוק, כמה ביטלו, ולפי סוג חשבון.
-     * הסיבות - כל סיבה מהרשימה הסגורה נספרת בנפרד (אפשר לסמן כמה), כפי
-       שנשמרה ב-closure_reason (closureReasonText ב-assets/crm.js):
-       "סיבות: א; ב | פירוט: ...". טקסט חופשי בלי רשימה (חברות יזמיות, בעלי
-       מקצוע, ובקשות מלפני 18.12.2026) נספר כ"טקסט חופשי בלבד".
+     * הסיבות - כל סיבה נספרת בנפרד (אפשר לסמן כמה), לפי הקוד הקבוע שלה
+       (reason_codes, account_closure_reasons, מ-20280412090000), ומוצגת בנוסח
+       העדכני. בקשה בלי קודים (לפני הקודים) נקראת מהטקסט, "סיבות: א; ב | פירוט: ...".
+       טקסט חופשי בלי רשימה (חברות יזמיות, בעלי מקצוע) - "טקסט חופשי בלבד".
      * מסלול ווותק, ומה היה בחשבון (נכסים, לידים, גבריאלה) - לפי snapshot.
      * הרשימה עצמה, מהחדש לישן.
+     * ניהול הסיבות שבטופס: סיבה חדשה ונוסח חדש נשמרים כטיוטה, ומגיעים ליועצים
+       רק אחרי "אישור" (closure_reason_propose / _approve / _discard / _retire).
 
    הקובץ נטען בעצלות (crmNeed('closures'), assets/crm-lazy.js).
    ========================================================================== */
@@ -20,6 +22,10 @@
 let closureRows = [];
 let closureDays = 90;
 let closureOffices = {};
+let closureReasons = [];
+
+const CLOSURE_REASON_STATUS = { active: 'בטופס', draft: 'ממתינה לאישור', retired: 'הוצאה מהטופס' };
+let closureReasonByCode = new Map();
 
 const CLOSURE_KIND = { agent: 'יועץ/ת', developer: 'חברה יזמית', professional: 'בעל/ת מקצוע' };
 const CLOSURE_NO_REASON = 'לא נמסרה סיבה';
@@ -50,15 +56,33 @@ function closureTenureBucket(d){
   return 'מעל שנה';
 }
 
+/* ‏הנוסח לתצוגה של קוד: הנוסח המאושר, ואם עוד אין - הטיוטה */
+function closureReasonLabel(code){
+  const r = closureReasonByCode.get(code);
+  if (!r) return code;
+  const label = r.label || r.draft_label || code;
+  return r.status === 'retired' ? label + ' (הוצאה מהטופס)' : label;
+}
+
+/* הסיבות של בקשה: לפי הקודים כשיש, ולפי הטקסט בבקשות שקדמו להם */
+function closureWhyOf(r){
+  const p = closureParseReason(r.reason);
+  return { why: (r.reason_codes || []).length ? r.reason_codes.map(closureReasonLabel) : p.why, more: p.more };
+}
+
 async function loadClosuresAdmin(){
   const list = document.getElementById('closureList');
   if (!list) return;
   const since = new Date(Date.now() - 365 * 864e5).toISOString();
-  const { data, error } = await sb.from('account_closure_events')
-    .select('id, account_kind, requested_at, effective_at, cancelled_at, reason, tier, tenure_days, snapshot')
-    .gte('requested_at', since)
-    .order('requested_at', { ascending: false })
-    .limit(1000);
+  const cols = 'id, account_kind, requested_at, effective_at, cancelled_at, reason, tier, tenure_days, snapshot';
+  const query = c => sb.from('account_closure_events').select(c)
+    .gte('requested_at', since).order('requested_at', { ascending: false }).limit(1000);
+  // האתר עולה לפני המיגרציה: עד שהיא רצה אין reason_codes (42703), והפאנל נטען בלעדיה.
+  // הסיבות נטענות במקביל, כדי שהספירה תצויר פעם אחת ובנוסח העדכני
+  const reasonsP = fetchClosureReasons();
+  let { data, error } = await query(cols + ', reason_codes');
+  if (error && error.code === '42703') ({ data, error } = await query(cols));
+  await reasonsP;
   if (error){
     list.innerHTML = '<div class="empty-state">' + escapeHtml(heErr(error)) + '</div>';
     return;
@@ -112,7 +136,7 @@ function renderClosuresAdmin(){
   const nothing = agents.filter(r => r.snapshot && !Number(r.snapshot.active_listings)).length;
 
   const reasons = closureCount(live, r => {
-    const p = closureParseReason(r.reason);
+    const p = closureWhyOf(r);
     if (p.why.length) return p.why;
     return p.more ? CLOSURE_FREE_TEXT : CLOSURE_NO_REASON;
   });
@@ -139,7 +163,7 @@ function renderClosuresAdmin(){
     empty: '<div class="empty-state">אין בקשות מחיקה בתקופה הזו.</div>',
     render: r => {
       const s = r.snapshot || {};
-      const p = closureParseReason(r.reason);
+      const p = closureWhyOf(r);
       const when = new Date(r.requested_at).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit' });
       const office = s.agency_id && closureOffices[s.agency_id];
       const status = r.cancelled_at ? '<span class="ui-tag">בוטלה</span>'
@@ -164,6 +188,76 @@ function renderClosuresAdmin(){
   }).setItems(rows);
 }
 
+/* ---------- ניהול הסיבות שבטופס ---------- */
+
+async function fetchClosureReasons(){
+  const box = document.getElementById('closureReasonsAdmin');
+  if (!box) return;
+  const { data, error } = await sb.from('account_closure_reasons')
+    .select('code, label, draft_label, sort, status').order('sort').order('code');
+  if (error){
+    // לפני שהמיגרציה רצה אין מה לנהל, והחלק הזה פשוט לא מוצג
+    box.innerHTML = isMissingTableError(error) ? '' : '<div class="empty-state">' + escapeHtml(heErr(error)) + '</div>';
+    return;
+  }
+  closureReasons = data || [];
+  closureReasonByCode = new Map(closureReasons.map(r => [r.code, r]));
+  renderClosureReasonsAdmin();
+}
+
+function renderClosureReasonsAdmin(){
+  const box = document.getElementById('closureReasonsAdmin');
+  if (!box) return;
+  // ממתינות לאישור קודם: זה מה שדורש פעולה
+  const pending = r => r.status === 'draft' || !!r.draft_label;
+  const rows = closureReasons.slice().sort((a, b) => (pending(b) - pending(a)) || (a.sort - b.sort));
+  const btn = (act, label, primary) =>
+    `<button type="button" class="ui-btn${primary ? '' : ' ui-btn--secondary'} ui-btn--sm" data-cr-act="${act}">${label}</button>`;
+  box.innerHTML = '<h4 class="ui-h3">הסיבות בטופס המחיקה</h4>'
+    + '<p class="ui-hint"><span>סיבה חדשה ונוסח חדש נשמרים כטיוטה, ויועצים רואים אותם רק אחרי "אישור".</span>'
+    + '<span>הספירה לפי קוד קבוע, ולכן שינוי נוסח אינו מפצל סיבה לשתי שורות.</span></p>'
+    + '<div class="cls-reasons">' + rows.map(r => {
+      const p = pending(r);
+      const draft = r.draft_label && r.label ? `<span class="ui-muted">נוסח מוצע: ${escapeHtml(r.draft_label)}</span>` : '';
+      const acts = p
+        ? btn('approve', 'אישור', true) + btn('discard', r.label ? 'ביטול הנוסח המוצע' : 'מחיקת הטיוטה')
+        : (r.status === 'active' ? btn('edit', 'שינוי נוסח') + btn('retire', 'הוצאה מהטופס')
+          : btn('approve', 'החזרה לטופס'));
+      return `<div class="cls-reason" data-code="${escapeHtml(r.code)}">`
+        + `<div class="cls-reason-main"><strong>${escapeHtml(r.label || r.draft_label)}</strong>`
+        + `<span class="ui-tag${p ? ' ui-tag--warn' : ''}">${CLOSURE_REASON_STATUS[p ? 'draft' : r.status]}</span>`
+        + `<code class="ui-muted">${escapeHtml(r.code)}</code>${draft}</div>`
+        + `<div class="cls-reason-acts">${acts}</div></div>`;
+    }).join('') + '</div>'
+    + '<form class="cls-reason-add" id="closureReasonAdd">'
+    + '<input type="text" id="closureReasonNew" maxlength="80" placeholder="סיבה חדשה, בנוסח שיועצים יראו" aria-label="סיבה חדשה">'
+    + '<button type="submit" class="ui-btn ui-btn--secondary ui-btn--sm">הוספה כטיוטה</button></form>';
+}
+
+async function closureReasonRpc(fn, args){
+  const { error } = await sb.rpc(fn, args);
+  if (error){ showToast(heErr(error)); return; }
+  await fetchClosureReasons();
+  // רק אישור משנה נוסח שמוצג בספירה וברשימה
+  if (fn === 'closure_reason_approve' && closureRows.length) renderClosuresAdmin();
+}
+
+function closureReasonAct(code, act){
+  const r = closureReasons.find(x => x.code === code);
+  if (!r) return;
+  if (act === 'approve') return closureReasonRpc('closure_reason_approve', { p_code: code });
+  if (act === 'discard') return closureReasonRpc('closure_reason_discard', { p_code: code });
+  if (act === 'retire'){
+    if (!confirm('להוציא את "' + r.label + '" מהטופס? בקשות שכבר סימנו אותה ימשיכו להיספר.')) return;
+    return closureReasonRpc('closure_reason_retire', { p_code: code });
+  }
+  if (act === 'edit'){
+    const next = (prompt('נוסח חדש (נשמר כטיוטה עד האישור):', r.label) || '').trim();
+    if (next.length < 2 || next === r.label) return;
+    return closureReasonRpc('closure_reason_propose', { p_label: next, p_code: code });
+  }
+}
+
 (function wireClosuresAdmin(){
   const box = document.getElementById('accClosures');
   if (!box) return;
@@ -171,5 +265,17 @@ function renderClosuresAdmin(){
     if (!e.target.closest('#closureTabs')) return;
     closureDays = Number(uiChipValues(document.getElementById('closureTabs'))[0]) || 90;
     renderClosuresAdmin();
+  });
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-cr-act]');
+    if (b) closureReasonAct(b.closest('[data-code]').dataset.code, b.dataset.crAct);
+  });
+  box.addEventListener('submit', async e => {
+    if (e.target.id !== 'closureReasonAdd') return;
+    e.preventDefault();
+    const input = document.getElementById('closureReasonNew');
+    const label = input.value.trim();
+    if (label.length < 2) return;
+    await closureReasonRpc('closure_reason_propose', { p_label: label });
   });
 })();

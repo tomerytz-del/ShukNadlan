@@ -180,6 +180,17 @@ Deno.serve(async (req: Request) => {
       .eq("id", member.id);
     if (markErr) return json({ error: "db_error", detail: markErr.message }, 500);
 
+    // הקודים הקבועים של הסיבות שסומנו (account_closure_reasons). הטריגר כבר רשם את הבקשה ביומן;
+    // הפונקציה מסננת לקודים פעילים ומוסיפה אותם לשורה. כשל כאן אינו עוצר מחיקה.
+    const codes = Array.isArray(body?.reason_codes)
+      ? body.reason_codes.filter((c: unknown) => typeof c === "string").slice(0, 20)
+      : [];
+    if (codes.length) {
+      const { error: codesErr } = await supabase
+        .rpc("account_closure_set_codes", { p_kind: "agent", p_subject: member.id, p_codes: codes });
+      if (codesErr) console.error("close-account: reason codes not saved", member.id, codesErr.message);
+    }
+
     // מנוי חודשי: הבקשה נרשמה, הסגירה בתאריך (3:40) והמחיקה אחריה (3:55).
     // עד אז הכול עובד, והחידוש בכרטיס כבר לא ירוץ (claim_due_tier_renewals).
     if (!summary.immediate && !now) {
