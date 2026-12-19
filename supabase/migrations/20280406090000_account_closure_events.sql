@@ -146,9 +146,9 @@ begin
   end if;
 
   -- ‏בלי שם פרטי: ההתראות נשארות אצל המנהלים גם אחרי המחיקה, ומדיניות הפרטיות מבטיחה שהשם נמחק
-  select coalesce('משרד ' || nullif(btrim(a.name), ''), 'ללא משרד') into v_office
+  select 'יועץ/ת ממשרד ' || nullif(btrim(a.name), '') into v_office
     from public.agencies a where a.id = new.agency_id;
-  v_office := coalesce(v_office, 'ללא משרד');
+  v_office := coalesce(v_office, 'יועץ/ת ללא משרד');
 
   begin
   if new.closure_requested_at is null then  -- ביטול בקשה מתוזמנת
@@ -156,7 +156,7 @@ begin
        set cancelled_at = now()
      where account_kind = 'agent' and subject_id = new.id and cancelled_at is null;
     perform public._account_closure_notify_admins('יועץ/ת נדל״ן ביטל/ה את מחיקת החשבון',
-      'יועץ/ת מ' || v_office || ' ביטל/ה את בקשת המחיקה, והחשבון נשאר פעיל.',
+      v_office || ' ביטל/ה את בקשת המחיקה, והחשבון נשאר פעיל.',
       new.id);
     return null;
   end if;
@@ -183,7 +183,7 @@ begin
 
   perform public._account_closure_notice(
     'agent', new.id,
-    'יועץ/ת מ' || v_office,
+    v_office,
     new.closure_reason, new.tier, new.created_at, new.closure_effective_at, v_snap,
     'נכסים פעילים: ' || v_props || ', לידים ב-30 יום: ' || v_leads || ', לקוחות: ' || v_clients
       || ', גבריאלה: ' || case when v_gab then 'בשימוש' else 'לא בשימוש' end
@@ -218,6 +218,8 @@ begin
   if current_setting('role', true) in ('authenticated', 'anon') then
     return null;
   end if;
+  -- ‏כשל כאן אינו עוצר את המחיקה (כמו ב-_account_closure_notice)
+  begin
   select count(*) into v_projects from public.projects p where p.developer_id = new.id;
   perform public._account_closure_notice(
     'developer', new.id, coalesce(nullif(btrim(new.name), ''), 'ללא שם חברה'), new.closure_reason,
@@ -227,6 +229,9 @@ begin
                        'plan_paid_until', new.plan_paid_until, 'free_until', new.free_until),
     'פרויקטים: ' || v_projects
   );
+  exception when others then
+    raise warning 'developers_closure_notice failed (%): %', new.id, sqlerrm;
+  end;
   return null;
 end;
 $$;
