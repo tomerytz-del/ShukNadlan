@@ -3036,6 +3036,7 @@ function gotoLoadKeys(raw, tab){
     accProfessionals: 'adm:professionals',
     accUnroutedLeads: 'adm:unroutedLeads',
     accSuggestions: 'adm:suggestions',
+    accClosures: 'adm:closures',
     accLeadReports: 'adm:leadReports',
     accExtExcl: 'adm:extExcl',
     accAdminInbox: 'adm:adminInbox',
@@ -3056,6 +3057,7 @@ const ADMIN_LOAD_FNS = {
   'adm:professionals': () => loadProfessionalCardsAdmin(),
   'adm:unroutedLeads': () => loadUnroutedLeads(),
   'adm:suggestions': () => (typeof loadSuggestionsAdmin === 'function' ? loadSuggestionsAdmin() : crmNeedThen('suggestions', () => (typeof loadSuggestionsAdmin === 'function' ? loadSuggestionsAdmin() : null))),
+  'adm:closures': () => (typeof loadClosuresAdmin === 'function' ? loadClosuresAdmin() : crmNeedThen('closures', () => (typeof loadClosuresAdmin === 'function' ? loadClosuresAdmin() : null))),
   'adm:leadReports': () => (typeof loadLeadReportsAdmin === 'function' ? loadLeadReportsAdmin() : crmNeedThen('leads', () => (typeof loadLeadReportsAdmin === 'function' ? loadLeadReportsAdmin() : null))),
   'adm:extExcl': () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : crmNeedThen('properties', () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : null))),
   'adm:adminInbox': () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : crmNeedThen('adminInbox', () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : null))),
@@ -11092,7 +11094,8 @@ document.addEventListener('keydown', e=>{
   if (e.key === 'Escape' && caModal.style.display !== 'none') closeCaModal();
 });
 
-/* הסיבות שסומנו והפירוט, בשורה אחת ל-closure_reason (השרת חותך ב-500) */
+/* הסיבות שסומנו והפירוט, בשורה אחת ל-closure_reason (השרת חותך ב-500).
+   הצורה "סיבות: א; ב | פירוט: ..." נקראת בחזרה ב-closureParseReason (assets/crm-closures.js). */
 function closureReasonText(){
   const why = Array.from(document.querySelectorAll('input[name="closureWhy"]:checked'), i => i.value);
   const more = document.getElementById('closureReason').value.trim();
@@ -31316,6 +31319,7 @@ const NAV_GROUPS = [
   ]},
   { key:'aMarket', label:'שוק ומשתמשים', icon:'users', adminOnly:true, open:true, items:[
     { acc:'accGrowth',          label:'שווקים וצמיחה',    icon:'chart',   tab:'admin' },
+    { acc:'accClosures',        label:'למה מוחקים',       icon:'alert',   tab:'admin' },
     { acc:'dashPanelMarkets',   label:'שווקים מקומיים',   icon:'map',     tab:'admin' },
     { acc:'dashPanelInventory', label:'משרדים וסוכנים',   icon:'users',   tab:'admin' },
     { acc:'accSubscriptions',   label:'מנויים ומסלולים',  icon:'wallet',  tab:'admin' },
