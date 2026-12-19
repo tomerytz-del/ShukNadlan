@@ -1743,7 +1743,7 @@ async function ppShelfToMap(items, filtered){
      להחזיר רשימה אחרת ממה שהמשפט מציג. */
   if (sentence && sentence.loaded()){
     const results = sentence.results();
-    renderPropertyGrid(results, resultsMode);
+    renderPropertyGrid(results, resultsMode, { sentenceList:true });
     renderSentenceMapTag(results, sentence.state());
     return;
   }
@@ -5791,10 +5791,11 @@ function sortSearchRows(list){
 /* עיר של שוק אחר ("טבריה" באתר של עפולה): ההודעה והכפתור לאתר שלה יושבים
    מעל התוצאות. השורה "הבנתי" שמתחת לשדה החיפוש נשארת מאחור ברגע שהדף
    נגלל לתוצאות, וגולשים לא ראו אותה (דיווח של תומר, 19.12.2026). */
-function renderAwayBanner(mapView){
+function renderAwayBanner(on){
   const box = document.getElementById('srAway');
   if (!box) return;
-  const away = !mapView && sentence && sentence.away ? sentence.away() : null;
+  // רק מעל הרשימה של המשפט עצמו: תגית במדף ואזור מצויר מציגים רשימה אחרת
+  const away = on && sentence && sentence.away ? sentence.away() : null;
   box.hidden = !away;
   if (!away) return;
   box.querySelector('.sr-away-text').textContent = away.text;
@@ -5803,7 +5804,7 @@ function renderAwayBanner(mapView){
   if (away.link){ a.href = away.link.href; a.querySelector('span').textContent = away.link.text; }
 }
 
-function renderSearchRows(properties, isSearchResult, { mapView = false } = {}){
+function renderSearchRows(properties, isSearchResult, { mapView = false, sentenceList = false } = {}){
   const section = document.getElementById('searchResults');
   const rows = document.getElementById('searchResultsRows');
   const countEl = document.getElementById('searchResultsCount');
@@ -5823,9 +5824,9 @@ function renderSearchRows(properties, isSearchResult, { mapView = false } = {}){
   if (titleEl) titleEl.textContent = mapView ? 'הנכסים שבתחום המפה'
                                              : (searchLandingHeading() || 'תוצאות החיפוש');
   section.hidden = false;
-  renderAwayBanner(mapView);
+  renderAwayBanner(sentenceList && !mapView);
 
-  srLastRender = [properties, isSearchResult, { mapView }];
+  srLastRender = [properties, isSearchResult, { mapView, sentenceList }];
   // בתחום המפה מוצג רק מה שנכנס לרשימה שימושית; השאר נשאר על המפה, וההודעה
   // אומרת איך לצמצם אותו (להתקרב) במקום להעמיס מאות שורות על הטלפון.
   const sorted = sortSearchRows(properties);
@@ -6705,7 +6706,7 @@ renderBuyerHoods();
    אותו מלאי כבר מוצג פעמיים באותו עמוד — על המפה ובשני מדפי הנכסים, שם
    הוא ממוין, מסונן בתגיות ונפתח ב"עוד נכסים" — ורשימה שלישית שגוללת
    לאורך מסכים שלמים רק דחפה את סוף העמוד רחוק יותר. */
-function renderPropertyGrid(properties, isSearchResult){
+function renderPropertyGrid(properties, isSearchResult, { sentenceList = false } = {}){
   /* רשימה חדשה מתחילה מהרשימה ולא מהמסגרת: החיפוש (או שחרור התגיות, או
      הטעינה הראשונית) הוא שקובע מה מוצג, ו-fitMapToMarkers שבא אחריו מזיז
      את המפה — כלומר יורה moveend. בלי הכיבוי כאן אותו moveend היה מחליף
@@ -6713,7 +6714,7 @@ function renderPropertyGrid(properties, isSearchResult){
      מחווה הבאה על המפה מדליקה את המצב מחדש. */
   exitMapViewRows();
   renderMap(properties);
-  renderSearchRows(properties, isSearchResult);
+  renderSearchRows(properties, isSearchResult, { sentenceList });
 }
 
 /* ‏newestFirst, אריח הנכס (‏propCard) והשורה הדחוסה (‏propRow) עברו
@@ -7673,7 +7674,7 @@ function onSentenceChange(results, st, reason){
   /* המדף מתחת למפה מסונן בתגיות משלו; שינוי במשפט גובר עליהן, כמו שחיפוש
      מהסרגל עשה (ראו runSearchInner). */
   if (reason !== 'load' && ppShelfFiltered){ ppShelfFiltered = false; propsShelf.selectTag(''); }
-  renderPropertyGrid(results, resultsMode);
+  renderPropertyGrid(results, resultsMode, { sentenceList:true });
   renderSentenceMapTag(results, st);
   if (reason !== 'load') noteSentenceZero(results, st);
 }
@@ -7735,7 +7736,7 @@ function showSentenceResults({ track = true, reveal = true, explicit = false } =
   searchHasRun = true;
   const st = sentence.state();
   const results = sentence.results();
-  renderPropertyGrid(results, true);
+  renderPropertyGrid(results, true, { sentenceList:true });
   /* ‏track נשאר התנאי החיצוני: קורא שמבקש track:false מבקש לא לספור את
      החיפוש הזה בכלל, בשני היעדים. ‏window.shukTrack ירד לתנאי הפנימי
      בלבד - חסימה של events.js אינה סיבה לאבד גם את המונה במסד. */

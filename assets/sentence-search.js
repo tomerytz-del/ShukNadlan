@@ -1611,7 +1611,7 @@
     /* מה לומר על החיפוש בעיר הזו ולאן לקשר - לשורה "הבנתי" ולרצועה שמעל
        התוצאות, מאותו מקום. מהמצב ולא מההקלדה, ולכן גם ‎?q=‎ מקישור מקבל אותו. */
     function awayInfo() {
-      var pl = loaded && awayPlace();
+      var pl = awayPlace();
       if (!pl || awayTried !== pl.name) return null;
       var n = results().length;
       return { text: placeNote(pl, n, ctx.marketLabel), link: placeLink(pl, n, st, areas, ctx) };
