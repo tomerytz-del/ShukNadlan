@@ -6,8 +6,8 @@
 
    כתבה מוצגת בשוק M אם is_all_markets או M ב-market_slugs (מ-
    20280426090000, docs/articles.md "כמה שווקים"). אותו כלל בשאילתה
-   (articleMarketFilter) ובשורות (articleInMarket). שורה בלי market_slugs
-   (view לפני המיגרציה) נשפטת לפי market_slug, כמו קודם.
+   (articleMarketFilter) ובשורות (articleInMarket). keepArticles שומר את
+   השיפוט הישן לפי market_slug רק לשורות בלי market_slugs.
 
    אזור שירות של בעל מקצוע הוא טקסט חופשי, לא slug של שוק.
    התאמה רק לטוקן שלם (פסיק או |), לשם מקום של השוק, או ל"כל הארץ".
@@ -22,7 +22,10 @@
   var NATIONWIDE = { 'כל הארץ': 1, 'בכל הארץ': 1, 'ארצי': 1 };
 
   function articleMarketOf(ctx){
-    var m = ctx && typeof ctx.market === 'function' ? ctx.market() : null;
+    return marketShape(ctx && typeof ctx.market === 'function' ? ctx.market() : null);
+  }
+
+  function marketShape(m){
     return {
       slug: (m && m.slug) || 'afula-emek',
       label: (m && m.label) || '',
@@ -42,17 +45,20 @@
   }
 
   function articleInMarket(a, slug){
-    if (!a) return false;
-    if (a.is_all_markets === true) return true;
-    if (Array.isArray(a.market_slugs)) return a.market_slugs.indexOf(slug) >= 0;
-    return a.market_slug === slug;
+    return !!a && (a.is_all_markets === true ||
+      (Array.isArray(a.market_slugs) && a.market_slugs.indexOf(slug) >= 0));
   }
 
   /* שוק לפי slug (?market= ב-/articles). שוק שהרישום אינו מכיר - null. */
   function articleMarketBySlug(slug){
     var M = global.ShukMarkets;
     var m = M && M.bySlug && slug ? M.bySlug(String(slug)) : null;
-    return m ? articleMarketOf({ market: function (){ return m; } }) : null;
+    return m ? marketShape(m) : null;
+  }
+
+  /* הארכיון של השוק. ברירת המחדל בלי פרמטר; canonical נשאר /articles. */
+  function articlesUrl(market){
+    return market && market.other ? '/articles?market=' + encodeURIComponent(market.slug) : '/articles';
   }
 
   function keepArticles(rows, market){
@@ -177,6 +183,7 @@
     articleMarketOf: articleMarketOf,
     articleMarketBySlug: articleMarketBySlug,
     articleMarketFilter: articleMarketFilter,
+    articlesUrl: articlesUrl,
     articleInMarket: articleInMarket,
     keepArticles: keepArticles,
     proServiceTokens: proServiceTokens,

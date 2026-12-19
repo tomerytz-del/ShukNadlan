@@ -77,8 +77,9 @@ test('כמה שווקים: שוק אחד, שני שווקים, כל השווקי
   assert.deepEqual(titles(haifa), ['כל השווקים']);
   // השורה הראשית לבד אינה מספיקה כשיש market_slugs: טבריה אינה ברשימה של one
   assert.equal(api.articleInMarket({ market_slug: 'tiberias', market_slugs: ['afula-emek'] }, 'tiberias'), false);
-  // view בלי העמודות: לפי market_slug, כמו קודם
-  assert.equal(api.articleInMarket({ market_slug: 'tiberias' }, 'tiberias'), true);
+  // שורה בלי market_slugs אינה בשוק: keepArticles מטפל בשורות כאלה בנפרד
+  assert.equal(api.articleInMarket({ market_slug: 'tiberias' }, 'tiberias'), false);
+  assert.equal(api.articlesUrl(api.articleMarketBySlug('tiberias')), '/articles?market=tiberias');
   assert.equal(api.articleMarketFilter('tiberias'), 'is_all_markets.eq.true,market_slugs.cs.{tiberias}');
   assert.equal(api.ARTICLE_MARKET_COLS, 'market_slug, is_all_markets, market_slugs');
   assert.equal(api.articleMarketBySlug('tiberias').slug, 'tiberias');
@@ -88,12 +89,12 @@ test('כמה שווקים: שוק אחד, שני שווקים, כל השווקי
 test('הדפים מסננים בכלל של כמה שווקים', () => {
   const article = readFileSync(join(root, 'article.html'), 'utf8');
   assert.match(home, /\.or\(MarketStrips\.articleMarketFilter\(market\.slug\)\)/);
-  assert.match(home, /'\/articles\?market=' \+ encodeURIComponent\(market\.slug\)/);
+  assert.match(home, /MarketStrips\.articlesUrl\(market\)/);
   assert.match(articles, /\.or\(MarketStrips\.articleMarketFilter\(market\.slug\)\)/);
   assert.match(articles, /MarketStrips\.articleMarketBySlug\(asked\)/);
   assert.match(articles, /<link rel="canonical" href="https:\/\/shuknadlan\.co\.il\/articles">/);
   assert.match(article, /assets\/market-strips\.js/);
-  assert.match(article, /MarketStrips\.articleInMarket\(a, market\.slug\)/);
+  assert.match(article, /MarketStrips\.articleInMarket\(a, slug\)/);
   assert.match(article, /a === article \|\|/);
 });
 

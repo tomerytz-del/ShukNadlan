@@ -752,20 +752,13 @@ function showArticlesGrid(){
     // ‏body נטען כדי לחשב זמן קריאה ולאפשר חיפוש בתוך הטקסט, ולא כדי
     // להציג אותו — הארכיון קטן מספיק שזה לא עולה כלום.
     const cols = 'id, slug, title, subtitle, category, cover_url, body, author_name, published_at';
-    const byDate = (q) => q.order('published_at', { ascending:false });
-    // כמה שווקים וכל השווקים (20280426090000). בלי העמודות ב-view - לפי
-    // השוק הראשי, כמו קודם.
-    let data = null, error = null;
-    if (window.MarketStrips){
-      ({ data, error } = await byDate(sb.from('articles_public')
-        .select(cols + ', ' + MarketStrips.ARTICLE_MARKET_COLS)
-        .or(MarketStrips.articleMarketFilter(market.slug))));
-    }
-    if (!window.MarketStrips || error){
-      let query = sb.from('articles_public').select(cols + ', market_slug');
-      if (market.other) query = query.eq('market_slug', market.slug);
-      ({ data, error } = await byDate(query));
-    }
+    // כמה שווקים וכל השווקים (20280426090000). בלי market-strips.js - הכל
+    // בעפולה (בשוק אחר כבר יצאנו למעלה), כמו קודם.
+    const query = window.MarketStrips
+      ? sb.from('articles_public').select(cols + ', ' + MarketStrips.ARTICLE_MARKET_COLS)
+          .or(MarketStrips.articleMarketFilter(market.slug))
+      : sb.from('articles_public').select(cols + ', market_slug');
+    const { data, error } = await query.order('published_at', { ascending:false });
     if (error) throw error;
 
     articles = window.MarketStrips ? MarketStrips.keepArticles(data || [], market) : (data || []);
