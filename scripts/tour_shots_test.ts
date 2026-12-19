@@ -276,6 +276,11 @@ test("העובדות: מה רואים דרך כל פתח, והמראה בחדר�
   assert.doesNotMatch(roomNotes(byId.get("laundry")!, railed), /utility balcony \(/);
   const old = all.map((s) => s.id === "service" ? { ...s, openings: { w: 0, d: 1, s: 0 } } : s);
   assert.doesNotMatch(roomNotes(byId.get("laundry")!, old), /utility balcony \(/);
+  // מרפסת השירות עצמה: סגורה בקירות, בלי מעקה; המרפסת הראשית: עם מעקה; ובלי "railing" בתיאור הקבוע
+  assert.match(roomNotes(byId.get("service")!, all), /enclosed by full-height solid walls on every side: NO railing/);
+  assert.match(roomNotes(byId.get("balcony")!, all), /open-air with \d+ railings? along its open edge/);
+  assert.doesNotMatch(promptFor("service", "עפולה"), /railing/);
+  assert.doesNotMatch(roomNotes({ ...byId.get("service")!, openings: { w: 0, d: 1, s: 0 } }, all), /open-air/);
   // בלי רשימת הנקודות אין שורת שכנים, והשאר כמו קודם
   assert.doesNotMatch(roomNotes(byId.get("laundry")!, []), /Through its doors/);
 });

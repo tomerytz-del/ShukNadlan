@@ -37,8 +37,9 @@ const ROOMS: Record<string, { name: string; look: string; outdoor?: boolean }> =
   mbath: { name: "en-suite shower room", look: "porcelain wall tiles, glass shower screen, white sanitary ware" },
   wc: { name: "guest toilet", look: "porcelain tiles, white toilet and small basin" },
   laundry: { name: "laundry room", look: "simple white cabinets" },
-  balcony: { name: "apartment balcony", look: "the railing as in the render", outdoor: true },
-  service: { name: "small open-air utility balcony", look: "the railing as in the render", outdoor: true },
+  // בלי "מעקה" בתיאור: מרפסת שירות סגורה בקירות קיבלה ממנו מעקה ונוף בקיר (19.12.2026). המעקה, כשיש, מגיע מהעובדות (openings.r)
+  balcony: { name: "apartment balcony", look: "the floor, walls and any railing exactly as in the render", outdoor: true },
+  service: { name: "small open-air utility balcony", look: "plain walls exactly as in the render", outdoor: true },
   room: { name: "room", look: "textured off-white walls" },
 };
 
@@ -78,7 +79,14 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
     const what = ROOMS[kind].outdoor ? "it is enclosed by solid walls: no railing and no view, only open sky above" : "it has no window: only its solid walls are visible, no view";
     next.push(`the ${ROOMS[kind].name}${closed ? ` (${what})` : ""}`);
   }
+  // חלל פתוח: האם יש מעקה על הגבול. בלי r (עבודה ישנה) - לא אומרים דבר
+  const out = ROOMS[me].outdoor && o.r !== undefined
+    ? o.r
+      ? `It is open-air with ${count(o.r, "railing", "railings")} along its open edge; the view is only beyond the railing.`
+      : "It is open-air but enclosed by full-height solid walls on every side: NO railing, NO parapet, NO opening in any wall and NO view out; only the sky above."
+    : "";
   const parts = [
+    out,
     o.w ? `This room has exactly ${count(o.w, "window", "windows")}.` : "This room has NO window at all.",
     o.s ? `It has ${count(o.s, "glass sliding door", "glass sliding doors")}.` : "",
     o.d ? `It has ${count(o.d, "door or doorway", "doors or doorways")}; through a doorway the next room stays as it is in the render.` : "",
