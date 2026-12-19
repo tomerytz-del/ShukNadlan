@@ -2,6 +2,7 @@ import { sendPlatformEmail } from "./platform-mail-client.ts";
 import { sendWhatsappInvite, toWhatsappMsisdn } from "./whatsapp-invite.ts";
 import { freeAgentSlug } from "./agent-slug.ts";
 import { promoMonthsText } from "./launch-promo.ts";
+import { INVITE_TTL_DAYS, inviteExpiresAt, newInviteToken } from "./invite-token.ts";
 
 // ============================================================================
 // ליבת ההזמנה לצוות המשרד (invite / resend), משותפת ל-add-team-member
@@ -110,7 +111,8 @@ function inviteHtml(a: { name: string; agency: string; inviter: string; url: str
       </a>
       <p style="margin:20px 0 0;font-size:13px;color:#7A8899;line-height:1.6">
         הכניסה היא עם חשבון Google שלך או עם סיסמה שתגדיר/י בעצמך - אף אחד
-        לא מגדיר לך סיסמה. הקישור אישי, ותקף 30 יום.
+        לא מגדיר לך סיסמה. הקישור אישי, ותקף ${INVITE_TTL_DAYS} ימים, ונפתח רק עם
+        הכתובת שאליה נשלחה ההזמנה.
       </p>
     </div>
     <p style="font-size:12px;color:#98A2B0;margin:18px 0 0;text-align:center;line-height:1.6">
@@ -135,7 +137,7 @@ function inviteText(a: { name: string; agency: string; inviter: string; url: str
     "",
     `להצטרפות: ${a.url}`,
     "",
-    "הכניסה היא עם חשבון Google שלך או עם סיסמה שתגדיר/י בעצמך. הקישור אישי ותקף 30 יום.",
+    `הכניסה היא עם חשבון Google שלך או עם סיסמה שתגדיר/י בעצמך. הקישור אישי, תקף ${INVITE_TTL_DAYS} ימים, ונפתח רק עם הכתובת שאליה נשלחה ההזמנה.`,
   ].join("\n");
 }
 
@@ -204,6 +206,22 @@ function deliveryStamp(d: InviteDelivery) {
 // deno-lint-ignore no-explicit-any
 type Sb = any;
 
+/**
+ * שורת הזמנה חדשה. **האסימון נוצר כאן ונשמר במסד רק כ-hash** - הגלוי חוזר
+ * לקורא כדי לבנות את הקישור, ואינו נכתב לשום מקום אחר. התוקף נכתב במפורש
+ * (‏INVITE_TTL_DAYS) ולא נשען על ברירת המחדל של העמודה.
+ */
+async function createInvitation(
+  supabase: Sb, row: { agency_id: string; member_id: string; invited_by: string; contact: string },
+) {
+  const { token, token_hash } = await newInviteToken();
+  const { data, error } = await supabase
+    .from("agency_invitations")
+    .insert({ ...row, token: null, token_hash, expires_at: inviteExpiresAt() })
+    .select("id").single();
+  return { invite: data ? { id: data.id as string, token } : null, error };
+}
+
 export async function teamInvite(
   supabase: Sb,
   caller: InviteCaller,
@@ -238,10 +256,8 @@ export async function teamInvite(
       await supabase.from("agency_invitations")
         .update({ status: "revoked" }).eq("member_id", memberId).eq("status", "pending");
 
-      const { data: invite, error: invErr } = await supabase
-        .from("agency_invitations")
-        .insert({ agency_id: caller.agency_id, member_id: memberId, invited_by: caller.id, contact: email })
-        .select("token").single();
+      const { invite, error: invErr } = await createInvitation(supabase,
+        { agency_id: caller.agency_id, member_id: memberId, invited_by: caller.id, contact: email });
       if (invErr || !invite) return json({ error: "db_error", detail: invErr?.message }, 500);
 
       const url = inviteUrl(invite.token);
@@ -250,7 +266,7 @@ export async function teamInvite(
         name: member.display_name || "", agency: agencyName, inviter: inviterName, url,
       });
       await supabase.from("agency_invitations")
-        .update(deliveryStamp(delivery)).eq("token", invite.token);
+        .update(deliveryStamp(delivery)).eq("id", invite.id);
 
       return json({
         success: true, invite_url: url, email, ...delivery,
@@ -346,10 +362,8 @@ export async function teamInvite(
       return json({ error: "db_error", detail: memberErr.message }, 500);
     }
 
-    const { data: invite, error: invErr } = await supabase
-      .from("agency_invitations")
-      .insert({ agency_id: caller.agency_id, member_id: member.id, invited_by: caller.id, contact: member_email })
-      .select("token").single();
+    const { invite, error: invErr } = await createInvitation(supabase,
+      { agency_id: caller.agency_id, member_id: member.id, invited_by: caller.id, contact: member_email });
 
     if (invErr || !invite) {
       await supabase.from("agency_members").delete().eq("id", member.id);
@@ -362,7 +376,7 @@ export async function teamInvite(
       name: member_name, agency: agencyName, inviter: inviterName, url,
     });
     await supabase.from("agency_invitations")
-      .update(deliveryStamp(delivery)).eq("token", invite.token);
+      .update(deliveryStamp(delivery)).eq("id", invite.id);
 
     return json({
       success: true,
