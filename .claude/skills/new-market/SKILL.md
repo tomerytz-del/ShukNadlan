@@ -124,7 +124,7 @@ update public.neighborhoods n set city_id = public.city_id_for_name(n.city)
   ‏`cities_name_key_uniq` יפיל אותה, וזה רצוי. הכתיב הנכון הוא `update
   public.cities set market_slug = ... where name_key = public.city_name_key('...')`, ולשוק חי - גם slug אמיתי במקום `c-<סמל>` (`cities_live_needs_real_slug_chk`).
 - **עיר שמצטרפת ל-`afula-emek` נכנסת גם לקבוצה `emek-yizrael`**
-  (`city_group_members`, ‏`20280413090000`): "עמק יזרעאל" בחיפוש הוא כל השוק,
+  (`city_group_members`, ‏`20280414090000`): "עמק יזרעאל" בחיפוש הוא כל השוק,
   והחברות נקבעה פעם אחת במיגרציה ואינה מתעדכנת מעצמה. עיר שנשכחה אינה שוברת
   דבר: היא פשוט חסרה בחיפוש "עמק יזרעאל" (`docs/search-core.md`, "קבוצות יישובים").
 - **עיר עוברת בין שווקים?** ה-`coalesce` למעלה **אינו** דורס שיוך קיים -
