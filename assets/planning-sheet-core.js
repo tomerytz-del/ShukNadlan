@@ -535,6 +535,9 @@
     }).join('\n\f\n');
   }
 
+  // דף שהופק לפני יותר מזה מקבל הערה להפיק עדכני - בדף, ב-CRM ובתשובה של גבריאלה
+  var STALE_DAYS = 90;
+
   root.PlanningSheet = {
     parse: parse,
     compute: compute,
@@ -544,6 +547,11 @@
     lotArea: lotArea,
     textFromItems: textFromItems,
     fmt: fmt,
+    STALE_DAYS: STALE_DAYS,
+    isStale: function (sheet, now) {
+      var t = sheet && sheet.issued ? Date.parse(sheet.issued) : NaN;
+      return isFinite(t) && (now == null ? Date.now() : now) - t > STALE_DAYS * 86400000;
+    },
     // תקרות הקובץ, לדפדפן ולשרת כאחד: קובץ שמתקבל ב-/plan מתקבל גם בוואטסאפ
     MAX_PDF_BYTES: 15 * 1024 * 1024,
     MAX_PAGES: 40,
