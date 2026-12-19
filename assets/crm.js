@@ -4712,7 +4712,10 @@ let adminPeriod = (() => {
     return ADMIN_PERIODS.some(p => p.key === v) ? v : '30';
   } catch (_) { return '30'; }
 })();
-// "החודש" = מהראשון לחודש עד היום, כולל
+/* "החודש" בדוחות שמקבלים מספר ימים (p_days) = N הימים האחרונים, כש-N הוא היום
+   בחודש: מתחילת החודש בקירוב של פחות מיום, ובראשון לחודש - 24 השעות האחרונות.
+   רק העלויות, שמקבלות תאריכים, מתחילות בדיוק בראשון. דיוק מלא דורש from/to
+   בפונקציות במסד (docs/admin-navigation.md). */
 function adminPeriodDays(){
   return adminPeriod === 'month' ? new Date().getDate() : Number(adminPeriod);
 }
@@ -5196,12 +5199,17 @@ document.getElementById('marketPicker')?.addEventListener('change', (e)=>{
 document.getElementById('marketRefreshBtn')?.addEventListener('click', ()=> loadMarketReport({ live: true }));
 
 /* החלפת תקופה שאינה משנה את מספר החודשים (7 / 30 / 90 יום והחודש הם כולם 3)
-   מציירת מחדש מהדוח שכבר נטען, ועוברת ישר לתתי-הדוחות שתלויים בימים. */
+   מציירת מחדש מהדוח שכבר נטען, ועוברת ישר לתתי-הדוחות שתלויים בימים.
+   adminReportRun: מספר הציור. תת-דוח שהתשובה שלו חוזרת אחרי ציור חדש אינו
+   מוסיף את הבלוק שלו (אחרת שתי תקופות מופיעות זו מתחת לזו). */
 let adminReportLast = null;   // { months, data }
+let adminReportRun = 0;
 async function loadAdminReport(opts){
   const host = document.getElementById('adminReport');
   if (!host || adminReportBusy) return;
-  if (opts && opts.periodChange && adminReportLast && adminReportLast.months === adminPeriodMonths()){
+  const months = adminPeriodMonths();
+  if (opts && opts.periodChange && adminReportLast && adminReportLast.months === months){
+    adminReportRun++;
     renderAdminReport(adminReportLast.data);
     loadAdminPwaReport();
     return;
@@ -5211,7 +5219,7 @@ async function loadAdminReport(opts){
   if (refreshBtn) refreshBtn.disabled = true;
   host.innerHTML = '<div class="empty-state">טוען את נתוני הפלטפורמה…</div>';
 
-  const { data, error } = await sb.rpc('platform_admin_monthly_report', { p_months: adminPeriodMonths() });
+  const { data, error } = await sb.rpc('platform_admin_monthly_report', { p_months: months });
 
   adminReportBusy = false;
   if (refreshBtn) refreshBtn.disabled = false;
@@ -5231,7 +5239,8 @@ async function loadAdminReport(opts){
     return;
   }
 
-  adminReportLast = { months: adminPeriodMonths(), data: data || {} };
+  adminReportLast = { months, data: data || {} };
+  adminReportRun++;
   renderAdminReport(data || {});
   loadAdminPwaReport();
 }
@@ -5260,10 +5269,12 @@ const PWA_MODE_LABELS = {
 
 async function loadAdminPwaReport(){
   const host = document.getElementById('adminReport');
+  const run = adminReportRun;
   if (!host) return;
 
   const { data, error } = await sb.rpc('platform_pwa_report',
     { p_days: adminPeriodDays() });
+  if (run !== adminReportRun) return;   // הוחלפה תקופה, ותור אחר כבר מצייר
 
   const block = admBlock('האפליקציה במסך הבית (PWA)',
     'כמה אנשים ראו את ההצעה להתקין וכמה הגיעו עד הסוף. נספר במסד שלנו ולא ב-GA4, ולכן כולל גם גולשים עם חוסם פרסומות וגם התקנות מתוך ה-CRM.');
@@ -5353,8 +5364,8 @@ async function loadAdminPwaReport(){
 
   host.appendChild(block);
   dashPanelsMeasure();
-  loadAdminSearchReport().then(loadAdminSearchLearning).then(loadAdminAreaMisses)
-    .then(loadAdminWordMisses).then(loadAdminGabrielaReport);
+  loadAdminSearchReport(run).then(() => loadAdminSearchLearning(run)).then(() => loadAdminAreaMisses(run))
+    .then(() => loadAdminWordMisses(run)).then(() => loadAdminGabrielaReport(run));
 }
 
 /* ---------- מה מחפשים באתר ----------
@@ -5375,12 +5386,14 @@ const SEARCH_SOURCE_LABELS = {
   'bar':      'מסלול גיבוי (המשפט נחסם)',
 };
 
-async function loadAdminSearchReport(){
+// run: מספר הציור שבו התחיל השרשור (loadAdminPwaReport)
+async function loadAdminSearchReport(run){
   const host = document.getElementById('adminReport');
   if (!host) return;
 
   const { data, error } = await sb.rpc('platform_search_report',
     { p_days: adminPeriodDays() });
+  if (run !== adminReportRun) return;   // הוחלפה תקופה, ותור אחר כבר מצייר
 
   const block = admBlock('מה מחפשים באתר',
     'כל חיפוש באתר, נספר במסד שלנו ולא ב-GA4. השתיים שמובילות לפעולה הן "חיפשו ולא מצאו" ו"תוצאה אחת בלבד": הן מראות איזה מלאי חסר.');
@@ -5544,11 +5557,13 @@ function gabDayLabel(day){
    (area_alias_approve), ומאותו רגע האתר, שני הבוטים ושיוך העסקאות מזהים
    את השם. "דחייה" (רחוב, טעות הקלדה, לא מקום) מוציאה אותו מהרשימה. שום דבר
    כאן אינו נכתב מעצמו - ההצעה היא רק ברירת המחדל בבורר. */
-async function loadAdminAreaMisses(){
+// run: מספר הציור שבו התחיל השרשור (loadAdminPwaReport)
+async function loadAdminAreaMisses(run){
   const host = document.getElementById('adminReport');
   if (!host) return;
 
   const { data, error } = await sb.rpc('area_miss_report', { p_days: adminPeriodDays() });
+  if (run !== adminReportRun) return;   // הוחלפה תקופה, ותור אחר כבר מצייר
   const block = admBlock('שמות שלא זוהו',
     'שמות מקום שגולשים כתבו באתר או לגבריאלה, ושאינם שכונה או כינוי שאנחנו מכירים - ולכן החיפוש התעלם מהם. אישור ככינוי של שכונה מלמד את האתר ואת גבריאלה לזהות אותו מעכשיו.');
 
@@ -5658,11 +5673,13 @@ function learnDemandText(d){
   return parts.join(' · ');
 }
 
-async function loadAdminSearchLearning(){
+// run: מספר הציור שבו התחיל השרשור (loadAdminPwaReport)
+async function loadAdminSearchLearning(run){
   const host = document.getElementById('adminReport');
   if (!host) return;
 
   const { data, error } = await sb.rpc('search_learning_report', { p_days: adminPeriodDays() });
+  if (run !== adminReportRun) return;   // הוחלפה תקופה, ותור אחר כבר מצייר
   const block = admBlock('מה לומדים מהחיפושים',
     'מה גבריאלה התבקשה למצוא ולא היה במלאי, ומה אנשים עשו אחרי שקיבלו תוצאות - אצלה ובאתר. "ביקוש בלי מלאי" הוא רשימת הנכסים שכדאי להשיג.');
 
@@ -5732,11 +5749,13 @@ async function loadAdminSearchLearning(){
    גבריאלה לא הכירו. **אין כאן "אישור"** כמו בשמות המקום: מילה חדשה היא כלל
    בליבת החיפוש (‏assets/search-core.js) ונכנסת ב-PR. "הוסר" מוציא אותה מהרשימה
    - כשנוספה, או כשאינה בקשה. ‏docs/search-core.md. */
-async function loadAdminWordMisses(){
+// run: מספר הציור שבו התחיל השרשור (loadAdminPwaReport)
+async function loadAdminWordMisses(run){
   const host = document.getElementById('adminReport');
   if (!host) return;
 
   const { data, error } = await sb.rpc('search_word_miss_report', { p_days: adminPeriodDays() });
+  if (run !== adminReportRun) return;   // הוחלפה תקופה, ותור אחר כבר מצייר
   const block = admBlock('מילים שלא זוהו',
     'מאפיינים וסוגי נכס שגולשים ביקשו באתר או מגבריאלה ואין לנו איך לסנן לפיהם - ולכן החיפוש נעשה בלעדיהם. מילה שחוזרת היא בקשה להוסיף אותה לחיפוש (שינוי קוד בליבת החיפוש).');
 
@@ -5785,12 +5804,14 @@ async function loadAdminWordMisses(){
   dashPanelsMeasure();
 }
 
-async function loadAdminGabrielaReport(){
+// run: מספר הציור שבו התחיל השרשור (loadAdminPwaReport)
+async function loadAdminGabrielaReport(run){
   const host = document.getElementById('adminReport');
   if (!host) return;
 
   const { data, error } = await sb.rpc('platform_gabriela_report',
     { p_days: adminPeriodDays() });
+  if (run !== adminReportRun) return;   // הוחלפה תקופה, ותור אחר כבר מצייר
 
   const block = admBlock('פניות לגבריאלה מהאתר',
     'כמה פונים שאינם סוכנים פתחו שיחה עם גבריאלה בוואטסאפ בכל יום, וכמה מהם הגיעו מכפתור באתר. נספר במסד לפי ההודעה שהגיעה בפועל, ולא לפי לחיצה ב-GA4. מי שכתב/ה כמה הודעות נספר/ת פעם אחת.');
@@ -34850,7 +34871,14 @@ function adminPanelEnsureLoaded(id){
   adminPeriodBuild();
   if (adminPanelsLoaded.has(id) || !ADMIN_PANEL_LOADS[id]) return;
   adminPanelsLoaded.add(id);
-  ADMIN_PANEL_LOADS[id]();
+  adminPanelRun(id);
+}
+/* טעינות של אותו פאנל רצות בתור. לכל טוען יש דגל busy שמחזיר מיד, ובלי התור
+   החלפת תקופה בזמן טעינה הייתה נבלעת, והכפתור היה מסומן על תקופה שלא נטענה. */
+const adminPanelQueue = {};
+function adminPanelRun(id, opts){
+  const run = () => ADMIN_PANEL_LOADS[id](opts);
+  return (adminPanelQueue[id] = (adminPanelQueue[id] || Promise.resolve()).then(run, run));
 }
 
 /* ---------- בורר התקופה המשותף (ADMIN_PERIODS) ----------
@@ -34897,10 +34925,11 @@ function adminPeriodSet(key, panel){
   costsLocal = null;
   document.getElementById('costsCustom').hidden = true;
   adminPeriodRender();
+  // כל פאנל עם הבורר שגלוי עכשיו נטען מחדש, והשאר כשייפתחו
   document.querySelectorAll('[data-adm-period]').forEach(host => {
-    const id = host.closest('.dash-panel').id;
-    if (panel && panel.id === id) ADMIN_PANEL_LOADS[id]({ periodChange: true });
-    else adminPanelsLoaded.delete(id);
+    const el = host.closest('.dash-panel');
+    if (el === panel || (el.offsetParent && el.classList.contains('is-open'))) adminPanelRun(el.id, { periodChange: true });
+    else adminPanelsLoaded.delete(el.id);
   });
 }
 
