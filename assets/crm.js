@@ -5195,9 +5195,17 @@ document.getElementById('marketPicker')?.addEventListener('change', (e)=>{
 });
 document.getElementById('marketRefreshBtn')?.addEventListener('click', ()=> loadMarketReport({ live: true }));
 
-async function loadAdminReport(){
+/* החלפת תקופה שאינה משנה את מספר החודשים (7 / 30 / 90 יום והחודש הם כולם 3)
+   מציירת מחדש מהדוח שכבר נטען, ועוברת ישר לתתי-הדוחות שתלויים בימים. */
+let adminReportLast = null;   // { months, data }
+async function loadAdminReport(opts){
   const host = document.getElementById('adminReport');
   if (!host || adminReportBusy) return;
+  if (opts && opts.periodChange && adminReportLast && adminReportLast.months === adminPeriodMonths()){
+    renderAdminReport(adminReportLast.data);
+    loadAdminPwaReport();
+    return;
+  }
   adminReportBusy = true;
   const refreshBtn = document.getElementById('adminRefreshBtn');
   if (refreshBtn) refreshBtn.disabled = true;
@@ -5223,6 +5231,7 @@ async function loadAdminReport(){
     return;
   }
 
+  adminReportLast = { months: adminPeriodMonths(), data: data || {} };
   renderAdminReport(data || {});
   loadAdminPwaReport();
 }
@@ -7278,9 +7287,9 @@ const COST_SERVICE_OF = new Map(COST_SERVICES.map(s => [s.key, s]));
 const COST_SOURCE_LABEL = { mail: 'מייל', manual: 'ידני', backfill: 'ייבוא' };
 const COST_RATE_KEY = 'shuk_costs_usd_ils';
 
-/* התקופה המשותפת (adminPeriod), או אחת משתיים שרק לעלויות יש: חודש קודם
-   וטווח חופשי. ימים מתגלגלים נכתבים '30d'. */
-let costsPeriod = adminPeriod === 'month' ? 'month' : adminPeriod + 'd';
+/* העלויות עובדות בתקופה המשותפת (adminPeriod), אלא אם נבחרה אחת משתי
+   התקופות שרק להן יש: 'last' (חודש קודם) או 'custom' (טווח חופשי). */
+let costsLocal = null;
 let costsBusy = false;
 let costsLast = null;      // הדוח האחרון, לבנייה מחדש כשהשער משתנה
 let costsEditId = null;
@@ -7341,30 +7350,27 @@ function costsRangeOf(period){
     return { from: f, to: t, prevFrom: costYmd(pFrom), prevTo: costYmd(pTo),
              label: f + ' עד ' + t, prevLabel: 'התקופה הקודמת' };
   }
-  const rolling = /^(\d+)d$/.exec(period || '');
-  if (rolling){
-    const days = Number(rolling[1]);
-    const from = new Date(now); from.setDate(from.getDate() - days + 1);
-    const pTo = new Date(from); pTo.setDate(pTo.getDate() - 1);
-    const pFrom = new Date(pTo); pFrom.setDate(pFrom.getDate() - days + 1);
-    return { from: costYmd(from), to: costYmd(now), prevFrom: costYmd(pFrom), prevTo: costYmd(pTo),
-             label: (ADMIN_PERIODS.find(p => p.key === String(days)) || {}).label || days + ' ימים',
-             prevLabel: 'התקופה שלפני' };
+  // 7 / 30 / 90 / 365 יום מתגלגלים - אותו חישוב כמו בקמפיינים (adsRange)
+  const days = Number(period);
+  if (days){
+    const r = adsRange(days);
+    return { from: r.from, to: r.to, prevFrom: r.prevFrom, prevTo: r.prevTo,
+             label: ADMIN_PERIODS.find(p => p.key === period).label, prevLabel: 'התקופה שלפני' };
   }
   if (period === 'last'){
     return { from: costYmd(ms(-1)), to: costYmd(me(-1)), prevFrom: costYmd(ms(-2)), prevTo: costYmd(me(-2)),
              label: admMonthLabel(costYmd(ms(-1)).slice(0, 7)), prevLabel: admMonthLabel(costYmd(ms(-2)).slice(0, 7)) };
   }
-  const n = period === 'month' ? 1 : (Number(period) || 1);
-  return { from: costYmd(ms(-(n - 1))), to: costYmd(now), prevFrom: costYmd(ms(-(2 * n - 1))), prevTo: costYmd(me(-n)),
-           label: n === 1 ? admMonthLabel(costYmd(now).slice(0, 7)) + ' (עד היום)' : n + ' חודשים אחרונים',
-           prevLabel: n === 1 ? admMonthLabel(costYmd(ms(-1)).slice(0, 7)) : n + ' החודשים שלפני' };
+  // 'month': מתחילת החודש עד היום, מול החודש הקודם כולו
+  return { from: costYmd(ms(0)), to: costYmd(now), prevFrom: costYmd(ms(-1)), prevTo: costYmd(me(-1)),
+           label: admMonthLabel(costYmd(now).slice(0, 7)) + ' (עד היום)',
+           prevLabel: admMonthLabel(costYmd(ms(-1)).slice(0, 7)) };
 }
 
 async function loadCostsReport(){
   const host = document.getElementById('costsReport');
   if (!host || costsBusy) return;
-  const range = costsRangeOf(costsPeriod);
+  const range = costsRangeOf(costsLocal || adminPeriod);
   if (!range){
     host.innerHTML = '';
     host.appendChild(admEl('div', 'empty-state', 'בחרו תאריך התחלה ותאריך סיום.'));
@@ -7826,12 +7832,11 @@ document.getElementById('costsRange').addEventListener('click', (e)=>{
   costsSetLocal(btn.dataset.period);
 });
 function costsSetLocal(period){
-  costsPeriod = period;
-  document.querySelectorAll('#costsRange button')
-    .forEach(b => b.classList.toggle('is-on', b.dataset.period === period));
+  costsLocal = period;
+  adminPeriodRender();
   const custom = document.getElementById('costsCustom');
-  custom.hidden = costsPeriod !== 'custom';
-  if (costsPeriod === 'custom'){
+  custom.hidden = period !== 'custom';
+  if (period === 'custom'){
     const f = document.getElementById('costsFrom'), t = document.getElementById('costsTo');
     if (!t.value) t.value = costYmd(new Date());
     if (!f.value){ const d = new Date(); d.setMonth(d.getMonth() - 1); f.value = costYmd(d); }
@@ -34842,36 +34847,42 @@ const ADMIN_PANEL_LOADS = {
 };
 const adminPanelsLoaded = new Set();
 function adminPanelEnsureLoaded(id){
+  adminPeriodBuild();
   if (adminPanelsLoaded.has(id) || !ADMIN_PANEL_LOADS[id]) return;
   adminPanelsLoaded.add(id);
   ADMIN_PANEL_LOADS[id]();
 }
 
 /* ---------- בורר התקופה המשותף (ADMIN_PERIODS) ----------
-   הכפתורים נבנים בכל [data-adm-period] (לידים, תפעול, מצבת, הדוח החודשי,
-   עלויות), ולחיצה באחד מהם מחליפה את התקופה בכולם. המסך הפתוח נטען מחדש
-   מיד, והאחרים בפעם הבאה שייפתחו (adminPanelsLoaded). בעלויות יש עוד שני
-   כפתורים משלהן (data-period: חודש קודם, טווח), ואותם costsSetLocal מטפלת. */
-const ADMIN_PERIOD_PANELS = ['dashPanelAdmin', 'dashPanelLeads', 'dashPanelOps',
-  'dashPanelInventory', 'dashPanelCosts'];
-function adminPeriodRender(){
+   הכפתורים נבנים פעם אחת, בפתיחה הראשונה של פאנל (adminPanelEnsureLoaded),
+   בכל [data-adm-period] (לידים, תפעול, מצבת, הדוח החודשי, עלויות). לחיצה
+   באחד מהם מחליפה את התקופה בכולם: הפאנל הפתוח נטען מחדש, והאחרים בפעם הבאה
+   שייפתחו. מי הפאנלים - לפי הסימון ב-HTML, ולא רשימה שנייה כאן. בעלויות
+   יש עוד שני כפתורים משלהן (data-period), ואותם costsSetLocal מטפלת. */
+let adminPeriodBuilt = false;
+function adminPeriodBuild(){
+  if (adminPeriodBuilt) return;
+  adminPeriodBuilt = true;
   document.querySelectorAll('[data-adm-period]').forEach(host => {
-    host.querySelectorAll('button[data-adm-key]').forEach(b => b.remove());
-    const costs = host.id === 'costsRange';
-    const frag = document.createDocumentFragment();
-    ADMIN_PERIODS.forEach(p => {
+    host.prepend(...ADMIN_PERIODS.map(p => {
       const b = document.createElement('button');
       b.type = 'button';
       b.dataset.admKey = p.key;
       b.textContent = p.label;
-      b.classList.toggle('is-on', costs
-        ? costsPeriod === (p.key === 'month' ? 'month' : p.key + 'd')
-        : adminPeriod === p.key);
-      frag.appendChild(b);
+      return b;
+    }));
+    host.addEventListener('click', (e)=>{
+      const b = e.target.closest('button[data-adm-key]');
+      if (b) adminPeriodSet(b.dataset.admKey, host.closest('.dash-panel'));
     });
-    host.prepend(frag);
-    host.querySelectorAll('button[data-period]')
-      .forEach(b => b.classList.toggle('is-on', b.dataset.period === costsPeriod));
+  });
+  adminPeriodRender();
+}
+function adminPeriodRender(){
+  document.querySelectorAll('[data-adm-period] button').forEach(b => {
+    b.classList.toggle('is-on', b.dataset.admKey
+      ? !(costsLocal && b.closest('#costsRange')) && adminPeriod === b.dataset.admKey
+      : b.dataset.period === costsLocal);
   });
   const note = document.getElementById('adminPeriodNote');
   if (note){
@@ -34880,26 +34891,18 @@ function adminPeriodRender(){
       + adminPeriodMonths() + ' החודשים האחרונים.';
   }
 }
-function adminPeriodSet(key, from){
-  if (!ADMIN_PERIODS.some(p => p.key === key)) return;
+function adminPeriodSet(key, panel){
   adminPeriod = key;
   try { localStorage.setItem('admPeriod', key); } catch (_) {}
-  costsPeriod = key === 'month' ? 'month' : key + 'd';
-  const custom = document.getElementById('costsCustom');
-  if (custom) custom.hidden = true;
-  // לפני הציור: הכפתור שנלחץ מוחלף בו, ואחריו כבר אינו בתוך הפאנל
-  const here = from && from.closest('.dash-panel');
+  costsLocal = null;
+  document.getElementById('costsCustom').hidden = true;
   adminPeriodRender();
-  ADMIN_PERIOD_PANELS.forEach(id => {
-    if (here && here.id === id) ADMIN_PANEL_LOADS[id]();
+  document.querySelectorAll('[data-adm-period]').forEach(host => {
+    const id = host.closest('.dash-panel').id;
+    if (panel && panel.id === id) ADMIN_PANEL_LOADS[id]({ periodChange: true });
     else adminPanelsLoaded.delete(id);
   });
 }
-document.addEventListener('click', (e)=>{
-  const b = e.target.closest('[data-adm-period] button[data-adm-key]');
-  if (b) adminPeriodSet(b.dataset.admKey, b);
-});
-adminPeriodRender();
 
 /* ---------- "עודכן לפני X" ----------
    החותמת שבכל פאנל של דוח (‏.adm-stamp): מתי הנתונים שעל המסך חושבו במסד
@@ -34907,25 +34910,23 @@ adminPeriodRender();
    הפלטפורמה 2.0" כל פאנל כתב שעה מוחלטת בפורמט אחר. מתעדכנת פעם בחצי
    דקה, ורק כשהלשונית גלויה. */
 function admAgo(at){
-  const min = Math.max(0, Math.floor((Date.now() - at) / 60000));
-  if (min < 1) return 'עודכן עכשיו';
-  if (min < 60) return 'עודכן לפני ' + (min === 1 ? 'דקה' : min + ' דק׳');
-  const h = Math.floor(min / 60);
-  if (h < 24) return 'עודכן לפני ' + (h === 1 ? 'שעה' : h + ' שעות');
-  return 'עודכן ב-' + new Date(at).toLocaleDateString('he-IL');
+  const min = (Date.now() - at) / 60000;
+  return min < 1 ? 'עודכן עכשיו' : 'עודכן ' + opsAgo(min);
 }
+// הטיימר מתחיל בחותמת הראשונה: סוכן/ת שאינו/ה בתצוגת הניהול לא משלם/ת עליו
+let admStampTimer = 0;
 function admStamp(el, generatedAt){
   if (!el) return;
   const at = generatedAt ? new Date(generatedAt).getTime() : Date.now();
   el.dataset.at = String(at);
   el.title = new Date(at).toLocaleString('he-IL');
   el.textContent = admAgo(at);
+  if (!admStampTimer) admStampTimer = setInterval(()=>{
+    if (document.hidden) return;
+    document.querySelectorAll('.adm-stamp[data-at]')
+      .forEach(el => { el.textContent = admAgo(Number(el.dataset.at)); });
+  }, 30000);
 }
-setInterval(()=>{
-  if (document.hidden) return;
-  document.querySelectorAll('.adm-stamp[data-at]')
-    .forEach(el => { el.textContent = admAgo(Number(el.dataset.at)); });
-}, 30000);
 
 /* ‏opts.initial מסמן את הקריאה האחת שאינה לחיצה על מתג התצוגה אלא סוף
    הטעינה של הדשבורד. היא אינה מאפסת את הלשונית ואינה גוללת לראש הדף:
