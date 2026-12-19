@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""ארבעה jobs של "כל דקה" עוברים לכל 5 דקות (20280409090000).
+"""שלושה jobs של "כל דקה" עוברים לכל 5 דקות (20280409090000).
 
     python3 scripts/cron_idle_jobs_test.py
 
-שלושה חלקים:
+שני חלקים:
 1. סימולציה - על תמונת התזמונים הפעילים בפרודקשן (19.12.2026) סופרים כמה
    jobs מתחילים בכל דקה של השעה, לפני המיגרציה ואחריה.
-2. share-digest - לכל ערך של share_digest_hhmm (כל דקה ביום), כל אחת משש
-   המשבצות של 5 דקות מקבלת הרצה בתוך חלון 30 הדקות. זה התנאי שבלעדיו סוכן/ת
-   מפסיד/ה את הסיכום של היום בשקט.
-3. Postgres מקומי - סכימת cron מדומה, המיגרציה רצה פעמיים, job שהתזמון שלו
+2. Postgres מקומי - סכימת cron מדומה, המיגרציה רצה פעמיים, job שהתזמון שלו
    כבר שונה ביד נשאר כמו שהוא, ו-job חסר אינו גורם ל-job אחר להשתנות.
 """
 
@@ -60,10 +57,11 @@ HOURLY = {
 }
 
 PEAK_BEFORE = 18
-PEAK_MAX_AFTER = 14
-# נשארים כל דקה בכוונה - הנימוק בראש המיגרציה.
+PEAK_MAX_AFTER = 15
+# נשארים כל דקה בכוונה - הנימוק בראש המיגרציה. share-digest ביניהם: בכל 5
+# דקות המשבצת האחרונה של הסיכום מקבלת הרצה אחת בלבד בחלון.
 STAY = {"csm-notify", "agent-agenda-dispatch", "meeting-client-dispatch",
-        "google-calendar-sync", "client-match-digest"}
+        "google-calendar-sync", "client-match-digest", "share-digest"}
 OLD = "* * * * *"
 
 
@@ -86,27 +84,11 @@ def simulate(mp):
         check(len(minutes(n)) == 12, "%s: כל 5 דקות" % name)
         check(0 not in minutes(n), "%s: לא על הדקה העגולה" % name)
         after_jobs[name] = n
-    check(not (STAY & set(mp)), "חמשת ה-jobs שנשארים כל דקה אינם במיגרציה")
+    check(not (STAY & set(mp)), "ששת ה-jobs שנשארים כל דקה אינם במיגרציה")
     after, load = peak(after_jobs)
     check(after <= PEAK_MAX_AFTER,
           "אחרי: שיא של %d jobs בדקה (תקרה %d)" % (after, PEAK_MAX_AFTER))
     print("    הרצות בשעה: %d -> %d" % (sum(load_before), sum(load)))
-
-
-def share_digest_slots(mp):
-    """משקף את share_digest_build: ‏delta = (עכשיו - hhmm) mod 1440, הרצה
-    בונה רק כש-delta < 30, ומשבצת k נבנית בהרצה הראשונה שבה delta >= 5k."""
-    print("share-digest: כל משבצת מקבלת הרצה בחלון")
-    runs = sorted(minutes(mp["share-digest"][1].split()[0]))
-    run_minutes = {h * 60 + m for h in range(24) for m in runs}
-    missed = []
-    for tgt in range(1440):
-        deltas = {(t - tgt) % 1440 for t in run_minutes}
-        for slot in range(6):
-            if not any(slot * 5 <= d < 30 for d in deltas):
-                missed.append("%02d:%02d משבצת %d" % (tgt // 60, tgt % 60, slot))
-    check(not missed, "לכל share_digest_hhmm שש המשבצות נתפסות%s"
-          % ("" if not missed else " - " + ", ".join(missed[:5])))
 
 
 def psql(sql=None, file=None):
@@ -135,7 +117,7 @@ def database(mp):
         # job שמישהו כבר שינה ביד נשאר; job שנמחק לפני job אחר ברשימה אינו
         # משאיר מזהה ישן שגורם לשינוי של job אחר.
         psql("update cron.job set schedule = '*/2 * * * *' where jobname = 'showing-coord'")
-        psql("delete from cron.job where jobname = 'share-digest'")
+        psql("delete from cron.job where jobname = 'showing-coord-briefs'")
 
         for run in (1, 2):
             psql(file=MIG)
@@ -143,7 +125,7 @@ def database(mp):
                        psql("select jobname, schedule from cron.job").splitlines())
             bad = []
             for name, field in HOURLY.items():
-                if name == "share-digest":
+                if name == "showing-coord-briefs":
                     continue
                 want = field + " * * * *"
                 if name == "showing-coord":
@@ -162,10 +144,9 @@ def database(mp):
 
 def main():
     mp = mapping()
-    check(set(mp) == {"share-digest", "showing-coord", "showing-coord-briefs", "csm-gcal-sync"},
-          "המיגרציה משנה בדיוק ארבעה jobs (נמצאו %s)" % sorted(mp))
+    check(set(mp) == {"showing-coord", "showing-coord-briefs", "csm-gcal-sync"},
+          "המיגרציה משנה בדיוק שלושה jobs (נמצאו %s)" % sorted(mp))
     simulate(mp)
-    share_digest_slots(mp)
     database(mp)
     if fails:
         print("\n%d בדיקות נכשלו" % len(fails))

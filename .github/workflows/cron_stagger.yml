@@ -43,5 +43,5 @@ jobs:
       - name: בדיקת פיזור התזמונים
         run: python3 scripts/cron_stagger_test.py
 
-      - name: ארבעה jobs של כל דקה לכל 5 דקות
+      - name: שלושה jobs של כל דקה לכל 5 דקות
         run: python3 scripts/cron_idle_jobs_test.py
