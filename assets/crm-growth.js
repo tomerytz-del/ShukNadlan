@@ -156,6 +156,9 @@ async function growthAction(btn){
   if (act === 'open'){
     // "שווקים מקומיים" על השוק הזה - שם הבדיקות לפני הפתיחה (הסקיל market-go-live)
     try { localStorage.setItem(MARKET_VIEW_KEY, btn.dataset.slug); } catch(_){ }
+    // הקריאה המפורשת למטה טוענת את השוק החדש גם כשהפאנל כבר נטען, ולכן
+    // הפתיחה עצמה לא טוענת אותו פעם שנייה (adminPanelEnsureLoaded)
+    if (typeof adminPanelsLoaded !== 'undefined') adminPanelsLoaded.add('dashPanelMarkets');
     gotoSection('dashPanelMarkets');
     if (typeof loadMarketReport === 'function') loadMarketReport();
     return;

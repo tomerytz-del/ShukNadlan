@@ -2923,7 +2923,7 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
   renderViewSwitch();
   // קישור שפתח יעד של ניהול כבר עבר לתצוגה הזו (handleGotoParam). מעבר חוזר
   // לסוכן/ת היה מסתיר את היעד, ו-setDashView('admin') שני היה טוען שוב את
-  // שמונת הדוחות - ולכן רק הבנייה מחדש של הניווט.
+  // מרכז הפיקוד ומאפס את הפאנלים שכבר נטענו - ולכן רק הבנייה מחדש של הניווט.
   if (gotoHandled && dashView === 'admin'){
     applyNavFilter();
     renderSideNav();
@@ -3020,7 +3020,7 @@ function gotoLoadKeys(raw, tab){
   /* ‏ADMIN_GOTO_LOADS: טעינות אזור הניהול שיעד מקישור צריך לפני שהוא נפתח.
      המפתח הוא מפתח ה-start של adminLoadsP (ADMIN_LOAD_FNS), ולכן הטעינה לא
      יוצאת פעמיים. מה שאין כאן (מצב העסקאות, יישובים, GovMap, יומן הביקורת,
-     ה-dashPanel*) נטען בעצמו כשהקטגוריה נפתחת או ב-setDashView('admin').
+     ה-dashPanel*) נטען בעצמו כשהקטגוריה או הפאנל נפתחים (openDashPanel).
      בתוך הפונקציה ולא לצדה: crm_goto_load_test.mjs מריץ אותה לבדה. */
   const ADMIN_GOTO_LOADS = {
     accLicenseAppeals: 'adm:licenseAppeals',
@@ -31182,6 +31182,8 @@ function openDashPanel(id){
   if (!el || !el.classList.contains('dash-panel')) return null;
   dashPanelsMeasure();
   dashPanelSetOpen(el, true, true);
+  // הדוח של הפאנל נטען כשהמסך שלו נפתח, כמו אקורדיון ב-toggle שלו
+  adminPanelEnsureLoaded(id);
   return el;
 }
 
@@ -31352,7 +31354,7 @@ const NAV_GROUPS = [
        התורים עצמם - שם הפעולות (docs/admin-inbox.md) */
     { acc:'accAdminInbox',      label:'תיבת משימות',      icon:'inbox',   tab:'admin', tabs:true,
       also:['accUnroutedLeads','accLeadReports','accLicenseAppeals','accExtExcl','accSuggestions','accCoachGaps'],
-      tabLabels:{ accAdminInbox:'הכול', accLicenseAppeals:'ערעורי רישיון', accSuggestions:'הצעות לשיפור', accCoachGaps:'חסר למנטור' } },
+      tabLabels:{ accAdminInbox:'הכול', accLicenseAppeals:'ערעורי רישיון', accCoachGaps:'חסר למנטור' } },
   ]},
   { key:'aSupply', label:'שוק והיצע', icon:'map', adminOnly:true, open:true, items:[
     { acc:'accGrowth',          label:'שווקים',           icon:'chart',   tab:'admin', tabs:true,
@@ -32055,7 +32057,8 @@ function renderScreenCrumb(){
   el.hidden = !hit;
   if (!hit) return;
   const group = hit.group.placement === 'profile' ? 'החשבון שלי' : hit.group.label;
-  const home = dashView === 'admin' ? 'מרכז הפיקוד' : 'דף הבית';
+  // השם של שורת הבית בתצוגה הזו (דף הבית / מרכז הפיקוד), מ-NAV_GROUPS
+  const home = NAV_GROUPS.flatMap(g => g.items).find(it => navIsHomeItem(it) && navItemVisible(it)).label;
   // תת-מסך (tabs:'quiet', משרדי השת"פ): עוד שלב, וקישור חזרה לראשית
   const sub = hit.item.tabs === 'quiet' && navActive !== hit.item.acc
     ? (document.querySelector('#' + navActive + ' > summary .acc-title') || {}).textContent : '';
@@ -32123,11 +32126,8 @@ function applyNavFilter(){
   if (overview) overview.classList.toggle('nav-off', isAdminView || !showHome);
   const command = document.getElementById('adminCommand');
   if (command) command.classList.toggle('nav-off', !isAdminView || !showHome);
-  document.querySelectorAll('#dashboard .dash-panel').forEach(panel => {
-    const show = isAdminView && screen.includes(panel.id);
-    panel.classList.toggle('nav-off', !show);
-    if (show) adminPanelEnsureLoaded(panel.id);
-  });
+  document.querySelectorAll('#dashboard .dash-panel').forEach(panel =>
+    panel.classList.toggle('nav-off', !isAdminView || !screen.includes(panel.id)));
 
   document.querySelectorAll('#dashboard details.acc').forEach(acc=>{
     const isAdminAcc = NAV_TAB_OF.get(acc.id) === 'admin';
@@ -34758,16 +34758,16 @@ function renderViewSwitch(){
 }
 
 /* הדוח של כל פאנל בתצוגת הניהול, ונטען פעם אחת לכל כניסה לתצוגה - בפעם
-   הראשונה שהמסך שלו מוצג (applyNavFilter). כפתורי הרענון שבתוך הפאנלים
+   הראשונה שהמסך שלו נפתח (openDashPanel). כפתורי הרענון שבתוך הפאנלים
    קוראים ל-load* ישירות, ולכן הם אינם תלויים בזה. */
 const ADMIN_PANEL_LOADS = {
-  dashPanelMarkets:   () => loadMarketReport(),
-  dashPanelAdmin:     () => loadAdminReport(),
-  dashPanelLeads:     () => loadLeadReport(),
-  dashPanelOps:       () => loadOpsReport(),
-  dashPanelInventory: () => loadInventoryReport(),
-  dashPanelCosts:     () => loadCostsReport(),
-  dashPanelAds:       () => loadAdsReport(),
+  dashPanelMarkets:   loadMarketReport,
+  dashPanelAdmin:     loadAdminReport,
+  dashPanelLeads:     loadLeadReport,
+  dashPanelOps:       loadOpsReport,
+  dashPanelInventory: loadInventoryReport,
+  dashPanelCosts:     loadCostsReport,
+  dashPanelAds:       loadAdsReport,
 };
 const adminPanelsLoaded = new Set();
 function adminPanelEnsureLoaded(id){
@@ -34807,7 +34807,7 @@ function setDashView(view, opts){
   renderSideNav();
   renderBottomNav();
   /* מרכז הפיקוד נטען מיד - הוא המסך הראשון. שבעת הדוחות (dashPanel*) נטענים
-     כשהמסך שלהם נפתח (adminPanelEnsureLoaded מתוך applyNavFilter), ולא כולם
+     כשהמסך שלהם נפתח (adminPanelEnsureLoaded מתוך openDashPanel), ולא כולם
      יחד בכל כניסה לתצוגה כמו עד 19.12.2026: כ-15 קריאות לשרת כשרואים מסך אחד. */
   if (dashView === 'admin'){
     if (typeof loadCommandCenter === 'function') loadCommandCenter();

@@ -32,7 +32,7 @@ description: הניווט והכותרת ב-CRM של שוק נדל״ן - NAV_GRO
 ‏`gotoSection` פותח אותם דרך `openDashPanel`, ו-`check_crm_nav.py` סופר גם אותם.
 פאנל בלשונית מקבל שם ב-`tabLabels` של השורה (אין לו `acc-title`). פאנל ניהול
 חדש נכנס כשורה או כלשונית, וגם ל-`ADMIN_PANEL_LOADS` - הדוח שלו נטען רק כשהמסך
-נפתח (`adminPanelEnsureLoaded`), לא ב-`setDashView`. מעבר תצוגה מאפס את
+נפתח (`adminPanelEnsureLoaded` מתוך `openDashPanel`), לא ב-`setDashView`. מעבר תצוגה מאפס את
 ‏`navActive` לדף הבית. מצב הקבוצות נשמר בנפרד (`adminNavOpen`).
 ‏`docs/admin-navigation.md`.
 
