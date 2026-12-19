@@ -53,8 +53,8 @@ def run(rows, has=True):
     return list(_neighborhood_pins(_Ctx(rows, has)))
 
 
-def row(city, polys, inside):
-    return {"id": "x-" + city, "city": city, "polys": polys,
+def row(city, polys, inside, text=None):
+    return {"id": "x-" + city, "city": city, "city_text": text or city, "polys": polys,
             "k": len(inside), "inside": inside}
 
 
@@ -87,6 +87,23 @@ many = [row("עיר %d" % i, 0, []) for i in range(12)]
 f = run(many)[0]
 check("מעל שמונה ערים - הפירוט נחתך, והמדד מלא", f.detail.endswith("…") and f.metric == 12)
 
+# הסריקה של 8.12.2026: 11 נכסים בארבע ערים, והכותרת אמרה "11 ערים"
+sharon = ([row("נתניה", 0, [], "אזור השרון")] * 6 + [row("כפר יונה", 0, [])] * 2
+          + [row("כנות", 0, [])] * 2 + [row("אבן יהודה", 0, [])])
+f = run(sharon)[0]
+check("עיר בלי פוליגונים נספרת בערים: 4 ולא 11",
+      f.metric == 4 and f.metric_unit == "ערים" and f.title.lstrip("\u200f").startswith("4 ערים"))
+check("מספר הנכסים בפירוט", "11 נכסים" in f.detail)
+check("העיר היא העיר המשויכת, לא הטקסט שבמודעה",
+      "נתניה" in f.detail and "אזור השרון" not in f.detail)
+check("הטקסט שבמודעה נשמר בראיות כשהוא שונה",
+      f.evidence["properties"][0].get("listed_as") == "אזור השרון"
+      and "listed_as" not in f.evidence["properties"][-1])
+gedera = run([row("גדרה", 24, [], "צומת כנות")])[0]
+check("מחוץ לכולם נשאר בנכסים, עם העיר שבמודעה",
+      gedera.metric == 1 and gedera.metric_unit == "נכסים"
+      and gedera.evidence["properties"][0]["listed_as"] == "צומת כנות")
+
 # ה-SQL עצמו אינו רץ כאן, ולכן שני הפרטים שאם ייעלמו הדוח ישקר נבדקים בטקסט.
 src = (ROOT / "ops_agent" / "probes" / "behavior.py").read_text(encoding="utf-8")
 body = src.split("def _neighborhood_pins", 1)[1].split("\ndef ", 1)[0]
@@ -94,6 +111,10 @@ check("חפיפה שהכלל התעשייתי פותר אינה ממצא",
       "neighborhood_for_city_point(city_id, city, lat, lng) is null" in body)
 check("ספירת הפוליגונים כמו הפונקציה: גם לפי שם עיר כש-city_id ריק",
       body.count("n.city = p.city") == 2)
+
+check("שם העיר מ-cities לפי city_id, והטקסט לצדו",
+      "from public.cities ci where ci.id = properties.city_id" in body
+      and "coalesce(p.city_name, p.city) as city, p.city as city_text" in body)
 
 print("\n" + ("✗ %d נכשלו" % failed if failed else "✓ neighborhood_pin_* מדווחת בדיוק מתי שצריך"))
 sys.exit(1 if failed else 0)
