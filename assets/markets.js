@@ -1048,8 +1048,19 @@
     return bestKm <= NEAR_KM ? best : null;
   }
 
+  /* ‏{עיר} בכתבה כללית (docs/articles.md, "שם העיר בכתבה כללית"): הכתבה
+     נשמרת פעם אחת, וכל שוק מציג אותה עם שם העיר שלו - גם שוק שייפתח מחר.
+     בלי שוק (סורק, תגיות שיתוף, דף בלי הקשר) - העיר של שוק ברירת המחדל,
+     כדי ש-{עיר} לא יגיע לעולם לגולש/ת או לגוגל כמו שהוא. */
+  var CITY_TOKEN = /\{עיר\}/g;
+  function cityText(text, market) {
+    var m = market && market.city ? market : defaultMarket();
+    return String(text == null ? '' : text).replace(CITY_TOKEN, m.city);
+  }
+
   g.ShukMarkets = {
     list: MARKETS,
+    cityText: cityText,
     NEAR_KM: NEAR_KM,
     bySlug: bySlug,
     byPath: byPath,

@@ -1005,11 +1005,14 @@ function renderMeta(a){
 }
 
 /* סקריפטי השוק נטענים ב-defer; הניווט מחכה להם, הכתבה עצמה לא. */
+/* ‏נקרא אחרי שהשאילתה חזרה, ולכן גם ב-readyState 'interactive': שם
+   הסקריפטים ה-defer עוד עלולים לא לרוץ, ו-{עיר} היה יוצא ריק. מחכים ל-
+   DOMContentLoaded (אחרי כל ה-defer), ול-load כגיבוי אם הוא כבר עבר וסקריפט נכשל. */
 function marketScriptsReady(){
-  if (window.CityContext) return Promise.resolve();
+  if (window.CityContext || document.readyState === 'complete') return Promise.resolve();
   return new Promise(resolve => {
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resolve, { once: true });
-    else resolve();
+    document.addEventListener('DOMContentLoaded', resolve, { once: true });
+    window.addEventListener('load', resolve, { once: true });
   });
 }
 
@@ -1039,7 +1042,14 @@ function marketScriptsReady(){
       .limit(60);
     if (error) throw error;
 
-    const all = data || [];
+    // השוק נדרש כבר לטקסט: ‏{עיר} בכתבה כללית הוא שם העיר שלו
+    // (ShukMarkets.cityText). הסקריפטים ה-defer רצים לפני שהשאילתה חוזרת.
+    await marketScriptsReady();
+    const market = window.CityContext && CityContext.market ? CityContext.market() : null;
+    const city = (t) => window.ShukMarkets ? ShukMarkets.cityText(t, market) : String(t || '').replace(/\{עיר\}/g, '');
+    const all = (data || []).map(a => Object.assign({}, a, {
+      title: city(a.title), subtitle: city(a.subtitle), body: city(a.body),
+    }));
     const article = all.find(a => a.slug === key || a.id === key);
     if (!article) throw new Error('not found');
 
@@ -1052,7 +1062,6 @@ function marketScriptsReady(){
 
     // הכתבה עצמה נפתחת תמיד, מכל שוק. השכנות שלה רק מהשוק הפעיל, כדי
     // שקורא/ת בטבריה לא יקבל/תקבל "הבאה" של עפולה בלבד.
-    await marketScriptsReady();
     const slug = window.MarketStrips ? MarketStrips.articleMarketOf(window.CityContext).slug : null;
     const list = slug ? all.filter(a => a === article || MarketStrips.articleInMarket(a, slug)) : all;
     const index = list.indexOf(article);

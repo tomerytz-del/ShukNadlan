@@ -247,3 +247,34 @@ test('market-text: בטבריה הלוגו ו"לדף הבית" ל-/tiberias, ב�
     lede: 'מדריכים לקונים ולמוכרים, ניתוחי שוק מהעמק, משכנתאות',
   });
 });
+
+test('{עיר} בכתבה כללית: שם העיר של השוק, וברירת המחדל בלי שוק', () => {
+  const M = g.ShukMarkets;
+  assert.equal(M.cityText('מוכרים ב{עיר} ו{עיר}', tiberias), 'מוכרים בטבריה וטבריה');
+  assert.equal(M.cityText('מוכרים ב{עיר}', afula), 'מוכרים בעפולה');
+  // שוק שעוד לא נפתח מקבל את שמו כבר עכשיו - "כל השווקים" כולל אותו
+  assert.equal(M.cityText('ב{עיר}', M.bySlug('haifa')), 'ב' + M.bySlug('haifa').city);
+  // בלי שוק (סורק, תגיות שיתוף): העיר של ברירת המחדל, ולעולם לא "{עיר}"
+  assert.equal(M.cityText('ב{עיר}'), 'בעפולה');
+  assert.equal(M.cityText('ב{עיר}', null), 'בעפולה');
+  // הצורה של market-strips (marketShape) נושאת city ומתקבלת כמו שוק
+  assert.equal(M.cityText('ב{עיר}', TIB), 'בטבריה');
+  assert.equal(M.cityText(null), '');
+  assert.equal(M.cityText('בלי תבנית', tiberias), 'בלי תבנית');
+  for (const m of M.list) assert.ok(m.city, 'שוק בלי city: ' + m.slug);
+});
+
+test('{עיר}: כל דף שמציג כתבות מעביר את הטקסט דרך cityText', () => {
+  const article = readFileSync(join(root, 'article.html'), 'utf8');
+  const swipe = readFileSync(join(root, 'assets', 'swipe.js'), 'utf8');
+  const hub = readFileSync(join(root, 'assets', 'city-hub-render.js'), 'utf8');
+  assert.match(home, /title: articleCityText\(a\.title, market\)/);
+  assert.match(home, /excerpt: articleCityText\(a\.subtitle, market\)/);
+  assert.match(articles, /body: articleCityText\(a\.body, market\)/);
+  assert.match(article, /title: city\(a\.title\), subtitle: city\(a\.subtitle\), body: city\(a\.body\)/);
+  // השוק נקבע לפני שהכתבה מצוירת, אחרת {עיר} מוצג לרגע
+  assert.ok(article.indexOf('await marketScriptsReady();') < article.indexOf('renderMeta(article);'));
+  assert.match(swipe, /title: ShukMarkets\.cityText\(a\.title, market\)/);
+  assert.match(swipe, /is_all_markets\.eq\.true,market_slugs\.cs\.\{/);
+  assert.match(hub, /guidesOf\(raw\.guides, place\)/);
+});

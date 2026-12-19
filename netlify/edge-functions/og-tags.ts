@@ -2113,7 +2113,11 @@ async function articleMeta(key: string): Promise<MetaResult> {
     `articles_public?${UUID.test(key) ? "id" : "slug"}=eq.${encodeURIComponent(key)}&select=*`,
   );
   if (got.kind !== "row") return got.kind === "missing" ? "missing" : null;
-  const a = got.row;
+  /* ‏{עיר} בכתבה כללית: הסורק ותגיות השיתוף מקבלים את שם העיר של שוק ברירת
+     המחדל, והדף מחליף לשוק של הקורא/ת (ShukMarkets.cityText, docs/articles.md) */
+  const M = registry();
+  const city = (t: unknown) => M ? M.cityText(t) : String(t == null ? "" : t).replace(/\{עיר\}/g, "");
+  const a = { ...got.row, title: city(got.row.title), subtitle: city(got.row.subtitle), body: city(got.row.body) };
 
   /* ‏גוף הכתבה נכתב בעורך ועלול להכיל תגיות. הן יורדות לפני ה-clamp, אחרת
      תגית חתוכה באמצע נכנסת ל-content="…" של ה-meta. */

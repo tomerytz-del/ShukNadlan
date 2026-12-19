@@ -614,6 +614,9 @@ let query = '';
    הכרטיס הראשון מקבל .lead ונפרש על כל הרוחב בדסקטופ — אבל רק כשאין
    סינון פעיל (ראו ‎.grid.filtered‎ ב-CSS): הכרטיס הראשון של תוצאת חיפוש
    הוא לא "הכותרת הראשית של המגזין". */
+function articleCityText(text, market){
+  return window.ShukMarkets ? ShukMarkets.cityText(text, market) : String(text || '').replace(/\{עיר\}/g, '');
+}
 function renderGrid(){
   const grid = el('articlesGrid');
   const q = query.trim().toLowerCase();
@@ -766,6 +769,12 @@ function showArticlesGrid(){
     if (error) throw error;
 
     articles = window.MarketStrips ? MarketStrips.keepArticles(data || [], market) : (data || []);
+    // ‏{עיר} בכתבה כללית - שם העיר של השוק (ShukMarkets.cityText), גם לחיפוש
+    articles = articles.map(a => Object.assign({}, a, {
+      title: articleCityText(a.title, market),
+      subtitle: articleCityText(a.subtitle, market),
+      body: articleCityText(a.body, market),
+    }));
     el('loadingState').hidden = true;
 
     if (!articles.length){
