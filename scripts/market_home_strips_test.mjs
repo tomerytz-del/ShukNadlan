@@ -92,6 +92,9 @@ test('הדפים מסננים בכלל של כמה שווקים', () => {
   assert.match(home, /MarketStrips\.articlesUrl\(market\)/);
   assert.match(articles, /\.or\(MarketStrips\.articleMarketFilter\(market\.slug\)\)/);
   assert.match(articles, /MarketStrips\.articleMarketBySlug\(asked\)/);
+  // ?market= הוא השוק של הדף כולו (הלוגו והטקסט), ולא רק של הרשת
+  assert.match(articles, /window\.SHUK_MARKET=\{slug:m\}/);
+  assert.ok(articles.indexOf('window.SHUK_MARKET') < articles.indexOf('src="assets/markets.js"'));
   assert.match(articles, /<link rel="canonical" href="https:\/\/shuknadlan\.co\.il\/articles">/);
   assert.match(article, /assets\/market-strips\.js/);
   assert.match(article, /MarketStrips\.articleInMarket\(a, slug\)/);
