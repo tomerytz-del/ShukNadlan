@@ -316,6 +316,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <label style="display:flex;gap:9px;align-items:flex-start;font-size:.86rem;margin-top:10px;cursor:pointer">
         <input type="checkbox" id="delAck"> <span>קראתי והבנתי. הבקשה היא למחוק את החשבון.</span>
       </label>
+      <fieldset style="border:0;margin:12px 0 0;padding:0">
+        <legend style="font-weight:800;font-size:.88rem;padding:0">למה מוחקים? (רשות, אפשר לסמן כמה)</legend>
+        <div id="delWhy"></div>
+        <textarea id="delReason" rows="2" maxlength="500" style="width:100%;margin-top:6px" aria-label="סיבה אחרת או פירוט" placeholder="סיבה אחרת או פירוט. זה לא מעכב כלום - אנחנו רק רוצים ללמוד."></textarea>
+      </fieldset>
     </div>
     <div id="delStep2" hidden>
       <p style="font-size:.9rem">זה האישור האחרון. כדי לוודא שזו לא לחיצה בטעות, הקלידו <b>מחיקת חשבון</b> בשדה שלמטה.</p>
@@ -330,6 +335,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   </div>
 </div>
 
+<script src="assets/closure-reasons.js"></script>
 <script src="assets/professional-crm.js"></script>
 </body>
 </html>

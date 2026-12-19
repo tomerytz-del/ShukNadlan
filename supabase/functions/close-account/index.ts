@@ -59,6 +59,30 @@ function paidUntil(member: any): string | null {
 /** המילים שמאשרות. "סגירת חשבון" נשאר כדי שמסך שנטען לפני הפריסה לא ייכשל. */
 const CONFIRM_PHRASES = new Set(["מחיקת חשבון", "סגירת חשבון"]);
 
+// ‏הסיבה: הקודים הקבועים שסומנו (account_closure_reasons) והפירוט החופשי. המסד מסנן לקודים פעילים ובונה
+// מהם את הנוסח להתראה וליומן (_account_closure_notice, 20280413090000), ולכן כאן רק הפירוט. דפדפן
+// שנטען לפני השינוי שולח "סיבות: ... | פירוט: ..." עם הקודים - הסיבות כבר בקודים, ונשאר הפירוט.
+// deno-lint-ignore no-explicit-any
+function closureReason(body: any): { reason: string | null; codes: string[] | null } {
+  const codes = Array.isArray(body?.reason_codes)
+    ? body.reason_codes.filter((c: unknown) => typeof c === "string").slice(0, 20)
+    : [];
+  let reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+  if (codes.length && reason.startsWith("סיבות: ")) {
+    const at = reason.indexOf(" | פירוט: ");
+    reason = at < 0 ? "" : reason.slice(at + " | פירוט: ".length).trim();
+  }
+  return { reason: reason.slice(0, 500) || null, codes: codes.length ? codes : null };
+}
+
+// ‏הקודים נכתבים לשורה לפני קריאת הסגירה, שקוראת אותם משם. כשל לא עוצר מחיקה - היא נרשמת בלי הקודים.
+// deno-lint-ignore no-explicit-any
+async function saveReasonCodes(supabase: any, table: string, id: string, codes: string[] | null) {
+  if (!codes) return;
+  const { error } = await supabase.from(table).update({ closure_reason_codes: codes }).eq("id", id);
+  if (error) console.error("close-account: reason codes not saved", table, id, error.message);
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders() });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -164,32 +188,25 @@ Deno.serve(async (req: Request) => {
     // חשבון בלחיצה אחת מסקריפט היא בדיוק מה שהאישור הכפול נועד למנוע.
     if (!CONFIRM_PHRASES.has(String(body?.confirm ?? ""))) return json({ error: "confirmation_mismatch" }, 400);
 
-    const reason = typeof body?.reason === "string" ? body.reason.slice(0, 500) : null;
+    const { reason, codes } = closureReason(body);
     // מנוי בתשלום שבחר/ה "עכשיו": מוותר/ת על יתרת החודש. אין זיכוי יחסי
     // (terms §19), והדיאלוג אומר את זה לפני האישור.
     const now = !summary.immediate && body?.when === "now";
     const effective = now ? new Date().toISOString() : summary.effective_at;
 
-    const { error: markErr } = await supabase
-      .from("agency_members")
-      .update({
-        closure_requested_at: new Date().toISOString(),
-        closure_effective_at: effective,
-        closure_reason: reason,
-      })
-      .eq("id", member.id);
-    if (markErr) return json({ error: "db_error", detail: markErr.message }, 500);
-
-    // הקודים הקבועים של הסיבות שסומנו (account_closure_reasons). הטריגר כבר רשם את הבקשה ביומן;
-    // הפונקציה מסננת לקודים פעילים ומוסיפה אותם לשורה. כשל כאן אינו עוצר מחיקה.
-    const codes = Array.isArray(body?.reason_codes)
-      ? body.reason_codes.filter((c: unknown) => typeof c === "string").slice(0, 20)
-      : [];
-    if (codes.length) {
-      const { error: codesErr } = await supabase
-        .rpc("account_closure_set_codes", { p_kind: "agent", p_subject: member.id, p_codes: codes });
-      if (codesErr) console.error("close-account: reason codes not saved", member.id, codesErr.message);
+    // הקודים באותה כתיבה כמו הבקשה: הטריגר שרושם ביומן ומתריע למנהלים קורא אותם מהשורה
+    const mark = {
+      closure_requested_at: new Date().toISOString(),
+      closure_effective_at: effective,
+      closure_reason: reason,
+    };
+    let { error: markErr } = await supabase
+      .from("agency_members").update({ ...mark, closure_reason_codes: codes }).eq("id", member.id);
+    // הפונקציה עלולה להיפרס לפני המיגרציה שמוסיפה את העמודה (PGRST204): הבקשה נרשמת בלעדיה
+    if (markErr?.code === "PGRST204") {
+      ({ error: markErr } = await supabase.from("agency_members").update(mark).eq("id", member.id));
     }
+    if (markErr) return json({ error: "db_error", detail: markErr.message }, 500);
 
     // מנוי חודשי: הבקשה נרשמה, הסגירה בתאריך (3:40) והמחיקה אחריה (3:55).
     // עד אז הכול עובד, והחידוש בכרטיס כבר לא ירוץ (claim_due_tier_renewals).
@@ -248,7 +265,8 @@ async function developerFlow(supabase: any, dev: any, action: string, body: any)
   if (action !== "request") return json({ error: "unknown_action" }, 400);
   if (!CONFIRM_PHRASES.has(String(body?.confirm ?? ""))) return json({ error: "confirmation_mismatch" }, 400);
 
-  const reason = typeof body?.reason === "string" ? body.reason.slice(0, 500) : null;
+  const { reason, codes } = closureReason(body);
+  await saveReasonCodes(supabase, "developers", dev.id, codes);
   const { data: closed, error } = await supabase
     .rpc("close_developer_account", { p_developer_id: dev.id, p_reason: reason });
   if (error) return json({ error: "db_error", detail: error.message }, 500);
@@ -282,7 +300,8 @@ async function professionalFlow(supabase: any, pro: any, action: string, body: a
   if (!CONFIRM_PHRASES.has(String(body?.confirm ?? ""))) return json({ error: "confirmation_mismatch" }, 400);
   if (summary.blocker) return json({ error: summary.blocker, summary }, 409);
 
-  const reason = typeof body?.reason === "string" ? body.reason.slice(0, 500) : null;
+  const { reason, codes } = closureReason(body);
+  await saveReasonCodes(supabase, "professional_accounts", pro.id, codes);
   const { data: closed, error } = await supabase
     .rpc("close_professional_account", { p_account_id: pro.id, p_reason: reason });
   if (error) return json({ error: "db_error", detail: error.message }, 500);

@@ -52,17 +52,17 @@
 
 - **למה מוחקים?** - רשימה סגורה (אפשר לסמן כמה): המערכת לא עוזרת / לא מביאה פניות,
   מעבר למערכת או אפליקציה אחרת, יקר, מסובך לשימוש, הפסקת עבודה בתחום, חשבון כפול או
-  בדיקה - ושדה לפירוט. נשמרים יחד בשורה אחת ב-`agency_members.closure_reason`
-  (`closureReasonText` ב-`assets/crm.js`, למשל `סיבות: יקר; מסובך לשימוש | פירוט: ...`).
-  השורה נשארת גם אחרי `erase_agent_account`, בלי שם, ומספיקה כדי לספור סיבות.
+  בדיקה - ושדה לפירוט. הסיבות נשמרות כקודים (`agency_members.closure_reason_codes`) והפירוט
+  ב-`closure_reason`, ושורת היומן נושאת את שניהם (ראו "קודים קבועים").
 - **הצעה לשיפור** - נכנסת לרשימת "הצעות לשיפור" (`improvement_suggestions`, המסך
   "מחיקת החשבון") ומפעילה את ההתראה הרגילה למנהלי הפלטפורמה. **היא נשלחת לפני בקשת
   המחיקה**, כי אחרי המחיקה אין משתמש/ת שה-RLS מזהה (`agent_id = current_agent_id()`).
   כשל בשמירה אינו עוצר את המחיקה, ואותו נוסח אינו נשלח פעמיים בניסיון חוזר.
 
 רשימת הסיבות נטענת מהמסד (ראו "קודים קבועים" למטה); ב-`crm.html` (`#closureWhyList`) יש
-עותק גיבוי של שש הסיבות הראשונות, שמוצג רק אם הטעינה נכשלה. לחברה יזמית ולבעל/ת מקצוע
-עדיין יש רק שדה טקסט חופשי.
+עותק גיבוי של שש הסיבות הראשונות, שמוצג רק אם הטעינה נכשלה. **חברה יזמית ובעל/ת מקצוע**
+(מ-`20280413090000`) מקבלים את אותה רשימה ואת שדה הפירוט בחלון המחיקה (`developer-crm.html`,
+‏`professional-crm.html`), דרך `assets/closure-reasons.js` - שם הגיבוי הוא `DEFAULTS` בקובץ.
 
 ### קודים קבועים, ונוסח שמשתנה רק באישור (מ-19.12.2026)
 
@@ -72,9 +72,15 @@
 הנוסח - שינוי נוסח אינו מפצל סיבה לשתי שורות.
 
 - **הטופס** מציג רק סיבות `status = 'active'`, בנוסח `label`. ה-`value` של כל תיבה הוא הקוד,
-  והבקשה ל-`close-account` נושאת `reason_codes` לצד `reason` (הטקסט, בנוסח שהיועץ/ת ראה/תה,
-  להתראה). הפונקציה שומרת את הקודים ב-`account_closure_events.reason_codes` דרך
-  `account_closure_set_codes` (רק קודים פעילים; כשל לא עוצר מחיקה).
+  והבקשה ל-`close-account` נושאת `reason_codes` ו-`reason` (הפירוט החופשי בלבד).
+- **הקודים נשמרים באותה כתיבה כמו הבקשה** (`20280413090000`): `close-account` כותב
+  `closure_reason_codes` יחד עם `closure_reason` ב-`agency_members`, או בשורת `developers` /
+  `professional_accounts` רגע לפני קריאת הסגירה. הטריגר (או `close_professional_account`) מעביר
+  אותם ל-`_account_closure_notice`, שמסננת לקודים פעילים ו**בונה במסד** את
+  `סיבות: א; ב | פירוט: ...` מהנוסח המאושר - אותו טקסט להתראה ולשורת היומן, ו-`reason_codes`
+  לספירה. בלי קודים (דפדפן ישן) הטקסט נשמר כמו שהגיע. `closure_reason_codes_guard` מונע
+  עדכון של העמודה מהדפדפן בשלוש הטבלאות. `account_closure_set_codes` (הכתיבה השנייה של
+  `20280412090000`) נשארה רק בשביל גרסה ישנה של `close-account`, ואין לה קורא בקוד.
 - **שינוי והוספה עוברים אישור של תומר.** `closure_reason_propose(label, code?)` שומרת נוסח
   ב-`draft_label`; סיבה חדשה נולדת `draft` עם קוד שנוצר (`r` + חותמת זמן). יועצים לא רואים
   דבר עד `closure_reason_approve(code)`, שמעבירה את הטיוטה ל-`label` ומדליקה את הסיבה.
@@ -124,8 +130,8 @@
 מתחת לרשימה - ניהול הסיבות שבטופס: מה ממתין לאישור (עם הנוסח המוצע) למעלה, ולכל סיבה
 "אישור", "ביטול", "שינוי נוסח", "הוצאה מהטופס" או "החזרה לטופס", ושדה להוספת סיבה כטיוטה.
 
-הפענוח של הסיבות בבקשות בלי קודים (`closureParseReason`) תלוי בצורה שכותב `closureReasonText` ב-`assets/crm.js`:
-`סיבות: א; ב | פירוט: ...`. מי שמשנה אחד - משנה את שניהם.
+הפענוח של הסיבות בבקשות בלי קודים, ושל הפירוט בכל בקשה (`closureParseReason`), תלוי בצורה
+שבונה `_account_closure_notice` במסד: `סיבות: א; ב | פירוט: ...`. מי שמשנה אחד - משנה את שניהם.
 
 הטריגרים בודקים `current_setting('role')` ולא `current_user`: בתוך פונקציית
 `SECURITY DEFINER` ‏`current_user` הוא הבעלים, והבדיקה הייתה עוברת גם על עדכון ישיר
@@ -221,6 +227,8 @@
 | `supabase/functions/close-account/index.ts` | ‏`preview` / `request` / `cancel`, האימות והחסמים |
 | `supabase/migrations/20280408090000_account_closure_events.sql` | ההתראה למנהלי הפלטפורמה על כל מחיקה, ויומן `account_closure_events` |
 | `supabase/migrations/20280412090000_account_closure_reasons.sql` | קודי הסיבות (`account_closure_reasons`), `reason_codes` ביומן, והאישור (`closure_reason_*`) |
+| `supabase/migrations/20280413090000_account_closure_reason_codes_inline.sql` | `closure_reason_codes` בשלוש הטבלאות, והנוסח שנבנה במסד |
+| `assets/closure-reasons.js` | רשימת הסיבות בחלון המחיקה של חברה יזמית ובעל/ת מקצוע |
 | `assets/crm-closures.js` | הפאנל "למה מוחקים" וניהול הסיבות |
 | `crm.html` | `#accCloseAccount`, `#closeAccountModal`, `#closedScreen`, `loadClosureSection()` |
 | `agency.html` · `agencies.html` · `index.html` | הסתרת משרד שנשאר בלי אף סוכן/ת פעיל/ה |
