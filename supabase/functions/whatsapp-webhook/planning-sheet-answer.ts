@@ -42,13 +42,18 @@ const BUILT_RE = [
   new RegExp(String.raw`${NUM}${UNIT}\s*(?:בנוי(?:ים|ה|ות)?|קיי?(?:מים|מות|מת|ם))`),
 ];
 
+/** שטח בנוי סביר במ"ר, או null - לכיתוב ולשטח שהסוכן/ת אמר/ה לגבריאלה (‏built_sqm). */
+export function builtSqm(n: unknown): number | null {
+  const v = Number(n);
+  return Number.isFinite(v) && v > 0 && v < 100_000 ? v : null;
+}
+
 /** השטח הבנוי שנכתב בכיתוב ("בנוי 140 מ"ר", "140 מ"ר בנויים"), או null. */
 export function builtFromCaption(caption: string): number | null {
   for (const re of BUILT_RE) {
     const m = re.exec(caption || "");
     if (!m) continue;
-    const n = Number(/,\d{3}(?!\d)/.test(m[1]) ? m[1].replace(/,/g, "") : m[1].replace(",", "."));
-    return Number.isFinite(n) && n > 0 && n < 100_000 ? n : null;
+    return builtSqm(Number(/,\d{3}(?!\d)/.test(m[1]) ? m[1].replace(/,/g, "") : m[1].replace(",", ".")));
   }
   return null;
 }
@@ -89,12 +94,27 @@ function line(row: Row, sqm: number | null): string {
  * גוף ההודעה מעל הכפתור. ‏null כשאין מה לחשב (אין שטח מגרש בדף, או אף שורה):
  * אז הכפתור לבד, והדף אומר מה חסר.
  */
-export function rightsAnswer(sheet: PlanningSheet, helka: string, built: number | null): string | null {
+export type AnswerOpts = {
+  /** דף ששמור כבר (planning_lookup / planning_info), ולא קובץ שנשלח עכשיו */
+  saved?: boolean;
+  /** הדף השמור הועלה בידי עמית/ה במשרד */
+  office?: boolean;
+  now?: number;
+};
+
+/** השטח הבנוי: מספר שנכתב בהודעה, או עיקרי ושירות שהוזנו בדף (שמורים לסוכן/ת). */
+export type Built = number | { main: number | null; service: number | null } | null;
+
+export function rightsAnswer(sheet: PlanningSheet, helka: string, built: Built,
+                             opts: AnswerOpts = {}): string | null {
   // מגרש של כמה חלקות: האחוזים בדף הם משטח המגרש כולו, והדף /plan מחשב לפי השטח הרשום
   // של החלקה. בלי השטח הזה כאן - אין תשובה בטקסט, רק הכפתור לדף.
   if (sheet.land.parcels.length > 1) return null;
   const area = PS.lotArea(sheet, null).area as number | null;
-  const c: Calc | null = area ? PS.compute(sheet, { area, builtTotal: built }) : null;
+  const stored = built != null && typeof built === "object";
+  const c: Calc | null = !area ? null : PS.compute(sheet, stored
+    ? { area, builtMain: built.main, builtService: built.service }
+    : { area, builtTotal: built });
   if (!c) return null;
   const described: Row[] = PS.describe(sheet).filter((r: Row) => r.value);
   const rows = ROWS.map((spec) => {
@@ -106,21 +126,31 @@ export function rightsAnswer(sheet: PlanningSheet, helka: string, built: number 
   const issued = dmy(sheet.issued);
   const head = `זכויות הבנייה לגוש ${sheet.land.gush} חלקה ${helka}, לפי דף המידע` + (issued ? ` מ-${issued}` : "") +
     ` (שטח החלקה בדף: ${fmt(area!)} מ"ר):`;
+  const saved = !!opts.saved;
+  const notes = [
+    saved && opts.office ? "הדף שמור במשרד - העלה אותו מישהו מהצוות." : "",
+    saved && PS.isStale(sheet, opts.now)
+      ? `הדף הופק לפני יותר מ-${PS.STALE_DAYS} יום. תוכניות משתנות - כדאי להפיק דף עדכני ולשלוח לי אותו.` : "",
+  ].filter(Boolean);
 
   // סה"כ מותר שנשען על ערך כפוף לתשריט (גם כשהוא מושלם מעיקרי ועוד שירות) אינו בסיס
   // לא ל"נשאר" ולא ל"יותר מהמותר".
   const shaky = TOTAL_KEYS.some((k) => sheet.rights[k]?.perTashrit);
-  const builtLine = built == null ? "" : `בנוי (לפי מה שכתבת): ${fmt(built)} מ"ר`;
-  const tail = built == null
-    ? "כדי לחשב כמה נשאר לבנות, שלחו את הקובץ שוב וכתבו בכיתוב כמה בנוי (למשל: בנוי 140 מ\"ר), " +
-      "או הזינו את השטח הבנוי בדף."
+  // ‏compute מחברת עיקרי ושירות רק כששניהם הוזנו - אחרת אין בנוי
+  const builtTotal = c.built.total;
+  const builtLine = builtTotal == null ? ""
+    : `בנוי (${stored ? "לפי מה שהוזן בדף" : "לפי מה שכתבת"}): ${fmt(builtTotal)} מ"ר`;
+  const tail = builtTotal == null
+    ? "כדי לחשב כמה נשאר לבנות, " +
+      (saved ? "כתבו לי כמה בנוי" : "שלחו את הקובץ שוב וכתבו בכיתוב כמה בנוי") +
+      " (למשל: בנוי 140 מ\"ר), או הזינו את השטח הבנוי בדף."
     : c.remaining.total == null || shaky
     ? `${builtLine}. את מה שנשאר אי אפשר לחשב מהדף לבד - הפירוט בדף.`
     : c.over
     ? `${builtLine} - יותר מהמותר לפי הדף (${fmt(c.allowed.total!)} מ"ר). כדאי לבדוק את המספרים מול ההיתר.`
     : `${builtLine}\n*נשאר לבנות: כ-${fmt(c.remaining.total)} מ"ר* מסה"כ שטחי הבנייה.`;
 
-  return [head, ...rows, "", tail, "",
+  return [head, ...notes, ...rows, "", tail, "",
     "החישוב מדף המידע בלבד, ואינו תחליף לבדיקה של אדריכל/ית או של הוועדה. קווי הבניין וההוראות המלאות בדף:"]
     .join("\n");
 }
