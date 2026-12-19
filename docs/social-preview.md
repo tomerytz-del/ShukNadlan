@@ -403,7 +403,7 @@ curl -s "https://shuknadlan.co.il/property?id=<id>" | grep -E 'og:|<title>'
   מול `property` בפונקציה), שם הרחוב (‏`property_public_street_name` מול `streetNameOf`
   + `maskHouseNumber`), וסינון האחים (מול `siblingFilter` ב-`assets/listing-title.js`).
   שם הרחוב אומת מול ה-JS על כל 337 המודעות הפעילות ביום הכתיבה, בלי הפרש.
-- **‏`k` הוא `materialized`, ולא בגלל סגנון** (‏`20280313090000`, ‏15.12.2026). ה-CTE של
+- **‏`k` הוא `materialized`, ולא בגלל סגנון** (‏`20280502090000`, ‏15.12.2026). ה-CTE של
   עיר, סוג ושם רחוב מופיע פעם אחת ב-`from`, ובלי המילה Postgres משטיח אותו לתוך האחים:
   ‏`property_public_street_name` עברה לפילטר ורצה עד ארבע פעמים לכל נכס פעיל, והסריקה
   ויתרה על האינדקסים של עיר וסוג. האחים לבדם היו 31.6 מתוך 38.4ms בקריאה, והפונקציה עלתה
