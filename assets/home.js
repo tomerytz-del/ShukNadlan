@@ -1847,67 +1847,13 @@ function articlesFallback(){
   return marketText(FALLBACK_ARTICLES, () => FALLBACK_ARTICLES.filter(a => !/עפולה/.test(a.title || '')));
 }
 
-/* MARKET_STRIPS_START
-   שיוך רצועת הכתבות ורצועת בעלי המקצוע לשוק. פונקציות טהורות:
-   scripts/market_home_strips_test.mjs מריץ את הבלוק הזה כמו שהוא.
-   market.other = שוק שאינו ברירת המחדל. בלי שדה market_slug בשורות,
-   שוק כזה אינו מציג כתבות (העמודה עוד לא במסד - לא נופלים לעפולה). */
-function articleMarketOf(ctx){
-  const m = ctx && typeof ctx.market === 'function' ? ctx.market() : null;
-  return {
-    slug: (m && m.slug) || 'afula-emek',
-    label: (m && m.label) || '',
-    city: (m && m.city) || '',
-    places: (m && m.places) || [],
-    other: !!(m && !m.isDefault),
-  };
-}
-
-function keepArticles(rows, market){
-  const list = Array.isArray(rows) ? rows : [];
-  if (!market || !market.other){
-    if (!list.length || !Object.prototype.hasOwnProperty.call(list[0], 'market_slug')) return list;
-    return list.filter(a => a && (!a.market_slug || a.market_slug === market.slug));
-  }
-  return list.filter(a => a && a.market_slug === market.slug);
-}
-
-/* אזור שירות של בעל מקצוע הוא טקסט חופשי, לא slug של שוק.
-   התאמה רק לטוקן שלם (פסיק או |), לשם מקום של השוק, או ל"כל הארץ".
-   "מגדל העמק" אינו "מגדל". רשימה ריקה אינה אומרת שהאדם משרת את השוק. */
-function proServiceTokens(areas){
-  if (!Array.isArray(areas)) return [];
-  const out = [];
-  areas.forEach(raw => {
-    String(raw || '').split(/[,|]/).forEach(part => {
-      const t = part.replace(/\s+/g, ' ').trim().replace(/^[.\s]+|[.\s]+$/g, '');
-      if (t) out.push(t);
-    });
-  });
-  return out;
-}
-
-function professionalServesMarket(areas, market){
-  if (!market || !market.other) return true;
-  const tokens = proServiceTokens(areas);
-  if (!tokens.length) return false;
-  const names = new Set();
-  const add = (s) => {
-    const n = String(s || '').replace(/\s+/g, ' ').trim();
-    if (n) names.add(n);
-  };
-  (market.places || []).forEach(add);
-  add(market.city);
-  add(market.label);
-  const nationwide = new Set(['כל הארץ', 'בכל הארץ', 'ארצי']);
-  return tokens.some(t => nationwide.has(t) || names.has(t));
-}
-
-function proWaLine(market){
-  if (!market || !market.other) return 'הגעתי דרך שוק הנדל״ן של עפולה והסביבה ואשמח לשמוע פרטים.';
-  return 'הגעתי דרך שוק הנדל״ן של ' + (market.label || '') + ' ואשמח לשמוע פרטים.';
-}
-/* MARKET_STRIPS_END */
+/* השיוך לשוק יושב ב-assets/market-strips.js, שנטען לפני הקובץ הזה.
+   אותן פונקציות מסננות גם את /articles ואת /professionals. */
+function articleMarketOf(ctx){ return MarketStrips.articleMarketOf(ctx); }
+function keepArticles(rows, market){ return MarketStrips.keepArticles(rows, market); }
+function professionalServesMarket(areas, market){ return MarketStrips.professionalServesMarket(areas, market); }
+function professionalLocationLabel(region, areas, market){ return MarketStrips.professionalLocationLabel(region, areas, market); }
+function proWaLine(market){ return MarketStrips.proWaLine(market); }
 
 function mapMagazineArticle(a){
   return {
@@ -1927,10 +1873,11 @@ function mapMagazineArticle(a){
 async function loadMagazine(market){
   const base = 'id, slug, title, subtitle, category, cover_url, published_at';
   try{
+    // כמה שווקים וכל השווקים (20280426090000)
     const { data, error } = await sb
       .from('articles_public')
-      .select(base + ', market_slug')
-      .eq('market_slug', market.slug)
+      .select(base + ', ' + MarketStrips.ARTICLE_MARKET_COLS)
+      .or(MarketStrips.articleMarketFilter(market.slug))
       .order('published_at', { ascending:false })
       .limit(8);
     if (error) throw error;
@@ -2022,6 +1969,12 @@ function setArticlesVisible(on){
     return;
   }
   setArticlesVisible(true);
+  // "כל הכתבות" בשוק אחר פותח את הארכיון על אותו שוק
+  if (market.other){
+    document.querySelectorAll('.articles-all a[href="/articles"]').forEach(link => {
+      link.href = MarketStrips.articlesUrl(market);
+    });
+  }
   articles.forEach((a, i)=>{
     const card = document.createElement(a.url ? 'a' : 'article');
     card.className = 'article-card';
@@ -2142,7 +2095,8 @@ function expertArt(){
 async function renderExpertBanner(){
   const host = document.getElementById('expertBanner');
   if (!host) return;
-  const pros = await professionalsReady;
+  const market = articleMarketOf(window.CityContext);
+  const pros = (await professionalsReady).filter(p => professionalServesMarket(p.service_areas, market));
   // ההזמנה לבעלי מקצוע: הפרסום בחינם (‏20270701090000). קישור נפרד מתחת
   // לבאנר ולא בתוכו - הבאנר כולו הוא <a>, וקישור בתוך קישור אינו HTML תקין.
   const join = `<a class="expert-join" href="/professional-signup">בעלי מקצוע? <b>הפרסום באתר בחינם</b> - הצטרפו עכשיו ←</a>`;
@@ -2201,7 +2155,7 @@ function proStripCard(p){
   const href = '/professional?slug=' + encodeURIComponent(key);
   const photo = safeExternalUrl(p.creative_url);
   const years = Number(p.years_experience) || 0;
-  const region = String(p.target_region || '').trim();
+  const region = professionalLocationLabel(p.target_region, p.service_areas, articleMarketOf(window.CityContext));
   const pill = [TYPE_LABELS[p.advertiser_type] || TYPE_LABELS.general, years > 0 ? years + ' שנות ניסיון' : region]
     .filter(Boolean).join(' · ');
   // שורת המשנה: שלושה שירותים והאזור; בלי שירותים - שם האדם, אם שונה מהכותרת
@@ -2232,8 +2186,8 @@ async function renderProStrip(){
   const host = document.getElementById('proStrip');
   if (!host) return;
   /* בשוק אחר: רק מי ש-service_areas אומר שהוא משרת את השוק. target_region
-     הוא תווית המיקום ("· עפולה") ולא אזור השירות, ולכן הוא אינו מסנן.
-     בלי התאמה הרצועה נשארת hidden. בעפולה אין סינון. */
+     אינו מסנן. תווית המיקום בשוק אחר באה מ-professionalLocationLabel
+     ("כל הארץ" לארצי, בלי "עפולה" למי שמשרת את השוק). בעפולה אין סינון. */
   const market = articleMarketOf(window.CityContext);
   const pros = (await professionalsReady).filter(p => (p.slug || p.id) && professionalServesMarket(p.service_areas, market));
   if (!pros.length) return;

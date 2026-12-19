@@ -1,5 +1,5 @@
 /* ============================================================================
-   שם השוק בטקסט הקבוע של הדף - לוגו, פוטר, תוויות
+   שם השוק בטקסט הקבוע של הדף - לוגו, פוטר, תוויות, וקישור הלוגו לשוק הפעיל
 
    לאתר אין תבנית משותפת, ולכן "עפולה והעמק" כתוב בכל אחד מ-~20 הדפים: בשורת
    הלוגו, ב-alt וב-aria-label שלו, בפוטר, ובבלוק "חיפושים פופולריים". הקובץ
@@ -68,6 +68,24 @@
 
     nodes = document.querySelectorAll('[data-market-default-only]');
     for (i = 0; i < nodes.length; i++) nodes[i].hidden = true;
+
+    /* הלוגו, "לדף הבית" ופירורי הלחם חוזרים לשוק הפעיל, לא ל-/ של עפולה.
+       בשוק ברירת המחדל apply יוצא מוקדם, והקישור נשאר /. */
+    var home = m.path || ('/' + m.slug);
+    if (home && home !== '/') {
+      nodes = document.querySelectorAll('a.logo, a.footer-logo, a.back-link, #emptyState a, nav.crumbs a');
+      for (i = 0; i < nodes.length; i++) {
+        var href = nodes[i].getAttribute('href') || '';
+        if (href === '/' || href === '') nodes[i].setAttribute('href', home);
+      }
+    }
+
+    /* "מהעמק" נכון רק לשוק ברירת המחדל. בשוק אחר הוא מוחלף בשם השוק. */
+    nodes = document.querySelectorAll('.lede');
+    for (i = 0; i < nodes.length; i++) {
+      var lede = nodes[i].textContent || '';
+      if (lede.indexOf('מהעמק') >= 0) nodes[i].textContent = lede.replace(/מהעמק/g, 'מ' + m.label);
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply);
