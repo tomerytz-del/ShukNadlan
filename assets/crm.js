@@ -2972,12 +2972,9 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
 function openAdminOpsPanel(){
   if (!(currentAgent && currentAgent.is_platform_admin)) return false;
   if (dashView !== 'admin') setDashView('admin');
-  setNavTab('home');
-  const panel = document.getElementById('dashPanelOps');
-  if (!panel) return false;
-  dashPanelSetOpen(panel, true, false);
-  loadOpsReport();
-  setTimeout(()=> scrollToTopOf(panel), 50);
+  if (!document.getElementById('dashPanelOps')) return false;
+  // מסך משלו: gotoSection פותח אותו, ו-applyNavFilter טוען את הדוח
+  gotoSection('dashPanelOps');
   return true;
 }
 
@@ -3153,20 +3150,13 @@ function handleGotoParam(){
   /* יעד של ניהול הפלטפורמה (כל פריט בקבוצות a* של NAV_GROUPS, גם פאנל
      dashPanel*) מעביר קודם לתצוגת הניהול - אחרת הוא מוסתר, והקישור נוחת
      על הדשבורד של הסוכן/ת. docs/admin-navigation.md */
-  let switched = false;
   if (NAV_TAB_OF.get(raw) === 'admin' && currentAgent && currentAgent.is_platform_admin
-      && dashView !== 'admin'){ setDashView('admin', { initial:true }); switched = true; }
+      && dashView !== 'admin') setDashView('admin', { initial:true });
   if (!navAccVisible(accAliasTarget(raw))){ armTrackers(); return; }
   gotoSection(raw);
   if (raw === 'accNotifPrefs' && (focus === 'lead_wa' || (focus && focus.indexOf('cadence_') === 0))) {
     if (typeof focusNotifCadence === 'function') focusNotifCadence(focus);
   }
-  /* המעבר לתצוגת הניהול מתחיל לטעון את שבעת הדוחות, והפאנלים שמעל היעד
-     גדלים אחרי הגלילה ודוחפים אותו מטה. גלילה שנייה, אחרי שהם צוירו. */
-  if (switched) setTimeout(()=>{
-    const el = document.getElementById(raw);
-    if (el) scrollToTopOf(el);
-  }, 900);
   /* הקישור הישיר מהתראה (notification-push): הקטגוריה נפתחת קודם, ואז הפריט
      עצמו. פריט שלא נמצא (נמחק, נמסר לסוכן/ת אחר/ת) משאיר את הקטגוריה פתוחה -
      נחיתה רכה, כמו בפעמון. */
@@ -31348,54 +31338,48 @@ const NAV_GROUPS = [
      הם עבודה של תפקיד אחר, ולא היה רגע שבו סוכן/ת רצה/תה לראות "ניהול
      מקורות RSS" בין "הנכסים שלי" ל"הלידים שלי".
 
-     שבע קבוצות ולא אחת (docs/admin-navigation.md, HANDOFF סעיף 2.1). עד
-     19.10.2026 הייתה כאן קבוצה של 15 פריטים, ולצידה שורת לשוניות בראש הדף
-     (#adminNav) לשבעת הפאנלים - שני תפריטים לאותו אזור. הפאנלים עצמם
-     (‏dashPanel*) הם יעדים כאן כמו כל אקורדיון: gotoSection פותח וגולל.
-     ‏open: הקבוצה פתוחה כברירת מחדל (ADMIN_GROUP_DEFAULT נגזר מכאן). */
+     חמש קבוצות וארבעה-עשר מסכים (docs/admin-redesign/v2-plan.md, 19.12.2026).
+     עד אז היו כאן שבע קבוצות ו-30 שורות, וכל שורה גללה בתוך עמוד אחד ארוך
+     שבו כל הפאנלים והאקורדיונים של הניהול הוצגו יחד. עכשיו, כמו בתצוגת
+     הסוכן/ת, כל שורה היא מסך (applyNavFilter), ו-also הוא מה שיושב באותו
+     מסך כלשונית. כל מזהה נשאר אלמנט אמיתי בעמוד, ולכן כל קישור עמוק
+     (?goto=, התראות, data-goto) ממשיך לעבוד ונוחת על הלשונית שלו.
+     ‏tabLabels: שם הלשונית כשהוא קצר מכותרת הקטגוריה, או כשאין כותרת
+     (פאנל dashPanel*). ‏open: הקבוצה פתוחה כברירת מחדל. */
   { key:'aToday', label:'היום', icon:'gauge', adminOnly:true, open:true, items:[
     { acc:NAV_ADMIN_HOME,       label:'מרכז הפיקוד',      icon:'gauge',   tab:'admin' },
-    { acc:'accAdminInbox',      label:'תיבת משימות',      icon:'inbox',   tab:'admin' },
-    { acc:'accUnroutedLeads',   label:'לידים ללא יעד',    icon:'alert',   tab:'admin' },
-    { acc:'accSuggestions',     label:'הצעות לשיפור',     icon:'bug',     tab:'admin' },
-    { acc:'accLeadReports',     label:'דיווחי לידים',     icon:'alert',   tab:'admin' },
-    { acc:'accExtExcl',         label:'בלעדיות חיצונית',  icon:'alert',   tab:'admin' },
+    /* כל התורים שמחכים לטיפול. "הכול" היא התיבה המאוחדת, ושאר הלשוניות הן
+       התורים עצמם - שם הפעולות (docs/admin-inbox.md) */
+    { acc:'accAdminInbox',      label:'תיבת משימות',      icon:'inbox',   tab:'admin', tabs:true,
+      also:['accUnroutedLeads','accLeadReports','accLicenseAppeals','accExtExcl','accSuggestions','accCoachGaps'],
+      tabLabels:{ accAdminInbox:'הכול', accLicenseAppeals:'ערעורי רישיון', accSuggestions:'הצעות לשיפור', accCoachGaps:'חסר למנטור' } },
   ]},
-  { key:'aMarket', label:'שוק ומשתמשים', icon:'users', adminOnly:true, open:true, items:[
-    { acc:'accGrowth',          label:'שווקים וצמיחה',    icon:'chart',   tab:'admin' },
-    { acc:'accClosures',        label:'למה מוחקים',       icon:'alert',   tab:'admin' },
-    { acc:'dashPanelMarkets',   label:'שווקים מקומיים',   icon:'map',     tab:'admin' },
-    { acc:'dashPanelInventory', label:'משרדים וסוכנים',   icon:'users',   tab:'admin' },
-    { acc:'accSubscriptions',   label:'מנויים ומסלולים',  icon:'wallet',  tab:'admin' },
+  { key:'aSupply', label:'שוק והיצע', icon:'map', adminOnly:true, open:true, items:[
+    { acc:'accGrowth',          label:'שווקים',           icon:'chart',   tab:'admin', tabs:true,
+      also:['dashPanelMarkets'], tabLabels:{ accGrowth:'מוכנות וצמיחה', dashPanelMarkets:'שוק לפי אזור' } },
+    { acc:'dashPanelInventory', label:'משרדים וסוכנים',   icon:'users',   tab:'admin', tabs:true,
+      also:['accCsm','accClosures'], tabLabels:{ dashPanelInventory:'מצבת', accCsm:'הטמעה' } },
     { acc:'accProfessionals',   label:'בעלי מקצוע',       icon:'user',    tab:'admin' },
-    { acc:'accCsm',             label:'הטמעת סוכנים',     icon:'user',    tab:'admin' },
   ]},
-  { key:'aGrowth', label:'צמיחה ושיווק', icon:'chart', adminOnly:true, open:true, items:[
-    { acc:'dashPanelAds',       label:'קמפיינים · Meta ו-Google', icon:'megaphone', tab:'admin' },
-    /* בקרת מנוע הלידים - מאיפה נכנסים הלידים. אין לה שורה בטבלה של
-       ההעברה; היא שאלה של שיווק ולא של כסף או מערכת */
+  { key:'aDemand', label:'ביקוש ושיווק', icon:'megaphone', adminOnly:true, open:true, items:[
     { acc:'dashPanelLeads',     label:'מקורות הלידים',    icon:'inbox',   tab:'admin' },
-    { acc:'accArticles',        label:'כתבות ובלוגים',    icon:'article', tab:'admin' },
-    { acc:'accNeighborhoods',   label:'SEO ושכונות',      icon:'map',     tab:'admin' },
-    { acc:'accRssSources',      label:'טיקר חדשות · RSS', icon:'rss',     tab:'admin' },
+    { acc:'dashPanelAds',       label:'קמפיינים',         icon:'megaphone', tab:'admin' },
+    { acc:'accArticles',        label:'תוכן ו-SEO',       icon:'article', tab:'admin', tabs:true,
+      also:['accNeighborhoods','accRssSources'],
+      tabLabels:{ accArticles:'כתבות', accNeighborhoods:'שכונות', accRssSources:'מקורות RSS' } },
   ]},
   { key:'aMoney', label:'כסף', icon:'wallet', adminOnly:true, open:true, items:[
-    { acc:'dashPanelAdmin',     label:'הכנסות ודוח חודשי', icon:'chart',  tab:'admin' },
-    { acc:'accRefundQueue',     label:'ארנקים והחזרים',   icon:'wallet',  tab:'admin' },
-    { acc:'dashPanelCosts',     label:'עלויות תפעול ו-AI', icon:'chart',  tab:'admin' },
+    { acc:'dashPanelAdmin',     label:'הכנסות ומנויים',   icon:'chart',   tab:'admin', tabs:true,
+      also:['accSubscriptions'], tabLabels:{ dashPanelAdmin:'דוח חודשי', accSubscriptions:'מנויים ושדרוגים' } },
+    { acc:'accRefundQueue',     label:'החזרי יתרה',       icon:'wallet',  tab:'admin' },
+    { acc:'dashPanelCosts',     label:'עלויות ו-AI',      icon:'chart',   tab:'admin' },
   ]},
-  { key:'aTrust', label:'אמון ובקרה', icon:'shield', adminOnly:true, items:[
-    { acc:'accLicenseAppeals',  label:'ערעורי רישיון',    icon:'shield',  tab:'admin' },
-    { acc:'accSecurityAudit',   label:'יומן ביקורת',      icon:'shield',  tab:'admin' },
-  ]},
-  { key:'aData', label:'נתונים ותכנון', icon:'map', adminOnly:true, items:[
-    { acc:'accDealsImport',     label:'מצב העסקאות',      icon:'chart',   tab:'admin' },
-    { acc:'accDealSettlements', label:'יישובים לעסקאות',  icon:'chart',   tab:'admin' },
-    { acc:'accGovmapBackfill',  label:'נתוני GovMap',     icon:'map',     tab:'admin' },
-  ]},
-  { key:'aSystem', label:'מערכת', icon:'cog', adminOnly:true, items:[
+  { key:'aSystem', label:'מערכת ונתונים', icon:'cog', adminOnly:true, open:true, items:[
     { acc:'dashPanelOps',       label:'בריאות המערכת',    icon:'alert',   tab:'admin' },
-    { acc:'accCoachGaps',       label:'חסר למנטור',       icon:'article', tab:'admin' },
+    { acc:'accDealsImport',     label:'נתוני עסקאות',     icon:'chart',   tab:'admin', tabs:true,
+      also:['accDealSettlements','accGovmapBackfill'],
+      tabLabels:{ accDealsImport:'מצב העסקאות', accDealSettlements:'יישובים', accGovmapBackfill:'GovMap' } },
+    { acc:'accSecurityAudit',   label:'יומן ביקורת',      icon:'shield',  tab:'admin' },
   ]},
 ];
 
@@ -31413,14 +31397,14 @@ const BOTTOM_NAV = [
   // הפעמון שירד מהכותרת. הפרופיל ("אני" עד כאן) נפתח מהתמונה שבכותרת
   { key:'alerts', label:'התראות', icon:'bell',  layer:'bell' },
 ];
-/* בתצוגת הניהול (HANDOFF 2.3): מרכז · משימות · + · צמיחה · חיפוש. ה-+ הוא
+/* בתצוגת הניהול (HANDOFF 2.3): מרכז · משימות · + · שווקים · חיפוש. ה-+ הוא
    הפעולה המהירה היחידה שיש לה מימוש - הודעה לכל הסוכנים במרכז הפיקוד.
    ‏acc: יעד בתפריט (gotoSection), כמו פריט ב-NAV_GROUPS. docs/admin-growth.md */
 const ADMIN_BOTTOM_NAV = [
   { key:'center', label:'מרכז',   icon:'gauge',  section:'home' },
   { key:'inbox',  label:'משימות', icon:'inbox',  acc:'accAdminInbox' },
   { key:'create', label:'הודעה',  icon:'plus',   action:'broadcast' },
-  { key:'growth', label:'צמיחה',  icon:'chart',  acc:'accGrowth' },
+  { key:'growth', label:'שווקים', icon:'chart',  acc:'accGrowth' },
   { key:'search', label:'חיפוש',  icon:'search', layer:'search' },
 ];
 
@@ -31921,7 +31905,9 @@ function navGo(item){
   const target = navItemTarget(item);
   gotoSection(target, item.focus);   // הוא זה שמעביר למקטע הנכון
   // השורה המאוחדת פותחת גם את השכנות שלה, בלי לגלול אליהן: הן יושבות
-  // מיד אחרי הראשית בעמוד
+  // מיד אחרי הראשית בעמוד. לא בתצוגת הניהול: שם הן לשוניות, ופתיחה של
+  // אקורדיון מסתיר הייתה מתחילה את הטעינה של כל התורים בבת אחת
+  if (dashView === 'admin') return;
   (item.also || []).filter(acc => acc !== target && navAccVisible(acc)).forEach(openAcc);
 }
 
@@ -31936,7 +31922,8 @@ function renderBottomNav(){
       btn.type = 'button';
       btn.className = 'bn-tab' + (tab.key === 'create' ? ' bn-create' : '');
       const on = tab.layer ? navLayer === tab.layer
-               : tab.acc ? (!navLayer && navTab !== 'home' && navActive === tab.acc)
+               // כל לשונית של המסך מדגישה את הכפתור (תור בתוך תיבת המשימות)
+               : tab.acc ? (!navLayer && !navAtHome() && (navScreenItem(navActive) || {}).item?.acc === tab.acc)
                : tab.action ? false
                : (!navLayer && navTab === tab.section);
       btn.classList.toggle('is-on', on);
@@ -32051,8 +32038,12 @@ function navScreenItem(acc){
   }
   return null;
 }
+/* דף הבית של התצוגה הפעילה: דף הבית של הסוכן/ת, או מרכז הפיקוד */
+function navAtHome(){
+  return !navActive || navActive === NAV_HOME || navActive === NAV_ADMIN_HOME;
+}
 function navScreenAccs(){
-  if (navActive === NAV_HOME || !navActive) return [];
+  if (navAtHome()) return [];
   const hit = navScreenItem(navActive);
   return hit ? [hit.item.acc, ...(hit.item.also || [])] : [navActive];
 }
@@ -32060,14 +32051,15 @@ function navScreenAccs(){
 function renderScreenCrumb(){
   const el = document.getElementById('screenCrumb');
   if (!el) return;
-  const hit = dashView === 'agent' && navActive !== NAV_HOME ? navScreenItem(navActive) : null;
+  const hit = navAtHome() ? null : navScreenItem(navActive);
   el.hidden = !hit;
   if (!hit) return;
   const group = hit.group.placement === 'profile' ? 'החשבון שלי' : hit.group.label;
+  const home = dashView === 'admin' ? 'מרכז הפיקוד' : 'דף הבית';
   // תת-מסך (tabs:'quiet', משרדי השת"פ): עוד שלב, וקישור חזרה לראשית
   const sub = hit.item.tabs === 'quiet' && navActive !== hit.item.acc
     ? (document.querySelector('#' + navActive + ' > summary .acc-title') || {}).textContent : '';
-  el.innerHTML = '<button type="button" class="ui-link screen-crumb-home">דף הבית</button>'
+  el.innerHTML = '<button type="button" class="ui-link screen-crumb-home">' + esc(home) + '</button>'
     + '<span aria-hidden="true">›</span><span>' + esc(group) + '</span>'
     + '<span aria-hidden="true">›</span>'
     + (sub ? '<button type="button" class="ui-link screen-crumb-up">' + esc(hit.item.label) + '</button>'
@@ -32080,9 +32072,10 @@ function renderScreenCrumb(){
 /* ---------- לשוניות בתוך מסך (tabs:true בשורה) ----------
    מסכים מאוחדים מקבלים לשוניות בראש (2.1): לידים / חנות, לקוחות / התאמות,
    שיחות / מספרים, מידע תכנוני / עסקאות. מוצגת קטגוריה אחת בכל פעם - זו
-   שאליה ניווטו (navActive), או הראשית. שם הלשונית הוא כותרת הקטגוריה. */
+   שאליה ניווטו (navActive), או הראשית. שם הלשונית הוא tabLabels של השורה,
+   ואחרת כותרת הקטגוריה (לפאנל dashPanel* אין כותרת כזו, ולכן tabLabels). */
 function screenTabAccs(){
-  const hit = dashView === 'agent' && navActive !== NAV_HOME ? navScreenItem(navActive) : null;
+  const hit = navAtHome() ? null : navScreenItem(navActive);
   if (!hit || !hit.item.tabs) return null;
   const accs = [hit.item.acc, ...(hit.item.also || [])].filter(navAccVisible);
   return accs.length > 1 ? accs : null;
@@ -32096,9 +32089,12 @@ function renderScreenTabs(accs){
   const cur = accs.includes(navActive) ? navActive : accs[0];
   // המסך שהלשוניות שלו - לעיצוב של מסך מסוים (‏.screen-tabs[data-screen=...])
   el.dataset.screen = accs[0];
+  // יותר משלוש לשוניות (תיבת המשימות) גוללות לרוחב ולא נדחסות לשורה אחת
+  el.classList.toggle('is-many', accs.length > 3);
+  const named = (hit && hit.item.tabLabels) || {};
   el.innerHTML = accs.map(acc => {
-    const t = document.querySelector('#' + acc + ' > summary .acc-title');
-    const label = t ? (t.firstChild && t.firstChild.textContent || t.textContent).trim() : acc;
+    const t = named[acc] ? null : document.querySelector('#' + acc + ' > summary .acc-title');
+    const label = named[acc] || (t ? (t.firstChild && t.firstChild.textContent || t.textContent).trim() : acc);
     const n = accCountOf(acc);
     // בלי תבנית בתוך תבנית: הסורק של check_long_dash.py מאבד בה את המקום
     const badge = n ? ' <span class="screen-tab-n' + (navAccHot(acc) ? ' is-hot' : '') + '">'
@@ -32114,41 +32110,28 @@ document.addEventListener('click', e => {
 
 function applyNavFilter(){
   const isAdminView = dashView === 'admin';
-  const filtering = navFilterActive();
-  // בתצוגת הסוכן/ת: דף הבית רק כשהוא היעד, וכל קטגוריה כמסך משלה
-  const showHome = isAdminView ? (!filtering || navTab === 'home') : navActive === NAV_HOME;
-  let screen = isAdminView ? null : navScreenAccs();
+  /* מסך אחד בכל פעם, בשתי התצוגות: דף הבית (או מרכז הפיקוד), או השורה
+     שבתפריט שאליה ניווטו - הקטגוריה שלה וה-also שלה. עד 19.12.2026 תצוגת
+     הניהול הציגה את כל הפאנלים וכל האקורדיונים שלה יחד, בעמוד אחד ארוך. */
+  const showHome = navAtHome();
+  let screen = navScreenAccs();
   // מסך עם לשוניות: רק הקטגוריה של הלשונית הפעילה
-  const tabAccs = isAdminView ? null : screenTabAccs();
+  const tabAccs = screenTabAccs();
   if (tabAccs) screen = [tabAccs.includes(navActive) ? navActive : tabAccs[0]];
 
   const overview = document.getElementById('overviewBlock');
   if (overview) overview.classList.toggle('nav-off', isAdminView || !showHome);
-  const adminPanel = document.getElementById('dashPanelAdmin');
-  if (adminPanel) adminPanel.classList.toggle('nav-off', !isAdminView);
-  const leadPanel = document.getElementById('dashPanelLeads');
-  if (leadPanel) leadPanel.classList.toggle('nav-off', !isAdminView);
-  const opsPanel = document.getElementById('dashPanelOps');
-  if (opsPanel) opsPanel.classList.toggle('nav-off', !isAdminView);
-  const invPanel = document.getElementById('dashPanelInventory');
-  if (invPanel) invPanel.classList.toggle('nav-off', !isAdminView);
-  const costsPanel = document.getElementById('dashPanelCosts');
-  if (costsPanel) costsPanel.classList.toggle('nav-off', !isAdminView);
-  const adsPanel = document.getElementById('dashPanelAds');
-  if (adsPanel) adsPanel.classList.toggle('nav-off', !isAdminView);
-  const marketPanel = document.getElementById('dashPanelMarkets');
-  if (marketPanel) marketPanel.classList.toggle('nav-off', !isAdminView);
   const command = document.getElementById('adminCommand');
-  if (command) command.classList.toggle('nav-off', !isAdminView);
+  if (command) command.classList.toggle('nav-off', !isAdminView || !showHome);
+  document.querySelectorAll('#dashboard .dash-panel').forEach(panel => {
+    const show = isAdminView && screen.includes(panel.id);
+    panel.classList.toggle('nav-off', !show);
+    if (show) adminPanelEnsureLoaded(panel.id);
+  });
 
   document.querySelectorAll('#dashboard details.acc').forEach(acc=>{
-    const tab = NAV_TAB_OF.get(acc.id) || 'more';
-    const isAdminAcc = tab === 'admin';
-    let show;
-    if (isAdminView)     show = isAdminAcc;
-    else if (isAdminAcc) show = false;
-    else                 show = screen.includes(acc.id);
-    acc.classList.toggle('nav-off', !show);
+    const isAdminAcc = NAV_TAB_OF.get(acc.id) === 'admin';
+    acc.classList.toggle('nav-off', isAdminAcc !== isAdminView || !screen.includes(acc.id));
   });
 
   // "הפעילות שלי" ירד מדף הבית (3.0) - כל קטגוריה היא מסך משלה
@@ -34774,6 +34757,25 @@ function renderViewSwitch(){
     b.setAttribute('aria-pressed', String(b.dataset.view === dashView)));
 }
 
+/* הדוח של כל פאנל בתצוגת הניהול, ונטען פעם אחת לכל כניסה לתצוגה - בפעם
+   הראשונה שהמסך שלו מוצג (applyNavFilter). כפתורי הרענון שבתוך הפאנלים
+   קוראים ל-load* ישירות, ולכן הם אינם תלויים בזה. */
+const ADMIN_PANEL_LOADS = {
+  dashPanelMarkets:   () => loadMarketReport(),
+  dashPanelAdmin:     () => loadAdminReport(),
+  dashPanelLeads:     () => loadLeadReport(),
+  dashPanelOps:       () => loadOpsReport(),
+  dashPanelInventory: () => loadInventoryReport(),
+  dashPanelCosts:     () => loadCostsReport(),
+  dashPanelAds:       () => loadAdsReport(),
+};
+const adminPanelsLoaded = new Set();
+function adminPanelEnsureLoaded(id){
+  if (adminPanelsLoaded.has(id) || !ADMIN_PANEL_LOADS[id]) return;
+  adminPanelsLoaded.add(id);
+  ADMIN_PANEL_LOADS[id]();
+}
+
 /* ‏opts.initial מסמן את הקריאה האחת שאינה לחיצה על מתג התצוגה אלא סוף
    הטעינה של הדשבורד. היא אינה מאפסת את הלשונית ואינה גוללת לראש הדף:
    ‏showScreen('dashboard') מעלה את המסך שניות לפני שהטעינות מסתיימות, ומי
@@ -34787,24 +34789,15 @@ function setDashView(view, opts){
   // אזור כלי הפלטפורמה קיים ב-DOM תמיד; מה שקובע אם הוא בעולם הוא כאן בלבד
   const adminSection = document.getElementById('platformAdminSection');
   if (adminSection) adminSection.style.display = (dashView === 'admin') ? 'block' : 'none';
-  const adminPanel = document.getElementById('dashPanelAdmin');
-  if (adminPanel) adminPanel.hidden = (dashView !== 'admin');
-  const leadPanel = document.getElementById('dashPanelLeads');
-  if (leadPanel) leadPanel.hidden = (dashView !== 'admin');
-  const opsPanel = document.getElementById('dashPanelOps');
-  if (opsPanel) opsPanel.hidden = (dashView !== 'admin');
-  const invPanel = document.getElementById('dashPanelInventory');
-  if (invPanel) invPanel.hidden = (dashView !== 'admin');
-  const costsPanel = document.getElementById('dashPanelCosts');
-  if (costsPanel) costsPanel.hidden = (dashView !== 'admin');
-  const adsPanel = document.getElementById('dashPanelAds');
-  if (adsPanel) adsPanel.hidden = (dashView !== 'admin');
-  const marketPanel = document.getElementById('dashPanelMarkets');
-  if (marketPanel) marketPanel.hidden = (dashView !== 'admin');
-  // מרכז הפיקוד - דף הבית של הניהול (assets/crm-command-center.js)
-  const command = document.getElementById('adminCommand');
-  if (command) command.hidden = (dashView !== 'admin');
-  if (!initial) navTab = 'home';
+  // שבעת הפאנלים (dashPanel*) ומרכז הפיקוד - אותו כלל
+  document.querySelectorAll('#dashboard .dash-panel, #adminCommand')
+    .forEach(el => { el.hidden = (dashView !== 'admin'); });
+  /* מעבר תצוגה נוחת בדף הבית שלה. בלי navActive, מסך של התצוגה הקודמת
+     היה נשאר "פעיל" ומציג מסך ריק בתצוגה החדשה. קישור עמוק (initial)
+     קובע את המסך בעצמו מיד אחר כך (gotoSection). */
+  if (!initial){ navTab = 'home'; navActive = NAV_HOME; }
+  // כניסה לתצוגת הניהול מרעננת: כל פאנל נטען שוב בפעם הבאה שהמסך שלו נפתח
+  if (dashView === 'admin') adminPanelsLoaded.clear();
   // החיפוש בכותרת מחפש בתצוגת הניהול דבר אחר (admin_search), והנוסח אומר מה
   const searchLabel = document.getElementById('hdrSearchLabel');
   if (searchLabel) searchLabel.textContent = dashView === 'admin'
@@ -34813,23 +34806,12 @@ function setDashView(view, opts){
   applyNavFilter();
   renderSideNav();
   renderBottomNav();
-  // ארבעת הדוחות נטענים יחד. הם עונים על ארבע שאלות שונות — מה קרה בעסק
-  // החודש, מאיפה נכנסים הלידים, מה שבור או איטי, וכמה יש מכל דבר — ומי
-  // שנכנס/ת לתצוגת מנהל/ת שואל/ת את כולן.
-  //
-  // ארבע קריאות RPC במקביל ולא בטור: כל פאנל מתחיל מכווץ, ולכן מי שמחכה
-  // לתשובה הוא לרוב רק הכותרת שלו. טעינה בטור הייתה מעכבת את הרביעי
-  // בגלל הראשון בלי סיבה.
+  /* מרכז הפיקוד נטען מיד - הוא המסך הראשון. שבעת הדוחות (dashPanel*) נטענים
+     כשהמסך שלהם נפתח (adminPanelEnsureLoaded מתוך applyNavFilter), ולא כולם
+     יחד בכל כניסה לתצוגה כמו עד 19.12.2026: כ-15 קריאות לשרת כשרואים מסך אחד. */
   if (dashView === 'admin'){
     if (typeof loadCommandCenter === 'function') loadCommandCenter();
     else if (window.crmNeed) crmNeed('command').then(() => { if (typeof loadCommandCenter === 'function') loadCommandCenter(); }).catch(() => {});
-    loadMarketReport();
-    loadAdminReport();
-    loadLeadReport();
-    loadOpsReport();
-    loadInventoryReport();
-    loadCostsReport();
-    loadAdsReport();
   }
   if (!initial) window.scrollTo({ top:0, behavior:'auto' });
 }
