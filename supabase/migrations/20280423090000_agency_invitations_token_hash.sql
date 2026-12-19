@@ -60,8 +60,13 @@ language plpgsql
 set search_path = ''
 as $$
 begin
-  if new.token is not null
-     and (tg_op = 'INSERT' or new.token is distinct from old.token or new.token_hash is null) then
+  -- ‏hash שנשלח במפורש גובר. בלי התנאי הזה, `insert` של PR 3 עם `token_hash`
+  -- בלבד היה מקבל `token` אקראי מברירת המחדל (שנשארת עד שהקוד הנוכחי יורד),
+  -- והטריגר היה דורס את ה-hash של הקישור שנשלח - וכל הזמנה חדשה מתה.
+  if new.token is not null and (
+       (tg_op = 'INSERT' and new.token_hash is null)
+    or (tg_op = 'UPDATE' and (new.token is distinct from old.token or new.token_hash is null))
+  ) then
     new.token_hash := encode(extensions.digest(new.token, 'sha256'), 'hex');
   end if;
 
