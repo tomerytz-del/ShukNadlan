@@ -185,7 +185,20 @@
     index.push({ key: k, target: target, name: false, text: al, words: k.split(' ') });
   }
 
-  function deriveAreas(props, aliases, groups) {
+  /* ‏rows - ‏[{ city, alias }] מ-city_aliases_public ← { מפתח העיר: [כינויים] } */
+  function cityAliasMap(rows) {
+    var by = {};
+    (rows || []).forEach(function (r) {
+      if (!r || !r.city || !r.alias) return;
+      var k = cityKey(r.city);
+      (by[k] = by[k] || []).push(r.alias);
+    });
+    return by;
+  }
+
+  /* ‏cityAliases - כינויי הערים מהמסד ("מבואות גלבוע" ← מבואות הגלבוע): נכנסים
+     ל-city: של עיר שיש לה נכסים בשוק, לצד כינויי הקבוצות שהיא חברה בהן. */
+  function deriveAreas(props, aliases, groups, cityAliases) {
     var hoods = {}, cities = {};
     (props || []).forEach(function (p) {
       if (p._away) return;   // נכס משוק אחר אינו אזור של השוק הזה (findPlace)
@@ -202,6 +215,8 @@
       if (a && a.alias && a.neighborhood_id) (byHood[a.neighborhood_id] = byHood[a.neighborhood_id] || []).push(a.alias);
     });
     var aliasByCity = groupAliasesByCity(groups);
+    var ownAliases = cityAliasMap(cityAliases);
+    Object.keys(ownAliases).forEach(function (k) { aliasByCity[k] = (aliasByCity[k] || []).concat(ownAliases[k]); });
     var list = Object.keys(hoods).map(function (k) { return hoods[k]; });
     list.forEach(function (a) { a.aliases = byHood[a.key.slice(5)] || []; });
     cityNames.slice(1).forEach(function (c) {
@@ -741,13 +756,10 @@
     return best;
   }
 
-  /* ‏rows - ‏[{ city, alias }] מ-city_aliases_public. כינוי נכנס רק לעיר שכבר
-     ברשימה (‏places ב-markets.js); עיר שאינה בה נשארת לא מזוהה כמו קודם. */
+  /* כינוי נכנס רק לעיר שכבר ברשימה (‏places ב-markets.js); עיר שאינה בה
+     נשארת לא מזוהה כמו קודם. */
   function setPlaceAliases(places, rows) {
-    var by = {};
-    (rows || []).forEach(function (r) {
-      if (r && r.city && r.alias) (by[cityKey(r.city)] = by[cityKey(r.city)] || []).push(r.alias);
-    });
+    var by = cityAliasMap(rows);
     (places || []).forEach(function (pl) { pl.aliases = by[cityKey(pl.name)] || []; });
   }
 
@@ -1198,6 +1210,7 @@
 
     var props = [];
     var aliasList = [];           // ‏neighborhood_aliases מהדף (‏setProperties)
+    var cityAliasList = [];       // ‏city_aliases_public, כינויי עיר על city: ועל places
     var groupList = [];           // ‏city_groups_public, כינויי קבוצה על city:
     var lastMiss = '';            // שם שלא זוהה נרשם פעם אחת ברצף (‏onAreaMiss)
     var lastWordMiss = '';        // וכך גם מילה של מאפיין (‏onWordMiss)
@@ -2187,8 +2200,8 @@
         awayFor = null;
         if (extra && extra.aliases) aliasList = extra.aliases;
         if (extra && extra.groups) groupList = extra.groups;
-        if (extra && extra.cityAliases) setPlaceAliases(opts.places, extra.cityAliases);
-        areas = deriveAreas(props, aliasList, groupList);
+        if (extra && extra.cityAliases) { cityAliasList = extra.cityAliases; setPlaceAliases(opts.places, cityAliasList); }
+        areas = deriveAreas(props, aliasList, groupList, cityAliasList);
         ctx.areaIndex = areas.index;
         loaded = true;
         if (extra && extra.aiIds) ctx.aiIds = extra.aiIds;

@@ -654,14 +654,14 @@ test('אומן לבד הוא רק אומן, לא כל חבל תענך', () => {
 });
 
 /* 19.12.2026: "עמק יזרעאל" באתר של עפולה הוא כל השוק (קבוצה שהיישוב העיקרי חבר בה),
-   ו"מבואות גלבוע" הוא אזור התעשייה מבואות הגלבוע (קבוצה של יישוב אחד, כי האתר טוען
-   רק את כינויי הקבוצות). 20280413090000. */
+   ו"מבואות גלבוע" הוא אזור התעשייה מבואות הגלבוע (כינויי עיר, city_aliases_public).
+   20280413090000. */
 const EMEK_GROUPS = [
   { name: 'עמק יזרעאל', aliases: ['עמק יזרעאל', 'יישובי עמק יזרעאל', 'אזור עמק יזרעאל'],
     member_names: ['עפולה', 'אומן', 'מבואות הגלבוע', 'יזרעאל'] },
-  { name: 'מבואות הגלבוע', aliases: ['מבואות גלבוע', 'אזור תעשייה מבואות גלבוע', 'אזור תעשיה מבואות הגלבוע'],
-    member_names: ['מבואות הגלבוע'] },
 ];
+const MEVUOT_ALIASES = ['מבואות גלבוע', 'אזור תעשייה מבואות גלבוע', 'אזור תעשייה מבואות הגלבוע']
+  .map(alias => ({ city: 'מבואות הגלבוע', alias }));
 function emekHits(q) {
   const props = [
     P({ id: 'e1', deal_type: 'sale', property_type: 'דירה', rooms: 4, price: 1500000, neighborhood_id: 9, neighborhood_name: 'רובע יזרעאל' }),
@@ -670,7 +670,7 @@ function emekHits(q) {
     P({ id: 'e4', deal_type: 'sale', property_type: 'דירה', rooms: 4, price: 1500000, city: 'אומן' }),
     P({ id: 'e5', deal_type: 'sale', property_type: 'משרדים', category: 'commercial', rooms: null, price: 900000, city: 'מבואות הגלבוע' }),
   ];
-  const areas = C.deriveAreas(props, [{ neighborhood_id: 8, alias: 'אזור תעשיה ומסחר' }], EMEK_GROUPS);
+  const areas = C.deriveAreas(props, [{ neighborhood_id: 8, alias: 'אזור תעשיה ומסחר' }], EMEK_GROUPS, MEVUOT_ALIASES);
   const ctx = { areaIndex: areas.index, marketLabel: 'עפולה והעמק' };
   const parsed = C.compileQuery(q, C.defaultState(), areas, props, ctx, []);
   return C.filter(props, C.applyPatch(C.defaultState(), parsed.patch), ctx).map(p => p.id).sort();

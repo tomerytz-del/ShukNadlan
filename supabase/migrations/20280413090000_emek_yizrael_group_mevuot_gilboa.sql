@@ -12,10 +12,9 @@
 --
 -- 2. "מבואות גלבוע" (3 חיפושים בוואטסאפ). היישוב קיים כ"מבואות הגלבוע"
 --    (20270429093000), אבל city_ids_for_name('מבואות גלבוע') החזירה ריק,
---    ו"אזור תעשייה מבואות גלבוע" לא זוהה בשום מקום. הכינויים נכנסים כקבוצה
---    של יישוב אחד ולא ל-city_aliases, כי האתר וה-CRM טוענים רק את
---    city_groups_public (deriveAreas שם את הכינויים על city: של החבר);
---    city_ids_for_name מחזירה מזהה אחד, ולכן אצל גבריאלה זו עיר רגילה.
+--    ו"אזור תעשייה מבואות גלבוע" לא זוהה בשום מקום. אלה כינויי עיר
+--    (city_aliases); האתר וה-CRM קוראים אותם דרך city_aliases_public
+--    (20280414090000).
 --
 -- מה שלא נכנס, בכוונה: "העמק" / "עמק" לבד (באתר היו נתפסים בתוך "מגדל
 -- העמק"), ושמות עם "עפולה" (באתר "עפולה" הוא ממילא כל השוק).
@@ -24,83 +23,63 @@
 -- אותה (הסקיל new-market).
 -- ============================================================================
 
+-- כינויי העיר. כינוי שהוא שם של עיר אחרת אינו נכנס (כמו ב-20271101100000).
+insert into public.city_aliases (city_id, alias)
+select c.id, v.alias
+  from (values
+    ('מבואות גלבוע'),
+    ('אזור תעשייה מבואות גלבוע'),
+    ('אזור תעשייה מבואות הגלבוע'),
+    ('פארק תעשיות מבואות גלבוע'),
+    ('פארק תעשיות מבואות הגלבוע')
+  ) as v(alias)
+  join public.cities c
+    on c.active and c.name_key = public.city_name_key('מבואות הגלבוע')
+ where not exists (
+   select 1 from public.cities x
+    where x.name_key = public.city_name_key(v.alias)
+ )
+on conflict (alias_key) do nothing;
+
 insert into public.city_groups (slug, name)
-values ('emek-yizrael', 'עמק יזרעאל'),
-       ('mevuot-hagilboa', 'מבואות הגלבוע')
+values ('emek-yizrael', 'עמק יזרעאל')
 on conflict (slug) do update
   set name = excluded.name,
       active = true;
 
--- כינוי קבוצה לא דורס שם של עיר ולא כינוי עיר קיים. שם הקבוצה "מבואות
--- הגלבוע" הוא שם העיר עצמה, ולכן אינו נכנס ככינוי.
+insert into public.city_group_aliases (group_id, alias)
+select g.id, v.alias
+  from public.city_groups g
+  cross join (values
+    ('עמק יזרעאל'),
+    ('יישובי עמק יזרעאל'),
+    ('אזור עמק יזרעאל')
+  ) as v(alias)
+ where g.slug = 'emek-yizrael'
+on conflict (alias_key) do nothing;
+
+-- כינוי קבוצה לא דורס שם של עיר ולא כינוי עיר קיים. נבדק על מה שנכנס,
+-- והחריגה מבטלת את כל המיגרציה.
 do $$
 declare
   bad text;
 begin
-  select string_agg(v.alias, ', ' order by v.alias) into bad
-    from (values
-      ('עמק יזרעאל'), ('יישובי עמק יזרעאל'), ('ישובי עמק יזרעאל'), ('אזור עמק יזרעאל'),
-      ('מבואות גלבוע'),
-      ('אזור תעשייה מבואות גלבוע'), ('אזור תעשיה מבואות גלבוע'),
-      ('אזור תעשייה מבואות הגלבוע'), ('אזור תעשיה מבואות הגלבוע'),
-      ('פארק תעשיות מבואות גלבוע'), ('פארק תעשיות מבואות הגלבוע')
-    ) as v(alias)
-   where exists (
-           select 1 from public.cities c
-            where c.name_key = public.city_name_key(v.alias)
-         )
-      or exists (
-           select 1 from public.city_aliases a
-            where a.alias_key = public.city_name_key(v.alias)
-         );
+  select string_agg(a.alias, ', ' order by a.alias) into bad
+    from public.city_group_aliases a
+    join public.city_groups g on g.id = a.group_id and g.slug = 'emek-yizrael'
+   where exists (select 1 from public.cities c where c.name_key = a.alias_key)
+      or exists (select 1 from public.city_aliases x where x.alias_key = a.alias_key);
   if bad is not null then
     raise exception 'city group alias collides with a city or city alias: %', bad;
   end if;
 end $$;
 
-insert into public.city_group_aliases (group_id, alias)
-select g.id, v.alias
-  from (values
-    ('emek-yizrael', 'עמק יזרעאל'),
-    ('emek-yizrael', 'יישובי עמק יזרעאל'),
-    ('emek-yizrael', 'ישובי עמק יזרעאל'),
-    ('emek-yizrael', 'אזור עמק יזרעאל'),
-    ('mevuot-hagilboa', 'מבואות גלבוע'),
-    ('mevuot-hagilboa', 'אזור תעשייה מבואות גלבוע'),
-    ('mevuot-hagilboa', 'אזור תעשיה מבואות גלבוע'),
-    ('mevuot-hagilboa', 'אזור תעשייה מבואות הגלבוע'),
-    ('mevuot-hagilboa', 'אזור תעשיה מבואות הגלבוע'),
-    ('mevuot-hagilboa', 'פארק תעשיות מבואות גלבוע'),
-    ('mevuot-hagilboa', 'פארק תעשיות מבואות הגלבוע')
-  ) as v(slug, alias)
-  join public.city_groups g on g.slug = v.slug
-on conflict (alias_key) do nothing;
-
--- עמק יזרעאל: כל יישוב פעיל בשוק. בסכימה בלי market_slug או בלי נתוני
--- ערים (החלת המיגרציות ב-CI) אין מה לשייך.
-do $$
-begin
-  if exists (
-    select 1 from information_schema.columns
-     where table_schema = 'public' and table_name = 'cities' and column_name = 'market_slug'
-  ) then
-    execute $q$
-      insert into public.city_group_members (group_id, city_id)
-      select g.id, c.id
-        from public.city_groups g
-        join public.cities c on c.active and c.market_slug = 'afula-emek'
-       where g.slug = 'emek-yizrael'
-      on conflict (group_id, city_id) do nothing
-    $q$;
-  end if;
-end $$;
-
+-- כל יישוב פעיל בשוק. בלי נתוני ערים (החלת המיגרציות ב-CI) אין מה לשייך.
 insert into public.city_group_members (group_id, city_id)
 select g.id, c.id
   from public.city_groups g
-  join public.cities c
-    on c.active and c.name_key = public.city_name_key('מבואות הגלבוע')
- where g.slug = 'mevuot-hagilboa'
+  join public.cities c on c.active and c.market_slug = 'afula-emek'
+ where g.slug = 'emek-yizrael'
 on conflict (group_id, city_id) do nothing;
 
 do $$

@@ -4699,7 +4699,7 @@ let hoodShapes = [];
 // ‏neighborhood_aliases של השוק - נטענים עם השכונות ועוברים לחיפוש במשפט
 let hoodAliases = [];
 let cityGroups = [];
-let cityAliases = [];   // ‏city_aliases_public: "יבניאל" ← יבנאל, לערים משוק אחר (‏findPlace)
+let cityAliases = [];   // ‏city_aliases_public: "יבניאל" ← יבנאל, לערים בשוק (‏deriveAreas) ומשוק אחר (‏findPlace)
 async function loadNeighborhoods(){
   if (!sb) return [];
   try{

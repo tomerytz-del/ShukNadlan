@@ -16867,6 +16867,7 @@ function propertySearchBlob(p){
    ה-CRM. עד שהם מגיעים החיפוש עובד כמו קודם, ואז מצויר מחדש. */
 let crmQueryAliases = null;
 let crmQueryGroups = null;
+let crmQueryCityAliases = [];
 let crmQueryLoading = null;
 
 function crmQueryReady(){
@@ -16889,9 +16890,12 @@ function ensureCrmQuery(){
     .then(() => Promise.all([
       sb.from('neighborhood_aliases').select('neighborhood_id, alias').then(r => r, () => ({ data: [] })),
       sb.rpc('city_groups_public').then(r => r, () => ({ data: [] })),
+      // כינויי ערים ("מבואות גלבוע"). לפני המיגרציה אין פונקציה, ונשארים שמות הערים
+      sb.rpc('city_aliases_public').then(r => r, () => ({ data: [] })),
     ]))
     .then(pair => {
-      const aliases = pair[0], groups = pair[1];
+      const aliases = pair[0], groups = pair[1], cityAl = pair[2];
+      crmQueryCityAliases = (cityAl && !cityAl.error && cityAl.data) || [];
       crmQueryAliases = (aliases && aliases.data) || [];
       crmQueryGroups = (groups && !groups.error && groups.data) || [];
       return true;
@@ -16919,7 +16923,7 @@ function crmQueryMatches(rows, q, blobOf, asSearchRow, namesOf){
   if (/^[#\d\s\-+()]+$/.test(q)) return plain();
   if (namesOf && rows.some(r => SC.textHas(namesOf(r), q))) return plain();
   const mapped = rows.map(r => Object.assign(asSearchRow(r), { __row: r }));
-  const areas = Core.deriveAreas(mapped, crmQueryAliases, crmQueryGroups);
+  const areas = Core.deriveAreas(mapped, crmQueryAliases, crmQueryGroups, crmQueryCityAliases);
   const ctx = { areaIndex: areas.index };
   const cq = Core.compileQuery(q, Core.defaultState(), areas, mapped, ctx, []);
   if (!cq.fields.length && !cq.features.length) return plain();
