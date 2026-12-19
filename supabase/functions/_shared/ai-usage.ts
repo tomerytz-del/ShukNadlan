@@ -29,6 +29,8 @@ export type AiFeature =
   | "transcribe"
   | "image_classify"
   | "image_visualize"
+  // שדרוג פנורמה גולמית לצילום בהפקת חבילת הסיורים (gpt-image-2, docs/virtual-tour-360.md)
+  | "tour_upgrade"
   | "image_declutter"
   | "image_tidy"
   | "showcase_branding"

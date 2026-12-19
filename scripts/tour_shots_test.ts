@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { planShots, roomKind, yawTo } from "../supabase/functions/_shared/tour-shots.ts";
+import { promptFor, roomNotes, roomOf } from "../supabase/functions/_shared/pano-upgrade.ts";
 import type { PlanModel } from "../supabase/functions/_shared/plan-model.ts";
 
 let passed = 0;
@@ -209,6 +210,52 @@ test("שטח של חלל משני מלבנים חופפים נספר פעם אח
     { id: "bedroom1", name: "חדר", f: "wood", r: [[600, 0, 900, 400]] },
   ] });
   assert.equal(planShots(m, { scale: 1 }).shots.find((s) => s.id === "living")!.area, 24);
+});
+
+// ---------------------------------------------------------------- שלב 4: הפתחים והפרומפט
+// בניסוי (17-18.12.2026) gpt-image-2 המציא חלון בדיוק בחדרים האלה: הרחצה, רחצת ההורים ומרפסת השירות.
+// הניסיון החוזר אומר לו כמה חלונות יש לפי המודל, ולכן הספירה כאן היא החוזה.
+test("ספירת הפתחים בדירה 19: אין חלון בחדרים שבהם המודל המציא", () => {
+  for (const id of ["bath", "mbath", "service", "wc", "laundry"]) assert.equal(byId.get(id)!.openings.w, 0, id);
+  assert.deepEqual(byId.get("living")!.openings, { w: 1, d: 1, s: 1 });
+  assert.equal(byId.get("master")!.openings.w, 2);
+  assert.equal(byId.get("bed1")!.openings.w, 1);
+});
+
+test("פתח בגבול פנימי בין שני חלקים של אותו חלל אינו נספר", () => {
+  const m = small({
+    rooms: [
+      { id: "living1", name: "סלון", f: "tile", r: [[0, 0, 400, 400]] },
+      { id: "living2", name: "סלון", f: "tile", r: [[400, 0, 800, 400]] },
+      { id: "bedroom1", name: "חדר", f: "wood", r: [[800, 0, 1100, 400]] },
+    ],
+    walls: [
+      { h: 0, a: 0, b: 1100, t: "ext", o: [["w", 100, 300], ["w", 500, 700]] },
+      { v: 400, a: 0, b: 100, t: "int", o: [["w", 20, 80]] },
+      { v: 800, a: 0, b: 400, t: "int", o: [["d", 150, 240]] },
+    ],
+  });
+  const l = planShots(m, { scale: 1 }).shots.find((s) => s.id === "living")!;
+  assert.deepEqual(l.openings, { w: 2, d: 1, s: 0 });
+});
+
+test("הפרומפט: סוג החלל מהמזהה, נוף לפי עיר, ובלי מכונת כביסה", () => {
+  assert.equal(roomOf("bed2"), "bed");
+  assert.equal(roomOf("hall_2"), "hall");
+  assert.equal(roomOf("xyz"), "room");
+  assert.match(promptFor("living", "עפולה"), /Jezreel Valley/);
+  assert.doesNotMatch(promptFor("living", "חיפה"), /Afula/);
+  assert.match(promptFor("living", "חיפה"), /NO sea/);
+  assert.doesNotMatch(promptFor("laundry", "עפולה"), /washing machine|dryer/i);
+  assert.doesNotMatch(promptFor("balcony", "עפולה"), /ceiling/);
+  assert.doesNotMatch(promptFor("bath", "עפולה"), /Facts about/);
+});
+
+test("העובדות לניסיון החוזר", () => {
+  assert.match(roomNotes(byId.get("bath")!), /NO window/);
+  assert.match(roomNotes(byId.get("master")!), /exactly 2 windows/);
+  assert.match(roomNotes(byId.get("living")!), /exactly one window.*one glass sliding door/);
+  assert.match(promptFor("bath", "עפולה", roomNotes(byId.get("bath")!)), /Facts about this room that override anything else: This room has NO window/);
 });
 
 console.log(`✓ ${passed} בדיקות`);

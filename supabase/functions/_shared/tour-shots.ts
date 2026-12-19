@@ -41,6 +41,8 @@ export type Shot = {
   area: number | null;
   order: number;
   links: ShotLink[];
+  /** הפתחים בקירות החלל: חלונות, דלתות והזזות. שלב 4 אומר אותם למודל בניסיון החוזר, כדי שלא ימציא חלון */
+  openings: { w: number; d: number; s: number };
 };
 export type ShotPlan = {
   shots: Shot[];
@@ -390,6 +392,7 @@ export function planShots(model: PlanModel, settings: { scale?: number; start?: 
       order: i,
       links: adj[d].map((e) => ({ to: ids.get(e.to) as string, x: Math.round(e.x), y: Math.round(e.y), yaw: yawTo(dr.x, dr.y, e.x, e.y) }))
         .filter((l) => l.to),
+      openings: spaceOpenings(sp.pieces.map((k) => pieces[k].r), model.walls, TOL),
     };
   });
   // חלל שאחת הנקודות שלו לא הושגה נחשב לא מושג: נקודה לא נעלמת בשקט
@@ -397,6 +400,22 @@ export function planShots(model: PlanModel, settings: { scale?: number; start?: 
   const missing = new Set(drafts.filter((_, d) => !inOrder.has(d)).map((d) => d.space));
   const unreached = spaces.filter((_, s) => missing.has(s) || !drafts.some((d) => d.space === s)).map((s) => s.name);
   return { shots, unreached };
+}
+
+/** הפתחים שהאמצע שלהם על גבול החלל, ולא על קיר פנימי בין שני חלקים שלו */
+function spaceOpenings(rs: Rect[], walls: Wall[], tol: number) {
+  const n = { w: 0, d: 0, s: 0 };
+  for (const w of walls) for (const o of w.o || []) {
+    const horiz = w.h != null, c = (horiz ? w.h : w.v) as number, mid = (o[1] + o[2]) / 2;
+    const x = horiz ? mid : c, y = horiz ? c : mid;
+    const onEdge = rs.some((r) => inRect(r, x, y, tol) && (horiz
+      ? Math.abs(c - r[1]) <= tol || Math.abs(c - r[3]) <= tol
+      : Math.abs(c - r[0]) <= tol || Math.abs(c - r[2]) <= tol));
+    // גבול פנימי: משני צדי הקיר יש חלק של אותו חלל
+    const side = (k: number) => rs.some((r) => horiz ? inRect(r, x, y + k * tol) : inRect(r, x + k * tol, y));
+    if (onEdge && !(side(1) && side(-1))) n[o[0]]++;
+  }
+  return n;
 }
 
 function unionArea(rs: Rect[]): number {
