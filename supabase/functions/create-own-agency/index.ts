@@ -8,6 +8,7 @@ import { cleanAgencyAddress, resolveAgencyCityId } from "../_shared/agency-city.
 import { cleanServiceMarkets, serviceAreaText } from "../_shared/service-markets.ts";
 import { writeVisitInsert, writeClickIds } from "../_shared/visit-attr.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
+import { findPendingInvite, pendingInviteBody } from "../_shared/pending-invite.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -96,6 +97,18 @@ Deno.serve(async (req: Request) => {
       error: "already_has_agency",
       agency_name: await agencyName(supabase, existing.agency_id),
     }, 409);
+  }
+
+  // מי שמשרד כבר הזמין/ה לצוות אינו/ה פותח/ת משרד ריק משלו/ה - גם כשקישור
+  // ההזמנה פג. לפני בדיקת הרישיון, כדי לא לפנות לרשם על פתיחה שלא תקרה.
+  // האימייל כאן הוא של החשבון המחובר (אומת בשרת), ולכן מותר להחזיר את שם
+  // המשרד. ‏_shared/pending-invite.ts.
+  const pending = await findPendingInvite(supabase, {
+    email: userData.user.email,
+    localMobile: normalizeMobile(body.manager_phone),
+  });
+  if (pending) {
+    return json(await pendingInviteBody(supabase, pending, { emailVerified: true }), 409);
   }
 
   // ---------------------------------------------------------------------

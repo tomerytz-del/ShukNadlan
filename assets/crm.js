@@ -1950,7 +1950,11 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
         return;
       }
       feedback.style.color = 'var(--red)';
-      feedback.textContent = 'שגיאה: ' + heErr(data.detail || data.error);
+      // ‏pending_invite: משרד כבר הזמין/ה אותך לצוות (‏_shared/pending-invite.ts),
+      // והכרטיס מחכה שם - משרד נפרד היה משאיר אותו מיותם.
+      feedback.textContent = data.error === 'pending_invite'
+        ? pendingInviteText(data.agency_name)
+        : 'שגיאה: ' + heErr(data.detail || data.error);
       btn.disabled = false; btn.textContent = 'יוצאים לדרך 🚀';
       return;
     }
@@ -2093,6 +2097,14 @@ const INVITE_INVALID_TEXT = {
   not_found:'קישור ההזמנה אינו תקין. כדאי לוודא שהועתק במלואו.',
 };
 
+/* תשובת `pending_invite` מ-create-own-agency: משרד כבר הזמין/ה אותך, והכרטיס
+   מחכה שם. שם המשרד מגיע רק כשההתאמה היא לפי האימייל המאומת של החשבון. */
+function pendingInviteText(agencyName){
+  const where = agencyName ? `לצוות של "${agencyName}"` : 'לצוות של משרד שכבר רשום אצלנו';
+  return `הוזמנת להצטרף ${where}, ולכן אין צורך לפתוח משרד חדש. ` +
+    'נכנסים דרך הקישור שנשלח במייל או בוואטסאפ, ואם הוא פג - מבקשים ממנהל/ת המשרד לשלוח אותו שוב.';
+}
+
 async function resolveMembership(user, { alreadyResolved = false } = {}){
   // שומר נגד לולאה: join-agency רואה את השורה עם service role, אבל אם
   // ה-select של הלקוח לא רואה אותה (הרשאה, שכפול), loadDashboard היה חוזר
@@ -2177,20 +2189,30 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
   // אסימון שנכשל: מציגים למה, ומשאירים את מסלול מספר הרישיון פתוח — הוא
   // עובד גם כשהקישור פג או כבר נוצל.
   let notice = '';
+  // ‏card_waiting: הכרטיס שהקישור הצביע עליו עדיין ממתין במשרד (קישור שפג, או
+  // ישן אחרי "שליחה חוזרת"). הזמנה שבוטלה מוחקת את הכרטיס, ושם הכפתור נשאר.
+  const invited = data.status === 'invite_invalid' && !!data.card_waiting;
   if (data.status === 'invite_invalid'){
     clearInviteToken();
     notice = INVITE_INVALID_TEXT[data.reason] || INVITE_INVALID_TEXT.not_found;
   } else if (data.error){
     notice = 'הזיהוי האוטומטי לא הצליח. אפשר להזדהות ידנית כאן.';
   }
-  showIdentifyScreen(user, notice);
+  showIdentifyScreen(user, notice, { invited });
 }
 
-function showIdentifyScreen(user, notice){
+/* ‏invited: הגיע/ה עם קישור הזמנה שלא תפס, והכרטיס שלו/ה עדיין ממתין במשרד
+   (‏card_waiting מ-join-agency). למי שמשרד הזמין/ה לא מציעים "אני פותח/ת משרד
+   חדש" - זו הייתה הדרך למשרד ריק ולכרטיס שנשאר מיותם במשרד האמיתי. השרת חוסם
+   לפי האימייל והנייד (pending_invite ב-create-own-agency), אבל כשהכתובת על
+   הכרטיס הוקלדה שגוי רק המסך הזה יודע שהקישור היה של הכרטיס הזה. */
+function showIdentifyScreen(user, notice, { invited = false } = {}){
   document.getElementById('idEmail').textContent = user?.email || '';
   document.getElementById('idNotice').textContent = notice || '';
   document.getElementById('idFeedback').textContent = '';
   document.getElementById('idLicense').value = '';
+  // style.display ולא hidden, כמו שאר המסכים כאן
+  document.getElementById('idOpenAgencyWrap').style.display = invited ? 'none' : '';
   showScreen('identify');
 }
 
