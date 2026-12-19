@@ -126,8 +126,13 @@ class Thresholds:
     # פעמיים ביום (חציון 8 שעות בין סנכרוני עיר), מדלן פעם ביום. הספים הם
     # פי כמה מהקצב ולא מהמקסימום, והיחידה היא שעות מהסנכרון האחרון **שנרשם**
     # (גם צילום ריק נרשם, ולכן מקור שרץ ולא מצא כלום אינו נדם).
+    #
+    # מדלן רץ רק בימים א'-ה', ולכן השקט שלו נספר בלי שישי ושבת בשעון ישראל
+    # (‏weekday של פייתון: שישי=4, שבת=5). הכיול: docs/ops-agent.md.
     inventory_sync_silence_hours: dict = field(
-        default_factory=lambda: {"yad2": 36, "madlan": 72})
+        default_factory=lambda: {"yad2": 36, "madlan": 36})
+    inventory_sync_off_days: dict = field(
+        default_factory=lambda: {"madlan": (4, 5)})
 
     # ---------------------------------------------------------------- צינור
 

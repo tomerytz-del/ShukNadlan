@@ -246,7 +246,7 @@ Claude עם `tool_choice` מאולץ (`save_call_analysis`) - סיכום, טון
 | ה-state החתום | מזהה הסוכן/ת | `csm:<staff_id>` (‏`CSM_STATE_PREFIX`); ה-callback מפצל ב-`stateSubject` וחוזר ל-`/csm?tab=settings&gcal=…` |
 | הטבלאות | `agent_calendar_connections` / `_secrets` | `csm_calendar_connections` / `_secrets` - היא אינה סוכנת |
 | הגייט | `agent_agenda_enabled` (מסלול) | `csm_staff` פעיל/ה |
-| הסנכרון | cron `google-calendar-sync` | cron `csm-gcal-sync` → `google-calendar-sync?scope=csm` (‏`syncCsm`) |
+| הסנכרון | cron `google-calendar-sync` | cron `csm-gcal-sync` (כל 5 דקות מ-`20280413090000`, ושל הסוכנים כל דקה) → `google-calendar-sync?scope=csm` (‏`syncCsm`) |
 | מה עובר | פגישה, סיור וחתימה | כל פגישה מתוכננת או שהתקיימה; בוטלה / לא הגיע/ה - נמחקת |
 
 - **פגישה שנמחקה מהיומן** משאירה מצבה (`csm_calendar_tombstones`, טריגר `after

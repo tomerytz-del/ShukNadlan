@@ -444,7 +444,7 @@ Meta; ההחלטה התהפכה, וכל הסוכנים הקיימים הועבר
 
 **‏`notification_push_claim` רצה פעם אחת בכל רגע, בנעילה** (‏`pg_advisory_xact_lock`,
 ‏`20270425090000`). שלושה cron-ים קוראים ל-`notification-push`: הכללי כל 5
-דקות, ו-`agent-agenda-dispatch` ו-`showing-coord-briefs` כל דקה כשנוצר משהו.
+דקות, `agent-agenda-dispatch` כל דקה ו-`showing-coord-briefs` כל 5 דקות, כשנוצר משהו.
 ההגנה מכפילות היא `not exists` על `notification_push_log`, והיא אינה רואה שורה
 של טרנזקציה שעוד לא הסתיימה. ב-12.10.2026 ב-13:00 הכללי והיומן נורו באותה
 שנייה, וארבעה סוכנים קיבלו את "פגישה בעוד שעה" פעמיים (שורה אחת ב-`notifications`,
