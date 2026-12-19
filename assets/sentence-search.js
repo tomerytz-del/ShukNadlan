@@ -1602,14 +1602,29 @@
        כדי שהמונה והמפה לא יקפצו קודם לאפס (ו-noteSentenceZero בדף לא
        ירשום חיפוש ריק שלא היה). */
     var awayTried = null;   // העיר שהטעינה שלה הסתיימה (גם בכשל): עד אז אין מה לומר עליה
+    /* האזור הנוכחי הוא עיר של שוק אחר (‏null אם לא) */
+    function awayPlace() {
+      if (!st.area || st.area.indexOf('text:') !== 0) return null;
+      var name = st.area.slice(5), pl = findPlace(norm(name), opts.places);
+      return pl && !pl.here && norm(pl.name) === norm(name) ? pl : null;
+    }
+    /* מה לומר על החיפוש בעיר הזו ולאן לקשר - לשורה "הבנתי" ולרצועה שמעל
+       התוצאות, מאותו מקום. מהמצב ולא מההקלדה, ולכן גם ‎?q=‎ מקישור מקבל אותו. */
+    function awayInfo() {
+      var pl = loaded && awayPlace();
+      if (!pl || awayTried !== pl.name) return null;
+      var n = results().length;
+      return { text: placeNote(pl, n, ctx.marketLabel), link: placeLink(pl, n, st, areas, ctx) };
+    }
     function loadAway(pl, done) {
-      if (awayFor === pl.name || typeof opts.loadPlace !== 'function') { done(); return; }
+      var fin = function () { awayTried = pl.name; done(); };
+      if (awayFor === pl.name || typeof opts.loadPlace !== 'function') { fin(); return; }
       Promise.resolve(opts.loadPlace(pl)).then(function (list) {
         props = props.filter(function (p) { return !p._away; }).concat((list || []).map(function (p) {
           return assign(p, { _away: true });
         }));
         awayFor = pl.name;
-      }, function () { /* רשת - נשארים עם אפס, והשורה אומרת "אין כרגע" */ }).then(function () { awayTried = pl.name; done(); });
+      }, function () { /* רשת - נשארים עם אפס, והשורה אומרת "אין כרגע" */ }).then(fin);
     }
 
     /* ---------- השדה החכם ---------- */
@@ -1679,15 +1694,13 @@
           if (parsedText !== text) { submitAfterAway = false; return; }   // הגולש/ת כבר כתב/ה משהו אחר
           change(patch, 'freetext');
           applyFeats();
-          var awayCount = filter(props, st, ctx).length;
-          noteEl.textContent = heardAway + '. ' + placeNote(pl, awayCount, ctx.marketLabel);
-          /* לא רק תוצאות בתוך הדף: לעיר הזו יש אתר משלה. הקישור הוא ילד של
-             השורה, ולכן כל textContent הבא מנקה אותו יחד איתה. */
-          var link = placeLink(pl, awayCount, st, areas, ctx);
-          if (link) {
+          var aw = awayInfo() || { text: placeNote(pl, 0), link: null };
+          noteEl.textContent = heardAway + '. ' + aw.text;
+          // הקישור הוא ילד של השורה, ולכן כל textContent הבא מנקה אותו יחד איתה
+          if (aw.link) {
             var a = document.createElement('a');
-            a.href = link.href;
-            a.textContent = link.text;
+            a.href = aw.link.href;
+            a.textContent = aw.link.text;
             a.className = 'ss-note-link';
             noteEl.appendChild(document.createTextNode(' · '));
             noteEl.appendChild(a);
@@ -2198,16 +2211,7 @@
       results: results,
       areas: function () { return areas; },
       loaded: function () { return loaded; },
-      /* החיפוש הנוכחי הוא עיר של שוק אחר: מה לומר מעל התוצאות ולאן לקשר.
-         מהמצב ולא מההקלדה, ולכן גם ‎?q=‎ מקישור מקבל את אותה הודעה. */
-      away: function () {
-        if (!loaded || !st.area || st.area.indexOf('text:') !== 0) return null;
-        var name = st.area.slice(5);
-        var pl = findPlace(norm(name), opts.places);
-        if (!pl || pl.here || pl.name !== name || awayTried !== name) return null;
-        var n = results().length;
-        return { text: placeNote(pl, n, ctx.marketLabel), link: placeLink(pl, n, st, areas, ctx) };
-      },
+      away: awayInfo,
       /* הנכסים הגיעו: האזורים נגזרים, ‎?q=‎ נפתר לשכונה, והדף מקבל את
          הרשימה המסוננת הראשונה. */
       setProperties: function (list, extra) {
@@ -2225,8 +2229,8 @@
         render();
         if (typeof opts.onChange === 'function') opts.onChange(results(), st, 'load');
         // ‏?q=מגדל העמק מקישור: אותה טעינה כמו אחרי הקלדה
-        var q = st.area && st.area.indexOf('text:') === 0 ? findPlace(norm(st.area.slice(5)), opts.places) : null;
-        if (q && !q.here && norm(q.name) === norm(st.area.slice(5))) {
+        var q = awayPlace();
+        if (q) {
           loadAway(q, function () { if (st.area === 'text:' + q.name) change({}, 'load'); });
         }
       },
