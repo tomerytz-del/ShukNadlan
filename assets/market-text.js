@@ -1,5 +1,5 @@
 /* ============================================================================
-   שם השוק בטקסט הקבוע של הדף - לוגו, פוטר, תוויות
+   שם השוק בטקסט הקבוע של הדף - לוגו, פוטר, תוויות, וקישור הלוגו לשוק הפעיל
 
    לאתר אין תבנית משותפת, ולכן "עפולה והעמק" כתוב בכל אחד מ-~20 הדפים: בשורת
    הלוגו, ב-alt וב-aria-label שלו, בפוטר, ובבלוק "חיפושים פופולריים". הקובץ
@@ -68,6 +68,14 @@
 
     nodes = document.querySelectorAll('[data-market-default-only]');
     for (i = 0; i < nodes.length; i++) nodes[i].hidden = true;
+
+    /* הלוגו בכותרת ובפוטר חוזר לשוק הפעיל, לא ל-/ של עפולה.
+       בשוק ברירת המחדל apply יוצא מוקדם, והקישור נשאר /. */
+    var home = m.path || ('/' + m.slug);
+    if (home && home !== '/') {
+      nodes = document.querySelectorAll('a.logo, a.footer-logo');
+      for (i = 0; i < nodes.length; i++) nodes[i].setAttribute('href', home);
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply);

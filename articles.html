@@ -179,6 +179,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <script defer src="assets/markets.js"></script>
 <script defer src="assets/city-context.js"></script>
 <script defer src="assets/market-text.js"></script>
+<script defer src="assets/market-strips.js"></script>
 </head>
 <body>
 <!-- Google Tag Manager (noscript) -->
@@ -686,23 +687,39 @@ el('articleSearch').addEventListener('input', (e)=>{
   renderGrid();
 });
 
+function currentMarket(){
+  return window.MarketStrips
+    ? MarketStrips.articleMarketOf(window.CityContext)
+    : { slug: 'afula-emek', label: '', city: '', places: [], path: '/', other: false };
+}
+function marketScriptsReady(){
+  if (window.MarketStrips && window.CityContext) return Promise.resolve();
+  return new Promise(resolve => {
+    const done = () => resolve();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', done, { once: true });
+    else done();
+  });
+}
+
 (async function init(){
   if (!window.supabase){
     el('loadingState').hidden = true;
     el('emptyState').hidden = false;
     return;
   }
+  await marketScriptsReady();
+  const market = currentMarket();
   try{
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     // ‏body נטען כדי לחשב זמן קריאה ולאפשר חיפוש בתוך הטקסט, ולא כדי
     // להציג אותו — הארכיון קטן מספיק שזה לא עולה כלום.
-    const { data, error } = await sb
-      .from('articles_public')
-      .select('id, slug, title, subtitle, category, cover_url, body, author_name, published_at')
-      .order('published_at', { ascending:false });
+    const cols = 'id, slug, title, subtitle, category, cover_url, body, author_name, published_at';
+    let query = sb.from('articles_public').select(cols + ', market_slug').order('published_at', { ascending:false });
+    if (market.other) query = query.eq('market_slug', market.slug);
+    const { data, error } = await query;
     if (error) throw error;
 
-    articles = data || [];
+    articles = window.MarketStrips ? MarketStrips.keepArticles(data || [], market) : (data || []);
     el('loadingState').hidden = true;
 
     if (!articles.length){
@@ -713,9 +730,34 @@ el('articleSearch').addEventListener('input', (e)=>{
     renderChips();
     renderGrid();
   } catch(e){
-    console.warn('טעינת הארכיון נכשלה:', e);
-    el('loadingState').hidden = true;
-    el('emptyState').hidden = false;
+    // בשוק אחר לא שולפים בלי הסינון: התשובה הייתה כתבות עפולה.
+    if (market.other){
+      console.warn('טעינת הארכיון נכשלה:', e);
+      el('loadingState').hidden = true;
+      el('emptyState').hidden = false;
+      return;
+    }
+    try{
+      const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+      const { data, error } = await sb
+        .from('articles_public')
+        .select('id, slug, title, subtitle, category, cover_url, body, author_name, published_at')
+        .order('published_at', { ascending:false });
+      if (error) throw error;
+      articles = data || [];
+      el('loadingState').hidden = true;
+      if (!articles.length){
+        el('emptyState').hidden = false;
+        return;
+      }
+      el('filters').hidden = false;
+      renderChips();
+      renderGrid();
+    } catch(e2){
+      console.warn('טעינת הארכיון נכשלה:', e2);
+      el('loadingState').hidden = true;
+      el('emptyState').hidden = false;
+    }
   }
 })();
 </script>

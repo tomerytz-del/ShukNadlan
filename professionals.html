@@ -368,6 +368,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <script defer src="assets/markets.js"></script>
 <script defer src="assets/city-context.js"></script>
 <script defer src="assets/market-text.js"></script>
+<script defer src="assets/market-strips.js"></script>
 </head>
 <body>
 <!-- Google Tag Manager (noscript) -->
@@ -918,10 +919,26 @@ const TILE_TYPES = TYPE_ORDER.filter(k => k !== 'general');
 
 /* קישור וואטסאפ עם פתיח שכבר מספר מאיפה הפנייה הגיעה — אותו נוסח שבעמוד
    הפרופיל, כדי שהפנייה תיראה זהה משני המסלולים. */
+function currentMarket(){
+  return window.MarketStrips
+    ? MarketStrips.articleMarketOf(window.CityContext)
+    : { slug: 'afula-emek', label: '', city: '', places: [], path: '/', other: false };
+}
+function marketScriptsReady(){
+  if (window.MarketStrips && window.CityContext) return Promise.resolve();
+  return new Promise(resolve => {
+    const done = () => resolve();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', done, { once: true });
+    else done();
+  });
+}
 function waLink(phone, name){
+  const line = window.MarketStrips
+    ? MarketStrips.professionalsWaLine(currentMarket())
+    : 'הגעתי דרך רשימת בעלי המקצוע בשוק הנדל״ן של עפולה והסביבה ואשמח לפרטים.';
   const text = [
     'היי' + (name ? ' ' + name : '') + ',',
-    'הגעתי דרך רשימת בעלי המקצוע בשוק הנדל״ן של עפולה והסביבה ואשמח לפרטים.',
+    line,
     window.location.href,
   ].join('\n');
   return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(text);
@@ -1007,9 +1024,11 @@ function proCardHtml(p){
   const yearsText = p.years > 0 ? p.years + ' שנות ניסיון' : '';
   const yearsOnMedia = photo && yearsText;
 
-  const areas = p.areas.length
-    ? p.areas.slice(0, 3).join(' · ') + (p.areas.length > 3 ? ' ועוד ' + (p.areas.length - 3) : '')
-    : p.region;
+  const areas = window.MarketStrips
+    ? MarketStrips.professionalCardAreasText(p.areas, p.region, currentMarket())
+    : (p.areas.length
+      ? p.areas.slice(0, 3).join(' · ') + (p.areas.length > 3 ? ' ועוד ' + (p.areas.length - 3) : '')
+      : p.region);
 
   // שלושה שירותים ואז "+N": יותר מזה דוחק את הפעולות לשורה שלישית
   const tags = [
@@ -1276,13 +1295,18 @@ function shapePro(row){
   if (!window.supabase) return finish([]);
 
   try{
+    await marketScriptsReady();
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     const { data, error } = await sb
       .from('professional_cards_public')
       .select('id, slug, advertiser_name, business_name, advertiser_type, target_region, headline, description, services, service_areas, creative_url, phone_e164, years_experience')
       .limit(200);
     if (error) throw error;
-    finish((data || []).map(shapePro));
+    const market = currentMarket();
+    if (market.other && !window.MarketStrips) return finish([]);
+    const rows = (data || []).filter(row =>
+      !window.MarketStrips || MarketStrips.professionalServesMarket(row.service_areas, market));
+    finish(rows.map(shapePro));
   } catch(e){
     console.warn('טעינת רשימת בעלי המקצוע נכשלה:', e);
     finish([]);
