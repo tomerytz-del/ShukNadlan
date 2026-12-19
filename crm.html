@@ -7512,6 +7512,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .bs-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}
   .bs-grid .set-field-label{grid-column:auto}
   .bs-feats{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0}
+  .bs-feats[hidden]{display:none}
   #bsDialog select,#bsDialog input[type=text],#bsDialog input[type=number]{width:100%}
   #faqDialog input[type=text],#faqDialog textarea{width:100%;box-sizing:border-box}
   #cfDialog input[type=text],#cfDialog select{width:100%;box-sizing:border-box}
@@ -13196,12 +13197,22 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   </form>
 </dialog>
 
-<!-- חיפוש חופשי במלאי הלוחות (ב1, docs/listing-inventory.md). הדירוג מ-agent_board_search, אותו מנוע של מגירת ההתאמות. -->
+<!-- חיפוש חופשי במלאי הלוחות (ב1, docs/listing-inventory.md). הדירוג מ-agent_board_search, אותו מנוע של מגירת ההתאמות.
+     "שירדו מהלוח" (bsWhen) עובר ל-agent_board_removed_search, עד שנתיים אחורה (20280406090000). -->
 <dialog class="ui-scope sug-dialog" id="bsDialog" aria-labelledby="bsTitle">
   <form id="bsForm">
     <h2 class="ui-h2" id="bsTitle">חיפוש בלוחות יד 2 ומדלן</h2>
     <p class="ui-hint">מודעות ציבוריות, לא נכסים שלך או של המשרד. מאפיין שהמודעה לא ציינה נחשב "לא צוין" ולא "אין".</p>
     <div class="bs-grid">
+      <label class="set-field-label" for="bsWhen">מודעות</label>
+      <select id="bsWhen">
+        <option value="">שבאוויר עכשיו</option>
+        <option value="30">שירדו בחודש האחרון</option>
+        <option value="90">שירדו ב-3 החודשים האחרונים</option>
+        <option value="180">שירדו בחצי השנה האחרונה</option>
+        <option value="365">שירדו בשנה האחרונה</option>
+        <option value="730">שירדו בשנתיים האחרונות</option>
+      </select>
       <label class="set-field-label" for="bsDeal">עסקה</label>
       <select id="bsDeal"><option value="sale">מכירה</option><option value="rent">השכרה</option></select>
       <label class="set-field-label" for="bsCity">עיר (עד 5, בפסיקים)</label>
