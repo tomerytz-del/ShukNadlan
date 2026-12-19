@@ -195,24 +195,47 @@ grant execute on function public._board_widen_variants(jsonb) to service_role;
 -- כל הרחבה היא ריצה של המנוע עם limit 1. נוסה גם "הרחבה מלאה" אחת (כל השינויים
 -- יחד) וספירה על המודעות שלה בלבד, ונמדדה איטית יותר: בעפולה 0.39 שנ' לריצה המלאה
 -- מול 0.29 לארבע ההרחבות יחד (19.12.2026), כי הרחבה בתוך שכונה זולה והמלאה היא כל העיר.
-create or replace function public._board_search_widen(p_agent uuid, p_filters jsonb)
+--
+-- תקציב זמן: ההרחבות רצות באותה פקודה כמו החיפוש, ולכן תחת אותו statement_timeout
+-- (‏8 שנ' ל-authenticated ב-CRM). ביטול על timeout אינו נתפס ב-plpgsql, והוא היה מפיל
+-- גם את ה"אין" עצמו. לכן הרחבה רצה רק אם הצפי שלה (הריצה הארוכה עד כה, כולל החיפוש
+-- עצמו - p_spent) נכנס ב-4 שנ' מתחילת החיפוש. חיפוש רחב בכמה ערים מקבל פחות הצעות,
+-- ולא שגיאה.
+create or replace function public._board_search_widen(p_agent uuid, p_filters jsonb, p_spent interval default interval '0')
 returns jsonb
-language sql
+language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
-  select coalesce(jsonb_agg(jsonb_build_object(
-           'key', v ->> 'key', 'change', v ->> 'change', 'count', (r ->> 'total')::int, 'filters', v -> 'filters')
-           order by (r ->> 'total')::int desc), '[]'::jsonb)
-    from jsonb_array_elements(public._board_widen_variants(p_filters)) v,
-         lateral public._board_search_base(p_agent, v -> 'filters', 1) r
-   where r ->> 'status' = 'ok' and (r ->> 'total')::int > 0
-$$;
-comment on function public._board_search_widen(uuid, jsonb) is
-  'כמה מודעות בלוחות בכל הרחבה של חיפוש שלא מצא (_board_widen_variants), ריצה של המנוע לכל הרחבה. docs/listing-inventory.md';
-revoke all on function public._board_search_widen(uuid, jsonb) from public, anon, authenticated;
-grant execute on function public._board_search_widen(uuid, jsonb) to service_role;
+declare
+  v_budget constant interval := interval '4 seconds';
+  v_spent interval := coalesce(p_spent, interval '0');
+  v_est interval := coalesce(p_spent, interval '0');
+  v_t0 timestamptz;
+  v_run interval;
+  v jsonb;
+  r jsonb;
+  v_out jsonb := '[]'::jsonb;
+begin
+  for v in select x from jsonb_array_elements(public._board_widen_variants(p_filters)) x loop
+    exit when v_spent + v_est > v_budget;
+    v_t0 := clock_timestamp();
+    r := public._board_search_base(p_agent, v -> 'filters', 1);
+    v_run := clock_timestamp() - v_t0;
+    v_spent := v_spent + v_run;
+    v_est := greatest(v_est, v_run);
+    if r ->> 'status' = 'ok' and (r ->> 'total')::int > 0 then
+      v_out := v_out || jsonb_build_array(jsonb_build_object(
+        'key', v ->> 'key', 'change', v ->> 'change', 'count', (r ->> 'total')::int, 'filters', v -> 'filters'));
+    end if;
+  end loop;
+  return coalesce((select jsonb_agg(e order by (e ->> 'count')::int desc) from jsonb_array_elements(v_out) e), '[]'::jsonb);
+end $$;
+comment on function public._board_search_widen(uuid, jsonb, interval) is
+  'כמה מודעות בלוחות בכל הרחבה של חיפוש שלא מצא (_board_widen_variants), ריצה של המנוע לכל הרחבה, בתקציב של 4 שנ'' מתחילת החיפוש (p_spent). docs/listing-inventory.md';
+revoke all on function public._board_search_widen(uuid, jsonb, interval) from public, anon, authenticated;
+grant execute on function public._board_search_widen(uuid, jsonb, interval) to service_role;
 
 -- אותה חתימה ואותן הרשאות. filters.widen = true: על "אין" מצורף widen.
 create or replace function public._board_search_core(p_agent uuid, p_filters jsonb, p_limit int default 20)
@@ -224,6 +247,7 @@ set search_path = ''
 as $$
 declare
   f jsonb := coalesce(p_filters, '{}'::jsonb);
+  v_t0 timestamptz := clock_timestamp();
   r jsonb;
 begin
   if jsonb_typeof(f) = 'object' then
@@ -233,7 +257,7 @@ begin
   -- stock = 0: אין מודעות בעיר ובמקורות בכלל, ושום הרחבה (היא אינה משנה עיר, עסקה
   -- או מקור) לא תמצא. לא מריצים אותן לחינם.
   if r ->> 'status' = 'none' and coalesce((r ->> 'stock')::int, 1) > 0 and (p_filters ->> 'widen') = 'true' then
-    r := r || jsonb_build_object('widen', public._board_search_widen(p_agent, f));
+    r := r || jsonb_build_object('widen', public._board_search_widen(p_agent, f, clock_timestamp() - v_t0));
   end if;
   return r;
 end $$;

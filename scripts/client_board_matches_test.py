@@ -280,13 +280,17 @@ def widen():
     expect(json.dumps([(w["change"], w["count"]) for w in r["widen"]], ensure_ascii=False),
            json.dumps(brute, ensure_ascii=False), "הספירה כמו חיפוש מלא של כל הרחבה")
     expect(str(bool(brute)), "True", "לפחות הרחבה אחת מוצאת (הבדיקה אינה ריקה)")
+    expect(psql(f"select public._board_search_widen('{A1}', '{f}'::jsonb, interval '4 seconds')::text"), "[]",
+           "תקציב שנגמר: בלי הרחבות, וה\"אין\" חוזר במקום timeout")
+    expect(psql(f"select jsonb_array_length(public._board_search_widen('{A1}', '{f}'::jsonb, interval '3.9 seconds'))::text"), "0",
+           "הצפי הוא הריצה הארוכה, כולל החיפוש עצמו: 3.9 + 3.9 אינו נכנס")
     expect(psql(f"select (public._board_search_core('{A1}', '{f}'::jsonb, 5) ? 'widen')::text"), "false", "בלי widen - בלי הרחבות")
     expect(psql(f"""select (public._board_search_core('{A1}', '{{"cities":["עפולה"],"deal_type":"sale","widen":true}}'::jsonb, 5) ? 'widen')::text"""),
            "false", "יש מודעות - אין הרחבות")
     expect(as_agent(A1, f"select jsonb_array_length(public.agent_board_search('{f}'::jsonb || '{{\"widen\":true}}') -> 'widen')::text"),
            str(len(brute)), "ה-CRM מקבל את אותן הרחבות")
     expect(psql("""select string_agg(has_function_privilege('authenticated', f, 'execute')::text, '|') from unnest(array[
-                     'public._board_search_base(uuid,jsonb,int)', 'public._board_search_widen(uuid,jsonb)',
+                     'public._board_search_base(uuid,jsonb,int)', 'public._board_search_widen(uuid,jsonb,interval)',
                      'public._board_widen_variants(jsonb)']) f"""), "false|false|false", "ההרחבות סגורות לדפדפן")
 
 
