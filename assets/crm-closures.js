@@ -27,14 +27,14 @@ const CLOSURE_FREE_TEXT = 'טקסט חופשי בלבד';
 
 /* "סיבות: א; ב | פירוט: ג" -> { why:['א','ב'], more:'ג' }. כל דבר אחר הוא טקסט חופשי. */
 function closureParseReason(text){
-  const t = String(text || '').trim();
+  let t = String(text || '').trim();
   if (!t) return { why: [], more: '' };
-  let why = [], more = '', structured = false;
-  t.split(' | ').forEach(part => {
-    if (part.startsWith('סיבות: ')){ structured = true; why = part.slice(7).split('; ').map(s => s.trim()).filter(Boolean); }
-    else if (part.startsWith('פירוט: ')){ structured = true; more = part.slice(7).trim(); }
-  });
-  return structured ? { why, more } : { why: [], more: t };
+  // הפירוט הוא תמיד האחרון, ומה שהוקלד בו יכול להכיל " | " - חותכים רק במופע הראשון
+  let more = '';
+  const cut = t.startsWith('פירוט: ') ? 0 : t.indexOf(' | פירוט: ');
+  if (cut >= 0){ more = t.slice(cut + (cut ? 10 : 7)).trim(); t = t.slice(0, cut); }
+  if (t.startsWith('סיבות: ')) return { why: t.slice(7).split('; ').map(x => x.trim()).filter(Boolean), more };
+  return cut >= 0 ? { why: [], more } : { why: [], more: t };
 }
 
 /* המזהים במסד הם free / mid / premium; השם לתצוגה מ-assets/tiers.js */
