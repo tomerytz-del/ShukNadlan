@@ -217,7 +217,7 @@ test("שטח של חלל משני מלבנים חופפים נספר פעם אח
 // הניסיון החוזר אומר לו כמה חלונות יש לפי המודל, ולכן הספירה כאן היא החוזה.
 test("ספירת הפתחים בדירה 19: אין חלון בחדרים שבהם המודל המציא", () => {
   for (const id of ["bath", "mbath", "service", "wc", "laundry"]) assert.equal(byId.get(id)!.openings.w, 0, id);
-  assert.deepEqual(byId.get("living")!.openings, { w: 1, d: 1, s: 1 });
+  assert.deepEqual(byId.get("living")!.openings, { w: 1, d: 1, s: 1, r: 0 });
   assert.equal(byId.get("master")!.openings.w, 2);
   assert.equal(byId.get("bed1")!.openings.w, 1);
 });
@@ -236,7 +236,7 @@ test("פתח בגבול פנימי בין שני חלקים של אותו חלל
     ],
   });
   const l = planShots(m, { scale: 1 }).shots.find((s) => s.id === "living")!;
-  assert.deepEqual(l.openings, { w: 2, d: 1, s: 0 });
+  assert.deepEqual(l.openings, { w: 2, d: 1, s: 0, r: 0 });
 });
 
 test("הפרומפט: סוג החלל מהמזהה, נוף לפי עיר, ובלי מכונת כביסה", () => {
@@ -252,10 +252,32 @@ test("הפרומפט: סוג החלל מהמזהה, נוף לפי עיר, ובל
 });
 
 test("העובדות לניסיון החוזר", () => {
-  assert.match(roomNotes(byId.get("bath")!), /NO window/);
-  assert.match(roomNotes(byId.get("master")!), /exactly 2 windows/);
-  assert.match(roomNotes(byId.get("living")!), /exactly one window.*one glass sliding door/);
-  assert.match(promptFor("bath", "עפולה", roomNotes(byId.get("bath")!)), /Facts about this room that override anything else: This room has NO window/);
+  assert.match(roomNotes(byId.get("bath")!, []), /NO window/);
+  assert.match(roomNotes(byId.get("master")!, []), /exactly 2 windows/);
+  assert.match(roomNotes(byId.get("living")!, []), /exactly one window.*one glass sliding door/);
+  assert.match(promptFor("bath", "עפולה", roomNotes(byId.get("bath")!, [])), /Facts about this room that override anything else: This room has NO window/);
+});
+
+test("העובדות: מה רואים דרך כל פתח, והמראה בחדרי הרחצה", () => {
+  const all = plan.shots;
+  const laundry = roomNotes(byId.get("laundry")!, all);
+  // מרפסת השירות סגורה בקירות ואין לה המשך: בלי מעקה ובלי נוף (הכביסה קיבלה מעקה ונוף, 19.12.2026)
+  assert.match(laundry, /open-air utility balcony \(it is enclosed by solid walls: no railing and no view/);
+  // חדר הרחצה ממשיך למסדרון, ולכן בלי הסתייגות
+  assert.match(laundry, /the family bathroom;/);
+  assert.match(roomNotes(byId.get("hall")!, all), /guest toilet \(it has no window/);
+  assert.doesNotMatch(roomNotes(byId.get("hall")!, all), /bedroom-wing corridor \(/);
+  assert.match(roomNotes(byId.get("bath")!, all), /above the basin is a MIRROR/);
+  assert.doesNotMatch(roomNotes(byId.get("master")!, all), /above the basin/);
+  // מרפסת פתוחה עם מעקה, שהגישה אליה בדלת ציר: אסור לומר "בלי מעקה" (סקירת #1687)
+  assert.equal(byId.get("service")!.openings.r, 0);
+  assert.ok(byId.get("balcony")!.openings.r! > 0);
+  const railed = all.map((s) => s.id === "service" ? { ...s, openings: { ...s.openings, r: 1 } } : s);
+  assert.doesNotMatch(roomNotes(byId.get("laundry")!, railed), /utility balcony \(/);
+  const old = all.map((s) => s.id === "service" ? { ...s, openings: { w: 0, d: 1, s: 0 } } : s);
+  assert.doesNotMatch(roomNotes(byId.get("laundry")!, old), /utility balcony \(/);
+  // בלי רשימת הנקודות אין שורת שכנים, והשאר כמו קודם
+  assert.doesNotMatch(roomNotes(byId.get("laundry")!, []), /Through its doors/);
 });
 
 console.log(`✓ ${passed} בדיקות`);

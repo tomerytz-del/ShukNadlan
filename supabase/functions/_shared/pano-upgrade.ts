@@ -10,6 +10,9 @@
 //     בניסיון החוזר, ובריצה הראשונה החלון במקום המראה ובמקלחת עבר את בדיקת הקווים (75% ו-81%).
 //   * אין חפצים ואין חומרים קבועים בפרומפט: "מכונת כביסה" בחדר הכביסה וריצוף במרפסת שינו את מה
 //     שנראה ברינדור. הריצוף נשאר של הרינדור, רק נעשה אמיתי.
+//   * גם עם העובדות, בהרצה השנייה (19.12.2026) המראה באמבטיה שוב הפכה לחלון, וחדר הכביסה קיבל נוף בפתח
+//     למרפסת שירות סגורה. לכן העובדות אומרות גם מה רואים דרך כל פתח, ובחדרי הרחצה איפה המראה; ובצד
+//     הרינדור המראה משקפת חדר ולא שמיים (envRoom ב-plan3d.js).
 //   * הנוף מהחלון לפי העיר. נוף שלא כתוב מקבל ים, גם בעפולה.
 // ============================================================================
 import type { Shot } from "./tour-shots.ts";
@@ -50,16 +53,40 @@ export function roomOf(shotId: string): string {
   return ROOMS[base] ? base : "room";
 }
 
-/** מה שיש בחלל לפי המודל, במילים. בכל ניסיון (הניסוי: הפך 53% ל-78% ברחצה) */
-export function roomNotes(shot: Pick<Shot, "openings">): string {
+/** חללים שבהם יש כיור עם מראה (BUILD.sink ב-plan3d.js) */
+const MIRROR_ROOMS = new Set(["bath", "mbath", "wc"]);
+
+/** מה שיש בחלל לפי המודל, במילים. בכל ניסיון (הניסוי: הפך 53% ל-78% ברחצה).
+ *  `shots` - כל הנקודות של העבודה: מהן נאמר מה רואים דרך כל פתח (shot.links). בלי זה חדר הכביסה קיבל מעקה ונוף
+ *  בפתח למרפסת השירות, שבמודל סגורה בקירות (19.12.2026) */
+type NoteShot = Pick<Shot, "id" | "openings" | "links">;
+export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
   const o = shot.openings;
   const count = (n: number, one: string, many: string) => `${n === 1 ? "one" : n} ${n === 1 ? one : many}`;
+  const me = roomOf(shot.id);
+  const byId = new Map(shots.map((s) => [s.id, s]));
+  const next: string[] = [];
+  for (const l of shot.links || []) {
+    const to = byId.get(l.to), kind = roomOf(l.to);
+    if (!to?.openings || kind === me) continue;
+    byId.delete(l.to);
+    // רק חלל ללא המשך (כל הקישורים שלו חוזרים לכאן) ובלי חלונות: דרכו רואים רק קירות. במסדרון רואים חדרים הלאה.
+    // נשען על כך שהגרף של planShots שלם: חלל שלא הושג (unreached) אינו ברשימה ולא יתואר
+    // ובחלל פתוח גם בלי מעקה על הגבול (r === 0; עבודה ישנה בלי r - לא ידוע, ולכן בלי הסתייגות)
+    const closed = !to.openings.w && !to.openings.s && (to.links || []).every((k) => k.to === shot.id) &&
+      (!ROOMS[kind].outdoor || to.openings.r === 0);
+    const what = ROOMS[kind].outdoor ? "it is enclosed by solid walls: no railing and no view, only open sky above" : "it has no window: only its solid walls are visible, no view";
+    next.push(`the ${ROOMS[kind].name}${closed ? ` (${what})` : ""}`);
+  }
   const parts = [
     o.w ? `This room has exactly ${count(o.w, "window", "windows")}.` : "This room has NO window at all.",
     o.s ? `It has ${count(o.s, "glass sliding door", "glass sliding doors")}.` : "",
     o.d ? `It has ${count(o.d, "door or doorway", "doors or doorways")}; through a doorway the next room stays as it is in the render.` : "",
+    next.length ? `Through its doors and openings you see: ${next.join("; ")}.` : "",
     "Every other wall area is a solid wall, also at the left and right edges of the panorama.",
-    "A mirror stays a mirror, a cabinet stays a cabinet; nothing becomes a window or an opening.",
+    MIRROR_ROOMS.has(me)
+      ? "The rectangle above the basin is a MIRROR: it stays a mirror with a soft reflection of this same room, never a window and never a view outside; a cabinet stays a cabinet."
+      : "A mirror stays a mirror, a cabinet stays a cabinet; nothing becomes a window or an opening.",
   ];
   return parts.filter(Boolean).join(" ");
 }

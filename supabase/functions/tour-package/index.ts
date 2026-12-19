@@ -189,7 +189,7 @@ async function upgrade(sb: Sb, jobId: string, body: Record<string, unknown>) {
   const { data: raw, error: dErr } = await sb.storage.from(BUCKET).download(rawFile(job.property_id, jobId, shot.id));
   if (dErr || !raw) return json({ error: "raw_missing" }, 422);
   // העיר נקבעה ב-job_data, אותה עיר שממנה Plan3D צייר את הנוף בגולמית
-  const out = await upgradePano(new Uint8Array(await raw.arrayBuffer()), promptFor(shot.id, job.city || "", roomNotes(shot)), key);
+  const out = await upgradePano(new Uint8Array(await raw.arrayBuffer()), promptFor(shot.id, job.city || "", roomNotes(shot, job.shots as Shot[])), key);
   if (!out.ok) return json({ error: out.error }, 502);
   const path = upFile(job.property_id, jobId, shot.id, attempt);
   const { error: upErr } = await sb.storage.from(BUCKET).upload(path, out.bytes, { contentType: "image/jpeg", upsert: true });
