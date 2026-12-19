@@ -72,7 +72,9 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
     byId.delete(l.to);
     // רק חלל ללא המשך (כל הקישורים שלו חוזרים לכאן) ובלי חלונות: דרכו רואים רק קירות. במסדרון רואים חדרים הלאה.
     // נשען על כך שהגרף של planShots שלם: חלל שלא הושג (unreached) אינו ברשימה ולא יתואר
-    const closed = !to.openings.w && !to.openings.s && (to.links || []).every((k) => k.to === shot.id);
+    // ובחלל פתוח גם בלי מעקה על הגבול (r === 0; עבודה ישנה בלי r - לא ידוע, ולכן בלי הסתייגות)
+    const closed = !to.openings.w && !to.openings.s && (to.links || []).every((k) => k.to === shot.id) &&
+      (!ROOMS[kind].outdoor || to.openings.r === 0);
     const what = ROOMS[kind].outdoor ? "it is enclosed by solid walls: no railing and no view, only open sky above" : "it has no window: only its solid walls are visible, no view";
     next.push(`the ${ROOMS[kind].name}${closed ? ` (${what})` : ""}`);
   }

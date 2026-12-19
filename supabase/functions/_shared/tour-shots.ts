@@ -41,8 +41,9 @@ export type Shot = {
   area: number | null;
   order: number;
   links: ShotLink[];
-  /** הפתחים בקירות החלל: חלונות, דלתות והזזות. שלב 4 אומר אותם למודל בניסיון החוזר, כדי שלא ימציא חלון */
-  openings: { w: number; d: number; s: number };
+  /** הפתחים בקירות החלל: חלונות, דלתות והזזות, ו-r: מעקות על גבול החלל. שלב 4 אומר אותם למודל, כדי שלא ימציא
+   *  חלון. r נוסף ב-19.12.2026: עבודה שצולמה לפניו אין לה אותו, וחסר נקרא "לא ידוע" ולא "אין מעקה" */
+  openings: { w: number; d: number; s: number; r?: number };
 };
 export type ShotPlan = {
   shots: Shot[];
@@ -404,7 +405,15 @@ export function planShots(model: PlanModel, settings: { scale?: number; start?: 
 
 /** הפתחים שהאמצע שלהם על גבול החלל, ולא על קיר פנימי בין שני חלקים שלו */
 function spaceOpenings(rs: Rect[], walls: Wall[], tol: number) {
-  const n = { w: 0, d: 0, s: 0 };
+  const n = { w: 0, d: 0, s: 0, r: 0 };
+  // מעקה שיושב על צלע של החלל (חופף לה באורך): מרפסת פתוחה, לא סגורה בקירות
+  for (const w of walls) {
+    if (w.t !== "rail") continue;
+    const horiz = w.h != null, c = (horiz ? w.h : w.v) as number;
+    if (rs.some((r) => horiz
+      ? (Math.abs(c - r[1]) <= tol || Math.abs(c - r[3]) <= tol) && Math.min(w.b, r[2]) - Math.max(w.a, r[0]) > tol
+      : (Math.abs(c - r[0]) <= tol || Math.abs(c - r[2]) <= tol) && Math.min(w.b, r[3]) - Math.max(w.a, r[1]) > tol)) n.r++;
+  }
   for (const w of walls) for (const o of w.o || []) {
     const horiz = w.h != null, c = (horiz ? w.h : w.v) as number, mid = (o[1] + o[2]) / 2;
     const x = horiz ? mid : c, y = horiz ? c : mid;
@@ -413,7 +422,7 @@ function spaceOpenings(rs: Rect[], walls: Wall[], tol: number) {
       : Math.abs(c - r[0]) <= tol || Math.abs(c - r[2]) <= tol));
     // גבול פנימי: משני צדי הקיר יש חלק של אותו חלל
     const side = (k: number) => rs.some((r) => horiz ? inRect(r, x, y + k * tol) : inRect(r, x + k * tol, y));
-    if (onEdge && !(side(1) && side(-1))) n[o[0]]++;
+    if (onEdge && !(side(1) && side(-1))) n[o[0] as "w" | "d" | "s"]++;
   }
   return n;
 }
