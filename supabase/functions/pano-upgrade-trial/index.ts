@@ -70,7 +70,9 @@ const ROOMS: Record<string, { name: string; materials: string; outdoor?: boolean
   service: { name: "small open-air utility balcony", materials: "outdoor porcelain tiles, simple railing", outdoor: true },
 };
 
-function promptFor(scene: string): string | null {
+/** ‏`notes`: מה שיש בחדר הזה בפועל, במילים (ניסוי 18.12.2026: gpt-image-2 הפך מראה לחלון ופתח
+ * חלונות בקירות אטומים בחדרים הקטנים). זה מה שהניסיון החוזר בשלב 4 יעביר מהמודל של הדירה. */
+function promptFor(scene: string, notes = ""): string | null {
   const r = ROOMS[scene];
   if (!r) return null;
   return [
@@ -86,6 +88,7 @@ function promptFor(scene: string): string | null {
     "STRICT: every wall area that is solid in the render stays a solid wall - do NOT add any window, glass, curtain,",
     "blind or opening that is not in the render, and do not move, widen or remove any existing window or door;",
     "every door in the render stays clearly visible as a door. Curtains only on windows that already exist.",
+    notes ? `Facts about this room that override anything else: ${notes}` : "",
     "Output the full 2:1 equirectangular panorama.",
   ].filter(Boolean).join(" ");
 }
@@ -100,7 +103,7 @@ function bytesToBase64(b: Uint8Array): string {
   return btoa(s);
 }
 
-type Job = { run: string; scene: string; sourceUrl: string; model: string; aspect: string | null; size: string };
+type Job = { run: string; scene: string; sourceUrl: string; model: string; aspect: string | null; size: string; notes: string };
 
 async function runJob(job: Job, apiKey: string): Promise<void> {
   const supabase = createClient(supabaseUrl, serviceRoleKey);
@@ -152,7 +155,7 @@ async function callGemini(
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
     body: JSON.stringify({
-      contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: bytesToBase64(bytes) } }, { text: promptFor(job.scene) }] }],
+      contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: bytesToBase64(bytes) } }, { text: promptFor(job.scene, job.notes) }] }],
       generationConfig: { responseModalities: ["IMAGE"], temperature: 0.2, imageConfig },
     }),
   });
@@ -187,7 +190,7 @@ async function callOpenAI(
   const form = new FormData();
   form.append("model", OPENAI_MODEL);
   form.append("image[]", new Blob([bytes.buffer as ArrayBuffer], { type: "image/jpeg" }), `${job.scene}.jpg`);
-  form.append("prompt", promptFor(job.scene)!);
+  form.append("prompt", promptFor(job.scene, job.notes)!);
   form.append("size", job.size);
   form.append("quality", "high");
   form.append("output_format", "jpeg");
@@ -226,6 +229,9 @@ Deno.serve(async (req) => {
   const aspect = body?.aspect == null ? null : String(body.aspect);
   const family = model === OPENAI_MODEL ? "openai" : "gemini";
   const size = String(body?.size ?? DEFAULT_SIZE[family]);
+  // טקסט חופשי מקורא פנימי בלבד (service role); תקרה כדי שהפרומפט לא יתנפח.
+  const notes = String(body?.notes ?? "").replace(/[\u0000-\u001f]/g, " ").trim();
+  if (notes.length > 600) return json({ error: "bad_notes" }, 400);
   if (!/^[a-z0-9-]{1,40}$/.test(run)) return json({ error: "bad_run" }, 400);
   if (!ROOMS[scene]) return json({ error: "bad_scene" }, 400);
   // תבנית מלאה במקום חסימת "..": גם `%2e%2e` וכל קידוד אחר נופלים כאן.
@@ -242,6 +248,6 @@ Deno.serve(async (req) => {
 
   // הקריאה למודל לוקחת עשרות שניות; net.http_post אינו מחכה לה
   // deno-lint-ignore no-explicit-any
-  (globalThis as any).EdgeRuntime.waitUntil(runJob({ run, scene, sourceUrl, model, aspect, size }, apiKey));
+  (globalThis as any).EdgeRuntime.waitUntil(runJob({ run, scene, sourceUrl, model, aspect, size, notes }, apiKey));
   return json({ ok: true, queued: `${run}/${model}-${size}/${scene}` }, 202);
 });

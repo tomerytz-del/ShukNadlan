@@ -4373,6 +4373,15 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
                          font-size:1.05rem;font-weight:800;cursor:pointer}
   .coach-ask-form button:disabled{opacity:.6;cursor:default}
   .coach-ask-form:focus-within{outline:2px solid var(--coach-gold);outline-offset:2px}
+  /* המנטור בקול (assets/crm-coach.js, docs/mentor-voice-plan.md): 🎤 במסגרת זהב, ● אדום בזמן הקשבה */
+  .coach-ask-form .coach-mic,.home-ask-mic{background:transparent;border:1.5px solid var(--coach-gold,#E0B84A);color:#fff;font-size:1rem}
+  .coach-ask-form .coach-mic-x,.home-ask-mic-x{background:transparent;border:0;color:#AEB8D6;width:28px;font-size:.95rem}
+  .coach-mic.is-rec,.home-ask-mic.is-rec{background:#C2413A;border-color:#C2413A;color:#fff;animation:coachMicPulse 1.2s ease-in-out infinite}
+  @keyframes coachMicPulse{50%{box-shadow:0 0 0 6px rgba(194,65,58,.25)}}
+  @media (prefers-reduced-motion:reduce){.coach-mic.is-rec,.home-ask-mic.is-rec{animation:none}}
+  .coach-voice-bar{display:flex;gap:6px;margin:4px 0}
+  .coach-voice-bar button{min-height:32px;padding:0 10px;border-radius:9px;border:1px solid currentColor;background:transparent;
+    color:inherit;font:inherit;font-size:.8rem;cursor:pointer;opacity:.85}
   .coach-ask-sugg{display:flex;flex-wrap:wrap;gap:6px}
   .coach-ask-sugg button{min-height:32px;padding:0 12px;border:1px solid var(--coach-line);border-radius:16px;background:transparent;
                          color:#DCE3F5;font-size:.8rem;font-weight:700;cursor:pointer;text-align:start}
@@ -5996,6 +6005,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .home-ask-send{flex-shrink:0;width:44px;height:44px;border:none;border-radius:12px;background:#E0B84A;
     color:#13235B;font-size:1.2rem;font-weight:800}
   .home-ask-send:disabled{opacity:.6}
+  .home-ask-mic{flex-shrink:0;width:44px;height:44px;border-radius:12px;cursor:pointer}
+  .home-ask-mic-x{flex-shrink:0;height:44px;cursor:pointer}
+  .home-ask-mic[hidden],.home-ask-mic-x[hidden]{display:none}
+  .home-ask-mic:disabled{opacity:.6}
   .home-ask-face{flex-shrink:0;width:44px;height:44px;border:none;border-radius:50%;padding:0;background:transparent;display:inline-flex;align-items:center;justify-content:center}
   .home-ask-face:hover img{box-shadow:0 0 0 3px #E0B84A}
   .home-ask-face:focus-visible{outline:2px solid #E0B84A;outline-offset:2px}
@@ -6090,6 +6103,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .cs-form label{display:flex;flex-direction:column;gap:4px;font-size:.8rem;font-weight:700;color:var(--nv-muted)}
   .cs-form input,.cs-form select{min-height:44px;font:inherit;font-size:1rem}
   .cs-form .cs-f-wide{grid-column:1 / -1}
+  .cs-form [hidden]{display:none}
   .cs-form .cs-hint{margin:0}
   .cs-feats{border:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
   .cs-feats legend{font-size:.8rem;font-weight:700;color:var(--nv-muted);padding:0;margin-bottom:4px}
@@ -10610,7 +10624,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
       <div id="mdUpgradeNotice" style="display:none;margin-top:14px;padding:16px;background:var(--gold-tint);border-radius:var(--radius-sm);text-align:center">
         <p style="font-weight:700;color:var(--red-dark);margin:0 0 6px">שאילתת עסקאות זמינה במסלול Elite</p>
-        <p style="font-size:.82rem;color:var(--ink-soft);margin:0">דוח ה-CMA על נכס שלך זמין גם ב-PROFESSIONAL; חיפוש חופשי של עסקאות לפי כתובת הוא יכולת של Elite.</p>
+        <p style="font-size:.82rem;color:var(--ink-soft);margin:0">דוח ה-CMA - לנכס שלך ולכל כתובת או שכונה, למכירה ולהשכרה - זמין גם ב-PROFESSIONAL; חיפוש חופשי של עסקאות לפי כתובת הוא יכולת של Elite.</p>
       </div>
 
       <div id="mdResults" style="margin-top:16px"></div>

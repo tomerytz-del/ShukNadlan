@@ -310,6 +310,8 @@ const MUTATING_TOOLS = new Set([
   "cancel_agreement",
   "reissue_agreement",
   "whatsapp_alerts",
+  "voice_replies",
+  "set_address_gender",
   "agenda_add",
   "agenda_update",
   "cancel_showing",

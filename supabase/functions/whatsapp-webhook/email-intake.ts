@@ -37,6 +37,7 @@ import {
   stripForwardPrefix,
 } from "./cost-mail.ts";
 import { docKind, documentToText, safe, transcribeMedia } from "./media-intake.ts";
+import { TIER_ALLOWED } from "./ops-question.ts";
 import { prepareImportJob } from "./property-import.ts";
 import { prepareLeadImportJob } from "./lead-import.ts";
 import { buildTimingRow, newTurnTiming, recordTurnTiming } from "./turn-timing.ts";
@@ -98,7 +99,6 @@ const IMAGE_TYPES: Record<string, "image/jpeg" | "image/png" | "image/gif" | "im
 };
 const OPENAI_KEY = Deno.env.get("OPENAI_API_KEY") || "";
 
-const TIER_ALLOWED = new Set(["mid", "premium"]);
 
 /* קבלות לעלויות הפלטפורמה (‏docs/platform-costs.md) — בלי מודל, ולכן תקרה
    משלהן ולא מתוך MAX_PER_RUN: עשרים קבלות אינן עשרים תורים של העוזר. */

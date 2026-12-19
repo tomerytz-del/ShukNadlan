@@ -7615,6 +7615,7 @@ const AI_FEATURES = {
   transcribe:        { label: 'תמלול הקלטות', sub: 'שיחות והודעות קוליות', unit: 'להקלטה' },
   image_classify:    { label: 'סיווג תמונות', sub: 'תמונות נכסים', unit: 'לתמונה' },
   image_visualize:   { label: 'הדמיות', sub: 'שיפוץ והלבשת בית', unit: 'להדמיה' },
+  tour_upgrade:      { label: 'חבילת סיורים', sub: 'שדרוג פנורמה לצילום', unit: 'לפנורמה' },
   image_declutter:   { label: 'ניקוי ריהוט', sub: 'עורך התמונות, Elite', unit: 'לתמונה' },
   image_tidy:        { label: 'סידור הבית', sub: 'עורך התמונות, Elite', unit: 'לתמונה' },
   showcase_branding: { label: 'בדיקת לוגו בתמונה', sub: 'המיניסייט ללקוח/ה', unit: 'לתמונה' },
@@ -18303,7 +18304,7 @@ function buildPropertyCard(p, agentId){
   //
   // על נכס להשכרה הדוח משווה למחירים מבוקשים במודעות שכירות (rent_cma_core,
   // ‏20280324090000) ולא לעסקאות מכר, ו-renderCmaReport מציגה אותו לפי mode.
-  if (currentAgent && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium')){
+  if (cmaTierOk()){
     addHubAction(hubRow, {
       label:'דוח CMA', icon:'chart',
       title: p.deal_type === 'rent'
@@ -35109,10 +35110,17 @@ function openCmaPicker(){
   navLayerShow('createSheet', 'create', '.cs-row');
 }
 
-/* ישר לטופס "דוח CMA לכתובת" (Elite). במסלול אחר - בחירת הנכס, ושם הכפתור
-   לכתובת אומר "זמין ב-Elite": קישור שנפתח על טופס שיסורב אינו מלמד דבר. */
+/* דוח CMA - לנכס ולכתובת, למכירה ולהשכרה - במסלולים בתשלום. תצוגה בלבד: הגייט
+   במסד (agent_cma_report, agent_cma_report_address, agent_rent_cma_address). */
+function cmaTierOk(){
+  return !!currentAgent && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium');
+}
+
+/* ישר לטופס "דוח CMA לכתובת" (PROFESSIONAL ו-Elite, 20280327120000). ב-Pay&GO -
+   בחירת הנכס, ושם הכפתור לכתובת אומר "זמין ב-PROFESSIONAL ומעלה": קישור שנפתח
+   על טופס שיסורב אינו מלמד דבר. */
 function openCmaAddress(){
-  if (!currentAgent || currentAgent.tier !== 'premium'){ openCmaPicker(); return; }
+  if (!cmaTierOk()){ openCmaPicker(); return; }
   closeMenuPanel();
   closeSearch();
   closeProfilePanelNow();
@@ -35133,12 +35141,14 @@ const CRM_ACTIONS = {
   whatsnew:   () => openWhatsNew(),
 };
 
-/* "דוח CMA לכתובת שאינה במערכת" (Elite, 20270819090000). אותו דוח בדיוק
+/* "דוח CMA לכתובת שאינה במערכת" (PROFESSIONAL ו-Elite; 20270819090000, 20280327120000). אותו דוח בדיוק
    כמו מכרטיס הנכס - ‏agent_cma_report_address מריצה את אותה ליבה על נכס
    שנבנה בזיכרון - ולכן אותה תצוגה (renderCmaReport). המיקום כמו בחיפוש
    העסקאות (dealsLookupCoords: עפולה דרך העירייה, אחרת GovMap בדפדפן), ואם
    לא נמצא - המסד ממקם בעצמו מהעסקאות ומהחלקות ואומר עד כמה בדיוק. */
 const CMA_ADDR_TYPES = ['דירה', 'דירת גן', 'פנטהאוז', 'בית פרטי', 'דו משפחתי', 'חנות', 'משרד', 'מגרש'];
+/* להשכרה (20280327120000): בלי מגרש (אין די מודעות), ועם אחסון ותעשייה */
+const CMA_ADDR_RENT_TYPES = [...CMA_ADDR_TYPES.filter(t => t !== 'מגרש'), 'מחסן', 'מבני תעשייה'];
 /* המאפיינים שהדוח סופר - cma_price_features() במסד, באותו סדר. מאפיין אחר
    לא היה משנה דבר (המסד מסנן לפי הרשימה), ולכן אינו מוצע. בלי מאפיינים
    שכבת השוק נשארת subject_features_missing ואינה מדרגת מתחרים. */
@@ -35158,16 +35168,20 @@ function renderCmaAddressForm(body, title){
   const form = document.createElement('form');
   form.className = 'cs-form';
   form.noValidate = true;
+  /* השכרה: מול מחירים מבוקשים במודעות (rent_cma_report_address), לפי רחוב או
+     שכונה. קומה ומאפיינים אינם בהשוואה, ולכן הם מוסתרים. */
   form.innerHTML = `
+    <label class="cs-f-wide">עסקה<select name="deal"><option value="sale">מכירה</option><option value="rent">השכרה</option></select></label>
     <label class="cs-f-wide">רחוב<input name="street" required autocomplete="off" placeholder="למשל רוטשילד"></label>
     <label>מספר בית<input name="house" inputmode="numeric" autocomplete="off"></label>
+    <label data-rent hidden>שכונה<input name="hood" autocomplete="off" placeholder="במקום רחוב, למשל רובע יזרעאל"></label>
     <label>עיר<input name="city" value="${esc(city)}" required></label>
     <label>סוג<select name="type">${CMA_ADDR_TYPES.map(x => `<option>${esc(x)}</option>`).join('')}</select></label>
     <label>חדרים<input name="rooms" type="number" step="0.5" min="1" max="20" inputmode="decimal"></label>
     <label>שטח (מ״ר)<input name="size" type="number" min="1" inputmode="numeric"></label>
-    <label>קומה<input name="floor" type="number" min="-3" max="80" inputmode="numeric"></label>
-    <label>מחיר מבוקש (₪)<input name="price" type="number" min="0" step="1000" inputmode="numeric"></label>
-    <fieldset class="cs-f-wide cs-feats"><legend>מאפיינים</legend>
+    <label data-sale>קומה<input name="floor" type="number" min="-3" max="80" inputmode="numeric"></label>
+    <label><span data-price-l>מחיר מבוקש (₪)</span><input name="price" type="number" min="0" step="1000" inputmode="numeric"></label>
+    <fieldset class="cs-f-wide cs-feats" data-sale><legend>מאפיינים</legend>
       ${CMA_ADDR_FEATURES.map(k => `<label><input type="checkbox" name="feat" value="${esc(k)}">${esc(featureLabel(k))}</label>`).join('')}
     </fieldset>
     <p class="cs-hint cs-f-wide" data-msg>חדרים, שטח ומאפיינים אינם חובה, אבל הם מה שמדייק את ההשוואה.</p>
@@ -35175,14 +35189,28 @@ function renderCmaAddressForm(body, title){
   body.appendChild(form);
   form.elements.street.focus({ preventScroll:true });
 
+  const isRent = () => form.elements.deal.value === 'rent';
+  form.elements.deal.addEventListener('change', () => {
+    const rent = isRent();
+    form.querySelectorAll('[data-rent]').forEach(x => { x.hidden = !rent; });
+    form.querySelectorAll('[data-sale]').forEach(x => { x.hidden = rent; });
+    form.querySelector('[data-price-l]').textContent = rent ? 'שכ״ד חודשי (₪)' : 'מחיר מבוקש (₪)';
+    form.elements.price.step = rent ? '100' : '1000';
+    const sel = form.elements.type, cur = sel.value;
+    const list = rent ? CMA_ADDR_RENT_TYPES : CMA_ADDR_TYPES;
+    sel.innerHTML = list.map(x => `<option>${esc(x)}</option>`).join('');
+    if (list.includes(cur)) sel.value = cur;
+  });
+
   form.addEventListener('submit', async e => {
     e.preventDefault();
     const f = form.elements;
     const msg = form.querySelector('[data-msg]');
     const cityV = f.city.value.trim();
-    const street = canonicalStreet(f.street.value, cityV).name;
+    const street = f.street.value.trim() ? canonicalStreet(f.street.value, cityV).name : '';
     const house = f.house.value.trim();
     const n = el => el.value === '' ? null : Number(el.value);
+    if (isRent()) return submitRentCmaAddress(form, msg, { cityV, street, house, n });
     if (!cityV || !street){
       msg.style.color = 'var(--red)';
       msg.textContent = 'נא למלא רחוב ועיר.';
@@ -35210,24 +35238,14 @@ function renderCmaAddressForm(body, title){
         msg.textContent = data.detail || 'שגיאה בהפקת הדוח';
         return;
       }
-      closeCreateSheet();
-      cmaShareReset({ p_address: {
+      await cmaAddressShow(msg, { p_address: {
         city: cityV, street, house_number: house || null, property_type: f.type.value,
         rooms: n(f.rooms), size_sqm: n(f.size),
         floor: f.floor.value === '' ? null : Math.round(Number(f.floor.value)),
         price: n(f.price),
         features: [...form.querySelectorAll('input[name=feat]:checked')].map(x => x.value),
         lat: coords?.lat ?? null, lng: coords?.lng ?? null,
-      } }, data);
-      if (typeof renderCmaReport !== 'function' && window.crmNeed) {
-        try { await crmNeed('cma'); } catch (e) {}
-      }
-      if (typeof renderCmaReport !== 'function') {
-        msg.style.color = 'var(--red)';
-        msg.textContent = 'הדוח לא נטען. נסו שוב.';
-        return;
-      }
-      renderCmaReport(data, brand);
+      } }, data, brand);
     } catch(err){
       console.error(err);
       msg.style.color = 'var(--red)';
@@ -35236,6 +35254,65 @@ function renderCmaAddressForm(body, title){
       btn.disabled = false; btn.textContent = 'הפקת הדוח';
     }
   });
+}
+
+/* הדוח לכתובת על המסך, ובקשת הקישור שלו - משותף למכירה ולהשכרה */
+async function cmaAddressShow(msg, shareRequest, data, brand){
+  closeCreateSheet();
+  cmaShareReset(shareRequest, data);
+  if (typeof renderCmaReport !== 'function' && window.crmNeed) {
+    try { await crmNeed('cma'); } catch (e) {}
+  }
+  if (typeof renderCmaReport !== 'function') {
+    msg.style.color = 'var(--red)';
+    msg.textContent = 'הדוח לא נטען. נסו שוב.';
+    return;
+  }
+  renderCmaReport(data, brand);
+}
+
+/* דוח שכירות לכתובת או לשכונה (Elite, 20280327120000). אותה בקשה עוברת גם
+   לקישור (cmaShareReset עם deal_type = 'rent'), כדי שמה שהלקוח/ה רואה בדף יחושב
+   מאותם שדות. */
+async function submitRentCmaAddress(form, msg, { cityV, street, house, n }){
+  const f = form.elements;
+  const hood = f.hood.value.trim();
+  if (!cityV || (!street && !hood)){
+    msg.style.color = 'var(--red)';
+    msg.textContent = 'נא למלא עיר, ורחוב או שכונה.';
+    return;
+  }
+  const btn = form.querySelector('button[type=submit]');
+  btn.disabled = true; btn.textContent = 'מפיק…';
+  const brandP = loadCmaBrand().catch(() => null);
+  try{
+    /* הנקודה משמשת רק למציאת השכונה של הרחוב - עם שכונה אין בה צורך */
+    const coords = street && house && !hood ? await dealsLookupCoords(cityV, street, house) : null;
+    const req = {
+      deal_type: 'rent', city: cityV, street: street || null, house_number: house || null,
+      neighborhood: hood || null, property_type: f.type.value,
+      rooms: n(f.rooms), size_sqm: n(f.size), monthly_rent: n(f.price),
+      lat: coords?.lat ?? null, lng: coords?.lng ?? null,
+    };
+    const [{ data, error }, brand] = await Promise.all([
+      sb.rpc('rent_cma_report_address', { p_request: req }), brandP,
+    ]);
+    if (error) throw error;
+    if (data?.error){
+      msg.style.color = 'var(--red)';
+      msg.textContent = (data.detail || 'שגיאה בהפקת הדוח')
+        + (Array.isArray(data.neighborhoods) && data.neighborhoods.length
+          ? ' השכונות ב' + cityV + ': ' + data.neighborhoods.slice(0, 30).join(', ') + '.' : '');
+      return;
+    }
+    await cmaAddressShow(msg, { p_address: req }, data, brand);
+  } catch(err){
+    console.error(err);
+    msg.style.color = 'var(--red)';
+    msg.textContent = 'שגיאה בהפקת הדוח: ' + heErr(err);
+  } finally {
+    btn.disabled = false; btn.textContent = 'הפקת הדוח';
+  }
 }
 
 /* ==========================================================================
@@ -36546,18 +36623,18 @@ function renderCreateSheet(view){
 
   if (view === 'cma'){
     title.textContent = 'דוח CMA לאיזה נכס?';
-    /* לכתובת שאינה במערכת (20270819090000) - Elite. במסלול אחר הכפתור
-       מוצג ואומר "זמין ב-Elite": כפתור חסר אינו מלמד דבר. הגייט עצמו
-       ב-agent_cma_report_address. */
-    const elite = !!currentAgent && currentAgent.tier === 'premium';
+    /* לכתובת שאינה במערכת (20270819090000) - PROFESSIONAL ו-Elite (20280327120000).
+       ב-Pay&GO הכפתור מוצג ואומר "זמין ב-PROFESSIONAL ומעלה": כפתור חסר אינו
+       מלמד דבר. הגייט עצמו ב-agent_cma_report_address / agent_rent_cma_address. */
+    const paid = cmaTierOk();
     const addr = document.createElement('button');
     addr.type = 'button';
     addr.className = 'cs-row';
     addr.innerHTML = dashIcon('map')
       + '<span class="cs-row-t">לכתובת שאינה במערכת</span>'
-      + '<span class="cs-row-s">' + (elite ? 'כל כתובת, גם לפני לקיחת נכס' : 'זמין ב-Elite') + '</span>';
+      + '<span class="cs-row-s">' + (paid ? 'כל כתובת, למכירה או להשכרה, או שכונה להשכרה' : 'זמין ב-PROFESSIONAL ומעלה') + '</span>';
     addr.addEventListener('click', ()=>{
-      if (!elite){ showToast('דוח CMA לכל כתובת זמין במסלול Elite.', 5000); return; }
+      if (!paid){ showToast('דוח CMA לכל כתובת זמין במסלולי PROFESSIONAL ו-Elite.', 5000); return; }
       renderCreateSheet('cma-address');
     });
     body.appendChild(addr);

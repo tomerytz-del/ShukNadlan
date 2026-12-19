@@ -277,3 +277,9 @@ python3 scripts/check_ai_usage.py        # feature חדש ב-AiFeature צריך 
 (GitHub Actions, `tour_capture.yml`), בלי `tour3d.js`, וקורא בעצמו ל-`Plan3D.start`. לכן **שינוי ב-`#home`/`#app`, בחתימה של
 `Plan3D.start` או במה שהוא מחזיר (`pano`, `poster`)** שובר את ההפקה האוטומטית בלי שום סימן בדף. מריצים `node scripts/tour_capture/capture.mjs --fixture <job.json> --out <dir> --width 2048`
 לפני הדחיפה. הפרטים: `docs/virtual-tour-360.md`, "עובד הצילום".
+
+**שדרוג ובקרה (שלב 4, 18.12.2026):** אחרי הצילום אותו עובד מבקש מ-`tour-package` (‏`upgrade`) לשדרג כל פנורמה ב-gpt-image-2
+(‏`_shared/pano-upgrade.ts`; המפתח בשרת), ומודד בכל תוצאה כמה מהקווים יושבים על קווי הרינדור (‏`line-score.js`, סף 70%).
+מתחת לסף - ניסיון שני עם **ספירת הפתחים מהמודל** (‏`Shot.openings`, ‏`roomNotes`), ואחריו בדיקה ידנית. **אין חפץ ואין חומר
+קבוע בפרומפט** (מכונת כביסה וריצוף במרפסת שינו את מה שנראה), והנוף מהחלון לפי עיר (‏`VIEWS`), אחרת המודל מוסיף ים.
+שינוי בפרומפט נמדד על 14 החדרים של דירה 19 לפני ואחרי, בציון הקווים, ולא בעין. הפרטים: `docs/virtual-tour-360.md`, "שדרוג ובקרה".
