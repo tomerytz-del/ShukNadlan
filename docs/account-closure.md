@@ -66,7 +66,7 @@
 
 ### כל בקשה מגיעה למנהלי הפלטפורמה, ונשמרת ליומן (מ-19.12.2026)
 
-`20280406090000_account_closure_events.sql`. על **כל** בקשת מחיקה - יועץ/ת, חברה יזמית
+`20280408090000_account_closure_events.sql`. על **כל** בקשת מחיקה - יועץ/ת, חברה יזמית
 ובעל/ת מקצוע - כל מנהל/ת פלטפורמה פעיל/ה מקבל/ת התראה (`system`, ‏`suppress_push = false`,
 כלומר גם בוואטסאפ) עם המשרד, המסלול, הוותק, מתי המחיקה נכנסת לתוקף, הסיבות והפירוט,
 ומה היה בחשבון: נכסים פעילים, לידים ב-30 יום, לקוחות, האם גבריאלה בשימוש, ולמנהל/ת משרד -
@@ -181,7 +181,7 @@
 |---|---|
 | `supabase/migrations/20261018090000_account_closure.sql` | העמודות, שלוש הפונקציות, נעילת העמודות בטריגר, ומשימת ה-cron |
 | `supabase/functions/close-account/index.ts` | ‏`preview` / `request` / `cancel`, האימות והחסמים |
-| `supabase/migrations/20280406090000_account_closure_events.sql` | ההתראה למנהלי הפלטפורמה על כל מחיקה, ויומן `account_closure_events` |
+| `supabase/migrations/20280408090000_account_closure_events.sql` | ההתראה למנהלי הפלטפורמה על כל מחיקה, ויומן `account_closure_events` |
 | `crm.html` | `#accCloseAccount`, `#closeAccountModal`, `#closedScreen`, `loadClosureSection()` |
 | `agency.html` · `agencies.html` · `index.html` | הסתרת משרד שנשאר בלי אף סוכן/ת פעיל/ה |
 | `terms.html` §19 · `privacy.html` | העיגון המשפטי: מועד הכניסה לתוקף, ההחזר, החסם ומה נשמר |
