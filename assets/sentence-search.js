@@ -196,8 +196,10 @@
     return by;
   }
 
-  /* ‏cityAliases - כינויי הערים מהמסד ("מבואות גלבוע" ← מבואות הגלבוע): נכנסים
-     ל-city: של עיר שיש לה נכסים בשוק, לצד כינויי הקבוצות שהיא חברה בהן. */
+  /* ‏cityAliases - כינויי הערים מהמסד ("מבואות גלבוע" ← מבואות הגלבוע), ל-city:
+     של עיר שיש לה נכסים בשוק. **כביטוי שלם בלבד** (‏pushAlias אחרי areaIndex):
+     בתוך האינדקס כל מילה של כינוי הייתה נעשית מילה מזהה, ו"דירה קרובה לפארק"
+     הייתה מצטמצמת למבואות הגלבוע בגלל "פארק תעשיות מבואות גלבוע". */
   function deriveAreas(props, aliases, groups, cityAliases) {
     var hoods = {}, cities = {};
     (props || []).forEach(function (p) {
@@ -216,7 +218,6 @@
     });
     var aliasByCity = groupAliasesByCity(groups);
     var ownAliases = cityAliasMap(cityAliases);
-    Object.keys(ownAliases).forEach(function (k) { aliasByCity[k] = (aliasByCity[k] || []).concat(ownAliases[k]); });
     var list = Object.keys(hoods).map(function (k) { return hoods[k]; });
     list.forEach(function (a) { a.aliases = byHood[a.key.slice(5)] || []; });
     cityNames.slice(1).forEach(function (c) {
@@ -231,6 +232,9 @@
         !list.some(function (a) { return a.key === 'city:' + mainCity; })) {
       mainAliases.forEach(function (al) { pushAlias(index, 'city:' + mainCity, al); });
     }
+    cityNames.forEach(function (c) {
+      (ownAliases[cityKey(c)] || []).forEach(function (al) { pushAlias(index, 'city:' + c, al); });
+    });
     // נכס בלי שכונה: ‏sales_area דרך אותו מפענח - ונספר באזור שזוהה
     (props || []).forEach(function (p) {
       p._areas = SC.propertyAreas(p, index, hoodKey);

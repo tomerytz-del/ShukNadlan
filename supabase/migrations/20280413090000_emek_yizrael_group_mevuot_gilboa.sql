@@ -145,8 +145,17 @@ as $$
                left join public.neighborhood_aliases a on a.neighborhood_id = n.id
               where (g.city = '' or n.city = g.city)
                 and (public.neighborhood_name_key(n.name) = g.phrase_key or a.alias_key = g.phrase_key))
-       -- יישוב, כינוי של יישוב או קבוצת יישובים (עמק יזרעאל, מבואות גלבוע)
-       and coalesce(cardinality(public.city_ids_for_name(g.phrase)), 0) = 0
+       -- יישוב, כינוי של יישוב או קבוצת יישובים (עמק יזרעאל, מבואות גלבוע) -
+       -- רק באותו שוק של העיר שבה חיפשו. cities מחזיקה את כל יישובי הארץ, ושם
+       -- של שכונה בעפולה שהוא גם מושב בדרום ("כנות") נשאר בדוח. בלי עיר
+       -- (חיפוש של גבריאלה בלי יישוב) - כל יישוב.
+       and not exists (
+             select 1
+               from public.cities c
+              where c.id = any(public.city_ids_for_name(g.phrase))
+                and (g.city = ''
+                     or c.market_slug = (select m.market_slug from public.cities m
+                                          where m.id = public.city_id_for_name(g.city))))
   )
   select o.phrase_key, o.phrase, nullif(o.city, ''), o.searches, o.sessions, o.sources, o.last_seen,
          s.neighborhood_id, s.name, s.hits
