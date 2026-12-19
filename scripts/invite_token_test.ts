@@ -107,6 +107,9 @@ check("CRM: טקסט ל-mismatch_rejected", /mismatch_rejected:\s*'/.test(crm));
 check("openClaim: כל קריאה אומרת מאיזה פתח (via)",
   (ja.match(/openClaim\(\{/g) || []).length === 2
   && /openClaim\(\{[^}]*via: "invite_mismatch"/.test(ja) && /openClaim\(\{[^}]*via: "license"/.test(ja));
+check("אי-התאמה: בלי שם מ-Google השער שואל שם (claim_name לא ריק)",
+  /via: "invite_mismatch", agency_name[^}]*display_name: user\.user_metadata\?\.full_name/.test(ja)
+  && /needsName: !data\.display_name,/.test(crm));
 check("openClaim: נפתחת גם לפני המיגרציה של via (PGRST204)", /PGRST204/.test(ja));
 const step3 = ja.slice(ja.indexOf("// --- 3. בקשת שיוך שכבר הוגשה"), ja.indexOf("// --- 3א."));
 check("בקשה ממתינה: via חוזר בכל טעינה, ובלי רשימת עמודות שנשברת בלי העמודה",

@@ -480,7 +480,13 @@ Deno.serve(async (req: Request) => {
         ]);
         if (rejected) return json({ status: "invite_invalid", reason: "mismatch_rejected", card_waiting: false });
         if ("needs" in got) {
-          return json({ status: "needs_license", via: "invite_mismatch", agency_name: agency_name || "", display_name: "" });
+          // השם הוא של המבקש/ת (מ-Google), לא זה שעל הכרטיס - שהוא של המוזמן/ת.
+          // בלי שם, ה-CRM שואל עליו: המנהל/ת מזהה את הבקשה לפיו, ו-decide כותב אותו
+          // על הכרטיס.
+          return json({
+            status: "needs_license", via: "invite_mismatch", agency_name: agency_name || "",
+            display_name: user.user_metadata?.full_name || "",
+          });
         }
         if ("invalid" in got) return json({ error: got.invalid }, 400);
         if ("taken" in got) return json({ error: "license_in_use" }, 409);

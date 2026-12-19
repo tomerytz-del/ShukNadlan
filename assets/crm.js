@@ -2159,8 +2159,9 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
     const inviteMismatch = data.via === 'invite_mismatch';
     showEthicsGate({
       needsLicense: true,
-      // בבקשת שיוך השם שעל הכרטיס הוא של המוזמן/ת, ולא נשאל עליו
-      needsName: !inviteMismatch && !data.display_name,
+      // בבקשת שיוך `display_name` הוא השם של המבקש/ת מ-Google (לא זה שעל
+      // הכרטיס), ובלעדיו נשאל עליו: הוא ה-claim_name שהמנהל/ת מזהה לפיו.
+      needsName: !data.display_name,
       displayName: data.display_name || '',
       agencyName: data.agency_name || '',
       inviteMismatch,
