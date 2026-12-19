@@ -26,7 +26,7 @@
 // כי הפתח הסתתר מאחורי עמוד.
 // ============================================================================
 
-import type { PlanModel, Rect, Room, Wall } from "./plan-model.ts";
+import { SERVICE_BALCONY, type PlanModel, type Rect, type Room, type Wall } from "./plan-model.ts";
 
 export type ShotLink = { to: string; x: number; y: number; yaw: number };
 export type Shot = {
@@ -60,7 +60,7 @@ type Draft = { space: number; piece: number; x: number; y: number; covers: numbe
 const KIND_RULES: [RegExp, Kind][] = [
   [/סלון|מגורים|טרקלין/, "living"],
   [/מטבח/, "kitchen"],
-  [/מ\.\s*כביסה|מרפסת\s*(שירות|כביסה)/, "service"],
+  [SERVICE_BALCONY, "service"],
   [/מרפסת|גינה|גג/, "balcony"],
   [/ממ"?ד|ממ״ד|מרחב\s*מוגן/, "mamad"],
   [/ב\.\s*ש|שירותי|שירותים|wc/i, "wc"],

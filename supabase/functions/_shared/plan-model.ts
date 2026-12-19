@@ -85,8 +85,16 @@ const ROOM_KINDS: Record<string, { name: string; f: Room["f"]; nc?: 1; bal?: 1; 
   storage: { name: "מחסן", f: "tile" },
   balcony: { name: "מרפסת", f: "deck", nc: 1, bal: 1 },
   service: { name: "מרפסת שירות", f: "tile", nc: 1, svc: 1 },
+  // חדר כביסה סגור: בתוך הדירה, עם תקרה. עד 19.12.2026 לא היה סוג כזה, ו"ח.כביסה" נקרא כמרפסת שירות - בלי תקרה,
+  // מחוץ לשטח הדירה, ובצילום לסיור עם שמיים מעליו (והשדרוג לצילום הוסיף לו נוף בפתח)
+  laundry: { name: "חדר כביסה", f: "tile" },
   other: { name: "חלל", f: "tile" },
 };
+
+/** מרפסת שירות לפי השם שבתוכנית ("מ.כביסה", "מרפסת שירות"). כל "כביסה" אחרת היא חדר כביסה סגור. כלל אחד
+ * לקריאת התוכנית (buildModel) ולנקודות הצילום (KIND_RULES ב-tour-shots.ts), כדי שלא יתפצלו */
+export const SERVICE_BALCONY = /מ\.\s*כביסה|מרפסת\s*(שירות|כביסה)/;
+const isLaundryRoom = (name: string) => /כביסה/.test(name) && !SERVICE_BALCONY.test(name);
 
 export const PLAN_READ_PROMPT =
   "זוהי תוכנית אדריכלית של דירה אחת (מבט מלמעלה). חלץ ממנה את מבנה הדירה והחזר JSON בלבד, בלי טקסט נוסף.\n" +
@@ -109,7 +117,7 @@ export const PLAN_READ_PROMPT =
   "}\n" +
   `kind של חדר הוא אחד מ: ${Object.keys(ROOM_KINDS).join(", ")}.\n` +
   "כללים:\n" +
-  "1. rooms: מלבן לכל חלל, לפי הפנים של הקירות. חלל פתוח אחד (סלון, מטבח ופינת אוכל בלי קיר ביניהם) הוא חדר אחד מסוג living. מלבן של חדר אינו מכסה חדרים אחרים ואינו מכסה את גרעין הבניין.\n" +
+  "1. rooms: מלבן לכל חלל, לפי הפנים של הקירות. חלל פתוח אחד (סלון, מטבח ופינת אוכל בלי קיר ביניהם) הוא חדר אחד מסוג living. מלבן של חדר אינו מכסה חדרים אחרים ואינו מכסה את גרעין הבניין. חדר כביסה סגור (ח.כביסה) הוא laundry; service רק למרפסת שירות פתוחה (מ.כביסה, מרפסת שירות).\n" +
   "2. walls: קו לאורך מרכז כל קיר, מקצה לקצה. exterior לקיר חיצוני עבה, interior למחיצה פנימית, railing למעקה מרפסת. רק קירות שמצוירים בתוכנית.\n" +
   "3. openings: כל דלת, חלון או דלת הזזה, כקטע על קו הקיר שלו. רווח בקיר עם קשת פתיחה הוא door.\n" +
   "4. core: גרעין הבניין (מדרגות, מעלית, פירים, לובי קומתי) אם הוא מופיע בתוך מתאר הדירה או שהדירה עוטפת אותו: מלבן אחד שעוטף את כולו. לא חלק מהדירה ולא חדר.\n" +
@@ -430,9 +438,12 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
     const b = boxPx(r, W, H);
     if (!b || !bigEnough(b)) { dropped++; continue; }
     const rr = r as Record<string, unknown>;
-    const kind = typeof rr.kind === "string" && ROOM_KINDS[rr.kind] ? rr.kind : "other";
-    const { name: defName, ...flags } = ROOM_KINDS[kind];
     const given = typeof rr.name === "string" ? rr.name.trim().slice(0, 40) : "";
+    let kind = typeof rr.kind === "string" && ROOM_KINDS[rr.kind] ? rr.kind : "other";
+    // השם שכתוב בתוכנית גובר על הסוג: "ח.כביסה" / "חדר כביסה" הוא חדר סגור גם כשהמודל אמר service
+    // השם מכריע בין השניים, בשני הכיוונים: המודל מתבלבל ביניהם, והשם הוא מה שהאדריכל כתב
+    if ((kind === "service" || kind === "laundry") && (/כביסה/.test(given) || SERVICE_BALCONY.test(given))) kind = isLaundryRoom(given) ? "laundry" : "service";
+    const { name: defName, ...flags } = ROOM_KINDS[kind];
     counts[kind] = (counts[kind] ?? 0) + 1;
     const room: Room = { id: `${kind}${counts[kind]}`, name: given || defName, r: [[b.x1, b.y1, b.x2, b.y2]], ...flags };
     rooms.push(room);
