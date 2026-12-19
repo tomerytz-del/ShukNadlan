@@ -192,7 +192,7 @@ function renderCcMarket(cc, report){
     + ccRow('לידים לסוכן/ת · 30 יום', fmt(mk.demand_per_agent))
     + ccRow('לידים · 30 יום', ccInt(mk.leads_30d) + ' (לפני כן ' + ccInt(mk.leads_prev_30d) + ')')
     // מהם מודעות מיד2 וממדלן (הביקוש הפתוח) - נספרים, ומוצגים בנפרד (docs/admin-metrics.md).
-    // ‏undefined עד שהמיגרציה 20280427090000 רצה (האתר עולה לפני המסד)
+    // ‏undefined עד שהמיגרציה 20280504090000 רצה (האתר עולה לפני המסד)
     + (mk.leads_30d_board != null ? ccRow('מהם ממודעות ביד2 ובמדלן', ccInt(mk.leads_30d_board)) : '')
     + ccRow('נענו תוך 12 שעות', ccInt(r.within_12h))
     + (respNote ? '<div class="cc-note">' + esc(respNote) + '</div>' : '')
