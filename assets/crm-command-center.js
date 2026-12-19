@@ -129,25 +129,7 @@ function renderCcInbox(rows){
   if (!Array.isArray(rows)){ host.innerHTML = '<div class="empty-state">תיבת המשימות לא נטענה.</div>'; return; }
   if (!rows.length){ host.innerHTML = '<div class="empty-state">אין כרגע שום דבר שמחכה לך. 🎯</div>'; return; }
   host.innerHTML = '';
-  rows.forEach(row => {
-    const def = (typeof ADMIN_INBOX_KINDS !== 'undefined' && ADMIN_INBOX_KINDS[row.kind]) || { label: row.kind, acc: 'accAdminInbox' };
-    const t = typeof inboxRowText === 'function' ? inboxRowText(row) : { title: row.kind, sub: '' };
-    const el = document.createElement('div');
-    el.className = 'inbx-row';
-    el.innerHTML = '<div class="inbx-main"><div class="inbx-kind">' + esc(def.label) + '</div>'
-      + '<div class="inbx-title">' + esc(t.title) + '</div>'
-      + (t.sub ? '<div class="inbx-sub">' + esc(t.sub) + '</div>' : '') + '</div>'
-      + '<span class="inbx-wait ' + (typeof inboxWaitClass === 'function' ? inboxWaitClass(row) : '') + '">'
-      + esc((row.overdue ? 'חרג · ' : '') + (typeof inboxWaitText === 'function' ? inboxWaitText(row.waiting_minutes) : '')) + '</span>';
-    const open = document.createElement('button');
-    open.type = 'button';
-    open.className = 'inbx-open';
-    open.textContent = 'פתיחה';
-    open.setAttribute('aria-label', 'פתיחת ' + def.label + ': ' + t.title);
-    open.addEventListener('click', () => gotoSection(def.acc || 'accAdminInbox'));
-    el.appendChild(open);
-    host.appendChild(el);
-  });
+  rows.forEach(row => host.appendChild(buildInboxRow(row)));
 }
 
 /* ארבעת מספרי החודש - מהדוח החודשי הקיים, החודש הנוכחי (האחרון ב-months).
@@ -227,6 +209,7 @@ function renderCcMarket(cc, report){
    לאותו ביקור קודם ולא מאפס את ההפרש. רק מספרים של **מצב** (כמה יש עכשיו),
    לא חלונות נעים כמו "לידים · 30 יום", שהפרש בהם אינו "מה קרה מאז". */
 const CC_SINCE_KEY = 'ccSince';
+const CC_SINCE_GAP_MS = 30 * 60 * 1000;
 const CC_SINCE_FIELDS = [
   ['props_active', 'נכסים פעילים'],
   ['agents_active', 'סוכנים פעילים'],
@@ -240,20 +223,17 @@ function renderCcSince(cc, counts){
   const now = { at: Date.now(), v: {
     props_active: mk.props_active, agents_active: mk.agents_active, paying: mk.paying,
     inbox: counts ? counts.total : null } };
-  let st = {};
-  try { st = JSON.parse(localStorage.getItem(CC_SINCE_KEY) || '{}') || {}; } catch(_){}
-  if (!st.cur || now.at - st.cur.at > 30 * 60 * 1000) st.prev = st.cur;
-  st.cur = now;
-  try { localStorage.setItem(CC_SINCE_KEY, JSON.stringify(st)); } catch(_){}
-  const prev = st.prev;
+  let old = {};
+  try { old = JSON.parse(localStorage.getItem(CC_SINCE_KEY) || '{}') || {}; } catch(_){}
+  const prev = (!old.cur || now.at - old.cur.at > CC_SINCE_GAP_MS) ? old.cur : old.prev;
+  try { localStorage.setItem(CC_SINCE_KEY, JSON.stringify({ prev, cur: now })); } catch(_){}
   if (!prev || !prev.v){ host.hidden = true; return; }
   const parts = CC_SINCE_FIELDS.map(([k, label]) => {
     const a = Number(prev.v[k]), b = Number(now.v[k]);
     if (prev.v[k] == null || now.v[k] == null || !isFinite(a) || !isFinite(b) || a === b) return '';
     return '<b>' + esc((b > a ? '+' : '-') + ccInt(Math.abs(b - a))) + '</b> ' + esc(label);
   }).filter(Boolean);
-  const ago = typeof opsAgo === 'function' ? opsAgo(Math.round((now.at - prev.at) / 60000)) : '';
-  host.innerHTML = esc('מאז הביקור הקודם' + (ago ? ' (' + ago + ')' : '') + ': ')
+  host.innerHTML = esc('מאז הביקור הקודם (' + opsAgo(Math.round((now.at - prev.at) / 60000)) + '): ')
     + (parts.length ? parts.join(' · ') : 'אין שינוי במספרים');
   host.hidden = false;
 }

@@ -88,8 +88,7 @@ function inboxRowText(row){
     return { title: m.agent || 'סוכן/ת', sub: m.screen ? 'במסך: ' + m.screen : '' };
   }
   if (row.kind === 'tier_request'){
-    const tl = id => (typeof Tiers !== 'undefined' && Tiers.label) ? Tiers.label(id) : String(id || '');
-    return { title: m.agent || 'סוכן/ת', sub: (m.from ? 'מ-' + tl(m.from) + ' ' : '') + 'ל-' + tl(m.to) };
+    return { title: m.agent || 'סוכן/ת', sub: (m.from ? 'מ-' + Tiers.label(m.from) + ' ' : '') + 'ל-' + Tiers.label(m.to) };
   }
   if (row.kind === 'area_miss'){
     const n = Number(m.count) || 0;
@@ -167,42 +166,50 @@ function renderAdminInboxRows(rows){
     return;
   }
   list.innerHTML = '';
+  // הסימון חד-פעמי: נצרך בציור שאחרי החזרה, ולא נשאר דבוק אחרי צ'יפ או רענון
   const last = adminInboxLast;
+  adminInboxLast = null;
   let nextIdx = -1;
   if (last){
     nextIdx = rows.findIndex(r => inboxKey(r) === last.key);
     if (nextIdx < 0) nextIdx = Math.min(last.index, rows.length - 1);
   }
+  const tabIdx = Math.max(0, nextIdx);   // roving tabindex: Tab נכנס לשורה אחת, J/K זזים
   rows.forEach((row, i) => {
-    const def = ADMIN_INBOX_KINDS[row.kind] || { label: row.kind, acc: null };
-    const t = inboxRowText(row);
-    const el = document.createElement('div');
-    el.className = 'inbx-row' + (i === nextIdx ? ' is-next' : '');
-    el.tabIndex = i === Math.max(0, nextIdx) ? 0 : -1;   // roving tabindex: Tab נכנס לשורה אחת, J/K זזים
-    el.dataset.key = inboxKey(row);
-    const slaH = Math.round((Number(row.sla_minutes) || 0) / 60);
-    el.innerHTML =
-      '<div class="inbx-main">'
-      + '<div class="inbx-kind">' + esc(def.label) + '</div>'
-      + '<div class="inbx-title">' + esc(t.title) + '</div>'
-      + (t.sub ? '<div class="inbx-sub">' + esc(t.sub) + '</div>' : '')
-      + '</div>'
-      + '<span class="inbx-wait ' + inboxWaitClass(row) + '" title="' + esc('זמן היעד: ' + slaH + ' שעות') + '">'
-      +   esc((row.overdue ? 'חרג · ' : '') + inboxWaitText(row.waiting_minutes)) + '</span>';
-    if (def.acc){
-      const open = document.createElement('button');
-      open.type = 'button';
-      open.className = 'inbx-open';
-      open.textContent = 'פתיחה';
-      open.setAttribute('aria-label', 'פתיחת ' + def.label + ': ' + t.title);
-      open.addEventListener('click', () => {
-        adminInboxLast = { key: inboxKey(row), index: i };
-        gotoSection(def.acc);
-      });
-      el.appendChild(open);
-    }
+    const el = buildInboxRow(row, () => { adminInboxLast = { key: inboxKey(row), index: i }; });
+    if (i === nextIdx) el.classList.add('is-next');
+    el.tabIndex = i === tabIdx ? 0 : -1;
     list.appendChild(el);
   });
+}
+
+/* שורה אחת - גם לתיבה וגם ל"דורש אותך היום" במרכז הפיקוד. ‏onOpen רץ לפני
+   המעבר למסך. סוג שהאתר אינו מכיר עובר לתיבה עצמה. */
+function buildInboxRow(row, onOpen){
+  const def = ADMIN_INBOX_KINDS[row.kind] || { label: 'פריט', acc: 'accAdminInbox' };
+  const t = inboxRowText(row);
+  const el = document.createElement('div');
+  el.className = 'inbx-row';
+  const slaH = Math.round((Number(row.sla_minutes) || 0) / 60);
+  el.innerHTML =
+    '<div class="inbx-main">'
+    + '<div class="inbx-kind">' + esc(def.label) + '</div>'
+    + '<div class="inbx-title">' + esc(t.title) + '</div>'
+    + (t.sub ? '<div class="inbx-sub">' + esc(t.sub) + '</div>' : '')
+    + '</div>'
+    + '<span class="inbx-wait ' + inboxWaitClass(row) + '" title="' + esc('זמן היעד: ' + slaH + ' שעות') + '">'
+    +   esc((row.overdue ? 'חרג · ' : '') + inboxWaitText(row.waiting_minutes)) + '</span>';
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'inbx-open';
+  open.textContent = 'פתיחה';
+  open.setAttribute('aria-label', 'פתיחת ' + def.label + ': ' + t.title);
+  open.addEventListener('click', () => {
+    if (onOpen) onOpen();
+    gotoSection(def.acc);
+  });
+  el.appendChild(open);
+  return el;
 }
 
 /* מקלדת - התיבה כתור עבודה: J/↓ לבא, K/↑ לקודם, Enter פותח. רק כשהפוקוס
@@ -219,8 +226,7 @@ function inboxKeydown(e){
   const step = (k === 'j' || k === 'J' || k === 'ArrowDown') ? 1
              : (k === 'k' || k === 'K' || k === 'ArrowUp') ? -1 : 0;
   if (!step) return;
-  const rows = Array.from(row.parentNode.querySelectorAll('.inbx-row'));
-  const to = rows[rows.indexOf(row) + step];
+  const to = step > 0 ? row.nextElementSibling : row.previousElementSibling;
   if (!to) return;
   e.preventDefault();
   row.tabIndex = -1;
