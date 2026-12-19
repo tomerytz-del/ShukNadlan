@@ -138,7 +138,7 @@ async function capture(job, sink) {
 // שלב 4. כישלון של המודל בנקודה אחת (openai_*) אינו מפיל את העבודה: הנקודה עוברת לניסיון השני ובסוף
 // לבדיקה ידנית; כך גם תקלה זמנית (פונקציה שנהרגה בתקרת הזמן, רשת). רק שגיאה של העבודה עצמה (FATAL) מפילה.
 // מה ממתין לבדיקה מחליט השרת (upgraded).
-const FATAL = new Set(["unauthorized", "not_found", "missing_fields", "bad_shot", "job_not_upgrading", "openai_not_configured", "raw_missing"]);
+const FATAL = new Set(["unauthorized", "not_found", "missing_fields", "bad_shot", "job_not_upgrading", "openai_not_configured", "raw_missing", "shot_missing_openings"]);
 async function upgradeAll(jobId, shots, raws) {
   const browser = await loadChromium().launch({ executablePath: process.env.CHROME_PATH || undefined });
   try {

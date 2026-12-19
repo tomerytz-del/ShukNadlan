@@ -183,6 +183,8 @@ async function upgrade(sb: Sb, jobId: string, body: Record<string, unknown>) {
   if (job.status !== "upgrading") return json({ error: "job_not_upgrading", status: job.status }, 409);
   const shot = ((job.shots || []) as Shot[]).find((s) => s.id === shotId);
   if (!shot) return json({ error: "bad_shot" }, 400);
+  // נקודה מעבודה שצולמה לפני שלב 4 אין לה ספירת פתחים, ובלי העובדות אין שדרוג: מצלמים מחדש
+  if (!shot.openings) return json({ error: "shot_missing_openings" }, 409);
 
   const { data: raw, error: dErr } = await sb.storage.from(BUCKET).download(rawFile(job.property_id, jobId, shot.id));
   if (dErr || !raw) return json({ error: "raw_missing" }, 422);
