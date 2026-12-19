@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { planShots, roomKind, yawTo } from "../supabase/functions/_shared/tour-shots.ts";
-import { promptFor, roomNotes, roomOf } from "../supabase/functions/_shared/pano-upgrade.ts";
+import { doorWindows, promptFor, roomNotes, roomOf } from "../supabase/functions/_shared/pano-upgrade.ts";
 import type { PlanModel } from "../supabase/functions/_shared/plan-model.ts";
 
 let passed = 0;
@@ -283,6 +283,19 @@ test("העובדות: מה רואים דרך כל פתח, והמראה בחדר�
   assert.doesNotMatch(roomNotes({ ...byId.get("service")!, openings: { w: 0, d: 1, s: 0 } }, all), /open-air/);
   // בלי רשימת הנקודות אין שורת שכנים, והשאר כמו קודם
   assert.doesNotMatch(roomNotes(byId.get("laundry")!, []), /Through its doors/);
+
+  // בדיקת הפתחים: אותו כלל "עיוור" כמו roomNotes, בלי תנאי "אין המשך". מחדר הכביסה - הפתח למרפסת השירות (עיוורת)
+  // וגם לרחצה (בלי חלון, אף שהיא ממשיכה); מהסלון - לא למרפסת עם המעקות ולא למטבח עם החלונות
+  const doors = (id: string) => doorWindows(byId.get(id)!, all, apt.settings.scale);
+  const toService = byId.get("laundry")!.links.find((l) => l.to === "service")!;
+  assert.equal(doors("laundry").length, 2);
+  assert.ok(doors("laundry").some((d) => d.yaw === toService.yaw));
+  assert.ok(doors("laundry").every((d) => d.half > 0 && d.half < 45 && d.top > 0 && d.bot < 0 && d.bot >= -12));
+  assert.equal(doorWindows(byId.get("laundry")!, railed, apt.settings.scale).length, 1);
+  // נקודה שנייה באותו חלל: הקישור אליה אינו פתח
+  const wing2 = { ...byId.get("wing")!, id: "wing_2", links: [{ to: "wing", x: 0, y: 0, yaw: 0 }] };
+  assert.equal(doorWindows(wing2, [...all, wing2], apt.settings.scale).length, 0);
+  assert.ok(doors("living").every((d) => !["balcony", "kitchen"].includes(byId.get("living")!.links.find((l) => l.yaw === d.yaw)!.to)));
 });
 
 console.log(`✓ ${passed} בדיקות`);
