@@ -129,6 +129,7 @@ import {
   recordBoardPresentation,
   shouldAttachBoardListings,
   type BoardInteractive,
+  type BoardListingRow,
   type BoardScope,
   DEMAND_HEADING,
 } from "./board-listings.ts";
@@ -4493,6 +4494,7 @@ async function boardSection(
     maxRooms: filters.maxRooms,
   });
   if (!criteria) return boardStatusFields("unavailable");
+  const areaFields = boardAreaFields(areaText, !!filters.neighborhoodIds?.length);
   // שם אזור שלא זוהה כשכונה (רחוב, כינוי) ואין בו מודעה בטקסט: לא מסננים לאפס אלא חוזרים לעיר, ואומרים זאת.
   const areaNotFound = !!(areaText || filters.neighborhoodIds?.length) && !areaIds.length;
   const widenToCity = async (): Promise<Record<string, unknown>> => {
@@ -4511,7 +4513,6 @@ async function boardSection(
   const removedDays = removedDaysOf(filters.removedDays);
   // מאפיין שנשאל: המנוע של מה שבאוויר מסמן אותו "לוודא במודעה". מודעות שירדו
   // וחיפוש מסחרי (בשאילתה הישירה) אינם בודקים מאפיינים, ולכן שם הוא "לא נבדק".
-  const featureCodes = (filters.features || []).map((f) => String(f || "").trim()).filter(Boolean);
   const ranked = removedDays === null && !boardCommercialAsked(criteria.propertyTypes);
   if (!ranked && !shouldAttachBoardListings(filters)) return boardStatusFields("skipped_feature");
   if (removedDays !== null){
@@ -4526,15 +4527,12 @@ async function boardSection(
         board_note: "החיפוש בלוחות רץ ואין מודעה שירדה. כתבי את board_say כמו שהוא, בתוך התשובה. בלי הודעה נוספת.",
       };
     }
-    const shown = presentBoardListings(found.rows, found.total, { buttons: !!ctx.outbox, removed: true });
+    const shown = presentBoardRows(ctx, tool, found.rows, found.total, { removed: true });
     if (!shown) return boardStatusFields("unavailable");
-    if (ctx.outbox && shown.message) {
-      ctx.pendingBoard = { lines: shown.lines, message: shown.message, tool, logged: shown.logged };
-    }
     return {
       ...boardToolFields(shown),
       ...boardStatusFields("matches"),
-      ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length),
+      ...areaFields,
       board_removed_note:
         `מודעות הלוחות הן אלה שירדו ב-${removedDays} הימים האחרונים, החדשות ביותר קודם. ` +
         (dropPctOf(filters.minDropPct) !== null ? "סינון ירידת המחיר לא הופעל: הוא חל רק על מודעות שבאוויר. " : "") +
@@ -4569,9 +4567,9 @@ async function boardSection(
   // המנוע של ה-CRM (_board_search_core): אותן מודעות ואותו סדר כמו "חיפוש בלוחות".
   // כשל (או מיגרציה שעוד לא רצה) - השאילתה הישירה למטה.
   if (ranked) {
-    const fromCore = await rankedBoardSection(ctx, criteria, featureCodes, tool, areaNotFound);
+    const fromCore = await rankedBoardSection(ctx, criteria, filters.features, tool, areaNotFound);
     if (fromCore === "widen") return widenToCity();
-    if (fromCore) return { ...fromCore, ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length), ...(fromCore.board_status === "matches" ? dropFields : {}) };
+    if (fromCore) return { ...fromCore, ...areaFields, ...(fromCore.board_status === "matches" ? dropFields : {}) };
   }
   // יד2 ומדלן נשארים חמשת המקומות. פייסבוק נשאל בנפרד ומצטרף אחריהם.
   const [boards, facebook] = await Promise.all([
@@ -4589,22 +4587,32 @@ async function boardSection(
         filtered: 0,
         cityStock: stock ? stock.total : null,
       })),
-      ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length),
+      ...areaFields,
     };
   }
-  const presented = presentBoardListings(rows, total, {
-    buttons: !!ctx.outbox,
-  });
+  const presented = presentBoardRows(ctx, tool, rows, total, {});
   if (!presented) return boardStatusFields("unavailable");
-  if (ctx.outbox && presented.message) {
-    ctx.pendingBoard = { lines: presented.lines, message: presented.message, tool, logged: presented.logged };
-  }
   return {
     ...boardToolFields(presented),
     ...boardStatusFields("matches"),
-    ...boardAreaFields(areaText, !!filters.neighborhoodIds?.length),
+    ...areaFields,
     ...dropFields,
   };
+}
+
+/** מציג את מודעות הלוחות, ושם את ההודעה עם הכפתורים בתור (ctx.pendingBoard). */
+function presentBoardRows(
+  ctx: ToolContext,
+  tool: "search_properties" | "client_matches",
+  rows: BoardListingRow[],
+  total: number,
+  opts: { removed?: boolean; ranked?: boolean },
+): ReturnType<typeof presentBoardListings> {
+  const presented = presentBoardListings(rows, total, { buttons: !!ctx.outbox, ...opts });
+  if (presented && ctx.outbox && presented.message) {
+    ctx.pendingBoard = { lines: presented.lines, message: presented.message, tool, logged: presented.logged };
+  }
+  return presented;
 }
 
 /**
@@ -4614,7 +4622,7 @@ async function boardSection(
 async function rankedBoardSection(
   ctx: ToolContext,
   criteria: BoardCriteria,
-  features: string[],
+  features: readonly unknown[] | null | undefined,
   tool: "search_properties" | "client_matches",
   areaNotFound: boolean,
 ): Promise<Record<string, unknown> | "widen" | null> {
@@ -4643,11 +4651,8 @@ async function rankedBoardSection(
     return { ...boardStatusFields("none"), ...boardWidenFields(widened) };
   }
   const total = (Number(boards.total) || 0) + (Number(facebook?.total) || 0);
-  const presented = presentBoardListings(rows, total, { buttons: !!ctx.outbox, ranked: true });
+  const presented = presentBoardRows(ctx, tool, rows, total, { ranked: true });
   if (!presented) return boardStatusFields("unavailable");
-  if (ctx.outbox && presented.message) {
-    ctx.pendingBoard = { lines: presented.lines, message: presented.message, tool, logged: presented.logged };
-  }
   return {
     ...boardToolFields(presented),
     ...boardStatusFields("matches"),

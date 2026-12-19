@@ -79,11 +79,12 @@ export type BoardListingRow = {
 export function rankedBoardRows(result: unknown, dealType: unknown): BoardListingRow[] {
   const items = result && typeof result === "object" ? (result as { items?: unknown }).items : null;
   if (!Array.isArray(items)) return [];
+  // בלי סוג עסקה (חיפוש חופשי במכירה ובהשכרה) - מה שבשורה
+  const deal = dealOf(dealType);
   const out: BoardListingRow[] = [];
   for (const raw of items) {
     if (!raw || typeof raw !== "object") continue;
-    // בלי סוג עסקה (חיפוש חופשי במכירה ובהשכרה) - מה שבשורה
-    out.push({ ...(raw as BoardListingRow), deal_type: dealOf(dealType) ?? (raw as BoardListingRow).deal_type });
+    out.push({ ...(raw as BoardListingRow), deal_type: deal ?? (raw as BoardListingRow).deal_type });
   }
   return out;
 }
@@ -992,7 +993,7 @@ export function removedSearchFilters(criteria: BoardCriteria, days: number): Rec
  */
 export function liveSearchFilters(
   criteria: BoardCriteria,
-  opts: { sources: readonly string[]; features?: readonly string[] },
+  opts: { sources: readonly string[]; features?: readonly unknown[] | null },
 ): Record<string, unknown> {
   const f: Record<string, unknown> = { ...boardCoreFilters(criteria), sources: [...opts.sources] };
   const feats = texts(opts.features);
@@ -1020,6 +1021,30 @@ type RpcDb = {
 };
 
 /**
+ * קריאה לליבה במסד. שגיאה, תשובה בלי status, או פונקציה שעוד לא קיימת מחזירות
+ * null, ונרשמות בלוג תחת label.
+ */
+async function boardCoreRpc(
+  db: RpcDb,
+  fn: string,
+  args: Record<string, unknown>,
+  label: string,
+): Promise<Record<string, unknown> | null> {
+  try {
+    const { data, error } = await db.rpc(fn, args);
+    const r = data && typeof data === "object" && !Array.isArray(data) ? data as Record<string, unknown> : null;
+    if (error || !r || typeof r.status !== "string") {
+      console.warn(`${label} skipped`, error?.message || (r?.error as string) || "empty");
+      return null;
+    }
+    return r;
+  } catch (err) {
+    console.warn(`${label} skipped`, err instanceof Error ? err.message : "error");
+    return null;
+  }
+}
+
+/**
  * החיפוש החופשי במנוע. התשובה כמו של client_board_matches (status, total, items,
  * stock כשאין). שגיאה, או פונקציה שעוד לא קיימת, מחזירות null: הקורא חוזר לשאילתה
  * הישירה, כי פונקציית ה-Edge עולה לפני המיגרציה.
@@ -1030,18 +1055,7 @@ export async function fetchLiveBoardSearch(
   filters: Record<string, unknown>,
   limit: number,
 ): Promise<Record<string, unknown> | null> {
-  try {
-    const { data, error } = await db.rpc("_board_search_core", { p_agent: agentId, p_filters: filters, p_limit: limit });
-    const r = data && typeof data === "object" && !Array.isArray(data) ? data as Record<string, unknown> : null;
-    if (error || !r || typeof r.status !== "string") {
-      console.warn("live board search skipped", error?.message || (r?.error as string) || "empty");
-      return null;
-    }
-    return r;
-  } catch (err) {
-    console.warn("live board search skipped", err instanceof Error ? err.message : "error");
-    return null;
-  }
+  return boardCoreRpc(db, "_board_search_core", { p_agent: agentId, p_filters: filters, p_limit: limit }, "live board search");
 }
 
 /** הרחבה אחת לבדיקה כשאין מודעות: מה משתנה, בעברית, והקריטריונים אחריה. */
@@ -1049,7 +1063,7 @@ export type BoardWiden = { change: string; criteria: BoardCriteria };
 
 /**
  * במקום "אין": מה אפשר להרחיב (בקשת תומר, 19.12.2026). כל הרחבה משנה דבר אחד,
- * כדי שהסוכן/ת ידע/תדע מה בדיוק עושה את ההבדל. עד ארבע.
+ * כדי שהסוכן/ת ידע/תדע מה בדיוק עושה את ההבדל.
  */
 export function boardWidenOptions(criteria: BoardCriteria): BoardWiden[] {
   const out: BoardWiden[] = [];
@@ -1077,7 +1091,7 @@ export function boardWidenOptions(criteria: BoardCriteria): BoardWiden[] {
   if (criteria.propertyTypes.length) {
     out.push({ change: "כל סוגי המגורים", criteria: { ...criteria, propertyTypes: [] } });
   }
-  return out.slice(0, 4);
+  return out;
 }
 
 /** כמה מודעות יש בכל הרחבה. רק מה שמוצא משהו; ממוין מהגדולה. כשל - רשימה ריקה. */
@@ -1108,28 +1122,22 @@ export function boardWidenFields(found: readonly { change: string; count: number
  * שגיאה, או פונקציה שעוד לא קיימת, מחזירות null (הכלי אומר "לא זמין").
  */
 export async function fetchRemovedBoardListings(
-  db: { rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { message?: string } | null }> },
+  db: RpcDb,
   criteria: BoardCriteria | null,
   days: number,
 ): Promise<{ rows: BoardListingRow[]; total: number } | null> {
   if (!criteria || (!criteria.cityIds.length && !criteria.cityNames.length)) return null;
-  try {
-    const { data, error } = await db.rpc("_board_removed_search_core", {
-      p_filters: removedSearchFilters(criteria, days),
-      p_limit: BOARD_CAP,
-    });
-    const res = data as { status?: string; total?: unknown; items?: unknown; error?: string } | null;
-    if (error || !res || res.status !== "ok" || !Array.isArray(res.items)) {
-      console.warn("removed board listings skipped", error?.message || res?.error || "empty");
-      return null;
-    }
-    const rows = res.items as BoardListingRow[];
-    const total = Number(res.total);
-    return { rows, total: Number.isFinite(total) ? total : rows.length };
-  } catch (err) {
-    console.warn("removed board listings skipped", err instanceof Error ? err.message : "error");
+  const res = await boardCoreRpc(db, "_board_removed_search_core", {
+    p_filters: removedSearchFilters(criteria, days),
+    p_limit: BOARD_CAP,
+  }, "removed board listings");
+  if (!res || res.status !== "ok" || !Array.isArray(res.items)) {
+    if (res) console.warn("removed board listings skipped", res.error || res.status);
     return null;
   }
+  const rows = res.items as BoardListingRow[];
+  const total = Number(res.total);
+  return { rows, total: Number.isFinite(total) ? total : rows.length };
 }
 
 /**

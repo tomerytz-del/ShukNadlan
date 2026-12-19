@@ -45,15 +45,15 @@ declare
   v_newest  boolean := (v_opts ->> 'order') = 'full_then_newest';
   v_sources text[] := array(select jsonb_array_elements_text(coalesce(v_opts -> 'sources', '[]'::jsonb)));
   v_ids     uuid[] := case when v_opts ? 'listing_ids'
-                         then array(select x::uuid from jsonb_array_elements_text(v_opts -> 'listing_ids') x) end;
-  v_hood_ids uuid[] := array(select x::uuid from jsonb_array_elements_text(coalesce(v_opts -> 'neighborhood_ids', '[]'::jsonb)) x);
+                         then array(select x::uuid from jsonb_array_elements_text(v_opts -> 'listing_ids') x limit 500) end;
+  v_hood_ids uuid[] := array(select x::uuid from jsonb_array_elements_text(coalesce(v_opts -> 'neighborhood_ids', '[]'::jsonb)) x limit 50);
   -- אות, ספרה ורווח בלבד: % ו-_ של like לא נכנסים מהקלט (כמו _board_removed_search_core)
   v_hood_txt text := (select case when char_length(t) >= 2 then t end
                         from btrim(regexp_replace(coalesce(v_opts ->> 'neighborhood_text', ''), '[^א-תa-zA-Z0-9]+', ' ', 'g')) t);
   v_street  text[] := array(select w from (
                          select nullif(btrim(regexp_replace(x, '[^א-תa-zA-Z0-9]+', ' ', 'g')), '') as w
                            from jsonb_array_elements_text(coalesce(v_opts -> 'street_words', '[]'::jsonb)) x) s
-                        where char_length(w) >= 2);
+                        where char_length(w) >= 2 limit 4);
   v_waive   text[] := coalesce(p_waive_features, '{}'::text[]);
   v_wants_land boolean;
   v_city_ids uuid[];
