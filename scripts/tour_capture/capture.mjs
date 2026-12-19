@@ -10,7 +10,8 @@
 //
 // שלב 4 (שדרוג ובקרה): אחרי captured העובד מבקש מ-tour-package לשדרג כל פנורמה ב-gpt-image-2 (upgrade,
 // כמה במקביל), ומודד בכל תוצאה כמה מהקווים יושבים על קווי הרינדור (line-score.js, בדפדפן). מתחת ל-
-// SCORE_MIN - ניסיון שני (שניהם עם העובדות מהמודל); אם גם הוא נמוך, הנקודה ממתינה לבדיקה ידנית. המפתח של OpenAI
+// SCORE_MIN, או נוף/פתח שהומצא על קיר חלק (view, באותו קובץ, מעל VIEW_MAX) - ניסיון שני (שניהם עם העובדות מהמודל);
+// אם גם הוא נכשל, הנקודה ממתינה לבדיקה ידנית. המפתח של OpenAI
 // נשאר בשרת: העובד אינו מדבר עם OpenAI.
 //
 // הרצה ב-CI:   node scripts/tour_capture/capture.mjs --job <uuid>        (TOUR_PACKAGE_URL, TOUR_WORKER_SECRET)
@@ -34,6 +35,12 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => (
 const WIDTH = Number(args.width) || 4096;
 // הסף נקבע בניסוי על 14 חדרים (17-18.12.2026): נאמנים 83-89%, המצאות 53-67%, ובדפדפן עד 3 נקודות פחות
 const SCORE_MIN = 0.7;
+// הסף של בדיקת הנוף נקבע על 61 תמונות של דירה 19 (19.12.2026): כל עשר ההמצאות של נוף 128-1088 פיקסלים,
+// תמונות נאמנות עד 102. גם מראה שנוספה על קיר ריק עוברת אותו, וגם היא המצאה. השרת מחזיק את אותו סף
+const VIEW_MAX = 120;
+const passed = (r) => r !== null && r.score >= SCORE_MIN && r.view < VIEW_MAX;
+// ניסיון שעבר את שתי הבדיקות קודם לציון קווים גבוה יותר שהמציא נוף
+const rank = (r) => (r === null ? -1 : (passed(r) ? 2 : 0) + r.score);
 const UPGRADE_PARALLEL = 4;
 const err = (code, msg) => Object.assign(new Error(msg || code), { code });
 
@@ -147,21 +154,21 @@ async function upgradeAll(jobId, shots, raws) {
     const dataUrl = (buf) => `data:image/jpeg;base64,${buf.toString("base64")}`;
     const tryOnce = async (shot, attempt) => {
       const t0 = Date.now();
-      let score;
+      let check;
       try {
         const r = await call("upgrade", { job_id: jobId, shot, attempt });
         const res = await fetch(r.url);
         if (!res.ok) throw err("upgraded_fetch_failed", `${shot}: ${res.status}`);
         const out = Buffer.from(await res.arrayBuffer());
         // תמונה שהדפדפן אינו מצליח לפתוח (image_decode) היא כישלון של הנקודה, לא של העבודה
-        score = await page.evaluate(([k, src]) => window.lineScore(k, src), [shot, dataUrl(out)]);
+        check = await page.evaluate(([k, src]) => window.lineScore(k, src), [shot, dataUrl(out)]);
       } catch (e) {
         if (FATAL.has(e.code)) throw e;
         console.log(`  ${shot.padEnd(10)} ניסיון ${attempt}: ${e.code || e.message}`);
         return null;
       }
-      console.log(`  ${shot.padEnd(10)} ניסיון ${attempt}: ${(score * 100).toFixed(0)}% (${Math.round((Date.now() - t0) / 1000)}s)`);
-      return score;
+      console.log(`  ${shot.padEnd(10)} ניסיון ${attempt}: ${(check.score * 100).toFixed(0)}%, נוף ${check.view}${check.view >= VIEW_MAX ? " (הומצא)" : ""} (${Math.round((Date.now() - t0) / 1000)}s)`);
+      return check;
     };
     const results = {};
     const queue = [...shots];
@@ -173,16 +180,15 @@ async function upgradeAll(jobId, shots, raws) {
           await page.evaluate(([k, src]) => window.lineBase(k, src), [id, dataUrl(raws.get(id))]);
         } catch (e) {
           console.log(`  ${id.padEnd(10)} הגולמית לא נפתחה: ${e.message.slice(0, 120)}`);
-          results[id] = { score: null, attempts: 1, pick: 0 };
+          results[id] = { score: null, view: null, attempts: 1, pick: 0 };
           continue;
         } finally {
           raws.delete(id);
         }
         const s1 = await tryOnce(id, 1);
-        const s2 = s1 !== null && s1 >= SCORE_MIN ? null : await tryOnce(id, 2);
-        const attempts = s1 !== null && s1 >= SCORE_MIN ? 1 : 2;
-        const pick = s2 !== null && (s1 === null || s2 >= s1) ? 2 : s1 !== null ? 1 : 0;
-        results[id] = { score: pick === 2 ? s2 : pick === 1 ? s1 : null, attempts, pick };
+        const s2 = passed(s1) ? null : await tryOnce(id, 2);
+        const [best, pick] = s2 !== null && rank(s2) >= rank(s1) ? [s2, 2] : s1 !== null ? [s1, 1] : [null, 0];
+        results[id] = { score: best ? best.score : null, view: best ? best.view : null, attempts: passed(s1) ? 1 : 2, pick };
         await page.evaluate((k) => window.lineDrop(k), id);
       }
     }));
