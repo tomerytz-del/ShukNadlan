@@ -23,7 +23,9 @@ import cma_deal_pool_test as cdp  # noqa: E402
 DB = cdp.DB
 NEW = ROOT / "supabase/migrations/20280324090000_rent_cma.sql"
 ADDR = ROOT / "supabase/migrations/20280327120000_rent_cma_address.sql"
+CITY = ROOT / "supabase/migrations/20280403100000_rent_cma_whole_city.sql"
 NEARBY = ROOT / "supabase/migrations/20280329090000_cma_nearby_towns.sql"
+DAYS_TZ = ROOT / "supabase/migrations/20280403110000_rent_cma_days_listed_tz.sql"
 fail = cdp.fail
 
 AGENT = "a1000000-0000-0000-0000-000000000001"
@@ -199,6 +201,8 @@ def main():
     cdp.psql(NEW)  # אידמפוטנטית
     cdp.psql(ADDR)
     cdp.psql(ADDR)
+    cdp.psql(CITY)
+    cdp.psql(CITY)
     cdp.psql(sql_text=fixtures())
     # הסנכרון מסמן is_commercial; כאן לפי אותו מסווג
     cdp.psql(sql_text="update public.listing_inventory set is_commercial = "
@@ -213,7 +217,7 @@ def main():
     eq(r["stats"]["median"], 4400, "חציון")
     eq(r["stats"]["subject_diff_pct"], 14, "פער הנכס מהחציון")
     eq(r["stats"]["subject_percentile"], 100, "אחוזון")
-    eq(r["stats"]["median_days_listed"], 20, "ימים באוויר")
+    # ימים באוויר נבדקים בסוף, מול 20280403110000: הגרסה הזו מחשבת "היום" לפי UTC
     if any(c.get("property_id") == pid(1) for c in r["comparables"]):
         fail("הנכס עצמו בהשוואה")
     if "finished" in r:
@@ -276,7 +280,11 @@ def main():
     eq((r["error"], sorted(r["neighborhoods"])), ("neighborhood_not_found", ["גבעת המורה", "העיר העתיקה"]),
        "שכונה שלא זוהתה - הרשימה בעיר")
     eq(addr(city="עפולה", neighborhood="גבעת המורה").get("error"), "type_required", "בלי סוג לא מנחשים")
-    eq(addr(city="עפולה", property_type="דירה").get("error"), "address_required", "בלי רחוב ושכונה")
+    # בלי רחוב ושכונה - לכל העיר (20280403100000); בלי עיר - עדיין address_required
+    r = addr(city="עפולה", property_type="דירה", rooms=4)
+    eq((r.get("error"), r["data_coverage"]["scope"], r["subject"]["neighborhood"]),
+       (None, "city", None), "בלי רחוב ושכונה - דוח לכל העיר")
+    eq(addr(property_type="דירה").get("error"), "address_required", "בלי עיר")
     eq(addr(city="עיר שאין", street="הרצל", property_type="דירה").get("error"), "city_not_found", "עיר לא מוכרת")
     eq(addr(agent=BASIC, city="עפולה", street="הרצל", property_type="דירה").get("error"),
        "tier_required", "לכתובת - רק במסלול בתשלום")
@@ -312,6 +320,11 @@ def main():
         fail("דירה בגודל אחר בהשוואה ביישובים הסמוכים")
     # ובעיר שיש בה - שום דבר לא זז
     eq(report(10)["data_coverage"]["scope"], "city", "עפולה נשארת ביישוב")
+    # ימים באוויר לפי שעון ישראל (20280403110000). הסשן כאן ב-UTC, כמו במסד, ולכן
+    # בגרסה הקודמת זה יצא 19 בין 22:00 ל-24:00 UTC
+    cdp.psql(DAYS_TZ)
+    cdp.psql(DAYS_TZ)  # אידמפוטנטית
+    eq(report(1)["stats"]["median_days_listed"], 20, "ימים באוויר")
     # יישוב בלי שוק מקומי: שלבי השוק מדולגים, ולא "הורחב ליישובים הסמוכים" על היישוב עצמו
     cdp.psql(sql_text=f"update public.cities set market_slug = null where id = '{GILBOA}'")
     cov = gilboa()["data_coverage"]
