@@ -179,6 +179,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <script defer src="assets/markets.js"></script>
 <script defer src="assets/city-context.js"></script>
 <script defer src="assets/market-text.js"></script>
+<script defer src="assets/market-strips.js"></script>
 </head>
 <body>
 <!-- Google Tag Manager (noscript) -->
@@ -686,36 +687,110 @@ el('articleSearch').addEventListener('input', (e)=>{
   renderGrid();
 });
 
+function currentMarket(){
+  if (window.MarketStrips) return MarketStrips.articleMarketOf(window.CityContext);
+  const ctx = window.CityContext;
+  const m = ctx && typeof ctx.market === 'function' ? ctx.market() : null;
+  if (m && !m.isDefault){
+    return {
+      slug: m.slug || '',
+      label: m.label || '',
+      city: m.city || '',
+      places: m.places || [],
+      path: m.path || ('/' + m.slug),
+      other: true,
+    };
+  }
+  return { slug: 'afula-emek', label: '', city: '', places: [], path: '/', other: false };
+}
+function marketScriptsReady(){
+  if (window.CityContext) return Promise.resolve();
+  return new Promise(resolve => {
+    const done = () => resolve();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', done, { once: true });
+    else done();
+  });
+}
+function showEmptyArchive(){
+  el('loadingState').hidden = true;
+  el('emptyState').hidden = false;
+  el('filters').hidden = true;
+  const grid = el('articlesGrid');
+  if (grid){
+    grid.innerHTML = '';
+    grid.hidden = true;
+  }
+}
+function showArticlesGrid(){
+  const grid = el('articlesGrid');
+  if (grid) grid.hidden = false;
+}
+
 (async function init(){
   if (!window.supabase){
-    el('loadingState').hidden = true;
-    el('emptyState').hidden = false;
+    showEmptyArchive();
+    return;
+  }
+  await marketScriptsReady();
+  const market = currentMarket();
+  // בשוק אחר הרשת מהשרת עלולה להחזיק קישורי עפולה עד שהסינון רץ.
+  if (market.other){
+    const grid = el('articlesGrid');
+    if (grid){ grid.innerHTML = ''; grid.hidden = true; }
+  }
+  if (market.other && !window.MarketStrips){
+    showEmptyArchive();
     return;
   }
   try{
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     // ‏body נטען כדי לחשב זמן קריאה ולאפשר חיפוש בתוך הטקסט, ולא כדי
     // להציג אותו — הארכיון קטן מספיק שזה לא עולה כלום.
-    const { data, error } = await sb
-      .from('articles_public')
-      .select('id, slug, title, subtitle, category, cover_url, body, author_name, published_at')
-      .order('published_at', { ascending:false });
+    const cols = 'id, slug, title, subtitle, category, cover_url, body, author_name, published_at';
+    let query = sb.from('articles_public').select(cols + ', market_slug').order('published_at', { ascending:false });
+    if (market.other) query = query.eq('market_slug', market.slug);
+    const { data, error } = await query;
     if (error) throw error;
 
-    articles = data || [];
+    articles = window.MarketStrips ? MarketStrips.keepArticles(data || [], market) : (data || []);
     el('loadingState').hidden = true;
 
     if (!articles.length){
-      el('emptyState').hidden = false;
+      showEmptyArchive();
       return;
     }
+    showArticlesGrid();
     el('filters').hidden = false;
     renderChips();
     renderGrid();
   } catch(e){
-    console.warn('טעינת הארכיון נכשלה:', e);
-    el('loadingState').hidden = true;
-    el('emptyState').hidden = false;
+    // בשוק אחר לא שולפים בלי הסינון: התשובה הייתה כתבות עפולה.
+    if (market.other){
+      console.warn('טעינת הארכיון נכשלה:', e);
+      showEmptyArchive();
+      return;
+    }
+    try{
+      const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+      const { data, error } = await sb
+        .from('articles_public')
+        .select('id, slug, title, subtitle, category, cover_url, body, author_name, published_at')
+        .order('published_at', { ascending:false });
+      if (error) throw error;
+      articles = data || [];
+      el('loadingState').hidden = true;
+      if (!articles.length){
+        showEmptyArchive();
+        return;
+      }
+      showArticlesGrid();
+      el('filters').hidden = false;
+      renderChips();
+      renderGrid();
+    } catch(e2){
+      console.warn('טעינת הארכיון נכשלה:', e2);
+      showEmptyArchive();
+    }
   }
 })();
 </script>
