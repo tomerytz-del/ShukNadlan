@@ -147,18 +147,19 @@ async function upgradeAll(jobId, shots, raws) {
     const dataUrl = (buf) => `data:image/jpeg;base64,${buf.toString("base64")}`;
     const tryOnce = async (shot, attempt) => {
       const t0 = Date.now();
-      let out;
+      let score;
       try {
         const r = await call("upgrade", { job_id: jobId, shot, attempt });
         const res = await fetch(r.url);
         if (!res.ok) throw err("upgraded_fetch_failed", `${shot}: ${res.status}`);
-        out = Buffer.from(await res.arrayBuffer());
+        const out = Buffer.from(await res.arrayBuffer());
+        // תמונה שהדפדפן אינו מצליח לפתוח (image_decode) היא כישלון של הנקודה, לא של העבודה
+        score = await page.evaluate(([k, src]) => window.lineScore(k, src), [shot, dataUrl(out)]);
       } catch (e) {
         if (FATAL.has(e.code)) throw e;
         console.log(`  ${shot.padEnd(10)} ניסיון ${attempt}: ${e.code || e.message}`);
         return null;
       }
-      const score = await page.evaluate(([k, src]) => window.lineScore(k, src), [shot, dataUrl(out)]);
       console.log(`  ${shot.padEnd(10)} ניסיון ${attempt}: ${(score * 100).toFixed(0)}% (${Math.round((Date.now() - t0) / 1000)}s)`);
       return score;
     };
@@ -166,9 +167,17 @@ async function upgradeAll(jobId, shots, raws) {
     const queue = [...shots];
     await Promise.all(Array.from({ length: UPGRADE_PARALLEL }, async () => {
       for (let id; (id = queue.shift());) {
-        // הבסיס של הגולמית נבנה פעם אחת, ומשמש את שני הניסיונות
-        await page.evaluate(([k, src]) => window.lineBase(k, src), [id, dataUrl(raws.get(id))]);
-        raws.delete(id);
+        // הבסיס של הגולמית נבנה פעם אחת, ומשמש את שני הניסיונות. גולמית שאינה נפתחת: בלי שדרוג (אין מול
+        // מה למדוד, וחבל על הקריאה), והנקודה ממתינה לבדיקה
+        try {
+          await page.evaluate(([k, src]) => window.lineBase(k, src), [id, dataUrl(raws.get(id))]);
+        } catch (e) {
+          console.log(`  ${id.padEnd(10)} הגולמית לא נפתחה: ${e.message.slice(0, 120)}`);
+          results[id] = { score: null, attempts: 1, pick: 0 };
+          continue;
+        } finally {
+          raws.delete(id);
+        }
         const s1 = await tryOnce(id, 1);
         const s2 = s1 !== null && s1 >= SCORE_MIN ? null : await tryOnce(id, 2);
         const attempts = s1 !== null && s1 >= SCORE_MIN ? 1 : 2;
