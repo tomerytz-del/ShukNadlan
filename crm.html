@@ -4890,6 +4890,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .adm-csv{min-height:44px;background:#0e2a6b;color:#fff;border-color:#0e2a6b}
   .adm-csv:hover{background:#0a1f50;color:#fff;border-color:#0a1f50}
   .adm-stamp{font-size:.7rem;color:var(--txt-faint);margin-inline-start:auto}
+  .adm-stamp.cc-stamp{display:block;margin:0}
+  .adm-period-note{margin:8px 0 0;font-size:.72rem;color:var(--txt-soft)}
+  .adm-period-note[hidden]{display:none}
+  .adm-range{max-width:100%;overflow-x:auto;scrollbar-width:none}
 
   .adm-block{display:flex;flex-direction:column;gap:9px}
   .adm-h{
@@ -8541,6 +8545,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <h2 class="cc-hello" id="ccHello">מרכז הפיקוד</h2>
           <p class="cc-sub" id="ccSub"></p>
         </div>
+        <span class="adm-stamp cc-stamp" id="ccStamp"></span>
         <div class="cc-alert" id="ccAlert" hidden></div>
         <!-- המנטור של מנהל/ת הפלטפורמה - שבועי ועל חריגה (assets/crm-coach.js, docs/coaches.md) -->
         <div id="ccCoach"></div>
@@ -8643,11 +8648,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div class="dp-body" id="dashPanelAdminBody">
           <div class="dp-inner">
             <div class="adm-toolbar">
-              <div class="adm-range" role="group" aria-label="טווח החודשים בדוח">
-                <button type="button" data-months="3">3 חודשים</button>
-                <button type="button" data-months="6" class="is-on">6 חודשים</button>
-                <button type="button" data-months="12">12 חודשים</button>
-              </div>
+              <div class="adm-range" id="adminRange" data-adm-period role="group" aria-label="תקופת הדוח"></div>
               <button type="button" class="adm-refresh" id="adminRefreshBtn">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><polyline points="21 3 21 9 15 9"/></svg>
                 רענון
@@ -8658,6 +8659,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
               </button>
               <span class="adm-stamp" id="adminStamp"></span>
             </div>
+            <p class="adm-period-note" id="adminPeriodNote" hidden></p>
             <div id="adminReport"><div class="empty-state">טוען את נתוני הפלטפורמה…</div></div>
           </div>
         </div>
@@ -8697,12 +8699,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div class="dp-body" id="dashPanelLeadsBody">
           <div class="dp-inner">
             <div class="adm-toolbar">
-              <div class="adm-range" id="leadRange" role="group" aria-label="טווח הימים בדוח הלידים">
-                <button type="button" data-days="7">7 ימים</button>
-                <button type="button" data-days="30" class="is-on">30 יום</button>
-                <button type="button" data-days="90">90 יום</button>
-                <button type="button" data-days="365">שנה</button>
-              </div>
+              <div class="adm-range" id="leadRange" data-adm-period role="group" aria-label="תקופת דוח הלידים"></div>
               <button type="button" class="adm-refresh" id="leadRefreshBtn">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><polyline points="21 3 21 9 15 9"/></svg>
                 רענון
@@ -8747,11 +8744,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div class="dp-body" id="dashPanelOpsBody">
           <div class="dp-inner">
             <div class="adm-toolbar">
-              <div class="adm-range" id="opsRange" role="group" aria-label="טווח הימים בדוח התפעולי">
-                <button type="button" data-days="7">7 ימים</button>
-                <button type="button" data-days="30" class="is-on">30 יום</button>
-                <button type="button" data-days="90">90 יום</button>
-              </div>
+              <div class="adm-range" id="opsRange" data-adm-period role="group" aria-label="תקופת הדוח התפעולי"></div>
               <button type="button" class="adm-refresh" id="opsRefreshBtn">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><polyline points="21 3 21 9 15 9"/></svg>
                 רענון
@@ -8793,12 +8786,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div class="dp-body" id="dashPanelInventoryBody">
           <div class="dp-inner">
             <div class="adm-toolbar">
-              <div class="adm-range" id="invRange" role="group" aria-label="חלון ההשוואה במצבת">
-                <button type="button" data-days="7">7 ימים</button>
-                <button type="button" data-days="30" class="is-on">30 יום</button>
-                <button type="button" data-days="90">90 יום</button>
-                <button type="button" data-days="365">שנה</button>
-              </div>
+              <div class="adm-range" id="invRange" data-adm-period role="group" aria-label="חלון ההשוואה במצבת"></div>
               <button type="button" class="adm-refresh" id="invRefreshBtn">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><polyline points="21 3 21 9 15 9"/></svg>
                 רענון
@@ -8842,12 +8830,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div class="dp-body" id="dashPanelCostsBody">
           <div class="dp-inner">
             <div class="adm-toolbar">
-              <div class="adm-range" id="costsRange" role="group" aria-label="תקופת דוח העלויות">
-                <button type="button" data-period="month" class="is-on">החודש</button>
+              <div class="adm-range" id="costsRange" data-adm-period role="group" aria-label="תקופת דוח העלויות">
                 <button type="button" data-period="last">חודש קודם</button>
-                <button type="button" data-period="3">3 חודשים</button>
-                <button type="button" data-period="6">6 חודשים</button>
-                <button type="button" data-period="12">שנה</button>
                 <button type="button" data-period="custom">טווח</button>
               </div>
               <button type="button" class="adm-refresh" id="costsRefreshBtn">

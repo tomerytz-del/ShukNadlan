@@ -4693,7 +4693,33 @@ function admChart(months, pick, format){
   return wrap;
 }
 
-let adminReportMonths = 6;
+/* ---------- בורר התקופה של מנהל/ת הפלטפורמה ----------
+   תקופה אחת לכל המסכים של הדוחות (לידים, תפעול, מצבת, הדוח החודשי ועלויות),
+   שנשמרת בדפדפן. עד PR 2 של "ניהול הפלטפורמה 2.0" היו כאן בוררים שונים בכל
+   פאנל, ומעבר בין מסכים הראה את אותו מדד על חלונות שונים בלי לומר זאת.
+   מסך שאינו יכול להשתמש בתקופה שנבחרה (הדוח החודשי בנוי מחודשים שלמים,
+   לפחות 3) מציג את הקרובה ואומר זאת. docs/admin-metrics.md */
+const ADMIN_PERIODS = [
+  { key: '7',     label: '7 ימים' },
+  { key: '30',    label: '30 יום' },
+  { key: '90',    label: '90 יום' },
+  { key: '365',   label: 'שנה' },
+  { key: 'month', label: 'החודש' },
+];
+let adminPeriod = (() => {
+  try {
+    const v = localStorage.getItem('admPeriod');
+    return ADMIN_PERIODS.some(p => p.key === v) ? v : '30';
+  } catch (_) { return '30'; }
+})();
+// "החודש" = מהראשון לחודש עד היום, כולל
+function adminPeriodDays(){
+  return adminPeriod === 'month' ? new Date().getDate() : Number(adminPeriod);
+}
+// הדוח החודשי: חודשים שלמים, ו-3 הוא המינימום שהיה בו גם קודם
+function adminPeriodMonths(){
+  return adminPeriod === '365' ? 12 : 3;
+}
 let adminReportBusy = false;
 
 /* ==========================================================================
@@ -5177,7 +5203,7 @@ async function loadAdminReport(){
   if (refreshBtn) refreshBtn.disabled = true;
   host.innerHTML = '<div class="empty-state">טוען את נתוני הפלטפורמה…</div>';
 
-  const { data, error } = await sb.rpc('platform_admin_monthly_report', { p_months: adminReportMonths });
+  const { data, error } = await sb.rpc('platform_admin_monthly_report', { p_months: adminPeriodMonths() });
 
   adminReportBusy = false;
   if (refreshBtn) refreshBtn.disabled = false;
@@ -5211,8 +5237,8 @@ async function loadAdminReport(){
    ה-CRM (שאינו טוען את events.js במכוון). המספר כאן יהיה תמיד **גבוה
    יותר**, והוא הנכון מבין השניים לשאלה "כמה התקינו".
 
-   חלון הזמן נגזר מבורר החודשים של הפאנל, כדי שלא יהיה בורר שני שאומר
-   משהו אחר על אותו מסך. הפרטים: docs/pwa-install.md */
+   חלון הזמן הוא בורר התקופה המשותף (adminPeriodDays), כדי שלא יהיה בורר
+   שני שאומר משהו אחר על אותו מסך. הפרטים: docs/pwa-install.md */
 const PWA_MODE_LABELS = {
   'prompt':     'אנדרואיד / כרום',
   'samsung':    'אנדרואיד - סמסונג (הופנה לכרום)',
@@ -5228,7 +5254,7 @@ async function loadAdminPwaReport(){
   if (!host) return;
 
   const { data, error } = await sb.rpc('platform_pwa_report',
-    { p_days: adminReportMonths * 30 });
+    { p_days: adminPeriodDays() });
 
   const block = admBlock('האפליקציה במסך הבית (PWA)',
     'כמה אנשים ראו את ההצעה להתקין וכמה הגיעו עד הסוף. נספר במסד שלנו ולא ב-GA4, ולכן כולל גם גולשים עם חוסם פרסומות וגם התקנות מתוך ה-CRM.');
@@ -5345,7 +5371,7 @@ async function loadAdminSearchReport(){
   if (!host) return;
 
   const { data, error } = await sb.rpc('platform_search_report',
-    { p_days: adminReportMonths * 30 });
+    { p_days: adminPeriodDays() });
 
   const block = admBlock('מה מחפשים באתר',
     'כל חיפוש באתר, נספר במסד שלנו ולא ב-GA4. השתיים שמובילות לפעולה הן "חיפשו ולא מצאו" ו"תוצאה אחת בלבד": הן מראות איזה מלאי חסר.');
@@ -5513,7 +5539,7 @@ async function loadAdminAreaMisses(){
   const host = document.getElementById('adminReport');
   if (!host) return;
 
-  const { data, error } = await sb.rpc('area_miss_report', { p_days: adminReportMonths * 30 });
+  const { data, error } = await sb.rpc('area_miss_report', { p_days: adminPeriodDays() });
   const block = admBlock('שמות שלא זוהו',
     'שמות מקום שגולשים כתבו באתר או לגבריאלה, ושאינם שכונה או כינוי שאנחנו מכירים - ולכן החיפוש התעלם מהם. אישור ככינוי של שכונה מלמד את האתר ואת גבריאלה לזהות אותו מעכשיו.');
 
@@ -5627,7 +5653,7 @@ async function loadAdminSearchLearning(){
   const host = document.getElementById('adminReport');
   if (!host) return;
 
-  const { data, error } = await sb.rpc('search_learning_report', { p_days: adminReportMonths * 30 });
+  const { data, error } = await sb.rpc('search_learning_report', { p_days: adminPeriodDays() });
   const block = admBlock('מה לומדים מהחיפושים',
     'מה גבריאלה התבקשה למצוא ולא היה במלאי, ומה אנשים עשו אחרי שקיבלו תוצאות - אצלה ובאתר. "ביקוש בלי מלאי" הוא רשימת הנכסים שכדאי להשיג.');
 
@@ -5701,7 +5727,7 @@ async function loadAdminWordMisses(){
   const host = document.getElementById('adminReport');
   if (!host) return;
 
-  const { data, error } = await sb.rpc('search_word_miss_report', { p_days: adminReportMonths * 30 });
+  const { data, error } = await sb.rpc('search_word_miss_report', { p_days: adminPeriodDays() });
   const block = admBlock('מילים שלא זוהו',
     'מאפיינים וסוגי נכס שגולשים ביקשו באתר או מגבריאלה ואין לנו איך לסנן לפיהם - ולכן החיפוש נעשה בלעדיהם. מילה שחוזרת היא בקשה להוסיף אותה לחיפוש (שינוי קוד בליבת החיפוש).');
 
@@ -5755,7 +5781,7 @@ async function loadAdminGabrielaReport(){
   if (!host) return;
 
   const { data, error } = await sb.rpc('platform_gabriela_report',
-    { p_days: adminReportMonths * 30 });
+    { p_days: adminPeriodDays() });
 
   const block = admBlock('פניות לגבריאלה מהאתר',
     'כמה פונים שאינם סוכנים פתחו שיחה עם גבריאלה בוואטסאפ בכל יום, וכמה מהם הגיעו מכפתור באתר. נספר במסד לפי ההודעה שהגיעה בפועל, ולא לפי לחיצה ב-GA4. מי שכתב/ה כמה הודעות נספר/ת פעם אחת.');
@@ -5911,11 +5937,7 @@ function renderAdminReport(report){
   const totals = report.totals || {};
   const queue  = report.untreated || {};
 
-  const stamp = document.getElementById('adminStamp');
-  if (stamp && report.generated_at){
-    stamp.textContent = 'עודכן ' + new Date(report.generated_at)
-      .toLocaleString('he-IL', { dateStyle:'short', timeStyle:'short' });
-  }
+  admStamp(document.getElementById('adminStamp'), report.generated_at);
 
   /* ---- 1. ארבעת המספרים של החודש ---- */
   const tiles = admEl('div', 'adm-tiles');
@@ -6027,6 +6049,9 @@ function renderAdminReport(report){
     ['פילוח מסלולים',            Tiers.label('free') + ' ' + admInt(totals.tier_free) +
                                  ' · ' + Tiers.label('mid') + ' ' + admInt(totals.tier_mid) +
                                  ' · ' + Tiers.label('premium') + ' ' + admInt(totals.tier_premium)],
+    // ‏paying / on_promo - מילון המדדים (20280423090000); עד שהוא רץ, השורה לא מוצגת
+    ...(totals.paying != null ? [['מנויים בתשלום', admInt(totals.paying)
+      + (totals.on_promo != null ? ' · בהטבת ההשקה ' + admInt(totals.on_promo) : '')]] : []),
     ['יועצי משכנתאות רשומים',    admInt(totals.mortgage_advisors)],
     ['הזמנות סוכנים פתוחות',     admInt(totals.pending_invitations)],
     ['נכסים פעילים באתר',        admInt(totals.properties_active) + ' מתוך ' + admInt(totals.properties_total)],
@@ -6096,17 +6121,6 @@ function admQueueTotal(queue){
   return ADM_QUEUE.reduce((sum, item) => sum + (Number(queue[item.key]) || 0), 0);
 }
 
-/* ‏#dashPanelAdmin ולא ‏.adm-range לבדו: פאנל הלידים משתמש באותו רכיב בורר
-   בדיוק, ובורר לא מתוחם היה מסמן את הכפתור הנכון בשני הפאנלים וטוען את
-   הדוח הלא נכון. */
-document.querySelectorAll('#dashPanelAdmin .adm-range button').forEach(btn=>{
-  btn.addEventListener('click', ()=>{
-    adminReportMonths = Number(btn.dataset.months) || 6;
-    document.querySelectorAll('#dashPanelAdmin .adm-range button')
-      .forEach(b => b.classList.toggle('is-on', b === btn));
-    loadAdminReport();
-  });
-});
 document.getElementById('adminRefreshBtn').addEventListener('click', loadAdminReport);
 
 /* ---------- ייצוא פניות היריד (CSV) ----------
@@ -6369,7 +6383,6 @@ function lxStackChart(trend){
   return wrap;
 }
 
-let leadReportDays = 30;
 let leadReportBusy = false;
 
 async function loadLeadReport(){
@@ -6380,7 +6393,7 @@ async function loadLeadReport(){
   if (refreshBtn) refreshBtn.disabled = true;
   host.innerHTML = '<div class="empty-state">טוען את נתוני הלידים…</div>';
 
-  const { data, error } = await sb.rpc('platform_lead_report', { p_days: leadReportDays });
+  const { data, error } = await sb.rpc('platform_lead_report', { p_days: adminPeriodDays() });
 
   leadReportBusy = false;
   if (refreshBtn) refreshBtn.disabled = false;
@@ -6418,11 +6431,7 @@ function renderLeadReport(report){
   const trend    = Array.isArray(report.trend)      ? report.trend      : [];
   const agencies = Array.isArray(report.agencies)   ? report.agencies   : [];
 
-  const stamp = document.getElementById('leadStamp');
-  if (stamp && report.generated_at){
-    stamp.textContent = 'עודכן ' + new Date(report.generated_at)
-      .toLocaleString('he-IL', { dateStyle:'short', timeStyle:'short' });
-  }
+  admStamp(document.getElementById('leadStamp'), report.generated_at);
 
   const leads   = Number(totals.leads) || 0;
   const routed  = (Number(totals.assigned) || 0) + (Number(totals.shelf) || 0);
@@ -6689,14 +6698,6 @@ function renderLeadReport(report){
   dashPanelsMeasure();
 }
 
-document.querySelectorAll('#leadRange button').forEach(btn=>{
-  btn.addEventListener('click', ()=>{
-    leadReportDays = Number(btn.dataset.days) || 30;
-    document.querySelectorAll('#leadRange button')
-      .forEach(b => b.classList.toggle('is-on', b === btn));
-    loadLeadReport();
-  });
-});
 document.getElementById('leadRefreshBtn').addEventListener('click', loadLeadReport);
 
 /* ==========================================================================
@@ -6723,7 +6724,6 @@ const OPS_AREA_LABELS = {
   cost:        'משאבים',
 };
 
-let opsReportDays = 30;
 let opsReportBusy = false;
 
 async function loadOpsReport(){
@@ -6734,7 +6734,7 @@ async function loadOpsReport(){
   if (refreshBtn) refreshBtn.disabled = true;
   host.innerHTML = '<div class="empty-state">טוען את מצב המערכת…</div>';
 
-  const { data, error } = await sb.rpc('platform_ops_report', { p_days: opsReportDays });
+  const { data, error } = await sb.rpc('platform_ops_report', { p_days: adminPeriodDays() });
 
   opsReportBusy = false;
   if (refreshBtn) refreshBtn.disabled = false;
@@ -6766,10 +6766,7 @@ function renderOpsReport(report){
   const findings = Array.isArray(report.findings) ? report.findings : [];
   const resolved = Array.isArray(report.resolved) ? report.resolved : [];
 
-  const stampEl = document.getElementById('opsStamp');
-  if (stampEl) stampEl.textContent = report.generated_at
-    ? 'עודכן ' + new Date(report.generated_at).toLocaleString('he-IL')
-    : '';
+  admStamp(document.getElementById('opsStamp'), report.generated_at);
 
   /* ---- רצועת הסריקה האחרונה ----
      ראשונה על המסך בכוונה. סוכן שהפסיק לרוץ מציג בדיוק אותו מסך כמו
@@ -6975,14 +6972,6 @@ function opsItem(f){
   return item;
 }
 
-document.querySelectorAll('#opsRange button').forEach(btn=>{
-  btn.addEventListener('click', ()=>{
-    opsReportDays = Number(btn.dataset.days) || 30;
-    document.querySelectorAll('#opsRange button')
-      .forEach(b => b.classList.toggle('is-on', b === btn));
-    loadOpsReport();
-  });
-});
 document.getElementById('opsRefreshBtn').addEventListener('click', loadOpsReport);
 
 /* ==========================================================================
@@ -7038,7 +7027,8 @@ const INV_GROUPS = [
     fields: [
       ['agencies', 'משרדים'], ['agencies_new', 'משרדים שהצטרפו בחלון'],
       ['agents', 'סוכנים פעילים'], ['agents_new', 'סוכנים שהצטרפו בחלון'],
-      ['paying', 'במסלול בתשלום'], ['license_verified', 'רישיון מאומת'],
+      ['paying', 'במסלול בתשלום'], ['on_promo', 'בהטבת ההשקה'],
+      ['license_verified', 'רישיון מאומת'],
       ['agents_onboarded', 'השלימו הקמה'], ['agents_closed', 'חשבונות שנסגרו'],
       ['mortgage_advisors', 'יועצי משכנתאות'], ['developers', 'יזמים'],
       ['platform_admins', 'מנהלי פלטפורמה'],
@@ -7047,6 +7037,7 @@ const INV_GROUPS = [
     note: 'כל מה שמגיע מצד המחפשים - בכל הערוצים.',
     fields: [
       ['leads', 'לידים בסך הכול'], ['leads_new', 'לידים בחלון'],
+      ['leads_new_board', 'מהם ממודעות ביד2 ובמדלן'],
       ['leads_open', 'לידים שלא נפתחו'], ['mortgage_leads', 'לידי משכנתא'],
       ['project_leads', 'לידי פרויקטים'], ['rss_leads', 'לידים ממנוע ה-RSS'],
       ['rss_leads_sold', 'לידי RSS שנמכרו'], ['saved_searches', 'חיפושים שמורים פעילים'],
@@ -7091,7 +7082,6 @@ const INV_GROUPS = [
     ] },
 ];
 
-let invReportDays = 30;
 let invReportBusy = false;
 
 async function loadInventoryReport(){
@@ -7103,7 +7093,7 @@ async function loadInventoryReport(){
   host.innerHTML = '<div class="empty-state">טוען את מצבת המערכת…</div>';
 
   const { data, error } = await sb.rpc('platform_inventory_report',
-    { p_days: invReportDays });
+    { p_days: adminPeriodDays() });
 
   invReportBusy = false;
   if (refreshBtn) refreshBtn.disabled = false;
@@ -7129,10 +7119,7 @@ function renderInventoryReport(report){
   host.innerHTML = '';
 
   const days = Number(report.window_days) || 30;
-  const stampEl = document.getElementById('invStamp');
-  if (stampEl) stampEl.textContent = report.generated_at
-    ? 'נכון ל-' + new Date(report.generated_at).toLocaleString('he-IL')
-    : '';
+  admStamp(document.getElementById('invStamp'), report.generated_at);
 
   /* ארבעה מספרי כותרת — אלה שנשאלים בפועל כשמישהו שואל "מה יש לכם" */
   const props  = report.properties    || {};
@@ -7257,14 +7244,6 @@ const INV_VALUE_LABELS = {
   apartment: 'דירה', house: 'בית', penthouse: 'פנטהאוז',
 };
 
-document.querySelectorAll('#invRange button').forEach(btn=>{
-  btn.addEventListener('click', ()=>{
-    invReportDays = Number(btn.dataset.days) || 30;
-    document.querySelectorAll('#invRange button')
-      .forEach(b => b.classList.toggle('is-on', b === btn));
-    loadInventoryReport();
-  });
-});
 document.getElementById('invRefreshBtn').addEventListener('click', loadInventoryReport);
 
 /* ==========================================================================
@@ -7299,7 +7278,9 @@ const COST_SERVICE_OF = new Map(COST_SERVICES.map(s => [s.key, s]));
 const COST_SOURCE_LABEL = { mail: 'מייל', manual: 'ידני', backfill: 'ייבוא' };
 const COST_RATE_KEY = 'shuk_costs_usd_ils';
 
-let costsPeriod = 'month';
+/* התקופה המשותפת (adminPeriod), או אחת משתיים שרק לעלויות יש: חודש קודם
+   וטווח חופשי. ימים מתגלגלים נכתבים '30d'. */
+let costsPeriod = adminPeriod === 'month' ? 'month' : adminPeriod + 'd';
 let costsBusy = false;
 let costsLast = null;      // הדוח האחרון, לבנייה מחדש כשהשער משתנה
 let costsEditId = null;
@@ -7359,6 +7340,16 @@ function costsRangeOf(period){
     const pFrom = new Date(pTo); pFrom.setDate(pFrom.getDate() - days + 1);
     return { from: f, to: t, prevFrom: costYmd(pFrom), prevTo: costYmd(pTo),
              label: f + ' עד ' + t, prevLabel: 'התקופה הקודמת' };
+  }
+  const rolling = /^(\d+)d$/.exec(period || '');
+  if (rolling){
+    const days = Number(rolling[1]);
+    const from = new Date(now); from.setDate(from.getDate() - days + 1);
+    const pTo = new Date(from); pTo.setDate(pTo.getDate() - 1);
+    const pFrom = new Date(pTo); pFrom.setDate(pFrom.getDate() - days + 1);
+    return { from: costYmd(from), to: costYmd(now), prevFrom: costYmd(pFrom), prevTo: costYmd(pTo),
+             label: (ADMIN_PERIODS.find(p => p.key === String(days)) || {}).label || days + ' ימים',
+             prevLabel: 'התקופה שלפני' };
   }
   if (period === 'last'){
     return { from: costYmd(ms(-1)), to: costYmd(me(-1)), prevFrom: costYmd(ms(-2)), prevTo: costYmd(me(-2)),
@@ -7445,10 +7436,7 @@ function renderCostsReport(){
   const sumIls = rows => rows.filter(counted).reduce((s, r) => s + costToIls(r.amount, r.currency), 0);
   const sumCur = (rows, c) => rows.filter(r => counted(r) && r.currency === c).reduce((s, r) => s + Number(r.amount), 0);
 
-  const stampEl = document.getElementById('costsStamp');
-  if (stampEl) stampEl.textContent = report.generated_at
-    ? 'עודכן ' + new Date(report.generated_at).toLocaleString('he-IL')
-    : '';
+  admStamp(document.getElementById('costsStamp'), report.generated_at);
 
   /* ---- 1. ארבעת המספרים ---- */
   const totalNow = sumIls(cur) + adsNow, totalPrev = sumIls(prev) + adsBefore;
@@ -7830,21 +7818,26 @@ async function costsDelete(row){
   loadCostsReport();
 }
 
-document.querySelectorAll('#costsRange button').forEach(btn=>{
-  btn.addEventListener('click', ()=>{
-    costsPeriod = btn.dataset.period || 'month';
-    document.querySelectorAll('#costsRange button')
-      .forEach(b => b.classList.toggle('is-on', b === btn));
-    const custom = document.getElementById('costsCustom');
-    custom.hidden = costsPeriod !== 'custom';
-    if (costsPeriod === 'custom'){
-      const f = document.getElementById('costsFrom'), t = document.getElementById('costsTo');
-      if (!t.value) t.value = costYmd(new Date());
-      if (!f.value){ const d = new Date(); d.setMonth(d.getMonth() - 1); f.value = costYmd(d); }
-    }
-    loadCostsReport();
-  });
+/* כפתורי התקופה המשותפת בפאנל מטופלים ב-adminPeriodSet; כאן רק שני הכפתורים
+   שיש רק לעלויות (חודש קודם, טווח). */
+document.getElementById('costsRange').addEventListener('click', (e)=>{
+  const btn = e.target.closest('button[data-period]');
+  if (!btn) return;
+  costsSetLocal(btn.dataset.period);
 });
+function costsSetLocal(period){
+  costsPeriod = period;
+  document.querySelectorAll('#costsRange button')
+    .forEach(b => b.classList.toggle('is-on', b.dataset.period === period));
+  const custom = document.getElementById('costsCustom');
+  custom.hidden = costsPeriod !== 'custom';
+  if (costsPeriod === 'custom'){
+    const f = document.getElementById('costsFrom'), t = document.getElementById('costsTo');
+    if (!t.value) t.value = costYmd(new Date());
+    if (!f.value){ const d = new Date(); d.setMonth(d.getMonth() - 1); f.value = costYmd(d); }
+  }
+  loadCostsReport();
+}
 document.getElementById('costsCustomGo').addEventListener('click', loadCostsReport);
 document.getElementById('costsRefreshBtn').addEventListener('click', loadCostsReport);
 document.getElementById('costsAddBtn').addEventListener('click', ()=> costsOpenForm(null));
@@ -11622,6 +11615,9 @@ async function loadSubscriptionsAdmin(){
     { key: 'pending',         n: ov.pending,         label: 'בקשות פתוחות', urgent: true },
     { key: 'promo_ending_30', n: ov.promo_ending_30, label: 'הטבות שנגמרות החודש', hot: true },
     { key: 'promo_active',    n: ov.promo_active,    label: 'בתוך תקופת ההתנסות' },
+    // תשלום אמיתי בלבד, בלי ההטבה (docs/admin-metrics.md). ‏undefined עד
+    // שהמיגרציה 20280423090000 רצה, ואז הכפתור לא מוצג
+    ...(ov.paying != null ? [{ key: 'paying', n: ov.paying, label: 'בתשלום' }] : []),
     { key: 'premium',         n: ov.premium,         label: Tiers.label('premium') },
     { key: 'mid',             n: ov.mid,             label: Tiers.label('mid') },
     { key: 'free',            n: ov.free,            label: Tiers.label('free') },
@@ -11798,6 +11794,7 @@ const SUBS_BUCKET_WHAT = {
   premium:         () => 'במסלול ' + Tiers.label('premium'),
   promo_active:    () => 'בתוך תקופת ההתנסות',
   promo_ending_30: () => 'שתקופת ההתנסות שלהם נגמרת החודש',
+  paying:          () => 'שמשלמים על מסלול',
 };
 
 function subsStatButtons(){
@@ -34849,6 +34846,86 @@ function adminPanelEnsureLoaded(id){
   adminPanelsLoaded.add(id);
   ADMIN_PANEL_LOADS[id]();
 }
+
+/* ---------- בורר התקופה המשותף (ADMIN_PERIODS) ----------
+   הכפתורים נבנים בכל [data-adm-period] (לידים, תפעול, מצבת, הדוח החודשי,
+   עלויות), ולחיצה באחד מהם מחליפה את התקופה בכולם. המסך הפתוח נטען מחדש
+   מיד, והאחרים בפעם הבאה שייפתחו (adminPanelsLoaded). בעלויות יש עוד שני
+   כפתורים משלהן (data-period: חודש קודם, טווח), ואותם costsSetLocal מטפלת. */
+const ADMIN_PERIOD_PANELS = ['dashPanelAdmin', 'dashPanelLeads', 'dashPanelOps',
+  'dashPanelInventory', 'dashPanelCosts'];
+function adminPeriodRender(){
+  document.querySelectorAll('[data-adm-period]').forEach(host => {
+    host.querySelectorAll('button[data-adm-key]').forEach(b => b.remove());
+    const costs = host.id === 'costsRange';
+    const frag = document.createDocumentFragment();
+    ADMIN_PERIODS.forEach(p => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.admKey = p.key;
+      b.textContent = p.label;
+      b.classList.toggle('is-on', costs
+        ? costsPeriod === (p.key === 'month' ? 'month' : p.key + 'd')
+        : adminPeriod === p.key);
+      frag.appendChild(b);
+    });
+    host.prepend(frag);
+    host.querySelectorAll('button[data-period]')
+      .forEach(b => b.classList.toggle('is-on', b.dataset.period === costsPeriod));
+  });
+  const note = document.getElementById('adminPeriodNote');
+  if (note){
+    note.hidden = adminPeriod === '90' || adminPeriod === '365';
+    note.textContent = 'הגרפים החודשיים בנויים מחודשים שלמים, ולכן מוצגים בהם '
+      + adminPeriodMonths() + ' החודשים האחרונים.';
+  }
+}
+function adminPeriodSet(key, from){
+  if (!ADMIN_PERIODS.some(p => p.key === key)) return;
+  adminPeriod = key;
+  try { localStorage.setItem('admPeriod', key); } catch (_) {}
+  costsPeriod = key === 'month' ? 'month' : key + 'd';
+  const custom = document.getElementById('costsCustom');
+  if (custom) custom.hidden = true;
+  // לפני הציור: הכפתור שנלחץ מוחלף בו, ואחריו כבר אינו בתוך הפאנל
+  const here = from && from.closest('.dash-panel');
+  adminPeriodRender();
+  ADMIN_PERIOD_PANELS.forEach(id => {
+    if (here && here.id === id) ADMIN_PANEL_LOADS[id]();
+    else adminPanelsLoaded.delete(id);
+  });
+}
+document.addEventListener('click', (e)=>{
+  const b = e.target.closest('[data-adm-period] button[data-adm-key]');
+  if (b) adminPeriodSet(b.dataset.admKey, b);
+});
+adminPeriodRender();
+
+/* ---------- "עודכן לפני X" ----------
+   החותמת שבכל פאנל של דוח (‏.adm-stamp): מתי הנתונים שעל המסך חושבו במסד
+   (generated_at), בזמן יחסי, והשעה המדויקת ב-title. עד PR 2 של "ניהול
+   הפלטפורמה 2.0" כל פאנל כתב שעה מוחלטת בפורמט אחר. מתעדכנת פעם בחצי
+   דקה, ורק כשהלשונית גלויה. */
+function admAgo(at){
+  const min = Math.max(0, Math.floor((Date.now() - at) / 60000));
+  if (min < 1) return 'עודכן עכשיו';
+  if (min < 60) return 'עודכן לפני ' + (min === 1 ? 'דקה' : min + ' דק׳');
+  const h = Math.floor(min / 60);
+  if (h < 24) return 'עודכן לפני ' + (h === 1 ? 'שעה' : h + ' שעות');
+  return 'עודכן ב-' + new Date(at).toLocaleDateString('he-IL');
+}
+function admStamp(el, generatedAt){
+  if (!el) return;
+  const at = generatedAt ? new Date(generatedAt).getTime() : Date.now();
+  el.dataset.at = String(at);
+  el.title = new Date(at).toLocaleString('he-IL');
+  el.textContent = admAgo(at);
+}
+setInterval(()=>{
+  if (document.hidden) return;
+  document.querySelectorAll('.adm-stamp[data-at]')
+    .forEach(el => { el.textContent = admAgo(Number(el.dataset.at)); });
+}, 30000);
 
 /* ‏opts.initial מסמן את הקריאה האחת שאינה לחיצה על מתג התצוגה אלא סוף
    הטעינה של הדשבורד. היא אינה מאפסת את הלשונית ואינה גוללת לראש הדף:
