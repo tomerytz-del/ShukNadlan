@@ -24,10 +24,22 @@ const ADMIN_INBOX_KINDS = {
   hood_draft:     { label:'תיאור שכונה',    acc:'accNeighborhoods' },
   // דיווח על ליד לא תקין שעבר את תקרת הניצול - ההחלטה ב"דיווחי לידים" (docs/lead-refunds.md)
   lead_report:    { label:'דיווח על ליד',   acc:'accLeadReports' },
+  // ארבעת התורים שנכנסו לתיבה במיגרציה 20280430090000. עד שהיא רצה ה-RPC פשוט
+  // אינו מחזיר אותם, והצ'יפים שלהם ריקים - לכן הם כאן לפני המסד (deploy-path)
+  ext_exclusivity:{ label:'בלעדיות חיצונית', acc:'accExtExcl' },
+  suggestion:     { label:'הצעה לשיפור',    acc:'accSuggestions' },
+  tier_request:   { label:'שינוי מסלול',    acc:'accSubscriptions' },
+  // שורה אחת לכל השמות - הדוח עצמו ב"לוח בקרה חודשי" (assets/crm.js, "שמות שלא זוהו")
+  area_miss:      { label:'שמות שלא זוהו',  acc:'dashPanelAdmin' },
 };
 
 let adminInboxKind = null;      // הצ'יפ הנבחר; null = הכל
 let adminInboxBusy = false;
+// הפריט האחרון שנפתח, כדי לסמן את הבא כשחוזרים לתיבה: { key, index }.
+// אם הוא עוד בתיבה (לא טופל) - הוא המסומן; אם יצא - מי שתפס את מקומו
+let adminInboxLast = null;
+
+const inboxKey = row => row.kind + '|' + row.ref_id;
 
 function inboxWaitText(min){
   const m = Math.max(0, Number(min) || 0);
@@ -69,7 +81,20 @@ function inboxRowText(row){
     const n = Number(m.asked) || 0;
     return { title: m.topic || 'נושא', sub: n === 1 ? 'שאלה אחת' : n + ' שאלות' };
   }
-  return { title: row.kind, sub: '' };
+  if (row.kind === 'ext_exclusivity'){
+    return { title: m.agent || 'סוכן/ת', sub: [m.city, m.failed ? 'הקריאה האוטומטית נכשלה' : 'לבדיקה ידנית'].filter(Boolean).join(' · ') };
+  }
+  if (row.kind === 'suggestion'){
+    return { title: m.agent || 'סוכן/ת', sub: m.screen ? 'במסך: ' + m.screen : '' };
+  }
+  if (row.kind === 'tier_request'){
+    return { title: m.agent || 'סוכן/ת', sub: (m.from ? 'מ-' + Tiers.label(m.from) + ' ' : '') + 'ל-' + Tiers.label(m.to) };
+  }
+  if (row.kind === 'area_miss'){
+    const n = Number(m.count) || 0;
+    return { title: n === 1 ? 'שם אחד שלא זוהה' : n + ' שמות שלא זוהו', sub: m.top ? 'המוביל: ' + m.top : '' };
+  }
+  return { title: (ADMIN_INBOX_KINDS[row.kind] || {}).label || 'פריט', sub: '' };
 }
 
 async function loadAdminInbox(){
@@ -126,6 +151,7 @@ function renderAdminInboxChips(c){
       b.addEventListener('click', () => {
         if (adminInboxKind === key) return;
         adminInboxKind = key;
+        adminInboxLast = null;   // הסימון שייך לרשימה שממנה יצאו, לא לסינון אחר
         loadAdminInbox();
       });
       host.appendChild(b);
@@ -135,37 +161,86 @@ function renderAdminInboxChips(c){
 function renderAdminInboxRows(rows){
   const list = document.getElementById('adminInboxList');
   if (!list) return;
+  // הסימון חד-פעמי: נצרך בציור שאחרי החזרה - גם כשהתיבה התרוקנה, אחרת הוא
+  // היה נדבק לפריט שיגיע בעוד שעות
+  const last = adminInboxLast;
+  adminInboxLast = null;
   if (!rows.length){
     list.innerHTML = '<div class="empty-state">' + (adminInboxKind
       ? 'אין כרגע פריטים מהסוג הזה.' : 'אין כרגע שום דבר שמחכה לך. 🎯') + '</div>';
     return;
   }
   list.innerHTML = '';
-  rows.forEach(row => {
-    const def = ADMIN_INBOX_KINDS[row.kind] || { label: row.kind, acc: null };
-    const t = inboxRowText(row);
-    const el = document.createElement('div');
-    el.className = 'inbx-row';
-    const slaH = Math.round((Number(row.sla_minutes) || 0) / 60);
-    el.innerHTML =
-      '<div class="inbx-main">'
-      + '<div class="inbx-kind">' + esc(def.label) + '</div>'
-      + '<div class="inbx-title">' + esc(t.title) + '</div>'
-      + (t.sub ? '<div class="inbx-sub">' + esc(t.sub) + '</div>' : '')
-      + '</div>'
-      + '<span class="inbx-wait ' + inboxWaitClass(row) + '" title="' + esc('זמן היעד: ' + slaH + ' שעות') + '">'
-      +   esc((row.overdue ? 'חרג · ' : '') + inboxWaitText(row.waiting_minutes)) + '</span>';
-    if (def.acc){
-      const open = document.createElement('button');
-      open.type = 'button';
-      open.className = 'inbx-open';
-      open.textContent = 'פתיחה';
-      open.setAttribute('aria-label', 'פתיחת ' + def.label + ': ' + t.title);
-      open.addEventListener('click', () => gotoSection(def.acc));
-      el.appendChild(open);
-    }
+  let nextIdx = -1;
+  if (last){
+    nextIdx = rows.findIndex(r => inboxKey(r) === last.key);
+    if (nextIdx < 0) nextIdx = Math.min(last.index, rows.length - 1);
+  }
+  const tabIdx = Math.max(0, nextIdx);   // roving tabindex: Tab נכנס לשורה אחת, J/K זזים
+  rows.forEach((row, i) => {
+    const el = buildInboxRow(row, () => {
+      adminInboxLast = { key: inboxKey(row), index: i };
+      // התיבה נסגרת ביציאה, כדי שהחזרה אליה (openAcc) תפתח אותה מחדש ותטען
+      // אותה - בלי זה היא נשארת פתוחה, ה-toggle לא יורה והרשימה ישנה
+      const acc = document.getElementById('accAdminInbox');
+      if (acc && acc.open) acc.open = false;
+    });
+    if (i === nextIdx) el.classList.add('is-next');
+    el.tabIndex = i === tabIdx ? 0 : -1;
     list.appendChild(el);
   });
+}
+
+/* שורה אחת - גם לתיבה וגם ל"דורש אותך היום" במרכז הפיקוד. ‏onOpen רץ לפני
+   המעבר למסך. סוג שהאתר אינו מכיר עובר לתיבה עצמה. */
+function buildInboxRow(row, onOpen){
+  const def = ADMIN_INBOX_KINDS[row.kind] || { label: 'פריט', acc: 'accAdminInbox' };
+  const t = inboxRowText(row);
+  const el = document.createElement('div');
+  el.className = 'inbx-row';
+  const slaH = Math.round((Number(row.sla_minutes) || 0) / 60);
+  el.innerHTML =
+    '<div class="inbx-main">'
+    + '<div class="inbx-kind">' + esc(def.label) + '</div>'
+    + '<div class="inbx-title">' + esc(t.title) + '</div>'
+    + (t.sub ? '<div class="inbx-sub">' + esc(t.sub) + '</div>' : '')
+    + '</div>'
+    + '<span class="inbx-wait ' + inboxWaitClass(row) + '" title="' + esc('זמן היעד: ' + slaH + ' שעות') + '">'
+    +   esc((row.overdue ? 'חרג · ' : '') + inboxWaitText(row.waiting_minutes)) + '</span>';
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'inbx-open';
+  open.textContent = 'פתיחה';
+  open.setAttribute('aria-label', 'פתיחת ' + def.label + ': ' + t.title);
+  open.addEventListener('click', () => {
+    if (onOpen) onOpen();
+    gotoSection(def.acc);
+  });
+  el.appendChild(open);
+  return el;
+}
+
+/* מקלדת - התיבה כתור עבודה: J/↓ לבא, K/↑ לקודם, Enter פותח. רק כשהפוקוס
+   על שורה, ולכן הקלדה בשדה (זמן היעד) או בכל מקום אחר ב-CRM אינה נתפסת. */
+function inboxKeydown(e){
+  const row = e.target.closest && e.target.closest('.inbx-row');
+  if (!row || e.target !== row || e.altKey || e.ctrlKey || e.metaKey) return;
+  // ‏e.code ולא e.key: בפריסה עברית J ו-K הם ח ו-ל (כמו הקיצורים ב-crm.js)
+  const k = e.key, c = e.code;
+  if (k === 'Enter'){
+    const open = row.querySelector('.inbx-open');
+    if (open){ e.preventDefault(); open.click(); }
+    return;
+  }
+  const step = (c === 'KeyJ' || k === 'ArrowDown') ? 1
+             : (c === 'KeyK' || k === 'ArrowUp') ? -1 : 0;
+  if (!step) return;
+  const to = step > 0 ? row.nextElementSibling : row.previousElementSibling;
+  if (!to) return;
+  e.preventDefault();
+  row.tabIndex = -1;
+  to.tabIndex = 0;
+  to.focus();
 }
 
 /* "כללי זמן תגובה" - בשעות, לארבעת הסוגים שיש להם תור. admin_sla_set בודקת
@@ -207,5 +282,7 @@ function renderAdminSla(sla){
 (function wireAdminInbox(){
   const acc = document.getElementById('accAdminInbox');
   if (acc) acc.addEventListener('toggle', () => { if (acc.open) loadAdminInbox(); });
+  const list = document.getElementById('adminInboxList');
+  if (list) list.addEventListener('keydown', inboxKeydown);
   if (acc && acc.open) loadAdminInbox();
 })();

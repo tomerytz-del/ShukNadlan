@@ -13,6 +13,9 @@ on:
       - "supabase/functions/join-agency/index.ts"
       - "assets/crm.js"
       - "scripts/pending_invite_test.ts"
+      - "supabase/functions/_shared/invite-token.ts"
+      - "scripts/invite_token_test.ts"
+      - "supabase/migrations/20280429090000_agency_invites_status_and_token_cleanup.sql"
       - ".github/workflows/team_invite.yml"
   push:
     branches: [main]
@@ -27,6 +30,9 @@ on:
       - "supabase/functions/join-agency/index.ts"
       - "assets/crm.js"
       - "scripts/pending_invite_test.ts"
+      - "supabase/functions/_shared/invite-token.ts"
+      - "scripts/invite_token_test.ts"
+      - "supabase/migrations/20280429090000_agency_invites_status_and_token_cleanup.sql"
       - ".github/workflows/team_invite.yml"
   workflow_dispatch:
 
@@ -47,3 +53,5 @@ jobs:
         run: node --experimental-strip-types scripts/team_invite_test.ts
       - name: מוזמן/ת לצוות אינו/ה פותח/ת משרד ריק
         run: node --experimental-strip-types scripts/pending_invite_test.ts
+      - name: אסימון ההזמנה - hash, 7 ימים, התאמת כתובת
+        run: node --experimental-strip-types scripts/invite_token_test.ts

@@ -37,8 +37,8 @@ permissions:
 jobs:
   push:
     runs-on: ubuntu-latest
-    # שלושה ניסיונות של db push, כל אחד עד שתי דקות המתנה לנעילה (ראו "הרצת
-    # המיגרציות"), ודקה ביניהם.
+    # ניסיונות חוזרים של db push עד עשר דקות בסך הכול (ראו "הרצת המיגרציות"),
+    # ועוד מקום לשאר הצעדים.
     timeout-minutes: 15
 
     steps:
@@ -355,21 +355,72 @@ jobs:
           # כשתיים וחצי דקות. statement_timeout במסד הוא שתי דקות, ולכן מיגרציה
           # שפוגשת dump כזה נופלת ב-57014 בלי שהשתנה דבר (2.12.2026, אחרי #1478:
           # ה-dump של PR אחר רץ 23:59:06 עד 00:01:54, וה-alter חיכה מ-23:59:24).
-          # מנסים שוב, רק על ביטול בגלל זמן או נעילה. כל שגיאה אחרת נכשלת מיד.
-          # בטוח לחזור: מיגרציה שנרשמה אינה רצה שוב, והשאר אידמפוטנטיות.
+          # מנסים שוב, רק על ביטול בגלל זמן, נעילה או deadlock. כל שגיאה אחרת
+          # נכשלת מיד. בטוח לחזור: המיגרציה רצה בטרנזקציה אחת ונגללת אחורה
+          # בשלמותה, מיגרציה שנרשמה אינה רצה שוב, והשאר אידמפוטנטיות.
+          #
+          # ‏**lock_timeout של 15 שניות** (19.12.2026, אחרי #1703): בלעדיו ה-alter
+          # חיכה לנעילה עד שתי דקות, וכל אותו זמן **כל שאילתה על הטבלה עמדה
+          # בתור אחריו** - בשלושה ניסיונות, שש דקות שבהן קריאות של
+          # agency_members נתקעו. עם הגבלה, ניסיון שלא קיבל נעילה נכשל ב-55P03
+          # אחרי 15 שניות, משחרר את התור ומנסה שוב. גל של dump-ים חופפים
+          # (22 הרצות בחצי שעה באותו ערב) יכול להחזיק נעילה דקות, ולכן שמונה
+          # ניסיונות: כשמונה דקות, בתוך 16 הדקות שפריסת הפונקציות מחכה.
+          # ‏deadlock (‏40P01) נוסף לרשימה מאותו ערב: גם הוא נגלל אחורה בשלמותו.
+          #
+          # ‏**איך ההגבלה מגיעה למסד** (תוקן 19.12.2026): ‏#1705 ניסתה
+          # ‏`options=-c lock_timeout=15s` במחרוזת החיבור, וה-pooler (‏Supavisor)
+          # **אינו מעביר** פרמטרי התחברות - ‏`show lock_timeout` החזיר 0, ו-db push
+          # רץ בלי הגבלה. פקודת SQL רגילה, לעומת זאת, עוברת ב-pooler כמו כל
+          # שאילתה. לכן בעותק של ה-runner (לא בריפו) כל קובץ מיגרציה מקבל בראשו
+          # ‏`set local lock_timeout = '15s';`.
+          #
+          # ‏**בכל קובץ ולא רק בראשון**, ו-**`set local` ולא `set`** - שניהם נבדקו
+          # מול ה-CLI באותה גרסה (2.117.0) ו-Postgres 16:
+          #   • ‏db push מריץ כל קובץ בטרנזקציה משלו, ו-`set` בקובץ הראשון לא חל
+          #     על השני (ה-alter בשני חיכה לנעילה עד הסוף).
+          #   • ‏`set local` בראש הקובץ: ה-alter נכשל ב-55P03 אחרי הזמן שנקבע,
+          #     הקובץ נגלל אחורה בשלמותו, ובלי נעילה הקובץ רץ כרגיל.
+          #   • ‏`set local` נגמר עם הטרנזקציה. ‏`set` רגיל היה נשאר על חיבור השרת,
+          #     וה-pooler עלול למסור אותו ללקוח אחר (למשל pg_dump) עם 15 שניות.
+          # תופעת לוואי: השורה נרשמת גם ב-`statements` של
+          # ‏supabase_migrations.schema_migrations. זה רישום בלבד; db push משווה
+          # לפי version ולא לפי תוכן.
+          #
+          # קובץ שקובע lock_timeout משלו (‏`set local` בגופו) גובר, כי הוא בא אחרי.
+          PUSH_URL="$SUPABASE_DB_URL"
+          injected=0
+          for f in supabase/migrations/*.sql; do
+            { printf "set local lock_timeout = '15s';\n"; cat "$f"; } > "$f.tmp"
+            mv "$f.tmp" "$f"
+            injected=$((injected + 1))
+          done
+          echo "lock_timeout של 15s בראש $injected קובצי מיגרציה (בעותק של ה-runner)."
+          max=8
+          # ‏8 ניסיונות כי ניסיון שנכשל על נעילה נגמר ב-15 שניות. ‏57014
+          # (‏statement_timeout, שתי דקות) אינו מתקצר מ-lock_timeout, ולכן עליו
+          # לכל היותר שלושה; ובכל מקרה לא מתחילים ניסיון אחרי עשר דקות, כדי
+          # לסיים בתוך ה-timeout של ה-job ו-16 הדקות של פריסת הפונקציות.
           attempt=1
+          stmt_timeouts=0
           while :; do
             set +e
-            supabase db push --db-url "$SUPABASE_DB_URL" $ARGS 2>&1 | tee "$RUNNER_TEMP/db_push.log"
+            supabase db push --db-url "$PUSH_URL" $ARGS 2>&1 | tee "$RUNNER_TEMP/db_push.log"
             code=${PIPESTATUS[0]}
             set -e
             if [ "$code" -eq 0 ]; then break; fi
-            if [ "$attempt" -ge 3 ] || ! grep -Eq 'SQLSTATE (57014|55P03)' "$RUNNER_TEMP/db_push.log"; then
+            if ! grep -Eq 'SQLSTATE (57014|55P03|40P01)' "$RUNNER_TEMP/db_push.log"; then
               exit "$code"
             fi
-            echo "::warning::db push בוטל בגלל זמן או נעילה (ניסיון $attempt מתוך 3). מנסים שוב בעוד דקה."
+            if grep -q 'SQLSTATE 57014' "$RUNNER_TEMP/db_push.log"; then
+              stmt_timeouts=$((stmt_timeouts + 1))
+            fi
+            if [ "$attempt" -ge "$max" ] || [ "$stmt_timeouts" -ge 3 ] || [ "$SECONDS" -ge 600 ]; then
+              exit "$code"
+            fi
+            echo "::warning::db push בוטל בגלל זמן, נעילה או deadlock (ניסיון $attempt מתוך $max). מנסים שוב בעוד 45 שניות."
             attempt=$((attempt + 1))
-            sleep 60
+            sleep 45
           done
 
       - name: מצב המיגרציות אחרי ההרצה

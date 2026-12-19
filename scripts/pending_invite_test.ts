@@ -122,7 +122,7 @@ const step2 = join.indexOf("// --- 2. התאמת אימייל ---");
 const tokenBlock = join.slice(join.indexOf("// --- 1. אסימון הזמנה ---"), step2);
 check("join-agency: אין return של invite_invalid לפני התאמת האימייל", !/status:\s*"invite_invalid"/.test(tokenBlock));
 check("join-agency: invite_invalid מוחזר אחרי הבירור, עם card_waiting",
-  join.indexOf('status: "invite_invalid", ...inviteInvalid') > step2 && /card_waiting/.test(tokenBlock));
+  join.indexOf('status: "invite_invalid", reason: verdict.reason, card_waiting: verdict.card_waiting') > step2);
 check("join-agency: התאמת האימייל דרך sameEmailRows ולא ilike גולמי",
   /ilike\("email", ilikeNarrow\(userEmail\)\)/.test(join) && /sameEmailRows\(candidates, userEmail\)/.test(join));
 const crm = readFileSync("assets/crm.js", "utf8");

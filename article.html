@@ -313,6 +313,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <script defer src="assets/markets.js"></script>
 <script defer src="assets/city-context.js"></script>
 <script defer src="assets/market-text.js"></script>
+<script defer src="assets/market-strips.js"></script>
 </head>
 <body>
 <!-- Google Tag Manager (noscript) -->
@@ -1003,6 +1004,15 @@ function renderMeta(a){
   document.head.appendChild(script);
 }
 
+/* סקריפטי השוק נטענים ב-defer; הניווט מחכה להם, הכתבה עצמה לא. */
+function marketScriptsReady(){
+  if (window.CityContext) return Promise.resolve();
+  return new Promise(resolve => {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resolve, { once: true });
+    else resolve();
+  });
+}
+
 /* ---------- טעינה ----------
    שאילתה אחת מביאה את כל הכתבות המפורסמות לפי הסדר. זה מה שמאפשר גם
    להציג את הכתבה עצמה, גם לדעת מי שכנותיה, וגם לאייש את "כתבות נוספות"
@@ -1020,33 +1030,41 @@ function renderMeta(a){
 
   try{
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const cols = 'id, slug, title, subtitle, category, cover_url, body, author_name, published_at';
+    // השווקים של הכתבות (20280426090000), לניווט ול"כתבות נוספות"
     const { data, error } = await sb
       .from('articles_public')
-      .select('id, slug, title, subtitle, category, cover_url, body, author_name, published_at')
+      .select(cols + ', is_all_markets, market_slugs')
       .order('published_at', { ascending:false })
       .limit(60);
     if (error) throw error;
 
-    const list = data || [];
-    const index = list.findIndex(a => a.slug === key || a.id === key);
-    if (index === -1) throw new Error('not found');
-    const article = list[index];
+    const all = data || [];
+    const article = all.find(a => a.slug === key || a.id === key);
+    if (!article) throw new Error('not found');
 
     renderMeta(article);
     renderHead(article);
     renderBody(article.body);
     renderShare(article);
+    el('loadingState').style.display = 'none';
+    el('articleContent').style.display = 'block';
+
+    // הכתבה עצמה נפתחת תמיד, מכל שוק. השכנות שלה רק מהשוק הפעיל, כדי
+    // שקורא/ת בטבריה לא יקבל/תקבל "הבאה" של עפולה בלבד.
+    await marketScriptsReady();
+    const slug = window.MarketStrips ? MarketStrips.articleMarketOf(window.CityContext).slug : null;
+    const list = slug ? all.filter(a => a === article || MarketStrips.articleInMarket(a, slug)) : all;
+    const index = list.indexOf(article);
     const nav = renderPager(list, index);
     bindNavGestures(nav);
     renderMore(list, index);
-
-    el('loadingState').style.display = 'none';
-    el('articleContent').style.display = 'block';
     bindReadProgress();
   } catch(e){
     console.warn('טעינת הכתבה נכשלה:', e);
     el('loadingState').style.display = 'none';
-    el('notFoundState').style.display = 'block';
+    // כשל בניווט אחרי שהכתבה כבר מוצגת אינו "לא נמצאה"
+    if (el('articleContent').style.display !== 'block') el('notFoundState').style.display = 'block';
   }
 })();
 </script>
