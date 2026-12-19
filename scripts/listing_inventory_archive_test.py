@@ -10,7 +10,7 @@
   - מודעה שירדה וחזרה מקבלת ליד שוב, וחזרה שקדמה לליד אינה פותחת אותו;
   - הניקוי מוחק רק מה שירד לפני יותר משנתיים, ושומר מקור של עותק חי;
   - agent_board_removed_search מחזירה רק מודעות שירדו, בטווח, עם מספר החזרות;
-  - הליבה המשותפת לגבריאלה (20280408090000): שכונה, רחוב, מסחרי רק כשביקשו,
+  - הליבה המשותפת לגבריאלה (20280409090000): שכונה, רחוב, מסחרי רק כשביקשו,
     וסוג בכתיב של האתר משני הצדדים.
 
     python3 scripts/listing_inventory_archive_test.py
@@ -33,7 +33,7 @@ MIGS = ROOT / "supabase/migrations"
 RELISTS = MIGS / "20280205090000_listing_inventory_relists.sql"
 COMMERCIAL = MIGS / "20280323090000_listing_inventory_commercial.sql"
 NEW = MIGS / "20280406090000_listing_inventory_archive.sql"
-CORE = MIGS / "20280408090000_board_removed_search_core.sql"
+CORE = MIGS / "20280409090000_board_removed_search_core.sql"
 CITY = mb.CITY
 AGENT = "00000000-0000-0000-0000-0000000000aa"
 
@@ -237,6 +237,8 @@ def main():
     base.eq(core(f'{{{W},"property_types":["דו משפחתי"]}}'), "a6", "סוג: מקף ורווח הם אותו סוג")
     q(f"update public.listing_inventory set property_type = 'דירה', is_commercial = true where {ref(6)}")
     base.eq(core(f'{{{W},"property_types":["דירה"]}}'), "a4", "ביקשו דירה: לא מודעה מהמדור המסחרי")
+    base.eq(core(f'{{{W},"property_types":["דירה","משרדים"]}}'), "a2,a4",
+            "דירה ומשרדים יחד: המשרד כן, מודעה מסחרית מסוג דירה לא")
     q(f"update public.listing_inventory set is_commercial = false where {ref(6)}")
     base.eq(core(f'{{{W}}}', pick="(select string_agg(k, ',' order by k) from jsonb_object_keys(r->'items'->0) k "
                                   "where k in ('id', 'no_broker', 'relists', 'price_was'))"),

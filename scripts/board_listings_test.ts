@@ -550,7 +550,8 @@ check("כשל בסינון הוא unavailable ולא רשימה לא מסוננ�
   const withRelists = presentBoardListings([{ ...row, relists: 2, price_was: 1350000 }], 1, { buttons: true, removed: true, now });
   check("ההצגה של שירדו נושאת relists ו-price_was ומסבירה אותם",
     !!withRelists && withRelists.listings[0].relists === 2 && withRelists.listings[0].price_was === 1350000 &&
-    /relists/.test(withRelists.note) && /price_was הוא המחיר הראשון/.test(withRelists.note), withRelists);
+    /relists/.test(withRelists.note) && /price_was הוא המחיר הראשון/.test(withRelists.note) &&
+    /neighborhood הוא שם השכונה/.test(withRelists.note) && !/אין שכונה במודעות/.test(withRelists.note), withRelists);
 }
 check("גבריאלה: הפרמטר בכלי ובקריאה", agent.includes("removed_within_days") && agent.includes("removedDays: input.removed_within_days"));
 check("שירדו מהלוח: ביד2 ומדלן בלבד, וכשל הוא unavailable, ויש חזרה לעיר כששם האזור לא זוהה",

@@ -38,6 +38,7 @@ declare
   v_city_ids  uuid[];
   v_types     text[];
   v_site      text[];
+  v_site_comm text[];
   v_hood_ids  uuid[];
   v_hood_txt  text;
   v_street    text[];
@@ -51,7 +52,6 @@ declare
   v_total     int;
   v_from      timestamptz;
   v_land      boolean;
-  v_comm      boolean;
   v_comm_all  boolean;
   v_items     jsonb;
 begin
@@ -121,8 +121,10 @@ begin
   v_land := exists (select 1 from unnest(v_types) t where public.board_listing_kind(t) = 'land');
   -- מסחרי רק כשביקשו סוג מסחרי ("משרדים"), ו"מסחרי" לבד הוא כל מסחרי. מודעה מהמדור
   -- המסחרי מסוג "דירה" אינה עונה למי שביקש דירה.
+  -- כל סוג לחוד: "דירה" ו"משרדים" באותה בקשה אינם פותחים מודעה מסחרית מסוג "דירה"
   v_comm_all := 'מסחרי' = any (v_types);
-  v_comm := v_comm_all or exists (select 1 from unnest(v_types) t where public.listing_type_is_commercial(t));
+  v_site_comm := array(select distinct regexp_replace(public.board_listing_site_type(t), '[^א-תa-zA-Z]', '', 'g')
+                         from unnest(v_types) t where public.listing_type_is_commercial(t));
 
   with hits as (
     select i.*
@@ -140,10 +142,13 @@ begin
                 not i.is_commercial
                 and coalesce(public.board_listing_kind(i.property_type), 'land') <> 'land'
               else
-                ((not i.is_commercial or v_comm)
-                 and (regexp_replace(public.board_listing_site_type(i.property_type), '[^א-תa-zA-Z]', '', 'g') = any (v_site)
-                      or (v_land and public.board_listing_kind(i.property_type) = 'land')))
-                or (v_comm_all and i.is_commercial)
+                case when i.is_commercial then
+                  v_comm_all
+                  or regexp_replace(public.board_listing_site_type(i.property_type), '[^א-תa-zA-Z]', '', 'g') = any (v_site_comm)
+                else
+                  regexp_replace(public.board_listing_site_type(i.property_type), '[^א-תa-zA-Z]', '', 'g') = any (v_site)
+                  or (v_land and public.board_listing_kind(i.property_type) = 'land')
+                end
             end)
        -- עותק כפול מוסתר רק כשהמקור שלו יופיע או עדיין באוויר. is_duplicate אינו
        -- מתאפס, ולכן עותק שהמקור שלו ירד מזמן (או נמחק) הוא הנכס עצמו כאן.
