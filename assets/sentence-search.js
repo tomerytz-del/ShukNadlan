@@ -69,6 +69,7 @@
        ו"פנטהאוז" כבר עומדים בנפרד. בלי ‏url, ולכן נכתב ‎?type=flats‎. */
     { key: 'flats', label: 'דירה', optionLabel: 'כל סוגי הדירות', ptypes: PT.apt.concat(PT.garden, PT.penthouse), residential: true, chipOnly: true },
   ];
+  var TYPED_FLAT = 'flats';   // הסוג ש"דירה" בהקלדה (ו"4 חדרים" בלי סוג) נהפכת אליו
   var TYPE_BY_KEY = {};
   TYPES.forEach(function (t) { TYPE_BY_KEY[t.key] = t; });
   /* חדרים הם של מגורים. משרד עם "3" (המלאכה 21) אינו דירת 3 חדרים, וגם
@@ -169,20 +170,38 @@
         if (al && als.indexOf(al) < 0) als.push(al);
       });
       (g.member_names || []).forEach(function (name) {
-        if (!name) return;
-        var cur = byCity[name] || (byCity[name] = []);
+        // ‏"רם-און" ביישובים, "רם און" בנכס: מקף הוא רווח (‏cityKey), כמו city_name_key במסד
+        var ck = cityKey(name);
+        if (!ck) return;
+        var cur = byCity[ck] || (byCity[ck] = []);
         als.forEach(function (al) { if (cur.indexOf(al) < 0) cur.push(al); });
       });
     });
     return byCity;
   }
+  function cityKey(name) { return SC.areaKey(name); }
   function pushAlias(index, target, al) {
     var k = SC.areaKey(al);
     if (k.length < 2) return;
     index.push({ key: k, target: target, name: false, text: al, words: k.split(' ') });
   }
 
-  function deriveAreas(props, aliases, groups) {
+  /* ‏rows - ‏[{ city, alias }] מ-city_aliases_public ← { מפתח העיר: [כינויים] } */
+  function cityAliasMap(rows) {
+    var by = {};
+    (rows || []).forEach(function (r) {
+      if (!r || !r.city || !r.alias) return;
+      var k = cityKey(r.city);
+      (by[k] = by[k] || []).push(r.alias);
+    });
+    return by;
+  }
+
+  /* ‏cityAliases - כינויי הערים מהמסד ("מבואות גלבוע" ← מבואות הגלבוע), ל-city:
+     של עיר שיש לה נכסים בשוק. **כביטוי שלם בלבד** (‏pushAlias אחרי areaIndex):
+     בתוך האינדקס כל מילה של כינוי הייתה נעשית מילה מזהה, ו"דירה קרובה לפארק"
+     הייתה מצטמצמת למבואות הגלבוע בגלל "פארק תעשיות מבואות גלבוע". */
+  function deriveAreas(props, aliases, groups, cityAliases) {
     var hoods = {}, cities = {};
     (props || []).forEach(function (p) {
       if (p._away) return;   // נכס משוק אחר אינו אזור של השוק הזה (findPlace)
@@ -199,19 +218,24 @@
       if (a && a.alias && a.neighborhood_id) (byHood[a.neighborhood_id] = byHood[a.neighborhood_id] || []).push(a.alias);
     });
     var aliasByCity = groupAliasesByCity(groups);
+    var ownAliases = cityAliasMap(cityAliases);
     var list = Object.keys(hoods).map(function (k) { return hoods[k]; });
     list.forEach(function (a) { a.aliases = byHood[a.key.slice(5)] || []; });
     cityNames.slice(1).forEach(function (c) {
-      list.push({ key: 'city:' + c, label: c, count: cities[c], aliases: aliasByCity[c] || [] });
+      list.push({ key: 'city:' + c, label: c, count: cities[c], aliases: aliasByCity[cityKey(c)] || [] });
     });
     // stop: "בעפולה" הוא כל השוק ולא עפולה עלית (מילה מזהה, SearchCore.areaIndex)
     var index = SC.areaIndex(list.map(function (a) { return { target: a.key, label: a.label, aliases: a.aliases }; }), { stop: [mainCity] });
     // היישוב העיקרי אינו city: (השם שלו הוא "כל השוק"). אם הוא חבר בקבוצה,
     // הכינויים של הקבוצה עדיין מגיעים אליו, בלי שהשם עצמו יגנוב את "כל השוק".
-    if (mainCity && aliasByCity[mainCity] && aliasByCity[mainCity].length &&
+    var mainAliases = mainCity ? aliasByCity[cityKey(mainCity)] : null;
+    if (mainAliases && mainAliases.length &&
         !list.some(function (a) { return a.key === 'city:' + mainCity; })) {
-      aliasByCity[mainCity].forEach(function (al) { pushAlias(index, 'city:' + mainCity, al); });
+      mainAliases.forEach(function (al) { pushAlias(index, 'city:' + mainCity, al); });
     }
+    cityNames.forEach(function (c) {
+      (ownAliases[cityKey(c)] || []).forEach(function (al) { pushAlias(index, 'city:' + c, al); });
+    });
     // נכס בלי שכונה: ‏sales_area דרך אותו מפענח - ונספר באזור שזוהה
     (props || []).forEach(function (p) {
       p._areas = SC.propertyAreas(p, index, hoodKey);
@@ -467,7 +491,12 @@
         if (comm) return t.commercial && t.key !== 'commercial';
         return !t.commercial || t.key === 'commercial';
       }).map(function (t) { return t.key; });
-      if (keys.indexOf(st.type) < 0 && !(comm && st.type === 'commercial')) keys.push(st.type);
+      /* סוג שאינו ברשימה (גולמי, או "כל סוגי הדירות" מהקלדת "דירה") מצטרף אליה.
+         הקבוצה נכנסת לפני "דירה", כדי שהאפשרות המסומנת לא תסתתר בסוף הרשימה */
+      if (keys.indexOf(st.type) < 0 && !(comm && st.type === 'commercial')) {
+        if (typeDef(st.type).chipOnly && keys.indexOf('apt') >= 0) keys.splice(keys.indexOf('apt'), 0, st.type);
+        else keys.push(st.type);
+      }
       list = keys.map(function (k) {
         var t = typeDef(k);
         return { value: k, label: t.optionLabel || t.label, count: count({ type: k }), selected: st.type === k };
@@ -660,6 +689,11 @@
     /* סוג הנכס - מהליבה (‏SC.typeIn), אותן מילים שגבריאלה מתרגמת בהן */
     // ‏C3: משק ונחלה - לפני הליבה, שבה הם "בית"
     var tk = /(^| )[ובלה]?(משק|משקים|נחלה|נחלות)( |$)/.test(t) ? 'farm' : SC.typeIn(t);
+    /* "דירה" בהקלדה היא כל סוגי הדירות (רגילה, גן, גג) - אותה קבוצה של הכפתור
+       "דירות" שמעל התוצאות. כשהייתה apt, "דירה בטבריה" הציג 5 נכסים, הכפתור
+       הבטיח 7 ואף כפתור לא סומן (19.12.2026). באתר בלבד: הליבה והבוטים לא זזו. */
+    /* אבל "דירה בלי גינה" ו"דירה רגילה" מבקשים דווקא את הרגילה */
+    if (tk === 'apt' && !/(^| )(בלי|ללא|לא) (גינה|גן)|רגיל/.test(t)) tk = TYPED_FLAT;
     if (tk) patch.type = tk;
 
     var rest = t;
@@ -674,7 +708,7 @@
     /* ‏"4 חדרים" בלי סוג הוא כמעט תמיד דירה - וכך גם הדוגמה שבאפיון
        ("לשכור 4 חדרים בגבעת המורה" → דירה). על סוג שכבר נבחר ויש לו חדרים
        (בית, דירת גן) זה לא דורס. */
-    if (patch.rooms && !patch.type && (st.type === 'any' || typeDef(st.type).noRooms)) patch.type = 'apt';
+    if (patch.rooms && !patch.type && (st.type === 'any' || typeDef(st.type).noRooms)) patch.type = TYPED_FLAT;
 
     var value = null;
     var mm = rest.match(/(\d+(?:\.\d+)?)\s*(?:מיליון|מליון|מלין|מ(?= |$)|m(?= |$))/);
@@ -726,12 +760,22 @@
     (places || []).forEach(function (pl) {
       // היישוב העיקרי של השוק הוא "הכול" ולא עיר בלי נכסים - גם לפני שהמלאי נטען
       if (pl.here && pl.main) return;
-      var n = norm(pl.name);
-      [n, n.replace(/קריית/g, 'קרית')].forEach(function (v) {
-        if (v.length > bestLen && hasWord(t, v)) { best = pl; bestLen = v.length; }
+      // ‏aliases - כינויי העיר מהמסד ("יבניאל" ← יבנאל), ‏setProperties(extra.cityAliases)
+      [pl.name].concat(pl.aliases || []).forEach(function (name) {
+        var n = norm(name);
+        [n, n.replace(/קריית/g, 'קרית')].forEach(function (v) {
+          if (v.length > bestLen && hasWord(t, v)) { best = pl; bestLen = v.length; }
+        });
       });
     });
     return best;
+  }
+
+  /* כינוי נכנס רק לעיר שכבר ברשימה (‏places ב-markets.js); עיר שאינה בה
+     נשארת לא מזוהה כמו קודם. */
+  function setPlaceAliases(places, rows) {
+    var by = cityAliasMap(rows);
+    (places || []).forEach(function (pl) { pl.aliases = by[cityKey(pl.name)] || []; });
   }
 
   /* מה שהשורה "הבנתי" מוסיפה על עיר שזוהתה בלי נכסים במלאי של הדף.
@@ -741,6 +785,19 @@
     if (count === null || count === undefined) return place.here ? '' : 'מחפשים נכסים ב' + place.name + '…';
     if (!count) return 'אין כרגע נכסים ב' + place.name;
     return (count === 1 ? 'נכס אחד' : count + ' נכסים') + ' ב' + place.name + ' - מחוץ ל' + (marketLabel || 'אזור הזה');
+  }
+
+  /* הקישור לשוק של העיר ("יבנאל" באתר של עפולה ← טבריה והכנרת), לשוק חי בלבד.
+     יש נכסים בעיר - אותו חיפוש שם; אין - אותו חיפוש בלי העיר, כלומר כל השוק
+     ההוא, כדי שהקישור לא יוביל לעוד דף ריק. ‏null כשאין לאן. */
+  function placeLink(place, count, st, areas, ctx) {
+    var m = place && !place.here && place.market;
+    if (!m || !m.live || !m.path) return null;
+    var qs = toParams(count ? st : applyPatch(st, { area: 'all' }), areas, ctx);
+    return {
+      href: m.path + (qs ? '?' + qs : ''),
+      text: (count ? 'לחיפוש הזה באתר של ' : 'לנכסים באתר של ') + m.label,
+    };
   }
 
   /* "הבנתי: שכירות · גבעת המורה · 4 חדרים · עד ₪5,500" - מה שהפירוש שינה,
@@ -1114,7 +1171,7 @@
     areaLabel: areaLabel, matches: matches, filter: filter, applyPatch: applyPatch,
     slotsFor: slotsFor, options: options, nextSlot: nextSlot, slotOrder: slotOrder, stepOf: stepOf,
     nextOpenSlot: nextOpenSlot, SLOT_TITLES: SLOT_TITLES, widenHint: widenHint, rollLabels: rollLabels,
-    parse: parse, compileQuery: compileQuery, parsedNote: parsedNote, placeNote: placeNote, featuresNote: featuresNote, sentenceText: sentenceText,
+    parse: parse, compileQuery: compileQuery, parsedNote: parsedNote, placeNote: placeNote, placeLink: placeLink, setPlaceAliases: setPlaceAliases, featuresNote: featuresNote, sentenceText: sentenceText,
     fromParams: fromParams, resolveArea: resolveArea, joinSpeech: joinSpeech, toParams: toParams, parseRooms: parseRooms,
     advancedFromParams: advancedFromParams, typesLabel: typesLabel, hoodsLabel: hoodsLabel, roomsInLabel: roomsInLabel,
     spokenNumbers: spokenNumbers, applySearchToUrl: applySearchToUrl,
@@ -1168,6 +1225,7 @@
 
     var props = [];
     var aliasList = [];           // ‏neighborhood_aliases מהדף (‏setProperties)
+    var cityAliasList = [];       // ‏city_aliases_public, כינויי עיר על city: ועל places
     var groupList = [];           // ‏city_groups_public, כינויי קבוצה על city:
     var lastMiss = '';            // שם שלא זוהה נרשם פעם אחת ברצף (‏onAreaMiss)
     var lastWordMiss = '';        // וכך גם מילה של מאפיין (‏onWordMiss)
@@ -1554,14 +1612,33 @@
     /* ‏done נקרא אחרי שהנכסים כבר ב-props - והקורא הוא שמחיל את השינוי,
        כדי שהמונה והמפה לא יקפצו קודם לאפס (ו-noteSentenceZero בדף לא
        ירשום חיפוש ריק שלא היה). */
+    var awayTried = null;   // העיר שהטעינה שלה הסתיימה (גם בכשל): עד אז אין מה לומר עליה
+    /* האזור הנוכחי הוא עיר של שוק אחר (‏null אם לא) */
+    function awayPlace() {
+      if (!st.area || st.area.indexOf('text:') !== 0) return null;
+      var name = st.area.slice(5), pl = findPlace(norm(name), opts.places);
+      return pl && !pl.here && norm(pl.name) === norm(name) ? pl : null;
+    }
+    /* מה לומר על החיפוש בעיר הזו ולאן לקשר - לשורה "הבנתי" ולרצועה שמעל
+       התוצאות, מאותו מקום. מהמצב ולא מההקלדה, ולכן גם ‎?q=‎ מקישור מקבל אותו. */
+    function awayInfo() {
+      var pl = awayPlace();
+      if (!pl || awayTried !== pl.name) return null;
+      var n = results().length;
+      return { text: placeNote(pl, n, ctx.marketLabel), link: placeLink(pl, n, st, areas, ctx) };
+    }
+    var awaySeq = 0;   // תשובה של עיר קודמת שחזרה באיחור אינה דורסת את האחרונה
     function loadAway(pl, done) {
-      if (awayFor === pl.name || typeof opts.loadPlace !== 'function') { done(); return; }
+      var seq = ++awaySeq;
+      var fin = function () { if (seq === awaySeq) awayTried = pl.name; done(); };
+      if (awayFor === pl.name || typeof opts.loadPlace !== 'function') { fin(); return; }
       Promise.resolve(opts.loadPlace(pl)).then(function (list) {
+        if (seq !== awaySeq) return;
         props = props.filter(function (p) { return !p._away; }).concat((list || []).map(function (p) {
           return assign(p, { _away: true });
         }));
         awayFor = pl.name;
-      }, function () { /* רשת - נשארים עם אפס, והשורה אומרת "אין כרגע" */ }).then(done);
+      }, function () { /* רשת - נשארים עם אפס, והשורה אומרת "אין כרגע" */ }).then(fin);
     }
 
     /* ---------- השדה החכם ---------- */
@@ -1631,7 +1708,17 @@
           if (parsedText !== text) { submitAfterAway = false; return; }   // הגולש/ת כבר כתב/ה משהו אחר
           change(patch, 'freetext');
           applyFeats();
-          noteEl.textContent = heardAway + '. ' + placeNote(pl, filter(props, st, ctx).length, ctx.marketLabel);
+          var aw = awayInfo() || { text: placeNote(pl, 0), link: null };
+          noteEl.textContent = heardAway + '. ' + aw.text;
+          // הקישור הוא ילד של השורה, ולכן כל textContent הבא מנקה אותו יחד איתה
+          if (aw.link) {
+            var a = document.createElement('a');
+            a.href = aw.link.href;
+            a.textContent = aw.link.text;
+            a.className = 'ss-note-link';
+            noteEl.appendChild(document.createTextNode(' · '));
+            noteEl.appendChild(a);
+          }
           if (submitAfterAway) { submitAfterAway = false; finishSubmit(); }
         });
       } else if (fields.length) {
@@ -2138,14 +2225,17 @@
       results: results,
       areas: function () { return areas; },
       loaded: function () { return loaded; },
+      away: awayInfo,
       /* הנכסים הגיעו: האזורים נגזרים, ‎?q=‎ נפתר לשכונה, והדף מקבל את
          הרשימה המסוננת הראשונה. */
       setProperties: function (list, extra) {
         props = (list || []).slice();
         awayFor = null;
+        awayTried = null;
         if (extra && extra.aliases) aliasList = extra.aliases;
         if (extra && extra.groups) groupList = extra.groups;
-        areas = deriveAreas(props, aliasList, groupList);
+        if (extra && extra.cityAliases) { cityAliasList = extra.cityAliases; setPlaceAliases(opts.places, cityAliasList); }
+        areas = deriveAreas(props, aliasList, groupList, cityAliasList);
         ctx.areaIndex = areas.index;
         loaded = true;
         if (extra && extra.aiIds) ctx.aiIds = extra.aiIds;
@@ -2153,8 +2243,8 @@
         render();
         if (typeof opts.onChange === 'function') opts.onChange(results(), st, 'load');
         // ‏?q=מגדל העמק מקישור: אותה טעינה כמו אחרי הקלדה
-        var q = st.area && st.area.indexOf('text:') === 0 ? findPlace(norm(st.area.slice(5)), opts.places) : null;
-        if (q && !q.here && norm(q.name) === norm(st.area.slice(5))) {
+        var q = awayPlace();
+        if (q) {
           loadAway(q, function () { if (st.area === 'text:' + q.name) change({}, 'load'); });
         }
       },

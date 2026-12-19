@@ -104,6 +104,67 @@ async function run(path: string, status: number, body: unknown, page = FIXTURE):
     && !res.headers.get("Netlify-CDN-Cache-Control"));
 }
 
+/* ‏שוק חי שאינו ברירת המחדל (‏/tiberias): ערי השוק מ-market_cities_public,
+   ואז הנכסים לפי city_id. כל שוק חי חייב להיות ב-config.path. */
+async function runMarket(path: string, cities: unknown, props: unknown, propsStatus = 200): Promise<Response> {
+  calls = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, cache: init?.cache });
+    const isCities = url.includes("/market_cities_public?");
+    return new Response(JSON.stringify(isCities ? cities : props), {
+      status: isCities ? 200 : propsStatus,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+  return await handler(
+    new Request("https://shuknadlan.co.il" + path),
+    { next: async () => new Response(FIXTURE, { headers: { "content-type": "text/html; charset=utf-8" } }) } as never,
+  );
+}
+
+{
+  const TIB_CITY = "7214fb88-79d7-4391-94ee-3b797b535ea3";
+  const res = await runMarket("/tiberias", [{ city_id: TIB_CITY }, { city_id: "bad" }], ROWS);
+  const html = await res.text();
+  check("טבריה: קישורי נכס", (html.match(/href="\/property\?id=/g) || []).length === 3);
+  check("טבריה: ItemList עם שם השוק", html.includes('"name":"נכסים אחרונים בטבריה והכנרת"'));
+  check("טבריה: שתי שאילתות, לפי city_id", calls.length === 2
+    && calls[0].url.includes("market_slug=eq.tiberias")
+    && calls[1].url.includes(`city_id=in.(${TIB_CITY})`)
+    && !calls[1].url.includes("city=in.")
+    && calls.every((c) => c.cache === "manual"), JSON.stringify(calls));
+  check("טבריה: מטמון להצלחה", (res.headers.get("Netlify-CDN-Cache-Control") || "").includes("s-maxage=3600"));
+}
+
+{
+  const res = await runMarket("/tiberias", [], ROWS);
+  const html = await res.text();
+  check("טבריה בלי ערים: בלי רשימה ובלי מטמון", !html.includes("home-ssr") && calls.length === 1
+    && res.headers.get("Netlify-CDN-Cache-Control") === "no-store");
+}
+
+{
+  const res = await runMarket("/tiberias", [{ city_id: "7214fb88-79d7-4391-94ee-3b797b535ea3" }], { message: "x" }, 500);
+  const html = await res.text();
+  check("טבריה, כשל מסד: הדף כמו שהוא, no-store, בלי noindex", !html.includes("home-ssr") && !/noindex/.test(html)
+    && res.headers.get("Netlify-CDN-Cache-Control") === "no-store");
+}
+
+{
+  const res = await runMarket("/haifa", [{ city_id: "751fcf13-a02b-4370-97a5-fc4ec42ea4fe" }], ROWS);
+  const html = await res.text();
+  check("שוק שאינו חי (חיפה): בלי רשימה ובלי שאילתה", !html.includes("home-ssr") && calls.length === 0);
+}
+
+{
+  const { config } = await import("../netlify/edge-functions/home-listings.ts");
+  const paths = new Set((config.path as string[]) || []);
+  const reg = (globalThis as unknown as { ShukMarkets: { list: { path: string; live: boolean; isDefault: boolean }[] } }).ShukMarkets;
+  const missing = reg.list.filter((m) => m.live && !m.isDefault && !paths.has(m.path)).map((m) => m.path);
+  check("כל שוק חי ב-config.path", missing.length === 0, missing.join(", "));
+}
+
 if (failed) {
   console.error(`\n✗ ${failed}`);
   process.exit(1);

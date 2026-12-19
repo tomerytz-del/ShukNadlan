@@ -852,6 +852,14 @@ create table if not exists storage.objects (
   owner uuid,
   created_at timestamptz default now()
 );
+-- מדיניות על storage.objects שנכתבת מחדש קוראת לפונקציות העזר של הדלי (20280318090000 נפלה על
+-- "function storage.foldername(text) does not exist"). אותה התנהגות כמו ב-Supabase.
+create or replace function storage.foldername(name text) returns text[] language sql immutable as $$
+  select (string_to_array(name, '/'))[1:greatest(array_length(string_to_array(name, '/'), 1) - 1, 0)] $$;
+create or replace function storage.filename(name text) returns text language sql immutable as $$
+  select (string_to_array(name, '/'))[array_length(string_to_array(name, '/'), 1)] $$;
+create or replace function storage.extension(name text) returns text language sql immutable as $$
+  select reverse(split_part(reverse(storage.filename(name)), '.', 1)) $$;
 create or replace function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
 create or replace function auth.role() returns text language sql stable as $$ select ''::text $$;
 create or replace function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$;

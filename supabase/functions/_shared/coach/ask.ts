@@ -26,7 +26,7 @@ function anthropic(): Anthropic {
 }
 
 export type AskResult =
-  | { answer: string; remaining: number }
+  | { answer: string; remaining: number; logId?: string }
   | { error: string; status: number; remaining?: number };
 
 type Member = {
@@ -102,9 +102,25 @@ async function loadContext(
   };
 }
 
+/**
+ * שאלה שנאמרה בקול (coach-voice): התשובה תוקרא, ולכן קצרה ובלי מבנה כתוב.
+ * נכנסת לטקסט של השאלה הזו בלבד, לא ל-askSystemPrompt - כדי לא לשבור את המטמון.
+ */
+export function spokenAnswerNote(gender: unknown): string {
+  const address = gender === "male"
+    ? "השואל הוא גבר - לפנות אליו בלשון זכר."
+    : gender === "female"
+    ? "השואלת היא אישה - לפנות אליה בלשון נקבה."
+    : "לשון הפנייה לא ידועה - לנסח בלי פנייה ממוגדרת (\"אפשר לנסות\", \"כדאי לבדוק\").";
+  return "\n\nהשאלה נאמרה בקול, והתשובה תוקרא בקול של המנטור. לענות כמו שמדברים: עד כ-90 מילים, " +
+    "בלי רשימות ממוספרות או תבליטים, בלי כוכביות, בלי סוגריים, בלי אימוג'י ובלי קישורים. " +
+    "בלי שום לוכסן בין מילים (\"הלקוח/ה\" - בשם או בלי מגדר; \"מכירה/השכרה\" - \"מכירה או השכרה\"). " + address;
+}
+
 /* השאלה עצמה. ‏memberId הוא של מי שמחובר/ת - הקורא/ת אחראי/ת לזה. */
 export async function askCoach(
   service: SupabaseClient, memberId: string, kind: CoachKind, rawQuestion: unknown,
+  opts: { voice?: boolean } = {},
 ): Promise<AskResult> {
   if (!Deno.env.get("ANTHROPIC_API_KEY")) return { error: "coach_unavailable", status: 503 };
   if (!["agent", "team", "office"].includes(kind)) return { error: "bad_kind", status: 400 };
@@ -161,7 +177,7 @@ export async function askCoach(
           role: "user",
           content: [
             { type: "text", text: JSON.stringify({ latest_summary: summaryForAsk(ctx.summary), data: ctx.data }) },
-            { type: "text", text: "השאלה: " + question + check.guard },
+            { type: "text", text: "השאלה: " + question + check.guard + (opts.voice ? spokenAnswerNote(me.gender) : "") },
           ],
         },
       ],
@@ -180,15 +196,19 @@ export async function askCoach(
 
   const inputTokens = response.usage.input_tokens + (response.usage.cache_read_input_tokens ?? 0) +
     (response.usage.cache_creation_input_tokens ?? 0);
-  const { error: logErr } = await service.from("coach_questions").insert({
+  // ‏channel רק בשאלה בקול: שאלה מוקלדת נכתבת כמו קודם, גם לפני שהמיגרציה רצה
+  const { data: logRow, error: logErr } = await service.from("coach_questions").insert({
+    ...(opts.voice ? { channel: "voice" } : {}),
     agent_id: me.id, agency_id: me.agency_id, kind, question, answer, gap_topic: raw.gap,
     model: response.model, input_tokens: inputTokens, output_tokens: response.usage.output_tokens,
     // בנפרד, כדי שהערכת העלות (ai_usage_costs) תתמחר מטמון במחיר שלו
     cache_read_tokens: response.usage.cache_read_input_tokens ?? 0,
     cache_write_tokens: response.usage.cache_creation_input_tokens ?? 0,
-  });
+  }).select("id").maybeSingle();
   // יומן שלא נכתב אינו מפיל תשובה שכבר שולמה, אבל המכסה נשענת עליו
   if (logErr) console.error("coach ask log failed", logErr.message);
 
-  return { answer, remaining: Math.max(0, DAILY - Number(used) - 1) };
+  return {
+    answer, remaining: Math.max(0, DAILY - Number(used) - 1), ...(logRow?.id ? { logId: String(logRow.id) } : {}),
+  };
 }

@@ -134,7 +134,7 @@
 /kiryat-shmona    /market-soon    200
 /safed    /market-soon    200
 /golan    /market-soon    200
-/tiberias    /market-soon    200
+/tiberias    /index    200
 /beit-shean    /market-soon    200
 /yokneam    /market-soon    200
 # ‏הכתובת הקודמת (26.9.2026, שעה אחת כ"נפתחים בקרוב") - לשוק ששמו תוקן
@@ -158,6 +158,10 @@
 /n/afula/%D7%A2%D7%A4%D7%95%D7%9C%D7%94-%D7%93%D7%A8%D7%95%D7%9D    /n/afula/%D7%93%D7%A8%D7%95%D7%9D-%D7%94%D7%A2%D7%99%D7%A8    301
 /n/afula/%D7%90%D7%96%D7%95%D7%A8-%D7%AA%D7%A2%D7%A9%D7%99%D7%99%D7%94-%D7%90    /n/afula/%D7%90%D7%96%D7%95%D7%A8-%D7%94%D7%AA%D7%A2%D7%A9%D7%99%D7%99%D7%94    301
 /n/afula/%D7%A0%D7%95%D7%95%D7%94-%D7%99%D7%95%D7%A1%D7%A3    /n/afula/%D7%92%D7%91%D7%A2%D7%AA-%D7%94%D7%9E%D7%95%D7%A8%D7%94    301
+# דף העיר של טבריה. /tiberias הוא דף השוק (index), ולכן הדף יושב תחת
+# /n/tiberias ומשתמש במעטפת של /afula. השורה לפני /n/*: אחרת היא נופלת
+# לדף השכונה. city-hub-page.ts ממלא, ו-neighborhood-page.ts מדלג על הנתיב.
+/n/tiberias    /afula    200
 /n    /neighborhood    200
 /n/    /neighborhood    200
 /n/*    /neighborhood    200
@@ -224,6 +228,8 @@
 /nof-hagalil/דירות-למכירה    /silo    200
 /migdal-haemek/%D7%93%D7%99%D7%A8%D7%95%D7%AA-%D7%9C%D7%9E%D7%9B%D7%99%D7%A8%D7%94    /silo    200
 /migdal-haemek/דירות-למכירה    /silo    200
+/tiberias/%D7%93%D7%99%D7%A8%D7%95%D7%AA-%D7%9C%D7%9E%D7%9B%D7%99%D7%A8%D7%94    /silo    200
+/tiberias/דירות-למכירה    /silo    200
 # ‏יישובי עמק יזרעאל חוץ מעפולה. שוק afula-emek חי.
 /emek-yizrael/%D7%91%D7%AA%D7%99%D7%9D-%D7%95%D7%9E%D7%92%D7%A8%D7%A9%D7%99%D7%9D    /silo    200
 /emek-yizrael/בתים-ומגרשים    /silo    200
@@ -251,6 +257,8 @@
 /nof-hagalil/מתווכים    /brokers    200
 /migdal-haemek/%D7%9E%D7%AA%D7%95%D7%95%D7%9B%D7%99%D7%9D    /brokers    200
 /migdal-haemek/מתווכים    /brokers    200
+/tiberias/%D7%9E%D7%AA%D7%95%D7%95%D7%9B%D7%99%D7%9D    /brokers    200
+/tiberias/מתווכים    /brokers    200
 
 /crm-share    /crm?share=error    303
 

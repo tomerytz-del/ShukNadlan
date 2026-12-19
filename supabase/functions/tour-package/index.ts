@@ -1,0 +1,277 @@
+// הפקה אוטומטית של חבילת הסיורים - שלב 3, עובד הצילום (docs/virtual-tour-360.md, "עובד הצילום").
+//
+// שני סוגי קוראים:
+//   * מנהל/ת פלטפורמה (JWT): start {plan_model_id} - יוצר עבודה ומפעיל את tour_capture.yml.
+//     בשלב הזה אין חיוב ואין כפתור לסוכנים (זה שלב 7), ולכן רק מנהל/ת פלטפורמה.
+//   * העובד ב-GitHub Actions (x-tour-worker-secret = REEL_SITE_SECRET, אותו סוד של עובד הרילס):
+//       job_data {job_id}  - תופס עבודה ב-queued, מריץ את planShots ומחזיר מודל, נקודות וכתובות העלאה חתומות
+//       heartbeat {job_id} - העובד חי
+//       captured {job_id, upgrade} - כל הקבצים בדלי: הפונקציה בודקת שהם שם לפני שהיא מסמנת (עם upgrade - ישר ל-upgrading)
+//       upgrade {job_id, shot, attempt} - שלב 4: פנורמה אחת ל-gpt-image-2, והתוצאה לדלי (pkg/.../up/<job>/)
+//       upgraded {job_id, results} - הציונים של בדיקת הקווים, שהעובד מדד, לכל נקודה
+//       fail {job_id, error} - קוד בלבד
+//
+// הקבצים הולכים ל-pkg/<property_id>/raw/<job_id>/ בדלי property-tours (jobFiles): תיקייה לכל עבודה, כדי
+// שהפקה חדשה לא תדרוס חבילה שכבר באוויר. הפונקציה אינה נוגעת ב-property_virtual_tours.
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "jsr:@supabase/supabase-js@2";
+import { corsHeaders, json, tokensMatch } from "../_shared/property-video.ts";
+import { mfaGate } from "../_shared/mfa-gate.ts";
+import { dispatchWorkflow } from "../_shared/gh-dispatch.ts";
+import { isPlanModel } from "../_shared/plan-model.ts";
+import { planShots, type Shot } from "../_shared/tour-shots.ts";
+import { promptFor, roomNotes, upgradePano } from "../_shared/pano-upgrade.ts";
+
+const BUCKET = "property-tours";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const SHOT_ID = /^[a-z][a-z0-9_]{0,30}$/;
+const CODE = /^[a-z0-9_]{1,40}$/;
+// עובד שלא דיווח דופק כל כך הרבה זמן נחשב מת, ולא חוסם עבודה חדשה לאותו דגם
+const STALE_MS = 15 * 60 * 1000;
+// עבודה שעובד עוד מחזיק: אחת לדגם (האינדקס החלקי tour_package_jobs_one_active מונה את אותם שלושה)
+const ACTIVE = ["queued", "capturing", "upgrading"];
+// שלב 4: מתחת לציון הזה בבדיקת הקווים הפנורמה ממתינה לבדיקה ידנית. העובד מחזיק את אותו סף (SCORE_MIN)
+// כדי להחליט על ניסיון שני; ההחלטה מה ממתין לבדיקה היא כאן.
+const SCORE_MIN = 0.7;
+// ומעל זה בבדיקת הנוף (פיקסלים ב-512x256 של אזור שהומצא על קיר חלק) - גם. העובד מחזיק את אותו סף (VIEW_MAX)
+const VIEW_MAX = 120;
+
+// deno-lint-ignore no-explicit-any
+type Sb = any;
+
+function isWorker(req: Request): boolean {
+  const secret = Deno.env.get("REEL_SITE_SECRET") || "";
+  return secret.length >= 32 && tokensMatch(req.headers.get("x-tour-worker-secret") || "", secret);
+}
+
+/** הקבצים של עבודה: נקודה -> נתיב בדלי, ו-"top" לתמונה מלמעלה. מקור אחד לשמות, ל-job_data ול-captured */
+function jobFiles(propertyId: string, jobId: string, shots: { id: string }[]): Record<string, string> {
+  return Object.fromEntries([...shots.map((s) => s.id), "top"].map((n) => [n, rawFile(propertyId, jobId, n)]));
+}
+const rawFile = (propertyId: string, jobId: string, name: string) => `pkg/${propertyId}/raw/${jobId}/${name}.jpg`;
+const upDir = (propertyId: string, jobId: string) => `pkg/${propertyId}/up/${jobId}`;
+
+/** הפנורמה המשודרגת: ניסיון ראשון <shot>.jpg, שני <shot>-2.jpg. ליד הגולמיות, בתיקייה של העבודה */
+function upFile(propertyId: string, jobId: string, shot: string, attempt: number): string {
+  return `${upDir(propertyId, jobId)}/${shot}${attempt === 2 ? "-2" : ""}.jpg`;
+}
+
+/** הנתיבים מתוך paths שאינם בתיקייה, או שהם בה בגודל אפס. null = הדלי לא ענה */
+async function missingFiles(sb: Sb, dir: string, paths: string[]): Promise<string[] | null> {
+  const { data: list, error } = await sb.storage.from(BUCKET).list(dir, { limit: 200 });
+  if (error) return null;
+  const have = new Set((list || []).filter((f: { metadata?: { size?: number } }) => (f.metadata?.size ?? 0) > 0).map((f: { name: string }) => `${dir}/${f.name}`));
+  return paths.filter((p) => !have.has(p));
+}
+
+/** עבודה פעילה עוברת ל-failed עם קוד. filter מצמצם (לפי id, או עבודות מתות של דגם) */
+// deno-lint-ignore no-explicit-any
+function failJobs(sb: Sb, code: string, filter: (q: any) => any) {
+  return filter(sb.from("tour_package_jobs").update({ status: "failed", error: code, updated_at: new Date().toISOString() })
+    .in("status", ACTIVE));
+}
+
+async function start(sb: Sb, req: Request, body: Record<string, unknown>) {
+  const auth = req.headers.get("Authorization");
+  if (!auth) return json({ error: "unauthorized" }, 401);
+  const { data: u } = await sb.auth.getUser(auth.replace(/^Bearer\s+/i, ""));
+  if (!u?.user) return json({ error: "unauthorized" }, 401);
+  const mfa = await mfaGate(auth);
+  if (mfa) return json({ error: mfa.error }, mfa.status);
+  const { data: member, error: mErr } = await sb.from("agency_members").select("id, is_platform_admin, active")
+    .eq("user_id", u.user.id).eq("active", true).eq("is_platform_admin", true).limit(1).maybeSingle();
+  if (mErr) return json({ error: "db_error" }, 500);
+  if (!member?.active || !member?.is_platform_admin) return json({ error: "forbidden" }, 403);
+
+  const mid = String(body.plan_model_id || "");
+  if (!UUID.test(mid)) return json({ error: "missing_fields" }, 400);
+  const { data: m, error } = await sb.from("plan_models").select("id, status, property_id, archived_at").eq("id", mid).maybeSingle();
+  if (error) return json({ error: "db_error" }, 500);
+  if (!m) return json({ error: "not_found" }, 404);
+  if (m.status !== "ready" || m.archived_at) return json({ error: "model_not_ready" }, 409);
+  if (!m.property_id) return json({ error: "model_without_property" }, 409);
+
+  const cutoff = new Date(Date.now() - STALE_MS).toISOString();
+  await failJobs(sb, "stale", (q) => q.eq("plan_model_id", mid).or(`heartbeat_at.lt.${cutoff},and(heartbeat_at.is.null,created_at.lt.${cutoff})`));
+  const { data: job, error: iErr } = await sb.from("tour_package_jobs")
+    .insert({ property_id: m.property_id, plan_model_id: mid, created_by: member.id }).select("id").single();
+  if (iErr) return json({ error: iErr.code === "23505" ? "job_running" : "db_error" }, iErr.code === "23505" ? 409 : 500);
+
+  const d = await dispatchWorkflow("tour_capture.yml", { job_id: job.id }, Deno.env.get("GH_TOUR_REF") || "main");
+  if (!d.ok) {
+    console.error("tour-package dispatch:", d.error);
+    await failJobs(sb, "dispatch_failed", (q) => q.eq("id", job.id));
+    return json({ error: "dispatch_failed" }, 502);
+  }
+  return json({ ok: true, job_id: job.id });
+}
+
+async function jobData(sb: Sb, jobId: string) {
+  const { data: job, error } = await sb.from("tour_package_jobs").select("id, status, property_id, plan_model_id")
+    .eq("id", jobId).maybeSingle();
+  if (error) return json({ error: "db_error" }, 500);
+  if (!job) return json({ error: "not_found" }, 404);
+  // כל עבודה נשלחת לעובד פעם אחת; עבודה שהעובד שלה מת מסומנת stale ב-start הבא
+  if (job.status !== "queued") return json({ error: "job_not_queued", status: job.status }, 409);
+
+  const { data: m, error: mErr } = await sb.from("plan_models").select("id, model, settings, views, lights").eq("id", job.plan_model_id).maybeSingle();
+  if (mErr) return json({ error: "db_error" }, 500);
+  const fail = async (code: string, status = 422) => {
+    await failJobs(sb, code, (q) => q.eq("id", jobId));
+    return json({ error: code }, status);
+  };
+  if (!m || !isPlanModel(m.model)) return await fail("bad_model");
+  const settings = { ...(m.settings || {}) };
+  // הנוף מהחלונות לפי עיר הנכס, כמו ש-tour3d.js עושה בדפדפן (העובד אינו מריץ את tour3d.js)
+  if (!settings.city) {
+    const { data: p } = await sb.from("properties").select("city").eq("id", job.property_id).maybeSingle();
+    if (p?.city) settings.city = p.city;
+  }
+  const plan = planShots(m.model, settings);
+  if (!plan.shots.length) return await fail("no_shots");
+  if (plan.shots.some((s) => !SHOT_ID.test(s.id))) return await fail("bad_shot_id");
+
+  // תפיסה מותנית: שני עובדים שקראו יחד - רק אחד מצליח
+  const now = new Date().toISOString();
+  const { data: claimed, error: cErr } = await sb.from("tour_package_jobs")
+    .update({ status: "capturing", heartbeat_at: now, updated_at: now, shots: plan.shots, unreached: plan.unreached, city: settings.city || null })
+    .eq("id", jobId).eq("status", "queued").select("id");
+  if (cErr) return json({ error: "db_error" }, 500);
+  if (!claimed?.length) return json({ error: "job_not_queued" }, 409);
+
+  const files = jobFiles(job.property_id, jobId, plan.shots);
+  const bucket = sb.storage.from(BUCKET);
+  const names = Object.keys(files);
+  const signed = await Promise.all(names.map((n) => bucket.createSignedUploadUrl(files[n], { upsert: true })));
+  const uploads: Record<string, string> = {};
+  for (let i = 0; i < names.length; i++) {
+    if (signed[i].error || !signed[i].data) return await fail("sign_failed", 500);
+    uploads[names[i]] = signed[i].data.signedUrl;
+  }
+  return json({ model: m.model, settings, views: m.views || [], lights: m.lights || [], shots: plan.shots, unreached: plan.unreached, uploads });
+}
+
+// עם upgrade: true העבודה עוברת ישר ל-upgrading ונשארת פעילה (האינדקס, הדופק, stale). בלי - captured, ושם היא נגמרת.
+async function captured(sb: Sb, jobId: string, upgrade: boolean) {
+  const { data: job, error } = await sb.from("tour_package_jobs").select("id, status, property_id, shots").eq("id", jobId).maybeSingle();
+  if (error) return json({ error: "db_error" }, 500);
+  if (!job) return json({ error: "not_found" }, 404);
+  if (job.status !== "capturing") return json({ error: "job_not_capturing", status: job.status }, 409);
+  const files = jobFiles(job.property_id, jobId, job.shots || []);
+  const gone = await missingFiles(sb, files.top.slice(0, files.top.lastIndexOf("/")), Object.values(files));
+  if (!gone) return json({ error: "storage_error" }, 500);
+  const missing = Object.keys(files).filter((n) => gone.includes(files[n]));
+  if (missing.length) return json({ error: "files_missing", missing }, 422);
+  const now = new Date().toISOString();
+  const { error: uErr } = await sb.from("tour_package_jobs")
+    .update({ status: upgrade ? "upgrading" : "captured", captured_at: now, heartbeat_at: now, updated_at: now, error: null })
+    .eq("id", jobId).eq("status", "capturing");
+  if (uErr) return json({ error: "db_error" }, 500);
+  return json({ ok: true });
+}
+
+// שלב 4: פנורמה אחת, ניסיון אחד. העובד קורא לזה במקביל (כמה נקודות יחד) ומחכה לתשובה: ~60 שניות.
+// שני הניסיונות נושאים את העובדות מהמודל (roomNotes): בריצה הראשונה על דירה 19 (19.12.2026) ניסיון בלי
+// עובדות הפך מראה לחלון ועבר את בדיקת הקווים. ניסיון שני הוא הגרלה נוספת, וההחלטה מתי היא של העובד.
+// attempt קובע רק את שם הקובץ.
+async function upgrade(sb: Sb, jobId: string, body: Record<string, unknown>) {
+  const shotId = String(body.shot || ""), attempt = Number(body.attempt);
+  if (!SHOT_ID.test(shotId) || (attempt !== 1 && attempt !== 2)) return json({ error: "missing_fields" }, 400);
+  const key = Deno.env.get("OPENAI_API_KEY");
+  if (!key) return json({ error: "openai_not_configured" }, 503);
+  const { data: job, error } = await sb.from("tour_package_jobs").select("id, status, property_id, shots, city").eq("id", jobId).maybeSingle();
+  if (error) return json({ error: "db_error" }, 500);
+  if (!job) return json({ error: "not_found" }, 404);
+  if (job.status !== "upgrading") return json({ error: "job_not_upgrading", status: job.status }, 409);
+  const shot = ((job.shots || []) as Shot[]).find((s) => s.id === shotId);
+  if (!shot) return json({ error: "bad_shot" }, 400);
+  // נקודה מעבודה שצולמה לפני שלב 4 אין לה ספירת פתחים, ובלי העובדות אין שדרוג: מצלמים מחדש
+  if (!shot.openings) return json({ error: "shot_missing_openings" }, 409);
+
+  const { data: raw, error: dErr } = await sb.storage.from(BUCKET).download(rawFile(job.property_id, jobId, shot.id));
+  if (dErr || !raw) return json({ error: "raw_missing" }, 422);
+  // העיר נקבעה ב-job_data, אותה עיר שממנה Plan3D צייר את הנוף בגולמית
+  const out = await upgradePano(new Uint8Array(await raw.arrayBuffer()), promptFor(shot.id, job.city || "", roomNotes(shot, job.shots as Shot[])), key);
+  if (!out.ok) return json({ error: out.error }, 502);
+  const path = upFile(job.property_id, jobId, shot.id, attempt);
+  const { error: upErr } = await sb.storage.from(BUCKET).upload(path, out.bytes, { contentType: "image/jpeg", upsert: true });
+  if (upErr) return json({ error: "upload_failed" }, 500);
+  return json({ ok: true, url: sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl });
+}
+
+type Result = { score: number | null; view: number | null; attempts: number; pick: number; review: boolean };
+
+/** הציונים מהעובד: לכל נקודה {score, view, attempts, pick}. נבדק שכל נקודה מופיעה, שהערכים בטווח ושהתמונה שנבחרה
+ * בדלי. מה ממתין לבדיקה ידנית נקבע כאן (SCORE_MIN), לא אצל העובד */
+async function upgraded(sb: Sb, jobId: string, body: Record<string, unknown>) {
+  const { data: job, error } = await sb.from("tour_package_jobs").select("id, status, property_id, shots").eq("id", jobId).maybeSingle();
+  if (error) return json({ error: "db_error" }, 500);
+  if (!job) return json({ error: "not_found" }, 404);
+  if (job.status !== "upgrading") return json({ error: "job_not_upgrading", status: job.status }, 409);
+  const ids: string[] = ((job.shots || []) as Shot[]).map((s) => s.id);
+  const raw = body.results && typeof body.results === "object" ? body.results as Record<string, Record<string, unknown>> : {};
+  if (Object.keys(raw).length !== ids.length || !ids.every((id) => raw[id] && typeof raw[id] === "object")) return json({ error: "bad_results" }, 400);
+  const results: Record<string, Result> = {};
+  for (const id of ids) {
+    const r = raw[id], attempts = Number(r.attempts), pick = Number(r.pick), score = Number(r.score);
+    if (![1, 2].includes(attempts) || ![0, 1, 2].includes(pick) || pick > attempts) return json({ error: "bad_results" }, 400);
+    if (pick && !(score >= 0 && score <= 1)) return json({ error: "bad_results" }, 400);
+    // view חסר אצל עובד שקדם לבדיקת הנוף: נשפט רק לפי הקווים
+    const view = r.view == null ? null : Number(r.view);
+    if (pick && view !== null && !(Number.isInteger(view) && view >= 0)) return json({ error: "bad_results" }, 400);
+    // בלי תמונה אין מה לפרסם: נקודה כזו תמיד ממתינה לבדיקה
+    results[id] = pick
+      ? { score: Math.round(score * 1000) / 1000, view, attempts, pick, review: score < SCORE_MIN || (view !== null && view >= VIEW_MAX) }
+      : { score: null, view: null, attempts, pick, review: true };
+  }
+  const dir = upDir(job.property_id, jobId);
+  const wanted = ids.filter((id) => results[id].pick).map((id) => upFile(job.property_id, jobId, id, results[id].pick));
+  const gone = await missingFiles(sb, dir, wanted);
+  if (!gone) return json({ error: "storage_error" }, 500);
+  if (gone.length) return json({ error: "files_missing", missing: gone.map((p) => p.slice(dir.length + 1)) }, 422);
+  const now = new Date().toISOString();
+  const { error: uErr } = await sb.from("tour_package_jobs")
+    .update({ status: "upgraded", upgrade: results, upgraded_at: now, updated_at: now, error: null })
+    .eq("id", jobId).eq("status", "upgrading");
+  if (uErr) return json({ error: "db_error" }, 500);
+  return json({ ok: true, review: ids.filter((id) => results[id].review) });
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders() });
+  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  let body: Record<string, unknown>;
+  try {
+    body = await req.json();
+  } catch {
+    return json({ error: "bad_json" }, 400);
+  }
+  const action = String(body.action || "");
+  if (action === "start") return await start(sb, req, body);
+
+  if (!isWorker(req)) return json({ error: "unauthorized" }, 401);
+  const jobId = String(body.job_id || "");
+  if (!UUID.test(jobId)) return json({ error: "missing_fields" }, 400);
+  switch (action) {
+    case "job_data":
+      return await jobData(sb, jobId);
+    case "heartbeat": {
+      const { error } = await sb.from("tour_package_jobs").update({ heartbeat_at: new Date().toISOString() }).eq("id", jobId).in("status", ["capturing", "upgrading"]);
+      return error ? json({ error: "db_error" }, 500) : json({ ok: true });
+    }
+    case "captured":
+      return await captured(sb, jobId, body.upgrade === true);
+    case "upgrade":
+      return await upgrade(sb, jobId, body);
+    case "upgraded":
+      return await upgraded(sb, jobId, body);
+    case "fail": {
+      const code = String(body.error || "");
+      const { error } = await failJobs(sb, CODE.test(code) ? code : "worker_failed", (q) => q.eq("id", jobId));
+      return error ? json({ error: "db_error" }, 500) : json({ ok: true });
+    }
+    default:
+      return json({ error: "unknown_action" }, 400);
+  }
+});

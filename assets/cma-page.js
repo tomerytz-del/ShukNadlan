@@ -41,9 +41,7 @@ function plural(n, one, many, countText){
   /* השיתוף: הקישור לדף עצמו - בניגוד לבדיקה התכנונית, את הדוח הזה שולחים
      ללקוח/ה. בלי מספרים בטקסט: הם בדף, עם ההסבר שלידם. */
   function wireActions(r){
-    const s = r.subject || {};
-    const what = [s.title, [s.address, s.city].filter(Boolean).join(', ')].filter(Boolean)[0] || 'הנכס';
-    const text = 'דוח השוואת שוק (CMA) ל' + what + ':\n' + location.href;
+    const text = cmaShareText(r, location.href);
     const msg = document.getElementById('cpMsg');
     const say = t => { msg.textContent = t; };
 
@@ -100,7 +98,7 @@ function plural(n, one, many, countText){
     state.hidden = true;
     document.getElementById('cpActions').hidden = false;
     const s = (data.report && data.report.subject) || {};
-    document.title = 'דוח השוואת שוק' + (s.address ? ' - ' + s.address : '') + ' | שוק נדל״ן';
+    document.title = cmaReportName(data.report) + (s.address ? ' - ' + s.address : '') + ' | שוק נדל״ן';
     wireActions(data.report || {});
   }
 

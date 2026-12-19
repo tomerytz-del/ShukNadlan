@@ -28,7 +28,6 @@
 
   var PDF_BASE = '/vendor/pdfjs-dist@6.5.438/';   // אותה גרסה כמו ב-assets/tour3d.js
   var UP_SITE = 'https://up.intertown.co.il/afl/public';
-  var STALE_DAYS = 90;
   var AFULA_CODE = 7700;   // סמל היישוב בלמ"ס, כפי שהוא חוזר משכבת המגרשים
   var SAVE_FAILED = 'השמירה לא הצליחה. נסה/י שוב בעוד רגע.';
 
@@ -109,7 +108,7 @@
   function create(opts){
     var PS = root.PlanningSheet;
     var save = opts.save, onChange = opts.onChange || function(){};
-    var saved = null;      // { sheet, built_main, built_service, saved_at }
+    var saved = null;      // { sheet, built_main, built_service, saved_at, office } - office: הדף של עמית/ה במשרד
     var draft = null;      // מה שהוקלד במחשבון: { area, main, service } כמחרוזות
     var uploading = false;
     var el = null, ctx = null;   // איפה מצויר, ועל איזו חלקה: { gush, helka, areaSqm }
@@ -126,11 +125,6 @@
     function set(row){
       saved = row && row.sheet ? row : null;
       draft = null;
-    }
-
-    function sheetIsStale(sheet){
-      var t = sheet.issued ? Date.parse(sheet.issued) : NaN;
-      return isFinite(t) && Date.now() - t > STALE_DAYS * 86400000;
     }
 
     function uploadHtml(replace){
@@ -221,8 +215,9 @@
       var deposited = (sh.deposited || []).map(function(p){ return p.plan; }).filter(Boolean);
       return '<div class="psu-card"><p class="psu-title">זכויות בנייה</p>' +
         '<p class="psu-sub">מדף המידע התכנוני' + (sh.issued ? ' שהופק ב-' + esc(heDate(sh.issued)) : '') + '</p>' +
+        (saved.office ? '<p class="psu-note">הדף הועלה בידי מישהו מהצוות במשרד. השטח הבנוי שתזינו נשמר לכם בלבד.</p>' : '') +
         (head ? '<p class="psu-sub">' + esc(head) + '</p>' : '') +
-        (sheetIsStale(sh) ? '<div class="psu-notice">הדף הופק לפני יותר מ-' + STALE_DAYS + ' יום. תוכניות משתנות - כדאי להפיק דף עדכני.</div>' : '') +
+        (PS.isStale(sh) ? '<div class="psu-notice">הדף הופק לפני יותר מ-' + PS.STALE_DAYS + ' יום. תוכניות משתנות - כדאי להפיק דף עדכני.</div>' : '') +
         '<div class="psu-rights">' + (rows || '<p class="psu-sub">לא חולצו זכויות מהדף הזה.</p>') + '</div>' +
         (flags.indexOf('sum_mismatch') !== -1 ? '<div class="psu-notice">בדף, העיקרי ועוד השירות אינם שווים לסה"כ. כדאי לוודא מול הוועדה איזה מספר קובע.</div>' : '') +
         (deposited.length ? '<div class="psu-notice">לפי הדף יש תוכניות בהפקדה: ' + esc(deposited.join(', ')) + '. הן עשויות לשנות את הזכויות.</div>' : '') +

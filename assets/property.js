@@ -430,11 +430,19 @@ function attachHeroVideo(main, videoSrc, poster){
   if (document.body?.classList?.contains('lux')) return;   // דף התצוגה: הגלריה מוסתרת, ואין טעם להוריד סרטון שלא נראה
   main.classList.add('bento-video');
   const v = document.createElement('video');
-  v.dataset.pendingSrc = videoSrc;
   v.preload = 'none';
   v.autoplay = false;
   v.muted = true;
-  v.loop = true;
+  // סרטון לרוחב של המערכת מתנגן פעם אחת, מושתק ומעצמו (setupHeroSound), ובזמן הניגון התגיות
+  // של הדף יורדות ממנו (‏vid-on). בסופו הן חוזרות, ולכן אין לולאה: לולאה הייתה מסתירה אותן לתמיד.
+  const wide = isWideVideo(videoSrc);
+  if (wide) main.classList.add('is-wide');
+  // בטלפון ובטאבלט: הגרסה הקלה (‏…-m.mp4, ‏720p, כעשירית מהגודל), כי הסרטון יורד בלי לחיצה.
+  // סרטון שהופק לפני שהיא נוספה אין לו אחת: השגיאה מחזירה למלאה וממשיכה לנגן.
+  const light = wide && matchMedia('(max-width: 1024px)').matches ? lightVideoSrc(videoSrc) : '';
+  v.dataset.pendingSrc = light || videoSrc;
+  if (light) v.dataset.fullSrc = videoSrc;   // setupHeroSound חוזר אליה כשהקלה חסרה
+  v.loop = !wide;
   v.playsInline = true;
   v.setAttribute('aria-label', 'סרטון הנכס');
   v.style.visibility = 'hidden';
@@ -464,13 +472,21 @@ function attachHeroVideo(main, videoSrc, poster){
   };
   if (isReelVideo(videoSrc)) portrait();
   v.addEventListener('loadedmetadata', ()=>{ if (v.videoHeight > v.videoWidth) portrait(); });
+  if (wide){
+    const off = ()=> main.classList.remove('vid-on');
+    v.addEventListener('pause', off);
+    v.addEventListener('ended', off);
+  }
   v.addEventListener('playing', ()=>{
+    if (wide) main.classList.add('vid-on');
     /* פריים אמיתי: הווידאו מכסה את הפלייסהולדר. ה-img נשאר ב-DOM.
        הסרה שלו לפני הפריים מוסרת את מועמד ה-LCP, והפסקה
        #planningSummary (שנכתבת אחר כך) תופסת את מקומו. */
     v.style.visibility = '';
     const shot = (main.querySelector && main.querySelector('img[data-lcp]')) || img;
-    if (shot && main.classList.contains('is-portrait')){
+    // סרטון שנכנס שלם (רילס או סרטון לרוחב): השער שמאחוריו הופך לרקע מטושטש במקום רצועות.
+    if (shot && (main.classList.contains('is-portrait') || wide)){
+      shot.classList.add('bento-video-bg');
       shot.style.filter = '';
       shot.style.transform = '';
     }
@@ -669,6 +685,30 @@ function setupHeroSound(){
   const video = heroVideoEl;
   const pending = video.dataset.pendingSrc || '';
   let started = false;
+  // inView מתעדכן ב-observer שבסוף. בלי IntersectionObserver אין מי שעוצר מחוץ למסך, ולכן השער נחשב גלוי
+  const hasIO = 'IntersectionObserver' in window;
+  let inView = false, armed = false;
+  const onScreen = ()=> inView || !hasIO;
+  // גרסה קלה שחסרה (סרטון שהופק לפניה): עוברים למלאה. ממשיכים לנגן רק אם הניגון התחיל וה-observer
+  // היה משאיר אותו רץ (עם קול, או במסך ובלשונית גלויה); אחרת רק ה-src מוחלף וההתחלה הבאה מנגנת
+  // את המלאה - 404 שהגיע אחרי שגללו לא מתחיל ניגון מחוץ למסך. (לא video.paused: ב-Chrome הוא
+  // כבר true בתוך ה-error.) ה-error נורה לפני הדחייה של play(), ולכן handedOff מעודכן כש-begin
+  // תופס אותה. בלי מחווה ניגון עם קול נחסם - ואז מושתק, ואם גם זה נחסם, חוזרים ל"לא התחיל".
+  const full = video.dataset.fullSrc || '';
+  let handedOff = false;   // ה-error לקח את הניגון לידיו
+  if (full){
+    video.addEventListener('error', ()=>{
+      handedOff = started && (!video.muted || (onScreen() && !document.hidden));
+      const at = video.currentTime || 0;   // שגיאת רשת באמצע: ממשיכים מאותו רגע ולא מההתחלה
+      video.src = full;
+      if (at > 0) video.addEventListener('loadedmetadata', ()=>{ video.currentTime = at; }, { once: true });
+      if (!handedOff) return;
+      video.play().catch(()=>{
+        video.muted = true;
+        video.play().catch(()=>{ started = false; paint(); });
+      });
+    }, { once: true });
+  }
 
   const ensureSrc = ()=>{
     if (pending && !video.getAttribute('src')) video.src = pending;
@@ -686,7 +726,9 @@ function setupHeroSound(){
     btn.setAttribute('aria-pressed', String(!video.muted));
     btn.title = video.muted ? 'השמעת הקול' : 'השתקה';
   };
-  const begin = ()=>{
+  // auto: התחלה בלי לחיצה (סרטון לרוחב). אם הדפדפן חוסם אותה (מצב חיסכון באייפון), חוזרים
+  // בשקט למצב "לא התחיל", והלחיצה הראשונה מתחילה כרגיל - בלי פקדי נגן מעל פריים ריק.
+  const begin = (auto)=>{
     if (started) return;
     ensureSrc();
     started = true;
@@ -694,7 +736,12 @@ function setupHeroSound(){
     video.setAttribute('aria-label', 'סרטון הנכס - מנגן מושתק');
     paint();
     const played = video.play();
-    if (played && played.catch) played.catch(()=>{ video.controls = true; video.style.visibility = ''; });
+    if (!played || !played.catch) return;
+    played.catch(()=>{
+      if (handedOff) return;   // הגרסה הקלה חסרה, וה-error שלמעלה כבר עבר למלאה
+      if (auto === true){ started = false; paint(); return; }
+      video.controls = true; video.style.visibility = '';
+    });
   };
 
   const toggle = ()=>{
@@ -759,7 +806,15 @@ function setupHeroSound(){
     }
   }
 
-  const arm = ()=> ensureSrc();
+  // סרטון לרוחב של המערכת מתחיל מעצמו, מושתק (החלטת תומר, 14.12.2026). heroVideoSource כבר
+  // החזיר null ב-reduced-motion, ב-Save-Data וב-2G, ולכן כאן אין סרטון בכלל במקרים האלה.
+  // רק כשהשער במסך ובלשונית גלויה: אחרת הקובץ יורד בשביל מי שכבר גלל, וה-observer
+  // (שמתעלם עד שהניגון התחיל) לא היה עוצר אותו. אחרת - מתחיל בכניסה הראשונה למסך.
+  const autoStart = ()=>{
+    if (armed && inView && !document.hidden && isWideVideo(pending)) begin(true);
+  };
+  const arm = ()=>{ armed = true; ensureSrc(); autoStart(); };
+  document.addEventListener('visibilitychange', autoStart);
   const schedule = ()=>{
     if (window.requestIdleCallback) window.requestIdleCallback(arm, { timeout: 4000 });
     else setTimeout(arm, 2000);
@@ -768,14 +823,16 @@ function setupHeroSound(){
   else window.addEventListener('load', schedule, { once: true });
 
   /* סרטון שממשיך לרוץ אחרי שגללו ממנו הוא סוללה וגלישה שנשרפות על משהו
-     שאיש לא רואה. רק אחרי שהניגון התחיל, ורק כשהוא מושתק. בלי זה הגלריה
-     הייתה מנגנת מעצמה ברגע שהשער נראה. */
-  if (!('IntersectionObserver' in window)) return;
+     שאיש לא רואה. רק אחרי שהניגון התחיל, ורק כשהוא מושתק. לפני ההתחלה הוא
+     מתחיל מעצמו רק סרטון לרוחב של המערכת (autoStart); כל סרטון אחר מחכה ללחיצה. */
+  if (!hasIO) return;
   new IntersectionObserver((entries)=>{
     for (const entry of entries){
-      if (!started || !video.muted) continue;
-      if (entry.isIntersecting) video.play().catch(()=>{});
-      else video.pause();
+      inView = entry.isIntersecting;
+      if (!started){ autoStart(); continue; }
+      if (!video.muted) continue;
+      if (!inView) video.pause();
+      else if (!video.ended) video.play().catch(()=>{});
     }
   }, { threshold: 0.15 }).observe(video);
 }
@@ -821,6 +878,15 @@ let panelVideoEl = null;
 // רילס בתבנית D (1080x1920) - הקבצים שהמערכת שומרת בשם ‎marketing-reel-…‎.
 function isReelVideo(src){
   return /\/marketing-reel-[^/?#]*\.mp4(?:[?#]|$)/i.test(String(src || ''));
+}
+// סרטון לרוחב של המערכת (תבנית HyperFrames, 1920x1080) - ‎marketing-wide-…‎. כמו הרילס, הוא
+// נושא בתוך הפריים מחיר, כיתובים ופס סוכן/ת, ולכן נכנס שלם ולא נחתך (docs/property-marketing-video.md).
+function isWideVideo(src){
+  return /\/marketing-wide-[^/?#]*\.mp4(?:[?#]|$)/i.test(String(src || ''));
+}
+// הגרסה הקלה של סרטון לרוחב יושבת ליד המלאה (‏reel-producer, ‏reelPaths): ‎…-m.mp4‎.
+function lightVideoSrc(src){
+  return String(src || '').replace(/\.mp4(?=[?#]|$)/i, '-m.mp4');
 }
 
 function renderVideoPanel(embed, poster){
@@ -943,10 +1009,12 @@ function loadPannellum(){
   return pannellumPromise;
 }
 
-/* פנורמה מורשית: קובץ בדלי ‎property-tours‎ (שהסוכן/ת העלה/תה), או פנורמת הדמיה
-   שנוצרה מהמודל התלת-ממדי ויושבת באתר עצמו ב-‎/assets/tour-pano/‎ */
+/* פנורמה מורשית: קובץ בדלי ‎property-tours‎ (שהסוכן/ת העלה/תה), או קובץ של חבילת סיורים
+   שהופקה מהמודל התלת-ממדי: בדלי תחת ‎pkg/<property_id>/‎ (שם כותב רק service_role).
+   docs/virtual-tour-360.md */
 function tourPanoFile(url, ext){
-  return new RegExp('^/assets/tour-pano/[\\w.-]+\\.' + ext + '$').test(url);
+  return url.startsWith(TOUR_PUBLIC_PREFIX) &&
+    new RegExp('^pkg/[0-9a-f-]{36}/[\\w.-]+\\.' + ext + '$').test(url.slice(TOUR_PUBLIC_PREFIX.length));
 }
 function tourAssetOk(url){
   return url.startsWith(TOUR_PUBLIC_PREFIX) || tourPanoFile(url, 'jpg');
@@ -1107,7 +1175,7 @@ async function loadVirtualTour(p, rowP){
   }
 }
 
-/* פתיח הסיור: intro ב-property_virtual_tours. רק קבצים שלנו (/assets/tour-pano/), והיעד
+/* פתיח הסיור: intro ב-property_virtual_tours. רק קבצים של חבילה (tourPanoFile), והיעד
    באחוזים מתמונת החזית (x, y לפינה, w, h לגודל), כי התמונה נפרסת באותו יחס 16:9 של הבמה */
 function sanitizeTourIntro(raw){
   if (!raw || typeof raw !== 'object') return null;
@@ -3971,11 +4039,12 @@ var AFULA_HOOD_SLUGS = {
   'רובע יזרעאל': 'רובע-יזרעאל'
 };
 
-/* עפולה מובילה לדף העיר, בכל סוג עסקה. אותו נתיב כמו cityCrumbPath ב-og-tags.ts. */
+/* עפולה מובילה ל-/afula, וטבריה ל-/n/tiberias. אותו נתיב כמו cityCrumbPath ב-og-tags.ts. */
 function cityCrumbPath(p){
   var city = String((p && p.city) || '').trim();
-  if (city !== 'עפולה') return '';
-  return '/afula';
+  if (city === 'עפולה') return '/afula';
+  if (city === 'טבריה') return '/n/tiberias';
+  return '';
 }
 
 /* פירור גלוי. אותו סדר כמו BreadcrumbList: האתר, העיר, השכונה, המודעה.

@@ -57,6 +57,7 @@ function jsonResponse(body: unknown): Response {
 /* ‏משרד אחד בעיר של שוק ברירת המחדל, עם סוכן/ת פעיל/ה. */
 globalThis.fetch = (async (input: RequestInfo | URL) => {
   const url = String(input);
+  if (url.includes("/agencies?")) return jsonResponse([{ id: "a1", slug: "office", name: "משרד", city_id: "c1" }]);
   if (url.includes("market_cities_public")) return jsonResponse([{ city_id: "c1", market_slug: "afula-emek" }]);
   if (url.includes("service_markets")) return jsonResponse([{ id: "m1", agency_id: "a1", service_markets: [] }]);
   if (url.includes("agency_members_public")) return jsonResponse([{ agency_id: "a1", active: true }]);
@@ -79,6 +80,7 @@ const OFFICES = [
   { id: "afula", slug: "emek", name: "משרד בעמק", city_id: AFULA },
   { id: "nat", slug: "kfar-yona", name: "משרד בנתניה", city_id: NETANYA },
   { id: "covers", slug: "covers-emek", name: "משרד שמכסה את העמק", city_id: NETANYA },
+  { id: "office-decl", slug: "office-decl", name: "הצהרת המשרד", city_id: NETANYA, service_markets: ["afula-emek"] },
   { id: "empty", slug: "no-staff", name: "בלי סוכן", city_id: AFULA },
   { id: DEMO, slug: "demo-office-play-review", name: "משרד הדגמה", city_id: AFULA },
 ];
@@ -90,6 +92,7 @@ const STAFF = [
   { agency_id: "afula", active: true },
   { agency_id: "nat", active: true },
   { agency_id: "covers", active: true },
+  { agency_id: "office-decl", active: true },
   { agency_id: DEMO, active: true },
 ];
 const MARKETS = [
@@ -99,7 +102,7 @@ const MARKETS = [
   { id: "m-d", agency_id: DEMO, service_markets: ["afula-emek"] },
 ];
 const filtered = filterDefaultMarketOffices(OFFICES, CITIES, STAFF, MARKETS).map((r) => r.slug);
-check("סינון השוק כמו הדף", filtered.join(",") === "emek,covers-emek");
+check("סינון השוק כמו הדף", filtered.join(",") === "emek,covers-emek,office-decl");
 const staffDown = filterDefaultMarketOffices(OFFICES, CITIES, null, MARKETS).map((r) => r.slug);
 check("כשל צוות אינו מוחק משרד", staffDown.includes("no-staff")
   && staffDown.includes("emek")
@@ -108,6 +111,7 @@ check("כשל צוות אינו מוחק משרד", staffDown.includes("no-staff
 
 globalThis.fetch = (async (input: RequestInfo | URL) => {
   const url = String(input);
+  if (url.includes("/agencies?")) return jsonResponse(OFFICES);
   if (url.includes("market_cities_public")) return jsonResponse(CITIES);
   if (url.includes("service_markets")) return jsonResponse(MARKETS);
   if (url.includes("agency_members_public")) return jsonResponse(STAFF);
@@ -116,8 +120,8 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 const filteredHtml = await (await handler(new Request("https://shuknadlan.co.il/agencies"), context())).text();
 const filteredGraph = JSON.parse(filteredHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)![1]);
 const filteredItems = filteredGraph["@graph"][2].itemListElement as { name: string; url: string }[];
-check("הרשימה ב-JSON-LD בלי נתניה ובלי הדגמה", filteredItems.map((i) => i.name).join(",") === "משרד בעמק,משרד שמכסה את העמק"
-  && filteredGraph["@graph"][2].numberOfItems === 2
+check("הרשימה ב-JSON-LD בלי נתניה ובלי הדגמה", filteredItems.map((i) => i.name).join(",") === "משרד בעמק,משרד שמכסה את העמק,הצהרת המשרד"
+  && filteredGraph["@graph"][2].numberOfItems === 3
   && !filteredHtml.includes("kfar-yona")
   && !filteredHtml.includes("demo-office-play-review")
   && !filteredHtml.includes("no-staff"));

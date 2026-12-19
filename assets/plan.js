@@ -84,8 +84,14 @@
 
   function render(link, s, reason){
     if (!s) {
+      // GovMap לא מצא, אבל דף מידע שכבר נשמר לגוש ולחלקה של הקישור אינו תלוי בו:
+      // הזכויות מוצגות מתחת להודעה (16712/155, ‏16.12.2026 - הדף נשמר והוסתר)
+      const parcel = notFoundParcel(link);
       app.innerHTML = '<div class="card"><h1>' + esc(label(link)) + '</h1>' +
-        '<p class="sub">' + esc(notFoundText(link, reason)) + '</p></div>';
+        '<p class="sub">' + esc(notFoundText(link, reason)) + '</p>' +
+        (parcel ? '<p class="sub">זכויות הבנייה למטה הן מדף המידע התכנוני שנשמר לגוש ' + esc(parcel.gush) +
+          ' חלקה ' + esc(parcel.helka) + ', ואינן תלויות ב-GovMap.</p></div><div id="sheetBox"></div>' : '</div>');
+      if (parcel) sheetUi.mount(document.getElementById('sheetBox'), parcel);
       return;
     }
     const withSheet = sheetAllowed(link, s);
@@ -120,6 +126,7 @@
           'ולפעמים דמי היתר. כדאי לבדוק בנסח טאבו.</div>' : '') +
       '</div>' +
       ((plans || detailed) ? '<div class="card"><p class="sec-title">תוכניות החלות במקום</p>' + detailed + plans + '</div>' : '') +
+      '<div id="nearbyBox">' + nearbyHtml() + '</div>' +
       (withSheet ? '<div id="sheetBox"></div>' : '') +
       actionsHtml(shareState.text) +
       '<p class="note">המידע כללי, מבוסס על GovMap (המרכז למיפוי ישראל) ומבא"ת, ואינו תחליף לבדיקה מול הוועדה המקומית לתכנון ובנייה. ' +
@@ -127,6 +134,47 @@
         ' ואינו קובע זכות משפטית. ' : '') +
       'כל זכויות היוצרים שמורות למרכז למיפוי ישראל.</p>';
     if (withSheet) sheetUi.mount(document.getElementById('sheetBox'), sheetParcel(s));
+    loadNearby(s);
+  }
+
+  /* ---------- תוכניות בסביבה (‏assets/plan-nearby.js) ----------
+     נטען מ-XPlan אחרי שהדף כבר מוצג, פעם אחת לטעינה. כשל - החלק אינו מוצג.
+     ‏undefined: עוד לא התחיל; 'loading'; ‏null: נכשל; אחרת { active, approved, more }. */
+  let nearby;
+
+  function loadNearby(s){
+    if (nearby !== undefined || !window.PlanNearby || s.lat == null || s.lng == null) return;
+    nearby = 'loading';
+    const onParcel = (s.plans || []).map(p => p.number).concat(s.detailed || []);
+    PlanNearby.query(s.lat, s.lng)
+      .then(f => { nearby = PlanNearby.pick(f, onParcel); })
+      .catch(err => { console.warn('XPlan nearby:', err); nearby = null; })
+      .then(() => {
+        const box = document.getElementById('nearbyBox');
+        if (box) box.innerHTML = nearbyHtml();
+        refreshShare();
+      });
+  }
+
+  function monthYear(ms){
+    return ms ? new Date(ms).toLocaleDateString('he-IL', { month: '2-digit', year: 'numeric' }) : '';
+  }
+
+  function nearbyHtml(){
+    if (!nearby) return '';
+    const title = '<p class="sec-title">תוכניות בסביבה (עד ' + PlanNearby.RADIUS_M + " מ')</p>";
+    if (nearby === 'loading') return '<div class="card">' + title + '<p class="sub">בודקת במינהל התכנון…</p></div>';
+    const item = p => '<div class="plan"><div class="plan-num">' + esc(p.name || p.number) + '</div>' +
+      '<div class="plan-meta">' + esc([p.status, p.name ? p.number : '',
+        p.date ? (p.dated === 'approval' ? 'אושרה ' : 'עודכנה ') + monthYear(p.date) : ''].filter(Boolean).join(' · ')) + '</div>' +
+      (p.url ? '<a href="' + esc(p.url) + '" target="_blank" rel="noopener">התוכנית במבא"ת</a>' : '') + '</div>';
+    const group = (head, list) => list.length ? '<p class="sub"><b>' + head + '</b></p>' + list.map(item).join('') : '';
+    const body = nearby.active.length || nearby.approved.length
+      ? group('בתהליך', nearby.active) + group('מאושרות, עם אישור או עדכון בשלוש השנים האחרונות', nearby.approved) +
+        (nearby.more ? '<p class="sub">ועוד ' + nearby.more + ' תוכניות - במבא"ת.</p>' : '')
+      : '<p class="sub">לא נמצאו ברדיוס הזה תוכניות בתהליך, או מאושרות שאושרו או עודכנו בשלוש השנים האחרונות.</p>';
+    return '<div class="card">' + title + body +
+      '<p class="sub">מתוך XPlan של מינהל התכנון: תוכניות מקוונות בלבד, בלי תוכניות ארציות ותוכניות לעיר כולה.</p></div>';
   }
 
   /* ---------- שיתוף והורדה ----------
@@ -149,6 +197,10 @@
     if (plans.length) lines.push('', 'תוכניות:', ...plans);
     if ((s.plans || []).some(p => p.notice)) {
       lines.push('', 'יש הודעה לפי סעיף 77-78: ייתכנו מגבלות על היתרים באזור עד שהתוכנית תאושר או תבוטל.');
+    }
+    if (nearby?.active?.length) {
+      lines.push('', 'תוכניות בתהליך בסביבה (עד ' + PlanNearby.RADIUS_M + " מ'):",
+        ...nearby.active.slice(0, 3).map(p => '• ' + (p.name || p.number) + ' (' + p.status + ')'));
     }
     if (sheetAllowed(link, s)) lines.push(...sheetUi.shareLines());
     lines.push('', 'המידע כללי, מבוסס על GovMap (המרכז למיפוי ישראל) ומבא"ת, ואינו תחליף לבדיקה מול הוועדה המקומית לתכנון ובנייה.',
@@ -216,30 +268,52 @@
      sheet), והשרת בודק שהדף שייך לחלקה של הקישור. ‏docs/govmap.md. */
   const PSU = window.PlanningSheet && window.PlanningSheetUI || null;   // עותק ישן של plan.html במטמון - בלי הרכיב
   let sheetOn = false;   // השרת מכיר את הפעולה sheet, והתוצאה של הקישור כבר שמורה
+  let sheetSaved = false;   // ויש דף שמור לחלקה של הקישור
   const sheetUi = PSU ? PSU.create({
     save: payload => call('sheet', payload),
     // הסיכום לשיתוף כולל את הזכויות ואת "נשאר לבנות", ולכן הקישורים מתעדכנים איתם
-    onChange(){
-      if (!shareState) return;
-      const href = shareHrefs(shareState.text = shareText(shareState.link, shareState.s));
-      const wa = app.querySelector('.act-wa'), mail = app.querySelector('.act-mail');
-      if (wa) wa.href = href.wa;
-      if (mail) mail.href = href.mail;
-    },
+    onChange: refreshShare,
   }) : null;
+
+  /* הטקסט לשיתוף אחרי שינוי שלא מצייר את הדף מחדש (זכויות, תוכניות בסביבה) */
+  function refreshShare(){
+    if (!shareState) return;
+    const href = shareHrefs(shareState.text = shareText(shareState.link, shareState.s));
+    const wa = app.querySelector('.act-wa'), mail = app.querySelector('.act-mail');
+    if (wa) wa.href = href.wa;
+    if (mail) mail.href = href.mail;
+  }
 
   /* תשובה של open/complete. שרת מלפני המיגרציה אינו מחזיר את המפתח, ואז החלק
      הזה של הדף פשוט אינו מוצג. */
   function takeSheet(res){
     if (!sheetUi || !res || !('sheet' in res)) return;
     sheetOn = true;
+    sheetSaved = !!(res.sheet && res.sheet.sheet);   // אותה בדיקה של set ברכיב
     sheetUi.set(res.sheet);
+  }
+
+  /* "לא נמצא" עם דף שמור: החלקה מהקישור עצמו. רק כשיש דף - בלי GovMap אין
+     עיר לבדוק (‏sheetAllowed), והשרת שומר דף רק כשהליבה זיהתה דף של עפולה. */
+  function notFoundParcel(link){
+    if (!sheetOn || !sheetSaved) return null;
+    const gush = nz(link.gush), helka = nz(link.helka);
+    return /^\d+$/.test(gush) && /^\d+$/.test(helka) ? { gush, helka, areaSqm: null } : null;
   }
 
   function sheetAllowed(link, s){
     return !!(sheetOn && s && s.gush && s.helka && PSU.isAfula(link.city, s.settlement_code));
   }
+  /** גוש/חלקה להשוואה: הקישור שומר את מה שהוקלד ("016712"), GovMap מחזיר מספר */
+  function nz(v){ return String(v == null ? '' : v).replace(/^0+/, ''); }
   function sheetParcel(s){ return { gush: s.gush, helka: s.helka, areaSqm: s.area_sqm }; }
+
+  /* הנקודה, ל"תוכניות בסביבה" (‏summary.ts שומר אותה, כדי שגם קישור שנפתח שוב יציג אותן) */
+  function point(r){
+    const lat = Number(r.lat), lng = Number(r.lng);
+    return lat >= 29.3 && lat <= 33.5 && lng >= 34.2 && lng <= 35.9
+      ? { lat: Math.round(lat * 1e5) / 1e5, lng: Math.round(lng * 1e5) / 1e5 } : { lat: null, lng: null };
+  }
 
   /* אותו סיכום שהשרת שומר (‏summary.ts) - כדי שהדף והוואטסאפ יראו אותו דבר */
   function summarize(r){
@@ -253,6 +327,7 @@
       neighborhood: r.neighborhood || null, pin_source: r.pin_source || null,
       plans, detailed: (r.applicable_plans || []).map(p => p && p.number).filter(Boolean).slice(0, 8),
       settlement_code: Number.isInteger(r.cbs_settlement_code) && r.cbs_settlement_code > 0 ? r.cbs_settlement_code : null,
+      ...point(r),
     };
   }
 
@@ -306,12 +381,15 @@
     render(link, s, reason);
     try {
       const res = await call('complete', { record, reason });
+      takeSheet(res);
       // סוג הבעלות בטאבו מגיע מהשרת (‏land_ownership_of) - הדף מוצג מחדש איתו
       // ומאותה תשובה - דף המידע שהסוכן/ת כבר העלה/תה לחלקה הזו, אם יש
       if (s) {
         if (res.ownership) s.ownership = res.ownership;
-        takeSheet(res);
         if (res.ownership || sheetOn) render(link, s);
+      } else if (notFoundParcel(link)) {
+        // לא נמצא: דף שכבר נשמר לגוש ולחלקה של הקישור מוצג בכל זאת
+        render(link, null, reason);
       }
     } catch(err) {
       console.warn('planning-link complete:', err);

@@ -87,6 +87,20 @@ const hitPar = { type: 'parcel', text: 'גוש 16659 חלקה 59', centroid: 'PO
   r = await load({ results: [hitPar], r0: [P(16659, 58)], r10: [P(16659, 58)] }).G.addressRecordWhy(PAR);
   ok('החלקה אינה בטווח -> no_parcel_at_point, ולא השכנה', r.record === null && r.reason === 'no_parcel_at_point');
 
+  // גיבוי: החיפוש לא מצא, ו-planning-link צירפה את מרכז החלקה מ-parcels_open (16712/155)
+  const PT = { lat: 32.6112, lng: 35.2798101 };
+  t = load({ results: [], r0: [P(16659, 59)] });
+  r = await t.G.addressRecordWhy(Object.assign({ parcel_point: PT }, PAR));
+  ok('גיבוי parcels_open: החלקה נמצאת לפי המרכז', r.record && r.record.helka === '59' && r.record.pin_source === 'parcel');
+  ok('גיבוי parcels_open: השכבות נשאלות בנקודה שהומרה', t.calls.some(c => /POINT\(35\.2798101 32\.6112\)/.test(c.geometry)));
+  r = await load({ results: [], r0: [P(16659, 58)], r10: [P(16659, 58)] }).G.addressRecordWhy(Object.assign({ parcel_point: PT }, PAR));
+  ok('גיבוי parcels_open: מרכז על שכנה בלבד -> לא השכנה, והסיבה no_parcel (החיפוש לא מצא)', r.record === null && r.reason === 'no_parcel');
+  r = await load({ results: [] }).G.addressRecordWhy(Object.assign({ parcel_point: { lat: 35.2, lng: 32.6 } }, PAR));
+  ok('גיבוי parcels_open: צירים הפוכים נדחים -> no_parcel', r.record === null && r.reason === 'no_parcel');
+  t = load({ results: [hitPar], r0: [P(16659, 59)] });
+  r = await t.G.addressRecordWhy(Object.assign({ parcel_point: PT }, PAR));
+  ok('כשהחיפוש מוצא - הנקודה שלו, לא הגיבוי', t.calls.some(c => /POINT\(227000 724000\)/.test(c.geometry)));
+
   // רשימה סגורה בשלושה מקומות: סיבה שנוספה רק באחד נשמרת null ומוצגת בנוסח הכללי
   const read = f => fs.readFileSync(path.join(root, f), 'utf8');
   const listed = (read('supabase/functions/planning-link/index.ts').match(/NOT_FOUND_REASONS = \[([^\]]*)\]/) || ['', ''])[1]

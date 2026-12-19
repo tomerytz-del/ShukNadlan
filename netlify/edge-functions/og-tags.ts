@@ -133,6 +133,7 @@ const shared = globalThis as unknown as {
     pressDocumentTitle: (a: Record<string, unknown>) => string;
     pressDescription: (a: Record<string, unknown>) => string;
     pressJsonLd: (a: Record<string, unknown>, canonical: string) => Record<string, unknown>;
+    guideAbout: (a: Record<string, unknown>, origin: string) => Record<string, unknown> | null;
   };
   ShukAgencyAbout: { paragraphs: (a: Record<string, unknown>) => string[] };
   ShukAgencyPlace?: {
@@ -619,12 +620,14 @@ const AFULA_HOODS: Record<string, string> = {
   "רובע יזרעאל": "רובע-יזרעאל",
 };
 
-/* עפולה מצביעה לדף העיר, בכל סוג עסקה. אותו נתיב ב-listingCrumbHtml
-   וב-renderPropCrumbs ב-assets/property.js. */
+/* עפולה מצביעה ל-/afula, וטבריה ל-/n/tiberias (דף העיר; /tiberias הוא השוק).
+   אותו נתיב ב-listingCrumbHtml וב-renderPropCrumbs ב-assets/property.js.
+   עיר בלי דף נשארת בלי יעד, כדי לא לפסול את ה-BreadcrumbList. */
 function cityCrumbPath(p: Record<string, unknown>): string {
   const city = String(p.city || "").trim();
-  if (city !== "עפולה") return "";
-  return "/afula";
+  if (city === "עפולה") return "/afula";
+  if (city === "טבריה") return "/n/tiberias";
+  return "";
 }
 
 /* ‏BreadcrumbList דורשת `item` לכל פריט חוץ מהאחרון, ופריט אמצעי בלי כתובת
@@ -2153,6 +2156,8 @@ async function articleMeta(key: string): Promise<MetaResult> {
   if (publishedAt) article.datePublished = publishedAt;
   if (updatedAt && updatedAt !== publishedAt) article.dateModified = updatedAt;
   if (wordCount) article.wordCount = wordCount;
+  const aboutPlace = shared.ShukArticleBody.guideAbout(a, SITE);
+  if (aboutPlace) article.about = aboutPlace;
 
   /* ‏גוף הכתבה עצמו - הטקסט שמנוע AI יצטט. אותו HTML ש-renderBody מכניס
      (‏ShukArticleBody.html): מבנה, בריחה, וקישורי http(s). גוף שנכתב
