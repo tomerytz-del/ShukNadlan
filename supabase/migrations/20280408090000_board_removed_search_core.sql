@@ -52,6 +52,7 @@ declare
   v_from      timestamptz;
   v_land      boolean;
   v_comm      boolean;
+  v_comm_all  boolean;
   v_items     jsonb;
 begin
   if jsonb_typeof(v_f) <> 'object' then
@@ -86,7 +87,8 @@ begin
     return jsonb_build_object('error', 'invalid_filters');
   end;
 
-  if cardinality(v_cities) > 5 or cardinality(v_city_ids) > 30 then
+  -- city_ids: שוק שלם (עד 82 ערים ב-12.2026) כשהסוכן/ת לא ציין/ה עיר
+  if cardinality(v_cities) > 5 or cardinality(v_city_ids) > 200 then
     return jsonb_build_object('error', 'too_many_cities');
   end if;
   if cardinality(v_types) > 20 or cardinality(v_hood_ids) > 30 or cardinality(v_street) > 4 then
@@ -97,17 +99,30 @@ begin
     from (select unnest(v_city_ids) as x
           union
           select unnest(public.city_ids_for_name(c.name)) from unnest(v_cities) c(name)) u;
-  if cardinality(v_city_ids) = 0 then
+  if cardinality(v_city_ids) = 0 and cardinality(v_cities) = 0 then
     -- בלי עיר לא סורקים את כל הארץ
     return jsonb_build_object('error', 'invalid_filters');
+  end if;
+  if cardinality(v_city_ids) = 0 then
+    -- שם שאינו בטבלת הערים: העיר כפי שהסורק כתב אותה במודעות
+    v_city_ids := array(select distinct i.city_id from public.listing_inventory i
+                         where i.city = any (v_cities) and i.city_id is not null);
+    if cardinality(v_city_ids) = 0 then
+      return jsonb_build_object('status', 'ok', 'days', v_days, 'total', 0, 'items', '[]'::jsonb);
+    end if;
   end if;
 
   v_from := pg_catalog.now() - make_interval(days => v_days);
   -- מערך ולא "null או שווה": כך גם בלי סוג עסקה deal_type נשאר תנאי באינדקס
   v_deals := case when v_deal is null then array['sale', 'rent'] else array[v_deal] end;
-  v_site := array(select distinct public.board_listing_site_type(t) from unnest(v_types) t);
+  -- אותיות בלבד משני הצדדים: "דו-משפחתי" במודעה הוא "דו משפחתי" שנשאל
+  v_site := array(select distinct regexp_replace(public.board_listing_site_type(t), '[^א-תa-zA-Z]', '', 'g')
+                    from unnest(v_types) t);
   v_land := exists (select 1 from unnest(v_types) t where public.board_listing_kind(t) = 'land');
-  v_comm := 'מסחרי' = any (v_types);
+  -- מסחרי רק כשביקשו סוג מסחרי ("משרדים"), ו"מסחרי" לבד הוא כל מסחרי. מודעה מהמדור
+  -- המסחרי מסוג "דירה" אינה עונה למי שביקש דירה.
+  v_comm_all := 'מסחרי' = any (v_types);
+  v_comm := v_comm_all or exists (select 1 from unnest(v_types) t where public.listing_type_is_commercial(t));
 
   with hits as (
     select i.*
@@ -125,9 +140,10 @@ begin
                 not i.is_commercial
                 and coalesce(public.board_listing_kind(i.property_type), 'land') <> 'land'
               else
-                public.board_listing_site_type(i.property_type) = any (v_site)
-                or (v_land and public.board_listing_kind(i.property_type) = 'land')
-                or (v_comm and i.is_commercial)
+                ((not i.is_commercial or v_comm)
+                 and (regexp_replace(public.board_listing_site_type(i.property_type), '[^א-תa-zA-Z]', '', 'g') = any (v_site)
+                      or (v_land and public.board_listing_kind(i.property_type) = 'land')))
+                or (v_comm_all and i.is_commercial)
             end)
        -- עותק כפול מוסתר רק כשהמקור שלו יופיע או עדיין באוויר. is_duplicate אינו
        -- מתאפס, ולכן עותק שהמקור שלו ירד מזמן (או נמחק) הוא הנכס עצמו כאן.

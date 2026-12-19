@@ -226,6 +226,18 @@ def main():
     base.eq(core(f'{{"city_ids":["33333333-3333-3333-3333-333333333333"],"removed_within_days":730,"deal_type":"sale"}}'),
             "a3,a4,a6", "עיר מפוענחת (city_ids)")
     base.eq(core('{"removed_within_days":730}'), "invalid_filters", "בלי עיר אין סריקה של כל הארץ")
+    base.eq(core('{"cities":["לא קיימת"],"removed_within_days":730}', pick="(r->>'status') || (r->>'total')"),
+            "ok0", "עיר שאינה ידועה: אפס ולא שגיאה")
+    q(f"update public.cities set name = 'שם אחר' where name = '{CITY}'")
+    base.eq(core(f'{{{W}}}'), "a3,a4,a6", "עיר שאינה בטבלת הערים: לפי השם במודעות")
+    q(f"update public.cities set name = '{CITY}' where name = 'שם אחר'")
+    ids = ",".join(f'"{i:08d}-0000-4000-8000-000000000000"' for i in range(80)) + ',"33333333-3333-3333-3333-333333333333"'
+    base.eq(core(f'{{"city_ids":[{ids}],"removed_within_days":730}}'), "a3,a4,a6", "שוק של 81 ערים")
+    q(f"update public.listing_inventory set property_type = 'דו-משפחתי' where {ref(6)}")
+    base.eq(core(f'{{{W},"property_types":["דו משפחתי"]}}'), "a6", "סוג: מקף ורווח הם אותו סוג")
+    q(f"update public.listing_inventory set property_type = 'דירה', is_commercial = true where {ref(6)}")
+    base.eq(core(f'{{{W},"property_types":["דירה"]}}'), "a4", "ביקשו דירה: לא מודעה מהמדור המסחרי")
+    q(f"update public.listing_inventory set is_commercial = false where {ref(6)}")
     base.eq(core(f'{{{W}}}', pick="(select string_agg(k, ',' order by k) from jsonb_object_keys(r->'items'->0) k "
                                   "where k in ('id', 'no_broker', 'relists', 'price_was'))"),
             "id,no_broker,price_was,relists", "השדות שגבריאלה צריכה")
