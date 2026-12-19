@@ -13,7 +13,8 @@ import { announcePlatformSignup } from "../_shared/platform-signup-alert.ts";
 import { freeAgentSlug } from "../_shared/agent-slug.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
 import { ilikeNarrow, sameEmailRows } from "../_shared/pending-invite.ts";
-import { classifyInvite, hashInviteToken } from "../_shared/invite-token.ts";
+import { classifyInvite, hashInviteToken, type InviteVerdict } from "../_shared/invite-token.ts";
+import { agencyName } from "../_shared/agency-lookup.ts";
 
 // ============================================================================
 // חיבור חשבון לכרטיס סוכן/ת קיים — "המערכת מזהה אותי"
@@ -173,17 +174,16 @@ Deno.serve(async (req: Request) => {
    *   taken   — המספר כבר רשום על כרטיס אחר.
    *   invalid — מה שהוקלד אינו יכול להיות מספר רישיון.
    */
-  async function fillMissingProfile(
-    memberId: string,
-    given: { license?: unknown; name?: unknown } = { license: body?.license_number, name: body?.display_name },
+  /**
+   * מספר הרישיון שנמסר (או שכבר נשלח בערעור), אחרי בדיקת הצורה ושהוא אינו
+   * רשום על כרטיס אחר - **בלי לכתוב דבר.** משותף לשיוך (‏fillMissingProfile),
+   * לבקשת שיוך מקישור שנפתח בכתובת אחרת, ול-decide.
+   * ‏`emails` - הכתובות שלפיהן מחפשים ערעור: של מי שמוסר/ת את המספר, ולא של
+   * מי שמריץ/ה את הבקשה (ב-decide זה/זו המנהל/ת).
+   */
+  async function resolveLicense(
+    memberId: string, given: { license?: unknown; name?: unknown }, emails: unknown[],
   ) {
-    const { data: card } = await supabase
-      .from("agency_members")
-      .select("id, display_name, license_number, email")
-      .eq("id", memberId).maybeSingle();
-    if (!card) return { error: "member_not_found" as const };
-    if (card.license_number) return { ok: true as const };
-
     let license = normLicense(given.license);
     let name = String(given.name || "").trim().slice(0, 80);
 
@@ -193,13 +193,13 @@ Deno.serve(async (req: Request) => {
     // הממתין עובר דרך אותה בדיקה ונחסם שוב, הפעם עם `appeal_pending`; המאושר
     // עובר, והשיוך נעשה בלי מסך ביניים.
     if (!license) {
-      const appeal = await appealForEmail(supabase, [userEmail, card.email]);
+      const appeal = await appealForEmail(supabase, emails as string[]);
       if (appeal) {
         license = normLicense(appeal.license_number);
         if (!name) name = String(appeal.applicant_name || "").trim().slice(0, 80);
       }
     }
-    if (!license) return { needs: { display_name: card.display_name || "" } };
+    if (!license) return { needs: true as const, name };
 
     // אותו טווח של טופס הערעור (`broker-license-appeal`), כדי ששני המקומות
     // שמקבלים מספר רישיון מאדם לא יחלקו עליו.
@@ -211,12 +211,32 @@ Deno.serve(async (req: Request) => {
     if ((await cardsWithLicense(supabase, license)).some((r: any) => r.id !== memberId)) {
       return { taken: true as const };
     }
+    return { license, name };
+  }
+
+  async function fillMissingProfile(
+    memberId: string,
+    given: { license?: unknown; name?: unknown } = { license: body?.license_number, name: body?.display_name },
+    emails: unknown[] = [userEmail],
+  ) {
+    const { data: card } = await supabase
+      .from("agency_members")
+      .select("id, display_name, license_number, email")
+      .eq("id", memberId).maybeSingle();
+    if (!card) return { error: "member_not_found" as const };
+    if (card.license_number) return { ok: true as const };
+
+    const got = await resolveLicense(memberId, given, [...emails, card.email]);
+    if ("needs" in got) return { needs: { display_name: card.display_name || "" } };
+    if ("invalid" in got) return { invalid: got.invalid! };
+    if ("taken" in got) return { taken: true as const };
+    const { license, name } = got as { license: string; name: string };
 
     // התוצאה נכתבת על הכרטיס **גם כשהיא שלילית**: החשבון נכנס, ומה שמחכה
     // לאישור הוא דף הסוכן/ת והמודעות (20270216090000_license_hold.sql).
     const decision = await checkBrokerLicense(supabase, license, {
       who: name || card.display_name || undefined,
-      email: card.email || userEmail || undefined,
+      email: card.email || String(emails[0] || "") || undefined,
       source: "join-agency",
     });
 
@@ -300,6 +320,18 @@ Deno.serve(async (req: Request) => {
     return { member: bound };
   }
 
+  /** בקשת שיוך של החשבון הזה לכרטיס - לשני הפתחים (‏claim, וקישור בכתובת אחרת). */
+  function openClaim(c: { member_id: string; agency_id: string; license: string; name?: string | null }) {
+    return supabase.from("agency_member_claims").insert({
+      member_id: c.member_id,
+      agency_id: c.agency_id,
+      user_id: user.id,
+      claim_email: userEmail,
+      claim_name: c.name || user.user_metadata?.full_name || null,
+      license_number: c.license,
+    }).select("id").single();
+  }
+
   try {
     // =====================================================================
     // resolve — מה המערכת יודעת עלי, ומה עכשיו
@@ -319,10 +351,9 @@ Deno.serve(async (req: Request) => {
       // שפג, או ישן אחרי "שליחה חוזרת"). זה מה שמוריד ב-CRM את "אני פותח/ת
       // משרד חדש" - ולא עצם הכשל: הזמנה שבוטלה מוחקת את הכרטיס, ומי שבוטלה
       // לו/ה ההזמנה רשאי/ת לפתוח משרד.
-      let inviteInvalid: { reason: string; card_waiting: boolean } | null = null;
-      // ‏קישור תקף שנפתח עם כתובת אחרת מזו שאליה נשלח: לא משייכים, ובסוף
-      // הבירור נפתחת בקשת שיוך למנהל/ת (שלב 3א).
-      let inviteMismatch: { member_id: string; agency_id: string } | null = null;
+      // ‏`mismatch` - קישור תקף שנפתח בכתובת אחרת מזו שאליה נשלח: לא משייכים,
+      // ובסוף הבירור נפתחת בקשת שיוך למנהל/ת (שלב 3א).
+      let verdict: InviteVerdict | null = null;
       const token = String(body?.token || "").trim();
       if (token) {
         // ‏**חיפוש לפי hash בלבד** - במסד אין אסימון גלוי (‏_shared/invite-token.ts).
@@ -336,12 +367,8 @@ Deno.serve(async (req: Request) => {
               .select("id, agency_id, user_id, released_at").eq("id", invite.member_id).maybeSingle()
           : { data: null };
 
-        const verdict = classifyInvite(invite, member, userEmail);
-        if (verdict.kind === "invalid") {
-          inviteInvalid = { reason: verdict.reason, card_waiting: verdict.card_waiting };
-        } else if (verdict.kind === "mismatch") {
-          inviteMismatch = { member_id: verdict.member_id, agency_id: verdict.agency_id };
-        } else {
+        verdict = classifyInvite(invite, member, userEmail);
+        if (verdict.kind === "bind") {
           // מספר הרישיון (ואם חסר — גם השם) לפני השיוך, ולא אחריו: כרטיס
           // שקיבל `user_id` הוא כרטיס שנכנס/ה אליו, ואין טעם לבקש רישיון
           // ממי שכבר בפנים.
@@ -399,52 +426,42 @@ Deno.serve(async (req: Request) => {
       // מאשר/ת ב-decide, כמו כל בקשת שיוך. הבקשה צריכה מספר רישיון (העמודה
       // חובה, וזה מה שהמנהל/ת מזהה לפיו), ולכן קודם מסך הרישיון - **בלי לכתוב
       // דבר על הכרטיס**: מי שעוד לא אושר/ה אינו/ה כותב/ת על כרטיס של אחר/ת.
-      if (inviteMismatch) {
-        const agency_name = await agencyNameOf(inviteMismatch.member_id);
+      if (verdict?.kind === "mismatch") {
+        const { member_id, agency_id } = verdict;
         // ‏claim_email חובה בטבלה, והיא מה שהמנהל/ת רואה מול הכתובת שהוזמנה.
         if (!userEmail) return json({ error: "email_required" }, 400);
-        // מנהל/ת שכבר דחה/תה את החשבון הזה לכרטיס הזה - לא בקשה חדשה בכל כניסה.
-        const { data: rejected } = await supabase
-          .from("agency_member_claims").select("id")
-          .eq("user_id", user.id).eq("member_id", inviteMismatch.member_id).eq("status", "rejected")
-          .limit(1).maybeSingle();
+        const [{ data: rejected }, got, agency_name] = await Promise.all([
+          // מנהל/ת שכבר דחה/תה את החשבון הזה לכרטיס הזה - לא בקשה חדשה בכל כניסה.
+          supabase.from("agency_member_claims").select("id")
+            .eq("user_id", user.id).eq("member_id", member_id).eq("status", "rejected")
+            .limit(1).maybeSingle(),
+          // ערעור רק לפי הכתובת של מי שנכנס/ה - לא לפי זו שעל הכרטיס, שהיא של המוזמן/ת.
+          resolveLicense(member_id, { license: body?.license_number, name: body?.display_name }, [userEmail]),
+          agencyName(supabase, agency_id),
+        ]);
         if (rejected) return json({ status: "invite_invalid", reason: "mismatch_rejected", card_waiting: false });
-        let license = normLicense(body?.license_number);
-        let claimName = String(body?.display_name || user.user_metadata?.full_name || "").trim().slice(0, 80);
-        if (!license) {
-          const appeal = await appealForEmail(supabase, [userEmail]);
-          if (appeal) {
-            license = normLicense(appeal.license_number);
-            if (!claimName) claimName = String(appeal.applicant_name || "").trim().slice(0, 80);
-          }
+        if ("needs" in got) {
+          return json({ status: "needs_license", via: "invite_mismatch", agency_name: agency_name || "", display_name: "" });
         }
-        if (!license) {
-          return json({ status: "needs_license", via: "invite_mismatch", email_mismatch: true, agency_name, display_name: "" });
-        }
-        if (!/^\d{3,9}$/.test(license)) return json({ error: "invalid_license" }, 400);
-        if ((await cardsWithLicense(supabase, license)).some((r: any) => r.id !== inviteMismatch!.member_id)) {
-          return json({ error: "license_in_use" }, 409);
-        }
-        const { data: created, error: insErr } = await supabase.from("agency_member_claims").insert({
-          member_id: inviteMismatch.member_id,
-          agency_id: inviteMismatch.agency_id,
-          user_id: user.id,
-          claim_email: userEmail,
-          claim_name: claimName || null,
-          license_number: license,
-        }).select("id").single();
+        if ("invalid" in got) return json({ error: got.invalid }, 400);
+        if ("taken" in got) return json({ error: "license_in_use" }, 409);
+
+        const { data: created, error: insErr } = await openClaim({
+          member_id, agency_id, license: got.license, name: got.name,
+        });
         if (insErr && (insErr as any).code !== "23505") {
           return json({ error: "db_error", detail: insErr.message }, 500);
         }
         return json({
-          status: "claim_pending", via: "invite_mismatch", email_mismatch: true,
-          claim_id: created?.id || null, agency_name,
+          status: "claim_pending", via: "invite_mismatch", claim_id: created?.id || null, agency_name: agency_name || "",
         });
       }
 
       // הקישור לא תפס וגם שום דבר אחר לא. ‏claim_pending קודם: מי שכבר ביקש/ה
       // שיוך מחכה לאישור, לא לקישור חדש.
-      if (inviteInvalid) return json({ status: "invite_invalid", ...inviteInvalid });
+      if (verdict?.kind === "invalid") {
+        return json({ status: "invite_invalid", reason: verdict.reason, card_waiting: verdict.card_waiting });
+      }
 
       // --- 4. ערעור רישיון שנשלח מהכתובת הזו ---
       // מי שנחסם/ה בפתיחת משרד לא קיבל/ה כלום — לא משרד ולא כרטיס — ולכן
@@ -497,14 +514,7 @@ Deno.serve(async (req: Request) => {
       const blocked = await licenseGate(target.id);
       if (blocked) return json(blocked, 403);
 
-      const { error: insErr } = await supabase.from("agency_member_claims").insert({
-        member_id: target.id,
-        agency_id: target.agency_id,
-        user_id: user.id,
-        claim_email: userEmail,
-        claim_name: user.user_metadata?.full_name || null,
-        license_number: license,
-      });
+      const { error: insErr } = await openClaim({ member_id: target.id, agency_id: target.agency_id, license });
       if (insErr) {
         if ((insErr as any).code === "23505") return json({ error: "claim_already_pending" }, 409);
         return json({ error: "db_error", detail: insErr.message }, 500);
@@ -559,7 +569,7 @@ Deno.serve(async (req: Request) => {
         // אותה בדיקה מול הרשם. בכרטיס שיש עליו רישיון זה לא עושה כלום.
         const prep = await fillMissingProfile(claim.member_id, {
           license: claim.license_number, name: claim.claim_name,
-        });
+        }, [claim.claim_email]);
         if ("taken" in prep) return json({ error: "license_in_use" }, 409);
         if ("invalid" in prep) return json({ error: prep.invalid }, 400);
         if ("error" in prep) return json({ error: prep.error, detail: (prep as any).detail }, 500);

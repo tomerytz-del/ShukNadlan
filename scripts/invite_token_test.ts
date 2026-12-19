@@ -69,32 +69,29 @@ check("טוקן שלא נמצא: not_found", v.kind === "invalid" && v.reason ==
 v = classifyInvite(inv({ agency_id: "ag-evil" }), mem(), "dana@gmail.com", now);
 check("הזמנה ממשרד אחר מהכרטיס: not_found ולא שיוך", v.kind === "invalid" && v.reason === "not_found" && v.card_waiting === false, v);
 
-// --- הקוד שמשתמש בזה ---
+// --- הקוד שמשתמש בזה: רק אינווריאנטים, לא נוסח ---
 const ti = readFileSync("supabase/functions/_shared/team-invite.ts", "utf8");
-check("team-invite: נשמר token_hash בלבד (token: null) ותוקף מפורש",
-  ti.includes("token: null, token_hash, expires_at: inviteExpiresAt()"));
-check("team-invite: שתי היצירות דרך createInvitation", (ti.match(/createInvitation\(supabase,/g) || []).length === 2);
-check("team-invite: אין חיפוש/עדכון לפי token", !/\.eq\("token"/.test(ti) && !/select\("token"\)/.test(ti));
-check("מכתב ההזמנה: לא 30 יום", !ti.includes("30 יום") && ti.includes("${INVITE_TTL_DAYS}"));
+check("team-invite: הזמנה חדשה נכתבת עם token_hash ובלי אסימון גלוי",
+  /token:\s*null/.test(ti) && /token_hash/.test(ti) && /inviteExpiresAt\(\)/.test(ti));
+check("team-invite: אין חיפוש או קריאה לפי token", !/\.eq\("token"/.test(ti) && !/select\("token"\)/.test(ti));
+check("מכתב ההזמנה: לא 30 יום", !ti.includes("30 יום"));
 
 const ja = readFileSync("supabase/functions/join-agency/index.ts", "utf8");
-check("join-agency: חיפוש לפי token_hash", ja.includes('.eq("token_hash", await hashInviteToken(token))'));
-check("join-agency: אין חיפוש לפי token גלוי", !/\.eq\("token"/.test(ja));
-check("join-agency: ההחלטה ב-classifyInvite, עם agency_id של הכרטיס",
-  ja.includes("classifyInvite(invite, member, userEmail)") && ja.includes('select("id, agency_id, user_id, released_at")'));
-const mm = ja.slice(ja.indexOf("if (inviteMismatch) {"), ja.indexOf('if (inviteInvalid) return json({ status: "invite_invalid"'));
-check("אי-התאמה: בקשת שיוך ולא bind", mm.includes('from("agency_member_claims").insert(') && !mm.includes("bind("));
-check("אי-התאמה: לא כותבים על הכרטיס לפני אישור", !mm.includes('from("agency_members").update') && !mm.includes("fillMissingProfile("));
+check("join-agency: חיפוש לפי token_hash ולא לפי token", /\.eq\("token_hash"/.test(ja) && !/\.eq\("token"/.test(ja));
+check("join-agency: ההחלטה ב-classifyInvite", /classifyInvite\(/.test(ja));
+const mm = ja.slice(ja.indexOf('verdict?.kind === "mismatch"'), ja.indexOf('verdict?.kind === "invalid"'));
+check("אי-התאמה: בקשת שיוך, לא שיוך ולא כתיבה על הכרטיס",
+  mm.length > 0 && /openClaim\(/.test(mm) && !/bind\(|fillMissingProfile\(|from\("agency_members"\)\.update/.test(mm));
 check("אי-התאמה: דחייה קודמת אינה פותחת בקשה חדשה",
-  mm.indexOf('"mismatch_rejected"') > 0 && mm.indexOf('"mismatch_rejected"') < mm.indexOf("agency_member_claims\").insert("));
+  mm.indexOf("mismatch_rejected") > 0 && mm.indexOf("mismatch_rejected") < mm.indexOf("openClaim("));
 const decide = ja.slice(ja.indexOf('if (action === "decide")'), ja.indexOf('if (action === "set_tier")'));
-check("decide: רישיון מהבקשה נכתב לפני שער הרישיון",
-  decide.indexOf("fillMissingProfile(claim.member_id") > 0
-  && decide.indexOf("fillMissingProfile(claim.member_id") < decide.indexOf("licenseGate(claim.member_id)"));
+check("decide: רישיון מהבקשה נכתב לפני שער הרישיון, לפי כתובת המבקש/ת",
+  decide.indexOf("fillMissingProfile(") > 0 && decide.indexOf("fillMissingProfile(") < decide.indexOf("licenseGate(")
+  && /claim\.claim_email/.test(decide.slice(decide.indexOf("fillMissingProfile("), decide.indexOf("licenseGate("))));
 
 const crm = readFileSync("assets/crm.js", "utf8");
 const gate = crm.slice(crm.indexOf("if (gateMode.needsLicense){"), crm.indexOf("const saved = await acceptEthicsFor(memberId)"));
-check("CRM: מסך הרישיון עובר ל'ממתין לאישור' על claim_pending", gate.includes("data.status === 'claim_pending'") && gate.includes("showClaimPendingScreen("));
+check("CRM: מסך הרישיון עובר ל'ממתין לאישור' על claim_pending", gate.includes("'claim_pending'") && gate.includes("showClaimPendingScreen("));
 check("CRM: טקסט ל-mismatch_rejected", /mismatch_rejected:\s*'/.test(crm));
 
 console.log(failed ? `נכשלו ${failed}` : "✓ אסימון ההזמנה: כל הבדיקות עברו");

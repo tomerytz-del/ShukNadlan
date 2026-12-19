@@ -5,7 +5,7 @@
 // האסימון הגלוי קיים רק בקישור שנשלח במייל ובוואטסאפ. מי שקורא/ת את הטבלה -
 // גיבוי, יומן, הרשאה שנפתחה בטעות - אינו/ה יכול/ה לבנות ממנה קישור שמשייך.
 // השורות שנוצרו לפני 12.2026 קיבלו hash ב-backfill
-// (‏`20280423090000_agency_invitations_token_hash.sql`), ולכן החיפוש לפי hash
+// (‏`20280425090000_agency_invitations_token_hash.sql`), ולכן החיפוש לפי hash
 // בלבד מוצא גם אותן.
 //
 // הקובץ בלי תלויות ב-Deno או ב-supabase, כדי ש-`scripts/invite_token_test.ts`
@@ -19,6 +19,8 @@ export function inviteExpiresAt(now: Date = new Date()): string {
   return new Date(now.getTime() + INVITE_TTL_DAYS * 86_400_000).toISOString();
 }
 
+// ‏sha256Hex קיים גם ב-_shared/external-agreement-run.ts, אבל הייבוא משם מושך
+// את לקוח המודל ושובר את הבדיקה ב-node. העותק כאן בכוונה.
 const hex = (bytes: Uint8Array) =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -45,7 +47,7 @@ export interface InviteMember {
 
 export type InviteVerdict =
   | { kind: "bind"; member_id: string; invite_id: string }
-  | { kind: "mismatch"; member_id: string; agency_id: string; invite_id: string }
+  | { kind: "mismatch"; member_id: string; agency_id: string }
   | { kind: "invalid"; reason: "not_found" | "used" | "revoked" | "expired"; card_waiting: boolean };
 
 /**
@@ -68,8 +70,8 @@ export function classifyInvite(
   userEmail: string,
   now: Date = new Date(),
 ): InviteVerdict {
-  const card_waiting = !!member && !member.user_id && !member.released_at
-    && !!invite && member.agency_id === invite.agency_id;
+  const sameAgency = !!member && !!invite && member.agency_id === invite.agency_id;
+  const card_waiting = sameAgency && !member!.user_id && !member!.released_at;
   const invalid = (reason: "not_found" | "used" | "revoked" | "expired") =>
     ({ kind: "invalid" as const, reason, card_waiting });
 
@@ -77,13 +79,13 @@ export function classifyInvite(
   if (invite.status === "accepted") return invalid("used");
   if (invite.status !== "pending") return invalid("revoked");
   if (invite.expires_at && new Date(invite.expires_at) <= now) return invalid("expired");
-  if (!member || member.agency_id !== invite.agency_id) return invalid("not_found");
+  if (!member || !sameAgency) return invalid("not_found");
   if (member.user_id) return invalid("used");
   if (member.released_at) return invalid("revoked");
 
   const invited = normInviteEmail(invite.contact);
   if (!invited || invited !== normInviteEmail(userEmail)) {
-    return { kind: "mismatch", member_id: member.id, agency_id: member.agency_id, invite_id: invite.id };
+    return { kind: "mismatch", member_id: member.id, agency_id: member.agency_id };
   }
   return { kind: "bind", member_id: member.id, invite_id: invite.id };
 }
