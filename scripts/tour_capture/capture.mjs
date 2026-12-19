@@ -10,7 +10,7 @@
 //
 // שלב 4 (שדרוג ובקרה): אחרי captured העובד מבקש מ-tour-package לשדרג כל פנורמה ב-gpt-image-2 (upgrade,
 // כמה במקביל), ומודד בכל תוצאה כמה מהקווים יושבים על קווי הרינדור (line-score.js, בדפדפן). מתחת ל-
-// SCORE_MIN - ניסיון שני עם עובדות מהמודל; אם גם הוא נמוך, הנקודה ממתינה לבדיקה ידנית. המפתח של OpenAI
+// SCORE_MIN - ניסיון שני (שניהם עם העובדות מהמודל); אם גם הוא נמוך, הנקודה ממתינה לבדיקה ידנית. המפתח של OpenAI
 // נשאר בשרת: העובד אינו מדבר עם OpenAI.
 //
 // הרצה ב-CI:   node scripts/tour_capture/capture.mjs --job <uuid>        (TOUR_PACKAGE_URL, TOUR_WORKER_SECRET)
@@ -138,7 +138,7 @@ async function capture(job, sink) {
 // שלב 4. כישלון של המודל בנקודה אחת (openai_*) אינו מפיל את העבודה: הנקודה עוברת לניסיון השני ובסוף
 // לבדיקה ידנית; כך גם תקלה זמנית (פונקציה שנהרגה בתקרת הזמן, רשת). רק שגיאה של העבודה עצמה (FATAL) מפילה.
 // מה ממתין לבדיקה מחליט השרת (upgraded).
-const FATAL = new Set(["unauthorized", "not_found", "missing_fields", "bad_shot", "job_not_upgrading", "openai_not_configured", "raw_missing"]);
+const FATAL = new Set(["unauthorized", "not_found", "missing_fields", "bad_shot", "job_not_upgrading", "openai_not_configured", "raw_missing", "shot_missing_openings"]);
 async function upgradeAll(jobId, shots, raws) {
   const browser = await loadChromium().launch({ executablePath: process.env.CHROME_PATH || undefined });
   try {
