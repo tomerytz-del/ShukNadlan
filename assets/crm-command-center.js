@@ -46,7 +46,7 @@ async function loadCommandCenter(){
   renderCcHead(counts.error ? null : counts.data);
   renderCcInbox(inbox.error ? null : inbox.data);
   renderCcTools(cc.error ? null : cc.data);
-  renderCcMonth(report.error ? null : report.data, cc.error ? null : cc.data);
+  renderCcMonth(report.error ? null : report.data);
   const adsHost = document.getElementById('ccAds');
   if (adsHost && typeof adsSpendHtml === 'function') adsHost.innerHTML = adsSpendHtml(ads.error ? null : ads.data);
 
@@ -61,6 +61,7 @@ async function loadCommandCenter(){
     });
     return;
   }
+  admStamp(document.getElementById('ccStamp'), cc.data && cc.data.generated_at);
   renderCcMarket(cc.data, report.error ? null : report.data);
   renderCcMarkets(cc.data);
   renderCcSystem(cc.data, budget.error ? null : budget.data);
@@ -149,19 +150,18 @@ function renderCcInbox(rows){
 }
 
 /* ארבעת מספרי החודש - מהדוח החודשי הקיים, החודש הנוכחי (האחרון ב-months).
-   בלידים, שורת המשנה היא "לידים לסוכן/ת" - המדד המרכזי (החלטה 4). */
-function renderCcMonth(report, cc){
+   "לידים לסוכן/ת" (המדד המרכזי, החלטה 4) מוצג פעם אחת, בעמודת הביקוש,
+   מ-demand_per_agent: עד PR 2 של "ניהול הפלטפורמה 2.0" חושב כאן עוד מספר,
+   לידי החודש חלקי הסוכנים הפעילים, באותה שם ועל חלון אחר (docs/admin-metrics.md). */
+function renderCcMonth(report){
   const host = document.getElementById('ccMonth');
   if (!host) return;
   const months = (report && Array.isArray(report.months)) ? report.months : [];
   const now = months[months.length - 1] || {};
-  const agents = cc && cc.marketplace ? Number(cc.marketplace.agents_active) || 0 : 0;
-  const perAgent = agents ? (Number(now.leads_total) || 0) / agents : null;
   const tiles = [
     ['משרדים שהצטרפו', ccInt(now.agencies_new), 'החודש', false],
     ['סוכנים שהצטרפו', ccInt(now.agents_new), 'החודש', false],
-    ['לידים שנקלטו', ccInt(now.leads_total),
-      perAgent == null ? 'החודש' : (Math.round(perAgent * 10) / 10) + ' לסוכן/ת', true],
+    ['לידים שנקלטו', ccInt(now.leads_total), 'החודש', true],
     ['הכנסות החודש', typeof shekel === 'function' ? shekel(Number(now.revenue_total) || 0) : ccInt(now.revenue_total), 'לפני מע״מ', false],
   ];
   host.innerHTML = tiles.map(([l, v, n, focus]) =>
@@ -208,6 +208,9 @@ function renderCcMarket(cc, report){
     + '<div class="cc-col"><div class="cc-col-head">ביקוש ' + ccTag(mk.demand_tag) + '</div>'
     + ccRow('לידים לסוכן/ת · 30 יום', fmt(mk.demand_per_agent))
     + ccRow('לידים · 30 יום', ccInt(mk.leads_30d) + ' (לפני כן ' + ccInt(mk.leads_prev_30d) + ')')
+    // מהם מודעות מיד2 וממדלן (הביקוש הפתוח) - נספרים, ומוצגים בנפרד (docs/admin-metrics.md).
+    // ‏undefined עד שהמיגרציה 20280423090000 רצה (האתר עולה לפני המסד)
+    + (mk.leads_30d_board != null ? ccRow('מהם ממודעות ביד2 ובמדלן', ccInt(mk.leads_30d_board)) : '')
     + ccRow('נענו תוך 12 שעות', ccInt(r.within_12h))
     + (respNote ? '<div class="cc-note">' + esc(respNote) + '</div>' : '')
     + '</div>'
