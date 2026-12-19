@@ -103,7 +103,11 @@ Deno.serve(async (req: Request) => {
   // ההזמנה פג. לפני בדיקת הרישיון, כדי לא לפנות לרשם על פתיחה שלא תקרה.
   // האימייל כאן הוא של החשבון המחובר (אומת בשרת), ולכן מותר להחזיר את שם
   // המשרד. ‏_shared/pending-invite.ts.
-  const pending = await findPendingInvite(supabase, {
+  //
+  // **לא לסוכן/ת מנותק/ת:** ‏join-agency עונה לחשבון שיש לו כרטיס "member" ולא
+  // משייך אותו לכרטיס אחר, ולכן ההפניה לקישור הייתה מבוי סתום. ממילא כמעט
+  // אינו קורה - הזמנה לאימייל או לנייד שכבר על כרטיס נחסמת ביצירה.
+  const pending = releasedMember ? null : await findPendingInvite(supabase, {
     email: userData.user.email,
     localMobile: normalizeMobile(body.manager_phone),
   });

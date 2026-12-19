@@ -2212,7 +2212,9 @@ function showIdentifyScreen(user, notice, { invited = false } = {}){
   document.getElementById('idFeedback').textContent = '';
   document.getElementById('idLicense').value = '';
   // style.display ולא hidden, כמו שאר המסכים כאן
-  document.getElementById('idOpenAgencyWrap').style.display = invited ? 'none' : '';
+  // ‏crm.html ישן מהמטמון (בלי העוטף) עם crm.js חדש - בלי לזרוק
+  const openWrap = document.getElementById('idOpenAgencyWrap');
+  if (openWrap) openWrap.style.display = invited ? 'none' : '';
   showScreen('identify');
 }
 
