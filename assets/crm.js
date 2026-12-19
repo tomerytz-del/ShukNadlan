@@ -1950,7 +1950,11 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
         return;
       }
       feedback.style.color = 'var(--red)';
-      feedback.textContent = 'שגיאה: ' + heErr(data.detail || data.error);
+      // ‏pending_invite: משרד כבר הזמין/ה אותך לצוות (‏_shared/pending-invite.ts),
+      // והכרטיס מחכה שם - משרד נפרד היה משאיר אותו מיותם.
+      feedback.textContent = data.error === 'pending_invite'
+        ? pendingInviteText(data.agency_name)
+        : 'שגיאה: ' + heErr(data.detail || data.error);
       btn.disabled = false; btn.textContent = 'יוצאים לדרך 🚀';
       return;
     }
@@ -2091,7 +2095,17 @@ const INVITE_INVALID_TEXT = {
   expired:  'תוקף קישור ההזמנה פג. אפשר לבקש ממנהל/ת המשרד לשלוח אותו שוב.',
   revoked:  'ההזמנה בוטלה על ידי מנהל/ת המשרד.',
   not_found:'קישור ההזמנה אינו תקין. כדאי לוודא שהועתק במלואו.',
+  email_required:'לחשבון הזה אין כתובת מייל. כדאי להתחבר עם המייל שאליו נשלחה ההזמנה.',
+  mismatch_rejected:'מנהל/ת המשרד לא אישר/ה את החיבור מהחשבון הזה. ההזמנה נשלחה לכתובת אחרת - כדאי להתחבר איתה.',
 };
+
+/* תשובת `pending_invite` מ-create-own-agency: משרד כבר הזמין/ה אותך, והכרטיס
+   מחכה שם. שם המשרד מגיע רק כשההתאמה היא לפי האימייל המאומת של החשבון. */
+function pendingInviteText(agencyName){
+  const where = agencyName ? `לצוות של "${agencyName}"` : 'לצוות של משרד שכבר רשום אצלנו';
+  return `הוזמנת להצטרף ${where}, ולכן אין צורך לפתוח משרד חדש. ` +
+    'נכנסים דרך הקישור שנשלח במייל או בוואטסאפ, ואם הוא פג - מבקשים ממנהל/ת המשרד לשלוח אותו שוב.';
+}
 
 async function resolveMembership(user, { alreadyResolved = false } = {}){
   // שומר נגד לולאה: join-agency רואה את השורה עם service role, אבל אם
@@ -2125,7 +2139,14 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
     return;
   }
 
-  if (data.status === 'claim_pending'){ showClaimPendingScreen(user, data.agency_name); return; }
+  // בקשת שיוך ממתינה - גם כשנפתחה מקישור שנכנסו אליו בכתובת אחרת
+  // (‏via:'invite_mismatch', נשמר על הבקשה ולכן חוזר גם בכל טעינה).
+  // הקישור כבר עשה את שלו, וההחלטה אצל המנהל/ת.
+  if (data.status === 'claim_pending'){
+    clearInviteToken();
+    showClaimPendingScreen(user, data.agency_name, { inviteMismatch: data.via === 'invite_mismatch' });
+    return;
+  }
 
   // נשלח צילום רישיון והוא עוד בבדיקה — לא שוב טופס, ולא "פתיחת משרד חדש".
   if (data.status === 'appeal_pending'){ showAppealPendingScreen(data.license_number); return; }
@@ -2135,11 +2156,15 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
   // לבקש רישיון ממי שכבר בפנים. המסך הזה הוא גם שער הקוד האתי — אותה לחיצה
   // מוסרת את המספר, מאשרת את הקוד ומשייכת.
   if (data.status === 'needs_license'){
+    const inviteMismatch = data.via === 'invite_mismatch';
     showEthicsGate({
       needsLicense: true,
+      // בבקשת שיוך `display_name` הוא השם של המבקש/ת מ-Google (לא זה שעל
+      // הכרטיס), ובלעדיו נשאל עליו: הוא ה-claim_name שהמנהל/ת מזהה לפיו.
       needsName: !data.display_name,
       displayName: data.display_name || '',
       agencyName: data.agency_name || '',
+      inviteMismatch,
     });
     return;
   }
@@ -2177,20 +2202,32 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
   // אסימון שנכשל: מציגים למה, ומשאירים את מסלול מספר הרישיון פתוח — הוא
   // עובד גם כשהקישור פג או כבר נוצל.
   let notice = '';
+  // ‏card_waiting: הכרטיס שהקישור הצביע עליו עדיין ממתין במשרד (קישור שפג, או
+  // ישן אחרי "שליחה חוזרת"). הזמנה שבוטלה מוחקת את הכרטיס, ושם הכפתור נשאר.
+  const invited = data.status === 'invite_invalid' && !!data.card_waiting;
   if (data.status === 'invite_invalid'){
     clearInviteToken();
     notice = INVITE_INVALID_TEXT[data.reason] || INVITE_INVALID_TEXT.not_found;
   } else if (data.error){
     notice = 'הזיהוי האוטומטי לא הצליח. אפשר להזדהות ידנית כאן.';
   }
-  showIdentifyScreen(user, notice);
+  showIdentifyScreen(user, notice, { invited });
 }
 
-function showIdentifyScreen(user, notice){
+/* ‏invited: הגיע/ה עם קישור הזמנה שלא תפס, והכרטיס שלו/ה עדיין ממתין במשרד
+   (‏card_waiting מ-join-agency). למי שמשרד הזמין/ה לא מציעים "אני פותח/ת משרד
+   חדש" - זו הייתה הדרך למשרד ריק ולכרטיס שנשאר מיותם במשרד האמיתי. השרת חוסם
+   לפי האימייל והנייד (pending_invite ב-create-own-agency), אבל כשהכתובת על
+   הכרטיס הוקלדה שגוי רק המסך הזה יודע שהקישור היה של הכרטיס הזה. */
+function showIdentifyScreen(user, notice, { invited = false } = {}){
   document.getElementById('idEmail').textContent = user?.email || '';
   document.getElementById('idNotice').textContent = notice || '';
   document.getElementById('idFeedback').textContent = '';
   document.getElementById('idLicense').value = '';
+  // style.display ולא hidden, כמו שאר המסכים כאן
+  // ‏crm.html ישן מהמטמון (בלי העוטף) עם crm.js חדש - בלי לזרוק
+  const openWrap = document.getElementById('idOpenAgencyWrap');
+  if (openWrap) openWrap.style.display = invited ? 'none' : '';
   showScreen('identify');
 }
 
@@ -2217,9 +2254,11 @@ document.getElementById('apdLogoutBtn').addEventListener('click', async ()=>{
   await sb.auth.signOut(); routedUserId = null; showLoginCard();
 });
 
-function showClaimPendingScreen(user, agencyName){
+function showClaimPendingScreen(user, agencyName, { inviteMismatch = false } = {}){
   document.getElementById('claimEmail').textContent = user?.email || '';
   document.getElementById('claimAgencyName').textContent = agencyName || '';
+  const note = document.getElementById('claimMismatchNote');
+  if (note) note.style.display = inviteMismatch ? 'block' : 'none';
   document.getElementById('claimFeedback').textContent = '';
   showScreen('claimPending');
 }
@@ -4197,44 +4236,109 @@ document.getElementById('addRssSourceBtn').addEventListener('click', async ()=>{
    היחיד ביניהם, ושני כפתורי השמירה נבדלים רק בסטטוס שהם שולחים. */
 const ARTICLES_BUCKET = 'property-images'; // אותו bucket ציבורי; הנתיב מפריד בין נכסים לכתבות
 let articleState = { editingId:null, cover:null, pendingDeletes:[] };
-/* false אחרי שהמסד ענה שהעמודה market_slug עוד אינה קיימת. השמירה אז
-   בלי השדה, והכתבה נשארת בברירת המחדל (עפולה והעמק) כשהמיגרציה רצה. */
-let articleMarketKnown = true;
+/* false אחרי שהמסד ענה ש-article_markets / is_all_markets /
+   set_article_markets עוד אינם קיימים (האתר עולה לפני המיגרציה
+   20280426090000). השמירה אז רק עם market_slug הראשי, כמו קודם. */
+let articleMultiKnown = true;
 
-function articleMarketMissing(error){
-  return /market_slug/.test(String(error && error.message || '') + String(error && error.code || ''));
+/* רק קודים של אובייקט חסר. שגיאת RLS או check על article_markets נושאת
+   גם היא את שם הטבלה, ואסור לה לכבות את השמירה לכמה שווקים. PGRST200
+   (אין קשר ל-embed) ו-42703 (עמודה חסרה) כלליים, ולכן גם השם בהודעה. */
+function articleMultiMissing(error){
+  if (rpcMissing(error) || isMissingTableError(error)) return true;
+  const code = error && error.code;
+  return (code === 'PGRST200' || code === '42703') &&
+    /article_markets|is_all_markets/.test(String(error.message || ''));
 }
 
-function fillArticleMarketSelect(selected){
-  const sel = document.getElementById('arMarket');
-  if (!sel) return;
-  const want = selected || sel.value || 'afula-emek';
-  const list = (window.ShukMarkets && window.ShukMarkets.list) || [];
-  if (list.length){
-    sel.replaceChildren();
-    list.filter(m => m && m.slug && m.label).forEach(m => {
-      const opt = document.createElement('option');
-      opt.value = m.slug;
-      opt.textContent = m.label;
-      sel.appendChild(opt);
-    });
+function articleMarketBox(m, checked){
+  const label = document.createElement('label');
+  label.className = 'checkbox-item';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.value = m.slug;
+  input.checked = checked;
+  label.append(input, ' ' + (m.label || m.slug));
+  return label;
+}
+
+/* pick = { all, slugs }, והראשון ב-slugs הוא השוק הראשי השמור. בלי pick
+   (רענון הרשימה) נשאר מה שמסומן עכשיו בטופס. */
+function fillArticleMarketPicker(pick){
+  const cur = pick || readArticleMarketPicker();
+  const liveBox = document.getElementById('arMarkets');
+  const soonBox = document.getElementById('arMarketsSoonList');
+  const soonWrap = document.getElementById('arMarketsSoon');
+  const allBox = document.getElementById('arAllMarkets');
+  if (!liveBox || !allBox) return;
+  liveBox.dataset.primary = cur.slugs[0] || '';
+  const want = new Set(cur.slugs);
+  const list = ((window.ShukMarkets && window.ShukMarkets.list) || []).filter(m => m && m.slug && m.label);
+  const known = list.length ? list : [{ slug:'afula-emek', label:'עפולה והעמק', live:true }];
+  // שוק שמור שאינו ברשימה (נמחק או שגוי) נשאר גלוי, כדי שלא יימחק בשמירה בלי שראו אותו
+  want.forEach(slug => { if (!known.some(m => m.slug === slug)) known.push({ slug, label:slug, live:true }); });
+  const live = known.filter(m => m.live);
+  const soon = known.filter(m => !m.live);
+  liveBox.replaceChildren(...live.map(m => articleMarketBox(m, want.has(m.slug))));
+  if (soonBox) soonBox.replaceChildren(...soon.map(m => articleMarketBox(m, want.has(m.slug))));
+  if (soonWrap){
+    soonWrap.hidden = !soon.length;
+    // שוק שעוד לא נפתח ומסומן לא נשאר מוסתר בתוך הקיפול. ברענון בלי pick
+    // הקיפול נשאר כמו שהמשתמש/ת השאיר/ה אותו.
+    const soonPicked = soon.some(m => want.has(m.slug));
+    if (pick || soonPicked) soonWrap.open = soonPicked;
   }
-  if (![...sel.options].some(o => o.value === want)){
-    const opt = document.createElement('option');
-    opt.value = want;
-    opt.textContent = want;
-    sel.appendChild(opt);
-  }
-  sel.value = want;
-  sel.disabled = !articleMarketKnown;
+  allBox.checked = cur.all;
+  syncArticleMarketPicker();
+}
+
+/* "כל השווקים" משבית את תיבות השווקים ומשאיר את הסימון שלהן, כדי שביטול
+   יחזיר את הבחירה הקודמת. בלי המיגרציה אין "כל השווקים" ואין יותר משוק
+   אחד: הטופס שומר רק את השוק הראשי. */
+function syncArticleMarketPicker(){
+  const allBox = document.getElementById('arAllMarkets');
+  if (!allBox) return;
+  allBox.disabled = !articleMultiKnown;
+  if (!articleMultiKnown) allBox.checked = false;
+  document.querySelectorAll('#arMarkets input, #arMarketsSoonList input').forEach(input => {
+    input.disabled = allBox.checked;
+  });
   const note = document.getElementById('arMarketNote');
-  if (note) note.hidden = articleMarketKnown;
+  if (note) note.hidden = articleMultiKnown;
 }
 
-function ensureArticleMarkets(selected){
-  const ready = window.crmNeed ? crmNeed('markets') : Promise.resolve();
-  return ready.then(() => fillArticleMarketSelect(selected), () => fillArticleMarketSelect(selected));
+function readArticleMarketPicker(){
+  const allBox = document.getElementById('arAllMarkets');
+  /* סדר התצוגה (שווקים חיים קודם), חוץ מהשוק הראשי השמור שנשאר ראשון כל
+     עוד הוא מסומן: הוספת שוק לכתבה אינה מזיזה אותה מהשוק שלה באתר, שעדיין
+     מסנן לפי market_slug. */
+  const slugs = [...getCheckedValues('arMarkets'), ...getCheckedValues('arMarketsSoonList')];
+  const box = document.getElementById('arMarkets');
+  const primary = box && box.dataset.primary;
+  if (primary && slugs.includes(primary)) slugs.sort((a, b) => (b === primary) - (a === primary));
+  return { all: !!(allBox && allBox.checked), slugs };
 }
+
+function ensureArticleMarkets(pick){
+  const ready = window.crmNeed ? crmNeed('markets') : Promise.resolve();
+  return ready.then(() => fillArticleMarketPicker(pick), () => fillArticleMarketPicker(pick));
+}
+
+/* השווקים של כתבה כפי שנטענה: article_markets, ואם אין (שורה לפני
+   המיגרציה, או בלי ה-embed) - market_slug. */
+function articleMarketsOf(article){
+  const rows = Array.isArray(article.article_markets) ? article.article_markets : [];
+  const slugs = rows.map(r => r && r.market_slug).filter(Boolean);
+  // השוק הראשי ראשון: זה מה ש-fillArticleMarketPicker שומר כראשי
+  if (article.market_slug){
+    const i = slugs.indexOf(article.market_slug);
+    if (i > 0) slugs.splice(i, 1);
+    if (i !== 0) slugs.unshift(article.market_slug);
+  }
+  return { all: !!article.is_all_markets, slugs };
+}
+
+document.getElementById('arAllMarkets').addEventListener('change', syncArticleMarketPicker);
 
 function articleMarketLabel(slug){
   const m = window.ShukMarkets && window.ShukMarkets.bySlug && window.ShukMarkets.bySlug(slug);
@@ -4315,7 +4419,7 @@ function resetArticleForm(){
   ['arTitle','arSubtitle','arCategory','arBody','arAuthor'].forEach(id=>{
     document.getElementById(id).value = '';
   });
-  fillArticleMarketSelect('afula-emek');
+  fillArticleMarketPicker({ all:false, slugs:['afula-emek'] });
   document.getElementById('arSaveBtn').textContent = 'שמירה כטיוטה';
   document.getElementById('arPublishBtn').textContent = 'שמירה ופרסום';
   document.getElementById('arCancelBtn').hidden = true;
@@ -4336,7 +4440,7 @@ function startArticleEdit(article){
   document.getElementById('arCategory').value = article.category || '';
   document.getElementById('arBody').value     = article.body || '';
   document.getElementById('arAuthor').value   = article.author_name || '';
-  ensureArticleMarkets(article.market_slug || 'afula-emek');
+  ensureArticleMarkets(articleMarketsOf(article));
   // כתבה שכבר פורסמה נשמרת בחזרה כמפורסמת — הכפתור השני הוא "עדכון", לא
   // "פרסום", כדי שלא ייראה כאילו הוא מפרסם משהו בפעם הראשונה
   const published = article.status === 'published';
@@ -4368,6 +4472,8 @@ async function uploadArticleCover(blob){
 async function saveArticle(status){
   const title = document.getElementById('arTitle').value.trim();
   if (!title){ showToast('נדרשת כותרת לכתבה'); return; }
+  const pick = readArticleMarketPicker();
+  if (!pick.all && !pick.slugs.length){ showToast('יש לבחור לפחות שוק אחד, או "כל השווקים"'); return; }
 
   const saveBtn = document.getElementById('arSaveBtn');
   const publishBtn = document.getElementById('arPublishBtn');
@@ -4390,12 +4496,25 @@ async function saveArticle(status){
       cover_url:   coverUrl,
       status,
     };
-    const marketSel = document.getElementById('arMarket');
-    if (articleMarketKnown && marketSel) payload.market_slug = marketSel.value || 'afula-emek';
+    payload.market_slug = pick.slugs[0] || 'afula-emek';
     if (!articleState.editingId) payload.created_by = currentAgent ? currentAgent.id : null;
 
-    let error = await articleWrite(payload, articleState.editingId);
+    const { error, id } = await articleWrite(payload, articleState.editingId);
     if (error) throw error;
+    if (articleMultiKnown && id){
+      const { error: mErr } = await sb.rpc('set_article_markets', {
+        p_article_id: id, p_market_slugs: pick.slugs, p_all: pick.all,
+      });
+      if (mErr && articleMultiMissing(mErr)){
+        // הכתבה נשמרה עם השוק הראשי; השאר יחכו למיגרציה
+        articleMultiKnown = false;
+        syncArticleMarketPicker();
+      } else if (mErr){
+        // הכתבה עצמה נשמרה: עוברים לעריכה שלה כדי שהשווקים לא יאבדו בטופס
+        articleState.editingId = id;
+        throw mErr;
+      }
+    }
 
     // התמונות שהוחלפו נמחקות רק עכשיו, אחרי שהשורה כבר לא מצביעה עליהן
     if (articleState.pendingDeletes.length){
@@ -4413,21 +4532,13 @@ async function saveArticle(status){
   }
 }
 
-/* כתיבה לכתבה. אם market_slug עוד אין במסד, שומרים בלי השדה פעם אחת
-   כדי שהטופס לא יישבר בחלון שבין האתר למיגרציה. */
+/* כתיבה לכתבה. market_slug הוא השוק הראשי; בלי המיגרציה של כמה שווקים
+   הוא כל השיוך. החזרה כוללת את המזהה, ל-set_article_markets. */
 async function articleWrite(payload, id){
-  const run = (body) => id
-    ? sb.from('articles').update(body).eq('id', id)
-    : sb.from('articles').insert(body);
-  let { error } = await run(payload);
-  if (error && payload.market_slug && articleMarketMissing(error)){
-    articleMarketKnown = false;
-    fillArticleMarketSelect(payload.market_slug);
-    const rest = { ...payload };
-    delete rest.market_slug;
-    ({ error } = await run(rest));
-  }
-  return error;
+  const { data, error } = id
+    ? await sb.from('articles').update(payload).eq('id', id)
+    : await sb.from('articles').insert(payload).select('id').single();
+  return { error, id: id || (data && data.id) || null };
 }
 
 document.getElementById('articleForm').addEventListener('submit', (e)=>{
@@ -7865,15 +7976,17 @@ async function loadArticlesAdmin(){
 
   await ensureArticleMarkets();
   const articleCols = 'id, slug, title, subtitle, category, cover_url, body, author_name, status, published_at, updated_at';
-  let { data, error } = await sb
-    .from('articles')
-    .select(articleCols + ', market_slug')
-    .order('updated_at', { ascending:false });
-  if (error && articleMarketMissing(error)){
-    articleMarketKnown = false;
-    fillArticleMarketSelect();
-    ({ data, error } = await sb.from('articles').select(articleCols).order('updated_at', { ascending:false }));
+  const listQuery = (cols) => sb.from('articles').select(cols).order('updated_at', { ascending:false });
+  let data = null, error = null;
+  if (articleMultiKnown){
+    ({ data, error } = await listQuery(articleCols + ', market_slug, is_all_markets, article_markets(market_slug)'));
+    if (error && articleMultiMissing(error)){
+      articleMultiKnown = false;
+      error = null;
+    }
   }
+  if (!articleMultiKnown) ({ data, error } = await listQuery(articleCols + ', market_slug'));
+  syncArticleMarketPicker();
 
   if (error){
     // 42P01 = הטבלה לא קיימת עדיין — כלומר המיגרציה טרם הורצה בפרויקט
@@ -7918,12 +8031,13 @@ async function loadArticlesAdmin(){
       cat.textContent = article.category;
       head.appendChild(cat);
     }
-    if (article.market_slug){
+    const markets = articleMarketsOf(article);
+    (markets.all ? ['כל השווקים'] : markets.slugs.map(articleMarketLabel)).forEach(text => {
       const mkt = document.createElement('span');
       mkt.style.cssText = 'font-size:.66rem;font-weight:800;background:var(--paper);color:var(--ink-soft);padding:2px 7px;border-radius:5px';
-      mkt.textContent = articleMarketLabel(article.market_slug);
+      mkt.textContent = text;
       head.appendChild(mkt);
-    }
+    });
     row.appendChild(head);
 
     if (article.subtitle){
@@ -10160,7 +10274,7 @@ function ethicsNeedsGate(agent){
 let gateMode = { needsLicense:false, needsName:false, agencyName:'', displayName:'' };
 
 function showEthicsGate(mode = {}){
-  gateMode = { needsLicense:false, needsName:false, agencyName:'', displayName:'', ...mode };
+  gateMode = { needsLicense:false, needsName:false, agencyName:'', displayName:'', inviteMismatch:false, ...mode };
 
   const list = document.getElementById('gateClauses');
   if (!list.children.length){
@@ -10173,10 +10287,21 @@ function showEthicsGate(mode = {}){
 
   document.getElementById('gateProfile').style.display = gateMode.needsLicense ? 'block' : 'none';
   document.getElementById('gateNameField').style.display = gateMode.needsName ? 'block' : 'none';
-  document.getElementById('gateSub').textContent = gateMode.needsLicense
-    ? (gateMode.agencyName ? 'ההזמנה למשרד ' + gateMode.agencyName + ' ממתינה לך. ' : '') +
-      'נותרו מספר הרישיון ואישור הקוד האתי - וזהו, אפשר להתחיל לעבוד.'
-    : 'לפני הכניסה - אישור הקוד האתי של הפלטפורמה. זהו התנאי להצגת תו האיכות בדף שלך ובמודעות הנכסים, והוא נחתם אישית על ידך בלבד.';
+  const toAgency = gateMode.agencyName ? ' למשרד ' + gateMode.agencyName : '';
+  let gateSub;
+  if (gateMode.inviteMismatch){
+    // הקישור נפתח בכתובת אחרת מזו שאליה ההזמנה נשלחה (‏join-agency, ‏3א):
+    // המספר שיימסר כאן פותח בקשה למנהל/ת, ולא מחבר מיד.
+    gateSub = 'ההזמנה' + toAgency + ' נשלחה לכתובת מייל אחרת מזו שאיתה נכנסת. ' +
+      'הכי מהיר: לצאת ולהיכנס עם הכתובת שהוזמנה. ' +
+      'אפשר גם למסור כאן את מספר הרישיון, ומנהל/ת המשרד יתבקש/תתבקש לאשר את החיבור.';
+  } else if (gateMode.needsLicense){
+    gateSub = (toAgency ? 'ההזמנה' + toAgency + ' ממתינה לך. ' : '') +
+      'נותרו מספר הרישיון ואישור הקוד האתי - וזהו, אפשר להתחיל לעבוד.';
+  } else {
+    gateSub = 'לפני הכניסה - אישור הקוד האתי של הפלטפורמה. זהו התנאי להצגת תו האיכות בדף שלך ובמודעות הנכסים, והוא נחתם אישית על ידך בלבד.';
+  }
+  document.getElementById('gateSub').textContent = gateSub;
 
   document.getElementById('gateConsent').checked = false;
   document.getElementById('gateFeedback').textContent = '';
@@ -10204,6 +10329,7 @@ async function acceptEthicsFor(memberId){
 const GATE_LICENSE_ERRORS = {
   invalid_license: 'מספר הרישיון אינו תקין - ספרות בלבד, בין 3 ל-9.',
   license_in_use:  'מספר הרישיון הזה כבר רשום אצל סוכן/ת אחר/ת במערכת. אם זה שלך - פנו אלינו.',
+  license_mismatch:'מספר הרישיון אינו תואם את הרישיון שעל הכרטיס שאליו הוזמנת.',
 };
 
 document.getElementById('gateAcceptBtn').addEventListener('click', async ()=>{
@@ -10258,6 +10384,14 @@ document.getElementById('gateAcceptBtn').addEventListener('click', async ()=>{
       if (GATE_LICENSE_ERRORS[data.error]) return fail(GATE_LICENSE_ERRORS[data.error]);
       if (data.status === 'invite_invalid'){
         return fail(INVITE_INVALID_TEXT[data.reason] || INVITE_INVALID_TEXT.not_found);
+      }
+      // הקישור נפתח בכתובת אחרת מזו שהוזמנה: המספר נמסר, ובמקום שיוך נפתחה
+      // בקשה למנהל/ת המשרד (‏join-agency, שלב 3א).
+      if (data.status === 'claim_pending'){
+        clearInviteToken();
+        const { data: { user } } = await sb.auth.getUser();
+        showClaimPendingScreen(user, data.agency_name, { inviteMismatch: data.via === 'invite_mismatch' });
+        return;
       }
       if (data.status !== 'joined' && data.status !== 'member'){
         return fail('החיבור לכרטיס לא הצליח: ' + heErr(data.detail || data.error || 'שגיאה לא צפויה'));
@@ -13063,11 +13197,16 @@ async function loadTeam(agencyId, callerId, opts){
   // ‏team_id ו-is_active_agent (‏20270601130000, docs/teams.md) - עם נפילה
   // לשאילתה הקודמת בדקה שבין פרסום ה-HTML לריצת המיגרציה
   const MEMBER_COLS = 'id, display_name, role, tier, active, license_number, user_id, email, phone, released_at';
-  let [{ data: members, error }, teamsRes] = await Promise.all([
+  // מצב ההזמנה של כל כרטיס ממתין (תוקף, שליחה) - הטבלה אינה נקראת מהדפדפן,
+  // רק דרך הפונקציה (‏20280429090000). לפני שהמיגרציה רצה, או בכשל - בלי
+  // תגיות תוקף, ושאר הרשימה כרגיל.
+  let [{ data: members, error }, teamsRes, invitesRes] = await Promise.all([
     sb.from('agency_members').select(MEMBER_COLS + TEAM_COLUMNS)
       .eq('agency_id', agencyId).order('role', { ascending:false }),
     teamsLoad(agencyId),
+    sb.rpc('agency_pending_invites').then(r => r, () => ({ data:null })),
   ]);
+  const inviteExpiry = Object.fromEntries((invitesRes?.data || []).map(i => [i.member_id, i.expires_at]));
   if (typeof teamsSchemaMissing === 'function' && teamsSchemaMissing(error)){
     ({ data: members, error } = await sb.from('agency_members').select(MEMBER_COLS)
       .eq('agency_id', agencyId).order('role', { ascending:false }));
@@ -13128,7 +13267,11 @@ async function loadTeam(agencyId, callerId, opts){
     // מנותק/ת: המנהל/ת כבר השעה, והסוכן/ת עוד לא פתח/ה משרד משלו/ה. זהו
     // החלון היחיד שבו אפשר לבטל — ברגע שהמשרד נפתח השורה כבר לא כאן.
     const released = !!m.released_at;
-    const statusLabel = pending ? 'ממתין/ה' : released ? 'מנותק/ת' : (m.active ? 'פעיל' : 'לא פעיל');
+    // ההזמנה האחרונה שנשלחה לכרטיס ממתין: עד מתי הקישור תקף. קישור שפג אינו
+    // נפתח, ולכן הוא מסומן כאן - המנהל/ת שולח/ת מחדש לפני שהסוכן/ת נתקע/ת.
+    const invExp = pending ? inviteExpiry[m.id] : null;
+    const inviteExpired = !!invExp && new Date(invExp) <= new Date();
+    const statusLabel = pending ? (inviteExpired ? 'הקישור פג' : 'ממתין/ה') : released ? 'מנותק/ת' : (m.active ? 'פעיל' : 'לא פעיל');
     const el2 = document.createElement('div');
     el2.className = 'card lead-card';
     el2.innerHTML = `
@@ -13158,11 +13301,16 @@ async function loadTeam(agencyId, callerId, opts){
         // כשפותחים שדה עריכה. כרטיס בלי מספר אינו מציג תגית ריקה — ‏tagsHtml
         // מסנן, וכפתור הפעולה שמתחת ממילא אומר "הוספת נייד".
         m.phone && { text:'📱 ' + localPhone(m.phone) },
+        invExp && (inviteExpired
+          ? { text:'⏳ הקישור פג ' + hebDate(invExp), cls:'tag-warn' }
+          : { text:'⏳ הקישור בתוקף עד ' + hebDate(invExp) }),
         ...(typeof teamsMemberTags === 'function' ? teamsMemberTags(m, teamsCtx) : []),
       ])}
-      ${pending ? `<p style="font-size:.75rem;color:var(--ink-soft);line-height:1.5;margin:8px 0 0">
-        ההזמנה נשלחה ועדיין לא נענתה. אם הכתובת שגויה - כאן מתקנים ושולחים שוב.
-      </p>` : ''}
+      ${pending ? (inviteExpired
+        ? `<p style="font-size:.75rem;color:var(--brick);line-height:1.5;margin:8px 0 0">
+        תוקף הקישור פג והוא כבר לא נפתח. "שליחה מחדש" שולחת קישור חדש לשבעה ימים.</p>`
+        : `<p style="font-size:.75rem;color:var(--ink-soft);line-height:1.5;margin:8px 0 0">
+        ההזמנה נשלחה ועדיין לא נענתה. הקישור נפתח רק עם הכתובת שמעל. אם היא שגויה - כאן מתקנים ושולחים שוב.</p>`) : ''}
       ${released ? `<p style="font-size:.75rem;color:var(--brick);line-height:1.5;margin:8px 0 0">
         הושעה/תה מהמשרד ב-${esc(hebDate(m.released_at))}. בכניסה הבאה יתבקש/תתבקש לפתוח משרד משלו/ה,
         והנכסים${counts && counts.sale + counts.rent + counts.commercial > 0 ? ` (${counts.sale + counts.rent + counts.commercial})` : ''} יעברו איתו/ה.
@@ -13259,7 +13407,8 @@ async function loadClaimRequests(agencyId, callerId){
   if (!el) return;
   const { data: claims, error } = await sb
     .from('agency_member_claims')
-    .select('id, member_id, claim_email, claim_name, license_number, created_at')
+    // ‏`*`: העמודה `via` נוספת ב-20280429090000, והאתר עולה לפני המיגרציה
+    .select('*')
     .eq('agency_id', agencyId).eq('status', 'pending')
     .order('created_at', { ascending:true });
 
@@ -13274,6 +13423,9 @@ async function loadClaimRequests(agencyId, callerId){
   el.innerHTML = '';
   claims.forEach(c=>{
     const target = byId[c.member_id];
+    const unlinked = target && !target.user_id;
+    // רק בקשה שנפתחה מקישור הזמנה בכתובת אחרת - לא בקשה לפי רישיון לכרטיס ממתין
+    const fromInvite = unlinked && c.via === 'invite_mismatch';
     const card = document.createElement('div');
     card.className = 'card lead-card';
     card.style.borderColor = 'var(--gold)';
@@ -13285,7 +13437,11 @@ async function loadClaimRequests(agencyId, callerId){
       <p style="font-size:.8rem;line-height:1.6;margin:8px 0 0">
         ${esc(c.claim_name || 'סוכן/ת')} מבקש/ת לחבר את החשבון
         <b style="direction:ltr;display:inline-block">${esc(c.claim_email)}</b>
-        לכרטיס שעל מספר רישיון <b>${esc(c.license_number)}</b>.
+        ${unlinked ? 'לכרטיס, עם מספר רישיון' : 'לכרטיס שעל מספר רישיון'} <b>${esc(c.license_number)}</b>.
+        ${fromInvite
+          ? '<br><span style="color:var(--brick)">קישור ההזמנה נשלח ל-<span style="direction:ltr;display:inline-block">' +
+            esc(target.email || '') + '</span> ונפתח בכתובת אחרת. הקישור עובר הלאה בקלות, ולכן אשרו רק אם זה אותו אדם.</span>'
+          : ''}
         ${target?.user_id
           ? '<br><span style="color:var(--brick)">שימו לב: הכרטיס מקושר כרגע לחשבון אחר' +
             (target.email ? ' (<span style="direction:ltr;display:inline-block">' + esc(target.email) + '</span>)' : '') +
