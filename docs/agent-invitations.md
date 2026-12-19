@@ -325,7 +325,7 @@ pending_invite` **לפני** בדיקת הרישיון ולפני כל כתיב�
 - **`agency_invitations`** — הורחבה (הטבלה קיימת במסד מגלגול קודם ומעולם לא
   הייתה בשימוש): `member_id`, `expires_at` (30 יום), `sent_at`, `send_error`,
   `accepted_at`, `accepted_by`, אינדקס ייחודי על `token`.
-  - **‏`token_hash` ו-`revoked_at`** (`20280423090000`). ‏`token_hash` הוא
+  - **‏`token_hash` ו-`revoked_at`** (`20280425090000`). ‏`token_hash` הוא
     `sha256(token)` ב-hex, עם אינדקס ייחודי; הטריגר `agency_invitations_sync`
     מחשב אותו מכל `token` שנכתב ומחתים `revoked_at` במעבר ל-`revoked`. זה גשר:
     השלב הבא כותב רק את ה-hash ומחפש לפיו, ומיגרציה אחריו מרוקנת את `token`.
