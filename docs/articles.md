@@ -184,7 +184,7 @@ desc` (עד 60), מוצא את מקומה של הכתבה הנוכחית ברש�
 | קובץ | תפקיד |
 | --- | --- |
 | `supabase/migrations/20260829180000_articles.sql` | הטבלה, ה-slug וה-`published_at` האוטומטיים, ה-RLS וה-view הציבורי |
-| `supabase/migrations/20280325090000_articles_market_slug.sql` | `market_slug` (ברירת מחדל `afula-emek`, בלי UPDATE על שורות קיימות) והעמודה בסוף `articles_public` |
+| `supabase/migrations/20280422090000_articles_market_slug.sql` | `market_slug` (ברירת מחדל `afula-emek`, בלי UPDATE על שורות קיימות) והעמודה בסוף `articles_public` |
 | `crm.html` | הקטגוריה "כתבות ובלוגים" — טופס, תצוגה מקדימה, העלאת תמונה ורשימת הכתבות |
 | `article.html` | עמוד הכתבה, הניווט בין הכתבות ורצועת "כתבות נוספות" |
 | `articles.html` | הארכיון — כל הכתבות, סינון לפי נושא וחיפוש |
