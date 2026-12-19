@@ -34,6 +34,14 @@ import {
   boardInteractiveMessage,
   removedAgoText,
   removedDaysOf,
+  removedSearchFilters,
+  liveSearchFilters,
+  fetchLiveBoardSearch,
+  boardCommercialAsked,
+  boardWidenOptions,
+  boardWidenCounts,
+  boardWidenFields,
+  fetchRemovedBoardListings,
   fetchPriceDropIds,
   hoodText,
   shouldAttachBoardListings,
@@ -472,15 +480,39 @@ check("כשל בסינון הוא unavailable ולא רשימה לא מסוננ�
 {
   const now = new Date("2026-12-10T12:00:00Z");
   const base = boardCriteria({ askedCity: true, cityNames: ["עפולה"], dealType: "sale" });
-  const live = boardQueryOps(base, ["yad2", "madlan"], now) || [];
-  check("בלי הבקשה: רק מה שבאוויר, ממוין לפי last_seen_at",
-    live.some((o) => o.op === "is" && o.column === "removed_at") && !live.some((o) => o.op === "since") &&
+  const live = boardQueryOps(base, ["yad2", "madlan"]) || [];
+  check("השאילתה הישירה: רק מה שבאוויר, ממוין לפי last_seen_at",
+    live.some((o) => o.op === "is" && o.column === "removed_at") &&
     live.some((o) => o.op === "order" && o.column === "last_seen_at"), live);
-  const gone = boardQueryOps({ ...base!, removedWithinDays: 30 }, ["yad2", "madlan"], now) || [];
-  const since = gone.find((o) => o.op === "since");
-  check("שירדו: מסנן לפי removed_at מ-30 הימים האחרונים, החדשות קודם, ולא 'removed_at is null'",
-    !!since && since.op === "since" && since.value === "2026-11-10T12:00:00.000Z" &&
-    !gone.some((o) => o.op === "is") && gone.some((o) => o.op === "order" && o.column === "removed_at"), gone);
+  // שירדו: הליבה במסד, אותה של ה-CRM. הקריטריונים עוברים אליה כמו שהם.
+  const hoodCrit = boardCriteria({
+    askedCity: true, cityIds: ["11111111-1111-4111-8111-111111111111"], dealType: "rent",
+    propertyTypes: ["משרד"], minRooms: 3, maxPrice: 9000,
+    neighborhoodIds: ["22222222-2222-4222-8222-222222222222"], neighborhoodText: "שכונת גבעת המורה", streetText: "רחוב יפה ירקוני 20",
+  })!;
+  const rf = removedSearchFilters(hoodCrit, 180);
+  check("שירדו: מה שנשלח לליבה - עיר מפוענחת, סוג, שכונה, רחוב וימים",
+    JSON.stringify(rf.city_ids) === JSON.stringify(["11111111-1111-4111-8111-111111111111"]) && rf.cities === undefined &&
+    rf.deal_type === "rent" && JSON.stringify(rf.property_types) === JSON.stringify(["משרדים"]) &&
+    rf.min_rooms === 3 && rf.max_price === 9000 && rf.removed_within_days === 180 &&
+    JSON.stringify(rf.neighborhood_ids) === JSON.stringify(["22222222-2222-4222-8222-222222222222"]) &&
+    rf.neighborhood_text === "גבעת*המורה" && JSON.stringify(rf.street_words) === JSON.stringify(["יפה", "ירקוני"]), rf);
+  const byName = removedSearchFilters(base!, 30);
+  check("שירדו: בלי מזהה עיר - שם העיר, ובלי סוג עסקה לא נשלח סוג",
+    JSON.stringify(byName.cities) === JSON.stringify(["עפולה"]) && byName.city_ids === undefined &&
+    removedSearchFilters({ ...base!, dealType: null }, 30).deal_type === undefined, byName);
+  const rpcCalls: [string, Record<string, unknown>][] = [];
+  const rpcDb = (data: unknown, error: { message?: string } | null = null) => ({
+    rpc(fn: string, args: Record<string, unknown>) { rpcCalls.push([fn, args]); return Promise.resolve({ data, error }); },
+  });
+  const okRes = await fetchRemovedBoardListings(rpcDb({ status: "ok", total: 7, items: [{ source: "yad2" }] }), base, 30);
+  check("שירדו: קריאה לליבה עם תקרת 5, total מהמסד",
+    !!okRes && okRes.total === 7 && okRes.rows.length === 1 && rpcCalls[0][0] === "_board_removed_search_core" &&
+    rpcCalls[0][1].p_limit === 5, okRes);
+  check("שירדו: שגיאה, error מהמסד, או בלי עיר - null (לא רשימה ריקה)",
+    await fetchRemovedBoardListings(rpcDb(null, { message: "x" }), base, 30) === null &&
+    await fetchRemovedBoardListings(rpcDb({ error: "invalid_filters" }), base, 30) === null &&
+    await fetchRemovedBoardListings(rpcDb({ status: "ok", items: [] }), null, 30) === null);
   check("removedDaysOf: ברירת מחדל, טווח, ולא-מספר",
     removedDaysOf(true) === 30 && removedDaysOf(7) === 7 && removedDaysOf(500) === 500 && removedDaysOf(5000) === 730 && removedDaysOf(0.2) === 1 &&
     removedDaysOf(0) === 30 && removedDaysOf("שבוע שעבר") === 30 && removedDaysOf(false) === null && removedDaysOf("") === null && removedDaysOf("x") === 30 && removedDaysOf(undefined) === null);
@@ -498,6 +530,12 @@ check("כשל בסינון הוא unavailable ולא רשימה לא מסוננ�
   };
   check("שורת מודעה שירדה נושאת את הגיל, ושורה שבאוויר לא", /ירדה מהלוח לפני 3 ימים/.test(boardLine(row, { now }) || "") &&
     !/ירדה/.test(boardLine({ ...row, removed_at: null }, { now }) || ""));
+  const rich = boardLine({ ...row, price_was: 1350000, relists: 2 }, { now }) || "";
+  check("שורה שירדה: 'ירד מ-' וחזרה ללוח, כמו ב-CRM",
+    /ירד מ-1,350,000 ₪/.test(rich) && /חזרה ללוח 2 פעמים/.test(rich) &&
+    /חזרה ללוח פעם אחת/.test(boardLine({ ...row, relists: 1 }, { now }) || "") &&
+    !/חזרה ללוח|ירד מ-/.test(boardLine({ ...row, relists: 0, price_was: 1000000 }, { now }) || "") &&
+    !/חזרה ללוח|ירד מ-/.test(boardLine({ ...row, removed_at: null, relists: 2, price_was: 1350000 }, { now }) || ""), rich);
   // שורת רשימה בוואטסאפ נחתכת ב-72 תווים: הגיל חייב לשרוד, גם בשורה ארוכה
   const long: BoardListingRow = { ...row, removed_at: "2026-12-07T08:00:00Z", property_type: "דירת גן", size_sqm: 195, neighborhood: "גבעת המורה", no_broker: "post" };
   const list = boardInteractiveMessage(
@@ -515,12 +553,74 @@ check("כשל בסינון הוא unavailable ולא רשימה לא מסוננ�
     /המערכת אינה פונה לבעלים/.test(shown.note) && !/טלפון:/.test(shown.note), shown?.note);
   const plain = presentBoardListings([{ ...row, removed_at: null }], 1, { buttons: true, now });
   check("חיפוש רגיל: בלי שדה removed ובלי הסבר", !!plain && plain.listings[0].removed === undefined && !/שירדו מהלוח/.test(plain.note));
-  check("BOARD_COLUMNS כוללת removed_at", BOARD_COLUMNS.includes("removed_at"));
+  const withRelists = presentBoardListings([{ ...row, relists: 2, price_was: 1350000 }], 1, { buttons: true, removed: true, now });
+  check("ההצגה של שירדו נושאת relists ו-price_was ומסבירה אותם",
+    !!withRelists && withRelists.listings[0].relists === 2 && withRelists.listings[0].price_was === 1350000 &&
+    /relists/.test(withRelists.note) && /price_was הוא המחיר הראשון/.test(withRelists.note) &&
+    /neighborhood הוא שם השכונה/.test(withRelists.note) && !/אין שכונה במודעות/.test(withRelists.note), withRelists);
 }
 check("גבריאלה: הפרמטר בכלי ובקריאה", agent.includes("removed_within_days") && agent.includes("removedDays: input.removed_within_days"));
 check("שירדו מהלוח: ביד2 ומדלן בלבד, וכשל הוא unavailable, ויש חזרה לעיר כששם האזור לא זוהה",
-  agent.includes("criteria.removedWithinDays = removedDays;") && /const found = await fetchBoardListings\(ctx\.supabase, criteria, \["yad2", "madlan"\]\);/.test(agent) &&
+  /const found = await fetchRemovedBoardListings\(ctx\.supabase, criteria, removedDays\);/.test(agent) &&
   /if \(!found\) return boardStatusFields\("unavailable"\)/.test(agent) && /if \(!found\.rows\.length && areaNotFound\) return widenToCity\(\)/.test(agent));
+
+// ---- מה שבאוויר: המנוע של ה-CRM (20280411090000) ----
+{
+  const crit = boardCriteria({
+    askedCity: true, cityIds: ["11111111-1111-4111-8111-111111111111"], dealType: "sale",
+    propertyTypes: ["דירה"], minRooms: 4, maxPrice: 1500000, neighborhoodText: "גבעת המורה", streetText: "רום יעל",
+  })!;
+  const lf = liveSearchFilters({ ...crit, dropIds: ["22222222-2222-4222-8222-222222222222"] }, { sources: ["yad2", "madlan"], features: ["mamad", ""] });
+  check("מה שבאוויר: מקורות, מאפיינים כחובה ('לוודא'), מזהי ירידה, שכונה ורחוב",
+    JSON.stringify(lf.sources) === JSON.stringify(["yad2", "madlan"]) && JSON.stringify(lf.required_features) === JSON.stringify(["mamad"]) &&
+    JSON.stringify(lf.listing_ids) === JSON.stringify(["22222222-2222-4222-8222-222222222222"]) &&
+    lf.neighborhood_text === "גבעת*המורה" && JSON.stringify(lf.street_words) === JSON.stringify(["רום", "יעל"]) &&
+    lf.max_price === 1500000 && lf.removed_within_days === undefined, lf);
+  check("בלי מאפיינים ובלי ירידה: לא נשלחים",
+    !("required_features" in liveSearchFilters(crit, { sources: ["facebook"] })) && !("listing_ids" in liveSearchFilters(crit, { sources: ["facebook"] })));
+  check("מסחרי נשאר בשאילתה הישירה; מגרשים וסטודיו אינם מסחרי",
+    boardCommercialAsked(["משרדים"]) && boardCommercialAsked(["דירה", "מסחרי"]) &&
+    !boardCommercialAsked(["מגרשים"]) && !boardCommercialAsked(["סטודיו/לופט", "דירה"]) && !boardCommercialAsked([]) && boardCommercialAsked(["כללי"]));
+  const calls: Record<string, unknown>[] = [];
+  const db = (data: unknown, error: { message?: string } | null = null) => ({
+    rpc(fn: string, args: Record<string, unknown>) { calls.push({ fn, ...args }); return Promise.resolve({ data, error }); },
+  });
+  const ok = await fetchLiveBoardSearch(db({ status: "ok", total: 3, items: [] }), "a1", lf, 5);
+  check("קריאה ל-_board_search_core עם הסוכן/ת והתקרה",
+    !!ok && ok.total === 3 && calls[0].fn === "_board_search_core" && calls[0].p_agent === "a1" && calls[0].p_limit === 5, calls);
+  check("שגיאה, error מהמסד, או תשובה בלי status - null (חוזרים לשאילתה הישירה)",
+    await fetchLiveBoardSearch(db(null, { message: "missing" }), "a1", lf, 5) === null &&
+    await fetchLiveBoardSearch(db({ error: "invalid_filters" }), "a1", lf, 5) === null &&
+    await fetchLiveBoardSearch(db([1]), "a1", lf, 5) === null);
+  check("rankedBoardRows: בלי סוג עסקה - מה שבשורה, עם סוג - הסוג",
+    rankedBoardRows({ items: [{ deal_type: "rent" }] }, null)[0].deal_type === "rent" &&
+    rankedBoardRows({ items: [{ deal_type: "rent" }] }, "sale")[0].deal_type === "sale");
+
+  // במקום "אין": כל הרחבה משנה דבר אחד
+  const opts = boardWidenOptions(crit);
+  check("הרחבות: אזור, מחיר +15% מעוגל, חדרים פחות אחד, וכל הסוגים",
+    opts.map((o) => o.change).join("|") === "בכל העיר ולא רק בשכונה או ברחוב|מחיר עד 1,730,000 ₪|מ-3 חדרים|כל סוגי המגורים" &&
+    opts[0].criteria.neighborhoodText === null && opts[0].criteria.maxPrice === 1500000 &&
+    opts[1].criteria.maxPrice === 1730000 && opts[1].criteria.minRooms === 4 &&
+    opts[2].criteria.minRooms === 3 && opts[3].criteria.propertyTypes.length === 0, opts.map((o) => o.change));
+  const rent = boardWidenOptions({ ...crit, dealType: "rent", maxPrice: 5000, minRooms: null, maxRooms: 3, neighborhoodText: null, streetWords: [], propertyTypes: [] });
+  check("הרחבה בשכירות: מחיר לחודש מעוגל ל-100, ועד חדר נוסף",
+    rent.map((o) => o.change).join("|") === "מחיר עד 5,800 ₪ לחודש|עד 4 חדרים", rent.map((o) => o.change));
+  check("בלי סינון אין מה להרחיב", boardWidenOptions({ ...crit, maxPrice: null, minRooms: null, propertyTypes: [], neighborhoodText: null, streetWords: [] }).length === 0);
+  const counted = await boardWidenCounts(opts, async (c) => c.maxPrice === 1730000 ? 4 : c.minRooms === 3 ? 12 : c.propertyTypes.length ? 0 : null);
+  check("ספירה: רק מה שמוצא, מהגדולה, וכשל נבלע",
+    JSON.stringify(counted) === JSON.stringify([{ change: "מ-3 חדרים", count: 12 }, { change: "מחיר עד 1,730,000 ₪", count: 4 }]), counted);
+  const wf = boardWidenFields(counted);
+  check("השדות: board_widen והוראה להציע ולשאול, לא להציג", Array.isArray(wf.board_widen) && /ושאלי אם להרחיב/.test(String(wf.board_widen_note)) &&
+    Object.keys(boardWidenFields([])).length === 0);
+  check("גבריאלה: המנוע לפני השאילתה הישירה, ומאפיין שנשאל אינו חוסם אותו",
+    /if \(ranked\) \{\s*const fromCore = await rankedBoardSection\(/.test(agent) &&
+    /if \(!ranked && !shouldAttachBoardListings\(filters\)\) return boardStatusFields\("skipped_feature"\)/.test(agent) &&
+    /return \{ \.\.\.boardStatusFields\("none"\), \.\.\.boardWidenFields\(widened\) \}/.test(agent));
+  check("גבריאלה: כשהמנוע נכשל, מאפיין שנשאל עדיין חוסם את השאילתה הישירה; פייסבוק בשאילתה הישירה",
+    /\/\/ השאילתה הישירה אינה בודקת מאפיינים[^\n]*\n\s*if \(!shouldAttachBoardListings\(filters\)\) return boardStatusFields\("skipped_feature"\)/.test(agent) &&
+    /withFacebook \? fetchBoardListings\(ctx\.supabase, criteria, \["facebook"\]\)/.test(agent));
+}
 
 if (failed) {
   console.error(`נכשלו ${failed}`);
