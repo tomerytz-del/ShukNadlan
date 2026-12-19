@@ -7533,6 +7533,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .sug-when{margin-inline-start:auto;font-size:13px}
   .sug-body{margin:0;font-size:15px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
   .sug-acts{display:flex;justify-content:flex-end}
+  /* למה מוחקים (assets/crm-closures.js) */
+  .cls-lead{margin:0;font-size:15px}
+  .cls-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:10px}
+  .cls-grid section{background:#fff;border:1px solid var(--nv-line);border-radius:14px;padding:12px 14px}
+  .cls-grid .ui-h3{margin:0 0 8px}
+  .cls-tally{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:14px}
+  .cls-tally li{display:grid;grid-template-columns:minmax(0,1fr) auto 3.2em;gap:8px;align-items:baseline}
+  .cls-tally li>span:last-child{text-align:end}
+  .cls-why{display:flex;flex-wrap:wrap;gap:6px}
+  .cls-facts{margin:0;font-size:13px}
 
   /* ---------- "מה חדש" (#wnDialog, assets/crm-whats-new.js, docs/whats-new.md) ---------- */
   .wn-dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:0;border-radius:20px;padding:0;
@@ -11387,6 +11397,23 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <div class="ui-chips" data-ui-single id="sugTabs" role="group" aria-label="סינון ההצעות"></div>
           <div class="ui-count" id="sugCountLine"></div>
           <div id="sugAdminList" class="sug-list"></div>
+        </div>
+      </details>
+
+      <!-- למה מוחקים: יומן בקשות מחיקת החשבון, בלי פרטים אישיים
+           (assets/crm-closures.js, account_closure_events, docs/account-closure.md) -->
+      <details class="acc" id="accClosures">
+        <summary>
+          <span class="acc-title">למה מוחקים</span>
+          <span class="acc-count" id="accClosuresCount"></span>
+          <svg class="acc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </summary>
+        <div class="acc-body ui-scope sug-admin">
+          <p class="ui-hint"><span>כל בקשה למחוק חשבון - יועצים, חברות יזמיות ובעלי מקצוע - עם הסיבות, המסלול, הוותק ומה היה בחשבון ברגע הבקשה.</span><span>בלי שמות: היומן נשאר גם אחרי המחיקה. נאסף מ-19.12.2026.</span></p>
+          <div class="ui-chips" data-ui-single id="closureTabs" role="group" aria-label="תקופה"></div>
+          <div id="closureSummary"></div>
+          <div class="ui-count" id="closureCountLine"></div>
+          <div id="closureList" class="sug-list"></div>
         </div>
       </details>
 
