@@ -12,6 +12,7 @@ import { cardsWithLicense, normLicense } from "../_shared/license-cards.ts";
 import { announcePlatformSignup } from "../_shared/platform-signup-alert.ts";
 import { freeAgentSlug } from "../_shared/agent-slug.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
+import { ilikeNarrow, sameEmailRows } from "../_shared/pending-invite.ts";
 
 // ============================================================================
 // חיבור חשבון לכרטיס סוכן/ת קיים — "המערכת מזהה אותי"
@@ -305,6 +306,16 @@ Deno.serve(async (req: Request) => {
       if (mine) return json({ status: "member", member_slug: mine.slug });
 
       // --- 1. אסימון הזמנה ---
+      // **קישור שלא תפס אינו סוף הבירור.** עד 12.2026 כל כשל כאן החזיר
+      // `invite_invalid` מיד, ולכן מי שנכנס/ה דרך קישור שפג **עם אותה כתובת
+      // שעל הכרטיס** לא הגיע/ה להתאמת האימייל שהייתה משייכת אותו/ה. עכשיו
+      // הכשל נשמר בצד, הבירור ממשיך, והוא מוחזר רק אם שום דרך אחרת לא תפסה.
+      //
+      // ‏`card_waiting`: הכרטיס שהקישור הצביע עליו עדיין ממתין במשרד (קישור
+      // שפג, או ישן אחרי "שליחה חוזרת"). זה מה שמוריד ב-CRM את "אני פותח/ת
+      // משרד חדש" - ולא עצם הכשל: הזמנה שבוטלה מוחקת את הכרטיס, ומי שבוטלה
+      // לו/ה ההזמנה רשאי/ת לפתוח משרד.
+      let inviteInvalid: { reason: string; card_waiting: boolean } | null = null;
       const token = String(body?.token || "").trim();
       if (token) {
         const { data: invite } = await supabase
@@ -312,36 +323,48 @@ Deno.serve(async (req: Request) => {
           .select("id, token, member_id, status, expires_at")
           .eq("token", token).maybeSingle();
 
-        if (!invite) return json({ status: "invite_invalid", reason: "not_found" });
-        if (invite.status === "accepted") return json({ status: "invite_invalid", reason: "used" });
-        if (invite.status !== "pending") return json({ status: "invite_invalid", reason: "revoked" });
-        if (invite.expires_at && new Date(invite.expires_at) < new Date()) {
-          return json({ status: "invite_invalid", reason: "expired" });
+        const { data: member } = invite
+          ? await supabase.from("agency_members")
+              .select("id, user_id, released_at").eq("id", invite.member_id).maybeSingle()
+          : { data: null };
+        const waiting = !!member && !member.user_id && !member.released_at;
+
+        const reason =
+          !invite ? "not_found"
+          : invite.status === "accepted" ? "used"
+          : invite.status !== "pending" ? "revoked"
+          : invite.expires_at && new Date(invite.expires_at) < new Date() ? "expired"
+          : !member ? "not_found"
+          : member.user_id ? "used"
+          : null;
+
+        if (reason) {
+          inviteInvalid = { reason, card_waiting: waiting };
+        } else {
+          // ‏reason ריק = יש הזמנה ויש כרטיס ממתין
+          const memberId = member!.id as string;
+          // מספר הרישיון (ואם חסר — גם השם) לפני השיוך, ולא אחריו: כרטיס
+          // שקיבל `user_id` הוא כרטיס שנכנס/ה אליו, ואין טעם לבקש רישיון
+          // ממי שכבר בפנים.
+          const gate = await profileGateResponse(memberId, "invite");
+          if (gate) return gate;
+
+          const res = await bind(memberId, { inviteToken: token });
+          if ("blocked" in res) return json(res.blocked, 403);
+          if ("error" in res) return json({ status: "error", error: res.error, detail: (res as any).detail }, 409);
+          const promo = await joined(memberId);
+          return json({ status: "joined", via: "invite", member_slug: res.member!.slug, promo });
         }
-
-        const { data: member } = await supabase
-          .from("agency_members").select("id, user_id").eq("id", invite.member_id).maybeSingle();
-        if (!member) return json({ status: "invite_invalid", reason: "not_found" });
-        if (member.user_id) return json({ status: "invite_invalid", reason: "used" });
-
-        // מספר הרישיון (ואם חסר — גם השם) לפני השיוך, ולא אחריו: כרטיס
-        // שקיבל `user_id` הוא כרטיס שנכנס/ה אליו, ואין טעם לבקש רישיון
-        // ממי שכבר בפנים.
-        const gate = await profileGateResponse(invite.member_id, "invite");
-        if (gate) return gate;
-
-        const res = await bind(invite.member_id, { inviteToken: token });
-        if ("blocked" in res) return json(res.blocked, 403);
-        if ("error" in res) return json({ status: "error", error: res.error, detail: (res as any).detail }, 409);
-        const promo = await joined(invite.member_id);
-        return json({ status: "joined", via: "invite", member_slug: res.member!.slug, promo });
       }
 
       // --- 2. התאמת אימייל ---
       if (userEmail) {
-        const { data: matches } = await supabase
-          .from("agency_members").select("id, slug")
-          .is("user_id", null).ilike("email", userEmail).limit(2);
+        // ‏ilike הוא תבנית (`_` ו-`%` הם תווים כלליים), ולכן צמצום במסד והשוואה
+        // מדויקת כאן. בלי זה `a_b@` היה משויך לכרטיס של `axb@` - ולנכסים שלו.
+        const { data: candidates } = await supabase
+          .from("agency_members").select("id, slug, email")
+          .is("user_id", null).ilike("email", ilikeNarrow(userEmail)).limit(20);
+        const matches = sameEmailRows(candidates, userEmail).slice(0, 2);
 
         // יותר מהתאמה אחת = לא ברור לאיזה כרטיס, ולכן לא משייכים בשקט.
         if (matches && matches.length === 1) {
@@ -370,6 +393,10 @@ Deno.serve(async (req: Request) => {
           .from("agencies").select("name").eq("id", claim.agency_id).maybeSingle();
         return json({ status: "claim_pending", claim_id: claim.id, agency_name: agency?.name || "" });
       }
+
+      // הקישור לא תפס וגם שום דבר אחר לא. ‏claim_pending קודם: מי שכבר ביקש/ה
+      // שיוך מחכה לאישור, לא לקישור חדש.
+      if (inviteInvalid) return json({ status: "invite_invalid", ...inviteInvalid });
 
       // --- 4. ערעור רישיון שנשלח מהכתובת הזו ---
       // מי שנחסם/ה בפתיחת משרד לא קיבל/ה כלום — לא משרד ולא כרטיס — ולכן
