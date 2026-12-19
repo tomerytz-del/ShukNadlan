@@ -62,6 +62,45 @@ test('טבריה: רק כתבה של השוק, ובלי העמודה אין רצ
   assert.deepEqual(api.keepArticles([], TIB), []);
 });
 
+test('כמה שווקים: שוק אחד, שני שווקים, כל השווקים ושוק עתידי', () => {
+  const one = { title: 'עפולה בלבד', market_slug: 'afula-emek', is_all_markets: false, market_slugs: ['afula-emek'] };
+  const two = { title: 'עפולה וטבריה', market_slug: 'afula-emek', is_all_markets: false, market_slugs: ['afula-emek', 'tiberias'] };
+  const all = { title: 'כל השווקים', market_slug: 'afula-emek', is_all_markets: true, market_slugs: ['afula-emek'] };
+  const tibOnly = { title: 'טבריה בלבד', market_slug: 'tiberias', is_all_markets: false, market_slugs: ['tiberias'] };
+  const rows = [one, two, all, tibOnly];
+  const titles = (m) => api.keepArticles(rows, m).map(a => a.title);
+  assert.deepEqual(titles(AFULA), ['עפולה בלבד', 'עפולה וטבריה', 'כל השווקים']);
+  assert.deepEqual(titles(TIB), ['עפולה וטבריה', 'כל השווקים', 'טבריה בלבד']);
+  // שוק שעוד לא נפתח: רק כתבת כל השווקים, בלי שורות ובלי עדכון
+  const haifa = strip(g.ShukMarkets.bySlug('haifa'));
+  assert.equal(haifa.other, true);
+  assert.deepEqual(titles(haifa), ['כל השווקים']);
+  // השורה הראשית לבד אינה מספיקה כשיש market_slugs: טבריה אינה ברשימה של one
+  assert.equal(api.articleInMarket({ market_slug: 'tiberias', market_slugs: ['afula-emek'] }, 'tiberias'), false);
+  // שורה בלי market_slugs אינה בשוק: keepArticles מטפל בשורות כאלה בנפרד
+  assert.equal(api.articleInMarket({ market_slug: 'tiberias' }, 'tiberias'), false);
+  assert.equal(api.articlesUrl(api.articleMarketBySlug('tiberias')), '/articles?market=tiberias');
+  assert.equal(api.articleMarketFilter('tiberias'), 'is_all_markets.eq.true,market_slugs.cs.{tiberias}');
+  assert.equal(api.ARTICLE_MARKET_COLS, 'market_slug, is_all_markets, market_slugs');
+  assert.equal(api.articleMarketBySlug('tiberias').slug, 'tiberias');
+  assert.equal(api.articleMarketBySlug('no-such-market'), null);
+});
+
+test('הדפים מסננים בכלל של כמה שווקים', () => {
+  const article = readFileSync(join(root, 'article.html'), 'utf8');
+  assert.match(home, /\.or\(MarketStrips\.articleMarketFilter\(market\.slug\)\)/);
+  assert.match(home, /MarketStrips\.articlesUrl\(market\)/);
+  assert.match(articles, /\.or\(MarketStrips\.articleMarketFilter\(market\.slug\)\)/);
+  assert.match(articles, /MarketStrips\.articleMarketBySlug\(asked\)/);
+  // ?market= הוא השוק של הדף כולו (הלוגו והטקסט), ולא רק של הרשת
+  assert.match(articles, /window\.SHUK_MARKET=\{slug:m\}/);
+  assert.ok(articles.indexOf('window.SHUK_MARKET') < articles.indexOf('src="assets/markets.js"'));
+  assert.match(articles, /<link rel="canonical" href="https:\/\/shuknadlan\.co\.il\/articles">/);
+  assert.match(article, /assets\/market-strips\.js/);
+  assert.match(article, /MarketStrips\.articleInMarket\(a, slug\)/);
+  assert.match(article, /a === article \|\|/);
+});
+
 test('בעל מקצוע: עפולה בלי סינון, טבריה רק לפי אזור שירות', () => {
   const ofek = ['עפולה', 'מגדל העמק', 'נוף הגליל', 'בית שאן', 'יוקנעם'];
   const architect = ['עפולה והסביבה,עמק יזרעאל,עמק המעיינות.'];

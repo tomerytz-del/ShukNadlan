@@ -1873,10 +1873,11 @@ function mapMagazineArticle(a){
 async function loadMagazine(market){
   const base = 'id, slug, title, subtitle, category, cover_url, published_at';
   try{
+    // כמה שווקים וכל השווקים (20280426090000)
     const { data, error } = await sb
       .from('articles_public')
-      .select(base + ', market_slug')
-      .eq('market_slug', market.slug)
+      .select(base + ', ' + MarketStrips.ARTICLE_MARKET_COLS)
+      .or(MarketStrips.articleMarketFilter(market.slug))
       .order('published_at', { ascending:false })
       .limit(8);
     if (error) throw error;
@@ -1968,6 +1969,12 @@ function setArticlesVisible(on){
     return;
   }
   setArticlesVisible(true);
+  // "כל הכתבות" בשוק אחר פותח את הארכיון על אותו שוק
+  if (market.other){
+    document.querySelectorAll('.articles-all a[href="/articles"]').forEach(link => {
+      link.href = MarketStrips.articlesUrl(market);
+    });
+  }
   articles.forEach((a, i)=>{
     const card = document.createElement(a.url ? 'a' : 'article');
     card.className = 'article-card';

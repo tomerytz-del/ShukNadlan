@@ -4,6 +4,11 @@
    market.other = שוק שאינו ברירת המחדל. בלי שדה market_slug בשורות,
    שוק כזה אינו מציג כתבות (לא נופלים לעפולה).
 
+   כתבה מוצגת בשוק M אם is_all_markets או M ב-market_slugs (מ-
+   20280426090000, docs/articles.md "כמה שווקים"). אותו כלל בשאילתה
+   (articleMarketFilter) ובשורות (articleInMarket). keepArticles שומר את
+   השיפוט הישן לפי market_slug רק לשורות בלי market_slugs.
+
    אזור שירות של בעל מקצוע הוא טקסט חופשי, לא slug של שוק.
    התאמה רק לטוקן שלם (פסיק או |), לשם מקום של השוק, או ל"כל הארץ".
    "מגדל העמק" אינו "מגדל". רשימה ריקה אינה אומרת שהאדם משרת את השוק.
@@ -17,7 +22,10 @@
   var NATIONWIDE = { 'כל הארץ': 1, 'בכל הארץ': 1, 'ארצי': 1 };
 
   function articleMarketOf(ctx){
-    var m = ctx && typeof ctx.market === 'function' ? ctx.market() : null;
+    return marketShape(ctx && typeof ctx.market === 'function' ? ctx.market() : null);
+  }
+
+  function marketShape(m){
     return {
       slug: (m && m.slug) || 'afula-emek',
       label: (m && m.label) || '',
@@ -28,8 +36,37 @@
     };
   }
 
+  /* העמודות שהכלל צריך, לשאילתה על articles_public. */
+  var ARTICLE_MARKET_COLS = 'market_slug, is_all_markets, market_slugs';
+
+  /* מסנן PostgREST ל-.or(): כתבת כל השווקים, או שהשוק ברשימה. */
+  function articleMarketFilter(slug){
+    return 'is_all_markets.eq.true,market_slugs.cs.{' + slug + '}';
+  }
+
+  function articleInMarket(a, slug){
+    return !!a && (a.is_all_markets === true ||
+      (Array.isArray(a.market_slugs) && a.market_slugs.indexOf(slug) >= 0));
+  }
+
+  /* שוק לפי slug (?market= ב-/articles). שוק שהרישום אינו מכיר - null. */
+  function articleMarketBySlug(slug){
+    var M = global.ShukMarkets;
+    var m = M && M.bySlug && slug ? M.bySlug(String(slug)) : null;
+    return m ? marketShape(m) : null;
+  }
+
+  /* הארכיון של השוק. ברירת המחדל בלי פרמטר; canonical נשאר /articles. */
+  function articlesUrl(market){
+    return market && market.other ? '/articles?market=' + encodeURIComponent(market.slug) : '/articles';
+  }
+
   function keepArticles(rows, market){
     var list = Array.isArray(rows) ? rows : [];
+    if (list.length && Object.prototype.hasOwnProperty.call(list[0], 'market_slugs')){
+      var slug = (market && market.slug) || 'afula-emek';
+      return list.filter(function (a){ return articleInMarket(a, slug); });
+    }
     if (!market || !market.other){
       if (!list.length || !Object.prototype.hasOwnProperty.call(list[0], 'market_slug')) return list;
       return list.filter(function (a){ return a && (!a.market_slug || a.market_slug === market.slug); });
@@ -142,7 +179,12 @@
   }
 
   global.MarketStrips = {
+    ARTICLE_MARKET_COLS: ARTICLE_MARKET_COLS,
     articleMarketOf: articleMarketOf,
+    articleMarketBySlug: articleMarketBySlug,
+    articleMarketFilter: articleMarketFilter,
+    articlesUrl: articlesUrl,
+    articleInMarket: articleInMarket,
     keepArticles: keepArticles,
     proServiceTokens: proServiceTokens,
     professionalServesMarket: professionalServesMarket,

@@ -176,6 +176,10 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <script src="assets/buyer-banner.js" defer></script>
 <!-- השוק הפעיל, ושמו בלוגו ובפוטר (scripts/convert_market_text.py,
      docs/regional-pages.md) -->
+<!-- ?market= (הקישור "כל הכתבות" מדף הבית של שוק) הוא השוק של הדף כולו,
+     כמו הרמז שה-edge מזריק: גם הסינון וגם שם השוק בלוגו ובפוטר.
+     city-context.js מקבל אותו רק אם השוק ברשימה. -->
+<script>(function(){var m=new URLSearchParams(location.search).get('market');if(m&&/^[a-z0-9-]+$/.test(m))window.SHUK_MARKET={slug:m};})();</script>
 <script defer src="assets/markets.js"></script>
 <script defer src="assets/city-context.js"></script>
 <script defer src="assets/market-text.js"></script>
@@ -687,8 +691,13 @@ el('articleSearch').addEventListener('input', (e)=>{
   renderGrid();
 });
 
+/* ?market=<slug> גובר על השוק הפעיל (הקישור "כל הכתבות" מדף הבית של שוק).
+   ה-canonical נשאר /articles. */
 function currentMarket(){
-  if (window.MarketStrips) return MarketStrips.articleMarketOf(window.CityContext);
+  if (window.MarketStrips){
+    const asked = new URLSearchParams(location.search).get('market');
+    return (asked && MarketStrips.articleMarketBySlug(asked)) || MarketStrips.articleMarketOf(window.CityContext);
+  }
   const ctx = window.CityContext;
   const m = ctx && typeof ctx.market === 'function' ? ctx.market() : null;
   if (m && !m.isDefault){
@@ -747,9 +756,13 @@ function showArticlesGrid(){
     // ‏body נטען כדי לחשב זמן קריאה ולאפשר חיפוש בתוך הטקסט, ולא כדי
     // להציג אותו — הארכיון קטן מספיק שזה לא עולה כלום.
     const cols = 'id, slug, title, subtitle, category, cover_url, body, author_name, published_at';
-    let query = sb.from('articles_public').select(cols + ', market_slug').order('published_at', { ascending:false });
-    if (market.other) query = query.eq('market_slug', market.slug);
-    const { data, error } = await query;
+    // כמה שווקים וכל השווקים (20280426090000). בלי market-strips.js - הכל
+    // בעפולה (בשוק אחר כבר יצאנו למעלה), כמו קודם.
+    const query = window.MarketStrips
+      ? sb.from('articles_public').select(cols + ', ' + MarketStrips.ARTICLE_MARKET_COLS)
+          .or(MarketStrips.articleMarketFilter(market.slug))
+      : sb.from('articles_public').select(cols + ', market_slug');
+    const { data, error } = await query.order('published_at', { ascending:false });
     if (error) throw error;
 
     articles = window.MarketStrips ? MarketStrips.keepArticles(data || [], market) : (data || []);

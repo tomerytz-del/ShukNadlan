@@ -4228,20 +4228,6 @@ document.getElementById('addRssSourceBtn').addEventListener('click', async ()=>{
    היחיד ביניהם, ושני כפתורי השמירה נבדלים רק בסטטוס שהם שולחים. */
 const ARTICLES_BUCKET = 'property-images'; // אותו bucket ציבורי; הנתיב מפריד בין נכסים לכתבות
 let articleState = { editingId:null, cover:null, pendingDeletes:[] };
-/* false אחרי שהמסד ענה ש-article_markets / is_all_markets /
-   set_article_markets עוד אינם קיימים (האתר עולה לפני המיגרציה
-   20280426090000). השמירה אז רק עם market_slug הראשי, כמו קודם. */
-let articleMultiKnown = true;
-
-/* רק קודים של אובייקט חסר. שגיאת RLS או check על article_markets נושאת
-   גם היא את שם הטבלה, ואסור לה לכבות את השמירה לכמה שווקים. PGRST200
-   (אין קשר ל-embed) ו-42703 (עמודה חסרה) כלליים, ולכן גם השם בהודעה. */
-function articleMultiMissing(error){
-  if (rpcMissing(error) || isMissingTableError(error)) return true;
-  const code = error && error.code;
-  return (code === 'PGRST200' || code === '42703') &&
-    /article_markets|is_all_markets/.test(String(error.message || ''));
-}
 
 function articleMarketBox(m, checked){
   const label = document.createElement('label');
@@ -4285,18 +4271,13 @@ function fillArticleMarketPicker(pick){
 }
 
 /* "כל השווקים" משבית את תיבות השווקים ומשאיר את הסימון שלהן, כדי שביטול
-   יחזיר את הבחירה הקודמת. בלי המיגרציה אין "כל השווקים" ואין יותר משוק
-   אחד: הטופס שומר רק את השוק הראשי. */
+   יחזיר את הבחירה הקודמת. */
 function syncArticleMarketPicker(){
   const allBox = document.getElementById('arAllMarkets');
   if (!allBox) return;
-  allBox.disabled = !articleMultiKnown;
-  if (!articleMultiKnown) allBox.checked = false;
   document.querySelectorAll('#arMarkets input, #arMarketsSoonList input').forEach(input => {
     input.disabled = allBox.checked;
   });
-  const note = document.getElementById('arMarketNote');
-  if (note) note.hidden = articleMultiKnown;
 }
 
 function readArticleMarketPicker(){
@@ -4493,15 +4474,11 @@ async function saveArticle(status){
 
     const { error, id } = await articleWrite(payload, articleState.editingId);
     if (error) throw error;
-    if (articleMultiKnown && id){
+    if (id){
       const { error: mErr } = await sb.rpc('set_article_markets', {
         p_article_id: id, p_market_slugs: pick.slugs, p_all: pick.all,
       });
-      if (mErr && articleMultiMissing(mErr)){
-        // הכתבה נשמרה עם השוק הראשי; השאר יחכו למיגרציה
-        articleMultiKnown = false;
-        syncArticleMarketPicker();
-      } else if (mErr){
+      if (mErr){
         // הכתבה עצמה נשמרה: עוברים לעריכה שלה כדי שהשווקים לא יאבדו בטופס
         articleState.editingId = id;
         throw mErr;
@@ -7987,16 +7964,9 @@ async function loadArticlesAdmin(){
 
   await ensureArticleMarkets();
   const articleCols = 'id, slug, title, subtitle, category, cover_url, body, author_name, status, published_at, updated_at';
-  const listQuery = (cols) => sb.from('articles').select(cols).order('updated_at', { ascending:false });
-  let data = null, error = null;
-  if (articleMultiKnown){
-    ({ data, error } = await listQuery(articleCols + ', market_slug, is_all_markets, article_markets(market_slug)'));
-    if (error && articleMultiMissing(error)){
-      articleMultiKnown = false;
-      error = null;
-    }
-  }
-  if (!articleMultiKnown) ({ data, error } = await listQuery(articleCols + ', market_slug'));
+  const { data, error } = await sb.from('articles')
+    .select(articleCols + ', market_slug, is_all_markets, article_markets(market_slug)')
+    .order('updated_at', { ascending:false });
   syncArticleMarketPicker();
 
   if (error){
