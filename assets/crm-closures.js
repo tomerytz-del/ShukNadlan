@@ -13,6 +13,8 @@
        טקסט חופשי בלי רשימה (חברות יזמיות, בעלי מקצוע) - "טקסט חופשי בלבד".
      * מסלול ווותק, ומה היה בחשבון (נכסים, לידים, גבריאלה) - לפי snapshot.
      * הרשימה עצמה, מהחדש לישן.
+     * היו פעילים ונעצרו (closure_risk_agents, 20280416090000): יועצים עם פעולות ב-3 ימים ומעלה
+       בימים 21-90, ובלי פעולה ב-21 הימים האחרונים - כדי לפנות לפני שהם מבקשים למחוק.
      * ניהול הסיבות שבטופס: סיבה חדשה ונוסח חדש נשמרים כטיוטה, ומגיעים ליועצים
        רק אחרי "אישור" (closure_reason_propose / _approve / _discard / _retire).
 
@@ -80,6 +82,7 @@ async function loadClosuresAdmin(){
   // האתר עולה לפני המיגרציה: עד שהיא רצה אין reason_codes (42703), והפאנל נטען בלעדיה.
   // הסיבות נטענות במקביל, כדי שהספירה תצויר פעם אחת ובנוסח העדכני
   const reasonsP = fetchClosureReasons();
+  loadClosureRisk();
   let { data, error } = await query(cols + ', reason_codes');
   if (error && error.code === '42703') ({ data, error } = await query(cols));
   await reasonsP;
@@ -186,6 +189,39 @@ function renderClosuresAdmin(){
         + '</article>';
     },
   }).setItems(rows);
+}
+
+/* ---------- היו פעילים ונעצרו ---------- */
+
+async function loadClosureRisk(){
+  const box = document.getElementById('closureRiskAdmin');
+  if (!box) return;
+  const { data, error } = await sb.rpc('closure_risk_agents');
+  if (error){
+    // לפני שהמיגרציה רצה הפונקציה אינה קיימת (PGRST202), והחלק הזה פשוט לא מוצג
+    box.innerHTML = error.code === 'PGRST202' ? '' : '<div class="empty-state">' + escapeHtml(heErr(error)) + '</div>';
+    return;
+  }
+  const rows = data || [];
+  const days = at => Math.floor((Date.now() - new Date(at)) / 864e5);
+  box.innerHTML = '<h4 class="ui-h3">היו פעילים ונעצרו' + (rows.length ? ' (' + rows.length + ')' : '') + '</h4>'
+    + '<p class="ui-hint"><span>יועצים שעבדו במערכת ב-3 ימים לפחות בחודשיים שלפני, ובלי שום פעולה ב-21 הימים האחרונים'
+    + ' (גבריאלה, נכסים, לקוחות, לידים והסכמים). כדאי לפנות לפני שהם מבקשים למחוק.</span>'
+    + '<span>מי שלא התחיל/ה לעבוד בכלל נמצא/ת באזור ההטמעה.</span></p>'
+    + (rows.length ? '<div class="sug-list">' + rows.map(r => {
+      const wa = waLink(r.phone);
+      return '<article class="sug-item">'
+        + `<div class="sug-item-head"><strong>${escapeHtml(r.display_name || 'ללא שם')}</strong>`
+        + (r.agency_name ? `<span class="ui-muted">${escapeHtml(r.agency_name)}</span>` : '')
+        + (r.tier ? `<span class="ui-tag">${escapeHtml(closureTier(r.tier))}</span>` : '')
+        + (r.role === 'manager' ? '<span class="ui-tag">מנהל/ת משרד</span>' : '')
+        + `<span class="ui-tag ui-tag--warn">${days(r.last_action_at)} ימים בלי פעולה</span></div>`
+        + `<p class="ui-muted cls-facts">${escapeHtml('פעיל/ה ב-' + Number(r.active_days_before) + ' ימים בחודשיים שלפני · פעולה אחרונה '
+          + hebDate(r.last_action_at) + ' · נכסים פעילים ' + Number(r.active_listings) + ' · לידים ב-30 יום ' + Number(r.leads_30d))}</p>`
+        + (wa ? `<div class="cls-reason-acts"><a class="ui-btn ui-btn--secondary ui-btn--sm" href="${escapeHtml(wa)}" target="_blank" rel="noopener">וואטסאפ</a></div>` : '')
+        + '</article>';
+    }).join('') + '</div>'
+      : '<div class="empty-state">אין כרגע יועצים שהיו פעילים ונעצרו.</div>');
 }
 
 /* ---------- ניהול הסיבות שבטופס ---------- */
