@@ -1397,6 +1397,14 @@ def _neighborhood_pins(ctx) -> Iterator[Finding]:
     חפיפה (נתוני הפוליגונים), מחוץ לכולם (פער בגבול), ועיר בלי פוליגונים
     (חסרה כיסוי). הבדיקה על נכסים אמיתיים ולא על כל זוגות הפוליגונים:
     בלי PostGIS החישוב הכולל עובר את 60 השניות.
+
+    ‏**שם העיר הוא של העיר שהפוליגונים שלה נספרו** (`cities.name` לפי
+    `city_id`), ולא הטקסט החופשי שבנכס: בסריקה הראשונה (8.12.2026) הממצא
+    שלח להוסיף פוליגונים ל"אזור השרון" ול"צומת כנות", שאינן ערים - הנכסים
+    משויכים לנתניה ולגדרה. הטקסט נשמר ב-`listed_as` כשהוא שונה, כי נכס
+    שמשויך לעיר הלא נכונה נראה בדיוק כמו סיכה מחוץ לכל הפוליגונים.
+    ו"עיר בלי פוליגונים" נספר בערים: אותה כותרת אמרה "11 ערים" על 11 נכסים
+    בארבע ערים.
     """
     if not (ctx.db.has_table("properties") and ctx.db.has_table("neighborhoods")):
         return
@@ -1404,7 +1412,8 @@ def _neighborhood_pins(ctx) -> Iterator[Finding]:
     rows = ctx.db.rows(
         """
         with p as (
-          select id, city, city_id, lat, lng
+          select id, city, city_id, lat, lng,
+                 (select ci.name from public.cities ci where ci.id = properties.city_id) as city_name
             from public.properties
            where status = 'active' and neighborhood_id is null
              and lat is not null and lng is not null
@@ -1412,7 +1421,7 @@ def _neighborhood_pins(ctx) -> Iterator[Finding]:
              -- חפיפה שהכלל "אזור תעשייה גובר" פותר אינה ממצא
              and public.neighborhood_for_city_point(city_id, city, lat, lng) is null),
         c as (
-          select p.id, p.city,
+          select p.id, coalesce(p.city_name, p.city) as city, p.city as city_text,
                  (select count(*) from public.neighborhoods n
                    where (case when p.city_id is not null then n.city_id = p.city_id
                                 else n.city = p.city end)
@@ -1425,8 +1434,8 @@ def _neighborhood_pins(ctx) -> Iterator[Finding]:
                      and not coalesce(n.is_planned, false)
                      and public.point_in_ring(n.boundary, p.lat, p.lng)) as inside
             from p)
-        select id::text, city, polys::int as polys, coalesce(array_length(inside, 1), 0) as k,
-               inside
+        select id::text, city, city_text, polys::int as polys,
+               coalesce(array_length(inside, 1), 0) as k, inside
           from c
         """
     ) or []
@@ -1447,9 +1456,11 @@ def _neighborhood_pins(ctx) -> Iterator[Finding]:
         ("neighborhood_pin_outside", "low", "neighborhood_pin_outside",
          pick(lambda r: int(r.get("polys") or 0) > 0 and int(r.get("k") or 0) == 0),
          "נכסים עם סיכה מדויקת מחוץ לכל פוליגוני השכונות של העיר",
-         "לעיר יש פוליגונים אבל הנקודה אינה בהם, בדרך כלל פער בגבול העיר או "
-         "סיכה שזזה.",
-         "לבדוק את הסיכה בנכס, ואם היא נכונה - להרחיב את הפוליגון הקרוב."),
+         "לעיר יש פוליגונים אבל הנקודה אינה בהם, בדרך כלל פער בגבול העיר, "
+         "סיכה שזזה, או נכס שמשויך לעיר אחרת מזו שהוא נמצא בה.",
+         "לבדוק את הסיכה ואת העיר בנכס (‏listed_as ב-evidence הוא העיר כפי שנכתבה "
+         "במודעה, כשהיא שונה מהעיר המשויכת). אם שתיהן נכונות - להרחיב את "
+         "הפוליגון הקרוב."),
         ("neighborhood_pin_no_polygons", "low", "neighborhood_pin_no_polygons",
          pick(lambda r: int(r.get("polys") or 0) == 0),
          "ערים עם נכסים מדויקים ובלי פוליגוני שכונות",
@@ -1460,15 +1471,28 @@ def _neighborhood_pins(ctx) -> Iterator[Finding]:
         if not group:
             continue
         cities = sorted({str(r.get("city") or "") for r in group})
+        # "עיר בלי פוליגונים" נסגר עיר-עיר, ולכן נספר בערים ולא בנכסים שבהן
+        by_city = code == "neighborhood_pin_no_polygons"
+        count = len(cities) if by_city else len(group)
+        if by_city:
+            detail += " ‏%d נכסים." % len(group)
         yield Finding(
             area="behavior", code=code, severity=severity, subject=subject,
-            title="‏%d %s" % (len(group), title),
+            title="‏%d %s" % (count, title),
             detail=detail + " ערים: " + ", ".join(cities[:8]) + ("…" if len(cities) > 8 else ""),
             suggestion=suggestion,
-            metric=len(group), metric_unit="נכסים",
-            evidence={"properties": [{"id": r.get("id"), "city": r.get("city"),
-                                      "inside": r.get("inside")} for r in group[:20]]},
+            metric=count, metric_unit="ערים" if by_city else "נכסים",
+            evidence={"properties": [_pin_evidence(r) for r in group[:20]]},
         )
+
+
+def _pin_evidence(r: dict) -> dict:
+    """שורת ראיה לנכס. `listed_as` רק כשהעיר שבמודעה אינה העיר המשויכת."""
+    out = {"id": r.get("id"), "city": r.get("city"), "inside": r.get("inside")}
+    text = str(r.get("city_text") or "").strip()
+    if text and text != str(r.get("city") or "").strip():
+        out["listed_as"] = text
+    return out
 
 
 # ‏התמונה השמורה מתעדכנת כל שעה (בדקה 17); שלוש שעות = שני סבבים שהוחמצו,
