@@ -21,6 +21,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+# המפענח של שדה הדקות, הסטאב של cron ו-check משותפים עם בדיקת הפיזור.
+from cron_stagger_test import STUB, check, fails, minutes, peak  # noqa: E402
+from cron_stagger_test import psql as _psql  # noqa: E402
+
 MIG = ROOT / "supabase/migrations/20280409090000_cron_idle_jobs_every_5.sql"
 DB = os.environ.get("CRON_IDLE_DB", "cron_idle_test")
 
@@ -59,51 +64,17 @@ PEAK_MAX_AFTER = 14
 # נשארים כל דקה בכוונה - הנימוק בראש המיגרציה.
 STAY = {"csm-notify", "agent-agenda-dispatch", "meeting-client-dispatch",
         "google-calendar-sync", "client-match-digest"}
-
-fails = []
-
-
-def check(ok, msg):
-    print(("  ✓ " if ok else "  ✗ ") + msg)
-    if not ok:
-        fails.append(msg)
-
-
-def minutes(field):
-    """שדה הדקות של cron -> קבוצת הדקות בשעה."""
-    out = set()
-    for part in field.split(","):
-        step = 1
-        if "/" in part:
-            part, s = part.split("/")
-            step = int(s)
-        if part == "*":
-            lo, hi = 0, 59
-        elif "-" in part:
-            lo, hi = (int(x) for x in part.split("-"))
-        else:
-            lo = hi = int(part)
-        out.update(range(lo, hi + 1, step))
-    return out
-
-
-def peak(jobs):
-    load = [0] * 60
-    for field in jobs.values():
-        for m in minutes(field):
-            load[m] += 1
-    return max(load), load
+OLD = "* * * * *"
 
 
 def mapping():
-    rows = re.findall(
-        r"\('([a-z0-9-]+)',\s*'([^']+)',\s*'([^']+)'\)", MIG.read_text(encoding="utf-8"))
-    return {name: (old, new) for name, old, new in rows}
+    rows = re.findall(r"\('([a-z0-9-]+)',\s*'([^']+)'\)", MIG.read_text(encoding="utf-8"))
+    return {name: (OLD, new) for name, new in rows}
 
 
 def simulate(mp):
     print("סימולציה")
-    before, _ = peak(HOURLY)
+    before, load_before = peak(HOURLY)
     check(before == PEAK_BEFORE, "לפני: שיא של %d jobs בדקה (נמדד %d)" % (PEAK_BEFORE, before))
     after_jobs = dict(HOURLY)
     for name, (old, new) in mp.items():
@@ -119,7 +90,7 @@ def simulate(mp):
     after, load = peak(after_jobs)
     check(after <= PEAK_MAX_AFTER,
           "אחרי: שיא של %d jobs בדקה (תקרה %d)" % (after, PEAK_MAX_AFTER))
-    print("    הרצות בשעה: %d -> %d" % (sum(peak(HOURLY)[1]), sum(load)))
+    print("    הרצות בשעה: %d -> %d" % (sum(load_before), sum(load)))
 
 
 def share_digest_slots(mp):
@@ -138,18 +109,8 @@ def share_digest_slots(mp):
           % ("" if not missed else " - " + ", ".join(missed[:5])))
 
 
-def psql(sql=None, file=None, db=DB):
-    cmd = ["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", "-d", db]
-    cmd += ["-f", str(file)] if file else ["-c", sql]
-    return subprocess.check_output(cmd, stderr=subprocess.STDOUT, text=True).strip()
-
-
-STUB = """
-create schema cron;
-create table cron.job (jobid bigserial primary key, jobname text unique, schedule text, command text);
-create function cron.alter_job(job_id bigint, schedule text default null) returns void
-language sql as $$ update cron.job set schedule = $2 where jobid = $1 $$;
-"""
+def psql(sql=None, file=None):
+    return _psql(sql, file, db=DB)
 
 
 def database(mp):
@@ -168,9 +129,9 @@ def database(mp):
         check(True, "בלי cron.job המיגרציה עוברת ואינה עושה דבר")
 
         psql(STUB)
-        for name, field in HOURLY.items():
-            psql("insert into cron.job (jobname, schedule, command) values ('%s', '%s * * * *', 'select 1 -- %s')"
-                 % (name, field, name))
+        psql("insert into cron.job (jobname, schedule, command) values "
+             + ", ".join("('%s', '%s * * * *', 'select 1 -- %s')" % (n, f, n)
+                         for n, f in HOURLY.items()))
         # job שמישהו כבר שינה ביד נשאר; job שנמחק לפני job אחר ברשימה אינו
         # משאיר מזהה ישן שגורם לשינוי של job אחר.
         psql("update cron.job set schedule = '*/2 * * * *' where jobname = 'showing-coord'")

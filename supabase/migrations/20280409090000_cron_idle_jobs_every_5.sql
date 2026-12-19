@@ -34,6 +34,10 @@
 -- השיא יורד מ-18 jobs בדקה ל-14, וההרצות בשעה מ-811 ל-619. ‏0 נשאר ל-
 -- notification-push ול-missed-call-sla-alerts (ראו 20271120120000).
 --
+-- מה זה לא פותר: הסיבה שהרצה ריקה עולה 50-90ms היא שכל הרצה פותחת חיבור
+-- חדש (cron.use_background_workers = off, ראו 20271120120000). זו הגדרה של
+-- הפלטפורמה, עם סיכון משלה לתקרת החיבורים, ונשארת מחוץ למיגרציה הזו.
+--
 -- מה לא משתנה: הפקודה של כל job. cron.alter_job נוגע רק ב-schedule. job
 -- שהתזמון שלו כבר אינו "* * * * *" (שונה ביד, או שהמיגרציה כבר רצה) נשאר
 -- כמו שהוא.
@@ -52,23 +56,21 @@ begin
 
   for r in
     select * from (values
-      ('share-digest',         '* * * * *', '3-59/5 * * * *'),
-      ('showing-coord',        '* * * * *', '3-59/5 * * * *'),
-      ('showing-coord-briefs', '* * * * *', '4-59/5 * * * *'),
-      ('csm-gcal-sync',        '* * * * *', '4-59/5 * * * *')
-    ) as t(jobname, old_schedule, new_schedule)
+      ('share-digest',         '3-59/5 * * * *'),
+      ('showing-coord',        '3-59/5 * * * *'),
+      ('showing-coord-briefs', '4-59/5 * * * *'),
+      ('csm-gcal-sync',        '4-59/5 * * * *')
+    ) as t(jobname, new_schedule)
   loop
-    v_job := null;
-    v_cur := null;
     select j.jobid, j.schedule into v_job, v_cur
       from cron.job j where j.jobname = r.jobname;
     if v_job is null then
       raise notice 'cron idle: % אינו קיים, מדלגים', r.jobname;
     elsif v_cur = r.new_schedule then
       null;  -- כבר עבר
-    elsif v_cur <> r.old_schedule then
-      raise notice 'cron idle: % מתוזמן % ולא %, נשאר כמו שהוא',
-        r.jobname, v_cur, r.old_schedule;
+    elsif v_cur <> '* * * * *' then
+      raise notice 'cron idle: % מתוזמן % ולא כל דקה, נשאר כמו שהוא',
+        r.jobname, v_cur;
     else
       perform cron.alter_job(v_job, schedule := r.new_schedule);
     end if;
