@@ -2139,9 +2139,14 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
     return;
   }
 
-  // בקשת שיוך ממתינה - גם כשנפתחה עכשיו מקישור שנכנסו אליו בכתובת אחרת
-  // (‏via:'invite_mismatch'). הקישור כבר עשה את שלו, וההחלטה אצל המנהל/ת.
-  if (data.status === 'claim_pending'){ clearInviteToken(); showClaimPendingScreen(user, data.agency_name); return; }
+  // בקשת שיוך ממתינה - גם כשנפתחה מקישור שנכנסו אליו בכתובת אחרת
+  // (‏via:'invite_mismatch', נשמר על הבקשה ולכן חוזר גם בכל טעינה).
+  // הקישור כבר עשה את שלו, וההחלטה אצל המנהל/ת.
+  if (data.status === 'claim_pending'){
+    clearInviteToken();
+    showClaimPendingScreen(user, data.agency_name, { inviteMismatch: data.via === 'invite_mismatch' });
+    return;
+  }
 
   // נשלח צילום רישיון והוא עוד בבדיקה — לא שוב טופס, ולא "פתיחת משרד חדש".
   if (data.status === 'appeal_pending'){ showAppealPendingScreen(data.license_number); return; }
@@ -2151,11 +2156,15 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
   // לבקש רישיון ממי שכבר בפנים. המסך הזה הוא גם שער הקוד האתי — אותה לחיצה
   // מוסרת את המספר, מאשרת את הקוד ומשייכת.
   if (data.status === 'needs_license'){
+    const inviteMismatch = data.via === 'invite_mismatch';
     showEthicsGate({
       needsLicense: true,
+      // בבקשת שיוך `display_name` הוא השם של המבקש/ת מ-Google (לא זה שעל
+      // הכרטיס), ובלעדיו נשאל עליו: הוא ה-claim_name שהמנהל/ת מזהה לפיו.
       needsName: !data.display_name,
       displayName: data.display_name || '',
       agencyName: data.agency_name || '',
+      inviteMismatch,
     });
     return;
   }
@@ -2245,9 +2254,11 @@ document.getElementById('apdLogoutBtn').addEventListener('click', async ()=>{
   await sb.auth.signOut(); routedUserId = null; showLoginCard();
 });
 
-function showClaimPendingScreen(user, agencyName){
+function showClaimPendingScreen(user, agencyName, { inviteMismatch = false } = {}){
   document.getElementById('claimEmail').textContent = user?.email || '';
   document.getElementById('claimAgencyName').textContent = agencyName || '';
+  const note = document.getElementById('claimMismatchNote');
+  if (note) note.style.display = inviteMismatch ? 'block' : 'none';
   document.getElementById('claimFeedback').textContent = '';
   showScreen('claimPending');
 }
@@ -10263,7 +10274,7 @@ function ethicsNeedsGate(agent){
 let gateMode = { needsLicense:false, needsName:false, agencyName:'', displayName:'' };
 
 function showEthicsGate(mode = {}){
-  gateMode = { needsLicense:false, needsName:false, agencyName:'', displayName:'', ...mode };
+  gateMode = { needsLicense:false, needsName:false, agencyName:'', displayName:'', inviteMismatch:false, ...mode };
 
   const list = document.getElementById('gateClauses');
   if (!list.children.length){
@@ -10276,10 +10287,21 @@ function showEthicsGate(mode = {}){
 
   document.getElementById('gateProfile').style.display = gateMode.needsLicense ? 'block' : 'none';
   document.getElementById('gateNameField').style.display = gateMode.needsName ? 'block' : 'none';
-  document.getElementById('gateSub').textContent = gateMode.needsLicense
-    ? (gateMode.agencyName ? 'ההזמנה למשרד ' + gateMode.agencyName + ' ממתינה לך. ' : '') +
-      'נותרו מספר הרישיון ואישור הקוד האתי - וזהו, אפשר להתחיל לעבוד.'
-    : 'לפני הכניסה - אישור הקוד האתי של הפלטפורמה. זהו התנאי להצגת תו האיכות בדף שלך ובמודעות הנכסים, והוא נחתם אישית על ידך בלבד.';
+  const toAgency = gateMode.agencyName ? ' למשרד ' + gateMode.agencyName : '';
+  let gateSub;
+  if (gateMode.inviteMismatch){
+    // הקישור נפתח בכתובת אחרת מזו שאליה ההזמנה נשלחה (‏join-agency, ‏3א):
+    // המספר שיימסר כאן פותח בקשה למנהל/ת, ולא מחבר מיד.
+    gateSub = 'ההזמנה' + toAgency + ' נשלחה לכתובת מייל אחרת מזו שאיתה נכנסת. ' +
+      'הכי מהיר: לצאת ולהיכנס עם הכתובת שהוזמנה. ' +
+      'אפשר גם למסור כאן את מספר הרישיון, ומנהל/ת המשרד יתבקש/תתבקש לאשר את החיבור.';
+  } else if (gateMode.needsLicense){
+    gateSub = (toAgency ? 'ההזמנה' + toAgency + ' ממתינה לך. ' : '') +
+      'נותרו מספר הרישיון ואישור הקוד האתי - וזהו, אפשר להתחיל לעבוד.';
+  } else {
+    gateSub = 'לפני הכניסה - אישור הקוד האתי של הפלטפורמה. זהו התנאי להצגת תו האיכות בדף שלך ובמודעות הנכסים, והוא נחתם אישית על ידך בלבד.';
+  }
+  document.getElementById('gateSub').textContent = gateSub;
 
   document.getElementById('gateConsent').checked = false;
   document.getElementById('gateFeedback').textContent = '';
@@ -10368,7 +10390,7 @@ document.getElementById('gateAcceptBtn').addEventListener('click', async ()=>{
       if (data.status === 'claim_pending'){
         clearInviteToken();
         const { data: { user } } = await sb.auth.getUser();
-        showClaimPendingScreen(user, data.agency_name);
+        showClaimPendingScreen(user, data.agency_name, { inviteMismatch: data.via === 'invite_mismatch' });
         return;
       }
       if (data.status !== 'joined' && data.status !== 'member'){
@@ -13175,11 +13197,16 @@ async function loadTeam(agencyId, callerId, opts){
   // ‏team_id ו-is_active_agent (‏20270601130000, docs/teams.md) - עם נפילה
   // לשאילתה הקודמת בדקה שבין פרסום ה-HTML לריצת המיגרציה
   const MEMBER_COLS = 'id, display_name, role, tier, active, license_number, user_id, email, phone, released_at';
-  let [{ data: members, error }, teamsRes] = await Promise.all([
+  // מצב ההזמנה של כל כרטיס ממתין (תוקף, שליחה) - הטבלה אינה נקראת מהדפדפן,
+  // רק דרך הפונקציה (‏20280429090000). לפני שהמיגרציה רצה, או בכשל - בלי
+  // תגיות תוקף, ושאר הרשימה כרגיל.
+  let [{ data: members, error }, teamsRes, invitesRes] = await Promise.all([
     sb.from('agency_members').select(MEMBER_COLS + TEAM_COLUMNS)
       .eq('agency_id', agencyId).order('role', { ascending:false }),
     teamsLoad(agencyId),
+    sb.rpc('agency_pending_invites').then(r => r, () => ({ data:null })),
   ]);
+  const inviteExpiry = Object.fromEntries((invitesRes?.data || []).map(i => [i.member_id, i.expires_at]));
   if (typeof teamsSchemaMissing === 'function' && teamsSchemaMissing(error)){
     ({ data: members, error } = await sb.from('agency_members').select(MEMBER_COLS)
       .eq('agency_id', agencyId).order('role', { ascending:false }));
@@ -13240,7 +13267,11 @@ async function loadTeam(agencyId, callerId, opts){
     // מנותק/ת: המנהל/ת כבר השעה, והסוכן/ת עוד לא פתח/ה משרד משלו/ה. זהו
     // החלון היחיד שבו אפשר לבטל — ברגע שהמשרד נפתח השורה כבר לא כאן.
     const released = !!m.released_at;
-    const statusLabel = pending ? 'ממתין/ה' : released ? 'מנותק/ת' : (m.active ? 'פעיל' : 'לא פעיל');
+    // ההזמנה האחרונה שנשלחה לכרטיס ממתין: עד מתי הקישור תקף. קישור שפג אינו
+    // נפתח, ולכן הוא מסומן כאן - המנהל/ת שולח/ת מחדש לפני שהסוכן/ת נתקע/ת.
+    const invExp = pending ? inviteExpiry[m.id] : null;
+    const inviteExpired = !!invExp && new Date(invExp) <= new Date();
+    const statusLabel = pending ? (inviteExpired ? 'הקישור פג' : 'ממתין/ה') : released ? 'מנותק/ת' : (m.active ? 'פעיל' : 'לא פעיל');
     const el2 = document.createElement('div');
     el2.className = 'card lead-card';
     el2.innerHTML = `
@@ -13270,11 +13301,16 @@ async function loadTeam(agencyId, callerId, opts){
         // כשפותחים שדה עריכה. כרטיס בלי מספר אינו מציג תגית ריקה — ‏tagsHtml
         // מסנן, וכפתור הפעולה שמתחת ממילא אומר "הוספת נייד".
         m.phone && { text:'📱 ' + localPhone(m.phone) },
+        invExp && (inviteExpired
+          ? { text:'⏳ הקישור פג ' + hebDate(invExp), cls:'tag-warn' }
+          : { text:'⏳ הקישור בתוקף עד ' + hebDate(invExp) }),
         ...(typeof teamsMemberTags === 'function' ? teamsMemberTags(m, teamsCtx) : []),
       ])}
-      ${pending ? `<p style="font-size:.75rem;color:var(--ink-soft);line-height:1.5;margin:8px 0 0">
-        ההזמנה נשלחה ועדיין לא נענתה. אם הכתובת שגויה - כאן מתקנים ושולחים שוב.
-      </p>` : ''}
+      ${pending ? (inviteExpired
+        ? `<p style="font-size:.75rem;color:var(--brick);line-height:1.5;margin:8px 0 0">
+        תוקף הקישור פג והוא כבר לא נפתח. "שליחה מחדש" שולחת קישור חדש לשבעה ימים.</p>`
+        : `<p style="font-size:.75rem;color:var(--ink-soft);line-height:1.5;margin:8px 0 0">
+        ההזמנה נשלחה ועדיין לא נענתה. הקישור נפתח רק עם הכתובת שמעל. אם היא שגויה - כאן מתקנים ושולחים שוב.</p>`) : ''}
       ${released ? `<p style="font-size:.75rem;color:var(--brick);line-height:1.5;margin:8px 0 0">
         הושעה/תה מהמשרד ב-${esc(hebDate(m.released_at))}. בכניסה הבאה יתבקש/תתבקש לפתוח משרד משלו/ה,
         והנכסים${counts && counts.sale + counts.rent + counts.commercial > 0 ? ` (${counts.sale + counts.rent + counts.commercial})` : ''} יעברו איתו/ה.
@@ -13371,7 +13407,8 @@ async function loadClaimRequests(agencyId, callerId){
   if (!el) return;
   const { data: claims, error } = await sb
     .from('agency_member_claims')
-    .select('id, member_id, claim_email, claim_name, license_number, created_at')
+    // ‏`*`: העמודה `via` נוספת ב-20280429090000, והאתר עולה לפני המיגרציה
+    .select('*')
     .eq('agency_id', agencyId).eq('status', 'pending')
     .order('created_at', { ascending:true });
 
@@ -13386,6 +13423,9 @@ async function loadClaimRequests(agencyId, callerId){
   el.innerHTML = '';
   claims.forEach(c=>{
     const target = byId[c.member_id];
+    const unlinked = target && !target.user_id;
+    // רק בקשה שנפתחה מקישור הזמנה בכתובת אחרת - לא בקשה לפי רישיון לכרטיס ממתין
+    const fromInvite = unlinked && c.via === 'invite_mismatch';
     const card = document.createElement('div');
     card.className = 'card lead-card';
     card.style.borderColor = 'var(--gold)';
@@ -13397,7 +13437,11 @@ async function loadClaimRequests(agencyId, callerId){
       <p style="font-size:.8rem;line-height:1.6;margin:8px 0 0">
         ${esc(c.claim_name || 'סוכן/ת')} מבקש/ת לחבר את החשבון
         <b style="direction:ltr;display:inline-block">${esc(c.claim_email)}</b>
-        לכרטיס שעל מספר רישיון <b>${esc(c.license_number)}</b>.
+        ${unlinked ? 'לכרטיס, עם מספר רישיון' : 'לכרטיס שעל מספר רישיון'} <b>${esc(c.license_number)}</b>.
+        ${fromInvite
+          ? '<br><span style="color:var(--brick)">קישור ההזמנה נשלח ל-<span style="direction:ltr;display:inline-block">' +
+            esc(target.email || '') + '</span> ונפתח בכתובת אחרת. הקישור עובר הלאה בקלות, ולכן אשרו רק אם זה אותו אדם.</span>'
+          : ''}
         ${target?.user_id
           ? '<br><span style="color:var(--brick)">שימו לב: הכרטיס מקושר כרגע לחשבון אחר' +
             (target.email ? ' (<span style="direction:ltr;display:inline-block">' + esc(target.email) + '</span>)' : '') +
