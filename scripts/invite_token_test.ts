@@ -92,6 +92,9 @@ check("decide: כרטיס עם רישיון אחר - license_mismatch", /license
 check("אי-התאמה: רישיון אחר מזה שעל הכרטיס נדחה", /license_mismatch/.test(mm));
 check("אי-התאמה: ביטול עצמי אינו נחשב דחייה", /\.neq\("decided_by", user\.id\)/.test(mm));
 check("אי-התאמה: 23505 עונה 'ממתין' רק כשיש בקשה ממתינה", /23505/.test(mm) && /if \(!existing\)/.test(mm));
+check("decide: אישור סוגר את שאר הבקשות לכרטיס", /\.neq\("id", claim\.id\)/.test(decide));
+check("חשבון בלי מייל: invite_invalid עם הסבר, לא שגיאה שה-CRM לא מכיר",
+  /reason: "email_required"/.test(mm) && /email_required:\s*'/.test(readFileSync("assets/crm.js", "utf8")));
 const bindFn = ja.slice(ja.indexOf("async function bind("), ja.indexOf("function openClaim("));
 check("bind סוגר בקשות שיוך ממתינות לכרטיס", /from\("agency_member_claims"\)[\s\S]*\.eq\("member_id", memberId\)\.eq\("status", "pending"\)/.test(bindFn));
 

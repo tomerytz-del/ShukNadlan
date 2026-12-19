@@ -445,7 +445,8 @@ Deno.serve(async (req: Request) => {
       if (verdict?.kind === "mismatch") {
         const { member_id, agency_id } = verdict;
         // ‏claim_email חובה בטבלה, והיא מה שהמנהל/ת רואה מול הכתובת שהוזמנה.
-        if (!userEmail) return json({ error: "email_required" }, 400);
+        // החשבון בלי מייל: מוצג כקישור שלא תפס, עם הסבר ובלי "פתיחת משרד".
+        if (!userEmail) return json({ status: "invite_invalid", reason: "email_required", card_waiting: true });
         const [{ data: rejected }, got, agency_name] = await Promise.all([
           // מנהל/ת שכבר דחה/תה את החשבון הזה לכרטיס הזה - לא בקשה חדשה בכל כניסה.
           // ‏`cancel_claim` (ביטול עצמי) רושם decided_by = החשבון עצמו, וסגירה
@@ -635,6 +636,11 @@ Deno.serve(async (req: Request) => {
         await supabase.from("agency_invitations")
           .update({ status: "accepted", accepted_at: new Date().toISOString(), accepted_by: claim.user_id })
           .eq("member_id", claim.member_id).eq("status", "pending");
+        // שאר הבקשות לאותו כרטיס נסגרות, כמו ב-bind: קישור שהועבר יכול לפתוח
+        // כמה, ואישור מאוחר של אחת מהן היה מנתק את מי שאושר/ה עכשיו.
+        await supabase.from("agency_member_claims")
+          .update({ status: "rejected", decided_at: new Date().toISOString(), decided_by: null })
+          .eq("member_id", claim.member_id).eq("status", "pending").neq("id", claim.id);
         // אישור בקשת שיוך הוא הצטרפות לכל דבר, ולכן גם כאן ההטבה מוענקת
         // וההתראה יוצאת.
         await joined(claim.member_id);
