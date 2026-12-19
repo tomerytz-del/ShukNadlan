@@ -6079,7 +6079,7 @@ function renderAdminReport(report){
     ['פילוח מסלולים',            Tiers.label('free') + ' ' + admInt(totals.tier_free) +
                                  ' · ' + Tiers.label('mid') + ' ' + admInt(totals.tier_mid) +
                                  ' · ' + Tiers.label('premium') + ' ' + admInt(totals.tier_premium)],
-    // ‏paying / on_promo - מילון המדדים (20280423090000); עד שהוא רץ, השורה לא מוצגת
+    // ‏paying / on_promo - מילון המדדים (20280427090000); עד שהוא רץ, השורה לא מוצגת
     ...(totals.paying != null ? [['מנויים בתשלום', admInt(totals.paying)
       + (totals.on_promo != null ? ' · בהטבת ההשקה ' + admInt(totals.on_promo) : '')]] : []),
     ['יועצי משכנתאות רשומים',    admInt(totals.mortgage_advisors)],
@@ -11642,7 +11642,7 @@ async function loadSubscriptionsAdmin(){
     { key: 'promo_ending_30', n: ov.promo_ending_30, label: 'הטבות שנגמרות החודש', hot: true },
     { key: 'promo_active',    n: ov.promo_active,    label: 'בתוך תקופת ההתנסות' },
     // תשלום אמיתי בלבד, בלי ההטבה (docs/admin-metrics.md). ‏undefined עד
-    // שהמיגרציה 20280423090000 רצה, ואז הכפתור לא מוצג
+    // שהמיגרציה 20280427090000 רצה, ואז הכפתור לא מוצג
     ...(ov.paying != null ? [{ key: 'paying', n: ov.paying, label: 'בתשלום' }] : []),
     { key: 'premium',         n: ov.premium,         label: Tiers.label('premium') },
     { key: 'mid',             n: ov.mid,             label: Tiers.label('mid') },

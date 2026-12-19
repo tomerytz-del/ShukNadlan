@@ -63,6 +63,7 @@ async function loadCommandCenter(){
   }
   admStamp(document.getElementById('ccStamp'), cc.data && cc.data.generated_at);
   renderCcMarket(cc.data, report.error ? null : report.data);
+  renderCcSince(cc.data, counts.error ? null : counts.data);
   renderCcMarkets(cc.data);
   renderCcSystem(cc.data, budget.error ? null : budget.data);
 }
@@ -209,7 +210,7 @@ function renderCcMarket(cc, report){
     + ccRow('לידים לסוכן/ת · 30 יום', fmt(mk.demand_per_agent))
     + ccRow('לידים · 30 יום', ccInt(mk.leads_30d) + ' (לפני כן ' + ccInt(mk.leads_prev_30d) + ')')
     // מהם מודעות מיד2 וממדלן (הביקוש הפתוח) - נספרים, ומוצגים בנפרד (docs/admin-metrics.md).
-    // ‏undefined עד שהמיגרציה 20280423090000 רצה (האתר עולה לפני המסד)
+    // ‏undefined עד שהמיגרציה 20280427090000 רצה (האתר עולה לפני המסד)
     + (mk.leads_30d_board != null ? ccRow('מהם ממודעות ביד2 ובמדלן', ccInt(mk.leads_30d_board)) : '')
     + ccRow('נענו תוך 12 שעות', ccInt(r.within_12h))
     + (respNote ? '<div class="cc-note">' + esc(respNote) + '</div>' : '')
@@ -219,6 +220,42 @@ function renderCcMarket(cc, report){
     + ccRow('בתקופת ההתנסות', ccInt(mk.on_promo))
     + ccRow('סוכנים פעילים', ccInt(mk.agents_active))
     + '</div>';
+}
+
+/* "מאז הביקור הקודם": המצב עכשיו מול תמונת מצב שנשמרה בדפדפן הזה. ביקור
+   הוא טעינה שבאה יותר מ-30 דקות אחרי הקודמת - רענון בתוך חצי שעה משווה
+   לאותו ביקור קודם ולא מאפס את ההפרש. רק מספרים של **מצב** (כמה יש עכשיו),
+   לא חלונות נעים כמו "לידים · 30 יום", שהפרש בהם אינו "מה קרה מאז". */
+const CC_SINCE_KEY = 'ccSince';
+const CC_SINCE_FIELDS = [
+  ['props_active', 'נכסים פעילים'],
+  ['agents_active', 'סוכנים פעילים'],
+  ['paying', 'מנויים בתשלום'],
+  ['inbox', 'בתיבה'],
+];
+function renderCcSince(cc, counts){
+  const host = document.getElementById('ccSince');
+  if (!host) return;
+  const mk = cc.marketplace || {};
+  const now = { at: Date.now(), v: {
+    props_active: mk.props_active, agents_active: mk.agents_active, paying: mk.paying,
+    inbox: counts ? counts.total : null } };
+  let st = {};
+  try { st = JSON.parse(localStorage.getItem(CC_SINCE_KEY) || '{}') || {}; } catch(_){}
+  if (!st.cur || now.at - st.cur.at > 30 * 60 * 1000) st.prev = st.cur;
+  st.cur = now;
+  try { localStorage.setItem(CC_SINCE_KEY, JSON.stringify(st)); } catch(_){}
+  const prev = st.prev;
+  if (!prev || !prev.v){ host.hidden = true; return; }
+  const parts = CC_SINCE_FIELDS.map(([k, label]) => {
+    const a = Number(prev.v[k]), b = Number(now.v[k]);
+    if (prev.v[k] == null || now.v[k] == null || !isFinite(a) || !isFinite(b) || a === b) return '';
+    return '<b>' + esc((b > a ? '+' : '-') + ccInt(Math.abs(b - a))) + '</b> ' + esc(label);
+  }).filter(Boolean);
+  const ago = typeof opsAgo === 'function' ? opsAgo(Math.round((now.at - prev.at) / 60000)) : '';
+  host.innerHTML = esc('מאז הביקור הקודם' + (ago ? ' (' + ago + ')' : '') + ': ')
+    + (parts.length ? parts.join(' · ') : 'אין שינוי במספרים');
+  host.hidden = false;
 }
 
 /* מוכנות לפי הכלל הקיים (MARKET_GATE ב-crm.js: משרד אחד ו-10 נכסים): חצי
@@ -278,8 +315,14 @@ function renderCcSystem(cc, budget){
          'עלויות ' + name + ': ' + worst.pct + '% מתקציב החודש']
       : ['warn', 'עלויות: עוד לא אושר תקציב חודשי']);
   }
-  host.innerHTML = rows.map(([lvl, text]) =>
+  const lines = rows.map(([lvl, text]) =>
     '<div class="cc-sys"><span class="cc-dot' + (lvl === 'ok' ? '' : ' is-' + lvl) + '"></span>' + esc(text) + '</div>').join('');
+  // תדריך: כשהכל תקין זו שורה ירוקה אחת, והפירוט בלחיצה. מה שאינו תקין
+  // מוצג פתוח - הוא הסיבה להסתכל כאן בכלל
+  host.innerHTML = rows.every(r => r[0] === 'ok')
+    ? '<div class="cc-sys-ok"><span class="cc-dot"></span>הכל תקין</div>'
+      + '<details class="cc-sys-more"><summary>פירוט</summary>' + lines + '</details>'
+    : lines;
   // פס "תקלה פעילה": רק כשמשהו חמור - ממצא חמור או משימה מתוזמנת שנכשלה
   if (alert){
     const bad = rows.filter(r => r[0] === 'bad').map(r => r[1]);

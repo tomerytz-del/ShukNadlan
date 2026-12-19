@@ -1222,6 +1222,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .cc-bc input,.cc-bc textarea{width:100%;border:1.5px solid #E3E7EF;border-radius:10px;padding:8px 10px;font:inherit;font-size:.84rem;box-sizing:border-box}
   .cc-bc textarea{min-height:90px;resize:vertical}
   .cc-bc .cnt{font-size:.72rem;color:#8C9AB5;text-align:end}
+  .cc-since{margin:0;font-size:.82rem;color:#5A6478}
+  .cc-since[hidden]{display:none}
+  .cc-since b{color:#0E1A33}
+  .cc-sys-ok{display:flex;align-items:center;gap:8px;font-size:.82rem;font-weight:700;color:#166534}
+  .cc-sys-more summary{cursor:pointer;font-size:.76rem;color:#5A6478;margin-top:4px}
   .cc-sys{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:.82rem;color:#0E1A33}
   .cc-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;background:#166534}
   .cc-dot.is-warn{background:#B7791F}
@@ -1245,7 +1250,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .inbx-row:focus-visible{outline:2px solid #1F5BF0;outline-offset:2px;border-radius:10px}
   .inbx-row{animation:inbxIn .16s ease-out both}
   @keyframes inbxIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-  @media(prefers-reduced-motion:reduce){ .inbx-row{animation:none} }
+  /* כרטיסי מרכז הפיקוד נכנסים יחד ברגע שהוא נפתח: 180ms, 4px, בלי מדרגות */
+  .cc-wrap:not([hidden]) .cc-card,.cc-wrap:not([hidden]) .cc-tile{animation:inbxIn .18s ease-out both}
+  @media(prefers-reduced-motion:reduce){ .inbx-row,.cc-wrap .cc-card,.cc-wrap .cc-tile{animation:none} }
+  html.a11y-nomotion .inbx-row,html.a11y-nomotion .cc-wrap .cc-card,html.a11y-nomotion .cc-wrap .cc-tile{animation:none}
   .inbx-keys{font-size:.72rem;color:#5A6478;margin:0 0 4px}
   @media(hover:none){ .inbx-keys{display:none} }
   .inbx-main{flex:1;min-width:0}
@@ -3636,6 +3644,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      טקסט כהה בלי משטח. בלילה הן בהירות; כל מה שבתוך כרטיס לא משתנה. */
   body.crm-night #dashboard .section-h,
   body.crm-night #dashboard .dash-greet{color:#eef2fb}
+  /* ראש מרכז הפיקוד יושב ישר על הרקע, כמו כותרות המקטעים */
+  body.crm-night #dashboard .cc-hello,
+  body.crm-night #dashboard .cc-since b{color:#eef2fb}
+  body.crm-night #dashboard .cc-sub,
+  body.crm-night #dashboard .cc-since,
+  body.crm-night #dashboard .adm-stamp.cc-stamp{color:#cfdcff}
   /* הכותרת והכרטיסים שקופים למחצה כדי שהשקיעה תבצבץ ביניהם. מעל נייבי
      אותה שקיפות יוצאת אפורה־עכורה, ולכן בלילה הם כמעט אטומים. */
   body.crm-night #dashboard header.crm{background:rgba(252,253,255,.97)}
@@ -8554,6 +8568,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         </div>
         <span class="adm-stamp cc-stamp" id="ccStamp"></span>
         <div class="cc-alert" id="ccAlert" hidden></div>
+        <!-- "מאז הביקור הקודם" - מה זז במצב הנוכחי (renderCcSince, docs/admin-command-center.md) -->
+        <p class="cc-since" id="ccSince" hidden></p>
         <!-- המנטור של מנהל/ת הפלטפורמה - שבועי ועל חריגה (assets/crm-coach.js, docs/coaches.md) -->
         <div id="ccCoach"></div>
         <div class="cc-grid">
