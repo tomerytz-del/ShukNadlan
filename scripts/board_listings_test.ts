@@ -607,6 +607,9 @@ check("שירדו מהלוח: ביד2 ומדלן בלבד, וכשל הוא unava
   const rent = boardWidenOptions({ ...crit, dealType: "rent", maxPrice: 5000, minRooms: null, maxRooms: 3, neighborhoodText: null, streetWords: [], propertyTypes: [] });
   check("הרחבה בשכירות: מחיר לחודש מעוגל ל-100, ועד חדר נוסף",
     rent.map((o) => o.change).join("|") === "מחיר עד 5,800 ₪ לחודש|עד 4 חדרים", rent.map((o) => o.change));
+  const noDeal = boardWidenOptions({ ...crit, dealType: null, maxPrice: 5000, minRooms: null, neighborhoodText: null, streetWords: [], propertyTypes: ["משרדים"] });
+  check("בלי סוג עסקה ומחיר של שכירות: מדרגות של 100, כמו _board_widen_variants",
+    noDeal[0]?.change === "מחיר עד 5,800 ₪", noDeal.map((o) => o.change));
   check("בלי סינון אין מה להרחיב", boardWidenOptions({ ...crit, maxPrice: null, minRooms: null, propertyTypes: [], neighborhoodText: null, streetWords: [] }).length === 0);
   const counted = await boardWidenCounts(opts, async (c) => c.maxPrice === 1730000 ? 4 : c.minRooms === 3 ? 12 : c.propertyTypes.length ? 0 : null);
   check("ספירה: רק מה שמוצא, מהגדולה, וכשל נבלע",

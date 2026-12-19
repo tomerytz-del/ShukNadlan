@@ -1091,7 +1091,8 @@ export function boardWidenOptions(criteria: BoardCriteria): BoardWiden[] {
     });
   }
   if (criteria.maxPrice !== null && criteria.maxPrice > 0) {
-    const step = criteria.dealType === "rent" ? 100 : 10000;
+    // כמו _board_widen_variants: שכירות, או בלי סוג עסקה ומחיר של שכירות, במדרגות של 100
+    const step = criteria.dealType === "rent" || (criteria.dealType === null && criteria.maxPrice < 20000) ? 100 : 10000;
     const up = Math.ceil((criteria.maxPrice * 1.15) / step) * step;
     out.push({
       change: `מחיר עד ${formatNis(up)} ₪${criteria.dealType === "rent" ? " לחודש" : ""}`,
