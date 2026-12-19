@@ -39,7 +39,10 @@ language sql
 stable
 set search_path = ''
 as $$
-  select p_paid_tier is not null and (p_paid_tier_until is null or p_paid_tier_until > now())
+  -- 'free' ו-'' אינם תשלום: ל-paid_tier אין CHECK, ו-promo_tier מתיר 'free'
+  -- (בסקירה של 19.12.2026; במסד החי אין כרגע ערך כזה)
+  select coalesce(p_paid_tier, '') not in ('', 'free')
+     and (p_paid_tier_until is null or p_paid_tier_until > now())
 $$;
 
 create or replace function public.metric_member_on_promo(
@@ -49,7 +52,8 @@ language sql
 stable
 set search_path = ''
 as $$
-  select p_promo_tier is not null and p_promo_ended_at is null and p_promo_ends_at > now()
+  select coalesce(p_promo_tier, '') not in ('', 'free')
+     and p_promo_ended_at is null and p_promo_ends_at > now()
 $$;
 
 create or replace function public.metric_lead_counted(

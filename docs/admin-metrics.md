@@ -21,7 +21,7 @@ PR 2 בתוכנית "ניהול הפלטפורמה 2.0" (`docs/admin-redesign/v2
 | מדד | פונקציה | הגדרה |
 | --- | --- | --- |
 | סוכן/ת פעיל/ה | `metric_member_active(active, released_at, agency_id)` | `active`, לא שוחרר/ה, ולא במשרד הדגמה (`agency_is_demo`) |
-| מנוי בתשלום | `metric_member_paying(paid_tier, paid_tier_until)` | `paid_tier` בתוקף. **הטבת ההשקה אינה תשלום** |
+| מנוי בתשלום | `metric_member_paying(paid_tier, paid_tier_until)` | `paid_tier` בתוקף, ולא `'free'` או ריק. **הטבת ההשקה אינה תשלום** |
 | בהטבת השקה | `metric_member_on_promo(promo_tier, promo_ends_at, promo_ended_at)` | נספרת **לצד** "בתשלום", לא בתוכו |
 | ליד | `metric_lead_counted(agency_id, agent_id, property_id)` | כל ליד שאינו של משרד הדגמה (`lead_is_demo`) |
 
