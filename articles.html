@@ -687,8 +687,13 @@ el('articleSearch').addEventListener('input', (e)=>{
   renderGrid();
 });
 
+/* ?market=<slug> גובר על השוק הפעיל (הקישור "כל הכתבות" מדף הבית של שוק).
+   ה-canonical נשאר /articles. */
 function currentMarket(){
-  if (window.MarketStrips) return MarketStrips.articleMarketOf(window.CityContext);
+  if (window.MarketStrips){
+    const asked = new URLSearchParams(location.search).get('market');
+    return (asked && MarketStrips.articleMarketBySlug(asked)) || MarketStrips.articleMarketOf(window.CityContext);
+  }
   const ctx = window.CityContext;
   const m = ctx && typeof ctx.market === 'function' ? ctx.market() : null;
   if (m && !m.isDefault){
@@ -747,9 +752,20 @@ function showArticlesGrid(){
     // ‏body נטען כדי לחשב זמן קריאה ולאפשר חיפוש בתוך הטקסט, ולא כדי
     // להציג אותו — הארכיון קטן מספיק שזה לא עולה כלום.
     const cols = 'id, slug, title, subtitle, category, cover_url, body, author_name, published_at';
-    let query = sb.from('articles_public').select(cols + ', market_slug').order('published_at', { ascending:false });
-    if (market.other) query = query.eq('market_slug', market.slug);
-    const { data, error } = await query;
+    const byDate = (q) => q.order('published_at', { ascending:false });
+    // כמה שווקים וכל השווקים (20280426090000). בלי העמודות ב-view - לפי
+    // השוק הראשי, כמו קודם.
+    let data = null, error = null;
+    if (window.MarketStrips){
+      ({ data, error } = await byDate(sb.from('articles_public')
+        .select(cols + ', ' + MarketStrips.ARTICLE_MARKET_COLS)
+        .or(MarketStrips.articleMarketFilter(market.slug))));
+    }
+    if (!window.MarketStrips || error){
+      let query = sb.from('articles_public').select(cols + ', market_slug');
+      if (market.other) query = query.eq('market_slug', market.slug);
+      ({ data, error } = await byDate(query));
+    }
     if (error) throw error;
 
     articles = window.MarketStrips ? MarketStrips.keepArticles(data || [], market) : (data || []);

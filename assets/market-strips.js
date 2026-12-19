@@ -4,6 +4,11 @@
    market.other = שוק שאינו ברירת המחדל. בלי שדה market_slug בשורות,
    שוק כזה אינו מציג כתבות (לא נופלים לעפולה).
 
+   כתבה מוצגת בשוק M אם is_all_markets או M ב-market_slugs (מ-
+   20280426090000, docs/articles.md "כמה שווקים"). אותו כלל בשאילתה
+   (articleMarketFilter) ובשורות (articleInMarket). שורה בלי market_slugs
+   (view לפני המיגרציה) נשפטת לפי market_slug, כמו קודם.
+
    אזור שירות של בעל מקצוע הוא טקסט חופשי, לא slug של שוק.
    התאמה רק לטוקן שלם (פסיק או |), לשם מקום של השוק, או ל"כל הארץ".
    "מגדל העמק" אינו "מגדל". רשימה ריקה אינה אומרת שהאדם משרת את השוק.
@@ -28,8 +33,34 @@
     };
   }
 
+  /* העמודות שהכלל צריך, לשאילתה על articles_public. */
+  var ARTICLE_MARKET_COLS = 'market_slug, is_all_markets, market_slugs';
+
+  /* מסנן PostgREST ל-.or(): כתבת כל השווקים, או שהשוק ברשימה. */
+  function articleMarketFilter(slug){
+    return 'is_all_markets.eq.true,market_slugs.cs.{' + slug + '}';
+  }
+
+  function articleInMarket(a, slug){
+    if (!a) return false;
+    if (a.is_all_markets === true) return true;
+    if (Array.isArray(a.market_slugs)) return a.market_slugs.indexOf(slug) >= 0;
+    return a.market_slug === slug;
+  }
+
+  /* שוק לפי slug (?market= ב-/articles). שוק שהרישום אינו מכיר - null. */
+  function articleMarketBySlug(slug){
+    var M = global.ShukMarkets;
+    var m = M && M.bySlug && slug ? M.bySlug(String(slug)) : null;
+    return m ? articleMarketOf({ market: function (){ return m; } }) : null;
+  }
+
   function keepArticles(rows, market){
     var list = Array.isArray(rows) ? rows : [];
+    if (list.length && Object.prototype.hasOwnProperty.call(list[0], 'market_slugs')){
+      var slug = (market && market.slug) || 'afula-emek';
+      return list.filter(function (a){ return articleInMarket(a, slug); });
+    }
     if (!market || !market.other){
       if (!list.length || !Object.prototype.hasOwnProperty.call(list[0], 'market_slug')) return list;
       return list.filter(function (a){ return a && (!a.market_slug || a.market_slug === market.slug); });
@@ -142,7 +173,11 @@
   }
 
   global.MarketStrips = {
+    ARTICLE_MARKET_COLS: ARTICLE_MARKET_COLS,
     articleMarketOf: articleMarketOf,
+    articleMarketBySlug: articleMarketBySlug,
+    articleMarketFilter: articleMarketFilter,
+    articleInMarket: articleInMarket,
     keepArticles: keepArticles,
     proServiceTokens: proServiceTokens,
     professionalServesMarket: professionalServesMarket,
