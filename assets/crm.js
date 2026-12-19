@@ -3036,6 +3036,7 @@ function gotoLoadKeys(raw, tab){
     accProfessionals: 'adm:professionals',
     accUnroutedLeads: 'adm:unroutedLeads',
     accSuggestions: 'adm:suggestions',
+    accClosures: 'adm:closures',
     accLeadReports: 'adm:leadReports',
     accExtExcl: 'adm:extExcl',
     accAdminInbox: 'adm:adminInbox',
@@ -3056,6 +3057,7 @@ const ADMIN_LOAD_FNS = {
   'adm:professionals': () => loadProfessionalCardsAdmin(),
   'adm:unroutedLeads': () => loadUnroutedLeads(),
   'adm:suggestions': () => (typeof loadSuggestionsAdmin === 'function' ? loadSuggestionsAdmin() : crmNeedThen('suggestions', () => (typeof loadSuggestionsAdmin === 'function' ? loadSuggestionsAdmin() : null))),
+  'adm:closures': () => (typeof loadClosuresAdmin === 'function' ? loadClosuresAdmin() : crmNeedThen('closures', () => (typeof loadClosuresAdmin === 'function' ? loadClosuresAdmin() : null))),
   'adm:leadReports': () => (typeof loadLeadReportsAdmin === 'function' ? loadLeadReportsAdmin() : crmNeedThen('leads', () => (typeof loadLeadReportsAdmin === 'function' ? loadLeadReportsAdmin() : null))),
   'adm:extExcl': () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : crmNeedThen('properties', () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : null))),
   'adm:adminInbox': () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : crmNeedThen('adminInbox', () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : null))),
@@ -11092,9 +11094,36 @@ document.addEventListener('keydown', e=>{
   if (e.key === 'Escape' && caModal.style.display !== 'none') closeCaModal();
 });
 
-/* הסיבות שסומנו והפירוט, בשורה אחת ל-closure_reason (השרת חותך ב-500) */
+/* רשימת הסיבות מהמסד (account_closure_reasons, רק הפעילות - RLS). ה-value הוא הקוד הקבוע,
+   שהספירה בפאנל "למה מוחקים" נשענת עליו; הנוסח מתעדכן באישור של מנהל/ת הפלטפורמה.
+   כשל או רשימה ריקה משאירים את הגיבוי שב-crm.html. נטענת פעם אחת, כשהמקטע נפתח - לא בטעינת ה-CRM. */
+let closureReasonsLoaded = false;
+document.getElementById('accCloseAccount')?.addEventListener('toggle', e => {
+  if (e.target.open && !closureReasonsLoaded){ closureReasonsLoaded = true; loadClosureReasons(); }
+});
+async function loadClosureReasons(){
+  const box = document.getElementById('closureWhyList');
+  if (!box) return;
+  const { data, error } = await sb.from('account_closure_reasons')
+    .select('code, label').eq('status', 'active').order('sort').order('code');
+  if (error || !(data || []).length) return;
+  const checked = new Set(Array.from(box.querySelectorAll('input:checked'), i => i.value));
+  box.innerHTML = data.map(r => `<label><input type="checkbox" name="closureWhy" value="${escapeHtml(r.code)}"`
+    + (checked.has(r.code) ? ' checked' : '') + `> <span>${escapeHtml(r.label)}</span></label>`).join('');
+}
+
+function closureWhyChecked(){
+  return Array.from(document.querySelectorAll('input[name="closureWhy"]:checked'));
+}
+function closureReasonCodes(){
+  return closureWhyChecked().map(i => i.value);
+}
+
+/* הסיבות שסומנו (בנוסח שהוצג) והפירוט, בשורה אחת ל-closure_reason (השרת חותך ב-500). זה הטקסט
+   שבהתראה למנהלים; הספירה בפאנל לפי הקודים (closureReasonCodes -> reason_codes). בקשות מלפני
+   הקודים נקראות מהטקסט ב-closureParseReason (assets/crm-closures.js). */
 function closureReasonText(){
-  const why = Array.from(document.querySelectorAll('input[name="closureWhy"]:checked'), i => i.value);
+  const why = closureWhyChecked().map(i => i.nextElementSibling.textContent.trim());
   const more = document.getElementById('closureReason').value.trim();
   return [why.length ? 'סיבות: ' + why.join('; ') : '', more ? 'פירוט: ' + more : '']
     .filter(Boolean).join(' | ') || null;
@@ -11128,6 +11157,7 @@ document.getElementById('caConfirm').addEventListener('click', async ()=>{
     when: caWhenNow() ? 'now' : 'period_end',
     confirm: CLOSE_PHRASE,
     reason: closureReasonText(),
+    reason_codes: closureReasonCodes(),
   });
 
   if (!ok){
@@ -31316,6 +31346,7 @@ const NAV_GROUPS = [
   ]},
   { key:'aMarket', label:'שוק ומשתמשים', icon:'users', adminOnly:true, open:true, items:[
     { acc:'accGrowth',          label:'שווקים וצמיחה',    icon:'chart',   tab:'admin' },
+    { acc:'accClosures',        label:'למה מוחקים',       icon:'alert',   tab:'admin' },
     { acc:'dashPanelMarkets',   label:'שווקים מקומיים',   icon:'map',     tab:'admin' },
     { acc:'dashPanelInventory', label:'משרדים וסוכנים',   icon:'users',   tab:'admin' },
     { acc:'accSubscriptions',   label:'מנויים ומסלולים',  icon:'wallet',  tab:'admin' },
