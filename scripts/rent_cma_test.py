@@ -25,6 +25,7 @@ NEW = ROOT / "supabase/migrations/20280324090000_rent_cma.sql"
 ADDR = ROOT / "supabase/migrations/20280327120000_rent_cma_address.sql"
 CITY = ROOT / "supabase/migrations/20280331100000_rent_cma_whole_city.sql"
 NEARBY = ROOT / "supabase/migrations/20280329090000_cma_nearby_towns.sql"
+DAYS_TZ = ROOT / "supabase/migrations/20280331110000_rent_cma_days_listed_tz.sql"
 fail = cdp.fail
 
 AGENT = "a1000000-0000-0000-0000-000000000001"
@@ -216,7 +217,7 @@ def main():
     eq(r["stats"]["median"], 4400, "חציון")
     eq(r["stats"]["subject_diff_pct"], 14, "פער הנכס מהחציון")
     eq(r["stats"]["subject_percentile"], 100, "אחוזון")
-    eq(r["stats"]["median_days_listed"], 20, "ימים באוויר")
+    # ימים באוויר נבדקים בסוף, מול 20280331110000: הגרסה הזו מחשבת "היום" לפי UTC
     if any(c.get("property_id") == pid(1) for c in r["comparables"]):
         fail("הנכס עצמו בהשוואה")
     if "finished" in r:
@@ -319,6 +320,11 @@ def main():
         fail("דירה בגודל אחר בהשוואה ביישובים הסמוכים")
     # ובעיר שיש בה - שום דבר לא זז
     eq(report(10)["data_coverage"]["scope"], "city", "עפולה נשארת ביישוב")
+    # ימים באוויר לפי שעון ישראל (20280331110000). הסשן כאן ב-UTC, כמו במסד, ולכן
+    # בגרסה הקודמת זה יצא 19 בין 22:00 ל-24:00 UTC
+    cdp.psql(DAYS_TZ)
+    cdp.psql(DAYS_TZ)  # אידמפוטנטית
+    eq(report(1)["stats"]["median_days_listed"], 20, "ימים באוויר")
     # יישוב בלי שוק מקומי: שלבי השוק מדולגים, ולא "הורחב ליישובים הסמוכים" על היישוב עצמו
     cdp.psql(sql_text=f"update public.cities set market_slug = null where id = '{GILBOA}'")
     cov = gilboa()["data_coverage"]
