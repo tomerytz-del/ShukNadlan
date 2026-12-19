@@ -2114,7 +2114,7 @@ el('devDeleteBtn').addEventListener('click', async ()=>{
       ? 'בארנק יש ' + money(s.credit_balance) + ', אבל אין מזה סכום שנטען בתשלום וטרם מומש, ולכן אין החזר. אין זיכוי על דמי דף נחיתה או קידום שכבר חויבו.'
       : 'אין יתרה בארנק, ולכן אין החזר.');
   resetDeleteSheet();
-  ClosureReasons.load(el('ddWhy'), sb);
+  if (window.ClosureReasons) ClosureReasons.load(el('ddWhy'), sb);
   el('devDeleteSheet').showModal();
 });
 el('ddAck').addEventListener('change', e=>{ el('ddNext').disabled = !e.target.checked; });
@@ -2131,7 +2131,7 @@ el('ddConfirm').addEventListener('click', async ()=>{
   const { ok, data } = await callCloseAccount({
     action:'request', confirm: DELETE_PHRASE,
     reason: (el('ddReason').value || '').trim() || null,
-    reason_codes: ClosureReasons.codes(el('ddWhy')),
+    reason_codes: window.ClosureReasons ? ClosureReasons.codes(el('ddWhy')) : [],
   });
   if (!ok){
     setMsg('ddMsg', data.error === 'already_closed' ? 'החשבון כבר נמחק.' : 'המחיקה נכשלה. אפשר לנסות שוב, או לכתוב אלינו: shuknadlan@gmail.com', 'err');

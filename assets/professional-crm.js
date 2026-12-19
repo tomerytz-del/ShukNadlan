@@ -679,7 +679,7 @@
     } else {
       el('delAck').disabled = false;
     }
-    ClosureReasons.load(el('delWhy'), sb);
+    if (window.ClosureReasons) ClosureReasons.load(el('delWhy'), sb);
     show('delOverlay', true);
   });
   el('delAck').addEventListener('change', (e) => { el('delNext').disabled = !e.target.checked; });
@@ -696,7 +696,7 @@
     const { ok, data } = await callCloseAccount({
       action: 'request', confirm: DELETE_PHRASE,
       reason: (el('delReason').value || '').trim() || null,
-      reason_codes: ClosureReasons.codes(el('delWhy')),
+      reason_codes: window.ClosureReasons ? ClosureReasons.codes(el('delWhy')) : [],
     });
     if (!ok) {
       const messages = {

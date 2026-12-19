@@ -11100,10 +11100,18 @@ document.getElementById('accCloseAccount')?.addEventListener('toggle', e => {
   if (e.target.open) crmNeedThen('closureReasons', () => typeof ClosureReasons !== 'undefined' && ClosureReasons.load(document.getElementById('closureWhyList'), sb));
 });
 
-/* הסיבות נשלחות כקודים (reason_codes) והפירוט החופשי בנפרד (reason, השרת חותך ב-500). המסד בונה
-   מהם את "סיבות: ... | פירוט: ..." בנוסח המאושר, להתראה למנהלים וליומן (20280413090000). */
-function closureReasonCodes(){
-  return Array.from(document.querySelectorAll('input[name="closureWhy"]:checked'), i => i.value);
+/* הסיבות נשלחות כקודים (reason_codes), והמסד בונה מהם את "סיבות: ... | פירוט: ..." בנוסח המאושר,
+   להתראה למנהלים וליומן (20280413090000). reason עדיין נושא גם את הנוסח המלא: האתר עולה לפני
+   המיגרציה ולפני close-account החדשה, והישנה מכירה רק אותו. החדשה מורידה ממנו את "סיבות:" כשיש
+   קודים (closureReason ב-close-account). אחרי שבוע אפשר לשלוח כאן רק את הפירוט. */
+function closureWhyChecked(){
+  return Array.from(document.querySelectorAll('input[name="closureWhy"]:checked'));
+}
+function closureReasonText(){
+  const why = closureWhyChecked().map(i => i.nextElementSibling.textContent.trim());
+  const more = document.getElementById('closureReason').value.trim();
+  return [why.length ? 'סיבות: ' + why.join('; ') : '', more ? 'פירוט: ' + more : '']
+    .filter(Boolean).join(' | ') || null;
 }
 
 /* ההצעה לשיפור נכנסת לרשימה של מנהלי הפלטפורמה לפני המחיקה: אחריה אין
@@ -11133,8 +11141,8 @@ document.getElementById('caConfirm').addEventListener('click', async ()=>{
     account: 'agent',
     when: caWhenNow() ? 'now' : 'period_end',
     confirm: CLOSE_PHRASE,
-    reason: document.getElementById('closureReason').value.trim() || null,
-    reason_codes: closureReasonCodes(),
+    reason: closureReasonText(),
+    reason_codes: closureWhyChecked().map(i => i.value),
   });
 
   if (!ok){

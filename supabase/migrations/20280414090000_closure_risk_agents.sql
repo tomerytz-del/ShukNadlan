@@ -3,7 +3,9 @@
 -- היומן (account_closure_events) מספר מה היה בחשבון ברגע המחיקה - אבל אז כבר מאוחר. כאן אותם
 -- נתונים לפני הבקשה: מי שעבד/ה במערכת ונעצר/ה, כדי שמנהל/ת הפלטפורמה יפנה בזמן.
 --
--- מה נחשב "פעולה": הודעה לגבריאלה, נכס שנוצר או עודכן, לקוח/ה, עבודה על ליד (lead_work) והסכם.
+-- מה נחשב "פעולה": הודעה לגבריאלה, נכס שנוצר או עודכן, לקוח/ה שנוסף/ה, עבודה על ליד (lead_work)
+-- והסכם שנוצר. בלקוחות ובהסכמים created_at ולא updated_at: הסכם מתעדכן כשהלקוח/ה צופה או חותמ/ת,
+-- וכרטיס לקוח/ה מתעדכן מהתאמות ומהעברות של המערכת - פעולות שאינן של היועץ/ת.
 -- לא last_sign_in_at: הוא מתעדכן רק בכניסה מחדש, והסשן נשמר - ב-19.12.2026 היו 52 מתוך 72 יועצים
 -- "בלי כניסה 21 יום", רובם פעילים. ולא properties.updated_at של המערכת: מ-20280203090000 הטריגר
 -- משאיר אותו כשרק עמודות מערכת השתנו.
@@ -47,11 +49,11 @@ begin
        and not exists (select 1 from public.properties p
                         where p.agent_id = m.id and (p.created_at > now() - interval '21 days' or p.updated_at > now() - interval '21 days'))
        and not exists (select 1 from public.agent_clients k
-                        where k.agent_id = m.id and k.updated_at > now() - interval '21 days')
+                        where k.agent_id = m.id and k.created_at > now() - interval '21 days')
        and not exists (select 1 from public.lead_work w
                         where w.agent_id = m.id and w.updated_at > now() - interval '21 days')
        and not exists (select 1 from public.agreements g
-                        where g.agent_id = m.id and g.updated_at > now() - interval '21 days')
+                        where g.agent_id = m.id and g.created_at > now() - interval '21 days')
   ), s as (
     select c.id as agent_id, count(distinct d.day)::integer as days_n, max(d.last_at) as last_at
       from c
@@ -66,9 +68,9 @@ begin
          where p.agent_id = c.id and (p.created_at > now() - interval '90 days' or p.updated_at > now() - interval '90 days')
          group by 1
         union all
-        select (k.updated_at at time zone 'Asia/Jerusalem')::date, max(k.updated_at)
+        select (k.created_at at time zone 'Asia/Jerusalem')::date, max(k.created_at)
           from public.agent_clients k
-         where k.agent_id = c.id and k.updated_at > now() - interval '90 days'
+         where k.agent_id = c.id and k.created_at > now() - interval '90 days'
          group by 1
         union all
         select (w.updated_at at time zone 'Asia/Jerusalem')::date, max(w.updated_at)
@@ -76,9 +78,9 @@ begin
          where w.agent_id = c.id and w.updated_at > now() - interval '90 days'
          group by 1
         union all
-        select (g.updated_at at time zone 'Asia/Jerusalem')::date, max(g.updated_at)
+        select (g.created_at at time zone 'Asia/Jerusalem')::date, max(g.created_at)
           from public.agreements g
-         where g.agent_id = c.id and g.updated_at > now() - interval '90 days'
+         where g.agent_id = c.id and g.created_at > now() - interval '90 days'
          group by 1
       ) d
      group by c.id
