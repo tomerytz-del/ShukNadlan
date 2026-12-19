@@ -1,0 +1,101 @@
+// אסימון ההזמנה לצוות: hash בלבד במסד, 7 ימים, התאמת כתובת קשיחה.
+// ‏_shared/invite-token.ts, ומה ש-team-invite ו-join-agency עושים איתו.
+// חמשת התרחישים: משתמש/ת חדש/ה, משתמש/ת קיים/ת, טוקן שפג, מייל לא תואם, טוקן שבוטל.
+// node --experimental-strip-types scripts/invite_token_test.ts
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+
+const {
+  INVITE_TTL_DAYS, inviteExpiresAt, hashInviteToken, newInviteToken, classifyInvite,
+} = await import("../supabase/functions/_shared/invite-token.ts");
+
+let failed = 0;
+function check(name: string, ok: boolean, extra?: unknown) {
+  if (ok) console.log("✓ " + name); else { failed++; console.log("✗ " + name, extra ?? ""); }
+}
+
+// --- hash ---
+check("sha256 hex זהה ל-extensions.digest במסד", await hashInviteToken("abc")
+  === "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+const t1 = await newInviteToken(), t2 = await newInviteToken();
+check("אסימון חדש: 48 תווי hex, ו-hash שלו", /^[0-9a-f]{48}$/.test(t1.token)
+  && t1.token_hash === createHash("sha256").update(t1.token).digest("hex"));
+check("שני אסימונים שונים", t1.token !== t2.token);
+
+// --- תוקף ---
+const now = new Date("2026-12-19T10:00:00Z");
+check("תוקף 7 ימים", INVITE_TTL_DAYS === 7 && inviteExpiresAt(now) === "2026-12-26T10:00:00.000Z");
+
+// --- classifyInvite ---
+const inv = (o: Record<string, unknown> = {}) => ({
+  id: "inv-1", agency_id: "ag-1", member_id: "m-1", contact: "Dana@Gmail.com",
+  status: "pending", expires_at: "2026-12-26T10:00:00Z", ...o,
+});
+const mem = (o: Record<string, unknown> = {}) => ({
+  id: "m-1", agency_id: "ag-1", user_id: null, released_at: null, ...o,
+});
+
+// משתמש/ת חדש/ה - חשבון שנפתח עכשיו, עם הכתובת שהוזמנה
+let v: any = classifyInvite(inv(), mem(), "dana@gmail.com", now);
+check("משתמש/ת חדש/ה עם הכתובת שהוזמנה: משייכים", v.kind === "bind" && v.member_id === "m-1" && v.invite_id === "inv-1", v);
+// משתמש/ת קיים/ת - חשבון ותיק, אותה כתובת ברישיות אחרות ורווחים
+v = classifyInvite(inv(), mem(), "  DANA@gmail.COM ", now);
+check("משתמש/ת קיים/ת, אותה כתובת ברישיות אחרת: משייכים", v.kind === "bind", v);
+// טוקן שפג
+v = classifyInvite(inv({ expires_at: "2026-12-19T09:59:59Z" }), mem(), "dana@gmail.com", now);
+check("טוקן שפג: expired, והכרטיס עדיין ממתין", v.kind === "invalid" && v.reason === "expired" && v.card_waiting === true, v);
+v = classifyInvite(inv({ expires_at: now.toISOString() }), mem(), "dana@gmail.com", now);
+check("פג בדיוק עכשיו = פג", v.kind === "invalid" && v.reason === "expired", v);
+// מייל לא תואם
+v = classifyInvite(inv(), mem(), "someone.else@gmail.com", now);
+check("מייל לא תואם: לא משייכים, בקשת שיוך", v.kind === "mismatch" && v.member_id === "m-1" && v.agency_id === "ag-1", v);
+v = classifyInvite(inv(), mem(), "", now);
+check("חשבון בלי מייל = לא תואם", v.kind === "mismatch", v);
+v = classifyInvite(inv({ contact: "dana@gmail.co" }), mem(), "dana@gmail.com", now);
+check("קרוב אינו תואם (gmail.co)", v.kind === "mismatch", v);
+// טוקן שבוטל
+v = classifyInvite(inv({ status: "revoked" }), null, "dana@gmail.com", now);
+check("טוקן שבוטל (והכרטיס נמחק): revoked, אין כרטיס ממתין", v.kind === "invalid" && v.reason === "revoked" && v.card_waiting === false, v);
+v = classifyInvite(inv({ status: "revoked" }), mem(), "dana@gmail.com", now);
+check("טוקן ישן אחרי שליחה חוזרת: revoked, הכרטיס ממתין", v.kind === "invalid" && v.reason === "revoked" && v.card_waiting === true, v);
+// חד-פעמי
+v = classifyInvite(inv({ status: "accepted" }), mem({ user_id: "u-1" }), "dana@gmail.com", now);
+check("טוקן שנוצל: used", v.kind === "invalid" && v.reason === "used", v);
+v = classifyInvite(inv(), mem({ user_id: "u-2" }), "dana@gmail.com", now);
+check("כרטיס שכבר שויך: used", v.kind === "invalid" && v.reason === "used", v);
+v = classifyInvite(null, null, "dana@gmail.com", now);
+check("טוקן שלא נמצא: not_found", v.kind === "invalid" && v.reason === "not_found" && !v.card_waiting, v);
+// משרד אחר
+v = classifyInvite(inv({ agency_id: "ag-evil" }), mem(), "dana@gmail.com", now);
+check("הזמנה ממשרד אחר מהכרטיס: not_found ולא שיוך", v.kind === "invalid" && v.reason === "not_found" && v.card_waiting === false, v);
+
+// --- הקוד שמשתמש בזה ---
+const ti = readFileSync("supabase/functions/_shared/team-invite.ts", "utf8");
+check("team-invite: נשמר token_hash בלבד (token: null) ותוקף מפורש",
+  ti.includes("token: null, token_hash, expires_at: inviteExpiresAt()"));
+check("team-invite: שתי היצירות דרך createInvitation", (ti.match(/createInvitation\(supabase,/g) || []).length === 2);
+check("team-invite: אין חיפוש/עדכון לפי token", !/\.eq\("token"/.test(ti) && !/select\("token"\)/.test(ti));
+check("מכתב ההזמנה: לא 30 יום", !ti.includes("30 יום") && ti.includes("${INVITE_TTL_DAYS}"));
+
+const ja = readFileSync("supabase/functions/join-agency/index.ts", "utf8");
+check("join-agency: חיפוש לפי token_hash", ja.includes('.eq("token_hash", await hashInviteToken(token))'));
+check("join-agency: אין חיפוש לפי token גלוי", !/\.eq\("token"/.test(ja));
+check("join-agency: ההחלטה ב-classifyInvite, עם agency_id של הכרטיס",
+  ja.includes("classifyInvite(invite, member, userEmail)") && ja.includes('select("id, agency_id, user_id, released_at")'));
+const mm = ja.slice(ja.indexOf("if (inviteMismatch) {"), ja.indexOf('if (inviteInvalid) return json({ status: "invite_invalid"'));
+check("אי-התאמה: בקשת שיוך ולא bind", mm.includes('from("agency_member_claims").insert(') && !mm.includes("bind("));
+check("אי-התאמה: לא כותבים על הכרטיס לפני אישור", !mm.includes('from("agency_members").update') && !mm.includes("fillMissingProfile("));
+check("אי-התאמה: דחייה קודמת אינה פותחת בקשה חדשה",
+  mm.indexOf('"mismatch_rejected"') > 0 && mm.indexOf('"mismatch_rejected"') < mm.indexOf("agency_member_claims\").insert("));
+const decide = ja.slice(ja.indexOf('if (action === "decide")'), ja.indexOf('if (action === "set_tier")'));
+check("decide: רישיון מהבקשה נכתב לפני שער הרישיון",
+  decide.indexOf("fillMissingProfile(claim.member_id") > 0
+  && decide.indexOf("fillMissingProfile(claim.member_id") < decide.indexOf("licenseGate(claim.member_id)"));
+
+const crm = readFileSync("assets/crm.js", "utf8");
+const gate = crm.slice(crm.indexOf("if (gateMode.needsLicense){"), crm.indexOf("const saved = await acceptEthicsFor(memberId)"));
+check("CRM: מסך הרישיון עובר ל'ממתין לאישור' על claim_pending", gate.includes("data.status === 'claim_pending'") && gate.includes("showClaimPendingScreen("));
+check("CRM: טקסט ל-mismatch_rejected", /mismatch_rejected:\s*'/.test(crm));
+
+console.log(failed ? `נכשלו ${failed}` : "✓ אסימון ההזמנה: כל הבדיקות עברו");
+process.exit(failed ? 1 : 0);
