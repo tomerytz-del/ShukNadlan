@@ -69,6 +69,7 @@
        ו"פנטהאוז" כבר עומדים בנפרד. בלי ‏url, ולכן נכתב ‎?type=flats‎. */
     { key: 'flats', label: 'דירה', optionLabel: 'כל סוגי הדירות', ptypes: PT.apt.concat(PT.garden, PT.penthouse), residential: true, chipOnly: true },
   ];
+  var TYPED_FLAT = 'flats';   // הסוג ש"דירה" בהקלדה (ו"4 חדרים" בלי סוג) נהפכת אליו
   var TYPE_BY_KEY = {};
   TYPES.forEach(function (t) { TYPE_BY_KEY[t.key] = t; });
   /* חדרים הם של מגורים. משרד עם "3" (המלאכה 21) אינו דירת 3 חדרים, וגם
@@ -683,6 +684,10 @@
     /* סוג הנכס - מהליבה (‏SC.typeIn), אותן מילים שגבריאלה מתרגמת בהן */
     // ‏C3: משק ונחלה - לפני הליבה, שבה הם "בית"
     var tk = /(^| )[ובלה]?(משק|משקים|נחלה|נחלות)( |$)/.test(t) ? 'farm' : SC.typeIn(t);
+    /* "דירה" בהקלדה היא כל סוגי הדירות (רגילה, גן, גג) - אותה קבוצה של הכפתור
+       "דירות" שמעל התוצאות. כשהייתה apt, "דירה בטבריה" הציג 5 נכסים, הכפתור
+       הבטיח 7 ואף כפתור לא סומן (19.12.2026). באתר בלבד: הליבה והבוטים לא זזו. */
+    if (tk === 'apt') tk = TYPED_FLAT;
     if (tk) patch.type = tk;
 
     var rest = t;
@@ -697,7 +702,7 @@
     /* ‏"4 חדרים" בלי סוג הוא כמעט תמיד דירה - וכך גם הדוגמה שבאפיון
        ("לשכור 4 חדרים בגבעת המורה" → דירה). על סוג שכבר נבחר ויש לו חדרים
        (בית, דירת גן) זה לא דורס. */
-    if (patch.rooms && !patch.type && (st.type === 'any' || typeDef(st.type).noRooms)) patch.type = 'apt';
+    if (patch.rooms && !patch.type && (st.type === 'any' || typeDef(st.type).noRooms)) patch.type = TYPED_FLAT;
 
     var value = null;
     var mm = rest.match(/(\d+(?:\.\d+)?)\s*(?:מיליון|מליון|מלין|מ(?= |$)|m(?= |$))/);

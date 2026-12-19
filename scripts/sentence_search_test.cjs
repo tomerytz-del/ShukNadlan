@@ -110,9 +110,25 @@ test('קבלה 2: "בית פרטי בעפולה עד 2.8 מיליון" - גם כ
   assert.deepStrictEqual([slots[0], slots[1], slots[2], slots[slots.length - 1]], ['לקנות', 'בית פרטי', 'כל עפולה והעמק', 'עד 2.8 מ׳']);
 });
 
+test('"דירה" בהקלדה היא כל סוגי הדירות, כמו הכפתור "דירות" - ולא רק דירה רגילה', () => {
+  const props = [
+    { id: 1, property_type: 'דירה' }, { id: 2, property_type: 'דירת גן' },
+    { id: 3, property_type: 'גג/פנטהאוז' }, { id: 4, property_type: "בית פרטי/קוטג'" },
+  ];
+  ['דירה', 'דירות למכירה', '4 חדרים'].forEach((text) => {
+    assert.strictEqual(C.parse(text, C.defaultState(), AREAS).patch.type, 'flats', text);
+  });
+  const st = C.applyPatch(C.defaultState(), C.parse('דירה', C.defaultState(), AREAS).patch);
+  assert.deepStrictEqual(C.filter(props, st, {}).map(p => p.id), [1, 2, 3]);
+  // סוג מדויק נשאר מדויק
+  assert.strictEqual(C.parse('דירת גן', C.defaultState(), AREAS).patch.type, 'garden');
+  assert.strictEqual(C.parse('פנטהאוז', C.defaultState(), AREAS).patch.type, 'penthouse');
+  assert.strictEqual(C.parse('דופלקס', C.defaultState(), AREAS).patch.type, 'raw:דופלקס');
+});
+
 test('דוגמת ה-placeholder: "דירת 4 חדרים בגבעת המורה עד 1.7 מיליון" - התקציב כמו שנאמר', () => {
   const { st } = afterParse('דירת 4 חדרים בגבעת המורה עד 1.7 מיליון');
-  assert.strictEqual(st.type, 'apt');
+  assert.strictEqual(st.type, 'flats');
   assert.deepStrictEqual(st.rooms, [4, 4.5]);
   assert.strictEqual(st.priceMax, 1700000);
   assert.strictEqual(st.area, 'hood:1');
