@@ -4202,10 +4202,14 @@ let articleState = { editingId:null, cover:null, pendingDeletes:[] };
    20280423090000). השמירה אז רק עם market_slug הראשי, כמו קודם. */
 let articleMultiKnown = true;
 
-/* PGRST200 (אין קשר ל-embed) ו-42703 (עמודה חסרה) נושאים את השם בהודעה. */
+/* רק קודים של אובייקט חסר. שגיאת RLS או check על article_markets נושאת
+   גם היא את שם הטבלה, ואסור לה לכבות את השמירה לכמה שווקים. PGRST200
+   (אין קשר ל-embed) ו-42703 (עמודה חסרה) כלליים, ולכן גם השם בהודעה. */
 function articleMultiMissing(error){
-  return rpcMissing(error) || isMissingTableError(error) ||
-    /article_markets|is_all_markets|set_article_markets/.test(String(error && error.message || ''));
+  if (rpcMissing(error) || isMissingTableError(error)) return true;
+  const code = error && error.code;
+  return (code === 'PGRST200' || code === '42703') &&
+    /article_markets|is_all_markets/.test(String(error.message || ''));
 }
 
 function articleMarketBox(m, checked){
@@ -4219,7 +4223,8 @@ function articleMarketBox(m, checked){
   return label;
 }
 
-/* pick = { all, slugs }. בלי pick (רענון הרשימה) נשאר מה שמסומן עכשיו בטופס. */
+/* pick = { all, slugs }, והראשון ב-slugs הוא השוק הראשי השמור. בלי pick
+   (רענון הרשימה) נשאר מה שמסומן עכשיו בטופס. */
 function fillArticleMarketPicker(pick){
   const cur = pick || readArticleMarketPicker();
   const liveBox = document.getElementById('arMarkets');
@@ -4227,6 +4232,7 @@ function fillArticleMarketPicker(pick){
   const soonWrap = document.getElementById('arMarketsSoon');
   const allBox = document.getElementById('arAllMarkets');
   if (!liveBox || !allBox) return;
+  liveBox.dataset.primary = cur.slugs[0] || '';
   const want = new Set(cur.slugs);
   const list = ((window.ShukMarkets && window.ShukMarkets.list) || []).filter(m => m && m.slug && m.label);
   const known = list.length ? list : [{ slug:'afula-emek', label:'עפולה והעמק', live:true }];
@@ -4264,8 +4270,13 @@ function syncArticleMarketPicker(){
 
 function readArticleMarketPicker(){
   const allBox = document.getElementById('arAllMarkets');
-  // סדר התצוגה (שווקים חיים קודם), ולכן הראשון שסומן הוא השוק הראשי
+  /* סדר התצוגה (שווקים חיים קודם), חוץ מהשוק הראשי השמור שנשאר ראשון כל
+     עוד הוא מסומן: הוספת שוק לכתבה אינה מזיזה אותה מהשוק שלה באתר, שעדיין
+     מסנן לפי market_slug. */
   const slugs = [...getCheckedValues('arMarkets'), ...getCheckedValues('arMarketsSoonList')];
+  const box = document.getElementById('arMarkets');
+  const primary = box && box.dataset.primary;
+  if (primary && slugs.includes(primary)) slugs.sort((a, b) => (b === primary) - (a === primary));
   return { all: !!(allBox && allBox.checked), slugs };
 }
 
@@ -4279,7 +4290,12 @@ function ensureArticleMarkets(pick){
 function articleMarketsOf(article){
   const rows = Array.isArray(article.article_markets) ? article.article_markets : [];
   const slugs = rows.map(r => r && r.market_slug).filter(Boolean);
-  if (!slugs.length && article.market_slug) slugs.push(article.market_slug);
+  // השוק הראשי ראשון: זה מה ש-fillArticleMarketPicker שומר כראשי
+  if (article.market_slug){
+    const i = slugs.indexOf(article.market_slug);
+    if (i > 0) slugs.splice(i, 1);
+    if (i !== 0) slugs.unshift(article.market_slug);
+  }
   return { all: !!article.is_all_markets, slugs };
 }
 
