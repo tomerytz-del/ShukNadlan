@@ -56,7 +56,7 @@ begin
       'detail',        'דוח שכירות לכל כתובת או שכונה, גם לנכס שאינו במערכת, זמין במסלולי PROFESSIONAL ו-Elite.');
   end if;
 
-  -- בלי רחוב ושכונה: דוח לכל העיר (20280331100000)
+  -- בלי רחוב ושכונה: דוח לכל העיר (20280403100000)
   if v_city is null then
     return jsonb_build_object('error', 'address_required',
       'detail', 'צריך לפחות עיר כדי להפיק דוח שכירות.');

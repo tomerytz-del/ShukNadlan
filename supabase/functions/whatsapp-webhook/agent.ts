@@ -6137,7 +6137,7 @@ async function toolCmaReportAddress(ctx: ToolContext, input: Record<string, unkn
 }
 
 /**
- * דוח CMA לשכירות לכתובת, לשכונה או לכל העיר (20280327120000, 20280331100000; PROFESSIONAL ו-Elite): rent_cma_core על נכס
+ * דוח CMA לשכירות לכתובת, לשכונה או לכל העיר (20280327120000, 20280403100000; PROFESSIONAL ו-Elite): rent_cma_core על נכס
  * שנבנה בזיכרון. השכונה מזוהה במסד (בשם, או מהרחוב), ושם שלא זוהה חוזר עם רשימת
  * השכונות בעיר כדי לשאול. כמו cma_report_address - קודם שואלים, פעם אחת.
  */
