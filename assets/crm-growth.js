@@ -1,7 +1,7 @@
 /* ==========================================================================
    שווקים וצמיחה (שלב 6 בשדרוג האדמין, docs/admin-growth.md)
    --------------------------------------------------------------------------
-   שלוש לשוניות באקורדיון אחד (#accGrowth), מקריאה אחת (admin_growth,
+   שתי לשוניות באקורדיון אחד (#accGrowth), מקריאה אחת (admin_growth,
    מיגרציה 20270725090000):
 
    * **שווקים** - כל השווקים שב-assets/markets.js, לא רשימה סגורה (החלטה
@@ -10,7 +10,8 @@
      "שווקים מקומיים" ושל מרכז הפיקוד, ולכן שלושתם מסכימים.
    * **גיוס משרדים** - נרשמו → אימתו רישיון → נכס ראשון → משלמים. מתחיל
      ב"נרשמו", כי אין רישום של משרדים שהפלטפורמה הזמינה.
-   * **קמפיינים** - קריאה בלבד מקונסולת השיווק. הפעולות נשארות שם.
+   הלשונית השלישית, "קמפיינים", ירדה ב-19.12.2026: היא הייתה עותק לקריאה
+   של "קמפיינים" (dashPanelAds), שהוא מסך משלו בתפריט (v2-plan.md).
 
    הקובץ נטען לפני assets/crm.js ומשתמש בגלובלים שלו (sb, esc, gotoSection,
    heErr, showToast, MARKET_GATE, MARKET_VIEW_KEY) רק בזמן קריאה.
@@ -19,7 +20,6 @@
 const GROWTH_TABS = [
   { key:'markets',   label:'שווקים' },
   { key:'funnel',    label:'גיוס משרדים' },
-  { key:'campaigns', label:'קמפיינים' },
 ];
 const GROWTH_SIGNUP_URL = 'https://shuknadlan.co.il/agency-signup';
 let growthTab = 'markets';
@@ -68,7 +68,6 @@ function renderGrowth(){
   const host = document.getElementById('growthBody');
   if (!host || !growthData) return;
   if (growthTab === 'funnel') host.innerHTML = growthFunnelHtml(growthData);
-  else if (growthTab === 'campaigns') host.innerHTML = growthCampaignsHtml(growthData);
   else host.innerHTML = growthMarketsHtml(growthData);
   host.querySelectorAll('[data-gr-act]').forEach(btn => btn.addEventListener('click', () => growthAction(btn)));
 }
@@ -154,10 +153,14 @@ function growthPlannedHtml(rows){
 
 async function growthAction(btn){
   const act = btn.dataset.grAct;
+  // "קמפיין לידים" בשורת שוק שחסרים בו לידים - המסך "קמפיינים"
   if (act === 'ads'){ gotoSection('dashPanelAds'); return; }
   if (act === 'open'){
     // "שווקים מקומיים" על השוק הזה - שם הבדיקות לפני הפתיחה (הסקיל market-go-live)
     try { localStorage.setItem(MARKET_VIEW_KEY, btn.dataset.slug); } catch(_){ }
+    // הקריאה המפורשת למטה טוענת את השוק החדש גם כשהפאנל כבר נטען, ולכן
+    // הפתיחה עצמה לא טוענת אותו פעם שנייה (adminPanelEnsureLoaded)
+    if (typeof adminPanelsLoaded !== 'undefined') adminPanelsLoaded.add('dashPanelMarkets');
     gotoSection('dashPanelMarkets');
     if (typeof loadMarketReport === 'function') loadMarketReport();
     return;
@@ -220,25 +223,6 @@ function growthFunnelHtml(g){
           + '</div><div class="inbx-sub">נרשם/ה ' + esc(grDate(o.created_at)) + '</div></div></div>').join('')
         + '<p class="gr-rule">הסוכנים בהם מקבלים תזכורת אוטומטית אחרי יומיים ואחרי שבוע. אישור רישיון שנשלח לבדיקה מחכה בתיבת המשימות.</p>'
       : '<div class="empty-state">אין משרד שמחכה לרישיון.</div>');
-}
-
-/* ---------------- קמפיינים ---------------- */
-
-function growthCampaignsHtml(g){
-  const list = g.campaigns || [];
-  const open = '<button type="button" class="inbx-open" data-gr-act="ads">לקונסולת הקמפיינים</button>';
-  if (!list.length){
-    return '<div class="empty-state">אין עדיין קמפיינים בקונסולת השיווק. יצירה, השהיה ותקציב נעשים שם.</div>'
-      + '<p style="text-align:center">' + open + '</p>';
-  }
-  return list.map(c => {
-    const spend = Number(c.spend_30d) || 0, leads = Number(c.leads_30d) || 0;
-    const sub = [c.status, c.daily_budget ? '₪' + grInt(c.daily_budget) + ' ליום' : '',
-      '₪' + grInt(Math.round(spend)) + ' ב-30 יום', grInt(leads) + ' לידים',
-      leads ? '₪' + grInt(Math.round(spend / leads)) + ' לליד' : grInt(c.clicks_30d) + ' קליקים'].filter(Boolean).join(' · ');
-    return '<div class="inbx-row"><div class="inbx-main"><div class="inbx-title">' + esc(c.name || 'קמפיין')
-      + '</div><div class="inbx-sub">' + esc(sub) + '</div></div></div>';
-  }).join('') + '<p class="gr-rule">השהיה, הפעלה, תקציב ושכפול לאזור אחר - בקונסולה. ' + open + '</p>';
 }
 
 (function wireGrowth(){
