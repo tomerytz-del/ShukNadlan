@@ -1,9 +1,9 @@
 ---
 name: office-team
-description: צוות המשרד ותפקידים בריפו של שוק נדל״ן - role = 'manager' הוא כל ההרשאה ואין "בעלים", מינוי מנהל/ת (setMemberRole), protect_sensitive_agency_member_fields, איחוד שני משרדים, slug של סוכן/ת והחלפת מייל הכניסה. Use when appointing another manager, when someone asks who "owns" an office, when an office was opened twice and needs merging, when moving an agent between offices, when an agent must log in with a different email or sees "מי את/ה?".
+description: צוות המשרד ותפקידים בריפו של שוק נדל״ן - role = 'manager' הוא כל ההרשאה ואין "בעלים", מינוי מנהל/ת (setMemberRole), protect_sensitive_agency_member_fields, איחוד שני משרדים, הסרת משרד בדיקה (scripts/remove_test_agency.sql), slug של סוכן/ת והחלפת מייל הכניסה. Use when appointing another manager, when someone asks who "owns" an office, when an office was opened twice and needs merging, when a test office (opened to test signup) must be removed or someone asks how to close an office, when moving an agent between offices, when an agent must log in with a different email or sees "מי את/ה?".
 ---
 
-# צוות המשרד, מנהלים, ואיחוד משרדים
+# צוות המשרד, מנהלים, איחוד משרדים והסרת משרד בדיקה
 
 המסמכים: `docs/agent-invitations.md` (סעיף 4, מינוי מנהל/ת), ‏
 `docs/account-closure.md` (המנהל/ת האחרון/ה). כאן מה ששובר בשקט.
@@ -108,6 +108,45 @@ description: צוות המשרד ותפקידים בריפו של שוק נדל�
 
 **מה שאובד ואין לו תיקון:** דף המשרד הישן (`/agency?slug=...`) מפסיק לעבוד.
 לומר את זה למי שביקש/ה.
+
+## סגירת משרד, והסרת משרד בדיקה
+
+**אין פעולה של "סגירת משרד".** מה שיש הוא מחיקת חשבון של סוכן/ת (CRM, תפריט
+הפרופיל ← "מחיקת החשבון", `close_agent_account` ואחריה `erase_agent_account`,
+`docs/account-closure.md`). מנהל/ת יחיד/ה בלי צוות שמוחק/ת חשבון משאיר/ה משרד
+**ריק**, וזה כל מה ש"סגירה" אומרת: דף המשרד, הספרייה ודף הבית מסננים משרד שאין
+לו חבר/ה פעיל/ה. השורה ב-`agencies` נשארת, וגם שורת החבר/ה (מאונונמת).
+
+**למשרד אמיתי זה הנכון** - חיובים, חשבוניות והסכמים מפנים לשורות. **למשרד בדיקה
+לא**, משתי סיבות:
+
+1. **הטבת ההשקה נקשרת למספר הרישיון** (`grant_launch_promo`, ‏`20280107090000`): היא
+   מחפשת שורה סגורה או מחוקה עם אותו רישיון. בדיקה עם רישיון אמיתי (בשביל בדיקת
+   רשם המתווכים) שנמחקה במסלול הרגיל **צורכת את ההטבה לבעל/ת הרישיון**, וההרשמה
+   האמיתית שלו/ה תקבל רק את מה שנשאר מהתקופה, או כלום. רק מחיקה של השורה מבטלת את זה.
+2. ה-slug של המשרד נשאר תפוס, ושורת "חשבון שנמחק" יושבת במסד לנצח.
+
+לכן משרד בדיקה מוסר ב-`scripts/remove_test_agency.sql` (‏DML, דרך `execute_sql`,
+כמו החלפת המייל למטה). הסקריפט:
+
+- **שלב 1 קורא בלבד** ומציג ספירות. כל רשומת כסף או קו טלפון (טעינה, החזר, חשבונית,
+  חיוב ליד, חוזה, הזמנת מנוי, קידום, דגם תלת-ממדי, מספר וירטואלי) - **עוצרים**: זה לא
+  משרד בדיקה נקי, ושורות כאלה הן רשומות חשבונאיות שאסור למחוק.
+- **שלב 2 בעסקה אחת עם שמירות** (משרד מלפני פחות מ-7 ימים, חבר/ה אחד/ת, אפס רשומות
+  כסף; אחרת `raise exception` ושום דבר לא נמחק).
+- **הסדר: קודם `agencies` ואחריו `agency_members`.** ‏`properties.agent_id` הוא
+  `restrict`, ומחיקת המשרד מוחקת את הנכסים ב-cascade; בסדר ההפוך המחיקה נכשלת.
+  מחיקת המשרד מוחקת גם את השיתופים שקיבל מרגע היצירה (`agencies_share_backfill`).
+- **עמודות בלי FK נמחקות ביד** (‏`agency_member_claims`, יומני התראות ותזמון,
+  ‏`app_push_devices`) - ה-cascade אינו מגיע אליהן.
+- **המשתמש ב-Auth אינו נמחק בסקריפט:** מוחקים אותו בדשבורד של Supabase
+  (Authentication ← Users), לפי ה-`user_id` שהסקריפט מדפיס. בלי זה, כניסה חוזרת
+  עם אותו חשבון Google תציג "פתיחת משרד" - וזה בדיוק מה שרוצים אם בודקים שוב.
+- **נשאר:** שורות ב-audit של `agency_members` (‏`agency_members_audit`) - זה יומן,
+  ולא מוחקים ממנו.
+
+**לפני בדיקה עם רישיון אמיתי:** לבדוק שאין כבר חבר/ה פעיל/ה עם אותו רישיון, ולהסיר את
+משרד הבדיקה מיד אחריה, לפני שמישהו נרשם באמת עם הרישיון הזה.
 
 ## ‏slug של סוכן/ת
 
