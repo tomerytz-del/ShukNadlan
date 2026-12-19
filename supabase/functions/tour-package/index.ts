@@ -19,8 +19,8 @@ import { corsHeaders, json, tokensMatch } from "../_shared/property-video.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
 import { dispatchWorkflow } from "../_shared/gh-dispatch.ts";
 import { isPlanModel } from "../_shared/plan-model.ts";
-import { planShots, type Shot } from "../_shared/tour-shots.ts";
-import { promptFor, roomNotes, upgradePano } from "../_shared/pano-upgrade.ts";
+import { planShots, shotScale, type Shot } from "../_shared/tour-shots.ts";
+import { doorWindows, promptFor, roomNotes, upgradePano } from "../_shared/pano-upgrade.ts";
 
 const BUCKET = "property-tours";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -35,6 +35,8 @@ const ACTIVE = ["queued", "capturing", "upgrading"];
 const SCORE_MIN = 0.7;
 // ומעל זה בבדיקת הנוף (פיקסלים ב-512x256 של אזור שהומצא על קיר חלק) - גם. העובד מחזיק את אותו סף (VIEW_MAX)
 const VIEW_MAX = 120;
+// ומרקם חדש בפתח לחלל סגור (door, פיקסלים ב-512x256) מעל זה - גם. העובד מחזיק את אותו סף (DOOR_MAX)
+const DOOR_MAX = 40;
 
 // deno-lint-ignore no-explicit-any
 type Sb = any;
@@ -148,7 +150,10 @@ async function jobData(sb: Sb, jobId: string) {
     if (signed[i].error || !signed[i].data) return await fail("sign_failed", 500);
     uploads[names[i]] = signed[i].data.signedUrl;
   }
-  return json({ model: m.model, settings, views: m.views || [], lights: m.lights || [], shots: plan.shots, unreached: plan.unreached, uploads });
+  // בדיקת הפתחים של העובד: הגאומטריה כאן, ליד roomNotes ועם אותו קנה מידה כמו planShots
+  const scale = shotScale(settings);
+  const doors = Object.fromEntries(plan.shots.map((s) => [s.id, doorWindows(s, plan.shots, scale)]));
+  return json({ model: m.model, settings, views: m.views || [], lights: m.lights || [], shots: plan.shots, unreached: plan.unreached, uploads, doors });
 }
 
 // עם upgrade: true העבודה עוברת ישר ל-upgrading ונשארת פעילה (האינדקס, הדופק, stale). בלי - captured, ושם היא נגמרת.
@@ -199,9 +204,10 @@ async function upgrade(sb: Sb, jobId: string, body: Record<string, unknown>) {
   return json({ ok: true, url: sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl });
 }
 
-type Result = { score: number | null; view: number | null; attempts: number; pick: number; review: boolean };
+const over = (v: number | null, max: number) => v !== null && v >= max;
+type Result = { score: number | null; view: number | null; door: number | null; attempts: number; pick: number; review: boolean };
 
-/** הציונים מהעובד: לכל נקודה {score, view, attempts, pick}. נבדק שכל נקודה מופיעה, שהערכים בטווח ושהתמונה שנבחרה
+/** הציונים מהעובד: לכל נקודה {score, view, door, attempts, pick}. נבדק שכל נקודה מופיעה, שהערכים בטווח ושהתמונה שנבחרה
  * בדלי. מה ממתין לבדיקה ידנית נקבע כאן (SCORE_MIN), לא אצל העובד */
 async function upgraded(sb: Sb, jobId: string, body: Record<string, unknown>) {
   const { data: job, error } = await sb.from("tour_package_jobs").select("id, status, property_id, shots").eq("id", jobId).maybeSingle();
@@ -216,13 +222,13 @@ async function upgraded(sb: Sb, jobId: string, body: Record<string, unknown>) {
     const r = raw[id], attempts = Number(r.attempts), pick = Number(r.pick), score = Number(r.score);
     if (![1, 2].includes(attempts) || ![0, 1, 2].includes(pick) || pick > attempts) return json({ error: "bad_results" }, 400);
     if (pick && !(score >= 0 && score <= 1)) return json({ error: "bad_results" }, 400);
-    // view חסר אצל עובד שקדם לבדיקת הנוף: נשפט רק לפי הקווים
-    const view = r.view == null ? null : Number(r.view);
-    if (pick && view !== null && !(Number.isInteger(view) && view >= 0)) return json({ error: "bad_results" }, 400);
+    // view ו-door חסרים אצל עובד שקדם לבדיקות האלה: נשפט רק לפי מה שנשלח
+    const [view, door] = [r.view, r.door].map((v) => (v == null ? null : Number(v)));
+    if (pick && [view, door].some((v) => v !== null && !(Number.isInteger(v) && v >= 0))) return json({ error: "bad_results" }, 400);
     // בלי תמונה אין מה לפרסם: נקודה כזו תמיד ממתינה לבדיקה
     results[id] = pick
-      ? { score: Math.round(score * 1000) / 1000, view, attempts, pick, review: score < SCORE_MIN || (view !== null && view >= VIEW_MAX) }
-      : { score: null, view: null, attempts, pick, review: true };
+      ? { score: Math.round(score * 1000) / 1000, view, door, attempts, pick, review: score < SCORE_MIN || over(view, VIEW_MAX) || over(door, DOOR_MAX) }
+      : { score: null, view: null, door: null, attempts, pick, review: true };
   }
   const dir = upDir(job.property_id, jobId);
   const wanted = ids.filter((id) => results[id].pick).map((id) => upFile(job.property_id, jobId, id, results[id].pick));

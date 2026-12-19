@@ -175,8 +175,11 @@ function bedHit(model: PlanModel, x: number, y: number, scale: number): boolean 
   });
 }
 
+/** ס"מ לפיקסל של התוכנית, עם אותה ברירת מחדל בכל מי שמחשב מרחקים מהנקודות (planShots, doorWindows) */
+export const shotScale = (settings: { scale?: number }) => (settings.scale && settings.scale > 0 ? settings.scale : 1.5);
+
 export function planShots(model: PlanModel, settings: { scale?: number; start?: { x: number; y: number } | null } = {}): ShotPlan {
-  const scale = settings.scale && settings.scale > 0 ? settings.scale : 1.5;
+  const scale = shotScale(settings);
   const TOL = 30 / scale, MIN = 30 / scale, OPEN = 60 / scale, RANGE = 600 / scale;
 
   // 1. חדרי המודל לחלקים, וחלקים באותו שם שנוגעים - לחללים
