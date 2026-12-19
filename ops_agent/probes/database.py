@@ -402,19 +402,41 @@ def _inventory_sync(ctx) -> Iterator[Finding]:
     if not ctx.db.has_table(table):
         return
     limits = ctx.settings.thresholds.inventory_sync_silence_hours
+    skip_weekend = ctx.settings.thresholds.inventory_sync_skip_weekend
     ctx.count()
+    # ‏`silent_workday_hours`: אותו שקט בלי שישי ושבת בשעון ישראל, לכל יום
+    # בטווח החפיפה שלו עם החלון. בשעון מקומי, ולכן מעבר לשעון קיץ מזיז
+    # שעה אחת לכל היותר.
     rows = ctx.db.rows(
         """
-        select source, max(created_at) as last_sync,
-               round(extract(epoch from (now() - max(created_at))) / 3600.0, 1)
-                 as silent_hours
-          from public.listing_inventory_sync_log
-         group by source
+        with s as (
+          select source, max(created_at) as last_sync
+            from public.listing_inventory_sync_log
+           group by source
+        ), t as (
+          select source, last_sync,
+                 last_sync at time zone 'Asia/Jerusalem' as lo,
+                 now() at time zone 'Asia/Jerusalem' as hi
+            from s
+        )
+        select source, last_sync,
+               round(extract(epoch from (now() - last_sync)) / 3600.0, 1)
+                 as silent_hours,
+               round((extract(epoch from (now() - last_sync))
+                      - coalesce((
+                          select sum(extract(epoch from (
+                                   least(d + interval '1 day', t.hi) - greatest(d, t.lo))))
+                            from generate_series(date_trunc('day', t.lo), t.hi,
+                                                 interval '1 day') d
+                           where extract(dow from d) in (5, 6)), 0)) / 3600.0, 1)
+                 as silent_workday_hours
+          from t
         """
     )
     for r in rows or []:
         limit = limits.get(r["source"])
-        silent = r.get("silent_hours")
+        weekdays = r["source"] in skip_weekend
+        silent = r.get("silent_workday_hours" if weekdays else "silent_hours")
         if limit is None or silent is None or float(silent) < limit:
             continue
         name = {"yad2": "יד2", "madlan": "מדלן"}.get(r["source"], r["source"])
@@ -422,14 +444,18 @@ def _inventory_sync(ctx) -> Iterator[Finding]:
             area="health", code="inventory_sync_silent", severity="medium",
             subject=r["source"],
             title="סורק המלאי של %s נדם" % name,
-            detail="אף עיר של %s לא סונכרנה כבר %.0f שעות (הסף: %d)."
-                   % (name, float(silent), limit),
+            detail="אף עיר של %s לא סונכרנה כבר %.0f שעות%s (הסף: %d)."
+                   % (name, float(silent),
+                      " בימים א'-ה' (שישי ושבת אינם נספרים)" if weekdays else "",
+                      limit),
             suggestion="הסוכן החיצוני שמזין את `listing-inventory-intake` לא "
                        "שלח צילום. לבדוק שהוא רץ ושהסוד `LISTING_INTAKE_SECRET` "
                        "בתוקף; בלי סנכרון המודעות שהוסרו נשארות פעילות והלידים "
                        "החדשים לא נכנסים. docs/listing-inventory.md",
             metric=float(silent), metric_unit="שעות",
-            evidence={"last_sync": r.get("last_sync"), "limit_hours": limit},
+            evidence={"last_sync": r.get("last_sync"), "limit_hours": limit,
+                      "clock_hours": r.get("silent_hours"),
+                      "skip_weekend": weekdays},
         )
 
 

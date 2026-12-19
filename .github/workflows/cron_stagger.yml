@@ -8,12 +8,16 @@ on:
     paths:
       - "supabase/migrations/20271120120000_cron_stagger_schedules.sql"
       - "scripts/cron_stagger_test.py"
+      - "supabase/migrations/20280409090000_cron_idle_jobs_every_5.sql"
+      - "scripts/cron_idle_jobs_test.py"
       - ".github/workflows/cron_stagger.yml"
   push:
     branches: [main]
     paths:
       - "supabase/migrations/20271120120000_cron_stagger_schedules.sql"
       - "scripts/cron_stagger_test.py"
+      - "supabase/migrations/20280409090000_cron_idle_jobs_every_5.sql"
+      - "scripts/cron_idle_jobs_test.py"
       - ".github/workflows/cron_stagger.yml"
   workflow_dispatch:
 
@@ -38,3 +42,6 @@ jobs:
 
       - name: בדיקת פיזור התזמונים
         run: python3 scripts/cron_stagger_test.py
+
+      - name: ארבעה jobs של כל דקה לכל 5 דקות
+        run: python3 scripts/cron_idle_jobs_test.py
