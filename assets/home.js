@@ -7342,7 +7342,10 @@ function v10MiniSwipe(btn){
 /* הלשונית של חלון הסינון: 'all' כשבמשפט אין עסקה (‏"כל הנכסים"). ‏searchState.activeTab אינו
    מכיר 'all' (בלי עסקה הוא 'sale'), ולכן buildAdvanced עם סוגים מהחלון היה כופה מכירה. */
 function advSheetTab(){
-  return searchState.activeTab !== 'commercial' && sentence && sentence.loaded() && !sentence.state().deal ? 'all' : searchState.activeTab;
+  const r = searchState.r;
+  // סינון שחל רק במכירה (מחיר למ"ר, פרויקטים חדשים) נשאר על "מכירה": ב"הכול" הוא מוסתר ואינו חל
+  const saleOnly = r.ppsqmMin || r.ppsqmMax || r.newOnly || r.projectStatus;
+  return searchState.activeTab !== 'commercial' && !saleOnly && sentence && sentence.loaded() && !sentence.state().deal ? 'all' : searchState.activeTab;
 }
 function applyAdvancedFilters(tabOver){
   collectFormValues();
