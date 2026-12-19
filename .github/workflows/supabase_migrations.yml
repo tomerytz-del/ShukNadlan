@@ -368,35 +368,39 @@ jobs:
           # ניסיונות: כשמונה דקות, בתוך 16 הדקות שפריסת הפונקציות מחכה.
           # ‏deadlock (‏40P01) נוסף לרשימה מאותו ערב: גם הוא נגלל אחורה בשלמותו.
           #
-          # ‏`options=-c lock_timeout=...` במחרוזת החיבור מובן גם ל-psql (libpq)
-          # וגם ל-db push (pgx). לא בטוח שה-pooler מעביר אותו, ולכן בודקים
-          # ב-`show lock_timeout` דרך אותה מחרוזת. אם ההגדרה לא הגיעה, ממשיכים
-          # כמו קודם (בלי הגבלה) עם אזהרה - לא נכשלים בגלל שיפור.
-          # ‏psql מאמת שה-pooler מעביר את הפרמטר; ש-pgx שולח אותו כמו libpq - לפי
-          # התיעוד שלו ולא בבדיקה כאן. אם לא, db push פשוט רץ בלי הגבלה, כמו קודם,
-          # ותקרת הזמן שלמטה שומרת על 16 הדקות.
+          # ‏**איך ההגבלה מגיעה למסד** (תוקן 19.12.2026): ‏#1705 ניסתה
+          # ‏`options=-c lock_timeout=15s` במחרוזת החיבור, וה-pooler (‏Supavisor)
+          # **אינו מעביר** פרמטרי התחברות - ‏`show lock_timeout` החזיר 0, ו-db push
+          # רץ בלי הגבלה. פקודת SQL רגילה, לעומת זאת, עוברת ב-pooler כמו כל
+          # שאילתה. לכן בעותק של ה-runner (לא בריפו) כל קובץ מיגרציה מקבל בראשו
+          # ‏`set local lock_timeout = '15s';`.
+          #
+          # ‏**בכל קובץ ולא רק בראשון**, ו-**`set local` ולא `set`** - שניהם נבדקו
+          # מול ה-CLI באותה גרסה (2.117.0) ו-Postgres 16:
+          #   • ‏db push מריץ כל קובץ בטרנזקציה משלו, ו-`set` בקובץ הראשון לא חל
+          #     על השני (ה-alter בשני חיכה לנעילה עד הסוף).
+          #   • ‏`set local` בראש הקובץ: ה-alter נכשל ב-55P03 אחרי הזמן שנקבע,
+          #     הקובץ נגלל אחורה בשלמותו, ובלי נעילה הקובץ רץ כרגיל.
+          #   • ‏`set local` נגמר עם הטרנזקציה. ‏`set` רגיל היה נשאר על חיבור השרת,
+          #     וה-pooler עלול למסור אותו ללקוח אחר (למשל pg_dump) עם 15 שניות.
+          # תופעת לוואי: השורה נרשמת גם ב-`statements` של
+          # ‏supabase_migrations.schema_migrations. זה רישום בלבד; db push משווה
+          # לפי version ולא לפי תוכן.
+          #
+          # קובץ שקובע lock_timeout משלו (‏`set local` בגופו) גובר, כי הוא בא אחרי.
           PUSH_URL="$SUPABASE_DB_URL"
-          GOT=""
-          case "$SUPABASE_DB_URL" in
-            *options=*) GOT="options=" ;;   # כבר יש options בסוד - לא מוסיפים שני
-            *)
-              case "$SUPABASE_DB_URL" in *\?*) SEP='&' ;; *) SEP='?' ;; esac
-              LT_URL="${SUPABASE_DB_URL}${SEP}options=-c%20lock_timeout%3D15s"
-              GOT=$(psql "$LT_URL" -Atq -c 'show lock_timeout' 2>/dev/null || true)
-              ;;
-          esac
-          # שמונה ניסיונות רק כשניסיון שנכשל על נעילה נגמר ב-15 שניות. ‏57014
+          injected=0
+          for f in supabase/migrations/*.sql; do
+            { printf "set local lock_timeout = '15s';\n"; cat "$f"; } > "$f.tmp"
+            mv "$f.tmp" "$f"
+            injected=$((injected + 1))
+          done
+          echo "lock_timeout של 15s בראש $injected קובצי מיגרציה (בעותק של ה-runner)."
+          max=8
+          # ‏8 ניסיונות כי ניסיון שנכשל על נעילה נגמר ב-15 שניות. ‏57014
           # (‏statement_timeout, שתי דקות) אינו מתקצר מ-lock_timeout, ולכן עליו
           # לכל היותר שלושה; ובכל מקרה לא מתחילים ניסיון אחרי עשר דקות, כדי
           # לסיים בתוך ה-timeout של ה-job ו-16 הדקות של פריסת הפונקציות.
-          max=3
-          if [ "$GOT" = "15s" ]; then
-            PUSH_URL="$LT_URL"
-            max=8
-            echo "lock_timeout בחיבור של db push: 15s"
-          else
-            echo "::warning::lock_timeout לא הגיע לחיבור (התקבל: '${GOT:-שגיאה}'). db push רץ בלי הגבלת נעילה, כמו קודם."
-          fi
           attempt=1
           stmt_timeouts=0
           while :; do
