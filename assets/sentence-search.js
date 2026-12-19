@@ -491,7 +491,12 @@
         if (comm) return t.commercial && t.key !== 'commercial';
         return !t.commercial || t.key === 'commercial';
       }).map(function (t) { return t.key; });
-      if (keys.indexOf(st.type) < 0 && !(comm && st.type === 'commercial')) keys.push(st.type);
+      /* סוג שאינו ברשימה (גולמי, או "כל סוגי הדירות" מהקלדת "דירה") מצטרף אליה.
+         הקבוצה נכנסת לפני "דירה", כדי שהאפשרות המסומנת לא תסתתר בסוף הרשימה */
+      if (keys.indexOf(st.type) < 0 && !(comm && st.type === 'commercial')) {
+        if (typeDef(st.type).chipOnly && keys.indexOf('apt') >= 0) keys.splice(keys.indexOf('apt'), 0, st.type);
+        else keys.push(st.type);
+      }
       list = keys.map(function (k) {
         var t = typeDef(k);
         return { value: k, label: t.optionLabel || t.label, count: count({ type: k }), selected: st.type === k };
@@ -687,7 +692,8 @@
     /* "דירה" בהקלדה היא כל סוגי הדירות (רגילה, גן, גג) - אותה קבוצה של הכפתור
        "דירות" שמעל התוצאות. כשהייתה apt, "דירה בטבריה" הציג 5 נכסים, הכפתור
        הבטיח 7 ואף כפתור לא סומן (19.12.2026). באתר בלבד: הליבה והבוטים לא זזו. */
-    if (tk === 'apt') tk = TYPED_FLAT;
+    /* אבל "דירה בלי גינה" ו"דירה רגילה" מבקשים דווקא את הרגילה */
+    if (tk === 'apt' && !/(^| )(בלי|ללא|לא) (גינה|גן)|רגיל/.test(t)) tk = TYPED_FLAT;
     if (tk) patch.type = tk;
 
     var rest = t;

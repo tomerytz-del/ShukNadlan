@@ -120,6 +120,10 @@ test('"דירה" בהקלדה היא כל סוגי הדירות, כמו הכפת
   });
   const st = C.applyPatch(C.defaultState(), C.parse('דירה', C.defaultState(), AREAS).patch);
   assert.deepStrictEqual(C.filter(props, st, {}).map(p => p.id), [1, 2, 3]);
+  // מי שביקש/ה דווקא את הרגילה מקבל/ת אותה
+  ['דירה בלי גינה', 'דירה רגילה'].forEach((text) => {
+    assert.strictEqual(C.parse(text, C.defaultState(), AREAS).patch.type, 'apt', text);
+  });
   // סוג מדויק נשאר מדויק
   assert.strictEqual(C.parse('דירת גן', C.defaultState(), AREAS).patch.type, 'garden');
   assert.strictEqual(C.parse('פנטהאוז', C.defaultState(), AREAS).patch.type, 'penthouse');

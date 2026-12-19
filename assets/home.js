@@ -8021,8 +8021,9 @@ let freeTextFeatures = new Set();
   function fillTypes(st, commercial){
     const types = commercial
       ? sentence.Core.TYPES.filter(t => t.commercial).sort((x, y) => (y.key === 'commercial') - (x.key === 'commercial'))
-      : sentence.Core.TYPES.filter(t => t.key === 'any' || (!t.commercial && !t.chipOnly));
-    const opts = types.map(t => [t.key, t.key === 'any' ? 'כל הנכסים' : t.key === 'commercial' ? 'כל הסוגים' : t.label]);
+      // סוג chipOnly ("כל סוגי הדירות", מהקלדת "דירה") מוצע רק כשהוא הנבחר - אחרת הפאנל מאפס אותו ל"כל הנכסים"
+      : sentence.Core.TYPES.filter(t => t.key === 'any' || (!t.commercial && (!t.chipOnly || t.key === st.type)));
+    const opts = types.map(t => [t.key, t.key === 'any' ? 'כל הנכסים' : t.key === 'commercial' ? 'כל הסוגים' : (t.chipOnly && t.optionLabel) || t.label]);
     fillSelect($('hsType'), opts, types.some(t => t.key === st.type) ? st.type : opts[0][0]);
   }
 
@@ -8118,7 +8119,9 @@ let freeTextFeatures = new Set();
     // סוג נכס, עם מונה
     const types = commercial ? sentence.Core.TYPES.filter(t => t.commercial && t.key !== 'commercial')
       : sentence.Core.TYPES.filter(t => !t.commercial && !t.chipOnly && t.key !== 'any');
-    sel.types = new Set(st.types && st.types.length ? st.types : (st.type && st.type !== 'any' && st.type !== 'commercial' ? [st.type] : []));
+    // "כל סוגי הדירות" (flats) אינו צ'יפ כאן: מסומנים שלושת הסוגים שהוא כולל, וזה אותו סינון
+    const one = st.type === 'flats' ? ['apt', 'garden', 'penthouse'] : [st.type];
+    sel.types = new Set(st.types && st.types.length ? st.types : (st.type && st.type !== 'any' && st.type !== 'commercial' ? one : []));
     const tb = multiBox('hsType', 'סוג נכס'); tb.dataset.kind = 'types';
     tb.innerHTML = types.map(t => [t, sentence.count({ type: t.key, types: null })])
       .filter(([t, n]) => n > 0 || sel.types.has(t.key))
