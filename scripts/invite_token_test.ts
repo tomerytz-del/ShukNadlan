@@ -103,5 +103,34 @@ const gate = crm.slice(crm.indexOf("if (gateMode.needsLicense){"), crm.indexOf("
 check("CRM: מסך הרישיון עובר ל'ממתין לאישור' על claim_pending", gate.includes("'claim_pending'") && gate.includes("showClaimPendingScreen("));
 check("CRM: טקסט ל-mismatch_rejected", /mismatch_rejected:\s*'/.test(crm));
 
+// --- שלב 4: מקור הבקשה נשמר עליה, ותוקף הקישור בפאנל הצוות ---
+check("openClaim: כל קריאה אומרת מאיזה פתח (via)",
+  (ja.match(/openClaim\(\{/g) || []).length === 2
+  && /openClaim\(\{[^}]*via: "invite_mismatch"/.test(ja) && /openClaim\(\{[^}]*via: "license"/.test(ja));
+check("אי-התאמה: בלי שם מ-Google השער שואל שם (claim_name לא ריק)",
+  /via: "invite_mismatch", agency_name[^}]*display_name: user\.user_metadata\?\.full_name/.test(ja)
+  && /needsName: !data\.display_name,/.test(crm));
+check("openClaim: נפתחת גם לפני המיגרציה של via (PGRST204)", /PGRST204/.test(ja));
+const step3 = ja.slice(ja.indexOf("// --- 3. בקשת שיוך שכבר הוגשה"), ja.indexOf("// --- 3א."));
+check("בקשה ממתינה: via חוזר בכל טעינה, ובלי רשימת עמודות שנשברת בלי העמודה",
+  /select\("\*"\)/.test(step3) && /via: claim\.via/.test(step3));
+const claimsUi = crm.slice(crm.indexOf("async function loadClaimRequests("), crm.indexOf("async function loadClaimRequests(") + 3000);
+check("CRM: הסבר 'נפתח בכתובת אחרת' רק לבקשה שבאה מקישור (c.via), לא לפי מצב הכרטיס",
+  /c\.via === 'invite_mismatch'/.test(claimsUi) && /select\('\*'\)/.test(claimsUi));
+check("CRM: מסך ההמתנה לפי via מהשרת, לא קבוע",
+  !/showClaimPendingScreen\([^)]*inviteMismatch: true/.test(crm));
+check("CRM: תוקף הקישור מ-agency_pending_invites, ולא מהטבלה הסגורה",
+  /rpc\('agency_pending_invites'\)/.test(crm) && !/from\('agency_invitations'\)/.test(crm));
+
+const mig = readFileSync("supabase/migrations/20280429090000_agency_invites_status_and_token_cleanup.sql", "utf8");
+check("מיגרציה: agency_pending_invites מחזירה רק member_id ו-expires_at (בלי אסימון)",
+  /returns table \(\s*member_id\s+uuid,\s*expires_at\s+timestamptz\s*\)/.test(mig) && !/token/.test(mig.slice(mig.indexOf("create or replace function"), mig.indexOf("$$;"))));
+check("מיגרציה: רק מנהל/ת פעיל/ה ולא מנותק/ת",
+  /released_at is null and active and role = 'manager'/.test(mig));
+check("מיגרציה: האסימון הגלוי מתרוקן וברירת המחדל שלו יורדת",
+  /set token = null/.test(mig) && /alter column token drop default/.test(mig));
+check("מיגרציה: ברירת מחדל של 7 ימים כמו INVITE_TTL_DAYS",
+  mig.includes(`interval '${INVITE_TTL_DAYS} days'`));
+
 console.log(failed ? `נכשלו ${failed}` : "✓ אסימון ההזמנה: כל הבדיקות עברו");
 process.exit(failed ? 1 : 0);
