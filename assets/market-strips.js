@@ -95,6 +95,42 @@
     return professionalLocationLabel(region, areas, market);
   }
 
+  /* אפשרויות בורר האזור ב-/professionals. בעפולה: הערכים הגולמיים כמו
+     שהוקלדו. בשוק אחר: רק טוקן של השוק או "כל הארץ", כמו על הכרטיס. */
+  function professionalMarketAreaOptions(areaLists, market){
+    var seen = {};
+    var out = [];
+    function add(label){
+      var t = String(label || '').trim();
+      if (!t || seen[t]) return;
+      seen[t] = 1;
+      out.push(t);
+    }
+    (Array.isArray(areaLists) ? areaLists : []).forEach(function (areas){
+      if (!market || !market.other){
+        (Array.isArray(areas) ? areas : []).forEach(add);
+        return;
+      }
+      var names = marketNames(market);
+      proServiceTokens(areas).forEach(function (t){
+        if (NATIONWIDE[t]) add('כל הארץ');
+        else if (names[t]) add(t);
+      });
+    });
+    return out.sort(function (a, b){ return a.localeCompare(b, 'he'); });
+  }
+
+  function professionalMatchesMarketArea(areas, key, market){
+    if (!key || key === 'all') return true;
+    if (!market || !market.other){
+      return (Array.isArray(areas) ? areas : []).indexOf(key) >= 0;
+    }
+    var tokens = proServiceTokens(areas);
+    if (key === 'כל הארץ') return tokens.some(function (t){ return NATIONWIDE[t]; });
+    var names = marketNames(market);
+    return !!names[key] && tokens.indexOf(key) >= 0;
+  }
+
   function proWaLine(market){
     if (!market || !market.other) return 'הגעתי דרך שוק הנדל״ן של עפולה והסביבה ואשמח לשמוע פרטים.';
     return 'הגעתי דרך שוק הנדל״ן של ' + (market.label || '') + ' ואשמח לשמוע פרטים.';
@@ -112,6 +148,8 @@
     professionalServesMarket: professionalServesMarket,
     professionalLocationLabel: professionalLocationLabel,
     professionalCardAreasText: professionalCardAreasText,
+    professionalMarketAreaOptions: professionalMarketAreaOptions,
+    professionalMatchesMarketArea: professionalMatchesMarketArea,
     proWaLine: proWaLine,
     professionalsWaLine: professionalsWaLine,
   };

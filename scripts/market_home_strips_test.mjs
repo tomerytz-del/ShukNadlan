@@ -106,6 +106,24 @@ test('תווית מיקום: עפולה נשארת, טבריה בלי עפולה
   );
 });
 
+test('בורר האזור: עפולה גולמי, טבריה בלי עפולה והעמק', () => {
+  const lists = [
+    ['כל הארץ'],
+    ['חיפה והצפון', 'עפולה והעמק', 'טבריה והכנרת', 'כל צפון הארץ'],
+    ['עפולה', 'מגדל העמק'],
+  ];
+  assert.deepEqual(
+    Array.from(api.professionalMarketAreaOptions(lists, AFULA)),
+    ['חיפה והצפון', 'טבריה והכנרת', 'כל הארץ', 'כל צפון הארץ', 'מגדל העמק', 'עפולה', 'עפולה והעמק'].sort((a, b) => a.localeCompare(b, 'he')),
+  );
+  assert.deepEqual(Array.from(api.professionalMarketAreaOptions(lists, TIB)), ['טבריה והכנרת', 'כל הארץ']);
+  assert.equal(api.professionalMatchesMarketArea(['כל הארץ'], 'כל הארץ', TIB), true);
+  assert.equal(api.professionalMatchesMarketArea(['בכל הארץ'], 'כל הארץ', TIB), true);
+  assert.equal(api.professionalMatchesMarketArea(['טבריה והכנרת', 'עפולה והעמק'], 'טבריה והכנרת', TIB), true);
+  assert.equal(api.professionalMatchesMarketArea(['טבריה והכנרת', 'עפולה והעמק'], 'עפולה והעמק', TIB), false);
+  assert.equal(api.professionalMatchesMarketArea(['עפולה'], 'עפולה', AFULA), true);
+});
+
 test('וואטסאפ: עפולה מילה במילה, טבריה עם שם השוק', () => {
   assert.equal(
     api.proWaLine(AFULA),
@@ -139,34 +157,54 @@ test('הדפים קוראים לעוזר המשותף, והלוגו חוזר ל�
   assert.match(articles, /MarketStrips\.keepArticles/);
   assert.match(articles, /market_slug/);
   assert.match(articles, /if \(market\.other\)/);
-  assert.match(marketText, /a\.logo, a\.footer-logo/);
+  assert.match(articles, /showEmptyArchive/);
+  assert.match(articles, /grid\.innerHTML = ''/);
+  assert.match(articles, /m && !m\.isDefault/);
+  assert.match(professionals, /m && !m\.isDefault/);
+  assert.match(professionals, /professionalMarketAreaOptions/);
+  assert.match(marketText, /a\.logo, a\.footer-logo, a\.back-link, #emptyState a, nav\.crumbs a/);
+  assert.match(marketText, /מהעמק/);
   assert.equal(home.includes('function keepArticles(rows, market){'), true);
   assert.equal(strips.includes('function keepArticles(rows, market){'), true);
 });
 
-test('market-text: בטבריה הלוגו ל-/tiberias, בעפולה נשאר /', () => {
+test('market-text: בטבריה הלוגו ו"לדף הבית" ל-/tiberias, בעפולה נשאר /', () => {
+  function node(href, text){
+    return {
+      href,
+      textContent: text || '',
+      setAttribute(n, v){ if (n === 'href') this.href = v; },
+      getAttribute(n){ return n === 'href' ? this.href : ''; },
+    };
+  }
   function run(market){
-    const logo = { href: '/', setAttribute(n, v){ if (n === 'href') this.href = v; }, getAttribute(n){ return n === 'href' ? this.href : ''; } };
-    const footer = { href: '/', setAttribute(n, v){ if (n === 'href') this.href = v; }, getAttribute(n){ return n === 'href' ? this.href : ''; } };
+    const logo = node('/');
+    const footer = node('/');
+    const back = node('/');
+    const empty = node('/');
+    const crumb = node('/');
+    const lede = { textContent: 'מדריכים לקונים ולמוכרים, ניתוחי שוק מהעמק, משכנתאות' };
     const doc = {
       readyState: 'complete',
       querySelectorAll(sel){
-        if (sel === 'a.logo, a.footer-logo') return [logo, footer];
+        if (sel === 'a.logo, a.footer-logo, a.back-link, #emptyState a, nav.crumbs a') return [logo, footer, back, empty, crumb];
+        if (sel === '.lede') return [lede];
         return [];
       },
       addEventListener(){},
     };
-    const ctx = {
-      market: () => market,
-    };
-    const sandbox = {
-      window: { CityContext: ctx },
-      document: doc,
-    };
+    const ctx = { market: () => market };
+    const sandbox = { window: { CityContext: ctx }, document: doc };
     sandbox.window.document = doc;
     runInNewContext(marketText, sandbox);
-    return { logo: logo.href, footer: footer.href };
+    return { logo: logo.href, footer: footer.href, back: back.href, empty: empty.href, crumb: crumb.href, lede: lede.textContent };
   }
-  assert.deepEqual(run(tiberias), { logo: '/tiberias', footer: '/tiberias' });
-  assert.deepEqual(run(afula), { logo: '/', footer: '/' });
+  assert.deepEqual(run(tiberias), {
+    logo: '/tiberias', footer: '/tiberias', back: '/tiberias', empty: '/tiberias', crumb: '/tiberias',
+    lede: 'מדריכים לקונים ולמוכרים, ניתוחי שוק מטבריה והכנרת, משכנתאות',
+  });
+  assert.deepEqual(run(afula), {
+    logo: '/', footer: '/', back: '/', empty: '/', crumb: '/',
+    lede: 'מדריכים לקונים ולמוכרים, ניתוחי שוק מהעמק, משכנתאות',
+  });
 });

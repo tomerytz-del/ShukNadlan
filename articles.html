@@ -688,27 +688,60 @@ el('articleSearch').addEventListener('input', (e)=>{
 });
 
 function currentMarket(){
-  return window.MarketStrips
-    ? MarketStrips.articleMarketOf(window.CityContext)
-    : { slug: 'afula-emek', label: '', city: '', places: [], path: '/', other: false };
+  if (window.MarketStrips) return MarketStrips.articleMarketOf(window.CityContext);
+  const ctx = window.CityContext;
+  const m = ctx && typeof ctx.market === 'function' ? ctx.market() : null;
+  if (m && !m.isDefault){
+    return {
+      slug: m.slug || '',
+      label: m.label || '',
+      city: m.city || '',
+      places: m.places || [],
+      path: m.path || ('/' + m.slug),
+      other: true,
+    };
+  }
+  return { slug: 'afula-emek', label: '', city: '', places: [], path: '/', other: false };
 }
 function marketScriptsReady(){
-  if (window.MarketStrips && window.CityContext) return Promise.resolve();
+  if (window.CityContext) return Promise.resolve();
   return new Promise(resolve => {
     const done = () => resolve();
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', done, { once: true });
     else done();
   });
 }
+function showEmptyArchive(){
+  el('loadingState').hidden = true;
+  el('emptyState').hidden = false;
+  el('filters').hidden = true;
+  const grid = el('articlesGrid');
+  if (grid){
+    grid.innerHTML = '';
+    grid.hidden = true;
+  }
+}
+function showArticlesGrid(){
+  const grid = el('articlesGrid');
+  if (grid) grid.hidden = false;
+}
 
 (async function init(){
   if (!window.supabase){
-    el('loadingState').hidden = true;
-    el('emptyState').hidden = false;
+    showEmptyArchive();
     return;
   }
   await marketScriptsReady();
   const market = currentMarket();
+  // בשוק אחר הרשת מהשרת עלולה להחזיק קישורי עפולה עד שהסינון רץ.
+  if (market.other){
+    const grid = el('articlesGrid');
+    if (grid){ grid.innerHTML = ''; grid.hidden = true; }
+  }
+  if (market.other && !window.MarketStrips){
+    showEmptyArchive();
+    return;
+  }
   try{
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     // ‏body נטען כדי לחשב זמן קריאה ולאפשר חיפוש בתוך הטקסט, ולא כדי
@@ -723,9 +756,10 @@ function marketScriptsReady(){
     el('loadingState').hidden = true;
 
     if (!articles.length){
-      el('emptyState').hidden = false;
+      showEmptyArchive();
       return;
     }
+    showArticlesGrid();
     el('filters').hidden = false;
     renderChips();
     renderGrid();
@@ -733,8 +767,7 @@ function marketScriptsReady(){
     // בשוק אחר לא שולפים בלי הסינון: התשובה הייתה כתבות עפולה.
     if (market.other){
       console.warn('טעינת הארכיון נכשלה:', e);
-      el('loadingState').hidden = true;
-      el('emptyState').hidden = false;
+      showEmptyArchive();
       return;
     }
     try{
@@ -747,16 +780,16 @@ function marketScriptsReady(){
       articles = data || [];
       el('loadingState').hidden = true;
       if (!articles.length){
-        el('emptyState').hidden = false;
+        showEmptyArchive();
         return;
       }
+      showArticlesGrid();
       el('filters').hidden = false;
       renderChips();
       renderGrid();
     } catch(e2){
       console.warn('טעינת הארכיון נכשלה:', e2);
-      el('loadingState').hidden = true;
-      el('emptyState').hidden = false;
+      showEmptyArchive();
     }
   }
 })();
