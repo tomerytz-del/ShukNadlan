@@ -6,6 +6,7 @@ import { checkBrokerLicense, licenseSummary } from "../_shared/broker-license-ga
 import { cleanAgencyAddress, resolveAgencyCityId } from "../_shared/agency-city.ts";
 import { cleanServiceMarkets, serviceAreaText } from "../_shared/service-markets.ts";
 import { writeVisitInsert, writeClickIds } from "../_shared/visit-attr.ts";
+import { findPendingInvite, pendingInviteBody } from "../_shared/pending-invite.ts";
 
 // פתיחת משרד חדש ("פתיחת משרד"). זו הדרך היחידה שמישהו נכנסת
 // למערכת לראשונה (רובמנו) — אין הרשמה עצמאית לסוכן, רק למשרד.
@@ -94,6 +95,24 @@ Deno.serve(async (req: Request) => {
   }
 
   const supabase = createClient(supabaseUrl, serviceRoleKey);
+
+  // ---------------------------------------------------------------------
+  // מוזמן/ת לצוות אינו/ה פותח/ת כאן משרד (‏_shared/pending-invite.ts)
+  //
+  // הטופס הזה פתוח לכל אחד/ת, וזו הייתה הדרך הקצרה של סוכן/ת מוזמן/ת למשרד
+  // ריק: חשבון נוצר כאן עם `email_confirm: true`, הכרטיס שלו/ה נכתב כמנהל/ת,
+  // ומרגע זה `join-agency` רואה "כבר חבר/ה" ולעולם לא מגיע לכרטיס שמחכה במשרד
+  // האמיתי. לפני כל כתיבה, ולפני בדיקת הרישיון.
+  //
+  // **אימייל בלבד, ובלי שם המשרד בתשובה.** הטופס ציבורי והפרטים בו רק
+  // הוקלדו. אימייל תפוס כבר נחשף כאן ממילא (`auth_error` כשיש חשבון), אבל
+  // בדיקה לפי נייד הייתה פותחת שאילתה חינמית חדשה: "האם למספר הזה ממתינה
+  // הזמנה". ב-`create-own-agency` (חשבון מחובר) הנייד כן נבדק.
+  // ---------------------------------------------------------------------
+  const pending = await findPendingInvite(supabase, { email: manager_email });
+  if (pending) {
+    return json(await pendingInviteBody(supabase, pending, { emailVerified: false }), 409);
+  }
 
   // ---------------------------------------------------------------------
   // אימות רישיון התיווך מול רשם המתווכים - **אינו חוסם את פתיחת החשבון**
