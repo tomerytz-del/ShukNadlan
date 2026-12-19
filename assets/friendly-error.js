@@ -107,6 +107,9 @@
     [['name_required'], 'חסר שם לדגם.'],
     [['gemini_not_configured'], 'קריאת התוכנית אינה זמינה כרגע. לא בוצע חיוב.'],
     [['already_member'], 'הסוכן/ת כבר בצוות המשרד.'],
+    // פתיחת משרד למי שמשרד כבר הזמין/ה (‏_shared/pending-invite.ts, docs/agent-invitations.md)
+    [['license_mismatch'], 'מספר הרישיון אינו תואם את הרישיון שכבר רשום על הכרטיס.'],
+    [['pending_invite'], 'כבר ממתינה לך הזמנה להצטרף לצוות של משרד, ולכן אין צורך לפתוח משרד חדש. נכנסים דרך הקישור שנשלח במייל או בוואטסאפ, ואם הוא פג - מבקשים ממנהל/ת המשרד לשלוח אותו שוב.'],
     [['db_error', 'server_error', 'unhandled', 'queue_failed', /^5\d\d$/],
       'הפעולה נכשלה בשרת. כדאי לנסות שוב בעוד רגע.'],
     [['not_configured', 'copy_not_configured', 'meta_not_configured', 'morning_not_configured'],
