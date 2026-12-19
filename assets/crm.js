@@ -10231,6 +10231,8 @@ async function acceptEthicsFor(memberId){
 const GATE_LICENSE_ERRORS = {
   invalid_license: 'מספר הרישיון אינו תקין - ספרות בלבד, בין 3 ל-9.',
   license_in_use:  'מספר הרישיון הזה כבר רשום אצל סוכן/ת אחר/ת במערכת. אם זה שלך - פנו אלינו.',
+  license_mismatch:'מספר הרישיון אינו תואם את הרישיון שעל הכרטיס שאליו הוזמנת.',
+  email_required:  'לחשבון הזה אין כתובת מייל. כדאי להתחבר עם המייל שאליו נשלחה ההזמנה.',
 };
 
 document.getElementById('gateAcceptBtn').addEventListener('click', async ()=>{

@@ -85,9 +85,15 @@ check("אי-התאמה: בקשת שיוך, לא שיוך ולא כתיבה על 
 check("אי-התאמה: דחייה קודמת אינה פותחת בקשה חדשה",
   mm.indexOf("mismatch_rejected") > 0 && mm.indexOf("mismatch_rejected") < mm.indexOf("openClaim("));
 const decide = ja.slice(ja.indexOf('if (action === "decide")'), ja.indexOf('if (action === "set_tier")'));
-check("decide: רישיון מהבקשה נכתב לפני שער הרישיון, לפי כתובת המבקש/ת",
-  decide.indexOf("fillMissingProfile(") > 0 && decide.indexOf("fillMissingProfile(") < decide.indexOf("licenseGate(")
-  && /claim\.claim_email/.test(decide.slice(decide.indexOf("fillMissingProfile("), decide.indexOf("licenseGate("))));
+check("decide: רישיון מהבקשה נבדק לפי כתובת המבקש/ת ונכתב באותו update עם user_id",
+  /claim\.claim_email\)/.test(decide) && !/fillMissingProfile\(/.test(decide)
+  && /\.update\(\{ \.\.\.patchLicense, user_id: claim\.user_id/.test(decide));
+check("decide: כרטיס עם רישיון אחר - license_mismatch", /license_mismatch/.test(decide));
+check("אי-התאמה: רישיון אחר מזה שעל הכרטיס נדחה", /license_mismatch/.test(mm));
+check("אי-התאמה: ביטול עצמי אינו נחשב דחייה", /\.neq\("decided_by", user\.id\)/.test(mm));
+check("אי-התאמה: 23505 עונה 'ממתין' רק כשיש בקשה ממתינה", /23505/.test(mm) && /if \(!existing\)/.test(mm));
+const bindFn = ja.slice(ja.indexOf("async function bind("), ja.indexOf("function openClaim("));
+check("bind סוגר בקשות שיוך ממתינות לכרטיס", /from\("agency_member_claims"\)[\s\S]*\.eq\("member_id", memberId\)\.eq\("status", "pending"\)/.test(bindFn));
 
 const crm = readFileSync("assets/crm.js", "utf8");
 const gate = crm.slice(crm.indexOf("if (gateMode.needsLicense){"), crm.indexOf("const saved = await acceptEthicsFor(memberId)"));
