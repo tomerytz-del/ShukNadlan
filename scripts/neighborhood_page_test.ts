@@ -75,7 +75,23 @@ function check(name: string, ok: boolean) {
 {
   const res = await run(URL_HOOD, 200, HOOD);
   const html = await res.text();
-  check("כותרת", html.includes("<title>גבעת המורה עפולה: דירות למכירה ומחירי עסקאות | שוק הנדל״ן</title>"));
+  check("כותרת", html.includes("<title>גבעת המורה עפולה: דירות למכירה ומחירי עסקאות | שוק נדל״ן</title>"));
+  const Hood = (globalThis as unknown as {
+    ShukHood: { title: (d: { name: string; city: string; deals: number; slug: string }) => string };
+  }).ShukHood;
+  check("כותרות עפולה לא זזות",
+    Hood.title({ name: "גבעת המורה", city: "עפולה", deals: 3, slug: "גבעת-המורה" })
+      === "גבעת המורה עפולה: דירות למכירה ומחירי עסקאות"
+    && Hood.title({ name: "עפולה עלית", city: "עפולה", deals: 3, slug: "עפולה-עלית" })
+      === "עפולה עלית עפולה: דירות למכירה ומחירי עסקאות"
+    && Hood.title({ name: "לב העמק C1", city: "עפולה", deals: 0, slug: "לב-העמק-c1" })
+      === "לב העמק C1 עפולה (שכונת הרכבת): דירות ונכסים");
+  check("בלי עיר כפולה בכותרת",
+    Hood.title({ name: "מורדות טבריה", city: "טבריה", deals: 3, slug: "מורדות-טבריה" })
+      === "מורדות טבריה: דירות למכירה ומחירי עסקאות"
+    && Hood.title({ name: "טבריה המושבה", city: "טבריה", deals: 0, slug: "טבריה-המושבה" })
+      === "טבריה המושבה: דירות ונכסים בשכונה"
+    && !Hood.title({ name: "מורדות טבריה", city: "טבריה", deals: 1, slug: "z" }).includes("טבריה טבריה"));
   check("H1", html.includes('<h1 id="dealsH1">שכונת גבעת המורה, עפולה</h1>'));
   check("ממולא בשרת", html.includes('data-ssr="1"') && html.includes("נכסים בשכונה"));
   check("canonical מקודד מהכתובת", html.includes(`<link rel="canonical" href="${CANON}">`));
@@ -324,7 +340,7 @@ const HREFS_BEFORE = ["/", "/assets/favicon-192.png", "/assets/favicon-96.png", 
   check("תיאור אחד ב-meta, og, twitter ו-JSON-LD", sameCopy(html) && m.meta === many);
   check("בלי ספירת מודעות", !LISTING_COUNT.test(m.meta) && !LISTING_COUNT.test(m.ld));
   check("בלי מקף ארוך בתיאור", !EM_DASH.test(m.meta));
-  check("כותרת", html.includes("<title>גבעת המורה עפולה: דירות למכירה ומחירי עסקאות | שוק הנדל״ן</title>"));
+  check("כותרת", html.includes("<title>גבעת המורה עפולה: דירות למכירה ומחירי עסקאות | שוק נדל״ן</title>"));
   check("H1 לא זז", html.includes('<h1 id="dealsH1">שכונת גבעת המורה, עפולה</h1>'));
   check("canonical לא זז", html.includes(`<link rel="canonical" href="${CANON}">`));
   // רק הקישורים שהדף הזה בונה מהנתונים (שכונות, נכסים, עסקאות, חיפוש). הפוטר והכותרת של התבנית
@@ -350,7 +366,7 @@ const NO_PRICE = ": נכסים פעילים למכירה ולהשכרה, משר�
   });
   const html = await res.text();
   check("לב העמק C1: כותרת ומטא מאושרים",
-    html.includes("<title>לב העמק C1 עפולה (שכונת הרכבת): דירות ונכסים | שוק הנדל״ן</title>")
+    html.includes("<title>לב העמק C1 עפולה (שכונת הרכבת): דירות ונכסים | שוק נדל״ן</title>")
     && html.includes('content="לב העמק C1, שכונת הרכבת בצפון עפולה: בנייה חדשה, פארק שכונתי וקרבה לתחנת הרכבת. נכסים פעילים למכירה ולהשכרה ומשרדי התיווך שפועלים בשכונה."')
     && html.includes('<h1 id="dealsH1">שכונת לב העמק C1, עפולה</h1>'));
 }
@@ -485,6 +501,97 @@ resetLastGood();
       && url.includes(encodeURIComponent(msg))
       && text === msg);
   }
+}
+
+{
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("articles_public")) {
+      return new Response(JSON.stringify([{
+        slug: "מדריך-שכונת-גבעת-המורה-בעפולה-נוף-יער-וקהילה-על-ההר",
+        title: "מדריך שכונת גבעת המורה בעפולה",
+      }]), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify(HOOD), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const res = await handler(new Request(URL_HOOD), context());
+  const html = await res.text();
+  const top = html.match(/<p class="hood-guide-top"><a class="hood-guide-link"[^>]*>[^<]+<\/a><\/p>/);
+  check("קישור עליון למדריך, בלי מחלקת הכפתור", res.status === 200
+    && !!top && top[0].includes("איך זה לגור בגבעת המורה? מדריך לשכונה")
+    && !top[0].includes('class="hood-guide"'));
+  check("כפתור המדריך התחתון נשאר", html.includes('class="hood-guide"')
+    && html.includes("מדריך שכונת גבעת המורה"));
+}
+{
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("articles_public")) return new Response("no", { status: 500 });
+    return new Response(JSON.stringify(HOOD), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const res = await handler(new Request(URL_HOOD), context());
+  const html = await res.text();
+  check("כשל מדריך: 200 בלי הקישור ובלי noindex", res.status === 200
+    && html.includes('data-ssr="1"') && !html.includes('class="hood-guide-link"') && !html.includes("noindex"));
+}
+{
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("articles_public")) {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, 5000);
+        const signal = init && init.signal;
+        if (!signal) return;
+        const abort = () => {
+          clearTimeout(timer);
+          reject(new DOMException("The operation was aborted.", "AbortError"));
+        };
+        if (signal.aborted) abort();
+        else signal.addEventListener("abort", abort, { once: true });
+      });
+      return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify(HOOD), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const started = Date.now();
+  const res = await handler(new Request(URL_HOOD), context());
+  const waited = Date.now() - started;
+  const html = await res.text();
+  const hoodJs = readFileSync(new URL("../assets/neighborhood.js", import.meta.url), "utf8");
+  check("מדריך איטי: לא מחזיק את התשובה, והכפתור התחתון לא נחסם", waited < 1000
+    && res.status === 200 && html.includes('data-ssr="1"') && html.includes("נכסים בשכונה")
+    && !html.includes('class="hood-guide-link"') && !html.includes('class="hood-guide"')
+    && hoodJs.includes("a.className = 'hood-guide'")
+    && hoodJs.includes("mountTopGuide(name, g.slug)")
+    && hoodJs.includes("mountGuide(name, g.slug)"));
+}
+
+{
+  const tib = {
+    ...HOOD,
+    name: "מורדות טבריה",
+    slug: "מורדות-טבריה",
+    city: "טבריה",
+    city_slug: "tiberias",
+    market_slug: "tiberias",
+  };
+  const url = "https://shuknadlan.co.il/n/tiberias/" + encodeURIComponent("מורדות-טבריה");
+  const res = await run(url, 200, tib);
+  const html = await res.text();
+  const crumb = html.match(/<nav class="hood-crumbs"[\s\S]*?<\/nav>/);
+  check("פירור טבריה לדף העיר", !!crumb
+    && crumb[0].includes('href="/n/tiberias"')
+    && crumb[0].includes(">טבריה</a>")
+    && !crumb[0].includes("/deals/"));
+  check("כותרת טבריה בלי עיר כפולה", html.includes("<title>מורדות טבריה: דירות למכירה ומחירי עסקאות | שוק נדל״ן</title>")
+    && !html.includes("מורדות טבריה טבריה"));
+  const graph = JSON.parse((html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/) || [])[1] || "{}");
+  const ld = (graph["@graph"] || []).find((x: { "@type": string }) => x["@type"] === "BreadcrumbList");
+  check("JSON-LD של טבריה לדף העיר", ld && ld.itemListElement[1].item === "https://shuknadlan.co.il/n/tiberias");
+}
+{
+  const res = await handler(new Request("https://shuknadlan.co.il/n/tiberias"), context()) as Response | undefined;
+  check("דף העיר אינו נבלע כשכונה", res == null);
 }
 
 if (failed) {

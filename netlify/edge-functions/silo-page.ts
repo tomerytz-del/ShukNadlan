@@ -20,6 +20,7 @@
 
 import type { Config, Context } from "https://edge.netlify.com/v1/index.ts";
 import "../../assets/listing-media.js";
+import "../../assets/broker-areas.js";
 import "../../assets/silo-render.js";
 import { landingIndexable, liveMarketSlugs } from "./lib/indexability.ts";
 import { lastGoodKey, recall, remember, waitUntilOf } from "./lib/last-good.ts";
@@ -65,6 +66,7 @@ type Extras = {
   related?: Row[];
   agencies?: Row[];
   stock?: Row[];
+  officesDegraded?: boolean;
   contacts?: Record<string, { name: string; phone: string }>;
 };
 
@@ -192,12 +194,40 @@ async function extrasFor(page: Page, got: ListingResult): Promise<Extras> {
   })());
   /* ‏עמוד של כמה יישובים (עמק) אין לו city_id. שאילתה עם eq.null
      אינה "אין משרדים" אלא מסנן שגוי, ולכן לא שולחים אותה. */
+  /* ‏משרדים שפועלים בשוק של העיר, לא רק מי שיושב בעיר. כישלון נשאר
+     בלי הרצועה, כמו קודם. */
   if (page.cityId) {
-    tasks.push(optionalJson(
-      `${SUPABASE_URL}/rest/v1/agencies?select=id,slug,name,logo_url&city_id=eq.${page.cityId}&order=name.asc&limit=48`,
-    ).then((data) => {
-      if (Array.isArray(data)) extras.agencies = data as Row[];
-    }));
+    tasks.push((async () => {
+      const [agencies, members, cities] = await Promise.all([
+        optionalJson(
+          `${SUPABASE_URL}/rest/v1/agencies?select=id,slug,name,logo_url,city_id,service_markets&slug=not.is.null&order=name.asc&limit=500`,
+        ),
+        optionalJson(
+          `${SUPABASE_URL}/rest/v1/agency_members_public?select=agency_id,service_markets&limit=1000`,
+        ),
+        optionalJson(
+          `${SUPABASE_URL}/rest/v1/market_cities_public?select=city_id&market_slug=eq.${encodeURIComponent(page.market)}&limit=1000`,
+        ),
+      ]);
+      const Areas = (globalThis as unknown as { ShukBrokerAreas?: {
+        cityIdsOf: (rows: unknown, fallback?: string) => string[];
+        pickAgencies: (agencies: Row[], members: Row[], market: string, cityIds: string[]) => Row[];
+      } }).ShukBrokerAreas;
+      /* ‏כשל בהצהרות אינו רשימה בלי הצהרות: הרצועה יורדת, והדף לא נשמר. */
+      if (!Array.isArray(members)) {
+        extras.officesDegraded = true;
+        return;
+      }
+      if (!Areas || !Array.isArray(agencies)) return;
+      const cityIds = Areas.cityIdsOf(cities, page.cityId);
+      const rows = Areas.pickAgencies(
+        agencies as Row[],
+        members as Row[],
+        page.market,
+        cityIds,
+      );
+      extras.agencies = rows.slice(0, 48);
+    })());
   }
   /* ‏דף מסחרי: טלפון המפרסם לכפתורי וואטסאפ וחיוג בכרטיס, מאותה טבלה ציבורית
      שדף הנכס קורא. כשל כאן משאיר כרטיסים בלי כפתורים, לא דף שבור. */
@@ -343,6 +373,7 @@ export default async function handler(request: Request, context: Context) {
   const html = await res.text();
   let out = html;
   let cache = false;
+  let degraded = false;
   let status = res.status;
   let empty = false;
   let hidden = false;
@@ -358,6 +389,7 @@ export default async function handler(request: Request, context: Context) {
         status = 503;
       } else {
         const extras = await extrasFor(page, got);
+        if (extras.officesDegraded) degraded = true;
         if (got.rows.length === 0) {
           /* מערך ריק הוא תשובה: אין מודעות. noindex, לא 503. */
           out = noindex(inject(out, page, got.rows, extras));
@@ -365,7 +397,7 @@ export default async function handler(request: Request, context: Context) {
           status = 200;
         } else {
           const filled = inject(out, page, got.rows, extras);
-          cache = filled !== out;
+          cache = !degraded && filled !== out;
           out = filled;
           /* ‏שוק שעוד לא נדלק: הדף מלא לגולש/ת, ומחוץ לאינדקס. */
           if (!landingIndexable(page.market, liveMarketSlugs())) {
@@ -394,6 +426,12 @@ export default async function handler(request: Request, context: Context) {
 
   const headers = new Headers(res.headers);
   headers.delete("content-length");
+  if (degraded && status === 200 && !empty) {
+    headers.set("Cache-Control", "no-store");
+    headers.set("Netlify-CDN-Cache-Control", "no-store");
+    if (hidden) headers.set("X-Robots-Tag", "noindex, follow");
+    return new Response(out, { status: 200, headers });
+  }
   if (hidden) headers.set("X-Robots-Tag", "noindex, follow");
   if (cache) {
     headers.set("Netlify-CDN-Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
@@ -464,6 +502,9 @@ export const config: Config = {
     "/migdal-haemek/*",
     "/migdal-haemek/דירות-למכירה",
     "/migdal-haemek/%D7%93%D7%99%D7%A8%D7%95%D7%AA-%D7%9C%D7%9E%D7%9B%D7%99%D7%A8%D7%94",
+    "/tiberias/*",
+    "/tiberias/דירות-למכירה",
+    "/tiberias/%D7%93%D7%99%D7%A8%D7%95%D7%AA-%D7%9C%D7%9E%D7%9B%D7%99%D7%A8%D7%94",
     "/emek-yizrael/*",
     "/emek-yizrael/בתים-ומגרשים",
     "/emek-yizrael/%D7%91%D7%AA%D7%99%D7%9D-%D7%95%D7%9E%D7%92%D7%A8%D7%A9%D7%99%D7%9D",

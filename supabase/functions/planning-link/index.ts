@@ -5,6 +5,9 @@
 // שולחת קישור לדף קטן שעושה את זה בדפדפן של הסוכן/ת. הפונקציה הזו:
 //
 //   open      - הכתובת של הקישור (‏planning_link_open). קישור לא תקין / שפג -> 404.
+//               קישור של גוש/חלקה שעוד לא נענה מקבל ב-link גם parcel_point: מרכז החלקה מהשכבה
+//               הפתוחה (‏parcel_open_of, data.gov.il - לא GovMap), לגיבוי כשהחיפוש של
+//               GovMap אינו מוצא חלקה קיימת (16712/155, ‏16.12.2026).
 //   complete  - התוצאה מהדפדפן: נשמרת (‏planning_link_complete -> _govmap_address_store),
 //               ומקבלת את סוג הבעלות מהטאבו (‏land_ownership_of) להצגה בדף.
 //               "לא נמצא" נשמר עם הסיבה (‏result = { not_found, reason }).
@@ -70,6 +73,17 @@ async function ownershipOf(supabase: any, gush: string | null, helka: string | n
   const row = data as { ownership: string; mixed_units: boolean; as_of: string | null };
   const type = OWNERSHIP_LABEL[row.ownership];
   return type ? { type, mixed_units: !!row.mixed_units, as_of: row.as_of ? String(row.as_of).slice(0, 10) : null } : null;
+}
+
+/** מרכז החלקה מהשכבה הפתוחה (‏parcels_open), או null. רק המספרים: הדפדפן ממיר ל-ITM
+ *  ושואל את השכבות של GovMap בנקודה, והחלקה שם חייבת להיות זו שביקשו (‏strict). */
+// deno-lint-ignore no-explicit-any
+async function parcelPoint(supabase: any, link: Record<string, unknown>) {
+  if (link.done || !link.gush || !link.helka) return null;
+  const { data, error } = await supabase.rpc("parcel_open_of", { p_gush: String(link.gush), p_helka: String(link.helka) });
+  if (error) console.warn("planning-link parcel_open_of:", error.message);
+  const lat = Number(data?.lat), lng = Number(data?.lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
 }
 
 /** הדף השמור של הסוכן/ת לחלקה של הקישור. כשל כאן אינו מפיל את הדף: בלי זכויות הוא עדיין עובד. */
@@ -166,9 +180,11 @@ Deno.serve(async (req: Request) => {
   if (!TOKEN_RE.test(k)) return json({ error: "unauthorized" }, 401);
 
   if (body.action === "open") {
-    // שתי הקריאות צריכות רק את הקישור, ולכן יוצאות יחד.
+    // הדף השמור צריך רק את הקישור, ונקודת הגיבוי את הגוש/חלקה שבו: שתיהן יחד.
     const [{ data, error }, sheet] = await Promise.all([
-      supabase.rpc("planning_link_open", { p_id: k }), savedSheet(supabase, k)]);
+      supabase.rpc("planning_link_open", { p_id: k }).then(async (r: { data: Record<string, unknown> | null; error: unknown }) =>
+        r.data ? { ...r, data: { ...r.data, parcel_point: await parcelPoint(supabase, r.data) } } : r),
+      savedSheet(supabase, k)]);
     if (error) return TEMPORARY();
     return data ? json({ link: data, sheet }) : gone();
   }
@@ -191,8 +207,10 @@ Deno.serve(async (req: Request) => {
     if (!data) return gone();
     const row = data as Record<string, string>;
     console.log("planning-link:", targetLabel(row), row.status);
-    // עכשיו הקישור יודע חלקה: אם הסוכן/ת כבר העלה/תה לה דף, הוא חוזר איתה.
-    return json({ ok: true, status: row.status, ownership, sheet: summary ? await savedSheet(supabase, k) : null });
+    // עכשיו הקישור יודע חלקה: אם הסוכן/ת כבר העלה/תה לה דף, הוא חוזר איתה. גם כש-GovMap
+    // לא מצא: קישור עם גוש וחלקה יודע אותם מעצמו, והדף השמור אינו תלוי ב-GovMap
+    // (16712/155, ‏16.12.2026). קישור של כתובת בלבד שלא נמצא - אין חלקה, ו-null.
+    return json({ ok: true, status: row.status, ownership, sheet: await savedSheet(supabase, k) });
   }
 
   if (body.action === "sheet") {

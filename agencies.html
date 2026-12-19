@@ -20,7 +20,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <link rel="preconnect" href="https://obookujgolazrwycsiyn.supabase.co">
 <link rel="preconnect" href="https://obookujgolazrwycsiyn.supabase.co" crossorigin>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>משרדי תיווך בעמק יזרעאל: השוואה לפי התמחות ודירוג | שוק נדל״ן</title>
+<title>משרדי תיווך בעפולה והעמק: השוואה לפי התמחות ודירוג | שוק נדל״ן</title>
 <link rel="icon" href="/assets/favicon-192.png" type="image/png" sizes="192x192">
 <link rel="icon" href="/assets/favicon-96.png" type="image/png" sizes="96x96">
 <link rel="icon" href="/assets/favicon-48.png" type="image/png" sizes="48x48">
@@ -54,10 +54,10 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="description" content="משרדי תיווך בעמק יזרעאל בעמוד אחד: סינון לפי התמחות, דירוג ביקורות ואזורי פעילות, עם מעבר לדף המשרד.">
+<meta name="description" content="משרדי תיווך בעפולה ובעמק יזרעאל בעמוד אחד: סינון לפי התמחות, דירוג ביקורות ואזורי פעילות, עם מעבר לדף המשרד.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="משרדי תיווך בעמק יזרעאל: השוואה לפי התמחות ודירוג | שוק נדל״ן">
-<meta property="og:description" content="משרדי תיווך בעמק יזרעאל בעמוד אחד: סינון לפי התמחות, דירוג ביקורות ואזורי פעילות, עם מעבר לדף המשרד.">
+<meta property="og:title" content="משרדי תיווך בעפולה והעמק: השוואה לפי התמחות ודירוג | שוק נדל״ן">
+<meta property="og:description" content="משרדי תיווך בעפולה ובעמק יזרעאל בעמוד אחד: סינון לפי התמחות, דירוג ביקורות ואזורי פעילות, עם מעבר לדף המשרד.">
 <link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700;900&family=Heebo:wght@300;400;500;600;700;800&family=Rubik:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H"
@@ -463,7 +463,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
            המיקום הוא האזור, לא עפולה: "מתווכים בעפולה" שייך ל-/afula/מתווכים. -->
       <p class="lede">יועצי נדל״ן (מתווכים) בעמק יזרעאל</p>
       <p class="lede">השוואה בין המשרדים לפי התמחות, דירוג ביקורות ואזורי פעילות, עם מעבר לדף המשרד.</p>
-      <p class="lede">לרשימת העיר: <a href="/afula/מתווכים">מתווכים בעפולה</a>.</p>
+      <p class="lede">לרשימת העיר: <a href="/afula/מתווכים">מתווכים בעפולה</a> · <a href="/tiberias/מתווכים">יועצי נדל״ן בטבריה</a>.</p>
       <p class="lede"><a class="fb-platform" href="/for-brokers">פלטפורמה למתווכים</a> · <a href="/agency-signup">הצטרפות כמשרד תיווך</a></p>
     </div>
 
@@ -1408,7 +1408,7 @@ function mountDm(){
   try{
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     const [agenciesRes, rankingsRes, ratingsRes, propsRes, membersRes] = await Promise.allSettled([
-      sb.from('agencies').select('id, name, slug, logo_url, tagline, specialties, specialty_areas, ethics_code_accepted_at, ethics_badge_revoked_at, city_id').limit(500),
+      sb.from('agencies').select('id, name, slug, logo_url, tagline, specialties, specialty_areas, ethics_code_accepted_at, ethics_badge_revoked_at, city_id, service_markets').limit(500),
       sb.from('agency_rankings').select('agency_id, composite_score, active_properties_count').limit(500),
       sb.from('agency_ratings_public').select('agency_id, score, review_count').limit(500),
       sb.from('properties').select(PROPS_SELECT).eq('status', 'active').limit(5000),
@@ -1464,7 +1464,7 @@ function mountDm(){
     const [scope, svc] = MS
       ? await Promise.all([MS.spec(sb), MS.memberMarkets ? MS.memberMarkets(sb) : null])
       : [null, null];
-    const visible = MS ? staffed.filter(a => MS.inMarket(scope, a.city_id, svc && svc.byAgency.get(a.id))) : staffed;
+    const visible = MS ? staffed.filter(a => MS.inMarket(scope, a.city_id, MS.withOffice ? MS.withOffice(svc && svc.byAgency.get(a.id), a.service_markets) : (svc && svc.byAgency.get(a.id)))) : staffed;
 
     finish(visible.map(a => {
       const shaped = shapeAgency(a, propsByAgency.get(a.id) || [], rankByAgency.get(a.id), ratingByAgency.get(a.id), propsLoaded);

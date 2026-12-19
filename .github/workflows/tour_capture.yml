@@ -1,0 +1,57 @@
+name: חבילת הסיורים - עובד הצילום
+
+# שלב 3 בהפקה האוטומטית של חבילת הסיורים (docs/virtual-tour-360.md, "עובד הצילום").
+# מופעל רק מ-workflow_dispatch: tour-package?action=start יוצר עבודה וקורא ל-GitHub API
+# עם GH_DISPATCH_TOKEN, ומעביר את מזהה העבודה בלבד.
+#
+# **למה כאן ולא ב-Edge Function:** Plan3D.pano() מרנדר את הדגם ב-WebGL, וזה דורש דפדפן.
+# כאן רץ tour3d.html האמיתי מהריפו בכרום בלי ממשק (SwiftShader), כמו בפיילוט של דירה 19.
+#
+# את הנתונים העובד שולף מ-tour-package עם REEL_SITE_SECRET (אותו סוד של עובד הרילס), ומעלה
+# לכתובות חתומות. אין לו מפתח service_role. כישלון מדווח action=fail; ריצה שמתה בלי לדווח
+# נחשבת מתה אחרי 15 דקות בלי דופק, ולא חוסמת עבודה חדשה לאותו דגם.
+#
+# שלב 4 (שדרוג ובקרה) רץ באותה ריצה, אחרי הצילום: העובד מבקש מ-tour-package לשדרג כל פנורמה
+# (gpt-image-2, המפתח בשרת ולא כאן) ומודד את הקווים בדפדפן. כ-60 שניות לפנורמה, ארבע במקביל.
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "tour_package_jobs.id"
+        required: true
+        type: string
+
+concurrency:
+  group: tour-capture-${{ inputs.job_id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            assets
+            scripts/tour_capture
+            tour3d.html
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # רק הספרייה שמדברת עם הדפדפן; הדפדפן עצמו (google-chrome) כבר על ה-runner
+      - run: npm install --no-save --no-audit --no-fund playwright-core@1.49.1
+
+      - name: צילום והעלאה
+        env:
+          TOUR_WORKER_SECRET: ${{ secrets.REEL_SITE_SECRET }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          export CHROME_PATH="$(which google-chrome || which chromium)"
+          node scripts/tour_capture/capture.mjs --job "$JOB_ID"

@@ -13,7 +13,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <script defer src="assets/visit-attr.js"></script>
 <script src="assets/events.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>כל בעלי המקצוע בשוק הנדל״ן</title>
+<title>כל בעלי המקצוע בשוק נדל״ן</title>
 <link rel="icon" href="/assets/favicon-192.png" type="image/png" sizes="192x192">
 <link rel="icon" href="/assets/favicon-96.png" type="image/png" sizes="96x96">
 <link rel="icon" href="/assets/favicon-48.png" type="image/png" sizes="48x48">
@@ -49,7 +49,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <meta name="twitter:card" content="summary_large_image">
 <meta name="description" content="כל בעלי המקצוע של עולם הנדל״ן בעמוד אחד: יועצי משכנתאות, שמאים, עורכי דין, אדריכלים ומעצבי פנים, עם מעבר ישיר לפרופיל ולוואטסאפ. החיפוש לפי תחום ואזור פעילות, בשווקים שכבר נפתחו לגולשים.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="כל בעלי המקצוע בשוק הנדל״ן">
+<meta property="og:title" content="כל בעלי המקצוע בשוק נדל״ן">
 <meta property="og:description" content="יועצי משכנתאות, שמאים, עורכי דין, אדריכלים ומעצבי פנים, עם חיפוש לפי תחום ואזור פעילות, בשווקים שכבר נפתחו לגולשים.">
 <link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700;900&family=Heebo:wght@300;400;500;600;700;800&family=Rubik:wght@500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/dist/umd/supabase.js"
@@ -368,6 +368,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <script defer src="assets/markets.js"></script>
 <script defer src="assets/city-context.js"></script>
 <script defer src="assets/market-text.js"></script>
+<script defer src="assets/market-strips.js"></script>
 </head>
 <body>
 <!-- Google Tag Manager (noscript) -->
@@ -918,10 +919,37 @@ const TILE_TYPES = TYPE_ORDER.filter(k => k !== 'general');
 
 /* קישור וואטסאפ עם פתיח שכבר מספר מאיפה הפנייה הגיעה — אותו נוסח שבעמוד
    הפרופיל, כדי שהפנייה תיראה זהה משני המסלולים. */
+function currentMarket(){
+  if (window.MarketStrips) return MarketStrips.articleMarketOf(window.CityContext);
+  const ctx = window.CityContext;
+  const m = ctx && typeof ctx.market === 'function' ? ctx.market() : null;
+  if (m && !m.isDefault){
+    return {
+      slug: m.slug || '',
+      label: m.label || '',
+      city: m.city || '',
+      places: m.places || [],
+      path: m.path || ('/' + m.slug),
+      other: true,
+    };
+  }
+  return { slug: 'afula-emek', label: '', city: '', places: [], path: '/', other: false };
+}
+function marketScriptsReady(){
+  if (window.CityContext) return Promise.resolve();
+  return new Promise(resolve => {
+    const done = () => resolve();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', done, { once: true });
+    else done();
+  });
+}
 function waLink(phone, name){
+  const line = window.MarketStrips
+    ? MarketStrips.professionalsWaLine(currentMarket())
+    : 'הגעתי דרך רשימת בעלי המקצוע בשוק הנדל״ן של עפולה והסביבה ואשמח לפרטים.';
   const text = [
     'היי' + (name ? ' ' + name : '') + ',',
-    'הגעתי דרך רשימת בעלי המקצוע בשוק הנדל״ן של עפולה והסביבה ואשמח לפרטים.',
+    line,
     window.location.href,
   ].join('\n');
   return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(text);
@@ -970,7 +998,12 @@ function matchesQuery(p, q){
     .some(v => String(v || '').toLowerCase().includes(q));
 }
 const matchesType = (p, key) => key === 'all' || p.type === key;
-const matchesArea = (p, key) => key === 'all' || p.areas.includes(key);
+const matchesArea = (p, key) => {
+  if (key === 'all') return true;
+  const market = currentMarket();
+  if (window.MarketStrips) return MarketStrips.professionalMatchesMarketArea(p.areas, key, market);
+  return p.areas.includes(key);
+};
 
 const TESTS = {
   query: (p, f) => matchesQuery(p, f.query.trim().toLowerCase()),
@@ -1007,9 +1040,11 @@ function proCardHtml(p){
   const yearsText = p.years > 0 ? p.years + ' שנות ניסיון' : '';
   const yearsOnMedia = photo && yearsText;
 
-  const areas = p.areas.length
-    ? p.areas.slice(0, 3).join(' · ') + (p.areas.length > 3 ? ' ועוד ' + (p.areas.length - 3) : '')
-    : p.region;
+  const areas = window.MarketStrips
+    ? MarketStrips.professionalCardAreasText(p.areas, p.region, currentMarket())
+    : (p.areas.length
+      ? p.areas.slice(0, 3).join(' · ') + (p.areas.length > 3 ? ' ועוד ' + (p.areas.length - 3) : '')
+      : p.region);
 
   // שלושה שירותים ואז "+N": יותר מזה דוחק את הפעולות לשורה שלישית
   const tags = [
@@ -1182,7 +1217,10 @@ function buildSortPills(container){
 /* אזורי הפעילות נבנים רק ממה שהוקלד בפרופילים שנטענו: אזור שאין בו אף
    אחד הוא מבוי סתום. אם אף אחד לא מילא אזורים, הבורר לא מוצג. */
 function buildAreaSelect(){
-  const areas = dedupe(pros.flatMap(p => p.areas)).sort((a, b)=> a.localeCompare(b, 'he'));
+  const market = currentMarket();
+  const areas = window.MarketStrips
+    ? MarketStrips.professionalMarketAreaOptions(pros.map(p => p.areas), market)
+    : dedupe(pros.flatMap(p => p.areas)).sort((a, b)=> a.localeCompare(b, 'he'));
   const select = el('areaSelect');
   select.innerHTML = '<option value="all">כל האזורים</option>' +
     areas.map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
@@ -1276,13 +1314,18 @@ function shapePro(row){
   if (!window.supabase) return finish([]);
 
   try{
+    await marketScriptsReady();
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     const { data, error } = await sb
       .from('professional_cards_public')
       .select('id, slug, advertiser_name, business_name, advertiser_type, target_region, headline, description, services, service_areas, creative_url, phone_e164, years_experience')
       .limit(200);
     if (error) throw error;
-    finish((data || []).map(shapePro));
+    const market = currentMarket();
+    if (market.other && !window.MarketStrips) return finish([]);
+    const rows = (data || []).filter(row =>
+      !window.MarketStrips || MarketStrips.professionalServesMarket(row.service_areas, market));
+    finish(rows.map(shapePro));
   } catch(e){
     console.warn('טעינת רשימת בעלי המקצוע נכשלה:', e);
     finish([]);

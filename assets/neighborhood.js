@@ -405,8 +405,24 @@
     fillListings();
   }
 
-  /* המדריך לא מעכב את הציור: השאילתה מדויקת לפי slug, עם תקרה קצרה, והכפתור נכנס כשהתשובה מגיעה. */
+  /* המדריך לא מעכב את הציור. הקישור העליון (hood-guide-link) נכתב ב-HTML של
+     השרת כשיש מדריך. הכפתור התחתון (hood-guide) נשאר ליד «על השכונה».
+     אם השרת לא הספיק, שניהם נכנסים כאן. מחלקה משותפת הייתה מבטלת את הכפתור. */
   var GUIDE_MS = 1500;
+
+  function mountTopGuide(name, slug) {
+    if (!name || !slug || document.querySelector('.hood-guide-link')) return;
+    var anchor = document.querySelector('.hood-kpi-src') || document.querySelector('.hood-kpis');
+    if (!anchor || !anchor.parentNode) return;
+    var p = document.createElement('p');
+    p.className = 'hood-guide-top';
+    var a = document.createElement('a');
+    a.className = 'hood-guide-link';
+    a.href = '/article?slug=' + encodeURIComponent(slug);
+    a.textContent = 'איך זה לגור ב' + name + '? מדריך לשכונה';
+    p.appendChild(a);
+    anchor.parentNode.insertBefore(p, anchor.nextSibling);
+  }
 
   function mountGuide(name, slug) {
     if (!name || !slug || document.querySelector('.hood-guide')) return;
@@ -439,7 +455,8 @@
 
   function loadGuide() {
     var H = window.ShukHood;
-    if (!H || !H.guideQuery || !H.pickGuide || document.querySelector('.hood-guide')) return;
+    if (!H || !H.guideQuery || !H.pickGuide) return;
+    if (document.querySelector('.hood-guide') && document.querySelector('.hood-guide-link')) return;
     var data = readPayload();
     var parts = partsFromPath();
     var slug = (data && data.slug) || (parts && parts[1]) || '';
@@ -453,7 +470,7 @@
       signal: ctrl ? ctrl.signal : undefined,
     }).then(function (r) { return r.ok ? r.json() : []; }).then(function (rows) {
       var g = H.pickGuide(rows, { slug: slug, name: name, city: city });
-      if (g) mountGuide(name, g.slug);
+      if (g) { mountTopGuide(name, g.slug); mountGuide(name, g.slug); }
     }).catch(function () { /* אין מדריך, או שהתקרה נגמרה - הדף כבר מצויר */ }).finally(function () {
       clearTimeout(timer);
     });
@@ -467,7 +484,7 @@
     if (shell) shell.remove();
     box.innerHTML = H.render(d);
     box.dataset.ssr = '1';
-    document.title = H.title(d) + ' | שוק הנדל״ן';
+    document.title = H.title(d) + ' | שוק נדל״ן';
     var md = document.querySelector('meta[name="description"]');
     if (md) md.setAttribute('content', H.description(d));
     rows = null;

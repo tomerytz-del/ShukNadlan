@@ -685,17 +685,24 @@ function setupHeroSound(){
   const video = heroVideoEl;
   const pending = video.dataset.pendingSrc || '';
   let started = false;
-  // גרסה קלה שחסרה (סרטון שהופק לפניה): עוברים למלאה וממשיכים. ה-error נורה לפני הדחייה של
-  // play(), ולכן fellBack כבר דלוק כש-begin תופס אותה. בלי מחווה (התחלה אוטומטית, או מסך מלא
-  // שאיבד אותה) ניגון עם קול נחסם - ואז מושתק, ואם גם זה נחסם, חוזרים ל"לא התחיל".
+  // inView מתעדכן ב-observer שבסוף. בלי IntersectionObserver אין מי שעוצר מחוץ למסך, ולכן השער נחשב גלוי
+  const hasIO = 'IntersectionObserver' in window;
+  let inView = false, armed = false;
+  const onScreen = ()=> inView || !hasIO;
+  // גרסה קלה שחסרה (סרטון שהופק לפניה): עוברים למלאה. ממשיכים לנגן רק אם הניגון התחיל וה-observer
+  // היה משאיר אותו רץ (עם קול, או במסך ובלשונית גלויה); אחרת רק ה-src מוחלף וההתחלה הבאה מנגנת
+  // את המלאה - 404 שהגיע אחרי שגללו לא מתחיל ניגון מחוץ למסך. (לא video.paused: ב-Chrome הוא
+  // כבר true בתוך ה-error.) ה-error נורה לפני הדחייה של play(), ולכן handedOff מעודכן כש-begin
+  // תופס אותה. בלי מחווה ניגון עם קול נחסם - ואז מושתק, ואם גם זה נחסם, חוזרים ל"לא התחיל".
   const full = video.dataset.fullSrc || '';
-  let fellBack = false;
+  let handedOff = false;   // ה-error לקח את הניגון לידיו
   if (full){
     video.addEventListener('error', ()=>{
-      fellBack = true;
+      handedOff = started && (!video.muted || (onScreen() && !document.hidden));
       const at = video.currentTime || 0;   // שגיאת רשת באמצע: ממשיכים מאותו רגע ולא מההתחלה
       video.src = full;
       if (at > 0) video.addEventListener('loadedmetadata', ()=>{ video.currentTime = at; }, { once: true });
+      if (!handedOff) return;
       video.play().catch(()=>{
         video.muted = true;
         video.play().catch(()=>{ started = false; paint(); });
@@ -731,7 +738,7 @@ function setupHeroSound(){
     const played = video.play();
     if (!played || !played.catch) return;
     played.catch(()=>{
-      if (fellBack) return;   // הגרסה הקלה חסרה, וה-error שלמעלה כבר עבר למלאה
+      if (handedOff) return;   // הגרסה הקלה חסרה, וה-error שלמעלה כבר עבר למלאה
       if (auto === true){ started = false; paint(); return; }
       video.controls = true; video.style.visibility = '';
     });
@@ -803,7 +810,6 @@ function setupHeroSound(){
   // החזיר null ב-reduced-motion, ב-Save-Data וב-2G, ולכן כאן אין סרטון בכלל במקרים האלה.
   // רק כשהשער במסך ובלשונית גלויה: אחרת הקובץ יורד בשביל מי שכבר גלל, וה-observer
   // (שמתעלם עד שהניגון התחיל) לא היה עוצר אותו. אחרת - מתחיל בכניסה הראשונה למסך.
-  let inView = false, armed = false;
   const autoStart = ()=>{
     if (armed && inView && !document.hidden && isWideVideo(pending)) begin(true);
   };
@@ -819,7 +825,7 @@ function setupHeroSound(){
   /* סרטון שממשיך לרוץ אחרי שגללו ממנו הוא סוללה וגלישה שנשרפות על משהו
      שאיש לא רואה. רק אחרי שהניגון התחיל, ורק כשהוא מושתק. לפני ההתחלה הוא
      מתחיל מעצמו רק סרטון לרוחב של המערכת (autoStart); כל סרטון אחר מחכה ללחיצה. */
-  if (!('IntersectionObserver' in window)) return;
+  if (!hasIO) return;
   new IntersectionObserver((entries)=>{
     for (const entry of entries){
       inView = entry.isIntersecting;
@@ -1003,10 +1009,12 @@ function loadPannellum(){
   return pannellumPromise;
 }
 
-/* פנורמה מורשית: קובץ בדלי ‎property-tours‎ (שהסוכן/ת העלה/תה), או פנורמת הדמיה
-   שנוצרה מהמודל התלת-ממדי ויושבת באתר עצמו ב-‎/assets/tour-pano/‎ */
+/* פנורמה מורשית: קובץ בדלי ‎property-tours‎ (שהסוכן/ת העלה/תה), או קובץ של חבילת סיורים
+   שהופקה מהמודל התלת-ממדי: בדלי תחת ‎pkg/<property_id>/‎ (שם כותב רק service_role).
+   docs/virtual-tour-360.md */
 function tourPanoFile(url, ext){
-  return new RegExp('^/assets/tour-pano/[\\w.-]+\\.' + ext + '$').test(url);
+  return url.startsWith(TOUR_PUBLIC_PREFIX) &&
+    new RegExp('^pkg/[0-9a-f-]{36}/[\\w.-]+\\.' + ext + '$').test(url.slice(TOUR_PUBLIC_PREFIX.length));
 }
 function tourAssetOk(url){
   return url.startsWith(TOUR_PUBLIC_PREFIX) || tourPanoFile(url, 'jpg');
@@ -1167,7 +1175,7 @@ async function loadVirtualTour(p, rowP){
   }
 }
 
-/* פתיח הסיור: intro ב-property_virtual_tours. רק קבצים שלנו (/assets/tour-pano/), והיעד
+/* פתיח הסיור: intro ב-property_virtual_tours. רק קבצים של חבילה (tourPanoFile), והיעד
    באחוזים מתמונת החזית (x, y לפינה, w, h לגודל), כי התמונה נפרסת באותו יחס 16:9 של הבמה */
 function sanitizeTourIntro(raw){
   if (!raw || typeof raw !== 'object') return null;
@@ -4031,11 +4039,12 @@ var AFULA_HOOD_SLUGS = {
   'רובע יזרעאל': 'רובע-יזרעאל'
 };
 
-/* עפולה מובילה לדף העיר, בכל סוג עסקה. אותו נתיב כמו cityCrumbPath ב-og-tags.ts. */
+/* עפולה מובילה ל-/afula, וטבריה ל-/n/tiberias. אותו נתיב כמו cityCrumbPath ב-og-tags.ts. */
 function cityCrumbPath(p){
   var city = String((p && p.city) || '').trim();
-  if (city !== 'עפולה') return '';
-  return '/afula';
+  if (city === 'עפולה') return '/afula';
+  if (city === 'טבריה') return '/n/tiberias';
+  return '';
 }
 
 /* פירור גלוי. אותו סדר כמו BreadcrumbList: האתר, העיר, השכונה, המודעה.

@@ -25,6 +25,20 @@ body.hub-page .land-filters[aria-label="סינון מהיר"] a {
   padding: 8px 6px;
 }
 
+/* רק שוק שאינו עפולה (המחלקה hub-market). /afula נשאר על הכלל שלמעלה:
+   הצ'יפ נשבר לשתי שורות. כאן כל צ'יפ בשורה אחת, והשורה יורדת לצ'יפ הבא. */
+@media (max-width: 759px) {
+  body.hub-page.hub-market .land-filters[aria-label="סינון מהיר"] {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    scroll-snap-type: none;
+  }
+}
+body.hub-page.hub-market .land-filters[aria-label="סינון מהיר"] a {
+  white-space: nowrap;
+  padding: 8px 10px;
+}
+
 body.hub-page .hub-more .land-filters {
   flex-wrap: wrap;
   overflow: visible;

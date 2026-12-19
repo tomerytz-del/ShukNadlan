@@ -13,6 +13,9 @@ on:
     paths:
       - "assets/markets.js"
       - "assets/home.js"
+      - "assets/market-strips.js"
+      - "assets/market-text.js"
+      - "scripts/market_home_strips_test.mjs"
       - "_redirects"
       - "sitemap.xml"
       - "netlify/edge-functions/**"
@@ -24,6 +27,8 @@ on:
       - "scripts/govmap_plans_test.cjs"
       - "scripts/govmap_parcel_pick_test.cjs"
       - "assets/plan.js"
+      - "assets/plan-nearby.js"
+      - "scripts/plan_nearby_test.cjs"
       - "scripts/plan_layers_test.ts"
       - "scripts/planning_link_test.ts"
       - "assets/planning-sheet-core.js"
@@ -44,6 +49,9 @@ on:
     paths:
       - "assets/markets.js"
       - "assets/home.js"
+      - "assets/market-strips.js"
+      - "assets/market-text.js"
+      - "scripts/market_home_strips_test.mjs"
       - "_redirects"
       - "sitemap.xml"
       - "netlify/edge-functions/**"
@@ -77,6 +85,9 @@ jobs:
       - name: זיהוי, הפניה והזרקה
         run: node --experimental-strip-types scripts/markets_test.ts
 
+      - name: כתבות ובעלי מקצוע לפי שוק
+        run: node scripts/market_home_strips_test.mjs
+
       # ‏ייבוא השכונות מ-GovMap (GovMap ו-proj4 מדומים - הטוקן נעול לדומיין)
       - name: סריקת השכונות מ-GovMap
         run: node scripts/govmap_hoods_test.cjs
@@ -92,6 +103,10 @@ jobs:
       # ‏אותן תוכניות מ-XPlan בבוט: הניקוי זהה לאתר, והממסר סגור בלי הסוד
       - name: תוכניות מ-XPlan - הבוט והממסר
         run: node --experimental-strip-types scripts/plan_layers_test.ts
+
+      # ‏"תוכניות בסביבה" בדף הבדיקה: מה נכנס מתשובת XPlan (XPlan מדומה)
+      - name: תוכניות בסביבה - הבחירה מ-XPlan
+        run: node scripts/plan_nearby_test.cjs
 
       # ‏דף הבדיקה (/plan): הסיכום מהדפדפן וההודעה לסוכן/ת בוואטסאפ
       - name: דף הבדיקה התכנונית - הסיכום וההודעה

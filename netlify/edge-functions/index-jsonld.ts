@@ -216,7 +216,10 @@ export function filterDefaultMarketOffices(
   return offices.filter((office) => {
     if (isDemoOffice(office)) return false;
     if (membersComplete && !staffed.has(String(office.id || ""))) return false;
-    const slugs = slugsByAgency.get(String(office.id || "")) || [];
+    const slugs = (slugsByAgency.get(String(office.id || "")) || []).slice();
+    for (const slug of stringsOf(office.service_markets)) {
+      if (!slugs.includes(slug)) slugs.push(slug);
+    }
     return inDefaultMarket(exclude, office.city_id, slugs);
   });
 }
@@ -261,7 +264,7 @@ async function marketCities(): Promise<Row[] | undefined> {
    תחת שם האזור, ולא שומרים את זה במטמון (הקריא ב-handler). */
 async function loadDefaultMarketAgencies(): Promise<{ ok: true; rows: Row[]; total: number; partial?: boolean } | { ok: false }> {
   const [offices, staff, marketMembers, cities] = await Promise.all([
-    rest("agencies?select=id,slug,name,city_id&slug=not.is.null&order=name.asc&limit=1000"),
+    rest("agencies?select=id,slug,name,city_id,service_markets&slug=not.is.null&order=name.asc&limit=1000"),
     rest(`agency_members_public?select=agency_id,active&limit=${STAFF_LIMIT}`),
     rest(`agency_members_public?select=id,agency_id,service_markets&limit=${MARKET_MEMBER_LIMIT}`),
     marketCities(),

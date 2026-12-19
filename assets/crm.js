@@ -1844,6 +1844,38 @@ document.getElementById('accSecurity').addEventListener('toggle', (e)=>{
 // האזורים להצגת המשרד - הרשימה הסגורה של השווקים (assets/agency-markets.js)
 if (window.AgencyMarkets) AgencyMarkets.mount(document.getElementById('caAgencyMarkets'));
 
+/* שגיאה ליד השדה, כמו ב-agency-signup.html (fieldError): מסגרת ושורה מתחת
+   לשדה, ופוקוס לראשון שחסר. השורה מתחת לכפתור נשארת כסיכום. */
+function caBox(id){
+  const el = document.getElementById(id);
+  return el && (el.closest('.field') || el.closest('.ethics-consent'));
+}
+function caClearBox(box){
+  box.classList.remove('has-error');
+  box.querySelector('.field-err')?.remove();
+  box.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
+}
+function caClearError(id){
+  const box = caBox(id);
+  if (box) caClearBox(box);
+}
+function caFieldError(id, msg){
+  const box = caBox(id);
+  if (!box) return;
+  box.classList.add('has-error');
+  const err = document.createElement('div');
+  err.className = 'field-err';
+  err.id = id + 'Err';
+  err.textContent = msg;
+  box.appendChild(err);
+  const el = document.getElementById(id);
+  if (el?.tagName === 'INPUT'){ el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', err.id); }
+}
+['input', 'change'].forEach(t => document.getElementById('createAgencyScreen').addEventListener(t, e => {
+  if (e.target.id) caClearError(e.target.id);
+  if (e.target.closest('#caAgencyMarkets')) caClearError('caAgencyMarkets');
+}));
+
 document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
   const agencyName = document.getElementById('caAgencyName').value.trim();
   const managerName = document.getElementById('caManagerName').value.trim();
@@ -1851,32 +1883,27 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
   const phone = document.getElementById('caPhone').value.trim();
   const feedback = document.getElementById('createAgencyFeedback');
   const btn = document.getElementById('createAgencyBtn');
-  if (!agencyName || !managerName || !license || !phone){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נא למלא את כל השדות';
-    return;
-  }
-  // נייד ישראלי - אותו כלל של normalizeMobile בשרת, כי זה המספר שגבריאלה מזהה
-  if (!/^05\d{8}$/.test(localPhone(phone))){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נדרש מספר נייד ישראלי, למשל 050-1234567.';
-    return;
-  }
   const agencyAddress = document.getElementById('caAgencyAddress').value.replace(/\s+/g, ' ').trim();
-  if (!agencyAddress){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נא למלא את כתובת המשרד המלאה (רחוב, מספר ועיר)';
-    return;
-  }
   const serviceMarkets = window.AgencyMarkets ? AgencyMarkets.value(document.getElementById('caAgencyMarkets')) : [];
-  if (window.AgencyMarkets && !serviceMarkets.length){
+  // לפי סדר השדות בטופס. נייד - אותו כלל של normalizeMobile בשרת, כי זה המספר שגבריאלה מזהה
+  const errs = [];
+  if (!agencyName) errs.push(['caAgencyName', 'נא למלא את שם המשרד']);
+  if (!agencyAddress) errs.push(['caAgencyAddress', 'נא למלא את כתובת המשרד המלאה (רחוב, מספר ועיר)']);
+  if (window.AgencyMarkets && !serviceMarkets.length) errs.push(['caAgencyMarkets', 'נא לבחור לפחות אזור אחד שבו יוצג המשרד']);
+  if (!managerName) errs.push(['caManagerName', 'נא למלא שם מלא']);
+  if (!phone) errs.push(['caPhone', 'נא למלא מספר נייד']);
+  else if (!/^05\d{8}$/.test(localPhone(phone))) errs.push(['caPhone', 'נדרש מספר נייד ישראלי, למשל 050-1234567']);
+  if (!license) errs.push(['caLicense', 'נא למלא את מספר רישיון התיווך']);
+  if (!document.getElementById('caEthicsConsent').checked) errs.push(['caEthicsConsent', 'כדי להמשיך יש לאשר את תנאי השימוש וקוד האתיקה']);
+  document.querySelectorAll('#createAgencyScreen .has-error').forEach(caClearBox);
+  if (errs.length){
+    errs.forEach(([id, msg]) => caFieldError(id, msg));
     feedback.style.color = 'var(--red)';
-    feedback.textContent = 'נא לבחור לפחות אזור אחד שבו יוצג המשרד';
-    return;
-  }
-  if (!document.getElementById('caEthicsConsent').checked){
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = 'כדי להמשיך יש לאשר את תנאי השימוש וקוד האתיקה';
+    feedback.textContent = errs.length === 1 ? errs[0][1] : 'יש ' + errs.length + ' שדות לתקן - הם מסומנים באדום';
+    const first = document.getElementById(errs[0][0]);
+    const target = first.id === 'caAgencyMarkets' ? first.querySelector('input') || first : first;
+    target.scrollIntoView({ block:'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    try { target.focus({ preventScroll:true }); } catch(_){ }
     return;
   }
   btn.disabled = true; btn.textContent = 'מקימים את המשרד…'; feedback.textContent = '';
@@ -1923,7 +1950,11 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
         return;
       }
       feedback.style.color = 'var(--red)';
-      feedback.textContent = 'שגיאה: ' + heErr(data.detail || data.error);
+      // ‏pending_invite: משרד כבר הזמין/ה אותך לצוות (‏_shared/pending-invite.ts),
+      // והכרטיס מחכה שם - משרד נפרד היה משאיר אותו מיותם.
+      feedback.textContent = data.error === 'pending_invite'
+        ? pendingInviteText(data.agency_name)
+        : 'שגיאה: ' + heErr(data.detail || data.error);
       btn.disabled = false; btn.textContent = 'יוצאים לדרך 🚀';
       return;
     }
@@ -2064,7 +2095,17 @@ const INVITE_INVALID_TEXT = {
   expired:  'תוקף קישור ההזמנה פג. אפשר לבקש ממנהל/ת המשרד לשלוח אותו שוב.',
   revoked:  'ההזמנה בוטלה על ידי מנהל/ת המשרד.',
   not_found:'קישור ההזמנה אינו תקין. כדאי לוודא שהועתק במלואו.',
+  email_required:'לחשבון הזה אין כתובת מייל. כדאי להתחבר עם המייל שאליו נשלחה ההזמנה.',
+  mismatch_rejected:'מנהל/ת המשרד לא אישר/ה את החיבור מהחשבון הזה. ההזמנה נשלחה לכתובת אחרת - כדאי להתחבר איתה.',
 };
+
+/* תשובת `pending_invite` מ-create-own-agency: משרד כבר הזמין/ה אותך, והכרטיס
+   מחכה שם. שם המשרד מגיע רק כשההתאמה היא לפי האימייל המאומת של החשבון. */
+function pendingInviteText(agencyName){
+  const where = agencyName ? `לצוות של "${agencyName}"` : 'לצוות של משרד שכבר רשום אצלנו';
+  return `הוזמנת להצטרף ${where}, ולכן אין צורך לפתוח משרד חדש. ` +
+    'נכנסים דרך הקישור שנשלח במייל או בוואטסאפ, ואם הוא פג - מבקשים ממנהל/ת המשרד לשלוח אותו שוב.';
+}
 
 async function resolveMembership(user, { alreadyResolved = false } = {}){
   // שומר נגד לולאה: join-agency רואה את השורה עם service role, אבל אם
@@ -2098,7 +2139,14 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
     return;
   }
 
-  if (data.status === 'claim_pending'){ showClaimPendingScreen(user, data.agency_name); return; }
+  // בקשת שיוך ממתינה - גם כשנפתחה מקישור שנכנסו אליו בכתובת אחרת
+  // (‏via:'invite_mismatch', נשמר על הבקשה ולכן חוזר גם בכל טעינה).
+  // הקישור כבר עשה את שלו, וההחלטה אצל המנהל/ת.
+  if (data.status === 'claim_pending'){
+    clearInviteToken();
+    showClaimPendingScreen(user, data.agency_name, { inviteMismatch: data.via === 'invite_mismatch' });
+    return;
+  }
 
   // נשלח צילום רישיון והוא עוד בבדיקה — לא שוב טופס, ולא "פתיחת משרד חדש".
   if (data.status === 'appeal_pending'){ showAppealPendingScreen(data.license_number); return; }
@@ -2108,11 +2156,15 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
   // לבקש רישיון ממי שכבר בפנים. המסך הזה הוא גם שער הקוד האתי — אותה לחיצה
   // מוסרת את המספר, מאשרת את הקוד ומשייכת.
   if (data.status === 'needs_license'){
+    const inviteMismatch = data.via === 'invite_mismatch';
     showEthicsGate({
       needsLicense: true,
+      // בבקשת שיוך `display_name` הוא השם של המבקש/ת מ-Google (לא זה שעל
+      // הכרטיס), ובלעדיו נשאל עליו: הוא ה-claim_name שהמנהל/ת מזהה לפיו.
       needsName: !data.display_name,
       displayName: data.display_name || '',
       agencyName: data.agency_name || '',
+      inviteMismatch,
     });
     return;
   }
@@ -2150,20 +2202,32 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
   // אסימון שנכשל: מציגים למה, ומשאירים את מסלול מספר הרישיון פתוח — הוא
   // עובד גם כשהקישור פג או כבר נוצל.
   let notice = '';
+  // ‏card_waiting: הכרטיס שהקישור הצביע עליו עדיין ממתין במשרד (קישור שפג, או
+  // ישן אחרי "שליחה חוזרת"). הזמנה שבוטלה מוחקת את הכרטיס, ושם הכפתור נשאר.
+  const invited = data.status === 'invite_invalid' && !!data.card_waiting;
   if (data.status === 'invite_invalid'){
     clearInviteToken();
     notice = INVITE_INVALID_TEXT[data.reason] || INVITE_INVALID_TEXT.not_found;
   } else if (data.error){
     notice = 'הזיהוי האוטומטי לא הצליח. אפשר להזדהות ידנית כאן.';
   }
-  showIdentifyScreen(user, notice);
+  showIdentifyScreen(user, notice, { invited });
 }
 
-function showIdentifyScreen(user, notice){
+/* ‏invited: הגיע/ה עם קישור הזמנה שלא תפס, והכרטיס שלו/ה עדיין ממתין במשרד
+   (‏card_waiting מ-join-agency). למי שמשרד הזמין/ה לא מציעים "אני פותח/ת משרד
+   חדש" - זו הייתה הדרך למשרד ריק ולכרטיס שנשאר מיותם במשרד האמיתי. השרת חוסם
+   לפי האימייל והנייד (pending_invite ב-create-own-agency), אבל כשהכתובת על
+   הכרטיס הוקלדה שגוי רק המסך הזה יודע שהקישור היה של הכרטיס הזה. */
+function showIdentifyScreen(user, notice, { invited = false } = {}){
   document.getElementById('idEmail').textContent = user?.email || '';
   document.getElementById('idNotice').textContent = notice || '';
   document.getElementById('idFeedback').textContent = '';
   document.getElementById('idLicense').value = '';
+  // style.display ולא hidden, כמו שאר המסכים כאן
+  // ‏crm.html ישן מהמטמון (בלי העוטף) עם crm.js חדש - בלי לזרוק
+  const openWrap = document.getElementById('idOpenAgencyWrap');
+  if (openWrap) openWrap.style.display = invited ? 'none' : '';
   showScreen('identify');
 }
 
@@ -2190,9 +2254,11 @@ document.getElementById('apdLogoutBtn').addEventListener('click', async ()=>{
   await sb.auth.signOut(); routedUserId = null; showLoginCard();
 });
 
-function showClaimPendingScreen(user, agencyName){
+function showClaimPendingScreen(user, agencyName, { inviteMismatch = false } = {}){
   document.getElementById('claimEmail').textContent = user?.email || '';
   document.getElementById('claimAgencyName').textContent = agencyName || '';
+  const note = document.getElementById('claimMismatchNote');
+  if (note) note.style.display = inviteMismatch ? 'block' : 'none';
   document.getElementById('claimFeedback').textContent = '';
   showScreen('claimPending');
 }
@@ -2583,10 +2649,17 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
     // ‏העיר של המשרד - ברירת המחדל לנכס חדש (defaultPropertyCity). שאילתה
     // נפרדת ולא embed, כדי שכשל בה לא יפיל את טעינת המשרד עצמו.
     if (agency?.city_id){
-      sb.from('cities').select('name').eq('id', agency.city_id).maybeSingle()
-        .then(({ data }) => { if (data?.name) window.currentAgencyCityName = data.name; })
-        .catch(() => {});
+      sb.from('cities').select('name, market_slug').eq('id', agency.city_id).maybeSingle()
+        .then(({ data }) => {
+          if (data?.name) window.currentAgencyCityName = data.name;
+          pointSiteLinkToMarket(data?.market_slug);
+        })
+        .catch(() => pointSiteLinkToMarket(null));
+    } else {
+      pointSiteLinkToMarket(null);
     }
+  } else {
+    pointSiteLinkToMarket(null);
   }
 
   // ניתוק מהמשרד קודם לכל השאר, ובפרט לשער הקוד האתי: מי שכבר לא במשרד לא
@@ -2889,7 +2962,7 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
   renderViewSwitch();
   // קישור שפתח יעד של ניהול כבר עבר לתצוגה הזו (handleGotoParam). מעבר חוזר
   // לסוכן/ת היה מסתיר את היעד, ו-setDashView('admin') שני היה טוען שוב את
-  // שמונת הדוחות - ולכן רק הבנייה מחדש של הניווט.
+  // מרכז הפיקוד ומאפס את הפאנלים שכבר נטענו - ולכן רק הבנייה מחדש של הניווט.
   if (gotoHandled && dashView === 'admin'){
     applyNavFilter();
     renderSideNav();
@@ -2938,12 +3011,11 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
 function openAdminOpsPanel(){
   if (!(currentAgent && currentAgent.is_platform_admin)) return false;
   if (dashView !== 'admin') setDashView('admin');
-  setNavTab('home');
-  const panel = document.getElementById('dashPanelOps');
-  if (!panel) return false;
-  dashPanelSetOpen(panel, true, false);
-  loadOpsReport();
-  setTimeout(()=> scrollToTopOf(panel), 50);
+  if (!document.getElementById('dashPanelOps')) return false;
+  /* מסך משלו: gotoSection פותח אותו ו-openDashPanel טוען את הדוח. מגיעים לכאן
+     מהתראה על תקלה, ולכן הדוח נטען מחדש גם אם כבר נטען בכניסה הזו */
+  adminPanelsLoaded.delete('dashPanelOps');
+  gotoSection('dashPanelOps');
   return true;
 }
 
@@ -2989,7 +3061,7 @@ function gotoLoadKeys(raw, tab){
   /* ‏ADMIN_GOTO_LOADS: טעינות אזור הניהול שיעד מקישור צריך לפני שהוא נפתח.
      המפתח הוא מפתח ה-start של adminLoadsP (ADMIN_LOAD_FNS), ולכן הטעינה לא
      יוצאת פעמיים. מה שאין כאן (מצב העסקאות, יישובים, GovMap, יומן הביקורת,
-     ה-dashPanel*) נטען בעצמו כשהקטגוריה נפתחת או ב-setDashView('admin').
+     ה-dashPanel*) נטען בעצמו כשהקטגוריה או הפאנל נפתחים (openDashPanel).
      בתוך הפונקציה ולא לצדה: crm_goto_load_test.mjs מריץ אותה לבדה. */
   const ADMIN_GOTO_LOADS = {
     accLicenseAppeals: 'adm:licenseAppeals',
@@ -3002,6 +3074,7 @@ function gotoLoadKeys(raw, tab){
     accProfessionals: 'adm:professionals',
     accUnroutedLeads: 'adm:unroutedLeads',
     accSuggestions: 'adm:suggestions',
+    accClosures: 'adm:closures',
     accLeadReports: 'adm:leadReports',
     accExtExcl: 'adm:extExcl',
     accAdminInbox: 'adm:adminInbox',
@@ -3022,6 +3095,7 @@ const ADMIN_LOAD_FNS = {
   'adm:professionals': () => loadProfessionalCardsAdmin(),
   'adm:unroutedLeads': () => loadUnroutedLeads(),
   'adm:suggestions': () => (typeof loadSuggestionsAdmin === 'function' ? loadSuggestionsAdmin() : crmNeedThen('suggestions', () => (typeof loadSuggestionsAdmin === 'function' ? loadSuggestionsAdmin() : null))),
+  'adm:closures': () => (typeof loadClosuresAdmin === 'function' ? loadClosuresAdmin() : crmNeedThen('closures', () => (typeof loadClosuresAdmin === 'function' ? loadClosuresAdmin() : null))),
   'adm:leadReports': () => (typeof loadLeadReportsAdmin === 'function' ? loadLeadReportsAdmin() : crmNeedThen('leads', () => (typeof loadLeadReportsAdmin === 'function' ? loadLeadReportsAdmin() : null))),
   'adm:extExcl': () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : crmNeedThen('properties', () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : null))),
   'adm:adminInbox': () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : crmNeedThen('adminInbox', () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : null))),
@@ -3117,20 +3191,13 @@ function handleGotoParam(){
   /* יעד של ניהול הפלטפורמה (כל פריט בקבוצות a* של NAV_GROUPS, גם פאנל
      dashPanel*) מעביר קודם לתצוגת הניהול - אחרת הוא מוסתר, והקישור נוחת
      על הדשבורד של הסוכן/ת. docs/admin-navigation.md */
-  let switched = false;
   if (NAV_TAB_OF.get(raw) === 'admin' && currentAgent && currentAgent.is_platform_admin
-      && dashView !== 'admin'){ setDashView('admin', { initial:true }); switched = true; }
+      && dashView !== 'admin') setDashView('admin', { initial:true });
   if (!navAccVisible(accAliasTarget(raw))){ armTrackers(); return; }
   gotoSection(raw);
   if (raw === 'accNotifPrefs' && (focus === 'lead_wa' || (focus && focus.indexOf('cadence_') === 0))) {
     if (typeof focusNotifCadence === 'function') focusNotifCadence(focus);
   }
-  /* המעבר לתצוגת הניהול מתחיל לטעון את שבעת הדוחות, והפאנלים שמעל היעד
-     גדלים אחרי הגלילה ודוחפים אותו מטה. גלילה שנייה, אחרי שהם צוירו. */
-  if (switched) setTimeout(()=>{
-    const el = document.getElementById(raw);
-    if (el) scrollToTopOf(el);
-  }, 900);
   /* הקישור הישיר מהתראה (notification-push): הקטגוריה נפתחת קודם, ואז הפריט
      עצמו. פריט שלא נמצא (נמחק, נמסר לסוכן/ת אחר/ת) משאיר את הקטגוריה פתוחה -
      נחיתה רכה, כמו בפעמון. */
@@ -4161,6 +4228,114 @@ document.getElementById('addRssSourceBtn').addEventListener('click', async ()=>{
    היחיד ביניהם, ושני כפתורי השמירה נבדלים רק בסטטוס שהם שולחים. */
 const ARTICLES_BUCKET = 'property-images'; // אותו bucket ציבורי; הנתיב מפריד בין נכסים לכתבות
 let articleState = { editingId:null, cover:null, pendingDeletes:[] };
+/* false אחרי שהמסד ענה ש-article_markets / is_all_markets /
+   set_article_markets עוד אינם קיימים (האתר עולה לפני המיגרציה
+   20280426090000). השמירה אז רק עם market_slug הראשי, כמו קודם. */
+let articleMultiKnown = true;
+
+/* רק קודים של אובייקט חסר. שגיאת RLS או check על article_markets נושאת
+   גם היא את שם הטבלה, ואסור לה לכבות את השמירה לכמה שווקים. PGRST200
+   (אין קשר ל-embed) ו-42703 (עמודה חסרה) כלליים, ולכן גם השם בהודעה. */
+function articleMultiMissing(error){
+  if (rpcMissing(error) || isMissingTableError(error)) return true;
+  const code = error && error.code;
+  return (code === 'PGRST200' || code === '42703') &&
+    /article_markets|is_all_markets/.test(String(error.message || ''));
+}
+
+function articleMarketBox(m, checked){
+  const label = document.createElement('label');
+  label.className = 'checkbox-item';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.value = m.slug;
+  input.checked = checked;
+  label.append(input, ' ' + (m.label || m.slug));
+  return label;
+}
+
+/* pick = { all, slugs }, והראשון ב-slugs הוא השוק הראשי השמור. בלי pick
+   (רענון הרשימה) נשאר מה שמסומן עכשיו בטופס. */
+function fillArticleMarketPicker(pick){
+  const cur = pick || readArticleMarketPicker();
+  const liveBox = document.getElementById('arMarkets');
+  const soonBox = document.getElementById('arMarketsSoonList');
+  const soonWrap = document.getElementById('arMarketsSoon');
+  const allBox = document.getElementById('arAllMarkets');
+  if (!liveBox || !allBox) return;
+  liveBox.dataset.primary = cur.slugs[0] || '';
+  const want = new Set(cur.slugs);
+  const list = ((window.ShukMarkets && window.ShukMarkets.list) || []).filter(m => m && m.slug && m.label);
+  const known = list.length ? list : [{ slug:'afula-emek', label:'עפולה והעמק', live:true }];
+  // שוק שמור שאינו ברשימה (נמחק או שגוי) נשאר גלוי, כדי שלא יימחק בשמירה בלי שראו אותו
+  want.forEach(slug => { if (!known.some(m => m.slug === slug)) known.push({ slug, label:slug, live:true }); });
+  const live = known.filter(m => m.live);
+  const soon = known.filter(m => !m.live);
+  liveBox.replaceChildren(...live.map(m => articleMarketBox(m, want.has(m.slug))));
+  if (soonBox) soonBox.replaceChildren(...soon.map(m => articleMarketBox(m, want.has(m.slug))));
+  if (soonWrap){
+    soonWrap.hidden = !soon.length;
+    // שוק שעוד לא נפתח ומסומן לא נשאר מוסתר בתוך הקיפול. ברענון בלי pick
+    // הקיפול נשאר כמו שהמשתמש/ת השאיר/ה אותו.
+    const soonPicked = soon.some(m => want.has(m.slug));
+    if (pick || soonPicked) soonWrap.open = soonPicked;
+  }
+  allBox.checked = cur.all;
+  syncArticleMarketPicker();
+}
+
+/* "כל השווקים" משבית את תיבות השווקים ומשאיר את הסימון שלהן, כדי שביטול
+   יחזיר את הבחירה הקודמת. בלי המיגרציה אין "כל השווקים" ואין יותר משוק
+   אחד: הטופס שומר רק את השוק הראשי. */
+function syncArticleMarketPicker(){
+  const allBox = document.getElementById('arAllMarkets');
+  if (!allBox) return;
+  allBox.disabled = !articleMultiKnown;
+  if (!articleMultiKnown) allBox.checked = false;
+  document.querySelectorAll('#arMarkets input, #arMarketsSoonList input').forEach(input => {
+    input.disabled = allBox.checked;
+  });
+  const note = document.getElementById('arMarketNote');
+  if (note) note.hidden = articleMultiKnown;
+}
+
+function readArticleMarketPicker(){
+  const allBox = document.getElementById('arAllMarkets');
+  /* סדר התצוגה (שווקים חיים קודם), חוץ מהשוק הראשי השמור שנשאר ראשון כל
+     עוד הוא מסומן: הוספת שוק לכתבה אינה מזיזה אותה מהשוק שלה באתר, שעדיין
+     מסנן לפי market_slug. */
+  const slugs = [...getCheckedValues('arMarkets'), ...getCheckedValues('arMarketsSoonList')];
+  const box = document.getElementById('arMarkets');
+  const primary = box && box.dataset.primary;
+  if (primary && slugs.includes(primary)) slugs.sort((a, b) => (b === primary) - (a === primary));
+  return { all: !!(allBox && allBox.checked), slugs };
+}
+
+function ensureArticleMarkets(pick){
+  const ready = window.crmNeed ? crmNeed('markets') : Promise.resolve();
+  return ready.then(() => fillArticleMarketPicker(pick), () => fillArticleMarketPicker(pick));
+}
+
+/* השווקים של כתבה כפי שנטענה: article_markets, ואם אין (שורה לפני
+   המיגרציה, או בלי ה-embed) - market_slug. */
+function articleMarketsOf(article){
+  const rows = Array.isArray(article.article_markets) ? article.article_markets : [];
+  const slugs = rows.map(r => r && r.market_slug).filter(Boolean);
+  // השוק הראשי ראשון: זה מה ש-fillArticleMarketPicker שומר כראשי
+  if (article.market_slug){
+    const i = slugs.indexOf(article.market_slug);
+    if (i > 0) slugs.splice(i, 1);
+    if (i !== 0) slugs.unshift(article.market_slug);
+  }
+  return { all: !!article.is_all_markets, slugs };
+}
+
+document.getElementById('arAllMarkets').addEventListener('change', syncArticleMarketPicker);
+
+function articleMarketLabel(slug){
+  const m = window.ShukMarkets && window.ShukMarkets.bySlug && window.ShukMarkets.bySlug(slug);
+  return (m && m.label) || slug || '';
+}
 
 function articleCoverPath(url){
   const marker = '/storage/v1/object/public/' + ARTICLES_BUCKET + '/';
@@ -4236,6 +4411,7 @@ function resetArticleForm(){
   ['arTitle','arSubtitle','arCategory','arBody','arAuthor'].forEach(id=>{
     document.getElementById(id).value = '';
   });
+  fillArticleMarketPicker({ all:false, slugs:['afula-emek'] });
   document.getElementById('arSaveBtn').textContent = 'שמירה כטיוטה';
   document.getElementById('arPublishBtn').textContent = 'שמירה ופרסום';
   document.getElementById('arCancelBtn').hidden = true;
@@ -4256,6 +4432,7 @@ function startArticleEdit(article){
   document.getElementById('arCategory').value = article.category || '';
   document.getElementById('arBody').value     = article.body || '';
   document.getElementById('arAuthor').value   = article.author_name || '';
+  ensureArticleMarkets(articleMarketsOf(article));
   // כתבה שכבר פורסמה נשמרת בחזרה כמפורסמת — הכפתור השני הוא "עדכון", לא
   // "פרסום", כדי שלא ייראה כאילו הוא מפרסם משהו בפעם הראשונה
   const published = article.status === 'published';
@@ -4287,6 +4464,8 @@ async function uploadArticleCover(blob){
 async function saveArticle(status){
   const title = document.getElementById('arTitle').value.trim();
   if (!title){ showToast('נדרשת כותרת לכתבה'); return; }
+  const pick = readArticleMarketPicker();
+  if (!pick.all && !pick.slugs.length){ showToast('יש לבחור לפחות שוק אחד, או "כל השווקים"'); return; }
 
   const saveBtn = document.getElementById('arSaveBtn');
   const publishBtn = document.getElementById('arPublishBtn');
@@ -4309,15 +4488,25 @@ async function saveArticle(status){
       cover_url:   coverUrl,
       status,
     };
+    payload.market_slug = pick.slugs[0] || 'afula-emek';
+    if (!articleState.editingId) payload.created_by = currentAgent ? currentAgent.id : null;
 
-    let error;
-    if (articleState.editingId){
-      ({ error } = await sb.from('articles').update(payload).eq('id', articleState.editingId));
-    } else {
-      payload.created_by = currentAgent ? currentAgent.id : null;
-      ({ error } = await sb.from('articles').insert(payload));
-    }
+    const { error, id } = await articleWrite(payload, articleState.editingId);
     if (error) throw error;
+    if (articleMultiKnown && id){
+      const { error: mErr } = await sb.rpc('set_article_markets', {
+        p_article_id: id, p_market_slugs: pick.slugs, p_all: pick.all,
+      });
+      if (mErr && articleMultiMissing(mErr)){
+        // הכתבה נשמרה עם השוק הראשי; השאר יחכו למיגרציה
+        articleMultiKnown = false;
+        syncArticleMarketPicker();
+      } else if (mErr){
+        // הכתבה עצמה נשמרה: עוברים לעריכה שלה כדי שהשווקים לא יאבדו בטופס
+        articleState.editingId = id;
+        throw mErr;
+      }
+    }
 
     // התמונות שהוחלפו נמחקות רק עכשיו, אחרי שהשורה כבר לא מצביעה עליהן
     if (articleState.pendingDeletes.length){
@@ -4333,6 +4522,15 @@ async function saveArticle(status){
   } finally {
     saveBtn.disabled = publishBtn.disabled = false;
   }
+}
+
+/* כתיבה לכתבה. market_slug הוא השוק הראשי; בלי המיגרציה של כמה שווקים
+   הוא כל השיוך. החזרה כוללת את המזהה, ל-set_article_markets. */
+async function articleWrite(payload, id){
+  const { data, error } = id
+    ? await sb.from('articles').update(payload).eq('id', id)
+    : await sb.from('articles').insert(payload).select('id').single();
+  return { error, id: id || (data && data.id) || null };
 }
 
 document.getElementById('articleForm').addEventListener('submit', (e)=>{
@@ -4606,7 +4804,36 @@ function admChart(months, pick, format){
   return wrap;
 }
 
-let adminReportMonths = 6;
+/* ---------- בורר התקופה של מנהל/ת הפלטפורמה ----------
+   תקופה אחת לכל המסכים של הדוחות (לידים, תפעול, מצבת, הדוח החודשי ועלויות),
+   שנשמרת בדפדפן. עד PR 2 של "ניהול הפלטפורמה 2.0" היו כאן בוררים שונים בכל
+   פאנל, ומעבר בין מסכים הראה את אותו מדד על חלונות שונים בלי לומר זאת.
+   מסך שאינו יכול להשתמש בתקופה שנבחרה (הדוח החודשי בנוי מחודשים שלמים,
+   לפחות 3) מציג את הקרובה ואומר זאת. docs/admin-metrics.md */
+const ADMIN_PERIODS = [
+  { key: '7',     label: '7 ימים' },
+  { key: '30',    label: '30 יום' },
+  { key: '90',    label: '90 יום' },
+  { key: '365',   label: 'שנה' },
+  { key: 'month', label: 'החודש' },
+];
+let adminPeriod = (() => {
+  try {
+    const v = localStorage.getItem('admPeriod');
+    return ADMIN_PERIODS.some(p => p.key === v) ? v : '30';
+  } catch (_) { return '30'; }
+})();
+/* "החודש" בדוחות שמקבלים מספר ימים (p_days) = N הימים האחרונים, כש-N הוא היום
+   בחודש: מתחילת החודש בקירוב של פחות מיום, ובראשון לחודש - 24 השעות האחרונות.
+   רק העלויות, שמקבלות תאריכים, מתחילות בדיוק בראשון. דיוק מלא דורש from/to
+   בפונקציות במסד (docs/admin-navigation.md). */
+function adminPeriodDays(){
+  return adminPeriod === 'month' ? new Date().getDate() : Number(adminPeriod);
+}
+// הדוח החודשי: חודשים שלמים, ו-3 הוא המינימום שהיה בו גם קודם
+function adminPeriodMonths(){
+  return adminPeriod === '365' ? 12 : 3;
+}
 let adminReportBusy = false;
 
 /* ==========================================================================
@@ -5082,15 +5309,28 @@ document.getElementById('marketPicker')?.addEventListener('change', (e)=>{
 });
 document.getElementById('marketRefreshBtn')?.addEventListener('click', ()=> loadMarketReport({ live: true }));
 
-async function loadAdminReport(){
+/* החלפת תקופה שאינה משנה את מספר החודשים (7 / 30 / 90 יום והחודש הם כולם 3)
+   מציירת מחדש מהדוח שכבר נטען, ועוברת ישר לתתי-הדוחות שתלויים בימים.
+   adminReportRun: מספר הציור. תת-דוח שהתשובה שלו חוזרת אחרי ציור חדש אינו
+   מוסיף את הבלוק שלו (אחרת שתי תקופות מופיעות זו מתחת לזו). */
+let adminReportLast = null;   // { months, data }
+let adminReportRun = 0;
+async function loadAdminReport(opts){
   const host = document.getElementById('adminReport');
   if (!host || adminReportBusy) return;
+  const months = adminPeriodMonths();
+  if (opts && opts.periodChange && adminReportLast && adminReportLast.months === months){
+    adminReportRun++;
+    renderAdminReport(adminReportLast.data);
+    loadAdminPwaReport();
+    return;
+  }
   adminReportBusy = true;
   const refreshBtn = document.getElementById('adminRefreshBtn');
   if (refreshBtn) refreshBtn.disabled = true;
   host.innerHTML = '<div class="empty-state">טוען את נתוני הפלטפורמה…</div>';
 
-  const { data, error } = await sb.rpc('platform_admin_monthly_report', { p_months: adminReportMonths });
+  const { data, error } = await sb.rpc('platform_admin_monthly_report', { p_months: months });
 
   adminReportBusy = false;
   if (refreshBtn) refreshBtn.disabled = false;
@@ -5110,6 +5350,8 @@ async function loadAdminReport(){
     return;
   }
 
+  adminReportLast = { months, data: data || {} };
+  adminReportRun++;
   renderAdminReport(data || {});
   loadAdminPwaReport();
 }
@@ -5124,8 +5366,8 @@ async function loadAdminReport(){
    ה-CRM (שאינו טוען את events.js במכוון). המספר כאן יהיה תמיד **גבוה
    יותר**, והוא הנכון מבין השניים לשאלה "כמה התקינו".
 
-   חלון הזמן נגזר מבורר החודשים של הפאנל, כדי שלא יהיה בורר שני שאומר
-   משהו אחר על אותו מסך. הפרטים: docs/pwa-install.md */
+   חלון הזמן הוא בורר התקופה המשותף (adminPeriodDays), כדי שלא יהיה בורר
+   שני שאומר משהו אחר על אותו מסך. הפרטים: docs/pwa-install.md */
 const PWA_MODE_LABELS = {
   'prompt':     'אנדרואיד / כרום',
   'samsung':    'אנדרואיד - סמסונג (הופנה לכרום)',
@@ -5138,10 +5380,12 @@ const PWA_MODE_LABELS = {
 
 async function loadAdminPwaReport(){
   const host = document.getElementById('adminReport');
+  const run = adminReportRun;
   if (!host) return;
 
   const { data, error } = await sb.rpc('platform_pwa_report',
-    { p_days: adminReportMonths * 30 });
+    { p_days: adminPeriodDays() });
+  if (run !== adminReportRun) return;   // הוחלפה תקופה, ותור אחר כבר מצייר
 
   const block = admBlock('האפליקציה במסך הבית (PWA)',
     'כמה אנשים ראו את ההצעה להתקין וכמה הגיעו עד הסוף. נספר במסד שלנו ולא ב-GA4, ולכן כולל גם גולשים עם חוסם פרסומות וגם התקנות מתוך ה-CRM.');
@@ -5231,8 +5475,8 @@ async function loadAdminPwaReport(){
 
   host.appendChild(block);
   dashPanelsMeasure();
-  loadAdminSearchReport().then(loadAdminSearchLearning).then(loadAdminAreaMisses)
-    .then(loadAdminWordMisses).then(loadAdminGabrielaReport);
+  loadAdminSearchReport(run).then(() => loadAdminSearchLearning(run)).then(() => loadAdminAreaMisses(run))
+    .then(() => loadAdminWordMisses(run)).then(() => loadAdminGabrielaReport(run));
 }
 
 /* ---------- מה מחפשים באתר ----------
@@ -5253,12 +5497,14 @@ const SEARCH_SOURCE_LABELS = {
   'bar':      'מסלול גיבוי (המשפט נחסם)',
 };
 
-async function loadAdminSearchReport(){
+// run: מספר הציור שבו התחיל השרשור (loadAdminPwaReport)
+async function loadAdminSearchReport(run){
   const host = document.getElementById('adminReport');
   if (!host) return;
 
   const { data, error } = await sb.rpc('platform_search_report',
-    { p_days: adminReportMonths * 30 });
+    { p_days: adminPeriodDays() });
+  if (run !== adminReportRun) return;   // הוחלפה תקופה, ותור אחר כבר מצייר
 
   const block = admBlock('מה מחפשים באתר',
     'כל חיפוש באתר, נספר במסד שלנו ולא ב-GA4. השתיים שמובילות לפעולה הן "חיפשו ולא מצאו" ו"תוצאה אחת בלבד": הן מראות איזה מלאי חסר.');
@@ -5422,11 +5668,13 @@ function gabDayLabel(day){
    (area_alias_approve), ומאותו רגע האתר, שני הבוטים ושיוך העסקאות מזהים
    את השם. "דחייה" (רחוב, טעות הקלדה, לא מקום) מוציאה אותו מהרשימה. שום דבר
    כאן אינו נכתב מעצמו - ההצעה היא רק ברירת המחדל בבורר. */
-async function loadAdminAreaMisses(){
+// run: מספר הציור שבו התחיל השרשור (loadAdminPwaReport)
+async function loadAdminAreaMisses(run){
   const host = document.getElementById('adminReport');
   if (!host) return;
 
-  const { data, error } = await sb.rpc('area_miss_report', { p_days: adminReportMonths * 30 });
+  const { data, error } = await sb.rpc('area_miss_report', { p_days: adminPeriodDays() });
+  if (run !== adminReportRun) return;   // הוחלפה תקופה, ותור אחר כבר מצייר
   const block = admBlock('שמות שלא זוהו',
     'שמות מקום שגולשים כתבו באתר או לגבריאלה, ושאינם שכונה או כינוי שאנחנו מכירים - ולכן החיפוש התעלם מהם. אישור ככינוי של שכונה מלמד את האתר ואת גבריאלה לזהות אותו מעכשיו.');
 
@@ -5536,11 +5784,13 @@ function learnDemandText(d){
   return parts.join(' · ');
 }
 
-async function loadAdminSearchLearning(){
+// run: מספר הציור שבו התחיל השרשור (loadAdminPwaReport)
+async function loadAdminSearchLearning(run){
   const host = document.getElementById('adminReport');
   if (!host) return;
 
-  const { data, error } = await sb.rpc('search_learning_report', { p_days: adminReportMonths * 30 });
+  const { data, error } = await sb.rpc('search_learning_report', { p_days: adminPeriodDays() });
+  if (run !== adminReportRun) return;   // הוחלפה תקופה, ותור אחר כבר מצייר
   const block = admBlock('מה לומדים מהחיפושים',
     'מה גבריאלה התבקשה למצוא ולא היה במלאי, ומה אנשים עשו אחרי שקיבלו תוצאות - אצלה ובאתר. "ביקוש בלי מלאי" הוא רשימת הנכסים שכדאי להשיג.');
 
@@ -5610,11 +5860,13 @@ async function loadAdminSearchLearning(){
    גבריאלה לא הכירו. **אין כאן "אישור"** כמו בשמות המקום: מילה חדשה היא כלל
    בליבת החיפוש (‏assets/search-core.js) ונכנסת ב-PR. "הוסר" מוציא אותה מהרשימה
    - כשנוספה, או כשאינה בקשה. ‏docs/search-core.md. */
-async function loadAdminWordMisses(){
+// run: מספר הציור שבו התחיל השרשור (loadAdminPwaReport)
+async function loadAdminWordMisses(run){
   const host = document.getElementById('adminReport');
   if (!host) return;
 
-  const { data, error } = await sb.rpc('search_word_miss_report', { p_days: adminReportMonths * 30 });
+  const { data, error } = await sb.rpc('search_word_miss_report', { p_days: adminPeriodDays() });
+  if (run !== adminReportRun) return;   // הוחלפה תקופה, ותור אחר כבר מצייר
   const block = admBlock('מילים שלא זוהו',
     'מאפיינים וסוגי נכס שגולשים ביקשו באתר או מגבריאלה ואין לנו איך לסנן לפיהם - ולכן החיפוש נעשה בלעדיהם. מילה שחוזרת היא בקשה להוסיף אותה לחיפוש (שינוי קוד בליבת החיפוש).');
 
@@ -5663,12 +5915,14 @@ async function loadAdminWordMisses(){
   dashPanelsMeasure();
 }
 
-async function loadAdminGabrielaReport(){
+// run: מספר הציור שבו התחיל השרשור (loadAdminPwaReport)
+async function loadAdminGabrielaReport(run){
   const host = document.getElementById('adminReport');
   if (!host) return;
 
   const { data, error } = await sb.rpc('platform_gabriela_report',
-    { p_days: adminReportMonths * 30 });
+    { p_days: adminPeriodDays() });
+  if (run !== adminReportRun) return;   // הוחלפה תקופה, ותור אחר כבר מצייר
 
   const block = admBlock('פניות לגבריאלה מהאתר',
     'כמה פונים שאינם סוכנים פתחו שיחה עם גבריאלה בוואטסאפ בכל יום, וכמה מהם הגיעו מכפתור באתר. נספר במסד לפי ההודעה שהגיעה בפועל, ולא לפי לחיצה ב-GA4. מי שכתב/ה כמה הודעות נספר/ת פעם אחת.');
@@ -5824,11 +6078,7 @@ function renderAdminReport(report){
   const totals = report.totals || {};
   const queue  = report.untreated || {};
 
-  const stamp = document.getElementById('adminStamp');
-  if (stamp && report.generated_at){
-    stamp.textContent = 'עודכן ' + new Date(report.generated_at)
-      .toLocaleString('he-IL', { dateStyle:'short', timeStyle:'short' });
-  }
+  admStamp(document.getElementById('adminStamp'), report.generated_at);
 
   /* ---- 1. ארבעת המספרים של החודש ---- */
   const tiles = admEl('div', 'adm-tiles');
@@ -5940,6 +6190,9 @@ function renderAdminReport(report){
     ['פילוח מסלולים',            Tiers.label('free') + ' ' + admInt(totals.tier_free) +
                                  ' · ' + Tiers.label('mid') + ' ' + admInt(totals.tier_mid) +
                                  ' · ' + Tiers.label('premium') + ' ' + admInt(totals.tier_premium)],
+    // ‏paying / on_promo - מילון המדדים (20280427090000); עד שהוא רץ, השורה לא מוצגת
+    ...(totals.paying != null ? [['מנויים בתשלום', admInt(totals.paying)
+      + (totals.on_promo != null ? ' · בהטבת ההשקה ' + admInt(totals.on_promo) : '')]] : []),
     ['יועצי משכנתאות רשומים',    admInt(totals.mortgage_advisors)],
     ['הזמנות סוכנים פתוחות',     admInt(totals.pending_invitations)],
     ['נכסים פעילים באתר',        admInt(totals.properties_active) + ' מתוך ' + admInt(totals.properties_total)],
@@ -6009,17 +6262,6 @@ function admQueueTotal(queue){
   return ADM_QUEUE.reduce((sum, item) => sum + (Number(queue[item.key]) || 0), 0);
 }
 
-/* ‏#dashPanelAdmin ולא ‏.adm-range לבדו: פאנל הלידים משתמש באותו רכיב בורר
-   בדיוק, ובורר לא מתוחם היה מסמן את הכפתור הנכון בשני הפאנלים וטוען את
-   הדוח הלא נכון. */
-document.querySelectorAll('#dashPanelAdmin .adm-range button').forEach(btn=>{
-  btn.addEventListener('click', ()=>{
-    adminReportMonths = Number(btn.dataset.months) || 6;
-    document.querySelectorAll('#dashPanelAdmin .adm-range button')
-      .forEach(b => b.classList.toggle('is-on', b === btn));
-    loadAdminReport();
-  });
-});
 document.getElementById('adminRefreshBtn').addEventListener('click', loadAdminReport);
 
 /* ---------- ייצוא פניות היריד (CSV) ----------
@@ -6282,7 +6524,6 @@ function lxStackChart(trend){
   return wrap;
 }
 
-let leadReportDays = 30;
 let leadReportBusy = false;
 
 async function loadLeadReport(){
@@ -6293,7 +6534,7 @@ async function loadLeadReport(){
   if (refreshBtn) refreshBtn.disabled = true;
   host.innerHTML = '<div class="empty-state">טוען את נתוני הלידים…</div>';
 
-  const { data, error } = await sb.rpc('platform_lead_report', { p_days: leadReportDays });
+  const { data, error } = await sb.rpc('platform_lead_report', { p_days: adminPeriodDays() });
 
   leadReportBusy = false;
   if (refreshBtn) refreshBtn.disabled = false;
@@ -6331,11 +6572,7 @@ function renderLeadReport(report){
   const trend    = Array.isArray(report.trend)      ? report.trend      : [];
   const agencies = Array.isArray(report.agencies)   ? report.agencies   : [];
 
-  const stamp = document.getElementById('leadStamp');
-  if (stamp && report.generated_at){
-    stamp.textContent = 'עודכן ' + new Date(report.generated_at)
-      .toLocaleString('he-IL', { dateStyle:'short', timeStyle:'short' });
-  }
+  admStamp(document.getElementById('leadStamp'), report.generated_at);
 
   const leads   = Number(totals.leads) || 0;
   const routed  = (Number(totals.assigned) || 0) + (Number(totals.shelf) || 0);
@@ -6602,14 +6839,6 @@ function renderLeadReport(report){
   dashPanelsMeasure();
 }
 
-document.querySelectorAll('#leadRange button').forEach(btn=>{
-  btn.addEventListener('click', ()=>{
-    leadReportDays = Number(btn.dataset.days) || 30;
-    document.querySelectorAll('#leadRange button')
-      .forEach(b => b.classList.toggle('is-on', b === btn));
-    loadLeadReport();
-  });
-});
 document.getElementById('leadRefreshBtn').addEventListener('click', loadLeadReport);
 
 /* ==========================================================================
@@ -6636,7 +6865,6 @@ const OPS_AREA_LABELS = {
   cost:        'משאבים',
 };
 
-let opsReportDays = 30;
 let opsReportBusy = false;
 
 async function loadOpsReport(){
@@ -6647,7 +6875,7 @@ async function loadOpsReport(){
   if (refreshBtn) refreshBtn.disabled = true;
   host.innerHTML = '<div class="empty-state">טוען את מצב המערכת…</div>';
 
-  const { data, error } = await sb.rpc('platform_ops_report', { p_days: opsReportDays });
+  const { data, error } = await sb.rpc('platform_ops_report', { p_days: adminPeriodDays() });
 
   opsReportBusy = false;
   if (refreshBtn) refreshBtn.disabled = false;
@@ -6679,10 +6907,7 @@ function renderOpsReport(report){
   const findings = Array.isArray(report.findings) ? report.findings : [];
   const resolved = Array.isArray(report.resolved) ? report.resolved : [];
 
-  const stampEl = document.getElementById('opsStamp');
-  if (stampEl) stampEl.textContent = report.generated_at
-    ? 'עודכן ' + new Date(report.generated_at).toLocaleString('he-IL')
-    : '';
+  admStamp(document.getElementById('opsStamp'), report.generated_at);
 
   /* ---- רצועת הסריקה האחרונה ----
      ראשונה על המסך בכוונה. סוכן שהפסיק לרוץ מציג בדיוק אותו מסך כמו
@@ -6888,14 +7113,6 @@ function opsItem(f){
   return item;
 }
 
-document.querySelectorAll('#opsRange button').forEach(btn=>{
-  btn.addEventListener('click', ()=>{
-    opsReportDays = Number(btn.dataset.days) || 30;
-    document.querySelectorAll('#opsRange button')
-      .forEach(b => b.classList.toggle('is-on', b === btn));
-    loadOpsReport();
-  });
-});
 document.getElementById('opsRefreshBtn').addEventListener('click', loadOpsReport);
 
 /* ==========================================================================
@@ -6951,7 +7168,8 @@ const INV_GROUPS = [
     fields: [
       ['agencies', 'משרדים'], ['agencies_new', 'משרדים שהצטרפו בחלון'],
       ['agents', 'סוכנים פעילים'], ['agents_new', 'סוכנים שהצטרפו בחלון'],
-      ['paying', 'במסלול בתשלום'], ['license_verified', 'רישיון מאומת'],
+      ['paying', 'במסלול בתשלום'], ['on_promo', 'בהטבת ההשקה'],
+      ['license_verified', 'רישיון מאומת'],
       ['agents_onboarded', 'השלימו הקמה'], ['agents_closed', 'חשבונות שנסגרו'],
       ['mortgage_advisors', 'יועצי משכנתאות'], ['developers', 'יזמים'],
       ['platform_admins', 'מנהלי פלטפורמה'],
@@ -6960,6 +7178,7 @@ const INV_GROUPS = [
     note: 'כל מה שמגיע מצד המחפשים - בכל הערוצים.',
     fields: [
       ['leads', 'לידים בסך הכול'], ['leads_new', 'לידים בחלון'],
+      ['leads_new_board', 'מהם ממודעות ביד2 ובמדלן'],
       ['leads_open', 'לידים שלא נפתחו'], ['mortgage_leads', 'לידי משכנתא'],
       ['project_leads', 'לידי פרויקטים'], ['rss_leads', 'לידים ממנוע ה-RSS'],
       ['rss_leads_sold', 'לידי RSS שנמכרו'], ['saved_searches', 'חיפושים שמורים פעילים'],
@@ -7004,7 +7223,6 @@ const INV_GROUPS = [
     ] },
 ];
 
-let invReportDays = 30;
 let invReportBusy = false;
 
 async function loadInventoryReport(){
@@ -7016,7 +7234,7 @@ async function loadInventoryReport(){
   host.innerHTML = '<div class="empty-state">טוען את מצבת המערכת…</div>';
 
   const { data, error } = await sb.rpc('platform_inventory_report',
-    { p_days: invReportDays });
+    { p_days: adminPeriodDays() });
 
   invReportBusy = false;
   if (refreshBtn) refreshBtn.disabled = false;
@@ -7042,10 +7260,7 @@ function renderInventoryReport(report){
   host.innerHTML = '';
 
   const days = Number(report.window_days) || 30;
-  const stampEl = document.getElementById('invStamp');
-  if (stampEl) stampEl.textContent = report.generated_at
-    ? 'נכון ל-' + new Date(report.generated_at).toLocaleString('he-IL')
-    : '';
+  admStamp(document.getElementById('invStamp'), report.generated_at);
 
   /* ארבעה מספרי כותרת — אלה שנשאלים בפועל כשמישהו שואל "מה יש לכם" */
   const props  = report.properties    || {};
@@ -7170,14 +7385,6 @@ const INV_VALUE_LABELS = {
   apartment: 'דירה', house: 'בית', penthouse: 'פנטהאוז',
 };
 
-document.querySelectorAll('#invRange button').forEach(btn=>{
-  btn.addEventListener('click', ()=>{
-    invReportDays = Number(btn.dataset.days) || 30;
-    document.querySelectorAll('#invRange button')
-      .forEach(b => b.classList.toggle('is-on', b === btn));
-    loadInventoryReport();
-  });
-});
 document.getElementById('invRefreshBtn').addEventListener('click', loadInventoryReport);
 
 /* ==========================================================================
@@ -7212,7 +7419,9 @@ const COST_SERVICE_OF = new Map(COST_SERVICES.map(s => [s.key, s]));
 const COST_SOURCE_LABEL = { mail: 'מייל', manual: 'ידני', backfill: 'ייבוא' };
 const COST_RATE_KEY = 'shuk_costs_usd_ils';
 
-let costsPeriod = 'month';
+/* העלויות עובדות בתקופה המשותפת (adminPeriod), אלא אם נבחרה אחת משתי
+   התקופות שרק להן יש: 'last' (חודש קודם) או 'custom' (טווח חופשי). */
+let costsLocal = null;
 let costsBusy = false;
 let costsLast = null;      // הדוח האחרון, לבנייה מחדש כשהשער משתנה
 let costsEditId = null;
@@ -7273,20 +7482,27 @@ function costsRangeOf(period){
     return { from: f, to: t, prevFrom: costYmd(pFrom), prevTo: costYmd(pTo),
              label: f + ' עד ' + t, prevLabel: 'התקופה הקודמת' };
   }
+  // 7 / 30 / 90 / 365 יום מתגלגלים - אותו חישוב כמו בקמפיינים (adsRange)
+  const days = Number(period);
+  if (days){
+    const r = adsRange(days);
+    return { from: r.from, to: r.to, prevFrom: r.prevFrom, prevTo: r.prevTo,
+             label: ADMIN_PERIODS.find(p => p.key === period).label, prevLabel: 'התקופה שלפני' };
+  }
   if (period === 'last'){
     return { from: costYmd(ms(-1)), to: costYmd(me(-1)), prevFrom: costYmd(ms(-2)), prevTo: costYmd(me(-2)),
              label: admMonthLabel(costYmd(ms(-1)).slice(0, 7)), prevLabel: admMonthLabel(costYmd(ms(-2)).slice(0, 7)) };
   }
-  const n = period === 'month' ? 1 : (Number(period) || 1);
-  return { from: costYmd(ms(-(n - 1))), to: costYmd(now), prevFrom: costYmd(ms(-(2 * n - 1))), prevTo: costYmd(me(-n)),
-           label: n === 1 ? admMonthLabel(costYmd(now).slice(0, 7)) + ' (עד היום)' : n + ' חודשים אחרונים',
-           prevLabel: n === 1 ? admMonthLabel(costYmd(ms(-1)).slice(0, 7)) : n + ' החודשים שלפני' };
+  // 'month': מתחילת החודש עד היום, מול החודש הקודם כולו
+  return { from: costYmd(ms(0)), to: costYmd(now), prevFrom: costYmd(ms(-1)), prevTo: costYmd(me(-1)),
+           label: admMonthLabel(costYmd(now).slice(0, 7)) + ' (עד היום)',
+           prevLabel: admMonthLabel(costYmd(ms(-1)).slice(0, 7)) };
 }
 
 async function loadCostsReport(){
   const host = document.getElementById('costsReport');
   if (!host || costsBusy) return;
-  const range = costsRangeOf(costsPeriod);
+  const range = costsRangeOf(costsLocal || adminPeriod);
   if (!range){
     host.innerHTML = '';
     host.appendChild(admEl('div', 'empty-state', 'בחרו תאריך התחלה ותאריך סיום.'));
@@ -7358,10 +7574,7 @@ function renderCostsReport(){
   const sumIls = rows => rows.filter(counted).reduce((s, r) => s + costToIls(r.amount, r.currency), 0);
   const sumCur = (rows, c) => rows.filter(r => counted(r) && r.currency === c).reduce((s, r) => s + Number(r.amount), 0);
 
-  const stampEl = document.getElementById('costsStamp');
-  if (stampEl) stampEl.textContent = report.generated_at
-    ? 'עודכן ' + new Date(report.generated_at).toLocaleString('he-IL')
-    : '';
+  admStamp(document.getElementById('costsStamp'), report.generated_at);
 
   /* ---- 1. ארבעת המספרים ---- */
   const totalNow = sumIls(cur) + adsNow, totalPrev = sumIls(prev) + adsBefore;
@@ -7581,6 +7794,7 @@ const AI_FEATURES = {
   transcribe:        { label: 'תמלול הקלטות', sub: 'שיחות והודעות קוליות', unit: 'להקלטה' },
   image_classify:    { label: 'סיווג תמונות', sub: 'תמונות נכסים', unit: 'לתמונה' },
   image_visualize:   { label: 'הדמיות', sub: 'שיפוץ והלבשת בית', unit: 'להדמיה' },
+  tour_upgrade:      { label: 'חבילת סיורים', sub: 'שדרוג פנורמה לצילום', unit: 'לפנורמה' },
   image_declutter:   { label: 'ניקוי ריהוט', sub: 'עורך התמונות, Elite', unit: 'לתמונה' },
   image_tidy:        { label: 'סידור הבית', sub: 'עורך התמונות, Elite', unit: 'לתמונה' },
   showcase_branding: { label: 'בדיקת לוגו בתמונה', sub: 'המיניסייט ללקוח/ה', unit: 'לתמונה' },
@@ -7742,21 +7956,25 @@ async function costsDelete(row){
   loadCostsReport();
 }
 
-document.querySelectorAll('#costsRange button').forEach(btn=>{
-  btn.addEventListener('click', ()=>{
-    costsPeriod = btn.dataset.period || 'month';
-    document.querySelectorAll('#costsRange button')
-      .forEach(b => b.classList.toggle('is-on', b === btn));
-    const custom = document.getElementById('costsCustom');
-    custom.hidden = costsPeriod !== 'custom';
-    if (costsPeriod === 'custom'){
-      const f = document.getElementById('costsFrom'), t = document.getElementById('costsTo');
-      if (!t.value) t.value = costYmd(new Date());
-      if (!f.value){ const d = new Date(); d.setMonth(d.getMonth() - 1); f.value = costYmd(d); }
-    }
-    loadCostsReport();
-  });
+/* כפתורי התקופה המשותפת בפאנל מטופלים ב-adminPeriodSet; כאן רק שני הכפתורים
+   שיש רק לעלויות (חודש קודם, טווח). */
+document.getElementById('costsRange').addEventListener('click', (e)=>{
+  const btn = e.target.closest('button[data-period]');
+  if (!btn) return;
+  costsSetLocal(btn.dataset.period);
 });
+function costsSetLocal(period){
+  costsLocal = period;
+  adminPeriodRender();
+  const custom = document.getElementById('costsCustom');
+  custom.hidden = period !== 'custom';
+  if (period === 'custom'){
+    const f = document.getElementById('costsFrom'), t = document.getElementById('costsTo');
+    if (!t.value) t.value = costYmd(new Date());
+    if (!f.value){ const d = new Date(); d.setMonth(d.getMonth() - 1); f.value = costYmd(d); }
+  }
+  loadCostsReport();
+}
 document.getElementById('costsCustomGo').addEventListener('click', loadCostsReport);
 document.getElementById('costsRefreshBtn').addEventListener('click', loadCostsReport);
 document.getElementById('costsAddBtn').addEventListener('click', ()=> costsOpenForm(null));
@@ -7767,10 +7985,19 @@ async function loadArticlesAdmin(){
   const listEl = document.getElementById('articlesAdminList');
   listEl.innerHTML = '<div class="empty-state">טוען…</div>';
 
-  const { data, error } = await sb
-    .from('articles')
-    .select('id, slug, title, subtitle, category, cover_url, body, author_name, status, published_at, updated_at')
-    .order('updated_at', { ascending:false });
+  await ensureArticleMarkets();
+  const articleCols = 'id, slug, title, subtitle, category, cover_url, body, author_name, status, published_at, updated_at';
+  const listQuery = (cols) => sb.from('articles').select(cols).order('updated_at', { ascending:false });
+  let data = null, error = null;
+  if (articleMultiKnown){
+    ({ data, error } = await listQuery(articleCols + ', market_slug, is_all_markets, article_markets(market_slug)'));
+    if (error && articleMultiMissing(error)){
+      articleMultiKnown = false;
+      error = null;
+    }
+  }
+  if (!articleMultiKnown) ({ data, error } = await listQuery(articleCols + ', market_slug'));
+  syncArticleMarketPicker();
 
   if (error){
     // 42P01 = הטבלה לא קיימת עדיין — כלומר המיגרציה טרם הורצה בפרויקט
@@ -7815,6 +8042,13 @@ async function loadArticlesAdmin(){
       cat.textContent = article.category;
       head.appendChild(cat);
     }
+    const markets = articleMarketsOf(article);
+    (markets.all ? ['כל השווקים'] : markets.slugs.map(articleMarketLabel)).forEach(text => {
+      const mkt = document.createElement('span');
+      mkt.style.cssText = 'font-size:.66rem;font-weight:800;background:var(--paper);color:var(--ink-soft);padding:2px 7px;border-radius:5px';
+      mkt.textContent = text;
+      head.appendChild(mkt);
+    });
     row.appendChild(head);
 
     if (article.subtitle){
@@ -8157,6 +8391,42 @@ async function loadAllNeighborhoods(){
     marketCityMap = new Map((mc || []).map(r => [r.city_id, r.market_slug]));
   }
 }
+
+/* סמל הבית בכותרת (.crm-home) מוביל לדף השוק של המשרד - סוכן/ת בטבריה
+   ל-/tiberias, ובעפולה ל-"/". שוק שעוד לא באוויר, משרד בלי שוק או בלי
+   עיר, סוכן/ת בלי משרד, וכשל בשאילתת העיר - שוק ברירת המחדל.
+   ‏"/" לבדו אינו מספיק: ה-edge מפנה אותו לפי עוגיית השוק
+   האחרון (`shuk_market`, ‏search-pages.ts), וביקור אחד ב-/tiberias שמר
+   אותה - כך סוכן/ת מעפולה נשלח/ה לטבריה. לכן הלחיצה כותבת את העוגייה
+   לשוק של הסוכן/ת לפני הניווט, באותה צורה כמו `writeMarketCookie` ב-
+   assets/city-context.js. לא `/?region=`: ‏Netlify מחזיר את ה-query
+   להפניה שאין לה, ו-`/?region=afula-emek` נכנס ללולאה. בכל כשל הקישור
+   נשאר "/". docs/regional-pages.md */
+function pointSiteLinkToMarket(slug){
+  crmNeedThen('markets', () => {
+    const M = window.ShukMarkets;
+    if (!M) return;
+    const own = slug ? M.bySlug(slug) : null;
+    const m = own && own.live && own.path ? own : M.defaultMarket();
+    if (!m || !m.path) return;
+    document.querySelectorAll('a.crm-home').forEach(a => {
+      a.href = m.path;
+      a.dataset.market = m.slug;
+    });
+  });
+}
+function rememberSiteMarket(e){
+  // ‏auxclick נורה גם בלחיצה ימנית (פתיחת תפריט) - רק כפתור אמצעי מנווט.
+  if (e.type === 'auxclick' && e.button !== 1) return;
+  const a = e.target.closest && e.target.closest('a.crm-home[data-market]');
+  if (!a || !/^[a-z0-9-]+$/.test(a.dataset.market)) return;
+  try {
+    document.cookie = 'shuk_market=' + encodeURIComponent(a.dataset.market + '|choice') +
+      '; Max-Age=31536000; Path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+  } catch {}
+}
+document.addEventListener('click', rememberSiteMarket);
+document.addEventListener('auxclick', rememberSiteMarket);
 
 /* השוק של הסוכן/ת: לפי העיר של המשרד. משרד בלי עיר רשומה (או עיר שאינה
    בשום שוק) - שוק ברירת המחדל, כמו שדף הבית עושה לגולש/ת בלי מיקום. */
@@ -10015,7 +10285,7 @@ function ethicsNeedsGate(agent){
 let gateMode = { needsLicense:false, needsName:false, agencyName:'', displayName:'' };
 
 function showEthicsGate(mode = {}){
-  gateMode = { needsLicense:false, needsName:false, agencyName:'', displayName:'', ...mode };
+  gateMode = { needsLicense:false, needsName:false, agencyName:'', displayName:'', inviteMismatch:false, ...mode };
 
   const list = document.getElementById('gateClauses');
   if (!list.children.length){
@@ -10028,10 +10298,21 @@ function showEthicsGate(mode = {}){
 
   document.getElementById('gateProfile').style.display = gateMode.needsLicense ? 'block' : 'none';
   document.getElementById('gateNameField').style.display = gateMode.needsName ? 'block' : 'none';
-  document.getElementById('gateSub').textContent = gateMode.needsLicense
-    ? (gateMode.agencyName ? 'ההזמנה למשרד ' + gateMode.agencyName + ' ממתינה לך. ' : '') +
-      'נותרו מספר הרישיון ואישור הקוד האתי - וזהו, אפשר להתחיל לעבוד.'
-    : 'לפני הכניסה - אישור הקוד האתי של הפלטפורמה. זהו התנאי להצגת תו האיכות בדף שלך ובמודעות הנכסים, והוא נחתם אישית על ידך בלבד.';
+  const toAgency = gateMode.agencyName ? ' למשרד ' + gateMode.agencyName : '';
+  let gateSub;
+  if (gateMode.inviteMismatch){
+    // הקישור נפתח בכתובת אחרת מזו שאליה ההזמנה נשלחה (‏join-agency, ‏3א):
+    // המספר שיימסר כאן פותח בקשה למנהל/ת, ולא מחבר מיד.
+    gateSub = 'ההזמנה' + toAgency + ' נשלחה לכתובת מייל אחרת מזו שאיתה נכנסת. ' +
+      'הכי מהיר: לצאת ולהיכנס עם הכתובת שהוזמנה. ' +
+      'אפשר גם למסור כאן את מספר הרישיון, ומנהל/ת המשרד יתבקש/תתבקש לאשר את החיבור.';
+  } else if (gateMode.needsLicense){
+    gateSub = (toAgency ? 'ההזמנה' + toAgency + ' ממתינה לך. ' : '') +
+      'נותרו מספר הרישיון ואישור הקוד האתי - וזהו, אפשר להתחיל לעבוד.';
+  } else {
+    gateSub = 'לפני הכניסה - אישור הקוד האתי של הפלטפורמה. זהו התנאי להצגת תו האיכות בדף שלך ובמודעות הנכסים, והוא נחתם אישית על ידך בלבד.';
+  }
+  document.getElementById('gateSub').textContent = gateSub;
 
   document.getElementById('gateConsent').checked = false;
   document.getElementById('gateFeedback').textContent = '';
@@ -10059,6 +10340,7 @@ async function acceptEthicsFor(memberId){
 const GATE_LICENSE_ERRORS = {
   invalid_license: 'מספר הרישיון אינו תקין - ספרות בלבד, בין 3 ל-9.',
   license_in_use:  'מספר הרישיון הזה כבר רשום אצל סוכן/ת אחר/ת במערכת. אם זה שלך - פנו אלינו.',
+  license_mismatch:'מספר הרישיון אינו תואם את הרישיון שעל הכרטיס שאליו הוזמנת.',
 };
 
 document.getElementById('gateAcceptBtn').addEventListener('click', async ()=>{
@@ -10113,6 +10395,14 @@ document.getElementById('gateAcceptBtn').addEventListener('click', async ()=>{
       if (GATE_LICENSE_ERRORS[data.error]) return fail(GATE_LICENSE_ERRORS[data.error]);
       if (data.status === 'invite_invalid'){
         return fail(INVITE_INVALID_TEXT[data.reason] || INVITE_INVALID_TEXT.not_found);
+      }
+      // הקישור נפתח בכתובת אחרת מזו שהוזמנה: המספר נמסר, ובמקום שיוך נפתחה
+      // בקשה למנהל/ת המשרד (‏join-agency, שלב 3א).
+      if (data.status === 'claim_pending'){
+        clearInviteToken();
+        const { data: { user } } = await sb.auth.getUser();
+        showClaimPendingScreen(user, data.agency_name, { inviteMismatch: data.via === 'invite_mismatch' });
+        return;
       }
       if (data.status !== 'joined' && data.status !== 'member'){
         return fail('החיבור לכרטיס לא הצליח: ' + heErr(data.detail || data.error || 'שגיאה לא צפויה'));
@@ -11021,6 +11311,40 @@ document.addEventListener('keydown', e=>{
   if (e.key === 'Escape' && caModal.style.display !== 'none') closeCaModal();
 });
 
+/* רשימת הסיבות מהמסד, דרך assets/closure-reasons.js (אותו טוען של חברה יזמית ובעל/ת מקצוע), כשהמקטע
+   נפתח - לא בטעינת ה-CRM. עד שהיא מגיעה, ובכל כשל, מוצג הגיבוי שב-crm.html (#closureWhyList). */
+document.getElementById('accCloseAccount')?.addEventListener('toggle', e => {
+  if (e.target.open) crmNeedThen('closureReasons', () => typeof ClosureReasons !== 'undefined' && ClosureReasons.load(document.getElementById('closureWhyList'), sb));
+});
+
+/* הסיבות נשלחות כקודים (reason_codes), והמסד בונה מהם את "סיבות: ... | פירוט: ..." בנוסח המאושר,
+   להתראה למנהלים וליומן (20280415090000). reason עדיין נושא גם את הנוסח המלא: האתר עולה לפני
+   המיגרציה ולפני close-account החדשה, והישנה מכירה רק אותו. החדשה מורידה ממנו את "סיבות:" כשיש
+   קודים (closureReason ב-close-account). אחרי שבוע אפשר לשלוח כאן רק את הפירוט. */
+function closureWhyChecked(){
+  return Array.from(document.querySelectorAll('input[name="closureWhy"]:checked'));
+}
+function closureReasonText(){
+  const why = closureWhyChecked().map(i => i.nextElementSibling.textContent.trim());
+  const more = document.getElementById('closureReason').value.trim();
+  return [why.length ? 'סיבות: ' + why.join('; ') : '', more ? 'פירוט: ' + more : '']
+    .filter(Boolean).join(' | ') || null;
+}
+
+/* ההצעה לשיפור נכנסת לרשימה של מנהלי הפלטפורמה לפני המחיקה: אחריה אין
+   משתמש/ת שה-RLS מזהה. כשל אינו עוצר את המחיקה, ואותו נוסח לא נשלח פעמיים
+   כשמנסים שוב אחרי כשל. */
+let closureSuggestSent = '';
+async function sendClosureSuggestion(){
+  const body = document.getElementById('closureSuggest').value.trim();
+  if (body.length < 3 || body === closureSuggestSent || !currentAgent) return;
+  const { error } = await sb.from('improvement_suggestions').insert({
+    agent_id: currentAgent.id, body, screen: 'מחיקת החשבון',
+  });
+  if (error) console.warn('closure suggestion not saved', error);
+  else closureSuggestSent = body;
+}
+
 document.getElementById('caConfirm').addEventListener('click', async ()=>{
   const btn = document.getElementById('caConfirm');
   const modalFeedback = document.getElementById('caModalFeedback');
@@ -11028,12 +11352,14 @@ document.getElementById('caConfirm').addEventListener('click', async ()=>{
   modalFeedback.style.color = 'var(--ink-soft)';
   modalFeedback.textContent = 'מוחקים…';
 
+  await sendClosureSuggestion();
   const { ok, data } = await callCloseAccount({
     action: 'request',
     account: 'agent',
     when: caWhenNow() ? 'now' : 'period_end',
     confirm: CLOSE_PHRASE,
-    reason: (document.getElementById('closureReason').value || '').trim() || null,
+    reason: closureReasonText(),
+    reason_codes: closureWhyChecked().map(i => i.value),
   });
 
   if (!ok){
@@ -11449,6 +11775,9 @@ async function loadSubscriptionsAdmin(){
     { key: 'pending',         n: ov.pending,         label: 'בקשות פתוחות', urgent: true },
     { key: 'promo_ending_30', n: ov.promo_ending_30, label: 'הטבות שנגמרות החודש', hot: true },
     { key: 'promo_active',    n: ov.promo_active,    label: 'בתוך תקופת ההתנסות' },
+    // תשלום אמיתי בלבד, בלי ההטבה (docs/admin-metrics.md). ‏undefined עד
+    // שהמיגרציה 20280427090000 רצה, ואז הכפתור לא מוצג
+    ...(ov.paying != null ? [{ key: 'paying', n: ov.paying, label: 'בתשלום' }] : []),
     { key: 'premium',         n: ov.premium,         label: Tiers.label('premium') },
     { key: 'mid',             n: ov.mid,             label: Tiers.label('mid') },
     { key: 'free',            n: ov.free,            label: Tiers.label('free') },
@@ -11625,6 +11954,7 @@ const SUBS_BUCKET_WHAT = {
   premium:         () => 'במסלול ' + Tiers.label('premium'),
   promo_active:    () => 'בתוך תקופת ההתנסות',
   promo_ending_30: () => 'שתקופת ההתנסות שלהם נגמרת החודש',
+  paying:          () => 'שמשלמים על מסלול',
 };
 
 function subsStatButtons(){
@@ -12882,11 +13212,16 @@ async function loadTeam(agencyId, callerId, opts){
   // ‏team_id ו-is_active_agent (‏20270601130000, docs/teams.md) - עם נפילה
   // לשאילתה הקודמת בדקה שבין פרסום ה-HTML לריצת המיגרציה
   const MEMBER_COLS = 'id, display_name, role, tier, active, license_number, user_id, email, phone, released_at';
-  let [{ data: members, error }, teamsRes] = await Promise.all([
+  // מצב ההזמנה של כל כרטיס ממתין (תוקף, שליחה) - הטבלה אינה נקראת מהדפדפן,
+  // רק דרך הפונקציה (‏20280429090000). לפני שהמיגרציה רצה, או בכשל - בלי
+  // תגיות תוקף, ושאר הרשימה כרגיל.
+  let [{ data: members, error }, teamsRes, invitesRes] = await Promise.all([
     sb.from('agency_members').select(MEMBER_COLS + TEAM_COLUMNS)
       .eq('agency_id', agencyId).order('role', { ascending:false }),
     teamsLoad(agencyId),
+    sb.rpc('agency_pending_invites').then(r => r, () => ({ data:null })),
   ]);
+  const inviteExpiry = Object.fromEntries((invitesRes?.data || []).map(i => [i.member_id, i.expires_at]));
   if (typeof teamsSchemaMissing === 'function' && teamsSchemaMissing(error)){
     ({ data: members, error } = await sb.from('agency_members').select(MEMBER_COLS)
       .eq('agency_id', agencyId).order('role', { ascending:false }));
@@ -12947,7 +13282,11 @@ async function loadTeam(agencyId, callerId, opts){
     // מנותק/ת: המנהל/ת כבר השעה, והסוכן/ת עוד לא פתח/ה משרד משלו/ה. זהו
     // החלון היחיד שבו אפשר לבטל — ברגע שהמשרד נפתח השורה כבר לא כאן.
     const released = !!m.released_at;
-    const statusLabel = pending ? 'ממתין/ה' : released ? 'מנותק/ת' : (m.active ? 'פעיל' : 'לא פעיל');
+    // ההזמנה האחרונה שנשלחה לכרטיס ממתין: עד מתי הקישור תקף. קישור שפג אינו
+    // נפתח, ולכן הוא מסומן כאן - המנהל/ת שולח/ת מחדש לפני שהסוכן/ת נתקע/ת.
+    const invExp = pending ? inviteExpiry[m.id] : null;
+    const inviteExpired = !!invExp && new Date(invExp) <= new Date();
+    const statusLabel = pending ? (inviteExpired ? 'הקישור פג' : 'ממתין/ה') : released ? 'מנותק/ת' : (m.active ? 'פעיל' : 'לא פעיל');
     const el2 = document.createElement('div');
     el2.className = 'card lead-card';
     el2.innerHTML = `
@@ -12977,11 +13316,16 @@ async function loadTeam(agencyId, callerId, opts){
         // כשפותחים שדה עריכה. כרטיס בלי מספר אינו מציג תגית ריקה — ‏tagsHtml
         // מסנן, וכפתור הפעולה שמתחת ממילא אומר "הוספת נייד".
         m.phone && { text:'📱 ' + localPhone(m.phone) },
+        invExp && (inviteExpired
+          ? { text:'⏳ הקישור פג ' + hebDate(invExp), cls:'tag-warn' }
+          : { text:'⏳ הקישור בתוקף עד ' + hebDate(invExp) }),
         ...(typeof teamsMemberTags === 'function' ? teamsMemberTags(m, teamsCtx) : []),
       ])}
-      ${pending ? `<p style="font-size:.75rem;color:var(--ink-soft);line-height:1.5;margin:8px 0 0">
-        ההזמנה נשלחה ועדיין לא נענתה. אם הכתובת שגויה - כאן מתקנים ושולחים שוב.
-      </p>` : ''}
+      ${pending ? (inviteExpired
+        ? `<p style="font-size:.75rem;color:var(--brick);line-height:1.5;margin:8px 0 0">
+        תוקף הקישור פג והוא כבר לא נפתח. "שליחה מחדש" שולחת קישור חדש לשבעה ימים.</p>`
+        : `<p style="font-size:.75rem;color:var(--ink-soft);line-height:1.5;margin:8px 0 0">
+        ההזמנה נשלחה ועדיין לא נענתה. הקישור נפתח רק עם הכתובת שמעל. אם היא שגויה - כאן מתקנים ושולחים שוב.</p>`) : ''}
       ${released ? `<p style="font-size:.75rem;color:var(--brick);line-height:1.5;margin:8px 0 0">
         הושעה/תה מהמשרד ב-${esc(hebDate(m.released_at))}. בכניסה הבאה יתבקש/תתבקש לפתוח משרד משלו/ה,
         והנכסים${counts && counts.sale + counts.rent + counts.commercial > 0 ? ` (${counts.sale + counts.rent + counts.commercial})` : ''} יעברו איתו/ה.
@@ -13078,7 +13422,8 @@ async function loadClaimRequests(agencyId, callerId){
   if (!el) return;
   const { data: claims, error } = await sb
     .from('agency_member_claims')
-    .select('id, member_id, claim_email, claim_name, license_number, created_at')
+    // ‏`*`: העמודה `via` נוספת ב-20280429090000, והאתר עולה לפני המיגרציה
+    .select('*')
     .eq('agency_id', agencyId).eq('status', 'pending')
     .order('created_at', { ascending:true });
 
@@ -13093,6 +13438,9 @@ async function loadClaimRequests(agencyId, callerId){
   el.innerHTML = '';
   claims.forEach(c=>{
     const target = byId[c.member_id];
+    const unlinked = target && !target.user_id;
+    // רק בקשה שנפתחה מקישור הזמנה בכתובת אחרת - לא בקשה לפי רישיון לכרטיס ממתין
+    const fromInvite = unlinked && c.via === 'invite_mismatch';
     const card = document.createElement('div');
     card.className = 'card lead-card';
     card.style.borderColor = 'var(--gold)';
@@ -13104,7 +13452,11 @@ async function loadClaimRequests(agencyId, callerId){
       <p style="font-size:.8rem;line-height:1.6;margin:8px 0 0">
         ${esc(c.claim_name || 'סוכן/ת')} מבקש/ת לחבר את החשבון
         <b style="direction:ltr;display:inline-block">${esc(c.claim_email)}</b>
-        לכרטיס שעל מספר רישיון <b>${esc(c.license_number)}</b>.
+        ${unlinked ? 'לכרטיס, עם מספר רישיון' : 'לכרטיס שעל מספר רישיון'} <b>${esc(c.license_number)}</b>.
+        ${fromInvite
+          ? '<br><span style="color:var(--brick)">קישור ההזמנה נשלח ל-<span style="direction:ltr;display:inline-block">' +
+            esc(target.email || '') + '</span> ונפתח בכתובת אחרת. הקישור עובר הלאה בקלות, ולכן אשרו רק אם זה אותו אדם.</span>'
+          : ''}
         ${target?.user_id
           ? '<br><span style="color:var(--brick)">שימו לב: הכרטיס מקושר כרגע לחשבון אחר' +
             (target.email ? ' (<span style="direction:ltr;display:inline-block">' + esc(target.email) + '</span>)' : '') +
@@ -16743,6 +17095,7 @@ function propertySearchBlob(p){
    ה-CRM. עד שהם מגיעים החיפוש עובד כמו קודם, ואז מצויר מחדש. */
 let crmQueryAliases = null;
 let crmQueryGroups = null;
+let crmQueryCityAliases = [];
 let crmQueryLoading = null;
 
 function crmQueryReady(){
@@ -16765,9 +17118,12 @@ function ensureCrmQuery(){
     .then(() => Promise.all([
       sb.from('neighborhood_aliases').select('neighborhood_id, alias').then(r => r, () => ({ data: [] })),
       sb.rpc('city_groups_public').then(r => r, () => ({ data: [] })),
+      // כינויי ערים ("מבואות גלבוע"). לפני המיגרציה אין פונקציה, ונשארים שמות הערים
+      sb.rpc('city_aliases_public').then(r => r, () => ({ data: [] })),
     ]))
     .then(pair => {
-      const aliases = pair[0], groups = pair[1];
+      const aliases = pair[0], groups = pair[1], cityAl = pair[2];
+      crmQueryCityAliases = (cityAl && !cityAl.error && cityAl.data) || [];
       crmQueryAliases = (aliases && aliases.data) || [];
       crmQueryGroups = (groups && !groups.error && groups.data) || [];
       return true;
@@ -16795,7 +17151,7 @@ function crmQueryMatches(rows, q, blobOf, asSearchRow, namesOf){
   if (/^[#\d\s\-+()]+$/.test(q)) return plain();
   if (namesOf && rows.some(r => SC.textHas(namesOf(r), q))) return plain();
   const mapped = rows.map(r => Object.assign(asSearchRow(r), { __row: r }));
-  const areas = Core.deriveAreas(mapped, crmQueryAliases, crmQueryGroups);
+  const areas = Core.deriveAreas(mapped, crmQueryAliases, crmQueryGroups, crmQueryCityAliases);
   const ctx = { areaIndex: areas.index };
   const cq = Core.compileQuery(q, Core.defaultState(), areas, mapped, ctx, []);
   if (!cq.fields.length && !cq.features.length) return plain();
@@ -18231,16 +18587,13 @@ function buildPropertyCard(p, agentId){
 
   // הכפתור מוצג רק ל-mid/premium; ה-gating עצמו נאכף ב-cma_report ב-DB.
   //
-  // על נכס להשכרה הוא נשאר לחיץ בכוונה, ו-agent_cma_report היא שמסרבת עם
-  // ‏rent_not_supported: מאגר העסקאות הוא מאגר מכר, והשוואת שכ״ד חודשי מולו
-  // היא מספר חסר משמעות (היא הציגה "נמוך ב-99% מהשוק"). הכלל יושב במסד ולא
-  // כאן מאותה סיבה שהגידור למסלול יושב שם - כפתור שנעלם נראה כמו באג,
-  // וכלל שיושב בדפדפן בלבד אינו חל על העוזר בוואטסאפ.
-  if (currentAgent && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium')){
+  // על נכס להשכרה הדוח משווה למחירים מבוקשים במודעות שכירות (rent_cma_core,
+  // ‏20280324090000) ולא לעסקאות מכר, ו-renderCmaReport מציגה אותו לפי mode.
+  if (cmaTierOk()){
     addHubAction(hubRow, {
       label:'דוח CMA', icon:'chart',
       title: p.deal_type === 'rent'
-        ? 'הדוח מבוסס על עסקאות מכר בלבד, ולכן אינו זמין לנכס להשכרה'
+        ? 'השוואה למחירים המבוקשים במודעות שכירות דומות באתר ובלוחות'
         : 'דוח השוואת מחירים לנכס, מהעסקאות באזור',
       onClick:btn => openCmaReport(p.id, btn),
     });
@@ -26388,17 +26741,22 @@ function boardListingHref(url){
   const u = String(url || '');
   return /^https:\/\/([a-z0-9-]+\.)?(yad2\.co\.il|madlan\.co\.il|facebook\.com)\//i.test(u) ? u : '';
 }
-function boardMatchRow(m){
-  const src = BOARD_SOURCE_LABELS[m.source] || '';
-  const bits = [
-    src,
+/* שורת התיאור של מודעת לוח: מקור, סוג, חדרים, שטח, קומה ואזור. משותפת לשורת
+   ההתאמה ולשורת "שירדו מהלוח" (boardRemovedRow), עם תוספות לפי השורה. */
+function boardListingBits(m, ...extra){
+  return [
+    BOARD_SOURCE_LABELS[m.source] || '',
     m.property_type,
     m.rooms ? `${m.rooms} חד׳` : '',
     m.size_sqm ? `${Number(m.size_sqm)} מ״ר` : '',
     (m.floor === 0) ? 'קומת קרקע' : (m.floor != null ? `קומה ${m.floor}` : ''),
     m.neighborhood || m.city,
-    (m.no_broker === 'post' || m.no_broker === 'group') ? 'ללא תיווך' : '',
+    ...extra,
   ].filter(Boolean).map(esc).join(' · ');
+}
+function boardMatchRow(m){
+  const src = BOARD_SOURCE_LABELS[m.source] || '';
+  const bits = boardListingBits(m, (m.no_broker === 'post' || m.no_broker === 'group') ? 'ללא תיווך' : '');
   const was = m.price_was ? ` <span class="mb-was">ירד מ-${shekel(m.price_was)}</span>` : '';
   const psm = m.price_per_sqm ? ` · ${shekel(m.price_per_sqm)}/מ״ר` : '';
   const href = boardListingHref(m.url);
@@ -26556,6 +26914,9 @@ const BS_ERRORS = {
   too_many_cities: 'אפשר עד חמש ערים בחיפוש אחד.',
 };
 let bsSeq = 0;
+// שדה בטופס -> מפתח בסינון. bsFilters קורא מהם, ו-bsApplyFilters (הצעה להרחיב) כותב אליהם.
+const BS_NUM_FIELDS = [['bsPriceMin', 'min_price'], ['bsPriceMax', 'max_price'],
+  ['bsRoomsMin', 'min_rooms'], ['bsRoomsMax', 'max_rooms'], ['bsSize', 'min_size_sqm']];
 function bsFilters(){
   const num = id => { const v = document.getElementById(id).value; return v === '' ? null : Number(v); };
   const cities = document.getElementById('bsCity').value.split(',').map(x => x.trim()).filter(Boolean);
@@ -26563,12 +26924,62 @@ function bsFilters(){
   const feats = [...document.querySelectorAll('#bsFeats input:checked')].map(i => i.value);
   const f = { deal_type: document.getElementById('bsDeal').value, cities };
   const put = (k, v) => { if (v !== null && Number.isFinite(v) && v > 0) f[k] = v; };
-  put('min_price', num('bsPriceMin')); put('max_price', num('bsPriceMax'));
-  put('min_rooms', num('bsRoomsMin')); put('max_rooms', num('bsRoomsMax'));
-  put('min_size_sqm', num('bsSize'));
+  for (const [id, key] of BS_NUM_FIELDS) put(key, num(id));
   if (type) f.property_types = [type];
-  if (feats.length) f.preferred_features = feats;
+  // מודעה שירדה אינה מדורגת, ולכן המאפיינים אינם נשלחים (והתיבות מוסתרות)
+  const when = Number(document.getElementById('bsWhen').value) || 0;
+  if (when > 0) f.removed_within_days = when;
+  else {
+    if (feats.length) f.preferred_features = feats;
+    // על "אין" המסד מצרף את ההרחבות וכמה מודעות בכל אחת (20280419090000), אותן של גבריאלה
+    f.widen = true;
+  }
   return f;
+}
+/* במקום "אין": הצעה להרחיב. כל כפתור משנה דבר אחד, ממלא את הסינון ומחפש שוב.
+   ההרחבות והמספרים מהמסד (_board_search_widen), לא מחושבים כאן. */
+let bsWiden = [];
+function boardWidenHtml(r){
+  bsWiden = (r && Array.isArray(r.widen)) ? r.widen.filter(w => w && w.filters) : [];
+  if (!bsWiden.length) return '';
+  return '<div class="lead-meta">אפשר להרחיב את החיפוש בדבר אחד:</div><div class="bs-widen">'
+    + bsWiden.map((w, i) => `<button type="button" class="ui-btn ui-btn--secondary" data-bs-widen="${i}">${esc(w.change)} (${esc(plural(Number(w.count), 'מודעה אחת', 'מודעות'))})</button>`).join('')
+    + '</div>';
+}
+function bsApplyFilters(f){
+  const set = (id, v) => { document.getElementById(id).value = (v === null || v === undefined) ? '' : String(v); };
+  for (const [id, key] of BS_NUM_FIELDS) set(id, f[key]);
+  set('bsType', Array.isArray(f.property_types) && f.property_types.length ? f.property_types[0] : '');
+}
+/* מודעה שירדה מהלוח (agent_board_removed_search, 20280406090000): מתי ירדה, כמה
+   זמן הייתה באוויר, ואם חזרה או ירדה במחיר. בלי ציון התאמה, ובלי "נמכרה": ירידה
+   מהלוח יכולה להיות גם פקיעת תוקף או החלטה של הבעלים. */
+function boardRemovedRow(m){
+  const src = BOARD_SOURCE_LABELS[m.source] || '';
+  const live = Number(m.days_live) || 0;
+  const relists = Number(m.relists) || 0;
+  const story = [
+    `ירדה מהלוח ב-${hebDate(m.removed_at)}`,
+    `הייתה באוויר ${m.seen_from_seed ? 'לפחות ' : ''}${plural(live, 'יום אחד', 'ימים')}`,
+    relists ? `חזרה ללוח ${plural(relists, 'פעם אחת', 'פעמים')}` : '',
+  ].filter(Boolean).map(esc).join(' · ');
+  const was = m.price_was ? ` <span class="mb-was">ירד מ-${shekel(m.price_was)}</span>` : '';
+  const href = boardListingHref(m.url);
+  return `<div class="mb-row">
+      <div class="mb-main">
+        <div class="mb-line">${boardListingBits(m)}</div>
+        <div class="lead-meta">${story}</div>
+        <div class="mb-price"><b>${shekel(m.price)}</b>${m.deal_type === 'rent' ? ' לחודש' : ''}${was}</div>
+      </div>
+      ${href ? `<a class="btn btn-ghost mb-open" href="${esc(href)}" target="_blank" rel="noopener noreferrer">פתיחה ב${esc(src || 'לוח')}</a>` : ''}
+    </div>`;
+}
+function boardRemovedHtml(r){
+  const items = (r && Array.isArray(r.items)) ? r.items : [];
+  if (!items.length) return '<div class="lead-meta">לא נמצאו מודעות שירדו מהלוח בטווח הזה.</div>';
+  const more = Number(r.total) > items.length ? ` (מוצגות ${items.length} האחרונות מתוך ${Number(r.total)})` : '';
+  return `<div class="lead-meta">${esc(`${Number(r.total) || items.length} מודעות שירדו מהלוח${more}. ירידה מהלוח אינה אומרת שהנכס נמכר, והקישור עשוי שלא להיפתח.`)}</div>`
+    + items.map(boardRemovedRow).join('');
 }
 async function runBoardSearch(){
   const err = document.getElementById('bsErr');
@@ -26578,7 +26989,10 @@ async function runBoardSearch(){
   if (!f.cities.length){ err.textContent = 'כתבו עיר אחת לפחות.'; return; }
   out.innerHTML = '<div class="lead-meta">מחפש…</div>';
   const seq = bsSeq = bsSeq + 1;   // תשובה איטית של חיפוש קודם אינה דורסת חדש
-  const { data, error } = await sb.rpc('agent_board_search', { p_filters: f, p_limit: BOARD_MATCHES_MAX });
+  const removed = !!f.removed_within_days;
+  const { data, error } = removed
+    ? await sb.rpc('agent_board_removed_search', { p_filters: f })
+    : await sb.rpc('agent_board_search', { p_filters: f, p_limit: BOARD_MATCHES_MAX });
   if (seq !== bsSeq) return;
   if (error){
     out.innerHTML = '';
@@ -26586,10 +27000,12 @@ async function runBoardSearch(){
     return;
   }
   if (data && data.error){ out.innerHTML = ''; err.textContent = BS_ERRORS[data.error] || 'החיפוש נכשל.'; return; }
+  if (removed){ out.innerHTML = boardRemovedHtml(data); return; }
   // unavailable / unsupported מוחזרים מ-boardMatchesHtml כריק: כאן אומרים מה קרה
-  out.innerHTML = boardMatchesHtml(data)
+  out.innerHTML = (boardMatchesHtml(data)
     || `<div class="lead-meta">${data && data.status === 'unavailable'
-        ? 'העיר שנבחרה אינה במלאי הלוחות כרגע, ולכן לא נבדקה.' : 'החיפוש לא החזיר תשובה. נסו שוב.'}</div>`;
+        ? 'העיר שנבחרה אינה במלאי הלוחות כרגע, ולכן לא נבדקה.' : 'החיפוש לא החזיר תשובה. נסו שוב.'}</div>`)
+    + boardWidenHtml(data);
 }
 function openBoardSearch(){
   const dlg = document.getElementById('bsDialog');
@@ -26601,7 +27017,16 @@ function openBoardSearch(){
     document.getElementById('bsFeats').innerHTML = BS_FEATS.map(([k, l]) =>
       `<label><input type="checkbox" value="${esc(k)}"> ${esc(l)}</label>`).join('');
     document.getElementById('bsClose').addEventListener('click', () => dlg.close());
+    const when = document.getElementById('bsWhen');
+    when.addEventListener('change', () => { document.getElementById('bsFeats').hidden = !!when.value; });
     document.getElementById('bsForm').addEventListener('submit', e => { e.preventDefault(); runBoardSearch(); });
+    document.getElementById('bsResults').addEventListener('click', e => {
+      const b = e.target.closest('[data-bs-widen]');
+      const w = b && bsWiden[Number(b.dataset.bsWiden)];
+      if (!w) return;
+      bsApplyFilters(w.filters);
+      runBoardSearch();
+    });
   }
   if (typeof syncClientCityOptions === 'function') syncClientCityOptions();
   if (!dlg.open) dlg.showModal();
@@ -29121,7 +29546,7 @@ async function openCmaReport(propertyId, btn){
       no_matching_agent_profile: 'שגיאת הרשאה',
     };
     // ‏detail לפני ברירת המחדל: קוד שגיאה חדש שנוסף ב-agent_cma_report מגיע
-    // עם נוסח עברי משלו (כך נכנס rent_not_supported), וההודעה הכללית
+    // עם נוסח עברי משלו (כך נכנס rent_type_not_supported), וההודעה הכללית
     // "שגיאה בהפקת הדוח" הייתה בולעת אותו בלי שאיש ישים לב.
     showToast(messages[data.error] || data.detail || 'שגיאה בהפקת הדוח', 6000);
     return;
@@ -29194,9 +29619,11 @@ function cmaShareReset(request, report){
 }
 
 function cmaShareShow(url, report){
-  const s = (report && report.subject) || {};
-  const what = [s.title, [s.address, s.city].filter(Boolean).join(', ')].filter(Boolean)[0] || 'הנכס';
-  const text = 'דוח השוואת שוק (CMA) ל' + what + ':\n' + url;
+  // ‏cmaShareText / cmaReportName - ב-assets/cma-render.js, שנטען בעצלות. הדוח כבר
+  // הוצג (openCmaReport ממתינה ל-crmNeed('cma')), אבל הסורק דורש שמירה (crm_lazy_test)
+  const lazy = typeof cmaShareText === 'function';
+  const text = lazy ? cmaShareText(report, url) : 'דוח השוואה:\n' + url;
+  const title = typeof cmaReportName === 'function' ? cmaReportName(report) : 'דוח השוואה';
   const panel = document.getElementById('cmaSharePanel');
   // ‏data-share: שיתוף ולא פנייה ליועץ הנדל״ן (CLAUDE.md, "מדידת אירועים")
   panel.innerHTML = `
@@ -29214,7 +29641,7 @@ function cmaShareShow(url, report){
     catch(_){ showToast('לא הצלחנו להעתיק - אפשר להעתיק מהשדה'); }
   });
   panel.querySelector('[data-act=share]')?.addEventListener('click', () => {
-    navigator.share({ title: 'דוח השוואת שוק', text: text.split('\n')[0], url }).catch(() => {});
+    navigator.share({ title, text: text.split('\n')[0], url }).catch(() => {});
   });
   panel.hidden = false;
 }
@@ -31008,6 +31435,8 @@ function openDashPanel(id){
   if (!el || !el.classList.contains('dash-panel')) return null;
   dashPanelsMeasure();
   dashPanelSetOpen(el, true, true);
+  // הדוח של הפאנל נטען כשהמסך שלו נפתח, כמו אקורדיון ב-toggle שלו
+  adminPanelEnsureLoaded(id);
   return el;
 }
 
@@ -31164,53 +31593,48 @@ const NAV_GROUPS = [
      הם עבודה של תפקיד אחר, ולא היה רגע שבו סוכן/ת רצה/תה לראות "ניהול
      מקורות RSS" בין "הנכסים שלי" ל"הלידים שלי".
 
-     שבע קבוצות ולא אחת (docs/admin-navigation.md, HANDOFF סעיף 2.1). עד
-     19.10.2026 הייתה כאן קבוצה של 15 פריטים, ולצידה שורת לשוניות בראש הדף
-     (#adminNav) לשבעת הפאנלים - שני תפריטים לאותו אזור. הפאנלים עצמם
-     (‏dashPanel*) הם יעדים כאן כמו כל אקורדיון: gotoSection פותח וגולל.
-     ‏open: הקבוצה פתוחה כברירת מחדל (ADMIN_GROUP_DEFAULT נגזר מכאן). */
+     חמש קבוצות וארבעה-עשר מסכים (docs/admin-redesign/v2-plan.md, 19.12.2026).
+     עד אז היו כאן שבע קבוצות ו-30 שורות, וכל שורה גללה בתוך עמוד אחד ארוך
+     שבו כל הפאנלים והאקורדיונים של הניהול הוצגו יחד. עכשיו, כמו בתצוגת
+     הסוכן/ת, כל שורה היא מסך (applyNavFilter), ו-also הוא מה שיושב באותו
+     מסך כלשונית. כל מזהה נשאר אלמנט אמיתי בעמוד, ולכן כל קישור עמוק
+     (?goto=, התראות, data-goto) ממשיך לעבוד ונוחת על הלשונית שלו.
+     ‏tabLabels: שם הלשונית כשהוא קצר מכותרת הקטגוריה, או כשאין כותרת
+     (פאנל dashPanel*). ‏open: הקבוצה פתוחה כברירת מחדל. */
   { key:'aToday', label:'היום', icon:'gauge', adminOnly:true, open:true, items:[
     { acc:NAV_ADMIN_HOME,       label:'מרכז הפיקוד',      icon:'gauge',   tab:'admin' },
-    { acc:'accAdminInbox',      label:'תיבת משימות',      icon:'inbox',   tab:'admin' },
-    { acc:'accUnroutedLeads',   label:'לידים ללא יעד',    icon:'alert',   tab:'admin' },
-    { acc:'accSuggestions',     label:'הצעות לשיפור',     icon:'bug',     tab:'admin' },
-    { acc:'accLeadReports',     label:'דיווחי לידים',     icon:'alert',   tab:'admin' },
-    { acc:'accExtExcl',         label:'בלעדיות חיצונית',  icon:'alert',   tab:'admin' },
+    /* כל התורים שמחכים לטיפול. "הכול" היא התיבה המאוחדת, ושאר הלשוניות הן
+       התורים עצמם - שם הפעולות (docs/admin-inbox.md) */
+    { acc:'accAdminInbox',      label:'תיבת משימות',      icon:'inbox',   tab:'admin', tabs:true,
+      also:['accUnroutedLeads','accLeadReports','accLicenseAppeals','accExtExcl','accSuggestions','accCoachGaps'],
+      tabLabels:{ accAdminInbox:'הכול', accLicenseAppeals:'ערעורי רישיון', accCoachGaps:'חסר למנטור' } },
   ]},
-  { key:'aMarket', label:'שוק ומשתמשים', icon:'users', adminOnly:true, open:true, items:[
-    { acc:'accGrowth',          label:'שווקים וצמיחה',    icon:'chart',   tab:'admin' },
-    { acc:'dashPanelMarkets',   label:'שווקים מקומיים',   icon:'map',     tab:'admin' },
-    { acc:'dashPanelInventory', label:'משרדים וסוכנים',   icon:'users',   tab:'admin' },
-    { acc:'accSubscriptions',   label:'מנויים ומסלולים',  icon:'wallet',  tab:'admin' },
+  { key:'aSupply', label:'שוק והיצע', icon:'map', adminOnly:true, open:true, items:[
+    { acc:'accGrowth',          label:'שווקים',           icon:'chart',   tab:'admin', tabs:true,
+      also:['dashPanelMarkets'], tabLabels:{ accGrowth:'מוכנות וצמיחה', dashPanelMarkets:'שוק לפי אזור' } },
+    { acc:'dashPanelInventory', label:'משרדים וסוכנים',   icon:'users',   tab:'admin', tabs:true,
+      also:['accCsm','accClosures'], tabLabels:{ dashPanelInventory:'מצבת', accCsm:'הטמעה' } },
     { acc:'accProfessionals',   label:'בעלי מקצוע',       icon:'user',    tab:'admin' },
-    { acc:'accCsm',             label:'הטמעת סוכנים',     icon:'user',    tab:'admin' },
   ]},
-  { key:'aGrowth', label:'צמיחה ושיווק', icon:'chart', adminOnly:true, open:true, items:[
-    { acc:'dashPanelAds',       label:'קמפיינים · Meta ו-Google', icon:'megaphone', tab:'admin' },
-    /* בקרת מנוע הלידים - מאיפה נכנסים הלידים. אין לה שורה בטבלה של
-       ההעברה; היא שאלה של שיווק ולא של כסף או מערכת */
+  { key:'aDemand', label:'ביקוש ושיווק', icon:'megaphone', adminOnly:true, open:true, items:[
     { acc:'dashPanelLeads',     label:'מקורות הלידים',    icon:'inbox',   tab:'admin' },
-    { acc:'accArticles',        label:'כתבות ובלוגים',    icon:'article', tab:'admin' },
-    { acc:'accNeighborhoods',   label:'SEO ושכונות',      icon:'map',     tab:'admin' },
-    { acc:'accRssSources',      label:'טיקר חדשות · RSS', icon:'rss',     tab:'admin' },
+    { acc:'dashPanelAds',       label:'קמפיינים',         icon:'megaphone', tab:'admin' },
+    { acc:'accArticles',        label:'תוכן ו-SEO',       icon:'article', tab:'admin', tabs:true,
+      also:['accNeighborhoods','accRssSources'],
+      tabLabels:{ accArticles:'כתבות', accNeighborhoods:'שכונות', accRssSources:'מקורות RSS' } },
   ]},
   { key:'aMoney', label:'כסף', icon:'wallet', adminOnly:true, open:true, items:[
-    { acc:'dashPanelAdmin',     label:'הכנסות ודוח חודשי', icon:'chart',  tab:'admin' },
-    { acc:'accRefundQueue',     label:'ארנקים והחזרים',   icon:'wallet',  tab:'admin' },
-    { acc:'dashPanelCosts',     label:'עלויות תפעול ו-AI', icon:'chart',  tab:'admin' },
+    { acc:'dashPanelAdmin',     label:'הכנסות ומנויים',   icon:'chart',   tab:'admin', tabs:true,
+      also:['accSubscriptions'], tabLabels:{ dashPanelAdmin:'דוח חודשי', accSubscriptions:'מנויים ושדרוגים' } },
+    { acc:'accRefundQueue',     label:'החזרי יתרה',       icon:'wallet',  tab:'admin' },
+    { acc:'dashPanelCosts',     label:'עלויות ו-AI',      icon:'chart',   tab:'admin' },
   ]},
-  { key:'aTrust', label:'אמון ובקרה', icon:'shield', adminOnly:true, items:[
-    { acc:'accLicenseAppeals',  label:'ערעורי רישיון',    icon:'shield',  tab:'admin' },
-    { acc:'accSecurityAudit',   label:'יומן ביקורת',      icon:'shield',  tab:'admin' },
-  ]},
-  { key:'aData', label:'נתונים ותכנון', icon:'map', adminOnly:true, items:[
-    { acc:'accDealsImport',     label:'מצב העסקאות',      icon:'chart',   tab:'admin' },
-    { acc:'accDealSettlements', label:'יישובים לעסקאות',  icon:'chart',   tab:'admin' },
-    { acc:'accGovmapBackfill',  label:'נתוני GovMap',     icon:'map',     tab:'admin' },
-  ]},
-  { key:'aSystem', label:'מערכת', icon:'cog', adminOnly:true, items:[
+  { key:'aSystem', label:'מערכת ונתונים', icon:'cog', adminOnly:true, open:true, items:[
     { acc:'dashPanelOps',       label:'בריאות המערכת',    icon:'alert',   tab:'admin' },
-    { acc:'accCoachGaps',       label:'חסר למנטור',       icon:'article', tab:'admin' },
+    { acc:'accDealsImport',     label:'נתוני עסקאות',     icon:'chart',   tab:'admin', tabs:true,
+      also:['accDealSettlements','accGovmapBackfill'],
+      tabLabels:{ accDealsImport:'מצב העסקאות', accDealSettlements:'יישובים', accGovmapBackfill:'GovMap' } },
+    { acc:'accSecurityAudit',   label:'יומן ביקורת',      icon:'shield',  tab:'admin' },
   ]},
 ];
 
@@ -31228,14 +31652,14 @@ const BOTTOM_NAV = [
   // הפעמון שירד מהכותרת. הפרופיל ("אני" עד כאן) נפתח מהתמונה שבכותרת
   { key:'alerts', label:'התראות', icon:'bell',  layer:'bell' },
 ];
-/* בתצוגת הניהול (HANDOFF 2.3): מרכז · משימות · + · צמיחה · חיפוש. ה-+ הוא
+/* בתצוגת הניהול (HANDOFF 2.3): מרכז · משימות · + · שווקים · חיפוש. ה-+ הוא
    הפעולה המהירה היחידה שיש לה מימוש - הודעה לכל הסוכנים במרכז הפיקוד.
    ‏acc: יעד בתפריט (gotoSection), כמו פריט ב-NAV_GROUPS. docs/admin-growth.md */
 const ADMIN_BOTTOM_NAV = [
   { key:'center', label:'מרכז',   icon:'gauge',  section:'home' },
   { key:'inbox',  label:'משימות', icon:'inbox',  acc:'accAdminInbox' },
   { key:'create', label:'הודעה',  icon:'plus',   action:'broadcast' },
-  { key:'growth', label:'צמיחה',  icon:'chart',  acc:'accGrowth' },
+  { key:'growth', label:'שווקים', icon:'chart',  acc:'accGrowth' },
   { key:'search', label:'חיפוש',  icon:'search', layer:'search' },
 ];
 
@@ -31736,7 +32160,9 @@ function navGo(item){
   const target = navItemTarget(item);
   gotoSection(target, item.focus);   // הוא זה שמעביר למקטע הנכון
   // השורה המאוחדת פותחת גם את השכנות שלה, בלי לגלול אליהן: הן יושבות
-  // מיד אחרי הראשית בעמוד
+  // מיד אחרי הראשית בעמוד. לא בתצוגת הניהול: שם הן לשוניות, ופתיחה של
+  // אקורדיון מסתיר הייתה מתחילה את הטעינה של כל התורים בבת אחת
+  if (dashView === 'admin') return;
   (item.also || []).filter(acc => acc !== target && navAccVisible(acc)).forEach(openAcc);
 }
 
@@ -31751,7 +32177,8 @@ function renderBottomNav(){
       btn.type = 'button';
       btn.className = 'bn-tab' + (tab.key === 'create' ? ' bn-create' : '');
       const on = tab.layer ? navLayer === tab.layer
-               : tab.acc ? (!navLayer && navTab !== 'home' && navActive === tab.acc)
+               // כל לשונית של המסך מדגישה את הכפתור (תור בתוך תיבת המשימות)
+               : tab.acc ? (!navLayer && !navAtHome() && (navScreenItem(navActive) || {}).item?.acc === tab.acc)
                : tab.action ? false
                : (!navLayer && navTab === tab.section);
       btn.classList.toggle('is-on', on);
@@ -31866,8 +32293,12 @@ function navScreenItem(acc){
   }
   return null;
 }
+/* דף הבית של התצוגה הפעילה: דף הבית של הסוכן/ת, או מרכז הפיקוד */
+function navAtHome(){
+  return !navActive || navActive === NAV_HOME || navActive === NAV_ADMIN_HOME;
+}
 function navScreenAccs(){
-  if (navActive === NAV_HOME || !navActive) return [];
+  if (navAtHome()) return [];
   const hit = navScreenItem(navActive);
   return hit ? [hit.item.acc, ...(hit.item.also || [])] : [navActive];
 }
@@ -31875,14 +32306,16 @@ function navScreenAccs(){
 function renderScreenCrumb(){
   const el = document.getElementById('screenCrumb');
   if (!el) return;
-  const hit = dashView === 'agent' && navActive !== NAV_HOME ? navScreenItem(navActive) : null;
+  const hit = navAtHome() ? null : navScreenItem(navActive);
   el.hidden = !hit;
   if (!hit) return;
   const group = hit.group.placement === 'profile' ? 'החשבון שלי' : hit.group.label;
+  // השם של שורת הבית בתצוגה הזו (דף הבית / מרכז הפיקוד), מ-NAV_GROUPS
+  const home = NAV_GROUPS.flatMap(g => g.items).find(it => navIsHomeItem(it) && navItemVisible(it)).label;
   // תת-מסך (tabs:'quiet', משרדי השת"פ): עוד שלב, וקישור חזרה לראשית
   const sub = hit.item.tabs === 'quiet' && navActive !== hit.item.acc
     ? (document.querySelector('#' + navActive + ' > summary .acc-title') || {}).textContent : '';
-  el.innerHTML = '<button type="button" class="ui-link screen-crumb-home">דף הבית</button>'
+  el.innerHTML = '<button type="button" class="ui-link screen-crumb-home">' + esc(home) + '</button>'
     + '<span aria-hidden="true">›</span><span>' + esc(group) + '</span>'
     + '<span aria-hidden="true">›</span>'
     + (sub ? '<button type="button" class="ui-link screen-crumb-up">' + esc(hit.item.label) + '</button>'
@@ -31895,9 +32328,10 @@ function renderScreenCrumb(){
 /* ---------- לשוניות בתוך מסך (tabs:true בשורה) ----------
    מסכים מאוחדים מקבלים לשוניות בראש (2.1): לידים / חנות, לקוחות / התאמות,
    שיחות / מספרים, מידע תכנוני / עסקאות. מוצגת קטגוריה אחת בכל פעם - זו
-   שאליה ניווטו (navActive), או הראשית. שם הלשונית הוא כותרת הקטגוריה. */
+   שאליה ניווטו (navActive), או הראשית. שם הלשונית הוא tabLabels של השורה,
+   ואחרת כותרת הקטגוריה (לפאנל dashPanel* אין כותרת כזו, ולכן tabLabels). */
 function screenTabAccs(){
-  const hit = dashView === 'agent' && navActive !== NAV_HOME ? navScreenItem(navActive) : null;
+  const hit = navAtHome() ? null : navScreenItem(navActive);
   if (!hit || !hit.item.tabs) return null;
   const accs = [hit.item.acc, ...(hit.item.also || [])].filter(navAccVisible);
   return accs.length > 1 ? accs : null;
@@ -31911,9 +32345,12 @@ function renderScreenTabs(accs){
   const cur = accs.includes(navActive) ? navActive : accs[0];
   // המסך שהלשוניות שלו - לעיצוב של מסך מסוים (‏.screen-tabs[data-screen=...])
   el.dataset.screen = accs[0];
+  // יותר משלוש לשוניות (תיבת המשימות) גוללות לרוחב ולא נדחסות לשורה אחת
+  el.classList.toggle('is-many', accs.length > 3);
+  const named = (hit && hit.item.tabLabels) || {};
   el.innerHTML = accs.map(acc => {
-    const t = document.querySelector('#' + acc + ' > summary .acc-title');
-    const label = t ? (t.firstChild && t.firstChild.textContent || t.textContent).trim() : acc;
+    const t = named[acc] ? null : document.querySelector('#' + acc + ' > summary .acc-title');
+    const label = named[acc] || (t ? (t.firstChild && t.firstChild.textContent || t.textContent).trim() : acc);
     const n = accCountOf(acc);
     // בלי תבנית בתוך תבנית: הסורק של check_long_dash.py מאבד בה את המקום
     const badge = n ? ' <span class="screen-tab-n' + (navAccHot(acc) ? ' is-hot' : '') + '">'
@@ -31929,41 +32366,25 @@ document.addEventListener('click', e => {
 
 function applyNavFilter(){
   const isAdminView = dashView === 'admin';
-  const filtering = navFilterActive();
-  // בתצוגת הסוכן/ת: דף הבית רק כשהוא היעד, וכל קטגוריה כמסך משלה
-  const showHome = isAdminView ? (!filtering || navTab === 'home') : navActive === NAV_HOME;
-  let screen = isAdminView ? null : navScreenAccs();
+  /* מסך אחד בכל פעם, בשתי התצוגות: דף הבית (או מרכז הפיקוד), או השורה
+     שבתפריט שאליה ניווטו - הקטגוריה שלה וה-also שלה. עד 19.12.2026 תצוגת
+     הניהול הציגה את כל הפאנלים וכל האקורדיונים שלה יחד, בעמוד אחד ארוך. */
+  const showHome = navAtHome();
+  let screen = navScreenAccs();
   // מסך עם לשוניות: רק הקטגוריה של הלשונית הפעילה
-  const tabAccs = isAdminView ? null : screenTabAccs();
+  const tabAccs = screenTabAccs();
   if (tabAccs) screen = [tabAccs.includes(navActive) ? navActive : tabAccs[0]];
 
   const overview = document.getElementById('overviewBlock');
   if (overview) overview.classList.toggle('nav-off', isAdminView || !showHome);
-  const adminPanel = document.getElementById('dashPanelAdmin');
-  if (adminPanel) adminPanel.classList.toggle('nav-off', !isAdminView);
-  const leadPanel = document.getElementById('dashPanelLeads');
-  if (leadPanel) leadPanel.classList.toggle('nav-off', !isAdminView);
-  const opsPanel = document.getElementById('dashPanelOps');
-  if (opsPanel) opsPanel.classList.toggle('nav-off', !isAdminView);
-  const invPanel = document.getElementById('dashPanelInventory');
-  if (invPanel) invPanel.classList.toggle('nav-off', !isAdminView);
-  const costsPanel = document.getElementById('dashPanelCosts');
-  if (costsPanel) costsPanel.classList.toggle('nav-off', !isAdminView);
-  const adsPanel = document.getElementById('dashPanelAds');
-  if (adsPanel) adsPanel.classList.toggle('nav-off', !isAdminView);
-  const marketPanel = document.getElementById('dashPanelMarkets');
-  if (marketPanel) marketPanel.classList.toggle('nav-off', !isAdminView);
   const command = document.getElementById('adminCommand');
-  if (command) command.classList.toggle('nav-off', !isAdminView);
+  if (command) command.classList.toggle('nav-off', !isAdminView || !showHome);
+  document.querySelectorAll('#dashboard .dash-panel').forEach(panel =>
+    panel.classList.toggle('nav-off', !isAdminView || !screen.includes(panel.id)));
 
   document.querySelectorAll('#dashboard details.acc').forEach(acc=>{
-    const tab = NAV_TAB_OF.get(acc.id) || 'more';
-    const isAdminAcc = tab === 'admin';
-    let show;
-    if (isAdminView)     show = isAdminAcc;
-    else if (isAdminAcc) show = false;
-    else                 show = screen.includes(acc.id);
-    acc.classList.toggle('nav-off', !show);
+    const isAdminAcc = NAV_TAB_OF.get(acc.id) === 'admin';
+    acc.classList.toggle('nav-off', isAdminAcc !== isAdminView || !screen.includes(acc.id));
   });
 
   // "הפעילות שלי" ירד מדף הבית (3.0) - כל קטגוריה היא מסך משלה
@@ -34589,6 +35010,109 @@ function renderViewSwitch(){
     b.setAttribute('aria-pressed', String(b.dataset.view === dashView)));
 }
 
+/* הדוח של כל פאנל בתצוגת הניהול, ונטען פעם אחת לכל כניסה לתצוגה - בפעם
+   הראשונה שהמסך שלו נפתח (openDashPanel). כפתורי הרענון שבתוך הפאנלים
+   קוראים ל-load* ישירות, ולכן הם אינם תלויים בזה. */
+const ADMIN_PANEL_LOADS = {
+  dashPanelMarkets:   loadMarketReport,
+  dashPanelAdmin:     loadAdminReport,
+  dashPanelLeads:     loadLeadReport,
+  dashPanelOps:       loadOpsReport,
+  dashPanelInventory: loadInventoryReport,
+  dashPanelCosts:     loadCostsReport,
+  dashPanelAds:       loadAdsReport,
+};
+const adminPanelsLoaded = new Set();
+function adminPanelEnsureLoaded(id){
+  adminPeriodBuild();
+  if (adminPanelsLoaded.has(id) || !ADMIN_PANEL_LOADS[id]) return;
+  adminPanelsLoaded.add(id);
+  adminPanelRun(id);
+}
+/* טעינות של אותו פאנל רצות בתור. לכל טוען יש דגל busy שמחזיר מיד, ובלי התור
+   החלפת תקופה בזמן טעינה הייתה נבלעת, והכפתור היה מסומן על תקופה שלא נטענה. */
+const adminPanelQueue = {};
+function adminPanelRun(id, opts){
+  const run = () => ADMIN_PANEL_LOADS[id](opts);
+  return (adminPanelQueue[id] = (adminPanelQueue[id] || Promise.resolve()).then(run, run));
+}
+
+/* ---------- בורר התקופה המשותף (ADMIN_PERIODS) ----------
+   הכפתורים נבנים פעם אחת, בפתיחה הראשונה של פאנל (adminPanelEnsureLoaded),
+   בכל [data-adm-period] (לידים, תפעול, מצבת, הדוח החודשי, עלויות). לחיצה
+   באחד מהם מחליפה את התקופה בכולם: הפאנל הפתוח נטען מחדש, והאחרים בפעם הבאה
+   שייפתחו. מי הפאנלים - לפי הסימון ב-HTML, ולא רשימה שנייה כאן. בעלויות
+   יש עוד שני כפתורים משלהן (data-period), ואותם costsSetLocal מטפלת. */
+let adminPeriodBuilt = false;
+function adminPeriodBuild(){
+  if (adminPeriodBuilt) return;
+  adminPeriodBuilt = true;
+  document.querySelectorAll('[data-adm-period]').forEach(host => {
+    host.prepend(...ADMIN_PERIODS.map(p => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.admKey = p.key;
+      b.textContent = p.label;
+      return b;
+    }));
+    host.addEventListener('click', (e)=>{
+      const b = e.target.closest('button[data-adm-key]');
+      if (b) adminPeriodSet(b.dataset.admKey, host.closest('.dash-panel'));
+    });
+  });
+  adminPeriodRender();
+}
+function adminPeriodRender(){
+  document.querySelectorAll('[data-adm-period] button').forEach(b => {
+    b.classList.toggle('is-on', b.dataset.admKey
+      ? !(costsLocal && b.closest('#costsRange')) && adminPeriod === b.dataset.admKey
+      : b.dataset.period === costsLocal);
+  });
+  const note = document.getElementById('adminPeriodNote');
+  if (note){
+    note.hidden = adminPeriod === '90' || adminPeriod === '365';
+    note.textContent = 'הגרפים החודשיים בנויים מחודשים שלמים, ולכן מוצגים בהם '
+      + adminPeriodMonths() + ' החודשים האחרונים.';
+  }
+}
+function adminPeriodSet(key, panel){
+  adminPeriod = key;
+  try { localStorage.setItem('admPeriod', key); } catch (_) {}
+  costsLocal = null;
+  document.getElementById('costsCustom').hidden = true;
+  adminPeriodRender();
+  // כל פאנל עם הבורר שגלוי עכשיו נטען מחדש, והשאר כשייפתחו
+  document.querySelectorAll('[data-adm-period]').forEach(host => {
+    const el = host.closest('.dash-panel');
+    if (el === panel || (el.offsetParent && el.classList.contains('is-open'))) adminPanelRun(el.id, { periodChange: true });
+    else adminPanelsLoaded.delete(el.id);
+  });
+}
+
+/* ---------- "עודכן לפני X" ----------
+   החותמת שבכל פאנל של דוח (‏.adm-stamp): מתי הנתונים שעל המסך חושבו במסד
+   (generated_at), בזמן יחסי, והשעה המדויקת ב-title. עד PR 2 של "ניהול
+   הפלטפורמה 2.0" כל פאנל כתב שעה מוחלטת בפורמט אחר. מתעדכנת פעם בחצי
+   דקה, ורק כשהלשונית גלויה. */
+function admAgo(at){
+  const min = (Date.now() - at) / 60000;
+  return min < 1 ? 'עודכן עכשיו' : 'עודכן ' + opsAgo(min);
+}
+// הטיימר מתחיל בחותמת הראשונה: סוכן/ת שאינו/ה בתצוגת הניהול לא משלם/ת עליו
+let admStampTimer = 0;
+function admStamp(el, generatedAt){
+  if (!el) return;
+  const at = generatedAt ? new Date(generatedAt).getTime() : Date.now();
+  el.dataset.at = String(at);
+  el.title = new Date(at).toLocaleString('he-IL');
+  el.textContent = admAgo(at);
+  if (!admStampTimer) admStampTimer = setInterval(()=>{
+    if (document.hidden) return;
+    document.querySelectorAll('.adm-stamp[data-at]')
+      .forEach(el => { el.textContent = admAgo(Number(el.dataset.at)); });
+  }, 30000);
+}
+
 /* ‏opts.initial מסמן את הקריאה האחת שאינה לחיצה על מתג התצוגה אלא סוף
    הטעינה של הדשבורד. היא אינה מאפסת את הלשונית ואינה גוללת לראש הדף:
    ‏showScreen('dashboard') מעלה את המסך שניות לפני שהטעינות מסתיימות, ומי
@@ -34602,24 +35126,15 @@ function setDashView(view, opts){
   // אזור כלי הפלטפורמה קיים ב-DOM תמיד; מה שקובע אם הוא בעולם הוא כאן בלבד
   const adminSection = document.getElementById('platformAdminSection');
   if (adminSection) adminSection.style.display = (dashView === 'admin') ? 'block' : 'none';
-  const adminPanel = document.getElementById('dashPanelAdmin');
-  if (adminPanel) adminPanel.hidden = (dashView !== 'admin');
-  const leadPanel = document.getElementById('dashPanelLeads');
-  if (leadPanel) leadPanel.hidden = (dashView !== 'admin');
-  const opsPanel = document.getElementById('dashPanelOps');
-  if (opsPanel) opsPanel.hidden = (dashView !== 'admin');
-  const invPanel = document.getElementById('dashPanelInventory');
-  if (invPanel) invPanel.hidden = (dashView !== 'admin');
-  const costsPanel = document.getElementById('dashPanelCosts');
-  if (costsPanel) costsPanel.hidden = (dashView !== 'admin');
-  const adsPanel = document.getElementById('dashPanelAds');
-  if (adsPanel) adsPanel.hidden = (dashView !== 'admin');
-  const marketPanel = document.getElementById('dashPanelMarkets');
-  if (marketPanel) marketPanel.hidden = (dashView !== 'admin');
-  // מרכז הפיקוד - דף הבית של הניהול (assets/crm-command-center.js)
-  const command = document.getElementById('adminCommand');
-  if (command) command.hidden = (dashView !== 'admin');
-  if (!initial) navTab = 'home';
+  // שבעת הפאנלים (dashPanel*) ומרכז הפיקוד - אותו כלל
+  document.querySelectorAll('#dashboard .dash-panel, #adminCommand')
+    .forEach(el => { el.hidden = (dashView !== 'admin'); });
+  /* מעבר תצוגה נוחת בדף הבית שלה. בלי navActive, מסך של התצוגה הקודמת
+     היה נשאר "פעיל" ומציג מסך ריק בתצוגה החדשה. קישור עמוק (initial)
+     קובע את המסך בעצמו מיד אחר כך (gotoSection). */
+  if (!initial){ navTab = 'home'; navActive = NAV_HOME; }
+  // כניסה לתצוגת הניהול מרעננת: כל פאנל נטען שוב בפעם הבאה שהמסך שלו נפתח
+  if (dashView === 'admin') adminPanelsLoaded.clear();
   // החיפוש בכותרת מחפש בתצוגת הניהול דבר אחר (admin_search), והנוסח אומר מה
   const searchLabel = document.getElementById('hdrSearchLabel');
   if (searchLabel) searchLabel.textContent = dashView === 'admin'
@@ -34628,23 +35143,12 @@ function setDashView(view, opts){
   applyNavFilter();
   renderSideNav();
   renderBottomNav();
-  // ארבעת הדוחות נטענים יחד. הם עונים על ארבע שאלות שונות — מה קרה בעסק
-  // החודש, מאיפה נכנסים הלידים, מה שבור או איטי, וכמה יש מכל דבר — ומי
-  // שנכנס/ת לתצוגת מנהל/ת שואל/ת את כולן.
-  //
-  // ארבע קריאות RPC במקביל ולא בטור: כל פאנל מתחיל מכווץ, ולכן מי שמחכה
-  // לתשובה הוא לרוב רק הכותרת שלו. טעינה בטור הייתה מעכבת את הרביעי
-  // בגלל הראשון בלי סיבה.
+  /* מרכז הפיקוד נטען מיד - הוא המסך הראשון. שבעת הדוחות (dashPanel*) נטענים
+     כשהמסך שלהם נפתח (adminPanelEnsureLoaded מתוך openDashPanel), ולא כולם
+     יחד בכל כניסה לתצוגה כמו עד 19.12.2026: כ-15 קריאות לשרת כשרואים מסך אחד. */
   if (dashView === 'admin'){
     if (typeof loadCommandCenter === 'function') loadCommandCenter();
     else if (window.crmNeed) crmNeed('command').then(() => { if (typeof loadCommandCenter === 'function') loadCommandCenter(); }).catch(() => {});
-    loadMarketReport();
-    loadAdminReport();
-    loadLeadReport();
-    loadOpsReport();
-    loadInventoryReport();
-    loadCostsReport();
-    loadAdsReport();
   }
   if (!initial) window.scrollTo({ top:0, behavior:'auto' });
 }
@@ -34996,10 +35500,17 @@ function openCmaPicker(){
   navLayerShow('createSheet', 'create', '.cs-row');
 }
 
-/* ישר לטופס "דוח CMA לכתובת" (Elite). במסלול אחר - בחירת הנכס, ושם הכפתור
-   לכתובת אומר "זמין ב-Elite": קישור שנפתח על טופס שיסורב אינו מלמד דבר. */
+/* דוח CMA - לנכס ולכתובת, למכירה ולהשכרה - במסלולים בתשלום. תצוגה בלבד: הגייט
+   במסד (agent_cma_report, agent_cma_report_address, agent_rent_cma_address). */
+function cmaTierOk(){
+  return !!currentAgent && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium');
+}
+
+/* ישר לטופס "דוח CMA לכתובת" (PROFESSIONAL ו-Elite, 20280327120000). ב-Pay&GO -
+   בחירת הנכס, ושם הכפתור לכתובת אומר "זמין ב-PROFESSIONAL ומעלה": קישור שנפתח
+   על טופס שיסורב אינו מלמד דבר. */
 function openCmaAddress(){
-  if (!currentAgent || currentAgent.tier !== 'premium'){ openCmaPicker(); return; }
+  if (!cmaTierOk()){ openCmaPicker(); return; }
   closeMenuPanel();
   closeSearch();
   closeProfilePanelNow();
@@ -35020,12 +35531,14 @@ const CRM_ACTIONS = {
   whatsnew:   () => openWhatsNew(),
 };
 
-/* "דוח CMA לכתובת שאינה במערכת" (Elite, 20270819090000). אותו דוח בדיוק
+/* "דוח CMA לכתובת שאינה במערכת" (PROFESSIONAL ו-Elite; 20270819090000, 20280327120000). אותו דוח בדיוק
    כמו מכרטיס הנכס - ‏agent_cma_report_address מריצה את אותה ליבה על נכס
    שנבנה בזיכרון - ולכן אותה תצוגה (renderCmaReport). המיקום כמו בחיפוש
    העסקאות (dealsLookupCoords: עפולה דרך העירייה, אחרת GovMap בדפדפן), ואם
    לא נמצא - המסד ממקם בעצמו מהעסקאות ומהחלקות ואומר עד כמה בדיוק. */
 const CMA_ADDR_TYPES = ['דירה', 'דירת גן', 'פנטהאוז', 'בית פרטי', 'דו משפחתי', 'חנות', 'משרד', 'מגרש'];
+/* להשכרה (20280327120000): בלי מגרש (אין די מודעות), ועם אחסון ותעשייה */
+const CMA_ADDR_RENT_TYPES = [...CMA_ADDR_TYPES.filter(t => t !== 'מגרש'), 'מחסן', 'מבני תעשייה'];
 /* המאפיינים שהדוח סופר - cma_price_features() במסד, באותו סדר. מאפיין אחר
    לא היה משנה דבר (המסד מסנן לפי הרשימה), ולכן אינו מוצע. בלי מאפיינים
    שכבת השוק נשארת subject_features_missing ואינה מדרגת מתחרים. */
@@ -35045,16 +35558,20 @@ function renderCmaAddressForm(body, title){
   const form = document.createElement('form');
   form.className = 'cs-form';
   form.noValidate = true;
+  /* השכרה: מול מחירים מבוקשים במודעות (rent_cma_report_address), לפי רחוב או
+     שכונה. קומה ומאפיינים אינם בהשוואה, ולכן הם מוסתרים. */
   form.innerHTML = `
+    <label class="cs-f-wide">עסקה<select name="deal"><option value="sale">מכירה</option><option value="rent">השכרה</option></select></label>
     <label class="cs-f-wide">רחוב<input name="street" required autocomplete="off" placeholder="למשל רוטשילד"></label>
     <label>מספר בית<input name="house" inputmode="numeric" autocomplete="off"></label>
+    <label data-rent hidden>שכונה<input name="hood" autocomplete="off" placeholder="במקום רחוב, למשל רובע יזרעאל"></label>
     <label>עיר<input name="city" value="${esc(city)}" required></label>
     <label>סוג<select name="type">${CMA_ADDR_TYPES.map(x => `<option>${esc(x)}</option>`).join('')}</select></label>
     <label>חדרים<input name="rooms" type="number" step="0.5" min="1" max="20" inputmode="decimal"></label>
     <label>שטח (מ״ר)<input name="size" type="number" min="1" inputmode="numeric"></label>
-    <label>קומה<input name="floor" type="number" min="-3" max="80" inputmode="numeric"></label>
-    <label>מחיר מבוקש (₪)<input name="price" type="number" min="0" step="1000" inputmode="numeric"></label>
-    <fieldset class="cs-f-wide cs-feats"><legend>מאפיינים</legend>
+    <label data-sale>קומה<input name="floor" type="number" min="-3" max="80" inputmode="numeric"></label>
+    <label><span data-price-l>מחיר מבוקש (₪)</span><input name="price" type="number" min="0" step="1000" inputmode="numeric"></label>
+    <fieldset class="cs-f-wide cs-feats" data-sale><legend>מאפיינים</legend>
       ${CMA_ADDR_FEATURES.map(k => `<label><input type="checkbox" name="feat" value="${esc(k)}">${esc(featureLabel(k))}</label>`).join('')}
     </fieldset>
     <p class="cs-hint cs-f-wide" data-msg>חדרים, שטח ומאפיינים אינם חובה, אבל הם מה שמדייק את ההשוואה.</p>
@@ -35062,14 +35579,28 @@ function renderCmaAddressForm(body, title){
   body.appendChild(form);
   form.elements.street.focus({ preventScroll:true });
 
+  const isRent = () => form.elements.deal.value === 'rent';
+  form.elements.deal.addEventListener('change', () => {
+    const rent = isRent();
+    form.querySelectorAll('[data-rent]').forEach(x => { x.hidden = !rent; });
+    form.querySelectorAll('[data-sale]').forEach(x => { x.hidden = rent; });
+    form.querySelector('[data-price-l]').textContent = rent ? 'שכ״ד חודשי (₪)' : 'מחיר מבוקש (₪)';
+    form.elements.price.step = rent ? '100' : '1000';
+    const sel = form.elements.type, cur = sel.value;
+    const list = rent ? CMA_ADDR_RENT_TYPES : CMA_ADDR_TYPES;
+    sel.innerHTML = list.map(x => `<option>${esc(x)}</option>`).join('');
+    if (list.includes(cur)) sel.value = cur;
+  });
+
   form.addEventListener('submit', async e => {
     e.preventDefault();
     const f = form.elements;
     const msg = form.querySelector('[data-msg]');
     const cityV = f.city.value.trim();
-    const street = canonicalStreet(f.street.value, cityV).name;
+    const street = f.street.value.trim() ? canonicalStreet(f.street.value, cityV).name : '';
     const house = f.house.value.trim();
     const n = el => el.value === '' ? null : Number(el.value);
+    if (isRent()) return submitRentCmaAddress(form, msg, { cityV, street, house, n });
     if (!cityV || !street){
       msg.style.color = 'var(--red)';
       msg.textContent = 'נא למלא רחוב ועיר.';
@@ -35097,24 +35628,14 @@ function renderCmaAddressForm(body, title){
         msg.textContent = data.detail || 'שגיאה בהפקת הדוח';
         return;
       }
-      closeCreateSheet();
-      cmaShareReset({ p_address: {
+      await cmaAddressShow(msg, { p_address: {
         city: cityV, street, house_number: house || null, property_type: f.type.value,
         rooms: n(f.rooms), size_sqm: n(f.size),
         floor: f.floor.value === '' ? null : Math.round(Number(f.floor.value)),
         price: n(f.price),
         features: [...form.querySelectorAll('input[name=feat]:checked')].map(x => x.value),
         lat: coords?.lat ?? null, lng: coords?.lng ?? null,
-      } }, data);
-      if (typeof renderCmaReport !== 'function' && window.crmNeed) {
-        try { await crmNeed('cma'); } catch (e) {}
-      }
-      if (typeof renderCmaReport !== 'function') {
-        msg.style.color = 'var(--red)';
-        msg.textContent = 'הדוח לא נטען. נסו שוב.';
-        return;
-      }
-      renderCmaReport(data, brand);
+      } }, data, brand);
     } catch(err){
       console.error(err);
       msg.style.color = 'var(--red)';
@@ -35123,6 +35644,65 @@ function renderCmaAddressForm(body, title){
       btn.disabled = false; btn.textContent = 'הפקת הדוח';
     }
   });
+}
+
+/* הדוח לכתובת על המסך, ובקשת הקישור שלו - משותף למכירה ולהשכרה */
+async function cmaAddressShow(msg, shareRequest, data, brand){
+  closeCreateSheet();
+  cmaShareReset(shareRequest, data);
+  if (typeof renderCmaReport !== 'function' && window.crmNeed) {
+    try { await crmNeed('cma'); } catch (e) {}
+  }
+  if (typeof renderCmaReport !== 'function') {
+    msg.style.color = 'var(--red)';
+    msg.textContent = 'הדוח לא נטען. נסו שוב.';
+    return;
+  }
+  renderCmaReport(data, brand);
+}
+
+/* דוח שכירות לכתובת או לשכונה (Elite, 20280327120000). אותה בקשה עוברת גם
+   לקישור (cmaShareReset עם deal_type = 'rent'), כדי שמה שהלקוח/ה רואה בדף יחושב
+   מאותם שדות. */
+async function submitRentCmaAddress(form, msg, { cityV, street, house, n }){
+  const f = form.elements;
+  const hood = f.hood.value.trim();
+  if (!cityV || (!street && !hood)){
+    msg.style.color = 'var(--red)';
+    msg.textContent = 'נא למלא עיר, ורחוב או שכונה.';
+    return;
+  }
+  const btn = form.querySelector('button[type=submit]');
+  btn.disabled = true; btn.textContent = 'מפיק…';
+  const brandP = loadCmaBrand().catch(() => null);
+  try{
+    /* הנקודה משמשת רק למציאת השכונה של הרחוב - עם שכונה אין בה צורך */
+    const coords = street && house && !hood ? await dealsLookupCoords(cityV, street, house) : null;
+    const req = {
+      deal_type: 'rent', city: cityV, street: street || null, house_number: house || null,
+      neighborhood: hood || null, property_type: f.type.value,
+      rooms: n(f.rooms), size_sqm: n(f.size), monthly_rent: n(f.price),
+      lat: coords?.lat ?? null, lng: coords?.lng ?? null,
+    };
+    const [{ data, error }, brand] = await Promise.all([
+      sb.rpc('rent_cma_report_address', { p_request: req }), brandP,
+    ]);
+    if (error) throw error;
+    if (data?.error){
+      msg.style.color = 'var(--red)';
+      msg.textContent = (data.detail || 'שגיאה בהפקת הדוח')
+        + (Array.isArray(data.neighborhoods) && data.neighborhoods.length
+          ? ' השכונות ב' + cityV + ': ' + data.neighborhoods.slice(0, 30).join(', ') + '.' : '');
+      return;
+    }
+    await cmaAddressShow(msg, { p_address: req }, data, brand);
+  } catch(err){
+    console.error(err);
+    msg.style.color = 'var(--red)';
+    msg.textContent = 'שגיאה בהפקת הדוח: ' + heErr(err);
+  } finally {
+    btn.disabled = false; btn.textContent = 'הפקת הדוח';
+  }
 }
 
 /* ==========================================================================
@@ -36433,38 +37013,38 @@ function renderCreateSheet(view){
 
   if (view === 'cma'){
     title.textContent = 'דוח CMA לאיזה נכס?';
-    /* לכתובת שאינה במערכת (20270819090000) - Elite. במסלול אחר הכפתור
-       מוצג ואומר "זמין ב-Elite": כפתור חסר אינו מלמד דבר. הגייט עצמו
-       ב-agent_cma_report_address. */
-    const elite = !!currentAgent && currentAgent.tier === 'premium';
+    /* לכתובת שאינה במערכת (20270819090000) - PROFESSIONAL ו-Elite (20280327120000).
+       ב-Pay&GO הכפתור מוצג ואומר "זמין ב-PROFESSIONAL ומעלה": כפתור חסר אינו
+       מלמד דבר. הגייט עצמו ב-agent_cma_report_address / agent_rent_cma_address. */
+    const paid = cmaTierOk();
     const addr = document.createElement('button');
     addr.type = 'button';
     addr.className = 'cs-row';
     addr.innerHTML = dashIcon('map')
       + '<span class="cs-row-t">לכתובת שאינה במערכת</span>'
-      + '<span class="cs-row-s">' + (elite ? 'כל כתובת, גם לפני לקיחת נכס' : 'זמין ב-Elite') + '</span>';
+      + '<span class="cs-row-s">' + (paid ? 'כל כתובת, למכירה או להשכרה, או שכונה להשכרה' : 'זמין ב-PROFESSIONAL ומעלה') + '</span>';
     addr.addEventListener('click', ()=>{
-      if (!elite){ showToast('דוח CMA לכל כתובת זמין במסלול Elite.', 5000); return; }
+      if (!paid){ showToast('דוח CMA לכל כתובת זמין במסלולי PROFESSIONAL ו-Elite.', 5000); return; }
       renderCreateSheet('cma-address');
     });
     body.appendChild(addr);
-    // ‏agent_cma_report מסרב לנכס להשכרה (rent_not_supported), ולכן מכירה בלבד
-    const sale = (typeof myPropertyRows !== 'undefined' ? myPropertyRows : [])
-      .filter(p => p.status === 'active' && p.deal_type !== 'rent');
-    if (!sale.length){
-      body.insertAdjacentHTML('beforeend', '<p class="cs-empty">אין כרגע נכס פעיל למכירה. הדוח מבוסס על עסקאות מכר.</p>');
+    // מכירה - מול עסקאות; השכרה - מול מחירים מבוקשים במודעות (20280324090000)
+    const active = (typeof myPropertyRows !== 'undefined' ? myPropertyRows : [])
+      .filter(p => p.status === 'active');
+    if (!active.length){
+      body.insertAdjacentHTML('beforeend', '<p class="cs-empty">אין כרגע נכס פעיל.</p>');
       return;
     }
     body.insertAdjacentHTML('beforeend', '<div class="cs-more-h" style="margin-top:12px">הנכסים שלי</div>');
     const list = document.createElement('div');
     list.className = 'cs-list';
-    sale.forEach(p=>{
+    active.forEach(p=>{
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'cs-row';
       row.innerHTML = dashIcon('chart')
         + '<span class="cs-row-t">' + esc(p.title || p.address || 'נכס') + '</span>'
-        + '<span class="cs-row-s">' + esc([p.city, p.price ? shekel(p.price) : ''].filter(Boolean).join(' · ')) + '</span>';
+        + '<span class="cs-row-s">' + esc([p.city, p.deal_type === 'rent' ? 'להשכרה' : '', p.price ? shekel(p.price) : ''].filter(Boolean).join(' · ')) + '</span>';
       row.addEventListener('click', async ()=>{
         await openCmaReport(p.id, row);
         closeCreateSheet();
@@ -36472,7 +37052,7 @@ function renderCreateSheet(view){
       list.appendChild(row);
     });
     body.appendChild(list);
-    body.insertAdjacentHTML('beforeend', '<p class="cs-hint">דוח השוואת מחירים לנכס, מהעסקאות באזור - להצגה לבעלים.</p>');
+    body.insertAdjacentHTML('beforeend', '<p class="cs-hint">דוח השוואת מחירים לנכס - למכירה מהעסקאות באזור, להשכרה מהמחירים המבוקשים במודעות.</p>');
     return;
   }
 
