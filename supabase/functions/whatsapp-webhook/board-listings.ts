@@ -1070,16 +1070,17 @@ export function boardWidenFromCore(result: unknown): { change: string; count: nu
   const w = result && typeof result === "object" ? (result as { widen?: unknown }).widen : null;
   if (!Array.isArray(w)) return [];
   return w.flatMap((x) => {
-    const change = x && typeof x === "object" ? (x as { change?: unknown }).change : null;
-    const count = finite(x && typeof x === "object" ? (x as { count?: unknown }).count : null);
-    return typeof change === "string" && change && count !== null && count > 0 ? [{ change, count }] : [];
+    const o = (x && typeof x === "object" ? x : {}) as { change?: unknown; count?: unknown };
+    const count = finite(o.count);
+    return typeof o.change === "string" && o.change && count !== null && count > 0 ? [{ change: o.change, count }] : [];
   });
 }
 
 /**
- * במקום "אין" בשאילתה הישירה (סוג מסחרי, וגיבוי כשהליבה נכשלה). מגורים במנוע מקבלים
- * את ההרחבות מהמסד (_board_widen_variants), ולכן כאן רק אותם ארבעה כללים, וב"סוג"
- * מסחרי - כל הסוגים המסחריים. כל הרחבה משנה דבר אחד.
+ * במקום "אין" בחיפוש מסחרי (השאילתה הישירה; המנוע מדרג מגורים ומגרש בלבד). מגורים
+ * מקבלים את ההרחבות מהמסד (_board_widen_variants), ואותם כללים כאן נבדקים מול אותן
+ * מחרוזות בשתי הבדיקות (board_listings_test.ts, client_board_matches_test.py).
+ * ה"סוג" כאן הוא כל הסוגים המסחריים. כל הרחבה משנה דבר אחד.
  */
 export function boardWidenOptions(criteria: BoardCriteria): BoardWiden[] {
   const out: BoardWiden[] = [];

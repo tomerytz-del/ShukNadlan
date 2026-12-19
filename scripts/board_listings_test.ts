@@ -618,7 +618,7 @@ check("שירדו מהלוח: ביד2 ומדלן בלבד, וכשל הוא unava
     /if \(ranked\) \{\s*const fromCore = await rankedBoardSection\(/.test(agent) &&
     /if \(!ranked && !shouldAttachBoardListings\(filters\)\) return boardStatusFields\("skipped_feature"\)/.test(agent) &&
     /return \{ \.\.\.boardStatusFields\("none"\), \.\.\.boardWidenFields\(boardWidenFromCore\(boards\)\) \}/.test(agent) &&
-    /features, widen: true \}/.test(agent));
+    /features, widen: !areaNotFound \}/.test(agent));
   check("ההרחבות מהמסד: רק עם שם ומספר חיובי",
     JSON.stringify(boardWidenFromCore({ widen: [{ change: "מ-4 חדרים", count: 4, filters: {} }, { change: "x", count: 0 }, { count: 2 }, "y"] })) ===
       JSON.stringify([{ change: "מ-4 חדרים", count: 4 }]) &&
@@ -629,8 +629,8 @@ check("שירדו מהלוח: ביד2 ומדלן בלבד, וכשל הוא unava
   check("מסחרי: ההרחבה של הסוג היא כל הסוגים המסחריים, לא המגורים",
     comm.map((o) => o.change).join("|") === "מחיר עד 1,730,000 ₪|כל סוגי הנכסים המסחריים" &&
     comm[1].criteria.propertyTypes.includes("חנויות/שטח מסחרי") && comm[1].criteria.propertyTypes.includes("משרדים"), comm.map((o) => o.change));
-  check("השאילתה הישירה (מסחרי וגיבוי): הרחבות בספירה, רק כשהמצב none",
-    /boardWidenCounts\(boardWidenOptions\(criteria\), async \(c\) => \(await fetchBoardListings\(ctx\.supabase, c, \["yad2", "madlan"\]\)\)\?\.total \?\? null\)/.test(agent) &&
+  check("השאילתה הישירה: הרחבות בספירה רק במסחרי, ורק כשהמצב none",
+    /commercial\s*\? boardWidenCounts\(boardWidenOptions\(criteria\), async \(c\) => \(await fetchBoardListings\(ctx\.supabase, c, \["yad2", "madlan"\]\)\)\?\.total \?\? null\)/.test(agent) &&
     /\.\.\.\(status === "none" \? boardWidenFields\(widened\) : \{\}\)/.test(agent));
   check("גבריאלה: כשהמנוע נכשל, מאפיין שנשאל עדיין חוסם את השאילתה הישירה; פייסבוק בשאילתה הישירה",
     /\/\/ השאילתה הישירה אינה בודקת מאפיינים[^\n]*\n\s*if \(!shouldAttachBoardListings\(filters\)\) return boardStatusFields\("skipped_feature"\)/.test(agent) &&

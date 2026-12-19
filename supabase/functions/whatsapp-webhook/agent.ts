@@ -4584,10 +4584,14 @@ async function boardSection(
   const total = (boards?.total || 0) + (facebook?.total || 0);
   if (!rows.length && areaNotFound) return widenToCity();
   if (!rows.length) {
-    // במקום "אין" (גם במסחרי): כמה מודעות אם משנים דבר אחד. שאילתות ספירה זולות, במקביל למלאי העיר.
+    // במקום "אין" במסחרי: כמה מודעות אם משנים דבר אחד. שאילתות ספירה זולות, במקביל למלאי העיר.
+    // מגורים מקבלים את ההרחבות מהמסד (_board_widen_variants); בגיבוי, כשהליבה נכשלה, בלי.
+    const commercial = boardCommercialAsked(criteria.propertyTypes);
     const [stock, widened] = await Promise.all([
       fetchBoardListings(ctx.supabase, boardCityStockCriteria(criteria), ["yad2", "madlan"]),
-      boardWidenCounts(boardWidenOptions(criteria), async (c) => (await fetchBoardListings(ctx.supabase, c, ["yad2", "madlan"]))?.total ?? null),
+      commercial
+        ? boardWidenCounts(boardWidenOptions(criteria), async (c) => (await fetchBoardListings(ctx.supabase, c, ["yad2", "madlan"]))?.total ?? null)
+        : Promise.resolve([]),
     ]);
     const status = boardSearchStatus({ filtered: 0, cityStock: stock ? stock.total : null });
     return {
@@ -4633,9 +4637,10 @@ async function rankedBoardSection(
   areaNotFound: boolean,
   withFacebook: boolean,
 ): Promise<Record<string, unknown> | "widen" | null> {
-  // widen: על "אין" המסד מצרף את ההרחבות וכמה מודעות בכל אחת, בקריאה הזו (20280419090000)
+  // widen: על "אין" המסד מצרף את ההרחבות וכמה מודעות בכל אחת, בקריאה הזו (20280419090000).
+  // שם אזור שלא זוהה חוזר ממילא לכל העיר (widenToCity), ולכן שם לא מבקשים.
   const run = (c: BoardCriteria, limit: number) =>
-    fetchLiveBoardSearch(ctx.supabase, ctx.agent.id, liveSearchFilters(c, { sources: ["yad2", "madlan"], features, widen: true }), limit);
+    fetchLiveBoardSearch(ctx.supabase, ctx.agent.id, liveSearchFilters(c, { sources: ["yad2", "madlan"], features, widen: !areaNotFound }), limit);
   // פייסבוק נשאר בשאילתה הישירה: רוב הפוסטים בלי מחיר (8 מתוך 13, 19.12.2026),
   // והמנוע דורש מחיר. היא אינה בודקת מאפיינים, ולכן לא כשנשאל מאפיין.
   const [boards, facebook] = await Promise.all([

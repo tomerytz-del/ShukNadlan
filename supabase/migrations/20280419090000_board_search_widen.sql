@@ -150,7 +150,6 @@ begin
   if jsonb_typeof(f) is distinct from 'object' then
     return v_out;
   end if;
-  f := f - 'widen';
   v_rent := f ->> 'deal_type' = 'rent';
   if (jsonb_typeof(f -> 'neighborhood_id') = 'string')
      or (jsonb_typeof(f -> 'neighborhood_ids') = 'array' and jsonb_array_length(f -> 'neighborhood_ids') > 0)
@@ -198,25 +197,18 @@ grant execute on function public._board_widen_variants(jsonb) to service_role;
 -- מול 0.29 לארבע ההרחבות יחד (19.12.2026), כי הרחבה בתוך שכונה זולה והמלאה היא כל העיר.
 create or replace function public._board_search_widen(p_agent uuid, p_filters jsonb)
 returns jsonb
-language plpgsql
+language sql
 stable
 security definer
 set search_path = ''
 as $$
-declare
-  v     jsonb;
-  r     jsonb;
-  v_out jsonb := '[]'::jsonb;
-begin
-  for v in select x from jsonb_array_elements(public._board_widen_variants(p_filters)) x loop
-    r := public._board_search_base(p_agent, v -> 'filters', 1);
-    if r ->> 'status' = 'ok' and (r ->> 'total')::int > 0 then
-      v_out := v_out || jsonb_build_array(jsonb_build_object(
-        'key', v ->> 'key', 'change', v ->> 'change', 'count', (r ->> 'total')::int, 'filters', v -> 'filters'));
-    end if;
-  end loop;
-  return coalesce((select jsonb_agg(x order by (x ->> 'count')::int desc) from jsonb_array_elements(v_out) x), '[]'::jsonb);
-end $$;
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'key', v ->> 'key', 'change', v ->> 'change', 'count', (r ->> 'total')::int, 'filters', v -> 'filters')
+           order by (r ->> 'total')::int desc), '[]'::jsonb)
+    from jsonb_array_elements(public._board_widen_variants(p_filters)) v,
+         lateral public._board_search_base(p_agent, v -> 'filters', 1) r
+   where r ->> 'status' = 'ok' and (r ->> 'total')::int > 0
+$$;
 comment on function public._board_search_widen(uuid, jsonb) is
   'כמה מודעות בלוחות בכל הרחבה של חיפוש שלא מצא (_board_widen_variants), ריצה של המנוע לכל הרחבה. docs/listing-inventory.md';
 revoke all on function public._board_search_widen(uuid, jsonb) from public, anon, authenticated;
@@ -231,10 +223,17 @@ security definer
 set search_path = ''
 as $$
 declare
-  r jsonb := public._board_search_base(p_agent, coalesce(p_filters, '{}'::jsonb) - 'widen', p_limit);
+  f jsonb := coalesce(p_filters, '{}'::jsonb);
+  r jsonb;
 begin
-  if r ->> 'status' = 'none' and jsonb_typeof(p_filters) = 'object' and (p_filters ->> 'widen') = 'true' then
-    r := r || jsonb_build_object('widen', public._board_search_widen(p_agent, p_filters));
+  if jsonb_typeof(f) = 'object' then
+    f := f - 'widen';
+  end if;
+  r := public._board_search_base(p_agent, f, p_limit);
+  -- stock = 0: אין מודעות בעיר ובמקורות בכלל, ושום הרחבה (היא אינה משנה עיר, עסקה
+  -- או מקור) לא תמצא. לא מריצים אותן לחינם.
+  if r ->> 'status' = 'none' and coalesce((r ->> 'stock')::int, 1) > 0 and (p_filters ->> 'widen') = 'true' then
+    r := r || jsonb_build_object('widen', public._board_search_widen(p_agent, f));
   end if;
   return r;
 end $$;
