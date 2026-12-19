@@ -62,7 +62,7 @@
 רשימת הסיבות נטענת מהמסד (ראו "קודים קבועים" למטה) דרך `assets/closure-reasons.js`. ב-CRM הקובץ
 נטען בקבוצה העצלה `closureReasons` רק כשהמקטע נפתח, ו-`crm.html` (`#closureWhyList`) נושא עותק גיבוי
 של שש הסיבות הראשונות, שמוצג עד שהרשימה מגיעה ובכל כשל. **חברה יזמית ובעל/ת מקצוע**
-(מ-`20280413090000`) מקבלים את אותה רשימה ואת שדה הפירוט בחלון המחיקה (`developer-crm.html`,
+(מ-`20280415090000`) מקבלים את אותה רשימה ואת שדה הפירוט בחלון המחיקה (`developer-crm.html`,
 ‏`professional-crm.html`), דרך `assets/closure-reasons.js` - שם הגיבוי הוא `DEFAULTS` בקובץ.
 
 ### קודים קבועים, ונוסח שמשתנה רק באישור (מ-19.12.2026)
@@ -77,7 +77,7 @@
   נושא את הנוסח המלא (`סיבות: ... | פירוט: ...`): האתר עולה לפני המיגרציה והפונקציה, והישנה מכירה
   רק אותו. החדשה משאירה ממנו רק את הפירוט כשיש קודים. אחרי זה - הפירוט בלבד, כמו בדפי היזמים
   ובעלי המקצוע.
-- **הקודים נשמרים באותה כתיבה כמו הבקשה** (`20280413090000`): `close-account` כותב
+- **הקודים נשמרים באותה כתיבה כמו הבקשה** (`20280415090000`): `close-account` כותב
   `closure_reason_codes` יחד עם `closure_reason` ב-`agency_members`, או בשורת `developers` /
   `professional_accounts` רגע לפני קריאת הסגירה. הטריגר (או `close_professional_account`) מעביר
   אותם ל-`_account_closure_notice`, שמסננת לקודים פעילים ו**בונה במסד** את
@@ -133,7 +133,7 @@
 
 ### סימן מוקדם: היו פעילים ונעצרו (מ-20.12.2026)
 
-`20280414090000_closure_risk_agents.sql`. היומן אומר מה היה בחשבון ברגע המחיקה, וזה כבר מאוחר.
+`20280416090000_closure_risk_agents.sql`. היומן אומר מה היה בחשבון ברגע המחיקה, וזה כבר מאוחר.
 מתחת לרשימה בפאנל - יועצים **שעבדו ונעצרו**: פעולות ב-3 ימים שונים לפחות (תאריך בישראל) בימים
 21-90 שלפני היום, ואף פעולה ב-21 הימים האחרונים, עם כפתור וואטסאפ כדי לפנות בזמן
 (`closure_risk_agents()`, למנהלי פלטפורמה בלבד - יש בה שם וטלפון).
@@ -246,8 +246,8 @@
 | `supabase/functions/close-account/index.ts` | ‏`preview` / `request` / `cancel`, האימות והחסמים |
 | `supabase/migrations/20280408090000_account_closure_events.sql` | ההתראה למנהלי הפלטפורמה על כל מחיקה, ויומן `account_closure_events` |
 | `supabase/migrations/20280412090000_account_closure_reasons.sql` | קודי הסיבות (`account_closure_reasons`), `reason_codes` ביומן, והאישור (`closure_reason_*`) |
-| `supabase/migrations/20280413090000_account_closure_reason_codes_inline.sql` | `closure_reason_codes` בשלוש הטבלאות, והנוסח שנבנה במסד |
-| `supabase/migrations/20280414090000_closure_risk_agents.sql` | "היו פעילים ונעצרו" - הסימן המוקדם בפאנל |
+| `supabase/migrations/20280415090000_account_closure_reason_codes_inline.sql` | `closure_reason_codes` בשלוש הטבלאות, והנוסח שנבנה במסד |
+| `supabase/migrations/20280416090000_closure_risk_agents.sql` | "היו פעילים ונעצרו" - הסימן המוקדם בפאנל |
 | `assets/closure-reasons.js` | רשימת הסיבות בחלון המחיקה - CRM (קבוצה עצלה), חברה יזמית ובעל/ת מקצוע |
 | `assets/crm-closures.js` | הפאנל "למה מוחקים" וניהול הסיבות |
 | `crm.html` | `#accCloseAccount`, `#closeAccountModal`, `#closedScreen`, `loadClosureSection()` |

@@ -250,7 +250,7 @@ begin
   end if;
 
   -- יומן "למה מוחקים" והתראה למנהלי הפלטפורמה (20280408090000). בלי השם, שנמחק כאן מיד אחר כך.
-  -- הקודים (closure_reason_codes) נכתבים בשורה ב-close-account לפני הקריאה (20280413090000).
+  -- הקודים (closure_reason_codes) נכתבים בשורה ב-close-account לפני הקריאה (20280415090000).
   perform public._account_closure_notice(
     'professional', p_account_id, 'תחום: ' || coalesce(v_acct.kind, 'לא ידוע'), v_reason, null, v_acct.created_at, now(),
     jsonb_build_object('kind', v_acct.kind, 'city_id', v_acct.city_id, 'shelf_enabled', v_acct.shelf_enabled,
