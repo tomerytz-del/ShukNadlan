@@ -26681,8 +26681,29 @@ function bsFilters(){
   // מודעה שירדה אינה מדורגת, ולכן המאפיינים אינם נשלחים (והתיבות מוסתרות)
   const when = Number(document.getElementById('bsWhen').value) || 0;
   if (when > 0) f.removed_within_days = when;
-  else if (feats.length) f.preferred_features = feats;
+  else {
+    if (feats.length) f.preferred_features = feats;
+    // על "אין" המסד מצרף את ההרחבות וכמה מודעות בכל אחת (20280419090000), אותן של גבריאלה
+    f.widen = true;
+  }
   return f;
+}
+/* במקום "אין": הצעה להרחיב. כל כפתור משנה דבר אחד, ממלא את הסינון ומחפש שוב.
+   ההרחבות והמספרים מהמסד (_board_search_widen), לא מחושבים כאן. */
+let bsWiden = [];
+function boardWidenHtml(r){
+  bsWiden = (r && r.status === 'none' && Array.isArray(r.widen)) ? r.widen.filter(w => w && w.filters && Number(w.count) > 0) : [];
+  if (!bsWiden.length) return '';
+  return '<div class="lead-meta">אפשר להרחיב את החיפוש בדבר אחד:</div><div class="bs-widen">'
+    + bsWiden.map((w, i) => `<button type="button" class="ui-btn ui-btn--secondary" data-bs-widen="${i}">${esc(w.change)} (${esc(plural(Number(w.count), 'מודעה אחת', 'מודעות'))})</button>`).join('')
+    + '</div>';
+}
+function bsApplyFilters(f){
+  const set = (id, v) => { document.getElementById(id).value = (v === null || v === undefined) ? '' : String(v); };
+  set('bsPriceMin', f.min_price); set('bsPriceMax', f.max_price);
+  set('bsRoomsMin', f.min_rooms); set('bsRoomsMax', f.max_rooms);
+  set('bsSize', f.min_size_sqm);
+  set('bsType', Array.isArray(f.property_types) && f.property_types.length ? f.property_types[0] : '');
 }
 /* מודעה שירדה מהלוח (agent_board_removed_search, 20280406090000): מתי ירדה, כמה
    זמן הייתה באוויר, ואם חזרה או ירדה במחיר. בלי ציון התאמה, ובלי "נמכרה": ירידה
@@ -26735,9 +26756,10 @@ async function runBoardSearch(){
   if (data && data.error){ out.innerHTML = ''; err.textContent = BS_ERRORS[data.error] || 'החיפוש נכשל.'; return; }
   if (removed){ out.innerHTML = boardRemovedHtml(data); return; }
   // unavailable / unsupported מוחזרים מ-boardMatchesHtml כריק: כאן אומרים מה קרה
-  out.innerHTML = boardMatchesHtml(data)
+  out.innerHTML = (boardMatchesHtml(data)
     || `<div class="lead-meta">${data && data.status === 'unavailable'
-        ? 'העיר שנבחרה אינה במלאי הלוחות כרגע, ולכן לא נבדקה.' : 'החיפוש לא החזיר תשובה. נסו שוב.'}</div>`;
+        ? 'העיר שנבחרה אינה במלאי הלוחות כרגע, ולכן לא נבדקה.' : 'החיפוש לא החזיר תשובה. נסו שוב.'}</div>`)
+    + boardWidenHtml(data);
 }
 function openBoardSearch(){
   const dlg = document.getElementById('bsDialog');
@@ -26752,6 +26774,13 @@ function openBoardSearch(){
     const when = document.getElementById('bsWhen');
     when.addEventListener('change', () => { document.getElementById('bsFeats').hidden = !!when.value; });
     document.getElementById('bsForm').addEventListener('submit', e => { e.preventDefault(); runBoardSearch(); });
+    document.getElementById('bsResults').addEventListener('click', e => {
+      const b = e.target.closest('[data-bs-widen]');
+      const w = b && bsWiden[Number(b.dataset.bsWiden)];
+      if (!w) return;
+      bsApplyFilters(w.filters);
+      runBoardSearch();
+    });
   }
   if (typeof syncClientCityOptions === 'function') syncClientCityOptions();
   if (!dlg.open) dlg.showModal();

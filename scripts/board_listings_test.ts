@@ -41,6 +41,7 @@ import {
   boardWidenOptions,
   boardWidenCounts,
   boardWidenFields,
+  boardWidenFromCore,
   fetchRemovedBoardListings,
   fetchPriceDropIds,
   hoodText,
@@ -616,7 +617,21 @@ check("שירדו מהלוח: ביד2 ומדלן בלבד, וכשל הוא unava
   check("גבריאלה: המנוע לפני השאילתה הישירה, ומאפיין שנשאל אינו חוסם אותו",
     /if \(ranked\) \{\s*const fromCore = await rankedBoardSection\(/.test(agent) &&
     /if \(!ranked && !shouldAttachBoardListings\(filters\)\) return boardStatusFields\("skipped_feature"\)/.test(agent) &&
-    /return \{ \.\.\.boardStatusFields\("none"\), \.\.\.boardWidenFields\(widened\) \}/.test(agent));
+    /return \{ \.\.\.boardStatusFields\("none"\), \.\.\.boardWidenFields\(boardWidenFromCore\(boards\)\) \}/.test(agent) &&
+    /features, widen: true \}/.test(agent));
+  check("ההרחבות מהמסד: רק עם שם ומספר חיובי",
+    JSON.stringify(boardWidenFromCore({ widen: [{ change: "מ-4 חדרים", count: 4, filters: {} }, { change: "x", count: 0 }, { count: 2 }, "y"] })) ===
+      JSON.stringify([{ change: "מ-4 חדרים", count: 4 }]) &&
+    boardWidenFromCore({ status: "none" }).length === 0 && boardWidenFromCore(null).length === 0);
+  check("liveSearchFilters: widen רק כשביקשו",
+    liveSearchFilters(crit, { sources: ["yad2"], widen: true }).widen === true && !("widen" in liveSearchFilters(crit, { sources: ["yad2"] })));
+  const comm = boardWidenOptions({ ...crit, propertyTypes: ["משרדים"], minRooms: null, neighborhoodText: null, streetWords: [] });
+  check("מסחרי: ההרחבה של הסוג היא כל הסוגים המסחריים, לא המגורים",
+    comm.map((o) => o.change).join("|") === "מחיר עד 1,730,000 ₪|כל סוגי הנכסים המסחריים" &&
+    comm[1].criteria.propertyTypes.includes("חנויות/שטח מסחרי") && comm[1].criteria.propertyTypes.includes("משרדים"), comm.map((o) => o.change));
+  check("השאילתה הישירה (מסחרי וגיבוי): הרחבות בספירה, רק כשהמצב none",
+    /boardWidenCounts\(boardWidenOptions\(criteria\), async \(c\) => \(await fetchBoardListings\(ctx\.supabase, c, \["yad2", "madlan"\]\)\)\?\.total \?\? null\)/.test(agent) &&
+    /\.\.\.\(status === "none" \? boardWidenFields\(widened\) : \{\}\)/.test(agent));
   check("גבריאלה: כשהמנוע נכשל, מאפיין שנשאל עדיין חוסם את השאילתה הישירה; פייסבוק בשאילתה הישירה",
     /\/\/ השאילתה הישירה אינה בודקת מאפיינים[^\n]*\n\s*if \(!shouldAttachBoardListings\(filters\)\) return boardStatusFields\("skipped_feature"\)/.test(agent) &&
     /withFacebook \? fetchBoardListings\(ctx\.supabase, criteria, \["facebook"\]\)/.test(agent));

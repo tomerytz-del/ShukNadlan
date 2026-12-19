@@ -993,9 +993,11 @@ export function removedSearchFilters(criteria: BoardCriteria, days: number): Rec
  */
 export function liveSearchFilters(
   criteria: BoardCriteria,
-  opts: { sources: readonly string[]; features?: readonly unknown[] | null },
+  opts: { sources: readonly string[]; features?: readonly unknown[] | null; widen?: boolean },
 ): Record<string, unknown> {
   const f: Record<string, unknown> = { ...boardCoreFilters(criteria), sources: [...opts.sources] };
+  // על "אין" המסד מצרף את ההרחבות עם מספר המודעות (_board_search_widen, 20280419090000)
+  if (opts.widen) f.widen = true;
   const feats = texts(opts.features);
   if (feats.length) f.required_features = feats;
   if (criteria.dropIds) f.listing_ids = criteria.dropIds;
@@ -1062,8 +1064,22 @@ export async function fetchLiveBoardSearch(
 export type BoardWiden = { change: string; criteria: BoardCriteria };
 
 /**
- * במקום "אין": מה אפשר להרחיב (בקשת תומר, 19.12.2026). כל הרחבה משנה דבר אחד,
- * כדי שהסוכן/ת ידע/תדע מה בדיוק עושה את ההבדל.
+ * ההרחבות שהמסד החזיר (widen של _board_search_core) -> מה להציע. רק מה שמוצא.
+ */
+export function boardWidenFromCore(result: unknown): { change: string; count: number }[] {
+  const w = result && typeof result === "object" ? (result as { widen?: unknown }).widen : null;
+  if (!Array.isArray(w)) return [];
+  return w.flatMap((x) => {
+    const change = x && typeof x === "object" ? (x as { change?: unknown }).change : null;
+    const count = finite(x && typeof x === "object" ? (x as { count?: unknown }).count : null);
+    return typeof change === "string" && change && count !== null && count > 0 ? [{ change, count }] : [];
+  });
+}
+
+/**
+ * במקום "אין" בשאילתה הישירה (סוג מסחרי, וגיבוי כשהליבה נכשלה). מגורים במנוע מקבלים
+ * את ההרחבות מהמסד (_board_widen_variants), ולכן כאן רק אותם ארבעה כללים, וב"סוג"
+ * מסחרי - כל הסוגים המסחריים. כל הרחבה משנה דבר אחד.
  */
 export function boardWidenOptions(criteria: BoardCriteria): BoardWiden[] {
   const out: BoardWiden[] = [];
@@ -1088,7 +1104,11 @@ export function boardWidenOptions(criteria: BoardCriteria): BoardWiden[] {
     const up = criteria.maxRooms + 1;
     out.push({ change: `עד ${roomsLabel(up)}`, criteria: { ...criteria, maxRooms: up } });
   }
-  if (criteria.propertyTypes.length) {
+  if (boardCommercialAsked(criteria.propertyTypes)) {
+    if (criteria.propertyTypes.length < BOARD_COMMERCIAL_TYPES.size) {
+      out.push({ change: "כל סוגי הנכסים המסחריים", criteria: { ...criteria, propertyTypes: [...BOARD_COMMERCIAL_TYPES] } });
+    }
+  } else if (criteria.propertyTypes.length) {
     out.push({ change: "כל סוגי המגורים", criteria: { ...criteria, propertyTypes: [] } });
   }
   return out;
