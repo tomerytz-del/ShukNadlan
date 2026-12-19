@@ -60,6 +60,8 @@ export type BoardListingRow = {
   neighborhood?: unknown;
   score?: unknown;
   price_was?: unknown;
+  /** רק במודעה שירדה: כמה פעמים חזרה ללוח אחרי שירדה (listing_inventory_relists). */
+  relists?: unknown;
   // הפערים שהמנוע החזיר (client_property_match.reasons): למה הציון אינו 100%
   reasons?: unknown;
   // מ-20271215090000, בשמות בעברית (agent.ts ממיר מהקודים): מה שהלקוח/ה ביקש/ה
@@ -141,21 +143,15 @@ export type BoardCriteria = {
    * סינון לפי ירידה: אז רק המודעות האלה, וריק אינו "בלי סינון".
    */
   dropIds?: string[];
-  /**
-   * מוגדר רק כשביקשו "מודעות שירדו מהלוח": אז רק מודעות שירדו בימים האחרונים, ולא
-   * המודעות שבאוויר. אינו נכנס לשום חיפוש אחר (הברירה היא removed_at ריק).
-   */
-  removedWithinDays?: number;
 };
 
 export type BoardOp =
   | { op: "is"; column: "removed_at"; value: null }
-  | { op: "since"; column: "removed_at"; value: string }
   | { op: "eq"; column: string; value: string }
   | { op: "gte" | "lte"; column: string; value: number }
   | { op: "in"; column: "city_id" | "city" | "source" | "id"; value: string[] }
   | { op: "or"; value: string }
-  | { op: "order"; column: "last_seen_at" | "removed_at"; ascending: false }
+  | { op: "order"; column: "last_seen_at"; ascending: false }
   | { op: "limit"; value: number };
 
 /** מזהה שורת רשימה. הלחיצה נתפסת לפני המודל ופותחת את המודעה בכפתור. */
@@ -319,16 +315,12 @@ const BOARD_SOURCES = ["yad2", "madlan", "facebook"] as const;
 export function boardQueryOps(
   criteria: BoardCriteria | null,
   sources: readonly string[] = ["yad2", "madlan"],
-  now: Date = new Date(),
 ): BoardOp[] | null {
   if (!criteria) return null;
   const sourceList = sources.filter((s) => (BOARD_SOURCES as readonly string[]).includes(s));
   if (!sourceList.length) return null;
-  // שירדו בימים האחרונים (gte מוציא גם שורה בלי removed_at), או מה שבאוויר
-  const removed = criteria.removedWithinDays;
-  const ops: BoardOp[] = removed
-    ? [{ op: "since", column: "removed_at", value: new Date(now.getTime() - removed * 864e5).toISOString() }]
-    : [{ op: "is", column: "removed_at", value: null }];
+  // רק מה שבאוויר. מודעות שירדו - בליבה במסד (fetchRemovedBoardListings).
+  const ops: BoardOp[] = [{ op: "is", column: "removed_at", value: null }];
   if (criteria.cityIds.length) ops.push({ op: "in", column: "city_id", value: criteria.cityIds });
   else if (criteria.cityNames.length) ops.push({ op: "in", column: "city", value: criteria.cityNames });
   else return null;
@@ -353,9 +345,7 @@ export function boardQueryOps(
   // ירידת מחיר: רק מזהים שהמסד החזיר. מערך ריק לא מגיע לכאן (הקורא עונה "אין" לפני כן),
   // וגם אם יגיע, in על ריק מחזיר אפס שורות ולא את כל המלאי.
   if (criteria.dropIds) ops.push({ op: "in", column: "id", value: criteria.dropIds.length ? criteria.dropIds : [NO_ID] });
-  ops.push({ op: "order", column: removed ? "removed_at" : "last_seen_at", ascending: false });
-  // סנכרון אחד מסמן הרבה שורות באותו רגע: בלי מפתח שני הבחירה של חמש מתוך המסומנות אקראית
-  if (removed) ops.push({ op: "order", column: "last_seen_at", ascending: false });
+  ops.push({ op: "order", column: "last_seen_at", ascending: false });
   ops.push({ op: "limit", value: BOARD_CAP });
   return ops;
 }
@@ -688,15 +678,21 @@ export function boardLine(row: BoardListingRow, opts: { features?: boolean; now?
   const withFeatures = opts.features !== false;
   const stated = withFeatures ? texts(row.features_matched) : [];
   const unverified = withFeatures ? texts(row.features_unverified) : [];
+  // מודעה שירדה: הירידה נטו מהמחיר הראשון, וכמה פעמים חזרה ללוח (מהליבה במסד)
+  const gone = removedAgoText(row.removed_at, opts.now);
+  const was = gone ? finite(row.price_was) : null;
+  const relists = gone ? finite(row.relists) : null;
   return [
     label,
     // מוקדם בשורה: תיאור שורת רשימה בוואטסאפ נחתך ב-72 תווים, והגיל הוא מה שמבדיל מודעה שירדה
-    removedAgoText(row.removed_at, opts.now),
+    gone,
     kind || null,
     rooms !== null && rooms > 0 ? roomsLabel(rooms) : null,
     size !== null && size > 0 ? `${size} מ״ר` : null,
     dealLabel(deal),
     priceText || null,
+    was !== null && price !== null && was > price ? `ירד מ-${formatNis(was)} ₪` : null,
+    relists !== null && relists > 0 ? (relists === 1 ? "חזרה ללוח פעם אחת" : `חזרה ללוח ${relists} פעמים`) : null,
     hood || null,
     city || null,
     noFee,
@@ -848,6 +844,8 @@ export function presentBoardListings(
     if (condition) item.condition = condition;
     const gone = removedAgoText(row.removed_at, opts.now);
     if (gone) item.removed = gone;
+    const relists = finite(row.relists);
+    if (gone && relists !== null && relists > 0) item.relists = relists;
     if (!opts.buttons) item.url = url;
     return item;
   });
@@ -891,7 +889,8 @@ export function presentBoardListings(
     bits.push(
       "אלה מודעות שירדו מהלוח. לא ידוע אם הנכס נמכר או הושכר: אל תאמרי שהוא נמכר ואל תאמרי שהוא עדיין פנוי, " +
         "אמרי רק מתי המודעה ירדה (removed). הקישור עשוי שלא להיפתח, וייתכן שהנכס פורסם מחדש במקור אחר או בכתובת " +
-        "אחרת. המערכת אינה פונה לבעלים: אם הסוכן/ת רוצה לבדוק את הנכס, זו החלטה שלו/ה.",
+        "אחרת. המערכת אינה פונה לבעלים: אם הסוכן/ת רוצה לבדוק את הנכס, זו החלטה שלו/ה. " +
+        "price_was הוא המחיר הראשון שנראה במודעה, כשהמחיר ירד ממנו. relists: כמה פעמים המודעה ירדה וחזרה ללוח.",
     );
   }
   if (more > 0) bits.push(`מוצגות ${shown} מתוך ${counted}. יש עוד ${more}.`);
@@ -957,6 +956,56 @@ function applyBoardOps(query: BoardQuery, ops: readonly BoardOp[]): BoardQuery {
     else if (op.op === "limit") query = query.limit(op.value);
   }
   return query;
+}
+
+/**
+ * מה שנשלח לליבה במסד (_board_removed_search_core), מאותם קריטריונים של החיפוש
+ * שבאוויר. אותה ליבה משרתת את "חיפוש בלוחות" ב-CRM, ולכן אותה שאלה מחזירה
+ * אותן מודעות בבוט ובמסך.
+ */
+export function removedSearchFilters(criteria: BoardCriteria, days: number): Record<string, unknown> {
+  const f: Record<string, unknown> = { removed_within_days: days };
+  if (criteria.cityIds.length) f.city_ids = criteria.cityIds;
+  else f.cities = criteria.cityNames.slice(0, 5);
+  if (criteria.dealType) f.deal_type = criteria.dealType;
+  if (criteria.propertyTypes.length) f.property_types = criteria.propertyTypes;
+  if (criteria.minPrice !== null) f.min_price = criteria.minPrice;
+  if (criteria.maxPrice !== null) f.max_price = criteria.maxPrice;
+  if (criteria.minRooms !== null) f.min_rooms = criteria.minRooms;
+  if (criteria.maxRooms !== null) f.max_rooms = criteria.maxRooms;
+  if (criteria.neighborhoodIds?.length) f.neighborhood_ids = criteria.neighborhoodIds;
+  if (criteria.neighborhoodText) f.neighborhood_text = criteria.neighborhoodText;
+  if (criteria.streetWords?.length) f.street_words = criteria.streetWords;
+  return f;
+}
+
+/**
+ * מודעות יד2 ומדלן שירדו מהלוח ב-days הימים האחרונים, מהליבה המשותפת עם ה-CRM.
+ * שגיאה, או פונקציה שעוד לא קיימת, מחזירות null (הכלי אומר "לא זמין").
+ */
+export async function fetchRemovedBoardListings(
+  db: { rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { message?: string } | null }> },
+  criteria: BoardCriteria | null,
+  days: number,
+): Promise<{ rows: BoardListingRow[]; total: number } | null> {
+  if (!criteria || (!criteria.cityIds.length && !criteria.cityNames.length)) return null;
+  try {
+    const { data, error } = await db.rpc("_board_removed_search_core", {
+      p_filters: removedSearchFilters(criteria, days),
+      p_limit: BOARD_CAP,
+    });
+    const res = data as { status?: string; total?: unknown; items?: unknown } | null;
+    if (error || !res || res.status !== "ok" || !Array.isArray(res.items)) {
+      console.warn("removed board listings skipped", error?.message || (res as { error?: string } | null)?.error || "empty");
+      return null;
+    }
+    const rows = res.items as BoardListingRow[];
+    const total = Number(res.total);
+    return { rows, total: Number.isFinite(total) ? total : rows.length };
+  } catch (err) {
+    console.warn("removed board listings skipped", err instanceof Error ? err.message : "error");
+    return null;
+  }
 }
 
 /**

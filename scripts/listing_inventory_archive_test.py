@@ -9,7 +9,9 @@
   - מודעה שנשארה באוויר אינה מקבלת ליד שני;
   - מודעה שירדה וחזרה מקבלת ליד שוב, וחזרה שקדמה לליד אינה פותחת אותו;
   - הניקוי מוחק רק מה שירד לפני יותר משנתיים, ושומר מקור של עותק חי;
-  - agent_board_removed_search מחזירה רק מודעות שירדו, בטווח, עם מספר החזרות.
+  - agent_board_removed_search מחזירה רק מודעות שירדו, בטווח, עם מספר החזרות;
+  - הליבה המשותפת לגבריאלה (20280408090000): שכונה, רחוב, מסחרי רק כשביקשו,
+    וסוג בכתיב של האתר משני הצדדים.
 
     python3 scripts/listing_inventory_archive_test.py
 
@@ -31,6 +33,7 @@ MIGS = ROOT / "supabase/migrations"
 RELISTS = MIGS / "20280205090000_listing_inventory_relists.sql"
 COMMERCIAL = MIGS / "20280323090000_listing_inventory_commercial.sql"
 NEW = MIGS / "20280406090000_listing_inventory_archive.sql"
+CORE = MIGS / "20280408090000_board_removed_search_core.sql"
 CITY = mb.CITY
 AGENT = "00000000-0000-0000-0000-0000000000aa"
 
@@ -51,11 +54,19 @@ def setup(with_new):
                                    for n in ("property_type_class", "board_listing_kind",
                                              "board_listing_site_type")))
     base.psql(DB, sql_text=STUBS)
+    # עמודות שקיימות בפרודקשן (שכונה מפוענחת, רחוב, ללא תיווך) ואינן בתשתית
+    base.psql(DB, sql_text="""
+      alter table public.listing_inventory add column if not exists neighborhood_id uuid;
+      alter table public.listing_inventory add column if not exists street text;
+      alter table public.listing_inventory add column if not exists no_broker text;
+    """)
     base.psql(DB, RELISTS)
     base.psql(DB, COMMERCIAL)
     if with_new:
         base.psql(DB, NEW)
         base.psql(DB, NEW)  # אידמפוטנטית
+        base.psql(DB, CORE)
+        base.psql(DB, CORE)
 
 
 def q(sql):
@@ -189,7 +200,44 @@ def main():
     base.eq(rpc_sql(f'{{"deal_type":"sale","cities":["{CITY}"]}}', agent="", pick="coalesce(r::text, 'null')"),
             "null", "בלי סוכן/ת מחובר/ת")
 
-    print("✓ ליד חוזר רק אחרי ירידה וחזרה, שמירה לשנתיים, וחיפוש מודעות שירדו")
+    # 5. הליבה המשותפת לגבריאלה (service_role, בלי סוכן/ת מחובר/ת).
+    HOOD = "44444444-4444-4444-4444-444444444444"
+    q(f"""
+      update public.listing_inventory set neighborhood = 'שכונת גבעת המורה', street = 'יפה ירקוני' where {ref(4)};
+      update public.listing_inventory set neighborhood_id = '{HOOD}', street = 'הרצל' where {ref(6)};
+      update public.listing_inventory set property_type = 'משרדים', is_commercial = true where {ref(2)};
+      update public.listing_inventory set property_type = 'גג/ פנטהאוז' where {ref(3)};
+    """)
+    def core(f, pick=None):
+        pick = pick or ("coalesce((select string_agg(substring(x->>'url' from '[^/]+$'), ',' order by x->>'url') "
+                        "from jsonb_array_elements(r->'items') x), '') || coalesce(r->>'error', '')")
+        return f"""set test.agent = '';
+                   select {pick} from (select public._board_removed_search_core('{f}'::jsonb, 5) as r) s"""
+    W = f'"cities":["{CITY}"],"removed_within_days":730'
+    base.eq(core(f'{{{W}}}'), "a3,a4,a6", "בלי סוג: מגורים בלבד (a2 משרד), ובלי סוג עסקה - שניהם")
+    base.eq(core(f'{{{W},"property_types":["משרדים"]}}'), "a2", "ביקשו משרדים: גם מסחרי")
+    base.eq(core(f'{{{W},"property_types":["מסחרי"]}}'), "a2", "ביקשו 'מסחרי': כל מסחרי")
+    base.eq(core(f'{{{W},"property_types":["מיני פנטהאוז"]}}'), "a3", "מיני פנטהאוז הוא גג/פנטהאוז במודעה")
+    base.eq(core(f'{{{W},"neighborhood_text":"גבעת*המורה"}}'), "a4", "שכונה לפי הטקסט במודעה")
+    base.eq(core(f'{{{W},"neighborhood_ids":["{HOOD}"]}}'), "a6", "שכונה מפוענחת")
+    base.eq(core(f'{{{W},"neighborhood_ids":["{HOOD}"],"neighborhood_text":"גבעת המורה"}}'), "a4,a6", "שכונה: מזהה או טקסט")
+    base.eq(core(f'{{{W},"street_words":["ירקוני","יפה"]}}'), "a4", "רחוב: כל המילים, בכל סדר")
+    base.eq(core(f'{{{W},"street_words":["יפה","בן"]}}'), "", "רחוב: מילה שאינה ברחוב")
+    base.eq(core(f'{{"city_ids":["33333333-3333-3333-3333-333333333333"],"removed_within_days":730,"deal_type":"sale"}}'),
+            "a3,a4,a6", "עיר מפוענחת (city_ids)")
+    base.eq(core('{"removed_within_days":730}'), "invalid_filters", "בלי עיר אין סריקה של כל הארץ")
+    base.eq(core(f'{{{W}}}', pick="(select string_agg(k, ',' order by k) from jsonb_object_keys(r->'items'->0) k "
+                                  "where k in ('id', 'no_broker', 'relists', 'price_was'))"),
+            "id,no_broker,price_was,relists", "השדות שגבריאלה צריכה")
+    if '"invalid_filters"' not in search(f'{{"cities":["{CITY}"]}}'):
+        base.fail("העטיפה ל-CRM קיבלה חיפוש בלי סוג עסקה")
+    base.eq(found(f'{{"deal_type":"sale","cities":["{CITY}"],"removed_within_days":730,"property_types":["משרדים"]}}'),
+            "a2:0", "ה-CRM עובר באותה ליבה")
+    if q("select count(*) from pg_roles where rolname = 'authenticated'") == "1":
+        base.eq("select has_function_privilege('authenticated', 'public._board_removed_search_core(jsonb, int)', 'execute')::text",
+                "false", "הליבה פתוחה לדפדפן")
+
+    print("✓ ליד חוזר רק אחרי ירידה וחזרה, שמירה לשנתיים, וחיפוש מודעות שירדו (CRM וגבריאלה)")
 
 
 if __name__ == "__main__":

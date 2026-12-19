@@ -113,6 +113,7 @@ import {
   boardToolFields,
   dropPctOf,
   removedDaysOf,
+  fetchRemovedBoardListings,
   fetchBoardListings,
   fetchPriceDropIds,
   presentBoardListings,
@@ -4502,8 +4503,8 @@ async function boardSection(
   // סינון ירידת מחיר חל על מודעות שבאוויר, ולכן הבקשה השנייה אינה מופעלת, ואומרים זאת.
   const removedDays = removedDaysOf(filters.removedDays);
   if (removedDays !== null){
-    criteria.removedWithinDays = removedDays;
-    const found = await fetchBoardListings(ctx.supabase, criteria, ["yad2", "madlan"]);
+    // הליבה במסד, אותה של "חיפוש בלוחות" ב-CRM: אותם סינונים ואותו סדר
+    const found = await fetchRemovedBoardListings(ctx.supabase, criteria, removedDays);
     if (!found) return boardStatusFields("unavailable");
     if (!found.rows.length && areaNotFound) return widenToCity();
     if (!found.rows.length){
