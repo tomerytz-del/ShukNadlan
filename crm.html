@@ -899,6 +899,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pf-chips .checkbox-item:hover{border-color:var(--teal)}
   .pf-chips .checkbox-item:has(input:checked){background:var(--teal);border-color:var(--teal);color:#fff}
   .pf-chips .checkbox-item:has(input:focus-visible){outline:2px solid var(--teal);outline-offset:2px}
+  /* שווקים של כתבה: אותם צ'יפים מחוץ לטופס הנכס, ומושבתים כש"כל השווקים" מסומן */
+  .ar-markets{--pf-edge:#CBD5E1}
+  .ar-markets .checkbox-item:has(input:disabled){opacity:.45;cursor:default}
+  .ar-markets .checkbox-item:has(input:disabled):hover{border-color:var(--pf-edge)}
   /* התפריט והחלון נפתחים מתוך טופס הנכס, שמתחת ל-1024px הוא שכבה ב-z-index 250 */
   .img-tools{margin:8px 0}
   .img-thumb .more{position:absolute;top:2px;right:2px;border:0;background:#fff;border-radius:8px;min-width:28px;min-height:28px;cursor:pointer}
@@ -11342,12 +11346,19 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
               </datalist>
             </div>
             <div class="field">
-              <label for="arMarket">שוק</label>
-              <select id="arMarket">
-                <option value="afula-emek">עפולה והעמק</option>
-              </select>
-              <p style="font-size:.72rem;color:var(--ink-soft);margin:6px 0 0">הרצועה בדף הבית של השוק מציגה רק כתבות של אותו שוק. בלי כתבה לשוק, הרצועה לא מוצגת.</p>
-              <p id="arMarketNote" hidden style="font-size:.72rem;color:var(--ink-soft);margin:6px 0 0">שיוך לשוק עדיין לא נשמר במסד. כתבה חדשה תסווג לעפולה והעמק אחרי העדכון.</p>
+              <span id="arMarketsLabel" style="display:block;font-size:.75rem;font-weight:700;color:var(--ink-soft);margin-bottom:5px">שווקים</span>
+              <div class="ar-markets" role="group" aria-labelledby="arMarketsLabel">
+                <div class="pf-chips"><label class="checkbox-item"><input type="checkbox" id="arAllMarkets"> כל השווקים</label></div>
+                <div class="pf-chips" id="arMarkets" style="margin-top:8px">
+                  <label class="checkbox-item"><input type="checkbox" value="afula-emek" checked> עפולה והעמק</label>
+                </div>
+                <details id="arMarketsSoon" hidden style="margin-top:8px">
+                  <summary style="font-size:.78rem;color:var(--ink-soft);cursor:pointer">שווקים שעוד לא נפתחו</summary>
+                  <div class="pf-chips" id="arMarketsSoonList" style="margin-top:8px"></div>
+                </details>
+              </div>
+              <p style="font-size:.72rem;color:var(--ink-soft);margin:6px 0 0">"כל השווקים" כולל גם שווקים שייפתחו בעתיד. השוק הראשי הוא הראשון ברשימה שסומן. עד שהאתר יעודכן לכמה שווקים, הכתבה מוצגת באתר בשוק הראשי בלבד.</p>
+              <p id="arMarketNote" hidden style="font-size:.72rem;color:var(--ink-soft);margin:6px 0 0">שיוך לכמה שווקים עדיין לא נשמר במסד. הכתבה נשמרת עם השוק הראשי בלבד עד העדכון.</p>
             </div>
 
             <div class="form-subheading">תמונת נושא</div>
