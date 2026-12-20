@@ -263,6 +263,8 @@ test("העובדות: מה רואים דרך כל פתח, והמראה בחדר�
   const laundry = roomNotes(byId.get("laundry")!, all);
   // מרפסת השירות סגורה בקירות ואין לה המשך: בלי מעקה ובלי נוף (הכביסה קיבלה מעקה ונוף, 19.12.2026)
   assert.match(laundry, /open-air utility balcony \(it is enclosed by solid walls: no railing and no view/);
+  // וקירותיה נשארים חלקים כמו ברינדור (טיח ושמש שהומצאו בפתח, 20.12.2026)
+  assert.match(laundry, /utility balcony \([^)]*walls stay plain, smooth and evenly lit/);
   // חדר הרחצה ממשיך למסדרון, ולכן בלי הסתייגות
   assert.match(laundry, /the family bathroom;/);
   assert.match(roomNotes(byId.get("hall")!, all), /guest toilet \(it has no window/);
