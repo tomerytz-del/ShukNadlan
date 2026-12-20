@@ -47,6 +47,7 @@ Deno.test("שימוש הוגן: נספרים רק טקסט וקול, וכפתו�
   const counted = new Set(FAIR_USE_COUNTED_TYPES);
   for (const t of ["text", "audio", "voice"]) if (!counted.has(t)) fail(`${t} חייב להיספר`);
   if (!FAIR_USE_CAPTION_TYPES.includes("image")) fail("כיתוב על תמונה הוא טקסט שהסוכן/ת כתב/ה");
+  if (counted.has("location") || FAIR_USE_CAPTION_TYPES.includes("location")) fail("מיקום נספר כבקשה");
   for (const t of FAIR_USE_BUTTON_TYPES) {
     if (counted.has(t) || FAIR_USE_CAPTION_TYPES.includes(t)) fail(`כפתור ${t} נספר`);
   }

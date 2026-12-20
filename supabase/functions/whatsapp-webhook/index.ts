@@ -66,6 +66,7 @@ import {
   FORWARDED_FLAGGED_DENIED,
   FORWARDED_FLAGGED_HISTORY,
   FORWARDED_MARK,
+  forwardedGuard,
   forwardedNotice,
   hasForwardedGuard,
   inboundText,
@@ -194,6 +195,7 @@ import {
   takeTurnClock, textBurstWaitMs,
 } from "./turn-timing.ts";
 import { stopMeetingFollowups } from "./meeting-optout-run.ts";
+import { locationBlock, locationLogLine, parseWaLocation, resolveLocationPoint } from "./location-point.ts";
 
 // ============================================================================
 // ‏Webhook של Meta WhatsApp Cloud API.
@@ -615,7 +617,7 @@ async function logInbound(msg: Record<string, any>): Promise<boolean> {
     direction: "in",
     wa_phone: msg.from,
     msg_type: msg.type || "unknown",
-    body: msg.text?.body || msg.image?.caption || contactsLogLine(msg.contacts) || null,
+    body: msg.text?.body || msg.image?.caption || contactsLogLine(msg.contacts) || locationLogLine(msg.location) || null,
   });
   if (error) {
     if (error.code === "23505") return false; // כבר טופלה
@@ -1148,6 +1150,18 @@ function inbound(body: string, msg: Record<string, any>, agentId: string): strin
     console.warn("agent inbound injection flagged", agentId, forwarded ? "forwarded" : "typed", JSON.stringify(findings));
   }
   return text;
+}
+
+/** טקסט שכתבו אחרים ונכנס לבלוק שהקוד בונה (שם המקום והכתובת במיקום - מהמפה או
+ *  מעסק, לא מהסוכן/ת): **תמיד** הסריקה המלאה של מועברת, גם כשההודעה עצמה אינה
+ *  מועברת, וממצא מצמיד את `forwardedGuard` - התור רץ בקריאה בלבד (‏hasForwardedGuard).
+ *  מחזירה רק את שורת האזהרה, או "" כשאין ממצא. */
+function thirdPartyGuardLine(raw: string, agentId: string): string {
+  if (!raw.trim()) return "";
+  const { findings } = inboundText(raw, true);
+  if (!findings.length) return "";
+  console.warn("agent inbound injection flagged", agentId, "third_party", JSON.stringify(findings));
+  return "\n" + forwardedGuard(findings);
 }
 
 function forwardedPrefix(msg: Record<string, any>): string {
@@ -1938,7 +1952,7 @@ const QUICK_BURST_WAIT_MS = 1500;
 // מתחת ל-3. הסיכון: טקסט שמגיע 3-4 שניות אחרי התמונה האחרונה (3 בחודש) נענה
 // בנפרד. הודעה מועברת ומסמך נשארים 4.
 const IMAGE_BURST_WAIT_MS = 3000;
-const QUICK_BURST_TYPES = new Set(["text", "audio", "interactive", "button"]);
+const QUICK_BURST_TYPES = new Set(["text", "audio", "interactive", "button", "location"]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -2824,6 +2838,26 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       break;
     }
 
+    // נקודה על המפה (Pin): מתורגמת כאן, לפני הרצף, לגוש/חלקה, כתובת קרובה ועיר
+    // (‏location-point.ts). הבלוק בטקסט התור הוא גם מה שההודעה הבאה ("תני
+    // עסקאות") רואה בהיסטוריה. כשל בתרגום אינו מפיל את התור: הבלוק אומר
+    // לגבריאלה לבקש כתובת, ולא לנחש.
+    case "location": {
+      const loc = parseWaLocation(msg.location);
+      if (!loc) {
+        await reply(from, "קיבלתי מיקום, אבל לא הצלחתי לקרוא בו נקודה. אפשר לשלוח כתובת או גוש וחלקה?", agent.id);
+        return;
+      }
+      const resolved = await resolveLocationPoint(supabase, loc);
+      console.log("location resolved", agent.id, resolved.status);
+      // שם המקום והכתובת נכתבו בידי אחרים (המפה, העסק): נסרקים כמו מועברת, וממצא
+      // = תור קריאה בלבד (‏hasForwardedGuard). נסרק הטקסט הגולמי, לא הבלוק שהקוד
+      // בונה (שמות כלים בו אינם הזרקה).
+      const place = [loc.name, loc.address].filter(Boolean).join("\n");
+      userText = forwardedPrefix(msg) + locationBlock(loc, resolved) + thirdPartyGuardLine(place, agent.id);
+      break;
+    }
+
     case "contacts":
       userText = await contactsToText(msg.contacts, agent.id);
       if (!userText) {
@@ -3173,7 +3207,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     default:
       await reply(
         from,
-        "אני יודעת לקבל טקסט, תמונות, הודעות קוליות, סרטון לנכס, הקלטות שיחה, מסמכים (PDF, ‏Word, ‏Excel) ואנשי קשר.",
+        "אני יודעת לקבל טקסט, תמונות, הודעות קוליות, סרטון לנכס, הקלטות שיחה, מסמכים (PDF, ‏Word, ‏Excel), אנשי קשר ומיקום.",
         agent.id,
       );
       return;
