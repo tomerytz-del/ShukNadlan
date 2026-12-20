@@ -793,6 +793,7 @@ function showArticlesGrid(){
         .order('published_at', { ascending:false });
       if (error) throw error;
       articles = data || [];
+      if (window.ShukMarkets) articles = articles.map(a => ShukMarkets.cityArticle(a, market));
       el('loadingState').hidden = true;
       if (!articles.length){
         showEmptyArchive();
