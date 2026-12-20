@@ -194,6 +194,7 @@ import {
   takeTurnClock, textBurstWaitMs,
 } from "./turn-timing.ts";
 import { stopMeetingFollowups } from "./meeting-optout-run.ts";
+import { locationBlock, locationLogLine, parseWaLocation, resolveLocationPoint } from "./location-point.ts";
 
 // ============================================================================
 // ‏Webhook של Meta WhatsApp Cloud API.
@@ -615,7 +616,8 @@ async function logInbound(msg: Record<string, any>): Promise<boolean> {
     direction: "in",
     wa_phone: msg.from,
     msg_type: msg.type || "unknown",
-    body: msg.text?.body || msg.image?.caption || contactsLogLine(msg.contacts) || null,
+    body: msg.text?.body || msg.image?.caption || contactsLogLine(msg.contacts) ||
+      (msg.type === "location" ? locationLogLine(msg.location) : null) || null,
   });
   if (error) {
     if (error.code === "23505") return false; // כבר טופלה
@@ -1938,7 +1940,7 @@ const QUICK_BURST_WAIT_MS = 1500;
 // מתחת ל-3. הסיכון: טקסט שמגיע 3-4 שניות אחרי התמונה האחרונה (3 בחודש) נענה
 // בנפרד. הודעה מועברת ומסמך נשארים 4.
 const IMAGE_BURST_WAIT_MS = 3000;
-const QUICK_BURST_TYPES = new Set(["text", "audio", "interactive", "button"]);
+const QUICK_BURST_TYPES = new Set(["text", "audio", "interactive", "button", "location"]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -2824,6 +2826,23 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       break;
     }
 
+    // נקודה על המפה (Pin): מתורגמת כאן, לפני הרצף, לגוש/חלקה, כתובת קרובה ועיר
+    // (‏location-point.ts). הבלוק בטקסט התור הוא גם מה שההודעה הבאה ("תני
+    // עסקאות") רואה בהיסטוריה. כשל בתרגום אינו מפיל את התור: הבלוק אומר
+    // לגבריאלה לבקש כתובת, ולא לנחש.
+    case "location": {
+      const loc = parseWaLocation(msg.location);
+      if (!loc) {
+        await reply(from, "קיבלתי מיקום, אבל לא הצלחתי לקרוא בו נקודה. אפשר לשלוח כתובת או גוש וחלקה?", agent.id);
+        return;
+      }
+      const resolved = await resolveLocationPoint(supabase, loc);
+      console.log("location resolved", agent.id, resolved.status);
+      // מיקום מועבר (מלקוח/ה) נושא שם מקום שכתב מישהו אחר: אותו סימון ותור קריאה בלבד כמו כל מועברת
+      userText = forwardedPrefix(msg) + locationBlock(loc, resolved);
+      break;
+    }
+
     case "contacts":
       userText = await contactsToText(msg.contacts, agent.id);
       if (!userText) {
@@ -3173,7 +3192,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     default:
       await reply(
         from,
-        "אני יודעת לקבל טקסט, תמונות, הודעות קוליות, סרטון לנכס, הקלטות שיחה, מסמכים (PDF, ‏Word, ‏Excel) ואנשי קשר.",
+        "אני יודעת לקבל טקסט, תמונות, הודעות קוליות, סרטון לנכס, הקלטות שיחה, מסמכים (PDF, ‏Word, ‏Excel), אנשי קשר ומיקום.",
         agent.id,
       );
       return;

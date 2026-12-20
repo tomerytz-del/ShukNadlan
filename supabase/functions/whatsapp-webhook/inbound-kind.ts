@@ -8,7 +8,9 @@ export function isReactionMessage(msg: { type?: unknown } | null | undefined): b
  *  `voice`). לא לחיצה על כפתור שגבריאלה שלחה (היא תשובה לה, לא בקשה חדשה), ולא
  *  תמונות: עשר תמונות של נכס אחד הן בקשה אחת. **כיתוב על תמונה כן נספר** - הוא
  *  טקסט שהסוכן/ת כתב/ה, ו-logInbound שומר אותו ב-body של שורת התמונה; לכן
- *  FAIR_USE_CAPTION_TYPES נספרים רק כשיש להם body. הסוגים כפי שהם ב-msg_type. */
+ *  FAIR_USE_CAPTION_TYPES נספרים רק כשיש להם body. הסוגים כפי שהם ב-msg_type.
+ *  **מיקום (location) אינו נספר** (20.12.2026): נקודה על המפה היא נתון לבקשה,
+ *  כמו תמונה - הבקשה עצמה ("תני עסקאות") היא טקסט, והוא נספר. */
 export const FAIR_USE_COUNTED_TYPES: readonly string[] = ["text", "audio", "voice"];
 export const FAIR_USE_CAPTION_TYPES: readonly string[] = ["image"];
 

@@ -847,6 +847,7 @@ slug בעברית (`אדל-נכסים-פתרונות-נדלן`), ועברית ג
 python scripts/check_edge_types.py   # טיפוסים מול הרף; CI חוסם שגיאה חדשה
 deno test --allow-read --allow-env supabase/functions/whatsapp-webhook/lookup_turn_test.ts supabase/functions/whatsapp-webhook/inbound_kind_test.ts supabase/functions/whatsapp-webhook/client_deal_test.ts supabase/functions/whatsapp-webhook/sender_context_test.ts
 node --experimental-strip-types scripts/board_listings_test.ts   # אם נגעת ב-board-listings.ts
+node --experimental-strip-types scripts/location_point_test.ts   # אם נגעת ב-location-point.ts או בקליטת מיקום
 node --experimental-strip-types scripts/gabriela_reply_style_test.ts
 node --experimental-strip-types scripts/gabriela_video_intake_test.ts   # אם נגעת ב-video-intake.ts או ב-attach_video
 node --experimental-strip-types scripts/gabriela_turn_timing_test.ts
@@ -896,6 +897,11 @@ node --experimental-strip-types scripts/property_import_deal_test.ts  # אם נ�
 
 `addressShareStop` (בבוט) והטריגר `properties_guard_duplicate` מבדילים יחידות זהות של משרד אחר לפי בעלים: בלי שם - `needs_owner`
 ("מה שם הבעלים?"), שם שונה - עולה, אותו שם - מספר דירה/משרד שונה מהקיים. שם הבעלים הקיים לעולם לא חוזר למודל. שם נשמר ב-`property_owners` לפני הפרסום (`owner_name`). `docs/property-status-exclusivity.md`.
+
+## מודעות הלוחות פרטיות, ומיקום (Pin) מוואטסאפ (20.12.2026)
+
+- **כל המודעות מיד2 וממדלן במאגר הן של בעלים פרטיים.** "בלי תיווך" = החיפוש כרגיל, והלוחות הם התשובה (`BOARD_PRIVATE_NOTE`, שורה ב-`SYSTEM_STATIC`). אם ייאספו מודעות מתווכים - משנים יחד. ‏`docs/listing-inventory.md`.
+- **מיקום שהסוכן/ת שולח/ת** מתורגם ב-`location-point.ts` לפני הרצף לגוש/חלקה, כתובת ועיר (‏`location_point_candidates`), ונכנס כבלוק לטקסט התור. ההכרעה מקבלת רק מועמד קרוב **וברור**, ואין ברירת מחדל של עיר הסוכן/ת. כשל = `unavailable` ובקשת כתובת, לא זריקה. `market_deals_lookup` ו-`cma_report_address` מקבלים `lat`/`lng`. מיקום אינו נספר בשימוש ההוגן. ‏`docs/whatsapp-setup.md`, "מיקום ששולחים בוואטסאפ".
 
 ## שכונה בלוחות (3.12.2026)
 
