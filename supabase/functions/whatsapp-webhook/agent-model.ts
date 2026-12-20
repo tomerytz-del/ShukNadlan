@@ -19,9 +19,12 @@ const AGREEMENT_OR_PAID =
   /הסכם|בלעדיות|חתימ|חוזה|ייפוי|סרטון|רילס|ארנק|חיוב|תשלום|זיכוי|עמלה|קטלוג|\bcma\b|דוח שוק|השוואת שוק/i;
 // ף/פ ו-ן/נ: הציווי בזכר נגמר באות סופית ("תוסיף", "תעדכן"), ובנקבה לא ("תוסיפי").
 const WRITE =
-  /תוסיף|תוסיפ|תעדכן|תעדכנ|עדכן|עדכנ|תמחק|תמח|תכין|תכינ|הכן|הכינ|תפתח|תשלח|תפרסם|תפרסמ|תחייב|תבטל|תסגור|תוריד|תעביר|תשנה|תשני|תכניס|תרשו?מ|תקבע|תסמן|תיצור|(^|\s)(צור|צרי)([\s,.:!]|$)/;
+  /תוסיף|תוסיפ|תעדכן|תעדכנ|עדכן|עדכנ|תמחק|תמח|תכין|תכינ|הכן|הכינ|תפתח|תשלח|תפרסם|תפרסמ|תחייב|תבטל|תסגור|תוריד|תעביר|תשנה|תשני|תכניס|תרשו?מ|תקבע|תסמן|תיצור|תערוך|תערכ|תקים|תקימ|תעלה|תעלי|תתקנ|תתקן|תצרפ|תצרף|(^|\s)(צור|צרי|פתח|פתחי)([\s,.:!]|$)/;
+// מודעה שהועברה כמו שהיא ("✍️למכירה דירה...") היא בקשה לפתוח נכס, גם בלי פועל.
+const LISTING = /(^|[^\u05D0-\u05EA])(למכירה|להשכרה)/;
 // "תזכיר לי..." נשאר פשוט בכוונה (ראו הבדיקה): ב-6-13.12 Sonnet קבע תזכורות נכון.
-// הפעלים שנוספו ב-13.12 (‏תעבירי, תכניסי, תרשמי, תקבעי, צרי) הגיעו ל-Sonnet ושינו נתונים.
+// הפעלים שנוספו ב-13.12 (‏תעבירי, תכניסי, תרשמי, תקבעי, צרי) וב-20.12 (‏תערכי, תקימי, תעלי,
+// תתקני, תצרפי, פתחי) - מהודעות אמיתיות של סוכנים שהיו מגיעות ל-Sonnet ומשנות נתונים.
 const MULTI = /וגם|ואז|אחר כך|בנוסף/;
 const QUESTION = /[?？]|^(כמה|מה |מי |מתי |איפה |איזה |יש |האם |תראי|תראה|תציגי|תציג)/;
 
@@ -47,6 +50,7 @@ export function routeGabrielaModel(opts: {
   if (!text) return { model: production, reason: "continuation" };
   if (AGREEMENT_OR_PAID.test(text)) return { model: production, reason: "agreement_or_paid" };
   if (WRITE.test(text)) return { model: production, reason: "write" };
+  if (LISTING.test(text) && text.length > 60 && !QUESTION.test(text)) return { model: production, reason: "write" };
   if (MULTI.test(text) && text.length > 40) return { model: production, reason: "multi_step" };
   if (text.length <= 30 && !QUESTION.test(text)) return { model: production, reason: "continuation" };
   return { model: GABRIELA_SONNET, reason: "simple" };
