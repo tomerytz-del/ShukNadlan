@@ -21,6 +21,36 @@
 -- תקרה: 3 החלפות ביממה, נספרות מ-security_audit_log. החלפה נרשמת שם גם
 -- בטריגר הקיים (‏member_changed) וגם כ-mfa_phone_fixed (קידומת וארבע ספרות). docs/mfa.md.
 
+-- הנייד של המשתמש/ת, באותו כלל בחירה כמו wa_login_start (מנהל/ת פלטפורמה קודם),
+-- והמסכה שמוצגת במסך וביומן: 054-•••1676. במקום אחד, כדי שהמסך, היומן
+-- והתשובה לא יתפצלו.
+create or replace function public._mfa_member_phone(p_uid uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select phone_e164 from agency_members where user_id = p_uid and active
+   order by is_platform_admin desc limit 1;
+$$;
+
+create or replace function public._mfa_phone_mask(p_e164 text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select case when coalesce(p_e164, '') = '' then null
+              when p_e164 like '972%' then '0' || substr(p_e164, 4, 2) || '-•••' || right(p_e164, 4)
+              else left(p_e164, 3) || '-•••' || right(p_e164, 4) end;
+$$;
+
+revoke all on function public._mfa_member_phone(uuid) from public, anon, authenticated;
+grant execute on function public._mfa_member_phone(uuid) to service_role;
+revoke all on function public._mfa_phone_mask(text) from public, anon, authenticated;
+grant execute on function public._mfa_phone_mask(text) to service_role;
+
 -- זהות: כמו wa_login_start - ‏auth.uid() בסשן מאומת, או מה שה-pre-request
 -- השאיר בסשן שממתין לאימות.
 create or replace function public._mfa_phone_fix_allowed(p_uid uuid)
@@ -56,19 +86,12 @@ set search_path = public
 as $$
 declare
   v_uid   uuid := coalesce(auth.uid(), nullif(current_setting('shuk.mfa_pending_sub', true), '')::uuid);
-  v_phone text;
-  v_local text;
 begin
   if v_uid is null then
     raise exception 'unauthorized' using errcode = '42501';
   end if;
-  select phone_e164 into v_phone
-    from agency_members where user_id = v_uid and active
-   order by is_platform_admin desc limit 1;
-  v_local := case when v_phone like '972%' then '0' || substr(v_phone, 4) else v_phone end;
   return jsonb_build_object(
-    'hint', case when coalesce(v_local, '') = '' then null
-                 else left(v_local, 3) || '-•••' || right(v_local, 4) end,
+    'hint', public._mfa_phone_mask(public._mfa_member_phone(v_uid)),
     'can_fix', public._mfa_phone_fix_allowed(v_uid));
 end;
 $$;
@@ -99,9 +122,7 @@ begin
     return jsonb_build_object('error', 'bad_phone');
   end if;
 
-  select phone_e164 into v_old
-    from agency_members where user_id = v_uid and active
-   order by is_platform_admin desc limit 1;
+  v_old := public._mfa_member_phone(v_uid);
   if v_old = v_new then
     return jsonb_build_object('error', 'same_phone');
   end if;
@@ -121,14 +142,12 @@ begin
    where user_id = v_uid and active;
 
   perform public._audit('mfa_phone_fixed', v_uid, null,
-    jsonb_build_object('from', '0' || substr(coalesce(v_old, ''), 4, 2) || '-•••' || right(coalesce(v_old, ''), 4),
-                       'to',   '0' || substr(v_new, 4, 2) || '-•••' || right(v_new, 4)));
+    jsonb_build_object('from', public._mfa_phone_mask(v_old), 'to', public._mfa_phone_mask(v_new)));
 
   -- קוד שהופק למספר הישן אינו רלוונטי יותר; המסך מבקש חדש
   delete from wa_login_verifications where user_id = v_uid and verified_at is null;
 
-  return jsonb_build_object('ok', true,
-    'hint', '0' || substr(v_new, 4, 2) || '-•••' || right(v_new, 4));
+  return jsonb_build_object('ok', true, 'hint', public._mfa_phone_mask(v_new));
 end;
 $$;
 

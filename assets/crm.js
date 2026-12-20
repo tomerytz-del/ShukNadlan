@@ -1542,20 +1542,28 @@ async function showMfaChallenge(status){
   if (window.dlMark) window.dlMark('mfa');
   mfaShowRemember();
   mfaPhoneFixReset();
+  mfaShowPhoneHint();
   try{
-    const { url, tail } = await mfaWaStart(false);
-    link.href = url; link.removeAttribute('aria-disabled');
-    if (tail){
-      const t = document.getElementById('mfaPhoneTail');
-      t.textContent = ' (מסתיים ב-' + tail + ')';
-    }
+    const tail = await mfaArmWaLink();
+    /* הרמז המלא (054-•••1676) מגיע מ-mfa_phone_hint במקביל; ארבע הספרות הן
+       הגיבוי כשהוא לא הגיע */
+    const t = document.getElementById('mfaPhoneTail');
+    if (tail && !t.textContent) t.textContent = ' (מסתיים ב-' + tail + ')';
     st.textContent = '';
   } catch(err){
     console.error('wa login start failed', err);
     st.style.color = 'var(--brick)';
     st.textContent = heErr(err);
   }
-  mfaShowPhoneHint();
+}
+
+/* קוד חדש לקישור הוואטסאפ: נעול עד שהקוד מוכן, כדי שלחיצה לא תשלח קוד ישן */
+async function mfaArmWaLink(){
+  const link = document.getElementById('mfaWaLink');
+  link.setAttribute('aria-disabled', 'true'); link.href = '#';
+  const { url, tail } = await mfaWaStart(false);
+  link.href = url; link.removeAttribute('aria-disabled');
+  return tail;
 }
 
 /* ---------- נייד שגוי מההרשמה (20280505090000) ----------
@@ -1609,22 +1617,18 @@ document.getElementById('mfaPhoneFixForm').addEventListener('submit', async (e)=
   const btn = document.getElementById('mfaPhoneFixBtn');
   const fb = document.getElementById('mfaPhoneFixFeedback');
   fb.style.color = 'var(--brick)'; fb.textContent = '';
-  if (input.value.replace(/\D/g, '').length < 9){ fb.textContent = MFA_PHONE_FIX_ERRORS.bad_phone; return; }
   btn.disabled = true; btn.textContent = 'שומרים…';
   try{
     const { data, error } = await sb.rpc('mfa_phone_fix', { p_phone: input.value });
     if (error) throw error;
     if (data?.error) throw new Error(MFA_PHONE_FIX_ERRORS[data.error] || heErr(data.error));
     // קוד חדש לנייד החדש: הקודם נמחק במסד
-    const link = document.getElementById('mfaWaLink');
-    link.setAttribute('aria-disabled', 'true'); link.href = '#';
-    const { url } = await mfaWaStart(false);
-    link.href = url; link.removeAttribute('aria-disabled');
-    if (data.hint) mfaSetPhoneHint(data.hint);
+    await mfaArmWaLink();
+    mfaSetPhoneHint(data.hint);
     document.getElementById('mfaPhoneFixForm').hidden = true;
     const st = document.getElementById('mfaWaStatus');
     st.style.color = 'var(--ink-soft)';
-    st.textContent = 'הנייד עודכן. עכשיו שולחים את ההודעה מהנייד ' + (data.hint || 'החדש') + '.';
+    st.textContent = 'הנייד עודכן. עכשיו שולחים את ההודעה מהנייד ' + data.hint + '.';
   } catch(err){
     fb.textContent = heErr(err);
   } finally {
