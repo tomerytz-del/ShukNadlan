@@ -1007,11 +1007,13 @@ function renderMeta(a){
 /* סקריפטי השוק נטענים ב-defer; הניווט מחכה להם, הכתבה עצמה לא. */
 /* ‏נקרא אחרי שהשאילתה חזרה, ולכן גם ב-readyState 'interactive': שם
    הסקריפטים ה-defer עוד עלולים לא לרוץ, ו-{עיר} היה יוצא ריק. DOMContentLoaded
-   נורה אחרי כל ה-defer; הדגל זוכר שהוא כבר עבר (גם אם סקריפט נכשל), בלי לחכות ל-load. */
+   נורה אחרי כל ה-defer; הדגל זוכר שהוא כבר עבר (גם אם סקריפט נכשל), בלי לחכות ל-load.
+   ‏market-strips.js הוא האחרון מהארבעה ב-defer, ולכן CityContext לבדו אינו מספיק:
+   בין שני הסקריפטים market היה null - עפולה במקום השוק, ושכנות בלי סינון. */
 let domReady = document.readyState === 'complete';
 document.addEventListener('DOMContentLoaded', () => { domReady = true; }, { once: true });
 function marketScriptsReady(){
-  if (window.CityContext || domReady) return Promise.resolve();
+  if ((window.CityContext && window.MarketStrips) || domReady) return Promise.resolve();
   return new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
 }
 
