@@ -110,6 +110,10 @@ window.SHUK_APPLE_SIGNIN = false;
   function mount() {
     var ids = ['googleLoginBtn', 'googleBtn', 'csmGoogle'];
     for (var i = 0; i < ids.length; i++) mountOne(document.getElementById(ids[i]));
+    // קישור "הצטרפות מהירה עם Apple" בדף שאין בו OAuth משלו (agency-signup):
+    // הוא מוביל ל-CRM, ושם הכפתור עצמו. מוסתר ב-HTML עד שהדגל דולק.
+    var links = document.querySelectorAll('[data-apple-link]');
+    for (var j = 0; j < links.length; j++) links[j].hidden = false;
     paintReturn();
   }
 

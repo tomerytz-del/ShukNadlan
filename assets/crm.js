@@ -1134,9 +1134,13 @@ const oauthError = (()=>{
   return { code: pick('error') || pick('error_code'), description: pick('error_description') };
 })();
 if (oauthError.code || oauthError.description){
+  // ‏assets/apple-signin.js רושם 'apple' לפני היציאה. כאן רק מציצים בלי למחוק:
+  // הוא נטען defer, אחרי הקובץ הזה, ומוחק את הרישום בעצמו.
+  let oauthName = 'Google';
+  try { if (sessionStorage.getItem('shuk_oauth_provider') === 'apple') oauthName = 'Apple'; } catch(_){ /* פרטי/חסום */ }
   pendingAuthMessage = /access_denied|cancel/i.test(oauthError.code)
-    ? 'ההתחברות עם Google בוטלה. אפשר לנסות שוב, או להיכנס עם אימייל וסיסמה.'
-    : 'ההתחברות עם Google נכשלה: ' + (oauthError.description || oauthError.code);
+    ? 'ההתחברות עם ' + oauthName + ' בוטלה. אפשר לנסות שוב, או להיכנס עם אימייל וסיסמה.'
+    : 'ההתחברות עם ' + oauthName + ' נכשלה: ' + heErr(oauthError.description || oauthError.code);
 }
 
 /* רשת ביטחון: אם בדיקת ההתחברות נתקעת (רשת איטית, שרת שלא עונה), לא נשאיר את
