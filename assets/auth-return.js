@@ -234,7 +234,11 @@
     var hash  = parse(global.location.hash.replace(/^#/, '')) || new global.URLSearchParams();
     var query = parse(global.location.search) || new global.URLSearchParams();
     var pick = function(key){ return hash.get(key) || query.get(key) || ''; };
-    return { code: pick('error') || pick('error_code'), description: pick('error_description') };
+    // ‏provider: לאיזה ספק יצאנו, לניסוח ההודעה ("Google" או "Apple"). ‏apple-signin.js
+    // רושם אותו לפני היציאה; כאן רק מציצים, והוא מוחק אותו בעצמו כשהוא רץ (defer).
+    var provider = 'Google';
+    try { if (global.sessionStorage.getItem('shuk_oauth_provider') === 'apple') provider = 'Apple'; } catch (e) {}
+    return { code: pick('error') || pick('error_code'), description: pick('error_description'), provider: provider };
   }
 
   function cleanUrl(){
