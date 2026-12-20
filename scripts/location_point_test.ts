@@ -86,7 +86,7 @@ check("גוש עם סיומת אינו מוצג כגוש בלעדיה", suffix.p
 check("מחוץ לישראל", decideLocation(40.7, -74, null).status === "out_of_range");
 check("תיבת ישראל זהה לבדיקות הקיימות במסד (lng 34.2-35.95)",
   decideLocation(32, 34.15, null).status === "out_of_range" && decideLocation(32, 35.97, null).status === "out_of_range" &&
-  /p_lng not between 34\.2 and 35\.95/.test(readFileSync(new URL("../supabase/migrations/20280507090000_location_point_candidates.sql", import.meta.url), "utf8")));
+  /p_lng not between 34\.2 and 35\.95/.test(readFileSync(new URL("../supabase/migrations/20280508090000_location_point_candidates.sql", import.meta.url), "utf8")));
 check("מסד שהחזיר out_of_range", decideLocation(LAT, LNG, { error: "out_of_range" }).status === "out_of_range");
 check("עיר רחוקה מ-800 מ' אינה עיר", decideLocation(LAT, LNG, { parcels: [], addresses: [], city: "עפולה", city_distance_m: 2000 }).city === null);
 
@@ -149,7 +149,9 @@ const index = readFileSync(new URL("../supabase/functions/whatsapp-webhook/index
 const caseAt = index.indexOf('case "location": {');
 check("index.ts: מיקום נקלט, מתורגם ונכנס לרצף",
   caseAt > 0 && caseAt < index.indexOf("default:", caseAt) &&
-  /resolveLocationPoint\(supabase, loc\)/.test(index) && /userText = forwardedPrefix\(msg\) \+ locationBlock\(loc, resolved\) \+ inboundGuardLine\(place, msg, agent\.id\)/.test(index));
+  /resolveLocationPoint\(supabase, loc\)/.test(index) && /userText = forwardedPrefix\(msg\) \+ locationBlock\(loc, resolved\) \+ thirdPartyGuardLine\(place, agent\.id\)/.test(index));
+check("index.ts: שם המקום נסרק תמיד כטקסט של אחרים (קריאה בלבד בממצא)",
+  /const \{ findings \} = inboundText\(raw, true\);/.test(index) && /return "\\n" \+ forwardedGuard\(findings\);/.test(index));
 check("index.ts: היומן רושם את הנקודה", /locationLogLine\(msg\.location\)/.test(index));
 
 const inboundKind = readFileSync(new URL("../supabase/functions/whatsapp-webhook/inbound-kind.ts", import.meta.url), "utf8");

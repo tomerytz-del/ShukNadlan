@@ -70,7 +70,6 @@ import {
   forwardedNotice,
   hasForwardedGuard,
   inboundText,
-  typedGuard,
 } from "../_shared/injection-scan.ts";
 import { serviceMarketLabels as marketLabelsOf } from "../_shared/service-markets.ts";
 import { loadAgency } from "../_shared/agency-lookup.ts";
@@ -1153,15 +1152,16 @@ function inbound(body: string, msg: Record<string, any>, agentId: string): strin
   return text;
 }
 
-/** אותה בדיקה של `inbound`, לטקסט של אחרים שנכנס לבלוק שהקוד בונה (שם המקום
- *  במיקום): מחזירה רק את שורת האזהרה, או "" כשאין ממצא. */
-function inboundGuardLine(raw: string, msg: Record<string, any>, agentId: string): string {
+/** טקסט שכתבו אחרים ונכנס לבלוק שהקוד בונה (שם המקום והכתובת במיקום - מהמפה או
+ *  מעסק, לא מהסוכן/ת): **תמיד** הסריקה המלאה של מועברת, גם כשההודעה עצמה אינה
+ *  מועברת, וממצא מצמיד את `forwardedGuard` - התור רץ בקריאה בלבד (‏hasForwardedGuard).
+ *  מחזירה רק את שורת האזהרה, או "" כשאין ממצא. */
+function thirdPartyGuardLine(raw: string, agentId: string): string {
   if (!raw.trim()) return "";
-  const forwarded = !!forwardedPrefix(msg);
-  const { findings } = inboundText(raw, forwarded);
+  const { findings } = inboundText(raw, true);
   if (!findings.length) return "";
-  console.warn("agent inbound injection flagged", agentId, forwarded ? "forwarded" : "typed", JSON.stringify(findings));
-  return "\n" + (forwarded ? forwardedGuard(findings) : typedGuard(findings));
+  console.warn("agent inbound injection flagged", agentId, "third_party", JSON.stringify(findings));
+  return "\n" + forwardedGuard(findings);
 }
 
 function forwardedPrefix(msg: Record<string, any>): string {
@@ -2850,11 +2850,11 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       }
       const resolved = await resolveLocationPoint(supabase, loc);
       console.log("location resolved", agent.id, resolved.status);
-      // שם המקום והכתובת נכתבו בידי אחרים: עוברים את אותה בדיקה כמו כל טקסט נכנס,
-      // ובמועברת עם ממצא - אותה אזהרה ותור קריאה בלבד (‏hasForwardedGuard). נסרק
-      // הטקסט הגולמי, לא הבלוק שהקוד בונה (שמות כלים בו אינם הזרקה).
+      // שם המקום והכתובת נכתבו בידי אחרים (המפה, העסק): נסרקים כמו מועברת, וממצא
+      // = תור קריאה בלבד (‏hasForwardedGuard). נסרק הטקסט הגולמי, לא הבלוק שהקוד
+      // בונה (שמות כלים בו אינם הזרקה).
       const place = [loc.name, loc.address].filter(Boolean).join("\n");
-      userText = forwardedPrefix(msg) + locationBlock(loc, resolved) + inboundGuardLine(place, msg, agent.id);
+      userText = forwardedPrefix(msg) + locationBlock(loc, resolved) + thirdPartyGuardLine(place, agent.id);
       break;
     }
 

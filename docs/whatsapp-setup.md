@@ -2239,7 +2239,7 @@ setup → Register your WhatsApp phone number); איש קשר חדש בטלפו�
 | שלב | איפה |
 | --- | --- |
 | קליטה: `case "location"` ב-`handleMessage`, לפני הרצף. נקודה לא תקינה - תשובה קבועה, בלי מודל | `index.ts` |
-| מועמדים במסד: חלקות (`parcels_open`), כתובות מעסקאות עם פין (`market_deals_official`) ועיר | `location_point_candidates` (‏`20280507090000`) |
+| מועמדים במסד: חלקות (`parcels_open`), כתובות מעסקאות עם פין (`market_deals_official`) ועיר | `location_point_candidates` (‏`20280508090000`) |
 | ההכרעה, טהורה ונבדקת: חלקה עד 35 מ' וכתובת עד 40 מ', **רק כשהקרובה ברורה מהשנייה** (12 / 10 מ'); עיר מעסקה עד 800 מ' או מהיישוב של החלקה | `location-point.ts` (‏`decideLocation`) |
 | הבלוק `[מיקום שנשלח בוואטסאפ]` בטקסט התור, עם לאן תורגם ואיך לשלוף. ההנחיות בבלוק ולא ב-`SYSTEM_STATIC` (מטמון) | `locationBlock` |
 | הכלים: `market_deals_lookup` עם `lat`/`lng` ועיר = רדיוס סביב הנקודה; `cma_report_address` עם גוש/חלקה או הכתובת, והנקודה כמיקום המדויק | `agent.ts` (‏`toolPoint`) |
