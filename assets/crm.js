@@ -1134,12 +1134,9 @@ const oauthError = (()=>{
   return { code: pick('error') || pick('error_code'), description: pick('error_description') };
 })();
 if (oauthError.code || oauthError.description){
-  // ‏assets/apple-signin.js רושם 'apple' לפני היציאה. כאן רק מציצים בלי למחוק:
-  // הוא נטען defer, אחרי הקובץ הזה, ומוחק את הרישום בעצמו. (אותה הצצה כמו
-  // AuthReturn.readError().provider, שאינו זמין כאן: auth-return.js נטען defer.)
-  // ההודעה מוצגת אחרי בדיקת ה-session, כלומר אחרי paintReturn, ולכן היא הגלויה.
-  let oauthName = 'Google';
-  try { if (sessionStorage.getItem('shuk_oauth_provider') === 'apple') oauthName = 'Apple'; } catch(_){ /* פרטי/חסום */ }
+  // ‏Google או Apple - לפי מה ש-AuthReturn.remember רשם ביציאה
+  // (auth-return.js נטען defer לפני הקובץ הזה)
+  const oauthName = window.AuthReturn ? AuthReturn.readError().provider : 'Google';
   pendingAuthMessage = /access_denied|cancel/i.test(oauthError.code)
     ? 'ההתחברות עם ' + oauthName + ' בוטלה. אפשר לנסות שוב, או להיכנס עם אימייל וסיסמה.'
     : 'ההתחברות עם ' + oauthName + ' נכשלה: ' + heErr(oauthError.description || oauthError.code);

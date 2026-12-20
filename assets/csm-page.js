@@ -46,8 +46,9 @@ const oauthError = (() => {
   const code = pick('error') || pick('error_code');
   const desc = pick('error_description');
   if (!code && !desc) return '';
-  return /access_denied|cancel/i.test(code) ? 'ההתחברות עם Google בוטלה. אפשר לנסות שוב.'
-    : 'ההתחברות עם Google נכשלה: ' + (desc || code);
+  const name = window.AuthReturn ? AuthReturn.readError().provider : 'Google';
+  return /access_denied|cancel/i.test(code) ? 'ההתחברות עם ' + name + ' בוטלה. אפשר לנסות שוב.'
+    : 'ההתחברות עם ' + name + ' נכשלה: ' + (desc || code);
 })();
 
 function cleanAuthParamsFromUrl(){

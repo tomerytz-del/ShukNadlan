@@ -46,6 +46,8 @@
      ‏supabase.co, כלומר הדף נטען מחדש מאפס. הוא שורד את הסיבוב כי הוא
      נשמר ללשונית, והנחיתה היא באותה לשונית. */
   var STORE_KEY = 'shuknadlan.auth_return';
+  // אותו מפתח שהגשר של האפליקציה קורא (mobile/www/native-bridge.js)
+  var PROVIDER_KEY = 'shuk_oauth_provider';
 
   /* היעד כשאין מה לזכור. הוא נכון גם כשהוא ניחוש: הנחיתה שלא נשמרה היא
      נחיתה ממקור אחר (‏deploy preview), וכניסת המתווכים היא כמעט כל מה
@@ -113,9 +115,13 @@
     return out.toString();
   }
 
-  function remember(path){
+  // ‏provider: 'google' (ברירת המחדל) או 'apple'. נרשם בכל יציאה ולא נמחק בחזרה:
+  // כך יציאה ל-Google אחרי ניסיון Apple שננטש (Back, סגירת לשונית) אינה
+  // מדווחת כ-Apple, ו-readError קורא אותו בכל דף בלי תלות בסדר הסקריפטים.
+  function remember(path, provider){
     var value = String(path || global.location.pathname).split('?')[0].split('#')[0];
     try {
+      global.sessionStorage.setItem(PROVIDER_KEY, provider || 'google');
       global.sessionStorage.setItem(STORE_KEY, value);
       // כניסה בלי יעד מוחקת יעד ישן, כדי שסבב Google הבא לא יקפוץ אליו
       var query = allowlistedQuery(global.location.search);
@@ -234,10 +240,9 @@
     var hash  = parse(global.location.hash.replace(/^#/, '')) || new global.URLSearchParams();
     var query = parse(global.location.search) || new global.URLSearchParams();
     var pick = function(key){ return hash.get(key) || query.get(key) || ''; };
-    // ‏provider: לאיזה ספק יצאנו, לניסוח ההודעה ("Google" או "Apple"). ‏apple-signin.js
-    // רושם אותו לפני היציאה; כאן רק מציצים, והוא מוחק אותו בעצמו כשהוא רץ (defer).
+    // ‏provider: שם הספק שאליו יצאנו (ראו remember), לניסוח ההודעה
     var provider = 'Google';
-    try { if (global.sessionStorage.getItem('shuk_oauth_provider') === 'apple') provider = 'Apple'; } catch (e) {}
+    try { if (global.sessionStorage.getItem(PROVIDER_KEY) === 'apple') provider = 'Apple'; } catch (e) {}
     return { code: pick('error') || pick('error_code'), description: pick('error_description'), provider: provider };
   }
 
