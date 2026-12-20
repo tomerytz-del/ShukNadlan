@@ -6,6 +6,7 @@ import {
   BOARD_CAP,
   BOARD_COLUMNS,
   BOARD_HEADING,
+  BOARD_PRIVATE_NOTE,
   boardButtonLabel,
   BOARD_FEATURE_LINE,
   BOARD_NONE_LINE,
@@ -190,6 +191,9 @@ check("פוסט פייסבוק מוצג עם כפתור, בלי כתובת בט�
   onlyFb.message.label === "לפוסט" &&
   !onlyFb.message.body.includes("http") &&
   onlyFb.logged[0]?.source === "facebook");
+check("מודעות יד2/מדלן: ההנחיה אומרת שהן פרטיות (ללא תיווך) ושלא אומרים 'אין דרך לסנן'",
+  !!shown && shown.note.includes(BOARD_PRIVATE_NOTE));
+check("פוסט פייסבוק לבד אינו מוצג כמודעה פרטית מהלוחות", !!onlyFb && !onlyFb.note.includes(BOARD_PRIVATE_NOTE));
 check("חיפוש עם ממ״ד לא מצרף לוחות", shouldAttachBoardListings({ features: ["mamad"] }) === false);
 check("חיפוש עם מעלית או חניה לא מצרף",
   shouldAttachBoardListings({ features: ["elevator"] }) === false &&
@@ -638,6 +642,14 @@ check("שירדו מהלוח: ביד2 ומדלן בלבד, וכשל הוא unava
   check("גבריאלה: כשהמנוע נכשל, מאפיין שנשאל עדיין חוסם את השאילתה הישירה; פייסבוק בשאילתה הישירה",
     /\/\/ השאילתה הישירה אינה בודקת מאפיינים[^\n]*\n\s*if \(!shouldAttachBoardListings\(filters\)\) return boardStatusFields\("skipped_feature"\)/.test(agent) &&
     /withFacebook \? fetchBoardListings\(ctx\.supabase, criteria, \["facebook"\]\)/.test(agent));
+}
+
+{
+  const agentSrc = readFileSync(new URL("../supabase/functions/whatsapp-webhook/agent.ts", import.meta.url), "utf8");
+  check("גבריאלה: SYSTEM_STATIC ותיאור search_properties אומרים שכל מודעות הלוחות פרטיות",
+    /כל המודעות מיד2 וממדלן במאגר הן של בעלים פרטיים \(ללא תיווך\)/.test(agentSrc) &&
+    /כל מודעות יד2 ומדלן במאגר הן של בעלים פרטיים \(ללא תיווך\)/.test(agentSrc) &&
+    /לעולם אל תאמרי שאין לך דרך לסנן/.test(agentSrc));
 }
 
 if (failed) {
