@@ -1572,10 +1572,11 @@ async function mfaArmWaLink(){
    יכול/ה לתקן אותו כאן. ההחלטה אם מותר - במסד בלבד. docs/mfa.md. */
 const MFA_PHONE_FIX_ERRORS = {
   not_allowed: 'אי אפשר לשנות כאן את הנייד של החשבון הזה. לעזרה: 054-6929991.',
+  needs_google: 'לתיקון הנייד נכנסים עם Google. לעזרה: 054-6929991.',
   bad_phone: 'צריך מספר נייד ישראלי, למשל 054-1234567.',
   same_phone: 'זה כבר הנייד שבכרטיס.',
   phone_taken: 'המספר הזה כבר רשום בכרטיס אחר. לעזרה: 054-6929991.',
-  rate_limited: 'הנייד שונה כבר כמה פעמים היום. לעזרה: 054-6929991.',
+  rate_limited: 'היו כבר כמה ניסיונות היום. לעזרה: 054-6929991.',
 };
 
 function mfaPhoneFixReset(){
@@ -1593,12 +1594,19 @@ function mfaSetPhoneHint(hint){
   t.replaceChildren(' (', b, ')');
 }
 
+/* ‏fix: 'ok' - הטופס; 'google' - הסשן נפתח בסיסמה, ותיקון דורש כניסה עם Google
+   (סיסמה בלבד לא מוכיחה בעלות על הנייד; ההסבר במיגרציה); null - בלי תיקון. */
+let mfaPhoneFixMode = null;
 async function mfaShowPhoneHint(){
   try{
     const { data, error } = await sb.rpc('mfa_phone_hint');
     if (error) throw error;
     if (data?.hint) mfaSetPhoneHint(data.hint);
-    document.getElementById('mfaPhoneFixRow').hidden = !data?.can_fix;
+    mfaPhoneFixMode = data?.fix || null;
+    document.getElementById('mfaPhoneFixToggle').textContent = mfaPhoneFixMode === 'google'
+      ? 'הנייד בכרטיס לא נכון? לתיקון נכנסים עם Google'
+      : 'הנייד בכרטיס לא נכון? לתיקון';
+    document.getElementById('mfaPhoneFixRow').hidden = !mfaPhoneFixMode;
   } catch(err){
     // לפני שהמיגרציה רצה, או כשל רגעי: נשאר הרמז של ארבע הספרות, בלי תיקון
     console.warn('mfa phone hint failed', err);
@@ -1606,6 +1614,8 @@ async function mfaShowPhoneHint(){
 }
 
 document.getElementById('mfaPhoneFixToggle').addEventListener('click', ()=>{
+  // אחרי החזרה מ-Google המסך עולה שוב, והפעם עם הטופס
+  if (mfaPhoneFixMode === 'google'){ googleLoginBtn.click(); return; }
   const form = document.getElementById('mfaPhoneFixForm');
   form.hidden = !form.hidden;
   if (!form.hidden) document.getElementById('mfaPhoneFixInput').focus();
@@ -1616,23 +1626,31 @@ document.getElementById('mfaPhoneFixForm').addEventListener('submit', async (e)=
   const input = document.getElementById('mfaPhoneFixInput');
   const btn = document.getElementById('mfaPhoneFixBtn');
   const fb = document.getElementById('mfaPhoneFixFeedback');
-  fb.style.color = 'var(--brick)'; fb.textContent = '';
+  fb.textContent = '';
   btn.disabled = true; btn.textContent = 'שומרים…';
+  let data;
   try{
-    const { data, error } = await sb.rpc('mfa_phone_fix', { p_phone: input.value });
-    if (error) throw error;
+    const res = await sb.rpc('mfa_phone_fix', { p_phone: input.value });
+    if (res.error) throw res.error;
+    data = res.data;
     if (data?.error) throw new Error(MFA_PHONE_FIX_ERRORS[data.error] || heErr(data.error));
-    // קוד חדש לנייד החדש: הקודם נמחק במסד
+  } catch(err){
+    fb.textContent = heErr(err);
+    return;
+  } finally {
+    btn.disabled = false; btn.textContent = 'שמירת הנייד';
+  }
+  // הנייד נשמר. מכאן כשל הוא רק בהכנת הקוד, ולא "השמירה נכשלה"
+  mfaSetPhoneHint(data.hint);
+  document.getElementById('mfaPhoneFixForm').hidden = true;
+  const st = document.getElementById('mfaWaStatus');
+  try{
     await mfaArmWaLink();
-    mfaSetPhoneHint(data.hint);
-    document.getElementById('mfaPhoneFixForm').hidden = true;
-    const st = document.getElementById('mfaWaStatus');
     st.style.color = 'var(--ink-soft)';
     st.textContent = 'הנייד עודכן. עכשיו שולחים את ההודעה מהנייד ' + data.hint + '.';
   } catch(err){
-    fb.textContent = heErr(err);
-  } finally {
-    btn.disabled = false; btn.textContent = 'שמירת הנייד';
+    st.style.color = 'var(--brick)';
+    st.textContent = 'הנייד עודכן, אבל לא הצלחנו להכין את ההודעה. מרעננים את הדף ומנסים שוב.';
   }
 });
 

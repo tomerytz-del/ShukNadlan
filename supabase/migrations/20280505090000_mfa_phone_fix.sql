@@ -9,21 +9,38 @@
 --
 -- מה נכנס:
 --   1. mfa_phone_hint() - הקידומת וארבע הספרות האחרונות (‏054-•••1676), ואם
---      מותר לתקן מכאן.
---   2. mfa_phone_fix(p_phone) - מחליפה את הנייד בכרטיס, רק כשהוא מעולם לא הוכח.
+--      אפשר לתקן מכאן ('ok'), אפשר אחרי כניסה עם Google ('google'), או לא.
+--   2. mfa_phone_fix(p_phone) - מחליפה את הנייד בכרטיס.
 --
--- למה זה לא פותח עקיפה של האימות: מי שמגיע/ה למסך מחזיק/ה רק בסיסמה. החלפת
--- הנייד מותרת רק כשהנייד שבכרטיס **מעולם לא אומת** - אין אף אימות כניסה
--- מוצלח, אין אפליקציית אימות, ואין מכשיר זכור - ורק בכרטיס שנפתח ב-14 הימים
--- האחרונים. במצב כזה הנייד הוא עדיין מה שהוקלד בהרשמה, והסיסמה לבדה כבר
--- שולטת בו, כך שהחלפה אינה מוסיפה כוח. חשבון שאומת פעם אחת מתקן נייד רק
--- דרך ההגדרות אחרי כניסה, או דרך מנהל/ת הפלטפורמה. מנהל/ת פלטפורמה לעולם לא.
--- תקרה: 3 החלפות ביממה, נספרות מ-security_audit_log. החלפה נרשמת שם גם
--- בטריגר הקיים (‏member_changed) וגם כ-mfa_phone_fixed (קידומת וארבע ספרות). docs/mfa.md.
+-- למה רק אחרי כניסה עם Google (החלטת תומר, 20.12.2026): מי שמגיע/ה למסך עם
+-- סיסמה בלבד אינו/ה מוכיח/ה דבר מעבר לסיסמה, והנייד שבכרטיס הוקלד בידי
+-- הבעלים. אילו הותר לו/ה להחליף אותו, סיסמה שדלפה הייתה עוקפת את האימות.
+-- כניסה עם Google (‏auth.mfa_amr_claims = 'oauth' לסשן הזה) מוכיחה שליטה
+-- בחשבון המייל, ו-35 מכל 40 הכניסות בחודש האחרון הן כאלה. ובנוסף: כרטיס
+-- פעיל שנפתח ב-14 הימים האחרונים, לא מנהל/ת פלטפורמה, ונייד ש**מעולם לא
+-- הוכח** (אין אימות כניסה מוצלח, ‏agent_wa_2fa, מכשיר זכור או אפליקציית אימות).
+-- כל השאר - דרך התמיכה.
+--
+-- תקרה: 5 ניסיונות ביממה, כולל ניסיון שנכשל, כדי שהתשובה phone_taken לא
+-- תשמש לבדיקה אילו מספרים רשומים. כל ניסיון נרשם ב-security_audit_log
+-- (‏mfa_phone_fix) עם המשתמש/ת בפרטים, כי בסשן שממתין לאימות auth.uid() ריק
+-- והשחקן ביומן יוצא null. המספר המלא נרשם ממילא בטריגר member_changed.
+-- docs/mfa.md.
 
 -- הנייד של המשתמש/ת, באותו כלל בחירה כמו wa_login_start (מנהל/ת פלטפורמה קודם),
 -- והמסכה שמוצגת במסך וביומן: 054-•••1676. במקום אחד, כדי שהמסך, היומן
 -- והתשובה לא יתפצלו.
+create or replace function public._mfa_member_id(p_uid uuid)
+returns uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select id from agency_members where user_id = p_uid and active
+   order by is_platform_admin desc limit 1;
+$$;
+
 create or replace function public._mfa_member_phone(p_uid uuid)
 returns text
 language sql
@@ -31,8 +48,7 @@ stable
 security definer
 set search_path = public
 as $$
-  select phone_e164 from agency_members where user_id = p_uid and active
-   order by is_platform_admin desc limit 1;
+  select phone_e164 from agency_members where id = public._mfa_member_id(p_uid);
 $$;
 
 create or replace function public._mfa_phone_mask(p_e164 text)
@@ -46,13 +62,15 @@ as $$
               else left(p_e164, 3) || '-•••' || right(p_e164, 4) end;
 $$;
 
+revoke all on function public._mfa_member_id(uuid) from public, anon, authenticated;
+grant execute on function public._mfa_member_id(uuid) to service_role;
 revoke all on function public._mfa_member_phone(uuid) from public, anon, authenticated;
 grant execute on function public._mfa_member_phone(uuid) to service_role;
 revoke all on function public._mfa_phone_mask(text) from public, anon, authenticated;
 grant execute on function public._mfa_phone_mask(text) to service_role;
 
--- זהות: כמו wa_login_start - ‏auth.uid() בסשן מאומת, או מה שה-pre-request
--- השאיר בסשן שממתין לאימות.
+-- הנייד מעולם לא הוכח, בכרטיס חדש. בלי תנאי הסשן - אותו בודקת
+-- _mfa_session_is_google, כדי שהמסך יוכל לומר "נכנסים עם Google".
 create or replace function public._mfa_phone_fix_allowed(p_uid uuid)
 returns boolean
 language sql
@@ -77,6 +95,25 @@ $$;
 revoke all on function public._mfa_phone_fix_allowed(uuid) from public, anon, authenticated;
 grant execute on function public._mfa_phone_fix_allowed(uuid) to service_role;
 
+-- הסשן הנוכחי נפתח בכניסה עם Google. ‏session_id מה-JWT, או מה שה-pre-request
+-- השאיר בסשן שממתין לאימות (כמו wa_login_start).
+create or replace function public._mfa_session_is_google()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from auth.mfa_amr_claims c
+     where c.session_id = nullif(coalesce(auth.jwt()->>'session_id',
+                                         current_setting('shuk.mfa_pending_session', true)), '')::uuid
+       and c.authentication_method = 'oauth');
+$$;
+
+revoke all on function public._mfa_session_is_google() from public, anon, authenticated;
+grant execute on function public._mfa_session_is_google() to service_role;
+
 create or replace function public.mfa_phone_hint()
 returns jsonb
 language plpgsql
@@ -92,7 +129,9 @@ begin
   end if;
   return jsonb_build_object(
     'hint', public._mfa_phone_mask(public._mfa_member_phone(v_uid)),
-    'can_fix', public._mfa_phone_fix_allowed(v_uid));
+    'fix', case when not public._mfa_phone_fix_allowed(v_uid) then null
+                when public._mfa_session_is_google() then 'ok'
+                else 'google' end);
 end;
 $$;
 
@@ -109,8 +148,9 @@ as $$
 declare
   v_uid  uuid := coalesce(auth.uid(), nullif(current_setting('shuk.mfa_pending_sub', true), '')::uuid);
   v_new  text := public.normalize_msisdn(coalesce(p_phone, ''));
+  v_id   uuid;
   v_old  text;
-  v_n    int;
+  v_err  text;
 begin
   if v_uid is null then
     raise exception 'unauthorized' using errcode = '42501';
@@ -118,35 +158,43 @@ begin
   if not public._mfa_phone_fix_allowed(v_uid) then
     return jsonb_build_object('error', 'not_allowed');
   end if;
-  if v_new is null or v_new !~ '^9725[0-9]{8}$' then
-    return jsonb_build_object('error', 'bad_phone');
+  if not public._mfa_session_is_google() then
+    return jsonb_build_object('error', 'needs_google');
   end if;
-
-  v_old := public._mfa_member_phone(v_uid);
-  if v_old = v_new then
-    return jsonb_build_object('error', 'same_phone');
-  end if;
-
-  -- אותו אינדקס ייחודי שהבוט נשען עליו: מספר אחד, כרטיס אחד
-  if exists (select 1 from agency_members where phone_e164 = v_new and user_id is distinct from v_uid) then
-    return jsonb_build_object('error', 'phone_taken');
-  end if;
-
-  select count(*) into v_n from security_audit_log
-   where action = 'mfa_phone_fixed' and target_user = v_uid and at > now() - interval '24 hours';
-  if v_n >= 3 then
+  -- לפני כל בדיקה של המספר עצמו, כדי ש-phone_taken לא יהיה שאילתה פתוחה
+  if (select count(*) from security_audit_log
+       where action = 'mfa_phone_fix' and target_user = v_uid
+         and at > now() - interval '24 hours') >= 5 then
     return jsonb_build_object('error', 'rate_limited');
   end if;
 
-  update agency_members set phone = '0' || substr(v_new, 4)
-   where user_id = v_uid and active;
+  v_id := public._mfa_member_id(v_uid);
+  select phone_e164 into v_old from agency_members where id = v_id;
 
-  perform public._audit('mfa_phone_fixed', v_uid, null,
-    jsonb_build_object('from', public._mfa_phone_mask(v_old), 'to', public._mfa_phone_mask(v_new)));
+  if v_new is null or v_new !~ '^9725[0-9]{8}$' then
+    v_err := 'bad_phone';
+  elsif v_old = v_new then
+    v_err := 'same_phone';
+  -- אותו אינדקס ייחודי שהבוט נשען עליו: מספר אחד, כרטיס אחד (גם שורה ישנה שלי)
+  elsif exists (select 1 from agency_members where phone_e164 = v_new and id <> v_id) then
+    v_err := 'phone_taken';
+  else
+    begin
+      update agency_members set phone = '0' || substr(v_new, 4) where id = v_id;
+    exception when unique_violation then
+      v_err := 'phone_taken';
+    end;
+  end if;
 
-  -- קוד שהופק למספר הישן אינו רלוונטי יותר; המסך מבקש חדש
-  delete from wa_login_verifications where user_id = v_uid and verified_at is null;
+  perform public._audit('mfa_phone_fix', v_uid, v_id::text,
+    jsonb_build_object('user', v_uid, 'via', 'google',
+                       'result', coalesce(v_err, 'ok'),
+                       'from', public._mfa_phone_mask(v_old),
+                       'to', public._mfa_phone_mask(v_new)));
 
+  if v_err is not null then
+    return jsonb_build_object('error', v_err);
+  end if;
   return jsonb_build_object('ok', true, 'hint', public._mfa_phone_mask(v_new));
 end;
 $$;
