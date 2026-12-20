@@ -1541,6 +1541,7 @@ async function showMfaChallenge(status){
      36 שניות של "טעינה" היו 32 שניות עד שנשלחה ההודעה לגבריאלה). */
   if (window.dlMark) window.dlMark('mfa');
   mfaShowRemember();
+  mfaPhoneFixReset();
   try{
     const { url, tail } = await mfaWaStart(false);
     link.href = url; link.removeAttribute('aria-disabled');
@@ -1554,7 +1555,82 @@ async function showMfaChallenge(status){
     st.style.color = 'var(--brick)';
     st.textContent = heErr(err);
   }
+  mfaShowPhoneHint();
 }
+
+/* ---------- נייד שגוי מההרשמה (20280505090000) ----------
+   ארבע הספרות האחרונות לא מספיקות: 050-7611676 ו-054-7611676 נראים זהים.
+   לכן מציגים גם את הקידומת, ומי שהנייד שלו/ה מעולם לא אומת (כרטיס חדש)
+   יכול/ה לתקן אותו כאן. ההחלטה אם מותר - במסד בלבד. docs/mfa.md. */
+const MFA_PHONE_FIX_ERRORS = {
+  not_allowed: 'אי אפשר לשנות כאן את הנייד של החשבון הזה. לעזרה: 054-6929991.',
+  bad_phone: 'צריך מספר נייד ישראלי, למשל 054-1234567.',
+  same_phone: 'זה כבר הנייד שבכרטיס.',
+  phone_taken: 'המספר הזה כבר רשום בכרטיס אחר. לעזרה: 054-6929991.',
+  rate_limited: 'הנייד שונה כבר כמה פעמים היום. לעזרה: 054-6929991.',
+};
+
+function mfaPhoneFixReset(){
+  document.getElementById('mfaPhoneFixRow').hidden = true;
+  document.getElementById('mfaPhoneFixForm').hidden = true;
+  document.getElementById('mfaPhoneFixInput').value = '';
+  document.getElementById('mfaPhoneFixFeedback').textContent = '';
+}
+
+/* ‏bdi: בלי זה הקידומת והספרות מתהפכות בתוך משפט עברי */
+function mfaSetPhoneHint(hint){
+  const t = document.getElementById('mfaPhoneTail');
+  const b = document.createElement('bdi');
+  b.dir = 'ltr'; b.textContent = hint;
+  t.replaceChildren(' (', b, ')');
+}
+
+async function mfaShowPhoneHint(){
+  try{
+    const { data, error } = await sb.rpc('mfa_phone_hint');
+    if (error) throw error;
+    if (data?.hint) mfaSetPhoneHint(data.hint);
+    document.getElementById('mfaPhoneFixRow').hidden = !data?.can_fix;
+  } catch(err){
+    // לפני שהמיגרציה רצה, או כשל רגעי: נשאר הרמז של ארבע הספרות, בלי תיקון
+    console.warn('mfa phone hint failed', err);
+  }
+}
+
+document.getElementById('mfaPhoneFixToggle').addEventListener('click', ()=>{
+  const form = document.getElementById('mfaPhoneFixForm');
+  form.hidden = !form.hidden;
+  if (!form.hidden) document.getElementById('mfaPhoneFixInput').focus();
+});
+
+document.getElementById('mfaPhoneFixForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const input = document.getElementById('mfaPhoneFixInput');
+  const btn = document.getElementById('mfaPhoneFixBtn');
+  const fb = document.getElementById('mfaPhoneFixFeedback');
+  fb.style.color = 'var(--brick)'; fb.textContent = '';
+  if (input.value.replace(/\D/g, '').length < 9){ fb.textContent = MFA_PHONE_FIX_ERRORS.bad_phone; return; }
+  btn.disabled = true; btn.textContent = 'שומרים…';
+  try{
+    const { data, error } = await sb.rpc('mfa_phone_fix', { p_phone: input.value });
+    if (error) throw error;
+    if (data?.error) throw new Error(MFA_PHONE_FIX_ERRORS[data.error] || heErr(data.error));
+    // קוד חדש לנייד החדש: הקודם נמחק במסד
+    const link = document.getElementById('mfaWaLink');
+    link.setAttribute('aria-disabled', 'true'); link.href = '#';
+    const { url } = await mfaWaStart(false);
+    link.href = url; link.removeAttribute('aria-disabled');
+    if (data.hint) mfaSetPhoneHint(data.hint);
+    document.getElementById('mfaPhoneFixForm').hidden = true;
+    const st = document.getElementById('mfaWaStatus');
+    st.style.color = 'var(--ink-soft)';
+    st.textContent = 'הנייד עודכן. עכשיו שולחים את ההודעה מהנייד ' + (data.hint || 'החדש') + '.';
+  } catch(err){
+    fb.textContent = heErr(err);
+  } finally {
+    btn.disabled = false; btn.textContent = 'שמירת הנייד';
+  }
+});
 
 document.getElementById('mfaWaLink').addEventListener('click', ()=>{
   const st = document.getElementById('mfaWaStatus');
