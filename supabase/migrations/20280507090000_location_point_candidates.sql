@@ -23,7 +23,8 @@
 --   city      - העיר של העסקה הקרובה עד ~1 ק"מ, כפי שהיא כתובה במאגר
 --               העסקאות (השם שהכלים מחפשים לפיו).
 --
--- נקודה מחוץ לתיבת ישראל - out_of_range, בלי שאילתה.
+-- נקודה מחוץ לתיבת ישראל - out_of_range, בלי שאילתה. העיר נלקחת מהכתובת
+-- הקרובה כשיש, והתיבה של ~1 ק"מ נסרקת רק בלעדיה.
 --
 -- ## האינדקס
 --
@@ -45,7 +46,8 @@ language plpgsql
 stable
 security definer
 set search_path to ''
-set statement_timeout to '5s'
+-- מתחת ל-4 השניות של הלקוח (‏LOOKUP_TIMEOUT_MS): השרת עוצר ראשון
+set statement_timeout to '3500ms'
 as $$
 declare
   -- ~155 מ' לכל כיוון לחלקות ולכתובות, ~1.1 ק"מ לעיר
@@ -58,59 +60,69 @@ declare
   v_city      text;
   v_city_m    integer;
 begin
+  -- אותה תיבה של בדיקות הנקודה הקיימות (govmap_deal_locations, planning_links)
+  -- ושל inIsrael ב-location-point.ts
   if p_lat is null or p_lng is null
      or p_lat not between 29.3 and 33.5
-     or p_lng not between 34.1 and 36.0 then
+     or p_lng not between 34.2 and 35.95 then
     return jsonb_build_object('error', 'out_of_range');
   end if;
 
   v_dlng      := v_dlat / cos(radians(p_lat));
   v_city_dlng := v_city_dlat / cos(radians(p_lat));
 
-  select coalesce(jsonb_agg(to_jsonb(x) order by x.distance_m), '[]'::jsonb)
+  -- המרחק מחושב פעם אחת לשורה (lateral), ומשמש גם למיון
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'gush', x.gush, 'helka', x.helka, 'gush_suffix', x.gush_suffix,
+           'locality_name', x.locality_name, 'distance_m', round(x.d)::integer)
+         order by x.d), '[]'::jsonb)
     into v_parcels
     from (
-      select p.gush, p.helka, p.gush_suffix, p.locality_name,
-             p.legal_area,
-             round(public.geo_distance_meters(p_lat, p_lng, p.lat::float8, p.lng::float8))::integer as distance_m
+      select p.gush, p.helka, p.gush_suffix, p.locality_name, g.d
         from public.parcels_open p
+        cross join lateral (select public.geo_distance_meters(p_lat, p_lng, p.lat::float8, p.lng::float8) as d) g
        where p.lat is not null and p.lng is not null
          and p.lat between (p_lat - v_dlat)::numeric and (p_lat + v_dlat)::numeric
          and p.lng between (p_lng - v_dlng)::numeric and (p_lng + v_dlng)::numeric
-       order by public.geo_distance_meters(p_lat, p_lng, p.lat::float8, p.lng::float8)
+       order by g.d
        limit 3
     ) x;
 
   -- כתובת אחת לכל רחוב+בית: בבניין יש עשרות עסקאות באותו פין
-  select coalesce(jsonb_agg(to_jsonb(y) order by y.distance_m), '[]'::jsonb)
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'city', y.city, 'street', y.street, 'house_number', y.house_number,
+           'distance_m', round(y.d)::integer)
+         order by y.d), '[]'::jsonb)
     into v_addresses
     from (
-      select a.city, a.street, a.house_number, a.distance_m
-        from (
-          select distinct on (o.city, o.street, o.house_number)
-                 o.city, o.street, o.house_number,
-                 round(public.geo_distance_meters(p_lat, p_lng, o.lat, o.lng))::integer as distance_m
-            from public.market_deals_official o
-           where o.lat is not null and o.lng is not null
-             and o.street is not null and btrim(o.street) <> ''
-             and o.lat between p_lat - v_dlat and p_lat + v_dlat
-             and o.lng between p_lng - v_dlng and p_lng + v_dlng
-           order by o.city, o.street, o.house_number,
-                    public.geo_distance_meters(p_lat, p_lng, o.lat, o.lng)
-        ) a
-       order by a.distance_m
+      select o.city, o.street, o.house_number, min(g.d) as d
+        from public.market_deals_official o
+        cross join lateral (select public.geo_distance_meters(p_lat, p_lng, o.lat, o.lng) as d) g
+       where o.lat is not null and o.lng is not null
+         and o.street is not null and btrim(o.street) <> ''
+         and o.lat between p_lat - v_dlat and p_lat + v_dlat
+         and o.lng between p_lng - v_dlng and p_lng + v_dlng
+       group by o.city, o.street, o.house_number
+       order by min(g.d)
        limit 3
     ) y;
 
-  select o.city, round(public.geo_distance_meters(p_lat, p_lng, o.lat, o.lng))::integer
-    into v_city, v_city_m
-    from public.market_deals_official o
-   where o.lat is not null and o.lng is not null
-     and o.city is not null and btrim(o.city) <> ''
-     and o.lat between p_lat - v_city_dlat and p_lat + v_city_dlat
-     and o.lng between p_lng - v_city_dlng and p_lng + v_city_dlng
-   order by public.geo_distance_meters(p_lat, p_lng, o.lat, o.lng)
-   limit 1;
+  -- העיר: מהכתובת הקרובה כשיש (היא כבר עד ~155 מ'). רק בלעדיה - התיבה הגדולה.
+  if jsonb_array_length(v_addresses) > 0 and nullif(btrim(v_addresses->0->>'city'), '') is not null then
+    v_city   := v_addresses->0->>'city';
+    v_city_m := (v_addresses->0->>'distance_m')::integer;
+  else
+    select o.city, round(g.d)::integer
+      into v_city, v_city_m
+      from public.market_deals_official o
+      cross join lateral (select public.geo_distance_meters(p_lat, p_lng, o.lat, o.lng) as d) g
+     where o.lat is not null and o.lng is not null
+       and o.city is not null and btrim(o.city) <> ''
+       and o.lat between p_lat - v_city_dlat and p_lat + v_city_dlat
+       and o.lng between p_lng - v_city_dlng and p_lng + v_city_dlng
+     order by g.d
+     limit 1;
+  end if;
 
   return jsonb_build_object(
     'parcels',         v_parcels,

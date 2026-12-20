@@ -84,6 +84,9 @@ const suffix = decideLocation(LAT, LNG, { parcels: [{ ...parcel(7, 5), gush_suff
 check("גוש עם סיומת אינו מוצג כגוש בלעדיה", suffix.parcel === null && suffix.status === "unresolved", suffix);
 
 check("מחוץ לישראל", decideLocation(40.7, -74, null).status === "out_of_range");
+check("תיבת ישראל זהה לבדיקות הקיימות במסד (lng 34.2-35.95)",
+  decideLocation(32, 34.15, null).status === "out_of_range" && decideLocation(32, 35.97, null).status === "out_of_range" &&
+  /p_lng not between 34\.2 and 35\.95/.test(readFileSync(new URL("../supabase/migrations/20280507090000_location_point_candidates.sql", import.meta.url), "utf8")));
 check("מסד שהחזיר out_of_range", decideLocation(LAT, LNG, { error: "out_of_range" }).status === "out_of_range");
 check("עיר רחוקה מ-800 מ' אינה עיר", decideLocation(LAT, LNG, { parcels: [], addresses: [], city: "עפולה", city_distance_m: 2000 }).city === null);
 
@@ -120,6 +123,8 @@ check("רק עיר - עסקאות ברדיוס מותרות, לדוח מבקשי
 const unresolvedBlock = locationBlock(loc!, far);
 check("בלי עיר - בלי עיר הסוכן/ת", unresolvedBlock.includes("אל תשתמשי בעיר של הסוכן/ת"));
 check("שם המקום מוואטסאפ מסומן כלא נבדק", b.includes("כפי שוואטסאפ שלח (לא נבדק)"));
+check("תווים בלתי נראים יורדים משם המקום",
+  parseWaLocation({ latitude: LAT, longitude: LNG, name: "ק\u200bפה" })?.name === "קפה");
 
 // ---- הכלים ----
 check("toolPoint: נקודה תקינה בלבד",
@@ -144,7 +149,7 @@ const index = readFileSync(new URL("../supabase/functions/whatsapp-webhook/index
 const caseAt = index.indexOf('case "location": {');
 check("index.ts: מיקום נקלט, מתורגם ונכנס לרצף",
   caseAt > 0 && caseAt < index.indexOf("default:", caseAt) &&
-  /resolveLocationPoint\(supabase, loc\)/.test(index) && /userText = forwardedPrefix\(msg\) \+ locationBlock\(loc, resolved\)/.test(index));
+  /resolveLocationPoint\(supabase, loc\)/.test(index) && /userText = forwardedPrefix\(msg\) \+ locationBlock\(loc, resolved\) \+ inboundGuardLine\(place, msg, agent\.id\)/.test(index));
 check("index.ts: היומן רושם את הנקודה", /locationLogLine\(msg\.location\)/.test(index));
 
 const inboundKind = readFileSync(new URL("../supabase/functions/whatsapp-webhook/inbound-kind.ts", import.meta.url), "utf8");

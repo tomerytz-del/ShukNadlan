@@ -66,9 +66,11 @@ import {
   FORWARDED_FLAGGED_DENIED,
   FORWARDED_FLAGGED_HISTORY,
   FORWARDED_MARK,
+  forwardedGuard,
   forwardedNotice,
   hasForwardedGuard,
   inboundText,
+  typedGuard,
 } from "../_shared/injection-scan.ts";
 import { serviceMarketLabels as marketLabelsOf } from "../_shared/service-markets.ts";
 import { loadAgency } from "../_shared/agency-lookup.ts";
@@ -616,8 +618,7 @@ async function logInbound(msg: Record<string, any>): Promise<boolean> {
     direction: "in",
     wa_phone: msg.from,
     msg_type: msg.type || "unknown",
-    body: msg.text?.body || msg.image?.caption || contactsLogLine(msg.contacts) ||
-      (msg.type === "location" ? locationLogLine(msg.location) : null) || null,
+    body: msg.text?.body || msg.image?.caption || contactsLogLine(msg.contacts) || locationLogLine(msg.location) || null,
   });
   if (error) {
     if (error.code === "23505") return false; // כבר טופלה
@@ -1150,6 +1151,17 @@ function inbound(body: string, msg: Record<string, any>, agentId: string): strin
     console.warn("agent inbound injection flagged", agentId, forwarded ? "forwarded" : "typed", JSON.stringify(findings));
   }
   return text;
+}
+
+/** אותה בדיקה של `inbound`, לטקסט של אחרים שנכנס לבלוק שהקוד בונה (שם המקום
+ *  במיקום): מחזירה רק את שורת האזהרה, או "" כשאין ממצא. */
+function inboundGuardLine(raw: string, msg: Record<string, any>, agentId: string): string {
+  if (!raw.trim()) return "";
+  const forwarded = !!forwardedPrefix(msg);
+  const { findings } = inboundText(raw, forwarded);
+  if (!findings.length) return "";
+  console.warn("agent inbound injection flagged", agentId, forwarded ? "forwarded" : "typed", JSON.stringify(findings));
+  return "\n" + (forwarded ? forwardedGuard(findings) : typedGuard(findings));
 }
 
 function forwardedPrefix(msg: Record<string, any>): string {
@@ -2838,8 +2850,11 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       }
       const resolved = await resolveLocationPoint(supabase, loc);
       console.log("location resolved", agent.id, resolved.status);
-      // מיקום מועבר (מלקוח/ה) נושא שם מקום שכתב מישהו אחר: אותו סימון ותור קריאה בלבד כמו כל מועברת
-      userText = forwardedPrefix(msg) + locationBlock(loc, resolved);
+      // שם המקום והכתובת נכתבו בידי אחרים: עוברים את אותה בדיקה כמו כל טקסט נכנס,
+      // ובמועברת עם ממצא - אותה אזהרה ותור קריאה בלבד (‏hasForwardedGuard). נסרק
+      // הטקסט הגולמי, לא הבלוק שהקוד בונה (שמות כלים בו אינם הזרקה).
+      const place = [loc.name, loc.address].filter(Boolean).join("\n");
+      userText = forwardedPrefix(msg) + locationBlock(loc, resolved) + inboundGuardLine(place, msg, agent.id);
       break;
     }
 

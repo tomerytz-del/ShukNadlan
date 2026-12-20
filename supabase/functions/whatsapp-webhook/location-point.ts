@@ -31,27 +31,28 @@
 // ממשיך, וגבריאלה אומרת שלא הצליחה לבדוק ומבקשת כתובת.
 // ============================================================================
 
+import { neutralizeBrackets, stripInvisible } from "../_shared/injection-scan.ts";
+
 export const PARCEL_MAX_M = 35;
-export const PARCEL_MARGIN_M = 12;
+const PARCEL_MARGIN_M = 12;
 export const ADDRESS_MAX_M = 40;
-export const ADDRESS_MARGIN_M = 10;
-export const CITY_MAX_M = 800;
-export const LOOKUP_TIMEOUT_MS = 4000;
+const ADDRESS_MARGIN_M = 10;
+const CITY_MAX_M = 800;
+const LOOKUP_TIMEOUT_MS = 4000;
 
 export const LOCATION_OPEN = "[מיקום שנשלח בוואטסאפ]";
 export const LOCATION_CLOSE = "[סוף המיקום]";
 
 export type WaLocation = { lat: number; lng: number; name: string | null; address: string | null };
 
-export type ParcelCandidate = {
+type ParcelCandidate = {
   gush: number | string;
   helka: number | string;
   gush_suffix?: number | null;
   locality_name?: string | null;
-  legal_area?: number | string | null;
   distance_m: number;
 };
-export type AddressCandidate = { city: string; street: string; house_number?: string | null; distance_m: number };
+type AddressCandidate = { city: string; street: string; house_number?: string | null; distance_m: number };
 export type Candidates = {
   error?: string;
   parcels?: ParcelCandidate[];
@@ -69,18 +70,21 @@ export type LocationResolution = {
   city: string | null;
 };
 
-/** ‏Israel bounding box - אותה תיבה של המסד. */
-export function inIsrael(lat: number, lng: number): boolean {
-  return lat >= 29.3 && lat <= 33.5 && lng >= 34.1 && lng <= 36.0;
+/** תיבת ישראל - אותה תיבה של location_point_candidates ושל בדיקות הנקודה הקיימות
+ *  במסד (‏govmap_deal_locations, ‏planning_links): lat 29.3-33.5, lng 34.2-35.95. */
+function inIsrael(lat: number, lng: number): boolean {
+  return lat >= 29.3 && lat <= 33.5 && lng >= 34.2 && lng <= 35.95;
+}
+
+/** מספר מקלט חיצוני: null, undefined ומחרוזת ריקה הם NaN ולא 0. */
+function num(v: unknown): number {
+  return v === null || v === undefined || v === "" ? NaN : Number(v);
 }
 
 /** טקסט מ-Meta (שם מקום, כתובת שהאפליקציה מילאה) נכתב בידי אחרים: בלי
  *  סוגריים מרובעים שיזייפו את סוף הבלוק, בשורה אחת, ועד 120 תווים. */
-export function cleanPlaceText(v: unknown): string | null {
-  const s = String(v ?? "")
-    .replace(/\[/g, "(").replace(/\]/g, ")")
-    .replace(/\s+/g, " ")
-    .trim();
+function cleanPlaceText(v: unknown): string | null {
+  const s = neutralizeBrackets(stripInvisible(String(v ?? ""))).replace(/\s+/g, " ").trim();
   if (!s) return null;
   return Array.from(s).slice(0, 120).join("");
 }
@@ -89,7 +93,6 @@ export function cleanPlaceText(v: unknown): string | null {
 export function parseWaLocation(raw: unknown): WaLocation | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  const num = (v: unknown) => (v === null || v === undefined || v === "" ? NaN : Number(v));
   const lat = num(r.latitude);
   const lng = num(r.longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
@@ -108,12 +111,12 @@ export function locationLogLine(raw: unknown): string | null {
 /** מקבלת את הראשון רק כשהוא קרוב ורחוק מהשני לפחות במרווח. */
 function clearNearest<T extends { distance_m: number }>(list: T[] | undefined, max: number, margin: number): T | null {
   const sorted = (list || [])
-    .filter((c) => Number.isFinite(Number(c?.distance_m)))
-    .sort((a, b) => Number(a.distance_m) - Number(b.distance_m));
-  const first = sorted[0];
-  if (!first || Number(first.distance_m) > max) return null;
-  const second = sorted[1];
-  if (second && Number(second.distance_m) - Number(first.distance_m) < margin) return null;
+    .map((c) => ({ ...c, distance_m: Number(c?.distance_m) }))
+    .filter((c) => Number.isFinite(c.distance_m))
+    .sort((a, b) => a.distance_m - b.distance_m);
+  const [first, second] = sorted;
+  if (!first || first.distance_m > max) return null;
+  if (second && second.distance_m - first.distance_m < margin) return null;
   return first;
 }
 
@@ -128,22 +131,23 @@ export function decideLocation(lat: number, lng: number, cand: Candidates | null
   const helka = p ? String(p.helka ?? "").replace(/\D/g, "") : "";
   // גוש עם סיומת הוא גוש אחר, והכלים אינם מקבלים סיומת - לא מציגים אותו כאילו בלעדיה
   const parcel = p && gush && helka && !Number(p.gush_suffix || 0)
-    ? { gush, helka, distance_m: Math.round(Number(p.distance_m)), locality: String(p.locality_name || "").trim() || null }
+    ? { gush, helka, distance_m: Math.round(p.distance_m), locality: String(p.locality_name || "").trim() || null }
     : null;
 
   const a = clearNearest(cand.addresses, ADDRESS_MAX_M, ADDRESS_MARGIN_M);
-  const address = a && String(a.city || "").trim() && String(a.street || "").trim()
+  const aCity = String(a?.city ?? "").trim();
+  const aStreet = String(a?.street ?? "").trim();
+  const address = a && aCity && aStreet
     ? {
-      city: String(a.city).trim(),
-      street: String(a.street).trim(),
+      city: aCity,
+      street: aStreet,
       house_number: String(a.house_number ?? "").trim() || null,
-      distance_m: Math.round(Number(a.distance_m)),
+      distance_m: Math.round(a.distance_m),
     }
     : null;
 
-  const nearCity = String(cand.city || "").trim() && Number(cand.city_distance_m) <= CITY_MAX_M
-    ? String(cand.city).trim()
-    : null;
+  const candCity = String(cand.city ?? "").trim();
+  const nearCity = candCity && Number(cand.city_distance_m) <= CITY_MAX_M ? candCity : null;
   const city = address?.city || nearCity || parcel?.locality || null;
 
   const status = parcel || address ? "resolved" : city ? "city_only" : "unresolved";
@@ -159,7 +163,9 @@ export async function resolveLocationPoint(
   loc: { lat: number; lng: number },
   timeoutMs = LOOKUP_TIMEOUT_MS,
 ): Promise<LocationResolution> {
-  if (!inIsrael(loc.lat, loc.lng)) return decideLocation(loc.lat, loc.lng, null);
+  // מחוץ לתיבה ההכרעה היא out_of_range בלי מסד; כל כשל אחר הוא unavailable
+  const fail = () => decideLocation(loc.lat, loc.lng, null);
+  if (!inIsrael(loc.lat, loc.lng)) return fail();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const call = Promise.resolve(supabase.rpc("location_point_candidates", { p_lat: loc.lat, p_lng: loc.lng }));
@@ -167,27 +173,21 @@ export async function resolveLocationPoint(
       timer = setTimeout(() => resolve(null), timeoutMs);
     });
     const res = await Promise.race([call, timeout]);
-    if (!res) {
-      console.warn("location_point_candidates timeout");
-      return decideLocation(loc.lat, loc.lng, null);
-    }
-    if (res.error) {
-      console.warn("location_point_candidates failed", res.error?.message || res.error);
-      return decideLocation(loc.lat, loc.lng, null);
+    if (!res || res.error) {
+      console.warn("location_point_candidates failed", res ? res.error.message || res.error : "timeout");
+      return fail();
     }
     return decideLocation(loc.lat, loc.lng, (res.data || null) as Candidates | null);
   } catch (err) {
     console.warn("location_point_candidates threw", err);
-    return decideLocation(loc.lat, loc.lng, null);
+    return fail();
   } finally {
     if (timer) clearTimeout(timer);
   }
 }
 
-/** תווית הכתובת: "הרצל 20, עפולה". */
-export function addressLabel(a: { street: string; house_number: string | null; city: string }): string {
-  return `${a.street}${a.house_number ? ` ${a.house_number}` : ""}, ${a.city}`;
-}
+/** הבקשה כשאין תרגום ודאי. */
+const ASK = "ובקשי כתובת (עיר, רחוב ומספר) או גוש וחלקה. אל תנחשי עיר, שכונה או כתובת.";
 
 /** הבלוק שנכנס לטקסט התור. ההנחיות כאן ולא ב-SYSTEM_STATIC (מטמון). */
 export function locationBlock(loc: WaLocation, r: LocationResolution): string {
@@ -203,7 +203,7 @@ export function locationBlock(loc: WaLocation, r: LocationResolution): string {
   }
   if (r.address) {
     lines.push(
-      `כתובת קרובה: ${addressLabel(r.address)} (כ-${r.address.distance_m} מ' מהנקודה, לפי עסקאות רשות המיסים).`,
+      `כתובת קרובה: ${r.address.street}${r.address.house_number ? ` ${r.address.house_number}` : ""}, ${r.address.city} (כ-${r.address.distance_m} מ' מהנקודה, לפי עסקאות רשות המיסים).`,
     );
   }
   if (r.city) lines.push(`עיר: ${r.city}`);
@@ -211,7 +211,7 @@ export function locationBlock(loc: WaLocation, r: LocationResolution): string {
   const tell =
     "אמרי לסוכן/ת בקצרה, במשפט אחד, לאן המיקום תורגם (גוש/חלקה ו/או כתובת, כפי שכתוב כאן), ושזה לפי הנקודה.";
   const dealsHow =
-    `עסקאות סביב הנקודה = market_deals_lookup עם city "${r.city ?? ""}", lat ${r.lat.toFixed(6)}, lng ${r.lng.toFixed(6)} ` +
+    `עסקאות סביב הנקודה = market_deals_lookup עם city "${r.city}", lat ${r.lat.toFixed(6)}, lng ${r.lng.toFixed(6)} ` +
     "(בלי street ובלי gush), והמרחקים בתוצאה הם מהנקודה.";
 
   if (r.status === "resolved") {
@@ -227,20 +227,18 @@ export function locationBlock(loc: WaLocation, r: LocationResolution): string {
   } else if (r.status === "city_only") {
     lines.push(
       `הנחיה: לא הצלחתי לתרגם את הנקודה לגוש/חלקה או לכתובת בוודאות. ידוע רק שהיא ב${r.city}. ` +
-        dealsHow + " " +
-        "לדוח שווי אמרי זאת במשפט אחד ובקשי כתובת (רחוב ומספר) או גוש וחלקה. אל תנחשי כתובת, רחוב או שכונה.",
+        dealsHow + " " + "לדוח שווי אמרי זאת במשפט אחד " + ASK,
     );
   } else if (r.status === "out_of_range") {
-    lines.push("הנחיה: הנקודה מחוץ לישראל. אמרי זאת בקצרה ובקשי כתובת או גוש וחלקה.");
+    lines.push("הנחיה: הנקודה מחוץ לישראל. אמרי זאת בקצרה " + ASK);
   } else if (r.status === "unavailable") {
     lines.push(
-      "הנחיה: בדיקת המיקום לא הצליחה כרגע. אמרי זאת בקצרה ובקשי כתובת (עיר, רחוב ומספר) או גוש וחלקה. " +
-        "אל תנחשי עיר, שכונה או כתובת.",
+      "הנחיה: בדיקת המיקום לא הצליחה כרגע. אמרי זאת בקצרה " + ASK,
     );
   } else {
     lines.push(
-      "הנחיה: לא הצלחתי לתרגם את הנקודה לגוש/חלקה, לכתובת או לעיר בוודאות. אמרי זאת בקצרה ובקשי כתובת " +
-        "(עיר, רחוב ומספר) או גוש וחלקה. אל תנחשי עיר, שכונה או כתובת, ואל תשתמשי בעיר של הסוכן/ת.",
+      "הנחיה: לא הצלחתי לתרגם את הנקודה לגוש/חלקה, לכתובת או לעיר בוודאות. אמרי זאת בקצרה " + ASK +
+        " אל תשתמשי בעיר של הסוכן/ת.",
     );
   }
   lines.push(LOCATION_CLOSE);
@@ -249,9 +247,7 @@ export function locationBlock(loc: WaLocation, r: LocationResolution): string {
 
 /** נקודה תקינה לכלים (lat/lng בתוצאת המודל). */
 export function toolPoint(input: Record<string, unknown>): { lat: number; lng: number } | null {
-  const lat = Number(input.lat);
-  const lng = Number(input.lng);
-  if (input.lat === undefined || input.lng === undefined || input.lat === null || input.lng === null) return null;
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || !inIsrael(lat, lng)) return null;
-  return { lat, lng };
+  const lat = num(input.lat);
+  const lng = num(input.lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) && inIsrael(lat, lng) ? { lat, lng } : null;
 }

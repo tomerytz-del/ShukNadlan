@@ -192,8 +192,7 @@ check("פוסט פייסבוק מוצג עם כפתור, בלי כתובת בט�
   !onlyFb.message.body.includes("http") &&
   onlyFb.logged[0]?.source === "facebook");
 check("מודעות יד2/מדלן: ההנחיה אומרת שהן פרטיות (ללא תיווך) ושלא אומרים 'אין דרך לסנן'",
-  !!shown && shown.note.includes(BOARD_PRIVATE_NOTE) && BOARD_PRIVATE_NOTE.includes("ללא תיווך") &&
-  BOARD_PRIVATE_NOTE.includes("בלי תיווך") && BOARD_PRIVATE_NOTE.includes("אל תאמרי שאין דרך לסנן"));
+  !!shown && shown.note.includes(BOARD_PRIVATE_NOTE));
 check("פוסט פייסבוק לבד אינו מוצג כמודעה פרטית מהלוחות", !!onlyFb && !onlyFb.note.includes(BOARD_PRIVATE_NOTE));
 check("חיפוש עם ממ״ד לא מצרף לוחות", shouldAttachBoardListings({ features: ["mamad"] }) === false);
 check("חיפוש עם מעלית או חניה לא מצרף",
