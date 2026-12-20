@@ -282,6 +282,9 @@ test('{עיר}: הדפים עוברים ב-cityArticle, והשוק נקבע לפ
   const swipeHtml = readFileSync(join(root, 'swipe.html'), 'utf8');
   // ‏{עיר} היה מוצג לרגע (או ריק) אם הכתבה מצוירת לפני שהשוק ידוע
   assert.ok(article.indexOf('await marketScriptsReady();') < article.indexOf('renderMeta(article);'));
+  // ‏MarketStrips נטען אחרון מהסקריפטים של השוק - מחכים גם לו, לא רק ל-CityContext
+  assert.match(article, /\(window\.CityContext && window\.MarketStrips\) \|\| domReady/);
+  assert.ok(article.indexOf('assets/city-context.js') < article.indexOf('assets/market-strips.js'));
   // swipe מסנן לפי השוק באותו כלל של שאר הדפים
   assert.match(swipe, /MarketStrips\.articleMarketFilter\(market\.slug\)/);
   assert.ok(swipeHtml.indexOf('assets/market-strips.js') < swipeHtml.indexOf('src="assets/swipe.js"'));
