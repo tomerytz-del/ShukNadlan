@@ -1153,12 +1153,9 @@ function resetGoogleButton(){
   googleLoginBtn.querySelector('.gl-label').textContent = 'התחברות עם Google';
 }
 
-googleLoginBtn.addEventListener('click', async ()=>{
-  document.getElementById('loginError').textContent = '';
-  // נעילה וחיווי: הניתוב ל-Google לוקח רגע, ובלי זה נראה היה שהלחיצה לא נקלטה —
-  // ולחיצה נוספת פתחה ניתוב שני באמצע הראשון (שם נולדות חלק מה"קפיצות")
-  googleLoginBtn.disabled = true;
-  googleLoginBtn.querySelector('.gl-label').textContent = 'מעבירים ל-Google…';
+/* הניתוב ל-Google עצמו, משותף לכפתור הכניסה ולתיקון הנייד במסך האימות.
+   מחזיר שגיאה, או כלום כשהדפדפן כבר בדרך ל-Google. */
+async function googleRedirect(){
   // redirectTo נשאר origin+pathname בלי query, כדי שיתאים בדיוק לכתובת שמוגדרת
   // ברשימת ה-Redirect URLs של Supabase. כתובת שלא ברשימה מוחלפת ב-Site URL,
   // ואז החזרה מ-Google נוחתת בדף הבית במקום כאן — ושם היא נצרכת בשקט, בלי
@@ -1174,6 +1171,16 @@ googleLoginBtn.addEventListener('click', async ()=>{
     // ומי שצריך/ה חשבון אחר אינו/ה יכול/ה לבחור בו. docs/google-login.md
     options: { redirectTo: window.location.origin + window.location.pathname, queryParams: { prompt: 'select_account' } }
   });
+  return error;
+}
+
+googleLoginBtn.addEventListener('click', async ()=>{
+  document.getElementById('loginError').textContent = '';
+  // נעילה וחיווי: הניתוב ל-Google לוקח רגע, ובלי זה נראה היה שהלחיצה לא נקלטה —
+  // ולחיצה נוספת פתחה ניתוב שני באמצע הראשון (שם נולדות חלק מה"קפיצות")
+  googleLoginBtn.disabled = true;
+  googleLoginBtn.querySelector('.gl-label').textContent = 'מעבירים ל-Google…';
+  const error = await googleRedirect();
   if (error){
     resetGoogleButton();
     document.getElementById('loginError').textContent = 'לא הצלחנו לפתוח את החיבור ל-Google: ' + heErr(error);
@@ -1541,13 +1548,14 @@ async function showMfaChallenge(status){
      36 שניות של "טעינה" היו 32 שניות עד שנשלחה ההודעה לגבריאלה). */
   if (window.dlMark) window.dlMark('mfa');
   mfaShowRemember();
+  mfaPhoneFixReset();
+  mfaShowPhoneHint();
   try{
-    const { url, tail } = await mfaWaStart(false);
-    link.href = url; link.removeAttribute('aria-disabled');
-    if (tail){
-      const t = document.getElementById('mfaPhoneTail');
-      t.textContent = ' (מסתיים ב-' + tail + ')';
-    }
+    const tail = await mfaArmWaLink();
+    /* הרמז המלא (054-•••1676) מגיע מ-mfa_phone_hint במקביל; ארבע הספרות הן
+       הגיבוי כשהוא לא הגיע */
+    const t = document.getElementById('mfaPhoneTail');
+    if (tail && !t.textContent) t.textContent = ' (מסתיים ב-' + tail + ')';
     st.textContent = '';
   } catch(err){
     console.error('wa login start failed', err);
@@ -1555,6 +1563,118 @@ async function showMfaChallenge(status){
     st.textContent = heErr(err);
   }
 }
+
+/* קוד חדש לקישור הוואטסאפ: נעול עד שהקוד מוכן, כדי שלחיצה לא תשלח קוד ישן */
+async function mfaArmWaLink(){
+  const link = document.getElementById('mfaWaLink');
+  link.setAttribute('aria-disabled', 'true'); link.href = '#';
+  const { url, tail } = await mfaWaStart(false);
+  link.href = url; link.removeAttribute('aria-disabled');
+  return tail;
+}
+
+/* ---------- נייד שגוי מההרשמה (20280506090000) ----------
+   ארבע הספרות האחרונות לא מספיקות: 050-7611676 ו-054-7611676 נראים זהים.
+   לכן מציגים גם את הקידומת, ומי שהנייד שלו/ה מעולם לא אומת (כרטיס חדש)
+   יכול/ה לתקן אותו כאן. ההחלטה אם מותר - במסד בלבד. docs/mfa.md. */
+const MFA_PHONE_FIX_ERRORS = {
+  not_allowed: 'אי אפשר לשנות כאן את הנייד של החשבון הזה. לעזרה: 054-6929991.',
+  needs_google: 'לתיקון הנייד נכנסים עם Google. לעזרה: 054-6929991.',
+  bad_phone: 'צריך מספר נייד ישראלי, למשל 054-1234567.',
+  same_phone: 'זה כבר הנייד שבכרטיס.',
+  phone_taken: 'המספר הזה כבר רשום בכרטיס אחר. לעזרה: 054-6929991.',
+  rate_limited: 'היו כבר כמה ניסיונות היום. לעזרה: 054-6929991.',
+};
+
+function mfaPhoneFixReset(){
+  document.getElementById('mfaPhoneFixRow').hidden = true;
+  document.getElementById('mfaPhoneFixForm').hidden = true;
+  document.getElementById('mfaPhoneFixInput').value = '';
+  document.getElementById('mfaPhoneFixFeedback').textContent = '';
+}
+
+/* ‏bdi: בלי זה הקידומת והספרות מתהפכות בתוך משפט עברי */
+function mfaSetPhoneHint(hint){
+  const t = document.getElementById('mfaPhoneTail');
+  const b = document.createElement('bdi');
+  b.dir = 'ltr'; b.textContent = hint;
+  t.replaceChildren(' (', b, ')');
+}
+
+/* ‏fix: 'ok' - הטופס; 'google' - הסשן נפתח בסיסמה, ותיקון דורש כניסה עם Google
+   (סיסמה בלבד לא מוכיחה בעלות על הנייד; ההסבר במיגרציה); null - בלי תיקון. */
+let mfaPhoneFixMode = null;
+async function mfaShowPhoneHint(){
+  try{
+    const { data, error } = await sb.rpc('mfa_phone_hint');
+    if (error) throw error;
+    if (data?.hint) mfaSetPhoneHint(data.hint);
+    mfaPhoneFixMode = data?.fix || null;
+    document.getElementById('mfaPhoneFixToggle').textContent = mfaPhoneFixMode === 'google'
+      ? 'הנייד בכרטיס לא נכון? לתיקון נכנסים עם Google'
+      : 'הנייד בכרטיס לא נכון? לתיקון';
+    document.getElementById('mfaPhoneFixRow').hidden = !mfaPhoneFixMode;
+  } catch(err){
+    // לפני שהמיגרציה רצה, או כשל רגעי: נשאר הרמז של ארבע הספרות, בלי תיקון
+    console.warn('mfa phone hint failed', err);
+  }
+}
+
+/* כמו כפתור הכניסה: נעילה וחיווי, והשגיאה במסך הזה ולא ב-#loginError המוסתר */
+async function mfaPhoneFixGoogle(){
+  const btn = document.getElementById('mfaPhoneFixToggle');
+  const st = document.getElementById('mfaWaStatus');
+  btn.disabled = true; btn.textContent = 'מעבירים ל-Google…';
+  const error = await googleRedirect();
+  if (error){
+    btn.disabled = false; btn.textContent = 'הנייד בכרטיס לא נכון? לתיקון נכנסים עם Google';
+    st.style.color = 'var(--brick)';
+    st.textContent = 'לא הצלחנו לפתוח את החיבור ל-Google: ' + heErr(error);
+  }
+}
+
+document.getElementById('mfaPhoneFixToggle').addEventListener('click', ()=>{
+  // אחרי החזרה מ-Google המסך עולה שוב, והפעם עם הטופס
+  if (mfaPhoneFixMode === 'google'){ mfaPhoneFixGoogle(); return; }
+  const form = document.getElementById('mfaPhoneFixForm');
+  form.hidden = !form.hidden;
+  if (!form.hidden) document.getElementById('mfaPhoneFixInput').focus();
+});
+
+document.getElementById('mfaPhoneFixForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const input = document.getElementById('mfaPhoneFixInput');
+  const btn = document.getElementById('mfaPhoneFixBtn');
+  const fb = document.getElementById('mfaPhoneFixFeedback');
+  fb.textContent = '';
+  btn.disabled = true; btn.textContent = 'שומרים…';
+  let data;
+  try{
+    const res = await sb.rpc('mfa_phone_fix', { p_phone: input.value });
+    if (res.error) throw res.error;
+    data = res.data;
+    if (data?.error) throw new Error(MFA_PHONE_FIX_ERRORS[data.error] || heErr(data.error));
+  } catch(err){
+    fb.textContent = heErr(err);
+    return;
+  } finally {
+    btn.disabled = false; btn.textContent = 'שמירת הנייד';
+  }
+  // הנייד נשמר. מכאן כשל הוא רק בהכנת הקוד, ולא "השמירה נכשלה"
+  mfaSetPhoneHint(data.hint);
+  document.getElementById('mfaPhoneFixForm').hidden = true;
+  const st = document.getElementById('mfaWaStatus');
+  try{
+    await mfaArmWaLink();
+    st.style.color = 'var(--ink-soft)';
+    const b = document.createElement('bdi');
+    b.dir = 'ltr'; b.textContent = data.hint;
+    st.replaceChildren('הנייד עודכן. עכשיו שולחים את ההודעה מהנייד ', b, '.');
+  } catch(err){
+    st.style.color = 'var(--brick)';
+    st.textContent = 'הנייד עודכן, אבל לא הצלחנו להכין את ההודעה. מרעננים את הדף ומנסים שוב.';
+  }
+});
 
 document.getElementById('mfaWaLink').addEventListener('click', ()=>{
   const st = document.getElementById('mfaWaStatus');

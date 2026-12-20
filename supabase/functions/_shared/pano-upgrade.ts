@@ -81,7 +81,10 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
     // נשען על כך שהגרף של planShots שלם: חלל שלא הושג (unreached) אינו ברשימה ולא יתואר
     // ובחלל פתוח גם בלי מעקה על הגבול (r === 0; עבודה ישנה בלי r - לא ידוע, ולכן בלי הסתייגות)
     const closed = blind(to) && (to.links || []).every((k) => k.to === shot.id);
-    const what = ROOMS[kind].outdoor ? "it is enclosed by solid walls: no railing and no view, only open sky above" : "it has no window: only its solid walls are visible, no view";
+    // הקירות שם חלקים כמו ברינדור: בלי זה המודל נתן לקיר שמעבר לפתח טיח מחוספס ואור שמש, ובדיקת הפתחים (door)
+    // סימנה את חדר הכביסה בשתי ריצות (103 ו-80, 20.12.2026)
+    const plain = "its walls stay plain, smooth and evenly lit exactly as in the render, with no added texture, pattern, sun patch or object";
+    const what = ROOMS[kind].outdoor ? `it is enclosed by solid walls: no railing and no view, only open sky above; ${plain}` : `it has no window: only its solid walls are visible, no view; ${plain}`;
     next.push(`the ${ROOMS[kind].name}${closed ? ` (${what})` : ""}`);
   }
   // חלל פתוח: האם יש מעקה על הגבול. בלי r (עבודה ישנה) - לא אומרים דבר
