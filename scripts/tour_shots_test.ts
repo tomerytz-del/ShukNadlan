@@ -263,6 +263,8 @@ test("העובדות: מה רואים דרך כל פתח, והמראה בחדר�
   const laundry = roomNotes(byId.get("laundry")!, all);
   // מרפסת השירות סגורה בקירות ואין לה המשך: בלי מעקה ובלי נוף (הכביסה קיבלה מעקה ונוף, 19.12.2026)
   assert.match(laundry, /open-air utility balcony \(it is enclosed by solid walls: no railing and no view/);
+  // וקירותיה נשארים חלקים כמו ברינדור (טיח ושמש שהומצאו בפתח, 20.12.2026)
+  assert.match(laundry, /utility balcony \([^)]*walls stay plain, smooth and evenly lit/);
   // חדר הרחצה ממשיך למסדרון, ולכן בלי הסתייגות
   assert.match(laundry, /the family bathroom;/);
   assert.match(roomNotes(byId.get("hall")!, all), /guest toilet \(it has no window/);
@@ -285,13 +287,16 @@ test("העובדות: מה רואים דרך כל פתח, והמראה בחדר�
   assert.doesNotMatch(roomNotes(byId.get("laundry")!, []), /Through its doors/);
 
   // בדיקת הפתחים: אותו כלל "עיוור" כמו roomNotes, בלי תנאי "אין המשך". מחדר הכביסה - הפתח למרפסת השירות (עיוורת)
-  // וגם לרחצה (בלי חלון, אף שהיא ממשיכה); מהסלון - לא למרפסת עם המעקות ולא למטבח עם החלונות
+  // ולא לרחצה: חלל רטוב, שהשדרוג נותן לאריחים שלו מרקם בצדק (85 על תמונה נאמנה, 20.12.2026);
+  // מהסלון - לא למרפסת עם המעקות ולא למטבח עם החלונות
   const doors = (id: string) => doorWindows(byId.get(id)!, all, apt.settings.scale);
   const toService = byId.get("laundry")!.links.find((l) => l.to === "service")!;
-  assert.equal(doors("laundry").length, 2);
+  assert.equal(doors("laundry").length, 1);
   assert.ok(doors("laundry").some((d) => d.yaw === toService.yaw));
   assert.ok(doors("laundry").every((d) => d.half > 0 && d.half < 45 && d.top > 0 && d.bot < 0 && d.bot >= -12));
-  assert.equal(doorWindows(byId.get("laundry")!, railed, apt.settings.scale).length, 1);
+  assert.equal(doorWindows(byId.get("laundry")!, railed, apt.settings.scale).length, 0);
+  // מהמסדרון לשירותים (בלי חלון) - לא
+  assert.ok(doors("hall").every((d) => byId.get("hall")!.links.find((l) => l.yaw === d.yaw)!.to !== "wc"));
   // נקודה שנייה באותו חלל: הקישור אליה אינו פתח
   const wing2 = { ...byId.get("wing")!, id: "wing_2", links: [{ to: "wing", x: 0, y: 0, yaw: 0 }] };
   assert.equal(doorWindows(wing2, [...all, wing2], apt.settings.scale).length, 0);

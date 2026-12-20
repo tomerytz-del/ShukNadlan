@@ -185,7 +185,8 @@ python ops_scan.py --only frontend --dry-run   # בלי מסד בכלל
 אליהן, והבדיקה מחלצת את יעדי ה-insert/update/delete מהגוף. יעד שלא הוצהר,
 או ‏`grant`/`revoke`/`truncate`/`set_config`, מחזירים אותה ל-`high`. באותו
 יום נכנסו ל-`PUBLIC_RPC` גם `city_ids_for_name` ו-`city_groups_public` (שמות
-קבוצות היישובים לחיפוש בדף הבית).
+קבוצות היישובים לחיפוש בדף הבית), וב-20.12.2026 `city_aliases_public` (שם עיר
+פעילה וכינוי שלה, לחיפוש בדף הבית וב-CRM; ‏`20280421090000`).
 
 ### והממצא שדיווח על בעיה שכבר תוקנה
 

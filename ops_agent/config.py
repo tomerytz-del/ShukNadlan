@@ -509,6 +509,9 @@ PUBLIC_RPC = {
                          "(20271101100000_city_groups_taanach.sql)",
     "city_groups_public": "החיפוש בדף הבית (home.js) וב-CRM - שמות קבוצות היישובים "
                           "והערים שבהן; docs/search-core.md",
+    "city_aliases_public": "החיפוש בדף הבית (home.js, sentence-search.js) וב-CRM - שם עיר "
+                           "פעילה וכינוי שלה (\"יבניאל\" ליבנאל) בלבד; הטבלה עצמה סגורה "
+                           "לגולשים; 20280421090000, docs/search-core.md",
 }
 
 # פונקציות SECURITY DEFINER שפתוחות ל-anon **וכותבות** בכוונה. הרף כאן גבוה
