@@ -1153,12 +1153,9 @@ function resetGoogleButton(){
   googleLoginBtn.querySelector('.gl-label').textContent = 'התחברות עם Google';
 }
 
-googleLoginBtn.addEventListener('click', async ()=>{
-  document.getElementById('loginError').textContent = '';
-  // נעילה וחיווי: הניתוב ל-Google לוקח רגע, ובלי זה נראה היה שהלחיצה לא נקלטה —
-  // ולחיצה נוספת פתחה ניתוב שני באמצע הראשון (שם נולדות חלק מה"קפיצות")
-  googleLoginBtn.disabled = true;
-  googleLoginBtn.querySelector('.gl-label').textContent = 'מעבירים ל-Google…';
+/* הניתוב ל-Google עצמו, משותף לכפתור הכניסה ולתיקון הנייד במסך האימות.
+   מחזיר שגיאה, או כלום כשהדפדפן כבר בדרך ל-Google. */
+async function googleRedirect(){
   // redirectTo נשאר origin+pathname בלי query, כדי שיתאים בדיוק לכתובת שמוגדרת
   // ברשימת ה-Redirect URLs של Supabase. כתובת שלא ברשימה מוחלפת ב-Site URL,
   // ואז החזרה מ-Google נוחתת בדף הבית במקום כאן — ושם היא נצרכת בשקט, בלי
@@ -1174,6 +1171,16 @@ googleLoginBtn.addEventListener('click', async ()=>{
     // ומי שצריך/ה חשבון אחר אינו/ה יכול/ה לבחור בו. docs/google-login.md
     options: { redirectTo: window.location.origin + window.location.pathname, queryParams: { prompt: 'select_account' } }
   });
+  return error;
+}
+
+googleLoginBtn.addEventListener('click', async ()=>{
+  document.getElementById('loginError').textContent = '';
+  // נעילה וחיווי: הניתוב ל-Google לוקח רגע, ובלי זה נראה היה שהלחיצה לא נקלטה —
+  // ולחיצה נוספת פתחה ניתוב שני באמצע הראשון (שם נולדות חלק מה"קפיצות")
+  googleLoginBtn.disabled = true;
+  googleLoginBtn.querySelector('.gl-label').textContent = 'מעבירים ל-Google…';
+  const error = await googleRedirect();
   if (error){
     resetGoogleButton();
     document.getElementById('loginError').textContent = 'לא הצלחנו לפתוח את החיבור ל-Google: ' + heErr(error);
@@ -1566,7 +1573,7 @@ async function mfaArmWaLink(){
   return tail;
 }
 
-/* ---------- נייד שגוי מההרשמה (20280505090000) ----------
+/* ---------- נייד שגוי מההרשמה (20280506090000) ----------
    ארבע הספרות האחרונות לא מספיקות: 050-7611676 ו-054-7611676 נראים זהים.
    לכן מציגים גם את הקידומת, ומי שהנייד שלו/ה מעולם לא אומת (כרטיס חדש)
    יכול/ה לתקן אותו כאן. ההחלטה אם מותר - במסד בלבד. docs/mfa.md. */
@@ -1613,9 +1620,22 @@ async function mfaShowPhoneHint(){
   }
 }
 
+/* כמו כפתור הכניסה: נעילה וחיווי, והשגיאה במסך הזה ולא ב-#loginError המוסתר */
+async function mfaPhoneFixGoogle(){
+  const btn = document.getElementById('mfaPhoneFixToggle');
+  const st = document.getElementById('mfaWaStatus');
+  btn.disabled = true; btn.textContent = 'מעבירים ל-Google…';
+  const error = await googleRedirect();
+  if (error){
+    btn.disabled = false; btn.textContent = 'הנייד בכרטיס לא נכון? לתיקון נכנסים עם Google';
+    st.style.color = 'var(--brick)';
+    st.textContent = 'לא הצלחנו לפתוח את החיבור ל-Google: ' + heErr(error);
+  }
+}
+
 document.getElementById('mfaPhoneFixToggle').addEventListener('click', ()=>{
   // אחרי החזרה מ-Google המסך עולה שוב, והפעם עם הטופס
-  if (mfaPhoneFixMode === 'google'){ googleLoginBtn.click(); return; }
+  if (mfaPhoneFixMode === 'google'){ mfaPhoneFixGoogle(); return; }
   const form = document.getElementById('mfaPhoneFixForm');
   form.hidden = !form.hidden;
   if (!form.hidden) document.getElementById('mfaPhoneFixInput').focus();
@@ -1647,7 +1667,9 @@ document.getElementById('mfaPhoneFixForm').addEventListener('submit', async (e)=
   try{
     await mfaArmWaLink();
     st.style.color = 'var(--ink-soft)';
-    st.textContent = 'הנייד עודכן. עכשיו שולחים את ההודעה מהנייד ' + data.hint + '.';
+    const b = document.createElement('bdi');
+    b.dir = 'ltr'; b.textContent = data.hint;
+    st.replaceChildren('הנייד עודכן. עכשיו שולחים את ההודעה מהנייד ', b, '.');
   } catch(err){
     st.style.color = 'var(--brick)';
     st.textContent = 'הנייד עודכן, אבל לא הצלחנו להכין את ההודעה. מרעננים את הדף ומנסים שוב.';

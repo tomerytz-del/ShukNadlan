@@ -71,14 +71,17 @@ grant execute on function public._mfa_phone_mask(text) to service_role;
 
 -- הנייד מעולם לא הוכח, בכרטיס חדש. בלי תנאי הסשן - אותו בודקת
 -- _mfa_session_is_google, כדי שהמסך יוכל לומר "נכנסים עם Google".
+-- ‏plpgsql ולא sql: גוף sql נבדק מול auth.mfa_factors כבר ב-create function, וב-CI
+-- (‏apply_pending_migrations.py) אין את טבלאות auth. כמו mfa_status().
 create or replace function public._mfa_phone_fix_allowed(p_uid uuid)
 returns boolean
-language sql
+language plpgsql
 stable
 security definer
 set search_path = public
 as $$
-  select p_uid is not null
+begin
+  return p_uid is not null
      and exists (select 1 from agency_members m
                   where m.user_id = p_uid and m.active
                     and m.created_at > now() - interval '14 days')
@@ -90,6 +93,7 @@ as $$
      and not exists (select 1 from mfa_trusted_devices d where d.user_id = p_uid)
      and not exists (select 1 from auth.mfa_factors f
                       where f.user_id = p_uid and f.status = 'verified');
+end;
 $$;
 
 revoke all on function public._mfa_phone_fix_allowed(uuid) from public, anon, authenticated;
@@ -99,16 +103,18 @@ grant execute on function public._mfa_phone_fix_allowed(uuid) to service_role;
 -- השאיר בסשן שממתין לאימות (כמו wa_login_start).
 create or replace function public._mfa_session_is_google()
 returns boolean
-language sql
+language plpgsql
 stable
 security definer
 set search_path = public
 as $$
-  select exists (
+begin
+  return exists (
     select 1 from auth.mfa_amr_claims c
      where c.session_id = nullif(coalesce(auth.jwt()->>'session_id',
                                          current_setting('shuk.mfa_pending_session', true)), '')::uuid
        and c.authentication_method = 'oauth');
+end;
 $$;
 
 revoke all on function public._mfa_session_is_google() from public, anon, authenticated;
@@ -161,7 +167,9 @@ begin
   if not public._mfa_session_is_google() then
     return jsonb_build_object('error', 'needs_google');
   end if;
-  -- לפני כל בדיקה של המספר עצמו, כדי ש-phone_taken לא יהיה שאילתה פתוחה
+  -- לפני כל בדיקה של המספר עצמו, כדי ש-phone_taken לא יהיה שאילתה פתוחה.
+  -- הנעילה: שתי בקשות מקבילות לא סופרות את אותו מצב ועוברות שתיהן את התקרה.
+  perform pg_advisory_xact_lock(hashtext('mfa_phone_fix:' || v_uid::text));
   if (select count(*) from security_audit_log
        where action = 'mfa_phone_fix' and target_user = v_uid
          and at > now() - interval '24 hours') >= 5 then
