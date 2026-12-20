@@ -54,8 +54,8 @@ export function roomOf(shotId: string): string {
   return ROOMS[base] ? base : "room";
 }
 
-/** חללים שבהם יש כיור עם מראה (BUILD.sink ב-plan3d.js) */
-const MIRROR_ROOMS = new Set(["bath", "mbath", "wc"]);
+/** החללים הרטובים: כיור עם מראה (BUILD.sink ב-plan3d.js) וחיפוי קרמיקה (wetTiles), שהשדרוג נותן לו פוגות */
+const WET_ROOMS = new Set(["bath", "mbath", "wc"]);
 
 /** מה שיש בחלל לפי המודל, במילים. בכל ניסיון (הניסוי: הפך 53% ל-78% ברחצה).
  *  `shots` - כל הנקודות של העבודה: מהן נאמר מה רואים דרך כל פתח (shot.links). בלי זה חדר הכביסה קיבל מעקה ונוף
@@ -100,7 +100,7 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
     o.d ? `It has ${count(o.d, "door or doorway", "doors or doorways")}; through a doorway the next room stays as it is in the render.` : "",
     next.length ? `Through its doors and openings you see: ${next.join("; ")}.` : "",
     "Every other wall area is a solid wall, also at the left and right edges of the panorama.",
-    MIRROR_ROOMS.has(me)
+    WET_ROOMS.has(me)
       ? "The rectangle above the basin is a MIRROR: it stays a mirror with a soft reflection of this same room, never a window and never a view outside; a cabinet stays a cabinet."
       : "A mirror stays a mirror, a cabinet stays a cabinet; nothing becomes a window or an opening.",
   ];
@@ -114,13 +114,15 @@ export type DoorWindow = { yaw: number; half: number; top: number; bot: number }
  *  העיניים עד 12 מעלות מתחת לאופק (הרצפה שמעבר לפתח מקבלת מרקם בשדרוג, ואינה נוף).
  *  בלי תנאי "אין המשך" של roomNotes, בכוונה: הבדיקה רואה גם שני חדרים הלאה. מסדרון עיוור שמוביל לחדר עם חלון
  *  נבדק גם הוא, והחלון שרואים דרכו אינו נספר: הוא כבר מרקם ברינדור, והשמיים שלו מוחרגים (calm ב-line-score.js).
- *  קישור לנקודה אחרת באותו חלל (wing ו-wing_2) אינו פתח, וגם roomNotes מדלגת עליו */
+ *  קישור לנקודה אחרת באותו חלל (wing ו-wing_2) אינו פתח, וגם roomNotes מדלגת עליו.
+ *  ופתח אל חלל רטוב אינו נבדק: האריחים ברינדור חלקים, והשדרוג נותן להם פוגות ומרקם בצדק. בדירה 19 (20.12.2026) זה
+ *  היה ה-85 של חדר הכביסה הנאמן, וגם ה-103 וה-80 של הריצה שלפניו; בלעדיו 13 ההמצאות בכיול נשארות 80 ומעלה, והנאמנות 0 */
 export function doorWindows(shot: NoteShot & Pick<Shot, "x" | "y">, shots: NoteShot[], scale: number): DoorWindow[] {
   const byId = new Map(shots.map((s) => [s.id, s]));
   const deg = (v: number) => v * 180 / Math.PI;
   const space = (id: string) => id.replace(/_\d+$/, "");
   return (shot.links || []).flatMap((l) => {
-    if (space(l.to) === space(shot.id)) return [];
+    if (space(l.to) === space(shot.id) || WET_ROOMS.has(roomOf(l.to))) return [];
     const to = byId.get(l.to);
     const d = Math.hypot(l.x - shot.x, l.y - shot.y) * scale;
     if (!to?.openings || !blind(to) || !(d > 20)) return [];
