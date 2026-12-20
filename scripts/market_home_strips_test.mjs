@@ -97,7 +97,7 @@ test('הדפים מסננים בכלל של כמה שווקים', () => {
   assert.ok(articles.indexOf('window.SHUK_MARKET') < articles.indexOf('src="assets/markets.js"'));
   assert.match(articles, /<link rel="canonical" href="https:\/\/shuknadlan\.co\.il\/articles">/);
   assert.match(article, /assets\/market-strips\.js/);
-  assert.match(article, /MarketStrips\.articleInMarket\(a, slug\)/);
+  assert.match(article, /MarketStrips\.articleInMarket\(a, market\.slug\)/);
   assert.match(article, /a === article \|\|/);
 });
 
@@ -246,4 +246,43 @@ test('market-text: בטבריה הלוגו ו"לדף הבית" ל-/tiberias, ב�
     logo: '/', footer: '/', back: '/', empty: '/', crumb: '/',
     lede: 'מדריכים לקונים ולמוכרים, ניתוחי שוק מהעמק, משכנתאות',
   });
+});
+
+test('{עיר} בכתבה כללית: שם העיר של השוק, וברירת המחדל בלי שוק', () => {
+  const M = g.ShukMarkets;
+  assert.equal(M.cityText('מוכרים ב{עיר} ו{עיר}', tiberias), 'מוכרים בטבריה וטבריה');
+  assert.equal(M.cityText('מוכרים ב{עיר}', afula), 'מוכרים בעפולה');
+  // שוק שעוד לא נפתח מקבל את שמו כבר עכשיו - "כל השווקים" כולל אותו
+  assert.equal(M.cityText('ב{עיר}', M.bySlug('haifa')), 'ב' + M.bySlug('haifa').city);
+  // בלי שוק (סורק, תגיות שיתוף): העיר של ברירת המחדל, ולעולם לא "{עיר}"
+  assert.equal(M.cityText('ב{עיר}'), 'בעפולה');
+  assert.equal(M.cityText('ב{עיר}', null), 'בעפולה');
+  // הצורה של market-strips (marketShape) נושאת city ומתקבלת כמו שוק
+  assert.equal(M.cityText('ב{עיר}', TIB), 'בטבריה');
+  assert.equal(M.cityText(null), '');
+  assert.equal(M.cityText('בלי תבנית', tiberias), 'בלי תבנית');
+  for (const m of M.list) assert.ok(m.city, 'שוק בלי city: ' + m.slug);
+});
+
+test('{עיר}: cityArticle מחליף בכותרת, בכותרת המשנה ובגוף, ולא נוגע במקור', () => {
+  const M = g.ShukMarkets;
+  const row = { slug: 'x-ב-עיר', title: 'מוכרים ב{עיר}', subtitle: null, body: 'דירה ב{עיר}', category: '{עיר}' };
+  const out = M.cityArticle(row, tiberias);
+  assert.equal(out.title, 'מוכרים בטבריה');
+  assert.equal(out.body, 'דירה בטבריה');
+  assert.equal(out.subtitle, null);
+  assert.equal(out.slug, 'x-ב-עיר');
+  assert.equal(row.title, 'מוכרים ב{עיר}');
+  assert.equal(M.cityArticle(row).title, 'מוכרים בעפולה');
+});
+
+test('{עיר}: הדפים עוברים ב-cityArticle, והשוק נקבע לפני הציור', () => {
+  const article = readFileSync(join(root, 'article.html'), 'utf8');
+  const swipe = readFileSync(join(root, 'assets', 'swipe.js'), 'utf8');
+  const swipeHtml = readFileSync(join(root, 'swipe.html'), 'utf8');
+  // ‏{עיר} היה מוצג לרגע (או ריק) אם הכתבה מצוירת לפני שהשוק ידוע
+  assert.ok(article.indexOf('await marketScriptsReady();') < article.indexOf('renderMeta(article);'));
+  // swipe מסנן לפי השוק באותו כלל של שאר הדפים
+  assert.match(swipe, /MarketStrips\.articleMarketFilter\(market\.slug\)/);
+  assert.ok(swipeHtml.indexOf('assets/market-strips.js') < swipeHtml.indexOf('src="assets/swipe.js"'));
 });

@@ -1855,7 +1855,10 @@ function professionalServesMarket(areas, market){ return MarketStrips.profession
 function professionalLocationLabel(region, areas, market){ return MarketStrips.professionalLocationLabel(region, areas, market); }
 function proWaLine(market){ return MarketStrips.proWaLine(market); }
 
-function mapMagazineArticle(a){
+/* ‏{עיר} בכתבה כללית - שם העיר של השוק שהדף מציג. ‏markets.js נטען לפני
+   home.js בלי defer (index.html), ולכן ShukMarkets תמיד כאן. */
+function mapMagazineArticle(row, market){
+  const a = ShukMarkets.cityArticle(row, market);
   return {
     title: a.title || 'כתבה',
     // הקטגוריה במסד "בלוג המתווכים" מוצגת כ"הבלוג של יועצי הנדל״ן"
@@ -1882,7 +1885,7 @@ async function loadMagazine(market){
       .limit(8);
     if (error) throw error;
     const rows = keepArticles(data || [], market);
-    if (rows.length) return rows.map(mapMagazineArticle);
+    if (rows.length) return rows.map(a => mapMagazineArticle(a, market));
     return market.other ? [] : null;
   } catch(e){
     // עמודה שעוד אין ב-view (האתר עלה לפני המיגרציה) או טבלה חסרה.
@@ -1897,7 +1900,7 @@ async function loadMagazine(market){
         .select(base)
         .order('published_at', { ascending:false })
         .limit(8);
-      if (!error && data && data.length) return data.map(mapMagazineArticle);
+      if (!error && data && data.length) return data.map(a => mapMagazineArticle(a, market));
       console.warn('טעינת כתבות המגזין נכשלה:', error || e);
       return null;
     } catch(e2){

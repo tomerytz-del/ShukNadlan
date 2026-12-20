@@ -391,6 +391,10 @@ const art = await serve("article.html", "/article?slug=a", {
   body: `${LONG}\n\nמה חשוב לדעת:\n- פריט <b>ראשון</b>\n- פריט שני\n\n"ציטוט"\nשורה שנייה\nשל אותה פסקה`,
 });
 const artBare = await serve("article.html", "/article?slug=a", { slug: "a", title: "כותרת", body: "" });
+// ‏{עיר} בכתבה כללית: הסורק מקבל את שם העיר של שוק ברירת המחדל, ולא "{עיר}"
+const artCity = await serve("article.html", "/article?slug=a", {
+  slug: "a", title: "מוכרים ב{עיר}", subtitle: "המחיר ב{עיר}", body: "דירה ב{עיר} נמכרת",
+});
 const ag = await serve("agency.html", "/agency?slug=a", { id: "x", name: "משרד הדר", description: "פסקה א\n\nפסקה <ב>", address: "הנשיא 5, עפולה" });
 const agFallback = await serve("agency.html", "/agency?slug=a", { id: "x", name: "אביה גולדברג - תיווך", description: null, address: "עפולה", specialty_areas: ["עפולה", "גבעת המורה", "בית שאן"] });
 const agEmpty = await serve("agency.html", "/agency?slug=a", { id: "x", name: "משרד", description: null, address: null, specialty_areas: [] });
@@ -404,6 +408,10 @@ const bodies: [string, boolean][] = [
   ["כתבה: הגוף בשרת - פסקה עם אות מוגדלת, h2, רשימה, ציטוט", /id="articleBody"><p class="lead-para">פסקה ראשונה/.test(art) &&
     art.includes("<h2>מה חשוב לדעת</h2>") && art.includes("<li>פריט &lt;b&gt;ראשון&lt;/b&gt;</li>") &&
     art.includes("<blockquote>&quot;ציטוט&quot;</blockquote>") && art.includes("<p>שורה שנייה של אותה פסקה</p>")],
+  ["כתבה כללית: {עיר} הוא עפולה בכותרת, בתיאור, ב-H1, בכותרת המשנה ובגוף",
+    !artCity.includes("ב{עיר}") && /<title>מוכרים בעפולה \|/.test(artCity) &&
+    /id="articleTitle">מוכרים בעפולה<\/h1>/.test(artCity) &&
+    /id="articleSubtitle">המחיר בעפולה<\/p>/.test(artCity) && artCity.includes("דירה בעפולה נמכרת")],
   ["כתבה בלי גוף: הגוף נשאר ריק וכותרת המשנה מוסתרת", /id="articleBody"><\/div>/.test(artBare) && /id="articleSubtitle" hidden>/.test(artBare)],
   ["משרד: התיאור בשתי פסקאות, מוברח, והמקטע נחשף", /id="aboutText"><p>פסקה א<\/p><p>פסקה &lt;ב&gt;<\/p>/.test(ag) && /id="aboutSec" aria-labelledby="aboutHeading">/.test(ag)],
   ["משרד: H1 בשרת", /id="brandName">משרד הדר<\/h1>/.test(ag)],

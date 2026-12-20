@@ -37,6 +37,10 @@ export type Registry = {
   byPath: (path: string) => Market | null;
   bySlug: (slug: string) => Market | null;
   defaultMarket: () => Market;
+  /* ‏{עיר} בכתבה כללית - שם העיר של השוק, ובלי שוק של ברירת המחדל. */
+  cityText: (text: unknown, market?: Market | null) => string;
+  /* השורה עם {עיר} מוחלף בכותרת, בכותרת המשנה ובגוף (עותק). */
+  cityArticle: <T extends Record<string, unknown>>(row: T, market?: Market | null) => T;
   locate: (lat: number, lng: number, onlyLive?: boolean) => Market | null;
   /* בתוך התיבות של השוק עצמו - בלי ההרחבה של NEAR_KM שב-locate. */
   contains: (m: Market, lat: number, lng: number) => boolean;

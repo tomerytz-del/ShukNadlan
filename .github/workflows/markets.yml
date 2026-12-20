@@ -22,6 +22,10 @@ on:
       - "supabase/migrations/**"
       - "scripts/check_markets.py"
       - "scripts/markets_test.ts"
+      - "assets/swipe.js"
+      - "assets/city-hub-render.js"
+      - "assets/neighborhood.js"
+      - "scripts/check_article_city.py"
       - "scripts/convert_market_text.py"
       - "scripts/govmap_hoods_test.cjs"
       - "scripts/govmap_plans_test.cjs"
@@ -75,6 +79,11 @@ jobs:
 
       # ‏"עפולה והעמק" בלוגו ובפוטר של דף חדש, בלי סימון data-market-*, נראה
       # תקין בעפולה ומופיע כ"עפולה" בדף של חיפה.
+      # ‏{עיר} בכתבה כללית: קורא חדש של articles_public שאינו מחליף אותו מציג
+      # "{עיר}" כמו שהוא - ונראה תקין בכל כתבה אחרת (docs/articles.md).
+      - name: שם העיר בכתבה כללית
+        run: python3 scripts/check_article_city.py
+
       - name: שם השוק בטקסט הקבוע מסומן
         run: python3 scripts/convert_market_text.py --check
 
