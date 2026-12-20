@@ -381,6 +381,20 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <p class="mfa-help" id="mfaAdminNote" hidden style="margin:0 0 12px">לחשבון עם הרשאת ניהול (מנהל/ת משרד או מנהל/ת פלטפורמה) האימות הזה הוא חובה<span id="mfaAdminTrust"></span>.</p>
     <a class="btn btn-gold btn-block" id="mfaWaLink" href="#" target="_blank" rel="noopener" aria-disabled="true">אימות בוואטסאפ</a>
     <div id="mfaWaStatus" role="status" aria-live="polite" style="font-size:.82rem;text-align:center;margin-top:10px;min-height:1.2em"></div>
+    <!-- נייד שגוי מההרשמה (20280506090000): מוצג רק כשהמסד אומר שמותר
+         (mfa_phone_hint().fix) - נייד שמעולם לא אומת, בכרטיס חדש, ותיקון
+         רק בסשן שנפתח עם Google. -->
+    <div id="mfaPhoneFixRow" hidden style="text-align:center;margin:0 0 8px">
+      <button type="button" class="btn btn-ghost" style="font-size:.82rem;padding:6px 12px" id="mfaPhoneFixToggle">הנייד בכרטיס לא נכון? לתיקון</button>
+      <form id="mfaPhoneFixForm" hidden style="margin-top:8px">
+        <div class="field">
+          <label for="mfaPhoneFixInput">הנייד הנכון שלך</label>
+          <input type="tel" id="mfaPhoneFixInput" inputmode="tel" autocomplete="tel" dir="ltr" placeholder="05X-XXXXXXX" maxlength="16">
+        </div>
+        <button type="submit" class="btn btn-block" id="mfaPhoneFixBtn">שמירת הנייד</button>
+        <div id="mfaPhoneFixFeedback" role="status" aria-live="polite" style="font-size:.82rem;margin-top:8px;min-height:1.2em;color:var(--brick)"></div>
+      </form>
+    </div>
     <!-- מכשיר זכור (20271121150000): מוצג רק כשההגדרה mfa_device_trust_days גדולה מ-0 -->
     <div id="mfaRememberRow" hidden>
       <label style="display:flex;gap:8px;align-items:flex-start;justify-content:center;font-size:.84rem;line-height:1.5;margin:2px 0 4px;cursor:pointer">

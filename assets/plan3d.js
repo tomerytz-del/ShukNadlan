@@ -489,9 +489,11 @@ function wallOutlines(g,soft){
   list.forEach(function(e,k){M.compose(v.set(e[0],e[1],e[2]),q,sc.set(e[3],e[4],e[5]));im.setMatrixAt(k,M)});
   im.count=list.length;im.instanceMatrix.needsUpdate=true;im.frustumCulled=false;g.add(im);
 }
+/* עובי הקיר בס"מ לפי סוגו - אותו עובי בציור ובהצמדת רהיטים (wallNudge) */
+function wallTh(w){return w.t==='ext'?S.wExt:w.t==='int'?S.wInt:w.t==='rail'?4:8}
 function addWall(g,w){
   var s=S.scale,H=S.ceil,rail=w.t==='rail';
-  var th=w.t==='ext'?S.wExt:w.t==='int'?S.wInt:rail?4:8, hh=rail?110:H;
+  var th=wallTh(w), hh=rail?110:H;
   var horiz=w.h!==undefined, line=(horiz?w.h:w.v)*s;
   var lo=Math.min(w.a,w.b)*s, hi=Math.max(w.a,w.b)*s;
   if(!rail){lo-=th/2;hi+=th/2}
@@ -1028,7 +1030,21 @@ function buildFurn(f){
   g.traverse(function(o){if(o.isMesh)o.userData.fid=f.id});
   placeFurn(g,f);return g;
 }
-function placeFurn(g,f){g.position.set(f.x*S.scale,0,f.y*S.scale);g.rotation.y=-rad(f.rot)}
+function placeFurn(g,f){var n=wallNudge(f);g.position.set((f.x+n[0])*S.scale,0,(f.y+n[1])*S.scale);g.rotation.y=-rad(f.rot)}
+/* רהיט שגבו שקוע בקיר שמאחוריו (עד 15 ס"מ) מצויר צמוד לפני הקיר. הקריאה מהתוכנית מניחה כיור במרכז הקיר ולא בפניו,
+   והמראה שעל גב הכיור נקברה בקיר: בצילום לא הייתה מראה, וחבילת הסיורים "הוסיפה" אחת (20.12.2026). רק הציור זז:
+   f.x/f.y נשמרים כמו שהם. סיבוב שאינו כפולה של 90 - בלי תיקון */
+function wallNudge(f){
+  var r=((Math.round(f.rot)%360)+360)%360,dd=f.d||(CAT[f.t]||{}).d;if(r%90||!dd)return [0,0];
+  var bx=Math.round(Math.sin(rad(r))),by=-Math.round(Math.cos(rad(r))),half=dd/2/S.scale,max=15/S.scale,best=0;
+  (MODEL.walls||[]).forEach(function(w){
+    var hz=w.h!=null;if(hz?!by:!bx)return;
+    var c=hz?w.h:w.v,along=hz?f.x:f.y,lo=Math.min(w.a,w.b),hi=Math.max(w.a,w.b);if(along<lo||along>hi)return;
+    var dir=hz?by:bx,pos=hz?f.y:f.x,ht=wallTh(w)/S.scale/2;
+    if((c-pos)*dir<=0)return;   /* הקיר מלפני הרהיט, לא מאחוריו */
+    var pen=(pos+dir*half-(c-dir*ht))*dir;if(pen>0&&pen<=max&&pen>best)best=pen});
+  return [-bx*best,-by*best];
+}
 
 /* ---- בניית הסצנה ---- */
 function dispose(g){if(!g)return;g.traverse(function(o){if(o.geometry)o.geometry.dispose()});world.remove(g)}
