@@ -164,9 +164,15 @@
 
   // מהגולמית: flat - קיר בהיר וחלק (בדיקת הנוף), calm - כל מה שחלק, גם כהה, חוץ משמיים שכבר היו (בדיקת הפתחים:
   // עננים שהשדרוג מוסיף לשמיים של חלון אמיתי, שרואים דרך מסדרון עיוור, אינם המצאה. נבדק: אינו מוריד אף המצאה)
+  // כחלחל ברינדור (שמיים, וחלון שרואים דרכו שמיים): כחול גבוה מאדום ב-8 ומעלה. RGBA בכל גודל
+  function bluish(d) {
+    var b = new Uint8Array(d.length / 4);
+    for (var i = 0, j = 0; i < b.length; i++, j += 4) b[i] = d[j + 2] > d[j] + 8 ? 1 : 0;
+    return b;
+  }
+
   function rawMasks(d) {
-    var n = VW * VH, L = meanL(d), blue = new Uint8Array(n), i, j;
-    for (i = 0, j = 0; i < n; i++, j += 4) blue[i] = d[j + 2] > d[j] + 8 ? 1 : 0;
+    var n = VW * VH, L = meanL(d), blue = bluish(d), i;
     var sd = localStd(L, 7), sd5 = localStd(L, 5), near = morph(blue, 6, true), sky = morph(blue, 2, true),
       f = new Uint8Array(n), calm = new Uint8Array(n);
     for (i = 0; i < n; i++) {
@@ -213,13 +219,16 @@
   // doors: הפתחים לחללים סגורים, מהמודל (רשות; בלי - door תמיד 0)
   window.lineBase = async function (key, rawSrc, doors) {
     var img = await load(rawSrc);
-    bases[key] = Object.assign({ edges: dilate(edges(img), 4), doors: doors || [] }, rawMasks(pixels(img, VW, VH)));
+    bases[key] = Object.assign({ edges: dilate(edges(img), 4), sky: bluish(pixels(img, W, H)), doors: doors || [] },
+      rawMasks(pixels(img, VW, VH)));
   };
-  // -> {score: חלק הקווים שיש להם מקור, view: גודל האזור שהומצא על משטח חלק, door: מרקם חדש בפתח לחלל סגור;
+  // -> {score: חלק הקווים שיש להם מקור, מחוץ למה שהיה שמיים ברינדור, view: גודל האזור שהומצא על משטח חלק, door: מרקם חדש בפתח לחלל סגור;
   //     view ו-door בפיקסלים של 512x256}
   window.lineScore = async function (key, outSrc) {
     var base = bases[key], img = await load(outSrc), e = edges(img), hit = 0, all = 0;
-    for (var i = 0; i < e.length; i++) if (e[i]) { all++; hit += base.edges[i]; }
+    // הנוף שהשדרוג מצייר במקום השמיים החלקים של הרינדור (מעבר למעקה, בחלון) מתבקש בפרומפט, וכל קו בו היה "בלי מקור":
+    // כל מרפסת סומנה בכל ריצה (55-64%), גם נאמנה. בלי השמיים: 10 מ-11 המרפסות 69-82%, והחדרים זזים עד 4 נקודות (20.12.2026)
+    for (var i = 0; i < e.length; i++) if (e[i] && !base.sky[i]) { all++; hit += base.edges[i]; }
     return Object.assign({ score: all ? hit / all : 0 }, invented(base, pixels(img, VW, VH)));
   };
   window.lineDrop = function (key) { delete bases[key]; };
