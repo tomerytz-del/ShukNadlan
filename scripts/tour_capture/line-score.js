@@ -8,8 +8,8 @@
 // ההפרש מהפייתון (הקטנה בדפדפן ולא Lanczos) נמדד על 7 חדרים: עד 3 נקודות, תמיד כלפי מטה.
 //
 // נטען בדף כ-script ומגדיר:
-//   window.lineBase(key, rawSrc)   - קצוות הגולמית, מורחבים, ומפת הקירות החלקים, נשמרים בדף תחת key
-//   window.lineScore(key, outSrc)  -> {score: 0 עד 1, view: פיקסלים} מול הבסיס שנשמר (בדיקת הנוף - למטה)
+//   window.lineBase(key, rawSrc, doors) - קצוות הגולמית, מורחבים, ומפות האזורים החלקים, נשמרים בדף תחת key
+//   window.lineScore(key, outSrc)  -> {score: 0 עד 1, view, door: פיקסלים} מול הבסיס שנשמר (הנוף והפתחים - למטה)
 //   window.lineDrop(key)           - שחרור הבסיס כשהנקודה הוכרעה
 (function () {
   var W = 2048, H = 1024;
@@ -162,35 +162,65 @@
     return best;
   }
 
-  function flatWall(d) {
+  // מהגולמית: flat - קיר בהיר וחלק (בדיקת הנוף), calm - כל מה שחלק, גם כהה, חוץ משמיים שכבר היו (בדיקת הפתחים:
+  // עננים שהשדרוג מוסיף לשמיים של חלון אמיתי, שרואים דרך מסדרון עיוור, אינם המצאה. נבדק: אינו מוריד אף המצאה)
+  function rawMasks(d) {
     var n = VW * VH, L = meanL(d), blue = new Uint8Array(n), i, j;
     for (i = 0, j = 0; i < n; i++, j += 4) blue[i] = d[j + 2] > d[j] + 8 ? 1 : 0;
-    var sd = localStd(L, 7), near = morph(blue, 6, true), f = new Uint8Array(n);
-    for (i = 0; i < n; i++) f[i] = sd[i] < 2.5 && L[i] > 150 && !near[i] ? 1 : 0;
-    return morph(f, 2, false);
+    var sd = localStd(L, 7), sd5 = localStd(L, 5), near = morph(blue, 6, true), sky = morph(blue, 2, true),
+      f = new Uint8Array(n), calm = new Uint8Array(n);
+    for (i = 0; i < n; i++) {
+      f[i] = sd[i] < 2.5 && L[i] > 150 && !near[i] ? 1 : 0;
+      calm[i] = sd5[i] < 4 && !sky[i] ? 1 : 0;
+    }
+    return { flat: morph(f, 2, false), calm: calm };
   }
 
-  function invented(flat, d) {
+  // ---- בדיקת הפתחים (19.12.2026, 69 תמונות של חמש הריצות) ----
+  // בדיקת הנוף מתעלמת מסביבת מה שהיה כחלחל ברינדור (חלון, שמיים), ולכן פספסה נוף בפתח קטן אל מרפסת שירות
+  // סגורה, שמעליה רואים שמיים. כאן העובד מעביר, מהמודל, את הפתחים שמובילים לחלל בלי חלון, בלי הזזה ובלי מעקה
+  // (doors: {yaw, half, top, bot} במעלות, doorWindows ב-_shared/pano-upgrade.ts), ובתוכם כל מרקם חדש הוא המצאה: דרך
+  // פתח כזה רואים רק קירות, גם שני חדרים הלאה. הפתיחה (כרסום והרחבה, פעמיים) מוחקת קווים דקים - קיר שזז מעט
+  // וקיבל גוון - ומשאירה כתמים של נוף. התוצאה: מספר הפיקסלים בפתח הגרוע ביותר.
+  function doorScore(calm, sd, doors) {
+    var n = VW * VH, m = new Uint8Array(n), best = 0, i;
+    for (i = 0; i < n; i++) m[i] = calm[i] && sd[i] > 14 ? 1 : 0;
+    m = morph(morph(m, 2, false), 2, true);
+    doors.forEach(function (dr) {
+      var cx = (dr.yaw + 180) / 360 * VW, hw = dr.half / 360 * VW, c = 0,
+        y0 = Math.max(0, Math.floor((90 - dr.top) / 180 * VH)), y1 = Math.min(VH, Math.floor((90 - dr.bot) / 180 * VH) + 1);
+      for (var x = Math.floor(cx - hw); x < cx + hw; x++) {
+        var xx = ((x % VW) + VW) % VW;
+        for (var y = y0; y < y1; y++) c += m[y * VW + xx];
+      }
+      if (c > best) best = c;
+    });
+    return best;
+  }
+
+  function invented(base, d) {
     var n = VW * VH, L = meanL(d), sat = new Float32Array(n), i, j;
     for (i = 0, j = 0; i < n; i++, j += 4) {
       var mx = Math.max(d[j], d[j + 1], d[j + 2]), mn = Math.min(d[j], d[j + 1], d[j + 2]);
       sat[i] = (mx - mn) / (mx + 1e-3);
     }
     var sd = localStd(L, 5), ms = boxMean(sat, 5), m = new Uint8Array(n);
-    for (i = 0; i < n; i++) m[i] = flat[i] && sd[i] > 14 && ms[i] > 0.12 ? 1 : 0;
-    return largest(morph(morph(m, 1, false), 1, true));
+    for (i = 0; i < n; i++) m[i] = base.flat[i] && sd[i] > 14 && ms[i] > 0.12 ? 1 : 0;
+    return { view: largest(morph(morph(m, 1, false), 1, true)), door: doorScore(base.calm, sd, base.doors) };
   }
 
   var bases = {};
-  window.lineBase = async function (key, rawSrc) {
+  // doors: הפתחים לחללים סגורים, מהמודל (רשות; בלי - door תמיד 0)
+  window.lineBase = async function (key, rawSrc, doors) {
     var img = await load(rawSrc);
-    bases[key] = { edges: dilate(edges(img), 4), flat: flatWall(pixels(img, VW, VH)) };
+    bases[key] = Object.assign({ edges: dilate(edges(img), 4), doors: doors || [] }, rawMasks(pixels(img, VW, VH)));
   };
-  // -> {score: חלק הקווים שיש להם מקור, view: גודל האזור שהומצא על משטח חלק, בפיקסלים של 512x256}
+  // -> {score: חלק הקווים שיש להם מקור, view: גודל האזור שהומצא על משטח חלק, door: מרקם חדש בפתח לחלל סגור;
+  //     view ו-door בפיקסלים של 512x256}
   window.lineScore = async function (key, outSrc) {
     var base = bases[key], img = await load(outSrc), e = edges(img), hit = 0, all = 0;
     for (var i = 0; i < e.length; i++) if (e[i]) { all++; hit += base.edges[i]; }
-    return { score: all ? hit / all : 0, view: invented(base.flat, pixels(img, VW, VH)) };
+    return Object.assign({ score: all ? hit / all : 0 }, invented(base, pixels(img, VW, VH)));
   };
   window.lineDrop = function (key) { delete bases[key]; };
 })();

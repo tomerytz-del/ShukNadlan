@@ -10,6 +10,7 @@
    ========================================================================== */
 
 import type { Config, Context } from "https://edge.netlify.com/v1/index.ts";
+import { registry } from "./lib/markets.ts";
 
 const SITE = "https://shuknadlan.co.il";
 const SUPABASE_URL = "https://obookujgolazrwycsiyn.supabase.co";
@@ -83,7 +84,8 @@ const PAGES: Page[] = [
     aboutCity: false,
     query: "articles_public?select=slug,title&slug=not.is.null&order=published_at.desc&limit=1000",
     href: (row) => `/article?slug=${encodeURIComponent(String(row.slug))}`,
-    label: (row) => String(row.title || "").trim(),
+    /* ‏{עיר} בכתבה כללית: לסורק - שם העיר של שוק ברירת המחדל (docs/articles.md) */
+    label: (row) => registry()!.cityText(row.title).trim(),
     gridId: "articlesGrid",
   },
 ];

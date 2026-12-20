@@ -766,6 +766,8 @@ function showArticlesGrid(){
     if (error) throw error;
 
     articles = window.MarketStrips ? MarketStrips.keepArticles(data || [], market) : (data || []);
+    // ‏{עיר} בכתבה כללית - שם העיר של השוק (ShukMarkets.cityText), גם לחיפוש
+    if (window.ShukMarkets) articles = articles.map(a => ShukMarkets.cityArticle(a, market));
     el('loadingState').hidden = true;
 
     if (!articles.length){
@@ -791,6 +793,7 @@ function showArticlesGrid(){
         .order('published_at', { ascending:false });
       if (error) throw error;
       articles = data || [];
+      if (window.ShukMarkets) articles = articles.map(a => ShukMarkets.cityArticle(a, market));
       el('loadingState').hidden = true;
       if (!articles.length){
         showEmptyArchive();

@@ -1048,8 +1048,36 @@
     return bestKm <= NEAR_KM ? best : null;
   }
 
+  /* ‏{עיר} בכתבה כללית (docs/articles.md, "שם העיר בכתבה כללית"): הכתבה
+     נשמרת פעם אחת, וכל שוק מציג אותה עם שם העיר שלו - גם שוק שייפתח מחר.
+     בלי שוק (סורק, תגיות שיתוף, דף בלי הקשר) - העיר של שוק ברירת המחדל,
+     כדי ש-{עיר} לא יגיע לעולם לגולש/ת או לגוגל כמו שהוא. */
+  var CITY_TOKEN = /\{עיר\}/g;
+  function cityText(text, market) {
+    var s = String(text == null ? '' : text);
+    if (s.indexOf('{עיר}') < 0) return s;
+    var m = market && market.city ? market : defaultMarket();
+    return s.replace(CITY_TOKEN, m.city);
+  }
+
+  /* שורה של articles_public עם {עיר} מוחלף בכל שדה טקסט שמוצג. עותק - השורה
+     המקורית אינה משתנה. שדה null נשאר null. כל מי שמציג כתבות עובר כאן, ולכן
+     שדה טקסט חדש ב-view נכנס לרשימה הזו בלבד. */
+  var ARTICLE_TEXT_FIELDS = ['title', 'subtitle', 'body'];
+  function cityArticle(row, market) {
+    var out = {};
+    for (var k in row) if (Object.prototype.hasOwnProperty.call(row, k)) out[k] = row[k];
+    for (var i = 0; i < ARTICLE_TEXT_FIELDS.length; i++) {
+      var f = ARTICLE_TEXT_FIELDS[i];
+      if (out[f] != null) out[f] = cityText(out[f], market);
+    }
+    return out;
+  }
+
   g.ShukMarkets = {
     list: MARKETS,
+    cityText: cityText,
+    cityArticle: cityArticle,
     NEAR_KM: NEAR_KM,
     bySlug: bySlug,
     byPath: byPath,

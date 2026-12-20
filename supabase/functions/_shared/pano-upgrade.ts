@@ -61,6 +61,12 @@ const MIRROR_ROOMS = new Set(["bath", "mbath", "wc"]);
  *  `shots` - כל הנקודות של העבודה: מהן נאמר מה רואים דרך כל פתח (shot.links). בלי זה חדר הכביסה קיבל מעקה ונוף
  *  בפתח למרפסת השירות, שבמודל סגורה בקירות (19.12.2026) */
 type NoteShot = Pick<Shot, "id" | "openings" | "links">;
+
+/** חלל שאין ממנו מבט החוצה: בלי חלון, בלי הזזה, ובחלל פתוח גם בלי מעקה (r === 0; עבודה ישנה בלי r - לא ידוע,
+ *  ולכן לא). הכלל האחד ל-roomNotes (מה אומרים למודל) ול-doorWindows (מה בודקים בתמונה) */
+function blind(to: NoteShot): boolean {
+  return !to.openings.w && !to.openings.s && (!ROOMS[roomOf(to.id)].outdoor || to.openings.r === 0);
+}
 export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
   const o = shot.openings;
   const count = (n: number, one: string, many: string) => `${n === 1 ? "one" : n} ${n === 1 ? one : many}`;
@@ -74,8 +80,7 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
     // רק חלל ללא המשך (כל הקישורים שלו חוזרים לכאן) ובלי חלונות: דרכו רואים רק קירות. במסדרון רואים חדרים הלאה.
     // נשען על כך שהגרף של planShots שלם: חלל שלא הושג (unreached) אינו ברשימה ולא יתואר
     // ובחלל פתוח גם בלי מעקה על הגבול (r === 0; עבודה ישנה בלי r - לא ידוע, ולכן בלי הסתייגות)
-    const closed = !to.openings.w && !to.openings.s && (to.links || []).every((k) => k.to === shot.id) &&
-      (!ROOMS[kind].outdoor || to.openings.r === 0);
+    const closed = blind(to) && (to.links || []).every((k) => k.to === shot.id);
     const what = ROOMS[kind].outdoor ? "it is enclosed by solid walls: no railing and no view, only open sky above" : "it has no window: only its solid walls are visible, no view";
     next.push(`the ${ROOMS[kind].name}${closed ? ` (${what})` : ""}`);
   }
@@ -97,6 +102,27 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
       : "A mirror stays a mirror, a cabinet stays a cabinet; nothing becomes a window or an opening.",
   ];
   return parts.filter(Boolean).join(" ");
+}
+
+export type DoorWindow = { yaw: number; half: number; top: number; bot: number };
+
+/** בדיקת הפתחים של העובד (line-score.js, door): היכן בפנורמה הפתחים של הנקודה אל חלל עיוור (blind). במעלות:
+ *  yaw כמו ShotLink.yaw (0 = מעלה התוכנית, כמו lon ב-pano של plan3d.js), חצי רוחב של 40 ס"מ, ומ-55 ס"מ מעל גובה
+ *  העיניים עד 12 מעלות מתחת לאופק (הרצפה שמעבר לפתח מקבלת מרקם בשדרוג, ואינה נוף).
+ *  בלי תנאי "אין המשך" של roomNotes, בכוונה: הבדיקה רואה גם שני חדרים הלאה. מסדרון עיוור שמוביל לחדר עם חלון
+ *  נבדק גם הוא, והחלון שרואים דרכו אינו נספר: הוא כבר מרקם ברינדור, והשמיים שלו מוחרגים (calm ב-line-score.js).
+ *  קישור לנקודה אחרת באותו חלל (wing ו-wing_2) אינו פתח, וגם roomNotes מדלגת עליו */
+export function doorWindows(shot: NoteShot & Pick<Shot, "x" | "y">, shots: NoteShot[], scale: number): DoorWindow[] {
+  const byId = new Map(shots.map((s) => [s.id, s]));
+  const deg = (v: number) => v * 180 / Math.PI;
+  const space = (id: string) => id.replace(/_\d+$/, "");
+  return (shot.links || []).flatMap((l) => {
+    if (space(l.to) === space(shot.id)) return [];
+    const to = byId.get(l.to);
+    const d = Math.hypot(l.x - shot.x, l.y - shot.y) * scale;
+    if (!to?.openings || !blind(to) || !(d > 20)) return [];
+    return [{ yaw: l.yaw, half: deg(Math.atan(40 / d)), top: deg(Math.atan(55 / d)), bot: -Math.min(12, deg(Math.atan(120 / d))) }];
+  });
 }
 
 export function promptFor(shotId: string, city: string, notes = ""): string {
