@@ -97,7 +97,7 @@ test('הדפים מסננים בכלל של כמה שווקים', () => {
   assert.ok(articles.indexOf('window.SHUK_MARKET') < articles.indexOf('src="assets/markets.js"'));
   assert.match(articles, /<link rel="canonical" href="https:\/\/shuknadlan\.co\.il\/articles">/);
   assert.match(article, /assets\/market-strips\.js/);
-  assert.match(article, /MarketStrips\.articleInMarket\(a, slug\)/);
+  assert.match(article, /MarketStrips\.articleInMarket\(a, market\.slug\)/);
   assert.match(article, /a === article \|\|/);
 });
 
@@ -264,17 +264,25 @@ test('{עיר} בכתבה כללית: שם העיר של השוק, וברירת 
   for (const m of M.list) assert.ok(m.city, 'שוק בלי city: ' + m.slug);
 });
 
-test('{עיר}: כל דף שמציג כתבות מעביר את הטקסט דרך cityText', () => {
+test('{עיר}: cityArticle מחליף בכותרת, בכותרת המשנה ובגוף, ולא נוגע במקור', () => {
+  const M = g.ShukMarkets;
+  const row = { slug: 'x-ב-עיר', title: 'מוכרים ב{עיר}', subtitle: null, body: 'דירה ב{עיר}', category: '{עיר}' };
+  const out = M.cityArticle(row, tiberias);
+  assert.equal(out.title, 'מוכרים בטבריה');
+  assert.equal(out.body, 'דירה בטבריה');
+  assert.equal(out.subtitle, null);
+  assert.equal(out.slug, 'x-ב-עיר');
+  assert.equal(row.title, 'מוכרים ב{עיר}');
+  assert.equal(M.cityArticle(row).title, 'מוכרים בעפולה');
+});
+
+test('{עיר}: הדפים עוברים ב-cityArticle, והשוק נקבע לפני הציור', () => {
   const article = readFileSync(join(root, 'article.html'), 'utf8');
   const swipe = readFileSync(join(root, 'assets', 'swipe.js'), 'utf8');
-  const hub = readFileSync(join(root, 'assets', 'city-hub-render.js'), 'utf8');
-  assert.match(home, /title: articleCityText\(a\.title, market\)/);
-  assert.match(home, /excerpt: articleCityText\(a\.subtitle, market\)/);
-  assert.match(articles, /body: articleCityText\(a\.body, market\)/);
-  assert.match(article, /title: city\(a\.title\), subtitle: city\(a\.subtitle\), body: city\(a\.body\)/);
-  // השוק נקבע לפני שהכתבה מצוירת, אחרת {עיר} מוצג לרגע
+  const swipeHtml = readFileSync(join(root, 'swipe.html'), 'utf8');
+  // ‏{עיר} היה מוצג לרגע (או ריק) אם הכתבה מצוירת לפני שהשוק ידוע
   assert.ok(article.indexOf('await marketScriptsReady();') < article.indexOf('renderMeta(article);'));
-  assert.match(swipe, /title: ShukMarkets\.cityText\(a\.title, market\)/);
-  assert.match(swipe, /is_all_markets\.eq\.true,market_slugs\.cs\.\{/);
-  assert.match(hub, /guidesOf\(raw\.guides, place\)/);
+  // swipe מסנן לפי השוק באותו כלל של שאר הדפים
+  assert.match(swipe, /MarketStrips\.articleMarketFilter\(market\.slug\)/);
+  assert.ok(swipeHtml.indexOf('assets/market-strips.js') < swipeHtml.indexOf('src="assets/swipe.js"'));
 });

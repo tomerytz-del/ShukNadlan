@@ -85,15 +85,10 @@ const PAGES: Page[] = [
     query: "articles_public?select=slug,title&slug=not.is.null&order=published_at.desc&limit=1000",
     href: (row) => `/article?slug=${encodeURIComponent(String(row.slug))}`,
     /* ‏{עיר} בכתבה כללית: לסורק - שם העיר של שוק ברירת המחדל (docs/articles.md) */
-    label: (row) => articleCity(row.title).trim(),
+    label: (row) => registry()!.cityText(row.title).trim(),
     gridId: "articlesGrid",
   },
 ];
-
-function articleCity(text: unknown): string {
-  const M = registry();
-  return M ? M.cityText(text) : String(text == null ? "" : text).replace(/\{עיר\}/g, "");
-}
 
 function esc(s: unknown): string {
   return String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>

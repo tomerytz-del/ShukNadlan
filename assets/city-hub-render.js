@@ -240,24 +240,15 @@
     return out;
   }
 
-  /* ‏{עיר} בכתבה כללית - שם העיר של השוק של הדף (ShukMarkets.cityText) */
-  function guideCityText(text, place) {
-    var M = root.ShukMarkets;
-    if (!M) return String(text == null ? "" : text).replace(/\{עיר\}/g, "");
-    return M.cityText(text, M.bySlug((place && place.marketSlug) || "") || M.defaultMarket());
-  }
-
+  /* ‏{עיר} בכתבה כללית - שם העיר של השוק של הדף (ShukMarkets.cityArticle) */
   function guidesOf(got, place) {
     if (!got || !Array.isArray(got.rows)) return null;
+    var M = root.ShukMarkets;
+    var market = M ? M.bySlug((place && place.marketSlug) || "") : null;
     var by = {};
     for (var i = 0; i < got.rows.length; i++) {
       var row = got.rows[i];
-      if (row && row.slug && row.title) {
-        by[row.slug] = Object.assign({}, row, {
-          title: guideCityText(row.title, place),
-          subtitle: row.subtitle == null ? row.subtitle : guideCityText(row.subtitle, place),
-        });
-      }
+      if (row && row.slug && row.title) by[row.slug] = M ? M.cityArticle(row, market) : row;
     }
     var out = [];
     for (var j = 0; j < GUIDE_SLUGS.length; j++) if (by[GUIDE_SLUGS[j]]) out.push(by[GUIDE_SLUGS[j]]);

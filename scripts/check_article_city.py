@@ -7,7 +7,7 @@
 בכל כתבה רגילה, ומציג "{עיר}" כמו שהוא בכתבה הכללית הראשונה שתגיע אליו. לכן
 הבדיקה כאן ולא בזיכרון.
 
-מה נחשב "מחליף": קריאה ל-cityText. התבנית {עיר} לבדה אינה מספיקה - היא מופיעה
+מה נחשב "מחליף": קריאה ל-cityArticle (השורה) או ל-cityText (שדה בודד). התבנית {עיר} לבדה אינה מספיקה - היא מופיעה
 גם בהערות, וכך קובץ שאינו מחליף כלום עבר את הגרסה הראשונה של הבדיקה.
 """
 from __future__ import annotations
@@ -26,8 +26,7 @@ EXEMPT = {
     "netlify/edge-functions/sitemap.ts": "כתובות ותאריכים בלבד",
 }
 
-READS = re.compile(r"articles_public")
-HANDLES = re.compile(r"\bcityText\(")
+HANDLES = re.compile(r"\bcity(?:Text|Article)\(")
 
 
 def candidates() -> list[Path]:
@@ -42,7 +41,7 @@ def main() -> int:
     for f in candidates():
         rel = f.relative_to(ROOT).as_posix()
         text = f.read_text(encoding="utf-8", errors="replace")
-        if not READS.search(text):
+        if "articles_public" not in text:
             continue
         if rel in EXEMPT:
             seen_exempt.add(rel)

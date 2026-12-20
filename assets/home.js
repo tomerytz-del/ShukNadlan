@@ -1855,16 +1855,15 @@ function professionalServesMarket(areas, market){ return MarketStrips.profession
 function professionalLocationLabel(region, areas, market){ return MarketStrips.professionalLocationLabel(region, areas, market); }
 function proWaLine(market){ return MarketStrips.proWaLine(market); }
 
-/* ‏{עיר} בכתבה כללית - שם העיר של השוק שהדף מציג (ShukMarkets.cityText) */
-function articleCityText(text, market){
-  return window.ShukMarkets ? ShukMarkets.cityText(text, market) : String(text || '').replace(/\{עיר\}/g, '');
-}
-function mapMagazineArticle(a, market){
+/* ‏{עיר} בכתבה כללית - שם העיר של השוק שהדף מציג. ‏markets.js נטען לפני
+   home.js בלי defer (index.html), ולכן ShukMarkets תמיד כאן. */
+function mapMagazineArticle(row, market){
+  const a = ShukMarkets.cityArticle(row, market);
   return {
-    title: articleCityText(a.title, market) || 'כתבה',
+    title: a.title || 'כתבה',
     // הקטגוריה במסד "בלוג המתווכים" מוצגת כ"הבלוג של יועצי הנדל״ן"
     kicker: (a.category === 'בלוג המתווכים' ? 'הבלוג של יועצי הנדל״ן' : a.category) || 'מגזין שוק נדל״ן',
-    excerpt: articleCityText(a.subtitle, market),
+    excerpt: a.subtitle || '',
     url: '/article?slug=' + encodeURIComponent(a.slug || a.id),
     image: a.cover_url || '',
     published_at: a.published_at,

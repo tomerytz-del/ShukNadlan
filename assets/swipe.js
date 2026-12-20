@@ -659,16 +659,10 @@
     /* רק כתבות של השוק הזה או של "כל השווקים" (‏20280426090000), ו-{עיר}
        בכתבה כללית הוא שם העיר של השוק (ShukMarkets.cityText) */
     var artQ = sb.from('articles_public').select('id, slug, title, subtitle, category, cover_url, body, published_at');
-    if (market && market.slug) artQ = artQ.or('is_all_markets.eq.true,market_slugs.cs.{' + market.slug + '}');
+    if (market && market.slug && window.MarketStrips) artQ = artQ.or(MarketStrips.articleMarketFilter(market.slug));
     var artP = artQ.order('published_at', { ascending: false }).limit(12)
       .then(function (r) {
-        articles = ((r && r.data) || []).map(function (a) {
-          return Object.assign({}, a, {
-            title: ShukMarkets.cityText(a.title, market),
-            subtitle: ShukMarkets.cityText(a.subtitle, market),
-            body: ShukMarkets.cityText(a.body, market)
-          });
-        });
+        articles = ((r && r.data) || []).map(function (a) { return ShukMarkets.cityArticle(a, market); });
       }, function () {});
     return specP.then(function (spec) {
       mspec = spec;
