@@ -323,13 +323,20 @@ function onbStepButtons(step, main){
   return wrap;
 }
 
-/* "אל תזכיר לי יותר". ‏data-onb-skip נתפס במאזין של הכרטיס. */
+/* "אל תזכיר לי יותר", ולצעד שכבר דולג - "↩ <הצעד>" שמחזיר אותו.
+   ‏data-onb-skip / data-onb-unskip נתפסים במאזין של הכרטיס. */
 function onbSkipButton(step){
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'onb2-skip';
-  b.dataset.onbSkip = step.key;
-  b.textContent = 'אל תזכיר לי יותר';
+  if (step.isSkipped){
+    b.dataset.onbUnskip = step.key;
+    b.title = 'להחזיר את הצעד למדריך';
+    b.textContent = '↩ ' + step.title;
+  } else {
+    b.dataset.onbSkip = step.key;
+    b.textContent = 'אל תזכיר לי יותר';
+  }
   return b;
 }
 
@@ -511,6 +518,8 @@ function renderNextCard(box, s, m, compact){
   const bar = stage && stage.key === 'live'
     ? `<div class="onbn-bar" aria-hidden="true">${liveSteps.map(x => `<i class="${x.isDone ? 'is-done' : ''}"></i>`).join('')}</div>` : '';
   const first = !live || live.allDone ? props.live : null;
+  // הכרטיס מציג רק את הצעד הבא, ולכן צעד שדולג נעלם ממנו. כאן אפשר להחזיר אותו.
+  const skipped = m.stages.flatMap(st => st.steps).filter(x => x.isSkipped);
   box.innerHTML = `<div class="onb2-next onbn">
       <div class="onbn-top">
         <span class="onbn-kicker">${escapeHtml(welcome + kicker)}</span>
@@ -525,9 +534,12 @@ function renderNextCard(box, s, m, compact){
       <div id="onbNextActs"></div>
       ${first ? `<div class="onbn-first"><span>🎉 הנכס הראשון שלך באוויר</span>
         <button type="button" class="onb2-link" id="onbShareFirst">שיתוף הנכס ←</button></div>` : ''}
+      ${skipped.length ? '<div class="onbn-skipped" id="onbSkipped"><span>דילגת על:</span></div>' : ''}
     </div>`;
   if (step) box.querySelector('#onbNextActs').replaceWith(onbStepButtons(step, true));
   else box.querySelector('#onbNextActs').remove();
+  const skippedRow = box.querySelector('#onbSkipped');
+  if (skippedRow) skipped.forEach(x => skippedRow.appendChild(onbSkipButton(x)));
   const share = box.querySelector('#onbShareFirst');
   if (share) share.addEventListener('click', () => shareProperty(first, share, currentAgent.id));
 }
@@ -569,9 +581,9 @@ async function onbSetSkip(key, skip, btn){
       renderOnboarding();
       return;
     }
-    const sk = e.target.closest('[data-onb-skip]');
+    const sk = e.target.closest('[data-onb-skip],[data-onb-unskip]');
     if (sk){
-      onbSetSkip(sk.dataset.onbSkip, true, sk);
+      onbSetSkip(sk.dataset.onbSkip || sk.dataset.onbUnskip, !!sk.dataset.onbSkip, sk);
       return;
     }
     /* הסתרה היא בקשה להפסיק, ולא רק להעלים כרטיס: אותה חותמת במסד סוגרת
