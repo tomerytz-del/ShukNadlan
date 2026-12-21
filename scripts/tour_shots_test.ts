@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { planShots, roomKind, yawTo } from "../supabase/functions/_shared/tour-shots.ts";
-import { doorWindows, promptFor, roomNotes, roomOf } from "../supabase/functions/_shared/pano-upgrade.ts";
+import { doorWindows, promptFor, roomNotes, roomOf, viewChecked } from "../supabase/functions/_shared/pano-upgrade.ts";
 import type { PlanModel } from "../supabase/functions/_shared/plan-model.ts";
 
 let passed = 0;
@@ -354,3 +354,8 @@ for (const s of plan.shots) {
   const [x, y, yaw] = PILOT[s.id];
   console.log(`  ${s.id.padEnd(8)} ${String(Math.round(Math.hypot(s.x - x, s.y - y) * apt.settings.scale)).padStart(3)} ס"מ  ${String(angle(s.yaw, yaw)).padStart(3)}°`);
 }
+
+test("בדיקת הנוף אינה חלה על חדר רטוב (חיפוי שנספר כנוף, ריצה 12)", () => {
+  for (const id of ["bath", "bath_2", "mbath", "wc", "wc_2"]) assert.equal(viewChecked(id), false, id);
+  for (const id of ["living", "laundry", "service", "bed1", "master", "hall_3", "balcony"]) assert.equal(viewChecked(id), true, id);
+});
