@@ -118,6 +118,36 @@ const ONB_STEP_DEFS = {
     done: s => s.invite_done },
 };
 
+/* הצעדים של כרטיס "הצעד הבא" (21.12.2026, למטה): "תמונה, משפט ואזורים" נחצה
+   לשלושה, כי המשפט כבר אינו תנאי להופיע באתר (20280510090000). המזהה
+   bio_text הוא גם המזהה של "אל תזכיר לי יותר" במסד. */
+Object.assign(ONB_STEP_DEFS, {
+  photo: {
+    title: 'תמונת פרופיל', min: 1, acc: 'accProfile',
+    hint: 'גולשים פונים למי שהם רואים',
+    why: 'הדף שלך עולה לאתר עם תמונה. פרופיל עם פנים נראה אמין, וזה מה שגולש/ת רואה לפני שמחליט/ה להתקשר.',
+    cta: 'העלאת תמונה', run: () => gotoSection('accProfile'),
+    done: s => s.profile_done },
+  areas: {
+    title: 'אזורי שירות', min: 1, acc: 'accProfile',
+    hint: 'באילו ערים ושכונות הדף והמודעות שלך יופיעו',
+    why: 'אזורי השירות קובעים באילו ערים ושכונות הדף והמודעות שלך מוצגים לגולשים.',
+    cta: 'בחירת אזורים', run: () => gotoSection('accProfile', 'pfMarkets'),
+    done: s => s.areas_done },
+  bio_text: {
+    title: 'משפט קצר עליך', min: 2, acc: 'accProfile',
+    hint: 'כמה מילים בראש הדף שלך',
+    why: 'משפט אחד על הניסיון והאזורים שלך, בראש הדף. הוא מה שגוגל ומנועי AI קוראים עליך.',
+    cta: 'כתיבת המשפט', run: () => gotoSection('accProfile', 'pfBio'),
+    done: s => s.bio_text_done },
+});
+
+const ONB_STAGES_NEXT = [
+  { key:'live',  title:'להופיע באתר',  tag:'דחוף',  steps:['license', 'photo', 'areas', 'property'] },
+  { key:'work',  title:'להתחיל לעבוד', tag:'השבוע', steps:['bio_text', 'whatsapp', 'client', 'calendar', 'prefs'] },
+  { key:'extra', title:'להתבלט',       tag:'רשות',  optional:true, steps:['cover', 'review', 'office', 'invite'] },
+];
+
 const ONB_STAGES = [
   { key:'live',  title:'להופיע באתר',  tag:'דחוף',  steps:['license', 'bio', 'property'] },
   { key:'work',  title:'להתחיל לעבוד', tag:'השבוע', steps:['whatsapp', 'client', 'calendar', 'prefs'] },
@@ -137,26 +167,59 @@ let onboardLastLoad = 0;
 function onbState(){ return onboardState || {}; }
 function onboardingLive(){ return !!onboardState; }
 
+/* המסד של שלב 2 (20280510090000) מחזיר areas_done. בלעדיו - המדריך הישן. */
+function onbIsV2(s){ return s.areas_done !== undefined; }
+
+/* כרטיס "הצעד הבא" ולא המדריך המלא: סוכן/ת, במסד החדש. מנהל/ת שאינו/ה
+   סוכן/ת פעיל/ה נשאר/ת במדריך של המשרד. */
+function onbNextCardOn(){
+  const s = onboardState;
+  return !!s && !s.just_finished && onbIsV2(s) && s.agent_steps !== false;
+}
+
 async function loadOnboarding(){
   const box = document.getElementById('onbGuide');
-  if (!box) return;
-  onboardLastLoad = Date.now();
   try{
-    const { data, error } = await sb.rpc('agent_onboarding_state');
-    if (error) throw error;
-    const row = (Array.isArray(data) ? data[0] : data) || null;
-    // ‏Netlify מפרסם את ה-HTML תוך שניות, והמיגרציה רצה ב-Actions. בחלון של
-    // הדקות שבינתיים השורה היא עוד של המדריך הקודם (בלי license_done), והמדריך
-    // פשוט לא מוצג - עדיף מכרטיס עם צעדים שאי אפשר לסגור.
-    onboardState = row && row.license_done !== undefined ? row : null;
+    if (!box) return;
+    onboardLastLoad = Date.now();
+    try{
+      const { data, error } = await sb.rpc('agent_onboarding_state');
+      if (error) throw error;
+      const row = (Array.isArray(data) ? data[0] : data) || null;
+      // ‏Netlify מפרסם את ה-HTML תוך שניות, והמיגרציה רצה ב-Actions. בחלון של
+      // הדקות שבינתיים השורה היא עוד של המדריך הקודם (בלי license_done), והמדריך
+      // פשוט לא מוצג - עדיף מכרטיס עם צעדים שאי אפשר לסגור.
+      onboardState = row && row.license_done !== undefined ? row : null;
+    } catch(err){
+      console.warn('מדריך ההתחלה אינו זמין:', err);
+      onboardState = null;
+    }
+    onbWelcomeSettle();
     renderOnboarding();
-    /* גיליון אחד במובייל על הפריט החסר הבא. אותו מצב, בלי חישוב שני. */
+    /* גיליון אחד במובייל על הפריט החסר הבא (הוא עצמו שותק כשכרטיס "הצעד הבא" מוצג) */
     if (typeof profileNudgeSchedule === 'function') profileNudgeSchedule();
-  } catch(err){
-    console.warn('מדריך ההתחלה אינו זמין:', err);
-    onboardState = null;
-    box.hidden = true;
+  } finally {
+    // בכל יציאה, גם בלי הכרטיס: הברכה מוצגת פעם אחת, בכרטיס או בחלון
+    onbWelcomeSettle();
   }
+}
+
+/* "ברוכים הבאים" למי שהרגע פתח/ה משרד (maybeShowWelcome ב-crm.js): כשיש
+   כרטיס "הצעד הבא" הברכה נכתבת בראשו, ורק בלעדיו נפתח החלון - שכבה אחת.
+   ‏welcomeTake מחזיר true פעם אחת בלבד, ולכן קריאה נוספת אינה עושה דבר. */
+let onbWelcome = false;
+function onbWelcomeSettle(){
+  if (typeof welcomeTake !== 'function' || !welcomeTake()) return;
+  if (onbNextCardOn()) onbWelcome = true;
+  else if (typeof showWelcomeModal === 'function') showWelcomeModal();
+}
+
+/* מה ש-crm.js קורא כשנתון שהכרטיס מציג השתנה (נכסים, מצב הרישיון). בעלייה
+   שלוש טעינות מסתיימות כמעט יחד, ולכן ציור אחד לפריים. */
+let onbRaf = 0;
+function onbRefreshCard(){
+  if (!onbNextCardOn() || onbRaf) return;
+  onbRaf = requestAnimationFrame(() => { onbRaf = 0; renderOnboarding(); });
 }
 
 /* מה שנקרא אחרי שמירה שעשויה לסגור צעד: המצב, והפעמון - הדרבון על הצעד
@@ -192,6 +255,7 @@ function onbLicenseFix(){
   const card = document.getElementById('licenseHoldCard');
   const fix = document.getElementById('lhFixBtn');
   if (!card || card.hidden || !fix){ onbLicenseAppeal(); return; }
+  if (typeof revealLicenseCard === 'function') revealLicenseCard();
   card.classList.remove('is-compact');
   const row = document.getElementById('lhFixRow');
   if (row && row.hidden) fix.click();
@@ -211,7 +275,9 @@ function onbModel(s){
   // ‏skippable חסר בחלון שבין עליית האתר למיגרציה: אז אין דילוג בכלל
   const skippable = Array.isArray(s.skippable) ? s.skippable : [];
   const skipped = Array.isArray(s.skipped) ? s.skipped : [];
-  const stages = (s.agent_steps === false ? ONB_STAGES_OFFICE : ONB_STAGES).map(st => {
+  const defs = s.agent_steps === false ? ONB_STAGES_OFFICE
+    : onbIsV2(s) ? ONB_STAGES_NEXT : ONB_STAGES;
+  const stages = defs.map(st => {
     const steps = st.steps
       .map(key => Object.assign({ key }, ONB_STEP_DEFS[key]))
       .filter(d => !d.when || d.when(s))
@@ -361,6 +427,8 @@ function renderOnboarding(){
   const box = document.getElementById('onbGuide');
   if (!box) return;
   const s = onboardState;
+  // כרטיס הרישיון מוסתר מתחת לכרטיס הבא (syncLicenseCard ב-crm.js)
+  if (typeof syncLicenseCard === 'function') syncLicenseCard();
   if (!s){ box.hidden = true; return; }
   box.hidden = false;
 
@@ -375,10 +443,11 @@ function renderOnboarding(){
   }
 
   const m = onbModel(s);
-  const hero = onbHeroText(m, s);
   let compact = false;
   try { compact = sessionStorage.getItem(ONB_COMPACT_KEY) === '1'; } catch(_){ }
   box.classList.toggle('is-compact', compact);
+  if (onbNextCardOn()){ renderNextCard(box, s, m, compact); return; }
+  const hero = onbHeroText(m, s);
 
   const chip = s.agent_steps === false ? '' : `<span class="onb2-live${s.license_done ? ' is-on' : ''}"><i></i>${
     s.license_done ? 'הדף שלך מוצג לגולשים' : 'הדף שלך עוד לא מוצג לגולשים'}</span>`;
@@ -444,6 +513,115 @@ function renderOnboarding(){
   });
 }
 
+/* ==========================================================================
+   כרטיס "הצעד הבא" (21.12.2026, שלב 2 בתכנון מחדש - docs/onboarding-redesign.md)
+   --------------------------------------------------------------------------
+   צעד אחד גלוי במקום המדריך המלא, חלון "ברוכים הבאים", כרטיס הרישיון
+   והגיליון במובייל - אותו רכיב בדסקטופ ובטלפון. המודל, הצעדים והדילוג הם
+   של המדריך (onbModel), והמסד הוא שקובע מה נעשה.
+
+   **קודם הפרסום:** נכס שנשמר ועוד לא באתר (טיוטה מגבריאלה, או "שמירה בלי
+   פרסום") סוגר במסד את "הנכס הראשון", אבל הדף עדיין ריק לגולשים. כל עוד אין
+   לסוכן/ת נכס פעיל, הכפתור הראשי הוא פרסום הנכס הזה, לפני כל צעד אחר.
+   ========================================================================== */
+
+/* הנכסים של הסוכן/ת שבזיכרון (loadProperties): טיוטה שמחכה לפרסום כשאין
+   נכס פעיל, והנכס הראשון באוויר לשורת השיתוף. ממתין לרישיון אינו טיוטה (הוא
+   יעלה מעצמו), וגם לא נכס שירד בכוונה במשא ומתן. */
+function onbMyProperties(){
+  const a = currentAgent;
+  const mine = a && typeof myPropertyRows !== 'undefined' ? myPropertyRows.filter(p => p.agent_id === a.id) : [];
+  const live = mine.find(p => p.status === 'active') || null;
+  const draft = live ? null : mine.find(p => (p.status === 'unpublished' || p.status === 'draft')
+    && !propertyHeldForLicense(p) && !propertyInNegotiation(p)) || null;
+  return { draft, live };
+}
+
+function onbOpenProperty(id){
+  gotoSection('accProperties');
+  if (typeof openPropertyFromParam === 'function') openPropertyFromParam(id);
+}
+
+/* הצעד שהכרטיס מציג: פרסום טיוטה קודם, אחר כך "הצעד הבא" של המודל.
+   בנכס הראשון, למי שגבריאלה כבר מחוברת אצלו/ה, היא ההצעה הראשית. */
+function onbCardStep(s, m, draft){
+  if (draft){
+    const name = String(draft.title || draft.address || '').trim();
+    return { key:'publish', canRun:true,
+      title: 'פרסום הנכס הראשון',
+      why: (name ? '"' + name + '"' : 'הנכס שלך') + ' שמור במערכת ועוד לא מוצג באתר. פרסום מעלה אותו לחיפוש ולדף שלך.'
+        + (s.license_done ? '' : ' עד שהרישיון מאומת הוא ימתין, ויעלה מעצמו עם האישור.'),
+      cta: 'פרסום הנכס', run: btn => setPropertyStatus(draft, 'active', btn, currentAgent.id),
+      alt: 'לכרטיס הנכס', altRun: () => onbOpenProperty(draft.id) };
+  }
+  const step = m.next;
+  if (step && step.key === 'property' && s.whatsapp_included && s.whatsapp_done){
+    return Object.assign({}, step, {
+      why: 'שולחים לגבריאלה בוואטסאפ תמונות והקלטה קצרה על הנכס, והיא מכינה את המודעה. אפשר גם למלא טופס.',
+      cta: 'לשלוח לגבריאלה', run: () => onbOpenGabriela('רוצה להעלות נכס חדש'),
+      alt: 'העלאה מהטופס', altWhen: null,
+      altRun: () => openInlineForm('accProperties', 'addPropertyForm', 'toggleAddProperty') });
+  }
+  if (step && step.key === 'license' && typeof licenseState !== 'undefined' && licenseState
+      && licenseState.appeal && licenseState.appeal.status === 'pending'){
+    return Object.assign({}, step, {
+      why: 'האישור ששלחת בבדיקה, בדרך כלל תוך יום עסקים. בינתיים אפשר להמשיך: הדף והמודעות יעלו לאוויר עם האישור.' });
+  }
+  return step;
+}
+
+/* השורה הקטנה מעל שם הצעד */
+function onbKicker(step, stage, liveDone, liveTotal){
+  if (!step) return 'הכל מוכן';
+  // טיוטה כשכל הצעדים סגורים במסד: "4 מתוך 4" היה אומר "באוויר", והדף עוד ריק
+  if (step.key === 'publish' && liveDone === liveTotal) return 'להופיע באתר · נשאר רק לפרסם';
+  if (!stage) return '';
+  if (stage.key === 'live') return 'להופיע באתר · ' + liveDone + ' מתוך ' + liveTotal;
+  return stage.title + (stage.optional ? ' · רשות' : ' · עוד ' + onbCount(stage.left));
+}
+
+function renderNextCard(box, s, m, compact){
+  const live = m.stages.find(st => st.key === 'live');
+  const liveSteps = live ? live.steps.filter(x => !x.isLocked) : [];
+  const liveDone = liveSteps.filter(x => x.isDone).length;
+  const props = onbMyProperties();
+  const step = onbCardStep(s, m, props.draft);
+  const stage = step && step.key === 'publish' ? live : m.nextStage;
+  const welcome = onbWelcome ? 'ברוכים הבאים! המשרד שלך הוקם · ' : '';
+  const kicker = onbKicker(step, stage, liveDone, liveSteps.length);
+
+  if (compact){
+    box.innerHTML = `<div class="onb2-next onbn">
+      <span class="onbn-line"><b>הצעד הבא:</b> ${escapeHtml(step ? step.title : 'הכל מוכן')}</span>
+      <button type="button" class="onbn-open" data-onb-compact="0">פתיחה</button>
+    </div>`;
+    return;
+  }
+
+  const bar = stage && stage.key === 'live'
+    ? `<div class="onbn-bar" aria-hidden="true">${liveSteps.map(x => `<i class="${x.isDone ? 'is-done' : ''}"></i>`).join('')}</div>` : '';
+  const first = !live || live.allDone ? props.live : null;
+  box.innerHTML = `<div class="onb2-next onbn">
+      <div class="onbn-top">
+        <span class="onbn-kicker">${escapeHtml(welcome + kicker)}</span>
+        <span class="onbn-tools">
+          <button type="button" class="onbn-later" data-onb-compact="1">אחר כך</button>
+          <button type="button" class="onbn-x" id="onbDismiss" aria-label="הסתרת מדריך ההתחלה" title="הסתרת המדריך">✕</button>
+        </span>
+      </div>
+      ${bar}
+      <h2 id="onbTitle">${escapeHtml(step ? step.title : 'סיימת את כל הצעדים')}</h2>
+      <p class="onbn-why">${escapeHtml(step ? (step.why || step.hint || '') : 'המדריך ייסגר בטעינה הבאה.')}</p>
+      <div id="onbNextActs"></div>
+      ${first ? `<div class="onbn-first"><span>🎉 הנכס הראשון שלך באוויר</span>
+        <button type="button" class="onb2-link" id="onbShareFirst">שיתוף הנכס ←</button></div>` : ''}
+    </div>`;
+  if (step) box.querySelector('#onbNextActs').replaceWith(onbStepButtons(step, true));
+  else box.querySelector('#onbNextActs').remove();
+  const share = box.querySelector('#onbShareFirst');
+  if (share) share.addEventListener('click', () => shareProperty(first, share, currentAgent.id));
+}
+
 /* ---------- "אל תזכיר לי יותר" ----------
    גם הגיליון במובייל קורא לזה (crm-profile-nudge.js). הסימון במסד, והמצב
    נטען מחדש ממנו - לא מסמנים כאן מקומית, כי המסד הוא שמחליט אם המדריך הסתיים. */
@@ -498,7 +676,7 @@ async function onbSetSkip(key, skip, btn){
         console.warn('הסתרת מדריך ההתחלה נכשלה:', err);
       }
       onboardState = null;
-      box.hidden = true;
+      renderOnboarding();
     }
   });
 

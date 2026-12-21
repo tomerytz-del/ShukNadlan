@@ -692,6 +692,9 @@
 
   function schedule() {
     if (armedAt || openRoot) return;
+    /* כרטיס "הצעד הבא" (crm-onboarding.js) הוא השכבה היחידה: הגיליון היה שכבה
+       שנייה על אותו צעד (docs/onboarding-redesign.md) */
+    if (typeof root.onbNextCardOn === 'function' && root.onbNextCardOn()) return;
     if (!document.getElementById('dashboard')) return;
     armedAt = Date.now();
     attempts = 0;

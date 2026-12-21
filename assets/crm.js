@@ -2588,11 +2588,23 @@ function markWelcome(){
   try { sessionStorage.setItem(WELCOME_KEY, '1'); } catch(_){ /* גלישה פרטית - בלי החלון */ }
 }
 
+/* הדגל נלקח בעלייה (maybeShowWelcome), והברכה מחכה למדריך ההתחלה: כשיש
+   כרטיס "הצעד הבא" היא נכתבת בראשו (onbWelcomeSettle ב-crm-onboarding.js),
+   ורק בלעדיו נפתח החלון - שכבת הכוונה אחת על המסך (docs/onboarding-redesign.md). */
+let welcomeDue = false;
 function maybeShowWelcome(){
-  let due = false;
-  try { due = sessionStorage.getItem(WELCOME_KEY) === '1'; sessionStorage.removeItem(WELCOME_KEY); } catch(_){ }
-  if (due) onbStep('signup_login_done');
-  if (!due || document.getElementById('welcomeModal')) return;
+  try { welcomeDue = sessionStorage.getItem(WELCOME_KEY) === '1'; sessionStorage.removeItem(WELCOME_KEY); } catch(_){ }
+  if (welcomeDue) onbStep('signup_login_done');
+}
+/* פעם אחת: מי שלוקח/ת את הברכה מחליט/ה איפה היא מוצגת */
+function welcomeTake(){
+  const due = welcomeDue;
+  welcomeDue = false;
+  return due;
+}
+
+function showWelcomeModal(){
+  if (document.getElementById('welcomeModal')) return;
   const wrap = document.createElement('div');
   wrap.id = 'welcomeModal';
   wrap.className = 'welcome-modal';
@@ -2895,7 +2907,11 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
   } else if (window.crmNeed) {
     crmNeed('onboarding').then(() => {
       if (typeof loadOnboarding === 'function') return loadOnboarding();
-    }).catch(err => console.warn('טעינת מדריך ההתחלה נכשלה:', err));
+    }).catch(err => {
+      console.warn('טעינת מדריך ההתחלה נכשלה:', err);
+      // בלי המדריך אין כרטיס שיישא את הברכה
+      if (welcomeTake()) showWelcomeModal();
+    });
   }
   loadSocialPrompt().catch(err => console.warn('כרטיס התיוג אינו זמין:', err));
   licenseHoldP = refreshLicenseHold();
@@ -10038,6 +10054,23 @@ async function refreshLicenseHold(){
   try { compact = sessionStorage.getItem(LH_COMPACT_KEY) === '1'; } catch(_){ }
   card.classList.toggle('is-compact', compact);
   card.hidden = false;
+  // כרטיס "הצעד הבא" מציג את אותו צעד: הוא מסתיר את זה, ומצב הערעור משנה את הנוסח שלו
+  if (typeof onbRefreshCard === 'function') onbRefreshCard();
+}
+
+/* כרטיס "הצעד הבא" (crm-onboarding.js) מציג את אימות הרישיון כצעד, ולכן
+   הכרטיס הזה מוסתר מתחתיו (is-under-onb) - אלא אם ביקשו אותו במפורש: תיקון
+   מספר הרישיון, או ?goto=license מהתראה. ההחלטה כאן בלבד; הכרטיס הבא קורא
+   ל-syncLicenseCard בכל ציור. */
+let licenseCardAsked = false;
+function syncLicenseCard(){
+  const card = document.getElementById('licenseHoldCard');
+  const under = !licenseCardAsked && typeof onbNextCardOn === 'function' && onbNextCardOn();
+  if (card) card.classList.toggle('is-under-onb', under);
+}
+function revealLicenseCard(){
+  licenseCardAsked = true;
+  syncLicenseCard();
 }
 
 /* הקישור מתזכורת הרישיון (/crm?goto=license, והלחיצה בפעמון): הכרטיס נפתח
@@ -10046,6 +10079,7 @@ async function refreshLicenseHold(){
 async function openLicenseCard(){
   const card = document.getElementById('licenseHoldCard');
   if (!card) return;
+  revealLicenseCard();
   if (card.hidden) await (licenseHoldP || refreshLicenseHold());
   if (card.hidden) return;
   if (dashView === 'admin') setDashView('agent');
@@ -18014,6 +18048,8 @@ async function loadProperties(agentId, opts){
   myPropertyRows = props || [];
   myPropertyAgentId = agentId;
   renderDashboardOverview();
+  // כרטיס "הצעד הבא" קורא את הנכסים (טיוטה לפרסום, שיתוף הנכס הראשון)
+  if (typeof onbRefreshCard === 'function') onbRefreshCard();
   // התגיות (צפיות, בלעדיות, התאמות) נטענות לכל מה שעל המסך, כולל נכסי המשרד
   const loadedRows = propAllRows();
   if (loadedRows.length === 0){
