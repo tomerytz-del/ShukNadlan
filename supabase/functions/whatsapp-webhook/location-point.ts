@@ -34,7 +34,10 @@
 import { neutralizeBrackets, stripInvisible } from "../_shared/injection-scan.ts";
 
 export const PARCEL_MAX_M = 35;
-const PARCEL_MARGIN_M = 12;
+// נמדד 21.12.2026 על 300 כתובות מעסקאות עם גוש/חלקה ידועים: במרווח 12 חזרה חלקה
+// ב-62% מהנקודות (95% מהן נכונות), ב-5 - ב-81% (91% נכונות), ב-0 - ב-92% (86%).
+// מתחת ל-5 כל מטר מוסיף מעט חלקות ומוריד יותר דיוק.
+const PARCEL_MARGIN_M = 5;
 export const ADDRESS_MAX_M = 40;
 const ADDRESS_MARGIN_M = 10;
 const CITY_MAX_M = 800;
