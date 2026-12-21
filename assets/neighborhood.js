@@ -465,11 +465,15 @@
     if (!slug || !name) return;
     var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, GUIDE_MS);
-    fetch(SUPABASE_URL + '/rest/v1/articles_public?select=slug,title&' + H.guideQuery(slug), {
+    fetch(SUPABASE_URL + '/rest/v1/articles_public?select=slug,title,market_slug,is_all_markets,market_slugs&' + H.guideQuery(slug), {
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY },
       signal: ctrl ? ctrl.signal : undefined,
     }).then(function (r) { return r.ok ? r.json() : []; }).then(function (rows) {
-      var g = H.pickGuide(rows, { slug: slug, name: name, city: city });
+      var g = H.pickGuide(rows, {
+        slug: slug, name: name, city: city,
+        city_slug: (data && data.city_slug) || (parts && parts[0]) || '',
+        market_slug: (data && data.market_slug) || '',
+      });
       if (g) { mountTopGuide(name, g.slug); mountGuide(name, g.slug); }
     }).catch(function () { /* אין מדריך, או שהתקרה נגמרה - הדף כבר מצויר */ }).finally(function () {
       clearTimeout(timer);

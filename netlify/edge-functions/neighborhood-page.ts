@@ -9,7 +9,8 @@
    ‏**canonical מהכתובת, לא מהמסד:** היא נכנסת לפני הקריאה למסד, ולכן דקה של
    Supabase איטי אינה מאחדת שכונות. ‏noindex - כשהמסד ענה במפורש שאין
    שכונה כזו, כשהכתובת אינה תקינה, או כשהדף אינו לאינדקס
-   (‏`neighborhoodIndexable`: אפס מודעות פעילות, או עיר מחוץ לשוק חי).
+   (‏`neighborhoodIndexable`: אפס מודעות פעילות בלי תיאור מאושר ובלי
+   מדריך מפורסם, או עיר מחוץ לשוק חי).
    timeout, שגיאת HTTP או תשובה שאינה אובייקט: עותק של דף שמולא יוצא
    200 (‏lib/last-good.ts). בלי עותק הם 503 בלי noindex ובלי מטמון:
    גוגל חוזרת, ודף ריק אינו נשמר כאילו הוא הדף.
@@ -21,7 +22,7 @@ import type { Config, Context } from "https://edge.netlify.com/v1/index.ts";
 import "../../assets/listing-media.js";
 import "../../assets/neighborhood-render.js";
 import { isHub } from "./city-hub-page.ts";
-import { liveMarketSlugs, neighborhoodIndexable } from "./lib/indexability.ts";
+import { liveMarketSlugs, neighborhoodHasContent, neighborhoodIndexable } from "./lib/indexability.ts";
 import { lastGoodKey, recall, remember, waitUntilOf } from "./lib/last-good.ts";
 
 const SITE = "https://shuknadlan.co.il";
@@ -75,7 +76,7 @@ async function guideRows(slug: string): Promise<unknown[] | undefined> {
   const timer = setTimeout(() => ctrl.abort(), GUIDE_MS);
   try {
     const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/articles_public?select=slug,title&${q}`,
+      `${SUPABASE_URL}/rest/v1/articles_public?select=slug,title,market_slug,is_all_markets,market_slugs&${q}`,
       {
         headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
         signal: ctrl.signal,
@@ -225,7 +226,12 @@ export default async function handler(request: Request, context: Context) {
         cache = filled !== out;
         out = filled;
         /* ‏אותו כלל כמו ה-sitemap (‏lib/indexability.ts). הדף נשאר 200. */
-        if (cache && !neighborhoodIndexable(Number(d.props_active || 0), String(d.market_slug || ""), liveMarketSlugs())) {
+        if (cache && !neighborhoodIndexable(
+          Number(d.props_active || 0),
+          String(d.market_slug || ""),
+          liveMarketSlugs(),
+          neighborhoodHasContent(d),
+        )) {
           out = noindex(out);
         }
       } else {

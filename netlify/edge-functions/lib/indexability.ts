@@ -4,8 +4,8 @@
    שכונה ועסקאות לפי יישוב נשארות 200 לגולש/ת גם כשאין מה לאנדקס. הכלל כאן
    הוא רק ה-noindex וההשמטה מה-sitemap, והוא אחד לשניהם:
 
-     · אפס מודעות פעילות - לא לאינדקס. שכונה נמדדת בנכסים שלה, יישוב
-       במודעות הפעילות בעיר.
+     · אפס מודעות פעילות - לא לאינדקס, אלא אם לשכונה יש תיאור מאושר
+       או מדריך שכונה מפורסם. יישוב נמדד במודעות הפעילות בעיר.
      · עיר שאינה בשוק חי (‏assets/markets.js, ‏live) - לא לאינדקס.
      · יישוב עם פחות מ-5 עסקאות בחלון שהדף עצמו מציג - לא לאינדקס.
        זה הסף שהיה, והוא נשאר.
@@ -41,12 +41,34 @@ export function landingIndexable(
   return slug.length > 0 && live.has(slug);
 }
 
+/* תוכן ממשי: תיאור מאושר עם פסקת פתיחה, מדריך שפורסם, או הדגל
+   שהמסד כבר חישב (‏content). דף בלי אף אחד מאלה נשאר דל. */
+export function neighborhoodHasContent(input: {
+  content?: unknown;
+  about?: unknown;
+  guide?: unknown;
+} | null | undefined): boolean {
+  if (!input || typeof input !== "object") return false;
+  if (input.content === true) return true;
+  const about = input.about;
+  if (about && typeof about === "object" && !Array.isArray(about)) {
+    const intro = String((about as { intro?: unknown }).intro || "").trim();
+    if (intro) return true;
+  }
+  const guide = input.guide;
+  if (guide && typeof guide === "object" && !Array.isArray(guide)) {
+    if (String((guide as { slug?: unknown }).slug || "").trim()) return true;
+  }
+  return false;
+}
+
 export function neighborhoodIndexable(
   propsActive: number,
   marketSlug: string | null | undefined,
   live: Set<string> | null,
+  content = false,
 ): boolean {
-  if (!(Number(propsActive) > 0)) return false;
+  if (!(Number(propsActive) > 0) && !content) return false;
   if (!live) return true;
   const slug = String(marketSlug || "").trim();
   return slug.length > 0 && live.has(slug);

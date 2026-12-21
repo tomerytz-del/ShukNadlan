@@ -480,6 +480,49 @@ const noComm = await (await handler(new Request("https://shuknadlan.co.il/sitema
 } as never)).text();
 check("מסחרי בלי מלאי יורד מה-sitemap", !noComm.includes("נדלן-מסחרי") && !noComm.includes("%D7%A0%D7%93%D7%9C%D7%9F-%D7%9E%D7%A1%D7%97%D7%A8%D7%99"));
 
+const WRITTEN = "https://shuknadlan.co.il/n/afula/" + encodeURIComponent("קריית-שמואל");
+const BARE = "https://shuknadlan.co.il/n/afula/" + encodeURIComponent("ריקה");
+resetLastGood();
+installRouted([
+  { id: "p1", updated_at: "2026-10-09T08:00:00Z", city: "עפולה", city_id: "c1", deal_type: "sale", category: "residential", property_type: "דירה", rooms: 4 },
+], [
+  { name: "קריית שמואל", city: "עפולה", city_slug: "afula", path_key: "afula/קריית-שמואל", props: 0, content: true },
+  { name: "ריקה", city: "עפולה", city_slug: "afula", path_key: "afula/ריקה", props: 0, content: false },
+  { name: "גבעת המורה", city: "עפולה", city_slug: "afula", path_key: "afula/גבעת-המורה", props: 6 },
+]);
+const contentXml = await (await handler(new Request("https://shuknadlan.co.il/sitemap.xml"), {
+  next: async () => new Response(hoodStatic, { headers: { "content-type": "application/xml" } }),
+} as never)).text();
+check("שכונה עם תוכן ובלי מודעות נכנסת ל-sitemap", contentXml.includes(WRITTEN) || contentXml.includes("/n/afula/קריית-שמואל"));
+check("שכונה בלי מודעות ובלי תוכן נשארת מחוץ ל-sitemap", !contentXml.includes(BARE) && !contentXml.includes("/n/afula/ריקה"));
+check("שכונה עם מודעות נשארת ב-sitemap", contentXml.includes(HOOD) || contentXml.includes("/n/afula/גבעת-המורה"));
+
+resetLastGood();
+globalThis.fetch = (async (input: string | URL | Request) => {
+  const url = String(input instanceof Request ? input.url : input);
+  if (url.includes("market_cities_public")) return new Response("no", { status: 500 });
+  if (url.includes("neighborhood_pages_public")) {
+    return new Response(JSON.stringify([
+      { name: "קריית שמואל", city: "עפולה", path_key: "afula/קריית-שמואל", props: 0, content: true },
+      { name: "גבעת המורה", city: "עפולה", path_key: "afula/גבעת-המורה", props: 6 },
+    ]), { status: 200, headers: { "content-type": "application/json" } });
+  }
+  if (url.includes("rpc/deal_settlements_public")) {
+    return new Response(JSON.stringify(DEALS_ROW.body), { status: 200, headers: { "content-type": "application/json" } });
+  }
+  if (url.includes("/properties?")) {
+    return new Response(JSON.stringify([
+      { id: "p1", updated_at: "2026-10-09T08:00:00Z", city: "עפולה", city_id: "c1", deal_type: "sale", category: "residential", property_type: "דירה", rooms: 4 },
+    ]), { status: 200, headers: { "content-type": "application/json" } });
+  }
+  return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+}) as typeof fetch;
+const closedXml = await (await handler(new Request("https://shuknadlan.co.il/sitemap.xml"), {
+  next: async () => new Response(hoodStatic, { headers: { "content-type": "application/xml" } }),
+} as never)).text();
+check("כשל מיפוי ערים: שכונת תוכן בלי מודעות לא נכנסת", !closedXml.includes(WRITTEN) && !closedXml.includes("/n/afula/קריית-שמואל"));
+check("כשל מיפוי ערים: שכונה עם מודעות נשארת", closedXml.includes(HOOD) || closedXml.includes("/n/afula/גבעת-המורה"));
+
 /* ---------- lastmod של דף הבית ושל דפי הרשימה: חותמת אמיתית, רק אם חדשה ---------- */
 {
   const loc = (p: string, mod?: string) =>
