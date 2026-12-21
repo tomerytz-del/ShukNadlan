@@ -272,7 +272,7 @@ function homePipelineCard(){
   const counts = {};
   leads.forEach(l => { const s = homeStageOf(l); counts[s] = (counts[s] || 0) + 1; });
   const max = Math.max(1, ...HOME_PIPE.map(([k]) => counts[k] || 0));
-  const card = homeCard('hbPipe', 'איפה הלקוחות שלי', 'ללידים', ()=> gotoSection('accLeads'));
+  const card = homeCard('hbPipe', 'איפה הלידים שלי', 'ללידים', ()=> gotoSection('accLeads'));
   const grid = document.createElement('div');
   grid.className = 'hb-pipe';
   HOME_PIPE.forEach(([key, label])=>{
@@ -378,9 +378,9 @@ function homeWaitData(){
   const matches = accCountOf('accAlerts');
   const shelf = accCountOf('accLeadShelf');
   return [
-    { acc:'accLeads', n: accCountOf('accLeads'), label:'לידים חדשים', icon:'inbox', tone:'hot',
+    { acc:'accLeads', sum:'leads', n: accCountOf('accLeads'), label:'לידים חדשים', icon:'inbox', tone:'hot',
       hint: oldest ? 'הוותיק מחכה ' + leadAgo(oldest.created_at).replace(/^לפני /, '') : 'אין ליד שמחכה' },
-    { acc:'accAgenda', n: late.length, label:'משימות באיחור', icon:'calendar', tone:'hot',
+    { acc:'accAgenda', sum:'late', n: late.length, label:'משימות באיחור', icon:'calendar', tone:'hot',
       hint: todayLeft ? 'ועוד ' + todayLeft + ' ביומן להיום' : 'היומן של היום פנוי' },
     { acc:'accAgreements', n: drafts, label:'הסכמים לשליחה', icon:'sign', tone:'warn', hint:'נוצרו ולא נשלחו' },
     { acc:'accAlerts', n: matches, label:'התאמות חדשות', icon:'target', tone:'calm', hint:'נכסים ללקוחות שלך' },
@@ -418,18 +418,14 @@ function homeNavOk(acc){
   return typeof navAccVisible !== 'function' || navAccVisible(acc);
 }
 
-/* שורות תמונת המצב מתחת לברכה. רק מה שיש לו מספר וגם מסך שאליו ללכת. */
+/* שורות תמונת המצב מתחת לברכה. רק מה שיש לו מספר וגם מסך שאליו ללכת.
+   לידים חדשים ומשימות באיחור אינם כאן: הם אריחים ב"מחכה לך עכשיו", ואותו
+   מספר הופיע פעמיים באותו מסך (21.12.2026). */
 function homeSummaryItems(){
   const rows = [];
-  if (homeNavOk('accLeads') && typeof accCountOf === 'function'){
-    const n = accCountOf('accLeads') || 0;
-    if (n > 0) rows.push({ key:'leads', label: plural(n, 'ליד אחד חדש', 'לידים חדשים') });
-  }
   if (homeNavOk('accAgenda')){
     const meetings = homeMeetingsToday().length;
     if (meetings > 0) rows.push({ key:'meetings', label: plural(meetings, 'פגישה אחת היום', 'פגישות היום') });
-    const late = typeof agendaBuckets === 'function' ? agendaBuckets().today.filter(agendaIsLate).length : 0;
-    if (late > 0) rows.push({ key:'late', label: plural(late, 'משימה אחת באיחור', 'משימות באיחור') });
   }
   if (homeNavOk('accProperties')){
     const expiring = homeExpiringProps().length;
@@ -484,14 +480,24 @@ function homeSummaryGo(key){
   }
 }
 
+/* לחיצה על data-home-sum: הרשימה נפתחת מסוננת, ונמדדת (crm_home_summary) */
+function homeSumBind(el){
+  if (el.dataset.bound) return;
+  el.dataset.bound = '1';
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-home-sum]');
+    if (b) homeSummaryGo(b.dataset.homeSum);
+  });
+}
+
 function homeWaitTiles(){
   const host = document.getElementById('homeWait');
   if (!host) return;
+  homeSumBind(host);
   const tiles = homeWaitData().filter(t => t.n > 0);
   host.hidden = !tiles.length;
   host.querySelector('.hm-wait').innerHTML = tiles.map(t => {
-    const on = t.n > 0;
-    return `<button type="button" class="hm-tile is-${on ? t.tone : 'calm'}${on ? '' : ' is-zero'}" data-goto="${t.acc}"`
+    return `<button type="button" class="hm-tile is-${t.tone}" ${t.sum ? 'data-home-sum="' + t.sum + '"' : 'data-goto="' + t.acc + '"'}`
       + ` aria-label="${esc(t.label + ': ' + t.n)}">`
       + `<span class="hm-tile-top"><span class="hm-tile-ico">${dashIcon(t.icon)}</span><span class="hm-tile-n">${esc(String(t.n))}</span></span>`
       + `<span class="hm-tile-l">${esc(t.label)}</span><span class="hm-tile-h">${esc(t.hint)}</span></button>`;
@@ -503,14 +509,7 @@ function homeWaitTiles(){
 function homeBrief(){
   const el = document.getElementById('dashBrief');
   if (!el) return;
-  if (!el.dataset.bound){
-    el.dataset.bound = '1';
-    el.addEventListener('click', e => {
-      const b = e.target.closest('[data-home-sum]');
-      if (!b) return;
-      homeSummaryGo(b.dataset.homeSum);
-    });
-  }
+  homeSumBind(el);
   const rows = homeSummaryItems();
   el.hidden = !rows.length;
   el.innerHTML = rows.map(r =>

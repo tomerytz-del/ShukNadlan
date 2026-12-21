@@ -212,9 +212,7 @@ function refreshOnboarding(){
 /* ---------- עזרי הכפתורים ---------- */
 function onbOpenGabriela(text){
   if (currentAgent && String(currentAgent.phone || '').trim()){
-    // אנדרואיד - וואטסאפ ביזנס ישירות (assistantWaUrl), אחרת wa.me בלשונית חדשה
-    if (IS_ANDROID) location.href = assistantWaUrl(text);
-    else window.open(assistantWaUrl(text), '_blank', 'noopener');
+    openAssistantWa(text);
   } else {
     gotoSection('accWhatsapp', 'waPhone');
   }
