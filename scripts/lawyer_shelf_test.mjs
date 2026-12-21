@@ -529,7 +529,8 @@ test('lawyer-lead-intake: ציבורית עם בלם, ומחזירה רק "או�
 
 test('whatsapp-webhook תופס "אימות שאלה" לפני זיהוי הסוכן/ת', () => {
   const call = webhook.indexOf('handleLawyerLeadVerify(supabase');
-  const agentLookup = webhook.indexOf('.eq("phone_e164", from)');
+  // הזיהוי בתוך handleMessage, לא שאילתה אחרת לפי טלפון שיושבת מוקדם יותר בקובץ.
+  const agentLookup = webhook.indexOf('.eq("phone_e164", from)', webhook.indexOf('async function handleMessage('));
   assert.ok(call > 0, 'הוובהוק אינו קורא ל-handleLawyerLeadVerify');
   assert.ok(agentLookup > 0 && call < agentLookup, 'הקריאה חייבת לבוא לפני השאילתה על agency_members, אחרת הפונה מקבל/ת "איני מזהה את מספר הטלפון שלך"');
   assert.match(waFile, /אימות\\s\*שאלה/);

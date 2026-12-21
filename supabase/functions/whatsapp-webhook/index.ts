@@ -87,6 +87,7 @@ import {
   topicLabel,
 } from "../notification-push/notif-digest.ts";
 import { authorizeInternalCaller } from "../_shared/cron-auth.ts";
+import { LOGIN_WELCOME_HISTORY_NOTE, loginWelcomeText } from "./login-welcome.ts";
 import {
   appendOpsHistory,
   inboundOpsButton,
@@ -178,7 +179,7 @@ import { handleWaSignVerify } from "../_shared/agreement-wa-verify.ts";
 import { VIDEOS_BUCKET } from "../_shared/property-video.ts";
 import { checkVideo, pendingVideoFolder, VIDEO_CRM_WHERE, videoReceivedLine } from "./video-intake.ts";
 import { handleLawyerLeadVerify } from "../_shared/lawyer-lead-wa.ts";
-import { feedbackToMeeting, parseMeetingPayload, respondToMeeting } from "../_shared/meeting-client.ts";
+import { feedbackToMeeting, firstName, parseMeetingPayload, respondToMeeting } from "../_shared/meeting-client.ts";
 import {
   catalogBlock,
   type CatalogLink,
@@ -746,6 +747,16 @@ async function reply(
   agentId: string | null,
   opts?: { keepUrls?: boolean; contactName?: string; customer?: boolean },
 ): Promise<void> {
+  await sendReply(to, raw, agentId, opts);
+}
+
+/** ‏`reply`, ומחזירה האם ההודעה יצאה. ‏`reply` נשארת void: היא מועברת כקולבק לטיפוסים כאלה. */
+async function sendReply(
+  to: string,
+  raw: string,
+  agentId: string | null,
+  opts?: { keepUrls?: boolean; contactName?: string; customer?: boolean },
+): Promise<boolean> {
   // היומן רושם את מה שיצא בפועל, לא את מה שהמודל כתב. אחרת בדיקה ביומן
   // הייתה מראה מקף ארוך שהסוכן/ת מעולם לא קיבל/ה.
   // keepUrls: נוסח שהסוכן/ת מעביר/ה ללקוח/ה מהוואטסאפ האישי, והקישור חייב להישאר.
@@ -775,6 +786,7 @@ async function reply(
         status: part.id ? "sent" : null,
       });
     }
+    return true;
   } catch (err) {
     console.error("reply failed", err);
     if (err instanceof WaBodyNotSentError) {
@@ -807,6 +819,7 @@ async function reply(
       error: String((err as Error)?.message || err),
     });
   }
+  return false;
 }
 
 /**
@@ -1909,6 +1922,54 @@ async function maybeShareContactCard(phone: string): Promise<void> {
 }
 
 /**
+ * הודעת פתיחה של גבריאלה מיד אחרי אימות כניסה מוצלח, פעם אחת, למי שעוד לא
+ * מדבר/ת איתה (‏login-welcome.ts). אחרי תשובת האימות, וכל כשל נבלע.
+ */
+async function maybeWelcomeAfterLogin(from: string, nonce: string): Promise<void> {
+  try {
+    const { data: agent } = await supabase.from("agency_members")
+      .select("id, user_id, display_name, tier, active, billing_status")
+      .eq("phone_e164", from).maybeSingle();
+    if (!agent?.user_id) return;
+    // הצלחה נקראת מהמסד ולא מנוסח התשובה: הקוד הזה, של המשתמש/ת הזה/ו, אומת
+    // ממש עכשיו. קוד ישן שאומת פעם (6 ספרות, וההיסטוריה גדלה) אינו הצלחה.
+    const { data: ver } = await supabase.from("wa_login_verifications")
+      .select("id").eq("nonce", nonce).eq("user_id", agent.user_id)
+      .gt("verified_at", new Date(Date.now() - 2 * 60_000).toISOString()).limit(1);
+    if (!ver?.length) return;
+    if (whatsappAgentBlock({
+      active: agent.active === true,
+      tier: agent.tier == null ? null : String(agent.tier),
+      billing_status: agent.billing_status == null ? null : String(agent.billing_status),
+    })) return;
+    const { count } = await supabase.from("properties")
+      .select("id", { count: "exact", head: true }).eq("agent_id", agent.id);
+    const text = loginWelcomeText(firstName(agent.display_name), (count ?? 0) > 0);
+    // השורה היא "גבריאלה מחוברת" (whatsapp_done במדריך), והיא גם ה"פעם אחת":
+    // on conflict do nothing מחזיר שורה רק כשנוצרה עכשיו. שורה קיימת (כבר
+    // מדברים עם גבריאלה, או תור מקביל) = לא שולחים, ובלי שגיאת מפתח ביומן.
+    // ההודעה נכנסת להיסטוריה, כדי שבתור הבא גבריאלה תדע שביקשה את הנכס.
+    const { data: created, error: insErr } = await supabase.from("whatsapp_conversations")
+      .upsert({
+        agent_id: agent.id,
+        wa_phone: from,
+        history: appendOpsHistory([], text, LOGIN_WELCOME_HISTORY_NOTE),
+      }, { onConflict: "agent_id", ignoreDuplicates: true })
+      .select("agent_id");
+    if (insErr) console.error("login welcome: conversation insert failed", insErr.code);
+    if (insErr || !created?.length) return;
+    if (!(await sendReply(from, text, agent.id))) {
+      // לא יצאה: השורה יורדת, כדי שהכניסה הבאה תנסה שוב ושהחיבור לא ייספר.
+      const { error: delErr } = await supabase.from("whatsapp_conversations")
+        .delete().eq("agent_id", agent.id).eq("history_version", 0);
+      if (delErr) console.error("login welcome: rollback failed", delErr.code);
+    }
+  } catch (err) {
+    console.error("login welcome failed", err);
+  }
+}
+
+/**
  * האם גבריאלה כבר הציגה את עצמה לסוכן/ת. ההיסטוריה של הסוכנים אינה מתאפסת,
  * ולכן "היסטוריה ריקה" הייתה מציגה אותה רק לסוכנים חדשים - ולא לאלה שהכירו
  * את העוזר בלי שם. היומן אומר אם השם כבר נאמר אי פעם.
@@ -1919,6 +1980,7 @@ async function assistantIntroduced(agentId: string): Promise<boolean> {
     .select("id")
     .eq("agent_id", agentId)
     .eq("direction", "out")
+    .is("error", null)
     .ilike("body", "%גבריאלה%")
     .limit(1);
   // בכשל קריאה - לא להציג שוב. היכרות כפולה מביכה יותר מהיכרות שנדחתה בתור.
@@ -2668,6 +2730,9 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       if (error) console.error("wa login verify failed", error.message);
       // אימות כניסה הוא לסוכן/ת. נוסח הנפילה נשאר "פרטים ב-CRM".
       await reply(from, error ? "לא הצלחנו לאמת כרגע. נסו לשלוח שוב בעוד דקה." : String(data), null);
+      // רק במספר של הסוכנים: "אפשר לעבוד איתי מכאן" מהמספר הציבורי היה שולח
+      // את התמונות לבוט הציבורי.
+      if (!error && !isPublicNumber(msg._phone_number_id)) await maybeWelcomeAfterLogin(from, m[1]);
       return;
     }
   }

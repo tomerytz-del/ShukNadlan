@@ -70,6 +70,10 @@ const tie = decideLocation(LAT, LNG, {
 check("שתי חלקות ושתי כתובות כמעט באותו מרחק - לא מנחשים, רק העיר",
   tie.status === "city_only" && tie.parcel === null && tie.address === null && tie.city === "עפולה", tie);
 
+// המקרה החי מ-20.12 (מרכז עפולה): 16 מול 22 מ' - בפער של 6 מ' חוזרת חלקה (המרווח 5, נמדד)
+const live = decideLocation(LAT, LNG, { parcels: [parcel(27, 16), parcel(26, 22)], addresses: [], city: "עפולה", city_distance_m: 24 });
+check("פער של 6 מ' בין שתי החלקות הקרובות - חוזרת החלקה הקרובה", live.parcel?.helka === "27" && live.status === "resolved", live);
+
 const far = decideLocation(LAT, LNG, {
   parcels: [parcel(52, PARCEL_MAX_M + 10)],
   addresses: [addr("הרצל", ADDRESS_MAX_M + 10)],
