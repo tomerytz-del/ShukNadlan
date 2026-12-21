@@ -215,6 +215,11 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://shuknadlan.co.il/afula/דירות-להשכרה</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://shuknadlan.co.il/afula/דירות-3-חדרים</loc>
     <changefreq>daily</changefreq>
     <priority>0.7</priority>

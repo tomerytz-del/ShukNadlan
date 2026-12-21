@@ -32,6 +32,12 @@
       e.preventDefault();
       var banner = document.getElementById("buyerBanner");
       var start = document.getElementById("buyerStartBtn");
+      /* דף השכרה פותח את ההתראה על "להשכרה". דף מכירה נשאר על "לקנייה". */
+      var path = location.pathname || "";
+      try { path = decodeURIComponent(path); } catch (err) { /* נשאר כמו שהוא */ }
+      var want = /\/דירות-להשכרה\/?$/.test(path) ? "rent" : "";
+      var dealBtn = want ? document.querySelector('#buyDealToggle button[data-buy-deal="' + want + '"]') : null;
+      if (dealBtn && !dealBtn.classList.contains("active")) dealBtn.click();
       if (banner && banner.scrollIntoView) banner.scrollIntoView({ behavior: "smooth", block: "center" });
       if (start && start.getAttribute("aria-expanded") !== "true") start.click();
       if (window.shukTrack) window.shukTrack("search_submit", { result_count: resultCount(alertBtn), landing_action: "alert" });

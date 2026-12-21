@@ -32,7 +32,8 @@
    שכבר מצביע לדף מדויק (3, 4 ו-5 חדרים, דירת גן, בית פרטי, ‎/n/‎) נשאר עליו.
    ‎deal=commercial‎ ו-‎deal=commercial&ptype=‎ (כל סוג) מצהירים על
    ‎/afula/נדלן-מסחרי‎ רק כשיש מלאי מסחרי פעיל בעפולה. בלי מלאי, או כשהמסד
-   לא ענה, לא מצביעים אליו. ‎/?deal=rent‎ נשאר על ‎/‎.
+   לא ענה, לא מצביעים אליו. ‎deal=rent‎ עם כל סינון שאין לו דף משלו מצהיר
+   על ‎/afula/דירות-להשכרה‎, אותה כתובת ש-‎/?deal=rent‎ מצהיר עליה.
 
    ‏**14 נבחרו כי מישהו כתב להן קישור** — הן מקושרות מהפוטר, יש להן ביקוש
    בחיפוש, והניסוח שלהן נבדק. ‎scripts/check_canonical.py‎ מוודא שהשלושה
@@ -98,8 +99,7 @@ export type SearchPage = {
 
 /* ‏16 הצירופים שמקושרים מבלוק "חיפושים פופולריים" בפוטר. הוספה כאן מחייבת
    קישור בפוטר. כתובת ‎?deal=‎ אינה שורה ב-sitemap.xml: היא מצהירה על דף
-   נחיתה, או (השכרה בלי דף) על ‎/‎. ‎check_canonical.py‎ חוסם שורה כזו.
-   ‏‎deal=rent‎ לבדו אינו כאן: המלאי דל, והרשימה נשארת סגורה. */
+   נחיתה. ‎check_canonical.py‎ חוסם שורה כזו. */
 export const SEARCH_PAGES: SearchPage[] = [
   {
     query: "deal=sale",
@@ -107,6 +107,13 @@ export const SEARCH_PAGES: SearchPage[] = [
     title: "דירות למכירה בעפולה והעמק",
     description: "כל הדירות שמוצעות היום למכירה בעפולה ובעמק יזרעאל, עם מחיר, תמונות ופרטי קשר ישירים.",
     landing: "/afula/דירות-למכירה",
+  },
+  {
+    query: "deal=rent",
+    type: "flats",
+    title: "דירות להשכרה בעפולה והעמק",
+    description: "כל הדירות שמוצעות היום להשכרה בעפולה ובעמק יזרעאל, עם שכר דירה, תמונות ופרטי קשר ישירים.",
+    landing: "/afula/דירות-להשכרה",
   },
   {
     query: "deal=sale&rooms=3",
@@ -446,11 +453,16 @@ async function afulaCommercialHasInventory(): Promise<boolean | null> {
 
 /* אותה מחרוזת ש-/?deal=sale כבר כותב, ושהדף עצמו מצהיר עליה. */
 const SALE_LANDING_PATH = "/afula/דירות-למכירה";
+const RENT_LANDING_PATH = "/afula/דירות-להשכרה";
 /* הדף המסחרי הוא collection, וה-canonical שלו מקודד. הסינון מצביע לאותה מחרוזת. */
 const COMMERCIAL_LANDING_PATH = "/afula/" + encodeURIComponent("נדלן-מסחרי");
 
 function saleCanonical(): string {
   return `${SITE}${SALE_LANDING_PATH}`;
+}
+
+function rentCanonical(): string {
+  return `${SITE}${RENT_LANDING_PATH}`;
 }
 
 function commercialCanonical(): string {
@@ -493,6 +505,15 @@ function foldSaleFilters(params: URLSearchParams): boolean {
   if (!/(?:^|&)deal=sale(?:&|$)/.test(key)) return false;
   const city = cityFromParams(params);
   if (saleHoodName(params) && city && normHood(city) !== normHood(DEFAULT_HOOD_CITY)) return false;
+  return true;
+}
+
+/* השכרה עם סינון. עיר שאינה עפולה אינה מתקפלת לדף עפולה. */
+function foldRentFilters(params: URLSearchParams): boolean {
+  const key = contentKey(params, CITY_PARAM);
+  if (!/(?:^|&)deal=rent(?:&|$)/.test(key)) return false;
+  const city = cityFromParams(params);
+  if (city && normHood(city) !== normHood(DEFAULT_HOOD_CITY)) return false;
   return true;
 }
 
@@ -731,6 +752,7 @@ export default async function handler(request: Request, context: Context) {
       if (commercial === "landing") return await replyPointed(res, commercialCanonical(), true);
       /* self על צירוף שאינו ברשימה היה canonical עצמי אינסופי. נשאר מאוחד ל-/. */
       if (foldSaleFilters(params)) return await replyPointed(res, saleCanonical(), true);
+      if (foldRentFilters(params)) return await replyPointed(res, rentCanonical(), true);
       return withHomeVary(res);
     }
     const city = cityFromParams(params);
@@ -781,6 +803,8 @@ export default async function handler(request: Request, context: Context) {
       pageForInject = { ...pageForInject, landing: undefined };
     } else if (!pageForInject.landing && foldSaleFilters(params)) {
       pageForInject = { ...pageForInject, landing: SALE_LANDING_PATH };
+    } else if (!pageForInject.landing && foldRentFilters(params)) {
+      pageForInject = { ...pageForInject, landing: RENT_LANDING_PATH };
     }
     /* clone לפני הקריאה: ב-catch הגוף המקורי כבר נעול, ומחזרים
        Response חדש עם כותרות חדשות ולא נוגעים בנעולות. */
