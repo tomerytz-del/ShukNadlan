@@ -189,6 +189,10 @@
   grid-template-columns: 1fr;
   gap: 12px;
 }
+/* ‏‎.doc ul‎ ב-content-page.css (‏padding-inline-start:20px) ספציפי יותר מ-‎.land-grid‎, והכרטיסים ישבו
+   18px משמאל ו-38px מימין (נמדד באתר החי, 21.12.2026). רק הריווח, כדי לא לשנות את הרווח האנכי */
+.doc ul.land-grid,
+.doc ul.cm-grid { padding-inline-start: 0; }
 @media (min-width: 520px) {
   .land-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
 }
