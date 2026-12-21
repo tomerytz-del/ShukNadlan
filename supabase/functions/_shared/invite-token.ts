@@ -64,6 +64,8 @@ export type InviteVerdict =
  * הזמנה שה-`agency_id` שלה אינו של הכרטיס היא `not_found`: כך נכתבה הזמנה
  * מהדפדפן דרך ה-policy הישנה, שהוסרה ב-PR 2, ואסור שתשייך לכרטיס במשרד אחר.
  */
+// ‏עותק ב-SQL: ‏`agency_invite_preview` (‏20280515090000) - מסך המוזמן/ת לפני הכניסה,
+// באותו סדר בדיקות. שינוי כאן נכנס גם לשם.
 export function classifyInvite(
   invite: InviteRow | null,
   member: InviteMember | null,
