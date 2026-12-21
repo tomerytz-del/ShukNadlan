@@ -28,7 +28,7 @@ function run(pathname, rentAlready, extra = {}) {
     getAttribute() { return "false"; },
     click() { clicks.push("start"); },
   };
-  const banner = { attrs: {}, scrollIntoView() {}, setAttribute(k, v) { this.attrs[k] = v; } };
+  const banner = { attrs: { ...(extra.bannerAttrs || {}) }, scrollIntoView() {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } };
   let onClick = null;
   const document = {
     getElementById(id) {
@@ -80,6 +80,10 @@ check("סרגל שהוחלף למכירה בדף השכרה: לקנייה", run(
 }).join(",") === "sale,start");
 check("העיר של הדף נכתבת לבאנר", run("/nof-hagalil/דירות-למכירה", false, { ShukSilo: silo("sale", "נוף הגליל") }).city === "נוף הגליל");
 check("דף של כמה יישובים: בלי עיר אחת", run("/emek-yizrael/x", false, { ShukSilo: silo("sale", "עמק", ["נהלל", "גבע"]) }).city === "");
+check("כל היישובים אחרי יישוב שנבחר: העיר הישנה יורדת מהבאנר", run("/emek-yizrael/x", false, {
+  ShukSilo: silo("sale", "עמק", ["נהלל", "גבע"]), bannerAttrs: { "data-city": "נהלל" },
+  ListingExplorer: { current: () => ({ deal: "sale", city: "" }) },
+}).city === "");
 {
   const changes = [];
   const citySel = { value: "עפולה", options: [{ value: "עפולה" }, { value: "נוף הגליל" }], dispatchEvent(e) { changes.push(e.type + ":" + this.value); } };

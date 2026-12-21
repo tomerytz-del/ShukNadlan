@@ -419,7 +419,9 @@
             /* מיקום משוער (אזור, חלקה, רחוב) מסומן כמו בשאר המפות; בלעדיו הפין נראה מדויק */
             root.ApproxLocation ? null : loadScript("/assets/approx-location.js").catch(function () {}),
           ]);
-        });
+        })
+        /* כשל אינו נשמר: לחיצה נוספת על "מפה" מנסה שוב, בלי רענון */
+        .catch(function (err) { leafletP = null; throw err; });
     }
     return leafletP;
   }
@@ -465,7 +467,17 @@
 
     function el(id) { return document.getElementById(id); }
     function syncForm() {
-      var set = function (id, v) { var n = el(id); if (n && n.value !== String(v == null ? "" : v)) n.value = v == null ? "" : String(v); };
+      var set = function (id, v) {
+        var n = el(id);
+        var want = v == null ? "" : String(v);
+        if (!n || n.value === want) return;
+        /* ערך מקישור עמוק שאינו ברשימה (שכונה שלא הייתה ב-24 השורות של השרת) נוסף כאפשרות,
+           אחרת הבורר מציג "כל השכונות" בזמן שהסינון מסנן לפיה */
+        if (n.tagName === "SELECT" && want && !Array.prototype.some.call(n.options, function (o) { return o.value === want; })) {
+          n.insertAdjacentHTML("beforeend", options([[want, want]], want));
+        }
+        n.value = want;
+      };
       set("lxQ", state.q);
       set("lxCity", state.city);
       set("lxHood", state.hood);
@@ -506,7 +518,8 @@
       state.hood = v("lxHood");
       state.ptype = v("lxType");
       var rooms = v("lxRooms");
-      if (rooms !== state.rooms) state.roomsExact = false;
+      /* חזרה לחדרים של הדף מחזירה את ההתאמה המדויקת שלו (‏3 ולא 3.5), כמו בכתובת בלי פרמטר */
+      if (rooms !== state.rooms) state.roomsExact = rooms === base.rooms && base.roomsExact;
       state.rooms = rooms;
       state.minPrice = posNum(v("lxMinPrice"));
       state.maxPrice = posNum(v("lxMaxPrice"));
@@ -517,14 +530,15 @@
       form.querySelectorAll('input[name="f"]:checked').forEach(function (c) { state.features.push(c.value); });
     }
 
-    function fillOptions(id, list) {
+    function fillOptions(id, list, want) {
       var sel = el(id);
       if (!sel) return;
-      var want = sel.value;
+      want = want == null ? "" : String(want);
       sel.innerHTML = options(list, want);
       if (!inList(list, want)) {
         sel.insertAdjacentHTML("beforeend", options([[want, want]], want));
       }
+      sel.value = want;
     }
     function moreBox() {
       var p = el("siloMore");
@@ -617,6 +631,7 @@
       document.body.classList.add("lx-map-on");
       leaflet().then(function () {
         if (!map) {
+          mapBox.innerHTML = "";   // הודעת כשל מניסיון קודם
           var L = root.L;
           map = L.map(mapBox, { scrollWheelZoom: false, zoomControl: true }).setView(root.CityContext ? root.CityContext.center() : [32.6078, 35.2897], 13);
           if (root.MapTiles) root.MapTiles.addTo(map);
@@ -627,6 +642,10 @@
         /* בלי מפה - הרשימה חוזרת (‏lx-map-on מסתיר אותה) */
         document.body.classList.remove("lx-map-on");
         mapBox.innerHTML = '<p class="lx-map-err">לא הצלחנו לטעון את המפה. הרשימה מוצגת למטה.</p>';
+        /* המצב, הכפתורים והכתובת חוזרים לרשימה - אחרת ?view=map נשאר על דף בלי מפה */
+        state.view = "list";
+        syncForm();
+        writeUrl();
       });
     }
     function applyView() {
@@ -671,7 +690,7 @@
     /* השכונות של היישוב שנבחר */
     function refreshHoods() {
       if (!rows) return;
-      fillOptions("lxHood", hoodOptions(rows.filter(function (p) { return !state.city || p.city === state.city; })));
+      fillOptions("lxHood", hoodOptions(rows.filter(function (p) { return !state.city || p.city === state.city; })), state.hood);
     }
     form.addEventListener("change", function (e) {
       if (e.target && e.target.id === "lxQ") return;
@@ -711,6 +730,8 @@
         syncForm();
         writeUrl();
         applyView();
+        /* מפה בלי מלאי (ההורדה הראשונה נכשלה, או טרם החלה) - מורידים עכשיו */
+        if (state.view === "map" && !rows) load();
         track(state.view === "map" ? "map" : "list");
         return;
       }
@@ -741,6 +762,8 @@
       if (chip) {
         e.preventDefault();
         var parts = String(chip.getAttribute("data-lx-set")).split("=");
+        /* הצ'יפים הם תקציבים של עסקת הדף - גם אם הסרגל הוחלף לעסקה ההפוכה */
+        state.deal = base.deal;
         state.minPrice = null;
         state.maxPrice = null;
         if (parts[0] === "maxPrice" || parts[0] === "minPrice") state[parts[0]] = posNum(parts[1]);
@@ -772,12 +795,12 @@
             return r;
           });
           refreshHoods();
-          if (el("lxCity")) fillOptions("lxCity", cityOptions(rows));
+          if (el("lxCity")) fillOptions("lxCity", cityOptions(rows), state.city);
           update({ hydrate: isBase(state, base), silentUrl: true });
         })
         .catch(function () {
           load.started = false;
-          if (countEl && !isBase(state, base)) countEl.textContent = "לא הצלחנו לטעון את כל הנכסים. נסו לרענן את הדף.";
+          if (countEl && (!isBase(state, base) || state.view === "map")) countEl.textContent = "לא הצלחנו לטעון את כל הנכסים. נסו לרענן את הדף.";
         });
     }
 

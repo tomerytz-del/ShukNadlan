@@ -45,6 +45,8 @@
       if (dealBtn && !dealBtn.classList.contains("active")) dealBtn.click();
       /* העיר של הדף: buyer-banner.js קורא את data-city, ואם הבורר כבר נבנה - בוחרים בו */
       var city = now && now.city ? now.city : page && !page.names ? page.cityName : "";
+      /* בלי עיר (כל היישובים) - גם הבחירה הקודמת יורדת */
+      if (banner && !city) banner.removeAttribute("data-city");
       if (city && banner) {
         banner.setAttribute("data-city", city);
         var citySel = document.getElementById("buyCity");
