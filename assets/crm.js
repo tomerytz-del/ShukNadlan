@@ -966,6 +966,7 @@ function showLoginCard(message){
     ? '🏢 פתיחת משרד תיווך - מתחברים עם Google, וטופס פתיחת המשרד ייפתח מיד אחרי.'
     : '✉️ הוזמנת להצטרף לצוות משרד. אפשר להיכנס עם Google, או ליצור כאן חשבון עם אימייל וסיסמה - והחיבור לכרטיס ייעשה אוטומטית.';
   banner.style.display = (invited || openingAgency) ? 'block' : 'none';
+  if (invited) renderInvitePreview(banner);
   // יצירת החשבון נפתחת רק למי שבאמת הוזמן/ה. זו לא "הרשמה לאתר": חשבון בלי
   // כרטיס ממתין במשרד לא יוביל לשום מקום מלבד מסך "מי את/ה?".
   document.getElementById('inviteSignup').style.display = invited ? 'block' : 'none';
@@ -976,6 +977,42 @@ function showLoginCard(message){
   showScreen('login');
   // ביקור שנשאר על מסך הכניסה עדיין נמדד, אחרי שהטופס כבר על המסך
   armLoginTrackers();
+}
+
+/* מסך המוזמן/ת (docs/onboarding-redesign.md, שלב 2): לפני הכניסה, מי הזמין/ה
+   ולאיזו כתובת. ‏agency_invite_preview מחזירה רק מה שהמכתב כבר אמר (שם פרטי,
+   משרד, רמז לכתובת), ורק למחזיק/ת האסימון. כשהיא חסרה (האתר עולה לפני
+   המיגרציה) או נכשלת - הנוסח הכללי שכבר על המסך נשאר. */
+const invitePreview = { token: null, p: null };
+function renderInvitePreview(banner){
+  const token = readInviteToken();
+  if (invitePreview.token !== token){
+    invitePreview.token = token;
+    invitePreview.p = sb.rpc('agency_invite_preview', { p_token: token })
+      .then(({ data, error }) => error ? null : data, () => null);
+  }
+  invitePreview.p.then(p => {
+    if (!p || !readInviteToken() || banner.style.display === 'none') return;
+    if (p.status === 'valid'){
+      const who = p.first_name ? p.first_name + ', ' : '';
+      const office = p.agency_name || 'המשרד';
+      // לוגו רק מכתובת https (כמו httpsOnly בכרטיס המשרד): הערך הוקלד במסך המיתוג
+      const logo = /^https:\/\//i.test(p.agency_logo || '') ? p.agency_logo : '';
+      banner.innerHTML =
+        (logo ? `<img src="${escapeHtml(logo)}" alt="" style="max-height:40px;max-width:140px;display:block;margin:0 auto 6px">` : '') +
+        `<b style="display:block;font-size:.98rem;color:var(--ink)">${escapeHtml(who + office)} מחכה לך</b>` +
+        (p.email_hint
+          ? `ההזמנה נשלחה לכתובת <bdi dir="ltr"><b>${escapeHtml(p.email_hint)}</b></bdi>. כדאי להיכנס או ליצור חשבון עם הכתובת הזו, והחיבור למשרד ייעשה אוטומטית.`
+          : 'אפשר להיכנס עם Google, או ליצור כאן חשבון, והחיבור למשרד ייעשה אוטומטית.');
+      return;
+    }
+    // קישור שנוצל או בוטל: אין כרטיס שמחכה, ויצירת חשבון לא תוביל לשום משרד.
+    // קישור שפג כן משאיר כרטיס, והתאמת האימייל ב-join-agency עדיין תופסת.
+    if (p.status === 'used' || p.status === 'revoked') document.getElementById('inviteSignup').style.display = 'none';
+    banner.textContent = (p.status === 'expired' && p.agency_name)
+      ? INVITE_INVALID_TEXT.expired.replace('ההזמנה', 'ההזמנה ל' + p.agency_name)
+      : (INVITE_INVALID_TEXT[p.status] || INVITE_INVALID_TEXT.not_found);
+  });
 }
 
 function showBootCard(message){
@@ -10502,7 +10539,7 @@ function showEthicsGate(mode = {}){
   document.getElementById('gateProfile').style.display = gateMode.needsLicense ? 'block' : 'none';
   document.getElementById('gateNameField').style.display = gateMode.needsName ? 'block' : 'none';
   const toAgency = gateMode.agencyName ? ' למשרד ' + gateMode.agencyName : '';
-  let gateSub;
+  let gateSub, gateTitle = 'ברוך/ה הבא/ה לנבחרת';
   if (gateMode.inviteMismatch){
     // הקישור נפתח בכתובת אחרת מזו שאליה ההזמנה נשלחה (‏join-agency, ‏3א):
     // המספר שיימסר כאן פותח בקשה למנהל/ת, ולא מחבר מיד.
@@ -10510,12 +10547,15 @@ function showEthicsGate(mode = {}){
       'הכי מהיר: לצאת ולהיכנס עם הכתובת שהוזמנה. ' +
       'אפשר גם למסור כאן את מספר הרישיון, ומנהל/ת המשרד יתבקש/תתבקש לאשר את החיבור.';
   } else if (gateMode.needsLicense){
+    // מוזמן/ת: המסך האחרון לפני ההצטרפות נקרא בשם המשרד (מסך המוזמן/ת, שלב 2)
+    if (gateMode.agencyName) gateTitle = 'הצטרפות ל' + gateMode.agencyName;
     gateSub = (toAgency ? 'ההזמנה' + toAgency + ' ממתינה לך. ' : '') +
       'נותרו מספר הרישיון ואישור הקוד האתי - וזהו, אפשר להתחיל לעבוד.';
   } else {
     gateSub = 'לפני הכניסה - אישור הקוד האתי של הפלטפורמה. זהו התנאי להצגת תו האיכות בדף שלך ובמודעות הנכסים, והוא נחתם אישית על ידך בלבד.';
   }
   document.getElementById('gateSub').textContent = gateSub;
+  document.getElementById('gateTitle').textContent = gateTitle;
 
   document.getElementById('gateConsent').checked = false;
   document.getElementById('gateFeedback').textContent = '';
