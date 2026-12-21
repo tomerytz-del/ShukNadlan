@@ -428,6 +428,9 @@ def check(path: Path) -> tuple[list[str], list[str]]:
                 % (event_by_tid[tid], len(names), tid, " · ".join(names), len(names))
             )
 
+    for name in sorted(RETIRED_GTM_EVENTS - set(by_event)):
+        info.append("`%s` כבר אינו בייצוא - אפשר להוריד אותו מ-RETIRED_GTM_EVENTS." % name)
+
     for name in sorted(set(by_event) - set(pushed)):
         if name in RETIRED_GTM_EVENTS:
             info.append("הטריגר של `%s` ממתין למחיקה ב-GTM (הקוד כבר לא דוחף אותו)." % name)

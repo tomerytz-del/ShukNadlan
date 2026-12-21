@@ -1,13 +1,12 @@
 /* ==========================================================================
-   מדריך ההתחלה - עד שבעה צעדים בשני שלבים, לפי דחיפות
+   מדריך ההתחלה - כרטיס "הצעד הבא" לסוכן/ת, ומדריך המשרד למנהל/ת
    --------------------------------------------------------------------------
    שלב 7 בשדרוג ה-CRM (docs/handoff/crm-redesign/HANDOFF.md, סעיף 7;
-   docs/agent-onboarding.md). העיצוב: design/Onboarding-Desktop.dc.html,
-   design/Onboarding-Mobile.dc.html.
+   docs/agent-onboarding.md), ושלב 2 בתכנון מחדש (docs/onboarding-redesign.md).
 
-     להופיע באתר     1. אימות רישיון   2. תמונה, משפט ואזורים   3. הנכס הראשון
-     להתחיל לעבוד    4. גבריאלה   5. הלקוח/ה הראשון/ה   6. יומן Google   7. העדפות לידים
-     להתבלט (רשות)   תמונת נושא וניסיון · ביקורת ראשונה · (מנהל/ת) המשרד · הזמנת סוכנים
+   לסוכן/ת - כרטיס אחד עם הצעד הבא (renderNextCard), לפי ONB_STAGES_NEXT:
+   להופיע באתר, להתחיל לעבוד, ולהתבלט (רשות). מנהל/ת שאינו/ה סוכן/ת פעיל/ה
+   (‏agent_steps = false) רואה את המדריך המלא עם צעדי המשרד בלבד.
 
    קודם להופיע באתר: עד שהרישיון מאושר, דף הסוכן/ת, דף המשרד והמודעות שמורים
    במערכת ולא מוצגים לגולשים (license_hold_at, docs/broker-registry.md).
@@ -21,11 +20,9 @@
    שפתוח. גבריאלה והיומן מגודרים ל-mid/premium (‏whatsapp_included): במסלול
    אחר הצעד מוצג "במסלול PROFESSIONAL ומעלה" ואינו נספר.
 
-   מנהל/ת שאינו/ה סוכן/ת פעיל/ה (‏agent_steps = false) רואה רק את צעדי המשרד.
-
    **"אל תזכיר לי יותר"** (20280311090000): צעד שהסוכן/ת לא מעוניין/ת בו.
    ‏s.skipped ו-s.skippable מגיעים מהמסד, וצעד שדולג נחשב סגור כמו צעד נעול: לא נספר, לא
-   "הצעד הבא", והמדריך יכול להסתיים בגללו. ‏"להחזיר" מבטל.
+   "הצעד הבא", והמדריך יכול להסתיים בגללו.
 
    הקובץ נטען לפני assets/crm.js. הפונקציות כאן נקראות רק אחרי שהוא רץ
    (loadDashboard), ולכן הגלובלים שלו (gotoSection, openInlineForm, esc,
@@ -60,7 +57,6 @@ const ONB_STEP_DEFS = {
     why: 'שולחים לגבריאלה הודעה, תמונות או הקלטה, והיא פותחת נכס או לקוח/ה במערכת, מוסיפה פגישה ליומן או עונה על שאלה מהמידע שלך. כך עובדים מהשטח בלי לפתוח את המחשב.',
     cta: 'חיבור בלחיצה', run: () => onbOpenGabriela(ASSISTANT_WA_HELLO),
     locked: s => !s.whatsapp_included,
-    lockedHint: 'גבריאלה כלולה במסלול PROFESSIONAL ומעלה',
     done: s => s.whatsapp_done },
   client: {
     title: 'הוספת הלקוח/ה הראשון/ה', min: 2, acc: 'accClients',
@@ -78,7 +74,6 @@ const ONB_STEP_DEFS = {
     cta: 'חיבור היומן', run: btn => startGcalConnect(btn),
     // היומן מגודר כמו גבריאלה (agent_agenda_enabled, docs/google-calendar.md)
     locked: s => !s.whatsapp_included,
-    lockedHint: 'היומן כלול במסלול PROFESSIONAL ומעלה',
     done: s => s.calendar_done },
   prefs: {
     title: 'העדפות לידים', min: 2, acc: 'accPrefs',
@@ -295,12 +290,6 @@ function onbRing(done, total){
     <span><b>${done}/${total}</b><small>צעדים</small></span></div>`;
 }
 
-/* המדריך המלא מוצג רק למנהל/ת שאינו/ה סוכן/ת פעיל/ה (onbNextCardOn) */
-function onbHeroText(m){
-  return { title: m.done >= m.total ? 'המשרד מוכן' : 'בוא/י נכין את המשרד',
-           sub: 'מנהל/ת שאינו/ה סוכן/ת פעיל/ה: רק מה שהמשרד צריך כדי להופיע ולגדול.' };
-}
-
 /* "צעד" זכר: שלושה צעדים, ועוד ארבעה */
 function onbNum(n){
   return ['', 'אחד', 'שניים', 'שלושה', 'ארבעה', 'חמישה', 'שישה', 'שבעה'][n] || String(n);
@@ -312,23 +301,8 @@ function onbCount(n){
 function onbStepButtons(step, main){
   const wrap = document.createElement('div');
   wrap.className = 'onb2-acts';
-  if (step.isSkipped){
-    wrap.appendChild(onbSkipButton(step, false));
-    return wrap;
-  }
-  if (step.isLocked){
-    if (typeof navAccVisible !== 'function' || navAccVisible('accSubscriptions')){
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = main ? 'onb2-go' : 'onb2-link';
-      b.textContent = 'למסלולים';
-      b.addEventListener('click', () => gotoSection('accSubscriptions'));
-      wrap.appendChild(b);
-    }
-    return wrap;
-  }
   if (!step.canRun){
-    if (step.canSkip) wrap.appendChild(onbSkipButton(step, true));
+    if (step.canSkip) wrap.appendChild(onbSkipButton(step));
     return wrap;
   }
   const b = document.createElement('button');
@@ -345,18 +319,17 @@ function onbStepButtons(step, main){
     a.addEventListener('click', () => step.altRun());
     wrap.appendChild(a);
   }
-  if (step.canSkip) wrap.appendChild(onbSkipButton(step, true));
+  if (step.canSkip) wrap.appendChild(onbSkipButton(step));
   return wrap;
 }
 
-/* "אל תזכיר לי יותר" / "להחזיר". ‏data-onb-skip נתפס במאזין של הכרטיס. */
-function onbSkipButton(step, skip){
+/* "אל תזכיר לי יותר". ‏data-onb-skip נתפס במאזין של הכרטיס. */
+function onbSkipButton(step){
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'onb2-skip';
   b.dataset.onbSkip = step.key;
-  b.dataset.onbSkipOn = skip ? '1' : '0';
-  b.textContent = skip ? 'אל תזכיר לי יותר' : 'להחזיר';
+  b.textContent = 'אל תזכיר לי יותר';
   return b;
 }
 
@@ -384,13 +357,13 @@ function renderOnboarding(){
   try { compact = sessionStorage.getItem(ONB_COMPACT_KEY) === '1'; } catch(_){ }
   box.classList.toggle('is-compact', compact);
   if (onbNextCardOn()){ renderNextCard(box, s, m, compact); return; }
-  const hero = onbHeroText(m);
+  // המדריך המלא - רק למנהל/ת שאינו/ה סוכן/ת פעיל/ה (צעדי המשרד, בלי דילוג ובלי נעילה)
   box.innerHTML = `
     <div class="onb2-hero">
       ${onbRing(m.done, m.total)}
       <div class="onb2-hero-main">
-        <h2 id="onbTitle">${escapeHtml(hero.title)}</h2>
-        <p class="onb2-sub">${escapeHtml(hero.sub)}</p>
+        <h2 id="onbTitle">${m.done >= m.total ? 'המשרד מוכן' : 'בוא/י נכין את המשרד'}</h2>
+        <p class="onb2-sub">מנהל/ת שאינו/ה סוכן/ת פעיל/ה: רק מה שהמשרד צריך כדי להופיע ולגדול.</p>
         <div class="onb2-meta">${m.minutes ? `<span>כ-${Math.max(1, Math.round(m.minutes))} דקות בסך הכל</span>` : ''}</div>
       </div>
       <div class="onb2-hero-acts">
@@ -399,9 +372,7 @@ function renderOnboarding(){
       </div>
       <div class="onb2-bars" aria-hidden="true">${m.required.map(x => `<i class="${x.isDone ? 'is-done' : ''}"></i>`).join('')}</div>
     </div>
-    ${compact ? '' : `<div class="onb2-grid">
-      <div class="onb2-next" id="onbNext"></div>
-    </div>
+    ${compact ? '' : `<div class="onb2-next" id="onbNext"></div>
     <div class="onb2-stages" id="onbStages"></div>`}`;
 
   if (compact) return;
@@ -422,22 +393,18 @@ function renderOnboarding(){
   const list = box.querySelector('#onbStages');
   m.stages.forEach(st => {
     const sec = document.createElement('section');
-    sec.className = 'onb2-stage' + (st.optional ? ' is-optional' : '');
-    const tag = st.allDone && !st.optional ? 'הושלם' : st.tag;
+    sec.className = 'onb2-stage';
     sec.innerHTML = `<div class="onb2-stage-h"><h3>${escapeHtml(st.title)}</h3>
-      <span class="onb2-tag is-${st.allDone && !st.optional ? 'done' : st.key}">${escapeHtml(tag)}</span></div>`;
+      <span class="onb2-tag is-${st.allDone ? 'done' : st.key}">${escapeHtml(st.allDone ? 'הושלם' : st.tag)}</span></div>`;
     const ol = document.createElement('ol');
     st.steps.forEach(step => {
       const isNext = step === m.next;
       const li = document.createElement('li');
-      li.className = 'onb2-step' + (step.isDone ? ' is-done' : '') + (isNext ? ' is-now' : '')
-        + (step.isLocked ? ' is-locked' : '') + (step.isSkipped ? ' is-skipped' : '');
-      const n = st.optional ? '+' : String(m.required.indexOf(step) + 1 || '•');
-      const hint = step.isLocked ? step.lockedHint : step.isSkipped ? 'דילגת - לא נזכיר לך את הצעד הזה' : step.hint;
-      li.innerHTML = `<span class="onb2-mark" aria-hidden="true">${step.isDone ? '✓' : step.isSkipped ? '↷' : escapeHtml(n)}</span>
+      li.className = 'onb2-step' + (step.isDone ? ' is-done' : '') + (isNext ? ' is-now' : '');
+      li.innerHTML = `<span class="onb2-mark" aria-hidden="true">${step.isDone ? '✓' : m.required.indexOf(step) + 1}</span>
         <div class="onb2-step-body"><b>${escapeHtml(step.title)}</b>
-          <span>${escapeHtml(hint)}</span></div>
-        ${step.isDone || step.isLocked || step.isSkipped || !step.min ? '' : `<span class="onb2-time">${escapeHtml(onbTime(step.min))}</span>`}`;
+          <span>${escapeHtml(step.hint)}</span></div>
+        ${step.isDone || !step.min ? '' : `<span class="onb2-time">${escapeHtml(onbTime(step.min))}</span>`}`;
       if (!step.isDone && !isNext) li.appendChild(onbStepButtons(step, false));
       ol.appendChild(li);
     });
@@ -449,8 +416,8 @@ function renderOnboarding(){
 /* ==========================================================================
    כרטיס "הצעד הבא" (21.12.2026, שלב 2 בתכנון מחדש - docs/onboarding-redesign.md)
    --------------------------------------------------------------------------
-   צעד אחד גלוי במקום המדריך המלא, חלון "ברוכים הבאים", כרטיס הרישיון
-   והגיליון במובייל - אותו רכיב בדסקטופ ובטלפון. המודל, הצעדים והדילוג הם
+   צעד אחד גלוי במקום המדריך המלא, חלון "ברוכים הבאים" וכרטיס הרישיון
+   - אותו רכיב בדסקטופ ובטלפון. המודל, הצעדים והדילוג הם
    של המדריך (onbModel), והמסד הוא שקובע מה נעשה.
 
    **קודם הפרסום:** נכס שנשמר ועוד לא באתר (טיוטה מגבריאלה, או "שמירה בלי
@@ -566,8 +533,7 @@ function renderNextCard(box, s, m, compact){
 }
 
 /* ---------- "אל תזכיר לי יותר" ----------
-   הסימון במסד, והמצב
-   נטען מחדש ממנו - לא מסמנים כאן מקומית, כי המסד הוא שמחליט אם המדריך הסתיים. */
+   הסימון במסד, והמצב נטען מחדש ממנו - לא מסמנים כאן מקומית, כי המסד הוא שמחליט אם המדריך הסתיים. */
 async function onbSetSkip(key, skip, btn){
   if (skip){
     // הצעד האחרון שנשאר: הדילוג סוגר את המדריך, ואחרי זה אין "להחזיר"
@@ -605,7 +571,7 @@ async function onbSetSkip(key, skip, btn){
     }
     const sk = e.target.closest('[data-onb-skip]');
     if (sk){
-      onbSetSkip(sk.dataset.onbSkip, sk.dataset.onbSkipOn === '1', sk);
+      onbSetSkip(sk.dataset.onbSkip, true, sk);
       return;
     }
     /* הסתרה היא בקשה להפסיק, ולא רק להעלים כרטיס: אותה חותמת במסד סוגרת
