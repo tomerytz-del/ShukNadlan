@@ -966,6 +966,7 @@ function showLoginCard(message){
     ? '🏢 פתיחת משרד תיווך - מתחברים עם Google, וטופס פתיחת המשרד ייפתח מיד אחרי.'
     : '✉️ הוזמנת להצטרף לצוות משרד. אפשר להיכנס עם Google, או ליצור כאן חשבון עם אימייל וסיסמה - והחיבור לכרטיס ייעשה אוטומטית.';
   banner.style.display = (invited || openingAgency) ? 'block' : 'none';
+  if (invited) renderInvitePreview(banner);
   // יצירת החשבון נפתחת רק למי שבאמת הוזמן/ה. זו לא "הרשמה לאתר": חשבון בלי
   // כרטיס ממתין במשרד לא יוביל לשום מקום מלבד מסך "מי את/ה?".
   document.getElementById('inviteSignup').style.display = invited ? 'block' : 'none';
@@ -976,6 +977,41 @@ function showLoginCard(message){
   showScreen('login');
   // ביקור שנשאר על מסך הכניסה עדיין נמדד, אחרי שהטופס כבר על המסך
   armLoginTrackers();
+}
+
+/* מסך המוזמן/ת (docs/onboarding-redesign.md, שלב 2): לפני הכניסה, מי הזמין/ה
+   ולאיזו כתובת. ‏agency_invite_preview מחזירה רק מה שהמכתב כבר אמר (שם פרטי,
+   משרד, רמז לכתובת), ורק למחזיק/ת האסימון. כשהיא חסרה (האתר עולה לפני
+   המיגרציה) או נכשלת - הנוסח הכללי שכבר על המסך נשאר. */
+let invitePreviewP = null;
+function renderInvitePreview(banner){
+  const token = readInviteToken();
+  if (!invitePreviewP || invitePreviewP.token !== token){
+    invitePreviewP = sb.rpc('agency_invite_preview', { p_token: token })
+      .then(({ data, error }) => error ? null : data, () => null);
+    invitePreviewP.token = token;
+  }
+  invitePreviewP.then(p => {
+    if (!p || !readInviteToken() || banner.style.display === 'none') return;
+    if (p.status === 'valid'){
+      const who = p.first_name ? p.first_name + ', ' : '';
+      const office = p.agency_name || 'המשרד';
+      banner.innerHTML =
+        (p.agency_logo ? `<img src="${escapeHtml(p.agency_logo)}" alt="" style="max-height:40px;max-width:140px;display:block;margin:0 auto 6px">` : '') +
+        `<b style="display:block;font-size:.98rem;color:var(--ink)">${escapeHtml(who + office)} מחכה לך</b>` +
+        (p.email_hint
+          ? `ההזמנה נשלחה לכתובת <bdi dir="ltr"><b>${escapeHtml(p.email_hint)}</b></bdi>. כדאי להיכנס או ליצור חשבון עם הכתובת הזו, והחיבור למשרד ייעשה אוטומטית.`
+          : 'אפשר להיכנס עם Google, או ליצור כאן חשבון, והחיבור למשרד ייעשה אוטומטית.');
+      return;
+    }
+    // קישור שנוצל או בוטל: אין כרטיס שמחכה, ויצירת חשבון לא תוביל לשום משרד.
+    // קישור שפג כן משאיר כרטיס, והתאמת האימייל ב-join-agency עדיין תופסת.
+    if (p.status === 'used' || p.status === 'revoked') document.getElementById('inviteSignup').style.display = 'none';
+    const text = INVITE_INVALID_TEXT[p.status] || INVITE_INVALID_TEXT.not_found;
+    banner.textContent = (p.status === 'expired' && p.agency_name)
+      ? 'תוקף קישור ההזמנה ל' + p.agency_name + ' פג. אפשר לבקש ממנהל/ת המשרד לשלוח אותו שוב.'
+      : text;
+  });
 }
 
 function showBootCard(message){
@@ -10516,6 +10552,9 @@ function showEthicsGate(mode = {}){
     gateSub = 'לפני הכניסה - אישור הקוד האתי של הפלטפורמה. זהו התנאי להצגת תו האיכות בדף שלך ובמודעות הנכסים, והוא נחתם אישית על ידך בלבד.';
   }
   document.getElementById('gateSub').textContent = gateSub;
+  // מוזמן/ת: המסך האחרון לפני ההצטרפות נקרא בשם המשרד (מסך המוזמן/ת, שלב 2)
+  document.getElementById('gateTitle').textContent = gateMode.needsLicense && gateMode.agencyName && !gateMode.inviteMismatch
+    ? 'הצטרפות ל' + gateMode.agencyName : 'ברוך/ה הבא/ה לנבחרת';
 
   document.getElementById('gateConsent').checked = false;
   document.getElementById('gateFeedback').textContent = '';
