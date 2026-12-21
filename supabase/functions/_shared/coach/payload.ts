@@ -559,7 +559,9 @@ export function compactPlatform(raw: Row, refs: Refs, cities: Record<string, str
   const active = markets.filter((m) => num(m.agencies) || num(m.agents) || num(m.props_active));
   const kinds = (counts.kinds as Record<string, Row> | undefined) ?? {};
   const funnel = (growth.funnel as Record<string, Row> | undefined) ?? {};
-  const newsAt = typeof health.news_last_at === "string" ? Date.parse(health.news_last_at) : NaN;
+  // הבריאות מהסוכן התפעולי בלבד (admin_command_center, 20280520090000). ‏scan
+  // ‏undefined - המיגרציה טרם רצה; null - הסוכן לא רץ אף פעם
+  const scan = health.scan as Row | null | undefined;
 
   return {
     // הקודם והנוכחי (החודש הנוכחי חלקי)
@@ -592,10 +594,12 @@ export function compactPlatform(raw: Row, refs: Refs, cities: Record<string, str
     system: {
       findings_high: num(health.findings_high),
       findings_medium: num(health.findings_medium),
-      cron_failed_24h: ((health.cron_failed_24h as unknown[] | undefined) ?? []).length,
-      markets_errors: num(health.markets_errors),
-      markets_data_hours: health.markets_oldest_hours ?? null,
-      news_hours_since: Number.isFinite(newsAt) ? Math.round((Date.parse(String(raw.generated_at)) - newsAt) / 3_600_000) : null,
+      // שעות מאז הסריקה האחרונה (כל שש שעות). ‏null - אין מידע
+      scan_hours_since: scan ? Math.round(num(scan.age_minutes) / 60) : null,
+      scan_never_ran: scan === null,
+      // אותו כלל כמו opsScanState בדפדפן: יותר מ-1,440 דקות, לפני העיגול לשעות
+      scan_stale: scan === null || (!!scan && num(scan.age_minutes) > 60 * 24),
+      scan_failed_probes: scan ? ((scan.failed_probes as unknown[] | undefined) ?? []).length : 0,
     },
     costs_this_month: ((budget.categories as Row[] | undefined) ?? []).map((c) => pick(c, PC_BUDGET_KEEP)),
     ads_this_month: {
@@ -612,8 +616,7 @@ export function platformTriggers(p: ReturnType<typeof compactPlatform>): string[
   const out: string[] = [];
   for (const k of p.inbox.kinds) if (k.overdue && k.ref) out.push("inbox_overdue:" + k.ref);
   if (p.system.findings_high) out.push("findings_high");
-  if (p.system.cron_failed_24h) out.push("cron_failed");
-  if (p.system.markets_errors) out.push("markets_errors");
+  if (p.system.scan_stale) out.push("ops_scan_stale");
   for (const c of p.costs_this_month) {
     if (c.approved && num(c.pct) >= 100) out.push("budget_over:" + String(c.key));
   }

@@ -270,20 +270,25 @@ function renderCcSystem(cc, budget){
   const host = document.getElementById('ccSystem');
   const alert = document.getElementById('ccAlert');
   if (!host) return;
+  /* הבריאות מהסוכן התפעולי בלבד - אותם ממצאים ואותה סריקה כמו במסך "בריאות
+     המערכת" (המיגרציה 20280520090000). cron, השווקים והמבזקים נבדקים שם
+     (cron_failing, market_snapshot_stale, engine_silent) ומגיעים לכאן כממצא. */
   const h = cc.health || {};
-  const cron = Array.isArray(h.cron_failed_24h) ? h.cron_failed_24h : [];
-  const newsH = h.news_last_at ? (Date.now() - new Date(h.news_last_at).getTime()) / 3600000 : null;
+  const high = Number(h.findings_high) || 0, medium = Number(h.findings_medium) || 0;
+  const top = Array.isArray(h.top) ? h.top.map(t => t.title).filter(Boolean) : [];
   const rows = [
-    [Number(h.findings_high) ? 'bad' : Number(h.findings_medium) ? 'warn' : 'ok',
-      Number(h.findings_high) ? ccInt(h.findings_high) + ' ממצאים חמורים פתוחים'
-        : Number(h.findings_medium) ? ccInt(h.findings_medium) + ' ממצאים בינוניים פתוחים' : 'אין ממצאים חמורים'],
-    [cron.length ? 'bad' : 'ok', cron.length ? 'משימות מתוזמנות שנכשלו: ' + cron.join(', ') : 'המשימות המתוזמנות רצו ב-24 השעות האחרונות'],
-    [Number(h.markets_errors) || Number(h.markets_oldest_hours) > 3 ? 'warn' : 'ok',
-      Number(h.markets_errors) ? 'נתוני השווקים: ' + h.markets_errors + ' שווקים לא התעדכנו'
-        : 'נתוני השווקים עודכנו לפני ' + (h.markets_oldest_hours == null ? '-' : h.markets_oldest_hours) + ' שע׳'],
-    [newsH == null || newsH > 24 ? 'warn' : 'ok',
-      newsH == null ? 'אין מבזקים' : 'מבזק אחרון לפני ' + Math.round(newsH) + ' שע׳'],
+    [high ? 'bad' : medium ? 'warn' : 'ok',
+      high ? ccInt(high) + (high === 1 ? ' ממצא חמור' : ' ממצאים חמורים') + (top.length ? ': ' + top.join(' · ') : ' פתוחים')
+        : medium ? ccInt(medium) + ' ממצאים בינוניים פתוחים' : 'אין ממצאים חמורים'],
   ];
+  // ‏undefined - המיגרציה טרם רצה (האתר עולה לפני המסד), והשורה פשוט לא מוצגת
+  if (h.scan !== undefined){
+    const s = opsScanState(h.scan);
+    rows.push(!h.scan ? ['bad', 'הסוכן התפעולי עוד לא רץ אף פעם']
+      : s.stale ? ['bad', 'הסריקה האחרונה של הסוכן התפעולי ' + opsAgo(s.ageMin) + ' - ייתכן שהוא לא רץ']
+      : s.failed.length ? ['warn', 'בדיקות שנפלו בסריקה: ' + s.failed.join(', ')]
+      : ['ok', 'הסוכן התפעולי סרק ' + opsAgo(s.ageMin)]);
+  }
   // עלויות מול תקציב (שלב 7): הקטגוריה הכי קרובה לתקציב המאושר שלה. ‏budget
   // ‏null - המיגרציה טרם רצה, והשורה פשוט לא מוצגת
   const cats = budget && Array.isArray(budget.categories) ? budget.categories.filter(c => c.approved && c.pct != null) : [];
@@ -303,7 +308,7 @@ function renderCcSystem(cc, budget){
     ? '<div class="cc-sys-ok"><span class="cc-dot"></span>הכל תקין</div>'
       + '<details class="cc-sys-more"><summary>פירוט</summary>' + lines + '</details>'
     : lines;
-  // פס "תקלה פעילה": רק כשמשהו חמור - ממצא חמור או משימה מתוזמנת שנכשלה
+  // פס "תקלה פעילה": רק כשמשהו חמור - ממצא חמור, או סוכן תפעולי שלא רץ
   if (alert){
     const bad = rows.filter(r => r[0] === 'bad').map(r => r[1]);
     alert.hidden = !bad.length;

@@ -5114,6 +5114,9 @@ let adminPeriod = (() => {
 function adminPeriodDays(){
   return adminPeriod === 'month' ? new Date().getDate() : Number(adminPeriod);
 }
+function adminPeriodLabel(key){
+  return ADMIN_PERIODS.find(p => p.key === (key || adminPeriod)).label;
+}
 // הדוח החודשי: חודשים שלמים, ו-3 הוא המינימום שהיה בו גם קודם
 function adminPeriodMonths(){
   return adminPeriod === '365' ? 12 : 3;
@@ -7085,7 +7088,8 @@ function renderLeadReport(report){
   const agHrow = admEl('tr');
   ['משרד','סה״כ קיבל','שויכו','נרכשו','נפתחו']
     .concat(typeKeys.map(t => LX_TYPES[t]))
-    .concat(['הוצאה'])
+    // מה שהמשרד שילם על לידים מהמדפים - לא הוצאה על פרסום
+    .concat(['רכישת לידים'])
     .forEach(h => agHrow.appendChild(admEl('th', null, h)));
   agHead.appendChild(agHrow);
   agTable.appendChild(agHead);
@@ -7180,6 +7184,14 @@ async function loadOpsReport(){
   renderOpsReport(data || {});
 }
 
+/* מצב הסריקה האחרונה (_ops_last_scan): הכלל האחד שבריאות המערכת ומרכז הפיקוד
+   קוראים. הסריקה רצה כל שש שעות; יממה בלי סריקה = הסוכן לא רץ. */
+function opsScanState(scan){
+  const ageMin = scan ? Number(scan.age_minutes) || 0 : null;
+  return { ageMin, stale: !scan || ageMin > 60 * 24,
+           failed: scan && Array.isArray(scan.failed_probes) ? scan.failed_probes : [] };
+}
+
 function renderOpsReport(report){
   const host = document.getElementById('opsReport');
   if (!host) return;
@@ -7196,15 +7208,13 @@ function renderOpsReport(report){
   /* ---- רצועת הסריקה האחרונה ----
      ראשונה על המסך בכוונה. סוכן שהפסיק לרוץ מציג בדיוק אותו מסך כמו
      מערכת בריאה, וזו הטעות שהכי קל ליפול בה. */
-  const ageMin = scan ? Number(scan.age_minutes) || 0 : null;
-  const stale  = scan === null || ageMin > 60 * 24;   // יממה בלי סריקה
+  const { ageMin, stale, failed } = opsScanState(scan);
   const strip  = admEl('div', 'ops-stamp' + (stale ? ' stale' : ''));
   if (!scan){
     strip.appendChild(admEl('span', null,
       'הסוכן התפעולי עדיין לא רץ אף פעם. עד שירוץ, המסך הזה ריק - וזה לא אומר שהכול תקין.'));
   } else {
     strip.appendChild(admEl('span', null, 'נסרק ' + opsAgo(ageMin)));
-    const failed = Array.isArray(scan.failed_probes) ? scan.failed_probes : [];
     if (failed.length){
       // בדיקה שנפלה אינה "אין ממצאים" — והמסך חייב לומר את זה במפורש
       strip.appendChild(admEl('span', 'ops-flag worse',
@@ -7701,7 +7711,6 @@ const COST_SERVICES = [
 ];
 const COST_SERVICE_OF = new Map(COST_SERVICES.map(s => [s.key, s]));
 const COST_SOURCE_LABEL = { mail: 'מייל', manual: 'ידני', backfill: 'ייבוא' };
-const COST_RATE_KEY = 'shuk_costs_usd_ils';
 
 /* העלויות עובדות בתקופה המשותפת (adminPeriod), אלא אם נבחרה אחת משתי
    התקופות שרק להן יש: 'last' (חודש קודם) או 'custom' (טווח חופשי). */
@@ -7715,12 +7724,13 @@ function costLabel(key){
   return s ? s.label : key;
 }
 
+/* שער הדולר אחד, מהמסד (platform_budgets.usd_rate): אותו שער שבו המסד ממיר
+   את ההוצאה על פרסום ואת התקציב, ולפיו יוצאות ההתראות של 80% ו-100%. עד
+   "ניהול הפלטפורמה 2.0" היה כאן עוד שער, בדפדפן (localStorage), והקבלות
+   הומרו בו בעוד שהפרסום שלידן הומר בשער של המסד. */
 function costUsdRate(){
-  try{
-    const v = Number(localStorage.getItem(COST_RATE_KEY));
-    if (v > 0) return v;
-  }catch(e){}
-  return 3.7;
+  const v = Number(costsLast && costsLast.budget && costsLast.budget.usd_rate);
+  return v > 0 ? v : 3.7;
 }
 
 /* סכום בשקלים להערכה. אירו מומר דרך הדולר (1.08), וזה כתוב ליד השער. */
@@ -7771,7 +7781,7 @@ function costsRangeOf(period){
   if (days){
     const r = adsRange(days);
     return { from: r.from, to: r.to, prevFrom: r.prevFrom, prevTo: r.prevTo,
-             label: ADMIN_PERIODS.find(p => p.key === period).label, prevLabel: 'התקופה שלפני' };
+             label: adminPeriodLabel(period), prevLabel: 'התקופה שלפני' };
   }
   if (period === 'last'){
     return { from: costYmd(ms(-1)), to: costYmd(me(-1)), prevFrom: costYmd(ms(-2)), prevTo: costYmd(me(-2)),
@@ -7836,6 +7846,14 @@ async function loadCostsReport(){
     adsPrev: adsPrev.error ? null : adsPrev.data,
     revenue: months.length ? Number(months[months.length - 1].revenue_total) || 0 : null };
   renderCostsReport();
+  // בלוק התקציב ושדה שער הדולר (assets/crm-budget.js, crm-ads-spend.js) נטענים
+  // ברקע למנהלי פלטפורמה. מסך שנפתח לפניהם מצויר בלעדיהם, ונבנה מחדש כשיגיעו
+  if (typeof budgetSave !== 'function' || typeof adsSpendHtml !== 'function'){
+    crmNeedThen('adsSpend', () => crmNeedThen('budget', renderCostsReport));
+  }
+  // השער הישן שנשמר בדפדפן (עד "ניהול הפלטפורמה 2.0"). אפשר למחוק את השורה
+  // ממרץ 2027, כשכבר כל מנהל/ת פתח/ה את המסך
+  try{ localStorage.removeItem('shuk_costs_usd_ils'); }catch(e){}
 }
 
 function renderCostsReport(){
@@ -7890,22 +7908,20 @@ function renderCostsReport(){
     { note: pending.length ? 'לא נספרים בסך הכל' : 'הכול מאושר' }));
   host.appendChild(tiles);
 
-  const rate = admEl('div', 'cst-rate');
-  rate.appendChild(admEl('span', null, 'שער להערכה: ₪'));
-  const rateIn = admEl('input');
-  rateIn.type = 'number'; rateIn.step = '0.01'; rateIn.min = '0.1';
-  rateIn.value = String(costUsdRate());
-  rateIn.setAttribute('aria-label', 'שער הדולר בשקלים להערכה');
-  rateIn.addEventListener('change', ()=>{
-    const v = Number(rateIn.value);
-    if (v > 0){
-      try{ localStorage.setItem(COST_RATE_KEY, String(v)); }catch(e){}
-      renderCostsReport();
-    }
-  });
-  rate.appendChild(rateIn);
-  rate.appendChild(admEl('span', null, 'לדולר. הסכומים המקוריים מוצגים בפירוט כמו שחויבו.'));
-  host.appendChild(rate);
+  // השער נשמר במסד (budgetSave, assets/crm-budget.js), וטעינת הדוח מחדש
+  // ממירה בו את הקבלות, את הפרסום ואת התקציב. בלי בלוק התקציב אין איפה לשמור
+  if (costsLast.budget && typeof budgetSave === 'function'){
+    const rate = admEl('div', 'cst-rate');
+    rate.appendChild(admEl('span', null, 'שער הדולר: ₪'));
+    const rateIn = admEl('input');
+    rateIn.type = 'number'; rateIn.step = '0.01'; rateIn.min = '1'; rateIn.max = '10';
+    rateIn.value = String(costUsdRate());
+    rateIn.setAttribute('aria-label', 'שער הדולר בשקלים');
+    rateIn.addEventListener('change', () => budgetSave('usd_rate', rateIn.value, null));
+    rate.appendChild(rateIn);
+    rate.appendChild(admEl('span', null, 'לדולר - לכל העלויות, לפרסום, לתקציב ולהתראות. הסכומים המקוריים מוצגים בפירוט כמו שחויבו.'));
+    host.appendChild(rate);
+  }
 
   /* ---- התקציב של החודש מול ההוצאה וההכנסות (assets/crm-budget.js) ---- */
   if (typeof costsBudgetBlock === 'function') host.appendChild(costsBudgetBlock(costsLast.budget, costsLast.revenue, costsLast.ads));
@@ -32837,9 +32853,8 @@ const ADS_LIMITS = { headline: 40, description: 25, primary_text: 500, hook: 125
 const ADS_STATUS_LBL = { ACTIVE: 'פעיל', PAUSED: 'מושהה', CAMPAIGN_PAUSED: 'הקמפיין מושהה', ADSET_PAUSED: 'הסט מושהה',
   WITH_ISSUES: 'יש בעיות', DISAPPROVED: 'נדחה', PENDING_REVIEW: 'בבדיקה', IN_PROCESS: 'בעיבוד' };
 
-let adsDays = 7;
 let adsBusy = false;
-let adsLast = null;          // { rows, live, status, range }
+let adsLast = null;          // { rows, live, status, range, allTotal }
 let adsDraftCur = null;      // הטיוטה שפתוחה בעורך
 let adsPropPicked = null;    // { id, label }
 let adsPlatformDefault = 3;
@@ -32916,13 +32931,21 @@ async function loadAdsReport(){
   adsBusy = true;
   adsLoadDefaults();
   host.innerHTML = '<div class="empty-state">טוען את נתוני הקמפיינים…</div>';
-  const range = adsRange(adsDays);
+  // התקופה המשותפת של אזור הניהול (ADMIN_PERIODS). ‏"החודש" = מתחילת החודש
+  // עד היום, מול אותו מספר ימים שלפניו
+  const range = adsRange(adminPeriodDays());
+  range.label = adminPeriodLabel();
 
-  const [insights, status] = await Promise.all([
-    sb.from('ads_insights_daily')
+  // ‏all - ההוצאה בכל הערוצים (admin_ads_spend), אותו מקור כמו מרכז הפיקוד
+  // והעלויות. מה שלמטה הוא מטא בלבד, ולכן הוא נקרא "הוצאה במטא"
+  const [insights, status, all] = await Promise.all([
+    // בעמודים (fetchAllPages): בתקופה של שנה, ועוד שנה להשוואה, השורות של
+    // שלוש הרמות עוברות את תקרת 1,000 השורות של PostgREST, שחותכת בלי שגיאה
+    fetchAllPages(() => sb.from('ads_insights_daily')
       .select('day, level, object_id, object_name, campaign_id, adset_id, spend, impressions, clicks, link_clicks, leads, conversations, synced_at')
-      .gte('day', range.prevFrom).lte('day', range.to).limit(5000),
+      .gte('day', range.prevFrom).lte('day', range.to).order('day').order('level').order('object_id')),
     adsCall('status').catch(e => ({ __error: e })),
+    sb.rpc('admin_ads_spend', { p_from: range.from, p_to: range.to }),
   ]);
 
   let live = null;
@@ -32940,7 +32963,8 @@ async function loadAdsReport(){
     dashPanelsMeasure();
     return;
   }
-  adsLast = { rows: insights.data || [], live, status, range };
+  adsLast = { rows: insights.data || [], live, status, range,
+    allTotal: all.error || !all.data ? null : Number(all.data.total) || 0 };
   renderAdsReport();
 }
 
@@ -33017,8 +33041,8 @@ function renderAdsReport(){
 
   const sub = document.getElementById('adsPanelSub');
   if (sub) sub.textContent = cur.length
-    ? adsNis(t.spend) + ' · ' + admInt(t.leads) + ' לידים · ' + (t.cpl !== null ? adsNis(t.cpl) + ' לליד' : 'אין לידים') + ' · ' + range.days + ' ימים'
-    : 'אין נתוני ביצועים ב-' + range.days + ' הימים האחרונים';
+    ? 'מטא: ' + adsNis(t.spend) + ' · ' + admInt(t.leads) + ' לידים · ' + (t.cpl !== null ? adsNis(t.cpl) + ' לליד' : 'אין לידים') + ' · ' + range.label
+    : 'אין נתוני ביצועים במטא בתקופה (' + range.label + ')';
 
   const delta = (a, b) => {
     const c = admDeltaChip(a, b);
@@ -33028,7 +33052,11 @@ function renderAdsReport(){
     return c;
   };
   const tiles = admEl('div', 'adm-tiles');
-  tiles.appendChild(admTile('הוצאה', adsNis(t.spend), { wine: true, delta: delta(t.spend, p.spend) }));
+  // הסך בכל הערוצים כהערה ולא כאריח שני: מטא הוא חלק ממנו, ושני אריחים היו
+  // מציגים את אותו כסף פעמיים. מקור הסך - admin_ads_spend (כמו מרכז הפיקוד)
+  const allTotal = adsLast.allTotal;
+  tiles.appendChild(admTile('הוצאה במטא', adsNis(t.spend), { wine: true, delta: delta(t.spend, p.spend),
+    note: allTotal !== null && Math.round(allTotal) > Math.round(t.spend) ? 'מתוך ' + adsNis(allTotal) + ' בכל הערוצים' : null }));
   tiles.appendChild(admTile('לידים', admInt(t.leads), { delta: delta(t.leads, p.leads),
     note: t.conversations ? admInt(t.conversations) + ' שיחות וואטסאפ' : null }));
   tiles.appendChild(admTile('עלות לליד', t.cpl !== null ? adsNis2(t.cpl) : '-', {
@@ -33313,7 +33341,7 @@ async function loadGoogleCampaigns(){
     const sum = k => r.campaigns.reduce((s, c) => s + (Number(c[k]) || 0), 0);
     const cost = sum('cost'), clicks = sum('clicks'), conv = sum('conversions'), impr = sum('impressions');
     const tiles = admEl('div', 'adm-tiles');
-    tiles.appendChild(admTile('הוצאה', gadsMoney(cost), { wine: true, note: r.from + ' עד ' + r.to }));
+    tiles.appendChild(admTile('הוצאה בגוגל', gadsMoney(cost), { wine: true, note: r.from + ' עד ' + r.to }));
     tiles.appendChild(admTile('קליקים', admInt(clicks), { note: impr ? 'CTR ' + (clicks / impr * 100).toFixed(1) + '%' : '' }));
     tiles.appendChild(admTile('המרות', admInt(Math.round(conv)), { note: conv ? 'עלות להמרה ' + gadsMoney(cost / conv) : '' }));
     host.appendChild(tiles);
@@ -33941,13 +33969,6 @@ function adsSelectTab(id){
 ['adsTabPerf', 'adsTabCopy', 'adsTabVideos', 'adsTabLeads', 'adsTabIntel', 'adsTabKw', 'adsTabGoogle', 'adsTabLaunch'].forEach(id =>
   document.getElementById(id)?.addEventListener('click', ()=> adsSelectTab(id)));
 
-document.getElementById('adsRange')?.addEventListener('click', (e)=>{
-  const btn = e.target.closest('button[data-days]');
-  if (!btn) return;
-  adsDays = Number(btn.dataset.days) || 7;
-  document.querySelectorAll('#adsRange button').forEach(b => b.classList.toggle('is-on', b === btn));
-  loadAdsReport();
-});
 
 document.getElementById('adsSyncBtn')?.addEventListener('click', async (e)=>{
   const btn = e.currentTarget;
@@ -35355,7 +35376,7 @@ function adminPanelRun(id, opts){
 
 /* ---------- בורר התקופה המשותף (ADMIN_PERIODS) ----------
    הכפתורים נבנים פעם אחת, בפתיחה הראשונה של פאנל (adminPanelEnsureLoaded),
-   בכל [data-adm-period] (לידים, תפעול, מצבת, הדוח החודשי, עלויות). לחיצה
+   בכל [data-adm-period] (לידים, תפעול, מצבת, הדוח החודשי, עלויות, קמפיינים). לחיצה
    באחד מהם מחליפה את התקופה בכולם: הפאנל הפתוח נטען מחדש, והאחרים בפעם הבאה
    שייפתחו. מי הפאנלים - לפי הסימון ב-HTML, ולא רשימה שנייה כאן. בעלויות
    יש עוד שני כפתורים משלהן (data-period), ואותם costsSetLocal מטפלת. */
