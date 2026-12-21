@@ -8689,6 +8689,20 @@ function assistantWaUrl(text, pkg = 'com.whatsapp.w4b'){
     `#Intent;scheme=whatsapp;package=${pkg};S.browser_fallback_url=${encodeURIComponent(plain)};end`;
 }
 
+/* באנדרואיד: האפליקציה שנבחרה בכרטיס (ביזנס או רגיל) נזכרת במכשיר, כדי
+   שהכפתורים של גבריאלה בתפריט לא ישלחו ממספר שהיא לא מזהה. */
+const WA_PKG_KEY = 'crmWaPkg';
+function assistantWaPkg(){
+  try { return localStorage.getItem(WA_PKG_KEY) || ''; } catch { return ''; }
+}
+[['waStartBtn', 'com.whatsapp.w4b'], ['waStartAlt', 'com.whatsapp']].forEach(([id, pkg]) => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('click', () => {
+    if (!IS_ANDROID || el.getAttribute('href') === '#') return;
+    try { localStorage.setItem(WA_PKG_KEY, pkg); } catch {}
+  });
+});
+
 /* ---------- הכרטיס שפותח את הצ'אט ----------
    ‏disabled ולא מוסתר כשאין מספר שמור: כפתור שנעלם נראה כמו באג, וכפתור
    שאומר "קודם שמרו את המספר" הוא הוראה. והסדר הזה חשוב — בוט שמקבל הודעה
@@ -10114,6 +10128,7 @@ async function refreshLicenseHold(){
   let compact = false;
   try { compact = sessionStorage.getItem(LH_COMPACT_KEY) === '1'; } catch(_){ }
   card.classList.toggle('is-compact', compact);
+  syncLicenseCard();
   card.hidden = false;
   // כרטיס "הצעד הבא" מציג את אותו צעד: הוא מסתיר את זה, ומצב הערעור משנה את הנוסח שלו
   if (typeof onbRefreshCard === 'function') onbRefreshCard();
@@ -10129,8 +10144,10 @@ function syncLicenseCard(){
   const under = !licenseCardAsked && typeof onbNextCardOn === 'function' && onbNextCardOn();
   if (!card) return;
   card.classList.toggle('is-under-onb', under);
-  // מחוץ לדף הבית - שורה אחת, כדי שלא ידחוף למטה את המסך שאליו באו
-  card.classList.toggle('is-away', !licenseCardAsked && dashView === 'agent' && !navAtHome());
+  /* מחוץ לדף הבית - שורה אחת, כדי שלא ידחוף למטה את המסך שאליו באו. מסמך
+     שנדחה נשאר מלא: השורה אומרת "בתהליך", והסיבה לדחייה רק בכרטיס המלא */
+  const rejected = licenseState?.appeal?.status === 'rejected';
+  card.classList.toggle('is-away', !licenseCardAsked && !rejected && dashView === 'agent' && !navAtHome());
 }
 function revealLicenseCard(){
   licenseCardAsked = true;
@@ -36717,13 +36734,14 @@ function navAssistants(rail){
    החיבור, שמסביר מה חסר ובאנדרואיד מציע גם את הוואטסאפ הרגיל. */
 function openGabrielaChat(){
   const phone = currentAgent && String(currentAgent.phone || '').trim();
-  if (!phone || !assistantTierOk()){ gotoSection('accWhatsapp'); return; }
+  // באנדרואיד בלי בחירה קודמת - לכרטיס, שבו בוחרים ביזנס או רגיל
+  if (!phone || !assistantTierOk() || (IS_ANDROID && !assistantWaPkg())){ gotoSection('accWhatsapp'); return; }
   openAssistantWa('');
 }
 /* אנדרואיד - וואטסאפ ביזנס ישירות (intent:// בלשונית חדשה משאיר לשונית
    ריקה), אחרת wa.me בלשונית חדשה */
 function openAssistantWa(text){
-  const url = assistantWaUrl(text);
+  const url = assistantWaUrl(text, assistantWaPkg() || undefined);
   if (IS_ANDROID) location.href = url;
   else window.open(url, '_blank', 'noopener');
 }
