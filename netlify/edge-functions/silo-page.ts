@@ -359,7 +359,13 @@ export function inject(html: string, page: Page, rows: Row[], extras: Extras = {
     .replace(/(<meta property="og:image" content=")[^"]*(">)/, (_m, a, b) => `${a}${attr(SITE + "/" + og.src)}${b}`)
     .replace(/(<meta property="og:image:width" content=")[^"]*(">)/, (_m, a, b) => `${a}${og.width}${b}`)
     .replace(/(<meta property="og:image:height" content=")[^"]*(">)/, (_m, a, b) => `${a}${og.height}${b}`)
-    .replace(/<\/head>/i, () => `${preload}\n${compact ? COMMERCIAL_ASSETS : ""}${marketHint(city.home, view.market)}${S.scripts(view, rows, SITE)}\n</head>`);
+    .replace(/<\/head>/i, () => `${preload}\n${compact ? COMMERCIAL_ASSETS : ""}${marketHint(city.home, view.market)}${S.scripts(view, rows, SITE)}\n</head>`)
+    .replace(
+      /(<div class="lead-toggle" id="buyDealToggle" role="group" aria-label="סוג החיפוש">\s*)<button type="button" class="active" data-buy-deal="sale">לקנייה<\/button>\s*<button type="button" data-buy-deal="rent">להשכרה<\/button>/,
+      (_m, open) => page.deal === "rent"
+        ? open + '<button type="button" data-buy-deal="sale">לקנייה</button>\n                <button type="button" class="active" data-buy-deal="rent">להשכרה</button>'
+        : open + '<button type="button" class="active" data-buy-deal="sale">לקנייה</button>\n                <button type="button" data-buy-deal="rent">להשכרה</button>',
+    );
 }
 
 export default async function handler(request: Request, context: Context) {

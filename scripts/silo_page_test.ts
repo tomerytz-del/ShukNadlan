@@ -150,6 +150,10 @@ function ldBlocks(html: string): Record<string, unknown>[] {
     && crumbs?.itemListElement[1]?.name === "עפולה"
     && crumbs?.itemListElement[1]?.item === SITE + "/afula");
   check("התראה", html.includes("קבלו התראה") && html.includes("data-land-alert"));
+  const houseFilters = (html.split('aria-label="סינון מהיר"')[1] || "").split("</nav>")[0];
+  const saleChip = (houseFilters.match(/<a href="\/afula\/דירות-למכירה"[^>]*>/) || [""])[0];
+  check("בתים: צ'יפ לקנייה בלי aria-current", saleChip.includes('href="/afula/דירות-למכירה"') && !saleChip.includes("aria-current"));
+  check("בתים: התראה נשארת על לקנייה", html.includes('class="active" data-buy-deal="sale"') && !html.includes('class="active" data-buy-deal="rent"'));
   check("בלי שמירה", !html.includes("land-save") && !html.includes("שמור נכס"));
   check("תג ירד מחיר", html.includes('class="land-badge">ירד מחיר'));
   check("תג חדש", html.includes('class="land-badge">חדש'));
@@ -265,6 +269,8 @@ resetLastGood();
   check("3 חדרים: צ'יפ 4 ו-5 אל דף הנחיתה", filters.includes('href="/afula/דירות-4-חדרים"')
     && filters.includes('href="/afula/דירות-5-חדרים"')
     && !filters.includes("rooms=4") && !filters.includes("rooms=5"));
+  const roomSaleChip = (filters.match(/<a href="\/afula\/דירות-למכירה"[^>]*>/) || [""])[0];
+  check("3 חדרים: צ'יפ לקנייה בלי aria-current", roomSaleChip.includes('href="/afula/דירות-למכירה"') && !roomSaleChip.includes("aria-current"));
   check("3 חדרים נשאר שוויון", urls.some((u) => u.includes("/properties?") && u.includes("rooms=eq.3") && !u.includes("rooms=gte.")));
 }
 
@@ -557,6 +563,11 @@ resetLastGood();
   check("דירות למכירה: JSON-LD", types.includes("CollectionPage") && types.includes("BreadcrumbList") && types.includes("ItemList") && types.includes("FAQPage"));
   check("דירות למכירה: קישור לנכס", html.includes('href="/property?id=apt-1"'));
   check("דירות למכירה: שאילתת מכירה", urls.some((u) => u.includes("/properties?") && u.includes("deal_type=eq.sale")));
+  const saleFilters = (html.split('aria-label="סינון מהיר"')[1] || "").split("</nav>")[0];
+  const saleSelf = (saleFilters.match(/<a href="\/afula\/דירות-למכירה"[^>]*>/) || [""])[0];
+  check("דירות למכירה: צ'יפ לקנייה הוא העמוד", saleSelf.includes('aria-current="page"'));
+  check("דירות למכירה: התראה על לקנייה", html.includes('class="active" data-buy-deal="sale"') && !html.includes('class="active" data-buy-deal="rent"'));
+  check("דירות למכירה: טווח בלי לחודש", !html.includes("לחודש"));
 }
 
 {
@@ -602,6 +613,13 @@ resetLastGood();
     && filters.includes("/afula/דירות-להשכרה")
     && filters.includes("deal=rent")
     && !filters.includes("מיליון"));
+  const rentSelf = (filters.match(/<a href="\/afula\/דירות-להשכרה"[^>]*>/) || [""])[0];
+  const rentSaleChip = (filters.match(/<a href="\/afula\/דירות-למכירה"[^>]*>/) || [""])[0];
+  check("דירות להשכרה: aria-current רק על להשכרה", rentSelf.includes('aria-current="page"') && !rentSaleChip.includes("aria-current"));
+  const rentSeo = (html.split('class="land-seo"')[1] || "").split("</section>")[0];
+  check("דירות להשכרה: טווח המחיר לחודש", rentSeo.includes("המחיר הוא") && rentSeo.includes("לחודש"));
+  check("דירות להשכרה: התראה נפתחת על להשכרה", html.includes('class="active" data-buy-deal="rent"')
+    && html.includes('data-buy-deal="sale"') && !html.includes('class="active" data-buy-deal="sale"'));
 }
 
 {

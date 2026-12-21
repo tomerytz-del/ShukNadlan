@@ -770,8 +770,9 @@
     var rentPage = page.deal === "rent";
     var saleLanding = cityOf(page).slug === "afula" ? "/afula/דירות-למכירה" : searchHref(page, { deal: "sale" });
     var rentLanding = cityOf(page).slug === "afula" ? "/afula/דירות-להשכרה" : searchHref(page, { deal: "rent" });
-    html += chip(saleLanding, "<span>לקנייה</span>", !rentPage);
-    html += chip(rentLanding, "<span>להשכרה</span>", rentPage);
+    /* aria-current רק כשהצ'יפ מצביע על העמוד הנוכחי, לא על דף המכירה או ההשכרה של עיר אחרת. */
+    html += chip(saleLanding, "<span>לקנייה</span>", page.path === saleLanding);
+    html += chip(rentLanding, "<span>להשכרה</span>", page.path === rentLanding);
     if (rentPage) {
       html += chip(searchHref(page, { maxPrice: "3000" }), "<span>עד</span>" + bdi("3,000"), false);
       html += chip(searchHref(page, { maxPrice: "4000" }), "<span>עד</span>" + bdi("4,000"), false);
@@ -1154,6 +1155,7 @@
       var range = lo === hi
         ? bdi(escapeHtml(lo))
         : "מ-" + bdi(escapeHtml(lo)) + " עד " + bdi(escapeHtml(hi));
+      if (page.deal === "rent") range += " לחודש";
       bits.push(scope + " המחיר " + (lo === hi ? "הוא " : "נע ") + range);
     }
     return bits.join(". ");
