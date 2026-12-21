@@ -110,6 +110,10 @@ test("roomKind: מרפסת שירות אינה מרפסת, ב.ש הם שירות
   assert.equal(roomKind("ב.ש"), "wc");
   assert.equal(roomKind("ח.שינה הורים"), "master");
   assert.equal(roomKind("חדר"), "bedroom");
+  // "חדר שירות" הוא חדר כביסה: כחדר שינה השדרוג הוסיף לו מיטה (21.12.2026)
+  assert.equal(roomKind("חדר שירות"), "laundry");
+  assert.equal(roomKind("חדר שירותים"), "wc");
+  assert.equal(roomKind("חדר שירותי אורחים"), "wc");
 });
 
 // סלון 0-600 על 0-400, וחדר שינה 600-900 מתחתיו מימין; דלת בקיר ביניהם
@@ -152,6 +156,21 @@ test("בלי קיר בגבול: מעבר פתוח באמצע הקטע", () => {
   const p = planShots(m, { scale: 1 });
   const k = p.shots.find((s) => s.id === "kitchen")!;
   assert.deepEqual([k.links[0].x, k.links[0].y], [600, 200]);
+});
+
+test("נקודה בתוך אסלה זזה לנקודה הפנויה הקרובה, 35 ס\"מ מהקיר; שולחן נמוך במרכז פינה אינו מכשול", () => {
+  // החדר 600-900 x 0-400, ומרכזו (750, 200). אסלה שם: המצלמה עמדה עליה בפנטהאוז ב-my city (21.12.2026)
+  const m = small({ rooms: [
+    { id: "living1", name: "סלון", f: "tile", r: [[0, 0, 600, 400]] },
+    { id: "bath1", name: "ח.רחצה", f: "wet", r: [[600, 0, 900, 400]] },
+  ], furniture: [["toilet", 750, 200, 0], ["coffeeR", 300, 200, 0]] });
+  const shots = planShots(m, { scale: 1 }).shots;
+  const b = shots.find((s) => s.id === "bath")!, l = shots.find((s) => s.id === "living")!;
+  assert.ok(Math.abs(b.x - 750) > 20 + 25 || Math.abs(b.y - 200) > 30 + 25, `${b.x},${b.y}`);
+  assert.ok(b.x >= 635 && b.x <= 865 && b.y >= 35 && b.y <= 365);
+  assert.deepEqual([l.x, l.y], [300, 200]);
+  assert.deepEqual(b.fx, ["toilet"]);
+  assert.deepEqual(l.fx, ["coffeeR"]);
 });
 
 test("נקודה על מיטה זזה 70 ס\"מ פנימה מהדלת ו-35 לצד מרכז החדר", () => {
@@ -270,6 +289,16 @@ test("העובדות: מה רואים דרך כל פתח, והמראה בחדר�
   assert.match(roomNotes(byId.get("hall")!, all), /guest toilet \(it has no window/);
   assert.doesNotMatch(roomNotes(byId.get("hall")!, all), /bedroom-wing corridor \(/);
   assert.match(roomNotes(byId.get("bath")!, all), /above the basin is a MIRROR/);
+  // הרהיטים מהמודל: חדר ריק נשאר ריק, ומראה רק מעל כיור שקיים (21.12.2026); עבודה ישנה בלי fx - כמו קודם
+  const bathShot = byId.get("bath")!;
+  assert.match(roomNotes({ ...bathShot, fx: ["sink", "toilet", "tub"] }, all), /exactly: one basin with a vanity, one toilet, one bathtub\./);
+  const empty = roomNotes({ ...bathShot, fx: [] }, all);
+  assert.match(empty, /EMPTY in the render/);
+  assert.doesNotMatch(empty, /above the basin/);
+  assert.doesNotMatch(roomNotes({ ...bathShot, fx: ["toilet"] }, all), /above the basin/);
+  assert.match(roomNotes({ ...bathShot, fx: ["chair", "chair", "table"] }, all), /exactly: 2 chairs, one dining table\./);
+  assert.match(roomNotes({ ...bathShot, fx: undefined }, all), /above the basin is a MIRROR/);
+  assert.doesNotMatch(promptFor("wc", "עפולה"), /basin|sanitary/);
   assert.doesNotMatch(roomNotes(byId.get("master")!, all), /above the basin/);
   // מרפסת פתוחה עם מעקה, שהגישה אליה בדלת ציר: אסור לומר "בלי מעקה" (סקירת #1687)
   assert.equal(byId.get("service")!.openings.r, 0);

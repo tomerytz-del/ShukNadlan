@@ -15,6 +15,8 @@
 //     (מסדרון ואגף השינה), וסוויטה מצולמת מהחלק שרואה גם את הכניסה וגם את המקלחת.
 //   * נקודה שנופלת על מיטה זזה אל הדלת: 70 ס"מ פנימה ו-35 ס"מ לצד מרכז החדר. במרכז החדר
 //     המצלמה עומדת בתוך המיטה, והפנורמה נראית כמו שמיכה ענקית.
+//   * נקודה שעדיין נופלת בתוך רהיט (אסלה, כיור, ארון) זזה לנקודה הפנויה הקרובה בתוך החלל, 35 ס"מ לפחות מהקיר
+//     ו-25 ס"מ מכל רהיט. בפנטהאוז ב-my city המודל הניח אסלה על מרכז החדר, והמצלמה עמדה עליה (21.12.2026).
 //   * כיוון הפתיחה הוא מהפתח שממנו נכנסים אל הנקודה, כלומר אל תוך החדר. בחלל הראשון - אל
 //     הפתח הרחב ביותר החוצה (הזזה למרפסת או חלון).
 //   * תגית יושבת על הפתח ולא על מרכז החדר הבא: yaw = atan2(dx, -dy), כש-dx מזרחה ו-dy דרומה
@@ -44,6 +46,9 @@ export type Shot = {
   /** הפתחים בקירות החלל: חלונות, דלתות והזזות, ו-r: מעקות על גבול החלל. שלב 4 אומר אותם למודל, כדי שלא ימציא
    *  חלון. r נוסף ב-19.12.2026: עבודה שצולמה לפניו אין לה אותו, וחסר נקרא "לא ידוע" ולא "אין מעקה" */
   openings: { w: number; d: number; s: number; r?: number };
+  /** סוגי הרהיטים שבחלל (furniture[0] במודל, ממוין, עם כפילויות), כדי ששלב 4 יגיד למודל מה יש ומה אין: חדר רחצה
+   *  ריק במודל קיבל אסלה, כיור ומראה (21.12.2026). חסר בעבודה ישנה - "לא ידוע", ולא "ריק" */
+  fx?: string[];
 };
 export type ShotPlan = {
   shots: Shot[];
@@ -63,6 +68,8 @@ const KIND_RULES: [RegExp, Kind][] = [
   [SERVICE_BALCONY, "service"],
   [/מרפסת|גינה|גג/, "balcony"],
   [/ממ"?ד|ממ״ד|מרחב\s*מוגן/, "mamad"],
+  // "חדר שירות" הוא חדר כביסה, לא חדר שינה: לפני הכלל הזה "חדר" תפס אותו, והשדרוג הוסיף מיטה (21.12.2026)
+  [/חדר\s*שירות(?!ים|י)/, "laundry"],
   [/ב\.\s*ש|שירותי|שירותים|wc/i, "wc"],
   [/כביסה/, "laundry"],
   [/רחצה|אמבט|מקלחת/, "bath"],
@@ -164,15 +171,42 @@ function visible(p: [number, number], q: [number, number], walls: Wall[], solids
   return true;
 }
 
-function bedHit(model: PlanModel, x: number, y: number, scale: number): boolean {
-  const pad = 30 / scale;
+/** רוחב ועומק ברירת מחדל בס"מ, כמו CAT ב-assets/plan3d.js. מה שאינו כאן (שטיח, שמשייה, דמות) אינו מכשול למצלמה */
+const FURN_CM: Record<string, [number, number]> = {
+  bed2: [160, 200], bed1: [90, 200], sofa: [220, 95], arm: [85, 85], coffee: [100, 60], coffeeR: [90, 90], table: [240, 100],
+  chair: [44, 44], wardrobe: [200, 60], desk: [140, 60], tv: [200, 40], island: [270, 90], kitchen: [300, 65], plant: [50, 50],
+  lamp: [40, 40], tub: [170, 75], toilet: [40, 60], sink: [60, 48], shower: [100, 90], osofa: [220, 90], otable: [220, 90],
+  ochair: [48, 48], lounger: [70, 190], planter: [90, 40], pool: [310, 555],
+};
+
+/** הנקודה בתוך רהיט (ועוד pad ס"מ מסביב); only מצמצם לסוגים */
+function furnHit(model: PlanModel, x: number, y: number, scale: number, padCm: number, only?: RegExp): boolean {
+  const pad = padCm / scale;
   return model.furniture.some((f) => {
-    if (!/^bed/.test(f[0])) return false;
-    const wide = f[4] ?? (f[0] === "bed1" ? 90 : 160), long = f[5] ?? 200;
+    const cm = FURN_CM[f[0]];
+    if (!cm || (only && !only.test(f[0]))) return false;
+    const wide = f[4] ?? cm[0], long = f[5] ?? cm[1];
     const rot = ((f[3] % 180) + 180) % 180 === 90;
     const hw = (rot ? long : wide) / scale / 2, hh = (rot ? wide : long) / scale / 2;
     return Math.abs(x - f[1]) <= hw + pad && Math.abs(y - f[2]) <= hh + pad;
   });
+}
+const bedHit = (model: PlanModel, x: number, y: number, scale: number) => furnHit(model, x, y, scale, 30, /^bed/);
+
+/** הנקודה הפנויה הקרובה בתוך החלקים: 35 ס"מ מהקירות, 25 ס"מ מכל רהיט, לא בתוך גוש. null - אין */
+function freeSpot(model: PlanModel, rs: Rect[], x: number, y: number, scale: number): [number, number] | null {
+  const inset = 35 / scale, step = 5 / scale;
+  let best: [number, number] | null = null, bd = Infinity;
+  for (const r of rs) {
+    for (let px = r[0] + inset; px <= r[2] - inset; px += step) {
+      for (let py = r[1] + inset; py <= r[3] - inset; py += step) {
+        const d = Math.hypot(px - x, py - y);
+        if (d >= bd || furnHit(model, px, py, scale, 25) || model.solids.some((q) => inRect(q, px, py))) continue;
+        best = [px, py]; bd = d;
+      }
+    }
+  }
+  return best;
 }
 
 /** ס"מ לפיקסל של התוכנית, עם אותה ברירת מחדל בכל מי שמחשב מרחקים מהנקודות (planShots, doorWindows) */
@@ -339,6 +373,18 @@ export function planShots(model: PlanModel, settings: { scale?: number; start?: 
     }
   }
 
+  // 6א. נקודה שעדיין על רהיט (אסלה במרכז חדר רחצה קטן) - לנקודה הפנויה הקרובה בחלל
+  for (const d of order) {
+    const dr = drafts[d];
+    // הטריגר: בתוך הרהיט עצמו. לא שולחן נמוך במרכז פינת ישיבה - משם מצלמים את הפינה (המרפסת בפיילוט של דירה 19),
+    // ולא מיטה - כלל 6 כבר הציב את הנקודה ליד הדלת, על קצה המיטה בכוונה
+    if (!furnHit(model, dr.x, dr.y, scale, 0, /^(?!coffee|bed)/)) continue;
+    // רק בתוך החלק שבו הנקודה יושבת: מה שהיא מכסה נקבע ממנה, וחלק אחר (או מאחורי גוש) לא נבדק שוב
+    const own = spaces[dr.space].pieces.find((k) => inRect(pieces[k].r, dr.x, dr.y)) ?? dr.piece;
+    const spot = freeSpot(model, [pieces[own].r], dr.x, dr.y, scale);
+    if (spot) [dr.x, dr.y] = spot;
+  }
+
   // 7. מזהים, כותרות, כיוון פתיחה ושטח
   const ids = new Map<number, string>(), titles = new Map<number, string>();
   const used = new Map<string, number>();
@@ -397,6 +443,7 @@ export function planShots(model: PlanModel, settings: { scale?: number; start?: 
       links: adj[d].map((e) => ({ to: ids.get(e.to) as string, x: Math.round(e.x), y: Math.round(e.y), yaw: yawTo(dr.x, dr.y, e.x, e.y) }))
         .filter((l) => l.to),
       openings: spaceOpenings(sp.pieces.map((k) => pieces[k].r), model.walls, TOL),
+      fx: model.furniture.filter((f) => sp.pieces.some((k) => inRect(pieces[k].r, f[1], f[2]))).map((f) => f[0]).sort(),
     };
   });
   // חלל שאחת הנקודות שלו לא הושגה נחשב לא מושג: נקודה לא נעלמת בשקט
