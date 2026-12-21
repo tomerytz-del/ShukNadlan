@@ -31807,6 +31807,15 @@ const NAV_GROUPS = [
       sub:'ההדרכה וההטמעה של הסוכנים' },
   ]},
   { key:'grow', label:'צמיחה', icon:'chart', items:[
+    /* המיתוג של הסוכן/ת ושל המשרד במסך אחד עם לשוניות (21.12.2026). עד אז
+       "הפרופיל שלי" היה בתפריט הפרופיל ו"דף המשרד" תחת "ניהול המשרד". דף המשרד
+       והביקורות יושבים ב-#managerBrandingSection, ולכן סוכן/ת רואה רק את הדף
+       שלו/ה, בלי לשוניות ובשם soloLabel.
+       ‏badge: המונה של השורה הוא הביקורות שממתינות. ‏forManager: נשארת גם
+       למנהל/ת שאינו/ה סוכן/ת פעיל/ה (navGroupsForView). */
+    { acc:'accProfile', label:'הדפים שלי באתר', soloLabel:'הדף שלי באתר', icon:'brush', tab:'more',
+      also:['accBranding', 'accReviews'], tabs:true, badge:'accReviews', forManager:true,
+      tabLabels:{ accProfile:'הדף שלי', accBranding:'דף המשרד', accReviews:'ביקורות' } },
     /* הגרף נשאר בפנים, ומעליו הדשבורד האישי (assets/crm-my-dashboard.js).
        לכל סוכן/ת, ולכן מחוץ ל-#managerSection */
     { acc:'accMyDashboard', label:'הדשבורד שלי', icon:'chart', tab:'more' },
@@ -31824,16 +31833,11 @@ const NAV_GROUPS = [
     { acc:'accTeamLeads',     label:'לידים בצוות',   icon:'inbox', tab:'more' },
     { acc:'accTeamAgents',    label:'הסוכנים בצוות', icon:'users', tab:'more' },
   ]},
-  /* כל הקבוצה יושבת ב-#managerSection / #managerBrandingSection, ולכן
-     navAccVisible מציג אותה למנהל/ת משרד בלבד - בלי לשכפל כאן את בדיקת
-     התפקיד. ‏accBranding עבר לכאן מתפריט הפרופיל: עיצוב דף המשרד הוא ניהול
-     ולא הגדרה אישית. */
+  /* כל הקבוצה יושבת ב-#managerSection, ולכן navAccVisible מציג אותה למנהל/ת
+     משרד בלבד - בלי לשכפל כאן את בדיקת התפקיד. דף המשרד - ב"הדפים שלי באתר". */
   { key:'manage', label:'ניהול המשרד', icon:'gauge', items:[
     { acc:'accOfficeDashboard', label:'דאשבורד המשרד', icon:'gauge', tab:'more' },
     { acc:'accTeam',     label:'צוותים וסוכנים', icon:'users', tab:'more' },
-    /* הביקורות הן סעיף בדף המשרד (סעיף 2.0); המונה של הממתינות על השורה */
-    { acc:'accBranding', label:'דף המשרד', icon:'brush', tab:'more',
-      also:['accReviews'], sub:'כולל ביקורות לקוחות' },
     { acc:NAV_CFIELDS,   label:'שדות לקוחות המשרד', icon:'users', tab:'more',
       sub:'שדות משלכם בכרטיס הלקוח/ה' },
   ]},
@@ -31845,7 +31849,6 @@ const NAV_GROUPS = [
   { key:'account', label:'הגדרות חשבון', icon:'cog', placement:'profile', items:[
     /* "ההגדרות שלי" (docs/crm-settings.md): ה-id נשאר accPrefs, כי העדפות
        הלידים יושבות שם וכל הקישורים אליהן (מדריך ההתחלה, המנטור) ממשיכים */
-    { acc:'accProfile',       label:'הפרופיל שלי',       icon:'user',     tab:'more', section:'account' },
     { acc:'accPrefs',         label:'ההגדרות שלי',       icon:'cog',      tab:'more', section:'account' },
     { acc:'accWallet',        label:'מנוי וארנק',        icon:'wallet',   tab:'more', section:'account' },
     { acc:'accNotifPrefs',    label:'התראות והודעות',    icon:'bell',     tab:'more', section:'work' },
@@ -32014,7 +32017,15 @@ function navItemTarget(item){
 /* המונה של שורה בניווט. שורה מאוחדת מציגה רק את מונה הראשית: המונה של
    משרדי השת״פ הוא "3 מתוך 10" ואינו סכום של שום דבר. */
 function navItemCount(item){
-  return accCountOf(navItemTarget(item));
+  return accCountOf(navItemCountAcc(item));
+}
+/* ‏badge: המונה של השורה הוא של לשונית מסוימת ולא של הראשית */
+function navItemCountAcc(item){
+  return item.badge && navAccVisible(item.badge) ? item.badge : navItemTarget(item);
+}
+/* ‏soloLabel: השם כשרק הראשית גלויה, כלומר כשאין לשוניות */
+function navItemLabel(item){
+  return item.soloLabel && !(item.also || []).some(navAccVisible) ? item.soloLabel : item.label;
 }
 
 function navItemIsActive(item){
@@ -32105,10 +32116,10 @@ function navGroupsForView(){
   const admin = dashView === 'admin';
   let groups = NAV_GROUPS
     .filter(g => !!g.adminOnly === admin && !g.placement)
-    .map(g => ({ key:g.key, label:g.label, short:g.short, icon:g.icon, open:!!g.open, items:g.items.filter(navItemVisible) }));
+    .map(g => ({ key:g.key, label:g.label, short:g.short, icon:g.icon, open:!!g.open, items:g.items.filter(navItemVisible).map(it => it.soloLabel ? { ...it, label:navItemLabel(it) } : it) }));
   if (!admin && navIsManager() && !navIsActiveAgent()){
     groups = groups.map(g => NAV_PERSONAL_GROUPS.has(g.key)
-      ? { ...g, items:g.items.filter(navIsHomeItem) } : g);
+      ? { ...g, items:g.items.filter(it => navIsHomeItem(it) || it.forManager) } : g);
   }
   return groups.filter(g => g.items.length);
 }
@@ -32165,7 +32176,7 @@ function sideRailSet(on){
 
 function sideNavItem(item, rail){
   const count = navItemCount(item);
-  const hot = count > 0 && navAccHot(navItemTarget(item));
+  const hot = count > 0 && navAccHot(navItemCountAcc(item));
   const on = navItemIsActive(item);
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -32273,7 +32284,7 @@ function renderSideNav(){
     sub.hidden = !open;
 
     const hotSum = group.items.reduce(
-      (sum, it) => sum + (navAccHot(navItemTarget(it)) ? navItemCount(it) : 0), 0);
+      (sum, it) => sum + (navAccHot(navItemCountAcc(it)) ? navItemCount(it) : 0), 0);
 
     const head = document.createElement('button');
     head.type = 'button';
@@ -32586,7 +32597,7 @@ function renderScreenCrumb(){
     + '<span aria-hidden="true">›</span>'
     + (sub ? '<button type="button" class="ui-link screen-crumb-up">' + esc(hit.item.label) + '</button>'
         + '<span aria-hidden="true">›</span><span aria-current="page">' + esc(sub.trim()) + '</span>'
-      : '<span aria-current="page">' + esc(hit.item.label) + '</span>');
+      : '<span aria-current="page">' + esc(navItemLabel(hit.item)) + '</span>');
   el.querySelector('.screen-crumb-home').addEventListener('click', ()=> setNavTab('home'));
   el.querySelector('.screen-crumb-up')?.addEventListener('click', ()=> gotoSection(hit.item.acc));
 }
@@ -36656,7 +36667,7 @@ function navIsHomeItem(item){
    אייקון בית, בלי חץ "המשך לקטגוריה" שאין לו לאן להוביל. */
 function menuItemButton(navItem, side){
   const count  = navItemCount(navItem);
-  const hot    = count > 0 && navAccHot(navItemTarget(navItem));
+  const hot    = count > 0 && navAccHot(navItemCountAcc(navItem));
   const isHome = navIsHomeItem(navItem);
   // בסרגל הצד, שנשאר על המסך, השורה של המסך הפתוח מסומנת
   const on     = side && navItemIsActive(navItem);
@@ -36811,7 +36822,7 @@ function appendMenuGroups(panel, opts){
        "לידים חמים 3" בתוך קבוצה מקופלת הוא בדיוק ההתראה שהמסך הזה נועד
        להבליט. נספרות רק הקטגוריות שמותר להן להיות אדומות (NAV_HOT_ACCS). */
     const hotSum = group.items.reduce(
-      (s, it) => s + (navAccHot(it.acc) ? accCountOf(it.acc) : 0), 0);
+      (s, it) => s + (navAccHot(navItemCountAcc(it)) ? navItemCount(it) : 0), 0);
 
     /* בסרגל הצד: קבוצה פתוחה אם נפתחה (או שהמסך הפתוח בתוכה) ונשארת פתוחה.
        עד 21.10.2026 היא נפתחה לפי navTab, וכל ניווט סגר קבוצה אחת ופתח
@@ -37042,6 +37053,14 @@ function buildProfilePanel(){
       rows.push(profileMenuItem(item.icon, item.label, extra,
         ()=>{ closeProfilePanel(); gotoSection(item.acc); }, danger ? 'is-danger' : ''));
     });
+    /* הפרטים והרישיון עדיין בטופס של "הדף שלי", והאווטאר הוא המקום שבו
+       מחפשים אותם - לכן קיצור לכרטיס עצמו, ולא שורה שנייה של אותו מסך */
+    if (section.key === 'account' && currentAgent){
+      rows.unshift(profileMenuItem('user', 'פרטים ורישיון', '', ()=>{
+        closeProfilePanel();
+        gotoSection('accProfile', 'pfName');
+      }));
+    }
     if (!rows.length) return;
     panel.appendChild(Object.assign(document.createElement('div'),
       { className:'menu-group', textContent: section.label }));
