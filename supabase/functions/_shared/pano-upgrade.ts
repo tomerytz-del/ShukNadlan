@@ -62,7 +62,10 @@ const WET_ROOMS = new Set(["bath", "mbath", "wc"]);
 /** מה שיש בחלל לפי המודל, במילים. בכל ניסיון (הניסוי: הפך 53% ל-78% ברחצה).
  *  `shots` - כל הנקודות של העבודה: מהן נאמר מה רואים דרך כל פתח (shot.links). בלי זה חדר הכביסה קיבל מעקה ונוף
  *  בפתח למרפסת השירות, שבמודל סגורה בקירות (19.12.2026) */
-type NoteShot = Pick<Shot, "id" | "openings" | "links" | "fx">;
+type NoteShot = Pick<Shot, "id" | "openings" | "links" | "fx"> & { room?: string; space?: number };
+/** שתי נקודות באותו חלל (ולכן עם אותו fx). בעבודה בלי space - לפי room, שמכסה רק חלל של חדר אחד */
+const sameSpace = (a: NoteShot, b: NoteShot) =>
+  a.id !== b.id && (a.space !== undefined && b.space !== undefined ? a.space === b.space : !!a.room && a.room === b.room);
 
 /** furniture[0] במודל, במילים. מה שאינו כאן (שטיח, דמות) אינו נאמר */
 const FX_NAMES: Record<string, [string, string]> = {
@@ -75,15 +78,30 @@ const FX_NAMES: Record<string, [string, string]> = {
   osofa: ["outdoor sofa", "outdoor sofas"], otable: ["outdoor table", "outdoor tables"], ochair: ["outdoor chair", "outdoor chairs"],
   lounger: ["sun lounger", "sun loungers"], planter: ["planter", "planters"], pool: ["swimming pool", "swimming pools"],
 };
-/** מה יש בחלל, או שהוא ריק. בעבודה ישנה (בלי fx) לא אומרים כלום */
-function furnitureNote(fx: string[] | undefined): string {
-  if (!fx) return "";
+/** הריהוט במילים ("one desk, 2 chairs"), "" לחלל ריק, ו-undefined לעבודה ישנה (בלי fx) */
+function fxList(fx: string[] | undefined): string | undefined {
+  if (!fx) return undefined;
   const n = new Map<string, number>();
   for (const t of fx) if (FX_NAMES[t]) n.set(t, (n.get(t) ?? 0) + 1);
-  if (!n.size) return "This room is EMPTY in the render: no furniture, no toilet, no basin, no mirror, no bath or shower and no appliance - keep it empty.";
-  const list = [...n].map(([t, k]) => `${k === 1 ? "one" : k} ${FX_NAMES[t][k === 1 ? 0 : 1]}`).join(", ");
+  return [...n].map(([t, k]) => `${k === 1 ? "one" : k} ${FX_NAMES[t][k === 1 ? 0 : 1]}`).join(", ");
+}
+/** מה יש בחלל, או שהוא ריק. בעבודה ישנה (בלי fx) לא אומרים כלום.
+ *  `part` - החלל מצולם מכמה נקודות, ומכאן רואים רק חלק ממנו: הנקודה במסדרון של "סלון, אוכל ומטבח" קיבלה "הריהוט
+ *  כאן הוא בדיוק: ספה, אי, שולחן אוכל", והשדרוג הכניס פינת אוכל ומטבח לפתחי חדרי השינה (ריצה 11, 21.12.2026) */
+function furnitureNote(fx: string[] | undefined, part = false): string {
+  const list = fxList(fx);
+  if (list === undefined) return "";
+  if (part && list) return `This is one part of a larger space that contains at most: ${list}. From this point only some of it, or none of it, is in view: keep exactly the items visible in the render, and never add any of the others to this part or to the rooms beyond its openings.`;
+  if (!list) return "This room is EMPTY in the render: no furniture, no toilet, no basin, no mirror, no bath or shower and no appliance - keep it empty.";
   return `The furniture and fixtures in this room are exactly: ${list}. Do not add any other furniture, fixture, appliance or mirror.`;
 }
+/** מה יש בחלל שמעבר לפתח. בלי זה המסדרון בפנטהאוז קיבל פינת אוכל ומטבח במקום חדר שינה עם שולחן כתיבה, וסלון
+ *  במקום חדר שינה (ריצה 11, 21.12.2026): השם לבדו ("the bedroom") לא עצר את המודל. חלל ריק אינו מתואר כריק:
+ *  מסדרון ריק מוביל לחדרים הלאה, ורואים אותם דרכו */
+function beyondNote(fx: string[] | undefined): string {
+  return fxList(fx) ? `with ${fxList(fx)}` : "";
+}
+const BEYOND_RULE = "Each room seen through an opening keeps exactly the furniture shown in the render (and listed for it, where listed): never turn it into a different kind of room, and never add kitchen, dining, living or bedroom furniture where the render has none.";
 
 /** חלל שאין ממנו מבט החוצה: בלי חלון, בלי הזזה, ובחלל פתוח גם בלי מעקה (r === 0; עבודה ישנה בלי r - לא ידוע,
  *  ולכן לא). הכלל האחד ל-roomNotes (מה אומרים למודל) ול-doorWindows (מה בודקים בתמונה) */
@@ -108,7 +126,11 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
     // סימנה את חדר הכביסה בשתי ריצות (103 ו-80, 20.12.2026)
     const plain = "its walls stay plain, smooth and evenly lit exactly as in the render, with no added texture, pattern, sun patch or object";
     const what = ROOMS[kind].outdoor ? `it is enclosed by solid walls: no railing and no view, only open sky above; ${plain}` : `it has no window: only its solid walls are visible, no view; ${plain}`;
-    next.push(`the ${ROOMS[kind].name}${closed ? ` (${what})` : ""}`);
+    // חלל שמצולם מכמה נקודות (סלון עם מסדרון): מהפתח רואים רק חלק ממנו, ורשימת כל הריהוט שלו הייתה מזמינה מטבח
+    // בפתח של חדר שינה. רק השם, והכלל שאחרי הרשימה
+    const parted = shots.some((t) => sameSpace(t, to));
+    const notes = [parted ? "" : beyondNote(to.fx), closed ? what : ""].filter(Boolean).join("; ");
+    next.push(`the ${ROOMS[kind].name}${notes ? ` (${notes})` : ""}`);
   }
   // חלל פתוח: האם יש מעקה על הגבול. בלי r (עבודה ישנה) - לא אומרים דבר
   const out = ROOMS[me].outdoor && o.r !== undefined
@@ -122,8 +144,9 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
     o.s ? `It has ${count(o.s, "glass sliding door", "glass sliding doors")}.` : "",
     o.d ? `It has ${count(o.d, "door or doorway", "doors or doorways")}; through a doorway the next room stays as it is in the render.` : "",
     next.length ? `Through its doors and openings you see: ${next.join("; ")}.` : "",
+    next.length && shots.some((t) => t.fx) ? BEYOND_RULE : "",
     "Every other wall area is a solid wall, also at the left and right edges of the panorama.",
-    furnitureNote(shot.fx),
+    furnitureNote(shot.fx, shots.some((t) => sameSpace(t, shot))),
     // המראה רק מעל כיור שקיים: בעבודה ישנה (בלי fx) כמו קודם
     WET_ROOMS.has(me) && (!shot.fx || shot.fx.includes("sink"))
       ? "The rectangle above the basin is a MIRROR: it stays a mirror with a soft reflection of this same room, never a window and never a view outside; a cabinet stays a cabinet."
