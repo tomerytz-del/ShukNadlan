@@ -980,6 +980,9 @@
       .map(function (x) { return x.p; });
   }
 
+  /* ‏ה-ItemList באותו סדר של הכרטיסים הגלויים. מסחרי מצייר בסדר השאילתה (‏cmRender). */
+  function ldOrder(page, rows) { return isCm(page) ? listOf(rows) : recOrder(rows); }
+
   function cards(rows) {
     var list = recOrder(rows).slice(0, 9);
     if (!list.length) return "";
@@ -1679,7 +1682,7 @@
     var c = cityOf(page);
     /* collection מקודד. דף חדרים בעפולה נשאר בכתובת הגלויה, כמו 3 חדרים. */
     var url = page.collection ? publicUrl(site, page.path) : (site + page.path);
-    var list = listOf(rows);
+    var list = ldOrder(page, rows);
     var qa = faqs(page);
     var main = [];
     for (var q = 0; q < qa.length; q++) {
@@ -1740,7 +1743,7 @@
   function jsonLd(page, rows, site) {
     if (page && (page.collection || page.schema === "collection")) return collectionJson(page, rows, site);
     var url = site + page.path;
-    var list = listOf(rows);
+    var list = ldOrder(page, rows);
     var web = {
       "@context": "https://schema.org",
       "@type": "CollectionPage",

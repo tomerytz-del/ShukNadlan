@@ -735,6 +735,16 @@ resetLastGood();
     && html.includes('data-ssr="1"') && html.includes("hood-guide-link") && !html.includes("noindex"));
 }
 
+{
+  /* הסדר של דף הבית: מודעה עם תמונה לפני מודעה בלי (p2 בלי תמונה מהאחסון שלנו), וספירה 0 לא מוצגת */
+  const H = (globalThis as unknown as { ShukHood: { render: (d: unknown) => string } }).ShukHood;
+  const html = H.render({ ...HOOD, city_slug: "afula", slug: "גבעת-המורה",
+    siblings: [{ name: "אזור בתכנון", slug: "b1", props: 0 }, { name: "מרכז העיר", slug: "מרכז-העיר", props: 3 }] });
+  const ids = [...html.matchAll(/property\?id=(p\d)/g)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i).join(",");
+  check("דף שכונה: מודעה עם תמונה קודם (" + ids + ")", ids === "p1,p3,p2");
+  check("שכונות סמוכות: בלי · 0, ועם · 3", !/אזור בתכנון <span>· 0/.test(html) && /מרכז העיר <span>· 3<\/span>/.test(html));
+}
+
 if (failed) {
   console.error(`\n${failed} בדיקות נכשלו`);
   process.exit(1);

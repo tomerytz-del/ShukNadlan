@@ -138,6 +138,9 @@ function serverRows(page) {
   const ssr = S.render(S.pageOf("/afula/דירות-למכירה"), X.sortRows(P, "new").map((p) => ({ ...p, deal_type: "sale", city: "עפולה", price: 1000000, title: p.id })), {});
   const order = [...ssr.matchAll(/property\?id=([\w-]+)/g)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i).join(",");
   check("השרת מצייר באותו סדר כמו מומלצים", order.startsWith(ids("rec")), order);
+  const ld = S.jsonLd(S.pageOf("/afula/דירות-למכירה"), X.sortRows(P, "new"), "https://shuknadlan.co.il");
+  const ldIds = JSON.stringify(ld).match(/property\?id=[\w-]+/g).map((u) => u.split("=")[1]).filter((v, i, a) => a.indexOf(v) === i).join(",");
+  check("ה-ItemList באותו סדר כמו הכרטיסים", ldIds === ids("rec"), ldIds);
 }
 
 {
