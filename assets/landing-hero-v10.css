@@ -57,4 +57,12 @@ body.land-page .land-hero .land-chips li:not(:last-child)::after { content: "·"
   body.land-page .land-filters[aria-label="סינון מהיר"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; overflow: visible; scroll-snap-type: none; }
   body.land-page .land-filters[aria-label="סינון מהיר"] a { justify-content: center; min-width: 0; padding: 0 6px; font-size: 13.5px; text-align: center; }
 }
+/* ובמחשב - רשת של עמודות שוות. ב-flex-wrap מספר השורות תלוי ברוחב הטקסט, ו-11 גלולות (דירות 3 חדרים,
+   1280) היו שתי שורות בגופן הגיבוי ואחת ב-Heebo: הסרגל והמודעות קפצו 52px ‏(CLS 0.39, ‏21.12.2026).
+   ברשת מספר השורות נקבע ממספר הגלולות ורוחב הדף בלבד. 104px מחזיק את "עד 2.5 מיליון" גם בגופן הגיבוי,
+   ותשע גלולות עדיין נכנסות בשורה אחת ברוחב התוכן של המחשב (1084px). שם ארוך יותר נשבר בתוך הגלולה. */
+@media (min-width: 760px) {
+  body.land-page .land-filters[aria-label="סינון מהיר"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+  body.land-page .land-filters[aria-label="סינון מהיר"] a { justify-content: center; min-width: 0; padding: 4px 8px; white-space: normal; text-align: center; line-height: 1.2; }
+}
 body.land-page .land-filters a { font-weight: 600; }
