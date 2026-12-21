@@ -556,6 +556,60 @@ resetLastGood();
     && !u.includes("rooms=eq.")));
   check("דירות למכירה: JSON-LD", types.includes("CollectionPage") && types.includes("BreadcrumbList") && types.includes("ItemList") && types.includes("FAQPage"));
   check("דירות למכירה: קישור לנכס", html.includes('href="/property?id=apt-1"'));
+  check("דירות למכירה: שאילתת מכירה", urls.some((u) => u.includes("/properties?") && u.includes("deal_type=eq.sale")));
+}
+
+{
+  const RENT = SITE + "/afula/" + encodeURIComponent("דירות-להשכרה");
+  const row = { ...ROWS[1], id: "rent-1", title: "דירת 3 חדרים", property_type: "דירה", deal_type: "rent", price: 3200, rooms: 3 };
+  const res = await run(RENT, 200, [row]);
+  const html = await res.text();
+  const blocks = ldBlocks(html);
+  const types = blocks.map((b) => b["@type"]);
+  check("דירות להשכרה: 200 בלי noindex", res.status === 200 && html.includes('data-ssr="1"') && !/noindex/.test(html));
+  check("דירות להשכרה: כותרת ו-H1", html.includes("<title>דירות להשכרה בעפולה | שוק נדל״ן</title>")
+    && html.includes('<h1 id="siloH1">דירות להשכרה בעפולה</h1>'));
+  check("דירות להשכרה: canonical עצמי", html.includes('<link rel="canonical" href="https://shuknadlan.co.il/afula/דירות-להשכרה">'));
+  check("דירות להשכרה: פתיח ותיאור", html.includes("דירות להשכרה בעפולה מיועצי הנדל״ן והמשרדים בעיר. בכל מודעה מופיעים שכר הדירה, הגודל והתמונות.")
+    && html.includes("דירות להשכרה בעפולה מיועצי הנדל״ן והמשרדים בעיר, עם שכר דירה, גודל ומיקום, מעבר לפי שכונה ופנייה ישירה דרך האתר."));
+  check("דירות להשכרה: שאילתת השכרה", urls.some((u) => u.includes("/properties?")
+    && u.includes("city=eq." + encodeURIComponent("עפולה"))
+    && u.includes("deal_type=eq.rent")
+    && u.includes("property_type=in.")
+    && u.includes(encodeURIComponent("דירה"))
+    && !u.includes("deal_type=eq.sale")
+    && !u.includes("rooms=eq.")));
+  check("דירות להשכרה: JSON-LD", types.includes("CollectionPage") && types.includes("BreadcrumbList") && types.includes("ItemList") && types.includes("FAQPage"));
+  const rentFaq = blocks.find((b) => b["@type"] === "FAQPage") as { mainEntity?: { name: string; acceptedAnswer: { text: string } }[] } | undefined;
+  check("דירות להשכרה: FAQPage זהה לטקסט", rentFaq?.mainEntity?.[0]?.name === "מאיפה המודעות בעמוד הזה?"
+    && rentFaq.mainEntity[0].acceptedAnswer.text.includes("להשכרה")
+    && html.includes("אלה נכסים להשכרה בעפולה שיועצי נדל״ן ומשרדים מפרסמים באתר.")
+    && rentFaq.mainEntity.length === 4);
+  check("דירות להשכרה: מחיר לחודש", html.includes("<bdi>₪3,200</bdi>") && html.includes("לחודש"));
+  check("דירות להשכרה: קישור לנכס ולמכירה", html.includes('href="/property?id=rent-1"')
+    && html.includes('href="/afula/דירות-למכירה"'));
+  const shown = [
+    (html.match(/<title>[^<]*<\/title>/) || [""])[0],
+    (html.match(/<meta name="description" content="[^"]*"/) || [""])[0],
+    (html.match(/<h1 id="siloH1">[\s\S]*?<\/h1>/) || [""])[0],
+    (html.split('id="siloBody"')[1] || "").split("<!--/silo-->")[0],
+  ].join("\n");
+  check("דירות להשכרה: בלי מקף ארוך, בלי שם ובלי רישיון", !/[—–]/.test(shown)
+    && !html.includes("תומר") && !html.includes("3134355")
+    && !shown.includes("מיד"));
+  const filters = (html.split('aria-label="סינון מהיר"')[1] || "").split("</nav>")[0];
+  check("דירות להשכרה: סינון השכרה", filters.includes('aria-current="page"')
+    && filters.includes("/afula/דירות-להשכרה")
+    && filters.includes("deal=rent")
+    && !filters.includes("מיליון"));
+}
+
+{
+  const RENT = SITE + "/afula/" + encodeURIComponent("דירות-להשכרה");
+  const res = await run(RENT, 200, []);
+  const html = await res.text();
+  check("דירות להשכרה ריק: 200 ו-noindex", res.status === 200 && /noindex/.test(html)
+    && html.includes('<link rel="canonical" href="https://shuknadlan.co.il/afula/דירות-להשכרה">'));
 }
 
 const COMM = SITE + "/afula/" + encodeURIComponent("נדלן-מסחרי");

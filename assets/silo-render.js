@@ -154,6 +154,27 @@
           property_types: ["דירה", "דופלקס", "טריפלקס", "סטודיו/לופט", "יחידת דיור", "מרתף/פרטר", "דירת גן", "גג/פנטהאוז", "מיני פנטהאוז"],
           rooms: null,
         },
+        /* אותם סוגי דירה כמו דף המכירה, עם deal_type=rent. בלי מספר מודעות בנוסח. */
+        {
+          slug: "דירות-להשכרה",
+          what: "דירות",
+          hero: "דירות-3-חדרים",
+          h1: "דירות להשכרה בעפולה",
+          label: "דירות להשכרה בעפולה",
+          benefit: "דירות להשכרה בעפולה מיועצי הנדל״ן והמשרדים בעיר.",
+          description: "דירות להשכרה בעפולה מיועצי הנדל״ן והמשרדים בעיר, עם שכר דירה, גודל ומיקום, מעבר לפי שכונה ופנייה ישירה דרך האתר.",
+          intro: "דירות להשכרה בעפולה מיועצי הנדל״ן והמשרדים בעיר. בכל מודעה מופיעים שכר הדירה, הגודל והתמונות.",
+          deal: "rent",
+          faqs: [
+            ["מאיפה המודעות בעמוד הזה?", "אלה נכסים להשכרה בעפולה שיועצי נדל״ן ומשרדים מפרסמים באתר."],
+            ["איפה רואים את שכר הדירה ואת כל הפרטים?", "בדף של כל נכס מופיעים שכר הדירה שפורסם והמפרט המלא. אם אין מחיר במודעה, אפשר לפנות דרך האתר ולשאול."],
+            ["איפה רואים דירות למכירה בעפולה?", "בעמוד הדירות למכירה בעפולה. כל מודעה נפתחת בדף הנכס."],
+            ["מה עושים אם אין כרגע מודעות?", "אפשר להשאיר התראה ולקבל עדכון כשעולה נכס שמתאים."],
+          ],
+          property_type: null,
+          property_types: ["דירה", "דופלקס", "טריפלקס", "סטודיו/לופט", "יחידת דיור", "מרתף/פרטר", "דירת גן", "גג/פנטהאוז", "מיני פנטהאוז"],
+          rooms: null,
+        },
       ],
     },
     /* ‏12 השכונות עם הכי הרבה עסקאות ב-market_deals_official (‏25.10.2026). */
@@ -355,6 +376,7 @@
         ["/afula/בתים-פרטיים", "בתים פרטיים למכירה בעפולה"],
         ["/afula/דירות-גן", "דירות גן למכירה בעפולה"],
         ["/afula/דירות-למכירה", "דירות למכירה בעפולה"],
+        ["/afula/דירות-להשכרה", "דירות להשכרה בעפולה"],
         ["/afula/דירות-3-חדרים", "דירות 3 חדרים למכירה בעפולה"],
         ["/afula/דירות-4-חדרים", "דירות 4 חדרים למכירה בעפולה"],
         ["/afula/דירות-5-חדרים", "דירות 5 חדרים ומעלה למכירה בעפולה"],
@@ -425,7 +447,7 @@
       slug: t.slug,
       path: "/" + c.slug + "/" + t.slug,
       h1: t.h1,
-      label: t.label || (t.what + " למכירה " + c.at),
+      label: t.label || (t.what + (t.deal === "rent" ? " להשכרה " : " למכירה ") + c.at),
       benefit: t.benefit,
       description: t.description,
       intro: t.intro,
@@ -446,6 +468,7 @@
       hero: t.hero || null,
       placeName: c.name,
       category: t.category || null,
+      deal: t.deal === "rent" ? "rent" : "sale",
       anyDeal: t.anyDeal === true,
       dynamicStock: t.dynamicStock === true,
       crumbName: t.crumbName || null,
@@ -480,6 +503,7 @@
         cityName: c0.name,
         cityId: c0.cityId,
         market: c0.market,
+        deal: "sale",
       });
     }
     if (cCity.extra && cCity.extra.length) {
@@ -550,8 +574,8 @@
       "order=is_promoted.desc,created_at.desc",
       "limit=" + limit,
     ];
-    /* דף מסחרי לא נועל מכירה: גם השכרה פעילה נספרת. שאר הדפים נשארים מכירה. */
-    if (!page.anyDeal) parts.push("deal_type=eq.sale");
+    /* דף מסחרי לא נועל סוג עסקה. שאר הדפים נועלים מכירה, או השכרה כש-deal=rent. */
+    if (!page.anyDeal) parts.push("deal_type=eq." + (page.deal === "rent" ? "rent" : "sale"));
     if (page.property_types && page.property_types.length) {
       parts.push("property_type=in." + pgIn(page.property_types));
     } else if (page.property_type) parts.push("property_type=eq." + encodeURIComponent(page.property_type));
@@ -704,7 +728,7 @@
   }
 
   function searchHref(page, over) {
-    var q = { deal: page.category === "commercial" ? "commercial" : "sale" };
+    var q = { deal: page.category === "commercial" ? "commercial" : (page.deal === "rent" ? "rent" : "sale") };
     if (page.property_type) q.ptype = page.property_type;
     if (page.rooms != null) q.rooms = String(page.rooms);
     if (over) {
@@ -743,12 +767,22 @@
       if (live.indexOf("rent") >= 0) html += chip(qs({ deal: "commercial", cdeal: "rent" }, home), "<span>להשכרה</span>", false);
       return html + "</nav>";
     }
-    html += chip(searchHref(page, { deal: "sale" }), "<span>לקנייה</span>", true);
-    html += chip(searchHref(page, { deal: "rent" }), "<span>להשכרה</span>", false);
-    html += chip(searchHref(page, { maxPrice: "1000000" }), "<span>עד</span>" + bdi("1") + "<span>מיליון</span>", false);
-    html += chip(searchHref(page, { maxPrice: "1500000" }), "<span>עד</span>" + bdi("1.5") + "<span>מיליון</span>", false);
-    html += chip(searchHref(page, { maxPrice: "2500000" }), "<span>עד</span>" + bdi("2.5") + "<span>מיליון</span>", false);
-    html += chip(searchHref(page, { minPrice: "2500000" }), "<span>מ-</span>" + bdi("2.5") + "<span>מיליון</span>", false);
+    var rentPage = page.deal === "rent";
+    var saleLanding = cityOf(page).slug === "afula" ? "/afula/דירות-למכירה" : searchHref(page, { deal: "sale" });
+    var rentLanding = cityOf(page).slug === "afula" ? "/afula/דירות-להשכרה" : searchHref(page, { deal: "rent" });
+    html += chip(saleLanding, "<span>לקנייה</span>", !rentPage);
+    html += chip(rentLanding, "<span>להשכרה</span>", rentPage);
+    if (rentPage) {
+      html += chip(searchHref(page, { maxPrice: "3000" }), "<span>עד</span>" + bdi("3,000"), false);
+      html += chip(searchHref(page, { maxPrice: "4000" }), "<span>עד</span>" + bdi("4,000"), false);
+      html += chip(searchHref(page, { maxPrice: "5000" }), "<span>עד</span>" + bdi("5,000"), false);
+      html += chip(searchHref(page, { minPrice: "5000" }), "<span>מ-</span>" + bdi("5,000"), false);
+    } else {
+      html += chip(searchHref(page, { maxPrice: "1000000" }), "<span>עד</span>" + bdi("1") + "<span>מיליון</span>", false);
+      html += chip(searchHref(page, { maxPrice: "1500000" }), "<span>עד</span>" + bdi("1.5") + "<span>מיליון</span>", false);
+      html += chip(searchHref(page, { maxPrice: "2500000" }), "<span>עד</span>" + bdi("2.5") + "<span>מיליון</span>", false);
+      html += chip(searchHref(page, { minPrice: "2500000" }), "<span>מ-</span>" + bdi("2.5") + "<span>מיליון</span>", false);
+    }
     /* בדף חדרים אין צ'יפ שמסמן את העמוד עצמו. במקומו שכונות. */
     var roomPage = isRoomSilo(page);
     var rooms = [3, 4, 5];
@@ -915,6 +949,9 @@
   function priceHtml(p) {
     var price = money(p.price);
     if (!price) return '<b class="land-price">מחיר לפי פנייה</b>';
+    if (p.deal_type === "rent") {
+      return '<b class="land-price">' + bdi(escapeHtml(price)) + "<span> לחודש</span></b>";
+    }
     return '<b class="land-price">' + bdi(escapeHtml(price)) + "</b>";
   }
 
@@ -934,16 +971,18 @@
       + escapeHtml(allHref(page)) + '">' + label + "</a></p>";
   }
 
-  function relatedRows(rows, extras) {
+  function relatedRows(rows, extras, page) {
     var seen = {};
     var list = listOf(rows);
     for (var i = 0; i < list.length; i++) if (list[i] && list[i].id) seen[list[i].id] = 1;
     var src = (extras && extras.related) || [];
+    var want = page && page.deal === "rent" ? "rent" : "sale";
     var out = [];
     for (var j = 0; j < src.length && out.length < 9; j++) {
       var row = src[j];
       if (!row || !row.id || seen[row.id]) continue;
       if (row.deal_type == null && row.price == null && row.images == null && row.title == null) continue;
+      if (row.deal_type && row.deal_type !== want) continue;
       seen[row.id] = 1;
       out.push(row);
     }
@@ -953,7 +992,7 @@
   function relatedHtml(page, rows, extras) {
     if (page.category === "commercial") return "";
     if (listOf(rows).length >= 3) return "";
-    var rel = relatedRows(rows, extras);
+    var rel = relatedRows(rows, extras, page);
     if (!rel.length) return "";
     var html = '<section class="land-related"><h2>עוד נכסים ' + escapeHtml(cityOf(page).at) + '</h2><ul class="land-grid">';
     for (var i = 0; i < rel.length; i++) html += propCard(rel[i]);
@@ -1094,6 +1133,9 @@
     if (page.slug === "דירות-למכירה") {
       return n === 1 ? "דירה למכירה " + at : "דירות למכירה " + at;
     }
+    if (page.slug === "דירות-להשכרה") {
+      return n === 1 ? "דירה להשכרה " + at : "דירות להשכרה " + at;
+    }
     return n === 1 ? "מודעה פעילה" : "מודעות פעילות";
   }
 
@@ -1147,9 +1189,12 @@
       + "<p>" + escapeHtml(page.intro) + "</p>"
       + (market ? "<p>" + market + "</p>" : "")
       + focusHoods(page)
-      + "<p>המודעות הן נכסים למכירה " + at + " שיועצי נדל״ן ומשרדים מפרסמים באתר. המחיר והמפרט המלא נמצאים בדף של כל נכס. "
-      + "להשוואת עסקאות שדווחו לרשות המסים: " + dealsLink(c, at) + ", ולמחירי דירות לפי חדרים: "
-      + '<a href="/prices">מחירי דירות</a>.</p></section>';
+      + "<p>המודעות הן נכסים " + (page.deal === "rent" ? "להשכרה " : "למכירה ") + at + " שיועצי נדל״ן ומשרדים מפרסמים באתר. המחיר והמפרט המלא נמצאים בדף של כל נכס. "
+      + (page.deal === "rent"
+        ? 'לדירות למכירה בעיר: <a href="/afula/דירות-למכירה">דירות למכירה בעפולה</a>.'
+        : "להשוואת עסקאות שדווחו לרשות המסים: " + dealsLink(c, at) + ", ולמחירי דירות לפי חדרים: "
+          + '<a href="/prices">מחירי דירות</a>.')
+      + "</p></section>";
   }
 
   function dealsLink(c, at) {
@@ -1176,8 +1221,9 @@
         ["המחיר של דירת גן כולל את הגינה?", "המחיר והשטחים הם מה שפורסם במודעה. הפירוט המלא נמצא בדף הנכס."],
       ];
     }
+    var dealWord = page && page.deal === "rent" ? "להשכרה " : "למכירה ";
     return extra.concat([
-      ["מאיפה המודעות בעמוד הזה?", "אלה נכסים למכירה " + at + " שיועצי נדל״ן ומשרדים מפרסמים באתר."],
+      ["מאיפה המודעות בעמוד הזה?", "אלה נכסים " + dealWord + at + " שיועצי נדל״ן ומשרדים מפרסמים באתר."],
       ["איפה רואים את המחיר ואת כל הפרטים?", "בדף של כל נכס מופיעים המחיר שפורסם והמפרט המלא. אם אין מחיר במודעה, אפשר לפנות דרך האתר ולשאול."],
       ["איפה רואים עסקאות ומחירי דירות?", "עסקאות שדווחו לרשות המסים נמצאות בעמוד העסקאות " + at + ", ומחירי דירות לפי חדרים בעמוד מחירי הדירות."],
       ["מה עושים אם אין כרגע מודעות?", "אפשר להשאיר התראה ולקבל עדכון כשעולה נכס שמתאים."],
@@ -1542,6 +1588,7 @@
       ["/n/" + c.slug + "/" + encodeURIComponent("אזור-התעשייה"), "אזור התעשייה בעפולה"],
       ["/deals/" + c.slug, "עסקאות בעפולה"],
       ["/afula/דירות-למכירה", "דירות למכירה בעפולה"],
+      ["/afula/דירות-להשכרה", "דירות להשכרה בעפולה"],
       ["/emek-yizrael/בתים-ומגרשים", "בתים ומגרשים בעמק יזרעאל"],
       [brokersPath(c), "מתווכים בעפולה"],
       [c.home, c.homeLabel],

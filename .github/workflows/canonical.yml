@@ -110,7 +110,7 @@ jobs:
         run: node --experimental-strip-types scripts/property_hero_video_test.ts
 
       # ‏עמודי התוצאות: סינון מכירה בלי דף משלו מצביע על דירות-למכירה,
-      # ומסחרי על נדלן-מסחרי רק כשיש מלאי. /?deal=rent נשאר על /.
+      # השכרה על דירות-להשכרה, ומסחרי על נדלן-מסחרי רק כשיש מלאי.
       # ‏canonical עצמי לכל צירוף מציף את האינדקס במשוכפל.
       - name: התנהגות עמודי התוצאות
         run: node --experimental-strip-types scripts/search_pages_test.ts

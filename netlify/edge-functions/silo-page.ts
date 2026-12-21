@@ -50,6 +50,7 @@ type Page = {
   cityName: string;
   cityId: string;
   market: string;
+  deal?: string | null;
   crumbName?: string | null;
   crumbPath?: string | null;
   crumbHere?: string | null;
@@ -247,7 +248,9 @@ async function extrasFor(page: Page, got: ListingResult): Promise<Extras> {
     }
   }
   if (!dynamic && got.rows.length < 3) {
-    const others = S.pages.filter((p) => p.city === page.city && p.path !== page.path);
+    const deal = page.deal === "rent" ? "rent" : "sale";
+    const others = S.pages.filter((p) => p.city === page.city && p.path !== page.path
+      && ((p as Page).deal === "rent" ? "rent" : "sale") === deal);
     tasks.push(Promise.all(others.map((p) => listings(p))).then((lists) => {
       const rel: Row[] = [];
       for (const list of lists) {
@@ -453,6 +456,7 @@ export const config: Config = {
     "/afula/דירות-4-חדרים",
     "/afula/דירות-5-חדרים",
     "/afula/דירות-למכירה",
+    "/afula/דירות-להשכרה",
     "/afula/נדלן-מסחרי",
     "/afula/%D7%91%D7%AA%D7%99%D7%9D-%D7%A4%D7%A8%D7%98%D7%99%D7%99%D7%9D",
     "/afula/%D7%93%D7%99%D7%A8%D7%95%D7%AA-%D7%92%D7%9F",
@@ -460,6 +464,7 @@ export const config: Config = {
     "/afula/%D7%93%D7%99%D7%A8%D7%95%D7%AA-4-%D7%97%D7%93%D7%A8%D7%99%D7%9D",
     "/afula/%D7%93%D7%99%D7%A8%D7%95%D7%AA-5-%D7%97%D7%93%D7%A8%D7%99%D7%9D",
     "/afula/%D7%93%D7%99%D7%A8%D7%95%D7%AA-%D7%9C%D7%9E%D7%9B%D7%99%D7%A8%D7%94",
+    "/afula/%D7%93%D7%99%D7%A8%D7%95%D7%AA-%D7%9C%D7%94%D7%A9%D7%9B%D7%A8%D7%94",
     "/afula/%D7%A0%D7%93%D7%9C%D7%9F-%D7%9E%D7%A1%D7%97%D7%A8%D7%99",
     "/haifa/*",
     "/haifa/בתים-פרטיים",

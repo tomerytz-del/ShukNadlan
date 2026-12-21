@@ -192,12 +192,16 @@
   }
 
   function countStock(rows) {
-    var out = { flats: 0, r3: 0, r4: 0, r5: 0, houses: 0, commercial: 0 };
+    var out = { flats: 0, rentFlats: 0, r3: 0, r4: 0, r5: 0, houses: 0, commercial: 0 };
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i] || {};
       var type = String(row.property_type || "");
       var rooms = Number(row.rooms);
       if (row.category === "commercial") { out.commercial++; continue; }
+      if (row.deal_type === "rent") {
+        if (FLATS.indexOf(type) >= 0) out.rentFlats++;
+        continue;
+      }
       if (row.deal_type !== "sale") continue;
       if (FLATS.indexOf(type) >= 0) out.flats++;
       if (rooms === 3) out.r3++;
@@ -450,6 +454,7 @@
       return html + "</nav></section>";
     }
     html += chip("/afula/דירות-למכירה", "דירות למכירה", s ? s.flats : 0);
+    html += chip("/afula/דירות-להשכרה", "דירות להשכרה", s ? s.rentFlats : 0);
     html += chip("/afula/דירות-3-חדרים", "3 חדרים", s ? s.r3 : 0);
     html += chip("/afula/דירות-4-חדרים", "4 חדרים", s ? s.r4 : 0);
     html += chip("/afula/דירות-5-חדרים", "5 חדרים", s ? s.r5 : 0);
@@ -570,6 +575,7 @@
   function moreHtml(place) {
     var links = place.slug === "afula" ? [
       ["/afula/דירות-גן", "דירות גן למכירה בעפולה"],
+      ["/afula/דירות-להשכרה", "דירות להשכרה בעפולה"],
       ["/?deal=rent&rooms=3", "דירות 3 חדרים להשכרה בעפולה"],
       ["/?deal=rent&rooms=4", "דירות 4 חדרים להשכרה בעפולה"],
       ["/?deal=rent&maxPrice=4000", "דירות להשכרה בעפולה עד 4,000 ₪"],
@@ -612,7 +618,7 @@
     var rows = [
       ["מי מפרסם נכסים בעפולה?", "רק משרדי תיווך ויועצי נדל״ן עם רישיון תיווך שנבדק בהצטרפות. בעלי נכסים פרטיים פונים ליועץ נדל״ן, והוא מעלה את הנכס."],
       ["איפה רואים דירות ובתים למכירה בעפולה?", "בעמודי הקטגוריות שבעמוד: דירות למכירה, דירות לפי מספר חדרים ובתים פרטיים. כל מודעה נפתחת בדף הנכס."],
-      ["איפה רואים נכסים להשכרה ונדל״ן מסחרי?", "נדל״ן מסחרי בעמוד שלו. דירות להשכרה נמצאות בחיפושים הנוספים."],
+      ["איפה רואים דירות להשכרה ונדל״ן מסחרי?", "דירות להשכרה בעמוד שלהן. נדל״ן מסחרי בעמוד שלו."],
       ["איפה רואים מחירי עסקאות בעפולה?", "בעמוד העסקאות בעפולה, מתוך דיווחי רשות המסים."],
     ];
     if (data.hoods && data.hoods.length) {
