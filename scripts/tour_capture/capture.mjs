@@ -42,11 +42,11 @@ const VIEW_MAX = 120;
 // בדיקת הפתחים, על 69 תמונות של חמש הריצות של דירה 19 (19.12.2026): 12 ההמצאות בפתח (נוף אל מרפסת השירות, גם דרך
 // שני פתחים, ומראה שהפכה לחלון שני חדרים הלאה) 80-904 בדפדפן, התמונות הנאמנות עד 13
 const DOOR_MAX = 40;
-const passed = (r) => r !== null && r.score >= SCORE_MIN && r.view < VIEW_MAX && r.door < DOOR_MAX;
+const passed = (r) => r !== null && r.score >= SCORE_MIN && (r.view === null || r.view < VIEW_MAX) && r.door < DOOR_MAX;
 
 // ניסיון שעבר את כל הבדיקות קודם לציון קווים גבוה יותר שהמציא נוף או פתח
 const NO_CHECK = { score: null, view: null, door: null };
-const flag = (v, max) => `${v}${v >= max ? " (הומצא)" : ""}`;
+const flag = (v, max) => (v === null ? "לא נבדק" : `${v}${v >= max ? " (הומצא)" : ""}`);
 const rank = (r) => (r === null ? -1 : (passed(r) ? 2 : 0) + r.score);
 const UPGRADE_PARALLEL = 4;
 const err = (code, msg) => Object.assign(new Error(msg || code), { code });
@@ -154,7 +154,8 @@ async function capture(job, sink) {
 // מה ממתין לבדיקה מחליט השרת (upgraded).
 const FATAL = new Set(["unauthorized", "not_found", "missing_fields", "bad_shot", "job_not_upgrading", "openai_not_configured", "raw_missing", "shot_missing_openings"]);
 // doors: לכל נקודה הפתחים לחללים עיוורים, מ-job_data (doorWindows ב-pano-upgrade.ts)
-async function upgradeAll(jobId, shots, raws, doors) {
+// noView: הנקודות שבדיקת הנוף אינה חלה עליהן (חדרים רטובים, viewChecked ב-pano-upgrade.ts); בהן view הוא null
+async function upgradeAll(jobId, shots, raws, doors, noView = []) {
   const browser = await loadChromium().launch({ executablePath: process.env.CHROME_PATH || undefined });
   try {
     const page = await browser.newPage();
@@ -170,6 +171,7 @@ async function upgradeAll(jobId, shots, raws, doors) {
         const out = Buffer.from(await res.arrayBuffer());
         // תמונה שהדפדפן אינו מצליח לפתוח (image_decode) היא כישלון של הנקודה, לא של העבודה
         check = await page.evaluate(([k, src]) => window.lineScore(k, src), [shot, dataUrl(out)]);
+        if (noView.includes(shot)) check.view = null;
       } catch (e) {
         if (FATAL.has(e.code)) throw e;
         console.log(`  ${shot.padEnd(10)} ניסיון ${attempt}: ${e.code || e.message}`);
@@ -249,7 +251,7 @@ async function main() {
     await call("captured", { job_id: args.job, upgrade: !args["skip-upgrade"] });
     console.log(`✓ ${uploads.length} קבצים בדלי`);
     if (!args["skip-upgrade"]) {
-      const results = await upgradeAll(args.job, job.shots.map((s) => s.id), raws, job.doors);
+      const results = await upgradeAll(args.job, job.shots.map((s) => s.id), raws, job.doors, job.noView);
       const done = await call("upgraded", { job_id: args.job, results });
       console.log(`✓ שדרוג: ${job.shots.length - done.review.length} אוטומטית${done.review.length ? `, לבדיקה ידנית: ${done.review.join(", ")}` : ""}`);
     }
