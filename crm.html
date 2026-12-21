@@ -703,9 +703,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .lh-card .lh-compact{display:none;width:100%;background:none;border:none;padding:0;text-align:right;font:inherit;
     font-size:.86rem;color:var(--ink);cursor:pointer;line-height:1.5}
   .lh-card .lh-compact span{color:#1a7f4b;font-weight:800;white-space:nowrap}
-  .lh-card.is-compact{padding:10px 14px}
-  .lh-card.is-compact .lh-full{display:none}
-  .lh-card.is-compact .lh-compact{display:block}
+  .lh-card:is(.is-compact,.is-away){padding:10px 14px}
+  .lh-card:is(.is-compact,.is-away) .lh-full{display:none}
+  .lh-card:is(.is-compact,.is-away) .lh-compact{display:block}
 
   /* ---------- חלון "ברוכים הבאים" (maybeShowWelcome) ---------- */
   .welcome-modal{position:fixed;inset:0;z-index:4000;background:rgba(13,27,61,.55);display:flex;align-items:center;justify-content:center;padding:20px}
@@ -3702,8 +3702,15 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      טקסט כהה בלי משטח. בלילה הן בהירות; כל מה שבתוך כרטיס לא משתנה. */
   body.crm-night #dashboard .section-h,
   body.crm-night #dashboard .dash-greet,
+  body.crm-night #dashboard .hm-sec-head h2,
+  body.crm-night #dashboard .screen-crumb [aria-current],
   body.crm-night #dashboard .cc-hello,
   body.crm-night #dashboard .cc-since b{color:#eef2fb}
+  body.crm-night #dashboard .screen-crumb,
+  body.crm-night #dashboard .hm-sec-head .ui-muted{color:#cfdcff}
+  body.crm-night #dashboard .screen-crumb .ui-link,
+  body.crm-night #dashboard .hm-sec-head .ui-link,
+  body.crm-night #dashboard .hq-custom{color:#9dbcff}
   /* ושורות המשנה של ראש מרכז הפיקוד, שיושב ישר על הרקע */
   body.crm-night #dashboard .cc-sub,
   body.crm-night #dashboard .cc-since,
@@ -4839,6 +4846,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* הסינון של הסרגל התחתון. ‏!important כי חלק מהקטגוריות נשלטות ב-display
      אינליין (מדף המשכנתאות, אזורי הניהול), ומחלקה רגילה לא הייתה מנצחת. */
   .nav-off{display:none!important}
+  /* במסך עם לשוניות השם והמונה על הלשונית (applyNavFilter) */
+  #dashboard .acc.is-tabbed>summary{display:none}
 
   .dp-head{
     width:100%;display:flex;align-items:center;gap:12px;
@@ -6082,19 +6091,63 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .cl-ask{--coach-bg:#13235B;--coach-line:#34457E;--coach-soft:#C3CCE6;--coach-gold:#E0B84A;
           background:#13235B;color:#fff;border-radius:18px;padding:14px;margin-top:10px}
   /* "המנטור" בסרגל הצד ובתפריט (navMentorButton ב-crm.js) */
-  .sn-mentor,.menu-mentor{
+  .sn-mentor{
     width:100%;display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 10px;margin:8px 0 4px;
     border:1px solid #E0B84A;border-radius:12px;background:#13235B;color:#fff;text-align:start;font:inherit;
   }
-  .sn-mentor:hover,.menu-mentor:hover{background:#1B2F74}
-  .sn-mentor:focus-visible,.menu-mentor:focus-visible{outline:2px solid #E0B84A;outline-offset:2px}
-  .sn-mentor img,.menu-mentor img{flex-shrink:0;width:28px;height:28px;border-radius:50%;box-shadow:0 0 0 2px #E0B84A}
-  .sn-mentor .sn-label,.menu-mentor .sn-label{display:flex;flex-direction:column;line-height:1.25;min-width:0}
-  .sn-mentor b,.menu-mentor b{font-size:.92rem}
-  .sn-mentor small,.menu-mentor small{font-size:.72rem;color:#C3CCE6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .menu-mentor{margin:0 0 8px}
+  .sn-mentor:hover{background:#1B2F74}
+  .sn-mentor:focus-visible{outline:2px solid #E0B84A;outline-offset:2px}
+  .sn-mentor img{flex-shrink:0;width:28px;height:28px;border-radius:50%;box-shadow:0 0 0 2px #E0B84A}
+  .sn-mentor .sn-label{display:flex;flex-direction:column;line-height:1.25;min-width:0}
+  .sn-mentor b{font-size:.92rem}
+  .sn-mentor small{font-size:.72rem;color:#C3CCE6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .dash-side.is-rail .sn-mentor{justify-content:center;padding:8px 0}
   .dash-side.is-rail .sn-mentor .sn-label{display:none}
+  /* המנטור וגבריאלה זה לצד זו (navAssistants) */
+  .nav-assist{flex-shrink:0;display:flex;gap:6px;margin:0 0 8px}
+  .nav-assist.is-rail{flex-direction:column}
+  .nav-assist>button{flex:1 1 0;min-width:0;margin:0;gap:8px;padding:8px;transition:background .14s ease,transform .12s cubic-bezier(.22,1,.36,1)}
+  .nav-assist>button:active{transform:scale(.98)}
+  .nav-assist .is-gabriela{background:#0F4C3A;border-color:#5BC79A}
+  .nav-assist .is-gabriela:hover{background:#13604A}
+  .nav-assist .is-gabriela:focus-visible{outline-color:#5BC79A}
+  .nav-assist .is-gabriela img{box-shadow:0 0 0 2px #5BC79A;object-fit:cover}
+  .nav-assist .is-gabriela small{color:#C5E9DA}
+  .hm-gab{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;min-height:44px;border-radius:999px;
+    border:1px solid #5BC79A;background:#0F4C3A;color:#fff;font:inherit;font-size:14px;font-weight:700;
+    padding-block:4px;padding-inline:6px 14px;cursor:pointer;transition:background .14s ease,transform .12s cubic-bezier(.22,1,.36,1)}
+  .hm-gab:hover{background:#13604A}
+  .hm-gab:active{transform:scale(.98)}
+  .hm-gab:focus-visible{outline:2px solid #fff;outline-offset:2px}
+  .hm-gab img{border-radius:50%;object-fit:cover}
+  @media(prefers-reduced-motion:reduce){.nav-assist>button:active,.hm-gab:active{transform:none}}
+  /* ---------- התפריט בתצוגת הסוכן/ת ----------
+     הקבוצות היומיות פתוחות, ולכן הכותרת היא תווית שקטה ולא פס נייבי, ורק
+     המסך הפתוח צבוע. קבוצה סגורה מציגה מתחתיה את שמות המסכים (‏.menu-gsum).
+     ‏.is-agent בלבד: תצוגת הניהול חולקת את אותו קוד ולא משתנה. */
+  .is-agent .menu-gtoggle{background:transparent;color:var(--nv-muted);font-size:.78rem;padding:8px 10px;margin:0}
+  .is-agent .menu-gtoggle:hover{background:var(--nv-ground);color:var(--nv-ink)}
+  .is-agent .menu-gtoggle:focus-visible{outline-color:var(--nv-accent)}
+  .is-agent .menu-gtoggle .mg-ico{display:none}
+  .is-agent .menu-gtoggle .mg-chev{color:inherit}
+  .is-agent .menu-gsum{color:var(--nv-muted);font-size:.74rem;line-height:1.5;padding:0 10px 6px}
+  .is-agent .menu-sep{margin:4px 10px}
+  .is-agent .menu-item .mi-chev{display:none}
+  .is-agent .menu-item.is-home{background:transparent;color:var(--txt);box-shadow:none;margin:0 0 4px}
+  .is-agent .menu-item.is-home:hover{background:var(--surface-2)}
+  .is-agent .menu-item.is-home .mi-ico{color:var(--navy);opacity:.72}
+  .is-agent .menu-item.is-on,
+  .is-agent .menu-item.is-home.is-on{background:var(--nv-accent-soft);color:var(--nv-accent-ink);font-weight:700}
+  .is-agent .menu-item.is-on .mi-ico,
+  .is-agent .menu-item.is-home.is-on .mi-ico{color:var(--nv-accent-ink);opacity:1}
+  @media(min-width:1024px){
+    .dash-side.is-agent .menu-item{padding-block:8px}
+    /* היתרה והטעינה כבר בתחתית הסרגל הרחב. המכסה מוצגת רק כאן ולכן נשארת,
+       ובנייד ובפס האייקונים השורה מלאה */
+    .dash-shell:not(.nav-rail) .hw>:not(.hw-quota){display:none}
+    /* הסרגל גלוי תמיד במחשב, וגבריאלה בו. בנייד הוא מאחורי הבורגר */
+    .hm-gab{display:none}
+  }
   .nav-coach .coach{margin:0}
   .cl-tabs{display:flex;gap:4px;padding:4px;margin:0 0 12px;border-radius:14px;background:#E3E7EF}
   .cl-tab{flex:1;min-height:40px;border:none;border-radius:10px;background:transparent;
@@ -7797,7 +7850,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .hm-tile.is-hot .hm-tile-ico{background:var(--nv-urgent-soft);color:var(--nv-urgent-ink)}
   .hm-tile.is-hot .hm-tile-n{color:var(--nv-urgent)}
   .hm-tile.is-warn .hm-tile-ico{background:var(--nv-warn-soft);color:var(--nv-warn)}
-  .hm-tile.is-zero .hm-tile-n{color:var(--nv-muted)}
   /* "דורש טיפול מיידי" יצא מדף הבית של הסוכן/ת - "מחכה לך" במקומו */
   #overviewBlock #todoSection{display:none}
   /* לוח היום: שתי עמודות, פעמיים (לחזור אליהם | היום שלי, הלקוחות | הנכסים) */
@@ -8446,6 +8498,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           </form>
           <div class="home-ask-out" id="homeAskOut" aria-live="polite" hidden></div>
           <div class="hm-steps" id="hmSteps" hidden></div>
+          <button type="button" class="hm-gab" data-open-gabriela>
+            <img src="/assets/gabriela-avatar.webp" width="32" height="32" alt="" decoding="async" loading="lazy">
+            <span>שיחה עם גבריאלה בוואטסאפ</span>
+          </button>
         </section>
 
         <!-- "מחכה לך עכשיו" - חמישה אריחים (homeWaitTiles ב-crm-home.js). מחליף
