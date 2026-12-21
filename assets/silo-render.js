@@ -445,6 +445,8 @@
   function customPage(c, t) {
     return {
       slug: t.slug,
+      /* ‏שם הסוג ברבים - גם תווית "סוג נכס" בסרגל החיפוש (‏listing-explorer.js) */
+      what: t.what || null,
       path: "/" + c.slug + "/" + t.slug,
       h1: t.h1,
       label: t.label || (t.what + (t.deal === "rent" ? " להשכרה " : " למכירה ") + c.at),
@@ -490,6 +492,7 @@
       var own = (c0.copy && c0.copy[t0.slug]) || {};
       PAGES.push({
         slug: t0.slug,
+        what: t0.what,
         path: "/" + c0.slug + "/" + t0.slug,
         h1: own.h1 || (t0.h1 ? t0.h1(c0) : t0.what + " למכירה " + c0.at),
         /* ‏בקישורים בין הדפים ("גם מעניין") - הרבים, גם כשה-H1 ביחיד. */
@@ -561,7 +564,8 @@
     return "(" + parts.join(",") + ")";
   }
 
-  function queryParts(page, select, limit) {
+  /* ‏narrow === false: רק ההיקף (עיר, קטגוריה, סטטוס, סדר) - בלי נעילת עסקה, סוג או חדרים (‏listQuery). */
+  function queryParts(page, select, limit, narrow) {
     var names = page.names;
     var cityFilter = names && names.length
       ? "city=in." + pgIn(names)
@@ -574,6 +578,7 @@
       "order=is_promoted.desc,created_at.desc",
       "limit=" + limit,
     ];
+    if (narrow === false) return parts.join("&");
     /* דף מסחרי לא נועל סוג עסקה. שאר הדפים נועלים מכירה, או השכרה כש-deal=rent. */
     if (!page.anyDeal) parts.push("deal_type=eq." + (page.deal === "rent" ? "rent" : "sale"));
     if (page.property_types && page.property_types.length) {
@@ -594,6 +599,14 @@
       return queryParts(page, "id,title,price,price_per_sqm,size_sqm,floor,street,property_type,deal_type,images,city,created_at,updated_at,features,sales_area,agent_id,neighborhoods(name,is_planned)", 200);
     }
     return queryParts(page, "id,title,price,rooms,size_sqm,property_type,deal_type,images,city,created_at,updated_at,features,sales_area,neighborhoods(name,is_planned)", 24);
+  }
+
+  /* ‏כל מלאי המגורים של הדף לחיפוש ולסינון בדפדפן (‏assets/listing-explorer.js): בלי
+     נעילת עסקה, סוג או חדרים - הסרגל מחליף אותם. ארבע התמונות הראשונות (‏i0-i3, ולא כל
+     המערך: עד 1,000 שורות), כי firstImage מדלגת על תמונה שאינה מהאחסון שלנו; ‏lat/lng
+     ודיוק המיקום (‏location_precision, ‏docs/property-map.md) למפה. */
+  function listQuery(page) {
+    return queryParts(page, "id,title,price,rooms,size_sqm,property_type,deal_type,i0:images->0,i1:images->1,i2:images->2,i3:images->3,city,street,created_at,updated_at,features,sales_area,is_promoted,lat,lng,location_precision,location_radius_m,neighborhoods(name,is_planned)", 1000, false);
   }
 
   /* מלאי מלא לסוגים ולסוג העסקה. 24 הכרטיסים אינם המלאי: סוג שנדחק
@@ -753,8 +766,9 @@
     return "";
   }
 
-  function chip(href, label, current) {
-    return '<a href="' + escapeHtml(href) + '"' + (current ? ' aria-current="page"' : "") + ">" + label + "</a>";
+  /* ‏set - צ'יפ מחיר שהסרגל (‏listing-explorer.js) מחיל בדף. בלי JS הקישור לדף הבית נשאר. */
+  function chip(href, label, current, set) {
+    return '<a href="' + escapeHtml(href) + '"' + (current ? ' aria-current="page"' : "") + (set ? ' data-lx-set="' + escapeHtml(set) + '"' : "") + ">" + label + "</a>";
   }
 
   function filters(page) {
@@ -773,16 +787,15 @@
     /* aria-current רק כשהצ'יפ מצביע על העמוד הנוכחי, לא על דף המכירה או ההשכרה של עיר אחרת. */
     html += chip(saleLanding, "<span>לקנייה</span>", page.path === saleLanding);
     html += chip(rentLanding, "<span>להשכרה</span>", page.path === rentLanding);
-    if (rentPage) {
-      html += chip(searchHref(page, { maxPrice: "3000" }), "<span>עד</span>" + bdi("3,000"), false);
-      html += chip(searchHref(page, { maxPrice: "4000" }), "<span>עד</span>" + bdi("4,000"), false);
-      html += chip(searchHref(page, { maxPrice: "5000" }), "<span>עד</span>" + bdi("5,000"), false);
-      html += chip(searchHref(page, { minPrice: "5000" }), "<span>מ-</span>" + bdi("5,000"), false);
-    } else {
-      html += chip(searchHref(page, { maxPrice: "1000000" }), "<span>עד</span>" + bdi("1") + "<span>מיליון</span>", false);
-      html += chip(searchHref(page, { maxPrice: "1500000" }), "<span>עד</span>" + bdi("1.5") + "<span>מיליון</span>", false);
-      html += chip(searchHref(page, { maxPrice: "2500000" }), "<span>עד</span>" + bdi("2.5") + "<span>מיליון</span>", false);
-      html += chip(searchHref(page, { minPrice: "2500000" }), "<span>מ-</span>" + bdi("2.5") + "<span>מיליון</span>", false);
+    /* צ'יפ מחיר: הקישור לחיפוש ו-data-lx-set (הסינון בדף) מאותו ערך */
+    var PRICE_CHIPS = rentPage
+      ? [["maxPrice", 3000, "3,000"], ["maxPrice", 4000, "4,000"], ["maxPrice", 5000, "5,000"], ["minPrice", 5000, "5,000"]]
+      : [["maxPrice", 1000000, "1", 1], ["maxPrice", 1500000, "1.5", 1], ["maxPrice", 2500000, "2.5", 1], ["minPrice", 2500000, "2.5", 1]];
+    for (var pc = 0; pc < PRICE_CHIPS.length; pc++) {
+      var pr = PRICE_CHIPS[pc];
+      var param = {};
+      param[pr[0]] = String(pr[1]);
+      html += chip(searchHref(page, param), "<span>" + (pr[0] === "maxPrice" ? "עד" : "מ-") + "</span>" + bdi(pr[2]) + (pr[3] ? "<span>מיליון</span>" : ""), false, pr[0] + "=" + pr[1]);
     }
     /* בדף חדרים אין צ'יפ שמסמן את העמוד עצמו. במקומו שכונות. */
     var roomPage = isRoomSilo(page);
@@ -811,7 +824,8 @@
     if (active > 0) bits.push("<li>" + countPhrase(active, "מודעה פעילה", "מודעות פעילות") + "</li>");
     if (complete(rows, extras)) {
       var mid = median(rows);
-      if (mid > 0) bits.push("<li>מחיר חציוני" + sp() + bdi(escapeHtml(money(mid))) + "</li>");
+      var monthly = page.deal === "rent" ? sp() + "לחודש" : "";
+      if (mid > 0) bits.push("<li>מחיר חציוני" + sp() + bdi(escapeHtml(money(mid))) + monthly + "</li>");
       var fresh = newCount(rows);
       if (fresh > 0) bits.push("<li>" + countPhrase(fresh, "חדש השבוע", "חדשים השבוע") + "</li>");
       else {
@@ -820,7 +834,7 @@
           var lo = money(prices[0]);
           var hi = money(prices[prices.length - 1]);
           var range = lo === hi ? bdi(escapeHtml(lo)) : bdi(escapeHtml(lo)) + sp() + "-" + sp() + bdi(escapeHtml(hi));
-          bits.push("<li>" + range + "</li>");
+          bits.push("<li>" + range + monthly + "</li>");
         }
       }
     }
@@ -959,7 +973,7 @@
   function cards(rows) {
     var list = listOf(rows).slice(0, 9);
     if (!list.length) return "";
-    var html = '<h2>מודעות פעילות</h2><ul class="land-grid">';
+    var html = '<h2>מודעות פעילות</h2><ul class="land-grid" id="lxGrid">';
     for (var i = 0; i < list.length; i++) html += propCard(list[i]);
     return html + "</ul>";
   }
@@ -968,7 +982,7 @@
     var n = activeCount(rows, extras);
     if (!(n > 0)) return "";
     var label = n === 1 ? "<span>לנכס אחד</span>" : "<span>לכל</span>" + bdi(num(n)) + "<span>הנכסים</span>";
-    return '<p class="land-more"><a class="land-btn land-btn-primary" data-land-cta data-count="' + n + '" href="'
+    return '<p class="land-more" id="siloMore"><a class="land-btn land-btn-primary" data-land-cta data-count="' + n + '" href="'
       + escapeHtml(allHref(page)) + '">' + label + "</a></p>";
   }
 
@@ -1625,7 +1639,11 @@
     if (isCm(page)) return cmRender(page, rows, extras);
     var list = listOf(rows);
     var html = filters(page);
-    html += list.length ? cards(list) : emptyState();
+    /* ‏הסרגל של listing-explorer.js: חיפוש, סינון, מיון ורשימה / מפה / החלקה. נכתב בשרת
+       עם הערכים של הדף, והדפדפן רק מחבר אותו. כל דף ב-PAGES מקבל אותו מכאן. */
+    var X = root.ListingExplorer;
+    if (X && X.toolbarHtml) html += X.toolbarHtml(page, list, activeCount(list, extras), cityOf(page).home);
+    html += '<div id="lxResults">' + (list.length ? cards(list) : emptyState()) + "</div>";
     html += relatedHtml(page, list, extras);
     html += allButton(page, list, extras);
     html += neighborhoods(page, extras);
@@ -1776,6 +1794,10 @@
     countedNeighborhoods: function (rows, page) { return neighborhoods(page, { hoods: rows }, true); },
     pageOf: pageOf,
     queryOf: queryOf,
+    listQuery: listQuery,
+    card: propCard,
+    num: num,
+    hoodName: hoodName,
     stockQuery: stockQuery,
     withStock: withStock,
     hoodCountQuery: hoodCountQuery,
