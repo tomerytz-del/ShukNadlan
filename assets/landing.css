@@ -406,7 +406,10 @@
     transform: translateY(110%);
     transition: transform .22s ease;
   }
-  .land-bar.is-on { transform: translateY(0); }
+  /* ‏מעל רצועת העוגיות (‏assets/cookie-notice.js כותב את --shuk-cookie-h), ולא מתחתיה.
+     רק ב-transform של המצב הגלוי: margin או bottom היו מזיזים גם את הפס המוסתר
+     בזמן שהרצועה עולה, וזו הזזה שנמדדת (‏CLS). */
+  .land-bar.is-on { transform: translateY(calc(-1 * var(--shuk-cookie-h, 0px))); }
   .land-bar-wa,
   .land-bar-alert {
     min-height: 48px;
@@ -432,3 +435,166 @@
 
 #siloBody h2, #brokersBody h2 { margin: 22px 0 10px; font-size: 22px; color: #102044; }
 #siloBody .deals-note, #brokersBody .deals-note { color: #243356; }
+
+/* ‏סרגל החיפוש והסינון של דפי הנכסים (‏assets/listing-explorer.js). השרת כותב אותו
+   עם הערכים של הדף, ולכן הגובה שלו ידוע לפני ה-JS: בלי קפיצה בהידרציה.
+   ‏.lx-input ברוחב התא, כדי שהחלפת האפשרויות אחרי ההורדה לא תשנה את הרוחב. */
+.land-page .doc .lx { margin: 0 0 18px; scroll-margin-top: 76px; }
+.lx-bar {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: #fff;
+  border: 1px solid #e3e7ef;
+  border-radius: 16px;
+  box-shadow: 0 4px 14px rgba(14, 42, 107, .06);
+}
+.lx-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.lx-q { flex: 1 1 220px; min-width: 0; }
+.lx-sr {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.land-page .lx-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid #d5dbe8;
+  border-radius: 10px;
+  background: #fff;
+  color: #102044;
+  font: inherit;
+  font-size: 15px;
+}
+.land-page .lx-input:focus { outline: 2px solid #0e2a6b; outline-offset: 1px; border-color: #0e2a6b; }
+.lx-seg,
+.lx-views { display: inline-flex; padding: 3px; gap: 3px; border-radius: 12px; background: #eef2fa; }
+.lx-seg { flex: 0 0 auto; }
+.lx-seg-btn,
+.lx-view {
+  min-height: 38px;
+  min-width: 44px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #0e2a6b;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lx-seg-btn[aria-pressed="true"],
+.lx-view[aria-pressed="true"] { background: #0e2a6b; color: #fff; }
+.lx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lx-cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.lx-label { font-size: 12px; font-weight: 700; color: #4a5878; padding: 0; }
+.lx-unit { font-weight: 600; color: #6b7894; }
+.lx-range { grid-column: 1 / -1; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; box-sizing: border-box; }
+.lx-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; width: 100%; }
+@media (min-width: 760px) {
+  /* שכונה, סוג וחדרים, ואז המחיר (שני שדות) רחב יותר. דף של כמה יישובים מוסיף עמודה. */
+  .lx-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.6fr); }
+  .lx-grid:has(#lxCity) { grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.6fr); }
+  .lx-range { grid-column: auto; }
+}
+.lx-more { border-top: 1px solid #eef1f7; padding-top: 6px; }
+.lx-more > summary {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  color: #0e2a6b;
+  font-weight: 700;
+  font-size: 14px;
+}
+.lx-more-body { display: grid; gap: 10px; padding: 6px 0 2px; }
+@media (min-width: 760px) {
+  .lx-more-body { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; }
+}
+.lx-feats { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.lx-feats .lx-label { width: 100%; }
+.lx-check {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid #d5dbe8;
+  border-radius: 999px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.lx-check:has(input:checked) { border-color: #0e2a6b; background: #eef2fa; }
+.lx-check input { width: 18px; height: 18px; margin: 0; accent-color: #0e2a6b; }
+.lx-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; }
+/* ‏block ולא flex: ב-flex הרווח בין <bdi> למילה נבלע ("21מודעות") */
+.land-page .doc .lx-count { margin: 0 0 0 auto; padding: 11px 0; line-height: 22px; font-weight: 700; color: #102044; font-size: 15px; }
+.lx-sort { flex: 0 1 200px; }
+.land-page .doc a.lx-view { color: #0e2a6b; text-decoration: none; }
+.lx-reset {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: #0e2a6b;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+@media (max-width: 519px) {
+  .lx-tools { align-items: stretch; }
+  .land-page .doc .lx-count { width: 100%; margin: 0; padding: 0; }
+  .lx-sort { flex: 1 1 140px; }
+  .lx-views { flex: 1 1 auto; }
+  .lx-view { flex: 1 1 0; padding: 0 8px; }
+}
+.lx-map {
+  height: 62vh;
+  min-height: 320px;
+  max-height: 640px;
+  margin-top: 12px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid #e3e7ef;
+  background: #e6ebf5;
+}
+body.lx-map-on #lxResults,
+body.lx-map-on #siloMore,
+body.lx-map-on .land-related,
+body.lx-map-on .land-bar { display: none; }
+.land-page .doc .lx-map-note,
+.land-page .doc .lx-map-err { margin: 8px 0 0; font-size: 14px; color: #4a5878; }
+.lx-pin span {
+  display: inline-block;
+  transform: translate(-50%, -100%);
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #0e2a6b;
+  color: #fff;
+  font: 700 12px/1.4 Heebo, Arial, sans-serif;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(6, 12, 32, .3);
+}
+.lx-pop { display: block; margin: 0; padding: 0; list-style: none; }
+/* מיקום משוער (‏ApproxLocation): אותה תווית, עם מסגרת מקווקוות כמו במפת דף הבית */
+.lx-pin.is-approx span { outline: 2px dashed rgba(255, 255, 255, .95); outline-offset: -4px; }
+.lx-pop-approx { margin: 0 0 8px; }
+.lx-pop .land-card { border: 0; border-radius: 10px; }
+.lx-pop li { margin: 0; }
+.land-page .doc .lx-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+/* ‏legend אינו מתיישר כמו label; float מחזיר אותו לזרימה, כדי ששדות המחיר יעמדו בשורה עם הבוררים */
+.lx-range > legend { float: right; width: 100%; margin: 0 0 3px; }
+.lx-range > .lx-pair { clear: both; }

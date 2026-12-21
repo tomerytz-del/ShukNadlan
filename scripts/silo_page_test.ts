@@ -789,6 +789,73 @@ function descOf(html: string): string {
     && !(res.headers.get("Netlify-CDN-Cache-Control") || "").includes("max-age=3600"));
 }
 
+/* ‏סרגל החיפוש (‏assets/listing-explorer.js) נכתב בשרת, עם הערכים של הדף, בכל דף
+   מגורים ב-PAGES - גם דף שייפתח מחר - ולא בדף המסחרי, שיש לו סינון משלו. */
+{
+  const S = (globalThis as unknown as { ShukSilo: { pages: { path: string; category?: string | null; deal?: string; names?: string[] | null }[] } }).ShukSilo;
+  const enc = (p: string) => p.split("/").map((seg, i) => (i === 0 ? seg : encodeURIComponent(seg))).join("/");
+  let every = true;
+  let detail = "";
+  for (const pg of S.pages) {
+    const res = await run(SITE + enc(pg.path), 200, ROWS.slice(0, 2));
+    const html = await res.text();
+    const has = html.includes('id="siloExplorer"');
+    const want = pg.category !== "commercial";
+    if (has !== want) { every = false; detail += pg.path + " "; continue; }
+    if (!want) continue;
+    const canon = html.match(/<link rel="canonical" href="([^"]+)">/);
+    if (!canon || canon[1].includes("?")) { every = false; detail += "canonical:" + pg.path + " "; }
+    if (html.indexOf('id="siloExplorer"') > html.indexOf('id="lxGrid"')) { every = false; detail += "order:" + pg.path + " "; }
+    const dealOn = pg.deal === "rent" ? "rent" : "sale";
+    if (!html.includes(`data-lx-deal="${dealOn}" aria-pressed="true"`)) { every = false; detail += "deal:" + pg.path + " "; }
+    if (!!pg.names !== html.includes('id="lxCity"')) { every = false; detail += "city:" + pg.path + " "; }
+  }
+  check("סרגל: בכל דף מגורים, בשרת, לפני הכרטיסים, לא במסחרי", every, detail);
+}
+
+{
+  const RENT = SITE + "/afula/" + encodeURIComponent("דירות-להשכרה");
+  const row = { ...ROWS[1], id: "rent-1", title: "דירה", property_type: "דירה", deal_type: "rent", price: 3200, rooms: 3, neighborhoods: { name: "מרכז העיר" } };
+  const html = await (await run(RENT, 200, [row])).text();
+  const bar = (html.split('id="siloExplorer"')[1] || "").split("</section>")[0];
+  check("סרגל בהשכרה: להשכרה לחוץ, ₪ לחודש, ושדה עסקה לגיבוי בלי JS",
+    bar.includes('data-lx-deal="rent" aria-pressed="true"') && bar.includes('data-lx-deal="sale" aria-pressed="false"')
+      && bar.includes("₪ לחודש") && bar.includes('name="deal" value="rent"') && bar.includes('action="/"'));
+  check("סרגל בהשכרה: סוג הדף (דירות) נבחר, חדרים פתוחים", /<option value="flats" selected>דירות<\/option>/.test(bar)
+    && /<option value="" selected>כל החדרים<\/option>/.test(bar));
+  check("סרגל: שכונה מהמודעות, מיון ותצוגות", bar.includes('<option value="מרכז העיר">מרכז העיר</option>')
+    && bar.includes('value="price_asc"') && bar.includes('data-lx-view="map"')
+    && /href="\/swipe\?deal=rent&amp;area=city%3A[^"]+&amp;type=flats"/.test(bar));
+  check("סרגל: מונה המודעות", bar.includes('id="lxCount"') && bar.includes("מודעה אחת"));
+  check("צ'יפ מחיר מסנן בדף", html.includes('data-lx-set="maxPrice=3000"'));
+  /* בלי JS הטופס נשלח לחיפוש של דף הבית, ושם המשפט קורא type=<מפתח> ו-city (‏fromParams) */
+  check("סרגל בלי JS: type ולא ptype, והעיר של הדף", bar.includes('id="lxType" name="type"') && !bar.includes('name="ptype"')
+    && /<input type="hidden" name="city" value="[^"]+">/.test(bar));
+  const SS = (globalThis as unknown as { ShukSilo: { listQuery: (p: unknown) => string; pageOf: (p: string) => unknown } }).ShukSilo;
+  const lq = SS.listQuery(SS.pageOf("/afula/דירות-להשכרה"));
+  check("מלאי הסרגל: בלי נעילת עסקה/סוג/חדרים, ארבע תמונות ודיוק מיקום", !/deal_type=|property_type=|rooms=/.test(lq)
+    && lq.includes("i3:images->3") && lq.includes("location_precision") && lq.includes("limit=1000"));
+  check("שער בהשכרה: חציון לחודש", /מחיר חציוני[\s\S]{0,120}לחודש/.test(html));
+  check("בלי מקף ארוך בסרגל", !/[—–]/.test(bar));
+}
+
+{
+  const ROOMS3 = SITE + "/afula/" + encodeURIComponent("דירות-3-חדרים");
+  const html = await (await run(ROOMS3, 200, ROWS.slice(0, 2))).text();
+  const bar = (html.split('id="siloExplorer"')[1] || "").split("</section>")[0];
+  check("סרגל בדף 3 חדרים: 3 נבחר", /<option value="3" selected>3<\/option>/.test(bar));
+  const house = await (await run(SITE + PATH, 200, ROWS.slice(0, 2))).text();
+  const hbar = (house.split('id="siloExplorer"')[1] || "").split("</section>")[0];
+  check("סרגל בבתים פרטיים: סוג הדף כאפשרות משלו", /<option value="page" selected>בתים פרטיים<\/option>/.test(hbar));
+}
+
+{
+  resetLastGood();
+  const res = await run(SITE + PATH, 500, { error: "x" });
+  const html = await res.text();
+  check("503: בלי סרגל בשרת (silo.js ממלא בדפדפן)", res.status === 503 && !html.includes('id="siloExplorer"') && !/noindex/.test(html));
+}
+
 if (failed) {
   console.error(`\n✗ ${failed} מקרים התנהגו אחרת.`);
   process.exit(1);

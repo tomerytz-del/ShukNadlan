@@ -717,7 +717,7 @@
     ['warehouse', fcl('warehouse', 'מחסנים'), /מחס[ןנ]|לוגיסט/, 1], ['logistics', fcl('logistics', 'מרלו״ג'), /לוגיסט|מרלו|מחס[ןנ]|תעשי/, 1],
     ['comm_land', fcl('comm_land', 'מגרשים מסחריים'), /מגרש/, 1]];
   // קישורים ישנים עם המפתחות הקודמים של /swipe (‏?type=apt, ‏c_office...)
-  var TYPE_ALIAS = { apt: 'flats', garden: 'flats', roof: 'flats', c_office: 'office', c_shop: 'shop', c_industry: 'industry', c_storage: 'warehouse', c_land: 'comm_land' };
+  var TYPE_ALIAS = { apt: 'flats', garden: 'flats', roof: 'flats', penthouse: 'flats', c_office: 'office', c_shop: 'shop', c_industry: 'industry', c_storage: 'warehouse', c_land: 'comm_land' };
   function typeOk(p, key) {
     if (!key) return true;
     var t = TYPES.filter(function (x) { return x[0] === key; })[0];

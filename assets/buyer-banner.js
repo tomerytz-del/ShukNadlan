@@ -100,6 +100,9 @@
      ‏saved_search_matches), ולכן העיר נשלחת רק כשלא נבחרה שכונה - אחרת
      היא הייתה מרחיבה את החיפוש לכל העיר. */
   function defaultCity() {
+    /* ‏דף נחיתה של עיר (‏/nof-hagalil/דירות-למכירה) מצהיר על העיר שלו (‏assets/landing.js) */
+    var own = $('buyerBanner') && $('buyerBanner').getAttribute('data-city');
+    if (own) return own;
     try {
       var cc = window.CityContext && window.CityContext.active();
       if (cc && cc.market && cc.market.city) return cc.market.city;
