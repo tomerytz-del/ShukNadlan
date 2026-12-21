@@ -319,6 +319,30 @@
     sliders: svg('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
     sort: svg('<path d="M8 4v16M4 16l4 4 4-4M16 20V4M12 8l4-4 4 4"/>'),
   };
+  /* ‏הודעת הפתיחה לגבריאלה: הדף והסינון שהגולש/ת בחר/ה, כדי שהתשובה הראשונה תהיה על
+     החיפוש הזה ולא "מה אתם מחפשים" (‏bot-link.js, "הודעת הפתיחה אינה קישוט") */
+  function labelOf(list, v) {
+    for (var i = 0; i < list.length; i++) if (list[i][0] === v) return list[i][1];
+    return "";
+  }
+  /* ‏"הגעתי מהאתר" הוא מה שהשרת מזהה כהגעה מהאתר (‏SITE_ENTRY_PHRASES, ‏check_bot_entry.py) */
+  var SILO_HELLO = 'היי גבריאלה, הגעתי מהאתר';
+  function gabHello(s, page) {
+    var base = baseState(page);
+    var parts = [];
+    if (s.deal !== base.deal) parts.push(s.deal === "rent" ? "להשכרה" : "למכירה");
+    if (s.ptype !== base.ptype && s.ptype) parts.push(labelOf(typeOptions(page), s.ptype));
+    if (s.rooms && (s.rooms !== base.rooms || s.roomsExact !== base.roomsExact)) parts.push((s.rooms === "5" ? "5 ומעלה" : s.rooms) + " חדרים");
+    if (s.city) parts.push("ב" + s.city);
+    if (s.hood) parts.push("בשכונה " + s.hood);
+    if (s.minPrice) parts.push("מ-" + num(s.minPrice) + " ₪");
+    if (s.maxPrice) parts.push("עד " + num(s.maxPrice) + " ₪");
+    if (s.minSize) parts.push("מ-" + s.minSize + " מ״ר");
+    if (s.maxSize) parts.push("עד " + s.maxSize + " מ״ר");
+    for (var i = 0; i < s.features.length; i++) parts.push(featLabel(s.features[i]));
+    if (s.q) parts.push("\"" + String(s.q).slice(0, 40) + "\"");
+    return SILO_HELLO + (page && page.h1 ? ", מהדף \"" + page.h1 + "\"" : "") + (parts.length ? " וחיפשתי: " + parts.join(", ") + "." : ".") + " אשמח שתחפשי לי נכס מתאים";
+  }
   function countHtml(n) {
     return n === 1 ? "מודעה אחת" : "<bdi>" + num(n) + "</bdi> מודעות";
   }
@@ -387,6 +411,12 @@
       + '<button type="button" class="lx-reset" id="lxReset" data-lx-reset hidden>ניקוי הסינון</button>'
       + '<div class="lx-sort"><label class="lx-sr" for="lxSort">מיון</label>' + ICON.sort + '<select class="lx-input" id="lxSort" name="sort">' + options(SORTS, "rec") + "</select></div>"
       + "</div>"
+      /* גבריאלה: מתחת לתוצאות של הסרגל, לא מעל המודעות. בשרת הקישור הוא לבאנר ההתראה (בלי JS),
+         ו-mount מחליף אותו בקישור מ-ShukBot (או בהתראה כשהעוזרת כבויה) - בלי wa.me שנבנה ביד */
+      + '<a class="lx-gab" id="lxGab" href="#buyerBanner" data-bot="1" data-bot-entry="silo_search">'
+      + '<img class="lx-gab-img" src="/assets/gabriela-avatar.webp" alt="" width="40" height="40" loading="lazy" decoding="async">'
+      + '<span class="lx-gab-t"><b>לא מוצאים בדיוק?</b> <span>גבריאלה תחפש בשבילכם בוואטסאפ</span></span>'
+      + '<span class="lx-gab-go" data-lx-gab-go>שאלו את גבריאלה</span></a>'
       + "</form>"
       + '<div class="lx-map" id="lxMap" hidden></div>'
       + "</section>";
@@ -400,6 +430,7 @@
     sortRows: sortRows,
     results: results,
     swipeHref: swipeHref,
+    gabHello: gabHello,
     toolbarHtml: toolbarHtml,
     current: function () { return null; },
   };
@@ -485,6 +516,22 @@
 
     API.current = function () { return copy(state); };
 
+    /* ‏ShukBot כבוי (או נחסם): אותו כפתור פותח את ההתראה, כמו renderGabrielaCta בדף הבית */
+    var gab = el("lxGab");
+    var bot = root.ShukBot && root.ShukBot.enabled && root.ShukBot.enabled() ? root.ShukBot : null;
+    if (gab && !bot) {
+      gab.removeAttribute("data-bot");
+      gab.removeAttribute("data-bot-entry");
+      gab.setAttribute("data-land-alert", "");
+      var gabGo = gab.querySelector("[data-lx-gab-go]");
+      if (gabGo) gabGo.textContent = "עדכנו אותי";
+      var gabT = gab.querySelector(".lx-gab-t span");
+      if (gabT) gabT.textContent = "ספרו לגבריאלה מה אתם מחפשים, והיא תעדכן אתכם";
+    } else if (gab) {
+      gab.target = "_blank";
+      gab.rel = "noopener";
+    }
+
     function el(id) { return document.getElementById(id); }
     function syncForm() {
       var set = function (id, v) {
@@ -524,6 +571,10 @@
       box.querySelectorAll("[data-lx-unit]").forEach(function (u) { u.textContent = unit(state.deal); });
       if (swipeLink) swipeLink.setAttribute("href", swipeHref(state, page));
       if (resetBtn) resetBtn.hidden = isBase(state, base);
+      if (gab && bot) {
+        var hello = gabHello(state, page);
+        gab.setAttribute("href", bot.link(hello));
+      }
     }
     function writeUrl() {
       var qs = writeQuery(state, base);

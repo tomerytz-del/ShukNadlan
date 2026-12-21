@@ -724,6 +724,54 @@
   text-underline-offset: 3px;
   cursor: pointer;
 }
+/* ---- גבריאלה: רצועה בתחתית הכרטיס, ‏a.lx-gab גובר על עיצוב הקישורים של ‎.doc‎ ---- */
+.land-page .doc a.lx-gab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid #f0e3b8;
+  background: linear-gradient(90deg, #fffaf0, #fff6dc);
+  color: #102044;
+  text-decoration: none;
+}
+.land-page .lx-gab-img {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px solid #c9a227;
+  background: #fff;
+  object-fit: cover;
+}
+.land-page .lx-gab-t { flex: 1 1 auto; min-width: 0; font-size: 14px; line-height: 1.35; }
+.land-page .lx-gab-t b { color: #0e2a6b; font-weight: 800; }
+.land-page .lx-gab-go {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #d6b03a, #b8921f);
+  color: #1a1404;
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(184, 146, 31, .35);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.land-page .doc a.lx-gab:hover .lx-gab-go { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(184, 146, 31, .45); }
+.land-page .doc a.lx-gab:focus-visible { outline: 2px solid #0e2a6b; outline-offset: -2px; }
+/* מסך צר: הכפתור בשורה משלו, אחרת המשפט נשבר למילה בשורה */
+@media (max-width: 359px) {
+  .land-page .doc a.lx-gab { flex-wrap: wrap; }
+  .land-page .lx-gab-t { flex-basis: calc(100% - 50px); }
+  .land-page .lx-gab-go { flex-basis: 100%; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .land-page .lx-gab-go { transition: none; }
+}
 .lx-map {
   height: 62vh;
   min-height: 320px;

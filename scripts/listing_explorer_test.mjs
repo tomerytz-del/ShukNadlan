@@ -145,6 +145,22 @@ function serverRows(page) {
   check("קופי בסרגל: בלי מקף ארוך, בלי 'מתווכים', בלי לוכסן מגדר ובלי 'מיד'", ok);
 }
 
+{
+  const page = S.pageOf("/afula/דירות-להשכרה");
+  const base = X.baseState(page);
+  const plain = X.gabHello(base, page);
+  check("גבריאלה: בלי סינון - רק הדף", plain.includes("הגעתי מהאתר") && plain.includes(page.h1) && !plain.includes("חיפשתי"), plain);
+  const f = X.gabHello({ ...base, rooms: "4", maxPrice: 5000, hood: "גבעת המורה", features: ["mamad"], q: "שקט" }, page);
+  check("גבריאלה: הסינון בהודעה", f.includes("4 חדרים") && f.includes("עד 5,000 ₪") && f.includes("גבעת המורה") && f.includes("ממ") && f.includes("שקט"), f);
+  const three = S.pageOf("/afula/דירות-3-חדרים");
+  check("גבריאלה: 3 החדרים של הדף אינם 'חיפוש'", !X.gabHello(X.baseState(three), three).includes("חיפשתי"));
+  let clean = true;
+  for (const p of S.pages) if (!S.isCommercial(p) && /[—–]/.test(X.gabHello({ ...X.baseState(p), maxPrice: 1 }, p))) clean = false;
+  check("גבריאלה: בלי מקף ארוך בהודעה", clean);
+  const html = X.toolbarHtml(page, ROWS, 3, "/");
+  check("גבריאלה בסרגל: data-bot, entry, ובלי wa.me שנבנה ביד", /id="lxGab"[^>]*data-bot="1"[^>]*data-bot-entry="silo_search"/.test(html) && !html.includes("wa.me"));
+}
+
 if (failed) {
   console.error(`\n✗ ${failed} מקרים התנהגו אחרת.`);
   process.exit(1);
