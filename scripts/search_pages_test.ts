@@ -6,8 +6,9 @@
 
      ‏1. הפרמטרים הם צירוף מהרשימה  → כותרת, תיאור, H1 ו-canonical משלו.
      ‏2. סינון מכירה בלי דף משלו    → canonical של /afula/דירות-למכירה.
-     ‏3. מסחרי (וגם ptype) עם מלאי  → canonical המקודד של נדלן-מסחרי.
-     ‏4. כל דבר אחר                 → הדף יוצא כמו שהוא, ומתאחד ל-/.
+     ‏3. סינון השכרה                 → canonical של /afula/דירות-להשכרה.
+     ‏4. מסחרי (וגם ptype) עם מלאי  → canonical המקודד של נדלן-מסחרי.
+     ‏5. כל דבר אחר                 → הדף יוצא כמו שהוא, ומתאחד ל-/.
 
    שני הכיוונים שקטים כשהם נשברים. בכיוון אחד עמוד תוצאות מצהיר על / ולא
    נכנס לאינדקס לעולם - הבעיה שהקובץ הזה נולד כדי לפתור. בכיוון השני **כל**
@@ -127,12 +128,14 @@ function canonOf(page: { query: string; landing?: string }): string {
 }
 
 const SALE_CANON = `${SITE}/afula/דירות-למכירה`;
+const RENT_CANON = `${SITE}/afula/דירות-להשכרה`;
 const COMMERCIAL_CANON = `${SITE}/afula/${encodeURIComponent("נדלן-מסחרי")}`;
 
 /* כשיש מלאי מסחרי. בלי מלאי, מסחרי נשאר על הצירוף (canonOf). */
 function expectedCanon(page: { query: string; landing?: string }): string {
   if (page.landing) return `${SITE}${page.landing}`;
   if (page.query.startsWith("deal=sale")) return SALE_CANON;
+  if (page.query.startsWith("deal=rent")) return RENT_CANON;
   if (page.query === "deal=commercial" || page.query.startsWith("deal=commercial&ptype=")) {
     return COMMERCIAL_CANON;
   }
@@ -451,8 +454,6 @@ const UNTOUCHED: [string, string][] = [
   ["דף הבית עצמו", "/"],
   ["דף הבית עם src בלבד", "/?src=pwa"],
   ["‏gclid בלי תוכן", "/?gclid=test&utm_source=google"],
-  ["השכרה בלי סינון נוסף", "/?deal=rent"],
-  ["השכרה עם חדרים שאינם ברשימה", "/?deal=rent&rooms=9"],
   /* דגל v10 (‏docs/home-page-sections.md): התצוגה החדשה אינה כתובת חדשה */
   ["דגל v10 בדף הבית", "/?beta=1"],
   ["כיבוי דגל v10", "/?beta=0"],
@@ -506,11 +507,18 @@ for (const [name, url] of UNTOUCHED) {
     JSON.stringify({ rooms4: rooms4.canonical, rooms5: rooms5.canonical, h1: rooms4.h1, city: rooms4city.h1 }),
   );
   const rent = await serve("/?deal=rent&rooms=3&utm_source=google&gclid=abc");
+  const rentBare = await serve("/?deal=rent");
+  const rentRooms9 = await serve("/?deal=rent&rooms=9");
   const rentPage = SEARCH_PAGES.find((p) => p.query === "deal=rent&rooms=3")!;
   check(
-    "השכרה עם utm נשארת על הצירוף",
-    rent.canonical === canonOf(rentPage) && !String(rent.canonical).includes("gclid"),
-    rent.canonical || "",
+    "השכרה מצביעה לדף דירות להשכרה, בלי utm",
+    rent.canonical === RENT_CANON
+      && rentBare.canonical === RENT_CANON
+      && rentRooms9.canonical === RENT_CANON
+      && rent.h1 === rentPage.title
+      && !String(rent.canonical).includes("gclid")
+      && !String(rent.canonical).includes("utm"),
+    JSON.stringify({ rent: rent.canonical, bare: rentBare.canonical, rooms9: rentRooms9.canonical, h1: rent.h1 }),
   );
 }
 
@@ -643,4 +651,4 @@ if (failed) {
   console.error(`\n✗ ${failed} מקרים התנהגו אחרת.`);
   process.exit(1);
 }
-console.log(`\n✓ ${SEARCH_PAGES.length} עמודי תוצאות מוזרקים. סינון מכירה בלי דף משלו מצביע לדירות-למכירה, ומסחרי לדף שלו רק כשיש מלאי.`);
+console.log(`\n✓ ${SEARCH_PAGES.length} עמודי תוצאות מוזרקים. סינון מכירה בלי דף משלו מצביע לדירות-למכירה, השכרה לדירות-להשכרה, ומסחרי לדף שלו רק כשיש מלאי.`);

@@ -444,7 +444,8 @@ def city_specs(js: str) -> list[dict]:
             continue
         # ‏לא חמדן: הבלוק של העיר האחרונה נמשך עד סוף הקובץ, ו-TYPES
         # שאחריו היה נתפס כסוגים שלה.
-        types_m = re.search(r"types:\s*\[(.*?)\]\s*,\s*\n\s*\},", block, re.S)
+        # ‏רק types של העיר, לא property_types של דף ב-extra (המחרוזת types: מופיעה גם שם).
+        types_m = re.search(r"(?:^|\n)\s*types:\s*\[(.*?)\]\s*,\s*\n\s*\},", block, re.S)
         type_slugs = re.findall(r'slug: "([^"]+)"', types_m.group(1)) if types_m else None
         specs.append({
             "slug": m.group(1),
@@ -575,7 +576,7 @@ COMMERCIAL_FOOTER_VIA_LANDING = {
 #      את הכותרת, התיאור וה-canonical.
 #   ‏2. בלוק "חיפושים פופולריים" בפוטר — הקישור שסורק עוקב אחריו.
 #   ‏3. ‏sitemap.xml אינו כולל כתובת ?deal=. היא מצהירה על דף נחיתה, או
-#      (השכרה בלי סינון) על /. השורה שנשארת היא דף הנחיתה עצמו.
+    #      על דף הנחיתה. השורה שנשארת היא דף הנחיתה עצמו.
 #
 # ‏**צירוף שחסר ברשימה או בפוטר נכשל בשקט.** בלי (1) קישור מהפוטר מצהיר
 # על / ולא יתאנדקס לעולם; בלי (2) העמוד יתום. שורת ?deal= ב-sitemap היא

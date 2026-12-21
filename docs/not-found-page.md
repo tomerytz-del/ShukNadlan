@@ -19,5 +19,5 @@
 * **‏`noindex,follow`, בלי `canonical` ובלי שורה ב-`sitemap.xml`** - הוא ב-`PRIVATE`
   של `scripts/check_canonical.py`.
 * **קישור לעמוד תוצאות** חייב להיות אחד מ-`SEARCH_PAGES` (‏`check_canonical.py`
-  סורק כל `href="/?..."`), ולכן "דירות להשכרה" מקשר ל-`/?deal=rent&maxPrice=4000`.
+  סורק כל `href="/?..."`). "דירות להשכרה" מקשר לדף הנחיתה `/afula/דירות-להשכרה`.
 * העיצוב ב-`assets/not-found.css`, מעל `content-page.css`.

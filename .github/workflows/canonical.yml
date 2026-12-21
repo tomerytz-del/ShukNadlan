@@ -33,11 +33,16 @@ on:
       - "scripts/deals_page_test.ts"
       - "assets/deals-render.js"
       - "scripts/neighborhood_page_test.ts"
+      - "scripts/sitemap_test.ts"
+      - "netlify/edge-functions/lib/**"
       - "assets/neighborhood-render.js"
       - "scripts/brokers_page_test.ts"
       - "assets/brokers-render.js"
       - "scripts/silo_page_test.ts"
       - "assets/silo-render.js"
+      - "scripts/landing_alert_test.mjs"
+      - "assets/landing.js"
+      - "assets/buyer-banner.js"
       - "scripts/projects_page_test.ts"
       - "scripts/index_jsonld_test.ts"
       - "scripts/home_listings_test.ts"
@@ -64,11 +69,16 @@ on:
       - "scripts/deals_page_test.ts"
       - "assets/deals-render.js"
       - "scripts/neighborhood_page_test.ts"
+      - "scripts/sitemap_test.ts"
+      - "netlify/edge-functions/lib/**"
       - "assets/neighborhood-render.js"
       - "scripts/brokers_page_test.ts"
       - "assets/brokers-render.js"
       - "scripts/silo_page_test.ts"
       - "assets/silo-render.js"
+      - "scripts/landing_alert_test.mjs"
+      - "assets/landing.js"
+      - "assets/buyer-banner.js"
       - "scripts/projects_page_test.ts"
       - "scripts/index_jsonld_test.ts"
       - "scripts/home_listings_test.ts"
@@ -110,7 +120,7 @@ jobs:
         run: node --experimental-strip-types scripts/property_hero_video_test.ts
 
       # ‏עמודי התוצאות: סינון מכירה בלי דף משלו מצביע על דירות-למכירה,
-      # ומסחרי על נדלן-מסחרי רק כשיש מלאי. /?deal=rent נשאר על /.
+      # השכרה על דירות-להשכרה, ומסחרי על נדלן-מסחרי רק כשיש מלאי.
       # ‏canonical עצמי לכל צירוף מציף את האינדקס במשוכפל.
       - name: התנהגות עמודי התוצאות
         run: node --experimental-strip-types scripts/search_pages_test.ts
@@ -130,6 +140,9 @@ jobs:
       - name: התנהגות דפי השכונות
         run: node --experimental-strip-types scripts/neighborhood_page_test.ts
 
+      - name: התנהגות ה-sitemap החי
+        run: node --experimental-strip-types scripts/sitemap_test.ts
+
       - name: התנהגות מתווכים בעפולה
         run: node --experimental-strip-types scripts/brokers_page_test.ts
 
@@ -137,6 +150,10 @@ jobs:
       # ו-noindex רק כשהמסד ענה שהרשימה ריקה (docs/search-landing-pages.md).
       - name: התנהגות דפי הנחיתה
         run: node --experimental-strip-types scripts/silo_page_test.ts
+
+      # ‏"קבלו התראה" בדף השכרה פותח את באנר החיפוש על להשכרה.
+      - name: התראה בדף השכרה
+        run: node scripts/landing_alert_test.mjs
 
       - name: התנהגות דף הפרויקטים
         run: node --experimental-strip-types scripts/projects_page_test.ts
