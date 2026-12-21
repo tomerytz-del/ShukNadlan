@@ -467,7 +467,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <h1>הבקשה נשלחה</h1>
     <p class="sub">ביקשנו ממנהל/ת המשרד <b id="claimAgencyName"></b> לאשר את חיבור החשבון <b id="claimEmail"></b> לכרטיס שלך. ברגע שיאושר - הכניסה כאן תוביל ישר לאיזור הסוכנים.</p>
     <p class="sub" id="claimMismatchNote" style="display:none">ההזמנה נשלחה לכתובת מייל אחרת, ולכן החיבור מחכה לאישור. אם יש לך גישה לכתובת שהוזמנה - אפשר לצאת ולהיכנס איתה, והחיבור יהיה מיידי.</p>
-    <button type="button" class="btn btn-gold btn-block" id="claimRefreshBtn">בדיקה אם אושר</button>
+    <!-- אישור מהנייד שבכרטיס, במקום לחכות למנהל/ת (‏join-agency ‏claim_phone_start,
+         ‏docs/agent-invitations.md). מוצג רק כשהכרטיס ממתין ויש בו נייד. -->
+    <div id="claimPhoneBox" hidden style="margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:12px;text-align:center">
+      <p class="sub" style="margin:0 0 10px">לא צריך לחכות: אפשר לאשר מהנייד שבהזמנה (<b id="claimPhoneHint" dir="ltr"></b>), בהודעה לגבריאלה בוואטסאפ.</p>
+      <a class="btn btn-gold btn-block" id="claimPhoneLink" href="#" aria-disabled="true" target="_blank" rel="noopener">אישור מהנייד בוואטסאפ</a>
+      <div id="claimPhoneStatus" style="font-size:.82rem;margin-top:8px;min-height:1.2em"></div>
+    </div>
+    <button type="button" class="btn btn-ghost btn-block" id="claimRefreshBtn">בדיקה אם אושר</button>
     <div id="claimFeedback" style="font-size:.82rem;text-align:center;margin-top:10px;min-height:1.2em"></div>
     <button type="button" class="btn btn-ghost btn-block" id="claimCancelBtn" style="margin-top:8px">ביטול הבקשה (הקלדתי מספר שגוי)</button>
     <button type="button" class="btn btn-ghost btn-block" id="claimLogoutBtn" style="margin-top:8px">יציאה</button>
@@ -1383,7 +1390,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* אימות כניסה בוואטסאפ (docs/mfa.md) */
   .mfa-help{font-size:.75rem;line-height:1.6;color:var(--ink-soft);text-align:center;margin:12px 0 0}
   .mfa-on{border:1.5px solid var(--teal);background:#F1F6F5;border-radius:var(--radius-sm);padding:12px 14px;font-size:.84rem;line-height:1.6;margin-bottom:10px}
-  #mfaWaLink[aria-disabled="true"]{opacity:.55;pointer-events:none}
+  #mfaWaLink[aria-disabled="true"],#claimPhoneLink[aria-disabled="true"]{opacity:.55;pointer-events:none}
   /* אפליקציית אימות: הקוד גדול ומרווח כי מעתיקים אותו בעין מטלפון אחר;
      ה-QR על רקע לבן גם בלילה, אחרת מצלמות לא קוראות אותו. */
   .mfa-code{font-size:1.4rem;letter-spacing:.35em;text-align:center;font-variant-numeric:tabular-nums}

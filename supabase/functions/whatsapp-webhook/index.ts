@@ -197,6 +197,7 @@ import {
 } from "./turn-timing.ts";
 import { stopMeetingFollowups } from "./meeting-optout-run.ts";
 import { locationBlock, locationLogLine, parseWaLocation, resolveLocationPoint } from "./location-point.ts";
+import { claimPhoneAnswer, claimPhoneMessage, claimPhoneNonce, parseClaimButton } from "./claim-phone.ts";
 
 // ============================================================================
 // ‏Webhook של Meta WhatsApp Cloud API.
@@ -633,7 +634,7 @@ async function replyButtons(
   to: string,
   raw: string,
   buttons: { id: string; title: string }[],
-  agentId: string,
+  agentId: string | null,
 ): Promise<void> {
   const body = formatForWhatsapp(raw);
   let waMessageId: string | null = null;
@@ -2717,6 +2718,22 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       await reply(from, lawyerReply, null, { customer: true });
       return;
     }
+  }
+
+  // --- מוזמן/ת מאשר/ת הצטרפות מהנייד ("אישור הצטרפות 482193", והכפתור) ---
+  // לפני זיהוי הסוכן/ת: הכרטיס עוד ממתין, וההודעה אסור שתגיע לגבריאלה.
+  // ‏claim-phone.ts, ‏docs/agent-invitations.md.
+  const claimNonce = msg.type === "text" ? claimPhoneNonce(String(msg.text?.body || "")) : null;
+  if (claimNonce) {
+    const r = await claimPhoneMessage(supabase, claimNonce, from);
+    if (r.buttons) await replyButtons(from, r.text, r.buttons, null);
+    else await reply(from, r.text, null);
+    return;
+  }
+  const claimTap = parseClaimButton(msg.type === "interactive" ? msg.interactive?.button_reply?.id : null);
+  if (claimTap) {
+    await reply(from, await claimPhoneAnswer(supabase, claimTap, from), null);
+    return;
   }
 
   // --- אימות כניסה ל-CRM ("אימות כניסה 482193") ---

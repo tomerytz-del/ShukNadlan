@@ -1480,12 +1480,14 @@ function mfaStopPolling(){
 }
 
 /* בודק/ת עד ש-done(status) מחזיר/ה true. ‏onTimeout אחרי 10 דקות. */
-function mfaStartPolling(done, onTimeout){
+/* ‏fetchStatus: גם בדיקת אישור בקשת השיוך מהנייד (claimPhoneLink) עוברת כאן,
+   כדי שתקבל את אותה בדיקה מיידית כשחוזרים מוואטסאפ ללשונית. */
+function mfaStartPolling(done, onTimeout, fetchStatus = mfaStatus){
   mfaStopPolling();
   const started = Date.now();
   const tick = async ()=>{
     if (Date.now() - started > MFA_POLL_MAX_MS){ mfaStopPolling(); onTimeout(); return; }
-    try { if (await done(await mfaStatus())) mfaStopPolling(); }
+    try { if (await done(await fetchStatus())) mfaStopPolling(); }
     catch(err){ console.warn('mfa poll failed', err); }
   };
   mfaPollTimer = setInterval(tick, MFA_POLL_MS);
@@ -2360,7 +2362,7 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
   // הקישור כבר עשה את שלו, וההחלטה אצל המנהל/ת.
   if (data.status === 'claim_pending'){
     clearInviteToken();
-    showClaimPendingScreen(user, data.agency_name, { inviteMismatch: data.via === 'invite_mismatch' });
+    showClaimPendingScreen(user, data.agency_name, { inviteMismatch: data.via === 'invite_mismatch', phoneHint: data.phone_hint });
     return;
   }
 
@@ -2470,14 +2472,76 @@ document.getElementById('apdLogoutBtn').addEventListener('click', async ()=>{
   await sb.auth.signOut(); routedUserId = null; showLoginCard();
 });
 
-function showClaimPendingScreen(user, agencyName, { inviteMismatch = false } = {}){
+function showClaimPendingScreen(user, agencyName, { inviteMismatch = false, phoneHint = null } = {}){
   document.getElementById('claimEmail').textContent = user?.email || '';
   document.getElementById('claimAgencyName').textContent = agencyName || '';
   const note = document.getElementById('claimMismatchNote');
   if (note) note.style.display = inviteMismatch ? 'block' : 'none';
   document.getElementById('claimFeedback').textContent = '';
   showScreen('claimPending');
+  claimPhoneSetup(phoneHint);
 }
+
+/* ---------- אישור הבקשה מהנייד שבכרטיס (20280516090000) ----------
+   הנייד שהמנהל/ת הזין/ה בהזמנה מוכיח את מה שהמייל היה מוכיח. הודעה
+   "אישור הצטרפות NNNNNN" לגבריאלה, כפתור "כן, זה אני" שם, והשיוך נעשה כאן
+   בבדיקה (‏claim_phone_status) - באותו מסלול של אישור מנהל/ת.
+   ‏docs/agent-invitations.md, "אישור מהנייד". */
+const CLAIM_PHONE_ERRORS = {
+  no_phone: 'אין נייד בכרטיס, ולכן הבקשה מחכה לאישור מנהל/ת המשרד.',
+  no_claim: 'הבקשה כבר לא ממתינה. מרעננים את הדף.',
+  rate_limited: 'יותר מדי ניסיונות בזמן קצר. כדאי לחכות כמה דקות ולנסות שוב.',
+};
+/* מצבים שעוצרים את הבדיקה, והנוסח שלהם. ‏joined מטופל בנפרד. */
+const CLAIM_PHONE_ENDS = {
+  denied:  'החיבור נדחה מהנייד, ומנהל/ת המשרד קיבל/ה התראה.',
+  expired: 'תוקף הקוד פג. מרעננים את הדף ומנסים שוב.',
+  closed:  'הבקשה כבר לא ממתינה. מרעננים את הדף.',
+  card_not_pending: 'הכרטיס כבר לא ממתין להצטרפות. כדאי לפנות למנהל/ת המשרד.',
+};
+
+async function claimPhoneSetup(hint){
+  const box = document.getElementById('claimPhoneBox');
+  box.hidden = !hint;
+  if (!hint) return;
+  document.getElementById('claimPhoneHint').textContent = hint;
+  const link = document.getElementById('claimPhoneLink');
+  const st = document.getElementById('claimPhoneStatus');
+  link.setAttribute('aria-disabled', 'true'); link.href = '#';
+  st.style.color = ''; st.textContent = 'מכינים את ההודעה…';
+  const { ok, data } = await callJoinAgency({ action:'claim_phone_start' });
+  if (!ok || !data?.nonce){
+    st.style.color = 'var(--brick)';
+    st.textContent = CLAIM_PHONE_ERRORS[data?.error] || heErr(data?.error || 'הבקשה נכשלה');
+    return;
+  }
+  // הנוסח הוא חוזה עם CLAIM_PHONE_RE ב-whatsapp-webhook/claim-phone.ts
+  link.href = 'https://wa.me/' + ASSISTANT_WA_NUMBER + '?text=' + encodeURIComponent('אישור הצטרפות ' + data.nonce);
+  link.removeAttribute('aria-disabled');
+  st.textContent = '';
+}
+
+document.getElementById('claimPhoneLink').addEventListener('click', ()=>{
+  const st = document.getElementById('claimPhoneStatus');
+  const say = (text, bad)=>{ st.style.color = bad ? 'var(--brick)' : 'var(--ink-soft)'; st.textContent = text; };
+  say('מחכים להודעה ולאישור בכפתור בוואטסאפ…');
+  onbStep('invite_phone_sent');
+  mfaStartPolling(async (data)=>{
+    if (data?.status === 'joined'){
+      onbStep('invite_joined', { result:'phone' });
+      clearInviteToken();
+      showToast('החשבון חובר לכרטיס שלך במשרד');
+      const { data: { session } } = await sb.auth.getSession();
+      await routeAfterAuth(session, { force:true });
+      return true;
+    }
+    const end = CLAIM_PHONE_ENDS[data?.status] || CLAIM_PHONE_ENDS[data?.error] || (data?.error && (data.detail || heErr(data.error)));
+    if (end){ say(end, true); return true; }
+    if (data?.messaged) say('ההודעה הגיעה. נשאר ללחוץ "כן, זה אני" בוואטסאפ.');
+    return false;
+  }, ()=> say('לא הגיע אישור. אפשר לרענן את הדף ולנסות שוב.', true),
+  async ()=> (await callJoinAgency({ action:'claim_phone_status' })).data);
+});
 
 document.getElementById('idClaimBtn').addEventListener('click', async ()=>{
   const btn = document.getElementById('idClaimBtn');
@@ -2538,6 +2602,9 @@ document.getElementById('claimRefreshBtn').addEventListener('click', async ()=>{
   btn.disabled = true; btn.textContent = 'בודקים…';
   const { data: { session } } = await sb.auth.getSession();
   if (!session){ showLoginCard('פג תוקף החיבור - יש להתחבר מחדש.'); return; }
+  // בדיקת האישור מהנייד (mfaStartPolling) נעצרת לפני הניתוב: אחרת היא
+  // ממשיכה לרוץ ברקע אחרי שהדשבורד נפתח.
+  mfaStopPolling();
   await routeAfterAuth(session, { force:true });
   btn.disabled = false; btn.textContent = 'בדיקה אם אושר';
   // אם האישור עבר, routeAfterAuth כבר החליף מסך; אם עדיין לא — נשארנו כאן
@@ -2549,12 +2616,14 @@ document.getElementById('claimRefreshBtn').addEventListener('click', async ()=>{
 
 document.getElementById('claimCancelBtn').addEventListener('click', async ()=>{
   if (!confirm('לבטל את הבקשה? אפשר יהיה לשלוח אחת חדשה עם מספר רישיון אחר.')) return;
+  mfaStopPolling();
   await callJoinAgency({ action:'cancel_claim' });
   const { data: { session } } = await sb.auth.getSession();
   showIdentifyScreen(session?.user, '');
 });
 
 document.getElementById('claimLogoutBtn').addEventListener('click', async ()=>{
+  mfaStopPolling();
   await sb.auth.signOut(); routedUserId = null; showLoginCard();
 });
 
@@ -10665,7 +10734,7 @@ document.getElementById('gateAcceptBtn').addEventListener('click', async ()=>{
       if (data.status === 'claim_pending'){
         clearInviteToken();
         const { data: { user } } = await sb.auth.getUser();
-        showClaimPendingScreen(user, data.agency_name, { inviteMismatch: data.via === 'invite_mismatch' });
+        showClaimPendingScreen(user, data.agency_name, { inviteMismatch: data.via === 'invite_mismatch', phoneHint: data.phone_hint });
         return;
       }
       if (data.status !== 'joined' && data.status !== 'member'){
