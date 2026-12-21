@@ -33,9 +33,11 @@ const ROOMS: Record<string, { name: string; look: string; outdoor?: boolean }> =
   mamad: { name: "reinforced safe room used as a study", look: "off-white walls, a heavy steel blast window" },
   bed: { name: "bedroom", look: "soft bedding, textured off-white walls" },
   master: { name: "master bedroom", look: "soft linen bedding, textured off-white walls" },
-  bath: { name: "family bathroom", look: "porcelain wall tiles, white sanitary ware, matte black fixtures" },
-  mbath: { name: "en-suite shower room", look: "porcelain wall tiles, glass shower screen, white sanitary ware" },
-  wc: { name: "guest toilet", look: "porcelain tiles, white toilet and small basin" },
+  // בלי כלים סניטריים בתיאור: אלה מהעובדות (shot.fx). "white toilet and small basin" הוסיף כיור ומראה לשירותים שיש בהם
+  // רק אסלה, ו"white sanitary ware" מילא חדר רחצה ריק (21.12.2026)
+  bath: { name: "family bathroom", look: "porcelain wall tiles, matte black taps" },
+  mbath: { name: "en-suite shower room", look: "porcelain wall tiles, matte black taps" },
+  wc: { name: "guest toilet", look: "porcelain tiles" },
   laundry: { name: "laundry room", look: "simple white cabinets" },
   // בלי "מעקה" בתיאור: מרפסת שירות סגורה בקירות קיבלה ממנו מעקה ונוף בקיר (19.12.2026). המעקה, כשיש, מגיע מהעובדות (openings.r)
   balcony: { name: "apartment balcony", look: "the floor, walls and any railing exactly as in the render", outdoor: true },
@@ -60,7 +62,28 @@ const WET_ROOMS = new Set(["bath", "mbath", "wc"]);
 /** מה שיש בחלל לפי המודל, במילים. בכל ניסיון (הניסוי: הפך 53% ל-78% ברחצה).
  *  `shots` - כל הנקודות של העבודה: מהן נאמר מה רואים דרך כל פתח (shot.links). בלי זה חדר הכביסה קיבל מעקה ונוף
  *  בפתח למרפסת השירות, שבמודל סגורה בקירות (19.12.2026) */
-type NoteShot = Pick<Shot, "id" | "openings" | "links">;
+type NoteShot = Pick<Shot, "id" | "openings" | "links" | "fx">;
+
+/** furniture[0] במודל, במילים. מה שאינו כאן (שטיח, דמות) אינו נאמר */
+const FX_NAMES: Record<string, [string, string]> = {
+  bed2: ["double bed", "double beds"], bed1: ["single bed", "single beds"], sofa: ["sofa", "sofas"], arm: ["armchair", "armchairs"],
+  coffee: ["coffee table", "coffee tables"], coffeeR: ["round coffee table", "round coffee tables"], table: ["dining table", "dining tables"],
+  chair: ["chair", "chairs"], wardrobe: ["wardrobe", "wardrobes"], desk: ["desk", "desks"], tv: ["TV unit", "TV units"],
+  island: ["kitchen island", "kitchen islands"], kitchen: ["run of kitchen cabinets", "runs of kitchen cabinets"],
+  plant: ["potted plant", "potted plants"], lamp: ["floor lamp", "floor lamps"], tub: ["bathtub", "bathtubs"],
+  toilet: ["toilet", "toilets"], sink: ["basin with a vanity", "basins with vanities"], shower: ["shower", "showers"],
+  osofa: ["outdoor sofa", "outdoor sofas"], otable: ["outdoor table", "outdoor tables"], ochair: ["outdoor chair", "outdoor chairs"],
+  lounger: ["sun lounger", "sun loungers"], planter: ["planter", "planters"], pool: ["swimming pool", "swimming pools"],
+};
+/** מה יש בחלל, או שהוא ריק. בעבודה ישנה (בלי fx) לא אומרים כלום */
+function furnitureNote(fx: string[] | undefined): string {
+  if (!fx) return "";
+  const n = new Map<string, number>();
+  for (const t of fx) if (FX_NAMES[t]) n.set(t, (n.get(t) ?? 0) + 1);
+  if (!n.size) return "This room is EMPTY in the render: no furniture, no toilet, no basin, no mirror, no bath or shower and no appliance - keep it empty.";
+  const list = [...n].map(([t, k]) => `${k === 1 ? "one" : k} ${FX_NAMES[t][k === 1 ? 0 : 1]}`).join(", ");
+  return `The furniture and fixtures in this room are exactly: ${list}. Do not add any other furniture, fixture, appliance or mirror.`;
+}
 
 /** חלל שאין ממנו מבט החוצה: בלי חלון, בלי הזזה, ובחלל פתוח גם בלי מעקה (r === 0; עבודה ישנה בלי r - לא ידוע,
  *  ולכן לא). הכלל האחד ל-roomNotes (מה אומרים למודל) ול-doorWindows (מה בודקים בתמונה) */
@@ -100,7 +123,9 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
     o.d ? `It has ${count(o.d, "door or doorway", "doors or doorways")}; through a doorway the next room stays as it is in the render.` : "",
     next.length ? `Through its doors and openings you see: ${next.join("; ")}.` : "",
     "Every other wall area is a solid wall, also at the left and right edges of the panorama.",
-    WET_ROOMS.has(me)
+    furnitureNote(shot.fx),
+    // המראה רק מעל כיור שקיים: בעבודה ישנה (בלי fx) כמו קודם
+    WET_ROOMS.has(me) && (!shot.fx || shot.fx.includes("sink"))
       ? "The rectangle above the basin is a MIRROR: it stays a mirror with a soft reflection of this same room, never a window and never a view outside; a cabinet stays a cabinet."
       : "A mirror stays a mirror, a cabinet stays a cabinet; nothing becomes a window or an opening.",
   ];
