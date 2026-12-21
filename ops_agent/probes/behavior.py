@@ -1352,6 +1352,11 @@ def _agencies_no_city(ctx) -> Iterator[Finding]:
     עד 27.9.2026 כל משרד נולד כך (שני מסלולי הפתיחה לא שאלו על עיר), וחמישה
     משרדים מעפולה ישבו בלי עיר. מאז הטופס שואל, והנכס הראשון משלים
     (20270115101000) - ולכן ממצא כאן הוא משרד שחמק משתי השכבות.
+
+    ‏**מ-21.12.2026 הטופס כבר לא שואל על כתובת** (docs/onboarding-redesign.md),
+    וכל משרד חדש נולד בלי עיר עד הנכס הראשון - זה המצב התקין, לא תקלה. לכן
+    נספר רק משרד שיש לו נכס ועדיין אין לו עיר: שם השכבה של הנכס הראשון נכשלה.
+    משרד בלי נכס הוא שאלה של משפך ההצטרפות, לא של חלוקת השווקים.
     """
     if not ctx.db.has_table("agencies"):
         return
@@ -1362,6 +1367,7 @@ def _agencies_no_city(ctx) -> Iterator[Finding]:
                (select count(*) from public.properties p where p.agency_id = a.id) as props
           from public.agencies a
          where a.city_id is null
+           and exists (select 1 from public.properties p where p.agency_id = a.id)
          order by a.created_at
         """
     ) or []

@@ -1031,10 +1031,30 @@ const AUTH_QUERY_KEYS = ['code','state','error','error_code','error_description'
    ברגע שהיא נדרשת. הניקוי נעשה מיד כשהאסימון נוצל. */
 const INVITE_STORE_KEY = 'shuknadlan.invite_token';
 
+/* ---------- משפך ההצטרפות (‏onboarding_step) ----------
+   אותו אירוע של agency-signup.html: אחד, עם `step`, ובלי פרטים אישיים.
+   הצעדים כאן: signup_start ו-license_checked (מסלול Google), signup_login_done
+   (הנחיתה הראשונה בדשבורד אחרי פתיחת משרד), invite_sent (‏`result` = הערוצים
+   שיצאו), invite_opened ו-invite_joined. ‏CRM אינו טוען את events.js, ולכן
+   הדחיפה ישירה ל-dataLayer. הצעדים שקורים בשרת (הודעה ראשונה לגבריאלה, נכס
+   ראשון באוויר) נמדדים בשאילתה: docs/onboarding-redesign.md. */
+function caSignupPath(adopted){ return adopted ? 'crm_adopted_agency' : 'crm_new_agency'; }
+function onbStep(step, extra){
+  try {
+    window.dataLayer = window.dataLayer || [];
+    window.dataLayer.push(Object.assign({ event: 'onboarding_step', step: step, page_type: 'crm' }, extra || {}));
+  } catch(_){ /* מדידה לא שוברת כלום */ }
+}
+
 function readInviteToken(){
   try{
     const fromUrl = new URLSearchParams(window.location.search).get('invite');
-    if (fromUrl){ sessionStorage.setItem(INVITE_STORE_KEY, fromUrl); return fromUrl; }
+    if (fromUrl){
+      // פעם אחת לטעינה: הקריאה הראשונה (למטה) רצה לפני שהכתובת מנוקה
+      if (sessionStorage.getItem(INVITE_STORE_KEY) !== fromUrl) onbStep('invite_opened');
+      sessionStorage.setItem(INVITE_STORE_KEY, fromUrl);
+      return fromUrl;
+    }
     return sessionStorage.getItem(INVITE_STORE_KEY) || '';
   } catch(_){
     // גלישה פרטית חוסמת sessionStorage; ההזמנה עדיין תעבוד בכניסה עם סיסמה,
@@ -1991,6 +2011,19 @@ function caFieldError(id, msg){
   const el = document.getElementById(id);
   if (el?.tagName === 'INPUT'){ el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', err.id); }
 }
+/* שם המשרד ממולא מהשם ("נדל״ן <שם>") כל עוד לא נערך ביד - אותו כלל של
+   prefillAgencyName ב-agency-signup.html. נקרא גם אחרי מילוי השם מ-Google. */
+let caAutoAgencyName = '';
+function caPrefillAgencyName(){
+  const agencyEl = document.getElementById('caAgencyName');
+  if (agencyEl.value.trim() !== caAutoAgencyName) return;   // נערך ביד
+  const n = document.getElementById('caManagerName').value.replace(/\s+/g, ' ').trim();
+  caAutoAgencyName = n ? 'נדל״ן ' + n : '';
+  agencyEl.value = caAutoAgencyName;
+  if (caAutoAgencyName) caClearError('caAgencyName');
+}
+document.getElementById('caManagerName').addEventListener('input', caPrefillAgencyName);
+
 ['input', 'change'].forEach(t => document.getElementById('createAgencyScreen').addEventListener(t, e => {
   if (e.target.id) caClearError(e.target.id);
   if (e.target.closest('#caAgencyMarkets')) caClearError('caAgencyMarkets');
@@ -2003,14 +2036,12 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
   const phone = document.getElementById('caPhone').value.trim();
   const feedback = document.getElementById('createAgencyFeedback');
   const btn = document.getElementById('createAgencyBtn');
-  const agencyAddress = document.getElementById('caAgencyAddress').value.replace(/\s+/g, ' ').trim();
   const serviceMarkets = window.AgencyMarkets ? AgencyMarkets.value(document.getElementById('caAgencyMarkets')) : [];
   // לפי סדר השדות בטופס. נייד - אותו כלל של normalizeMobile בשרת, כי זה המספר שגבריאלה מזהה
   const errs = [];
-  if (!agencyName) errs.push(['caAgencyName', 'נא למלא את שם המשרד']);
-  if (!agencyAddress) errs.push(['caAgencyAddress', 'נא למלא את כתובת המשרד המלאה (רחוב, מספר ועיר)']);
-  if (window.AgencyMarkets && !serviceMarkets.length) errs.push(['caAgencyMarkets', 'נא לבחור לפחות אזור אחד שבו יוצג המשרד']);
   if (!managerName) errs.push(['caManagerName', 'נא למלא שם מלא']);
+  if (!agencyName) errs.push(['caAgencyName', 'נא למלא את שם המשרד']);
+  if (window.AgencyMarkets && !serviceMarkets.length) errs.push(['caAgencyMarkets', 'נא לבחור לפחות אזור אחד שבו יוצג המשרד']);
   if (!phone) errs.push(['caPhone', 'נא למלא מספר נייד']);
   else if (!/^05\d{8}$/.test(localPhone(phone))) errs.push(['caPhone', 'נדרש מספר נייד ישראלי, למשל 050-1234567']);
   if (!license) errs.push(['caLicense', 'נא למלא את מספר רישיון התיווך']);
@@ -2040,7 +2071,7 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
       // בלי initial_tier: המסלול נקבע בשרת — הטבת ההשקה למשרד חדש, ובחירה
       // אמיתית בתום התקופה. סוכן/ת שנותק/ה שומר/ת בכל מקרה על המסלול
       // והארנק הקיימים (‏adopt_released_member_into_agency).
-      body: JSON.stringify({ agency_name: agencyName, manager_name: managerName, license_number: license, manager_phone: phone, address: agencyAddress, service_markets: serviceMarkets, ethics_code_accepted: true }),
+      body: JSON.stringify({ agency_name: agencyName, manager_name: managerName, license_number: license, manager_phone: phone, service_markets: serviceMarkets, ethics_code_accepted: true }),
     });
     const data = await res.json();
 
@@ -2086,10 +2117,12 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
       window.dataLayer = window.dataLayer || [];
       window.dataLayer.push({
         event: 'sign_up', method: 'google_or_crm', role: 'manager', page_type: 'crm',
-        signup_path: data.adopted ? 'crm_adopted_agency' : 'crm_new_agency',
+        signup_path: caSignupPath(data.adopted),
         event_id: (va && va.eventId && va.eventId()) || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : undefined),
       });
     } catch (_) { /* מדידה לא שוברת פתיחת משרד */ }
+    if (data.license) onbStep('license_checked', { result: data.license.status || 'unknown',
+      signup_path: caSignupPath(data.adopted) });
     // המעבר הושלם — הדגל יורד, אחרת מסך פתיחת המשרד יישאר "במצב אימוץ"
     // אם נחזור אליו מסיבה כלשהי
     const wasAdopted = !!data.adopted;
@@ -2145,6 +2178,12 @@ function showCreateAgencyScreen(){
     const fill = (id, v)=>{ const el = document.getElementById(id); if (el && !el.value.trim() && v) el.value = v; };
     fill('caManagerName', createAgencyPrefill.name);
     fill('caLicense', createAgencyPrefill.license);
+  }
+  caPrefillAgencyName();
+  fillEthicsSummary(document.getElementById('caEthicsSummary'));
+  if (!showCreateAgencyScreen.started){
+    showCreateAgencyScreen.started = true;
+    onbStep('signup_start', { signup_path: caSignupPath(adopting) });
   }
   showScreen('createAgency');
   if (window.crmNeed) crmNeed('markets').then(() => {
@@ -2252,6 +2291,7 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
 
   if (data.status === 'joined' || data.status === 'member'){
     // ההזמנה נוצלה — היא לא צריכה להישאר ולנסות לפעול שוב בכניסה הבאה
+    if (data.status === 'joined' && token) onbStep('invite_joined');
     clearInviteToken();
     if (data.status === 'joined') showToast('החשבון חובר לכרטיס שלך במשרד');
     // עכשיו השורה קיימת, והטעינה הרגילה תמצא אותה
@@ -2551,6 +2591,7 @@ function markWelcome(){
 function maybeShowWelcome(){
   let due = false;
   try { due = sessionStorage.getItem(WELCOME_KEY) === '1'; sessionStorage.removeItem(WELCOME_KEY); } catch(_){ }
+  if (due) onbStep('signup_login_done');
   if (!due || document.getElementById('welcomeModal')) return;
   const wrap = document.createElement('div');
   wrap.id = 'welcomeModal';
@@ -9688,6 +9729,17 @@ const ETHICS_CLAUSES = [
   'תרבות של גישור וכבוד הדדי - משא ומתן מגשר וקידום עסקאות Win-Win.',
 ];
 
+/* ‏התקציר שהשער (‏showEthicsGate) מציג במקום עשרת הסעיפים: שלושה מהם, והנוסח
+   המלא בקישור "קריאת נוסח הקוד המלא" שמתחתיו; התיבה עדיין אומרת "קראתי את
+   עשרת הסעיפים". הסעיפים המלאים נשארים בהגדרות ("הקוד האתי ותו האיכות").
+   אותו נוסח ב-agency-signup.html וב-#createAgencyScreen. ‏ETHICS_CODE_VERSION
+   לא זז: הקוד עצמו לא השתנה, רק מה שמוצג בשער (docs/onboarding-redesign.md). */
+const ETHICS_SUMMARY = [
+  'שקיפות מלאה ללקוח - בלי הסתרת מידע מהותי',
+  'דיוק בפרסום - בלי מודעות פיתיון ובלי נכס ללא הרשאה',
+  'שיתופי פעולה פתוחים עם יועצים ומשרדים אחרים',
+];
+
 /* ============================================================================
    המסלול: תגית, רצועה ושער הבחירה
    ----------------------------------------------------------------------------
@@ -10374,17 +10426,20 @@ function ethicsNeedsGate(agent){
    הרישיון. */
 let gateMode = { needsLicense:false, needsName:false, agencyName:'', displayName:'' };
 
+// ‏תקציר הקוד האתי בשער ובטופס פתיחת המשרד - מקור אחד, ETHICS_SUMMARY.
+function fillEthicsSummary(list){
+  if (!list || list.children.length) return;
+  ETHICS_SUMMARY.forEach(text=>{
+    const li = document.createElement('li');
+    li.textContent = text;
+    list.appendChild(li);
+  });
+}
+
 function showEthicsGate(mode = {}){
   gateMode = { needsLicense:false, needsName:false, agencyName:'', displayName:'', inviteMismatch:false, ...mode };
 
-  const list = document.getElementById('gateClauses');
-  if (!list.children.length){
-    ETHICS_CLAUSES.forEach(text=>{
-      const li = document.createElement('li');
-      li.textContent = text;
-      list.appendChild(li);
-    });
-  }
+  fillEthicsSummary(document.getElementById('gateClauses'));
 
   document.getElementById('gateProfile').style.display = gateMode.needsLicense ? 'block' : 'none';
   document.getElementById('gateNameField').style.display = gateMode.needsName ? 'block' : 'none';
@@ -13245,6 +13300,8 @@ document.getElementById('addMemberForm').addEventListener('submit', async (e)=>{
       btn.disabled = false; btn.textContent = 'שליחת הזמנה';
       return;
     }
+    onbStep('invite_sent', { result: data.wa_sent && data.email_sent ? 'both'
+      : data.wa_sent ? 'whatsapp' : data.email_sent ? 'email' : 'none' });
     document.getElementById('addMemberForm').reset();
     showInviteResult(data, email);
     await loadTeam(currentAgent.agency_id, currentAgent.id);

@@ -19,6 +19,9 @@ sys.path.insert(0, str(ROOT))
 from ops_agent.probes.behavior import _agencies_no_city  # noqa: E402
 
 
+SQL_SEEN: list[str] = []
+
+
 class _Db:
     def __init__(self, rows, has=True):
         self._rows, self._has = rows, has
@@ -27,6 +30,7 @@ class _Db:
         return self._has
 
     def rows(self, sql, params=None):
+        SQL_SEEN.append(sql)
         return self._rows
 
 
@@ -67,6 +71,11 @@ check("המספר בכותרת ובמדד", "5" in f.title and f.metric == 5)
 check("השמות בפירוט", all(r["name"] in f.detail for r in five))
 check("subject קבוע - הממצא נסגר כשהמשרדים מקבלים עיר",
       f.subject == "agencies_no_city" and run([]) == [])
+
+# ‏מ-21.12.2026 ההרשמה לא שואלת על כתובת, וכל משרד חדש בלי עיר עד הנכס הראשון.
+# משרד בלי נכס הוא המצב התקין, ולכן השאילתה סופרת רק משרד שיש לו נכס.
+check("רק משרד שיש לו נכס נספר (משרד חדש בלי כתובת אינו ממצא)",
+      any("exists (select 1 from public.properties p where p.agency_id = a.id)" in q for q in SQL_SEEN))
 
 many = [{"name": "משרד %d" % i, "joined": "2026-09-30", "props": i} for i in range(14)]
 f = run(many)[0]

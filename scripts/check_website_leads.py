@@ -118,11 +118,11 @@ def main() -> int:
         problems.append("agency-signup.html: ל-sign_up חסרים method ו-role.")
     if re.search(r"sign_up[\s\S]{0,240}(email|phone|name)\s*:", signup) and "method: 'email'" not in signup:
         problems.append("agency-signup.html: sign_up נושא פרט אישי.")
-    # חסימת הרישיון חוזרת לפני הדחיפה
-    block = signup.find("license_not_verified")
-    track = signup.find("trackOfficeSignup();")
-    if block < 0 or track < 0 or not (block < track):
-        problems.append("agency-signup.html: דחיפת sign_up אינה אחרי דחיית הרישיון.")
+    # ‏הדחיפה עם ההפניה רצה רק אחרי כניסה, והכניסה רק אחרי הצלחה. עד 21.12.2026 נבדק כאן
+    # שענף ה-403 (‏license_not_verified) קודם לדחיפה; ‏agency-signup אינו חוסם מאז
+    # 20270216090000 (החשבון נפתח תמיד), והענף המת יצא מהדף (docs/onboarding-redesign.md).
+    if "const signedIn = (res.ok && data.success) ?" not in signup:
+        problems.append("agency-signup.html: הכניסה (ואיתה sign_up) אינה מותנית בהצלחת ההרשמה.")
 
     migs = sorted((ROOT / "supabase/migrations").glob("*demo_agencies_out_of_reports.sql"))
     if len(migs) != 1:
