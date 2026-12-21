@@ -38,7 +38,7 @@ const SECTION_SRC = [
   'crm-leads.js', 'crm-properties.js', 'crm-external-exclusivity.js', 'crm-matches.js', 'crm-suggestions.js', 'crm-closures.js', 'closure-reasons.js', 'crm-whats-new.js',
   'crm-coach.js', 'crm-office-dashboard.js', 'crm-my-dashboard.js',
   'crm-team-dashboard.js', 'crm-showcase.js', 'crm-teams.js', 'crm-home.js',
-  'crm-onboarding.js', 'crm-profile-nudge.js', 'crm-csm.js',
+  'crm-onboarding.js', 'crm-csm.js',
   'crm-admin-inbox.js', 'crm-command-center.js', 'crm-growth.js',
   'crm-budget.js', 'crm-ads-spend.js', 'crm-hood-drafts.js',
   'property-import-core.js', 'cma-render.js', 'air-living.js',

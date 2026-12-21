@@ -4576,55 +4576,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .hb-tag.is-ok{background:#E6F4EC;color:#166534}
 
   /* ==========================================================================
-     גיליון השלמת פרטים במובייל (#profileNudge, assets/crm-profile-nudge.js)
-     --------------------------------------------------------------------------
-     נוצר רק ב-JS, ולכן כשל בסקריפט לא משאיר שכבה על המסך. מתחת לחלון
-     תשלום (z-index 400) ומעל הסרגל התחתון (200).
-     ========================================================================== */
-  html.pn-open{overflow:hidden}
-  .pn-root{position:fixed;inset:0;z-index:320;display:flex;align-items:flex-end;justify-content:center;pointer-events:none}
-  .pn-root.is-open{pointer-events:auto}
-  .pn-backdrop{position:absolute;inset:0;background:rgba(14,42,107,.46);opacity:0;transition:opacity .28s ease}
-  .pn-root.is-open .pn-backdrop{opacity:1}
-  .pn-sheet{position:relative;width:min(520px,100%);background:#fff;color:var(--ink);
-    border-radius:28px 28px 0 0;padding:12px 22px calc(16px + var(--sa-bottom));
-    box-shadow:0 -16px 48px rgba(14,42,107,.22);
-    transform:translateY(110%);transition:transform .36s cubic-bezier(.2,.8,.2,1);
-    max-height:min(92dvh,740px);overflow:auto}
-  .pn-root.is-open .pn-sheet{transform:translateY(0)}
-  .pn-x{width:40px;height:40px;border-radius:50%;border:0;background:#F4F3F0;color:#0e2a6b;cursor:pointer;
-    display:flex;align-items:center;justify-content:center;margin-inline-start:auto;padding:0}
-  .pn-x:focus-visible,.pn-go:focus-visible,.pn-later:focus-visible{outline:3px solid #c9a227;outline-offset:2px}
-  .pn-art{display:flex;justify-content:center;margin:2px 0 8px}
-  .pn-svg{display:block}
-  .pn-sheet h2{margin:0;text-align:center;font-family:'Frank Ruhl Libre',serif;font-size:1.65rem;font-weight:700;color:#0e2a6b;line-height:1.25}
-  .pn-sheet #profileNudgeLine{margin:8px auto 0;max-width:28em;text-align:center;font-size:.98rem;line-height:1.55;color:#565C63}
-  .pn-progress{margin:14px 0 0;text-align:center;font-size:.82rem;font-weight:800;color:#0e2a6b}
-  .pn-bars{display:flex;gap:4px;margin:8px auto 16px;max-width:220px}
-  .pn-bars i{flex:1;height:4px;border-radius:99px;background:#E0E7ED}
-  .pn-bars i.is-done{background:#c9a227}
-  .pn-go{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;border:0;border-radius:999px;cursor:pointer;
-    background:#0e2a6b;color:#fff;font-weight:800;font-size:1.02rem;font-family:inherit}
-  .pn-go:hover{background:#122840}
-  .pn-later{display:block;width:100%;margin-top:6px;min-height:44px;border:0;background:transparent;color:#1C3A5E;cursor:pointer;
-    font-weight:700;font-size:.95rem;font-family:inherit;text-decoration:underline;text-underline-offset:3px}
-  .pn-skip{display:block;width:100%;min-height:40px;border:0;background:transparent;color:#5B6477;cursor:pointer;
-    font-weight:600;font-size:.85rem;font-family:inherit}
-  .pn-skip:focus-visible{outline:3px solid #c9a227;outline-offset:2px}
-  @media (prefers-reduced-motion:reduce){
-    .pn-backdrop,.pn-sheet{transition:none}
-    .pn-sheet{transform:none}
-  }
-  .pn-flash{outline:3px solid #c9a227;outline-offset:3px;border-radius:12px;animation:pn-flash 1.6s ease}
-  @keyframes pn-flash{
-    0%{box-shadow:0 0 0 6px rgba(201,162,39,.45)}
-    100%{box-shadow:0 0 0 0 rgba(201,162,39,0)}
-  }
-  @media (prefers-reduced-motion:reduce){
-    .pn-flash{animation:none}
-  }
-
-  /* ==========================================================================
      מדריך ההתחלה (#onbGuide, assets/crm-onboarding.js, docs/agent-onboarding.md)
      --------------------------------------------------------------------------
      שבעה צעדים בשני שלבים (design/Onboarding-Desktop.dc.html). פס כהה עם
@@ -4645,10 +4596,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .onb2-hero h2{margin:0;font-family:inherit;font-size:1.2rem;font-weight:800;color:#fff}
   .onb2-hero p{margin:0;font-size:.88rem;line-height:1.55;color:#DCE3F5}
   .onb2-meta{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:.8rem;color:#C3CCE6}
-  .onb2-live{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#4A2A12;color:#F5C98A;font-weight:800}
-  .onb2-live i{width:8px;height:8px;border-radius:50%;background:#F59E0B}
-  .onb2-live.is-on{background:#1D3A2E;color:#9FE3BE}
-  .onb2-live.is-on i{background:#4ADE80}
   .onb2-hero-acts{display:flex;gap:6px;align-self:flex-start}
   .onb2-later{min-height:34px;padding:0 12px;border:1px solid #34457E;border-radius:10px;background:transparent;color:#fff;font-size:.82rem;font-weight:700}
   .onb2-x{width:34px;height:34px;border:none;border-radius:10px;background:transparent;color:#C3CCE6;font-size:.95rem}
@@ -4659,9 +4606,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .onb2.is-compact .onb2-hero{padding:12px 16px 18px}
   .onb2.is-compact .onb2-sub,.onb2.is-compact .onb2-ring{display:none}
 
-  .onb2-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-  @media(min-width:900px){.onb2-grid{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}}
-  .onb2-next,.onb2-prev,.onb2-stage{background:#fff;border:1px solid var(--nv-line);border-radius:18px;padding:16px;color:var(--nv-ink)}
+  .onb2-next,.onb2-stage{background:#fff;border:1px solid var(--nv-line);border-radius:18px;padding:16px;color:var(--nv-ink)}
   .onb2-next{border-color:#BFD0FF;box-shadow:0 0 0 3px var(--nv-accent-soft)}
   .onb2-next-top{display:flex;justify-content:space-between;gap:8px;font-size:.78rem;font-weight:800;color:var(--nv-accent-ink)}
   .onb2-next h3{margin:6px 0 4px;font-family:inherit;font-size:1.1rem;font-weight:800;color:var(--nv-ink)}
@@ -4674,30 +4619,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .onb2-link{border:0;background:transparent;color:var(--nv-accent);font-size:.82rem;font-weight:800;padding:6px 4px;min-height:32px;white-space:nowrap}
   .onb2-go:focus-visible,.onb2-alt:focus-visible,.onb2-link:focus-visible,.onb2-later:focus-visible,.onb2-x:focus-visible{outline:2px solid #6E9BFF;outline-offset:2px}
 
-  .onb2-prev-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:.86rem}
-  .onb2-prev-h a{font-size:.8rem;font-weight:800;color:var(--nv-accent)}
-  .onb2-prev-card{border:1px solid var(--nv-line);border-radius:14px;overflow:hidden}
-  .onb2-prev-cover{height:54px;display:flex;align-items:center;justify-content:center;background:var(--nv-ground);font-size:.72rem;color:#8A93A6}
-  .onb2-prev-cover img{width:100%;height:100%;object-fit:cover}
-  .onb2-prev-who{display:flex;align-items:center;gap:10px;padding:0 12px;margin-top:-18px}
-  .onb2-prev-who b{display:block;font-size:.92rem;margin-top:16px}
-  .onb2-prev-who .is-ok{font-size:.74rem;font-weight:700;color:#166534}
-  .onb2-prev-who .is-wait{font-size:.74rem;font-weight:700;color:#9A3412}
-  .onb2-prev-photo{flex-shrink:0;width:48px;height:48px;border-radius:50%;overflow:hidden;background:#DCE6FF;color:var(--nv-accent-ink);
-                   border:3px solid #fff;display:inline-flex;align-items:center;justify-content:center;font-size:.8rem;font-weight:800}
-  .onb2-prev-photo img{width:100%;height:100%;object-fit:cover}
-  .onb2-prev-bio,.onb2-prev-prop{margin:10px 12px;padding:8px 10px;border-radius:10px;font-size:.8rem;line-height:1.5;color:#4A5468;background:var(--nv-ground)}
-  .onb2-prev-prop small{color:var(--nv-muted)}
-  .onb2 .is-missing{background:#fff;outline:1px dashed #B9C2D3;outline-offset:-1px;color:#8A93A6}
-  .onb2-prev-note{margin:8px 0 0;font-size:.74rem;color:var(--nv-muted)}
 
   .onb2-stages{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-  @media(min-width:900px){.onb2-stages{grid-template-columns:repeat(2,minmax(0,1fr))}.onb2-stage.is-optional{grid-column:1 / -1}}
   .onb2-stage-h{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
   .onb2-stage-h h3{margin:0;font-family:inherit;font-size:.98rem;font-weight:800;color:var(--nv-ink)}
   .onb2-tag{font-size:.72rem;font-weight:800;border-radius:6px;padding:2px 8px;background:var(--nv-ground);color:var(--nv-muted)}
-  .onb2-tag.is-live{background:#FDE7D9;color:#9A3412}
-  .onb2-tag.is-work,.onb2-tag.is-office{background:#FFF1C7;color:#7A5300}
+  .onb2-tag.is-office{background:#FFF1C7;color:#7A5300}
   .onb2-tag.is-done{background:#E6F4EC;color:#166534}
   .onb2-stage ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
   .onb2-step{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 8px;border-radius:12px}
@@ -4711,17 +4638,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .onb2-step-body span{font-size:.76rem;color:var(--nv-muted)}
   .onb2-step.is-done .onb2-step-body b{color:var(--nv-muted);text-decoration:line-through}
   .onb2-step.is-done .onb2-step-body span{display:none}
-  .onb2-step.is-locked{opacity:.75}
   /* "אל תזכיר לי יותר" - קישור שקט, לא קריאה לפעולה (20280311090000) */
   .onb2-skip{border:0;background:transparent;color:var(--nv-muted);font-size:.76rem;font-weight:700;padding:6px 4px;min-height:32px;white-space:nowrap;text-decoration:underline;text-underline-offset:2px}
   .onb2-skip:hover{color:var(--nv-ink)}
   .onb2-skip:focus-visible{outline:2px solid #6E9BFF;outline-offset:2px}
   .onb2-skip:disabled{opacity:.5}
-  .onb2-step.is-skipped .onb2-mark{border-style:dashed}
-  .onb2-step.is-skipped .onb2-step-body b{color:var(--nv-muted)}
 
   /* כרטיס "הצעד הבא" (21.12.2026, docs/onboarding-redesign.md): צעד אחד גלוי
-     במקום המדריך המלא, חלון הברכה, כרטיס הרישיון והגיליון במובייל. אותו רכיב
+     במקום המדריך המלא, חלון הברכה וכרטיס הרישיון. אותו רכיב
      בכל רוחב. כרטיס הרישיון מוסתר מתחתיו (is-under-onb) עד שמבקשים אותו. */
   .lh-card.is-under-onb{display:none}
   /* המסגרת והצל של .onb2-next; כאן רק הפריסה */
@@ -4750,7 +4674,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     .onb2-hero{padding:14px 14px 20px;gap:12px}
     .onb2-ring{width:60px;height:60px}
     .onb2-hero h2{font-size:1.05rem}
-    .onb2-prev{display:none}
     .onb2-step{min-height:40px;flex-wrap:wrap}
     .onb2-step .onb2-time{display:none}
     /* הפעולה ו"אל תזכיר לי יותר" בשורה משלהן, מתחת לטקסט, ולא דוחסות אותו */
