@@ -126,13 +126,13 @@ Object.assign(ONB_STEP_DEFS, {
     title: 'תמונת פרופיל', min: 1, acc: 'accProfile',
     hint: 'גולשים פונים למי שהם רואים',
     why: 'הדף שלך עולה לאתר עם תמונה. פרופיל עם פנים נראה אמין, וזה מה שגולש/ת רואה לפני שמחליט/ה להתקשר.',
-    cta: 'העלאת תמונה', run: () => gotoSection('accProfile'),
+    cta: 'העלאת תמונה', run: () => gotoSection('accProfile', undefined, { scrollTo: '#pfPhotoHero' }),
     done: s => s.profile_done },
   areas: {
     title: 'אזורי שירות', min: 1, acc: 'accProfile',
     hint: 'באילו ערים ושכונות הדף והמודעות שלך יופיעו',
     why: 'אזורי השירות קובעים באילו ערים ושכונות הדף והמודעות שלך מוצגים לגולשים.',
-    cta: 'בחירת אזורים', run: () => gotoSection('accProfile', 'pfMarkets'),
+    cta: 'בחירת אזורים', run: () => gotoSection('accProfile', undefined, { scrollTo: '#pfAreas' }),
     done: s => s.areas_done },
   bio_text: {
     title: 'משפט קצר עליך', min: 2, acc: 'accProfile',
@@ -527,13 +527,15 @@ function renderOnboarding(){
 
 /* הנכסים של הסוכן/ת שבזיכרון (loadProperties): טיוטה שמחכה לפרסום כשאין
    נכס פעיל, והנכס הראשון באוויר לשורת השיתוף. ממתין לרישיון אינו טיוטה (הוא
-   יעלה מעצמו), וגם לא נכס שירד בכוונה במשא ומתן. */
+   יעלה מעצמו), וגם לא נכס שירד בכוונה. */
 function onbMyProperties(){
   const a = currentAgent;
   const mine = a && typeof myPropertyRows !== 'undefined' ? myPropertyRows.filter(p => p.agent_id === a.id) : [];
   const live = mine.find(p => p.status === 'active') || null;
-  const draft = live ? null : mine.find(p => (p.status === 'unpublished' || p.status === 'draft')
-    && !propertyHeldForLicense(p) && !propertyInNegotiation(p)) || null;
+  // רק מה שנשמר ולא פורסם מעולם (unpublished_origin = 'draft'). נכס שהסוכן/ת
+  // הוריד/ה בכוונה (taken_down) אינו "הנכס הראשון" ואין להציע להחזיר אותו לאוויר
+  const draft = live ? null : mine.find(p => p.status === 'unpublished' && p.unpublished_origin === 'draft'
+    && !propertyHeldForLicense(p)) || null;
   return { draft, live };
 }
 
@@ -562,10 +564,18 @@ function onbCardStep(s, m, draft){
       alt: 'העלאה מהטופס', altWhen: null,
       altRun: () => openInlineForm('accProperties', 'addPropertyForm', 'toggleAddProperty') });
   }
-  if (step && step.key === 'license' && typeof licenseState !== 'undefined' && licenseState
-      && licenseState.appeal && licenseState.appeal.status === 'pending'){
+  // מצב הערעור (licenseState, מ-refreshLicenseHold): כרטיס הרישיון מוסתר מתחת
+  // לכרטיס הזה, ולכן מה שהוא היה אומר נאמר כאן - כולל הסיבה לדחייה
+  const appeal = step && step.key === 'license' && typeof licenseState !== 'undefined'
+    && licenseState && licenseState.appeal;
+  if (appeal && appeal.status === 'pending'){
     return Object.assign({}, step, {
       why: 'האישור ששלחת בבדיקה, בדרך כלל תוך יום עסקים. בינתיים אפשר להמשיך: הדף והמודעות יעלו לאוויר עם האישור.' });
+  }
+  if (appeal && appeal.status === 'rejected'){
+    return Object.assign({}, step, {
+      why: 'האישור שנשלח לא התקבל' + (appeal.decision_note ? ': ' + appeal.decision_note : '.')
+        + ' אפשר לתקן את מספר הרישיון או להעלות אישור חדש.' });
   }
   return step;
 }
