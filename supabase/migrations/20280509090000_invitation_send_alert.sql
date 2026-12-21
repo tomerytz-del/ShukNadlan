@@ -8,8 +8,10 @@
 -- הסוכן/ת פשוט לא שמע/ה מאיתנו. "אף כשל לא שקט" (docs/onboarding-redesign.md,
 -- שלב 1, סעיף 5).
 --
--- ‏**טריגר ולא קוד בפונקציה:** יש יותר ממסלול אחד שכותב את העמודות (הוספה
--- לצוות, שליחה מחדש), וכל מסלול עתידי שיכתוב אותן מקבל את ההתראה מעצמו.
+-- ‏**טריגר ולא קוד בפונקציה:** היום שני המסלולים (הוספה לצוות, שליחה מחדש)
+-- עוברים דרך `deliveryStamp`, אבל התראות נכתבות במסד (הסקיל
+-- agent-notifications), וכל מסלול עתידי שיכתוב את העמודות מקבל אותה מעצמו.
+-- ‏ה-`when` של הטריגר מסנן שליחה מוצלחת, כך שהפונקציה נקראת רק על כישלון.
 --
 -- ‏**כל ניסיון שליחה שנכשל הוא התראה אחת.** ‏`deliveryStamp` כותב את ארבע
 -- העמודות בכל ניסיון, ו-`update of` נורה גם כשהערך לא השתנה (הסקיל
@@ -71,4 +73,7 @@ revoke all on function public.agency_invitations_alert_send_failure() from publi
 drop trigger if exists agency_invitations_alert_send_failure on public.agency_invitations;
 create trigger agency_invitations_alert_send_failure
   after insert or update of send_error, wa_error on public.agency_invitations
-  for each row execute function public.agency_invitations_alert_send_failure();
+  for each row
+  when (nullif(btrim(new.send_error), '') is not null
+        or coalesce(nullif(btrim(new.wa_error), ''), 'no_mobile') <> 'no_mobile')
+  execute function public.agency_invitations_alert_send_failure();

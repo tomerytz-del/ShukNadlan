@@ -108,7 +108,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     border:1.5px solid #e5c76a;border-radius:var(--radius-sm);padding:12px 14px;margin-bottom:4px}
   .promo-note a{color:var(--blue);font-weight:700;text-decoration:none}
   #stateDone{display:none;text-align:center}
-  #stateLicensePending{text-align:center}
+  #stateLicensePending{display:none;text-align:center}
   /* ---------- טקסט גדול יותר ----------
      הטופס היה צפוף ובאותיות קטנות. הכותרת, התוויות והכפתור גדלים, והשדות
      מקבלים מרווח - בטלפון זה ההבדל בין טופס שקוראים לטופס שמדלגים עליו. */
@@ -159,7 +159,6 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   /* מסך "החשבון מוכן" - הזמנה ולא אזהרה: בלי אדום */
   .ready-badge{display:block;width:56px;height:56px;margin:0 auto 12px;border-radius:50%;background:#e7f5ec;color:#1a7f4b;
     font-size:1.7rem;line-height:56px;text-align:center}
-  .btn-secondary{background:#fff;color:var(--blue);border:1.5px solid var(--line);text-decoration:none}
 </style>
 <link rel="stylesheet" href="assets/design-system.css">
 <script src="assets/page-bg.js" data-auto></script>
@@ -293,7 +292,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
        ‏**טופס הצילום יצא מהדף** (21.12.2026, docs/onboarding-redesign.md):
        החשבון כבר נפתח, ואת הצילום שולחים מכרטיס הרישיון בלוח הבקרה או
        כתמונה לגבריאלה. השער על הפרסום לא השתנה (‏license_hold_at). -->
-  <div id="stateLicensePending" style="display:none">
+  <div id="stateLicensePending">
     <span class="ready-badge">✓</span>
     <h1>החשבון שלך מוכן לעבודה!</h1>
     <div style="background:#f6f7fb;border-radius:12px;padding:14px;margin:16px 0;font-size:.95rem;line-height:1.65" id="pendingExplain"></div>
@@ -608,8 +607,8 @@ signupForm.addEventListener('submit', async (e)=>{
     if (res.ok && data.success) trackOfficeSignup();
 
     // ‏החשבון נפתח, אבל הרישיון לא נמצא ברשם. זה **אינו** כישלון: נכנסים
-    // כרגיל, ורק הדף והמודעות מחכים לאישור. הצילום מתבקש כאן, כשהפרטים
-    // עוד מול העיניים - ואפשר גם אחר כך, מאיזור הסוכנים.
+    // כרגיל, ורק הדף והמודעות מחכים לאישור. את צילום הרישיון שולחים מלוח
+    // הבקרה או לגבריאלה.
     if (res.ok && data.success && data.license && !data.license.cleared){
       document.getElementById('pendingExplain').textContent = data.license.appeal_pending
         ? 'על מספר הרישיון הזה כבר נשלח צילום והוא בבדיקה. הדף והמודעות שלך יעלו לאוויר ברגע שיאושר.'

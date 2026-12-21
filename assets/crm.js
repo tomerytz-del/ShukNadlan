@@ -1038,6 +1038,7 @@ const INVITE_STORE_KEY = 'shuknadlan.invite_token';
    שיצאו), invite_opened ו-invite_joined. ‏CRM אינו טוען את events.js, ולכן
    הדחיפה ישירה ל-dataLayer. הצעדים שקורים בשרת (הודעה ראשונה לגבריאלה, נכס
    ראשון באוויר) נמדדים בשאילתה: docs/onboarding-redesign.md. */
+function caSignupPath(adopted){ return adopted ? 'crm_adopted_agency' : 'crm_new_agency'; }
 function onbStep(step, extra){
   try {
     window.dataLayer = window.dataLayer || [];
@@ -2116,12 +2117,12 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
       window.dataLayer = window.dataLayer || [];
       window.dataLayer.push({
         event: 'sign_up', method: 'google_or_crm', role: 'manager', page_type: 'crm',
-        signup_path: data.adopted ? 'crm_adopted_agency' : 'crm_new_agency',
+        signup_path: caSignupPath(data.adopted),
         event_id: (va && va.eventId && va.eventId()) || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : undefined),
       });
     } catch (_) { /* מדידה לא שוברת פתיחת משרד */ }
     if (data.license) onbStep('license_checked', { result: data.license.status || 'unknown',
-      signup_path: data.adopted ? 'crm_adopted_agency' : 'crm_new_agency' });
+      signup_path: caSignupPath(data.adopted) });
     // המעבר הושלם — הדגל יורד, אחרת מסך פתיחת המשרד יישאר "במצב אימוץ"
     // אם נחזור אליו מסיבה כלשהי
     const wasAdopted = !!data.adopted;
@@ -2179,9 +2180,10 @@ function showCreateAgencyScreen(){
     fill('caLicense', createAgencyPrefill.license);
   }
   caPrefillAgencyName();
+  fillEthicsSummary(document.getElementById('caEthicsSummary'));
   if (!showCreateAgencyScreen.started){
     showCreateAgencyScreen.started = true;
-    onbStep('signup_start', { signup_path: adopting ? 'crm_adopted_agency' : 'crm_new_agency' });
+    onbStep('signup_start', { signup_path: caSignupPath(adopting) });
   }
   showScreen('createAgency');
   if (window.crmNeed) crmNeed('markets').then(() => {
@@ -10424,17 +10426,20 @@ function ethicsNeedsGate(agent){
    הרישיון. */
 let gateMode = { needsLicense:false, needsName:false, agencyName:'', displayName:'' };
 
+// ‏תקציר הקוד האתי בשער ובטופס פתיחת המשרד - מקור אחד, ETHICS_SUMMARY.
+function fillEthicsSummary(list){
+  if (!list || list.children.length) return;
+  ETHICS_SUMMARY.forEach(text=>{
+    const li = document.createElement('li');
+    li.textContent = text;
+    list.appendChild(li);
+  });
+}
+
 function showEthicsGate(mode = {}){
   gateMode = { needsLicense:false, needsName:false, agencyName:'', displayName:'', inviteMismatch:false, ...mode };
 
-  const list = document.getElementById('gateClauses');
-  if (!list.children.length){
-    ETHICS_SUMMARY.forEach(text=>{
-      const li = document.createElement('li');
-      li.textContent = text;
-      list.appendChild(li);
-    });
-  }
+  fillEthicsSummary(document.getElementById('gateClauses'));
 
   document.getElementById('gateProfile').style.display = gateMode.needsLicense ? 'block' : 'none';
   document.getElementById('gateNameField').style.display = gateMode.needsName ? 'block' : 'none';
