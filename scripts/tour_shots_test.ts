@@ -281,12 +281,12 @@ test("העובדות: מה רואים דרך כל פתח, והמראה בחדר�
   const all = plan.shots;
   const laundry = roomNotes(byId.get("laundry")!, all);
   // מרפסת השירות סגורה בקירות ואין לה המשך: בלי מעקה ובלי נוף (הכביסה קיבלה מעקה ונוף, 19.12.2026)
-  assert.match(laundry, /open-air utility balcony \(it is enclosed by solid walls: no railing and no view/);
+  assert.match(laundry, /open-air utility balcony \([^)]*it is enclosed by solid walls: no railing and no view/);
   // וקירותיה נשארים חלקים כמו ברינדור (טיח ושמש שהומצאו בפתח, 20.12.2026)
   assert.match(laundry, /utility balcony \([^)]*walls stay plain, smooth and evenly lit/);
-  // חדר הרחצה ממשיך למסדרון, ולכן בלי הסתייגות
-  assert.match(laundry, /the family bathroom;/);
-  assert.match(roomNotes(byId.get("hall")!, all), /guest toilet \(it has no window/);
+  // חדר הרחצה ממשיך למסדרון, ולכן בלי הסתייגות של קירות - רק מה יש בו
+  assert.match(laundry, /the family bathroom \(with one basin with a vanity, one toilet, one bathtub\);/);
+  assert.match(roomNotes(byId.get("hall")!, all), /guest toilet \([^)]*it has no window/);
   assert.doesNotMatch(roomNotes(byId.get("hall")!, all), /bedroom-wing corridor \(/);
   assert.match(roomNotes(byId.get("bath")!, all), /above the basin is a MIRROR/);
   // הרהיטים מהמודל: חדר ריק נשאר ריק, ומראה רק מעל כיור שקיים (21.12.2026); עבודה ישנה בלי fx - כמו קודם
@@ -298,6 +298,23 @@ test("העובדות: מה רואים דרך כל פתח, והמראה בחדר�
   assert.doesNotMatch(roomNotes({ ...bathShot, fx: ["toilet"] }, all), /above the basin/);
   assert.match(roomNotes({ ...bathShot, fx: ["chair", "chair", "table"] }, all), /exactly: 2 chairs, one dining table\./);
   assert.match(roomNotes({ ...bathShot, fx: undefined }, all), /above the basin is a MIRROR/);
+  // מה יש בחדר שמעבר לפתח (ריצה 11: חדר שינה עם שולחן כתיבה הפך לפינת אוכל דרך הפתח, 21.12.2026)
+  const hall = roomNotes(byId.get("hall")!, all);
+  assert.match(hall, /the living room \(with [^)]*sofa/);
+  assert.match(hall, /never turn it into a different kind of room/);
+  assert.doesNotMatch(hall, /bedroom-wing corridor \(/);
+  const noFx = all.map((t) => ({ ...t, fx: undefined }));
+  const oldHall = roomNotes(noFx.find((t) => t.id === "hall")!, noFx);
+  assert.doesNotMatch(oldHall, /different kind of room|\(with /);
+  // חלל שמצולם מכמה נקודות: אצלו "חלק מחלל גדול יותר", ומהשכן רק השם (מטבח שהוכנס לפתח של חדר שינה, ריצה 11)
+  const living = byId.get("living")!;
+  const two = [...all, { ...living, id: "living_9", links: [] }];
+  assert.match(roomNotes(living, two), /one part of a larger space that contains at most/);
+  assert.match(roomNotes(byId.get("hall")!, two), /the living room;/);
+  // חלל של כמה חדרים: לכל נקודה room אחר, ו-space משותף
+  const multi = [...all, { ...living, id: "living_9", room: "corridor9", links: [] }];
+  assert.match(roomNotes(living, multi), /one part of a larger space/);
+  assert.equal(typeof living.space, "number");
   assert.doesNotMatch(promptFor("wc", "עפולה"), /basin|sanitary/);
   assert.doesNotMatch(roomNotes(byId.get("master")!, all), /above the basin/);
   // מרפסת פתוחה עם מעקה, שהגישה אליה בדלת ציר: אסור לומר "בלי מעקה" (סקירת #1687)
