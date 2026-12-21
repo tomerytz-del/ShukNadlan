@@ -2496,6 +2496,8 @@ const CLAIM_PHONE_ERRORS = {
 const CLAIM_PHONE_ENDS = {
   denied:  'החיבור נדחה מהנייד, ומנהל/ת המשרד קיבל/ה התראה.',
   expired: 'תוקף הקוד פג. מרעננים את הדף ומנסים שוב.',
+  closed:  'הבקשה כבר לא ממתינה. מרעננים את הדף.',
+  card_not_pending: 'הכרטיס כבר לא ממתין להצטרפות. כדאי לפנות למנהל/ת המשרד.',
 };
 
 async function claimPhoneSetup(hint){
@@ -2533,7 +2535,7 @@ document.getElementById('claimPhoneLink').addEventListener('click', ()=>{
       await routeAfterAuth(session, { force:true });
       return true;
     }
-    const end = CLAIM_PHONE_ENDS[data?.status] || (data?.error && (data.detail || heErr(data.error)));
+    const end = CLAIM_PHONE_ENDS[data?.status] || CLAIM_PHONE_ENDS[data?.error] || (data?.error && (data.detail || heErr(data.error)));
     if (end){ say(end, true); return true; }
     if (data?.messaged) say('ההודעה הגיעה. נשאר ללחוץ "כן, זה אני" בוואטסאפ.');
     return false;
@@ -2600,6 +2602,9 @@ document.getElementById('claimRefreshBtn').addEventListener('click', async ()=>{
   btn.disabled = true; btn.textContent = 'בודקים…';
   const { data: { session } } = await sb.auth.getSession();
   if (!session){ showLoginCard('פג תוקף החיבור - יש להתחבר מחדש.'); return; }
+  // בדיקת האישור מהנייד (mfaStartPolling) נעצרת לפני הניתוב: אחרת היא
+  // ממשיכה לרוץ ברקע אחרי שהדשבורד נפתח.
+  mfaStopPolling();
   await routeAfterAuth(session, { force:true });
   btn.disabled = false; btn.textContent = 'בדיקה אם אושר';
   // אם האישור עבר, routeAfterAuth כבר החליף מסך; אם עדיין לא — נשארנו כאן

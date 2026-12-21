@@ -394,7 +394,7 @@ Deno.serve(async (req: Request) => {
       .update({ status: "approved", decided_at: new Date().toISOString(), decided_by: decidedBy })
       .eq("id", claim.id).eq("status", "pending").select("id").maybeSingle();
     if (!mine) return json({ error: "claim_already_decided" }, 409);
-    const failed = await bindClaim(claim);
+    const failed = await bindClaim(claim, { pendingCardOnly: decidedBy === null });
     if (failed) {
       await supabase.from("agency_member_claims")
         .update({ status: "pending", decided_at: null, decided_by: null }).eq("id", claim.id);
@@ -405,7 +405,7 @@ Deno.serve(async (req: Request) => {
   async function bindClaim(claim: {
     id: string; member_id: string; user_id: string; claim_email: string;
     claim_name: string | null; license_number: string;
-  }): Promise<Response | null> {
+  }, { pendingCardOnly = false } = {}): Promise<Response | null> {
     // המסלול הזה משייך בעצמו ואינו עובר דרך bind, ולכן הוא צריך את השער
     // במפורש. בלעדיו אישור של מנהל/ת משרד היה הדלת האחורית שעוקפת את
     // בדיקת הרישיון — והיא הדלת שהכי קל להגיע אליה.
@@ -437,14 +437,21 @@ Deno.serve(async (req: Request) => {
 
     // ניתוק החשבון הישן ושיוך החדש. זה בדיוק התיקון של "הכרטיס קשור
     // לחשבון שאיש לא ייכנס אליו" — ובלעדיו התיקון היחיד הוא ידני, במסד.
-    const { error: updErr } = await supabase
+    // אישור מהנייד (pendingCardOnly) משייך רק כרטיס שעדיין ממתין, **בעדכון
+    // עצמו**: בין הלחיצה בוואטסאפ לשיוך מנהל/ת יכול/ה לשחרר את הכרטיס או לחבר
+    // אליו חשבון אחר, והנייד אינו הוכחה מול כרטיס מחובר. אישור מנהל/ת מחליף
+    // גם חשבון ישן, וזו כוונתו.
+    let upd = supabase
       .from("agency_members")
       .update({ ...patchLicense, user_id: claim.user_id, email: claim.claim_email })
       .eq("id", claim.member_id);
+    if (pendingCardOnly) upd = upd.is("user_id", null).is("released_at", null);
+    const { data: updated, error: updErr } = await upd.select("id");
     if (updErr) {
       if ((updErr as any).code === "23505") return json({ error: "already_member" }, 409);
       return json({ error: "db_error", detail: updErr.message }, 500);
     }
+    if (!updated?.length) return json({ error: "card_not_pending" }, 409);
     await supabase.from("agency_invitations")
       .update({ status: "accepted", accepted_at: new Date().toISOString(), accepted_by: claim.user_id })
       .eq("member_id", claim.member_id).eq("status", "pending");
@@ -814,7 +821,13 @@ Deno.serve(async (req: Request) => {
         .eq("user_id", user.id).order("requested_at", { ascending: false }).limit(1).maybeSingle();
       if (!row) return json({ status: "none" });
       if (row.denied_at) return json({ status: "denied" });
-      if (row.confirmed_at) return json({ status: "waiting" });
+      if (row.confirmed_at) {
+        // אושר, ואין בקשה ממתינה: לשונית אחרת כבר שייכה, או שהבקשה נסגרה. לא
+        // "waiting" עד שהבדיקה מתייאשת - תשובה סופית.
+        const { data: mine } = await supabase
+          .from("agency_members").select("id").eq("user_id", user.id).maybeSingle();
+        return json({ status: mine ? "joined" : "closed" });
+      }
       const age = Date.now() - new Date(row.requested_at).getTime();
       const expired = age > (row.messaged_at ? CLAIM_PHONE_TAP_MS : CLAIM_PHONE_MSG_MS);
       return json({ status: expired ? "expired" : "waiting", messaged: !!row.messaged_at });

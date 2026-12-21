@@ -97,6 +97,9 @@ check("decide: רישיון מהבקשה נבדק לפי כתובת המבקש/�
   /claim\.claim_email\)/.test(bindClaimFn) && !/fillMissingProfile\(/.test(bindClaimFn)
   && /\.update\(\{ \.\.\.patchLicense, user_id: claim\.user_id/.test(bindClaimFn));
 check("decide: כרטיס עם רישיון אחר - license_mismatch", /license_mismatch/.test(bindClaimFn));
+check("אישור מהנייד משייך רק כרטיס ממתין, בעדכון עצמו",
+  /pendingCardOnly: decidedBy === null/.test(approveFn)
+  && /if \(pendingCardOnly\) upd = upd\.is\("user_id", null\)\.is\("released_at", null\)/.test(bindClaimFn));
 check("אי-התאמה: רישיון אחר מזה שעל הכרטיס נדחה", /license_mismatch/.test(mm));
 check("אי-התאמה: ביטול עצמי אינו נחשב דחייה", /\.neq\("decided_by", user\.id\)/.test(mm));
 check("אי-התאמה: 23505 עונה 'ממתין' רק כשיש בקשה ממתינה", /23505/.test(mm) && /if \(!existing\)/.test(mm));
