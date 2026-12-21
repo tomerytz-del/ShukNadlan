@@ -58,6 +58,7 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 | `crm_home_summary` | לחיצה על שורה ב"הנה תמונת המצב שלך להיום" | `summary_item`: `leads` \| `meetings` \| `late` \| `expiring` \| `exclusive` |
 | `sign_up` | הרשמת משרד שהשרת אישר, פעם אחת, בשני המסלולים: `agency-signup.html` ו-`/crm?new_agency=1` (‏`create-own-agency`) | `method`: `email` \| `google_or_crm`. `role`: `manager`. `signup_path`: `agency_signup` \| `crm_new_agency` \| `crm_adopted_agency`. `event_id`. בלי אימייל, טלפון או שם |
 | `engaged_10s` | הדף היה גלוי 10 שניות מצטברות, פעם אחת בטעינה. הקוד רץ רק ב-`/agency-signup` (גם אם הסקריפט נטען במקום אחר הוא יוצא מיד) | `page_path`: הנתיב בלי סיומת ובלי שאילתה (`/agency-signup`). בלי שם, טלפון, אימייל או פרמטר מהכתובת |
+| `onboarding_step` | צעד במשפך ההצטרפות של יועצי נדל״ן, אירוע אחד לכל הצעדים (`agency-signup.html` ו-`assets/crm.js`, ‏`onbStep`) | `step`: `signup_start` (מגע ראשון בטופס, או פתיחת טופס המשרד במסלול Google) \| `license_checked` \| `signup_login_done` (נחיתה ראשונה בדשבורד אחרי פתיחת משרד) \| `invite_sent` \| `invite_opened` \| `invite_joined`. `result`: ב-`license_checked` הסטטוס מהשרת (`verified` \| `manual` \| `not_found` \| `inactive` \| `unverified`), ב-`invite_sent` הערוצים (`both` \| `whatsapp` \| `email` \| `none`). `signup_path`. `page_type`. בלי אימייל, טלפון, שם או מספר רישיון |
 
 `sign_up` נדחף מ-`agency-signup.html` רק אחרי `res.ok && data.success`, פעם אחת
 בטעינה. הדף אינו טוען את `events.js`, ולכן כש-`shukTrack` אינו קיים אותה
@@ -80,6 +81,13 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 ב-`docs/gtm-ads-meta-import.json` וממתינים לייבוא ולפרסום (‏`gtm/README.md`, "המחזור השישי").
 עד אז `sign_up` נשאר ב-`PENDING_GTM_EVENTS`. ‏`signup_path` הוא פרמטר מותאם, ולכן צריך
 רישום כמימד מותאם ב-GA4 כדי להופיע בדוחות.
+
+**`onboarding_step` (21.12.2026, `docs/onboarding-redesign.md`):** אירוע אחד עם `step`, כדי
+שהמשפך כולו יעבור בטריגר ותגית אחת (`docs/gtm-onboarding-funnel-import.json`) ויורכב ב-GA4
+מהפרמטר. הצעדים שקורים בשרת - הודעה ראשונה לגבריאלה ונכס ראשון באוויר - אינם נדחפים
+מהדפדפן ונמדדים בשאילתה (`docs/onboarding-redesign.md`, "קו הבסיס"). עד הייבוא והפרסום
+`onboarding_step` נשאר ב-`PENDING_GTM_EVENTS`, ו-`step` ו-`result` צריכים רישום כמימדים
+מותאמים ב-GA4.
 
 `engaged_10s` נדחף מ-`assets/engaged-10s.js` (‏`defer` ב-`agency-signup.html`,
 אחרי קטע ה-GTM). השעון רץ רק כשהדף גלוי: `document.hidden` עוצר אותו, והזמן

@@ -257,12 +257,18 @@ async function runCrm(reply: { status?: number; data?: any; throws?: boolean }, 
     SUPABASE_URL: "https://x.supabase.co",
     edgeHeaders: () => ({}),
     session: { user: {} },
-    agencyName: "משרד", managerName: "מנהל", license: "1234567", phone: "0500000000", agencyAddress: "רחוב 1, עפולה", serviceMarkets: ["afula"],
+    agencyName: "משרד", managerName: "מנהל", license: "1234567", phone: "0500000000", serviceMarkets: ["afula"],
     btn: {}, feedback: { style: {} },
     heErr: (x: unknown) => String(x),
     sb: { auth: { getUser: () => Promise.resolve({ data: { user: { email: "" } } }) } },
     openLicenseAppeal: () => {}, showAppealPendingScreen: () => {},
   });
+  // ‏העוזרים שהקטע קורא להם מוגדרים במקום אחר ב-crm.js; נטענים כמו שהם, כדי
+  // שהבדיקה תרוץ על ההגדרה האמיתית (בלעדיהם ה-push נבלע ב-catch של המדידה).
+  const helpers = crmSrc.indexOf("function caSignupPath(");
+  const helpersEnd = crmSrc.indexOf("\n}\n", crmSrc.indexOf("function onbStep(", helpers));
+  if (helpers < 0 || helpersEnd < 0) throw new Error("crm.js: לא נמצאו caSignupPath / onbStep");
+  vm.runInContext(crmSrc.slice(helpers, helpersEnd + 2), s);
   s.dataLayer.length = 0;
   let outcome = "success";
   try {

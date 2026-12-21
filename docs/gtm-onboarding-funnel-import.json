@@ -1,0 +1,261 @@
+{
+ "exportFormatVersion": 2,
+ "exportTime": "2026-12-21 12:00:00",
+ "containerVersion": {
+  "path": "accounts/0/containers/0/versions/0",
+  "accountId": "0",
+  "containerId": "0",
+  "containerVersionId": "0",
+  "name": "משפך ההצטרפות — טריגר ותגית",
+  "description": "ייבוא חלקי (Merge): האירוע onboarding_step של agency-signup.html ו-assets/crm.js. ראו docs/onboarding-redesign.md ו-docs/analytics-events.md.",
+  "fingerprint": "0",
+  "container": {
+   "path": "accounts/0/containers/0",
+   "accountId": "0",
+   "containerId": "0",
+   "name": "shuknadlan.co.il",
+   "publicId": "GTM-NZHD7ZHT",
+   "usageContext": [
+    "WEB"
+   ],
+   "fingerprint": "0"
+  },
+  "tag": [
+   {
+    "accountId": "0",
+    "containerId": "0",
+    "tagId": "99120",
+    "name": "GA4 — onboarding_step",
+    "type": "gaawe",
+    "fingerprint": "0",
+    "notes": "משפך ההצטרפות של יועצי נדל״ן: step = signup_start / license_checked / signup_login_done / invite_sent / invite_opened / invite_joined. בלי פרטים אישיים. docs/onboarding-redesign.md",
+    "parameter": [
+     {
+      "type": "BOOLEAN",
+      "key": "sendEcommerceData",
+      "value": "false"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "eventName",
+      "value": "onboarding_step"
+     },
+     {
+      "type": "LIST",
+      "key": "eventParameters",
+      "list": [
+       {
+        "type": "MAP",
+        "map": [
+         {
+          "type": "TEMPLATE",
+          "key": "name",
+          "value": "step"
+         },
+         {
+          "type": "TEMPLATE",
+          "key": "value",
+          "value": "{{DLV - step}}"
+         }
+        ]
+       },
+       {
+        "type": "MAP",
+        "map": [
+         {
+          "type": "TEMPLATE",
+          "key": "name",
+          "value": "result"
+         },
+         {
+          "type": "TEMPLATE",
+          "key": "value",
+          "value": "{{DLV - result}}"
+         }
+        ]
+       },
+       {
+        "type": "MAP",
+        "map": [
+         {
+          "type": "TEMPLATE",
+          "key": "name",
+          "value": "signup_path"
+         },
+         {
+          "type": "TEMPLATE",
+          "key": "value",
+          "value": "{{DLV - signup_path}}"
+         }
+        ]
+       },
+       {
+        "type": "MAP",
+        "map": [
+         {
+          "type": "TEMPLATE",
+          "key": "name",
+          "value": "page_type"
+         },
+         {
+          "type": "TEMPLATE",
+          "key": "value",
+          "value": "{{DLV - page_type}}"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "measurementIdOverride",
+      "value": "G-40ZLLXSRFY"
+     }
+    ],
+    "firingTriggerId": [
+     "99110"
+    ],
+    "tagFiringOption": "ONCE_PER_EVENT",
+    "monitoringMetadata": {
+     "type": "MAP"
+    },
+    "consentSettings": {
+     "consentStatus": "NOT_SET"
+    }
+   }
+  ],
+  "trigger": [
+   {
+    "accountId": "0",
+    "containerId": "0",
+    "triggerId": "99110",
+    "name": "CE — onboarding_step",
+    "type": "CUSTOM_EVENT",
+    "fingerprint": "0",
+    "customEventFilter": [
+     {
+      "type": "EQUALS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{_event}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "onboarding_step"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "variable": [
+   {
+    "accountId": "0",
+    "containerId": "0",
+    "variableId": "99100",
+    "name": "DLV - step",
+    "type": "v",
+    "fingerprint": "0",
+    "parameter": [
+     {
+      "type": "INTEGER",
+      "key": "dataLayerVersion",
+      "value": "2"
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "setDefaultValue",
+      "value": "false"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "name",
+      "value": "step"
+     }
+    ],
+    "formatValue": {}
+   },
+   {
+    "accountId": "0",
+    "containerId": "0",
+    "variableId": "99101",
+    "name": "DLV - result",
+    "type": "v",
+    "fingerprint": "0",
+    "parameter": [
+     {
+      "type": "INTEGER",
+      "key": "dataLayerVersion",
+      "value": "2"
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "setDefaultValue",
+      "value": "false"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "name",
+      "value": "result"
+     }
+    ],
+    "formatValue": {}
+   },
+   {
+    "accountId": "0",
+    "containerId": "0",
+    "variableId": "99102",
+    "name": "DLV - signup_path",
+    "type": "v",
+    "fingerprint": "0",
+    "parameter": [
+     {
+      "type": "INTEGER",
+      "key": "dataLayerVersion",
+      "value": "2"
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "setDefaultValue",
+      "value": "false"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "name",
+      "value": "signup_path"
+     }
+    ],
+    "formatValue": {}
+   },
+   {
+    "accountId": "0",
+    "containerId": "0",
+    "variableId": "99103",
+    "name": "DLV - page_type",
+    "type": "v",
+    "fingerprint": "0",
+    "parameter": [
+     {
+      "type": "INTEGER",
+      "key": "dataLayerVersion",
+      "value": "2"
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "setDefaultValue",
+      "value": "false"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "name",
+      "value": "page_type"
+     }
+    ],
+    "formatValue": {}
+   }
+  ]
+ }
+}
