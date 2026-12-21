@@ -10,6 +10,7 @@ import { ilIdStatus } from "../_shared/il-id.ts";
 import "../_shared/agreement-templates.js";
 import "../_shared/agreement-doc.js";
 import { mfaGate } from "../_shared/mfa-gate.ts";
+import { newOtpCode } from "../_shared/otp-code.ts";
 
 // deno-lint-ignore no-explicit-any
 const AgreementDoc: any = (globalThis as any).AgreementDoc;
@@ -146,14 +147,6 @@ const db = createClient(supabaseUrl, serviceRoleKey);
 const OTP_TTL_MINUTES = 15;
 const OTP_MAX_ATTEMPTS = 5;
 const OTP_RESEND_SECONDS = 45;
-
-function newOtpCode(): string {
-  const buf = new Uint32Array(1);
-  const limit = Math.floor(0xFFFFFFFF / 1_000_000) * 1_000_000;
-  let n: number;
-  do { crypto.getRandomValues(buf); n = buf[0]; } while (n >= limit);
-  return String(n % 1_000_000).padStart(6, "0");
-}
 
 /** ‏מזהה החותם/ת נכנס ל-hash כמלח: אותו קוד אצל שניים לא ייתן אותו האש. */
 async function hashOtp(code: string, signerId: string): Promise<string> {

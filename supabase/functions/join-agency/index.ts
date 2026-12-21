@@ -15,9 +15,23 @@ import { mfaGate } from "../_shared/mfa-gate.ts";
 import { ilikeNarrow, sameEmailRows } from "../_shared/pending-invite.ts";
 import { classifyInvite, hashInviteToken, type InviteVerdict } from "../_shared/invite-token.ts";
 import { agencyName } from "../_shared/agency-lookup.ts";
+import { newOtpCode } from "../_shared/otp-code.ts";
 
 /** מאיזה פתח נפתחה בקשת שיוך - נשמר ב-`agency_member_claims.via`. */
 type ClaimVia = "license" | "invite_mismatch";
+
+/** בקשת אישור מהנייד: 10 דקות להודעה, ו-15 מהבקשה ללחיצה על הכפתור - כמו
+ *  החלונות ב-`claim_phone_verify` / `claim_phone_answer` במסד. */
+const CLAIM_PHONE_MSG_MS = 10 * 60_000;
+const CLAIM_PHONE_TAP_MS = 15 * 60_000;
+const CLAIM_PHONE_MAX_PER_HOUR = 5;
+
+/** ‏054-•••1676. עותק של `_mfa_phone_mask` במסד (‏20280506090000), באותו פורמט. */
+function phoneMask(e164: string): string {
+  return e164.startsWith("972")
+    ? `0${e164.slice(3, 5)}-•••${e164.slice(-4)}`
+    : `${e164.slice(0, 3)}-•••${e164.slice(-4)}`;
+}
 
 // ============================================================================
 // חיבור חשבון לכרטיס סוכן/ת קיים — "המערכת מזהה אותי"
@@ -101,7 +115,7 @@ Deno.serve(async (req: Request) => {
   const userEmail = normEmail(user.email);
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
-  const action = ["resolve", "claim", "decide", "cancel_claim", "set_tier", "license_status", "set_license"].includes(body?.action)
+  const action = ["resolve", "claim", "decide", "cancel_claim", "claim_phone_start", "claim_phone_status", "set_tier", "license_status", "set_license"].includes(body?.action)
     ? body.action : "resolve";
 
   /** הענקת הטבת ההשקה. כישלון כאן לא מפיל את השיוך — המשרד חשוב מהמתנה. */
@@ -362,6 +376,143 @@ Deno.serve(async (req: Request) => {
     return res;
   }
 
+  /**
+   * אישור בקשת שיוך - נקודה אחת לשני המאשרים: מנהל/ת המשרד (‏decide), והנייד
+   * שבכרטיס הממתין (‏approveByPhone). מחזירה תשובת שגיאה, או null כשהשיוך נעשה.
+   *
+   * **הבקשה נתפסת קודם**, בעדכון מותנה מ-pending ל-approved: מנהל/ת שמאשר/ת
+   * באותו רגע שהנייד מאשר היה מריץ את השיוך פעמיים (‏joined - ההטבה וההודעה
+   * למנהל/ת הפלטפורמה - פעמיים). כשל בשיוך מחזיר אותה ל-pending.
+   * ‏decidedBy ריק = אושר מהנייד (השורה ב-claim_phone_verifications).
+   */
+  async function approveClaim(claim: {
+    id: string; member_id: string; user_id: string; claim_email: string;
+    claim_name: string | null; license_number: string;
+  }, decidedBy: string | null): Promise<Response | null> {
+    const { data: mine } = await supabase
+      .from("agency_member_claims")
+      .update({ status: "approved", decided_at: new Date().toISOString(), decided_by: decidedBy })
+      .eq("id", claim.id).eq("status", "pending").select("id").maybeSingle();
+    if (!mine) return json({ error: "claim_already_decided" }, 409);
+    const failed = await bindClaim(claim, { pendingCardOnly: decidedBy === null });
+    if (failed) {
+      await supabase.from("agency_member_claims")
+        .update({ status: "pending", decided_at: null, decided_by: null }).eq("id", claim.id);
+    }
+    return failed;
+  }
+
+  async function bindClaim(claim: {
+    id: string; member_id: string; user_id: string; claim_email: string;
+    claim_name: string | null; license_number: string;
+  }, { pendingCardOnly = false } = {}): Promise<Response | null> {
+    // המסלול הזה משייך בעצמו ואינו עובר דרך bind, ולכן הוא צריך את השער
+    // במפורש. בלעדיו אישור של מנהל/ת משרד היה הדלת האחורית שעוקפת את
+    // בדיקת הרישיון — והיא הדלת שהכי קל להגיע אליה.
+    // בקשה שנפתחה מקישור הזמנה בכתובת אחרת (שלב 3א ב-resolve) מצביעה על
+    // כרטיס שעוד אין עליו רישיון. המספר שבבקשה נבדק מול הרשם **לפי כתובת
+    // המבקש/ת**, ונכתב **באותו update** עם user_id: אם השיוך נכשל, הכרטיס
+    // לא נשאר עם רישיון של מי שלא שויך/ה. כרטיס שיש עליו רישיון מאושר רק
+    // לבקשה עם אותו מספר.
+    const { data: card } = await supabase
+      .from("agency_members").select("display_name, license_number")
+      .eq("id", claim.member_id).maybeSingle();
+    if (!card) return json({ error: "member_not_found" }, 404);
+
+    let patchLicense: Record<string, unknown> = {};
+    if (!card.license_number) {
+      const got = await resolveLicense(
+        claim.member_id, { license: claim.license_number, name: claim.claim_name }, [claim.claim_email],
+      );
+      if ("taken" in got) return json({ error: "license_in_use" }, 409);
+      if ("invalid" in got || "needs" in got) return json({ error: "invalid_license" }, 400);
+      patchLicense = await licensePatch(card, got.license!, got.name || "", claim.claim_email);
+    } else {
+      if (normLicense(card.license_number) !== normLicense(claim.license_number)) {
+        return json({ error: "license_mismatch" }, 409);
+      }
+      const blocked = await licenseGate(claim.member_id);
+      if (blocked) return json(blocked, 403);
+    }
+
+    // ניתוק החשבון הישן ושיוך החדש. זה בדיוק התיקון של "הכרטיס קשור
+    // לחשבון שאיש לא ייכנס אליו" — ובלעדיו התיקון היחיד הוא ידני, במסד.
+    // אישור מהנייד (pendingCardOnly) משייך רק כרטיס שעדיין ממתין, **בעדכון
+    // עצמו**: בין הלחיצה בוואטסאפ לשיוך מנהל/ת יכול/ה לשחרר את הכרטיס או לחבר
+    // אליו חשבון אחר, והנייד אינו הוכחה מול כרטיס מחובר. אישור מנהל/ת מחליף
+    // גם חשבון ישן, וזו כוונתו.
+    let upd = supabase
+      .from("agency_members")
+      .update({ ...patchLicense, user_id: claim.user_id, email: claim.claim_email })
+      .eq("id", claim.member_id);
+    if (pendingCardOnly) upd = upd.is("user_id", null).is("released_at", null);
+    const { data: updated, error: updErr } = await upd.select("id");
+    if (updErr) {
+      if ((updErr as any).code === "23505") return json({ error: "already_member" }, 409);
+      return json({ error: "db_error", detail: updErr.message }, 500);
+    }
+    if (!updated?.length) return json({ error: "card_not_pending" }, 409);
+    await supabase.from("agency_invitations")
+      .update({ status: "accepted", accepted_at: new Date().toISOString(), accepted_by: claim.user_id })
+      .eq("member_id", claim.member_id).eq("status", "pending");
+    // שאר הבקשות לאותו כרטיס נסגרות, כמו ב-bind: קישור שהועבר יכול לפתוח
+    // כמה, ואישור מאוחר של אחת מהן היה מנתק את מי שאושר/ה עכשיו.
+    await supabase.from("agency_member_claims")
+      .update({ status: "rejected", decided_at: new Date().toISOString(), decided_by: null })
+      .eq("member_id", claim.member_id).eq("status", "pending").neq("id", claim.id);
+    // אישור בקשת שיוך הוא הצטרפות לכל דבר, ולכן גם כאן ההטבה מוענקת
+    // וההתראה יוצאת.
+    await joined(claim.member_id);
+    return null;
+  }
+
+  /**
+   * רמז לנייד שבכרטיס, כשבקשת השיוך אליו יכולה להיות מאושרת מהנייד
+   * (‏claim_phone_start). רק כרטיס ממתין: בכרטיס מחובר, מנהל/ת יכול/ה לשנות את
+   * הנייד, ולכן הוא אינו הוכחה. ‏null = אין דרך כזו, והמסך מציג רק "ממתין".
+   */
+  async function claimPhoneHint(memberId: string, via: string | null | undefined): Promise<string | null> {
+    // רק בקשה שנפתחה מקישור הזמנה: מי שהחזיק/ה בקישור כבר ראה/תה את שם
+    // המוזמן/ת ורמז למייל. בבקשה לפי מספר רישיון - שהוא ציבורי - הרמז היה
+    // חושף חלק מנייד של אדם אחר לכל מי שמקליד/ה מספר.
+    if (via !== "invite_mismatch") return null;
+    const { data: card } = await supabase
+      .from("agency_members").select("user_id, released_at, phone_e164")
+      .eq("id", memberId).maybeSingle();
+    if (!card || card.user_id || card.released_at || !card.phone_e164) return null;
+    return phoneMask(card.phone_e164);
+  }
+
+  /**
+   * בקשה שהנייד כבר אישר ("כן, זה אני") - השיוך עצמו. נקרא גם מ-resolve וגם
+   * מ-claim_phone_status, כדי שאישור לא יאבד כשהדף רוענן או נסגר בינתיים:
+   * הכניסה הבאה משייכת. ‏null = אין אישור שמחכה.
+   */
+  async function approveByPhone(claim: {
+    id: string; member_id: string; user_id: string; claim_email: string;
+    claim_name: string | null; license_number: string;
+  }): Promise<{ joined: Response } | { failed: Response } | null> {
+    const { data: row } = await supabase
+      .from("claim_phone_verifications").select("id")
+      .eq("claim_id", claim.id).not("confirmed_at", "is", null).is("used_at", null)
+      .order("confirmed_at", { ascending: false }).limit(1).maybeSingle();
+    if (!row) return null;
+    // נעילה בעדכון: שתי קריאות מקבילות (שתי לשוניות) לא משייכות פעמיים.
+    const { data: taken } = await supabase
+      .from("claim_phone_verifications").update({ used_at: new Date().toISOString() })
+      .eq("id", row.id).is("used_at", null).select("id").maybeSingle();
+    if (!taken) return null;
+
+    const failed = await approveClaim(claim, null);
+    if (failed) {
+      // השיוך לא נעשה (למשל רישיון שנחסם): השורה חוזרת, כדי שכניסה אחרי
+      // תיקון תשייך בלי הודעה חדשה מהנייד.
+      await supabase.from("claim_phone_verifications").update({ used_at: null }).eq("id", row.id);
+      return { failed };
+    }
+    return { joined: json({ status: "joined", via: "phone" }) };
+  }
+
   try {
     // =====================================================================
     // resolve — מה המערכת יודעת עלי, ומה עכשיו
@@ -448,10 +599,18 @@ Deno.serve(async (req: Request) => {
         .from("agency_member_claims").select("*")
         .eq("user_id", user.id).eq("status", "pending").maybeSingle();
       if (claim) {
-        const { data: agency } = await supabase
-          .from("agencies").select("name").eq("id", claim.agency_id).maybeSingle();
+        // אישור מהנייד שלא הושלם (הדף נסגר) משייך כאן. כשל בשיוך עצמו אינו
+        // מחליף את מסך הבקשה הממתינה: משם יש "ביטול" ובדיקה חוזרת.
+        const byPhone = await approveByPhone(claim);
+        if (byPhone && "joined" in byPhone) return byPhone.joined;
+        if (byPhone) console.warn("phone approval bind failed", claim.id, byPhone.failed.status);
+        const [{ data: agency }, phone_hint] = await Promise.all([
+          supabase.from("agencies").select("name").eq("id", claim.agency_id).maybeSingle(),
+          claimPhoneHint(claim.member_id, claim.via),
+        ]);
         return json({
           status: "claim_pending", via: claim.via || undefined, claim_id: claim.id, agency_name: agency?.name || "",
+          phone_hint,
         });
       }
 
@@ -512,6 +671,7 @@ Deno.serve(async (req: Request) => {
         }
         return json({
           status: "claim_pending", via: "invite_mismatch", claim_id: claimId, agency_name: agency_name || "",
+          phone_hint: await claimPhoneHint(member_id, "invite_mismatch"),
         });
       }
 
@@ -598,6 +758,82 @@ Deno.serve(async (req: Request) => {
     }
 
     // =====================================================================
+    // claim_phone_start — אישור הבקשה מהנייד שבכרטיס, במקום לחכות למנהל/ת
+    //
+    // הקוד נשלח מהנייד ("אישור הצטרפות 482193"), ה-webhook בודק את ה-from מול
+    // הכרטיס ושואל בכפתור אם החשבון הוא של השולח/ת. המיגרציה
+    // ‏20280516090000_claim_phone_verify.sql, ‏docs/agent-invitations.md.
+    // =====================================================================
+    if (action === "claim_phone_start") {
+      const { data: claim } = await supabase
+        .from("agency_member_claims").select("*")
+        .eq("user_id", user.id).eq("status", "pending").maybeSingle();
+      if (!claim) return json({ error: "no_claim" }, 404);
+      const now = Date.now();
+      const [phone_hint, { data: open }, { count }] = await Promise.all([
+        claimPhoneHint(claim.member_id, claim.via),
+        // קוד שעוד בתוקף חוזר כמו שהוא: המסך נטען מחדש בכל כניסה, וכל טעינה
+        // הייתה מבטלת את ההודעה שכבר בדרך ושורפת את התקרה. קוד שכבר נשלח
+        // ממנו הודעה נשאר עד סוף חלון הכפתור, כדי ש"כן" עליו לא ייפול.
+        supabase.from("claim_phone_verifications").select("nonce, requested_at, messaged_at")
+          .eq("claim_id", claim.id).is("confirmed_at", null).is("denied_at", null)
+          .gt("requested_at", new Date(now - CLAIM_PHONE_TAP_MS).toISOString())
+          .order("requested_at", { ascending: false }).limit(1).maybeSingle(),
+        // חמש בקשות בשעה: מספיק לטעות ולנסות שוב, ולא לסריקת קודים.
+        supabase.from("claim_phone_verifications").select("id", { count: "exact", head: true })
+          .eq("claim_id", claim.id).gt("requested_at", new Date(now - 3_600_000).toISOString()),
+      ]);
+      if (!phone_hint) return json({ error: "no_phone" }, 409);
+      const openLeft = open
+        ? (open.messaged_at ? CLAIM_PHONE_TAP_MS : CLAIM_PHONE_MSG_MS) - (now - new Date(open.requested_at).getTime())
+        : 0;
+      if (open && openLeft > 60_000) return json({ nonce: open.nonce });
+      if ((count ?? 0) >= CLAIM_PHONE_MAX_PER_HOUR) return json({ error: "rate_limited" }, 429);
+
+      const nonce = newOtpCode();
+      const { error: insErr } = await supabase.from("claim_phone_verifications").insert({
+        claim_id: claim.id, member_id: claim.member_id, user_id: user.id, nonce,
+      });
+      if (insErr) return json({ error: "db_error", detail: insErr.message }, 500);
+      return json({ nonce });
+    }
+
+    // =====================================================================
+    // claim_phone_status — הדפדפן בודק אם הנייד אישר, ואם כן משייך
+    //
+    // השיוך ב-approveByPhone, שגם resolve קורא לה: אותו approveClaim של
+    // המנהל/ת (רישיון, ההטבה, ההתראה), ולא עותק שני ב-webhook.
+    // =====================================================================
+    if (action === "claim_phone_status") {
+      // קודם אישור שמחכה לשיוך, מכל קוד של הבקשה - לא רק מהאחרון: "כן" על
+      // הודעה ישנה יכול להגיע אחרי שהמסך ביקש קוד חדש.
+      const { data: claim } = await supabase
+        .from("agency_member_claims")
+        .select("id, member_id, user_id, claim_email, claim_name, license_number")
+        .eq("user_id", user.id).eq("status", "pending").maybeSingle();
+      if (claim) {
+        const byPhone = await approveByPhone(claim);
+        if (byPhone) return "joined" in byPhone ? byPhone.joined : byPhone.failed;
+      }
+      const { data: row } = await supabase
+        .from("claim_phone_verifications")
+        .select("requested_at, messaged_at, confirmed_at, denied_at")
+        .eq("user_id", user.id).order("requested_at", { ascending: false }).limit(1).maybeSingle();
+      if (!row) return json({ status: "none" });
+      if (row.denied_at) return json({ status: "denied" });
+      if (row.confirmed_at) {
+        // אושר, ואין בקשה ממתינה: לשונית אחרת כבר שייכה, או שהבקשה נסגרה. לא
+        // "waiting" עד שהבדיקה מתייאשת - תשובה סופית.
+        const { data: mine } = await supabase
+          .from("agency_members").select("id").eq("user_id", user.id).maybeSingle();
+        return json({ status: mine ? "joined" : "closed" });
+      }
+      const age = Date.now() - new Date(row.requested_at).getTime();
+      const expired = age > (row.messaged_at ? CLAIM_PHONE_TAP_MS : CLAIM_PHONE_MSG_MS);
+      return json({ status: expired ? "expired" : "waiting", messaged: !!row.messaged_at });
+    }
+
+    // =====================================================================
     // decide — מנהל/ת מאשר/ת או דוחה בקשת שיוך
     // =====================================================================
     if (action === "decide") {
@@ -619,63 +855,15 @@ Deno.serve(async (req: Request) => {
       if (claim.status !== "pending") return json({ error: "claim_already_decided" }, 409);
 
       if (decision === "approved") {
-        // המסלול הזה משייך בעצמו ואינו עובר דרך bind, ולכן הוא צריך את השער
-        // במפורש. בלעדיו אישור של מנהל/ת משרד היה הדלת האחורית שעוקפת את
-        // בדיקת הרישיון — והיא הדלת שהכי קל להגיע אליה.
-        // בקשה שנפתחה מקישור הזמנה בכתובת אחרת (שלב 3א ב-resolve) מצביעה על
-        // כרטיס שעוד אין עליו רישיון. המספר שבבקשה נבדק מול הרשם **לפי כתובת
-        // המבקש/ת**, ונכתב **באותו update** עם user_id: אם השיוך נכשל, הכרטיס
-        // לא נשאר עם רישיון של מי שלא שויך/ה. כרטיס שיש עליו רישיון מאושר רק
-        // לבקשה עם אותו מספר.
-        const { data: card } = await supabase
-          .from("agency_members").select("display_name, license_number")
-          .eq("id", claim.member_id).maybeSingle();
-        if (!card) return json({ error: "member_not_found" }, 404);
-
-        let patchLicense: Record<string, unknown> = {};
-        if (!card.license_number) {
-          const got = await resolveLicense(
-            claim.member_id, { license: claim.license_number, name: claim.claim_name }, [claim.claim_email],
-          );
-          if ("taken" in got) return json({ error: "license_in_use" }, 409);
-          if ("invalid" in got || "needs" in got) return json({ error: "invalid_license" }, 400);
-          patchLicense = await licensePatch(card, got.license!, got.name || "", claim.claim_email);
-        } else {
-          if (normLicense(card.license_number) !== normLicense(claim.license_number)) {
-            return json({ error: "license_mismatch" }, 409);
-          }
-          const blocked = await licenseGate(claim.member_id);
-          if (blocked) return json(blocked, 403);
-        }
-
-        // ניתוק החשבון הישן ושיוך החדש. זה בדיוק התיקון של "הכרטיס קשור
-        // לחשבון שאיש לא ייכנס אליו" — ובלעדיו התיקון היחיד הוא ידני, במסד.
-        const { error: updErr } = await supabase
-          .from("agency_members")
-          .update({ ...patchLicense, user_id: claim.user_id, email: claim.claim_email })
-          .eq("id", claim.member_id);
-        if (updErr) {
-          if ((updErr as any).code === "23505") return json({ error: "already_member" }, 409);
-          return json({ error: "db_error", detail: updErr.message }, 500);
-        }
-        await supabase.from("agency_invitations")
-          .update({ status: "accepted", accepted_at: new Date().toISOString(), accepted_by: claim.user_id })
-          .eq("member_id", claim.member_id).eq("status", "pending");
-        // שאר הבקשות לאותו כרטיס נסגרות, כמו ב-bind: קישור שהועבר יכול לפתוח
-        // כמה, ואישור מאוחר של אחת מהן היה מנתק את מי שאושר/ה עכשיו.
-        await supabase.from("agency_member_claims")
-          .update({ status: "rejected", decided_at: new Date().toISOString(), decided_by: null })
-          .eq("member_id", claim.member_id).eq("status", "pending").neq("id", claim.id);
-        // אישור בקשת שיוך הוא הצטרפות לכל דבר, ולכן גם כאן ההטבה מוענקת
-        // וההתראה יוצאת.
-        await joined(claim.member_id);
+        const failed = await approveClaim(claim, caller.id);
+        if (failed) return failed;
+      } else {
+        const { error: decErr } = await supabase
+          .from("agency_member_claims")
+          .update({ status: decision, decided_at: new Date().toISOString(), decided_by: caller.id })
+          .eq("id", claimId).eq("status", "pending");
+        if (decErr) return json({ error: "db_error", detail: decErr.message }, 500);
       }
-
-      const { error: decErr } = await supabase
-        .from("agency_member_claims")
-        .update({ status: decision, decided_at: new Date().toISOString(), decided_by: caller.id })
-        .eq("id", claimId);
-      if (decErr) return json({ error: "db_error", detail: decErr.message }, 500);
 
       return json({ success: true, decision });
     }

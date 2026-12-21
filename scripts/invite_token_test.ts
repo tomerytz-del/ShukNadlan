@@ -85,14 +85,25 @@ check("אי-התאמה: בקשת שיוך, לא שיוך ולא כתיבה על 
 check("אי-התאמה: דחייה קודמת אינה פותחת בקשה חדשה",
   mm.indexOf("mismatch_rejected") > 0 && mm.indexOf("mismatch_rejected") < mm.indexOf("openClaim("));
 const decide = ja.slice(ja.indexOf('if (action === "decide")'), ja.indexOf('if (action === "set_tier")'));
+// האישור עצמו ב-approveClaim / bindClaim, משותף למנהל/ת (decide) ולנייד (approveByPhone).
+const approveFn = ja.slice(ja.indexOf("async function approveClaim("), ja.indexOf("async function bindClaim("));
+const bindClaimFn = ja.slice(ja.indexOf("async function bindClaim("), ja.indexOf("async function claimPhoneHint("));
+const byPhoneFn = ja.slice(ja.indexOf("async function approveByPhone("), ja.indexOf("try {", ja.indexOf("async function approveByPhone(")));
+check("decide ואישור מהנייד עוברים דרך approveClaim",
+  /approveClaim\(claim, caller\.id\)/.test(decide) && /approveClaim\(claim, null\)/.test(byPhoneFn));
+check("approveClaim תופסת את הבקשה בעדכון מותנה ומחזירה ל-pending בכשל",
+  /\.eq\("status", "pending"\)\.select\("id"\)/.test(approveFn) && /status: "pending"/.test(approveFn));
 check("decide: רישיון מהבקשה נבדק לפי כתובת המבקש/ת ונכתב באותו update עם user_id",
-  /claim\.claim_email\)/.test(decide) && !/fillMissingProfile\(/.test(decide)
-  && /\.update\(\{ \.\.\.patchLicense, user_id: claim\.user_id/.test(decide));
-check("decide: כרטיס עם רישיון אחר - license_mismatch", /license_mismatch/.test(decide));
+  /claim\.claim_email\)/.test(bindClaimFn) && !/fillMissingProfile\(/.test(bindClaimFn)
+  && /\.update\(\{ \.\.\.patchLicense, user_id: claim\.user_id/.test(bindClaimFn));
+check("decide: כרטיס עם רישיון אחר - license_mismatch", /license_mismatch/.test(bindClaimFn));
+check("אישור מהנייד משייך רק כרטיס ממתין, בעדכון עצמו",
+  /pendingCardOnly: decidedBy === null/.test(approveFn)
+  && /if \(pendingCardOnly\) upd = upd\.is\("user_id", null\)\.is\("released_at", null\)/.test(bindClaimFn));
 check("אי-התאמה: רישיון אחר מזה שעל הכרטיס נדחה", /license_mismatch/.test(mm));
 check("אי-התאמה: ביטול עצמי אינו נחשב דחייה", /\.neq\("decided_by", user\.id\)/.test(mm));
 check("אי-התאמה: 23505 עונה 'ממתין' רק כשיש בקשה ממתינה", /23505/.test(mm) && /if \(!existing\)/.test(mm));
-check("decide: אישור סוגר את שאר הבקשות לכרטיס", /\.neq\("id", claim\.id\)/.test(decide));
+check("decide: אישור סוגר את שאר הבקשות לכרטיס", /\.neq\("id", claim\.id\)/.test(bindClaimFn));
 check("חשבון בלי מייל: invite_invalid עם הסבר, לא שגיאה שה-CRM לא מכיר",
   /reason: "email_required"/.test(mm) && /email_required:\s*'/.test(readFileSync("assets/crm.js", "utf8")));
 const bindFn = ja.slice(ja.indexOf("async function bind("), ja.indexOf("function openClaim("));
