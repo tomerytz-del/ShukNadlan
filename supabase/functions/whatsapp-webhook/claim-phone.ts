@@ -52,7 +52,7 @@ export async function claimPhoneMessage(
   if (!data?.ok) return { text: NOT_FOUND };
   const hi = data.first_name ? `היי ${data.first_name}, ` : "";
   const where = data.agency_name ? ` ב${data.agency_name}` : "";
-  const account = data.email_hint ? `החשבון ${data.email_hint}` : "החשבון שממנו ביקשת";
+  const account = data.account ? `החשבון ${data.account}` : "החשבון שממנו ביקשת";
   return {
     text: `${hi}לחבר את ${account} לכרטיס שלך${where}?\n\n` +
       "אם מישהו ביקש ממך לשלוח את ההודעה הזו ואת/ה לא מכיר/ה את החשבון - לוחצים \"לא אני\".",

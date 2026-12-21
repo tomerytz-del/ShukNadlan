@@ -378,10 +378,31 @@ Deno.serve(async (req: Request) => {
 
   /**
    * אישור בקשת שיוך - נקודה אחת לשני המאשרים: מנהל/ת המשרד (‏decide), והנייד
-   * שבכרטיס הממתין (‏claim_phone_status). מחזירה תשובת שגיאה, או null כשהשיוך
-   * נעשה. את הסטטוס של הבקשה עצמה מעדכן הקורא, כי רק הוא יודע מי אישר/ה.
+   * שבכרטיס הממתין (‏approveByPhone). מחזירה תשובת שגיאה, או null כשהשיוך נעשה.
+   *
+   * **הבקשה נתפסת קודם**, בעדכון מותנה מ-pending ל-approved: מנהל/ת שמאשר/ת
+   * באותו רגע שהנייד מאשר היה מריץ את השיוך פעמיים (‏joined - ההטבה וההודעה
+   * למנהל/ת הפלטפורמה - פעמיים). כשל בשיוך מחזיר אותה ל-pending.
+   * ‏decidedBy ריק = אושר מהנייד (השורה ב-claim_phone_verifications).
    */
   async function approveClaim(claim: {
+    id: string; member_id: string; user_id: string; claim_email: string;
+    claim_name: string | null; license_number: string;
+  }, decidedBy: string | null): Promise<Response | null> {
+    const { data: mine } = await supabase
+      .from("agency_member_claims")
+      .update({ status: "approved", decided_at: new Date().toISOString(), decided_by: decidedBy })
+      .eq("id", claim.id).eq("status", "pending").select("id").maybeSingle();
+    if (!mine) return json({ error: "claim_already_decided" }, 409);
+    const failed = await bindClaim(claim);
+    if (failed) {
+      await supabase.from("agency_member_claims")
+        .update({ status: "pending", decided_at: null, decided_by: null }).eq("id", claim.id);
+    }
+    return failed;
+  }
+
+  async function bindClaim(claim: {
     id: string; member_id: string; user_id: string; claim_email: string;
     claim_name: string | null; license_number: string;
   }): Promise<Response | null> {
@@ -443,7 +464,11 @@ Deno.serve(async (req: Request) => {
    * (‏claim_phone_start). רק כרטיס ממתין: בכרטיס מחובר, מנהל/ת יכול/ה לשנות את
    * הנייד, ולכן הוא אינו הוכחה. ‏null = אין דרך כזו, והמסך מציג רק "ממתין".
    */
-  async function claimPhoneHint(memberId: string): Promise<string | null> {
+  async function claimPhoneHint(memberId: string, via: string | null | undefined): Promise<string | null> {
+    // רק בקשה שנפתחה מקישור הזמנה: מי שהחזיק/ה בקישור כבר ראה/תה את שם
+    // המוזמן/ת ורמז למייל. בבקשה לפי מספר רישיון - שהוא ציבורי - הרמז היה
+    // חושף חלק מנייד של אדם אחר לכל מי שמקליד/ה מספר.
+    if (via !== "invite_mismatch") return null;
     const { data: card } = await supabase
       .from("agency_members").select("user_id, released_at, phone_e164")
       .eq("id", memberId).maybeSingle();
@@ -459,7 +484,7 @@ Deno.serve(async (req: Request) => {
   async function approveByPhone(claim: {
     id: string; member_id: string; user_id: string; claim_email: string;
     claim_name: string | null; license_number: string;
-  }): Promise<Response | null> {
+  }): Promise<{ joined: Response } | { failed: Response } | null> {
     const { data: row } = await supabase
       .from("claim_phone_verifications").select("id")
       .eq("claim_id", claim.id).not("confirmed_at", "is", null).is("used_at", null)
@@ -471,18 +496,14 @@ Deno.serve(async (req: Request) => {
       .eq("id", row.id).is("used_at", null).select("id").maybeSingle();
     if (!taken) return null;
 
-    const failed = await approveClaim(claim);
+    const failed = await approveClaim(claim, null);
     if (failed) {
       // השיוך לא נעשה (למשל רישיון שנחסם): השורה חוזרת, כדי שכניסה אחרי
       // תיקון תשייך בלי הודעה חדשה מהנייד.
       await supabase.from("claim_phone_verifications").update({ used_at: null }).eq("id", row.id);
-      return failed;
+      return { failed };
     }
-    // ‏decided_by ריק ו-approved = אושר מהנייד (השורה ב-claim_phone_verifications), לא בידי מנהל/ת.
-    await supabase.from("agency_member_claims")
-      .update({ status: "approved", decided_at: new Date().toISOString(), decided_by: null })
-      .eq("id", claim.id);
-    return json({ status: "joined", via: "phone" });
+    return { joined: json({ status: "joined", via: "phone" }) };
   }
 
   try {
@@ -571,11 +592,14 @@ Deno.serve(async (req: Request) => {
         .from("agency_member_claims").select("*")
         .eq("user_id", user.id).eq("status", "pending").maybeSingle();
       if (claim) {
+        // אישור מהנייד שלא הושלם (הדף נסגר) משייך כאן. כשל בשיוך עצמו אינו
+        // מחליף את מסך הבקשה הממתינה: משם יש "ביטול" ובדיקה חוזרת.
         const byPhone = await approveByPhone(claim);
-        if (byPhone) return byPhone;
+        if (byPhone && "joined" in byPhone) return byPhone.joined;
+        if (byPhone) console.warn("phone approval bind failed", claim.id, byPhone.failed.status);
         const [{ data: agency }, phone_hint] = await Promise.all([
           supabase.from("agencies").select("name").eq("id", claim.agency_id).maybeSingle(),
-          claimPhoneHint(claim.member_id),
+          claimPhoneHint(claim.member_id, claim.via),
         ]);
         return json({
           status: "claim_pending", via: claim.via || undefined, claim_id: claim.id, agency_name: agency?.name || "",
@@ -640,7 +664,7 @@ Deno.serve(async (req: Request) => {
         }
         return json({
           status: "claim_pending", via: "invite_mismatch", claim_id: claimId, agency_name: agency_name || "",
-          phone_hint: await claimPhoneHint(member_id),
+          phone_hint: await claimPhoneHint(member_id, "invite_mismatch"),
         });
       }
 
@@ -709,11 +733,9 @@ Deno.serve(async (req: Request) => {
 
       // שם המשרד הוא כל מה שמוחזר. הוא מאשר לסוכן/ת שהגיע/ה למקום הנכון,
       // בלי לחשוף פרטי אדם אחר על סמך מספר רישיון בלבד.
-      const [{ data: agency }, phone_hint] = await Promise.all([
-        supabase.from("agencies").select("name").eq("id", target.agency_id).maybeSingle(),
-        claimPhoneHint(target.id),
-      ]);
-      return json({ success: true, agency_name: agency?.name || "", phone_hint });
+      const { data: agency } = await supabase
+        .from("agencies").select("name").eq("id", target.agency_id).maybeSingle();
+      return json({ success: true, agency_name: agency?.name || "" });
     }
 
     // =====================================================================
@@ -737,24 +759,28 @@ Deno.serve(async (req: Request) => {
     // =====================================================================
     if (action === "claim_phone_start") {
       const { data: claim } = await supabase
-        .from("agency_member_claims").select("id, member_id")
+        .from("agency_member_claims").select("*")
         .eq("user_id", user.id).eq("status", "pending").maybeSingle();
       if (!claim) return json({ error: "no_claim" }, 404);
       const now = Date.now();
       const [phone_hint, { data: open }, { count }] = await Promise.all([
-        claimPhoneHint(claim.member_id),
+        claimPhoneHint(claim.member_id, claim.via),
         // קוד שעוד בתוקף חוזר כמו שהוא: המסך נטען מחדש בכל כניסה, וכל טעינה
-        // הייתה מבטלת את ההודעה שכבר בדרך ושורפת את התקרה.
-        supabase.from("claim_phone_verifications").select("nonce")
+        // הייתה מבטלת את ההודעה שכבר בדרך ושורפת את התקרה. קוד שכבר נשלח
+        // ממנו הודעה נשאר עד סוף חלון הכפתור, כדי ש"כן" עליו לא ייפול.
+        supabase.from("claim_phone_verifications").select("nonce, requested_at, messaged_at")
           .eq("claim_id", claim.id).is("confirmed_at", null).is("denied_at", null)
-          .gt("requested_at", new Date(now - CLAIM_PHONE_MSG_MS + 60_000).toISOString())
+          .gt("requested_at", new Date(now - CLAIM_PHONE_TAP_MS).toISOString())
           .order("requested_at", { ascending: false }).limit(1).maybeSingle(),
         // חמש בקשות בשעה: מספיק לטעות ולנסות שוב, ולא לסריקת קודים.
         supabase.from("claim_phone_verifications").select("id", { count: "exact", head: true })
           .eq("claim_id", claim.id).gt("requested_at", new Date(now - 3_600_000).toISOString()),
       ]);
       if (!phone_hint) return json({ error: "no_phone" }, 409);
-      if (open) return json({ nonce: open.nonce });
+      const openLeft = open
+        ? (open.messaged_at ? CLAIM_PHONE_TAP_MS : CLAIM_PHONE_MSG_MS) - (now - new Date(open.requested_at).getTime())
+        : 0;
+      if (open && openLeft > 60_000) return json({ nonce: open.nonce });
       if ((count ?? 0) >= CLAIM_PHONE_MAX_PER_HOUR) return json({ error: "rate_limited" }, 429);
 
       const nonce = newOtpCode();
@@ -772,23 +798,23 @@ Deno.serve(async (req: Request) => {
     // המנהל/ת (רישיון, ההטבה, ההתראה), ולא עותק שני ב-webhook.
     // =====================================================================
     if (action === "claim_phone_status") {
+      // קודם אישור שמחכה לשיוך, מכל קוד של הבקשה - לא רק מהאחרון: "כן" על
+      // הודעה ישנה יכול להגיע אחרי שהמסך ביקש קוד חדש.
+      const { data: claim } = await supabase
+        .from("agency_member_claims")
+        .select("id, member_id, user_id, claim_email, claim_name, license_number")
+        .eq("user_id", user.id).eq("status", "pending").maybeSingle();
+      if (claim) {
+        const byPhone = await approveByPhone(claim);
+        if (byPhone) return "joined" in byPhone ? byPhone.joined : byPhone.failed;
+      }
       const { data: row } = await supabase
         .from("claim_phone_verifications")
-        .select("claim_id, requested_at, messaged_at, confirmed_at, denied_at")
+        .select("requested_at, messaged_at, confirmed_at, denied_at")
         .eq("user_id", user.id).order("requested_at", { ascending: false }).limit(1).maybeSingle();
       if (!row) return json({ status: "none" });
       if (row.denied_at) return json({ status: "denied" });
-      if (row.confirmed_at) {
-        const { data: claim } = await supabase
-          .from("agency_member_claims")
-          .select("id, member_id, user_id, claim_email, claim_name, license_number")
-          .eq("id", row.claim_id).eq("user_id", user.id).eq("status", "pending").maybeSingle();
-        if (claim) {
-          const byPhone = await approveByPhone(claim);
-          if (byPhone) return byPhone;
-        }
-        return json({ status: "waiting" });
-      }
+      if (row.confirmed_at) return json({ status: "waiting" });
       const age = Date.now() - new Date(row.requested_at).getTime();
       const expired = age > (row.messaged_at ? CLAIM_PHONE_TAP_MS : CLAIM_PHONE_MSG_MS);
       return json({ status: expired ? "expired" : "waiting", messaged: !!row.messaged_at });
@@ -816,15 +842,15 @@ Deno.serve(async (req: Request) => {
       if (claim.status !== "pending") return json({ error: "claim_already_decided" }, 409);
 
       if (decision === "approved") {
-        const failed = await approveClaim(claim);
+        const failed = await approveClaim(claim, caller.id);
         if (failed) return failed;
+      } else {
+        const { error: decErr } = await supabase
+          .from("agency_member_claims")
+          .update({ status: decision, decided_at: new Date().toISOString(), decided_by: caller.id })
+          .eq("id", claimId).eq("status", "pending");
+        if (decErr) return json({ error: "db_error", detail: decErr.message }, 500);
       }
-
-      const { error: decErr } = await supabase
-        .from("agency_member_claims")
-        .update({ status: decision, decided_at: new Date().toISOString(), decided_by: caller.id })
-        .eq("id", claimId);
-      if (decErr) return json({ error: "db_error", detail: decErr.message }, 500);
 
       return json({ success: true, decision });
     }

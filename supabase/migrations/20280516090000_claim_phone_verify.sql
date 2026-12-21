@@ -11,7 +11,7 @@
 --      הממתינה של החשבון המחובר.
 --   2. מהנייד: "אישור הצטרפות 482193". ה-webhook קורא ל-`claim_phone_verify`,
 --      שבודקת שה-`from` הוא הנייד שבכרטיס הממתין, ועונה בשני כפתורים שמראים
---      **לאיזה חשבון** החיבור (‏d***@gmail.com).
+--      **לאיזה חשבון** החיבור (הכתובת המלאה של מי שביקש/ה).
 --   3. "✅ כן, זה אני" -> ‏`claim_phone_answer(..., true)` רושמת `confirmed_at`.
 --      ‏"❌ לא אני" -> הבקשה נדחית, ומנהלי המשרד מקבלים התראה.
 --   4. הדפדפן (‏`claim_phone_status`) רואה את האישור ומשייך באותו מסלול של
@@ -66,6 +66,7 @@ as $$
     from public.claim_phone_verifications v
     join public.agency_member_claims c
       on c.id = v.claim_id and c.status = 'pending' and c.user_id = v.user_id
+     and c.via = 'invite_mismatch'
     join public.agency_members m
       on m.id = v.member_id and m.user_id is null and m.released_at is null
      and m.phone_e164 = p_from
@@ -115,10 +116,10 @@ begin
     'ok',          true,
     'first_name',  nullif(split_part(btrim(coalesce(v_name, '')), ' ', 1), ''),
     'agency_name', v_agency,
-    -- כמו agency_invite_preview: אות ראשונה והדומיין
-    'email_hint',  case when position('@' in v_email) > 1
-                        then left(v_email, 1) || '***' || substr(v_email, position('@' in v_email))
-                   end);
+    -- הכתובת **המלאה**: היא של מי שמבקש/ת להתחבר, ומי שמאשר/ת צריך/ה לזהות
+    -- אותה. רמז (אות ראשונה ודומיין) קל לזייף: התוקף בוחר/ת כתובת שהרמז שלה
+    -- זהה לזה של המוזמן/ת.
+    'account',     nullif(v_email, ''));
 end;
 $$;
 
@@ -144,8 +145,14 @@ begin
   if v_id is null then
     return jsonb_build_object('ok', false);
   end if;
+  -- הבקשה והשורה נעולות, והמצב נבדק שוב **אחרי** הנעילה: שתי לחיצות באותו
+  -- רגע ("כן" ואז "לא אני", או webhook שנשלח פעמיים) עברו שתיהן את
+  -- _claim_phone_open, והשנייה הייתה דוחה בקשה שכבר אושרה ומתריעה לשווא.
   select * into v_row from public.claim_phone_verifications where id = v_id for update;
-  if v_row.messaged_at is null then
+  perform 1 from public.agency_member_claims
+   where id = v_row.claim_id and status = 'pending' for update;
+  if not found or v_row.messaged_at is null
+     or v_row.confirmed_at is not null or v_row.denied_at is not null then
     return jsonb_build_object('ok', false);
   end if;
 

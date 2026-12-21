@@ -2586,7 +2586,7 @@ document.getElementById('idClaimBtn').addEventListener('click', async ()=>{
     return;
   }
   const { data: { session } } = await sb.auth.getSession();
-  showClaimPendingScreen(session?.user, data.agency_name, { phoneHint: data.phone_hint });
+  showClaimPendingScreen(session?.user, data.agency_name);
 });
 
 document.getElementById('idOpenAgencyBtn').addEventListener('click', ()=> showCreateAgencyScreen());
