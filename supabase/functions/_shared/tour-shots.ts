@@ -49,6 +49,9 @@ export type Shot = {
   /** סוגי הרהיטים שבחלל (furniture[0] במודל, ממוין, עם כפילויות), כדי ששלב 4 יגיד למודל מה יש ומה אין: חדר רחצה
    *  ריק במודל קיבל אסלה, כיור ומראה (21.12.2026). חסר בעבודה ישנה - "לא ידוע", ולא "ריק" */
   fx?: string[];
+  /** אינדקס החלל (כמה חדרים מחוברים, למשל סלון עם המסדרון שלו) שהנקודה בו. נקודות עם אותו space חולקות את fx.
+   *  בעבודה ישנה חסר - ואז משווים לפי room */
+  space?: number;
 };
 export type ShotPlan = {
   shots: Shot[];
@@ -435,6 +438,7 @@ export function planShots(model: PlanModel, settings: { scale?: number; start?: 
       id: ids.get(d) as string,
       title: titles.get(d) as string,
       room: pieces[dr.piece].room.id,
+      space: dr.space,
       x: Math.round(dr.x),
       y: Math.round(dr.y),
       yaw: at ? yawTo(at[0], at[1], dr.x, dr.y) : rootYaw(d),

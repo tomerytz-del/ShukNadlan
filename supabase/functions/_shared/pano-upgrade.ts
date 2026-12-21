@@ -62,7 +62,10 @@ const WET_ROOMS = new Set(["bath", "mbath", "wc"]);
 /** מה שיש בחלל לפי המודל, במילים. בכל ניסיון (הניסוי: הפך 53% ל-78% ברחצה).
  *  `shots` - כל הנקודות של העבודה: מהן נאמר מה רואים דרך כל פתח (shot.links). בלי זה חדר הכביסה קיבל מעקה ונוף
  *  בפתח למרפסת השירות, שבמודל סגורה בקירות (19.12.2026) */
-type NoteShot = Pick<Shot, "id" | "openings" | "links" | "fx"> & { room?: string };
+type NoteShot = Pick<Shot, "id" | "openings" | "links" | "fx"> & { room?: string; space?: number };
+/** שתי נקודות באותו חלל (ולכן עם אותו fx). בעבודה בלי space - לפי room, שמכסה רק חלל של חדר אחד */
+const sameSpace = (a: NoteShot, b: NoteShot) =>
+  a.id !== b.id && (a.space !== undefined && b.space !== undefined ? a.space === b.space : !!a.room && a.room === b.room);
 
 /** furniture[0] במודל, במילים. מה שאינו כאן (שטיח, דמות) אינו נאמר */
 const FX_NAMES: Record<string, [string, string]> = {
@@ -125,7 +128,7 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
     const what = ROOMS[kind].outdoor ? `it is enclosed by solid walls: no railing and no view, only open sky above; ${plain}` : `it has no window: only its solid walls are visible, no view; ${plain}`;
     // חלל שמצולם מכמה נקודות (סלון עם מסדרון): מהפתח רואים רק חלק ממנו, ורשימת כל הריהוט שלו הייתה מזמינה מטבח
     // בפתח של חדר שינה. רק השם, והכלל שאחרי הרשימה
-    const parted = !!to.room && shots.some((t) => t.id !== to.id && t.room === to.room);
+    const parted = shots.some((t) => sameSpace(t, to));
     const notes = [parted ? "" : beyondNote(to.fx), closed ? what : ""].filter(Boolean).join("; ");
     next.push(`the ${ROOMS[kind].name}${notes ? ` (${notes})` : ""}`);
   }
@@ -143,7 +146,7 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
     next.length ? `Through its doors and openings you see: ${next.join("; ")}.` : "",
     next.length && shots.some((t) => t.fx) ? BEYOND_RULE : "",
     "Every other wall area is a solid wall, also at the left and right edges of the panorama.",
-    furnitureNote(shot.fx, !!shot.room && shots.some((t) => t.id !== shot.id && t.room === shot.room)),
+    furnitureNote(shot.fx, shots.some((t) => sameSpace(t, shot))),
     // המראה רק מעל כיור שקיים: בעבודה ישנה (בלי fx) כמו קודם
     WET_ROOMS.has(me) && (!shot.fx || shot.fx.includes("sink"))
       ? "The rectangle above the basin is a MIRROR: it stays a mirror with a soft reflection of this same room, never a window and never a view outside; a cabinet stays a cabinet."

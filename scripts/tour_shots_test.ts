@@ -311,6 +311,10 @@ test("העובדות: מה רואים דרך כל פתח, והמראה בחדר�
   const two = [...all, { ...living, id: "living_9", links: [] }];
   assert.match(roomNotes(living, two), /one part of a larger space that contains at most/);
   assert.match(roomNotes(byId.get("hall")!, two), /the living room;/);
+  // חלל של כמה חדרים: לכל נקודה room אחר, ו-space משותף
+  const multi = [...all, { ...living, id: "living_9", room: "corridor9", links: [] }];
+  assert.match(roomNotes(living, multi), /one part of a larger space/);
+  assert.equal(typeof living.space, "number");
   assert.doesNotMatch(promptFor("wc", "עפולה"), /basin|sanitary/);
   assert.doesNotMatch(roomNotes(byId.get("master")!, all), /above the basin/);
   // מרפסת פתוחה עם מעקה, שהגישה אליה בדלת ציר: אסור לומר "בלי מעקה" (סקירת #1687)
