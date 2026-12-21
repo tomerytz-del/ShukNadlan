@@ -359,3 +359,11 @@ test("בדיקת הנוף אינה חלה על חדר רטוב (חיפוי שנ�
   for (const id of ["bath", "bath_2", "mbath", "wc", "wc_2"]) assert.equal(viewChecked(id), false, id);
   for (const id of ["living", "laundry", "service", "bed1", "master", "hall_3", "balcony"]) assert.equal(viewChecked(id), true, id);
 });
+
+test("בלי וילונות: אין במודל, והפרומפט ביקש אותם (21.12.2026)", () => {
+  for (const id of ["living", "bed1", "master", "kitchen", "balcony"]) {
+    const p = promptFor(id, "עפולה");
+    assert.doesNotMatch(p, /sheer curtains|Curtains only/);
+    assert.match(p, /NO curtains, NO drapes, NO blinds/);
+  }
+});
