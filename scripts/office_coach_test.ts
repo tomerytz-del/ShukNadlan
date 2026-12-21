@@ -591,7 +591,7 @@ for (const kind of ["agent", "team", "office"] as const) {
   const wsSrc = src("csm-workspace/index.ts");
   check("גבריאלה לצוות ההטמעה: תור נפרד - העוזרת של הסוכנים לא נגעה בכלי ההטמעה",
     !/csm_|csm-tools|csm-chat/.test(agentSrc) && chatSrc.includes("tools: CSM_TOOLS"));
-  const iAgent = indexSrc.indexOf('.eq("phone_e164", from)');
+  const iAgent = indexSrc.indexOf('.eq("phone_e164", from)', indexSrc.indexOf("async function handleMessage("));
   const iStaff = indexSrc.indexOf('from("csm_staff")');
   const iPublic = indexSrc.indexOf("await handlePublicMessage(msg)");
   check("גבריאלה לצוות ההטמעה: מזוהה אחרי הסוכנים ולפני הבוט הציבורי",
