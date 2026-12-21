@@ -4095,12 +4095,12 @@ function renderHoodCard(p){
   if (!name || !p.city || name === p.city) return;
   // ‏GET עם סינון על תוצאת הפונקציה - שורה אחת ולא כל השכונות
   const q = 'name=eq.' + encodeURIComponent(name) + '&city=eq.' + encodeURIComponent(p.city)
-    + '&select=city_slug,slug,props&limit=1';
+    + '&limit=1';
   fetch(SUPABASE_URL + '/rest/v1/rpc/neighborhood_pages_public?' + q, {
     headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY },
   }).then(r => r.ok ? r.json() : null).then(rows => {
     const hit = Array.isArray(rows) && rows[0];
-    if (!hit || !hit.city_slug || !hit.slug || !(Number(hit.props) > 0)) return;
+    if (!hit || !hit.city_slug || !hit.slug || (!(Number(hit.props) > 0) && hit.content !== true)) return;
     // שוק חי: אותו כלל כמו בשרת. בלי קואורדינטות או בלי רשימת השווקים - בלי כרטיס
     const lat = Number(p.lat), lng = Number(p.lng);
     const M = window.ShukMarkets;

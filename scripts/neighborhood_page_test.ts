@@ -7,7 +7,8 @@
        מקודד מהכתובת.
      ‏· שכונה, המסד נכשל → 503, canonical של השכונה בכל זאת, בלי noindex, no-store.
      ‏· שכונה שאינה קיימת (המסד ענה null) → ‏404 ו-noindex, בלי מטמון.
-     ‏· דף דל (בלי נכסים ומתחת ל-5 עסקאות) → ‏200, ‏noindex, אבל ממולא.
+     ‏· דף דל (בלי נכסים, בלי תיאור מאושר ובלי מדריך) → ‏200, ‏noindex, אבל ממולא.
+     ‏· אפס מודעות עם תיאור מאושר או מדריך → ‏200 בלי noindex.
      ‏· כתובת לא תקינה → 404 ו-noindex, בלי קריאה למסד.
      ‏· שם עם ‎</script>‎ אינו סוגר תגית; תמונה מכתובת זרה אינה נכנסת.
 
@@ -276,18 +277,55 @@ resetLastGood();
   check("תשובה שאינה אובייקט: 503 בלי noindex", res.status === 503 && !html.includes("noindex"));
 }
 {
-  const thin = { ...HOOD, props_active: 0, props: [], deals: 3, median_price: null, median_ppsqm: null };
+  const thin = { ...HOOD, about: null, props_active: 0, props: [], deals: 3, median_price: null, median_ppsqm: null };
   const res = await run(URL_HOOD, 200, thin);
   const html = await res.text();
   check("דף דל: 200, ממולא ו-noindex", res.status === 200 && html.includes('data-ssr="1"') && html.includes("noindex"));
   check("דף דל: נשמר במטמון", (res.headers.get("Netlify-CDN-Cache-Control") || "").includes("max-age=3600"));
 }
 {
-  const empty = { ...HOOD, props_active: 0, props: [], deals: 20 };
+  const empty = { ...HOOD, about: null, props_active: 0, props: [], deals: 20 };
   const res = await run(URL_HOOD, 200, empty);
   const html = await res.text();
-  check("בלי מודעות: 200 ו-noindex גם עם עסקאות", res.status === 200 && html.includes("noindex")
+  check("בלי מודעות ובלי תוכן: 200 ו-noindex גם עם עסקאות", res.status === 200 && html.includes("noindex")
     && res.headers.get("X-Robots-Tag") === "noindex, follow");
+}
+{
+  const written = { ...HOOD, props_active: 0, props: [], deals: 20 };
+  const res = await run(URL_HOOD, 200, written);
+  const html = await res.text();
+  check("בלי מודעות עם תיאור מאושר: 200 בלי noindex", res.status === 200
+    && html.includes('data-ssr="1"') && !html.includes("noindex")
+    && !res.headers.get("X-Robots-Tag"));
+}
+{
+  const flagged = { ...HOOD, about: null, content: true, props_active: 0, props: [], deals: 0 };
+  const res = await run(URL_HOOD, 200, flagged);
+  const html = await res.text();
+  check("בלי מודעות עם דגל content: 200 בלי noindex", res.status === 200
+    && html.includes('data-ssr="1"') && !html.includes("noindex"));
+}
+{
+  resetLastGood();
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("articles_public")) {
+      return new Response(JSON.stringify([{
+        slug: "מדריך-שכונת-גבעת-המורה-בעפולה-נוף-יער-וקהילה-על-ההר",
+        title: "מדריך שכונת גבעת המורה בעפולה",
+        market_slug: "afula-emek",
+        is_all_markets: false,
+        market_slugs: ["afula-emek"],
+      }]), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({
+      ...HOOD, about: null, props_active: 0, props: [], deals: 0,
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const res = await handler(new Request(URL_HOOD), context());
+  const html = await res.text();
+  check("בלי מודעות עם מדריך מפורסם: 200 בלי noindex", res.status === 200
+    && html.includes('data-ssr="1"') && html.includes('class="hood-guide-link"') && !html.includes("noindex"));
 }
 {
   const away = { ...HOOD, market_slug: "haifa-krayot", city: "חיפה", city_slug: "haifa" };
@@ -510,6 +548,9 @@ resetLastGood();
       return new Response(JSON.stringify([{
         slug: "מדריך-שכונת-גבעת-המורה-בעפולה-נוף-יער-וקהילה-על-ההר",
         title: "מדריך שכונת גבעת המורה בעפולה",
+        market_slug: "afula-emek",
+        is_all_markets: false,
+        market_slugs: ["afula-emek"],
       }]), { status: 200, headers: { "content-type": "application/json" } });
     }
     return new Response(JSON.stringify(HOOD), { status: 200, headers: { "content-type": "application/json" } });
@@ -592,6 +633,106 @@ resetLastGood();
 {
   const res = await handler(new Request("https://shuknadlan.co.il/n/tiberias"), context()) as Response | undefined;
   check("דף העיר אינו נבלע כשכונה", res == null);
+}
+
+{
+  const H = (globalThis as unknown as {
+    ShukHood: {
+      pickGuide: (rows: unknown[], d: Record<string, string>) => { slug: string } | null;
+    };
+  }).ShukHood;
+  const barakArticle = {
+    slug: "מדריך-אחוזת-ברק-בעמק-יזרעאל-יישוב-קהילתי-ליד-עפולה-3b0af1",
+    title: "איך זה לגור באחוזת ברק? מדריך ליישוב קהילתי ליד עפולה",
+    market_slug: "afula-emek",
+    is_all_markets: false,
+    market_slugs: ["afula-emek"],
+  };
+  const emekArticle = {
+    slug: "מדריך-שכונת-לב-העמק-C1-בעפולה-שכונת-הרכבת-החדשה-301685",
+    title: "איך זה לגור בלב העמק C1 בעפולה? מדריך לשכונת הרכבת החדשה",
+    market_slug: "afula-emek",
+    is_all_markets: false,
+    market_slugs: ["afula-emek"],
+  };
+  const tiberiasGuide = {
+    slug: "מדריך-שכונת-קריית-שמואל-בטבריה",
+    title: "איך זה לגור בקריית שמואל בטבריה? מדריך לשכונה",
+    market_slug: "tiberias",
+    is_all_markets: false,
+    market_slugs: ["tiberias"],
+  };
+  check("ברק בנוף הגליל לא נתפס על מדריך אחוזת ברק",
+    H.pickGuide([barakArticle], {
+      slug: "ברק", city: "נוף הגליל", city_slug: "nof-hagalil", market_slug: "nof-hagalil-migdal",
+    }) == null);
+  check("העמק בנס ציונה לא נתפס על מדריך לב העמק",
+    H.pickGuide([emekArticle], {
+      slug: "העמק", city: "נס ציונה", city_slug: "ness-ziona", market_slug: "rehovot",
+    }) == null);
+  check("מדריך קריית שמואל בטבריה נתפס",
+    H.pickGuide([tiberiasGuide], {
+      slug: "קריית-שמואל", city: "טבריה", city_slug: "tiberias", market_slug: "tiberias",
+    })?.slug === tiberiasGuide.slug);
+  check("מדריך גבעת המורה בעפולה נשאר",
+    H.pickGuide([{
+      slug: "מדריך-שכונת-גבעת-המורה-בעפולה-נוף-יער-וקהילה-על-ההר",
+      title: "איך זה לגור בגבעת המורה בעפולה? מדריך לשכונה",
+      market_slug: "afula-emek",
+      is_all_markets: false,
+      market_slugs: ["afula-emek"],
+    }], {
+      slug: "גבעת-המורה", city: "עפולה", city_slug: "afula", market_slug: "afula-emek",
+    })?.slug === "מדריך-שכונת-גבעת-המורה-בעפולה-נוף-יער-וקהילה-על-ההר");
+}
+{
+  resetLastGood();
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("articles_public")) {
+      return new Response(JSON.stringify([{
+        slug: "מדריך-אחוזת-ברק-בעמק-יזרעאל-יישוב-קהילתי-ליד-עפולה-3b0af1",
+        title: "איך זה לגור באחוזת ברק? מדריך ליישוב קהילתי ליד עפולה",
+        market_slug: "afula-emek",
+        is_all_markets: false,
+        market_slugs: ["afula-emek"],
+      }]), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({
+      name: "ברק", slug: "ברק", city: "נוף הגליל", city_slug: "nof-hagalil",
+      market_slug: "nof-hagalil-migdal", props_active: 0, props: [], deals: 0,
+      about: null,
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const res = await handler(new Request("https://shuknadlan.co.il/n/nof-hagalil/" + encodeURIComponent("ברק")), context());
+  const html = await res.text();
+  check("ברק בלי מדריך של העיר: בלי קישור מדריך", res.status === 200
+    && html.includes('data-ssr="1"') && !html.includes('class="hood-guide-link"'));
+}
+{
+  resetLastGood();
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("articles_public")) {
+      return new Response(JSON.stringify([{
+        slug: "מדריך-שכונת-קריית-שמואל-בטבריה",
+        title: "איך זה לגור בקריית שמואל בטבריה? מדריך לשכונה",
+        market_slug: "tiberias",
+        is_all_markets: false,
+        market_slugs: ["tiberias"],
+      }]), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({
+      name: "קריית שמואל", slug: "קריית-שמואל", city: "טבריה", city_slug: "tiberias",
+      market_slug: "tiberias", props_active: 0, props: [], deals: 0, about: null,
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const res = await handler(new Request(
+    "https://shuknadlan.co.il/n/tiberias/" + encodeURIComponent("קריית-שמואל"),
+  ), context());
+  const html = await res.text();
+  check("קריית שמואל עם מדריך העיר: 200 בלי noindex", res.status === 200
+    && html.includes('data-ssr="1"') && html.includes("hood-guide-link") && !html.includes("noindex"));
 }
 
 if (failed) {

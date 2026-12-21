@@ -33,6 +33,8 @@ on:
       - "scripts/deals_page_test.ts"
       - "assets/deals-render.js"
       - "scripts/neighborhood_page_test.ts"
+      - "scripts/sitemap_test.ts"
+      - "netlify/edge-functions/lib/**"
       - "assets/neighborhood-render.js"
       - "scripts/brokers_page_test.ts"
       - "assets/brokers-render.js"
@@ -67,6 +69,8 @@ on:
       - "scripts/deals_page_test.ts"
       - "assets/deals-render.js"
       - "scripts/neighborhood_page_test.ts"
+      - "scripts/sitemap_test.ts"
+      - "netlify/edge-functions/lib/**"
       - "assets/neighborhood-render.js"
       - "scripts/brokers_page_test.ts"
       - "assets/brokers-render.js"
@@ -135,6 +139,9 @@ jobs:
       # שהמסד אמר שאינה קיימת או לדף דל (‏docs/neighborhood-pages.md).
       - name: התנהגות דפי השכונות
         run: node --experimental-strip-types scripts/neighborhood_page_test.ts
+
+      - name: התנהגות ה-sitemap החי
+        run: node --experimental-strip-types scripts/sitemap_test.ts
 
       - name: התנהגות מתווכים בעפולה
         run: node --experimental-strip-types scripts/brokers_page_test.ts

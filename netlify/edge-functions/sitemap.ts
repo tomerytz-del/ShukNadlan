@@ -78,6 +78,7 @@ import { SEARCH_PAGES } from "./search-pages.ts";
 import {
   landingIndexable,
   liveMarketSlugs,
+  neighborhoodHasContent,
   neighborhoodIndexable,
   settlementIndexable,
   THIN_DEALS,
@@ -274,7 +275,9 @@ const SOURCES: Source[] = [
     page: "neighborhood",
     key: "slug",
     field: "path_key",
-    query: `rpc/neighborhood_pages_public?select=path_key,city,props&limit=${LIMIT}`,
+    /* בלי select של עמודות: לפני המיגרציה אין `content`, ו-select מפורש
+       עליה היה מפיל את כל בלוק השכונות. חסר = הכלל הישן (מודעה פעילה). */
+    query: `rpc/neighborhood_pages_public?limit=${LIMIT}`,
     path: (v) => `/n/${v.split("/").map(encodeURIComponent).join("/")}`,
   },
 ];
@@ -416,9 +419,11 @@ async function rowsForSitemap(
   if (source.page === "neighborhood") {
     return rows.filter((row) => {
       const props = Number(row.props || 0);
+      const content = neighborhoodHasContent(row);
+      /* בלי מיפוי ערים אי אפשר לאמת שוק חי. שורת תוכן בלבד נשארת בחוץ. */
       if (!cities.ok) return props > 0;
       const info = cities.byName.get(String(row.city || "").trim());
-      return neighborhoodIndexable(props, info?.marketSlug, live);
+      return neighborhoodIndexable(props, info?.marketSlug, live, content);
     });
   }
   if (source.page === "deals") {
