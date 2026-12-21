@@ -294,7 +294,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     </div>
   </section>
 
-  <div class="wrap proj-tools">
+  <!-- ‏projects-page.ts מוסיף hidden כשהמסד ענה שאין פרויקטים: חיפוש בלי מה לחפש דוחף את טופס הלידים למטה -->
+  <div class="wrap proj-tools" id="projTools">
       <div class="search-card">
         <select id="dealTypeSelect" class="deal-select" data-mode="projects" aria-label="סוג עסקה">
           <option value="sale">מכירה</option>
@@ -1282,12 +1283,14 @@ function applyDeepLink(){
     el('loadingState').hidden = true;
 
     if (!all.length){
+      el('projTools').hidden = true;
       el('emptyState').hidden = false;
       el('allSec').hidden = true;
       loadBrokerNew();   // דירות היועצים אינן תלויות בפרויקטים
       return;
     }
 
+    el('projTools').hidden = false;   // השרת הסתיר מעותק ישן שבו עוד לא היו פרויקטים
     el('stateSlot').classList.add('is-done');
     fillSelects();
     applyDeepLink();
