@@ -26,7 +26,7 @@ const OPENAI_TIMEOUT_MS = 120_000;
 
 /** סוג החלל לפי מזהה הנקודה (tour-shots.ts, IDS): bed2, hall_2 → bed, hall */
 const ROOMS: Record<string, { name: string; look: string; outdoor?: boolean }> = {
-  living: { name: "living room", look: "soft fabric sofa, textured off-white walls, sheer curtains on the existing windows" },
+  living: { name: "living room", look: "soft fabric sofa, textured off-white walls" },
   kitchen: { name: "open-plan kitchen", look: "matte kitchen cabinets with a stone countertop" },
   hall: { name: "entrance hallway", look: "off-white textured walls, interior doors in the colour of the render" },
   wing: { name: "bedroom-wing corridor", look: "off-white textured walls, interior doors in the colour of the render" },
@@ -196,7 +196,10 @@ export function promptFor(shotId: string, city: string, notes = ""): string {
     "Do not add or remove furniture, appliances or built-in elements, no people, no text or watermarks.",
     "STRICT: every wall area that is solid in the render stays a solid wall - do NOT add any window, glass, curtain,",
     "blind or opening that is not in the render, and do not move, widen or remove any existing window or door;",
-    "every door in the render stays clearly visible as a door. Curtains only on windows that already exist.",
+    // בלי וילונות: אין כאלה במודל, והתיאור של הסלון ביקש אותם - כל השדרוגים הוסיפו וילונות ומוט, וכל הבדיקות עברו
+    // (מוט מעל חלון קיים יושב על קווים קיימים). הניסוי עם Blender (21.12.2026) הראה שגם בסיס אחר לא עוצר את זה
+    "every door in the render stays clearly visible as a door. Every window and glass door stays bare exactly as in",
+    "the render: NO curtains, NO drapes, NO blinds and NO curtain rods or tracks anywhere.",
     notes ? `Facts about this room that override anything else: ${notes}` : "",
     "Output the full 2:1 equirectangular panorama.",
   ].filter(Boolean).join(" ");

@@ -26,6 +26,7 @@
 
   var SUPABASE = "https://obookujgolazrwycsiyn.supabase.co";
   var IMG_HOST = SUPABASE + "/storage/v1/object/public/";
+  var LISTINGS_LIMIT = 12;
   var CITY = "עפולה";
   var CITY_ID = "c2a8426f-7bac-4c48-bcb5-53a5ca06f001";
   var SITE_NAME = "שוק הנדל״ן";
@@ -102,7 +103,7 @@
         shape: "array",
         count: true,
         url: SUPABASE + "/rest/v1/properties?select=id,title,price,price_unit,rooms,size_sqm,property_type,deal_type,category,images,city,created_at,features,sales_area,neighborhoods(name)&"
-          + active + "&order=created_at.desc&limit=6",
+          + active + "&order=created_at.desc&limit=" + LISTINGS_LIMIT,
       },
       {
         key: "stock",
@@ -291,10 +292,15 @@
   function model(place, raw) {
     var listings = raw && raw.listings;
     if (!listings || !Array.isArray(listings.rows)) return null;
-    var rows = listings.rows;
+    /* הסדר של דף הבית (‏photosFirst ב-assets/property-card.js): מודעה עם תמונה לפני מודעה בלי,
+       ובתוך כל קבוצה החדש קודם. כאן ולא בציור, כדי שה-preload (‏rows[0]) יצביע על הכרטיס
+       הראשון. השאילתה מביאה 12 (‏LISTINGS_LIMIT) כדי שיהיה ממה לבחור את ששת המוצגים. */
+    var withPhoto = [], without = [];
+    for (var r = 0; r < listings.rows.length; r++) (firstImage(listings.rows[r]) ? withPhoto : without).push(listings.rows[r]);
+    var rows = withPhoto.concat(without);
     var counted = !!listings.counted && listings.total != null;
-    var total = counted ? listings.total : (rows.length < 6 ? rows.length : null);
-    if (!counted && rows.length < 6) counted = true;
+    var total = counted ? listings.total : (rows.length < LISTINGS_LIMIT ? rows.length : null);
+    if (!counted && rows.length < LISTINGS_LIMIT) counted = true;
     var stock = raw.stock;
     var stockOk = stock && Array.isArray(stock.rows) && stock.counted && stock.total === stock.rows.length;
     var membersOk = !!(raw && raw.members && Array.isArray(raw.members.rows));

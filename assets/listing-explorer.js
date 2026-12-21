@@ -227,8 +227,9 @@
   function ts(p) { var t = Date.parse(p && p.created_at || ""); return isFinite(t) ? t : 0; }
   function price(p) { var v = Number(p && p.price); return isFinite(v) && v > 0 ? v : 0; }
   function size(p) { var v = Number(p && p.size_sqm); return isFinite(v) && v > 0 ? v : 0; }
-  /* ‏"מומלצים" הוא הסדר של השאילתה בשרת (‏is_promoted, ואז החדש), כדי שהכרטיסים
-     שהשרת כתב יישארו במקומם. נכס בלי מחיר או בלי שטח יורד לסוף, לא לראש. */
+  /* ‏"מומלצים" הוא הסדר של דף הבית ושל השרת (‏recOrder ב-silo-render.js): מקודם, אחריו
+     נכס עם תמונה, ואז החדש - כדי שהכרטיסים שהשרת כתב יישארו במקומם. בשאר המיונים התמונה
+     שוברת שוויון (כמו sortSearchRows ב-assets/home.js). נכס בלי מחיר או בלי שטח יורד לסוף, לא לראש. */
   /* המפתח של כל מיון, וכיוונו. 0 = "אין ערך", ויורד לסוף. */
   var SORT_KEY = {
     rec: [function (p) { return p.is_promoted ? 1 : 0; }, -1, true],
@@ -242,7 +243,9 @@
     if (!(key in SORT_KEY)) return rows.slice();
     var spec = SORT_KEY[key];
     /* המפתחות מחושבים פעם אחת לשורה, לא בכל השוואה. מיון יציב: הסדר המקורי שובר שוויון. */
-    var list = rows.map(function (p, i) { return { p: p, i: i, k: spec ? spec[0](p) : 0, t: ts(p) }; });
+    var S = root.ShukSilo;
+    var ph = S && S.photoRank ? S.photoRank : function () { return 0; };
+    var list = rows.map(function (p, i) { return { p: p, i: i, k: spec ? spec[0](p) : 0, t: ts(p), h: ph(p) }; });
     list.sort(function (x, y) {
       var d = 0;
       if (spec) {
@@ -250,7 +253,8 @@
         else if (!x.k || !y.k) d = (x.k ? 0 : 1) - (y.k ? 0 : 1);
         else d = spec[1] * (x.k - y.k);
       }
-      return d || y.t - x.t || x.i - y.i;
+      if (!spec) return y.t - x.t || y.h - x.h || x.i - y.i;   // ‏"חדש": התאריך קודם לתמונה
+      return d || y.h - x.h || y.t - x.t || x.i - y.i;
     });
     return list.map(function (x) { return x.p; });
   }

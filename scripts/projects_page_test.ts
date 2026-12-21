@@ -68,6 +68,11 @@ check("כשל מסד לא נשמר במטמון", !downRes.headers.get("Netlify-
 const down = await run({ message: "no" }, 500);
 check("כשל בלי noindex ובלי ItemList", !/noindex/.test(down) && !ld(down)["@graph"]?.some((n) => n["@type"] === "ItemList"));
 
+const TOOLS_HIDDEN = '<div class="wrap proj-tools" id="projTools" hidden>';
+check("ריק: שורת החיפוש מוסתרת מהשרת", empty.includes(TOOLS_HIDDEN));
+check("יש פרויקט: שורת החיפוש גלויה", listedHtml.includes('id="projTools">') && !listedHtml.includes(TOOLS_HIDDEN));
+check("כשל מסד: שורת החיפוש גלויה (לא יודעים שאין)", down.includes('id="projTools">') && !down.includes(TOOLS_HIDDEN));
+
 if (failed) {
   console.error(`\n✗ ${failed} בדיקות נכשלו.`);
   process.exit(1);
