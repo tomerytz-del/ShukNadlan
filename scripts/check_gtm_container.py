@@ -228,9 +228,13 @@ def event_param_names(item: dict) -> list[str]:
 # מתועד שם בשמו.
 # ‏assets/learn.js (דף הלמידה, פרטי ובלי events.js) דוחף begin_checkout ו-purchase ישירות
 # ל-dataLayer דרך pushEcom, בפורמט המסחר האלקטרוני של GA4 (15.11.2026).
+# ‏onboarding_step (משפך ההצטרפות, docs/onboarding-redesign.md): אירוע אחד עם `step`, שנדחף
+# ישירות ל-dataLayer מתוך onbStep() בשני הקבצים - דף ההרשמה ו-CRM אינם טוענים את events.js.
 WRAPPED = {
     "assets/pwa-install.js": r"\btrack\(\s*'([a-z_]+)'",
     "assets/learn.js": r"\bpushEcom\(\s*'([a-z_]+)'",
+    "agency-signup.html": r"event:\s*'(onboarding_step)'",
+    "assets/crm.js": r"event:\s*'(onboarding_step)'",
 }
 
 # אירועים שהקוד דוחף והתגית שלהם עדיין לא בייצוא שבריפו.
@@ -240,7 +244,8 @@ WRAPPED = {
 # engaged_10s: הטריגר והתגית ב-docs/gtm-production-host-import.json, עם החסימה
 # למארח האתר החי. אותו כלל: אחרי פרסום וייצוא מחדש מוחקים את השם מכאן.
 # ברגע שהטריגר נכנס לייצוא, מוחקים את השם מכאן כדי שהבדיקה תחזור לשמור עליו.
-PENDING_GTM_EVENTS = {"sign_up", "engaged_10s"}
+# onboarding_step: הטריגר והתגית ב-docs/gtm-onboarding-funnel-import.json (21.12.2026).
+PENDING_GTM_EVENTS = {"sign_up", "engaged_10s", "onboarding_step"}
 
 # ‏סימון מקום בקובץ ייבוא, למשל <<GOOGLE_ADS_CONVERSION_ID>>. תגית מושהית רשאית לשאת
 # אותו; תגית פעילה שנושאת אותו שולחת המרה למזהה שאינו קיים, בלי שגיאה בשום מקום.
