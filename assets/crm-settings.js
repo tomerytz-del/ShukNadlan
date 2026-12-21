@@ -64,7 +64,7 @@ function renderSettingsProfile(){
     : `<span class="set-profile-img is-empty" aria-hidden="true">${escapeHtml(name.trim().charAt(0))}</span>`;
   el.innerHTML = img
     + `<span class="set-profile-main">`
-    +   `<span class="set-profile-top"><span class="set-profile-name">הפרופיל שלי</span><span class="ui-muted">מה שלקוחות רואים בדף שלך</span></span>`
+    +   `<span class="set-profile-top"><span class="set-profile-name">הדף שלי באתר</span><span class="ui-muted">מה שלקוחות רואים בדף שלך</span></span>`
     +   `<span class="set-bar" role="progressbar" aria-label="מילוי הפרופיל" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></span>`
     +   `<span class="set-profile-state${missing.length ? ' is-warn' : ''}">`
     +     (missing.length ? `מלא ב-${pct}% · חסר: ${escapeHtml(missing.join(', '))}` : 'הפרופיל מלא')

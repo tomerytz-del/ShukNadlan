@@ -97,10 +97,8 @@ global.exclusivityDaysLeft = () => null;
 assert.deepStrictEqual(homeSummaryItems(), []);
 
 global.accCountOf = () => 4;
-const leads = homeSummaryItems();
-assert.strictEqual(leads.length, 1);
-assert.strictEqual(leads[0].key, 'leads');
-assert.strictEqual(leads[0].label, '4 לידים חדשים');
+// לידים חדשים ומשימות באיחור הם אריחים ב"מחכה לך", ולא גם שורה בברכה
+assert.deepStrictEqual(homeSummaryItems(), []);
 
 const atTen = new Date();
 atTen.setHours(10, 0, 0, 0);
@@ -111,7 +109,7 @@ global.agendaItems = [
 ];
 const withDay = homeSummaryItems();
 assert.ok(withDay.some(r => r.key === 'meetings' && r.label === '2 פגישות היום'), JSON.stringify(withDay));
-assert.ok(withDay.some(r => r.key === 'late' && r.label === 'משימה אחת באיחור'), JSON.stringify(withDay));
+assert.ok(!withDay.some(r => r.key === 'late'), JSON.stringify(withDay));
 
 global.myPropertyRows = [{ status: 'active', agent_id: 'a1', id: 'p1' }];
 global.propertyIsExpiring = () => true;
@@ -125,8 +123,8 @@ assert.ok(!homeSummaryItems().some(r => r.key === 'exclusive'));
 global.exclusivityDaysLeft = () => -1;
 assert.ok(!homeSummaryItems().some(r => r.key === 'exclusive'));
 
-global.navAccVisible = acc => acc !== 'accLeads';
-assert.ok(!homeSummaryItems().some(r => r.key === 'leads'));
+global.navAccVisible = acc => acc !== 'accAgenda';
+assert.ok(!homeSummaryItems().some(r => r.key === 'meetings'));
 
 const crm = fs.readFileSync(path.join(ROOT, 'assets/crm.js'), 'utf8');
 function grab(name) {
