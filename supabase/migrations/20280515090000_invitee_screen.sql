@@ -44,10 +44,17 @@ begin
    limit 1;
   if not found then return jsonb_build_object('status', 'not_found'); end if;
 
-  select a.name, a.logo_url into v_agency from public.agencies a where a.id = v_inv.agency_id;
-
+  -- ‏**אותו סדר בדיוק כמו `classifyInvite`** (‏`_shared/invite-token.ts`): פג
+  -- לפני הכרטיס. סדר אחר נותן לאותו קישור תשובה אחת כאן ואחרת ב-join-agency.
   if v_inv.status = 'accepted' then return jsonb_build_object('status', 'used'); end if;
   if v_inv.status <> 'pending' then return jsonb_build_object('status', 'revoked'); end if;
+
+  select nullif(btrim(a.name), '') as name, nullif(btrim(a.logo_url), '') as logo
+    into v_agency from public.agencies a where a.id = v_inv.agency_id;
+
+  if v_inv.expires_at is not null and v_inv.expires_at <= now() then
+    return jsonb_build_object('status', 'expired', 'agency_name', v_agency.name);
+  end if;
 
   select m.display_name, m.user_id, m.released_at, m.agency_id into v_member
     from public.agency_members m where m.id = v_inv.member_id;
@@ -57,20 +64,15 @@ begin
   if v_member.user_id is not null then return jsonb_build_object('status', 'used'); end if;
   if v_member.released_at is not null then return jsonb_build_object('status', 'revoked'); end if;
 
-  if v_inv.expires_at is not null and v_inv.expires_at <= now() then
-    return jsonb_build_object('status', 'expired', 'agency_name', nullif(btrim(v_agency.name), ''));
-  end if;
-
   v_email := lower(btrim(coalesce(v_inv.contact, '')));
   return jsonb_build_object(
     'status',      'valid',
     'first_name',  nullif(split_part(btrim(coalesce(v_member.display_name, '')), ' ', 1), ''),
-    'agency_name', nullif(btrim(v_agency.name), ''),
-    'agency_logo', nullif(btrim(v_agency.logo_url), ''),
+    'agency_name', v_agency.name,
+    'agency_logo', v_agency.logo,
     'email_hint',  case when position('@' in v_email) > 1
                         then left(v_email, 1) || '***' || substr(v_email, position('@' in v_email))
-                   end,
-    'expires_at',  v_inv.expires_at);
+                   end);
 end;
 $$;
 
