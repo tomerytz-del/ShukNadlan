@@ -37,6 +37,7 @@ on:
       - "scripts/meta_lead_alert_test.ts"
       - "scripts/wa_url_guard_test.ts"
       - "scripts/wa_forward_test.ts"
+      - "scripts/login_welcome_test.ts"
       - "scripts/lead_dedupe_test.ts"
       - "scripts/paused_launch_test.ts"
       - "scripts/google_channel_sync_test.ts"
@@ -74,6 +75,7 @@ on:
       - "scripts/meta_lead_alert_test.ts"
       - "scripts/wa_url_guard_test.ts"
       - "scripts/wa_forward_test.ts"
+      - "scripts/login_welcome_test.ts"
       - "scripts/lead_dedupe_test.ts"
       - "scripts/paused_launch_test.ts"
       - "scripts/google_channel_sync_test.ts"
@@ -215,6 +217,9 @@ jobs:
 
       - name: קישור קצר בהודעה שהסוכן/ת מעביר/ה
         run: node --experimental-strip-types scripts/wa_forward_test.ts
+
+      - name: הודעת הפתיחה של גבריאלה אחרי אימות כניסה
+        run: node --experimental-strip-types scripts/login_welcome_test.ts
 
       # אידמפוטנטיות של טופס מטא וכפילות לפי טלפון. בלי מסד ובלי רשת.
       - name: כפילות ליד ממטא ומהרשתות
