@@ -497,6 +497,32 @@ check("שכונה עם תוכן ובלי מודעות נכנסת ל-sitemap", co
 check("שכונה בלי מודעות ובלי תוכן נשארת מחוץ ל-sitemap", !contentXml.includes(BARE) && !contentXml.includes("/n/afula/ריקה"));
 check("שכונה עם מודעות נשארת ב-sitemap", contentXml.includes(HOOD) || contentXml.includes("/n/afula/גבעת-המורה"));
 
+resetLastGood();
+globalThis.fetch = (async (input: string | URL | Request) => {
+  const url = String(input instanceof Request ? input.url : input);
+  if (url.includes("market_cities_public")) return new Response("no", { status: 500 });
+  if (url.includes("neighborhood_pages_public")) {
+    return new Response(JSON.stringify([
+      { name: "קריית שמואל", city: "עפולה", path_key: "afula/קריית-שמואל", props: 0, content: true },
+      { name: "גבעת המורה", city: "עפולה", path_key: "afula/גבעת-המורה", props: 6 },
+    ]), { status: 200, headers: { "content-type": "application/json" } });
+  }
+  if (url.includes("rpc/deal_settlements_public")) {
+    return new Response(JSON.stringify(DEALS_ROW.body), { status: 200, headers: { "content-type": "application/json" } });
+  }
+  if (url.includes("/properties?")) {
+    return new Response(JSON.stringify([
+      { id: "p1", updated_at: "2026-10-09T08:00:00Z", city: "עפולה", city_id: "c1", deal_type: "sale", category: "residential", property_type: "דירה", rooms: 4 },
+    ]), { status: 200, headers: { "content-type": "application/json" } });
+  }
+  return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+}) as typeof fetch;
+const closedXml = await (await handler(new Request("https://shuknadlan.co.il/sitemap.xml"), {
+  next: async () => new Response(hoodStatic, { headers: { "content-type": "application/xml" } }),
+} as never)).text();
+check("כשל מיפוי ערים: שכונת תוכן בלי מודעות לא נכנסת", !closedXml.includes(WRITTEN) && !closedXml.includes("/n/afula/קריית-שמואל"));
+check("כשל מיפוי ערים: שכונה עם מודעות נשארת", closedXml.includes(HOOD) || closedXml.includes("/n/afula/גבעת-המורה"));
+
 /* ---------- lastmod של דף הבית ושל דפי הרשימה: חותמת אמיתית, רק אם חדשה ---------- */
 {
   const loc = (p: string, mod?: string) =>

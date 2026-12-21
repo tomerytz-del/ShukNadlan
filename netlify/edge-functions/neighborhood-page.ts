@@ -76,7 +76,7 @@ async function guideRows(slug: string): Promise<unknown[] | undefined> {
   const timer = setTimeout(() => ctrl.abort(), GUIDE_MS);
   try {
     const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/articles_public?select=slug,title&${q}`,
+      `${SUPABASE_URL}/rest/v1/articles_public?select=slug,title,market_slug,is_all_markets,market_slugs&${q}`,
       {
         headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
         signal: ctrl.signal,

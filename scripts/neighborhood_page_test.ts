@@ -313,6 +313,9 @@ resetLastGood();
       return new Response(JSON.stringify([{
         slug: "מדריך-שכונת-גבעת-המורה-בעפולה-נוף-יער-וקהילה-על-ההר",
         title: "מדריך שכונת גבעת המורה בעפולה",
+        market_slug: "afula-emek",
+        is_all_markets: false,
+        market_slugs: ["afula-emek"],
       }]), { status: 200, headers: { "content-type": "application/json" } });
     }
     return new Response(JSON.stringify({
@@ -545,6 +548,9 @@ resetLastGood();
       return new Response(JSON.stringify([{
         slug: "מדריך-שכונת-גבעת-המורה-בעפולה-נוף-יער-וקהילה-על-ההר",
         title: "מדריך שכונת גבעת המורה בעפולה",
+        market_slug: "afula-emek",
+        is_all_markets: false,
+        market_slugs: ["afula-emek"],
       }]), { status: 200, headers: { "content-type": "application/json" } });
     }
     return new Response(JSON.stringify(HOOD), { status: 200, headers: { "content-type": "application/json" } });
@@ -627,6 +633,106 @@ resetLastGood();
 {
   const res = await handler(new Request("https://shuknadlan.co.il/n/tiberias"), context()) as Response | undefined;
   check("דף העיר אינו נבלע כשכונה", res == null);
+}
+
+{
+  const H = (globalThis as unknown as {
+    ShukHood: {
+      pickGuide: (rows: unknown[], d: Record<string, string>) => { slug: string } | null;
+    };
+  }).ShukHood;
+  const barakArticle = {
+    slug: "מדריך-אחוזת-ברק-בעמק-יזרעאל-יישוב-קהילתי-ליד-עפולה-3b0af1",
+    title: "איך זה לגור באחוזת ברק? מדריך ליישוב קהילתי ליד עפולה",
+    market_slug: "afula-emek",
+    is_all_markets: false,
+    market_slugs: ["afula-emek"],
+  };
+  const emekArticle = {
+    slug: "מדריך-שכונת-לב-העמק-C1-בעפולה-שכונת-הרכבת-החדשה-301685",
+    title: "איך זה לגור בלב העמק C1 בעפולה? מדריך לשכונת הרכבת החדשה",
+    market_slug: "afula-emek",
+    is_all_markets: false,
+    market_slugs: ["afula-emek"],
+  };
+  const tiberiasGuide = {
+    slug: "מדריך-שכונת-קריית-שמואל-בטבריה",
+    title: "איך זה לגור בקריית שמואל בטבריה? מדריך לשכונה",
+    market_slug: "tiberias",
+    is_all_markets: false,
+    market_slugs: ["tiberias"],
+  };
+  check("ברק בנוף הגליל לא נתפס על מדריך אחוזת ברק",
+    H.pickGuide([barakArticle], {
+      slug: "ברק", city: "נוף הגליל", city_slug: "nof-hagalil", market_slug: "nof-hagalil-migdal",
+    }) == null);
+  check("העמק בנס ציונה לא נתפס על מדריך לב העמק",
+    H.pickGuide([emekArticle], {
+      slug: "העמק", city: "נס ציונה", city_slug: "ness-ziona", market_slug: "rehovot",
+    }) == null);
+  check("מדריך קריית שמואל בטבריה נתפס",
+    H.pickGuide([tiberiasGuide], {
+      slug: "קריית-שמואל", city: "טבריה", city_slug: "tiberias", market_slug: "tiberias",
+    })?.slug === tiberiasGuide.slug);
+  check("מדריך גבעת המורה בעפולה נשאר",
+    H.pickGuide([{
+      slug: "מדריך-שכונת-גבעת-המורה-בעפולה-נוף-יער-וקהילה-על-ההר",
+      title: "איך זה לגור בגבעת המורה בעפולה? מדריך לשכונה",
+      market_slug: "afula-emek",
+      is_all_markets: false,
+      market_slugs: ["afula-emek"],
+    }], {
+      slug: "גבעת-המורה", city: "עפולה", city_slug: "afula", market_slug: "afula-emek",
+    })?.slug === "מדריך-שכונת-גבעת-המורה-בעפולה-נוף-יער-וקהילה-על-ההר");
+}
+{
+  resetLastGood();
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("articles_public")) {
+      return new Response(JSON.stringify([{
+        slug: "מדריך-אחוזת-ברק-בעמק-יזרעאל-יישוב-קהילתי-ליד-עפולה-3b0af1",
+        title: "איך זה לגור באחוזת ברק? מדריך ליישוב קהילתי ליד עפולה",
+        market_slug: "afula-emek",
+        is_all_markets: false,
+        market_slugs: ["afula-emek"],
+      }]), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({
+      name: "ברק", slug: "ברק", city: "נוף הגליל", city_slug: "nof-hagalil",
+      market_slug: "nof-hagalil-migdal", props_active: 0, props: [], deals: 0,
+      about: null,
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const res = await handler(new Request("https://shuknadlan.co.il/n/nof-hagalil/" + encodeURIComponent("ברק")), context());
+  const html = await res.text();
+  check("ברק בלי מדריך של העיר: בלי קישור מדריך", res.status === 200
+    && html.includes('data-ssr="1"') && !html.includes('class="hood-guide-link"'));
+}
+{
+  resetLastGood();
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("articles_public")) {
+      return new Response(JSON.stringify([{
+        slug: "מדריך-שכונת-קריית-שמואל-בטבריה",
+        title: "איך זה לגור בקריית שמואל בטבריה? מדריך לשכונה",
+        market_slug: "tiberias",
+        is_all_markets: false,
+        market_slugs: ["tiberias"],
+      }]), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({
+      name: "קריית שמואל", slug: "קריית-שמואל", city: "טבריה", city_slug: "tiberias",
+      market_slug: "tiberias", props_active: 0, props: [], deals: 0, about: null,
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const res = await handler(new Request(
+    "https://shuknadlan.co.il/n/tiberias/" + encodeURIComponent("קריית-שמואל"),
+  ), context());
+  const html = await res.text();
+  check("קריית שמואל עם מדריך העיר: 200 בלי noindex", res.status === 200
+    && html.includes('data-ssr="1"') && html.includes("hood-guide-link") && !html.includes("noindex"));
 }
 
 if (failed) {

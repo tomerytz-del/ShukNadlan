@@ -420,7 +420,8 @@ async function rowsForSitemap(
     return rows.filter((row) => {
       const props = Number(row.props || 0);
       const content = neighborhoodHasContent(row);
-      if (!cities.ok) return props > 0 || content;
+      /* בלי מיפוי ערים אי אפשר לאמת שוק חי. שורת תוכן בלבד נשארת בחוץ. */
+      if (!cities.ok) return props > 0;
       const info = cities.byName.get(String(row.city || "").trim());
       return neighborhoodIndexable(props, info?.marketSlug, live, content);
     });

@@ -30,8 +30,10 @@ comment on table public.neighborhood_page_index is
 
 -- ---------------------------------------------------------------------------
 -- מדריך שכונה: אותו כלל כמו pickGuide ב-assets/neighborhood-render.js
--- slug הכתבה מכיל את slug השכונה כקטע שלם, והעיר בכותרת או ב-slug.
--- כמה התאמות בלי עיר בכותרת - אין מדריך, לא ניחוש.
+-- slug הכתבה מכיל את slug השכונה כקטע שלם בין מקפים. העיר (שם או slug)
+-- חייבת להופיע בכותרת או ב-slug, ושוק הכתבה חייב להיות שוק השכונה.
+-- בלי ההתאמה הזו «ברק» בנוף הגליל נתפסה על מדריך אחוזת ברק, ו«העמק»
+-- בנס ציונה על מדריך לב העמק C1 בעפולה. אין נפילה להתאמה יחידה מעיר אחרת.
 -- ---------------------------------------------------------------------------
 
 create or replace function public.neighborhood_article_has_hood(p_article_slug text, p_hood_slug text)
@@ -57,46 +59,42 @@ comment on function public.neighborhood_article_has_hood(text, text) is
 revoke all on function public.neighborhood_article_has_hood(text, text) from public, anon, authenticated;
 grant execute on function public.neighborhood_article_has_hood(text, text) to service_role;
 
-create or replace function public.neighborhood_has_published_guide(p_hood_slug text, p_city text)
+drop function if exists public.neighborhood_has_published_guide(text, text);
+
+create or replace function public.neighborhood_has_published_guide(
+  p_hood_slug text, p_city text, p_city_slug text, p_market_slug text)
 returns boolean
-language plpgsql
+language sql
 stable
 security definer
 set search_path = ''
 as $$
-declare
-  v_hits int;
-  v_local int;
-  v_city text := lower(btrim(coalesce(p_city, '')));
-begin
-  if coalesce(btrim(p_hood_slug), '') = '' then
-    return false;
-  end if;
-  select count(*)::int into v_hits
-    from public.articles_public a
-   where public.neighborhood_article_has_hood(a.slug, p_hood_slug);
-  if v_hits = 0 then
-    return false;
-  end if;
-  if v_city = '' then
-    return true;
-  end if;
-  select count(*)::int into v_local
-    from public.articles_public a
-   where public.neighborhood_article_has_hood(a.slug, p_hood_slug)
-     and position(v_city in lower(coalesce(a.slug, '') || ' ' || coalesce(a.title, ''))) > 0;
-  if v_local > 0 then
-    return true;
-  end if;
-  return v_hits = 1;
-end
+  select exists (
+    select 1
+      from public.articles_public a
+     where coalesce(btrim(p_hood_slug), '') <> ''
+       and coalesce(btrim(p_market_slug), '') <> ''
+       and (coalesce(btrim(p_city), '') <> '' or coalesce(btrim(p_city_slug), '') <> '')
+       and public.neighborhood_article_has_hood(a.slug, p_hood_slug)
+       and (
+         (coalesce(btrim(p_city), '') <> ''
+           and position(lower(btrim(p_city)) in lower(coalesce(a.slug, '') || ' ' || coalesce(a.title, ''))) > 0)
+         or (coalesce(btrim(p_city_slug), '') <> ''
+           and position(lower(btrim(p_city_slug)) in lower(coalesce(a.slug, '') || ' ' || coalesce(a.title, ''))) > 0)
+       )
+       and (
+         a.is_all_markets
+         or a.market_slug = btrim(p_market_slug)
+         or btrim(p_market_slug) = any (coalesce(a.market_slugs, '{}'::text[]))
+       )
+  );
 $$;
 
-comment on function public.neighborhood_has_published_guide(text, text) is
-  'יש כתבה מפורסמת שהיא מדריך השכונה, לפי pickGuide. docs/neighborhood-pages.md';
+comment on function public.neighborhood_has_published_guide(text, text, text, text) is
+  'יש כתבה מפורסמת שהיא מדריך השכונה: קטע slug שלם, העיר בכותרת או ב-slug, ואותו שוק. docs/neighborhood-pages.md';
 
-revoke all on function public.neighborhood_has_published_guide(text, text) from public, anon, authenticated;
-grant execute on function public.neighborhood_has_published_guide(text, text) to service_role;
+revoke all on function public.neighborhood_has_published_guide(text, text, text, text) from public, anon, authenticated;
+grant execute on function public.neighborhood_has_published_guide(text, text, text, text) to service_role;
 
 create or replace function public.neighborhood_substantive(p_id uuid)
 returns boolean
@@ -117,7 +115,7 @@ as $$
               and d.status = 'approved'
               and btrim(coalesce(d.intro, '')) <> ''
          )
-         or public.neighborhood_has_published_guide(n.slug, c.name)
+         or public.neighborhood_has_published_guide(n.slug, c.name, c.slug, c.market_slug)
        )
   );
 $$;

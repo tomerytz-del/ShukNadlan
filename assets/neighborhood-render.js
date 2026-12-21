@@ -380,24 +380,36 @@
     return 'or=(' + [pat(safe), pat('*-' + safe + '-*'), pat('*-' + safe), pat(safe + '-*')].join(',') + ')';
   }
 
-  /* slug של המדריך מכיל את slug השכונה כמו קטע שלם, והעיר מופיעה בכותרת או ב-slug. */
+  /* slug של המדריך מכיל את slug השכונה כקטע שלם בין מקפים, לא כתת-מחרוזת
+     של שם ארוך יותר. העיר (שם או slug) חייבת להופיע בכותרת או ב-slug,
+     והשוק של הכתבה חייב להיות השוק של השכונה. בלי עיר או בלי שוק - אין
+     מדריך: התאמה יחידה מעיר אחרת אינה ניחוש. אותו כלל ב-
+     neighborhood_has_published_guide. */
   function pickGuide(rows, d) {
     if (!Array.isArray(rows) || !d || !d.slug) return null;
     var hood = String(d.slug).toLowerCase();
+    var city = String(d.city || '').trim().toLowerCase();
+    var citySlug = String(d.city_slug || '').trim().toLowerCase();
+    var market = String(d.market_slug || '').trim();
+    if (!city && !citySlug) return null;
+    if (!market) return null;
     function hasHood(slug) {
       var a = String(slug || '').toLowerCase();
       return a === hood || a.indexOf('-' + hood + '-') !== -1 || a.slice(-(hood.length + 1)) === '-' + hood || a.indexOf(hood + '-') === 0;
     }
-    var hits = rows.filter(function (r) { return r && hasHood(r.slug); });
-    if (!hits.length) return null;
-    var city = String(d.city || '').trim().toLowerCase();
-    if (city) {
-      var local = hits.filter(function (r) {
-        return (String(r.slug || '') + ' ' + String(r.title || '')).toLowerCase().indexOf(city) !== -1;
-      });
-      if (local.length) hits = local;
-      else if (hits.length > 1) return null;
+    function cityHit(r) {
+      var hay = (String(r.slug || '') + ' ' + String(r.title || '')).toLowerCase();
+      return (city && hay.indexOf(city) !== -1) || (citySlug && hay.indexOf(citySlug) !== -1);
     }
+    function marketHit(r) {
+      if (r.is_all_markets === true) return true;
+      if (String(r.market_slug || '') === market) return true;
+      return Array.isArray(r.market_slugs) && r.market_slugs.indexOf(market) !== -1;
+    }
+    var hits = rows.filter(function (r) {
+      return r && hasHood(r.slug) && cityHit(r) && marketHit(r);
+    });
+    if (!hits.length) return null;
     hits.sort(function (a, b) {
       var ag = String(a.slug || '').indexOf('מדריך-שכונת') === 0 ? 0 : 1;
       var bg = String(b.slug || '').indexOf('מדריך-שכונת') === 0 ? 0 : 1;
@@ -744,6 +756,7 @@
       city: d.city || '',
       name: d.name || '',
       city_slug: d.city_slug || '',
+      market_slug: d.market_slug || '',
       slug: d.slug || '',
     }).replace(/&/g, '\\u0026').replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
     return '<textarea id="hoodData" hidden readonly>' + json + '</textarea>';
