@@ -188,6 +188,16 @@ window.shukArmTrackers = function () {
   #loginScreen .login-card p.sub{font-size:.95rem;margin-bottom:26px}
   .auth-eyebrow{display:table;margin:0 auto 10px;padding:4px 12px;border-radius:999px;background:#f8f1dc;color:#7a5f0f;
     font-size:.74rem;font-weight:800;letter-spacing:.02em}
+  /* "צעד X מתוך 3" בהרשמה (docs/onboarding-redesign.md, שלב 2): כניסה עם Google,
+     #createAgencyScreen (צעד 2) ו-#mfaChallengeScreen אחרי פתיחת משרד (צעד 3).
+     אותו רכיב ב-agency-signup.html. */
+  .login-card .signup-steps{margin:0 0 18px}
+  .signup-steps .ss-bar{display:flex;gap:6px}
+  .signup-steps .ss-bar i{flex:1;height:5px;border-radius:3px;background:#e3e8f4}
+  .signup-steps[data-step="1"] .ss-bar i:nth-child(-n+1),
+  .signup-steps[data-step="2"] .ss-bar i:nth-child(-n+2),
+  .signup-steps[data-step="3"] .ss-bar i{background:#c9a227}
+  .signup-steps .ss-label{margin-top:7px;text-align:center;font-size:.8rem;font-weight:700;color:var(--ink-soft)}
   #loginScreen .field label{font-size:.84rem;color:var(--ink);font-weight:700}
   #loginScreen .field input{background:#F6F7F9;border:1.5px solid #DCE1E7;border-radius:14px;padding:13px 14px;
     transition:border-color .15s,box-shadow .15s,background .15s}
@@ -376,8 +386,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
        (‏mfa_pre_request), ולכן עקיפה שלו לא פותחת כלום. ראו docs/mfa.md. -->
   <div class="card login-card" id="mfaChallengeScreen" style="display:none">
     <div class="logo"><a href="/" class="logo-link" aria-label="שוק הנדל״ן של עפולה והסביבה - לדף הבית"><img class="logo-img" src="assets/logo-shuknadlan.svg" alt="שוק הנדל״ן של עפולה והסביבה" width="52" height="62"></a></div>
-    <h1>אימות כניסה</h1>
+    <!-- צעד 3 מתוך 3 - רק בכניסה הראשונה אחרי פתיחת משרד (WELCOME_KEY,
+         mfaSignupMode ב-assets/crm.js). ההודעה הזו היא גם אימות הכניסה וגם
+         החיבור לגבריאלה (docs/mfa.md, "גבריאלה מתחברת באימות"). -->
+    <div class="signup-steps" id="mfaSteps" data-step="3" hidden>
+      <div class="ss-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="ss-label">צעד 3 מתוך 3 · חיבור גבריאלה</div>
+    </div>
+    <h1 id="mfaTitle">אימות כניסה</h1>
     <p class="sub">שולחים הודעה אחת לגבריאלה בוואטסאפ, מהנייד שבכרטיס שלך<span id="mfaPhoneTail"></span>, וחוזרים לכאן. הכניסה תיפתח לבד.</p>
+    <p class="mfa-help" id="mfaSignupNote" hidden style="margin:0 0 12px">ההודעה הזו היא גם אימות הכניסה וגם החיבור לגבריאלה: היא תענה לך בוואטסאפ ותעזור להעלות את הנכס הראשון.</p>
     <p class="mfa-help" id="mfaAdminNote" hidden style="margin:0 0 12px">לחשבון עם הרשאת ניהול (מנהל/ת משרד או מנהל/ת פלטפורמה) האימות הזה הוא חובה<span id="mfaAdminTrust"></span>.</p>
     <a class="btn btn-gold btn-block" id="mfaWaLink" href="#" target="_blank" rel="noopener" aria-disabled="true">אימות בוואטסאפ</a>
     <div id="mfaWaStatus" role="status" aria-live="polite" style="font-size:.82rem;text-align:center;margin-top:10px;min-height:1.2em"></div>
@@ -523,6 +541,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
   <div class="card login-card" id="createAgencyScreen" style="display:none">
     <div class="logo"><a href="/" class="logo-link" aria-label="שוק הנדל״ן של עפולה והסביבה - לדף הבית"><img class="logo-img" src="assets/logo-shuknadlan.svg" alt="שוק הנדל״ן של עפולה והסביבה" width="52" height="62"></a></div>
+    <!-- צעד 2 מתוך 3: Google היה הצעד הראשון, ואימות הוואטסאפ (חיבור גבריאלה)
+         הוא השלישי. מוסתר במסלול "פתיחת המשרד שלך" (releasedAgent) - זו אינה הרשמה. -->
+    <div class="signup-steps" id="caSteps" data-step="2">
+      <div class="ss-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="ss-label">צעד 2 מתוך 3 · פרטי המשרד</div>
+    </div>
     <h1 id="caTitle">ברוך/ה הבא/ה!</h1>
     <p class="sub" id="caSubtitle">עדיין לא פתחת משרד תיווך במערכת. כל סוכן יכול להיות בעלים של משרד אחד בלבד - בואו נקים אותו.</p>
     <div id="caAdoptNote" style="display:none;background:#F1F6F5;border:1.5px solid var(--teal);border-radius:var(--radius-sm);padding:12px 14px;margin-bottom:14px;font-size:.8rem;line-height:1.6;text-align:right">

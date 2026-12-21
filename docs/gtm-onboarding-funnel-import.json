@@ -28,7 +28,7 @@
     "name": "GA4 — onboarding_step",
     "type": "gaawe",
     "fingerprint": "0",
-    "notes": "משפך ההצטרפות של יועצי נדל״ן: step = signup_start / license_checked / signup_login_done / invite_sent / invite_opened / invite_joined. בלי פרטים אישיים. docs/onboarding-redesign.md",
+    "notes": "משפך ההצטרפות של יועצי נדל״ן: step = signup_start / signup_account / license_checked / gabriela_screen / signup_login_done / invite_sent / invite_opened / invite_joined. בלי פרטים אישיים. docs/onboarding-redesign.md",
     "parameter": [
      {
       "type": "BOOLEAN",

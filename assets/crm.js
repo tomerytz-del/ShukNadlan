@@ -1558,6 +1558,7 @@ async function showMfaChallenge(status){
   st.style.color = ''; st.textContent = 'מכינים את ההודעה…';
   document.getElementById('mfaPhoneTail').textContent = '';
   document.getElementById('mfaAdminNote').hidden = !((status?.admin || status?.manager) && !status?.enabled && !status?.totp);
+  mfaSignupMode();
   const totpForm = document.getElementById('mfaTotpForm');
   totpForm.hidden = !status?.totp;
   document.getElementById('mfaTotpCode').value = '';
@@ -1581,6 +1582,24 @@ async function showMfaChallenge(status){
     console.error('wa login start failed', err);
     st.style.color = 'var(--brick)';
     st.textContent = heErr(err);
+  }
+}
+
+/* ---------- צעד 3 מתוך 3 בהרשמה ----------
+   בכניסה הראשונה אחרי פתיחת משרד (הדגל WELCOME_KEY עוד לא נלקח - הדשבורד
+   לוקח אותו רק אחרי האימות) המסך הזה הוא הצעד האחרון בהרשמה: אותה הודעה היא
+   גם אימות הכניסה וגם החיבור לגבריאלה (docs/onboarding-redesign.md, שלב 2).
+   בכל כניסה אחרת - "אימות כניסה" כמו תמיד. */
+function mfaSignupMode(){
+  let signup = false;
+  try { signup = sessionStorage.getItem(WELCOME_KEY) === '1'; } catch(_){ }
+  document.getElementById('mfaSteps').hidden = !signup;
+  document.getElementById('mfaSignupNote').hidden = !signup;
+  document.getElementById('mfaTitle').textContent = signup ? 'חיבור גבריאלה' : 'אימות כניסה';
+  document.getElementById('mfaWaLink').textContent = signup ? 'שליחת הודעה לגבריאלה' : 'אימות בוואטסאפ';
+  if (signup && !mfaSignupMode.tracked){
+    mfaSignupMode.tracked = true;
+    onbStep('gabriela_screen');
   }
 }
 
@@ -2165,6 +2184,7 @@ let createAgencyPrefill = null;
 function showCreateAgencyScreen(){
   const adopting = !!releasedAgent;
   document.getElementById('caTierField').style.display = adopting ? 'none' : '';
+  document.getElementById('caSteps').hidden = adopting;
   document.getElementById('caAdoptNote').style.display = adopting ? 'block' : 'none';
   document.getElementById('caTitle').textContent = adopting ? 'פתיחת המשרד שלך' : 'ברוך/ה הבא/ה!';
   document.getElementById('caSubtitle').textContent = adopting
