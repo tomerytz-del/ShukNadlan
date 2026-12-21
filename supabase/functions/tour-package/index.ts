@@ -20,7 +20,7 @@ import { mfaGate } from "../_shared/mfa-gate.ts";
 import { dispatchWorkflow } from "../_shared/gh-dispatch.ts";
 import { isPlanModel } from "../_shared/plan-model.ts";
 import { planShots, shotScale, type Shot } from "../_shared/tour-shots.ts";
-import { doorWindows, promptFor, roomNotes, upgradePano } from "../_shared/pano-upgrade.ts";
+import { doorWindows, promptFor, roomNotes, upgradePano, viewChecked } from "../_shared/pano-upgrade.ts";
 
 const BUCKET = "property-tours";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -153,7 +153,9 @@ async function jobData(sb: Sb, jobId: string) {
   // בדיקת הפתחים של העובד: הגאומטריה כאן, ליד roomNotes ועם אותו קנה מידה כמו planShots
   const scale = shotScale(settings);
   const doors = Object.fromEntries(plan.shots.map((s) => [s.id, doorWindows(s, plan.shots, scale)]));
-  return json({ model: m.model, settings, views: m.views || [], lights: m.lights || [], shots: plan.shots, unreached: plan.unreached, uploads, doors });
+  // בדיקת הנוף אינה חלה על חדרים רטובים (viewChecked): העובד שולח בהם view: null
+  const noView = plan.shots.filter((s) => !viewChecked(s.id)).map((s) => s.id);
+  return json({ model: m.model, settings, views: m.views || [], lights: m.lights || [], shots: plan.shots, unreached: plan.unreached, uploads, doors, noView });
 }
 
 // עם upgrade: true העבודה עוברת ישר ל-upgrading ונשארת פעילה (האינדקס, הדופק, stale). בלי - captured, ושם היא נגמרת.
@@ -227,7 +229,7 @@ async function upgraded(sb: Sb, jobId: string, body: Record<string, unknown>) {
     if (pick && [view, door].some((v) => v !== null && !(Number.isInteger(v) && v >= 0))) return json({ error: "bad_results" }, 400);
     // בלי תמונה אין מה לפרסם: נקודה כזו תמיד ממתינה לבדיקה
     results[id] = pick
-      ? { score: Math.round(score * 1000) / 1000, view, door, attempts, pick, review: score < SCORE_MIN || over(view, VIEW_MAX) || over(door, DOOR_MAX) }
+      ? { score: Math.round(score * 1000) / 1000, view, door, attempts, pick, review: score < SCORE_MIN || (viewChecked(id) && over(view, VIEW_MAX)) || over(door, DOOR_MAX) }
       : { score: null, view: null, door: null, attempts, pick, review: true };
   }
   const dir = upDir(job.property_id, jobId);
