@@ -598,7 +598,7 @@
     if (isCm(page)) {
       return queryParts(page, "id,title,price,price_per_sqm,size_sqm,floor,street,property_type,deal_type,images,city,created_at,updated_at,features,sales_area,agent_id,neighborhoods(name,is_planned)", 200);
     }
-    return queryParts(page, "id,title,price,rooms,size_sqm,property_type,deal_type,images,city,created_at,updated_at,features,sales_area,neighborhoods(name,is_planned)", 24);
+    return queryParts(page, "id,title,price,rooms,size_sqm,property_type,deal_type,images,city,created_at,updated_at,features,sales_area,is_promoted,neighborhoods(name,is_planned)", 24);
   }
 
   /* ‏כל מלאי המגורים של הדף לחיפוש ולסינון בדפדפן (‏assets/listing-explorer.js): בלי
@@ -970,8 +970,18 @@
     return '<b class="land-price">' + bdi(escapeHtml(price)) + "</b>";
   }
 
+  /* הסדר של דף הבית (‏sortSearchRows ב-assets/home.js): מקודם, אחריו נכס שהכרטיס שלו מציג
+     תמונה, ואז החדש. חלוקה יציבה: הסדר של השאילתה (מקודם, ואז החדש) שובר שוויון. ‏sortRows("rec")
+     ב-listing-explorer.js קורא לאותה photoRank, כדי שהכרטיסים שהשרת כתב יישארו במקומם. */
+  function photoRank(p) { return firstImage(p) ? 1 : 0; }
+  function recOrder(rows) {
+    return listOf(rows).map(function (p, i) { return { p: p, i: i, k: (p && p.is_promoted ? 2 : 0) + photoRank(p) }; })
+      .sort(function (x, y) { return y.k - x.k || x.i - y.i; })
+      .map(function (x) { return x.p; });
+  }
+
   function cards(rows) {
-    var list = listOf(rows).slice(0, 9);
+    var list = recOrder(rows).slice(0, 9);
     if (!list.length) return "";
     var html = '<h2>מודעות פעילות</h2><ul class="land-grid" id="lxGrid">';
     for (var i = 0; i < list.length; i++) html += propCard(list[i]);
@@ -1796,6 +1806,7 @@
     queryOf: queryOf,
     listQuery: listQuery,
     card: propCard,
+    photoRank: photoRank,
     num: num,
     hoodName: hoodName,
     stockQuery: stockQuery,

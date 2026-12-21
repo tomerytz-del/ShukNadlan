@@ -120,7 +120,7 @@ const AGENCIES = [{
 
 function bodyFor(url: string): { status: number; body: unknown; range?: string } {
   const u = String(url);
-  if (u.includes("/properties?") && u.includes("limit=6")) return { status: 200, body: LISTINGS, range: "0-1/8" };
+  if (u.includes("/properties?") && u.includes("limit=12")) return { status: 200, body: LISTINGS, range: "0-1/8" };
   if (u.includes("/properties?") && u.includes("limit=1000")) return { status: 200, body: STOCK, range: "0-3/4" };
   if (u.includes("/agencies?")) return { status: 200, body: AGENCIES, range: "0-0/1" };
   if (u.includes("agency_members_public")) return { status: 200, body: [], range: "0-0/0" };
@@ -154,13 +154,13 @@ let mode: "ok" | "down" | "empty" | "many" = "ok";
 function installFetch() {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const u = String(input);
-    if (mode === "down" && u.includes("limit=6")) {
+    if (mode === "down" && u.includes("limit=12")) {
       return new Response("no", { status: 500 });
     }
-    if (mode === "empty" && u.includes("limit=6")) {
+    if (mode === "empty" && u.includes("limit=12")) {
       return new Response("[]", { status: 200, headers: { "content-type": "application/json", "content-range": "*/0" } });
     }
-    if (mode === "many" && u.includes("limit=6")) {
+    if (mode === "many" && u.includes("limit=12")) {
       return new Response(JSON.stringify(MANY), {
         status: 200,
         headers: { "content-type": "application/json", "content-range": "0-5/6" },
@@ -498,6 +498,16 @@ resetLastGood();
     && res.headers.get("Cache-Control") === "no-store"
     && res.headers.get("Netlify-CDN-Cache-Control") === "no-store"
     && !(res.headers.get("Netlify-CDN-Cache-Control") || "").includes("max-age=3600"));
+}
+
+{
+  /* הסדר של דף הבית: מודעה עם תמונה לפני מודעה בלי, ובתוך כל קבוצה סדר השאילתה (החדש קודם) */
+  const hub = (globalThis as unknown as { ShukCityHub: { forPath: (p: string) => { model: (raw: unknown) => { rows: { id: string }[] }; requests: () => { key: string; url?: string }[] } } }).ShukCityHub.forPath("/afula")!;
+  const m = hub.model({
+    listings: { rows: [{ id: "a", images: [] }, { id: "b", images: [IMG] }, { id: "c", images: null }, { id: "d", images: [IMG] }], counted: true, total: 4 },
+    members: { rows: [] },
+  });
+  check("דף העיר: מודעה עם תמונה ראשונה, והחדש בתוך כל קבוצה", m.rows.map((r) => r.id).join(",") === "b,d,a,c", m.rows.map((r) => r.id).join(","));
 }
 
 if (failed) {
