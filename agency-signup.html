@@ -156,6 +156,19 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .btn-google{font-size:1rem}
   .consent label{font-size:.86rem}
   .btn-go{font-size:1.08rem;padding:15px 22px}
+  /* ---------- שלושה מסכים: "צעד X מתוך 3" ----------
+     1 כניסה (Google, או שם, נייד, אימייל וסיסמה) · 2 המשרד (רישיון, שם המשרד,
+     אזורים ותנאים) · 3 גבריאלה - במסך האימות ב-CRM (#mfaChallengeScreen).
+     אותו רכיב ב-crm.html (#caSteps, #mfaSteps). docs/onboarding-redesign.md */
+  .signup-steps{margin:0 0 18px}
+  .signup-steps .ss-bar{display:flex;gap:6px}
+  .signup-steps .ss-bar i{flex:1;height:5px;border-radius:3px;background:var(--line)}
+  .signup-steps[data-step="1"] .ss-bar i:nth-child(-n+1),
+  .signup-steps[data-step="2"] .ss-bar i:nth-child(-n+2),
+  .signup-steps[data-step="3"] .ss-bar i{background:#c9a227}
+  .signup-steps .ss-label{margin-top:7px;text-align:center;font-size:.8rem;font-weight:700;color:var(--ink-soft)}
+  .step-title{font-size:1.35rem;text-align:center;margin-bottom:4px}
+  .btn-back{display:block;margin:12px auto 0;background:none;color:var(--blue);font-size:.88rem;font-weight:700;padding:6px 10px}
   /* מסך "החשבון מוכן" - הזמנה ולא אזהרה: בלי אדום */
   .ready-badge{display:block;width:56px;height:56px;margin:0 auto 12px;border-radius:50%;background:#e7f5ec;color:#1a7f4b;
     font-size:1.7rem;line-height:56px;text-align:center}
@@ -177,6 +190,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <div class="card">
   <div id="stateForm">
     <a href="/" class="logo-link" aria-label="שוק הנדל״ן של עפולה והסביבה - לדף הבית" data-market-aria="aria-label"><img src="assets/logo-shuknadlan.svg" alt="שוק הנדל״ן של עפולה והסביבה" data-market-aria="alt" width="52" height="62"></a>
+    <div class="signup-steps" id="signupSteps" data-step="1">
+      <div class="ss-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="ss-label" id="signupStepLabel" aria-live="polite"></div>
+    </div>
+    <div data-pane="1">
     <!-- הכותרת מדברת על המוצר ולא על הטופס: מי שמגיע/ה לכאן מחליט/ה אם
          להצטרף, ו"פתיחת משרד תיווך" היא הפעולה ולא הסיבה. -->
     <h1 class="hero-title">שוק הנדל״ן לעסקים</h1>
@@ -205,6 +223,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <span>הצטרפות מהירה עם Google</span>
     </a>
     <div class="or-divider">- או במילוי הטופס -</div>
+    </div>
 
     <!-- ‏<form> כדי ש-Enter ישלח ומנהל הסיסמאות ישמור את הסיסמה החדשה.
          ‏novalidate: הבדיקה ב-JS (validateSignup), עם הודעה בעברית ליד השדה. -->
@@ -217,7 +236,34 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
          מהנכס הראשון (הטריגר properties_fill_agency_city), והמשרד מופיע
          בשווקים שנבחרו כאן. האזורים נשארים - בלעדיהם משרד חדש לא מופיע בדף
          השוק שלו (assets/market-scope.js). -->
+    <!-- ‏המסך הראשון: מי את/ה וכניסה. שם המשרד במסך השני ממולא מהשם שכאן. -->
+    <div data-pane="1" data-label="פרטי הכניסה">
     <div class="field"><label for="managerName">שם מלא</label><input type="text" id="managerName" required autocomplete="name"></div>
+    <!-- ‏הנייד נשאל כאן ולא בצעד הראשון במדריך: הוא המספר שגבריאלה מזהה
+         (‏agency_members.phone → phone_e164), ולכן מרגע הכניסה הראשונה
+         נשאר רק לשלוח לה הודעה. -->
+    <div class="field">
+      <label for="managerPhone">טלפון נייד</label>
+      <input type="tel" id="managerPhone" required placeholder="050-1234567" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right">
+      <div class="hint micro">💬 למספר זה יחובר הוואטסאפ של גבריאלה</div>
+    </div>
+    <div class="field"><label for="managerEmail">אימייל</label><input type="email" id="managerEmail" required autocomplete="username" dir="ltr" style="text-align:right"></div>
+    <div class="field"><label for="managerPassword">סיסמה (8 תווים לפחות)</label><input type="password" id="managerPassword" required minlength="8" autocomplete="new-password"></div>
+    <button type="submit" class="btn btn-go">המשך</button>
+    </div>
+
+    <!-- ‏המסך השני: המשרד. אותם שדות כמו ב-#createAgencyScreen ב-crm.html. -->
+    <div data-pane="2" data-label="פרטי המשרד" hidden>
+    <h1 class="step-title">המשרד שלך</h1>
+    <p class="sub">עוד רגע באוויר: רישיון, שם המשרד והאזורים</p>
+    <!-- ‏מספר הרישיון נבדק מול רשם המתווכים. החיווי כאן הוא נוחות בלבד —
+         הבדיקה הקובעת רצה בשרת ב-agency-signup — ורישיון שלא נמצא אינו
+         חוסם: החשבון נפתח, ורק הפרסום מחכה לאישור. -->
+    <div class="field">
+      <label for="licenseNumber">מספר רישיון תיווך</label>
+      <input type="text" id="licenseNumber" required placeholder="לדוגמה: 123456" inputmode="numeric">
+      <div id="licenseHint" class="hint" style="font-size:.74rem;margin-top:6px;display:none"></div>
+    </div>
     <div class="field">
       <label for="agencyName">שם המשרד כפי שיופיע באתר</label>
       <input type="text" id="agencyName" required placeholder="לדוגמה: אלפא נדל״ן" autocomplete="organization">
@@ -228,36 +274,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <div id="agencyMarkets"></div>
       <div class="hint micro">אפשר לבחור כמה אזורים, ולשנות אחר כך בפרופיל</div>
     </div>
-
-    <!-- תחומי ההתמחות ירדו מכאן: הם אופציונליים, נבחרים ב"מיתוג ועיצוב דף
-         המשרד" יחד עם הלוגו והערכה, ועד אז דף המשרד גוזר אותם מהנכסים. -->
-
-    <!-- ‏הנייד נשאל כאן ולא בצעד הראשון במדריך: הוא המספר שגבריאלה מזהה
-         (‏agency_members.phone → phone_e164), ולכן מרגע הכניסה הראשונה
-         נשאר רק לשלוח לה הודעה. -->
-    <div class="field">
-      <label for="managerPhone">טלפון נייד</label>
-      <input type="tel" id="managerPhone" required placeholder="050-1234567" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right">
-      <div class="hint micro">💬 למספר זה יחובר הוואטסאפ של גבריאלה</div>
-    </div>
-    <!-- ‏מספר הרישיון נבדק מול רשם המתווכים. החיווי כאן הוא נוחות בלבד —
-         הבדיקה הקובעת רצה בשרת ב-agency-signup — ורישיון שלא נמצא אינו
-         חוסם: החשבון נפתח, ורק הפרסום מחכה לאישור. -->
-    <div class="field">
-      <label for="licenseNumber">מספר רישיון תיווך</label>
-      <input type="text" id="licenseNumber" required placeholder="לדוגמה: 123456" inputmode="numeric">
-      <div id="licenseHint" class="hint" style="font-size:.74rem;margin-top:6px;display:none"></div>
-    </div>
     <!-- ‏ת.ז. ירדה מכאן: היא נדרשת רק על הסכם תיווך, ונשאלת ברגע שפותחים את
          ההסכם הראשון (openAgreementWizard ב-crm.js), עם ההסבר המשפטי לצדה. -->
-    <div class="field"><label for="managerEmail">אימייל</label><input type="email" id="managerEmail" required autocomplete="username" dir="ltr" style="text-align:right"></div>
-    <div class="field"><label for="managerPassword">סיסמה (8 תווים לפחות)</label><input type="password" id="managerPassword" required minlength="8" autocomplete="new-password"></div>
-
-    <!-- ‏רשתות חברתיות ירדו מכאן (14.12.2026): ארבעה שדות רשות ותיבת אישור
-         היו שליש מהטופס, ובטופס של Google (‏#createAgencyScreen) הם לא היו
-         בכלל. ממלאים אותם ב-CRM: "רשתות חברתיות" בפרופיל ובמיתוג המשרד
-         (docs/social-tagging.md). -->
-
     <!-- ‏הצטרפות לפלטפורמה = התחייבות לקוד האתי. האישור נרשם במסד ברגע פתיחת
          המשרד (agency-signup חותם על שורת המנהל/ת ועל שורת המשרד), ולכן תו
          האיכות פעיל כבר בכניסה הראשונה. הבדיקה נאכפת גם בשרת ולא רק כאן. -->
@@ -278,6 +296,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     </div>
 
     <button type="submit" class="btn btn-go" id="submitBtn">יוצאים לדרך 🚀</button>
+    <button type="button" class="btn-back" id="stepBack">→ חזרה לפרטי הכניסה</button>
+    </div>
     <div id="feedback" role="alert"></div>
     </form>
     <a href="/crm" class="back-link">כבר יש לך חשבון? כניסה</a>
@@ -543,6 +563,49 @@ function validateSignup(v){
   return errs;
 }
 
+/* ---------- שלושה מסכים (docs/onboarding-redesign.md, שלב 2) ----------
+   טופס אחד בשני חלקים, כדי ש-Enter ומנהל הסיסמאות ימשיכו לעבוד: במסך 1 פרטי
+   הכניסה, במסך 2 המשרד. הצעד השלישי - ההודעה לגבריאלה - הוא מסך האימות ב-CRM
+   אחרי הכניסה האוטומטית (#mfaChallengeScreen, mfaSignupMode ב-assets/crm.js). */
+/* המסך הנוכחי נקרא מהפס; המסך של שדה - מה-DOM ([data-pane]), ולכן שדה שעובר
+   בין המסכים לא צריך רשימה נוספת */
+function currentStep(){ return Number(document.getElementById('signupSteps').dataset.step); }
+function paneOf(id){ return Number(document.getElementById(id)?.closest('[data-pane]')?.dataset.pane || 2); }
+function setSignupStep(n){
+  let label = '';
+  document.querySelectorAll('[data-pane]').forEach(el => {
+    el.hidden = Number(el.dataset.pane) !== n;
+    if (!el.hidden && el.dataset.label) label = el.dataset.label;
+  });
+  document.getElementById('signupSteps').dataset.step = String(n);
+  document.getElementById('signupStepLabel').textContent = 'צעד ' + n + ' מתוך 3 · ' + label;
+  document.getElementById('feedback').textContent = '';
+  window.scrollTo(0, 0);
+}
+setSignupStep(1);
+document.getElementById('stepBack').addEventListener('click', () => {
+  setSignupStep(1);
+  try { document.getElementById('managerName').focus({ preventScroll:true }); } catch(_){ }
+});
+
+/* מסמן את השגיאות ליד השדות, במסך של הראשונה מהן, ומעביר אליה את הפוקוס */
+function showErrors(errs){
+  const pane = paneOf(errs[0][0]);
+  if (pane !== currentStep()) setSignupStep(pane);
+  errs = errs.filter(([id]) => paneOf(id) === pane);
+  const feedback = document.getElementById('feedback');
+  errs.forEach(([id, msg]) => fieldError(id, msg));
+  feedback.style.color = 'var(--red)';
+  feedback.textContent = errs.length === 1 ? errs[0][1] : 'יש ' + errs.length + ' שדות לתקן - הם מסומנים באדום';
+  const first = document.getElementById(errs[0][0]);
+  const target = first && first.id === 'agencyMarkets' ? first.querySelector('input') : first;
+  if (target){
+    target.scrollIntoView({ block:'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    try { target.focus({ preventScroll:true }); } catch(_){ }
+  }
+}
+
+let accountStepTracked = false;
 signupForm.addEventListener('submit', async (e)=>{
   e.preventDefault();
   const btn = document.getElementById('submitBtn');
@@ -559,16 +622,12 @@ signupForm.addEventListener('submit', async (e)=>{
   const errs = validateSignup({ agencyName, serviceMarkets, managerName, managerPhone,
     licenseNumber, managerEmail, managerPassword, ethics: document.getElementById('ethicsConsent').checked });
   signupForm.querySelectorAll('.has-error').forEach(clearBoxError);
-  if (errs.length){
-    errs.forEach(([id, msg]) => fieldError(id, msg));
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = errs.length === 1 ? errs[0][1] : 'יש ' + errs.length + ' שדות לתקן - הם מסומנים באדום';
-    const first = document.getElementById(errs[0][0]);
-    const target = first && first.id === 'agencyMarkets' ? first.querySelector('input') : first;
-    if (target){
-      target.scrollIntoView({ block:'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-      try { target.focus({ preventScroll:true }); } catch(_){ }
-    }
+  // שגיאה בפרטי הכניסה מחזירה למסך 1 (showErrors עובר למסך של השגיאה הראשונה)
+  const stepErrs = currentStep() === 1 ? errs.filter(([id]) => paneOf(id) === 1) : errs;
+  if (stepErrs.length){ showErrors(stepErrs); return; }
+  if (currentStep() === 1){
+    setSignupStep(2);
+    if (!accountStepTracked){ accountStepTracked = true; onbStep('signup_account'); }
     return;
   }
 
@@ -626,11 +685,13 @@ signupForm.addEventListener('submit', async (e)=>{
         auth_error: 'שגיאה ביצירת החשבון - ייתכן שהאימייל כבר בשימוש',
         ethics_not_accepted: 'ההצטרפות מותנית באישור הקוד האתי',
       };
-      feedback.style.color = 'var(--red)';
-      feedback.textContent = messages[data.error] || (window.FriendlyError ? FriendlyError.text(data.detail || data.error) : data.detail || data.error);
-      // אימייל תפוס: ליד השדה, כי שם מתקנים
-      if (data.error === 'auth_error') fieldError('managerEmail', messages.auth_error);
-      if (data.error === 'weak_password') fieldError('managerPassword', messages.weak_password);
+      // אימייל תפוס או סיסמה חלשה: ליד השדה, במסך שבו הוא יושב
+      const fieldId = { auth_error: 'managerEmail', weak_password: 'managerPassword' }[data.error];
+      if (fieldId) showErrors([[fieldId, messages[data.error]]]);
+      else {
+        feedback.style.color = 'var(--red)';
+        feedback.textContent = messages[data.error] || (window.FriendlyError ? FriendlyError.text(data.detail || data.error) : data.detail || data.error);
+      }
       btn.disabled = false; btn.textContent = SUBMIT_LABEL;
       return;
     }

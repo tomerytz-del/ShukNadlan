@@ -1558,6 +1558,7 @@ async function showMfaChallenge(status){
   st.style.color = ''; st.textContent = 'מכינים את ההודעה…';
   document.getElementById('mfaPhoneTail').textContent = '';
   document.getElementById('mfaAdminNote').hidden = !((status?.admin || status?.manager) && !status?.enabled && !status?.totp);
+  mfaSignupMode();
   const totpForm = document.getElementById('mfaTotpForm');
   totpForm.hidden = !status?.totp;
   document.getElementById('mfaTotpCode').value = '';
@@ -1581,6 +1582,23 @@ async function showMfaChallenge(status){
     console.error('wa login start failed', err);
     st.style.color = 'var(--brick)';
     st.textContent = heErr(err);
+  }
+}
+
+/* ---------- צעד 3 מתוך 3 בהרשמה ----------
+   בכניסה הראשונה אחרי פתיחת משרד (הדגל WELCOME_KEY עוד לא נלקח - הדשבורד
+   לוקח אותו רק אחרי האימות) המסך הזה הוא הצעד האחרון בהרשמה: אותה הודעה היא
+   גם אימות הכניסה וגם החיבור לגבריאלה (docs/onboarding-redesign.md, שלב 2).
+   בכל כניסה אחרת - "אימות כניסה" כמו תמיד. */
+function mfaSignupMode(){
+  const signup = welcomePending();
+  document.getElementById('mfaSteps').hidden = !signup;
+  document.getElementById('mfaSignupNote').hidden = !signup;
+  document.getElementById('mfaTitle').textContent = signup ? 'חיבור גבריאלה' : 'אימות כניסה';
+  document.getElementById('mfaWaLink').textContent = signup ? 'שליחת הודעה לגבריאלה' : 'אימות בוואטסאפ';
+  if (signup && !mfaSignupMode.tracked){
+    mfaSignupMode.tracked = true;
+    onbStep('gabriela_screen');
   }
 }
 
@@ -2165,6 +2183,7 @@ let createAgencyPrefill = null;
 function showCreateAgencyScreen(){
   const adopting = !!releasedAgent;
   document.getElementById('caTierField').style.display = adopting ? 'none' : '';
+  document.getElementById('caSteps').hidden = adopting;
   document.getElementById('caAdoptNote').style.display = adopting ? 'block' : 'none';
   document.getElementById('caTitle').textContent = adopting ? 'פתיחת המשרד שלך' : 'ברוך/ה הבא/ה!';
   document.getElementById('caSubtitle').textContent = adopting
@@ -2587,13 +2606,18 @@ const WELCOME_KEY = 'shuknadlan.welcome';
 function markWelcome(){
   try { sessionStorage.setItem(WELCOME_KEY, '1'); } catch(_){ /* גלישה פרטית - בלי החלון */ }
 }
+/* הדגל דלוק ועוד לא נלקח - גם מסך האימות קורא אותו (mfaSignupMode) */
+function welcomePending(){
+  try { return sessionStorage.getItem(WELCOME_KEY) === '1'; } catch(_){ return false; }
+}
 
 /* הדגל נלקח בעלייה (maybeShowWelcome), והברכה מחכה למדריך ההתחלה: כשיש
    כרטיס "הצעד הבא" היא נכתבת בראשו (onbWelcomeSettle ב-crm-onboarding.js),
    ורק בלעדיו נפתח החלון - שכבת הכוונה אחת על המסך (docs/onboarding-redesign.md). */
 let welcomeDue = false;
 function maybeShowWelcome(){
-  try { welcomeDue = sessionStorage.getItem(WELCOME_KEY) === '1'; sessionStorage.removeItem(WELCOME_KEY); } catch(_){ }
+  welcomeDue = welcomePending();
+  try { sessionStorage.removeItem(WELCOME_KEY); } catch(_){ }
   if (welcomeDue) onbStep('signup_login_done');
 }
 /* פעם אחת: מי שלוקח/ת את הברכה מחליט/ה איפה היא מוצגת */
