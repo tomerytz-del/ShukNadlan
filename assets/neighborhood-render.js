@@ -648,7 +648,7 @@
     if (!sib.length) return '';
     return '<section class="hood-nearby"><h2>שכונות סמוכות ' + escapeHtml(inPlace(d.city || '')) + '</h2>'
       + '<div class="hood-near">' + sib.map(function (s) {
-        var n = s.props != null ? ' <span>· ' + num(s.props) + '</span>' : '';
+        var n = Number(s.props) > 0 ? ' <span>· ' + num(s.props) + '</span>' : '';   // ‏"· 0" על קישור נראה ריק
         return '<a href="' + escapeHtml(path(d.city_slug, s.slug)) + '">' + escapeHtml(s.name) + n + '</a>';
       }).join('') + '</div></section>';
   }
@@ -719,9 +719,17 @@
       + '</nav>';
   }
 
+  /* הסדר של דף הבית (‏photosFirst ב-assets/property-card.js): מודעה עם תמונה לפני מודעה בלי,
+     ובתוך כל קבוצה הסדר של המסד. השרת והדפדפן מציירים מאותה רשימה (‏dataBlob), ולכן
+     הכרטיסים לא זזים; ובמיון במחיר או בחדש המיון היציב שומר את התמונה קודם בשוויון. */
   function catalog(d) {
-    if (Array.isArray(d.listings) && d.listings.length) return d.listings;
-    return Array.isArray(d.props) ? d.props : [];
+    var list = Array.isArray(d.listings) && d.listings.length ? d.listings : (Array.isArray(d.props) ? d.props : []);
+    var withPhoto = [], without = [];
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i];
+      (p && typeof p.image === 'string' && p.image.indexOf(IMG_HOST) === 0 ? withPhoto : without).push(p);
+    }
+    return withPhoto.concat(without);
   }
   function placeOn(p, d) {
     if (!p || typeof p !== 'object') return p;
