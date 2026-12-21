@@ -121,6 +121,23 @@ function serverRows(page) {
   check("מיון מחיר יורד: בלי מחיר בסוף", desc[desc.length - 1].price === 0 && desc[0].price === 2500000);
   check("מומלצים: מקודם ראשון", X.sortRows(ROWS, "rec")[0].is_promoted === true);
   check("שטח: הגדול ראשון", X.sortRows(ROWS, "size")[0].size_sqm === 200);
+  /* הסדר של דף הבית: מקודם, אחריו תמונה, ואז החדש; ב"חדש" התאריך קודם לתמונה */
+  const IMG = "https://obookujgolazrwycsiyn.supabase.co/storage/v1/object/public/property-images/x.jpg";
+  const P = [
+    { id: "old-photo", created_at: "2026-01-01", images: [IMG] },
+    { id: "new-bare", created_at: "2026-03-01", images: [] },
+    { id: "promo-bare", created_at: "2026-02-01", images: [], is_promoted: true },
+    { id: "mid-photo", created_at: "2026-02-15", images: [IMG] },
+    { id: "same-day-bare", created_at: "2026-02-15", images: ["http://other.example/x.jpg"] },
+  ];
+  const ids = (k) => X.sortRows(P, k).map((p) => p.id).join(",");
+  check("מומלצים: מקודם, תמונה, חדש", ids("rec") === "promo-bare,mid-photo,old-photo,new-bare,same-day-bare", ids("rec"));
+  check("חדש: התאריך, והתמונה שוברת שוויון", ids("new") === "new-bare,mid-photo,same-day-bare,promo-bare,old-photo", ids("new"));
+  /* השאילתה בשרת מחזירה לפי created_at.desc (‏queryParts), ו-render מסדר מחדש */
+  const S = globalThis.ShukSilo;
+  const ssr = S.render(S.pageOf("/afula/דירות-למכירה"), X.sortRows(P, "new").map((p) => ({ ...p, deal_type: "sale", city: "עפולה", price: 1000000, title: p.id })), {});
+  const order = [...ssr.matchAll(/property\?id=([\w-]+)/g)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i).join(",");
+  check("השרת מצייר באותו סדר כמו מומלצים", order.startsWith(ids("rec")), order);
 }
 
 {
