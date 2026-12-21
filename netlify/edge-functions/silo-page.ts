@@ -21,6 +21,9 @@
 import type { Config, Context } from "https://edge.netlify.com/v1/index.ts";
 import "../../assets/listing-media.js";
 import "../../assets/broker-areas.js";
+/* ‏הליבה והסרגל לפני silo-render.js: render() כותב את סרגל החיפוש בשרת. */
+import "../../assets/search-core.js";
+import "../../assets/listing-explorer.js";
 import "../../assets/silo-render.js";
 import { landingIndexable, liveMarketSlugs } from "./lib/indexability.ts";
 import { lastGoodKey, recall, remember, waitUntilOf } from "./lib/last-good.ts";

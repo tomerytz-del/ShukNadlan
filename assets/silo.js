@@ -73,6 +73,8 @@
     var view = S.withStock ? S.withStock(page, packed.rows, packed.extras) : page;
     box.innerHTML = S.render(view, packed.rows, packed.extras);
     box.setAttribute("data-ssr", "0");
+    /* ‏הסרגל נולד עכשיו, אחרי הטעינה - מחברים אותו */
+    if (window.ListingExplorer && window.ListingExplorer.mount) window.ListingExplorer.mount();
     var heroSection = document.getElementById("landHero");
     var compact = !!(S.isCommercial && S.isCommercial(page));
     if (heroSection && compact) heroSection.classList.add("land-hero--compact");
