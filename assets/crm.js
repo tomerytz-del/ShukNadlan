@@ -33189,7 +33189,7 @@ function adsStatusButton(type, obj, stats, inLearning){
       if (!ok) return;
       await adsCall('set_status', { object_type: type, object_id: obj.id, status: to });
       showToast(to === 'PAUSED' ? 'הושהה' : 'הופעל');
-      loadAdsReport();
+      adminPanelRun('dashPanelAds');   // בתור של הפאנל, כדי שבחירת תקופה באמצע לא תיבלע
     }catch(e){
       showToast(heErr(e), 5200);
     }finally{
@@ -33222,7 +33222,7 @@ function adsBudgetEditor(type, obj){
       if (!ok) { input.value = String(obj.daily_budget_ils); return; }
       await adsCall('set_budget', { object_type: type, object_id: obj.id, daily_budget: val });
       showToast('התקציב עודכן');
-      loadAdsReport();
+      adminPanelRun('dashPanelAds');
     }catch(e){
       showToast(heErr(e), 5200);
       input.value = String(obj.daily_budget_ils);
@@ -33976,7 +33976,7 @@ document.getElementById('adsSyncBtn')?.addEventListener('click', async (e)=>{
   try{
     const r = await adsCall('sync_insights', { days: 3 });
     showToast(r.ok === false ? 'הסנכרון הושלם חלקית' : 'הנתונים עודכנו ממטא');
-    loadAdsReport();
+    adminPanelRun('dashPanelAds');
   }catch(err){
     showToast(heErr(err), 5200);
   }finally{
