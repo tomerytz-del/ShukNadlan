@@ -118,7 +118,7 @@ import "../../assets/specialties.js";
 import "../../assets/agency-public.js";
 import { neighborhoodPublicName } from "../../supabase/functions/_shared/neighborhood-public.ts";
 import { lastGoodKey, recall, remember, waitUntilOf } from "./lib/last-good.ts";
-import { liveMarketSlugs, neighborhoodIndexable } from "./lib/indexability.ts";
+import { liveMarketSlugs, neighborhoodHasContent, neighborhoodIndexable } from "./lib/indexability.ts";
 import { registry } from "./lib/markets.ts";
 import "../../assets/air-living.js";
 import "../../assets/listing-title.js";
@@ -1134,9 +1134,9 @@ function hoodCardHtml(href: string, hood: string): string {
 }
 
 /* רק שכונה שיש לה דף שנכנס לאינדקס: ‏neighborhood_pages_public (שכונה עם מודעה
-   פעילה או חמש עסקאות), ושוק חי - אותו ‏neighborhoodIndexable כמו ב-sitemap ובדף
-   עצמו. כשל, timeout או "אין" - בלי כרטיס, והנכס יוצא כרגיל. */
-type HoodRow = { name?: string; city_slug?: string; slug?: string; props?: number };
+   פעילה, חמש עסקאות, או תוכן מאושר), ושוק חי - אותו ‏neighborhoodIndexable כמו
+   ב-sitemap ובדף עצמו. כשל, timeout או "אין" - בלי כרטיס, והנכס יוצא כרגיל. */
+type HoodRow = { name?: string; city_slug?: string; slug?: string; props?: number; content?: boolean };
 
 /* השם והעיר שלפיהם מחפשים את דף השכונה. null - אין מה לחפש. */
 function hoodLookup(p: Record<string, unknown>): { hood: string; city: string } | null {
@@ -1150,7 +1150,7 @@ async function hoodRowLegacy(p: Record<string, unknown>): Promise<HoodRow | null
   if (!key) return null;
   const got = await sbFetch(
     `rpc/neighborhood_pages_public?name=eq.${encodeURIComponent(key.hood)}` +
-      `&city=eq.${encodeURIComponent(key.city)}&select=city_slug,slug,props&limit=1`,
+      `&city=eq.${encodeURIComponent(key.city)}&limit=1`,
   );
   return got.kind === "row" ? got.row as HoodRow : null;
 }
@@ -1163,7 +1163,12 @@ function hoodCard(p: Record<string, unknown>, row: HoodRow | null): string {
   const market = reg && Number.isFinite(lat) && Number.isFinite(lng) && p.lat != null && p.lng != null
     ? reg.locate(lat, lng, true) // אותה צורה כמו renderHoodCard בדפדפן: רק שוק חי
     : null;
-  if (!neighborhoodIndexable(Number(row.props || 0), market?.slug || "", liveMarketSlugs())) return "";
+  if (!neighborhoodIndexable(
+    Number(row.props || 0),
+    market?.slug || "",
+    liveMarketSlugs(),
+    neighborhoodHasContent(row),
+  )) return "";
   return hoodCardHtml(`/n/${encodeURIComponent(row.city_slug)}/${encodeURIComponent(row.slug)}`, key.hood);
 }
 

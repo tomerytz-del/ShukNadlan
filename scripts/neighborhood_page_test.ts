@@ -7,7 +7,8 @@
        מקודד מהכתובת.
      ‏· שכונה, המסד נכשל → 503, canonical של השכונה בכל זאת, בלי noindex, no-store.
      ‏· שכונה שאינה קיימת (המסד ענה null) → ‏404 ו-noindex, בלי מטמון.
-     ‏· דף דל (בלי נכסים ומתחת ל-5 עסקאות) → ‏200, ‏noindex, אבל ממולא.
+     ‏· דף דל (בלי נכסים, בלי תיאור מאושר ובלי מדריך) → ‏200, ‏noindex, אבל ממולא.
+     ‏· אפס מודעות עם תיאור מאושר או מדריך → ‏200 בלי noindex.
      ‏· כתובת לא תקינה → 404 ו-noindex, בלי קריאה למסד.
      ‏· שם עם ‎</script>‎ אינו סוגר תגית; תמונה מכתובת זרה אינה נכנסת.
 
@@ -276,18 +277,52 @@ resetLastGood();
   check("תשובה שאינה אובייקט: 503 בלי noindex", res.status === 503 && !html.includes("noindex"));
 }
 {
-  const thin = { ...HOOD, props_active: 0, props: [], deals: 3, median_price: null, median_ppsqm: null };
+  const thin = { ...HOOD, about: null, props_active: 0, props: [], deals: 3, median_price: null, median_ppsqm: null };
   const res = await run(URL_HOOD, 200, thin);
   const html = await res.text();
   check("דף דל: 200, ממולא ו-noindex", res.status === 200 && html.includes('data-ssr="1"') && html.includes("noindex"));
   check("דף דל: נשמר במטמון", (res.headers.get("Netlify-CDN-Cache-Control") || "").includes("max-age=3600"));
 }
 {
-  const empty = { ...HOOD, props_active: 0, props: [], deals: 20 };
+  const empty = { ...HOOD, about: null, props_active: 0, props: [], deals: 20 };
   const res = await run(URL_HOOD, 200, empty);
   const html = await res.text();
-  check("בלי מודעות: 200 ו-noindex גם עם עסקאות", res.status === 200 && html.includes("noindex")
+  check("בלי מודעות ובלי תוכן: 200 ו-noindex גם עם עסקאות", res.status === 200 && html.includes("noindex")
     && res.headers.get("X-Robots-Tag") === "noindex, follow");
+}
+{
+  const written = { ...HOOD, props_active: 0, props: [], deals: 20 };
+  const res = await run(URL_HOOD, 200, written);
+  const html = await res.text();
+  check("בלי מודעות עם תיאור מאושר: 200 בלי noindex", res.status === 200
+    && html.includes('data-ssr="1"') && !html.includes("noindex")
+    && !res.headers.get("X-Robots-Tag"));
+}
+{
+  const flagged = { ...HOOD, about: null, content: true, props_active: 0, props: [], deals: 0 };
+  const res = await run(URL_HOOD, 200, flagged);
+  const html = await res.text();
+  check("בלי מודעות עם דגל content: 200 בלי noindex", res.status === 200
+    && html.includes('data-ssr="1"') && !html.includes("noindex"));
+}
+{
+  resetLastGood();
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("articles_public")) {
+      return new Response(JSON.stringify([{
+        slug: "מדריך-שכונת-גבעת-המורה-בעפולה-נוף-יער-וקהילה-על-ההר",
+        title: "מדריך שכונת גבעת המורה בעפולה",
+      }]), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({
+      ...HOOD, about: null, props_active: 0, props: [], deals: 0,
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const res = await handler(new Request(URL_HOOD), context());
+  const html = await res.text();
+  check("בלי מודעות עם מדריך מפורסם: 200 בלי noindex", res.status === 200
+    && html.includes('data-ssr="1"') && html.includes('class="hood-guide-link"') && !html.includes("noindex"));
 }
 {
   const away = { ...HOOD, market_slug: "haifa-krayot", city: "חיפה", city_slug: "haifa" };

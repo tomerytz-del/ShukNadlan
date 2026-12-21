@@ -8,8 +8,9 @@
 
    מה נבדק:
      · שכונה עם מודעה פעילה בשוק חי - הקישור ב-HTML, והכרטיס נחשף (בלי hidden).
-     · שכונה בלי מודעה, שוק שאינו חי, אין שורה, שגיאת מסד, וכתובת בלי
+     · שכונה בלי מודעה ובלי תוכן, שוק שאינו חי, אין שורה, שגיאת מסד, וכתובת בלי
        שכונה - הכרטיס נשאר מוסתר וריק, והנכס עצמו יוצא כרגיל (canonical).
+     · שכונה בלי מודעה עם תוכן מאושר - הכרטיס נחשף, כמו הדף שנכנס לאינדקס.
      · המבנה בשרת זהה ל-renderHoodCard ב-assets/property.js (אותן מחרוזות).
 
    הרצה:
@@ -65,6 +66,7 @@ const HOOD_OK = { status: 200, body: { city_slug: "afula", slug: "גבעת-המ�
 const CASES: Case[] = [
   { name: "שכונה עם מודעה פעילה בשוק חי", hood: HOOD_OK, card: true },
   { name: "שכונה בלי מודעה פעילה (props 0)", hood: { status: 200, body: { city_slug: "afula", slug: "גבעת-המורה", props: 0 } }, card: false },
+  { name: "שכונה בלי מודעה עם תוכן מאושר", hood: { status: 200, body: { city_slug: "afula", slug: "גבעת-המורה", props: 0, content: true } }, card: true },
   { name: "אין שורה לשכונה (406)", hood: { status: 406, body: { code: "PGRST116" } }, card: false },
   { name: "שגיאת מסד (500) - הנכס יוצא כרגיל", hood: { status: 500, body: {} }, card: false },
   { name: "נכס בשוק שאינו חי (אשדוד)", property: { ...PROPERTY, city: "אשדוד", city_id: "ashdod", lat: "31.80", lng: "34.65" }, hood: HOOD_OK, card: false },
