@@ -28,7 +28,7 @@ const fn = src.slice(src.indexOf("async function maybeWelcomeAfterLogin"));
 const body = fn.slice(0, fn.indexOf("\n}\n"));
 ok("האימות נבדק לפי user_id ובחלון זמן", body.includes('.eq("user_id", agent.user_id)') && body.includes('.gt("verified_at"'));
 ok("ההודעה נכנסת להיסטוריה", body.includes("appendOpsHistory([], text, LOGIN_WELCOME_HISTORY_NOTE)"));
-ok("שליחה שנכשלה מורידה את השורה", /if \(!\(await reply\(from, text, agent\.id\)\)\)[\s\S]{0,300}\.delete\(\)/.test(body));
+ok("שליחה שנכשלה מורידה את השורה", /if \(!\(await sendReply\(from, text, agent\.id\)\)\)[\s\S]{0,300}\.delete\(\)/.test(body));
 ok("היכרות שלא יצאה אינה נספרת", /async function assistantIntroduced[\s\S]{0,400}\.is\("error", null\)/.test(src));
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }

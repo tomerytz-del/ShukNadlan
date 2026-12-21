@@ -746,6 +746,16 @@ async function reply(
   raw: string,
   agentId: string | null,
   opts?: { keepUrls?: boolean; contactName?: string; customer?: boolean },
+): Promise<void> {
+  await sendReply(to, raw, agentId, opts);
+}
+
+/** ‏`reply`, ומחזירה האם ההודעה יצאה. ‏`reply` נשארת void: היא מועברת כקולבק לטיפוסים כאלה. */
+async function sendReply(
+  to: string,
+  raw: string,
+  agentId: string | null,
+  opts?: { keepUrls?: boolean; contactName?: string; customer?: boolean },
 ): Promise<boolean> {
   // היומן רושם את מה שיצא בפועל, לא את מה שהמודל כתב. אחרת בדיקה ביומן
   // הייתה מראה מקף ארוך שהסוכן/ת מעולם לא קיבל/ה.
@@ -1948,7 +1958,7 @@ async function maybeWelcomeAfterLogin(from: string, nonce: string): Promise<void
       .select("agent_id");
     if (insErr) console.error("login welcome: conversation insert failed", insErr.code);
     if (insErr || !created?.length) return;
-    if (!(await reply(from, text, agent.id))) {
+    if (!(await sendReply(from, text, agent.id))) {
       // לא יצאה: השורה יורדת, כדי שהכניסה הבאה תנסה שוב ושהחיבור לא ייספר.
       const { error: delErr } = await supabase.from("whatsapp_conversations")
         .delete().eq("agent_id", agent.id).eq("history_version", 0);
