@@ -529,20 +529,22 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       הנכסים, הלידים והלקוחות הרשומים על שמך יעברו למשרד הזה ברגע שייפתח.
       המסלול ויתרת הארנק שלך ממשיכים כמו שהם.
     </div>
-    <div class="field"><label for="caAgencyName">שם המשרד</label><input type="text" id="caAgencyName" required placeholder="לדוגמה: אלפא נדל״ן"></div>
-    <!-- ‏כתובת מלאה ואזורים להצגה - כמו ב-agency-signup.html. אין בחירת עיר:
-         השרת גוזר אותה מהכתובת (_shared/agency-city.ts), והאזורים נשמרים
-         ב-service_markets של המנהל/ת (assets/agency-markets.js). -->
+    <!-- ‏כמו ב-agency-signup.html: השם קודם, שם המשרד ממולא ממנו
+         (‏caPrefillAgencyName ב-assets/crm.js), ואזורים להצגה. **כתובת המשרד
+         ירדה** (21.12.2026, docs/onboarding-redesign.md): העיר מגיעה מהנכס
+         הראשון, והאזורים נשמרים ב-service_markets של המנהל/ת
+         (assets/agency-markets.js). -->
+    <div class="field"><label for="caManagerName">השם המלא שלך</label><input type="text" id="caManagerName" required autocomplete="name"></div>
     <div class="field">
-      <label for="caAgencyAddress">כתובת המשרד המלאה</label>
-      <input type="text" id="caAgencyAddress" required maxlength="160" placeholder="רחוב, מספר ועיר - לדוגמה: הרצל 24, עפולה" autocomplete="street-address">
+      <label for="caAgencyName">שם המשרד כפי שיופיע באתר</label>
+      <input type="text" id="caAgencyName" required placeholder="לדוגמה: אלפא נדל״ן" autocomplete="organization">
+      <div class="micro">אפשר להשאיר כמו שהוא ולשנות אחר כך</div>
     </div>
     <div class="field">
       <label>באילו אזורים להציג את המשרד?</label>
       <div id="caAgencyMarkets"></div>
       <div class="micro">אפשר לבחור כמה אזורים, ולשנות אחר כך בפרופיל</div>
     </div>
-    <div class="field"><label for="caManagerName">השם המלא שלך</label><input type="text" id="caManagerName" required></div>
     <!-- הנייד - המספר שגבריאלה מזהה, כמו ב-agency-signup.html. ‏ת.ז. ירדה
          מכאן: היא נשאלת בפתיחת ההסכם הראשון (openAgreementWizard). -->
     <div class="field">
@@ -559,9 +561,15 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <div id="caTierField" class="promo-tag">
       🎁 <b>חודשיים Elite ללא תשלום</b> - ללא התחייבות וללא פרטי אשראי
     </div>
+    <!-- תקציר הקוד האתי - אותו נוסח ב-agency-signup.html וב-ETHICS_SUMMARY -->
+    <ul class="ethics-clauses ethics-summary" style="margin-bottom:10px">
+      <li>שקיפות מלאה ללקוח - בלי הסתרת מידע מהותי</li>
+      <li>דיוק בפרסום - בלי מודעות פיתיון ובלי נכס ללא הרשאה</li>
+      <li>שיתופי פעולה פתוחים עם יועצים ומשרדים אחרים</li>
+    </ul>
     <div class="ethics-consent" style="margin-bottom:12px">
       <input type="checkbox" id="caEthicsConsent">
-      <label for="caEthicsConsent">קראתי ומאשר/ת את <a href="/terms" target="_blank" rel="noopener" style="color:var(--teal);font-weight:700">תנאי השימוש</a> ו<a href="/ethics-code" target="_blank" rel="noopener" style="color:var(--teal);font-weight:700">קוד האתיקה</a> של המערכת</label>
+      <label for="caEthicsConsent">קראתי ומאשר/ת את <a href="/terms" target="_blank" rel="noopener" style="color:var(--teal);font-weight:700">תנאי השימוש</a> ואת <a href="/ethics-code" target="_blank" rel="noopener" style="color:var(--teal);font-weight:700">עשרת סעיפי הקוד האתי</a></label>
     </div>
     <button type="button" class="btn btn-gold btn-block" id="createAgencyBtn" style="font-size:1.05rem">יוצאים לדרך 🚀</button>
     <div id="createAgencyFeedback" style="font-size:.82rem;text-align:center;margin-top:10px;min-height:1.2em"></div>
@@ -619,7 +627,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         </p>
       </div>
     </div>
-    <ol class="ethics-clauses" id="gateClauses" style="margin-bottom:12px"></ol>
+    <ul class="ethics-clauses ethics-summary" id="gateClauses" style="margin-bottom:12px"></ul>
     <a class="ethics-link" href="/ethics-code" target="_blank" rel="noopener">קריאת נוסח הקוד המלא ←</a>
     <div class="ethics-consent" style="margin-bottom:12px">
       <input type="checkbox" id="gateConsent">
@@ -3020,14 +3028,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .ethics-state.is-pending .es-pill{background:var(--gold-tint);color:var(--gold-dark)}
   .ethics-state.is-revoked .es-pill{background:var(--gold-tint);color:var(--gold-dark)}
 
-  /* עשרת הסעיפים מוצגים במלואם ולא בגלילה פנימית: זו חתימה על התחייבות,
-     ורשימה חתוכה באמצע היא בדיוק ההפך ממה שהסעיף על שקיפות דורש */
+  /* ‏בשער ובטופס הפתיחה מוצג תקציר של שלושה סעיפים (‏.ethics-summary, ‏✓ ולא
+     מספור, כי הם לא שלושת הראשונים), והנוסח המלא בקישור שמעליו התיבה
+     "קראתי את עשרת הסעיפים". החלטת תומר, docs/onboarding-redesign.md. */
   .ethics-clauses{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px;counter-reset:ec}
   .ethics-clauses li{counter-increment:ec;position:relative;padding-inline-end:26px;
     font-size:.79rem;color:var(--ink-soft);line-height:1.45}
   .ethics-clauses li::before{content:counter(ec);position:absolute;inset-inline-end:0;top:1px;
     width:19px;height:19px;border-radius:6px;display:grid;place-items:center;
     background:var(--teal-tint);color:var(--teal-dark);font-size:.64rem;font-weight:800}
+  .ethics-summary li::before{content:'✓'}
   .ethics-consent{display:flex;align-items:flex-start;gap:9px;background:var(--paper);
     border:1px solid var(--line);border-radius:var(--radius-sm);padding:11px 12px;margin-bottom:10px}
   .ethics-consent input{margin:2px 0 0;width:17px;height:17px;flex:0 0 auto;accent-color:var(--teal)}
