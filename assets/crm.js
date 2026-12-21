@@ -996,8 +996,10 @@ function renderInvitePreview(banner){
     if (p.status === 'valid'){
       const who = p.first_name ? p.first_name + ', ' : '';
       const office = p.agency_name || 'המשרד';
+      // לוגו רק מכתובת https (כמו httpsOnly בכרטיס המשרד): הערך הוקלד במסך המיתוג
+      const logo = /^https:\/\//i.test(p.agency_logo || '') ? p.agency_logo : '';
       banner.innerHTML =
-        (p.agency_logo ? `<img src="${escapeHtml(p.agency_logo)}" alt="" style="max-height:40px;max-width:140px;display:block;margin:0 auto 6px">` : '') +
+        (logo ? `<img src="${escapeHtml(logo)}" alt="" style="max-height:40px;max-width:140px;display:block;margin:0 auto 6px">` : '') +
         `<b style="display:block;font-size:.98rem;color:var(--ink)">${escapeHtml(who + office)} מחכה לך</b>` +
         (p.email_hint
           ? `ההזמנה נשלחה לכתובת <bdi dir="ltr"><b>${escapeHtml(p.email_hint)}</b></bdi>. כדאי להיכנס או ליצור חשבון עם הכתובת הזו, והחיבור למשרד ייעשה אוטומטית.`
