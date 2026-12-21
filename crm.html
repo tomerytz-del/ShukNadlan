@@ -4695,7 +4695,34 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .onb2-skip:disabled{opacity:.5}
   .onb2-step.is-skipped .onb2-mark{border-style:dashed}
   .onb2-step.is-skipped .onb2-step-body b{color:var(--nv-muted)}
+
+  /* כרטיס "הצעד הבא" (21.12.2026, docs/onboarding-redesign.md): צעד אחד גלוי
+     במקום המדריך המלא, חלון הברכה, כרטיס הרישיון והגיליון במובייל. אותו רכיב
+     בכל רוחב. כרטיס הרישיון מוסתר מתחתיו (is-under-onb) עד שמבקשים אותו. */
+  .lh-card.is-under-onb{display:none}
+  /* המסגרת והצל של .onb2-next; כאן רק הפריסה */
+  .onbn{display:flex;flex-direction:column;gap:8px}
+  .onbn-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .onbn-kicker{font-size:.8rem;font-weight:800;color:var(--nv-accent-ink);line-height:1.4}
+  .onbn-tools{display:flex;gap:4px;flex-shrink:0}
+  .onbn-later{min-height:32px;padding:0 10px;border:1px solid var(--nv-line);border-radius:10px;background:#fff;color:var(--nv-ink);font-size:.8rem;font-weight:700}
+  .onbn-x{width:32px;height:32px;border:0;border-radius:10px;background:transparent;color:var(--nv-muted);font-size:.9rem}
+  .onbn-later:hover,.onbn-x:hover{background:var(--nv-ground)}
+  .onbn-bar{display:flex;gap:4px}
+  .onbn-bar i{flex:1;height:5px;border-radius:3px;background:#E3E8F2}
+  .onbn-bar i.is-done{background:var(--nv-accent)}
+  .onbn h2{margin:2px 0 0;font-family:inherit;font-size:1.15rem;font-weight:800;color:var(--nv-ink)}
+  .onbn-why{margin:0 0 4px;font-size:.9rem;line-height:1.55;color:#4A5468}
+  .onbn-first{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-top:4px;
+              padding:8px 12px;border-radius:12px;background:#E6F4EC;color:#166534;font-size:.86rem;font-weight:800}
+  .onb2.is-compact .onbn{flex-direction:row;align-items:center;justify-content:space-between;padding:10px 14px}
+  .onbn-line{min-width:0;font-size:.88rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .onbn-open{flex-shrink:0;min-height:34px;padding:0 14px;border:0;border-radius:10px;background:var(--nv-accent);color:#fff;font-size:.84rem;font-weight:800}
+  .onbn-later:focus-visible,.onbn-x:focus-visible,.onbn-open:focus-visible{outline:2px solid #6E9BFF;outline-offset:2px}
   @media(max-width:600px){
+    .onbn{padding:14px}
+    .onbn .onb2-acts{flex-direction:column;align-items:stretch}
+    .onbn .onb2-go,.onbn .onb2-alt{width:100%}
     .onb2-hero{padding:14px 14px 20px;gap:12px}
     .onb2-ring{width:60px;height:60px}
     .onb2-hero h2{font-size:1.05rem}
