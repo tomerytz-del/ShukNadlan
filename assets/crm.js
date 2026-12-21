@@ -1591,8 +1591,7 @@ async function showMfaChallenge(status){
    גם אימות הכניסה וגם החיבור לגבריאלה (docs/onboarding-redesign.md, שלב 2).
    בכל כניסה אחרת - "אימות כניסה" כמו תמיד. */
 function mfaSignupMode(){
-  let signup = false;
-  try { signup = sessionStorage.getItem(WELCOME_KEY) === '1'; } catch(_){ }
+  const signup = welcomePending();
   document.getElementById('mfaSteps').hidden = !signup;
   document.getElementById('mfaSignupNote').hidden = !signup;
   document.getElementById('mfaTitle').textContent = signup ? 'חיבור גבריאלה' : 'אימות כניסה';
@@ -2607,13 +2606,18 @@ const WELCOME_KEY = 'shuknadlan.welcome';
 function markWelcome(){
   try { sessionStorage.setItem(WELCOME_KEY, '1'); } catch(_){ /* גלישה פרטית - בלי החלון */ }
 }
+/* הדגל דלוק ועוד לא נלקח - גם מסך האימות קורא אותו (mfaSignupMode) */
+function welcomePending(){
+  try { return sessionStorage.getItem(WELCOME_KEY) === '1'; } catch(_){ return false; }
+}
 
 /* הדגל נלקח בעלייה (maybeShowWelcome), והברכה מחכה למדריך ההתחלה: כשיש
    כרטיס "הצעד הבא" היא נכתבת בראשו (onbWelcomeSettle ב-crm-onboarding.js),
    ורק בלעדיו נפתח החלון - שכבת הכוונה אחת על המסך (docs/onboarding-redesign.md). */
 let welcomeDue = false;
 function maybeShowWelcome(){
-  try { welcomeDue = sessionStorage.getItem(WELCOME_KEY) === '1'; sessionStorage.removeItem(WELCOME_KEY); } catch(_){ }
+  welcomeDue = welcomePending();
+  try { sessionStorage.removeItem(WELCOME_KEY); } catch(_){ }
   if (welcomeDue) onbStep('signup_login_done');
 }
 /* פעם אחת: מי שלוקח/ת את הברכה מחליט/ה איפה היא מוצגת */
