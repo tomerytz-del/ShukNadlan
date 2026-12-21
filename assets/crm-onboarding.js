@@ -511,6 +511,8 @@ function renderNextCard(box, s, m, compact){
   const bar = stage && stage.key === 'live'
     ? `<div class="onbn-bar" aria-hidden="true">${liveSteps.map(x => `<i class="${x.isDone ? 'is-done' : ''}"></i>`).join('')}</div>` : '';
   const first = !live || live.allDone ? props.live : null;
+  // הכרטיס מציג רק את הצעד הבא, ולכן צעד שדולג נעלם ממנו. כאן אפשר להחזיר אותו.
+  const skipped = m.stages.flatMap(st => st.steps).filter(x => x.isSkipped);
   box.innerHTML = `<div class="onb2-next onbn">
       <div class="onbn-top">
         <span class="onbn-kicker">${escapeHtml(welcome + kicker)}</span>
@@ -525,6 +527,8 @@ function renderNextCard(box, s, m, compact){
       <div id="onbNextActs"></div>
       ${first ? `<div class="onbn-first"><span>🎉 הנכס הראשון שלך באוויר</span>
         <button type="button" class="onb2-link" id="onbShareFirst">שיתוף הנכס ←</button></div>` : ''}
+      ${skipped.length ? `<div class="onbn-skipped"><span>דילגת על:</span>${skipped.map(x =>
+        `<button type="button" class="onb2-skip" data-onb-skip="${escapeHtml(x.key)}" data-onb-skip-on="0" title="להחזיר את הצעד למדריך">↩ ${escapeHtml(x.title)}</button>`).join('')}</div>` : ''}
     </div>`;
   if (step) box.querySelector('#onbNextActs').replaceWith(onbStepButtons(step, true));
   else box.querySelector('#onbNextActs').remove();
@@ -571,7 +575,7 @@ async function onbSetSkip(key, skip, btn){
     }
     const sk = e.target.closest('[data-onb-skip]');
     if (sk){
-      onbSetSkip(sk.dataset.onbSkip, true, sk);
+      onbSetSkip(sk.dataset.onbSkip, sk.dataset.onbSkipOn !== '0', sk);
       return;
     }
     /* הסתרה היא בקשה להפסיק, ולא רק להעלים כרטיס: אותה חותמת במסד סוגרת
