@@ -115,7 +115,7 @@ select case when founder then 'founder' else 'invitee/other' end as cohort, coun
 | 2. קיצור הטופס | בשני הטפסים: השם ראשון, שם המשרד ממולא ממנו, הכתובת ירדה, האזורים נשארו. טופס הצילום יצא מ-`agency-signup.html`. ‏`agency-signup` / `create-own-agency` לא השתנו - הכתובת הייתה בהם רשות. ‏`agency_no_city` בסוכן התפעולי סופר מעכשיו רק משרד עם נכס |
 | 3. קוד אתי | תקציר של שלוש שורות וקישור, בשני הטפסים ובשער המוזמנים. במסלול המוזמנים הרישיון והקוד כבר היו מסך אחד (`needs_license`) |
 | 4. SMTP | הוראות לתומר: `docs/auth-smtp.md` |
-| 5. כשל שקט | `20280509090000_invitation_send_alert.sql`: התראה למנהל/ת הפלטפורמה על כל ניסיון שליחה שנכשל |
+| 5. כשל שקט | `20280511090000_invitation_send_alert.sql`: התראה למנהל/ת הפלטפורמה על כל ניסיון שליחה שנכשל |
 | 6. משפך | `onboarding_step` עם `step`; ייבוא ל-GTM ב-`docs/gtm-onboarding-funnel-import.json`, ממתין לייבוא ולפרסום |
 
 ## מצב שלב 2 (21.12.2026)
