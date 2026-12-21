@@ -47,10 +47,10 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 | `pwa_install_result` | תשובת המשתמש/ת לדיאלוג ההתקנה של המערכת | `outcome`: ‏`accepted` \| `dismissed` |
 | `pwa_help_open` | נפתח הסבר ההוספה הידנית (אייפון, מק) | `mode` |
 | `pwa_installed` | הדפדפן דיווח שההתקנה הושלמה | — |
-| `profile_nudge_shown` | גיליון השלמת פרטים עלה ב-CRM (מובייל או אפליקציה), פעם בביקור | `nudge_item`: מזהה הפריט מהמדריך (`photo`, `license`, `areas`, `phone`, `property`, `logo`, `bio`, `whatsapp`, `client`, `calendar`, `prefs`, `about`, `invite`) |
-| `profile_nudge_completed_click` | לחיצה על הכפתור הראשי בגיליון, שמעבירה לשדה | `nudge_item` |
-| `profile_nudge_later` | "אעדכן אחר כך" | `nudge_item` |
-| `profile_nudge_dismissed` | סגירה ב-X, ב-Esc או בלחיצה על הרקע | `nudge_item` |
+| `profile_nudge_shown` | **הוסר 21.12.2026** (הגיליון במובייל ירד; הטריגר ממתין למחיקה ב-GTM). גיליון השלמת פרטים עלה ב-CRM (מובייל או אפליקציה), פעם בביקור | `nudge_item`: מזהה הפריט מהמדריך (`photo`, `license`, `areas`, `phone`, `property`, `logo`, `bio`, `whatsapp`, `client`, `calendar`, `prefs`, `about`, `invite`) |
+| `profile_nudge_completed_click` | **הוסר 21.12.2026** (הגיליון במובייל ירד; הטריגר ממתין למחיקה ב-GTM). לחיצה על הכפתור הראשי בגיליון, שמעבירה לשדה | `nudge_item` |
+| `profile_nudge_later` | **הוסר 21.12.2026** (הגיליון במובייל ירד; הטריגר ממתין למחיקה ב-GTM). "אעדכן אחר כך" | `nudge_item` |
+| `profile_nudge_dismissed` | **הוסר 21.12.2026** (הגיליון במובייל ירד; הטריגר ממתין למחיקה ב-GTM). סגירה ב-X, ב-Esc או בלחיצה על הרקע | `nudge_item` |
 | `crm_lead_call` | חיוג לליד מכפתור "חיוג" בכרטיס הרשימה או ב"לחזור אליהם קודם", בלי לפתוח את הכרטיס | — |
 | `crm_lead_whatsapp` | וואטסאפ לליד מאותם כפתורים | — |
 | `crm_lead_handled` | "טופל" על ליד חדש (השלב עובר ל"נוצר קשר ראשוני") | — |
@@ -114,7 +114,7 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 אבל אינם נדרכים, כי אינם דוחפים אף אחד משני האירועים. אירוע שנדחף בלי בקשה שקדמה לו
 מקבל UUID חדש (‏`ShukVisitAttr.eventId()`). ‏`shukTrack` לעולם אינו זורק.
 
-הגיליון ב-CRM (`assets/crm-profile-nudge.js`) דוחף את ארבעת אירועי
+הגיליון ב-CRM (`assets/crm-profile-nudge.js`, הוסר 21.12.2026) דחף את ארבעת אירועי
 `profile_nudge_*`. הדף אינו טוען את `events.js` (סוכן/ת שפונה ללקוח/ה
 שלו/ה אינה פנייה של גולש/ת), ולכן כש-`shukTrack` אינו קיים אותה דחיפה
 יוצאת ישר ל-`dataLayer`, עם `event`, `page_type` ו-`nudge_item`. אין

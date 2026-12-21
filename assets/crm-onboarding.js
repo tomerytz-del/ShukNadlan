@@ -44,12 +44,6 @@ const ONB_STEP_DEFS = {
     cta: 'העלאת אישור רישיון', run: () => onbLicenseAppeal(),
     alt: 'תיקון מספר הרישיון', altRun: () => onbLicenseFix(),
     done: s => s.license_done },
-  bio: {
-    title: 'תמונה, משפט עליך ואזורי שירות', min: 3, acc: 'accProfile',
-    hint: 'מה שגולש/ת רואה לפני שמחליט/ה להתקשר',
-    why: 'פרופיל עם תמונה ותיאור קצר נראה אמין, ואזורי השירות קובעים באילו ערים ושכונות הדף והמודעות שלך יופיעו.',
-    cta: 'השלמת הפרופיל', run: () => gotoSection('accProfile', onbBioFocus()),
-    done: s => s.bio_done },
   property: {
     title: 'העלאת הנכס הראשון', min: 4, acc: 'accProperties',
     hint: 'מהטופס, או בהודעה לגבריאלה בוואטסאפ',
@@ -148,11 +142,6 @@ const ONB_STAGES_NEXT = [
   { key:'extra', title:'להתבלט',       tag:'רשות',  optional:true, steps:['cover', 'review', 'office', 'invite'] },
 ];
 
-const ONB_STAGES = [
-  { key:'live',  title:'להופיע באתר',  tag:'דחוף',  steps:['license', 'bio', 'property'] },
-  { key:'work',  title:'להתחיל לעבוד', tag:'השבוע', steps:['whatsapp', 'client', 'calendar', 'prefs'] },
-  { key:'extra', title:'להתבלט',       tag:'רשות',  optional:true, steps:['cover', 'review', 'office', 'invite'] },
-];
 /* מנהל/ת שאינו/ה סוכן/ת פעיל/ה: רק המשרד */
 const ONB_STAGES_OFFICE = [
   { key:'office', title:'המשרד שלך', tag:'דחוף', steps:['office', 'invite'] },
@@ -167,14 +156,11 @@ let onboardLastLoad = 0;
 function onbState(){ return onboardState || {}; }
 function onboardingLive(){ return !!onboardState; }
 
-/* המסד של שלב 2 (20280510090000) מחזיר areas_done. בלעדיו - המדריך הישן. */
-function onbIsV2(s){ return s.areas_done !== undefined; }
-
-/* כרטיס "הצעד הבא" ולא המדריך המלא: סוכן/ת, במסד החדש. מנהל/ת שאינו/ה
-   סוכן/ת פעיל/ה נשאר/ת במדריך של המשרד. */
+/* כרטיס "הצעד הבא" ולא המדריך המלא: לכל סוכן/ת. המדריך המלא נשאר רק
+   למנהל/ת שאינו/ה סוכן/ת פעיל/ה (צעדי המשרד). */
 function onbNextCardOn(){
   const s = onboardState;
-  return !!s && !s.just_finished && onbIsV2(s) && s.agent_steps !== false;
+  return !!s && !s.just_finished && s.agent_steps !== false;
 }
 
 async function loadOnboarding(){
@@ -196,8 +182,6 @@ async function loadOnboarding(){
     }
     onbWelcomeSettle();
     renderOnboarding();
-    /* גיליון אחד במובייל על הפריט החסר הבא (הוא עצמו שותק כשכרטיס "הצעד הבא" מוצג) */
-    if (typeof profileNudgeSchedule === 'function') profileNudgeSchedule();
   } finally {
     // בכל יציאה, גם בלי הכרטיס: הברכה מוצגת פעם אחת, בכרטיס או בחלון
     onbWelcomeSettle();
@@ -262,21 +246,12 @@ function onbLicenseFix(){
   card.scrollIntoView({ behavior:'smooth', block:'start' });
 }
 
-/* בפרופיל: לשדה הראשון שחסר */
-function onbBioFocus(){
-  const a = currentAgent || {};
-  if (!String(a.photo_url || '').trim()) return undefined;
-  if (String(a.bio || '').trim().length < 20) return 'pfBio';
-  return 'pfMarkets';
-}
-
 /* ---------- החישוב ---------- */
 function onbModel(s){
   // ‏skippable חסר בחלון שבין עליית האתר למיגרציה: אז אין דילוג בכלל
   const skippable = Array.isArray(s.skippable) ? s.skippable : [];
   const skipped = Array.isArray(s.skipped) ? s.skipped : [];
-  const defs = s.agent_steps === false ? ONB_STAGES_OFFICE
-    : onbIsV2(s) ? ONB_STAGES_NEXT : ONB_STAGES;
+  const defs = s.agent_steps === false ? ONB_STAGES_OFFICE : ONB_STAGES_NEXT;
   const stages = defs.map(st => {
     const steps = st.steps
       .map(key => Object.assign({ key }, ONB_STEP_DEFS[key]))
@@ -320,19 +295,10 @@ function onbRing(done, total){
     <span><b>${done}/${total}</b><small>צעדים</small></span></div>`;
 }
 
-function onbHeroText(m, s){
-  if (s.agent_steps === false){
-    return { title: m.done >= m.total ? 'המשרד מוכן' : 'בוא/י נכין את המשרד',
-             sub: 'מנהל/ת שאינו/ה סוכן/ת פעיל/ה: רק מה שהמשרד צריך כדי להופיע ולגדול.' };
-  }
-  // הספירות מהמודל ולא קבועות: צעד שדולג או ננעל במסלול יורד גם מהמשפט, כמו מהטבעת
-  const left = key => (m.stages.find(st => st.key === key) || {}).left || 0;
-  const nLive = left('live'), nWork = left('work');
-  const work = ' כדי שהמערכת תעבוד בשבילך.';
-  if (m.done >= m.total) return { title:'מוכנים! את/ה באוויר והמערכת עובדת בשבילך', sub:'מכאן אפשר להתבלט עם הצעדים שבסוף הרשימה.' };
-  if (!nLive) return { title:'את/ה באתר. עכשיו נכין את המערכת לעבודה', sub:'עוד ' + onbCount(nWork) + work };
-  return { title:'בוא/י נעלה אותך לאוויר',
-    sub: onbCount(nLive) + ' כדי שגולשים יראו אותך ואת הנכסים שלך' + (nWork ? ', ועוד ' + onbNum(nWork) + work : '.') };
+/* המדריך המלא מוצג רק למנהל/ת שאינו/ה סוכן/ת פעיל/ה (onbNextCardOn) */
+function onbHeroText(m){
+  return { title: m.done >= m.total ? 'המשרד מוכן' : 'בוא/י נכין את המשרד',
+           sub: 'מנהל/ת שאינו/ה סוכן/ת פעיל/ה: רק מה שהמשרד צריך כדי להופיע ולגדול.' };
 }
 
 /* "צעד" זכר: שלושה צעדים, ועוד ארבעה */
@@ -394,35 +360,6 @@ function onbSkipButton(step, skip){
   return b;
 }
 
-/* "כך רואים אותך באתר": רק מה שכבר בזיכרון (currentAgent, myPropertyRows),
-   בלי שאילתה. כל חלק חסר במסגרת מקווקוות. */
-function onbPreviewHtml(s){
-  const a = currentAgent || {};
-  const props = (typeof myPropertyRows !== 'undefined' ? myPropertyRows : []).filter(p => p.agent_id === a.id);
-  const first = props.find(p => p.status === 'active') || props[0];
-  const photo = String(a.photo_url || '').trim();
-  const bio = String(a.bio || '').trim();
-  const initials = String(a.display_name || '').trim().split(/\s+/).map(w => w[0] || '').join('').slice(0, 2);
-  return `<div class="onb2-prev">
-    <div class="onb2-prev-h"><b>כך רואים אותך באתר</b>${s.license_done && typeof miniSiteUrl === 'function'
-      ? `<a href="${escapeHtml(miniSiteUrl())}" target="_blank" rel="noopener">לדף המלא ↗</a>` : ''}</div>
-    <div class="onb2-prev-card">
-      <div class="onb2-prev-cover${String(a.cover_url || '').trim() ? '' : ' is-missing'}">${String(a.cover_url || '').trim()
-        ? `<img src="${escapeHtml(a.cover_url)}" alt="">` : 'תמונת נושא (רשות)'}</div>
-      <div class="onb2-prev-who">
-        <span class="onb2-prev-photo${photo ? '' : ' is-missing'}">${photo ? `<img src="${escapeHtml(photo)}" alt="">` : escapeHtml(initials || 'תמונה')}</span>
-        <div><b>${escapeHtml(a.display_name || 'השם שלך')}</b>
-          <span class="${s.license_done ? 'is-ok' : 'is-wait'}">${s.license_done ? 'רישיון תיווך מאומת' : 'ממתין לאימות רישיון'}</span></div>
-      </div>
-      <p class="onb2-prev-bio${bio.length >= 20 ? '' : ' is-missing'}">${bio ? escapeHtml(bio.length > 120 ? bio.slice(0, 118) + '…' : bio) : 'משפט קצר עליך'}</p>
-      <div class="onb2-prev-prop${first ? '' : ' is-missing'}">${first
-        ? escapeHtml(first.title || first.address || 'הנכס הראשון') + (props.length > 1 ? ` <small>ועוד ${props.length - 1}</small>` : '')
-        : 'הנכס הראשון שלך'}</div>
-    </div>
-    <p class="onb2-prev-note">מסגרת מקווקוות = חסר. כל צעד ממלא חלק מהדף.</p>
-  </div>`;
-}
-
 function renderOnboarding(){
   const box = document.getElementById('onbGuide');
   if (!box) return;
@@ -447,17 +384,14 @@ function renderOnboarding(){
   try { compact = sessionStorage.getItem(ONB_COMPACT_KEY) === '1'; } catch(_){ }
   box.classList.toggle('is-compact', compact);
   if (onbNextCardOn()){ renderNextCard(box, s, m, compact); return; }
-  const hero = onbHeroText(m, s);
-
-  const chip = s.agent_steps === false ? '' : `<span class="onb2-live${s.license_done ? ' is-on' : ''}"><i></i>${
-    s.license_done ? 'הדף שלך מוצג לגולשים' : 'הדף שלך עוד לא מוצג לגולשים'}</span>`;
+  const hero = onbHeroText(m);
   box.innerHTML = `
     <div class="onb2-hero">
       ${onbRing(m.done, m.total)}
       <div class="onb2-hero-main">
         <h2 id="onbTitle">${escapeHtml(hero.title)}</h2>
         <p class="onb2-sub">${escapeHtml(hero.sub)}</p>
-        <div class="onb2-meta">${chip}${m.minutes ? `<span>כ-${Math.max(1, Math.round(m.minutes))} דקות בסך הכל</span>` : ''}</div>
+        <div class="onb2-meta">${m.minutes ? `<span>כ-${Math.max(1, Math.round(m.minutes))} דקות בסך הכל</span>` : ''}</div>
       </div>
       <div class="onb2-hero-acts">
         <button type="button" class="onb2-later" data-onb-compact="${compact ? '0' : '1'}">${compact ? 'פתיחת המדריך' : 'אחר כך'}</button>
@@ -467,7 +401,6 @@ function renderOnboarding(){
     </div>
     ${compact ? '' : `<div class="onb2-grid">
       <div class="onb2-next" id="onbNext"></div>
-      ${s.agent_steps === false ? '' : onbPreviewHtml(s)}
     </div>
     <div class="onb2-stages" id="onbStages"></div>`}`;
 
@@ -633,7 +566,7 @@ function renderNextCard(box, s, m, compact){
 }
 
 /* ---------- "אל תזכיר לי יותר" ----------
-   גם הגיליון במובייל קורא לזה (crm-profile-nudge.js). הסימון במסד, והמצב
+   הסימון במסד, והמצב
    נטען מחדש ממנו - לא מסמנים כאן מקומית, כי המסד הוא שמחליט אם המדריך הסתיים. */
 async function onbSetSkip(key, skip, btn){
   if (skip){

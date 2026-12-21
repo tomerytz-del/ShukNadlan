@@ -2735,7 +2735,7 @@ function wnAutoOpen(uid){
   // שלא נראה יחכה לכניסה הבאה, כי seen_at נכתב רק כשהחלון נפתח.
   // (.pm-overlay ו-.imp-overlay יושבים ב-DOM גם כשהם סגורים, ולכן בודקים שהם מצוירים)
   const overlays = document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"], .welcome-modal,'
-    + ' .pn-root.is-open, .pm-overlay, .imp-overlay, #menuPanel.is-open, #leadPrefsSheet');
+    + ' .pm-overlay, .imp-overlay, #menuPanel.is-open, #leadPrefsSheet');
   if (navLayer || document.documentElement.classList.contains('pf-sheet-open')
       || Array.from(overlays).some(el => !el.hidden && el.getClientRects().length)) return;
   // מסך שער (קוד אתי, בחירת מסלול) מחליף את הדשבורד: לא נפתחים מעליו

@@ -247,6 +247,13 @@ WRAPPED = {
 # onboarding_step: הטריגר והתגית ב-docs/gtm-onboarding-funnel-import.json (21.12.2026).
 PENDING_GTM_EVENTS = {"sign_up", "engaged_10s", "onboarding_step"}
 
+# ההפך: אירועים שהקוד הפסיק לדחוף, והטריגר והתגית שלהם עדיין בייצוא עד שימחקו
+# ב-GTM (פרסום וייצוא מחדש - container.json לא נערך ביד). אחרי הייצוא מוחקים
+# את השם מכאן. profile_nudge_*: גיליון ההשלמה במובייל הוסר (21.12.2026,
+# docs/onboarding-redesign.md - שכבת הכוונה אחת).
+RETIRED_GTM_EVENTS = {"profile_nudge_shown", "profile_nudge_completed_click",
+                      "profile_nudge_later", "profile_nudge_dismissed"}
+
 # ‏סימון מקום בקובץ ייבוא, למשל <<GOOGLE_ADS_CONVERSION_ID>>. תגית מושהית רשאית לשאת
 # אותו; תגית פעילה שנושאת אותו שולחת המרה למזהה שאינו קיים, בלי שגיאה בשום מקום.
 PLACEHOLDER = "<<"
@@ -422,6 +429,9 @@ def check(path: Path) -> tuple[list[str], list[str]]:
             )
 
     for name in sorted(set(by_event) - set(pushed)):
+        if name in RETIRED_GTM_EVENTS:
+            info.append("הטריגר של `%s` ממתין למחיקה ב-GTM (הקוד כבר לא דוחף אותו)." % name)
+            continue
         problems.append(
             "טריגר ל-`%s`, ואין בקוד מי שדוחף אותו. שארית משינוי שם —\n"
             "        והיא מסתירה את זה שהשם החדש אינו נמדד." % name

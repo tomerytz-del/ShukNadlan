@@ -68,10 +68,7 @@
     showcase: [['assets/crm-showcase.js', '']],
     teams: [['assets/crm-teams.js', '']],
     home: [['assets/crm-home.js', '']],
-    onboarding: [
-      ['assets/crm-onboarding.js', ''],
-      ['assets/crm-profile-nudge.js', ''],
-    ],
+    onboarding: [['assets/crm-onboarding.js', '']],
     csm: [['assets/crm-csm.js', ''], ['assets/csm-prospecting.js', '']],
     adminInbox: [['assets/crm-admin-inbox.js', '']],
     command: [['assets/crm-command-center.js', '']],
