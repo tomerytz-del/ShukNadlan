@@ -307,6 +307,18 @@
     var C = core();
     return (C && C.FEATURE_LABELS && C.FEATURE_LABELS[code]) || code;
   }
+  /* אייקונים בקו (‏currentColor), ‏aria-hidden: הטקסט שלידם הוא השם */
+  function svg(d) {
+    return '<svg class="lx-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
+  }
+  var ICON = {
+    search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+    list: svg('<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>'),
+    map: svg('<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>'),
+    swipe: svg('<rect x="7" y="3" width="11" height="15" rx="2.5"/><path d="M4 7v11.5A2.5 2.5 0 0 0 6.5 21H14"/>'),
+    sliders: svg('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
+    sort: svg('<path d="M8 4v16M4 16l4 4 4-4M16 20V4M12 8l4-4 4 4"/>'),
+  };
   function countHtml(n) {
     return n === 1 ? "מודעה אחת" : "<bdi>" + num(n) + "</bdi> מודעות";
   }
@@ -322,50 +334,58 @@
     var deal = function (v, label) {
       return '<button type="button" class="lx-seg-btn" data-lx-deal="' + v + '" aria-pressed="' + (s.deal === v) + '">' + label + "</button>";
     };
+    /* אריח: התווית בתוך המסגרת, מעל הערך */
     var cell = function (id, label, inner, cls) {
       return '<div class="lx-cell' + (cls ? " " + cls : "") + '"><label class="lx-label" for="' + id + '">' + label + "</label>" + inner + "</div>";
     };
     var input = function (id, name, ph, val) {
       return '<input class="lx-input" type="number" inputmode="numeric" min="0" step="1" id="' + id + '" name="' + name + '" placeholder="' + ph + '"' + (val ? ' value="' + val + '"' : "") + ">";
     };
+    var range = function (legend, a, b) {
+      return '<fieldset class="lx-cell lx-range"><legend class="lx-label">' + legend + "</legend>"
+        + '<div class="lx-pair"><label class="lx-sr" for="' + a[0] + '">' + a[2] + "</label>" + input(a[0], a[1], "מ-")
+        + '<span class="lx-pair-sep" aria-hidden="true"></span>'
+        + '<label class="lx-sr" for="' + b[0] + '">' + b[2] + "</label>" + input(b[0], b[1], "עד") + "</div></fieldset>";
+    };
     var feats = "";
     for (var i = 0; i < FEATURES.length; i++) {
-      feats += '<label class="lx-check"><input type="checkbox" name="f" value="' + FEATURES[i] + '"> <span>' + escapeHtml(featLabel(FEATURES[i])) + "</span></label>";
+      feats += '<label class="lx-chip"><input type="checkbox" name="f" value="' + FEATURES[i] + '"><span>' + escapeHtml(featLabel(FEATURES[i])) + "</span></label>";
     }
+    /* התצוגה למעלה, ליד העסקה: היא בוחרת איך רואים את התוצאות, ולא מסננת אותן */
     var views = '<div class="lx-views" role="group" aria-label="תצוגה">'
-      + '<button type="button" class="lx-view" data-lx-view="list" aria-pressed="true">רשימה</button>'
-      + '<button type="button" class="lx-view" data-lx-view="map" aria-pressed="false">מפה</button>'
-      + '<a class="lx-view" data-lx-view="swipe" href="' + escapeHtml(swipeHref(s, page)) + '">החלקה</a>'
+      + '<button type="button" class="lx-view" data-lx-view="list" aria-pressed="true">' + ICON.list + "<span>רשימה</span></button>"
+      + '<button type="button" class="lx-view" data-lx-view="map" aria-pressed="false">' + ICON.map + "<span>מפה</span></button>"
+      + '<a class="lx-view" data-lx-view="swipe" href="' + escapeHtml(swipeHref(s, page)) + '">' + ICON.swipe + "<span>החלקה</span></a>"
       + "</div>";
     return '<section class="lx" id="siloExplorer" aria-label="חיפוש וסינון נכסים" data-lx-total="' + (count > 0 ? count : 0) + '">'
       + '<form class="lx-bar" id="lxForm" role="search" action="' + escapeHtml(home || "/") + '" method="get">'
       + '<input type="hidden" name="deal" value="' + s.deal + '" data-lx-deal-field>'
       + (multi || !page || !page.cityName ? "" : '<input type="hidden" name="city" value="' + escapeHtml(page.cityName) + '">')
-      + '<div class="lx-top">'
-      + '<div class="lx-q"><label class="lx-sr" for="lxQ">חיפוש חופשי</label>'
-      + '<input class="lx-input" type="search" id="lxQ" name="q" placeholder="רחוב, שכונה או מילה מהמודעה" enterkeyhint="search" autocomplete="off" maxlength="80"></div>'
+      + '<div class="lx-head">'
+      + '<div class="lx-q">' + ICON.search + '<label class="lx-sr" for="lxQ">חיפוש חופשי</label>'
+      + '<input class="lx-q-input" type="search" id="lxQ" name="q" placeholder="רחוב, שכונה או מילה מהמודעה" enterkeyhint="search" autocomplete="off" maxlength="80">'
+      + '<button type="submit" class="lx-go">חיפוש</button></div>'
+      + '<div class="lx-modes">'
       + '<div class="lx-seg" role="group" aria-label="סוג עסקה">' + deal("sale", "למכירה") + deal("rent", "להשכרה") + "</div>"
-      + "</div>"
+      + views
+      + "</div></div>"
+      + '<div class="lx-body">'
       + '<div class="lx-grid">'
       + (multi ? cell("lxCity", "יישוב", '<select class="lx-input" id="lxCity" name="city">' + options(cityOptions(list), "") + "</select>") : "")
       + cell("lxHood", "שכונה", '<select class="lx-input" id="lxHood" name="hood">' + options(hoodOptions(list), "") + "</select>")
       + cell("lxType", "סוג נכס", '<select class="lx-input" id="lxType" name="type">' + options(typeOptions(page), s.ptype) + "</select>")
       + cell("lxRooms", "חדרים", '<select class="lx-input" id="lxRooms" name="rooms">' + options(ROOMS, s.rooms) + "</select>")
-      + '<fieldset class="lx-cell lx-range"><legend class="lx-label">מחיר <span class="lx-unit" data-lx-unit>' + unit(s.deal) + "</span></legend>"
-      + '<div class="lx-pair"><label class="lx-sr" for="lxMinPrice">מחיר מינימום</label>' + input("lxMinPrice", "minPrice", "מ-")
-      + '<label class="lx-sr" for="lxMaxPrice">מחיר מקסימום</label>' + input("lxMaxPrice", "maxPrice", "עד") + "</div></fieldset>"
+      + range('מחיר <span class="lx-unit" data-lx-unit>' + unit(s.deal) + "</span>", ["lxMinPrice", "minPrice", "מחיר מינימום"], ["lxMaxPrice", "maxPrice", "מחיר מקסימום"])
       + "</div>"
-      + '<details class="lx-more"><summary>עוד סינונים</summary><div class="lx-more-body">'
-      + '<fieldset class="lx-range"><legend class="lx-label">שטח (מ״ר)</legend><div class="lx-pair">'
-      + '<label class="lx-sr" for="lxMinSize">שטח מינימום</label>' + input("lxMinSize", "minSize", "מ-")
-      + '<label class="lx-sr" for="lxMaxSize">שטח מקסימום</label>' + input("lxMaxSize", "maxSize", "עד") + "</div></fieldset>"
-      + '<fieldset class="lx-feats"><legend class="lx-label">בנכס</legend>' + feats + "</fieldset>"
+      + '<details class="lx-more"><summary>' + ICON.sliders + "<span>עוד סינונים</span></summary><div class=\"lx-more-body\">"
+      + range("שטח (מ״ר)", ["lxMinSize", "minSize", "שטח מינימום"], ["lxMaxSize", "maxSize", "שטח מקסימום"])
+      + '<fieldset class="lx-feats"><legend class="lx-label">בנכס</legend><div class="lx-chips">' + feats + "</div></fieldset>"
       + "</div></details>"
+      + "</div>"
       + '<div class="lx-tools">'
       + '<p class="lx-count" id="lxCount" aria-live="polite">' + (count > 0 ? countHtml(count) : "") + "</p>"
-      + '<div class="lx-cell lx-sort"><label class="lx-label" for="lxSort">מיון</label><select class="lx-input" id="lxSort" name="sort">' + options(SORTS, "rec") + "</select></div>"
-      + views
       + '<button type="button" class="lx-reset" id="lxReset" data-lx-reset hidden>ניקוי הסינון</button>'
+      + '<div class="lx-sort"><label class="lx-sr" for="lxSort">מיון</label>' + ICON.sort + '<select class="lx-input" id="lxSort" name="sort">' + options(SORTS, "rec") + "</select></div>"
       + "</div>"
       + "</form>"
       + '<div class="lx-map" id="lxMap" hidden></div>'

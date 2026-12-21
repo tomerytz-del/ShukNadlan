@@ -56,8 +56,16 @@
           citySel.dispatchEvent(new Event("change", { bubbles: true }));
         }
       }
-      if (banner && banner.scrollIntoView) banner.scrollIntoView({ behavior: "smooth", block: "center" });
       if (start && start.getAttribute("aria-expanded") !== "true") start.click();
+      /* אחרי שהאשף נפתח: השלב הראשון ("מה מחפשים") מתחת לכותרת, ולא הבאנר במרכז המסך -
+         שם השלבים נשארו מתחת לפס הדביק ולרצועת העוגיות. ‏scroll-margin-top ב-landing.css */
+      var wizard = document.getElementById("buyerWizard");
+      var target = wizard && wizard.offsetParent !== null ? wizard : banner;
+      if (target && target.scrollIntoView) {
+        var go = function () { target.scrollIntoView({ behavior: "smooth", block: "start" }); };
+        if (window.requestAnimationFrame) window.requestAnimationFrame(function () { window.requestAnimationFrame(go); });
+        else go();
+      }
       if (window.shukTrack) window.shukTrack("search_submit", { result_count: resultCount(alertBtn), landing_action: "alert" });
       return;
     }
