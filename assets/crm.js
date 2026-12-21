@@ -32569,6 +32569,15 @@ function navScreenItem(acc){
   }
   return null;
 }
+/* שם המסך למי שמקשר אליו מבחוץ (הצעה לשיפור, "מה חדש"): שם הלשונית כשיש, ובלי
+   לשוניות - השם שהסוכן/ת רואה בתפריט */
+function navScreenLabel(acc){
+  const hit = navScreenItem(acc);
+  if (!hit) return '';
+  const label = navItemLabel(hit.item);
+  const tab = !hit.group.adminOnly && hit.item.tabLabels && hit.item.tabLabels[acc];
+  return label === hit.item.label && tab ? tab : label;
+}
 /* דף הבית של התצוגה הפעילה: דף הבית של הסוכן/ת, או מרכז הפיקוד */
 function navAtHome(){
   return !navActive || navActive === NAV_HOME || navActive === NAV_ADMIN_HOME;

@@ -1266,6 +1266,7 @@ function coachAskAboutLead(lead){
 const COACH_GO_LABEL = {
   cma: 'להפקת דוח CMA', cmaAddress: 'לדוח CMA לכתובת', sign: 'להחתמת לקוח/ה',
   promote: 'לקידום נכס', waShare: 'לשליחת נכס בוואטסאפ', mentor: 'למנטור',
+  accProfile: 'לדף שלי באתר', accBranding: 'לדף המשרד', accReviews: 'לביקורות',
 };
 const COACH_GO_RE = /https:\/\/shuknadlan\.co\.il\/crm\?goto=([A-Za-z0-9]{2,40})((?:&amp;[a-z_]{1,20}=[A-Za-z0-9_-]{1,60}){0,4})/g;
 

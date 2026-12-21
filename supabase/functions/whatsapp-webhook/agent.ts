@@ -10966,7 +10966,7 @@ async function toolUpdateProfile(ctx: ToolContext, input: Record<string, unknown
   if (error || !saved) {
     if (taken.length) await returnPendingImages(ctx, taken);
     console.error("profile update failed", error);
-    return { error: "השמירה נכשלה. אפשר לנסות שוב, או לערוך בדשבורד תחת \"הפרופיל שלי\"." };
+    return { error: "השמירה נכשלה. אפשר לנסות שוב, או לערוך בדשבורד תחת \"הדף שלי באתר\"." };
   }
   // השאר חוזרות לרשימה - אולי הן לנכס.
   if (taken.length > 1) await returnPendingImages(ctx, taken.slice(0, -1));

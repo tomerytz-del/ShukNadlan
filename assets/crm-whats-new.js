@@ -37,18 +37,18 @@ function wnGotoOptions(){
   const out = [];
   NAV_GROUPS.forEach(g => {
     if (g.adminOnly) return;
-    g.items.forEach(it => { if (WN_SCREEN_RE.test(it.acc)) out.push({ key: it.acc, label: it.label }); });
+    g.items.forEach(it => {
+      // שורה עם שמות לשוניות (הדפים שלי באתר): כל לשונית היא יעד
+      if (it.tabLabels) Object.entries(it.tabLabels).forEach(([key, label]) => out.push({ key, label }));
+      else if (WN_SCREEN_RE.test(it.acc)) out.push({ key: it.acc, label: it.label });
+    });
   });
   return (wnGotoCache = out);
 }
 
 /* גם מסך שיושב תחת שורה אחרת בתפריט (also: accAlerts תחת "התאמות") */
 function wnGotoLabel(key){
-  for (const g of NAV_GROUPS){
-    const it = g.items.find(i => i.acc === key || (i.also || []).includes(key));
-    if (it) return it.label;
-  }
-  return '';
+  return navScreenLabel(key);
 }
 
 /* כפתור רק ליעד שהסוכן/ת הזה/ו יכול/ה לפתוח: gotoSection על מסך שמוסתר
