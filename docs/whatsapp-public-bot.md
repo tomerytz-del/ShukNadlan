@@ -687,6 +687,7 @@ WHATSAPP_PUBLIC_BOT = on
 | הכרטיס ב-hero | `homepage_hero` |
 | שורת גבריאלה בתחתית התפריט הנייד | `menu` |
 | הכרטיס האחרון ברשימה שליד המפה הפתוחה | `map_list` |
+| הרצועה בתחתית סרגל החיפוש בדפי הנכסים (‏`/afula/דירות-להשכרה` וחבריו, ‏`assets/listing-explorer.js`); ההודעה נושאת את הדף והסינון (‏`gabHello`), וכשהמתג כבוי הרצועה פותחת את ההתראה | `silo_search` |
 | החלונית הצפה (‏`assets/gabriela-widget.js`), בכל הדפים שטוענים אותה | `widget_buy` / `widget_rent` / `widget_owner` / `widget_fair` / `widget_property` / `widget_free` |
 
 ‏`homepage_how` (הכפתור שהיה בחלון "איך זה עובד?") יצא באוקטובר 2026 עם
