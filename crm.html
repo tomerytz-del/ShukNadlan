@@ -7199,8 +7199,17 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      ‏--sticky בדפים ארוכים. ההתנהגות: uiSaveBar ב-assets/crm-ui.js */
   .ui-savebar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:16px 28px;
     background:#F8F9FC;border-top:1px solid var(--nv-line-soft)}
-  .ui-savebar--sticky{position:sticky;bottom:0;z-index:5;border:1px solid var(--nv-line);border-radius:16px;
-    box-shadow:0 -6px 20px rgba(14,26,51,.08);margin-bottom:calc(8px + var(--sa-bottom))}
+  /* צמוד לתחתית רק כשיש מה לשמור. ‏overflow:hidden של ‎.acc מבטל sticky לכל מה
+     שבתוכו, ולכן הוא מוחלף ב-clip. בנייד - מעל הסרגל התחתון וכפתור ה-+ */
+  .ui-savebar--sticky{border:1px solid var(--nv-line);border-radius:16px;margin-bottom:calc(8px + var(--sa-bottom))}
+  .ui-savebar--sticky.is-dirty{position:sticky;bottom:12px;z-index:20;box-shadow:0 -6px 20px rgba(14,26,51,.14)}
+  .acc:has(.ui-savebar--sticky){overflow:clip}
+  @media(max-width:1023px){
+    .ui-savebar--sticky.is-dirty{bottom:calc(84px + var(--sa-bottom));margin-bottom:0;padding:8px 14px;flex-wrap:nowrap}
+    .ui-savebar--sticky.is-dirty .ui-savebar-acts{flex-wrap:nowrap;flex:none}
+    .ui-savebar--sticky.is-dirty .ui-savebar-text{font-size:13px;line-height:1.35}
+    .ui-savebar--sticky.is-dirty .ui-btn{padding-inline:16px}
+  }
   .ui-savebar-text{font-size:14px;color:var(--nv-muted)}
   .ui-savebar.is-dirty .ui-savebar-text{font-weight:700;color:var(--nv-urgent-ink)}
   .ui-savebar.is-saved .ui-savebar-text{font-weight:700;color:var(--nv-ok)}
@@ -7586,6 +7595,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* תחום ואזורי פעילות (assets/crm-areas.js) */
   .area-picker{display:flex;flex-direction:column;gap:16px;margin:4px 0 8px}
   .area-kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+  .area-whole{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:8px}
   .area-selected{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
   .area-remove{border:0;cursor:pointer;min-height:44px;padding:0 12px;font:inherit;font-size:13px;font-weight:700}
   .area-regions{display:flex;flex-direction:column;gap:8px}
@@ -9013,7 +9023,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
           </span>
           <span class="dp-titles">
-            <span class="dp-title">קמפיינים ממומנים · מטא</span>
+            <span class="dp-title">קמפיינים ממומנים · מטא וגוגל</span>
             <span class="dp-sub" id="adsPanelSub">הוצאה, לידים ועלות לליד, ניהול הקמפיינים ונוסחי המודעות</span>
           </span>
           <span class="dp-toggle">
@@ -9036,11 +9046,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
             <div class="ads-pane" id="adsPanePerf" role="tabpanel" aria-labelledby="adsTabPerf">
               <div class="adm-toolbar">
-                <div class="adm-range" id="adsRange" role="group" aria-label="תקופת הביצועים">
-                  <button type="button" data-days="7" class="is-on">7 ימים</button>
-                  <button type="button" data-days="14">14 ימים</button>
-                  <button type="button" data-days="30">30 ימים</button>
-                </div>
+                <div class="adm-range" id="adsRange" data-adm-period role="group" aria-label="תקופת הביצועים"></div>
                 <button type="button" class="adm-refresh" id="adsSyncBtn" title="משיכת שלושת הימים האחרונים ממטא">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><polyline points="21 3 21 9 15 9"/></svg>
                   רענון ממטא
@@ -12090,6 +12096,15 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <label for="pfBio">תיאור</label>
             <textarea id="pfBio" rows="4" maxlength="600" placeholder="כמה מילים על עצמך: ותק, אזורי פעילות, סוגי נכסים והתמחות."></textarea>
             <p style="font-size:.72rem;color:var(--ink-soft);margin:6px 0 0"><span id="pfBioCount">0</span>/600 תווים</p>
+            <!-- גבריאלה מנסחת טיוטה מהפרופיל השמור ומהנכסים (‏bio-draft). לא נשמר
+                 עד "שמירה" - הסוכן/ת קורא/ת, מתקן/ת ומאשר/ת. -->
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:8px">
+              <button type="button" class="btn btn-ghost" id="pfBioDraftBtn">✨ גבריאלה תנסח לי</button>
+            </div>
+            <div id="pfBioDraftDone" hidden>
+              <p class="pg-field-hint">זו טיוטה של גבריאלה מתוך מה ששמור בפרופיל ומהנכסים שלך. כדאי לקרוא, לתקן במילים שלך וללחוץ "שמירה".</p>
+              <button type="button" class="btn btn-ghost" id="pfBioUndoBtn">↩ חזרה לטקסט הקודם</button>
+            </div>
           </div>
 
           <!-- תגיות הפרופיל: מה שעד היום היה קבור בתוך פסקת התיאור (ותק,
@@ -12184,7 +12199,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           </div>
           <div class="ui-savebar ui-savebar--sticky pg-savebar" id="pfSavebar">
             <div id="pfFeedback" class="ui-savebar-text" role="status"></div>
-          <div class="ui-savebar-acts"><button type="button" class="ui-btn ui-btn--secondary" id="pfResetBtn" hidden>ביטול שינויים</button><button type="submit" class="ui-btn" id="pfSaveBtn">שמירת הפרטים</button></div>
+          <div class="ui-savebar-acts"><button type="button" class="ui-btn ui-btn--secondary" id="pfResetBtn" aria-label="ביטול השינויים" hidden>ביטול</button><button type="submit" class="ui-btn" id="pfSaveBtn">שמירה</button></div>
           </div>
           </form>
         </div>
@@ -12276,7 +12291,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <!-- ---------- רשתות חברתיות ----------
              לתיוג המשרד בפרסומי הנכסים (‏agency_social; docs/social-tagging.md).
              טבלה נפרדת מ-agencies, שהיא ציבורית - השדות לא מוצגים באתר. נטען
-             ב-brSocialInit ונשמר עם "שמירת דף המשרד"; מוסתר כשהטבלה חסרה. -->
+             ב-brSocialInit ונשמר עם "שמירה"; מוסתר כשהטבלה חסרה. -->
         <div class="br-social" hidden>
           <div class="form-subheading">רשתות חברתיות</div>
           <div class="field">
@@ -12398,7 +12413,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           </div>
           <div class="ui-savebar ui-savebar--sticky pg-savebar" id="brSavebar">
             <div id="brFeedback" class="ui-savebar-text" role="status"></div>
-            <div class="ui-savebar-acts"><button type="button" class="ui-btn ui-btn--secondary" id="brResetBtn" hidden>ביטול שינויים</button><button type="button" class="ui-btn" id="brSaveBtn">שמירת דף המשרד</button></div>
+            <div class="ui-savebar-acts"><button type="button" class="ui-btn ui-btn--secondary" id="brResetBtn" aria-label="ביטול השינויים" hidden>ביטול</button><button type="button" class="ui-btn" id="brSaveBtn">שמירה</button></div>
           </div>
         </div>
         </div>
@@ -12508,7 +12523,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
     <!-- ---------- סגירת החשבון ----------
          הקטגוריה האחרונה ב"הגדרות חשבון", ובכוונה: זו הפעולה שאין ממנה
-         חזרה, והיא לא צריכה להיות שכנה של "שמירת הפרטים".
+         חזרה, והיא לא צריכה להיות שכנה של כפתור השמירה.
 
          שלושה דברים שהמקטע הזה חייב לומר לפני שנוגעים בכפתור, ולכן הם
          כתובים כאן ולא בדיאלוג בלבד: מה יורד מהאוויר (הדף והמודעות), מה

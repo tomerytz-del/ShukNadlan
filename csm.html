@@ -179,6 +179,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .auth-card h2{margin:0 0 8px;font-size:1.25rem}
   .auth-card p{color:var(--ink-soft);font-size:.9rem;margin:0 0 20px}
   .auth-card .btn{width:100%}
+  .auth-card .btn + .btn{margin-top:10px}
   .auth-logo{width:56px;height:56px;margin:0 auto 14px;display:block}
   .auth-msg{margin-top:12px;font-size:.84rem;color:var(--gold-dark)}
   .g-btn{background:#fff;border:1.5px solid var(--line);color:var(--ink)}
@@ -216,8 +217,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 </div>
 
 <div class="auth-card" id="csmNoAccess" hidden>
-  <h2>אין לחשבון הזה גישה לאזור ההטמעה</h2>
+  <h2 id="csmNoAccessTitle">אין לחשבון הזה גישה לאזור ההטמעה</h2>
   <p id="csmNoAccessText">החשבון שאיתו נכנסת לא הוזמן לצוות ההטמעה. אם הוזמנת, כדאי לבדוק שנכנסת עם אותו מייל שאליו נשלחה ההזמנה.</p>
+  <a class="btn btn-gold" id="csmToCrm" href="/crm" hidden>כניסה ל-CRM</a>
   <button type="button" class="btn btn-ghost" id="csmSwitch">כניסה עם חשבון אחר</button>
 </div>
 
@@ -291,6 +293,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="assets/csm-page.js"></script>
+<script src="assets/markets.js"></script>
 <script src="assets/crm-csm.js"></script>
 <script src="assets/csm-prospecting.js"></script>
 </body>
