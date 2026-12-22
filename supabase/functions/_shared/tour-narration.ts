@@ -19,7 +19,7 @@ const SPOKEN: Record<string, string> = {
 };
 
 /** מבנה ונבנה: "יש כאן" */
-const BUILT: Record<string, string> = { tub: "אמבטיה", shower: "מקלחון", island: "אי מטבח", pool: "בריכה" };
+export const BUILT: Record<string, string> = { tub: "אמבטיה", shower: "מקלחון", island: "אי מטבח", pool: "בריכה" };
 /** ריהוט: "יש מקום ל..." (בלי ה-ל) */
 const ROOMY: Record<string, string> = {
   bed2: "מיטה זוגית", bed1: "מיטת יחיד", desk: "פינת עבודה", table: "פינת אוכל", sofa: "פינת ישיבה",
@@ -33,7 +33,7 @@ const kindOf = (id: string) => {
   const base = id.replace(/_\d+$/, "").replace(/^bed\d+$/, "bed");
   return SPOKEN[base] ? base : "room";
 };
-const sameSpace = (a: Pick<Shot, "id" | "room" | "space">, b: Pick<Shot, "id" | "room" | "space">) =>
+export const sameSpace = (a: Pick<Shot, "id" | "room" | "space">, b: Pick<Shot, "id" | "room" | "space">) =>
   a.space !== undefined && b.space !== undefined ? a.space === b.space : a.room === b.room;
 /** "הסלון" -> "לסלון", "חדר השינה" -> "לחדר השינה" */
 const toward = (name: string) => "ל" + name.replace(/^ה/, "");

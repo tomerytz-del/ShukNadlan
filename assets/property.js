@@ -1153,9 +1153,11 @@ async function loadVirtualTour(p, rowP){
       if (s.id === firstScene && preview) cfg.scenes[s.id].preview = preview;
     });
 
-    document.getElementById('tourNote').textContent = scenes.length > 1
+    // פנורמה מתיקיית החבילה היא הדמיה מהתוכנית ולא צילום של הנכס, והגולש/ת צריך/ה לדעת את זה
+    const rendered = scenes.some(s => tourPanoFile(s.panorama, 'jpg'));
+    document.getElementById('tourNote').textContent = (scenes.length > 1
       ? `${scenes.length} חללים · גוררים כדי להסתכל מסביב, ולוחצים על שם החדר כדי לעבור אליו`
-      : 'גוררים כדי להסתכל מסביב · אפשר להגדיל למסך מלא';
+      : 'גוררים כדי להסתכל מסביב · אפשר להגדיל למסך מלא') + (rendered ? ' · הדמיה להמחשה בלבד' : '');
     // הסקציה נפתחת **לפני** יצירת הנגן: ‏Pannellum מודדת את המיכל שלה
     // ברגע האתחול, ומיכל שיושב בתוך ‎display:none‎ נמדד 0×0 ולא מתאושש
     // מזה כשהוא נחשף אחר כך.
