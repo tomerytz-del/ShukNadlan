@@ -269,6 +269,12 @@ export async function teamInvite(
       // כ-hash, ולכן אין "קישור קיים" להחזיר: כל העתקה היא הזמנה נוספת בלי
       // משלוח, שמתאחדת עם הקודמות בלוח (‏agency_invite_board).
       if (action === "link") {
+        // העתקה קודמת שלא נשלחה (בלי שום ניסיון משלוח) מתבטלת: אחרת כל לחיצה
+        // משאירה עוד אסימון תקף לשבוע. ההזמנה שיצאה במייל/בוואטסאפ לא נוגעים בה.
+        await supabase.from("agency_invitations").update({ status: "revoked" })
+          .eq("member_id", memberId).eq("status", "pending")
+          .is("sent_at", null).is("wa_sent_at", null)
+          .is("send_error", null).is("wa_error", null);
         const { invite, error: invErr } = await createInvitation(supabase, {
           agency_id: caller.agency_id, member_id: memberId, invited_by: caller.id,
           contact: normalizeEmail(member.email),

@@ -250,6 +250,256 @@ comment on function public.agency_invite_board() is
   'לוח ההזמנות בפאנל הצוות: לכל כרטיס ממתין, או שהצטרף בהזמנה ב-14 הימים האחרונים - מתי הוזמן, נשלח (מייל/וואטסאפ), נמסר (וואטסאפ), נפתח, הצטרף. מנהל/ת פעיל/ה בלבד, בלי אסימון.';
 
 
+-- ‏platform_admin_monthly_report: הגוף של 20280504090000 (‏md5 זהה לפרודקשן
+-- ב-22.12.2026), ושינוי אחד: "הזמנות סוכנים פתוחות" סופר **אנשים**
+-- (‏distinct member_id) ולא שורות. "העתקת קישור" יוצרת הזמנה פתוחה נוספת לאותו
+-- כרטיס, ובלי זה כל העתקה הייתה נספרת כסוכן/ת נוסף/ת שהוזמן/ה.
+create or replace function public.platform_admin_monthly_report(p_months integer default 6)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_months  integer := least(greatest(coalesce(p_months, 6), 2), 24);
+  v_first   date    := (date_trunc('month', now())::date - ((v_months - 1) || ' months')::interval)::date;
+  v_result  jsonb;
+begin
+  -- הבדיקה קודמת לכל שאילתה. ‏42501 = insufficient_privilege, כדי שהדפדפן
+  -- יוכל להבחין בין "אין לך הרשאה" לבין תקלה אמיתית.
+  if not public.current_is_platform_admin() then
+    raise exception 'not_platform_admin' using errcode = '42501';
+  end if;
+
+  with months as (
+    select gs::date as m
+      from generate_series(v_first, date_trunc('month', now())::date, interval '1 month') gs
+  ),
+  -- ---- הצטרפויות ----
+  new_agencies as (
+    select date_trunc('month', created_at)::date m, count(*) n
+      from agencies where not is_demo and created_at >= v_first group by 1
+  ),
+  new_agents as (
+    select date_trunc('month', created_at)::date m,
+           count(*) n,
+           count(*) filter (where role = 'manager') managers,
+           -- "בתשלום" לפי המילון: הטבת ההשקה אינה תשלום
+           count(*) filter (where public.metric_member_paying(paid_tier, paid_tier_until)) paid
+      from agency_members where not public.agency_is_demo(agency_id) and created_at >= v_first group by 1
+  ),
+  -- ---- לידים לפי סוג ----
+  site_leads as (
+    select date_trunc('month', created_at)::date m,
+           count(*) filter (where lead_type = 'property_inquiry')     property_inquiry,
+           count(*) filter (where lead_type = 'owner_inbound')        owner_inbound,
+           count(*) filter (where lead_type = 'agent_direct_inquiry') agent_direct_inquiry,
+           count(*) filter (where lead_type = 'visualization')        visualization
+      from leads l where not public.lead_is_demo(l.agency_id, l.agent_id, l.property_id) and l.created_at >= v_first group by 1
+  ),
+  mortgage_new as (
+    select date_trunc('month', created_at)::date m, count(*) n
+      from mortgage_leads where created_at >= v_first group by 1
+  ),
+  rss_new as (
+    select date_trunc('month', created_at)::date m, count(*) n
+      from rss_leads where is_lead and created_at >= v_first group by 1
+  ),
+  buyer_new as (
+    select date_trunc('month', created_at)::date m, count(*) n
+      from saved_searches where not public.agency_is_demo(agency_id) and created_at >= v_first group by 1
+  ),
+  -- ---- הכנסות לפי מקור ----
+  rev_site as (
+    select date_trunc('month', created_at)::date m, count(*) n, coalesce(sum(amount), 0) v
+      from lead_charges where status = 'success' and not public.agency_is_demo(agency_id) and created_at >= v_first group by 1
+  ),
+  rev_rss as (
+    select date_trunc('month', created_at)::date m, count(*) n, coalesce(sum(amount), 0) v
+      from rss_lead_purchases where status = 'success' and not public.agency_is_demo(agency_id) and created_at >= v_first group by 1
+  ),
+  rev_mortgage as (
+    select date_trunc('month', created_at)::date m, count(*) n, coalesce(sum(amount), 0) v
+      from mortgage_lead_purchases where status = 'success' and not public.agency_is_demo(agency_id) and created_at >= v_first group by 1
+  ),
+  rev_buyer as (
+    select date_trunc('month', created_at)::date m, count(*) n, coalesce(sum(amount), 0) v
+      from saved_search_lead_purchases where status = 'success' and not public.agency_is_demo(agency_id) and created_at >= v_first group by 1
+  ),
+  rev_promo as (
+    select date_trunc('month', created_at)::date m, count(*) n, coalesce(sum(amount), 0) v
+      from promotion_charges where status in ('active', 'expired') and not public.agent_is_demo(agent_id) and not public.property_is_demo(property_id) and created_at >= v_first group by 1
+  ),
+  topups as (
+    select date_trunc('month', created_at)::date m, coalesce(sum(amount), 0) v
+      from wallet_topups where status = 'success' and not public.agent_is_demo(agent_id) and created_at >= v_first group by 1
+  ),
+  -- ---- פעילות נלווית ----
+  new_props as (
+    select date_trunc('month', created_at)::date m, count(*) n
+      from properties where not public.agency_is_demo(agency_id) and created_at >= v_first group by 1
+  ),
+  deals as (
+    select date_trunc('month', sold_at)::date m, count(*) n, coalesce(sum(sale_price), 0) v
+      from market_deals where sold_at >= v_first group by 1
+  ),
+  new_reviews as (
+    select date_trunc('month', created_at)::date m, count(*) n
+      from reviews where not public.agency_is_demo(agency_id) and created_at >= v_first group by 1
+  ),
+  new_subs as (
+    select date_trunc('month', created_at)::date m, count(*) n
+      from newsletter_subscribers where created_at >= v_first group by 1
+  ),
+  monthly as (
+    select
+      to_char(mo.m, 'YYYY-MM')                     as month,
+      coalesce(ag.n, 0)                            as agencies_new,
+      coalesce(am.n, 0)                            as agents_new,
+      coalesce(am.managers, 0)                     as managers_new,
+      coalesce(am.paid, 0)                         as paid_agents_new,
+      jsonb_build_object(
+        'property_inquiry',     coalesce(sl.property_inquiry, 0),
+        'owner_inbound',        coalesce(sl.owner_inbound, 0),
+        'agent_direct_inquiry', coalesce(sl.agent_direct_inquiry, 0),
+        'visualization',        coalesce(sl.visualization, 0),
+        'mortgage',             coalesce(ml.n, 0),
+        'rss',                  coalesce(rn.n, 0),
+        'saved_search',         coalesce(bn.n, 0)
+      )                                            as leads,
+      coalesce(sl.property_inquiry, 0) + coalesce(sl.owner_inbound, 0)
+        + coalesce(sl.agent_direct_inquiry, 0) + coalesce(sl.visualization, 0)
+        + coalesce(ml.n, 0) + coalesce(rn.n, 0) + coalesce(bn.n, 0)
+                                                   as leads_total,
+      jsonb_build_object(
+        'site_leads',   jsonb_build_object('amount', coalesce(rs.v, 0), 'count', coalesce(rs.n, 0)),
+        'rss_leads',    jsonb_build_object('amount', coalesce(rr.v, 0), 'count', coalesce(rr.n, 0)),
+        'mortgage',     jsonb_build_object('amount', coalesce(rm.v, 0), 'count', coalesce(rm.n, 0)),
+        'saved_search', jsonb_build_object('amount', coalesce(rb.v, 0), 'count', coalesce(rb.n, 0)),
+        'promotions',   jsonb_build_object('amount', coalesce(rp.v, 0), 'count', coalesce(rp.n, 0))
+      )                                            as revenue,
+      coalesce(rs.v, 0) + coalesce(rr.v, 0) + coalesce(rm.v, 0)
+        + coalesce(rb.v, 0) + coalesce(rp.v, 0)    as revenue_total,
+      coalesce(tu.v, 0)                            as topups,
+      coalesce(np.n, 0)                            as properties_new,
+      coalesce(dl.n, 0)                            as deals_closed,
+      coalesce(dl.v, 0)                            as deals_volume,
+      coalesce(nr.n, 0)                            as reviews_new,
+      coalesce(ns.n, 0)                            as newsletter_new
+    from months mo
+    left join new_agencies ag on ag.m = mo.m
+    left join new_agents   am on am.m = mo.m
+    left join site_leads   sl on sl.m = mo.m
+    left join mortgage_new ml on ml.m = mo.m
+    left join rss_new      rn on rn.m = mo.m
+    left join buyer_new    bn on bn.m = mo.m
+    left join rev_site     rs on rs.m = mo.m
+    left join rev_rss      rr on rr.m = mo.m
+    left join rev_mortgage rm on rm.m = mo.m
+    left join rev_buyer    rb on rb.m = mo.m
+    left join rev_promo    rp on rp.m = mo.m
+    left join topups       tu on tu.m = mo.m
+    left join new_props    np on np.m = mo.m
+    left join deals        dl on dl.m = mo.m
+    left join new_reviews  nr on nr.m = mo.m
+    left join new_subs     ns on ns.m = mo.m
+    order by mo.m
+  ),
+  -- ---- פירוט לפי משרד בתוך החלון ----
+  -- ‏agencies קריא לכולם ממילא (policy "public read agencies"), ולכן שם
+  -- המשרד כאן אינו חשיפה חדשה. מה שחדש הוא הסכום לצידו.
+  agency_rev as (
+    select agency_id, sum(v) v, sum(n) n from (
+      select agency_id, coalesce(sum(amount), 0) v, count(*) n
+        from lead_charges where status = 'success' and not public.agency_is_demo(agency_id) and created_at >= v_first group by 1
+      union all
+      select agency_id, coalesce(sum(amount), 0), count(*)
+        from rss_lead_purchases where status = 'success' and not public.agency_is_demo(agency_id) and created_at >= v_first group by 1
+      union all
+      select agency_id, coalesce(sum(amount), 0), count(*)
+        from mortgage_lead_purchases where status = 'success' and not public.agency_is_demo(agency_id) and created_at >= v_first group by 1
+      union all
+      select agency_id, coalesce(sum(amount), 0), count(*)
+        from saved_search_lead_purchases where status = 'success' and not public.agency_is_demo(agency_id) and created_at >= v_first group by 1
+    ) u where agency_id is not null group by 1
+  ),
+  agency_rows as (
+    select a.id, a.name, a.created_at,
+           (select count(*) from agency_members m where m.agency_id = a.id
+              and public.metric_member_active(m.active, m.released_at, m.agency_id)) members,
+           -- "בתשלום" = paid_tier בתוקף. עד מילון המדדים tier <> 'free', כלומר גם
+           -- הטבת ההשקה נספרה כתשלום
+           (select count(*) from agency_members m where m.agency_id = a.id
+              and public.metric_member_active(m.active, m.released_at, m.agency_id)
+              and public.metric_member_paying(m.paid_tier, m.paid_tier_until)) paid_members,
+           (select count(*) from properties p where p.agency_id = a.id and p.status = 'active') active_properties,
+           coalesce(ar.v, 0) revenue,
+           coalesce(ar.n, 0) purchases
+      from agencies a
+      left join agency_rev ar on ar.agency_id = a.id
+     where not a.is_demo
+  )
+  select jsonb_build_object(
+    'generated_at', now(),
+    'months_back',  v_months,
+    'from_month',   to_char(v_first, 'YYYY-MM'),
+
+    -- ‏order by בתוך ה-jsonb_agg ולא ב-CTE: סדר של CTE אינו מובטח לאגרגציה
+    -- שמעליו, ו-'YYYY-MM' לקסיקוגרפי הוא ממילא הסדר הכרונולוגי
+    'months', (select coalesce(jsonb_agg(to_jsonb(m) order by m.month), '[]'::jsonb) from monthly m),
+
+    -- תמונת "עכשיו", לא חודשית: כמה יש בסך הכל ברגע זה
+    'totals', jsonb_build_object(
+      'agencies',            (select count(*) from agencies where not is_demo),
+      'agents',              (select count(*) from agency_members where not public.agency_is_demo(agency_id)),
+      'agents_active',       (select count(*) from agency_members where public.metric_member_active(active, released_at, agency_id)),
+      'managers',            (select count(*) from agency_members where active and role = 'manager' and not public.agency_is_demo(agency_id)),
+      'mortgage_advisors',   (select count(*) from agency_members where active and is_mortgage_advisor and not public.agency_is_demo(agency_id)),
+      'tier_free',           (select count(*) from agency_members where public.metric_member_active(active, released_at, agency_id) and tier = 'free'),
+      'tier_mid',            (select count(*) from agency_members where public.metric_member_active(active, released_at, agency_id) and tier = 'mid'),
+      'paying',              (select count(*) from agency_members where public.metric_member_active(active, released_at, agency_id)
+                                and public.metric_member_paying(paid_tier, paid_tier_until)),
+      'on_promo',            (select count(*) from agency_members where public.metric_member_active(active, released_at, agency_id)
+                                and public.metric_member_on_promo(promo_tier, promo_ends_at, promo_ended_at)),
+      'tier_premium',        (select count(*) from agency_members where public.metric_member_active(active, released_at, agency_id) and tier = 'premium'),
+      'pending_invitations', (select count(distinct member_id) from agency_invitations where status = 'pending' and not public.agency_is_demo(agency_id)),
+      'properties_active',   (select count(*) from properties where status = 'active' and not public.agency_is_demo(agency_id)),
+      'properties_total',    (select count(*) from properties where not public.agency_is_demo(agency_id)),
+      'properties_promoted', (select count(*) from properties where is_promoted and coalesce(promoted_until, now()) >= now() and not public.agency_is_demo(agency_id)),
+      'wallet_balance',      (select coalesce(sum(credit_balance), 0) from agency_members where active and not public.agency_is_demo(agency_id)),
+      'newsletter',          (select count(*) from newsletter_subscribers where unsubscribed_at is null),
+      'saved_searches',      (select count(*) from saved_searches where status = 'active' and not public.agency_is_demo(agency_id))
+    ),
+
+    -- התור הפתוח: מה יושב עכשיו בלי שאיש נגע בו, וכמה ימים הישן ביותר
+    'untreated', jsonb_build_object(
+      'site_leads',      (select count(*) from leads where status = 'masked' and not public.lead_is_demo(agency_id, agent_id, property_id)),
+      'site_unassigned', (select count(*) from leads where agent_id is null and not public.lead_is_demo(agency_id, agent_id, property_id)),
+      'rss_leads',       (select count(*) from rss_leads where is_lead and status = 'new'),
+      'mortgage_leads',  (select count(*) from mortgage_leads where status = 'new'),
+      'saved_searches',  (select count(*) from saved_searches where lead_status = 'new' and not public.agency_is_demo(agency_id)),
+      'unrouted',        (select count(*) from lead_routing_log where routing = 'unrouted' and resolved_at is null),
+      'reviews_pending', (select count(*) from reviews where status = 'pending'),
+      'oldest_days',     (select coalesce(max(extract(day from now() - created_at))::int, 0)
+                            from leads where status = 'masked' and not public.lead_is_demo(agency_id, agent_id, property_id))
+    ),
+
+    'agencies', (
+      select coalesce(jsonb_agg(to_jsonb(r) order by r.revenue desc, r.members desc), '[]'::jsonb)
+        from agency_rows r
+    )
+  ) into v_result;
+
+  return v_result;
+end;
+$$;
+
+-- ‏ההרשאות כמו שהיו (בודקת current_is_platform_admin בפנים)
+revoke all on function public.platform_admin_monthly_report(integer) from public, anon;
+grant execute on function public.platform_admin_monthly_report(integer) to authenticated;
+
+
 select public.crm_update_propose(
   'invite-status-board',
   'הזמנות לצוות: רואים אם ההזמנה נמסרה ונפתחה',
