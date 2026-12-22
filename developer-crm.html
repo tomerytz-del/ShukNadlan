@@ -942,10 +942,12 @@ const oauthError = (()=>{
   const pick = k => hashParams.get(k) || query.get(k) || '';
   return { code: pick('error') || pick('error_code'), description: pick('error_description') };
 })();
+// ‏Google או Apple - לפי מה ש-AuthReturn.remember רשם ביציאה
+const oauthName = window.AuthReturn ? AuthReturn.readError().provider : 'Google';
 const oauthMessage = (oauthError.code || oauthError.description)
   ? (/access_denied|cancel/i.test(oauthError.code)
-      ? 'ההתחברות עם Google בוטלה. אפשר לנסות שוב, או להיכנס עם אימייל וסיסמה.'
-      : 'ההתחברות עם Google נכשלה: ' + (oauthError.description || oauthError.code))
+      ? 'ההתחברות עם ' + oauthName + ' בוטלה. אפשר לנסות שוב, או להיכנס עם אימייל וסיסמה.'
+      : 'ההתחברות עם ' + oauthName + ' נכשלה: ' + (oauthError.description || oauthError.code))
   : '';
 
 /* רשת ביטחון: בדיקת התחברות שנתקעת (רשת איטית, שרת שלא עונה) לא תשאיר

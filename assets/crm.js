@@ -1197,9 +1197,12 @@ const oauthError = (()=>{
   return { code: pick('error') || pick('error_code'), description: pick('error_description') };
 })();
 if (oauthError.code || oauthError.description){
+  // ‏Google או Apple - לפי מה ש-AuthReturn.remember רשם ביציאה
+  // (auth-return.js נטען defer לפני הקובץ הזה)
+  const oauthName = window.AuthReturn ? AuthReturn.readError().provider : 'Google';
   pendingAuthMessage = /access_denied|cancel/i.test(oauthError.code)
-    ? 'ההתחברות עם Google בוטלה. אפשר לנסות שוב, או להיכנס עם אימייל וסיסמה.'
-    : 'ההתחברות עם Google נכשלה: ' + (oauthError.description || oauthError.code);
+    ? 'ההתחברות עם ' + oauthName + ' בוטלה. אפשר לנסות שוב, או להיכנס עם אימייל וסיסמה.'
+    : 'ההתחברות עם ' + oauthName + ' נכשלה: ' + heErr(oauthError.description || oauthError.code);
 }
 
 /* רשת ביטחון: אם בדיקת ההתחברות נתקעת (רשת איטית, שרת שלא עונה), לא נשאיר את
