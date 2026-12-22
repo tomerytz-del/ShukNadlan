@@ -9761,42 +9761,40 @@ const BIO_DRAFT_ERRORS = {
   ai_failed: 'גבריאלה לא הצליחה לנסח הפעם. כדאי לנסות שוב בעוד רגע.',
   ai_not_configured: 'הניסוח האוטומטי לא זמין כרגע.',
 };
-var pfBioBefore = null;   // var ולא let: loadProfileSettings עשויה לרוץ לפני השורה הזו
+/* הטקסט שלפני הניסוח נשמר על השדה עצמו (‏data-draft-before) עד השמירה,
+   ל"חזרה לטקסט הקודם". */
 async function pfBioDraft(){
   const bioEl = document.getElementById('pfBio');
   const btn = document.getElementById('pfBioDraftBtn');
-  const note = document.getElementById('pfBioDraftNote');
   if (!bioEl || !btn || btn.disabled) return;
   if (bioEl.value.trim() && !confirm('להחליף את התיאור בניסוח של גבריאלה? אפשר לחזור לטקסט הקודם עד השמירה.')) return;
+  const label = btn.textContent;
   btn.disabled = true; btn.textContent = 'גבריאלה מנסחת…';
   try {
     const { ok, data } = await edgeCall(SUPABASE_URL + '/functions/v1/bio-draft', {});
     if (!ok || !data.draft){ showToast(BIO_DRAFT_ERRORS[data.error] || heErr(data.error || 'ai_failed')); return; }
-    if (pfBioBefore === null) pfBioBefore = bioEl.value;
+    if (!('draftBefore' in bioEl.dataset)) bioEl.dataset.draftBefore = bioEl.value;
     bioEl.value = data.draft;
     // ‏input ולא renderProfilePreview ישירות: הוא גם מה שמסמן "יש שינויים"
     // ומציג את סרגל השמירה (‏crm-profile-pages.js)
     bioEl.dispatchEvent(new Event('input', { bubbles:true }));
     bioEl.focus();
-    note.textContent = 'זו טיוטה של גבריאלה מתוך מה ששמור בפרופיל ומהנכסים שלך. כדאי לקרוא, לתקן במילים שלך וללחוץ "שמירה".';
-    note.hidden = false;
-    document.getElementById('pfBioUndoBtn').hidden = false;
+    document.getElementById('pfBioDraftDone').hidden = false;
   } finally {
-    btn.disabled = false; btn.textContent = '✨ גבריאלה תנסח לי';
+    btn.disabled = false; btn.textContent = label;
   }
 }
 function pfBioDraftReset(){
-  pfBioBefore = null;
-  const undo = document.getElementById('pfBioUndoBtn');
-  const note = document.getElementById('pfBioDraftNote');
-  if (undo) undo.hidden = true;
-  if (note) note.hidden = true;
+  const bioEl = document.getElementById('pfBio');
+  const done = document.getElementById('pfBioDraftDone');
+  if (bioEl) delete bioEl.dataset.draftBefore;
+  if (done) done.hidden = true;
 }
 document.getElementById('pfBioDraftBtn').addEventListener('click', pfBioDraft);
 document.getElementById('pfBioUndoBtn').addEventListener('click', ()=>{
-  if (pfBioBefore === null) return;
   const bioEl = document.getElementById('pfBio');
-  bioEl.value = pfBioBefore;
+  if (!('draftBefore' in bioEl.dataset)) return;
+  bioEl.value = bioEl.dataset.draftBefore;
   pfBioDraftReset();
   bioEl.dispatchEvent(new Event('input', { bubbles:true }));
 });

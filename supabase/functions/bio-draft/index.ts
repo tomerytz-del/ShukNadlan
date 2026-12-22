@@ -3,7 +3,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { mfaGate } from "../_shared/mfa-gate.ts";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
 import { noLongDash } from "../_shared/marketing-copy.ts";
-import { SERVICE_MARKETS } from "../_shared/service-markets.ts";
+import { serviceMarketLabels } from "../_shared/service-markets.ts";
 
 // ============================================================================
 // "המשפט עליך" בניסוח של גבריאלה (שלב 3 של docs/onboarding-redesign.md)
@@ -60,8 +60,7 @@ function factsText(m: any, props: any[]): string {
   if (specs.length) lines.push(`התמחות: ${specs.join(", ")}`);
   const cred = String(m.credentials || "").trim();
   if (cred) lines.push(`הסמכות (כפי שהיועץ/ת כתב/ה): ${cred.slice(0, 200)}`);
-  const markets = (Array.isArray(m.service_markets) ? m.service_markets : [])
-    .map((s: string) => SERVICE_MARKETS.find((x) => x.slug === s)?.label).filter(Boolean);
+  const markets = serviceMarketLabels(m.service_markets);
   if (markets.length) lines.push(`אזורי פעילות: ${markets.join(", ")}`);
 
   if (props.length) {
@@ -84,6 +83,7 @@ function factsText(m: any, props: any[]): string {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders() });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (!ANTHROPIC_KEY) return json({ error: "ai_not_configured" }, 503);
 
   const authHeader = req.headers.get("Authorization");
   if (!authHeader) return json({ error: "missing_authorization" }, 401);
@@ -92,7 +92,6 @@ Deno.serve(async (req) => {
   if (userErr || !userData?.user) return json({ error: "unauthorized" }, 401);
   const mfa = await mfaGate(authHeader);
   if (mfa) return json({ error: mfa.error }, mfa.status);
-  if (!ANTHROPIC_KEY) return json({ error: "ai_not_configured" }, 503);
 
   const supabase = createClient(supabaseUrl, serviceRoleKey);
   try {
@@ -118,7 +117,7 @@ Deno.serve(async (req) => {
       headers: { "Content-Type": "application/json", "x-api-key": ANTHROPIC_KEY, "anthropic-version": "2023-06-01" },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 2000,
+        max_tokens: 600,   // עד 300 תווים; מקום לחריגה קטנה, לא לחיבור
         system: SYSTEM_PROMPT,
         messages: [{ role: "user", content: `הנתונים:\n${factsText(me, props || [])}` }],
       }),
@@ -134,7 +133,7 @@ Deno.serve(async (req) => {
       (data?.content ?? []).filter((b: any) => b?.type === "text").map((b: any) => b.text).join(""),
     ).replace(/^["'״“”\s]+|["'״“”\s]+$/g, "").replace(/\s+/g, " ").trim();
     if (!text) return json({ error: "ai_failed" }, 502);
-    return json({ draft: text.slice(0, 600), remaining: Math.max(0, DAILY_LIMIT - (count ?? 0) - 1) });
+    return json({ draft: text.slice(0, 600) });   // 600 = ה-maxlength של #pfBio
   } catch (err) {
     console.error("bio-draft:", err);
     return json({ error: "unhandled" }, 500);

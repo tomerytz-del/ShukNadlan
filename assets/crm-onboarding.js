@@ -127,9 +127,9 @@ Object.assign(ONB_STEP_DEFS, {
     title: 'משפט קצר עליך', min: 2, acc: 'accProfile',
     hint: 'כמה מילים בראש הדף שלך',
     why: 'משפט אחד על הניסיון והאזורים שלך, בראש הדף. הוא מה שגוגל ומנועי AI קוראים עליך.',
-    // גבריאלה מנסחת טיוטה מהפרופיל ומהנכסים, והסוכן/ת מאשר/ת (‏pfBioDraft ב-crm.js,
-    // שלב 3 של docs/onboarding-redesign.md). כתיבה ביד - הכפתור המשני.
-    cta: '✨ גבריאלה תנסח', run: () => { gotoSection('accProfile', 'pfBio'); if (typeof pfBioDraft === 'function') pfBioDraft(); },
+    // גבריאלה מנסחת טיוטה מהפרופיל ומהנכסים, והסוכן/ת מאשר/ת - דרך הכפתור שליד
+    // השדה (שלב 3 של docs/onboarding-redesign.md). כתיבה ביד - הכפתור המשני.
+    cta: '✨ גבריאלה תנסח', run: () => { gotoSection('accProfile', 'pfBio'); document.getElementById('pfBioDraftBtn')?.click(); },
     alt: 'לכתוב בעצמי', altRun: () => gotoSection('accProfile', 'pfBio'),
     done: s => s.bio_text_done },
 });
