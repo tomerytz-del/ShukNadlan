@@ -812,10 +812,6 @@ const SKY_DEPTH = [
 ];
 let skyRaf = 0, skyMx = 0, skyMy = 0, skyTx = 0, skyTy = 0;
 
-function skyMotionOff(){
-  return navReduceMotion() || document.documentElement.classList.contains('a11y-nomotion');
-}
-
 function skyFrame(){
   skyRaf = 0;
   const sky = document.querySelector('.crm-sky');
@@ -835,7 +831,7 @@ function skyFrame(){
 }
 
 function skyQueue(){
-  if (skyRaf || skyMotionOff()) return;
+  if (skyRaf || motionOff()) return;
   skyRaf = requestAnimationFrame(skyFrame);
 }
 
@@ -32583,6 +32579,10 @@ function navGroupsForView(){
 function navReduceMotion(){
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
+// בלי תנועה: הגדרת המערכת, או "עצירת אנימציות" בתפריט הנגישות (html.a11y-nomotion)
+function motionOff(){
+  return navReduceMotion() || document.documentElement.classList.contains('a11y-nomotion');
+}
 
 function navBadgeSum(accs){
   return accs.filter(navAccVisible).reduce((sum, acc) => sum + accCountOf(acc), 0);
@@ -33120,7 +33120,7 @@ document.addEventListener('click', e => {
    (160ms, ‏.scr-in ב-crm.html). רק כשהמסך באמת התחלף - רענון מונים קורא ל-
    applyNavFilter שוב, ותנועה בכל קריאה הייתה מהבהבת. מרכז הפיקוד בחוץ: הכרטיסים
    שלו נכנסים בעצמם (ccIn), ושתי תנועות זו על זו הן כפילות. בלי תנועה
-   (prefers-reduced-motion או "עצירת אנימציות", skyMotionOff) המחלקה לא נוספת
+   (prefers-reduced-motion או "עצירת אנימציות", motionOff) המחלקה לא נוספת
    בכלל, וה-CSS שומר גם הוא. תצוגת הסוכן/ת לא משתנה. */
 let navScreenKey = null;
 function screenEnterMotion(isAdminView, key){
@@ -33129,15 +33129,14 @@ function screenEnterMotion(isAdminView, key){
   if (!changed) return;
   // מסך שיצא באמצע התנועה (display:none) לא מקבל animationend, ולכן המחלקה יורדת מכולם כאן
   document.querySelectorAll('#dashboard .scr-in').forEach(el => el.classList.remove('scr-in'));
-  if (!isAdminView || key === 'home' || skyMotionOff()) return;
-  document.querySelectorAll('#dashboard .dash-panel:not(.nav-off), #dashboard details.acc:not(.nav-off)').forEach(el => {
-    void el.offsetWidth;   // התחלה מחדש של האנימציה כשחוזרים לאותו מסך
-    el.classList.add('scr-in');
-  });
+  if (!isAdminView || key === 'home' || motionOff()) return;
+  void document.body.offsetWidth;   // פריסה אחת, כדי שהאנימציה תתחיל מחדש כשחוזרים לאותו מסך
+  document.querySelectorAll('#dashboard .dash-panel:not(.nav-off), #dashboard details.acc:not(.nav-off)')
+    .forEach(el => el.classList.add('scr-in'));
 }
 // בסוף התנועה המחלקה יורדת: transform שנשאר על פאנל הופך אותו לבלוק המכיל של כל fixed שבתוכו
 document.addEventListener('animationend', e => {
-  if (e.animationName === 'scrIn') e.target.classList.remove('scr-in');
+  if (e.animationName === 'ccIn') e.target.classList.remove('scr-in');
 });
 
 function applyNavFilter(){
@@ -33212,6 +33211,7 @@ function navTypingIn(el){
 
 // חלון של אשף או ייבוא שפתוח עכשיו - N שם הוא אות בשם, לא פקודה
 function navOverlayOpen(){
+  if (document.querySelector('dialog[open]')) return true;   // "מה חדש", כרטיס המשרד ושאר ה-<dialog>
   return [...document.querySelectorAll('.imp-overlay,.pm-overlay')]
     .some(el => el.style.display !== 'none' && getComputedStyle(el).display !== 'none'); // inline קודם: אחרי סגירה ה-computed נשאר flex כ-150ms (יציאה מונפשת)
 }
@@ -33231,7 +33231,7 @@ document.addEventListener('keydown', (e)=>{
       e.preventDefault();
       openNavLayer('create');
       navLayerKeyboard('create');
-    } else if (dashView === 'admin' && !document.querySelector('dialog[open]')){
+    } else if (dashView === 'admin'){
       e.preventDefault();
       crmNeedThen('command', () => { if (typeof openBroadcastComposer === 'function') openBroadcastComposer(); });
     }

@@ -11,7 +11,7 @@
    Function שלו. כך אין כאן עותק שני של לוגיקה של כסף או של רישיון.
 
    הקובץ נטען לפני assets/crm.js ומשתמש בגלובלים שלו (sb, esc, shekel,
-   accSetCount, gotoSection, heErr, showToast, admEl, admInt, plural) רק
+   accSetCount, gotoSection, heErr, showToast, admEl, admInt, plural, motionOff) רק
    בזמן קריאה.
 
    כאן גם "שמות שלא זוהו" (accAreaMisses) - התור היחיד שההכרעה בו לא הייתה
@@ -403,7 +403,7 @@ function areaMissItem(r, hoods, onDecided){
    אנימציות" בתפריט הנגישות) - יוצא מיד. */
 function collapseOut(el, then){
   const finish = () => { el.remove(); if (then) then(); };
-  if (skyMotionOff() || !el.animate) return finish();   // skyMotionOff (crm.js): המערכת או התפריט
+  if (motionOff() || !el.animate) return finish();   // motionOff (crm.js): המערכת או תפריט הנגישות
   const h = el.offsetHeight;
   el.style.overflow = 'hidden';
   el.animate([{ height: h + 'px', opacity: 1 }, { height: '0px', opacity: 0, paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px' }],
