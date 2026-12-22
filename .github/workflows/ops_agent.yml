@@ -36,7 +36,7 @@ on:
     #
     # ומ-22.12.2026 זה כבר לא המפעיל הראשי: ה-job ‏ops-scan-dispatch ב-pg_cron
     # מפעיל את ה-workflow ב-:40, אלא אם הריצה של :10 כאן כבר סיימה סריקה מלאה
-    # (20280521110000). ה-schedule כאן נשאר כגיבוי. ‏docs/ops-agent.md.
+    # (20280521130000). ה-schedule כאן נשאר כגיבוי. ‏docs/ops-agent.md.
     - cron: "10 */6 * * *"
   workflow_dispatch:
     inputs:
