@@ -99,6 +99,20 @@ def _rls(ctx) -> Iterator[Finding]:
             )
 
 
+# ‏`update <טבלה> [כינוי] set`. ‏`for update of x` הוא נעילה, ו-`do update set`
+# הוא חלק מ-insert שכבר נספר - שניהם אינם נתפסים כטבלה.
+_UPDATE = re.compile(
+    r"\bupdate\s+(?:only\s+)?(?!\"?(?:set|of)\b)([\w.\"]+)"
+    r"(?:\s+(?:as\s+)?(?!set\b)\"?\w+\"?)?\s+set\b", re.I)
+
+
+def _updated_tables(body: str) -> set:
+    """הטבלאות שהגוף מעדכן. סכימה שאינה public נשארת בשם (`auth.users`)."""
+    code = re.sub(r"/\*.*?\*/|--[^\n]*", " ", body, flags=re.S)
+    return {m.group(1).replace('"', "").lower().removeprefix("public.")
+            for m in _UPDATE.finditer(code)}
+
+
 def _anon_rpc(ctx) -> Iterator[Finding]:
     """פונקציית SECURITY DEFINER שאנונימי/ת יכול/ה להריץ.
 
@@ -142,9 +156,13 @@ def _anon_rpc(ctx) -> Iterator[Finding]:
         # ‏`property_map_enabled(uuid)` חושפת דגל תצוגה; פונקציה שמריצה
         # ‏insert או update בהרשאות של בעל/ת הפונקציה היא הסלמת הרשאות.
         # הגרסה הראשונה דיווחה על 11 כאלה ב-`high` — כולן קריאה בלבד.
+        # ‏`update` נדרש עם ה-`set` שלו: עד 22.12.2026 התבנית הייתה `update\s+\w`
+        # לפני `\b`, שמתאימה רק לשם טבלה בן אות אחת, ופונקציה עם update בלבד
+        # סווגה כקריאה.
         writes = bool(re.search(
-            r"\b(insert\s+into|update\s+\w|delete\s+from|truncate|"
-            r"perform\s+set_config|grant\s|revoke\s)\b", body, re.I))
+            r"\b(insert\s+into|delete\s+from|truncate|"
+            r"perform\s+set_config|grant\s|revoke\s)\b", body, re.I)
+            or _updated_tables(body))
 
         # פומבית בכוונה (‏`PUBLIC_RPC`) - אבל רק כל עוד היא קוראת בלבד.
         if row["name"] in PUBLIC_RPC and not writes:
@@ -155,9 +173,10 @@ def _anon_rpc(ctx) -> Iterator[Finding]:
         # שום פעולה שמשנה הרשאות או הגדרות.
         if writes and row["name"] in PUBLIC_RPC_WRITES:
             allowed = set(PUBLIC_RPC_WRITES[row["name"]][1])
-            targets = {m.group(2).lower() for m in re.finditer(
-                r"\b(insert\s+into|update|delete\s+from)\s+(?:only\s+)?"
+            targets = {m.group(1).lower() for m in re.finditer(
+                r"\b(?:insert\s+into|delete\s+from)\s+(?:only\s+)?"
                 r"(?:public\.)?\"?(\w+)", body, re.I)}
+            targets |= _updated_tables(body)
             dangerous = re.search(r"\b(truncate|perform\s+set_config|grant\s|revoke\s)\b",
                                   body, re.I)
             if targets and targets <= allowed and not dangerous:
