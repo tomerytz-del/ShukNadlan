@@ -99,7 +99,7 @@ function hideToast(){
 
 /* טוסט עם "ביטול" לכמה שניות. לחיצה מריצה את onUndo וסוגרת. טוסט חדש
    מחליף את זה, והפעולה נשארת. */
-function showUndoToast(msg, onUndo, ms=5000){
+function showUndoToast(msg, onUndo, ms=5000, label='ביטול'){
   toastEl.classList.add('is-undo');
   toastEl.textContent = '';
   const span = document.createElement('span');
@@ -107,7 +107,7 @@ function showUndoToast(msg, onUndo, ms=5000){
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'toast-undo';
-  btn.textContent = 'ביטול';
+  btn.textContent = label;
   let done = false;
   btn.addEventListener('click', () => {
     if (done) return;
@@ -3183,7 +3183,8 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
   // מסכי מנהל/ת הפלטפורמה נטענים ברקע רק למי שפותח/ת אותם (assets/crm-lazy.js, ADMIN_ONLY)
   if (agent.is_platform_admin && window.crmArmAdminSections) window.crmArmAdminSections();
   const managerLoadsP = agent.role === 'manager' ? Promise.all([
-    crmQuiet(loadBranding(agent.agency_id)),
+    // טעינה חוזרת (אחרי פתיחת ליד למשל) לא דורסת שינויים שעוד לא נשמרו
+    typeof pgKeepDraft === 'function' && pgKeepDraft('br', agent.id) ? null : crmQuiet(loadBranding(agent.agency_id)),
     crmQuiet(loadTeam(agent.agency_id, agent.id)),
     crmQuiet(start('reviews', () => loadPendingReviews(agent.agency_id))),
     crmQuiet(loadAgencyEthics(agent.agency_id)),
@@ -3210,7 +3211,7 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
       : crmNeedThen('settings', () => (typeof loadPreferences === 'function' ? loadPreferences(agent.id) : null))))),
   ]);
   loadWhatsappSettings(agent);
-  loadProfileSettings(agent);
+  if (!(typeof pgKeepDraft === 'function' && pgKeepDraft('pf', agent.id))) loadProfileSettings(agent);
   loadEthicsSettings(agent);
 
   // display נקבע בשני הכיוונים ולא רק ל-block, כדי שהחלפת תפקיד מתפריט הבדיקה
@@ -9881,7 +9882,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
 
   const uploading = (profileState.photo && !profileState.photo.url)
     || profileState.gallery.some(g => !g.url);
-  btn.disabled = true; btn.textContent = 'שומר…';
+  btn.disabled = true; btn.textContent = 'שומר…'; if (typeof pgLock === 'function') pgLock('pf', true);
   feedback.style.color = 'var(--ink-soft)';
   feedback.textContent = uploading ? 'מעלה תמונות…' : 'שומר…';
 
@@ -10011,7 +10012,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
     feedback.textContent = (areasFailed ? 'שאר הפרטים נשמרו, אבל אזורי הפעילות לא נשמרו. נסו לשמור שוב בעוד כמה דקות.' : 'הפרטים נשמרו - דף הסוכן/ת שלך מעודכן.') + licenseNote
       + (savePfAreas ? '' : ' אזורי הפעילות לא נטענו ולכן לא השתנו - רעננו את הדף כדי לערוך אותם.');
     if (!areasFailed && typeof pgMarkClean === 'function') pgMarkClean('pf', true);
-    showToast(areasFailed ? 'אזורי הפעילות לא נשמרו' : 'פרטי הסוכן/ת עודכנו');
+    showToast(areasFailed ? 'אזורי הפעילות לא נשמרו' : 'הפרטים נשמרו' + licenseNote);
     if (window.crmNeed) { try { await crmNeed('onboarding'); } catch (e) {} }
     // צעד התמונות במדריך ההתחלה עשוי להיסגר בשמירה הזו
     if (typeof refreshOnboarding === 'function') refreshOnboarding();
@@ -10020,7 +10021,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
     feedback.style.color = 'var(--wine)';
     feedback.textContent = 'שמירה נכשלה: ' + (heErr(err) || 'שגיאה לא צפויה');
   } finally{
-    btn.disabled = false; btn.textContent = 'שמירת הפרטים';
+    btn.disabled = false; btn.textContent = 'שמירה'; if (typeof pgLock === 'function') pgLock('pf', false);
   }
 });
 
@@ -13455,7 +13456,7 @@ document.getElementById('brSaveBtn').addEventListener('click', async ()=>{
     feedback.textContent = 'לא הצלחנו לטעון את תחומי ההתמחות - נסו לרענן את הדף.';
     return;
   }
-  btn.disabled = true; btn.textContent = 'שומר…';
+  btn.disabled = true; btn.textContent = 'שומר…'; if (typeof pgLock === 'function') pgLock('br', true);
   feedback.style.color = 'var(--ink-soft)';
   feedback.textContent = 'מעלה תמונות…';
   try{
@@ -13537,7 +13538,7 @@ document.getElementById('brSaveBtn').addEventListener('click', async ()=>{
     feedback.style.color = 'var(--brick)';
     feedback.textContent = 'שמירה נכשלה: ' + (heErr(err) || 'שגיאה לא צפויה');
   } finally{
-    btn.disabled = false; btn.textContent = 'שמירת המיתוג';
+    btn.disabled = false; btn.textContent = 'שמירה'; if (typeof pgLock === 'function') pgLock('br', false);
   }
 });
 
@@ -33012,6 +33013,7 @@ document.addEventListener('click', e => {
 });
 
 function applyNavFilter(){
+  if (typeof pgNavChanged === 'function') pgNavChanged(navActive);
   const isAdminView = dashView === 'admin';
   /* מסך אחד בכל פעם, בשתי התצוגות: דף הבית (או מרכז הפיקוד), או השורה
      שבתפריט שאליה ניווטו - הקטגוריה שלה וה-also שלה. עד 19.12.2026 תצוגת

@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import cma_deal_pool_test as cdp  # noqa: E402
 from ops_agent.config import PUBLIC_RPC, PUBLIC_RPC_WRITES  # noqa: E402
 from ops_agent.probes.security import _anon_rpc  # noqa: E402
 
@@ -63,6 +64,16 @@ found = run(("property_map_enabled", WRITE))
 check("מוצהרת שהתחילה לכתוב - גבוה",
       found == {("anon_secdef_unguarded", "property_map_enabled", "high")}, found)
 
+for sql in ("update public.properties set x = 1", "update only public.properties p\n   set x = 1",
+            "update properties as p set x = 1"):
+    found = run(("property_map_enabled", sql))
+    check("מוצהרת שהתחילה לעדכן (%s) - גבוה" % " ".join(sql.split()),
+          found == {("anon_secdef_unguarded", "property_map_enabled", "high")}, found)
+
+found = run(("property_map_enabled", "select 1 from public.properties p for update of p"))
+check("‏for update הוא נעילה ולא כתיבה",
+      found == {("anon_secdef_declared", "public_rpc", "info")}, found)
+
 found = run(("notification_type_enabled", READ))
 check("לא מוצהרת - בינוני",
       found == {("anon_secdef_unguarded", "notification_type_enabled", "medium")}, found)
@@ -78,13 +89,31 @@ found = run(("record_link_click", CLICK))
 check("כותבת בכוונה לטבלה המוצהרת - שורת מידע ולא ממצא",
       found == {("anon_secdef_declared", "public_rpc", "info")}, found)
 
+found = run(("record_link_click", CLICK + " on conflict (id) do update set x = 1; "
+             "select 1 from public.link_clicks c for update of c;"))
+check("‏do update set ו-for update of אינם טבלאות יעד",
+      found == {("anon_secdef_declared", "public_rpc", "info")}, found)
+
 found = run(("record_link_click", CLICK + " update public.properties set x = 1;"))
 check("כותבת בכוונה וגם לטבלה שלא הוצהרה - גבוה",
       found == {("anon_secdef_unguarded", "record_link_click", "high")}, found)
 
+for sql in ('update "auth"."users" set x = 1', 'update public.t "p" set x = 1',
+            "update public.t -- הערה\n set x = 1", "update auth.link_clicks set x = 1"):
+    found = run(("record_link_click", CLICK + " " + sql + ";"))
+    check("עדכון לא מוצהר (%s) - גבוה" % " ".join(sql.split()),
+          found == {("anon_secdef_unguarded", "record_link_click", "high")}, found)
+
 found = run(("record_link_click", CLICK + " grant select on public.x to anon;"))
 check("כותבת בכוונה ומשנה הרשאות - גבוה",
       found == {("anon_secdef_unguarded", "record_link_click", "high")}, found)
+
+# הגוף האמיתי מהמיגרציה האחרונה שמגדירה אותה: מי שמרחיב/ה את הכתיבה שלה נתפס/ת כאן.
+INVITE = cdp.latest_definition("agency_invite_preview")
+body = cdp.function_sql(INVITE, "agency_invite_preview")
+found = run(("agency_invite_preview", body))
+check("מסך המוזמן/ת כותב רק ל-agency_invitations - שורת מידע ולא ממצא",
+      found == {("anon_secdef_declared", "public_rpc", "info")}, (INVITE.name, found))
 
 found = run(("some_writer", WRITE))
 check("כותבת ולא מוצהרת - גבוה",
