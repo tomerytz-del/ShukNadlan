@@ -33,6 +33,8 @@ on:
       - "scripts/deals_page_test.ts"
       - "assets/deals-render.js"
       - "scripts/neighborhood_page_test.ts"
+      - "scripts/neighborhood_describe_facts_test.ts"
+      - "supabase/functions/neighborhood-describe/**"
       - "scripts/sitemap_test.ts"
       - "netlify/edge-functions/lib/**"
       - "assets/neighborhood-render.js"
@@ -145,6 +147,11 @@ jobs:
       # שהמסד אמר שאינה קיימת או לדף דל (‏docs/neighborhood-pages.md).
       - name: התנהגות דפי השכונות
         run: node --experimental-strip-types scripts/neighborhood_page_test.ts
+
+      # ‏תיאור השכונה נשאר בדף חודשים, ולכן הקלט למודל בלי נתוני המודעות
+      # (מספר, מחיר מבוקש, סוגים) - אלה מתחלפים כל יום (‏docs/neighborhood-pages.md).
+      - name: הקלט לתיאור השכונה בלי נתוני המודעות
+        run: node --experimental-strip-types scripts/neighborhood_describe_facts_test.ts
 
       - name: התנהגות ה-sitemap החי
         run: node --experimental-strip-types scripts/sitemap_test.ts
