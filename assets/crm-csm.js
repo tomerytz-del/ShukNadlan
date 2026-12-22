@@ -209,7 +209,7 @@ function csmLoadMarkets(){
 }
 function csmAreaLabel(slug){
   if (slug === CSM_AREA_NONE) return 'לא הוגדר אזור';
-  const m = window.ShukMarkets.bySlug(slug);
+  const m = window.ShukMarkets && window.ShukMarkets.bySlug(slug);
   return m ? m.label : slug;
 }
 function csmInArea(r){ return !csmArea || r.areas.includes(csmArea); }
