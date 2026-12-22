@@ -51,6 +51,7 @@
 
 ### שורה שהיא פעולה, וקישור לפעולה (`CRM_ACTIONS`)
 
+"סיור מתוכנית דירה" (`NAV_PLAN_TOUR = '__planTour'`) היא פעולה: מעבר ל-`/tour3d`, לכל סוכן/ת.
 "אזור ההטמעה" (`NAV_CSM = '__csm'`) היא פעולה מאותו סוג: מעבר ל-`/csm`, רק כש-`csmStaff`
 (`detectCsmStaff`, ב-idle אחרי הטעינה; `docs/csm-adoption.md`, "גם סוכנת").
 

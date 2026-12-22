@@ -1,8 +1,8 @@
 // הפקה אוטומטית של חבילת הסיורים - שלב 3, עובד הצילום (docs/virtual-tour-360.md, "עובד הצילום").
 //
 // שני סוגי קוראים:
-//   * מנהל/ת פלטפורמה (JWT): start {plan_model_id} - יוצר עבודה ומפעיל את tour_capture.yml.
-//     אין חיוב ואין כפתור לסוכנים עד שייקבע מחיר, ולכן רק מנהל/ת פלטפורמה.
+//   * הבעלים של הדגם ושל הנכס, או מנהל/ת פלטפורמה (JWT): start {plan_model_id} - יוצר עבודה ומפעיל את tour_capture.yml.
+//     אין כאן חיוב: ה-₪49 של הדגם (start_plan_model) כוללים הפקה מוצלחת אחת, והמכסה ב-quota.
 //     שלב 7, באותה הרשאה: review {plan_model_id} - החבילה האחרונה לבדיקה; publish {job_id, include, dry} - הנקודות
 //     שאושרו עולות לדף הנכס (dry: רק החללים, לתצוגה מקדימה); unpublish {job_id} - הסיור הקודם חוזר.
 //   * העובד ב-GitHub Actions (x-tour-worker-secret = REEL_SITE_SECRET, אותו סוד של עובד הרילס):
@@ -82,21 +82,51 @@ function failJobs(sb: Sb, code: string, filter: (q: any) => any) {
     .in("status", ACTIVE));
 }
 
-/** מנהל/ת פלטפורמה פעיל/ה לפי ה-JWT, או תשובת השגיאה */
-async function adminOf(sb: Sb, req: Request): Promise<{ id: string } | Response> {
+type Actor = { id: string; admin: boolean };
+/** היועץ/ת הפעיל/ה לפי ה-JWT (אותה הגדרה של current_agent_id), או תשובת השגיאה */
+async function actorOf(sb: Sb, req: Request): Promise<Actor | Response> {
   const auth = req.headers.get("Authorization");
   if (!auth) return json({ error: "unauthorized" }, 401);
   const { data: u } = await sb.auth.getUser(auth.replace(/^Bearer\s+/i, ""));
   if (!u?.user) return json({ error: "unauthorized" }, 401);
   const mfa = await mfaGate(auth);
   if (mfa) return json({ error: mfa.error }, mfa.status);
-  const { data: member, error } = await sb.from("agency_members").select("id")
-    .eq("user_id", u.user.id).eq("active", true).eq("is_platform_admin", true).limit(1).maybeSingle();
+  const { data: member, error } = await sb.from("agency_members").select("id, is_platform_admin")
+    .eq("user_id", u.user.id).eq("active", true).is("released_at", null).limit(1).maybeSingle();
   if (error) return json({ error: "db_error" }, 500);
-  return member ? { id: member.id } : json({ error: "forbidden" }, 403);
+  return member ? { id: member.id, admin: member.is_platform_admin === true } : json({ error: "forbidden" }, 403);
 }
 
-async function start(sb: Sb, member: { id: string }, body: Record<string, unknown>) {
+/** מותר לגעת בדגם ובנכס: הבעלים של שניהם, או מנהל/ת פלטפורמה. null = מותר */
+async function denied(sb: Sb, actor: Actor, modelId: string, propertyId: string | null): Promise<Response | null> {
+  if (actor.admin) return null;
+  const [m, p] = await Promise.all([
+    sb.from("plan_models").select("agent_id").eq("id", modelId).maybeSingle(),
+    propertyId ? sb.from("properties").select("agent_id").eq("id", propertyId).maybeSingle() : { data: { agent_id: actor.id }, error: null },
+  ]);
+  if (m.error || p.error) return json({ error: "db_error" }, 500);
+  return m.data?.agent_id === actor.id && p.data?.agent_id === actor.id ? null : json({ error: "forbidden" }, 403);
+}
+
+/** מה נשאר לדגם: ₪49 כוללים הפקה מוצלחת אחת. הפקה שנכשלה אינה נספרת, אבל גם לה יש תקרה (כל אחת עולה כ-3$).
+ *  מה ש-start בודקת וגם מה ש-review אומרת למסך. null = המסד לא ענה */
+const MAX_TRIES = 3;
+async function quota(sb: Sb, actor: Actor, modelId: string): Promise<"ok" | "package_used" | "package_attempts" | null> {
+  if (actor.admin) return "ok";
+  const { data, error } = await sb.from("tour_package_jobs").select("status, error").eq("plan_model_id", modelId).limit(50);
+  if (error) return null;
+  if (data.some((j: { status: string }) => j.status === "upgraded")) return "package_used";
+  // dispatch_failed לא הגיעה לעובד ולא עלתה דבר
+  return data.filter((j: { error: string | null }) => j.error !== "dispatch_failed").length >= MAX_TRIES ? "package_attempts" : "ok";
+}
+
+/** עובד שמת: העבודה שלו נסגרת. גם ב-review, אחרת המסך היה מראה "בהפקה" לנצח ומסתיר את כפתור ההפקה */
+function failStale(sb: Sb, modelId: string) {
+  const cutoff = new Date(Date.now() - STALE_MS).toISOString();
+  return failJobs(sb, "stale", (q) => q.eq("plan_model_id", modelId).or(`heartbeat_at.lt.${cutoff},and(heartbeat_at.is.null,created_at.lt.${cutoff})`));
+}
+
+async function start(sb: Sb, actor: Actor, body: Record<string, unknown>) {
   const mid = String(body.plan_model_id || "");
   if (!UUID.test(mid)) return json({ error: "missing_fields" }, 400);
   const { data: m, error } = await sb.from("plan_models").select("id, status, property_id, archived_at").eq("id", mid).maybeSingle();
@@ -104,11 +134,15 @@ async function start(sb: Sb, member: { id: string }, body: Record<string, unknow
   if (!m) return json({ error: "not_found" }, 404);
   if (m.status !== "ready" || m.archived_at) return json({ error: "model_not_ready" }, 409);
   if (!m.property_id) return json({ error: "model_without_property" }, 409);
+  const no = await denied(sb, actor, mid, m.property_id);
+  if (no) return no;
 
-  const cutoff = new Date(Date.now() - STALE_MS).toISOString();
-  await failJobs(sb, "stale", (q) => q.eq("plan_model_id", mid).or(`heartbeat_at.lt.${cutoff},and(heartbeat_at.is.null,created_at.lt.${cutoff})`));
+  await failStale(sb, mid);
+  const left = await quota(sb, actor, mid);
+  if (!left) return json({ error: "db_error" }, 500);
+  if (left !== "ok") return json({ error: left }, 409);
   const { data: job, error: iErr } = await sb.from("tour_package_jobs")
-    .insert({ property_id: m.property_id, plan_model_id: mid, created_by: member.id }).select("id").single();
+    .insert({ property_id: m.property_id, plan_model_id: mid, created_by: actor.id }).select("id").single();
   if (iErr) return json({ error: iErr.code === "23505" ? "job_running" : "db_error" }, iErr.code === "23505" ? 409 : 500);
 
   const d = await dispatchWorkflow("tour_capture.yml", { job_id: job.id }, Deno.env.get("GH_TOUR_REF") || "main");
@@ -327,17 +361,20 @@ const isLive = (tour: Tour, jobId: string) => liveRooms(tour, jobId).length > 0;
 const tourOf = (sb: Sb, propertyId: string) =>
   sb.from("property_virtual_tours").select("initial_scene, scenes").eq("property_id", propertyId).maybeSingle();
 
-async function review(sb: Sb, body: Record<string, unknown>) {
+async function review(sb: Sb, actor: Actor, body: Record<string, unknown>) {
   const mid = String(body.plan_model_id || "");
   if (!UUID.test(mid)) return json({ error: "missing_fields" }, 400);
+  const no = await denied(sb, actor, mid, null);
+  if (no) return no;
+  await failStale(sb, mid);
   const newest = (upgraded: boolean) => {
     const q = sb.from("tour_package_jobs").select(`${JOB_COLS}, error`).eq("plan_model_id", mid);
     return (upgraded ? q.eq("status", "upgraded") : q).order("created_at", { ascending: false }).limit(1).maybeSingle();
   };
-  const [last, done] = await Promise.all([newest(false), newest(true)]);
-  if (last.error || done.error) return json({ error: "db_error" }, 500);
+  const [last, done, left] = await Promise.all([newest(false), newest(true), quota(sb, actor, mid)]);
+  if (last.error || done.error || !left) return json({ error: "db_error" }, 500);
   const latest = last.data ? { status: last.data.status, error: last.data.error } : null;
-  if (!done.data) return json({ ok: true, latest, job: null });
+  if (!done.data) return json({ ok: true, latest, left, job: null });
   const job = done.data as Job;
   const [files, tour] = await Promise.all([readyFiles(sb, job), tourOf(sb, job.property_id)]);
   if (!files) return json({ error: "storage_error" }, 500);
@@ -345,7 +382,7 @@ async function review(sb: Sb, body: Record<string, unknown>) {
   const live = liveRooms(tour.data, job.id);
   const url = (p?: string) => p ? sb.storage.from(BUCKET).getPublicUrl(p).data.publicUrl : null;
   return json({
-    ok: true, latest,
+    ok: true, latest, left,
     job: {
       id: job.id, property_id: job.property_id, live: live.length > 0, other_tour: !!tour.data && !live.length,
       shots: job.shots.map((s) => ({
@@ -356,14 +393,16 @@ async function review(sb: Sb, body: Record<string, unknown>) {
   });
 }
 
-async function publish(sb: Sb, jobId: string, body: Record<string, unknown>) {
+async function publish(sb: Sb, actor: Actor, jobId: string, body: Record<string, unknown>) {
   const include = Array.isArray(body.include) ? [...new Set(body.include.map(String))] : [];
   if (!include.length || !include.every((id) => SHOT_ID.test(id))) return json({ error: "missing_fields" }, 400);
   if (include.length > MAX_SCENES) return json({ error: "too_many_scenes" }, 422);
-  const { data, error } = await sb.from("tour_package_jobs").select(JOB_COLS).eq("id", jobId).maybeSingle();
+  const { data, error } = await sb.from("tour_package_jobs").select(`${JOB_COLS}, plan_model_id`).eq("id", jobId).maybeSingle();
   if (error) return json({ error: "db_error" }, 500);
   if (!data) return json({ error: "not_found" }, 404);
   const job = data as Job;
+  const no = await denied(sb, actor, data.plan_model_id, job.property_id);
+  if (no) return no;
   if (job.status !== "upgraded") return json({ error: "job_not_upgraded", status: job.status }, 409);
   const files = await readyFiles(sb, job);
   if (!files) return json({ error: "storage_error" }, 500);
@@ -411,10 +450,12 @@ async function publish(sb: Sb, jobId: string, body: Record<string, unknown>) {
   return json({ ok: true });
 }
 
-async function unpublish(sb: Sb, jobId: string) {
-  const { data: job, error } = await sb.from("tour_package_jobs").select("id, property_id, replaced").eq("id", jobId).maybeSingle();
+async function unpublish(sb: Sb, actor: Actor, jobId: string) {
+  const { data: job, error } = await sb.from("tour_package_jobs").select("id, property_id, plan_model_id, replaced").eq("id", jobId).maybeSingle();
   if (error) return json({ error: "db_error" }, 500);
   if (!job) return json({ error: "not_found" }, 404);
+  const no = await denied(sb, actor, job.plan_model_id, job.property_id);
+  if (no) return no;
   const { data: cur, error: cErr } = await tourOf(sb, job.property_id);
   if (cErr) return json({ error: "db_error" }, 500);
   // סיור אחר כבר במקומה (הסוכן/ת החליף/ה, או חבילה חדשה): לא נוגעים בו
@@ -442,12 +483,12 @@ Deno.serve(async (req) => {
   const action = String(body.action || "");
   const jobId = String(body.job_id || "");
   if (["start", "review", "publish", "unpublish"].includes(action)) {
-    const member = await adminOf(sb, req);
-    if (member instanceof Response) return member;
-    if (action === "start") return await start(sb, member, body);
-    if (action === "review") return await review(sb, body);
+    const actor = await actorOf(sb, req);
+    if (actor instanceof Response) return actor;
+    if (action === "start") return await start(sb, actor, body);
+    if (action === "review") return await review(sb, actor, body);
     if (!UUID.test(jobId)) return json({ error: "missing_fields" }, 400);
-    return action === "publish" ? await publish(sb, jobId, body) : await unpublish(sb, jobId);
+    return action === "publish" ? await publish(sb, actor, jobId, body) : await unpublish(sb, actor, jobId);
   }
 
   if (!isWorker(req)) return json({ error: "unauthorized" }, 401);
