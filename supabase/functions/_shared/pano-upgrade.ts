@@ -16,6 +16,7 @@
 //   * הנוף מהחלון לפי העיר. נוף שלא כתוב מקבל ים, גם בעפולה.
 // ============================================================================
 import type { Shot } from "./tour-shots.ts";
+import type { Wall } from "./plan-model.ts";
 import { logAiUsage, openaiRow } from "./ai-usage.ts";
 
 export const UPGRADE_MODEL = "gpt-image-2";
@@ -165,6 +166,8 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
 }
 
 export type DoorWindow = { yaw: number; half: number; top: number; bot: number };
+/** גובה המצלמה בפנורמה (EYE_H ב-plan3d.js) */
+const EYE_CM = 148;
 
 /** בדיקת הפתחים של העובד (line-score.js, door): היכן בפנורמה הפתחים של הנקודה אל חלל עיוור (blind). במעלות:
  *  yaw כמו ShotLink.yaw (0 = מעלה התוכנית, כמו lon ב-pano של plan3d.js), חצי רוחב של 40 ס"מ, ומ-55 ס"מ מעל גובה
@@ -185,6 +188,41 @@ export function doorWindows(shot: NoteShot & Pick<Shot, "x" | "y">, shots: NoteS
     if (!to?.openings || !blind(to) || !(d > 20)) return [];
     return [{ yaw: l.yaw, half: deg(Math.atan(40 / d)), top: deg(Math.atan(55 / d)), bot: -Math.min(12, deg(Math.atan(120 / d))) }];
   });
+}
+
+/** בדיקת הקווים של העובד (line-score.js, score) במרפסת: היכן בפנורמה רואים מעבר למעקה. במעלות, באותו מבנה כמו
+ *  DoorWindow: לכל נקודה על מעקה שנראה מהנקודה (כל 10 ס"מ), מהאופק ועד הרצפה שלרגלי המעקה. שם השדרוג מצייר את הנוף
+ *  שהפרומפט מבקש, וברינדור יש שם משטח הקרקע הבהיר של הצופה ולא שמיים, ולכן ההחרגה של השמיים אינה חלה עליו: כל קו בנוף
+ *  נספר "בלי מקור", ומרפסת נאמנה של דירה 19 קיבלה 66% ו-54% (ריצה 15, 22.12.2026). עם ההחרגה: 91%. ניסיון שהזיז
+ *  מסגרות של דלתות נשאר מתחת לסף (68%), כי מה שמחוץ לרצועה נבדק כרגיל.
+ *  רק בנקודה במרפסת (outdoor), ורק מעקה שאין קיר בינו לבין הנקודה: מעקה שמאחורי קיר היה מסתיר רצועה של קיר אמיתי.
+ *  פתחים בקיר אינם נחשבים - מעקה שרואים דרך דלת פשוט אינו מוחרג, וזה הכיוון הבטוח */
+export function railWindows(shot: Pick<Shot, "id" | "x" | "y">, walls: Wall[], scale: number): DoorWindow[] {
+  if (!ROOMS[roomOf(shot.id)].outdoor) return [];
+  const deg = (v: number) => v * 180 / Math.PI;
+  const seg = (w: Wall) => (w.h !== undefined ? [w.a, w.h, w.b, w.h] : [w.v ?? 0, w.a, w.v ?? 0, w.b]);
+  const solid = walls.filter((w) => w.t !== "rail").map(seg);
+  // חיתוך ממש של הקטע מהנקודה אל p עם קיר; נגיעה בקצה (מעקה שנשען על קיר) אינה חסימה
+  const blocked = (px: number, py: number) => solid.some(([ax, ay, bx, by]) => {
+    const d = (px - shot.x) * (by - ay) - (py - shot.y) * (bx - ax);
+    if (Math.abs(d) < 1e-9) return false;
+    const t = ((ax - shot.x) * (by - ay) - (ay - shot.y) * (bx - ax)) / d;
+    const u = ((ax - shot.x) * (py - shot.y) - (ay - shot.y) * (px - shot.x)) / d;
+    return t > 0.001 && t < 0.98 && u > 0.001 && u < 0.999;
+  });
+  const out: DoorWindow[] = [];
+  for (const w of walls) {
+    if (w.t !== "rail") continue;
+    const [x1, y1, x2, y2] = seg(w), len = Math.hypot(x2 - x1, y2 - y1) * scale, n = Math.max(1, Math.ceil(len / 10));
+    for (let i = 0; i <= n; i++) {
+      const px = x1 + (x2 - x1) * i / n, py = y1 + (y2 - y1) * i / n;
+      const d = Math.hypot(px - shot.x, py - shot.y) * scale;
+      if (!(d > 20) || blocked(px, py)) continue;
+      const yaw = deg(Math.atan2(px - shot.x, -(py - shot.y)));
+      out.push({ yaw: Math.round(yaw * 10) / 10, half: Math.round((deg(Math.atan(8 / d)) + 0.3) * 100) / 100, top: 1.5, bot: Math.round((-deg(Math.atan(EYE_CM / d)) - 1.5) * 10) / 10 });
+    }
+  }
+  return out;
 }
 
 export function promptFor(shotId: string, city: string, notes = ""): string {

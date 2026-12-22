@@ -20,7 +20,7 @@ import { mfaGate } from "../_shared/mfa-gate.ts";
 import { dispatchWorkflow } from "../_shared/gh-dispatch.ts";
 import { isPlanModel } from "../_shared/plan-model.ts";
 import { planShots, shotScale, type Shot } from "../_shared/tour-shots.ts";
-import { doorWindows, promptFor, roomNotes, upgradePano, viewChecked } from "../_shared/pano-upgrade.ts";
+import { doorWindows, promptFor, railWindows, roomNotes, upgradePano, viewChecked } from "../_shared/pano-upgrade.ts";
 
 const BUCKET = "property-tours";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -153,9 +153,11 @@ async function jobData(sb: Sb, jobId: string) {
   // בדיקת הפתחים של העובד: הגאומטריה כאן, ליד roomNotes ועם אותו קנה מידה כמו planShots
   const scale = shotScale(settings);
   const doors = Object.fromEntries(plan.shots.map((s) => [s.id, doorWindows(s, plan.shots, scale)]));
+  // ובמרפסת: הרצועה שמעבר למעקה, שבדיקת הקווים מדלגת עליה (railWindows). רק נקודות שיש להן
+  const rails = Object.fromEntries(plan.shots.map((s) => [s.id, railWindows(s, m.model.walls, scale)]).filter(([, r]) => r.length));
   // בדיקת הנוף אינה חלה על חדרים רטובים (viewChecked): העובד שולח בהם view: null
   const noView = plan.shots.filter((s) => !viewChecked(s.id)).map((s) => s.id);
-  return json({ model: m.model, settings, views: m.views || [], lights: m.lights || [], shots: plan.shots, unreached: plan.unreached, uploads, doors, noView });
+  return json({ model: m.model, settings, views: m.views || [], lights: m.lights || [], shots: plan.shots, unreached: plan.unreached, uploads, doors, rails, noView });
 }
 
 // עם upgrade: true העבודה עוברת ישר ל-upgrading ונשארת פעילה (האינדקס, הדופק, stale). בלי - captured, ושם היא נגמרת.
