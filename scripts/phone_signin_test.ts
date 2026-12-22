@@ -125,6 +125,9 @@ const mo = readFileSync("supabase/functions/_shared/morning.ts", "utf8");
 check("חשבונית: שירות החשבוניות לא מקבל כתובת פנימית (שני המקומות)",
   (mo.match(/invoiceEmail\(req\.clientEmail\) \? \{ emails/g) || []).length === 2 &&
   !/req\.clientEmail \? \{ emails/.test(mo) && /!isInternalEmail\(email\)/.test(mo));
+check("סירוב: אותו נוסח לכל כשל, והוא אומר איך מנהלים נכנסים",
+  phoneSigninVerifyReply({ ok: false }, "482193").text === phoneSigninAnswerReply({ ok: false }) &&
+  /מנהלי משרדים .*Google/.test(phoneSigninAnswerReply({ ok: false })));
 // --- האתר (PR 3) ---
 const crm = readFileSync("assets/crm.js", "utf8");
 const html = readFileSync("crm.html", "utf8");
