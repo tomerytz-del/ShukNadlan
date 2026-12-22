@@ -106,6 +106,11 @@
     [['mirror_source_invalid'], 'אי אפשר ליצור תמונת מראה מהדגם הזה.'],
     [['name_required'], 'חסר שם לדגם.'],
     [['gemini_not_configured'], 'קריאת התוכנית אינה זמינה כרגע. לא בוצע חיוב.'],
+    // כניסה עם וואטסאפ (phone-signin, docs/phone-login-proposal.md)
+    [['busy'], 'יש כרגע עומס בכניסה. כדאי לנסות שוב בעוד דקה.'],
+    [['no_account', 'account_mismatch', 'account_in_use'],
+      'אי אפשר להיכנס לחשבון הזה עם וואטסאפ בלבד. אפשר להיכנס עם Google או עם אימייל וסיסמה.'],
+    [['link_failed', 'attach_failed'], 'הכניסה לא הושלמה. אפשר לבקש הודעה חדשה ולנסות שוב.'],
     [['already_member'], 'הסוכן/ת כבר בצוות המשרד.'],
     // פתיחת משרד למי שמשרד כבר הזמין/ה (‏_shared/pending-invite.ts, docs/agent-invitations.md)
     [['license_mismatch'], 'מספר הרישיון אינו תואם את הרישיון שכבר רשום על הכרטיס.'],
