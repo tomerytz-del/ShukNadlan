@@ -53,6 +53,9 @@
 ‏`agencyAreaDefaultsOk`), והשמירה נוגעת באזורים רק כשיש בורר. קריאה שנכשלה מוצגת במקום
 הבורר, מנוסה שוב בפתיחת המסך, והשמירה אומרת שהאזורים לא השתנו.
 
+**קישור ישיר לבורר:** `/crm?goto=accProfile&focus=areas` (`scrollToPfAreas`), להודעה
+לסוכן/ת שעוד לא בחר/ה אזורים.
+
 ## שלוש הקבוצות
 
 `AREA_REGIONS` ב-`assets/crm-areas.js` - צפון, מרכז, דרום. `assets/markets.js` אינו
