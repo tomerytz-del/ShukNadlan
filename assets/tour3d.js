@@ -354,7 +354,7 @@ async function openHome(){
       (archived.length?'<details class="arch"><summary>ארכיון ('+archived.length+')</summary><p class="note">סיור בארכיון אינו מפורסם ואינו מופיע בדף הנכס. שחזור מחזיר אותו לרשימה, ואת הפרסום מפעילים מחדש בעריכה.</p>'+archList+'</details>':'')+'</div>'+
     '<div class="card" id="newCard"><h2 id="newTitle">סיור חדש</h2>'+
       '<div id="addFloorBox" class="addfloorbox" hidden><p class="msg"><b id="floorFor"></b></p><div class="f"><label for="nFloor">שם הקומה</label><input id="nFloor" maxlength="40" placeholder="למשל: קומה עליונה"></div>'+
-        '<p class="note">קומה נוספת היא דגם נפרד באותו מחיר, והיא מופיעה בסיור של הנכס עם בחירת קומה.</p><button class="btn sm" type="button" id="floorCancel">ביטול, סיור חדש לנכס אחר</button></div>'+
+        '<p class="note">קומה נוספת היא דגם נפרד באותו מחיר, והיא מופיעה בסיור של הנכס עם בחירת קומה. סיור 360 בדף הנכס מציג קומה אחת.</p><button class="btn sm" type="button" id="floorCancel">ביטול, סיור חדש לנכס אחר</button></div>'+
       (kinds.length>1?'<div class="f"><label for="nKind">החשבון שמשלם</label><select id="nKind">'+kinds.map(function(k){return '<option value="'+k+'">'+KIND_NAME[k]+'</option>'}).join('')+'</select></div>':'')+
       '<div id="quoteBox"></div>'+
       '<div class="f"><label for="nName">שם הדגם</label><input id="nName" maxlength="120" placeholder="למשל: דגם A, 4 חדרים"></div>'+
@@ -373,7 +373,7 @@ async function openHome(){
   function kind(){return $('nKind')?$('nKind').value:kinds[0]}
   function quoteUi(keep){
     var k=kind(),q=quotes[k]||{},price=priceOf(q),bal=+q.balance||0,html='';
-    if(!q.eligible)html='<p class="msg bad">'+'החשבון אינו פעיל.</p>';
+    if(!q.eligible)html='<p class="msg bad">החשבון אינו פעיל.</p>';
     else{
       html='<p class="msg">'+(price?'<b>'+money(price)+(floorBase?' לקומה':' לדגם')+'</b>, לפני מע״מ, מהארנק.'+(k==='agent'?' המחיר כולל סיור תלת-ממדי וסיור 360 לדף הנכס.':''):'<b>ללא חיוב</b> בחשבון הזה.')+(price?' היתרה בארנק: '+money(bal)+'.':'')+'</p>';
       if(bal<price)html+='<a class="btn sm" href="/checkout?product='+(k==='agent'?'wallet':'developer_wallet')+'&amount=100'+(k==='agent'?'&return=tour3d':'')+'">טעינת הארנק</a>';
@@ -496,6 +496,9 @@ async function openHome(){
       var r=await sb.rpc('plan_model_link_property',{p_model_id:sv.dataset.linksave,p_property_id:sel.value||null});
       if(r.error||!r.data||!r.data.success){sv.disabled=false;return msg($('listMsg'),r.data&&r.data.error==='not_your_property'?'הנכס אינו שייך לחשבון הזה.':heText(r.error||r.data||{}),true)}
       msg($('listMsg'),sel.value?'הסיור קושר לנכס. אחרי פרסום הסיור הוא יופיע בדף הנכס.':'הקישור הוסר.');
+      /* הקישור חל על כל הקומות של הסיור */
+      var tid=(fmap[sv.dataset.linksave]||{}).tour_id;
+      Object.keys(fmap).forEach(function(k){if(k===sv.dataset.linksave||(tid&&fmap[k].tour_id===tid))fmap[k].property_id=sel.value||null});
       var ob=document.querySelector('[data-link="'+sv.dataset.linksave+'"]');
       if(ob){ob.dataset.cur=sel.value;ob.textContent=sel.value?'מקושר לנכס':'קישור לנכס'}   /* אחרת הפתיחה הבאה נפתחת על הערך הישן, ושמירה מסירה את הקישור */
       sv.parentNode.innerHTML='';
@@ -532,8 +535,7 @@ async function openHome(){
   });
   homeBody.addEventListener('click',async function(e){
     var b=e.target.closest('[data-pkg]');if(!b)return;
-    var lk=document.querySelector('[data-link="'+b.dataset.pkg+'"]'),prop=lk?lk.dataset.cur:(fmap[b.dataset.pkg]||{}).property_id;
-    if(!prop){msg($('listMsg'),'קודם מקשרים את הדגם לנכס בכפתור "קישור לנכס", ואז מפיקים את הסיור.',true);$('listMsg').scrollIntoView({block:'center'});return}
+    if(!(fmap[b.dataset.pkg]||{}).property_id){msg($('listMsg'),'קודם מקשרים את הדגם לנכס בכפתור "קישור לנכס", ואז מפיקים את הסיור.',true);$('listMsg').scrollIntoView({block:'center'});return}
     openPkg(b.dataset.pkg,b.dataset.name);
   });
   async function openPkg(id,name){

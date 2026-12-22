@@ -15,10 +15,14 @@ var ERR={
   dispatch_failed:'ההפקה לא התחילה. נסו שוב בעוד רגע.',
   storage_error:'האחסון לא ענה. נסו שוב בעוד רגע.',
   copy_failed:'העתקת הקבצים נכשלה, ושום דבר לא פורסם. נסו שוב.',
+  published_elsewhere:'הסיור מפורסם בנכס שהדגם היה מקושר אליו קודם. מסירים אותו משם, ואז מפרסמים בנכס החדש.',
+  approval_required:'צריך לאשר את החדרים לפני הפרסום.',
   too_many_scenes:'אפשר לפרסם עד 20 חללים בסיור.',
   not_published:'החבילה הזו כבר אינה הסיור שבדף הנכס, ולכן אין מה להסיר.'
 };
 var STATUS={queued:'ממתינה לעובד',capturing:'מצלמת את החדרים',captured:'צולמה בלי שדרוג',upgrading:'משדרגת את התמונות',failed:'נכשלה'};
+/* סיבה שהסוכן/ת יכול/ה לעשות איתה משהו. כל שאר הקודים - תקלה שלנו, ואין טעם להציג אותם */
+var WHY={too_many_rooms:' כי במודל יש יותר מ-20 חללים. מאחדים חללים בעורך ומנסים שוב',no_shots:' כי לא נמצאו חדרים במודל',no_images:' כי שירות התמונות לא ענה'};
 /* ברשימה תמונה מוקטנת: המקור הוא כמה MB לחדר. הקישור והתצוגה המקדימה על המקור */
 function thumb(u){return u.replace('/storage/v1/object/public/','/storage/v1/render/image/public/')+'?width=800&resize=contain&quality=70'}
 var pannP=null;
@@ -76,9 +80,11 @@ function open(o){
     var sb=q('[data-a=start]');sb.hidden=active||left!=='ok';sb.textContent=job?'הפקה חדשה':'הפקת הסיור';
     /* בזמן הפקה המסך מתעדכן לבד. כשכבר יש חבילה לבדוק - לא, כדי לא לאפס את הסימונים */
     if(active&&!job)timer=setTimeout(function(){load().catch(err)},30000);
-    var run=d.latest&&d.latest.status!=='upgraded'?'ההפקה האחרונה: '+(STATUS[d.latest.status]||d.latest.status)+(d.latest.error?' ('+d.latest.error+')':'')+'. ':'';
+    var run=d.latest&&d.latest.status!=='upgraded'?'ההפקה האחרונה: '+(STATUS[d.latest.status]||d.latest.status)+(WHY[d.latest.error]||'')+'. ':'';
     if(!job)return say(active?run+'ההפקה נמשכת כרבע שעה, ואפשר לסגור את הדף ולחזור.':run?run+(ERR[left]||'אפשר להפיק שוב, בלי חיוב.'):'הסיור נבנה מהמודל התלת-ממדי ומתפרסם בדף הנכס. לפני ההפקה בודקים בעורך שהקירות, הפתחים והריהוט נכונים: המחיר כולל הפקה אחת.');
-    say(run+(job.live?'החבילה מפורסמת בדף הנכס.':job.other_tour?'לנכס יש כבר סיור אחר. פרסום יחליף אותו, והסרה תחזיר אותו.':'החבילה עוד לא פורסמה. עוברים על כל חדר, מסמנים מה שנאמן לתוכנית, ומפרסמים.'),false,
+    var gone=job.shots.filter(function(s){return !s.pano}).length;
+    if(gone&&left==='ok')run+='ב-'+gone+' חדרים אין תמונה, ואפשר להפיק שוב בלי חיוב. ';
+    say(run+(job.property?'הנכס: '+job.property+'. ':'')+(!job.property_id?ERR.model_without_property:job.moved?ERR.published_elsewhere:job.live?'החבילה מפורסמת בדף הנכס.':job.other_tour?'לנכס יש כבר סיור אחר. פרסום יחליף אותו, והסרה תחזיר אותו.':'החבילה עוד לא פורסמה. עוברים על כל חדר, מסמנים מה שנאמן לתוכנית, ומפרסמים.'),false,
       job.live?'<a href="/property?id='+encodeURIComponent(job.property_id)+'" target="_blank" rel="noopener">לדף הנכס</a>':'');
   }
   var ACT={
@@ -101,8 +107,8 @@ function open(o){
       var ids=picked();
       if(ids.length>20)return err({error:'too_many_scenes'});
       var flag=job.shots.filter(function(s){return s.review&&ids.indexOf(s.id)>=0});
-      if(!confirm('לפרסם '+ids.length+' חדרים בדף הנכס?\nאני מאשר/ת שעברתי על החדרים ושהם תואמים לתוכנית.'+(flag.length?'\nכולל חדרים שסומנו לבדיקה: '+flag.map(function(s){return s.title}).join(', ')+'.':'')+(job.other_tour?'\nהסיור הקיים בנכס יוחלף, ואפשר להחזיר אותו.':job.live?'\nשינויים שנעשו בסיור בעורך שב-CRM יידרסו.':'')))return;
-      say('מפרסמים...');await o.call({action:'publish',job_id:job.id,include:ids});await load();
+      if(!confirm('לפרסם '+ids.length+' חדרים בדף הנכס'+(job.property?' ('+job.property+')':'')+'?\nאני מאשר/ת שעברתי על החדרים ושהם תואמים לתוכנית.'+(flag.length?'\nכולל חדרים שסומנו לבדיקה: '+flag.map(function(s){return s.title}).join(', ')+'.':'')+(job.other_tour?'\nהסיור הקיים בנכס יוחלף, ואפשר להחזיר אותו.':job.live?'\nשינויים שנעשו בסיור בעורך שב-CRM יידרסו.':'')))return;
+      say('מפרסמים...');await o.call({action:'publish',approved:true,job_id:job.id,include:ids});await load();
     },
     unpublish:async function(){
       if(!confirm('להסיר את החבילה מדף הנכס? אם היה סיור קודם, הוא יחזור. שינויים שנעשו בסיור בעורך שב-CRM יימחקו.'))return;

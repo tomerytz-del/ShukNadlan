@@ -97,28 +97,34 @@ async function actorOf(sb: Sb, req: Request): Promise<Actor | Response> {
   return member ? { id: member.id, admin: member.is_platform_admin === true } : json({ error: "forbidden" }, 403);
 }
 
-/** מותר לגעת בדגם ובנכס: הבעלים של שניהם, או מנהל/ת פלטפורמה. null = מותר */
-async function denied(sb: Sb, actor: Actor, modelId: string, propertyId: string | null): Promise<Response | null> {
+/** הנכס של הקורא/ת, או מנהל/ת פלטפורמה. null = מותר */
+async function deniedProperty(sb: Sb, actor: Actor, propertyId: string): Promise<Response | null> {
   if (actor.admin) return null;
-  const [m, p] = await Promise.all([
-    sb.from("plan_models").select("agent_id").eq("id", modelId).maybeSingle(),
-    propertyId ? sb.from("properties").select("agent_id").eq("id", propertyId).maybeSingle() : { data: { agent_id: actor.id }, error: null },
-  ]);
-  if (m.error || p.error) return json({ error: "db_error" }, 500);
-  return m.data?.agent_id === actor.id && p.data?.agent_id === actor.id ? null : json({ error: "forbidden" }, 403);
+  const { data, error } = await sb.from("properties").select("agent_id").eq("id", propertyId).maybeSingle();
+  if (error) return json({ error: "db_error" }, 500);
+  return data?.agent_id === actor.id ? null : json({ error: "forbidden" }, 403);
 }
 
-/** מה נשאר לדגם: ₪49 כוללים הפקה מוצלחת אחת. הפקה שנכשלה אינה נספרת, אבל גם לה יש תקרה (כל אחת עולה כ-3$).
- *  מה ש-start בודקת וגם מה ש-review אומרת למסך. null = המסד לא ענה */
-const MAX_TRIES = 3;
-async function quota(sb: Sb, actor: Actor, modelId: string): Promise<"ok" | "package_used" | "package_attempts" | null> {
-  if (actor.admin) return "ok";
-  const { data, error } = await sb.from("tour_package_jobs").select("status, error").eq("plan_model_id", modelId).limit(50);
-  if (error) return null;
-  if (data.some((j: { status: string }) => j.status === "upgraded")) return "package_used";
-  // dispatch_failed לא הגיעה לעובד ולא עלתה דבר
-  return data.filter((j: { error: string | null }) => j.error !== "dispatch_failed").length >= MAX_TRIES ? "package_attempts" : "ok";
+/** הדגם, כשהוא של הקורא/ת (או למנהל/ת פלטפורמה), או תשובת השגיאה */
+type Model = { id: string; status: string; property_id: string | null; archived_at: string | null; agent_id: string | null };
+async function ownModel(sb: Sb, actor: Actor, id: string): Promise<Model | Response> {
+  const { data, error } = await sb.from("plan_models").select("id, status, property_id, archived_at, agent_id").eq("id", id).maybeSingle();
+  if (error) return json({ error: "db_error" }, 500);
+  if (!data) return json({ error: "not_found" }, 404);
+  return actor.admin || data.agent_id === actor.id ? data as Model : json({ error: "forbidden" }, 403);
 }
+
+/** מה נשאר לדגם: ₪49 כוללים הפקה מוצלחת אחת, כלומר כזו שיש בה תמונה לכל חדר. הפקה חסרה או שנכשלה מותר לחזור עליה,
+ *  עד MAX_TRIES עבודות שעובד תפס (heartbeat_at): כל אחת עולה לנו כ-3$ */
+const MAX_TRIES = 3;
+type JobRow = { id: string; status: string; error: string | null; heartbeat_at: string | null; upgrade: Record<string, Result> | null };
+function quota(actor: Actor, jobs: JobRow[]): "ok" | "package_used" | "package_attempts" {
+  if (actor.admin) return "ok";
+  if (jobs.some((j) => j.status === "upgraded" && Object.values(j.upgrade || {}).every((r) => r.pick))) return "package_used";
+  return jobs.filter((j) => j.heartbeat_at).length >= MAX_TRIES ? "package_attempts" : "ok";
+}
+const jobsOf = (sb: Sb, modelId: string) => sb.from("tour_package_jobs").select("id, status, error, heartbeat_at, upgrade")
+  .eq("plan_model_id", modelId).order("created_at", { ascending: false }).limit(50);
 
 /** עובד שמת: העבודה שלו נסגרת. גם ב-review, אחרת המסך היה מראה "בהפקה" לנצח ומסתיר את כפתור ההפקה */
 function failStale(sb: Sb, modelId: string) {
@@ -129,17 +135,17 @@ function failStale(sb: Sb, modelId: string) {
 async function start(sb: Sb, actor: Actor, body: Record<string, unknown>) {
   const mid = String(body.plan_model_id || "");
   if (!UUID.test(mid)) return json({ error: "missing_fields" }, 400);
-  const { data: m, error } = await sb.from("plan_models").select("id, status, property_id, archived_at").eq("id", mid).maybeSingle();
-  if (error) return json({ error: "db_error" }, 500);
-  if (!m) return json({ error: "not_found" }, 404);
+  const m = await ownModel(sb, actor, mid);
+  if (m instanceof Response) return m;
   if (m.status !== "ready" || m.archived_at) return json({ error: "model_not_ready" }, 409);
   if (!m.property_id) return json({ error: "model_without_property" }, 409);
-  const no = await denied(sb, actor, mid, m.property_id);
+  const no = await deniedProperty(sb, actor, m.property_id);
   if (no) return no;
 
   await failStale(sb, mid);
-  const left = await quota(sb, actor, mid);
-  if (!left) return json({ error: "db_error" }, 500);
+  const { data: past, error: pErr } = await jobsOf(sb, mid);
+  if (pErr) return json({ error: "db_error" }, 500);
+  const left = quota(actor, past);
   if (left !== "ok") return json({ error: left }, 409);
   const { data: job, error: iErr } = await sb.from("tour_package_jobs")
     .insert({ property_id: m.property_id, plan_model_id: mid, created_by: actor.id }).select("id").single();
@@ -177,6 +183,8 @@ async function jobData(sb: Sb, jobId: string) {
   }
   const plan = planShots(m.model, settings);
   if (!plan.shots.length) return await fail("no_shots");
+  // המודל נערך בידי הבעלים, וכל נקודה היא עד שתי קריאות בתשלום: מה שאי אפשר לפרסם גם לא מפיקים
+  if (plan.shots.length > MAX_SCENES) return await fail("too_many_rooms");
   if (plan.shots.some((s) => !SHOT_ID.test(s.id))) return await fail("bad_shot_id");
 
   // תפיסה מותנית: שני עובדים שקראו יחד - רק אחד מצליח
@@ -321,6 +329,11 @@ async function upgraded(sb: Sb, jobId: string, body: Record<string, unknown>) {
       ? { score: Math.round(score * 1000) / 1000, view, door, attempts, pick, review: score < SCORE_MIN || (viewChecked(id) && over(view, VIEW_MAX)) || over(door, DOOR_MAX) }
       : { score: null, view: null, door: null, attempts, pick, review: true };
   }
+  // בלי אף תמונה (OpenAI לא ענה כל ההפקה) זו הפקה שנכשלה, ולא סיור שהופק
+  if (!ids.some((id) => results[id].pick)) {
+    await failJobs(sb, "no_images", (q) => q.eq("id", jobId));
+    return json({ ok: true, review: ids });
+  }
   const dir = upDir(job.property_id, jobId);
   const wanted = ids.filter((id) => results[id].pick).map((id) => upFile(job.property_id, jobId, id, results[id].pick));
   const gone = await missingFiles(sb, dir, wanted);
@@ -336,8 +349,8 @@ async function upgraded(sb: Sb, jobId: string, body: Record<string, unknown>) {
 
 // ---- שלב 7: בדיקה ופרסום ----
 
-type Job = { id: string; status: string; property_id: string; shots: Shot[]; upgrade: Record<string, Result> };
-const JOB_COLS = "id, status, property_id, shots, upgrade";
+type Job = { id: string; status: string; property_id: string; shots: Shot[]; upgrade: Record<string, Result>; published_property_id: string | null };
+const JOB_COLS = "id, status, property_id, shots, upgrade, published_property_id";
 
 /** הקבצים שיש להציג לכל נקודה, מתוך תיקיות העבודה: הניסיון שנבחר, והקריינות אם נוצרה. null = הדלי לא ענה */
 async function readyFiles(sb: Sb, job: Job): Promise<SceneFiles | null> {
@@ -361,33 +374,50 @@ const isLive = (tour: Tour, jobId: string) => liveRooms(tour, jobId).length > 0;
 const tourOf = (sb: Sb, propertyId: string) =>
   sb.from("property_virtual_tours").select("initial_scene, scenes").eq("property_id", propertyId).maybeSingle();
 
+/** הנכס שבו העבודה הזו באוויר עכשיו, אם יש כזה, והסיור שלו. לא תמיד הנכס שהדגם מקושר אליו: אפשר לשנות קישור אחרי פרסום */
+async function liveAt(sb: Sb, job: Job): Promise<{ id: string | null; rooms: string[] } | null> {
+  if (!job.published_property_id) return { id: null, rooms: [] };
+  const { data, error } = await tourOf(sb, job.published_property_id);
+  if (error) return null;
+  const rooms = liveRooms(data, job.id);
+  return { id: rooms.length ? job.published_property_id : null, rooms };
+}
+
 async function review(sb: Sb, actor: Actor, body: Record<string, unknown>) {
   const mid = String(body.plan_model_id || "");
   if (!UUID.test(mid)) return json({ error: "missing_fields" }, 400);
-  const no = await denied(sb, actor, mid, null);
-  if (no) return no;
+  const m = await ownModel(sb, actor, mid);
+  if (m instanceof Response) return m;
   await failStale(sb, mid);
-  const newest = (upgraded: boolean) => {
-    const q = sb.from("tour_package_jobs").select(`${JOB_COLS}, error`).eq("plan_model_id", mid);
-    return (upgraded ? q.eq("status", "upgraded") : q).order("created_at", { ascending: false }).limit(1).maybeSingle();
-  };
-  const [last, done, left] = await Promise.all([newest(false), newest(true), quota(sb, actor, mid)]);
-  if (last.error || done.error || !left) return json({ error: "db_error" }, 500);
-  const latest = last.data ? { status: last.data.status, error: last.data.error } : null;
-  if (!done.data) return json({ ok: true, latest, left, job: null });
-  const job = done.data as Job;
-  const [files, tour] = await Promise.all([readyFiles(sb, job), tourOf(sb, job.property_id)]);
+  const { data: jobs, error } = await jobsOf(sb, mid);
+  if (error) return json({ error: "db_error" }, 500);
+  const latest = jobs[0] ? { status: jobs[0].status, error: jobs[0].error } : null;
+  const left = quota(actor, jobs);
+  // החבילה עם הכי הרבה תמונות, ובשוויון החדשה: ניסיון חוזר שיצא חסר יותר אינו מסתיר את הקודם
+  const picks = (j: JobRow) => Object.values(j.upgrade || {}).filter((r) => r.pick).length;
+  const best = (jobs as JobRow[]).filter((j) => j.status === "upgraded").sort((x, y) => picks(y) - picks(x))[0];
+  if (!best) return json({ ok: true, latest, left, job: null });
+
+  const { data: row, error: jErr } = await sb.from("tour_package_jobs").select(JOB_COLS).eq("id", best.id).maybeSingle();
+  if (jErr || !row) return json({ error: "db_error" }, 500);
+  const job = row as Job;
+  const [files, live] = await Promise.all([readyFiles(sb, job), liveAt(sb, job)]);
   if (!files) return json({ error: "storage_error" }, 500);
-  if (tour.error) return json({ error: "db_error" }, 500);
-  const live = liveRooms(tour.data, job.id);
+  if (!live) return json({ error: "db_error" }, 500);
+  const pid = live.id || m.property_id;
+  const [prop, tour] = pid
+    ? await Promise.all([sb.from("properties").select("address, title").eq("id", pid).maybeSingle(), tourOf(sb, pid)])
+    : [{ data: null, error: null }, { data: null, error: null }];
+  if (prop.error || tour.error) return json({ error: "db_error" }, 500);
   const url = (p?: string) => p ? sb.storage.from(BUCKET).getPublicUrl(p).data.publicUrl : null;
   return json({
     ok: true, latest, left,
     job: {
-      id: job.id, property_id: job.property_id, live: live.length > 0, other_tour: !!tour.data && !live.length,
+      id: job.id, property_id: pid, property: prop.data?.address || prop.data?.title || null,
+      live: !!live.id, moved: !!live.id && live.id !== m.property_id, other_tour: !live.id && !!tour.data,
       shots: job.shots.map((s) => ({
         id: s.id, title: s.title, area: s.area, pano: url(files[s.id]?.pano), audio: url(files[s.id]?.audio),
-        review: job.upgrade[s.id]?.review !== false, live: live.includes(s.id),
+        review: job.upgrade[s.id]?.review !== false, live: live.rooms.includes(s.id),
       })),
     },
   });
@@ -401,22 +431,34 @@ async function publish(sb: Sb, actor: Actor, jobId: string, body: Record<string,
   if (error) return json({ error: "db_error" }, 500);
   if (!data) return json({ error: "not_found" }, 404);
   const job = data as Job;
-  const no = await denied(sb, actor, data.plan_model_id, job.property_id);
-  if (no) return no;
+  const m = await ownModel(sb, actor, data.plan_model_id);
+  if (m instanceof Response) return m;
   if (job.status !== "upgraded") return json({ error: "job_not_upgraded", status: job.status }, 409);
   const files = await readyFiles(sb, job);
   if (!files) return json({ error: "storage_error" }, 500);
   if (!include.every((id) => files[id])) return json({ error: "bad_shot" }, 400);
 
+  // מפרסמים לנכס שהדגם מקושר אליו עכשיו; property_id של העבודה הוא רק התיקייה שממנה מעתיקים
+  const dry = body.dry === true, target = m.property_id;
+  const flagged = include.filter((id) => job.upgrade[id].review);
+  if (!dry) {
+    if (!target) return json({ error: "model_without_property" }, 409);
+    const no = await deniedProperty(sb, actor, target);
+    if (no) return no;
+    if (body.approved !== true) return json({ error: "approval_required", rooms: flagged }, 409);
+    const live = await liveAt(sb, job);
+    if (!live) return json({ error: "db_error" }, 500);
+    if (live.id && live.id !== target) return json({ error: "published_elsewhere" }, 409);
+  }
+
   const bucket = sb.storage.from(BUCKET);
   const pub = (p: string) => bucket.getPublicUrl(p).data.publicUrl;
   // חותמת בשם: פרסום חוזר אחרי קריינות חדשה מקבל כתובת חדשה, ולא עותק ישן מהמטמון
   const stamp = Date.now().toString(36);
-  const dry = body.dry === true;
   const copies: [string, string][] = [];
   const place = (from: string, name: string) => {
     if (dry) return pub(from);
-    const to = `pkg/${job.property_id}/${liveName(job.id)}${stamp}-${name}`;
+    const to = `pkg/${target}/${liveName(job.id)}${stamp}-${name}`;
     copies.push([from, to]);
     return pub(to);
   };
@@ -425,10 +467,10 @@ async function publish(sb: Sb, actor: Actor, jobId: string, body: Record<string,
     ...(files[id].audio ? { audio: place(files[id].audio!, `${id}.mp3`) } : {}),
   }]));
   const built = tourScenes(job.shots, out);
-  if (dry) return json({ ok: true, ...built });
+  if (dry || !target) return json({ ok: true, ...built });   // בלי נכס מגיעה לכאן רק תצוגה מקדימה
   if (built.unreachable.length) return json({ error: "rooms_unreachable", rooms: built.unreachable }, 422);
 
-  const { data: cur, error: cErr } = await tourOf(sb, job.property_id);
+  const { data: cur, error: cErr } = await tourOf(sb, target);
   if (cErr) return json({ error: "db_error" }, 500);
   const copied = await Promise.all(copies.map(([from, to]) => bucket.copy(from, to)));
   if (copied.some((c: { error: unknown }) => c.error)) {
@@ -436,14 +478,15 @@ async function publish(sb: Sb, actor: Actor, jobId: string, body: Record<string,
     return json({ error: "copy_failed" }, 502);
   }
   // הסיור הקודם נשמר לפני הדריסה. פרסום חוזר של אותה עבודה אינו דורס את מה שנשמר בפעם הראשונה
-  if (!isLive(cur, job.id)) {
-    const { error: rErr } = await sb.from("tour_package_jobs").update({ replaced: cur }).eq("id", job.id);
-    if (rErr) return json({ error: "db_error" }, 500);
-  }
   const now = new Date().toISOString();
+  const { error: rErr } = await sb.from("tour_package_jobs").update({
+    ...(isLive(cur, job.id) ? {} : { replaced: cur }),
+    published_property_id: target, approval: { by: actor.id, at: now, rooms: include, flagged },
+  }).eq("id", job.id);
+  if (rErr) return json({ error: "db_error" }, 500);
   // intro (הפתיח והתוכנית) אינו בכתיבה, ולכן נשאר כמו שהיה
   const { error: tErr } = await sb.from("property_virtual_tours")
-    .upsert({ property_id: job.property_id, initial_scene: built.initial, scenes: built.scenes, updated_at: now }, { onConflict: "property_id" });
+    .upsert({ property_id: target, initial_scene: built.initial, scenes: built.scenes, updated_at: now }, { onConflict: "property_id" });
   if (tErr) return json({ error: "db_error" }, 500);
   const { error: jErr } = await sb.from("tour_package_jobs").update({ published_at: now, updated_at: now }).eq("id", job.id);
   if (jErr) console.error("tour publish: published_at", jErr.message);   // תיעוד בלבד, הסיור כבר באוויר
@@ -451,22 +494,26 @@ async function publish(sb: Sb, actor: Actor, jobId: string, body: Record<string,
 }
 
 async function unpublish(sb: Sb, actor: Actor, jobId: string) {
-  const { data: job, error } = await sb.from("tour_package_jobs").select("id, property_id, plan_model_id, replaced").eq("id", jobId).maybeSingle();
+  const { data: job, error } = await sb.from("tour_package_jobs").select("id, plan_model_id, published_property_id, replaced").eq("id", jobId).maybeSingle();
   if (error) return json({ error: "db_error" }, 500);
   if (!job) return json({ error: "not_found" }, 404);
-  const no = await denied(sb, actor, job.plan_model_id, job.property_id);
+  const pid = job.published_property_id;
+  if (!pid) return json({ error: "not_published" }, 409);
+  const m = await ownModel(sb, actor, job.plan_model_id);
+  if (m instanceof Response) return m;
+  const no = await deniedProperty(sb, actor, pid);
   if (no) return no;
-  const { data: cur, error: cErr } = await tourOf(sb, job.property_id);
+  const { data: cur, error: cErr } = await tourOf(sb, pid);
   if (cErr) return json({ error: "db_error" }, 500);
   // סיור אחר כבר במקומה (הסוכן/ת החליף/ה, או חבילה חדשה): לא נוגעים בו
   if (!isLive(cur, job.id)) return json({ error: "not_published" }, 409);
   const now = new Date().toISOString(), old = job.replaced;
   const t = sb.from("property_virtual_tours");
   const { error: tErr } = old?.scenes
-    ? await t.update({ initial_scene: old.initial_scene, scenes: old.scenes, updated_at: now }).eq("property_id", job.property_id)
-    : await t.delete().eq("property_id", job.property_id);
+    ? await t.update({ initial_scene: old.initial_scene, scenes: old.scenes, updated_at: now }).eq("property_id", pid)
+    : await t.delete().eq("property_id", pid);
   if (tErr) return json({ error: "db_error" }, 500);
-  await sb.from("tour_package_jobs").update({ published_at: null, updated_at: now }).eq("id", job.id);
+  await sb.from("tour_package_jobs").update({ published_at: null, published_property_id: null, updated_at: now }).eq("id", job.id);
   return json({ ok: true, restored: !!old?.scenes });
 }
 
