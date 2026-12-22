@@ -29,19 +29,22 @@ begin
     raise exception 'not_platform_admin' using errcode = '42501';
   end if;
 
-  return jsonb_build_object(
+  return (
+  with na as (
+    select a.id, a.name, c.name as city, a.created_at,
+           row_number() over (order by a.created_at desc) as rn,
+           count(*) over () as n
+      from public.agencies a
+      left join public.cities c on c.id = a.city_id
+     where a.created_at > v_since and not public.agency_is_demo(a.id)
+  )
+  select jsonb_build_object(
     'since', v_since,
-    'agencies_count', (
-      select count(*) from public.agencies a
-       where a.created_at > v_since and not public.agency_is_demo(a.id)),
+    -- המשרדים החדשים בקריאה אחת: המספר הכולל, והשישה האחרונים בשמם
+    'agencies_count', coalesce((select max(x.n) from na x), 0),
     'agencies', coalesce((
       select jsonb_agg(jsonb_build_object('id', x.id, 'name', x.name, 'city', x.city) order by x.created_at desc)
-        from (select a.id, a.name, c.name as city, a.created_at
-                from public.agencies a
-                left join public.cities c on c.id = a.city_id
-               where a.created_at > v_since and not public.agency_is_demo(a.id)
-               order by a.created_at desc
-               limit 6) x), '[]'::jsonb),
+        from na x where x.rn <= 6), '[]'::jsonb),
     'agents_joined', (
       select count(*) from public.agency_members m
        where m.created_at > v_since
@@ -56,7 +59,7 @@ begin
                 from public.account_closure_events e
                where e.requested_at > v_since and e.cancelled_at is null
                group by e.account_kind) k), '{}'::jsonb)
-  );
+  ));
 end;
 $$;
 
