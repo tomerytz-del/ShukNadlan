@@ -343,7 +343,8 @@ async function loadAreaMisses(){
     left -= 1;
     accSetCount('accAreaMisses', left || '');
     collapseOut(item, () => {
-      if (!left) host.replaceChildren(admEl('div', 'empty-state', 'כל השמות טופלו.'));
+      // טעינה חדשה שהתחילה בזמן הקיפול כבר ציירה רשימה משלה
+      if (!left && seq === areaMissSeq) host.replaceChildren(admEl('div', 'empty-state', 'כל השמות טופלו.'));
     });
   })));
   host.replaceChildren(list);

@@ -33087,7 +33087,8 @@ function renderScreenTabs(accs){
   if (!el) return false;
   const hit = accs ? navScreenItem(navActive) : null;
   el.hidden = !accs || (hit && hit.item.tabs === 'quiet');
-  if (el.hidden) return false;
+  // מסך בלי לשוניות מאפס את ההשוואה: חזרה ללשוניות היא מסך חדש, לא "עלה"
+  if (el.hidden){ screenTabPrev = { screen: null, n: {} }; return false; }
   const cur = accs.includes(navActive) ? navActive : accs[0];
   // המסך שהלשוניות שלו - לעיצוב של מסך מסוים (‏.screen-tabs[data-screen=...])
   el.dataset.screen = accs[0];
