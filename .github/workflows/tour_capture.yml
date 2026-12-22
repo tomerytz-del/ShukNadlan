@@ -21,6 +21,11 @@ on:
         description: "tour_package_jobs.id"
         required: true
         type: string
+      narrate_only:
+        description: "רק קריינות (שלב 5) לעבודה ששודרגה, בלי צילום ושדרוג"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: tour-capture-${{ inputs.job_id }}
@@ -52,6 +57,11 @@ jobs:
         env:
           TOUR_WORKER_SECRET: ${{ secrets.REEL_SITE_SECRET }}
           JOB_ID: ${{ inputs.job_id }}
+          NARRATE_ONLY: ${{ inputs.narrate_only }}
         run: |
           export CHROME_PATH="$(which google-chrome || which chromium)"
-          node scripts/tour_capture/capture.mjs --job "$JOB_ID"
+          if [ "$NARRATE_ONLY" = "true" ]; then
+            node scripts/tour_capture/capture.mjs --job "$JOB_ID" --narrate-only
+          else
+            node scripts/tour_capture/capture.mjs --job "$JOB_ID"
+          fi
