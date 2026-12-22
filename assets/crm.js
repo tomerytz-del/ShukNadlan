@@ -3386,6 +3386,7 @@ function gotoLoadKeys(raw, tab){
     accLeadReports: 'adm:leadReports',
     accExtExcl: 'adm:extExcl',
     accAdminInbox: 'adm:adminInbox',
+    accAreaMisses: 'adm:areaMisses',
   };
   if (Object.prototype.hasOwnProperty.call(ADMIN_GOTO_LOADS, raw)) return [ADMIN_GOTO_LOADS[raw]];
   return [];
@@ -3407,6 +3408,7 @@ const ADMIN_LOAD_FNS = {
   'adm:leadReports': () => (typeof loadLeadReportsAdmin === 'function' ? loadLeadReportsAdmin() : crmNeedThen('leads', () => (typeof loadLeadReportsAdmin === 'function' ? loadLeadReportsAdmin() : null))),
   'adm:extExcl': () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : crmNeedThen('properties', () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : null))),
   'adm:adminInbox': () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : crmNeedThen('adminInbox', () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : null))),
+  'adm:areaMisses': () => (typeof loadAreaMisses === 'function' ? loadAreaMisses() : crmNeedThen('adminInbox', () => (typeof loadAreaMisses === 'function' ? loadAreaMisses() : null))),
 };
 
 /* יעד של תצוגת הניהול. עד 4.11.2026 הוא חיכה לכל loadDashboard (מצב העסקאות
@@ -3453,21 +3455,6 @@ function revealGotoTarget(raw){
   if (NAV_TAB_OF.get(raw) === 'admin') return;
   if (!navAccVisible(accAliasTarget(raw))) return;
   gotoSection(raw);
-}
-
-/* ‏?goto=accProfile&focus=areas - הקישור שנשלח לסוכנים כדי לבחור אזורי פעילות.
-   תמונות וכרטיסים שמעל נטענים אחרי הגלילה ודוחפים את הכרטיס, ולכן מיישרים שוב
-   בשניות הראשונות - עד שהסוכן/ת נוגע/ת במסך. */
-function scrollToPfAreas(){
-  const stop = new AbortController();
-  ['touchstart', 'wheel', 'keydown', 'mousedown'].forEach(t =>
-    window.addEventListener(t, () => stop.abort(), { signal: stop.signal, passive: true }));
-  const align = () => {
-    const card = document.getElementById('pfCardAreas');
-    if (!stop.signal.aborted && navActive === 'accProfile' && card) scrollToTopOf(card);
-  };
-  [450, 1200, 2500, 4000].forEach(ms => setTimeout(align, ms));
-  setTimeout(() => stop.abort(), 4100);
 }
 
 function handleGotoParam(){
@@ -3518,14 +3505,14 @@ function handleGotoParam(){
   if (NAV_TAB_OF.get(raw) === 'admin' && currentAgent && currentAgent.is_platform_admin
       && dashView !== 'admin') setDashView('admin', { initial:true });
   if (!navAccVisible(accAliasTarget(raw))){ armTrackers(); return; }
-  gotoSection(raw);
+  // הקישור שנשלח לסוכנים כדי לבחור אזורי פעילות
+  gotoSection(raw, null, raw === 'accProfile' && focus === 'areas' ? { scrollTo:'#pfCardAreas' } : undefined);
   if (raw === 'accNotifPrefs' && (focus === 'lead_wa' || (focus && focus.indexOf('cadence_') === 0))) {
     if (typeof focusNotifCadence === 'function') focusNotifCadence(focus);
   }
   /* הקישור הישיר מהתראה (notification-push): הקטגוריה נפתחת קודם, ואז הפריט
      עצמו. פריט שלא נמצא (נמחק, נמסר לסוכן/ת אחר/ת) משאיר את הקטגוריה פתוחה -
      נחיתה רכה, כמו בפעמון. */
-  if (raw === 'accProfile' && focus === 'areas') scrollToPfAreas();
   if (raw === 'accClients' && clientId) openClientFromParam(clientId, focus);
   if (raw === 'accProperties' && propertyId) openPropertyFromParam(propertyId);
   if (raw === 'accProperties' && filter) openPropertyFilterFromParam(filter);
@@ -5785,7 +5772,7 @@ async function loadAdminPwaReport(){
 
   host.appendChild(block);
   dashPanelsMeasure();
-  loadAdminSearchReport(run).then(() => loadAdminSearchLearning(run)).then(() => loadAdminAreaMisses(run))
+  loadAdminSearchReport(run).then(() => loadAdminSearchLearning(run))
     .then(() => loadAdminWordMisses(run)).then(() => loadAdminGabrielaReport(run));
 }
 
@@ -5971,104 +5958,6 @@ function gabDayLabel(day){
     : d.toLocaleDateString('he-IL', { weekday:'short', day:'numeric', month:'numeric' });
 }
 
-/* ---------- שמות שלא זוהו ----------
-   הצד המאשר של הלולאה (docs/search-core.md, "הלולאה"): שם מקום שגולש/ת כתב/ה
-   באתר או לגבריאלה, ושאינו שכונה, כינוי או יישוב שאנחנו מכירים - ולכן
-   החיפוש התעלם ממנו. "אישור" כותב שורה ל-neighborhood_aliases
-   (area_alias_approve), ומאותו רגע האתר, שני הבוטים ושיוך העסקאות מזהים
-   את השם. "דחייה" (רחוב, טעות הקלדה, לא מקום) מוציאה אותו מהרשימה. שום דבר
-   כאן אינו נכתב מעצמו - ההצעה היא רק ברירת המחדל בבורר. */
-// run: מספר הציור שבו התחיל השרשור (loadAdminPwaReport)
-async function loadAdminAreaMisses(run){
-  const host = document.getElementById('adminReport');
-  if (!host) return;
-
-  const { data, error } = await sb.rpc('area_miss_report', { p_days: adminPeriodDays() });
-  if (run !== adminReportRun) return;   // הוחלפה תקופה, ותור אחר כבר מצייר
-  const block = admBlock('שמות שלא זוהו',
-    'שמות מקום שגולשים כתבו באתר או לגבריאלה, ושאינם שכונה או כינוי שאנחנו מכירים - ולכן החיפוש התעלם מהם. אישור ככינוי של שכונה מלמד את האתר ואת גבריאלה לזהות אותו מעכשיו.');
-
-  if (error){
-    const msg = (error.code === '42883' || error.code === 'PGRST202')
-      ? 'הדוח טרם קיים במסד - הריצו את המיגרציה 20270718090000_area_name_misses.sql.'
-      : 'שגיאה בטעינת השמות שלא זוהו: ' + heErr(error);
-    block.appendChild(admEl('div', 'empty-state', msg));
-    host.appendChild(block);
-    dashPanelsMeasure();
-    return;
-  }
-
-  const rows = Array.isArray(data) ? data : [];
-  if (!rows.length){
-    block.appendChild(admEl('div', 'empty-state',
-      'אין כרגע שמות שלא זוהו. כל שם מקום שגולש/ת יכתוב ולא נזהה יופיע כאן.'));
-    host.appendChild(block);
-    dashPanelsMeasure();
-    return;
-  }
-
-  // השכונות לבחירה - של הערים שבדוח בלבד: כינוי שייך לשכונה בעיר שלו
-  const cities = [...new Set(rows.map(r => r.city).filter(Boolean))];
-  let hoods = [];
-  if (cities.length){
-    const res = await sb.from('neighborhoods').select('id, name, city').in('city', cities).order('name');
-    hoods = res.data || [];
-  }
-
-  const SOURCE = { site: 'באתר', whatsapp: 'אצל גבריאלה' };
-  const list = admEl('div', 'adm-facts adm-facts-wide');
-  rows.forEach(r => {
-    const item = admEl('div', 'adm-fact');
-    item.style.flexDirection = 'column';
-    item.style.alignItems = 'stretch';
-    item.style.gap = '6px';
-    // textContent ולא innerHTML: זה טקסט שגולש/ת הקליד/ה
-    item.appendChild(admEl('span', 'adm-fact-lbl', r.phrase + (r.city ? ' · ' + r.city : '')));
-    const srcs = (r.sources || []).map(x => SOURCE[x] || x).join(' ו');
-    item.appendChild(admEl('span', 'adm-fact-val',
-      plural(Number(r.sessions) || 0, 'מבקר/ת אחד/ת', 'מבקרים', admInt(r.sessions)) + ' · ' +
-      plural(Number(r.searches) || 0, 'חיפוש אחד', 'חיפושים', admInt(r.searches)) + (srcs ? ' · ' + srcs : '')));
-
-    const opts = hoods.filter(h => h.city === r.city);
-    if (!opts.length && r.suggestion_id) opts.push({ id: r.suggestion_id, name: r.suggestion_name });
-    const ctl = admEl('div');
-    ctl.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:center';
-    const sel = document.createElement('select');
-    sel.className = 'rm-sel';
-    sel.style.cssText = 'width:auto;flex:1 1 180px';
-    sel.setAttribute('aria-label', 'השכונה ש"' + r.phrase + '" הוא כינוי שלה');
-    sel.appendChild(new Option('בחרו שכונה', ''));
-    opts.forEach(h => sel.appendChild(new Option(h.name + (h.id === r.suggestion_id ? ' (הצעה)' : ''), h.id)));
-    if (r.suggestion_id) sel.value = r.suggestion_id;
-    const ok = admEl('button', 'btn btn-gold', 'אישור ככינוי');
-    ok.type = 'button';
-    const no = admEl('button', 'btn btn-ghost', 'דחייה');
-    no.type = 'button';
-    const done = text => { ctl.replaceChildren(admEl('span', 'adm-fact-val', text)); };
-    ok.addEventListener('click', async () => {
-      if (!sel.value){ showToast('בחרו את השכונה שהשם הוא כינוי שלה'); return; }
-      ok.disabled = no.disabled = true;
-      const { data: added, error: e } = await sb.rpc('area_alias_approve', { p_phrase: r.phrase, p_neighborhood_id: sel.value });
-      if (e){ ok.disabled = no.disabled = false; showToast('האישור נכשל: ' + heErr(e)); return; }
-      const hood = sel.options[sel.selectedIndex].text.replace(' (הצעה)', '');
-      done(added ? '✓ "' + r.phrase + '" הוא עכשיו כינוי של ' + hood : '"' + r.phrase + '" כבר היה כינוי של ' + hood);
-    });
-    no.addEventListener('click', async () => {
-      ok.disabled = no.disabled = true;
-      const { error: e } = await sb.rpc('area_miss_dismiss', { p_phrase_key: r.phrase_key, p_city: r.city || '' });
-      if (e){ ok.disabled = no.disabled = false; showToast('הדחייה נכשלה: ' + heErr(e)); return; }
-      done('נדחה - לא יופיע שוב');
-    });
-    ctl.appendChild(sel);
-    ctl.appendChild(ok);
-    ctl.appendChild(no);
-    item.appendChild(ctl);
-    list.appendChild(item);
-  });
-  block.appendChild(list);
-  host.appendChild(block);
-  dashPanelsMeasure();
-}
 
 /* ---------- מה לומדים מהחיפושים ----------
    ‏search_learning_report (‏20270814090000_search_learning.sql): ביקוש שאין לו
@@ -9849,15 +9738,18 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
   const credentials = document.getElementById('pfCredentials').value.trim();
   const specialties = selectedSpecialties();
 
-  if (years !== null && (!Number.isFinite(years) || years < 0 || years > 70)){
+  // ‏#profileForm הוא novalidate: "2.5" היה נשמר כ-2, ו-"1e" (ערך ריק) היה מוחק את הוותק
+  if (!document.getElementById('pfYears').validity.valid || years !== null && (!Number.isFinite(years) || years < 0 || years > 70)){
     feedback.style.color = 'var(--wine)';
-    feedback.textContent = 'שנות הוותק צריכות להיות מספר בין 0 ל-70.';
+    feedback.textContent = 'שנות הוותק צריכות להיות מספר שלם בין 0 ל-70.';
+    if (typeof pgReveal === 'function') pgReveal(document.getElementById('pfYears'));
     return;
   }
 
   if (!name || !license){
     feedback.style.color = 'var(--wine)';
     feedback.textContent = 'שם מלא ומספר רישיון הם שדות חובה.';
+    if (typeof pgReveal === 'function') pgReveal(document.getElementById(name ? 'pfLicense' : 'pfName'));
     return;
   }
   if (window.crmNeed && !window.IlId){
@@ -9871,12 +9763,14 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
   if (!IlId.check(document.getElementById('pfIdNumber'))){
     feedback.style.color = 'var(--wine)';
     feedback.textContent = 'מספר תעודת הזהות אינו תקין - תקנו אותו, או סמנו שהמספר נכון.';
+    if (typeof pgReveal === 'function') pgReveal(document.getElementById('pfIdNumber'));
     return;
   }
   const social = pfSocialReady ? socialReadFields('pfInstagram', 'pfFacebook') : null;
   if (social && social.error){
     feedback.style.color = 'var(--wine)';
     feedback.textContent = social.error;
+    if (typeof pgReveal === 'function') pgReveal(document.getElementById('pfInstagram'));
     return;
   }
 
@@ -12934,6 +12828,7 @@ function renderBrAreas(){
   if (!agencyAreaDefaultsOk){ areasLoadFailed('brAreas'); return; }   // בלי בורר, השמירה לא נוגעת באזורים
   if (!brAreaPicker) brAreaPicker = AreaPicker.mount(host, { scope:'office', prefix:'brA' });
   brAreaPicker.set({ kind: agencyAreaDefaults.kind, markets: agencyAreaDefaults.markets });
+  if (typeof pgPaintTopics === 'function') pgPaintTopics('br');
 }
 async function loadBranding(agencyId){
   const { data: agency, error } = await sb.from('agencies')
@@ -13446,6 +13341,7 @@ document.getElementById('brSaveBtn').addEventListener('click', async ()=>{
   if (social && social.error){
     feedback.style.color = 'var(--brick)';
     feedback.textContent = social.error;
+    if (typeof pgReveal === 'function') pgReveal(document.getElementById('brInstagram'));
     return;
   }
   if (window.crmNeed && !window.Specialties){
@@ -32047,7 +31943,14 @@ function gotoSection(accId, focusId, opts){
   // ‏getClientRects: פאנל שעוד לא הוצג (‏display:none) מחזיר קופסה ריקה,
   // וגלילה אליו הייתה נוחתת על ערך השגוי של pageYOffset. במקרה כזה ראש
   // הקטגוריה הוא היעד — הוא תמיד על המסך ברגע הזה.
-  const inner = opts && opts.scrollTo ? document.querySelector(opts.scrollTo) : null;
+  // "הדף שלי" ודף המשרד: רשימת נושאים, והיעד פותח את הנושא שלו (crm-profile-pages.js)
+  if (accId === 'accProfile' || accId === 'accBranding'){
+    const sel = focusId ? '#' + focusId : opts && opts.scrollTo;
+    if (typeof pgRoute === 'function') pgRoute(accId, sel);
+    else window.pgPendingRoute = { acc:accId, sel };
+  }
+  // (בשני הדפים האלה הנושא קצר, וגוללים לראשו כדי ש"כל הנושאים" יישאר על המסך)
+  const inner = opts && opts.scrollTo && !/^acc(Profile|Branding)$/.test(accId) ? document.querySelector(opts.scrollTo) : null;
   scrollToTopOf(inner && inner.getClientRects().length ? inner : el);
   if (focusId){
     setTimeout(()=>{
@@ -32241,7 +32144,7 @@ const NAV_GROUPS = [
     /* כל התורים שמחכים לטיפול. "הכול" היא התיבה המאוחדת, ושאר הלשוניות הן
        התורים עצמם - שם הפעולות (docs/admin-inbox.md) */
     { acc:'accAdminInbox',      label:'תיבת משימות',      icon:'inbox',   tab:'admin', tabs:true,
-      also:['accUnroutedLeads','accLeadReports','accLicenseAppeals','accExtExcl','accSuggestions','accCoachGaps'],
+      also:['accUnroutedLeads','accLeadReports','accLicenseAppeals','accExtExcl','accSuggestions','accCoachGaps','accAreaMisses'],
       tabLabels:{ accAdminInbox:'הכול', accLicenseAppeals:'ערעורי רישיון', accCoachGaps:'חסר למנטור' } },
   ]},
   { key:'aSupply', label:'שוק והיצע', icon:'map', adminOnly:true, open:true, items:[
@@ -38071,16 +37974,19 @@ function searchRow(key, r, q){
     sub = ['מסך בניהול'];
     open = ()=> navGo(r);
   } else if (key === 'agencies'){
-    // אין כרטיס משרד ב-CRM של הניהול; הדף הציבורי הוא מה שמנהל/ת מחפש/ת
+    // כרטיס המשרד (assets/crm-admin-agency.js); הדף הציבורי - כפתור בתוכו
     icon = 'building';
     title = r.name || 'משרד';
     sub = [r.city, (Number(r.agents) || 0) + ' סוכנים'];
-    open = ()=> window.open('/agency?slug=' + encodeURIComponent(r.slug || r.id), '_blank', 'noopener');
+    open = ()=> openAgencyCardLazy(r.id);
   } else if (key === 'agents'){
+    // סוכן/ת פותח/ת את כרטיס המשרד שלו/ה, שבו גם הקישור לדף האישי. ‏agency_id
+    // נוסף ל-admin_search ב-20280525090000; עד שהיא רצה - הדף הציבורי כמו קודם
     icon = 'user';
     title = r.display_name || 'סוכן/ת';
     sub = [r.agency, r.role === 'manager' ? 'מנהל/ת משרד' : '', r.tier && window.Tiers ? 'מסלול ' + Tiers.label(r.tier) : ''];
-    open = ()=> window.open('/agent?slug=' + encodeURIComponent(r.slug || r.id), '_blank', 'noopener');
+    open = r.agency_id ? ()=> openAgencyCardLazy(r.agency_id)
+      : ()=> window.open('/agent?slug=' + encodeURIComponent(r.slug || r.id), '_blank', 'noopener');
   } else if (key === 'aprops'){
     icon = 'building';
     title = r.title || 'נכס';
@@ -38102,6 +38008,17 @@ function searchRow(key, r, q){
   btn.addEventListener('click', ()=>{ closeSearch(); open(); });
   return btn;
 }
+
+/* כרטיס המשרד נמצא בקבוצה העצלה adminAgency (assets/crm-admin-agency.js).
+   ‏data-agency-card="<id>" על כל שם משרד במסך ניהול פותח אותו (למשל "למה מוחקים") */
+function openAgencyCardLazy(id){
+  if (typeof openAgencyCard === 'function') openAgencyCard(id);
+  else crmNeedThen('adminAgency', () => { if (typeof openAgencyCard === 'function') openAgencyCard(id); });
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest && e.target.closest('[data-agency-card]');
+  if (el && el.dataset.agencyCard) openAgencyCardLazy(el.dataset.agencyCard);
+});
 
 function searchHelpBlock(hits, q){
   const sec = document.createElement('section');

@@ -320,6 +320,25 @@ PR מהריפו ו-push ל-`main` בלי הסוד נכשלים. ההחלה המ�
    ודאי; ‏`generated ... as identity` אינו דורש הרשאה על ה-sequence, ולכן
    הוא הבחירה הבטוחה לטבלה חדשה שהדפדפן מכניס אליה.
 
+## העתקת פונקציה קיימת: גם `security definer`
+
+‏`create or replace function` מחליף את כל ההגדרה. ‏`security definer` שנוסף
+לפונקציה בשורת `alter function` נפרדת אינו בגוף, ולכן העתקה כלשונה (גם עם md5
+תואם) מחזירה אותה ל-invoker. כך `20280521090000` החזירה את
+`agent_reminder_findings`, ו"תזכורות וטיפים" ב-CRM נפל ב-`permission denied` לכל
+סוכן/ת עד `20280524090000` (22.12.2026).
+
+‏`scripts/check_function_security.py` חוסם ב-CI (בתוך ה-job **`הרשאות פונקציות`**)
+פונקציה שהייתה definer ונוצרה מחדש כ-invoker, אלא אם מיגרציה מאוחרת החזירה
+אותה או שהמעבר מסומן (`-- function-security: public.<שם> invoker`). המצב
+שהבדיקה מחשבת מהמיגרציות הושווה לפרודקשן ב-22.12.2026: 1,195 פונקציות, אפס
+פערים. ולפני העתקה:
+
+```sql
+select prosecdef, proconfig, md5(prosrc) from pg_proc
+ where oid = 'public.agent_reminder_findings(uuid)'::regprocedure;
+```
+
 ## אם ההרצה נכשלה
 
 הלוג של ה-workflow מדפיס `supabase migration list` **לפני** ההרצה, כך שרואים
