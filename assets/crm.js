@@ -8116,6 +8116,7 @@ const AI_FEATURES = {
   // קריאת תוכנית דירה לסיור התלת-ממדי (plan-model, docs/plan-3d-tour.md)
   plan_read:         { label: 'קריאת תוכנית דירה', sub: 'הסיור התלת-ממדי, קריאה אחת לכל דגם', unit: 'לתוכנית' },
   external_agreement_read: { label: 'קריאת הסכם בלעדיות חיצוני', sub: 'העלאת מסמך שנחתם מחוץ למערכת', unit: 'למסמך' },
+  bio_draft:         { label: 'המשפט עליך', sub: 'גבריאלה מנסחת לדף הסוכן/ת', unit: 'לניסוח' },
   // ‏viz-speed: הדמיה שהוגשה מהמטמון, בלי קריאה למודל ובלי עלות - כדי לראות את שיעור הפגיעה מול image_visualize
   viz_cache_hit:     { label: 'הדמיות מהמטמון', sub: 'הוגשו בלי קריאה למודל (ללא עלות)', unit: 'לתמונה' },
 };
@@ -9444,6 +9445,7 @@ function loadProfileSettings(agent){
   pfIdNumberShow(agent.id_number_last4);
   document.getElementById('pfGender').value = agent.gender || '';
   document.getElementById('pfBio').value = agent.bio || '';
+  pfBioDraftReset();   // טעינה מחדש ("ביטול שינויים") - אין טיוטה פתוחה
   document.getElementById('pfYears').value = agent.years_experience == null ? '' : agent.years_experience;
   loadPfAreas(agent);
   document.getElementById('pfCredentials').value = agent.credentials || '';
@@ -9751,6 +9753,54 @@ function renderProfilePreview(){
   document.getElementById(id).addEventListener('input', renderProfilePreview);
 });
 
+/* "המשפט עליך" בניסוח של גבריאלה (‏bio-draft, שלב 3 של
+   docs/onboarding-redesign.md). הטיוטה נכתבת לשדה ואינה נשמרת: הסוכן/ת קורא/ת,
+   מתקן/ת ולוחץ/ת "שמירה". הטקסט הקודם נשמר כאן עד אז, ל"חזרה לטקסט הקודם". */
+const BIO_DRAFT_ERRORS = {
+  daily_limit: 'גבריאלה כבר ניסחה כמה פעמים היום. אפשר לנסות שוב מחר, או לערוך את הטיוטה ביד.',
+  ai_failed: 'גבריאלה לא הצליחה לנסח הפעם. כדאי לנסות שוב בעוד רגע.',
+  ai_not_configured: 'הניסוח האוטומטי לא זמין כרגע.',
+};
+var pfBioBefore = null;   // var ולא let: loadProfileSettings עשויה לרוץ לפני השורה הזו
+async function pfBioDraft(){
+  const bioEl = document.getElementById('pfBio');
+  const btn = document.getElementById('pfBioDraftBtn');
+  const note = document.getElementById('pfBioDraftNote');
+  if (!bioEl || !btn || btn.disabled) return;
+  if (bioEl.value.trim() && !confirm('להחליף את התיאור בניסוח של גבריאלה? אפשר לחזור לטקסט הקודם עד השמירה.')) return;
+  btn.disabled = true; btn.textContent = 'גבריאלה מנסחת…';
+  try {
+    const { ok, data } = await edgeCall(SUPABASE_URL + '/functions/v1/bio-draft', {});
+    if (!ok || !data.draft){ showToast(BIO_DRAFT_ERRORS[data.error] || heErr(data.error || 'ai_failed')); return; }
+    if (pfBioBefore === null) pfBioBefore = bioEl.value;
+    bioEl.value = data.draft;
+    // ‏input ולא renderProfilePreview ישירות: הוא גם מה שמסמן "יש שינויים"
+    // ומציג את סרגל השמירה (‏crm-profile-pages.js)
+    bioEl.dispatchEvent(new Event('input', { bubbles:true }));
+    bioEl.focus();
+    note.textContent = 'זו טיוטה של גבריאלה מתוך מה ששמור בפרופיל ומהנכסים שלך. כדאי לקרוא, לתקן במילים שלך וללחוץ "שמירה".';
+    note.hidden = false;
+    document.getElementById('pfBioUndoBtn').hidden = false;
+  } finally {
+    btn.disabled = false; btn.textContent = '✨ גבריאלה תנסח לי';
+  }
+}
+function pfBioDraftReset(){
+  pfBioBefore = null;
+  const undo = document.getElementById('pfBioUndoBtn');
+  const note = document.getElementById('pfBioDraftNote');
+  if (undo) undo.hidden = true;
+  if (note) note.hidden = true;
+}
+document.getElementById('pfBioDraftBtn').addEventListener('click', pfBioDraft);
+document.getElementById('pfBioUndoBtn').addEventListener('click', ()=>{
+  if (pfBioBefore === null) return;
+  const bioEl = document.getElementById('pfBio');
+  bioEl.value = pfBioBefore;
+  pfBioDraftReset();
+  bioEl.dispatchEvent(new Event('input', { bubbles:true }));
+});
+
 async function uploadProfileBlob(blob, prefix){
   const name = `${currentAgent.id}/profile/${prefix}-${crypto.randomUUID()}.${imageBlobExt(blob)}`;
   const { error } = await sb.storage.from(PROFILE_BUCKET).upload(name, blob, {
@@ -9926,6 +9976,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
     pfIdNumberShow(saved.id_number_last4);
     document.getElementById('pfGender').value = saved.gender || '';
     document.getElementById('pfBio').value = saved.bio || '';
+    pfBioDraftReset();   // נשמר: אין יותר "טקסט קודם" לחזור אליו
     document.getElementById('pfYears').value = saved.years_experience == null ? '' : saved.years_experience;
     // כשהשמירה נכשלה לא מציירים מחדש: הבחירה (גם סוג הנכס) נשארת לניסיון נוסף
     if (savePfAreas && !areasFailed) renderMarketChoices(serviceMarkets);

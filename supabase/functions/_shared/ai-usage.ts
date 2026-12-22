@@ -52,6 +52,7 @@ export type AiFeature =
   | "plan_read"
   // קריאת הסכם בלעדיות שהועלה מחוץ למערכת (agreement-upload, docs/external-exclusivity.md)
   | "external_agreement_read"
+  | "bio_draft"
   // הדמיה שהוגשה מהמטמון בלי קריאה למודל (‏units = מספר התמונות) - כדי למדוד את שיעור הפגיעה
   | "viz_cache_hit";
 
