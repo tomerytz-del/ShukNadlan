@@ -3,17 +3,20 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { authorizeInternalCaller } from "../_shared/cron-auth.ts";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
 import { noLongDash } from "../_shared/marketing-copy.ts";
+import { factsText, SYSTEM_PROMPT } from "./facts.ts";
 
 // ============================================================================
 // טיוטות תיאור לדפי השכונות - שלב 8 בשדרוג אזור הניהול, חלק ב
 //
 // פעם בשבוע (pg_cron, שני 06:17 UTC) - 10 שכונות מ-neighborhood_describe_candidates
-// (קודם שכונות עם נכסים, אחר כך שכונות בערים שיש בהן נכסים, ואז לפי עסקאות),
+// (קודם תיאור מאושר שסומן לכתיבה מחדש - needs_rewrite, אחר כך שכונות עם נכסים,
+// שכונות בערים שיש בהן נכסים, ואז לפי עסקאות),
 // כל אחת קריאה אחת למודל, ושורת draft ב-neighborhood_descriptions. **טיוטה אינה
 // מתפרסמת:** היא נכנסת לתיבת המשימות (hood_draft) ומחכה לאישור ב-CRM.
 //
-// הקלט למודל הוא בדיוק מה שהדף מציג (neighborhood_page) - ציבורי ומצטבר:
-// שם, עיר, מספר נכסים, טווחי מחיר, חציון עסקאות לפי חדרים ושכונות סמוכות.
+// הקלט למודל הוא חלק ממה שהדף מציג (neighborhood_page) - ציבורי ומצטבר:
+// שם, עיר, חציון עסקאות לפי חדרים ושכונות סמוכות. **בלי נתוני המודעות**
+// (מספר, טווח מחיר מבוקש, סוגים) - הם מתחלפים כל יום, והתיאור נשאר חודשים.
 // בלי שמות סוכנים, משרדים, לקוחות או כתובות, והפרומפט אוסר להמציא עובדות
 // (מוסדות, תחבורה, אופי) שאינן בנתונים.
 //
@@ -41,18 +44,6 @@ function json(obj: unknown, status = 200) {
   return new Response(JSON.stringify(obj), { status, headers: corsHeaders() });
 }
 
-const SYSTEM_PROMPT = `את/ה כותב/ת תוכן לדף שכונה באתר נדל"ן ישראלי. הקהל: מי ששוקל/ת לקנות או לשכור בשכונה.
-
-כללים:
-- כתוב/כתבי רק על סמך הנתונים שנמסרו. אל תמציא/י מוסדות, בתי ספר, תחבורה, פארקים, אופי חברתי או היסטוריה שאינם בנתונים.
-- מספרים - רק כפי שהם בנתונים, ובמילים "חציון" ו"לפי עסקאות שדווחו" כשמדובר בעסקאות.
-- בלי שמות של סוכנים, משרדים, אנשים או כתובות. בלי הבטחות ("השקעה בטוחה", "הזדמנות").
-- עברית פשוטה, בגוף שלישי, בלי סימני קריאה. מקף רגיל (-) בלבד, לעולם לא מקף ארוך.
-- אם בנתונים אין שורה על נכסים פעילים באתר, אל תכתוב/תכתבי על מודעות, על היצע באתר או על כך שאין נכסים - לא במילה. תאר/י את השכונה עצמה מתוך העסקאות שדווחו: רמת המחירים, איזה גודל דירות נמכר בה, ואיפה היא ביחס לשכונות האחרות בעיר.
-- intro: שתיים עד שלוש פסקאות קצרות (עד 120 מילה) שמתארות את השכונה מבחינת השוק: מחירי העסקאות וגודל הדירות, וכשיש נכסים פעילים - גם מה יש בה למכירה ולהשכרה ובאיזה טווח מחירים.
-- fits: פסקה אחת (עד 60 מילה) - למי השכונה מתאימה לפי גודל הדירות והמחירים.
-- faq: בדיוק 3 שאלות שאנשים שואלים על השכונה, עם תשובות קצרות מתוך הנתונים בלבד.`;
-
 const SCHEMA = {
   type: "object",
   properties: {
@@ -71,35 +62,6 @@ const SCHEMA = {
   required: ["intro", "fits", "faq"],
   additionalProperties: false,
 };
-
-// deno-lint-ignore no-explicit-any
-function factsText(d: any): string {
-  const lines = [`שכונה: ${d.name}`, `עיר: ${d.city}`];
-  // ‏בלי נכסים - בלי השורה בכלל. "נכסים פעילים באתר: 0" מזמין את המודל לכתוב
-  // "כרגע אין באתר נכסים בשכונה" - משפט שמתיישן ביום שעולה מודעה ושאין לו
-  // מקום בתיאור של שכונה. הפרומפט אוסר אותו, וזו השכבה השנייה (החלטת תומר,
-  // 2.11.2026).
-  if (d.props_active) {
-    lines.push(`נכסים פעילים באתר: ${d.props_active} (${d.props_sale || 0} למכירה, ${d.props_rent || 0} להשכרה)`);
-  }
-  if (d.sale_min) lines.push(`טווח מחירים מבוקש למכירה: ${d.sale_min} עד ${d.sale_max} ש"ח`);
-  if (d.rent_min) lines.push(`טווח שכר דירה מבוקש: ${d.rent_min} עד ${d.rent_max} ש"ח לחודש`);
-  // deno-lint-ignore no-explicit-any
-  const types = [...new Set((d.props || []).map((p: any) => p.property_type).filter(Boolean))];
-  if (types.length) lines.push(`סוגי נכסים במודעות: ${types.join(", ")}`);
-  if (d.deals) {
-    lines.push(`עסקאות למגורים שדווחו לרשות המסים (24 חודשים): ${d.deals}`);
-    if (d.median_price) lines.push(`מחיר עסקה חציוני: ${d.median_price} ש"ח${d.median_ppsqm ? `, ${d.median_ppsqm} ש"ח למ"ר` : ""}`);
-    // deno-lint-ignore no-explicit-any
-    for (const r of d.by_rooms || []) {
-      if (r.median_price) lines.push(`- ${r.rooms >= 6 ? "5.5+" : r.rooms <= 3 ? "עד 3" : r.rooms} חדרים: ${r.deals} עסקאות, חציון ${r.median_price} ש"ח`);
-    }
-  }
-  // deno-lint-ignore no-explicit-any
-  const sib = (d.siblings || []).map((s: any) => s.name).slice(0, 8);
-  if (sib.length) lines.push(`שכונות נוספות בעיר: ${sib.join(", ")}`);
-  return lines.join("\n");
-}
 
 async function authorize(req: Request): Promise<Response | null> {
   const internal = authorizeInternalCaller(req);
