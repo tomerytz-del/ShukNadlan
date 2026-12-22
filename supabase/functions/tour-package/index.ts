@@ -9,6 +9,9 @@
 //       captured {job_id, upgrade} - כל הקבצים בדלי: הפונקציה בודקת שהם שם לפני שהיא מסמנת (עם upgrade - ישר ל-upgrading)
 //       upgrade {job_id, shot, attempt} - שלב 4: פנורמה אחת ל-gpt-image-2, והתוצאה לדלי (pkg/.../up/<job>/)
 //       upgraded {job_id, results} - הציונים של בדיקת הקווים, שהעובד מדד, לכל נקודה
+//       narrate {job_id, shot} - שלב 5: הקריינות של נקודה בקול של דלית (ElevenLabs) לדלי (pkg/.../voice/<job>/),
+//         וכתובת העלאה חתומה לקובץ המעורבב עם המוזיקה (pkg/.../narr/<job>/), שהעובד מערבב ב-ffmpeg
+//       narrate_shots {job_id} - מזהי הנקודות של עבודה ששודרגה, לקריינות בלבד (--narrate-only)
 //       fail {job_id, error} - קוד בלבד
 //
 // הקבצים הולכים ל-pkg/<property_id>/raw/<job_id>/ בדלי property-tours (jobFiles): תיקייה לכל עבודה, כדי
@@ -21,6 +24,8 @@ import { dispatchWorkflow } from "../_shared/gh-dispatch.ts";
 import { isPlanModel } from "../_shared/plan-model.ts";
 import { planShots, shotScale, type Shot } from "../_shared/tour-shots.ts";
 import { doorWindows, promptFor, railWindows, roomNotes, upgradePano, viewChecked } from "../_shared/pano-upgrade.ts";
+import { narrationText } from "../_shared/tour-narration.ts";
+import { dalitVoice, elevenKey, speakableText, synthesize } from "../_shared/tts.ts";
 
 const BUCKET = "property-tours";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -208,6 +213,39 @@ async function upgrade(sb: Sb, jobId: string, body: Record<string, unknown>) {
   return json({ ok: true, url: sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl });
 }
 
+/** שלב 5: הקריינות של נקודה אחת. הטקסט מהמודל (narrationText), הקול בשרת (המפתח לא יוצא), והמוזיקה אצל העובד:
+ *  ל-Edge אין ffmpeg. אחרי השדרוג (upgraded) או בזמנו - הקריינות אינה תלויה בתמונה. אין רשומה במסד: הקובץ ב-narr הוא
+ *  הרשומה, והפרסום (שלב 7) יקרא את התיקייה */
+async function narrate(sb: Sb, jobId: string, body: Record<string, unknown>) {
+  const shotId = String(body.shot || "");
+  if (!SHOT_ID.test(shotId)) return json({ error: "missing_fields" }, 400);
+  if (!elevenKey()) return json({ error: "tts_not_configured" }, 503);
+  const { data: job, error } = await sb.from("tour_package_jobs").select("id, status, property_id, shots").eq("id", jobId).maybeSingle();
+  if (error) return json({ error: "db_error" }, 500);
+  if (!job) return json({ error: "not_found" }, 404);
+  if (job.status !== "upgrading" && job.status !== "upgraded") return json({ error: "job_not_upgrading", status: job.status }, 409);
+  const shots = (job.shots || []) as Shot[];
+  const shot = shots.find((s) => s.id === shotId);
+  if (!shot) return json({ error: "bad_shot" }, 400);
+  const spoken = speakableText(narrationText(shot, shots), 600);
+  if (!spoken.ok) return json({ error: "narration_unspeakable", reason: spoken.reason }, 422);
+  let bytes: Uint8Array<ArrayBuffer>;
+  try {
+    bytes = await synthesize(spoken.text, { voiceId: dalitVoice(), format: "mp3" });
+  } catch (e) {
+    console.error("tour narrate tts", String((e as Error)?.message || e).slice(0, 200));
+    return json({ error: "tts_failed" }, 502);
+  }
+  // העלות של ElevenLabs לפי תווים: ביומן, עד שתהיה לה שורה ב-ai_model_prices
+  console.log(`tour narrate ${jobId} ${shotId} chars=${spoken.text.length}`);
+  const voice = `pkg/${job.property_id}/voice/${jobId}/${shotId}.mp3`;
+  const { error: upErr } = await sb.storage.from(BUCKET).upload(voice, bytes, { contentType: "audio/mpeg", upsert: true });
+  if (upErr) return json({ error: "upload_failed" }, 500);
+  const signed = await sb.storage.from(BUCKET).createSignedUploadUrl(`pkg/${job.property_id}/narr/${jobId}/${shotId}.mp3`, { upsert: true });
+  if (signed.error || !signed.data) return json({ error: "sign_failed" }, 500);
+  return json({ ok: true, voice: sb.storage.from(BUCKET).getPublicUrl(voice).data.publicUrl, upload: signed.data.signedUrl, chars: spoken.text.length, text: spoken.text });
+}
+
 const over = (v: number | null, max: number) => v !== null && v >= max;
 type Result = { score: number | null; view: number | null; door: number | null; attempts: number; pick: number; review: boolean };
 
@@ -276,6 +314,16 @@ Deno.serve(async (req) => {
       return await upgrade(sb, jobId, body);
     case "upgraded":
       return await upgraded(sb, jobId, body);
+    case "narrate":
+      return await narrate(sb, jobId, body);
+    case "narrate_shots": {
+      // קריינות מחדש לעבודה שכבר שודרגה, בלי צילום ובלי שדרוג (ולכן בלי OpenAI)
+      const { data: job, error } = await sb.from("tour_package_jobs").select("status, shots").eq("id", jobId).maybeSingle();
+      if (error) return json({ error: "db_error" }, 500);
+      if (!job) return json({ error: "not_found" }, 404);
+      if (job.status !== "upgraded") return json({ error: "job_not_upgraded", status: job.status }, 409);
+      return json({ ok: true, shots: ((job.shots || []) as Shot[]).map((s) => s.id) });
+    }
     case "fail": {
       const code = String(body.error || "");
       const { error } = await failJobs(sb, CODE.test(code) ? code : "worker_failed", (q) => q.eq("id", jobId));
