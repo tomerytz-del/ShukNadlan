@@ -308,7 +308,7 @@ grep -rnE "\.from\(['\"]<הטבלה>['\"]\)" supabase/functions assets *.html \
 המועתק דורס `alter function ... security definer` שנוסף במיגרציה מאוחרת יותר
 בשורה נפרדת. ‏md5 של הגוף תואם, והבדיקות עוברות - כך `20280521090000` החזירה את
 `agent_reminder_findings` ל-invoker, ו"תזכורות וטיפים" ב-CRM נפל ב-
-`permission denied` עד `20280521120000`. לפני ההעתקה:
+`permission denied` עד `20280524090000`. לפני ההעתקה:
 
 ```sql
 select prosecdef, proconfig, md5(prosrc) from pg_proc
