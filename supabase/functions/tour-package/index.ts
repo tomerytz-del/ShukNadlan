@@ -11,6 +11,7 @@
 //       upgraded {job_id, results} - הציונים של בדיקת הקווים, שהעובד מדד, לכל נקודה
 //       narrate {job_id, shot} - שלב 5: הקריינות של נקודה בקול של דלית (ElevenLabs) לדלי (pkg/.../voice/<job>/),
 //         וכתובת העלאה חתומה לקובץ המעורבב עם המוזיקה (pkg/.../narr/<job>/), שהעובד מערבב ב-ffmpeg
+//       narrate_shots {job_id} - מזהי הנקודות של עבודה ששודרגה, לקריינות בלבד (--narrate-only)
 //       fail {job_id, error} - קוד בלבד
 //
 // הקבצים הולכים ל-pkg/<property_id>/raw/<job_id>/ בדלי property-tours (jobFiles): תיקייה לכל עבודה, כדי
@@ -315,6 +316,14 @@ Deno.serve(async (req) => {
       return await upgraded(sb, jobId, body);
     case "narrate":
       return await narrate(sb, jobId, body);
+    case "narrate_shots": {
+      // קריינות מחדש לעבודה שכבר שודרגה, בלי צילום ובלי שדרוג (ולכן בלי OpenAI)
+      const { data: job, error } = await sb.from("tour_package_jobs").select("status, shots").eq("id", jobId).maybeSingle();
+      if (error) return json({ error: "db_error" }, 500);
+      if (!job) return json({ error: "not_found" }, 404);
+      if (job.status !== "upgraded") return json({ error: "job_not_upgraded", status: job.status }, 409);
+      return json({ ok: true, shots: ((job.shots || []) as Shot[]).map((s) => s.id) });
+    }
     case "fail": {
       const code = String(body.error || "");
       const { error } = await failJobs(sb, CODE.test(code) ? code : "worker_failed", (q) => q.eq("id", jobId));

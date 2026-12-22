@@ -773,7 +773,8 @@ Higgsfield, שלב 4 נבנה עליו בלי תלות ב-Higgsfield. הקריא
   אחרת בכל חדר, דעיכה בסוף ו-‎-16 LUFS. הבדיקה: `scripts/tour_narration_mix_test.mjs` (ffmpeg אמיתי, אורך ועוצמה).
 * **המוזיקה:** `scripts/tour_capture/music-bed.mp3`, "Calm Felt Piano Bed 6" מ-Soundza (חופשי לשימוש מסחרי, בלי קרדיט חובה,
   **נוצר ב-AI**), 90 שניות בלולאה. `scripts/**` אינו מפעיל דיפלוי באתר.
-* **כישלון בקריינות אינו מפיל עבודה**: היא רצה אחרי `upgraded`, ונקודה שנכשלה פשוט בלי קובץ ב-`narr/`. רק `tts_not_configured`,
+* **כישלון בקריינות אינו מפיל עבודה**: היא רצה אחרי `upgraded`, ונקודה שנכשלה פשוט בלי קובץ ב-`narr/`. קריינות מחדש לעבודה שכבר שודרגה: הרצת `tour_capture.yml` עם `narrate_only` (העובד ב-`--narrate-only`
+  קורא ל-`narrate_shots`, בלי צילום ובלי OpenAI, והעבודה עצמה אינה משתנה). רק `tts_not_configured`,
   ‏`not_found`, ‏`unauthorized` ו-`job_not_upgrading` עוצרים את שאר הנקודות. `--skip-narration` מדלג על השלב.
 * **העלות:** ElevenLabs לפי תווים, כ-100-200 לנקודה (כ-2,000 לסיור). היא ביומן של הפונקציה (`tour narrate ... chars=`), ואין לה
   עדיין שורה ב-`ai_model_prices`. אין רשומה במסד: התיקייה `narr/` היא הרשומה, והפרסום (שלב 7) יקרא אותה.

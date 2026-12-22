@@ -17,6 +17,7 @@
 //
 // הרצה ב-CI:   node scripts/tour_capture/capture.mjs --job <uuid>        (TOUR_PACKAGE_URL, TOUR_WORKER_SECRET)
 //              --skip-upgrade: רק צילום (שלבים 1-3); --skip-narration: בלי קריינות (שלב 5)
+//              --narrate-only: רק קריינות לעבודה שכבר upgraded (בלי צילום, בלי OpenAI; העבודה אינה משתנה)
 // הרצה מקומית: node scripts/tour_capture/capture.mjs --fixture <job.json> --out <dir> [--width 2048]
 //   fixture = {model, settings, views, lights, shots} - בלי רשת ובלי העלאה. THREE_FILE טוען את three.min.js
 //   מקובץ מקומי כשאין גישה ל-CDN (three@0.128.0, כמו THREE_SRC ב-assets/tour3d.js).
@@ -287,6 +288,13 @@ async function main() {
   }
   if (!args.job) throw new Error("--job or --fixture is required");
   if (SECRET.length < 32) throw new Error("TOUR_WORKER_SECRET is not configured");
+  if (args["narrate-only"]) {
+    const { shots } = await call("narrate_shots", { job_id: args.job });
+    const n = await narrateAll(args.job, shots);
+    console.log(`${n.done.length === shots.length ? "✓" : "!"} קריינות: ${n.done.length} מתוך ${shots.length}${n.fatal ? ` (נעצרה: ${n.fatal.code})` : ""}`);
+    if (n.fatal || !n.done.length) process.exitCode = 1;
+    return;
+  }
   const job = await call("job_data", { job_id: args.job });
   console.log(`עבודה ${args.job}: ${job.shots.length} נקודות${job.unreached.length ? `, בלי מעבר: ${job.unreached.join(", ")}` : ""}`);
   const beat = setInterval(() => call("heartbeat", { job_id: args.job }).catch((e) => console.log("heartbeat:", e.message)), 60000);
