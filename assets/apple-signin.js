@@ -9,7 +9,6 @@ window.SHUK_APPLE_SIGNIN = false;
 
   var SUPABASE_URL = 'https://obookujgolazrwycsiyn.supabase.co';
   var SUPABASE_ANON_KEY = 'sb_publishable_oq0dgmwKy83K7sDO3hoDMA_VpSnR5Fx';
-  var CANCELLED = 'ההתחברות עם Apple בוטלה. אפשר לנסות שוב, או להיכנס עם אימייל וסיסמה.';
   var FAILED = 'ההתחברות עם Apple נכשלה: אפשר לנסות שוב, או להיכנס עם אימייל וסיסמה.';
 
   function client() {
@@ -22,10 +21,15 @@ window.SHUK_APPLE_SIGNIN = false;
     return location.origin + location.pathname;
   }
 
+  // רושם גם את הספק: הדף שחוזרים אליו מנסח את הודעת השגיאה לפי
+  // AuthReturn.readError().provider. בלי AuthReturn - רישום ישיר.
   function remember() {
-    if (!window.AuthReturn || !window.AuthReturn.remember) return;
-    if (location.pathname.indexOf('developer-signup') !== -1) window.AuthReturn.remember('/developer-crm');
-    else window.AuthReturn.remember();
+    if (!window.AuthReturn || !window.AuthReturn.remember) {
+      try { sessionStorage.setItem('shuk_oauth_provider', 'apple'); } catch (e) {}
+      return;
+    }
+    if (location.pathname.indexOf('developer-signup') !== -1) window.AuthReturn.remember('/developer-crm', 'apple');
+    else window.AuthReturn.remember(undefined, 'apple');
   }
 
   function showError(text) {
@@ -44,11 +48,12 @@ window.SHUK_APPLE_SIGNIN = false;
     if (label) label.textContent = idle;
   }
 
+  // חזרה עם שגיאה: ההודעה עצמה של הדף ("ההתחברות עם Apple בוטלה", לפי
+  // AuthReturn.readError().provider). כאן רק מחזירים את הכפתור למצב רגיל.
   function paintReturn() {
     var provider = '';
     try { provider = sessionStorage.getItem('shuk_oauth_provider') || ''; } catch (e) {}
     if (provider !== 'apple') return;
-    try { sessionStorage.removeItem('shuk_oauth_provider'); } catch (e2) {}
     var code = '';
     var desc = '';
     try {
@@ -57,7 +62,6 @@ window.SHUK_APPLE_SIGNIN = false;
       desc = q.get('error_description') || '';
     } catch (e3) { return; }
     if (!code && !desc) return;
-    showError(/access_denied|cancel/i.test(code) ? CANCELLED : FAILED);
     var buttons = document.querySelectorAll('.auth-apple');
     for (var i = 0; i < buttons.length; i++) {
       var label = buttons[i].querySelector('.al-label');
@@ -89,7 +93,6 @@ window.SHUK_APPLE_SIGNIN = false;
       }
       btn.disabled = true;
       span.textContent = 'מעבירים ל-Apple…';
-      try { sessionStorage.setItem('shuk_oauth_provider', 'apple'); } catch (e) {}
       remember();
       sb.auth.signInWithOAuth({
         provider: 'apple',
@@ -110,6 +113,10 @@ window.SHUK_APPLE_SIGNIN = false;
   function mount() {
     var ids = ['googleLoginBtn', 'googleBtn', 'csmGoogle'];
     for (var i = 0; i < ids.length; i++) mountOne(document.getElementById(ids[i]));
+    // קישור "הצטרפות מהירה עם Apple" בדף שאין בו OAuth משלו (agency-signup):
+    // הוא מוביל ל-CRM, ושם הכפתור עצמו. מוסתר ב-HTML עד שהדגל דולק.
+    var links = document.querySelectorAll('[data-apple-link]');
+    for (var j = 0; j < links.length; j++) links[j].hidden = false;
     paintReturn();
   }
 

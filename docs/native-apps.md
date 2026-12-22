@@ -260,7 +260,10 @@ ID עונים "כן", למטרה Analytics/Advertising. אין מכירת מיד
 ## התחברות עם Apple
 
 הכפתור "התחברות עם Apple" יושב ב-`assets/apple-signin.js` ונטען בדפי
-הכניסה (`crm`, `developer-crm`, `developer-signup`, `csm`). הוא **כבוי**:
+הכניסה (`crm`, `developer-crm`, `developer-signup`, `csm`, `professional-crm`), ובדף
+פתיחת המשרד (`agency-signup`) כקישור "הצטרפות מהירה עם Apple" שמוביל ל-`/crm?new_agency=1`,
+בדיוק כמו הקישור של Google. הרשמה והתחברות הן אותו כפתור: חשבון Apple חדש
+נוחת ב-CRM על "פתיחת משרד", כמו חשבון Google חדש (`docs/google-login.md`). הוא **כבוי**:
 
 ```js
 window.SHUK_APPLE_SIGNIN = false;
@@ -294,8 +297,21 @@ window.SHUK_APPLE_SIGNIN = false;
    - `https://shuknadlan.co.il/crm`
    - `https://shuknadlan.co.il/developer-crm`
    - `https://shuknadlan.co.il/csm`
+   - `https://shuknadlan.co.il/professional-crm`
 7. רק אחרי כניסה מוצלחת בדפדפן: `window.SHUK_APPLE_SIGNIN = true`
    ב-`assets/apple-signin.js`.
+
+בדיקה מהירה שהספק דולק (קריאה בלבד, המפתח הציבורי): ‏`GET /auth/v1/settings`
+של הפרויקט מחזיר `"apple": true`. ב-20.12.2026 הוא עדיין החזיר `false`.
+
+**"הסתר את האימייל שלי".** ‏Apple מאפשרת לתת כתובת ממסר
+(`...@privaterelay.appleid.com`). כניסה כזו עובדת ופותחת משרד, אבל **אינה
+מתאימה להזמנה לצוות**: השיוך לכרטיס ב-`join-agency` נעשה לפי האימייל שמנהל/ת
+המשרד רשם/ה, וכתובת הממסר אינה אותה כתובת. סוכן/ת מוזמן/ת נכנס/ת עם Google
+או עם אימייל וסיסמה, או עם Apple ובשיתוף האימייל האמיתי.
+
+הודעת החזרה עם שגיאה ב-CRM אומרת "Apple" ולא "Google" לפי
+`sessionStorage.shuk_oauth_provider`, ש-`apple-signin.js` רושם לפני היציאה.
 
 ## מעקב ומדידה (הפיקסל רק אחרי הסכמה)
 
