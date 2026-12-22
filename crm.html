@@ -188,6 +188,16 @@ window.shukArmTrackers = function () {
   #loginScreen .login-card p.sub{font-size:.95rem;margin-bottom:26px}
   .auth-eyebrow{display:table;margin:0 auto 10px;padding:4px 12px;border-radius:999px;background:#f8f1dc;color:#7a5f0f;
     font-size:.74rem;font-weight:800;letter-spacing:.02em}
+  /* "צעד X מתוך 3" בהרשמה (docs/onboarding-redesign.md, שלב 2): כניסה עם Google,
+     #createAgencyScreen (צעד 2) ו-#mfaChallengeScreen אחרי פתיחת משרד (צעד 3).
+     אותו רכיב ב-agency-signup.html. */
+  .login-card .signup-steps{margin:0 0 18px}
+  .signup-steps .ss-bar{display:flex;gap:6px}
+  .signup-steps .ss-bar i{flex:1;height:5px;border-radius:3px;background:#e3e8f4}
+  .signup-steps[data-step="1"] .ss-bar i:nth-child(-n+1),
+  .signup-steps[data-step="2"] .ss-bar i:nth-child(-n+2),
+  .signup-steps[data-step="3"] .ss-bar i{background:#c9a227}
+  .signup-steps .ss-label{margin-top:7px;text-align:center;font-size:.8rem;font-weight:700;color:var(--ink-soft)}
   #loginScreen .field label{font-size:.84rem;color:var(--ink);font-weight:700}
   #loginScreen .field input{background:#F6F7F9;border:1.5px solid #DCE1E7;border-radius:14px;padding:13px 14px;
     transition:border-color .15s,box-shadow .15s,background .15s}
@@ -376,8 +386,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
        (‏mfa_pre_request), ולכן עקיפה שלו לא פותחת כלום. ראו docs/mfa.md. -->
   <div class="card login-card" id="mfaChallengeScreen" style="display:none">
     <div class="logo"><a href="/" class="logo-link" aria-label="שוק הנדל״ן של עפולה והסביבה - לדף הבית"><img class="logo-img" src="assets/logo-shuknadlan.svg" alt="שוק הנדל״ן של עפולה והסביבה" width="52" height="62"></a></div>
-    <h1>אימות כניסה</h1>
+    <!-- צעד 3 מתוך 3 - רק בכניסה הראשונה אחרי פתיחת משרד (WELCOME_KEY,
+         mfaSignupMode ב-assets/crm.js). ההודעה הזו היא גם אימות הכניסה וגם
+         החיבור לגבריאלה (docs/mfa.md, "גבריאלה מתחברת באימות"). -->
+    <div class="signup-steps" id="mfaSteps" data-step="3" hidden>
+      <div class="ss-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="ss-label">צעד 3 מתוך 3 · חיבור גבריאלה</div>
+    </div>
+    <h1 id="mfaTitle">אימות כניסה</h1>
     <p class="sub">שולחים הודעה אחת לגבריאלה בוואטסאפ, מהנייד שבכרטיס שלך<span id="mfaPhoneTail"></span>, וחוזרים לכאן. הכניסה תיפתח לבד.</p>
+    <p class="mfa-help" id="mfaSignupNote" hidden style="margin:0 0 12px">ההודעה הזו היא גם אימות הכניסה וגם החיבור לגבריאלה: היא תענה לך בוואטסאפ ותעזור להעלות את הנכס הראשון.</p>
     <p class="mfa-help" id="mfaAdminNote" hidden style="margin:0 0 12px">לחשבון עם הרשאת ניהול (מנהל/ת משרד או מנהל/ת פלטפורמה) האימות הזה הוא חובה<span id="mfaAdminTrust"></span>.</p>
     <a class="btn btn-gold btn-block" id="mfaWaLink" href="#" target="_blank" rel="noopener" aria-disabled="true">אימות בוואטסאפ</a>
     <div id="mfaWaStatus" role="status" aria-live="polite" style="font-size:.82rem;text-align:center;margin-top:10px;min-height:1.2em"></div>
@@ -449,7 +467,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <h1>הבקשה נשלחה</h1>
     <p class="sub">ביקשנו ממנהל/ת המשרד <b id="claimAgencyName"></b> לאשר את חיבור החשבון <b id="claimEmail"></b> לכרטיס שלך. ברגע שיאושר - הכניסה כאן תוביל ישר לאיזור הסוכנים.</p>
     <p class="sub" id="claimMismatchNote" style="display:none">ההזמנה נשלחה לכתובת מייל אחרת, ולכן החיבור מחכה לאישור. אם יש לך גישה לכתובת שהוזמנה - אפשר לצאת ולהיכנס איתה, והחיבור יהיה מיידי.</p>
-    <button type="button" class="btn btn-gold btn-block" id="claimRefreshBtn">בדיקה אם אושר</button>
+    <!-- אישור מהנייד שבכרטיס, במקום לחכות למנהל/ת (‏join-agency ‏claim_phone_start,
+         ‏docs/agent-invitations.md). מוצג רק כשהכרטיס ממתין ויש בו נייד. -->
+    <div id="claimPhoneBox" hidden style="margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:12px;text-align:center">
+      <p class="sub" style="margin:0 0 10px">לא צריך לחכות: אפשר לאשר מהנייד שבהזמנה (<b id="claimPhoneHint" dir="ltr"></b>), בהודעה לגבריאלה בוואטסאפ.</p>
+      <a class="btn btn-gold btn-block" id="claimPhoneLink" href="#" aria-disabled="true" target="_blank" rel="noopener">אישור מהנייד בוואטסאפ</a>
+      <div id="claimPhoneStatus" style="font-size:.82rem;margin-top:8px;min-height:1.2em"></div>
+    </div>
+    <button type="button" class="btn btn-ghost btn-block" id="claimRefreshBtn">בדיקה אם אושר</button>
     <div id="claimFeedback" style="font-size:.82rem;text-align:center;margin-top:10px;min-height:1.2em"></div>
     <button type="button" class="btn btn-ghost btn-block" id="claimCancelBtn" style="margin-top:8px">ביטול הבקשה (הקלדתי מספר שגוי)</button>
     <button type="button" class="btn btn-ghost btn-block" id="claimLogoutBtn" style="margin-top:8px">יציאה</button>
@@ -523,26 +548,34 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
   <div class="card login-card" id="createAgencyScreen" style="display:none">
     <div class="logo"><a href="/" class="logo-link" aria-label="שוק הנדל״ן של עפולה והסביבה - לדף הבית"><img class="logo-img" src="assets/logo-shuknadlan.svg" alt="שוק הנדל״ן של עפולה והסביבה" width="52" height="62"></a></div>
+    <!-- צעד 2 מתוך 3: Google היה הצעד הראשון, ואימות הוואטסאפ (חיבור גבריאלה)
+         הוא השלישי. מוסתר במסלול "פתיחת המשרד שלך" (releasedAgent) - זו אינה הרשמה. -->
+    <div class="signup-steps" id="caSteps" data-step="2">
+      <div class="ss-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="ss-label">צעד 2 מתוך 3 · פרטי המשרד</div>
+    </div>
     <h1 id="caTitle">ברוך/ה הבא/ה!</h1>
     <p class="sub" id="caSubtitle">עדיין לא פתחת משרד תיווך במערכת. כל סוכן יכול להיות בעלים של משרד אחד בלבד - בואו נקים אותו.</p>
     <div id="caAdoptNote" style="display:none;background:#F1F6F5;border:1.5px solid var(--teal);border-radius:var(--radius-sm);padding:12px 14px;margin-bottom:14px;font-size:.8rem;line-height:1.6;text-align:right">
       הנכסים, הלידים והלקוחות הרשומים על שמך יעברו למשרד הזה ברגע שייפתח.
       המסלול ויתרת הארנק שלך ממשיכים כמו שהם.
     </div>
-    <div class="field"><label for="caAgencyName">שם המשרד</label><input type="text" id="caAgencyName" required placeholder="לדוגמה: אלפא נדל״ן"></div>
-    <!-- ‏כתובת מלאה ואזורים להצגה - כמו ב-agency-signup.html. אין בחירת עיר:
-         השרת גוזר אותה מהכתובת (_shared/agency-city.ts), והאזורים נשמרים
-         ב-service_markets של המנהל/ת (assets/agency-markets.js). -->
+    <!-- ‏כמו ב-agency-signup.html: השם קודם, שם המשרד ממולא ממנו
+         (‏caPrefillAgencyName ב-assets/crm.js), ואזורים להצגה. **כתובת המשרד
+         ירדה** (21.12.2026, docs/onboarding-redesign.md): העיר מגיעה מהנכס
+         הראשון, והאזורים נשמרים ב-service_markets של המנהל/ת
+         (assets/agency-markets.js). -->
+    <div class="field"><label for="caManagerName">השם המלא שלך</label><input type="text" id="caManagerName" required autocomplete="name"></div>
     <div class="field">
-      <label for="caAgencyAddress">כתובת המשרד המלאה</label>
-      <input type="text" id="caAgencyAddress" required maxlength="160" placeholder="רחוב, מספר ועיר - לדוגמה: הרצל 24, עפולה" autocomplete="street-address">
+      <label for="caAgencyName">שם המשרד כפי שיופיע באתר</label>
+      <input type="text" id="caAgencyName" required placeholder="לדוגמה: אלפא נדל״ן" autocomplete="organization">
+      <div class="micro">אפשר להשאיר כמו שהוא ולשנות אחר כך</div>
     </div>
     <div class="field">
       <label>באילו אזורים להציג את המשרד?</label>
       <div id="caAgencyMarkets"></div>
       <div class="micro">אפשר לבחור כמה אזורים, ולשנות אחר כך בפרופיל</div>
     </div>
-    <div class="field"><label for="caManagerName">השם המלא שלך</label><input type="text" id="caManagerName" required></div>
     <!-- הנייד - המספר שגבריאלה מזהה, כמו ב-agency-signup.html. ‏ת.ז. ירדה
          מכאן: היא נשאלת בפתיחת ההסכם הראשון (openAgreementWizard). -->
     <div class="field">
@@ -559,9 +592,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <div id="caTierField" class="promo-tag">
       🎁 <b>חודשיים Elite ללא תשלום</b> - ללא התחייבות וללא פרטי אשראי
     </div>
+    <!-- תקציר הקוד האתי - ממולא מ-ETHICS_SUMMARY (ובאותו נוסח ב-agency-signup.html) -->
+    <ul class="ethics-clauses ethics-summary" id="caEthicsSummary" style="margin-bottom:10px"></ul>
     <div class="ethics-consent" style="margin-bottom:12px">
       <input type="checkbox" id="caEthicsConsent">
-      <label for="caEthicsConsent">קראתי ומאשר/ת את <a href="/terms" target="_blank" rel="noopener" style="color:var(--teal);font-weight:700">תנאי השימוש</a> ו<a href="/ethics-code" target="_blank" rel="noopener" style="color:var(--teal);font-weight:700">קוד האתיקה</a> של המערכת</label>
+      <label for="caEthicsConsent">קראתי ומאשר/ת את <a href="/terms" target="_blank" rel="noopener" style="color:var(--teal);font-weight:700">תנאי השימוש</a> ואת <a href="/ethics-code" target="_blank" rel="noopener" style="color:var(--teal);font-weight:700">עשרת סעיפי הקוד האתי</a></label>
     </div>
     <button type="button" class="btn btn-gold btn-block" id="createAgencyBtn" style="font-size:1.05rem">יוצאים לדרך 🚀</button>
     <div id="createAgencyFeedback" style="font-size:.82rem;text-align:center;margin-top:10px;min-height:1.2em"></div>
@@ -589,7 +624,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   <div class="card login-card" id="ethicsGateScreen" style="display:none">
     <img src="assets/badge-ethics.png" alt="תו האמון והאיכות" width="384" height="384" loading="lazy" decoding="async"
          style="width:88px;height:88px;display:block;margin:0 auto 14px;border-radius:50%;filter:grayscale(1);opacity:.5">
-    <h1>ברוך/ה הבא/ה לנבחרת</h1>
+    <h1 id="gateTitle">ברוך/ה הבא/ה לנבחרת</h1>
     <p class="sub" id="gateSub">לפני הכניסה - אישור הקוד האתי של הפלטפורמה. זהו התנאי להצגת תו האיכות בדף שלך ובמודעות הנכסים, והוא נחתם אישית על ידך בלבד.</p>
     <!-- ---------- מה שרק הסוכן/ת יכול/ה למסור ----------
          טופס ההזמנה מבקש ממנהל/ת המשרד אימייל ונייד בלבד, ולכן שני הפרטים
@@ -619,7 +654,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         </p>
       </div>
     </div>
-    <ol class="ethics-clauses" id="gateClauses" style="margin-bottom:12px"></ol>
+    <ul class="ethics-clauses ethics-summary" id="gateClauses" style="margin-bottom:12px"></ul>
     <a class="ethics-link" href="/ethics-code" target="_blank" rel="noopener">קריאת נוסח הקוד המלא ←</a>
     <div class="ethics-consent" style="margin-bottom:12px">
       <input type="checkbox" id="gateConsent">
@@ -668,9 +703,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .lh-card .lh-compact{display:none;width:100%;background:none;border:none;padding:0;text-align:right;font:inherit;
     font-size:.86rem;color:var(--ink);cursor:pointer;line-height:1.5}
   .lh-card .lh-compact span{color:#1a7f4b;font-weight:800;white-space:nowrap}
-  .lh-card.is-compact{padding:10px 14px}
-  .lh-card.is-compact .lh-full{display:none}
-  .lh-card.is-compact .lh-compact{display:block}
+  .lh-card:is(.is-compact,.is-away){padding:10px 14px}
+  .lh-card:is(.is-compact,.is-away) .lh-full{display:none}
+  .lh-card:is(.is-compact,.is-away) .lh-compact{display:block}
 
   /* ---------- חלון "ברוכים הבאים" (maybeShowWelcome) ---------- */
   .welcome-modal{position:fixed;inset:0;z-index:4000;background:rgba(13,27,61,.55);display:flex;align-items:center;justify-content:center;padding:20px}
@@ -1355,7 +1390,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* אימות כניסה בוואטסאפ (docs/mfa.md) */
   .mfa-help{font-size:.75rem;line-height:1.6;color:var(--ink-soft);text-align:center;margin:12px 0 0}
   .mfa-on{border:1.5px solid var(--teal);background:#F1F6F5;border-radius:var(--radius-sm);padding:12px 14px;font-size:.84rem;line-height:1.6;margin-bottom:10px}
-  #mfaWaLink[aria-disabled="true"]{opacity:.55;pointer-events:none}
+  #mfaWaLink[aria-disabled="true"],#claimPhoneLink[aria-disabled="true"]{opacity:.55;pointer-events:none}
   /* אפליקציית אימות: הקוד גדול ומרווח כי מעתיקים אותו בעין מטלפון אחר;
      ה-QR על רקע לבן גם בלילה, אחרת מצלמות לא קוראות אותו. */
   .mfa-code{font-size:1.4rem;letter-spacing:.35em;text-align:center;font-variant-numeric:tabular-nums}
@@ -1473,6 +1508,19 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .team-deals .td-rent{color:#8B2332;background:#F7E6E9}
   .team-deals .td-commercial{color:#8A4600;background:#FCEBD9}
   .team-deals .td-none{color:var(--txt-faint,var(--ink-soft))}
+  /* לוח ההזמנות בראש פאנל הצוות (‏inviteBoardPanel): ארבעה שלבים לכל הזמנה,
+     בתגיות של הכרטיסים (‏card-tag). שלב שאין לו נתון (וואטסאפ שלא יצא) נשאר
+     תגית רגילה ולא "לא" - אין לנו מה לומר עליו. */
+  .inv-board{padding:14px 16px;margin-bottom:12px}
+  .inv-board h3{margin:0 0 4px;font-size:1rem}
+  .inv-board .inv-sub{margin:0 0 10px;font-size:.78rem;color:var(--ink-soft);line-height:1.5}
+  .inv-row{padding:10px 0;border-top:1px solid var(--line,#E6E8EE)}
+  .inv-row:first-of-type{border-top:0}
+  .inv-name{font-weight:700;font-size:.9rem}
+  .inv-row .inv-steps{margin:6px 0 2px}
+  .inv-hint{margin:4px 0 0;font-size:.76rem;line-height:1.5;color:var(--ink-soft)}
+  .inv-hint.warn{color:var(--brick)}
+  .inv-row .lead-actions{margin-top:6px}
   /* ‏nowrap: מספר טלפון שנשבר באמצע לשתי שורות נקרא כמו שני מספרים */
   .lead-phone{font-size:.85rem;color:var(--ink-soft);direction:ltr;text-align:right;white-space:nowrap}
   .lead-meta{font-size:.78rem;color:var(--ink-soft)}
@@ -3020,14 +3068,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .ethics-state.is-pending .es-pill{background:var(--gold-tint);color:var(--gold-dark)}
   .ethics-state.is-revoked .es-pill{background:var(--gold-tint);color:var(--gold-dark)}
 
-  /* עשרת הסעיפים מוצגים במלואם ולא בגלילה פנימית: זו חתימה על התחייבות,
-     ורשימה חתוכה באמצע היא בדיוק ההפך ממה שהסעיף על שקיפות דורש */
+  /* ‏בשער ובטופס הפתיחה מוצג תקציר של שלושה סעיפים (‏.ethics-summary, ‏✓ ולא
+     מספור, כי הם לא שלושת הראשונים), והנוסח המלא בקישור שמעליו התיבה
+     "קראתי את עשרת הסעיפים". החלטת תומר, docs/onboarding-redesign.md. */
   .ethics-clauses{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px;counter-reset:ec}
   .ethics-clauses li{counter-increment:ec;position:relative;padding-inline-end:26px;
     font-size:.79rem;color:var(--ink-soft);line-height:1.45}
   .ethics-clauses li::before{content:counter(ec);position:absolute;inset-inline-end:0;top:1px;
     width:19px;height:19px;border-radius:6px;display:grid;place-items:center;
     background:var(--teal-tint);color:var(--teal-dark);font-size:.64rem;font-weight:800}
+  .ethics-summary li::before{content:'✓'}
   .ethics-consent{display:flex;align-items:flex-start;gap:9px;background:var(--paper);
     border:1px solid var(--line);border-radius:var(--radius-sm);padding:11px 12px;margin-bottom:10px}
   .ethics-consent input{margin:2px 0 0;width:17px;height:17px;flex:0 0 auto;accent-color:var(--teal)}
@@ -3665,8 +3715,15 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      טקסט כהה בלי משטח. בלילה הן בהירות; כל מה שבתוך כרטיס לא משתנה. */
   body.crm-night #dashboard .section-h,
   body.crm-night #dashboard .dash-greet,
+  body.crm-night #dashboard .hm-sec-head h2,
+  body.crm-night #dashboard .screen-crumb [aria-current],
   body.crm-night #dashboard .cc-hello,
   body.crm-night #dashboard .cc-since b{color:#eef2fb}
+  body.crm-night #dashboard .screen-crumb,
+  body.crm-night #dashboard .hm-sec-head .ui-muted{color:#cfdcff}
+  body.crm-night #dashboard .screen-crumb .ui-link,
+  body.crm-night #dashboard .hm-sec-head .ui-link,
+  body.crm-night #dashboard .hq-custom{color:#9dbcff}
   /* ושורות המשנה של ראש מרכז הפיקוד, שיושב ישר על הרקע */
   body.crm-night #dashboard .cc-sub,
   body.crm-night #dashboard .cc-since,
@@ -4546,55 +4603,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .hb-tag.is-ok{background:#E6F4EC;color:#166534}
 
   /* ==========================================================================
-     גיליון השלמת פרטים במובייל (#profileNudge, assets/crm-profile-nudge.js)
-     --------------------------------------------------------------------------
-     נוצר רק ב-JS, ולכן כשל בסקריפט לא משאיר שכבה על המסך. מתחת לחלון
-     תשלום (z-index 400) ומעל הסרגל התחתון (200).
-     ========================================================================== */
-  html.pn-open{overflow:hidden}
-  .pn-root{position:fixed;inset:0;z-index:320;display:flex;align-items:flex-end;justify-content:center;pointer-events:none}
-  .pn-root.is-open{pointer-events:auto}
-  .pn-backdrop{position:absolute;inset:0;background:rgba(14,42,107,.46);opacity:0;transition:opacity .28s ease}
-  .pn-root.is-open .pn-backdrop{opacity:1}
-  .pn-sheet{position:relative;width:min(520px,100%);background:#fff;color:var(--ink);
-    border-radius:28px 28px 0 0;padding:12px 22px calc(16px + var(--sa-bottom));
-    box-shadow:0 -16px 48px rgba(14,42,107,.22);
-    transform:translateY(110%);transition:transform .36s cubic-bezier(.2,.8,.2,1);
-    max-height:min(92dvh,740px);overflow:auto}
-  .pn-root.is-open .pn-sheet{transform:translateY(0)}
-  .pn-x{width:40px;height:40px;border-radius:50%;border:0;background:#F4F3F0;color:#0e2a6b;cursor:pointer;
-    display:flex;align-items:center;justify-content:center;margin-inline-start:auto;padding:0}
-  .pn-x:focus-visible,.pn-go:focus-visible,.pn-later:focus-visible{outline:3px solid #c9a227;outline-offset:2px}
-  .pn-art{display:flex;justify-content:center;margin:2px 0 8px}
-  .pn-svg{display:block}
-  .pn-sheet h2{margin:0;text-align:center;font-family:'Frank Ruhl Libre',serif;font-size:1.65rem;font-weight:700;color:#0e2a6b;line-height:1.25}
-  .pn-sheet #profileNudgeLine{margin:8px auto 0;max-width:28em;text-align:center;font-size:.98rem;line-height:1.55;color:#565C63}
-  .pn-progress{margin:14px 0 0;text-align:center;font-size:.82rem;font-weight:800;color:#0e2a6b}
-  .pn-bars{display:flex;gap:4px;margin:8px auto 16px;max-width:220px}
-  .pn-bars i{flex:1;height:4px;border-radius:99px;background:#E0E7ED}
-  .pn-bars i.is-done{background:#c9a227}
-  .pn-go{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;border:0;border-radius:999px;cursor:pointer;
-    background:#0e2a6b;color:#fff;font-weight:800;font-size:1.02rem;font-family:inherit}
-  .pn-go:hover{background:#122840}
-  .pn-later{display:block;width:100%;margin-top:6px;min-height:44px;border:0;background:transparent;color:#1C3A5E;cursor:pointer;
-    font-weight:700;font-size:.95rem;font-family:inherit;text-decoration:underline;text-underline-offset:3px}
-  .pn-skip{display:block;width:100%;min-height:40px;border:0;background:transparent;color:#5B6477;cursor:pointer;
-    font-weight:600;font-size:.85rem;font-family:inherit}
-  .pn-skip:focus-visible{outline:3px solid #c9a227;outline-offset:2px}
-  @media (prefers-reduced-motion:reduce){
-    .pn-backdrop,.pn-sheet{transition:none}
-    .pn-sheet{transform:none}
-  }
-  .pn-flash{outline:3px solid #c9a227;outline-offset:3px;border-radius:12px;animation:pn-flash 1.6s ease}
-  @keyframes pn-flash{
-    0%{box-shadow:0 0 0 6px rgba(201,162,39,.45)}
-    100%{box-shadow:0 0 0 0 rgba(201,162,39,0)}
-  }
-  @media (prefers-reduced-motion:reduce){
-    .pn-flash{animation:none}
-  }
-
-  /* ==========================================================================
      מדריך ההתחלה (#onbGuide, assets/crm-onboarding.js, docs/agent-onboarding.md)
      --------------------------------------------------------------------------
      שבעה צעדים בשני שלבים (design/Onboarding-Desktop.dc.html). פס כהה עם
@@ -4615,10 +4623,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .onb2-hero h2{margin:0;font-family:inherit;font-size:1.2rem;font-weight:800;color:#fff}
   .onb2-hero p{margin:0;font-size:.88rem;line-height:1.55;color:#DCE3F5}
   .onb2-meta{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:.8rem;color:#C3CCE6}
-  .onb2-live{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#4A2A12;color:#F5C98A;font-weight:800}
-  .onb2-live i{width:8px;height:8px;border-radius:50%;background:#F59E0B}
-  .onb2-live.is-on{background:#1D3A2E;color:#9FE3BE}
-  .onb2-live.is-on i{background:#4ADE80}
   .onb2-hero-acts{display:flex;gap:6px;align-self:flex-start}
   .onb2-later{min-height:34px;padding:0 12px;border:1px solid #34457E;border-radius:10px;background:transparent;color:#fff;font-size:.82rem;font-weight:700}
   .onb2-x{width:34px;height:34px;border:none;border-radius:10px;background:transparent;color:#C3CCE6;font-size:.95rem}
@@ -4629,9 +4633,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .onb2.is-compact .onb2-hero{padding:12px 16px 18px}
   .onb2.is-compact .onb2-sub,.onb2.is-compact .onb2-ring{display:none}
 
-  .onb2-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-  @media(min-width:900px){.onb2-grid{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}}
-  .onb2-next,.onb2-prev,.onb2-stage{background:#fff;border:1px solid var(--nv-line);border-radius:18px;padding:16px;color:var(--nv-ink)}
+  .onb2-next,.onb2-stage{background:#fff;border:1px solid var(--nv-line);border-radius:18px;padding:16px;color:var(--nv-ink)}
   .onb2-next{border-color:#BFD0FF;box-shadow:0 0 0 3px var(--nv-accent-soft)}
   .onb2-next-top{display:flex;justify-content:space-between;gap:8px;font-size:.78rem;font-weight:800;color:var(--nv-accent-ink)}
   .onb2-next h3{margin:6px 0 4px;font-family:inherit;font-size:1.1rem;font-weight:800;color:var(--nv-ink)}
@@ -4644,30 +4646,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .onb2-link{border:0;background:transparent;color:var(--nv-accent);font-size:.82rem;font-weight:800;padding:6px 4px;min-height:32px;white-space:nowrap}
   .onb2-go:focus-visible,.onb2-alt:focus-visible,.onb2-link:focus-visible,.onb2-later:focus-visible,.onb2-x:focus-visible{outline:2px solid #6E9BFF;outline-offset:2px}
 
-  .onb2-prev-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:.86rem}
-  .onb2-prev-h a{font-size:.8rem;font-weight:800;color:var(--nv-accent)}
-  .onb2-prev-card{border:1px solid var(--nv-line);border-radius:14px;overflow:hidden}
-  .onb2-prev-cover{height:54px;display:flex;align-items:center;justify-content:center;background:var(--nv-ground);font-size:.72rem;color:#8A93A6}
-  .onb2-prev-cover img{width:100%;height:100%;object-fit:cover}
-  .onb2-prev-who{display:flex;align-items:center;gap:10px;padding:0 12px;margin-top:-18px}
-  .onb2-prev-who b{display:block;font-size:.92rem;margin-top:16px}
-  .onb2-prev-who .is-ok{font-size:.74rem;font-weight:700;color:#166534}
-  .onb2-prev-who .is-wait{font-size:.74rem;font-weight:700;color:#9A3412}
-  .onb2-prev-photo{flex-shrink:0;width:48px;height:48px;border-radius:50%;overflow:hidden;background:#DCE6FF;color:var(--nv-accent-ink);
-                   border:3px solid #fff;display:inline-flex;align-items:center;justify-content:center;font-size:.8rem;font-weight:800}
-  .onb2-prev-photo img{width:100%;height:100%;object-fit:cover}
-  .onb2-prev-bio,.onb2-prev-prop{margin:10px 12px;padding:8px 10px;border-radius:10px;font-size:.8rem;line-height:1.5;color:#4A5468;background:var(--nv-ground)}
-  .onb2-prev-prop small{color:var(--nv-muted)}
-  .onb2 .is-missing{background:#fff;outline:1px dashed #B9C2D3;outline-offset:-1px;color:#8A93A6}
-  .onb2-prev-note{margin:8px 0 0;font-size:.74rem;color:var(--nv-muted)}
 
   .onb2-stages{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-  @media(min-width:900px){.onb2-stages{grid-template-columns:repeat(2,minmax(0,1fr))}.onb2-stage.is-optional{grid-column:1 / -1}}
   .onb2-stage-h{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
   .onb2-stage-h h3{margin:0;font-family:inherit;font-size:.98rem;font-weight:800;color:var(--nv-ink)}
   .onb2-tag{font-size:.72rem;font-weight:800;border-radius:6px;padding:2px 8px;background:var(--nv-ground);color:var(--nv-muted)}
-  .onb2-tag.is-live{background:#FDE7D9;color:#9A3412}
-  .onb2-tag.is-work,.onb2-tag.is-office{background:#FFF1C7;color:#7A5300}
+  .onb2-tag.is-office{background:#FFF1C7;color:#7A5300}
   .onb2-tag.is-done{background:#E6F4EC;color:#166534}
   .onb2-stage ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
   .onb2-step{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 8px;border-radius:12px}
@@ -4681,19 +4665,45 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .onb2-step-body span{font-size:.76rem;color:var(--nv-muted)}
   .onb2-step.is-done .onb2-step-body b{color:var(--nv-muted);text-decoration:line-through}
   .onb2-step.is-done .onb2-step-body span{display:none}
-  .onb2-step.is-locked{opacity:.75}
   /* "אל תזכיר לי יותר" - קישור שקט, לא קריאה לפעולה (20280311090000) */
   .onb2-skip{border:0;background:transparent;color:var(--nv-muted);font-size:.76rem;font-weight:700;padding:6px 4px;min-height:32px;white-space:nowrap;text-decoration:underline;text-underline-offset:2px}
   .onb2-skip:hover{color:var(--nv-ink)}
   .onb2-skip:focus-visible{outline:2px solid #6E9BFF;outline-offset:2px}
   .onb2-skip:disabled{opacity:.5}
-  .onb2-step.is-skipped .onb2-mark{border-style:dashed}
-  .onb2-step.is-skipped .onb2-step-body b{color:var(--nv-muted)}
+
+  /* כרטיס "הצעד הבא" (21.12.2026, docs/onboarding-redesign.md): צעד אחד גלוי
+     במקום המדריך המלא, חלון הברכה וכרטיס הרישיון. אותו רכיב
+     בכל רוחב. כרטיס הרישיון מוסתר מתחתיו (is-under-onb) עד שמבקשים אותו. */
+  .lh-card.is-under-onb{display:none}
+  /* המסגרת והצל של .onb2-next; כאן רק הפריסה */
+  .onbn{display:flex;flex-direction:column;gap:8px}
+  .onbn-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .onbn-kicker{font-size:.8rem;font-weight:800;color:var(--nv-accent-ink);line-height:1.4}
+  .onbn-tools{display:flex;gap:4px;flex-shrink:0}
+  .onbn-later{min-height:32px;padding:0 10px;border:1px solid var(--nv-line);border-radius:10px;background:#fff;color:var(--nv-ink);font-size:.8rem;font-weight:700}
+  .onbn-x{width:32px;height:32px;border:0;border-radius:10px;background:transparent;color:var(--nv-muted);font-size:.9rem}
+  .onbn-later:hover,.onbn-x:hover{background:var(--nv-ground)}
+  .onbn-bar{display:flex;gap:4px}
+  .onbn-bar i{flex:1;height:5px;border-radius:3px;background:#E3E8F2}
+  .onbn-bar i.is-done{background:var(--nv-accent)}
+  .onbn h2{margin:2px 0 0;font-family:inherit;font-size:1.15rem;font-weight:800;color:var(--nv-ink)}
+  .onbn-why{margin:0 0 4px;font-size:.9rem;line-height:1.55;color:#4A5468}
+  .onbn-first{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-top:4px;
+              padding:8px 12px;border-radius:12px;background:#E6F4EC;color:#166534;font-size:.86rem;font-weight:800}
+  /* צעדים שדולגו - שורה שקטה עם "להחזיר" לכל אחד (21.12.2026) */
+  .onbn-skipped{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:.78rem;color:var(--nv-muted)}
+  .onbn-skipped .onb2-skip{padding:2px 4px;min-height:28px}
+  .onb2.is-compact .onbn{flex-direction:row;align-items:center;justify-content:space-between;padding:10px 14px}
+  .onbn-line{min-width:0;font-size:.88rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .onbn-open{flex-shrink:0;min-height:34px;padding:0 14px;border:0;border-radius:10px;background:var(--nv-accent);color:#fff;font-size:.84rem;font-weight:800}
+  .onbn-later:focus-visible,.onbn-x:focus-visible,.onbn-open:focus-visible{outline:2px solid #6E9BFF;outline-offset:2px}
   @media(max-width:600px){
+    .onbn{padding:14px}
+    .onbn .onb2-acts{flex-direction:column;align-items:stretch}
+    .onbn .onb2-go,.onbn .onb2-alt{width:100%}
     .onb2-hero{padding:14px 14px 20px;gap:12px}
     .onb2-ring{width:60px;height:60px}
     .onb2-hero h2{font-size:1.05rem}
-    .onb2-prev{display:none}
     .onb2-step{min-height:40px;flex-wrap:wrap}
     .onb2-step .onb2-time{display:none}
     /* הפעולה ו"אל תזכיר לי יותר" בשורה משלהן, מתחת לטקסט, ולא דוחסות אותו */
@@ -4849,6 +4859,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* הסינון של הסרגל התחתון. ‏!important כי חלק מהקטגוריות נשלטות ב-display
      אינליין (מדף המשכנתאות, אזורי הניהול), ומחלקה רגילה לא הייתה מנצחת. */
   .nav-off{display:none!important}
+  /* במסך עם לשוניות השם והמונה על הלשונית (applyNavFilter) */
+  #dashboard .acc.is-tabbed>summary{display:none}
 
   .dp-head{
     width:100%;display:flex;align-items:center;gap:12px;
@@ -6092,19 +6104,63 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .cl-ask{--coach-bg:#13235B;--coach-line:#34457E;--coach-soft:#C3CCE6;--coach-gold:#E0B84A;
           background:#13235B;color:#fff;border-radius:18px;padding:14px;margin-top:10px}
   /* "המנטור" בסרגל הצד ובתפריט (navMentorButton ב-crm.js) */
-  .sn-mentor,.menu-mentor{
+  .sn-mentor{
     width:100%;display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 10px;margin:8px 0 4px;
     border:1px solid #E0B84A;border-radius:12px;background:#13235B;color:#fff;text-align:start;font:inherit;
   }
-  .sn-mentor:hover,.menu-mentor:hover{background:#1B2F74}
-  .sn-mentor:focus-visible,.menu-mentor:focus-visible{outline:2px solid #E0B84A;outline-offset:2px}
-  .sn-mentor img,.menu-mentor img{flex-shrink:0;width:28px;height:28px;border-radius:50%;box-shadow:0 0 0 2px #E0B84A}
-  .sn-mentor .sn-label,.menu-mentor .sn-label{display:flex;flex-direction:column;line-height:1.25;min-width:0}
-  .sn-mentor b,.menu-mentor b{font-size:.92rem}
-  .sn-mentor small,.menu-mentor small{font-size:.72rem;color:#C3CCE6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .menu-mentor{margin:0 0 8px}
+  .sn-mentor:hover{background:#1B2F74}
+  .sn-mentor:focus-visible{outline:2px solid #E0B84A;outline-offset:2px}
+  .sn-mentor img{flex-shrink:0;width:28px;height:28px;border-radius:50%;box-shadow:0 0 0 2px #E0B84A}
+  .sn-mentor .sn-label{display:flex;flex-direction:column;line-height:1.25;min-width:0}
+  .sn-mentor b{font-size:.92rem}
+  .sn-mentor small{font-size:.72rem;color:#C3CCE6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .dash-side.is-rail .sn-mentor{justify-content:center;padding:8px 0}
   .dash-side.is-rail .sn-mentor .sn-label{display:none}
+  /* המנטור וגבריאלה זה לצד זו (navAssistants) */
+  .nav-assist{flex-shrink:0;display:flex;gap:6px;margin:0 0 8px}
+  .nav-assist.is-rail{flex-direction:column}
+  .nav-assist>button{flex:1 1 0;min-width:0;margin:0;gap:8px;padding:8px;transition:background .14s ease,transform .12s cubic-bezier(.22,1,.36,1)}
+  .nav-assist>button:active{transform:scale(.98)}
+  .nav-assist .is-gabriela{background:#0F4C3A;border-color:#5BC79A}
+  .nav-assist .is-gabriela:hover{background:#13604A}
+  .nav-assist .is-gabriela:focus-visible{outline-color:#5BC79A}
+  .nav-assist .is-gabriela img{box-shadow:0 0 0 2px #5BC79A;object-fit:cover}
+  .nav-assist .is-gabriela small{color:#C5E9DA}
+  .hm-gab{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;min-height:44px;border-radius:999px;
+    border:1px solid #5BC79A;background:#0F4C3A;color:#fff;font:inherit;font-size:14px;font-weight:700;
+    padding-block:4px;padding-inline:6px 14px;cursor:pointer;transition:background .14s ease,transform .12s cubic-bezier(.22,1,.36,1)}
+  .hm-gab:hover{background:#13604A}
+  .hm-gab:active{transform:scale(.98)}
+  .hm-gab:focus-visible{outline:2px solid #fff;outline-offset:2px}
+  .hm-gab img{border-radius:50%;object-fit:cover}
+  @media(prefers-reduced-motion:reduce){.nav-assist>button:active,.hm-gab:active{transform:none}}
+  /* ---------- התפריט בתצוגת הסוכן/ת ----------
+     הקבוצות היומיות פתוחות, ולכן הכותרת היא תווית שקטה ולא פס נייבי, ורק
+     המסך הפתוח צבוע. קבוצה סגורה מציגה מתחתיה את שמות המסכים (‏.menu-gsum).
+     ‏.is-agent בלבד: תצוגת הניהול חולקת את אותו קוד ולא משתנה. */
+  .is-agent .menu-gtoggle{background:transparent;color:var(--nv-muted);font-size:.78rem;padding:8px 10px;margin:0}
+  .is-agent .menu-gtoggle:hover{background:var(--nv-ground);color:var(--nv-ink)}
+  .is-agent .menu-gtoggle:focus-visible{outline-color:var(--nv-accent)}
+  .is-agent .menu-gtoggle .mg-ico{display:none}
+  .is-agent .menu-gtoggle .mg-chev{color:inherit}
+  .is-agent .menu-gsum{color:var(--nv-muted);font-size:.74rem;line-height:1.5;padding:0 10px 6px}
+  .is-agent .menu-sep{margin:4px 10px}
+  .is-agent .menu-item .mi-chev{display:none}
+  .is-agent .menu-item.is-home{background:transparent;color:var(--txt);box-shadow:none;margin:0 0 4px}
+  .is-agent .menu-item.is-home:hover{background:var(--surface-2)}
+  .is-agent .menu-item.is-home .mi-ico{color:var(--navy);opacity:.72}
+  .is-agent .menu-item.is-on,
+  .is-agent .menu-item.is-home.is-on{background:var(--nv-accent-soft);color:var(--nv-accent-ink);font-weight:700}
+  .is-agent .menu-item.is-on .mi-ico,
+  .is-agent .menu-item.is-home.is-on .mi-ico{color:var(--nv-accent-ink);opacity:1}
+  @media(min-width:1024px){
+    .dash-side.is-agent .menu-item{padding-block:8px}
+    /* היתרה והטעינה כבר בתחתית הסרגל הרחב. המכסה מוצגת רק כאן ולכן נשארת,
+       ובנייד ובפס האייקונים השורה מלאה */
+    .dash-shell:not(.nav-rail) .hw>:not(.hw-quota){display:none}
+    /* הסרגל גלוי תמיד במחשב, וגבריאלה בו. בנייד הוא מאחורי הבורגר */
+    .hm-gab{display:none}
+  }
   .nav-coach .coach{margin:0}
   .cl-tabs{display:flex;gap:4px;padding:4px;margin:0 0 12px;border-radius:14px;background:#E3E7EF}
   .cl-tab{flex:1;min-height:40px;border:none;border-radius:10px;background:transparent;
@@ -7143,8 +7199,17 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      ‏--sticky בדפים ארוכים. ההתנהגות: uiSaveBar ב-assets/crm-ui.js */
   .ui-savebar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:16px 28px;
     background:#F8F9FC;border-top:1px solid var(--nv-line-soft)}
-  .ui-savebar--sticky{position:sticky;bottom:0;z-index:5;border:1px solid var(--nv-line);border-radius:16px;
-    box-shadow:0 -6px 20px rgba(14,26,51,.08);margin-bottom:calc(8px + var(--sa-bottom))}
+  /* צמוד לתחתית רק כשיש מה לשמור. ‏overflow:hidden של ‎.acc מבטל sticky לכל מה
+     שבתוכו, ולכן הוא מוחלף ב-clip. בנייד - מעל הסרגל התחתון וכפתור ה-+ */
+  .ui-savebar--sticky{border:1px solid var(--nv-line);border-radius:16px;margin-bottom:calc(8px + var(--sa-bottom))}
+  .ui-savebar--sticky.is-dirty{position:sticky;bottom:12px;z-index:20;box-shadow:0 -6px 20px rgba(14,26,51,.14)}
+  .acc:has(.ui-savebar--sticky){overflow:clip}
+  @media(max-width:1023px){
+    .ui-savebar--sticky.is-dirty{bottom:calc(84px + var(--sa-bottom));margin-bottom:0;padding:8px 14px;flex-wrap:nowrap}
+    .ui-savebar--sticky.is-dirty .ui-savebar-acts{flex-wrap:nowrap;flex:none}
+    .ui-savebar--sticky.is-dirty .ui-savebar-text{font-size:13px;line-height:1.35}
+    .ui-savebar--sticky.is-dirty .ui-btn{padding-inline:16px}
+  }
   .ui-savebar-text{font-size:14px;color:var(--nv-muted)}
   .ui-savebar.is-dirty .ui-savebar-text{font-weight:700;color:var(--nv-urgent-ink)}
   .ui-savebar.is-saved .ui-savebar-text{font-weight:700;color:var(--nv-ok)}
@@ -7292,10 +7357,23 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      שני טורים ב-flex-wrap ולא ב-@media: התוכן flex:999 והצד 280px, ולכן ברוחב
      צר הצד יורד מתחת לבד */
   .pg{display:flex;flex-direction:column;gap:16px}
-  .pg-layout{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
-  .pg-main{flex:999 1 520px;min-width:0;display:flex;flex-direction:column;gap:16px}
-  .pg-side{flex:1 1 280px;min-width:0;display:flex;flex-direction:column;gap:12px}
-  @media (min-width:1100px){ .pg-side{position:sticky;top:96px} }
+  .pg-layout{display:flex;flex-direction:column;gap:16px}
+  .pg-main,.pg-side{min-width:0;display:flex;flex-direction:column;gap:16px}
+  .pg-side{gap:12px}
+  /* נושא אחד בכל פעם (data-view מ-crm-profile-pages.js). בנייד: רשימה, ולחיצה
+     פותחת נושא; במחשב הרשימה בצד והנושא לידה. לפני שהקובץ נטען הכול גלוי */
+  .pg[data-view] .pg-card:not(.is-topic){display:none}
+  .pg-back{display:none;align-self:flex-start;min-height:44px}
+  @media (max-width:1023px){
+    .pg[data-view="list"] .pg-main,.pg[data-view="list"] .ui-savebar:not(.is-dirty):has(.ui-savebar-text:empty){display:none}
+    .pg[data-view="topic"] .pg-side,.pg[data-view="topic"]>.ui-hint{display:none}
+    .pg[data-view="topic"] .pg-back{display:inline-flex;align-items:center;gap:6px}
+  }
+  @media (min-width:1024px){
+    .pg-layout{flex-direction:row;align-items:flex-start;gap:20px}
+    .pg-main{flex:1}
+    .pg-side{flex:0 0 300px}
+  }
   .pg-side-title{font-size:13px;font-weight:700;color:var(--nv-muted)}
   .pg-card{display:flex;flex-direction:column;gap:12px}
   .pg-card-head{display:flex;flex-direction:column;gap:4px;margin-bottom:4px}
@@ -7306,16 +7384,19 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pg-missing-tag{margin-inline-start:6px;vertical-align:middle}
   .pg select.ui-missing,.pg textarea.ui-missing{border-color:var(--nv-gold);box-shadow:0 0 0 3px rgba(224,184,74,.25)}
   .pg-savebar{margin-top:4px}
-  .pg-complete{display:flex;flex-direction:column;gap:10px;padding:18px 20px}
-  .pg-complete-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 8px}
-  .pg-checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
-  .pg-checks li{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--nv-muted);min-height:36px}
-  .pg-check-btn{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;border:0;background:none;padding:0;
-    font:inherit;font-size:14px;font-weight:700;color:var(--nv-urgent-ink);cursor:pointer;text-align:start}
-  .pg-check-btn:hover{text-decoration:underline}
-  .pg-check{width:20px;height:20px;flex:none;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
-    font-size:12px;color:#fff;background:var(--nv-ok)}
-  .pg-check-btn .pg-check{background:#fff;border:2px solid var(--nv-urgent)}
+  .pg-topics{padding:6px 0;overflow:hidden}
+  .pg-topics-head{display:flex;flex-direction:column;gap:10px;padding:12px 18px 14px}
+  .pg-topic{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:10px 18px;border:0;border-top:1px solid var(--nv-line-soft);
+    background:none;font:inherit;color:var(--nv-ink);text-align:start;cursor:pointer}
+  .pg-topics>.pg-topic:first-child{border-top:0}
+  .pg-topic:hover{background:#F8F9FC}
+  .pg-topic:focus-visible{outline:2px solid var(--nv-accent);outline-offset:-3px}
+  .pg-topic-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .pg-topic-name{font-size:15px;font-weight:700}
+  .pg-topic-sub{font-size:13px;color:var(--nv-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pg-topic-sub.is-missing{color:var(--nv-urgent-ink);font-weight:700}
+  .pg-topic svg{flex:none;color:var(--nv-muted)}
+  @media (min-width:1024px){ .pg-topic.is-on{background:var(--nv-accent-soft)} .pg-topic.is-on .pg-topic-name{color:var(--nv-accent)} }
   .pf-spec .ui-chip-n{background:var(--nv-accent);color:#fff}
   #brandPreview.is-missing-about .bp-tagline{outline:2px dashed var(--nv-gold);outline-offset:3px}
 
@@ -7530,6 +7611,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* תחום ואזורי פעילות (assets/crm-areas.js) */
   .area-picker{display:flex;flex-direction:column;gap:16px;margin:4px 0 8px}
   .area-kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+  .area-whole{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:8px}
   .area-selected{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
   .area-remove{border:0;cursor:pointer;min-height:44px;padding:0 12px;font:inherit;font-size:13px;font-weight:700}
   .area-regions{display:flex;flex-direction:column;gap:8px}
@@ -7600,6 +7682,25 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .cls-reason-acts{display:flex;flex-wrap:wrap;gap:6px}
   .cls-reason-add{display:flex;gap:8px;flex-wrap:wrap}
   .cls-reason-add input{flex:1 1 220px;min-width:0;border:1px solid var(--nv-chip-line);border-radius:12px;padding:10px 12px;font:inherit;font-size:16px}
+
+  /* ---------- כרטיס משרד (#agcDialog, assets/crm-admin-agency.js) ---------- */
+  .agc-dialog{width:min(640px,calc(100vw - 24px))}
+  .agc-sub{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0;font-size:14px;color:var(--nv-muted)}
+  .agc-sec{display:flex;flex-direction:column;gap:8px}
+  .agc-sec .ui-h3{margin:0}
+  .agc-agent{background:#fff;border:1px solid var(--nv-line);border-radius:14px;padding:10px 14px;display:flex;flex-direction:column;gap:4px}
+  .agc-agent-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+  .agc-agent-head a{font-weight:700;color:var(--nv-ink)}
+  .agc-agent-meta{font-size:13px;color:var(--nv-muted);font-variant-numeric:tabular-nums}
+  .agc-acts{display:flex;flex-wrap:wrap;gap:8px}
+  /* שם משרד שנפתח לכרטיס, בתוך שורה של מסך ניהול */
+  .agc-link{border:0;background:none;padding:0;font:inherit;font-size:14px;color:var(--nv-accent-ink);text-decoration:underline;cursor:pointer;min-height:24px}
+  .agc-link:focus-visible{outline:2px solid var(--nv-accent);outline-offset:2px}
+  /* "שמות שלא זוהו" (accAreaMisses, assets/crm-admin-inbox.js) */
+  .amiss-item{flex-direction:column;align-items:stretch;gap:6px}
+  .amiss-ctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .amiss-sel{width:auto;flex:1 1 180px}
+  .amiss-item .adm-fact-val{white-space:normal}
 
   /* ---------- "מה חדש" (#wnDialog, assets/crm-whats-new.js, docs/whats-new.md) ---------- */
   .wn-dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:0;border-radius:20px;padding:0;
@@ -7807,7 +7908,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .hm-tile.is-hot .hm-tile-ico{background:var(--nv-urgent-soft);color:var(--nv-urgent-ink)}
   .hm-tile.is-hot .hm-tile-n{color:var(--nv-urgent)}
   .hm-tile.is-warn .hm-tile-ico{background:var(--nv-warn-soft);color:var(--nv-warn)}
-  .hm-tile.is-zero .hm-tile-n{color:var(--nv-muted)}
   /* "דורש טיפול מיידי" יצא מדף הבית של הסוכן/ת - "מחכה לך" במקומו */
   #overviewBlock #todoSection{display:none}
   /* לוח היום: שתי עמודות, פעמיים (לחזור אליהם | היום שלי, הלקוחות | הנכסים) */
@@ -8456,6 +8556,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           </form>
           <div class="home-ask-out" id="homeAskOut" aria-live="polite" hidden></div>
           <div class="hm-steps" id="hmSteps" hidden></div>
+          <button type="button" class="hm-gab" data-open-gabriela>
+            <img src="/assets/gabriela-avatar.webp" width="32" height="32" alt="" decoding="async" loading="lazy">
+            <span>שיחה עם גבריאלה בוואטסאפ</span>
+          </button>
         </section>
 
         <!-- "מחכה לך עכשיו" - חמישה אריחים (homeWaitTiles ב-crm-home.js). מחליף
@@ -8954,7 +9058,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
           </span>
           <span class="dp-titles">
-            <span class="dp-title">קמפיינים ממומנים · מטא</span>
+            <span class="dp-title">קמפיינים ממומנים · מטא וגוגל</span>
             <span class="dp-sub" id="adsPanelSub">הוצאה, לידים ועלות לליד, ניהול הקמפיינים ונוסחי המודעות</span>
           </span>
           <span class="dp-toggle">
@@ -8977,11 +9081,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
             <div class="ads-pane" id="adsPanePerf" role="tabpanel" aria-labelledby="adsTabPerf">
               <div class="adm-toolbar">
-                <div class="adm-range" id="adsRange" role="group" aria-label="תקופת הביצועים">
-                  <button type="button" data-days="7" class="is-on">7 ימים</button>
-                  <button type="button" data-days="14">14 ימים</button>
-                  <button type="button" data-days="30">30 ימים</button>
-                </div>
+                <div class="adm-range" id="adsRange" data-adm-period role="group" aria-label="תקופת הביצועים"></div>
                 <button type="button" class="adm-refresh" id="adsSyncBtn" title="משיכת שלושת הימים האחרונים ממטא">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><polyline points="21 3 21 9 15 9"/></svg>
                   רענון ממטא
@@ -11036,6 +11136,20 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <div id="coachGapsList"><div class="empty-state">טוען…</div></div>
         </div>
       </details>
+      <details class="acc" id="accAreaMisses">
+        <summary>
+          <span class="acc-title">שמות שלא זוהו</span>
+          <span class="acc-count" id="accAreaMissesCount"></span>
+          <svg class="acc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </summary>
+        <div class="acc-body">
+          <p class="acc-sub">
+            שמות מקום שגולשים כתבו באתר או לגבריאלה ב-30 הימים האחרונים, ושאינם שכונה או כינוי שאנחנו מכירים - ולכן
+            החיפוש התעלם מהם. אישור ככינוי של שכונה מלמד את האתר ואת גבריאלה לזהות אותו מעכשיו.
+          </p>
+          <div id="areaMissList"><div class="empty-state">טוען…</div></div>
+        </div>
+      </details>
       <details class="acc" id="accLicenseAppeals">
         <summary>
           <span class="acc-title">ערעורי רישיון תיווך</span>
@@ -11948,11 +12062,30 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
              נשארו, וכך גם השמירה (submit של profileForm). -->
         <div class="ui-scope pg" id="pfPage">
           <p class="ui-hint"><span>כך מציגים אותך ללקוחות בדף שלך.</span><span>השינוי נכנס לתוקף מיד אחרי השמירה.</span></p>
-          <div class="ui-banner ui-banner--warn" id="pfGenderBanner" hidden><span class="ui-banner-text">חסרה לשון פנייה. כך המערכת יודעת איך לכתוב עליך ואליך.</span><button type="button" class="ui-link" data-pg-focus="pfGender">לבחירה</button></div>
-          <form id="profileForm" style="margin-bottom:0">
+          <form id="profileForm" novalidate style="margin-bottom:0">
           <div class="pg-layout">
+          <aside class="pg-side" aria-label="מילוי הפרופיל ותצוגה מקדימה">
+            <div class="ui-card pg-topics" id="pfTopics"></div>
+            <div class="pg-side-title">כך הלקוחות רואים אותך</div>
+        <div class="profile-preview" id="profilePreview">
+          <div class="pp-cover" id="ppCover"></div>
+          <div class="pp-body">
+            <div class="pp-avatar" id="ppAvatar">·</div>
+            <div class="pp-text">
+              <div class="pp-name" id="ppName">-</div>
+              <div class="pp-license" id="ppLicense"></div>
+              <img class="pp-badge" id="ppBadge" src="assets/badge-ethics.png" alt="תו האמון והאיכות" width="384" height="384" loading="lazy" decoding="async" hidden>
+              <div class="pp-pills" id="ppPills"></div>
+              <p class="pp-bio" id="ppBio"></p>
+            </div>
+          </div>
+        </div>
+
+          <a href="#" id="pfViewPageLink" target="_blank" rel="noopener" class="ui-link">צפייה בדף הסוכן/ת שלי ←</a>
+          </aside>
           <div class="pg-main">
-          <section class="ui-card pg-card" aria-labelledby="pfCardDetails">
+          <button type="button" class="ui-link pg-back" data-pg-back><span aria-hidden="true">→</span> כל הנושאים</button>
+          <section class="ui-card pg-card" data-pg-topic="details" aria-labelledby="pfCardDetails">
             <div class="pg-card-head"><h3 class="ui-h3" id="pfCardDetails">פרטים ורישיון</h3></div>
           <div class="field">
             <label for="pfName">שם מלא</label>
@@ -11984,7 +12117,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <p class="pg-field-hint">כך המערכת כותבת עליך ואליך, למשל בסיכום השבועי. לא מוצג בדף שלך.</p>
           </div>
           </section>
-          <section class="ui-card pg-card" aria-labelledby="pfCardPhoto">
+          <section class="ui-card pg-card" data-pg-topic="photos" aria-labelledby="pfCardPhoto">
             <div class="pg-card-head"><h3 class="ui-h3" id="pfCardPhoto">תמונת פרופיל</h3><p class="ui-hint"><span>פורטרט ברור, פנים מול המצלמה.</span></p></div>
           <!-- ---------- תמונת הפרופיל ----------
                האזור המודגש בטופס: זו התמונה שהלקוח/ה רואה בדף הסוכן/ת ובכל
@@ -12025,12 +12158,21 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           </div>
 
           </section>
-          <section class="ui-card pg-card" aria-labelledby="pfCardPro">
+          <section class="ui-card pg-card" data-pg-topic="about" aria-labelledby="pfCardPro">
             <div class="pg-card-head"><h3 class="ui-h3" id="pfCardPro">הצגה מקצועית</h3><p class="ui-hint"><span>מה שלקוחות קוראים עליך. כל השדות כאן רשות.</span></p></div>
           <div class="field">
             <label for="pfBio">תיאור</label>
             <textarea id="pfBio" rows="4" maxlength="600" placeholder="כמה מילים על עצמך: ותק, אזורי פעילות, סוגי נכסים והתמחות."></textarea>
             <p style="font-size:.72rem;color:var(--ink-soft);margin:6px 0 0"><span id="pfBioCount">0</span>/600 תווים</p>
+            <!-- גבריאלה מנסחת טיוטה מהפרופיל השמור ומהנכסים (‏bio-draft). לא נשמר
+                 עד "שמירה" - הסוכן/ת קורא/ת, מתקן/ת ומאשר/ת. -->
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:8px">
+              <button type="button" class="btn btn-ghost" id="pfBioDraftBtn">✨ גבריאלה תנסח לי</button>
+            </div>
+            <div id="pfBioDraftDone" hidden>
+              <p class="pg-field-hint">זו טיוטה של גבריאלה מתוך מה ששמור בפרופיל ומהנכסים שלך. כדאי לקרוא, לתקן במילים שלך וללחוץ "שמירה".</p>
+              <button type="button" class="btn btn-ghost" id="pfBioUndoBtn">↩ חזרה לטקסט הקודם</button>
+            </div>
           </div>
 
           <!-- תגיות הפרופיל: מה שעד היום היה קבור בתוך פסקת התיאור (ותק,
@@ -12056,7 +12198,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
                social_tag_consent; docs/social-tagging.md). נטען בשאילתה נפרדת -
                ראו pfSocialInit - ונשמר עם כפתור השמירה של הטופס. הכרטיס מוסתר
                כשהעמודות עוד לא קיימות. השדות אינם מוצגים באתר. -->
-          <section class="ui-card pg-card pf-social" aria-labelledby="pfCardSocial" hidden>
+          <section class="ui-card pg-card pf-social" data-pg-topic="social" aria-labelledby="pfCardSocial" hidden>
             <div class="pg-card-head"><h3 class="ui-h3" id="pfCardSocial">רשתות חברתיות</h3><p class="ui-hint"><span>הוסיפו את האינסטגרם שלכם כדי שנתייג אתכם בפרסומי הנכסים שלכם.</span></p></div>
           <div class="field">
             <label for="pfInstagram">שם משתמש באינסטגרם</label>
@@ -12074,7 +12216,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <p class="pg-field-hint">אפשר לבטל בכל רגע. בלי האישור לא נתייג אותך, גם אם מילאת את השדות. הפרטים האלה אינם מוצגים באתר.</p>
           </div>
           </section>
-          <section class="ui-card pg-card" aria-labelledby="pfCardAreas">
+          <section class="ui-card pg-card" data-pg-topic="areas" aria-labelledby="pfCardAreas">
             <div class="pg-card-head"><h3 class="ui-h3" id="pfCardAreas">תחום ואזורי פעילות</h3></div>
           <!-- ‏תחום ואזורי הפעילות (assets/crm-areas.js, docs/area-scope.md): באילו
                נכסים ובאילו אזורים - לפיהם נקבע במה משתפים את הסוכן/ת ועל מה
@@ -12084,7 +12226,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <div id="pfAreas"></div>
           </div>
           </section>
-          <section class="ui-card pg-card" aria-labelledby="pfCardGallery">
+          <section class="ui-card pg-card" data-pg-topic="photos" aria-labelledby="pfCardGallery">
             <div class="pg-card-head"><h3 class="ui-h3" id="pfCardGallery">הגלריה שלי</h3></div>
           <!-- ---------- הגלריה האישית ----------
                מקטע הגלריה בדף הסוכן/ת, והמקור היחיד שלו. בלי תמונות כאן
@@ -12103,29 +12245,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
           </section>
           </div>
-          <aside class="pg-side" aria-label="מילוי הפרופיל ותצוגה מקדימה">
-            <div class="ui-card pg-complete" id="pfComplete"></div>
-            <div class="pg-side-title">כך הלקוחות רואים אותך</div>
-        <div class="profile-preview" id="profilePreview">
-          <div class="pp-cover" id="ppCover"></div>
-          <div class="pp-body">
-            <div class="pp-avatar" id="ppAvatar">·</div>
-            <div class="pp-text">
-              <div class="pp-name" id="ppName">-</div>
-              <div class="pp-license" id="ppLicense"></div>
-              <img class="pp-badge" id="ppBadge" src="assets/badge-ethics.png" alt="תו האמון והאיכות" width="384" height="384" loading="lazy" decoding="async" hidden>
-              <div class="pp-pills" id="ppPills"></div>
-              <p class="pp-bio" id="ppBio"></p>
-            </div>
-          </div>
-        </div>
-
-          <a href="#" id="pfViewPageLink" target="_blank" rel="noopener" class="ui-link">צפייה בדף הסוכן/ת שלי ←</a>
-          </aside>
           </div>
           <div class="ui-savebar ui-savebar--sticky pg-savebar" id="pfSavebar">
             <div id="pfFeedback" class="ui-savebar-text" role="status"></div>
-          <div class="ui-savebar-acts"><button type="button" class="ui-btn ui-btn--secondary" id="pfResetBtn" hidden>ביטול שינויים</button><button type="submit" class="ui-btn" id="pfSaveBtn">שמירת הפרטים</button></div>
+          <div class="ui-savebar-acts"><button type="button" class="ui-btn ui-btn--secondary" id="pfResetBtn" aria-label="ביטול השינויים" hidden>ביטול</button><button type="submit" class="ui-btn" id="pfSaveBtn">שמירה</button></div>
           </div>
           </form>
         </div>
@@ -12148,154 +12271,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
              המקדימה, ובנייד היא יורדת מתחת. כל ה-id-ים נשארו, וכך גם הקוד. -->
         <div class="ui-scope pg" id="brPage">
           <p class="ui-hint"><span>כך ייראה דף המשרד ללקוחות.</span><span>השינוי נכנס לתוקף מיד אחרי השמירה.</span></p>
-          <div class="ui-banner ui-banner--warn" id="brAboutBanner" hidden><span class="ui-banner-text">חסר תיאור "על המשרד". גוגל משתמש בו כדי לתאר את המשרד.</span><button type="button" class="ui-link" data-pg-focus="brDescription">לכתיבת התיאור</button></div>
           <div class="pg-layout">
-          <div class="pg-main">
-          <section class="ui-card pg-card" aria-labelledby="brCardImg">
-            <div class="pg-card-head"><h3 class="ui-h3" id="brCardImg">לוגו ותמונת נושא</h3><p class="ui-hint"><span>תמונת הנושא מופיעה גם בראש הדפים של כל סוכני המשרד.</span></p></div>
-        <!-- הלוגו ותמונת הנושא של המשרד - אזורים מודגשים. תמונת הנושא חלה
-             גם על דפי כל הסוכנים של המשרד; לסוכן/ת אין תמונת נושא אישית. -->
-        <div class="single-img-row">
-          <div class="img-hero-col">
-            <div class="img-dropzone img-hero" id="brLogoHero">
-              <div class="ih-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg></div>
-              <div class="ih-body">
-                <div class="ih-title">לוגו המשרד <span class="ih-tag">חשוב</span></div>
-                <div class="hint">מרובע · בראש דף המשרד ובכל נכס של הצוות</div>
-                <label class="pick" for="brLogoInput" id="brLogoPick" tabindex="-1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span>העלאת לוגו</span></label>
-                <input type="file" id="brLogoInput" accept="image/jpeg,image/png,image/webp">
-              </div>
-            </div>
-            <div class="img-preview" id="brLogoPreview"></div>
-          </div>
-          <div class="img-hero-col">
-            <div class="img-dropzone img-hero" id="brCoverHero">
-              <div class="ih-icon wide"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div>
-              <div class="ih-body">
-                <div class="ih-title">תמונת נושא <span class="ih-tag">חשוב</span></div>
-                <div class="hint">רצועה רחבה, מומלץ 1600×600 · בראש דף המשרד <b>ובראש דפי כל הסוכנים</b></div>
-                <label class="pick" for="brCoverInput"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span>העלאת תמונת נושא</span></label>
-                <input type="file" id="brCoverInput" accept="image/jpeg,image/png,image/webp">
-              </div>
-            </div>
-            <div class="img-preview" id="brCoverPreview"></div>
-          </div>
-        </div>
-
-          </section>
-          <section class="ui-card pg-card" aria-labelledby="brCardContent">
-            <div class="pg-card-head"><h3 class="ui-h3" id="brCardContent">תוכן הדף</h3></div>
-        <!-- ‏60 תווים ולא 120: המוטו מוצג בדף המשרד בשורה אחת מתחת לשם, ומוטו
-             ארוך יותר נחתך שם בשלוש נקודות. עדיף שהגבול יורגש כאן, בזמן
-             הכתיבה, מאשר בדף הציבורי. -->
-        <div class="form-subheading">משפט המוטו</div>
-        <div class="field">
-          <input type="text" id="brTagline" maxlength="60" placeholder="למשל: חיפשתם נכס, מצאתם בית">
-          <div class="hint">שורה קצרה שמוצגת מתחת לשם המשרד בדף הציבורי, בשורה אחת. עד 60 תווים <span id="brTaglineCount"></span></div>
-        </div>
-
-        <!-- ---------- על המשרד ----------
-             הטקסט שבראש דף המשרד, והתיאור שגוגל ומנועי AI קוראים. משרד שלא
-             כתב מקבל משפט עובדתי מהשם והכתובת (‏assets/agency-about.js). -->
-        <div class="form-subheading">על המשרד</div>
-        <div class="field">
-          <span class="ui-tag ui-tag--warn pg-missing-tag" id="brAboutTag" hidden>חסר</span>
-          <textarea id="brDescription" rows="5" maxlength="1200" placeholder="למשל: משרד משפחתי שפועל בעפולה מאז 2008, מתמחה בדירות בגבעת המורה ובעפולה עילית ובליווי משפחות שמוכרות כדי לקנות. שורה ריקה מתחילה פסקה חדשה."></textarea>
-          <div class="hint">מוצג בראש דף המשרד ומשמש את גוגל לתיאור המשרד. כמה משפטים על הניסיון, האזורים וסוגי הנכסים. עד 1,200 תווים <span id="brDescriptionCount"></span></div>
-        </div>
-
-        <!-- ---------- כתובת המשרד ----------
-             שדה חופשי ולא רחוב/מספר/עיר נפרדים: משרדים יושבים גם בקניונים
-             ובמרכזים מסחריים, וחלוקה לשדות הייתה מכריחה אותם למלא טופס
-             שלא מתאים לכתובת שלהם. -->
-        <div class="form-subheading">כתובת המשרד</div>
-        <div class="field">
-          <input type="text" id="brAddress" maxlength="160" placeholder="למשל: הרצל 24, עפולה" autocomplete="street-address">
-          <div class="hint">מוצגת במקטע יצירת הקשר בדף המשרד, עם קישור למפה. אפשר להשאיר ריק.</div>
-        </div>
-
-        <!-- ---------- רשתות חברתיות ----------
-             לתיוג המשרד בפרסומי הנכסים (‏agency_social; docs/social-tagging.md).
-             טבלה נפרדת מ-agencies, שהיא ציבורית - השדות לא מוצגים באתר. נטען
-             ב-brSocialInit ונשמר עם "שמירת דף המשרד"; מוסתר כשהטבלה חסרה. -->
-        <div class="br-social" hidden>
-          <div class="form-subheading">רשתות חברתיות</div>
-          <div class="field">
-            <label for="brInstagram">שם המשתמש של המשרד באינסטגרם</label>
-            <input type="text" id="brInstagram" maxlength="80" placeholder="למשל alpha.nadlan" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
-            <div class="hint">שם המשתמש באינסטגרם, בלי @. אפשר גם להדביק קישור לפרופיל.</div>
-          </div>
-          <div class="field">
-            <label for="brFacebook">קישור לדף העסקי בפייסבוק</label>
-            <input type="text" id="brFacebook" maxlength="300" placeholder="facebook.com/Nadlan.Afula" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
-            <div class="hint">הדביקו את כתובת הדף העסקי שלכם בפייסבוק, למשל facebook.com/Nadlan.Afula - לא קישור שיתוף. אפשר גם שם משתמש בלבד. תיוג בפייסבוק עובד רק לדף עסקי, לא לפרופיל אישי.</div>
-            <div class="hint" id="brFacebookWarn" style="color:var(--brick)" hidden></div>
-          </div>
-          <div class="field">
-            <label class="checkbox-item"><input type="checkbox" id="brSocialConsent"> אני מאשר/ת לשוק הנדל״ן לתייג את המשרד בפרסומי הנכסים שלו ברשתות החברתיות</label>
-            <div class="hint">אפשר לבטל בכל רגע. כל סוכן/ת מאשר/ת את התיוג האישי בפרופיל שלו/ה. הפרטים האלה אינם מוצגים באתר.</div>
-          </div>
-        </div>
-
-        <!-- ---------- תחומי התמחות ----------
-             מוצגים כתגיות בראש דף המשרד, מעל אזורי הפעילות. משרד שלא בוחר
-             כאן דבר לא נשאר בלי תגיות — הדף גוזר אותן מהנכסים שלו — אבל
-             גזירה לא יכולה לדעת על פינוי בינוי או פרויקטים מקבלן. -->
-        <div class="form-subheading">תחומי התמחות</div>
-        <p style="font-size:.76rem;color:var(--ink-soft);margin:0 0 10px">
-          מה שתסמנו כאן יופיע כתגיות בראש דף המשרד. עד <span id="brSpecMax">6</span> תחומים - <span id="brSpecCount">0</span> נבחרו.
-        </p>
-        <div class="spec-grid" id="brSpecGrid"></div>
-        <div class="spec-suggest" id="brSpecSuggest" style="display:none"></div>
-
-          </section>
-          <section class="ui-card pg-card" aria-labelledby="brCardAreas">
-            <div class="pg-card-head"><h3 class="ui-h3" id="brCardAreas">תחום ואזורי פעילות</h3></div>
-        <!-- תחום ואזורי הפעילות של המשרד (assets/crm-areas.js, docs/area-scope.md):
-             ברירת המחדל לכל סוכני המשרד, וכל סוכן/ת מוסיף/ה אזורים משלו/ה -->
-        <div id="brAreas"></div>
-
-          </section>
-          <section class="ui-card pg-card" aria-labelledby="brCardGallery">
-            <div class="pg-card-head"><h3 class="ui-h3" id="brCardGallery">גלריית המשרד</h3></div>
-        <p style="font-size:.76rem;color:var(--ink-soft);margin:0 0 10px">
-          תמונות מחיי המשרד - עסקאות שנסגרו, מסירת מפתחות, צוות ואירועים. <b>לא</b> תמונות של נכסים (אלה נוספות דרך "הנכסים שלי").
-        </p>
-        <div class="img-dropzone">
-          <label class="pick" for="brGalleryInput">+ הוספת תמונות לגלריה</label>
-          <input type="file" id="brGalleryInput" accept="image/jpeg,image/png,image/webp" multiple>
-          <div class="hint">עד 24 תמונות · אפשר להוסיף כיתוב לכל תמונה · הקבצים מוקטנים אוטומטית</div>
-        </div>
-        <div class="gallery-admin" id="brGalleryGrid"></div>
-        <div id="brGalleryEmpty" class="empty-state" style="padding:18px">עדיין אין תמונות בגלריה.</div>
-
-          </section>
-          <section class="ui-card pg-card" aria-labelledby="brCardColors">
-            <div class="pg-card-head"><h3 class="ui-h3" id="brCardColors">צבעים ורקע</h3><p class="ui-hint"><span>חלים על דף המשרד ועל הדפים של כל הסוכנים.</span></p></div>
-        <!-- ---------- ערכת העיצוב ----------
-             חמש ערכות מובנות וחזרה לברירת המחדל - ולא בוררי צבע חופשיים.
-             הערכה נבחרת כאן פעם אחת, בידי מנהל/ת המשרד בלבד (‏RLS על
-             ‏agencies), והיא חלה על דף המשרד ועל דפי כל הסוכנים שלו: לסוכן/ת
-             אין עיצוב אישי. כל ערכה נבדקה מראש לניגודיות, ולכן אין כאן אזהרות. -->
-        <div class="form-subheading" style="margin-top:0">ערכת צבעים</div>
-        <p style="font-size:.76rem;color:var(--ink-soft);margin:0 0 10px">בחרו אחת מחמש הערכות, או חזרו לברירת המחדל. הערכה חלה על דף המשרד ועל דפי כל הסוכנים במשרד.</p>
-        <div class="palette-grid" id="paletteGrid"></div>
-
-        <!-- ---------- רקע דף המשרד ----------
-             ברירת המחדל היא הרקע הזורם של האתר — אותה שמש, אותו קו רקיע
-             ואותם גלים שיש בדף הבית ובדשבורד הזה — כדי שמעבר מדף הבית לדף
-             המשרד לא ירגיש כמו מעבר לאתר אחר. משרד עם ערכה כהה, או כזה
-             שרוצה שהתמונות שלו יעמדו לבד, מכבה אותו כאן ומחזיר אותו באותו
-             מקום. הבחירה חלה גם על דפי כל הסוכנים של המשרד. -->
-        <div class="form-subheading">רקע הדף</div>
-        <p style="font-size:.76rem;color:var(--ink-soft);margin:0 0 10px">
-          הרקע שמאחורי תוכן דף המשרד. הבחירה חלה גם על דפי כל הסוכנים של המשרד.
-        </p>
-        <div class="bg-choice" id="brBgChoice"></div>
-
-          </section>
-          </div>
           <aside class="pg-side" aria-label="תצוגה מקדימה של דף המשרד">
+            <div class="ui-card pg-topics" id="brTopics"></div>
             <div class="pg-side-title">תצוגה מקדימה</div>
         <div class="brand-preview" id="brandPreview">
           <div class="bp-cover" id="bpCover"></div>
@@ -12336,10 +12314,155 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
         <a href="#" id="brViewPageLink" target="_blank" rel="noopener" class="ui-link">צפייה בדף המשרד ←</a>
           </aside>
+          <div class="pg-main">
+          <button type="button" class="ui-link pg-back" data-pg-back><span aria-hidden="true">→</span> כל הנושאים</button>
+          <section class="ui-card pg-card" data-pg-topic="photos" aria-labelledby="brCardImg">
+            <div class="pg-card-head"><h3 class="ui-h3" id="brCardImg">לוגו ותמונת נושא</h3><p class="ui-hint"><span>תמונת הנושא מופיעה גם בראש הדפים של כל סוכני המשרד.</span></p></div>
+        <!-- הלוגו ותמונת הנושא של המשרד - אזורים מודגשים. תמונת הנושא חלה
+             גם על דפי כל הסוכנים של המשרד; לסוכן/ת אין תמונת נושא אישית. -->
+        <div class="single-img-row">
+          <div class="img-hero-col">
+            <div class="img-dropzone img-hero" id="brLogoHero">
+              <div class="ih-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg></div>
+              <div class="ih-body">
+                <div class="ih-title">לוגו המשרד <span class="ih-tag">חשוב</span></div>
+                <div class="hint">מרובע · בראש דף המשרד ובכל נכס של הצוות</div>
+                <label class="pick" for="brLogoInput" id="brLogoPick" tabindex="-1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span>העלאת לוגו</span></label>
+                <input type="file" id="brLogoInput" accept="image/jpeg,image/png,image/webp">
+              </div>
+            </div>
+            <div class="img-preview" id="brLogoPreview"></div>
+          </div>
+          <div class="img-hero-col">
+            <div class="img-dropzone img-hero" id="brCoverHero">
+              <div class="ih-icon wide"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div>
+              <div class="ih-body">
+                <div class="ih-title">תמונת נושא <span class="ih-tag">חשוב</span></div>
+                <div class="hint">רצועה רחבה, מומלץ 1600×600 · בראש דף המשרד <b>ובראש דפי כל הסוכנים</b></div>
+                <label class="pick" for="brCoverInput"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span>העלאת תמונת נושא</span></label>
+                <input type="file" id="brCoverInput" accept="image/jpeg,image/png,image/webp">
+              </div>
+            </div>
+            <div class="img-preview" id="brCoverPreview"></div>
+          </div>
+        </div>
+
+          </section>
+          <section class="ui-card pg-card" data-pg-topic="content" aria-labelledby="brCardContent">
+            <div class="pg-card-head"><h3 class="ui-h3" id="brCardContent">תוכן הדף</h3></div>
+        <!-- ‏60 תווים ולא 120: המוטו מוצג בדף המשרד בשורה אחת מתחת לשם, ומוטו
+             ארוך יותר נחתך שם בשלוש נקודות. עדיף שהגבול יורגש כאן, בזמן
+             הכתיבה, מאשר בדף הציבורי. -->
+        <div class="form-subheading">משפט המוטו</div>
+        <div class="field">
+          <input type="text" id="brTagline" maxlength="60" placeholder="למשל: חיפשתם נכס, מצאתם בית">
+          <div class="hint">שורה קצרה שמוצגת מתחת לשם המשרד בדף הציבורי, בשורה אחת. עד 60 תווים <span id="brTaglineCount"></span></div>
+        </div>
+
+        <!-- ---------- על המשרד ----------
+             הטקסט שבראש דף המשרד, והתיאור שגוגל ומנועי AI קוראים. משרד שלא
+             כתב מקבל משפט עובדתי מהשם והכתובת (‏assets/agency-about.js). -->
+        <div class="form-subheading">על המשרד</div>
+        <div class="field">
+          <span class="ui-tag ui-tag--warn pg-missing-tag" id="brAboutTag" hidden>חסר</span>
+          <textarea id="brDescription" rows="5" maxlength="1200" placeholder="למשל: משרד משפחתי שפועל בעפולה מאז 2008, מתמחה בדירות בגבעת המורה ובעפולה עילית ובליווי משפחות שמוכרות כדי לקנות. שורה ריקה מתחילה פסקה חדשה."></textarea>
+          <div class="hint">מוצג בראש דף המשרד ומשמש את גוגל לתיאור המשרד. כמה משפטים על הניסיון, האזורים וסוגי הנכסים. עד 1,200 תווים <span id="brDescriptionCount"></span></div>
+        </div>
+
+        <!-- ---------- כתובת המשרד ----------
+             שדה חופשי ולא רחוב/מספר/עיר נפרדים: משרדים יושבים גם בקניונים
+             ובמרכזים מסחריים, וחלוקה לשדות הייתה מכריחה אותם למלא טופס
+             שלא מתאים לכתובת שלהם. -->
+        <div class="form-subheading">כתובת המשרד</div>
+        <div class="field">
+          <input type="text" id="brAddress" maxlength="160" placeholder="למשל: הרצל 24, עפולה" autocomplete="street-address">
+          <div class="hint">מוצגת במקטע יצירת הקשר בדף המשרד, עם קישור למפה. אפשר להשאיר ריק.</div>
+        </div>
+
+        <!-- ---------- תחומי התמחות ----------
+             מוצגים כתגיות בראש דף המשרד, מעל אזורי הפעילות. משרד שלא בוחר
+             כאן דבר לא נשאר בלי תגיות — הדף גוזר אותן מהנכסים שלו — אבל
+             גזירה לא יכולה לדעת על פינוי בינוי או פרויקטים מקבלן. -->
+        <div class="form-subheading">תחומי התמחות</div>
+        <p style="font-size:.76rem;color:var(--ink-soft);margin:0 0 10px">
+          מה שתסמנו כאן יופיע כתגיות בראש דף המשרד. עד <span id="brSpecMax">6</span> תחומים - <span id="brSpecCount">0</span> נבחרו.
+        </p>
+        <div class="spec-grid" id="brSpecGrid"></div>
+        <div class="spec-suggest" id="brSpecSuggest" style="display:none"></div>
+
+          </section>
+          <section class="ui-card pg-card" data-pg-topic="areas" aria-labelledby="brCardAreas">
+            <div class="pg-card-head"><h3 class="ui-h3" id="brCardAreas">תחום ואזורי פעילות</h3></div>
+        <!-- תחום ואזורי הפעילות של המשרד (assets/crm-areas.js, docs/area-scope.md):
+             ברירת המחדל לכל סוכני המשרד, וכל סוכן/ת מוסיף/ה אזורים משלו/ה -->
+        <div id="brAreas"></div>
+
+          </section>
+          <section class="ui-card pg-card" data-pg-topic="photos" aria-labelledby="brCardGallery">
+            <div class="pg-card-head"><h3 class="ui-h3" id="brCardGallery">גלריית המשרד</h3></div>
+        <p style="font-size:.76rem;color:var(--ink-soft);margin:0 0 10px">
+          תמונות מחיי המשרד - עסקאות שנסגרו, מסירת מפתחות, צוות ואירועים. <b>לא</b> תמונות של נכסים (אלה נוספות דרך "הנכסים שלי").
+        </p>
+        <div class="img-dropzone">
+          <label class="pick" for="brGalleryInput">+ הוספת תמונות לגלריה</label>
+          <input type="file" id="brGalleryInput" accept="image/jpeg,image/png,image/webp" multiple>
+          <div class="hint">עד 24 תמונות · אפשר להוסיף כיתוב לכל תמונה · הקבצים מוקטנים אוטומטית</div>
+        </div>
+        <div class="gallery-admin" id="brGalleryGrid"></div>
+        <div id="brGalleryEmpty" class="empty-state" style="padding:18px">עדיין אין תמונות בגלריה.</div>
+
+          </section>
+        <!-- ---------- רשתות חברתיות ----------
+             לתיוג המשרד בפרסומי הנכסים (‏agency_social; docs/social-tagging.md).
+             טבלה נפרדת מ-agencies, שהיא ציבורית - השדות לא מוצגים באתר. נטען
+             ב-brSocialInit ונשמר עם "שמירה"; מוסתר כשהטבלה חסרה. -->
+          <section class="ui-card pg-card br-social" data-pg-topic="social" aria-labelledby="brCardSocial" hidden>
+            <div class="pg-card-head"><h3 class="ui-h3" id="brCardSocial">רשתות חברתיות</h3><p class="ui-hint"><span>לתיוג המשרד בפרסומי הנכסים שלו.</span></p></div>
+          <div class="field">
+            <label for="brInstagram">שם המשתמש של המשרד באינסטגרם</label>
+            <input type="text" id="brInstagram" maxlength="80" placeholder="למשל alpha.nadlan" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+            <div class="hint">שם המשתמש באינסטגרם, בלי @. אפשר גם להדביק קישור לפרופיל.</div>
+          </div>
+          <div class="field">
+            <label for="brFacebook">קישור לדף העסקי בפייסבוק</label>
+            <input type="text" id="brFacebook" maxlength="300" placeholder="facebook.com/Nadlan.Afula" dir="ltr" style="text-align:right" autocomplete="off" spellcheck="false">
+            <div class="hint">הדביקו את כתובת הדף העסקי שלכם בפייסבוק, למשל facebook.com/Nadlan.Afula - לא קישור שיתוף. אפשר גם שם משתמש בלבד. תיוג בפייסבוק עובד רק לדף עסקי, לא לפרופיל אישי.</div>
+            <div class="hint" id="brFacebookWarn" style="color:var(--brick)" hidden></div>
+          </div>
+          <div class="field">
+            <label class="checkbox-item"><input type="checkbox" id="brSocialConsent"> אני מאשר/ת לשוק הנדל״ן לתייג את המשרד בפרסומי הנכסים שלו ברשתות החברתיות</label>
+            <div class="hint">אפשר לבטל בכל רגע. כל סוכן/ת מאשר/ת את התיוג האישי בפרופיל שלו/ה. הפרטים האלה אינם מוצגים באתר.</div>
+          </div>
+          </section>
+          <section class="ui-card pg-card" data-pg-topic="design" aria-labelledby="brCardColors">
+            <div class="pg-card-head"><h3 class="ui-h3" id="brCardColors">צבעים ורקע</h3><p class="ui-hint"><span>חלים על דף המשרד ועל הדפים של כל הסוכנים.</span></p></div>
+        <!-- ---------- ערכת העיצוב ----------
+             חמש ערכות מובנות וחזרה לברירת המחדל - ולא בוררי צבע חופשיים.
+             הערכה נבחרת כאן פעם אחת, בידי מנהל/ת המשרד בלבד (‏RLS על
+             ‏agencies), והיא חלה על דף המשרד ועל דפי כל הסוכנים שלו: לסוכן/ת
+             אין עיצוב אישי. כל ערכה נבדקה מראש לניגודיות, ולכן אין כאן אזהרות. -->
+        <div class="form-subheading" style="margin-top:0">ערכת צבעים</div>
+        <p style="font-size:.76rem;color:var(--ink-soft);margin:0 0 10px">בחרו אחת מחמש הערכות, או חזרו לברירת המחדל. הערכה חלה על דף המשרד ועל דפי כל הסוכנים במשרד.</p>
+        <div class="palette-grid" id="paletteGrid"></div>
+
+        <!-- ---------- רקע דף המשרד ----------
+             ברירת המחדל היא הרקע הזורם של האתר — אותה שמש, אותו קו רקיע
+             ואותם גלים שיש בדף הבית ובדשבורד הזה — כדי שמעבר מדף הבית לדף
+             המשרד לא ירגיש כמו מעבר לאתר אחר. משרד עם ערכה כהה, או כזה
+             שרוצה שהתמונות שלו יעמדו לבד, מכבה אותו כאן ומחזיר אותו באותו
+             מקום. הבחירה חלה גם על דפי כל הסוכנים של המשרד. -->
+        <div class="form-subheading">רקע הדף</div>
+        <p style="font-size:.76rem;color:var(--ink-soft);margin:0 0 10px">
+          הרקע שמאחורי תוכן דף המשרד. הבחירה חלה גם על דפי כל הסוכנים של המשרד.
+        </p>
+        <div class="bg-choice" id="brBgChoice"></div>
+
+          </section>
+          </div>
           </div>
           <div class="ui-savebar ui-savebar--sticky pg-savebar" id="brSavebar">
             <div id="brFeedback" class="ui-savebar-text" role="status"></div>
-            <div class="ui-savebar-acts"><button type="button" class="ui-btn ui-btn--secondary" id="brResetBtn" hidden>ביטול שינויים</button><button type="button" class="ui-btn" id="brSaveBtn">שמירת דף המשרד</button></div>
+            <div class="ui-savebar-acts"><button type="button" class="ui-btn ui-btn--secondary" id="brResetBtn" aria-label="ביטול השינויים" hidden>ביטול</button><button type="button" class="ui-btn" id="brSaveBtn">שמירה</button></div>
           </div>
         </div>
         </div>
@@ -12449,7 +12572,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
     <!-- ---------- סגירת החשבון ----------
          הקטגוריה האחרונה ב"הגדרות חשבון", ובכוונה: זו הפעולה שאין ממנה
-         חזרה, והיא לא צריכה להיות שכנה של "שמירת הפרטים".
+         חזרה, והיא לא צריכה להיות שכנה של כפתור השמירה.
 
          שלושה דברים שהמקטע הזה חייב לומר לפני שנוגעים בכפתור, ולכן הם
          כתובים כאן ולא בדיאלוג בלבד: מה יורד מהאוויר (הדף והמודעות), מה
@@ -13355,6 +13478,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <!-- "מה חדש" - יומן העדכונים של המערכת (assets/crm-whats-new.js, docs/whats-new.md).
      נפתח מ"מה חדש" בתחתית סרגל הצד ומתפריט הפרופיל, ולבד כשיש עדכון שלא נראה
      או כשהמתג שבתחתיתו דלוק (wnAutoOpen ב-assets/crm.js). הרשימה נבנית ב-wnRender. -->
+<!-- כרטיס משרד אחד למנהל/ת הפלטפורמה (assets/crm-admin-agency.js, admin_agency_card).
+     נפתח מכל מקום שבו משרד מופיע בניהול: החיפוש, סוכן/ת בחיפוש, ולמה מוחקים -->
+<dialog class="ui-scope wn-dialog agc-dialog" id="agcDialog" aria-labelledby="agcTitle">
+  <div class="wn-head">
+    <h2 class="ui-h2" id="agcTitle" tabindex="-1">משרד</h2>
+    <button type="button" class="wn-close" id="agcClose" aria-label="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="wn-list agc-body" id="agcBody"><div class="empty-state">טוען…</div></div>
+</dialog>
+
 <dialog class="ui-scope wn-dialog" id="wnDialog" aria-labelledby="wnTitle">
   <div class="wn-head">
     <h2 class="ui-h2" id="wnTitle" tabindex="-1">מה חדש</h2>

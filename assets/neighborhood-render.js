@@ -380,24 +380,36 @@
     return 'or=(' + [pat(safe), pat('*-' + safe + '-*'), pat('*-' + safe), pat(safe + '-*')].join(',') + ')';
   }
 
-  /* slug של המדריך מכיל את slug השכונה כמו קטע שלם, והעיר מופיעה בכותרת או ב-slug. */
+  /* slug של המדריך מכיל את slug השכונה כקטע שלם בין מקפים, לא כתת-מחרוזת
+     של שם ארוך יותר. העיר (שם או slug) חייבת להופיע בכותרת או ב-slug,
+     והשוק של הכתבה חייב להיות השוק של השכונה. בלי עיר או בלי שוק - אין
+     מדריך: התאמה יחידה מעיר אחרת אינה ניחוש. אותו כלל ב-
+     neighborhood_has_published_guide. */
   function pickGuide(rows, d) {
     if (!Array.isArray(rows) || !d || !d.slug) return null;
     var hood = String(d.slug).toLowerCase();
+    var city = String(d.city || '').trim().toLowerCase();
+    var citySlug = String(d.city_slug || '').trim().toLowerCase();
+    var market = String(d.market_slug || '').trim();
+    if (!city && !citySlug) return null;
+    if (!market) return null;
     function hasHood(slug) {
       var a = String(slug || '').toLowerCase();
       return a === hood || a.indexOf('-' + hood + '-') !== -1 || a.slice(-(hood.length + 1)) === '-' + hood || a.indexOf(hood + '-') === 0;
     }
-    var hits = rows.filter(function (r) { return r && hasHood(r.slug); });
-    if (!hits.length) return null;
-    var city = String(d.city || '').trim().toLowerCase();
-    if (city) {
-      var local = hits.filter(function (r) {
-        return (String(r.slug || '') + ' ' + String(r.title || '')).toLowerCase().indexOf(city) !== -1;
-      });
-      if (local.length) hits = local;
-      else if (hits.length > 1) return null;
+    function cityHit(r) {
+      var hay = (String(r.slug || '') + ' ' + String(r.title || '')).toLowerCase();
+      return (city && hay.indexOf(city) !== -1) || (citySlug && hay.indexOf(citySlug) !== -1);
     }
+    function marketHit(r) {
+      if (r.is_all_markets === true) return true;
+      if (String(r.market_slug || '') === market) return true;
+      return Array.isArray(r.market_slugs) && r.market_slugs.indexOf(market) !== -1;
+    }
+    var hits = rows.filter(function (r) {
+      return r && hasHood(r.slug) && cityHit(r) && marketHit(r);
+    });
+    if (!hits.length) return null;
     hits.sort(function (a, b) {
       var ag = String(a.slug || '').indexOf('מדריך-שכונת') === 0 ? 0 : 1;
       var bg = String(b.slug || '').indexOf('מדריך-שכונת') === 0 ? 0 : 1;
@@ -636,7 +648,7 @@
     if (!sib.length) return '';
     return '<section class="hood-nearby"><h2>שכונות סמוכות ' + escapeHtml(inPlace(d.city || '')) + '</h2>'
       + '<div class="hood-near">' + sib.map(function (s) {
-        var n = s.props != null ? ' <span>· ' + num(s.props) + '</span>' : '';
+        var n = Number(s.props) > 0 ? ' <span>· ' + num(s.props) + '</span>' : '';   // ‏"· 0" על קישור נראה ריק
         return '<a href="' + escapeHtml(path(d.city_slug, s.slug)) + '">' + escapeHtml(s.name) + n + '</a>';
       }).join('') + '</div></section>';
   }
@@ -707,9 +719,17 @@
       + '</nav>';
   }
 
+  /* הסדר של דף הבית (‏photosFirst ב-assets/property-card.js): מודעה עם תמונה לפני מודעה בלי,
+     ובתוך כל קבוצה הסדר של המסד. השרת והדפדפן מציירים מאותה רשימה (‏dataBlob), ולכן
+     הכרטיסים לא זזים; ובמיון במחיר או בחדש המיון היציב שומר את התמונה קודם בשוויון. */
   function catalog(d) {
-    if (Array.isArray(d.listings) && d.listings.length) return d.listings;
-    return Array.isArray(d.props) ? d.props : [];
+    var list = Array.isArray(d.listings) && d.listings.length ? d.listings : (Array.isArray(d.props) ? d.props : []);
+    var withPhoto = [], without = [];
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i];
+      (p && typeof p.image === 'string' && p.image.indexOf(IMG_HOST) === 0 ? withPhoto : without).push(p);
+    }
+    return withPhoto.concat(without);
   }
   function placeOn(p, d) {
     if (!p || typeof p !== 'object') return p;
@@ -744,6 +764,7 @@
       city: d.city || '',
       name: d.name || '',
       city_slug: d.city_slug || '',
+      market_slug: d.market_slug || '',
       slug: d.slug || '',
     }).replace(/&/g, '\\u0026').replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
     return '<textarea id="hoodData" hidden readonly>' + json + '</textarea>';

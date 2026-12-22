@@ -8,7 +8,7 @@
 // ההפרש מהפייתון (הקטנה בדפדפן ולא Lanczos) נמדד על 7 חדרים: עד 3 נקודות, תמיד כלפי מטה.
 //
 // נטען בדף כ-script ומגדיר:
-//   window.lineBase(key, rawSrc, doors) - קצוות הגולמית, מורחבים, ומפות האזורים החלקים, נשמרים בדף תחת key
+//   window.lineBase(key, rawSrc, doors, rails) - קצוות הגולמית, מורחבים, ומפות האזורים החלקים, נשמרים בדף תחת key
 //   window.lineScore(key, outSrc)  -> {score: 0 עד 1, view, door: פיקסלים} מול הבסיס שנשמר (הנוף והפתחים - למטה)
 //   window.lineDrop(key)           - שחרור הבסיס כשהנקודה הוכרעה
 (function () {
@@ -164,9 +164,15 @@
 
   // מהגולמית: flat - קיר בהיר וחלק (בדיקת הנוף), calm - כל מה שחלק, גם כהה, חוץ משמיים שכבר היו (בדיקת הפתחים:
   // עננים שהשדרוג מוסיף לשמיים של חלון אמיתי, שרואים דרך מסדרון עיוור, אינם המצאה. נבדק: אינו מוריד אף המצאה)
+  // כחלחל ברינדור (שמיים, וחלון שרואים דרכו שמיים): כחול גבוה מאדום ב-8 ומעלה. RGBA בכל גודל
+  function bluish(d) {
+    var b = new Uint8Array(d.length / 4);
+    for (var i = 0, j = 0; i < b.length; i++, j += 4) b[i] = d[j + 2] > d[j] + 8 ? 1 : 0;
+    return b;
+  }
+
   function rawMasks(d) {
-    var n = VW * VH, L = meanL(d), blue = new Uint8Array(n), i, j;
-    for (i = 0, j = 0; i < n; i++, j += 4) blue[i] = d[j + 2] > d[j] + 8 ? 1 : 0;
+    var n = VW * VH, L = meanL(d), blue = bluish(d), i;
     var sd = localStd(L, 7), sd5 = localStd(L, 5), near = morph(blue, 6, true), sky = morph(blue, 2, true),
       f = new Uint8Array(n), calm = new Uint8Array(n);
     for (i = 0; i < n; i++) {
@@ -209,17 +215,34 @@
     return { view: largest(morph(morph(m, 1, false), 1, true)), door: doorScore(base.calm, sd, base.doors) };
   }
 
+  // מסמן ב-m (W×H) את המלבנים {yaw, half, top, bot} במעלות, באותה המרה כמו doorScore. התפר (yaw ±180) נעטף
+  function markBoxes(m, boxes) {
+    (boxes || []).forEach(function (b) {
+      var x0 = Math.floor((b.yaw - b.half + 180) / 360 * W), x1 = Math.ceil((b.yaw + b.half + 180) / 360 * W),
+        y0 = Math.max(0, Math.floor((90 - b.top) / 180 * H)), y1 = Math.min(H, Math.ceil((90 - b.bot) / 180 * H));
+      for (var x = x0; x <= x1; x++) {
+        var xx = ((x % W) + W) % W;
+        for (var y = y0; y < y1; y++) m[y * W + xx] = 1;
+      }
+    });
+    return m;
+  }
+
   var bases = {};
   // doors: הפתחים לחללים סגורים, מהמודל (רשות; בלי - door תמיד 0)
-  window.lineBase = async function (key, rawSrc, doors) {
+  // rails: במרפסת, הרצועה שמעבר למעקה (railWindows ב-_shared/pano-upgrade.ts; רשות). מוחרגת מ-score כמו השמיים
+  window.lineBase = async function (key, rawSrc, doors, rails) {
     var img = await load(rawSrc);
-    bases[key] = Object.assign({ edges: dilate(edges(img), 4), doors: doors || [] }, rawMasks(pixels(img, VW, VH)));
+    bases[key] = Object.assign({ edges: dilate(edges(img), 4), sky: markBoxes(bluish(pixels(img, W, H)), rails), doors: doors || [] },
+      rawMasks(pixels(img, VW, VH)));
   };
-  // -> {score: חלק הקווים שיש להם מקור, view: גודל האזור שהומצא על משטח חלק, door: מרקם חדש בפתח לחלל סגור;
+  // -> {score: חלק הקווים שיש להם מקור, מחוץ למה שהיה שמיים ברינדור, view: גודל האזור שהומצא על משטח חלק, door: מרקם חדש בפתח לחלל סגור;
   //     view ו-door בפיקסלים של 512x256}
   window.lineScore = async function (key, outSrc) {
     var base = bases[key], img = await load(outSrc), e = edges(img), hit = 0, all = 0;
-    for (var i = 0; i < e.length; i++) if (e[i]) { all++; hit += base.edges[i]; }
+    // הנוף שהשדרוג מצייר במקום השמיים החלקים של הרינדור (מעבר למעקה, בחלון) מתבקש בפרומפט, וכל קו בו היה "בלי מקור":
+    // כל מרפסת סומנה בכל ריצה (55-64%), גם נאמנה. בלי השמיים: 10 מ-11 המרפסות 69-82%, והחדרים זזים עד 4 נקודות (20.12.2026)
+    for (var i = 0; i < e.length; i++) if (e[i] && !base.sky[i]) { all++; hit += base.edges[i]; }
     return Object.assign({ score: all ? hit / all : 0 }, invented(base, pixels(img, VW, VH)));
   };
   window.lineDrop = function (key) { delete bases[key]; };

@@ -152,6 +152,11 @@ let csmTab = 'pipeline';
 let csmFilter = '';
 let csmStage = '';      // '' = כל השלבים; אחרת שלב אחד בלבד בצנרת
 let csmSession = null;   // { agent, draft }
+let csmArea = '';        // slug של שוק (assets/markets.js), CSM_AREA_NONE, או '' = כל האזורים. משותף לצנרת ולמשרדים
+let csmAgentOnly = '';   // כרטיס של סוכן/ת אחד/ת בצנרת (csmOpenAgent)
+let csmAgentBack = '';   // הלשונית שממנה הוא נפתח, לכפתור "חזרה"
+let csmAreasReady = false;   // csm_agent_areas ורשימת השווקים נטענו. בלעדיהן המסנן לא מוצג
+const CSM_AREA_NONE = '-';
 
 // תאריך ושעה בשעון ישראל, כמו היומן וההתראות. פורמט אחד שנבנה פעם אחת (לא toLocaleString לכל שורה)
 const csmDateTimeFmt = new Intl.DateTimeFormat('he-IL', { timeZone:'Asia/Jerusalem', day:'numeric', month:'numeric', year:'2-digit', hour:'2-digit', minute:'2-digit' });
@@ -194,6 +199,38 @@ function csmRisk(r){
   return d == null ? 'עוד לא כתב/ה לגבריאלה' : d + ' ימים בלי גבריאלה';
 }
 
+/* ---------- אזורי פעילות ----------
+   r.areas מ-csm_agent_areas (אותה הגדרה של agent_works_city, ברמת השוק), ותמיד עם ערך אחד לפחות
+   (CSM_AREA_NONE). השמות מ-assets/markets.js: ב-csm.html הוא נטען בדף, וב-CRM דרך crmNeed.
+   כל כשל = בלי מסנן, והמסכים עובדים כרגיל. */
+function csmLoadMarkets(){
+  if (window.ShukMarkets || typeof crmNeed !== 'function') return Promise.resolve(!!window.ShukMarkets);
+  return crmNeed('markets').then(() => !!window.ShukMarkets, () => false);
+}
+function csmAreaLabel(slug){
+  if (slug === CSM_AREA_NONE) return 'לא הוגדר אזור';
+  const m = window.ShukMarkets && window.ShukMarkets.bySlug(slug);
+  return m ? m.label : slug;
+}
+// "כל הארץ" נשמר כרשימת כל השווקים (crm-areas.js), ולכן בכרטיס הוא מזוהה ולא נפרס לעשרות שמות
+function csmAreasText(areas){
+  const all = window.ShukMarkets && window.ShukMarkets.list;
+  return all && all.every(m => areas.includes(m.slug)) ? 'כל הארץ' : areas.map(csmAreaLabel).join(', ');
+}
+function csmInArea(r){ return !csmArea || r.areas.includes(csmArea); }
+// groups: רשימה של רשימות סוכנים (סוכן/ת אחד/ת בצנרת, משרד שלם במשרדים). המספר = כמה מהן פועלות באזור
+function csmAreaSelectHtml(groups){
+  if (!csmAreasReady) return '';
+  const counts = new Map();
+  groups.forEach(g => new Set(g.flatMap(r => r.areas))
+    .forEach(a => counts.set(a, (counts.get(a) || 0) + 1)));
+  if (csmArea && !counts.has(csmArea)) counts.set(csmArea, 0);
+  const rank = a => a === CSM_AREA_NONE ? -1 : counts.get(a);
+  const opts = [...counts.keys()].sort((a, b) => rank(b) - rank(a)).map(a =>
+    `<option value="${escapeHtml(a)}"${a === csmArea ? ' selected' : ''}>${escapeHtml(csmAreaLabel(a))} (${counts.get(a)})</option>`).join('');
+  return `<select class="csm-area" id="csmArea" aria-label="סינון לפי אזור פעילות"><option value="">כל האזורים</option>${opts}</select>`;
+}
+
 async function loadCsm(force){
   const host = document.getElementById('csmBody');
   if (!host) return;
@@ -210,12 +247,18 @@ async function loadCsm(force){
   }
   if (csmLoaded && !force){ csmRender(); return; }
   if (!csmLoaded) host.innerHTML = '<div class="empty-state">טוען…</div>';
-  const [{ data, error }] = await Promise.all([
+  const [{ data, error }, , areas, markets] = await Promise.all([
     sb.rpc('csm_agents_overview'),
     csmLoadCallCounts(),
+    sb.rpc('csm_agent_areas'),
+    csmLoadMarkets(),
   ]);
   if (error){ host.innerHTML = '<div class="empty-state">' + escapeHtml(heErr(error)) + '</div>'; return; }
   csmRows = data || [];
+  csmAreasReady = !areas.error && markets;
+  if (!csmAreasReady) csmArea = '';
+  const areaBy = new Map((areas.data || []).map(x => [x.agent_id, x]));
+  csmRows.forEach(r => { const x = areaBy.get(r.agent_id); r.areas = x && x.areas && x.areas.length ? x.areas : [CSM_AREA_NONE]; r.slug = x && x.slug || ''; });
   csmLoaded = true;
   if (!csmUnreadTimer) csmRefreshUnread();
   const atRisk = csmRows.filter(r => csmRisk(r) && r.stage !== 'champion').length;
@@ -232,6 +275,7 @@ function csmRender(){
   // "שיחה חדשה" שנלחצה לפני שהיומן נטען (csmDialWanted) תקפה רק לביקור הזה ביומן: מעבר ללשונית אחרת מבטל אותה,
   // אחרת לוח החיוג היה נפתח מעצמו בכניסה הבאה
   if (csmTab !== 'calls') csmDialWanted = false;
+  if (csmTab !== 'pipeline') csmAgentOnly = '';
   CSM_STAFF_TABS.forEach(t => document.querySelectorAll(`.csm-tabs [data-csm-tab="${t}"]`).forEach(b => { b.hidden = !ctx.isStaff; }));
   const staffTab = document.querySelector('[data-csm-tab="staff"]');
   if (staffTab) staffTab.hidden = !ctx.isAdmin;
@@ -369,7 +413,7 @@ function csmTodayHtml(){
   };
   const cRow = ({ r, why, rank }) => `<li class="csm-today-row">
       <span class="csm-av" aria-hidden="true">${escapeHtml(csmInitials(r.display_name))}</span>
-      <div class="csm-today-main"><button type="button" class="csm-link" data-csm-goto-agent="${escapeHtml(r.agent_id)}">${escapeHtml(r.display_name || 'ללא שם')}</button>
+      <div class="csm-today-main"><button type="button" class="csm-link" data-csm-agent-card="${escapeHtml(r.agent_id)}">${escapeHtml(r.display_name || 'ללא שם')}</button>
         <div class="csm-card-meta">${escapeHtml(r.agency_name || '')}${r.agency_name ? ' · ' : ''}<span class="${rank === 3 ? 'csm-risk-txt' : ''}">${escapeHtml(why)}</span></div></div>
       <div class="csm-today-btns">${phoneBtns(r)}
         <button type="button" class="btn btn-icon btn-ghost" data-csm-ev-new="${escapeHtml(r.agent_id)}" aria-label="קביעת פגישה עם ${escapeHtml(r.display_name || 'סוכן/ת')}">📅</button></div></li>`;
@@ -412,15 +456,23 @@ function csmTodayHtml(){
 /* ---------- הצנרת ---------- */
 function csmPipelineHtml(){
   if (!csmRows.length) return '<div class="empty-state">אין עדיין סוכנים פעילים במערכת.</div>';
+  const only = csmAgentOnly && csmRows.find(r => r.agent_id === csmAgentOnly);
+  if (only) return `<div class="csm-toolbar">
+      <button type="button" class="btn btn-ghost" data-csm-tab="${csmAgentBack}">חזרה</button>
+      <button type="button" class="btn btn-ghost" data-csm-tab="pipeline">לכל הסוכנים</button>
+    </div>
+    <div class="csm-cards">${csmCardHtml(only)}</div>`;
   const q = csmFilter.trim().toLowerCase();
-  const rows = csmRows.filter(r => !q || [r.display_name, r.agency_name, r.phone].some(x => String(x || '').toLowerCase().includes(q)));
-  const risk = csmRows.filter(r => csmRisk(r) && r.stage !== 'champion').length;
+  const inArea = csmRows.filter(csmInArea);
+  const rows = inArea.filter(r => !q || [r.display_name, r.agency_name, r.phone].some(x => String(x || '').toLowerCase().includes(q)));
+  const risk = inArea.filter(r => csmRisk(r) && r.stage !== 'champion').length;
   const head = `
     <div class="csm-toolbar">
       <input type="search" class="csm-search" id="csmSearch" placeholder="חיפוש לפי שם, משרד או טלפון" value="${escapeHtml(csmFilter)}" aria-label="חיפוש סוכן/ת">
+      ${csmAreaSelectHtml(csmRows.map(r => [r]))}
       <button type="button" class="btn btn-ghost" data-csm-refresh>רענון</button>
     </div>
-    <p class="acc-sub">${csmRows.length} סוכנים · ${risk ? `<strong class="csm-risk-txt">${risk} בלי גבריאלה 5+ ימים</strong>` : 'אין סוכנים בסיכון כרגע'}</p>`;
+    <p class="acc-sub">${inArea.length} סוכנים · ${risk ? `<strong class="csm-risk-txt">${risk} בלי גבריאלה 5+ ימים</strong>` : 'אין סוכנים בסיכון כרגע'}</p>`;
   /* ‏בלי גלילה לצד: היא לא נראתה במחשב והייתה לא נוחה (18.10.2026). במקומה
      שורת שלבים עם מספר לכל אחד - לחיצה מציגה שלב אחד בלבד, והכרטיסים שלו
      מתפרסים ברשת על כל הרוחב. "כל השלבים" מציג את העמודות בשורות. */
@@ -431,7 +483,7 @@ function csmPipelineHtml(){
       ${CSM_STAGES.map(st => `<button type="button" role="tab" data-csm-stage-filter="${st.key}" aria-selected="${csmStage === st.key}"${st.key === 'at_risk' ? ' class="is-risk"' : ''}>${escapeHtml(st.label)} <span>${rows.filter(r => r.stage === st.key).length}</span></button>`).join('')}
     </div>`;
   // בטלפון עמודה ריקה מוסתרת, ולכן חיפוש בלי תוצאות היה משאיר מסך ריק בלי הסבר
-  if (!rows.length) return head + chips + '<div class="empty-state">אין סוכנים שתואמים לחיפוש.</div>';
+  if (!rows.length) return head + chips + '<div class="empty-state">אין סוכנים שתואמים לחיפוש ולאזור.</div>';
   if (csmStage){
     const st = CSM_STAGES.find(x => x.key === csmStage) || CSM_STAGES[0];
     const list = sorted(rows.filter(r => r.stage === st.key));
@@ -493,7 +545,7 @@ function csmContactHtml(r){
   const days = v => { const d = csmDaysSince(v); return d == null ? 'אף פעם' : d === 0 ? 'היום' : 'לפני ' + d + ' ימים'; };
   const addr = [r.agency_address, r.agency_city].filter(Boolean).join(', ');
   const opts = CSM_STAGES.map(s => `<option value="${s.key}"${s.key === r.stage ? ' selected' : ''}>${escapeHtml(s.label)}</option>`).join('');
-  return `<details class="csm-more"><summary>פרטים, שלב ומסלולים</summary>
+  return `<details class="csm-more"${r.agent_id === csmAgentOnly ? ' open' : ''}><summary>פרטים, שלב ומסלולים</summary>
     <label class="csm-stage-sel"><span>השלב בצנרת</span>
       <select data-csm-stage="${escapeHtml(r.agent_id)}">${opts}</select>
     </label>
@@ -503,6 +555,8 @@ function csmContactHtml(r){
       ${r.phone ? `<dt>טלפון</dt><dd><a href="tel:${escapeHtml(r.phone)}" dir="ltr">${escapeHtml(r.phone)}</a></dd>` : ''}
       ${r.email ? `<dt>מייל</dt><dd><a href="mailto:${escapeHtml(r.email)}" dir="ltr">${escapeHtml(r.email)}</a></dd>` : ''}
       ${addr ? `<dt>המשרד</dt><dd>${escapeHtml(addr)}</dd>` : ''}
+      ${csmAreasReady ? `<dt>אזורי פעילות</dt><dd>${escapeHtml(csmAreasText(r.areas))}</dd>` : ''}
+      ${r.slug && r.license_ok ? `<dt>הדף באתר</dt><dd><a href="/agent?slug=${escapeHtml(encodeURIComponent(r.slug))}" target="_blank" rel="noopener noreferrer" aria-label="הדף באתר של ${escapeHtml(r.display_name || 'סוכן/ת')} (נפתח בלשונית חדשה)">פתיחת הדף</a></dd>` : ''}
       <dt>תפקיד</dt><dd>${r.role === 'manager' ? 'מנהל/ת משרד' : 'סוכן/ת'}${r.license_ok ? '' : ' · רישיון לא מאושר'}</dd>
       <dt>כניסה ל-CRM</dt><dd>${escapeHtml(days(r.last_login_at))}</dd>
       <dt>גבריאלה</dt><dd>${escapeHtml(days(r.last_gabriela_at))} · ${r.gabriela_30d || 0} הודעות ב-30 יום</dd>
@@ -537,22 +591,38 @@ function csmOffices(){
   }).sort((a, b) => (b.managerActive - a.managerActive) || (b.agents.length - a.agents.length));
 }
 
+// הכרטיס המלא של סוכן/ת אחד/ת, מכל לשונית (משרדים, היום, התראות), בלי לגעת בחיפוש ובמסננים
+function csmOpenAgent(agentId){
+  csmAgentOnly = agentId;
+  csmAgentBack = csmTab;
+  csmTab = 'pipeline';
+  csmRender();
+  if (csmHasPageHead()) window.scrollTo({ top:0 }); else document.getElementById('accCsm').scrollIntoView({ block:'start' });
+}
+
+function csmAgentCardBtn(r){
+  const who = escapeHtml(r.display_name || 'ללא שם');
+  return `<button type="button" class="csm-link" data-csm-agent-card="${escapeHtml(r.agent_id)}" aria-label="פתיחת הכרטיס של ${who}">${who}</button>`;
+}
+
 function csmOfficesHtml(){
   if (!csmRows.length) return '<div class="empty-state">אין עדיין משרדים.</div>';
   const q = csmFilter.trim().toLowerCase();
-  const list = csmOffices().filter(o => !q || o.name.toLowerCase().includes(q) || o.address.toLowerCase().includes(q));
+  const all = csmOffices();
+  const list = all.filter(o => o.agents.some(csmInArea) && (!q || o.name.toLowerCase().includes(q) || o.address.toLowerCase().includes(q)));
   return `<div class="csm-toolbar">
       <input type="search" class="csm-search" id="csmSearch" placeholder="חיפוש משרד או עיר" value="${escapeHtml(csmFilter)}" aria-label="חיפוש משרד">
+      ${csmAreaSelectHtml(all.map(o => o.agents))}
       <button type="button" class="btn btn-ghost" data-csm-refresh>רענון</button>
     </div>
     <p class="acc-sub">ממוין לפי מנהל/ת שמשתמש/ת בגבריאלה ואז לפי גודל. ללשונית "המנטור" אפשר לשאול עם מי כדאי להתחיל.</p>
     ${list.map(o => `<article class="csm-office">
       <div class="csm-fb-head"><strong>${escapeHtml(o.name)}</strong><span class="csm-health ${o.health >= 60 ? 'good' : o.health >= 30 ? 'mid' : 'low'}" title="ציון בריאות ממוצע">${o.health}</span></div>
-      <div class="csm-card-meta">${o.address ? escapeHtml(o.address) + ' · ' : ''}${o.agents.length} סוכנים · ${o.active7} פעילים בגבריאלה השבוע · ${o.listings} נכסים פעילים${o.risk ? ` · <strong class="csm-risk-txt">${o.risk} בסיכון</strong>` : ''}</div>
-      ${o.managers.length ? `<div class="csm-office-mgr">מנהל/ת: ${o.managers.map(m => `${escapeHtml(m.display_name || '')}${m.phone ? ` <a class="btn btn-call btn-sm" href="tel:${escapeHtml(m.phone)}" aria-label="התקשרות ל${escapeHtml(m.display_name || 'מנהל/ת')}">${CSM_PHONE_SVG} <span dir="ltr">${escapeHtml(m.phone)}</span></a>` : ''}`).join(' · ')}${o.managerActive ? ' <span class="csm-tag seen">משתמש/ת בגבריאלה</span>' : ''}</div>` : ''}
+      <div class="csm-card-meta">${o.address ? escapeHtml(o.address) + ' · ' : ''}${o.agents.length} סוכנים${csmArea && csmArea !== CSM_AREA_NONE ? ` (${o.agents.filter(csmInArea).length} פועלים באזור)` : ''} · ${o.active7} פעילים בגבריאלה השבוע · ${o.listings} נכסים פעילים${o.risk ? ` · <strong class="csm-risk-txt">${o.risk} בסיכון</strong>` : ''}</div>
+      ${o.managers.length ? `<div class="csm-office-mgr">מנהל/ת: ${o.managers.map(m => `${csmAgentCardBtn(m)}${m.phone ? ` <a class="btn btn-call btn-sm" href="tel:${escapeHtml(m.phone)}" aria-label="התקשרות ל${escapeHtml(m.display_name || 'מנהל/ת')}">${CSM_PHONE_SVG} <span dir="ltr">${escapeHtml(m.phone)}</span></a>` : ''}`).join(' · ')}${o.managerActive ? ' <span class="csm-tag seen">משתמש/ת בגבריאלה</span>' : ''}</div>` : ''}
       <details class="csm-more"><summary>הסוכנים במשרד</summary>
         <ul class="csm-office-agents">${o.agents.map(r => `<li>
-          <span>${escapeHtml(r.display_name || 'ללא שם')}</span>
+          ${csmAgentCardBtn(r)}
           <span class="csm-card-meta">${escapeHtml((CSM_STAGES.find(s => s.key === r.stage) || {}).label || '')} · 💬 ${r.gabriela_7d || 0} · 🏠 ${r.active_listings || 0}</span>
           ${r.phone ? `<a class="btn btn-call btn-sm" href="tel:${escapeHtml(r.phone)}" aria-label="התקשרות ל${escapeHtml(r.display_name || 'סוכן/ת')}">${CSM_PHONE_SVG} <span dir="ltr">${escapeHtml(r.phone)}</span></a>` : ''}
         </li>`).join('')}</ul>
@@ -2452,7 +2522,9 @@ function csmSetTab(tab){
 
   acc.addEventListener('click', e => {
     const tab = e.target.closest('[data-csm-tab]');
-    if (tab){ csmTab = tab.dataset.csmTab; csmRender(); return; }
+    if (tab){ csmAgentOnly = ''; csmTab = tab.dataset.csmTab; csmRender(); return; }
+    const card = e.target.closest('[data-csm-agent-card]');
+    if (card){ csmOpenAgent(card.dataset.csmAgentCard); return; }
     if (e.target.closest('[data-csm-refresh]')){ loadCsm(true); return; }
     const sf = e.target.closest('[data-csm-stage-filter]');
     if (sf){ csmStage = sf.dataset.csmStageFilter; csmRender(); return; }
@@ -2586,26 +2658,12 @@ function csmSetTab(tab){
     if (e.target.closest('[data-csm-notif-all]')){ csmMarkRead(null).then(() => csmLoadNotifs()); return; }
     const nr = e.target.closest('[data-csm-notif-read]');
     if (nr){ csmMarkRead([nr.dataset.csmNotifRead]).then(() => csmLoadNotifs()); return; }
-    // מ"היום": לכרטיס של הסוכן/ת בצנרת
-    const ga = e.target.closest('[data-csm-goto-agent]');
-    if (ga){
-      const r = csmRows.find(x => x.agent_id === ga.dataset.csmGotoAgent);
-      csmFilter = r ? r.display_name || '' : '';
-      csmStage = '';
-      csmTab = 'pipeline';
-      csmRender();
-      return;
-    }
     const ng = e.target.closest('[data-csm-notif-go]');
     if (ng){
       csmMarkRead([ng.dataset.id]);
       const go = ng.dataset.csmNotifGo;
       if (go === 'calls') csmOpenCall(ng.dataset.call);
-      if (go === 'pipeline'){
-        const r = csmRows.find(x => x.agent_id === ng.dataset.agent);
-        csmFilter = r ? r.display_name || '' : '';
-        csmStage = '';
-      }
+      if (go === 'pipeline' && ng.dataset.agent){ csmOpenAgent(ng.dataset.agent); return; }
       csmTab = go;
       csmRender();
       return;
@@ -2796,6 +2854,13 @@ function csmSetTab(tab){
   });
 
   acc.addEventListener('change', async e => {
+    if (e.target.id === 'csmArea'){
+      csmArea = e.target.value;
+      csmRender();
+      const again = document.getElementById('csmArea');
+      if (again) again.focus();
+      return;
+    }
     if (e.target.id === 'csmCallFrom' || e.target.id === 'csmCallTo'){
       csmCallFrom = document.getElementById('csmCallFrom').value;
       csmCallTo = document.getElementById('csmCallTo').value;

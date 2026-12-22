@@ -88,6 +88,9 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .consent input{margin:2px 0 0;width:17px;height:17px;flex:0 0 auto;accent-color:var(--blue)}
   .consent label{font-size:.78rem;line-height:1.45;cursor:pointer}
   .consent a{color:var(--blue);font-weight:700}
+  .ethics-brief{margin-top:14px;font-size:.8rem;line-height:1.5;color:var(--ink-soft)}
+  .ethics-brief b{color:var(--ink,#0d1b3d)}
+  .ethics-brief ul{margin:4px 0 0;padding:0 18px 0 0}
   .btn{display:flex;align-items:center;justify-content:center;gap:8px;padding:13px 22px;border-radius:0;font-weight:700;font-size:.95rem;width:100%;background:var(--red);color:#fff;margin-top:6px}
   .btn:disabled{opacity:.5;cursor:not-allowed}
   #feedback{font-size:.82rem;text-align:center;margin-top:12px;min-height:1.2em}
@@ -107,6 +110,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     border:1.5px solid #e5c76a;border-radius:var(--radius-sm);padding:12px 14px;margin-bottom:4px}
   .promo-note a{color:var(--blue);font-weight:700;text-decoration:none}
   #stateDone{display:none;text-align:center}
+  #stateLicensePending{display:none;text-align:center}
   /* ---------- טקסט גדול יותר ----------
      הטופס היה צפוף ובאותיות קטנות. הכותרת, התוויות והכפתור גדלים, והשדות
      מקבלים מרווח - בטלפון זה ההבדל בין טופס שקוראים לטופס שמדלגים עליו. */
@@ -154,10 +158,22 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .btn-google,.btn-apple{font-size:1rem}
   .consent label{font-size:.86rem}
   .btn-go{font-size:1.08rem;padding:15px 22px}
+  /* ---------- שלושה מסכים: "צעד X מתוך 3" ----------
+     1 כניסה (Google, או שם, נייד, אימייל וסיסמה) · 2 המשרד (רישיון, שם המשרד,
+     אזורים ותנאים) · 3 גבריאלה - במסך האימות ב-CRM (#mfaChallengeScreen).
+     אותו רכיב ב-crm.html (#caSteps, #mfaSteps). docs/onboarding-redesign.md */
+  .signup-steps{margin:0 0 18px}
+  .signup-steps .ss-bar{display:flex;gap:6px}
+  .signup-steps .ss-bar i{flex:1;height:5px;border-radius:3px;background:var(--line)}
+  .signup-steps[data-step="1"] .ss-bar i:nth-child(-n+1),
+  .signup-steps[data-step="2"] .ss-bar i:nth-child(-n+2),
+  .signup-steps[data-step="3"] .ss-bar i{background:#c9a227}
+  .signup-steps .ss-label{margin-top:7px;text-align:center;font-size:.8rem;font-weight:700;color:var(--ink-soft)}
+  .step-title{font-size:1.35rem;text-align:center;margin-bottom:4px}
+  .btn-back{display:block;margin:12px auto 0;background:none;color:var(--blue);font-size:.88rem;font-weight:700;padding:6px 10px}
   /* מסך "החשבון מוכן" - הזמנה ולא אזהרה: בלי אדום */
   .ready-badge{display:block;width:56px;height:56px;margin:0 auto 12px;border-radius:50%;background:#e7f5ec;color:#1a7f4b;
     font-size:1.7rem;line-height:56px;text-align:center}
-  .btn-secondary{background:#fff;color:var(--blue);border:1.5px solid var(--line);text-decoration:none}
 </style>
 <link rel="stylesheet" href="assets/design-system.css">
 <script src="assets/page-bg.js" data-auto></script>
@@ -178,6 +194,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <div class="card">
   <div id="stateForm">
     <a href="/" class="logo-link" aria-label="שוק הנדל״ן של עפולה והסביבה - לדף הבית" data-market-aria="aria-label"><img src="assets/logo-shuknadlan.svg" alt="שוק הנדל״ן של עפולה והסביבה" data-market-aria="alt" width="52" height="62"></a>
+    <div class="signup-steps" id="signupSteps" data-step="1">
+      <div class="ss-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="ss-label" id="signupStepLabel" aria-live="polite"></div>
+    </div>
+    <div data-pane="1">
     <!-- הכותרת מדברת על המוצר ולא על הטופס: מי שמגיע/ה לכאן מחליט/ה אם
          להצטרף, ו"פתיחת משרד תיווך" היא הפעולה ולא הסיבה. -->
     <h1 class="hero-title">שוק הנדל״ן לעסקים</h1>
@@ -211,29 +232,21 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <span>הצטרפות מהירה עם Apple</span>
     </a>
     <div class="or-divider">- או במילוי הטופס -</div>
+    </div>
 
     <!-- ‏<form> כדי ש-Enter ישלח ומנהל הסיסמאות ישמור את הסיסמה החדשה.
          ‏novalidate: הבדיקה ב-JS (validateSignup), עם הודעה בעברית ליד השדה. -->
     <form id="signupForm" novalidate>
-    <div class="field"><label for="agencyName">שם המשרד</label><input type="text" id="agencyName" required placeholder="לדוגמה: אלפא נדל״ן"></div>
-    <!-- ‏כתובת מלאה בשדה אחד, ואזורים להצגת המשרד - בלי בחירת עיר. השרת
-         גוזר את עיר המשרד מהכתובת (_shared/agency-city.ts; לא הוכרה - היא
-         מגיעה מהנכס הראשון), והאזורים נשמרים ב-service_markets של המנהל/ת,
-         אותו שדה של "אזורי פעילות" בפרופיל: המשרד מופיע בכל שוק שנבחר
-         (assets/agency-markets.js, docs/regional-pages.md). -->
-    <div class="field">
-      <label for="agencyAddress">כתובת המשרד המלאה</label>
-      <input type="text" id="agencyAddress" required maxlength="160" placeholder="רחוב, מספר ועיר - לדוגמה: הרצל 24, עפולה" autocomplete="street-address">
-    </div>
-    <div class="field">
-      <label>באילו אזורים להציג את המשרד?</label>
-      <div id="agencyMarkets"></div>
-      <div class="hint micro">אפשר לבחור כמה אזורים, ולשנות אחר כך בפרופיל</div>
-    </div>
-
-    <!-- תחומי ההתמחות ירדו מכאן: הם אופציונליים, נבחרים ב"מיתוג ועיצוב דף
-         המשרד" יחד עם הלוגו והערכה, ועד אז דף המשרד גוזר אותם מהנכסים. -->
-
+    <!-- ‏השם קודם, ושם המשרד ממולא ממנו ("נדל״ן <שם>") עד שעורכים אותו
+         (‏prefillAgencyName): אין שאלה "משרד או עצמאי/ת" - כל נרשם/ת פותח/ת
+         משרד, ומי שעובד/ת לבד מקבל/ת שם שאפשר להשאיר כמו שהוא.
+         ‏**כתובת המשרד ירדה מכאן** (21.12.2026, docs/onboarding-redesign.md):
+         היא עוברת לצעד "דף המשרד" אחרי הנכס הראשון. עד אז עיר המשרד מגיעה
+         מהנכס הראשון (הטריגר properties_fill_agency_city), והמשרד מופיע
+         בשווקים שנבחרו כאן. האזורים נשארים - בלעדיהם משרד חדש לא מופיע בדף
+         השוק שלו (assets/market-scope.js). -->
+    <!-- ‏המסך הראשון: מי את/ה וכניסה. שם המשרד במסך השני ממולא מהשם שכאן. -->
+    <div data-pane="1" data-label="פרטי הכניסה">
     <div class="field"><label for="managerName">שם מלא</label><input type="text" id="managerName" required autocomplete="name"></div>
     <!-- ‏הנייד נשאל כאן ולא בצעד הראשון במדריך: הוא המספר שגבריאלה מזהה
          (‏agency_members.phone → phone_e164), ולכן מרגע הכניסה הראשונה
@@ -243,6 +256,15 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <input type="tel" id="managerPhone" required placeholder="050-1234567" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right">
       <div class="hint micro">💬 למספר זה יחובר הוואטסאפ של גבריאלה</div>
     </div>
+    <div class="field"><label for="managerEmail">אימייל</label><input type="email" id="managerEmail" required autocomplete="username" dir="ltr" style="text-align:right"></div>
+    <div class="field"><label for="managerPassword">סיסמה (8 תווים לפחות)</label><input type="password" id="managerPassword" required minlength="8" autocomplete="new-password"></div>
+    <button type="submit" class="btn btn-go">המשך</button>
+    </div>
+
+    <!-- ‏המסך השני: המשרד. אותם שדות כמו ב-#createAgencyScreen ב-crm.html. -->
+    <div data-pane="2" data-label="פרטי המשרד" hidden>
+    <h1 class="step-title">המשרד שלך</h1>
+    <p class="sub">עוד רגע באוויר: רישיון, שם המשרד והאזורים</p>
     <!-- ‏מספר הרישיון נבדק מול רשם המתווכים. החיווי כאן הוא נוחות בלבד —
          הבדיקה הקובעת רצה בשרת ב-agency-signup — ורישיון שלא נמצא אינו
          חוסם: החשבון נפתח, ורק הפרסום מחכה לאישור. -->
@@ -251,25 +273,40 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <input type="text" id="licenseNumber" required placeholder="לדוגמה: 123456" inputmode="numeric">
       <div id="licenseHint" class="hint" style="font-size:.74rem;margin-top:6px;display:none"></div>
     </div>
+    <div class="field">
+      <label for="agencyName">שם המשרד כפי שיופיע באתר</label>
+      <input type="text" id="agencyName" required placeholder="לדוגמה: אלפא נדל״ן" autocomplete="organization">
+      <div class="hint micro">אפשר להשאיר כמו שהוא ולשנות אחר כך</div>
+    </div>
+    <div class="field">
+      <label>באילו אזורים להציג את המשרד?</label>
+      <div id="agencyMarkets"></div>
+      <div class="hint micro">אפשר לבחור כמה אזורים, ולשנות אחר כך בפרופיל</div>
+    </div>
     <!-- ‏ת.ז. ירדה מכאן: היא נדרשת רק על הסכם תיווך, ונשאלת ברגע שפותחים את
          ההסכם הראשון (openAgreementWizard ב-crm.js), עם ההסבר המשפטי לצדה. -->
-    <div class="field"><label for="managerEmail">אימייל</label><input type="email" id="managerEmail" required autocomplete="username" dir="ltr" style="text-align:right"></div>
-    <div class="field"><label for="managerPassword">סיסמה (8 תווים לפחות)</label><input type="password" id="managerPassword" required minlength="8" autocomplete="new-password"></div>
-
-    <!-- ‏רשתות חברתיות ירדו מכאן (14.12.2026): ארבעה שדות רשות ותיבת אישור
-         היו שליש מהטופס, ובטופס של Google (‏#createAgencyScreen) הם לא היו
-         בכלל. ממלאים אותם ב-CRM: "רשתות חברתיות" בפרופיל ובמיתוג המשרד
-         (docs/social-tagging.md). -->
-
     <!-- ‏הצטרפות לפלטפורמה = התחייבות לקוד האתי. האישור נרשם במסד ברגע פתיחת
          המשרד (agency-signup חותם על שורת המנהל/ת ועל שורת המשרד), ולכן תו
          האיכות פעיל כבר בכניסה הראשונה. הבדיקה נאכפת גם בשרת ולא רק כאן. -->
-    <div class="consent" style="margin-top:14px">
+    <!-- ‏תקציר של שלושה מעשרת הסעיפים, והנוסח המלא בקישור. אותו תקציר
+         בטופס של Google (‏#createAgencyScreen) ובשער של המוזמנים
+         (‏ETHICS_SUMMARY ב-assets/crm.js). -->
+    <div class="ethics-brief">
+      <b>הקוד האתי בשלוש שורות</b>
+      <ul>
+        <li>שקיפות מלאה ללקוח - בלי הסתרת מידע מהותי</li>
+        <li>דיוק בפרסום - בלי מודעות פיתיון ובלי נכס ללא הרשאה</li>
+        <li>שיתופי פעולה פתוחים עם יועצים ומשרדים אחרים</li>
+      </ul>
+    </div>
+    <div class="consent" style="margin-top:10px">
       <input type="checkbox" id="ethicsConsent">
-      <label for="ethicsConsent">קראתי ומאשר/ת את <a href="/terms" target="_blank" rel="noopener">תנאי השימוש</a> ו<a href="/ethics-code" target="_blank" rel="noopener">קוד האתיקה</a> של המערכת</label>
+      <label for="ethicsConsent">קראתי ומאשר/ת את <a href="/terms" target="_blank" rel="noopener">תנאי השימוש</a> ואת <a href="/ethics-code" target="_blank" rel="noopener">עשרת סעיפי הקוד האתי</a></label>
     </div>
 
     <button type="submit" class="btn btn-go" id="submitBtn">יוצאים לדרך 🚀</button>
+    <button type="button" class="btn-back" id="stepBack">→ חזרה לפרטי הכניסה</button>
+    </div>
     <div id="feedback" role="alert"></div>
     </form>
     <a href="/crm" class="back-link">כבר יש לך חשבון? כניסה</a>
@@ -277,55 +314,18 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   </div>
 
   <!-- ============================================================
-       מסך החסימה — "הרישיון לא נמצא"
+       "החשבון שלך מוכן לעבודה" - הרישיון עוד לא אושר
        ============================================================
-       מוצג במקום הטופס כשהשרת חסם. הוא **אינו** מסך שגיאה: מאגר רשם
-       המתווכים מתעדכן אחת לשלושה חודשים, ולכן הסיבה השכיחה ביותר להגיע
-       לכאן היא רישיון חדש לגמרי. לכן הטקסט מסביר את זה לפני שהוא מבקש
-       משהו, והפעולה המוצעת היא לשלוח צילום — לא "פנו לתמיכה".
-  -->
-  <div id="stateBlocked" style="display:none">
-    <span class="ready-badge" id="readyBadge" hidden>✓</span>
-    <h1 id="blockedTitle">לא מצאנו את מספר הרישיון</h1>
-    <p class="sub" id="blockedReason"></p>
-
-    <div style="background:#f6f7fb;border-radius:12px;padding:14px;margin:16px 0;font-size:.95rem;line-height:1.65" id="blockedExplain">
-      מאגר רשם המתווכים מתעדכן אחת לשלושה חודשים, ולכן רישיון שהונפק לאחרונה
-      עדיין לא מופיע בו. אפשר לצרף כאן צילום של הרישיון - הנהלת הפלטפורמה
-      תבדוק ותפתח את המשרד ידנית, בדרך כלל תוך יום עסקים.
-    </div>
-
-    <!-- ‏החשבון נפתח והרישיון עוד לא אומת: זו הזמנה להתחיל לעבוד, לא אזהרה.
-         טופס הצילום מקופל מאחורי הכפתור הראשי, והמשני ממשיך לדשבורד. -->
-    <div id="readyActions" hidden>
-      <button type="button" class="btn" id="apReveal">העלאת אישור רישיון (לפרסום מיידי)</button>
-      <a href="/crm" class="btn btn-secondary" id="apContinue" style="display:flex">המשך ללוח הבקרה</a>
-    </div>
-
-    <div id="apFields">
-
-    <div class="field"><label>שם מלא</label><input type="text" id="apName"></div>
-    <div class="field"><label>אימייל לעדכון</label><input type="email" id="apEmail"></div>
-    <div class="field"><label>טלפון <span style="font-weight:400">(אופציונלי)</span></label><input type="tel" id="apPhone"></div>
-    <div class="field">
-      <label>צילום רישיון התיווך</label>
-      <input type="file" id="apFile" accept="image/jpeg,image/png,image/webp,image/heic,application/pdf">
-      <div class="hint" style="font-size:.72rem;color:var(--ink-soft);margin-top:6px">
-        תמונה או PDF, עד 5MB. הקובץ נשמר באחסון פרטי ונגיש להנהלת הפלטפורמה בלבד.
-      </div>
-    </div>
-    <div class="field"><label>הערה <span style="font-weight:400">(אופציונלי)</span></label><input type="text" id="apNote" placeholder="למשל: הרישיון הונפק החודש"></div>
-
-    <button class="btn" id="apSubmit">שליחת הצילום לבדיקה</button>
-    <div id="apFeedback"></div>
-    <a href="#" class="back-link" id="apBack">חזרה לתיקון מספר הרישיון</a>
-    </div>
-  </div>
-
-  <div id="stateAppealSent" style="display:none">
-    <h1>הצילום התקבל</h1>
-    <p class="sub" id="appealSentMsg"></p>
-    <a href="/" class="btn" id="appealSentBtn" style="display:flex;text-decoration:none;margin-top:16px">חזרה לדף הבית</a>
+       מוצג רק כשהכניסה האוטומטית נכשלה (‏signInAfterSignup); במסלול הרגיל
+       עוברים ישר ל-CRM, וכרטיס הרישיון שם אומר את אותו הדבר.
+       ‏**טופס הצילום יצא מהדף** (21.12.2026, docs/onboarding-redesign.md):
+       החשבון כבר נפתח, ואת הצילום שולחים מכרטיס הרישיון בלוח הבקרה או
+       כתמונה לגבריאלה. השער על הפרסום לא השתנה (‏license_hold_at). -->
+  <div id="stateLicensePending">
+    <span class="ready-badge">✓</span>
+    <h1>החשבון שלך מוכן לעבודה!</h1>
+    <div style="background:#f6f7fb;border-radius:12px;padding:14px;margin:16px 0;font-size:.95rem;line-height:1.65" id="pendingExplain"></div>
+    <a href="/crm" class="btn" style="display:flex;text-decoration:none">כניסה ללוח הבקרה</a>
   </div>
 
   <div id="stateDone">
@@ -360,11 +360,27 @@ const SUPABASE_URL = 'https://obookujgolazrwycsiyn.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_oq0dgmwKy83K7sDO3hoDMA_VpSnR5Fx';
 const SIGNUP_FUNCTION_URL = SUPABASE_URL + '/functions/v1/agency-signup';
 const LICENSE_LOOKUP_URL  = SUPABASE_URL + '/functions/v1/broker-license-lookup';
-const LICENSE_APPEAL_URL  = SUPABASE_URL + '/functions/v1/broker-license-appeal';
 const FN_HEADERS = { 'Content-Type':'application/json', 'apikey': SUPABASE_ANON_KEY, 'Authorization':'Bearer ' + SUPABASE_ANON_KEY };
 
 // האזורים להצגת המשרד - הרשימה הסגורה של השווקים (assets/agency-markets.js)
 if (window.AgencyMarkets) AgencyMarkets.mount(document.getElementById('agencyMarkets'));
+
+/* ---------- שם המשרד ממולא מהשם ----------
+   "נדל״ן <שם>", כל עוד לא נגעו בשדה. מרגע שהוקלד בו משהו משלו/ה - או
+   שנמחק - הוא שלו/ה, והשם כבר לא דורס אותו. אותו כלל ב-assets/crm.js
+   (‏caPrefillAgencyName), בטופס של Google. */
+(function prefillAgencyName(){
+  const nameEl = document.getElementById('managerName');
+  const agencyEl = document.getElementById('agencyName');
+  let auto = '';
+  nameEl.addEventListener('input', ()=>{
+    if (agencyEl.value.trim() !== auto) return;   // נערך ביד
+    const n = nameEl.value.replace(/\s+/g, ' ').trim();
+    auto = n ? 'נדל״ן ' + n : '';
+    agencyEl.value = auto;
+    if (auto) clearFieldError('agencyName');
+  });
+})();
 
 /* ---------- כניסה אוטומטית אחרי הפתיחה ----------
    ‏agency-signup יוצר/ת את המשתמש/ת עם email_confirm, ולכן אפשר להיכנס מיד.
@@ -422,6 +438,20 @@ function trackOfficeSignup(done){
     if (window.shukTrack) { window.shukTrack('sign_up', { method: 'email', role: 'manager', signup_path: 'agency_signup', event_id: eventId }); return; }
     window.dataLayer.push(payload);
   } catch (e) { finish(); /* מדידה לא שוברת הרשמה */ }
+}
+
+/* ---------- משפך ההצטרפות (‏onboarding_step) ----------
+   אירוע אחד עם `step`, ולא אירוע לכל צעד: טריגר אחד ותגית אחת ב-GTM
+   (‏docs/gtm-onboarding-funnel-import.json), והמשפך נבנה ב-GA4 מהפרמטר.
+   הצעדים כאן: signup_start (המגע הראשון בטופס) ו-license_checked (התשובה
+   של השרת, ב-`result`). ‏sign_up נשאר האירוע של ההרשמה עצמה. בלי פרטים
+   אישיים - רק שמות צעדים ותוצאה. אותו אירוע ב-assets/crm.js (‏onbStep). */
+function onbStep(step, extra){
+  try {
+    window.dataLayer = window.dataLayer || [];
+    window.dataLayer.push(Object.assign({ event: 'onboarding_step', step: step,
+      page_type: 'agency-signup', signup_path: 'agency_signup' }, extra || {}));
+  } catch(_){ /* מדידה לא שוברת הרשמה */ }
 }
 
 async function signInAfterSignup(email, password){
@@ -518,6 +548,7 @@ function fieldError(id, msg){
   }
 }
 signupForm.addEventListener('input', e => { if (e.target.id) clearFieldError(e.target.id); });
+signupForm.addEventListener('focusin', () => onbStep('signup_start'), { once: true });
 signupForm.addEventListener('change', e => {
   if (e.target.id) clearFieldError(e.target.id);
   if (e.target.closest('#agencyMarkets')) clearFieldError('agencyMarkets');
@@ -526,10 +557,9 @@ signupForm.addEventListener('change', e => {
 /* מחזיר את רשימת השגיאות לפי סדר השדות בדף: [מזהה, הודעה] */
 function validateSignup(v){
   const errs = [];
-  if (!v.agencyName) errs.push(['agencyName', 'נא למלא את שם המשרד']);
-  if (!v.agencyAddress) errs.push(['agencyAddress', 'נא למלא את כתובת המשרד המלאה (רחוב, מספר ועיר)']);
-  if (window.AgencyMarkets && !v.serviceMarkets.length) errs.push(['agencyMarkets', 'נא לבחור לפחות אזור אחד שבו יוצג המשרד']);
   if (!v.managerName) errs.push(['managerName', 'נא למלא שם מלא']);
+  if (!v.agencyName) errs.push(['agencyName', 'נא למלא את שם המשרד']);
+  if (window.AgencyMarkets && !v.serviceMarkets.length) errs.push(['agencyMarkets', 'נא לבחור לפחות אזור אחד שבו יוצג המשרד']);
   // אותו כלל של normalizeMobile בשרת: נייד ישראלי בלבד, כי זה המספר שגבריאלה מזהה
   if (!v.managerPhone) errs.push(['managerPhone', 'נא למלא מספר נייד']);
   else if (!ilMobile(v.managerPhone)) errs.push(['managerPhone', 'נדרש מספר נייד ישראלי, למשל 050-1234567']);
@@ -542,6 +572,49 @@ function validateSignup(v){
   return errs;
 }
 
+/* ---------- שלושה מסכים (docs/onboarding-redesign.md, שלב 2) ----------
+   טופס אחד בשני חלקים, כדי ש-Enter ומנהל הסיסמאות ימשיכו לעבוד: במסך 1 פרטי
+   הכניסה, במסך 2 המשרד. הצעד השלישי - ההודעה לגבריאלה - הוא מסך האימות ב-CRM
+   אחרי הכניסה האוטומטית (#mfaChallengeScreen, mfaSignupMode ב-assets/crm.js). */
+/* המסך הנוכחי נקרא מהפס; המסך של שדה - מה-DOM ([data-pane]), ולכן שדה שעובר
+   בין המסכים לא צריך רשימה נוספת */
+function currentStep(){ return Number(document.getElementById('signupSteps').dataset.step); }
+function paneOf(id){ return Number(document.getElementById(id)?.closest('[data-pane]')?.dataset.pane || 2); }
+function setSignupStep(n){
+  let label = '';
+  document.querySelectorAll('[data-pane]').forEach(el => {
+    el.hidden = Number(el.dataset.pane) !== n;
+    if (!el.hidden && el.dataset.label) label = el.dataset.label;
+  });
+  document.getElementById('signupSteps').dataset.step = String(n);
+  document.getElementById('signupStepLabel').textContent = 'צעד ' + n + ' מתוך 3 · ' + label;
+  document.getElementById('feedback').textContent = '';
+  window.scrollTo(0, 0);
+}
+setSignupStep(1);
+document.getElementById('stepBack').addEventListener('click', () => {
+  setSignupStep(1);
+  try { document.getElementById('managerName').focus({ preventScroll:true }); } catch(_){ }
+});
+
+/* מסמן את השגיאות ליד השדות, במסך של הראשונה מהן, ומעביר אליה את הפוקוס */
+function showErrors(errs){
+  const pane = paneOf(errs[0][0]);
+  if (pane !== currentStep()) setSignupStep(pane);
+  errs = errs.filter(([id]) => paneOf(id) === pane);
+  const feedback = document.getElementById('feedback');
+  errs.forEach(([id, msg]) => fieldError(id, msg));
+  feedback.style.color = 'var(--red)';
+  feedback.textContent = errs.length === 1 ? errs[0][1] : 'יש ' + errs.length + ' שדות לתקן - הם מסומנים באדום';
+  const first = document.getElementById(errs[0][0]);
+  const target = first && first.id === 'agencyMarkets' ? first.querySelector('input') : first;
+  if (target){
+    target.scrollIntoView({ block:'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    try { target.focus({ preventScroll:true }); } catch(_){ }
+  }
+}
+
+let accountStepTracked = false;
 signupForm.addEventListener('submit', async (e)=>{
   e.preventDefault();
   const btn = document.getElementById('submitBtn');
@@ -552,23 +625,18 @@ signupForm.addEventListener('submit', async (e)=>{
   const managerPhone = document.getElementById('managerPhone').value.trim();
   const managerEmail = document.getElementById('managerEmail').value.trim();
   const managerPassword = document.getElementById('managerPassword').value;
-  const agencyAddress = document.getElementById('agencyAddress').value.replace(/\s+/g, ' ').trim();
   const serviceMarkets = window.AgencyMarkets ? AgencyMarkets.value(document.getElementById('agencyMarkets')) : [];
   const feedback = document.getElementById('feedback');
 
-  const errs = validateSignup({ agencyName, agencyAddress, serviceMarkets, managerName, managerPhone,
+  const errs = validateSignup({ agencyName, serviceMarkets, managerName, managerPhone,
     licenseNumber, managerEmail, managerPassword, ethics: document.getElementById('ethicsConsent').checked });
   signupForm.querySelectorAll('.has-error').forEach(clearBoxError);
-  if (errs.length){
-    errs.forEach(([id, msg]) => fieldError(id, msg));
-    feedback.style.color = 'var(--red)';
-    feedback.textContent = errs.length === 1 ? errs[0][1] : 'יש ' + errs.length + ' שדות לתקן - הם מסומנים באדום';
-    const first = document.getElementById(errs[0][0]);
-    const target = first && first.id === 'agencyMarkets' ? first.querySelector('input') : first;
-    if (target){
-      target.scrollIntoView({ block:'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-      try { target.focus({ preventScroll:true }); } catch(_){ }
-    }
+  // שגיאה בפרטי הכניסה מחזירה למסך 1 (showErrors עובר למסך של השגיאה הראשונה)
+  const stepErrs = currentStep() === 1 ? errs.filter(([id]) => paneOf(id) === 1) : errs;
+  if (stepErrs.length){ showErrors(stepErrs); return; }
+  if (currentStep() === 1){
+    setSignupStep(2);
+    if (!accountStepTracked){ accountStepTracked = true; onbStep('signup_account'); }
     return;
   }
 
@@ -584,36 +652,12 @@ signupForm.addEventListener('submit', async (e)=>{
         manager_password: managerPassword,
         license_number: licenseNumber,
         manager_phone: managerPhone,
-        address: agencyAddress,
         service_markets: serviceMarkets,
         ethics_code_accepted: true,
       }),
     });
     const data = await res.json();
-
-    // חסימת רישיון אינה שגיאת טופס אלא מצב בפני עצמו, ולכן היא מחליפה מסך
-    // ולא מדפיסה שורה אדומה מתחת לכפתור. הפרטים שכבר הוקלדו עוברים לטופס
-    // הערעור — אין סיבה לבקש אותם פעמיים.
-    // כבר נשלח צילום על המספר הזה והוא בבדיקה - לא מבקשים אותו שוב.
-    if (res.status === 403 && data.error === 'license_not_verified' && data.appeal_pending){
-      document.getElementById('appealSentMsg').textContent = data.detail || '';
-      document.getElementById('stateForm').style.display = 'none';
-      document.getElementById('stateAppealSent').style.display = 'block';
-      window.scrollTo(0,0);
-      btn.disabled = false; btn.textContent = SUBMIT_LABEL;
-      return;
-    }
-    if (res.status === 403 && data.error === 'license_not_verified'){
-      document.getElementById('blockedReason').textContent = data.detail || '';
-      document.getElementById('apName').value  = managerName;
-      document.getElementById('apEmail').value = managerEmail;
-      blockedLicense = data.license_number || licenseNumber;
-      document.getElementById('stateForm').style.display = 'none';
-      document.getElementById('stateBlocked').style.display = 'block';
-      window.scrollTo(0,0);
-      btn.disabled = false; btn.textContent = SUBMIT_LABEL;
-      return;
-    }
+    if (res.ok && data.success && data.license) onbStep('license_checked', { result: data.license.status || 'unknown' });
 
     // ‏החשבון נפתח - נכנסים כבר עכשיו, כדי שכל כפתור "לאיזור הסוכנים" מכאן
     // ינחת בדשבורד ולא במסך הכניסה
@@ -631,19 +675,15 @@ signupForm.addEventListener('submit', async (e)=>{
     if (res.ok && data.success) trackOfficeSignup();
 
     // ‏החשבון נפתח, אבל הרישיון לא נמצא ברשם. זה **אינו** כישלון: נכנסים
-    // כרגיל, ורק הדף והמודעות מחכים לאישור. הצילום מתבקש כאן, כשהפרטים
-    // עוד מול העיניים - ואפשר גם אחר כך, מאיזור הסוכנים.
+    // כרגיל, ורק הדף והמודעות מחכים לאישור. את צילום הרישיון שולחים מלוח
+    // הבקרה או לגבריאלה.
     if (res.ok && data.success && data.license && !data.license.cleared){
-      accountOpened = true;
-      blockedLicense = data.license.license_number || licenseNumber;
+      document.getElementById('pendingExplain').textContent = data.license.appeal_pending
+        ? 'על מספר הרישיון הזה כבר נשלח צילום והוא בבדיקה. הדף והמודעות שלך יעלו לאוויר ברגע שיאושר.'
+        : 'עוד לא מצאנו את מספר הרישיון ברשם המתווכים (המאגר מתעדכן אחת לשלושה חודשים). ' +
+          'אפשר כבר לעבוד: הדף והמודעות יעלו לאוויר אחרי האישור, ואת צילום הרישיון שולחים מלוח הבקרה.';
       document.getElementById('stateForm').style.display = 'none';
-      if (data.license.appeal_pending){
-        document.getElementById('appealSentMsg').textContent =
-          'החשבון נפתח. על מספר הרישיון הזה כבר נשלח צילום והוא בבדיקה - הדף והמודעות שלך יעלו לאוויר ברגע שיאושר.';
-        showAppealSentForAccount();
-      } else {
-        showAccountReady(managerName, managerEmail);
-      }
+      document.getElementById('stateLicensePending').style.display = 'block';
       window.scrollTo(0,0);
       return;
     }
@@ -654,11 +694,13 @@ signupForm.addEventListener('submit', async (e)=>{
         auth_error: 'שגיאה ביצירת החשבון - ייתכן שהאימייל כבר בשימוש',
         ethics_not_accepted: 'ההצטרפות מותנית באישור הקוד האתי',
       };
-      feedback.style.color = 'var(--red)';
-      feedback.textContent = messages[data.error] || (window.FriendlyError ? FriendlyError.text(data.detail || data.error) : data.detail || data.error);
-      // אימייל תפוס: ליד השדה, כי שם מתקנים
-      if (data.error === 'auth_error') fieldError('managerEmail', messages.auth_error);
-      if (data.error === 'weak_password') fieldError('managerPassword', messages.weak_password);
+      // אימייל תפוס או סיסמה חלשה: ליד השדה, במסך שבו הוא יושב
+      const fieldId = { auth_error: 'managerEmail', weak_password: 'managerPassword' }[data.error];
+      if (fieldId) showErrors([[fieldId, messages[data.error]]]);
+      else {
+        feedback.style.color = 'var(--red)';
+        feedback.textContent = messages[data.error] || (window.FriendlyError ? FriendlyError.text(data.detail || data.error) : data.detail || data.error);
+      }
       btn.disabled = false; btn.textContent = SUBMIT_LABEL;
       return;
     }
@@ -672,120 +714,6 @@ signupForm.addEventListener('submit', async (e)=>{
   }
 });
 
-/* ---------- "החשבון שלך מוכן לעבודה!" ----------
-   החשבון נפתח והרישיון עוד לא נמצא ברשם. הנוסח הקודם ("לא מצאנו את מספר
-   הרישיון", באדום) נקרא ככישלון - אבל זה אינו כישלון: אפשר לעבוד, ורק
-   הפרסום מחכה. לכן כותרת של הצלחה, טופס הצילום מקופל מאחורי הכפתור
-   הראשי, והמשני ממשיך ללוח הבקרה. מגיעים לכאן רק כשהכניסה האוטומטית
-   נכשלה; אחרת עוברים ישר ל-CRM, והכרטיס שם אומר את אותו הדבר. */
-function showAccountReady(name, email){
-  document.getElementById('readyBadge').hidden = false;
-  document.getElementById('blockedTitle').textContent = 'החשבון שלך מוכן לעבודה!';
-  document.getElementById('blockedReason').textContent = '';
-  document.getElementById('blockedExplain').textContent =
-    'אנחנו מוודאים את פרטי הרישיון מול פנקס המתווכים. ' +
-    'בינתיים אפשר כבר לחבר את גבריאלה ולהכין נכסים ראשונים לשיווק.';
-  document.getElementById('apName').value  = name;
-  document.getElementById('apEmail').value = email;
-  const back = document.getElementById('apBack');
-  back.textContent = 'המשך ללוח הבקרה';
-  back.href = '/crm';
-  document.getElementById('readyActions').hidden = false;
-  document.getElementById('apFields').hidden = true;
-  document.getElementById('stateBlocked').style.display = 'block';
-}
-document.getElementById('apReveal').addEventListener('click', ()=>{
-  document.getElementById('readyActions').hidden = true;
-  document.getElementById('apFields').hidden = false;
-  document.getElementById('apFile').focus();
-});
-
-/* ================= ערעור: שליחת צילום הרישיון =================
-   הקובץ נשלח כ-data URL בגוף ה-JSON ולא כהעלאה ישירה לאחסון, מסיבה אחת:
-   ‏broker-licenses הוא דלי **פרטי** שלדפדפן אין אליו גישה בכלל. ההעלאה
-   נעשית בשרת, ב-service_role, אחרי שהוא בדק גודל, סוג ומספר רישיון.
-   ‏5MB ב-base64 הם ~6.7MB בגוף הבקשה, ולכן התקרה כאן היא 5MB על הקובץ
-   עצמו — בדיוק כמו במסד ובפונקציה. */
-let blockedLicense = '';
-// ‏true אחרי שהחשבון נפתח עם רישיון שעוד לא אושר: הצילום נשלח מחשבון קיים,
-// ומסך הסיום מוביל לאיזור הסוכנים ולא לדף הבית.
-let accountOpened = false;
-
-function showAppealSentForAccount(){
-  const btn = document.getElementById('appealSentBtn');
-  btn.textContent = 'מעבר לאיזור הסוכנים';
-  btn.href = '/crm';
-  document.getElementById('stateAppealSent').style.display = 'block';
-}
-const MAX_APPEAL_BYTES = 5 * 1024 * 1024;
-
-const readAsDataUrl = (file) => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload  = () => resolve(reader.result);
-  reader.onerror = () => reject(reader.error);
-  reader.readAsDataURL(file);
-});
-
-document.getElementById('apBack').addEventListener('click', (e)=>{
-  if (accountOpened) return;       // הקישור מוביל ל-/crm
-  e.preventDefault();
-  document.getElementById('stateBlocked').style.display = 'none';
-  document.getElementById('stateForm').style.display = 'block';
-  lastLicenseAsked = '';           // כדי שתיקון המספר ייבדק מחדש ב-blur
-  licenseInput.focus();
-});
-
-document.getElementById('apSubmit').addEventListener('click', async ()=>{
-  const name  = document.getElementById('apName').value.trim();
-  const email = document.getElementById('apEmail').value.trim();
-  const phone = document.getElementById('apPhone').value.trim();
-  const note  = document.getElementById('apNote').value.trim();
-  const file  = document.getElementById('apFile').files[0];
-  const fb    = document.getElementById('apFeedback');
-  const btn   = document.getElementById('apSubmit');
-
-  const fail = (msg) => { fb.style.color = 'var(--red)'; fb.textContent = msg; };
-
-  if (!name || !email) return fail('נא למלא שם מלא ואימייל');
-  if (!file)           return fail('נא לצרף צילום של הרישיון');
-  if (file.size > MAX_APPEAL_BYTES) return fail('הקובץ גדול מ-5MB. אפשר לצלם מחדש או לדחוס.');
-
-  btn.disabled = true; btn.textContent = 'שולח…'; fb.textContent = '';
-  try{
-    const res = await fetch(LICENSE_APPEAL_URL, {
-      method:'POST', headers: FN_HEADERS,
-      body: JSON.stringify({
-        action: 'submit',
-        license_number: blockedLicense,
-        applicant_name: name,
-        applicant_email: email,
-        applicant_phone: phone || null,
-        note: note || null,
-        source: 'agency-signup',
-        document: await readAsDataUrl(file),
-      }),
-    });
-    const data = await res.json();
-
-    // ‏already_pending ו-already_approved אינם כישלון — הם התשובה, ולכן הם
-    // מגיעים לאותו מסך סיום עם הטקסט שהשרת החזיר.
-    if (data.status === 'received' || data.status === 'already_pending' || data.status === 'already_approved'){
-      document.getElementById('appealSentMsg').textContent = data.detail || '';
-      document.getElementById('stateBlocked').style.display = 'none';
-      if (accountOpened) showAppealSentForAccount();
-      else document.getElementById('stateAppealSent').style.display = 'block';
-      window.scrollTo(0,0);
-      return;
-    }
-
-    fail((window.FriendlyError ? FriendlyError.text(data.detail || data.error || '') : data.detail || data.error || ''));
-    btn.disabled = false; btn.textContent = 'שליחת הצילום לבדיקה';
-  } catch(err){
-    console.error(err);
-    fail('שגיאת רשת - נסו שוב');
-    btn.disabled = false; btn.textContent = 'שליחת הצילום לבדיקה';
-  }
-});
 </script>
 </body>
 </html>

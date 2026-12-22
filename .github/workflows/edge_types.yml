@@ -37,15 +37,21 @@ on:
       - "scripts/meta_lead_alert_test.ts"
       - "scripts/wa_url_guard_test.ts"
       - "scripts/wa_forward_test.ts"
+      - "scripts/login_welcome_test.ts"
       - "scripts/lead_dedupe_test.ts"
       - "scripts/paused_launch_test.ts"
       - "scripts/google_channel_sync_test.ts"
       - "scripts/lead_source_test.ts"
       - "scripts/ops_question_test.ts"
       - "scripts/board_listings_test.ts"
+      - "scripts/location_point_test.ts"
       - "scripts/street_alias_test.ts"
       - "scripts/plan_model_test.ts"
       - "scripts/tour_shots_test.ts"
+      - "scripts/tour_narration_test.ts"
+      - "scripts/tour_narration_mix_test.mjs"
+      - "scripts/tour_capture/capture.mjs"
+      - "scripts/tour_capture/music-bed.mp3"
       - "scripts/fixtures/tour_shots_apt19.json"
       - ".github/workflows/edge_types.yml"
   push:
@@ -73,15 +79,21 @@ on:
       - "scripts/meta_lead_alert_test.ts"
       - "scripts/wa_url_guard_test.ts"
       - "scripts/wa_forward_test.ts"
+      - "scripts/login_welcome_test.ts"
       - "scripts/lead_dedupe_test.ts"
       - "scripts/paused_launch_test.ts"
       - "scripts/google_channel_sync_test.ts"
       - "scripts/lead_source_test.ts"
       - "scripts/ops_question_test.ts"
       - "scripts/board_listings_test.ts"
+      - "scripts/location_point_test.ts"
       - "scripts/street_alias_test.ts"
       - "scripts/plan_model_test.ts"
       - "scripts/tour_shots_test.ts"
+      - "scripts/tour_narration_test.ts"
+      - "scripts/tour_narration_mix_test.mjs"
+      - "scripts/tour_capture/capture.mjs"
+      - "scripts/tour_capture/music-bed.mp3"
       - "scripts/fixtures/tour_shots_apt19.json"
       - ".github/workflows/edge_types.yml"
   workflow_dispatch:
@@ -128,6 +140,10 @@ jobs:
 
       - name: מודעות יד2 ומדלן בחיפוש של גבריאלה
         run: node --experimental-strip-types scripts/board_listings_test.ts
+
+      # מיקום (Pin) מוואטסאפ → גוש/חלקה, כתובת ועיר, בלי לנחש (location-point.ts)
+      - name: מיקום שנשלח לגבריאלה
+        run: node --experimental-strip-types scripts/location_point_test.ts
 
       # קק״ל בעפולה → קרן קיימת לישראל, בלי לדרוס כינוי של עיר אחרת.
       - name: כינוי רחוב קק״ל בעפולה
@@ -210,6 +226,9 @@ jobs:
       - name: קישור קצר בהודעה שהסוכן/ת מעביר/ה
         run: node --experimental-strip-types scripts/wa_forward_test.ts
 
+      - name: הודעת הפתיחה של גבריאלה אחרי אימות כניסה
+        run: node --experimental-strip-types scripts/login_welcome_test.ts
+
       # אידמפוטנטיות של טופס מטא וכפילות לפי טלפון. בלי מסד ובלי רשת.
       - name: כפילות ליד ממטא ומהרשתות
         run: node --experimental-strip-types scripts/lead_dedupe_test.ts
@@ -241,3 +260,9 @@ jobs:
       # מתכנן הצילומים של חבילת הסיורים, מול הפיילוט של דירה 19 (docs/virtual-tour-360.md)
       - name: מתכנן הצילומים לסיור 360
         run: node --experimental-strip-types scripts/tour_shots_test.ts
+
+      # שלב 5: הקריינות מהמודל, והערבוב עם המוזיקה ב-ffmpeg (מדלג כשאין ffmpeg)
+      - name: קריינות לסיור 360
+        run: |
+          node --experimental-strip-types scripts/tour_narration_test.ts
+          node scripts/tour_narration_mix_test.mjs

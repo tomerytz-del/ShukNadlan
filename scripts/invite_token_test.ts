@@ -53,6 +53,19 @@ v = classifyInvite(inv(), mem(), "", now);
 check("חשבון בלי מייל = לא תואם", v.kind === "mismatch", v);
 v = classifyInvite(inv({ contact: "dana@gmail.co" }), mem(), "dana@gmail.com", now);
 check("קרוב אינו תואם (gmail.co)", v.kind === "mismatch", v);
+// כניסה עם הנייד (‏phone_signin_join_target): ההוכחה מהנייד מחליפה את השוואת הכתובת, ורק אותה
+v = classifyInvite(inv(), mem(), "", now, "m-1");
+check("נייד מוכח לכרטיס, חשבון בלי מייל: משייכים", v.kind === "bind" && v.member_id === "m-1" && v.invite_id === "inv-1", v);
+v = classifyInvite(inv(), mem(), "", now, "m-2");
+check("נייד מוכח לכרטיס אחר: לא משייכים", v.kind === "mismatch", v);
+v = classifyInvite(inv({ expires_at: "2026-12-19T09:59:59Z" }), mem(), "", now, "m-1");
+check("נייד מוכח, הזמנה שפגה: expired", v.kind === "invalid" && v.reason === "expired", v);
+v = classifyInvite(inv({ status: "revoked" }), mem(), "", now, "m-1");
+check("נייד מוכח, הזמנה שבוטלה: revoked", v.kind === "invalid" && v.reason === "revoked", v);
+v = classifyInvite(inv(), mem({ user_id: "u-9" }), "", now, "m-1");
+check("נייד מוכח, הכרטיס כבר מחובר: used", v.kind === "invalid" && v.reason === "used", v);
+v = classifyInvite(inv({ agency_id: "ag-2" }), mem(), "", now, "m-1");
+check("נייד מוכח, הזמנה ממשרד אחר: not_found", v.kind === "invalid" && v.reason === "not_found", v);
 // טוקן שבוטל
 v = classifyInvite(inv({ status: "revoked" }), null, "dana@gmail.com", now);
 check("טוקן שבוטל (והכרטיס נמחק): revoked, אין כרטיס ממתין", v.kind === "invalid" && v.reason === "revoked" && v.card_waiting === false, v);
@@ -85,14 +98,25 @@ check("אי-התאמה: בקשת שיוך, לא שיוך ולא כתיבה על 
 check("אי-התאמה: דחייה קודמת אינה פותחת בקשה חדשה",
   mm.indexOf("mismatch_rejected") > 0 && mm.indexOf("mismatch_rejected") < mm.indexOf("openClaim("));
 const decide = ja.slice(ja.indexOf('if (action === "decide")'), ja.indexOf('if (action === "set_tier")'));
+// האישור עצמו ב-approveClaim / bindClaim, משותף למנהל/ת (decide) ולנייד (approveByPhone).
+const approveFn = ja.slice(ja.indexOf("async function approveClaim("), ja.indexOf("async function bindClaim("));
+const bindClaimFn = ja.slice(ja.indexOf("async function bindClaim("), ja.indexOf("async function claimPhoneHint("));
+const byPhoneFn = ja.slice(ja.indexOf("async function approveByPhone("), ja.indexOf("try {", ja.indexOf("async function approveByPhone(")));
+check("decide ואישור מהנייד עוברים דרך approveClaim",
+  /approveClaim\(claim, caller\.id\)/.test(decide) && /approveClaim\(claim, null\)/.test(byPhoneFn));
+check("approveClaim תופסת את הבקשה בעדכון מותנה ומחזירה ל-pending בכשל",
+  /\.eq\("status", "pending"\)\.select\("id"\)/.test(approveFn) && /status: "pending"/.test(approveFn));
 check("decide: רישיון מהבקשה נבדק לפי כתובת המבקש/ת ונכתב באותו update עם user_id",
-  /claim\.claim_email\)/.test(decide) && !/fillMissingProfile\(/.test(decide)
-  && /\.update\(\{ \.\.\.patchLicense, user_id: claim\.user_id/.test(decide));
-check("decide: כרטיס עם רישיון אחר - license_mismatch", /license_mismatch/.test(decide));
+  /claim\.claim_email\)/.test(bindClaimFn) && !/fillMissingProfile\(/.test(bindClaimFn)
+  && /\.update\(\{ \.\.\.patchLicense, user_id: claim\.user_id/.test(bindClaimFn));
+check("decide: כרטיס עם רישיון אחר - license_mismatch", /license_mismatch/.test(bindClaimFn));
+check("אישור מהנייד משייך רק כרטיס ממתין, בעדכון עצמו",
+  /pendingCardOnly: decidedBy === null/.test(approveFn)
+  && /if \(pendingCardOnly\) upd = upd\.is\("user_id", null\)\.is\("released_at", null\)/.test(bindClaimFn));
 check("אי-התאמה: רישיון אחר מזה שעל הכרטיס נדחה", /license_mismatch/.test(mm));
 check("אי-התאמה: ביטול עצמי אינו נחשב דחייה", /\.neq\("decided_by", user\.id\)/.test(mm));
 check("אי-התאמה: 23505 עונה 'ממתין' רק כשיש בקשה ממתינה", /23505/.test(mm) && /if \(!existing\)/.test(mm));
-check("decide: אישור סוגר את שאר הבקשות לכרטיס", /\.neq\("id", claim\.id\)/.test(decide));
+check("decide: אישור סוגר את שאר הבקשות לכרטיס", /\.neq\("id", claim\.id\)/.test(bindClaimFn));
 check("חשבון בלי מייל: invite_invalid עם הסבר, לא שגיאה שה-CRM לא מכיר",
   /reason: "email_required"/.test(mm) && /email_required:\s*'/.test(readFileSync("assets/crm.js", "utf8")));
 const bindFn = ja.slice(ja.indexOf("async function bind("), ja.indexOf("function openClaim("));

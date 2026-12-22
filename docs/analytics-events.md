@@ -47,10 +47,10 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 | `pwa_install_result` | תשובת המשתמש/ת לדיאלוג ההתקנה של המערכת | `outcome`: ‏`accepted` \| `dismissed` |
 | `pwa_help_open` | נפתח הסבר ההוספה הידנית (אייפון, מק) | `mode` |
 | `pwa_installed` | הדפדפן דיווח שההתקנה הושלמה | — |
-| `profile_nudge_shown` | גיליון השלמת פרטים עלה ב-CRM (מובייל או אפליקציה), פעם בביקור | `nudge_item`: מזהה הפריט מהמדריך (`photo`, `license`, `areas`, `phone`, `property`, `logo`, `bio`, `whatsapp`, `client`, `calendar`, `prefs`, `about`, `invite`) |
-| `profile_nudge_completed_click` | לחיצה על הכפתור הראשי בגיליון, שמעבירה לשדה | `nudge_item` |
-| `profile_nudge_later` | "אעדכן אחר כך" | `nudge_item` |
-| `profile_nudge_dismissed` | סגירה ב-X, ב-Esc או בלחיצה על הרקע | `nudge_item` |
+| `profile_nudge_shown` | **הוסר.** גיליון השלמת פרטים עלה ב-CRM (מובייל או אפליקציה), פעם בביקור | `nudge_item`: מזהה הפריט מהמדריך (`photo`, `license`, `areas`, `phone`, `property`, `logo`, `bio`, `whatsapp`, `client`, `calendar`, `prefs`, `about`, `invite`) |
+| `profile_nudge_completed_click` | **הוסר.** לחיצה על הכפתור הראשי בגיליון, שמעבירה לשדה | `nudge_item` |
+| `profile_nudge_later` | **הוסר.** "אעדכן אחר כך" | `nudge_item` |
+| `profile_nudge_dismissed` | **הוסר.** סגירה ב-X, ב-Esc או בלחיצה על הרקע | `nudge_item` |
 | `crm_lead_call` | חיוג לליד מכפתור "חיוג" בכרטיס הרשימה או ב"לחזור אליהם קודם", בלי לפתוח את הכרטיס | — |
 | `crm_lead_whatsapp` | וואטסאפ לליד מאותם כפתורים | — |
 | `crm_lead_handled` | "טופל" על ליד חדש (השלב עובר ל"נוצר קשר ראשוני") | — |
@@ -58,6 +58,7 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 | `crm_home_summary` | לחיצה על שורה ב"הנה תמונת המצב שלך להיום" | `summary_item`: `leads` \| `meetings` \| `late` \| `expiring` \| `exclusive` |
 | `sign_up` | הרשמת משרד שהשרת אישר, פעם אחת, בשני המסלולים: `agency-signup.html` ו-`/crm?new_agency=1` (‏`create-own-agency`) | `method`: `email` \| `google_or_crm`. `role`: `manager`. `signup_path`: `agency_signup` \| `crm_new_agency` \| `crm_adopted_agency`. `event_id`. בלי אימייל, טלפון או שם |
 | `engaged_10s` | הדף היה גלוי 10 שניות מצטברות, פעם אחת בטעינה. הקוד רץ רק ב-`/agency-signup` (גם אם הסקריפט נטען במקום אחר הוא יוצא מיד) | `page_path`: הנתיב בלי סיומת ובלי שאילתה (`/agency-signup`). בלי שם, טלפון, אימייל או פרמטר מהכתובת |
+| `onboarding_step` | צעד במשפך ההצטרפות של יועצי נדל״ן, אירוע אחד לכל הצעדים (`agency-signup.html` ו-`assets/crm.js`, ‏`onbStep`) | `step`: `signup_start` (מגע ראשון בטופס, או פתיחת טופס המשרד במסלול Google) \| `signup_account` (מעבר ממסך 1 למסך 2 ב-`agency-signup.html`) \| `license_checked` \| `gabriela_screen` (מסך האימות כצעד 3 מתוך 3, אחרי פתיחת משרד) \| `signup_login_done` (נחיתה ראשונה בדשבורד אחרי פתיחת משרד) \| `invite_sent` \| `invite_opened` \| `invite_phone_sent` (לחיצה על "אישור מהנייד בוואטסאפ" במסך הבקשה הממתינה) \| `invite_joined`. `result`: ב-`license_checked` הסטטוס מהשרת (`verified` \| `manual` \| `not_found` \| `inactive` \| `unverified`), ב-`invite_sent` הערוצים (`both` \| `whatsapp` \| `email` \| `none`), וב-`invite_joined` ‏`phone` כשהבקשה אושרה מהנייד. `signup_path`. `page_type`. בלי אימייל, טלפון, שם או מספר רישיון |
 
 `sign_up` נדחף מ-`agency-signup.html` רק אחרי `res.ok && data.success`, פעם אחת
 בטעינה. הדף אינו טוען את `events.js`, ולכן כש-`shukTrack` אינו קיים אותה
@@ -80,6 +81,13 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 ב-`docs/gtm-ads-meta-import.json` וממתינים לייבוא ולפרסום (‏`gtm/README.md`, "המחזור השישי").
 עד אז `sign_up` נשאר ב-`PENDING_GTM_EVENTS`. ‏`signup_path` הוא פרמטר מותאם, ולכן צריך
 רישום כמימד מותאם ב-GA4 כדי להופיע בדוחות.
+
+**`onboarding_step` (21.12.2026, `docs/onboarding-redesign.md`):** אירוע אחד עם `step`, כדי
+שהמשפך כולו יעבור בטריגר ותגית אחת (`docs/gtm-onboarding-funnel-import.json`) ויורכב ב-GA4
+מהפרמטר. הצעדים שקורים בשרת - הודעה ראשונה לגבריאלה ונכס ראשון באוויר - אינם נדחפים
+מהדפדפן ונמדדים בשאילתה (`docs/onboarding-redesign.md`, "קו הבסיס"). עד הייבוא והפרסום
+`onboarding_step` נשאר ב-`PENDING_GTM_EVENTS`, ו-`step` ו-`result` צריכים רישום כמימדים
+מותאמים ב-GA4.
 
 `engaged_10s` נדחף מ-`assets/engaged-10s.js` (‏`defer` ב-`agency-signup.html`,
 אחרי קטע ה-GTM). השעון רץ רק כשהדף גלוי: `document.hidden` עוצר אותו, והזמן
@@ -106,8 +114,9 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 אבל אינם נדרכים, כי אינם דוחפים אף אחד משני האירועים. אירוע שנדחף בלי בקשה שקדמה לו
 מקבל UUID חדש (‏`ShukVisitAttr.eventId()`). ‏`shukTrack` לעולם אינו זורק.
 
-הגיליון ב-CRM (`assets/crm-profile-nudge.js`) דוחף את ארבעת אירועי
-`profile_nudge_*`. הדף אינו טוען את `events.js` (סוכן/ת שפונה ללקוח/ה
+הגיליון ב-CRM (`assets/crm-profile-nudge.js`, הוסר 21.12.2026) דחף את ארבעת אירועי
+`profile_nudge_*`. הגיליון ירד עם כרטיס "הצעד הבא", והטריגרים שלהם ממתינים למחיקה
+ב-GTM (‏`RETIRED_GTM_EVENTS` ב-`check_gtm_container.py`). הדף אינו טוען את `events.js` (סוכן/ת שפונה ללקוח/ה
 שלו/ה אינה פנייה של גולש/ת), ולכן כש-`shukTrack` אינו קיים אותה דחיפה
 יוצאת ישר ל-`dataLayer`, עם `event`, `page_type` ו-`nudge_item`. אין
 באירוע שם, טלפון או מספר רישיון - רק מזהה הפריט החסר.

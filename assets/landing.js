@@ -32,8 +32,40 @@
       e.preventDefault();
       var banner = document.getElementById("buyerBanner");
       var start = document.getElementById("buyerStartBtn");
-      if (banner && banner.scrollIntoView) banner.scrollIntoView({ behavior: "smooth", block: "center" });
+      /* דף השכרה פותח את ההתראה על "להשכרה". דף מכירה נשאר על "לקנייה". */
+      var path = location.pathname || "";
+      try { path = decodeURIComponent(path); } catch (err) { /* נשאר כמו שהוא */ }
+      /* ‏הסוג והעיר של הדף (‏ShukSilo), ואם הסרגל כבר הוחלף להשכרה - הבחירה שלו.
+         בלי ShukSilo (דף נחיתה אחר) נשאר הזיהוי לפי הנתיב. */
+      var page = window.ShukSilo && window.ShukSilo.pageOf ? window.ShukSilo.pageOf(location.pathname) : null;
+      var now = window.ListingExplorer && window.ListingExplorer.current ? window.ListingExplorer.current() : null;
+      var want = now && now.deal ? now.deal : page ? (page.deal === "rent" ? "rent" : "sale") : (/\/דירות-להשכרה\/?$/.test(path) ? "rent" : "");
+      var isCm = page && page.category === "commercial";
+      var dealBtn = want && !isCm ? document.querySelector('#buyDealToggle button[data-buy-deal="' + want + '"]') : null;
+      if (dealBtn && !dealBtn.classList.contains("active")) dealBtn.click();
+      /* העיר של הדף: buyer-banner.js קורא את data-city, ואם הבורר כבר נבנה - בוחרים בו */
+      var city = now && now.city ? now.city : page && !page.names ? page.cityName : "";
+      /* בלי עיר (כל היישובים) - גם הבחירה הקודמת יורדת */
+      if (banner && !city) banner.removeAttribute("data-city");
+      if (city && banner) {
+        banner.setAttribute("data-city", city);
+        var citySel = document.getElementById("buyCity");
+        var has = citySel && Array.prototype.some.call(citySel.options, function (o) { return o.value === city; });
+        if (has && citySel.value !== city) {
+          citySel.value = city;
+          citySel.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      }
       if (start && start.getAttribute("aria-expanded") !== "true") start.click();
+      /* אחרי שהאשף נפתח: השלב הראשון ("מה מחפשים") מתחת לכותרת, ולא הבאנר במרכז המסך -
+         שם השלבים נשארו מתחת לפס הדביק ולרצועת העוגיות. ‏scroll-margin-top ב-landing.css */
+      var wizard = document.getElementById("buyerWizard");
+      var target = wizard && wizard.offsetParent !== null ? wizard : banner;
+      if (target && target.scrollIntoView) {
+        var go = function () { target.scrollIntoView({ behavior: "smooth", block: "start" }); };
+        if (window.requestAnimationFrame) window.requestAnimationFrame(function () { window.requestAnimationFrame(go); });
+        else go();
+      }
       if (window.shukTrack) window.shukTrack("search_submit", { result_count: resultCount(alertBtn), landing_action: "alert" });
       return;
     }

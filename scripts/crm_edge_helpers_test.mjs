@@ -487,3 +487,60 @@ test('קישור עמוק עם מזהה לא תקין או לקוח/ה שאינ�
   assert.equal(missing.ctx.els.clientSearch.value, 'x');
   assert.deepEqual(missing.ctx.calls, []);
 });
+
+/* ---------- אזורי הפעילות בפרופיל (22.12.2026) ----------
+   הבורר נטען בעצלתיים. כשהוא לא היה מוכן הכרטיס נשאר ריק, ושמירה מחקה את האזורים. */
+const areasSrc = grab(/let pfAreaPicker = null;[\s\S]*?function selectedMarkets\(\)\{[\s\S]*?\n\}/, 'renderMarketChoices');
+function areasEnv(reads){
+  return new Function('reads', `
+    let brAreaPicker = {}; let AreaPicker; const sets = []; const host = { addEventListener(){}, textContent:'' };
+    const currentAgent = { id:'a', role:'agent' };
+    const document = { getElementById: () => host };
+    const renderProfilePreview = () => {}, renderBrAreas = () => {}, guessMarketsFromText = () => [];
+    const loadAgencyAreaDefaults = async () => ({});
+    const loadAgentMarkets = async () => reads.shift();
+    ${areasSrc}
+    return { sets, host, currentAgent, loadPfAreas, mountAreaPickers, selectedMarkets, hasPicker: () => !!pfAreaPicker,
+      arrive(){ AreaPicker = { mount: () => ({ set: v => sets.push(v), read: () => sets.at(-1) }) }; } };
+  `)(reads);
+}
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+test('בורר האזורים מצויר גם כשהקובץ שלו מגיע אחרי הפרופיל, ופעם אחת בלבד', async () => {
+  const env = areasEnv([['afula-emek']]);
+  await env.loadPfAreas(env.currentAgent);
+  assert.equal(env.hasPicker(), false);
+  env.arrive();
+  env.mountAreaPickers();
+  env.mountAreaPickers();
+  assert.equal(env.sets.length, 1);
+  assert.deepEqual(env.selectedMarkets(), ['afula-emek']);
+});
+
+test('אין בורר (ולכן אין שמירה של אזורים) לפני שהקריאה הצליחה, ופתיחת המסך מנסה שוב', async () => {
+  const env = areasEnv([null, ['haifa']]);
+  env.arrive();
+  await env.loadPfAreas(env.currentAgent);
+  assert.equal(env.hasPicker(), false);
+  assert.match(env.host.textContent, /לא נטענו/);
+  env.mountAreaPickers();
+  assert.equal(env.hasPicker(), false);
+  await tick();
+  assert.deepEqual(env.selectedMarkets(), ['haifa']);
+});
+
+test('"ביטול השינויים" מחזיר את האזורים מיד, בלי קריאה נוספת', async () => {
+  const env = areasEnv([['haifa']]);
+  env.arrive();
+  await env.loadPfAreas(env.currentAgent);
+  env.sets.push({ markets: ['other'] });
+  env.loadPfAreas(env.currentAgent);
+  assert.deepEqual(env.selectedMarkets(), ['haifa']);
+});
+
+test('השמירה נוגעת באזורים רק כשיש בורר', () => {
+  assert.ok(src.includes('const savePfAreas = !!pfAreaPicker;'));
+  assert.ok(src.includes('...(savePfAreas ? { service_area: serviceArea || null } : {})'));
+  assert.match(src, /if \(savePfAreas\)\{\s*const scope = pfAreaPicker\.read\(\)\.kind;/);
+  assert.match(src, /if \(!agencyAreaDefaultsOk\)\{ areasLoadFailed\('brAreas'\); return; \}/);
+});

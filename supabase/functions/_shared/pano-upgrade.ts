@@ -16,6 +16,7 @@
 //   * הנוף מהחלון לפי העיר. נוף שלא כתוב מקבל ים, גם בעפולה.
 // ============================================================================
 import type { Shot } from "./tour-shots.ts";
+import type { Wall } from "./plan-model.ts";
 import { logAiUsage, openaiRow } from "./ai-usage.ts";
 
 export const UPGRADE_MODEL = "gpt-image-2";
@@ -26,17 +27,20 @@ const OPENAI_TIMEOUT_MS = 120_000;
 
 /** סוג החלל לפי מזהה הנקודה (tour-shots.ts, IDS): bed2, hall_2 → bed, hall */
 const ROOMS: Record<string, { name: string; look: string; outdoor?: boolean }> = {
-  living: { name: "living room", look: "soft fabric sofa, textured off-white walls, sheer curtains on the existing windows" },
+  living: { name: "living room", look: "soft fabric sofa, textured off-white walls" },
   kitchen: { name: "open-plan kitchen", look: "matte kitchen cabinets with a stone countertop" },
   hall: { name: "entrance hallway", look: "off-white textured walls, interior doors in the colour of the render" },
   wing: { name: "bedroom-wing corridor", look: "off-white textured walls, interior doors in the colour of the render" },
   mamad: { name: "reinforced safe room used as a study", look: "off-white walls, a heavy steel blast window" },
   bed: { name: "bedroom", look: "soft bedding, textured off-white walls" },
   master: { name: "master bedroom", look: "soft linen bedding, textured off-white walls" },
-  bath: { name: "family bathroom", look: "porcelain wall tiles, white sanitary ware, matte black fixtures" },
-  mbath: { name: "en-suite shower room", look: "porcelain wall tiles, glass shower screen, white sanitary ware" },
-  wc: { name: "guest toilet", look: "porcelain tiles, white toilet and small basin" },
-  laundry: { name: "laundry room", look: "simple white cabinets" },
+  // בלי כלים סניטריים בתיאור: אלה מהעובדות (shot.fx). "white toilet and small basin" הוסיף כיור ומראה לשירותים שיש בהם
+  // רק אסלה, ו"white sanitary ware" מילא חדר רחצה ריק (21.12.2026)
+  bath: { name: "family bathroom", look: "porcelain wall tiles, matte black taps" },
+  mbath: { name: "en-suite shower room", look: "porcelain wall tiles, matte black taps" },
+  wc: { name: "guest toilet", look: "porcelain tiles" },
+  // בלי ארונות בתיאור: חדר כביסה ריק במודל (fx), והעובדות אומרות "השאר ריק" - שתי הוראות סותרות
+  laundry: { name: "laundry room", look: "plain off-white walls" },
   // בלי "מעקה" בתיאור: מרפסת שירות סגורה בקירות קיבלה ממנו מעקה ונוף בקיר (19.12.2026). המעקה, כשיש, מגיע מהעובדות (openings.r)
   balcony: { name: "apartment balcony", look: "the floor, walls and any railing exactly as in the render", outdoor: true },
   service: { name: "small open-air utility balcony", look: "plain walls exactly as in the render", outdoor: true },
@@ -56,11 +60,55 @@ export function roomOf(shotId: string): string {
 
 /** החללים הרטובים: כיור עם מראה (BUILD.sink ב-plan3d.js) וחיפוי קרמיקה (wetTiles), שהשדרוג נותן לו פוגות */
 const WET_ROOMS = new Set(["bath", "mbath", "wc"]);
+/** בדיקת הנוף (view) אינה חלה על חדר רטוב: החיפוי שהפרומפט מבקש ("porcelain wall tiles") הוא מרקם על קיר שהיה
+ *  חלק ברינדור, והבדיקה סופרת אותו כנוף. בריצה 12 (21.12.2026) חדר רחצה נאמן סומן בשני הניסיונות (141 ו-208), ובריצה
+ *  11 עבר ב-119. מה שנשאר עליו: ציון הקווים, ובדיקת הפתחים מבחוץ (שאינה בודקת פתח אל חדר רטוב, מאותה סיבה).
+ *  חלון במקום מראה כבר לא נתפס כאן: מאז envRoom (#1687) המראות נשארו מראות בכל הריצות */
+export const viewChecked = (shotId: string) => !WET_ROOMS.has(roomOf(shotId));
 
 /** מה שיש בחלל לפי המודל, במילים. בכל ניסיון (הניסוי: הפך 53% ל-78% ברחצה).
  *  `shots` - כל הנקודות של העבודה: מהן נאמר מה רואים דרך כל פתח (shot.links). בלי זה חדר הכביסה קיבל מעקה ונוף
  *  בפתח למרפסת השירות, שבמודל סגורה בקירות (19.12.2026) */
-type NoteShot = Pick<Shot, "id" | "openings" | "links">;
+type NoteShot = Pick<Shot, "id" | "openings" | "links" | "fx"> & { room?: string; space?: number };
+/** שתי נקודות באותו חלל (ולכן עם אותו fx). בעבודה בלי space - לפי room, שמכסה רק חלל של חדר אחד */
+const sameSpace = (a: NoteShot, b: NoteShot) =>
+  a.id !== b.id && (a.space !== undefined && b.space !== undefined ? a.space === b.space : !!a.room && a.room === b.room);
+
+/** furniture[0] במודל, במילים. מה שאינו כאן (שטיח, דמות) אינו נאמר */
+const FX_NAMES: Record<string, [string, string]> = {
+  bed2: ["double bed", "double beds"], bed1: ["single bed", "single beds"], sofa: ["sofa", "sofas"], arm: ["armchair", "armchairs"],
+  coffee: ["coffee table", "coffee tables"], coffeeR: ["round coffee table", "round coffee tables"], table: ["dining table", "dining tables"],
+  chair: ["chair", "chairs"], wardrobe: ["wardrobe", "wardrobes"], desk: ["desk", "desks"], tv: ["TV unit", "TV units"],
+  island: ["kitchen island", "kitchen islands"], kitchen: ["run of kitchen cabinets", "runs of kitchen cabinets"],
+  plant: ["potted plant", "potted plants"], lamp: ["floor lamp", "floor lamps"], tub: ["bathtub", "bathtubs"],
+  toilet: ["toilet", "toilets"], sink: ["basin with a vanity", "basins with vanities"], shower: ["shower", "showers"],
+  osofa: ["outdoor sofa", "outdoor sofas"], otable: ["outdoor table", "outdoor tables"], ochair: ["outdoor chair", "outdoor chairs"],
+  lounger: ["sun lounger", "sun loungers"], planter: ["planter", "planters"], pool: ["swimming pool", "swimming pools"],
+};
+/** הריהוט במילים ("one desk, 2 chairs"), "" לחלל ריק, ו-undefined לעבודה ישנה (בלי fx) */
+function fxList(fx: string[] | undefined): string | undefined {
+  if (!fx) return undefined;
+  const n = new Map<string, number>();
+  for (const t of fx) if (FX_NAMES[t]) n.set(t, (n.get(t) ?? 0) + 1);
+  return [...n].map(([t, k]) => `${k === 1 ? "one" : k} ${FX_NAMES[t][k === 1 ? 0 : 1]}`).join(", ");
+}
+/** מה יש בחלל, או שהוא ריק. בעבודה ישנה (בלי fx) לא אומרים כלום.
+ *  `part` - החלל מצולם מכמה נקודות, ומכאן רואים רק חלק ממנו: הנקודה במסדרון של "סלון, אוכל ומטבח" קיבלה "הריהוט
+ *  כאן הוא בדיוק: ספה, אי, שולחן אוכל", והשדרוג הכניס פינת אוכל ומטבח לפתחי חדרי השינה (ריצה 11, 21.12.2026) */
+function furnitureNote(fx: string[] | undefined, part = false): string {
+  const list = fxList(fx);
+  if (list === undefined) return "";
+  if (part && list) return `This is one part of a larger space that contains at most: ${list}. From this point only some of it, or none of it, is in view: keep exactly the items visible in the render, and never add any of the others to this part or to the rooms beyond its openings.`;
+  if (!list) return "This room is EMPTY in the render: no furniture, no toilet, no basin, no mirror, no bath or shower and no appliance - keep it empty.";
+  return `The furniture and fixtures in this room are exactly: ${list}. Do not add any other furniture, fixture, appliance or mirror.`;
+}
+/** מה יש בחלל שמעבר לפתח. בלי זה המסדרון בפנטהאוז קיבל פינת אוכל ומטבח במקום חדר שינה עם שולחן כתיבה, וסלון
+ *  במקום חדר שינה (ריצה 11, 21.12.2026): השם לבדו ("the bedroom") לא עצר את המודל. חלל ריק אינו מתואר כריק:
+ *  מסדרון ריק מוביל לחדרים הלאה, ורואים אותם דרכו */
+function beyondNote(fx: string[] | undefined): string {
+  return fxList(fx) ? `with ${fxList(fx)}` : "";
+}
+const BEYOND_RULE = "Each room seen through an opening keeps exactly the furniture shown in the render (and listed for it, where listed): never turn it into a different kind of room, and never add kitchen, dining, living or bedroom furniture where the render has none.";
 
 /** חלל שאין ממנו מבט החוצה: בלי חלון, בלי הזזה, ובחלל פתוח גם בלי מעקה (r === 0; עבודה ישנה בלי r - לא ידוע,
  *  ולכן לא). הכלל האחד ל-roomNotes (מה אומרים למודל) ול-doorWindows (מה בודקים בתמונה) */
@@ -84,8 +132,15 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
     // הקירות שם חלקים כמו ברינדור: בלי זה המודל נתן לקיר שמעבר לפתח טיח מחוספס ואור שמש, ובדיקת הפתחים (door)
     // סימנה את חדר הכביסה בשתי ריצות (103 ו-80, 20.12.2026)
     const plain = "its walls stay plain, smooth and evenly lit exactly as in the render, with no added texture, pattern, sun patch or object";
-    const what = ROOMS[kind].outdoor ? `it is enclosed by solid walls: no railing and no view, only open sky above; ${plain}` : `it has no window: only its solid walls are visible, no view; ${plain}`;
-    next.push(`the ${ROOMS[kind].name}${closed ? ` (${what})` : ""}`);
+    const what = ROOMS[kind].outdoor ? `it is enclosed by full-height solid walls: no railing, no horizon, no buildings and no landscape - through the doorway you see only its plain walls, and sky only straight up above them; ${plain}` : `it has no window: only its solid walls are visible, no view; ${plain}`;
+    // חלל שמצולם מכמה נקודות (סלון עם מסדרון): מהפתח רואים רק חלק ממנו, ורשימת כל הריהוט שלו הייתה מזמינה מטבח
+    // בפתח של חדר שינה. רק השם, והכלל שאחרי הרשימה
+    const parted = shots.some((t) => sameSpace(t, to));
+    // מרפסת עם מעקה מעבר לדלת רגילה: זה ה"גבול הפתוח" שהכלל בראש הפרומפט מתיר בו נוף. בלי זה "פתח אינו חלון" היה מוחק אותו
+    const open = !closed && ROOMS[kind].outdoor && (to.openings.r || 0) > 0
+      ? "it is open-air with a railing along its open edge; the outside view is beyond that railing" : "";
+    const notes = [parted ? "" : beyondNote(to.fx), closed ? what : open].filter(Boolean).join("; ");
+    next.push(`the ${ROOMS[kind].name}${notes ? ` (${notes})` : ""}`);
   }
   // חלל פתוח: האם יש מעקה על הגבול. בלי r (עבודה ישנה) - לא אומרים דבר
   const out = ROOMS[me].outdoor && o.r !== undefined
@@ -99,8 +154,11 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
     o.s ? `It has ${count(o.s, "glass sliding door", "glass sliding doors")}.` : "",
     o.d ? `It has ${count(o.d, "door or doorway", "doors or doorways")}; through a doorway the next room stays as it is in the render.` : "",
     next.length ? `Through its doors and openings you see: ${next.join("; ")}.` : "",
+    next.length && shots.some((t) => t.fx) ? BEYOND_RULE : "",
     "Every other wall area is a solid wall, also at the left and right edges of the panorama.",
-    WET_ROOMS.has(me)
+    furnitureNote(shot.fx, shots.some((t) => sameSpace(t, shot))),
+    // המראה רק מעל כיור שקיים: בעבודה ישנה (בלי fx) כמו קודם
+    WET_ROOMS.has(me) && (!shot.fx || shot.fx.includes("sink"))
       ? "The rectangle above the basin is a MIRROR: it stays a mirror with a soft reflection of this same room, never a window and never a view outside; a cabinet stays a cabinet."
       : "A mirror stays a mirror, a cabinet stays a cabinet; nothing becomes a window or an opening.",
   ];
@@ -108,6 +166,8 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
 }
 
 export type DoorWindow = { yaw: number; half: number; top: number; bot: number };
+/** גובה המצלמה בפנורמה (EYE_H ב-plan3d.js) */
+const EYE_CM = 148;
 
 /** בדיקת הפתחים של העובד (line-score.js, door): היכן בפנורמה הפתחים של הנקודה אל חלל עיוור (blind). במעלות:
  *  yaw כמו ShotLink.yaw (0 = מעלה התוכנית, כמו lon ב-pano של plan3d.js), חצי רוחב של 40 ס"מ, ומ-55 ס"מ מעל גובה
@@ -130,6 +190,41 @@ export function doorWindows(shot: NoteShot & Pick<Shot, "x" | "y">, shots: NoteS
   });
 }
 
+/** בדיקת הקווים של העובד (line-score.js, score) במרפסת: היכן בפנורמה רואים מעבר למעקה. במעלות, באותו מבנה כמו
+ *  DoorWindow: לכל נקודה על מעקה שנראה מהנקודה (כל 10 ס"מ), מהאופק ועד הרצפה שלרגלי המעקה. שם השדרוג מצייר את הנוף
+ *  שהפרומפט מבקש, וברינדור יש שם משטח הקרקע הבהיר של הצופה ולא שמיים, ולכן ההחרגה של השמיים אינה חלה עליו: כל קו בנוף
+ *  נספר "בלי מקור", ומרפסת נאמנה של דירה 19 קיבלה 66% ו-54% (ריצה 15, 22.12.2026). עם ההחרגה: 91%. ניסיון שהזיז
+ *  מסגרות של דלתות נשאר מתחת לסף (68%), כי מה שמחוץ לרצועה נבדק כרגיל.
+ *  רק בנקודה במרפסת (outdoor), ורק מעקה שאין קיר בינו לבין הנקודה: מעקה שמאחורי קיר היה מסתיר רצועה של קיר אמיתי.
+ *  פתחים בקיר אינם נחשבים - מעקה שרואים דרך דלת פשוט אינו מוחרג, וזה הכיוון הבטוח */
+export function railWindows(shot: Pick<Shot, "id" | "x" | "y">, walls: Wall[], scale: number): DoorWindow[] {
+  if (!ROOMS[roomOf(shot.id)].outdoor) return [];
+  const deg = (v: number) => v * 180 / Math.PI;
+  const seg = (w: Wall) => (w.h !== undefined ? [w.a, w.h, w.b, w.h] : [w.v ?? 0, w.a, w.v ?? 0, w.b]);
+  const solid = walls.filter((w) => w.t !== "rail").map(seg);
+  // חיתוך ממש של הקטע מהנקודה אל p עם קיר; נגיעה בקצה (מעקה שנשען על קיר) אינה חסימה
+  const blocked = (px: number, py: number) => solid.some(([ax, ay, bx, by]) => {
+    const d = (px - shot.x) * (by - ay) - (py - shot.y) * (bx - ax);
+    if (Math.abs(d) < 1e-9) return false;
+    const t = ((ax - shot.x) * (by - ay) - (ay - shot.y) * (bx - ax)) / d;
+    const u = ((ax - shot.x) * (py - shot.y) - (ay - shot.y) * (px - shot.x)) / d;
+    return t > 0.001 && t < 0.98 && u > 0.001 && u < 0.999;
+  });
+  const out: DoorWindow[] = [];
+  for (const w of walls) {
+    if (w.t !== "rail") continue;
+    const [x1, y1, x2, y2] = seg(w), len = Math.hypot(x2 - x1, y2 - y1) * scale, n = Math.max(1, Math.ceil(len / 10));
+    for (let i = 0; i <= n; i++) {
+      const px = x1 + (x2 - x1) * i / n, py = y1 + (y2 - y1) * i / n;
+      const d = Math.hypot(px - shot.x, py - shot.y) * scale;
+      if (!(d > 20) || blocked(px, py)) continue;
+      const yaw = deg(Math.atan2(px - shot.x, -(py - shot.y)));
+      out.push({ yaw: Math.round(yaw * 10) / 10, half: Math.round((deg(Math.atan(8 / d)) + 0.3) * 100) / 100, top: 1.5, bot: Math.round((-deg(Math.atan(EYE_CM / d)) - 1.5) * 10) / 10 });
+    }
+  }
+  return out;
+}
+
 export function promptFor(shotId: string, city: string, notes = ""): string {
   const r = ROOMS[roomOf(shotId)];
   return [
@@ -138,12 +233,19 @@ export function promptFor(shotId: string, city: string, notes = ""): string {
     "right edges seamlessly matching. Turn the plain CG render into a photorealistic, warm, inviting interior",
     `photograph: ${r.look}; keep the floor material and colour of the render, only make it real; soft natural daylight,`,
     "high-end real estate photography look.",
-    `Every window or opening to the outside shows ${VIEWS[city] ?? DEFAULT_VIEW}, clear blue sky - absolutely NO sea, NO lake, NO water.`,
+    // "כל פתח החוצה מראה נוף" חל גם על פתח אל מרפסת שירות סגורה, שמעליה רואים שמיים: חדר הכביסה קיבל בו נוף עירוני
+    // בכל הריצות, גם עם העובדות "בלי נוף" (ריצה 14, 21.12.2026). הנוף רק מבעד לחלון, להזזה או לגבול פתוח שבעובדות.
+    // בלי המילה "מעקה" כאן: מרפסת שירות סגורה קיבלה ממנה מעקה (19.12.2026, הבדיקה ב-tour_shots_test)
+    `Only through a real window or glass sliding door, or beyond an open edge that the facts below describe, the outside shows ${VIEWS[city] ?? DEFAULT_VIEW}, clear blue sky - absolutely NO sea, NO lake, NO water.`,
+    "A plain doorway is not a window: through it you see only the next space as it is in the render, never a city, a landscape or a horizon.",
     r.outdoor ? "" : "Where the render shows no ceiling, complete a plain white ceiling with recessed spot lights.",
     "Do not add or remove furniture, appliances or built-in elements, no people, no text or watermarks.",
     "STRICT: every wall area that is solid in the render stays a solid wall - do NOT add any window, glass, curtain,",
     "blind or opening that is not in the render, and do not move, widen or remove any existing window or door;",
-    "every door in the render stays clearly visible as a door. Curtains only on windows that already exist.",
+    // בלי וילונות: אין כאלה במודל, והתיאור של הסלון ביקש אותם - כל השדרוגים הוסיפו וילונות ומוט, וכל הבדיקות עברו
+    // (מוט מעל חלון קיים יושב על קווים קיימים). הניסוי עם Blender (21.12.2026) הראה שגם בסיס אחר לא עוצר את זה
+    "every door in the render stays clearly visible as a door. Every window and glass door stays bare exactly as in",
+    "the render: NO curtains, NO drapes, NO blinds and NO curtain rods or tracks anywhere.",
     notes ? `Facts about this room that override anything else: ${notes}` : "",
     "Output the full 2:1 equirectangular panorama.",
   ].filter(Boolean).join(" ");

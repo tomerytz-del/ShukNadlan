@@ -496,7 +496,7 @@ PUBLIC_RPC = {
                          "נכסים פעילים ועסקאות בצבירה בלבד, בלי רחוב, מספר בית, גוש "
                          "וחלקה; docs/neighborhood-pages.md",
     "neighborhood_pages_public": "ה-sitemap, דפי השווקים והמתווכים ודף הנכס - שם, עיר, "
-                                 "נתיב ומספר נכסים לכל שכונה; docs/neighborhood-pages.md",
+                                 "נתיב, מספר נכסים ודגל תוכן לכל שכונה; docs/neighborhood-pages.md",
     "agency_is_live": "ה-policy \"public read agencies\" - דף המשרד לגולש/ת אנונימי/ת; "
                       "true/false בלבד (20270216090000_license_hold.sql)",
     "instagram_feed": "הדף /instagram - נכסים פעילים שעלו לאינסטגרם, אותם פרטים "
@@ -520,14 +520,22 @@ PUBLIC_RPC = {
 # או ‏grant/revoke/truncate/set_config בגוף, מחזירים את הממצא בדרגה גבוהה -
 # כך שהרחבה של הפונקציה אינה עוברת בשקט בחסות ההצהרה.
 #
-# מה שמצדיק שורה כאן: הקורא/ת הוא קוד שרת שמחזיק רק את המפתח הציבורי, הקלט
-# מאומת בגוף, ויש תקרה נגד הצפה. בלי שלושתם - ‏revoke ולא הצהרה.
+# מה שמצדיק שורה כאן: הקורא/ת מחזיק/ה רק את המפתח הציבורי, הקלט מאומת בגוף,
+# ויש תקרה נגד הצפה - או שהכתיבה חד-פעמית ודורשת אסימון סודי, ואז אין מה
+# להציף (‏`agency_invite_preview`). בלי אלה - ‏revoke ולא הצהרה.
 PUBLIC_RPC_WRITES = {
     "record_link_click": (
         "הקישור /go/<code> (netlify/edge-functions/go-link.ts, מפתח ציבורי) - "
         "קוד ו-variant מאומתים ב-regex, תקרה של 60 לקוד ו-300 לכולם בדקה; "
         "docs/click-tracking.md",
         ("link_clicks",),
+    ),
+    "agency_invite_preview": (
+        "מסך הכניסה של מוזמן/ת לצוות (assets/crm.js, renderInvitePreview) - שם פרטי, שם "
+        "המשרד, לוגו ורמז לכתובת, רק למי שמחזיק/ה אסימון של 24 בתים אקראיים. הכתיבה היא "
+        "opened_at בלבד, פעם אחת להזמנה, ולכן אין מה להציף; 20280518090000, "
+        "docs/agent-invitations.md",
+        ("agency_invitations",),
     ),
 }
 

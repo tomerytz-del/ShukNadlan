@@ -178,7 +178,7 @@ function renderClosuresAdmin(){
         : (r.account_kind === 'developer' ? `פרויקטים ${Number(s.projects) || 0}` : (s.kind ? 'תחום: ' + ((typeof PRO_TYPE_LABELS !== 'undefined' && PRO_TYPE_LABELS[s.kind]) || s.kind) : ''));
       return '<article class="sug-item">'
         + `<div class="sug-item-head"><strong>${escapeHtml(CLOSURE_KIND[r.account_kind] || r.account_kind)}</strong>`
-        + (office ? `<span class="ui-muted">${escapeHtml(office)}</span>` : '')
+        + (office ? `<button type="button" class="agc-link" data-agency-card="${escapeHtml(s.agency_id)}">${escapeHtml(office)}</button>` : '')
         + (r.tier ? `<span class="ui-tag">${escapeHtml(closureTier(r.tier))}</span>` : '')
         + (r.tenure_days != null ? `<span class="ui-muted">ותק ${Number(r.tenure_days)} ימים</span>` : '')
         + status + `<span class="ui-muted sug-when">${escapeHtml(when)}</span></div>`

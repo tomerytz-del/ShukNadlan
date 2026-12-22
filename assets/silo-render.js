@@ -154,6 +154,27 @@
           property_types: ["דירה", "דופלקס", "טריפלקס", "סטודיו/לופט", "יחידת דיור", "מרתף/פרטר", "דירת גן", "גג/פנטהאוז", "מיני פנטהאוז"],
           rooms: null,
         },
+        /* אותם סוגי דירה כמו דף המכירה, עם deal_type=rent. בלי מספר מודעות בנוסח. */
+        {
+          slug: "דירות-להשכרה",
+          what: "דירות",
+          hero: "דירות-3-חדרים",
+          h1: "דירות להשכרה בעפולה",
+          label: "דירות להשכרה בעפולה",
+          benefit: "דירות להשכרה בעפולה מיועצי הנדל״ן והמשרדים בעיר.",
+          description: "דירות להשכרה בעפולה מיועצי הנדל״ן והמשרדים בעיר, עם שכר דירה, גודל ומיקום, מעבר לפי שכונה ופנייה ישירה דרך האתר.",
+          intro: "דירות להשכרה בעפולה מיועצי הנדל״ן והמשרדים בעיר. בכל מודעה מופיעים שכר הדירה, הגודל והתמונות.",
+          deal: "rent",
+          faqs: [
+            ["מאיפה המודעות בעמוד הזה?", "אלה נכסים להשכרה בעפולה שיועצי נדל״ן ומשרדים מפרסמים באתר."],
+            ["איפה רואים את שכר הדירה ואת כל הפרטים?", "בדף של כל נכס מופיעים שכר הדירה שפורסם והמפרט המלא. אם אין מחיר במודעה, אפשר לפנות דרך האתר ולשאול."],
+            ["איפה רואים דירות למכירה בעפולה?", "בעמוד הדירות למכירה בעפולה. כל מודעה נפתחת בדף הנכס."],
+            ["מה עושים אם אין כרגע מודעות?", "אפשר להשאיר התראה ולקבל עדכון כשעולה נכס שמתאים."],
+          ],
+          property_type: null,
+          property_types: ["דירה", "דופלקס", "טריפלקס", "סטודיו/לופט", "יחידת דיור", "מרתף/פרטר", "דירת גן", "גג/פנטהאוז", "מיני פנטהאוז"],
+          rooms: null,
+        },
       ],
     },
     /* ‏12 השכונות עם הכי הרבה עסקאות ב-market_deals_official (‏25.10.2026). */
@@ -355,6 +376,7 @@
         ["/afula/בתים-פרטיים", "בתים פרטיים למכירה בעפולה"],
         ["/afula/דירות-גן", "דירות גן למכירה בעפולה"],
         ["/afula/דירות-למכירה", "דירות למכירה בעפולה"],
+        ["/afula/דירות-להשכרה", "דירות להשכרה בעפולה"],
         ["/afula/דירות-3-חדרים", "דירות 3 חדרים למכירה בעפולה"],
         ["/afula/דירות-4-חדרים", "דירות 4 חדרים למכירה בעפולה"],
         ["/afula/דירות-5-חדרים", "דירות 5 חדרים ומעלה למכירה בעפולה"],
@@ -423,9 +445,11 @@
   function customPage(c, t) {
     return {
       slug: t.slug,
+      /* ‏שם הסוג ברבים - גם תווית "סוג נכס" בסרגל החיפוש (‏listing-explorer.js) */
+      what: t.what || null,
       path: "/" + c.slug + "/" + t.slug,
       h1: t.h1,
-      label: t.label || (t.what + " למכירה " + c.at),
+      label: t.label || (t.what + (t.deal === "rent" ? " להשכרה " : " למכירה ") + c.at),
       benefit: t.benefit,
       description: t.description,
       intro: t.intro,
@@ -446,6 +470,7 @@
       hero: t.hero || null,
       placeName: c.name,
       category: t.category || null,
+      deal: t.deal === "rent" ? "rent" : "sale",
       anyDeal: t.anyDeal === true,
       dynamicStock: t.dynamicStock === true,
       crumbName: t.crumbName || null,
@@ -467,6 +492,7 @@
       var own = (c0.copy && c0.copy[t0.slug]) || {};
       PAGES.push({
         slug: t0.slug,
+        what: t0.what,
         path: "/" + c0.slug + "/" + t0.slug,
         h1: own.h1 || (t0.h1 ? t0.h1(c0) : t0.what + " למכירה " + c0.at),
         /* ‏בקישורים בין הדפים ("גם מעניין") - הרבים, גם כשה-H1 ביחיד. */
@@ -480,6 +506,7 @@
         cityName: c0.name,
         cityId: c0.cityId,
         market: c0.market,
+        deal: "sale",
       });
     }
     if (cCity.extra && cCity.extra.length) {
@@ -537,7 +564,8 @@
     return "(" + parts.join(",") + ")";
   }
 
-  function queryParts(page, select, limit) {
+  /* ‏narrow === false: רק ההיקף (עיר, קטגוריה, סטטוס, סדר) - בלי נעילת עסקה, סוג או חדרים (‏listQuery). */
+  function queryParts(page, select, limit, narrow) {
     var names = page.names;
     var cityFilter = names && names.length
       ? "city=in." + pgIn(names)
@@ -550,8 +578,9 @@
       "order=is_promoted.desc,created_at.desc",
       "limit=" + limit,
     ];
-    /* דף מסחרי לא נועל מכירה: גם השכרה פעילה נספרת. שאר הדפים נשארים מכירה. */
-    if (!page.anyDeal) parts.push("deal_type=eq.sale");
+    if (narrow === false) return parts.join("&");
+    /* דף מסחרי לא נועל סוג עסקה. שאר הדפים נועלים מכירה, או השכרה כש-deal=rent. */
+    if (!page.anyDeal) parts.push("deal_type=eq." + (page.deal === "rent" ? "rent" : "sale"));
     if (page.property_types && page.property_types.length) {
       parts.push("property_type=in." + pgIn(page.property_types));
     } else if (page.property_type) parts.push("property_type=eq." + encodeURIComponent(page.property_type));
@@ -569,7 +598,15 @@
     if (isCm(page)) {
       return queryParts(page, "id,title,price,price_per_sqm,size_sqm,floor,street,property_type,deal_type,images,city,created_at,updated_at,features,sales_area,agent_id,neighborhoods(name,is_planned)", 200);
     }
-    return queryParts(page, "id,title,price,rooms,size_sqm,property_type,deal_type,images,city,created_at,updated_at,features,sales_area,neighborhoods(name,is_planned)", 24);
+    return queryParts(page, "id,title,price,rooms,size_sqm,property_type,deal_type,images,city,created_at,updated_at,features,sales_area,is_promoted,neighborhoods(name,is_planned)", 24);
+  }
+
+  /* ‏כל מלאי המגורים של הדף לחיפוש ולסינון בדפדפן (‏assets/listing-explorer.js): בלי
+     נעילת עסקה, סוג או חדרים - הסרגל מחליף אותם. ארבע התמונות הראשונות (‏i0-i3, ולא כל
+     המערך: עד 1,000 שורות), כי firstImage מדלגת על תמונה שאינה מהאחסון שלנו; ‏lat/lng
+     ודיוק המיקום (‏location_precision, ‏docs/property-map.md) למפה. */
+  function listQuery(page) {
+    return queryParts(page, "id,title,price,rooms,size_sqm,property_type,deal_type,i0:images->0,i1:images->1,i2:images->2,i3:images->3,city,street,created_at,updated_at,features,sales_area,is_promoted,lat,lng,location_precision,location_radius_m,neighborhoods(name,is_planned)", 1000, false);
   }
 
   /* מלאי מלא לסוגים ולסוג העסקה. 24 הכרטיסים אינם המלאי: סוג שנדחק
@@ -704,7 +741,7 @@
   }
 
   function searchHref(page, over) {
-    var q = { deal: page.category === "commercial" ? "commercial" : "sale" };
+    var q = { deal: page.category === "commercial" ? "commercial" : (page.deal === "rent" ? "rent" : "sale") };
     if (page.property_type) q.ptype = page.property_type;
     if (page.rooms != null) q.rooms = String(page.rooms);
     if (over) {
@@ -729,8 +766,9 @@
     return "";
   }
 
-  function chip(href, label, current) {
-    return '<a href="' + escapeHtml(href) + '"' + (current ? ' aria-current="page"' : "") + ">" + label + "</a>";
+  /* ‏set - צ'יפ מחיר שהסרגל (‏listing-explorer.js) מחיל בדף. בלי JS הקישור לדף הבית נשאר. */
+  function chip(href, label, current, set) {
+    return '<a href="' + escapeHtml(href) + '"' + (current ? ' aria-current="page"' : "") + (set ? ' data-lx-set="' + escapeHtml(set) + '"' : "") + ">" + label + "</a>";
   }
 
   function filters(page) {
@@ -743,12 +781,22 @@
       if (live.indexOf("rent") >= 0) html += chip(qs({ deal: "commercial", cdeal: "rent" }, home), "<span>להשכרה</span>", false);
       return html + "</nav>";
     }
-    html += chip(searchHref(page, { deal: "sale" }), "<span>לקנייה</span>", true);
-    html += chip(searchHref(page, { deal: "rent" }), "<span>להשכרה</span>", false);
-    html += chip(searchHref(page, { maxPrice: "1000000" }), "<span>עד</span>" + bdi("1") + "<span>מיליון</span>", false);
-    html += chip(searchHref(page, { maxPrice: "1500000" }), "<span>עד</span>" + bdi("1.5") + "<span>מיליון</span>", false);
-    html += chip(searchHref(page, { maxPrice: "2500000" }), "<span>עד</span>" + bdi("2.5") + "<span>מיליון</span>", false);
-    html += chip(searchHref(page, { minPrice: "2500000" }), "<span>מ-</span>" + bdi("2.5") + "<span>מיליון</span>", false);
+    var rentPage = page.deal === "rent";
+    var saleLanding = cityOf(page).slug === "afula" ? "/afula/דירות-למכירה" : searchHref(page, { deal: "sale" });
+    var rentLanding = cityOf(page).slug === "afula" ? "/afula/דירות-להשכרה" : searchHref(page, { deal: "rent" });
+    /* aria-current רק כשהצ'יפ מצביע על העמוד הנוכחי, לא על דף המכירה או ההשכרה של עיר אחרת. */
+    html += chip(saleLanding, "<span>לקנייה</span>", page.path === saleLanding);
+    html += chip(rentLanding, "<span>להשכרה</span>", page.path === rentLanding);
+    /* צ'יפ מחיר: הקישור לחיפוש ו-data-lx-set (הסינון בדף) מאותו ערך */
+    var PRICE_CHIPS = rentPage
+      ? [["maxPrice", 3000, "3,000"], ["maxPrice", 4000, "4,000"], ["maxPrice", 5000, "5,000"], ["minPrice", 5000, "5,000"]]
+      : [["maxPrice", 1000000, "1", 1], ["maxPrice", 1500000, "1.5", 1], ["maxPrice", 2500000, "2.5", 1], ["minPrice", 2500000, "2.5", 1]];
+    for (var pc = 0; pc < PRICE_CHIPS.length; pc++) {
+      var pr = PRICE_CHIPS[pc];
+      var param = {};
+      param[pr[0]] = String(pr[1]);
+      html += chip(searchHref(page, param), "<span>" + (pr[0] === "maxPrice" ? "עד" : "מ-") + "</span>" + bdi(pr[2]) + (pr[3] ? "<span>מיליון</span>" : ""), false, pr[0] + "=" + pr[1]);
+    }
     /* בדף חדרים אין צ'יפ שמסמן את העמוד עצמו. במקומו שכונות. */
     var roomPage = isRoomSilo(page);
     var rooms = [3, 4, 5];
@@ -776,7 +824,8 @@
     if (active > 0) bits.push("<li>" + countPhrase(active, "מודעה פעילה", "מודעות פעילות") + "</li>");
     if (complete(rows, extras)) {
       var mid = median(rows);
-      if (mid > 0) bits.push("<li>מחיר חציוני" + sp() + bdi(escapeHtml(money(mid))) + "</li>");
+      var monthly = page.deal === "rent" ? sp() + "לחודש" : "";
+      if (mid > 0) bits.push("<li>מחיר חציוני" + sp() + bdi(escapeHtml(money(mid))) + monthly + "</li>");
       var fresh = newCount(rows);
       if (fresh > 0) bits.push("<li>" + countPhrase(fresh, "חדש השבוע", "חדשים השבוע") + "</li>");
       else {
@@ -785,7 +834,7 @@
           var lo = money(prices[0]);
           var hi = money(prices[prices.length - 1]);
           var range = lo === hi ? bdi(escapeHtml(lo)) : bdi(escapeHtml(lo)) + sp() + "-" + sp() + bdi(escapeHtml(hi));
-          bits.push("<li>" + range + "</li>");
+          bits.push("<li>" + range + monthly + "</li>");
         }
       }
     }
@@ -915,13 +964,29 @@
   function priceHtml(p) {
     var price = money(p.price);
     if (!price) return '<b class="land-price">מחיר לפי פנייה</b>';
+    if (p.deal_type === "rent") {
+      return '<b class="land-price">' + bdi(escapeHtml(price)) + "<span> לחודש</span></b>";
+    }
     return '<b class="land-price">' + bdi(escapeHtml(price)) + "</b>";
   }
 
+  /* הסדר של דף הבית (‏sortSearchRows ב-assets/home.js): מקודם, אחריו נכס שהכרטיס שלו מציג
+     תמונה, ואז החדש. חלוקה יציבה: הסדר של השאילתה (מקודם, ואז החדש) שובר שוויון. ‏sortRows("rec")
+     ב-listing-explorer.js קורא לאותה photoRank, כדי שהכרטיסים שהשרת כתב יישארו במקומם. */
+  function photoRank(p) { return firstImage(p) ? 1 : 0; }
+  function recOrder(rows) {
+    return listOf(rows).map(function (p, i) { return { p: p, i: i, k: (p && p.is_promoted ? 2 : 0) + photoRank(p) }; })
+      .sort(function (x, y) { return y.k - x.k || x.i - y.i; })
+      .map(function (x) { return x.p; });
+  }
+
+  /* ‏ה-ItemList באותו סדר של הכרטיסים הגלויים. מסחרי מצייר בסדר השאילתה (‏cmRender). */
+  function ldOrder(page, rows) { return isCm(page) ? listOf(rows) : recOrder(rows); }
+
   function cards(rows) {
-    var list = listOf(rows).slice(0, 9);
+    var list = recOrder(rows).slice(0, 9);
     if (!list.length) return "";
-    var html = '<h2>מודעות פעילות</h2><ul class="land-grid">';
+    var html = '<h2>מודעות פעילות</h2><ul class="land-grid" id="lxGrid">';
     for (var i = 0; i < list.length; i++) html += propCard(list[i]);
     return html + "</ul>";
   }
@@ -930,20 +995,22 @@
     var n = activeCount(rows, extras);
     if (!(n > 0)) return "";
     var label = n === 1 ? "<span>לנכס אחד</span>" : "<span>לכל</span>" + bdi(num(n)) + "<span>הנכסים</span>";
-    return '<p class="land-more"><a class="land-btn land-btn-primary" data-land-cta data-count="' + n + '" href="'
+    return '<p class="land-more" id="siloMore"><a class="land-btn land-btn-primary" data-land-cta data-count="' + n + '" href="'
       + escapeHtml(allHref(page)) + '">' + label + "</a></p>";
   }
 
-  function relatedRows(rows, extras) {
+  function relatedRows(rows, extras, page) {
     var seen = {};
     var list = listOf(rows);
     for (var i = 0; i < list.length; i++) if (list[i] && list[i].id) seen[list[i].id] = 1;
     var src = (extras && extras.related) || [];
+    var want = page && page.deal === "rent" ? "rent" : "sale";
     var out = [];
     for (var j = 0; j < src.length && out.length < 9; j++) {
       var row = src[j];
       if (!row || !row.id || seen[row.id]) continue;
       if (row.deal_type == null && row.price == null && row.images == null && row.title == null) continue;
+      if (row.deal_type && row.deal_type !== want) continue;
       seen[row.id] = 1;
       out.push(row);
     }
@@ -953,7 +1020,7 @@
   function relatedHtml(page, rows, extras) {
     if (page.category === "commercial") return "";
     if (listOf(rows).length >= 3) return "";
-    var rel = relatedRows(rows, extras);
+    var rel = relatedRows(rows, extras, page);
     if (!rel.length) return "";
     var html = '<section class="land-related"><h2>עוד נכסים ' + escapeHtml(cityOf(page).at) + '</h2><ul class="land-grid">';
     for (var i = 0; i < rel.length; i++) html += propCard(rel[i]);
@@ -1094,6 +1161,9 @@
     if (page.slug === "דירות-למכירה") {
       return n === 1 ? "דירה למכירה " + at : "דירות למכירה " + at;
     }
+    if (page.slug === "דירות-להשכרה") {
+      return n === 1 ? "דירה להשכרה " + at : "דירות להשכרה " + at;
+    }
     return n === 1 ? "מודעה פעילה" : "מודעות פעילות";
   }
 
@@ -1112,6 +1182,7 @@
       var range = lo === hi
         ? bdi(escapeHtml(lo))
         : "מ-" + bdi(escapeHtml(lo)) + " עד " + bdi(escapeHtml(hi));
+      if (page.deal === "rent") range += " לחודש";
       bits.push(scope + " המחיר " + (lo === hi ? "הוא " : "נע ") + range);
     }
     return bits.join(". ");
@@ -1147,9 +1218,12 @@
       + "<p>" + escapeHtml(page.intro) + "</p>"
       + (market ? "<p>" + market + "</p>" : "")
       + focusHoods(page)
-      + "<p>המודעות הן נכסים למכירה " + at + " שיועצי נדל״ן ומשרדים מפרסמים באתר. המחיר והמפרט המלא נמצאים בדף של כל נכס. "
-      + "להשוואת עסקאות שדווחו לרשות המסים: " + dealsLink(c, at) + ", ולמחירי דירות לפי חדרים: "
-      + '<a href="/prices">מחירי דירות</a>.</p></section>';
+      + "<p>המודעות הן נכסים " + (page.deal === "rent" ? "להשכרה " : "למכירה ") + at + " שיועצי נדל״ן ומשרדים מפרסמים באתר. המחיר והמפרט המלא נמצאים בדף של כל נכס. "
+      + (page.deal === "rent"
+        ? 'לדירות למכירה בעיר: <a href="/afula/דירות-למכירה">דירות למכירה בעפולה</a>.'
+        : "להשוואת עסקאות שדווחו לרשות המסים: " + dealsLink(c, at) + ", ולמחירי דירות לפי חדרים: "
+          + '<a href="/prices">מחירי דירות</a>.')
+      + "</p></section>";
   }
 
   function dealsLink(c, at) {
@@ -1176,8 +1250,9 @@
         ["המחיר של דירת גן כולל את הגינה?", "המחיר והשטחים הם מה שפורסם במודעה. הפירוט המלא נמצא בדף הנכס."],
       ];
     }
+    var dealWord = page && page.deal === "rent" ? "להשכרה " : "למכירה ";
     return extra.concat([
-      ["מאיפה המודעות בעמוד הזה?", "אלה נכסים למכירה " + at + " שיועצי נדל״ן ומשרדים מפרסמים באתר."],
+      ["מאיפה המודעות בעמוד הזה?", "אלה נכסים " + dealWord + at + " שיועצי נדל״ן ומשרדים מפרסמים באתר."],
       ["איפה רואים את המחיר ואת כל הפרטים?", "בדף של כל נכס מופיעים המחיר שפורסם והמפרט המלא. אם אין מחיר במודעה, אפשר לפנות דרך האתר ולשאול."],
       ["איפה רואים עסקאות ומחירי דירות?", "עסקאות שדווחו לרשות המסים נמצאות בעמוד העסקאות " + at + ", ומחירי דירות לפי חדרים בעמוד מחירי הדירות."],
       ["מה עושים אם אין כרגע מודעות?", "אפשר להשאיר התראה ולקבל עדכון כשעולה נכס שמתאים."],
@@ -1542,6 +1617,7 @@
       ["/n/" + c.slug + "/" + encodeURIComponent("אזור-התעשייה"), "אזור התעשייה בעפולה"],
       ["/deals/" + c.slug, "עסקאות בעפולה"],
       ["/afula/דירות-למכירה", "דירות למכירה בעפולה"],
+      ["/afula/דירות-להשכרה", "דירות להשכרה בעפולה"],
       ["/emek-yizrael/בתים-ומגרשים", "בתים ומגרשים בעמק יזרעאל"],
       [brokersPath(c), "מתווכים בעפולה"],
       [c.home, c.homeLabel],
@@ -1576,7 +1652,11 @@
     if (isCm(page)) return cmRender(page, rows, extras);
     var list = listOf(rows);
     var html = filters(page);
-    html += list.length ? cards(list) : emptyState();
+    /* ‏הסרגל של listing-explorer.js: חיפוש, סינון, מיון ורשימה / מפה / החלקה. נכתב בשרת
+       עם הערכים של הדף, והדפדפן רק מחבר אותו. כל דף ב-PAGES מקבל אותו מכאן. */
+    var X = root.ListingExplorer;
+    if (X && X.toolbarHtml) html += X.toolbarHtml(page, list, activeCount(list, extras), cityOf(page).home);
+    html += '<div id="lxResults">' + (list.length ? cards(list) : emptyState()) + "</div>";
     html += relatedHtml(page, list, extras);
     html += allButton(page, list, extras);
     html += neighborhoods(page, extras);
@@ -1602,7 +1682,7 @@
     var c = cityOf(page);
     /* collection מקודד. דף חדרים בעפולה נשאר בכתובת הגלויה, כמו 3 חדרים. */
     var url = page.collection ? publicUrl(site, page.path) : (site + page.path);
-    var list = listOf(rows);
+    var list = ldOrder(page, rows);
     var qa = faqs(page);
     var main = [];
     for (var q = 0; q < qa.length; q++) {
@@ -1663,7 +1743,7 @@
   function jsonLd(page, rows, site) {
     if (page && (page.collection || page.schema === "collection")) return collectionJson(page, rows, site);
     var url = site + page.path;
-    var list = listOf(rows);
+    var list = ldOrder(page, rows);
     var web = {
       "@context": "https://schema.org",
       "@type": "CollectionPage",
@@ -1727,6 +1807,11 @@
     countedNeighborhoods: function (rows, page) { return neighborhoods(page, { hoods: rows }, true); },
     pageOf: pageOf,
     queryOf: queryOf,
+    listQuery: listQuery,
+    card: propCard,
+    photoRank: photoRank,
+    num: num,
+    hoodName: hoodName,
     stockQuery: stockQuery,
     withStock: withStock,
     hoodCountQuery: hoodCountQuery,

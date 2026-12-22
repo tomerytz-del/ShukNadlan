@@ -64,7 +64,7 @@ function renderSettingsProfile(){
     : `<span class="set-profile-img is-empty" aria-hidden="true">${escapeHtml(name.trim().charAt(0))}</span>`;
   el.innerHTML = img
     + `<span class="set-profile-main">`
-    +   `<span class="set-profile-top"><span class="set-profile-name">הפרופיל שלי</span><span class="ui-muted">מה שלקוחות רואים בדף שלך</span></span>`
+    +   `<span class="set-profile-top"><span class="set-profile-name">הדף שלי באתר</span><span class="ui-muted">מה שלקוחות רואים בדף שלך</span></span>`
     +   `<span class="set-bar" role="progressbar" aria-label="מילוי הפרופיל" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></span>`
     +   `<span class="set-profile-state${missing.length ? ' is-warn' : ''}">`
     +     (missing.length ? `מלא ב-${pct}% · חסר: ${escapeHtml(missing.join(', '))}` : 'הפרופיל מלא')
@@ -74,9 +74,10 @@ function renderSettingsProfile(){
 }
 
 /* ==========================================================================
-   אריחי המצב: מספרים, יומן Google, ארנק. כל אחד קישור לקטגוריה שלו, ומוצג
+   אריחי המצב: מספרים, יומן Google, ארנק, גבריאלה. כל אחד קישור לקטגוריה שלו, ומוצג
    רק כשהקטגוריה גלויה לסוכן/ת הזה/זו (navAccVisible)
    ========================================================================== */
+let setTilesHtml = '';
 function renderSettingsTiles(){
   const el = document.getElementById('setTiles');
   if (!el || !currentAgent) return;
@@ -93,11 +94,12 @@ function renderSettingsTiles(){
   }
 
   if (navAccVisible('accGcal')){
-    const c = typeof agendaGcal !== 'undefined' ? agendaGcal : null;
+    const c = agendaGcal;
     const on = c && c.status === 'active';
     const synced = on && c.last_sync_at ? ' · סונכרן ' + new Date(c.last_sync_at).toLocaleString('he-IL', { day:'numeric', month:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
     tiles.push({ acc:'accGcal', icon:'calendar', tone: on ? 'ok' : c && c.status === 'error' ? 'warn' : 'accent', label:'יומן Google',
-      value: on ? 'מחובר' + synced : c && c.status === 'error' ? 'החיבור נותק' : 'לא מחובר' });
+      value: on ? 'מחובר' + synced : c && c.status === 'error' ? 'החיבור נותק'
+        : c === undefined ? 'למצב החיבור' : 'לא מחובר' });
   }
 
   if (navAccVisible('accWallet')){
@@ -108,12 +110,21 @@ function renderSettingsTiles(){
       value: shekelShort(balance) + (low ? ' · כדאי לטעון' : '') });
   }
 
-  el.innerHTML = tiles.map(t =>
+  // הדרך לעדכן את המספר, מאז ש"גבריאלה" בתפריט פותחת שיחה ולא את הכרטיס
+  if (navAccVisible('accWhatsapp')){
+    const phone = String(currentAgent.phone || '').trim();
+    tiles.push({ acc:'accWhatsapp', icon:'chat', tone: phone ? 'ok' : 'warn', label:'המספר שלי מול גבריאלה',
+      value: phone || 'חסר מספר וואטסאפ' });
+  }
+
+  const html = tiles.map(t =>
     `<button type="button" class="set-tile" data-goto="${t.acc}">`
     + `<span class="set-tile-ico is-${t.tone}">${setIcon(t.icon)}</span>`
     + `<span class="set-tile-text"><span class="set-tile-label">${escapeHtml(t.label)}</span>`
     + `<span class="set-tile-value${t.tone === 'accent' ? '' : ' is-' + t.tone}">${escapeHtml(t.value)}</span></span>`
     + `</button>`).join('');
+  // נקראת גם מכל שינוי מונה (refreshNavCounts): בלי שינוי לא בונים, כדי לא לאבד מיקוד
+  if (setTilesHtml !== html) el.innerHTML = setTilesHtml = html;
   el.hidden = !tiles.length;
 }
 

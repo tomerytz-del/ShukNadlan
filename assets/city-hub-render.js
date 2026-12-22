@@ -26,6 +26,7 @@
 
   var SUPABASE = "https://obookujgolazrwycsiyn.supabase.co";
   var IMG_HOST = SUPABASE + "/storage/v1/object/public/";
+  var LISTINGS_LIMIT = 12;
   var CITY = "עפולה";
   var CITY_ID = "c2a8426f-7bac-4c48-bcb5-53a5ca06f001";
   var SITE_NAME = "שוק הנדל״ן";
@@ -102,7 +103,7 @@
         shape: "array",
         count: true,
         url: SUPABASE + "/rest/v1/properties?select=id,title,price,price_unit,rooms,size_sqm,property_type,deal_type,category,images,city,created_at,features,sales_area,neighborhoods(name)&"
-          + active + "&order=created_at.desc&limit=6",
+          + active + "&order=created_at.desc&limit=" + LISTINGS_LIMIT,
       },
       {
         key: "stock",
@@ -192,12 +193,16 @@
   }
 
   function countStock(rows) {
-    var out = { flats: 0, r3: 0, r4: 0, r5: 0, houses: 0, commercial: 0 };
+    var out = { flats: 0, rentFlats: 0, r3: 0, r4: 0, r5: 0, houses: 0, commercial: 0 };
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i] || {};
       var type = String(row.property_type || "");
       var rooms = Number(row.rooms);
       if (row.category === "commercial") { out.commercial++; continue; }
+      if (row.deal_type === "rent") {
+        if (FLATS.indexOf(type) >= 0) out.rentFlats++;
+        continue;
+      }
       if (row.deal_type !== "sale") continue;
       if (FLATS.indexOf(type) >= 0) out.flats++;
       if (rooms === 3) out.r3++;
@@ -287,10 +292,15 @@
   function model(place, raw) {
     var listings = raw && raw.listings;
     if (!listings || !Array.isArray(listings.rows)) return null;
-    var rows = listings.rows;
+    /* הסדר של דף הבית (‏photosFirst ב-assets/property-card.js): מודעה עם תמונה לפני מודעה בלי,
+       ובתוך כל קבוצה החדש קודם. כאן ולא בציור, כדי שה-preload (‏rows[0]) יצביע על הכרטיס
+       הראשון. השאילתה מביאה 12 (‏LISTINGS_LIMIT) כדי שיהיה ממה לבחור את ששת המוצגים. */
+    var withPhoto = [], without = [];
+    for (var r = 0; r < listings.rows.length; r++) (firstImage(listings.rows[r]) ? withPhoto : without).push(listings.rows[r]);
+    var rows = withPhoto.concat(without);
     var counted = !!listings.counted && listings.total != null;
-    var total = counted ? listings.total : (rows.length < 6 ? rows.length : null);
-    if (!counted && rows.length < 6) counted = true;
+    var total = counted ? listings.total : (rows.length < LISTINGS_LIMIT ? rows.length : null);
+    if (!counted && rows.length < LISTINGS_LIMIT) counted = true;
     var stock = raw.stock;
     var stockOk = stock && Array.isArray(stock.rows) && stock.counted && stock.total === stock.rows.length;
     var membersOk = !!(raw && raw.members && Array.isArray(raw.members.rows));
@@ -450,6 +460,7 @@
       return html + "</nav></section>";
     }
     html += chip("/afula/דירות-למכירה", "דירות למכירה", s ? s.flats : 0);
+    html += chip("/afula/דירות-להשכרה", "דירות להשכרה", s ? s.rentFlats : 0);
     html += chip("/afula/דירות-3-חדרים", "3 חדרים", s ? s.r3 : 0);
     html += chip("/afula/דירות-4-חדרים", "4 חדרים", s ? s.r4 : 0);
     html += chip("/afula/דירות-5-חדרים", "5 חדרים", s ? s.r5 : 0);
@@ -570,6 +581,7 @@
   function moreHtml(place) {
     var links = place.slug === "afula" ? [
       ["/afula/דירות-גן", "דירות גן למכירה בעפולה"],
+      ["/afula/דירות-להשכרה", "דירות להשכרה בעפולה"],
       ["/?deal=rent&rooms=3", "דירות 3 חדרים להשכרה בעפולה"],
       ["/?deal=rent&rooms=4", "דירות 4 חדרים להשכרה בעפולה"],
       ["/?deal=rent&maxPrice=4000", "דירות להשכרה בעפולה עד 4,000 ₪"],
@@ -612,7 +624,7 @@
     var rows = [
       ["מי מפרסם נכסים בעפולה?", "רק משרדי תיווך ויועצי נדל״ן עם רישיון תיווך שנבדק בהצטרפות. בעלי נכסים פרטיים פונים ליועץ נדל״ן, והוא מעלה את הנכס."],
       ["איפה רואים דירות ובתים למכירה בעפולה?", "בעמודי הקטגוריות שבעמוד: דירות למכירה, דירות לפי מספר חדרים ובתים פרטיים. כל מודעה נפתחת בדף הנכס."],
-      ["איפה רואים נכסים להשכרה ונדל״ן מסחרי?", "נדל״ן מסחרי בעמוד שלו. דירות להשכרה נמצאות בחיפושים הנוספים."],
+      ["איפה רואים דירות להשכרה ונדל״ן מסחרי?", "דירות להשכרה בעמוד שלהן. נדל״ן מסחרי בעמוד שלו."],
       ["איפה רואים מחירי עסקאות בעפולה?", "בעמוד העסקאות בעפולה, מתוך דיווחי רשות המסים."],
     ];
     if (data.hoods && data.hoods.length) {

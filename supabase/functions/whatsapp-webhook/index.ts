@@ -66,6 +66,7 @@ import {
   FORWARDED_FLAGGED_DENIED,
   FORWARDED_FLAGGED_HISTORY,
   FORWARDED_MARK,
+  forwardedGuard,
   forwardedNotice,
   hasForwardedGuard,
   inboundText,
@@ -86,6 +87,7 @@ import {
   topicLabel,
 } from "../notification-push/notif-digest.ts";
 import { authorizeInternalCaller } from "../_shared/cron-auth.ts";
+import { LOGIN_WELCOME_HISTORY_NOTE, loginWelcomeText } from "./login-welcome.ts";
 import {
   appendOpsHistory,
   inboundOpsButton,
@@ -177,7 +179,7 @@ import { handleWaSignVerify } from "../_shared/agreement-wa-verify.ts";
 import { VIDEOS_BUCKET } from "../_shared/property-video.ts";
 import { checkVideo, pendingVideoFolder, VIDEO_CRM_WHERE, videoReceivedLine } from "./video-intake.ts";
 import { handleLawyerLeadVerify } from "../_shared/lawyer-lead-wa.ts";
-import { feedbackToMeeting, parseMeetingPayload, respondToMeeting } from "../_shared/meeting-client.ts";
+import { feedbackToMeeting, firstName, parseMeetingPayload, respondToMeeting } from "../_shared/meeting-client.ts";
 import {
   catalogBlock,
   type CatalogLink,
@@ -194,6 +196,11 @@ import {
   takeTurnClock, textBurstWaitMs,
 } from "./turn-timing.ts";
 import { stopMeetingFollowups } from "./meeting-optout-run.ts";
+import { locationBlock, locationLogLine, parseWaLocation, resolveLocationPoint } from "./location-point.ts";
+import { claimPhoneAnswer, claimPhoneMessage, claimPhoneNonce, parseClaimButton } from "./claim-phone.ts";
+import {
+  parsePhoneSigninButton, phoneSigninAnswerReply, phoneSigninCode, phoneSigninVerifyReply,
+} from "../_shared/phone-signin.ts";
 
 // ============================================================================
 // ‏Webhook של Meta WhatsApp Cloud API.
@@ -615,7 +622,7 @@ async function logInbound(msg: Record<string, any>): Promise<boolean> {
     direction: "in",
     wa_phone: msg.from,
     msg_type: msg.type || "unknown",
-    body: msg.text?.body || msg.image?.caption || contactsLogLine(msg.contacts) || null,
+    body: msg.text?.body || msg.image?.caption || contactsLogLine(msg.contacts) || locationLogLine(msg.location) || null,
   });
   if (error) {
     if (error.code === "23505") return false; // כבר טופלה
@@ -630,7 +637,7 @@ async function replyButtons(
   to: string,
   raw: string,
   buttons: { id: string; title: string }[],
-  agentId: string,
+  agentId: string | null,
 ): Promise<void> {
   const body = formatForWhatsapp(raw);
   let waMessageId: string | null = null;
@@ -744,6 +751,16 @@ async function reply(
   agentId: string | null,
   opts?: { keepUrls?: boolean; contactName?: string; customer?: boolean },
 ): Promise<void> {
+  await sendReply(to, raw, agentId, opts);
+}
+
+/** ‏`reply`, ומחזירה האם ההודעה יצאה. ‏`reply` נשארת void: היא מועברת כקולבק לטיפוסים כאלה. */
+async function sendReply(
+  to: string,
+  raw: string,
+  agentId: string | null,
+  opts?: { keepUrls?: boolean; contactName?: string; customer?: boolean },
+): Promise<boolean> {
   // היומן רושם את מה שיצא בפועל, לא את מה שהמודל כתב. אחרת בדיקה ביומן
   // הייתה מראה מקף ארוך שהסוכן/ת מעולם לא קיבל/ה.
   // keepUrls: נוסח שהסוכן/ת מעביר/ה ללקוח/ה מהוואטסאפ האישי, והקישור חייב להישאר.
@@ -773,6 +790,7 @@ async function reply(
         status: part.id ? "sent" : null,
       });
     }
+    return true;
   } catch (err) {
     console.error("reply failed", err);
     if (err instanceof WaBodyNotSentError) {
@@ -805,6 +823,7 @@ async function reply(
       error: String((err as Error)?.message || err),
     });
   }
+  return false;
 }
 
 /**
@@ -1148,6 +1167,18 @@ function inbound(body: string, msg: Record<string, any>, agentId: string): strin
     console.warn("agent inbound injection flagged", agentId, forwarded ? "forwarded" : "typed", JSON.stringify(findings));
   }
   return text;
+}
+
+/** טקסט שכתבו אחרים ונכנס לבלוק שהקוד בונה (שם המקום והכתובת במיקום - מהמפה או
+ *  מעסק, לא מהסוכן/ת): **תמיד** הסריקה המלאה של מועברת, גם כשההודעה עצמה אינה
+ *  מועברת, וממצא מצמיד את `forwardedGuard` - התור רץ בקריאה בלבד (‏hasForwardedGuard).
+ *  מחזירה רק את שורת האזהרה, או "" כשאין ממצא. */
+function thirdPartyGuardLine(raw: string, agentId: string): string {
+  if (!raw.trim()) return "";
+  const { findings } = inboundText(raw, true);
+  if (!findings.length) return "";
+  console.warn("agent inbound injection flagged", agentId, "third_party", JSON.stringify(findings));
+  return "\n" + forwardedGuard(findings);
 }
 
 function forwardedPrefix(msg: Record<string, any>): string {
@@ -1895,6 +1926,54 @@ async function maybeShareContactCard(phone: string): Promise<void> {
 }
 
 /**
+ * הודעת פתיחה של גבריאלה מיד אחרי אימות כניסה מוצלח, פעם אחת, למי שעוד לא
+ * מדבר/ת איתה (‏login-welcome.ts). אחרי תשובת האימות, וכל כשל נבלע.
+ */
+async function maybeWelcomeAfterLogin(from: string, nonce: string): Promise<void> {
+  try {
+    const { data: agent } = await supabase.from("agency_members")
+      .select("id, user_id, display_name, tier, active, billing_status")
+      .eq("phone_e164", from).maybeSingle();
+    if (!agent?.user_id) return;
+    // הצלחה נקראת מהמסד ולא מנוסח התשובה: הקוד הזה, של המשתמש/ת הזה/ו, אומת
+    // ממש עכשיו. קוד ישן שאומת פעם (6 ספרות, וההיסטוריה גדלה) אינו הצלחה.
+    const { data: ver } = await supabase.from("wa_login_verifications")
+      .select("id").eq("nonce", nonce).eq("user_id", agent.user_id)
+      .gt("verified_at", new Date(Date.now() - 2 * 60_000).toISOString()).limit(1);
+    if (!ver?.length) return;
+    if (whatsappAgentBlock({
+      active: agent.active === true,
+      tier: agent.tier == null ? null : String(agent.tier),
+      billing_status: agent.billing_status == null ? null : String(agent.billing_status),
+    })) return;
+    const { count } = await supabase.from("properties")
+      .select("id", { count: "exact", head: true }).eq("agent_id", agent.id);
+    const text = loginWelcomeText(firstName(agent.display_name), (count ?? 0) > 0);
+    // השורה היא "גבריאלה מחוברת" (whatsapp_done במדריך), והיא גם ה"פעם אחת":
+    // on conflict do nothing מחזיר שורה רק כשנוצרה עכשיו. שורה קיימת (כבר
+    // מדברים עם גבריאלה, או תור מקביל) = לא שולחים, ובלי שגיאת מפתח ביומן.
+    // ההודעה נכנסת להיסטוריה, כדי שבתור הבא גבריאלה תדע שביקשה את הנכס.
+    const { data: created, error: insErr } = await supabase.from("whatsapp_conversations")
+      .upsert({
+        agent_id: agent.id,
+        wa_phone: from,
+        history: appendOpsHistory([], text, LOGIN_WELCOME_HISTORY_NOTE),
+      }, { onConflict: "agent_id", ignoreDuplicates: true })
+      .select("agent_id");
+    if (insErr) console.error("login welcome: conversation insert failed", insErr.code);
+    if (insErr || !created?.length) return;
+    if (!(await sendReply(from, text, agent.id))) {
+      // לא יצאה: השורה יורדת, כדי שהכניסה הבאה תנסה שוב ושהחיבור לא ייספר.
+      const { error: delErr } = await supabase.from("whatsapp_conversations")
+        .delete().eq("agent_id", agent.id).eq("history_version", 0);
+      if (delErr) console.error("login welcome: rollback failed", delErr.code);
+    }
+  } catch (err) {
+    console.error("login welcome failed", err);
+  }
+}
+
+/**
  * האם גבריאלה כבר הציגה את עצמה לסוכן/ת. ההיסטוריה של הסוכנים אינה מתאפסת,
  * ולכן "היסטוריה ריקה" הייתה מציגה אותה רק לסוכנים חדשים - ולא לאלה שהכירו
  * את העוזר בלי שם. היומן אומר אם השם כבר נאמר אי פעם.
@@ -1905,6 +1984,7 @@ async function assistantIntroduced(agentId: string): Promise<boolean> {
     .select("id")
     .eq("agent_id", agentId)
     .eq("direction", "out")
+    .is("error", null)
     .ilike("body", "%גבריאלה%")
     .limit(1);
   // בכשל קריאה - לא להציג שוב. היכרות כפולה מביכה יותר מהיכרות שנדחתה בתור.
@@ -1938,7 +2018,7 @@ const QUICK_BURST_WAIT_MS = 1500;
 // מתחת ל-3. הסיכון: טקסט שמגיע 3-4 שניות אחרי התמונה האחרונה (3 בחודש) נענה
 // בנפרד. הודעה מועברת ומסמך נשארים 4.
 const IMAGE_BURST_WAIT_MS = 3000;
-const QUICK_BURST_TYPES = new Set(["text", "audio", "interactive", "button"]);
+const QUICK_BURST_TYPES = new Set(["text", "audio", "interactive", "button", "location"]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -2643,6 +2723,45 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     }
   }
 
+  // --- מוזמן/ת מאשר/ת הצטרפות מהנייד ("אישור הצטרפות 482193", והכפתור) ---
+  // לפני זיהוי הסוכן/ת: הכרטיס עוד ממתין, וההודעה אסור שתגיע לגבריאלה.
+  // ‏claim-phone.ts, ‏docs/agent-invitations.md.
+  const claimNonce = msg.type === "text" ? claimPhoneNonce(String(msg.text?.body || "")) : null;
+  if (claimNonce) {
+    const r = await claimPhoneMessage(supabase, claimNonce, from);
+    if (r.buttons) await replyButtons(from, r.text, r.buttons, null);
+    else await reply(from, r.text, null);
+    return;
+  }
+  const claimTap = parseClaimButton(msg.type === "interactive" ? msg.interactive?.button_reply?.id : null);
+  if (claimTap) {
+    await reply(from, await claimPhoneAnswer(supabase, claimTap, from), null);
+    return;
+  }
+
+  // --- כניסה ל-CRM עם הנייד ("כניסה ל-CRM 482193", והכפתור) ---
+  // לפני זיהוי הסוכן/ת: מוזמן/ת עוד אינו/ה סוכן/ת מזוהה, וההודעה אסור שתגיע
+  // לגבריאלה כבקשה. מי רשאי/ת, התוקף ומגבלת הקצב - במסד (‏phone_signin_verify,
+  // ‏phone_signin_answer). ‏_shared/phone-signin.ts, ‏docs/phone-login-proposal.md.
+  const signinCode = msg.type === "text" ? phoneSigninCode(String(msg.text?.body || "")) : null;
+  if (signinCode) {
+    const { data, error } = await supabase.rpc("phone_signin_verify", { p_code: signinCode, p_from: from });
+    if (error) console.error("phone signin verify failed", error.message);
+    const r = phoneSigninVerifyReply(error ? null : data, signinCode);
+    if (r.buttons) await replyButtons(from, r.text, r.buttons, null);
+    else await reply(from, r.text, null);
+    return;
+  }
+  const signinTap = parsePhoneSigninButton(msg.type === "interactive" ? msg.interactive?.button_reply?.id : null);
+  if (signinTap) {
+    const { data, error } = await supabase.rpc("phone_signin_answer", {
+      p_code: signinTap.code, p_from: from, p_yes: signinTap.yes,
+    });
+    if (error) console.error("phone signin answer failed", error.message);
+    await reply(from, phoneSigninAnswerReply(error ? null : data), null);
+    return;
+  }
+
   // --- אימות כניסה ל-CRM ("אימות כניסה 482193") ---
   // לפני זיהוי הסוכן/ת, כדי שההודעה לא תגיע לגבריאלה כבקשה. כל הבדיקה
   // (הקוד, התוקף, והנייד שבכרטיס מול from) במסד, ב-wa_login_verify.
@@ -2654,6 +2773,9 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       if (error) console.error("wa login verify failed", error.message);
       // אימות כניסה הוא לסוכן/ת. נוסח הנפילה נשאר "פרטים ב-CRM".
       await reply(from, error ? "לא הצלחנו לאמת כרגע. נסו לשלוח שוב בעוד דקה." : String(data), null);
+      // רק במספר של הסוכנים: "אפשר לעבוד איתי מכאן" מהמספר הציבורי היה שולח
+      // את התמונות לבוט הציבורי.
+      if (!error && !isPublicNumber(msg._phone_number_id)) await maybeWelcomeAfterLogin(from, m[1]);
       return;
     }
   }
@@ -2824,6 +2946,26 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       break;
     }
 
+    // נקודה על המפה (Pin): מתורגמת כאן, לפני הרצף, לגוש/חלקה, כתובת קרובה ועיר
+    // (‏location-point.ts). הבלוק בטקסט התור הוא גם מה שההודעה הבאה ("תני
+    // עסקאות") רואה בהיסטוריה. כשל בתרגום אינו מפיל את התור: הבלוק אומר
+    // לגבריאלה לבקש כתובת, ולא לנחש.
+    case "location": {
+      const loc = parseWaLocation(msg.location);
+      if (!loc) {
+        await reply(from, "קיבלתי מיקום, אבל לא הצלחתי לקרוא בו נקודה. אפשר לשלוח כתובת או גוש וחלקה?", agent.id);
+        return;
+      }
+      const resolved = await resolveLocationPoint(supabase, loc);
+      console.log("location resolved", agent.id, resolved.status);
+      // שם המקום והכתובת נכתבו בידי אחרים (המפה, העסק): נסרקים כמו מועברת, וממצא
+      // = תור קריאה בלבד (‏hasForwardedGuard). נסרק הטקסט הגולמי, לא הבלוק שהקוד
+      // בונה (שמות כלים בו אינם הזרקה).
+      const place = [loc.name, loc.address].filter(Boolean).join("\n");
+      userText = forwardedPrefix(msg) + locationBlock(loc, resolved) + thirdPartyGuardLine(place, agent.id);
+      break;
+    }
+
     case "contacts":
       userText = await contactsToText(msg.contacts, agent.id);
       if (!userText) {
@@ -2897,6 +3039,12 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
         media.voice === true ||
         (media.voice === undefined && /^audio\/(ogg|opus)/.test(String(media.mime_type || "")))
       ));
+      if (kind === "audio") {
+        // למה תשובה להודעה קולית יצאה בכתב: הסיווג הזה קובע אם התור יכול לדבר
+        // (הקלטה או מועברת = טקסט בלבד). בלי תוכן ובלי טלפון.
+        console.log("audio in", agent.id, voiceNote ? "voice_note" : "recording",
+          `type=${msg.type} voice=${media.voice} mime=${String(media.mime_type || "").split(";")[0]} forwarded=${forwarded}`);
+      }
 
       let file: { bytes: Uint8Array; mimeType: string };
       const mediaStartedAt = Date.now();
@@ -3173,7 +3321,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     default:
       await reply(
         from,
-        "אני יודעת לקבל טקסט, תמונות, הודעות קוליות, סרטון לנכס, הקלטות שיחה, מסמכים (PDF, ‏Word, ‏Excel) ואנשי קשר.",
+        "אני יודעת לקבל טקסט, תמונות, הודעות קוליות, סרטון לנכס, הקלטות שיחה, מסמכים (PDF, ‏Word, ‏Excel), אנשי קשר ומיקום.",
         agent.id,
       );
       return;
@@ -3305,7 +3453,18 @@ async function playTextTurn(opts: {
   // לשון הפנייה בכל תור; הקראה רק להודעה קולית של הסוכן/ת, לא בתור של מסמך או מועברת
   const gender = genderOf(agent.gender);
   // "רק טקסט" נקרא רק כשהתור עומד לדבר; התקרות מתחילות לרוץ במקביל למודל.
-  const speak = !!opts.voiceNote && !mediaTurn && voiceReplyEnabled() && await voiceRepliesOn(supabase, agent.id);
+  const voiceOff = !opts.voiceNote
+    ? null
+    : mediaTurn
+    ? (flaggedForward ? "forwarded" : "media_turn")
+    : !voiceReplyEnabled()
+    ? "switch_off"
+    : !(await voiceRepliesOn(supabase, agent.id))
+    ? "text_only"
+    : null;
+  const speak = !!opts.voiceNote && !voiceOff;
+  // הודעה קולית שהתשובה אליה תצא בכתב עוד לפני ההקראה (הדילוגים שאחריה: "voice reply skipped")
+  if (voiceOff) console.log("voice reply off", agent.id, voiceOff);
   const voiceQuota = speak ? checkVoiceQuota(supabase, agent.id) : null;
   conv.address_note = addressNote(gender, speak);
   let answer: string;

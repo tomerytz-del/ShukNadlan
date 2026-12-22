@@ -29,9 +29,10 @@ export async function hashInviteToken(token: string): Promise<string> {
   return hex(new Uint8Array(digest));
 }
 
-/** ‏24 בתים אקראיים, hex - אותו אורך כמו ברירת המחדל הישנה של העמודה. */
-export async function newInviteToken(): Promise<{ token: string; token_hash: string }> {
-  const token = hex(crypto.getRandomValues(new Uint8Array(24)));
+/** ‏24 בתים אקראיים, hex - אותו אורך כמו ברירת המחדל הישנה של העמודה. ‏`bytes` -
+ *  לסוד אחר באותה תבנית (‏phone-signin: ‏32). */
+export async function newInviteToken(bytes = 24): Promise<{ token: string; token_hash: string }> {
+  const token = hex(crypto.getRandomValues(new Uint8Array(bytes)));
   return { token, token_hash: await hashInviteToken(token) };
 }
 
@@ -63,12 +64,21 @@ export type InviteVerdict =
  *
  * הזמנה שה-`agency_id` שלה אינו של הכרטיס היא `not_found`: כך נכתבה הזמנה
  * מהדפדפן דרך ה-policy הישנה, שהוסרה ב-PR 2, ואסור שתשייך לכרטיס במשרד אחר.
+ *
+ * ‏`phoneMemberId` - הכרטיס שהחשבון הזה **הוכיח בנייד** (כניסה עם וואטסאפ,
+ * ‏`phone_signin_join_target`): הנייד שהמנהל/ת הזין/ה שלח הודעה ולחץ "זה אני".
+ * זו הוכחת זהות חזקה לפחות כמו המייל שאליו נשלח הקישור, ולכן היא מחליפה את
+ * השוואת הכתובת - **ורק אותה**: כל שאר הבדיקות (נוצל, בוטל, פג, משרד אחר) חלות.
  */
+// ‏עותק ב-SQL: ‏`agency_invite_preview` (‏20280515090000) - מסך המוזמן/ת לפני הכניסה,
+// בלי `phoneMemberId` (לפני הכניסה אין חשבון שהוכיח משהו),
+// באותו סדר בדיקות. שינוי כאן נכנס גם לשם.
 export function classifyInvite(
   invite: InviteRow | null,
   member: InviteMember | null,
   userEmail: string,
   now: Date = new Date(),
+  phoneMemberId: string | null = null,
 ): InviteVerdict {
   const sameAgency = !!member && !!invite && member.agency_id === invite.agency_id;
   const card_waiting = sameAgency && !member!.user_id && !member!.released_at;
@@ -83,6 +93,9 @@ export function classifyInvite(
   if (member.user_id) return invalid("used");
   if (member.released_at) return invalid("revoked");
 
+  if (phoneMemberId && phoneMemberId === member.id) {
+    return { kind: "bind", member_id: member.id, invite_id: invite.id };
+  }
   const invited = normInviteEmail(invite.contact);
   if (!invited || invited !== normInviteEmail(userEmail)) {
     return { kind: "mismatch", member_id: member.id, agency_id: member.agency_id };

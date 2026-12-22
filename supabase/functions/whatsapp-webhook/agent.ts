@@ -41,6 +41,7 @@ import {
 } from "./address-unit.ts";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { geocodeAfula, geocodeInCity } from "./geocode.ts";
+import { toolPoint } from "./location-point.ts";
 import {
   aliasMatchFilters,
   applyShownStreets,
@@ -924,7 +925,8 @@ const TOOLS: Anthropic.Tool[] = [
       "(agency), במה שמשרדים אחרים שיתפו (shared), ובנכסים הפעילים של מתווכים אחרים " +
       "בשוק המקומי (market). כל תוצאה כזו חוזרת עם source, ובשאינה שלך גם עם המתווך/ת " +
       "והטלפון. בנוסף, בנפרד, board_listings: מודעות ציבוריות מיד2 וממדלן. הן אינן " +
-      "נכסים שלך. אין בהן טלפון. board_status: matches מציגים בכותרת בלי כתובת; " +
+      "נכסים שלך. אין בהן טלפון. **כל מודעות יד2 ומדלן במאגר הן של בעלים פרטיים (ללא תיווך)**, ולכן " +
+      "\"בלי תיווך\" / \"פרטי בלבד\" = החיפוש הזה כרגיל, והלוחות הם התשובה. board_status: matches מציגים בכותרת בלי כתובת; " +
       "none - כותבים את board_say בתוך התשובה; skipped_feature - כותבים את board_say " +
       "ולא אומרים שאין מודעות; unavailable - לא מזכירים את הלוחות. " +
       "שכונה בהתאמה סלחנית ('סי 1', 'ברובע').",
@@ -1198,6 +1200,13 @@ const TOOLS: Anthropic.Tool[] = [
             "המיקום, היישוב ושטח המגרש נלקחים משכבת החלקות של מפ\"י, גם כשלא נמכר בחלקה כלום.",
         },
         helka: { type: "string", description: "מספר חלקה, יחד עם gush." },
+        lat: {
+          type: "number",
+          description:
+            "נקודה מבלוק [מיקום שנשלח בוואטסאפ], יחד עם lng - המיקום המדויק של הדוח. " +
+            "בנוסף ל-gush/helka או לכתובת שבבלוק, לא במקומם. אל תמציא/י נקודה.",
+        },
+        lng: { type: "number", description: "נקודה (קו אורך), יחד עם lat." },
         plot_sqm: {
           type: "number",
           description: "גודל המגרש במ\"ר, לבית צמוד קרקע (מהנסח או מהסוכן/ת). עם גוש וחלקה הוא נלקח מהשכבה.",
@@ -1323,6 +1332,13 @@ const TOOLS: Anthropic.Tool[] = [
           description: "מספר גוש. כשנשאלים \"עסקאות בגוש X (חלקה Y)\" - במקום רחוב. עובד בכל עיר.",
         },
         helka: { type: "string", description: "מספר חלקה. אופציונלי - בלעדיו: הגוש כולו." },
+        lat: {
+          type: "number",
+          description:
+            "נקודה (קו רוחב) - רק מבלוק [מיקום שנשלח בוואטסאפ], יחד עם lng ו-city. העסקאות ברדיוס סביב הנקודה, " +
+            "בלי street ובלי gush. אל תמציא/י נקודה.",
+        },
+        lng: { type: "number", description: "נקודה (קו אורך), יחד עם lat." },
       },
       required: [],
     },
@@ -6060,6 +6076,8 @@ async function toolCmaReportAddress(ctx: ToolContext, input: Record<string, unkn
   const gush = String(input.gush ?? "").replace(/\D/g, "");
   const helka = String(input.helka ?? "").replace(/\D/g, "");
   const byParcel = Boolean(gush && helka);
+  // נקודה מבלוק המיקום (location-point.ts): המיקום המדויק, בלי גאוקוד
+  const point = toolPoint(input);
   const isHouseType = (t: string) => /בית|קוטג|וילה|דו.?משפחתי|צמוד קרקע/.test(t);
 
   // ‏**קודם שואלים, אחר כך מפיקים.** דוח בלי חדרים משווה לכל הגדלים, בלי שטח
@@ -6077,7 +6095,7 @@ async function toolCmaReportAddress(ctx: ToolContext, input: Record<string, unkn
       const land = /מגרש|קרקע|נחלה|משק/.test(type);
       const missing = [
         !type && "סוג הנכס (דירה, דירת גן, פנטהאוז, בית פרטי, חנות, משרד...)",
-        !houseNumber && !byParcel && "מספר בית",
+        !houseNumber && !byParcel && !point && "מספר בית",
         // לבית - גודל המגרש. עם גוש וחלקה הוא נלקח מהשכבה ואין מה לשאול
         isHouseType(type) && !byParcel && num(input.plot_sqm) === null && "גודל המגרש במ\"ר (מהנסח)",
         !commercial && !land && num(input.rooms) === null && "מספר חדרים",
@@ -6101,7 +6119,8 @@ async function toolCmaReportAddress(ctx: ToolContext, input: Record<string, unkn
     }
   }
 
-  const coords = city && street && houseNumber ? await geocodeInCity(ctx.supabase, city, street, houseNumber) : null;
+  const coords = point ??
+    (city && street && houseNumber ? await geocodeInCity(ctx.supabase, city, street, houseNumber) : null);
 
   const { data, error } = await ctx.supabase.rpc("agent_cma_report_address", {
     p_agent_id:      ctx.agent.id,
@@ -6885,7 +6904,17 @@ function lastPeriodPhrase(months: number): string {
  * שהחיפוש היה לפי שם רחוב ולא לפי מרחק.
  */
 async function toolMarketDealsLookup(ctx: ToolContext, input: Record<string, unknown>) {
-  if (String(input.gush || "").replace(/\D/g, "")) return await dealsByParcel(ctx, input);
+  // נקודה מבלוק המיקום (location-point.ts): ברדיוס סביבה, גם כשנשלח גם גוש
+  const point = toolPoint(input);
+  if (!point && String(input.gush || "").replace(/\D/g, "")) return await dealsByParcel(ctx, input);
+  if (point && !String(input.city || "").trim()) {
+    // עיר הסוכן/ת אינה ברירת מחדל לנקודה: זה בדיוק הניחוש שאסור
+    return {
+      ok: false,
+      error: "city_required",
+      guidance: "לנקודה חסרה עיר. אם בבלוק המיקום אין עיר - בקש/י מהסוכן/ת כתובת או גוש וחלקה, ואל תנחש/י עיר.",
+    };
+  }
   // העיר נשלחת **כמו שנאמרה**: agent_market_deals_lookup פותרת כינוי ("תל אביב",
   // "ת"א") לשם שבמאגר בעצמה, ורק כשהכתיב שהוקלד אינו פוגש אף עסקה
   // (20271109180000). פענוח כאן היה מחליף "קרית טבעון" ב"קריית טבעון" של
@@ -6895,12 +6924,13 @@ async function toolMarketDealsLookup(ctx: ToolContext, input: Record<string, unk
   let street = String(input.street || "").trim();
   if (street) street = (await resolveStreetAlias(ctx.supabase, city, street)).display;
   const houseNumber = String(input.house_number || "").trim();
-  const neighborhood = String(input.neighborhood || "").trim();
+  const neighborhood = point ? "" : String(input.neighborhood || "").trim();
 
   // בלי רחוב = העיר כולה (מיגרציה 20270104090000). קודם זה החזיר "צריך
   // שם רחוב", והעוזר ניחש שני רחובות "מרכזיים" שלא היו במאגר.
   // שכונה אינה כתובת, ואין מה לגאוקד: מיגרציה 20270211090000.
-  const coords = !neighborhood && street && houseNumber ? await geocodeInCity(ctx.supabase, city, street, houseNumber) : null;
+  const coords = point ??
+    (!neighborhood && street && houseNumber ? await geocodeInCity(ctx.supabase, city, street, houseNumber) : null);
 
   const { data, error } = await ctx.supabase.rpc("agent_market_deals_lookup", {
     p_agent_id:      ctx.agent.id,
@@ -6975,6 +7005,8 @@ async function toolMarketDealsLookup(ctx: ToolContext, input: Record<string, unk
         "אמור/י זאת, הצע/י רחוב מתוך top_streets או חיפוש בעיר כולה, ואל תאמר/י שהעיר אינה במאגר. " +
         "אם החיפוש היה על תקופה ארוכה מהטווח - הסבר/י שהמאגר מחזיק רק את 1,500 העסקאות האחרונות ביישוב."
       : "אין במאגר אף עסקה בעיר הזו. אמור/י זאת במפורש, ואל תאמוד/תאמדי מחיר בעצמך.")
+    : res.mode === "radius" && point
+    ? "אלה עסקאות ברדיוס " + String(res.radius_meters || "") + " מ' **מהנקודה שנשלחה בוואטסאפ**. distance_meters הוא המרחק מהנקודה."
     : res.mode === "street"
     ? "לא הצלחנו למקם את הכתובת, ולכן החיפוש נעשה לפי **שם הרחוב** ולא לפי מרחק. אמור/י זאת, ואל תציג/י מרחקים."
     : res.mode === "street_partial"
@@ -10934,7 +10966,7 @@ async function toolUpdateProfile(ctx: ToolContext, input: Record<string, unknown
   if (error || !saved) {
     if (taken.length) await returnPendingImages(ctx, taken);
     console.error("profile update failed", error);
-    return { error: "השמירה נכשלה. אפשר לנסות שוב, או לערוך בדשבורד תחת \"הפרופיל שלי\"." };
+    return { error: "השמירה נכשלה. אפשר לנסות שוב, או לערוך בדשבורד תחת \"הדף שלי באתר\"." };
   }
   // השאר חוזרות לרשימה - אולי הן לנכס.
   if (taken.length > 1) await returnPendingImages(ctx, taken.slice(0, -1));
@@ -12312,6 +12344,11 @@ const SYSTEM_STATIC: string = (() => {
       "unavailable: אל תזכירי את יד 2 ואת מדלן. " +
       "מאפיין חובה או without_required: נכסים בלי המאפיין לא מוצגים עד אישור, אבל board_listings כן, " +
       "עם board_verify_say (מה שהמודעה לא ציינה, ויש לוודא בה).",
+    "- **כל המודעות מיד2 וממדלן במאגר הן של בעלים פרטיים (ללא תיווך)** - מודעות של מתווכים מהלוחות " +
+      "לא נאספות. בקשה \"בלי תיווך\" / \"פרטי בלבד\" / \"מבעלים פרטיים\" = search_properties (או client_matches) " +
+      "כרגיל. הציגי את board_listings ואמרי במשפט אחד שכל המודעות מהלוחות במערכת הן פרטיות, ללא תיווך. " +
+      "הנכסים שלך, של המשרד ושל מתווכים אחרים הם בתיווך: כשביקשו פרטי בלבד, אל תציגי אותם כפרטיים. " +
+      "לעולם אל תאמרי שאין לך דרך לסנן \"בלי תיווך\".",
     "- **דרישה מפורשת היא חובה.** \"עם ממ״ד\", \"חייב מעלית\", \"עם חניה\" = features ב-search_properties " +
       "(mamad, elevator, parking...), ולעולם לא נכס בלי המאפיין כאילו הוא מתאים. אם חזר without_required - " +
       "אין נכס עם הכול: אמור/אמרי זאת ושאל/י אם להציג גם בלי המאפיין, לפי by_feature. בלי אישור לא מציגים.",

@@ -7,9 +7,10 @@
 .csm-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 12px}
 .csm-tabs button{border:1.5px solid var(--line);background:var(--paper-raised);border-radius:999px;padding:7px 14px;font-weight:700;font-size:.8rem;color:var(--ink-soft);cursor:pointer}
 .csm-tabs button[aria-selected="true"]{background:var(--teal);border-color:var(--teal);color:#fff}
-.csm-toolbar{display:flex;gap:8px;margin-bottom:6px}
+.csm-toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+.csm-area{flex:0 1 auto;min-width:0;max-width:100%;border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:9px 11px;background:#fff;font:inherit}
 .csm-search{flex:1;min-width:0;width:100%;border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:9px 11px;background:#fff;margin-bottom:8px}
-.csm-toolbar .csm-search{margin-bottom:0}
+.csm-toolbar .csm-search{flex:1 1 220px;margin-bottom:0}
 .csm-risk-txt{color:var(--gold-dark)}
 .csm-board{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px;align-items:start}
 .csm-col{background:rgba(255,255,255,.55);border:1px solid var(--line);border-radius:var(--radius-md);padding:10px;min-width:0}

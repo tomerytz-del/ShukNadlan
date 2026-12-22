@@ -144,7 +144,11 @@ function attr(s: string): string {
 export function inject(html: string, rows: Row[] | null, total: number): string {
   if (html.includes("CollectionPage") || html.includes("FAQPage")) return html;
   const json = JSON.stringify(graph(rows, total)).replace(/</g, "\\u003c");
+  /* המסד ענה שאין פרויקטים (לא כשל: rows הוא null בכשל) - שורת החיפוש יוצאת מוסתרת כבר מהשרת,
+     כדי שלא תיעלם בדפדפן ותקפיץ את הדף. הדפדפן מחזיר אותה אם בכל זאת נמצאו פרויקטים */
+  const empty = !!rows && rows.length === 0 && total === 0;
   return html
+    .replace(/<div class="wrap proj-tools" id="projTools">/, (m) => (empty ? m.replace(">", " hidden>") : m))
     .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${text(TITLE)}</title>`)
     .replace(/(<meta property="og:title" content=")[^"]*(">)/, (_m, a, b) => `${a}${attr(TITLE)}${b}`)
     .replace(/(<meta property="og:description" content=")[^"]*(">)/, (_m, a, b) => `${a}${attr(DESCRIPTION)}${b}`)

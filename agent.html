@@ -1936,7 +1936,9 @@ async function loadAgentProfile(){
        ומתוכו נלקח רק החלק הראשון — "עפולה והעמק" הוא כותרת, לא עיר. */
     leadContext.agentSlug = agent.slug || null;
     leadContext.agencySlug = (agent.agencies && agent.agencies.slug) || null;
-    leadContext.city = String(agent.service_area || '').split(/[,·\/]/)[0].trim() || 'עפולה';
+    // "כל הארץ" (assets/crm-areas.js) אינו מקום, ולכן אינו עיר של ליד
+    const areaFirst = String(agent.service_area || '').split(/[,·\/]/)[0].trim();
+    leadContext.city = areaFirst && areaFirst !== 'כל הארץ' ? areaFirst : 'עפולה';
     leadContext.name = agent.display_name || 'יועץ הנדל״ן';
     initOwnerWizard(agent);
     initBuyerWizard(agent, sb);
@@ -3400,6 +3402,7 @@ loadAgentProfile();
     <summary><h4>חיפושים פופולריים בעפולה והעמק</h4></summary>
     <div class="footer-seo-links">
       <a href="/afula/דירות-למכירה">דירות למכירה בעפולה</a>
+      <a href="/afula/דירות-להשכרה">דירות להשכרה בעפולה</a>
       <a href="/?deal=sale&amp;rooms=3">דירות 3 חדרים למכירה בעפולה</a>
       <a href="/?deal=sale&amp;rooms=4">דירות 4 חדרים למכירה בעפולה</a>
       <a href="/?deal=sale&amp;rooms=5">דירות 5 חדרים למכירה בעפולה</a>
@@ -3429,6 +3432,7 @@ loadAgentProfile();
       <a href="/afula/דירות-5-חדרים">דירות 5 חדרים ומעלה למכירה בעפולה</a>
       <a href="/afula/בתים-פרטיים">בתים פרטיים למכירה בעפולה</a>
       <a href="/afula/דירות-גן">דירות גן למכירה בעפולה</a>
+      <a href="/afula/דירות-להשכרה">דירות להשכרה בעפולה</a>
       <a href="/afula/נדלן-מסחרי">נדל״ן מסחרי בעפולה</a>
       <a href="/emek-yizrael/בתים-ומגרשים">בתים ומגרשים ביישובי עמק יזרעאל</a>
     </div>

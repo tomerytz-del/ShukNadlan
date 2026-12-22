@@ -10,6 +10,11 @@
 
 import { MediaStageError } from "./media-error.ts";
 
+/** הקול של דלית (החלטת תומר אחרי מבחן השמיעה), או הקול שבסוד ELEVENLABS_VOICE_ID. גבריאלה וקריינות הסיורים */
+export function dalitVoice(): string {
+  return (Deno.env.get("ELEVENLABS_VOICE_ID") || "MEuFCMd6dNJqQaLoEa8r").trim();
+}
+
 export function elevenKey(): string {
   return (Deno.env.get("ELEVENLABS_API_KEY") || Deno.env.get("ELEVEN_LABS_API_KEY") ||
     Deno.env.get("XI_API_KEY") || "").trim();

@@ -16,11 +16,7 @@
 function sugScreenLabel(){
   if (typeof navActive === 'undefined' || !navActive) return '';
   if (navActive === NAV_HOME) return 'דף הבית';
-  for (const g of NAV_GROUPS){
-    const it = g.items.find(i => i.acc === navActive || (i.also || []).includes(navActive));
-    if (it) return it.label;
-  }
-  return '';
+  return navScreenLabel(navActive);
 }
 
 function openSuggestDialog(){

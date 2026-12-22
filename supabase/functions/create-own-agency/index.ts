@@ -151,7 +151,7 @@ Deno.serve(async (req: Request) => {
     if (!serviceMarkets.length) return;
     const { data: row } = await supabase.from("agency_members").select("service_markets").eq("id", memberId).maybeSingle();
     const prev = Array.isArray(row?.service_markets) ? row.service_markets as string[] : [];
-    const merged = [...new Set([...prev, ...serviceMarkets])].slice(0, 12);
+    const merged = [...new Set([...prev, ...serviceMarkets])];
     const { error } = await supabase.from("agency_members")
       .update({ service_markets: merged, service_area: serviceAreaText(merged) || null })
       .eq("id", memberId);

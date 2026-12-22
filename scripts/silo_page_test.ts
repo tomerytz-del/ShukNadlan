@@ -150,6 +150,10 @@ function ldBlocks(html: string): Record<string, unknown>[] {
     && crumbs?.itemListElement[1]?.name === "עפולה"
     && crumbs?.itemListElement[1]?.item === SITE + "/afula");
   check("התראה", html.includes("קבלו התראה") && html.includes("data-land-alert"));
+  const houseFilters = (html.split('aria-label="סינון מהיר"')[1] || "").split("</nav>")[0];
+  const saleChip = (houseFilters.match(/<a href="\/afula\/דירות-למכירה"[^>]*>/) || [""])[0];
+  check("בתים: צ'יפ לקנייה בלי aria-current", saleChip.includes('href="/afula/דירות-למכירה"') && !saleChip.includes("aria-current"));
+  check("בתים: התראה נשארת על לקנייה", html.includes('class="active" data-buy-deal="sale"') && !html.includes('class="active" data-buy-deal="rent"'));
   check("בלי שמירה", !html.includes("land-save") && !html.includes("שמור נכס"));
   check("תג ירד מחיר", html.includes('class="land-badge">ירד מחיר'));
   check("תג חדש", html.includes('class="land-badge">חדש'));
@@ -265,6 +269,8 @@ resetLastGood();
   check("3 חדרים: צ'יפ 4 ו-5 אל דף הנחיתה", filters.includes('href="/afula/דירות-4-חדרים"')
     && filters.includes('href="/afula/דירות-5-חדרים"')
     && !filters.includes("rooms=4") && !filters.includes("rooms=5"));
+  const roomSaleChip = (filters.match(/<a href="\/afula\/דירות-למכירה"[^>]*>/) || [""])[0];
+  check("3 חדרים: צ'יפ לקנייה בלי aria-current", roomSaleChip.includes('href="/afula/דירות-למכירה"') && !roomSaleChip.includes("aria-current"));
   check("3 חדרים נשאר שוויון", urls.some((u) => u.includes("/properties?") && u.includes("rooms=eq.3") && !u.includes("rooms=gte.")));
 }
 
@@ -556,6 +562,72 @@ resetLastGood();
     && !u.includes("rooms=eq.")));
   check("דירות למכירה: JSON-LD", types.includes("CollectionPage") && types.includes("BreadcrumbList") && types.includes("ItemList") && types.includes("FAQPage"));
   check("דירות למכירה: קישור לנכס", html.includes('href="/property?id=apt-1"'));
+  check("דירות למכירה: שאילתת מכירה", urls.some((u) => u.includes("/properties?") && u.includes("deal_type=eq.sale")));
+  const saleFilters = (html.split('aria-label="סינון מהיר"')[1] || "").split("</nav>")[0];
+  const saleSelf = (saleFilters.match(/<a href="\/afula\/דירות-למכירה"[^>]*>/) || [""])[0];
+  check("דירות למכירה: צ'יפ לקנייה הוא העמוד", saleSelf.includes('aria-current="page"'));
+  check("דירות למכירה: התראה על לקנייה", html.includes('class="active" data-buy-deal="sale"') && !html.includes('class="active" data-buy-deal="rent"'));
+  check("דירות למכירה: טווח בלי לחודש", !html.includes("לחודש"));
+}
+
+{
+  const RENT = SITE + "/afula/" + encodeURIComponent("דירות-להשכרה");
+  const row = { ...ROWS[1], id: "rent-1", title: "דירת 3 חדרים", property_type: "דירה", deal_type: "rent", price: 3200, rooms: 3 };
+  const res = await run(RENT, 200, [row]);
+  const html = await res.text();
+  const blocks = ldBlocks(html);
+  const types = blocks.map((b) => b["@type"]);
+  check("דירות להשכרה: 200 בלי noindex", res.status === 200 && html.includes('data-ssr="1"') && !/noindex/.test(html));
+  check("דירות להשכרה: כותרת ו-H1", html.includes("<title>דירות להשכרה בעפולה | שוק נדל״ן</title>")
+    && html.includes('<h1 id="siloH1">דירות להשכרה בעפולה</h1>'));
+  check("דירות להשכרה: canonical עצמי", html.includes('<link rel="canonical" href="https://shuknadlan.co.il/afula/דירות-להשכרה">'));
+  check("דירות להשכרה: פתיח ותיאור", html.includes("דירות להשכרה בעפולה מיועצי הנדל״ן והמשרדים בעיר. בכל מודעה מופיעים שכר הדירה, הגודל והתמונות.")
+    && html.includes("דירות להשכרה בעפולה מיועצי הנדל״ן והמשרדים בעיר, עם שכר דירה, גודל ומיקום, מעבר לפי שכונה ופנייה ישירה דרך האתר."));
+  check("דירות להשכרה: שאילתת השכרה", urls.some((u) => u.includes("/properties?")
+    && u.includes("city=eq." + encodeURIComponent("עפולה"))
+    && u.includes("deal_type=eq.rent")
+    && u.includes("property_type=in.")
+    && u.includes(encodeURIComponent("דירה"))
+    && !u.includes("deal_type=eq.sale")
+    && !u.includes("rooms=eq.")));
+  check("דירות להשכרה: JSON-LD", types.includes("CollectionPage") && types.includes("BreadcrumbList") && types.includes("ItemList") && types.includes("FAQPage"));
+  const rentFaq = blocks.find((b) => b["@type"] === "FAQPage") as { mainEntity?: { name: string; acceptedAnswer: { text: string } }[] } | undefined;
+  check("דירות להשכרה: FAQPage זהה לטקסט", rentFaq?.mainEntity?.[0]?.name === "מאיפה המודעות בעמוד הזה?"
+    && rentFaq.mainEntity[0].acceptedAnswer.text.includes("להשכרה")
+    && html.includes("אלה נכסים להשכרה בעפולה שיועצי נדל״ן ומשרדים מפרסמים באתר.")
+    && rentFaq.mainEntity.length === 4);
+  check("דירות להשכרה: מחיר לחודש", html.includes("<bdi>₪3,200</bdi>") && html.includes("לחודש"));
+  check("דירות להשכרה: קישור לנכס ולמכירה", html.includes('href="/property?id=rent-1"')
+    && html.includes('href="/afula/דירות-למכירה"'));
+  const shown = [
+    (html.match(/<title>[^<]*<\/title>/) || [""])[0],
+    (html.match(/<meta name="description" content="[^"]*"/) || [""])[0],
+    (html.match(/<h1 id="siloH1">[\s\S]*?<\/h1>/) || [""])[0],
+    (html.split('id="siloBody"')[1] || "").split("<!--/silo-->")[0],
+  ].join("\n");
+  check("דירות להשכרה: בלי מקף ארוך, בלי שם ובלי רישיון", !/[—–]/.test(shown)
+    && !html.includes("תומר") && !html.includes("3134355")
+    && !shown.includes("מיד"));
+  const filters = (html.split('aria-label="סינון מהיר"')[1] || "").split("</nav>")[0];
+  check("דירות להשכרה: סינון השכרה", filters.includes('aria-current="page"')
+    && filters.includes("/afula/דירות-להשכרה")
+    && filters.includes("deal=rent")
+    && !filters.includes("מיליון"));
+  const rentSelf = (filters.match(/<a href="\/afula\/דירות-להשכרה"[^>]*>/) || [""])[0];
+  const rentSaleChip = (filters.match(/<a href="\/afula\/דירות-למכירה"[^>]*>/) || [""])[0];
+  check("דירות להשכרה: aria-current רק על להשכרה", rentSelf.includes('aria-current="page"') && !rentSaleChip.includes("aria-current"));
+  const rentSeo = (html.split('class="land-seo"')[1] || "").split("</section>")[0];
+  check("דירות להשכרה: טווח המחיר לחודש", rentSeo.includes("המחיר הוא") && rentSeo.includes("לחודש"));
+  check("דירות להשכרה: התראה נפתחת על להשכרה", html.includes('class="active" data-buy-deal="rent"')
+    && html.includes('data-buy-deal="sale"') && !html.includes('class="active" data-buy-deal="sale"'));
+}
+
+{
+  const RENT = SITE + "/afula/" + encodeURIComponent("דירות-להשכרה");
+  const res = await run(RENT, 200, []);
+  const html = await res.text();
+  check("דירות להשכרה ריק: 200 ו-noindex", res.status === 200 && /noindex/.test(html)
+    && html.includes('<link rel="canonical" href="https://shuknadlan.co.il/afula/דירות-להשכרה">'));
 }
 
 const COMM = SITE + "/afula/" + encodeURIComponent("נדלן-מסחרי");
@@ -715,6 +787,73 @@ function descOf(html: string): string {
     && res.headers.get("Cache-Control") === "no-store"
     && res.headers.get("Netlify-CDN-Cache-Control") === "no-store"
     && !(res.headers.get("Netlify-CDN-Cache-Control") || "").includes("max-age=3600"));
+}
+
+/* ‏סרגל החיפוש (‏assets/listing-explorer.js) נכתב בשרת, עם הערכים של הדף, בכל דף
+   מגורים ב-PAGES - גם דף שייפתח מחר - ולא בדף המסחרי, שיש לו סינון משלו. */
+{
+  const S = (globalThis as unknown as { ShukSilo: { pages: { path: string; category?: string | null; deal?: string; names?: string[] | null }[] } }).ShukSilo;
+  const enc = (p: string) => p.split("/").map((seg, i) => (i === 0 ? seg : encodeURIComponent(seg))).join("/");
+  let every = true;
+  let detail = "";
+  for (const pg of S.pages) {
+    const res = await run(SITE + enc(pg.path), 200, ROWS.slice(0, 2));
+    const html = await res.text();
+    const has = html.includes('id="siloExplorer"');
+    const want = pg.category !== "commercial";
+    if (has !== want) { every = false; detail += pg.path + " "; continue; }
+    if (!want) continue;
+    const canon = html.match(/<link rel="canonical" href="([^"]+)">/);
+    if (!canon || canon[1].includes("?")) { every = false; detail += "canonical:" + pg.path + " "; }
+    if (html.indexOf('id="siloExplorer"') > html.indexOf('id="lxGrid"')) { every = false; detail += "order:" + pg.path + " "; }
+    const dealOn = pg.deal === "rent" ? "rent" : "sale";
+    if (!html.includes(`data-lx-deal="${dealOn}" aria-pressed="true"`)) { every = false; detail += "deal:" + pg.path + " "; }
+    if (!!pg.names !== html.includes('id="lxCity"')) { every = false; detail += "city:" + pg.path + " "; }
+  }
+  check("סרגל: בכל דף מגורים, בשרת, לפני הכרטיסים, לא במסחרי", every, detail);
+}
+
+{
+  const RENT = SITE + "/afula/" + encodeURIComponent("דירות-להשכרה");
+  const row = { ...ROWS[1], id: "rent-1", title: "דירה", property_type: "דירה", deal_type: "rent", price: 3200, rooms: 3, neighborhoods: { name: "מרכז העיר" } };
+  const html = await (await run(RENT, 200, [row])).text();
+  const bar = (html.split('id="siloExplorer"')[1] || "").split("</section>")[0];
+  check("סרגל בהשכרה: להשכרה לחוץ, ₪ לחודש, ושדה עסקה לגיבוי בלי JS",
+    bar.includes('data-lx-deal="rent" aria-pressed="true"') && bar.includes('data-lx-deal="sale" aria-pressed="false"')
+      && bar.includes("₪ לחודש") && bar.includes('name="deal" value="rent"') && bar.includes('action="/"'));
+  check("סרגל בהשכרה: סוג הדף (דירות) נבחר, חדרים פתוחים", /<option value="flats" selected>דירות<\/option>/.test(bar)
+    && /<option value="" selected>כל החדרים<\/option>/.test(bar));
+  check("סרגל: שכונה מהמודעות, מיון ותצוגות", bar.includes('<option value="מרכז העיר">מרכז העיר</option>')
+    && bar.includes('value="price_asc"') && bar.includes('data-lx-view="map"')
+    && /href="\/swipe\?deal=rent&amp;area=city%3A[^"]+&amp;type=flats"/.test(bar));
+  check("סרגל: מונה המודעות", bar.includes('id="lxCount"') && bar.includes("מודעה אחת"));
+  check("צ'יפ מחיר מסנן בדף", html.includes('data-lx-set="maxPrice=3000"'));
+  /* בלי JS הטופס נשלח לחיפוש של דף הבית, ושם המשפט קורא type=<מפתח> ו-city (‏fromParams) */
+  check("סרגל בלי JS: type ולא ptype, והעיר של הדף", bar.includes('id="lxType" name="type"') && !bar.includes('name="ptype"')
+    && /<input type="hidden" name="city" value="[^"]+">/.test(bar));
+  const SS = (globalThis as unknown as { ShukSilo: { listQuery: (p: unknown) => string; pageOf: (p: string) => unknown } }).ShukSilo;
+  const lq = SS.listQuery(SS.pageOf("/afula/דירות-להשכרה"));
+  check("מלאי הסרגל: בלי נעילת עסקה/סוג/חדרים, ארבע תמונות ודיוק מיקום", !/deal_type=|property_type=|rooms=/.test(lq)
+    && lq.includes("i3:images->3") && lq.includes("location_precision") && lq.includes("limit=1000"));
+  check("שער בהשכרה: חציון לחודש", /מחיר חציוני[\s\S]{0,120}לחודש/.test(html));
+  check("בלי מקף ארוך בסרגל", !/[—–]/.test(bar));
+}
+
+{
+  const ROOMS3 = SITE + "/afula/" + encodeURIComponent("דירות-3-חדרים");
+  const html = await (await run(ROOMS3, 200, ROWS.slice(0, 2))).text();
+  const bar = (html.split('id="siloExplorer"')[1] || "").split("</section>")[0];
+  check("סרגל בדף 3 חדרים: 3 נבחר", /<option value="3" selected>3<\/option>/.test(bar));
+  const house = await (await run(SITE + PATH, 200, ROWS.slice(0, 2))).text();
+  const hbar = (house.split('id="siloExplorer"')[1] || "").split("</section>")[0];
+  check("סרגל בבתים פרטיים: סוג הדף כאפשרות משלו", /<option value="page" selected>בתים פרטיים<\/option>/.test(hbar));
+}
+
+{
+  resetLastGood();
+  const res = await run(SITE + PATH, 500, { error: "x" });
+  const html = await res.text();
+  check("503: בלי סרגל בשרת (silo.js ממלא בדפדפן)", res.status === 503 && !html.includes('id="siloExplorer"') && !/noindex/.test(html));
 }
 
 if (failed) {

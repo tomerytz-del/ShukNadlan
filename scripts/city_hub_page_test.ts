@@ -86,6 +86,7 @@ const LISTINGS = [
 const STOCK = [
   { category: "residential", deal_type: "sale", rooms: 3, property_type: "דירה" },
   { category: "residential", deal_type: "sale", rooms: 5, property_type: "בית פרטי/קוטג'" },
+  { category: "residential", deal_type: "rent", rooms: 3, property_type: "דירה" },
   { category: "commercial", deal_type: "rent", rooms: null, property_type: "משרדים" },
 ];
 
@@ -119,8 +120,8 @@ const AGENCIES = [{
 
 function bodyFor(url: string): { status: number; body: unknown; range?: string } {
   const u = String(url);
-  if (u.includes("/properties?") && u.includes("limit=6")) return { status: 200, body: LISTINGS, range: "0-1/8" };
-  if (u.includes("/properties?") && u.includes("limit=1000")) return { status: 200, body: STOCK, range: "0-2/3" };
+  if (u.includes("/properties?") && u.includes("limit=12")) return { status: 200, body: LISTINGS, range: "0-1/8" };
+  if (u.includes("/properties?") && u.includes("limit=1000")) return { status: 200, body: STOCK, range: "0-3/4" };
   if (u.includes("/agencies?")) return { status: 200, body: AGENCIES, range: "0-0/1" };
   if (u.includes("agency_members_public")) return { status: 200, body: [], range: "0-0/0" };
   if (u.includes("market_cities_public") && u.includes("tiberias")) {
@@ -153,13 +154,13 @@ let mode: "ok" | "down" | "empty" | "many" = "ok";
 function installFetch() {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const u = String(input);
-    if (mode === "down" && u.includes("limit=6")) {
+    if (mode === "down" && u.includes("limit=12")) {
       return new Response("no", { status: 500 });
     }
-    if (mode === "empty" && u.includes("limit=6")) {
+    if (mode === "empty" && u.includes("limit=12")) {
       return new Response("[]", { status: 200, headers: { "content-type": "application/json", "content-range": "*/0" } });
     }
-    if (mode === "many" && u.includes("limit=6")) {
+    if (mode === "many" && u.includes("limit=12")) {
       return new Response(JSON.stringify(MANY), {
         status: 200,
         headers: { "content-type": "application/json", "content-range": "0-5/6" },
@@ -212,7 +213,7 @@ resetLastGood();
   check("בלי noindex", !/noindex/.test(html));
   check("פירורים", html.includes('href="/">דף הבית</a>') && html.includes(">עפולה</span>"));
   check("שורת נתונים", html.includes("8 מודעות") && html.includes("משרד אחד") && html.includes("2 שכונות"));
-  check("קישורי קטגוריה", ["/afula/דירות-למכירה", "/afula/דירות-3-חדרים", "/afula/דירות-4-חדרים", "/afula/דירות-5-חדרים", "/afula/בתים-פרטיים", "/afula/נדלן-מסחרי", "/afula/מתווכים"].every((p) => html.includes('href="' + p + '"')));
+  check("קישורי קטגוריה", ["/afula/דירות-למכירה", "/afula/דירות-להשכרה", "/afula/דירות-3-חדרים", "/afula/דירות-4-חדרים", "/afula/דירות-5-חדרים", "/afula/בתים-פרטיים", "/afula/נדלן-מסחרי", "/afula/מתווכים"].every((p) => html.includes('href="' + p + '"')));
   check("צ'יפ בלי מספר כשאין", html.includes(">4 חדרים</span></a>") || html.includes(">4 חדרים</span> </a>") || /4 חדרים<\/span><\/a>/.test(html));
   check("צ'יפ עם מספר", html.includes(">3 חדרים</span>"));
   check("שכונות מהמקור החי", html.includes("/n/afula/" + encodeURIComponent("גבעת-המורה"))
@@ -497,6 +498,16 @@ resetLastGood();
     && res.headers.get("Cache-Control") === "no-store"
     && res.headers.get("Netlify-CDN-Cache-Control") === "no-store"
     && !(res.headers.get("Netlify-CDN-Cache-Control") || "").includes("max-age=3600"));
+}
+
+{
+  /* הסדר של דף הבית: מודעה עם תמונה לפני מודעה בלי, ובתוך כל קבוצה סדר השאילתה (החדש קודם) */
+  const hub = (globalThis as unknown as { ShukCityHub: { forPath: (p: string) => { model: (raw: unknown) => { rows: { id: string }[] }; requests: () => { key: string; url?: string }[] } } }).ShukCityHub.forPath("/afula")!;
+  const m = hub.model({
+    listings: { rows: [{ id: "a", images: [] }, { id: "b", images: [IMG] }, { id: "c", images: null }, { id: "d", images: [IMG] }], counted: true, total: 4 },
+    members: { rows: [] },
+  });
+  check("דף העיר: מודעה עם תמונה ראשונה, והחדש בתוך כל קבוצה", m.rows.map((r) => r.id).join(",") === "b,d,a,c", m.rows.map((r) => r.id).join(","));
 }
 
 if (failed) {
