@@ -281,7 +281,7 @@ test("העובדות: מה רואים דרך כל פתח, והמראה בחדר�
   const all = plan.shots;
   const laundry = roomNotes(byId.get("laundry")!, all);
   // מרפסת השירות סגורה בקירות ואין לה המשך: בלי מעקה ובלי נוף (הכביסה קיבלה מעקה ונוף, 19.12.2026)
-  assert.match(laundry, /open-air utility balcony \([^)]*it is enclosed by solid walls: no railing and no view/);
+  assert.match(laundry, /open-air utility balcony \([^)]*it is enclosed by full-height solid walls: no railing, no horizon/);
   // וקירותיה נשארים חלקים כמו ברינדור (טיח ושמש שהומצאו בפתח, 20.12.2026)
   assert.match(laundry, /utility balcony \([^)]*walls stay plain, smooth and evenly lit/);
   // חדר הרחצה ממשיך למסדרון, ולכן בלי הסתייגות של קירות - רק מה יש בו
@@ -321,7 +321,7 @@ test("העובדות: מה רואים דרך כל פתח, והמראה בחדר�
   assert.equal(byId.get("service")!.openings.r, 0);
   assert.ok(byId.get("balcony")!.openings.r! > 0);
   const railed = all.map((s) => s.id === "service" ? { ...s, openings: { ...s.openings, r: 1 } } : s);
-  assert.doesNotMatch(roomNotes(byId.get("laundry")!, railed), /utility balcony \(/);
+  assert.match(roomNotes(byId.get("laundry")!, railed), /utility balcony \(it is open-air with a railing along its open edge; the outside view is beyond that railing\)/);
   const old = all.map((s) => s.id === "service" ? { ...s, openings: { w: 0, d: 1, s: 0 } } : s);
   assert.doesNotMatch(roomNotes(byId.get("laundry")!, old), /utility balcony \(/);
   // מרפסת השירות עצמה: סגורה בקירות, בלי מעקה; המרפסת הראשית: עם מעקה; ובלי "railing" בתיאור הקבוע
@@ -366,4 +366,21 @@ test("בלי וילונות: אין במודל, והפרומפט ביקש אות
     assert.doesNotMatch(p, /sheer curtains|Curtains only/);
     assert.match(p, /NO curtains, NO drapes, NO blinds/);
   }
+});
+
+test("נוף רק מבעד לחלון, להזזה או למעקה - לא בפתח (חדר הכביסה, ריצה 14)", () => {
+  const p = promptFor("laundry", "עפולה");
+  assert.doesNotMatch(p, /opening to the outside shows/);
+  assert.match(p, /A plain doorway is not a window/);
+  assert.doesNotMatch(p, /cabinets/);
+  assert.match(promptFor("living", "עפולה"), /Only through a real window or glass sliding door, or beyond an open edge that the facts below describe, the outside shows an inland Israeli city view/);
+});
+
+test("מרפסת עם מעקה מעבר לדלת: הנוף מותר מעבר למעקה", () => {
+  const shots = [
+    { id: "bed", room: "b", space: 1, fx: [], links: [{ to: "balcony" }], openings: { d: 1, r: 0, s: 0, w: 1 } },
+    { id: "balcony", room: "k", space: 2, fx: [], links: [{ to: "bed" }], openings: { d: 1, r: 2, s: 0, w: 0 } },
+  ];
+  const n = roomNotes(shots[0] as any, shots as any);
+  assert.match(n, /apartment balcony \(it is open-air with a railing along its open edge; the outside view is beyond that railing\)/);
 });
