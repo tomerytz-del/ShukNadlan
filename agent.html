@@ -1936,7 +1936,9 @@ async function loadAgentProfile(){
        ומתוכו נלקח רק החלק הראשון — "עפולה והעמק" הוא כותרת, לא עיר. */
     leadContext.agentSlug = agent.slug || null;
     leadContext.agencySlug = (agent.agencies && agent.agencies.slug) || null;
-    leadContext.city = String(agent.service_area || '').split(/[,·\/]/)[0].trim() || 'עפולה';
+    // "כל הארץ" (assets/crm-areas.js) אינו מקום, ולכן אינו עיר של ליד
+    const areaFirst = String(agent.service_area || '').split(/[,·\/]/)[0].trim();
+    leadContext.city = areaFirst && areaFirst !== 'כל הארץ' ? areaFirst : 'עפולה';
     leadContext.name = agent.display_name || 'יועץ הנדל״ן';
     initOwnerWizard(agent);
     initBuyerWizard(agent, sb);

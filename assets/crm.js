@@ -9123,8 +9123,11 @@ function loadAgencyAreaDefaults(agencyId){
 }
 
 /* שמות האזורים לשדה הטקסט הישן - עד 60 תווים, בלי לחתוך שם באמצע */
-function marketsAreaText(slugs){
-  const labels = marketOptions().filter(m => slugs.includes(m.slug)).map(m => m.label);
+/* ‏officeSlugs: אזורי המשרד נעולים בבורר ואינם ב-slugs, אבל נספרים ל"כל הארץ" */
+function marketsAreaText(slugs, officeSlugs = []){
+  const list = marketOptions();
+  if (list.length && list.every(m => slugs.includes(m.slug) || officeSlugs.includes(m.slug))) return 'כל הארץ';
+  const labels = list.filter(m => slugs.includes(m.slug)).map(m => m.label);
   let out = '';
   for (const l of labels){
     const next = out ? out + ', ' + l : l;
@@ -9773,7 +9776,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
   // מוחקת את האזורים של הסוכן/ת בשקט, ואיתם את דפי האזור וההתראות
   const savePfAreas = !!pfAreaPicker;
   const serviceMarkets = selectedMarkets();
-  const serviceArea = marketsAreaText(serviceMarkets);
+  const serviceArea = marketsAreaText(serviceMarkets, agencyAreaDefaults.markets);
   const credentials = document.getElementById('pfCredentials').value.trim();
   const specialties = selectedSpecialties();
 
@@ -9880,6 +9883,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
     if (error) throw error;
 
     // אזורי הפעילות - עדכון נפרד (ראו loadAgentMarkets)
+    let areasFailed = false;
     if (savePfAreas){
       const scope = pfAreaPicker.read().kind;
       let { error: mErr } = await sb.from('agency_members')
@@ -9887,6 +9891,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
       if (mErr && /property_scope/.test(mErr.message || '')){
         ({ error: mErr } = await sb.from('agency_members').update({ service_markets: serviceMarkets }).eq('id', currentAgent.id));
       }
+      areasFailed = !!mErr;
       if (mErr) console.warn('אזורי הפעילות לא נשמרו:', mErr);
       else { saved.service_markets = serviceMarkets; pfPropertyScope = scope; }
     }
@@ -9922,7 +9927,8 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
     document.getElementById('pfGender').value = saved.gender || '';
     document.getElementById('pfBio').value = saved.bio || '';
     document.getElementById('pfYears').value = saved.years_experience == null ? '' : saved.years_experience;
-    if (savePfAreas) renderMarketChoices(saved.service_markets || serviceMarkets);
+    // כשהשמירה נכשלה לא מציירים מחדש: הבחירה (גם סוג הנכס) נשארת לניסיון נוסף
+    if (savePfAreas && !areasFailed) renderMarketChoices(serviceMarkets);
     document.getElementById('pfCredentials').value = saved.credentials || '';
     renderSpecialtyChoices(saved.specialties);
     renderHeaderAvatar(currentAgent);
@@ -9932,10 +9938,11 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
     renderProfilePreview();
 
     feedback.style.color = 'var(--green)';
-    feedback.textContent = 'הפרטים נשמרו - דף הסוכן/ת שלך מעודכן.' + licenseNote
+    if (areasFailed) feedback.style.color = 'var(--wine)';
+    feedback.textContent = (areasFailed ? 'שאר הפרטים נשמרו, אבל אזורי הפעילות לא נשמרו. נסו לשמור שוב בעוד כמה דקות.' : 'הפרטים נשמרו - דף הסוכן/ת שלך מעודכן.') + licenseNote
       + (savePfAreas ? '' : ' אזורי הפעילות לא נטענו ולכן לא השתנו - רעננו את הדף כדי לערוך אותם.');
-    if (typeof pgMarkClean === 'function') pgMarkClean('pf', true);
-    showToast('פרטי הסוכן/ת עודכנו');
+    if (!areasFailed && typeof pgMarkClean === 'function') pgMarkClean('pf', true);
+    showToast(areasFailed ? 'אזורי הפעילות לא נשמרו' : 'פרטי הסוכן/ת עודכנו');
     if (window.crmNeed) { try { await crmNeed('onboarding'); } catch (e) {} }
     // צעד התמונות במדריך ההתחלה עשוי להיסגר בשמירה הזו
     if (typeof refreshOnboarding === 'function') refreshOnboarding();
@@ -13416,10 +13423,12 @@ document.getElementById('brSaveBtn').addEventListener('click', async ()=>{
 
     // תחום ואזורי הפעילות - עדכון נפרד: עמודות שנולדו ב-20270711090000, ולפני
     // שהמיגרציה רצה הן היו מפילות את שמירת המיתוג כולה
+    let areasFailed = false;
     if (brAreaPicker){
       const a = brAreaPicker.read();
       const { error: aErr } = await sb.from('agencies')
         .update({ service_markets: a.markets, property_scope: a.kind || 'all' }).eq('id', currentAgent.agency_id);
+      areasFailed = !!aErr;
       if (aErr) console.warn('תחום ואזורי הפעילות של המשרד לא נשמרו:', aErr);
       else agencyAreaDefaults = { kind: a.kind || 'all', markets: a.markets };
     }
@@ -13447,11 +13456,12 @@ document.getElementById('brSaveBtn').addEventListener('click', async ()=>{
     }
     renderGalleryAdmin(); // התגית "ממתין לשמירה" יורדת מהתמונות שהועלו
     feedback.style.color = 'var(--teal)';
-    feedback.textContent = 'נשמר - דף המשרד מעודכן.'
+    if (areasFailed) feedback.style.color = 'var(--brick)';
+    feedback.textContent = (areasFailed ? 'שאר הפרטים נשמרו, אבל אזורי הפעילות לא נשמרו. נסו לשמור שוב בעוד כמה דקות.' : 'נשמר - דף המשרד מעודכן.')
       + (brAreaPicker ? '' : ' אזורי הפעילות לא נטענו ולכן לא השתנו - רעננו את הדף כדי לערוך אותם.');
-    if (typeof pgMarkClean === 'function') pgMarkClean('br', true);
+    if (!areasFailed && typeof pgMarkClean === 'function') pgMarkClean('br', true);
     if (window.crmNeed) { try { await crmNeed('onboarding'); } catch (e) {} }
-    showToast('המיתוג של המשרד עודכן');
+    showToast(areasFailed ? 'אזורי הפעילות לא נשמרו' : 'המיתוג של המשרד עודכן');
     if (typeof refreshOnboarding === 'function') refreshOnboarding();
   } catch(err){
     console.error('branding save failed', err);
