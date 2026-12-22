@@ -68,6 +68,7 @@ export function serviceMarketLabels(slugs: unknown): string[] {
 
 /** הטקסט ל-`service_area`: השמות, עד 60 תווים, בלי לחתוך שם באמצע. */
 export function serviceAreaText(slugs: string[]): string {
+  if (SERVICE_MARKETS.every((m) => slugs.includes(m.slug))) return "כל הארץ";
   let out = "";
   for (const label of serviceMarketLabels(slugs)) {
     const next = out ? `${out}, ${label}` : label;
@@ -78,11 +79,11 @@ export function serviceAreaText(slugs: string[]): string {
 }
 
 /** ‏service_markets מגוף הבקשה של פתיחת משרד (agency-signup, create-own-agency):
- *  רק slug-ים מהרשימה, בלי כפילויות, עד 12 (‏agency_members_service_markets_check).
+ *  רק slug-ים מהרשימה, בלי כפילויות. הרשימה סגורה, ולכן אין תקרה נוספת.
  *  ערך לא מוכר נזרק בשקט - האזורים ניתנים לעריכה בפרופיל, והם לא סיבה
  *  להפיל פתיחת משרד. */
 export function cleanServiceMarkets(value: unknown): string[] {
   const raw = Array.isArray(value) ? value : [];
   const slugs = raw.map(serviceMarketSlug).filter((s): s is string => !!s);
-  return [...new Set(slugs)].slice(0, 12);
+  return [...new Set(slugs)];
 }

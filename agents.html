@@ -956,9 +956,11 @@ function assignRankBadges(list){
    התמחות — ובנוסף באזור הפעילות, שהוא ניסוח נפוץ של אותה שאלה ("מי עובד
    בגבעת המורה").
    ============================================================================ */
+/* "כל הארץ" נמצא גם בחיפוש של שם אזור ("חיפה") */
+const ALL_AREAS_TEXT = ((window.ShukMarkets && ShukMarkets.list) || []).map(m => m.label).join(' ');
 function matchesQuery(a, q){
   if (!q) return true;
-  const fields = [a.display_name, a.agency_name, a.service_area, ...a.specialties, a._dmWords];
+  const fields = [a.display_name, a.agency_name, a.service_area, a.service_area === 'כל הארץ' ? ALL_AREAS_TEXT : '', ...a.specialties, a._dmWords];
   // גרשיים ומקף לא קובעים, וכל מילה בכל סדר ובכל שדה (assets/text-match.js)
   if (window.TextMatch) return TextMatch.matches(fields, q);
   return fields.some(v => String(v || '').toLowerCase().includes(q));
