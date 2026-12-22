@@ -250,6 +250,8 @@ export async function mixNarration(voicePath, outPath, offset) {
 }
 
 async function narrateAll(jobId, shots) {
+  // בלי ffmpeg אין טעם לבקש (ולשלם על) קול שלא יעורבב
+  try { await run("ffmpeg", ["-version"]); } catch { return { done: [], fatal: err("ffmpeg_missing") }; }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "narr-"));
   const done = [];
   const queue = shots.map((id, i) => [id, i]);
@@ -266,7 +268,7 @@ async function narrateAll(jobId, shots) {
         const secs = await mixNarration(voice, out, (i * 13) % (BED_SECONDS - 20));
         await put(r.upload, fs.readFileSync(out), "audio/mpeg");
         done.push(id);
-        console.log(`  ${id.padEnd(10)} קריינות: ${secs.toFixed(1)}s, ${r.chars} תווים - ${r.text}`);
+        console.log(`  ${id.padEnd(10)} קריינות: ${secs.toFixed(1)}s, ${r.chars ? `${r.chars} תווים` : "קול קיים"} - ${r.text}`);
       } catch (e) {
         if (NARR_FATAL.has(e.code)) fatal = e;
         console.log(`  ${id.padEnd(10)} קריינות: ${e.code || e.message}${e.stderr ? ` ${String(e.stderr).slice(0, 200)}` : ""}`);
