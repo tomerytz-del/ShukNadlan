@@ -1,0 +1,31 @@
+name: ההודעה היומית והכרטיס באותו סדר
+
+# ‏agent_onboarding_nudge (מיגרציה) בוחרת את "הצעד הבא" בסדר של ONB_STAGES_NEXT
+# (assets/crm-onboarding.js). סדר שונה עובר ירוק ושולח לסוכן/ת צעד אחר ממה
+# שהכרטיס מראה. docs/agent-reminders.md. קבצים בלבד: בלי רשת ובלי סודות.
+
+on:
+  pull_request:
+    paths:
+      - "assets/crm-onboarding.js"
+      - "supabase/migrations/**"
+      - "scripts/check_onboarding_nudge.py"
+      - ".github/workflows/onboarding_nudge.yml"
+  push:
+    branches: [main]
+    paths:
+      - "assets/crm-onboarding.js"
+      - "supabase/migrations/**"
+      - "scripts/check_onboarding_nudge.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: סדר הצעדים
+        run: python3 scripts/check_onboarding_nudge.py

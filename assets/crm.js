@@ -3693,6 +3693,7 @@ const REMINDER_FILTERS = {
   missing_images: 'no_images', expiring_listings: 'expiring',
   stale_listings: 'stale', video_opportunity: 'no_video', idle_listings: 'new',
   unpublished_listings: 'unpublished', missing_house_number: 'no_house',
+  onboarding_next: 'new',   // רק הצעד "הנכס הראשון" מוביל ל-accProperties
 };
 
 /* כל פקדי הסינון של "הנכסים שלי" (בלי המיון). רשימה אחת, כי שלושה מקומות
@@ -31687,6 +31688,9 @@ setInterval(()=>{
    שייכנס למסד ולא יירשם כאן עדיין יופיע ברשימה ועדיין יישלח — הוא פשוט
    לא יקבל תיבת סימון משלו, ולכן שווה לזכור את השורה. */
 const REMINDER_KINDS = [
+  /* ‏liveTitle: הכותרת מהמסד ("הצעד הבא: תמונת פרופיל") ולא הכללית - הצעד משתנה */
+  { kind:'onboarding_next',   title:'הצעד הבא במדריך', liveTitle:true,
+    sub:'בשבועיים הראשונים: הודעה על הצעד הבא בכרטיס, בימים 1, 2, 4, 7 ו-14, ורק כשנשאר צעד פתוח.' },
   { kind:'missing_images',    title:'נכסים בלי תמונה',
     sub:'מודעה פעילה שאין בה אף תמונה. זו התזכורת שמחזירה הכי הרבה - מודעה בלי תמונה כמעט לא נפתחת.' },
   { kind:'expiring_listings', title:'תוקף מודעה שנגמר',
@@ -31835,7 +31839,7 @@ function renderReminders(){
     /* ‏esc() על הכל: הכותרת והגוף נבנים במסד ולא כאן, והם נושאים מספרים
        ושמות שדות — תוכן שלא נוצר במסך הזה ולכן לא נסמך. */
     item.innerHTML =
-      '<div class="rm-head"><span class="rm-title">' + esc(meta ? meta.title : f.title) + '</span>'
+      '<div class="rm-head"><span class="rm-title">' + esc(meta && !meta.liveTitle ? meta.title : f.title) + '</span>'
       + (f.subject_count ? '<span class="rm-badge">' + esc(String(f.subject_count)) + '</span>' : '')
       + (muted ? '<span class="rm-badge">הודעות כבויות</span>' : '')
       + '</div>'
