@@ -143,15 +143,18 @@ Deno.serve(async (req) => {
   }
 });
 
-/** החשבון כבר כרטיס במשרד, או שיש לו אימות דו-שלבי - אז לא נכנסים אליו בנייד בלבד. */
+/** החשבון כבר כרטיס במשרד, או שיש לו אימות דו-שלבי (וואטסאפ או Supabase) - אז לא
+ *  נכנסים אליו בנייד בלבד. אותם תנאים כמו ב-`_phone_signin_eligible` לכרטיס מחובר. */
 async function accountInUse(db: SupabaseClient, userId: string): Promise<boolean> {
-  const [{ data: card, error: cErr }, { data: mfa, error: mErr }] = await Promise.all([
+  const [{ data: card, error: cErr }, { data: wa2fa, error: wErr }, { data: mfa, error: mErr }] = await Promise.all([
     db.from("agency_members").select("id").eq("user_id", userId).limit(1).maybeSingle(),
+    // לפי user_id ולא לפי כרטיס: שורה יכולה להישאר אחרי שהכרטיס נמחק.
+    db.from("agent_wa_2fa").select("user_id").eq("user_id", userId).maybeSingle(),
     db.auth.admin.mfa.listFactors({ userId }),
   ]);
   // כשל בבדיקה = לא נכנסים (כשל סגור).
-  if (cErr || mErr) return true;
-  return !!card || (mfa?.factors || []).some((f: { status?: string }) => f.status === "verified");
+  if (cErr || wErr || mErr) return true;
+  return !!card || !!wa2fa || (mfa?.factors || []).some((f: { status?: string }) => f.status === "verified");
 }
 
 /**

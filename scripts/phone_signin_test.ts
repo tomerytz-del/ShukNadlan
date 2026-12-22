@@ -116,7 +116,8 @@ check("join-agency: מסלול הנייד עובר באותו שיוך כמו ה
 check("platform-mail: מסנן כתובות פנימיות לפני השליחה",
   /filter\(\(x: string\) => !isInternalEmail\(x\)\)/.test(pm) && pm.indexOf("isInternalEmail(x)") < pm.indexOf("await sendViaGmail(to"));
 check("phone-signin: מוזמן/ת - חשבון קיים שהוא כבר כרטיס או עם אימות דו-שלבי נדחה",
-  /p\.kind === "invite" && await accountInUse\(db, userId\)/.test(fn) && /listFactors/.test(fn));
+  /p\.kind === "invite" && await accountInUse\(db, userId\)/.test(fn) && /listFactors/.test(fn) &&
+  /from\("agent_wa_2fa"\)/.test(fn));
 check("phone-signin: ההתראה על כניסה נשלחת גם לוואטסאפ", /suppress_push: false/.test(fn));
 check("join-agency: בקשת שיוך לפי רישיון - לא לחשבון בלי מייל",
   /if \(action === "claim"\) \{[\s\S]{0,400}if \(!userEmail\) return json\(\{ error: "email_required" \}/.test(ja));
