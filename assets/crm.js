@@ -737,6 +737,7 @@ const SCREEN_CARDS = {
   ethicsGate:   'ethicsGateScreen',
   tierGate:     'tierGateScreen',
   mfaChallenge: 'mfaChallengeScreen',
+  phoneSignin:  'phoneSigninScreen',
 };
 
 /* ==========================================================================
@@ -947,6 +948,8 @@ function showLoginCard(message){
   if (window.dlMark) window.dlMark('login');
   clearTimeout(bootWatchdog);
   cleanAuthParamsFromUrl();
+  // הדף נטען מחדש בזמן שהיו בוואטסאפ (שכיח בטלפון): ממשיכים לחכות לאותו קוד
+  if (!message && !pendingAuthMessage && phoneSigninResume()) return;
   const alreadyOnLogin = document.getElementById('loginCardMain').style.display === 'block';
   const text = message || pendingAuthMessage;
   pendingAuthMessage = '';
@@ -964,7 +967,7 @@ function showLoginCard(message){
   // בכל קריאה ולא רק בענף החדש, אחרת הראשון שנכתב נשאר לתמיד.
   banner.textContent = openingAgency
     ? '🏢 פתיחת משרד תיווך - מתחברים עם Google, וטופס פתיחת המשרד ייפתח מיד אחרי.'
-    : '✉️ הוזמנת להצטרף לצוות משרד. אפשר להיכנס עם Google, או ליצור כאן חשבון עם אימייל וסיסמה - והחיבור לכרטיס ייעשה אוטומטית.';
+    : '✉️ הוזמנת להצטרף לצוות משרד. אפשר להיכנס עם וואטסאפ, עם Google, או ליצור כאן חשבון עם אימייל וסיסמה - והחיבור לכרטיס ייעשה אוטומטית.';
   banner.style.display = (invited || openingAgency) ? 'block' : 'none';
   if (invited) renderInvitePreview(banner);
   // יצירת החשבון נפתחת רק למי שבאמת הוזמן/ה. זו לא "הרשמה לאתר": חשבון בלי
@@ -973,6 +976,7 @@ function showLoginCard(message){
   // מוזמן/ת או מי שכבר באמצע פתיחת משרד לא צריך/ה את "פתיחת משרד חדש" -
   // בשבילם/ן זה מסלול שני ומבלבל, ומוזמן/ת שילחץ/תלחץ עליו יפתח/תפתח משרד מיותר.
   document.getElementById('authJoinWrap').style.display = (invited || openingAgency) ? 'none' : '';
+  phoneSigninPlace(invited, openingAgency);
   resetGoogleButton();
   showScreen('login');
   // ביקור שנשאר על מסך הכניסה עדיין נמדד, אחרי שהטופס כבר על המסך
@@ -1002,13 +1006,15 @@ function renderInvitePreview(banner){
         (logo ? `<img src="${escapeHtml(logo)}" alt="" style="max-height:40px;max-width:140px;display:block;margin:0 auto 6px">` : '') +
         `<b style="display:block;font-size:.98rem;color:var(--ink)">${escapeHtml(who + office)} מחכה לך</b>` +
         (p.email_hint
-          ? `ההזמנה נשלחה לכתובת <bdi dir="ltr"><b>${escapeHtml(p.email_hint)}</b></bdi>. כדאי להיכנס או ליצור חשבון עם הכתובת הזו, והחיבור למשרד ייעשה אוטומטית.`
-          : 'אפשר להיכנס עם Google, או ליצור כאן חשבון, והחיבור למשרד ייעשה אוטומטית.');
+          ? `ההזמנה נשלחה לכתובת <bdi dir="ltr"><b>${escapeHtml(p.email_hint)}</b></bdi>. נכנסים עם וואטסאפ מהנייד שבהזמנה, או עם הכתובת הזו, והחיבור למשרד ייעשה אוטומטית.`
+          : 'אפשר להיכנס עם וואטסאפ, עם Google, או ליצור כאן חשבון, והחיבור למשרד ייעשה אוטומטית.');
       return;
     }
     // קישור שנוצל או בוטל: אין כרטיס שמחכה, ויצירת חשבון לא תוביל לשום משרד.
     // קישור שפג כן משאיר כרטיס, והתאמת האימייל ב-join-agency עדיין תופסת.
     if (p.status === 'used' || p.status === 'revoked') document.getElementById('inviteSignup').style.display = 'none';
+    // בלי הזמנה בתוקף המסד לא מאשר כניסה מהנייד: הכפתור יורד למקום השקט
+    phoneSigninPlace(false, false);
     banner.textContent = (p.status === 'expired' && p.agency_name)
       ? INVITE_INVALID_TEXT.expired.replace('ההזמנה', 'ההזמנה ל' + p.agency_name)
       : (INVITE_INVALID_TEXT[p.status] || INVITE_INVALID_TEXT.not_found);
@@ -1591,6 +1597,182 @@ async function mfaShowRemember(){
   } catch(_){ row.hidden = true; }
 }
 
+/* ==========================================================================
+   כניסה עם וואטסאפ - docs/phone-login-proposal.md
+   --------------------------------------------------------------------------
+   ‏start מחזירה קוד (נשלח לגבריאלה) וסוד (נשאר כאן). אחרי "זה אני" בנייד,
+   ‏poll מחזירה token_hash פעם אחת, ו-verifyOtp הופך אותו ל-session. מי
+   רשאי/ת - במסד בלבד; נייד לא זכאי מקבל תשובה מגבריאלה, והדף לא יודע עליו.
+   ========================================================================== */
+const PHONE_SIGNIN_KEY = 'shuknadlan.phone_signin';
+const PHONE_SIGNIN_CODE_MS = 5 * 60 * 1000;   // תוקף הקוד להודעה (phone_signin_verify)
+/* מצבים שעוצרים את ההמתנה. ‏ready מטופל בנפרד. */
+const PHONE_SIGNIN_ENDS = {
+  denied:      'הכניסה נדחתה מהנייד.',
+  not_allowed: 'אי אפשר להיכנס כך עם הנייד הזה. אפשר להיכנס עם Google או עם אימייל וסיסמה.',
+  expired:     'תוקף הקוד פג. אפשר לבקש הודעה חדשה.',
+  used:        'הקוד הזה כבר נוצל. אפשר לבקש הודעה חדשה.',
+  not_found:   'תוקף הקוד פג. אפשר לבקש הודעה חדשה.',
+};
+let phoneSignin = null;   // { secret, message, at }
+let phoneSigninRun = 0;   // רק התשובה של ה-start האחרון נכנסת למסך
+
+/* ‏sessionStorage: בטלפון הדף נטען מחדש אחרי המעבר לוואטסאפ, ובלי הסוד
+   האישור שכבר ניתן היה הולך לאיבוד. */
+function phoneSigninSave(req){
+  phoneSignin = req;
+  try {
+    if (req) sessionStorage.setItem(PHONE_SIGNIN_KEY, JSON.stringify(req));
+    else sessionStorage.removeItem(PHONE_SIGNIN_KEY);
+  } catch(_){ /* גלישה פרטית: עובד כל עוד הדף לא נטען מחדש */ }
+}
+
+/* בלי edgeCall: מי שקורא/ת עוד לא מחובר/ת, וההרשאה היא הסוד */
+async function phoneSigninCall(payload){
+  const res = await fetch(SUPABASE_URL + '/functions/v1/phone-signin', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
+function phoneSigninSay(text, bad){
+  const st = document.getElementById('phoneSigninStatus');
+  st.style.color = bad ? 'var(--brick)' : 'var(--ink-soft)';
+  st.textContent = text;
+  if (window.FriendlyError){
+    if (bad) FriendlyError.attachHelp(st, text); else FriendlyError.hideHelp(st);
+  }
+}
+
+/* המסך בלי קוד פעיל. הקישור ננעל: הקוד שבו כבר לא יעבוד.
+   ‏style.display ולא hidden לכפתור: ‏.btn קובע display משלו וגובר על hidden */
+function phoneSigninReset(retry){
+  mfaStopPolling();
+  phoneSigninSave(null);
+  const link = document.getElementById('phoneSigninLink');
+  link.setAttribute('aria-disabled', 'true'); link.href = '#';
+  document.getElementById('phoneSigninManual').hidden = true;
+  document.getElementById('phoneSigninRetry').style.display = retry ? '' : 'none';
+}
+function phoneSigninEnd(text){
+  phoneSigninReset(true);
+  phoneSigninSay(text, true);
+}
+
+function phoneSigninPlace(invited, openingAgency){
+  const wrap = document.getElementById('phoneSigninWrap');
+  if (!wrap) return;   // ‏crm.html ישן מהמטמון עם crm.js חדש
+  wrap.style.display = openingAgency ? 'none' : 'block';
+  document.getElementById(invited ? 'inviteBanner' : 'loginForm').after(wrap);
+  wrap.style.marginTop = invited ? '' : '8px';
+  // בלי הזמנה רוב מי שכאן אינו זכאי/ת (מנהלים, ומי שהצטרף/ה עם מייל): כפתור שקט
+  const btn = document.getElementById('phoneSigninBtn');
+  btn.classList.toggle('auth-wa', invited);
+  btn.classList.toggle('btn-ghost', !invited);
+  document.getElementById('phoneSigninHint').textContent = invited
+    ? 'בלי סיסמה ובלי מייל: מאשרים מהנייד שמנהל/ת המשרד רשם/ה בהזמנה.'
+    : 'למי שהוזמן/ה לצוות של משרד, או שכבר הצטרף/ה כך.';
+}
+
+async function phoneSigninStart(){
+  const run = ++phoneSigninRun;
+  phoneSigninReset(false);
+  phoneSigninSay('מכינים את ההודעה…');
+  showScreen('phoneSignin');
+  onbStep('phone_signin_start');
+  let data;
+  try { data = await phoneSigninCall({ action:'start' }); }
+  catch(err){ data = { error: err }; }
+  // חזרו למסך הכניסה בזמן ההכנה, או התחילו שוב: קוד שני היה מחליף קוד שכבר נשלח
+  if (run !== phoneSigninRun || document.getElementById('phoneSigninScreen').style.display !== 'block') return;
+  if (!data?.message || !data?.secret){ phoneSigninEnd(heErr(data?.error || 'server_error')); return; }
+  phoneSigninSave({ secret: data.secret, message: data.message, at: Date.now() });
+  phoneSigninWait();
+}
+
+/* המסך כשיש קוד: הקישור, הטקסט למי שהוואטסאפ במכשיר אחר, והבדיקה */
+function phoneSigninWait(){
+  const req = phoneSignin;
+  const link = document.getElementById('phoneSigninLink');
+  link.href = 'https://wa.me/' + ASSISTANT_WA_NUMBER + '?text=' + encodeURIComponent(req.message);
+  link.removeAttribute('aria-disabled');
+  document.getElementById('phoneSigninNumber').textContent = ASSISTANT_WA_DISPLAY;
+  document.getElementById('phoneSigninText').textContent = req.message;
+  document.getElementById('phoneSigninManual').hidden = false;
+  document.getElementById('phoneSigninRetry').style.display = 'none';
+  phoneSigninSay('מחכים להודעה…');
+  let busy = false;
+  mfaStartPolling((data)=> phoneSigninTick(req, data),
+    ()=> phoneSigninEnd(PHONE_SIGNIN_ENDS.expired),
+    async ()=>{
+      /* התשובה המוצלחת ניתנת פעם אחת. לכן בקשה אחת בכל רגע (קריאה שנייה
+         במקביל הייתה מקבלת used), ורק כשהלשונית גלויה: דפדפן בטלפון מקפיא
+         לשונית ברקע, והתשובה הייתה נאבדת. החזרה ללשונית בודקת מיד. */
+      if (busy || document.visibilityState !== 'visible') return null;
+      busy = true;
+      try { return await phoneSigninCall({ action:'poll', secret: req.secret }); }
+      finally { busy = false; }
+    });
+}
+
+/* true = לעצור את הבדיקה */
+async function phoneSigninTick(req, data){
+  // תשובה של בקשה שהוחלפה. ‏false ולא true: true היה עוצר את הבדיקה של הבקשה החדשה
+  if (phoneSignin !== req) return false;
+  if (!data) return false;
+  if (data.status === 'ready'){
+    mfaStopPolling();
+    phoneSigninSave(null);
+    phoneSigninSay('נכנסים…');
+    let res;
+    try { res = await sb.auth.verifyOtp({ token_hash: data.token_hash, type:'magiclink' }); }
+    catch(err){ res = { error: err }; }
+    if (res.error || !res.data?.session){
+      console.error('phone signin verifyOtp failed', res.error);
+      phoneSigninEnd(heErr('link_failed'));
+      return true;
+    }
+    onbStep('phone_signin_done', { result: data.kind });
+    routeAfterAuthWhenVisible(res.data.session);
+    return true;
+  }
+  const late = data.status === 'waiting' && Date.now() - req.at > PHONE_SIGNIN_CODE_MS;
+  const end = data.status === 'error' ? heErr(data.error || 'server_error')
+    : PHONE_SIGNIN_ENDS[late ? 'expired' : data.status];
+  if (end){ phoneSigninEnd(end); return true; }
+  if (data.status === 'confirming') phoneSigninSay('ההודעה הגיעה. נשאר ללחוץ "✅ זה אני" בוואטסאפ.');
+  return false;   // תקלה רגעית בשרת: מנסים שוב בבדיקה הבאה
+}
+
+/* true = המסך הזה מוצג, ולא מסך הכניסה */
+function phoneSigninResume(){
+  const screen = document.getElementById('phoneSigninScreen');
+  if (!screen) return false;
+  if (phoneSignin) return true;   // כבר מחכים; showLoginCard נקראת פעמיים באותה טעינה
+  let req = null;
+  try { req = JSON.parse(sessionStorage.getItem(PHONE_SIGNIN_KEY) || 'null'); } catch(_){ }
+  if (!req?.secret || !req.message || Date.now() - req.at > MFA_POLL_MAX_MS) return false;
+  phoneSignin = req;
+  showScreen('phoneSignin');
+  phoneSigninWait();
+  mfaPollTick();   // ייתכן שכבר אישרו: בלי לחכות 3 שניות
+  return true;
+}
+
+document.getElementById('phoneSigninBtn')?.addEventListener('click', phoneSigninStart);
+document.getElementById('phoneSigninRetry')?.addEventListener('click', phoneSigninStart);
+document.getElementById('phoneSigninBack')?.addEventListener('click', ()=>{
+  mfaStopPolling();
+  phoneSigninSave(null);
+  showLoginCard();
+});
+
+/* חשבון שנפתח בנייד נושא כתובת פנימית בלי תיבת דואר (‏INTERNAL_EMAIL_DOMAIN
+   ב-_shared/phone-signin.ts). לא מציגים אותה, ולא ממלאים אותה בטפסים. */
+function isPhoneAccount(user){ return /@users\.shuknadlan\.co\.il$/i.test(user?.email || ''); }
+function contactEmail(user){ return isPhoneAccount(user) ? '' : (user?.email || ''); }
+function accountLabel(user){ return isPhoneAccount(user) ? 'שנפתח עם וואטסאפ' : contactEmail(user); }
+
 /* ---------- מסך האימות בכניסה ---------- */
 async function showMfaChallenge(status){
   if (await mfaTryDevice()) return;
@@ -2145,7 +2327,7 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
         license: data.license_number || license,
         detail:  data.detail,
         name:    managerName,
-        email:   user?.email || '',
+        email:   contactEmail(user),
         source:  'create-own-agency',
       });
       return;
@@ -2398,7 +2580,7 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
     openLicenseAppeal({
       license: data.license_number || '',
       detail:  data.detail,
-      email:   user?.email || '',
+      email:   contactEmail(user),
       source:  'join-agency',
     });
     return;
@@ -2441,14 +2623,18 @@ async function resolveMembership(user, { alreadyResolved = false } = {}){
    לפי האימייל והנייד (pending_invite ב-create-own-agency), אבל כשהכתובת על
    הכרטיס הוקלדה שגוי רק המסך הזה יודע שהקישור היה של הכרטיס הזה. */
 function showIdentifyScreen(user, notice, { invited = false } = {}){
-  document.getElementById('idEmail').textContent = user?.email || '';
-  document.getElementById('idNotice').textContent = notice || '';
+  document.getElementById('idEmail').textContent = accountLabel(user);
+  // נכנס/ה עם וואטסאפ והכרטיס לא חובר (עברה שעה, או שההזמנה השתנתה). בלי מייל
+  // אין בקשה לפי רישיון (email_required) ואין פתיחת משרד: נכנסים שוב מהנייד.
+  const phoneOnly = isPhoneAccount(user);
+  document.getElementById('idNotice').textContent = notice || (phoneOnly
+    ? 'החיבור לכרטיס לא הושלם. כדאי לצאת ולהיכנס שוב עם וואטסאפ מהנייד שבהזמנה, או עם Google.' : '');
   document.getElementById('idFeedback').textContent = '';
   document.getElementById('idLicense').value = '';
   // style.display ולא hidden, כמו שאר המסכים כאן
   // ‏crm.html ישן מהמטמון (בלי העוטף) עם crm.js חדש - בלי לזרוק
   const openWrap = document.getElementById('idOpenAgencyWrap');
-  if (openWrap) openWrap.style.display = invited ? 'none' : '';
+  if (openWrap) openWrap.style.display = (invited || phoneOnly) ? 'none' : '';
   showScreen('identify');
 }
 
@@ -2476,7 +2662,7 @@ document.getElementById('apdLogoutBtn').addEventListener('click', async ()=>{
 });
 
 function showClaimPendingScreen(user, agencyName, { inviteMismatch = false, phoneHint = null } = {}){
-  document.getElementById('claimEmail').textContent = user?.email || '';
+  document.getElementById('claimEmail').textContent = accountLabel(user);
   document.getElementById('claimAgencyName').textContent = agencyName || '';
   const note = document.getElementById('claimMismatchNote');
   if (note) note.style.display = inviteMismatch ? 'block' : 'none';
@@ -2572,7 +2758,7 @@ document.getElementById('idClaimBtn').addEventListener('click', async ()=>{
     openLicenseAppeal({
       license: data.license_number || license,
       detail:  data.detail,
-      email:   user?.email || '',
+      email:   contactEmail(user),
       source:  'join-agency-claim',
     });
     feedback.style.color = 'var(--brick)';
@@ -2585,6 +2771,7 @@ document.getElementById('idClaimBtn').addEventListener('click', async ()=>{
       license_not_found:     'לא נמצא כרטיס עם מספר הרישיון הזה. כדאי לוודא מול מנהל/ת המשרד שהכרטיס נפתח, ושהמספר זהה.',
       already_member:        'החשבון הזה כבר מחובר לכרטיס. נסו לרענן את הדף.',
       claim_already_pending: 'כבר נשלחה בקשה והיא ממתינה לאישור מנהל/ת המשרד.',
+      email_required:        INVITE_INVALID_TEXT.email_required,
     };
     feedback.style.color = 'var(--red)';
     feedback.textContent = messages[data.error] || 'הבקשה נכשלה, אנא נסו שוב.';
@@ -2697,6 +2884,8 @@ async function routeAfterAuthOnce(user){
   clearTimeout(bootWatchdog);
   cleanAuthParamsFromUrl();
   routedUserId = user.id;
+  // נכנסו בדרך אחרת (גם מלשונית אחרת) בזמן שחיכו לאישור בוואטסאפ
+  if (phoneSignin){ mfaStopPolling(); phoneSigninSave(null); }
   showBootCard(bootMessage());
   // אין כאן שאילתת agency_members נפרדת: loadDashboard() ממילא שולף את השורה
   // ומבדיל בעצמו בין שגיאה (מסך שגיאה) לבין אין-שורה (מסך פתיחת משרד).
@@ -10780,7 +10969,7 @@ document.getElementById('gateAcceptBtn').addEventListener('click', async ()=>{
           // השם שעל הכרטיס כשהוא כבר קיים — טופס הערעור דורש אותו, ואין
           // סיבה לבקש שוב ממי שמנהל/ת המשרד כבר מילא/ה עבורו/ה.
           name:    name || gateMode.displayName || '',
-          email:   user?.email || '',
+          email:   contactEmail(user),
           source:  'join-agency',
         });
         return;
