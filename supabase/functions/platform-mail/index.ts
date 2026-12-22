@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { isInternalEmail } from "../_shared/phone-signin.ts";
 
 // ============================================================================
 // המייל של הפלטפורמה — נשלח ממקום אחד, לא מחמישה
@@ -306,10 +307,17 @@ Deno.serve(async (req: Request) => {
     return json({ sent: false, error: "invalid_json" }, 400);
   }
 
-  const to = (Array.isArray(body?.to) ? body.to : [body?.to])
+  const asked = (Array.isArray(body?.to) ? body.to : [body?.to])
     .filter((x: unknown) => typeof x === "string" && x.includes("@"))
-    .map((x: string) => x.trim())
-    .slice(0, MAX_RECIPIENTS);
+    .map((x: string) => x.trim());
+  // כתובת פנימית של חשבון שנפתח בכניסה עם הנייד (‏_shared/phone-signin.ts): אין
+  // לה תיבת דואר ואין DNS. כאן ולא אצל כל קורא: כל מייל שהפלטפורמה שולחת עובר
+  // כאן, וקורא חדש שישכח לסנן לא ישלח לכתובת שאינה קיימת. (היציאה השנייה היא
+  // החשבונית ששירות החשבוניות שולח - מסוננת ב-_shared/morning.ts.)
+  const to = asked.filter((x: string) => !isInternalEmail(x)).slice(0, MAX_RECIPIENTS);
+  if (asked.length > 0 && to.length === 0) {
+    return json({ sent: false, error: "internal_address" });
+  }
   const subject = String(body?.subject ?? "").slice(0, 200);
   const text = String(body?.text ?? "");
   const html = String(body?.html ?? "");

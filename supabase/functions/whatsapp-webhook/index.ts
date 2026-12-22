@@ -198,6 +198,9 @@ import {
 import { stopMeetingFollowups } from "./meeting-optout-run.ts";
 import { locationBlock, locationLogLine, parseWaLocation, resolveLocationPoint } from "./location-point.ts";
 import { claimPhoneAnswer, claimPhoneMessage, claimPhoneNonce, parseClaimButton } from "./claim-phone.ts";
+import {
+  parsePhoneSigninButton, phoneSigninAnswerReply, phoneSigninCode, phoneSigninVerifyReply,
+} from "../_shared/phone-signin.ts";
 
 // ============================================================================
 // ‏Webhook של Meta WhatsApp Cloud API.
@@ -2736,6 +2739,29 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     return;
   }
 
+  // --- כניסה ל-CRM עם הנייד ("כניסה ל-CRM 482193", והכפתור) ---
+  // לפני זיהוי הסוכן/ת: מוזמן/ת עוד אינו/ה סוכן/ת מזוהה, וההודעה אסור שתגיע
+  // לגבריאלה כבקשה. מי רשאי/ת, התוקף ומגבלת הקצב - במסד (‏phone_signin_verify,
+  // ‏phone_signin_answer). ‏_shared/phone-signin.ts, ‏docs/phone-login-proposal.md.
+  const signinCode = msg.type === "text" ? phoneSigninCode(String(msg.text?.body || "")) : null;
+  if (signinCode) {
+    const { data, error } = await supabase.rpc("phone_signin_verify", { p_code: signinCode, p_from: from });
+    if (error) console.error("phone signin verify failed", error.message);
+    const r = phoneSigninVerifyReply(error ? null : data, signinCode);
+    if (r.buttons) await replyButtons(from, r.text, r.buttons, null);
+    else await reply(from, r.text, null);
+    return;
+  }
+  const signinTap = parsePhoneSigninButton(msg.type === "interactive" ? msg.interactive?.button_reply?.id : null);
+  if (signinTap) {
+    const { data, error } = await supabase.rpc("phone_signin_answer", {
+      p_code: signinTap.code, p_from: from, p_yes: signinTap.yes,
+    });
+    if (error) console.error("phone signin answer failed", error.message);
+    await reply(from, phoneSigninAnswerReply(error ? null : data), null);
+    return;
+  }
+
   // --- אימות כניסה ל-CRM ("אימות כניסה 482193") ---
   // לפני זיהוי הסוכן/ת, כדי שההודעה לא תגיע לגבריאלה כבקשה. כל הבדיקה
   // (הקוד, התוקף, והנייד שבכרטיס מול from) במסד, ב-wa_login_verify.
@@ -3013,6 +3039,12 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
         media.voice === true ||
         (media.voice === undefined && /^audio\/(ogg|opus)/.test(String(media.mime_type || "")))
       ));
+      if (kind === "audio") {
+        // למה תשובה להודעה קולית יצאה בכתב: הסיווג הזה קובע אם התור יכול לדבר
+        // (הקלטה או מועברת = טקסט בלבד). בלי תוכן ובלי טלפון.
+        console.log("audio in", agent.id, voiceNote ? "voice_note" : "recording",
+          `type=${msg.type} voice=${media.voice} mime=${String(media.mime_type || "").split(";")[0]} forwarded=${forwarded}`);
+      }
 
       let file: { bytes: Uint8Array; mimeType: string };
       const mediaStartedAt = Date.now();
@@ -3421,7 +3453,18 @@ async function playTextTurn(opts: {
   // לשון הפנייה בכל תור; הקראה רק להודעה קולית של הסוכן/ת, לא בתור של מסמך או מועברת
   const gender = genderOf(agent.gender);
   // "רק טקסט" נקרא רק כשהתור עומד לדבר; התקרות מתחילות לרוץ במקביל למודל.
-  const speak = !!opts.voiceNote && !mediaTurn && voiceReplyEnabled() && await voiceRepliesOn(supabase, agent.id);
+  const voiceOff = !opts.voiceNote
+    ? null
+    : mediaTurn
+    ? (flaggedForward ? "forwarded" : "media_turn")
+    : !voiceReplyEnabled()
+    ? "switch_off"
+    : !(await voiceRepliesOn(supabase, agent.id))
+    ? "text_only"
+    : null;
+  const speak = !!opts.voiceNote && !voiceOff;
+  // הודעה קולית שהתשובה אליה תצא בכתב עוד לפני ההקראה (הדילוגים שאחריה: "voice reply skipped")
+  if (voiceOff) console.log("voice reply off", agent.id, voiceOff);
   const voiceQuota = speak ? checkVoiceQuota(supabase, agent.id) : null;
   conv.address_note = addressNote(gender, speak);
   let answer: string;
