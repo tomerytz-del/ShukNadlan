@@ -25,7 +25,9 @@ const WA_PHONE_ID = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") || "";
 const WA_TEMPLATE = Deno.env.get("WHATSAPP_INVITE_TEMPLATE") || "";
 const WA_TEMPLATE_LANG = Deno.env.get("WHATSAPP_INVITE_TEMPLATE_LANG") || "he";
 
-export type WhatsappSendResult = { sent: boolean; error: string | null };
+// ‏message_id - המזהה ש-Meta מחזירה (‏wamid). אירועי המסירה (‏statuses) מגיעים
+// עליו, וכך הזמנה לצוות יודעת אם נמסרה (‏record_whatsapp_status).
+export type WhatsappSendResult = { sent: boolean; error: string | null; message_id?: string | null };
 
 /**
  * ניקוי ערך שנכנס כפרמטר של תבנית.
@@ -133,7 +135,8 @@ export async function sendWhatsappInvite(
       const raw = await res.text();
       return { sent: false, error: `whatsapp ${res.status}: ${raw.slice(0, 300)}` };
     }
-    return { sent: true, error: null };
+    const out = await res.json().catch(() => null);
+    return { sent: true, error: null, message_id: out?.messages?.[0]?.id ?? null };
   } catch (err) {
     return { sent: false, error: `whatsapp_network: ${(err as Error).message}`.slice(0, 300) };
   }

@@ -541,8 +541,16 @@ Deno.serve(async (req: Request) => {
         // ‏**חיפוש לפי hash בלבד** - במסד אין אסימון גלוי (‏_shared/invite-token.ts).
         const { data: invite } = await supabase
           .from("agency_invitations")
-          .select("id, agency_id, member_id, contact, status, expires_at")
+          .select("id, agency_id, member_id, contact, status, expires_at, opened_at")
           .eq("token_hash", await hashInviteToken(token)).maybeSingle();
+
+        // "נפתח" בלוח ההזמנות (‏20280518090000). בדרך כלל agency_invite_preview
+        // רושמת אותו במסך הכניסה, אבל מי שכבר מחובר/ת מגיע/ה לכאן בלי המסך הזה -
+        // ודווקא זה המקרה של כניסה בכתובת אחרת, שהלוח צריך להראות.
+        if (invite && !invite.opened_at && invite.status === "pending") {
+          await supabase.from("agency_invitations").update({ opened_at: new Date().toISOString() })
+            .eq("id", invite.id).is("opened_at", null);
+        }
 
         const { data: member } = invite?.member_id
           ? await supabase.from("agency_members")

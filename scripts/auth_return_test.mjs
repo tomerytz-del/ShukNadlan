@@ -107,6 +107,21 @@ test('חזרה מדף הבית מעבירה את היעד יחד עם code, בל
   assert.equal(url.hash, '#kept');
 });
 
+test('כל פרמטר ש-handleGotoParam מוחק מהכתובת שורד את הכניסה', () => {
+  const crm = readFileSync(new URL('../assets/crm.js', import.meta.url), 'utf8');
+  const list = crm.match(/\[('goto', 'client',[^\]]+)\]\s*\.forEach\(k => params\.delete/)[1].match(/[a-z_]+/g);
+  const page = boot('https://shuknadlan.co.il/crm?' + list.map(k => k + '=x').join('&'));
+  page.auth.remember();
+  const saved = new URLSearchParams(JSON.parse(page.store.get('shuknadlan.auth_return_query')).q);
+  assert.deepEqual(list.filter(k => !saved.has(k)), []);
+});
+
+test('הקישור לכרטיסייה של בעל/ת מקצוע שורד את הכניסה עם Google', () => {
+  const page = boot('https://shuknadlan.co.il/crm?goto=accProfessionals&card=' + LEAD);
+  page.auth.remember();
+  assert.match(page.store.get('shuknadlan.auth_return_query'), new RegExp('card=' + LEAD));
+});
+
 test('חזרה ישר ל-CRM מחזירה את היעד בלי למחוק code ובלי לגעת בזקיף', () => {
   const page = boot('https://shuknadlan.co.il/crm?goto=accLeads&tab=demand&lead=' + LEAD);
   page.auth.remember();

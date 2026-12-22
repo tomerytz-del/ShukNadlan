@@ -129,7 +129,7 @@
     accPrefs: ['settings', 'areas'],
     accNotifPrefs: ['settings'],
     accProfile: ['profilePages', 'areas', 'ilid', 'specialties', 'air'],
-    accBranding: ['profilePages', 'specialties'],
+    accBranding: ['profilePages', 'areas', 'specialties'],
     accMyDashboard: ['myDash'],
     accOfficeDashboard: ['officeDash'],
     accTeamDashboard: ['teamDash'],
