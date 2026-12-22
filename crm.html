@@ -1336,7 +1336,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   @keyframes ccIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
   @media(prefers-reduced-motion:no-preference){
     html:not(.a11y-nomotion) .cc-wrap:not([hidden]) :is(.cc-card,.cc-tile){animation:ccIn .18s ease-out both}
+    /* מעבר מסך או לשונית בניהול (screenEnterMotion ב-crm.js): 160ms, 4px, בלי לחסום לחיצה */
+    html:not(.a11y-nomotion) .scr-in{animation:scrIn .16s ease-out both}
+    /* מונה על לשונית שעלה בזמן שהמסך פתוח פועם פעם אחת (renderScreenTabs) */
+    html:not(.a11y-nomotion) .screen-tab-n.is-bump{display:inline-block;animation:tabBump .36s ease-out}
   }
+  @keyframes scrIn{from{opacity:0;transform:translateY(4px)}}
+  @keyframes tabBump{40%{transform:scale(1.3)}}
   .inbx-keys{font-size:.72rem;color:#5A6478;margin:0 0 4px}
   @media(hover:none){ .inbx-keys{display:none} }
   .inbx-main{flex:1;min-width:0}
@@ -11071,7 +11077,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div class="acc-body">
           <p class="acc-sub">כל מה שמחכה לך, מהוותיק ביחס לזמן היעד שלו. ירוק בזמן, צהוב אחרי חצי מהזמן, אדום כשחרג. הטיפול עצמו נעשה במסך של כל סוג.</p>
           <div class="inbx-chips" id="adminInboxChips" role="group" aria-label="סינון לפי סוג"></div>
-          <p class="inbx-keys">מקלדת: J ו-K למעבר בין פריטים, Enter לפתיחה</p>
+          <p class="inbx-keys">מקלדת: J ו-K למעבר בין פריטים, Enter לפתיחה, N להודעה לכל הסוכנים, Ctrl+K לחיפוש</p>
           <div id="adminInboxList"><div class="empty-state">טוען…</div></div>
           <details class="inbx-sla" id="adminSlaBox">
             <summary>כללי זמן תגובה</summary>

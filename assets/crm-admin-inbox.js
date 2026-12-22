@@ -337,10 +337,14 @@ async function loadAreaMisses(){
   }
 
   const list = admEl('div', 'adm-facts adm-facts-wide');
-  rows.forEach(r => list.appendChild(areaMissItem(r, hoods, () => {
-    // ההכרעה מוציאה את השם מהתור. התיבה עצמה נטענת מחדש כשחוזרים אליה
+  rows.forEach(r => list.appendChild(areaMissItem(r, hoods, item => {
+    // ההכרעה מוציאה את השם מהתור: הוא מתקפל, והבא עולה למקומו. התיבה עצמה
+    // נטענת מחדש כשחוזרים אליה
     left -= 1;
     accSetCount('accAreaMisses', left || '');
+    collapseOut(item, () => {
+      if (!left) host.replaceChildren(admEl('div', 'empty-state', 'כל השמות טופלו.'));
+    });
   })));
   host.replaceChildren(list);
 }
@@ -367,7 +371,8 @@ function areaMissItem(r, hoods, onDecided){
   ok.type = 'button';
   const no = admEl('button', 'btn btn-ghost', 'דחייה');
   no.type = 'button';
-  const done = text => { ctl.replaceChildren(admEl('span', 'adm-fact-val', text)); onDecided(); };
+  // מה קרה נאמר בהודעה, כי השורה עצמה מתקפלת ויוצאת מהרשימה
+  const done = text => { showToast(text); onDecided(item); };
   ok.addEventListener('click', async () => {
     if (!sel.value){ showToast('בחרו את השכונה שהשם הוא כינוי שלה'); return; }
     ok.disabled = no.disabled = true;
@@ -392,3 +397,15 @@ function areaMissItem(r, hoods, onDecided){
   if (acc) acc.addEventListener('toggle', () => { if (acc.open) loadAreaMisses(); });
   if (acc && acc.open) loadAreaMisses();
 })();
+
+/* פריט שטופל מתקפל מהרשימה ב-200ms (docs/admin-navigation.md, "תנועה"): גובה
+   ושקיפות לאפס, ואז יוצא מה-DOM. בלי תנועה (prefers-reduced-motion או "עצירת
+   אנימציות" בתפריט הנגישות) - יוצא מיד. */
+function collapseOut(el, then){
+  const finish = () => { el.remove(); if (then) then(); };
+  if (skyMotionOff() || !el.animate) return finish();   // skyMotionOff (crm.js): המערכת או התפריט
+  const h = el.offsetHeight;
+  el.style.overflow = 'hidden';
+  el.animate([{ height: h + 'px', opacity: 1 }, { height: '0px', opacity: 0, paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px' }],
+    { duration: 200, easing: 'ease-out' }).finished.then(finish, finish);
+}
