@@ -142,8 +142,12 @@ def _anon_rpc(ctx) -> Iterator[Finding]:
         # ‏`property_map_enabled(uuid)` חושפת דגל תצוגה; פונקציה שמריצה
         # ‏insert או update בהרשאות של בעל/ת הפונקציה היא הסלמת הרשאות.
         # הגרסה הראשונה דיווחה על 11 כאלה ב-`high` — כולן קריאה בלבד.
+        # ‏`update` נדרש עם ה-`set` שלו: עד 22.12.2026 התבנית הייתה `update\s+\w`
+        # לפני `\b`, שמתאימה רק לשם טבלה בן אות אחת, ופונקציה עם update בלבד
+        # סווגה כקריאה. ‏`for update of x` הוא נעילה ולא כתיבה.
         writes = bool(re.search(
-            r"\b(insert\s+into|update\s+\w|delete\s+from|truncate|"
+            r"\b(insert\s+into|delete\s+from|truncate|"
+            r"update\s+(?:only\s+)?[\w.\"]+(?:\s+(?:as\s+)?\w+)?\s+set|"
             r"perform\s+set_config|grant\s|revoke\s)\b", body, re.I))
 
         # פומבית בכוונה (‏`PUBLIC_RPC`) - אבל רק כל עוד היא קוראת בלבד.

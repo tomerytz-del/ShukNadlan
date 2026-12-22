@@ -63,6 +63,16 @@ found = run(("property_map_enabled", WRITE))
 check("מוצהרת שהתחילה לכתוב - גבוה",
       found == {("anon_secdef_unguarded", "property_map_enabled", "high")}, found)
 
+for sql in ("update public.properties set x = 1", "update only public.properties p\n   set x = 1",
+            "update properties as p set x = 1"):
+    found = run(("property_map_enabled", sql))
+    check("מוצהרת שהתחילה לעדכן (%s) - גבוה" % " ".join(sql.split()),
+          found == {("anon_secdef_unguarded", "property_map_enabled", "high")}, found)
+
+found = run(("property_map_enabled", "select 1 from public.properties p for update of p"))
+check("‏for update הוא נעילה ולא כתיבה",
+      found == {("anon_secdef_declared", "public_rpc", "info")}, found)
+
 found = run(("notification_type_enabled", READ))
 check("לא מוצהרת - בינוני",
       found == {("anon_secdef_unguarded", "notification_type_enabled", "medium")}, found)
@@ -85,6 +95,15 @@ check("כותבת בכוונה וגם לטבלה שלא הוצהרה - גבוה"
 found = run(("record_link_click", CLICK + " grant select on public.x to anon;"))
 check("כותבת בכוונה ומשנה הרשאות - גבוה",
       found == {("anon_secdef_unguarded", "record_link_click", "high")}, found)
+
+# הגוף האמיתי מהמיגרציה האחרונה שמגדירה אותה: מי שמרחיב/ה את הכתיבה שלה נתפס/ת כאן.
+INVITE = max(p for p in (ROOT / "supabase" / "migrations").glob("*.sql")
+             if "create or replace function public.agency_invite_preview(" in p.read_text(encoding="utf-8"))
+body = INVITE.read_text(encoding="utf-8").split(
+    "create or replace function public.agency_invite_preview(")[1].split("$$;")[0]
+found = run(("agency_invite_preview", body))
+check("מסך המוזמן/ת כותב רק ל-agency_invitations - שורת מידע ולא ממצא",
+      found == {("anon_secdef_declared", "public_rpc", "info")}, (INVITE.name, found))
 
 found = run(("some_writer", WRITE))
 check("כותבת ולא מוצהרת - גבוה",
