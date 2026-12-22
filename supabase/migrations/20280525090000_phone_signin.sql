@@ -51,10 +51,11 @@ create table if not exists public.phone_signin_requests (
   id           uuid primary key default gen_random_uuid(),
   code         text not null check (code ~ '^[0-9]{6}$'),
   secret_hash  text not null unique,
-  device       text,          -- "Chrome במחשב" - מה שגבריאלה מראה בשאלה
+  device       text,          -- "Chrome במחשב" - מה שגבריאלה מראה בשאלה (רשימה סגורה, ראו phone_signin_start)
   ip           text,
   requested_at timestamptz not null default now(),
   member_id    uuid references public.agency_members(id) on delete cascade,  -- ההודעה הגיעה מהנייד שלו
+  from_e164    text,          -- הנייד ששלח את ההודעה. רק הוא נרשם כמאומת, ורק כל עוד הוא בכרטיס
   confirmed_at timestamptz,   -- "✅ זה אני"
   denied_at    timestamptz,   -- "❌ לא אני"
   used_at      timestamptz,   -- phone-signin נתנה token (פעם אחת)
@@ -79,6 +80,21 @@ create index if not exists phone_signin_requests_requested_idx
 alter table public.phone_signin_requests enable row level security;
 revoke all on public.phone_signin_requests from anon, authenticated;
 grant select, insert, update, delete on public.phone_signin_requests to service_role;
+
+-- כל הודעת "כניסה ל-CRM" - גם עם קוד שגוי - נרשמת כאן לפי הנייד ששלח. בלי זה
+-- מגבלת הקצב הייתה סופרת רק פגיעות, וניחוש קודים היה בלתי מוגבל: ניחוש שפוגע
+-- תופס בקשה של דפדפן אחר (login-CSRF).
+create table if not exists public.phone_signin_attempts (
+  id        bigint generated always as identity primary key,
+  from_e164 text not null,
+  at        timestamptz not null default now()
+);
+create index if not exists phone_signin_attempts_from_idx
+  on public.phone_signin_attempts (from_e164, at desc);
+
+alter table public.phone_signin_attempts enable row level security;
+revoke all on public.phone_signin_attempts from anon, authenticated;
+grant select, insert, delete on public.phone_signin_attempts to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 3. מי רשאי/ת. נקודה אחת להודעה, לכפתור, למתן ה-token ולשיוך, כדי שלא יחלקו
@@ -191,6 +207,7 @@ begin
   end if;
   -- ניקוי: בקשה ישנה מ-30 יום אינה נדרשת גם ליומן (כמו lawyer_lead_submit)
   delete from public.phone_signin_requests where requested_at < now() - interval '30 days';
+  delete from public.phone_signin_attempts where at < now() - interval '1 day';
   if coalesce(p_ip, '') <> '' and (select count(*) from public.phone_signin_requests r
                                     where r.ip = p_ip and r.requested_at > now() - interval '1 hour') >= 20 then
     return jsonb_build_object('ok', false, 'reason', 'rate_limited');
@@ -198,7 +215,8 @@ begin
 
   loop
     v_try := v_try + 1;
-    v_code := lpad((floor(random() * 1000000))::int::text, 6, '0');
+    -- ‏gen_random_uuid ולא random(): מקור אקראיות קריפטוגרפי, בלי הרחבה
+    v_code := lpad(((('x' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 8))::bit(32)::bigint) % 1000000)::text, 6, '0');
     exit when not exists (select 1 from public.phone_signin_requests r
                            where r.code = v_code and r.requested_at > now() - interval '15 minutes');
     if v_try >= 20 then
@@ -207,7 +225,12 @@ begin
   end loop;
 
   insert into public.phone_signin_requests (code, secret_hash, device, ip)
-  values (v_code, p_secret_hash, left(nullif(btrim(coalesce(p_device, '')), ''), 60), nullif(p_ip, ''));
+  -- המכשיר מוצג בשאלה "זה את/ה?", ולכן רק מרשימה סגורה: טקסט חופשי מהדפדפן
+  -- היה נותן לתוקף לכתוב שם "אישור עדכון חשבון".
+  values (v_code, p_secret_hash,
+          case when p_device ~ '^(Chrome|Safari|Firefox|Edge|Samsung Internet|דפדפן) (במחשב|בטלפון|בטאבלט)$'
+               then p_device end,
+          nullif(p_ip, ''));
   return jsonb_build_object('ok', true, 'code', v_code);
 end;
 $$;
@@ -218,7 +241,7 @@ grant execute on function public.phone_signin_start(text, text, text) to service
 -- ---------------------------------------------------------------------------
 -- 5. ההודעה "כניסה ל-CRM NNNNNN" הגיעה (ה-webhook). ‏ok:false אחד לכל כשל -
 --    "אין קוד", "נייד לא רשום" ו"מנהל/ת" נראים זהים, אחרת זו שאילתה שבודקת
---    אילו ניידים רשומים. מגבלה: 5 בקשות לכרטיס בשעה.
+--    אילו ניידים רשומים. מגבלה: 5 ניסיונות לנייד בשעה, גם עם קוד שגוי.
 -- ---------------------------------------------------------------------------
 create or replace function public.phone_signin_verify(p_code text, p_from text)
 returns jsonb
@@ -238,10 +261,13 @@ begin
   if v_kind is null then
     return jsonb_build_object('ok', false);
   end if;
-  if (select count(*) from public.phone_signin_requests r
-       where r.member_id = v_member and r.requested_at > now() - interval '1 hour') >= 5 then
+  -- 5 ניסיונות לנייד בשעה, **כולל קוד שגוי**. נייד שאינו רשאי/ת לא נרשם: לא
+  -- הייתה לו בקשה לתפוס.
+  if (select count(*) from public.phone_signin_attempts t
+       where t.from_e164 = p_from and t.at > now() - interval '1 hour') >= 5 then
     return jsonb_build_object('ok', false, 'reason', 'rate_limited');
   end if;
+  insert into public.phone_signin_attempts (from_e164) values (p_from);
 
   select * into v_req
     from public.phone_signin_requests r
@@ -256,7 +282,7 @@ begin
   end if;
 
   update public.phone_signin_requests
-     set member_id = v_member
+     set member_id = v_member, from_e164 = p_from
    where id = v_req.id;
 
   select m.display_name, a.name into v_name, v_agency
@@ -302,7 +328,7 @@ begin
   select * into v_req
     from public.phone_signin_requests r
    where r.code = btrim(coalesce(p_code, ''))
-     and r.member_id = v_member
+     and r.member_id = v_member and r.from_e164 = p_from
      and r.requested_at > now() - interval '10 minutes'
    order by r.requested_at desc
    limit 1
@@ -391,8 +417,9 @@ begin
                               'code', v_req.code);
   end if;
 
-  -- עדיין רשאי/ת? (הנייד, ההזמנה או התפקיד יכלו להשתנות מאז ההודעה)
-  select m.phone_e164 into v_phone from public.agency_members m where m.id = v_req.member_id;
+  -- עדיין רשאי/ת? (הנייד, ההזמנה או התפקיד יכלו להשתנות מאז ההודעה.) נבדק מול
+  -- הנייד **ששלח**, ולא מול מה שבכרטיס עכשיו: נייד שהוחלף בינתיים נכשל כאן.
+  v_phone := v_req.from_e164;
   select * into v_el from public._phone_signin_eligible(v_req.member_id, v_phone);
   if v_el.kind is null then
     update public.phone_signin_requests set denied_at = now() where id = v_req.id;
@@ -435,11 +462,13 @@ begin
   end if;
   update public.phone_signin_requests set user_id = p_user_id where id = v_req.id;
 
-  -- מוזמן/ת (הכרטיס עדיין ממתין): הנייד נרשם כמאומת
+  -- מוזמן/ת (הכרטיס עדיין ממתין): הנייד **ששלח את ההודעה** נרשם כמאומת, ורק
+  -- אם הוא עדיין הנייד שבכרטיס. נייד שמנהל/ת הזין/ה אחרי האישור לא אומת בידי איש.
   insert into public.agent_verified_phones (member_id, phone_e164, via)
-  select m.id, m.phone_e164, 'phone_signin'
+  select m.id, v_req.from_e164, 'phone_signin'
     from public.agency_members m
-   where m.id = v_req.member_id and m.user_id is null and m.phone_e164 is not null
+   where m.id = v_req.member_id and m.user_id is null
+     and v_req.from_e164 is not null and m.phone_e164 = v_req.from_e164
   on conflict (member_id) do update
     set phone_e164 = excluded.phone_e164, verified_at = now(), via = excluded.via;
   return jsonb_build_object('ok', true);
@@ -464,7 +493,7 @@ as $$
   select r.member_id, e.invite_id
     from public.phone_signin_requests r
     join public.agency_members m on m.id = r.member_id
-    cross join lateral public._phone_signin_eligible(m.id, m.phone_e164) e
+    cross join lateral public._phone_signin_eligible(m.id, r.from_e164) e
    where r.user_id = p_user_id
      and r.used_at > now() - interval '1 hour'
      and e.kind = 'invite'
