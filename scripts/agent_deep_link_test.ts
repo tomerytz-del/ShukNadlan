@@ -351,6 +351,11 @@ const finalClaim = readFileSync(new URL("../supabase/migrations/20271030000200_w
 check("ה-claim האחרון מחזיר showcase_id", showcaseSql.includes("'showcase_id'") && finalClaim.includes("'showcase_id'") && finalClaim.includes("n.related_showcase_id"));
 check("התבנית הישנה עדיין כפתור הפסקה", push.includes("`/crm?goto=${MANAGE_ACC}`"));
 check("סוד הפעולה מוריד כתובות מהגוף", push.includes("WHATSAPP_NOTIFY_ACTION_TEMPLATE") && push.includes("templateSummary(items, false)") && push.includes("actionTemplateMessage"));
+const proCardPath = `/crm?goto=accProfessionals&card=${ID}`;
+check("בעל/ת מקצוע: הנתיב לכרטיסייה עובר", notificationPath({ type: "platform_signup", action_path: proCardPath }) === proCardPath);
+const signupAlert = readFileSync(new URL("../supabase/functions/_shared/platform-signup-alert.ts", import.meta.url), "utf8");
+check("שלוש ההתראות על בעלי מקצוע נושאות נתיב", (signupAlert.match(/professionalPath\((placementId|a\.card_id|o\.placement_id)\)/g) || []).length === 3
+  && crm.includes("raw === 'accProfessionals' && cardId"));
 check("הפעמון מעדיף action_path", crm.includes("openStoredActionPath(n.action_path)"));
 const storedFn = crm.slice(crm.indexOf("function openStoredActionPath"), crm.indexOf("function openNotificationTarget"));
 const visAt = storedFn.indexOf("navAccVisible");
