@@ -756,8 +756,8 @@
       if (linkExpired) setMsg('lgMsg', 'הקישור במייל פג תוקף. בקשו שליחה חוזרת של מייל האימות מקישור העריכה של הכרטיסייה.', 'err');
       else if (oauthError.code || oauthError.description) {
         setMsg('lgMsg', /access_denied|cancel/i.test(oauthError.code)
-          ? 'ההתחברות עם Google בוטלה. אפשר לנסות שוב, או להיכנס עם אימייל וסיסמה.'
-          : 'ההתחברות עם Google נכשלה: ' + errText({ message: oauthError.description || oauthError.code }), 'err');
+          ? 'ההתחברות עם ' + (oauthError.provider || 'Google') + ' בוטלה. אפשר לנסות שוב, או להיכנס עם אימייל וסיסמה.'
+          : 'ההתחברות עם ' + (oauthError.provider || 'Google') + ' נכשלה: ' + errText({ message: oauthError.description || oauthError.code }), 'err');
       }
       return;
     }

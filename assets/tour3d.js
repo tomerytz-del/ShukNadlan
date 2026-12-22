@@ -16,7 +16,7 @@
 'use strict';
 var SUPABASE_URL='https://obookujgolazrwycsiyn.supabase.co';
 var SUPABASE_ANON_KEY='sb_publishable_oq0dgmwKy83K7sDO3hoDMA_VpSnR5Fx';
-var FN_URL=SUPABASE_URL+'/functions/v1/plan-model';
+var FN_URL=SUPABASE_URL+'/functions/v1/plan-model',TOUR_FN_URL=SUPABASE_URL+'/functions/v1/tour-package';
 var COLS='id,name,status,published,project_id,model,settings,views,lights,updated_at,tour_id,floor_no,floor_label';
 /* Three.js r128 משני CDN, עם SRI: קובץ שהשתנה אצל הספק נחסם בדפדפן ולא רץ בדף שיש בו סשן מחובר.
    ה-hash חושב על הקובץ של jsdelivr (זהה לחבילת npm three@0.128.0), ולכן הוא ראשון. cdnjs מגיש את אותה
@@ -140,9 +140,9 @@ function fail(text,linkHtml){show('<div class="card"><p class="msg bad">'+esc(te
 
 async function token(){var r=await sb.auth.getSession();return r.data&&r.data.session?r.data.session.access_token:null}
 function blobB64(b){return new Promise(function(ok,no){var fr=new FileReader();fr.onload=function(){ok(String(fr.result).split(',')[1]||'')};fr.onerror=no;fr.readAsDataURL(b)})}
-async function callFn(body){
+async function callFn(body,url){
   var t=await token();if(!t)throw {error:'unauthorized'};
-  var res=await fetch(FN_URL,{method:'POST',headers:{'Content-Type':'application/json',apikey:SUPABASE_ANON_KEY,Authorization:'Bearer '+t},body:JSON.stringify(body)});
+  var res=await fetch(url||FN_URL,{method:'POST',headers:{'Content-Type':'application/json',apikey:SUPABASE_ANON_KEY,Authorization:'Bearer '+t},body:JSON.stringify(body)});
   var data=null;try{data=await res.json()}catch(e){}
   if(!res.ok||!data||data.error)throw (data||{error:'http_'+res.status});
   return data;
@@ -307,6 +307,9 @@ async function openHome(){
   }
   kinds.forEach(function(k,i){quotes[k]=res[i+1].data||{}});
 
+  /* חבילת סיור 360: עד שייקבע מחיר - רק מנהל/ת פלטפורמה (המחיר בהצעה 0). זה גייט של ממשק, וההרשאה ב-tour-package */
+  var canPkg=!!(quotes.agent&&quotes.agent.eligible)&&priceOf(quotes.agent)===0;
+
   var KIND_NAME={agent:'יועץ/ת נדל״ן',developer:'יזם / משווק'};
   /* סיור אחד לנכס: דגמים עם אותו tour_id מוצגים יחד, כל קומה בשורה משלה */
   function modelRow(x,label,sub,extra){
@@ -317,6 +320,7 @@ async function openHome(){
         '<a class="btn sm pri" href="/tour3d?m='+encodeURIComponent(x.id)+'&edit=1">עריכה</a>'+
         '<a class="btn sm" href="/tour3d?m='+encodeURIComponent(x.id)+'">צפייה</a>'+
         (x.has_source_plan?'<button class="btn sm" type="button" data-plan="'+esc(x.id)+'" data-name="'+esc(x.name)+'">התוכנית המקורית</button>':'')+
+        (canPkg&&(fmap[x.id]||{}).property_id?'<button class="btn sm" type="button" data-pkg="'+esc(x.id)+'" data-name="'+esc(x.name)+'">סיור 360</button>':'')+
         (sub?'':'<button class="btn sm" type="button" data-mirror="'+esc(x.id)+'" data-kind="'+esc(x.owner_kind)+'" data-name="'+esc(x.name)+'">תמונת מראה</button>'):'')+
       (extra||'')+'</div>'}
   var groups=[],byTour={};
@@ -527,6 +531,14 @@ async function openHome(){
       msg(out,'');openLb(pb.dataset.name,d.url);
     }catch(err){msg(out,err&&err.error==='not_found'?'קובץ התוכנית של הדגם הזה כבר אינו שמור.':heText(err),true)}
     pb.disabled=false;
+  });
+  homeBody.addEventListener('click',async function(e){
+    var b=e.target.closest('[data-pkg]');if(!b)return;
+    try{
+      /* לא loadScript: היא מאמתת את הקובץ מול הטביעה של Three.js */
+      if(!window.TourReview)await new Promise(function(ok,no){var t=document.createElement('script');t.src='assets/tour-review.js';t.onload=ok;t.onerror=no;document.head.appendChild(t)});
+      TourReview.open({modelId:b.dataset.pkg,name:b.dataset.name,call:function(x){return callFn(x,TOUR_FN_URL)},errText:heText});
+    }catch(err){msg($('listMsg'),heText(err),true)}
   });
   homeBody.addEventListener('click',async function(e){
     var b=e.target.closest('[data-mirror]');if(!b)return;
