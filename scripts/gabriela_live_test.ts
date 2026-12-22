@@ -17,6 +17,16 @@ const run = (parts: string[]) => {
   return out;
 };
 eq("משפט יוצא כשהוא נגמר", run(["רגע, ", "בודקת. יש", " לך שלושה לקוחות"]), ["רגע, בודקת. ", "יש לך שלושה לקוחות "]);
+eq("סוף קטע משחרר לפני הכלי", (() => {
+  const out: string[] = [];
+  const b = new SentenceBuffer((t) => out.push(t));
+  b.push("רגע, בודקת.");
+  b.push("\n");
+  return out;
+})(), ["רגע, בודקת. "]);
+eq("ההיסטוריה נחתכת בקפיצות", [22, 24, 30].map((n) =>
+  splitMessages(Array.from({ length: n }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `m${i}` })).concat({ role: "user", content: "x" }))
+    .history[0].content), ["m10", "m10", "m10"]);
 eq("מספר עשרוני לא נחתך", run(["המחיר 1.", "5 מיליון"]), ["המחיר 1.5 מיליון "]);
 eq("קישור שנחתך בין חלקים נמחק", run(["הנה https://shuk", "nadlan.co.il/p/1 הנכס"]), ["הנה הנכס "]);
 eq("עיצוב ואימוג'י", cleanForSpeech("*דנה* 🏠 [laughs] כהן").trim(), "דנה כהן");

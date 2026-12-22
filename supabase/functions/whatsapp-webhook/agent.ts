@@ -12885,6 +12885,10 @@ export async function callClaude(
       betas: ["mid-conversation-output-config-2026-07-01"],
     }, request);
     stream.on("text", onText);
+    // סוף קטע הוא סוף משפט: בלי זה "רגע, בודקת." מחכה עד שהכלי נגמר
+    stream.on("contentBlock", (b: { type: string }) => {
+      if (b.type === "text") onText("\n");
+    });
     return await stream.finalMessage();
   }
   // בלי הבטא גם הודעת המאמץ (LOOP_EFFORT) נדחית - היא יוצאת, והקריאה רצה
@@ -12990,16 +12994,26 @@ export async function runAgentTurn(opts: {
   signal?: AbortSignal;
   /** נצבר כאן זמן המודל והכלים (turn-timing.ts). הקורא רושם אותו, גם כשהתור נכשל. */
   timing?: TurnTiming;
-  /** שיחה חיה (gabriela-live-llm): הטקסט יוצא תוך כדי כתיבה, תמיד ב-Sonnet. בלעדיו - בדיוק כמו קודם. */
+  /** מודל קבוע לתור, בלי הניתוב. */
+  model?: string;
+  /** המאמץ בקריאה הראשונה. ברירת המחדל medium - ההסבר ליד output_config. */
+  effort?: "low" | "medium";
+  /** שיחה חיה (gabriela-live-llm): הטקסט יוצא תוך כדי כתיבה. בסוף כל קטע נשלחת גם ירידת שורה. */
   onText?: (delta: string) => void;
 }): Promise<string> {
   const { supabase, agent, conv, userContent, userSummary, allowedTools } = opts;
   const denied = opts.deniedToolMessage ||
     "הכלי אינו זמין בטיפול במייל. יש לבקש מהסוכן/ת אישור בוואטסאפ.";
   const ctx: ToolContext = { supabase, agent, conv, outbox: opts.outbox, userText: userSummary, limitedTurn: !!allowedTools };
-  const demandOn = await cadenceButtonOn(supabase);
+  const effort = opts.effort ?? "medium";
+  // במקביל: שלושתן לפני המילה הראשונה, ואינן תלויות זו בזו
+  const [demandOn, profile, flagOn] = await Promise.all([
+    cadenceButtonOn(supabase),
+    loadProfileForTurn(ctx),
+    opts.model ? false : routeFlagOn(supabase),
+  ]);
   const tools = agentTools(demandOn, allowedTools);
-  const gaps = profileGaps(await loadProfileForTurn(ctx));
+  const gaps = profileGaps(profile);
   const pendingSince = conv.pending_images.length ? await pendingImagesSince(ctx) : null;
   const listingCity = cachedListingCityName(ctx.listingCitySlot);
 
@@ -13033,14 +13047,14 @@ export async function runAgentTurn(opts: {
 
   // הדגל כבוי: model הוא MODEL לכל התור, בלי שינוי. דולק: Sonnet רק לתור פשוט.
   // כשל או סירוב של Sonnet חוזרים למודל שבסוד לאותה קריאה, לא לתור הבא.
-  const routed = routeGabrielaModel({
-    flagOn: await routeFlagOn(supabase),
+  const routed = opts.model ? { model: opts.model, reason: "fixed" } : routeGabrielaModel({
+    flagOn,
     productionModel: MODEL,
     text: userSummary,
     hasImage: userContent.some((b) => b.type === "image"),
     limitedTools: !!allowedTools,
   });
-  let model = opts.onText ? GABRIELA_SONNET : routed.model;
+  let model = routed.model;
   // טקסט שכבר נאמר בשיחה אינו חוזר, ולכן אין ניסיון שני במודל אחר אחרי שהתחיל לצאת
   let spoken = false;
   const onText = opts.onText && ((delta: string) => {
@@ -13048,10 +13062,11 @@ export async function runAgentTurn(opts: {
     opts.onText!(delta);
   });
   let upgraded = false;
-  console.log(`llm route ${opts.onText ? "live" : routed.reason} model=${model}`);
+  console.log(`llm route ${routed.reason} model=${model}`);
 
   for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
     if (opts.signal?.aborted) stopForAbort();
+    spoken = false; // לכל קריאה בנפרד: "רגע, בודקת" אינו מונע ניסיון שני אחרי הכלי
     const ask = async (useModel: string) => {
       const llmStart = Date.now();
       const response = await callClaude({
@@ -13064,7 +13079,7 @@ export async function runAgentTurn(opts: {
       // ‏info → אישור → הפקה הוא בדיוק הסוג של הוראה ש-low מקצר. אם הלטנטיות
       // בצ'אט נעשית מורגשת — לחזור ל-low ולהצר את רשימת הכלים, לא לוותר על
       // הדיוק.
-      output_config: { effort: "medium" },
+      output_config: { effort },
       // בלוק אחד, קבוע. סדר הרינדור הוא tools → system → messages, ולכן
       // ה-`cache_control` כאן תופס **גם את הגדרות הכלים שלפניו** — יחד זה הרוב
       // המוחלט של הקלט. ההקשר המשתנה (‏sessionContext) יושב בהודעה הנוכחית,
@@ -13144,7 +13159,7 @@ export async function runAgentTurn(opts: {
     // שוב ~45K טוקנים. ההודעה נוספת פעם אחת ונשארת (רק הוספה, אף פעם לא
     // עריכה), וחלה מהודעת ה-user הבאה - תוצאות הכלים. חזרה בלי פריסה:
     // ‏WHATSAPP_AGENT_LOOP_EFFORT=medium.
-    if (i === 0 && LOOP_EFFORT !== "medium") {
+    if (i === 0 && LOOP_EFFORT !== effort) {
       messages.push(
         { role: "system", content: [], output_config: { effort: LOOP_EFFORT } } as unknown as Anthropic.MessageParam,
       );

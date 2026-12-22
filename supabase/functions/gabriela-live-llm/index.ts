@@ -10,7 +10,10 @@
 //   • ההיסטוריה מגיעה מ-ElevenLabs ואינה נשמרת אצלנו; ביומן זמנים בלבד, בלי תוכן.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { type AgentRow, type ConversationState, runAgentTurn } from "../whatsapp-webhook/agent.ts";
+import { GABRIELA_SONNET } from "../whatsapp-webhook/agent-model.ts";
+import { addressNote, genderOf } from "../whatsapp-webhook/voice-reply.ts";
 import { newTurnTiming } from "../whatsapp-webhook/turn-timing.ts";
+import { hashInviteToken } from "../_shared/invite-token.ts";
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import { chunk, SentenceBuffer, splitMessages } from "./speech.ts";
@@ -44,17 +47,12 @@ const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון
 const json = (body: unknown, status: number) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-async function sha256Hex(text: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 Deno.serve(async (req: Request) => {
   const arrivedAt = Date.now();
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
   const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
-  if (!timingSafeEqual(await sha256Hex(token), TOKEN_SHA256)) return json({ error: "unauthorized" }, 401);
+  if (!timingSafeEqual(await hashInviteToken(token), TOKEN_SHA256)) return json({ error: "unauthorized" }, 401);
   const agentId = (Deno.env.get("GABRIELA_LIVE_TEST_AGENT") || "").trim();
   if (!agentId || arrivedAt > EXPIRES_AT) return json({ error: "live_off" }, 503);
 
@@ -74,8 +72,7 @@ Deno.serve(async (req: Request) => {
     pending_images: [],
     last_property_id: null,
     last_client_id: null,
-    address_note: LIVE_NOTE +
-      (agent.gender === "male" ? " לפנות אליו בלשון זכר." : agent.gender === "female" ? " לפנות אליה בלשון נקבה." : ""),
+    address_note: [LIVE_NOTE, addressNote(genderOf(agent.gender), false)].filter(Boolean).join("\n"),
   };
 
   const id = `live-${crypto.randomUUID()}`;
@@ -111,6 +108,8 @@ Deno.serve(async (req: Request) => {
           deniedToolMessage: LIVE_DENIED,
           signal: abort.signal,
           timing,
+          model: GABRIELA_SONNET,
+          effort: "low",
           onText: (delta) => sentences.push(delta),
         });
         sentences.flush();

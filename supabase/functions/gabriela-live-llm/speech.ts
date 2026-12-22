@@ -1,17 +1,15 @@
 // מה שיוצא מגבריאלה אל הקול בשיחה חיה, ומה שמגיע מ-ElevenLabs אליה.
 // בקובץ נפרד כדי שהבדיקה תרוץ בלי לטעון את agent.ts. docs/gabriela-live-crm-plan.md
 
-/** מנקה משפט שיוקרא: בלי עיצוב, אימוג'י, קישורים והוראות לקול בסוגריים מרובעים. */
+import { stripSpeechMarkup } from "../_shared/tts.ts";
+
+/** כמו בהודעה הקולית, אבל קישור נמחק ולא פוסל: בשיחה חייבים לומר משהו. */
 export function cleanForSpeech(text: string): string {
-  return text
-    .replace(/\[([^\]\n]*)\]\((?:https?:)?[^)\s]*\)/g, "$1")
-    .replace(/https?:\/\/\S+/gi, "")
-    .replace(/\[[^\]\n]*\]/g, " ")
-    .replace(/<[^>\n]*>/g, " ")
-    .replace(/\p{Extended_Pictographic}/gu, "")
-    .replace(/[\u200d\ufe0f\u20e3*_~`#]/g, "")
-    .replace(/^\s*([-•·]|\d+[.)])\s+/gm, "")
-    .replace(/[ \t]+/g, " ");
+  return stripSpeechMarkup(
+    text
+      .replace(/\[([^\]\n]*)\]\((?:https?:)?[^)\s]*\)/g, "$1")
+      .replace(/https?:\/\/\S+/gi, ""),
+  );
 }
 
 /**
@@ -61,7 +59,8 @@ export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[
   // מה שנאמר מאז התשובה האחרונה הוא התור הנוכחי, גם כשהתמלול פיצל אותו
   const tail: string[] = [];
   while (all.length && all[all.length - 1].role === "user") tail.unshift(all.pop()!.content);
-  const history = all.slice(-limit);
+  // בקפיצות של 10 ולא חלון מחליק: תחילת ההיסטוריה חייבת להישאר זהה כדי שתיקרא מהמטמון
+  const history = all.slice(Math.max(0, Math.ceil((all.length - limit) / 10) * 10));
   while (history.length && history[0].role !== "user") history.shift();
   return { history, userText: tail.join(" ") };
 }
