@@ -234,8 +234,10 @@ const CC_CLOSURE_KIND = { agent: 'יועץ/ת', developer: 'חברה יזמית'
 function ccSincePrev(){
   let old = {};
   try { old = JSON.parse(localStorage.getItem(CC_SINCE_KEY) || '{}') || {}; } catch(_){}
-  const fresh = !old.cur || Date.now() - old.cur.at > CC_SINCE_GAP_MS;
-  return { prev: fresh ? old.cur : old.prev };
+  const ok = x => x && Number.isFinite(x.at) ? x : null;   // תמונה משובשת = אין תמונה (toISOString זורק על NaN)
+  const cur = ok(old.cur);
+  const fresh = !cur || Date.now() - cur.at > CC_SINCE_GAP_MS;
+  return { prev: fresh ? cur : ok(old.prev) };
 }
 const ccEv = html => '<span class="cc-ev">' + html + '</span>';
 
