@@ -51,7 +51,7 @@ python3 scripts/check_migration_versions.py --base-ref origin/main
 המיגרציה של `main`: הסקיל `deploy-path`, סעיף 3. שם גם מיזוג `main` לענף
 של מישהו אחר בלי לאבד דבר.
 
-## תשעה כללי כתיבה
+## עשרה כללי כתיבה
 
 ### 1. אידמפוטנטית — היא עלולה לרוץ שוב
 
@@ -301,6 +301,21 @@ grep -rnE "\.from\(['\"]<הטבלה>['\"]\)" supabase/functions assets *.html \
   "שהבדיקה תעבור": הבדיקה צריכה להוכיח שהמיגרציה סובלת את מה שהיא אינה
   מכירה, ולא לשקר לה שהוא שם.
 - לבדוק מקומית פעמיים, בלי האובייקט ואיתו, ושהרצה שנייה אידמפוטנטית.
+
+### 10. מעתיקים פונקציה קיימת - גם את `security definer` ואת `search_path`, לא רק את הגוף
+
+`create or replace` מחליף את **כל** ההגדרה, ולכן `security invoker` שבגוף
+המועתק דורס `alter function ... security definer` שנוסף במיגרציה מאוחרת יותר
+בשורה נפרדת. ‏md5 של הגוף תואם, והבדיקות עוברות - כך `20280521090000` החזירה את
+`agent_reminder_findings` ל-invoker, ו"תזכורות וטיפים" ב-CRM נפל ב-
+`permission denied` עד `20280521120000`. לפני ההעתקה:
+
+```sql
+select prosecdef, proconfig, md5(prosrc) from pg_proc
+ where oid = 'public.agent_reminder_findings(uuid)'::regprocedure;
+```
+
+ומחפשים `alter function public.<שם>(` בכל המיגרציות, לא רק את ה-`create` האחרון.
 
 ## שלוש הבדיקות של המשפחה, ואיך לדרוש אותן
 
