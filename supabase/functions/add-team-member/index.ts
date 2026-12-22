@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { mfaGate } from "../_shared/mfa-gate.ts";
-import { normalizeMobile, teamInvite } from "../_shared/team-invite.ts";
+import { createInvitation, inviteUrl, normalizeEmail, normalizeMobile, teamInvite } from "../_shared/team-invite.ts";
 
 // ============================================================================
 // הוספת סוכן/ת לצוות המשרד — בהזמנה, לא בסיסמה שממציאים עבורו/ה
@@ -105,7 +105,7 @@ Deno.serve(async (req: Request) => {
   const agencyName = agency?.name || "המשרד";
   const inviterName = caller.display_name || "מנהל/ת המשרד";
 
-  const action = ["invite", "resend", "revoke", "set_phone"].includes(body?.action) ? body.action : "invite";
+  const action = ["invite", "resend", "revoke", "set_phone", "link"].includes(body?.action) ? body.action : "invite";
 
   try {
     // -----------------------------------------------------------------------
@@ -127,6 +127,32 @@ Deno.serve(async (req: Request) => {
       const { error: delErr } = await supabase.from("agency_members").delete().eq("id", memberId);
       if (delErr) return json({ error: "db_error", detail: delErr.message }, 500);
       return json({ success: true, revoked: true });
+    }
+
+    // -----------------------------------------------------------------------
+    // "העתקת קישור" מלוח ההזמנות: קישור חדש לשליחה ידנית, **בלי לבטל** את
+    // ההזמנה שכבר יצאה - זו שבתיבה עדיין צריכה להיפתח. האסימון נשמר רק כ-hash
+    // (‏_shared/invite-token.ts), ולכן אי אפשר להחזיר את הקודם: כל העתקה היא
+    // הזמנה נוספת, בלי משלוח, שמתאחדת עם הקודמות בלוח (‏agency_invite_board).
+    // -----------------------------------------------------------------------
+    if (action === "link") {
+      const memberId = String(body?.member_id || "");
+      if (!memberId) return json({ error: "missing_fields", required: ["member_id"] }, 400);
+
+      const { data: member } = await supabase
+        .from("agency_members").select("id, agency_id, user_id, released_at, email")
+        .eq("id", memberId).maybeSingle();
+      if (!member || member.agency_id !== caller.agency_id || member.released_at) {
+        return json({ error: "member_not_found" }, 404);
+      }
+      if (member.user_id) return json({ error: "already_joined" }, 409);
+
+      const { invite, error: invErr } = await createInvitation(supabase, {
+        agency_id: caller.agency_id, member_id: memberId, invited_by: caller.id,
+        contact: normalizeEmail(member.email),
+      });
+      if (invErr || !invite) return json({ error: "db_error", detail: invErr?.message }, 500);
+      return json({ success: true, invite_url: inviteUrl(invite.token) });
     }
 
     // -----------------------------------------------------------------------

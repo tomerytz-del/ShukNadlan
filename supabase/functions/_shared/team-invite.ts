@@ -71,7 +71,7 @@ export function normalizeMobile(raw: unknown): string | null | false {
  * קישור ישן ל-`pricing.html?invite=…` ממשיך לעבוד כמו שעבד — הדף עדיין
  * קורא את האסימון ומעביר אותו הלאה.
  */
-const inviteUrl = (token: string) =>
+export const inviteUrl = (token: string) =>
   `${SITE_BASE_URL}/crm?invite=${encodeURIComponent(token)}`;
 
 // ---------------------------------------------------------------------------
@@ -164,6 +164,8 @@ type InviteDelivery = {
   email_error: string | null;
   wa_sent: boolean;
   wa_error: string | null;
+  /** לרישום בלבד (‏deliveryStamp), לא חוזר לקורא */
+  wa_message_id: string | null;
 };
 
 /**
@@ -187,18 +189,37 @@ async function sendInvite(
       ? sendWhatsappInvite(msisdn, { name: a.name, agency: a.agency, url: a.url })
       : Promise.resolve({ sent: false, error: "no_mobile" as string | null }),
   ]);
-  return { email_sent: mail.sent, email_error: mail.error, wa_sent: wa.sent, wa_error: wa.error };
+  return {
+    email_sent: mail.sent, email_error: mail.error, wa_sent: wa.sent, wa_error: wa.error,
+    wa_message_id: (wa as { message_id?: string | null }).message_id ?? null,
+  };
 }
 
-/** אותה רשומה, אותן ארבע עמודות — כדי שהרישום לא ייפרד בין שני מסלולי השליחה. */
-function deliveryStamp(d: InviteDelivery) {
+/**
+ * רישום המשלוח על שורת ההזמנה - אותה רשומה בשני מסלולי השליחה.
+ *
+ * ‏wa_message_id (‏20280518090000) הוא מה שמחבר את אירוע המסירה של Meta
+ * להזמנה ("נמסר" בלוח). האתר והפונקציות עולים לפני המיגרציה, ולכן עמודה
+ * שעוד אינה קיימת (‏PGRST204) אינה מפילה את שאר הרישום.
+ */
+async function stampDelivery(supabase: Sb, inviteId: string, d: InviteDelivery) {
   const now = new Date().toISOString();
-  return {
+  const row = {
     sent_at: d.email_sent ? now : null,
     send_error: d.email_error,
     wa_sent_at: d.wa_sent ? now : null,
     wa_error: d.wa_error,
   };
+  const { error } = await supabase.from("agency_invitations")
+    .update({ ...row, wa_message_id: d.wa_message_id }).eq("id", inviteId);
+  if (error?.code === "PGRST204") {
+    await supabase.from("agency_invitations").update(row).eq("id", inviteId);
+  }
+}
+
+/** מה שחוזר לממשק על המשלוח - בלי המזהה הפנימי של Meta. */
+function deliveryReply({ wa_message_id: _, ...d }: InviteDelivery) {
+  return d;
 }
 
 // ---------------------------------------------------------------------------
@@ -211,7 +232,7 @@ type Sb = any;
  * לקורא כדי לבנות את הקישור, ואינו נכתב לשום מקום אחר. התוקף נכתב במפורש
  * (‏INVITE_TTL_DAYS) ולא נשען על ברירת המחדל של העמודה.
  */
-async function createInvitation(
+export async function createInvitation(
   supabase: Sb, row: { agency_id: string; member_id: string; invited_by: string; contact: string },
 ) {
   const { token, token_hash } = await newInviteToken();
@@ -265,11 +286,10 @@ export async function teamInvite(
         email, phone: member.phone || null,
         name: member.display_name || "", agency: agencyName, inviter: inviterName, url,
       });
-      await supabase.from("agency_invitations")
-        .update(deliveryStamp(delivery)).eq("id", invite.id);
+      await stampDelivery(supabase, invite.id, delivery);
 
       return json({
-        success: true, invite_url: url, email, ...delivery,
+        success: true, invite_url: url, email, ...deliveryReply(delivery),
         // אותו טלפון ששמור על הכרטיס — כדי ששליחה חוזרת תוכל לצאת בוואטסאפ
         // ישירות אליו, בדיוק כמו ההזמנה הראשונה.
         phone: member.phone || null,
@@ -375,15 +395,14 @@ export async function teamInvite(
       email: member_email, phone: member_phone,
       name: member_name, agency: agencyName, inviter: inviterName, url,
     });
-    await supabase.from("agency_invitations")
-      .update(deliveryStamp(delivery)).eq("id", invite.id);
+    await stampDelivery(supabase, invite.id, delivery);
 
     return json({
       success: true,
       member_slug: finalSlug,
       member_id: member.id,
       invite_url: url,
-      ...delivery,
+      ...deliveryReply(delivery),
       // ‏הטלפון חוזר כדי שהממשק יוכל לפתוח את ההזמנה בוואטסאפ **אל הסוכן/ת**
       // ולא אל בורר אנשי הקשר. חוזר מנורמל, שלא יישלח מה שהוקלד.
       phone: member_phone,
