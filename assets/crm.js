@@ -37981,7 +37981,7 @@ function searchRow(key, r, q){
     open = ()=> openAgencyCardLazy(r.id);
   } else if (key === 'agents'){
     // סוכן/ת פותח/ת את כרטיס המשרד שלו/ה, שבו גם הקישור לדף האישי. ‏agency_id
-    // נוסף ל-admin_search ב-20280522110000; עד שהיא רצה - הדף הציבורי כמו קודם
+    // נוסף ל-admin_search ב-20280525090000; עד שהיא רצה - הדף הציבורי כמו קודם
     icon = 'user';
     title = r.display_name || 'סוכן/ת';
     sub = [r.agency, r.role === 'manager' ? 'מנהל/ת משרד' : '', r.tier && window.Tiers ? 'מסלול ' + Tiers.label(r.tier) : ''];
