@@ -154,8 +154,9 @@ async function capture(job, sink) {
 // מה ממתין לבדיקה מחליט השרת (upgraded).
 const FATAL = new Set(["unauthorized", "not_found", "missing_fields", "bad_shot", "job_not_upgrading", "openai_not_configured", "raw_missing", "shot_missing_openings"]);
 // doors: לכל נקודה הפתחים לחללים עיוורים, מ-job_data (doorWindows ב-pano-upgrade.ts)
+// rails: במרפסת, הרצועה שמעבר למעקה שבדיקת הקווים מדלגת עליה (railWindows ב-pano-upgrade.ts)
 // noView: הנקודות שבדיקת הנוף אינה חלה עליהן (חדרים רטובים, viewChecked ב-pano-upgrade.ts); בהן view הוא null
-async function upgradeAll(jobId, shots, raws, doors, noView = []) {
+async function upgradeAll(jobId, shots, raws, doors, noView = [], rails = {}) {
   const browser = await loadChromium().launch({ executablePath: process.env.CHROME_PATH || undefined });
   try {
     const page = await browser.newPage();
@@ -187,7 +188,7 @@ async function upgradeAll(jobId, shots, raws, doors, noView = []) {
         // הבסיס של הגולמית נבנה פעם אחת, ומשמש את שני הניסיונות. גולמית שאינה נפתחת: בלי שדרוג (אין מול
         // מה למדוד, וחבל על הקריאה), והנקודה ממתינה לבדיקה
         try {
-          await page.evaluate(([k, src, dw]) => window.lineBase(k, src, dw), [id, dataUrl(raws.get(id)), (doors || {})[id] || []]);
+          await page.evaluate(([k, src, dw, rw]) => window.lineBase(k, src, dw, rw), [id, dataUrl(raws.get(id)), (doors || {})[id] || [], (rails || {})[id] || []]);
         } catch (e) {
           console.log(`  ${id.padEnd(10)} הגולמית לא נפתחה: ${e.message.slice(0, 120)}`);
           results[id] = { ...NO_CHECK, attempts: 1, pick: 0 };
@@ -251,7 +252,7 @@ async function main() {
     await call("captured", { job_id: args.job, upgrade: !args["skip-upgrade"] });
     console.log(`✓ ${uploads.length} קבצים בדלי`);
     if (!args["skip-upgrade"]) {
-      const results = await upgradeAll(args.job, job.shots.map((s) => s.id), raws, job.doors, job.noView);
+      const results = await upgradeAll(args.job, job.shots.map((s) => s.id), raws, job.doors, job.noView, job.rails);
       const done = await call("upgraded", { job_id: args.job, results });
       console.log(`✓ שדרוג: ${job.shots.length - done.review.length} אוטומטית${done.review.length ? `, לבדיקה ידנית: ${done.review.join(", ")}` : ""}`);
     }
