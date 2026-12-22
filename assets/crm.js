@@ -1013,6 +1013,8 @@ function renderInvitePreview(banner){
     // קישור שנוצל או בוטל: אין כרטיס שמחכה, ויצירת חשבון לא תוביל לשום משרד.
     // קישור שפג כן משאיר כרטיס, והתאמת האימייל ב-join-agency עדיין תופסת.
     if (p.status === 'used' || p.status === 'revoked') document.getElementById('inviteSignup').style.display = 'none';
+    // בלי הזמנה בתוקף המסד לא מאשר כניסה מהנייד: הכפתור יורד למקום השקט
+    phoneSigninPlace(false, false);
     banner.textContent = (p.status === 'expired' && p.agency_name)
       ? INVITE_INVALID_TEXT.expired.replace('ההזמנה', 'ההזמנה ל' + p.agency_name)
       : (INVITE_INVALID_TEXT[p.status] || INVITE_INVALID_TEXT.not_found);
@@ -1610,6 +1612,7 @@ const PHONE_SIGNIN_ENDS = {
   not_found:   'תוקף הקוד פג. אפשר לבקש הודעה חדשה.',
 };
 let phoneSignin = null;   // { secret, message, at }
+let phoneSigninRun = 0;   // רק התשובה של ה-start האחרון נכנסת למסך
 
 /* ‏sessionStorage: בטלפון הדף נטען מחדש אחרי המעבר לוואטסאפ, ובלי הסוד
    האישור שכבר ניתן היה הולך לאיבוד. */
@@ -1664,11 +1667,12 @@ function phoneSigninPlace(invited, openingAgency){
   btn.classList.toggle('auth-wa', invited);
   btn.classList.toggle('btn-ghost', !invited);
   document.getElementById('phoneSigninHint').textContent = invited
-    ? 'בלי סיסמה ובלי מייל: מאשרים מהנייד שאליו הגיעה ההזמנה.'
+    ? 'בלי סיסמה ובלי מייל: מאשרים מהנייד שמנהל/ת המשרד רשם/ה בהזמנה.'
     : 'למי שהוזמן/ה לצוות של משרד, או שכבר הצטרף/ה כך.';
 }
 
 async function phoneSigninStart(){
+  const run = ++phoneSigninRun;
   phoneSigninReset(false);
   phoneSigninSay('מכינים את ההודעה…');
   showScreen('phoneSignin');
@@ -1676,8 +1680,8 @@ async function phoneSigninStart(){
   let data;
   try { data = await phoneSigninCall({ action:'start' }); }
   catch(err){ data = { error: err }; }
-  // חזרו למסך הכניסה בזמן ההכנה
-  if (document.getElementById('phoneSigninScreen').style.display !== 'block') return;
+  // חזרו למסך הכניסה בזמן ההכנה, או התחילו שוב: קוד שני היה מחליף קוד שכבר נשלח
+  if (run !== phoneSigninRun || document.getElementById('phoneSigninScreen').style.display !== 'block') return;
   if (!data?.message || !data?.secret){ phoneSigninEnd(heErr(data?.error || 'server_error')); return; }
   phoneSigninSave({ secret: data.secret, message: data.message, at: Date.now() });
   phoneSigninWait();
@@ -1710,7 +1714,8 @@ function phoneSigninWait(){
 
 /* true = לעצור את הבדיקה */
 async function phoneSigninTick(req, data){
-  if (phoneSignin !== req) return true;   // חזרו אחורה או ביקשו קוד חדש
+  // תשובה של בקשה שהוחלפה. ‏false ולא true: true היה עוצר את הבדיקה של הבקשה החדשה
+  if (phoneSignin !== req) return false;
   if (!data) return false;
   if (data.status === 'ready'){
     mfaStopPolling();
@@ -2876,6 +2881,8 @@ async function routeAfterAuthOnce(user){
   clearTimeout(bootWatchdog);
   cleanAuthParamsFromUrl();
   routedUserId = user.id;
+  // נכנסו בדרך אחרת (גם מלשונית אחרת) בזמן שחיכו לאישור בוואטסאפ
+  if (phoneSignin){ mfaStopPolling(); phoneSigninSave(null); }
   showBootCard(bootMessage());
   // אין כאן שאילתת agency_members נפרדת: loadDashboard() ממילא שולף את השורה
   // ומבדיל בעצמו בין שגיאה (מסך שגיאה) לבין אין-שורה (מסך פתיחת משרד).
