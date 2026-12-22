@@ -5,6 +5,7 @@
      /tour3d?m=<id>          צופה. כל גולש/ת, כשהדגם פורסם. בלי התחברות.
      /tour3d?m=<id>&edit=1   עורך. רק לבעלים של הדגם.
      /tour3d                 "הסיורים שלי" ויצירת סיור חדש. דורש התחברות.
+     /tour3d?pkg=<id>        אותו דבר, עם חלון סיור 360 של הדגם פתוח.
 
    מה שהדף אינו עושה, בכוונה (הסקיל plan-3d-tour):
      * אינו כותב שורה חדשה, מחיר או סטטוס. יצירה, מראה וחיוב עוברים ב-Edge Function
@@ -109,7 +110,7 @@ var homeBody=$('homeBody');
 
 /* קודים שהפונקציה והמסד מחזירים. detail בעברית מהשרת גובר; השאר דרך FriendlyError */
 var CODE_TEXT={
-  tier_required:'הסיור התלת-ממדי זמין ליועצי נדל״ן במסלול Elite פעיל.',
+  tier_required:'החשבון אינו פעיל, ולכן אי אפשר ליצור סיור.',
   insufficient_balance:'אין מספיק יתרה בארנק. טענו את הארנק ונסו שוב.',
   not_your_project:'הפרויקט אינו שייך לחשבון הזה.',
   model_in_progress:'הדגם עדיין בהכנה. אפשר להעביר אותו לארכיון אחרי שהקריאה מסתיימת.',
@@ -307,9 +308,6 @@ async function openHome(){
   }
   kinds.forEach(function(k,i){quotes[k]=res[i+1].data||{}});
 
-  /* חבילת סיור 360: עד שייקבע מחיר - רק מנהל/ת פלטפורמה (המחיר בהצעה 0). זה גייט של ממשק, וההרשאה ב-tour-package */
-  var canPkg=!!(quotes.agent&&quotes.agent.eligible)&&priceOf(quotes.agent)===0;
-
   var KIND_NAME={agent:'יועץ/ת נדל״ן',developer:'יזם / משווק'};
   /* סיור אחד לנכס: דגמים עם אותו tour_id מוצגים יחד, כל קומה בשורה משלה */
   function modelRow(x,label,sub,extra){
@@ -320,7 +318,7 @@ async function openHome(){
         '<a class="btn sm pri" href="/tour3d?m='+encodeURIComponent(x.id)+'&edit=1">עריכה</a>'+
         '<a class="btn sm" href="/tour3d?m='+encodeURIComponent(x.id)+'">צפייה</a>'+
         (x.has_source_plan?'<button class="btn sm" type="button" data-plan="'+esc(x.id)+'" data-name="'+esc(x.name)+'">התוכנית המקורית</button>':'')+
-        (canPkg&&(fmap[x.id]||{}).property_id?'<button class="btn sm" type="button" data-pkg="'+esc(x.id)+'" data-name="'+esc(x.name)+'">סיור 360</button>':'')+
+        (x.owner_kind==='agent'?'<button class="btn sm" type="button" data-pkg="'+esc(x.id)+'" data-name="'+esc(x.name)+'">סיור 360</button>':'')+
         (sub?'':'<button class="btn sm" type="button" data-mirror="'+esc(x.id)+'" data-kind="'+esc(x.owner_kind)+'" data-name="'+esc(x.name)+'">תמונת מראה</button>'):'')+
       (extra||'')+'</div>'}
   var groups=[],byTour={};
@@ -356,7 +354,7 @@ async function openHome(){
       (archived.length?'<details class="arch"><summary>ארכיון ('+archived.length+')</summary><p class="note">סיור בארכיון אינו מפורסם ואינו מופיע בדף הנכס. שחזור מחזיר אותו לרשימה, ואת הפרסום מפעילים מחדש בעריכה.</p>'+archList+'</details>':'')+'</div>'+
     '<div class="card" id="newCard"><h2 id="newTitle">סיור חדש</h2>'+
       '<div id="addFloorBox" class="addfloorbox" hidden><p class="msg"><b id="floorFor"></b></p><div class="f"><label for="nFloor">שם הקומה</label><input id="nFloor" maxlength="40" placeholder="למשל: קומה עליונה"></div>'+
-        '<p class="note">קומה נוספת היא דגם נפרד באותו מחיר, והיא מופיעה בסיור של הנכס עם בחירת קומה.</p><button class="btn sm" type="button" id="floorCancel">ביטול, סיור חדש לנכס אחר</button></div>'+
+        '<p class="note">קומה נוספת היא דגם נפרד באותו מחיר, והיא מופיעה בסיור של הנכס עם בחירת קומה. סיור 360 בדף הנכס מציג קומה אחת.</p><button class="btn sm" type="button" id="floorCancel">ביטול, סיור חדש לנכס אחר</button></div>'+
       (kinds.length>1?'<div class="f"><label for="nKind">החשבון שמשלם</label><select id="nKind">'+kinds.map(function(k){return '<option value="'+k+'">'+KIND_NAME[k]+'</option>'}).join('')+'</select></div>':'')+
       '<div id="quoteBox"></div>'+
       '<div class="f"><label for="nName">שם הדגם</label><input id="nName" maxlength="120" placeholder="למשל: דגם A, 4 חדרים"></div>'+
@@ -375,9 +373,9 @@ async function openHome(){
   function kind(){return $('nKind')?$('nKind').value:kinds[0]}
   function quoteUi(keep){
     var k=kind(),q=quotes[k]||{},price=priceOf(q),bal=+q.balance||0,html='';
-    if(!q.eligible)html='<p class="msg bad">'+(k==='agent'?'הסיור התלת-ממדי זמין במסלול Elite פעיל. ':'החשבון אינו פעיל. ')+'</p>'+(k==='agent'?'<a class="btn sm" href="/pricing">למסלולים</a>':'');
+    if(!q.eligible)html='<p class="msg bad">החשבון אינו פעיל.</p>';
     else{
-      html='<p class="msg">'+(price?'<b>'+money(price)+(floorBase?' לקומה':' לדגם')+'</b>, לפני מע״מ, מהארנק.':'<b>ללא חיוב</b> בחשבון הזה.')+(price?' היתרה בארנק: '+money(bal)+'.':'')+'</p>';
+      html='<p class="msg">'+(price?'<b>'+money(price)+(floorBase?' לקומה':' לדגם')+'</b>, לפני מע״מ, מהארנק.'+(k==='agent'?' המחיר כולל סיור תלת-ממדי וסיור 360 לדף הנכס.':''):'<b>ללא חיוב</b> בחשבון הזה.')+(price?' היתרה בארנק: '+money(bal)+'.':'')+'</p>';
       if(bal<price)html+='<a class="btn sm" href="/checkout?product='+(k==='agent'?'wallet':'developer_wallet')+'&amount=100'+(k==='agent'?'&return=tour3d':'')+'">טעינת הארנק</a>';
     }
     $('quoteBox').innerHTML=html;
@@ -498,6 +496,9 @@ async function openHome(){
       var r=await sb.rpc('plan_model_link_property',{p_model_id:sv.dataset.linksave,p_property_id:sel.value||null});
       if(r.error||!r.data||!r.data.success){sv.disabled=false;return msg($('listMsg'),r.data&&r.data.error==='not_your_property'?'הנכס אינו שייך לחשבון הזה.':heText(r.error||r.data||{}),true)}
       msg($('listMsg'),sel.value?'הסיור קושר לנכס. אחרי פרסום הסיור הוא יופיע בדף הנכס.':'הקישור הוסר.');
+      /* הקישור חל על כל הקומות של הסיור */
+      var tid=(fmap[sv.dataset.linksave]||{}).tour_id;
+      Object.keys(fmap).forEach(function(k){if(k===sv.dataset.linksave||(tid&&fmap[k].tour_id===tid))fmap[k].property_id=sel.value||null});
       var ob=document.querySelector('[data-link="'+sv.dataset.linksave+'"]');
       if(ob){ob.dataset.cur=sel.value;ob.textContent=sel.value?'מקושר לנכס':'קישור לנכס'}   /* אחרת הפתיחה הבאה נפתחת על הערך הישן, ושמירה מסירה את הקישור */
       sv.parentNode.innerHTML='';
@@ -534,12 +535,19 @@ async function openHome(){
   });
   homeBody.addEventListener('click',async function(e){
     var b=e.target.closest('[data-pkg]');if(!b)return;
+    if(!(fmap[b.dataset.pkg]||{}).property_id){msg($('listMsg'),'קודם מקשרים את הדגם לנכס בכפתור "קישור לנכס", ואז מפיקים את הסיור.',true);$('listMsg').scrollIntoView({block:'center'});return}
+    openPkg(b.dataset.pkg,b.dataset.name);
+  });
+  async function openPkg(id,name){
     try{
       /* לא loadScript: היא מאמתת את הקובץ מול הטביעה של Three.js */
       if(!window.TourReview)await new Promise(function(ok,no){var t=document.createElement('script');t.src='assets/tour-review.js';t.onload=ok;t.onerror=no;document.head.appendChild(t)});
-      TourReview.open({modelId:b.dataset.pkg,name:b.dataset.name,call:function(x){return callFn(x,TOUR_FN_URL)},errText:heText});
+      TourReview.open({modelId:id,name:name,call:function(x){return callFn(x,TOUR_FN_URL)},errText:heText});
     }catch(err){msg($('listMsg'),heText(err),true)}
-  });
+  }
+  /* ?pkg=<id>: ישר לחלון הסיור. כך מנהל/ת הפלטפורמה פותח/ת גם דגם של סוכן/ת אחר/ת, שאינו ברשימה */
+  var pkg=new URLSearchParams(location.search).get('pkg');
+  if(pkg)openPkg(pkg,(models.find(function(x){return x.id===pkg})||{}).name||'דגם');
   homeBody.addEventListener('click',async function(e){
     var b=e.target.closest('[data-mirror]');if(!b)return;
     var q=quotes[b.dataset.kind]||{},out=$('listMsg');
