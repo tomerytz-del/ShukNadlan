@@ -13432,16 +13432,17 @@ function showInviteResult(data, email){
   const url   = document.getElementById('inviteResultUrl');
   const acts  = document.getElementById('inviteResultActions');
 
-  // ‏link_only - "העתקת קישור" מלוח ההזמנות: לא נשלח דבר, וזה לא כישלון
-  const delivery = data.link_only
-    ? { ok:true, title:'📋 קישור הזמנה לשליחה ידנית' }
-    : inviteDeliveryLine(data, email);
-  title.textContent = delivery.title;
-  note.textContent = data.link_only
-    ? 'ההזמנה שכבר נשלחה נשארת בתוקף. את הקישור הזה אפשר לשלוח בעצמך, והוא תקף לשבעה ימים:'
-    : delivery.ok
-    ? 'הסוכן/ת יופיע/תופיע ברשימה כ"ממתין/ה" עד לכניסה הראשונה. אפשר גם לשלוח את הקישור ישירות:'
-    : 'אפשר לשלוח את הקישור האישי ידנית, או לתקן את הכתובת ולשלוח שוב מרשימת הצוות.';
+  if (data.link_only){
+    // "העתקת קישור" מלוח ההזמנות: לא נשלח דבר, וזה לא כישלון
+    title.textContent = '📋 קישור הזמנה לשליחה ידנית';
+    note.textContent = 'ההזמנה שכבר נשלחה נשארת בתוקף. את הקישור הזה אפשר לשלוח בעצמך, והוא תקף לשבעה ימים:';
+  } else {
+    const delivery = inviteDeliveryLine(data, email);
+    title.textContent = delivery.title;
+    note.textContent = delivery.ok
+      ? 'הסוכן/ת יופיע/תופיע ברשימה כ"ממתין/ה" עד לכניסה הראשונה. אפשר גם לשלוח את הקישור ישירות:'
+      : 'אפשר לשלוח את הקישור האישי ידנית, או לתקן את הכתובת ולשלוח שוב מרשימת הצוות.';
+  }
   url.value = data.invite_url || '';
   box.style.display = 'block';
   if (data.link_only) box.scrollIntoView({ block:'nearest', behavior:'smooth' });
@@ -13553,18 +13554,23 @@ function inviteDaysSince(ts){
   return ts ? Math.floor((Date.now() - new Date(ts)) / 86400000) : null;
 }
 
+/* "נמסר" לפי סטטוס Meta. ‏sent לבד אינו "נמסר", ולכן אינו כאן. */
+const INVITE_WA_STEP = {
+  read:      ['נקרא בוואטסאפ', 'done'],
+  delivered: ['נמסר בוואטסאפ', 'done'],
+  failed:    ['לא נמסר בוואטסאפ', 'fail'],
+};
+
 /* ארבעת השלבים של הזמנה אחת מהלוח (‏agency_invite_board). ‏state: done / fail
    / null (אין מה לומר - למשל וואטסאפ שלא יצא, או מייל שאין לו "נמסר"). */
 function inviteSteps(r){
   const channels = [r.sent_at && 'מייל', r.wa_sent_at && 'וואטסאפ'].filter(Boolean);
   const sentFail = !channels.length && (r.send_error || r.wa_error);
-  const wa = r.wa_status;
+  const [waLabel, waState] = INVITE_WA_STEP[r.wa_status] || ['נמסר', null];
   return [
     { label: channels.length ? 'נשלח (' + channels.join(' + ') + ')' : (sentFail ? 'השליחה נכשלה' : 'לא נשלח'),
       state: channels.length ? 'done' : (sentFail ? 'fail' : null) },
-    { label: wa === 'read' ? 'נקרא בוואטסאפ' : wa === 'delivered' ? 'נמסר בוואטסאפ'
-        : wa === 'failed' ? 'לא נמסר בוואטסאפ' : 'נמסר',
-      state: (wa === 'read' || wa === 'delivered') ? 'done' : (wa === 'failed' ? 'fail' : null) },
+    { label: waLabel, state: waState },
     { label: r.opened_at ? 'נפתח ' + hebDate(r.opened_at) : 'נפתח', state: r.opened_at ? 'done' : null },
     { label: r.joined_at ? 'הצטרף/ה ' + hebDate(r.joined_at) : 'הצטרף/ה', state: r.joined_at ? 'done' : null },
   ];
@@ -13582,16 +13588,16 @@ function inviteHint(r){
   if (r.wa_status === 'failed')
     return { warn:true, text:'הוואטסאפ לא נמסר - כדאי לבדוק את הנייד. המייל כן יצא.' };
   const days = inviteDaysSince(r.sent_at || r.wa_sent_at);
-  if (days >= 2) return { warn:false, text:'נשלח לפני ' + days + ' ימים ועדיין לא נפתח. אולי שווה תזכורת בטלפון.' };
+  if (days >= 2) return { warn:false, text:'נשלח לפני ' + plural(days, 'יום', 'ימים') + ' ועדיין לא נפתח. אולי שווה תזכורת בטלפון.' };
   return null;
 }
 
 /* לוח ההזמנות בראש פאנל הצוות: כל הזמנה ממתינה, וכל מי שהצטרף/ה בהזמנה
-   בשבועיים האחרונים. ‏null כשאין שורות, או לפני המיגרציה (אז השורות הן של
-   agency_pending_invites, בלי invited_at). */
+   בשבועיים האחרונים. ‏null כשאין שורות (וגם לפני המיגרציה - loadTeam מעביר
+   אז רשימה ריקה). השלבים בתגיות של הכרטיסים (‏card-tag, ‏tag-good/tag-warn). */
 function inviteBoardPanel(rows, members, agencyId, callerId){
   const byId = Object.fromEntries(members.map(m => [m.id, m]));
-  const list = rows.filter(r => 'invited_at' in r && byId[r.member_id])
+  const list = rows.filter(r => byId[r.member_id])
     .sort((a, b) => (!!a.joined_at - !!b.joined_at) || (new Date(b.invited_at) - new Date(a.invited_at)));
   if (!list.length) return null;
   const open = list.filter(r => !r.joined_at).length;
@@ -13606,13 +13612,14 @@ function inviteBoardPanel(rows, members, agencyId, callerId){
     const row = document.createElement('div');
     row.className = 'inv-row';
     row.innerHTML = '<div class="inv-name">' + esc(m.display_name || m.email || 'סוכן/ת חדש/ה') + '</div>'
-      + '<ul class="inv-steps">' + inviteSteps(r).map(st =>
-          '<li class="inv-step' + (st.state ? ' ' + st.state : '') + '">'
-          + (st.state === 'done' ? '✓ ' : st.state === 'fail' ? '✗ ' : '') + esc(st.label) + '</li>').join('') + '</ul>'
-      + (hint ? '<p class="inv-hint' + (hint.warn ? ' warn' : '') + '">' + esc(hint.text) + '</p>' : '')
-      + (r.joined_at ? '' : '<div class="lead-actions"></div>');
+      + '<div class="card-tags inv-steps">' + inviteSteps(r).map(st =>
+          '<span class="card-tag' + (st.state === 'done' ? ' tag-good' : st.state === 'fail' ? ' tag-warn' : '') + '">'
+          + (st.state === 'done' ? '✓ ' : st.state === 'fail' ? '✗ ' : '') + esc(st.label) + '</span>').join('') + '</div>'
+      + (hint ? '<p class="inv-hint' + (hint.warn ? ' warn' : '') + '">' + esc(hint.text) + '</p>' : '');
     if (!r.joined_at){
-      const actions = row.querySelector('.lead-actions');
+      const actions = document.createElement('div');
+      actions.className = 'lead-actions';
+      row.appendChild(actions);
       addCardAction(actions, { label:'✉️ שליחה מחדש', onClick: ()=> teamResendInvite(m, agencyId, callerId) });
       addCardAction(actions, { label:'📋 העתקת קישור', onClick: btn => teamCopyInviteLink(m, btn) });
     }
@@ -13665,11 +13672,12 @@ async function loadTeam(agencyId, callerId, opts){
       .eq('agency_id', agencyId).order('role', { ascending:false }),
     teamsLoad(agencyId),
     sb.rpc('agency_invite_board')
-      .then(r => r.error ? sb.rpc('agency_pending_invites') : r)
+      .then(r => r.error ? sb.rpc('agency_pending_invites').then(p => ({ ...p, legacy:true })) : r)
       .then(r => r, () => ({ data:null })),
   ]);
   const inviteRows = invitesRes?.data || [];
   const inviteExpiry = Object.fromEntries(inviteRows.map(i => [i.member_id, i.expires_at]));
+  const boardRows = invitesRes?.legacy ? [] : inviteRows;
   if (typeof teamsSchemaMissing === 'function' && teamsSchemaMissing(error)){
     ({ data: members, error } = await sb.from('agency_members').select(MEMBER_COLS)
       .eq('agency_id', agencyId).order('role', { ascending:false }));
@@ -13710,7 +13718,7 @@ async function loadTeam(agencyId, callerId, opts){
   const teamsCtx = { ...teamsRes, members: members || [], agencyId, callerId };
 
   el.innerHTML = '';
-  const board = inviteBoardPanel(inviteRows, members || [], agencyId, callerId);
+  const board = inviteBoardPanel(boardRows, members || [], agencyId, callerId);
   if (board) el.appendChild(board);
   if (teamsCtx.ok && typeof teamsPanel === 'function') el.appendChild(teamsPanel(teamsCtx));
   members.forEach(m=>{

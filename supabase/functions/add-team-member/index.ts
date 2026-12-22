@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { mfaGate } from "../_shared/mfa-gate.ts";
-import { createInvitation, inviteUrl, normalizeEmail, normalizeMobile, teamInvite } from "../_shared/team-invite.ts";
+import { normalizeMobile, teamInvite } from "../_shared/team-invite.ts";
 
 // ============================================================================
 // הוספת סוכן/ת לצוות המשרד — בהזמנה, לא בסיסמה שממציאים עבורו/ה
@@ -130,32 +130,6 @@ Deno.serve(async (req: Request) => {
     }
 
     // -----------------------------------------------------------------------
-    // "העתקת קישור" מלוח ההזמנות: קישור חדש לשליחה ידנית, **בלי לבטל** את
-    // ההזמנה שכבר יצאה - זו שבתיבה עדיין צריכה להיפתח. האסימון נשמר רק כ-hash
-    // (‏_shared/invite-token.ts), ולכן אי אפשר להחזיר את הקודם: כל העתקה היא
-    // הזמנה נוספת, בלי משלוח, שמתאחדת עם הקודמות בלוח (‏agency_invite_board).
-    // -----------------------------------------------------------------------
-    if (action === "link") {
-      const memberId = String(body?.member_id || "");
-      if (!memberId) return json({ error: "missing_fields", required: ["member_id"] }, 400);
-
-      const { data: member } = await supabase
-        .from("agency_members").select("id, agency_id, user_id, released_at, email")
-        .eq("id", memberId).maybeSingle();
-      if (!member || member.agency_id !== caller.agency_id || member.released_at) {
-        return json({ error: "member_not_found" }, 404);
-      }
-      if (member.user_id) return json({ error: "already_joined" }, 409);
-
-      const { invite, error: invErr } = await createInvitation(supabase, {
-        agency_id: caller.agency_id, member_id: memberId, invited_by: caller.id,
-        contact: normalizeEmail(member.email),
-      });
-      if (invErr || !invite) return json({ error: "db_error", detail: invErr?.message }, 500);
-      return json({ success: true, invite_url: inviteUrl(invite.token) });
-    }
-
-    // -----------------------------------------------------------------------
     // תיקון הנייד בידי המנהל/ת
     //
     // המקבילה של תיקון הכתובת ב-resend, ומאותה סיבה: את המספר מקליד/ה מי
@@ -194,10 +168,10 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, phone });
     }
 
-    // invite ו-resend: ליבה משותפת עם גבריאלה (_shared/team-invite.ts).
+    // invite, resend ו-link: ליבה משותפת עם גבריאלה (_shared/team-invite.ts).
     const out = await teamInvite(
       supabase, { id: caller.id, agency_id: caller.agency_id },
-      { agencyName, inviterName }, body, action === "resend" ? "resend" : "invite",
+      { agencyName, inviterName }, body, action as "invite" | "resend" | "link",
     );
     return json(out.body, out.status);
   } catch (err: any) {

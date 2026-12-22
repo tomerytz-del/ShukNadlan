@@ -1,5 +1,5 @@
 import { sendPlatformEmail } from "./platform-mail-client.ts";
-import { sendWhatsappInvite, toWhatsappMsisdn } from "./whatsapp-invite.ts";
+import { sendWhatsappInvite, toWhatsappMsisdn, type WhatsappSendResult } from "./whatsapp-invite.ts";
 import { freeAgentSlug } from "./agent-slug.ts";
 import { promoMonthsText } from "./launch-promo.ts";
 import { INVITE_TTL_DAYS, inviteExpiresAt, newInviteToken } from "./invite-token.ts";
@@ -71,7 +71,7 @@ export function normalizeMobile(raw: unknown): string | null | false {
  * קישור ישן ל-`pricing.html?invite=…` ממשיך לעבוד כמו שעבד — הדף עדיין
  * קורא את האסימון ומעביר אותו הלאה.
  */
-export const inviteUrl = (token: string) =>
+const inviteUrl = (token: string) =>
   `${SITE_BASE_URL}/crm?invite=${encodeURIComponent(token)}`;
 
 // ---------------------------------------------------------------------------
@@ -164,7 +164,7 @@ type InviteDelivery = {
   email_error: string | null;
   wa_sent: boolean;
   wa_error: string | null;
-  /** לרישום בלבד (‏deliveryStamp), לא חוזר לקורא */
+  /** לרישום בלבד (‏stampDelivery), לא חוזר לקורא */
   wa_message_id: string | null;
 };
 
@@ -187,11 +187,11 @@ async function sendInvite(
     sendInviteEmail(a.email, a),
     msisdn
       ? sendWhatsappInvite(msisdn, { name: a.name, agency: a.agency, url: a.url })
-      : Promise.resolve({ sent: false, error: "no_mobile" as string | null }),
+      : Promise.resolve<WhatsappSendResult>({ sent: false, error: "no_mobile" }),
   ]);
   return {
     email_sent: mail.sent, email_error: mail.error, wa_sent: wa.sent, wa_error: wa.error,
-    wa_message_id: (wa as { message_id?: string | null }).message_id ?? null,
+    wa_message_id: wa.message_id ?? null,
   };
 }
 
@@ -199,22 +199,18 @@ async function sendInvite(
  * רישום המשלוח על שורת ההזמנה - אותה רשומה בשני מסלולי השליחה.
  *
  * ‏wa_message_id (‏20280518090000) הוא מה שמחבר את אירוע המסירה של Meta
- * להזמנה ("נמסר" בלוח). האתר והפונקציות עולים לפני המיגרציה, ולכן עמודה
- * שעוד אינה קיימת (‏PGRST204) אינה מפילה את שאר הרישום.
+ * להזמנה ("נמסר" בלוח). הפונקציות נפרסות רק אחרי שהמיגרציות של אותו קומיט
+ * הצליחו (‏supabase_functions.yml), ולכן העמודה כבר קיימת.
  */
 async function stampDelivery(supabase: Sb, inviteId: string, d: InviteDelivery) {
   const now = new Date().toISOString();
-  const row = {
+  await supabase.from("agency_invitations").update({
     sent_at: d.email_sent ? now : null,
     send_error: d.email_error,
     wa_sent_at: d.wa_sent ? now : null,
     wa_error: d.wa_error,
-  };
-  const { error } = await supabase.from("agency_invitations")
-    .update({ ...row, wa_message_id: d.wa_message_id }).eq("id", inviteId);
-  if (error?.code === "PGRST204") {
-    await supabase.from("agency_invitations").update(row).eq("id", inviteId);
-  }
+    wa_message_id: d.wa_message_id,
+  }).eq("id", inviteId);
 }
 
 /** מה שחוזר לממשק על המשלוח - בלי המזהה הפנימי של Meta. */
@@ -232,7 +228,7 @@ type Sb = any;
  * לקורא כדי לבנות את הקישור, ואינו נכתב לשום מקום אחר. התוקף נכתב במפורש
  * (‏INVITE_TTL_DAYS) ולא נשען על ברירת המחדל של העמודה.
  */
-export async function createInvitation(
+async function createInvitation(
   supabase: Sb, row: { agency_id: string; member_id: string; invited_by: string; contact: string },
 ) {
   const { token, token_hash } = await newInviteToken();
@@ -249,22 +245,37 @@ export async function teamInvite(
   names: { agencyName: string; inviterName: string },
   // deno-lint-ignore no-explicit-any
   body: any,
-  action: "invite" | "resend",
+  action: "invite" | "resend" | "link",
 ): Promise<InviteResult> {
   const { agencyName, inviterName } = names;
     // -----------------------------------------------------------------------
     // שליחה מחדש — ובעיקר: **תיקון הכתובת**. זו הדרך שבה טעות הקלדה נסגרת
     // בלי לגעת במסד, וזו הסיבה שהיא כאן ולא בגרסה נפרדת "מאוחר יותר".
     // -----------------------------------------------------------------------
-    if (action === "resend") {
+    if (action === "resend" || action === "link") {
       const memberId = String(body?.member_id || "");
       if (!memberId) return json({ error: "missing_fields", required: ["member_id"] }, 400);
 
       const { data: member } = await supabase
-        .from("agency_members").select("id, agency_id, user_id, display_name, email, phone")
+        .from("agency_members").select("id, agency_id, user_id, released_at, display_name, email, phone")
         .eq("id", memberId).maybeSingle();
-      if (!member || member.agency_id !== caller.agency_id) return json({ error: "member_not_found" }, 404);
+      if (!member || member.agency_id !== caller.agency_id || member.released_at) {
+        return json({ error: "member_not_found" }, 404);
+      }
       if (member.user_id) return json({ error: "already_joined" }, 409);
+
+      // ‏"העתקת קישור" מלוח ההזמנות: קישור חדש לשליחה ידנית, **בלי לבטל** את
+      // ההזמנה שכבר יצאה - זו שבתיבה עדיין צריכה להיפתח. האסימון נשמר רק
+      // כ-hash, ולכן אין "קישור קיים" להחזיר: כל העתקה היא הזמנה נוספת בלי
+      // משלוח, שמתאחדת עם הקודמות בלוח (‏agency_invite_board).
+      if (action === "link") {
+        const { invite, error: invErr } = await createInvitation(supabase, {
+          agency_id: caller.agency_id, member_id: memberId, invited_by: caller.id,
+          contact: normalizeEmail(member.email),
+        });
+        if (invErr || !invite) return json({ error: "db_error", detail: invErr?.message }, 500);
+        return json({ success: true, invite_url: inviteUrl(invite.token) });
+      }
 
       let email = normalizeEmail(body?.member_email) || normalizeEmail(member.email);
       if (!EMAIL_RE.test(email)) return json({ error: "invalid_email" }, 400);

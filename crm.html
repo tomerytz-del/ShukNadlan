@@ -1508,20 +1508,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .team-deals .td-rent{color:#8B2332;background:#F7E6E9}
   .team-deals .td-commercial{color:#8A4600;background:#FCEBD9}
   .team-deals .td-none{color:var(--txt-faint,var(--ink-soft))}
-  /* לוח ההזמנות בראש פאנל הצוות (‏inviteBoardPanel): ארבעה שלבים לכל הזמנה.
-     שלב שאין לו נתון (וואטסאפ שלא יצא) מוצג אפור ולא כ"לא" - אין לנו מה
-     לומר עליו. */
+  /* לוח ההזמנות בראש פאנל הצוות (‏inviteBoardPanel): ארבעה שלבים לכל הזמנה,
+     בתגיות של הכרטיסים (‏card-tag). שלב שאין לו נתון (וואטסאפ שלא יצא) נשאר
+     תגית רגילה ולא "לא" - אין לנו מה לומר עליו. */
   .inv-board{padding:14px 16px;margin-bottom:12px}
   .inv-board h3{margin:0 0 4px;font-size:1rem}
   .inv-board .inv-sub{margin:0 0 10px;font-size:.78rem;color:var(--ink-soft);line-height:1.5}
   .inv-row{padding:10px 0;border-top:1px solid var(--line,#E6E8EE)}
   .inv-row:first-of-type{border-top:0}
   .inv-name{font-weight:700;font-size:.9rem}
-  .inv-steps{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 2px;padding:0;list-style:none}
-  .inv-step{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 10px;font-size:.76rem;
-    background:#F1F3F8;color:var(--ink-soft);white-space:nowrap}
-  .inv-step.done{background:#E3F1E8;color:#1E5B34;font-weight:600}
-  .inv-step.fail{background:#F7E6E9;color:#8B2332;font-weight:600}
+  .inv-row .inv-steps{margin:6px 0 2px}
   .inv-hint{margin:4px 0 0;font-size:.76rem;line-height:1.5;color:var(--ink-soft)}
   .inv-hint.warn{color:var(--brick)}
   .inv-row .lead-actions{margin-top:6px}

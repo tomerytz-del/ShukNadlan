@@ -155,8 +155,10 @@ begin
   -- "נפתח" בלוח ההזמנות (‏20280518090000): הפעם הראשונה שהדף רץ עם הקישור.
   -- כאן ולא ב-join-agency, כי זה קורה לפני הכניסה - ומי שנתקע/ה במסך הכניסה
   -- הוא בדיוק המקרה שהמנהל/ת צריך/ה לראות. נרשם גם לקישור שפג.
-  update public.agency_invitations set opened_at = now()
-   where id = v_inv.id and opened_at is null;
+  if v_inv.opened_at is null then
+    update public.agency_invitations set opened_at = now()
+     where id = v_inv.id and opened_at is null;
+  end if;
 
   select nullif(btrim(a.name), '') as name, nullif(btrim(a.logo_url), '') as logo
     into v_agency from public.agencies a where a.id = v_inv.agency_id;
@@ -203,7 +205,6 @@ returns table (
   wa_sent_at    timestamptz,
   wa_error      text,
   wa_status     text,
-  wa_status_at  timestamptz,
   opened_at     timestamptz,
   joined_at     timestamptz
 )
@@ -227,8 +228,6 @@ as $$
          (array_agg(i.wa_error order by i.created_at desc)
             filter (where i.wa_sent_at is not null or i.wa_error is not null))[1],
          (array_agg(i.wa_status order by i.created_at desc)
-            filter (where i.wa_message_id is not null))[1],
-         (array_agg(i.wa_status_at order by i.created_at desc)
             filter (where i.wa_message_id is not null))[1],
          min(i.opened_at),
          max(i.accepted_at) filter (where m.user_id is not null)
