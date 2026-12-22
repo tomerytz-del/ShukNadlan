@@ -384,7 +384,7 @@ test('סגירת שכבה סינכרונית, וקובץ שנכשל לא מפי�
   const form = crm.slice(crm.indexOf('function openClientForm()'), crm.indexOf('function openClientForm()') + 400);
   assert.match(form, /initContactPick/);
   assert.match(lazy, /home: \['ui', 'leads'\]/);
-  assert.match(lazy, /command: \['ui', 'coach', 'adminInbox'\]/);
+  assert.match(lazy, /command: \['ui', 'coach', 'adminInbox', 'markets'\]/);
   assert.match(lazy, /leads: \['ui'\],/);
   assert.match(crm, /fresh: true/);
 });
