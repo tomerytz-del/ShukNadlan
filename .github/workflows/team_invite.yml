@@ -20,6 +20,7 @@ on:
       - "supabase/functions/platform-mail/index.ts"
       - "supabase/functions/whatsapp-webhook/index.ts"
       - "scripts/phone_signin_test.ts"
+      - "supabase/functions/_shared/morning.ts"
       - "supabase/migrations/20280429090000_agency_invites_status_and_token_cleanup.sql"
       - ".github/workflows/team_invite.yml"
   push:
@@ -42,6 +43,7 @@ on:
       - "supabase/functions/platform-mail/index.ts"
       - "supabase/functions/whatsapp-webhook/index.ts"
       - "scripts/phone_signin_test.ts"
+      - "supabase/functions/_shared/morning.ts"
       - "supabase/migrations/20280429090000_agency_invites_status_and_token_cleanup.sql"
       - ".github/workflows/team_invite.yml"
   workflow_dispatch:

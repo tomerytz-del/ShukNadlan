@@ -91,7 +91,8 @@ const cfg = readFileSync("supabase/config.toml", "utf8");
 check("phone-signin: verify_jwt = false עם הסבר", /\[functions\.phone-signin\]\s*\nverify_jwt = false\s+#/.test(cfg));
 check("phone-signin: המכשיר מה-User-Agent, לא מגוף הבקשה",
   /p_device:\s*deviceLabel\(req\.headers\.get\("user-agent"\)\)/.test(fn) && !/body\??\.device/.test(fn));
-check("phone-signin: הסוד לא נשמר, רק ה-hash",
+check("phone-signin: הסוד לא נשמר, רק ה-hash (32 בתים)",
+  /newInviteToken\(32\)/.test(fn) && /p_secret_hash:\s*token_hash/.test(fn) &&
   /p_secret_hash:\s*await hashInviteToken\(secret\)/.test(fn));
 check("phone-signin: חשבון קיים רק עם מייל מאומת", /email_confirmed_at/.test(fn));
 check("phone-signin: מוזמן/ת - הכתובת הפנימית", /phoneSigninEmail\(/.test(fn));
@@ -100,13 +101,21 @@ check("webhook: הענף לפני זיהוי הסוכן/ת (לפני 'אימות
   wh.indexOf("phoneSigninCode(") > 0 && wh.indexOf("phoneSigninCode(") < wh.indexOf("--- אימות כניסה ל-CRM"));
 check("webhook: הכפתור לפני זיהוי הסוכן/ת",
   wh.indexOf("parsePhoneSigninButton(") > 0 && wh.indexOf("parsePhoneSigninButton(") < wh.indexOf("--- אימות כניסה ל-CRM"));
-check("join-agency: כתובת פנימית = בלי מייל", /isInternalEmail\(user\.email\) \? ""/.test(ja));
+check("join-agency: כתובת פנימית = בלי מייל",
+  /const phoneAccount = isInternalEmail\(user\.email\)/.test(ja) && /const userEmail = phoneAccount \? ""/.test(ja));
+check("join-agency: הקריאה למסד רק לחשבון בכתובת פנימית",
+  /if \(phoneAccount\) \{\s*const \{ data: ptRow/.test(ja));
 check("join-agency: השיוך מהנייד עובר ב-classifyInvite עם ההוכחה",
   /classifyInvite\(invite, member, userEmail, new Date\(\), phoneTarget\.member_id\)/.test(ja));
-check("join-agency: מסלול הנייד עובר בשער הרישיון",
-  /profileGateResponse\(v\.member_id, "phone_signin"\)/.test(ja));
+check("join-agency: מסלול הנייד עובר באותו שיוך כמו הקישור (שער הרישיון, bind)",
+  /bindInvite\(v, "phone_signin"\)/.test(ja) && /bindInvite\(verdict, "invite"\)/.test(ja) &&
+  /async function bindInvite[\s\S]*?profileGateResponse\(v\.member_id, via\)[\s\S]*?await bind\(v\.member_id/.test(ja));
 check("platform-mail: מסנן כתובות פנימיות לפני השליחה",
   /filter\(\(x: string\) => !isInternalEmail\(x\)\)/.test(pm) && pm.indexOf("isInternalEmail(x)") < pm.indexOf("await sendViaGmail(to"));
+const mo = readFileSync("supabase/functions/_shared/morning.ts", "utf8");
+check("חשבונית: שירות החשבוניות לא מקבל כתובת פנימית (שני המקומות)",
+  (mo.match(/invoiceEmail\(req\.clientEmail\) \? \{ emails/g) || []).length === 2 &&
+  !/req\.clientEmail \? \{ emails/.test(mo) && /!isInternalEmail\(email\)/.test(mo));
 check("הדומיין הפנימי אחד", INTERNAL_EMAIL_DOMAIN === "users.shuknadlan.co.il" && sql.includes(INTERNAL_EMAIL_DOMAIN));
 
 console.log(failed ? `נכשלו ${failed}` : "✓ כניסה עם הנייד: כל הבדיקות עברו");

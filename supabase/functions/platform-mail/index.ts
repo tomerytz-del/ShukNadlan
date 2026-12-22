@@ -311,8 +311,9 @@ Deno.serve(async (req: Request) => {
     .filter((x: unknown) => typeof x === "string" && x.includes("@"))
     .map((x: string) => x.trim());
   // כתובת פנימית של חשבון שנפתח בכניסה עם הנייד (‏_shared/phone-signin.ts): אין
-  // לה תיבת דואר ואין DNS. כאן ולא אצל כל קורא, כי זו נקודת היציאה היחידה של
-  // מייל מהפלטפורמה - קורא חדש שישכח לסנן לא ישלח לכתובת שאינה קיימת.
+  // לה תיבת דואר ואין DNS. כאן ולא אצל כל קורא: כל מייל שהפלטפורמה שולחת עובר
+  // כאן, וקורא חדש שישכח לסנן לא ישלח לכתובת שאינה קיימת. (היציאה השנייה היא
+  // החשבונית ששירות החשבוניות שולח - מסוננת ב-_shared/morning.ts.)
   const to = asked.filter((x: string) => !isInternalEmail(x)).slice(0, MAX_RECIPIENTS);
   if (asked.length > 0 && to.length === 0) {
     return json({ sent: false, error: "internal_address" });

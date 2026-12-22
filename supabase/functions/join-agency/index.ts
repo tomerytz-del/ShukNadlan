@@ -116,7 +116,8 @@ Deno.serve(async (req: Request) => {
   // חשבון שנפתח בכניסה עם הנייד נושא כתובת פנימית (`m-<id>@users.shuknadlan.co.il`),
   // שאינה מייל של אף אחד. מבחינת השיוך הוא "בלי מייל": לא מתאים לכרטיס לפי כתובת,
   // לא פותח בקשת שיוך בשמה, ולא נכתב על הכרטיס במקום הכתובת שהמנהל/ת הזין/ה.
-  const userEmail = isInternalEmail(user.email) ? "" : normEmail(user.email);
+  const phoneAccount = isInternalEmail(user.email);
+  const userEmail = phoneAccount ? "" : normEmail(user.email);
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
   const action = ["resolve", "claim", "decide", "cancel_claim", "claim_phone_start", "claim_phone_status", "set_tier", "license_status", "set_license"].includes(body?.action)
@@ -356,6 +357,21 @@ Deno.serve(async (req: Request) => {
   }
 
   /**
+   * הזמנה שאושרה (‏classifyInvite → bind) - לקישור ולכניסה מהנייד. מספר הרישיון
+   * (ואם חסר - גם השם) לפני השיוך, ולא אחריו: כרטיס שקיבל `user_id` הוא כרטיס
+   * שנכנס/ה אליו, ואין טעם לבקש רישיון ממי שכבר בפנים.
+   */
+  async function bindInvite(v: { member_id: string; invite_id: string }, via: "invite" | "phone_signin") {
+    const gate = await profileGateResponse(v.member_id, via);
+    if (gate) return gate;
+    const res = await bind(v.member_id, { inviteId: v.invite_id });
+    if ("blocked" in res) return json(res.blocked, 403);
+    if ("error" in res) return json({ status: "error", error: res.error, detail: (res as any).detail }, 409);
+    const promo = await joined(v.member_id);
+    return json({ status: "joined", via, member_slug: res.member!.slug, promo });
+  }
+
+  /**
    * בקשת שיוך של החשבון הזה לכרטיס - לשני הפתחים (‏claim, וקישור בכתובת אחרת).
    * ‏`via` נשמר על הבקשה, כדי שהמנהל/ת והמבקש/ת יראו מאיזה פתח היא באה גם
    * בטעינה הבאה, ולא לפי ניחוש ממצב הכרטיס.
@@ -546,27 +562,23 @@ Deno.serve(async (req: Request) => {
       // מהכניסה ההיא (‏phone_signin_join_target, שעה אחורה). ההחלטה עצמה ב-
       // classifyInvite, עם ההוכחה מהנייד במקום השוואת הכתובת - אותן בדיקות
       // הזמנה, אותו שער רישיון ואותו bind. בלי קישור: הכניסה עצמה מצאה את הכרטיס.
-      const { data: ptRow, error: ptErr } = await supabase
-        .rpc("phone_signin_join_target", { p_user_id: user.id }).maybeSingle();
-      const phoneTarget = ptRow as { member_id: string; invite_id: string } | null;
-      if (ptErr) console.error("phone_signin_join_target failed", ptErr.message);
-      if (phoneTarget?.member_id && phoneTarget?.invite_id) {
-        const [{ data: invite }, { data: member }] = await Promise.all([
-          supabase.from("agency_invitations")
-            .select("id, agency_id, member_id, contact, status, expires_at")
-            .eq("id", phoneTarget.invite_id).maybeSingle(),
-          supabase.from("agency_members")
-            .select("id, agency_id, user_id, released_at").eq("id", phoneTarget.member_id).maybeSingle(),
-        ]);
-        const v = classifyInvite(invite, member, userEmail, new Date(), phoneTarget.member_id);
-        if (v.kind === "bind") {
-          const gate = await profileGateResponse(v.member_id, "phone_signin");
-          if (gate) return gate;
-          const res = await bind(v.member_id, { inviteId: v.invite_id });
-          if ("blocked" in res) return json(res.blocked, 403);
-          if ("error" in res) return json({ status: "error", error: res.error, detail: (res as any).detail }, 409);
-          const promo = await joined(v.member_id);
-          return json({ status: "joined", via: "phone_signin", member_slug: res.member!.slug, promo });
+      // רק לחשבון בכתובת פנימית: רק כזה נוצר בכניסה מהנייד למוזמן/ת, וכך כל
+      // שאר הכניסות לא משלמות על הקריאה.
+      if (phoneAccount) {
+        const { data: ptRow, error: ptErr } = await supabase
+          .rpc("phone_signin_join_target", { p_user_id: user.id }).maybeSingle();
+        if (ptErr) console.error("phone_signin_join_target failed", ptErr.message);
+        const phoneTarget = ptRow as { member_id: string; invite_id: string } | null;
+        if (phoneTarget) {
+          const [{ data: invite }, { data: member }] = await Promise.all([
+            supabase.from("agency_invitations")
+              .select("id, agency_id, member_id, contact, status, expires_at")
+              .eq("id", phoneTarget.invite_id).maybeSingle(),
+            supabase.from("agency_members")
+              .select("id, agency_id, user_id, released_at").eq("id", phoneTarget.member_id).maybeSingle(),
+          ]);
+          const v = classifyInvite(invite, member, userEmail, new Date(), phoneTarget.member_id);
+          if (v.kind === "bind") return await bindInvite(v, "phone_signin");
         }
       }
 
@@ -593,19 +605,7 @@ Deno.serve(async (req: Request) => {
 
         verdict = classifyInvite(invite, member, userEmail);
         cardLicense = member?.license_number || null;
-        if (verdict.kind === "bind") {
-          // מספר הרישיון (ואם חסר — גם השם) לפני השיוך, ולא אחריו: כרטיס
-          // שקיבל `user_id` הוא כרטיס שנכנס/ה אליו, ואין טעם לבקש רישיון
-          // ממי שכבר בפנים.
-          const gate = await profileGateResponse(verdict.member_id, "invite");
-          if (gate) return gate;
-
-          const res = await bind(verdict.member_id, { inviteId: verdict.invite_id });
-          if ("blocked" in res) return json(res.blocked, 403);
-          if ("error" in res) return json({ status: "error", error: res.error, detail: (res as any).detail }, 409);
-          const promo = await joined(verdict.member_id);
-          return json({ status: "joined", via: "invite", member_slug: res.member!.slug, promo });
-        }
+        if (verdict.kind === "bind") return await bindInvite(verdict, "invite");
       }
 
       // --- 2. התאמת אימייל ---

@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { clientIp } from "../_shared/fair-contact.ts";
-import { hashInviteToken } from "../_shared/invite-token.ts";
+import { hashInviteToken, newInviteToken } from "../_shared/invite-token.ts";
 import { deviceLabel, phoneSigninEmail, phoneSigninMessage } from "../_shared/phone-signin.ts";
 
 // ============================================================================
@@ -36,8 +36,6 @@ function json(obj: unknown, status = 200) {
   });
 }
 
-const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -53,9 +51,9 @@ Deno.serve(async (req) => {
     // start - בקשה חדשה. הסוד חוזר **פעם אחת** ונשאר בדפדפן.
     // =====================================================================
     if (action === "start") {
-      const secret = hex(crypto.getRandomValues(new Uint8Array(32)));
+      const { token: secret, token_hash } = await newInviteToken(32);
       const { data, error } = await db.rpc("phone_signin_start", {
-        p_secret_hash: await hashInviteToken(secret),
+        p_secret_hash: token_hash,
         // המכשיר מה-User-Agent ולא מהגוף: הוא מוצג בשאלה "זה את/ה?".
         p_device: deviceLabel(req.headers.get("user-agent")),
         p_ip: clientIp(req) || null,
@@ -153,8 +151,7 @@ async function accountEmail(db: SupabaseClient, p: Record<string, any>): Promise
     if (error || !u?.email || !u.email_confirmed_at) return null;
     return u.email;
   }
-  if (p.kind !== "invite" || !p.member_id) return null;
-
+  // invite (‏phone_signin_poll מחזירה ready רק עם אחד משני הסוגים, ועם member_id)
   const email = phoneSigninEmail(String(p.member_id));
   const { error } = await db.auth.admin.createUser({
     email,
@@ -162,7 +159,7 @@ async function accountEmail(db: SupabaseClient, p: Record<string, any>): Promise
     user_metadata: { signin: "phone" },
   });
   // כבר קיים (כניסה שנייה לפני השיוך) - בסדר, generateLink ימצא אותו.
-  if (error && !/already|exists|registered/i.test(error.message || "") && (error as any).code !== "email_exists") {
+  if (error && (error as any).code !== "email_exists" && !/already been registered/i.test(error.message || "")) {
     console.error("phone signin createUser failed", error.message);
     return null;
   }

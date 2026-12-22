@@ -1,3 +1,4 @@
+import { isInternalEmail } from "./phone-signin.ts";
 // ============================================================================
 // לקוח ה-API של מורנינג (חשבונית ירוקה) — סליקה והפקת חשבוניות
 //
@@ -290,7 +291,7 @@ export async function createPaymentForm(req: PaymentFormRequest): Promise<Paymen
     group: 100,
     client: {
       name: req.clientName,
-      ...(req.clientEmail ? { emails: [req.clientEmail] } : {}),
+      ...(invoiceEmail(req.clientEmail) ? { emails: [req.clientEmail] } : {}),
       ...(withClientExtras
         ? {
           ...(req.clientTaxId ? { taxId: req.clientTaxId } : {}),
@@ -533,6 +534,15 @@ export function extractReference(body: any): { topupId: string | null; formId: s
   return { topupId, formId: formId ? String(formId) : null };
 }
 
+/**
+ * האם לשלוח את החשבונית למייל הזה. כתובת פנימית של חשבון שנפתח בכניסה עם הנייד
+ * (‏_shared/phone-signin.ts) אינה תיבת דואר, ולכן בלי `emails` בכלל - זו נקודת
+ * היציאה השנייה של מייל, אחרי platform-mail.
+ */
+function invoiceEmail(email: string | null | undefined): email is string {
+  return !!email && !isInternalEmail(email);
+}
+
 export function corsHeaders() {
   return {
     "Content-Type": "application/json",
@@ -663,7 +673,7 @@ export async function chargeCardToken(
     vatType: 0,
     amount: req.amount,
     maxPayments: 1,
-    client: { name: req.clientName, ...(req.clientEmail ? { emails: [req.clientEmail] } : {}) },
+    client: { name: req.clientName, ...(invoiceEmail(req.clientEmail) ? { emails: [req.clientEmail] } : {}) },
     custom: req.reference,
     remarks: req.reference,
     ...(PLUGIN_ID ? { pluginId: PLUGIN_ID } : {}),

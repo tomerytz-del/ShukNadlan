@@ -29,9 +29,10 @@ export async function hashInviteToken(token: string): Promise<string> {
   return hex(new Uint8Array(digest));
 }
 
-/** ‏24 בתים אקראיים, hex - אותו אורך כמו ברירת המחדל הישנה של העמודה. */
-export async function newInviteToken(): Promise<{ token: string; token_hash: string }> {
-  const token = hex(crypto.getRandomValues(new Uint8Array(24)));
+/** ‏24 בתים אקראיים, hex - אותו אורך כמו ברירת המחדל הישנה של העמודה. ‏`bytes` -
+ *  לסוד אחר באותה תבנית (‏phone-signin: ‏32). */
+export async function newInviteToken(bytes = 24): Promise<{ token: string; token_hash: string }> {
+  const token = hex(crypto.getRandomValues(new Uint8Array(bytes)));
   return { token, token_hash: await hashInviteToken(token) };
 }
 
