@@ -10,7 +10,9 @@
 --     על 131050, ו"אל תזכירי לי" = השתקת הסוג ב"התראות והודעות".
 --
 -- ארבעה חלקים:
---   1. agent_onboarding_nudge(agent) - חדשה: האם היום יום של הודעה, ומה הצעד.
+--   1. שתי חדשות: agent_onboarding_next_step(agent) - הצעד הפתוח הראשון,
+--      ו-agent_onboarding_nudge_day(agent) - האם היום יוצאת הודעה (זולה,
+--      לסבב השעתי). לא agent_onboarding_nudge: השם הזה תפוס (uuid, text).
 --   2. agent_reminder_findings - הועתקה מ-20280227090000 (md5 f18ff18a...),
 --      ובלוק אחד נוסף בסוף ה-union.
 --   3. agent_reminder_kind_interval - הועתקה מ-20280123090000 (md5 41c5a9ae...),
@@ -21,7 +23,14 @@
 -- התקרה ל-30 יום (6 כברירת מחדל) נשארת כמו שהיא: חמש הודעות מדריך נכנסות בה.
 -- ============================================================================
 
-create or replace function public.agent_onboarding_nudge(p_agent_id uuid)
+-- ---------------------------------------------------------------------------
+-- 1. הצעד הפתוח הראשון, בסדר של ONB_STAGES_NEXT ב-assets/crm-onboarding.js
+--    (‏check_onboarding_nudge.py משווה סדר ויעד) ובתנאים של
+--    agent_onboarding_state (20280514090000). תנאי שמשתנה שם משתנה גם כאן.
+--    הרישיון אינו כאן: יש לו תזכורת משלו (license-reminder, 48 שעות ושבוע),
+--    שגם שותקת כשצילום ממתין לבדיקה שלנו.
+-- ---------------------------------------------------------------------------
+create or replace function public.agent_onboarding_next_step(p_agent_id uuid)
 returns table (
   step       text,
   title      text,
@@ -34,128 +43,152 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_sched  int[] := array[1, 2, 4, 7, 14];
   m        record;
-  v_start  date;
-  v_day    int;
-  v_slot   int;
-  v_last   int;
   v_wa_in  boolean;
   v_skip   text[];
+  v_step   text;
 begin
-  -- סוכן/ת מחובר/ת רואה רק את עצמו/ה (הרשימה ב"תזכורות וטיפים"). בלי משתמש/ת
-  -- מחובר/ת - סבב התזכורות (service_role) או ה-cron (agent_reminders_ready).
-  if not (public.current_agent_id() is not distinct from p_agent_id
-          or auth.uid() is null
+  if not (auth.uid() is null
+          or public.current_agent_id() is not distinct from p_agent_id
           or (public.current_agent_id() is null and public.current_is_platform_admin())) then
     return;
   end if;
 
-  select a.id, a.active, a.closed_at, a.released_at, a.tier, a.is_active_agent,
-         a.onboarding_started_at, a.onboarding_done_at, a.onboarding_skipped,
-         a.photo_url, a.bio, a.service_markets
+  select a.tier, a.onboarding_skipped, a.photo_url, a.bio, a.service_markets
     into m
     from public.agency_members a
    where a.id = p_agent_id;
-
-  -- רק סוכן/ת פעיל/ה באמצע המדריך. מנהל/ת שאינו/ה סוכן/ת (המשרד וההזמנות) - לא כאן.
-  if not found or m.active is not true or m.closed_at is not null or m.released_at is not null
-     or m.onboarding_started_at is null or m.onboarding_done_at is not null
-     or not coalesce(m.is_active_agent, true) then
+  if not found then
     return;
   end if;
 
-  -- היום: 1, 2, 4, 7 ו-14 מתחילת המדריך, בשעון ישראל. יום שנפל על יום או
-  -- שעות שקט נתפס עד יומיים אחריו, ושני ימים שהוחמצו הם הודעה אחת ולא שתיים.
-  v_start := (m.onboarding_started_at at time zone 'Asia/Jerusalem')::date;
-  v_day   := (pg_catalog.now() at time zone 'Asia/Jerusalem')::date - v_start;
-  select max(x) into v_slot from unnest(v_sched) x where x <= v_day;
-  if v_slot is null or v_day - v_slot > 2 then
-    return;
-  end if;
-  select max((l.created_at at time zone 'Asia/Jerusalem')::date - v_start)
-    into v_last
-    from public.agent_reminder_log l
-   where l.agent_id = p_agent_id
-     and 'onboarding_next' = any(l.kinds)
-     and l.created_at >= m.onboarding_started_at
-     and public.agent_reminder_log_holds(l.email_status, l.whatsapp_status, l.created_at);
-  if v_last is not null and v_last >= v_slot then
-    return;
-  end if;
-
-  -- הצעד הבא, באותו סדר של ONB_STAGES_NEXT ב-assets/crm-onboarding.js
-  -- (‏check_onboarding_nudge.py משווה) ובאותם תנאים של agent_onboarding_state.
-  -- הרישיון אינו כאן: יש לו תזכורת משלו (license-reminder, 48 שעות ושבוע),
-  -- שגם שותקת כשצילום ממתין לבדיקה שלנו.
   v_wa_in := coalesce(m.tier, '') in ('mid', 'premium');
   v_skip  := array(select x from unnest(coalesce(m.onboarding_skipped, '{}'::text[])) x
                     where x = any(public.agent_onboarding_skip_steps(true)));
 
-  if btrim(coalesce(m.photo_url, '')) = '' then
-    return query select 'photo'::text, 'הצעד הבא: תמונת פרופיל'::text,
-      'הדף שלך עולה לאתר עם תמונה. גולשים פונים למי שהם רואים.'::text, 'accProfile'::text;
-    return;
-  end if;
-  if cardinality(coalesce(m.service_markets, '{}'::text[])) = 0 then
-    return query select 'areas'::text, 'הצעד הבא: אזורי שירות'::text,
-      'האזורים קובעים באילו ערים ושכונות הדף והמודעות שלך מוצגים לגולשים.'::text, 'accProfile'::text;
-    return;
-  end if;
-  if not exists (select 1 from public.properties p
-                  where p.agent_id = p_agent_id
-                    and (p.status in ('active', 'sold', 'rented')
-                         or (p.status = 'unpublished' and p.license_hold_at is not null))) then
-    return query select 'property'::text, 'הצעד הבא: הנכס הראשון'::text,
-      case when v_wa_in
-           then 'הנכס הראשון הופך את הדף שלך למקום שאפשר לפנות ממנו. אפשר גם לשלוח לגבריאלה בוואטסאפ פרטים ותמונות, והיא תכין טיוטה.'
-           else 'הנכס הראשון הופך את הדף שלך למקום שאפשר לפנות ממנו.' end,
-      'accProperties'::text;
-    return;
-  end if;
-  if length(btrim(coalesce(m.bio, ''))) < 20 and not ('bio_text' = any(v_skip)) then
-    return query select 'bio_text'::text, 'הצעד הבא: משפט קצר עליך'::text,
-      'משפט אחד על הניסיון והאזורים שלך, בראש הדף. גבריאלה מנסחת אותו בלחיצה, ונשאר רק לאשר.'::text,
-      'accProfile'::text;
-    return;
-  end if;
-  if v_wa_in and not ('whatsapp' = any(v_skip))
-     and not exists (select 1 from public.whatsapp_conversations w where w.agent_id = p_agent_id) then
-    return query select 'whatsapp'::text, 'הצעד הבא: חיבור גבריאלה בוואטסאפ'::text,
-      'שולחים לגבריאלה הודעה אחת, והיא מעלה נכסים ולקוחות, קובעת פגישות ועונה על שאלות מהשטח.'::text,
-      'accWhatsapp'::text;
-    return;
-  end if;
-  if not ('client' = any(v_skip))
-     and not exists (select 1 from public.agent_clients c where c.agent_id = p_agent_id) then
-    return query select 'client'::text, 'הצעד הבא: הלקוח/ה הראשון/ה'::text,
-      'מרגע שיש לקוח/ה עם דרישות, כל נכס חדש שמתאים, שלך או של שותפים, מגיע אליך כהתאמה.'::text,
-      'accClients'::text;
-    return;
-  end if;
-  if v_wa_in and not ('calendar' = any(v_skip))
-     and not exists (select 1 from public.agent_calendar_connections c
-                      where c.agent_id = p_agent_id and c.status = 'active') then
-    return query select 'calendar'::text, 'הצעד הבא: חיבור יומן Google'::text,
-      'כל פגישה וסיור שנקבעים במערכת או דרך גבריאלה נכנסים ליומן שבטלפון.'::text, 'accAgenda'::text;
-    return;
-  end if;
-  if not ('prefs' = any(v_skip))
-     and not exists (select 1 from public.agent_lead_preferences p
-                      where p.agent_id = p_agent_id and p.active) then
-    return query select 'prefs'::text, 'הצעד הבא: העדפות לידים'::text,
-      'לפי האזורים וסוגי הנכסים שתבחר/י, המערכת מחליטה אילו לידי בעלים להציע לך.'::text, 'accPrefs'::text;
-    return;
-  end if;
+  -- ‏case עוצר בתנאי הראשון שמתקיים, ולכן שאילתות ה-exists רצות רק עד הצעד הפתוח
+  v_step := case
+    when btrim(coalesce(m.photo_url, '')) = '' then 'photo'
+    when cardinality(coalesce(m.service_markets, '{}'::text[])) = 0 then 'areas'
+    when not exists (select 1 from public.properties p
+                      where p.agent_id = p_agent_id
+                        and (p.status in ('active', 'sold', 'rented')
+                             or (p.status = 'unpublished' and p.license_hold_at is not null))) then 'property'
+    when length(btrim(coalesce(m.bio, ''))) < 20 and not ('bio_text' = any(v_skip)) then 'bio_text'
+    when v_wa_in and not ('whatsapp' = any(v_skip))
+         and not exists (select 1 from public.whatsapp_conversations w where w.agent_id = p_agent_id) then 'whatsapp'
+    when not ('client' = any(v_skip))
+         and not exists (select 1 from public.agent_clients c where c.agent_id = p_agent_id) then 'client'
+    when v_wa_in and not ('calendar' = any(v_skip))
+         and not exists (select 1 from public.agent_calendar_connections c
+                          where c.agent_id = p_agent_id and c.status = 'active') then 'calendar'
+    when not ('prefs' = any(v_skip))
+         and not exists (select 1 from public.agent_lead_preferences p
+                          where p.agent_id = p_agent_id and p.active) then 'prefs'
+  end;
+
+  return query
+    select t.step, 'הצעד הבא: ' || t.title, t.body, t.acc
+      from (values
+        ('photo', 'תמונת פרופיל',
+         'הדף שלך עולה לאתר עם תמונה. גולשים פונים למי שהם רואים.', 'accProfile'),
+        ('areas', 'אזורי שירות',
+         'האזורים קובעים באילו ערים ושכונות הדף והמודעות שלך מוצגים לגולשים.', 'accProfile'),
+        ('property', 'הנכס הראשון',
+         'הנכס הראשון הופך את הדף שלך למקום שאפשר לפנות ממנו.'
+         || case when v_wa_in then ' אפשר גם לשלוח לגבריאלה בוואטסאפ פרטים ותמונות, והיא תכין טיוטה.' else '' end,
+         'accProperties'),
+        ('bio_text', 'משפט קצר עליך',
+         'משפט אחד על הניסיון והאזורים שלך, בראש הדף. גבריאלה מנסחת אותו בלחיצה, ונשאר רק לאשר.', 'accProfile'),
+        ('whatsapp', 'חיבור גבריאלה בוואטסאפ',
+         'שולחים לגבריאלה הודעה אחת, והיא מעלה נכסים ולקוחות, קובעת פגישות ועונה על שאלות מהשטח.', 'accWhatsapp'),
+        ('client', 'הלקוח/ה הראשון/ה',
+         'מרגע שיש לקוח/ה עם דרישות, כל נכס חדש שמתאים, שלך או של שותפים, מגיע אליך כהתאמה.', 'accClients'),
+        ('calendar', 'חיבור יומן Google',
+         'כל פגישה וסיור שנקבעים במערכת או דרך גבריאלה נכנסים ליומן שבטלפון.', 'accAgenda'),
+        ('prefs', 'העדפות לידים',
+         'לפי האזורים וסוגי הנכסים שתבחר/י, המערכת מחליטה אילו לידי בעלים להציע לך.', 'accPrefs')
+      ) t(step, title, body, acc)
+     where t.step = v_step;
 end;
 $$;
 
+revoke all on function public.agent_onboarding_next_step(uuid) from public, anon, authenticated;
+grant execute on function public.agent_onboarding_next_step(uuid) to authenticated, service_role;
 
-revoke all on function public.agent_onboarding_nudge(uuid) from public, anon, authenticated;
-grant execute on function public.agent_onboarding_nudge(uuid) to authenticated, service_role;
+comment on function public.agent_onboarding_next_step(uuid) is
+  'הצעד הפתוח הראשון במדריך ההתחלה, בסדר של ONB_STAGES_NEXT (check_onboarding_nudge.py), בלי הרישיון (license-reminder). לתזכורת onboarding_next. docs/agent-reminders.md';
 
-comment on function public.agent_onboarding_nudge(uuid) is
-  'הצעד הבא במדריך ההתחלה לתזכורת (onboarding_next): שורה אחת רק בימים 1, 2, 4, 7 ו-14 מתחילת המדריך (נתפס עד יומיים אחרי), כשנשאר צעד פתוח. בלי הרישיון (license-reminder). הסדר כמו ONB_STAGES_NEXT. docs/agent-reminders.md';
+-- ---------------------------------------------------------------------------
+-- 1א. האם היום יום של הודעה. זולה בכוונה: ‏agent_reminder_due_agents קוראת לה
+--     בכל סבב שעתי, ולכן מפתח ראשי ותאריך קודם, ובחירת הצעד רק בסוף.
+-- ---------------------------------------------------------------------------
+create or replace function public.agent_onboarding_nudge_day(p_agent_id uuid)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  m        record;
+  v_start  date;
+  v_day    int;
+  v_slot   int;
+begin
+  -- סוכן/ת מחובר/ת שואל/ת רק על עצמו/ה. בלי משתמש/ת מחובר/ת - סבב
+  -- התזכורות (service_role) או ה-cron (agent_reminders_ready).
+  if not (auth.uid() is null
+          or public.current_agent_id() is not distinct from p_agent_id
+          or (public.current_agent_id() is null and public.current_is_platform_admin())) then
+    return false;
+  end if;
+
+  select a.active, a.closed_at, a.released_at, a.is_active_agent,
+         a.onboarding_started_at, a.onboarding_done_at
+    into m
+    from public.agency_members a
+   where a.id = p_agent_id;
+
+  -- רק סוכן/ת פעיל/ה באמצע המדריך (כמו agent_onboarding_active, ועוד סגור,
+  -- משוחרר/ת, ומנהל/ת שאינו/ה סוכן/ת - שלהם המשרד וההזמנות, לא כאן)
+  if not found or m.active is not true or m.closed_at is not null or m.released_at is not null
+     or m.onboarding_started_at is null or m.onboarding_done_at is not null
+     or not coalesce(m.is_active_agent, true) then
+    return false;
+  end if;
+
+  -- ימים 1, 2, 4, 7 ו-14 מתחילת המדריך, בשעון ישראל. יום שנפל על יום או
+  -- שעות שקט נתפס עד יומיים אחריו, ושני ימים שהוחמצו הם הודעה אחת.
+  v_start := (m.onboarding_started_at at time zone 'Asia/Jerusalem')::date;
+  v_day   := (pg_catalog.now() at time zone 'Asia/Jerusalem')::date - v_start;
+  v_slot  := case when v_day >= 14 then 14 when v_day >= 7 then 7
+                  when v_day >= 4 then 4 when v_day >= 2 then 2
+                  when v_day >= 1 then 1 end;
+  if v_slot is null or v_day - v_slot > 2 then
+    return false;
+  end if;
+
+  -- כבר יצאה הודעה מתחילת היום הזה? (שליחה שנכשלה אינה נחשבת)
+  if exists (select 1 from public.agent_reminder_log l
+              where l.agent_id = p_agent_id
+                and l.created_at >= ((v_start + v_slot)::timestamp at time zone 'Asia/Jerusalem')
+                and 'onboarding_next' = any(l.kinds)
+                and public.agent_reminder_log_holds(l.email_status, l.whatsapp_status, l.created_at)) then
+    return false;
+  end if;
+
+  -- ויש צעד פתוח - אחרת לא מעירים את הסבב בשביל הודעה ריקה
+  return exists (select 1 from public.agent_onboarding_next_step(p_agent_id));
+end;
+$$;
+
+revoke all on function public.agent_onboarding_nudge_day(uuid) from public, anon, authenticated;
+grant execute on function public.agent_onboarding_nudge_day(uuid) to authenticated, service_role;
+
+comment on function public.agent_onboarding_nudge_day(uuid) is
+  'האם היום יוצאת תזכורת onboarding_next: ימים 1, 2, 4, 7 ו-14 מתחילת המדריך (נתפס עד יומיים אחרי, פעם אחת לכל יום), כשנשאר צעד פתוח. docs/agent-reminders.md';
+
 
 create or replace function public.agent_reminder_kind_interval(p_kind text)
 returns interval
@@ -171,7 +204,7 @@ as $f$
            when 'video_opportunity' then interval '30 days'
            when 'unpublished_listings' then interval '7 days'
            when 'missing_house_number' then interval '14 days'
-           -- היום עצמו נקבע ב-agent_onboarding_nudge; המרווח רק מונע שתי הודעות באותו יום
+           -- היום עצמו נקבע ב-agent_onboarding_nudge_day; המרווח רק מונע שתי הודעות באותו יום
            when 'onboarding_next'   then interval '20 hours'
            else interval '14 days'
          end;
@@ -442,7 +475,7 @@ as $$
 
   -- 0. הצעד הבא במדריך ההתחלה (20280521090000, docs/onboarding-redesign.md):
   --    רק בימים 1, 2, 4, 7 ו-14 מתחילת המדריך, ורק כשנשאר צעד פתוח.
-  --    ‏agent_onboarding_nudge מחליטה גם על היום וגם על הצעד. sort_order 0:
+  --    היום ב-agent_onboarding_nudge_day, הצעד ב-agent_onboarding_next_step. sort_order 0:
   --    בהודעה שמקבצת כמה תזכורות, הצעד הבא הוא השורה הראשונה.
   select 'onboarding_next'::text,
          n.title,
@@ -450,7 +483,8 @@ as $$
          n.action_acc,
          null::int,
          0
-    from public.agent_onboarding_nudge((select id from target)) n;
+    from public.agent_onboarding_next_step((select id from target)) n
+   where public.agent_onboarding_nudge_day((select id from target));
 $$;
 
 revoke all on function public.agent_reminder_findings(uuid) from public, anon;
@@ -568,10 +602,10 @@ as $$
                                    -- גם למי שבחר/ה שבועי, אלא אם השתיק/ה את הסוג.
                                    -- אותה פונקציה שמזינה את הממצא, ולכן לא מעירים
                                    -- את השרת בשביל הודעה ריקה.
-                                   when not ('onboarding_next' = any(a.muted_kinds))
-                                    and exists (select 1 from public.agent_onboarding_nudge(a.id))
+                                   when a.cadence = 'daily'
+                                     or (not ('onboarding_next' = any(a.muted_kinds))
+                                         and public.agent_onboarding_nudge_day(a.id))
                                      then interval '20 hours'
-                                   when a.cadence = 'daily' then interval '20 hours'
                                    else interval '6 days'
                                  end);
 $$;
