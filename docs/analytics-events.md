@@ -85,7 +85,8 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 **`onboarding_step` (21.12.2026, `docs/onboarding-redesign.md`):** אירוע אחד עם `step`, כדי
 שהמשפך כולו יעבור בטריגר ותגית אחת (`docs/gtm-onboarding-funnel-import.json`) ויורכב ב-GA4
 מהפרמטר. הצעדים שקורים בשרת - הודעה ראשונה לגבריאלה ונכס ראשון באוויר - אינם נדחפים
-מהדפדפן ונמדדים בשאילתה (`docs/onboarding-redesign.md`, "קו הבסיס"). עד הייבוא והפרסום
+מהדפדפן ונמדדים בשאילתה (`docs/onboarding-redesign.md`, "קו הבסיס"). צעד חדש (כמו `phone_signin_start` ו-`phone_signin_done`)
+הוא ערך של `step`, ולכן אינו צריך תגית, טריגר או ייבוא נוסף. עד הייבוא והפרסום
 `onboarding_step` נשאר ב-`PENDING_GTM_EVENTS`, ו-`step` ו-`result` צריכים רישום כמימדים
 מותאמים ב-GA4.
 
