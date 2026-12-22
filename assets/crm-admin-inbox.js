@@ -11,7 +11,11 @@
    Function שלו. כך אין כאן עותק שני של לוגיקה של כסף או של רישיון.
 
    הקובץ נטען לפני assets/crm.js ומשתמש בגלובלים שלו (sb, esc, shekel,
-   accSetCount, gotoSection, heErr, showToast) רק בזמן קריאה.
+   accSetCount, gotoSection, heErr, showToast, admEl, admInt, plural) רק
+   בזמן קריאה.
+
+   כאן גם "שמות שלא זוהו" (accAreaMisses) - התור היחיד שההכרעה בו לא הייתה
+   במסך משלו אלא בתוך הדוח החודשי.
    ========================================================================== */
 
 /* הסוג → איך הוא נקרא, ולאיזה מסך "פתיחה" עוברת */
@@ -29,8 +33,9 @@ const ADMIN_INBOX_KINDS = {
   ext_exclusivity:{ label:'בלעדיות חיצונית', acc:'accExtExcl' },
   suggestion:     { label:'הצעה לשיפור',    acc:'accSuggestions' },
   tier_request:   { label:'שינוי מסלול',    acc:'accSubscriptions' },
-  // שורה אחת לכל השמות - הדוח עצמו ב"לוח בקרה חודשי" (assets/crm.js, "שמות שלא זוהו")
-  area_miss:      { label:'שמות שלא זוהו',  acc:'dashPanelAdmin' },
+  // שורה אחת לכל השמות, וההכרעה בלשונית "שמות שלא זוהו" (accAreaMisses, למטה).
+  // עד 22.12.2026 היא ישבה בתוך הדוח החודשי - פעולת כתיבה בדוח לקריאה
+  area_miss:      { label:'שמות שלא זוהו',  acc:'accAreaMisses' },
 };
 
 let adminInboxKind = null;      // הצ'יפ הנבחר; null = הכל
@@ -285,4 +290,105 @@ function renderAdminSla(sla){
   const list = document.getElementById('adminInboxList');
   if (list) list.addEventListener('keydown', inboxKeydown);
   if (acc && acc.open) loadAdminInbox();
+})();
+
+/* ---------- שמות שלא זוהו (accAreaMisses) ----------
+   הצד המאשר של הלולאה (docs/search-core.md, "הלולאה"): שם מקום שגולש/ת כתב/ה
+   באתר או לגבריאלה, ושאינו שכונה, כינוי או יישוב שאנחנו מכירים - ולכן
+   החיפוש התעלם ממנו. "אישור" כותב שורה ל-neighborhood_aliases
+   (area_alias_approve), ומאותו רגע האתר, שני הבוטים ושיוך העסקאות מזהים
+   את השם. "דחייה" (רחוב, טעות הקלדה, לא מקום) מוציאה אותו מהרשימה. שום דבר
+   כאן אינו נכתב מעצמו - ההצעה היא רק ברירת המחדל בבורר.
+
+   30 יום, כמו השורה בתיבה (_area_miss_report(30) ב-admin_inbox), כדי שהמונה
+   בלשונית והמספר בתיבה יספרו את אותם שמות. עד 22.12.2026 זה היה בלוק בדוח
+   החודשי, לפי התקופה שנבחרה בו. */
+const AREA_MISS_DAYS = 30;
+const AREA_MISS_SOURCE = { site: 'באתר', whatsapp: 'אצל גבריאלה' };
+let areaMissSeq = 0;
+
+async function loadAreaMisses(){
+  const host = document.getElementById('areaMissList');
+  if (!host) return;
+  const seq = ++areaMissSeq;
+  const { data, error } = await sb.rpc('area_miss_report', { p_days: AREA_MISS_DAYS });
+  if (seq !== areaMissSeq) return;
+
+  if (error){
+    host.replaceChildren(admEl('div', 'empty-state', 'שגיאה בטעינת השמות שלא זוהו: ' + heErr(error)));
+    return;
+  }
+  const rows = Array.isArray(data) ? data : [];
+  let left = rows.length;
+  accSetCount('accAreaMisses', left || '');
+  if (!rows.length){
+    host.replaceChildren(admEl('div', 'empty-state',
+      'אין כרגע שמות שלא זוהו. כל שם מקום שגולש/ת יכתוב ולא נזהה יופיע כאן.'));
+    return;
+  }
+
+  // השכונות לבחירה - של הערים שברשימה בלבד: כינוי שייך לשכונה בעיר שלו
+  const cities = [...new Set(rows.map(r => r.city).filter(Boolean))];
+  let hoods = [];
+  if (cities.length){
+    const res = await sb.from('neighborhoods').select('id, name, city').in('city', cities).order('name');
+    if (seq !== areaMissSeq) return;
+    hoods = res.data || [];
+  }
+
+  const list = admEl('div', 'adm-facts adm-facts-wide');
+  rows.forEach(r => list.appendChild(areaMissItem(r, hoods, () => {
+    // ההכרעה מוציאה את השם מהתור. התיבה עצמה נטענת מחדש כשחוזרים אליה
+    left -= 1;
+    accSetCount('accAreaMisses', left || '');
+  })));
+  host.replaceChildren(list);
+}
+
+function areaMissItem(r, hoods, onDecided){
+  const item = admEl('div', 'adm-fact amiss-item');
+  // textContent ולא innerHTML: זה טקסט שגולש/ת הקליד/ה
+  item.appendChild(admEl('span', 'adm-fact-lbl', r.phrase + (r.city ? ' · ' + r.city : '')));
+  const srcs = (r.sources || []).map(x => AREA_MISS_SOURCE[x] || x).join(' ו');
+  item.appendChild(admEl('span', 'adm-fact-val',
+    plural(Number(r.sessions) || 0, 'מבקר/ת אחד/ת', 'מבקרים', admInt(r.sessions)) + ' · ' +
+    plural(Number(r.searches) || 0, 'חיפוש אחד', 'חיפושים', admInt(r.searches)) + (srcs ? ' · ' + srcs : '')));
+
+  const opts = hoods.filter(h => h.city === r.city);
+  if (!opts.length && r.suggestion_id) opts.push({ id: r.suggestion_id, name: r.suggestion_name });
+  const ctl = admEl('div', 'amiss-ctl');
+  const sel = document.createElement('select');
+  sel.className = 'rm-sel amiss-sel';
+  sel.setAttribute('aria-label', 'השכונה ש"' + r.phrase + '" הוא כינוי שלה');
+  sel.appendChild(new Option('בחרו שכונה', ''));
+  opts.forEach(h => sel.appendChild(new Option(h.name + (h.id === r.suggestion_id ? ' (הצעה)' : ''), h.id)));
+  if (r.suggestion_id) sel.value = r.suggestion_id;
+  const ok = admEl('button', 'btn btn-gold', 'אישור ככינוי');
+  ok.type = 'button';
+  const no = admEl('button', 'btn btn-ghost', 'דחייה');
+  no.type = 'button';
+  const done = text => { ctl.replaceChildren(admEl('span', 'adm-fact-val', text)); onDecided(); };
+  ok.addEventListener('click', async () => {
+    if (!sel.value){ showToast('בחרו את השכונה שהשם הוא כינוי שלה'); return; }
+    ok.disabled = no.disabled = true;
+    const { data: added, error: e } = await sb.rpc('area_alias_approve', { p_phrase: r.phrase, p_neighborhood_id: sel.value });
+    if (e){ ok.disabled = no.disabled = false; showToast('האישור נכשל: ' + heErr(e)); return; }
+    const hood = sel.options[sel.selectedIndex].text.replace(' (הצעה)', '');
+    done(added ? '✓ "' + r.phrase + '" הוא עכשיו כינוי של ' + hood : '"' + r.phrase + '" כבר היה כינוי של ' + hood);
+  });
+  no.addEventListener('click', async () => {
+    ok.disabled = no.disabled = true;
+    const { error: e } = await sb.rpc('area_miss_dismiss', { p_phrase_key: r.phrase_key, p_city: r.city || '' });
+    if (e){ ok.disabled = no.disabled = false; showToast('הדחייה נכשלה: ' + heErr(e)); return; }
+    done('נדחה - לא יופיע שוב');
+  });
+  ctl.append(sel, ok, no);
+  item.appendChild(ctl);
+  return item;
+}
+
+(function wireAreaMisses(){
+  const acc = document.getElementById('accAreaMisses');
+  if (acc) acc.addEventListener('toggle', () => { if (acc.open) loadAreaMisses(); });
+  if (acc && acc.open) loadAreaMisses();
 })();
