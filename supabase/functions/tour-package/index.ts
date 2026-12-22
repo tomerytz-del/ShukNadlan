@@ -2,7 +2,9 @@
 //
 // שני סוגי קוראים:
 //   * מנהל/ת פלטפורמה (JWT): start {plan_model_id} - יוצר עבודה ומפעיל את tour_capture.yml.
-//     בשלב הזה אין חיוב ואין כפתור לסוכנים (זה שלב 7), ולכן רק מנהל/ת פלטפורמה.
+//     אין חיוב ואין כפתור לסוכנים עד שייקבע מחיר, ולכן רק מנהל/ת פלטפורמה.
+//     שלב 7, באותה הרשאה: review {plan_model_id} - החבילה האחרונה לבדיקה; publish {job_id, include, dry} - הנקודות
+//     שאושרו עולות לדף הנכס (dry: רק החללים, לתצוגה מקדימה); unpublish {job_id} - הסיור הקודם חוזר.
 //   * העובד ב-GitHub Actions (x-tour-worker-secret = REEL_SITE_SECRET, אותו סוד של עובד הרילס):
 //       job_data {job_id}  - תופס עבודה ב-queued, מריץ את planShots ומחזיר מודל, נקודות וכתובות העלאה חתומות
 //       heartbeat {job_id} - העובד חי
@@ -15,7 +17,7 @@
 //       fail {job_id, error} - קוד בלבד
 //
 // הקבצים הולכים ל-pkg/<property_id>/raw/<job_id>/ בדלי property-tours (jobFiles): תיקייה לכל עבודה, כדי
-// שהפקה חדשה לא תדרוס חבילה שכבר באוויר. הפונקציה אינה נוגעת ב-property_virtual_tours.
+// שהפקה חדשה לא תדרוס חבילה שכבר באוויר. רק publish ו-unpublish נוגעות ב-property_virtual_tours.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { corsHeaders, json, tokensMatch } from "../_shared/property-video.ts";
@@ -25,6 +27,7 @@ import { isPlanModel } from "../_shared/plan-model.ts";
 import { planShots, shotScale, type Shot } from "../_shared/tour-shots.ts";
 import { doorWindows, promptFor, railWindows, roomNotes, upgradePano, viewChecked } from "../_shared/pano-upgrade.ts";
 import { narrationText } from "../_shared/tour-narration.ts";
+import { MAX_SCENES, type SceneFiles, tourScenes } from "../_shared/tour-publish.ts";
 import { dalitVoice, elevenKey, speakableText, synthesize } from "../_shared/tts.ts";
 
 const BUCKET = "property-tours";
@@ -56,6 +59,7 @@ function jobFiles(propertyId: string, jobId: string, shots: { id: string }[]): R
   return Object.fromEntries([...shots.map((s) => s.id), "top"].map((n) => [n, rawFile(propertyId, jobId, n)]));
 }
 const rawFile = (propertyId: string, jobId: string, name: string) => `pkg/${propertyId}/raw/${jobId}/${name}.jpg`;
+const narrDir = (propertyId: string, jobId: string) => `pkg/${propertyId}/narr/${jobId}`;
 const upDir = (propertyId: string, jobId: string) => `pkg/${propertyId}/up/${jobId}`;
 
 /** הפנורמה המשודרגת: ניסיון ראשון <shot>.jpg, שני <shot>-2.jpg. ליד הגולמיות, בתיקייה של העבודה */
@@ -78,18 +82,21 @@ function failJobs(sb: Sb, code: string, filter: (q: any) => any) {
     .in("status", ACTIVE));
 }
 
-async function start(sb: Sb, req: Request, body: Record<string, unknown>) {
+/** מנהל/ת פלטפורמה פעיל/ה לפי ה-JWT, או תשובת השגיאה */
+async function adminOf(sb: Sb, req: Request): Promise<{ id: string } | Response> {
   const auth = req.headers.get("Authorization");
   if (!auth) return json({ error: "unauthorized" }, 401);
   const { data: u } = await sb.auth.getUser(auth.replace(/^Bearer\s+/i, ""));
   if (!u?.user) return json({ error: "unauthorized" }, 401);
   const mfa = await mfaGate(auth);
   if (mfa) return json({ error: mfa.error }, mfa.status);
-  const { data: member, error: mErr } = await sb.from("agency_members").select("id, is_platform_admin, active")
+  const { data: member, error } = await sb.from("agency_members").select("id")
     .eq("user_id", u.user.id).eq("active", true).eq("is_platform_admin", true).limit(1).maybeSingle();
-  if (mErr) return json({ error: "db_error" }, 500);
-  if (!member?.active || !member?.is_platform_admin) return json({ error: "forbidden" }, 403);
+  if (error) return json({ error: "db_error" }, 500);
+  return member ? { id: member.id } : json({ error: "forbidden" }, 403);
+}
 
+async function start(sb: Sb, member: { id: string }, body: Record<string, unknown>) {
   const mid = String(body.plan_model_id || "");
   if (!UUID.test(mid)) return json({ error: "missing_fields" }, 400);
   const { data: m, error } = await sb.from("plan_models").select("id, status, property_id, archived_at").eq("id", mid).maybeSingle();
@@ -249,7 +256,7 @@ async function narrate(sb: Sb, jobId: string, body: Record<string, unknown>) {
     const { error: upErr } = await sb.storage.from(BUCKET).upload(voice, bytes, { contentType: "audio/mpeg", upsert: true });
     if (upErr) return json({ error: "upload_failed" }, 500);
   }
-  const signed = await sb.storage.from(BUCKET).createSignedUploadUrl(`pkg/${job.property_id}/narr/${jobId}/${shotId}.mp3`, { upsert: true });
+  const signed = await sb.storage.from(BUCKET).createSignedUploadUrl(`${narrDir(job.property_id, jobId)}/${shotId}.mp3`, { upsert: true });
   if (signed.error || !signed.data) return json({ error: "sign_failed" }, 500);
   return json({ ok: true, voice: sb.storage.from(BUCKET).getPublicUrl(voice).data.publicUrl, upload: signed.data.signedUrl, chars: reused ? 0 : spoken.text.length, text: spoken.text });
 }
@@ -293,6 +300,135 @@ async function upgraded(sb: Sb, jobId: string, body: Record<string, unknown>) {
   return json({ ok: true, review: ids.filter((id) => results[id].review) });
 }
 
+// ---- שלב 7: בדיקה ופרסום ----
+
+type Job = { id: string; status: string; property_id: string; shots: Shot[]; upgrade: Record<string, Result> };
+const JOB_COLS = "id, status, property_id, shots, upgrade";
+
+/** הקבצים שיש להציג לכל נקודה, מתוך תיקיות העבודה: הניסיון שנבחר, והקריינות אם נוצרה. null = הדלי לא ענה */
+async function readyFiles(sb: Sb, job: Job): Promise<SceneFiles | null> {
+  const narr = (id: string) => `${narrDir(job.property_id, job.id)}/${id}.mp3`;
+  const ids = (job.shots || []).map((s) => s.id).filter((id) => job.upgrade?.[id]?.pick);
+  const silent = await missingFiles(sb, narrDir(job.property_id, job.id), ids.map(narr));
+  if (!silent) return null;
+  return Object.fromEntries(ids.map((id) => [id, {
+    pano: upFile(job.property_id, job.id, id, job.upgrade[id].pick),
+    ...(silent.includes(narr(id)) ? {} : { audio: narr(id) }),
+  }]));
+}
+
+/** הקבצים שפורסמו: ישירות תחת pkg/<נכס>/ (רק שם הדף מנגן קריינות), עם תחילת מזהה העבודה בשם. לפי השם יודעים איזו עבודה באוויר */
+const liveName = (jobId: string) => `${jobId.slice(0, 8)}-`;
+type Tour = { scenes?: Record<string, { panorama?: string }> } | null;
+const liveRooms = (tour: Tour, jobId: string) => Object.entries(tour?.scenes || {})
+  .filter(([, s]) => String(s?.panorama || "").split("/").pop()!.startsWith(liveName(jobId))).map(([id]) => id);
+const isLive = (tour: Tour, jobId: string) => liveRooms(tour, jobId).length > 0;
+
+const tourOf = (sb: Sb, propertyId: string) =>
+  sb.from("property_virtual_tours").select("initial_scene, scenes").eq("property_id", propertyId).maybeSingle();
+
+async function review(sb: Sb, body: Record<string, unknown>) {
+  const mid = String(body.plan_model_id || "");
+  if (!UUID.test(mid)) return json({ error: "missing_fields" }, 400);
+  const newest = (upgraded: boolean) => {
+    const q = sb.from("tour_package_jobs").select(`${JOB_COLS}, error`).eq("plan_model_id", mid);
+    return (upgraded ? q.eq("status", "upgraded") : q).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  };
+  const [last, done] = await Promise.all([newest(false), newest(true)]);
+  if (last.error || done.error) return json({ error: "db_error" }, 500);
+  const latest = last.data ? { status: last.data.status, error: last.data.error } : null;
+  if (!done.data) return json({ ok: true, latest, job: null });
+  const job = done.data as Job;
+  const [files, tour] = await Promise.all([readyFiles(sb, job), tourOf(sb, job.property_id)]);
+  if (!files) return json({ error: "storage_error" }, 500);
+  if (tour.error) return json({ error: "db_error" }, 500);
+  const live = liveRooms(tour.data, job.id);
+  const url = (p?: string) => p ? sb.storage.from(BUCKET).getPublicUrl(p).data.publicUrl : null;
+  return json({
+    ok: true, latest,
+    job: {
+      id: job.id, property_id: job.property_id, live: live.length > 0, other_tour: !!tour.data && !live.length,
+      shots: job.shots.map((s) => ({
+        id: s.id, title: s.title, area: s.area, pano: url(files[s.id]?.pano), audio: url(files[s.id]?.audio),
+        review: job.upgrade[s.id]?.review !== false, live: live.includes(s.id),
+      })),
+    },
+  });
+}
+
+async function publish(sb: Sb, jobId: string, body: Record<string, unknown>) {
+  const include = Array.isArray(body.include) ? [...new Set(body.include.map(String))] : [];
+  if (!include.length || !include.every((id) => SHOT_ID.test(id))) return json({ error: "missing_fields" }, 400);
+  if (include.length > MAX_SCENES) return json({ error: "too_many_scenes" }, 422);
+  const { data, error } = await sb.from("tour_package_jobs").select(JOB_COLS).eq("id", jobId).maybeSingle();
+  if (error) return json({ error: "db_error" }, 500);
+  if (!data) return json({ error: "not_found" }, 404);
+  const job = data as Job;
+  if (job.status !== "upgraded") return json({ error: "job_not_upgraded", status: job.status }, 409);
+  const files = await readyFiles(sb, job);
+  if (!files) return json({ error: "storage_error" }, 500);
+  if (!include.every((id) => files[id])) return json({ error: "bad_shot" }, 400);
+
+  const bucket = sb.storage.from(BUCKET);
+  const pub = (p: string) => bucket.getPublicUrl(p).data.publicUrl;
+  // חותמת בשם: פרסום חוזר אחרי קריינות חדשה מקבל כתובת חדשה, ולא עותק ישן מהמטמון
+  const stamp = Date.now().toString(36);
+  const dry = body.dry === true;
+  const copies: [string, string][] = [];
+  const place = (from: string, name: string) => {
+    if (dry) return pub(from);
+    const to = `pkg/${job.property_id}/${liveName(job.id)}${stamp}-${name}`;
+    copies.push([from, to]);
+    return pub(to);
+  };
+  const out: SceneFiles = Object.fromEntries(include.map((id) => [id, {
+    pano: place(files[id].pano, `${id}.jpg`),
+    ...(files[id].audio ? { audio: place(files[id].audio!, `${id}.mp3`) } : {}),
+  }]));
+  const built = tourScenes(job.shots, out);
+  if (dry) return json({ ok: true, ...built });
+  if (built.unreachable.length) return json({ error: "rooms_unreachable", rooms: built.unreachable }, 422);
+
+  const { data: cur, error: cErr } = await tourOf(sb, job.property_id);
+  if (cErr) return json({ error: "db_error" }, 500);
+  const copied = await Promise.all(copies.map(([from, to]) => bucket.copy(from, to)));
+  if (copied.some((c: { error: unknown }) => c.error)) {
+    await bucket.remove(copies.map(([, to]) => to));
+    return json({ error: "copy_failed" }, 502);
+  }
+  // הסיור הקודם נשמר לפני הדריסה. פרסום חוזר של אותה עבודה אינו דורס את מה שנשמר בפעם הראשונה
+  if (!isLive(cur, job.id)) {
+    const { error: rErr } = await sb.from("tour_package_jobs").update({ replaced: cur }).eq("id", job.id);
+    if (rErr) return json({ error: "db_error" }, 500);
+  }
+  const now = new Date().toISOString();
+  // intro (הפתיח והתוכנית) אינו בכתיבה, ולכן נשאר כמו שהיה
+  const { error: tErr } = await sb.from("property_virtual_tours")
+    .upsert({ property_id: job.property_id, initial_scene: built.initial, scenes: built.scenes, updated_at: now }, { onConflict: "property_id" });
+  if (tErr) return json({ error: "db_error" }, 500);
+  const { error: jErr } = await sb.from("tour_package_jobs").update({ published_at: now, updated_at: now }).eq("id", job.id);
+  if (jErr) console.error("tour publish: published_at", jErr.message);   // תיעוד בלבד, הסיור כבר באוויר
+  return json({ ok: true });
+}
+
+async function unpublish(sb: Sb, jobId: string) {
+  const { data: job, error } = await sb.from("tour_package_jobs").select("id, property_id, replaced").eq("id", jobId).maybeSingle();
+  if (error) return json({ error: "db_error" }, 500);
+  if (!job) return json({ error: "not_found" }, 404);
+  const { data: cur, error: cErr } = await tourOf(sb, job.property_id);
+  if (cErr) return json({ error: "db_error" }, 500);
+  // סיור אחר כבר במקומה (הסוכן/ת החליף/ה, או חבילה חדשה): לא נוגעים בו
+  if (!isLive(cur, job.id)) return json({ error: "not_published" }, 409);
+  const now = new Date().toISOString(), old = job.replaced;
+  const t = sb.from("property_virtual_tours");
+  const { error: tErr } = old?.scenes
+    ? await t.update({ initial_scene: old.initial_scene, scenes: old.scenes, updated_at: now }).eq("property_id", job.property_id)
+    : await t.delete().eq("property_id", job.property_id);
+  if (tErr) return json({ error: "db_error" }, 500);
+  await sb.from("tour_package_jobs").update({ published_at: null, updated_at: now }).eq("id", job.id);
+  return json({ ok: true, restored: !!old?.scenes });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders() });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -304,10 +440,17 @@ Deno.serve(async (req) => {
     return json({ error: "bad_json" }, 400);
   }
   const action = String(body.action || "");
-  if (action === "start") return await start(sb, req, body);
+  const jobId = String(body.job_id || "");
+  if (["start", "review", "publish", "unpublish"].includes(action)) {
+    const member = await adminOf(sb, req);
+    if (member instanceof Response) return member;
+    if (action === "start") return await start(sb, member, body);
+    if (action === "review") return await review(sb, body);
+    if (!UUID.test(jobId)) return json({ error: "missing_fields" }, 400);
+    return action === "publish" ? await publish(sb, jobId, body) : await unpublish(sb, jobId);
+  }
 
   if (!isWorker(req)) return json({ error: "unauthorized" }, 401);
-  const jobId = String(body.job_id || "");
   if (!UUID.test(jobId)) return json({ error: "missing_fields" }, 400);
   switch (action) {
     case "job_data":

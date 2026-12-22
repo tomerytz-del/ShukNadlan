@@ -50,6 +50,8 @@ on:
       - "scripts/plan_model_test.ts"
       - "scripts/tour_shots_test.ts"
       - "scripts/tour_narration_test.ts"
+      - "scripts/tour_publish_test.ts"
+      - "assets/property.js"
       - "scripts/tour_narration_mix_test.mjs"
       - "scripts/tour_capture/capture.mjs"
       - "scripts/tour_capture/music-bed.mp3"
@@ -93,6 +95,8 @@ on:
       - "scripts/plan_model_test.ts"
       - "scripts/tour_shots_test.ts"
       - "scripts/tour_narration_test.ts"
+      - "scripts/tour_publish_test.ts"
+      - "assets/property.js"
       - "scripts/tour_narration_mix_test.mjs"
       - "scripts/tour_capture/capture.mjs"
       - "scripts/tour_capture/music-bed.mp3"
@@ -265,6 +269,10 @@ jobs:
       # מתכנן הצילומים של חבילת הסיורים, מול הפיילוט של דירה 19 (docs/virtual-tour-360.md)
       - name: מתכנן הצילומים לסיור 360
         run: node --experimental-strip-types scripts/tour_shots_test.ts
+
+      # שלב 7: החללים שעולים לדף הנכס
+      - name: פרסום סיור 360
+        run: node --experimental-strip-types scripts/tour_publish_test.ts
 
       # שלב 5: הקריינות מהמודל, והערבוב עם המוזיקה ב-ffmpeg (מדלג כשאין ffmpeg)
       - name: קריינות לסיור 360
