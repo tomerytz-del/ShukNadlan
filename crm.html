@@ -7199,8 +7199,17 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      ‏--sticky בדפים ארוכים. ההתנהגות: uiSaveBar ב-assets/crm-ui.js */
   .ui-savebar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:16px 28px;
     background:#F8F9FC;border-top:1px solid var(--nv-line-soft)}
-  .ui-savebar--sticky{position:sticky;bottom:0;z-index:5;border:1px solid var(--nv-line);border-radius:16px;
-    box-shadow:0 -6px 20px rgba(14,26,51,.08);margin-bottom:calc(8px + var(--sa-bottom))}
+  /* צמוד לתחתית רק כשיש מה לשמור. ‏overflow:hidden של ‎.acc מבטל sticky לכל מה
+     שבתוכו, ולכן הוא מוחלף ב-clip. בנייד - מעל הסרגל התחתון וכפתור ה-+ */
+  .ui-savebar--sticky{border:1px solid var(--nv-line);border-radius:16px;margin-bottom:calc(8px + var(--sa-bottom))}
+  .ui-savebar--sticky.is-dirty{position:sticky;bottom:12px;z-index:20;box-shadow:0 -6px 20px rgba(14,26,51,.14)}
+  .acc:has(.ui-savebar--sticky){overflow:clip}
+  @media(max-width:1023px){
+    .ui-savebar--sticky.is-dirty{bottom:calc(84px + var(--sa-bottom));margin-bottom:0;padding:8px 14px;flex-wrap:nowrap}
+    .ui-savebar--sticky.is-dirty .ui-savebar-acts{flex-wrap:nowrap;flex:none}
+    .ui-savebar--sticky.is-dirty .ui-savebar-text{font-size:13px;line-height:1.35}
+    .ui-savebar--sticky.is-dirty .ui-btn{padding-inline:16px}
+  }
   .ui-savebar-text{font-size:14px;color:var(--nv-muted)}
   .ui-savebar.is-dirty .ui-savebar-text{font-weight:700;color:var(--nv-urgent-ink)}
   .ui-savebar.is-saved .ui-savebar-text{font-weight:700;color:var(--nv-ok)}
@@ -12190,7 +12199,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           </div>
           <div class="ui-savebar ui-savebar--sticky pg-savebar" id="pfSavebar">
             <div id="pfFeedback" class="ui-savebar-text" role="status"></div>
-          <div class="ui-savebar-acts"><button type="button" class="ui-btn ui-btn--secondary" id="pfResetBtn" hidden>ביטול שינויים</button><button type="submit" class="ui-btn" id="pfSaveBtn">שמירת הפרטים</button></div>
+          <div class="ui-savebar-acts"><button type="button" class="ui-btn ui-btn--secondary" id="pfResetBtn" aria-label="ביטול השינויים" hidden>ביטול</button><button type="submit" class="ui-btn" id="pfSaveBtn">שמירה</button></div>
           </div>
           </form>
         </div>
@@ -12282,7 +12291,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <!-- ---------- רשתות חברתיות ----------
              לתיוג המשרד בפרסומי הנכסים (‏agency_social; docs/social-tagging.md).
              טבלה נפרדת מ-agencies, שהיא ציבורית - השדות לא מוצגים באתר. נטען
-             ב-brSocialInit ונשמר עם "שמירת דף המשרד"; מוסתר כשהטבלה חסרה. -->
+             ב-brSocialInit ונשמר עם "שמירה"; מוסתר כשהטבלה חסרה. -->
         <div class="br-social" hidden>
           <div class="form-subheading">רשתות חברתיות</div>
           <div class="field">
@@ -12404,7 +12413,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           </div>
           <div class="ui-savebar ui-savebar--sticky pg-savebar" id="brSavebar">
             <div id="brFeedback" class="ui-savebar-text" role="status"></div>
-            <div class="ui-savebar-acts"><button type="button" class="ui-btn ui-btn--secondary" id="brResetBtn" hidden>ביטול שינויים</button><button type="button" class="ui-btn" id="brSaveBtn">שמירת דף המשרד</button></div>
+            <div class="ui-savebar-acts"><button type="button" class="ui-btn ui-btn--secondary" id="brResetBtn" aria-label="ביטול השינויים" hidden>ביטול</button><button type="button" class="ui-btn" id="brSaveBtn">שמירה</button></div>
           </div>
         </div>
         </div>
@@ -12514,7 +12523,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
     <!-- ---------- סגירת החשבון ----------
          הקטגוריה האחרונה ב"הגדרות חשבון", ובכוונה: זו הפעולה שאין ממנה
-         חזרה, והיא לא צריכה להיות שכנה של "שמירת הפרטים".
+         חזרה, והיא לא צריכה להיות שכנה של כפתור השמירה.
 
          שלושה דברים שהמקטע הזה חייב לומר לפני שנוגעים בכפתור, ולכן הם
          כתובים כאן ולא בדיאלוג בלבד: מה יורד מהאוויר (הדף והמודעות), מה

@@ -69,6 +69,14 @@ function pgMarkClean(key, saved){
    רואה אותו */
 function pgAnyDirty(){ return pgDirty.br; }
 
+/* מעבר למסך אחר ב-CRM עם שינויים שלא נשמרו: true = נשארים. מה שהוקלד נשמר
+   על המסך גם אחרי מעבר, ולכן בין שתי הלשוניות לא שואלים */
+const PG_ACCS = ['accProfile', 'accBranding'];
+function pgStay(accId){
+  if (!(pgDirty.pf || pgDirty.br) || !PG_ACCS.includes(navActive) || PG_ACCS.includes(accId)) return false;
+  return !confirm('השינויים בדף עוד לא נשמרו. לעבור למסך אחר בלי לשמור?');
+}
+
 (function wirePgBars(){
   const pf = document.getElementById('pfPage');
   if (pf){

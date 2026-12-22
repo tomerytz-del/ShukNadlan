@@ -10010,7 +10010,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
     feedback.textContent = (areasFailed ? 'שאר הפרטים נשמרו, אבל אזורי הפעילות לא נשמרו. נסו לשמור שוב בעוד כמה דקות.' : 'הפרטים נשמרו - דף הסוכן/ת שלך מעודכן.') + licenseNote
       + (savePfAreas ? '' : ' אזורי הפעילות לא נטענו ולכן לא השתנו - רעננו את הדף כדי לערוך אותם.');
     if (!areasFailed && typeof pgMarkClean === 'function') pgMarkClean('pf', true);
-    showToast(areasFailed ? 'אזורי הפעילות לא נשמרו' : 'פרטי הסוכן/ת עודכנו');
+    showToast(areasFailed ? 'אזורי הפעילות לא נשמרו' : 'הפרטים נשמרו' + licenseNote);
     if (window.crmNeed) { try { await crmNeed('onboarding'); } catch (e) {} }
     // צעד התמונות במדריך ההתחלה עשוי להיסגר בשמירה הזו
     if (typeof refreshOnboarding === 'function') refreshOnboarding();
@@ -10019,7 +10019,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
     feedback.style.color = 'var(--wine)';
     feedback.textContent = 'שמירה נכשלה: ' + (heErr(err) || 'שגיאה לא צפויה');
   } finally{
-    btn.disabled = false; btn.textContent = 'שמירת הפרטים';
+    btn.disabled = false; btn.textContent = 'שמירה';
   }
 });
 
@@ -13536,7 +13536,7 @@ document.getElementById('brSaveBtn').addEventListener('click', async ()=>{
     feedback.style.color = 'var(--brick)';
     feedback.textContent = 'שמירה נכשלה: ' + (heErr(err) || 'שגיאה לא צפויה');
   } finally{
-    btn.disabled = false; btn.textContent = 'שמירת המיתוג';
+    btn.disabled = false; btn.textContent = 'שמירה';
   }
 });
 
@@ -32013,6 +32013,7 @@ function prefetchSectionLibs(accId){
 }
 
 function gotoSection(accId, focusId, opts){
+  if (typeof pgStay === 'function' && pgStay(accAliasTarget(accId))) return;
   prefetchSectionLibs(accId);
   const scrollSel = opts && opts.scrollTo;
   if ((scrollSel === '#setLeadPrefs' || scrollSel === '#setOwnerSwitch')
@@ -33050,6 +33051,7 @@ function applyNavFilter(){
 }
 
 function setNavTab(key, opts){
+  if (key === 'home' && typeof pgStay === 'function' && pgStay(NAV_HOME)) return;
   navTab = key;
   if (key === 'home') navActive = NAV_HOME;
   applyNavFilter();
