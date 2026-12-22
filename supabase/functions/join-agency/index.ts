@@ -754,6 +754,10 @@ Deno.serve(async (req: Request) => {
     // claim — "יש לי כרטיס במשרד, זה מספר הרישיון שלי"
     // =====================================================================
     if (action === "claim") {
+      // בקשת שיוך נושאת את המייל של המבקש/ת (המנהל/ת מזהה לפיו, ו-bindClaim כותב אותו
+      // על הכרטיס). חשבון בכתובת פנימית (כניסה מהנייד) - בלי מייל, ולכן לא בקשה:
+      // אחרת האישור היה מוחק מהכרטיס את הכתובת שהמנהל/ת הזין/ה.
+      if (!userEmail) return json({ error: "email_required" }, 400);
       const license = normLicense(body?.license_number);
       if (!license) return json({ error: "missing_fields", required: ["license_number"] }, 400);
 

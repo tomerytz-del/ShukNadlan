@@ -56,6 +56,9 @@ check("ההודעה שהדפדפן שולח נתפסת", phoneSigninCode(phoneSi
 check("וריאציות: בלי רווח, בלי מקף, אותיות קטנות, נקודתיים",
   phoneSigninCode("כניסה לCRM 482193") === "482193" && phoneSigninCode("כניסה ל crm: 482193") === "482193" &&
   phoneSigninCode("כניסה ל-CRM #482193") === "482193");
+check("שאלה שמזכירה כניסה ל-CRM עם מספר טלפון אינה קוד",
+  phoneSigninCode("יש לי בעיה בכניסה ל-CRM 0501234567") === null && phoneSigninCode("כניסה ל-CRM 4821934") === null);
+check("רווח או תו כיוון לפני ההודעה עדיין נתפסים", phoneSigninCode("  \u200fכניסה ל-CRM 482193") === "482193");
 check("לא תופסת את הודעת ה-MFA ולא את אישור ההצטרפות",
   phoneSigninCode("אימות כניסה 482193") === null && phoneSigninCode("אישור הצטרפות 482193") === null);
 check("ה-regex של ה-MFA לא תופס את הודעת הכניסה",
@@ -112,6 +115,11 @@ check("join-agency: מסלול הנייד עובר באותו שיוך כמו ה
   /async function bindInvite[\s\S]*?profileGateResponse\(v\.member_id, via\)[\s\S]*?await bind\(v\.member_id/.test(ja));
 check("platform-mail: מסנן כתובות פנימיות לפני השליחה",
   /filter\(\(x: string\) => !isInternalEmail\(x\)\)/.test(pm) && pm.indexOf("isInternalEmail(x)") < pm.indexOf("await sendViaGmail(to"));
+check("phone-signin: מוזמן/ת - חשבון קיים שהוא כבר כרטיס או עם אימות דו-שלבי נדחה",
+  /p\.kind === "invite" && await accountInUse\(db, userId\)/.test(fn) && /listFactors/.test(fn));
+check("phone-signin: ההתראה על כניסה נשלחת גם לוואטסאפ", /suppress_push: false/.test(fn));
+check("join-agency: בקשת שיוך לפי רישיון - לא לחשבון בלי מייל",
+  /if \(action === "claim"\) \{[\s\S]{0,400}if \(!userEmail\) return json\(\{ error: "email_required" \}/.test(ja));
 const mo = readFileSync("supabase/functions/_shared/morning.ts", "utf8");
 check("חשבונית: שירות החשבוניות לא מקבל כתובת פנימית (שני המקומות)",
   (mo.match(/invoiceEmail\(req\.clientEmail\) \? \{ emails/g) || []).length === 2 &&

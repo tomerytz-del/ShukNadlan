@@ -54,7 +54,9 @@ export function deviceLabel(ua: string | null | undefined): string {
 
 // ‏"כניסה ל-CRM" ולא "אימות כניסה": זה ה-regex של ה-MFA, ושם הקוד הוא של session
 // קיים. רווחים, מקף, נקודתיים ותווי כיוון - כמו שוואטסאפ מעביר.
-const SIGNIN_RE = /כניסה\s*ל[\s‎‏-]*CRM[\s‎‏:#-]*(\d{6})/i;
+// מעוגן לתחילת ההודעה וגבול אחרי 6 הספרות: "יש לי בעיה בכניסה ל-CRM 0501234567"
+// היא שאלה לגבריאלה, לא קוד (וגם לא ניסיון שנספר במגבלת הקצב).
+const SIGNIN_RE = /^[\s‎‏]*כניסה\s*ל[\s‎‏-]*CRM[\s‎‏:#-]*(\d{6})(?!\d)/i;
 const SIGNIN_BUTTON_RE = /^psi:([yn]):(\d{6})$/;
 
 export function phoneSigninCode(text: string): string | null {

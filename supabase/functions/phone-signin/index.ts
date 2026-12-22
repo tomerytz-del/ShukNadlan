@@ -101,6 +101,14 @@ Deno.serve(async (req) => {
         console.error("phone signin account mismatch", p.request_id);
         return json({ status: "error", error: "account_mismatch" });
       }
+      // מוזמן/ת: החשבון בכתובת הפנימית כבר קיים אם נכנסו כך קודם. הוא עדיין רשאי
+      // רק כל עוד אינו כרטיס (מנהל/ת, מנהל/ת פלטפורמה, או כרטיס אחר - למשל משרד
+      // שנפתח ממנו כשהשיוך לא הושלם) ואין לו אימות דו-שלבי. הזכאות במסד בודקת
+      // את זה רק לכרטיס מחובר, כי שם החשבון ידוע מראש.
+      if (p.kind === "invite" && await accountInUse(db, userId)) {
+        console.warn("phone signin invite account in use", p.request_id);
+        return json({ status: "error", error: "account_in_use" });
+      }
 
       const { data: att, error: attErr } = await db.rpc("phone_signin_attach_user", {
         p_request_id: p.request_id, p_user_id: userId,
@@ -119,7 +127,8 @@ Deno.serve(async (req) => {
           title: "נכנסת ל-CRM עם וואטסאפ",
           body: `כניסה מ-${deviceLabel(req.headers.get("user-agent"))}, אחרי אישור מהנייד שלך. ` +
             "אם זה לא היית את/ה - כדאי לפנות אלינו.",
-          suppress_push: true,
+          // נשלחת גם לוואטסאפ: מי שנכנס/ה רואה את הפעמון ויכול/ה למחוק, בעל/ת החשבון לא.
+          suppress_push: false,
         });
         if (nErr) console.warn("phone signin notification failed", nErr.message);
       }
@@ -133,6 +142,17 @@ Deno.serve(async (req) => {
     return json({ error: "server_error" }, 500);
   }
 });
+
+/** החשבון כבר כרטיס במשרד, או שיש לו אימות דו-שלבי - אז לא נכנסים אליו בנייד בלבד. */
+async function accountInUse(db: SupabaseClient, userId: string): Promise<boolean> {
+  const [{ data: card, error: cErr }, { data: mfa, error: mErr }] = await Promise.all([
+    db.from("agency_members").select("id").eq("user_id", userId).limit(1).maybeSingle(),
+    db.auth.admin.mfa.listFactors({ userId }),
+  ]);
+  // כשל בבדיקה = לא נכנסים (כשל סגור).
+  if (cErr || mErr) return true;
+  return !!card || (mfa?.factors || []).some((f: { status?: string }) => f.status === "verified");
+}
 
 /**
  * לאיזו כתובת נוצר ה-magiclink.
