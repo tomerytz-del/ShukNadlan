@@ -3039,6 +3039,12 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
         media.voice === true ||
         (media.voice === undefined && /^audio\/(ogg|opus)/.test(String(media.mime_type || "")))
       ));
+      if (kind === "audio") {
+        // למה תשובה להודעה קולית יצאה בכתב: הסיווג הזה קובע אם התור יכול לדבר
+        // (הקלטה או מועברת = טקסט בלבד). בלי תוכן ובלי טלפון.
+        console.log("audio in", agent.id, voiceNote ? "voice_note" : "recording",
+          `type=${msg.type} voice=${media.voice} mime=${String(media.mime_type || "").split(";")[0]} forwarded=${forwarded}`);
+      }
 
       let file: { bytes: Uint8Array; mimeType: string };
       const mediaStartedAt = Date.now();
@@ -3447,7 +3453,18 @@ async function playTextTurn(opts: {
   // לשון הפנייה בכל תור; הקראה רק להודעה קולית של הסוכן/ת, לא בתור של מסמך או מועברת
   const gender = genderOf(agent.gender);
   // "רק טקסט" נקרא רק כשהתור עומד לדבר; התקרות מתחילות לרוץ במקביל למודל.
-  const speak = !!opts.voiceNote && !mediaTurn && voiceReplyEnabled() && await voiceRepliesOn(supabase, agent.id);
+  const voiceOff = !opts.voiceNote
+    ? null
+    : mediaTurn
+    ? (flaggedForward ? "forwarded" : "media_turn")
+    : !voiceReplyEnabled()
+    ? "switch_off"
+    : !(await voiceRepliesOn(supabase, agent.id))
+    ? "text_only"
+    : null;
+  const speak = !!opts.voiceNote && !voiceOff;
+  // הודעה קולית שהתשובה אליה תצא בכתב עוד לפני ההקראה (הדילוגים שאחריה: "voice reply skipped")
+  if (voiceOff) console.log("voice reply off", agent.id, voiceOff);
   const voiceQuota = speak ? checkVoiceQuota(supabase, agent.id) : null;
   conv.address_note = addressNote(gender, speak);
   let answer: string;
