@@ -59,6 +59,9 @@ function areaJoin(parts){
   return parts.slice(0, -1).join(', ') + ' ו' + parts[parts.length - 1];
 }
 
+/* "כל הצפון" - בכפתור, בתגית ובמשפט */
+const areaWhole = r => r.key === 'other' ? 'כל שאר האזורים' : 'כל ה' + r.name;
+
 const AreaPicker = {
   mount(host, { scope = 'agent', prefix = 'ap' } = {}){
     const office = scope === 'office';
@@ -81,6 +84,8 @@ const AreaPicker = {
           + `<span class="np2-preset-h">${escapeHtml(k.hint)}</span></span></button>`).join('')
       + `</div><p class="ui-hint area-inherit" data-area-inherit hidden></p></div>`
       + `<div class="set-field"><span class="set-field-label">באילו אזורים</span>`
+      + `<div class="area-whole"><button type="button" class="ui-chip" data-area-country aria-pressed="false">${UI_ICON_CHECK}${UI_ICON_PLUS}<span>כל הארץ</span></button>`
+      + `<button type="button" class="ui-link" data-area-clear hidden>ניקוי הבחירה</button></div>`
       + `<div class="area-selected" data-area-selected></div>`
       + `<div class="area-regions">`
       + regions.map(r => `<section class="ui-fold np2-group" data-area-region="${r.key}">`
@@ -89,7 +94,8 @@ const AreaPicker = {
           + `<div class="ui-fold-tools"><span class="ui-tag ui-tag--accent" data-area-n hidden></span>`
           + `<button type="button" class="ui-icon-btn" data-area-fold aria-expanded="false" aria-controls="${prefix}R-${r.key}" aria-label="פתיחה וסגירה: ${escapeHtml(r.name)}">${UI_ICON_CHEV}</button></div></div>`
           + `<div class="ui-fold-body" id="${prefix}R-${r.key}" hidden>`
-          + `<div class="set-group-head"><span class="set-group-line" aria-hidden="true"></span><button type="button" class="ui-link" data-area-all></button></div>`
+          + `<div class="set-group-head"><span class="set-group-line" aria-hidden="true"></span><button type="button" class="ui-link" data-area-all>${escapeHtml(areaWhole(r))}</button>`
+          + `<button type="button" class="ui-link" data-area-none aria-label="ניקוי הבחירה: ${escapeHtml(r.name)}">ניקוי</button></div>`
           + `<div class="ui-chips">${r.items.map(m => uiChip(m.label, { value:m.slug })).join('')}</div>`
           + `</div></section>`).join('')
       + `</div></div>`
@@ -120,28 +126,34 @@ const AreaPicker = {
         const on = chips.filter(c => c.getAttribute('aria-pressed') === 'true').length;
         const n = sec.querySelector('[data-area-n]');
         n.hidden = !on;
-        n.textContent = on === chips.length ? 'כל ה' + sec.querySelector('h4').textContent : `${on} נבחרו`;
-        const free = chips.filter(c => !c.disabled);
-        const allOn = free.every(c => c.getAttribute('aria-pressed') === 'true');
-        const btn = sec.querySelector('[data-area-all]');
-        btn.textContent = allOn ? 'ניקוי' : 'כל ה' + sec.querySelector('h4').textContent;
-        btn.hidden = !free.length;
+        const region = regions.find(r => r.key === sec.dataset.areaRegion);
+        n.textContent = on === chips.length ? areaWhole(region) : `${on} נבחרו`;
+        sec.querySelector('[data-area-all]').hidden = on === chips.length;
+        sec.querySelector('[data-area-none]').hidden = !region.items.some(m => mine.has(m.slug));
       });
 
-      // "נבחרו X": של המשרד (נעולים) ושלי (להסרה)
+      // "נבחרו X": של המשרד (נעולים) ושלי (להסרה). אזור מלא הוא תגית אחת,
+      // "כל הצפון ✕", ולא שמונה-עשרה תגיות להסרה אחת אחת
       const all = [...fromOffice, ...state.markets.filter(s => !fromOffice.has(s))];
-      q('[data-area-selected]').innerHTML = all.length
-        ? `<span class="ui-count">נבחרו ${all.length}:</span>`
-          + [...fromOffice].map(s => `<span class="ui-tag ui-tag--navy">${escapeHtml(labelOf.get(s) || s)} · מהמשרד</span>`).join('')
-          + state.markets.filter(s => !fromOffice.has(s)).map(s =>
-              `<button type="button" class="ui-tag ui-tag--accent area-remove" data-area-remove="${escapeHtml(s)}" aria-label="הסרת ${escapeHtml(labelOf.get(s) || s)}">${escapeHtml(labelOf.get(s) || s)} ✕</button>`).join('')
-        : '<span class="ui-count">עוד לא נבחר אזור</span>';
-
-      // המשפט הכהה
       const sel = new Set(all);
       const fullRegions = regions.filter(r => r.items.every(m => sel.has(m.slug)));
       const fullSlugs = new Set(fullRegions.flatMap(r => r.items.map(m => m.slug)));
-      const parts = fullRegions.map(r => 'כל ה' + r.name).concat(all.filter(s => !fullSlugs.has(s)).map(s => labelOf.get(s) || s));
+      const country = fullRegions.length === regions.length;
+      q('[data-area-country]').setAttribute('aria-pressed', String(country));
+      q('[data-area-clear]').hidden = !state.markets.length;
+      const removeTag = (attr, value, label) =>
+        `<button type="button" class="ui-tag ui-tag--accent area-remove" ${attr}="${escapeHtml(value)}" aria-label="הסרת ${escapeHtml(label)}">${escapeHtml(label)} ✕</button>`;
+      const mineFull = fullRegions.filter(r => r.items.some(m => mine.has(m.slug)));
+      q('[data-area-selected]').innerHTML = all.length
+        ? `<span class="ui-count">נבחרו ${all.length}:</span>`
+          + [...fromOffice].map(s => `<span class="ui-tag ui-tag--navy">${escapeHtml(labelOf.get(s) || s)} · מהמשרד</span>`).join('')
+          + (country && mineFull.length ? removeTag('data-area-clear', '', 'כל הארץ')
+            : mineFull.map(r => removeTag('data-area-none', r.key, areaWhole(r))).join('')
+              + state.markets.filter(s => !fromOffice.has(s) && !fullSlugs.has(s)).map(s => removeTag('data-area-remove', s, labelOf.get(s) || s)).join(''))
+        : '<span class="ui-count">עוד לא נבחר אזור</span>';
+
+      // המשפט הכהה
+      const parts = country ? ['כל הארץ'] : fullRegions.map(areaWhole).concat(all.filter(s => !fullSlugs.has(s)).map(s => labelOf.get(s) || s));
       const k = AREA_KINDS.find(x => x.id === kind);
       const who = office ? 'סוכני המשרד ישותפו ' : 'יגיעו אליך שיתופים ';
       let text = parts.length
@@ -171,17 +183,22 @@ const AreaPicker = {
         });
         return;
       }
-      const all = e.target.closest('[data-area-all]');
-      if (all){
-        const sec = all.closest('[data-area-region]');
-        const free = [...sec.querySelectorAll('[data-ui-chip]:not(:disabled)')].map(c => c.dataset.value);
-        const allOn = free.every(s => state.markets.includes(s));
-        state.markets = allOn ? state.markets.filter(s => !free.includes(s)) : [...new Set(state.markets.concat(free))];
-        changed();
+      const add = list => { const off = officeSet(); state.markets = [...new Set(state.markets.concat(list.filter(s => !off.has(s))))]; changed(); };
+      const drop = list => { state.markets = state.markets.filter(s => !list.includes(s)); changed(); };
+      const every = regions.flatMap(r => r.items.map(m => m.slug));
+      const countryBtn = e.target.closest('[data-area-country]');
+      if (countryBtn){ countryBtn.getAttribute('aria-pressed') === 'true' ? drop(every) : add(every); return; }
+      if (e.target.closest('[data-area-clear]')){ drop(state.markets); return; }
+      const regionBtn = e.target.closest('[data-area-all], [data-area-none]');
+      if (regionBtn){
+        // בתגית "כל הצפון ✕" המפתח יושב במאפיין עצמו, ובתוך האזור - על המקטע
+        const key = regionBtn.dataset.areaNone || regionBtn.closest('[data-area-region]').dataset.areaRegion;
+        const list = regions.find(r => r.key === key).items.map(m => m.slug);
+        regionBtn.hasAttribute('data-area-all') ? add(list) : drop(list);
         return;
       }
       const rm = e.target.closest('[data-area-remove]');
-      if (rm){ state.markets = state.markets.filter(s => s !== rm.dataset.areaRemove); changed(); }
+      if (rm) drop([rm.dataset.areaRemove]);
     });
     // הצ'יפ עצמו מסומן במאזין של crm-ui.js; כאן רק מסנכרנים את המצב
     host.addEventListener('input', e => {
@@ -206,7 +223,8 @@ const AreaPicker = {
         if (office && !state.kind) state.kind = 'all';
         // האזור הפתוח: הראשון שיש בו בחירה, אחרת סגור
         const sel = new Set(state.markets.concat(scope === 'agent' ? state.office.markets : []));
-        const first = regions.find(r => r.items.some(m => sel.has(m.slug)));
+        const first = regions.every(r => r.items.every(m => sel.has(m.slug))) ? null
+          : regions.find(r => r.items.some(m => sel.has(m.slug)));
         openRegion = first ? first.key : null;
         host.querySelectorAll('[data-area-region]').forEach(s => {
           const open = s.dataset.areaRegion === openRegion;
