@@ -24,7 +24,7 @@ const ADMIN_INBOX_KINDS = {
   hood_draft:     { label:'תיאור שכונה',    acc:'accNeighborhoods' },
   // דיווח על ליד לא תקין שעבר את תקרת הניצול - ההחלטה ב"דיווחי לידים" (docs/lead-refunds.md)
   lead_report:    { label:'דיווח על ליד',   acc:'accLeadReports' },
-  // ארבעת התורים שנכנסו לתיבה במיגרציה 20280430090000. עד שהיא רצה ה-RPC פשוט
+  // ארבעת התורים שנכנסו לתיבה במיגרציה 20280501090000. עד שהיא רצה ה-RPC פשוט
   // אינו מחזיר אותם, והצ'יפים שלהם ריקים - לכן הם כאן לפני המסד (deploy-path)
   ext_exclusivity:{ label:'בלעדיות חיצונית', acc:'accExtExcl' },
   suggestion:     { label:'הצעה לשיפור',    acc:'accSuggestions' },

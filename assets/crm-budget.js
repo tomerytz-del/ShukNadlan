@@ -4,8 +4,9 @@
    בלוק בראש "עלויות תפעול ו-AI": ההוצאה של החודש מול התקציב בשלוש קטגוריות
    (AI, פרסום, תשתית), וההכנסות של החודש לצדה - כדי שהפער ייראה מיד
    (HANDOFF סעיף 10). ההוצאה והתקציב מהמסד (platform_budget_status), בשקלים,
-   לפני מע״מ, בשער שנשמר שם - ולא בשער של הדפדפן שלמטה, כי לפיו גם יוצאות
-   ההתראות של 80% ו-100%.
+   לפני מע״מ, בשער הדולר שנשמר שם (platform_budgets.usd_rate). זה השער היחיד:
+   גם הקבלות שבדוח מומרות בו, והשדה שלו בראש הדוח (renderCostsReport) נשמר
+   דרך budgetSave כאן.
 
    **תקציב שלא אושר הוא הצעה.** הסכומים הראשונים חושבו ממוצע שלושת החודשים
    האחרונים; הם מסומנים "הצעה" ולא מתריעים עד ששומרים אותם.
@@ -91,15 +92,6 @@ function costsBudgetBlock(status, revenue, ads){
     block.appendChild(row);
   });
 
-  const rate = admEl('div', 'cst-rate');
-  rate.appendChild(admEl('span', null, 'שער הדולר לתקציב ולהתראות: ₪'));
-  const rateIn = admEl('input');
-  rateIn.type = 'number'; rateIn.step = '0.01'; rateIn.min = '1';
-  rateIn.value = String(status.usd_rate || 3.7);
-  rateIn.setAttribute('aria-label', 'שער הדולר בשקלים לתקציב');
-  rateIn.addEventListener('change', () => budgetSave('usd_rate', rateIn.value, null));
-  rate.appendChild(rateIn);
-  block.appendChild(rate);
   return block;
 }
 

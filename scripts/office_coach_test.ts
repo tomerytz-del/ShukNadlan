@@ -711,8 +711,8 @@ for (const kind of ["agent", "team", "office"] as const) {
     cc: {
       marketplace: { agents_active: 60, agencies: 35, leads_30d: 34, leads_prev_30d: 60, paying: 0, on_promo: 50,
         response: { total: 34, measured: 5, within_12h: 4, median_hours: 2.1, secret: "x" }, owner_phone: "0501234567" },
-      health: { findings_high: 1, findings_medium: 3, cron_failed_24h: ["deals-sync"], markets_errors: 0,
-        news_last_at: "2026-10-22T02:00:00Z" },
+      health: { findings_high: 1, findings_medium: 3, top: [{ title: "ממצא", area: "health" }],
+        scan: { age_minutes: 1800, failed_probes: ["site"], probes: [{ name: "site", ok: false }] } },
     },
     report: {
       months: [{ month: "2026-08", leads_total: 1 }, { month: "2026-09", leads_total: 60, agencies_new: 5 },
@@ -746,11 +746,18 @@ for (const kind of ["agent", "team", "office"] as const) {
   check("מנהל/ת הפלטפורמה: תיבת המשימות - רק סוגים עם פריטים", p.inbox.kinds.map((k) => k.ref).join() === "refund,license_appeal");
   check("מנהל/ת הפלטפורמה: רישיון תקוע נספר ולא נקרא בשמו", p.recruitment.license_stuck === 1);
   const trig = platformTriggers(p);
-  check("חריגות: איחור בתיבה, ממצא, cron, תקציב מאושר מעל 100% וירידת לידים - לא תקציב שלא אושר",
-    trig.join() === ["budget_over:infra", "cron_failed", "findings_high", "inbox_overdue:refund", "leads_drop"].join(), trig);
+  check("חריגות: איחור בתיבה, ממצא, סוכן תפעולי שלא סרק יממה, תקציב מאושר מעל 100% וירידת לידים - לא תקציב שלא אושר",
+    trig.join() === ["budget_over:infra", "findings_high", "inbox_overdue:refund", "leads_drop", "ops_scan_stale"].join(), trig);
+  check("מנהל/ת הפלטפורמה: הבריאות מהסוכן - שעות מאז הסריקה ומספר הבדיקות שנפלו, בלי שמות",
+    p.system.scan_hours_since === 30 && p.system.scan_failed_probes === 1 && !p.system.scan_never_ran
+      && !JSON.stringify(p.system).includes("site"), p.system);
+  check("חריגות: סריקה טרייה אינה חריגה, וסוכן שלא רץ אף פעם כן",
+    !platformTriggers(compactPlatform({ ...raw, cc: { ...raw.cc, health: { scan: { age_minutes: 60 } } } }, new Refs())).includes("ops_scan_stale")
+      && platformTriggers(compactPlatform({ ...raw, cc: { ...raw.cc, health: { scan: null } } }, new Refs())).includes("ops_scan_stale")
+      && !platformTriggers(compactPlatform({ ...raw, cc: { ...raw.cc, health: {} } }, new Refs())).includes("ops_scan_stale"));
   check("חריגות: מה שכבר היה בסיכום האחרון אינו חדש",
-    newTriggers(trig, ["cron_failed", "findings_high", "inbox_overdue:refund", "leads_drop", "budget_over:infra"]).length === 0
-      && newTriggers(trig, null).length === 5 && newTriggers(["findings_high"], ["cron_failed"]).join() === "findings_high");
+    newTriggers(trig, ["ops_scan_stale", "findings_high", "inbox_overdue:refund", "leads_drop", "budget_over:infra"]).length === 0
+      && newTriggers(trig, null).length === 5 && newTriggers(["findings_high"], ["ops_scan_stale"]).join() === "findings_high");
   const ps = cleanSummaryV2({
     headline: "שבוע של גיוס", summary: "", strength: "", focus: "", questions: [],
     actions: [
