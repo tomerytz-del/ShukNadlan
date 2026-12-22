@@ -48,6 +48,10 @@ on:
       - "scripts/street_alias_test.ts"
       - "scripts/plan_model_test.ts"
       - "scripts/tour_shots_test.ts"
+      - "scripts/tour_narration_test.ts"
+      - "scripts/tour_narration_mix_test.mjs"
+      - "scripts/tour_capture/capture.mjs"
+      - "scripts/tour_capture/music-bed.mp3"
       - "scripts/fixtures/tour_shots_apt19.json"
       - ".github/workflows/edge_types.yml"
   push:
@@ -86,6 +90,10 @@ on:
       - "scripts/street_alias_test.ts"
       - "scripts/plan_model_test.ts"
       - "scripts/tour_shots_test.ts"
+      - "scripts/tour_narration_test.ts"
+      - "scripts/tour_narration_mix_test.mjs"
+      - "scripts/tour_capture/capture.mjs"
+      - "scripts/tour_capture/music-bed.mp3"
       - "scripts/fixtures/tour_shots_apt19.json"
       - ".github/workflows/edge_types.yml"
   workflow_dispatch:
@@ -252,3 +260,9 @@ jobs:
       # מתכנן הצילומים של חבילת הסיורים, מול הפיילוט של דירה 19 (docs/virtual-tour-360.md)
       - name: מתכנן הצילומים לסיור 360
         run: node --experimental-strip-types scripts/tour_shots_test.ts
+
+      # שלב 5: הקריינות מהמודל, והערבוב עם המוזיקה ב-ffmpeg (מדלג כשאין ffmpeg)
+      - name: קריינות לסיור 360
+        run: |
+          node --experimental-strip-types scripts/tour_narration_test.ts
+          node scripts/tour_narration_mix_test.mjs
