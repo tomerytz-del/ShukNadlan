@@ -9123,9 +9123,10 @@ function loadAgencyAreaDefaults(agencyId){
 }
 
 /* שמות האזורים לשדה הטקסט הישן - עד 60 תווים, בלי לחתוך שם באמצע */
-function marketsAreaText(slugs){
+/* ‏officeSlugs: אזורי המשרד נעולים בבורר ואינם ב-slugs, אבל נספרים ל"כל הארץ" */
+function marketsAreaText(slugs, officeSlugs = []){
   const list = marketOptions();
-  if (list.length && list.every(m => slugs.includes(m.slug))) return 'כל הארץ';
+  if (list.length && list.every(m => slugs.includes(m.slug) || officeSlugs.includes(m.slug))) return 'כל הארץ';
   const labels = list.filter(m => slugs.includes(m.slug)).map(m => m.label);
   let out = '';
   for (const l of labels){
@@ -9775,7 +9776,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
   // מוחקת את האזורים של הסוכן/ת בשקט, ואיתם את דפי האזור וההתראות
   const savePfAreas = !!pfAreaPicker;
   const serviceMarkets = selectedMarkets();
-  const serviceArea = marketsAreaText(serviceMarkets);
+  const serviceArea = marketsAreaText(serviceMarkets, agencyAreaDefaults.markets);
   const credentials = document.getElementById('pfCredentials').value.trim();
   const specialties = selectedSpecialties();
 
@@ -9926,7 +9927,8 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
     document.getElementById('pfGender').value = saved.gender || '';
     document.getElementById('pfBio').value = saved.bio || '';
     document.getElementById('pfYears').value = saved.years_experience == null ? '' : saved.years_experience;
-    if (savePfAreas) renderMarketChoices(serviceMarkets);   // גם כשנכשל: הבחירה נשארת לניסיון נוסף
+    // כשהשמירה נכשלה לא מציירים מחדש: הבחירה (גם סוג הנכס) נשארת לניסיון נוסף
+    if (savePfAreas && !areasFailed) renderMarketChoices(serviceMarkets);
     document.getElementById('pfCredentials').value = saved.credentials || '';
     renderSpecialtyChoices(saved.specialties);
     renderHeaderAvatar(currentAgent);
