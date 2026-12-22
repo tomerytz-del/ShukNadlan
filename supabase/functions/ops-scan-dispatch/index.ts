@@ -9,7 +9,7 @@
 // ה-workflow מונע שתי סריקות חופפות.
 //
 // ה-cron (‏:40) קורא רק כשהסריקה המלאה של GitHub מאותו מחזור (‏:10) עוד לא
-// הסתיימה - התנאי והנימוק במיגרציה 20280521090000.
+// הסתיימה - התנאי והנימוק במיגרציה 20280521110000.
 //
 // נקראת מ-pg_cron (x-alert-cron-secret) או ידנית (service role). verify_jwt = false,
 // ולכן האימות כאן: authorizeInternalCaller, fail-closed. הטוקן ל-GitHub הוא
