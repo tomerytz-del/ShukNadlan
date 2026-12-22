@@ -8,7 +8,7 @@
 // ההפרש מהפייתון (הקטנה בדפדפן ולא Lanczos) נמדד על 7 חדרים: עד 3 נקודות, תמיד כלפי מטה.
 //
 // נטען בדף כ-script ומגדיר:
-//   window.lineBase(key, rawSrc, doors) - קצוות הגולמית, מורחבים, ומפות האזורים החלקים, נשמרים בדף תחת key
+//   window.lineBase(key, rawSrc, doors, rails) - קצוות הגולמית, מורחבים, ומפות האזורים החלקים, נשמרים בדף תחת key
 //   window.lineScore(key, outSrc)  -> {score: 0 עד 1, view, door: פיקסלים} מול הבסיס שנשמר (הנוף והפתחים - למטה)
 //   window.lineDrop(key)           - שחרור הבסיס כשהנקודה הוכרעה
 (function () {
@@ -215,11 +215,25 @@
     return { view: largest(morph(morph(m, 1, false), 1, true)), door: doorScore(base.calm, sd, base.doors) };
   }
 
+  // מסמן ב-m (W×H) את המלבנים {yaw, half, top, bot} במעלות, באותה המרה כמו doorScore. התפר (yaw ±180) נעטף
+  function markBoxes(m, boxes) {
+    (boxes || []).forEach(function (b) {
+      var x0 = Math.floor((b.yaw - b.half + 180) / 360 * W), x1 = Math.ceil((b.yaw + b.half + 180) / 360 * W),
+        y0 = Math.max(0, Math.floor((90 - b.top) / 180 * H)), y1 = Math.min(H, Math.ceil((90 - b.bot) / 180 * H));
+      for (var x = x0; x <= x1; x++) {
+        var xx = ((x % W) + W) % W;
+        for (var y = y0; y < y1; y++) m[y * W + xx] = 1;
+      }
+    });
+    return m;
+  }
+
   var bases = {};
   // doors: הפתחים לחללים סגורים, מהמודל (רשות; בלי - door תמיד 0)
-  window.lineBase = async function (key, rawSrc, doors) {
+  // rails: במרפסת, הרצועה שמעבר למעקה (railWindows ב-_shared/pano-upgrade.ts; רשות). מוחרגת מ-score כמו השמיים
+  window.lineBase = async function (key, rawSrc, doors, rails) {
     var img = await load(rawSrc);
-    bases[key] = Object.assign({ edges: dilate(edges(img), 4), sky: bluish(pixels(img, W, H)), doors: doors || [] },
+    bases[key] = Object.assign({ edges: dilate(edges(img), 4), sky: markBoxes(bluish(pixels(img, W, H)), rails), doors: doors || [] },
       rawMasks(pixels(img, VW, VH)));
   };
   // -> {score: חלק הקווים שיש להם מקור, מחוץ למה שהיה שמיים ברינדור, view: גודל האזור שהומצא על משטח חלק, door: מרקם חדש בפתח לחלל סגור;

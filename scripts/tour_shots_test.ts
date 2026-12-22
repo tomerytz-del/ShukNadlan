@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { planShots, roomKind, yawTo } from "../supabase/functions/_shared/tour-shots.ts";
-import { doorWindows, promptFor, roomNotes, roomOf, viewChecked } from "../supabase/functions/_shared/pano-upgrade.ts";
+import { doorWindows, promptFor, railWindows, roomNotes, roomOf, viewChecked } from "../supabase/functions/_shared/pano-upgrade.ts";
 import type { PlanModel } from "../supabase/functions/_shared/plan-model.ts";
 
 let passed = 0;
@@ -383,4 +383,23 @@ test("מרפסת עם מעקה מעבר לדלת: הנוף מותר מעבר ל�
   ];
   const n = roomNotes(shots[0] as any, shots as any);
   assert.match(n, /apartment balcony \(it is open-air with a railing along its open edge; the outside view is beyond that railing\)/);
+});
+
+test("railWindows: הרצועה שמעבר למעקה, רק במרפסת ורק מעקה שאין קיר לפניו (ריצה 15)", () => {
+  const rail = { t: "rail" as const, h: 0, a: 0, b: 200 };
+  // מעקה 100 ס"מ מצפון לנקודה: מהאופק (1.5 מעלות מעליו) עד הרצפה שלרגליו
+  const w = railWindows({ id: "balcony", x: 100, y: 100 }, [rail], 1);
+  assert.ok(w.length > 10);
+  const mid = w.find((r) => Math.abs(r.yaw) < 1)!;
+  assert.equal(mid.top, 1.5);
+  assert.equal(mid.bot, Math.round((-Math.atan(148 / 100) * 180 / Math.PI - 1.5) * 10) / 10);
+  assert.ok(w.some((r) => r.yaw < -30) && w.some((r) => r.yaw > 30));
+  // לא במרפסת: אין החרגה, גם כשרואים מעקה
+  assert.deepEqual(railWindows({ id: "living", x: 100, y: 100 }, [rail], 1), []);
+  // קיר בין הנקודה למעקה: אין החרגה (מרפסת השירות של דירה 19)
+  const wall = { t: "ext" as const, h: 50, a: -500, b: 700 };
+  assert.deepEqual(railWindows({ id: "service", x: 100, y: 100 }, [rail, wall], 1), []);
+  // מעקה שנשען על קיר בקצה אינו נחסם בקיר הזה
+  const side = { t: "ext" as const, v: 0, a: 0, b: 300 };
+  assert.equal(railWindows({ id: "balcony", x: 100, y: 100 }, [rail, side], 1).length, w.length);
 });
