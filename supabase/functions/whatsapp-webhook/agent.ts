@@ -13142,6 +13142,7 @@ export async function runAgentTurn(opts: {
 
     if ((response.stop_reason as string) === "refusal") {
       finalText = "מצטערת, לא הצלחתי לטפל בבקשה הזו. אפשר לנסח אותה אחרת?";
+      onText?.(finalText);
       break;
     }
 
@@ -13219,11 +13220,15 @@ export async function runAgentTurn(opts: {
     messages.push({ role: "user", content: results });
   }
 
+  // שיחה חיה: הקריאה האחרונה לא אמרה דבר, ומה שנשאר הוא "רגע, בודקת" מלפני הכלי
+  const silentEnd = !!onText && !spoken;
+  if (silentEnd) finalText = "";
   if (!finalText) {
     finalText = "לא הצלחתי להשלים את הפעולה. אפשר לנסות שוב או לפנות לדשבורד.";
   } else if (!finalText.startsWith("לא הצלחתי") && !finalText.startsWith("מצטערת")) {
     finalText = shapeAgentReply(finalText, { userText: userSummary, history: conv.history, toolAsks });
   }
+  if (silentEnd) onText!(finalText);
 
   // ההיסטוריה נשמרת כטקסט בלבד — בלי בלוקי הכלים ובלי התמונות. זה מספיק
   // כדי לפתור התייחסויות ("תוסיף לזה מרפסת"), ומונע היסטוריה שגדלה בלי גבול

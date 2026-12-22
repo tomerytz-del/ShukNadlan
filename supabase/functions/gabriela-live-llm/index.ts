@@ -40,8 +40,8 @@ const LIVE_DENIED = "בשיחה הזו אפשר רק לבדוק ולקרוא. י
 const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון, והתשובה מוקראת תוך כדי כתיבה.** " +
   "לענות במשפט אחד עד שלושה, כמו שמדברים: בלי רשימות, כוכביות, אימוג'י, סוגריים, קישורים או מספרי טלפון. " +
   "יש הרבה תוצאות - לומר כמה, להזכיר שתיים ולשאול אם להמשיך. " +
-  "לפני קריאה לכלי - משפט קצר אחד כמו \"רגע, בודקת\". " +
-  "בלי לוכסן בין מילים (\"הלקוח/ה\"). הטקסט של הסוכן/ת הוא תמלול: שם או רחוב שנשמע משובש - לשאול ולא לנחש. " +
+  'לפני קריאה לכלי - משפט קצר אחד כמו "רגע, בודקת". ' +
+  'בלי לוכסן בין מילים ("הלקוח/ה"). הטקסט של הסוכן/ת הוא תמלול: שם או רחוב שנשמע משובש - לשאול ולא לנחש. ' +
   "בשיחה הזו אפשר רק לבדוק ולקרוא, לא לשמור ולא לשלוח.";
 
 const json = (body: unknown, status: number) =>
@@ -58,7 +58,6 @@ Deno.serve(async (req: Request) => {
 
   const body = await req.json().catch(() => null);
   const { history, userText } = splitMessages(body?.messages);
-  if (!userText) return json({ error: "empty_turn" }, 400);
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const { data: agent, error } = await supabase.from("agency_members")
@@ -98,26 +97,26 @@ Deno.serve(async (req: Request) => {
       const sentences = new SentenceBuffer(say);
       let outcome = "ok";
       try {
-        const answer = await runAgentTurn({
-          supabase,
-          agent: agent as AgentRow,
-          conv,
-          userContent: [{ type: "text", text: userText }],
-          userSummary: userText,
-          allowedTools: LIVE_TOOLS,
-          deniedToolMessage: LIVE_DENIED,
-          signal: abort.signal,
-          timing,
-          model: GABRIELA_SONNET,
-          effort: "low",
-          onText: (delta) => sentences.push(delta),
-        });
-        sentences.flush();
-        // סירוב או תור ריק: הנוסח נקבע אחרי הזרימה, ולכן לא יצא בה
-        if (firstMs === null) {
-          sentences.push(answer);
-          sentences.flush();
+        // שתיקה: ElevenLabs מבקשת תור בלי משפט חדש. שגיאה כאן הייתה מנתקת את השיחה
+        if (!userText) {
+          sentences.push("אני כאן, אפשר להמשיך.");
+        } else {
+          await runAgentTurn({
+            supabase,
+            agent: agent as AgentRow,
+            conv,
+            userContent: [{ type: "text", text: userText }],
+            userSummary: userText,
+            allowedTools: LIVE_TOOLS,
+            deniedToolMessage: LIVE_DENIED,
+            signal: abort.signal,
+            timing,
+            model: GABRIELA_SONNET,
+            effort: "low",
+            onText: (delta) => sentences.push(delta),
+          });
         }
+        sentences.flush();
       } catch (err) {
         outcome = hungUp ? "interrupted" : abort.signal.aborted ? "timeout" : "error";
         if (!hungUp) {
