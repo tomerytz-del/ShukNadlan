@@ -22,24 +22,39 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_out jsonb;
+  v_agency jsonb;
+  v_props  jsonb;
+  v_by_agent jsonb;
 begin
   if not public.current_is_platform_admin() then
     raise exception 'not_platform_admin' using errcode = '42501';
   end if;
-  if not exists (select 1 from public.agencies where id = p_agency_id) then
+
+  select jsonb_build_object(
+           'name', a.name, 'slug', a.slug, 'city', c.name,
+           'created_at', a.created_at, 'is_demo', coalesce(a.is_demo, false),
+           'live', public.agency_is_live(a.id))
+    into v_agency
+    from public.agencies a
+    left join public.cities c on c.id = a.city_id
+   where a.id = p_agency_id;
+  if v_agency is null then
     return null;
   end if;
 
-  select jsonb_build_object(
-    'agency', (
-      select jsonb_build_object(
-               'name', a.name, 'slug', a.slug, 'city', c.name,
-               'created_at', a.created_at, 'is_demo', coalesce(a.is_demo, false),
-               'live', public.agency_is_live(a.id))
-        from public.agencies a
-        left join public.cities c on c.id = a.city_id
-       where a.id = p_agency_id),
+  -- נכסי המשרד בקריאה אחת: הסיכום למשרד, ומודעות פעילות לכל סוכן/ת
+  select jsonb_build_object('active', coalesce(sum(n_active), 0), 'total', coalesce(sum(n_total), 0)),
+         coalesce(jsonb_object_agg(agent_id, n_active) filter (where agent_id is not null), '{}'::jsonb)
+    into v_props, v_by_agent
+    from (select p.agent_id,
+                 count(*) filter (where p.status = 'active') as n_active,
+                 count(*) as n_total
+            from public.properties p
+           where p.agency_id = p_agency_id
+           group by p.agent_id) t;
+
+  return jsonb_build_object(
+    'agency', v_agency,
     -- מנהלים קודם, ואחר כך לפי ותק במשרד
     'agents', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -49,23 +64,16 @@ begin
                'joined_at', m.created_at, 'last_login_at', u.last_sign_in_at,
                'onboarding_done', m.onboarding_done_at is not null,
                'stage', s.stage,
-               'active_listings', (select count(*) from public.properties p
-                                    where p.agent_id = m.id and p.status = 'active'))
+               'active_listings', coalesce((v_by_agent ->> m.id::text)::int, 0))
              order by (m.role = 'manager') desc, m.created_at)
         from public.agency_members m
         left join auth.users u on u.id = m.user_id
         left join public.csm_agent_stage s on s.agent_id = m.id
        where m.agency_id = p_agency_id and m.active and m.released_at is null), '[]'::jsonb),
-    'properties', (
-      select jsonb_build_object('active', count(*) filter (where p.status = 'active'), 'total', count(*))
-        from public.properties p
-       where p.agency_id = p_agency_id),
+    'properties', v_props,
     'leads_30d', (
       select count(*) from public.leads l
-       where l.agency_id = p_agency_id and l.created_at > now() - interval '30 days')
-  ) into v_out;
-
-  return v_out;
+       where l.agency_id = p_agency_id and l.created_at > now() - interval '30 days'));
 end;
 $$;
 
