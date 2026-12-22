@@ -30,7 +30,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const GOTO_RE = /^(acc|dashPanel)[A-Za-z0-9]{1,40}$/;
 const SPECIAL_GOTO = new Set(["adminOps", "license", "adminHome", "bell", "cma", "cmaAddress"]);
 const PARAMS = new Set([
-  "goto", "client", "property", "lead", "focus", "agenda", "agreement", "review",
+  "goto", "client", "property", "lead", "focus", "agenda", "agreement", "review", "card",
   "filter", "status", "import", "tab", "demand", "plan_city", "plan_street", "plan_num", "plan_gush", "plan_helka",
   "wc", "wt",
 ]);

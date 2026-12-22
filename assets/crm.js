@@ -3465,6 +3465,7 @@ function handleGotoParam(){
   const agendaId = params.get('agenda');
   const agreementId = params.get('agreement');
   const reviewId = params.get('review');
+  const cardId = params.get('card');
   const filter = params.get('filter');
   const status = params.get('status');
   const importJob = params.get('import');
@@ -3476,7 +3477,7 @@ function handleGotoParam(){
     .reduce((o, k) => { o[k] = (params.get(k) || '').slice(0, 80); return o; }, {});
 
   if (window.history && window.history.replaceState){
-    ['goto', 'client', 'property', 'lead', 'focus', 'agenda', 'agreement', 'review', 'filter', 'status', 'import', 'tab', 'demand', 'mortgage',
+    ['goto', 'client', 'property', 'lead', 'focus', 'agenda', 'agreement', 'review', 'card', 'filter', 'status', 'import', 'tab', 'demand', 'mortgage',
      'plan_city', 'plan_street', 'plan_num', 'plan_gush', 'plan_helka', 'wc', 'wt']
       .forEach(k => params.delete(k));
     const search = params.toString();
@@ -3534,6 +3535,7 @@ function handleGotoParam(){
   if (raw === 'accSharedWithMe' && propertyId) openSharedFromParam(propertyId);
   if (raw === 'accAgreements' && agreementId) openAgreementFromParam(agreementId);
   if (raw === 'accReviews' && reviewId) openReviewFromParam(reviewId);
+  if (raw === 'accProfessionals' && cardId) openProCardFromParam(cardId);
   if (raw === 'accAgenda' && UUID_PARAM_RE.test(agendaId || '')) agendaFocus(agendaId);
   if (raw === 'accPlanning') runPlanningFromParam(planQ);
   // ‏lead_prefs_default (notification-push, itemPath): חלק העדפות הלידים מקופל
@@ -3821,6 +3823,9 @@ function openStoredActionPath(path){
 
 function openNotificationTarget(n){
   if (openStoredActionPath(n.action_path)) return true;
+  // התראות על בעלי מקצוע שנכתבו לפני שהן נשאו action_path (22.12.2026)
+  if (n.type === 'platform_signup' && /^בעל\/ת מקצוע/.test(n.title || ''))
+    return openStoredActionPath('/crm?goto=accProfessionals');
   const clientId = n.related_client_id;
   const go = (acc, open) => {
     if (!navAccVisible(accAliasTarget(acc))) return false;
@@ -4458,7 +4463,7 @@ async function loadRssSourcesAdmin(){
     }
 
     const actions = document.createElement('div');
-    actions.style.cssText = 'display:flex;gap:8px;margin-top:8px';
+    actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:8px';
 
     const toggleBtn = document.createElement('button');
     toggleBtn.type = 'button';
@@ -8445,6 +8450,30 @@ function proPill(text, css){
   return el;
 }
 
+/* ‏?goto=accProfessionals&card=<id> - התראה על בעל/ת מקצוע פותחת את הכרטיסייה.
+   הרשימה נבנית מחדש בכל טעינה, לפעמים פעמיים ברצף, ולכן הסימון חוזר בכל בנייה
+   (proCardMarked) והגלילה קורית פעם אחת, אל השורה שקיימת באותו רגע. */
+let proCardMarked = null, proCardScroll = false;
+function openProCardFromParam(id){
+  if (!UUID_PARAM_RE.test(id || '')) return;
+  proCardMarked = id.toLowerCase();
+  proCardScroll = true;
+  loadProfessionalCardsAdmin();   // תמיד: ההתראה אומרת שמשהו בכרטיסייה השתנה
+}
+function revealProCard(){
+  const find = () => proCardMarked && document.querySelector('[data-pro-card="' + proCardMarked + '"]');
+  const row = find();
+  if (!row) return;
+  row.style.boxShadow = 'inset -4px 0 0 var(--teal)';
+  row.style.paddingInlineStart = '10px';
+  if (proCardScroll) setTimeout(() => {
+    const now = proCardScroll && find();
+    if (!now) return;
+    proCardScroll = false;
+    scrollToTopOf(now);
+  }, 450);
+}
+
 async function loadProfessionalCardsAdmin(){
   const listEl = document.getElementById('professionalsAdminList');
   if (!listEl) return;
@@ -8482,6 +8511,7 @@ async function loadProfessionalCardsAdmin(){
   cards.forEach(card => {
     const row = document.createElement('div');
     row.style.cssText = 'padding:10px 0;border-bottom:1px solid var(--line)';
+    row.dataset.proCard = card.id;
 
     const head = document.createElement('div');
     head.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap';
@@ -8551,7 +8581,7 @@ async function loadProfessionalCardsAdmin(){
     }
 
     const actions = document.createElement('div');
-    actions.style.cssText = 'display:flex;gap:8px;margin-top:8px';
+    actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:8px';
 
     const viewLink = document.createElement('a');
     viewLink.className = 'btn btn-ghost';
@@ -8638,6 +8668,7 @@ async function loadProfessionalCardsAdmin(){
     row.appendChild(actions);
     listEl.appendChild(row);
   });
+  revealProCard();
 }
 
 /* ---------- Lead preferences (module 2 §3 — every agent, regardless of role) ---------- */
@@ -8764,11 +8795,14 @@ const WA_PKG_KEY = 'crmWaPkg';
 function assistantWaPkg(){
   try { return localStorage.getItem(WA_PKG_KEY) || ''; } catch { return ''; }
 }
+function rememberWaPkg(pkg){
+  try { localStorage.setItem(WA_PKG_KEY, pkg); } catch {}
+}
 [['waStartBtn', 'com.whatsapp.w4b'], ['waStartAlt', 'com.whatsapp']].forEach(([id, pkg]) => {
   const el = document.getElementById(id);
   if (el) el.addEventListener('click', () => {
     if (!IS_ANDROID || el.getAttribute('href') === '#') return;
-    try { localStorage.setItem(WA_PKG_KEY, pkg); } catch {}
+    rememberWaPkg(pkg);
   });
 });
 
@@ -9007,10 +9041,43 @@ function ensurePfAreaPicker(){
   return pfAreaPicker;
 }
 
+/* ‏assets/crm-areas.js נטען בעצלתיים, ובדרך כלל אחרי הפרופיל,
+   ולכן mountAreaPickers מציירת שוב כשהקובץ מגיע. עד 22.12.2026 הכרטיס נשאר ריק.
+   **הכלל: בורר נבנה רק אחרי שהאזורים נקראו מהמסד.** בורר ריק לפני הקריאה נראה
+   כמו "אין אזורים", ושמירה שלו מוחקת אותם. */
+let pfMarketsLoaded = false;
+let pfMarketsRead = null;   // הקריאה שבדרך, כדי שפתיחת המסך לא תשלח עוד אחת
 function renderMarketChoices(selected){
-  const picker = ensurePfAreaPicker();
+  const picker = pfMarketsLoaded && ensurePfAreaPicker();
   if (!picker) return;
-  picker.set({ kind: pfPropertyScope, markets: Array.isArray(selected) ? selected : [], office: agencyAreaDefaults });
+  picker.set({ kind: pfPropertyScope, markets: selected, office: agencyAreaDefaults });
+  renderProfilePreview();   // "חסר: אזור פעילות" נקבע לפי הבורר
+}
+
+/* אזורי הסוכן/ת לפרופיל. מה שכבר ידוע (גם ב"ביטול השינויים") מצויר מיד, בלי
+   קריאה שתגיע באיחור ותדרוס בחירה. קריאה שנכשלה חוזרת בפתיחת המסך. */
+async function loadPfAreas(agent){
+  const paint = () => renderMarketChoices(agent.service_markets.length ? agent.service_markets : guessMarketsFromText(agent.service_area));
+  if (pfMarketsLoaded && Array.isArray(agent.service_markets)){ paint(); return; }
+  if (!pfMarketsRead) pfMarketsRead = Promise.all([loadAgentMarkets(agent.id), loadAgencyAreaDefaults(agent.agency_id)]);
+  const [loaded] = await pfMarketsRead;
+  pfMarketsRead = null;
+  if (!loaded){ if (!pfAreaPicker) areasLoadFailed('pfAreas'); return; }
+  agent.service_markets = loaded;
+  pfMarketsLoaded = true;
+  paint();
+}
+function areasLoadFailed(hostId){
+  const host = document.getElementById(hostId);
+  if (host) host.textContent = 'אזורי הפעילות לא נטענו. רעננו את הדף כדי לערוך אותם.';
+}
+
+/* נקראת כשפותחים את "הדף שלי" או את "דף המשרד" (prefetchSectionLibs). בורר
+   שכבר קיים לא מצויר שוב, כדי לא לדרוס בחירה שעוד לא נשמרה. */
+function mountAreaPickers(){
+  if (typeof AreaPicker === 'undefined' || !currentAgent) return;
+  if (!pfAreaPicker) loadPfAreas(currentAgent);
+  if (!brAreaPicker && currentAgent.role === 'manager') loadAgencyAreaDefaults(currentAgent.agency_id).then(renderBrAreas);
 }
 
 function selectedMarkets(){
@@ -9022,16 +9089,19 @@ function selectedMarkets(){
 /* בקשה אחת לפרופיל ולמיתוג יחד - שניהם נטענים בכניסה. אחרי שמירה במיתוג
    agencyAreaDefaults מתעדכן ישירות, ולכן הקוראים קוראים אותו ולא את התוצאה */
 let agencyAreaDefaultsLoad = null;
+let agencyAreaDefaultsOk = false;   // נקרא מהמסד. בלי זה אין בורר בדף המשרד
 function loadAgencyAreaDefaults(agencyId){
   if (!agencyId) return Promise.resolve(agencyAreaDefaults);
   if (agencyAreaDefaultsLoad && agencyAreaDefaultsLoad.id === agencyId) return agencyAreaDefaultsLoad.p;
   const p = sb.from('agencies').select('service_markets, property_scope').eq('id', agencyId).maybeSingle()
     .then(({ data, error }) => {
       if (!error && data){
+        agencyAreaDefaultsOk = true;
         agencyAreaDefaults = { kind: data.property_scope || 'all', markets: Array.isArray(data.service_markets) ? data.service_markets : [] };
       }
+      else agencyAreaDefaultsLoad = null;   // הקריאה הבאה תנסה שוב
       return agencyAreaDefaults;
-    }, () => agencyAreaDefaults);
+    }, () => { agencyAreaDefaultsLoad = null; return agencyAreaDefaults; });
   agencyAreaDefaultsLoad = { id: agencyId, p };
   return p;
 }
@@ -9071,7 +9141,7 @@ async function loadAgentMarkets(agentId){
     return Array.isArray(data?.service_markets) ? data.service_markets : [];
   }catch(e){
     console.warn('אזורי הפעילות לא נטענו:', e);
-    return [];
+    return null;   // לא []: "לא נקרא" אינו "אין אזורים"
   }
 }
 
@@ -9356,11 +9426,7 @@ function loadProfileSettings(agent){
   document.getElementById('pfGender').value = agent.gender || '';
   document.getElementById('pfBio').value = agent.bio || '';
   document.getElementById('pfYears').value = agent.years_experience == null ? '' : agent.years_experience;
-  renderMarketChoices(Array.isArray(agent.service_markets) ? agent.service_markets : []);
-  Promise.all([loadAgentMarkets(agent.id), loadAgencyAreaDefaults(agent.agency_id)]).then(([slugs]) => {
-    agent.service_markets = slugs;
-    renderMarketChoices(slugs.length ? slugs : guessMarketsFromText(agent.service_area));
-  });
+  loadPfAreas(agent);
   document.getElementById('pfCredentials').value = agent.credentials || '';
   renderSpecialtyChoices(agent.specialties);
   // slug יכול להיות ריק לסוכנים ותיקים — agent.html יודע לקבל גם id גולמי
@@ -9687,6 +9753,9 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
   // הסוכן/ת יוכל פשוט לבדוק "יש ערך?" בלי לנקות רווחים בצד שלו
   const yearsRaw = document.getElementById('pfYears').value.trim();
   const years = yearsRaw === '' ? null : parseInt(yearsRaw, 10);
+  // בלי בורר, או כשהאזורים לא נקראו מהמסד, "ריק" הוא לא בחירה: שמירה הייתה
+  // מוחקת את האזורים של הסוכן/ת בשקט, ואיתם את דפי האזור וההתראות
+  const savePfAreas = !!pfAreaPicker;
   const serviceMarkets = selectedMarkets();
   const serviceArea = marketsAreaText(serviceMarkets);
   const credentials = document.getElementById('pfCredentials').value.trim();
@@ -9771,7 +9840,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
       photo_url: profileState.photo ? profileState.photo.url : null,
       photo_position: profileState.photo ? photoPositionCss(profileState.photoPos) : null,
       years_experience: years,
-      service_area: serviceArea || null,
+      ...(savePfAreas ? { service_area: serviceArea || null } : {}),
       credentials: credentials || null,
       specialties: specialties.length ? specialties : null,
       gallery: profileState.gallery.map(g => ({ url: g.url, caption: (g.caption || '').trim() })),
@@ -9795,8 +9864,8 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
     if (error) throw error;
 
     // אזורי הפעילות - עדכון נפרד (ראו loadAgentMarkets)
-    {
-      const scope = pfAreaPicker ? pfAreaPicker.read().kind : pfPropertyScope;
+    if (savePfAreas){
+      const scope = pfAreaPicker.read().kind;
       let { error: mErr } = await sb.from('agency_members')
         .update({ service_markets: serviceMarkets, property_scope: scope }).eq('id', currentAgent.id);
       if (mErr && /property_scope/.test(mErr.message || '')){
@@ -9837,7 +9906,7 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
     document.getElementById('pfGender').value = saved.gender || '';
     document.getElementById('pfBio').value = saved.bio || '';
     document.getElementById('pfYears').value = saved.years_experience == null ? '' : saved.years_experience;
-    renderMarketChoices(saved.service_markets || serviceMarkets);
+    if (savePfAreas) renderMarketChoices(saved.service_markets || serviceMarkets);
     document.getElementById('pfCredentials').value = saved.credentials || '';
     renderSpecialtyChoices(saved.specialties);
     renderHeaderAvatar(currentAgent);
@@ -9847,7 +9916,8 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
     renderProfilePreview();
 
     feedback.style.color = 'var(--green)';
-    feedback.textContent = 'הפרטים נשמרו - דף הסוכן/ת שלך מעודכן.' + licenseNote;
+    feedback.textContent = 'הפרטים נשמרו - דף הסוכן/ת שלך מעודכן.' + licenseNote
+      + (savePfAreas ? '' : ' אזורי הפעילות לא נטענו ולכן לא השתנו - רעננו את הדף כדי לערוך אותם.');
     if (typeof pgMarkClean === 'function') pgMarkClean('pf', true);
     showToast('פרטי הסוכן/ת עודכנו');
     if (window.crmNeed) { try { await crmNeed('onboarding'); } catch (e) {} }
@@ -11963,7 +12033,7 @@ async function loadLicenseAppeals(){
               style="display:inline-block;font-size:.78rem;color:var(--teal);font-weight:600">📄 פתיחת צילום הרישיון</a>
            <div style="font-size:.68rem;color:var(--muted);margin-top:3px">הקישור תקף לעשר דקות. רענון הרשימה מייצר חדש.</div>`
         : '<div style="font-size:.74rem;color:var(--brick)">הצילום לא נטען - נסו לרענן.</div>'}
-      <div style="display:flex;gap:6px;margin-top:8px">
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
         <button type="button" class="btn btn-gold apApproveBtn" style="white-space:nowrap;font-size:.78rem">✅ אישור ופתיחת המשרד</button>
         <button type="button" class="btn btn-ghost apRejectBtn" style="white-space:nowrap;font-size:.78rem">✕ דחייה</button>
       </div>
@@ -12765,6 +12835,13 @@ function readableOn(hex){
 }
 
 let brAreaPicker = null;
+function renderBrAreas(){
+  const host = document.getElementById('brAreas');
+  if (!host || typeof AreaPicker === 'undefined') return;
+  if (!agencyAreaDefaultsOk){ areasLoadFailed('brAreas'); return; }   // בלי בורר, השמירה לא נוגעת באזורים
+  if (!brAreaPicker) brAreaPicker = AreaPicker.mount(host, { scope:'office', prefix:'brA' });
+  brAreaPicker.set({ kind: agencyAreaDefaults.kind, markets: agencyAreaDefaults.markets });
+}
 async function loadBranding(agencyId){
   const { data: agency, error } = await sb.from('agencies')
     .select('name, slug, tagline, description, address, specialties, logo_url, cover_url, colors, gallery').eq('id', agencyId).single();
@@ -12774,13 +12851,7 @@ async function loadBranding(agencyId){
   }
   // תחום ואזורי הפעילות של המשרד (assets/crm-areas.js). שאילתה נפרדת, כדי
   // שעמודה שעוד לא קיימת לא תפיל את טעינת המיתוג כולה
-  loadAgencyAreaDefaults(agencyId).then(() => {
-    const def = agencyAreaDefaults;
-    if (!brAreaPicker && typeof AreaPicker !== 'undefined' && document.getElementById('brAreas')){
-      brAreaPicker = AreaPicker.mount(document.getElementById('brAreas'), { scope:'office', prefix:'brA' });
-    }
-    if (brAreaPicker) brAreaPicker.set({ kind: def.kind, markets: def.markets });
-  });
+  loadAgencyAreaDefaults(agencyId).then(renderBrAreas);
   if (window.crmNeed && !window.Specialties) {
     try { await crmNeed('specialties'); }
     catch (e) {}
@@ -13360,7 +13431,8 @@ document.getElementById('brSaveBtn').addEventListener('click', async ()=>{
     }
     renderGalleryAdmin(); // התגית "ממתין לשמירה" יורדת מהתמונות שהועלו
     feedback.style.color = 'var(--teal)';
-    feedback.textContent = 'נשמר - דף המשרד מעודכן.';
+    feedback.textContent = 'נשמר - דף המשרד מעודכן.'
+      + (brAreaPicker ? '' : ' אזורי הפעילות לא נטענו ולכן לא השתנו - רעננו את הדף כדי לערוך אותם.');
     if (typeof pgMarkClean === 'function') pgMarkClean('br', true);
     if (window.crmNeed) { try { await crmNeed('onboarding'); } catch (e) {} }
     showToast('המיתוג של המשרד עודכן');
@@ -31182,7 +31254,7 @@ document.getElementById('agAutoSave').addEventListener('click', async ()=>{
    מחזירה אל google-calendar-callback - שמפנה לכאן עם ?gcal=<תוצאה>.
    מה שנכתב ל-Google: פגישות, סיורים וחתימות, ליומן נפרד "שוק נדל״ן".
    מה שנקרא מ-Google: פנוי/תפוס בלבד, לעוזר בוואטסאפ. ראו docs/google-calendar.md. */
-let agendaGcal = null;
+let agendaGcal;   // undefined = עוד לא נקרא מהמסד (או שהקריאה נכשלה), null = אין חיבור
 
 /* ‏**true מ-30.9.2026** - האפליקציה ב-Google אומתה ופורסמה. ‏false מסתיר את
    הכרטיס לכולם חוץ ממנהל/ת הפלטפורמה ומי שכבר מחובר/ת (כדי שיוכל/תוכל
@@ -31223,7 +31295,7 @@ async function loadGcal(){
   consumeGcalResult();
   const { data, error } = await sb.from('agent_calendar_connections').select('*')
     .eq('agent_id', currentAgent.id).maybeSingle();
-  agendaGcal = error ? null : (data || null);
+  agendaGcal = error ? undefined : (data || null);
   renderGcal();
 }
 
@@ -31235,7 +31307,7 @@ function renderGcal(){
   const acc = document.getElementById('accGcal');
   if (acc) acc.style.display = available ? '' : 'none';
   const offer = document.getElementById('agGcalOffer');
-  if (offer) offer.hidden = !available || !!(agendaGcal && agendaGcal.status === 'active');
+  if (offer) offer.hidden = !available || agendaGcal === undefined || !!(agendaGcal && agendaGcal.status === 'active');
   if (!available) return;
   accSetCount('accGcal', agendaGcal && agendaGcal.status === 'active' ? '✓' : '');
   const st = document.getElementById('agGcalStatus');
@@ -31261,6 +31333,11 @@ function renderGcal(){
     note.textContent = (c.last_error || 'החיבור ל-Google הפסיק לעבוד.') + ' הפגישות ממשיכות להתריע כרגיל, רק לא מופיעות ב-Google.';
     connect.textContent = 'חבר/י יומן מחדש';
     disconnect.hidden = false;
+  } else if (c === undefined){
+    st.textContent = 'מצב החיבור לא נטען';
+    note.textContent = 'רעננו את הדף כדי לראות אם היומן מחובר.';
+    connect.textContent = 'חיבור מחדש';
+    disconnect.hidden = true;
   } else {
     st.textContent = 'לא מחובר';
     note.textContent = 'גבריאלה מסדרת לך את הפגישות ביומן. חבר את יומן Google כדי לקבל תזכורות אוטומטיות לסיורים ' +
@@ -31722,7 +31799,10 @@ function prefetchSectionLibs(accId){
   if (accId === 'accAgreements')
     done(crmNeed('agreements')).then(() => { agrFillKindFilter(); renderAgreements(); });
   if (accId === 'accProfile') done(crmNeed('ilid'));
-  if (accId === 'accProfile' || accId === 'accBranding') done(crmNeed('specialties'));
+  if (accId === 'accProfile' || accId === 'accBranding'){
+    done(crmNeed('specialties'));
+    crmNeedThen('areas', mountAreaPickers);
+  }
 }
 
 function gotoSection(accId, focusId, opts){
@@ -36328,6 +36408,9 @@ function refreshNavCounts(){
   renderKpiInsights();
   syncQuickBadges();
   renderScreenTabs(screenTabAccs());   // המונים על לשוניות המסך
+  // אריחי "ההגדרות שלי" (מספרים, יומן Google, ארנק) מצוירים בפתיחת המסך,
+  // ולפעמים לפני שהנתון שלהם נטען
+  if (navActive === 'accPrefs' && typeof renderSettingsTiles === 'function') renderSettingsTiles();
 }
 
 /* ה-"i" בכל מדד: ההסבר איך הוא מחושב. ‏title מספיק בעכבר, ובטלפון אין
@@ -36818,21 +36901,54 @@ function navAssistants(rail){
   return box;
 }
 
-/* גבריאלה מזהה לפי המספר ששולח, ועונה לסוכנים ב-PROFESSIONAL ו-Elite. בלי
-   מספר שמור או במסלול אחר השיחה הייתה נענית ב"איני מזהה" - ולכן נפתח כרטיס
-   החיבור, שמסביר מה חסר ובאנדרואיד מציע גם את הוואטסאפ הרגיל. */
+/* "גבריאלה" פותחת שיחה, לא מסך (תומר, 22.12.2026). היא מזהה לפי המספר ששולח,
+   ועונה לסוכנים ב-PROFESSIONAL ו-Elite: רק בלי מספר שמור או במסלול אחר, שבהם
+   השיחה הייתה נענית ב"איני מזהה", נפתח כרטיס החיבור שמסביר מה חסר. */
 function openGabrielaChat(){
   const phone = currentAgent && String(currentAgent.phone || '').trim();
-  // באנדרואיד בלי בחירה קודמת - לכרטיס, שבו בוחרים ביזנס או רגיל
-  if (!phone || !assistantTierOk() || (IS_ANDROID && !assistantWaPkg())){ gotoSection('accWhatsapp'); return; }
+  if (!phone || !assistantTierOk()){ gotoSection('accWhatsapp'); return; }
   openAssistantWa('');
 }
 /* אנדרואיד - וואטסאפ ביזנס ישירות (intent:// בלשונית חדשה משאיר לשונית
    ריקה), אחרת wa.me בלשונית חדשה */
 function openAssistantWa(text){
+  if (IS_ANDROID && !assistantWaPkg()){ askAssistantWaApp(text); return; }
   const url = assistantWaUrl(text, assistantWaPkg() || undefined);
   if (IS_ANDROID) location.href = url;
   else window.open(url, '_blank', 'noopener');
+}
+/* באנדרואיד, פעם אחת במכשיר: באיזה וואטסאפ מותקן המספר הרשום. וואטסאפ הלא נכון
+   שולח ממספר שגבריאלה לא מזהה. הבחירה פותחת את השיחה מיד ונזכרת; מחליפים אותה
+   בכרטיס "גבריאלה בוואטסאפ" (waStartBtn / waStartAlt). */
+function askAssistantWaApp(text){
+  if (document.getElementById('waAppChooser')) return;
+  const phone = String((currentAgent && currentAgent.phone) || '').trim();
+  const dlg = document.createElement('dialog');
+  dlg.id = 'waAppChooser';
+  dlg.className = 'sign-chooser';
+  dlg.style.cssText = 'width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;margin:0';
+  dlg.setAttribute('aria-labelledby', 'waAppTitle');
+  const opt = (pkg, name) => '<button type="button" class="sign-chooser-opt" data-wa-pkg="' + pkg + '">'
+    + '<span class="sign-chooser-copy"><span class="sign-chooser-name">' + name + '</span></span></button>';
+  dlg.innerHTML = '<div class="sign-chooser-card">'
+    + '<div class="sign-chooser-head"><h3 id="waAppTitle">באיזה וואטסאפ המספר שלך?</h3>'
+    + '<button type="button" class="sign-chooser-x" data-wa-act="close" aria-label="סגירה">×</button></div>'
+    + '<p class="sign-chooser-hint" style="margin:0">גבריאלה מזהה אותך לפי המספר <b dir="ltr">' + escapeHtml(phone) + '</b>. שואלים פעם אחת.</p>'
+    + opt('com.whatsapp', 'וואטסאפ רגיל') + opt('com.whatsapp.w4b', 'וואטסאפ ביזנס')
+    + '<button type="button" class="sign-chooser-all" data-wa-act="phone">זה לא המספר שלי - לעדכון</button></div>';
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', e => {
+    const pick = e.target.closest('[data-wa-pkg]');
+    const act = e.target.closest('[data-wa-act]');
+    if (!pick && !act && e.target !== dlg) return;
+    dlg.close();
+    if (pick){
+      rememberWaPkg(pick.dataset.waPkg);
+      location.href = assistantWaUrl(text, pick.dataset.waPkg);
+    } else if (act && act.dataset.waAct === 'phone') gotoSection('accWhatsapp', 'waPhone');
+  });
+  document.body.appendChild(dlg);
+  dlg.showModal();
 }
 document.addEventListener('click', e => {
   if (e.target.closest('[data-open-gabriela]')) openGabrielaChat();
@@ -37800,14 +37916,13 @@ function searchHelpBlock(hits, q){
     }
     sec.appendChild(item);
   });
-  // שאלה שאין לה תשובה כאן - לגבריאלה, דרך כרטיס החיבור הקיים (המסלול,
-  // המספר הרשום וקישור הוואטסאפ כבר מטופלים שם)
+  // שאלה שאין לה תשובה כאן - לשיחה עם גבריאלה (openGabrielaChat)
   if (navAccVisible('accWhatsapp')){
     const ask = document.createElement('button');
     ask.type = 'button';
     ask.className = 'srch-go';
     ask.textContent = 'לשאול את גבריאלה בוואטסאפ ←';
-    ask.addEventListener('click', ()=>{ closeSearch(); gotoSection('accWhatsapp'); });
+    ask.addEventListener('click', ()=>{ closeSearch(); openGabrielaChat(); });
     sec.appendChild(ask);
   }
   return sec;
