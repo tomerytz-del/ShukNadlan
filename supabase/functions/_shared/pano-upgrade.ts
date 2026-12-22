@@ -38,7 +38,8 @@ const ROOMS: Record<string, { name: string; look: string; outdoor?: boolean }> =
   bath: { name: "family bathroom", look: "porcelain wall tiles, matte black taps" },
   mbath: { name: "en-suite shower room", look: "porcelain wall tiles, matte black taps" },
   wc: { name: "guest toilet", look: "porcelain tiles" },
-  laundry: { name: "laundry room", look: "simple white cabinets" },
+  // בלי ארונות בתיאור: חדר כביסה ריק במודל (fx), והעובדות אומרות "השאר ריק" - שתי הוראות סותרות
+  laundry: { name: "laundry room", look: "plain off-white walls" },
   // בלי "מעקה" בתיאור: מרפסת שירות סגורה בקירות קיבלה ממנו מעקה ונוף בקיר (19.12.2026). המעקה, כשיש, מגיע מהעובדות (openings.r)
   balcony: { name: "apartment balcony", look: "the floor, walls and any railing exactly as in the render", outdoor: true },
   service: { name: "small open-air utility balcony", look: "plain walls exactly as in the render", outdoor: true },
@@ -130,11 +131,14 @@ export function roomNotes(shot: NoteShot, shots: NoteShot[]): string {
     // הקירות שם חלקים כמו ברינדור: בלי זה המודל נתן לקיר שמעבר לפתח טיח מחוספס ואור שמש, ובדיקת הפתחים (door)
     // סימנה את חדר הכביסה בשתי ריצות (103 ו-80, 20.12.2026)
     const plain = "its walls stay plain, smooth and evenly lit exactly as in the render, with no added texture, pattern, sun patch or object";
-    const what = ROOMS[kind].outdoor ? `it is enclosed by solid walls: no railing and no view, only open sky above; ${plain}` : `it has no window: only its solid walls are visible, no view; ${plain}`;
+    const what = ROOMS[kind].outdoor ? `it is enclosed by full-height solid walls: no railing, no horizon, no buildings and no landscape - through the doorway you see only its plain walls, and sky only straight up above them; ${plain}` : `it has no window: only its solid walls are visible, no view; ${plain}`;
     // חלל שמצולם מכמה נקודות (סלון עם מסדרון): מהפתח רואים רק חלק ממנו, ורשימת כל הריהוט שלו הייתה מזמינה מטבח
     // בפתח של חדר שינה. רק השם, והכלל שאחרי הרשימה
     const parted = shots.some((t) => sameSpace(t, to));
-    const notes = [parted ? "" : beyondNote(to.fx), closed ? what : ""].filter(Boolean).join("; ");
+    // מרפסת עם מעקה מעבר לדלת רגילה: זה ה"גבול הפתוח" שהכלל בראש הפרומפט מתיר בו נוף. בלי זה "פתח אינו חלון" היה מוחק אותו
+    const open = !closed && ROOMS[kind].outdoor && (to.openings.r || 0) > 0
+      ? "it is open-air with a railing along its open edge; the outside view is beyond that railing" : "";
+    const notes = [parted ? "" : beyondNote(to.fx), closed ? what : open].filter(Boolean).join("; ");
     next.push(`the ${ROOMS[kind].name}${notes ? ` (${notes})` : ""}`);
   }
   // חלל פתוח: האם יש מעקה על הגבול. בלי r (עבודה ישנה) - לא אומרים דבר
@@ -191,7 +195,11 @@ export function promptFor(shotId: string, city: string, notes = ""): string {
     "right edges seamlessly matching. Turn the plain CG render into a photorealistic, warm, inviting interior",
     `photograph: ${r.look}; keep the floor material and colour of the render, only make it real; soft natural daylight,`,
     "high-end real estate photography look.",
-    `Every window or opening to the outside shows ${VIEWS[city] ?? DEFAULT_VIEW}, clear blue sky - absolutely NO sea, NO lake, NO water.`,
+    // "כל פתח החוצה מראה נוף" חל גם על פתח אל מרפסת שירות סגורה, שמעליה רואים שמיים: חדר הכביסה קיבל בו נוף עירוני
+    // בכל הריצות, גם עם העובדות "בלי נוף" (ריצה 14, 21.12.2026). הנוף רק מבעד לחלון, להזזה או לגבול פתוח שבעובדות.
+    // בלי המילה "מעקה" כאן: מרפסת שירות סגורה קיבלה ממנה מעקה (19.12.2026, הבדיקה ב-tour_shots_test)
+    `Only through a real window or glass sliding door, or beyond an open edge that the facts below describe, the outside shows ${VIEWS[city] ?? DEFAULT_VIEW}, clear blue sky - absolutely NO sea, NO lake, NO water.`,
+    "A plain doorway is not a window: through it you see only the next space as it is in the render, never a city, a landscape or a horizon.",
     r.outdoor ? "" : "Where the render shows no ceiling, complete a plain white ceiling with recessed spot lights.",
     "Do not add or remove furniture, appliances or built-in elements, no people, no text or watermarks.",
     "STRICT: every wall area that is solid in the render stays a solid wall - do NOT add any window, glass, curtain,",
