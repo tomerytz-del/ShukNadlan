@@ -8,8 +8,8 @@
 // (workflow_dispatch). ה-schedule של GitHub נשאר כגיבוי, וה-concurrency של
 // ה-workflow מונע שתי סריקות חופפות.
 //
-// ה-cron קורא רק כשלא הסתיימה סריקה בארבע השעות האחרונות (התנאי במיגרציה
-// 20280521090000), כדי לא להוסיף סריקה כשהגיבוי כבר רץ.
+// ה-cron (‏:40) קורא רק כשהסריקה המלאה של GitHub מאותו מחזור (‏:10) עוד לא
+// הסתיימה - התנאי והנימוק במיגרציה 20280521090000.
 //
 // נקראת מ-pg_cron (x-alert-cron-secret) או ידנית (service role). verify_jwt = false,
 // ולכן האימות כאן: authorizeInternalCaller, fail-closed. הטוקן ל-GitHub הוא

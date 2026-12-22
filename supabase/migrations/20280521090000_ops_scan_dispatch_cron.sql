@@ -4,10 +4,16 @@
 -- מתוכננות, עם 13 פערים של 16 עד 29 שעות. מרכז הפיקוד מתריע על יממה בלי סריקה
 -- (20280520090000), ולכן פער כזה נראה כתקלה. ‏pg_cron רץ בזמן.
 --
--- הקריאה יוצאת רק כשלא הסתיימה סריקה בארבע השעות האחרונות: כש-GitHub כן הריץ
--- (‏:10 בכל שש שעות, וסריקה לוקחת דקות), ה-job ב-:40 מוותר. ‏ops_scans נכתבת
--- בסוף הסריקה בלבד (ops_agent/store.py), ולכן finished_at הוא הסימן הנכון.
--- סריקה כפולה אינה מזיקה: ה-concurrency של ה-workflow מעמיד אותה בתור.
+-- ה-job ב-:40 מוותר רק כשהסריקה של GitHub **מאותו מחזור** (‏:10) כבר הסתיימה,
+-- כלומר סריקה מלאה שהסתיימה ב-35 הדקות האחרונות (סריקה לוקחת כדקה ועוד הפעלה).
+-- שני דברים אינם נחשבים, כי שניהם היו מותחים את הפער בין הסריקות:
+--   * סריקה חלקית (‏workflow_dispatch עם only=...) - פחות probes מהמלאה.
+--     "מלאה" = לפחות כמו הגדולה בשבוע האחרון, כדי ש-probe חדש לא ידרוש מיגרציה.
+--   * ריצה של GitHub שיצאה באיחור של שעות ונגמרה רגע לפני :40 - חלון של ארבע
+--     שעות היה מוותר עליה, ואז, כש-GitHub מדלג גם על המחזור הבא, הפער מגיע לתשע.
+-- ‏ops_scans נכתבת בסוף הסריקה בלבד (ops_agent/store.py), ולכן finished_at.
+-- סריקה כפולה (ריצה מאוחרת של GitHub אחרי זו של pg_cron) אינה מזיקה: הממצאים
+-- לפי key, וה-concurrency של ה-workflow מעמיד אותה בתור.
 -- docs/ops-agent.md.
 do $$
 declare
@@ -31,8 +37,12 @@ begin
       body := '{}'::jsonb,
       timeout_milliseconds := 30000
     )
-    where not exists (select 1 from public.ops_scans
-                       where finished_at > now() - interval '4 hours');
+    where not exists (
+      select 1 from public.ops_scans s
+       where s.finished_at > now() - interval '35 minutes'
+         and jsonb_array_length(s.probes) >= (
+               select coalesce(max(jsonb_array_length(w.probes)), 0) from public.ops_scans w
+                where w.finished_at > now() - interval '7 days'));
   $cron$, v_url));
 end;
 $$;
