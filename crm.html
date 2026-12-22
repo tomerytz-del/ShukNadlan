@@ -7667,6 +7667,32 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .cls-reason-add{display:flex;gap:8px;flex-wrap:wrap}
   .cls-reason-add input{flex:1 1 220px;min-width:0;border:1px solid var(--nv-chip-line);border-radius:12px;padding:10px 12px;font:inherit;font-size:16px}
 
+  /* ---------- כרטיס משרד (#agcDialog, assets/crm-admin-agency.js) ---------- */
+  .agc-dialog{width:min(640px,calc(100vw - 24px))}
+  .agc-sub{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0;font-size:14px;color:var(--nv-muted)}
+  .agc-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+  .agc-tile{background:#fff;border:1px solid var(--nv-line);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+  .agc-tile b{font-size:20px;color:var(--nv-ink);font-variant-numeric:tabular-nums}
+  .agc-tile span{font-size:13px;color:var(--nv-muted)}
+  .agc-sec{display:flex;flex-direction:column;gap:8px}
+  .agc-sec .ui-h3{margin:0}
+  .agc-agent{background:#fff;border:1px solid var(--nv-line);border-radius:14px;padding:10px 14px;display:flex;flex-direction:column;gap:4px}
+  .agc-agent-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+  .agc-agent-head a{font-weight:700;color:var(--nv-ink)}
+  .agc-agent-meta{font-size:13px;color:var(--nv-muted);font-variant-numeric:tabular-nums}
+  .agc-tag{font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px;background:var(--nv-ground);color:var(--nv-ink)}
+  .agc-tag.is-bad{background:#FDECEC;color:var(--nv-urgent-ink)}
+  .agc-tag.is-ok{background:#E8F5EE;color:#1E6B45}
+  .agc-acts{display:flex;flex-wrap:wrap;gap:8px}
+  /* שם משרד שנפתח לכרטיס, בתוך שורה של מסך ניהול */
+  .agc-link{border:0;background:none;padding:0;font:inherit;font-size:14px;color:var(--nv-accent-ink);text-decoration:underline;cursor:pointer;min-height:24px}
+  .agc-link:focus-visible{outline:2px solid var(--nv-accent);outline-offset:2px}
+  /* "שמות שלא זוהו" (accAreaMisses, assets/crm-admin-inbox.js) */
+  .amiss-item{flex-direction:column;align-items:stretch;gap:6px}
+  .amiss-ctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .amiss-sel{width:auto;flex:1 1 180px}
+  .amiss-item .adm-fact-val{white-space:normal}
+
   /* ---------- "מה חדש" (#wnDialog, assets/crm-whats-new.js, docs/whats-new.md) ---------- */
   .wn-dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:0;border-radius:20px;padding:0;
     background:var(--nv-ground);box-shadow:0 24px 60px rgba(14,26,51,.25);overflow:hidden}
@@ -11101,6 +11127,20 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <div id="coachGapsList"><div class="empty-state">טוען…</div></div>
         </div>
       </details>
+      <details class="acc" id="accAreaMisses">
+        <summary>
+          <span class="acc-title">שמות שלא זוהו</span>
+          <span class="acc-count" id="accAreaMissesCount"></span>
+          <svg class="acc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </summary>
+        <div class="acc-body">
+          <p class="acc-sub">
+            שמות מקום שגולשים כתבו באתר או לגבריאלה ב-30 הימים האחרונים, ושאינם שכונה או כינוי שאנחנו מכירים - ולכן
+            החיפוש התעלם מהם. אישור ככינוי של שכונה מלמד את האתר ואת גבריאלה לזהות אותו מעכשיו.
+          </p>
+          <div id="areaMissList"><div class="empty-state">טוען…</div></div>
+        </div>
+      </details>
       <details class="acc" id="accLicenseAppeals">
         <summary>
           <span class="acc-title">ערעורי רישיון תיווך</span>
@@ -13429,6 +13469,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <!-- "מה חדש" - יומן העדכונים של המערכת (assets/crm-whats-new.js, docs/whats-new.md).
      נפתח מ"מה חדש" בתחתית סרגל הצד ומתפריט הפרופיל, ולבד כשיש עדכון שלא נראה
      או כשהמתג שבתחתיתו דלוק (wnAutoOpen ב-assets/crm.js). הרשימה נבנית ב-wnRender. -->
+<!-- כרטיס משרד אחד למנהל/ת הפלטפורמה (assets/crm-admin-agency.js, admin_agency_card).
+     נפתח מכל מקום שבו משרד מופיע בניהול: החיפוש, סוכן/ת בחיפוש, ולמה מוחקים -->
+<dialog class="ui-scope wn-dialog agc-dialog" id="agcDialog" aria-labelledby="agcTitle">
+  <div class="wn-head">
+    <h2 class="ui-h2" id="agcTitle" tabindex="-1">משרד</h2>
+    <button type="button" class="wn-close" id="agcClose" aria-label="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="wn-list agc-body" id="agcBody"><div class="empty-state">טוען…</div></div>
+</dialog>
+
 <dialog class="ui-scope wn-dialog" id="wnDialog" aria-labelledby="wnTitle">
   <div class="wn-head">
     <h2 class="ui-h2" id="wnTitle" tabindex="-1">מה חדש</h2>

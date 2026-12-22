@@ -70,7 +70,8 @@
     home: [['assets/crm-home.js', '']],
     onboarding: [['assets/crm-onboarding.js', '']],
     csm: [['assets/crm-csm.js', ''], ['assets/csm-prospecting.js', '']],
-    adminInbox: [['assets/crm-admin-inbox.js', '']],
+    // כרטיס המשרד יושב באותה קבוצה: מנהל/ת פלטפורמה בלבד, ונפתח מהחיפוש ומהתורים
+    adminInbox: [['assets/crm-admin-inbox.js', ''], ['assets/crm-admin-agency.js', '']],
     command: [['assets/crm-command-center.js', '']],
     growth: [['assets/crm-growth.js', '']],
     budget: [['assets/crm-budget.js', '']],
@@ -155,6 +156,7 @@
     accExtExcl: ['properties'],
     accCoachGaps: ['coach'],
     accAdminInbox: ['adminInbox'],
+    accAreaMisses: ['adminInbox'],
     accPlatformNews: ['command'],
     accTeams: ['teams'],
     accBudget: ['budget'],
