@@ -102,8 +102,15 @@ def _rls(ctx) -> Iterator[Finding]:
 # ‏`update <טבלה> [כינוי] set`. ‏`for update of x` הוא נעילה, ו-`do update set`
 # הוא חלק מ-insert שכבר נספר - שניהם אינם נתפסים כטבלה.
 _UPDATE = re.compile(
-    r"\bupdate\s+(?:only\s+)?(?:\"?public\"?\.)?\"?(?!set\b)([\w.]+)\"?"
-    r"(?:\s+(?:as\s+)?(?!set\b)\w+)?\s+set\b", re.I)
+    r"\bupdate\s+(?:only\s+)?(?!\"?(?:set|of)\b)([\w.\"]+)"
+    r"(?:\s+(?:as\s+)?(?!set\b)\"?\w+\"?)?\s+set\b", re.I)
+
+
+def _updated_tables(body: str) -> set:
+    """הטבלאות שהגוף מעדכן. סכימה שאינה public נשארת בשם (`auth.users`)."""
+    code = re.sub(r"/\*.*?\*/|--[^\n]*", " ", body, flags=re.S)
+    return {m.group(1).replace('"', "").lower().removeprefix("public.")
+            for m in _UPDATE.finditer(code)}
 
 
 def _anon_rpc(ctx) -> Iterator[Finding]:
@@ -155,7 +162,7 @@ def _anon_rpc(ctx) -> Iterator[Finding]:
         writes = bool(re.search(
             r"\b(insert\s+into|delete\s+from|truncate|"
             r"perform\s+set_config|grant\s|revoke\s)\b", body, re.I)
-            or _UPDATE.search(body))
+            or _updated_tables(body))
 
         # פומבית בכוונה (‏`PUBLIC_RPC`) - אבל רק כל עוד היא קוראת בלבד.
         if row["name"] in PUBLIC_RPC and not writes:
@@ -169,7 +176,7 @@ def _anon_rpc(ctx) -> Iterator[Finding]:
             targets = {m.group(1).lower() for m in re.finditer(
                 r"\b(?:insert\s+into|delete\s+from)\s+(?:only\s+)?"
                 r"(?:public\.)?\"?(\w+)", body, re.I)}
-            targets |= {m.group(1).lower() for m in _UPDATE.finditer(body)}
+            targets |= _updated_tables(body)
             dangerous = re.search(r"\b(truncate|perform\s+set_config|grant\s|revoke\s)\b",
                                   body, re.I)
             if targets and targets <= allowed and not dangerous:

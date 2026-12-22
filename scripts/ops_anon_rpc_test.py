@@ -98,6 +98,12 @@ found = run(("record_link_click", CLICK + " update public.properties set x = 1;"
 check("כותבת בכוונה וגם לטבלה שלא הוצהרה - גבוה",
       found == {("anon_secdef_unguarded", "record_link_click", "high")}, found)
 
+for sql in ('update "auth"."users" set x = 1', 'update public.t "p" set x = 1',
+            "update public.t -- הערה\n set x = 1", "update auth.link_clicks set x = 1"):
+    found = run(("record_link_click", CLICK + " " + sql + ";"))
+    check("עדכון לא מוצהר (%s) - גבוה" % " ".join(sql.split()),
+          found == {("anon_secdef_unguarded", "record_link_click", "high")}, found)
+
 found = run(("record_link_click", CLICK + " grant select on public.x to anon;"))
 check("כותבת בכוונה ומשנה הרשאות - גבוה",
       found == {("anon_secdef_unguarded", "record_link_click", "high")}, found)
