@@ -5,7 +5,8 @@
 -- אחרים - שני מסכים עם שתי תשובות. ומרכז הפיקוד לא בדק אם הסוכן עצמו רץ, ולכן
 -- היה יכול להציג "הכל תקין" כשהסורק מת. מעכשיו:
 --   1. ‏_ops_last_scan() - הסריקה האחרונה, פעם אחת, לשתי הפונקציות.
---   2. ‏platform_ops_report - ה-scan ממנה (התוצאה זהה).
+--   2. ‏platform_ops_report - ה-scan ממנה (התוצאה זהה), ו-search_path ריק כמו
+--      שתי האחרות (השמות בגוף מלאים).
 --   3. ‏admin_command_center - health = ממצאים, שלושת הדחופים והסריקה האחרונה.
 --      בלי cron_failed_24h, markets_oldest_hours, markets_errors ו-news_last_at.
 --      האתר עולה לפני המיגרציה ומסתדר גם עם הצורה הישנה (crm-command-center.js),
@@ -45,14 +46,14 @@ returns jsonb
 language plpgsql
 stable
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   v_days integer;
   v_from timestamptz;
   v_out  jsonb;
 begin
-  if not current_is_platform_admin() then
+  if not public.current_is_platform_admin() then
     raise exception 'הדוח פתוח למנהל/ת פלטפורמה בלבד' using errcode = '42501';
   end if;
 
@@ -77,11 +78,11 @@ begin
                'info',     count(*) filter (where severity = 'info'),
                'open',     count(*),
                'new',      count(*) filter (where first_seen > now() - interval '48 hours'),
-               'muted',    (select count(*) from ops_findings
+               'muted',    (select count(*) from public.ops_findings
                              where resolved_at is null
                                and muted_until is not null
                                and muted_until > now()))
-        from ops_findings
+        from public.ops_findings
        where resolved_at is null
          and (muted_until is null or muted_until <= now())
     ),
@@ -96,7 +97,7 @@ begin
                  min(case severity when 'critical' then 1 when 'high' then 2
                                    when 'medium'   then 3 when 'low'  then 4
                                    else 5 end)                     as rank
-            from ops_findings
+            from public.ops_findings
            where resolved_at is null
              and (muted_until is null or muted_until <= now())
            group by area
@@ -141,7 +142,7 @@ begin
                                when 'medium'   then 3 when 'low'  then 4
                                else 5 end as rank,
                  last_seen
-            from ops_findings
+            from public.ops_findings
            where resolved_at is null
            order by rank, last_seen desc
            limit 200
@@ -159,7 +160,7 @@ begin
                    'lasted_days', greatest(0, round(
                      extract(epoch from (resolved_at - first_seen)) / 86400))
                  ) as r, resolved_at
-            from ops_findings
+            from public.ops_findings
            where resolved_at is not null
              and resolved_at >= v_from
            order by resolved_at desc
@@ -173,9 +174,9 @@ begin
       select coalesce(jsonb_agg(d order by d.day), '[]'::jsonb)
         from (
           select to_char(day, 'YYYY-MM-DD') as day,
-                 (select count(*) from ops_findings f
+                 (select count(*) from public.ops_findings f
                    where date_trunc('day', f.first_seen) = day)   as opened,
-                 (select count(*) from ops_findings f
+                 (select count(*) from public.ops_findings f
                    where date_trunc('day', f.resolved_at) = day)  as resolved
             from generate_series(date_trunc('day', v_from),
                                  date_trunc('day', now()),
