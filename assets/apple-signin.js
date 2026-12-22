@@ -1,8 +1,8 @@
 /* התחברות עם Apple דרך Supabase Auth.
-   הכפתור לא נוסף כל עוד הדגל false, כדי שדף הכניסה לא יישבר לפני שיש
-   Services ID ומפתח בחשבון המפתחים. אחרי ההגדרה (docs/native-apps.md)
-   משנים את השורה הבאה ל-true. */
-window.SHUK_APPLE_SIGNIN = false;
+   דלוק מ-22.12.2026, אחרי שהספק הוגדר ב-Apple וב-Supabase ונבדק בכניסה אמיתית.
+   ‏false מסתיר שוב את הכפתור ואת הקישור בדף פתיחת המשרד, בלי שום שינוי אחר
+   (למשל אם הסוד ב-Supabase פג ועוד לא הוחלף - docs/native-apps.md). */
+window.SHUK_APPLE_SIGNIN = true;
 
 (function () {
   if (window.SHUK_APPLE_SIGNIN !== true) return;
