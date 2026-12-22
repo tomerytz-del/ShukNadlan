@@ -15,6 +15,11 @@ on:
       - "scripts/pending_invite_test.ts"
       - "supabase/functions/_shared/invite-token.ts"
       - "scripts/invite_token_test.ts"
+      - "supabase/functions/_shared/phone-signin.ts"
+      - "supabase/functions/phone-signin/index.ts"
+      - "supabase/functions/platform-mail/index.ts"
+      - "supabase/functions/whatsapp-webhook/index.ts"
+      - "scripts/phone_signin_test.ts"
       - "supabase/migrations/20280429090000_agency_invites_status_and_token_cleanup.sql"
       - ".github/workflows/team_invite.yml"
   push:
@@ -32,6 +37,11 @@ on:
       - "scripts/pending_invite_test.ts"
       - "supabase/functions/_shared/invite-token.ts"
       - "scripts/invite_token_test.ts"
+      - "supabase/functions/_shared/phone-signin.ts"
+      - "supabase/functions/phone-signin/index.ts"
+      - "supabase/functions/platform-mail/index.ts"
+      - "supabase/functions/whatsapp-webhook/index.ts"
+      - "scripts/phone_signin_test.ts"
       - "supabase/migrations/20280429090000_agency_invites_status_and_token_cleanup.sql"
       - ".github/workflows/team_invite.yml"
   workflow_dispatch:
@@ -55,3 +65,5 @@ jobs:
         run: node --experimental-strip-types scripts/pending_invite_test.ts
       - name: אסימון ההזמנה - hash, 7 ימים, התאמת כתובת
         run: node --experimental-strip-types scripts/invite_token_test.ts
+      - name: כניסה עם הנייד - כתובת פנימית, מכשיר, הודעה וכפתורים
+        run: node --experimental-strip-types scripts/phone_signin_test.ts

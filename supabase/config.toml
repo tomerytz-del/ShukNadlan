@@ -260,6 +260,9 @@ verify_jwt = true
 [functions.join-agency]
 verify_jwt = true
 
+[functions.phone-signin]
+verify_jwt = false          # כניסה ל-CRM עם הנייד: מי שקורא/ת עוד לא מחובר/ת. ההרשאה היא הסוד שנוצר ב-start ונשאר בדפדפן (במסד רק ה-hash), ואישור "זה אני" מהנייד שבכרטיס. מגבלות קצב (20 ל-IP בשעה, 5 לנייד) וזכאות במסד; 401 על סוד שלא נמצא, 429 על הצפה
+
 [functions.release-team-member]
 verify_jwt = true
 

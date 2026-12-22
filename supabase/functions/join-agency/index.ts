@@ -16,6 +16,7 @@ import { ilikeNarrow, sameEmailRows } from "../_shared/pending-invite.ts";
 import { classifyInvite, hashInviteToken, type InviteVerdict } from "../_shared/invite-token.ts";
 import { agencyName } from "../_shared/agency-lookup.ts";
 import { newOtpCode } from "../_shared/otp-code.ts";
+import { isInternalEmail } from "../_shared/phone-signin.ts";
 
 /** מאיזה פתח נפתחה בקשת שיוך - נשמר ב-`agency_member_claims.via`. */
 type ClaimVia = "license" | "invite_mismatch";
@@ -112,7 +113,10 @@ Deno.serve(async (req: Request) => {
   if (mfa) return json({ error: mfa.error }, mfa.status);
 
   const user = userData.user;
-  const userEmail = normEmail(user.email);
+  // חשבון שנפתח בכניסה עם הנייד נושא כתובת פנימית (`m-<id>@users.shuknadlan.co.il`),
+  // שאינה מייל של אף אחד. מבחינת השיוך הוא "בלי מייל": לא מתאים לכרטיס לפי כתובת,
+  // לא פותח בקשת שיוך בשמה, ולא נכתב על הכרטיס במקום הכתובת שהמנהל/ת הזין/ה.
+  const userEmail = isInternalEmail(user.email) ? "" : normEmail(user.email);
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
   const action = ["resolve", "claim", "decide", "cancel_claim", "claim_phone_start", "claim_phone_status", "set_tier", "license_status", "set_license"].includes(body?.action)
@@ -536,6 +540,36 @@ Deno.serve(async (req: Request) => {
       // ובסוף הבירור נפתחת בקשת שיוך למנהל/ת (שלב 3א).
       let verdict: InviteVerdict | null = null;
       let cardLicense: string | null = null;
+
+      // --- 0. נכנסו עכשיו עם הנייד לכרטיס ממתין ---
+      // הנייד שבכרטיס שלח "כניסה ל-CRM" ולחץ "זה אני", והחשבון הזה הוא שנפתח
+      // מהכניסה ההיא (‏phone_signin_join_target, שעה אחורה). ההחלטה עצמה ב-
+      // classifyInvite, עם ההוכחה מהנייד במקום השוואת הכתובת - אותן בדיקות
+      // הזמנה, אותו שער רישיון ואותו bind. בלי קישור: הכניסה עצמה מצאה את הכרטיס.
+      const { data: ptRow, error: ptErr } = await supabase
+        .rpc("phone_signin_join_target", { p_user_id: user.id }).maybeSingle();
+      const phoneTarget = ptRow as { member_id: string; invite_id: string } | null;
+      if (ptErr) console.error("phone_signin_join_target failed", ptErr.message);
+      if (phoneTarget?.member_id && phoneTarget?.invite_id) {
+        const [{ data: invite }, { data: member }] = await Promise.all([
+          supabase.from("agency_invitations")
+            .select("id, agency_id, member_id, contact, status, expires_at")
+            .eq("id", phoneTarget.invite_id).maybeSingle(),
+          supabase.from("agency_members")
+            .select("id, agency_id, user_id, released_at").eq("id", phoneTarget.member_id).maybeSingle(),
+        ]);
+        const v = classifyInvite(invite, member, userEmail, new Date(), phoneTarget.member_id);
+        if (v.kind === "bind") {
+          const gate = await profileGateResponse(v.member_id, "phone_signin");
+          if (gate) return gate;
+          const res = await bind(v.member_id, { inviteId: v.invite_id });
+          if ("blocked" in res) return json(res.blocked, 403);
+          if ("error" in res) return json({ status: "error", error: res.error, detail: (res as any).detail }, 409);
+          const promo = await joined(v.member_id);
+          return json({ status: "joined", via: "phone_signin", member_slug: res.member!.slug, promo });
+        }
+      }
+
       const token = String(body?.token || "").trim();
       if (token) {
         // ‏**חיפוש לפי hash בלבד** - במסד אין אסימון גלוי (‏_shared/invite-token.ts).

@@ -53,6 +53,19 @@ v = classifyInvite(inv(), mem(), "", now);
 check("חשבון בלי מייל = לא תואם", v.kind === "mismatch", v);
 v = classifyInvite(inv({ contact: "dana@gmail.co" }), mem(), "dana@gmail.com", now);
 check("קרוב אינו תואם (gmail.co)", v.kind === "mismatch", v);
+// כניסה עם הנייד (‏phone_signin_join_target): ההוכחה מהנייד מחליפה את השוואת הכתובת, ורק אותה
+v = classifyInvite(inv(), mem(), "", now, "m-1");
+check("נייד מוכח לכרטיס, חשבון בלי מייל: משייכים", v.kind === "bind" && v.member_id === "m-1" && v.invite_id === "inv-1", v);
+v = classifyInvite(inv(), mem(), "", now, "m-2");
+check("נייד מוכח לכרטיס אחר: לא משייכים", v.kind === "mismatch", v);
+v = classifyInvite(inv({ expires_at: "2026-12-19T09:59:59Z" }), mem(), "", now, "m-1");
+check("נייד מוכח, הזמנה שפגה: expired", v.kind === "invalid" && v.reason === "expired", v);
+v = classifyInvite(inv({ status: "revoked" }), mem(), "", now, "m-1");
+check("נייד מוכח, הזמנה שבוטלה: revoked", v.kind === "invalid" && v.reason === "revoked", v);
+v = classifyInvite(inv(), mem({ user_id: "u-9" }), "", now, "m-1");
+check("נייד מוכח, הכרטיס כבר מחובר: used", v.kind === "invalid" && v.reason === "used", v);
+v = classifyInvite(inv({ agency_id: "ag-2" }), mem(), "", now, "m-1");
+check("נייד מוכח, הזמנה ממשרד אחר: not_found", v.kind === "invalid" && v.reason === "not_found", v);
 // טוקן שבוטל
 v = classifyInvite(inv({ status: "revoked" }), null, "dana@gmail.com", now);
 check("טוקן שבוטל (והכרטיס נמחק): revoked, אין כרטיס ממתין", v.kind === "invalid" && v.reason === "revoked" && v.card_waiting === false, v);

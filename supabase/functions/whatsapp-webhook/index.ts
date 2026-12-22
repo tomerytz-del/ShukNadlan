@@ -198,6 +198,9 @@ import {
 import { stopMeetingFollowups } from "./meeting-optout-run.ts";
 import { locationBlock, locationLogLine, parseWaLocation, resolveLocationPoint } from "./location-point.ts";
 import { claimPhoneAnswer, claimPhoneMessage, claimPhoneNonce, parseClaimButton } from "./claim-phone.ts";
+import {
+  parsePhoneSigninButton, phoneSigninAnswerReply, phoneSigninCode, phoneSigninVerifyReply,
+} from "../_shared/phone-signin.ts";
 
 // ============================================================================
 // ‏Webhook של Meta WhatsApp Cloud API.
@@ -2733,6 +2736,29 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
   const claimTap = parseClaimButton(msg.type === "interactive" ? msg.interactive?.button_reply?.id : null);
   if (claimTap) {
     await reply(from, await claimPhoneAnswer(supabase, claimTap, from), null);
+    return;
+  }
+
+  // --- כניסה ל-CRM עם הנייד ("כניסה ל-CRM 482193", והכפתור) ---
+  // לפני זיהוי הסוכן/ת: מוזמן/ת עוד אינו/ה סוכן/ת מזוהה, וההודעה אסור שתגיע
+  // לגבריאלה כבקשה. מי רשאי/ת, התוקף ומגבלת הקצב - במסד (‏phone_signin_verify,
+  // ‏phone_signin_answer). ‏_shared/phone-signin.ts, ‏docs/phone-login-proposal.md.
+  const signinCode = msg.type === "text" ? phoneSigninCode(String(msg.text?.body || "")) : null;
+  if (signinCode) {
+    const { data, error } = await supabase.rpc("phone_signin_verify", { p_code: signinCode, p_from: from });
+    if (error) console.error("phone signin verify failed", error.message);
+    const r = phoneSigninVerifyReply(error ? null : data, signinCode);
+    if (r.buttons) await replyButtons(from, r.text, r.buttons, null);
+    else await reply(from, r.text, null);
+    return;
+  }
+  const signinTap = parsePhoneSigninButton(msg.type === "interactive" ? msg.interactive?.button_reply?.id : null);
+  if (signinTap) {
+    const { data, error } = await supabase.rpc("phone_signin_answer", {
+      p_code: signinTap.code, p_from: from, p_yes: signinTap.yes,
+    });
+    if (error) console.error("phone signin answer failed", error.message);
+    await reply(from, phoneSigninAnswerReply(error ? null : data), null);
     return;
   }
 
