@@ -3386,6 +3386,7 @@ function gotoLoadKeys(raw, tab){
     accLeadReports: 'adm:leadReports',
     accExtExcl: 'adm:extExcl',
     accAdminInbox: 'adm:adminInbox',
+    accAreaMisses: 'adm:areaMisses',
   };
   if (Object.prototype.hasOwnProperty.call(ADMIN_GOTO_LOADS, raw)) return [ADMIN_GOTO_LOADS[raw]];
   return [];
@@ -3407,6 +3408,7 @@ const ADMIN_LOAD_FNS = {
   'adm:leadReports': () => (typeof loadLeadReportsAdmin === 'function' ? loadLeadReportsAdmin() : crmNeedThen('leads', () => (typeof loadLeadReportsAdmin === 'function' ? loadLeadReportsAdmin() : null))),
   'adm:extExcl': () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : crmNeedThen('properties', () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : null))),
   'adm:adminInbox': () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : crmNeedThen('adminInbox', () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : null))),
+  'adm:areaMisses': () => (typeof loadAreaMisses === 'function' ? loadAreaMisses() : crmNeedThen('adminInbox', () => (typeof loadAreaMisses === 'function' ? loadAreaMisses() : null))),
 };
 
 /* יעד של תצוגת הניהול. עד 4.11.2026 הוא חיכה לכל loadDashboard (מצב העסקאות
@@ -38008,10 +38010,11 @@ function searchRow(key, r, q){
   return btn;
 }
 
-/* כרטיס המשרד נמצא בקבוצה העצלה adminInbox (assets/crm-admin-agency.js).
+/* כרטיס המשרד נמצא בקבוצה העצלה adminAgency (assets/crm-admin-agency.js).
    ‏data-agency-card="<id>" על כל שם משרד במסך ניהול פותח אותו (למשל "למה מוחקים") */
 function openAgencyCardLazy(id){
-  crmNeedThen('adminInbox', () => openAgencyCard(id));
+  if (typeof openAgencyCard === 'function') openAgencyCard(id);
+  else crmNeedThen('adminAgency', () => { if (typeof openAgencyCard === 'function') openAgencyCard(id); });
 }
 document.addEventListener('click', e => {
   const el = e.target.closest && e.target.closest('[data-agency-card]');

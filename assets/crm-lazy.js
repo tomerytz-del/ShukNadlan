@@ -70,8 +70,9 @@
     home: [['assets/crm-home.js', '']],
     onboarding: [['assets/crm-onboarding.js', '']],
     csm: [['assets/crm-csm.js', ''], ['assets/csm-prospecting.js', '']],
-    // כרטיס המשרד יושב באותה קבוצה: מנהל/ת פלטפורמה בלבד, ונפתח מהחיפוש ומהתורים
-    adminInbox: [['assets/crm-admin-inbox.js', ''], ['assets/crm-admin-agency.js', '']],
+    adminInbox: [['assets/crm-admin-inbox.js', '']],
+    // כרטיס המשרד: נפתח מהחיפוש ומכל שם משרד בניהול, לא רק מהתיבה
+    adminAgency: [['assets/crm-admin-agency.js', '']],
     command: [['assets/crm-command-center.js', '']],
     growth: [['assets/crm-growth.js', '']],
     budget: [['assets/crm-budget.js', '']],
@@ -110,6 +111,7 @@
     teams: ['ui'],
     csm: ['ui'],
     adminInbox: ['ui'],
+    adminAgency: ['ui', 'csm'],   // שלב ההטמעה של כל סוכן/ת (CSM_STAGES)
     command: ['ui', 'coach', 'adminInbox'],
     growth: ['ui'],
     budget: ['ui'],
@@ -620,7 +622,7 @@
   /* מסכי מנהל/ת הפלטפורמה: סוכן/ת רגיל/ה אינו פותח אותם לעולם, ולכן אינם נטענים
      ברקע (11.11.2026). מי שהוא מנהל/ת פלטפורמה מקבל/ת אותם דרך crmArmAdminSections
      אחרי שהדשבורד נטען, ופתיחה ישירה (crmNeed, ‏?goto=) לא הושפעה. */
-  var ADMIN_ONLY = ['csm', 'adminInbox', 'command', 'growth', 'budget', 'adsSpend', 'hoodDrafts'];
+  var ADMIN_ONLY = ['csm', 'adminInbox', 'adminAgency', 'command', 'growth', 'budget', 'adsSpend', 'hoodDrafts'];
   function crmArmSections() {
     if (crmArmSections.armed) return;
     crmArmSections.armed = true;

@@ -9,7 +9,7 @@
 -- **בלי טלפון, מייל ות.ז.** של הסוכנים: הכרטיס הוא תמונת מצב, ומי שצריך/ה
 -- ליצור קשר עושה זאת מאזור ההטמעה, שבו זה נרשם ביומן.
 --
--- ו-admin_search מחזירה מעכשיו גם agency_id לסוכנים ולנכסים, כדי שסוכן/ת
+-- ו-admin_search מחזירה מעכשיו גם agency_id לסוכנים, כדי שסוכן/ת
 -- בתוצאות יפתח/תפתח את כרטיס המשרד שלו/ה. הגוף מ-20271031230000 (זהה
 -- לפרודקשן ב-22.12.2026, md5 של prosrc), עם השדה בלבד. לא משנה סדר עמודות:
 -- הפלט הוא jsonb.
@@ -34,17 +34,16 @@ begin
   select jsonb_build_object(
     'agency', (
       select jsonb_build_object(
-               'id', a.id, 'name', a.name, 'slug', a.slug, 'city', c.name, 'address', a.address,
+               'name', a.name, 'slug', a.slug, 'city', c.name,
                'created_at', a.created_at, 'is_demo', coalesce(a.is_demo, false),
-               'live', public.agency_is_live(a.id), 'logo_url', a.logo_url,
-               'service_markets', a.service_markets)
+               'live', public.agency_is_live(a.id))
         from public.agencies a
         left join public.cities c on c.id = a.city_id
        where a.id = p_agency_id),
     -- מנהלים קודם, ואחר כך לפי ותק במשרד
     'agents', coalesce((
       select jsonb_agg(jsonb_build_object(
-               'id', m.id, 'name', m.display_name, 'slug', m.slug, 'role', m.role, 'tier', m.tier,
+               'name', m.display_name, 'slug', m.slug, 'role', m.role, 'tier', m.tier,
                'paid_until', m.paid_tier_until, 'promo_ends_at', m.promo_ends_at,
                'license_ok', public.agent_license_ok(m.license_number, m.license_status),
                'joined_at', m.created_at, 'last_login_at', u.last_sign_in_at,
@@ -123,7 +122,7 @@ begin
        and (m.display_name ilike v_like or m.slug ilike v_like)
   ),
   pr as (
-    select p.id, p.title, p.city, p.status, p.listing_number, a.name as agency, p.agency_id,
+    select p.id, p.title, p.city, p.status, p.listing_number, a.name as agency,
            coalesce(p.updated_at, p.created_at) as ts,
            coalesce(p.title ilike v_like or p.street ilike v_like or p.address ilike v_like,
                     false) as x_exact
