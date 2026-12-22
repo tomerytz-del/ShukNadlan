@@ -1,5 +1,5 @@
 import { sendPlatformEmail } from "./platform-mail-client.ts";
-import { sendWhatsappInvite, toWhatsappMsisdn } from "./whatsapp-invite.ts";
+import { sendWhatsappInvite, toWhatsappMsisdn, type WhatsappSendResult } from "./whatsapp-invite.ts";
 import { freeAgentSlug } from "./agent-slug.ts";
 import { promoMonthsText } from "./launch-promo.ts";
 import { INVITE_TTL_DAYS, inviteExpiresAt, newInviteToken } from "./invite-token.ts";
@@ -164,6 +164,8 @@ type InviteDelivery = {
   email_error: string | null;
   wa_sent: boolean;
   wa_error: string | null;
+  /** לרישום בלבד (‏stampDelivery), לא חוזר לקורא */
+  wa_message_id: string | null;
 };
 
 /**
@@ -185,20 +187,35 @@ async function sendInvite(
     sendInviteEmail(a.email, a),
     msisdn
       ? sendWhatsappInvite(msisdn, { name: a.name, agency: a.agency, url: a.url })
-      : Promise.resolve({ sent: false, error: "no_mobile" as string | null }),
+      : Promise.resolve<WhatsappSendResult>({ sent: false, error: "no_mobile" }),
   ]);
-  return { email_sent: mail.sent, email_error: mail.error, wa_sent: wa.sent, wa_error: wa.error };
+  return {
+    email_sent: mail.sent, email_error: mail.error, wa_sent: wa.sent, wa_error: wa.error,
+    wa_message_id: wa.message_id ?? null,
+  };
 }
 
-/** אותה רשומה, אותן ארבע עמודות — כדי שהרישום לא ייפרד בין שני מסלולי השליחה. */
-function deliveryStamp(d: InviteDelivery) {
+/**
+ * רישום המשלוח על שורת ההזמנה - אותה רשומה בשני מסלולי השליחה.
+ *
+ * ‏wa_message_id (‏20280518090000) הוא מה שמחבר את אירוע המסירה של Meta
+ * להזמנה ("נמסר" בלוח). הפונקציות נפרסות רק אחרי שהמיגרציות של אותו קומיט
+ * הצליחו (‏supabase_functions.yml), ולכן העמודה כבר קיימת.
+ */
+async function stampDelivery(supabase: Sb, inviteId: string, d: InviteDelivery) {
   const now = new Date().toISOString();
-  return {
+  await supabase.from("agency_invitations").update({
     sent_at: d.email_sent ? now : null,
     send_error: d.email_error,
     wa_sent_at: d.wa_sent ? now : null,
     wa_error: d.wa_error,
-  };
+    wa_message_id: d.wa_message_id,
+  }).eq("id", inviteId);
+}
+
+/** מה שחוזר לממשק על המשלוח - בלי המזהה הפנימי של Meta. */
+function deliveryReply({ wa_message_id: _, ...d }: InviteDelivery) {
+  return d;
 }
 
 // ---------------------------------------------------------------------------
@@ -228,22 +245,43 @@ export async function teamInvite(
   names: { agencyName: string; inviterName: string },
   // deno-lint-ignore no-explicit-any
   body: any,
-  action: "invite" | "resend",
+  action: "invite" | "resend" | "link",
 ): Promise<InviteResult> {
   const { agencyName, inviterName } = names;
     // -----------------------------------------------------------------------
     // שליחה מחדש — ובעיקר: **תיקון הכתובת**. זו הדרך שבה טעות הקלדה נסגרת
     // בלי לגעת במסד, וזו הסיבה שהיא כאן ולא בגרסה נפרדת "מאוחר יותר".
     // -----------------------------------------------------------------------
-    if (action === "resend") {
+    if (action === "resend" || action === "link") {
       const memberId = String(body?.member_id || "");
       if (!memberId) return json({ error: "missing_fields", required: ["member_id"] }, 400);
 
       const { data: member } = await supabase
-        .from("agency_members").select("id, agency_id, user_id, display_name, email, phone")
+        .from("agency_members").select("id, agency_id, user_id, released_at, display_name, email, phone")
         .eq("id", memberId).maybeSingle();
-      if (!member || member.agency_id !== caller.agency_id) return json({ error: "member_not_found" }, 404);
+      if (!member || member.agency_id !== caller.agency_id || member.released_at) {
+        return json({ error: "member_not_found" }, 404);
+      }
       if (member.user_id) return json({ error: "already_joined" }, 409);
+
+      // ‏"העתקת קישור" מלוח ההזמנות: קישור חדש לשליחה ידנית, **בלי לבטל** את
+      // ההזמנה שכבר יצאה - זו שבתיבה עדיין צריכה להיפתח. האסימון נשמר רק
+      // כ-hash, ולכן אין "קישור קיים" להחזיר: כל העתקה היא הזמנה נוספת בלי
+      // משלוח, שמתאחדת עם הקודמות בלוח (‏agency_invite_board).
+      if (action === "link") {
+        // העתקה קודמת שלא נשלחה (בלי שום ניסיון משלוח) מתבטלת: אחרת כל לחיצה
+        // משאירה עוד אסימון תקף לשבוע. ההזמנה שיצאה במייל/בוואטסאפ לא נוגעים בה.
+        await supabase.from("agency_invitations").update({ status: "revoked" })
+          .eq("member_id", memberId).eq("status", "pending")
+          .is("sent_at", null).is("wa_sent_at", null)
+          .is("send_error", null).is("wa_error", null);
+        const { invite, error: invErr } = await createInvitation(supabase, {
+          agency_id: caller.agency_id, member_id: memberId, invited_by: caller.id,
+          contact: normalizeEmail(member.email),
+        });
+        if (invErr || !invite) return json({ error: "db_error", detail: invErr?.message }, 500);
+        return json({ success: true, invite_url: inviteUrl(invite.token) });
+      }
 
       let email = normalizeEmail(body?.member_email) || normalizeEmail(member.email);
       if (!EMAIL_RE.test(email)) return json({ error: "invalid_email" }, 400);
@@ -265,11 +303,10 @@ export async function teamInvite(
         email, phone: member.phone || null,
         name: member.display_name || "", agency: agencyName, inviter: inviterName, url,
       });
-      await supabase.from("agency_invitations")
-        .update(deliveryStamp(delivery)).eq("id", invite.id);
+      await stampDelivery(supabase, invite.id, delivery);
 
       return json({
-        success: true, invite_url: url, email, ...delivery,
+        success: true, invite_url: url, email, ...deliveryReply(delivery),
         // אותו טלפון ששמור על הכרטיס — כדי ששליחה חוזרת תוכל לצאת בוואטסאפ
         // ישירות אליו, בדיוק כמו ההזמנה הראשונה.
         phone: member.phone || null,
@@ -375,15 +412,14 @@ export async function teamInvite(
       email: member_email, phone: member_phone,
       name: member_name, agency: agencyName, inviter: inviterName, url,
     });
-    await supabase.from("agency_invitations")
-      .update(deliveryStamp(delivery)).eq("id", invite.id);
+    await stampDelivery(supabase, invite.id, delivery);
 
     return json({
       success: true,
       member_slug: finalSlug,
       member_id: member.id,
       invite_url: url,
-      ...delivery,
+      ...deliveryReply(delivery),
       // ‏הטלפון חוזר כדי שהממשק יוכל לפתוח את ההזמנה בוואטסאפ **אל הסוכן/ת**
       // ולא אל בורר אנשי הקשר. חוזר מנורמל, שלא יישלח מה שהוקלד.
       phone: member_phone,

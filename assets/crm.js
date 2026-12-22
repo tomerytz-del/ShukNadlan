@@ -13504,13 +13504,20 @@ function showInviteResult(data, email){
   const url   = document.getElementById('inviteResultUrl');
   const acts  = document.getElementById('inviteResultActions');
 
-  const delivery = inviteDeliveryLine(data, email);
-  title.textContent = delivery.title;
-  note.textContent = delivery.ok
-    ? 'הסוכן/ת יופיע/תופיע ברשימה כ"ממתין/ה" עד לכניסה הראשונה. אפשר גם לשלוח את הקישור ישירות:'
-    : 'אפשר לשלוח את הקישור האישי ידנית, או לתקן את הכתובת ולשלוח שוב מרשימת הצוות.';
+  if (data.link_only){
+    // "העתקת קישור" מלוח ההזמנות: לא נשלח דבר, וזה לא כישלון
+    title.textContent = '📋 קישור הזמנה לשליחה ידנית';
+    note.textContent = 'ההזמנה שכבר נשלחה נשארת בתוקף. את הקישור הזה אפשר לשלוח בעצמך, והוא תקף לשבעה ימים:';
+  } else {
+    const delivery = inviteDeliveryLine(data, email);
+    title.textContent = delivery.title;
+    note.textContent = delivery.ok
+      ? 'הסוכן/ת יופיע/תופיע ברשימה כ"ממתין/ה" עד לכניסה הראשונה. אפשר גם לשלוח את הקישור ישירות:'
+      : 'אפשר לשלוח את הקישור האישי ידנית, או לתקן את הכתובת ולשלוח שוב מרשימת הצוות.';
+  }
   url.value = data.invite_url || '';
   box.style.display = 'block';
+  if (data.link_only) box.scrollIntoView({ block:'nearest', behavior:'smooth' });
 
   acts.innerHTML = '';
   addCardAction(acts, {
@@ -13585,6 +13592,114 @@ const TEAM_DEAL_KINDS = [
   { key:'commercial', label:'מסחריים' },
 ];
 
+/* שליחה מחדש של הזמנה לכרטיס ממתין - גם תיקון הכתובת. משותף לכרטיס ברשימת
+   הצוות וללוח ההזמנות שמעליה. */
+async function teamResendInvite(m, agencyId, callerId){
+  const next = prompt('כתובת האימייל לשליחת ההזמנה:', m.email || '');
+  if (next === null) return;
+  const { ok, data } = await callTeamInvite({ action:'resend', member_id:m.id, member_email:next.trim() });
+  if (!ok){ showToast(TEAM_INVITE_ERRORS[data.error] || 'השליחה נכשלה'); return; }
+  showInviteResult(data, data.email);
+  showToast(inviteDeliveryLine(data, '').ok
+    ? 'ההזמנה נשלחה מחדש'
+    : 'ההזמנה נוצרה - השליחה נכשלה, אפשר להעתיק קישור');
+  await loadTeam(agencyId, callerId);
+}
+
+/* "העתקת קישור": קישור חדש לשליחה ידנית (‏add-team-member/link). ההזמנה
+   שכבר נשלחה **אינה** מתבטלת - האסימון נשמר רק כ-hash, ולכן אין "הקישור
+   הקיים" להעתיק. ‏showInviteResult מציג את הקישור גם כשהלוח אינו מצליח
+   להעתיק (דפדפן בלי הרשאת לוח). */
+async function teamCopyInviteLink(m, btn){
+  btn.disabled = true;
+  try {
+    const { ok, data } = await callTeamInvite({ action:'link', member_id:m.id });
+    if (!ok || !data.invite_url){ showToast(TEAM_INVITE_ERRORS[data.error] || 'לא הצלחנו ליצור קישור'); return; }
+    showInviteResult({ ...data, phone:m.phone, link_only:true }, m.email || '');
+    try { await navigator.clipboard.writeText(data.invite_url); showToast('הקישור הועתק'); }
+    catch(_){ showToast('הקישור מוצג למטה - אפשר להעתיק אותו ידנית'); }
+  } finally { btn.disabled = false; }
+}
+
+/* ימים שלמים מאז (לפי שעון הדפדפן). ‏null כשאין תאריך. */
+function inviteDaysSince(ts){
+  return ts ? Math.floor((Date.now() - new Date(ts)) / 86400000) : null;
+}
+
+/* "נמסר" לפי סטטוס Meta. ‏sent לבד אינו "נמסר", ולכן אינו כאן. */
+const INVITE_WA_STEP = {
+  read:      ['נקרא בוואטסאפ', 'done'],
+  delivered: ['נמסר בוואטסאפ', 'done'],
+  failed:    ['לא נמסר בוואטסאפ', 'fail'],
+};
+
+/* ארבעת השלבים של הזמנה אחת מהלוח (‏agency_invite_board). ‏state: done / fail
+   / null (אין מה לומר - למשל וואטסאפ שלא יצא, או מייל שאין לו "נמסר"). */
+function inviteSteps(r){
+  const channels = [r.sent_at && 'מייל', r.wa_sent_at && 'וואטסאפ'].filter(Boolean);
+  const sentFail = !channels.length && (r.send_error || r.wa_error);
+  const [waLabel, waState] = INVITE_WA_STEP[r.wa_status] || ['נמסר', null];
+  return [
+    { label: channels.length ? 'נשלח (' + channels.join(' + ') + ')' : (sentFail ? 'השליחה נכשלה' : 'לא נשלח'),
+      state: channels.length ? 'done' : (sentFail ? 'fail' : null) },
+    { label: waLabel, state: waState },
+    { label: r.opened_at ? 'נפתח ' + hebDate(r.opened_at) : 'נפתח', state: r.opened_at ? 'done' : null },
+    { label: r.joined_at ? 'הצטרף/ה ' + hebDate(r.joined_at) : 'הצטרף/ה', state: r.joined_at ? 'done' : null },
+  ];
+}
+
+/* מה כדאי לעשות עכשיו - שורה אחת, רק כשיש משהו לומר. הסדר הוא העדיפות. */
+function inviteHint(r){
+  if (r.joined_at) return null;
+  if (r.expires_at && new Date(r.expires_at) <= new Date())
+    return { warn:true, text:'תוקף הקישור פג. "שליחה מחדש" שולחת קישור חדש לשבעה ימים.' };
+  if (r.opened_at)
+    return { warn:true, text:'הקישור נפתח וההצטרפות לא הושלמה - כנראה נתקע/ה בכניסה. כדאי להתקשר ולעזור.' };
+  if (!r.sent_at && (r.wa_status === 'failed' || !r.wa_sent_at))
+    return { warn:true, text:'ההזמנה לא הגיעה. כדאי לבדוק את הכתובת והנייד, או להעתיק קישור ולשלוח ידנית.' };
+  if (r.wa_status === 'failed')
+    return { warn:true, text:'הוואטסאפ לא נמסר - כדאי לבדוק את הנייד. המייל כן יצא.' };
+  const days = inviteDaysSince(r.sent_at || r.wa_sent_at);
+  if (days >= 2) return { warn:false, text:'נשלח לפני ' + plural(days, 'יום', 'ימים') + ' ועדיין לא נפתח. אולי שווה תזכורת בטלפון.' };
+  return null;
+}
+
+/* לוח ההזמנות בראש פאנל הצוות: כל הזמנה ממתינה, וכל מי שהצטרף/ה בהזמנה
+   בשבועיים האחרונים. ‏null כשאין שורות (וגם לפני המיגרציה - loadTeam מעביר
+   אז רשימה ריקה). השלבים בתגיות של הכרטיסים (‏card-tag, ‏tag-good/tag-warn). */
+function inviteBoardPanel(rows, members, agencyId, callerId){
+  const byId = Object.fromEntries(members.map(m => [m.id, m]));
+  const list = rows.filter(r => byId[r.member_id])
+    .sort((a, b) => (!!a.joined_at - !!b.joined_at) || (new Date(b.invited_at) - new Date(a.invited_at)));
+  if (!list.length) return null;
+  const open = list.filter(r => !r.joined_at).length;
+
+  const box = document.createElement('div');
+  box.className = 'card inv-board';
+  box.innerHTML = '<h3>הזמנות' + (open ? ' (' + open + ' ממתינות)' : '') + '</h3>'
+    + '<p class="inv-sub">נשלח, נמסר, נפתח, הצטרף/ה. "נמסר" ידוע רק בוואטסאפ - על מייל אין לנו אישור מסירה.</p>';
+  list.forEach(r => {
+    const m = byId[r.member_id];
+    const hint = inviteHint(r);
+    const row = document.createElement('div');
+    row.className = 'inv-row';
+    row.innerHTML = '<div class="inv-name">' + esc(m.display_name || m.email || 'סוכן/ת חדש/ה') + '</div>'
+      + '<div class="card-tags inv-steps">' + inviteSteps(r).map(st =>
+          '<span class="card-tag' + (st.state === 'done' ? ' tag-good' : st.state === 'fail' ? ' tag-warn' : '') + '">'
+          + (st.state === 'done' ? '✓ ' : st.state === 'fail' ? '✗ ' : '') + esc(st.label) + '</span>').join('') + '</div>'
+      + (hint ? '<p class="inv-hint' + (hint.warn ? ' warn' : '') + '">' + esc(hint.text) + '</p>' : '');
+    if (!r.joined_at){
+      const actions = document.createElement('div');
+      actions.className = 'lead-actions';
+      row.appendChild(actions);
+      addCardAction(actions, { label:'✉️ שליחה מחדש', onClick: ()=> teamResendInvite(m, agencyId, callerId) });
+      addCardAction(actions, { label:'📋 העתקת קישור', onClick: btn => teamCopyInviteLink(m, btn) });
+    }
+    box.appendChild(row);
+  });
+  return box;
+}
+
 async function loadTeam(agencyId, callerId, opts){
   const fresh = !!(opts && opts.fresh);
   const el = document.getElementById('teamList');
@@ -13622,13 +13737,19 @@ async function loadTeam(agencyId, callerId, opts){
   // מצב ההזמנה של כל כרטיס ממתין (תוקף, שליחה) - הטבלה אינה נקראת מהדפדפן,
   // רק דרך הפונקציה (‏20280429090000). לפני שהמיגרציה רצה, או בכשל - בלי
   // תגיות תוקף, ושאר הרשימה כרגיל.
+  // ‏agency_invite_board (‏20280518090000) מחזירה גם את שלבי ההזמנה ללוח;
+  // עד שהמיגרציה רצה - agency_pending_invites, כלומר תוקף בלבד ובלי לוח.
   let [{ data: members, error }, teamsRes, invitesRes] = await Promise.all([
     sb.from('agency_members').select(MEMBER_COLS + TEAM_COLUMNS)
       .eq('agency_id', agencyId).order('role', { ascending:false }),
     teamsLoad(agencyId),
-    sb.rpc('agency_pending_invites').then(r => r, () => ({ data:null })),
+    sb.rpc('agency_invite_board')
+      .then(r => r.error ? sb.rpc('agency_pending_invites').then(p => ({ ...p, legacy:true })) : r)
+      .then(r => r, () => ({ data:null })),
   ]);
-  const inviteExpiry = Object.fromEntries((invitesRes?.data || []).map(i => [i.member_id, i.expires_at]));
+  const inviteRows = invitesRes?.data || [];
+  const inviteExpiry = Object.fromEntries(inviteRows.map(i => [i.member_id, i.expires_at]));
+  const boardRows = invitesRes?.legacy ? [] : inviteRows;
   if (typeof teamsSchemaMissing === 'function' && teamsSchemaMissing(error)){
     ({ data: members, error } = await sb.from('agency_members').select(MEMBER_COLS)
       .eq('agency_id', agencyId).order('role', { ascending:false }));
@@ -13669,6 +13790,8 @@ async function loadTeam(agencyId, callerId, opts){
   const teamsCtx = { ...teamsRes, members: members || [], agencyId, callerId };
 
   el.innerHTML = '';
+  const board = inviteBoardPanel(boardRows, members || [], agencyId, callerId);
+  if (board) el.appendChild(board);
   if (teamsCtx.ok && typeof teamsPanel === 'function') el.appendChild(teamsPanel(teamsCtx));
   members.forEach(m=>{
     const counts = dealCounts && dealCounts[m.id];
@@ -13746,17 +13869,7 @@ async function loadTeam(agencyId, callerId, opts){
       addCardAction(actions, {
         label: '✉️ שליחה מחדש / תיקון כתובת',
         cls: 'btn-gold',
-        onClick: async ()=>{
-          const next = prompt('כתובת האימייל לשליחת ההזמנה:', m.email || '');
-          if (next === null) return;
-          const { ok, data } = await callTeamInvite({ action:'resend', member_id:m.id, member_email:next.trim() });
-          if (!ok){ showToast(TEAM_INVITE_ERRORS[data.error] || 'השליחה נכשלה'); return; }
-          showInviteResult(data, data.email);
-          showToast(inviteDeliveryLine(data, '').ok
-            ? 'ההזמנה נשלחה מחדש'
-            : 'ההזמנה נוצרה - השליחה נכשלה, אפשר להעתיק קישור');
-          await loadTeam(agencyId, callerId);
-        },
+        onClick: ()=> teamResendInvite(m, agencyId, callerId),
       });
       addPhoneAction(actions, m, agencyId, callerId);
       // ‏אפשר למנות כבר בהזמנה: התפקיד יושב על הכרטיס, והסוכן/ת נכנס/ת כמנהל/ת

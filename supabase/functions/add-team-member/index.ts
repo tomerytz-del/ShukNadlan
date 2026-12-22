@@ -105,7 +105,7 @@ Deno.serve(async (req: Request) => {
   const agencyName = agency?.name || "המשרד";
   const inviterName = caller.display_name || "מנהל/ת המשרד";
 
-  const action = ["invite", "resend", "revoke", "set_phone"].includes(body?.action) ? body.action : "invite";
+  const action = ["invite", "resend", "revoke", "set_phone", "link"].includes(body?.action) ? body.action : "invite";
 
   try {
     // -----------------------------------------------------------------------
@@ -168,10 +168,10 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, phone });
     }
 
-    // invite ו-resend: ליבה משותפת עם גבריאלה (_shared/team-invite.ts).
+    // invite, resend ו-link: ליבה משותפת עם גבריאלה (_shared/team-invite.ts).
     const out = await teamInvite(
       supabase, { id: caller.id, agency_id: caller.agency_id },
-      { agencyName, inviterName }, body, action === "resend" ? "resend" : "invite",
+      { agencyName, inviterName }, body, action as "invite" | "resend" | "link",
     );
     return json(out.body, out.status);
   } catch (err: any) {
