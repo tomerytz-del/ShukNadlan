@@ -8,7 +8,7 @@
 --    על מודעה שכבר במלאי. השכונה שחושבה שם נזרקת (ה-UPDATE אינו קורא אותה), ואז
 --    ה-BEFORE UPDATE מחליט מחדש. כ-95% מהמנה הן מודעות קיימות.
 -- 2. listing_inventory_hood_id היא פונקציית SQL שעוטפת פונקציות SQL אחרות, והן
---    מתוכננות מחדש בכל קריאה: 13.6ms לקריאה, מול 4.1ms לאותו חישוב ב-plpgsql.
+--    מתוכננות מחדש בכל קריאה: 12.9ms לקריאה, מול 3.4ms לאותו חישוב ב-plpgsql.
 --
 -- התוצאה זהה. נבדק מול הפרודקשן (קריאה בלבד): 1,500 מודעות אקראיות, 0 הבדלים.
 -- שני הגופים מתחילים מהגוף שבפרודקשן (זהה ל-20280225090000).
@@ -26,9 +26,11 @@ declare
   v_ids  uuid[];
   v_hood uuid;
 begin
-  v_ids := public.neighborhood_ids_for(p_city, p_hood);
-  if cardinality(v_ids) = 1 then
-    v_hood := v_ids[1];
+  if p_hood is not null then
+    v_ids := public.neighborhood_ids_for(p_city, p_hood);
+    if cardinality(v_ids) = 1 then
+      v_hood := v_ids[1];
+    end if;
   end if;
   if v_hood is null and p_lead is not null then
     v_hood := (select s.neighborhood_id from public.scraped_leads s where s.id = p_lead);
@@ -50,11 +52,13 @@ set search_path = ''
 as $$
 begin
   -- מודעה שכבר במלאי: ה-insert יתנגש ויהפוך ל-update, ושם השכונה נבדקת שוב.
-  if tg_op = 'INSERT' and exists (
-    select 1 from public.listing_inventory i
-     where i.source = new.source and i.external_ref = new.external_ref
-  ) then
-    return new;
+  if tg_op = 'INSERT' then
+    if exists (
+      select 1 from public.listing_inventory i
+       where i.source = new.source and i.external_ref = new.external_ref
+    ) then
+      return new;
+    end if;
   end if;
   if tg_op = 'INSERT'
      or new.neighborhood_id is null

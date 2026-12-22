@@ -15,6 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import cma_deal_pool_test as cdp
+
 MIG = Path(__file__).resolve().parents[1] / "supabase/migrations/20280225090000_listing_hood_from_street.sql"
 # הגוף העדכני של listing_inventory_hood_id ושל הטריגר listing_inventory_set_hood
 COST = MIG.with_name("20280521090000_listing_hood_trigger_cost.sql")
@@ -55,11 +57,8 @@ def main():
                     when p_name = 'משותף' then array['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'::uuid]
                     else '{}'::uuid[] end $$;
     """)
-    text = MIG.read_text(encoding="utf-8")
-    a = text.index("create or replace function public.listing_street_hood_id")
-    psql(text[a:text.index("revoke all on function public.listing_street_hood_id")])
-    b = text.index("create or replace function public.listing_inventory_hood_id")
-    psql(text[b:text.index("revoke all on function public.listing_inventory_hood_id")])
+    psql(cdp.function_sql(MIG, "listing_street_hood_id"))
+    psql(cdp.function_sql(MIG, "listing_inventory_hood_id"))
 
     deals("עפולה", "חורש", [A], 5)                 # כולן באותה שכונה
     deals("עפולה", "מעורב", [A], 3)
@@ -100,18 +99,17 @@ def main():
 
     # הגוף ב-plpgsql (20280521090000) נותן אותה תשובה על כל הצירופים, כולל ליד בלי שכונה.
     psql("insert into public.scraped_leads values ('dddddddd-dddd-dddd-dddd-dddddddddddd', null)")
-    cases = [(t, l, s)
+    combos = [f"public.listing_inventory_hood_id('עפולה', {t}, {l}, {s})"
              for t in ("'שכונה בטקסט'", "'משותף'", "'דרום עפולה'", "null")
              for l in ("null", "'cccccccc-cccc-cccc-cccc-cccccccccccc'", "'dddddddd-dddd-dddd-dddd-dddddddddddd'",
                        "'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'")
              for s in ("'חורש'", "'מעורב'", "null")]
-    before = [hood(*c) for c in cases]
+    all_hoods = "select array[" + ", ".join(combos) + "]"
+    before = psql(all_hoods)
 
     def trigger_run(path):
         """מתקין את הטריגר מהמיגרציה ומריץ זריעה וסנכרון חוזר: השכונות, וכמה חישובים."""
-        body = path.read_text(encoding="utf-8")
-        c = body.index("create or replace function public.listing_inventory_set_hood")
-        psql(body[c:body.index("revoke all on function public.listing_inventory_set_hood")])
+        psql(cdp.function_sql(path, "listing_inventory_set_hood"))
         psql("""
           drop table if exists public.listing_inventory;
           create table public.listing_inventory (source text, external_ref text, city text,
@@ -135,18 +133,17 @@ def main():
                     "from public.listing_inventory")
         return rows, int(psql("select case when is_called then last_value else 0 end from public.hood_calls"))
 
-    # מונה קריאות: neighborhood_ids_for נקראת פעם אחת בכל חישוב שכונה
+    psql(cdp.function_sql(COST, "listing_inventory_hood_id"))
+    expect(psql(all_hoods), before, "listing_inventory_hood_id ב-plpgsql מול הגוף הקודם")
+    # מונה קריאות: עטיפה סביב הפונקציה שהטריגר קורא לה
     psql("""
       create sequence public.hood_calls;
-      alter function public.neighborhood_ids_for(text, text) rename to real_ids_for;
-      create function public.neighborhood_ids_for(p_city text, p_name text) returns uuid[] language plpgsql volatile as $$
-        begin perform nextval('public.hood_calls'); return public.real_ids_for(p_city, p_name); end $$;
+      alter function public.listing_inventory_hood_id(text, text, uuid, text) rename to real_hood_id;
+      create function public.listing_inventory_hood_id(a text, b text, c uuid, d text) returns uuid
+        language plpgsql volatile as $$
+        begin perform nextval('public.hood_calls'); return public.real_hood_id(a, b, c, d); end $$;
     """)
     old_rows, old_calls = trigger_run(MIG)
-    text = COST.read_text(encoding="utf-8")
-    psql(text[text.index("create or replace function public.listing_inventory_hood_id"):
-              text.index("revoke all on function public.listing_inventory_hood_id")])
-    expect([hood(*c) for c in cases], before, "listing_inventory_hood_id ב-plpgsql מול הגוף הקודם")
     new_rows, new_calls = trigger_run(COST)
     expect(old_rows, "bb-ba", "השכונות אחרי סנכרון חוזר, הטריגר הקודם")
     expect(new_rows, old_rows, "השכונות אחרי סנכרון חוזר, הטריגר החדש")

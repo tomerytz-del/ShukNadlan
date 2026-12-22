@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import cma_deal_pool_test as cdp  # noqa: E402
 from ops_agent.config import PUBLIC_RPC, PUBLIC_RPC_WRITES  # noqa: E402
 from ops_agent.probes.security import _anon_rpc  # noqa: E402
 
@@ -88,6 +89,11 @@ found = run(("record_link_click", CLICK))
 check("כותבת בכוונה לטבלה המוצהרת - שורת מידע ולא ממצא",
       found == {("anon_secdef_declared", "public_rpc", "info")}, found)
 
+found = run(("record_link_click", CLICK + " on conflict (id) do update set x = 1; "
+             "select 1 from public.link_clicks c for update of c;"))
+check("‏do update set ו-for update of אינם טבלאות יעד",
+      found == {("anon_secdef_declared", "public_rpc", "info")}, found)
+
 found = run(("record_link_click", CLICK + " update public.properties set x = 1;"))
 check("כותבת בכוונה וגם לטבלה שלא הוצהרה - גבוה",
       found == {("anon_secdef_unguarded", "record_link_click", "high")}, found)
@@ -97,10 +103,8 @@ check("כותבת בכוונה ומשנה הרשאות - גבוה",
       found == {("anon_secdef_unguarded", "record_link_click", "high")}, found)
 
 # הגוף האמיתי מהמיגרציה האחרונה שמגדירה אותה: מי שמרחיב/ה את הכתיבה שלה נתפס/ת כאן.
-INVITE = max(p for p in (ROOT / "supabase" / "migrations").glob("*.sql")
-             if "create or replace function public.agency_invite_preview(" in p.read_text(encoding="utf-8"))
-body = INVITE.read_text(encoding="utf-8").split(
-    "create or replace function public.agency_invite_preview(")[1].split("$$;")[0]
+INVITE = cdp.latest_definition("agency_invite_preview")
+body = cdp.function_sql(INVITE, "agency_invite_preview")
 found = run(("agency_invite_preview", body))
 check("מסך המוזמן/ת כותב רק ל-agency_invitations - שורת מידע ולא ממצא",
       found == {("anon_secdef_declared", "public_rpc", "info")}, (INVITE.name, found))
