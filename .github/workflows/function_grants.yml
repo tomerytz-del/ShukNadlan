@@ -51,6 +51,8 @@ on:
       - "scripts/check_data_retention_generated_test.py"
       - "scripts/check_embed_ambiguity.py"
       - "scripts/check_embed_ambiguity_test.py"
+      - "scripts/check_function_security.py"
+      - "scripts/check_function_security_test.py"
       - "schema.sql"
       - ".github/workflows/function_grants.yml"
   workflow_dispatch:
@@ -122,3 +124,14 @@ jobs:
 
       - name: embed בלי רמז בין טבלאות עם יותר מקשר אחד
         run: python3 scripts/check_embed_ambiguity.py
+
+      # ‏create or replace מחליף גם את security definer. פונקציה שקיבלה definer
+      # ב-alter function נפרד, והועתקה כלשונה עם invoker, חוזרת ל-invoker בשקט:
+      # ‏20280521090000 החזירה כך את agent_reminder_findings, ו"תזכורות וטיפים"
+      # ב-CRM נפל ב-permission denied (22.12.2026, תוקן ב-20280524090000).
+      # הבדיקה העצמית קודם: אחרי התיקון אין הפרה בהיסטוריה.
+      - name: בדיקה עצמית - security definer שנשמר
+        run: python3 scripts/check_function_security_test.py
+
+      - name: security definer לא חוזר ל-invoker בהעתקה
+        run: python3 scripts/check_function_security.py
