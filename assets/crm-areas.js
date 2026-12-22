@@ -69,6 +69,7 @@ const AreaPicker = {
     const labelOf = new Map(areaMarketList().map(m => [m.slug, m.label]));
     let state = { kind:'all', markets:[], office:{ kind:'all', markets:[] }, kindTouched:false, inherited:false };
     let openRegion = null;
+    let short = '';   // "כל הצפון ועפולה" - לרשימת הנושאים (summary)
 
     const subtitle = office
       ? 'סוגי הנכסים והאזורים שבהם המשרד פועל. הם חלים על כל סוכני המשרד, וכל סוכן/ת יכול/ה להוסיף אזורים משלו/ה.'
@@ -154,6 +155,7 @@ const AreaPicker = {
 
       // המשפט הכהה
       const parts = country ? ['כל הארץ'] : fullRegions.map(areaWhole).concat(all.filter(s => !fullSlugs.has(s)).map(s => labelOf.get(s) || s));
+      short = !parts.length ? 'עוד לא נבחר אזור' : parts.length > 3 ? parts.slice(0, 2).join(', ') + ' ועוד ' + (parts.length - 2) : areaJoin(parts);
       const k = AREA_KINDS.find(x => x.id === kind);
       const who = office ? 'סוכני המשרד ישותפו ' : 'יגיעו אליך שיתופים ';
       let text = parts.length
@@ -239,6 +241,7 @@ const AreaPicker = {
         const kind = scope === 'agent' && state.inherited && !state.kindTouched ? null : (state.kind || 'all');
         return { kind, markets: state.markets.slice().sort() };
       },
+      summary: () => short,
       host,
     };
     paint();

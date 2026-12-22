@@ -3457,21 +3457,6 @@ function revealGotoTarget(raw){
   gotoSection(raw);
 }
 
-/* ‏?goto=accProfile&focus=areas - הקישור שנשלח לסוכנים כדי לבחור אזורי פעילות.
-   תמונות וכרטיסים שמעל נטענים אחרי הגלילה ודוחפים את הכרטיס, ולכן מיישרים שוב
-   בשניות הראשונות - עד שהסוכן/ת נוגע/ת במסך. */
-function scrollToPfAreas(){
-  const stop = new AbortController();
-  ['touchstart', 'wheel', 'keydown', 'mousedown'].forEach(t =>
-    window.addEventListener(t, () => stop.abort(), { signal: stop.signal, passive: true }));
-  const align = () => {
-    const card = document.getElementById('pfCardAreas');
-    if (!stop.signal.aborted && navActive === 'accProfile' && card) scrollToTopOf(card);
-  };
-  [450, 1200, 2500, 4000].forEach(ms => setTimeout(align, ms));
-  setTimeout(() => stop.abort(), 4100);
-}
-
 function handleGotoParam(){
   const params = new URLSearchParams(location.search);
   const raw = params.get('goto');
@@ -3520,14 +3505,14 @@ function handleGotoParam(){
   if (NAV_TAB_OF.get(raw) === 'admin' && currentAgent && currentAgent.is_platform_admin
       && dashView !== 'admin') setDashView('admin', { initial:true });
   if (!navAccVisible(accAliasTarget(raw))){ armTrackers(); return; }
-  gotoSection(raw);
+  // הקישור שנשלח לסוכנים כדי לבחור אזורי פעילות
+  gotoSection(raw, null, raw === 'accProfile' && focus === 'areas' ? { scrollTo:'#pfCardAreas' } : undefined);
   if (raw === 'accNotifPrefs' && (focus === 'lead_wa' || (focus && focus.indexOf('cadence_') === 0))) {
     if (typeof focusNotifCadence === 'function') focusNotifCadence(focus);
   }
   /* הקישור הישיר מהתראה (notification-push): הקטגוריה נפתחת קודם, ואז הפריט
      עצמו. פריט שלא נמצא (נמחק, נמסר לסוכן/ת אחר/ת) משאיר את הקטגוריה פתוחה -
      נחיתה רכה, כמו בפעמון. */
-  if (raw === 'accProfile' && focus === 'areas') scrollToPfAreas();
   if (raw === 'accClients' && clientId) openClientFromParam(clientId, focus);
   if (raw === 'accProperties' && propertyId) openPropertyFromParam(propertyId);
   if (raw === 'accProperties' && filter) openPropertyFilterFromParam(filter);
@@ -9753,15 +9738,18 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
   const credentials = document.getElementById('pfCredentials').value.trim();
   const specialties = selectedSpecialties();
 
-  if (years !== null && (!Number.isFinite(years) || years < 0 || years > 70)){
+  // ‏#profileForm הוא novalidate: "2.5" היה נשמר כ-2, ו-"1e" (ערך ריק) היה מוחק את הוותק
+  if (!document.getElementById('pfYears').validity.valid || years !== null && (!Number.isFinite(years) || years < 0 || years > 70)){
     feedback.style.color = 'var(--wine)';
-    feedback.textContent = 'שנות הוותק צריכות להיות מספר בין 0 ל-70.';
+    feedback.textContent = 'שנות הוותק צריכות להיות מספר שלם בין 0 ל-70.';
+    if (typeof pgReveal === 'function') pgReveal(document.getElementById('pfYears'));
     return;
   }
 
   if (!name || !license){
     feedback.style.color = 'var(--wine)';
     feedback.textContent = 'שם מלא ומספר רישיון הם שדות חובה.';
+    if (typeof pgReveal === 'function') pgReveal(document.getElementById(name ? 'pfLicense' : 'pfName'));
     return;
   }
   if (window.crmNeed && !window.IlId){
@@ -9775,12 +9763,14 @@ document.getElementById('profileForm').addEventListener('submit', async (e)=>{
   if (!IlId.check(document.getElementById('pfIdNumber'))){
     feedback.style.color = 'var(--wine)';
     feedback.textContent = 'מספר תעודת הזהות אינו תקין - תקנו אותו, או סמנו שהמספר נכון.';
+    if (typeof pgReveal === 'function') pgReveal(document.getElementById('pfIdNumber'));
     return;
   }
   const social = pfSocialReady ? socialReadFields('pfInstagram', 'pfFacebook') : null;
   if (social && social.error){
     feedback.style.color = 'var(--wine)';
     feedback.textContent = social.error;
+    if (typeof pgReveal === 'function') pgReveal(document.getElementById('pfInstagram'));
     return;
   }
 
@@ -12838,6 +12828,7 @@ function renderBrAreas(){
   if (!agencyAreaDefaultsOk){ areasLoadFailed('brAreas'); return; }   // בלי בורר, השמירה לא נוגעת באזורים
   if (!brAreaPicker) brAreaPicker = AreaPicker.mount(host, { scope:'office', prefix:'brA' });
   brAreaPicker.set({ kind: agencyAreaDefaults.kind, markets: agencyAreaDefaults.markets });
+  if (typeof pgPaintTopics === 'function') pgPaintTopics('br');
 }
 async function loadBranding(agencyId){
   const { data: agency, error } = await sb.from('agencies')
@@ -13350,6 +13341,7 @@ document.getElementById('brSaveBtn').addEventListener('click', async ()=>{
   if (social && social.error){
     feedback.style.color = 'var(--brick)';
     feedback.textContent = social.error;
+    if (typeof pgReveal === 'function') pgReveal(document.getElementById('brInstagram'));
     return;
   }
   if (window.crmNeed && !window.Specialties){
@@ -31951,7 +31943,14 @@ function gotoSection(accId, focusId, opts){
   // ‏getClientRects: פאנל שעוד לא הוצג (‏display:none) מחזיר קופסה ריקה,
   // וגלילה אליו הייתה נוחתת על ערך השגוי של pageYOffset. במקרה כזה ראש
   // הקטגוריה הוא היעד — הוא תמיד על המסך ברגע הזה.
-  const inner = opts && opts.scrollTo ? document.querySelector(opts.scrollTo) : null;
+  // "הדף שלי" ודף המשרד: רשימת נושאים, והיעד פותח את הנושא שלו (crm-profile-pages.js)
+  if (accId === 'accProfile' || accId === 'accBranding'){
+    const sel = focusId ? '#' + focusId : opts && opts.scrollTo;
+    if (typeof pgRoute === 'function') pgRoute(accId, sel);
+    else window.pgPendingRoute = { acc:accId, sel };
+  }
+  // (בשני הדפים האלה הנושא קצר, וגוללים לראשו כדי ש"כל הנושאים" יישאר על המסך)
+  const inner = opts && opts.scrollTo && !/^acc(Profile|Branding)$/.test(accId) ? document.querySelector(opts.scrollTo) : null;
   scrollToTopOf(inner && inner.getClientRects().length ? inner : el);
   if (focusId){
     setTimeout(()=>{

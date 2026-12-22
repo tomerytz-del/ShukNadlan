@@ -16,15 +16,18 @@
 // נשאר בשרת: העובד אינו מדבר עם OpenAI.
 //
 // הרצה ב-CI:   node scripts/tour_capture/capture.mjs --job <uuid>        (TOUR_PACKAGE_URL, TOUR_WORKER_SECRET)
-//              --skip-upgrade: רק צילום (שלבים 1-3)
+//              --skip-upgrade: רק צילום (שלבים 1-3); --skip-narration: בלי קריינות (שלב 5)
+//              --narrate-only: רק קריינות לעבודה שכבר upgraded (בלי צילום, בלי OpenAI; העבודה אינה משתנה)
 // הרצה מקומית: node scripts/tour_capture/capture.mjs --fixture <job.json> --out <dir> [--width 2048]
 //   fixture = {model, settings, views, lights, shots} - בלי רשת ובלי העלאה. THREE_FILE טוען את three.min.js
 //   מקובץ מקומי כשאין גישה ל-CDN (three@0.128.0, כמו THREE_SRC ב-assets/tour3d.js).
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
+import { execFile } from "node:child_process";
+import os from "node:os";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const API = process.env.TOUR_PACKAGE_URL || "https://obookujgolazrwycsiyn.supabase.co/functions/v1/tour-package";
@@ -209,10 +212,10 @@ async function upgradeAll(jobId, shots, raws, doors, noView = [], rails = {}) {
   }
 }
 
-async function put(url, buf) {
+async function put(url, buf, type = "image/jpeg") {
   for (let i = 0; i < 3; i++) {
     try {
-      const res = await fetch(url, { method: "PUT", headers: { "Content-Type": "image/jpeg", "x-upsert": "true" }, body: buf });
+      const res = await fetch(url, { method: "PUT", headers: { "Content-Type": type, "x-upsert": "true" }, body: buf });
       if (res.ok) return;
       console.log(`upload ${res.status}: ${(await res.text()).slice(0, 200)}`);
     } catch (e) {
@@ -221,6 +224,57 @@ async function put(url, buf) {
     await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
   }
   throw err("upload_failed");
+}
+
+// שלב 5: קריינות. השרת מקליט את הקול (narrate, ElevenLabs, המפתח שם), והעובד מערבב עם מוזיקת הרקע ב-ffmpeg,
+// כמו בפיילוט של דירה 19: הקול נכנס אחרי 1.2 שניות, המוזיקה ב-0.22 ומנקודה אחרת בכל חדר (כדי שמעבר חדר לא יתחיל
+// תמיד באותו צליל), דעיכה בסוף, ועוצמה של ‎-16 LUFS. המוזיקה: music-bed.mp3 (Soundza, "Calm Felt Piano Bed 6",
+// חופשי לשימוש מסחרי, נוצר ב-AI). כישלון בנקודה אינו מפיל כלום: הנקודה פשוט בלי קריינות, והעבודה כבר upgraded.
+const NARR_FATAL = new Set(["unauthorized", "not_found", "job_not_upgrading", "tts_not_configured"]);
+const BED = path.join(ROOT, "scripts/tour_capture/music-bed.mp3");
+const BED_SECONDS = 90;
+const run = (cmd, argv) => new Promise((ok, fail) => execFile(cmd, argv, { maxBuffer: 1 << 24 }, (e, out, errOut) => (e ? fail(Object.assign(e, { stderr: errOut })) : ok(out))));
+
+/** הקול (mp3) ועוד המוזיקה -> mp3 אחד. offset: מאיזו שנייה במוזיקה להתחיל */
+export async function mixNarration(voicePath, outPath, offset) {
+  const dur = Number(await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", voicePath]));
+  if (!(dur > 0)) throw err("narration_probe_failed");
+  const total = dur + 1.2 + 2;
+  await run("ffmpeg", ["-y", "-loglevel", "error", "-i", voicePath, "-stream_loop", "-1", "-i", BED, "-filter_complex",
+    "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,adelay=1200|1200,apad[v];" +
+    `[1:a]atrim=start=${offset.toFixed(1)},asetpts=PTS-STARTPTS,volume=0.22[m];` +
+    `[v][m]amix=inputs=2:duration=shortest:normalize=0,atrim=end=${total.toFixed(2)},afade=t=in:d=0.6,` +
+    `afade=t=out:st=${(total - 1.5).toFixed(2)}:d=1.5,loudnorm=I=-16:TP=-1.5[o]`,
+    "-map", "[o]", "-ar", "44100", "-ac", "2", "-b:a", "96k", outPath]);
+  return total;
+}
+
+async function narrateAll(jobId, shots) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "narr-"));
+  const done = [];
+  const queue = shots.map((id, i) => [id, i]);
+  let fatal = null;
+  await Promise.all(Array.from({ length: 3 }, async () => {
+    for (let item; !fatal && (item = queue.shift());) {
+      const [id, i] = item;
+      try {
+        const r = await call("narrate", { job_id: jobId, shot: id });
+        const res = await fetch(r.voice);
+        if (!res.ok) throw err("voice_fetch_failed", `${id}: ${res.status}`);
+        const voice = path.join(dir, `${id}.voice.mp3`), out = path.join(dir, `${id}.mp3`);
+        fs.writeFileSync(voice, Buffer.from(await res.arrayBuffer()));
+        const secs = await mixNarration(voice, out, (i * 13) % (BED_SECONDS - 20));
+        await put(r.upload, fs.readFileSync(out), "audio/mpeg");
+        done.push(id);
+        console.log(`  ${id.padEnd(10)} קריינות: ${secs.toFixed(1)}s, ${r.chars} תווים - ${r.text}`);
+      } catch (e) {
+        if (NARR_FATAL.has(e.code)) fatal = e;
+        console.log(`  ${id.padEnd(10)} קריינות: ${e.code || e.message}${e.stderr ? ` ${String(e.stderr).slice(0, 200)}` : ""}`);
+      }
+    }
+  }));
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { done, fatal };
 }
 
 async function main() {
@@ -234,6 +288,13 @@ async function main() {
   }
   if (!args.job) throw new Error("--job or --fixture is required");
   if (SECRET.length < 32) throw new Error("TOUR_WORKER_SECRET is not configured");
+  if (args["narrate-only"]) {
+    const { shots } = await call("narrate_shots", { job_id: args.job });
+    const n = await narrateAll(args.job, shots);
+    console.log(`${n.done.length === shots.length ? "✓" : "!"} קריינות: ${n.done.length} מתוך ${shots.length}${n.fatal ? ` (נעצרה: ${n.fatal.code})` : ""}`);
+    if (n.fatal || !n.done.length) process.exitCode = 1;
+    return;
+  }
   const job = await call("job_data", { job_id: args.job });
   console.log(`עבודה ${args.job}: ${job.shots.length} נקודות${job.unreached.length ? `, בלי מעבר: ${job.unreached.join(", ")}` : ""}`);
   const beat = setInterval(() => call("heartbeat", { job_id: args.job }).catch((e) => console.log("heartbeat:", e.message)), 60000);
@@ -255,6 +316,11 @@ async function main() {
       const results = await upgradeAll(args.job, job.shots.map((s) => s.id), raws, job.doors, job.noView, job.rails);
       const done = await call("upgraded", { job_id: args.job, results });
       console.log(`✓ שדרוג: ${job.shots.length - done.review.length} אוטומטית${done.review.length ? `, לבדיקה ידנית: ${done.review.join(", ")}` : ""}`);
+      // הקריינות אחרי upgraded: כישלון בה אינו מפיל עבודה ששודרגה
+      if (!args["skip-narration"]) {
+        const n = await narrateAll(args.job, job.shots.map((s) => s.id));
+        console.log(`${n.done.length === job.shots.length ? "✓" : "!"} קריינות: ${n.done.length} מתוך ${job.shots.length}${n.fatal ? ` (נעצרה: ${n.fatal.code})` : ""}`);
+      }
     }
   } catch (e) {
     console.error(e);
@@ -265,4 +331,5 @@ async function main() {
   }
 }
 
-main().catch((e) => { console.error(e); process.exitCode = 1; });
+// רק כשמריצים את הקובץ: הבדיקה (tour_narration_mix_test.mjs) מייבאת את mixNarration
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e) => { console.error(e); process.exitCode = 1; });

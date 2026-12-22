@@ -13,7 +13,7 @@
 // * התקרות נבדקות **לפני** הקריאה ל-ElevenLabs: אחריה הכסף כבר שולם.
 
 import { israelStartIso } from "../_shared/il-time.ts";
-import { elevenKey, type Speakable, speakableText as speakableFor, synthesize } from "../_shared/tts.ts";
+import { dalitVoice, elevenKey, type Speakable, speakableText as speakableFor, synthesize } from "../_shared/tts.ts";
 
 export type Gender = "male" | "female" | null;
 
@@ -123,6 +123,5 @@ export async function checkVoiceQuota(db: Db, agentId: string): Promise<VoiceQuo
 
 /** ‏ElevenLabs → Ogg Opus, בקול של דלית (החלטת תומר אחרי מבחן השמיעה). */
 export function synthesizeVoice(text: string): Promise<Uint8Array<ArrayBuffer>> {
-  const voiceId = (Deno.env.get("ELEVENLABS_VOICE_ID") || "MEuFCMd6dNJqQaLoEa8r").trim();
-  return synthesize(text, { voiceId, format: "ogg" });
+  return synthesize(text, { voiceId: dalitVoice(), format: "ogg" });
 }
