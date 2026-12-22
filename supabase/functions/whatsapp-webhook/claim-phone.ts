@@ -15,6 +15,7 @@
 // ============================================================================
 
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
+import type { SigninReply } from "../_shared/phone-signin.ts";
 
 // ‏"אישור" ולא "אימות": "אימות כניסה" הוא אימות ה-MFA, וה-regex שלו לא יתפוס את זה.
 const CLAIM_PHONE_RE = /אישור\s*הצטרפות[\s‎‏:#-]*(\d{6})/;
@@ -24,10 +25,8 @@ const FAIL = "לא הצלחנו לאמת כרגע. נסו לשלוח שוב בע
 const NOT_FOUND = "הקוד לא נמצא או שפג תוקפו. כדאי לחזור לדף ולבקש קוד חדש. " +
   "ההודעה צריכה להישלח מהנייד שמנהל/ת המשרד הזין/ה בהזמנה.";
 
-export interface ClaimPhoneReply {
-  text: string;
-  buttons?: { id: string; title: string }[];
-}
+/** אותה צורה כמו תשובת הכניסה בנייד - מה ש-replyButtons מקבלת. */
+export type ClaimPhoneReply = SigninReply;
 
 export function claimPhoneNonce(text: string): string | null {
   return CLAIM_PHONE_RE.exec(text || "")?.[1] ?? null;
