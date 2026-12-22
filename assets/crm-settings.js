@@ -77,6 +77,7 @@ function renderSettingsProfile(){
    אריחי המצב: מספרים, יומן Google, ארנק, גבריאלה. כל אחד קישור לקטגוריה שלו, ומוצג
    רק כשהקטגוריה גלויה לסוכן/ת הזה/זו (navAccVisible)
    ========================================================================== */
+let setTilesHtml = '';
 function renderSettingsTiles(){
   const el = document.getElementById('setTiles');
   if (!el || !currentAgent) return;
@@ -93,7 +94,7 @@ function renderSettingsTiles(){
   }
 
   if (navAccVisible('accGcal')){
-    const c = typeof agendaGcal !== 'undefined' ? agendaGcal : undefined;
+    const c = agendaGcal;
     const on = c && c.status === 'active';
     const synced = on && c.last_sync_at ? ' · סונכרן ' + new Date(c.last_sync_at).toLocaleString('he-IL', { day:'numeric', month:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
     tiles.push({ acc:'accGcal', icon:'calendar', tone: on ? 'ok' : c && c.status === 'error' ? 'warn' : 'accent', label:'יומן Google',
@@ -123,7 +124,7 @@ function renderSettingsTiles(){
     + `<span class="set-tile-value${t.tone === 'accent' ? '' : ' is-' + t.tone}">${escapeHtml(t.value)}</span></span>`
     + `</button>`).join('');
   // נקראת גם מכל שינוי מונה (refreshNavCounts): בלי שינוי לא בונים, כדי לא לאבד מיקוד
-  if (el.dataset.html !== html){ el.innerHTML = html; el.dataset.html = html; }
+  if (setTilesHtml !== html) el.innerHTML = setTilesHtml = html;
   el.hidden = !tiles.length;
 }
 

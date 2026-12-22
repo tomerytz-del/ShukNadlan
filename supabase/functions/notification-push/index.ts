@@ -417,6 +417,10 @@ function arrange(items: Item[]): Item[] {
       title: `${signups.length} נרשמים חדשים לפלטפורמה`,
       body: signups.map((it) => it.title).join(" · ").slice(0, 300),
       ids: notifIdList(signups),
+      // כולם בעלי מקצוע - למסך שלהם, ולא ל"מנויים"
+      action_path: signups.every((it) => it.action_path?.startsWith("/crm?goto=accProfessionals"))
+        ? "/crm?goto=accProfessionals"
+        : null,
     });
   }
   return out;

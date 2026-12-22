@@ -8458,13 +8458,12 @@ function openProCardFromParam(id){
   if (!UUID_PARAM_RE.test(id || '')) return;
   proCardMarked = id.toLowerCase();
   proCardScroll = true;
-  revealProCard();
   loadProfessionalCardsAdmin();   // תמיד: ההתראה אומרת שמשהו בכרטיסייה השתנה
 }
 function revealProCard(){
   const find = () => proCardMarked && document.querySelector('[data-pro-card="' + proCardMarked + '"]');
   const row = find();
-  if (!row) return false;
+  if (!row) return;
   row.style.boxShadow = 'inset -4px 0 0 var(--teal)';
   row.style.paddingInlineStart = '10px';
   if (proCardScroll) setTimeout(() => {
@@ -8473,7 +8472,6 @@ function revealProCard(){
     proCardScroll = false;
     scrollToTopOf(now);
   }, 450);
-  return true;
 }
 
 async function loadProfessionalCardsAdmin(){
@@ -8797,11 +8795,14 @@ const WA_PKG_KEY = 'crmWaPkg';
 function assistantWaPkg(){
   try { return localStorage.getItem(WA_PKG_KEY) || ''; } catch { return ''; }
 }
+function rememberWaPkg(pkg){
+  try { localStorage.setItem(WA_PKG_KEY, pkg); } catch {}
+}
 [['waStartBtn', 'com.whatsapp.w4b'], ['waStartAlt', 'com.whatsapp']].forEach(([id, pkg]) => {
   const el = document.getElementById(id);
   if (el) el.addEventListener('click', () => {
     if (!IS_ANDROID || el.getAttribute('href') === '#') return;
-    try { localStorage.setItem(WA_PKG_KEY, pkg); } catch {}
+    rememberWaPkg(pkg);
   });
 });
 
@@ -9040,28 +9041,27 @@ function ensurePfAreaPicker(){
   return pfAreaPicker;
 }
 
-/* ‏assets/crm-areas.js נטען בעצלתיים, ובדרך כלל אחרי הפרופיל. מה שביקשו להציג
-   נשמר (מערך, או פונקציה כשהוא תלוי ב-ShukMarkets שנטען באותה קבוצה), ו-
-   mountAreaPickers מציירת כשהקובץ מגיע. עד 22.12.2026 הכרטיס נשאר ריק.
+/* ‏assets/crm-areas.js נטען בעצלתיים, ובדרך כלל אחרי הפרופיל,
+   ולכן mountAreaPickers מציירת שוב כשהקובץ מגיע. עד 22.12.2026 הכרטיס נשאר ריק.
    **הכלל: בורר נבנה רק אחרי שהאזורים נקראו מהמסד.** בורר ריק לפני הקריאה נראה
    כמו "אין אזורים", ושמירה שלו מוחקת אותם. */
-let pfMarketsWanted = [];
 let pfMarketsLoaded = false;
+let pfMarketsRead = null;   // הקריאה שבדרך, כדי שפתיחת המסך לא תשלח עוד אחת
 function renderMarketChoices(selected){
-  pfMarketsWanted = selected;
   const picker = pfMarketsLoaded && ensurePfAreaPicker();
   if (!picker) return;
-  const markets = typeof selected === 'function' ? selected() : selected;
-  picker.set({ kind: pfPropertyScope, markets: Array.isArray(markets) ? markets : [], office: agencyAreaDefaults });
+  picker.set({ kind: pfPropertyScope, markets: selected, office: agencyAreaDefaults });
   renderProfilePreview();   // "חסר: אזור פעילות" נקבע לפי הבורר
 }
 
 /* אזורי הסוכן/ת לפרופיל. מה שכבר ידוע (גם ב"ביטול השינויים") מצויר מיד, בלי
    קריאה שתגיע באיחור ותדרוס בחירה. קריאה שנכשלה חוזרת בפתיחת המסך. */
 async function loadPfAreas(agent){
-  const paint = () => renderMarketChoices(() => agent.service_markets.length ? agent.service_markets : guessMarketsFromText(agent.service_area));
+  const paint = () => renderMarketChoices(agent.service_markets.length ? agent.service_markets : guessMarketsFromText(agent.service_area));
   if (pfMarketsLoaded && Array.isArray(agent.service_markets)){ paint(); return; }
-  const [loaded] = await Promise.all([loadAgentMarkets(agent.id), loadAgencyAreaDefaults(agent.agency_id)]);
+  if (!pfMarketsRead) pfMarketsRead = Promise.all([loadAgentMarkets(agent.id), loadAgencyAreaDefaults(agent.agency_id)]);
+  const [loaded] = await pfMarketsRead;
+  pfMarketsRead = null;
   if (!loaded){ if (!pfAreaPicker) areasLoadFailed('pfAreas'); return; }
   agent.service_markets = loaded;
   pfMarketsLoaded = true;
@@ -9076,9 +9076,7 @@ function areasLoadFailed(hostId){
    שכבר קיים לא מצויר שוב, כדי לא לדרוס בחירה שעוד לא נשמרה. */
 function mountAreaPickers(){
   if (typeof AreaPicker === 'undefined' || !currentAgent) return;
-  if (!pfAreaPicker){
-    if (pfMarketsLoaded) renderMarketChoices(pfMarketsWanted); else loadPfAreas(currentAgent);
-  }
+  if (!pfAreaPicker) loadPfAreas(currentAgent);
   if (!brAreaPicker && currentAgent.role === 'manager') loadAgencyAreaDefaults(currentAgent.agency_id).then(renderBrAreas);
 }
 
@@ -31309,7 +31307,7 @@ function renderGcal(){
   const acc = document.getElementById('accGcal');
   if (acc) acc.style.display = available ? '' : 'none';
   const offer = document.getElementById('agGcalOffer');
-  if (offer) offer.hidden = !available || !!(agendaGcal && agendaGcal.status === 'active');
+  if (offer) offer.hidden = !available || agendaGcal === undefined || !!(agendaGcal && agendaGcal.status === 'active');
   if (!available) return;
   accSetCount('accGcal', agendaGcal && agendaGcal.status === 'active' ? '✓' : '');
   const st = document.getElementById('agGcalStatus');
@@ -31335,6 +31333,11 @@ function renderGcal(){
     note.textContent = (c.last_error || 'החיבור ל-Google הפסיק לעבוד.') + ' הפגישות ממשיכות להתריע כרגיל, רק לא מופיעות ב-Google.';
     connect.textContent = 'חבר/י יומן מחדש';
     disconnect.hidden = false;
+  } else if (c === undefined){
+    st.textContent = 'מצב החיבור לא נטען';
+    note.textContent = 'רעננו את הדף כדי לראות אם היומן מחובר.';
+    connect.textContent = 'חיבור מחדש';
+    disconnect.hidden = true;
   } else {
     st.textContent = 'לא מחובר';
     note.textContent = 'גבריאלה מסדרת לך את הפגישות ביומן. חבר את יומן Google כדי לקבל תזכורות אוטומטיות לסיורים ' +
@@ -36940,7 +36943,7 @@ function askAssistantWaApp(text){
     if (!pick && !act && e.target !== dlg) return;
     dlg.close();
     if (pick){
-      try { localStorage.setItem(WA_PKG_KEY, pick.dataset.waPkg); } catch {}
+      rememberWaPkg(pick.dataset.waPkg);
       location.href = assistantWaUrl(text, pick.dataset.waPkg);
     } else if (act && act.dataset.waAct === 'phone') gotoSection('accWhatsapp', 'waPhone');
   });
