@@ -248,6 +248,9 @@ verify_jwt = false          # דף הדוח לבעל הנכס (/owner-report?k=)
 [functions.add-team-member]
 verify_jwt = true
 
+[functions.bio-draft]
+verify_jwt = true           # טיוטת "המשפט עליך" לסוכן/ת המחובר/ת (‏JWT + mfaGate), לא שומרת דבר
+
 [functions.create-own-agency]
 verify_jwt = true
 

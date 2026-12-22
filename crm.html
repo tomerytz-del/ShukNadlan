@@ -12087,6 +12087,15 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <label for="pfBio">תיאור</label>
             <textarea id="pfBio" rows="4" maxlength="600" placeholder="כמה מילים על עצמך: ותק, אזורי פעילות, סוגי נכסים והתמחות."></textarea>
             <p style="font-size:.72rem;color:var(--ink-soft);margin:6px 0 0"><span id="pfBioCount">0</span>/600 תווים</p>
+            <!-- גבריאלה מנסחת טיוטה מהפרופיל השמור ומהנכסים (‏bio-draft). לא נשמר
+                 עד "שמירה" - הסוכן/ת קורא/ת, מתקן/ת ומאשר/ת. -->
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:8px">
+              <button type="button" class="btn btn-ghost" id="pfBioDraftBtn">✨ גבריאלה תנסח לי</button>
+            </div>
+            <div id="pfBioDraftDone" hidden>
+              <p class="pg-field-hint">זו טיוטה של גבריאלה מתוך מה ששמור בפרופיל ומהנכסים שלך. כדאי לקרוא, לתקן במילים שלך וללחוץ "שמירה".</p>
+              <button type="button" class="btn btn-ghost" id="pfBioUndoBtn">↩ חזרה לטקסט הקודם</button>
+            </div>
           </div>
 
           <!-- תגיות הפרופיל: מה שעד היום היה קבור בתוך פסקת התיאור (ותק,
