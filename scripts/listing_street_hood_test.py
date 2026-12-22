@@ -19,7 +19,7 @@ import cma_deal_pool_test as cdp
 
 MIG = Path(__file__).resolve().parents[1] / "supabase/migrations/20280225090000_listing_hood_from_street.sql"
 # הגוף העדכני של listing_inventory_hood_id ושל הטריגר listing_inventory_set_hood
-COST = MIG.with_name("20280521090000_listing_hood_trigger_cost.sql")
+COST = MIG.with_name("20280521110000_listing_hood_trigger_cost.sql")
 DB = os.environ.get("LISTING_STREET_HOOD_DB", "listing_street_hood_test")
 A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -97,7 +97,7 @@ def main():
     expect(hood("'דרום עפולה'", "'cccccccc-cccc-cccc-cccc-cccccccccccc'", "'חורש'"), "B", "הליד גובר על הרחוב")
     expect(hood("null", "null", "null"), "null", "בלי טקסט, ליד ורחוב")
 
-    # הגוף ב-plpgsql (20280521090000) נותן אותה תשובה על כל הצירופים, כולל ליד בלי שכונה.
+    # הגוף ב-plpgsql (20280521110000) נותן אותה תשובה על כל הצירופים, כולל ליד בלי שכונה.
     psql("insert into public.scraped_leads values ('dddddddd-dddd-dddd-dddd-dddddddddddd', null)")
     combos = [f"public.listing_inventory_hood_id('עפולה', {t}, {l}, {s})"
              for t in ("'שכונה בטקסט'", "'משותף'", "'דרום עפולה'", "null")
