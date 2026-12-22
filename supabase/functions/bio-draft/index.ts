@@ -52,7 +52,7 @@ const SYSTEM_PROMPT = `את/ה גבריאלה, העוזרת של יועצי הנ
 const DEAL_LABELS: Record<string, string> = { sale: "מכירה", rent: "השכרה" };
 
 // deno-lint-ignore no-explicit-any
-function factsText(m: any, props: any[]): string {
+function factsText(m: any, officeMarkets: unknown, props: any[]): string {
   const lines: string[] = [];
   lines.push(`לשון: ${m.gender === "female" ? "נקבה" : m.gender === "male" ? "זכר" : "לא ידועה"}`);
   if (m.years_experience != null) lines.push(`שנות ותק בנדל״ן: ${m.years_experience}`);
@@ -60,7 +60,9 @@ function factsText(m: any, props: any[]): string {
   if (specs.length) lines.push(`התמחות: ${specs.join(", ")}`);
   const cred = String(m.credentials || "").trim();
   if (cred) lines.push(`הסמכות (כפי שהיועץ/ת כתב/ה): ${cred.slice(0, 200)}`);
-  const markets = serviceMarketLabels(m.service_markets);
+  // האזורים בפועל: של הסוכן/ת ועוד של המשרד - כמו בדף הציבורי (pgProfileDraft)
+  const own = Array.isArray(m.service_markets) ? m.service_markets : [];
+  const markets = serviceMarketLabels(own.concat(Array.isArray(officeMarkets) ? officeMarkets : []));
   if (markets.length) lines.push(`אזורי פעילות: ${markets.join(", ")}`);
 
   if (props.length) {
@@ -103,9 +105,10 @@ Deno.serve(async (req) => {
     if (!me || me.released_at) return json({ error: "agent_not_found" }, 404);
 
     const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-    const [{ count, error: cntErr }, { data: props }] = await Promise.all([
+    const [{ count, error: cntErr }, { data: agency }, { data: props }] = await Promise.all([
       supabase.from("ai_usage_log").select("id", { count: "exact", head: true })
         .eq("feature", "bio_draft").eq("agent_id", me.id).gte("created_at", since),
+      supabase.from("agencies").select("service_markets").eq("id", me.agency_id).maybeSingle(),
       supabase.from("properties").select("city, deal_type, category, property_type")
         .eq("agent_id", me.id).eq("status", "active").limit(200),
     ]);
@@ -119,7 +122,7 @@ Deno.serve(async (req) => {
         model: MODEL,
         max_tokens: 600,   // עד 300 תווים; מקום לחריגה קטנה, לא לחיבור
         system: SYSTEM_PROMPT,
-        messages: [{ role: "user", content: `הנתונים:\n${factsText(me, props || [])}` }],
+        messages: [{ role: "user", content: `הנתונים:\n${factsText(me, agency?.service_markets, props || [])}` }],
       }),
     });
     if (!res.ok) {

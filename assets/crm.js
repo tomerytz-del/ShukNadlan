@@ -9780,6 +9780,9 @@ async function pfBioDraft(){
     bioEl.dispatchEvent(new Event('input', { bubbles:true }));
     bioEl.focus();
     document.getElementById('pfBioDraftDone').hidden = false;
+  } catch (e) {
+    // רשת, או הדקות שאחרי המיזוג לפני שהפונקציה נפרסה (deploy-path)
+    showToast(heErr(e));
   } finally {
     btn.disabled = false; btn.textContent = label;
   }
