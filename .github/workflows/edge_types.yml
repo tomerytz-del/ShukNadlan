@@ -34,6 +34,7 @@ on:
       - "scripts/office_coach_test.ts"
       - "scripts/mentor_voice_test.ts"
       - "scripts/gabriela_voice_reply_test.ts"
+      - "scripts/gabriela_live_test.ts"
       - "scripts/meta_lead_alert_test.ts"
       - "scripts/wa_url_guard_test.ts"
       - "scripts/wa_forward_test.ts"
@@ -76,6 +77,7 @@ on:
       - "scripts/office_coach_test.ts"
       - "scripts/mentor_voice_test.ts"
       - "scripts/gabriela_voice_reply_test.ts"
+      - "scripts/gabriela_live_test.ts"
       - "scripts/meta_lead_alert_test.ts"
       - "scripts/wa_url_guard_test.ts"
       - "scripts/wa_forward_test.ts"
@@ -214,6 +216,9 @@ jobs:
       # ‏גבריאלה עונה בקול להודעה קולית (docs/voice-reply-spec.md).
       - name: גבריאלה בקול - הסימון, ההקראה והתקרות
         run: node --experimental-strip-types scripts/gabriela_voice_reply_test.ts
+
+      - name: שיחה חיה עם גבריאלה (אב-טיפוס)
+        run: node --experimental-strip-types scripts/gabriela_live_test.ts
 
       # התראת וואטסאפ על ליד מטופס מטא: פרמטר תבנית בשורה אחת, נפילה
       # לתבנית ההתראות, ודילוג על ליד ישן או על סוג שאינו ברשימה.

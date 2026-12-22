@@ -12874,8 +12874,19 @@ const LOOP_EFFORT = (["low", "medium", "high"].includes(Deno.env.get("WHATSAPP_A
 export async function callClaude(
   params: Anthropic.MessageCreateParamsNonStreaming,
   signal?: AbortSignal,
+  onText?: (delta: string) => void,
 ): Promise<Anthropic.Message> {
   const request = signal ? { signal } : undefined;
+  if (onText) {
+    // שיחה חיה: בלי ניסיון חוזר כאן - חלק מהטקסט אולי כבר נאמר (runAgentTurn מחליט)
+    // deno-lint-ignore no-explicit-any
+    const stream = (anthropic.beta.messages.stream as any)({
+      ...params,
+      betas: ["mid-conversation-output-config-2026-07-01"],
+    }, request);
+    stream.on("text", onText);
+    return await stream.finalMessage();
+  }
   // בלי הבטא גם הודעת המאמץ (LOOP_EFFORT) נדחית - היא יוצאת, והקריאה רצה
   // במאמץ של הבקשה. תור איטי יותר, לא תור שבור.
   const plain = () => anthropic.messages.create({
@@ -12979,6 +12990,8 @@ export async function runAgentTurn(opts: {
   signal?: AbortSignal;
   /** נצבר כאן זמן המודל והכלים (turn-timing.ts). הקורא רושם אותו, גם כשהתור נכשל. */
   timing?: TurnTiming;
+  /** שיחה חיה (gabriela-live-llm): הטקסט יוצא תוך כדי כתיבה, תמיד ב-Sonnet. בלעדיו - בדיוק כמו קודם. */
+  onText?: (delta: string) => void;
 }): Promise<string> {
   const { supabase, agent, conv, userContent, userSummary, allowedTools } = opts;
   const denied = opts.deniedToolMessage ||
@@ -13027,9 +13040,15 @@ export async function runAgentTurn(opts: {
     hasImage: userContent.some((b) => b.type === "image"),
     limitedTools: !!allowedTools,
   });
-  let model = routed.model;
+  let model = opts.onText ? GABRIELA_SONNET : routed.model;
+  // טקסט שכבר נאמר בשיחה אינו חוזר, ולכן אין ניסיון שני במודל אחר אחרי שהתחיל לצאת
+  let spoken = false;
+  const onText = opts.onText && ((delta: string) => {
+    spoken = true;
+    opts.onText!(delta);
+  });
   let upgraded = false;
-  console.log(`llm route ${routed.reason} model=${model}`);
+  console.log(`llm route ${opts.onText ? "live" : routed.reason} model=${model}`);
 
   for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
     if (opts.signal?.aborted) stopForAbort();
@@ -13058,7 +13077,7 @@ export async function runAgentTurn(opts: {
       ],
         tools,
         messages,
-      } as Anthropic.MessageCreateParamsNonStreaming, opts.signal);
+      } as Anthropic.MessageCreateParamsNonStreaming, opts.signal, onText);
       if (opts.signal?.aborted) stopForAbort();
       const u = response.usage as unknown as Record<string, number | undefined>;
       if (opts.timing) noteLlm(opts.timing, Date.now() - llmStart, u);
@@ -13083,7 +13102,7 @@ export async function runAgentTurn(opts: {
     try {
       response = await ask(model);
     } catch (err) {
-      if (!upgraded && model !== MODEL && llmFailureKind(err) !== "billing") {
+      if (!upgraded && !spoken && model !== MODEL && llmFailureKind(err) !== "billing") {
         console.warn("gabriela sonnet failed, retrying production model");
         upgraded = true;
         model = MODEL;
@@ -13092,7 +13111,7 @@ export async function runAgentTurn(opts: {
         throw err;
       }
     }
-    if ((response.stop_reason as string) === "refusal" && !upgraded && model !== MODEL) {
+    if ((response.stop_reason as string) === "refusal" && !upgraded && !spoken && model !== MODEL) {
       console.warn("gabriela sonnet refused, retrying production model");
       upgraded = true;
       model = MODEL;
