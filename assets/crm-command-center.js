@@ -65,7 +65,7 @@ async function loadCommandCenter(){
   }
   admStamp(document.getElementById('ccStamp'), cc.data && cc.data.generated_at);
   renderCcMarket(cc.data, report.error ? null : report.data);
-  // ‏admin_since חסרה עד שהמיגרציה 20280527090000 רצה - אז רק ההפרשים, כמו קודם
+  // ‏admin_since חסרה עד שהמיגרציה 20280529090000 רצה - אז רק ההפרשים, כמו קודם
   const markets = ccMarketRows(cc.data);
   renderCcSince(cc.data, counts.error ? null : counts.data, since, events.error ? null : events.data, markets);
   renderCcMarkets(markets);
