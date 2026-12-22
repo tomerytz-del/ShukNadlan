@@ -404,6 +404,16 @@ ElevenLabs.
 
 **הדלקה:** מיזוג → המיגרציה ירוקה ב-Actions → המפתח → `GABRIELA_VOICE_REPLY=on` → הודעה קולית אחת מטלפון של סוכן/ת
 בדיקה. לוודא ב-function_logs את השורה `voice reply sent ... ms=` (זמן התגובה של v3), ושהשמע מוצג בוואטסאפ עם כפתור הפעלה.
+
+**למה תשובה להודעה קולית יצאה בכתב** - שלוש שורות ב-function_logs, בלי תוכן:
+
+| שורה | מה היא אומרת |
+| --- | --- |
+| `audio in <agent> voice_note\|recording type= voice= mime= forwarded=` | איך וואטסאפ מסר את הקובץ. `recording` (הקלטה, או קובץ שאינו ogg בלי הסימון `voice`) עונה תמיד בכתב |
+| `voice reply off <agent> <reason>` | הודעה קולית, והתור לא ניסה לדבר: `media_turn`, `forwarded`, `switch_off` (הסוד), `text_only` ("רק טקסט") |
+| `voice reply skipped <agent> <reason>` | ניסה, וויתר לפני ElevenLabs: `link`, `phone`, `email`, `slash`, `too_long`, תקרה |
+
+המודל: `ELEVENLABS_VOICE_MODEL` (ברירת מחדל `eleven_v3`). ב-22.12.2026 הוחלף ל-`eleven_v4` - בערך פי שניים מהר יותר (המנטור 9 מול 15 שניות). `eleven_flash_v2_5` מהיר (פחות משנייה) אבל העברית בו לא מובנת.
 `voice tts 4xx` עם גוף שאינו Ogg = לבדוק את `output_format`. **כיבוי:** מוחקים את `GABRIELA_VOICE_REPLY`, בלי פריסה.
 
 **מסלול (החלטת תומר, 18.12.2026): גבריאלה בקול רק ב-PROFESSIONAL וב-Elite, ורק בחשבון בתשלום.**
