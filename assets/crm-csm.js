@@ -212,6 +212,11 @@ function csmAreaLabel(slug){
   const m = window.ShukMarkets && window.ShukMarkets.bySlug(slug);
   return m ? m.label : slug;
 }
+// "כל הארץ" נשמר כרשימת כל השווקים (crm-areas.js), ולכן בכרטיס הוא מזוהה ולא נפרס לעשרות שמות
+function csmAreasText(areas){
+  const all = window.ShukMarkets && window.ShukMarkets.list;
+  return all && all.every(m => areas.includes(m.slug)) ? 'כל הארץ' : areas.map(csmAreaLabel).join(', ');
+}
 function csmInArea(r){ return !csmArea || r.areas.includes(csmArea); }
 // groups: רשימה של רשימות סוכנים (סוכן/ת אחד/ת בצנרת, משרד שלם במשרדים). המספר = כמה מהן פועלות באזור
 function csmAreaSelectHtml(groups){
@@ -550,7 +555,7 @@ function csmContactHtml(r){
       ${r.phone ? `<dt>טלפון</dt><dd><a href="tel:${escapeHtml(r.phone)}" dir="ltr">${escapeHtml(r.phone)}</a></dd>` : ''}
       ${r.email ? `<dt>מייל</dt><dd><a href="mailto:${escapeHtml(r.email)}" dir="ltr">${escapeHtml(r.email)}</a></dd>` : ''}
       ${addr ? `<dt>המשרד</dt><dd>${escapeHtml(addr)}</dd>` : ''}
-      ${csmAreasReady ? `<dt>אזורי פעילות</dt><dd>${escapeHtml(r.areas.map(csmAreaLabel).join(', '))}</dd>` : ''}
+      ${csmAreasReady ? `<dt>אזורי פעילות</dt><dd>${escapeHtml(csmAreasText(r.areas))}</dd>` : ''}
       ${r.slug && r.license_ok ? `<dt>הדף באתר</dt><dd><a href="/agent?slug=${escapeHtml(encodeURIComponent(r.slug))}" target="_blank" rel="noopener noreferrer" aria-label="הדף באתר של ${escapeHtml(r.display_name || 'סוכן/ת')} (נפתח בלשונית חדשה)">פתיחת הדף</a></dd>` : ''}
       <dt>תפקיד</dt><dd>${r.role === 'manager' ? 'מנהל/ת משרד' : 'סוכן/ת'}${r.license_ok ? '' : ' · רישיון לא מאושר'}</dd>
       <dt>כניסה ל-CRM</dt><dd>${escapeHtml(days(r.last_login_at))}</dd>
