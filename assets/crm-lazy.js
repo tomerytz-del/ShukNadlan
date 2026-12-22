@@ -112,7 +112,7 @@
     csm: ['ui'],
     adminInbox: ['ui'],
     adminAgency: ['ui', 'csm'],   // שלב ההטמעה של כל סוכן/ת (CSM_STAGES)
-    command: ['ui', 'coach', 'adminInbox'],
+    command: ['ui', 'coach', 'adminInbox', 'markets'],   // ShukMarkets: כרטיס השווקים ו"מאז הביקור הקודם"
     growth: ['ui'],
     budget: ['ui'],
     hoodDrafts: ['ui'],
