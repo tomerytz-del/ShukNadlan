@@ -125,6 +125,25 @@ const mo = readFileSync("supabase/functions/_shared/morning.ts", "utf8");
 check("חשבונית: שירות החשבוניות לא מקבל כתובת פנימית (שני המקומות)",
   (mo.match(/invoiceEmail\(req\.clientEmail\) \? \{ emails/g) || []).length === 2 &&
   !/req\.clientEmail \? \{ emails/.test(mo) && /!isInternalEmail\(email\)/.test(mo));
+// --- האתר (PR 3) ---
+const crm = readFileSync("assets/crm.js", "utf8");
+const html = readFileSync("crm.html", "utf8");
+const fe = readFileSync("assets/friendly-error.js", "utf8");
+check("האתר: אותו דומיין פנימי כמו בשרת",
+  crm.includes("/@" + INTERNAL_EMAIL_DOMAIN.replace(/\./g, "\\.") + "$/i"));
+check("האתר: כל מזהה של הכניסה בנייד קיים ב-crm.html",
+  [...new Set(crm.match(/getElementById\('phoneSignin\w+'\)/g) || [])].every((m) =>
+    html.includes(`id="${m.slice(16, -2)}"`)));
+check("האתר: כל מצב סופי של phone_signin_poll מקבל נוסח",
+  ["not_found", "used", "denied", "expired", "not_allowed"].every((s) =>
+    new RegExp(`PHONE_SIGNIN_ENDS = \\{[\\s\\S]*?\\b${s}:`).test(crm)));
+check("האתר: כל קוד שגיאה של phone-signin מקבל שורה ב-RULES",
+  ["rate_limited", "busy", "no_account", "link_failed", "attach_failed", "account_mismatch", "account_in_use"]
+    .every((c) => fe.includes(`'${c}'`)));
+check("האתר: בקשה אחת בכל רגע ורק בלשונית גלויה (token_hash ניתן פעם אחת)",
+  /if \(busy \|\| document\.visibilityState !== 'visible'\) return null;/.test(crm));
+check("האתר: מייל החשבון לא מוצג ולא ממולא גולמי", !/user\?\.email \|\| ''(?!;)/.test(crm.replace(/const email = user\?\.email \|\| '';/, "")));
+
 check("הדומיין הפנימי אחד", INTERNAL_EMAIL_DOMAIN === "users.shuknadlan.co.il" && sql.includes(INTERNAL_EMAIL_DOMAIN));
 
 console.log(failed ? `נכשלו ${failed}` : "✓ כניסה עם הנייד: כל הבדיקות עברו");
