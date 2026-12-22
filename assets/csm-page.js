@@ -61,9 +61,30 @@ function cleanAuthParamsFromUrl(){
   history.replaceState(null, '', location.pathname + (search ? '?' + search : '') + (dropHash ? '' : location.hash));
 }
 
-async function mfaIsPending(){
-  try { const { data } = await sb.rpc('mfa_status'); return !!(data && data.pending); }
-  catch { return false; }
+/* מי נכנס/ה ואין לו/ה כרטיס בצוות. ‏mfa_status עונה גם לפני אימות הכניסה, ואז היא
+   היחידה שיודעת שזה חשבון של מנהל/ת פלטפורמה (כל בדיקה אחרת רואה אורח/ת) */
+async function accountStatus(){
+  try { const { data } = await sb.rpc('mfa_status'); return data || {}; }
+  catch { return {}; }
+}
+
+function showNoAccess(email, inactive, st){
+  let title = 'אין לחשבון הזה גישה לאזור ההטמעה', text, crm = null;
+  if (inactive) text = 'הגישה שלך לאזור ההטמעה הושבתה. לפרטים - לפנות לתומר.';
+  else if (st.admin){
+    title = 'תצוגת הפיקוח נמצאת ב-CRM';
+    text = 'האזור הזה הוא של צוות ההטמעה. הסוכנים, המשרדים ויומן השיחות פתוחים לך ב-CRM, תחת "הטמעת סוכנים".'
+      + (st.pending ? ' בכניסה תתבקש/י לאמת בוואטסאפ או בקוד.' : '');
+    crm = ['/crm?goto=accCsm', 'מעבר לתצוגת הפיקוח'];
+  } else if (st.pending){
+    text = 'החשבון ' + email + ' מחייב אימות כניסה. יש להיכנס פעם אחת דרך ה-CRM, לאמת, ואז לעבור לאזור ההטמעה מהתפריט.';
+    crm = ['/crm', 'כניסה ל-CRM ואימות'];
+  } else text = 'החשבון ' + email + ' לא הוזמן לצוות ההטמעה. אם הוזמנת, כדאי לבדוק שנכנסת עם אותו מייל שאליו נשלחה ההזמנה.';
+  $('csmNoAccessTitle').textContent = title;
+  $('csmNoAccessText').textContent = text;
+  $('csmToCrm').hidden = !crm;
+  if (crm) [$('csmToCrm').href, $('csmToCrm').textContent] = crm;
+  show('csmNoAccess');
 }
 
 /* ---------- הניתוב: מי מחובר/ת, והאם בצוות ---------- */
@@ -85,13 +106,7 @@ async function route(session){
   if (!data || data.inactive){
     /* חשבון שמחכה לאימות כניסה נראה במסד כאורח/ת, ולכן csm_claim מחזירה null גם
        למי שכן בצוות (docs/mfa.md, docs/csm-adoption.md "גם סוכנת") */
-    const mfaPending = !data && await mfaIsPending();
-    $('csmNoAccessText').textContent = mfaPending
-      ? 'החשבון ' + (session.user.email || '') + ' מחייב אימות כניסה. יש להיכנס פעם אחת דרך /crm, לאמת בוואטסאפ, ואז לעבור לאזור ההטמעה מהתפריט.'
-      : data && data.inactive
-      ? 'הגישה שלך לאזור ההטמעה הושבתה. לפרטים - לפנות לתומר.'
-      : 'החשבון ' + (session.user.email || '') + ' לא הוזמן לצוות ההטמעה. אם הוזמנת, כדאי לבדוק שנכנסת עם אותו מייל שאליו נשלחה ההזמנה.';
-    show('csmNoAccess');
+    showNoAccess(session.user.email || '', !!data, data ? {} : await accountStatus());
     return;
   }
   window.CSM_CTX = { isStaff:true, isAdmin:false, staffId:data.id };
