@@ -1609,7 +1609,7 @@ const PHONE_SIGNIN_ENDS = {
   used:        'הקוד הזה כבר נוצל. אפשר לבקש הודעה חדשה.',
   not_found:   'תוקף הקוד פג. אפשר לבקש הודעה חדשה.',
 };
-let phoneSignin = null;   // { code, secret, message, at }
+let phoneSignin = null;   // { secret, message, at }
 
 /* ‏sessionStorage: בטלפון הדף נטען מחדש אחרי המעבר לוואטסאפ, ובלי הסוד
    האישור שכבר ניתן היה הולך לאיבוד. */
@@ -1638,15 +1638,18 @@ function phoneSigninSay(text, bad){
   }
 }
 
-/* עצירה עם הסבר וכפתור לקוד חדש. הקישור הישן ננעל: הקוד שבו כבר לא יעבוד. */
-/* ‏style.display ולא hidden לכפתור: ‏.btn קובע display משלו וגובר על hidden */
-function phoneSigninEnd(text){
+/* המסך בלי קוד פעיל. הקישור ננעל: הקוד שבו כבר לא יעבוד.
+   ‏style.display ולא hidden לכפתור: ‏.btn קובע display משלו וגובר על hidden */
+function phoneSigninReset(retry){
   mfaStopPolling();
   phoneSigninSave(null);
   const link = document.getElementById('phoneSigninLink');
   link.setAttribute('aria-disabled', 'true'); link.href = '#';
   document.getElementById('phoneSigninManual').hidden = true;
-  document.getElementById('phoneSigninRetry').style.display = '';
+  document.getElementById('phoneSigninRetry').style.display = retry ? '' : 'none';
+}
+function phoneSigninEnd(text){
+  phoneSigninReset(true);
   phoneSigninSay(text, true);
 }
 
@@ -1666,12 +1669,7 @@ function phoneSigninPlace(invited, openingAgency){
 }
 
 async function phoneSigninStart(){
-  mfaStopPolling();
-  phoneSigninSave(null);
-  const link = document.getElementById('phoneSigninLink');
-  link.setAttribute('aria-disabled', 'true'); link.href = '#';
-  document.getElementById('phoneSigninManual').hidden = true;
-  document.getElementById('phoneSigninRetry').style.display = 'none';
+  phoneSigninReset(false);
   phoneSigninSay('מכינים את ההודעה…');
   showScreen('phoneSignin');
   onbStep('phone_signin_start');
@@ -1680,8 +1678,8 @@ async function phoneSigninStart(){
   catch(err){ data = { error: err }; }
   // חזרו למסך הכניסה בזמן ההכנה
   if (document.getElementById('phoneSigninScreen').style.display !== 'block') return;
-  if (!data?.code || !data?.secret){ phoneSigninEnd(heErr(data?.error || 'server_error')); return; }
-  phoneSigninSave({ code: data.code, secret: data.secret, message: data.message, at: Date.now() });
+  if (!data?.message || !data?.secret){ phoneSigninEnd(heErr(data?.error || 'server_error')); return; }
+  phoneSigninSave({ secret: data.secret, message: data.message, at: Date.now() });
   phoneSigninWait();
 }
 
@@ -1715,6 +1713,7 @@ async function phoneSigninTick(req, data){
   if (phoneSignin !== req) return true;   // חזרו אחורה או ביקשו קוד חדש
   if (!data) return false;
   if (data.status === 'ready'){
+    mfaStopPolling();
     phoneSigninSave(null);
     phoneSigninSay('נכנסים…');
     let res;
@@ -1729,13 +1728,11 @@ async function phoneSigninTick(req, data){
     routeAfterAuthWhenVisible(res.data.session);
     return true;
   }
-  if (data.status === 'error'){ phoneSigninEnd(heErr(data.error || 'server_error')); return true; }
-  if (PHONE_SIGNIN_ENDS[data.status]){ phoneSigninEnd(PHONE_SIGNIN_ENDS[data.status]); return true; }
+  const late = data.status === 'waiting' && Date.now() - req.at > PHONE_SIGNIN_CODE_MS;
+  const end = data.status === 'error' ? heErr(data.error || 'server_error')
+    : PHONE_SIGNIN_ENDS[late ? 'expired' : data.status];
+  if (end){ phoneSigninEnd(end); return true; }
   if (data.status === 'confirming') phoneSigninSay('ההודעה הגיעה. נשאר ללחוץ "✅ זה אני" בוואטסאפ.');
-  else if (data.status === 'waiting' && Date.now() - req.at > PHONE_SIGNIN_CODE_MS){
-    phoneSigninEnd(PHONE_SIGNIN_ENDS.expired);
-    return true;
-  }
   return false;   // תקלה רגעית בשרת: מנסים שוב בבדיקה הבאה
 }
 
@@ -1764,11 +1761,9 @@ document.getElementById('phoneSigninBack')?.addEventListener('click', ()=>{
 
 /* חשבון שנפתח בנייד נושא כתובת פנימית בלי תיבת דואר (‏INTERNAL_EMAIL_DOMAIN
    ב-_shared/phone-signin.ts). לא מציגים אותה, ולא ממלאים אותה בטפסים. */
-function contactEmail(user){
-  const email = user?.email || '';
-  return /@users\.shuknadlan\.co\.il$/i.test(email) ? '' : email;
-}
-function accountLabel(user){ return contactEmail(user) || (user?.email ? 'שנפתח עם וואטסאפ' : ''); }
+function isPhoneAccount(user){ return /@users\.shuknadlan\.co\.il$/i.test(user?.email || ''); }
+function contactEmail(user){ return isPhoneAccount(user) ? '' : (user?.email || ''); }
+function accountLabel(user){ return isPhoneAccount(user) ? 'שנפתח עם וואטסאפ' : contactEmail(user); }
 
 /* ---------- מסך האימות בכניסה ---------- */
 async function showMfaChallenge(status){
@@ -2623,7 +2618,7 @@ function showIdentifyScreen(user, notice, { invited = false } = {}){
   document.getElementById('idEmail').textContent = accountLabel(user);
   // נכנס/ה עם וואטסאפ והכרטיס לא חובר (עברה שעה, או שההזמנה השתנתה). בלי מייל
   // אין בקשה לפי רישיון (email_required) ואין פתיחת משרד: נכנסים שוב מהנייד.
-  const phoneOnly = !!user?.email && !contactEmail(user);
+  const phoneOnly = isPhoneAccount(user);
   document.getElementById('idNotice').textContent = notice || (phoneOnly
     ? 'החיבור לכרטיס לא הושלם. כדאי לצאת ולהיכנס שוב עם וואטסאפ מהנייד שבהזמנה, או עם Google.' : '');
   document.getElementById('idFeedback').textContent = '';

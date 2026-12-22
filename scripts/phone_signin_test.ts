@@ -142,7 +142,7 @@ check("האתר: כל קוד שגיאה של phone-signin מקבל שורה ב-R
     .every((c) => fe.includes(`'${c}'`)));
 check("האתר: בקשה אחת בכל רגע ורק בלשונית גלויה (token_hash ניתן פעם אחת)",
   /if \(busy \|\| document\.visibilityState !== 'visible'\) return null;/.test(crm));
-check("האתר: מייל החשבון לא מוצג ולא ממולא גולמי", !/user\?\.email \|\| ''(?!;)/.test(crm.replace(/const email = user\?\.email \|\| '';/, "")));
+check("האתר: מייל החשבון לא מוצג ולא ממולא גולמי", (crm.match(/user\?\.email \|\| ''/g) || []).length === 2);   // isPhoneAccount, contactEmail
 
 check("הדומיין הפנימי אחד", INTERNAL_EMAIL_DOMAIN === "users.shuknadlan.co.il" && sql.includes(INTERNAL_EMAIL_DOMAIN));
 
