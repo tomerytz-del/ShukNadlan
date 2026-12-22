@@ -236,6 +236,8 @@ export const REMINDER_FILTER_QUERY: Record<string, string> = {
   idle_listings: "&focus=new",
   unpublished_listings: "&filter=unpublished",
   missing_house_number: "&filter=no_house",
+  // הצעד הבא במדריך: רק הצעד "הנכס הראשון" מוביל ל-accProperties, ולטופס הנכס החדש
+  onboarding_next: "&focus=new",
 };
 
 export function reminderFindingPath(kind: string, action: string | null): string {
