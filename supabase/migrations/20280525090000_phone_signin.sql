@@ -54,73 +54,122 @@ create table if not exists public.phone_signin_requests (
   device       text,          -- "Chrome במחשב" - מה שגבריאלה מראה בשאלה
   ip           text,
   requested_at timestamptz not null default now(),
-  member_id    uuid references public.agency_members(id) on delete cascade,
-  kind         text check (kind in ('invite', 'returning')),
-  messaged_at  timestamptz,   -- ההודעה הגיעה מנייד שמותר לו
+  member_id    uuid references public.agency_members(id) on delete cascade,  -- ההודעה הגיעה מהנייד שלו
   confirmed_at timestamptz,   -- "✅ זה אני"
   denied_at    timestamptz,   -- "❌ לא אני"
   used_at      timestamptz,   -- phone-signin נתנה token (פעם אחת)
-  user_id      uuid references auth.users(id) on delete set null  -- החשבון שנכנס
+  user_id      uuid references auth.users(id) on delete set null  -- החשבון שנכנס (יומן)
 );
+
+-- ‏החשבון של כרטיס שנכנס בנייד הוא תמיד m-<member_id>@users.shuknadlan.co.il:
+-- phone-signin מוצאת או יוצרת אותו לפי הכתובת, ולכן אין כאן "איזה חשבון שייך
+-- לכרטיס" - הכתובת קובעת, גם כשהשיוך לא הושלם וגם כששורות ישנות נמחקו.
 
 create index if not exists phone_signin_requests_code_idx
   on public.phone_signin_requests (code, requested_at desc);
 create index if not exists phone_signin_requests_ip_idx
   on public.phone_signin_requests (ip, requested_at desc);
 create index if not exists phone_signin_requests_member_idx
-  on public.phone_signin_requests (member_id, requested_at desc);
+  on public.phone_signin_requests (member_id, requested_at desc) where member_id is not null;
 create index if not exists phone_signin_requests_user_idx
-  on public.phone_signin_requests (user_id, used_at desc);
+  on public.phone_signin_requests (user_id, used_at desc) where user_id is not null;
+create index if not exists phone_signin_requests_requested_idx
+  on public.phone_signin_requests (requested_at);
 
 alter table public.phone_signin_requests enable row level security;
 revoke all on public.phone_signin_requests from anon, authenticated;
 grant select, insert, update, delete on public.phone_signin_requests to service_role;
 
 -- ---------------------------------------------------------------------------
--- 3. הכרטיס שהנייד הזה רשאי להיכנס אליו, ואיזה סוג כניסה. נקודה אחת להודעה,
---    לכפתור ולמתן ה-token, כדי שלא יחלקו על "מי מותר".
+-- 3. מי רשאי/ת. נקודה אחת להודעה, לכפתור, למתן ה-token ולשיוך, כדי שלא יחלקו
+--    על "מי מותר".
 -- ---------------------------------------------------------------------------
-create or replace function public._phone_signin_member(p_from text)
-returns table (member_id uuid, kind text)
+-- הזמנה בתוקף לכרטיס (אותו משרד, ממתינה, לא בוטלה, לא פגה)
+create or replace function public._member_live_invite(p_member_id uuid)
+returns uuid
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select m.id,
-         case when m.user_id is null then 'invite' else 'returning' end
-    from public.agency_members m
-   where m.phone_e164 = p_from
-     and coalesce(p_from, '') <> ''
-     and m.released_at is null
-     and m.closed_at is null
-     and coalesce(m.role, '') <> 'manager'
-     and not coalesce(m.is_platform_admin, false)
-     and (
-           -- מוזמן/ת: כרטיס ממתין עם הזמנה בתוקף
-           (m.user_id is null
-            and exists (select 1 from public.agency_invitations i
-                         where i.member_id = m.id and i.agency_id = m.agency_id
-                           and i.status = 'pending' and i.revoked_at is null
-                           and i.expires_at > now()))
-           -- כרטיס מחובר: פעיל, הנייד אומת בידי בעל/ת החשבון ולא הוחלף מאז,
-           -- החשבון אינו מנהל/ת בשום כרטיס אחר, ובלי אימות דו-שלבי
-        or (m.user_id is not null and m.active
-            and exists (select 1 from public.agent_verified_phones v
-                         where v.member_id = m.id and v.phone_e164 = p_from)
-            and not exists (select 1 from public.agency_members o
-                             where o.user_id = m.user_id and o.id <> m.id
-                               and (o.role = 'manager' or coalesce(o.is_platform_admin, false)))
-            and not exists (select 1 from public.agent_wa_2fa t where t.user_id = m.user_id)
-            and not exists (select 1 from auth.mfa_factors f
-                             where f.user_id = m.user_id and f.status = 'verified'))
-         )
-   -- ‏phone_e164 ייחודי (20260824090000), ולכן לכל היותר שורה אחת
+  select i.id
+    from public.agency_invitations i
+    join public.agency_members m on m.id = i.member_id and m.agency_id = i.agency_id
+   where i.member_id = p_member_id
+     and i.status = 'pending' and i.revoked_at is null and i.expires_at > now()
+   order by i.created_at desc
    limit 1;
 $$;
 
-revoke all on function public._phone_signin_member(text) from public, anon, authenticated;
-grant execute on function public._phone_signin_member(text) to service_role;
+revoke all on function public._member_live_invite(uuid) from public, anon, authenticated;
+grant execute on function public._member_live_invite(uuid) to service_role;
+
+-- ‏kind: invite (כרטיס ממתין) או returning (מחובר). שורה ריקה = לא רשאי/ת.
+-- ‏plpgsql ולא sql: היא קוראת את auth.mfa_factors, שאינה במסד של ה-CI, וגוף
+-- sql נבדק כבר ביצירה (20280506090000). ו-_mfa_enrolled אינה מתאימה כאן: היא
+-- עונה רק על המשתמש/ת המחובר/ת (auth.uid()), ומ-service_role הייתה מחזירה
+-- false תמיד ומכבה את הבדיקה בשקט.
+create or replace function public._phone_signin_eligible(p_member_id uuid, p_from text)
+returns table (kind text, user_id uuid, invite_id uuid)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  m public.agency_members%rowtype;
+  v_inv uuid;
+begin
+  select * into m from public.agency_members a where a.id = p_member_id;
+  if m.id is null or coalesce(p_from, '') = '' or m.phone_e164 is distinct from p_from
+     or m.released_at is not null or m.closed_at is not null
+     or coalesce(m.role, '') = 'manager' or coalesce(m.is_platform_admin, false) then
+    return;
+  end if;
+
+  if m.user_id is null then
+    -- מוזמן/ת: כרטיס ממתין עם הזמנה בתוקף
+    v_inv := public._member_live_invite(m.id);
+    if v_inv is not null then
+      return query select 'invite'::text, null::uuid, v_inv;
+    end if;
+    return;
+  end if;
+
+  -- כרטיס מחובר: פעיל, הנייד אומת בידי בעל/ת החשבון ולא הוחלף מאז, החשבון
+  -- אינו מנהל/ת בשום כרטיס אחר, ובלי אימות דו-שלבי
+  if m.active
+     and exists (select 1 from public.agent_verified_phones v
+                  where v.member_id = m.id and v.phone_e164 = p_from)
+     and not exists (select 1 from public.agency_members o
+                      where o.user_id = m.user_id and o.id <> m.id
+                        and (o.role = 'manager' or coalesce(o.is_platform_admin, false)))
+     and not exists (select 1 from public.agent_wa_2fa t where t.user_id = m.user_id)
+     and not exists (select 1 from auth.mfa_factors f
+                      where f.user_id = m.user_id and f.status = 'verified') then
+    return query select 'returning'::text, m.user_id, null::uuid;
+  end if;
+end;
+$$;
+
+revoke all on function public._phone_signin_eligible(uuid, text) from public, anon, authenticated;
+grant execute on function public._phone_signin_eligible(uuid, text) to service_role;
+
+-- הכרטיס שהנייד הזה שייך לו (‏phone_e164 ייחודי, 20260824090000)
+create or replace function public._phone_signin_member_by_phone(p_from text)
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select m.id from public.agency_members m
+   where m.phone_e164 = p_from and coalesce(p_from, '') <> ''
+   limit 1;
+$$;
+
+revoke all on function public._phone_signin_member_by_phone(text) from public, anon, authenticated;
+grant execute on function public._phone_signin_member_by_phone(text) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 4. הדפדפן פותח בקשה (דרך phone-signin). מגבלת קצב: 20 בקשות לכתובת IP בשעה.
@@ -140,6 +189,8 @@ begin
   if coalesce(length(p_secret_hash), 0) < 32 then
     return jsonb_build_object('ok', false, 'reason', 'bad_request');
   end if;
+  -- ניקוי: בקשה ישנה מ-30 יום אינה נדרשת גם ליומן (כמו lawyer_lead_submit)
+  delete from public.phone_signin_requests where requested_at < now() - interval '30 days';
   if coalesce(p_ip, '') <> '' and (select count(*) from public.phone_signin_requests r
                                     where r.ip = p_ip and r.requested_at > now() - interval '1 hour') >= 20 then
     return jsonb_build_object('ok', false, 'reason', 'rate_limited');
@@ -178,13 +229,13 @@ set search_path = ''
 as $$
 declare
   v_req    public.phone_signin_requests%rowtype;
-  v_member uuid;
+  v_member uuid := public._phone_signin_member_by_phone(coalesce(p_from, ''));
   v_kind   text;
   v_name   text;
   v_agency text;
 begin
-  select * into v_member, v_kind from public._phone_signin_member(coalesce(p_from, ''));
-  if v_member is null then
+  select e.kind into v_kind from public._phone_signin_eligible(v_member, p_from) e;
+  if v_kind is null then
     return jsonb_build_object('ok', false);
   end if;
   if (select count(*) from public.phone_signin_requests r
@@ -205,7 +256,7 @@ begin
   end if;
 
   update public.phone_signin_requests
-     set member_id = v_member, kind = v_kind, messaged_at = now()
+     set member_id = v_member
    where id = v_req.id;
 
   select m.display_name, a.name into v_name, v_agency
@@ -240,12 +291,11 @@ set search_path = ''
 as $$
 declare
   v_req    public.phone_signin_requests%rowtype;
-  v_member uuid;
+  v_member uuid := public._phone_signin_member_by_phone(coalesce(p_from, ''));
   v_name   text;
   v_denied int;
 begin
-  select m.member_id into v_member from public._phone_signin_member(coalesce(p_from, '')) m;
-  if v_member is null then
+  if not exists (select 1 from public._phone_signin_eligible(v_member, p_from)) then
     return jsonb_build_object('ok', false);
   end if;
 
@@ -258,8 +308,7 @@ begin
    limit 1
    for update;
   -- המצב נבדק **אחרי** הנעילה: שתי לחיצות באותו רגע עברו שתיהן את החיפוש
-  if v_req.id is null or v_req.messaged_at is null
-     or v_req.confirmed_at is not null or v_req.denied_at is not null or v_req.used_at is not null then
+  if v_req.id is null or v_req.confirmed_at is not null or v_req.denied_at is not null then
     return jsonb_build_object('ok', false);
   end if;
 
@@ -277,16 +326,17 @@ begin
       from public.agency_members m where m.id = v_member;
     begin
       insert into public.notifications (agent_id, type, title, body, action_path, suppress_push)
-      select t.id, 'system', t.title, t.body, null, false
+      select t.id, t.type, t.title, t.body, null, false
         from (
           -- בעל/ת הכרטיס, כשהוא מחובר: מישהו ניסה להיכנס לחשבון שלו/ה
-          select m.id,
+          select m.id, 'system' as type,
                  'ניסיון כניסה לחשבון שלך נחסם' as title,
                  'מישהו פתח כניסה ל-CRM בשמך, ודחית אותה מהנייד. לא נדרש דבר נוסף. אם זה חוזר, כדאי לפנות אלינו.' as body
             from public.agency_members m
            where m.id = v_member and m.user_id is not null
           union all
-          select p.id,
+          -- מנהלי הפלטפורמה: אירוע אבטחה (כמו _alert_platform_admin_granted)
+          select p.id, 'security_alert',
                  'ניסיון כניסה בנייד נדחה - ' || v_name,
                  v_name || ' לחץ/ה "לא אני" על בקשת כניסה בנייד (' || coalesce(v_req.device, 'מכשיר לא מזוהה')
                    || coalesce(', ' || v_req.ip, '') || '). ייתכן ניסיון פישינג.'
@@ -307,8 +357,8 @@ grant execute on function public.phone_signin_answer(text, text, boolean) to ser
 -- ---------------------------------------------------------------------------
 -- 7. הדפדפן שואל (phone-signin poll עם הסוד). אחרי "זה אני" - פעם אחת בלבד -
 --    מחזירה את הכרטיס ואת החשבון שה-token יינתן לו, ומסמנת used_at.
---    ‏prior_user_id: מוזמן/ת שכבר נכנס/ה בנייד ועוד לא הושלם השיוך (שער
---    הרישיון ננטש) - אותו חשבון שוב, ולא חשבון שני.
+--    מוזמן/ת: phone-signin מוצאת או יוצרת את החשבון לפי הכתובת הפנימית, ולכן
+--    כניסה חוזרת לפני שהשיוך הושלם מגיעה לאותו חשבון.
 -- ---------------------------------------------------------------------------
 create or replace function public.phone_signin_poll(p_secret_hash text)
 returns jsonb
@@ -319,11 +369,8 @@ set search_path = ''
 as $$
 declare
   v_req   public.phone_signin_requests%rowtype;
-  v_ok    uuid;
-  v_user  uuid;
-  v_prior uuid;
   v_phone text;
-  v_inv   uuid;
+  v_el    record;
 begin
   select * into v_req from public.phone_signin_requests r
    where r.secret_hash = coalesce(p_secret_hash, '') for update;
@@ -340,39 +387,27 @@ begin
     return jsonb_build_object('status', 'expired');
   end if;
   if v_req.confirmed_at is null then
-    return jsonb_build_object('status', case when v_req.messaged_at is null then 'waiting' else 'confirming' end,
+    return jsonb_build_object('status', case when v_req.member_id is null then 'waiting' else 'confirming' end,
                               'code', v_req.code);
   end if;
 
   -- עדיין רשאי/ת? (הנייד, ההזמנה או התפקיד יכלו להשתנות מאז ההודעה)
-  select m.phone_e164, m.user_id into v_phone, v_user
-    from public.agency_members m where m.id = v_req.member_id;
-  select s.member_id into v_ok from public._phone_signin_member(v_phone) s where s.member_id = v_req.member_id;
-  if v_ok is null then
+  select m.phone_e164 into v_phone from public.agency_members m where m.id = v_req.member_id;
+  select * into v_el from public._phone_signin_eligible(v_req.member_id, v_phone);
+  if v_el.kind is null then
     update public.phone_signin_requests set denied_at = now() where id = v_req.id;
     return jsonb_build_object('status', 'not_allowed');
   end if;
 
-  if v_user is null then
-    select r.user_id into v_prior from public.phone_signin_requests r
-     where r.member_id = v_req.member_id and r.user_id is not null
-     order by r.used_at desc nulls last limit 1;
-    select i.id into v_inv from public.agency_invitations i
-     where i.member_id = v_req.member_id and i.status = 'pending'
-       and i.revoked_at is null and i.expires_at > now()
-     order by i.created_at desc limit 1;
-  end if;
-
   update public.phone_signin_requests set used_at = now() where id = v_req.id;
   return jsonb_build_object(
-    'status',        'ready',
-    'request_id',    v_req.id,
-    'kind',          v_req.kind,
-    'member_id',     v_req.member_id,
-    'user_id',       v_user,
-    'prior_user_id', v_prior,
-    'invite_id',     v_inv,
-    'phone_e164',    v_phone);
+    'status',     'ready',
+    'request_id', v_req.id,
+    'kind',       v_el.kind,
+    'member_id',  v_req.member_id,
+    'user_id',    v_el.user_id,     -- returning: החשבון הקיים
+    'invite_id',  v_el.invite_id,   -- invite: ההזמנה שהשיוך יסגור
+    'phone_e164', v_phone);
 end;
 $$;
 
@@ -400,13 +435,13 @@ begin
   end if;
   update public.phone_signin_requests set user_id = p_user_id where id = v_req.id;
 
-  if v_req.kind = 'invite' then
-    insert into public.agent_verified_phones (member_id, phone_e164, via)
-    select m.id, m.phone_e164, 'phone_signin'
-      from public.agency_members m where m.id = v_req.member_id and m.phone_e164 is not null
-    on conflict (member_id) do update
-      set phone_e164 = excluded.phone_e164, verified_at = now(), via = excluded.via;
-  end if;
+  -- מוזמן/ת (הכרטיס עדיין ממתין): הנייד נרשם כמאומת
+  insert into public.agent_verified_phones (member_id, phone_e164, via)
+  select m.id, m.phone_e164, 'phone_signin'
+    from public.agency_members m
+   where m.id = v_req.member_id and m.user_id is null and m.phone_e164 is not null
+  on conflict (member_id) do update
+    set phone_e164 = excluded.phone_e164, verified_at = now(), via = excluded.via;
   return jsonb_build_object('ok', true);
 end;
 $$;
@@ -426,18 +461,13 @@ stable
 security definer
 set search_path = ''
 as $$
-  select r.member_id,
-         (select i.id from public.agency_invitations i
-           where i.member_id = r.member_id and i.status = 'pending'
-             and i.revoked_at is null and i.expires_at > now()
-           order by i.created_at desc limit 1)
+  select r.member_id, e.invite_id
     from public.phone_signin_requests r
     join public.agency_members m on m.id = r.member_id
+    cross join lateral public._phone_signin_eligible(m.id, m.phone_e164) e
    where r.user_id = p_user_id
-     and r.kind = 'invite'
      and r.used_at > now() - interval '1 hour'
-     and m.user_id is null and m.released_at is null
-     and exists (select 1 from public._phone_signin_member(m.phone_e164) s where s.member_id = m.id)
+     and e.kind = 'invite'
    order by r.used_at desc
    limit 1;
 $$;
