@@ -3454,6 +3454,21 @@ function revealGotoTarget(raw){
   gotoSection(raw);
 }
 
+/* ‏?goto=accProfile&focus=areas - הקישור שנשלח לסוכנים כדי לבחור אזורי פעילות.
+   תמונות וכרטיסים שמעל נטענים אחרי הגלילה ודוחפים את הכרטיס, ולכן מיישרים שוב
+   בשניות הראשונות - עד שהסוכן/ת נוגע/ת במסך. */
+function scrollToPfAreas(){
+  const stop = new AbortController();
+  ['touchstart', 'wheel', 'keydown', 'mousedown'].forEach(t =>
+    window.addEventListener(t, () => stop.abort(), { signal: stop.signal, passive: true }));
+  const align = () => {
+    const card = document.getElementById('pfCardAreas');
+    if (!stop.signal.aborted && navActive === 'accProfile' && card) scrollToTopOf(card);
+  };
+  [450, 1200, 2500, 4000].forEach(ms => setTimeout(align, ms));
+  setTimeout(() => stop.abort(), 4100);
+}
+
 function handleGotoParam(){
   const params = new URLSearchParams(location.search);
   const raw = params.get('goto');
@@ -3509,6 +3524,7 @@ function handleGotoParam(){
   /* הקישור הישיר מהתראה (notification-push): הקטגוריה נפתחת קודם, ואז הפריט
      עצמו. פריט שלא נמצא (נמחק, נמסר לסוכן/ת אחר/ת) משאיר את הקטגוריה פתוחה -
      נחיתה רכה, כמו בפעמון. */
+  if (raw === 'accProfile' && focus === 'areas') scrollToPfAreas();
   if (raw === 'accClients' && clientId) openClientFromParam(clientId, focus);
   if (raw === 'accProperties' && propertyId) openPropertyFromParam(propertyId);
   if (raw === 'accProperties' && filter) openPropertyFilterFromParam(filter);
