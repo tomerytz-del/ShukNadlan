@@ -229,21 +229,29 @@ async function narrate(sb: Sb, jobId: string, body: Record<string, unknown>) {
   if (!shot) return json({ error: "bad_shot" }, 400);
   const spoken = speakableText(narrationText(shot, shots), 600);
   if (!spoken.ok) return json({ error: "narration_unspeakable", reason: spoken.reason }, 422);
-  let bytes: Uint8Array<ArrayBuffer>;
-  try {
-    bytes = await synthesize(spoken.text, { voiceId: dalitVoice(), format: "mp3" });
-  } catch (e) {
-    console.error("tour narrate tts", String((e as Error)?.message || e).slice(0, 200));
-    return json({ error: "tts_failed" }, 502);
+  // הקול נשמר לפי טביעת הטקסט: הרצה חוזרת (כישלון בערבוב, --narrate-only) אינה משלמת שוב על אותו משפט, וטקסט
+  // שהשתנה מקבל קובץ חדש. ב-22.12.2026 הקול הוקלט ושולם ל-14 חדרים, והערבוב נפל על ffmpeg שחסר בעובד
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${dalitVoice()}|${spoken.text}`)))]
+    .slice(0, 6).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const voice = `pkg/${job.property_id}/voice/${jobId}/${shotId}-${hash}.mp3`;
+  const { data: had } = await sb.storage.from(BUCKET).list(`pkg/${job.property_id}/voice/${jobId}`, { search: `${shotId}-${hash}.mp3` });
+  const reused = !!had?.some((f: { name: string }) => f.name === `${shotId}-${hash}.mp3`);
+  if (!reused) {
+    let bytes: Uint8Array<ArrayBuffer>;
+    try {
+      bytes = await synthesize(spoken.text, { voiceId: dalitVoice(), format: "mp3" });
+    } catch (e) {
+      console.error("tour narrate tts", String((e as Error)?.message || e).slice(0, 200));
+      return json({ error: "tts_failed" }, 502);
+    }
+    // העלות של ElevenLabs לפי תווים: ביומן, עד שתהיה לה שורה ב-ai_model_prices
+    console.log(`tour narrate ${jobId} ${shotId} chars=${spoken.text.length}`);
+    const { error: upErr } = await sb.storage.from(BUCKET).upload(voice, bytes, { contentType: "audio/mpeg", upsert: true });
+    if (upErr) return json({ error: "upload_failed" }, 500);
   }
-  // העלות של ElevenLabs לפי תווים: ביומן, עד שתהיה לה שורה ב-ai_model_prices
-  console.log(`tour narrate ${jobId} ${shotId} chars=${spoken.text.length}`);
-  const voice = `pkg/${job.property_id}/voice/${jobId}/${shotId}.mp3`;
-  const { error: upErr } = await sb.storage.from(BUCKET).upload(voice, bytes, { contentType: "audio/mpeg", upsert: true });
-  if (upErr) return json({ error: "upload_failed" }, 500);
   const signed = await sb.storage.from(BUCKET).createSignedUploadUrl(`pkg/${job.property_id}/narr/${jobId}/${shotId}.mp3`, { upsert: true });
   if (signed.error || !signed.data) return json({ error: "sign_failed" }, 500);
-  return json({ ok: true, voice: sb.storage.from(BUCKET).getPublicUrl(voice).data.publicUrl, upload: signed.data.signedUrl, chars: spoken.text.length, text: spoken.text });
+  return json({ ok: true, voice: sb.storage.from(BUCKET).getPublicUrl(voice).data.publicUrl, upload: signed.data.signedUrl, chars: reused ? 0 : spoken.text.length, text: spoken.text });
 }
 
 const over = (v: number | null, max: number) => v !== null && v >= max;

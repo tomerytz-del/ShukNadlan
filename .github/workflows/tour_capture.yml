@@ -53,6 +53,11 @@ jobs:
       # רק הספרייה שמדברת עם הדפדפן; הדפדפן עצמו (google-chrome) כבר על ה-runner
       - run: npm install --no-save --no-audit --no-fund playwright-core@1.49.1
 
+      # שלב 5 מערבב את הקריינות עם המוזיקה ב-ffmpeg, ובתמונה ubuntu-26.04 אין אותו (22.12.2026: הקול הוקלט ל-14
+      # חדרים והערבוב נפל ב-ENOENT על כולם)
+      - name: ffmpeg
+        run: command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
+
       - name: צילום והעלאה
         env:
           TOUR_WORKER_SECRET: ${{ secrets.REEL_SITE_SECRET }}
