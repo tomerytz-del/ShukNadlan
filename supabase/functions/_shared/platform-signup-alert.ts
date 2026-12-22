@@ -233,6 +233,7 @@ async function notifyPlatformAdmins(
   title: string,
   body: string,
   type: string = PLATFORM_SIGNUP_TYPE,
+  actionPath: string | null = null,
 ): Promise<boolean> {
   // ‏active=true בלבד: מנהל/ת פלטפורמה שכרטיסו/ה כובה אינו/ה מקבל/ת התראות,
   // בדיוק כמו ב-alert_platform_admin_on_low_review.
@@ -255,12 +256,18 @@ async function notifyPlatformAdmins(
       type,
       title,
       body,
+      ...(actionPath ? { action_path: actionPath } : {}),
     })),
   ) as QueryResult<unknown>);
 
   if (insErr) console.error("platform signup alert: insert failed", insErr.message);
   // ‏true = ההתראה נכתבה. רוב הקוראים מתעלמים (כישלון כאן אינו מפיל כלום); ההחזר של ליד עו"ד לא מתעלם.
   return !insErr;
+}
+
+/** הכרטיסייה עצמה במסך "בעלי מקצוע" (openProCardFromParam ב-crm.js), ולא "מנויים ושדרוגים". */
+function professionalPath(cardId: string | null): string {
+  return `/crm?goto=accProfessionals${cardId ? `&card=${cardId}` : ""}`;
 }
 
 /* תוויות תחומי העיסוק. עותק מכוון של TYPE_LABELS ב-professional-signup:
@@ -339,7 +346,7 @@ export async function announceProfessionalSignup(
       p.slug ? `${SITE_BASE}/professional?slug=${encodeURIComponent(p.slug)}` : null,
     ]);
 
-    await notifyPlatformAdmins(supabase, title, body);
+    await notifyPlatformAdmins(supabase, title, body, PLATFORM_SIGNUP_TYPE, professionalPath(placementId));
   } catch (err) {
     console.error("platform signup alert failed", err);
   }
@@ -390,6 +397,8 @@ export async function announceProfessionalAccount(
         a.city_id || a.kind !== "real_estate_lawyer" ? null : "בלי עיר מוגדרת (target_region לא תאם עיר) - להשלים לפני אישור המדף",
         needsShelf ? "ממתין/ה לאישור מדף הלידים (shelf_enabled)" : "אין מדף לתחום הזה עדיין",
       ]),
+      PLATFORM_SIGNUP_TYPE,
+      professionalPath(a.card_id),
     );
   } catch (err) {
     console.error("platform signup alert (professional account) failed", err);
@@ -437,6 +446,7 @@ export async function announceDeveloperSignup(
 }
 
 interface PaidOrderRow {
+  placement_id: string | null;
   months: number | null;
   amount: number | null;
   period_end: string | null;
@@ -461,7 +471,7 @@ export async function announceProfessionalPaid(
   try {
     const { data: o, error } = await (supabase
       .from("ad_orders")
-      .select("months, amount, period_end, ad_placements(advertiser_name, business_name, advertiser_type, target_region, slug, status)")
+      .select("placement_id, months, amount, period_end, ad_placements(advertiser_name, business_name, advertiser_type, target_region, slug, status)")
       .eq("id", orderId)
       .maybeSingle() as QueryResult<PaidOrderRow | null>);
 
@@ -486,7 +496,7 @@ export async function announceProfessionalPaid(
       pl?.slug ? `${SITE_BASE}/professional?slug=${encodeURIComponent(pl.slug)}` : null,
     ]);
 
-    await notifyPlatformAdmins(supabase, title, body, PLATFORM_UPGRADE_TYPE);
+    await notifyPlatformAdmins(supabase, title, body, PLATFORM_UPGRADE_TYPE, professionalPath(o.placement_id));
   } catch (err) {
     console.error("platform paid alert failed", err);
   }
