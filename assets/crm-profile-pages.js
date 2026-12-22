@@ -44,6 +44,8 @@ function pgMarkDirty(key){
   const c = PG_BARS[key];
   if (pgDirty[key]) return;
   pgDirty[key] = true;
+  pgDirtyFor[key] = currentAgent && currentAgent.id;
+  pgLastAcc = navActive;   // הקובץ נטען בעצלתיים, אחרי המעבר למסך
   document.getElementById(c.bar).classList.add('is-dirty');
   document.getElementById(c.bar).classList.remove('is-saved');
   const t = document.getElementById(c.text);
@@ -69,6 +71,34 @@ function pgMarkClean(key, saved){
    רואה אותו */
 function pgAnyDirty(){ return pgDirty.br; }
 
+/* מעבר למסך אחר ב-CRM עם שינויים שלא נשמרו (מ-applyNavFilter, שכל מעבר עובר בו).
+   הודעה עם "חזרה" ולא שאלה שחוסמת: מה שהוקלד נשאר על המסך, והקוראים של
+   gotoSection ממשיכים לפעול אחריו (פתיחת טופס או כרטיס) גם אילו המעבר בוטל. */
+const PG_ACCS = { accProfile:'הדף שלי', accBranding:'דף המשרד' };
+let pgLastAcc = null;
+function pgNavChanged(accId){
+  const from = pgLastAcc;
+  pgLastAcc = accId;
+  if (PG_ACCS[accId] && !PG_ACCS[from] && toastEl.classList.contains('is-undo')) hideToast();   // לא לכסות את השמירה
+  if (!PG_ACCS[from] || PG_ACCS[accId] || !(pgDirty.pf || pgDirty.br)) return;
+  const back = pgDirty[from === 'accProfile' ? 'pf' : 'br'] ? from : pgDirty.pf ? 'accProfile' : 'accBranding';
+  showUndoToast('השינויים ב"' + PG_ACCS[back] + '" עוד לא נשמרו', () => gotoSection(back), 7000, 'חזרה');
+}
+
+/* טעינה חוזרת של הדשבורד: true = יש שינויים של אותו/ה סוכן/ת, לא דורסים אותם */
+const pgDirtyFor = {};
+function pgKeepDraft(key, agentId){
+  if (pgDirty[key] && pgDirtyFor[key] === agentId) return true;
+  pgMarkClean(key);
+  return false;
+}
+
+/* בזמן שמירה השדות נעולים: השמירה כותבת בסופה את מה שנשלח, ושינוי שנעשה
+   באמצע היה נמחק או מסומן כשמור */
+function pgLock(key, on){
+  document.querySelectorAll('#' + PG_BARS[key].page + ' .pg-card').forEach(c => { c.inert = on; });
+}
+
 (function wirePgBars(){
   const pf = document.getElementById('pfPage');
   if (pf){
@@ -78,6 +108,11 @@ function pgAnyDirty(){ return pgDirty.br; }
     pf.addEventListener('change', () => pgProfileSync());
     pf.addEventListener('input', dirty);
     pf.addEventListener('change', dirty);
+    // מחיקה וסידור של תמונות ונקודת המיקוד הם לחיצות ולא שדות. ‏capture: המחיקה
+    // מציירת מחדש, והכפתור כבר אינו בדף כשהאירוע מגיע לכאן
+    pf.addEventListener('click', e => {
+      if (e.target.closest('#pfPhotoPreview button, #pfGalleryGrid button, #pfPhotoFocus')) pgMarkDirty('pf');
+    }, true);
     document.getElementById('pfResetBtn').addEventListener('click', () => {
       if (typeof loadProfileSettings === 'function' && currentAgent) loadProfileSettings(currentAgent);
       document.getElementById('profileForm').dataset.touched = '';
