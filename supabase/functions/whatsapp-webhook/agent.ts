@@ -201,6 +201,7 @@ import {
   showcaseRefsCall,
   type OutboxItem,
 } from "./lookup_turn.ts";
+import { agendaCut } from "./agenda-cut.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
 import { builtSqm, rightsAnswer } from "./planning-sheet-answer.ts";
@@ -11662,6 +11663,7 @@ function showingForModel(s: ShowingView) {
   return {
     meeting_id: s.meeting_id,
     client: s.client_name,
+    client_id: s.client_id || undefined,
     when: s.when,
     status: s.status,
     closed: s.closed || undefined,
@@ -11735,7 +11737,7 @@ async function toolAgendaList(ctx: ToolContext, input: Record<string, unknown>) 
   const query = String(input.query || "").trim();
   if (query) q = q.ilike("title", `%${query.replace(/[%_,()]/g, " ")}%`);
 
-  const { data, error } = await q.order("due_at", { ascending: true, nullsFirst: false }).limit(40);
+  const { data, error } = await q.order("due_at", { ascending: true, nullsFirst: false }).limit(500);
   if (error) return { ok: false, error: agendaDbError(error) };
 
   let showings: ShowingView[] = [];
@@ -11762,18 +11764,23 @@ async function toolAgendaList(ctx: ToolContext, input: Record<string, unknown>) 
     if (linkedAgenda.has(String(r.id))) return false;
     return true;
   });
-  const items = await agendaShape(ctx, raw);
+  const { rows, total, overdue } = agendaCut(raw, Date.now());
+  const items = await agendaShape(ctx, rows);
   const showingOut = showings.map(showingForModel);
+  const cutNote = total > rows.length
+    ? ` ברשימה ${rows.length} הקרובים להיום מתוך ${total}: המספר שנאמר הוא total, ואלה אינם כולם.`
+    : "";
   const failNote = showingsFailed ? " סיורי המיניסייט לא נטענו - אל תאמרי שאין סיור." : "";
   return {
     ok: true,
     range,
-    count: items.length + showingOut.length,
+    total: total + showingOut.length,
+    overdue_total: overdue,
     items,
     showings: showingOut,
     guidance: (items.length || showingOut.length)
       ? "רשימה קצרה בסגנון וואטסאפ: שעה, מה, עם מי. באיחור - לסמן. בלי item_id. " +
-        "סיור מיניסייט (showings) אינו פריט יומן עד שהוא מאושר - ביטול שלו הוא cancel_showing." + failNote
+        "סיור מיניסייט (showings) אינו פריט יומן עד שהוא מאושר - ביטול שלו הוא cancel_showing." + cutNote + failNote
       : "אין פריט יומן ואין סיור מיניסייט בטווח. אם הסוכן/ת מתכוון/ת לפגישה מהתראה - אמרי מה כתוב בהתראה שבהקשר, ואל תאמרי שאין פגישה." + failNote,
   };
 }
@@ -12994,6 +13001,8 @@ export async function runAgentTurn(opts: {
   effort?: "low" | "medium";
   /** שיחה חיה (gabriela-live-llm): הטקסט יוצא תוך כדי כתיבה. בסוף כל קטע נשלחת גם ירידת שורה. */
   onText?: (delta: string) => void;
+  /** התוצאה של כל כלי שרץ. השיחה החיה מציגה מזה על המסך, בלי הודעה נוספת בוואטסאפ. */
+  onToolResult?: (name: string, result: unknown) => void;
 }): Promise<string> {
   const { supabase, agent, conv, userContent, userSummary, allowedTools } = opts;
   const denied = opts.deniedToolMessage ||
@@ -13184,6 +13193,7 @@ export async function runAgentTurn(opts: {
       if (opts.timing && !blocked) noteTool(opts.timing, use.name, Date.now() - toolStart);
       console.log(`tool ${use.name} iter=${i} ms=${Date.now() - toolStart}`);
       if (!blocked) collectToolAsks(toolAsks, result);
+      if (!blocked && !failed) opts.onToolResult?.(use.name, result);
       results.push({
         type: "tool_result",
         tool_use_id: use.id,

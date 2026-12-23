@@ -67,7 +67,7 @@ notifications (טריגר במסד)  ──►  pg_cron כל 5 דק׳  ──►
 | `supabase/functions/_shared/agreement-templates.js` · `agreement-doc.js` | עותק זהה של מודולי `assets/` — ‏Edge Function אינה יכולה לייבא משם |
 | `scripts/check_agreement_assets.py` · `.github/workflows/agreement_assets.yml` | חוסמים ב-CI פער בין המקור לעותק |
 | `supabase/functions/notification-push/index.ts` | הכיוון ההפוך: התראות הפעמון יוצאות בוואטסאפ |
-| `supabase/migrations/20270125090000_agent_agenda.sql` | היומן: `agenda_add` / `agenda_list` / `agenda_update` כותבים ל-`agent_agenda_items`, והתזכורות יוצאות כ-`agenda_reminder` - דלוקות בוואטסאפ כברירת מחדל |
+| `supabase/migrations/20270125090000_agent_agenda.sql` | היומן: `agenda_add` / `agenda_list` / `agenda_update` כותבים ל-`agent_agenda_items`, והתזכורות יוצאות כ-`agenda_reminder` - דלוקות בוואטסאפ כברירת מחדל. `agenda_list` מחזיר עד 40 פריטים, **הקרובים להיום** (`agenda-cut.ts`), ו-`total` ו-`overdue_total` נספרים לפני החיתוך |
 | `supabase/migrations/20260824090000_whatsapp_integration.sql` | טבלאות + זיהוי לפי טלפון |
 | `supabase/migrations/20261029090000_assistant_scope_and_notification_push.sql` | פונקציות הלקוחות וההתאמות לשרת, ומנגנון דחיפת ההתראות |
 | `supabase/migrations/20261101090000_reminder_log_holds.sql` | ‏`notification_push_log_holds` ו-`notification_push_reconcile`: שורה שלא יצאה אינה חוסמת |

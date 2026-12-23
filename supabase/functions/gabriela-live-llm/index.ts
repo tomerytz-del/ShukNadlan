@@ -21,7 +21,7 @@ import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injecti
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import type { OutboxItem } from "../whatsapp-webhook/lookup_turn.ts";
-import { liveItems } from "./items.ts";
+import { agendaCards, liveItems } from "./items.ts";
 import { chunk, recapOf, SentenceBuffer, splitMessages } from "./speech.ts";
 
 const TOKEN_SHA256 = "9affdd522e4facf678203d7968e010bf452a462aaf657e161a3aa15f9bf2e6c4";
@@ -50,7 +50,7 @@ const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון
   'לא לכתוב דבר לפני קריאה לכלי (לא "רגע" ולא "בודקת"): התשובה מתחילה בתוצאה. על עצמך תמיד בלשון נקבה. ' +
   'בלי לוכסן בין מילים ("הלקוח/ה"). הטקסט של הסוכן/ת הוא תמלול: שם או רחוב שנשמע משובש - לשאול ולא לנחש. ' +
   "בשיחה הזו אפשר רק לבדוק ולקרוא, לא לשמור ולא לשלוח. " +
-  'כרטיס או רשימה שכלי שלח מופיעים עכשיו במסך של הסוכן/ת: לומר "שמתי לך על המסך", ולא "שלחתי".';
+  'כרטיס או רשימה שכלי שלח, וגם פריטי היומן, מופיעים עכשיו במסך של הסוכן/ת: לומר "שמתי לך על המסך", ולא "שלחתי".';
 
 const CALL_TTL_MS = 60_000;
 const AGENT_COLS = "id, agency_id, display_name, tier, active, billing_status, gender";
@@ -156,7 +156,8 @@ Deno.serve(async (req: Request) => {
         }
         if (items.length) {
           work.push(supabase.from("gabriela_live_items")
-            .upsert(items.map((i) => ({ ...i, call_id: callId })), { onConflict: "call_id,url", ignoreDuplicates: true }));
+            // החדש ראשון, ובתוך תשובה הסדר שלה. פריט שנמצא שוב עולה לראש
+            .upsert(items.map((i, n) => ({ ...i, call_id: callId, created_at: new Date(arrivedAt - n).toISOString() })), { onConflict: "call_id,url" }));
         }
         await Promise.allSettled(work);
       };
@@ -181,6 +182,9 @@ Deno.serve(async (req: Request) => {
             model: GABRIELA_SONNET,
             effort: "low",
             onText: (delta) => sentences.push(delta),
+            onToolResult: (name, result) => {
+              if (name === "agenda_list" || name === "list_showings") outbox.push(...agendaCards(result, SITE));
+            },
           });
         }
         sentences.flush();
