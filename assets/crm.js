@@ -1778,7 +1778,7 @@ document.getElementById('phoneSigninBack')?.addEventListener('click', ()=>{
 });
 
 // כתובת ממסר של Apple ("הסתרת הדוא״ל"): לא תתאים לשום הזמנה או חשבון קיים
-function isAppleRelayEmail(user){ return /@privaterelay\.appleid\.com$/i.test(user?.email || ''); }
+function isAppleRelayEmail(user){ return /@privaterelay\.appleid\.com$/i.test((user && user.email) || ''); }
 
 /* חשבון שנפתח בנייד נושא כתובת פנימית בלי תיבת דואר (‏INTERNAL_EMAIL_DOMAIN
    ב-_shared/phone-signin.ts). לא מציגים אותה, ולא ממלאים אותה בטפסים. */
