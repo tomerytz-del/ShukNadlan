@@ -868,6 +868,12 @@ node --experimental-strip-types scripts/property_import_deal_test.ts  # אם נ�
 ואחרי המיזוג: הפריסה של הפונקציה היא `supabase_functions.yml` ב-Actions.
 כל עוד הריצה לא ירוקה, הבוט עדיין רץ בגרסה הקודמת.
 
+## שיחה קולית חיה (`ctx.screen`)
+
+השיחה מה-CRM רצה על אותו `runAgentTurn`. כלי שמחזיר פריטים וזמין בה (`LIVE_TOOLS`) כותב כרטיסים ל-`ctx.screen`
+(`live-screen.ts`) בנוסף ל-outbox: ה-outbox שלה נזרק, ומה שנכתב רק אליו לא יוצג ולא ייאמר.
+`docs/gabriela-live-crm-plan.md`, סעיף 8ג.
+
 ## מידע תכנוני - כפתור, לא טקסט
 
 ‏`cma_report` ו-`cma_report_address` שולחות אחרי התקציר כפתור "📊 דוח CMA" לדף הדוח

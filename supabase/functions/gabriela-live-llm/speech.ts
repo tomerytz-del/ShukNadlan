@@ -66,6 +66,29 @@ export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[
   return { history, userText: tail.join(" ") };
 }
 
+const WAIT = /^(?:רגע|שנייה|שניה|דקה|חכי|תחכי)$/;
+// בלי "כן" ו"לא": הם תשובה להצעה, גם כשהיא לא נגמרה בסימן שאלה וגם ב"כן, רגע"
+const ACK = /^(?:רק|אוקיי|אוקי|או|קיי|קי|טוב|בסדר|אה+|אמ+|יופי|סבבה|הבנתי)$/;
+
+/**
+ * "אוקיי, רגע, רגע" אינו שאלה: בלי זה המודל חזר על התשובה הקודמת והכרטיסים שלה קפצו לראש המסך.
+ * "אוקיי" אחרי שאלה שלה הוא תשובה, ולכן עובר למודל.
+ */
+export function fillerReply(userText: string, history: readonly LiveMessage[]): string | null {
+  const said = userText.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
+  if (!said.every((w) => WAIT.test(w) || ACK.test(w))) return null;
+  if (said.some((w) => WAIT.test(w))) return "בסדר, אני מחכה.";
+  const last = history[history.length - 1];
+  return !last || /[?…]|\.\.\.\s*$/.test(last.content) ? null : "אני כאן. מה עוד לבדוק?";
+}
+
+/** מה שעובר בסוף השיחה להיסטוריה בוואטסאפ: שלושה חילופי דברים, כי שם נשמרות רק 12 הודעות. */
+export function recapOf(messages: readonly LiveMessage[]): LiveMessage[] {
+  const last = messages.slice(-6);
+  while (last.length && last[0].role !== "user") last.shift();
+  return last.map((m, i) => ({ role: m.role, content: (i === 0 ? "[בשיחה קולית ב-CRM] " : "") + m.content.slice(0, 600) }));
+}
+
 /** שורת SSE בצורת chat.completion.chunk. */
 export function chunk(id: string, model: string, delta: Record<string, unknown>, finish: string | null = null): string {
   return `data: ${JSON.stringify({

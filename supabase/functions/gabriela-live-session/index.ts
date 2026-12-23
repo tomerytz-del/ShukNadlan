@@ -1,0 +1,138 @@
+// שיחה קולית חיה עם גבריאלה: הצד של ה-CRM. docs/gabriela-live-crm-plan.md
+//
+// { action: "status" }                    → { state: on | locked | off } (200 גם כשכבוי: מצב רגיל, לא תקלה)
+// { action: "start" }                     → { call_id, call_token, signed_url, limit_seconds, first_name }
+// { action: "items", call_id }            → { items: [{ id, title, label, url, created_at }] }, החדש ראשון
+// { action: "end", call_id, reason }      → { seconds }
+//
+// מה שנשבר בשקט:
+// • הסוכן/ת מה-JWT בלבד. call_id של מישהו אחר אינו מחזיר דבר.
+// • המתג, המסלול והתקרות לפני הקריאה ל-ElevenLabs, כי ממנה מתחיל החיוב.
+// • ‏signed_url עם include_conversation_id חד-פעמי: בלעדיו אותו קישור פותח עוד שיחות,
+//   מחוץ לספירה.
+// • המפתח של ElevenLabs צריך הרשאת ElevenAgents. מפתח להקראה בלבד = ‏401 כאן.
+import { createClient } from "jsr:@supabase/supabase-js@2";
+import { adminAlertDbFor, notifyPlatformAdminsOnce } from "../_shared/admin-alert.ts";
+import { uuidOr } from "../_shared/agent-deep-link.ts";
+import { israelStartIso } from "../_shared/il-time.ts";
+import { newInviteToken } from "../_shared/invite-token.ts";
+import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
+import { elevenKey } from "../_shared/tts.ts";
+
+const ELEVEN_AGENT_ID = "agent_7501maffhfc3eazbdrrwa7sbb23x";
+const END_REASONS = new Set(["user", "limit", "disconnected", "connect_failed", "page_closed"]);
+
+const cors = {
+  "Content-Type": "application/json",
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
+
+/** כבוי לכולם עד GABRIELA_LIVE=on. לפני כן - רק חשבון הבדיקה. */
+function liveOn(agentId: string): boolean {
+  return !!elevenKey() && (
+    (Deno.env.get("GABRIELA_LIVE") || "").trim().toLowerCase() === "on" ||
+    agentId === (Deno.env.get("GABRIELA_LIVE_TEST_AGENT") || "").trim()
+  );
+}
+
+async function signedUrl(): Promise<{ url: string; conversationId: string | null } | null> {
+  try {
+    const res = await fetch(
+      `https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=${ELEVEN_AGENT_ID}&include_conversation_id=true`,
+      { headers: { "xi-api-key": elevenKey() }, signal: AbortSignal.timeout(10_000) },
+    );
+    if (!res.ok) {
+      console.error("live signed url failed", res.status, (await res.text()).slice(0, 200));
+      return null;
+    }
+    const data = await res.json();
+    // המזהה חוזר רק בתוך הקישור
+    return data?.signed_url ? { url: data.signed_url, conversationId: new URL(data.signed_url).searchParams.get("conversation_id") } : null;
+  } catch (err) {
+    console.error("live signed url failed", String((err as Error)?.message || err));
+    return null;
+  }
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: cors });
+  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+
+  const url = Deno.env.get("SUPABASE_URL")!;
+  const authed = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    global: { headers: { Authorization: req.headers.get("Authorization") || "" } },
+  });
+  const { data: user } = await authed.auth.getUser();
+  if (!user?.user) return json({ error: "unauthorized" }, 401);
+
+  const service = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const { data: me, error: meErr } = await service.from("agency_members")
+    .select("id, display_name, tier, billing_status, active")
+    .eq("user_id", user.user.id).is("released_at", null).maybeSingle();
+  if (meErr) return json({ error: "db_error" }, 500);
+  if (!me) return json({ error: "no_matching_agent_profile" }, 403);
+
+  const body = await req.json().catch(() => ({}));
+  const callId = String(body?.call_id || "");
+
+  if ((body?.action === "end" || body?.action === "items") && !uuidOr(callId)) return json({ error: "invalid_body" }, 400);
+
+  // סיום וכרטיסים לפני המתג והמסלול: שיחה פתוחה נסגרת גם אם המתג כבה באמצע
+  if (body?.action === "end") {
+    const reason = END_REASONS.has(body.reason) ? body.reason : "user";
+    // ‏mic=silent: הדפדפן לא קלט שום קול. זה מה שמבדיל בין "לא שמעה" ל"לא ענתה"
+    const mic = ["ok", "retry", "silent"].includes(body.mic) ? body.mic : "-";
+    console.log(`live call ${callId} end=${reason} mic=${mic}`);
+    const { data, error } = await service.rpc("gabriela_live_end", { p_agent_id: me.id, p_call_id: callId, p_reason: reason });
+    return error ? json({ error: "db_error" }, 500) : json({ seconds: data });
+  }
+  if (body?.action === "items") {
+    const { data, error } = await service.from("gabriela_live_items")
+      .select("*, gabriela_live_calls!inner(agent_id)")
+      .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).order("created_at", { ascending: false }).limit(50);
+    if (error) return json({ error: "db_error" }, 500);
+    return json({ items: (data || []).map(({ id, title, label, url, created_at, open_at }) => ({ id, title, label, url, created_at, open_at })) });
+  }
+
+  if (body?.action === "status") {
+    return json({ state: !liveOn(me.id) ? "off" : paidSubscriptionOk(me) ? "on" : "locked" });
+  }
+  if (!liveOn(me.id)) return json({ error: "live_off" }, 503);
+  if (!paidSubscriptionOk(me)) return json({ error: "live_tier" }, 403);
+
+  if (body?.action !== "start") return json({ error: "invalid_body" }, 400);
+
+  const { token, token_hash } = await newInviteToken(32);
+  const { data: started, error: startErr } = await service.rpc("gabriela_live_start", { p_agent_id: me.id, p_token_hash: token_hash });
+  if (startErr || !started) return json({ error: "db_error" }, 500);
+  if (started.error) {
+    if (started.error === "live_global_cap") {
+      await notifyPlatformAdminsOnce(adminAlertDbFor(service), {
+        type: "ops_alert",
+        title: "גבריאלה: התקרה היומית של שיחות חיות",
+        body: "הגענו לתקרה היומית של דקות השיחה החיה בכל הפלטפורמה. הכפתור חסום עד חצות. " +
+          "התקרה ב-pricing_config (gabriela_live_daily_global_minutes).",
+        sinceIso: israelStartIso("day"),
+      });
+    }
+    return json({ error: started.error }, 429);
+  }
+
+  const signed = await signedUrl();
+  if (!signed) {
+    await service.rpc("gabriela_live_end", { p_agent_id: me.id, p_call_id: started.call_id, p_reason: "connect_failed" });
+    return json({ error: "live_connect_failed" }, 502);
+  }
+  // @ts-ignore - EdgeRuntime.waitUntil זמין ב-Edge Functions של Supabase
+  EdgeRuntime.waitUntil(service.from("gabriela_live_calls").update({ conversation_id: signed.conversationId }).eq("id", started.call_id).then(() => {}));
+  return json({
+    call_id: started.call_id,
+    limit_seconds: started.limit_seconds,
+    call_token: token,
+    signed_url: signed.url,
+    first_name: String(me.display_name || "").trim().split(/\s+/)[0] || "",
+  });
+});

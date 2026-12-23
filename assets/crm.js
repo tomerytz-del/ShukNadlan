@@ -32690,7 +32690,8 @@ function sideNavKey(rail){
   const a = currentAgent || {};
   return JSON.stringify([dashView, rail, navTab, items, open, [...navHotNow].join(','),
     typeof coachLayerKinds === 'function' ? coachLayerKinds().length : 0,
-    a.credit_balance, a.tier, a.tier === 'free' ? quotaUsedThisCycle() : 0, csmStaff, wnBadgeCount()]);
+    a.credit_balance, a.tier, a.tier === 'free' ? quotaUsedThisCycle() : 0, csmStaff, wnBadgeCount(),
+    typeof liveStateKey === 'function' ? liveStateKey() : '']);
 }
 
 function renderSideNav(){
@@ -37208,7 +37209,7 @@ function navMentorButton(rail){
 /* "גבריאלה" לצד המנטור - שתי השיחות זמינות מכל מסך (תומר, 21.12.2026).
    המנטור עונה כאן, וגבריאלה בוואטסאפ. */
 function navGabrielaButton(rail){
-  const btn = navAssistButton(rail, { img:'gabriela-avatar', name:'גבריאלה', sub:'בוואטסאפ', aria:'שיחה עם גבריאלה בוואטסאפ' });
+  const btn = navAssistButton(rail, { img:'gabriela-avatar', name:'גבריאלה', sub:'בוואטסאפ', aria:'הודעה לגבריאלה בוואטסאפ' });
   btn.classList.add('is-gabriela');
   btn.addEventListener('click', ()=>{
     closeMenuPanel();
@@ -37223,7 +37224,7 @@ function navAssistButton(rail, o){
   btn.className = 'sn-mentor';
   btn.setAttribute('aria-label', o.aria);
   if (rail) btn.title = o.aria;
-  btn.innerHTML = '<img src="/assets/' + o.img + '.webp" width="28" height="28" alt="" decoding="async">'
+  btn.innerHTML = (o.icon || '<img src="/assets/' + o.img + '.webp" width="28" height="28" alt="" decoding="async">')
     + '<span class="sn-label"><b>' + o.name + '</b><small>' + o.sub + '</small></span>';
   return btn;
 }
@@ -37233,6 +37234,9 @@ function navAssistants(rail){
   box.className = 'nav-assist' + (rail ? ' is-rail' : '');
   box.setAttribute('role', 'group');
   box.setAttribute('aria-label', 'שיחה עם המנטור או עם גבריאלה');
+  // השיחה החיה (assets/crm-live.js): שורה מלאה מעל שתי השיחות, רק כשהשרת אישר
+  const live = typeof liveNavButton === 'function' ? liveNavButton(rail) : null;
+  if (live) box.appendChild(live);
   const mentor = navMentorButton(rail);
   if (mentor) box.appendChild(mentor);
   box.appendChild(navGabrielaButton(rail));
