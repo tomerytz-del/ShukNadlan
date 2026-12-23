@@ -139,6 +139,7 @@ import {
   combinedMatchMessage,
   DEMAND_NOTE,
   demandItems,
+  demandCard,
   demandLine,
   demandListings,
   mergeByScore,
@@ -202,7 +203,7 @@ import {
   type OutboxItem,
 } from "./lookup_turn.ts";
 import { agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
-import { agendaCards, boardCards, clientCard, type LiveScreen, OPEN_CARD_TOOL, propertyCard, type ScreenCard } from "./live-screen.ts";
+import { agendaCards, clientCard, type LiveScreen, OPEN_CARD_TOOL, propertyCard, type ScreenCard } from "./live-screen.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
 import { builtSqm, rightsAnswer } from "./planning-sheet-answer.ts";
@@ -2477,9 +2478,9 @@ interface ToolContext {
   outbox?: OutboxItem[];
   /** מה שהסוכן/ת כתב/ה בתור הזה (link-guard.ts): קישור פגישה לכרטיס נבדק מולו. */
   userText?: string;
-  /** תור עם רשימת כלים סגורה (מייל, קובץ): הטקסט נכתב בידי אחרים. */
   /** מה שהכלי הנוכחי מציג על המסך. ראו `screen` ב-runAgentTurn. */
   screen?: ScreenCard[];
+  /** תור עם רשימת כלים סגורה (מייל, קובץ): הטקסט נכתב בידי אחרים. */
   limitedTurn?: boolean;
   /** עיר ברירת המחדל של התור. נטענת פעם אחת, לא בכל כלי. */
   listingCitySlot?: ListingCitySlot;
@@ -2488,6 +2489,7 @@ interface ToolContext {
   /** מודעות לוח מהתור. נשלחות ונרשמות רק אם התשובה מציגה אותן. */
   pendingBoard?: {
     lines: string[];
+    cards: ScreenCard[];
     message: BoardInteractive;
     tool: "search_properties" | "client_matches";
     logged: { id: string; source: "yad2" | "madlan" | "facebook" }[];
@@ -4071,7 +4073,7 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
   const build = (or: string | null) => {
     let query = ctx.supabase
       .from("properties")
-      .select("id, listing_number, title, address, city, street, price, rooms, deal_type, status, unpublished_origin, created_at")
+      .select("id, listing_number, title, address, city, street, price, price_unit, rooms, deal_type, status, unpublished_origin, created_at")
       .eq("agent_id", ownerId)
       .order("created_at", { ascending: false })
       .limit(limit);
@@ -4110,7 +4112,7 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
   const wantFuzzy = !!q && !/^\d+$/.test(q);
   let scan = ctx.supabase
     .from("properties")
-    .select("id, listing_number, title, address, city, price, rooms, deal_type, status, unpublished_origin, created_at, street, house_number")
+    .select("id, listing_number, title, address, city, price, price_unit, rooms, deal_type, status, unpublished_origin, created_at, street, house_number")
     .eq("agent_id", ownerId)
     .order("created_at", { ascending: false })
     .limit(FUZZY_SCAN_LIMIT);
@@ -4154,8 +4156,11 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
     ctx.supabase,
     [...data, ...variants].slice(0, limit) as Record<string, unknown>[],
   );
+  // כולל נכסי הצוות (of_agent, למנהל/ת בלבד): ה-CRM פותח אותם
+  ctx.screen?.push(...shownRows.map((p) =>
+    propertyCard({ ...p, price_unit: priceUnitLabel(p.deal_type, p.price_unit) }, DEMAND_SITE_BASE)));
   const rows = shownRows.map((p) => {
-    const { street: _street, house_number: _house, unpublished_origin: origin, ...rest } = p;
+    const { street: _street, house_number: _house, unpublished_origin: origin, price_unit: _unit, ...rest } = p;
     // המודל רואה "negotiation" כסטטוס, כמו שהוא כותב אותו ב-set_property_status
     if (rest.status === "unpublished" && origin === "negotiation") return { ...rest, status: "negotiation" };
     // נכס פעיל חוזר בסינון הזה רק כשהוא במשא ומתן עם תווית באתר
@@ -4184,7 +4189,6 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
     )
     : null;
   if (lookup) ctx.outbox?.push(...lookup.items);
-  ctx.screen?.push(...rows.map((p) => propertyCard({ ...p, source: other ? "agency" : "own" }, DEMAND_SITE_BASE)));
   return {
     ok: true,
     returned: rows.length,
@@ -4439,7 +4443,6 @@ async function agentPropertySearch(
       ...(ctx.outbox ? {} : { link: propertyLink(String(p.id)) }),
     };
   });
-  ctx.screen?.push(...results.map((r) => propertyCard(r, DEMAND_SITE_BASE)));
   if (ctx.outbox && results.length) {
     pushScreens(
       ctx,
@@ -4636,7 +4639,7 @@ function presentBoardRows(
 ): ReturnType<typeof presentBoardListings> {
   const presented = presentBoardListings(rows, total, { buttons: !!ctx.outbox, ...opts });
   if (presented && ctx.outbox && presented.message) {
-    ctx.pendingBoard = { lines: presented.lines, message: presented.message, tool, logged: presented.logged };
+    ctx.pendingBoard = { lines: presented.lines, cards: presented.cards, message: presented.message, tool, logged: presented.logged };
   }
   return presented;
 }
@@ -4823,6 +4826,7 @@ async function clientBoardRankedCore(
       if (ctx.outbox && presented.message) {
         ctx.pendingBoard = {
           lines: presented.lines,
+          cards: presented.cards,
           message: presented.message,
           tool: "client_matches",
           logged: presented.logged,
@@ -4846,6 +4850,7 @@ async function clientBoardRankedCore(
       if (message) {
         ctx.pendingBoard = {
           lines,
+          cards: [...(presented ? presented.cards : []), ...merged.demand.flatMap((d) => demandCard(d, DEMAND_SITE_BASE))],
           message,
           tool: "client_matches",
           logged: presented ? presented.logged : [],
@@ -4918,6 +4923,8 @@ async function toolSearchProperties(ctx: ToolContext, input: Record<string, unkn
     }
   }
 
+  // כאן ולא ב-agentPropertySearch: החיפוש בלי המאפיינים שלמעלה רק סופר
+  ctx.screen?.push(...res.results.map((r) => propertyCard(r, DEMAND_SITE_BASE)));
   const board = await boardSection(ctx, res.boardScope, "search_properties", {
     dealType: input.deal_type,
     propertyTypes: input.property_types,
@@ -7439,7 +7446,7 @@ async function toolListClients(ctx: ToolContext, input: Record<string, unknown>)
     counts.set(String(row.client_id), { n: Number(row.match_count) || 0, top });
   }
 
-  ctx.screen?.push(...rows.map((c) => clientCard(c.id, `לקוח/ה · ${c.full_name}`, DEMAND_SITE_BASE, String(c.full_name || " "))));
+  ctx.screen?.push(...rows.map((c) => clientCard(c.id, `${c.full_name} · לקוח/ה`, DEMAND_SITE_BASE, String(c.full_name || " "))));
 
   // עיון ברשימה מול שליפה של לקוח/ה. ראו ההסבר מעל הפונקציה.
   const browsing = rows.length > NOTES_FULL_WINDOW;
@@ -8224,8 +8231,10 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
   }
 
   const summary = card || client;
+  // ההתאמות חוזרות בלי יחידת המחיר: סכום נמוך עלול להיות למ״ר, ואז הכרטיס בלי מחיר
+  const total = client.deal_type === "rent" ? 1000 : 100_000;
   ctx.screen?.push(...[...(data || []), ...marketMatches].map((m) =>
-    propertyCard({ ...m, address: [m.street, m.house_number].filter(Boolean).join(" ") || m.address }, DEMAND_SITE_BASE)));
+    propertyCard({ ...m, price_unit: Number(m.price) >= total && priceUnitLabel(client.deal_type, null), address: [m.street, m.house_number].filter(Boolean).join(" ") || m.address }, DEMAND_SITE_BASE)));
   return {
     ok: true,
     client_id: clientId,
@@ -10721,7 +10730,9 @@ async function toolListLeads(ctx: ToolContext, input: Record<string, unknown>) {
 
   const leads = data || [];
   ctx.screen?.push(...leads.map((l) => ({
-    title: [`ליד · ${l.display_name || "בלי שם"}`, l.city].filter(Boolean).join(" · "),
+    // הכותרת חוזרת למודל ב-open_card
+    title: [(l.source === "agent_entered" ? l.display_name : externalText(ctx, l.display_name)) || "בלי שם", "ליד", l.city]
+      .filter(Boolean).join(" · "),
     label: "לליד",
     url: `${DEMAND_SITE_BASE}/crm?goto=accLeads&lead=${l.id}`,
   })));
@@ -13190,7 +13201,7 @@ export async function runAgentTurn(opts: {
         ((result as { ok?: boolean }).ok === false || typeof (result as { error?: unknown }).error === "string");
       if (!blocked && !failed) toolsDone.push(use.name);
       if (opts.screen && ctx.screen) {
-        if (ctx.pendingBoard) ctx.screen.push(...boardCards(ctx.pendingBoard.message, ctx.pendingBoard.lines));
+        if (ctx.pendingBoard) ctx.screen.push(...ctx.pendingBoard.cards);
         ctx.pendingBoard = undefined;
         const cards = ctx.screen.splice(0);
         if (cards.length && !failed) {

@@ -333,17 +333,17 @@
     let r;
     try { r = await api({ action: 'items', call_id: me.id }); } catch(_){ r = { ok: false }; }
     me.loading = false;
-    if (me.again){ me.again = false; loadItems(me); return; }
+    if (me.again){ me.again = false; loadItems(me); }
     const items = r.ok ? r.data.items || [] : [];
     if (call !== me) return;
     // "תפתחי לי את הנכס": הכרטיס שזמן הפתיחה שלו חדש. רק ל-CRM, ורק בזמן השיחה
-    const go = items.filter(i => i.open_at > me.opened).sort((a, b) => a.open_at < b.open_at ? 1 : -1)[0];
+    const go = items.reduce((a, i) => i.open_at > (a ? a.open_at : me.opened) ? i : a, null);
     if (go){
       me.opened = go.open_at;
       if (!me.over && isCrm(new URL(go.url))) openInCrm(go.url);
     }
     const key = items.map(i => i.id + i.created_at).join();
-    if ( !items.length || key === me.items) return;
+    if (!items.length || key === me.items) return;
     me.items = key;
     const box = $('lvItems');
     box.innerHTML = items.map(i => {

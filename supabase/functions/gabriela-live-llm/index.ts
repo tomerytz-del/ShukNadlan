@@ -108,11 +108,15 @@ Deno.serve(async (req: Request) => {
       return items.length;
     },
     async open(card) {
-      const { data, error } = await supabase.from("gabriela_live_items").select("title, label, url")
-        .eq("call_id", callId).order("created_at", { ascending: false }).limit(50);
-      if (error) return { ok: false, error: "הפתיחה לא הצליחה. לבקש ללחוץ על הכרטיס." };
-      const all = liveItems([...shown, ...byName, ...(data || [])]);
-      const hits = pickCards(all, card);
+      let all = liveItems([...shown, ...byName]);
+      let hits = pickCards(all, card);
+      if (!hits.length) {
+        const { data, error } = await supabase.from("gabriela_live_items").select("title, label, url")
+          .eq("call_id", callId).order("created_at", { ascending: false }).limit(50);
+        if (error) return { ok: false, error: "הפתיחה לא הצליחה. לבקש ללחוץ על הכרטיס." };
+        all = liveItems([...all, ...(data || [])]);
+        hits = pickCards(all, card);
+      }
       if (hits.length !== 1) {
         return hits.length
           ? { ok: false, error: "יותר מכרטיס אחד מתאים. לשאול איזה.", cards: hits.slice(0, 6).map((i) => i.title) }
@@ -146,6 +150,10 @@ Deno.serve(async (req: Request) => {
       calls.delete(callToken);
       abort.abort();
     });
+  // ElevenLabs עונה מראש על חצי משפט, ואז זורקת ושואלת שוב. פתיחה מתשובה שנזרקה מבוטלת
+  // כשהתור הבא מגיע, לפני שהוא נשמע: הדפדפן קורא את הכרטיסים רק כשמתחילים לדבר.
+  const unopened = supabase.from("gabriela_live_items").update({ open_at: null }).eq("call_id", callId).not("open_at", "is", null)
+    .then(({ error }) => { if (error) console.error("live unopen failed", error.message); });
   const enc = new TextEncoder();
   let hungUp = false;
 
@@ -172,6 +180,7 @@ Deno.serve(async (req: Request) => {
           : [];
         const work: PromiseLike<unknown>[] = [
           touched,
+          unopened,
           recordTurnTiming(supabase, {
             ...buildTimingRow({
               agentId: agent.id,
@@ -193,6 +202,10 @@ Deno.serve(async (req: Request) => {
             .upsert(items.map((i, n) => ({ ...i, call_id: callId, created_at: new Date(arrivedAt - n).toISOString() })), { onConflict: "call_id,url" })
             .then(async () => {
               if (!turn.open) return;
+              await Promise.all([touched, unopened]);
+              // תור חדש כבר הגיע? אז התשובה הזו נזרקה, ולא פותחים
+              const { data: call } = await supabase.from("gabriela_live_calls").select("last_turn_at").eq("id", callId).maybeSingle();
+              if (Date.parse(call?.last_turn_at || "") > arrivedAt) return;
               const { error } = await supabase.from("gabriela_live_items").update({ open_at: new Date().toISOString() })
                 .eq("call_id", callId).eq("url", turn.open.url);
               if (error) console.error("live open failed", error.message);

@@ -6,6 +6,7 @@
 // אין כאן ליד, התראה, ארנק או פנייה לבעלים.
 // docs/listing-inventory.md, docs/whatsapp-setup.md
 
+import type { ScreenCard } from "./live-screen.ts";
 import { SearchCore, typePattern } from "./property-search.ts";
 
 /** כמה מודעות מהלוחות מראים. השאר נספרות ב-more. */
@@ -185,6 +186,8 @@ export type BoardPresentation = {
   /** הודעה אינטראקטיבית אחת. נשלחת רק אם התשובה מציגה את המודעות. */
   message: BoardInteractive | null;
   lines: string[];
+  /** כרטיס לכל מודעה, למסך של השיחה החיה (live-screen.ts). */
+  cards: ScreenCard[];
   /** המודעות שנכנסו להודעה, באותו סדר. בלי כתובת. */
   logged: { id: string; source: "yad2" | "madlan" | "facebook" }[];
   note: string;
@@ -861,6 +864,11 @@ export function presentBoardListings(
     return item;
   });
   const lines = picked.map((item) => item.line);
+  const cards = picked.map(({ row, line, url, label }) => ({
+    title: (boardLine(row, { features: false, now: opts.now }) || line).split(" - ").slice(1).join(" · "),
+    label,
+    url,
+  }));
   const message = opts.buttons ? boardInteractiveMessage(picked, { removed: opts.removed, now: opts.now }) : null;
   const logged: { id: string; source: "yad2" | "madlan" | "facebook" }[] = [];
   for (const item of picked) {
@@ -914,6 +922,7 @@ export function presentBoardListings(
     listings,
     message,
     lines,
+    cards,
     logged,
     note: bits.join(" "),
     heading,

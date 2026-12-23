@@ -2,8 +2,9 @@
 import { readFileSync } from "node:fs";
 import { liveItems, pickCards, said } from "../supabase/functions/gabriela-live-llm/items.ts";
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
-import { agendaCards, boardCards, clientCard, OPEN_CARD_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
-import { boardRowId } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
+import { agendaCards, clientCard, OPEN_CARD_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
+import { presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
+import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
 import { chunk, cleanForSpeech, recapOf, SentenceBuffer, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
 
 let failed = 0;
@@ -62,18 +63,22 @@ eq("כרטיס אחד לקישור, ורק https", liveItems([
   { title: "רע", label: "x", url: "javascript:alert(1)" },
 ]).map((c) => c.title), ["דירה בעפולה"]);
 // 23.12.2026: חמש מודעות מיד2 לא עלו למסך, ודירה הופיעה בשם "איזה נכס לפתוח?"
-const adLine = "יד2 - דירה - 4 חדרים - 110 מ״ר - להשכרה - 4,700 ₪ לחודש - ירד מ-5,200 ₪ - לב העמק - עפולה";
-eq("מודעה מהלוח: השורה המלאה, בלי הדרישות", boardCards({ kind: "list", body: "x", button: "b", section: "s",
-  rows: [{ id: boardRowId("https://www.yad2.co.il/item/abc")!, title: "יד2 - 4 חדרים", description: adLine.slice(0, 72) }, { id: "zzz", title: "זר" }],
-}, [adLine + " - צוין במודעה: מעלית"]), [{ title: "דירה · 4 חדרים · 110 מ״ר · להשכרה · 4,700 ₪ לחודש · ירד מ-5,200 ₪ · לב העמק · עפולה", label: "פתיחה ביד2", url: "https://www.yad2.co.il/item/abc" }]);
-eq("מודעה אחת", boardCards({ kind: "cta", body: "כותרת\n" + adLine, label: "פתיחה ביד2", url: "https://www.yad2.co.il/item/abc" }, [])[0].title.startsWith("דירה · 4 חדרים"), true);
-const flat12 = propertyCard({ id: "p1", address: "לשם 12", city: "עפולה", rooms: 4, price: 1450000 }, SITE);
+const ad = { id: "11111111-1111-4111-8111-111111111111", source: "yad2", url: "https://www.yad2.co.il/item/abc", property_type: "דירה", rooms: 4,
+  size_sqm: 110, deal_type: "rent", price: 4700, neighborhood: "לב העמק", city: "עפולה", features_matched: ["מעלית"] };
+// deno-lint-ignore no-explicit-any
+eq("מודעה מהלוח בלי תנאי הכותרת", presentBoardListings([ad as any], 1, { buttons: true })!.cards,
+  [{ title: "דירה · 4 חדרים · 110 מ״ר · להשכרה · 4,700 ₪ לחודש · לב העמק · עפולה", label: "פתיחה ביד2", url: ad.url }]);
+// deno-lint-ignore no-explicit-any
+const post = demandCard({ id: ad.id, token: "a".repeat(32), city: "עפולה", dealType: "rent", propertyType: "דירה", rooms: 3, price: null, score: 90, daysAgo: 1, mine: false, noBroker: null } as any, SITE);
+eq("פוסט מפייסבוק", post, [{ title: "דירה · 3 חדרים · להשכרה · עפולה · פורסם אתמול", label: "אני פונה", url: `${SITE}/demand?k=${"a".repeat(32)}` }]);
+const flat12 = propertyCard({ id: "p1", address: "לשם 12", city: "עפולה", rooms: 4, price: 1450000, price_unit: "סה״כ" }, SITE);
 eq("נכס בשם שלו", flat12, { title: "לשם 12, עפולה · 4 חדרים · 1,450,000 ₪", label: "לכרטיס", url: SITE + "/crm?goto=accProperties&property=p1" });
-eq("נכס של אחר/ת נפתח בדף הציבורי", propertyCard({ property_id: "p2", source: "market", title: "חנות", price: 80 }, SITE), { title: "חנות", label: "לדף הנכס", url: SITE + "/property?id=p2" });
+eq("נכס של אחר/ת נפתח בדף הציבורי", propertyCard({ property_id: "p2", source: "market", title: "חנות", price: 8000 }, SITE), { title: "חנות", label: "לדף הנכס", url: SITE + "/property?id=p2" });
+eq("מחיר למ״ר אומר זאת", propertyCard({ id: "p", address: "הרצל 3", price: 8000, price_unit: "למ״ר" }, SITE).title, "הרצל 3 · 8,000 ₪ למ״ר");
 eq("לקוח/ה עולה רק כשהשם המלא נאמר", ["מצאתי לרהב דרור מגל 68", "ורהב, מחפש", "רהב דרור מגלן"].map((a) => said("רהב דרור-מגל", a)), [true, false, false]);
-const onScreen = liveItems([flat12, propertyCard({ id: "p3", address: "לשם 2", city: "עפולה" }, SITE), clientCard("c1", "לקוח/ה · רהב דרור מגל", SITE)]);
-eq("מה לפתוח", ["לשם 12", "לשם", "רהב", "הרצל 3"].map((q) => pickCards(onScreen, q).length), [1, 2, 1, 0]);
-for (const f of ["toolListClients", "toolClientMatches", "toolPropertyMatches", "toolListProperties", "agentPropertySearch", "toolListLeads", "toolAgendaList", "toolListShowings"]) {
+const onScreen = liveItems([flat12, propertyCard({ id: "p3", address: "לשם 2", city: "עפולה" }, SITE), clientCard("c1", "רהב דרור מגל · לקוח/ה", SITE)]);
+eq("מה לפתוח", ["לשם 12", "לשם", "רהב", "הרצל 3", "לשם 4", "לשם 1"].map((q) => pickCards(onScreen, q).length), [1, 2, 1, 0, 0, 0]);
+for (const f of ["toolListClients", "toolClientMatches", "toolPropertyMatches", "toolListProperties", "toolSearchProperties", "toolListLeads", "toolAgendaList", "toolListShowings"]) {
   const at = agent.indexOf(`async function ${f}(`);
   eq(`${f} כותב למסך`, at > 0 && agent.slice(at, agent.indexOf("\nasync function ", at + 9)).includes("ctx.screen?.push("), true);
 }
@@ -91,10 +96,13 @@ const cards = liveItems(agendaCards(
   [{ client_name: "דנה", when: "מחר 10:00", client_id: "c1", closed: false }, { client_name: "דנה", when: "מחר 16:00", client_id: "c1", closed: false }, { client_name: "סגור", when: "", client_id: "c2", closed: true }],
   SITE,
 ));
-eq("כרטיסי היומן: מה שלפנינו, ואז האיחור החדש", cards.map((c) => c.title), ["סיור · דנה · מחר 10:00, מחר 16:00", "פגישה · היום 18:00", "חדש · 15.12 · באיחור", "ישן · 3.11 · באיחור"]);
+eq("כרטיסי היומן: מה שלפנינו, ואז האיחור החדש", cards.map((c) => c.title), ["דנה · סיור · מחר 10:00, מחר 16:00", "פגישה · היום 18:00", "חדש · 15.12 · באיחור", "ישן · 3.11 · באיחור"]);
 eq("כרטיס יומן פותח את הפריט", cards[1].url, "https://shuknadlan.co.il/crm?goto=accAgenda&agenda=3");
 eq("המסך רק בשיחה החיה, ומה שבו אינו נשלח בוואטסאפ", [src.includes("outbox: [],"), agent.includes("outbox.push(...agendaCards"),
   readFileSync("supabase/functions/whatsapp-webhook/index.ts", "utf8").includes("screen:")], [true, false, false]);
+
+const search = agent.slice(agent.indexOf("async function toolSearchProperties("), agent.indexOf("async function logAgentSearchMiss("));
+eq("חיפוש שרק סופר נכסים בלי המאפיין אינו מציג אותם", search.indexOf("ctx.screen?.push(") > search.indexOf("without_required"), true);
 
 // מה שעובר לוואטסאפ: עד שלושה חילופי דברים, מתחיל בסוכן/ת, עם סימון
 const recap = recapOf(Array.from({ length: 9 }, (_, i) => ({ role: i % 2 ? "user" : "assistant", content: `m${i}` })));
