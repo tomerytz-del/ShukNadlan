@@ -20,6 +20,19 @@ export function said(name: string, answer: string): boolean {
   return !!n && new RegExp(`(?:^| )[ולבשמהכ]{0,2}${n}(?= |$)`, "u").test(flat(answer));
 }
 
+/** מה שהוזכר בתשובה ראשון (לפי המחיר או הרחוב והמספר), אחריו שאר הכרטיסים מאותו סוג, ואז השאר. */
+export function spokenFirst(items: readonly LiveItem[], answer: string): LiveItem[] {
+  const prices = new Set(answer.match(/\d{1,3}(?:,\d{3})+/g) || []);
+  const spoken = (i: LiveItem) => {
+    const street = i.title.split(" · ")[0].split(",")[0];
+    return (i.title.match(/\d{1,3}(?:,\d{3})+(?= ₪)/g) || []).some((p) => prices.has(p)) || (/\d/.test(street) && said(street, answer));
+  };
+  const first = new Set(items.filter(spoken));
+  const labels = new Set([...first].map((i) => i.label));
+  const rank = (i: LiveItem) => first.has(i) ? 0 : labels.has(i.label) ? 1 : 2;
+  return [...items].sort((a, b) => rank(a) - rank(b));
+}
+
 /** הכרטיסים שמתאימים למה שביקשו לפתוח: כותרת זהה, ואחריה רק השם או הכתובת (לא חדרים ומחיר). */
 export function pickCards(items: readonly LiveItem[], card: string): LiveItem[] {
   const exact = items.filter((i) => flat(i.title) === flat(card));

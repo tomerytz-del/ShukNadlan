@@ -128,7 +128,8 @@
     if (opener && opener.isConnected) opener.focus({ preventScroll: true });
   }
   const openInCrm = href => { const u = new URL(href); return openStoredActionPath(u.pathname + u.search); };
-  const isCrm = u => u.hostname.replace(/^www\./, '') === 'shuknadlan.co.il' && u.pathname === '/crm' && u.searchParams.has('goto');
+  const parse = href => { try { return new URL(href); } catch(_){ return null; } };
+  const isCrm = u => !!u && u.hostname.replace(/^www\./, '') === 'shuknadlan.co.il' && u.pathname === '/crm' && u.searchParams.has('goto');
   function onClick(e){
     const link = e.target.closest('a[data-crm]');
     if (link){
@@ -240,6 +241,8 @@
           if (call !== me || me.over) return;
           setState(mode === 'speaking' ? 'speaking' : 'listening');
           loadItems(me);   // גם בסוף הדיבור: הכרטיס נכתב אחרי שהתשובה הסתיימה
+          // התשובה מתחילה להישמע לפני שהכרטיסים נשמרו, ובלי בדיקה נוספת הם חיכו לסוף הדיבור
+          if (mode === 'speaking'){ clearTimeout(me.recheck); me.recheck = setTimeout(() => { if (call === me && !me.over) loadItems(me); }, 1200); }
         },
         onMessage: ({ role, source }) => {
           if (call !== me || me.over) return;
@@ -333,23 +336,22 @@
     let r;
     try { r = await api({ action: 'items', call_id: me.id }); } catch(_){ r = { ok: false }; }
     me.loading = false;
+    if (call !== me) return;
     if (me.again){ me.again = false; loadItems(me); }
     const items = r.ok ? r.data.items || [] : [];
-    if (call !== me) return;
     // "תפתחי לי את הנכס": הכרטיס שזמן הפתיחה שלו חדש. רק ל-CRM, ורק בזמן השיחה
     const go = items.reduce((a, i) => i.open_at > (a ? a.open_at : me.opened) ? i : a, null);
     if (go){
       me.opened = go.open_at;
-      if (!me.over && isCrm(new URL(go.url))) openInCrm(go.url);
+      if (!me.over && isCrm(parse(go.url))) openInCrm(go.url);
     }
     const key = items.map(i => i.id + i.created_at).join();
     if (!items.length || key === me.items) return;
     me.items = key;
     const box = $('lvItems');
     box.innerHTML = items.map(i => {
-      let u;
-      try { u = new URL(i.url); } catch(_){ return ''; }   // כרטיס פגום אחד לא מפיל את השאר
-      if (u.protocol !== 'https:') return '';
+      const u = parse(i.url);
+      if (!u || u.protocol !== 'https:') return '';   // כרטיס פגום אחד לא מפיל את השאר
       return '<a href="' + escapeHtml(i.url) + '"' + (isCrm(u) ? ' data-crm' : ' target="_blank" rel="noopener"') + '><span>'
         + escapeHtml(i.title) + '</span><b>' + escapeHtml(i.label) + '</b></a>';
     }).join('');
