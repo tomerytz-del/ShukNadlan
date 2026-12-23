@@ -62,6 +62,7 @@
     closureReasons: [['assets/closure-reasons.js', '']],
     whatsNew: [['assets/crm-whats-new.js', '']],
     coach: [['assets/crm-coach.js', '']],
+    live: [['assets/crm-live.js', '']],
     officeDash: [['assets/crm-office-dashboard.js', '']],
     myDash: [['assets/crm-my-dashboard.js', '']],
     teamDash: [['assets/crm-team-dashboard.js', '']],
@@ -112,7 +113,7 @@
     csm: ['ui'],
     adminInbox: ['ui'],
     adminAgency: ['ui', 'csm'],   // שלב ההטמעה של כל סוכן/ת (CSM_STAGES)
-    command: ['ui', 'coach', 'adminInbox'],
+    command: ['ui', 'coach', 'adminInbox', 'markets'],   // ShukMarkets: כרטיס השווקים ו"מאז הביקור הקודם"
     growth: ['ui'],
     budget: ['ui'],
     hoodDrafts: ['ui'],

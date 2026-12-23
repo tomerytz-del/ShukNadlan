@@ -263,14 +263,14 @@ ID עונים "כן", למטרה Analytics/Advertising. אין מכירת מיד
 הכניסה (`crm`, `developer-crm`, `developer-signup`, `csm`, `professional-crm`), ובדף
 פתיחת המשרד (`agency-signup`) כקישור "הצטרפות מהירה עם Apple" שמוביל ל-`/crm?new_agency=1`,
 בדיוק כמו הקישור של Google. הרשמה והתחברות הן אותו כפתור: חשבון Apple חדש
-נוחת ב-CRM על "פתיחת משרד", כמו חשבון Google חדש (`docs/google-login.md`). הוא **כבוי**:
+נוחת ב-CRM על "פתיחת משרד", כמו חשבון Google חדש (`docs/google-login.md`). הוא **דלוק מ-22.12.2026**:
 
 ```js
-window.SHUK_APPLE_SIGNIN = false;
+window.SHUK_APPLE_SIGNIN = true;
 ```
 
-כל עוד השורה הזו false, הסקריפט לא מוסיף כפתור ולא נוגע בטופס. אחרי
-שהחשבון של אפל והספק ב-Supabase עובדים, משנים ל-`true`. באפליקציה אותו
+‏`false` מסתיר שוב את הכפתור ואת הקישור, בלי שום שינוי אחר - הדרך המהירה
+אם הכניסה עם Apple נשברת (למשל סוד שפג, למטה). באפליקציה אותו
 כפתור עובר במסלול PKCE שכבר קיים ל-Google: `ASWebAuthenticationSession`
 ב-iOS ו-Chrome Custom Tabs ב-Android, והחזרה ל-`il.co.shuknadlan.app://auth-callback`.
 
@@ -299,16 +299,50 @@ window.SHUK_APPLE_SIGNIN = false;
    - `https://shuknadlan.co.il/csm`
    - `https://shuknadlan.co.il/professional-crm`
 7. רק אחרי כניסה מוצלחת בדפדפן: `window.SHUK_APPLE_SIGNIN = true`
-   ב-`assets/apple-signin.js`.
+   ב-`assets/apple-signin.js` (נעשה ב-22.12.2026).
 
 בדיקה מהירה שהספק דולק (קריאה בלבד, המפתח הציבורי): ‏`GET /auth/v1/settings`
-של הפרויקט מחזיר `"apple": true`. ב-20.12.2026 הוא עדיין החזיר `false`.
+של הפרויקט מחזיר `"apple": true`.
+
+### מה הוגדר בפועל (22.12.2026)
+
+| | |
+| --- | --- |
+| חשבון | Apple Developer Program, **אישי** (עוסק מורשה, לא חברה), Team ID `BTCDBXVD56` |
+| App ID | `il.co.shuknadlan.app` (Sign in with Apple, Push Notifications, Associated Domains) |
+| Services ID | `il.co.shuknadlan.signin`, שמוצג בחלון של אפל כ-"Shuk Nadlan Web" |
+| מפתח | "ShukNadlan Sign in", Key ID `CG88H4U6F9`. קובץ ה-`.p8` אצל תומר, לא בריפו |
+| Supabase | Client IDs `il.co.shuknadlan.signin,il.co.shuknadlan.app`, ו-"Allow users without an email" כבוי |
+
+**הסוד ב-Supabase פג ב-22.6.2027 בערך** (שישה חודשים מההפקה). כשהוא פג, Apple
+מחזירה `invalid_client` והכניסה נשברת בלי שום סימן באתר. מחדשים לפני כן: הכלי
+בעמוד [Login with Apple](https://supabase.com/docs/guides/auth/social-login/auth-apple)
+של Supabase (רץ בדפדפן, הקובץ לא יוצא ממנו) עם Team ID, ‏Services ID, ‏Key ID
+וה-`.p8`, ומדביקים ב-Authentication ← Providers ← Apple ← Secret Key.
+
+**`invalid_client` מיד אחרי ההגדרה** (לפני מסך הכניסה של אפל) פירושו שה-Services
+ID עוד לא שמור כמאופשר: ב-Configure צריך Next, ‏Done, ואז Continue ו-**Save**
+בעמוד עצמו. אחרי השמירה זה עבר תוך דקות.
+
+**בדיקה בלי הכפתור:** ‏`/auth/v1/authorize?provider=apple&redirect_to=https://shuknadlan.co.il/crm`
+של הפרויקט מתחיל את הזרימה ישירות. כך נבדקה הכניסה לפני שהדגל הודלק.
 
 **"הסתר את האימייל שלי".** ‏Apple מאפשרת לתת כתובת ממסר
 (`...@privaterelay.appleid.com`). כניסה כזו עובדת ופותחת משרד, אבל **אינה
 מתאימה להזמנה לצוות**: השיוך לכרטיס ב-`join-agency` נעשה לפי האימייל שמנהל/ת
 המשרד רשם/ה, וכתובת הממסר אינה אותה כתובת. סוכן/ת מוזמן/ת נכנס/ת עם Google
 או עם אימייל וסיסמה, או עם Apple ובשיתוף האימייל האמיתי.
+
+מה המסך אומר על זה (‏`assets/crm.js`, מ-23.12.2026):
+- **באנר ההזמנה** (‏`#inviteBanner`) מונה את Apple לצד וואטסאפ ו-Google, ומוסיף
+  `APPLE_INVITE_TIP`: לבחור "שיתוף הדוא״ל שלי" ולהיכנס עם חשבון Apple שרשום
+  באימייל שבהזמנה. גם הנוסח של "פתיחת משרד" אומר "Google או Apple". הכל לפי
+  `appleSigninOn()` (הדגל `SHUK_APPLE_SIGNIN`): כבוי, ואין אזכור של Apple.
+- **מסך "מי את/ה?"** (‏`showIdentifyScreen`): מי שנכנס/ה עם כתובת ממסר
+  (‏`isAppleRelayEmail`) מקבל/ת הסבר שלכן לא נמצא חשבון או הזמנה, ואיך לחזור:
+  לצאת ולהיכנס בדרך הקודמת, או להפסיק בהגדרות Apple ID את הכניסה עם Apple לאתר
+  ולבחור שוב עם שיתוף האימייל. ההסבר אינו תלוי בדגל: מי שכבר נכנס/ה כך צריך/ה
+  אותו גם אם הכפתור כובה.
 
 הודעת החזרה עם שגיאה ב-CRM אומרת "Apple" ולא "Google" לפי
 `sessionStorage.shuk_oauth_provider`, ש-`apple-signin.js` רושם לפני היציאה.

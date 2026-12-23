@@ -29,13 +29,15 @@ async function loadCommandCenter(){
   const host = document.getElementById('adminCommand');
   if (!host || ccBusy) return;
   ccBusy = true;
-  const [cc, inbox, counts, report, budget, ads] = await Promise.all([
+  const since = ccSincePrev();
+  const [cc, inbox, counts, report, budget, ads, events] = await Promise.all([
     sb.rpc('admin_command_center'),
     sb.rpc('admin_inbox', { p_kind: null, p_limit: 7, p_offset: 0 }),
     sb.rpc('admin_inbox_counts'),
     sb.rpc('platform_admin_monthly_report', { p_months: 3 }),
     sb.rpc('platform_budget_status'),
     sb.rpc('admin_ads_spend', {}),
+    sb.rpc('admin_since', { p_since: since.prev ? new Date(since.prev.at).toISOString() : null }),
   ]);
   ccBusy = false;
   // המנטור בטעינה משלו (crm-coach.js), כדי שלא יעכב את שאר הכרטיסים
@@ -63,8 +65,10 @@ async function loadCommandCenter(){
   }
   admStamp(document.getElementById('ccStamp'), cc.data && cc.data.generated_at);
   renderCcMarket(cc.data, report.error ? null : report.data);
-  renderCcSince(cc.data, counts.error ? null : counts.data);
-  renderCcMarkets(cc.data);
+  // ‏admin_since חסרה עד שהמיגרציה 20280529090000 רצה - אז רק ההפרשים, כמו קודם
+  const markets = ccMarketRows(cc.data);
+  renderCcSince(cc.data, counts.error ? null : counts.data, since, events.error ? null : events.data, markets);
+  renderCcMarkets(markets);
   renderCcSystem(cc.data, budget.error ? null : budget.data);
 }
 
@@ -204,10 +208,16 @@ function renderCcMarket(cc, report){
     + '</div>';
 }
 
-/* "מאז הביקור הקודם": המצב עכשיו מול תמונת מצב שנשמרה בדפדפן הזה. ביקור
-   הוא טעינה שבאה יותר מ-30 דקות אחרי הקודמת - רענון בתוך חצי שעה משווה
-   לאותו ביקור קודם ולא מאפס את ההפרש. רק מספרים של **מצב** (כמה יש עכשיו),
-   לא חלונות נעים כמו "לידים · 30 יום", שהפרש בהם אינו "מה קרה מאז". */
+/* "מאז הביקור הקודם" (docs/admin-command-center.md). שני חלקים:
+   1. **מה קרה** - האירועים בחלון, מהמסד (admin_since): משרדים חדשים בשמם
+      (נפתחים לכרטיס המשרד), סוכנים שהצטרפו, לידים, בקשות מחיקה; ושווקים
+      שעברו שלב (מוכן לפתיחה / נפתח) - מהשוואה לתמונת המצב, כי במסד אין
+      היסטוריה של המוכנות.
+   2. **איך המספרים זזו** - הפרש של ארבעה מספרי **מצב** מתמונה שבדפדפן הזה. לא
+      חלונות נעים כמו "לידים · 30 יום", שהפרש בהם אינו "מה קרה מאז".
+   ביקור הוא טעינה שבאה יותר מ-30 דקות אחרי הקודמת - רענון בתוך חצי שעה משווה
+   לאותו ביקור קודם ולא מאפס. בלי תמונה קודמת (דפדפן חדש): 24 השעות האחרונות,
+   בלי הפרשים. */
 const CC_SINCE_KEY = 'ccSince';
 const CC_SINCE_GAP_MS = 30 * 60 * 1000;
 const CC_SINCE_FIELDS = [
@@ -216,34 +226,88 @@ const CC_SINCE_FIELDS = [
   ['paying', 'מנויים בתשלום'],
   ['inbox', 'בתיבה'],
 ];
-function renderCcSince(cc, counts){
+// אותו נוסח כמו CLOSURE_KIND ב-crm-closures.js ("למה מוחקים", שאליו השורה מקשרת). עותק
+// ולא שימוש: הקבוצה command אינה טוענת את closures בשביל שלוש מילים
+const CC_CLOSURE_KIND = { agent: 'יועץ/ת', developer: 'חברה יזמית', professional: 'בעל/ת מקצוע' };
+
+/* התמונה הקודמת, לפני הטעינה - כי admin_since צריכה את הזמן שלה */
+function ccSincePrev(){
+  let old = {};
+  try { old = JSON.parse(localStorage.getItem(CC_SINCE_KEY) || '{}') || {}; } catch(_){}
+  const ok = x => x && Number.isFinite(x.at) ? x : null;   // תמונה משובשת = אין תמונה (toISOString זורק על NaN)
+  const cur = ok(old.cur);
+  const fresh = !cur || Date.now() - cur.at > CC_SINCE_GAP_MS;
+  return { prev: fresh ? cur : ok(old.prev) };
+}
+const ccEv = html => '<span class="cc-ev">' + html + '</span>';
+
+function ccSinceEvents(ev, prev, marketsNow){
+  const out = [];
+  if (ev){
+    const n = Number(ev.agencies_count) || 0;
+    if (n){
+      const names = (ev.agencies || []).map(a => '<button type="button" class="agc-link" data-agency-card="' + esc(a.id) + '">'
+        + esc(a.name || 'משרד') + '</button>' + (a.city ? ' (' + esc(a.city) + ')' : '')).join(', ');
+      const more = n - (ev.agencies || []).length;
+      // בלי cc-ev: רשימת השמות ארוכה, ונשברת בין השמות
+      out.push('<b>' + esc(plural(n, 'משרד חדש', 'משרדים חדשים', ccInt(n))) + '</b>'
+        + (names ? ': ' + names + (more > 0 ? ' ועוד ' + ccInt(more) : '') : ''));
+    }
+    const joined = Number(ev.agents_joined) || 0;
+    if (joined) out.push(ccEv('<b>' + esc(plural(joined, 'יועץ/ת הצטרף/ה', 'יועצים הצטרפו', ccInt(joined))) + '</b>'));
+    const leads = Number(ev.leads) || 0;
+    if (leads) out.push(ccEv('<b>' + esc(plural(leads, 'ליד אחד', 'לידים', ccInt(leads))) + '</b>'));
+    const cl = ev.closures || {};
+    Object.keys(cl).forEach(k => {
+      const c = Number(cl[k]) || 0;
+      if (!c) return;
+      out.push(ccEv('<button type="button" class="agc-link" data-goto="accClosures">'
+        + esc(plural(c, 'בקשת מחיקה', 'בקשות מחיקה', ccInt(c)) + ' (' + (CC_CLOSURE_KIND[k] || k) + ')') + '</button>'));
+    });
+  }
+  // שווקים שעלו שלב: מוכן לפתיחה, או נפתח לגולשים
+  const was = (prev && prev.markets) || null;
+  if (was) marketsNow.forEach(r => {
+    const before = was[r.m.slug];
+    if (before == null || before >= r.rank || r.rank < 2) return;
+    out.push(ccEv('<b>' + esc(r.m.label) + '</b> ' + esc(r.rank === 3 ? 'נפתח לגולשים' : 'מוכן לפתיחה')));
+  });
+  return out;
+}
+
+function renderCcSince(cc, counts, since, ev, marketsNow){
   const host = document.getElementById('ccSince');
   if (!host) return;
   const mk = cc.marketplace || {};
+  const prev = since.prev;
   const now = { at: Date.now(), v: {
     props_active: mk.props_active, agents_active: mk.agents_active, paying: mk.paying,
-    inbox: counts ? counts.total : null } };
-  let old = {};
-  try { old = JSON.parse(localStorage.getItem(CC_SINCE_KEY) || '{}') || {}; } catch(_){}
-  const prev = (!old.cur || now.at - old.cur.at > CC_SINCE_GAP_MS) ? old.cur : old.prev;
+    inbox: counts ? counts.total : null },
+    markets: Object.fromEntries(marketsNow.map(r => [r.m.slug, r.rank])) };
+  // התמונה שנשמרת: הנוכחית, ולצידה זו שהשוואנו אליה (רענון בתוך חצי שעה משווה אליה שוב)
   try { localStorage.setItem(CC_SINCE_KEY, JSON.stringify({ prev, cur: now })); } catch(_){}
-  if (!prev || !prev.v){ host.hidden = true; return; }
-  const parts = CC_SINCE_FIELDS.map(([k, label]) => {
+
+  const events = ccSinceEvents(ev, prev, marketsNow);
+  const deltas = !prev || !prev.v ? [] : CC_SINCE_FIELDS.map(([k, label]) => {
     const a = Number(prev.v[k]), b = Number(now.v[k]);
     if (prev.v[k] == null || now.v[k] == null || !isFinite(a) || !isFinite(b) || a === b) return '';
-    return '<b>' + esc((b > a ? '+' : '-') + ccInt(Math.abs(b - a))) + '</b> ' + esc(label);
+    return ccEv('<b>' + esc((b > a ? '+' : '-') + ccInt(Math.abs(b - a))) + '</b> ' + esc(label));
   }).filter(Boolean);
-  host.innerHTML = esc('מאז הביקור הקודם (' + opsAgo(Math.round((now.at - prev.at) / 60000)) + '): ')
-    + (parts.length ? parts.join(' · ') : 'אין שינוי במספרים');
+
+  // בלי תמונה קודמת ובלי אירועים - אין מה לספר
+  if (!prev && !events.length){ host.hidden = true; return; }
+  const head = prev ? 'מאז הביקור הקודם (' + opsAgo(Math.round((now.at - prev.at) / 60000)) + ')' : 'ב-24 השעות האחרונות';
+  // כל פריט בשורה אחת (ccEv), כדי ש"3 יועצים הצטרפו" לא יישבר באמצע בטלפון
+  const items = events.concat(deltas);
+  host.innerHTML = '<span class="cc-since-head">' + esc(head + ':') + '</span> '
+    + (items.length ? items.join(' · ') : 'אין שינוי');
   host.hidden = false;
 }
 
 /* מוכנות לפי הכלל הקיים (MARKET_GATE ב-crm.js: משרד אחד ו-10 נכסים): חצי
    על משרדים וחצי על נכסים. כל השווקים (החלטה מ-19.10.2026), פתוחים קודם,
    אחריהם מוכנים לפתיחה, ואחר כך לפי המוכנות. */
-function renderCcMarkets(cc){
-  const host = document.getElementById('ccMarkets');
-  if (!host) return;
+function ccMarketRows(cc){
   const gate = typeof MARKET_GATE !== 'undefined' ? MARKET_GATE : { agencies: 1, props: 10 };
   const list = (window.ShukMarkets && window.ShukMarkets.list) || [];
   const bySlug = new Map((cc.markets || []).map(m => [m.slug, m]));
@@ -254,6 +318,12 @@ function renderCcMarkets(cc){
     const status = m.live ? 'פתוח' : pct >= 100 ? 'מוכן לפתיחה' : pct > 0 ? 'בהקמה' : 'בתכנון';
     return { m, d, pct, status, rank: m.live ? 3 : pct >= 100 ? 2 : pct > 0 ? 1 : 0 };
   }).sort((a, b) => b.rank - a.rank || b.pct - a.pct || a.m.label.localeCompare(b.m.label, 'he'));
+  return rows;
+}
+
+function renderCcMarkets(rows){
+  const host = document.getElementById('ccMarkets');
+  if (!host) return;
   if (!rows.length){ host.innerHTML = '<div class="empty-state">רשימת השווקים לא נטענה.</div>'; return; }
   const ready = rows.filter(r => r.status === 'מוכן לפתיחה').length;
   const shown = rows.filter(r => r.rank > 0).slice(0, 8);

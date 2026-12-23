@@ -38,6 +38,18 @@ const PHONE_RE = /(\+?972[\s-]?|\b0)\d{1,2}[\s-]?\d{3}[\s-]?\d{4}\b/;
 
 export type Speakable = { ok: true; text: string } | { ok: false; reason: string };
 
+/** מסיר מה שאסור להקריא: הוראות לקול, תגיות, אימוג'י, סימוני עיצוב ותבליטים. */
+export function stripSpeechMarkup(text: string): string {
+  return text
+    .replace(/\[[^\]\n]*\]/g, " ") // ב-v3: הוראות לקול
+    .replace(/<[^>\n]*>/g, " ")
+    .replace(/\p{Extended_Pictographic}/gu, "")
+    .replace(/[\u200d\ufe0f\u20e3]/g, "")
+    .replace(/[*_~`#]/g, "")
+    .replace(/^\s*([-•·]|\d+[.)])\s+/gm, "")
+    .replace(/[ \t]+/g, " ");
+}
+
 /**
  * הטקסט כפי שיוקרא, או סיבה למה התשובה יוצאת כטקסט.
  * לא מוקראים: קישור, מייל, טלפון (מה שצריך לראות), לוכסן בין מילים
@@ -49,14 +61,7 @@ export function speakableText(raw: string, maxChars: number): Speakable {
   if (URL_RE.test(text)) return { ok: false, reason: "link" };
   if (EMAIL_RE.test(text)) return { ok: false, reason: "email" };
   if (PHONE_RE.test(text)) return { ok: false, reason: "phone" };
-  let s = text
-    .replace(/\[[^\]\n]*\]/g, " ") // ב-v3: הוראות לקול
-    .replace(/<[^>\n]*>/g, " ")
-    .replace(/\p{Extended_Pictographic}/gu, "")
-    .replace(/[\u200d\ufe0f\u20e3]/g, "")
-    .replace(/[*_~`#]/g, "")
-    .replace(/^\s*([-•·]|\d+[.)])\s+/gm, "")
-    .replace(/[ \t]+/g, " ")
+  let s = stripSpeechMarkup(text)
     .replace(/\n{2,}/g, "\n")
     .trim();
   const resolved = dropSlashForms(s);

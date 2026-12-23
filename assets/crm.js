@@ -942,6 +942,13 @@ function armLoginTrackers(){
   setTimeout(fire, 3000);
 }
 
+/* כניסה עם Apple מגיעה לכרטיס רק כשהאימייל של חשבון ה-Apple הוא האימייל
+   שבהזמנה, ו"הסתרת הדוא״ל" נותנת כתובת ממסר שלעולם לא תתאים
+   (docs/native-apps.md). הדגל SHUK_APPLE_SIGNIN מ-assets/apple-signin.js: כבוי,
+   ואין שום אזכור של Apple. */
+var APPLE_INVITE_TIP = 'עם Apple: בוחרים "שיתוף הדוא״ל שלי" ונכנסים עם חשבון Apple שרשום באימייל שאליו נשלחה ההזמנה.';
+function appleSigninOn(){ return window.SHUK_APPLE_SIGNIN === true; }
+
 function showLoginCard(message){
   // מסך הכניסה מחליף את מסך הסיסמה החדשה (יציאה, פג תוקף): בלי איפוס הדגל routeAfterAuth ממשיך לדלג
   passwordRecovery = false;
@@ -965,9 +972,10 @@ function showLoginCard(message){
   // אותו באנר, שני נוסחים. מי שבא/ה מ"פתיחת משרד עם Google" צריך/ה לדעת
   // שהוא/היא במקום הנכון — מסך כניסה סתמי נראה כמו טעות בניווט. הנוסח נכתב
   // בכל קריאה ולא רק בענף החדש, אחרת הראשון שנכתב נשאר לתמיד.
+  const apple = appleSigninOn();
   banner.textContent = openingAgency
-    ? '🏢 פתיחת משרד תיווך - מתחברים עם Google, וטופס פתיחת המשרד ייפתח מיד אחרי.'
-    : '✉️ הוזמנת להצטרף לצוות משרד. אפשר להיכנס עם וואטסאפ, עם Google, או ליצור כאן חשבון עם אימייל וסיסמה - והחיבור לכרטיס ייעשה אוטומטית.';
+    ? '🏢 פתיחת משרד תיווך - מתחברים עם Google' + (apple ? ' או Apple' : '') + ', וטופס פתיחת המשרד ייפתח מיד אחרי.'
+    : '✉️ הוזמנת להצטרף לצוות משרד. אפשר להיכנס עם וואטסאפ, עם Google' + (apple ? ', עם Apple' : '') + ', או ליצור כאן חשבון עם אימייל וסיסמה - והחיבור לכרטיס ייעשה אוטומטית.' + (apple ? ' ' + APPLE_INVITE_TIP : '');
   banner.style.display = (invited || openingAgency) ? 'block' : 'none';
   if (invited) renderInvitePreview(banner);
   // יצירת החשבון נפתחת רק למי שבאמת הוזמן/ה. זו לא "הרשמה לאתר": חשבון בלי
@@ -997,6 +1005,7 @@ function renderInvitePreview(banner){
   }
   invitePreview.p.then(p => {
     if (!p || !readInviteToken() || banner.style.display === 'none') return;
+    const apple = appleSigninOn();
     if (p.status === 'valid'){
       const who = p.first_name ? p.first_name + ', ' : '';
       const office = p.agency_name || 'המשרד';
@@ -1007,7 +1016,8 @@ function renderInvitePreview(banner){
         `<b style="display:block;font-size:.98rem;color:var(--ink)">${escapeHtml(who + office)} מחכה לך</b>` +
         (p.email_hint
           ? `ההזמנה נשלחה לכתובת <bdi dir="ltr"><b>${escapeHtml(p.email_hint)}</b></bdi>. נכנסים עם וואטסאפ מהנייד שבהזמנה, או עם הכתובת הזו, והחיבור למשרד ייעשה אוטומטית.`
-          : 'אפשר להיכנס עם וואטסאפ, עם Google, או ליצור כאן חשבון, והחיבור למשרד ייעשה אוטומטית.');
+          : 'אפשר להיכנס עם וואטסאפ, עם Google' + (apple ? ', עם Apple' : '') + ', או ליצור כאן חשבון, והחיבור למשרד ייעשה אוטומטית.') +
+        (apple ? ' ' + APPLE_INVITE_TIP : '');
       return;
     }
     // קישור שנוצל או בוטל: אין כרטיס שמחכה, ויצירת חשבון לא תוביל לשום משרד.
@@ -1766,6 +1776,9 @@ document.getElementById('phoneSigninBack')?.addEventListener('click', ()=>{
   phoneSigninSave(null);
   showLoginCard();
 });
+
+// כתובת ממסר של Apple ("הסתרת הדוא״ל"): לא תתאים לשום הזמנה או חשבון קיים
+function isAppleRelayEmail(user){ return /@privaterelay\.appleid\.com$/i.test((user && user.email) || ''); }
 
 /* חשבון שנפתח בנייד נושא כתובת פנימית בלי תיבת דואר (‏INTERNAL_EMAIL_DOMAIN
    ב-_shared/phone-signin.ts). לא מציגים אותה, ולא ממלאים אותה בטפסים. */
@@ -2627,7 +2640,12 @@ function showIdentifyScreen(user, notice, { invited = false } = {}){
   // נכנס/ה עם וואטסאפ והכרטיס לא חובר (עברה שעה, או שההזמנה השתנתה). בלי מייל
   // אין בקשה לפי רישיון (email_required) ואין פתיחת משרד: נכנסים שוב מהנייד.
   const phoneOnly = isPhoneAccount(user);
-  document.getElementById('idNotice').textContent = notice || (phoneOnly
+  // נכנס/ה עם Apple ובחר/ה "הסתרת הדוא״ל": הכתובת היא ממסר של Apple, ולכן לא
+  // תתאים לשום הזמנה ולשום חשבון קיים. בלי השורה הזו נראה שהכרטיס "נעלם".
+  const relay = isAppleRelayEmail(user)
+    ? 'נכנסת עם Apple עם "הסתרת הדוא״ל", ולכן לא מצאנו חשבון או הזמנה שלך. כבר יש לך חשבון או הזמנה? כדאי לצאת ולהיכנס בדרך הקודמת, או עם Apple אחרי שבוחרים "שיתוף הדוא״ל שלי" (בהגדרות Apple ID אפשר להפסיק את הכניסה עם Apple לאתר ולבחור מחדש).'
+    : '';
+  document.getElementById('idNotice').textContent = [notice, relay].filter(Boolean).join(' ') || (phoneOnly
     ? 'החיבור לכרטיס לא הושלם. כדאי לצאת ולהיכנס שוב עם וואטסאפ מהנייד שבהזמנה, או עם Google.' : '');
   document.getElementById('idFeedback').textContent = '';
   document.getElementById('idLicense').value = '';
@@ -32220,6 +32238,8 @@ const NAV_CFIELDS = '__clientFields';
 /* "אזור ההטמעה" - פעולה ולא קטגוריה: מעבר ל-/csm, רק למי שרשומה גם ב-csm_staff
    (detectCsmStaff, docs/csm-adoption.md "גם סוכנת"). */
 const NAV_CSM = '__csm';
+/* "סיור מתוכנית דירה" - פעולה ולא קטגוריה: מעבר ל-/tour3d (docs/plan-3d-tour.md). כל המסלולים, בתשלום. */
+const NAV_PLAN_TOUR = '__planTour';
 let csmStaff = false;
 let csmProbedFor = null;   // ה-user.id שכבר נבדק: loadDashboard רץ גם אחרי פעולות
 
@@ -32259,6 +32279,8 @@ const NAV_GROUPS = [
       sub:'מודעות יד 2 ומדלן, בלי כרטיס לקוח/ה' },
     { acc:NAV_FAQ,               label:'תשובות לגבריאלה',   icon:'chat',     tab:'more',
       sub:'מה היא עונה לפונים על הנכסים שלך' },
+    { acc:NAV_PLAN_TOUR,         label:'סיור מתוכנית דירה', icon:'globe',    tab:'more',
+      sub:'תלת-ממד וסיור 360 לדף הנכס, ₪49 לדגם דירה' },
     { acc:NAV_CSM,               label:'אזור ההטמעה',       icon:'target',   tab:'more',
       sub:'ההדרכה וההטמעה של הסוכנים' },
   ]},
@@ -32458,6 +32480,7 @@ function navItemVisible(item){
   if (item.acc === NAV_FAQ) return dashView === 'agent' && !!currentAgent;
   if (item.acc === NAV_CFIELDS) return dashView === 'agent' && propIsManager();
   if (item.acc === NAV_CSM) return dashView === 'agent' && csmStaff;
+  if (item.acc === NAV_PLAN_TOUR) return dashView === 'agent' && !!currentAgent;
   if (item.acc === NAV_CMA) return dashView === 'agent' && !!currentAgent
     && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium');
   // שורה מאוחדת גלויה כל עוד אחת מהקטגוריות שלה גלויה
@@ -32667,7 +32690,8 @@ function sideNavKey(rail){
   const a = currentAgent || {};
   return JSON.stringify([dashView, rail, navTab, items, open, [...navHotNow].join(','),
     typeof coachLayerKinds === 'function' ? coachLayerKinds().length : 0,
-    a.credit_balance, a.tier, a.tier === 'free' ? quotaUsedThisCycle() : 0, csmStaff, wnBadgeCount()]);
+    a.credit_balance, a.tier, a.tier === 'free' ? quotaUsedThisCycle() : 0, csmStaff, wnBadgeCount(),
+    typeof liveStateKey === 'function' ? liveStateKey() : '']);
 }
 
 function renderSideNav(){
@@ -32885,6 +32909,7 @@ function navGo(item){
   if (item.acc === NAV_FAQ){ openBotFaq(); return; }
   if (item.acc === NAV_CFIELDS){ openClientFields(); return; }
   if (item.acc === NAV_CSM){ location.assign('/csm'); return; }
+  if (item.acc === NAV_PLAN_TOUR){ CRM_ACTIONS.planTour(); return; }
   if (item.acc === NAV_HOME || item.acc === NAV_ADMIN_HOME){
     setNavTab('home');
     return;
@@ -36285,6 +36310,7 @@ const CRM_ACTIONS = {
   waShare:    () => openWaShare(),
   mentor:     () => openNavLayer('coach'),
   whatsnew:   () => openWhatsNew(),
+  planTour:   () => location.assign('/tour3d'),
 };
 
 /* "דוח CMA לכתובת שאינה במערכת" (PROFESSIONAL ו-Elite; 20270819090000, 20280327120000). אותו דוח בדיוק
@@ -37183,7 +37209,7 @@ function navMentorButton(rail){
 /* "גבריאלה" לצד המנטור - שתי השיחות זמינות מכל מסך (תומר, 21.12.2026).
    המנטור עונה כאן, וגבריאלה בוואטסאפ. */
 function navGabrielaButton(rail){
-  const btn = navAssistButton(rail, { img:'gabriela-avatar', name:'גבריאלה', sub:'בוואטסאפ', aria:'שיחה עם גבריאלה בוואטסאפ' });
+  const btn = navAssistButton(rail, { img:'gabriela-avatar', name:'גבריאלה', sub:'בוואטסאפ', aria:'הודעה לגבריאלה בוואטסאפ' });
   btn.classList.add('is-gabriela');
   btn.addEventListener('click', ()=>{
     closeMenuPanel();
@@ -37198,7 +37224,7 @@ function navAssistButton(rail, o){
   btn.className = 'sn-mentor';
   btn.setAttribute('aria-label', o.aria);
   if (rail) btn.title = o.aria;
-  btn.innerHTML = '<img src="/assets/' + o.img + '.webp" width="28" height="28" alt="" decoding="async">'
+  btn.innerHTML = (o.icon || '<img src="/assets/' + o.img + '.webp" width="28" height="28" alt="" decoding="async">')
     + '<span class="sn-label"><b>' + o.name + '</b><small>' + o.sub + '</small></span>';
   return btn;
 }
@@ -37208,6 +37234,9 @@ function navAssistants(rail){
   box.className = 'nav-assist' + (rail ? ' is-rail' : '');
   box.setAttribute('role', 'group');
   box.setAttribute('aria-label', 'שיחה עם המנטור או עם גבריאלה');
+  // השיחה החיה (assets/crm-live.js): שורה מלאה מעל שתי השיחות, רק כשהשרת אישר
+  const live = typeof liveNavButton === 'function' ? liveNavButton(rail) : null;
+  if (live) box.appendChild(live);
   const mentor = navMentorButton(rail);
   if (mentor) box.appendChild(mentor);
   box.appendChild(navGabrielaButton(rail));

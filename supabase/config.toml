@@ -185,6 +185,12 @@ verify_jwt = true           # "שאל את המאמן" מה-CRM: הסוכן/ת �
 [functions.coach-voice]
 verify_jwt = true           # המנטור בקול מה-CRM: הסוכן/ת נגזר/ת מה-JWT בלבד, ומנוי בתשלום נבדק בקוד. docs/mentor-voice-plan.md
 
+[functions.gabriela-live-llm]
+verify_jwt = false          # שיחה חיה עם גבריאלה: ElevenLabs קוראת בלי JWT; האימות בטוקן שלה (timingSafeEqual) ובטוקן של השיחה. docs/gabriela-live-crm-plan.md
+
+[functions.gabriela-live-session]
+verify_jwt = true           # פתיחה וסיום של שיחה חיה מה-CRM: הסוכן/ת נגזר/ת מה-JWT בלבד, המסלול בקוד והתקרות במסד. docs/gabriela-live-crm-plan.md
+
 [functions.property-image-move]
 verify_jwt = true           # העברת תמונות מה-CRM. הסוכן/ת נגזר/ת מה-JWT. לא מוחקת קובץ שעוד בשימוש.
 
