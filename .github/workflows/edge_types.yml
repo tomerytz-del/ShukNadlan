@@ -221,7 +221,7 @@ jobs:
       - name: גבריאלה בקול - הסימון, ההקראה והתקרות
         run: node --experimental-strip-types scripts/gabriela_voice_reply_test.ts
 
-      - name: שיחה חיה עם גבריאלה (אב-טיפוס)
+      - name: שיחה חיה עם גבריאלה - הגייט, הסדר והכרטיסים
         run: node --experimental-strip-types scripts/gabriela_live_test.ts
 
       # התראת וואטסאפ על ליד מטופס מטא: פרמטר תבנית בשורה אחת, נפילה
