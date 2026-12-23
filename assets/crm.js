@@ -2081,9 +2081,8 @@ async function renderMfaSection(){
   fb.textContent = '';
   host.innerHTML = '<p class="mfa-help">בודקים…</p>';
   // בלי דרך כניסה נוספת, אימות דו-שלבי היה סוגר את הכניסה - קודם מייל וסיסמה
-  if (isPhoneAccount(await sessionUser())){
+  if (await mountAccountEmailIfNeeded(host, renderMfaSection)){
     accSetCount('accSecurity', 'כבוי');
-    mountAccountEmail(host, renderMfaSection);
     return;
   }
   let s;
@@ -2110,9 +2109,11 @@ async function renderMfaSection(){
    (account-email, docs/phone-login-proposal.md). בלעדיהם מינוי למנהל/ת, אימות
    דו-שלבי או החלפת הנייד היו סוגרים את הכניסה היחידה, והמסד חוסם אותם.
    שתי כניסות: "אימות כניסה" בהגדרות, ופתיחת משרד אחרי ניתוק. */
-async function sessionUser(){
+async function mountAccountEmailIfNeeded(host, onDone){
   const { data: { session } } = await sb.auth.getSession();
-  return session?.user || null;
+  if (!isPhoneAccount(session?.user)) return false;
+  mountAccountEmail(host, onDone);
+  return true;
 }
 function mountAccountEmail(host, onDone){
   host.innerHTML =
@@ -2131,7 +2132,10 @@ function mountAccountEmail(host, onDone){
     ['.ae-send', '.ae-verify', '.ae-fb', '#aeEmail', '#aeCode', '#aePassword'].map(q);
   let email = '';
   mfaDigitsOnly(codeEl);
-  const showSend = ()=>{ verifyForm.style.display = 'none'; sendForm.style.display = ''; };
+  const showStep = (verify)=>{
+    sendForm.style.display = verify ? 'none' : '';
+    verifyForm.style.display = verify ? '' : 'none';
+  };
 
   /* כפתור נעול ותווית זמנית סביב פעולה, והודעת שגיאה בעברית אם נכשלה */
   const busy = async (form, label, work)=>{
@@ -2156,11 +2160,11 @@ function mountAccountEmail(host, onDone){
       email = value;
       q('.ae-sent').textContent = 'שלחנו קוד ל-' + email + '. הוא תקף ל-15 דקות. לא הגיע? כדאי לבדוק גם בספאם.';
       codeEl.value = '';
-      sendForm.style.display = 'none'; verifyForm.style.display = '';
+      showStep(true);
       codeEl.focus();
     });
   });
-  q('.ae-back').addEventListener('click', ()=>{ fb.textContent = ''; showSend(); emailEl.focus(); });
+  q('.ae-back').addEventListener('click', ()=>{ fb.textContent = ''; showStep(false); emailEl.focus(); });
 
   verifyForm.addEventListener('submit', (e)=>{
     e.preventDefault();
@@ -2445,6 +2449,8 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
       // והכרטיס מחכה שם - משרד נפרד היה משאיר אותו מיותם.
       feedback.textContent = data.error === 'pending_invite'
         ? pendingInviteText(data.agency_name)
+        : data.error === 'phone_only_account'
+        ? 'קודם מוסיפים מייל וסיסמה לכניסה, בראש הטופס.'
         : 'שגיאה: ' + heErr(data.detail || data.error);
       btn.disabled = false; btn.textContent = 'יוצאים לדרך 🚀';
       return;
@@ -2530,9 +2536,7 @@ function showCreateAgencyScreen(){
   const mailHost = document.getElementById('caAccountEmail');
   if (mailHost){
     mailHost.innerHTML = '';
-    if (adopting) sessionUser().then((u)=>{
-      if (isPhoneAccount(u)) mountAccountEmail(mailHost, ()=>{ mailHost.innerHTML = ''; });
-    });
+    if (adopting) mountAccountEmailIfNeeded(mailHost, ()=>{ mailHost.innerHTML = ''; });
   }
   showScreen('createAgency');
   if (window.crmNeed) crmNeed('markets').then(() => {
@@ -13774,6 +13778,7 @@ const TEAM_INVITE_ERRORS = {
   invalid_phone:  'מספר הנייד אינו תקין - נדרש נייד ישראלי, למשל 050-1234567.',
   phone_in_use:   'מספר הנייד הזה כבר רשום אצל סוכן/ת אחר/ת במערכת.',
   already_joined: 'הסוכן/ת כבר חיבר/ה את החשבון - אין צורך בהזמנה נוספת.',
+  phone_only_account: 'הסוכן/ת נכנס/ת רק עם וואטסאפ מהנייד הזה. לפני שמחליפים אותו, הוא/היא מוסיף/ה מייל וסיסמה ב"אימות כניסה" שבהגדרות החשבון.',
   member_not_found: 'הכרטיס לא נמצא. נסו לרענן את הדף.',
   missing_fields: 'צריך אימייל וגם טלפון נייד - ההזמנה יוצאת בשני הערוצים.',
 };

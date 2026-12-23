@@ -5,6 +5,7 @@ import { mfaGate } from "../_shared/mfa-gate.ts";
 import { newOtpCode } from "../_shared/otp-code.ts";
 import { isInternalEmail } from "../_shared/phone-signin.ts";
 import { sendPlatformEmail } from "../_shared/platform-mail-client.ts";
+import { EMAIL_RE } from "../_shared/team-invite.ts";
 
 // ============================================================================
 // "מייל וסיסמה לכניסה" - לחשבון שנפתח בוואטסאפ ויש לו רק כתובת פנימית.
@@ -38,8 +39,6 @@ function json(obj: unknown, status = 200) {
   });
 }
 
-const EMAIL_RE = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/;
-
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -64,18 +63,22 @@ Deno.serve(async (req) => {
       return json({ error: "invalid_email" }, 400);
     }
     // הכתובת בתוך ה-hash: קוד שנשלח לכתובת אחת אינו מאמת אחרת
-    const hashOf = (code: string) => hashInviteToken(`${user.id}:${email}:${code}`);
+    // null = מותר להמשיך; אחרת התשובה לדפדפן
+    const checkCode = async (fn: string, code: string, status: number): Promise<Response | null> => {
+      const { data: state, error } = await db.rpc(fn, {
+        p_user_id: user.id, p_code_hash: await hashInviteToken(`${user.id}:${email}:${code}`),
+      });
+      if (error) {
+        console.error(`${fn} failed`, error.message);
+        return json({ error: "db_error" }, 500);
+      }
+      return state === "ok" ? null : json({ error: state }, status);
+    };
 
     if (body?.action === "start") {
       const code = newOtpCode();
-      const { data: state, error } = await db.rpc("account_email_begin", {
-        p_user_id: user.id, p_code_hash: await hashOf(code),
-      });
-      if (error) {
-        console.error("account_email_begin failed", error.message);
-        return json({ error: "db_error" }, 500);
-      }
-      if (state !== "ok") return json({ error: state }, 429);
+      const refused = await checkCode("account_email_begin", code, 429);
+      if (refused) return refused;
       const sent = await sendPlatformEmail({
         to: [email],
         subject: `קוד אימות לחשבון - ${code}`,
@@ -96,14 +99,8 @@ Deno.serve(async (req) => {
     if (body?.action === "verify") {
       const password = String(body?.password || "");
       if (password.length < 8 || password.length > 72) return json({ error: "weak_password" }, 400);
-      const { data: state, error } = await db.rpc("account_email_check", {
-        p_user_id: user.id, p_code_hash: await hashOf(String(body?.code || "").trim()),
-      });
-      if (error) {
-        console.error("account_email_check failed", error.message);
-        return json({ error: "db_error" }, 500);
-      }
-      if (state !== "ok") return json({ error: state }, 400);
+      const refused = await checkCode("account_email_check", String(body?.code || "").trim(), 400);
+      if (refused) return refused;
 
       const { error: updErr } = await db.auth.admin.updateUserById(user.id, {
         email, password, email_confirm: true,

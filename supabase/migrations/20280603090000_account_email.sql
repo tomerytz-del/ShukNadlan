@@ -36,31 +36,32 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_linked boolean;   -- חשבון שחובר עכשיו לכרטיס: בודקים את המצב כולו, לא רק את השינוי
+  v_reason text;
 begin
   if new.user_id is null or new.closed_at is not null then
     return new;
   end if;
+  v_linked := tg_op = 'INSERT' or new.user_id is distinct from old.user_id;
 
   if (new.role = 'manager' or coalesce(new.is_platform_admin, false))
-     and (tg_op = 'INSERT'
-          or not (coalesce(old.role, '') = 'manager' or coalesce(old.is_platform_admin, false)))
-     and public._is_phone_only_account(new.user_id) then
-    raise exception 'לחשבון הזה נכנסים רק עם וואטסאפ, ומנהלי משרד נכנסים עם מייל וסיסמה או עם Google. קודם מוסיפים לחשבון מייל וסיסמה: בכניסה ל-CRM, "הגדרות חשבון" ואז "אימות כניסה".'
-      using hint = 'phone_only_account';
-  end if;
-
+     and (v_linked or not (coalesce(old.role, '') = 'manager' or coalesce(old.is_platform_admin, false))) then
+    v_reason := 'לחשבון הזה נכנסים רק עם וואטסאפ, ומנהלי משרד נכנסים עם מייל וסיסמה או עם Google.';
   -- חזרה לנייד המאומת מותרת: היא פותחת את הכניסה ולא סוגרת אותה
-  if tg_op = 'UPDATE'
-     and new.user_id is not distinct from old.user_id
-     and public.normalize_msisdn(new.phone) is distinct from public.normalize_msisdn(old.phone)
-     and public._is_phone_only_account(new.user_id)
+  elsif tg_op = 'UPDATE'
+     and (v_linked or new.phone is distinct from old.phone)
+     and (v_linked or public.normalize_msisdn(new.phone) is distinct from old.phone_e164)
      and not exists (select 1 from public.agent_verified_phones v
                       where v.member_id = new.id
                         and v.phone_e164 = public.normalize_msisdn(new.phone)) then
-    raise exception 'לחשבון הזה נכנסים רק עם וואטסאפ מהנייד הנוכחי, והחלפת הנייד הייתה סוגרת את הכניסה. קודם מוסיפים לחשבון מייל וסיסמה: בכניסה ל-CRM, "הגדרות חשבון" ואז "אימות כניסה".'
-      using hint = 'phone_only_account';
+    v_reason := 'לחשבון הזה נכנסים רק עם וואטסאפ מהנייד הנוכחי, והחלפת הנייד הייתה סוגרת את הכניסה.';
   end if;
 
+  if v_reason is not null and public._is_phone_only_account(new.user_id) then
+    raise exception '% קודם מוסיפים לחשבון מייל וסיסמה: בכניסה ל-CRM, "הגדרות חשבון" ואז "אימות כניסה".', v_reason
+      using hint = 'phone_only_account';
+  end if;
   return new;
 end;
 $$;
@@ -203,20 +204,20 @@ set search_path = ''
 as $$
 declare
   r public.account_email_codes%rowtype;
+  v_same_day boolean;
 begin
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('account_email:' || p_user_id::text));
   select * into r from public.account_email_codes c where c.user_id = p_user_id;
-  if r.user_id is not null then
-    if r.sent_at > now() - interval '1 minute' then return 'too_soon'; end if;
-    if r.window_start > now() - interval '24 hours' and r.sends >= 5 then return 'rate_limited'; end if;
-  end if;
+  v_same_day := coalesce(r.window_start > now() - interval '24 hours', false);
+  if r.sent_at > now() - interval '1 minute' then return 'too_soon'; end if;
+  if v_same_day and r.sends >= 5 then return 'rate_limited'; end if;
   insert into public.account_email_codes as c (user_id, code_hash, expires_at)
   values (p_user_id, p_code_hash, now() + interval '15 minutes')
   on conflict (user_id) do update
     set code_hash = excluded.code_hash, expires_at = excluded.expires_at,
         attempts = 0, sent_at = now(),
-        sends = case when c.window_start > now() - interval '24 hours' then c.sends + 1 else 1 end,
-        window_start = case when c.window_start > now() - interval '24 hours' then c.window_start else now() end;
+        sends = case when v_same_day then c.sends + 1 else 1 end,
+        window_start = case when v_same_day then c.window_start else now() end;
   return 'ok';
 end;
 $$;
