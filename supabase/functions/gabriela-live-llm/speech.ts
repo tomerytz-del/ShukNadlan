@@ -19,7 +19,6 @@ export function cleanForSpeech(text: string): string {
 export class SentenceBuffer {
   #buf = "";
   #emit: (text: string) => void;
-  #first = true;
   constructor(emit: (text: string) => void) {
     this.#emit = emit;
   }
@@ -37,13 +36,8 @@ export class SentenceBuffer {
     this.#buf = "";
   }
   #send(raw: string) {
-    let text = cleanForSpeech(raw).trim();
-    if (!text) return;
-    // "רגע, בודקת... ": כך ElevenLabs יודעת לומר את הפתיחה מיד ולא לחכות לשאר התשובה.
-    // בלי זה הקול התחיל רק בסוף התור (22.12.2026: 5.6-8.7 שניות, כשהטקסט יצא אחרי 1.5)
-    if (this.#first && text.length <= 25) text = text.replace(/[.…]*$/, "...");
-    this.#first = false;
-    this.#emit(text + " ");
+    const text = cleanForSpeech(raw).trim();
+    if (text) this.#emit(text + " ");
   }
 }
 

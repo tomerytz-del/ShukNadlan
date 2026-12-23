@@ -16,19 +16,19 @@ const run = (parts: string[]) => {
   b.flush();
   return out;
 };
-eq("משפט יוצא כשהוא נגמר", run(["רגע, ", "בודקת. יש", " לך שלושה לקוחות"]), ["רגע, בודקת... ", "יש לך שלושה לקוחות "]);
+eq("משפט יוצא כשהוא נגמר", run(["רגע, ", "בודקת. יש", " לך שלושה לקוחות"]), ["רגע, בודקת. ", "יש לך שלושה לקוחות "]);
 eq("סוף קטע משחרר לפני הכלי", (() => {
   const out: string[] = [];
   const b = new SentenceBuffer((t) => out.push(t));
   b.push("רגע, בודקת.");
   b.push("\n");
   return out;
-})(), ["רגע, בודקת... "]);
+})(), ["רגע, בודקת. "]);
 eq("ההיסטוריה נחתכת בקפיצות", [22, 24, 30].map((n) =>
   splitMessages(Array.from({ length: n }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `m${i}` })).concat({ role: "user", content: "x" }))
     .history[0].content), ["m10", "m10", "m10"]);
-eq("מספר עשרוני לא נחתך", run(["המחיר 1.", "5 מיליון"]), ["המחיר 1.5 מיליון... "]);
-eq("קישור שנחתך בין חלקים נמחק", run(["הנה https://shuk", "nadlan.co.il/p/1 הנכס"]), ["הנה הנכס... "]);
+eq("מספר עשרוני לא נחתך", run(["המחיר 1.", "5 מיליון"]), ["המחיר 1.5 מיליון "]);
+eq("קישור שנחתך בין חלקים נמחק", run(["הנה https://shuk", "nadlan.co.il/p/1 הנכס"]), ["הנה הנכס "]);
 eq("עיצוב ואימוג'י", cleanForSpeech("*דנה* 🏠 [laughs] כהן").trim(), "דנה כהן");
 
 eq("הוראות המערכת של ElevenLabs אינן נכנסות", splitMessages([
@@ -36,7 +36,6 @@ eq("הוראות המערכת של ElevenLabs אינן נכנסות", splitMessa
   { role: "assistant", content: "שלושה" }, { role: "user", content: "ומי" }, { role: "user", content: "הראשון?" },
 ]), { history: [{ role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }], userText: "ומי הראשון?" });
 eq("שתיקה אינה משפט", splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: "..." }]).userText, "");
-eq("פתיחה ארוכה נשארת כמו שהיא", run(["יש לך שישים ואחד לקוחות פעילים. "]), ["יש לך שישים ואחד לקוחות פעילים. "]);
 eq("בלי הודעה", splitMessages(null), { history: [], userText: "" });
 eq("צורת החלק", JSON.parse(chunk("a", "m", { content: "x" }).slice(6)).choices[0].delta.content, "x");
 
