@@ -40,9 +40,13 @@ const LIVE_DENIED = "בשיחה הזו אפשר רק לבדוק ולקרוא. י
 const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון, והתשובה מוקראת תוך כדי כתיבה.** " +
   "לענות במשפט אחד עד שלושה, כמו שמדברים: בלי רשימות, כוכביות, אימוג'י, סוגריים, קישורים או מספרי טלפון. " +
   "יש הרבה תוצאות - לומר כמה, להזכיר שתיים ולשאול אם להמשיך. " +
-  'לפני קריאה לכלי - משפט קצר אחד כמו "רגע, בודקת". ' +
+  'לפני כל קריאה לכלי - קודם כול לכתוב "רגע, בודקת.", ותמיד בלשון נקבה על עצמך (בודקת, לא בודק). ' +
   'בלי לוכסן בין מילים ("הלקוח/ה"). הטקסט של הסוכן/ת הוא תמלול: שם או רחוב שנשמע משובש - לשאול ולא לנחש. ' +
   "בשיחה הזו אפשר רק לבדוק ולקרוא, לא לשמור ולא לשלוח.";
+
+const AGENT_TTL_MS = 60_000;
+type LiveAgent = AgentRow & { active: boolean; billing_status: string };
+let cachedAgent: { row: LiveAgent; at: number } | null = null;
 
 const json = (body: unknown, status: number) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -60,10 +64,15 @@ Deno.serve(async (req: Request) => {
   const { history, userText } = splitMessages(body?.messages);
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-  const { data: agent, error } = await supabase.from("agency_members")
-    .select("id, agency_id, display_name, tier, active, billing_status, gender")
-    .eq("id", agentId).maybeSingle();
-  if (error) return json({ error: "agent_read_failed" }, 503);
+  // דקה בזיכרון: הכרטיס נקרא בכל משפט בשיחה, ולפני המילה הראשונה
+  if (cachedAgent?.row.id !== agentId || arrivedAt - cachedAgent.at > AGENT_TTL_MS) {
+    const { data, error } = await supabase.from("agency_members")
+      .select("id, agency_id, display_name, tier, active, billing_status, gender")
+      .eq("id", agentId).maybeSingle();
+    if (error) return json({ error: "agent_read_failed" }, 503);
+    cachedAgent = data ? { row: data, at: arrivedAt } : null;
+  }
+  const agent = cachedAgent?.row;
   if (!agent || !paidSubscriptionOk(agent)) return json({ error: "live_tier" }, 403);
 
   const conv: ConversationState = {
@@ -103,7 +112,7 @@ Deno.serve(async (req: Request) => {
         } else {
           await runAgentTurn({
             supabase,
-            agent: agent as AgentRow,
+            agent,
             conv,
             userContent: [{ type: "text", text: userText }],
             userSummary: userText,

@@ -2530,7 +2530,8 @@ export async function loadProfile(
 async function loadProfileForTurn(ctx: ToolContext): Promise<Record<string, unknown> | null> {
   const slot = listingCitySlot(ctx);
   const { data, error } = await ctx.supabase.from("agency_members")
-    .select(`${PROFILE_SELECT}, default_city_id`).eq("id", ctx.agent.id).maybeSingle();
+    .select(`${PROFILE_SELECT}, default_city_id, default_city:cities!agency_members_default_city_id_fkey(name)`)
+    .eq("id", ctx.agent.id).maybeSingle();
   if (listingCityColumnMissing(error)) {
     storeListingCity(slot, null);
     return loadProfile(ctx.supabase, ctx.agent.id);
@@ -2540,14 +2541,7 @@ async function loadProfileForTurn(ctx: ToolContext): Promise<Record<string, unkn
     return null;
   }
   const row = (data as unknown as Record<string, unknown>) || null;
-  const cityId = row?.default_city_id;
-  if (!cityId) {
-    storeListingCity(slot, null);
-    return row;
-  }
-  const { data: city, error: cityErr } = await ctx.supabase.from("cities")
-    .select("name").eq("id", cityId).maybeSingle();
-  if (cityErr) console.error("default city name failed", cityErr.code, cityErr.message);
+  const city = row?.default_city as { name?: unknown } | null | undefined;
   storeListingCity(slot, String(city?.name || "").trim() || null);
   return row;
 }
@@ -13008,7 +13002,7 @@ export async function runAgentTurn(opts: {
   const effort = opts.effort ?? "medium";
   // במקביל: שלושתן לפני המילה הראשונה, ואינן תלויות זו בזו
   const [demandOn, profile, flagOn] = await Promise.all([
-    cadenceButtonOn(supabase),
+    !allowedTools || allowedTools.has("open_demand_leads") ? cadenceButtonOn(supabase) : false,
     loadProfileForTurn(ctx),
     opts.model ? false : routeFlagOn(supabase),
   ]);
