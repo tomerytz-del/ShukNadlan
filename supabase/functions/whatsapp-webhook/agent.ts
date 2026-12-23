@@ -2462,6 +2462,22 @@ const TOOLS: Anthropic.Tool[] = [
       "בלי משרד או בלי דף ציבורי חוזר say, ואין לנחש כתובת.",
     input_schema: { type: "object", properties: {}, required: [] },
   },
+  {
+    name: "login_email_change_request",
+    description:
+      "כשסוכן/ת מבקש/ת להחליף את המייל שאיתו נכנסים לחשבון (בדרך כלל כי לא מצליח/ה להיכנס). " +
+      "את לא מחליפה את המייל: הכלי מעביר את הבקשה לצוות הפלטפורמה, שבודק ומחליף. " +
+      "בקשי את המייל החדש לפני הקריאה. חוזר self_service: אם true, יש במשרד מנהל/ת אחר/ת, " +
+      "והסוכן/ת יכול/ה גם לבד: להיכנס עם המייל החדש (Google), להזין מספר רישיון במסך \"מי את/ה?\", והמנהל/ת מאשר/ת.",
+    input_schema: {
+      type: "object",
+      properties: {
+        new_email: { type: "string", description: "המייל החדש שהסוכן/ת רוצה להיכנס איתו, כפי שנכתב." },
+        reason: { type: "string", description: "במשפט קצר, למה (למשל: שכחה סיסמה ואין גישה למייל הישן)." },
+      },
+      required: ["new_email"],
+    },
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -12080,6 +12096,28 @@ async function toolRequestReview(ctx: ToolContext, input: Record<string, unknown
   };
 }
 
+// ‏login_email_change_request: הבקשה בלבד, ההחלפה ידנית (המיגרציה
+// ‏20280601090000 מסבירה למה הנייד אינו הוכחה מספקת לשנות מייל כניסה).
+async function toolLoginEmailChange(ctx: ToolContext, input: Record<string, unknown>) {
+  const { data, error } = await ctx.supabase.rpc("login_email_change_request", {
+    p_member: ctx.agent.id,
+    p_new_email: String(input.new_email ?? ""),
+    p_reason: input.reason ? String(input.reason) : null,
+  });
+  if (error) console.error("login_email_change_request failed", error.message);
+  const r = (data ?? {}) as { ok?: boolean; reason?: string; already?: boolean; self_service?: boolean };
+  if (r.reason === "bad_email") return { ok: false, say: "המייל לא נראה תקין. אפשר לכתוב אותו שוב?" };
+  if (r.reason === "same_email") return { ok: false, say: "זה כבר המייל שאיתו נכנסים לחשבון. אפשר להיכנס איתו דרך \"שכחתי סיסמה\" או עם Google." };
+  if (error || !r.ok) return { ok: false, say: "לא הצלחתי להעביר את הבקשה כרגע. אפשר לנסות שוב בעוד כמה דקות." };
+  return {
+    ok: true,
+    already: r.already === true,
+    self_service: r.self_service === true,
+    guidance: "אמרי שהבקשה הועברה לצוות הפלטפורמה, בלי להבטיח מתי ובלי לומר שהמייל הוחלף. " +
+      "עם self_service, הוסיפי את המסלול העצמאי מתיאור הכלי. אל תפני לאזור האישי.",
+  };
+}
+
 async function toolOfficePageLink(ctx: ToolContext) {
   const agencyId = typeof ctx.agent.agency_id === "string" ? ctx.agent.agency_id.trim() : "";
   let slug: unknown = null;
@@ -12206,6 +12244,7 @@ async function runTool(
       case "update_profile": return await toolUpdateProfile(ctx, input);
       case "page_link": return toolPageLink(ctx, input);
       case "office_page_link": return await toolOfficePageLink(ctx);
+      case "login_email_change_request": return await toolLoginEmailChange(ctx, input);
       case "request_review": return await toolRequestReview(ctx, input);
       case "invite_team_member": return await toolInviteTeamMember(ctx, input);
       default: return { ok: false, error: `כלי לא מוכר: ${name}` };
@@ -12281,6 +12320,9 @@ const SYSTEM_STATIC: string = (() => {
     "- **הזמנת סוכן/ת למשרד** = invite_team_member (מנהל/ת בלבד; הכלי בודק). בקשי אימייל ונייד של המוזמן/ת, " +
       "קראי בלי confirmed, הציגי למי תישלח ושאלי \"להזמין?\", ורק אחרי \"כן\" קראי עם confirmed=true. " +
       "מי שאינו/ה מנהל/ת - page_link topic team. **מחיקת סוכן/ת ותיקון נייד רק ב-CRM:** page_link topic team, בלי למחוק מכאן.",
+    "- **לא מצליח/ה להיכנס, או רוצה להחליף את המייל שאיתו נכנסים:** לעולם אל תפני לאזור האישי, " +
+      "כי בדיוק אליו אין גישה. קודם דרכים בלי סיסמה: Google (בוחרים את החשבון הנכון), או כניסה עם וואטסאפ למי שהצטרף/ה בהזמנה. " +
+      "החלפת המייל = login_email_change_request עם המייל החדש: הבקשה עוברת לצוות הפלטפורמה. את לא מחליפה מייל בעצמך.",
     "- **איפוס סיסמה** לא נעשה מהצ'אט: אין לך גישה לסיסמה. במסך הכניסה יש \"שכחתי סיסמה\" ששולח קישור למייל: " +
       "שלחי page_link topic home, ואמרי ללחוץ שם על \"שכחתי סיסמה\" (או להיכנס עם Google, בלי סיסמה). " +
       "אם זה לא עוזר - פנייה לתמיכת הפלטפורמה.",
