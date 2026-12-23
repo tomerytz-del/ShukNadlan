@@ -80,10 +80,10 @@ eq("החיתוך שומר את היום ואת האיחורים האחרונים
 eq("רשימה קצרה נשארת כמו שהיא", agendaCut(diary.slice(-2), now, 40).rows.map((r) => r.id), ["today", "none"]);
 const cards = liveItems(agendaCards(
   [{ item_id: "1", title: "ישן", when: "3.11", overdue: true }, { item_id: "2", title: "חדש", when: "15.12", overdue: true }, { item_id: "3", title: "פגישה", when: "היום 18:00" }],
-  [{ client_name: "דנה", when: "מחר", client_id: "c1", closed: false }, { client_name: "סגור", when: "", client_id: "c2", closed: true }],
+  [{ client_name: "דנה", when: "מחר 10:00", client_id: "c1", closed: false }, { client_name: "דנה", when: "מחר 16:00", client_id: "c1", closed: false }, { client_name: "סגור", when: "", client_id: "c2", closed: true }],
   "https://shuknadlan.co.il",
 ), "https://shuknadlan.co.il");
-eq("כרטיסי היומן: מה שלפנינו, ואז האיחור החדש", cards.map((c) => c.title), ["סיור · דנה · מחר", "פגישה · היום 18:00", "חדש · 15.12 · באיחור", "ישן · 3.11 · באיחור"]);
+eq("כרטיסי היומן: מה שלפנינו, ואז האיחור החדש", cards.map((c) => c.title), ["סיור · דנה · מחר 10:00, מחר 16:00", "פגישה · היום 18:00", "חדש · 15.12 · באיחור", "ישן · 3.11 · באיחור"]);
 eq("כרטיס יומן פותח את הפריט", cards[1].url, "https://shuknadlan.co.il/crm?goto=accAgenda&agenda=3");
 eq("היומן על המסך רק בשיחה החיה, ולא כהודעה בוואטסאפ", [src.includes("screen: outbox"), /ctx\.outbox\.push\(\.\.\.agendaCards/.test(agent),
   readFileSync("supabase/functions/whatsapp-webhook/index.ts", "utf8").includes("screen:")], [true, false, false]);

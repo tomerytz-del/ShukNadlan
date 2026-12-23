@@ -22,9 +22,11 @@ type Showing = { client_id: string | null; client_name: string; when: string; cl
 export function agendaCards(items: readonly Item[], showings: readonly Showing[], site: string): OutboxItem[] {
   const card = (body: string, label: string, path: string): OutboxItem => ({ kind: "cta", body, label, url: site + path });
   const late = items.filter((i) => i.overdue).reverse();
+  // כרטיס אחד ללקוח/ה עם כל השעות: הכרטיסים מזוהים לפי הקישור, וסיור שני היה נעלם
+  const tours = new Map<string, Showing[]>();
+  for (const s of showings) if (s.client_id && !s.closed) tours.set(s.client_id, [...(tours.get(s.client_id) || []), s]);
   return [
-    ...showings.filter((s) => s.client_id && !s.closed)
-      .map((s) => card(`סיור · ${s.client_name} · ${s.when}`, "ללקוח/ה", `/crm?goto=accClients&client=${s.client_id}`)),
+    ...[...tours].map(([id, t]) => card(`סיור · ${t[0].client_name} · ${t.map((s) => s.when).join(", ")}`, "ללקוח/ה", `/crm?goto=accClients&client=${id}`)),
     ...[...items.filter((i) => !i.overdue), ...late]
       .map((i) => card(`${i.title} · ${i.when}${i.overdue ? " · באיחור" : ""}`, "ליומן", `/crm?goto=accAgenda&agenda=${i.item_id}`)),
   ];
