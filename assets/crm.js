@@ -2,6 +2,7 @@ const SUPABASE_URL = 'https://obookujgolazrwycsiyn.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_oq0dgmwKy83K7sDO3hoDMA_VpSnR5Fx';
 const CLAIM_FUNCTION_URL = SUPABASE_URL + '/functions/v1/lead-claim';
 const DEV_SWITCH_FUNCTION_URL = SUPABASE_URL + '/functions/v1/dev-switch-mode';
+const ACCOUNT_EMAIL_URL = SUPABASE_URL + '/functions/v1/account-email';
 const GEOCODE_FUNCTION_URL = SUPABASE_URL + '/functions/v1/geocode-address';
 /* ‏קישור איפוס סיסמה מהמייל נוחת כאן עם #...type=recovery. נקרא לפני שהלקוח צורך את הכתובת.
    כל עוד הדגל דלוק אין ניתוב לדשבורד: מי שלחץ/ה על הקישור מקבל/ת קודם מסך "סיסמה חדשה". */
@@ -2079,6 +2080,12 @@ async function renderMfaSection(){
   const fb = document.getElementById('mfaSectionFeedback');
   fb.textContent = '';
   host.innerHTML = '<p class="mfa-help">בודקים…</p>';
+  // בלי דרך כניסה נוספת, אימות דו-שלבי היה סוגר את הכניסה - קודם מייל וסיסמה
+  if (isPhoneAccount(await sessionUser())){
+    accSetCount('accSecurity', 'כבוי');
+    mountAccountEmail(host, renderMfaSection);
+    return;
+  }
   let s;
   try { s = await mfaStatus(); }
   catch(err){
@@ -2097,6 +2104,84 @@ async function renderMfaSection(){
   renderMfaWaBlock(document.getElementById('mfaWaBlock'), s, fb);
   renderMfaTotpBlock(document.getElementById('mfaTotpBlock'), s, fb);
   renderMfaDevicesBlock(document.getElementById('mfaDevBlock'), s, fb);
+}
+
+/* ---------- "מייל וסיסמה לכניסה" לחשבון שנפתח בוואטסאפ ----------
+   (account-email, docs/phone-login-proposal.md). בלעדיהם מינוי למנהל/ת, אימות
+   דו-שלבי או החלפת הנייד היו סוגרים את הכניסה היחידה, והמסד חוסם אותם.
+   שתי כניסות: "אימות כניסה" בהגדרות, ופתיחת משרד אחרי ניתוק. */
+async function sessionUser(){
+  const { data: { session } } = await sb.auth.getSession();
+  return session?.user || null;
+}
+function mountAccountEmail(host, onDone){
+  host.innerHTML =
+      '<p class="mfa-block-h">✉️ מייל וסיסמה לכניסה</p>'
+    + '<p class="mfa-help" style="margin:0 0 8px;text-align:right">היום נכנסים לחשבון הזה רק עם וואטסאפ. מייל וסיסמה הם דרך כניסה נוספת, והם נדרשים לפני אימות כניסה, החלפת נייד או ניהול משרד.</p>'
+    + '<form class="ae-send" novalidate><div class="field"><label for="aeEmail">המייל שלך</label><input type="email" id="aeEmail" autocomplete="email" dir="ltr" maxlength="254"></div>'
+    + '<button type="submit" class="btn btn-gold btn-block">שליחת קוד למייל</button></form>'
+    + '<form class="ae-verify" novalidate style="display:none"><p class="mfa-help ae-sent" style="margin:0 0 8px;text-align:right"></p>'
+    + '<div class="field"><label for="aeCode">הקוד מהמייל</label><input type="text" id="aeCode" class="mfa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr"></div>'
+    + '<div class="field"><label for="aePassword">סיסמה חדשה (8 תווים לפחות)</label><input type="password" id="aePassword" autocomplete="new-password" maxlength="72"></div>'
+    + '<button type="submit" class="btn btn-gold btn-block">שמירת המייל והסיסמה</button>'
+    + '<button type="button" class="btn btn-ghost btn-block ae-back" style="margin-top:8px">מייל אחר או קוד חדש</button></form>'
+    + '<div class="ae-fb" role="status" aria-live="polite" style="font-size:.82rem;text-align:center;margin-top:8px;min-height:1.2em;color:var(--brick)"></div>';
+  const q = (sel)=> host.querySelector(sel);
+  const [sendForm, verifyForm, fb, emailEl, codeEl, passEl] =
+    ['.ae-send', '.ae-verify', '.ae-fb', '#aeEmail', '#aeCode', '#aePassword'].map(q);
+  let email = '';
+  mfaDigitsOnly(codeEl);
+  const showSend = ()=>{ verifyForm.style.display = 'none'; sendForm.style.display = ''; };
+
+  /* כפתור נעול ותווית זמנית סביב פעולה, והודעת שגיאה בעברית אם נכשלה */
+  const busy = async (form, label, work)=>{
+    const btn = form.querySelector('button[type="submit"]');
+    const idle = btn.textContent;
+    fb.textContent = ''; btn.disabled = true; btn.textContent = label;
+    try { await work(); }
+    catch(err){ console.error('account email failed', err); fb.textContent = heErr(err); }
+    btn.disabled = false; btn.textContent = idle;
+  };
+  const call = async (payload)=>{
+    const { ok, data } = await edgeCall(ACCOUNT_EMAIL_URL, payload);
+    if (!ok) throw new Error(data.error || 'server_error');
+  };
+
+  sendForm.addEventListener('submit', (e)=>{
+    e.preventDefault();
+    const value = emailEl.value.trim().toLowerCase();
+    if (!emailEl.checkValidity() || !value){ fb.textContent = 'כתובת האימייל לא נראית תקינה.'; emailEl.focus(); return; }
+    busy(sendForm, 'שולחים…', async ()=>{
+      await call({ action:'start', email: value });
+      email = value;
+      q('.ae-sent').textContent = 'שלחנו קוד ל-' + email + '. הוא תקף ל-15 דקות. לא הגיע? כדאי לבדוק גם בספאם.';
+      codeEl.value = '';
+      sendForm.style.display = 'none'; verifyForm.style.display = '';
+      codeEl.focus();
+    });
+  });
+  q('.ae-back').addEventListener('click', ()=>{ fb.textContent = ''; showSend(); emailEl.focus(); });
+
+  verifyForm.addEventListener('submit', (e)=>{
+    e.preventDefault();
+    const password = passEl.value;
+    if (!/^\d{6}$/.test(codeEl.value)){ fb.textContent = 'הקוד הוא 6 ספרות.'; codeEl.focus(); return; }
+    if (password.length < 8){ fb.textContent = 'הסיסמה צריכה להיות באורך 8 תווים לפחות.'; passEl.focus(); return; }
+    busy(verifyForm, 'שומרים…', async ()=>{
+      await call({ action:'verify', email, code: codeEl.value, password });
+      // הסיסמה החדשה מבטלת את ה-session הקיים. הכניסה כאן היא לאותו חשבון,
+      // ולכן routeAfterAuth אינו טוען את המסך מחדש.
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error){
+        console.error('sign-in after adding email failed', error);
+        await sb.auth.signOut(); routedUserId = null;
+        showLoginCard('המייל והסיסמה נשמרו. אפשר להיכנס איתם עכשיו.');
+        return;
+      }
+      showToast('המייל והסיסמה נשמרו. מעכשיו אפשר להיכנס גם איתם.');
+      onDone();
+    });
+  });
 }
 
 /* ---- וואטסאפ ---- */
@@ -2440,6 +2525,14 @@ function showCreateAgencyScreen(){
   if (!showCreateAgencyScreen.started){
     showCreateAgencyScreen.started = true;
     onbStep('signup_start', { signup_path: caSignupPath(adopting) });
+  }
+  // מנהל/ת משרד אינו/ה נכנס/ת עם וואטסאפ בלבד, ולכן קודם מייל וסיסמה (גם במסד)
+  const mailHost = document.getElementById('caAccountEmail');
+  if (mailHost){
+    mailHost.innerHTML = '';
+    if (adopting) sessionUser().then((u)=>{
+      if (isPhoneAccount(u)) mountAccountEmail(mailHost, ()=>{ mailHost.innerHTML = ''; });
+    });
   }
   showScreen('createAgency');
   if (window.crmNeed) crmNeed('markets').then(() => {
