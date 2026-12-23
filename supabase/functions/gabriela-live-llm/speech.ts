@@ -54,7 +54,8 @@ export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[
       ? m.content.map((p: { text?: unknown }) => typeof p?.text === "string" ? p.text : "").join(" ")
       : "";
     const text = content.trim().slice(0, 4000);
-    if (text) all.push({ role: m.role, content: text });
+    // "..." הוא מה ש-ElevenLabs שולחת כשהסוכן/ת שתק/ה: לא משפט
+    if (/[\p{L}\p{N}]/u.test(text)) all.push({ role: m.role, content: text });
   }
   // מה שנאמר מאז התשובה האחרונה הוא התור הנוכחי, גם כשהתמלול פיצל אותו
   const tail: string[] = [];
