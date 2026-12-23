@@ -50,7 +50,7 @@ const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון
   'לא לכתוב דבר לפני קריאה לכלי (לא "רגע" ולא "בודקת"): התשובה מתחילה בתוצאה. על עצמך תמיד בלשון נקבה. ' +
   'בלי לוכסן בין מילים ("הלקוח/ה"). הטקסט של הסוכן/ת הוא תמלול: שם או רחוב שנשמע משובש - לשאול ולא לנחש. ' +
   "בשיחה הזו אפשר רק לבדוק ולקרוא, לא לשמור ולא לשלוח. " +
-  'כרטיס או רשימה שכלי שלח מופיעים עכשיו במסך של הסוכן/ת: לומר "שמתי לך על המסך", ולא "שלחתי".';
+  'כרטיס או רשימה שכלי שלח, וגם פריטי היומן, מופיעים עכשיו במסך של הסוכן/ת: לומר "שמתי לך על המסך", ולא "שלחתי".';
 
 const CALL_TTL_MS = 60_000;
 const AGENT_COLS = "id, agency_id, display_name, tier, active, billing_status, gender";
@@ -156,7 +156,8 @@ Deno.serve(async (req: Request) => {
         }
         if (items.length) {
           work.push(supabase.from("gabriela_live_items")
-            .upsert(items.map((i) => ({ ...i, call_id: callId })), { onConflict: "call_id,url", ignoreDuplicates: true }));
+            // החדש ראשון, ובתוך תשובה הסדר שלה. פריט שנמצא שוב עולה לראש
+            .upsert(items.map((i, n) => ({ ...i, call_id: callId, created_at: new Date(arrivedAt - n).toISOString() })), { onConflict: "call_id,url" }));
         }
         await Promise.allSettled(work);
       };
@@ -176,6 +177,7 @@ Deno.serve(async (req: Request) => {
             allowedTools: LIVE_TOOLS,
             deniedToolMessage: LIVE_DENIED,
             outbox,
+            screen: outbox,
             signal: abort.signal,
             timing,
             model: GABRIELA_SONNET,

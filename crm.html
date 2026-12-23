@@ -6180,48 +6180,44 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .hm-live:active{transform:scale(.99)}
   .hm-live:focus-visible,.sn-mentor.is-live:focus-visible{outline:2px solid #1F5BF0;outline-offset:2px}
   @media(min-width:1024px){.hm-live{display:none}}
-  .lv-dialog{border:0;padding:0;color:#fff;background:#0E1A33;width:100vw;max-width:none;height:100dvh;max-height:none}
-  .lv-dialog[open]{display:flex;flex-direction:column}
-  .lv-dialog::backdrop{background:rgba(14,26,51,.55)}
-  .lv-dialog .lv-wave i:nth-child(3){background:#8FB0FF}
-  .lv-dialog .lv-wave i,.lv-bar .lv-wave i{transition:transform .08s linear}
-  .lv-top{display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 0}
-  .lv-top h2{flex:1;margin:0;font-size:1.05rem;color:#fff;outline:none}
-  .lv-min{width:48px;height:48px;border:0;border-radius:50%;background:rgba(255,255,255,.1);color:#fff;font-size:1.5rem;line-height:1;cursor:pointer}
-  .lv-time{min-width:48px;padding-inline-end:8px;font-variant-numeric:tabular-nums;color:#C3CCE6}
-  .lv-time.is-last{color:#E0B84A;font-weight:700}
-  .lv-mid{flex:1;min-height:200px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:16px 24px}
-  .lv-mid .lv-wave{height:120px;gap:12px}
-  .lv-mid .lv-wave i{width:14px}
-  .lv-state{margin:22px 0 4px;font-size:1.5rem;font-weight:800;color:#fff}
-  .lv-sub{margin:0;min-height:1.5em;max-width:34ch;color:#C3CCE6}
-  .lv-dialog[data-state=connecting] .lv-mid .lv-wave,.lv-dialog[data-state=over] .lv-mid .lv-wave{filter:grayscale(1);opacity:.45}
+  /* השיחה עצמה: אותו באנר. במקום הכפתור בדף הבית, או צף כשהמקום אינו על המסך (html.lv-float) */
+  .hm-live-slot{position:relative}
+  .lv-mark{position:absolute;top:0;inset-inline:0;height:56px;pointer-events:none;visibility:hidden}
+  .lv-card{border:1px solid #D5DBE6;border-radius:16px;background:#fff;color:#0E1A33;margin:0 0 12px}
+  .lv-card[hidden],.lv-card [hidden]{display:none}
+  .lv-row{display:flex;align-items:center;gap:10px;min-height:64px;padding:7px 14px}
+  .lv-text{flex:1;min-width:0}
+  .lv-text b{display:block;font-size:1rem;font-weight:800;outline:none}
+  .lv-text small{display:block;min-height:1.3em;font-size:.8rem;line-height:1.3;color:#52607A}
+  #lvTime{font-variant-numeric:tabular-nums}
+  #lvTime:not(:empty)+#lvSub:not(:empty)::before{content:"· "}
+  #lvTime.is-last{color:#9A5B00;font-weight:700}
+  .lv-card .lv-wave i{transition:transform .08s linear}
+  .lv-card[data-state=connecting] .lv-wave,.lv-card[data-state=over] .lv-wave{filter:grayscale(1);opacity:.45}
   [data-state=thinking] .lv-wave{animation:lvThink 1.4s ease-in-out infinite}
   @keyframes lvThink{50%{opacity:.45;transform:scale(.94)}}
-  .lv-items{max-height:34dvh;overflow-y:auto;padding:0 16px;display:grid;gap:8px}
-  .lv-items[hidden]{display:none}
-  .lv-items a{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:8px 14px;border-radius:12px;
-    background:#fff;color:#0E1A33;text-decoration:none;font-size:.9rem}
+  .lv-mute,.lv-end{flex-shrink:0;min-height:48px;border-radius:999px;font:inherit;font-weight:800;cursor:pointer}
+  .lv-mute{display:grid;place-items:center;width:48px;padding:0;border:1px solid #D5DBE6;background:#fff;color:#0E1A33}
+  .lv-mute .lv-slash{display:none}
+  .lv-mute[aria-pressed=true]{background:#E0B84A;border-color:#E0B84A}
+  .lv-mute[aria-pressed=true] .lv-slash{display:inline}
+  .lv-end{padding:0 18px;border:0;background:#C2413A;color:#fff}
+  .lv-acts{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px 12px}
+  .lv-btn{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid #D5DBE6;background:#fff;color:#1846C2;font:inherit;font-size:.9rem;font-weight:700;cursor:pointer}
+  .lv-box{border-top:1px solid #E6EAF2}
+  .lv-box summary{display:flex;align-items:center;min-height:44px;padding:0 14px;font-size:.85rem;font-weight:700;color:#1846C2;cursor:pointer}
+  .lv-box summary::after{content:"⌄";margin-inline-start:auto;font-size:1.1rem}
+  .lv-box[open] summary::after{transform:rotate(180deg)}
+  .lv-items{max-height:min(40dvh,320px);overflow-y:auto;padding:0 8px 8px}
+  .lv-items a{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:8px;border-top:1px solid #E6EAF2;color:#0E1A33;text-decoration:none;font-size:.9rem}
   .lv-items a span{min-width:0;overflow-wrap:anywhere}
   .lv-items a b{flex-shrink:0;color:#1846C2}
-  .lv-acts{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px 32px;padding:20px 16px calc(24px + var(--sa-bottom))}
-  .lv-btn{min-height:48px;padding:0 20px;border-radius:999px;border:1px solid rgba(255,255,255,.4);background:transparent;color:#fff;font:inherit;font-weight:700;cursor:pointer}
-  .lv-btn--main{background:#fff;color:#0E1A33}
-  .lv-btn[aria-pressed=true]{background:#E0B84A;color:#0E1A33;border-color:#E0B84A}
-  .lv-end{min-height:48px;padding:0 18px;border:0;border-radius:999px;background:#C2413A;color:#fff;font:inherit;font-weight:800;cursor:pointer}
-  .lv-end--big{width:76px;height:76px;padding:0;border-radius:50%}
-  .lv-dialog button:focus-visible,.lv-dialog a:focus-visible,.lv-bar button:focus-visible{outline:2px solid #E0B84A;outline-offset:2px}
-  .lv-bar{position:fixed;z-index:210;inset-inline:8px;bottom:calc(86px + var(--sa-bottom));display:flex;align-items:center;gap:8px;min-height:56px;
-    padding:4px;border-radius:999px;background:#fff;border:1px solid #D5DBE6;box-shadow:0 8px 24px rgba(14,26,51,.22)}
-  .lv-bar[hidden]{display:none}
-  .lv-back{flex:1;display:flex;align-items:center;gap:10px;min-height:48px;padding:0 14px;border:0;background:transparent;color:#0E1A33;font:inherit;font-weight:700;white-space:nowrap;cursor:pointer}
-  .lv-bar .lv-time{color:#52607A;margin-inline-start:auto}
-  .lv-bar-open .toast{bottom:calc(154px + var(--sa-bottom))}
-  .lv-bar-open [data-coach-mic]{display:none}
+  .lv-card :is(button,a,summary):focus-visible{outline:2px solid #1F5BF0;outline-offset:2px}
+  body>.lv-card{position:fixed;z-index:210;inset-inline:8px;bottom:calc(86px + var(--sa-bottom));margin:0;box-shadow:0 8px 24px rgba(14,26,51,.22)}
+  @media(max-width:1023.98px){.lv-float .toast{top:calc(84px + env(safe-area-inset-top,0px));bottom:auto}   /* הכרטיס משתנה בגובה, והודעה למטה כיסתה את "סיום" */}
+  .lv-on [data-coach-mic]{display:none}
   @media(min-width:1024px){
-    .lv-dialog{width:420px;height:min(640px,calc(100dvh - 48px));border-radius:20px;margin:auto}
-    .lv-bar{inset-inline:auto 24px;bottom:24px;width:380px}
-    .lv-bar-open .toast{bottom:96px}
+    body>.lv-card{inset-inline:auto 24px;bottom:24px;width:380px}
   }
   @media(prefers-reduced-motion:reduce){.hm-live:active{transform:none}[data-state=thinking] .lv-wave{animation:none}}
   /* ---------- התפריט בתצוגת הסוכן/ת ----------
@@ -8616,11 +8612,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <label class="social-prompt-never"><input type="checkbox" id="socialPromptNever"> לא להציע לי שוב</label>
         </div>
         <!-- שיחה קולית חיה עם גבריאלה (assets/crm-live.js). מוצגת רק אחרי שהשרת אישר,
-             ובנייד בלבד: במחשב הכניסה היא בסרגל הצד. מחוץ לכרטיס המנטור, שמוסתר בלי מנטור -->
+             ובנייד בלבד: במחשב הכניסה היא בסרגל הצד. מחוץ לכרטיס המנטור, שמוסתר בלי מנטור.
+             השיחה עצמה (#liveCard) מתנהלת באותו מקום -->
+        <div class="hm-live-slot" id="homeLiveSlot">
         <button type="button" class="hm-live" id="homeLive" data-open-live hidden>
           <span class="lv-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-          <span class="hm-live-t"><b>דברו עם גבריאלה</b><small>שיחה קולית, כאן במסך</small></span>
+          <span><b>דברו עם גבריאלה</b><small>שיחה קולית, כאן במסך</small></span>
         </button>
+        </div>
         <!-- שורת "שאל את המנטור" בחזית דף הבית: שאלה בהקלדה אחת, והתשובה כאן.
              "הצעדים של היום" פותח את השכבה #coachSheet. מוצגת רק כשיש מנטור
              (homeCoachSync ב-assets/crm-coach.js), ונבנית פעם אחת - כך שציור

@@ -5,8 +5,13 @@
    ל-gabriela-live-llm בשביל התשובה. gabriela-live-session פותחת וסוגרת, וסופרת.
 
    מה שנשבר בשקט:
-   * **החלון אינו שכבת ניווט** (navLayer). ‏navGo קורא ל-closeNavLayers, ושם מעבר
-     מסך היה מנתק את השיחה. מזעור משאיר פס, ורק "סיום" (או ניתוק) מסיים.
+   * **השיחה מתנהלת בתוך הבאנר ולא בחלון** (תומר, 23.12.2026). אותו אלמנט (#liveCard)
+     יושב במקום הכפתור בדף הבית, וצף מעל הסרגל כשהמקום אינו על המסך. הוא אינו שכבת
+     ניווט: closeNavLayers בכל מעבר מסך היה מנתק את השיחה. רק "סיום" (או ניתוק) מסיים.
+   * **המקום בדף הבית שומר על הגובה כשהכרטיס צף** (dock). בלי זה הדף מתכווץ, המקום
+     חוזר למסך, והכרטיס קופץ הלוך ושוב.
+   * **מיקרופון שקט אינו שגיאה.** אנדרואיד נותן שקט מוחלט כשאפליקציה אחרת מקליטה,
+     והשיחה נראית תקינה. ‏checkMic פותח אותו שוב, ואז אומר זאת.
    * **המיקרופון לפני start.** בקשה לשרת לפני האישור הייתה פותחת שיחה וסופרת
      דקות למי שלחץ/ה "חסימה".
    * **ה-worklets מ-/vendor/ ובאותה גרסה של ה-SDK.** ה-CSP חוסם blob: ו-data:,
@@ -45,7 +50,7 @@
   }
   function paintEntries(){
     const home = $('homeLive');
-    if (home) home.hidden = gate !== 'on';
+    if (home) home.hidden = gate !== 'on' || !!call;
     if (typeof renderSideNav === 'function') renderSideNav();
   }
   window.liveStateKey = () => gate;
@@ -64,106 +69,118 @@
     return btn;
   };
 
-  /* ---------- החלון והפס ---------- */
+  /* ---------- הכרטיס ---------- */
   const STATE = {
     connecting: ['מתחברת...', ''],
     listening:  ['מקשיבה לך', ''],
     thinking:   ['רגע, בודקת', ''],
-    speaking:   ['גבריאלה מדברת', 'אפשר לקטוע אותי'],
+    speaking:   ['גבריאלה מדברת', 'אפשר לקטוע'],
   };
+  const MIC = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">'
+    + '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="lv-slash" d="M4 4l16 16"/></svg>';
 
   function build(){
-    if ($('liveDialog')) return;
-    const d = document.createElement('dialog');
-    d.id = 'liveDialog';
-    d.className = 'lv-dialog';
-    d.setAttribute('aria-labelledby', 'lvTitle');
-    d.innerHTML = '<div class="lv-top"><button type="button" class="lv-min" id="lvMin" aria-label="מזעור. השיחה ממשיכה">⌄</button>'
-      + '<h2 id="lvTitle" tabindex="-1">שיחה עם גבריאלה</h2><span class="lv-time" id="lvTime" aria-live="off"></span></div>'
-      + '<div class="lv-mid">' + WAVE + '<p class="lv-state" id="lvState"></p><p class="lv-sub" id="lvSub"></p>'
-      + '<p class="sr-only" role="status" id="lvLive"></p></div>'
-      + '<div class="lv-items" id="lvItems" hidden></div>'
-      + '<div class="lv-acts" id="lvActs"></div>';
-    document.body.appendChild(d);
-    const bar = document.createElement('div');
-    bar.id = 'liveBar';
-    bar.className = 'lv-bar';
-    bar.hidden = true;
-    bar.setAttribute('role', 'region');
-    bar.setAttribute('aria-label', 'שיחה פעילה עם גבריאלה');
-    bar.innerHTML = '<button type="button" class="lv-back" id="lvBack">' + WAVE + '<span>חזרה לשיחה</span><span class="lv-time" id="lvBarTime"></span></button>'
-      + '<button type="button" class="lv-end" id="lvBarEnd">סיום</button>';
-    document.body.appendChild(bar);
-
-    $('lvMin').addEventListener('click', () => d.close());
-    // גם Escape מגיע לכאן: סגירת החלון אינה סיום השיחה
-    d.addEventListener('close', () => {
-      if (active()) showBar(true); else call = null;
-      if (opener && opener.isConnected) opener.focus();
-    });
-    $('lvBack').addEventListener('click', () => { showBar(false); d.showModal(); });
-    $('lvBarEnd').addEventListener('click', () => finish('user'));
-    d.addEventListener('click', onClick);
+    if ($('liveCard')) return;
+    const c = document.createElement('section');
+    c.id = 'liveCard';
+    c.className = 'lv-card';
+    c.hidden = true;
+    c.setAttribute('aria-label', 'שיחה עם גבריאלה');
+    c.innerHTML = '<div class="lv-row">' + WAVE
+      + '<div class="lv-text"><b id="lvState" tabindex="-1"></b><small><span id="lvTime"></span> <span id="lvSub"></span></small></div>'
+      + '<button type="button" class="lv-mute" id="lvMute" data-lv="mute" aria-pressed="false" aria-label="השתקת המיקרופון">' + MIC + '</button>'
+      + '<button type="button" class="lv-end" id="lvEnd" data-lv="end">סיום</button></div>'
+      + '<div class="lv-acts" id="lvActs" hidden></div>'
+      + '<details class="lv-box" id="lvBox" hidden><summary id="lvCount"></summary><div class="lv-items" id="lvItems"></div></details>'
+      + '<p class="sr-only" role="status" id="lvLive"></p>';
+    c.addEventListener('click', onClick);
+    document.body.appendChild(c);
+    const mark = document.createElement('span');
+    mark.className = 'lv-mark';
+    $('homeLiveSlot').appendChild(mark);
+    new IntersectionObserver(es => { if (!c.hidden) dock(es[es.length - 1].isIntersecting && !SIDE_NAV_MQ.matches); },   // במחשב הכניסה בסרגל הצד: תמיד צף
+      { rootMargin: '-70px 0px -84px 0px', threshold: .5 }).observe(mark);
   }
-  function showBar(on){
-    $('liveBar').hidden = !on;
-    document.documentElement.classList.toggle('lv-bar-open', on);
+  function dock(home){
+    const c = $('liveCard'), slot = $('homeLiveSlot');
+    if (home === (c.parentNode === slot)) return;
+    const focused = c.contains(document.activeElement) ? document.activeElement : null;
+    slot.style.minHeight = home ? '' : slot.offsetHeight + 'px';
+    (home ? slot : document.body).appendChild(c);
+    if (!home) $('lvBox').open = SIDE_NAV_MQ.matches;   // צף מעל מסך אחר: רק המספר, בלי לכסות אותו
+    float();
+    if (focused) focused.focus({ preventScroll: true });
+  }
+  function float(){
+    const c = $('liveCard');
+    document.documentElement.classList.toggle('lv-float', !c.hidden && c.parentNode === document.body);
+    document.documentElement.classList.toggle('lv-on', active());
+  }
+  function dismiss(){
+    call = null;
+    const c = $('liveCard');
+    $('homeLive').hidden = gate !== 'on';
+    if (!c || c.hidden) return;
+    c.hidden = true;
+    $('lvItems').innerHTML = '';   // שמות של לקוחות לא נשארים בדף אחרי יציאה
+    $('homeLiveSlot').style.minHeight = '';
+    float();
+    if (opener && opener.isConnected) opener.focus({ preventScroll: true });
   }
   function onClick(e){
-    const act = e.target.closest('[data-lv]');
     const link = e.target.closest('a[data-crm]');
     if (link){
       // קישור ל-CRM נפתח כאן: לשונית חדשה הייתה משתיקה את המיקרופון בנייד
       e.preventDefault();
-      $('liveDialog').close();
       const u = new URL(link.href);
       if (!openStoredActionPath(u.pathname + u.search)) window.open(link.href, '_blank', 'noopener');
       return;
     }
+    const act = e.target.closest('[data-lv]');
     if (!act) return;
     if (act.dataset.lv === 'end') finish('user');
-    else if (act.dataset.lv === 'mute') toggleMute(act);
+    else if (act.dataset.lv === 'mute') toggleMute();
     else if (act.dataset.lv === 'again') start();
-    else if (act.dataset.lv === 'close') $('liveDialog').close();
-    else if (act.dataset.lv === 'wa'){ $('liveDialog').close(); openGabrielaChat(); }
-  }
-  function acts(list){
-    $('lvActs').innerHTML = list.map(([key, label, cls]) =>
-      '<button type="button" class="' + cls + '" data-lv="' + key + '"' + (key === 'mute' ? ' aria-pressed="false"' : '') + '>' + label + '</button>').join('');
+    else if (act.dataset.lv === 'close') dismiss();
+    else if (act.dataset.lv === 'wa'){ dismiss(); openGabrielaChat(); }
   }
   function say(state, sub){
     $('lvState').textContent = state;
     $('lvSub').textContent = sub || '';
   }
   const announce = text => { $('lvLive').textContent = text; };
+  function paintState(){
+    const c = $('liveCard');
+    c.dataset.state = call.state;
+    if (call.muted) say('המיקרופון מושתק', '');
+    else if (call.mic === 'silent' && call.state === 'listening') say('לא שומעת אותך', 'אם אפליקציה אחרת מקליטה או בשיחה, צריך לסגור אותה.');
+    else say(...STATE[call.state]);
+  }
   function setState(name){
     if (!active() || call.state === name) return;
     call.state = name;
-    $('liveDialog').dataset.state = $('liveBar').dataset.state = name;
-    say(STATE[name][0], STATE[name][1]);
+    paintState();
   }
   function endView(title, sub, retry){
+    $('liveCard').dataset.state = 'over';
     $('lvTime').textContent = '';
-    $('liveDialog').dataset.state = $('liveBar').dataset.state = 'over';
+    $('lvMute').hidden = $('lvEnd').hidden = true;
     say(title, sub);
-    acts([...(retry ? [['again', retry, 'lv-btn lv-btn--main']] : []), ['wa', 'המשך בוואטסאפ', 'lv-btn'], ['close', 'סגירה', 'lv-btn']]);
+    $('lvActs').innerHTML = [...(retry ? [['again', retry]] : []), ['wa', 'המשך בוואטסאפ'], ['close', 'סגירה']]
+      .map(([key, label]) => '<button type="button" class="lv-btn" data-lv="' + key + '">' + label + '</button>').join('');
+    $('lvActs').hidden = false;
     announce(title + '. ' + (sub || ''));
-    // הסתיימה כשהחלון ממוזער: הפס יורד, והסיבה מוצגת בהודעה
-    if (!$('liveDialog').open){
-      showBar(false);
-      showToast(title + '. ' + (sub || ''), 5000);
-      call = null;
-    }
+    float();
   }
 
   /* ---------- השיחה ---------- */
   function open(from){
     build();
+    if (active()){ $('lvState').focus(); return; }
     opener = from || null;
-    showBar(false);
-    if (!$('liveDialog').open) $('liveDialog').showModal();
-    $('lvTitle').focus();
-    if (!active()) start();
+    if ($('liveCard').hidden) dock(from === $('homeLive'));
+    start();
+    $('lvState').focus({ preventScroll: true });
   }
 
   let sdkP = null;
@@ -179,36 +196,37 @@
   }
 
   async function start(){
-    const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, timer: 0, items: 0, loading: false, reported: false, headers: null };
-    $('lvItems').innerHTML = ''; $('lvItems').hidden = true;
-    $('lvTime').textContent = $('lvBarTime').textContent = '';
+    const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', timer: 0, items: '', loading: false, headers: null };
+    $('homeLive').hidden = true;
+    $('liveCard').hidden = $('lvEnd').hidden = false;
+    $('lvMute').hidden = $('lvActs').hidden = $('lvBox').hidden = true;
+    $('lvMute').setAttribute('aria-pressed', 'false');
+    $('lvBox').open = true;
+    $('lvItems').innerHTML = $('lvTime').textContent = '';
     $('lvTime').classList.remove('is-last');
-    acts([['end', 'סיום', 'lv-end lv-end--big']]);
+    float();
     setState('connecting');
     announce('מתחברת');
     sdk().catch(() => {});   // יורד בזמן שמאשרים את המיקרופון
 
-    try {
-      const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mic.getTracks().forEach(t => t.stop());
-    } catch(_){
-      me.over = true;
-      if (call === me) endView('אין גישה למיקרופון', 'צריך לאשר את המיקרופון בהגדרות האתר בדפדפן, ואז לנסות שוב.', 'ניסיון חוזר');
-      return;
-    }
-    if (me.over) return;
+    // נשאר פתוח עד שה-SDK פותח את שלו: סגירה ופתיחה מיד אחריה עלולות לחזור שקטות באנדרואיד
+    let mic;
+    const freeMic = () => mic.getTracks().forEach(t => t.stop());
+    try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch(_){ fail(me, 'mic_denied'); return; }
+    if (me.over){ freeMic(); return; }
 
     let r, lib;
     try {
       const { data: { session } } = await sb.auth.getSession();
       if (session) me.headers = edgeHeaders(session);
       lib = await sdk();
-      if (me.over) return;
+      if (me.over){ freeMic(); return; }
       r = await api({ action: 'start' });
     } catch(_){ r = { ok: false }; }
     if (r.ok) me.id = r.data.call_id;
-    if (me.over){ report(me, 'connect_failed'); return; }
-    if (!r.ok){ fail(me, r.data && r.data.error); return; }
+    if (me.over){ freeMic(); report(me, 'connect_failed'); return; }
+    if (!r.ok){ freeMic(); fail(me, r.data && r.data.error); return; }
 
     me.limit = r.data.limit_seconds;
     try {
@@ -235,9 +253,9 @@
       console.warn('live call failed', err);
       if (!me.over){ report(me, 'connect_failed'); fail(me, 'live_connect_failed'); }
       return;
-    }
+    } finally { freeMic(); }
     me.t0 = Date.now();
-    acts([['mute', 'השתקה', 'lv-btn'], ['end', 'סיום', 'lv-end lv-end--big']]);
+    $('lvMute').hidden = false;
     if (me.state === 'connecting') setState('listening');
     announce('השיחה התחילה');
     me.timer = setInterval(() => tick(me), 1000);
@@ -246,6 +264,7 @@
   }
 
   const FAIL = {
+    mic_denied: ['אין גישה למיקרופון', 'צריך לאשר את המיקרופון בהגדרות האתר בדפדפן, ואז לנסות שוב.', 'ניסיון חוזר'],
     live_day_cap: ['הדקות להיום נוצלו', 'אפשר להמשיך עם גבריאלה בוואטסאפ. הדקות מתחדשות בחצות.'],
     live_global_cap: ['השיחות החיות עמוסות היום', 'גבריאלה זמינה כרגיל בוואטסאפ.'],
     live_off: ['השיחה לא זמינה כרגע', 'גבריאלה זמינה בוואטסאפ.'],
@@ -261,19 +280,36 @@
     const left = me.limit - Math.floor((Date.now() - me.t0) / 1000);
     if (left <= 0){ finish('limit', me); return; }
     const text = left <= 60 ? 'נשארו ' + fmtClock(left) : fmtClock(me.limit - left);
-    $('lvTime').textContent = $('lvBarTime').textContent = text;
+    $('lvTime').textContent = text;
     $('lvTime').classList.toggle('is-last', left <= 60);
     if (left === 60) announce('נשארה דקה לשיחה');
+    checkMic(me, me.limit - left);
+  }
+
+  /* שום קול מתחילת השיחה: פעם אחת פותחים את המיקרופון מחדש, ואם עדיין שקט - אומרים. מי
+     שפשוט שותק/ת בחדר שקט רואה את ההודעה עד המילה הראשונה. */
+  function checkMic(me, secs){
+    if (me.mic === 'ok' || me.muted) return;
+    if (!me.mic && secs >= 6){
+      me.mic = 'retry';
+      me.conv.changeInputDevice({ format: 'pcm', sampleRate: 16000 }).catch(err => console.warn('live mic', err));
+    } else if (me.mic === 'retry' && secs >= 12){
+      me.mic = 'silent';
+      paintState();
+      if (me.state === 'listening') announce($('lvState').textContent + '. ' + $('lvSub').textContent);
+    }
   }
 
   function draw(me){
-    const bars = [...document.querySelectorAll('#liveDialog .lv-wave i, #liveBar .lv-wave i')];
+    const bars = [...document.querySelectorAll('#liveCard .lv-wave i')];
     const still = navReduceMotion();
     const shape = [.55, 1, .7, .95, .5];
     const step = () => {
       if (me.over || call !== me){ bars.forEach(b => { b.style.transform = ''; }); return; }
+      const heard = me.muted || (me.mic === 'ok' && me.state !== 'listening') ? 0 : me.conv.getInputVolume();
+      if (heard > .01 && me.mic !== 'ok'){ me.mic = 'ok'; paintState(); }
       if (!still && me.state !== 'thinking'){
-        const v = me.state === 'speaking' ? me.conv.getOutputVolume() : me.muted ? 0 : me.conv.getInputVolume();
+        const v = me.state === 'speaking' ? me.conv.getOutputVolume() : heard;
         bars.forEach((b, i) => { b.style.transform = 'scaleY(' + (0.25 + Math.min(1, v * 2.2) * shape[i % 5] * 0.75).toFixed(2) + ')'; });
       } else bars.forEach(b => { b.style.transform = ''; });
       requestAnimationFrame(step);
@@ -281,12 +317,12 @@
     step();
   }
 
-  function toggleMute(btn){
+  function toggleMute(){
     if (!active() || !call.conv) return;
     call.muted = !call.muted;
     call.conv.setMicMuted(call.muted);
-    btn.setAttribute('aria-pressed', String(call.muted));
-    btn.textContent = call.muted ? 'ביטול השתקה' : 'השתקה';
+    $('lvMute').setAttribute('aria-pressed', String(call.muted));
+    paintState();
   }
 
   async function loadItems(me){
@@ -296,10 +332,11 @@
     try { r = await api({ action: 'items', call_id: me.id }); } catch(_){ r = { ok: false }; }
     me.loading = false;
     const items = r.ok ? r.data.items || [] : [];
-    if (call !== me || items.length <= me.items) return;
-    me.items = items.length;
+    const key = items.map(i => i.id + i.created_at).join();
+    if (call !== me || !items.length || key === me.items) return;
+    me.items = key;
     const box = $('lvItems');
-    box.innerHTML = items.slice().reverse().map(i => {
+    box.innerHTML = items.map(i => {
       let u;
       try { u = new URL(i.url); } catch(_){ return ''; }   // כרטיס פגום אחד לא מפיל את השאר
       if (u.protocol !== 'https:') return '';
@@ -307,16 +344,17 @@
       return '<a href="' + escapeHtml(i.url) + '"' + (crm ? ' data-crm' : ' target="_blank" rel="noopener"') + '><span>'
         + escapeHtml(i.title) + '</span><b>' + escapeHtml(i.label) + '</b></a>';
     }).join('');
-    box.hidden = !box.innerHTML;
+    box.scrollTop = 0;
+    $('lvBox').hidden = !box.innerHTML;
+    $('lvCount').textContent = 'על המסך: ' + box.children.length;
   }
 
   /* הדיווח לשרת סוגר את הספירה ומעביר את השיחה להיסטוריה של גבריאלה. ‏keepalive:
      גם כשהדף נסגר. */
   function report(me, reason){
-    if (!me.id || me.reported || !me.headers) return;
-    me.reported = true;
+    if (!me.id || !me.headers) return;
     fetch(SUPABASE_URL + '/functions/v1/gabriela-live-session', { method: 'POST', keepalive: true, headers: me.headers,
-      body: JSON.stringify({ action: 'end', call_id: me.id, reason }) }).catch(() => {});
+      body: JSON.stringify({ action: 'end', call_id: me.id, reason, mic: me.mic }) }).catch(() => {});
   }
   function finish(reason, me){
     me = me || call;
@@ -326,9 +364,10 @@
     if (me.conv) me.conv.endSession().catch(() => {});
     report(me, me.conv ? reason : 'connect_failed');
     if (call !== me) return;
-    const secs = me.t0 ? Math.round((Date.now() - me.t0) / 1000) : 0;
-    endView('השיחה הסתיימה', reason === 'limit' ? 'הגענו לסוף הזמן. אפשר להמשיך עם גבריאלה בוואטסאפ.'
-      : secs ? 'משך השיחה ' + fmtClock(secs) + '. אפשר להמשיך עם גבריאלה גם בוואטסאפ.' : '', reason === 'limit' ? null : 'שיחה חדשה');
+    const time = me.t0 ? fmtClock(Math.round((Date.now() - me.t0) / 1000)) : '';
+    // בלי תוצאות על המסך אין מה להשאיר: הבאנר חוזר להיות כפתור
+    if (reason === 'user' && !me.items){ dismiss(); if (time) showToast('השיחה הסתיימה (' + time + ')'); return; }
+    endView('השיחה הסתיימה', reason === 'limit' ? 'הגענו לסוף הזמן. אפשר להמשיך עם גבריאלה בוואטסאפ.' : time && 'משך השיחה ' + time, reason === 'limit' ? null : 'שיחה חדשה');
   }
 
   // יציאה מהחשבון בלי טעינה מחדש: בלי זה המיקרופון נשאר פתוח, וגבריאלה עונה על הלקוחות
@@ -336,9 +375,8 @@
   sb.auth.onAuthStateChange(event => {
     if (event !== 'SIGNED_OUT') return;
     finish('user');
-    if ($('liveDialog') && $('liveDialog').open) $('liveDialog').close();
     gate = 'unknown';
-    if ($('homeLive')) $('homeLive').hidden = true;
+    dismiss();
   });
   window.addEventListener('pagehide', () => { if (active()) finish('page_closed'); });
   window.addEventListener('beforeunload', e => { if (active() && call.conv) e.preventDefault(); });

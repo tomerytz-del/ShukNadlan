@@ -1,6 +1,7 @@
 // השיחה החיה עם גבריאלה: node --experimental-strip-types scripts/gabriela_live_test.ts
 import { readFileSync } from "node:fs";
 import { liveItems } from "../supabase/functions/gabriela-live-llm/items.ts";
+import { agendaCards, agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { boardRowId } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { screenOutbox } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
 import { chunk, cleanForSpeech, recapOf, SentenceBuffer, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
@@ -69,6 +70,23 @@ const two = screenOutbox(["a", "b"].map((id) => ({ type: "listing", path: `/crm?
   "איזה?", "/crm?goto=accProperties", "https://shuknadlan.co.il", "lookup");
 eq("גם שתי תוצאות מוצגות", liveItems(two.items, "https://shuknadlan.co.il").length >= 2, true);
 eq("בלי סוכן/ת ברירת מחדל", src.includes("GABRIELA_LIVE_TEST_AGENT"), false);
+
+// היומן: 47 באיחור ופגישה אחת היום. עד 23.12.2026 הפגישה של היום נחתכה
+const now = Date.parse("2026-12-23T10:00:00Z");
+const day = (n: number) => new Date(now + n * 864e5).toISOString();
+const diary = [...Array.from({ length: 47 }, (_, i) => ({ id: `l${i}`, due_at: day(i - 50) })), { id: "today", due_at: day(0.1) }, { id: "none", due_at: null }];
+const cutDiary = agendaCut(diary, now, 40);
+eq("החיתוך שומר את היום ואת האיחורים האחרונים", [cutDiary.rows.length, cutDiary.rows[0].id, cutDiary.rows.at(-1)!.id, cutDiary.total, cutDiary.overdue], [40, "l8", "today", 49, 47]);
+eq("רשימה קצרה נשארת כמו שהיא", agendaCut(diary.slice(-2), now, 40).rows.map((r) => r.id), ["today", "none"]);
+const cards = liveItems(agendaCards(
+  [{ item_id: "1", title: "ישן", when: "3.11", overdue: true }, { item_id: "2", title: "חדש", when: "15.12", overdue: true }, { item_id: "3", title: "פגישה", when: "היום 18:00" }],
+  [{ client_name: "דנה", when: "מחר 10:00", client_id: "c1", closed: false }, { client_name: "דנה", when: "מחר 16:00", client_id: "c1", closed: false }, { client_name: "סגור", when: "", client_id: "c2", closed: true }],
+  "https://shuknadlan.co.il",
+), "https://shuknadlan.co.il");
+eq("כרטיסי היומן: מה שלפנינו, ואז האיחור החדש", cards.map((c) => c.title), ["סיור · דנה · מחר 10:00, מחר 16:00", "פגישה · היום 18:00", "חדש · 15.12 · באיחור", "ישן · 3.11 · באיחור"]);
+eq("כרטיס יומן פותח את הפריט", cards[1].url, "https://shuknadlan.co.il/crm?goto=accAgenda&agenda=3");
+eq("היומן על המסך רק בשיחה החיה, ולא כהודעה בוואטסאפ", [src.includes("screen: outbox"), /ctx\.outbox\.push\(\.\.\.agendaCards/.test(agent),
+  readFileSync("supabase/functions/whatsapp-webhook/index.ts", "utf8").includes("screen:")], [true, false, false]);
 
 // מה שעובר לוואטסאפ: עד שלושה חילופי דברים, מתחיל בסוכן/ת, עם סימון
 const recap = recapOf(Array.from({ length: 9 }, (_, i) => ({ role: i % 2 ? "user" : "assistant", content: `m${i}` })));

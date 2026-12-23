@@ -201,6 +201,7 @@ import {
   showcaseRefsCall,
   type OutboxItem,
 } from "./lookup_turn.ts";
+import { agendaCards, agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
 import { builtSqm, rightsAnswer } from "./planning-sheet-answer.ts";
@@ -2476,6 +2477,8 @@ interface ToolContext {
   /** מה שהסוכן/ת כתב/ה בתור הזה (link-guard.ts): קישור פגישה לכרטיס נבדק מולו. */
   userText?: string;
   /** תור עם רשימת כלים סגורה (מייל, קובץ): הטקסט נכתב בידי אחרים. */
+  /** ראו `screen` ב-runAgentTurn. */
+  screen?: OutboxItem[];
   limitedTurn?: boolean;
   /** עיר ברירת המחדל של התור. נטענת פעם אחת, לא בכל כלי. */
   listingCitySlot?: ListingCitySlot;
@@ -11681,6 +11684,7 @@ async function toolListShowings(ctx: ToolContext, input: Record<string, unknown>
   if (!res.ok) {
     return { ok: false, error: res.error, guidance: "נסי שוב. אל תאמרי שאין סיור." };
   }
+  ctx.screen?.push(...agendaCards([], res.showings, DEMAND_SITE_BASE));
   return {
     ok: true,
     count: res.showings.length,
@@ -11735,22 +11739,16 @@ async function toolAgendaList(ctx: ToolContext, input: Record<string, unknown>) 
   const query = String(input.query || "").trim();
   if (query) q = q.ilike("title", `%${query.replace(/[%_,()]/g, " ")}%`);
 
-  const { data, error } = await q.order("due_at", { ascending: true, nullsFirst: false }).limit(40);
-  if (error) return { ok: false, error: agendaDbError(error) };
-
-  let showings: ShowingView[] = [];
-  let showingsFailed = false;
   const window = showingWindow(range, todayIl, String(input.date || ""));
-  if (window) {
-    const listed = await listShowingsForAgent(ctx.supabase, ctx.agent.id, {
-      fromIso: window.fromIso,
-      toIso: window.toIso,
-      query,
-      clock: null,
-    });
-    if (listed.ok) showings = listed.showings;
-    else showingsFailed = true;
-  }
+  const [{ data, error }, listed] = await Promise.all([
+    q.order("due_at", { ascending: true, nullsFirst: false }).limit(500),
+    window
+      ? listShowingsForAgent(ctx.supabase, ctx.agent.id, { fromIso: window.fromIso, toIso: window.toIso, query, clock: null })
+      : null,
+  ]);
+  if (error) return { ok: false, error: agendaDbError(error) };
+  const showings: ShowingView[] = listed?.ok ? listed.showings : [];
+  const showingsFailed = !!listed && !listed.ok;
   const meetingIds = new Set(showings.map((s) => s.meeting_id));
   const linkedAgenda = new Set(
     showings.map((s) => s.agenda_item_id).filter((id): id is string => !!id),
@@ -11762,18 +11760,24 @@ async function toolAgendaList(ctx: ToolContext, input: Record<string, unknown>) 
     if (linkedAgenda.has(String(r.id))) return false;
     return true;
   });
-  const items = await agendaShape(ctx, raw);
+  const { rows, total, overdue } = agendaCut(raw, Date.now(), ctx.screen ? SCREEN_CARDS : 40);
+  const items = await agendaShape(ctx, rows);
   const showingOut = showings.map(showingForModel);
+  ctx.screen?.push(...agendaCards(items, showings, DEMAND_SITE_BASE));
+  const cutNote = total > rows.length
+    ? ` ברשימה ${rows.length} הקרובים להיום מתוך ${total}: המספר שנאמר הוא total, ואלה אינם כולם.`
+    : "";
   const failNote = showingsFailed ? " סיורי המיניסייט לא נטענו - אל תאמרי שאין סיור." : "";
   return {
     ok: true,
     range,
-    count: items.length + showingOut.length,
+    total: total + showingOut.length,
+    overdue_total: overdue,
     items,
     showings: showingOut,
     guidance: (items.length || showingOut.length)
       ? "רשימה קצרה בסגנון וואטסאפ: שעה, מה, עם מי. באיחור - לסמן. בלי item_id. " +
-        "סיור מיניסייט (showings) אינו פריט יומן עד שהוא מאושר - ביטול שלו הוא cancel_showing." + failNote
+        "סיור מיניסייט (showings) אינו פריט יומן עד שהוא מאושר - ביטול שלו הוא cancel_showing." + cutNote + failNote
       : "אין פריט יומן ואין סיור מיניסייט בטווח. אם הסוכן/ת מתכוון/ת לפגישה מהתראה - אמרי מה כתוב בהתראה שבהקשר, ואל תאמרי שאין פגישה." + failNote,
   };
 }
@@ -12994,11 +12998,13 @@ export async function runAgentTurn(opts: {
   effort?: "low" | "medium";
   /** שיחה חיה (gabriela-live-llm): הטקסט יוצא תוך כדי כתיבה. בסוף כל קטע נשלחת גם ירידת שורה. */
   onText?: (delta: string) => void;
+  /** מה שמוצג רק על מסך (השיחה החיה). כלי שכותב לכאן אינו שולח דבר בוואטסאפ, ולכן זה לא ה-outbox. */
+  screen?: OutboxItem[];
 }): Promise<string> {
   const { supabase, agent, conv, userContent, userSummary, allowedTools } = opts;
   const denied = opts.deniedToolMessage ||
     "הכלי אינו זמין בטיפול במייל. יש לבקש מהסוכן/ת אישור בוואטסאפ.";
-  const ctx: ToolContext = { supabase, agent, conv, outbox: opts.outbox, userText: userSummary, limitedTurn: !!allowedTools };
+  const ctx: ToolContext = { supabase, agent, conv, outbox: opts.outbox, screen: opts.screen, userText: userSummary, limitedTurn: !!allowedTools };
   const effort = opts.effort ?? "medium";
   // במקביל: שלושתן לפני המילה הראשונה, ואינן תלויות זו בזו
   const [demandOn, profile, flagOn] = await Promise.all([

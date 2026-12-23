@@ -2,7 +2,7 @@
 //
 // { action: "status" }                    → { state: on | locked | off } (200 גם כשכבוי: מצב רגיל, לא תקלה)
 // { action: "start" }                     → { call_id, call_token, signed_url, limit_seconds, first_name }
-// { action: "items", call_id }            → { items: [{ id, title, label, url }] }
+// { action: "items", call_id }            → { items: [{ id, title, label, url, created_at }] }, החדש ראשון
 // { action: "end", call_id, reason }      → { seconds }
 //
 // מה שנשבר בשקט:
@@ -49,7 +49,8 @@ async function signedUrl(): Promise<{ url: string; conversationId: string | null
       return null;
     }
     const data = await res.json();
-    return data?.signed_url ? { url: data.signed_url, conversationId: data.conversation_id ?? null } : null;
+    // המזהה חוזר רק בתוך הקישור
+    return data?.signed_url ? { url: data.signed_url, conversationId: new URL(data.signed_url).searchParams.get("conversation_id") } : null;
   } catch (err) {
     console.error("live signed url failed", String((err as Error)?.message || err));
     return null;
@@ -82,15 +83,18 @@ Deno.serve(async (req: Request) => {
   // סיום וכרטיסים לפני המתג והמסלול: שיחה פתוחה נסגרת גם אם המתג כבה באמצע
   if (body?.action === "end") {
     const reason = END_REASONS.has(body.reason) ? body.reason : "user";
+    // ‏mic=silent: הדפדפן לא קלט שום קול. זה מה שמבדיל בין "לא שמעה" ל"לא ענתה"
+    const mic = ["ok", "retry", "silent"].includes(body.mic) ? body.mic : "-";
+    console.log(`live call ${callId} end=${reason} mic=${mic}`);
     const { data, error } = await service.rpc("gabriela_live_end", { p_agent_id: me.id, p_call_id: callId, p_reason: reason });
     return error ? json({ error: "db_error" }, 500) : json({ seconds: data });
   }
   if (body?.action === "items") {
     const { data, error } = await service.from("gabriela_live_items")
-      .select("id, title, label, url, gabriela_live_calls!inner(agent_id)")
-      .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).order("created_at").limit(50);
+      .select("id, title, label, url, created_at, gabriela_live_calls!inner(agent_id)")
+      .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).order("created_at", { ascending: false }).limit(50);
     if (error) return json({ error: "db_error" }, 500);
-    return json({ items: (data || []).map(({ id, title, label, url }) => ({ id, title, label, url })) });
+    return json({ items: (data || []).map(({ id, title, label, url, created_at }) => ({ id, title, label, url, created_at })) });
   }
 
   if (body?.action === "status") {
