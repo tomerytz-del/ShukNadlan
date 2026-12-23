@@ -199,13 +199,10 @@ Deno.serve(async (req: Request) => {
         }
         if (items.length) {
           work.push((async () => {
-            let opens = !!turn.open;
-            if (opens) {
-              await Promise.all([touched, unopened]);
-              // תור חדש כבר הגיע? אז התשובה הזו נזרקה, ולא פותחים
-              const { data: call } = await supabase.from("gabriela_live_calls").select("last_turn_at").eq("id", callId).maybeSingle();
-              opens = !(Date.parse(call?.last_turn_at || "") > arrivedAt);
-            }
+            await Promise.all([touched, unopened]);
+            // תור חדש כבר הגיע? אז התשובה הזו נזרקה: לא מציגים ולא פותחים
+            const { data: call } = await supabase.from("gabriela_live_calls").select("last_turn_at").eq("id", callId).maybeSingle();
+            if (Date.parse(call?.last_turn_at || "") > arrivedAt) return;
             // כתיבה אחת, גם לכרטיס וגם לפתיחה שלו: בשתיים הדפדפן קרא ביניהן והנכס נפתח אחרי 11 שניות
             const { error } = await supabase.from("gabriela_live_items").upsert(
               // החדש ראשון, ובתוך תשובה הסדר שלה. פריט שנמצא שוב עולה לראש
@@ -213,7 +210,8 @@ Deno.serve(async (req: Request) => {
                 ...i,
                 call_id: callId,
                 created_at: new Date(arrivedAt - n).toISOString(),
-                open_at: opens && i.url === turn.open!.url ? new Date().toISOString() : null,
+                // רק כשפותחים: null מתור רגיל היה מוחק פתיחה של תור מקביל
+                ...(turn.open ? { open_at: i.url === turn.open.url ? new Date().toISOString() : null } : {}),
               })),
               { onConflict: "call_id,url" },
             );

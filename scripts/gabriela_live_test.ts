@@ -82,12 +82,13 @@ eq("מה לפתוח", ["לשם 12", "לשם", "רהב", "הרצל 3", "לשם 4"
 const mixed = [["הולנד 5, עפולה · 4,000 ₪ לחודש", "לדף הנכס"], ["דירה · 134 מ״ר · 4,301 ₪ לחודש", "פתיחה ביד2"], ["דירה · 3,980 ₪ לחודש", "פתיחה ביד2"]]
   .map(([title, label], n) => ({ title, label, url: `${SITE}/x${n}` }));
 eq("מה שהוזכר ראשון, ואחריו אותו סוג", spokenFirst(mixed, "דירה בעפולה הצעירה ב-3,980 שקל.").map((i) => i.url.at(-1)), ["2", "1", "0"]);
+eq("תקציב ומחיר קודם אינם אזכור", spokenFirst(mixed, "שלוש מודעות בתקציב של עד 4,000 שקל, אחת ב-3,980 שקל, שירדה מ-4,000.")[0].url.at(-1), "2");
 eq("לפי רחוב ומספר, ובלי אזכור הסדר נשמר", [spokenFirst(mixed, "הדירה בהולנד 5.")[0], spokenFirst(mixed, "מצאתי שלוש.")[0]].map((i) => i.url.at(-1)), ["0", "0"]);
 const asked = [{ role: "user" as const, content: "x" }, { role: "assistant" as const, content: "רוצה שאמשיך?" }];
 const told = [asked[0], { role: "assistant" as const, content: "שמתי על המסך." }];
 eq("רגע אינו שאלה, ואוקיי אחרי שאלה הוא תשובה", [
-  fillerReply("אוקיי, רגע, רגע, רגע.", asked), fillerReply("אוקיי.", asked), fillerReply("אוקיי.", told), fillerReply("רגע, תפתחי את לשם", told), fillerReply("כן", []),
-].map((r) => r && r.slice(0, 5)), ["בסדר,", null, "אני כ", null, null]);
+  fillerReply("אוקיי, רגע, רגע, רגע.", asked), fillerReply("אוקיי.", asked), fillerReply("אוקיי.", told), fillerReply("רגע, תפתחי את לשם", told), fillerReply("כן", told), fillerReply("כן, רגע", asked), fillerReply("אוקיי", [asked[0], { role: "assistant", content: "לפתוח? הוא על המסך." }]),
+].map((r) => r && r.slice(0, 5)), ["בסדר,", null, "אני כ", null, null, null, null]);
 for (const f of ["toolListClients", "toolClientMatches", "toolPropertyMatches", "toolListProperties", "toolSearchProperties", "toolListLeads", "toolAgendaList", "toolListShowings"]) {
   const at = agent.indexOf(`async function ${f}(`);
   eq(`${f} כותב למסך`, at > 0 && agent.slice(at, agent.indexOf("\nasync function ", at + 9)).includes("ctx.screen?.push("), true);

@@ -20,12 +20,17 @@ export function said(name: string, answer: string): boolean {
   return !!n && new RegExp(`(?:^| )[ולבשמהכ]{0,2}${n}(?= |$)`, "u").test(flat(answer));
 }
 
+const head = (i: LiveItem) => i.title.split(" · ")[0];
+const pricesIn = (s: string) => s.match(/\d{1,3}(?:,\d{3})+/g) || [];
+/** תקציב, טווח ומחיר קודם אינם מחיר של נכס שהוזכר. */
+const NOT_A_PRICE = /(?:עד|בין|מעל|מתחת|תקציב|ירד)[^\d.]{0,14}[\d,]+(?: ?(?:ל-?|עד) ?[\d,]+)?/g;
+
 /** מה שהוזכר בתשובה ראשון (לפי המחיר או הרחוב והמספר), אחריו שאר הכרטיסים מאותו סוג, ואז השאר. */
 export function spokenFirst(items: readonly LiveItem[], answer: string): LiveItem[] {
-  const prices = new Set(answer.match(/\d{1,3}(?:,\d{3})+/g) || []);
+  const prices = new Set(pricesIn(answer.replace(NOT_A_PRICE, " ")));
   const spoken = (i: LiveItem) => {
-    const street = i.title.split(" · ")[0].split(",")[0];
-    return (i.title.match(/\d{1,3}(?:,\d{3})+(?= ₪)/g) || []).some((p) => prices.has(p)) || (/\d/.test(street) && said(street, answer));
+    const street = head(i).split(",")[0];
+    return pricesIn(i.title).some((p) => prices.has(p)) || (/\d/.test(street) && said(street, answer));
   };
   const first = new Set(items.filter(spoken));
   const labels = new Set([...first].map((i) => i.label));
@@ -36,5 +41,5 @@ export function spokenFirst(items: readonly LiveItem[], answer: string): LiveIte
 /** הכרטיסים שמתאימים למה שביקשו לפתוח: כותרת זהה, ואחריה רק השם או הכתובת (לא חדרים ומחיר). */
 export function pickCards(items: readonly LiveItem[], card: string): LiveItem[] {
   const exact = items.filter((i) => flat(i.title) === flat(card));
-  return exact.length ? exact : items.filter((i) => fuzzyMatches(card, i.title.split(" · ")[0]));
+  return exact.length ? exact : items.filter((i) => fuzzyMatches(card, head(i)));
 }
