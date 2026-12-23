@@ -942,6 +942,13 @@ function armLoginTrackers(){
   setTimeout(fire, 3000);
 }
 
+/* כניסה עם Apple מגיעה לכרטיס רק כשהאימייל של חשבון ה-Apple הוא האימייל
+   שבהזמנה, ו"הסתרת הדוא״ל" נותנת כתובת ממסר שלעולם לא תתאים
+   (docs/native-apps.md). הדגל SHUK_APPLE_SIGNIN מ-assets/apple-signin.js: כבוי,
+   ואין שום אזכור של Apple. */
+var APPLE_INVITE_TIP = 'עם Apple: בוחרים "שיתוף הדוא״ל שלי" ונכנסים עם חשבון Apple שרשום באימייל שאליו נשלחה ההזמנה.';
+function appleSigninOn(){ return window.SHUK_APPLE_SIGNIN === true; }
+
 function showLoginCard(message){
   // מסך הכניסה מחליף את מסך הסיסמה החדשה (יציאה, פג תוקף): בלי איפוס הדגל routeAfterAuth ממשיך לדלג
   passwordRecovery = false;
@@ -965,9 +972,10 @@ function showLoginCard(message){
   // אותו באנר, שני נוסחים. מי שבא/ה מ"פתיחת משרד עם Google" צריך/ה לדעת
   // שהוא/היא במקום הנכון — מסך כניסה סתמי נראה כמו טעות בניווט. הנוסח נכתב
   // בכל קריאה ולא רק בענף החדש, אחרת הראשון שנכתב נשאר לתמיד.
+  const apple = appleSigninOn();
   banner.textContent = openingAgency
-    ? '🏢 פתיחת משרד תיווך - מתחברים עם Google, וטופס פתיחת המשרד ייפתח מיד אחרי.'
-    : '✉️ הוזמנת להצטרף לצוות משרד. אפשר להיכנס עם וואטסאפ, עם Google, או ליצור כאן חשבון עם אימייל וסיסמה - והחיבור לכרטיס ייעשה אוטומטית.';
+    ? '🏢 פתיחת משרד תיווך - מתחברים עם Google' + (apple ? ' או Apple' : '') + ', וטופס פתיחת המשרד ייפתח מיד אחרי.'
+    : '✉️ הוזמנת להצטרף לצוות משרד. אפשר להיכנס עם וואטסאפ, עם Google' + (apple ? ', עם Apple' : '') + ', או ליצור כאן חשבון עם אימייל וסיסמה - והחיבור לכרטיס ייעשה אוטומטית.' + (apple ? ' ' + APPLE_INVITE_TIP : '');
   banner.style.display = (invited || openingAgency) ? 'block' : 'none';
   if (invited) renderInvitePreview(banner);
   // יצירת החשבון נפתחת רק למי שבאמת הוזמן/ה. זו לא "הרשמה לאתר": חשבון בלי
@@ -997,6 +1005,7 @@ function renderInvitePreview(banner){
   }
   invitePreview.p.then(p => {
     if (!p || !readInviteToken() || banner.style.display === 'none') return;
+    const apple = appleSigninOn();
     if (p.status === 'valid'){
       const who = p.first_name ? p.first_name + ', ' : '';
       const office = p.agency_name || 'המשרד';
@@ -1007,7 +1016,8 @@ function renderInvitePreview(banner){
         `<b style="display:block;font-size:.98rem;color:var(--ink)">${escapeHtml(who + office)} מחכה לך</b>` +
         (p.email_hint
           ? `ההזמנה נשלחה לכתובת <bdi dir="ltr"><b>${escapeHtml(p.email_hint)}</b></bdi>. נכנסים עם וואטסאפ מהנייד שבהזמנה, או עם הכתובת הזו, והחיבור למשרד ייעשה אוטומטית.`
-          : 'אפשר להיכנס עם וואטסאפ, עם Google, או ליצור כאן חשבון, והחיבור למשרד ייעשה אוטומטית.');
+          : 'אפשר להיכנס עם וואטסאפ, עם Google' + (apple ? ', עם Apple' : '') + ', או ליצור כאן חשבון, והחיבור למשרד ייעשה אוטומטית.') +
+        (apple ? ' ' + APPLE_INVITE_TIP : '');
       return;
     }
     // קישור שנוצל או בוטל: אין כרטיס שמחכה, ויצירת חשבון לא תוביל לשום משרד.
@@ -1766,6 +1776,9 @@ document.getElementById('phoneSigninBack')?.addEventListener('click', ()=>{
   phoneSigninSave(null);
   showLoginCard();
 });
+
+// כתובת ממסר של Apple ("הסתרת הדוא״ל"): לא תתאים לשום הזמנה או חשבון קיים
+function isAppleRelayEmail(user){ return /@privaterelay\.appleid\.com$/i.test((user && user.email) || ''); }
 
 /* חשבון שנפתח בנייד נושא כתובת פנימית בלי תיבת דואר (‏INTERNAL_EMAIL_DOMAIN
    ב-_shared/phone-signin.ts). לא מציגים אותה, ולא ממלאים אותה בטפסים. */
@@ -2627,7 +2640,12 @@ function showIdentifyScreen(user, notice, { invited = false } = {}){
   // נכנס/ה עם וואטסאפ והכרטיס לא חובר (עברה שעה, או שההזמנה השתנתה). בלי מייל
   // אין בקשה לפי רישיון (email_required) ואין פתיחת משרד: נכנסים שוב מהנייד.
   const phoneOnly = isPhoneAccount(user);
-  document.getElementById('idNotice').textContent = notice || (phoneOnly
+  // נכנס/ה עם Apple ובחר/ה "הסתרת הדוא״ל": הכתובת היא ממסר של Apple, ולכן לא
+  // תתאים לשום הזמנה ולשום חשבון קיים. בלי השורה הזו נראה שהכרטיס "נעלם".
+  const relay = isAppleRelayEmail(user)
+    ? 'נכנסת עם Apple עם "הסתרת הדוא״ל", ולכן לא מצאנו חשבון או הזמנה שלך. כבר יש לך חשבון או הזמנה? כדאי לצאת ולהיכנס בדרך הקודמת, או עם Apple אחרי שבוחרים "שיתוף הדוא״ל שלי" (בהגדרות Apple ID אפשר להפסיק את הכניסה עם Apple לאתר ולבחור מחדש).'
+    : '';
+  document.getElementById('idNotice').textContent = [notice, relay].filter(Boolean).join(' ') || (phoneOnly
     ? 'החיבור לכרטיס לא הושלם. כדאי לצאת ולהיכנס שוב עם וואטסאפ מהנייד שבהזמנה, או עם Google.' : '');
   document.getElementById('idFeedback').textContent = '';
   document.getElementById('idLicense').value = '';
