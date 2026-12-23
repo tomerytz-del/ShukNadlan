@@ -6202,8 +6202,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .lv-mute[aria-pressed=true]{background:#E0B84A;border-color:#E0B84A}
   .lv-mute[aria-pressed=true] .lv-slash{display:inline}
   .lv-end{padding:0 18px;border:0;background:#C2413A;color:#fff}
-  .lv-acts{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px 12px}
-  .lv-btn{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid #D5DBE6;background:#fff;color:#1846C2;font:inherit;font-size:.9rem;font-weight:700;cursor:pointer}
+  .lv-close{display:grid;place-items:center;flex-shrink:0;width:44px;height:44px;margin-inline-end:-8px;padding:0;border:0;border-radius:50%;background:none;color:#52607A;cursor:pointer}
+  .lv-acts{display:flex;gap:8px;padding:0 14px 12px}
+  .lv-btn{flex:1;min-height:44px;padding:0 8px;border-radius:999px;border:1px solid #D5DBE6;background:#fff;color:#1846C2;font:inherit;font-size:.9rem;font-weight:700;cursor:pointer}
   .lv-box{border-top:1px solid #E6EAF2}
   .lv-box summary{display:flex;align-items:center;min-height:44px;padding:0 14px;font-size:.85rem;font-weight:700;color:#1846C2;cursor:pointer}
   .lv-box summary::after{content:"⌄";margin-inline-start:auto;font-size:1.1rem}
@@ -6211,6 +6212,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .lv-items{max-height:min(40dvh,320px);overflow-y:auto;padding:0 8px 8px}
   .lv-items a{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:8px;border-top:1px solid #E6EAF2;color:#0E1A33;text-decoration:none;font-size:.9rem}
   .lv-items a span{min-width:0;overflow-wrap:anywhere}
+  .lv-items strong{display:block;font-weight:700;line-height:1.35}
+  .lv-items small{display:flex;flex-wrap:wrap;gap:0 12px;margin-top:2px;font-size:.8rem;color:#52607A}
+  .lv-items i{font-style:normal}
+  .lv-items .is-late{color:#9A5B00;font-weight:700}
   .lv-items a b{flex-shrink:0;color:#1846C2}
   .lv-card :is(button,a,summary):focus-visible{outline:2px solid #1F5BF0;outline-offset:2px}
   body>.lv-card{position:fixed;z-index:210;inset-inline:8px;bottom:calc(86px + var(--sa-bottom));margin:0;box-shadow:0 8px 24px rgba(14,26,51,.22)}

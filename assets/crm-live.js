@@ -89,7 +89,8 @@
     c.innerHTML = '<div class="lv-row">' + WAVE
       + '<div class="lv-text"><b id="lvState" tabindex="-1"></b><small><span id="lvTime"></span> <span id="lvSub"></span></small></div>'
       + '<button type="button" class="lv-mute" id="lvMute" data-lv="mute" aria-pressed="false" aria-label="השתקת המיקרופון">' + MIC + '</button>'
-      + '<button type="button" class="lv-end" id="lvEnd" data-lv="end">סיום</button></div>'
+      + '<button type="button" class="lv-end" id="lvEnd" data-lv="end">סיום</button>'
+      + '<button type="button" class="lv-close" id="lvClose" data-lv="close" aria-label="סגירה" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>'
       + '<div class="lv-acts" id="lvActs" hidden></div>'
       + '<details class="lv-box" id="lvBox" hidden><summary id="lvCount"></summary><div class="lv-items" id="lvItems"></div></details>'
       + '<p class="sr-only" role="status" id="lvLive"></p>';
@@ -167,8 +168,9 @@
     $('liveCard').dataset.state = 'over';
     $('lvTime').textContent = '';
     $('lvMute').hidden = $('lvEnd').hidden = true;
+    $('lvClose').hidden = false;
     say(title, sub);
-    $('lvActs').innerHTML = [...(retry ? [['again', retry]] : []), ['wa', 'המשך בוואטסאפ'], ['close', 'סגירה']]
+    $('lvActs').innerHTML = [...(retry ? [['again', retry]] : []), ['wa', 'המשך בוואטסאפ']]
       .map(([key, label]) => '<button type="button" class="lv-btn" data-lv="' + key + '">' + label + '</button>').join('');
     $('lvActs').hidden = false;
     announce(title + '. ' + (sub || ''));
@@ -201,7 +203,7 @@
     const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', timer: 0, items: '', loading: false, again: false, opened: '', headers: null };
     $('homeLive').hidden = true;
     $('liveCard').hidden = $('lvEnd').hidden = false;
-    $('lvMute').hidden = $('lvActs').hidden = $('lvBox').hidden = true;
+    $('lvClose').hidden = $('lvMute').hidden = $('lvActs').hidden = $('lvBox').hidden = true;
     $('lvMute').setAttribute('aria-pressed', 'false');
     $('lvBox').open = true;
     $('lvItems').innerHTML = $('lvTime').textContent = '';
@@ -352,8 +354,11 @@
     box.innerHTML = items.map(i => {
       const u = parse(i.url);
       if (!u || u.protocol !== 'https:') return '';   // כרטיס פגום אחד לא מפיל את השאר
+      const [name, ...more] = i.title.split(' · ');   // השם בשורה אחת, הפרטים מתחתיו
       return '<a href="' + escapeHtml(i.url) + '"' + (isCrm(u) ? ' data-crm' : ' target="_blank" rel="noopener"') + '><span>'
-        + escapeHtml(i.title) + '</span><b>' + escapeHtml(i.label) + '</b></a>';
+        + '<strong>' + escapeHtml(name) + '</strong>'
+        + (more.length ? '<small>' + more.map(t => '<i' + (t === 'באיחור' ? ' class="is-late"' : '') + '>' + escapeHtml(t) + '</i>').join(' ') + '</small>' : '')
+        + '</span><b>' + escapeHtml(i.label) + '</b></a>';
     }).join('');
     box.scrollTop = 0;
     $('lvBox').hidden = !box.innerHTML;
