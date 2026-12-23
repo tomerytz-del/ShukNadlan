@@ -89,7 +89,8 @@
     c.innerHTML = '<div class="lv-row">' + WAVE
       + '<div class="lv-text"><b id="lvState" tabindex="-1"></b><small><span id="lvTime"></span> <span id="lvSub"></span></small></div>'
       + '<button type="button" class="lv-mute" id="lvMute" data-lv="mute" aria-pressed="false" aria-label="השתקת המיקרופון">' + MIC + '</button>'
-      + '<button type="button" class="lv-end" id="lvEnd" data-lv="end">סיום</button></div>'
+      + '<button type="button" class="lv-end" id="lvEnd" data-lv="end">סיום</button>'
+      + '<button type="button" class="lv-close" id="lvClose" data-lv="close" aria-label="סגירה" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>'
       + '<div class="lv-acts" id="lvActs" hidden></div>'
       + '<details class="lv-box" id="lvBox" hidden><summary id="lvCount"></summary><div class="lv-items" id="lvItems"></div></details>'
       + '<p class="sr-only" role="status" id="lvLive"></p>';
@@ -128,7 +129,8 @@
     if (opener && opener.isConnected) opener.focus({ preventScroll: true });
   }
   const openInCrm = href => { const u = new URL(href); return openStoredActionPath(u.pathname + u.search); };
-  const isCrm = u => u.hostname.replace(/^www\./, '') === 'shuknadlan.co.il' && u.pathname === '/crm' && u.searchParams.has('goto');
+  const parse = href => { try { return new URL(href); } catch(_){ return null; } };
+  const isCrm = u => !!u && u.hostname.replace(/^www\./, '') === 'shuknadlan.co.il' && u.pathname === '/crm' && u.searchParams.has('goto');
   function onClick(e){
     const link = e.target.closest('a[data-crm]');
     if (link){
@@ -166,8 +168,9 @@
     $('liveCard').dataset.state = 'over';
     $('lvTime').textContent = '';
     $('lvMute').hidden = $('lvEnd').hidden = true;
+    $('lvClose').hidden = false;
     say(title, sub);
-    $('lvActs').innerHTML = [...(retry ? [['again', retry]] : []), ['wa', 'המשך בוואטסאפ'], ['close', 'סגירה']]
+    $('lvActs').innerHTML = [...(retry ? [['again', retry]] : []), ['wa', 'המשך בוואטסאפ']]
       .map(([key, label]) => '<button type="button" class="lv-btn" data-lv="' + key + '">' + label + '</button>').join('');
     $('lvActs').hidden = false;
     announce(title + '. ' + (sub || ''));
@@ -200,7 +203,7 @@
     const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', timer: 0, items: '', loading: false, again: false, opened: '', headers: null };
     $('homeLive').hidden = true;
     $('liveCard').hidden = $('lvEnd').hidden = false;
-    $('lvMute').hidden = $('lvActs').hidden = $('lvBox').hidden = true;
+    $('lvClose').hidden = $('lvMute').hidden = $('lvActs').hidden = $('lvBox').hidden = true;
     $('lvMute').setAttribute('aria-pressed', 'false');
     $('lvBox').open = true;
     $('lvItems').innerHTML = $('lvTime').textContent = '';
@@ -240,6 +243,8 @@
           if (call !== me || me.over) return;
           setState(mode === 'speaking' ? 'speaking' : 'listening');
           loadItems(me);   // גם בסוף הדיבור: הכרטיס נכתב אחרי שהתשובה הסתיימה
+          // התשובה מתחילה להישמע לפני שהכרטיסים נשמרו, ובלי בדיקה נוספת הם חיכו לסוף הדיבור
+          if (mode === 'speaking'){ clearTimeout(me.recheck); me.recheck = setTimeout(() => { if (call === me && !me.over) loadItems(me); }, 1200); }
         },
         onMessage: ({ role, source }) => {
           if (call !== me || me.over) return;
@@ -333,25 +338,27 @@
     let r;
     try { r = await api({ action: 'items', call_id: me.id }); } catch(_){ r = { ok: false }; }
     me.loading = false;
+    if (call !== me) return;
     if (me.again){ me.again = false; loadItems(me); }
     const items = r.ok ? r.data.items || [] : [];
-    if (call !== me) return;
     // "תפתחי לי את הנכס": הכרטיס שזמן הפתיחה שלו חדש. רק ל-CRM, ורק בזמן השיחה
     const go = items.reduce((a, i) => i.open_at > (a ? a.open_at : me.opened) ? i : a, null);
     if (go){
       me.opened = go.open_at;
-      if (!me.over && isCrm(new URL(go.url))) openInCrm(go.url);
+      if (!me.over && isCrm(parse(go.url))) openInCrm(go.url);
     }
     const key = items.map(i => i.id + i.created_at).join();
     if (!items.length || key === me.items) return;
     me.items = key;
     const box = $('lvItems');
     box.innerHTML = items.map(i => {
-      let u;
-      try { u = new URL(i.url); } catch(_){ return ''; }   // כרטיס פגום אחד לא מפיל את השאר
-      if (u.protocol !== 'https:') return '';
+      const u = parse(i.url);
+      if (!u || u.protocol !== 'https:') return '';   // כרטיס פגום אחד לא מפיל את השאר
+      const [name, ...more] = i.title.split(' · ');   // השם בשורה אחת, הפרטים מתחתיו
       return '<a href="' + escapeHtml(i.url) + '"' + (isCrm(u) ? ' data-crm' : ' target="_blank" rel="noopener"') + '><span>'
-        + escapeHtml(i.title) + '</span><b>' + escapeHtml(i.label) + '</b></a>';
+        + '<strong>' + escapeHtml(name) + '</strong>'
+        + (more.length ? '<small>' + more.map(t => '<i' + (t === 'באיחור' ? ' class="is-late"' : '') + '>' + escapeHtml(t) + '</i>').join(' ') + '</small>' : '')
+        + '</span><b>' + escapeHtml(i.label) + '</b></a>';
     }).join('');
     box.scrollTop = 0;
     $('lvBox').hidden = !box.innerHTML;

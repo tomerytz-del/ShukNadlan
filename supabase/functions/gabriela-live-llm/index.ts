@@ -21,8 +21,8 @@ import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injecti
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import type { LiveScreen, ScreenCard } from "../whatsapp-webhook/live-screen.ts";
-import { type LiveItem, liveItems, pickCards, said } from "./items.ts";
-import { chunk, recapOf, SentenceBuffer, splitMessages } from "./speech.ts";
+import { type LiveItem, liveItems, pickCards, said, spokenFirst } from "./items.ts";
+import { chunk, fillerReply, recapOf, SentenceBuffer, splitMessages } from "./speech.ts";
 
 const TOKEN_SHA256 = "9affdd522e4facf678203d7968e010bf452a462aaf657e161a3aa15f9bf2e6c4";
 const TURN_TIMEOUT_MS = 45_000;
@@ -45,8 +45,8 @@ const LIVE_TOOLS: ReadonlySet<string> = new Set([
 const LIVE_DENIED = "בשיחה הזו אפשר רק לבדוק ולקרוא. יש לומר שאת הפעולה עצמה עושים בוואטסאפ או ב-CRM.";
 
 const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון, והתשובה מוקראת תוך כדי כתיבה.** " +
-  "לענות במשפט אחד עד שלושה, כמו שמדברים: בלי רשימות, כוכביות, אימוג'י, סוגריים, קישורים או מספרי טלפון. " +
-  "יש הרבה תוצאות - לומר כמה, להזכיר שתיים ולשאול אם להמשיך. " +
+  "לענות במשפט אחד או שניים קצרים, כמו שמדברים: בלי רשימות, כוכביות, אימוג'י, סוגריים, קישורים או מספרי טלפון. " +
+  "יש כמה תוצאות - לומר כמה, ועל אחת או שתיים רק מיקום ומחיר (המחיר בספרות: 3,980). השאר על המסך, ולא מקריאים אותו. " +
   // את "רגע..." אומרת ElevenLabs (soft timeout). טקסט שלנו לפני כלי מבטל אותו ונאמר רק בסוף התור
   'לא לכתוב דבר לפני קריאה לכלי (לא "רגע" ולא "בודקת"): התשובה מתחילה בתוצאה. על עצמך תמיד בלשון נקבה. ' +
   'בלי לוכסן בין מילים ("הלקוח/ה"). הטקסט של הסוכן/ת הוא תמלול: שם או רחוב שנשמע משובש - לשאול ולא לנחש. ' +
@@ -103,7 +103,7 @@ Deno.serve(async (req: Request) => {
   const screen: LiveScreen = {
     show(cards) {
       byName.push(...cards.filter((c) => c.name));
-      const items = liveItems(cards.filter((c) => !c.name)).slice(0, 20);
+      const items = liveItems(cards.filter((c) => !c.name)).slice(0, 30); // נכסים ואחריהם לוחות: פחות מזה חותך את הלוחות
       shown = liveItems([...items, ...shown]);
       return items.length;
     },
@@ -138,6 +138,7 @@ Deno.serve(async (req: Request) => {
     address_note: [LIVE_NOTE, addressNote(genderOf(agent.gender), false)].filter(Boolean).join("\n"),
   };
 
+  const filler = fillerReply(userText, history);
   const id = `live-${crypto.randomUUID()}`;
   const timing = newTurnTiming();
   const abort = new AbortController();
@@ -176,7 +177,7 @@ Deno.serve(async (req: Request) => {
       const afterTurn = async () => {
         const done = outcome === "ok" && !hungUp && !!userText;
         const items = done
-          ? liveItems([...(turn.open ? [turn.open] : []), ...shown, ...byName.filter((c) => said(c.name!, answer))])
+          ? liveItems([...(turn.open ? [turn.open] : []), ...byName.filter((c) => said(c.name!, answer)), ...spokenFirst(shown, answer)])
           : [];
         const work: PromiseLike<unknown>[] = [
           touched,
@@ -197,19 +198,25 @@ Deno.serve(async (req: Request) => {
           work.push(supabase.from("gabriela_live_calls").update({ recap }).eq("id", callId).is("ended_at", null));
         }
         if (items.length) {
-          work.push(supabase.from("gabriela_live_items")
-            // החדש ראשון, ובתוך תשובה הסדר שלה. פריט שנמצא שוב עולה לראש
-            .upsert(items.map((i, n) => ({ ...i, call_id: callId, created_at: new Date(arrivedAt - n).toISOString() })), { onConflict: "call_id,url" })
-            .then(async () => {
-              if (!turn.open) return;
-              await Promise.all([touched, unopened]);
-              // תור חדש כבר הגיע? אז התשובה הזו נזרקה, ולא פותחים
-              const { data: call } = await supabase.from("gabriela_live_calls").select("last_turn_at").eq("id", callId).maybeSingle();
-              if (Date.parse(call?.last_turn_at || "") > arrivedAt) return;
-              const { error } = await supabase.from("gabriela_live_items").update({ open_at: new Date().toISOString() })
-                .eq("call_id", callId).eq("url", turn.open.url);
-              if (error) console.error("live open failed", error.message);
-            }));
+          work.push((async () => {
+            await Promise.all([touched, unopened]);
+            // תור חדש כבר הגיע? אז התשובה הזו נזרקה: לא מציגים ולא פותחים
+            const { data: call } = await supabase.from("gabriela_live_calls").select("last_turn_at").eq("id", callId).maybeSingle();
+            if (Date.parse(call?.last_turn_at || "") > arrivedAt) return;
+            // כתיבה אחת, גם לכרטיס וגם לפתיחה שלו: בשתיים הדפדפן קרא ביניהן והנכס נפתח אחרי 11 שניות
+            const { error } = await supabase.from("gabriela_live_items").upsert(
+              // החדש ראשון, ובתוך תשובה הסדר שלה. פריט שנמצא שוב עולה לראש
+              items.map((i, n) => ({
+                ...i,
+                call_id: callId,
+                created_at: new Date(arrivedAt - n).toISOString(),
+                // רק כשפותחים: null מתור רגיל היה מוחק פתיחה של תור מקביל
+                ...(turn.open ? { open_at: i.url === turn.open.url ? new Date().toISOString() : null } : {}),
+              })),
+              { onConflict: "call_id,url" },
+            );
+            if (error) console.error("live items failed", error.message);
+          })());
         }
         await Promise.allSettled(work);
       };
@@ -219,6 +226,8 @@ Deno.serve(async (req: Request) => {
           sentences.push("אני כאן, אפשר להמשיך.");
         } else if (arrivedAt > until) {
           sentences.push("הזמן של השיחה נגמר. אפשר להמשיך איתי בוואטסאפ.");
+        } else if (filler) {
+          sentences.push(filler);
         } else {
           await runAgentTurn({
             supabase,
