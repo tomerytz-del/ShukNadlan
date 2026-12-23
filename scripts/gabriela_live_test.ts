@@ -1,9 +1,9 @@
 // השיחה החיה עם גבריאלה: node --experimental-strip-types scripts/gabriela_live_test.ts
 import { readFileSync } from "node:fs";
-import { liveItems } from "../supabase/functions/gabriela-live-llm/items.ts";
-import { agendaCards, agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
+import { liveItems, pickCards, said } from "../supabase/functions/gabriela-live-llm/items.ts";
+import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
+import { agendaCards, boardCards, clientCard, OPEN_CARD_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { boardRowId } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
-import { screenOutbox } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
 import { chunk, cleanForSpeech, recapOf, SentenceBuffer, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
 
 let failed = 0;
@@ -50,25 +50,33 @@ const lookup = readFileSync("supabase/functions/whatsapp-webhook/lookup_turn.ts"
 const mutating = lookup.slice(lookup.indexOf("const MUTATING_TOOLS"), lookup.indexOf("]);", lookup.indexOf("const MUTATING_TOOLS")));
 eq("נמצאה רשימת כלי הכתיבה", mutating.length > 100, true);
 for (const [, t] of tools.matchAll(/"([a-z_]+)"/g)) {
-  eq(`${t} קיים`, agent.includes(`name: "${t}"`), true);
+  eq(`${t} קיים`, t === OPEN_CARD_TOOL.name || agent.includes(`name: "${t}"`), true);
   eq(`${t} אינו כלי כתיבה`, mutating.includes(`"${t}"`), false);
 }
 eq("הטוקן לפני הכול", src.indexOf("timingSafeEqual(await") < src.indexOf("req.json()"), true);
 
 // מה שמוצג במסך
-eq("כרטיס וכתובת", liveItems([
-  { kind: "cta", body: "*דירה*  בעפולה", label: "פתיחה", url: "https://shuknadlan.co.il/p/1" },
-  { kind: "cta", body: "כפול", label: "פתיחה", url: "https://shuknadlan.co.il/p/1" },
-  { kind: "cta", body: "רע", label: "x", url: "javascript:alert(1)" },
-  { kind: "buttons", body: "x", buttons: [] },
-  { kind: "list", body: "x", rows: [{ id: "nav:/crm?goto=accClients&client=1", title: "דנה", description: "4 חדרים" }, { id: "zzz", title: "זר" }] },
-  { kind: "list", body: "x", rows: [{ id: "nav:/crm?goto=accClients&client=1&wc=abc&wt=list", title: "דנה", description: "4 חדרים" }] },
-  { kind: "list", body: "x", rows: [{ id: boardRowId("https://www.yad2.co.il/item/abc"), title: "מודעה" }] },
-  // deno-lint-ignore no-explicit-any
-] as any, "https://shuknadlan.co.il").map((i) => `${i.title}|${i.label}`), ["דירה בעפולה|פתיחה", "דנה · 4 חדרים|פתיחה", "מודעה|פתיחה ביד2"]);
-const two = screenOutbox(["a", "b"].map((id) => ({ type: "listing", path: `/crm?goto=accProperties&property=${id.repeat(8)}-1111-4111-8111-111111111111`, title: `נכס ${id}` })) as any,
-  "איזה?", "/crm?goto=accProperties", "https://shuknadlan.co.il", "lookup");
-eq("גם שתי תוצאות מוצגות", liveItems(two.items, "https://shuknadlan.co.il").length >= 2, true);
+const SITE = "https://shuknadlan.co.il";
+eq("כרטיס אחד לקישור, ורק https", liveItems([
+  { title: "*דירה*  בעפולה", label: "פתיחה", url: SITE + "/p/1" }, { title: "כפול", label: "פתיחה", url: SITE + "/p/1" },
+  { title: "רע", label: "x", url: "javascript:alert(1)" },
+]).map((c) => c.title), ["דירה בעפולה"]);
+// 23.12.2026: חמש מודעות מיד2 לא עלו למסך, ודירה הופיעה בשם "איזה נכס לפתוח?"
+const adLine = "יד2 - דירה - 4 חדרים - 110 מ״ר - להשכרה - 4,700 ₪ לחודש - ירד מ-5,200 ₪ - לב העמק - עפולה";
+eq("מודעה מהלוח: השורה המלאה, בלי הדרישות", boardCards({ kind: "list", body: "x", button: "b", section: "s",
+  rows: [{ id: boardRowId("https://www.yad2.co.il/item/abc")!, title: "יד2 - 4 חדרים", description: adLine.slice(0, 72) }, { id: "zzz", title: "זר" }],
+}, [adLine + " - צוין במודעה: מעלית"]), [{ title: "דירה · 4 חדרים · 110 מ״ר · להשכרה · 4,700 ₪ לחודש · ירד מ-5,200 ₪ · לב העמק · עפולה", label: "פתיחה ביד2", url: "https://www.yad2.co.il/item/abc" }]);
+eq("מודעה אחת", boardCards({ kind: "cta", body: "כותרת\n" + adLine, label: "פתיחה ביד2", url: "https://www.yad2.co.il/item/abc" }, [])[0].title.startsWith("דירה · 4 חדרים"), true);
+const flat12 = propertyCard({ id: "p1", address: "לשם 12", city: "עפולה", rooms: 4, price: 1450000 }, SITE);
+eq("נכס בשם שלו", flat12, { title: "לשם 12, עפולה · 4 חדרים · 1,450,000 ₪", label: "לכרטיס", url: SITE + "/crm?goto=accProperties&property=p1" });
+eq("נכס של אחר/ת נפתח בדף הציבורי", propertyCard({ property_id: "p2", source: "market", title: "חנות", price: 80 }, SITE), { title: "חנות", label: "לדף הנכס", url: SITE + "/property?id=p2" });
+eq("לקוח/ה עולה רק כשהשם המלא נאמר", ["מצאתי לרהב דרור מגל 68", "ורהב, מחפש", "רהב דרור מגלן"].map((a) => said("רהב דרור-מגל", a)), [true, false, false]);
+const onScreen = liveItems([flat12, propertyCard({ id: "p3", address: "לשם 2", city: "עפולה" }, SITE), clientCard("c1", "לקוח/ה · רהב דרור מגל", SITE)]);
+eq("מה לפתוח", ["לשם 12", "לשם", "רהב", "הרצל 3"].map((q) => pickCards(onScreen, q).length), [1, 2, 1, 0]);
+for (const f of ["toolListClients", "toolClientMatches", "toolPropertyMatches", "toolListProperties", "agentPropertySearch", "toolListLeads", "toolAgendaList", "toolListShowings"]) {
+  const at = agent.indexOf(`async function ${f}(`);
+  eq(`${f} כותב למסך`, at > 0 && agent.slice(at, agent.indexOf("\nasync function ", at + 9)).includes("ctx.screen?.push("), true);
+}
 eq("בלי סוכן/ת ברירת מחדל", src.includes("GABRIELA_LIVE_TEST_AGENT"), false);
 
 // היומן: 47 באיחור ופגישה אחת היום. עד 23.12.2026 הפגישה של היום נחתכה
@@ -81,11 +89,11 @@ eq("רשימה קצרה נשארת כמו שהיא", agendaCut(diary.slice(-2), 
 const cards = liveItems(agendaCards(
   [{ item_id: "1", title: "ישן", when: "3.11", overdue: true }, { item_id: "2", title: "חדש", when: "15.12", overdue: true }, { item_id: "3", title: "פגישה", when: "היום 18:00" }],
   [{ client_name: "דנה", when: "מחר 10:00", client_id: "c1", closed: false }, { client_name: "דנה", when: "מחר 16:00", client_id: "c1", closed: false }, { client_name: "סגור", when: "", client_id: "c2", closed: true }],
-  "https://shuknadlan.co.il",
-), "https://shuknadlan.co.il");
+  SITE,
+));
 eq("כרטיסי היומן: מה שלפנינו, ואז האיחור החדש", cards.map((c) => c.title), ["סיור · דנה · מחר 10:00, מחר 16:00", "פגישה · היום 18:00", "חדש · 15.12 · באיחור", "ישן · 3.11 · באיחור"]);
 eq("כרטיס יומן פותח את הפריט", cards[1].url, "https://shuknadlan.co.il/crm?goto=accAgenda&agenda=3");
-eq("היומן על המסך רק בשיחה החיה, ולא כהודעה בוואטסאפ", [src.includes("screen: outbox"), /ctx\.outbox\.push\(\.\.\.agendaCards/.test(agent),
+eq("המסך רק בשיחה החיה, ומה שבו אינו נשלח בוואטסאפ", [src.includes("outbox: [],"), agent.includes("outbox.push(...agendaCards"),
   readFileSync("supabase/functions/whatsapp-webhook/index.ts", "utf8").includes("screen:")], [true, false, false]);
 
 // מה שעובר לוואטסאפ: עד שלושה חילופי דברים, מתחיל בסוכן/ת, עם סימון

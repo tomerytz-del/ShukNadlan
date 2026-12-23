@@ -20,8 +20,8 @@ import { hashInviteToken } from "../_shared/invite-token.ts";
 import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injection-scan.ts";
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
-import type { OutboxItem } from "../whatsapp-webhook/lookup_turn.ts";
-import { liveItems } from "./items.ts";
+import type { LiveScreen, ScreenCard } from "../whatsapp-webhook/live-screen.ts";
+import { type LiveItem, liveItems, pickCards, said } from "./items.ts";
 import { chunk, recapOf, SentenceBuffer, splitMessages } from "./speech.ts";
 
 const TOKEN_SHA256 = "9affdd522e4facf678203d7968e010bf452a462aaf657e161a3aa15f9bf2e6c4";
@@ -40,6 +40,7 @@ const LIVE_TOOLS: ReadonlySet<string> = new Set([
   "agenda_list",
   "agenda_free_slots",
   "list_showings",
+  "open_card",
 ]);
 const LIVE_DENIED = "בשיחה הזו אפשר רק לבדוק ולקרוא. יש לומר שאת הפעולה עצמה עושים בוואטסאפ או ב-CRM.";
 
@@ -50,7 +51,9 @@ const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון
   'לא לכתוב דבר לפני קריאה לכלי (לא "רגע" ולא "בודקת"): התשובה מתחילה בתוצאה. על עצמך תמיד בלשון נקבה. ' +
   'בלי לוכסן בין מילים ("הלקוח/ה"). הטקסט של הסוכן/ת הוא תמלול: שם או רחוב שנשמע משובש - לשאול ולא לנחש. ' +
   "בשיחה הזו אפשר רק לבדוק ולקרוא, לא לשמור ולא לשלוח. " +
-  'כרטיס או רשימה שכלי שלח, וגם פריטי היומן, מופיעים עכשיו במסך של הסוכן/ת: לומר "שמתי לך על המסך", ולא "שלחתי".';
+  "המסך של הסוכן/ת פתוח לפניו/ה. on_screen בתוצאה של כלי = כמה כרטיסים שלה מופיעים בו עכשיו: רק אם הוא מעל אפס " +
+  'לומר "שמתי לך על המסך" (ולא "שלחתי"), ולא לומר מספר אחר. on_screen_by_name: כרטיס עולה רק למי שאמרת את השם המלא כמו שהוא בתוצאה. ' +
+  'בקשה לפתוח, להראות או להגיע לכרטיס - open_card, ולא הפניה לוואטסאפ. crm_button_sent, כותרות והודעות "שיוצאות אחרי התשובה" - אינם חלים בשיחה.';
 
 const CALL_TTL_MS = 60_000;
 const AGENT_COLS = "id, agency_id, display_name, tier, active, billing_status, gender";
@@ -93,7 +96,35 @@ Deno.serve(async (req: Request) => {
 
   const findings = scanInjection(userText, AGENT_TYPED_KINDS);
   const turnText = findings.length ? `${userText}\n${typedGuard(findings)}` : userText;
-  const outbox: OutboxItem[] = [];
+  // תוצאות של הכלים בתור הזה, של הכלי האחרון ראשונות. מי שמחכה לשם שלו/ה - ב-byName
+  let shown: LiveItem[] = [];
+  const byName: ScreenCard[] = [];
+  const turn: { open?: LiveItem } = {};
+  const screen: LiveScreen = {
+    show(cards) {
+      byName.push(...cards.filter((c) => c.name));
+      const items = liveItems(cards.filter((c) => !c.name)).slice(0, 20);
+      shown = liveItems([...items, ...shown]);
+      return items.length;
+    },
+    async open(card) {
+      const { data, error } = await supabase.from("gabriela_live_items").select("title, label, url")
+        .eq("call_id", callId).order("created_at", { ascending: false }).limit(50);
+      if (error) return { ok: false, error: "הפתיחה לא הצליחה. לבקש ללחוץ על הכרטיס." };
+      const all = liveItems([...shown, ...byName, ...(data || [])]);
+      const hits = pickCards(all, card);
+      if (hits.length !== 1) {
+        return hits.length
+          ? { ok: false, error: "יותר מכרטיס אחד מתאים. לשאול איזה.", cards: hits.slice(0, 6).map((i) => i.title) }
+          : { ok: false, error: "אין כרטיס כזה על המסך. לחפש אותו בכלי המתאים, ואז open_card שוב.", cards: all.slice(0, 12).map((i) => i.title) };
+      }
+      if (!hits[0].url.startsWith(`${SITE}/crm?`)) {
+        return { ok: false, error: "זה דף מחוץ ל-CRM, והדפדפן פותח אותו רק בלחיצה על הכרטיס. לומר זאת." };
+      }
+      turn.open = hits[0];
+      return { ok: true, opening: hits[0].title };
+    },
+  };
 
   const conv: ConversationState = {
     history,
@@ -136,7 +167,9 @@ Deno.serve(async (req: Request) => {
       // אחרי [DONE]: ElevenLabs מתחילה לדבר רק כשהתשובה הסתיימה, וכתיבה לפניו היא השהיה
       const afterTurn = async () => {
         const done = outcome === "ok" && !hungUp && !!userText;
-        const items = done ? liveItems(outbox, SITE) : [];
+        const items = done
+          ? liveItems([...(turn.open ? [turn.open] : []), ...shown, ...byName.filter((c) => said(c.name!, answer))])
+          : [];
         const work: PromiseLike<unknown>[] = [
           touched,
           recordTurnTiming(supabase, {
@@ -157,7 +190,13 @@ Deno.serve(async (req: Request) => {
         if (items.length) {
           work.push(supabase.from("gabriela_live_items")
             // החדש ראשון, ובתוך תשובה הסדר שלה. פריט שנמצא שוב עולה לראש
-            .upsert(items.map((i, n) => ({ ...i, call_id: callId, created_at: new Date(arrivedAt - n).toISOString() })), { onConflict: "call_id,url" }));
+            .upsert(items.map((i, n) => ({ ...i, call_id: callId, created_at: new Date(arrivedAt - n).toISOString() })), { onConflict: "call_id,url" })
+            .then(async () => {
+              if (!turn.open) return;
+              const { error } = await supabase.from("gabriela_live_items").update({ open_at: new Date().toISOString() })
+                .eq("call_id", callId).eq("url", turn.open.url);
+              if (error) console.error("live open failed", error.message);
+            }));
         }
         await Promise.allSettled(work);
       };
@@ -176,8 +215,8 @@ Deno.serve(async (req: Request) => {
             userSummary: userText,
             allowedTools: LIVE_TOOLS,
             deniedToolMessage: LIVE_DENIED,
-            outbox,
-            screen: outbox,
+            outbox: [], // הכלים מנסחים לפי כפתורים ולא לפי קישורים. דבר מזה אינו נשלח
+            screen,
             signal: abort.signal,
             timing,
             model: GABRIELA_SONNET,
