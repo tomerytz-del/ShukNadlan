@@ -201,7 +201,7 @@ import {
   showcaseRefsCall,
   type OutboxItem,
 } from "./lookup_turn.ts";
-import { agendaCut } from "./agenda-cut.ts";
+import { agendaCards, agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
 import { builtSqm, rightsAnswer } from "./planning-sheet-answer.ts";
@@ -2477,6 +2477,8 @@ interface ToolContext {
   /** מה שהסוכן/ת כתב/ה בתור הזה (link-guard.ts): קישור פגישה לכרטיס נבדק מולו. */
   userText?: string;
   /** תור עם רשימת כלים סגורה (מייל, קובץ): הטקסט נכתב בידי אחרים. */
+  /** ראו `screen` ב-runAgentTurn. */
+  screen?: OutboxItem[];
   limitedTurn?: boolean;
   /** עיר ברירת המחדל של התור. נטענת פעם אחת, לא בכל כלי. */
   listingCitySlot?: ListingCitySlot;
@@ -11663,7 +11665,6 @@ function showingForModel(s: ShowingView) {
   return {
     meeting_id: s.meeting_id,
     client: s.client_name,
-    client_id: s.client_id || undefined,
     when: s.when,
     status: s.status,
     closed: s.closed || undefined,
@@ -11683,6 +11684,7 @@ async function toolListShowings(ctx: ToolContext, input: Record<string, unknown>
   if (!res.ok) {
     return { ok: false, error: res.error, guidance: "נסי שוב. אל תאמרי שאין סיור." };
   }
+  ctx.screen?.push(...agendaCards([], res.showings, DEMAND_SITE_BASE));
   return {
     ok: true,
     count: res.showings.length,
@@ -11737,22 +11739,16 @@ async function toolAgendaList(ctx: ToolContext, input: Record<string, unknown>) 
   const query = String(input.query || "").trim();
   if (query) q = q.ilike("title", `%${query.replace(/[%_,()]/g, " ")}%`);
 
-  const { data, error } = await q.order("due_at", { ascending: true, nullsFirst: false }).limit(500);
-  if (error) return { ok: false, error: agendaDbError(error) };
-
-  let showings: ShowingView[] = [];
-  let showingsFailed = false;
   const window = showingWindow(range, todayIl, String(input.date || ""));
-  if (window) {
-    const listed = await listShowingsForAgent(ctx.supabase, ctx.agent.id, {
-      fromIso: window.fromIso,
-      toIso: window.toIso,
-      query,
-      clock: null,
-    });
-    if (listed.ok) showings = listed.showings;
-    else showingsFailed = true;
-  }
+  const [{ data, error }, listed] = await Promise.all([
+    q.order("due_at", { ascending: true, nullsFirst: false }).limit(500),
+    window
+      ? listShowingsForAgent(ctx.supabase, ctx.agent.id, { fromIso: window.fromIso, toIso: window.toIso, query, clock: null })
+      : null,
+  ]);
+  if (error) return { ok: false, error: agendaDbError(error) };
+  const showings: ShowingView[] = listed?.ok ? listed.showings : [];
+  const showingsFailed = !!listed && !listed.ok;
   const meetingIds = new Set(showings.map((s) => s.meeting_id));
   const linkedAgenda = new Set(
     showings.map((s) => s.agenda_item_id).filter((id): id is string => !!id),
@@ -11764,9 +11760,10 @@ async function toolAgendaList(ctx: ToolContext, input: Record<string, unknown>) 
     if (linkedAgenda.has(String(r.id))) return false;
     return true;
   });
-  const { rows, total, overdue } = agendaCut(raw, Date.now());
+  const { rows, total, overdue } = agendaCut(raw, Date.now(), ctx.screen ? SCREEN_CARDS : 40);
   const items = await agendaShape(ctx, rows);
   const showingOut = showings.map(showingForModel);
+  ctx.screen?.push(...agendaCards(items, showings, DEMAND_SITE_BASE));
   const cutNote = total > rows.length
     ? ` ברשימה ${rows.length} הקרובים להיום מתוך ${total}: המספר שנאמר הוא total, ואלה אינם כולם.`
     : "";
@@ -13001,13 +12998,13 @@ export async function runAgentTurn(opts: {
   effort?: "low" | "medium";
   /** שיחה חיה (gabriela-live-llm): הטקסט יוצא תוך כדי כתיבה. בסוף כל קטע נשלחת גם ירידת שורה. */
   onText?: (delta: string) => void;
-  /** התוצאה של כל כלי שרץ. השיחה החיה מציגה מזה על המסך, בלי הודעה נוספת בוואטסאפ. */
-  onToolResult?: (name: string, result: unknown) => void;
+  /** מה שמוצג רק על מסך (השיחה החיה). כלי שכותב לכאן אינו שולח דבר בוואטסאפ, ולכן זה לא ה-outbox. */
+  screen?: OutboxItem[];
 }): Promise<string> {
   const { supabase, agent, conv, userContent, userSummary, allowedTools } = opts;
   const denied = opts.deniedToolMessage ||
     "הכלי אינו זמין בטיפול במייל. יש לבקש מהסוכן/ת אישור בוואטסאפ.";
-  const ctx: ToolContext = { supabase, agent, conv, outbox: opts.outbox, userText: userSummary, limitedTurn: !!allowedTools };
+  const ctx: ToolContext = { supabase, agent, conv, outbox: opts.outbox, screen: opts.screen, userText: userSummary, limitedTurn: !!allowedTools };
   const effort = opts.effort ?? "medium";
   // במקביל: שלושתן לפני המילה הראשונה, ואינן תלויות זו בזו
   const [demandOn, profile, flagOn] = await Promise.all([
@@ -13193,7 +13190,6 @@ export async function runAgentTurn(opts: {
       if (opts.timing && !blocked) noteTool(opts.timing, use.name, Date.now() - toolStart);
       console.log(`tool ${use.name} iter=${i} ms=${Date.now() - toolStart}`);
       if (!blocked) collectToolAsks(toolAsks, result);
-      if (!blocked && !failed) opts.onToolResult?.(use.name, result);
       results.push({
         type: "tool_result",
         tool_use_id: use.id,

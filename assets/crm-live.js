@@ -78,7 +78,6 @@
   };
   const MIC = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">'
     + '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="lv-slash" d="M4 4l16 16"/></svg>';
-  const wide = () => matchMedia('(min-width:1024px)').matches;
 
   function build(){
     if ($('liveCard')) return;
@@ -99,7 +98,7 @@
     const mark = document.createElement('span');
     mark.className = 'lv-mark';
     $('homeLiveSlot').appendChild(mark);
-    new IntersectionObserver(es => { if (!c.hidden) dock(es[es.length - 1].isIntersecting && !wide()); },   // במחשב הכניסה בסרגל הצד: תמיד צף
+    new IntersectionObserver(es => { if (!c.hidden) dock(es[es.length - 1].isIntersecting && !SIDE_NAV_MQ.matches); },   // במחשב הכניסה בסרגל הצד: תמיד צף
       { rootMargin: '-70px 0px -84px 0px', threshold: .5 }).observe(mark);
   }
   function dock(home){
@@ -108,7 +107,7 @@
     const focused = c.contains(document.activeElement) ? document.activeElement : null;
     slot.style.minHeight = home ? '' : slot.offsetHeight + 'px';
     (home ? slot : document.body).appendChild(c);
-    if (!home) $('lvBox').open = wide();   // צף מעל מסך אחר: רק המספר, בלי לכסות אותו
+    if (!home) $('lvBox').open = SIDE_NAV_MQ.matches;   // צף מעל מסך אחר: רק המספר, בלי לכסות אותו
     float();
     if (focused) focused.focus({ preventScroll: true });
   }
@@ -120,11 +119,11 @@
   function dismiss(){
     call = null;
     const c = $('liveCard');
+    $('homeLive').hidden = gate !== 'on';
     if (!c || c.hidden) return;
     c.hidden = true;
     $('lvItems').innerHTML = '';   // שמות של לקוחות לא נשארים בדף אחרי יציאה
     $('homeLiveSlot').style.minHeight = '';
-    $('homeLive').hidden = gate !== 'on';
     float();
     if (opener && opener.isConnected) opener.focus({ preventScroll: true });
   }
@@ -197,7 +196,7 @@
   }
 
   async function start(){
-    const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', timer: 0, items: '', loading: false, reported: false, headers: null };
+    const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', timer: 0, items: '', loading: false, headers: null };
     $('homeLive').hidden = true;
     $('liveCard').hidden = $('lvEnd').hidden = false;
     $('lvMute').hidden = $('lvActs').hidden = $('lvBox').hidden = true;
@@ -214,11 +213,7 @@
     let mic;
     const freeMic = () => mic.getTracks().forEach(t => t.stop());
     try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-    catch(_){
-      me.over = true;
-      if (call === me) endView('אין גישה למיקרופון', 'צריך לאשר את המיקרופון בהגדרות האתר בדפדפן, ואז לנסות שוב.', 'ניסיון חוזר');
-      return;
-    }
+    catch(_){ fail(me, 'mic_denied'); return; }
     if (me.over){ freeMic(); return; }
 
     let r, lib;
@@ -269,6 +264,7 @@
   }
 
   const FAIL = {
+    mic_denied: ['אין גישה למיקרופון', 'צריך לאשר את המיקרופון בהגדרות האתר בדפדפן, ואז לנסות שוב.', 'ניסיון חוזר'],
     live_day_cap: ['הדקות להיום נוצלו', 'אפשר להמשיך עם גבריאלה בוואטסאפ. הדקות מתחדשות בחצות.'],
     live_global_cap: ['השיחות החיות עמוסות היום', 'גבריאלה זמינה כרגיל בוואטסאפ.'],
     live_off: ['השיחה לא זמינה כרגע', 'גבריאלה זמינה בוואטסאפ.'],
@@ -310,7 +306,7 @@
     const shape = [.55, 1, .7, .95, .5];
     const step = () => {
       if (me.over || call !== me){ bars.forEach(b => { b.style.transform = ''; }); return; }
-      const heard = me.muted ? 0 : me.conv.getInputVolume();
+      const heard = me.muted || (me.mic === 'ok' && me.state !== 'listening') ? 0 : me.conv.getInputVolume();
       if (heard > .01 && me.mic !== 'ok'){ me.mic = 'ok'; paintState(); }
       if (!still && me.state !== 'thinking'){
         const v = me.state === 'speaking' ? me.conv.getOutputVolume() : heard;
@@ -356,8 +352,7 @@
   /* הדיווח לשרת סוגר את הספירה ומעביר את השיחה להיסטוריה של גבריאלה. ‏keepalive:
      גם כשהדף נסגר. */
   function report(me, reason){
-    if (!me.id || me.reported || !me.headers) return;
-    me.reported = true;
+    if (!me.id || !me.headers) return;
     fetch(SUPABASE_URL + '/functions/v1/gabriela-live-session', { method: 'POST', keepalive: true, headers: me.headers,
       body: JSON.stringify({ action: 'end', call_id: me.id, reason, mic: me.mic }) }).catch(() => {});
   }
@@ -382,7 +377,6 @@
     finish('user');
     gate = 'unknown';
     dismiss();
-    if ($('homeLive')) $('homeLive').hidden = true;
   });
   window.addEventListener('pagehide', () => { if (active()) finish('page_closed'); });
   window.addEventListener('beforeunload', e => { if (active() && call.conv) e.preventDefault(); });

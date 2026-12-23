@@ -21,7 +21,7 @@ import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injecti
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import type { OutboxItem } from "../whatsapp-webhook/lookup_turn.ts";
-import { agendaCards, liveItems } from "./items.ts";
+import { liveItems } from "./items.ts";
 import { chunk, recapOf, SentenceBuffer, splitMessages } from "./speech.ts";
 
 const TOKEN_SHA256 = "9affdd522e4facf678203d7968e010bf452a462aaf657e161a3aa15f9bf2e6c4";
@@ -177,14 +177,12 @@ Deno.serve(async (req: Request) => {
             allowedTools: LIVE_TOOLS,
             deniedToolMessage: LIVE_DENIED,
             outbox,
+            screen: outbox,
             signal: abort.signal,
             timing,
             model: GABRIELA_SONNET,
             effort: "low",
             onText: (delta) => sentences.push(delta),
-            onToolResult: (name, result) => {
-              if (name === "agenda_list" || name === "list_showings") outbox.push(...agendaCards(result, SITE));
-            },
           });
         }
         sentences.flush();

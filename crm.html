@@ -6214,7 +6214,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .lv-items a b{flex-shrink:0;color:#1846C2}
   .lv-card :is(button,a,summary):focus-visible{outline:2px solid #1F5BF0;outline-offset:2px}
   body>.lv-card{position:fixed;z-index:210;inset-inline:8px;bottom:calc(86px + var(--sa-bottom));margin:0;box-shadow:0 8px 24px rgba(14,26,51,.22)}
-  .lv-float .toast{top:calc(84px + env(safe-area-inset-top,0px));bottom:auto}   /* הכרטיס משתנה בגובה, והודעה למטה כיסתה את "סיום" */
+  @media(max-width:1023.98px){.lv-float .toast{top:calc(84px + env(safe-area-inset-top,0px));bottom:auto}   /* הכרטיס משתנה בגובה, והודעה למטה כיסתה את "סיום" */}
   .lv-on [data-coach-mic]{display:none}
   @media(min-width:1024px){
     body>.lv-card{inset-inline:auto 24px;bottom:24px;width:380px}
@@ -8617,7 +8617,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div class="hm-live-slot" id="homeLiveSlot">
         <button type="button" class="hm-live" id="homeLive" data-open-live hidden>
           <span class="lv-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-          <span class="hm-live-t"><b>דברו עם גבריאלה</b><small>שיחה קולית, כאן במסך</small></span>
+          <span><b>דברו עם גבריאלה</b><small>שיחה קולית, כאן במסך</small></span>
         </button>
         </div>
         <!-- שורת "שאל את המנטור" בחזית דף הבית: שאלה בהקלדה אחת, והתשובה כאן.
