@@ -127,13 +127,14 @@
     float();
     if (opener && opener.isConnected) opener.focus({ preventScroll: true });
   }
+  const openInCrm = href => { const u = new URL(href); return openStoredActionPath(u.pathname + u.search); };
+  const isCrm = u => u.hostname.replace(/^www\./, '') === 'shuknadlan.co.il' && u.pathname === '/crm' && u.searchParams.has('goto');
   function onClick(e){
     const link = e.target.closest('a[data-crm]');
     if (link){
       // קישור ל-CRM נפתח כאן: לשונית חדשה הייתה משתיקה את המיקרופון בנייד
       e.preventDefault();
-      const u = new URL(link.href);
-      if (!openStoredActionPath(u.pathname + u.search)) window.open(link.href, '_blank', 'noopener');
+      if (!openInCrm(link.href)) window.open(link.href, '_blank', 'noopener');
       return;
     }
     const act = e.target.closest('[data-lv]');
@@ -196,7 +197,7 @@
   }
 
   async function start(){
-    const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', timer: 0, items: '', loading: false, headers: null };
+    const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', timer: 0, items: '', loading: false, again: false, opened: '', headers: null };
     $('homeLive').hidden = true;
     $('liveCard').hidden = $('lvEnd').hidden = false;
     $('lvMute').hidden = $('lvActs').hidden = $('lvBox').hidden = true;
@@ -326,22 +327,30 @@
   }
 
   async function loadItems(me){
-    if (!me.id || me.loading) return;
+    if (!me.id) return;
+    if (me.loading){ me.again = true; return; }   // תשובה קצרה מסתיימת לפני שהטעינה הקודמת חזרה
     me.loading = true;
     let r;
     try { r = await api({ action: 'items', call_id: me.id }); } catch(_){ r = { ok: false }; }
     me.loading = false;
+    if (me.again){ me.again = false; loadItems(me); }
     const items = r.ok ? r.data.items || [] : [];
+    if (call !== me) return;
+    // "תפתחי לי את הנכס": הכרטיס שזמן הפתיחה שלו חדש. רק ל-CRM, ורק בזמן השיחה
+    const go = items.reduce((a, i) => i.open_at > (a ? a.open_at : me.opened) ? i : a, null);
+    if (go){
+      me.opened = go.open_at;
+      if (!me.over && isCrm(new URL(go.url))) openInCrm(go.url);
+    }
     const key = items.map(i => i.id + i.created_at).join();
-    if (call !== me || !items.length || key === me.items) return;
+    if (!items.length || key === me.items) return;
     me.items = key;
     const box = $('lvItems');
     box.innerHTML = items.map(i => {
       let u;
       try { u = new URL(i.url); } catch(_){ return ''; }   // כרטיס פגום אחד לא מפיל את השאר
       if (u.protocol !== 'https:') return '';
-      const crm = u.hostname.replace(/^www\./, '') === 'shuknadlan.co.il' && u.pathname === '/crm' && u.searchParams.has('goto');
-      return '<a href="' + escapeHtml(i.url) + '"' + (crm ? ' data-crm' : ' target="_blank" rel="noopener"') + '><span>'
+      return '<a href="' + escapeHtml(i.url) + '"' + (isCrm(u) ? ' data-crm' : ' target="_blank" rel="noopener"') + '><span>'
         + escapeHtml(i.title) + '</span><b>' + escapeHtml(i.label) + '</b></a>';
     }).join('');
     box.scrollTop = 0;

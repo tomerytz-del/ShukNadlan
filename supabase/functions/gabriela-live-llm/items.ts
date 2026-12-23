@@ -1,28 +1,27 @@
-// מה שגבריאלה שולחת בוואטסאפ ככפתור או כרשימה → כרטיס בחלון השיחה החיה.
-// כפתורי תשובה של וואטסאפ (kind = buttons) אינם פותחים דבר ב-CRM, ולכן יורדים.
-import type { OutboxItem } from "../whatsapp-webhook/lookup_turn.ts";
-import { bareCrmPath, parseNavId } from "../_shared/agent-deep-link.ts";
-import { boardButtonLabelForUrl, boardUrlFromRowId } from "../whatsapp-webhook/board-listings.ts";
+// הכרטיסים שעולים למסך בשיחה החיה: ניקוי, מי נאמר/ה בשם, ומה לפתוח.
+import type { ScreenCard } from "../whatsapp-webhook/live-screen.ts";
+import { fuzzyMatches, words } from "../whatsapp-webhook/fuzzy-text.ts";
 
 export type LiveItem = { title: string; label: string; url: string };
 
-export function liveItems(outbox: readonly OutboxItem[], siteBase: string): LiveItem[] {
-  const all = outbox.flatMap((o): LiveItem[] => {
-    if (o.kind === "cta") return [{ title: o.body, label: o.label, url: o.url }];
-    if (o.kind !== "list") return [];
-    return o.rows.flatMap((r) => {
-      const path = parseNavId(r.id);
-      const board = path ? null : boardUrlFromRowId(r.id);   // מודעה מיד2, ממדלן או מפייסבוק
-      const url = path ? siteBase + path : board;
-      if (!url) return [];
-      return [{ title: [r.title, r.description].filter(Boolean).join(" · "), label: (board && boardButtonLabelForUrl(board)) || "פתיחה", url }];
-    });
-  });
+/** כרטיס אחד לכל קישור. הראשון ברשימה קובע. */
+export function liveItems(cards: readonly ScreenCard[]): LiveItem[] {
   const seen = new Set<string>();
-  return all
-    // מזהה הלחיצה (wc) אקראי בכל קריאה, ואותו נכס היה מופיע שוב בכל פעם שנמצא
-    .map((i) => i.url.startsWith(`${siteBase}/crm?`) ? { ...i, url: siteBase + bareCrmPath(i.url.slice(siteBase.length)) } : i)
-    .filter((i) => /^https:\/\//.test(i.url) && !seen.has(i.url) && !!seen.add(i.url))
-    .slice(0, 12)
-    .map((i) => ({ title: i.title.replace(/[*_]/g, "").replace(/\s+/g, " ").trim().slice(0, 160), label: i.label.slice(0, 40), url: i.url }));
+  return cards
+    .filter((c) => /^https:\/\//.test(c.url) && !seen.has(c.url) && !!seen.add(c.url))
+    .map((c) => ({ title: c.title.replace(/[*_]/g, "").replace(/\s+/g, " ").trim().slice(0, 160), label: c.label.slice(0, 40), url: c.url }));
+}
+
+const flat = (s: string) => words(s.replace(/[^\p{L}\p{N}"'״׳`]+/gu, " ")).join(" ");
+
+/** השם המלא נאמר בתשובה, גם עם אות שימוש לפניו ("לרהב דרור"). */
+export function said(name: string, answer: string): boolean {
+  const n = flat(name);
+  return !!n && new RegExp(`(?:^| )[ולבשמהכ]{0,2}${n}(?= |$)`, "u").test(flat(answer));
+}
+
+/** הכרטיסים שמתאימים למה שביקשו לפתוח: כותרת זהה, ואחריה רק השם או הכתובת (לא חדרים ומחיר). */
+export function pickCards(items: readonly LiveItem[], card: string): LiveItem[] {
+  const exact = items.filter((i) => flat(i.title) === flat(card));
+  return exact.length ? exact : items.filter((i) => fuzzyMatches(card, i.title.split(" · ")[0]));
 }

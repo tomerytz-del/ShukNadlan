@@ -91,10 +91,10 @@ Deno.serve(async (req: Request) => {
   }
   if (body?.action === "items") {
     const { data, error } = await service.from("gabriela_live_items")
-      .select("id, title, label, url, created_at, gabriela_live_calls!inner(agent_id)")
+      .select("*, gabriela_live_calls!inner(agent_id)")
       .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).order("created_at", { ascending: false }).limit(50);
     if (error) return json({ error: "db_error" }, 500);
-    return json({ items: (data || []).map(({ id, title, label, url, created_at }) => ({ id, title, label, url, created_at })) });
+    return json({ items: (data || []).map(({ id, title, label, url, created_at, open_at }) => ({ id, title, label, url, created_at, open_at })) });
   }
 
   if (body?.action === "status") {

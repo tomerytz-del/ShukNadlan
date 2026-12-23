@@ -139,6 +139,7 @@ import {
   combinedMatchMessage,
   DEMAND_NOTE,
   demandItems,
+  demandCard,
   demandLine,
   demandListings,
   mergeByScore,
@@ -201,7 +202,8 @@ import {
   showcaseRefsCall,
   type OutboxItem,
 } from "./lookup_turn.ts";
-import { agendaCards, agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
+import { agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
+import { agendaCards, clientCard, type LiveScreen, OPEN_CARD_TOOL, propertyCard, type ScreenCard } from "./live-screen.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
 import { builtSqm, rightsAnswer } from "./planning-sheet-answer.ts";
@@ -2476,9 +2478,9 @@ interface ToolContext {
   outbox?: OutboxItem[];
   /** מה שהסוכן/ת כתב/ה בתור הזה (link-guard.ts): קישור פגישה לכרטיס נבדק מולו. */
   userText?: string;
+  /** מה שהכלי הנוכחי מציג על המסך. ראו `screen` ב-runAgentTurn. */
+  screen?: ScreenCard[];
   /** תור עם רשימת כלים סגורה (מייל, קובץ): הטקסט נכתב בידי אחרים. */
-  /** ראו `screen` ב-runAgentTurn. */
-  screen?: OutboxItem[];
   limitedTurn?: boolean;
   /** עיר ברירת המחדל של התור. נטענת פעם אחת, לא בכל כלי. */
   listingCitySlot?: ListingCitySlot;
@@ -2487,6 +2489,7 @@ interface ToolContext {
   /** מודעות לוח מהתור. נשלחות ונרשמות רק אם התשובה מציגה אותן. */
   pendingBoard?: {
     lines: string[];
+    cards: ScreenCard[];
     message: BoardInteractive;
     tool: "search_properties" | "client_matches";
     logged: { id: string; source: "yad2" | "madlan" | "facebook" }[];
@@ -4070,7 +4073,7 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
   const build = (or: string | null) => {
     let query = ctx.supabase
       .from("properties")
-      .select("id, listing_number, title, address, city, street, price, rooms, deal_type, status, unpublished_origin, created_at")
+      .select("id, listing_number, title, address, city, street, price, price_unit, rooms, deal_type, status, unpublished_origin, created_at")
       .eq("agent_id", ownerId)
       .order("created_at", { ascending: false })
       .limit(limit);
@@ -4109,7 +4112,7 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
   const wantFuzzy = !!q && !/^\d+$/.test(q);
   let scan = ctx.supabase
     .from("properties")
-    .select("id, listing_number, title, address, city, price, rooms, deal_type, status, unpublished_origin, created_at, street, house_number")
+    .select("id, listing_number, title, address, city, price, price_unit, rooms, deal_type, status, unpublished_origin, created_at, street, house_number")
     .eq("agent_id", ownerId)
     .order("created_at", { ascending: false })
     .limit(FUZZY_SCAN_LIMIT);
@@ -4153,8 +4156,11 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
     ctx.supabase,
     [...data, ...variants].slice(0, limit) as Record<string, unknown>[],
   );
+  // כולל נכסי הצוות (of_agent, למנהל/ת בלבד): ה-CRM פותח אותם
+  ctx.screen?.push(...shownRows.map((p) =>
+    propertyCard({ ...p, price_unit: priceUnitLabel(p.deal_type, p.price_unit) }, DEMAND_SITE_BASE)));
   const rows = shownRows.map((p) => {
-    const { street: _street, house_number: _house, unpublished_origin: origin, ...rest } = p;
+    const { street: _street, house_number: _house, unpublished_origin: origin, price_unit: _unit, ...rest } = p;
     // המודל רואה "negotiation" כסטטוס, כמו שהוא כותב אותו ב-set_property_status
     if (rest.status === "unpublished" && origin === "negotiation") return { ...rest, status: "negotiation" };
     // נכס פעיל חוזר בסינון הזה רק כשהוא במשא ומתן עם תווית באתר
@@ -4633,7 +4639,7 @@ function presentBoardRows(
 ): ReturnType<typeof presentBoardListings> {
   const presented = presentBoardListings(rows, total, { buttons: !!ctx.outbox, ...opts });
   if (presented && ctx.outbox && presented.message) {
-    ctx.pendingBoard = { lines: presented.lines, message: presented.message, tool, logged: presented.logged };
+    ctx.pendingBoard = { lines: presented.lines, cards: presented.cards, message: presented.message, tool, logged: presented.logged };
   }
   return presented;
 }
@@ -4820,6 +4826,7 @@ async function clientBoardRankedCore(
       if (ctx.outbox && presented.message) {
         ctx.pendingBoard = {
           lines: presented.lines,
+          cards: presented.cards,
           message: presented.message,
           tool: "client_matches",
           logged: presented.logged,
@@ -4843,6 +4850,7 @@ async function clientBoardRankedCore(
       if (message) {
         ctx.pendingBoard = {
           lines,
+          cards: [...(presented ? presented.cards : []), ...merged.demand.flatMap((d) => demandCard(d, DEMAND_SITE_BASE))],
           message,
           tool: "client_matches",
           logged: presented ? presented.logged : [],
@@ -4915,6 +4923,8 @@ async function toolSearchProperties(ctx: ToolContext, input: Record<string, unkn
     }
   }
 
+  // כאן ולא ב-agentPropertySearch: החיפוש בלי המאפיינים שלמעלה רק סופר
+  ctx.screen?.push(...res.results.map((r) => propertyCard(r, DEMAND_SITE_BASE)));
   const board = await boardSection(ctx, res.boardScope, "search_properties", {
     dealType: input.deal_type,
     propertyTypes: input.property_types,
@@ -7387,9 +7397,17 @@ async function toolListClients(ctx: ToolContext, input: Record<string, unknown>)
   if (textOr) counter = counter.or(textOr);
 
   let columns = LIST_CLIENT_COLUMNS_HOOD;
-  let [listed, counted] = await Promise.all([
+  const ofAgent = () =>
+    ctx.supabase.from("agent_clients").select("id", { count: "exact", head: true }).eq("agent_id", ctx.agent.id);
+  // הכול במקביל: אף שליפה אינה תלויה באחרת, וכל אחת היא סיבוב לרשת. ספירת ההתאמות
+  // בקריאה אחת לכל הלקוחות, וכשל בה אינו מפיל את הרשימה. שתי הספירות הכוללות נפרדות
+  // מה-limit: "כמה לקוחות יש לי" היא שאלה על הקובץ ולא על החלון שהוחזר.
+  let [listed, counted, { data: matchRows, error: matchErr }, { count: totalActive }, { count: totalAll }] = await Promise.all([
     scoped(columns, { text: true, cap: limit }),
     counter,
+    ctx.supabase.rpc("agent_client_match_counts", { p_agent_id: ctx.agent.id }),
+    ofAgent().eq("status", "active"),
+    ofAgent(),
   ]);
   if (listed.error && clientColumnMissing(listed.error)) {
     columns = LIST_CLIENT_COLUMNS;
@@ -7419,11 +7437,7 @@ async function toolListClients(ctx: ToolContext, input: Record<string, unknown>)
   }
   await fillNeighborhoodNames(ctx, rows);
 
-  // ספירת ההתאמות לכל לקוח/ה בקריאה אחת (ולא שאילתה לכל שורה). כשל כאן אינו
-  // מפיל את הרשימה — הדרישות והטלפון הם עיקר התשובה, וההתאמות תוספת.
   const counts = new Map<string, { n: number; top: string | null }>();
-  const { data: matchRows, error: matchErr } = await ctx.supabase
-    .rpc("agent_client_match_counts", { p_agent_id: ctx.agent.id });
   if (matchErr) console.warn("match counts failed", matchErr.message);
   for (const row of (matchRows || []) as Record<string, unknown>[]) {
     const top = row.top_score
@@ -7432,17 +7446,7 @@ async function toolListClients(ctx: ToolContext, input: Record<string, unknown>)
     counts.set(String(row.client_id), { n: Number(row.match_count) || 0, top });
   }
 
-  // ספירה כוללת, נפרדת מה-limit: "כמה לקוחות יש לי" היא שאלה על הקובץ ולא
-  // על החלון שהוחזר.
-  const { count: totalActive } = await ctx.supabase
-    .from("agent_clients")
-    .select("id", { count: "exact", head: true })
-    .eq("agent_id", ctx.agent.id)
-    .eq("status", "active");
-  const { count: totalAll } = await ctx.supabase
-    .from("agent_clients")
-    .select("id", { count: "exact", head: true })
-    .eq("agent_id", ctx.agent.id);
+  ctx.screen?.push(...rows.map((c) => clientCard(c.id, `${c.full_name} · לקוח/ה`, DEMAND_SITE_BASE, String(c.full_name || " "))));
 
   // עיון ברשימה מול שליפה של לקוח/ה. ראו ההסבר מעל הפונקציה.
   const browsing = rows.length > NOTES_FULL_WINDOW;
@@ -8147,13 +8151,25 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
     ? (input.waive_features as unknown[]).map(String).filter((f) => required.includes(f))
     : [];
 
-  const { data: allRows, error } = await ctx.supabase.rpc("agent_client_matches", {
-    p_agent_id: ctx.agent.id,
-    p_client_id: clientId,
-    p_limit: MATCH_FETCH_CAP,
-    p_waive_features: waive,
-  });
-  if (error) return { ok: false, error: error.message };
+  // במקביל: כל אחת היא סיבוב לרשת, ואף אחת אינה תלויה באחרת.
+  // ‏agent_client_matches מכסה את המשרד ומה ששותף איתו - כמו בדשבורד. מה
+  // שמתווכים אחרים באזור מפרסמים ולא שיתפו חוזר מ-agent_client_market_matches,
+  // **עם אותו ציון** (‏client_property_match - הסקיל client-matching). הוא אינו
+  // נכנס למיניסייט, אבל הוא בדיוק "מה עוד יש באזור".
+  // ‏showcase: האם יש כבר מיניסייט פעיל ומה כבר בו, כדי שההצעה תהיה "לפתוח" או
+  // "להוסיף את החדשות", ולא "לפתוח" על עמוד שכבר נשלח.
+  const args = { p_agent_id: ctx.agent.id, p_client_id: clientId, p_waive_features: waive };
+  const [{ data: allRows, error }, { data: marketRows, error: marketErr }, showcase, card, boards] = await Promise.all([
+    ctx.supabase.rpc("agent_client_matches", { ...args, p_limit: MATCH_FETCH_CAP }),
+    ctx.supabase.rpc("agent_client_market_matches", { ...args, p_limit: 5 }),
+    activeShowcase(ctx, clientId),
+    clientDemandRow(ctx, clientId),
+    clientBoardRanked(ctx, client as Record<string, unknown>, clientId, required, waive),
+  ]);
+  if (error) {
+    ctx.pendingBoard = undefined; // הלוחות כבר הכינו הודעה, והתשובה הזו אינה מציגה אותן
+    return { ok: false, error: error.message };
+  }
   ctx.matchWaive = { clientId, features: waive, limit };
   const cut = cutMatches((allRows || []) as Array<Record<string, unknown>>, limit);
   ctx.conv.shownMatches = rememberShownMatches(ctx.conv.shownMatches, clientId, {
@@ -8163,22 +8179,9 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
   });
   const data = cut.shown;
 
-  // האם יש כבר מיניסייט פעיל, ומה מההתאמות כבר בו - כדי שההצעה תהיה "לפתוח"
-  // או "להוסיף את החדשות", ולא "לפתוח" על עמוד שכבר נשלח
-  const showcase = await activeShowcase(ctx, clientId);
   const inShowcase = new Set(showcase?.property_ids ?? []);
   ctx.conv.last_client_id = clientId;
 
-  // ‏agent_client_matches מכסה את המשרד ומה ששותף איתו - כמו בדשבורד. מה
-  // שמתווכים אחרים באזור מפרסמים ולא שיתפו חוזר מ-agent_client_market_matches,
-  // **עם אותו ציון** (‏client_property_match - הסקיל client-matching). הוא אינו
-  // נכנס למיניסייט, אבל הוא בדיוק "מה עוד יש באזור".
-  const { data: marketRows, error: marketErr } = await ctx.supabase.rpc("agent_client_market_matches", {
-    p_agent_id: ctx.agent.id,
-    p_client_id: clientId,
-    p_limit: 5,
-    p_waive_features: waive,
-  });
   // הפונקציה נכנסת במיגרציה; עד שהיא באוויר - בלי market, לא כשל של הכלי
   if (marketErr) console.warn("agent_client_market_matches failed", marketErr.message);
   // "בלי מעלית" ליד נכס שעבר בוויתור - כדי שהסוכן/ת לא יציע/תציע אותו כמלא
@@ -8227,8 +8230,11 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
     }
   }
 
-  const card = await clientDemandRow(ctx, clientId);
   const summary = card || client;
+  // ההתאמות חוזרות בלי יחידת המחיר: סכום נמוך עלול להיות למ״ר, ואז הכרטיס בלי מחיר
+  const total = client.deal_type === "rent" ? 1000 : 100_000;
+  ctx.screen?.push(...[...(data || []), ...marketMatches].map((m) =>
+    propertyCard({ ...m, price_unit: Number(m.price) >= total && priceUnitLabel(client.deal_type, null), address: [m.street, m.house_number].filter(Boolean).join(" ") || m.address }, DEMAND_SITE_BASE)));
   return {
     ok: true,
     client_id: clientId,
@@ -8276,7 +8282,7 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
       : required.length && !(data || []).length && !marketMatches.length
       ? "אין התאמות, גם בלי מאפייני החובה - הסינון הוא בשאר הדרישות (עיר, תקציב, חדרים)."
       : undefined,
-    ...(await clientBoardRanked(ctx, client as Record<string, unknown>, clientId, required, waive)),
+    ...boards,
   };
 }
 
@@ -8735,6 +8741,7 @@ async function toolPropertyMatches(ctx: ToolContext, input: Record<string, unkno
   const cut = cutMatches((allRows || []) as Array<Record<string, unknown>>, limit);
 
   ctx.conv.last_property_id = propertyId;
+  ctx.screen?.push(...cut.shown.map((c) => clientCard(c.client_id, `${c.client_name} · התאמה ${c.score}%`, DEMAND_SITE_BASE)));
   return {
     ok: true,
     property_id: propertyId,
@@ -10722,6 +10729,13 @@ async function toolListLeads(ctx: ToolContext, input: Record<string, unknown>) {
     .eq("status", "masked");
 
   const leads = data || [];
+  ctx.screen?.push(...leads.map((l) => ({
+    // הכותרת חוזרת למודל ב-open_card
+    title: [(l.source === "agent_entered" ? l.display_name : externalText(ctx, l.display_name)) || "בלי שם", "ליד", l.city]
+      .filter(Boolean).join(" · "),
+    label: "לליד",
+    url: `${DEMAND_SITE_BASE}/crm?goto=accLeads&lead=${l.id}`,
+  })));
   const pushed = ctx.outbox && leads.length && !forEdit
     ? pushScreens(ctx, leads.map((l) => ({
       type: "new_lead",
@@ -12998,13 +13012,13 @@ export async function runAgentTurn(opts: {
   effort?: "low" | "medium";
   /** שיחה חיה (gabriela-live-llm): הטקסט יוצא תוך כדי כתיבה. בסוף כל קטע נשלחת גם ירידת שורה. */
   onText?: (delta: string) => void;
-  /** מה שמוצג רק על מסך (השיחה החיה). כלי שכותב לכאן אינו שולח דבר בוואטסאפ, ולכן זה לא ה-outbox. */
-  screen?: OutboxItem[];
+  /** המסך של השיחה החיה (live-screen.ts). כלי שכותב אליו אינו שולח דבר בוואטסאפ. */
+  screen?: LiveScreen;
 }): Promise<string> {
   const { supabase, agent, conv, userContent, userSummary, allowedTools } = opts;
   const denied = opts.deniedToolMessage ||
     "הכלי אינו זמין בטיפול במייל. יש לבקש מהסוכן/ת אישור בוואטסאפ.";
-  const ctx: ToolContext = { supabase, agent, conv, outbox: opts.outbox, screen: opts.screen, userText: userSummary, limitedTurn: !!allowedTools };
+  const ctx: ToolContext = { supabase, agent, conv, outbox: opts.outbox, screen: opts.screen && [], userText: userSummary, limitedTurn: !!allowedTools };
   const effort = opts.effort ?? "medium";
   // במקביל: שלושתן לפני המילה הראשונה, ואינן תלויות זו בזו
   const [demandOn, profile, flagOn] = await Promise.all([
@@ -13012,7 +13026,7 @@ export async function runAgentTurn(opts: {
     loadProfileForTurn(ctx),
     opts.model ? false : routeFlagOn(supabase),
   ]);
-  const tools = agentTools(demandOn, allowedTools);
+  const tools = [...agentTools(demandOn, allowedTools), ...(opts.screen ? [OPEN_CARD_TOOL] : [])];
   const gaps = profileGaps(profile);
   const pendingSince = conv.pending_images.length ? await pendingImagesSince(ctx) : null;
   const listingCity = cachedListingCityName(ctx.listingCitySlot);
@@ -13174,8 +13188,10 @@ export async function runAgentTurn(opts: {
       const toolStart = Date.now();
       const blocked = !!allowedTools && !allowedTools.has(use.name);
       if (!blocked && agentToolMutates(use.name)) mutated = true;
-      const result = blocked
+      let result = blocked
         ? { error: denied }
+        : opts.screen && use.name === OPEN_CARD_TOOL.name
+        ? await opts.screen.open(String((use.input as { card?: unknown })?.card || ""))
         : await runTool(
           ctx,
           use.name,
@@ -13184,6 +13200,18 @@ export async function runAgentTurn(opts: {
       const failed = !!result && typeof result === "object" &&
         ((result as { ok?: boolean }).ok === false || typeof (result as { error?: unknown }).error === "string");
       if (!blocked && !failed) toolsDone.push(use.name);
+      if (opts.screen && ctx.screen) {
+        if (ctx.pendingBoard) ctx.screen.push(...ctx.pendingBoard.cards);
+        ctx.pendingBoard = undefined;
+        const cards = ctx.screen.splice(0);
+        if (cards.length && !failed) {
+          result = {
+            ...(result as Record<string, unknown>),
+            on_screen: opts.screen.show(cards),
+            ...(cards.some((c) => c.name) ? { on_screen_by_name: true } : {}),
+          };
+        }
+      }
       // ‏`ms=` כאן וב-`llm` (24.10.2026): בשבוע שאחרי 17.10 טקסט של סוכן/ת
       // הואט ב-2.3 שניות בלי שינוי במספר הקריאות. בלי זמן לכל קריאה ולכל
       // כלי אי אפשר לדעת אם זה המודל (פרומפט גדל) או כלי שקורא החוצה.
