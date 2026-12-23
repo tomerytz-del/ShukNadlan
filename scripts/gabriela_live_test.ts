@@ -1,11 +1,11 @@
 // השיחה החיה עם גבריאלה: node --experimental-strip-types scripts/gabriela_live_test.ts
 import { readFileSync } from "node:fs";
-import { liveItems, pickCards, said } from "../supabase/functions/gabriela-live-llm/items.ts";
+import { liveItems, pickCards, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { agendaCards, clientCard, OPEN_CARD_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
-import { chunk, cleanForSpeech, recapOf, SentenceBuffer, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
+import { chunk, cleanForSpeech, fillerReply, recapOf, SentenceBuffer, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
 
 let failed = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -78,6 +78,17 @@ eq("מחיר למ״ר אומר זאת", propertyCard({ id: "p", address: "הרצ
 eq("לקוח/ה עולה רק כשהשם המלא נאמר", ["מצאתי לרהב דרור מגל 68", "ורהב, מחפש", "רהב דרור מגלן"].map((a) => said("רהב דרור-מגל", a)), [true, false, false]);
 const onScreen = liveItems([flat12, propertyCard({ id: "p3", address: "לשם 2", city: "עפולה" }, SITE), clientCard("c1", "רהב דרור מגל · לקוח/ה", SITE)]);
 eq("מה לפתוח", ["לשם 12", "לשם", "רהב", "הרצל 3", "לשם 4", "לשם 1"].map((q) => pickCards(onScreen, q).length), [1, 2, 1, 0, 0, 0]);
+// 23.12.2026: ביקשו מודעות מיד2, ואחד-עשר נכסים אחרים הופיעו מעליהן
+const mixed = [["הולנד 5, עפולה · 4,000 ₪ לחודש", "לדף הנכס"], ["דירה · 134 מ״ר · 4,301 ₪ לחודש", "פתיחה ביד2"], ["דירה · 3,980 ₪ לחודש", "פתיחה ביד2"]]
+  .map(([title, label], n) => ({ title, label, url: `${SITE}/x${n}` }));
+eq("מה שהוזכר ראשון, ואחריו אותו סוג", spokenFirst(mixed, "דירה בעפולה הצעירה ב-3,980 שקל.").map((i) => i.url.at(-1)), ["2", "1", "0"]);
+eq("תקציב ומחיר קודם אינם אזכור", spokenFirst(mixed, "שלוש מודעות בתקציב של עד 4,000 שקל, אחת ב-3,980 שקל, שירדה מ-4,000.")[0].url.at(-1), "2");
+eq("לפי רחוב ומספר, ובלי אזכור הסדר נשמר", [spokenFirst(mixed, "הדירה בהולנד 5.")[0], spokenFirst(mixed, "מצאתי שלוש.")[0]].map((i) => i.url.at(-1)), ["0", "0"]);
+const asked = [{ role: "user" as const, content: "x" }, { role: "assistant" as const, content: "רוצה שאמשיך?" }];
+const told = [asked[0], { role: "assistant" as const, content: "שמתי על המסך." }];
+eq("רגע אינו שאלה, ואוקיי אחרי שאלה הוא תשובה", [
+  fillerReply("אוקיי, רגע, רגע, רגע.", asked), fillerReply("אוקיי.", asked), fillerReply("אוקיי.", told), fillerReply("רגע, תפתחי את לשם", told), fillerReply("כן", told), fillerReply("כן, רגע", asked), fillerReply("אוקיי", [asked[0], { role: "assistant", content: "לפתוח? הוא על המסך." }]),
+].map((r) => r && r.slice(0, 5)), ["בסדר,", null, "אני כ", null, null, null, null]);
 for (const f of ["toolListClients", "toolClientMatches", "toolPropertyMatches", "toolListProperties", "toolSearchProperties", "toolListLeads", "toolAgendaList", "toolListShowings"]) {
   const at = agent.indexOf(`async function ${f}(`);
   eq(`${f} כותב למסך`, at > 0 && agent.slice(at, agent.indexOf("\nasync function ", at + 9)).includes("ctx.screen?.push("), true);
