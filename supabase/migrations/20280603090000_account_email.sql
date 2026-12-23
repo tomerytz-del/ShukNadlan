@@ -226,7 +226,7 @@ grant execute on function public.account_email_begin(uuid, text) to service_role
 
 -- חמישה ניסיונות לקוד. קוד נכון אינו נצרך כאן: אם GoTrue דוחה אחריו את הסיסמה,
 -- מתקנים ומנסים שוב עם אותו קוד. הפונקציה מוחקת את השורה כשהמייל נוסף.
-create or replace function public.account_email_check(p_user_id uuid, p_code_hash text)
+create or replace function public.account_email_check(p_user_id uuid, p_code_hash text, p_email text)
 returns text
 language plpgsql
 volatile
@@ -243,8 +243,14 @@ begin
     update public.account_email_codes set attempts = attempts + 1 where user_id = p_user_id;
     return 'code_wrong';
   end if;
+  -- רק אחרי קוד נכון, כלומר רק למי שמחזיק/ה את התיבה. ‏GoTrue עצמו עונה על כתובת
+  -- תפוסה בעדכון ב-500 כללי, ולא ב-email_exists.
+  if exists (select 1 from auth.users u
+              where lower(u.email) = lower(p_email) and u.id <> p_user_id) then
+    return 'email_in_use';
+  end if;
   return 'ok';
 end;
 $$;
-revoke all on function public.account_email_check(uuid, text) from public, anon, authenticated;
-grant execute on function public.account_email_check(uuid, text) to service_role;
+revoke all on function public.account_email_check(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.account_email_check(uuid, text, text) to service_role;

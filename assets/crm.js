@@ -2536,7 +2536,7 @@ function showCreateAgencyScreen(){
   const mailHost = document.getElementById('caAccountEmail');
   if (mailHost){
     mailHost.innerHTML = '';
-    if (adopting) mountAccountEmailIfNeeded(mailHost, ()=>{ mailHost.innerHTML = ''; });
+    mountAccountEmailIfNeeded(mailHost, ()=>{ mailHost.innerHTML = ''; });
   }
   showScreen('createAgency');
   if (window.crmNeed) crmNeed('markets').then(() => {

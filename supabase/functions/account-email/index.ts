@@ -64,9 +64,11 @@ Deno.serve(async (req) => {
     }
     // הכתובת בתוך ה-hash: קוד שנשלח לכתובת אחת אינו מאמת אחרת
     // null = מותר להמשיך; אחרת התשובה לדפדפן
-    const checkCode = async (fn: string, code: string, status: number): Promise<Response | null> => {
+    const checkCode = async (
+      fn: string, code: string, status: number, extra: Record<string, string> = {},
+    ): Promise<Response | null> => {
       const { data: state, error } = await db.rpc(fn, {
-        p_user_id: user.id, p_code_hash: await hashInviteToken(`${user.id}:${email}:${code}`),
+        p_user_id: user.id, p_code_hash: await hashInviteToken(`${user.id}:${email}:${code}`), ...extra,
       });
       if (error) {
         console.error(`${fn} failed`, error.message);
@@ -99,7 +101,7 @@ Deno.serve(async (req) => {
     if (body?.action === "verify") {
       const password = String(body?.password || "");
       if (password.length < 8 || password.length > 72) return json({ error: "weak_password" }, 400);
-      const refused = await checkCode("account_email_check", String(body?.code || "").trim(), 400);
+      const refused = await checkCode("account_email_check", String(body?.code || "").trim(), 400, { p_email: email });
       if (refused) return refused;
 
       const { error: updErr } = await db.auth.admin.updateUserById(user.id, {
@@ -108,9 +110,6 @@ Deno.serve(async (req) => {
       if (updErr) {
         const code = String((updErr as { code?: string }).code || "");
         console.error("account-email update failed", code, updErr.message);
-        if (code === "email_exists" || /already been registered/i.test(updErr.message || "")) {
-          return json({ error: "email_in_use" }, 409);
-        }
         if (code === "weak_password") return json({ error: "weak_password" }, 400);
         return json({ error: "server_error" }, 500);
       }

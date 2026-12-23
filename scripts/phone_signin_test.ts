@@ -157,7 +157,8 @@ check("account-email: הקוד קשור לחשבון ולכתובת, ונבדק 
   ae.includes("`${user.id}:${email}:${code}`") &&
   ae.indexOf('"account_email_check"') < ae.indexOf("updateUserById(user.id"));
 check("account-email: כתובת תפוסה מתגלה רק אחרי הקוד",
-  ae.indexOf('"email_in_use"') > ae.indexOf('"account_email_check"'));
+  aeSql.indexOf("return 'email_in_use'") > aeSql.indexOf("return 'code_wrong'") &&
+  ae.includes("{ p_email: email }"));
 check("account-email: אותו דומיין פנימי במסד", aeSql.includes("'%@" + INTERNAL_EMAIL_DOMAIN + "'"));
 check("account-email: השומר רץ אחרי trg_protect_agency_member_fields (סדר אלפביתי)",
   /create trigger zz_agency_members_phone_only_guard/.test(aeSql));
