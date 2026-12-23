@@ -538,6 +538,7 @@ function homeMentorSteps(){
 function renderHomeBoard(){
   // כפתור "המנטור" - לפי מה שנטען עד עכשיו (assets/crm-coach.js)
   if (typeof homeCoachSync === 'function') homeCoachSync();
+  if (typeof liveProbe === 'function') liveProbe();
   const host = document.getElementById('homeBoard');
   if (!host) return;
   if (dashView !== 'agent' || !currentAgent){ host.hidden = true; return; }

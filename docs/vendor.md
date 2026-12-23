@@ -10,6 +10,9 @@ vendor/leaflet@1.9.4/leaflet.css         ← leaflet/dist/leaflet.css
 vendor/leaflet@1.9.4/images/             ← leaflet/dist/images (ה-CSS מפנה אליהן ביחס)
 ```
 
+ו-`vendor/elevenlabs-client@1.44.1/` - שני ה-worklets של השיחה החיה בלבד (ה-CSP חוסם
+`blob:`). ה-SDK עצמו מ-jsdelivr, רק בלחיצה. שניהם באותה גרסה: `docs/gabriela-live-crm-plan.md`, 8ג.
+
 ## למה
 
 1. **אמינות.** בלי supabase-js אין כניסה ל-CRM בכלל. ‏jsdelivr שנפל, או רשת

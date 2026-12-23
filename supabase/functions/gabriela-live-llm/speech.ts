@@ -66,6 +66,13 @@ export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[
   return { history, userText: tail.join(" ") };
 }
 
+/** מה שעובר בסוף השיחה להיסטוריה בוואטסאפ: שלושה חילופי דברים, כי שם נשמרות רק 12 הודעות. */
+export function recapOf(messages: readonly LiveMessage[]): LiveMessage[] {
+  const last = messages.slice(-6);
+  while (last.length && last[0].role !== "user") last.shift();
+  return last.map((m, i) => ({ role: m.role, content: (i === 0 ? "[בשיחה קולית ב-CRM] " : "") + m.content.slice(0, 600) }));
+}
+
 /** שורת SSE בצורת chat.completion.chunk. */
 export function chunk(id: string, model: string, delta: Record<string, unknown>, finish: string | null = null): string {
   return `data: ${JSON.stringify({
