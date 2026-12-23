@@ -13,6 +13,7 @@
 // • המפתח של ElevenLabs צריך הרשאת ElevenAgents. מפתח להקראה בלבד = ‏401 כאן.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { adminAlertDbFor, notifyPlatformAdminsOnce } from "../_shared/admin-alert.ts";
+import { uuidOr } from "../_shared/agent-deep-link.ts";
 import { israelStartIso } from "../_shared/il-time.ts";
 import { newInviteToken } from "../_shared/invite-token.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
@@ -75,6 +76,8 @@ Deno.serve(async (req: Request) => {
 
   const body = await req.json().catch(() => ({}));
   const callId = String(body?.call_id || "");
+
+  if ((body?.action === "end" || body?.action === "items") && !uuidOr(callId)) return json({ error: "invalid_body" }, 400);
 
   // סיום וכרטיסים לפני המתג והמסלול: שיחה פתוחה נסגרת גם אם המתג כבה באמצע
   if (body?.action === "end") {

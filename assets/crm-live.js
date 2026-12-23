@@ -300,8 +300,9 @@
     me.items = items.length;
     const box = $('lvItems');
     box.innerHTML = items.slice().reverse().map(i => {
-      if (!/^https:\/\//.test(i.url)) return '';
-      const u = new URL(i.url);
+      let u;
+      try { u = new URL(i.url); } catch(_){ return ''; }   // כרטיס פגום אחד לא מפיל את השאר
+      if (u.protocol !== 'https:') return '';
       const crm = u.hostname.replace(/^www\./, '') === 'shuknadlan.co.il' && u.pathname === '/crm' && u.searchParams.has('goto');
       return '<a href="' + escapeHtml(i.url) + '"' + (crm ? ' data-crm' : ' target="_blank" rel="noopener"') + '><span>'
         + escapeHtml(i.title) + '</span><b>' + escapeHtml(i.label) + '</b></a>';
