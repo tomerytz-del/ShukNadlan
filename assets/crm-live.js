@@ -327,22 +327,23 @@
     };
   }
   /* מד אחד לכל השיחה, על המיקרופון שלנו ולא על מה שה-SDK שומע. ‏peak: השיא מאז המדידה הקודמת.
-     ‏loud: מילישניות של דיבור. ‏level: עכשיו, לגלים. ‏node: הקול שיוצא לגבריאלה (uplink). */
+     ‏loud: מילישניות של דיבור רצוף. ‏level: עכשיו, לגלים. ‏node: הקול שיוצא לגבריאלה (uplink). */
   function meter(me){
     try {
       const ctx = new window.AudioContext(), an = ctx.createAnalyser(), buf = new Float32Array(an.fftSize);
-      const m = me.meter = { ctx, an, src: null, peak: 0, loud: 0, level: 0, node: null, timer: 0 };
+      const m = me.meter = { ctx, an, src: null, peak: 0, loud: 0, quiet: 0, level: 0, node: null, timer: 0 };
       ctx.resume().catch(() => {});
       m.timer = setInterval(() => {
         an.getFloatTimeDomainData(buf);
         const p = buf.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
         m.peak = Math.max(m.peak, p);
         m.level = p;
-        if (p > .02 && !me.muted && me.state !== 'speaking') m.loud += 50;
+        if (p > .02 && !me.muted && me.state !== 'speaking'){ m.loud += 50; m.quiet = 0; }
+        else if ((m.quiet += 50) > 150) m.loud = 0;   // הפסקה בין הברות אינה שקט; נקישות נפרדות אינן דיבור
       }, 50);
-      m.ready = ctx.audioWorklet.addModule('/assets/live-mic-worklet.js').catch(err => console.warn('live worklet', err));
+      m.ready = Promise.resolve().then(() => ctx.audioWorklet.addModule('/assets/live-mic-worklet.js')).catch(err => console.warn('live worklet', err));
       ctx.onstatechange = () => { if (!me.over && ctx.state !== 'running') ctx.resume().catch(() => {}); };   // שיחת טלפון שנכנסה עצרה אותו
-    } catch(_){ me.meter = null; }   // תקלה במד אינה מיקרופון מת
+    } catch(_){ closeMeter(me); }   // תקלה במד אינה מיקרופון מת
   }
   function listen(me){
     const m = me.meter;
@@ -353,8 +354,9 @@
       m.peak = m.loud = 0;
     } catch(_){ closeMeter(me); }   // Firefox זורק על קצב דגימה שונה. השיחה עצמה תקינה
   }
+  const flowing = me => Date.now() - me.sentAt < 400;   // הקול שלנו יוצא עכשיו (מנה כל 25ms)
   /* הקול מהמד ישר ל-ElevenLabs, בחיבור של ה-SDK. מה שהוא עצמו שולח נחסם כל עוד שלנו זורם: שני
-     מקורות יחד הם דיבור מקוטע. נעצר אצלנו (או שהדפדפן לא תומך)? אחרי שנייה הוא ממשיך לבד. */
+     מקורות יחד הם דיבור מקוטע. נעצר אצלנו (או שהדפדפן לא תומך)? אחרי 400ms הוא ממשיך לבד. */
   async function uplink(me){
     const m = me.meter, link = me.conv.connection, format = link && link.inputFormat;
     if (!m || !format || format.format !== 'pcm') return;
@@ -363,7 +365,7 @@
       if (me.over || me.meter !== m) return;
       const node = m.node = new AudioWorkletNode(m.ctx, 'live-mic', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit', processorOptions: { rate: format.sampleRate } });
       const send = link.sendMessage.bind(link);
-      link.sendMessage = msg => { if (!msg.user_audio_chunk || Date.now() - me.sentAt > 1000) send(msg); };
+      link.sendMessage = msg => { if (!msg.user_audio_chunk || !flowing(me)) send(msg); };
       node.port.onmessage = ({ data }) => {
         if (me.over) return;
         me.sentAt = Date.now();
@@ -497,11 +499,11 @@
     const shape = [.55, 1, .7, .95, .5];
     const step = () => {
       if (me.over || call !== me){ bars.forEach(b => { b.style.transform = ''; }); return; }
-      const ours = me.meter && Date.now() - me.sentAt < 1000;   // רק מה שבאמת יוצא: בלעדיו ה-SDK שולח, והוא זה שלא שומע
+      const ours = me.meter && flowing(me);   // רק מה שבאמת יוצא: בלעדיו ה-SDK שולח, והוא זה שלא שומע
       const heard = me.muted || (me.mic === 'ok' && me.state !== 'listening') ? 0 : ours ? me.meter.level : me.conv.getInputVolume();
       me.vol = Math.max(me.vol, heard);
-      // מהמד שלנו צריך דיבור רצוף, ולא נקישה על הטלפון או הד של גבריאלה. הסולם של ה-SDK אחר
-      if (me.mic !== 'ok' && (ours ? me.meter.loud >= 300 : heard > .01)){
+      // משפט שתומלל הוא הוכחה. מהמד שלנו צריך דיבור רצוף, ולא נקישה על הטלפון או הד של גבריאלה. הסולם של ה-SDK אחר
+      if (me.mic !== 'ok' && (me.asr || (ours ? me.meter.loud >= 300 : heard > .01))){
         if (me.mic) me.heard.push('fixed=' + me.heals);
         me.mic = 'ok';
         paintState();

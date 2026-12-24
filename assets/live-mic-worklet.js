@@ -1,12 +1,12 @@
 /* הקול של השיחה החיה (assets/crm-live.js): מהקצב של המכשיר לקצב ש-ElevenLabs מבקשת, PCM של 16 ביט.
    מסנן לפני הדילול: בלעדיו תדרים מעל 8kHz ("ס", "ש") מתקפלים לתוך הדיבור ופוגעים בתמלול. */
-const HALF = 8, PHASES = 32;   // דגימות פלט לכל צד, וחלקי דגימה בטבלה
+const HALF = 24, PHASES = 32;   // דגימות פלט לכל צד, וחלקי דגימה בטבלה
 
 class LiveMic extends AudioWorkletProcessor {
   constructor({ processorOptions: { rate } }){
     super();
     this.step = sampleRate / rate;
-    const cut = Math.min(1, 1 / this.step) * .92;
+    const cut = Math.min(1, 1 / this.step) * .96;
     this.reach = Math.ceil(HALF * Math.max(1, this.step));
     this.table = Array.from({ length: PHASES }, (_, p) => {
       const taps = Float32Array.from({ length: this.reach * 2 }, (_, i) => {
