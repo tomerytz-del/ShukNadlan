@@ -458,6 +458,8 @@ async function openHome(){
       var hints={apartment_sqm:parseFloat($('nArea').value)||null,rooms:parseFloat($('nRooms').value)||null};
       var req={action:'create',owner_kind:kind(),name:$('nName').value.trim(),image_base64:b64,hints:hints};
       if(vector)req.vector=vector;
+      /* הקירות נמדדים מאותה תמונה שנשלחת (plan-pixels.js). כל כשל כאן הוא "בלי מדידה": התוכנית נקראת כמו קודם */
+      try{var px=await PlanPixels.fromBlob(file);if(px)req.pixels=px}catch(e){}
       if(floorBase){req.floor_of=floorBase.id;req.floor_label=$('nFloor').value.trim()}
       var d=await callFn(req);
       location.href=tourUrl(d.model_id,true);

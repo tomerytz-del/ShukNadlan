@@ -6,6 +6,9 @@ import {
 } from "../supabase/functions/_shared/plan-model.ts";
 import { parsePlanVector, snapEnd, vectorWalls, type PlanVector } from "../supabase/functions/_shared/plan-vector.ts";
 
+import { modelFromPixels, parsePlanPixels, scaleFromDims } from "../supabase/functions/_shared/plan-pixels.ts";
+import { readFileSync } from "node:fs";
+
 let passed = 0;
 function test(name: string, fn: () => void) {
   try { fn(); passed++; } catch (e) { console.error(`✗ ${name}`); throw e; }
@@ -549,6 +552,84 @@ test("buildModel: ח.כביסה הוא חדר סגור גם כשהמודל אמ�
       assert.ok(r.id.startsWith("service") && r.nc && r.svc, `${name} (${kind}): פתוחה`);
     }
   }
+});
+
+// ---- קירות מהפיקסלים: דירת 4 חדרים אמיתית. הקריאה האוטומטית של 28.11.2026 (סריקה מוסטת 8 פיקסלים), המדידה מהדפדפן, ומודל שתוקן ביד ----
+const planSet = (f: string) => JSON.parse(readFileSync(new URL(`./plan_set/${f}`, import.meta.url), "utf8"));
+type AnyWall = { t: string; h?: number; v?: number; a: number; b: number; o?: [string, number, number][] };
+const apt4 = () => {
+  const auto = planSet("apt4.auto.json"), W4 = 1080, H4 = 749, X = (v: number) => v / W4 * 1000, Y = (v: number) => (v - 8) / H4 * 1000;
+  const seg = (w: AnyWall, a: number, b: number) => w.h !== undefined ? { x1: X(a), y1: Y(w.h), x2: X(b), y2: Y(w.h) } : { x1: X(w.v!), y1: Y(a), x2: X(w.v!), y2: Y(b) };
+  const raw = {
+    rooms: auto.rooms.map((r: { id: string; name: string; r: number[][] }) => ({ kind: r.id.replace(/\d+$/, ""), name: r.name, x1: X(r.r[0][0]), y1: Y(r.r[0][1]), x2: X(r.r[0][2]), y2: Y(r.r[0][3]) })),
+    walls: auto.walls.map((w: AnyWall) => ({
+      kind: { ext: "exterior", int: "interior", rail: "railing" }[w.t], ...seg(w, w.a, w.b),
+      openings: (w.o ?? []).map((o) => ({ kind: { d: "door", w: "window", s: "sliding" }[o[0]], ...seg(w, o[1], o[2]) })),
+    })),
+    // הקריאה של אז לא שמרה את דלת הכניסה בנפרד: כאן היא במקומה בתוכנית
+    entrance: { x1: 587 / W4 * 1000, y1: 353 / H4 * 1000, x2: 641 / W4 * 1000, y2: 353 / H4 * 1000 },
+  };
+  return { raw: raw as Record<string, unknown>, W4, H4, px: parsePlanPixels(planSet("apt4.pixels.json"), W4, H4)! };
+};
+/** איזה חלק מאורך הקירות של A יושב על קיר של B, עד 8 פיקסלים */
+const onWalls = (A: AnyWall[], B: AnyWall[]) => {
+  let hit = 0, all = 0;
+  for (const w of A) for (let x = w.a; w.t !== "rail" && x <= w.b; x += 4) {
+    all++;
+    if (B.some((q) => q.t !== "rail" && (q.h !== undefined) === (w.h !== undefined) && Math.abs((q.h ?? q.v!) - (w.h ?? w.v!)) <= 8 && x >= q.a - 8 && x <= q.b + 8)) hit++;
+  }
+  return hit / all;
+};
+const windows = (ws: AnyWall[]) => ws.flatMap((w) => (w.o ?? []).filter((o) => o[0] !== "d")).length;
+
+test("קירות מהפיקסלים: דירה אמיתית מתקרבת למודל שתוקן ביד, מול הקריאה לבדה", () => {
+  const { raw, W4, H4, px } = apt4(), t = planSet("apt4.truth.json"), truth = (t.model ?? t).walls as AnyWall[];
+  const alone = buildModel(raw, W4, H4).model.walls as AnyWall[], full = buildModel(raw, W4, H4, null, null, px);
+  const got = full.model.walls as AnyWall[];
+  assert.ok(full.settings.pixels?.used && isPlanModel(full.model));
+  assert.ok(onWalls(truth, alone) < 0.75, "בלי מדידה חסרים קירות");
+  assert.ok(onWalls(truth, got) >= 0.9 && onWalls(got, truth) >= 0.9, `${onWalls(truth, got)} / ${onWalls(got, truth)}`);
+  assert.ok(windows(alone) <= 3 && windows(got) === windows(truth), `${windows(alone)} / ${windows(got)}`);
+  // החדרים שנקראו נשארו, בשמם
+  for (const r of raw.rooms as { name: string }[]) assert.ok(full.model.rooms.some((x) => x.name === r.name), r.name);
+});
+
+test("קירות מהפיקסלים: מספיקים גם כשהמודל לא קרא אף קיר, ובלעדיהם זו עדיין שגיאה", () => {
+  const { raw, W4, H4, px } = apt4();
+  raw.walls = [];
+  assert.throws(() => buildModel(raw, W4, H4), PlanReadError);
+  assert.ok(buildModel(raw, W4, H4, null, null, px).model.walls.length > 20);
+});
+
+test("קירות מהפיקסלים: מדידה שאינה של התוכנית הזו לא משנה את הקריאה", () => {
+  const { raw, W4, H4, px } = apt4();
+  const far = { ...px, walls: px.walls.map((w) => ({ ...w, c: w.c * 0.1, a: w.a * 0.1, b: w.b * 0.1 })) };
+  const m = buildModel(raw, W4, H4, null, null, far);
+  assert.equal(m.settings.pixels?.used, false);
+  assert.deepEqual(m.model, buildModel(raw, W4, H4).model);
+});
+
+test("parsePlanPixels: קלט לא אמין הוא null, ופס פגום נזרק לבדו", () => {
+  const walls = Array.from({ length: 6 }, (_, i) => [i % 2, 100 + i * 50, 100, 600, 10]);
+  const ok = { w: 1000, h: 800, ext: 10, walls };
+  assert.equal(parsePlanPixels({ ...ok, walls: [...walls, [2, 1, 1, 9, 1], [0, NaN, 0, 50, 5], "x", [0, 5000, 0, 50, 5]] }, 1000, 800)!.walls.length, 6);
+  for (const bad of [null, "x", {}, { ...ok, w: 500 }, { ...ok, ext: 0 }, { ...ok, ext: 900 }, { ...ok, walls: walls.slice(1) }, { ...ok, walls: "x" }]) {
+    assert.equal(parsePlanPixels(bad, 1000, 800), null);
+  }
+});
+
+test("modelFromPixels: קלט צפוף מאוד נדחה מהר, ואינו נתקע", () => {
+  const walls = Array.from({ length: 400 }, (_, i) => ({ v: i % 2 === 1, c: 20 + i * 4.9, a: 0, b: 1900, t: 6 }));
+  const from = Date.now();
+  assert.equal(modelFromPixels({ w: 2000, h: 2000, ext: 10, walls }, [], [], [], [], 1), null);
+  assert.ok(Date.now() - from < 2000);
+});
+
+test("scaleFromDims: הערך שלפחות שלוש מידות מסכימות עליו, ומידה שגויה אינה מזיזה אותו", () => {
+  const rooms = [[0, 0, 210, 160], [220, 0, 400, 160], [0, 170, 310, 400]].map((q, i) => ({ id: `r${i}`, name: "", f: "wood" as const, r: [q as [number, number, number, number]] }));
+  const dims = [{ cm: 400, hz: true, x: 100, y: 80 }, { cm: 300, hz: false, x: 100, y: 80 }, { cm: 340, hz: true, x: 310, y: 80 }, { cm: 500, hz: true, x: 150, y: 280 }];
+  assert.equal(scaleFromDims(dims, rooms, 10, 1.8), 2);
+  assert.equal(scaleFromDims(dims.slice(0, 2), rooms, 10, 1.8), null);
 });
 
 console.log(`✓ ${passed} בדיקות של plan-model עברו`);
