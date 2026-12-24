@@ -21,6 +21,7 @@
 | קובץ | תפקיד |
 | --- | --- |
 | `supabase/migrations/20261026090000_agent_reminders.sql` | הממצאים, ההעדפות, יומן המשלוח, תנאי הקצב ותזמון ה-cron |
+| `supabase/migrations/20280605090000_reminder_wa_delivery.sql` | מזהה ההודעה ודיווח המסירה של Meta ביומן (`delivery_status`) |
 | `supabase/migrations/20261101090000_reminder_log_holds.sql` | ‏`agent_reminder_log_holds` ו-`agent_reminders_reconcile`: שורה שלא יצאה אינה חוסמת |
 | `supabase/functions/agent-reminders/index.ts` | מרכיב את ההודעה ושולח בשני הערוצים |
 | `crm.html` → "תזכורות וטיפים" | הרשימה החיה, וקישור להגדרות |
@@ -61,6 +62,25 @@
 
 והקצב נמדד לפי `created_at` ולא לפי `sent_at`, בכוונה: ערוץ שנכשל שוב ושוב
 לא אמור לייצר סבב חדש בכל שעה.
+
+#### "נשלח" אינו "הגיע" (24.12.2026)
+
+`whatsapp_status = 'sent'` אומר ש-Meta **קיבלה** את ההודעה. היא יכולה לחסום אותה
+אחר כך (‏131049 - הגבלת כמות, 131050 - הנמען/ת חסם/ה), ולכן מ-`20280605090000`
+היומן שומר גם את `wa_message_id`, ו-`record_whatsapp_status` כותבת אליו את מה
+ש-Meta מדווחת: `delivery_status` (‏sent / delivered / read / failed),
+`delivery_at` ו-`delivery_detail`. אותו מבנה כמו ב-`notification_push_log`.
+
+- `null` = לא התקבל דיווח, או שורה ישנה יותר. **לא** לספור אותו ככישלון.
+- "נקרא" חסר גם אצל מי שכיבה/תה אישורי קריאה, ולכן "הגיע" = `delivered` או `read`.
+- מדידה בלבד: כשל מסירה אינו שולח שוב ואינו משנה את הקצב.
+
+```sql
+select unnest(kinds) as kind, coalesce(delivery_status, 'לא דווח') as delivery, count(*)
+  from public.agent_reminder_log
+ where whatsapp_status = 'sent' and wa_message_id is not null
+ group by 1, 2 order by 1, 3 desc;
+```
 
 #### מה נחשב שורה שחוסמת
 
