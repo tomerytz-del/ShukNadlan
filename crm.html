@@ -1352,6 +1352,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   @keyframes ccIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
   @media(prefers-reduced-motion:no-preference){
     html:not(.a11y-nomotion) .cc-wrap:not([hidden]) :is(.cc-card,.cc-tile){animation:ccIn .18s ease-out both}
+    /* מעבר מסך או לשונית בניהול (screenEnterMotion ב-crm.js): 160ms, 4px, בלי לחסום לחיצה */
+    html:not(.a11y-nomotion) .scr-in{animation:ccIn .16s ease-out both}
+    /* מונה על לשונית שעלה בזמן שהמסך פתוח פועם פעם אחת (renderScreenTabs) */
+    html:not(.a11y-nomotion) .screen-tab-n.is-bump{display:inline-block;animation:todoPop 180ms cubic-bezier(.34,1.4,.64,1)}
   }
   .inbx-keys{font-size:.72rem;color:#5A6478;margin:0 0 4px}
   @media(hover:none){ .inbx-keys{display:none} }
@@ -1976,6 +1980,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      בשורה ובכרטיס: `.status-masked` / `.status-unlocked` לסטטוס, ו-
      `.score-pill` לציוני האיכות וההתעניינות שבחנות. */
   .tab-pill{flex-shrink:0}
+  .prop-tab-main>.tab-pill{align-self:flex-start;max-width:100%;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
   /* ‏"3 התאמות" הוא מה שגורם לפתוח את כרטיס הלקוח/ה, ולכן הוא תגית משלו
      ולא עוד פרט בשורת המשנה — שנחתכת ראשונה ברוחב טלפון. הירוק הוא בדיוק
      הירוק של תגית ההתאמות שבכרטיס (`.status-shared`): אותו נתון, אותו
@@ -6209,7 +6214,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   #lvTime:not(:empty)+#lvSub:not(:empty)::before{content:"· "}
   #lvTime.is-last{color:#9A5B00;font-weight:700}
   .lv-card .lv-wave i{transition:transform .08s linear}
-  .lv-card[data-state=connecting] .lv-wave,.lv-card[data-state=over] .lv-wave{filter:grayscale(1);opacity:.45}
+  .lv-card:is([data-state=connecting],[data-state=paused]) .lv-wave,.lv-card[data-state=over] .lv-wave{filter:grayscale(1);opacity:.45}
   [data-state=thinking] .lv-wave{animation:lvThink 1.4s ease-in-out infinite}
   @keyframes lvThink{50%{opacity:.45;transform:scale(.94)}}
   .lv-mute,.lv-end{flex-shrink:0;min-height:48px;border-radius:999px;font:inherit;font-weight:800;cursor:pointer}
@@ -7958,6 +7963,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pr-mark[aria-pressed="true"]{color:var(--nv-accent)}
   .pr-mark[aria-pressed="true"] svg{fill:currentColor}
   .tab-flag.pr-fit{background:var(--nv-ok-soft);color:var(--nv-ok)}
+  .kind-shared .pc-matched-item{min-height:44px;padding-inline:14px;font-size:.85rem}
   @media (max-width:640px){
     .pr-thumb{display:none}
     .property-tab .prop-tab-head{gap:8px;padding:10px 12px}
@@ -11168,7 +11174,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div class="acc-body">
           <p class="acc-sub">כל מה שמחכה לך, מהוותיק ביחס לזמן היעד שלו. ירוק בזמן, צהוב אחרי חצי מהזמן, אדום כשחרג. הטיפול עצמו נעשה במסך של כל סוג.</p>
           <div class="inbx-chips" id="adminInboxChips" role="group" aria-label="סינון לפי סוג"></div>
-          <p class="inbx-keys">מקלדת: J ו-K למעבר בין פריטים, Enter לפתיחה</p>
+          <p class="inbx-keys">מקלדת: J ו-K למעבר בין פריטים, Enter לפתיחה, N להודעה לכל הסוכנים, Ctrl+K לחיפוש</p>
           <div id="adminInboxList"><div class="empty-state">טוען…</div></div>
           <details class="inbx-sla" id="adminSlaBox">
             <summary>כללי זמן תגובה</summary>
