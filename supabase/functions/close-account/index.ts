@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { contactEmail } from "../_shared/contact-email.ts";
+import { loginEmail } from "../_shared/contact-email.ts";
 import { corsHeaders, json } from "../_shared/morning.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
 import { deleteAuthUser, eraseAgent } from "../_shared/account-erasure.ts";
@@ -128,7 +128,7 @@ Deno.serve(async (req: Request) => {
   if (kind === "developer") return developerFlow(supabase, developer, action, body);
   if (kind === "professional") return professionalFlow(supabase, professional, action, body);
   if (kind === "none") {
-    if (action === "preview") return json({ success: true, summary: { kind: "none", email: await contactEmail(supabase, userData.user) } });
+    if (action === "preview") return json({ success: true, summary: { kind: "none", email: loginEmail(userData.user) } });
     if (action !== "request") return json({ error: "unknown_action" }, 400);
     if (!CONFIRM_PHRASES.has(String(body?.confirm ?? ""))) return json({ error: "confirmation_mismatch" }, 400);
     await supabase.from("app_push_devices").delete().eq("user_id", userId);

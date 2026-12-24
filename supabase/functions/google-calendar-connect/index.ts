@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { contactEmail } from "../_shared/contact-email.ts";
+import { loginEmail } from "../_shared/contact-email.ts";
 import {
   authUrl,
   disconnectAgent,
@@ -94,7 +94,7 @@ Deno.serve(async (req: Request) => {
         detail: "החיבור ליומן Google הוא חלק מהיומן, שזמין במסלולים PROFESSIONAL ו-Elite.",
       }, 403);
     }
-    return json({ ok: true, url: await authUrl(member.id, member.email || await contactEmail(supabase, userData.user)) });
+    return json({ ok: true, url: await authUrl(member.id, member.email || loginEmail(userData.user)) });
   }
 
   return json({ error: "unknown_action" }, 400);

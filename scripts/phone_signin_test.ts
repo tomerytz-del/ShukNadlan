@@ -3,7 +3,7 @@
 // ‏whatsapp-webhook, ‏join-agency, ‏platform-mail, והמיגרציה).
 // node --experimental-strip-types scripts/phone_signin_test.ts
 import { readFileSync, readdirSync } from "node:fs";
-import { contactEmail } from "../supabase/functions/_shared/contact-email.ts";
+import { invoiceEmailFor, loginEmail } from "../supabase/functions/_shared/contact-email.ts";
 
 const {
   INTERNAL_EMAIL_DOMAIN, phoneSigninEmail, isInternalEmail, deviceLabel,
@@ -167,7 +167,7 @@ check("האתר: כל קוד שגיאה של account-email מקבל שורה ב-
   ["not_phone_account", "too_soon", "code_wrong", "code_expired", "code_locked", "email_in_use",
     "email_send_failed", "phone_only_account", "weak_password", "invalid_email"].every((c) => fe.includes(`'${c}'`)));
 
-// ‏contactEmail: המייל שאליו יוצאות חשבוניות והודעות חידוש
+// ‏invoiceEmailFor: יעד החשבונית. ‏loginEmail: כל השאר
 {
   let asked = 0;
   // deno-lint-ignore no-explicit-any
@@ -178,13 +178,22 @@ check("האתר: כל קוד שגיאה של account-email מקבל שורה ב-
     } }) }) }),
   });
   const phone = { id: "u1", email: phoneSigninEmail("AB") };
-  const same = await contactEmail(dbWith("card@x.co"), { id: "u1", email: "real@x.co" });
-  check("contactEmail: מייל אמיתי כמו שהוא, בלי שאילתה", same === "real@x.co" && asked === 0);
-  check("contactEmail: חשבון וואטסאפ - המייל שבכרטיס", await contactEmail(dbWith(" card@x.co "), phone) === "card@x.co");
-  check("contactEmail: בלי כרטיס, כרטיס בלי מייל או שגיאה - null",
-    await contactEmail(dbWith(null), phone) === null && await contactEmail(dbWith(""), phone) === null &&
-    await contactEmail(dbWith(null, { message: "x" }), phone) === null);
-  check("contactEmail: לעולם לא הכתובת הפנימית", await contactEmail(dbWith(phone.email), phone) === null);
+  const same = await invoiceEmailFor(dbWith("card@x.co"), { id: "u1", email: "real@x.co" });
+  check("invoiceEmailFor: מייל אמיתי כמו שהוא, בלי שאילתה", same === "real@x.co" && asked === 0);
+  check("invoiceEmailFor: חשבון וואטסאפ - המייל שבכרטיס", await invoiceEmailFor(dbWith(" card@x.co "), phone) === "card@x.co");
+  check("invoiceEmailFor: בלי כרטיס, כרטיס בלי מייל או שגיאה - null",
+    await invoiceEmailFor(dbWith(null), phone) === null && await invoiceEmailFor(dbWith(""), phone) === null &&
+    await invoiceEmailFor(dbWith(null, { message: "x" }), phone) === null);
+  check("invoiceEmailFor: לעולם לא הכתובת הפנימית", await invoiceEmailFor(dbWith(phone.email), phone) === null);
+  check("loginEmail: מייל אמיתי, או null לכתובת פנימית",
+    loginEmail({ email: "real@x.co" }) === "real@x.co" && loginEmail(phone) === null && loginEmail({}) === null);
+  for (const [f, rpc] of [["subscription-purchase", "start_subscription_order"], ["project-manage", "start_developer_plan_order"]]) {
+    const src = readFileSync(new URL(`../supabase/functions/${f}/index.ts`, import.meta.url), "utf8");
+    const guard = src.indexOf('if (autoRenew && !renewEmail) return json({ error: "renew_needs_email" }, 409);');
+    check(`${f}: חידוש אוטומטי רק עם מייל כניסה, לפני פתיחת הזמנה`,
+      guard > 0 && guard < src.indexOf(`rpc("${rpc}"`) &&
+      src.includes("const renewEmail = loginEmail(userData.user);") && src.includes("contact_email: renewEmail }"));
+  }
   const page = readFileSync(new URL("../checkout.html", import.meta.url), "utf8");
   check("checkout: אותו דומיין פנימי", page.includes("@" + INTERNAL_EMAIL_DOMAIN.replaceAll(".", "\\.") + "$"));
 }

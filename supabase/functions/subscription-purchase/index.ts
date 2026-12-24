@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { contactEmail } from "../_shared/contact-email.ts";
+import { invoiceEmailFor, loginEmail } from "../_shared/contact-email.ts";
 import {
   clientFrom,
   corsHeaders,
@@ -89,6 +89,11 @@ Deno.serve(async (req: Request) => {
     }, 503);
   }
 
+  // ‏billing-renew מוצא את הכרטיס השמור לפי המייל הזה, ולכן רק מייל הכניסה ולא זה
+  // שבכרטיס (‏_shared/contact-email.ts). חשבון שנפתח עם וואטסאפ: בלי חידוש אוטומטי.
+  const renewEmail = loginEmail(userData.user);
+  if (autoRenew && !renewEmail) return json({ error: "renew_needs_email" }, 409);
+
   const { data: started, error: startErr } = await supabase.rpc("start_subscription_order", {
     p_agent_id: agent.id,
     p_tier: tier,
@@ -99,10 +104,9 @@ Deno.serve(async (req: Request) => {
 
   const orderId = started.order_id as string;
   const amount = Number(started.amount);
-  const payerEmail = await contactEmail(supabase, userData.user);
 
   await supabase.from("subscription_orders")
-    .update({ auto_renew: autoRenew, contact_email: payerEmail })
+    .update({ auto_renew: autoRenew, contact_email: renewEmail })
     .eq("id", orderId);
 
   const label = TIER_LABELS[tier] ?? tier;
@@ -113,7 +117,7 @@ Deno.serve(async (req: Request) => {
     amount,
     description: `מנוי ${label} - חודש${autoRenew ? ", מתחדש חודשית" : ""} - שוק נדל"ן`,
     ...clientFrom(body, agent.display_name),
-    clientEmail: payerEmail,
+    clientEmail: renewEmail ?? await invoiceEmailFor(supabase, userData.user),
     successUrl: `${siteBaseUrl}/crm?subscription=success&order_id=${orderId}`,
     failureUrl: `${siteBaseUrl}/crm?subscription=failure&order_id=${orderId}`,
     notifyUrl,

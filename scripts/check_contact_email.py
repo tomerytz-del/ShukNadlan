@@ -3,7 +3,8 @@
 
 `user.email` הוא מזהה כניסה: בחשבון שנפתח עם וואטסאפ זו כתובת פנימית בלי תיבת
 דואר (docs/phone-login-proposal.md). חשבונית או הודעת חיוב אליה פשוט לא יגיעו,
-בלי שגיאה. הדרך הנכונה: `contactEmail(db, user)` מ-_shared/contact-email.ts.
+בלי שגיאה. הדרך הנכונה: `loginEmail(user)`, ולחשבונית `invoiceEmailFor(db, user)`,
+שתיהן מ-_shared/contact-email.ts.
 
 קובץ שבאמת צריך את מזהה הכניסה נרשם ב-IDENTITY עם הסיבה.
 """
@@ -47,7 +48,7 @@ def main() -> int:
     if bad:
         print("✗ user.email נקרא ככתובת קשר:")
         print("\n".join("  " + b for b in bad))
-        print("  כתבו await contactEmail(supabase, user) מ-_shared/contact-email.ts,")
+        print("  כתבו loginEmail(user), ולחשבונית await invoiceEmailFor(supabase, user) (_shared/contact-email.ts),")
         print("  או הוסיפו את הקובץ ל-IDENTITY אם הוא באמת צריך את מזהה הכניסה.")
         return 1
     stale = set(IDENTITY) - seen

@@ -1,25 +1,34 @@
 import { isInternalEmail } from "./phone-signin.ts";
 
 // ============================================================================
-// המייל שאליו כותבים לבעל/ת החשבון: חשבוניות, חידוש מנוי, רמז ל-Google.
-//
 // ‏`user.email` הוא **מזהה כניסה**. בחשבון שנפתח עם וואטסאפ זו כתובת פנימית בלי
-// תיבת דואר, ולכן שם לוקחים את המייל שבכרטיס הסוכן/ת - אותו מייל שאליו יוצאות
-// התזכורות. בלעדיו חשבונית לא הייתה נשלחת, וחידוש מנוי לא היה מוצא את הכרטיס
-// השמור (‏billing-renew מחפש אותו לפי המייל). ‏scripts/check_contact_email.py.
+// תיבת דואר, ולכן לא קוראים אותו ישירות (‏scripts/check_contact_email.py):
 //
-// ‏db הוא לקוח service_role. שאילתה נוספת רק לחשבון כזה.
+//   loginEmail   - המייל של בעל/ת החשבון, או null. לכל דבר שנשמר, מוצג או מזהה.
+//   invoiceEmailFor - לאן לשלוח חשבונית. לחשבון כזה: המייל שבכרטיס הסוכן/ת.
+//
+// **המייל שבכרטיס אינו מאומת** (המנהל/ת הקליד/ה אותו, והסוכן/ת יכול/ה לערוך), ולכן
+// הוא **רק** יעד לחשבונית. ‏billing-renew מחפש לפי contact_email כרטיס אשראי שמור:
+// כתובת של אדם אחר שם הייתה מחייבת את הכרטיס שלו/ה (‏/code-review, 24.12.2026).
 // ============================================================================
 
-export async function contactEmail(
+type LoginUser = { id: string; email?: string | null };
+
+export function loginEmail(user: Pick<LoginUser, "email">): string | null {
+  return user.email && !isInternalEmail(user.email) ? user.email : null;
+}
+
+export async function invoiceEmailFor(
+  // לקוח service_role. שאילתה נוספת רק לחשבון שנפתח עם וואטסאפ.
   // deno-lint-ignore no-explicit-any
   db: any,
-  user: { id: string; email?: string | null },
+  user: LoginUser,
 ): Promise<string | null> {
-  if (!isInternalEmail(user.email)) return user.email || null;
+  const login = loginEmail(user);
+  if (login) return login;
   const { data, error } = await db.from("agency_members")
     .select("email").eq("user_id", user.id).maybeSingle();
-  if (error) console.error("contactEmail: card lookup failed", user.id, error.message);
-  const card = String(data?.email ?? "").trim();
-  return card && !isInternalEmail(card) ? card : null;
+  // בלי כתובת התשלום ממשיך והחשבונית נשמרת במורנינג, רק לא נשלחת במייל
+  if (error) console.error("invoiceEmailFor: card lookup failed", user.id, error.message);
+  return loginEmail({ email: String(data?.email ?? "").trim() });
 }

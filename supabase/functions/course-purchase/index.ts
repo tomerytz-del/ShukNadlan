@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { contactEmail } from "../_shared/contact-email.ts";
+import { invoiceEmailFor, loginEmail } from "../_shared/contact-email.ts";
 import {
   clientFrom,
   corsHeaders,
@@ -111,7 +111,7 @@ Deno.serve(async (req: Request) => {
   // סוג ההזמנה: ברירת המחדל היא הקורס המלא. ההארכה (₪99) נבדקת במסד לפי זכאות
   // (start_course_order → course_extension_check), לא כאן.
   const kind = body?.kind === "extension" ? "extension" : "full";
-  const buyerEmail = await contactEmail(supabase, user);
+  const buyerEmail = loginEmail(user);
   let { data: started, error: startErr } = await supabase.rpc("start_course_order", {
     p_user_id: user.id,
     p_email: buyerEmail,
@@ -147,7 +147,7 @@ Deno.serve(async (req: Request) => {
     // maxPayments, ולכן המספר נשלח כפי שנבחר ולא כתקרה. ללא ריבית ללקוח/ה (תומר סופג).
     maxPayments: Number(body?.payments) === 3 ? 3 : 1,
     ...client,
-    clientEmail: buyerEmail,
+    clientEmail: buyerEmail ?? await invoiceEmailFor(supabase, user),
     successUrl: `${siteBaseUrl}/learn?order=success&order_id=${orderId}`,
     failureUrl: `${siteBaseUrl}/learn?order=failure&order_id=${orderId}`,
     notifyUrl,
