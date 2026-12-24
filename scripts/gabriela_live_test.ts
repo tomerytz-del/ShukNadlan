@@ -66,11 +66,11 @@ for (const [, t] of tools.matchAll(/"([a-z_]+)"/g)) {
 }
 // 24.12.2026: ארבע מחמש בקשות היו להוסיף משהו, ובכולן היא סירבה
 const crmJs = readFileSync("assets/crm.js", "utf8");
-const goto_ = crmJs.slice(crmJs.indexOf("function handleGotoParam("), crmJs.indexOf("function openStoredActionPath("));
+const goto_ = crmJs.slice(crmJs.indexOf("function handleGotoParam("), crmJs.indexOf("function openBlankForm("));
 // deno-lint-ignore no-explicit-any
 for (const f of (OPEN_FORM_TOOL.input_schema.properties as any).form.enum as string[]) {
   const q = new URL(formCard(f, "https://shuknadlan.co.il")!.url).searchParams;
-  eq(`הטופס ${f} מטופל ב-CRM`, new RegExp(`raw === '${q.get("goto")}' && \\(?(?:focus === '\\w+' \\|\\| )?focus === '${q.get("focus")}'`).test(goto_), true);
+  eq(`הטופס ${f} מטופל ב-CRM`, goto_.split("\n").some((l) => l.includes(`raw === '${q.get("goto")}'`) && l.includes(`focus === '${q.get("focus")}'`) && l.includes("openBlankForm(")), true);
 }
 eq("טופס שאינו ברשימה", [formCard("x", ""), formCard("constructor", "")], [null, null]);
 eq("הטוקן לפני הכול", src.indexOf("timingSafeEqual(await") < src.indexOf("req.json()"), true);

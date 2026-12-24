@@ -259,6 +259,7 @@ export function ctaLabel(url: string): string {
   if (url.includes("filter=stale")) return "🕒 נכסים ישנים";
   if (url.includes("filter=no_video")) return "🎬 בלי סרטון";
   if (url.includes("filter=no_house")) return "🏠 בלי מספר בית";
+  if (url.includes("accClients") && url.includes("focus=new")) return "➕ לקוח/ה חדש/ה";
   if (url.includes("focus=new")) return "➕ נכס חדש";
   if (url.includes("tab=demand")) return "📣 לביקוש הפתוח";
   if (url.includes("accLeads") && !/[?&]lead=/.test(url)) return "👈 ללידים";

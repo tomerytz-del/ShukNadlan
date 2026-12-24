@@ -365,8 +365,7 @@
     const label = t ? t.label : '';
     // השם מגיע בשפת המכשיר. ‏earpiece לפני headset: "Headset earpiece" באנדרואיד הוא הטלפון עצמו
     const kind = !t ? 'none' : !label ? 'unnamed' : (KINDS.find(([, re]) => re.test(label)) || [/[א-ת]/.test(label) ? 'other-he' : 'other'])[0];
-    const ua = navigator.userAgent;
-    return ['kind=' + kind, 'os=' + (/android/i.test(ua) ? 'android' : /iphone|ipad/i.test(ua) ? 'ios' : 'desktop'), ...(t && t.muted ? ['muted=1'] : []), ...me.heard].join(' ');
+    return ['kind=' + kind, 'os=' + (IS_ANDROID ? 'android' : /iphone|ipad/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'ios' : 'desktop'), ...(t && t.muted ? ['muted=1'] : []), ...me.heard].join(' ');
   }
 
   const FAIL = {

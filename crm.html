@@ -6223,16 +6223,17 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   body>.lv-card{position:fixed;z-index:210;inset-inline:8px;bottom:calc(86px + var(--sa-bottom));margin:0;box-shadow:0 8px 24px rgba(14,26,51,.22)}
   @media(max-width:1023.98px){.lv-float .toast{top:calc(84px + env(safe-area-inset-top,0px));bottom:auto}   /* הכרטיס משתנה בגובה, והודעה למטה כיסתה את "סיום" */}
   .lv-on [data-coach-mic]{display:none}
+  @media(max-width:1023.98px){.lv-float .cf-footer{position:static}}   /* השמירה בסוף הטופס, ולא מתחת לכרטיס */
   /* טופס הנכס בנייד מכסה את כל המסך: השיחה היא פס מעליו, אחרת המיקרופון פתוח בלי "סיום" */
   @media(max-width:1023px){
     html.pf-sheet-open body>.lv-card{z-index:251;inset:0 0 auto;border-width:0 0 1px;border-radius:0;box-shadow:none;padding-top:var(--sa-top,0px)}
-    html.pf-sheet-open body>.lv-card :is(.lv-box,.lv-acts){display:none}
-    html.pf-sheet-open body>.lv-card .lv-row{height:64px;overflow:hidden}
+    html.pf-sheet-open body>.lv-card .lv-box{display:none}
+    html.pf-sheet-open body>.lv-card:not([data-state=over]) .lv-row{height:64px;overflow:hidden}
     html.pf-sheet-open.lv-float #addPropertyForm{top:calc(65px + var(--sa-top,0px));padding-top:0}
   }
   @media(min-width:1024px){
     body>.lv-card{inset-inline:auto 24px;bottom:24px;width:380px}
-    .lv-float .pf-footer{padding-inline-end:360px}   /* הכרטיס בפינה כיסה את "ביטול" */
+    .lv-float :is(.pf-footer,.cf-footer){padding-inline-end:376px}   /* הכרטיס בפינה כיסה את "ביטול" ואת השמירה */
   }
   @media(prefers-reduced-motion:reduce){.hm-live:active{transform:none}[data-state=thinking] .lv-wave{animation:none}}
   /* ---------- התפריט בתצוגת הסוכן/ת ----------
