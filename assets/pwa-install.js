@@ -898,7 +898,7 @@
       if (params.get('pwa') !== 'chrome') return false;
       params['delete']('pwa');
       var rest = params.toString();
-      history.replaceState(history.state, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+      history.replaceState(history.state, '', '/' + String(location.pathname || '/').replace(/^\/+/, '') + (rest ? '?' + rest : '') + location.hash);
       return true;
     } catch (e) { return false; }
   })();

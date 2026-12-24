@@ -330,7 +330,7 @@ async function notifyAgent(
           type: "button",
           sub_type: "url",
           index: "0",
-          parameters: [{ type: "text", text: suffix || withClick("/crm?goto=accClients", "call") }],
+          parameters: [{ type: "text", text: (suffix || withClick("/crm?goto=accClients", "call")).replace(/^\//, "") }],
         },
       ],
     },

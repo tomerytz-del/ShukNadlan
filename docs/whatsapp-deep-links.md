@@ -20,6 +20,22 @@
 השכונות נשארות רק ל-`accPrefs`, שם הטופס מצייר אותן. כניסת Google שומרת
 את `goto`, `wc` ו-`wt` ב-`auth-return`, כמו כל יעד אחר.
 
+**אותו כפתור נפתח גם מ-`//crm`.** הבסיס המתועד של
+`WHATSAPP_NOTIFY_TEMPLATE` הוא `https://shuknadlan.co.il/` עם לוכסן
+בסוף (`docs/whatsapp-setup.md`). סיומת `/crm?goto=accNotifPrefs` יוצרת
+`https://shuknadlan.co.il//crm?...`. האתר מגיש את הדף, אבל
+`location.pathname` נשאר `//crm`, ו-`history.replaceState` עם הנתיב
+הזה נקרא כמארח `crm` וזורק `SecurityError`. `handleGotoParam` ניקה את
+הכתובת לפני ה-`try`, ולכן היעד לא נפתח, שאר `loadDashboard` לא רץ,
+ו-`route_ms` נשאר ריק. זה תואם את `deeplink_timings` מ-7.12.2026:
+נטישה עם `auth_ms` בלי ניתוב. תיקון השכונות ב-#1536 לא נגע בזה.
+הודעות שכבר נמסרו ממשיכות לפתוח `//crm`, ולכן הדף מקפל לוכסן כפול
+בהתחלה, שומר query ו-hash, ואינו יוצא מהאתר. סיומת חדשה של תבנית
+ההתראות יורדת בלי לוכסן מוביל, כמו תקציר הלידים ו-`NOTIFY_BUTTON`.
+בסיס `WHATSAPP_REMINDER_TEMPLATE` לא נקרא ממטא ואין לו אותה ראיה
+בריפו, ולכן הסיומת של התזכורות לא השתנתה. הדף עובד גם אם התזכורת
+עדיין פותחת `//crm`.
+
 **יעד שאינו ב-`gotoTargetReady` מחכה לכל `loadDashboard`.** כך היה הפעמון עד
 3.11.2026: תקציר הלידים (‏`lead_digest`) פתח אותו 27 שניות אחרי הכניסה אצל
 מנהל/ת שהוא/היא גם מנהל/ת פלטפורמה ויועצ/ת משכנתאות (‏`deeplink_timings`,

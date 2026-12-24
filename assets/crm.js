@@ -1182,6 +1182,15 @@ function clearNewAgencyIntent(){
 }
 readNewAgencyIntent();
 
+/* ‏//crm נשאר ב-location.pathname. מחרוזת שמתחילה ב-// היא כתובת למארח אחר,
+   ו-replaceState עליה זורק SecurityError. נתיב לכתיבה לכתובת הוא תמיד לוכסן אחד. */
+function crmSafePath(pathname){
+  return '/' + String(pathname == null ? (location.pathname || '/') : pathname).replace(/^\/+/, '');
+}
+function crmAuthRedirect(){
+  return window.location.origin + crmSafePath();
+}
+
 function cleanAuthParamsFromUrl(){
   // ‏history.state ולא null: הרשומה עשויה להיות הזקיף של exit-guard.js
   if (!window.history || !window.history.replaceState) return;
@@ -1194,8 +1203,10 @@ function cleanAuthParamsFromUrl(){
   }
   if (!dropHash && !dropped) return;
   const search = query.toString();
-  history.replaceState(history.state, '',
-    window.location.pathname + (search ? '?' + search : '') + (dropHash ? '' : window.location.hash));
+  try {
+    history.replaceState(history.state, '',
+      crmSafePath() + (search ? '?' + search : '') + (dropHash ? '' : window.location.hash));
+  } catch (_) { /* ניקוי הכתובת לא עוצר את הכניסה */ }
 }
 
 // קריאת שגיאת OAuth מהכתובת. נעשית בטעינה, לפני שהכתובת מנוקה.
@@ -1246,7 +1257,7 @@ async function googleRedirect(){
     provider: 'google',
     // select_account: בלי זה Google נכנסת בשקט עם החשבון שכבר מחובר בדפדפן,
     // ומי שצריך/ה חשבון אחר אינו/ה יכול/ה לבחור בו. docs/google-login.md
-    options: { redirectTo: window.location.origin + window.location.pathname, queryParams: { prompt: 'select_account' } }
+    options: { redirectTo: crmAuthRedirect(), queryParams: { prompt: 'select_account' } }
   });
   return error;
 }
@@ -1327,7 +1338,7 @@ document.getElementById('resendConfirmBtn').addEventListener('click', async ()=>
   try{
     const { error } = await sb.auth.resend({
       type: 'signup', email,
-      options: { emailRedirectTo: window.location.origin + window.location.pathname },
+      options: { emailRedirectTo: crmAuthRedirect() },
     });
     if (error){ errEl.textContent = authErrorText(error, 'השליחה נכשלה: '); loginHelp(); return; }
     errEl.style.color = 'var(--ink)';
@@ -1353,7 +1364,7 @@ document.getElementById('forgotPasswordBtn').addEventListener('click', async ()=
   if (!email){ errEl.textContent = 'כתבו את כתובת האימייל בשדה למעלה ולחצו שוב.'; return; }
   btn.disabled = true;
   try{
-    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: crmAuthRedirect() });
     if (error){ errEl.textContent = authErrorText(error, 'השליחה נכשלה: '); loginHelp(); return; }
     errEl.style.color = 'var(--ink)';
     errEl.textContent = 'אם הכתובת רשומה, שלחנו אליה קישור לקביעת סיסמה חדשה (בדקו גם בספאם). מי שנכנס/ת עם Google אינו/ה צריך/ה סיסמה: אפשר פשוט ללחוץ על "התחברות עם Google".';
@@ -1425,7 +1436,7 @@ document.getElementById('inviteSignupBtn').addEventListener('click', async ()=>{
   try{
     const { data, error } = await sb.auth.signUp({
       email, password,
-      options: { emailRedirectTo: window.location.origin + window.location.pathname },
+      options: { emailRedirectTo: crmAuthRedirect() },
     });
     if (error){
       errEl.textContent = authErrorText(error, 'יצירת החשבון נכשלה: ');
@@ -3793,8 +3804,10 @@ function handleGotoParam(){
      'plan_city', 'plan_street', 'plan_num', 'plan_gush', 'plan_helka', 'wc', 'wt']
       .forEach(k => params.delete(k));
     const search = params.toString();
-    history.replaceState(history.state, '',
-      location.pathname + (search ? '?' + search : '') + location.hash);
+    try {
+      history.replaceState(history.state, '',
+        crmSafePath() + (search ? '?' + search : '') + location.hash);
+    } catch (_) { /* פתיחת היעד לא תלויה בניקוי הכתובת */ }
   }
 
   try {
@@ -11555,7 +11568,7 @@ async function handleTopupReturn(){
     params.delete('topup'); params.delete('topup_id');
     const search = params.toString();
     history.replaceState(history.state, '',
-      location.pathname + (search ? '?' + search : '') + location.hash);
+      crmSafePath() + (search ? '?' + search : '') + location.hash);
   }
   document.getElementById('accWallet')?.setAttribute('open', '');
   const feedback = document.getElementById('topupFeedback');
@@ -11680,7 +11693,7 @@ async function handleSubscriptionReturn(){
   if (window.history && window.history.replaceState){
     params.delete('subscription'); params.delete('order_id');
     const search = params.toString();
-    history.replaceState(history.state, '', location.pathname + (search ? '?' + search : '') + location.hash);
+    history.replaceState(history.state, '', crmSafePath() + (search ? '?' + search : '') + location.hash);
   }
   document.getElementById('accWallet')?.setAttribute('open', '');
   const feedback = document.getElementById('subFeedback');
@@ -30215,7 +30228,7 @@ async function handleShareParam(){
     params.delete('share');
     const search = params.toString();
     history.replaceState(history.state, '',
-      location.pathname + (search ? '?' + search : '') + location.hash);
+      crmSafePath() + (search ? '?' + search : '') + location.hash);
   }
   if (kind === 'contacts' && window.crmNeed) {
     try { await crmNeed('contacts'); } catch (e) {}
@@ -31785,7 +31798,7 @@ function consumeGcalResult(){
   if (!result) return;
   params.delete('gcal');
   const qs = params.toString();
-  history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+  history.replaceState(null, '', crmSafePath() + (qs ? '?' + qs : '') + location.hash);
   showToast(GCAL_RESULT_TEXT[result] || GCAL_RESULT_TEXT.error, 7000);
 }
 
