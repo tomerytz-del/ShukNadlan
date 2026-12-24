@@ -1983,7 +1983,7 @@ function initPins(){
   S.labels=false;if($('labels'))$('labels').checked=false;modeScene();
   rcardEl=document.createElement('div');rcardEl.className='rcard';rcardEl.hidden=true;
   rcardEl.innerHTML='<button class="rx" type="button" aria-label="סגירה">×</button><div class="rimg" role="button" tabindex="0" aria-label="הגדלת התמונה" hidden><img alt="" decoding="async"><span>הדמיה להמחשה בלבד</span><i class="rzi" aria-hidden="true"></i></div><div class="rk"></div><h3 class="rn"></h3>'+
-    '<div class="rs"><div><small>שטח</small><b class="ra"></b></div><div><small>מידות</small><b class="rd"></b></div></div>'+
+    '<div class="rs"><div><small>שטח</small><b class="ra"></b></div><div><small class="rdl">מידות</small><b class="rd"></b></div></div>'+
     '<div class="ra2"><button class="go" type="button">כניסה לחדר</button><button class="nx" type="button">החדר הבא</button></div>';
   stage.appendChild(rcardEl);
   pinsEl.addEventListener('click',function(e){var b=e.target.closest('.pin');if(b)pickPin(+b.dataset.i)});
@@ -2035,7 +2035,7 @@ function pickPin(i){
   rcardEl.hidden=false;rcardEl.querySelector('.rk').textContent='חדר '+(i+1)+' מתוך '+PINS.length;rcardEl.querySelector('.rn').textContent=o.name;
   rcardEl.querySelector('.ra').textContent=o.area.toFixed(1)+' מ"ר';rcardEl.querySelector('.rd').textContent=o.w.toFixed(1)+' × '+o.d.toFixed(1)+' מ\'';
   /* חדר שאינו מלבן: המידות הן של המלבן הגדול שבו, והשטח של כולו. בלי לומר את זה הם סותרים זה את זה */
-  rcardEl.querySelector('.rd').previousSibling.textContent=o.part?'מידות החלק הראשי':'מידות';
+  rcardEl.querySelector('.rdl').textContent=o.part?'מידות החלק הראשי':'מידות';
   [].forEach.call(pinsEl.children,function(b,k){b.setAttribute('aria-pressed',k===i)});
   sheet(false);
   /* קרוב לחדר, בלי לאבד את הזווית שהצופה בחר */

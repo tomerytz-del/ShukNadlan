@@ -432,6 +432,7 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
     any += ar;
     if (k === claim[c]) both += k === OUT ? 0 : ar;
   });
+  if (!any) return null;   // אין שום שטח להשוות אליו
   const fit = both / any;
 
   // ---- קירות: בכל גבול בין שני בעלים ----

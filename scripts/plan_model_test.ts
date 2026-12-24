@@ -629,6 +629,13 @@ test("קירות מהפיקסלים: מה שנשען על החדרים ממשי�
   assert.ok(living.r.some((q) => lab[1] - 40 >= q[0] && lab[1] <= q[2] && lab[2] >= q[1] && lab[2] <= q[3]), String(lab));
 });
 
+test("קירות מהפיקסלים: בלי אף חדר להשוות אליו חוזרים לקריאה, ולא לציון שאינו מספר", () => {
+  const { px } = apt4();
+  assert.equal(modelFromPixels(px, [], [], [], [], 2), null);
+  const only = modelFromPixels(px, [{ id: "balcony1", name: "מרפסת", f: "wood", bal: true, r: [[5000, 5000, 5100, 5100]] }] as never, [], [], [], 2);
+  assert.ok(only === null || Number.isFinite(only.info.fit), String(only?.info.fit));
+});
+
 test("קירות מהפיקסלים: מספיקים גם כשהמודל לא קרא אף קיר, ובלעדיהם זו עדיין שגיאה", () => {
   const { raw, W4, H4, px } = apt4();
   raw.walls = [];
