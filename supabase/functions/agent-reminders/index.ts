@@ -19,7 +19,8 @@ import {
   utilityTemplateMessage,
   withClick,
 } from "../_shared/agent-deep-link.ts";
-import { type Failure, HOLD_LOOKBACK_MS, inServiceWindow, pickRoute, type Template, templatesHeld } from "./route.ts";
+import { inServiceWindow } from "../_shared/lead-alert.ts";
+import { type Failure, HOLD_LOOKBACK_MS, metaHoldActive, pickRoute, type Template } from "./route.ts";
 
 // ============================================================================
 // שרת התזכורות לסוכנים — מוציא את הודעת התזכורת המקובצת במייל ובוואטסאפ.
@@ -229,12 +230,11 @@ const WA_OPTED_OUT = 131050;
  * גופי הממצאים נבנים במסד ועשויים להכיל רווחים כפולים, ולכן הניקוי הוא על
  * המחרוזת כולה ולא רק על המפריד.
  */
-function waSummary(items: Item[], withUrls = true): string {
-  // בתבנית המאושרת הקישור בסוף הפריט: הכפתור היחיד הוא ניהול התזכורות.
-  // בתבנית UTILITY החדשה (כשהסוד מוגדר) הקישור יורד לכפתור והגוף בלי כתובת.
-  const note = withUrls ? "" : " פרטים ב-CRM.";
+function waSummary(items: Item[]): string {
+  // בלי כתובת בגוף: היא בכפתור של התבנית
+  const note = " פרטים ב-CRM.";
   return items
-    .map((it) => `• ${it.title}: ${it.body}${withUrls ? ` ${itemUrl(it)}` : ""}`)
+    .map((it) => `• ${it.title}: ${it.body}`)
     .join(" ")
     .replace(/\s*[\r\n\t]+\s*/g, " ")
     .replace(/ {4,}/g, "   ")
@@ -253,35 +253,31 @@ async function sendWhatsapp(to: string, name: string | null, items: Item[], temp
 
   let payload: Record<string, unknown>;
 
-  const reminderScreens = () => items.map((it) => ({
+  const plan = screenBundle(items.map((it) => ({
     type: it.kind,
     path: itemPath(it),
     title: it.title,
     body: it.body,
-  }));
-  const bareBody = () => stripHttpUrls(textBody(name, items, false)).slice(0, 1024);
+  })), () => null);
 
   if (template) {
     // תבנית ה-UTILITY נפתחת על היעד. באחרות הכפתור הוא "ניהול ההתראות", ובלי
     // דרך להנמיך את הקצב Meta פוסלת את התבנית. docs/whatsapp-deep-links.md
-    let path = withClick(`/crm?goto=${MANAGE_ACC}`, "notif_prefs");
-    if (template.name === WA_UTILITY) {
-      const plan = screenBundle(reminderScreens(), () => null);
-      path = plan.kind === "single" ? plan.path
-        : plan.kind === "list" || plan.kind === "buttons" ? plan.allPath
-        : `/crm?goto=${MANAGE_ACC}`;
-    }
+    const managePath = `/crm?goto=${MANAGE_ACC}`;
+    const path = template.name !== WA_UTILITY ? withClick(managePath, "notif_prefs")
+      : plan.kind === "single" ? plan.path
+      : plan.kind === "list" || plan.kind === "buttons" ? plan.allPath
+      : managePath;
     payload = utilityTemplateMessage({
       to,
       templateName: template.name,
       lang: template.lang,
       name: String(name || "").trim().split(/\s+/)[0] || "שלום",
-      summary: waSummary(items, false),
+      summary: waSummary(items),
       path,
     });
   } else {
-    const plan = screenBundle(reminderScreens(), () => null);
-    const body = bareBody();
+    const body = stripHttpUrls(textBody(name, items, false)).slice(0, 1024);
     const interactive = !containsHttpUrl(body) && plan.kind === "single"
       ? ctaMessage(to, body, plan.label, absoluteUrl(SITE_BASE, plan.path))
       // שני ממצאים = `buttons` (עד שלושה כפתורי תשובה). בלי הענף הזה התזכורת
@@ -384,7 +380,7 @@ async function loadRoutes(sb: SupabaseClient, agentIds: string[]) {
   return (agentId: string) =>
     pickRoute({
       inWindow: inServiceWindow(lastAt.get(agentId), now),
-      held: templatesHeld(failed.filter((f) => f.agent_id === agentId), now),
+      held: metaHoldActive(failed.filter((f) => f.agent_id === agentId), now),
       templates: WA_TEMPLATES,
     });
 }
@@ -434,18 +430,17 @@ Deno.serve(async (req: Request) => {
     const items = (row.items || []) as Item[];
     const channels: string[] = row.channels || [];
 
-    const asksWhatsapp = channels.includes("whatsapp") && !!row.phone_e164;
-    const route = asksWhatsapp ? routeFor(row.agent_id) : null;
+    const route = channels.includes("whatsapp") && row.phone_e164 ? routeFor(row.agent_id) : null;
     // וואטסאפ שלא יגיע יוצא במייל, גם למי שבחר/ה רק וואטסאפ
     const byEmail = route?.mode === "email";
-    const wantWhatsapp = asksWhatsapp && !byEmail;
+    const wantWhatsapp = !!route && !byEmail;
     const wantEmail = (byEmail || channels.includes("email")) && !!row.email;
 
     let emStatus = wantEmail ? "pending" : "not_requested";
     let waStatus = wantWhatsapp ? "pending" : "not_requested";
     let waId: string | null = null;
     const errors: string[] = [];
-    if (route?.mode === "email") errors.push(`whatsapp not sent: ${route.reason}`);
+    if (byEmail) errors.push(`whatsapp not sent: ${route.reason}`);
 
     if (wantEmail) {
       try {
