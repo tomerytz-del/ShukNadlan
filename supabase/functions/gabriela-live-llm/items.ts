@@ -84,6 +84,26 @@ export function knownNote(items: readonly LiveItem[]): string {
 }
 
 export type LiveAction = { tool: string; input: Record<string, unknown>; status: string; turn: number; claimed_turn: number | null; result: { ok?: boolean } | null };
+/** מה שעובר לשיחה שממשיכה שיחה שנותקה (gabriela_live_end). */
+export type LiveContext = { messages?: { role: "user" | "assistant"; content: string }[]; actions?: LiveAction[] };
+
+/** השיחה נותקה (שיחת טלפון, אפליקציה אחרת) וממשיכים. מה שחיכה ל"כן" לא נשמר מעצמו: מכינים ושואלים שוב. */
+export function resumeNote(c: LiveContext, first: boolean): string {
+  const rows = (status: string) => (c.actions || []).filter((a) => a.status === status);
+  const line = (a: LiveAction) => `${a.tool} ${JSON.stringify(a.status === "done" ? a.result : a.input).slice(0, 1500)}`;
+  const list = (title: string, all: LiveAction[]) => all.length ? `${title}\n${all.map(line).join("\n")}` : "";
+  return [
+    first
+      ? "השיחה נותקה באמצע ועכשיו ממשיכים אותה. לומר במשפט אחד איפה עצרנו, ולהמשיך משם. בלי ברכת שלום ובלי להתחיל מחדש."
+      : "",
+    // רק במשפט הראשון: אחריו הפעולה כבר הוכנה או נשמרה בשיחה החדשה
+    list("הוכן לפני הניתוק ולא אושר, ולכן לא נשמר. אם זה עדיין מה שדובר עליו: לקרוא עכשיו שוב לאותו כלי עם אותם פרטים, לסכם ולשאול:",
+      first ? rows("pending") : []),
+    list("בוצע לפני הניתוק, לא לבצע שוב:", rows("done").filter((a) => a.result?.ok !== false)),
+    list("היה באמצע ביצוע כשהשיחה נותקה. לבדוק בכלי חיפוש אם נשמר לפני שמנסים שוב:", rows("running")),
+  ].filter(Boolean).join("\n\n");
+}
+
 const KEEP = ["error", "property_id", "client_id", "agreement_id", "title", "full_name", "status", "needs_price", "item"];
 
 /** מה מחכה ל"כן" ומה כבר נשמר. ההיסטוריה היא טקסט בלבד, ותשובה שנקטעה אינה בה. */
