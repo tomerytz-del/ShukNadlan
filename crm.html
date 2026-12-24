@@ -2,6 +2,20 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="UTF-8">
+<!-- ‏//crm מגיע מכפתור תבנית שהבסיס שלה נגמר בלוכסן והסיומת מתחילה בו.
+     הנתיב נשאר //crm, ו-replaceState עם הנתיב הזה נקרא כמארח crm וזורק.
+     מקפלים ללוכסן אחד לפני שאר הסקריפטים, בלי לצאת מהאתר. -->
+<script>
+(function () {
+  var path = String(location.pathname || '');
+  if (path.indexOf('//') !== 0) return;
+  var safe = '/' + path.replace(/^\/+/, '');
+  if (!safe || safe.indexOf('//') === 0) return;
+  var next = safe + location.search + location.hash;
+  try { history.replaceState(history.state, '', next); }
+  catch (e) { try { location.replace(next); } catch (e2) {} }
+})();
+</script>
 <!-- Google Tag Manager. ב-CRM המכולה נטענת אחרי שהמסך היעד מצויר
      (shukArmTrackers מ-crm.js), כדי ש-gtm.js ומה שהוא מושך (gtag, פיקסל)
      לא יתחרו בציור הראשון. אותו מזהה, אותו dataLayer, ואותן הגדרות
