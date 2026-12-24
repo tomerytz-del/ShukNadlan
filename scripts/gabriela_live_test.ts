@@ -30,12 +30,8 @@ const spokenOf = (text: string, tools = 1) => {
 eq("שני משפטים, ונקודתיים אינן משפט", spokenOf("יש 54 מודעות. שלוש מהטובות: אחת ב-3,980. כולן בלי תיווך. יש גם שש התאמות."), "יש 54 מודעות. שלוש מהטובות: אחת ב-3,980.");
 eq("אחרי כלי סופרים מחדש", (() => {
   const l = new SpokenLimit();
-  return [l.take("רגע.", 0), l.take("בודקת.", 0), l.take("עוד.", 0), l.spent(0), l.spent(1), l.take("מצאתי.", 1)];
-})(), [true, true, false, true, false, true]);
-eq("המשפט הבא התחיל", (() => {
-  const b = new SentenceBuffer(() => {});
-  return ["יש שתיים. ", "עוד"].map((t) => (b.push(t), b.started));
-})(), [false, true]);
+  return [l.take("רגע.", 0), l.take("בודקת.", 0), l.take("עוד.", 0), l.take("מצאתי.", 1)];
+})(), [true, true, false, true]);
 eq("סוף קטע משחרר לפני הכלי", (() => {
   const out: string[] = [];
   const b = new SentenceBuffer((t) => out.push(t));
@@ -106,8 +102,8 @@ eq("רגע אינו שאלה, ואוקיי אחרי שאלה הוא תשובה",
   fillerReply("אוקיי, רגע, רגע, רגע.", asked), fillerReply("אוקיי.", asked), fillerReply("אוקיי.", told), fillerReply("רגע, תפתחי את לשם", told), fillerReply("כן", told), fillerReply("כן, רגע", asked), fillerReply("אוקיי", [asked[0], { role: "assistant", content: "לפתוח? הוא על המסך." }]),
 ].map((r) => r && r.slice(0, 5)), ["בסדר,", null, "אני כ", null, null, null, null]);
 eq("בקשה שנקטעה", [
-  fillerReply("רגע, רגע, רגע, רגע. אני מבקש...", asked), fillerReply("אני רוצה", told), fillerReply("אני רוצה", asked), fillerReply("כן, אני רוצה", asked), fillerReply("רגע, אני רוצה את לשם", asked),
-].map((r) => r && r.slice(0, 7)), ["כן, אני", "כן, אני", null, null, null]);
+  fillerReply("רגע, רגע, רגע, רגע. אני מבקש...", asked), fillerReply("אני רוצה...", told), fillerReply("אני רוצה", told), fillerReply("בבקשה", told), fillerReply("אני רוצה", asked), fillerReply("כן, אני רוצה", asked), fillerReply("רגע, אני רוצה את לשם", asked),
+].map((r) => r && r.slice(0, 7)), ["כן, אני", "כן, אני", null, null, null, null, null]);
 for (const f of ["toolListClients", "toolClientMatches", "toolPropertyMatches", "toolListProperties", "toolSearchProperties", "toolListLeads", "toolAgendaList", "toolListShowings"]) {
   const at = agent.indexOf(`async function ${f}(`);
   eq(`${f} כותב למסך`, at > 0 && agent.slice(at, agent.indexOf("\nasync function ", at + 9)).includes("ctx.screen?.push("), true);

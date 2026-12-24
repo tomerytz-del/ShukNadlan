@@ -295,7 +295,7 @@
     await wait(300);
     if (!me.over) await openMic(me, audio);
   }
-  /* בקשה של ה-SDK למיקרופון (מזהים לפי voiceIsolation, או audio: true) מקבלת עותק של שלנו.
+  /* בקשה של ה-SDK למיקרופון (voiceIsolation, או audio: true בזמן החיבור) מקבלת עותק של שלנו.
      פעם אחת ולתמיד, ולא מסביב לכל קריאה: ה-SDK פותח אותו מעצמו גם כשהרשאה משתנה באמצע. */
   let realMic = null;
   function lendMic(){
@@ -304,9 +304,14 @@
     realMic = md.getUserMedia.bind(md);
     md.getUserMedia = async want => {
       const a = want && want.audio;
-      if (!active() || !call.stream || !(a === true || (a && a.voiceIsolation))) return realMic(want);
-      const copy = call.stream.clone();
-      call.tracks.push(...copy.getTracks());
+      const me = call;
+      // הקלטה למנטור מבקשת גם היא audio: true, ואסור שתיפסק עם השיחה
+      if (!active() || !me.stream || !(a && (a.voiceIsolation || (a === true && !me.conv)))) return realMic(want);
+      // ההרשאה בוטלה ואושרה באמצע: העותק של מיקרופון שנסגר סגור גם הוא
+      if (me.stream.getAudioTracks()[0].readyState !== 'live') await reopenMic(me, SPEECH);
+      if (!me.stream) throw new DOMException('closed', 'AbortError');
+      const copy = me.stream.clone();
+      me.tracks.push(...copy.getTracks());
       return copy;
     };
   }
@@ -393,9 +398,9 @@
   }
 
   async function reviveMic(me){
-    const live = await noteMic(me, 'call', 400);
+    const live = await noteMic(me, 'call', 1500);
     if (me.over || me.mic === 'ok') return;   // התחילו לדבר בזמן הבדיקה
-    if (live === false) await reopenMic(me, SPEECH);   // המכשיר חי: מספיק עותק חדש ל-SDK
+    if (live === false) await reopenMic(me, SPEECH).catch(() => reopenMic(me, SPEECH));   // המכשיר חי: מספיק עותק חדש ל-SDK
     if (!me.over) await me.conv.changeInputDevice({ format: 'pcm', sampleRate: 16000 });
   }
 
