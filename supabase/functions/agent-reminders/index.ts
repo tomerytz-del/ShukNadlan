@@ -483,6 +483,14 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    if (waId) {
+      // לפני mark, מיד אחרי השליחה: דיווח של Meta שמגיע לפני המזהה אובד. לא
+      // קריטי, ונפרד מ-mark: הפונקציה עולה לפני המיגרציה.
+      const { error: idErr } = await sb.from("agent_reminder_log")
+        .update({ wa_message_id: waId }).eq("id", row.log_id);
+      if (idErr) console.error("wa_message_id not saved", row.log_id, idErr.message);
+    }
+
     const { error: markErr } = await sb.rpc("agent_reminders_mark", {
       p_log_id: row.log_id,
       p_email_status: emStatus,
@@ -490,13 +498,6 @@ Deno.serve(async (req: Request) => {
       p_error: errors.length ? errors.join(" | ").slice(0, 500) : null,
     });
     if (markErr) console.error("mark failed", row.log_id, markErr.message);
-    if (waId) {
-      // לא קריטי, ונפרד מ-mark: הפונקציה עולה לפני המיגרציה, ובלי העמודה רק
-      // המסירה לא תירשם.
-      const { error: idErr } = await sb.from("agent_reminder_log")
-        .update({ wa_message_id: waId }).eq("id", row.log_id);
-      if (idErr) console.error("wa_message_id not saved", row.log_id, idErr.message);
-    }
 
     if (emStatus === "sent" || waStatus === "sent") sent++;
     else failed++;
