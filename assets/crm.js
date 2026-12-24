@@ -3407,6 +3407,7 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
     }));
   }
   function clientsListP(){ return start('clientsList', () => propsP().then(() => loadClients({ topsP: clientTopEarly }))); }
+  clientsListReady = clientsListP;   // הפונקציה עצמה, לא קריאה (openMatchedClient)
   const gotoParams = new URLSearchParams(location.search);
   const gotoRaw = gotoParams.get('goto') || '';
   const gotoTab = gotoParams.get('tab') || '';
@@ -18856,13 +18857,17 @@ function buildTabRow({ key, list = 'tab', expanded, cls = '', icon = '', title,
   el.className = ('prop-tab ' + cls).trim() + (isOpen ? ' is-open' : '');
   const panelId = 'tabPanel-' + esc(list) + '-' + esc(String(key));
 
+  // ‏pill.below: מתחת לכתובת ולא לידה - טקסט באורך משתנה (שם לקוח/ה) דוחק בטלפון את הכתובת עד שנעלמת
+  const pillHtml = pill
+    ? `<span class="tab-pill ${esc(pill.cls || 'status-pill status-masked')}">${esc(pill.text)}</span>` : '';
   el.innerHTML = `
     <button type="button" class="prop-tab-head" aria-expanded="${isOpen}" aria-controls="${panelId}">
       <span class="prop-tab-main">
         <span class="prop-tab-title">${icon ? icon + ' ' : ''}${esc(title)}</span>
         <span class="prop-tab-sub">${esc(sub)}</span>
+        ${pill && pill.below ? pillHtml : ''}
       </span>
-      ${pill ? `<span class="tab-pill ${esc(pill.cls || 'status-pill status-masked')}">${esc(pill.text)}</span>` : ''}
+      ${pill && !pill.below ? pillHtml : ''}
       ${price ? `<span class="prop-tab-price">${esc(price)}${
         priceNote ? ` <span class="per">${esc(priceNote)}</span>` : ''}</span>` : ''}
       <svg class="prop-tab-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
@@ -19580,6 +19585,17 @@ function bindHeroGallery(card, images){
   card.querySelector('.pc-hero-next')?.addEventListener('click', ()=> show(1));
 }
 
+/* נכס ששותף נטען לפני קובץ הלקוחות: לחיצה מוקדמת על שם מחכה לרשימה,
+   אחרת openClientFromParam לא מוצאת את הלקוח/ה ולא קורה כלום */
+let clientsListReady = null;
+async function openMatchedClient(id){
+  gotoSection('accClients');
+  const loaded = ()=> clientRows.some(r => r.id === id);
+  if (!loaded() && clientsListReady) { try { await clientsListReady(); } catch (e) {} }
+  if (loaded()) openClientFromParam(id, 'matches');
+  else showToast('הלקוח/ה לא נמצא/ה בקובץ הלקוחות');
+}
+
 // רשימת הלקוחות המתאימים - גם ב"הנכסים שלי" וגם בנכס ששותף איתי (buildSharedCard)
 function matchedClientsBox(matched){
   const box = document.createElement('div');
@@ -19589,9 +19605,7 @@ function matchedClientsBox(matched){
       <span>${esc(c.name || 'לקוח/ה')}</span>${c.score ? `<b>${esc(String(c.score))}%</b>` : ''}</button>`).join('');
   box.addEventListener('click', e => {
     const item = e.target.closest('[data-client]');
-    if (!item) return;
-    gotoSection('accClients');
-    openClientFromParam(item.dataset.client, 'matches');
+    if (item) openMatchedClient(item.dataset.client);
   });
   return box;
 }
@@ -26354,6 +26368,11 @@ async function loadSharedWithMe(){
   renderSharedWithMe();
   /* ההתאמות והסימניות תלויות ברשימה: אם הלשונית כבר נפתחה (קישור מהתראה,
      "רענון"), טוענים אותן מחדש מול הרשימה החדשה */
+  refreshSharedExtras();
+}
+
+// טעינה מחדש רק אם הלשונית כבר נפתחה (crm-properties.js נטען בנפרד, ולכן typeof)
+function refreshSharedExtras(){
   if (typeof prSharedExtrasP !== 'undefined' && prSharedExtrasP && typeof prEnsureSharedExtras === 'function') prEnsureSharedExtras(true);
 }
 
@@ -26570,21 +26589,19 @@ function buildSharedTab(r){
   /* מי מהלקוחות מתאים/ה (3.14) במקום גלולת העסקה, כשיש התאמה - זה מה
      שגורם לפתוח את הנכס. העסקה עוברת לשורת המשנה. */
   const matched = sharedMatchedFor(r);
-  const fit = matched.length;
+  const fit = matched.length > 0;
   const el = buildTabRow({
     key: r.share_id || r.property_id, list:'shared', expanded: expandedSharedIds,
     cls:'lead-tab kind-shared', icon:'🤝',
     title: (r.property_type || 'נכס') + ' · ' + propertyTabAddress(r),
     sub: fit ? [r.deal_type === 'rent' ? 'השכרה' : 'מכירה', sharedTabSub(r)].join(' · ') : sharedTabSub(r),
     pill: fit
-      ? { text: sharedFitText(matched), cls:'tab-flag pr-fit' }
+      ? { text: sharedFitText(matched), cls:'tab-flag pr-fit', below:true }
       : { text: r.deal_type === 'rent' ? 'השכרה' : 'מכירה', cls:'status-pill status-shared' },
     price: shekel(r.price),
     priceNote: r.deal_type === 'rent' ? 'לחודש' : '',
     buildCard: ()=> buildSharedCard(r),
   });
-  // התגית מתחת לכתובת ולא לידה: שם באורך משתנה דחק בטלפון את הכתובת עד שנעלמה
-  if (fit) el.querySelector('.prop-tab-main').appendChild(el.querySelector('.pr-fit'));
   if (typeof prAddBookmark === 'function') prAddBookmark(el, r);
   return el;
 }
@@ -26618,16 +26635,13 @@ function buildSharedCard(r){
         </div>
       </div>
       ${tags}
-      <div class="shared-fit"></div>
       <div class="lead-meta">שותף ${hebDate(r.shared_at)} · אחראי/ת: ${esc(r.owner_agent_name || '-')}${
         r.owner_agent_phone ? ' · <span class="lead-phone">' + esc(r.owner_agent_phone) + '</span>' : ''}</div>
       <div class="lead-actions"></div>
     `;
 
     const matched = sharedMatchedFor(r);
-    const fitEl = el.querySelector('.shared-fit');
-    if (matched.length) fitEl.replaceWith(matchedClientsBox(matched));
-    else fitEl.remove();
+    if (matched.length) el.querySelector('.lead-meta').before(matchedClientsBox(matched));
 
     const actions = el.querySelector('.lead-actions');
     if (r.owner_agent_phone){
@@ -26758,6 +26772,8 @@ async function loadClients(opts){
   }
 
   clientRows = data || [];
+  // לקוח/ה שנמחק/ה, נסגר/ה או שינה/תה שם - גם בתגיות של הנכסים ששותפו איתי
+  refreshSharedExtras();
   // לקוחות שנמסרו בהפנייה - שמות המוסר/ת והמטפל/ת לשורת ההפנייה בכרטיס
   if (typeof officePreloadNames === 'function') await officePreloadNames(clientRows);
 
@@ -30388,6 +30404,7 @@ async function setAlertStatus(row, status, btn){
     return;
   }
 
+  if (status === 'dismissed') refreshSharedExtras();
   if (status === 'dismissed' || alertScope() === 'new'){
     alertRows = alertRows.filter(r => r.id !== row.id);
   } else {
