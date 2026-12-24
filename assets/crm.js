@@ -3418,6 +3418,7 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
     }));
   }
   function clientsListP(){ return start('clientsList', () => propsP().then(() => loadClients({ topsP: clientTopEarly }))); }
+  clientsListReady = clientsListP;   // הפונקציה עצמה, לא קריאה (openMatchedClient)
   const gotoParams = new URLSearchParams(location.search);
   const gotoRaw = gotoParams.get('goto') || '';
   const gotoTab = gotoParams.get('tab') || '';
@@ -18869,13 +18870,17 @@ function buildTabRow({ key, list = 'tab', expanded, cls = '', icon = '', title,
   el.className = ('prop-tab ' + cls).trim() + (isOpen ? ' is-open' : '');
   const panelId = 'tabPanel-' + esc(list) + '-' + esc(String(key));
 
+  // ‏pill.below: מתחת לכתובת ולא לידה - טקסט באורך משתנה (שם לקוח/ה) דוחק בטלפון את הכתובת עד שנעלמת
+  const pillHtml = pill
+    ? `<span class="tab-pill ${esc(pill.cls || 'status-pill status-masked')}">${esc(pill.text)}</span>` : '';
   el.innerHTML = `
     <button type="button" class="prop-tab-head" aria-expanded="${isOpen}" aria-controls="${panelId}">
       <span class="prop-tab-main">
         <span class="prop-tab-title">${icon ? icon + ' ' : ''}${esc(title)}</span>
         <span class="prop-tab-sub">${esc(sub)}</span>
+        ${pill && pill.below ? pillHtml : ''}
       </span>
-      ${pill ? `<span class="tab-pill ${esc(pill.cls || 'status-pill status-masked')}">${esc(pill.text)}</span>` : ''}
+      ${pill && !pill.below ? pillHtml : ''}
       ${price ? `<span class="prop-tab-price">${esc(price)}${
         priceNote ? ` <span class="per">${esc(priceNote)}</span>` : ''}</span>` : ''}
       <svg class="prop-tab-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
@@ -19593,6 +19598,33 @@ function bindHeroGallery(card, images){
   card.querySelector('.pc-hero-next')?.addEventListener('click', ()=> show(1));
 }
 
+/* נכס ששותף נטען לפני קובץ הלקוחות: לחיצה מוקדמת על שם מחכה לרשימה,
+   אחרת openClientFromParam לא מוצאת את הלקוח/ה ולא קורה כלום */
+let clientsListReady = null;
+async function openMatchedClient(id){
+  gotoSection('accClients');
+  const loaded = ()=> clientRows.some(r => r.id === id);
+  if (!loaded() && clientsListReady) { try { await clientsListReady(); } catch (e) {} }
+  // נוסף/ה מוואטסאפ או מלשונית אחרת אחרי שהרשימה נטענה - טעינה אחת מחדש לפני "לא נמצא"
+  if (!loaded()) { try { await loadClients(); } catch (e) {} }
+  if (loaded()) openClientFromParam(id, 'matches');
+  else showToast('הלקוח/ה לא נמצא/ה בקובץ הלקוחות');
+}
+
+// רשימת הלקוחות המתאימים - גם ב"הנכסים שלי" וגם בנכס ששותף איתי (buildSharedCard)
+function matchedClientsBox(matched){
+  const box = document.createElement('div');
+  box.className = 'pc-matched-list';
+  box.innerHTML = `<div class="pc-sec-head">לקוחות שהנכס מתאים להם</div>` +
+    matched.map(c => `<button type="button" class="pc-matched-item" data-client="${esc(c.id)}">
+      <span>${esc(c.name || 'לקוח/ה')}</span>${c.score ? `<b>${esc(String(c.score))}%</b>` : ''}</button>`).join('');
+  box.addEventListener('click', e => {
+    const item = e.target.closest('[data-client]');
+    if (item) openMatchedClient(item.dataset.client);
+  });
+  return box;
+}
+
 /* תגית "N לקוחות מתאימים" פותחת מתחת לשורת העובדות את רשימת הלקוחות, ומכל
    שם - את כרטיס הלקוח/ה בקובץ, ישר על רשימת ההתאמות שלו/ה (כמו התראת
    ההתאמה בפעמון, openNotificationTarget). רשימה ולא מעבר מיידי: "מי הם"
@@ -19608,17 +19640,7 @@ function bindMatchedClients(card, matched){
       btn.setAttribute('aria-expanded', 'false');
       return;
     }
-    const box = document.createElement('div');
-    box.className = 'pc-matched-list';
-    box.innerHTML = `<div class="pc-sec-head">לקוחות שהנכס מתאים להם</div>` +
-      matched.map(c => `<button type="button" class="pc-matched-item" data-client="${esc(c.id)}">
-        <span>${esc(c.name || 'לקוח/ה')}</span>${c.score ? `<b>${esc(String(c.score))}%</b>` : ''}</button>`).join('');
-    box.addEventListener('click', e => {
-      const item = e.target.closest('[data-client]');
-      if (!item) return;
-      gotoSection('accClients');
-      openClientFromParam(item.dataset.client, 'matches');
-    });
+    const box = matchedClientsBox(matched);
     card.querySelector('.pc-facts').insertAdjacentElement('afterend', box);
     btn.setAttribute('aria-expanded', 'true');
   });
@@ -26361,6 +26383,11 @@ async function loadSharedWithMe(){
   renderSharedWithMe();
   /* ההתאמות והסימניות תלויות ברשימה: אם הלשונית כבר נפתחה (קישור מהתראה,
      "רענון"), טוענים אותן מחדש מול הרשימה החדשה */
+  refreshSharedExtras();
+}
+
+// טעינה מחדש רק אם הלשונית כבר נפתחה (crm-properties.js נטען בנפרד, ולכן typeof)
+function refreshSharedExtras(){
   if (typeof prSharedExtrasP !== 'undefined' && prSharedExtrasP && typeof prEnsureSharedExtras === 'function') prEnsureSharedExtras(true);
 }
 
@@ -26435,10 +26462,9 @@ function renderSharedWithMe(){
      ההתאמות והסימניות נטענות בפתיחת הלשונית (prEnsureSharedExtras) */
   const inScope = sharedWithMeRows.filter(r => !(mineOnly && r.fits_me === false));
   const weekAgo = Date.now() - 7 * 86400000;
-  const matchCounts = typeof sharedMatchCounts === 'undefined' ? {} : sharedMatchCounts;
   const bookmarks = typeof prBookmarks === 'undefined' ? null : prBookmarks;
   const bookmarksReady = typeof prBookmarksReady !== 'undefined' && prBookmarksReady;
-  const isMatch = r => (matchCounts[r.property_id] || 0) > 0;
+  const isMatch = r => sharedMatchedFor(r).length > 0;
   const isNew = r => r.shared_at && new Date(r.shared_at).getTime() >= weekAgo;
   const isSaved = r => !!(bookmarks && bookmarks.has(r.property_id));
   document.getElementById('sharedMatchN').textContent = inScope.filter(isMatch).length;
@@ -26557,21 +26583,35 @@ function sharedTabSub(r){
   ].filter(Boolean).join(' · ');
 }
 
+/* הלקוחות שלי שהנכס מתאים להם. ‏crm-properties.js נטען בנפרד, ולכן typeof */
+function sharedMatchedFor(r){
+  return (typeof sharedMatchedClients === 'undefined' ? {} : sharedMatchedClients)[r.property_id] || [];
+}
+
+/* "מתאים ל: יוסי כהן ועוד 2" - השם ולא רק המספר: "לאיזה לקוח/ה?" היא
+   השאלה שבגללה פותחים את הנכס. הרשימה המלאה בכרטיס (buildSharedCard). */
+function sharedFitText(matched){
+  const more = matched.length - 1;
+  return 'מתאים ל: ' + (matched[0].name || 'לקוח/ה מהקובץ')
+    + (more > 0 ? (more === 1 ? ' ועוד אחד/ת' : ` ועוד ${more}`) : '');
+}
+
 /* הכותרת בנויה כמו בטאב של "הנכסים שלי" — סוג הנכס והכתובת — ולא מכותרת
    המודעה: זה אותו סוג אובייקט, ולכן אותה שורה. כותרת מודעה היא טקסט חופשי
    שאורכו נע בין שלוש מילים לשורה וחצי, ובשורה שנחתכת בקצה היא דוחקת החוצה
    דווקא את מה שמזהה — הכתובת. המקורית נשארת בכרטיס. */
 function buildSharedTab(r){
-  /* "מתאים ל-N מהלקוחות שלך" (3.14) במקום גלולת העסקה, כשיש התאמה - זה מה
+  /* מי מהלקוחות מתאים/ה (3.14) במקום גלולת העסקה, כשיש התאמה - זה מה
      שגורם לפתוח את הנכס. העסקה עוברת לשורת המשנה. */
-  const fit = (typeof sharedMatchCounts === 'undefined' ? {} : sharedMatchCounts)[r.property_id] || 0;
+  const matched = sharedMatchedFor(r);
+  const fit = matched.length > 0;
   const el = buildTabRow({
     key: r.share_id || r.property_id, list:'shared', expanded: expandedSharedIds,
     cls:'lead-tab kind-shared', icon:'🤝',
     title: (r.property_type || 'נכס') + ' · ' + propertyTabAddress(r),
     sub: fit ? [r.deal_type === 'rent' ? 'השכרה' : 'מכירה', sharedTabSub(r)].join(' · ') : sharedTabSub(r),
     pill: fit
-      ? { text: fit === 1 ? 'מתאים ללקוח/ה שלך' : `מתאים ל-${fit} מהלקוחות שלך`, cls:'tab-flag pr-fit' }
+      ? { text: sharedFitText(matched), cls:'tab-flag pr-fit', below:true }
       : { text: r.deal_type === 'rent' ? 'השכרה' : 'מכירה', cls:'status-pill status-shared' },
     price: shekel(r.price),
     priceNote: r.deal_type === 'rent' ? 'לחודש' : '',
@@ -26614,6 +26654,9 @@ function buildSharedCard(r){
         r.owner_agent_phone ? ' · <span class="lead-phone">' + esc(r.owner_agent_phone) + '</span>' : ''}</div>
       <div class="lead-actions"></div>
     `;
+
+    const matched = sharedMatchedFor(r);
+    if (matched.length) el.querySelector('.lead-meta').before(matchedClientsBox(matched));
 
     const actions = el.querySelector('.lead-actions');
     if (r.owner_agent_phone){
@@ -26744,6 +26787,8 @@ async function loadClients(opts){
   }
 
   clientRows = data || [];
+  // לקוח/ה שנמחק/ה, נסגר/ה או שינה/תה שם - גם בתגיות של הנכסים ששותפו איתי
+  refreshSharedExtras();
   // לקוחות שנמסרו בהפנייה - שמות המוסר/ת והמטפל/ת לשורת ההפנייה בכרטיס
   if (typeof officePreloadNames === 'function') await officePreloadNames(clientRows);
 
@@ -30374,6 +30419,7 @@ async function setAlertStatus(row, status, btn){
     return;
   }
 
+  if (status === 'dismissed') refreshSharedExtras();
   if (status === 'dismissed' || alertScope() === 'new'){
     alertRows = alertRows.filter(r => r.id !== row.id);
   } else {

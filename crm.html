@@ -1976,6 +1976,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      בשורה ובכרטיס: `.status-masked` / `.status-unlocked` לסטטוס, ו-
      `.score-pill` לציוני האיכות וההתעניינות שבחנות. */
   .tab-pill{flex-shrink:0}
+  .prop-tab-main>.tab-pill{align-self:flex-start;max-width:100%;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
   /* ‏"3 התאמות" הוא מה שגורם לפתוח את כרטיס הלקוח/ה, ולכן הוא תגית משלו
      ולא עוד פרט בשורת המשנה — שנחתכת ראשונה ברוחב טלפון. הירוק הוא בדיוק
      הירוק של תגית ההתאמות שבכרטיס (`.status-shared`): אותו נתון, אותו
@@ -7958,6 +7959,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pr-mark[aria-pressed="true"]{color:var(--nv-accent)}
   .pr-mark[aria-pressed="true"] svg{fill:currentColor}
   .tab-flag.pr-fit{background:var(--nv-ok-soft);color:var(--nv-ok)}
+  .kind-shared .pc-matched-item{min-height:44px;padding-inline:14px;font-size:.85rem}
   @media (max-width:640px){
     .pr-thumb{display:none}
     .property-tab .prop-tab-head{gap:8px;padding:10px 12px}
