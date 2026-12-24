@@ -19,8 +19,8 @@ import {
   utilityTemplateMessage,
   withClick,
 } from "../_shared/agent-deep-link.ts";
-import { inServiceWindow } from "../_shared/lead-alert.ts";
-import { type Failure, HOLD_LOOKBACK_MS, metaHoldActive, pickRoute, type Template } from "./route.ts";
+import { LEAD_ALERT_WINDOW_MS } from "../_shared/lead-alert.ts";
+import { type Block, BLOCK_LOOKBACK_MS, type Failure, metaBlock, pickRoute, type Route, type Template } from "./route.ts";
 
 // ============================================================================
 // שרת התזכורות לסוכנים — מוציא את הודעת התזכורת המקובצת במייל ובוואטסאפ.
@@ -358,31 +358,54 @@ async function enqueueUnpublishedNudges(sb: SupabaseClient) {
 
 /**
  * לכל סוכן/ת בסבב: האם בחלון 24 השעות, והאם Meta חוסמת אליו/ה תבניות.
- * קריאה שנכשלה = תבנית: היא מגיעה גם בתוך החלון, וטקסט חופשי מחוצה לו לא.
+ *
+ * החלון נקבע לפי הודעה נכנסת **מהמספר שאליו שולחים, למספר שממנו שולחים**, ולא לפי
+ * ‏whatsapp_conversations.last_message_at: גם מייל לגבריאלה מזיז אותו, והוא נשאר
+ * אחרי החלפת נייד. קריאה שנכשלה = תבנית, שמגיעה גם בתוך החלון.
  */
-async function loadRoutes(sb: SupabaseClient, agentIds: string[]) {
-  const now = Date.now();
+async function loadRoutes(sb: SupabaseClient, rows: { agent_id: string; phone_e164: string | null }[]) {
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const agentIds = rows.map((r) => r.agent_id);
   const failures = (table: string) =>
-    sb.from(table).select("agent_id, created_at, last_error, delivery_detail")
+    sb.from(table).select("agent_id, last_error, delivery_detail")
       .in("agent_id", agentIds)
-      .gt("created_at", new Date(now - HOLD_LOOKBACK_MS).toISOString())
+      .gt("created_at", ago(BLOCK_LOOKBACK_MS))
       .or(["last_error", "delivery_detail"]
         .flatMap((c) => [`${c}.like.*131049*`, `${c}.like.*131050*`]).join(","));
-  const [conv, push, own] = await Promise.all([
-    sb.from("whatsapp_conversations").select("agent_id, last_message_at").in("agent_id", agentIds),
+  const [inbound, push, own] = await Promise.all([
+    sb.from("whatsapp_messages").select("wa_phone")
+      .in("wa_phone", rows.map((r) => r.phone_e164).filter(Boolean))
+      .eq("direction", "in").eq("phone_number_id", WA_PHONE_ID)
+      .gt("created_at", ago(LEAD_ALERT_WINDOW_MS)),
     failures("notification_push_log"),
     failures("agent_reminder_log"),
   ]);
-  for (const q of [conv, push, own]) if (q.error) console.error("route lookup failed", q.error.message);
+  for (const q of [inbound, push, own]) if (q.error) console.error("route lookup failed", q.error.message);
 
-  const lastAt = new Map((conv.data ?? []).map((c) => [c.agent_id, c.last_message_at as string | null]));
+  const open = new Set((inbound.data ?? []).map((m) => m.wa_phone as string));
   const failed = [...(push.data ?? []), ...(own.data ?? [])] as (Failure & { agent_id: string })[];
-  return (agentId: string) =>
-    pickRoute({
-      inWindow: inServiceWindow(lastAt.get(agentId), now),
-      held: metaHoldActive(failed.filter((f) => f.agent_id === agentId), now),
-      templates: WA_TEMPLATES,
-    });
+  return (agentId: string, phone: string): { route: Route; block: Block | null } => {
+    const block = metaBlock(failed.filter((f) => f.agent_id === agentId));
+    return { route: pickRoute({ inWindow: open.has(phone), block, templates: WA_TEMPLATES }), block };
+  };
+}
+
+/**
+ * ביטול שנעשה מול Meta הוא ביטול: מורידים את הוואטסאפ מההעדפות, אחרת נמשיך לשלוח
+ * לאותו מספר. שאר ההעדפות נשארות, ומי שנשאר/ה בלי ערוץ עובר/ת למייל.
+ *
+ * ‏upsert ולא update: מאז 20270303090000 ברירת המחדל היא `{whatsapp}`, כלומר הערוץ
+ * דלוק גם אצל מי שאין לו/ה שורת העדפות בכלל.
+ */
+async function dropWhatsappChannel(sb: SupabaseClient, agentId: string, channels: string[], hasEmail: boolean) {
+  const rest = channels.filter((c) => c !== "whatsapp");
+  const { error } = await sb.from("agent_reminder_preferences").upsert({
+    agent_id: agentId,
+    channels: rest.length ? rest : (hasEmail ? ["email"] : []),
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "agent_id" });
+  if (error) console.error("opt-out channel removal failed", error.message);
+  else console.log("whatsapp channel removed after Meta opt-out", agentId);
 }
 
 // ---------------------------------------------------------------------------
@@ -415,7 +438,7 @@ Deno.serve(async (req: Request) => {
   if (error) return json({ error: "db_error", detail: error.message }, 500);
   if (!batch || batch.length === 0) return json({ sent: 0, failed: 0, empty: true });
 
-  const routeFor = await loadRoutes(sb, (batch as any[]).map((row) => row.agent_id));
+  const routeFor = await loadRoutes(sb, batch as any[]);
   let sent = 0, failed = 0;
 
   // ‏mapPool ולא לולאה: עד התיקון הסבב עבר על הנמענים בטור, ומשכו גדל
@@ -430,58 +453,26 @@ Deno.serve(async (req: Request) => {
     const items = (row.items || []) as Item[];
     const channels: string[] = row.channels || [];
 
-    const route = channels.includes("whatsapp") && row.phone_e164 ? routeFor(row.agent_id) : null;
-    // וואטסאפ שלא יגיע יוצא במייל, גם למי שבחר/ה רק וואטסאפ
-    const byEmail = route?.mode === "email";
-    const wantWhatsapp = !!route && !byEmail;
-    const wantEmail = (byEmail || channels.includes("email")) && !!row.email;
-
-    let emStatus = wantEmail ? "pending" : "not_requested";
-    let waStatus = wantWhatsapp ? "pending" : "not_requested";
+    const wa = channels.includes("whatsapp") && row.phone_e164 ? routeFor(row.agent_id, row.phone_e164) : null;
+    let waStatus = "not_requested";
     let waId: string | null = null;
     const errors: string[] = [];
-    if (byEmail) errors.push(`whatsapp not sent: ${route.reason}`);
 
-    if (wantEmail) {
-      try {
-        await sendEmail(row.email, row.display_name, items);
-        emStatus = "sent";
-      } catch (err) {
-        emStatus = "failed";
-        errors.push(`email: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
-
-    if (wantWhatsapp) {
+    if (wa?.route.mode === "email") {
+      errors.push(`whatsapp not sent: ${wa.route.reason}`);
+      // הביטול הגיע בדיווח המסירה ולא בתשובת השליחה
+      if (wa.block === "opt_out") await dropWhatsappChannel(sb, row.agent_id, channels, !!row.email);
+    } else if (wa) {
       try {
         waId = await sendWhatsapp(
-          row.phone_e164, row.display_name, items, route?.mode === "template" ? route.template : null,
+          row.phone_e164, row.display_name, items, wa.route.mode === "template" ? wa.route.template : null,
         );
         waStatus = "sent";
       } catch (err) {
         waStatus = "failed";
         errors.push(`whatsapp: ${err instanceof Error ? err.message : String(err)}`);
-
-        // ביטול שנעשה מול Meta הוא ביטול. מורידים את הערוץ מההעדפות כאן,
-        // אחרת נמשיך לשלוח לאותו מספר בכל סבב. שאר ההעדפות — הקצב, התקרה
-        // והסוגים — לא נגענו בהן, וגם המייל נשאר אם הוא היה מסומן.
-        //
-        // ‏upsert ולא update: מאז 20270303090000 ברירת המחדל היא `{whatsapp}`,
-        // כלומר הערוץ דלוק גם אצל מי שאין לו/ה שורת העדפות בכלל - ו-update
-        // היה מעדכן אפס שורות וממשיך לשלוח לאותו מספר בכל סבב. ומי שנשאר/ה
-        // בלי ערוץ עובר/ת למייל: ביטול מול Meta הוא ביטול של הוואטסאפ, לא
-        // של התזכורות.
         if (err instanceof WhatsappError && err.code === WA_OPTED_OUT) {
-          const rest = channels.filter((c) => c !== "whatsapp");
-          const { error: offErr } = await sb
-            .from("agent_reminder_preferences")
-            .upsert({
-              agent_id: row.agent_id,
-              channels: rest.length ? rest : (row.email ? ["email"] : []),
-              updated_at: new Date().toISOString(),
-            }, { onConflict: "agent_id" });
-          if (offErr) console.error("opt-out channel removal failed", offErr.message);
-          else console.log("whatsapp channel removed after Meta opt-out", row.agent_id);
+          await dropWhatsappChannel(sb, row.agent_id, channels, !!row.email);
         }
       }
     }
@@ -492,6 +483,18 @@ Deno.serve(async (req: Request) => {
       const { error: idErr } = await sb.from("agent_reminder_log")
         .update({ wa_message_id: waId }).eq("id", row.log_id);
       if (idErr) console.error("wa_message_id not saved", row.log_id, idErr.message);
+    }
+
+    // וואטסאפ שלא יצא עובר למייל, גם למי שבחר/ה רק וואטסאפ. לכן המייל אחרון.
+    let emStatus = "not_requested";
+    if (row.email && (channels.includes("email") || (wa && waStatus !== "sent"))) {
+      try {
+        await sendEmail(row.email, row.display_name, items);
+        emStatus = "sent";
+      } catch (err) {
+        emStatus = "failed";
+        errors.push(`email: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
 
     const { error: markErr } = await sb.rpc("agent_reminders_mark", {

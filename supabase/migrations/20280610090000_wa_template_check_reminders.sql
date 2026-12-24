@@ -101,3 +101,35 @@ end;
 $$;
 revoke all on function public.wa_template_check_apply(jsonb) from public, anon, authenticated;
 grant execute on function public.wa_template_check_apply(jsonb) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- "הפסק" בוואטסאפ עוצר גם את התזכורות
+--
+-- התזכורות יוצאות מעכשיו באותה תבנית כמו ההתראות. עד כאן "הפסק" כיבה רק את
+-- ההתראות, ומי שקיבל/ה "ההתראות בוואטסאפ הופסקו" היה/הייתה ממשיך/ה לקבל תזכורות.
+-- מי שנשאר/ה בלי ערוץ עובר/ת למייל, כמו ב-131050 ב-agent-reminders.
+-- ---------------------------------------------------------------------------
+create or replace function public.notification_push_opt_out(p_agent_id uuid)
+returns void
+language sql
+security definer
+set search_path to ''
+as $$
+  insert into public.agent_notification_preferences
+    (agent_id, whatsapp_types, whatsapp_off_types, updated_at)
+  values (p_agent_id, '{}'::text[], public.notification_known_types(), now())
+  on conflict (agent_id) do update
+     set whatsapp_types     = '{}'::text[],
+         whatsapp_off_types = public.notification_known_types(),
+         updated_at         = now();
+
+  insert into public.agent_reminder_preferences as p (agent_id, channels, updated_at)
+  values (p_agent_id, array['email']::text[], now())
+  on conflict (agent_id) do update
+     set channels   = case when p.channels = array['whatsapp']::text[] then array['email']::text[]
+                           else array_remove(p.channels, 'whatsapp') end,
+         updated_at = now()
+   where 'whatsapp' = any (p.channels);
+$$;
+revoke all on function public.notification_push_opt_out(uuid) from public, anon, authenticated;
+grant execute on function public.notification_push_opt_out(uuid) to service_role;
