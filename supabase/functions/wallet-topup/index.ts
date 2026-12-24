@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { invoiceEmailFor } from "../_shared/contact-email.ts";
+import { formEmail, invoiceEmailFor } from "../_shared/contact-email.ts";
 import {
   clientFrom,
   corsHeaders,
@@ -171,7 +171,7 @@ Deno.serve(async (req: Request) => {
     amount: charged,
     description: `טעינת ארנק - שוק נדל"ן`,
     ...client,
-    clientEmail: await invoiceEmailFor(supabase, user),
+    clientEmail: formEmail(body) ?? await invoiceEmailFor(supabase, user),
     // ‏topup_id ולא id: ‏crm.html מנקה מהכתובת רק את שני המפתחות האלה, ושם
     // גנרי היה מתנגש עם פרמטרים אחרים שהדף כבר קורא (‏invite, מפתחות OAuth).
     successUrl: `${siteBaseUrl}/${backTo}?topup=success&topup_id=${topupId}`,

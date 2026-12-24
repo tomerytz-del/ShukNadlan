@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { invoiceEmailFor, loginEmail } from "../_shared/contact-email.ts";
+import { formEmail, invoiceEmailFor, loginEmail } from "../_shared/contact-email.ts";
 import {
   clientFrom,
   corsHeaders,
@@ -117,11 +117,12 @@ Deno.serve(async (req: Request) => {
     amount,
     description: `מנוי ${label} - חודש${autoRenew ? ", מתחדש חודשית" : ""} - שוק נדל"ן`,
     ...clientFrom(body, agent.display_name),
-    clientEmail: renewEmail ?? await invoiceEmailFor(supabase, userData.user),
+    clientEmail: formEmail(body) ?? renewEmail ?? await invoiceEmailFor(supabase, userData.user),
     successUrl: `${siteBaseUrl}/crm?subscription=success&order_id=${orderId}`,
     failureUrl: `${siteBaseUrl}/crm?subscription=failure&order_id=${orderId}`,
     notifyUrl,
     reference: orderId,
+    renewEmail,
     saveCard: autoRenew,
   });
 

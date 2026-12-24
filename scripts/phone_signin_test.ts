@@ -3,7 +3,7 @@
 // ‏whatsapp-webhook, ‏join-agency, ‏platform-mail, והמיגרציה).
 // node --experimental-strip-types scripts/phone_signin_test.ts
 import { readFileSync, readdirSync } from "node:fs";
-import { invoiceEmailFor, loginEmail } from "../supabase/functions/_shared/contact-email.ts";
+import { formEmail, invoiceEmailFor, loginEmail } from "../supabase/functions/_shared/contact-email.ts";
 
 const {
   INTERNAL_EMAIL_DOMAIN, phoneSigninEmail, isInternalEmail, deviceLabel,
@@ -124,7 +124,8 @@ check("join-agency: בקשת שיוך לפי רישיון - לא לחשבון ב
   /if \(action === "claim"\) \{[\s\S]{0,400}if \(!userEmail\) return json\(\{ error: "email_required" \}/.test(ja));
 const mo = readFileSync("supabase/functions/_shared/morning.ts", "utf8");
 check("חשבונית: שירות החשבוניות לא מקבל כתובת פנימית (שני המקומות)",
-  (mo.match(/invoiceEmail\(req\.clientEmail\) \? \{ emails/g) || []).length === 2 &&
+  /const emails = \[\.\.\.new Set\(\[\s+req\.clientEmail,\s+req\.saveCard && SAVE_CARD_FIELDS \? req\.renewEmail : null,\s+\]\.filter\(invoiceEmail\)\)\];/.test(mo) &&
+  (mo.match(/invoiceEmail\(req\.clientEmail\) \? \{ emails/g) || []).length === 1 &&
   !/req\.clientEmail \? \{ emails/.test(mo) && /!isInternalEmail\(email\)/.test(mo));
 check("סירוב: אותו נוסח לכל כשל, והוא אומר איך מנהלים נכנסים",
   phoneSigninVerifyReply({ ok: false }, "482193").text === phoneSigninAnswerReply({ ok: false }) &&
@@ -187,6 +188,17 @@ check("האתר: כל קוד שגיאה של account-email מקבל שורה ב-
   check("invoiceEmailFor: לעולם לא הכתובת הפנימית", await invoiceEmailFor(dbWith(phone.email), phone) === null);
   check("loginEmail: מייל אמיתי, או null לכתובת פנימית",
     loginEmail({ email: "real@x.co" }) === "real@x.co" && loginEmail(phone) === null && loginEmail({}) === null);
+  check("formEmail: מה שהוקלד, מנורמל",
+    formEmail({ client_email: " Books@Firma.co.il " }) === "books@firma.co.il");
+  check("formEmail: ריק, פגום, כמה כתובות או כתובת פנימית - null",
+    [undefined, null, {}, { client_email: 5 }, { client_email: "" }, { client_email: "a@b" }, { client_email: "a@b.co,c@d.co" },
+      { client_email: "a@b.co c@d.co" }, { client_email: `${"a".repeat(260)}@b.co` }, { client_email: phone.email }]
+      .every((b) => formEmail(b) === null));
+  for (const [f, n] of [["wallet-topup", 1], ["subscription-purchase", 1], ["project-manage", 2]] as [string, number][]) {
+    const src = readFileSync(new URL(`../supabase/functions/${f}/index.ts`, import.meta.url), "utf8");
+    check(`${f}: המייל שהוקלד בעמוד התשלום הוא יעד החשבונית`,
+      src.split("clientEmail: formEmail(body) ??").length - 1 === n);
+  }
   for (const f of ["subscription-purchase", "project-manage"]) {
     const src = readFileSync(new URL(`../supabase/functions/${f}/index.ts`, import.meta.url), "utf8");
     check(`${f}: חידוש אוטומטי רק עם מייל כניסה, ולא לפי המייל שבכרטיס`,

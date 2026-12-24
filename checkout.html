@@ -540,7 +540,8 @@ let countryRestored = false;
     }
     const { data: agent } = await sb.from('agency_members')
       .select('id, display_name, phone, email, is_platform_admin').eq('user_id', session.user.id).maybeSingle();
-    if (waOnly) setIfEmpty(emailEl, agent?.email || '');
+    /* חשבונית של חברה יזמית אינה הולכת למייל שבכרטיס הסוכן/ת: שם מקלידים */
+    if (waOnly && !isDevWallet) setIfEmpty(emailEl, agent?.email || '');
     /* כפתור טעינת הבדיקה — למנהל/ת פלטפורמה בלבד. זו תצוגה; השרת בודק שוב
        ודוחה כל אחד/ת אחר/ת ב-test_topup_forbidden. */
     if (agent && agent.is_platform_admin && isWallet) document.getElementById('testTopupBtn').style.display = '';
@@ -700,6 +701,7 @@ document.getElementById('checkoutForm').addEventListener('submit', async (e)=>{
        מהטופס עוברים אך ורק הסכום ופרטי הזיהוי של הלקוח/ה. */
     const client = {
       client_name: name,
+      client_email: email,   // לאן נשלחת החשבונית
       client_phone: phone,
       client_country: countryEl.value,
       client_business: businessEl.value.trim(),

@@ -5,6 +5,7 @@ import { isInternalEmail } from "./phone-signin.ts";
 // תיבת דואר, ולכן לא קוראים אותו ישירות (‏scripts/check_contact_email.py):
 //
 //   loginEmail   - המייל של בעל/ת החשבון, או null. לכל דבר שנשמר, מוצג או מזהה.
+//   formEmail    - המייל שהוקלד בעמוד התשלום. גובר על כל השאר, ורק כיעד לחשבונית.
 //   invoiceEmailFor - לאן לשלוח חשבונית. לחשבון כזה: המייל שבכרטיס הסוכן/ת.
 //
 // **המייל שבכרטיס אינו מאומת** (המנהל/ת הקליד/ה אותו, והסוכן/ת יכול/ה לערוך), ולכן
@@ -16,6 +17,14 @@ type LoginUser = { id: string; email?: string | null };
 
 export function loginEmail(user: Pick<LoginUser, "email">): string | null {
   return user.email && !isInternalEmail(user.email) ? user.email : null;
+}
+
+/** המייל שהוקלד ב-checkout.html: יעד החשבונית בלבד, אף פעם לא contact_email של מנוי. */
+export function formEmail(body: unknown): string | null {
+  const v = (body as { client_email?: unknown } | null)?.client_email;
+  const email = typeof v === "string" ? v.trim().toLowerCase() : "";
+  return email.length <= 254 && /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>".]{2,}$/.test(email)
+    ? loginEmail({ email }) : null;
 }
 
 export async function invoiceEmailFor(
