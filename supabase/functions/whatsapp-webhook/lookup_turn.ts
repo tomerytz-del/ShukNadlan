@@ -317,6 +317,7 @@ const MUTATING_TOOLS = new Set([
   "cancel_showing",
   "update_profile",
   "invite_team_member",
+  "record_building_developer",
 ]);
 
 /** כלי שכותב. list_properties ו-search_properties אינם כאן: בורר שלהם נשאר כשאין פעולה. */

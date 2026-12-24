@@ -1,8 +1,10 @@
 // השיחה החיה עם גבריאלה: node --experimental-strip-types scripts/gabriela_live_test.ts
 import { readFileSync } from "node:fs";
-import { liveItems, pickCards, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
+import { actionsNote, asManyAsSaid, knownNote, liveItems, pickCards, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { agendaCards, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
+import { agentToolMutates } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
+import { changedList, confirmedInput, isAssent, isCancel, LIVE_WRITES, outboxCards, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
 import { presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
 import { chunk, cleanForSpeech, fillerReply, recapOf, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
@@ -49,14 +51,14 @@ eq("עיצוב ואימוג'י", cleanForSpeech("*דנה* 🏠 [laughs] כהן")
 eq("הוראות המערכת של ElevenLabs אינן נכנסות", splitMessages([
   { role: "system", content: "x" }, { role: "assistant", content: "היי" }, { role: "user", content: "כמה לקוחות" },
   { role: "assistant", content: "שלושה" }, { role: "user", content: "ומי" }, { role: "user", content: "הראשון?" },
-]), { history: [{ role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }], userText: "ומי הראשון?" });
+]), { history: [{ role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }], userText: "ומי הראשון?", turn: 2, asked: false });
 eq("שתיקה אינה משפט", splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: "..." }]).userText, "");
-eq("בלי הודעה", splitMessages(null), { history: [], userText: "" });
+eq("בלי הודעה", splitMessages(null), { history: [], userText: "", turn: 0, asked: false });
 eq("צורת החלק", JSON.parse(chunk("a", "m", { content: "x" }).slice(6)).choices[0].delta.content, "x");
 
 const src = readFileSync("supabase/functions/gabriela-live-llm/index.ts", "utf8");
 const agent = readFileSync("supabase/functions/whatsapp-webhook/agent.ts", "utf8");
-const tools = src.slice(src.indexOf("LIVE_TOOLS:"), src.indexOf("]);", src.indexOf("LIVE_TOOLS:")));
+const tools = src.slice(src.indexOf("const LIVE_READS"), src.indexOf("];", src.indexOf("const LIVE_READS")));
 const lookup = readFileSync("supabase/functions/whatsapp-webhook/lookup_turn.ts", "utf8");
 const mutating = lookup.slice(lookup.indexOf("const MUTATING_TOOLS"), lookup.indexOf("]);", lookup.indexOf("const MUTATING_TOOLS")));
 eq("נמצאה רשימת כלי הכתיבה", mutating.length > 100, true);
@@ -64,6 +66,53 @@ for (const [, t] of tools.matchAll(/"([a-z_]+)"/g)) {
   eq(`${t} קיים`, t === OPEN_CARD_TOOL.name || t === OPEN_FORM_TOOL.name || agent.includes(`name: "${t}"`), true);
   eq(`${t} אינו כלי כתיבה`, mutating.includes(`"${t}"`), false);
 }
+// שמירה בקול: רק ברשימה, ורק אחרי "כן"
+for (const t of LIVE_WRITES) {
+  if (!/^(ask_mentor|request_review)$/.test(t)) eq(`${t} ברשימת הכלים שכותבים`, agentToolMutates(t), true);
+  eq(`${t} קיים`, agent.includes(`name: "${t}"`), true);
+  eq(`${t} אינו רץ ישר`, savesSomething(t, { level: "office", action: "enable" }), true);
+  if (!/^(update_profile|whatsapp_alerts|voice_replies|set_address_gender|ask_mentor|request_review)$/.test(t)) eq(`${t} מרענן רשימה`, !!changedList(t), true);
+}
+for (const t of ["create_property_video", "cancel_agreement", "reissue_agreement", "invite_team_member", "manage_images", "login_email_change_request"]) {
+  eq(`${t} חסום בקול`, LIVE_WRITES.has(t) || tools.includes(`"${t}"`), false);
+}
+for (const t of ["כן", "כן, תשמרי", "אוקיי מעולה", "יאללה", "כן, תקבעי את הפגישה", "או קיי", "אין בעיה, תפרסמי"]) eq(`אישור: ${t}`, isAssent(t), true);
+for (const t of ["לא", "כן, אבל ב-4,200", "כן, רגע", "כן, ותוסיפי גם ממ״ד", "תשני את המחיר", "אה", "מה?", "כן, בחמש ולא בשש", "תבטלי", "כן, תבטלי", "כן, בשלושת אלפים", "כן, בלי לפרסם", "מה לשמור?", "למה לשמור", "מתי תקבעי", "זה"]) eq(`לא אישור: ${t}`, isAssent(t), false);
+const ask = (q: string, u: string) => splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: "נכס" }, { role: "assistant", content: q }, { role: "user", content: u }]);
+eq("שאלה שנקטעה לא נשמעה", [ask("לשמור?", "כן").asked, ask("לשמור דירת...", "כן").asked, ask("לשמור?", "כן").turn], [true, false, 2]);
+eq("רגע לפני התשובה אינו תשובה נוספת", splitMessages([{ role: "user", content: "נכס" }, { role: "assistant", content: "רגע..." }, { role: "assistant", content: "לשמור?" }, { role: "user", content: "כן" }]).turn, 1);
+eq("רק מה שנשאל לפני רגע מחכה", [2, 3].map((n) => actionsNote([{ tool: "create_client", input: { full_name: "דנה" }, status: "pending", turn: 1, claimed_turn: null, result: null }], n).includes("דנה")), [true, false]);
+eq("שלושה משפטים כשמחכים לאישור", (() => {
+  const l = new SpokenLimit();
+  l.allow(3);
+  return [1, 2, 3, 4].map(() => l.take("משפט.", 1));
+})(), [true, true, true, false]);
+eq("קישור הופך לכרטיס, וכפתור תשובה לא", outboxCards([{ kind: "cta", body: "x", label: "📤 שליחה לזמיר", url: "https://a/w/1" }, { kind: "buttons", body: "x", buttons: [] }]).length, 1);
+eq("כרטיס רק למה שנשמר", [savedCards({ ok: true, client_id: "c", full_name: "דנה" }, "https://s")[0]?.url, savedCards({ ok: false, client_id: "c", full_name: "דנה" }, "").length], ["https://s/crm?goto=accClients&client=c", 0]);
+eq("תבטלי הוא אישור רק לביטול", isAssent("כן, תבטלי", true), true);
+eq("מה נחשב ביטול", [isCancel("set_property_status", { status: "active" }), isCancel("set_property_status", { status: "archived" }), isCancel("agenda_update", { action: "reschedule" }), isCancel("cancel_showing", {})], [false, true, false, true]);
+eq("ביטול סיור מודיע למי שתיאם, אלא אם ביקשו שלא", [{}, { notify_targets: false }].map((i) => confirmedInput("cancel_showing", i).notify_targets), [true, false]);
+const note = (o: object) => actionsNote([{ tool: "create_client", input: {}, status: "done", turn: 1, claimed_turn: 2, result: { ok: true }, ...o }], 3);
+eq("כישלון אינו בוצע", [note({}).includes("כבר בוצע"), note({ result: { ok: false } }).includes("כבר בוצע"), note({ result: { ok: false } }).includes("נכשל (")], [true, false, true]);
+eq("תיקון שהגיע אחרי הכן", note({ claimed_turn: 3 }).includes("לפני שהמשפט נגמר"), true);
+eq("הטופס נפתח על השכרה", formCard("property", "", "rent")!.url.endsWith("&deal=rent"), true);
+eq("סוג עסקה רק לנכס", formCard("client", "", "rent")!.url.includes("deal"), false);
+
+// 24.12.2026: ביקשו שלוש מודעות מיד2, ועלו 16 כרטיסים
+{
+  const mk = (n: number, label: string, base: number) => Array.from({ length: n }, (_, i) => ({ title: `דירה · ${(base + i * 10).toLocaleString("en-US")} ₪`, label, url: `https://s/${label}${i}` }));
+  const all = [...mk(11, "לדף הנכס", 4000), ...mk(5, "פתיחה ביד2", 3980)];
+  const show = (u: string, a: string) => asManyAsSaid(all, u, a).map((i) => i.label);
+  eq("שלוש מודעות", show("תמצאי שלוש מודעות", "מצאתי שלוש מודעות. הראשונה ב-3,990."), ["פתיחה ביד2", "פתיחה ביד2", "פתיחה ביד2"]);
+  eq("חמש התאמות", show("יש דירה במאגר?", "יש חמש התאמות מלאות. למשל ב-4,100.").length, 5);
+  const mixed = [...mk(2, "לכרטיס", 4000), ...mk(3, "לדף הנכס", 5000)];
+  eq("חמש משני סוגים", asManyAsSaid(mixed, "מה יש", "יש חמש התאמות, למשל ב-4,000.").length, 5);
+  eq("בלי מספר אין חיתוך", show("מה יש", "יש כמה.").length, 16);
+  eq("4 חדרים אינו מספר תוצאות", show("דירת 4 חדרים", "יש כמה.").length, 16);
+}
+const ID = "11111111-1111-4111-8111-111111111111";
+eq("הלקוח שכבר נמצא", knownNote([{ title: "אבירם · לקוח/ה", label: "", url: `https://s/crm?goto=accClients&client=${ID}` }, { title: "x", label: "", url: "https://yad2" }]).includes(`אבירם · לקוח/ה | client_id=${ID}`), true);
+
 // 24.12.2026: ארבע מחמש בקשות היו להוסיף משהו, ובכולן היא סירבה
 const crmJs = readFileSync("assets/crm.js", "utf8");
 const goto_ = crmJs.slice(crmJs.indexOf("function handleGotoParam("), crmJs.indexOf("function openBlankForm("));

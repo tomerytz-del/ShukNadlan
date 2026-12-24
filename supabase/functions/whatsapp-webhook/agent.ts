@@ -203,6 +203,7 @@ import {
   type OutboxItem,
 } from "./lookup_turn.ts";
 import { agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
+import { changedList, CONFIRM_ACTION_TOOL, confirmedInput, confirmedOutbox, type LiveWrites, outboxCards, savedCards, savesSomething } from "./live-actions.ts";
 import { agendaCards, clientCard, type LiveScreen, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, type ScreenCard } from "./live-screen.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
@@ -3267,6 +3268,14 @@ function geocodeForProperty(ctx: ToolContext, city: string, street: string, hous
     : geocodeInCity(ctx.supabase, city, street, houseNumber);
 }
 
+/** הכרטיס של הנכס אחרי שמירה בשיחה חיה, מהשורה עצמה: הכלים מחזירים רק מזהה, והמחיר הישן נשאר על המסך. */
+async function savedPropertyCard(ctx: ToolContext, id: unknown) {
+  if (!id) return [];
+  const { data: p } = await ctx.supabase.from("properties")
+    .select("id, title, address, city, rooms, price, price_unit, deal_type").eq("id", id).eq("agent_id", ctx.agent.id).maybeSingle();
+  return p ? [propertyCard({ ...p, price_unit: priceUnitLabel(p.deal_type, p.price_unit) }, DEMAND_SITE_BASE)] : [];
+}
+
 /** שאלה אחת על החברה היזמית, אחרי שהנכס כבר נשמר. כשל כאן לא מפיל את הקליטה. */
 async function attachDeveloperAsk(ctx: ToolContext, propertyId: string): Promise<Record<string, unknown>> {
   try {
@@ -3395,7 +3404,8 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   // הרשימה שבזיכרון: באלבום חסרות תמונות שהגיעו במקביל.
   // הוותיקה מעל 20 דקות עוצרת את כולן. מעל יממה לא מצטרפת גם עם הדגל.
   const explicitImages = input.include_waiting_images === true;
-  const picked = await takeImagesForNewProperty(ctx, explicitImages);
+  // בשיחה חיה לא נאמר דבר על תמונות: הן נשארות ממתינות בוואטסאפ, ולא נצמדות לדירה אחרת
+  const picked = ctx.screen ? { attach: [], hold: 0 } : await takeImagesForNewProperty(ctx, explicitImages);
   const images = picked.attach;
   if (images.length) payload.images = images;
   const heldCount = picked.hold;
@@ -13060,19 +13070,26 @@ export async function runAgentTurn(opts: {
   onText?: (delta: string) => void;
   /** המסך של השיחה החיה (live-screen.ts). כלי שכותב אליו אינו שולח דבר בוואטסאפ. */
   screen?: LiveScreen;
+  /** שמירה בשיחה החיה (live-actions.ts): כלי כתיבה מחכה ל"כן", ואינו רץ בקריאה הראשונה. */
+  writes?: LiveWrites;
+  /** שיחה חיה: מה ידוע מהשיחה (conv.recent_note). נקרא במקביל להכנה, כדי לא לעכב את המילה הראשונה. */
+  recentNote?: Promise<string>;
 }): Promise<string> {
   const { supabase, agent, conv, userContent, userSummary, allowedTools } = opts;
   const denied = opts.deniedToolMessage ||
     "הכלי אינו זמין בטיפול במייל. יש לבקש מהסוכן/ת אישור בוואטסאפ.";
   const ctx: ToolContext = { supabase, agent, conv, outbox: opts.outbox, screen: opts.screen && [], userText: userSummary, limitedTurn: !!allowedTools };
   const effort = opts.effort ?? "medium";
-  // במקביל: שלושתן לפני המילה הראשונה, ואינן תלויות זו בזו
-  const [demandOn, profile, flagOn] = await Promise.all([
+  // במקביל: כולן לפני המילה הראשונה, ואינן תלויות זו בזו
+  const [demandOn, profile, flagOn, recentNote] = await Promise.all([
     !allowedTools || allowedTools.has("open_demand_leads") ? cadenceButtonOn(supabase) : false,
     loadProfileForTurn(ctx),
     opts.model ? false : routeFlagOn(supabase),
+    opts.recentNote,
   ]);
-  const tools = [...agentTools(demandOn, allowedTools), ...(opts.screen ? [OPEN_CARD_TOOL, OPEN_FORM_TOOL] : [])];
+  if (recentNote) conv.recent_note = recentNote;
+  const tools = [...agentTools(demandOn, allowedTools), ...(opts.screen ? [OPEN_CARD_TOOL, OPEN_FORM_TOOL] : []),
+    ...(opts.writes ? [CONFIRM_ACTION_TOOL] : [])];
   const gaps = profileGaps(profile);
   const pendingSince = conv.pending_images.length ? await pendingImagesSince(ctx) : null;
   const listingCity = cachedListingCityName(ctx.listingCitySlot);
@@ -13232,25 +13249,41 @@ export async function runAgentTurn(opts: {
       // המודל רואה רק את `tools`, אבל שם של כלי הוא טקסט שהוא כותב — הגבול
       // נאכף כאן ולא רק ברשימה שנשלחה אליו.
       const toolStart = Date.now();
-      const blocked = !!allowedTools && !allowedTools.has(use.name);
+      const input = (use.input || {}) as Record<string, unknown>;
+      const confirming = !!opts.writes && use.name === CONFIRM_ACTION_TOOL.name;
+      const blocked = !!allowedTools && !allowedTools.has(use.name) && !confirming;
+      const outboxBefore = ctx.outbox?.length || 0;
       if (!blocked && agentToolMutates(use.name)) mutated = true;
       let result = blocked
         ? { error: denied }
         : opts.screen && use.name === OPEN_CARD_TOOL.name
         ? await opts.screen.open(String((use.input as { card?: unknown })?.card || ""))
         : opts.screen && use.name === OPEN_FORM_TOOL.name
-        ? opts.screen.openForm(String((use.input as { form?: unknown })?.form || ""))
-        : await runTool(
-          ctx,
-          use.name,
-          (use.input || {}) as Record<string, unknown>,
-        );
+        ? opts.screen.openForm(String(input.form || ""), String(input.deal || ""))
+        : confirming
+        ? await opts.writes!.confirm(async (tool, args) => {
+          // conv וה-screen משותפים לתור. ה-outbox נפרד: חלק מהכלים שואלים בכפתור כשהוא קיים
+          const own: ToolContext = { ...ctx, outbox: confirmedOutbox(tool) };
+          const done = await runTool(own, tool, confirmedInput(tool, args)) as Record<string, unknown>;
+          ctx.pendingBoard = own.pendingBoard;
+          const home = done?.ok === true && changedList(tool) === "properties" ? await savedPropertyCard(ctx, done.property_id) : [];
+          return { result: done, cards: [...home, ...savedCards(done, DEMAND_SITE_BASE), ...outboxCards(own.outbox || [])] };
+        })
+        : opts.writes && savesSomething(use.name, input)
+        ? await opts.writes.stage(use.name, input)
+        : await runTool(ctx, use.name, input);
       const failed = !!result && typeof result === "object" &&
         ((result as { ok?: boolean }).ok === false || typeof (result as { error?: unknown }).error === "string");
       if (!blocked && !failed) toolsDone.push(use.name);
       if (opts.screen && ctx.screen) {
         if (ctx.pendingBoard) ctx.screen.push(...ctx.pendingBoard.cards);
         ctx.pendingBoard = undefined;
+        // דוח, מידע תכנוני, קישור לשליחה: בוואטסאפ זה כפתור, כאן כרטיס על המסך
+        const links = ctx.outbox?.splice(outboxBefore) || [];
+        if (!ctx.screen.length) ctx.screen.push(...outboxCards(links));
+        // הזכויות מחושבות לגוף ההודעה של הכפתור, ובשיחה אין הודעה
+        const planning = /^planning_/.test(use.name) && links.find((l) => l.kind === "cta");
+        if (planning) result = { ...(result as Record<string, unknown>), card_text: planning.body };
         const cards = ctx.screen.splice(0);
         if (cards.length && !failed) {
           result = {
