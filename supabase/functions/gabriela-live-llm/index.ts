@@ -22,7 +22,7 @@ import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import type { LiveScreen, ScreenCard } from "../whatsapp-webhook/live-screen.ts";
 import { type LiveItem, liveItems, pickCards, said, spokenFirst } from "./items.ts";
-import { chunk, fillerReply, recapOf, SentenceBuffer, splitMessages } from "./speech.ts";
+import { chunk, fillerReply, recapOf, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
 
 const TOKEN_SHA256 = "9affdd522e4facf678203d7968e010bf452a462aaf657e161a3aa15f9bf2e6c4";
 const TURN_TIMEOUT_MS = 45_000;
@@ -45,7 +45,7 @@ const LIVE_TOOLS: ReadonlySet<string> = new Set([
 const LIVE_DENIED = "בשיחה הזו אפשר רק לבדוק ולקרוא. יש לומר שאת הפעולה עצמה עושים בוואטסאפ או ב-CRM.";
 
 const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון, והתשובה מוקראת תוך כדי כתיבה.** " +
-  "לענות במשפט אחד או שניים קצרים, כמו שמדברים: בלי רשימות, כוכביות, אימוג'י, סוגריים, קישורים או מספרי טלפון. " +
+  "לענות במשפט אחד או שניים קצרים, כמו שמדברים (מהמשפט השלישי הכול נחתך ולא נשמע): בלי רשימות, כוכביות, אימוג'י, סוגריים, קישורים או מספרי טלפון. " +
   "יש כמה תוצאות - לומר כמה, ועל אחת או שתיים רק מיקום ומחיר (המחיר בספרות: 3,980). השאר על המסך, ולא מקריאים אותו. " +
   // את "רגע..." אומרת ElevenLabs (soft timeout). טקסט שלנו לפני כלי מבטל אותו ונאמר רק בסוף התור
   'לא לכתוב דבר לפני קריאה לכלי (לא "רגע" ולא "בודקת"): התשובה מתחילה בתוצאה. על עצמך תמיד בלשון נקבה. ' +
@@ -171,7 +171,9 @@ Deno.serve(async (req: Request) => {
         send(chunk(id, MODEL_LABEL, { content: text }));
       };
       send(chunk(id, MODEL_LABEL, { role: "assistant", content: "" }));
-      const sentences = new SentenceBuffer(say);
+      // לא סוגרים את התשובה מוקדם: אחרי "מצאתי. עכשיו בודקת." עוד יכול לבוא כלי, והתוצאה שלו הייתה אובדת
+      const limit = new SpokenLimit();
+      const sentences = new SentenceBuffer((text) => { if (limit.take(text, timing.toolCalls)) say(text); });
       let outcome = "ok";
       // אחרי [DONE]: ElevenLabs מתחילה לדבר רק כשהתשובה הסתיימה, וכתיבה לפניו היא השהיה
       const afterTurn = async () => {
