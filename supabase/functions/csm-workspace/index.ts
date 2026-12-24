@@ -21,6 +21,7 @@
 // ============================================================================
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { contactEmail } from "../_shared/contact-email.ts";
 import { askCsmMentor } from "../_shared/coach/csm.ts";
 import { background } from "../_shared/background.ts";
 import { processAndReviewCsmCall, startCallReview } from "../_shared/csm-review.ts";
@@ -114,7 +115,7 @@ Deno.serve(async (req: Request) => {
     if (!GCAL_PUBLISHED) {
       return json({ error: "not_available_yet", detail: "החיבור ליומן Google ייפתח בקרוב." }, 403);
     }
-    return json({ ok: true, url: await authUrl(CSM_STATE_PREFIX + staff.id, (staff.email as string) || userData.user.email) });
+    return json({ ok: true, url: await authUrl(CSM_STATE_PREFIX + staff.id, (staff.email as string) || await contactEmail(service, userData.user)) });
   }
 
   if (body.action === "gcal_disconnect") {

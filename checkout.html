@@ -527,9 +527,13 @@ let countryRestored = false;
     if (!session){ document.getElementById('guestNotice').style.display = ''; return; }
     signedIn = true;
     if (isSub) loadSubQuote();
-    setIfEmpty(emailEl, session.user.email || '');
+    /* חשבון שנפתח עם וואטסאפ: כתובת פנימית בלי תיבת דואר. במקומה המייל שבכרטיס,
+       כמו contactEmail בשרת (‏_shared/contact-email.ts). */
+    const waOnly = /@users\.shuknadlan\.co\.il$/i.test(session.user.email || '');
+    if (!waOnly) setIfEmpty(emailEl, session.user.email || '');
     const { data: agent } = await sb.from('agency_members')
-      .select('id, display_name, phone, is_platform_admin').eq('user_id', session.user.id).maybeSingle();
+      .select('id, display_name, phone, email, is_platform_admin').eq('user_id', session.user.id).maybeSingle();
+    if (waOnly) setIfEmpty(emailEl, agent?.email || '');
     /* כפתור טעינת הבדיקה — למנהל/ת פלטפורמה בלבד. זו תצוגה; השרת בודק שוב
        ודוחה כל אחד/ת אחר/ת ב-test_topup_forbidden. */
     if (agent && agent.is_platform_admin && isWallet) document.getElementById('testTopupBtn').style.display = '';

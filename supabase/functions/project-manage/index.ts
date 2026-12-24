@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { contactEmail } from "../_shared/contact-email.ts";
 import {
   bool, corsHeaders, developerCore, email, int, json, longText, MEDIA_KINDS, num, oneOf,
   phoneE164, PROJECT_FEATURES, PROJECT_PROPERTY_TYPES, PROJECT_STAGES,
@@ -200,7 +201,7 @@ Deno.serve(async (req: Request) => {
         tagline: text(body.tagline, 160),
         // הכתובת מ-Google היא ברירת המחדל, ולא ערך שהמשתמש/ת בחר/ה
         // להציג. אפשר לשנות אותה במסך דף החברה.
-        email: email(body.email) ?? userData.user.email ?? null,
+        email: email(body.email) ?? await contactEmail(supabase, userData.user),
         website: safeUrl(body.website),
         founded_year: int(body.founded_year, 1900, new Date().getFullYear()),
         projects_delivered: int(body.projects_delivered, 0, 5000),
@@ -537,7 +538,7 @@ Deno.serve(async (req: Request) => {
           amount: charged,
           description: 'טעינת ארנק יזם - שוק נדל"ן',
           ...clientFrom(body, dev?.name ?? null),
-          clientEmail: userData.user.email ?? null,
+          clientEmail: await contactEmail(supabase, userData.user),
           successUrl: `${siteBaseUrl}/developer-crm?topup=success&topup_id=${topupId}`,
           failureUrl: `${siteBaseUrl}/developer-crm?topup=failure&topup_id=${topupId}`,
           notifyUrl: `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/wallet-topup-callback` +
@@ -598,12 +599,12 @@ Deno.serve(async (req: Request) => {
 
         const orderId = started.order_id as string;
         const amount = Number(started.amount);
-        const contactEmail = userData.user.email ?? null;
+        const payerEmail = await contactEmail(supabase, userData.user);
 
         // ‏**הבדיקה היא חלק מההסכמה.** ללא שגיאה כאן ההזמנה הייתה נשארת עם ברירת המחדל של העמודה,
         // והתשלום היה פותח מנוי מתחדש שהמשתמש/ת לא ביקש/ה. כישלון = ההזמנה נסגרת ואין טופס תשלום
         const { error: flagErr } = await supabase.from("developer_plan_orders")
-          .update({ auto_renew: autoRenew, contact_email: contactEmail })
+          .update({ auto_renew: autoRenew, contact_email: payerEmail })
           .eq("id", orderId);
         if (flagErr) {
           await supabase.rpc("fail_developer_plan_order", { p_order_id: orderId, p_reason: "flag_update_failed" });
@@ -617,7 +618,7 @@ Deno.serve(async (req: Request) => {
           amount,
           description: `מסלול חשבון יזם - חודש${autoRenew ? ", מתחדש חודשית" : ""} - שוק נדל"ן`,
           ...clientFrom(body, dev?.name ?? null),
-          clientEmail: contactEmail,
+          clientEmail: payerEmail,
           successUrl: `${siteBaseUrl}/developer-crm?plan=success&order_id=${orderId}`,
           failureUrl: `${siteBaseUrl}/developer-crm?plan=failure&order_id=${orderId}`,
           notifyUrl: `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/wallet-topup-callback` +

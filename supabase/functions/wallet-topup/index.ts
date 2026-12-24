@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { contactEmail } from "../_shared/contact-email.ts";
 import {
   clientFrom,
   corsHeaders,
@@ -65,7 +66,7 @@ async function resolveAgent(req: Request, supabase: any) {
   if (agentErr || !agentRow) return { error: "no_matching_agent_profile", status: 403 };
   if (!agentRow.active) return { error: "agent_inactive", status: 403 };
 
-  return { agent: agentRow, email: userData.user.email ?? null };
+  return { agent: agentRow, email: await contactEmail(supabase, userData.user) };
 }
 
 Deno.serve(async (req: Request) => {

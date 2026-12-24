@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { contactEmail } from "../_shared/contact-email.ts";
 import {
   clientFrom,
   corsHeaders,
@@ -110,9 +111,10 @@ Deno.serve(async (req: Request) => {
   // סוג ההזמנה: ברירת המחדל היא הקורס המלא. ההארכה (₪99) נבדקת במסד לפי זכאות
   // (start_course_order → course_extension_check), לא כאן.
   const kind = body?.kind === "extension" ? "extension" : "full";
+  const buyerEmail = await contactEmail(supabase, user);
   let { data: started, error: startErr } = await supabase.rpc("start_course_order", {
     p_user_id: user.id,
-    p_email: user.email ?? null,
+    p_email: buyerEmail,
     p_kind: kind,
   });
   // הפונקציה עולה לפני המיגרציה (הסקיל deploy-path): עד שהגרסה עם p_kind במסד, הקורס
@@ -120,7 +122,7 @@ Deno.serve(async (req: Request) => {
   if (startErr && kind === "full" && /could not find the function|PGRST202/i.test(startErr.message)) {
     ({ data: started, error: startErr } = await supabase.rpc("start_course_order", {
       p_user_id: user.id,
-      p_email: user.email ?? null,
+      p_email: buyerEmail,
     }));
   }
   if (startErr) return json({ error: "db_error", detail: startErr.message }, 500);
@@ -134,7 +136,7 @@ Deno.serve(async (req: Request) => {
 
   // שם לחשבונית: מה שהוקלד בטופס, ואם לא - השם מחשבון Google.
   const googleName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name : null;
-  const client = clientFrom(body, googleName || user.email || "לומד/ת");
+  const client = clientFrom(body, googleName || buyerEmail || "לומד/ת");
 
   const form = await createPaymentForm({
     amount,
@@ -145,7 +147,7 @@ Deno.serve(async (req: Request) => {
     // maxPayments, ולכן המספר נשלח כפי שנבחר ולא כתקרה. ללא ריבית ללקוח/ה (תומר סופג).
     maxPayments: Number(body?.payments) === 3 ? 3 : 1,
     ...client,
-    clientEmail: user.email ?? null,
+    clientEmail: buyerEmail,
     successUrl: `${siteBaseUrl}/learn?order=success&order_id=${orderId}`,
     failureUrl: `${siteBaseUrl}/learn?order=failure&order_id=${orderId}`,
     notifyUrl,

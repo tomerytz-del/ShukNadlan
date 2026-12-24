@@ -3,6 +3,7 @@
 // ‏whatsapp-webhook, ‏join-agency, ‏platform-mail, והמיגרציה).
 // node --experimental-strip-types scripts/phone_signin_test.ts
 import { readFileSync, readdirSync } from "node:fs";
+import { contactEmail } from "../supabase/functions/_shared/contact-email.ts";
 
 const {
   INTERNAL_EMAIL_DOMAIN, phoneSigninEmail, isInternalEmail, deviceLabel,
@@ -165,6 +166,28 @@ check("account-email: השומר רץ אחרי trg_protect_agency_member_fields 
 check("האתר: כל קוד שגיאה של account-email מקבל שורה ב-RULES",
   ["not_phone_account", "too_soon", "code_wrong", "code_expired", "code_locked", "email_in_use",
     "email_send_failed", "phone_only_account", "weak_password", "invalid_email"].every((c) => fe.includes(`'${c}'`)));
+
+// ‏contactEmail: המייל שאליו יוצאות חשבוניות והודעות חידוש
+{
+  let asked = 0;
+  // deno-lint-ignore no-explicit-any
+  const dbWith = (email: string | null, error: any = null): any => ({
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => {
+      asked++;
+      return Promise.resolve({ data: email === null ? null : { email }, error });
+    } }) }) }),
+  });
+  const phone = { id: "u1", email: phoneSigninEmail("AB") };
+  const same = await contactEmail(dbWith("card@x.co"), { id: "u1", email: "real@x.co" });
+  check("contactEmail: מייל אמיתי כמו שהוא, בלי שאילתה", same === "real@x.co" && asked === 0);
+  check("contactEmail: חשבון וואטסאפ - המייל שבכרטיס", await contactEmail(dbWith(" card@x.co "), phone) === "card@x.co");
+  check("contactEmail: בלי כרטיס, כרטיס בלי מייל או שגיאה - null",
+    await contactEmail(dbWith(null), phone) === null && await contactEmail(dbWith(""), phone) === null &&
+    await contactEmail(dbWith(null, { message: "x" }), phone) === null);
+  check("contactEmail: לעולם לא הכתובת הפנימית", await contactEmail(dbWith(phone.email), phone) === null);
+  const page = readFileSync(new URL("../checkout.html", import.meta.url), "utf8");
+  check("checkout: אותו דומיין פנימי", page.includes("@" + INTERNAL_EMAIL_DOMAIN.replaceAll(".", "\\.") + "$"));
+}
 
 check("הדומיין הפנימי אחד", INTERNAL_EMAIL_DOMAIN === "users.shuknadlan.co.il" && sql.includes(INTERNAL_EMAIL_DOMAIN));
 
