@@ -202,7 +202,7 @@
   }
 
   async function start(){
-    const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], tracks: [], stream: null, timer: 0, items: '', loading: false, again: false, opened: '', headers: null };
+    const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], tracks: [], stream: null, reopening: null, reported: false, timer: 0, items: '', loading: false, again: false, opened: '', headers: null };
     $('homeLive').hidden = true;
     $('liveCard').hidden = $('lvEnd').hidden = false;
     $('lvClose').hidden = $('lvMute').hidden = $('lvActs').hidden = $('lvBox').hidden = true;
@@ -306,9 +306,12 @@
       const a = want && want.audio;
       const me = call;
       // הקלטה למנטור מבקשת גם היא audio: true, ואסור שתיפסק עם השיחה
-      if (!active() || !me.stream || !(a && (a.voiceIsolation || (a === true && !me.conv)))) return realMic(want);
+      if (!active() || !(me.stream || me.reopening) || !(a && (a.voiceIsolation || (a === true && !me.conv)))) return realMic(want);
       // ההרשאה בוטלה ואושרה באמצע: העותק של מיקרופון שנסגר סגור גם הוא
-      if (me.stream.getAudioTracks()[0].readyState !== 'live') await reopenMic(me, SPEECH);
+      // שתי בקשות יחד מחכות לאותה פתיחה
+      const track = me.stream && me.stream.getAudioTracks()[0];
+      if (!track || track.readyState !== 'live') me.reopening = me.reopening || reopenMic(me, SPEECH).finally(() => { me.reopening = null; });
+      await me.reopening;
       if (!me.stream) throw new DOMException('closed', 'AbortError');
       const copy = me.stream.clone();
       me.tracks.push(...copy.getTracks());
@@ -466,7 +469,8 @@
   /* הדיווח לשרת סוגר את הספירה ומעביר את השיחה להיסטוריה של גבריאלה. ‏keepalive:
      גם כשהדף נסגר. */
   function report(me, reason){
-    if (!me.id || !me.headers) return;
+    if (!me.id || !me.headers || me.reported) return;
+    me.reported = true;   // "סיום" בזמן החיבור מגיע לכאן פעמיים
     fetch(SUPABASE_URL + '/functions/v1/gabriela-live-session', { method: 'POST', keepalive: true, headers: me.headers,
       body: JSON.stringify({ action: 'end', call_id: me.id, reason, mic: me.mic, mic_info: micInfo(me) }) }).catch(() => {});
   }
