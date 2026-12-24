@@ -10,8 +10,10 @@
      ניווט: closeNavLayers בכל מעבר מסך היה מנתק את השיחה. רק "סיום" (או ניתוק) מסיים.
    * **המקום בדף הבית שומר על הגובה כשהכרטיס צף** (dock). בלי זה הדף מתכווץ, המקום
      חוזר למסך, והכרטיס קופץ הלוך ושוב.
-   * **מיקרופון שקט אינו שגיאה.** אנדרואיד נותן שקט מוחלט כשאפליקציה אחרת מקליטה,
-     והשיחה נראית תקינה. ‏checkMic פותח אותו שוב, ואז אומר זאת.
+   * **מיקרופון שקט אינו שגיאה, ולכן פותחים אותו פעם אחת.** ה-SDK פותח שניים במקביל עם
+     הגדרות שונות, ואצלנו היה שלישי. באנדרואיד 8 שיחות מ-14 יצאו שקטות (23.12.2026).
+     ‏lendMic נותן ל-SDK עותקים של המיקרופון שלנו, ו-wakeMic מוודא שמגיע ממנו קול לפני
+     שמתחברים. פתיחה חוזרת: קודם סוגרים הכול, ורק אז פותחים.
    * **המיקרופון לפני start.** בקשה לשרת לפני האישור הייתה פותחת שיחה וסופרת
      דקות למי שלחץ/ה "חסימה".
    * **ה-worklets מ-/vendor/ ובאותה גרסה של ה-SDK.** ה-CSP חוסם blob: ו-data:,
@@ -156,7 +158,7 @@
     const c = $('liveCard');
     c.dataset.state = call.state;
     if (call.muted) say('המיקרופון מושתק', '');
-    else if (call.mic === 'silent' && call.state === 'listening') say('לא שומעת אותך', 'אם אפליקציה אחרת מקליטה או בשיחה, צריך לסגור אותה.');
+    else if (call.mic === 'silent' && call.state === 'listening') say('לא שומעת אותך', 'לא נקלט קול מהמיקרופון. כדאי לסיים ולהתחיל שוב.');
     else say(...STATE[call.state]);
   }
   function setState(name){
@@ -200,7 +202,7 @@
   }
 
   async function start(){
-    const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', timer: 0, items: '', loading: false, again: false, opened: '', headers: null };
+    const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], tracks: [], stream: null, reopening: null, reported: false, timer: 0, items: '', loading: false, again: false, opened: '', headers: null };
     $('homeLive').hidden = true;
     $('liveCard').hidden = $('lvEnd').hidden = false;
     $('lvClose').hidden = $('lvMute').hidden = $('lvActs').hidden = $('lvBox').hidden = true;
@@ -213,24 +215,28 @@
     announce('מתחברת');
     sdk().catch(() => {});   // יורד בזמן שמאשרים את המיקרופון
 
-    // נשאר פתוח עד שה-SDK פותח את שלו: סגירה ופתיחה מיד אחריה עלולות לחזור שקטות באנדרואיד
-    let mic;
-    const freeMic = () => mic.getTracks().forEach(t => t.stop());
-    try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    try { lendMic(); await openMic(me, SPEECH); }
     catch(_){ fail(me, 'mic_denied'); return; }
-    if (me.over){ freeMic(); return; }
+    if (me.over) return;
 
-    let r, lib;
-    try {
-      const { data: { session } } = await sb.auth.getSession();
-      if (session) me.headers = edgeHeaders(session);
-      lib = await sdk();
-      if (me.over){ freeMic(); return; }
-      r = await api({ action: 'start' });
-    } catch(_){ r = { ok: false }; }
-    if (r.ok) me.id = r.data.call_id;
-    if (me.over){ freeMic(); report(me, 'connect_failed'); return; }
-    if (!r.ok){ freeMic(); fail(me, r.data && r.data.error); return; }
+    let lib;
+    const connect = async () => {
+      try {
+        const { data: { session } } = await sb.auth.getSession();
+        if (session) me.headers = edgeHeaders(session);
+        lib = await sdk();
+        if (me.over) return { ok: false };
+        const r = await api({ action: 'start' });
+        if (r.ok) me.id = r.data.call_id;
+        return r;
+      } catch(_){ return { ok: false }; }
+    };
+    const waking = wakeMic(me).catch(err => { console.warn('live mic', err); return false; });
+    const r = await connect();
+    if (!me.over && !r.ok){ fail(me, r.data && r.data.error); return; }   // בלי לחכות לבדיקת המיקרופון
+    const awake = await waking;
+    if (me.over){ report(me, 'connect_failed'); return; }
+    if (!awake){ me.mic = 'dead'; report(me, 'connect_failed'); fail(me, 'mic_dead'); return; }
 
     me.limit = r.data.limit_seconds;
     try {
@@ -259,7 +265,7 @@
       console.warn('live call failed', err);
       if (!me.over){ report(me, 'connect_failed'); fail(me, 'live_connect_failed'); }
       return;
-    } finally { freeMic(); }
+    }
     me.t0 = Date.now();
     $('lvMute').hidden = false;
     if (me.state === 'connecting') setState('listening');
@@ -269,8 +275,95 @@
     draw(me);
   }
 
+  /* ---------- המיקרופון ---------- */
+  const SPEECH = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: { ideal: 1 } };
+  const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+  async function openMic(me, audio){
+    const s = await realMic({ audio });
+    me.stream = s;
+    me.tracks.push(...s.getTracks());
+    if (me.over) freeMic(me);   // סיימו בזמן שהוא נפתח
+  }
+  function freeMic(me){
+    me.tracks.forEach(t => t.stop());   // גם העותקים של ה-SDK: כל עוד אחד מהם פתוח, המכשיר לא נסגר
+    me.tracks = [];
+    me.stream = null;
+  }
+  async function reopenMic(me, audio){
+    freeMic(me);
+    await wait(300);
+    if (!me.over) await openMic(me, audio);
+  }
+  /* בקשה של ה-SDK למיקרופון (voiceIsolation, או audio: true בזמן החיבור) מקבלת עותק של שלנו.
+     פעם אחת ולתמיד, ולא מסביב לכל קריאה: ה-SDK פותח אותו מעצמו גם כשהרשאה משתנה באמצע. */
+  let realMic = null;
+  function lendMic(){
+    if (realMic) return;
+    const md = navigator.mediaDevices;
+    realMic = md.getUserMedia.bind(md);
+    md.getUserMedia = async want => {
+      const a = want && want.audio;
+      const me = call;
+      // הקלטה למנטור מבקשת גם היא audio: true, ואסור שתיפסק עם השיחה
+      if (!active() || !(me.stream || me.reopening) || !(a && (a.voiceIsolation || (a === true && !me.conv)))) return realMic(want);
+      // ההרשאה בוטלה ואושרה באמצע: העותק של מיקרופון שנסגר סגור גם הוא
+      // שתי בקשות יחד מחכות לאותה פתיחה
+      const track = me.stream && me.stream.getAudioTracks()[0];
+      if (!track || track.readyState !== 'live') me.reopening = me.reopening || reopenMic(me, SPEECH).finally(() => { me.reopening = null; });
+      await me.reopening;
+      if (!me.stream) throw new DOMException('closed', 'AbortError');
+      const copy = me.stream.clone();
+      me.tracks.push(...copy.getTracks());
+      return copy;
+    };
+  }
+  /* מיקרופון חי אינו נותן אפסים מוחלטים, גם בחדר שקט. ‏null: הדפדפן לא נתן לבדוק. */
+  async function micAlive(me, ms){
+    const Ctx = window.AudioContext;
+    if (!Ctx || !me.stream) return null;
+    let ctx;
+    try {
+      ctx = new Ctx();
+      const an = ctx.createAnalyser(), buf = new Float32Array(an.fftSize);
+      ctx.createMediaStreamSource(me.stream).connect(an);
+      ctx.resume().catch(() => {});
+      for (const end = Date.now() + ms; Date.now() < end && !me.over; await wait(40)){
+        an.getFloatTimeDomainData(buf);
+        if (buf.some(v => Math.abs(v) > 1e-5)) return true;
+      }
+      return ctx.state === 'running' ? false : null;
+    } catch(_){ return null; }   // תקלה בבדיקה אינה מיקרופון מת
+    finally { if (ctx) ctx.close().catch(() => {}); }
+  }
+  async function noteMic(me, name, ms){
+    const live = await micAlive(me, ms);
+    me.heard.push(name + '=' + (live === null ? 'unknown' : live ? 'live' : 'zero'));
+    return live;
+  }
+  /* האם יש קול לפני שמתחברים (ולפני שמשלמים). הפתיחה השנייה בלי עיבוד: סינון רעשים יכול
+     לאפס חדר שקט, ומיקרופון גולמי שנותן אפסים הוא מת. */
+  async function wakeMic(me){
+    if (await noteMic(me, 'open', 1200) !== false) return true;
+    if (me.over) return false;
+    say('בודקת את המיקרופון', '');
+    await reopenMic(me, RAW);
+    const raw = await noteMic(me, 'raw', 1200);
+    await reopenMic(me, SPEECH);
+    const again = noteMic(me, 'again', 1200);
+    return raw !== false || await again !== false;   // הגולמי חי: לא מחכים לבדיקה השלישית
+  }
+  function micInfo(me){
+    const t = me.stream && me.stream.getAudioTracks()[0];
+    const label = t ? t.label : '';
+    const kind = !t ? 'none' : /bluetooth|airpod|buds/i.test(label) ? 'bluetooth' : /headset|headphone|wired|usb/i.test(label) ? 'headset'
+      : /speaker/i.test(label) ? 'speakerphone' : /default/i.test(label) ? 'default' : 'other';
+    return ['kind=' + kind, ...(t && t.muted ? ['muted=1'] : []), ...me.heard].join(' ');
+  }
+
   const FAIL = {
     mic_denied: ['אין גישה למיקרופון', 'צריך לאשר את המיקרופון בהגדרות האתר בדפדפן, ואז לנסות שוב.', 'ניסיון חוזר'],
+    mic_dead: ['המיקרופון לא מעביר קול', 'הוא פתוח, אבל הטלפון או המחשב שולחים שקט. כדאי לנסות שוב, ואם זה חוזר - לסגור את הדפדפן ולפתוח מחדש.', 'ניסיון חוזר'],
     live_day_cap: ['הדקות להיום נוצלו', 'אפשר להמשיך עם גבריאלה בוואטסאפ. הדקות מתחדשות בחצות.'],
     live_global_cap: ['השיחות החיות עמוסות היום', 'גבריאלה זמינה כרגיל בוואטסאפ.'],
     live_off: ['השיחה לא זמינה כרגע', 'גבריאלה זמינה בוואטסאפ.'],
@@ -278,6 +371,7 @@
   };
   function fail(me, code){
     me.over = true;
+    freeMic(me);
     if (call === me) endView(...(FAIL[code] || ['לא הצלחתי להתחבר', 'כדאי לבדוק את החיבור לאינטרנט ולנסות שוב.', 'ניסיון חוזר']));
   }
 
@@ -298,12 +392,19 @@
     if (me.mic === 'ok' || me.muted) return;
     if (!me.mic && secs >= 6){
       me.mic = 'retry';
-      me.conv.changeInputDevice({ format: 'pcm', sampleRate: 16000 }).catch(err => console.warn('live mic', err));
+      reviveMic(me).catch(err => console.warn('live mic', err));
     } else if (me.mic === 'retry' && secs >= 12){
       me.mic = 'silent';
       paintState();
       if (me.state === 'listening') announce($('lvState').textContent + '. ' + $('lvSub').textContent);
     }
+  }
+
+  async function reviveMic(me){
+    const live = await noteMic(me, 'call', 1500);
+    if (me.over || me.mic === 'ok') return;   // התחילו לדבר בזמן הבדיקה
+    if (live === false) await reopenMic(me, SPEECH).catch(() => reopenMic(me, SPEECH));   // המכשיר חי: מספיק עותק חדש ל-SDK
+    if (!me.over) await me.conv.changeInputDevice({ format: 'pcm', sampleRate: 16000 });
   }
 
   function draw(me){
@@ -368,9 +469,10 @@
   /* הדיווח לשרת סוגר את הספירה ומעביר את השיחה להיסטוריה של גבריאלה. ‏keepalive:
      גם כשהדף נסגר. */
   function report(me, reason){
-    if (!me.id || !me.headers) return;
+    if (!me.id || !me.headers || me.reported) return;
+    me.reported = true;   // "סיום" בזמן החיבור מגיע לכאן פעמיים
     fetch(SUPABASE_URL + '/functions/v1/gabriela-live-session', { method: 'POST', keepalive: true, headers: me.headers,
-      body: JSON.stringify({ action: 'end', call_id: me.id, reason, mic: me.mic }) }).catch(() => {});
+      body: JSON.stringify({ action: 'end', call_id: me.id, reason, mic: me.mic, mic_info: micInfo(me) }) }).catch(() => {});
   }
   function finish(reason, me){
     me = me || call;
@@ -379,6 +481,7 @@
     clearInterval(me.timer);
     if (me.conv) me.conv.endSession().catch(() => {});
     report(me, me.conv ? reason : 'connect_failed');
+    freeMic(me);
     if (call !== me) return;
     const time = me.t0 ? fmtClock(Math.round((Date.now() - me.t0) / 1000)) : '';
     // בלי תוצאות על המסך אין מה להשאיר: הבאנר חוזר להיות כפתור

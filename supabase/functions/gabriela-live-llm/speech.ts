@@ -25,11 +25,11 @@ export class SentenceBuffer {
   push(delta: string) {
     this.#buf += delta;
     let cut = 0;
-    for (const m of this.#buf.matchAll(/[.!?…:]\s+|\n+/g)) cut = m.index + m[0].length;
-    if (cut) {
-      this.#send(this.#buf.slice(0, cut));
-      this.#buf = this.#buf.slice(cut);
+    for (const m of this.#buf.matchAll(/[.!?…:]\s+|\n+/g)) {
+      this.#send(this.#buf.slice(cut, m.index + m[0].length)); // אחד אחד: SpokenLimit סופר אותם
+      cut = m.index + m[0].length;
     }
+    this.#buf = this.#buf.slice(cut);
   }
   flush() {
     this.#send(this.#buf);
@@ -38,6 +38,24 @@ export class SentenceBuffer {
   #send(raw: string) {
     const text = cleanForSpeech(raw).trim();
     if (text) this.#emit(text + " ");
+  }
+}
+
+const MAX_SENTENCES = 2;
+
+/**
+ * שני משפטים לתשובה, גם כשהמודל כתב חמישה: ההנחיה לבדה לא הספיקה (23.12.2026). מונה
+ * מחדש אחרי כל כלי, כדי שמשפט שנאמר לפני הכלי לא יחתוך את התשובה עצמה.
+ */
+export class SpokenLimit {
+  #left = MAX_SENTENCES;
+  #tools = 0;
+  /** האם לומר את הקטע. "שלוש מהטובות:" ו-"1." אינם משפט. */
+  take(text: string, toolsRun: number): boolean {
+    if (toolsRun !== this.#tools) [this.#tools, this.#left] = [toolsRun, MAX_SENTENCES];
+    if (this.#left <= 0) return false;
+    if (/\p{L}/u.test(text) && !/:\s*$/.test(text)) this.#left--;
+    return true;
   }
 }
 
@@ -70,16 +88,23 @@ const WAIT = /^(?:רגע|שנייה|שניה|דקה|חכי|תחכי)$/;
 // בלי "כן" ו"לא": הם תשובה להצעה, גם כשהיא לא נגמרה בסימן שאלה וגם ב"כן, רגע"
 const ACK = /^(?:רק|אוקיי|אוקי|או|קיי|קי|טוב|בסדר|אה+|אמ+|יופי|סבבה|הבנתי)$/;
 
+/** פתיחה של בקשה בלי הבקשה: "אני מבקש...". */
+const OPENER = /^(?:אני|אנחנו|מבקש|מבקשת|רוצה|צריך|צריכה|רציתי|תראי|תגידי|תקשיבי|תשמעי|בבקשה)$/;
+
 /**
  * "אוקיי, רגע, רגע" אינו שאלה: בלי זה המודל חזר על התשובה הקודמת והכרטיסים שלה קפצו לראש המסך.
  * "אוקיי" אחרי שאלה שלה הוא תשובה, ולכן עובר למודל.
  */
 export function fillerReply(userText: string, history: readonly LiveMessage[]): string | null {
   const said = userText.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
-  if (!said.every((w) => WAIT.test(w) || ACK.test(w))) return null;
-  if (said.some((w) => WAIT.test(w))) return "בסדר, אני מחכה.";
+  if (!said.every((w) => WAIT.test(w) || ACK.test(w) || OPENER.test(w))) return null;
   const last = history[history.length - 1];
-  return !last || /[?…]|\.\.\.\s*$/.test(last.content) ? null : "אני כאן. מה עוד לבדוק?";
+  const asked = !last || /[?…]|\.\.\.\s*$/.test(last.content);
+  const waiting = said.some((w) => WAIT.test(w));
+  if (asked && !waiting) return null;
+  // "בבקשה" ו"אני רוצה" בלי "רגע" ובלי משפט קטוע הם תשובה להצעה, גם כשהיא לא נגמרה בסימן שאלה
+  if (said.some((w) => OPENER.test(w))) return waiting || /(?:\.\.\.|…|-)\s*$/.test(userText) ? "כן, אני מקשיבה." : null;
+  return waiting ? "בסדר, אני מחכה." : "אני כאן. מה עוד לבדוק?";
 }
 
 /** מה שעובר בסוף השיחה להיסטוריה בוואטסאפ: שלושה חילופי דברים, כי שם נשמרות רק 12 הודעות. */

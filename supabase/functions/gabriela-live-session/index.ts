@@ -84,8 +84,10 @@ Deno.serve(async (req: Request) => {
   if (body?.action === "end") {
     const reason = END_REASONS.has(body.reason) ? body.reason : "user";
     // ‏mic=silent: הדפדפן לא קלט שום קול. זה מה שמבדיל בין "לא שמעה" ל"לא ענתה"
-    const mic = ["ok", "retry", "silent"].includes(body.mic) ? body.mic : "-";
-    console.log(`live call ${callId} end=${reason} mic=${mic}`);
+    const mic = ["ok", "retry", "silent", "dead"].includes(body.mic) ? body.mic : "-";
+    // סוג המיקרופון ומה נקלט בכל ניסיון. לא השם שלו: באוזניות יש בו לפעמים שם של אדם
+    const info = String(body.mic_info || "").replace(/[^a-z0-9=,+ -]/g, "").slice(0, 160);
+    console.log(`live call ${callId} end=${reason} mic=${mic} ${info}`);
     const { data, error } = await service.rpc("gabriela_live_end", { p_agent_id: me.id, p_call_id: callId, p_reason: reason });
     return error ? json({ error: "db_error" }, 500) : json({ seconds: data });
   }
