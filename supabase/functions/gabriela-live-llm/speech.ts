@@ -67,7 +67,7 @@ export class SpokenLimit {
 export type LiveMessage = { role: "user" | "assistant"; content: string };
 
 /** ההודעות של ElevenLabs (צורת OpenAI) → ההיסטוריה והמשפט האחרון של הסוכן/ת. */
-export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[]; userText: string; turn: number; asked: boolean } {
+export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[]; userText: string; turn: number; asked: boolean; resuming: boolean } {
   const all: LiveMessage[] = [];
   for (const m of Array.isArray(raw) ? raw : []) {
     if (m?.role !== "user" && m?.role !== "assistant") continue; // ההוראות יושבות ב-SYSTEM_STATIC
@@ -83,6 +83,9 @@ export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[
   // מה שנאמר מאז התשובה האחרונה הוא התור הנוכחי, גם כשהתמלול פיצל אותו
   const tail: string[] = [];
   while (all.length && all[all.length - 1].role === "user") tail.unshift(all.pop()!.content);
+  // הסימן של המשך שיחה: יורד מהטקסט כשנאמר אחריו משהו, ומההיסטוריה תמיד (היא עוברת לוואטסאפ)
+  const resuming = tail.includes(RESUME_TEXT);
+  if (tail.some((t) => t !== RESUME_TEXT)) tail.splice(0, tail.length, ...tail.filter((t) => t !== RESUME_TEXT));
   // מספר התשובות שנאמרו. תור שנזרק ונשאל שוב נושא אותו מספר, ולכן "כן" תקף רק למה שנשאל לפניו
   const turn = all.filter((m, i) => m.role === "assistant" && all[i - 1]?.role !== "assistant").length;
   let last = "";
@@ -90,7 +93,8 @@ export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[
   // בקפיצות של 10 ולא חלון מחליק: תחילת ההיסטוריה חייבת להישאר זהה כדי שתיקרא מהמטמון
   const history = all.slice(Math.max(0, Math.ceil((all.length - limit) / 10) * 10));
   while (history.length && history[0].role !== "user") history.shift();
-  return { history, userText: tail.join(" "), turn, asked: last.includes("?") };
+  if (history[0]?.content === RESUME_TEXT) history.shift();
+  return { history, userText: tail.join(" "), turn, asked: last.includes("?"), resuming };
 }
 
 const WAIT = /^(?:רגע|שנייה|שניה|דקה|חכי|תחכי)$/;
@@ -121,6 +125,17 @@ export function recapOf(messages: readonly LiveMessage[]): LiveMessage[] {
   const last = messages.slice(-6);
   while (last.length && last[0].role !== "user") last.shift();
   return last.map((m, i) => ({ role: m.role, content: (i === 0 ? "[בשיחה קולית ב-CRM] " : "") + m.content.slice(0, 600) }));
+}
+
+/** הדפדפן שולח את זה בשם הסוכן/ת כשממשיכים שיחה שנותקה (crm-live.js). אינו משפט שנאמר. */
+export const RESUME_TEXT = "ממשיכים מאיפה שהפסקנו";
+
+const LAST_MINUTE = ["נשארה לנו בערך דקה.", "עוד רגע נגמר לנו הזמן."];
+/** פעם אחת בשיחה, בתחילת התשובה. 75 שניות: עם דקה בדיוק, תור שהתחיל שנייה קודם לא היה אומר דבר. */
+export function lastMinute(leftMs: number, history: readonly LiveMessage[]): string {
+  if (leftMs > 75_000 || leftMs <= 0) return "";
+  if (history.some((m) => m.role === "assistant" && LAST_MINUTE.some((t) => m.content.includes(t.slice(0, -1))))) return "";
+  return LAST_MINUTE[leftMs > 30_000 ? 0 : 1] + " ";
 }
 
 /** שורת SSE בצורת chat.completion.chunk. */

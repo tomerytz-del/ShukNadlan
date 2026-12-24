@@ -1,13 +1,13 @@
 // השיחה החיה עם גבריאלה: node --experimental-strip-types scripts/gabriela_live_test.ts
 import { readFileSync } from "node:fs";
-import { actionsNote, asManyAsSaid, knownNote, liveItems, pickCards, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
+import { actionsNote, asManyAsSaid, knownNote, liveItems, pickCards, resumeNote, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { agendaCards, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { agentToolMutates } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
-import { changedList, confirmedInput, isAssent, isCancel, LIVE_WRITES, outboxCards, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
+import { changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_WRITES, outboxCards, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
 import { presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
-import { chunk, cleanForSpeech, fillerReply, recapOf, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
+import { chunk, cleanForSpeech, fillerReply, lastMinute, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
 
 let failed = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -51,9 +51,9 @@ eq("עיצוב ואימוג'י", cleanForSpeech("*דנה* 🏠 [laughs] כהן")
 eq("הוראות המערכת של ElevenLabs אינן נכנסות", splitMessages([
   { role: "system", content: "x" }, { role: "assistant", content: "היי" }, { role: "user", content: "כמה לקוחות" },
   { role: "assistant", content: "שלושה" }, { role: "user", content: "ומי" }, { role: "user", content: "הראשון?" },
-]), { history: [{ role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }], userText: "ומי הראשון?", turn: 2, asked: false });
+]), { history: [{ role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }], userText: "ומי הראשון?", turn: 2, asked: false, resuming: false });
 eq("שתיקה אינה משפט", splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: "..." }]).userText, "");
-eq("בלי הודעה", splitMessages(null), { history: [], userText: "", turn: 0, asked: false });
+eq("בלי הודעה", splitMessages(null), { history: [], userText: "", turn: 0, asked: false, resuming: false });
 eq("צורת החלק", JSON.parse(chunk("a", "m", { content: "x" }).slice(6)).choices[0].delta.content, "x");
 
 const src = readFileSync("supabase/functions/gabriela-live-llm/index.ts", "utf8");
@@ -112,6 +112,27 @@ eq("סוג עסקה רק לנכס", formCard("client", "", "rent")!.url.includes
 }
 const ID = "11111111-1111-4111-8111-111111111111";
 eq("הלקוח שכבר נמצא", knownNote([{ title: "אבירם · לקוח/ה", label: "", url: `https://s/crm?goto=accClients&client=${ID}` }, { title: "x", label: "", url: "https://yad2" }]).includes(`אבירם · לקוח/ה | client_id=${ID}`), true);
+
+// 24.12.2026: לקוח אחד נשמר רק בניסיון החמישי. הבדיקה לפני "לשמור?" רצה בלי אישור, ולכן אסור שתכתוב
+for (const t of CHECKED_BEFORE_YES) {
+  const fn = agent.match(new RegExp(`case "${t}": return await (\\w+)`))![1];
+  const at = agent.indexOf(`async function ${fn}(`);
+  const body = agent.slice(at, agent.indexOf("\n}\n", at));
+  const stop = body.indexOf("if (ctx.dryRun) return { ok: true");
+  const write = body.search(/\.(insert|update|upsert|delete)\(|takeImagesForNewProperty|agent_showcase_add_properties|clientFollowupPlan\(/);
+  eq(`${t} עוצר לפני הכתיבה הראשונה`, [LIVE_WRITES.has(t), stop > 0 && stop < write], [true, true]);
+}
+eq("נשארה דקה, פעם אחת", [lastMinute(90_000, []), lastMinute(60_000, []), lastMinute(20_000, []), lastMinute(-1, []), lastMinute(50_000, [{ role: "assistant", content: "נשארה לנו בערך דקה. לשמור?" }])],
+  ["", "נשארה לנו בערך דקה. ", "עוד רגע נגמר לנו הזמן. ", "", ""]);
+const back = splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: RESUME_TEXT }, { role: "user", content: "כן" }]);
+eq("דיברו לפני שהיא סיכמה", [back.userText, back.resuming], ["כן", true]);
+eq("הסימן לא נשאר בהיסטוריה", splitMessages([{ role: "user", content: RESUME_TEXT }, { role: "assistant", content: "עצרנו בדנה" }, { role: "user", content: "כן" }]).history.length, 1);
+const cut = { actions: [
+  { tool: "create_client", input: { full_name: "דנה" }, status: "pending", turn: 1, claimed_turn: null, result: null },
+  { tool: "agenda_add", input: {}, status: "done", turn: 1, claimed_turn: 2, result: { ok: true, title: "פגישה" } },
+] };
+eq("מה שחיכה לאישור חוזר כשאלה, ורק במשפט הראשון", [true, false].map((f) => resumeNote(cut, f)).map((n) => [n.includes("דנה"), n.includes("לקרוא עכשיו"), n.includes("פגישה")]), [[true, true, true], [false, false, true]]);
+eq("המשך שיחה: אותו משפט בדפדפן ובשרת", readFileSync("assets/crm-live.js", "utf8").includes(`RESUME_TEXT = '${RESUME_TEXT}'`), true);
 
 // 24.12.2026: ארבע מחמש בקשות היו להוסיף משהו, ובכולן היא סירבה
 const crmJs = readFileSync("assets/crm.js", "utf8");
