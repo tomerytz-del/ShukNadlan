@@ -67,7 +67,7 @@ notifications (טריגר במסד)  ──►  pg_cron כל 5 דק׳  ──►
 | `supabase/functions/_shared/agreement-templates.js` · `agreement-doc.js` | עותק זהה של מודולי `assets/` — ‏Edge Function אינה יכולה לייבא משם |
 | `scripts/check_agreement_assets.py` · `.github/workflows/agreement_assets.yml` | חוסמים ב-CI פער בין המקור לעותק |
 | `supabase/functions/notification-push/index.ts` | הכיוון ההפוך: התראות הפעמון יוצאות בוואטסאפ |
-| `supabase/migrations/20270125090000_agent_agenda.sql` | היומן: `agenda_add` / `agenda_list` / `agenda_update` כותבים ל-`agent_agenda_items`, והתזכורות יוצאות כ-`agenda_reminder` - דלוקות בוואטסאפ כברירת מחדל |
+| `supabase/migrations/20270125090000_agent_agenda.sql` | היומן: `agenda_add` / `agenda_list` / `agenda_update` כותבים ל-`agent_agenda_items`, והתזכורות יוצאות כ-`agenda_reminder` - דלוקות בוואטסאפ כברירת מחדל. `agenda_list` מחזיר עד 40 פריטים, **הקרובים להיום** (`agenda-cut.ts`), ו-`total` ו-`overdue_total` נספרים לפני החיתוך |
 | `supabase/migrations/20260824090000_whatsapp_integration.sql` | טבלאות + זיהוי לפי טלפון |
 | `supabase/migrations/20261029090000_assistant_scope_and_notification_push.sql` | פונקציות הלקוחות וההתאמות לשרת, ומנגנון דחיפת ההתראות |
 | `supabase/migrations/20261101090000_reminder_log_holds.sql` | ‏`notification_push_log_holds` ו-`notification_push_reconcile`: שורה שלא יצאה אינה חוסמת |
@@ -2037,6 +2037,32 @@ select created_at, wa_phone, status, status_detail, left(body, 60)
 ההקמה מתחיל מכאן ולא מאפס.
 
 עודכן: 17/11/2026 (המספר השני).
+
+### הבדיקה היומית של התבניות (24.12.2026)
+
+תבנית שחסרה ב-Meta נכשלת בשקט, וזה קרה פעמיים: ההזמנות לצוות (`#132001`), והודעות הפגישה
+ללקוחות. ‏`wa-template-check` רצה פעם ביום (`pg_cron`, ‏06:37 UTC), קוראת את רשימת התבניות
+של החשבון ומשווה לסודות. קריאה בלבד מול Meta, עם `WHATSAPP_TOKEN`.
+
+| מצב | בעיה? |
+| --- | --- |
+| הסוד מוגדר, והתבנית אינה קיימת / בשפה אחרת / אינה `APPROVED` | כן |
+| הסוד לא מוגדר, והודעות נכשלו בגללו ב-30 הימים האחרונים | כן, עם המספר |
+| הסוד לא מוגדר ואין כישלונות | לא. חלק מהתבניות הן רשות |
+| הבדיקה עצמה נכשלה (טוקן, רשת), פעמיים ברצף | כן. מצב התבניות נשאר כפי שהיה |
+
+ההתראה (`system`, פעמון ווואטסאפ) נכתבת למנהל/ת הפלטפורמה **רק כשהמצב השתנה**, ושוב כשהתבנית
+אושרה. ב"בריאות המערכת" הממצא נשאר פתוח עד התיקון, וגם כשהבדיקה לא רצה יומיים.
+
+**מה היא לא תופסת:** מספר משתנים או סדר כפתורים שאינם תואמים לקוד, וסוד לא מוגדר של
+תזכורות לסוכנים, חיפוש שמור, קוד אימות והתראת ליד: השולחים האלה עוברים לטקסט חופשי או לתבנית
+אחרת, והכישלון אינו נרשם עם שם הסוד. נספרים: הודעות פגישה, תיאום ביקור, מיניסייט, הזמנה לצוות
+וכל שגיאה ב-`whatsapp_messages` שנושאת את שם הסוד. וכשתבנית ההתראות
+(`WHATSAPP_NOTIFY_TEMPLATE`) היא זו שנפלה, ההתראה עליה מגיעה לפעמון ולא תמיד לוואטסאפ.
+
+**שולח חדש** עם סוד `WHATSAPP_*_TEMPLATE` נרשם ב-`_shared/wa-templates.ts`; ה-CI חוסם אם שכחו
+(`scripts/wa_templates_test.ts`). המצב כרגע:
+`select key, label, problem, detail, since from wa_template_status order by problem nulls last;`
 
 ### המזהים של החשבון
 

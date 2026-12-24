@@ -3,6 +3,7 @@
 // ‏whatsapp-webhook, ‏join-agency, ‏platform-mail, והמיגרציה).
 // node --experimental-strip-types scripts/phone_signin_test.ts
 import { readFileSync, readdirSync } from "node:fs";
+import { formEmail, invoiceEmailFor, loginEmail } from "../supabase/functions/_shared/contact-email.ts";
 
 const {
   INTERNAL_EMAIL_DOMAIN, phoneSigninEmail, isInternalEmail, deviceLabel,
@@ -123,7 +124,9 @@ check("join-agency: בקשת שיוך לפי רישיון - לא לחשבון ב
   /if \(action === "claim"\) \{[\s\S]{0,400}if \(!userEmail\) return json\(\{ error: "email_required" \}/.test(ja));
 const mo = readFileSync("supabase/functions/_shared/morning.ts", "utf8");
 check("חשבונית: שירות החשבוניות לא מקבל כתובת פנימית (שני המקומות)",
-  (mo.match(/invoiceEmail\(req\.clientEmail\) \? \{ emails/g) || []).length === 2 &&
+  mo.includes("const invoiceTo = req.saveCard && SAVE_CARD_FIELDS && req.renewEmail ? req.renewEmail : req.clientEmail;") &&
+  mo.includes("invoiceEmail(invoiceTo) ? { emails: [invoiceTo] }") &&
+  (mo.match(/invoiceEmail\(req\.clientEmail\) \? \{ emails/g) || []).length === 1 &&
   !/req\.clientEmail \? \{ emails/.test(mo) && /!isInternalEmail\(email\)/.test(mo));
 check("סירוב: אותו נוסח לכל כשל, והוא אומר איך מנהלים נכנסים",
   phoneSigninVerifyReply({ ok: false }, "482193").text === phoneSigninAnswerReply({ ok: false }) &&
@@ -146,6 +149,72 @@ check("האתר: כל קוד שגיאה של phone-signin מקבל שורה ב-R
 check("האתר: בקשה אחת בכל רגע ורק בלשונית גלויה (token_hash ניתן פעם אחת)",
   /if \(busy \|\| document\.visibilityState !== 'visible'\) return null;/.test(crm));
 check("האתר: מייל החשבון לא מוצג ולא ממולא גולמי", (crm.match(/user\?\.email \|\| ''/g) || []).length === 2);   // isPhoneAccount, contactEmail
+
+// --- מייל וסיסמה לחשבון שנפתח בוואטסאפ (account-email) ---
+const ae = readFileSync("supabase/functions/account-email/index.ts", "utf8");
+const aeSql = readFileSync(
+  `supabase/migrations/${readdirSync("supabase/migrations").find((f) => f.endsWith("_account_email.sql"))}`, "utf8");
+check("account-email: רק לחשבון בכתובת פנימית, ולא לכתובת פנימית",
+  /if \(!isInternalEmail\(user\.email\)\) return json/.test(ae) && /\|\| isInternalEmail\(email\)\)/.test(ae));
+check("account-email: הקוד קשור לחשבון ולכתובת, ונבדק לפני העדכון",
+  ae.includes("`${user.id}:${email}:${code}`") &&
+  ae.indexOf('"account_email_check"') < ae.indexOf("updateUserById(user.id"));
+check("account-email: כתובת תפוסה מתגלה רק אחרי הקוד",
+  aeSql.indexOf("return 'email_in_use'") > aeSql.indexOf("return 'code_wrong'") &&
+  ae.includes("{ p_email: email }"));
+check("account-email: אותו דומיין פנימי במסד", aeSql.includes("'%@" + INTERNAL_EMAIL_DOMAIN + "'"));
+check("account-email: השומר רץ אחרי trg_protect_agency_member_fields (סדר אלפביתי)",
+  /create trigger zz_agency_members_phone_only_guard/.test(aeSql));
+check("האתר: כל קוד שגיאה של account-email מקבל שורה ב-RULES",
+  ["not_phone_account", "too_soon", "code_wrong", "code_expired", "code_locked", "email_in_use",
+    "email_send_failed", "phone_only_account", "weak_password", "invalid_email"].every((c) => fe.includes(`'${c}'`)));
+
+// ‏invoiceEmailFor: יעד החשבונית. ‏loginEmail: כל השאר
+{
+  let asked = 0;
+  // deno-lint-ignore no-explicit-any
+  const dbWith = (email: string | null, error: any = null): any => ({
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => {
+      asked++;
+      return Promise.resolve({ data: email === null ? null : { email }, error });
+    } }) }) }),
+  });
+  const phone = { id: "u1", email: phoneSigninEmail("AB") };
+  const same = await invoiceEmailFor(dbWith("card@x.co"), { id: "u1", email: "real@x.co" });
+  check("invoiceEmailFor: מייל אמיתי כמו שהוא, בלי שאילתה", same === "real@x.co" && asked === 0);
+  check("invoiceEmailFor: חשבון וואטסאפ - המייל שבכרטיס", await invoiceEmailFor(dbWith(" card@x.co "), phone) === "card@x.co");
+  check("invoiceEmailFor: בלי כרטיס, כרטיס בלי מייל או שגיאה - null",
+    await invoiceEmailFor(dbWith(null), phone) === null && await invoiceEmailFor(dbWith(""), phone) === null &&
+    await invoiceEmailFor(dbWith(null, { message: "x" }), phone) === null);
+  check("invoiceEmailFor: לעולם לא הכתובת הפנימית", await invoiceEmailFor(dbWith(phone.email), phone) === null);
+  check("loginEmail: מייל אמיתי, או null לכתובת פנימית",
+    loginEmail({ email: "real@x.co" }) === "real@x.co" && loginEmail(phone) === null && loginEmail({}) === null);
+  const rule = String.raw`/^[\w%+'-]+(\.[\w%+'-]+)*@([a-z0-9-]+\.)+[a-z][a-z0-9-]+$/`;
+  check("formEmail: אותו כלל בטופס ובשרת",
+    readFileSync(new URL("../checkout.html", import.meta.url), "utf8").includes(`${rule}i.test(email)`) &&
+    readFileSync(new URL("../supabase/functions/_shared/contact-email.ts", import.meta.url), "utf8").includes(`${rule}.test(email)`));
+  check("formEmail: מה שהוקלד, מנורמל",
+    formEmail({ client_email: " Books@Firma.co.il " }) === "books@firma.co.il");
+  check("formEmail: סימני כיוון מהדבקה מוסרים",
+    formEmail({ client_email: "\u200fa.b+x@mail.firma.co.il\u200e" }) === "a.b+x@mail.firma.co.il");
+  check("formEmail: ריק, פגום, כמה כתובות או כתובת פנימית - null",
+    [undefined, null, {}, { client_email: 5 }, { client_email: "" }, { client_email: "a@b" }, { client_email: "a@b..co" }, { client_email: "a..b@c.co" }, { client_email: "דנה@b.co" }, { client_email: "a@b.co,c@d.co" },
+      { client_email: "a@b.co c@d.co" }, { client_email: `${"a".repeat(260)}@b.co` }, { client_email: phone.email }]
+      .every((b) => formEmail(b) === null));
+  for (const [f, n] of [["wallet-topup", 1], ["subscription-purchase", 1], ["project-manage", 2]] as [string, number][]) {
+    const src = readFileSync(new URL(`../supabase/functions/${f}/index.ts`, import.meta.url), "utf8");
+    check(`${f}: המייל שהוקלד בעמוד התשלום הוא יעד החשבונית`,
+      src.split("clientEmail: formEmail(body) ??").length - 1 === n);
+  }
+  for (const f of ["subscription-purchase", "project-manage"]) {
+    const src = readFileSync(new URL(`../supabase/functions/${f}/index.ts`, import.meta.url), "utf8");
+    check(`${f}: חידוש אוטומטי רק עם מייל כניסה, ולא לפי המייל שבכרטיס`,
+      src.includes("const renewEmail = loginEmail(userData.user);") && src.includes("contact_email: renewEmail }") &&
+      /const autoRenew = [^;]*&& !!renewEmail/.test(src));
+  }
+  const page = readFileSync(new URL("../checkout.html", import.meta.url), "utf8");
+  check("checkout: אותו דומיין פנימי", page.includes("@" + INTERNAL_EMAIL_DOMAIN.replaceAll(".", "\\.") + "$"));
+}
 
 check("הדומיין הפנימי אחד", INTERNAL_EMAIL_DOMAIN === "users.shuknadlan.co.il" && sql.includes(INTERNAL_EMAIL_DOMAIN));
 

@@ -8,6 +8,7 @@ import { cleanAgencyAddress, resolveAgencyCityId } from "../_shared/agency-city.
 import { cleanServiceMarkets, serviceAreaText } from "../_shared/service-markets.ts";
 import { writeVisitInsert, writeClickIds } from "../_shared/visit-attr.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
+import { isInternalEmail } from "../_shared/phone-signin.ts";
 import { findPendingInvite, pendingInviteBody } from "../_shared/pending-invite.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -75,6 +76,9 @@ Deno.serve(async (req: Request) => {
   if (userErr || !userData?.user) return json({ error: "unauthorized" }, 401);
   const mfa = await mfaGate(authHeader);
   if (mfa) return json({ error: mfa.error }, mfa.status);
+  // מנהל/ת אינו/ה נכנס/ת עם וואטסאפ בלבד. גם הטריגר במסד חוסם, אבל כאן - לפני
+  // בדיקת הרישיון ולפני שנוצר משרד. ‏docs/phone-login-proposal.md.
+  if (isInternalEmail(userData.user.email)) return json({ error: "phone_only_account" }, 409);
 
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 

@@ -139,6 +139,7 @@ import {
   combinedMatchMessage,
   DEMAND_NOTE,
   demandItems,
+  demandCard,
   demandLine,
   demandListings,
   mergeByScore,
@@ -201,6 +202,9 @@ import {
   showcaseRefsCall,
   type OutboxItem,
 } from "./lookup_turn.ts";
+import { agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
+import { changedList, CONFIRM_ACTION_TOOL, confirmedInput, confirmedOutbox, type LiveWrites, outboxCards, savedCards, savesSomething } from "./live-actions.ts";
+import { agendaCards, clientCard, type LiveScreen, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, type ScreenCard } from "./live-screen.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
 import { builtSqm, rightsAnswer } from "./planning-sheet-answer.ts";
@@ -2462,6 +2466,22 @@ const TOOLS: Anthropic.Tool[] = [
       "בלי משרד או בלי דף ציבורי חוזר say, ואין לנחש כתובת.",
     input_schema: { type: "object", properties: {}, required: [] },
   },
+  {
+    name: "login_email_change_request",
+    description:
+      "כשסוכן/ת מבקש/ת להחליף את המייל שאיתו נכנסים לחשבון (בדרך כלל כי לא מצליח/ה להיכנס). " +
+      "את לא מחליפה את המייל: הכלי מעביר את הבקשה לצוות הפלטפורמה, שבודק ומחליף. " +
+      "בקשי את המייל החדש לפני הקריאה. חוזר self_service: אם true, יש במשרד מנהל/ת אחר/ת, " +
+      "והסוכן/ת יכול/ה גם לבד: להיכנס עם המייל החדש (Google), להזין מספר רישיון במסך \"מי את/ה?\", והמנהל/ת מאשר/ת.",
+    input_schema: {
+      type: "object",
+      properties: {
+        new_email: { type: "string", description: "המייל החדש שהסוכן/ת רוצה להיכנס איתו, כפי שנכתב." },
+        reason: { type: "string", description: "במשפט קצר, למה (למשל: שכחה סיסמה ואין גישה למייל הישן)." },
+      },
+      required: ["new_email"],
+    },
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -2475,6 +2495,8 @@ interface ToolContext {
   outbox?: OutboxItem[];
   /** מה שהסוכן/ת כתב/ה בתור הזה (link-guard.ts): קישור פגישה לכרטיס נבדק מולו. */
   userText?: string;
+  /** מה שהכלי הנוכחי מציג על המסך. ראו `screen` ב-runAgentTurn. */
+  screen?: ScreenCard[];
   /** תור עם רשימת כלים סגורה (מייל, קובץ): הטקסט נכתב בידי אחרים. */
   limitedTurn?: boolean;
   /** עיר ברירת המחדל של התור. נטענת פעם אחת, לא בכל כלי. */
@@ -2484,6 +2506,7 @@ interface ToolContext {
   /** מודעות לוח מהתור. נשלחות ונרשמות רק אם התשובה מציגה אותן. */
   pendingBoard?: {
     lines: string[];
+    cards: ScreenCard[];
     message: BoardInteractive;
     tool: "search_properties" | "client_matches";
     logged: { id: string; source: "yad2" | "madlan" | "facebook" }[];
@@ -2530,7 +2553,8 @@ export async function loadProfile(
 async function loadProfileForTurn(ctx: ToolContext): Promise<Record<string, unknown> | null> {
   const slot = listingCitySlot(ctx);
   const { data, error } = await ctx.supabase.from("agency_members")
-    .select(`${PROFILE_SELECT}, default_city_id`).eq("id", ctx.agent.id).maybeSingle();
+    .select(`${PROFILE_SELECT}, default_city_id, default_city:cities!agency_members_default_city_id_fkey(name)`)
+    .eq("id", ctx.agent.id).maybeSingle();
   if (listingCityColumnMissing(error)) {
     storeListingCity(slot, null);
     return loadProfile(ctx.supabase, ctx.agent.id);
@@ -2540,14 +2564,7 @@ async function loadProfileForTurn(ctx: ToolContext): Promise<Record<string, unkn
     return null;
   }
   const row = (data as unknown as Record<string, unknown>) || null;
-  const cityId = row?.default_city_id;
-  if (!cityId) {
-    storeListingCity(slot, null);
-    return row;
-  }
-  const { data: city, error: cityErr } = await ctx.supabase.from("cities")
-    .select("name").eq("id", cityId).maybeSingle();
-  if (cityErr) console.error("default city name failed", cityErr.code, cityErr.message);
+  const city = row?.default_city as { name?: unknown } | null | undefined;
   storeListingCity(slot, String(city?.name || "").trim() || null);
   return row;
 }
@@ -3251,6 +3268,14 @@ function geocodeForProperty(ctx: ToolContext, city: string, street: string, hous
     : geocodeInCity(ctx.supabase, city, street, houseNumber);
 }
 
+/** הכרטיס של הנכס אחרי שמירה בשיחה חיה, מהשורה עצמה: הכלים מחזירים רק מזהה, והמחיר הישן נשאר על המסך. */
+async function savedPropertyCard(ctx: ToolContext, id: unknown) {
+  if (!id) return [];
+  const { data: p } = await ctx.supabase.from("properties")
+    .select("id, title, address, city, rooms, price, price_unit, deal_type").eq("id", id).eq("agent_id", ctx.agent.id).maybeSingle();
+  return p ? [propertyCard({ ...p, price_unit: priceUnitLabel(p.deal_type, p.price_unit) }, DEMAND_SITE_BASE)] : [];
+}
+
 /** שאלה אחת על החברה היזמית, אחרי שהנכס כבר נשמר. כשל כאן לא מפיל את הקליטה. */
 async function attachDeveloperAsk(ctx: ToolContext, propertyId: string): Promise<Record<string, unknown>> {
   try {
@@ -3379,7 +3404,8 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   // הרשימה שבזיכרון: באלבום חסרות תמונות שהגיעו במקביל.
   // הוותיקה מעל 20 דקות עוצרת את כולן. מעל יממה לא מצטרפת גם עם הדגל.
   const explicitImages = input.include_waiting_images === true;
-  const picked = await takeImagesForNewProperty(ctx, explicitImages);
+  // בשיחה חיה לא נאמר דבר על תמונות: הן נשארות ממתינות בוואטסאפ, ולא נצמדות לדירה אחרת
+  const picked = ctx.screen ? { attach: [], hold: 0 } : await takeImagesForNewProperty(ctx, explicitImages);
   const images = picked.attach;
   if (images.length) payload.images = images;
   const heldCount = picked.hold;
@@ -4073,7 +4099,7 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
   const build = (or: string | null) => {
     let query = ctx.supabase
       .from("properties")
-      .select("id, listing_number, title, address, city, street, price, rooms, deal_type, status, unpublished_origin, created_at")
+      .select("id, listing_number, title, address, city, street, price, price_unit, rooms, deal_type, status, unpublished_origin, created_at")
       .eq("agent_id", ownerId)
       .order("created_at", { ascending: false })
       .limit(limit);
@@ -4112,7 +4138,7 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
   const wantFuzzy = !!q && !/^\d+$/.test(q);
   let scan = ctx.supabase
     .from("properties")
-    .select("id, listing_number, title, address, city, price, rooms, deal_type, status, unpublished_origin, created_at, street, house_number")
+    .select("id, listing_number, title, address, city, price, price_unit, rooms, deal_type, status, unpublished_origin, created_at, street, house_number")
     .eq("agent_id", ownerId)
     .order("created_at", { ascending: false })
     .limit(FUZZY_SCAN_LIMIT);
@@ -4156,8 +4182,11 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
     ctx.supabase,
     [...data, ...variants].slice(0, limit) as Record<string, unknown>[],
   );
+  // כולל נכסי הצוות (of_agent, למנהל/ת בלבד): ה-CRM פותח אותם
+  ctx.screen?.push(...shownRows.map((p) =>
+    propertyCard({ ...p, price_unit: priceUnitLabel(p.deal_type, p.price_unit) }, DEMAND_SITE_BASE)));
   const rows = shownRows.map((p) => {
-    const { street: _street, house_number: _house, unpublished_origin: origin, ...rest } = p;
+    const { street: _street, house_number: _house, unpublished_origin: origin, price_unit: _unit, ...rest } = p;
     // המודל רואה "negotiation" כסטטוס, כמו שהוא כותב אותו ב-set_property_status
     if (rest.status === "unpublished" && origin === "negotiation") return { ...rest, status: "negotiation" };
     // נכס פעיל חוזר בסינון הזה רק כשהוא במשא ומתן עם תווית באתר
@@ -4636,7 +4665,7 @@ function presentBoardRows(
 ): ReturnType<typeof presentBoardListings> {
   const presented = presentBoardListings(rows, total, { buttons: !!ctx.outbox, ...opts });
   if (presented && ctx.outbox && presented.message) {
-    ctx.pendingBoard = { lines: presented.lines, message: presented.message, tool, logged: presented.logged };
+    ctx.pendingBoard = { lines: presented.lines, cards: presented.cards, message: presented.message, tool, logged: presented.logged };
   }
   return presented;
 }
@@ -4823,6 +4852,7 @@ async function clientBoardRankedCore(
       if (ctx.outbox && presented.message) {
         ctx.pendingBoard = {
           lines: presented.lines,
+          cards: presented.cards,
           message: presented.message,
           tool: "client_matches",
           logged: presented.logged,
@@ -4846,6 +4876,7 @@ async function clientBoardRankedCore(
       if (message) {
         ctx.pendingBoard = {
           lines,
+          cards: [...(presented ? presented.cards : []), ...merged.demand.flatMap((d) => demandCard(d, DEMAND_SITE_BASE))],
           message,
           tool: "client_matches",
           logged: presented ? presented.logged : [],
@@ -4918,6 +4949,8 @@ async function toolSearchProperties(ctx: ToolContext, input: Record<string, unkn
     }
   }
 
+  // כאן ולא ב-agentPropertySearch: החיפוש בלי המאפיינים שלמעלה רק סופר
+  ctx.screen?.push(...res.results.map((r) => propertyCard(r, DEMAND_SITE_BASE)));
   const board = await boardSection(ctx, res.boardScope, "search_properties", {
     dealType: input.deal_type,
     propertyTypes: input.property_types,
@@ -7390,9 +7423,17 @@ async function toolListClients(ctx: ToolContext, input: Record<string, unknown>)
   if (textOr) counter = counter.or(textOr);
 
   let columns = LIST_CLIENT_COLUMNS_HOOD;
-  let [listed, counted] = await Promise.all([
+  const ofAgent = () =>
+    ctx.supabase.from("agent_clients").select("id", { count: "exact", head: true }).eq("agent_id", ctx.agent.id);
+  // הכול במקביל: אף שליפה אינה תלויה באחרת, וכל אחת היא סיבוב לרשת. ספירת ההתאמות
+  // בקריאה אחת לכל הלקוחות, וכשל בה אינו מפיל את הרשימה. שתי הספירות הכוללות נפרדות
+  // מה-limit: "כמה לקוחות יש לי" היא שאלה על הקובץ ולא על החלון שהוחזר.
+  let [listed, counted, { data: matchRows, error: matchErr }, { count: totalActive }, { count: totalAll }] = await Promise.all([
     scoped(columns, { text: true, cap: limit }),
     counter,
+    ctx.supabase.rpc("agent_client_match_counts", { p_agent_id: ctx.agent.id }),
+    ofAgent().eq("status", "active"),
+    ofAgent(),
   ]);
   if (listed.error && clientColumnMissing(listed.error)) {
     columns = LIST_CLIENT_COLUMNS;
@@ -7422,11 +7463,7 @@ async function toolListClients(ctx: ToolContext, input: Record<string, unknown>)
   }
   await fillNeighborhoodNames(ctx, rows);
 
-  // ספירת ההתאמות לכל לקוח/ה בקריאה אחת (ולא שאילתה לכל שורה). כשל כאן אינו
-  // מפיל את הרשימה — הדרישות והטלפון הם עיקר התשובה, וההתאמות תוספת.
   const counts = new Map<string, { n: number; top: string | null }>();
-  const { data: matchRows, error: matchErr } = await ctx.supabase
-    .rpc("agent_client_match_counts", { p_agent_id: ctx.agent.id });
   if (matchErr) console.warn("match counts failed", matchErr.message);
   for (const row of (matchRows || []) as Record<string, unknown>[]) {
     const top = row.top_score
@@ -7435,17 +7472,7 @@ async function toolListClients(ctx: ToolContext, input: Record<string, unknown>)
     counts.set(String(row.client_id), { n: Number(row.match_count) || 0, top });
   }
 
-  // ספירה כוללת, נפרדת מה-limit: "כמה לקוחות יש לי" היא שאלה על הקובץ ולא
-  // על החלון שהוחזר.
-  const { count: totalActive } = await ctx.supabase
-    .from("agent_clients")
-    .select("id", { count: "exact", head: true })
-    .eq("agent_id", ctx.agent.id)
-    .eq("status", "active");
-  const { count: totalAll } = await ctx.supabase
-    .from("agent_clients")
-    .select("id", { count: "exact", head: true })
-    .eq("agent_id", ctx.agent.id);
+  ctx.screen?.push(...rows.map((c) => clientCard(c.id, `${c.full_name} · לקוח/ה`, DEMAND_SITE_BASE, String(c.full_name || " "))));
 
   // עיון ברשימה מול שליפה של לקוח/ה. ראו ההסבר מעל הפונקציה.
   const browsing = rows.length > NOTES_FULL_WINDOW;
@@ -8150,13 +8177,25 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
     ? (input.waive_features as unknown[]).map(String).filter((f) => required.includes(f))
     : [];
 
-  const { data: allRows, error } = await ctx.supabase.rpc("agent_client_matches", {
-    p_agent_id: ctx.agent.id,
-    p_client_id: clientId,
-    p_limit: MATCH_FETCH_CAP,
-    p_waive_features: waive,
-  });
-  if (error) return { ok: false, error: error.message };
+  // במקביל: כל אחת היא סיבוב לרשת, ואף אחת אינה תלויה באחרת.
+  // ‏agent_client_matches מכסה את המשרד ומה ששותף איתו - כמו בדשבורד. מה
+  // שמתווכים אחרים באזור מפרסמים ולא שיתפו חוזר מ-agent_client_market_matches,
+  // **עם אותו ציון** (‏client_property_match - הסקיל client-matching). הוא אינו
+  // נכנס למיניסייט, אבל הוא בדיוק "מה עוד יש באזור".
+  // ‏showcase: האם יש כבר מיניסייט פעיל ומה כבר בו, כדי שההצעה תהיה "לפתוח" או
+  // "להוסיף את החדשות", ולא "לפתוח" על עמוד שכבר נשלח.
+  const args = { p_agent_id: ctx.agent.id, p_client_id: clientId, p_waive_features: waive };
+  const [{ data: allRows, error }, { data: marketRows, error: marketErr }, showcase, card, boards] = await Promise.all([
+    ctx.supabase.rpc("agent_client_matches", { ...args, p_limit: MATCH_FETCH_CAP }),
+    ctx.supabase.rpc("agent_client_market_matches", { ...args, p_limit: 5 }),
+    activeShowcase(ctx, clientId),
+    clientDemandRow(ctx, clientId),
+    clientBoardRanked(ctx, client as Record<string, unknown>, clientId, required, waive),
+  ]);
+  if (error) {
+    ctx.pendingBoard = undefined; // הלוחות כבר הכינו הודעה, והתשובה הזו אינה מציגה אותן
+    return { ok: false, error: error.message };
+  }
   ctx.matchWaive = { clientId, features: waive, limit };
   const cut = cutMatches((allRows || []) as Array<Record<string, unknown>>, limit);
   ctx.conv.shownMatches = rememberShownMatches(ctx.conv.shownMatches, clientId, {
@@ -8166,22 +8205,9 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
   });
   const data = cut.shown;
 
-  // האם יש כבר מיניסייט פעיל, ומה מההתאמות כבר בו - כדי שההצעה תהיה "לפתוח"
-  // או "להוסיף את החדשות", ולא "לפתוח" על עמוד שכבר נשלח
-  const showcase = await activeShowcase(ctx, clientId);
   const inShowcase = new Set(showcase?.property_ids ?? []);
   ctx.conv.last_client_id = clientId;
 
-  // ‏agent_client_matches מכסה את המשרד ומה ששותף איתו - כמו בדשבורד. מה
-  // שמתווכים אחרים באזור מפרסמים ולא שיתפו חוזר מ-agent_client_market_matches,
-  // **עם אותו ציון** (‏client_property_match - הסקיל client-matching). הוא אינו
-  // נכנס למיניסייט, אבל הוא בדיוק "מה עוד יש באזור".
-  const { data: marketRows, error: marketErr } = await ctx.supabase.rpc("agent_client_market_matches", {
-    p_agent_id: ctx.agent.id,
-    p_client_id: clientId,
-    p_limit: 5,
-    p_waive_features: waive,
-  });
   // הפונקציה נכנסת במיגרציה; עד שהיא באוויר - בלי market, לא כשל של הכלי
   if (marketErr) console.warn("agent_client_market_matches failed", marketErr.message);
   // "בלי מעלית" ליד נכס שעבר בוויתור - כדי שהסוכן/ת לא יציע/תציע אותו כמלא
@@ -8230,8 +8256,11 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
     }
   }
 
-  const card = await clientDemandRow(ctx, clientId);
   const summary = card || client;
+  // ההתאמות חוזרות בלי יחידת המחיר: סכום נמוך עלול להיות למ״ר, ואז הכרטיס בלי מחיר
+  const total = client.deal_type === "rent" ? 1000 : 100_000;
+  ctx.screen?.push(...[...(data || []), ...marketMatches].map((m) =>
+    propertyCard({ ...m, price_unit: Number(m.price) >= total && priceUnitLabel(client.deal_type, null), address: [m.street, m.house_number].filter(Boolean).join(" ") || m.address }, DEMAND_SITE_BASE)));
   return {
     ok: true,
     client_id: clientId,
@@ -8279,7 +8308,7 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
       : required.length && !(data || []).length && !marketMatches.length
       ? "אין התאמות, גם בלי מאפייני החובה - הסינון הוא בשאר הדרישות (עיר, תקציב, חדרים)."
       : undefined,
-    ...(await clientBoardRanked(ctx, client as Record<string, unknown>, clientId, required, waive)),
+    ...boards,
   };
 }
 
@@ -8738,6 +8767,7 @@ async function toolPropertyMatches(ctx: ToolContext, input: Record<string, unkno
   const cut = cutMatches((allRows || []) as Array<Record<string, unknown>>, limit);
 
   ctx.conv.last_property_id = propertyId;
+  ctx.screen?.push(...cut.shown.map((c) => clientCard(c.client_id, `${c.client_name} · התאמה ${c.score}%`, DEMAND_SITE_BASE)));
   return {
     ok: true,
     property_id: propertyId,
@@ -10725,6 +10755,13 @@ async function toolListLeads(ctx: ToolContext, input: Record<string, unknown>) {
     .eq("status", "masked");
 
   const leads = data || [];
+  ctx.screen?.push(...leads.map((l) => ({
+    // הכותרת חוזרת למודל ב-open_card
+    title: [(l.source === "agent_entered" ? l.display_name : externalText(ctx, l.display_name)) || "בלי שם", "ליד", l.city]
+      .filter(Boolean).join(" · "),
+    label: "לליד",
+    url: `${DEMAND_SITE_BASE}/crm?goto=accLeads&lead=${l.id}`,
+  })));
   const pushed = ctx.outbox && leads.length && !forEdit
     ? pushScreens(ctx, leads.map((l) => ({
       type: "new_lead",
@@ -11687,6 +11724,7 @@ async function toolListShowings(ctx: ToolContext, input: Record<string, unknown>
   if (!res.ok) {
     return { ok: false, error: res.error, guidance: "נסי שוב. אל תאמרי שאין סיור." };
   }
+  ctx.screen?.push(...agendaCards([], res.showings, DEMAND_SITE_BASE));
   return {
     ok: true,
     count: res.showings.length,
@@ -11741,22 +11779,16 @@ async function toolAgendaList(ctx: ToolContext, input: Record<string, unknown>) 
   const query = String(input.query || "").trim();
   if (query) q = q.ilike("title", `%${query.replace(/[%_,()]/g, " ")}%`);
 
-  const { data, error } = await q.order("due_at", { ascending: true, nullsFirst: false }).limit(40);
-  if (error) return { ok: false, error: agendaDbError(error) };
-
-  let showings: ShowingView[] = [];
-  let showingsFailed = false;
   const window = showingWindow(range, todayIl, String(input.date || ""));
-  if (window) {
-    const listed = await listShowingsForAgent(ctx.supabase, ctx.agent.id, {
-      fromIso: window.fromIso,
-      toIso: window.toIso,
-      query,
-      clock: null,
-    });
-    if (listed.ok) showings = listed.showings;
-    else showingsFailed = true;
-  }
+  const [{ data, error }, listed] = await Promise.all([
+    q.order("due_at", { ascending: true, nullsFirst: false }).limit(500),
+    window
+      ? listShowingsForAgent(ctx.supabase, ctx.agent.id, { fromIso: window.fromIso, toIso: window.toIso, query, clock: null })
+      : null,
+  ]);
+  if (error) return { ok: false, error: agendaDbError(error) };
+  const showings: ShowingView[] = listed?.ok ? listed.showings : [];
+  const showingsFailed = !!listed && !listed.ok;
   const meetingIds = new Set(showings.map((s) => s.meeting_id));
   const linkedAgenda = new Set(
     showings.map((s) => s.agenda_item_id).filter((id): id is string => !!id),
@@ -11768,18 +11800,28 @@ async function toolAgendaList(ctx: ToolContext, input: Record<string, unknown>) 
     if (linkedAgenda.has(String(r.id))) return false;
     return true;
   });
-  const items = await agendaShape(ctx, raw);
+  const { rows, total, overdue } = agendaCut(raw, Date.now(), ctx.screen ? SCREEN_CARDS : 40);
+  const items = await agendaShape(ctx, rows);
   const showingOut = showings.map(showingForModel);
+  ctx.screen?.push(...agendaCards(items, showings, DEMAND_SITE_BASE));
+  const cutNote = total > rows.length
+    ? ` ברשימה ${rows.length} הקרובים להיום מתוך ${total}: המספר שנאמר הוא total, ואלה אינם כולם.`
+    : "";
+  const lateShown = items.filter((i) => i.overdue).length;
+  const screenNote = ctx.screen && lateShown < overdue
+    ? ` על המסך ${lateShown} מתוך ${overdue} שבאיחור: כשאומרים כמה באיחור, לומר גם את זה ("47 באיחור, 12 האחרונים על המסך").`
+    : "";
   const failNote = showingsFailed ? " סיורי המיניסייט לא נטענו - אל תאמרי שאין סיור." : "";
   return {
     ok: true,
     range,
-    count: items.length + showingOut.length,
+    total: total + showingOut.length,
+    overdue_total: overdue,
     items,
     showings: showingOut,
     guidance: (items.length || showingOut.length)
       ? "רשימה קצרה בסגנון וואטסאפ: שעה, מה, עם מי. באיחור - לסמן. בלי item_id. " +
-        "סיור מיניסייט (showings) אינו פריט יומן עד שהוא מאושר - ביטול שלו הוא cancel_showing." + failNote
+        "סיור מיניסייט (showings) אינו פריט יומן עד שהוא מאושר - ביטול שלו הוא cancel_showing." + cutNote + screenNote + failNote
       : "אין פריט יומן ואין סיור מיניסייט בטווח. אם הסוכן/ת מתכוון/ת לפגישה מהתראה - אמרי מה כתוב בהתראה שבהקשר, ואל תאמרי שאין פגישה." + failNote,
   };
 }
@@ -12086,6 +12128,28 @@ async function toolRequestReview(ctx: ToolContext, input: Record<string, unknown
   };
 }
 
+// ‏login_email_change_request: הבקשה בלבד, ההחלפה ידנית (המיגרציה
+// ‏20280603090000 מסבירה למה הנייד אינו הוכחה מספקת לשנות מייל כניסה).
+async function toolLoginEmailChange(ctx: ToolContext, input: Record<string, unknown>) {
+  const { data, error } = await ctx.supabase.rpc("login_email_change_request", {
+    p_member: ctx.agent.id,
+    p_new_email: String(input.new_email ?? ""),
+    p_reason: input.reason ? String(input.reason) : null,
+  });
+  if (error) console.error("login_email_change_request failed", error.message);
+  const r = (data ?? {}) as { ok?: boolean; reason?: string; already?: boolean; self_service?: boolean };
+  if (r.reason === "bad_email") return { ok: false, say: "המייל לא נראה תקין. אפשר לכתוב אותו שוב?" };
+  if (r.reason === "same_email") return { ok: false, say: "זה כבר המייל שאיתו נכנסים לחשבון. אפשר להיכנס איתו דרך \"שכחתי סיסמה\" או עם Google." };
+  if (error || !r.ok) return { ok: false, say: "לא הצלחתי להעביר את הבקשה כרגע. אפשר לנסות שוב בעוד כמה דקות." };
+  return {
+    ok: true,
+    already: r.already === true,
+    self_service: r.self_service === true,
+    guidance: "אמרי שהבקשה הועברה לצוות הפלטפורמה, בלי להבטיח מתי ובלי לומר שהמייל הוחלף. " +
+      "עם self_service, הוסיפי את המסלול העצמאי מתיאור הכלי. אל תפני לאזור האישי.",
+  };
+}
+
 async function toolOfficePageLink(ctx: ToolContext) {
   const agencyId = typeof ctx.agent.agency_id === "string" ? ctx.agent.agency_id.trim() : "";
   let slug: unknown = null;
@@ -12212,6 +12276,7 @@ async function runTool(
       case "update_profile": return await toolUpdateProfile(ctx, input);
       case "page_link": return toolPageLink(ctx, input);
       case "office_page_link": return await toolOfficePageLink(ctx);
+      case "login_email_change_request": return await toolLoginEmailChange(ctx, input);
       case "request_review": return await toolRequestReview(ctx, input);
       case "invite_team_member": return await toolInviteTeamMember(ctx, input);
       default: return { ok: false, error: `כלי לא מוכר: ${name}` };
@@ -12287,6 +12352,9 @@ const SYSTEM_STATIC: string = (() => {
     "- **הזמנת סוכן/ת למשרד** = invite_team_member (מנהל/ת בלבד; הכלי בודק). בקשי אימייל ונייד של המוזמן/ת, " +
       "קראי בלי confirmed, הציגי למי תישלח ושאלי \"להזמין?\", ורק אחרי \"כן\" קראי עם confirmed=true. " +
       "מי שאינו/ה מנהל/ת - page_link topic team. **מחיקת סוכן/ת ותיקון נייד רק ב-CRM:** page_link topic team, בלי למחוק מכאן.",
+    "- **לא מצליח/ה להיכנס, או רוצה להחליף את המייל שאיתו נכנסים:** לעולם אל תפני לאזור האישי, " +
+      "כי בדיוק אליו אין גישה. קודם דרכים בלי סיסמה: Google (בוחרים את החשבון הנכון), או כניסה עם וואטסאפ למי שהצטרף/ה בהזמנה. " +
+      "החלפת המייל = login_email_change_request עם המייל החדש: הבקשה עוברת לצוות הפלטפורמה. את לא מחליפה מייל בעצמך.",
     "- **איפוס סיסמה** לא נעשה מהצ'אט: אין לך גישה לסיסמה. במסך הכניסה יש \"שכחתי סיסמה\" ששולח קישור למייל: " +
       "שלחי page_link topic home, ואמרי ללחוץ שם על \"שכחתי סיסמה\" (או להיכנס עם Google, בלי סיסמה). " +
       "אם זה לא עוזר - פנייה לתמיכת הפלטפורמה.",
@@ -13000,19 +13068,28 @@ export async function runAgentTurn(opts: {
   effort?: "low" | "medium";
   /** שיחה חיה (gabriela-live-llm): הטקסט יוצא תוך כדי כתיבה. בסוף כל קטע נשלחת גם ירידת שורה. */
   onText?: (delta: string) => void;
+  /** המסך של השיחה החיה (live-screen.ts). כלי שכותב אליו אינו שולח דבר בוואטסאפ. */
+  screen?: LiveScreen;
+  /** שמירה בשיחה החיה (live-actions.ts): כלי כתיבה מחכה ל"כן", ואינו רץ בקריאה הראשונה. */
+  writes?: LiveWrites;
+  /** שיחה חיה: מה ידוע מהשיחה (conv.recent_note). נקרא במקביל להכנה, כדי לא לעכב את המילה הראשונה. */
+  recentNote?: Promise<string>;
 }): Promise<string> {
   const { supabase, agent, conv, userContent, userSummary, allowedTools } = opts;
   const denied = opts.deniedToolMessage ||
     "הכלי אינו זמין בטיפול במייל. יש לבקש מהסוכן/ת אישור בוואטסאפ.";
-  const ctx: ToolContext = { supabase, agent, conv, outbox: opts.outbox, userText: userSummary, limitedTurn: !!allowedTools };
+  const ctx: ToolContext = { supabase, agent, conv, outbox: opts.outbox, screen: opts.screen && [], userText: userSummary, limitedTurn: !!allowedTools };
   const effort = opts.effort ?? "medium";
-  // במקביל: שלושתן לפני המילה הראשונה, ואינן תלויות זו בזו
-  const [demandOn, profile, flagOn] = await Promise.all([
-    cadenceButtonOn(supabase),
+  // במקביל: כולן לפני המילה הראשונה, ואינן תלויות זו בזו
+  const [demandOn, profile, flagOn, recentNote] = await Promise.all([
+    !allowedTools || allowedTools.has("open_demand_leads") ? cadenceButtonOn(supabase) : false,
     loadProfileForTurn(ctx),
     opts.model ? false : routeFlagOn(supabase),
+    opts.recentNote,
   ]);
-  const tools = agentTools(demandOn, allowedTools);
+  if (recentNote) conv.recent_note = recentNote;
+  const tools = [...agentTools(demandOn, allowedTools), ...(opts.screen ? [OPEN_CARD_TOOL, OPEN_FORM_TOOL] : []),
+    ...(opts.writes ? [CONFIRM_ACTION_TOOL] : [])];
   const gaps = profileGaps(profile);
   const pendingSince = conv.pending_images.length ? await pendingImagesSince(ctx) : null;
   const listingCity = cachedListingCityName(ctx.listingCitySlot);
@@ -13172,18 +13249,50 @@ export async function runAgentTurn(opts: {
       // המודל רואה רק את `tools`, אבל שם של כלי הוא טקסט שהוא כותב — הגבול
       // נאכף כאן ולא רק ברשימה שנשלחה אליו.
       const toolStart = Date.now();
-      const blocked = !!allowedTools && !allowedTools.has(use.name);
+      const input = (use.input || {}) as Record<string, unknown>;
+      const confirming = !!opts.writes && use.name === CONFIRM_ACTION_TOOL.name;
+      const blocked = !!allowedTools && !allowedTools.has(use.name) && !confirming;
+      const outboxBefore = ctx.outbox?.length || 0;
       if (!blocked && agentToolMutates(use.name)) mutated = true;
-      const result = blocked
+      let result = blocked
         ? { error: denied }
-        : await runTool(
-          ctx,
-          use.name,
-          (use.input || {}) as Record<string, unknown>,
-        );
+        : opts.screen && use.name === OPEN_CARD_TOOL.name
+        ? await opts.screen.open(String((use.input as { card?: unknown })?.card || ""))
+        : opts.screen && use.name === OPEN_FORM_TOOL.name
+        ? opts.screen.openForm(String(input.form || ""), String(input.deal || ""))
+        : confirming
+        ? await opts.writes!.confirm(async (tool, args) => {
+          // conv וה-screen משותפים לתור. ה-outbox נפרד: חלק מהכלים שואלים בכפתור כשהוא קיים
+          const own: ToolContext = { ...ctx, outbox: confirmedOutbox(tool) };
+          const done = await runTool(own, tool, confirmedInput(tool, args)) as Record<string, unknown>;
+          ctx.pendingBoard = own.pendingBoard;
+          const home = done?.ok === true && changedList(tool) === "properties" ? await savedPropertyCard(ctx, done.property_id) : [];
+          return { result: done, cards: [...home, ...savedCards(done, DEMAND_SITE_BASE), ...outboxCards(own.outbox || [])] };
+        })
+        : opts.writes && savesSomething(use.name, input)
+        ? await opts.writes.stage(use.name, input)
+        : await runTool(ctx, use.name, input);
       const failed = !!result && typeof result === "object" &&
         ((result as { ok?: boolean }).ok === false || typeof (result as { error?: unknown }).error === "string");
       if (!blocked && !failed) toolsDone.push(use.name);
+      if (opts.screen && ctx.screen) {
+        if (ctx.pendingBoard) ctx.screen.push(...ctx.pendingBoard.cards);
+        ctx.pendingBoard = undefined;
+        // דוח, מידע תכנוני, קישור לשליחה: בוואטסאפ זה כפתור, כאן כרטיס על המסך
+        const links = ctx.outbox?.splice(outboxBefore) || [];
+        if (!ctx.screen.length) ctx.screen.push(...outboxCards(links));
+        // הזכויות מחושבות לגוף ההודעה של הכפתור, ובשיחה אין הודעה
+        const planning = /^planning_/.test(use.name) && links.find((l) => l.kind === "cta");
+        if (planning) result = { ...(result as Record<string, unknown>), card_text: planning.body };
+        const cards = ctx.screen.splice(0);
+        if (cards.length && !failed) {
+          result = {
+            ...(result as Record<string, unknown>),
+            on_screen: opts.screen.show(cards),
+            ...(cards.some((c) => c.name) ? { on_screen_by_name: true } : {}),
+          };
+        }
+      }
       // ‏`ms=` כאן וב-`llm` (24.10.2026): בשבוע שאחרי 17.10 טקסט של סוכן/ת
       // הואט ב-2.3 שניות בלי שינוי במספר הקריאות. בלי זמן לכל קריאה ולכל
       // כלי אי אפשר לדעת אם זה המודל (פרומפט גדל) או כלי שקורא החוצה.

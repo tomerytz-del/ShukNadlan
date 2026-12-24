@@ -163,6 +163,8 @@ Deno.serve(async (req: Request) => {
         if (updErr.code === "23505" && /phone_e164/.test(errText)) {
           return json({ error: "phone_in_use" }, 409);
         }
+        // ‏agency_members_phone_only_guard: החלפת הנייד הייתה סוגרת לסוכן/ת את הכניסה
+        if (updErr.hint === "phone_only_account") return json({ error: "phone_only_account" }, 409);
         return json({ error: "db_error", detail: updErr.message }, 500);
       }
       return json({ success: true, phone });

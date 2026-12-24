@@ -10,6 +10,7 @@
 // טלפון או פרטי נכס: הקישור נחשף רק אחרי התפיסה. docs/scraped-leads.md,
 // docs/listing-inventory.md.
 
+import type { ScreenCard } from "./live-screen.ts";
 import {
   BOARD_CAP,
   BOARD_HEADING,
@@ -118,6 +119,12 @@ export function demandLine(item: DemandItem): string {
     item.noBroker ? "ללא תיווך" : null,
     item.mine ? "כבר תפסת" : null,
   ].filter(Boolean).join(" - ");
+}
+
+/** כרטיס למסך של השיחה החיה. הלחיצה מסמנת "אני פונה", ולכן הכיתוב אומר זאת. */
+export function demandCard(item: DemandItem, siteBase: string): ScreenCard[] {
+  const url = demandUrl(siteBase, item.token);
+  return url ? [{ title: demandLine(item).split(" - ").slice(1).join(" · "), label: item.mine ? "פתיחה בפייסבוק" : "אני פונה", url }] : [];
 }
 
 /**

@@ -317,6 +317,7 @@ const MUTATING_TOOLS = new Set([
   "cancel_showing",
   "update_profile",
   "invite_team_member",
+  "record_building_developer",
 ]);
 
 /** כלי שכותב. list_properties ו-search_properties אינם כאן: בורר שלהם נשאר כשאין פעולה. */
@@ -342,7 +343,11 @@ export function screenOutbox(
   origin?: "lookup",
 ): { items: OutboxItem[]; listed: string[]; sent: boolean } {
   if (!siteBase) return { items: [], listed: [], sent: false };
-  const plan = screenBundle(screens, () => category);
+  const bundle = screenBundle(screens, () => category);
+  // שתי תוצאות חוזרות כ-buttons. נשלחות כרשימה: עד 23.12.2026 הן נפלו, ולא יצא דבר
+  const plan = bundle.kind === "buttons"
+    ? { ...bundle, kind: "list" as const, button: "לבחירה", section: "תוצאות" }
+    : bundle;
   const raw = plan.kind === "single"
     ? [plan.path]
     : plan.kind === "list"

@@ -25,11 +25,11 @@ export class SentenceBuffer {
   push(delta: string) {
     this.#buf += delta;
     let cut = 0;
-    for (const m of this.#buf.matchAll(/[.!?…:]\s+|\n+/g)) cut = m.index + m[0].length;
-    if (cut) {
-      this.#send(this.#buf.slice(0, cut));
-      this.#buf = this.#buf.slice(cut);
+    for (const m of this.#buf.matchAll(/[.!?…:]\s+|\n+/g)) {
+      this.#send(this.#buf.slice(cut, m.index + m[0].length)); // אחד אחד: SpokenLimit סופר אותם
+      cut = m.index + m[0].length;
     }
+    this.#buf = this.#buf.slice(cut);
   }
   flush() {
     this.#send(this.#buf);
@@ -41,10 +41,33 @@ export class SentenceBuffer {
   }
 }
 
+export const MAX_SENTENCES = 2;
+
+/**
+ * שני משפטים לתשובה, גם כשהמודל כתב חמישה: ההנחיה לבדה לא הספיקה (23.12.2026). מונה
+ * מחדש אחרי כל כלי, כדי שמשפט שנאמר לפני הכלי לא יחתוך את התשובה עצמה.
+ */
+export class SpokenLimit {
+  #left = MAX_SENTENCES;
+  #tools = 0;
+  #max = MAX_SENTENCES;
+  /** סיכום לפני שמירה (השאלה עצמה נחתכה) ותשובת המנטור. חל אחרי הכלי שרץ עכשיו. */
+  allow(n: number) {
+    this.#max = n;
+  }
+  /** האם לומר את הקטע. "שלוש מהטובות:" ו-"1." אינם משפט. */
+  take(text: string, toolsRun: number): boolean {
+    if (toolsRun !== this.#tools) [this.#tools, this.#left] = [toolsRun, this.#max];
+    if (this.#left <= 0) return false;
+    if (/\p{L}/u.test(text) && !/:\s*$/.test(text)) this.#left--;
+    return true;
+  }
+}
+
 export type LiveMessage = { role: "user" | "assistant"; content: string };
 
 /** ההודעות של ElevenLabs (צורת OpenAI) → ההיסטוריה והמשפט האחרון של הסוכן/ת. */
-export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[]; userText: string } {
+export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[]; userText: string; turn: number; asked: boolean } {
   const all: LiveMessage[] = [];
   for (const m of Array.isArray(raw) ? raw : []) {
     if (m?.role !== "user" && m?.role !== "assistant") continue; // ההוראות יושבות ב-SYSTEM_STATIC
@@ -54,15 +77,50 @@ export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[
       ? m.content.map((p: { text?: unknown }) => typeof p?.text === "string" ? p.text : "").join(" ")
       : "";
     const text = content.trim().slice(0, 4000);
-    if (text) all.push({ role: m.role, content: text });
+    // "..." הוא מה ש-ElevenLabs שולחת כשהסוכן/ת שתק/ה: לא משפט
+    if (/[\p{L}\p{N}]/u.test(text)) all.push({ role: m.role, content: text });
   }
   // מה שנאמר מאז התשובה האחרונה הוא התור הנוכחי, גם כשהתמלול פיצל אותו
   const tail: string[] = [];
   while (all.length && all[all.length - 1].role === "user") tail.unshift(all.pop()!.content);
+  // מספר התשובות שנאמרו. תור שנזרק ונשאל שוב נושא אותו מספר, ולכן "כן" תקף רק למה שנשאל לפניו
+  const turn = all.filter((m, i) => m.role === "assistant" && all[i - 1]?.role !== "assistant").length;
+  let last = "";
+  for (let i = all.length - 1; i >= 0 && all[i].role === "assistant"; i--) last = all[i].content + " " + last;
   // בקפיצות של 10 ולא חלון מחליק: תחילת ההיסטוריה חייבת להישאר זהה כדי שתיקרא מהמטמון
   const history = all.slice(Math.max(0, Math.ceil((all.length - limit) / 10) * 10));
   while (history.length && history[0].role !== "user") history.shift();
-  return { history, userText: tail.join(" ") };
+  return { history, userText: tail.join(" "), turn, asked: last.includes("?") };
+}
+
+const WAIT = /^(?:רגע|שנייה|שניה|דקה|חכי|תחכי)$/;
+// בלי "כן" ו"לא": הם תשובה להצעה, גם כשהיא לא נגמרה בסימן שאלה וגם ב"כן, רגע"
+const ACK = /^(?:רק|אוקיי|אוקי|או|קיי|קי|טוב|בסדר|אה+|אמ+|יופי|סבבה|הבנתי)$/;
+
+/** פתיחה של בקשה בלי הבקשה: "אני מבקש...". */
+const OPENER = /^(?:אני|אנחנו|מבקש|מבקשת|רוצה|צריך|צריכה|רציתי|תראי|תגידי|תקשיבי|תשמעי|בבקשה)$/;
+
+/**
+ * "אוקיי, רגע, רגע" אינו שאלה: בלי זה המודל חזר על התשובה הקודמת והכרטיסים שלה קפצו לראש המסך.
+ * "אוקיי" אחרי שאלה שלה הוא תשובה, ולכן עובר למודל.
+ */
+export function fillerReply(userText: string, history: readonly LiveMessage[]): string | null {
+  const said = userText.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
+  if (!said.every((w) => WAIT.test(w) || ACK.test(w) || OPENER.test(w))) return null;
+  const last = history[history.length - 1];
+  const asked = !last || /[?…]|\.\.\.\s*$/.test(last.content);
+  const waiting = said.some((w) => WAIT.test(w));
+  if (asked && !waiting) return null;
+  // "בבקשה" ו"אני רוצה" בלי "רגע" ובלי משפט קטוע הם תשובה להצעה, גם כשהיא לא נגמרה בסימן שאלה
+  if (said.some((w) => OPENER.test(w))) return waiting || /(?:\.\.\.|…|-)\s*$/.test(userText) ? "כן, אני מקשיבה." : null;
+  return waiting ? "בסדר, אני מחכה." : "אני כאן. מה עוד לבדוק?";
+}
+
+/** מה שעובר בסוף השיחה להיסטוריה בוואטסאפ: שלושה חילופי דברים, כי שם נשמרות רק 12 הודעות. */
+export function recapOf(messages: readonly LiveMessage[]): LiveMessage[] {
+  const last = messages.slice(-6);
+  while (last.length && last[0].role !== "user") last.shift();
+  return last.map((m, i) => ({ role: m.role, content: (i === 0 ? "[בשיחה קולית ב-CRM] " : "") + m.content.slice(0, 600) }));
 }
 
 /** שורת SSE בצורת chat.completion.chunk. */

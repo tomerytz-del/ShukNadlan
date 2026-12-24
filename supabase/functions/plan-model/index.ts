@@ -8,20 +8,22 @@ import {
   buildModel, imageSize, isPlanModel, mirrorModel, mirrorSettings, parseHints, parsePlanReading, PLAN_READ_PROMPT,
   PlanReadError, validImageSize,
 } from "../_shared/plan-model.ts";
+import { parsePlanPixels } from "../_shared/plan-pixels.ts";
 import { parsePlanVector } from "../_shared/plan-vector.ts";
 
 // ============================================================================
 // דגם דירה תלת-ממדי: רכישה, קריאת התוכנית והיפוך מראה (docs/plan-3d-tour.md)
 //
 // ‏POST עם JWT של סוכן/ת או של יזם. שלוש פעולות:
-//   create   { owner_kind, name, project_id?, image_base64, hints?: { apartment_sqm?, rooms? }, vector?: { w, h, pens } }
+//   create   { owner_kind, name, project_id?, image_base64, hints?: { apartment_sqm?, rooms? }, vector?: { w, h, pens }, pixels?: { w, h, ext, walls } }
 //            vector: קווי הקירות מ-PDF וקטורי, באותם פיקסלים של התמונה (plan-vector.ts). רשות, ולא אמין: נבדק ונופל ל"בלי"
+//            pixels: פסי הקירות שנמדדו מהתמונה (assets/plan-pixels.js, _shared/plan-pixels.ts), מאותו סוג: רשות ולא אמין
 //   mirror   { owner_kind, source_model_id, name? }
 //   plan_url { model_id }   - כתובת חתומה לתוכנית המקור, לבעלים בלבד
 //
 // הסדר ב-create וב-mirror הוא "מחייבים ואז קונים" (הסקיל wallet-charges):
 //   1. start_plan_model מנכה ₪49 מהארנק ויוצרת את הדגם, בטרנזקציה אחת. המחיר
-//      והזכאות (סוכן/ת: Elite; יזם: חשבון פעיל) נקבעים במסד, לא כאן ולא בדפדפן.
+//      והזכאות (חשבון פעיל, plan_model_eligible) נקבעים במסד, לא כאן ולא בדפדפן.
 //   2. קריאת התוכנית במודל ראייה ובניית המודל.
 //   3. כל כישלון אחרי החיוב מחזיר את הכסף ב-fail_plan_model, והתשובה אומרת מה קרה
 //      לכסף. אם ההחזר לא אושר, plan_models_refund_stuck (cron) מחזיר בתוך חצי שעה,
@@ -371,8 +373,8 @@ Deno.serve(async (req: Request) => {
       if (t0 || t1) throw new Error(`floor link: ${t0?.message ?? t1?.message}`);
     }
     const reading = await readPlan(apiKey, mime, b64, kind === "agent" ? ownerId : null);
-    // וקטור מ-PDF (רשות, מהדפדפן): נבדק מול מידות התמונה, וכל כשל הוא "בלי וקטור" ולא שגיאה
-    const built = buildModel(reading, size.w, size.h, parseHints(body.hints), parsePlanVector(body.vector, size.w, size.h));
+    // וקטור מ-PDF וקירות שנמדדו מהתמונה (רשות, מהדפדפן): נבדקים מול מידות התמונה, וכל כשל הוא "בלי" ולא שגיאה
+    const built = buildModel(reading, size.w, size.h, parseHints(body.hints), parsePlanVector(body.vector, size.w, size.h), parsePlanPixels(body.pixels, size.w, size.h));
     await completeModel(supabase, charged.modelId, built.model, built.settings);
     return json({ ok: true, model_id: charged.modelId, settings: built.settings, ...charged.receipt });
   } catch (e) {

@@ -147,6 +147,9 @@ verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role
 [functions.promo-lifecycle]
 verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role
 
+[functions.wa-template-check]
+verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role (authorizeInternalCaller)
+
 [functions.ops-scan-dispatch]
 verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role (authorizeInternalCaller)
 
@@ -186,7 +189,10 @@ verify_jwt = true           # "שאל את המאמן" מה-CRM: הסוכן/ת �
 verify_jwt = true           # המנטור בקול מה-CRM: הסוכן/ת נגזר/ת מה-JWT בלבד, ומנוי בתשלום נבדק בקוד. docs/mentor-voice-plan.md
 
 [functions.gabriela-live-llm]
-verify_jwt = false          # אב-טיפוס השיחה החיה: ElevenLabs קוראת בלי JWT; האימות בטוקן (timingSafeEqual), ובלי הסוד 503. docs/gabriela-live-crm-plan.md
+verify_jwt = false          # שיחה חיה עם גבריאלה: ElevenLabs קוראת בלי JWT; האימות בטוקן שלה (timingSafeEqual) ובטוקן של השיחה. docs/gabriela-live-crm-plan.md
+
+[functions.gabriela-live-session]
+verify_jwt = true           # פתיחה וסיום של שיחה חיה מה-CRM: הסוכן/ת נגזר/ת מה-JWT בלבד, המסלול בקוד והתקרות במסד. docs/gabriela-live-crm-plan.md
 
 [functions.property-image-move]
 verify_jwt = true           # העברת תמונות מה-CRM. הסוכן/ת נגזר/ת מה-JWT. לא מוחקת קובץ שעוד בשימוש.
@@ -265,6 +271,9 @@ verify_jwt = true
 
 [functions.phone-signin]
 verify_jwt = false          # כניסה ל-CRM עם הנייד: מי שקורא/ת עוד לא מחובר/ת. ההרשאה היא הסוד שנוצר ב-start ונשאר בדפדפן (במסד רק ה-hash), ואישור "זה אני" מהנייד שבכרטיס. מגבלות קצב (20 ל-IP בשעה, 5 לנייד) וזכאות במסד; 401 על סוד שלא נמצא, 429 על הצפה
+
+[functions.account-email]
+verify_jwt = true           # הוספת מייל וסיסמה לחשבון שנפתח בוואטסאפ (docs/phone-login-proposal.md)
 
 [functions.release-team-member]
 verify_jwt = true

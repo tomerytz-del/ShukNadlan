@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { loginEmail } from "../_shared/contact-email.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
 
 // כלי בדיקה בלבד — החלפת מסלול (free/mid/premium) ותפקיד (agent/manager)
@@ -121,7 +122,7 @@ async function ensureTestDeveloper(supabase: any, user: { id: string; email?: st
         phone: "0500000000",
         address: "כתובת בדיקה",
         city: "תל אביב - יפו",
-        email: user.email ?? null,
+        email: loginEmail(user),
         tagline: "חשבון בדיקה - לא לפרסום",
       })
       .select("id, name, status")

@@ -868,6 +868,12 @@ node --experimental-strip-types scripts/property_import_deal_test.ts  # אם נ�
 ואחרי המיזוג: הפריסה של הפונקציה היא `supabase_functions.yml` ב-Actions.
 כל עוד הריצה לא ירוקה, הבוט עדיין רץ בגרסה הקודמת.
 
+## שיחה קולית חיה (`ctx.screen`)
+
+השיחה מה-CRM רצה על אותו `runAgentTurn`. כלי שמחזיר פריטים וזמין בה (`LIVE_TOOLS`) כותב כרטיסים ל-`ctx.screen`
+(`live-screen.ts`) בנוסף ל-outbox: ה-outbox שלה נזרק, ומה שנכתב רק אליו לא יוצג ולא ייאמר.
+`docs/gabriela-live-crm-plan.md`, סעיף 8ג.
+
 ## מידע תכנוני - כפתור, לא טקסט
 
 ‏`cma_report` ו-`cma_report_address` שולחות אחרי התקציר כפתור "📊 דוח CMA" לדף הדוח
@@ -920,3 +926,9 @@ node --experimental-strip-types scripts/property_import_deal_test.ts  # אם נ�
 - ההנחיה לגולש/ת בהקשר של התור, לא ב-`SYSTEM_STATIC` (מטמון). `docs/whatsapp-setup.md`, "בדיקת הזרקה בהודעות וואטסאפ".
 - **טקסט של פונה בתוצאת כלי עובר `externalText`** (`agent.ts`): הודעה ושם של ליד מטופס או מפוסט מגיעים לתור עם כל הכלים. ממצא מחליף את הטקסט בהודעה שהוסר (`EXTERNAL_FLAGGED_TEXT`) והתור ממשיך כרגיל. הודעה מועברת שסומנה אינה נשמרת בהיסטוריה (`FORWARDED_FLAGGED_HISTORY`). כלי חדש שמחזיר טקסט חופשי שכתב מי שאינו הסוכן/ת עובר דרכו; ליד `agent_entered` לא.
 - **צוות ההטמעה** (`csmInbound` ב-`csm-chat.ts`): מועברת שסומנה = אף כלי אינו רץ בתור.
+
+## כלי כתיבה חדש: גם לשיחה החיה (24.12.2026)
+
+השיחה הקולית ב-CRM (`gabriela-live-llm`) מריצה את אותם כלים. כלי כתיבה חדש נכנס ל-`WRITES` ב-`live-actions.ts` (עם הרשימה
+ב-CRM שנטענת אחריו) או נשאר חסום בקול, וכלי קריאה ל-`LIVE_READS`. מה ששובר בשקט: כלי כתיבה ב-`LIVE_READS` רץ על חצי משפט ופעמיים.
+כסף, קבצים והזמנת צוות אינם בקול. `docs/gabriela-live-crm-plan.md`, "שמירה בקול".

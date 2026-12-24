@@ -782,6 +782,8 @@ async function sendWhatsapp(
     // שני פרמטרים בגוף התבנית: ‏{{1}} השם הפרטי · {{2}} רשימת ההתראות.
     // וכפתור URL דינמי אחד שמוביל לניהול ההתראות; הפרמטר הוא **סיומת
     // הכתובת בלבד**, כך Meta מגדירה כפתור דינמי, ולכן הקידומת נקבעת בתבנית.
+    // הבסיס המתועד של התבנית הזו הוא https://shuknadlan.co.il/ (לוכסן בסוף),
+    // ולכן הסיומת בלי לוכסן מוביל - כמו תקציר הלידים וכמו NOTIFY_BUTTON.
     // בלי WHATSAPP_NOTIFY_UTILITY_TEMPLATE הגוף והיעד נשארים.
     // על הכפתור מתווסף רק wc, בלי לשנות את התבנית המאושרת.
     payload = {
@@ -803,7 +805,7 @@ async function sendWhatsapp(
             type: "button",
             sub_type: "url",
             index: "0",
-            parameters: [{ type: "text", text: prefsPath }],
+            parameters: [{ type: "text", text: prefsPath.replace(/^\//, "") }],
           },
         ],
       },

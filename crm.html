@@ -2,6 +2,20 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="UTF-8">
+<!-- ‏//crm מגיע מכפתור תבנית שהבסיס שלה נגמר בלוכסן והסיומת מתחילה בו.
+     הנתיב נשאר //crm, ו-replaceState עם הנתיב הזה נקרא כמארח crm וזורק.
+     מקפלים ללוכסן אחד לפני שאר הסקריפטים, בלי לצאת מהאתר. -->
+<script>
+(function () {
+  var path = String(location.pathname || '');
+  if (path.indexOf('//') !== 0) return;
+  var safe = '/' + path.replace(/^\/+/, '');
+  if (!safe || safe.indexOf('//') === 0) return;
+  var next = safe + location.search + location.hash;
+  try { history.replaceState(history.state, '', next); }
+  catch (e) { try { location.replace(next); } catch (e2) {} }
+})();
+</script>
 <!-- Google Tag Manager. ב-CRM המכולה נטענת אחרי שהמסך היעד מצויר
      (shukArmTrackers מ-crm.js), כדי ש-gtm.js ומה שהוא מושך (gtag, פיקסל)
      לא יתחרו בציור הראשון. אותו מזהה, אותו dataLayer, ואותן הגדרות
@@ -217,9 +231,9 @@ window.shukArmTrackers = function () {
   .auth-sec-title .auth-num{flex:none;width:34px;height:34px;border-radius:11px;background:#EEF2F7;
     display:inline-flex;align-items:center;justify-content:center;font-size:1rem}
   .auth-sec-hint{font-size:.85rem;color:var(--ink-soft);margin:0 0 16px;line-height:1.5}
-  .auth-google{background:#fff;border:1.5px solid #DCE1E7;color:var(--ink);padding:14px 20px;font-size:1rem;gap:10px;
+  .auth-google,.auth-apple{background:#fff;border:1.5px solid #DCE1E7;color:var(--ink);padding:14px 20px;font-size:1rem;gap:10px;
     box-shadow:0 2px 6px rgba(16,24,40,.06)}
-  @media (hover:hover) and (pointer:fine){.auth-google:hover{border-color:#1C3A5E;transform:translateY(-1px);box-shadow:0 8px 18px -8px rgba(16,24,40,.25)}}
+  @media (hover:hover) and (pointer:fine){.auth-google:hover,.auth-apple:hover{border-color:#1C3A5E;transform:translateY(-1px);box-shadow:0 8px 18px -8px rgba(16,24,40,.25)}}
   .auth-wa{background:#0B7A4B;color:#fff;padding:14px 20px;font-size:1rem;font-weight:700}
   .auth-wa-code{font-size:1.15rem;font-weight:800;letter-spacing:.04em}
   .auth-or{display:flex;align-items:center;gap:12px;margin:18px 0 14px;font-size:.8rem;color:var(--ink-soft)}
@@ -332,7 +346,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     </div>
     <!-- מסלול 1: כניסה לחשבון קיים -->
     <h2 class="auth-sec-title"><span class="auth-num" aria-hidden="true">🔑</span>כבר יש לך חשבון? כניסה</h2>
-    <p class="auth-sec-hint">הכי מהיר עם Google, ואפשר גם עם אימייל וסיסמה.</p>
+    <p class="auth-sec-hint" data-apple-text="הכי מהיר עם Google או Apple, ואפשר גם עם אימייל וסיסמה.">הכי מהיר עם Google, ואפשר גם עם אימייל וסיסמה.</p>
     <button type="button" class="btn btn-block auth-google" id="googleLoginBtn">
       <svg width="18" height="18" viewBox="0 0 18 18"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.9c1.7-1.57 2.7-3.88 2.7-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.9-2.26c-.8.54-1.84.86-3.06.86-2.35 0-4.34-1.59-5.05-3.72H.94v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.95 10.7A5.4 5.4 0 0 1 3.67 9c0-.59.1-1.17.28-1.7V4.97H.94A9 9 0 0 0 0 9c0 1.45.35 2.83.94 4.03l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.51.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0A9 9 0 0 0 .94 4.97l3.01 2.33C4.66 5.17 6.65 3.58 9 3.58z"/></svg>
       <span class="gl-label">התחברות עם Google</span>
@@ -584,6 +598,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       הנכסים, הלידים והלקוחות הרשומים על שמך יעברו למשרד הזה ברגע שייפתח.
       המסלול ויתרת הארנק שלך ממשיכים כמו שהם.
     </div>
+    <!-- מייל וסיסמה למי שנכנס/ת רק עם וואטסאפ (mountAccountEmail ב-assets/crm.js) -->
+    <div id="caAccountEmail"></div>
     <!-- ‏כמו ב-agency-signup.html: השם קודם, שם המשרד ממולא ממנו
          (‏caPrefillAgencyName ב-assets/crm.js), ואזורים להצגה. **כתובת המשרד
          ירדה** (21.12.2026, docs/onboarding-redesign.md): העיר מגיעה מהנכס
@@ -6149,7 +6165,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .dash-side.is-rail .sn-mentor{justify-content:center;padding:8px 0}
   .dash-side.is-rail .sn-mentor .sn-label{display:none}
   /* המנטור וגבריאלה זה לצד זו (navAssistants) */
-  .nav-assist{flex-shrink:0;display:flex;gap:6px;margin:0 0 8px}
+  .nav-assist{flex-shrink:0;display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
   .nav-assist.is-rail{flex-direction:column}
   .nav-assist>button{flex:1 1 0;min-width:0;margin:0;gap:8px;padding:8px;transition:background .14s ease,transform .12s cubic-bezier(.22,1,.36,1)}
   .nav-assist>button:active{transform:scale(.98)}
@@ -6166,6 +6182,78 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .hm-gab:focus-visible{outline:2px solid #fff;outline-offset:2px}
   .hm-gab img{border-radius:50%;object-fit:cover}
   @media(prefers-reduced-motion:reduce){.nav-assist>button:active,.hm-gab:active{transform:none}}
+  /* ---------- שיחה חיה עם גבריאלה (assets/crm-live.js) ----------
+     לבן עם גל ובלי תמונה, כדי שלא תיראה כמו הכפתור הירוק של הוואטסאפ */
+  .lv-wave{display:inline-flex;align-items:center;justify-content:center;gap:3px;height:28px;flex-shrink:0}
+  .lv-wave i{width:4px;border-radius:99px;background:#1F5BF0;height:45%}
+  .lv-wave i:nth-child(2){height:100%;background:#E0B84A}
+  .lv-wave i:nth-child(3){height:65%;background:#1C3A5E}
+  .lv-wave i:nth-child(4){height:90%;background:#B8862B}
+  .lv-wave i:nth-child(5){height:40%;background:#1846C2}
+  .hm-live{display:flex;align-items:center;gap:12px;border:1px solid #D5DBE6;background:#fff;color:#0E1A33;font:inherit;
+    text-align:start;cursor:pointer;transition:background .14s ease,transform .12s cubic-bezier(.22,1,.36,1);width:100%;min-height:56px;padding:8px 16px;border-radius:16px;margin:0 0 12px}
+  .hm-live[hidden]{display:none}
+  .hm-live b{display:block;font-size:1rem;font-weight:800}
+  .hm-live small,.sn-mentor.is-live small{display:block;font-size:.78rem;color:#52607A}
+  .nav-assist>.sn-mentor.is-live{flex:1 1 100%;min-height:48px;background:#fff;color:#0E1A33;border-color:#D5DBE6}
+  .hm-live:hover,.nav-assist>.sn-mentor.is-live:hover{background:#F1F5FC}
+  .hm-live:active{transform:scale(.99)}
+  .hm-live:focus-visible,.sn-mentor.is-live:focus-visible{outline:2px solid #1F5BF0;outline-offset:2px}
+  @media(min-width:1024px){.hm-live{display:none}}
+  /* השיחה עצמה: אותו באנר. במקום הכפתור בדף הבית, או צף כשהמקום אינו על המסך (html.lv-float) */
+  .hm-live-slot{position:relative}
+  .lv-mark{position:absolute;top:0;inset-inline:0;height:56px;pointer-events:none;visibility:hidden}
+  .lv-card{border:1px solid #D5DBE6;border-radius:16px;background:#fff;color:#0E1A33;margin:0 0 12px}
+  .lv-card[hidden],.lv-card [hidden]{display:none}
+  .lv-row{display:flex;align-items:center;gap:10px;min-height:64px;padding:7px 14px}
+  .lv-text{flex:1;min-width:0}
+  .lv-text b{display:block;font-size:1rem;font-weight:800;outline:none}
+  .lv-text small{display:block;min-height:1.3em;font-size:.8rem;line-height:1.3;color:#52607A}
+  #lvTime{font-variant-numeric:tabular-nums}
+  #lvTime:not(:empty)+#lvSub:not(:empty)::before{content:"· "}
+  #lvTime.is-last{color:#9A5B00;font-weight:700}
+  .lv-card .lv-wave i{transition:transform .08s linear}
+  .lv-card[data-state=connecting] .lv-wave,.lv-card[data-state=over] .lv-wave{filter:grayscale(1);opacity:.45}
+  [data-state=thinking] .lv-wave{animation:lvThink 1.4s ease-in-out infinite}
+  @keyframes lvThink{50%{opacity:.45;transform:scale(.94)}}
+  .lv-mute,.lv-end{flex-shrink:0;min-height:48px;border-radius:999px;font:inherit;font-weight:800;cursor:pointer}
+  .lv-mute{display:grid;place-items:center;width:48px;padding:0;border:1px solid #D5DBE6;background:#fff;color:#0E1A33}
+  .lv-mute .lv-slash{display:none}
+  .lv-mute[aria-pressed=true]{background:#E0B84A;border-color:#E0B84A}
+  .lv-mute[aria-pressed=true] .lv-slash{display:inline}
+  .lv-end{padding:0 18px;border:0;background:#C2413A;color:#fff}
+  .lv-close{display:grid;place-items:center;flex-shrink:0;width:44px;height:44px;margin-inline-end:-8px;padding:0;border:0;border-radius:50%;background:none;color:#52607A;cursor:pointer}
+  .lv-acts{display:flex;gap:8px;padding:0 14px 12px}
+  .lv-btn{flex:1;min-height:44px;padding:0 8px;border-radius:999px;border:1px solid #D5DBE6;background:#fff;color:#1846C2;font:inherit;font-size:.9rem;font-weight:700;cursor:pointer}
+  .lv-box{border-top:1px solid #E6EAF2}
+  .lv-box summary{display:flex;align-items:center;min-height:44px;padding:0 14px;font-size:.85rem;font-weight:700;color:#1846C2;cursor:pointer}
+  .lv-box summary::after{content:"⌄";margin-inline-start:auto;font-size:1.1rem}
+  .lv-box[open] summary::after{transform:rotate(180deg)}
+  .lv-items{max-height:min(40dvh,320px);overflow-y:auto;padding:0 8px 8px}
+  .lv-items a{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:8px;border-top:1px solid #E6EAF2;color:#0E1A33;text-decoration:none;font-size:.9rem}
+  .lv-items a span{min-width:0;overflow-wrap:anywhere}
+  .lv-items strong{display:block;font-weight:700;line-height:1.35}
+  .lv-items small{display:flex;flex-wrap:wrap;gap:0 12px;margin-top:2px;font-size:.8rem;color:#52607A}
+  .lv-items i{font-style:normal}
+  .lv-items .is-late{color:#9A5B00;font-weight:700}
+  .lv-items a b{flex-shrink:0;color:#1846C2}
+  .lv-card :is(button,a,summary):focus-visible{outline:2px solid #1F5BF0;outline-offset:2px}
+  body>.lv-card{position:fixed;z-index:210;inset-inline:8px;bottom:calc(86px + var(--sa-bottom));margin:0;box-shadow:0 8px 24px rgba(14,26,51,.22)}
+  @media(max-width:1023.98px){.lv-float .toast{top:calc(84px + env(safe-area-inset-top,0px));bottom:auto}   /* הכרטיס משתנה בגובה, והודעה למטה כיסתה את "סיום" */}
+  .lv-on [data-coach-mic]{display:none}
+  @media(max-width:1023.98px){.lv-float .cf-footer{position:static}}   /* השמירה בסוף הטופס, ולא מתחת לכרטיס */
+  /* טופס הנכס בנייד מכסה את כל המסך: השיחה היא פס מעליו, אחרת המיקרופון פתוח בלי "סיום" */
+  @media(max-width:1023px){
+    html.pf-sheet-open body>.lv-card{z-index:251;inset:0 0 auto;border-width:0 0 1px;border-radius:0;box-shadow:none;padding-top:var(--sa-top,0px)}
+    html.pf-sheet-open body>.lv-card .lv-box{display:none}
+    html.pf-sheet-open body>.lv-card:not([data-state=over]) .lv-row{height:64px;overflow:hidden}
+    html.pf-sheet-open.lv-float #addPropertyForm{top:calc(65px + var(--sa-top,0px));padding-top:0}
+  }
+  @media(min-width:1024px){
+    body>.lv-card{inset-inline:auto 24px;bottom:24px;width:380px}
+    .lv-float :is(.pf-footer,.cf-footer){padding-inline-end:376px}   /* הכרטיס בפינה כיסה את "ביטול" ואת השמירה */
+  }
+  @media(prefers-reduced-motion:reduce){.hm-live:active{transform:none}[data-state=thinking] .lv-wave{animation:none}}
   /* ---------- התפריט בתצוגת הסוכן/ת ----------
      הקבוצות היומיות פתוחות, ולכן הכותרת היא תווית שקטה ולא פס נייבי, ורק
      המסך הפתוח צבוע. קבוצה סגורה מציגה מתחתיה את שמות המסכים (‏.menu-gsum).
@@ -8557,6 +8645,15 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <!-- ‏P1-R: "לא עכשיו" עם הסימון - לא מציעים שוב (בדפדפן הזה; ד-7) -->
           <label class="social-prompt-never"><input type="checkbox" id="socialPromptNever"> לא להציע לי שוב</label>
         </div>
+        <!-- שיחה קולית חיה עם גבריאלה (assets/crm-live.js). מוצגת רק אחרי שהשרת אישר,
+             ובנייד בלבד: במחשב הכניסה היא בסרגל הצד. מחוץ לכרטיס המנטור, שמוסתר בלי מנטור.
+             השיחה עצמה (#liveCard) מתנהלת באותו מקום -->
+        <div class="hm-live-slot" id="homeLiveSlot">
+        <button type="button" class="hm-live" id="homeLive" data-open-live hidden>
+          <span class="lv-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <span><b>דברו עם גבריאלה</b><small>שיחה קולית, כאן במסך</small></span>
+        </button>
+        </div>
         <!-- שורת "שאל את המנטור" בחזית דף הבית: שאלה בהקלדה אחת, והתשובה כאן.
              "הצעדים של היום" פותח את השכבה #coachSheet. מוצגת רק כשיש מנטור
              (homeCoachSync ב-assets/crm-coach.js), ונבנית פעם אחת - כך שציור
@@ -8590,7 +8687,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <div class="hm-steps" id="hmSteps" hidden></div>
           <button type="button" class="hm-gab" data-open-gabriela>
             <img src="/assets/gabriela-avatar.webp" width="32" height="32" alt="" decoding="async" loading="lazy">
-            <span>שיחה עם גבריאלה בוואטסאפ</span>
+            <span>הודעה לגבריאלה בוואטסאפ</span>
           </button>
         </section>
 

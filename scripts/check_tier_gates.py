@@ -47,8 +47,6 @@ GATES = {
     'מחיר משרד ב-Elite: ₪359 לכל סוכן מ-3 סוכנים, ₪339 מ-6, ₪299 מ-11': 'subscription_price',
     'סרטון שיווקי אוטומטי מהתמונות':               'property_video_tier',
     'הפקת סיור וירטואלי 360° בתוך דף הנכס':        'property_virtual_tour_eligible',
-    # סיור תלת-ממדי (20271129090000): Elite פעיל לסוכן/ת, ₪49 לדגם מהארנק. יזם/משווק קונה בלי מסלול.
-    'סיור תלת-ממדי מתוכנית דירה':                  'plan_model_eligible',
     'הדמיות AI לנכס פרטי - 4 סגנונות עיצוב':       'property_visualizations_enabled',
     'הדמיות AI לנכסים מסחריים':                    'property_visualizations_enabled',
     # ניקוי ריהוט (20280113090000): Elite פעיל ותקרה יומית, נבדקים ב-photo_ai_begin שנקראת מ-property-photo-ai.

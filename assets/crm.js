@@ -2,6 +2,7 @@ const SUPABASE_URL = 'https://obookujgolazrwycsiyn.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_oq0dgmwKy83K7sDO3hoDMA_VpSnR5Fx';
 const CLAIM_FUNCTION_URL = SUPABASE_URL + '/functions/v1/lead-claim';
 const DEV_SWITCH_FUNCTION_URL = SUPABASE_URL + '/functions/v1/dev-switch-mode';
+const ACCOUNT_EMAIL_URL = SUPABASE_URL + '/functions/v1/account-email';
 const GEOCODE_FUNCTION_URL = SUPABASE_URL + '/functions/v1/geocode-address';
 /* ‏קישור איפוס סיסמה מהמייל נוחת כאן עם #...type=recovery. נקרא לפני שהלקוח צורך את הכתובת.
    כל עוד הדגל דלוק אין ניתוב לדשבורד: מי שלחץ/ה על הקישור מקבל/ת קודם מסך "סיסמה חדשה". */
@@ -938,6 +939,13 @@ function armLoginTrackers(){
   setTimeout(fire, 3000);
 }
 
+/* כניסה עם Apple מגיעה לכרטיס רק כשהאימייל של חשבון ה-Apple הוא האימייל
+   שבהזמנה, ו"הסתרת הדוא״ל" נותנת כתובת ממסר שלעולם לא תתאים
+   (docs/native-apps.md). הדגל SHUK_APPLE_SIGNIN מ-assets/apple-signin.js: כבוי,
+   ואין שום אזכור של Apple. */
+var APPLE_INVITE_TIP = 'עם Apple: בוחרים "שיתוף הדוא״ל שלי" ונכנסים עם חשבון Apple שרשום באימייל שאליו נשלחה ההזמנה.';
+function appleSigninOn(){ return window.SHUK_APPLE_SIGNIN === true; }
+
 function showLoginCard(message){
   // מסך הכניסה מחליף את מסך הסיסמה החדשה (יציאה, פג תוקף): בלי איפוס הדגל routeAfterAuth ממשיך לדלג
   passwordRecovery = false;
@@ -961,9 +969,10 @@ function showLoginCard(message){
   // אותו באנר, שני נוסחים. מי שבא/ה מ"פתיחת משרד עם Google" צריך/ה לדעת
   // שהוא/היא במקום הנכון — מסך כניסה סתמי נראה כמו טעות בניווט. הנוסח נכתב
   // בכל קריאה ולא רק בענף החדש, אחרת הראשון שנכתב נשאר לתמיד.
+  const apple = appleSigninOn();
   banner.textContent = openingAgency
-    ? '🏢 פתיחת משרד תיווך - מתחברים עם Google, וטופס פתיחת המשרד ייפתח מיד אחרי.'
-    : '✉️ הוזמנת להצטרף לצוות משרד. אפשר להיכנס עם וואטסאפ, עם Google, או ליצור כאן חשבון עם אימייל וסיסמה - והחיבור לכרטיס ייעשה אוטומטית.';
+    ? '🏢 פתיחת משרד תיווך - מתחברים עם Google' + (apple ? ' או Apple' : '') + ', וטופס פתיחת המשרד ייפתח מיד אחרי.'
+    : '✉️ הוזמנת להצטרף לצוות משרד. אפשר להיכנס עם וואטסאפ, עם Google' + (apple ? ', עם Apple' : '') + ', או ליצור כאן חשבון עם אימייל וסיסמה - והחיבור לכרטיס ייעשה אוטומטית.' + (apple ? ' ' + APPLE_INVITE_TIP : '');
   banner.style.display = (invited || openingAgency) ? 'block' : 'none';
   if (invited) renderInvitePreview(banner);
   // יצירת החשבון נפתחת רק למי שבאמת הוזמן/ה. זו לא "הרשמה לאתר": חשבון בלי
@@ -993,6 +1002,7 @@ function renderInvitePreview(banner){
   }
   invitePreview.p.then(p => {
     if (!p || !readInviteToken() || banner.style.display === 'none') return;
+    const apple = appleSigninOn();
     if (p.status === 'valid'){
       const who = p.first_name ? p.first_name + ', ' : '';
       const office = p.agency_name || 'המשרד';
@@ -1003,7 +1013,8 @@ function renderInvitePreview(banner){
         `<b style="display:block;font-size:.98rem;color:var(--ink)">${escapeHtml(who + office)} מחכה לך</b>` +
         (p.email_hint
           ? `ההזמנה נשלחה לכתובת <bdi dir="ltr"><b>${escapeHtml(p.email_hint)}</b></bdi>. נכנסים עם וואטסאפ מהנייד שבהזמנה, או עם הכתובת הזו, והחיבור למשרד ייעשה אוטומטית.`
-          : 'אפשר להיכנס עם וואטסאפ, עם Google, או ליצור כאן חשבון, והחיבור למשרד ייעשה אוטומטית.');
+          : 'אפשר להיכנס עם וואטסאפ, עם Google' + (apple ? ', עם Apple' : '') + ', או ליצור כאן חשבון, והחיבור למשרד ייעשה אוטומטית.') +
+        (apple ? ' ' + APPLE_INVITE_TIP : '');
       return;
     }
     // קישור שנוצל או בוטל: אין כרטיס שמחכה, ויצירת חשבון לא תוביל לשום משרד.
@@ -1167,6 +1178,15 @@ function clearNewAgencyIntent(){
 }
 readNewAgencyIntent();
 
+/* ‏//crm נשאר ב-location.pathname. מחרוזת שמתחילה ב-// היא כתובת למארח אחר,
+   ו-replaceState עליה זורק SecurityError. נתיב לכתיבה לכתובת הוא תמיד לוכסן אחד. */
+function crmSafePath(pathname){
+  return '/' + String(pathname == null ? (location.pathname || '/') : pathname).replace(/^\/+/, '');
+}
+function crmAuthRedirect(){
+  return window.location.origin + crmSafePath();
+}
+
 function cleanAuthParamsFromUrl(){
   // ‏history.state ולא null: הרשומה עשויה להיות הזקיף של exit-guard.js
   if (!window.history || !window.history.replaceState) return;
@@ -1179,8 +1199,10 @@ function cleanAuthParamsFromUrl(){
   }
   if (!dropHash && !dropped) return;
   const search = query.toString();
-  history.replaceState(history.state, '',
-    window.location.pathname + (search ? '?' + search : '') + (dropHash ? '' : window.location.hash));
+  try {
+    history.replaceState(history.state, '',
+      crmSafePath() + (search ? '?' + search : '') + (dropHash ? '' : window.location.hash));
+  } catch (_) { /* ניקוי הכתובת לא עוצר את הכניסה */ }
 }
 
 // קריאת שגיאת OAuth מהכתובת. נעשית בטעינה, לפני שהכתובת מנוקה.
@@ -1231,7 +1253,7 @@ async function googleRedirect(){
     provider: 'google',
     // select_account: בלי זה Google נכנסת בשקט עם החשבון שכבר מחובר בדפדפן,
     // ומי שצריך/ה חשבון אחר אינו/ה יכול/ה לבחור בו. docs/google-login.md
-    options: { redirectTo: window.location.origin + window.location.pathname, queryParams: { prompt: 'select_account' } }
+    options: { redirectTo: crmAuthRedirect(), queryParams: { prompt: 'select_account' } }
   });
   return error;
 }
@@ -1312,7 +1334,7 @@ document.getElementById('resendConfirmBtn').addEventListener('click', async ()=>
   try{
     const { error } = await sb.auth.resend({
       type: 'signup', email,
-      options: { emailRedirectTo: window.location.origin + window.location.pathname },
+      options: { emailRedirectTo: crmAuthRedirect() },
     });
     if (error){ errEl.textContent = authErrorText(error, 'השליחה נכשלה: '); loginHelp(); return; }
     errEl.style.color = 'var(--ink)';
@@ -1338,7 +1360,7 @@ document.getElementById('forgotPasswordBtn').addEventListener('click', async ()=
   if (!email){ errEl.textContent = 'כתבו את כתובת האימייל בשדה למעלה ולחצו שוב.'; return; }
   btn.disabled = true;
   try{
-    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: crmAuthRedirect() });
     if (error){ errEl.textContent = authErrorText(error, 'השליחה נכשלה: '); loginHelp(); return; }
     errEl.style.color = 'var(--ink)';
     errEl.textContent = 'אם הכתובת רשומה, שלחנו אליה קישור לקביעת סיסמה חדשה (בדקו גם בספאם). מי שנכנס/ת עם Google אינו/ה צריך/ה סיסמה: אפשר פשוט ללחוץ על "התחברות עם Google".';
@@ -1410,7 +1432,7 @@ document.getElementById('inviteSignupBtn').addEventListener('click', async ()=>{
   try{
     const { data, error } = await sb.auth.signUp({
       email, password,
-      options: { emailRedirectTo: window.location.origin + window.location.pathname },
+      options: { emailRedirectTo: crmAuthRedirect() },
     });
     if (error){
       errEl.textContent = authErrorText(error, 'יצירת החשבון נכשלה: ');
@@ -1763,6 +1785,9 @@ document.getElementById('phoneSigninBack')?.addEventListener('click', ()=>{
   showLoginCard();
 });
 
+// כתובת ממסר של Apple ("הסתרת הדוא״ל"): לא תתאים לשום הזמנה או חשבון קיים
+function isAppleRelayEmail(user){ return /@privaterelay\.appleid\.com$/i.test((user && user.email) || ''); }
+
 /* חשבון שנפתח בנייד נושא כתובת פנימית בלי תיבת דואר (‏INTERNAL_EMAIL_DOMAIN
    ב-_shared/phone-signin.ts). לא מציגים אותה, ולא ממלאים אותה בטפסים. */
 function isPhoneAccount(user){ return /@users\.shuknadlan\.co\.il$/i.test(user?.email || ''); }
@@ -2062,6 +2087,11 @@ async function renderMfaSection(){
   const fb = document.getElementById('mfaSectionFeedback');
   fb.textContent = '';
   host.innerHTML = '<p class="mfa-help">בודקים…</p>';
+  // בלי דרך כניסה נוספת, אימות דו-שלבי היה סוגר את הכניסה - קודם מייל וסיסמה
+  if (await mountAccountEmailIfNeeded(host, renderMfaSection)){
+    accSetCount('accSecurity', 'כבוי');
+    return;
+  }
   let s;
   try { s = await mfaStatus(); }
   catch(err){
@@ -2080,6 +2110,89 @@ async function renderMfaSection(){
   renderMfaWaBlock(document.getElementById('mfaWaBlock'), s, fb);
   renderMfaTotpBlock(document.getElementById('mfaTotpBlock'), s, fb);
   renderMfaDevicesBlock(document.getElementById('mfaDevBlock'), s, fb);
+}
+
+/* ---------- "מייל וסיסמה לכניסה" לחשבון שנפתח בוואטסאפ ----------
+   (account-email, docs/phone-login-proposal.md). בלעדיהם מינוי למנהל/ת, אימות
+   דו-שלבי או החלפת הנייד היו סוגרים את הכניסה היחידה, והמסד חוסם אותם.
+   שתי כניסות: "אימות כניסה" בהגדרות, ופתיחת משרד אחרי ניתוק. */
+async function mountAccountEmailIfNeeded(host, onDone){
+  const { data: { session } } = await sb.auth.getSession();
+  if (!isPhoneAccount(session?.user)) return false;
+  mountAccountEmail(host, onDone);
+  return true;
+}
+function mountAccountEmail(host, onDone){
+  host.innerHTML =
+      '<p class="mfa-block-h">✉️ מייל וסיסמה לכניסה</p>'
+    + '<p class="mfa-help" style="margin:0 0 8px;text-align:right">היום נכנסים לחשבון הזה רק עם וואטסאפ. מייל וסיסמה הם דרך כניסה נוספת, והם נדרשים לפני אימות כניסה, החלפת נייד או ניהול משרד.</p>'
+    + '<form class="ae-send" novalidate><div class="field"><label for="aeEmail">המייל שלך</label><input type="email" id="aeEmail" autocomplete="email" dir="ltr" maxlength="254"></div>'
+    + '<button type="submit" class="btn btn-gold btn-block">שליחת קוד למייל</button></form>'
+    + '<form class="ae-verify" novalidate style="display:none"><p class="mfa-help ae-sent" style="margin:0 0 8px;text-align:right"></p>'
+    + '<div class="field"><label for="aeCode">הקוד מהמייל</label><input type="text" id="aeCode" class="mfa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr"></div>'
+    + '<div class="field"><label for="aePassword">סיסמה חדשה (8 תווים לפחות)</label><input type="password" id="aePassword" autocomplete="new-password" maxlength="72"></div>'
+    + '<button type="submit" class="btn btn-gold btn-block">שמירת המייל והסיסמה</button>'
+    + '<button type="button" class="btn btn-ghost btn-block ae-back" style="margin-top:8px">מייל אחר או קוד חדש</button></form>'
+    + '<div class="ae-fb" role="status" aria-live="polite" style="font-size:.82rem;text-align:center;margin-top:8px;min-height:1.2em;color:var(--brick)"></div>';
+  const q = (sel)=> host.querySelector(sel);
+  const [sendForm, verifyForm, fb, emailEl, codeEl, passEl] =
+    ['.ae-send', '.ae-verify', '.ae-fb', '#aeEmail', '#aeCode', '#aePassword'].map(q);
+  let email = '';
+  mfaDigitsOnly(codeEl);
+  const showStep = (verify)=>{
+    sendForm.style.display = verify ? 'none' : '';
+    verifyForm.style.display = verify ? '' : 'none';
+  };
+
+  /* כפתור נעול ותווית זמנית סביב פעולה, והודעת שגיאה בעברית אם נכשלה */
+  const busy = async (form, label, work)=>{
+    const btn = form.querySelector('button[type="submit"]');
+    const idle = btn.textContent;
+    fb.textContent = ''; btn.disabled = true; btn.textContent = label;
+    try { await work(); }
+    catch(err){ console.error('account email failed', err); fb.textContent = heErr(err); }
+    btn.disabled = false; btn.textContent = idle;
+  };
+  const call = async (payload)=>{
+    const { ok, data } = await edgeCall(ACCOUNT_EMAIL_URL, payload);
+    if (!ok) throw new Error(data.error || 'server_error');
+  };
+
+  sendForm.addEventListener('submit', (e)=>{
+    e.preventDefault();
+    const value = emailEl.value.trim().toLowerCase();
+    if (!emailEl.checkValidity() || !value){ fb.textContent = 'כתובת האימייל לא נראית תקינה.'; emailEl.focus(); return; }
+    busy(sendForm, 'שולחים…', async ()=>{
+      await call({ action:'start', email: value });
+      email = value;
+      q('.ae-sent').textContent = 'שלחנו קוד ל-' + email + '. הוא תקף ל-15 דקות. לא הגיע? כדאי לבדוק גם בספאם.';
+      codeEl.value = '';
+      showStep(true);
+      codeEl.focus();
+    });
+  });
+  q('.ae-back').addEventListener('click', ()=>{ fb.textContent = ''; showStep(false); emailEl.focus(); });
+
+  verifyForm.addEventListener('submit', (e)=>{
+    e.preventDefault();
+    const password = passEl.value;
+    if (!/^\d{6}$/.test(codeEl.value)){ fb.textContent = 'הקוד הוא 6 ספרות.'; codeEl.focus(); return; }
+    if (password.length < 8){ fb.textContent = 'הסיסמה צריכה להיות באורך 8 תווים לפחות.'; passEl.focus(); return; }
+    busy(verifyForm, 'שומרים…', async ()=>{
+      await call({ action:'verify', email, code: codeEl.value, password });
+      // הסיסמה החדשה מבטלת את ה-session הקיים. הכניסה כאן היא לאותו חשבון,
+      // ולכן routeAfterAuth אינו טוען את המסך מחדש.
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error){
+        console.error('sign-in after adding email failed', error);
+        await sb.auth.signOut(); routedUserId = null;
+        showLoginCard('המייל והסיסמה נשמרו. אפשר להיכנס איתם עכשיו.');
+        return;
+      }
+      showToast('המייל והסיסמה נשמרו. מעכשיו אפשר להיכנס גם איתם.');
+      onDone();
+    });
+  });
 }
 
 /* ---- וואטסאפ ---- */
@@ -2343,6 +2456,8 @@ document.getElementById('createAgencyBtn').addEventListener('click', async ()=>{
       // והכרטיס מחכה שם - משרד נפרד היה משאיר אותו מיותם.
       feedback.textContent = data.error === 'pending_invite'
         ? pendingInviteText(data.agency_name)
+        : data.error === 'phone_only_account'
+        ? 'קודם מוסיפים מייל וסיסמה לכניסה, בראש הטופס.'
         : 'שגיאה: ' + heErr(data.detail || data.error);
       btn.disabled = false; btn.textContent = 'יוצאים לדרך 🚀';
       return;
@@ -2423,6 +2538,12 @@ function showCreateAgencyScreen(){
   if (!showCreateAgencyScreen.started){
     showCreateAgencyScreen.started = true;
     onbStep('signup_start', { signup_path: caSignupPath(adopting) });
+  }
+  // מנהל/ת משרד אינו/ה נכנס/ת עם וואטסאפ בלבד, ולכן קודם מייל וסיסמה (גם במסד)
+  const mailHost = document.getElementById('caAccountEmail');
+  if (mailHost){
+    mailHost.innerHTML = '';
+    mountAccountEmailIfNeeded(mailHost, ()=>{ mailHost.innerHTML = ''; });
   }
   showScreen('createAgency');
   if (window.crmNeed) crmNeed('markets').then(() => {
@@ -2623,7 +2744,12 @@ function showIdentifyScreen(user, notice, { invited = false } = {}){
   // נכנס/ה עם וואטסאפ והכרטיס לא חובר (עברה שעה, או שההזמנה השתנתה). בלי מייל
   // אין בקשה לפי רישיון (email_required) ואין פתיחת משרד: נכנסים שוב מהנייד.
   const phoneOnly = isPhoneAccount(user);
-  document.getElementById('idNotice').textContent = notice || (phoneOnly
+  // נכנס/ה עם Apple ובחר/ה "הסתרת הדוא״ל": הכתובת היא ממסר של Apple, ולכן לא
+  // תתאים לשום הזמנה ולשום חשבון קיים. בלי השורה הזו נראה שהכרטיס "נעלם".
+  const relay = isAppleRelayEmail(user)
+    ? 'נכנסת עם Apple עם "הסתרת הדוא״ל", ולכן לא מצאנו חשבון או הזמנה שלך. כבר יש לך חשבון או הזמנה? כדאי לצאת ולהיכנס בדרך הקודמת, או עם Apple אחרי שבוחרים "שיתוף הדוא״ל שלי" (בהגדרות Apple ID אפשר להפסיק את הכניסה עם Apple לאתר ולבחור מחדש).'
+    : '';
+  document.getElementById('idNotice').textContent = [notice, relay].filter(Boolean).join(' ') || (phoneOnly
     ? 'החיבור לכרטיס לא הושלם. כדאי לצאת ולהיכנס שוב עם וואטסאפ מהנייד שבהזמנה, או עם Google.' : '');
   document.getElementById('idFeedback').textContent = '';
   document.getElementById('idLicense').value = '';
@@ -3653,6 +3779,7 @@ function handleGotoParam(){
   const propertyId = params.get('property');
   const leadId = params.get('lead');
   const focus = params.get('focus');
+  const deal = params.get('deal');
   const agendaId = params.get('agenda');
   const agreementId = params.get('agreement');
   const reviewId = params.get('review');
@@ -3668,12 +3795,14 @@ function handleGotoParam(){
     .reduce((o, k) => { o[k] = (params.get(k) || '').slice(0, 80); return o; }, {});
 
   if (window.history && window.history.replaceState){
-    ['goto', 'client', 'property', 'lead', 'focus', 'agenda', 'agreement', 'review', 'card', 'filter', 'status', 'import', 'tab', 'demand', 'mortgage',
+    ['goto', 'client', 'property', 'lead', 'focus', 'deal', 'agenda', 'agreement', 'review', 'card', 'filter', 'status', 'import', 'tab', 'demand', 'mortgage',
      'plan_city', 'plan_street', 'plan_num', 'plan_gush', 'plan_helka', 'wc', 'wt']
       .forEach(k => params.delete(k));
     const search = params.toString();
-    history.replaceState(history.state, '',
-      location.pathname + (search ? '?' + search : '') + location.hash);
+    try {
+      history.replaceState(history.state, '',
+        crmSafePath() + (search ? '?' + search : '') + location.hash);
+    } catch (_) { /* פתיחת היעד לא תלויה בניקוי הכתובת */ }
   }
 
   try {
@@ -3694,6 +3823,7 @@ function handleGotoParam(){
       && dashView !== 'admin') setDashView('admin', { initial:true });
   if (!navAccVisible(accAliasTarget(raw))){ armTrackers(); return; }
   // הקישור שנשלח לסוכנים כדי לבחור אזורי פעילות
+  pfParkSheet(!(raw === 'accProperties' && focus === 'new'));
   gotoSection(raw, null, raw === 'accProfile' && focus === 'areas' ? { scrollTo:'#pfCardAreas' } : undefined);
   if (raw === 'accNotifPrefs' && (focus === 'lead_wa' || (focus && focus.indexOf('cadence_') === 0))) {
     if (typeof focusNotifCadence === 'function') focusNotifCadence(focus);
@@ -3707,8 +3837,10 @@ function handleGotoParam(){
   if (raw === 'accProperties' && status && !propertyId && !filter) openPropertyStatusFromParam(status);
   // קובץ נכסים שנשלח לגבריאלה: נפתח באשף לתיקון השורות שנפסלו (property-import.ts)
   if (raw === 'accProperties' && UUID_PARAM_RE.test(importJob || '')) openImportJobFromParam(importJob);
-  if (raw === 'accProperties' && focus === 'new')
-    openInlineForm('accProperties', 'addPropertyForm', 'toggleAddProperty');
+  // ‏?goto=accProperties&focus=new ועוד: טופס ריק (המנטור, וגבריאלה בשיחה חיה)
+  if (raw === 'accProperties' && focus === 'new') openBlankForm('property', deal);
+  if (raw === 'accClients' && focus === 'new' && !clientId) openBlankForm('client');
+  if (raw === 'accAgenda' && (focus === 'meeting' || focus === 'task')) openBlankForm(focus);
   if (raw === 'accLeads' && leadId) openLeadFromParam(leadId);
   if (raw === 'accLeadShelf' && tab === 'mortgage') {
     setShelfTab('mortgage');
@@ -3989,6 +4121,33 @@ async function openLeadFromParam(id){
 /* היעד של התראה בפעמון, כשיש לה פריט אחד: אותם שלושה פותחים כמו הקישור
    מהוואטסאפ, ולפי אותו סדר (itemPath ב-notification-push). מחזירה true
    כשטיפלה בניווט. */
+/* טופס ריק מקישור. פריט שפתוח לעריכה נשאר ונאמר: "לקוח חדש" על טופס עריכה היה דורס את
+   הלקוח/ה הקיים/ת. וטופס שהתחילו למלא נשאר כמו שהוא (openAgendaForm מאפס אותו). */
+function openBlankForm(kind, deal){
+  const el = id => document.getElementById(id);
+  const agenda = kind === 'meeting' || kind === 'task';
+  const editing = agenda ? el('agAdd').open && el('agEditId').value
+    : kind === 'client' ? el('addClientForm').style.display !== 'none' && editingClientId
+    : addForm.style.display !== 'none' && editingPropertyId;
+  if (editing) showToast('יש כאן עריכה פתוחה. שומרים או מבטלים אותה, ואז אפשר לפתוח טופס חדש.', 7000);
+  if (!agenda){
+    if (kind === 'client') openInlineForm('accClients', 'addClientForm', 'toggleAddClient');
+    else openInlineForm('accProperties', 'addPropertyForm', 'toggleAddProperty', () => {
+      // "נכס חדש להשכרה". מה שכבר נבחר בטיוטה או בעריכה נשאר
+      const sel = el('npDeal');
+      if (editing || sel.value || (deal !== 'rent' && deal !== 'sale')) return;
+      sel.value = deal;
+      sel.dispatchEvent(new Event('change', { bubbles:true }));
+    });
+    return;
+  }
+  const form = el('agForm');
+  const started = el('agAdd').open && (el('agLeadId').value
+    || (form.dataset.touched === '1' && (crmFormHasContent(form) || el('agClient').value)));
+  if (editing || started) gotoSection('accAgenda', 'agTitle', { scrollTo:'#agAdd' });
+  else openAgendaForm({ kind });
+}
+
 function openStoredActionPath(path){
   if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || path.indexOf('://') >= 0 || path.length > 180 || /\s/.test(path)) return false;
   let u;
@@ -11404,7 +11563,7 @@ async function handleTopupReturn(){
     params.delete('topup'); params.delete('topup_id');
     const search = params.toString();
     history.replaceState(history.state, '',
-      location.pathname + (search ? '?' + search : '') + location.hash);
+      crmSafePath() + (search ? '?' + search : '') + location.hash);
   }
   document.getElementById('accWallet')?.setAttribute('open', '');
   const feedback = document.getElementById('topupFeedback');
@@ -11529,7 +11688,7 @@ async function handleSubscriptionReturn(){
   if (window.history && window.history.replaceState){
     params.delete('subscription'); params.delete('order_id');
     const search = params.toString();
-    history.replaceState(history.state, '', location.pathname + (search ? '?' + search : '') + location.hash);
+    history.replaceState(history.state, '', crmSafePath() + (search ? '?' + search : '') + location.hash);
   }
   document.getElementById('accWallet')?.setAttribute('open', '');
   const feedback = document.getElementById('subFeedback');
@@ -13659,6 +13818,7 @@ const TEAM_INVITE_ERRORS = {
   invalid_phone:  'מספר הנייד אינו תקין - נדרש נייד ישראלי, למשל 050-1234567.',
   phone_in_use:   'מספר הנייד הזה כבר רשום אצל סוכן/ת אחר/ת במערכת.',
   already_joined: 'הסוכן/ת כבר חיבר/ה את החשבון - אין צורך בהזמנה נוספת.',
+  phone_only_account: 'הסוכן/ת נכנס/ת רק עם וואטסאפ מהנייד הזה. לפני שמחליפים אותו, הוא/היא מוסיף/ה מייל וסיסמה ב"אימות כניסה" שבהגדרות החשבון.',
   member_not_found: 'הכרטיס לא נמצא. נסו לרענן את הדף.',
   missing_fields: 'צריך אימייל וגם טלפון נייד - ההזמנה יוצאת בשני הערוצים.',
 };
@@ -16555,15 +16715,24 @@ function pfSheetOpen(){ pfSyncSheet(); return document.documentElement.classList
    ולכן כשהטופס נגוע - אותה שאלה ש-exit-guard שואל ביציאה מהדף. */
 let pfHistoryEntry = false;
 let pfClosingFromHistory = false;
+/* קישור לפריט אחר כשהטופס פתוח (גבריאלה בשיחה חיה): בלי זה המסך המלא מכסה את מה שנפתח.
+   הטיוטה נשארת כטופס רגיל בתוך הדף, וגם הרשומה בהיסטוריה - history.back() כאן היה
+   מחזיר את הגלילה הקודמת אחרי שכבר גללו ליעד. */
+let pfParked = false;
+function pfParkSheet(on){
+  pfParked = on && addForm.style.display !== 'none';
+  pfSyncSheet();
+}
 function pfSyncSheet(){
-  const open = addForm.style.display !== 'none' && PF_SHEET_MQ.matches;
+  if (addForm.style.display === 'none') pfParked = false;
+  const open = addForm.style.display !== 'none' && PF_SHEET_MQ.matches && !pfParked;
   document.documentElement.classList.toggle('pf-sheet-open', open);
   if (open) document.getElementById('pfSheetTitle').textContent = editingPropertyId ? 'עריכת נכס' : 'נכס חדש';
   syncPublishDestRow();
   if (open && !pfHistoryEntry){
     try{ history.pushState({ pfSheet:true }, ''); pfHistoryEntry = true; }
     catch(e){ pfHistoryEntry = false; }
-  } else if (!open && pfHistoryEntry){
+  } else if (!open && !pfParked && pfHistoryEntry){
     pfHistoryEntry = false;
     if (!pfClosingFromHistory){ try{ history.back(); }catch(e){} }
   }
@@ -30010,7 +30179,7 @@ async function handleShareParam(){
     params.delete('share');
     const search = params.toString();
     history.replaceState(history.state, '',
-      location.pathname + (search ? '?' + search : '') + location.hash);
+      crmSafePath() + (search ? '?' + search : '') + location.hash);
   }
   if (kind === 'contacts' && window.crmNeed) {
     try { await crmNeed('contacts'); } catch (e) {}
@@ -31579,7 +31748,7 @@ function consumeGcalResult(){
   if (!result) return;
   params.delete('gcal');
   const qs = params.toString();
-  history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+  history.replaceState(null, '', crmSafePath() + (qs ? '?' + qs : '') + location.hash);
   showToast(GCAL_RESULT_TEXT[result] || GCAL_RESULT_TEXT.error, 7000);
 }
 
@@ -32216,6 +32385,8 @@ const NAV_CFIELDS = '__clientFields';
 /* "אזור ההטמעה" - פעולה ולא קטגוריה: מעבר ל-/csm, רק למי שרשומה גם ב-csm_staff
    (detectCsmStaff, docs/csm-adoption.md "גם סוכנת"). */
 const NAV_CSM = '__csm';
+/* "סיור מתוכנית דירה" - פעולה ולא קטגוריה: מעבר ל-/tour3d (docs/plan-3d-tour.md). */
+const NAV_PLAN_TOUR = '__planTour';
 let csmStaff = false;
 let csmProbedFor = null;   // ה-user.id שכבר נבדק: loadDashboard רץ גם אחרי פעולות
 
@@ -32255,6 +32426,8 @@ const NAV_GROUPS = [
       sub:'מודעות יד 2 ומדלן, בלי כרטיס לקוח/ה' },
     { acc:NAV_FAQ,               label:'תשובות לגבריאלה',   icon:'chat',     tab:'more',
       sub:'מה היא עונה לפונים על הנכסים שלך' },
+    { acc:NAV_PLAN_TOUR,         label:'סיור מתוכנית דירה', icon:'globe',    tab:'more',
+      sub:'תלת-ממד וסיור 360 לדף הנכס' },
     { acc:NAV_CSM,               label:'אזור ההטמעה',       icon:'target',   tab:'more',
       sub:'ההדרכה וההטמעה של הסוכנים' },
   ]},
@@ -32454,6 +32627,8 @@ function navItemVisible(item){
   if (item.acc === NAV_FAQ) return dashView === 'agent' && !!currentAgent;
   if (item.acc === NAV_CFIELDS) return dashView === 'agent' && propIsManager();
   if (item.acc === NAV_CSM) return dashView === 'agent' && csmStaff;
+  /* מושהה לסוכנים עד שהקריאה תדויק (plan_model_agents_open, docs/plan-3d-tour.md): רק מנהל/ת פלטפורמה */
+  if (item.acc === NAV_PLAN_TOUR) return dashView === 'agent' && !!currentAgent?.is_platform_admin;
   if (item.acc === NAV_CMA) return dashView === 'agent' && !!currentAgent
     && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium');
   // שורה מאוחדת גלויה כל עוד אחת מהקטגוריות שלה גלויה
@@ -32667,7 +32842,8 @@ function sideNavKey(rail){
   const a = currentAgent || {};
   return JSON.stringify([dashView, rail, navTab, items, open, [...navHotNow].join(','),
     typeof coachLayerKinds === 'function' ? coachLayerKinds().length : 0,
-    a.credit_balance, a.tier, a.tier === 'free' ? quotaUsedThisCycle() : 0, csmStaff, wnBadgeCount()]);
+    a.credit_balance, a.tier, a.tier === 'free' ? quotaUsedThisCycle() : 0, csmStaff, wnBadgeCount(),
+    typeof liveStateKey === 'function' ? liveStateKey() : '']);
 }
 
 function renderSideNav(){
@@ -32885,6 +33061,7 @@ function navGo(item){
   if (item.acc === NAV_FAQ){ openBotFaq(); return; }
   if (item.acc === NAV_CFIELDS){ openClientFields(); return; }
   if (item.acc === NAV_CSM){ location.assign('/csm'); return; }
+  if (item.acc === NAV_PLAN_TOUR){ CRM_ACTIONS.planTour(); return; }
   if (item.acc === NAV_HOME || item.acc === NAV_ADMIN_HOME){
     setNavTab('home');
     return;
@@ -36327,6 +36504,7 @@ const CRM_ACTIONS = {
   waShare:    () => openWaShare(),
   mentor:     () => openNavLayer('coach'),
   whatsnew:   () => openWhatsNew(),
+  planTour:   () => location.assign('/tour3d'),
 };
 
 /* "דוח CMA לכתובת שאינה במערכת" (PROFESSIONAL ו-Elite; 20270819090000, 20280327120000). אותו דוח בדיוק
@@ -37225,7 +37403,7 @@ function navMentorButton(rail){
 /* "גבריאלה" לצד המנטור - שתי השיחות זמינות מכל מסך (תומר, 21.12.2026).
    המנטור עונה כאן, וגבריאלה בוואטסאפ. */
 function navGabrielaButton(rail){
-  const btn = navAssistButton(rail, { img:'gabriela-avatar', name:'גבריאלה', sub:'בוואטסאפ', aria:'שיחה עם גבריאלה בוואטסאפ' });
+  const btn = navAssistButton(rail, { img:'gabriela-avatar', name:'גבריאלה', sub:'בוואטסאפ', aria:'הודעה לגבריאלה בוואטסאפ' });
   btn.classList.add('is-gabriela');
   btn.addEventListener('click', ()=>{
     closeMenuPanel();
@@ -37240,7 +37418,7 @@ function navAssistButton(rail, o){
   btn.className = 'sn-mentor';
   btn.setAttribute('aria-label', o.aria);
   if (rail) btn.title = o.aria;
-  btn.innerHTML = '<img src="/assets/' + o.img + '.webp" width="28" height="28" alt="" decoding="async">'
+  btn.innerHTML = (o.icon || '<img src="/assets/' + o.img + '.webp" width="28" height="28" alt="" decoding="async">')
     + '<span class="sn-label"><b>' + o.name + '</b><small>' + o.sub + '</small></span>';
   return btn;
 }
@@ -37250,6 +37428,9 @@ function navAssistants(rail){
   box.className = 'nav-assist' + (rail ? ' is-rail' : '');
   box.setAttribute('role', 'group');
   box.setAttribute('aria-label', 'שיחה עם המנטור או עם גבריאלה');
+  // השיחה החיה (assets/crm-live.js): שורה מלאה מעל שתי השיחות, רק כשהשרת אישר
+  const live = typeof liveNavButton === 'function' ? liveNavButton(rail) : null;
+  if (live) box.appendChild(live);
   const mentor = navMentorButton(rail);
   if (mentor) box.appendChild(mentor);
   box.appendChild(navGabrielaButton(rail));
