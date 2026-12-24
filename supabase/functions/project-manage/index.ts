@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { loginEmail } from "../_shared/contact-email.ts";
 import {
   bool, corsHeaders, developerCore, email, int, json, longText, MEDIA_KINDS, num, oneOf,
   phoneE164, PROJECT_FEATURES, PROJECT_PROPERTY_TYPES, PROJECT_STAGES,
@@ -200,7 +201,7 @@ Deno.serve(async (req: Request) => {
         tagline: text(body.tagline, 160),
         // הכתובת מ-Google היא ברירת המחדל, ולא ערך שהמשתמש/ת בחר/ה
         // להציג. אפשר לשנות אותה במסך דף החברה.
-        email: email(body.email) ?? userData.user.email ?? null,
+        email: email(body.email) ?? loginEmail(userData.user),
         website: safeUrl(body.website),
         founded_year: int(body.founded_year, 1900, new Date().getFullYear()),
         projects_delivered: int(body.projects_delivered, 0, 5000),
@@ -531,13 +532,14 @@ Deno.serve(async (req: Request) => {
         const charged = Number(started.charged_amount ?? amount);
 
         const { data: dev } = await supabase
-          .from("developers").select("name").eq("id", developer.id).maybeSingle();
+          .from("developers").select("name, email").eq("id", developer.id).maybeSingle();
 
         const form = await createPaymentForm({
           amount: charged,
           description: 'טעינת ארנק יזם - שוק נדל"ן',
           ...clientFrom(body, dev?.name ?? null),
-          clientEmail: userData.user.email ?? null,
+          // חשבונית של החברה: המייל שלה, ולא זה שבכרטיס הסוכן/ת
+          clientEmail: loginEmail(userData.user) ?? dev?.email ?? null,
           successUrl: `${siteBaseUrl}/developer-crm?topup=success&topup_id=${topupId}`,
           failureUrl: `${siteBaseUrl}/developer-crm?topup=failure&topup_id=${topupId}`,
           notifyUrl: `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/wallet-topup-callback` +
@@ -587,7 +589,9 @@ Deno.serve(async (req: Request) => {
           return json({ error: "morning_not_configured" }, 503);
         }
         // חידוש רק כשהוא אכן יגבה: סימון חידוש כשהמתג כבוי יצר מנוי שאיש לא מחייב (הדשבורד היה מבטיח חיוב שלא יבוא)
-        const autoRenew = body.auto_renew === true && await recurringEnabled(supabase);
+        // כמו ב-subscription-purchase: החידוש מוצא את הכרטיס השמור לפי המייל הזה
+        const renewEmail = loginEmail(userData.user);
+        const autoRenew = body.auto_renew === true && !!renewEmail && await recurringEnabled(supabase);
 
         const { data: started, error: startErr } = await supabase.rpc("start_developer_plan_order", {
           p_developer_id: developer.id,
@@ -598,12 +602,11 @@ Deno.serve(async (req: Request) => {
 
         const orderId = started.order_id as string;
         const amount = Number(started.amount);
-        const contactEmail = userData.user.email ?? null;
 
         // ‏**הבדיקה היא חלק מההסכמה.** ללא שגיאה כאן ההזמנה הייתה נשארת עם ברירת המחדל של העמודה,
         // והתשלום היה פותח מנוי מתחדש שהמשתמש/ת לא ביקש/ה. כישלון = ההזמנה נסגרת ואין טופס תשלום
         const { error: flagErr } = await supabase.from("developer_plan_orders")
-          .update({ auto_renew: autoRenew, contact_email: contactEmail })
+          .update({ auto_renew: autoRenew, contact_email: renewEmail })
           .eq("id", orderId);
         if (flagErr) {
           await supabase.rpc("fail_developer_plan_order", { p_order_id: orderId, p_reason: "flag_update_failed" });
@@ -611,13 +614,13 @@ Deno.serve(async (req: Request) => {
         }
 
         const { data: dev } = await supabase
-          .from("developers").select("name").eq("id", developer.id).maybeSingle();
+          .from("developers").select("name, email").eq("id", developer.id).maybeSingle();
 
         const form = await createPaymentForm({
           amount,
           description: `מסלול חשבון יזם - חודש${autoRenew ? ", מתחדש חודשית" : ""} - שוק נדל"ן`,
           ...clientFrom(body, dev?.name ?? null),
-          clientEmail: contactEmail,
+          clientEmail: renewEmail ?? dev?.email ?? null,
           successUrl: `${siteBaseUrl}/developer-crm?plan=success&order_id=${orderId}`,
           failureUrl: `${siteBaseUrl}/developer-crm?plan=failure&order_id=${orderId}`,
           notifyUrl: `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/wallet-topup-callback` +
@@ -692,7 +695,7 @@ Deno.serve(async (req: Request) => {
         const planOut = plan && !plan.error
           ? {
             ...plan,
-            recurring_enabled: await recurringEnabled(supabase),
+            recurring_enabled: !!loginEmail(userData.user) && await recurringEnabled(supabase),
             subscription: plan.subscription ? { ...plan.subscription, next_retry_at: subRow?.next_retry_at ?? null } : null,
           }
           : plan ?? null;

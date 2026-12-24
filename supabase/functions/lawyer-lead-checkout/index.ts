@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { invoiceEmailFor } from "../_shared/contact-email.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
 import {
   clientFrom,
@@ -149,7 +150,7 @@ Deno.serve(async (req: Request) => {
     amount: Number(started.amount),
     description: "פרטי פונה, שאלה לעורך דין - שוק נדל\"ן",
     ...clientFrom(body, account.display_name),
-    clientEmail: userData.user.email ?? null,
+    clientEmail: await invoiceEmailFor(supabase, userData.user),
     successUrl: `${siteBaseUrl}/professional-crm?lead_payment=success&order_id=${orderId}`,
     failureUrl: `${siteBaseUrl}/professional-crm?lead_payment=failure&order_id=${orderId}`,
     notifyUrl,
