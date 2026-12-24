@@ -14,6 +14,7 @@
 // הקלט מהדפדפן אינו אמין: נבדק ב-parsePlanPixels, וכל כשל הוא "בלי פיקסלים" ולא שגיאה.
 // ============================================================================
 import type { Opening, Rect, Room, Wall } from "./plan-model.ts";
+import { fin } from "./plan-vector.ts";
 
 /** פס קיר: כיוון (0 אופקי, 1 אנכי), מיקום, מ, עד, עובי. בפיקסלים של תמונת התוכנית */
 export type PixWall = { v: boolean; c: number; a: number; b: number; t: number };
@@ -32,8 +33,6 @@ const MAX_CELLS = 16_000;
 const MAX_SOFT = 1;
 /** דלת או מעבר ברוחב הזה הם פתח בקיר; רחב מזה בין שני חדרים הוא חלל פתוח (ס"מ) */
 const DOOR_MAX_CM = 135;
-
-const fin = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
 export function parsePlanPixels(x: unknown, imgW: number, imgH: number): PlanPixels | null {
   if (!x || typeof x !== "object") return null;
@@ -76,37 +75,39 @@ function mergeSpans(s: Span[], join: number): Span[] {
 
 const overlap = (a: number, b: number, c: number, d: number) => Math.min(b, d) - Math.max(a, c);
 
-/** קצוות עד מרכז הקיר הניצב, ופתחים: בין שני קטעים על אותו קו, או מקצה חופשי עד הקיר הניצב הראשון */
-function closeLines(L: Line[], P: Line[], ext: number, gapMax: number) {
-  const crosses = (p: Line, c: number) => p.segs.some((s) => s.a - ext <= c && c <= s.b + ext);
+const crosses = (p: Line, c: number, ext: number) => p.segs.some((s) => s.a - ext <= c && c <= s.b + ext);
+
+/** כל קצה של קיר מתארך או מתקצר עד מרכז הקיר הניצב שלידו */
+function snapEnds(L: Line[], P: Line[], ext: number) {
   for (const l of L) {
     l.segs = mergeSpans(l.segs, 3);
     for (const s of l.segs) {
       for (const end of ["a", "b"] as const) {
         let best: number | null = null;
-        for (const p of P) if (crosses(p, l.c) && Math.abs(p.c - s[end]) <= ext * 1.3 && (best === null || Math.abs(p.c - s[end]) < Math.abs(best - s[end]))) best = p.c;
+        for (const p of P) if (crosses(p, l.c, ext) && Math.abs(p.c - s[end]) <= ext * 1.3 && (best === null || Math.abs(p.c - s[end]) < Math.abs(best - s[end]))) best = p.c;
         if (best !== null) s[end] = best;
       }
     }
     l.segs = mergeSpans(l.segs.filter((s) => s.b > s.a), 3);
   }
-  // אחרי שכל הקצוות זזו, אחרת קיר שהתארך נבדק לפי הקצה הישן שלו
-  return () => {
-    for (const l of L) {
-      const cross = P.filter((p) => crosses(p, l.c)).map((p) => p.c);
-      l.segs.forEach((s, i) => {
-        const next = l.segs[i + 1];
-        const right = Math.min(...cross.filter((c) => c > s.b + ext), next ? next.a : Infinity);
-        if (right - s.b <= gapMax) l.gaps.push({ a: s.b, b: right });
-        const prev = l.segs[i - 1];
-        const left = Math.max(...cross.filter((c) => c < s.a - ext), prev ? prev.b : -Infinity);
-        if (s.a - left <= gapMax && !l.gaps.some((g) => overlap(g.a, g.b, left, s.a) > 0)) l.gaps.push({ a: left, b: s.a });
-      });
-    }
-  };
 }
 
-/** דלת שמשני צדדיה קירות **מקבילים** שנגמרים באותו גובה (פינת כניסה): אין על הקו שלה אף קיר, ולכן היא לא נמצאה ב-closeLines */
+/** פתחים: בין שני קטעים על אותו קו, או מקצה חופשי עד הקיר הניצב הראשון. אחרי snapEnds בשני הכיוונים, אחרת קיר שהתארך נבדק לפי הקצה הישן */
+function findGaps(L: Line[], P: Line[], ext: number, gapMax: number) {
+  for (const l of L) {
+    const cross = P.filter((p) => crosses(p, l.c, ext)).map((p) => p.c);
+    l.segs.forEach((s, i) => {
+      const next = l.segs[i + 1];
+      const right = Math.min(...cross.filter((c) => c > s.b + ext), next ? next.a : Infinity);
+      if (right - s.b <= gapMax) l.gaps.push({ a: s.b, b: right });
+      const prev = l.segs[i - 1];
+      const left = Math.max(...cross.filter((c) => c < s.a - ext), prev ? prev.b : -Infinity);
+      if (s.a - left <= gapMax && !l.gaps.some((g) => overlap(g.a, g.b, left, s.a) > 0)) l.gaps.push({ a: left, b: s.a });
+    });
+  }
+}
+
+/** דלת שמשני צדדיה קירות **מקבילים** שנגמרים באותו גובה (פינת כניסה): אין על הקו שלה אף קיר, ולכן היא לא נמצאה ב-findGaps */
 function cornerGaps(L: Line[], P: Line[], ext: number, max: number): { c: number; s: Span }[] {
   const out: { c: number; s: Span }[] = [], sorted = [...L].sort((p, q) => p.c - q.c);
   sorted.forEach((l, i) => {
@@ -138,6 +139,20 @@ function gridCoords(wallC: number[], other: number[], d: number, lim: number): n
   return [0, ...out.filter((c) => c > 0 && c < lim), lim].sort((p, q) => p - q);
 }
 
+/** מלבני החדר: רצפים של תאים בכל שורה, ומיזוג שורות עוקבות עם אותו טווח. הגדול ראשון (r[0] הוא החדר "הראשי") */
+export function cellRects(xs: number[], ys: number[], mine: (j: number, i: number) => boolean): Rect[] {
+  const out: Rect[] = [], nx = xs.length - 1;
+  for (let j = 0; j < ys.length - 1; j++) for (let i = 0; i < nx; i++) {
+    if (!mine(j, i)) continue;
+    let e = i;
+    while (e + 1 < nx && mine(j, e + 1)) e++;
+    const prev = out.find((q) => q[0] === xs[i] && q[2] === xs[e + 1] && q[3] === ys[j]);
+    if (prev) prev[3] = ys[j + 1]; else out.push([xs[i], ys[j], xs[e + 1], ys[j + 1]]);
+    i = e;
+  }
+  return out.sort((p, q) => (q[2] - q[0]) * (q[3] - q[1]) - (p[2] - p[0]) * (p[3] - p[1]));
+}
+
 export type ReadOpen = { hz: boolean; line: number; a: number; b: number; kind: Opening[0] };
 
 const OUT = -1, CORE = -2;
@@ -162,8 +177,8 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
   // פס דק וקצר הוא קו של רהיט (מיטה, ארון) ולא מחיצה, ובלי הסינון הוא חוצה חדר לשניים
   const solid = px.walls.filter((w) => w.t >= 0.4 * ext || (w.b - w.a) * scale >= 120);
   const H = toLines(solid.filter((w) => !w.v), tol), V = toLines(solid.filter((w) => w.v), tol);
-  const gh = closeLines(H, V, ext, gapMax), gv = closeLines(V, H, ext, gapMax);
-  gh(); gv();
+  snapEnds(H, V, ext); snapEnds(V, H, ext);
+  findGaps(H, V, ext, gapMax); findGaps(V, H, ext, gapMax);
   const c1 = cornerGaps(V, H, ext, 170 / scale), c2 = cornerGaps(H, V, ext, 170 / scale);
   addGaps(H, c1, ext); addGaps(V, c2, ext);
 
@@ -220,6 +235,7 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
   }
   const outRooms: Room[] = rooms.map((r) => ({ ...r }));
   const kindOf = (k: number) => (k < 0 ? "" : outRooms[k].id.replace(/\d+$/, ""));
+  const wet = (k: number) => ["bath", "wc"].includes(kindOf(k));
   /** חדר סגור: יש לו קירות ודלת. סלון, מטבח ומסדרון הם חלל שאפשר להמשיך ממנו בלי דלת */
   const closed = (k: number) => k >= 0 && !outRooms[k].bal && !["living", "kitchen", "dining", "corridor", "entry", "other"].includes(kindOf(k));
 
@@ -257,22 +273,28 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
   };
 
   const openCm = (s: Span) => (s.b - s.a) * scale;
-  const isBox = (pred: (c: number) => boolean) => {
+  const bounds = (cells: number[]) => {
     let x0 = Infinity, x1 = 0, y0 = Infinity, y1 = 0, ar = 0;
-    for (let c = 0; c < own.length; c++) {
-      if (!pred(c)) continue;
+    for (const c of cells) {
       const i = c % nx, j = (c - i) / nx;
       ar += area(i, j);
       x0 = Math.min(x0, xs[i]); x1 = Math.max(x1, xs[i + 1]); y0 = Math.min(y0, ys[j]); y1 = Math.max(y1, ys[j + 1]);
     }
+    return { x0, x1, y0, y1, ar };
+  };
+  const isBox = (cells: number[]) => {
+    const { x0, x1, y0, y1, ar } = bounds(cells);
     return ar > 0 && ar >= 0.9 * (x1 - x0) * (y1 - y0);
   };
+  // התאים של כל אזור: בלעדיהם כל בדיקה של אזור עוברת על הרשת כולה
+  const cellsOf = new Map<number, number[]>();
+  own.forEach((_, c) => { const r = find(c), l = cellsOf.get(r); if (l) l.push(c); else cellsOf.set(r, [c]); });
 
   // ---- שקע בקו החיצוני (הרחבה שלפני הכניסה): סגירה רחבה הפכה אותו לאזור, אבל הוא פתוח החוצה לרווחה ורובו לא נקרא כחדר ----
   const lobby = new Set<number>();
   for (const [r, v] of votes) {
     if (border.has(r) || (v.get(OUT) ?? 0) < 0.5 * regArea.get(r)!) continue;
-    if (own.some((_, c) => find(c) === r && sides(c).some((x) => x.e === 2 && border.has(find(x.o)) && own[x.o] === OUT && openCm(gapAt(x.hz, x.c, x.a, x.b)!) > 200))) lobby.add(r);
+    if (cellsOf.get(r)!.some((c) => sides(c).some((x) => x.e === 2 && border.has(find(x.o)) && own[x.o] === OUT && openCm(gapAt(x.hz, x.c, x.a, x.b)!) > 200))) lobby.add(r);
   }
   own.forEach((_, c) => { if (lobby.has(find(c))) own[c] = OUT; });
 
@@ -282,8 +304,7 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
     again = false;
     for (const r of loose) {
       const next = new Map<number, { open: number; wall: number }>();
-      own.forEach((_, c) => {
-        if (find(c) !== r) return;
+      for (const c of cellsOf.get(r)!) {
         for (const x of sides(c)) {
           if (own[x.o] < 0) continue;
           const n = next.get(own[x.o]) ?? { open: 0, wall: 0 };
@@ -291,10 +312,10 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
           else if (x.e === 2 && openCm(gapAt(x.hz, x.c, x.a, x.b)!) > DOOR_MAX_CM) n.open += x.b - x.a;
           next.set(own[x.o], n);
         }
-      });
+      }
       for (const [k, { open, wall }] of next) {
-        if (!closed(k) || open <= wall || !isBox((c) => find(c) === r || own[c] === k)) continue;
-        own.forEach((_, c) => { if (find(c) === r) own[c] = k; });
+        if (!closed(k) || open <= wall || !isBox(cellsOf.get(r)!.concat(own.flatMap((o, c) => (o === k ? [c] : []))))) continue;
+        for (const c of cellsOf.get(r)!) own[c] = k;
         loose.delete(r);
         again = true;
         break;
@@ -307,24 +328,21 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
   const hall = new Set<number>(), wide = 70 / scale;
   {
     const seen = new Set<number>();
-    // אזור מלבני הוא חדר שלם, אלא אם עוברים דרכו מצד לצד
-    const boxy = (r: number) => isBox((c) => find(c) === r);
     for (let c0 = 0; c0 < own.length; c0++) {
       const k = own[c0];
       if (seen.has(c0) || !closed(k) || claim[c0] === k || border.has(find(c0))) continue;
       const comp = [c0];
       seen.add(c0);
-      let x0 = Infinity, x1 = 0, y0 = Infinity, y1 = 0;
       for (let q = 0; q < comp.length; q++) {
-        const i = comp[q] % nx, j = (comp[q] - i) / nx;
-        x0 = Math.min(x0, xs[i]); x1 = Math.max(x1, xs[i + 1]); y0 = Math.min(y0, ys[j]); y1 = Math.max(y1, ys[j + 1]);
-        for (const o of [i ? comp[q] - 1 : -1, i < nx - 1 ? comp[q] + 1 : -1, j ? comp[q] - nx : -1, j < ny - 1 ? comp[q] + nx : -1]) {
-          if (o >= 0 && !seen.has(o) && own[o] === k && claim[o] !== k && find(o) === find(c0)) { seen.add(o); comp.push(o); }
+        for (const { o } of sides(comp[q])) {
+          if (!seen.has(o) && own[o] === k && claim[o] !== k && find(o) === find(c0)) { seen.add(o); comp.push(o); }
         }
       }
+      const { x0, x1, y0, y1 } = bounds(comp);
       const doors = comp.flatMap((c) => sides(c).filter((x) => x.e === 2 && find(x.o) !== find(c0) && !border.has(find(x.o))));
       const to = new Set(doors.map((x) => own[x.o])), facing = [x0, x1].every((v) => doors.some((d) => !d.hz && d.c === v)) || [y0, y1].every((v) => doors.some((d) => d.hz && d.c === v));
-      if (Math.min(x1 - x0, y1 - y0) >= wide && to.size >= 2 && (facing || !boxy(find(c0)))) for (const c of comp) { own[c] = OUT; hall.add(c); }
+      // אזור מלבני הוא חדר שלם, אלא אם עוברים דרכו מצד לצד
+      if (Math.min(x1 - x0, y1 - y0) >= wide && to.size >= 2 && (facing || !isBox(cellsOf.get(find(c0))!))) for (const c of comp) { own[c] = OUT; hall.add(c); }
     }
   }
 
@@ -384,7 +402,7 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
   const bal = (k: number) => k >= 0 && !!outRooms[k].bal, room = (k: number) => k >= 0 && !outRooms[k].bal;
   const walls: Wall[] = [];
   type Side = { wall: Wall; a: number; b: number; A: number; B: number; soft: boolean };
-  const segs: Side[] = [], linked = new Set<number>();   // linked: חדר שמחובר לחלל אחר בלי דלת
+  const segs: Side[] = [], links: [number, number][] = [];   // links: שני חללים שמחוברים בלי דלת
   let nOpen = 0;
   const typed = (hz: boolean, c: number, g: Span): Opening[0] | null => {
     let best: Opening[0] | null = null, bo = 0;
@@ -409,7 +427,7 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
         else segs.push({ wall: cur, a, b, A, B, soft });
         return cur;
       };
-      const link = (A: number, B: number) => { cur = null; linked.add(A); linked.add(B); };
+      const link = (A: number, B: number) => { cur = null; links.push([A, B]); };
       for (let i = 0; i < along.length - 1; i++) {
         const a = along[i], b = along[i + 1], A = at(li - 1, i), B = at(li, i), e = E[li][i];
         if (A === B) {
@@ -443,11 +461,16 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
   };
   sweep(true); sweep(false);
 
+  const onLine = (x: Side, o: ReadOpen, d: number) => (x.wall.h !== undefined) === o.hz && Math.abs((x.wall.h ?? x.wall.v!) - o.line) <= d;
+  const other = (x: Side, k: number) => (x.A === k ? x.B : x.A);
+  const opensIn = (x: Side) => (x.wall.o ?? []).filter((q) => overlap(q[1], q[2], x.a, x.b) > 4);
+  const passable = (x: Side) => opensIn(x).some((q) => q[0] !== "w");
+
   // רוב הקירות צריכים להיות מדודים: אחרת אלה תיבות החדרים שנקראו, והמדידה אינה של התוכנית הזו
   const wallLen = (soft: boolean) => segs.reduce((n, x) => n + (x.wall.t !== "rail" && x.soft === soft ? x.b - x.a : 0), 0);
   if (wallLen(true) > MAX_SOFT * wallLen(false)) return null;
 
-  // ---- פתחים שהמודל קרא במקום שהפיקסלים לא אמרו בו דבר (soft), ודלת לחדר סגור שנשאר בלי ----
+  // ---- פתחים שהמודל קרא במקום שהפיקסלים לא אמרו בו דבר (soft), ודלת לחדר שאי אפשר להגיע אליו ----
   const put = (w: Wall, k: Opening[0], a: number, b: number) => {
     const os = (w.o ??= []);
     if (os.some((o) => overlap(o[1], o[2], a, b) > 0)) return false;
@@ -457,36 +480,48 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
     return true;
   };
   for (const o of opens) {
-    const s = segs.filter((x) => x.soft && x.wall.t !== "rail" && (x.wall.h !== undefined) === o.hz && Math.abs((x.wall.h ?? x.wall.v!) - o.line) <= near * 1.6 && overlap(x.a, x.b, o.a, o.b) >= 0.6 * (o.b - o.a))[0];
+    const s = segs.find((x) => x.soft && x.wall.t !== "rail" && onLine(x, o, near * 1.6) && overlap(x.a, x.b, o.a, o.b) >= 0.6 * (o.b - o.a));
     if (s && (o.kind === "d" || !(room(s.A) && room(s.B)))) put(s.wall, o.kind, Math.max(s.a, o.a), Math.min(s.b, o.b));
   }
   // חלון שנקרא על קיר חיצוני שנמדד רציף: רק כשלחדר אין שם אף פתח שנמדד (חלון שמצויר בצבע הקיר)
   for (const o of opens) {
     if (o.kind === "d") continue;
-    const s = segs.find((x) => !x.soft && x.wall.t === "ext" && (x.wall.h !== undefined) === o.hz && Math.abs((x.wall.h ?? x.wall.v!) - o.line) <= near && overlap(x.a, x.b, o.a, o.b) >= 0.8 * (o.b - o.a));
+    const s = segs.find((x) => !x.soft && x.wall.t === "ext" && onLine(x, o, near) && overlap(x.a, x.b, o.a, o.b) >= 0.8 * (o.b - o.a));
     if (s && !(s.wall.o ?? []).some((q) => overlap(q[1], q[2], s.a, s.b) > 0)) put(s.wall, o.kind, Math.max(s.a, o.a), Math.min(s.b, o.b));
   }
   const doorPx = 85 / scale;
   // מרפסת בלי אף פתח אליה: ויטרינה באמצע הגבול הארוך שלה עם חדר
   outRooms.forEach((r, k) => {
     if (!r.bal) return;
-    const mine = segs.filter((x) => (x.A === k) !== (x.B === k) && room(x.A === k ? x.B : x.A));
-    if (mine.some((x) => (x.wall.o ?? []).some((o) => o[0] !== "w" && overlap(o[1], o[2], x.a, x.b) > 4))) return;
-    const s = mine.sort((p, q) => (q.b - q.a) * (closed(q.A === k ? q.B : q.A) ? 1 : 3) - (p.b - p.a) * (closed(p.A === k ? p.B : p.A) ? 1 : 3))[0];
+    const mine = segs.filter((x) => (x.A === k) !== (x.B === k) && room(other(x, k)));
+    if (mine.some(passable)) return;
+    const s = mine.sort((p, q) => (q.b - q.a) * (closed(other(q, k)) ? 1 : 3) - (p.b - p.a) * (closed(other(p, k)) ? 1 : 3))[0];
     if (!s || (s.b - s.a) * scale < 90) return;
     const w = Math.min(200 / scale, (s.b - s.a) * 0.8), mid = (s.a + s.b) / 2;
     put(s.wall, "s", mid - w / 2, mid + w / 2);
   });
+  // מכל חדר מגיעים לחלל הפתוח. קבוצה שאינה מחוברת אליו (חדר בלי דלת, או הורים שהדלת היחידה שלהם היא לרחצה שלהם) מקבלת דלת
+  const inner = segs.filter((x) => x.wall.t === "int" && x.A !== x.B);
+  const reach = (from: number) => {
+    const set = new Set([from]), pairs = links.concat(inner.filter(passable).map((x) => [x.A, x.B]));
+    for (let n = 0; n < set.size;) {
+      n = set.size;
+      for (const [A, B] of pairs) if (set.has(A) || set.has(B)) set.add(A).add(B);
+    }
+    return set;
+  };
   outRooms.forEach((r, k) => {
-    if (!closed(k) || r.svc || linked.has(k)) return;
-    const mine = segs.filter((x) => (x.A === k) !== (x.B === k) && x.wall.t === "int");
-    if (mine.some((x) => (x.wall.o ?? []).some((o) => o[0] !== "w" && overlap(o[1], o[2], x.a, x.b) > 4))) return;
-    // קודם במקום שלא נמדד בו קיר, אחר כך אל מסדרון או סלון, ואז הגבול הארוך
-    const rank = (x: Side) => (x.soft ? 1e6 : 0) + (closed(x.A === k ? x.B : x.A) ? 0 : 1e5) + (x.b - x.a);
+    if (!closed(k) || r.svc || !got.has(k)) return;
+    const set = reach(k);
+    if ([...set].some((x) => !closed(x))) return;
+    const mine = inner.filter((x) => set.has(x.A) !== set.has(x.B));
+    // קודם במקום שלא נמדד בו קיר, אחר כך אל מסדרון או סלון, ואז הגבול הארוך. חדר רחצה אינו מעבר
+    const inn = (x: Side) => (set.has(x.A) ? x.A : x.B), out = (x: Side) => (set.has(x.A) ? x.B : x.A);
+    const rank = (x: Side) => (wet(inn(x)) && set.size > 1 ? 0 : 1e7) + (x.soft ? 1e6 : 0) + (closed(out(x)) ? 0 : 1e5) + (wet(out(x)) ? 0 : 1e4) + (x.b - x.a);
     const s = mine.filter((x) => x.b - x.a >= 0.75 * doorPx).sort((p, q) => rank(q) - rank(p))[0];
     if (!s) {
       // חדר שאין לו אף שכן בתוך הדירה (מחסן בלובי): הפתח הצר שלו החוצה הוא הדלת
-      const o = mine.length ? undefined : segs.filter((x) => x.A === k || x.B === k).flatMap((x) => (x.wall.o ?? []).filter((q) => overlap(q[1], q[2], x.a, x.b) > 4)).find((q) => (q[2] - q[1]) * scale >= 60 && (q[2] - q[1]) * scale <= DOOR_MAX_CM);
+      const o = mine.length || set.size > 1 ? undefined : segs.filter((x) => x.A === k || x.B === k).flatMap(opensIn).find((q) => (q[2] - q[1]) * scale >= 60 && (q[2] - q[1]) * scale <= DOOR_MAX_CM);
       if (o) o[0] = "d";
       return;
     }
@@ -494,25 +529,13 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
     put(s.wall, "d", s.a + pad, s.a + pad + w);
   });
 
-  // ---- מלבני החדרים: רצפים של תאים, הגדול ראשון ----
-  const strips = (k: number): Rect[] => {
-    const out: Rect[] = [];
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      if (own[cell(i, j)] !== k) continue;
-      let e = i;
-      while (e + 1 < nx && own[cell(e + 1, j)] === k) e++;
-      const prev = out.find((q) => q[0] === xs[i] && q[2] === xs[e + 1] && q[3] === ys[j]);
-      if (prev) prev[3] = ys[j + 1]; else out.push([xs[i], ys[j], xs[e + 1], ys[j + 1]]);
-      i = e;
-    }
-    return out.sort((p, q) => (q[2] - q[0]) * (q[3] - q[1]) - (p[2] - p[0]) * (p[3] - p[1]));
-  };
+  const strips = (k: number) => cellRects(xs, ys, (j, i) => own[cell(i, j)] === k);
   const R = Math.round, round = (q: Rect): Rect => [R(q[0]), R(q[1]), R(q[2]), R(q[3])];
   const minW = 25 / scale;   // קיר קצר מ-25 ס"מ הוא שארית של הרשת
   // מחיצה קצרה שכולה בתוך חדר סגור אחד היא רהיט (שמיכה כהה, כיור), גם כשהוא בצבע הקיר. בחדר רחצה יש גם מחיצת מקלחת
   const furniture = (w: Wall) => {
     const mine = segs.filter((x) => x.wall === w), k = mine[0]?.A;
-    return closed(k) && mine.every((x) => x.A === k && x.B === k) && (w.b - w.a) * scale < (["bath", "wc"].includes(kindOf(k)) ? 70 : 150);
+    return closed(k) && mine.every((x) => x.A === k && x.B === k) && (w.b - w.a) * scale < (wet(k) ? 70 : 150);
   };
   const finalWalls = walls.filter((w) => w.b - w.a >= minW && !furniture(w)).map((w): Wall => {
     const o = (w.o ?? []).map((x): Opening => [x[0], R(x[1]), R(x[2])]).filter((x) => x[2] - x[1] >= 35 / scale);

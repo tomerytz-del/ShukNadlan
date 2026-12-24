@@ -590,6 +590,13 @@ test("קירות מהפיקסלים: דירה אמיתית מתקרבת למוד
   assert.ok(onWalls(truth, alone) < 0.75, "בלי מדידה חסרים קירות");
   assert.ok(onWalls(truth, got) >= 0.9 && onWalls(got, truth) >= 0.9, `${onWalls(truth, got)} / ${onWalls(got, truth)}`);
   assert.ok(windows(alone) <= 3 && windows(got) === windows(truth), `${windows(alone)} / ${windows(got)}`);
+  // קנה המידה משטח כתוב (118.34 מ"ר) סופר גם את החלקים המשניים של חדר בצורת L: 2.035 במודל המתוקן
+  const scale = buildModel({ ...raw, apartment_sqm: 118.34 }, W4, H4, null, null, px).settings.scale;
+  assert.ok(Math.abs(scale / 2.035 - 1) < 0.08, `scale ${scale}`);
+  // מכל חדר מגיעים לסלון דרך דלתות: לחדר ההורים יש דלת שאינה של הרחצה שלו
+  const ds = (n: string) => got.filter((w) => w.t === "int").flatMap((w) => (w.o ?? []).filter((o) => o[0] === "d").map((o) => w.h !== undefined ? [(o[1] + o[2]) / 2, w.h] : [w.v!, (o[1] + o[2]) / 2]))
+    .filter(([x, y]) => full.model.rooms.some((r) => r.id.startsWith(n) && r.r.some((q) => x >= q[0] - 2 && x <= q[2] + 2 && y >= q[1] - 2 && y <= q[3] + 2))).length;
+  assert.ok(ds("master") >= 2, `דלתות להורים: ${ds("master")}`);
   // החדרים שנקראו נשארו, בשמם
   for (const r of raw.rooms as { name: string }[]) assert.ok(full.model.rooms.some((x) => x.name === r.name), r.name);
 });
