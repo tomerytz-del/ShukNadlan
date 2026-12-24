@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { loginEmail } from "../_shared/contact-email.ts";
+import { formEmail, loginEmail } from "../_shared/contact-email.ts";
 import {
   bool, corsHeaders, developerCore, email, int, json, longText, MEDIA_KINDS, num, oneOf,
   phoneE164, PROJECT_FEATURES, PROJECT_PROPERTY_TYPES, PROJECT_STAGES,
@@ -539,7 +539,7 @@ Deno.serve(async (req: Request) => {
           description: 'טעינת ארנק יזם - שוק נדל"ן',
           ...clientFrom(body, dev?.name ?? null),
           // חשבונית של החברה: המייל שלה, ולא זה שבכרטיס הסוכן/ת
-          clientEmail: loginEmail(userData.user) ?? dev?.email ?? null,
+          clientEmail: formEmail(body) ?? loginEmail(userData.user) ?? dev?.email ?? null,
           successUrl: `${siteBaseUrl}/developer-crm?topup=success&topup_id=${topupId}`,
           failureUrl: `${siteBaseUrl}/developer-crm?topup=failure&topup_id=${topupId}`,
           notifyUrl: `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/wallet-topup-callback` +
@@ -620,7 +620,8 @@ Deno.serve(async (req: Request) => {
           amount,
           description: `מסלול חשבון יזם - חודש${autoRenew ? ", מתחדש חודשית" : ""} - שוק נדל"ן`,
           ...clientFrom(body, dev?.name ?? null),
-          clientEmail: renewEmail ?? dev?.email ?? null,
+          clientEmail: formEmail(body) ?? renewEmail ?? dev?.email ?? null,
+          renewEmail,
           successUrl: `${siteBaseUrl}/developer-crm?plan=success&order_id=${orderId}`,
           failureUrl: `${siteBaseUrl}/developer-crm?plan=failure&order_id=${orderId}`,
           notifyUrl: `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/wallet-topup-callback` +
