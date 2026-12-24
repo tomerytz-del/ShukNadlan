@@ -297,6 +297,15 @@ def _wa_template_status(ctx) -> Iterator[Finding]:
          order by since
         """
     ):
+        if r["key"] == "_check":
+            yield Finding(
+                area="health", code="wa_template_check_failed", severity="medium",
+                subject="wa-template-check",
+                title="הבדיקה היומית של תבניות הוואטסאפ נכשלת",
+                detail="%s. מאז %s." % (r["detail"], r["since"]),
+                suggestion="#190 - הטוקן WHATSAPP_TOKEN פג. אחרת - יומן הפונקציה wa-template-check.",
+            )
+            continue
         yield Finding(
             area="health", code="wa_template_problem", severity="high",
             subject=r["key"],

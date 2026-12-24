@@ -35,28 +35,33 @@ declare
   v_problem text;
   v_detail  text;
   v_failed  int;
+  v_failures jsonb;
   v_new     text[] := '{}';
   v_fixed   text[] := '{}';
 begin
   -- שתי הרצות חופפות היו מתריעות פעמיים
   perform pg_advisory_xact_lock(hashtext('wa_template_check_apply'));
 
+  -- הודעות שלא נשלחו כי התבנית לא מוגדרת, לפי שם הסוד בטקסט השגיאה
+  select jsonb_object_agg(x.env, x.n) into v_failures
+    from (select substring(e.error from 'WHATSAPP_[A-Z_]+_TEMPLATE') as env, count(*) as n
+            from (select m.error, m.created_at from public.agent_agenda_client_messages m
+                  union all
+                  select w.error, w.created_at from public.whatsapp_messages w) e
+           where e.created_at > now() - interval '30 days' and e.error like '%WHATSAPP\_%'
+           group by 1) x
+   where x.env is not null;
+
   for r in
-    select x.key, x.label, x.problem, x.text
-      from jsonb_to_recordset(p_results) as x(key text, label text, problem text, text text)
+    select x.key, x.label, x.problem, x.detail
+      from jsonb_to_recordset(p_results) as x(key text, label text, problem text, detail text)
   loop
     v_problem := r.problem;
-    v_detail := r.text;
+    v_detail := r.detail;
     if r.problem = 'unset' then
-      select (select count(*) from public.agent_agenda_client_messages m
-               where m.created_at > now() - interval '30 days'
-                 and substring(m.error from 'WHATSAPP_[A-Z_]+_TEMPLATE') = r.key)
-           + (select count(*) from public.whatsapp_messages w
-               where w.created_at > now() - interval '30 days'
-                 and substring(w.error from 'WHATSAPP_[A-Z_]+_TEMPLATE') = r.key)
-        into v_failed;
+      v_failed := coalesce((v_failures ->> r.key)::int, 0);
       if v_failed > 0 then
-        v_detail := r.text || ', ו-' || v_failed || ' הודעות לא נשלחו ב-30 הימים האחרונים';
+        v_detail := r.detail || ', ו-' || v_failed || ' הודעות לא נשלחו ב-30 הימים האחרונים';
       else
         v_problem := null;
       end if;
@@ -84,8 +89,8 @@ begin
      where not exists (select 1 from jsonb_array_elements(p_results) e where e ->> 'key' = s.key);
   end if;
 
-  insert into public.notifications (agent_id, type, title, body, action_path, suppress_push)
-  select m.id, 'system', n.title, array_to_string(n.lines, E'\n'), '/crm?goto=dashPanelOps', false
+  insert into public.notifications (agent_id, type, title, body, action_path)
+  select m.id, 'system', n.title, array_to_string(n.lines, E'\n'), '/crm?goto=dashPanelOps'
     from public.agency_members m
     cross join (values ('תבניות וואטסאפ שדורשות טיפול', v_new),
                        ('תבניות וואטסאפ שחזרו לעבוד', v_fixed)) as n(title, lines)

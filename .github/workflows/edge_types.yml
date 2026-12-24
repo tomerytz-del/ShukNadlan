@@ -36,6 +36,7 @@ on:
       - "scripts/gabriela_voice_reply_test.ts"
       - "scripts/gabriela_live_test.ts"
       - "scripts/meta_lead_alert_test.ts"
+      - "scripts/wa_templates_test.ts"
       - "scripts/wa_url_guard_test.ts"
       - "scripts/wa_forward_test.ts"
       - "scripts/login_welcome_test.ts"
@@ -81,6 +82,7 @@ on:
       - "scripts/gabriela_voice_reply_test.ts"
       - "scripts/gabriela_live_test.ts"
       - "scripts/meta_lead_alert_test.ts"
+      - "scripts/wa_templates_test.ts"
       - "scripts/wa_url_guard_test.ts"
       - "scripts/wa_forward_test.ts"
       - "scripts/login_welcome_test.ts"
@@ -228,6 +230,9 @@ jobs:
       # לתבנית ההתראות, ודילוג על ליד ישן או על סוג שאינו ברשימה.
       - name: התראת ליד ממטא
         run: node --experimental-strip-types scripts/meta_lead_alert_test.ts
+
+      - name: כל תבנית וואטסאפ שהקוד שולח נבדקת מול Meta
+        run: node --experimental-strip-types scripts/wa_templates_test.ts
 
       - name: כתובת בוואטסאפ יוצאת ככפתור
         run: node --experimental-strip-types scripts/wa_url_guard_test.ts

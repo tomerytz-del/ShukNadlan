@@ -9,13 +9,14 @@
 // ============================================================================
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { authorizeInternalCaller } from "../_shared/cron-auth.ts";
-import { CHECK_KEY, evaluateTemplates, fetchTemplates, type TemplateResult } from "../_shared/wa-templates.ts";
+import { evaluateTemplates, fetchTemplates, type TemplateResult } from "../_shared/wa-templates.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 async function check(): Promise<TemplateResult[]> {
-  const self = { key: CHECK_KEY, label: "הבדיקה היומית של התבניות" };
+  // ‏_check: מצב הבדיקה עצמה. המיגרציה וה-probe מזהים את השורה לפי המפתח הזה
+  const self = { key: "_check", label: "הבדיקה היומית של התבניות" };
   let error = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt) await new Promise((r) => setTimeout(r, 3000));
@@ -26,13 +27,13 @@ async function check(): Promise<TemplateResult[]> {
         wabaId: Deno.env.get("WHATSAPP_WABA_ID") || "1414200433976496",
         version: Deno.env.get("WHATSAPP_GRAPH_VERSION") || "v23.0",
       });
-      return [{ ...self, problem: null, text: "עובדת" }, ...evaluateTemplates((n) => Deno.env.get(n), live)];
+      return [{ ...self, problem: null, detail: "עובדת" }, ...evaluateTemplates((n) => Deno.env.get(n), live)];
     } catch (err) {
       error = (err as Error).message;
     }
   }
   console.error("wa-template-check:", error);
-  return [{ ...self, problem: "failed", text: `לא הצלחנו לבדוק מול Meta. ${error}` }];
+  return [{ ...self, problem: "failed", detail: `לא הצלחנו לבדוק מול Meta. ${error}` }];
 }
 
 Deno.serve(async (req) => {
