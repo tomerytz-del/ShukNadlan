@@ -292,6 +292,7 @@
     me.tracks.forEach(t => t.stop());   // גם העותקים של ה-SDK: כל עוד אחד מהם פתוח, המכשיר לא נסגר
     me.tracks = [];
     me.stream = null;
+    if (me.meter && me.meter.src){ me.meter.src.disconnect(); me.meter.src = null; }   // הפתיחה הבאה יכולה להיכשל
     if (me.over) closeMeter(me);
   }
   async function reopenMic(me, audio){
@@ -340,7 +341,6 @@
   function listen(me){
     const m = me.meter;
     if (!m || me.over) return;
-    if (m.src) m.src.disconnect();
     try {
       m.src = m.ctx.createMediaStreamSource(me.stream);
       m.src.connect(m.an);
@@ -438,7 +438,7 @@
     if (!me.healing && secs >= 2){
       if (!me.bridge && m && m.loud >= 500) heal(me, 'bridge', secs);
       // חדר שקט אינו מיקרופון חלש: מחליפים מיד רק כשגם רחש כמעט אין
-      else if (secs >= me.healAt && me.heals < 2 && (!m || m.peak < .003 || secs >= 12)) heal(me, me.heals || micKind(me) !== 'default' ? 'plain' : 'speaker', secs);
+      else if (secs >= me.healAt && me.heals < 2 && (!m || m.peak < .003 || secs >= 12)) heal(me, me.heals ? 'plain' : 'speaker', secs);
     }
     if (me.mic !== 'silent' && secs >= 12){
       me.mic = 'silent';
@@ -451,22 +451,23 @@
     me.healing = true;
     me.mic = me.mic || 'retry';
     me.healAt = secs + 6;
-    noteLevel(me, how);   // מה נשמע לפני הניסיון הזה
     try {
+      const id = how === 'speaker' && micKind(me) === 'default' && await speakerphone();
+      if (how === 'speaker' && !id){ how = 'plain'; me.heals++; }   // אין דיבורית לעבור אליה: ישר לניסיון האחרון, ולא פעמיים אותו דבר
+      if (me.mic === 'ok' || me.over) return;   // התחילו לדבר בינתיים: לא קוטעים
+      noteLevel(me, how);   // מה נשמע לפני הניסיון הזה
       if (how === 'bridge'){
         const out = me.meter.ctx.createMediaStreamDestination();
         me.meter.an.connect(out);   // על ה-analyser ולא על המקור: פתיחה חוזרת מחליפה את המקור
         me.bridge = out.stream;
       } else {
         me.heals++;
-        const id = how === 'speaker' && await speakerphone();
         const audio = id ? { ...SPEECH, deviceId: { exact: id } } : { ...SPEECH, noiseSuppression: false };
-        if (me.mic === 'ok' || me.over){ me.healing = false; return; }   // התחילו לדבר בינתיים: לא קוטעים
         await reopenMic(me, audio).catch(() => reopenMic(me, SPEECH));
       }
       if (!me.over) await me.conv.changeInputDevice({ format: 'pcm', sampleRate: 16000 });
     } catch(err){ console.warn('live mic', err); }
-    me.healing = false;
+    finally { me.healing = false; }
   }
   async function speakerphone(){
     const re = KINDS.find(([k]) => k === 'speakerphone')[1];
@@ -486,7 +487,8 @@
       if (heard > .01 && me.mic !== 'ok'){
         if (me.mic) me.heard.push('fixed=' + (me.bridge ? 'bridge' : me.heals));
         me.mic = 'ok';
-        if (!me.bridge) closeMeter(me);
+        if (me.bridge) clearInterval(me.meter.timer);   // ה-SDK שומע דרכו: רק המדידה נעצרת
+        else closeMeter(me);
         paintState();
       }
       if (!still && me.state !== 'thinking'){
