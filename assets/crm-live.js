@@ -271,7 +271,7 @@
       return;
     }
     me.t0 = Date.now();
-    if (me.meter) me.meter.peak = 0;   // מה שנאמר בזמן החיבור לא נשלח
+    if (me.meter) me.meter.peak = me.meter.loud = 0;   // מה שנאמר בזמן החיבור לא נשלח
     $('lvMute').hidden = false;
     if (me.state === 'connecting') setState('listening');
     announce('השיחה התחילה');
@@ -327,17 +327,18 @@
     };
   }
   /* מד אחד לכל השיחה, על המיקרופון שלנו ולא על מה שה-SDK שומע. ‏peak: השיא מאז המדידה הקודמת.
-     ‏level: עכשיו, לגלים. ‏node: הקול שיוצא לגבריאלה (uplink). */
+     ‏loud: מילישניות של דיבור. ‏level: עכשיו, לגלים. ‏node: הקול שיוצא לגבריאלה (uplink). */
   function meter(me){
     try {
       const ctx = new window.AudioContext(), an = ctx.createAnalyser(), buf = new Float32Array(an.fftSize);
-      const m = me.meter = { ctx, an, src: null, peak: 0, level: 0, node: null, timer: 0 };
+      const m = me.meter = { ctx, an, src: null, peak: 0, loud: 0, level: 0, node: null, timer: 0 };
       ctx.resume().catch(() => {});
       m.timer = setInterval(() => {
         an.getFloatTimeDomainData(buf);
         const p = buf.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
         m.peak = Math.max(m.peak, p);
         m.level = p;
+        if (p > .02 && !me.muted && me.state !== 'speaking') m.loud += 50;
       }, 50);
       m.ready = ctx.audioWorklet.addModule('/assets/live-mic-worklet.js').catch(err => console.warn('live worklet', err));
       ctx.onstatechange = () => { if (!me.over && ctx.state !== 'running') ctx.resume().catch(() => {}); };   // שיחת טלפון שנכנסה עצרה אותו
@@ -349,7 +350,7 @@
     try {
       m.src = m.ctx.createMediaStreamSource(me.stream);
       m.src.connect(m.an);
-      m.peak = 0;
+      m.peak = m.loud = 0;
     } catch(_){ closeMeter(me); }   // Firefox זורק על קצב דגימה שונה. השיחה עצמה תקינה
   }
   /* הקול מהמד ישר ל-ElevenLabs, בחיבור של ה-SDK. מה שהוא עצמו שולח נחסם כל עוד שלנו זורם: שני
@@ -383,7 +384,7 @@
   function noteLevel(me, name){
     const m = me.meter;
     me.heard.push(name + '=' + (!m || m.ctx.state !== 'running' ? 'unknown' : m.peak ? Math.round(20 * Math.log10(m.peak)) : 'zero'));
-    if (m) m.peak = 0;
+    if (m) m.peak = m.loud = 0;
   }
   /* מיקרופון חי אינו נותן אפסים מוחלטים, גם בחדר שקט. ‏null: הדפדפן לא נתן לבדוק. */
   async function micAlive(me, ms){
@@ -496,9 +497,11 @@
     const shape = [.55, 1, .7, .95, .5];
     const step = () => {
       if (me.over || call !== me){ bars.forEach(b => { b.style.transform = ''; }); return; }
-      const heard = me.muted || (me.mic === 'ok' && me.state !== 'listening') ? 0 : me.meter ? me.meter.level : me.conv.getInputVolume();
+      const ours = me.meter && Date.now() - me.sentAt < 1000;   // רק מה שבאמת יוצא: בלעדיו ה-SDK שולח, והוא זה שלא שומע
+      const heard = me.muted || (me.mic === 'ok' && me.state !== 'listening') ? 0 : ours ? me.meter.level : me.conv.getInputVolume();
       me.vol = Math.max(me.vol, heard);
-      if (heard > .02 && me.mic !== 'ok'){
+      // מהמד שלנו צריך דיבור רצוף, ולא נקישה על הטלפון או הד של גבריאלה. הסולם של ה-SDK אחר
+      if (me.mic !== 'ok' && (ours ? me.meter.loud >= 300 : heard > .01)){
         if (me.mic) me.heard.push('fixed=' + me.heals);
         me.mic = 'ok';
         paintState();
@@ -516,7 +519,7 @@
     if (!active() || !call.conv) return;
     call.muted = !call.muted;
     call.conv.setMicMuted(call.muted);
-    if (call.meter) call.meter.peak = 0;
+    if (call.meter) call.meter.peak = call.meter.loud = 0;
     $('lvMute').setAttribute('aria-pressed', String(call.muted));
     paintState();
   }
