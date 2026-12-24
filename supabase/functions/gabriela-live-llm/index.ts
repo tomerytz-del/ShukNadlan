@@ -20,7 +20,7 @@ import { hashInviteToken } from "../_shared/invite-token.ts";
 import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injection-scan.ts";
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
-import type { LiveScreen, ScreenCard } from "../whatsapp-webhook/live-screen.ts";
+import { formCard, type LiveScreen, type ScreenCard } from "../whatsapp-webhook/live-screen.ts";
 import { type LiveItem, liveItems, pickCards, said, spokenFirst } from "./items.ts";
 import { chunk, fillerReply, recapOf, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
 
@@ -41,8 +41,9 @@ const LIVE_TOOLS: ReadonlySet<string> = new Set([
   "agenda_free_slots",
   "list_showings",
   "open_card",
+  "open_form",
 ]);
-const LIVE_DENIED = "בשיחה הזו אפשר רק לבדוק ולקרוא. יש לומר שאת הפעולה עצמה עושים בוואטסאפ או ב-CRM.";
+const LIVE_DENIED = "בשיחה הזו לא שומרים ולא שולחים. להוספה - open_form, לשינוי של משהו קיים - open_card. אחרת לומר שאת זה עושים בוואטסאפ.";
 
 const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון, והתשובה מוקראת תוך כדי כתיבה.** " +
   "לענות במשפט אחד או שניים קצרים, כמו שמדברים (מהמשפט השלישי הכול נחתך ולא נשמע): בלי רשימות, כוכביות, אימוג'י, סוגריים, קישורים או מספרי טלפון. " +
@@ -50,7 +51,9 @@ const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון
   // את "רגע..." אומרת ElevenLabs (soft timeout). טקסט שלנו לפני כלי מבטל אותו ונאמר רק בסוף התור
   'לא לכתוב דבר לפני קריאה לכלי (לא "רגע" ולא "בודקת"): התשובה מתחילה בתוצאה. על עצמך תמיד בלשון נקבה. ' +
   'בלי לוכסן בין מילים ("הלקוח/ה"). הטקסט של הסוכן/ת הוא תמלול: שם או רחוב שנשמע משובש - לשאול ולא לנחש. ' +
-  "בשיחה הזו אפשר רק לבדוק ולקרוא, לא לשמור ולא לשלוח. " +
+  "בשיחה הזו לא שומרים ולא שולחים, אבל פותחים את המקום הנכון במסך. בקשה להוסיף, להזין או לקבוע - open_form, " +
+  'ואז משפט אחד קצר: "פתחתי לך טופס של לקוח חדש, אפשר למלא ולשמור". לא לומר שמילאת או שמרת, ולא להפנות לוואטסאפ. ' +
+  "שינוי של משהו קיים - open_card, והסוכן/ת משנה שם. " +
   "המסך של הסוכן/ת פתוח לפניו/ה. on_screen בתוצאה של כלי = כמה כרטיסים שלה מופיעים בו עכשיו: רק אם הוא מעל אפס " +
   'לומר "שמתי לך על המסך" (ולא "שלחתי"), ולא לומר מספר אחר. on_screen_by_name: כרטיס עולה רק למי שאמרת את השם המלא כמו שהוא בתוצאה. ' +
   'בקשה לפתוח, להראות או להגיע לכרטיס - open_card, ולא הפניה לוואטסאפ. crm_button_sent, כותרות והודעות "שיוצאות אחרי התשובה" - אינם חלים בשיחה.';
@@ -127,6 +130,12 @@ Deno.serve(async (req: Request) => {
       }
       turn.open = hits[0];
       return { ok: true, opening: hits[0].title };
+    },
+    openForm(form) {
+      const card = formCard(form, SITE);
+      if (!card) return { ok: false, error: "אין טופס כזה." };
+      turn.open = card;
+      return { ok: true, opening: card.title };
     },
   };
 

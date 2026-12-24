@@ -16,6 +16,7 @@ export type LiveScreen = {
   /** מחזיר כמה מהכרטיסים באמת יוצגו: רק לפי המספר הזה גבריאלה אומרת "על המסך". */
   show(cards: readonly ScreenCard[]): number;
   open(card: string): Promise<Record<string, unknown>>;
+  openForm(form: string): Record<string, unknown>;
 };
 
 export const OPEN_CARD_TOOL: Anthropic.Tool = {
@@ -28,6 +29,30 @@ export const OPEN_CARD_TOOL: Anthropic.Tool = {
     required: ["card"],
   },
 };
+
+/** הטפסים שנפתחים בבקשה להוסיף. ה-goto הוא של handleGotoParam ב-assets/crm.js. */
+const FORMS: Record<string, { title: string; goto: string }> = {
+  property: { title: "טופס נכס חדש", goto: "accProperties&focus=new" },
+  client: { title: "טופס לקוח/ה חדש/ה", goto: "accClients&focus=new" },
+  meeting: { title: "טופס פגישה חדשה", goto: "accAgenda&focus=meeting" },
+  task: { title: "טופס משימה חדשה", goto: "accAgenda&focus=task" },
+};
+
+export const OPEN_FORM_TOOL: Anthropic.Tool = {
+  name: "open_form",
+  description: "פותח ב-CRM, במסך של הסוכן/ת, טופס ריק להוספה: נכס, לקוח/ה, פגישה או סיור, משימה או תזכורת. " +
+    "לכל בקשה להוסיף, להזין, לקבוע או לפתוח חדש. נקרא מיד, בלי לשאול פרטים קודם. הטופס נפתח ריק ואינו שומר דבר: הסוכן/ת ממלא/ת ושומר/ת.",
+  input_schema: {
+    type: "object",
+    properties: { form: { type: "string", enum: Object.keys(FORMS) } },
+    required: ["form"],
+  },
+};
+
+export function formCard(form: string, site: string): ScreenCard | null {
+  const f = Object.hasOwn(FORMS, form) ? FORMS[form] : null;
+  return f && { title: f.title, label: "לטופס", url: `${site}/crm?goto=${f.goto}` };
+}
 
 const join = (parts: unknown[]) => parts.filter(Boolean).join(" · ");
 

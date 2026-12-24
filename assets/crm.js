@@ -3813,6 +3813,7 @@ function handleGotoParam(){
       && dashView !== 'admin') setDashView('admin', { initial:true });
   if (!navAccVisible(accAliasTarget(raw))){ armTrackers(); return; }
   // הקישור שנשלח לסוכנים כדי לבחור אזורי פעילות
+  pfParkSheet(!(raw === 'accProperties' && focus === 'new'));
   gotoSection(raw, null, raw === 'accProfile' && focus === 'areas' ? { scrollTo:'#pfCardAreas' } : undefined);
   if (raw === 'accNotifPrefs' && (focus === 'lead_wa' || (focus && focus.indexOf('cadence_') === 0))) {
     if (typeof focusNotifCadence === 'function') focusNotifCadence(focus);
@@ -3826,8 +3827,10 @@ function handleGotoParam(){
   if (raw === 'accProperties' && status && !propertyId && !filter) openPropertyStatusFromParam(status);
   // קובץ נכסים שנשלח לגבריאלה: נפתח באשף לתיקון השורות שנפסלו (property-import.ts)
   if (raw === 'accProperties' && UUID_PARAM_RE.test(importJob || '')) openImportJobFromParam(importJob);
-  if (raw === 'accProperties' && focus === 'new')
-    openInlineForm('accProperties', 'addPropertyForm', 'toggleAddProperty');
+  // ‏?goto=accProperties&focus=new ועוד: טופס ריק (המנטור, וגבריאלה בשיחה חיה)
+  if (raw === 'accProperties' && focus === 'new') openBlankForm('property');
+  if (raw === 'accClients' && focus === 'new' && !clientId) openBlankForm('client');
+  if (raw === 'accAgenda' && (focus === 'meeting' || focus === 'task')) openBlankForm(focus);
   if (raw === 'accLeads' && leadId) openLeadFromParam(leadId);
   if (raw === 'accLeadShelf' && tab === 'mortgage') {
     setShelfTab('mortgage');
@@ -4108,6 +4111,27 @@ async function openLeadFromParam(id){
 /* היעד של התראה בפעמון, כשיש לה פריט אחד: אותם שלושה פותחים כמו הקישור
    מהוואטסאפ, ולפי אותו סדר (itemPath ב-notification-push). מחזירה true
    כשטיפלה בניווט. */
+/* טופס ריק מקישור. פריט שפתוח לעריכה נשאר ונאמר: "לקוח חדש" על טופס עריכה היה דורס את
+   הלקוח/ה הקיים/ת. וטופס שהתחילו למלא נשאר כמו שהוא (openAgendaForm מאפס אותו). */
+function openBlankForm(kind){
+  const el = id => document.getElementById(id);
+  const agenda = kind === 'meeting' || kind === 'task';
+  const editing = agenda ? el('agAdd').open && el('agEditId').value
+    : kind === 'client' ? el('addClientForm').style.display !== 'none' && editingClientId
+    : addForm.style.display !== 'none' && editingPropertyId;
+  if (editing) showToast('יש כאן עריכה פתוחה. שומרים או מבטלים אותה, ואז אפשר לפתוח טופס חדש.', 7000);
+  if (!agenda){
+    if (kind === 'client') openInlineForm('accClients', 'addClientForm', 'toggleAddClient');
+    else openInlineForm('accProperties', 'addPropertyForm', 'toggleAddProperty');
+    return;
+  }
+  const form = el('agForm');
+  const started = el('agAdd').open && (el('agLeadId').value
+    || (form.dataset.touched === '1' && (crmFormHasContent(form) || el('agClient').value)));
+  if (editing || started) gotoSection('accAgenda', 'agTitle', { scrollTo:'#agAdd' });
+  else openAgendaForm({ kind });
+}
+
 function openStoredActionPath(path){
   if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || path.indexOf('://') >= 0 || path.length > 180 || /\s/.test(path)) return false;
   let u;
@@ -16675,15 +16699,24 @@ function pfSheetOpen(){ pfSyncSheet(); return document.documentElement.classList
    ולכן כשהטופס נגוע - אותה שאלה ש-exit-guard שואל ביציאה מהדף. */
 let pfHistoryEntry = false;
 let pfClosingFromHistory = false;
+/* קישור לפריט אחר כשהטופס פתוח (גבריאלה בשיחה חיה): בלי זה המסך המלא מכסה את מה שנפתח.
+   הטיוטה נשארת כטופס רגיל בתוך הדף, וגם הרשומה בהיסטוריה - history.back() כאן היה
+   מחזיר את הגלילה הקודמת אחרי שכבר גללו ליעד. */
+let pfParked = false;
+function pfParkSheet(on){
+  pfParked = on && addForm.style.display !== 'none';
+  pfSyncSheet();
+}
 function pfSyncSheet(){
-  const open = addForm.style.display !== 'none' && PF_SHEET_MQ.matches;
+  if (addForm.style.display === 'none') pfParked = false;
+  const open = addForm.style.display !== 'none' && PF_SHEET_MQ.matches && !pfParked;
   document.documentElement.classList.toggle('pf-sheet-open', open);
   if (open) document.getElementById('pfSheetTitle').textContent = editingPropertyId ? 'עריכת נכס' : 'נכס חדש';
   syncPublishDestRow();
   if (open && !pfHistoryEntry){
     try{ history.pushState({ pfSheet:true }, ''); pfHistoryEntry = true; }
     catch(e){ pfHistoryEntry = false; }
-  } else if (!open && pfHistoryEntry){
+  } else if (!open && !pfParked && pfHistoryEntry){
     pfHistoryEntry = false;
     if (!pfClosingFromHistory){ try{ history.back(); }catch(e){} }
   }

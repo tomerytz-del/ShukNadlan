@@ -203,7 +203,7 @@ import {
   type OutboxItem,
 } from "./lookup_turn.ts";
 import { agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
-import { agendaCards, clientCard, type LiveScreen, OPEN_CARD_TOOL, propertyCard, type ScreenCard } from "./live-screen.ts";
+import { agendaCards, clientCard, type LiveScreen, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, type ScreenCard } from "./live-screen.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
 import { builtSqm, rightsAnswer } from "./planning-sheet-answer.ts";
@@ -11797,6 +11797,10 @@ async function toolAgendaList(ctx: ToolContext, input: Record<string, unknown>) 
   const cutNote = total > rows.length
     ? ` ברשימה ${rows.length} הקרובים להיום מתוך ${total}: המספר שנאמר הוא total, ואלה אינם כולם.`
     : "";
+  const lateShown = items.filter((i) => i.overdue).length;
+  const screenNote = ctx.screen && lateShown < overdue
+    ? ` על המסך ${lateShown} מתוך ${overdue} שבאיחור: כשאומרים כמה באיחור, לומר גם את זה ("47 באיחור, 12 האחרונים על המסך").`
+    : "";
   const failNote = showingsFailed ? " סיורי המיניסייט לא נטענו - אל תאמרי שאין סיור." : "";
   return {
     ok: true,
@@ -11807,7 +11811,7 @@ async function toolAgendaList(ctx: ToolContext, input: Record<string, unknown>) 
     showings: showingOut,
     guidance: (items.length || showingOut.length)
       ? "רשימה קצרה בסגנון וואטסאפ: שעה, מה, עם מי. באיחור - לסמן. בלי item_id. " +
-        "סיור מיניסייט (showings) אינו פריט יומן עד שהוא מאושר - ביטול שלו הוא cancel_showing." + cutNote + failNote
+        "סיור מיניסייט (showings) אינו פריט יומן עד שהוא מאושר - ביטול שלו הוא cancel_showing." + cutNote + screenNote + failNote
       : "אין פריט יומן ואין סיור מיניסייט בטווח. אם הסוכן/ת מתכוון/ת לפגישה מהתראה - אמרי מה כתוב בהתראה שבהקשר, ואל תאמרי שאין פגישה." + failNote,
   };
 }
@@ -13068,7 +13072,7 @@ export async function runAgentTurn(opts: {
     loadProfileForTurn(ctx),
     opts.model ? false : routeFlagOn(supabase),
   ]);
-  const tools = [...agentTools(demandOn, allowedTools), ...(opts.screen ? [OPEN_CARD_TOOL] : [])];
+  const tools = [...agentTools(demandOn, allowedTools), ...(opts.screen ? [OPEN_CARD_TOOL, OPEN_FORM_TOOL] : [])];
   const gaps = profileGaps(profile);
   const pendingSince = conv.pending_images.length ? await pendingImagesSince(ctx) : null;
   const listingCity = cachedListingCityName(ctx.listingCitySlot);
@@ -13234,6 +13238,8 @@ export async function runAgentTurn(opts: {
         ? { error: denied }
         : opts.screen && use.name === OPEN_CARD_TOOL.name
         ? await opts.screen.open(String((use.input as { card?: unknown })?.card || ""))
+        : opts.screen && use.name === OPEN_FORM_TOOL.name
+        ? opts.screen.openForm(String((use.input as { form?: unknown })?.form || ""))
         : await runTool(
           ctx,
           use.name,
