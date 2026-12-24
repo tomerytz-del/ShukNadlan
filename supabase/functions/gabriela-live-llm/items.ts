@@ -22,12 +22,14 @@ export function said(name: string, answer: string): boolean {
 
 const head = (i: LiveItem) => i.title.split(" · ")[0];
 const pricesIn = (s: string) => s.match(/\d{1,3}(?:,\d{3})+/g) || [];
-/** תקציב, טווח ומחיר קודם אינם מחיר של נכס שהוזכר. */
-const NOT_A_PRICE = /(?:עד|בין|מעל|מתחת|תקציב|ירד)[^\d.]{0,14}[\d,]+(?: ?(?:ל-?|עד) ?[\d,]+)?/g;
+/** תקציב וטווח אינם מחיר של נכס שהוזכר. */
+const RANGE = /(?:עד|בין|מעל|מתחת|תקציב)[^\d.]{0,14}[\d,]+(?: ?(?:ל-?|עד) ?[\d,]+)?/g;
+/** וגם לא המחיר הקודם ("ירידה מ-4,500") או גודל ההורדה. "ירד ל-4,300" הוא המחיר של היום. */
+const OLD_PRICE = /(?:(?<!החל )(?<!\p{L})מ-?|(?:ממחיר|במקום|לעומת|קודם|הקודם|היה|היתה|(?:ירד|יריד|הוזל)\p{L}* (?:ב-|של))[^\d.,]{0,10})\d[\d,]*/gu;
 
 /** מה שהוזכר בתשובה ראשון (לפי המחיר או הרחוב והמספר), אחריו שאר הכרטיסים מאותו סוג, ואז השאר. */
 export function spokenFirst(items: readonly LiveItem[], answer: string): LiveItem[] {
-  const prices = new Set(pricesIn(answer.replace(NOT_A_PRICE, " ")));
+  const prices = new Set(pricesIn(answer.replace(OLD_PRICE, " ").replace(RANGE, " ")));
   const spoken = (i: LiveItem) => {
     const street = head(i).split(",")[0];
     return pricesIn(i.title).some((p) => prices.has(p)) || (/\d/.test(street) && said(street, answer));

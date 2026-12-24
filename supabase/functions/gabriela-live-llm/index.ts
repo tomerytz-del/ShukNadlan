@@ -19,10 +19,11 @@ import { buildTimingRow, newTurnTiming, recordTurnTiming } from "../whatsapp-web
 import { hashInviteToken } from "../_shared/invite-token.ts";
 import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injection-scan.ts";
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
+import { background } from "../_shared/background.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import type { LiveScreen, ScreenCard } from "../whatsapp-webhook/live-screen.ts";
 import { type LiveItem, liveItems, pickCards, said, spokenFirst } from "./items.ts";
-import { chunk, fillerReply, recapOf, SentenceBuffer, splitMessages } from "./speech.ts";
+import { chunk, fillerReply, recapOf, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
 
 const TOKEN_SHA256 = "9affdd522e4facf678203d7968e010bf452a462aaf657e161a3aa15f9bf2e6c4";
 const TURN_TIMEOUT_MS = 45_000;
@@ -45,7 +46,7 @@ const LIVE_TOOLS: ReadonlySet<string> = new Set([
 const LIVE_DENIED = "בשיחה הזו אפשר רק לבדוק ולקרוא. יש לומר שאת הפעולה עצמה עושים בוואטסאפ או ב-CRM.";
 
 const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון, והתשובה מוקראת תוך כדי כתיבה.** " +
-  "לענות במשפט אחד או שניים קצרים, כמו שמדברים: בלי רשימות, כוכביות, אימוג'י, סוגריים, קישורים או מספרי טלפון. " +
+  "לענות במשפט אחד או שניים קצרים, כמו שמדברים (מהמשפט השלישי הכול נחתך ולא נשמע): בלי רשימות, כוכביות, אימוג'י, סוגריים, קישורים או מספרי טלפון. " +
   "יש כמה תוצאות - לומר כמה, ועל אחת או שתיים רק מיקום ומחיר (המחיר בספרות: 3,980). השאר על המסך, ולא מקריאים אותו. " +
   // את "רגע..." אומרת ElevenLabs (soft timeout). טקסט שלנו לפני כלי מבטל אותו ונאמר רק בסוף התור
   'לא לכתוב דבר לפני קריאה לכלי (לא "רגע" ולא "בודקת"): התשובה מתחילה בתוצאה. על עצמך תמיד בלשון נקבה. ' +
@@ -157,116 +158,143 @@ Deno.serve(async (req: Request) => {
     .then(({ error }) => { if (error) console.error("live unopen failed", error.message); });
   const enc = new TextEncoder();
   let hungUp = false;
+  let ended = false;
 
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      let firstMs: number | null = null;
-      let answer = "";
-      const send = (line: string) => {
-        if (!hungUp) controller.enqueue(enc.encode(line));
-      };
-      const say = (text: string) => {
-        firstMs ??= Date.now() - arrivedAt;
-        answer += text;
-        send(chunk(id, MODEL_LABEL, { content: text }));
-      };
-      send(chunk(id, MODEL_LABEL, { role: "assistant", content: "" }));
-      const sentences = new SentenceBuffer(say);
-      let outcome = "ok";
-      // אחרי [DONE]: ElevenLabs מתחילה לדבר רק כשהתשובה הסתיימה, וכתיבה לפניו היא השהיה
-      const afterTurn = async () => {
-        const done = outcome === "ok" && !hungUp && !!userText;
-        const items = done
-          ? liveItems([...(turn.open ? [turn.open] : []), ...byName.filter((c) => said(c.name!, answer)), ...spokenFirst(shown, answer)])
-          : [];
-        const work: PromiseLike<unknown>[] = [
-          touched,
-          unopened,
-          recordTurnTiming(supabase, {
-            ...buildTimingRow({
-              agentId: agent.id,
-              outcome: outcome === "ok" || outcome === "error" ? outcome : "aborted",
-              timing,
-              clock: null,
-              turnStartedAt: arrivedAt,
-            }),
-            kind: "live",
-          }),
-        ];
-        if (done) {
-          const recap = recapOf([...history, { role: "user", content: userText }, { role: "assistant", content: answer.trim() }]);
-          work.push(supabase.from("gabriela_live_calls").update({ recap }).eq("id", callId).is("ended_at", null));
-        }
-        if (items.length) {
-          work.push((async () => {
-            await Promise.all([touched, unopened]);
-            // תור חדש כבר הגיע? אז התשובה הזו נזרקה: לא מציגים ולא פותחים
-            const { data: call } = await supabase.from("gabriela_live_calls").select("last_turn_at").eq("id", callId).maybeSingle();
-            if (Date.parse(call?.last_turn_at || "") > arrivedAt) return;
-            // כתיבה אחת, גם לכרטיס וגם לפתיחה שלו: בשתיים הדפדפן קרא ביניהן והנכס נפתח אחרי 11 שניות
-            const { error } = await supabase.from("gabriela_live_items").upsert(
-              // החדש ראשון, ובתוך תשובה הסדר שלה. פריט שנמצא שוב עולה לראש
-              items.map((i, n) => ({
-                ...i,
-                call_id: callId,
-                created_at: new Date(arrivedAt - n).toISOString(),
-                // רק כשפותחים: null מתור רגיל היה מוחק פתיחה של תור מקביל
-                ...(turn.open ? { open_at: i.url === turn.open.url ? new Date().toISOString() : null } : {}),
-              })),
-              { onConflict: "call_id,url" },
-            );
-            if (error) console.error("live items failed", error.message);
-          })());
-        }
-        await Promise.allSettled(work);
-      };
-      try {
-        // שתיקה: ElevenLabs מבקשת תור בלי משפט חדש. שגיאה כאן הייתה מנתקת את השיחה
-        if (!userText) {
-          sentences.push("אני כאן, אפשר להמשיך.");
-        } else if (arrivedAt > until) {
-          sentences.push("הזמן של השיחה נגמר. אפשר להמשיך איתי בוואטסאפ.");
-        } else if (filler) {
-          sentences.push(filler);
-        } else {
-          await runAgentTurn({
-            supabase,
-            agent,
-            conv,
-            userContent: [{ type: "text", text: turnText }],
-            userSummary: userText,
-            allowedTools: LIVE_TOOLS,
-            deniedToolMessage: LIVE_DENIED,
-            outbox: [], // הכלים מנסחים לפי כפתורים ולא לפי קישורים. דבר מזה אינו נשלח
-            screen,
-            signal: abort.signal,
-            timing,
-            model: GABRIELA_SONNET,
-            effort: "low",
-            onText: (delta) => sentences.push(delta),
-          });
-        }
-        sentences.flush();
-      } catch (err) {
-        outcome = hungUp ? "interrupted" : abort.signal.aborted ? "timeout" : "error";
-        if (!hungUp) {
-          console.error("live turn failed", String((err as Error)?.message || err).slice(0, 300));
-          say("סליחה, משהו נתקע לי. אפשר לומר את זה שוב?");
-        }
-      } finally {
-        clearTimeout(timer);
-      }
-      console.log(
-        `live turn ${agent.id} ${outcome} first_ms=${firstMs ?? "-"} total_ms=${Date.now() - arrivedAt} ` +
-          `prep_ms=${timing.prepMs ?? "-"} llm_ms=${timing.llmMs} llm_calls=${timing.llmCalls} tool_ms=${timing.toolMs} ` +
-          `tools=${timing.toolNames.join(",") || "-"} in_chars=${userText.length} out_chars=${answer.length}`,
-      );
+  const run = async (controller: ReadableStreamDefaultController<Uint8Array>) => {
+    let firstMs: number | null = null;
+    let answer = "";
+    const send = (line: string) => {
+      if (!hungUp) controller.enqueue(enc.encode(line));
+    };
+    // ElevenLabs מתחילה לדבר רק כשהתשובה הסתיימה, ולכן סוגרים ברגע שנאמר מה שצריך
+    const end = () => {
+      if (hungUp || ended) return;
       send(chunk(id, MODEL_LABEL, {}, "stop"));
       send("data: [DONE]\n\n");
-      // @ts-ignore - EdgeRuntime.waitUntil זמין ב-Edge Functions של Supabase
-      EdgeRuntime.waitUntil(afterTurn());
-      if (!hungUp) controller.close();
-    },
+      ended = true;
+      controller.close();
+    };
+    const say = (text: string) => {
+      firstMs ??= Date.now() - arrivedAt;
+      answer += text;
+      send(chunk(id, MODEL_LABEL, { content: text }));
+    };
+    send(chunk(id, MODEL_LABEL, { role: "assistant", content: "" }));
+    const limit = new SpokenLimit();
+    const sentences = new SentenceBuffer((text) => {
+      if (!ended && limit.take(text, timing.toolCalls)) say(text);
+    });
+    // המשפט השלישי התחיל: סוגרים, והמודל ממשיך ברקע (רישום השימוש, וכלי שעוד יבוא). רק אחרי
+    // כלי: לפניו ייתכן שהתשובה עצמה עוד לפנינו
+    const onText = (delta: string) => {
+      sentences.push(delta);
+      if (ended || !timing.toolCalls || !limit.spent(timing.toolCalls) || !sentences.started) return;
+      end();
+      saveCards();
+    };
+    let outcome = "ok";
+    const work: PromiseLike<unknown>[] = [];
+    let openAt: string | null = null; // זמן אחד לפתיחה, גם אם הכרטיסים נכתבים פעמיים: זמן חדש פותח שוב
+    let savedAt = -1;
+    // אחרי [DONE]: כתיבה לפניו היא השהיה
+    const saveCards = () => {
+      if (savedAt === timing.toolCalls) return;
+      savedAt = timing.toolCalls;
+      const opened = turn.open;
+      if (opened) openAt ??= new Date().toISOString();
+      const items = liveItems([...(opened ? [opened] : []), ...byName.filter((c) => said(c.name!, answer)), ...spokenFirst(shown, answer)]);
+      if (!items.length) return;
+      work.push((async () => {
+        await Promise.all([touched, unopened]);
+        // תור חדש כבר הגיע? אז התשובה הזו נזרקה: לא מציגים ולא פותחים
+        const { data: call } = await supabase.from("gabriela_live_calls").select("last_turn_at").eq("id", callId).maybeSingle();
+        if (Date.parse(call?.last_turn_at || "") > arrivedAt) return;
+        // כתיבה אחת, גם לכרטיס וגם לפתיחה שלו: בשתיים הדפדפן קרא ביניהן והנכס נפתח אחרי 11 שניות
+        const { error } = await supabase.from("gabriela_live_items").upsert(
+          // החדש ראשון, ובתוך תשובה הסדר שלה. פריט שנמצא שוב עולה לראש
+          items.map((i, n) => ({
+            ...i,
+            call_id: callId,
+            created_at: new Date(arrivedAt - n).toISOString(),
+            // רק כשפותחים: null מתור רגיל היה מוחק פתיחה של תור מקביל
+            ...(opened ? { open_at: i.url === opened.url ? openAt : null } : {}),
+          })),
+          { onConflict: "call_id,url" },
+        );
+        if (error) console.error("live items failed", error.message);
+      })());
+    };
+    const afterTurn = async () => {
+      const done = outcome === "ok" && !hungUp && !!userText;
+      work.push(
+        touched,
+        unopened,
+        recordTurnTiming(supabase, {
+          ...buildTimingRow({
+            agentId: agent.id,
+            outcome: outcome === "ok" || outcome === "error" ? outcome : "aborted",
+            timing,
+            clock: null,
+            turnStartedAt: arrivedAt,
+          }),
+          kind: "live",
+        }),
+      );
+      if (done) {
+        const recap = recapOf([...history, { role: "user", content: userText }, { role: "assistant", content: answer.trim() }]);
+        work.push(supabase.from("gabriela_live_calls").update({ recap }).eq("id", callId).is("ended_at", null));
+        saveCards();
+      }
+      await Promise.allSettled(work);
+    };
+    try {
+      // שתיקה: ElevenLabs מבקשת תור בלי משפט חדש. שגיאה כאן הייתה מנתקת את השיחה
+      if (!userText) {
+        sentences.push("אני כאן, אפשר להמשיך.");
+      } else if (arrivedAt > until) {
+        sentences.push("הזמן של השיחה נגמר. אפשר להמשיך איתי בוואטסאפ.");
+      } else if (filler) {
+        sentences.push(filler);
+      } else {
+        await runAgentTurn({
+          supabase,
+          agent,
+          conv,
+          userContent: [{ type: "text", text: turnText }],
+          userSummary: userText,
+          allowedTools: LIVE_TOOLS,
+          deniedToolMessage: LIVE_DENIED,
+          outbox: [], // הכלים מנסחים לפי כפתורים ולא לפי קישורים. דבר מזה אינו נשלח
+          screen,
+          signal: abort.signal,
+          timing,
+          model: GABRIELA_SONNET,
+          effort: "low",
+          onText,
+        });
+      }
+      sentences.flush();
+    } catch (err) {
+      // כישלון אחרי שהתשובה כבר נאמרה: נשארים איתה ועם הכרטיסים שלה
+      outcome = ended ? "ok" : hungUp ? "interrupted" : abort.signal.aborted ? "timeout" : "error";
+      if (!ended && !hungUp) {
+        console.error("live turn failed", String((err as Error)?.message || err).slice(0, 300));
+        say("סליחה, משהו נתקע לי. אפשר לומר את זה שוב?");
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    console.log(
+      `live turn ${agent.id} ${outcome} first_ms=${firstMs ?? "-"} total_ms=${Date.now() - arrivedAt} ` +
+        `prep_ms=${timing.prepMs ?? "-"} llm_ms=${timing.llmMs} llm_calls=${timing.llmCalls} tool_ms=${timing.toolMs} ` +
+        `tools=${timing.toolNames.join(",") || "-"} in_chars=${userText.length} out_chars=${answer.length}`,
+    );
+    end();
+    await afterTurn();
+  };
+
+  const stream = new ReadableStream<Uint8Array>({
+    start: (controller) => background(run(controller)),
     cancel() {
       // הסוכן/ת קטע/ה את גבריאלה: ElevenLabs סוגרת, והתור נעצר
       hungUp = true;

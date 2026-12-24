@@ -5,7 +5,7 @@ import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts"
 import { agendaCards, clientCard, OPEN_CARD_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
-import { chunk, cleanForSpeech, fillerReply, recapOf, SentenceBuffer, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
+import { chunk, cleanForSpeech, fillerReply, recapOf, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
 
 let failed = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -22,6 +22,20 @@ const run = (parts: string[]) => {
   return out;
 };
 eq("משפט יוצא כשהוא נגמר", run(["רגע, ", "בודקת. יש", " לך שלושה לקוחות"]), ["רגע, בודקת. ", "יש לך שלושה לקוחות "]);
+const spokenOf = (text: string, tools = 1) => {
+  const l = new SpokenLimit();
+  return run([text]).filter((t) => l.take(t, tools)).join("").trim();
+};
+// 23.12.2026: חמישה משפטים אחרי הנחיה לשניים, והסוכן קטע אותה פעמיים
+eq("שני משפטים, ונקודתיים אינן משפט", spokenOf("יש 54 מודעות. שלוש מהטובות: אחת ב-3,980. כולן בלי תיווך. יש גם שש התאמות."), "יש 54 מודעות. שלוש מהטובות: אחת ב-3,980.");
+eq("אחרי כלי סופרים מחדש", (() => {
+  const l = new SpokenLimit();
+  return [l.take("רגע.", 0), l.take("בודקת.", 0), l.take("עוד.", 0), l.spent(0), l.spent(1), l.take("מצאתי.", 1)];
+})(), [true, true, false, true, false, true]);
+eq("המשפט הבא התחיל", (() => {
+  const b = new SentenceBuffer(() => {});
+  return ["יש שתיים. ", "עוד"].map((t) => (b.push(t), b.started));
+})(), [false, true]);
 eq("סוף קטע משחרר לפני הכלי", (() => {
   const out: string[] = [];
   const b = new SentenceBuffer((t) => out.push(t));
@@ -83,12 +97,17 @@ const mixed = [["הולנד 5, עפולה · 4,000 ₪ לחודש", "לדף הנ
   .map(([title, label], n) => ({ title, label, url: `${SITE}/x${n}` }));
 eq("מה שהוזכר ראשון, ואחריו אותו סוג", spokenFirst(mixed, "דירה בעפולה הצעירה ב-3,980 שקל.").map((i) => i.url.at(-1)), ["2", "1", "0"]);
 eq("תקציב ומחיר קודם אינם אזכור", spokenFirst(mixed, "שלוש מודעות בתקציב של עד 4,000 שקל, אחת ב-3,980 שקל, שירדה מ-4,000.")[0].url.at(-1), "2");
+const drop = (t: string) => spokenFirst([{ title: "רוזמרין · 4,500 ₪", label: "a", url: "1" }, { title: "דירה · 3,980 ₪", label: "b", url: "2" }], t)[0].url;
+eq("המחיר הקודם אינו אזכור, והחדש כן", ["ב-3,980, אחרי ירידה מ-4,500.", "ב-3,980 שירד ממחיר של 4,500", "ב-3,980 במקום 4,500", "ירד מ-4,500 ל-3,980", "החל מ-4,500"].map(drop), ["2", "2", "2", "2", "1"]);
 eq("לפי רחוב ומספר, ובלי אזכור הסדר נשמר", [spokenFirst(mixed, "הדירה בהולנד 5.")[0], spokenFirst(mixed, "מצאתי שלוש.")[0]].map((i) => i.url.at(-1)), ["0", "0"]);
 const asked = [{ role: "user" as const, content: "x" }, { role: "assistant" as const, content: "רוצה שאמשיך?" }];
 const told = [asked[0], { role: "assistant" as const, content: "שמתי על המסך." }];
 eq("רגע אינו שאלה, ואוקיי אחרי שאלה הוא תשובה", [
   fillerReply("אוקיי, רגע, רגע, רגע.", asked), fillerReply("אוקיי.", asked), fillerReply("אוקיי.", told), fillerReply("רגע, תפתחי את לשם", told), fillerReply("כן", told), fillerReply("כן, רגע", asked), fillerReply("אוקיי", [asked[0], { role: "assistant", content: "לפתוח? הוא על המסך." }]),
 ].map((r) => r && r.slice(0, 5)), ["בסדר,", null, "אני כ", null, null, null, null]);
+eq("בקשה שנקטעה", [
+  fillerReply("רגע, רגע, רגע, רגע. אני מבקש...", asked), fillerReply("אני רוצה", told), fillerReply("אני רוצה", asked), fillerReply("כן, אני רוצה", asked), fillerReply("רגע, אני רוצה את לשם", asked),
+].map((r) => r && r.slice(0, 7)), ["כן, אני", "כן, אני", null, null, null]);
 for (const f of ["toolListClients", "toolClientMatches", "toolPropertyMatches", "toolListProperties", "toolSearchProperties", "toolListLeads", "toolAgendaList", "toolListShowings"]) {
   const at = agent.indexOf(`async function ${f}(`);
   eq(`${f} כותב למסך`, at > 0 && agent.slice(at, agent.indexOf("\nasync function ", at + 9)).includes("ctx.screen?.push("), true);
