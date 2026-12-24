@@ -1,7 +1,8 @@
 // שיחה קולית חיה עם גבריאלה: הצד של ה-CRM. docs/gabriela-live-crm-plan.md
 //
 // { action: "status" }                    → { state: on | locked | off } (200 גם כשכבוי: מצב רגיל, לא תקלה)
-// { action: "start" }                     → { call_id, call_token, signed_url, limit_seconds, first_name }
+// { action: "start", resume? }            → { call_id, call_token, signed_url, limit_seconds, first_name, resumed }
+//                                           ‏resume = call_id של שיחה שנותקה בחצי השעה האחרונה: ממשיכים ממנה
 // { action: "items", call_id }            → { items: [{ id, title, label, url, created_at }], changed: [{ id, list }] }, החדש ראשון
 // { action: "end", call_id, reason }      → { seconds }
 //
@@ -87,7 +88,7 @@ Deno.serve(async (req: Request) => {
     // ‏mic=silent: הדפדפן לא קלט שום קול. זה מה שמבדיל בין "לא שמעה" ל"לא ענתה"
     const mic = ["ok", "retry", "silent", "dead"].includes(body.mic) ? body.mic : "-";
     // סוג המיקרופון ומה נקלט בכל ניסיון. לא השם שלו: באוזניות יש בו לפעמים שם של אדם
-    const info = String(body.mic_info || "").replace(/[^a-z0-9=,+ -]/g, "").slice(0, 160);
+    const info = String(body.mic_info || "").replace(/[^a-z0-9=,+ -]/g, "").slice(0, 240);
     console.log(`live call ${callId} end=${reason} mic=${mic} ${info}`);
     const { data, error } = await service.rpc("gabriela_live_end", { p_agent_id: me.id, p_call_id: callId, p_reason: reason });
     return error ? json({ error: "db_error" }, 500) : json({ seconds: data });
@@ -113,7 +114,10 @@ Deno.serve(async (req: Request) => {
   if (body?.action !== "start") return json({ error: "invalid_body" }, 400);
 
   const { token, token_hash } = await newInviteToken(32);
-  const { data: started, error: startErr } = await service.rpc("gabriela_live_start", { p_agent_id: me.id, p_token_hash: token_hash });
+  const resume = uuidOr(body.resume);
+  const { data: started, error: startErr } = await service.rpc("gabriela_live_start", {
+    p_agent_id: me.id, p_token_hash: token_hash, ...(resume ? { p_resume: resume } : {}),
+  });
   if (startErr || !started) return json({ error: "db_error" }, 500);
   if (started.error) {
     if (started.error === "live_global_cap") {
@@ -139,6 +143,7 @@ Deno.serve(async (req: Request) => {
     call_id: started.call_id,
     limit_seconds: started.limit_seconds,
     call_token: token,
+    resumed: started.resumed === true,
     signed_url: signed.url,
     first_name: String(me.display_name || "").trim().split(/\s+/)[0] || "",
   });
