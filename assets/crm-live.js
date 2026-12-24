@@ -202,7 +202,7 @@
   }
 
   async function start(){
-    const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], tracks: [], stream: null, reopening: null, reported: false, meter: null, bridge: null, healing: false, heals: 0, healAt: 6, vol: 0, timer: 0, items: '', loading: false, again: false, opened: '', headers: null };
+    const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], tracks: [], stream: null, reopening: null, reported: false, meter: null, bridge: null, healing: false, saved: new Set(), heals: 0, healAt: 6, vol: 0, timer: 0, items: '', loading: false, again: false, opened: '', headers: null };
     $('homeLive').hidden = true;
     $('liveCard').hidden = $('lvEnd').hidden = false;
     $('lvClose').hidden = $('lvMute').hidden = $('lvActs').hidden = $('lvBox').hidden = true;
@@ -519,6 +519,19 @@
     if (call !== me) return;
     if (me.again){ me.again = false; loadItems(me); }
     const items = r.ok ? r.data.items || [] : [];
+    // נשמר משהו בקול: הרשימה ב-CRM נטענת מחדש לפני שפותחים ממנה כרטיס
+    const fresh = (r.data && r.data.changed || []).filter(c => !me.saved.has(c.id));
+    if (fresh.length){
+      fresh.forEach(c => me.saved.add(c.id));
+      await Promise.allSettled([...new Set(fresh.map(c => c.list))].map(async l => {
+        if (l === 'properties') await loadProperties(myPropertyAgentId);
+        else if (l === 'clients') await loadClients();
+        else if (l === 'agenda') await loadAgenda();
+        else if (l === 'leads') await loadLeads(currentAgent.id);
+        else if (l === 'agreements') await loadAgreements();
+      }));
+      if (call !== me) return;
+    }
     // "תפתחי לי את הנכס": הכרטיס שזמן הפתיחה שלו חדש. רק ל-CRM, ורק בזמן השיחה
     const go = items.reduce((a, i) => i.open_at > (a ? a.open_at : me.opened) ? i : a, null);
     if (go){

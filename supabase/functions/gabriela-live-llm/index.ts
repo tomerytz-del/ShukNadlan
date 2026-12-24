@@ -6,8 +6,9 @@
 // מה שומר:
 //   • Authorization: הטוקן של ElevenLabs (256 ביט אקראיים, כאן רק ה-SHA-256 שלו).
 //   • ‏X-Live-Call: הטוקן של השיחה, מ-gabriela-live-session. ממנו ורק ממנו יודעים מי מדבר/ת.
-//   • **כלי קריאה בלבד.** ElevenLabs מתחילה תור לפני סוף המשפט ומריצה אותו שוב
-//     (speculative turn): כלי כתיבה היה רץ פעמיים, או על חצי משפט.
+//   • **כלי כתיבה אינו רץ כשהמודל קורא לו.** ElevenLabs מתחילה תור לפני סוף המשפט ומריצה
+//     אותו שוב (speculative turn), והוא היה רץ פעמיים או על חצי משפט. הוא מחכה ל"כן"
+//     בתור הבא, וה"כן" תופס אותו במסד פעם אחת (live-actions.ts).
 //   • ביומן זמנים בלבד, בלי תוכן.
 //     **בלי טוקן תקף אין תשובה, ואין סוכן/ת ברירת מחדל:** הכותרת באה ממשתנה שהדפדפן שולח,
 //     ומי שהיה משמיט/ה אותו היה מקבל/ת את הלקוחות של סוכן/ת אחר/ת.
@@ -21,7 +22,8 @@ import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injecti
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import { formCard, type LiveScreen, type ScreenCard } from "../whatsapp-webhook/live-screen.ts";
-import { type LiveItem, liveItems, pickCards, said, spokenFirst } from "./items.ts";
+import { isAssent, LIVE_WRITES, type LiveWrites } from "../whatsapp-webhook/live-actions.ts";
+import { actionsNote, asManyAsSaid, knownNote, type LiveAction, type LiveItem, liveItems, pickCards, said, spokenFirst } from "./items.ts";
 import { chunk, fillerReply, recapOf, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
 
 const TOKEN_SHA256 = "9affdd522e4facf678203d7968e010bf452a462aaf657e161a3aa15f9bf2e6c4";
@@ -29,7 +31,7 @@ const TURN_TIMEOUT_MS = 45_000;
 const MODEL_LABEL = "gabriela-live";
 const SITE = "https://shuknadlan.co.il";
 
-const LIVE_TOOLS: ReadonlySet<string> = new Set([
+const LIVE_READS = [
   "list_clients",
   "client_matches",
   "property_matches",
@@ -40,23 +42,50 @@ const LIVE_TOOLS: ReadonlySet<string> = new Set([
   "agenda_list",
   "agenda_free_slots",
   "list_showings",
+  "property_stats",
+  "property_performance",
+  "property_link",
+  "property_share_status",
+  "cma_report",
+  "cma_report_address",
+  "rent_cma_address",
+  "building_developer_lookup",
+  "planning_info",
+  "planning_lookup",
+  "showcase_status",
+  "list_match_alerts",
+  "list_agreements",
+  "agreement_details",
+  "agreement_sign_links",
+  "list_calls",
+  "open_demand_leads",
+  "list_notifications",
+  "ask_mentor",
+  "profile_get",
+  "page_link",
+  "office_page_link",
+  "request_review",
   "open_card",
   "open_form",
-]);
-const LIVE_DENIED = "בשיחה הזו לא שומרים ולא שולחים. להוספה - open_form, לשינוי של משהו קיים - open_card. אחרת לומר שאת זה עושים בוואטסאפ.";
+];
+const LIVE_TOOLS: ReadonlySet<string> = new Set([...LIVE_READS, ...LIVE_WRITES]);
+const LIVE_DENIED = "את זה לא עושים בקול: תשלום וסרטונים, תמונות וקבצים, ביטול או הנפקה מחדש של הסכם, הזמנת סוכן לצוות ושינוי מייל. " +
+  "לומר שזה במסך (open_card, אם יש כרטיס) או בוואטסאפ.";
 
 const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון, והתשובה מוקראת תוך כדי כתיבה.** " +
-  "לענות במשפט אחד או שניים קצרים, כמו שמדברים (מהמשפט השלישי הכול נחתך ולא נשמע): בלי רשימות, כוכביות, אימוג'י, סוגריים, קישורים או מספרי טלפון. " +
+  "לענות במשפט אחד או שניים קצרים, כמו שמדברים (מהמשפט השלישי הכול נחתך ולא נשמע): בלי רשימות, כוכביות, אימוג'י, סוגריים, קישורים או מספרי טלפון (חוץ ממספר שמאשרים לפני שמירה). " +
   "יש כמה תוצאות - לומר כמה, ועל אחת או שתיים רק מיקום ומחיר (המחיר בספרות: 3,980). השאר על המסך, ולא מקריאים אותו. " +
   // את "רגע..." אומרת ElevenLabs (soft timeout). טקסט שלנו לפני כלי מבטל אותו ונאמר רק בסוף התור
   'לא לכתוב דבר לפני קריאה לכלי (לא "רגע" ולא "בודקת"): התשובה מתחילה בתוצאה. על עצמך תמיד בלשון נקבה. ' +
   'בלי לוכסן בין מילים ("הלקוח/ה"). הטקסט של הסוכן/ת הוא תמלול: שם או רחוב שנשמע משובש - לשאול ולא לנחש. ' +
-  "בשיחה הזו לא שומרים ולא שולחים, אבל פותחים את המקום הנכון במסך. בקשה להוסיף, להזין או לקבוע - open_form, " +
-  'ואז משפט אחד קצר: "פתחתי לך טופס של לקוח חדש, אפשר למלא ולשמור". לא לומר שמילאת או שמרת, ולא להפנות לוואטסאפ. ' +
-  "שינוי של משהו קיים - open_card, והסוכן/ת משנה שם. " +
+  "אפשר להוסיף, לעדכן ולקבוע בקול: נכס, לקוח, ליד, פגישה, מיניסייט, הסכם. חסר פרט חובה - שאלה אחת קצרה בכל פעם, ולא רשימה של שאלות. " +
+  "כשיש את פרטי החובה - לקרוא מיד לכלי, בלי לשאול קודם אם לשמור: הוא אינו שומר אלא מחזיר waiting_for_yes, ואז סיכום של הפרטים החשובים במשפט אחד שנגמר בשאלה. " +
+  '"לשמור דירת 4 חדרים בהרצל 12 בעפולה, להשכרה ב-4,000?". שם, מספר טלפון ומחיר תמיד בסיכום, כי הם תמלול. ' +
+  'אישור - confirm_action, ורק כשהוא מחזיר ok לומר שנשמר. לעולם לא "שמרתי" לפני כן. ' +
+  "ביקשו טופס או רוצים למלא לבד - open_form. " +
   "המסך של הסוכן/ת פתוח לפניו/ה. on_screen בתוצאה של כלי = כמה כרטיסים שלה מופיעים בו עכשיו: רק אם הוא מעל אפס " +
-  'לומר "שמתי לך על המסך" (ולא "שלחתי"), ולא לומר מספר אחר. on_screen_by_name: כרטיס עולה רק למי שאמרת את השם המלא כמו שהוא בתוצאה. ' +
-  'בקשה לפתוח, להראות או להגיע לכרטיס - open_card, ולא הפניה לוואטסאפ. crm_button_sent, כותרות והודעות "שיוצאות אחרי התשובה" - אינם חלים בשיחה.';
+  'לומר "שמתי לך על המסך" (ולא "שלחתי"), בלי לומר כמה כרטיסים. ביקשו מספר מסוים - לומר אותו ("שלוש המתאימות"). on_screen_by_name: כרטיס עולה רק למי שאמרת את השם המלא כמו שהוא בתוצאה. ' +
+  'בקשה לפתוח, להראות או להגיע לכרטיס - open_card, ולא הפניה לוואטסאפ. crm_button_sent, כותרות והודעות "שיוצאות אחרי התשובה" - אינם חלים בשיחה: כפתור עם קישור הוא כרטיס על המסך, ובמיניסייט הסוכן שולח בעצמו בלחיצה עליו.';
 
 const CALL_TTL_MS = 60_000;
 const AGENT_COLS = "id, agency_id, display_name, tier, active, billing_status, gender";
@@ -78,7 +107,7 @@ Deno.serve(async (req: Request) => {
   if (!/^[0-9a-f]{64}$/.test(callToken)) return json({ error: "unauthorized" }, 401);
 
   const body = await req.json().catch(() => null);
-  const { history, userText } = splitMessages(body?.messages);
+  const { history, userText, turn: turnNo, asked } = splitMessages(body?.messages);
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   let hit = calls.get(callToken);
@@ -131,13 +160,75 @@ Deno.serve(async (req: Request) => {
       turn.open = hits[0];
       return { ok: true, opening: hits[0].title };
     },
-    openForm(form) {
-      const card = formCard(form, SITE);
+    openForm(form, deal) {
+      const card = formCard(form, SITE, deal);
       if (!card) return { ok: false, error: "אין טופס כזה." };
       turn.open = card;
       return { ok: true, opening: card.title };
     },
   };
+
+  const limit = new SpokenLimit();
+  let staged = false;
+  const at = new Date(arrivedAt).toISOString();
+  const writes: LiveWrites = {
+    async stage(tool, input) {
+      await touched;
+      const { data, error } = await supabase.rpc("gabriela_live_stage", { p_call_id: callId, p_turn: turnNo, p_at: at, p_tool: tool, p_input: input });
+      if (error) console.error("live stage failed", error.code, error.message);
+      if (!data) return { ok: false, error: "לא הצלחתי להכין את השמירה. שום דבר לא נשמר. אפשר לבקש שוב." };
+      staged = true;
+      limit.allowOneMore();
+      return {
+        ok: true,
+        waiting_for_yes: true,
+        note: "עוד לא נשמר. לסכם במשפט אחד ולסיים בשאלה." +
+          (/^agenda_|^cancel_showing/.test(tool) ? " אם הלקוח מקבל על זה הודעה (ברירת המחדל כשיש לקוח או ליד ומועד) - לומר גם את זה." : ""),
+      };
+    },
+    async confirm(run) {
+      if (!asked || !isAssent(userText)) {
+        return { ok: false, error: "זה לא אישור ברור, או שהשאלה לא נשמעה עד הסוף. לא נשמר כלום. יש שינוי - שוב הכלי עם כל הפרטים. אין - לסכם ולשאול שוב." };
+      }
+      await touched;
+      const { data, error } = await supabase.rpc("gabriela_live_claim", { p_call_id: callId, p_turn: turnNo, p_at: at });
+      if (error) console.error("live claim failed", error.code, error.message);
+      const rows = (data || []) as { id: number; tool: string; input: Record<string, unknown>; mine: boolean }[];
+      if (!rows.length) return { ok: false, error: "אין פעולה שמחכה לאישור. לא נשמר כלום. לקרוא שוב לכלי עם הפרטים." };
+      const work = rows[0].mine ? runAll(rows, run) : resultsOf(rows.map((r) => r.id));
+      // הסוכן/ת קטע/ה באמצע: הפעולה כבר נתפסה, ולכן היא מסתיימת ונרשמת
+      // @ts-ignore - EdgeRuntime.waitUntil זמין ב-Edge Functions של Supabase
+      EdgeRuntime.waitUntil(work.catch(() => {}));
+      const results = await work;
+      return results.length === 1 ? results[0].result as Record<string, unknown> : { ok: results.every((r) => (r.result as { ok?: boolean })?.ok !== false), results };
+    },
+  };
+  type Done = { tool: string; result: unknown };
+  async function runAll(rows: { id: number; tool: string; input: Record<string, unknown> }[], run: (tool: string, input: Record<string, unknown>) => Promise<unknown>): Promise<Done[]> {
+    const out: Done[] = [];
+    for (const r of rows) {
+      let result = await run(r.tool, r.input) as Record<string, unknown>;
+      console.log(`live saved ${agent.id} ${r.tool} ok=${result?.ok === true}`);
+      // נכס נשמר כטיוטה. בלי זה היא שואלת "לפרסם?" בלי שמשהו מחכה, ואחרי "כן" שואלת שוב
+      if (r.tool === "create_property" && result?.ok && result.needs_confirmation) {
+        result = { ...result, guidance: "הנכס נשמר ולא פורסם. עכשיו, באותה תשובה, לקרוא ל-set_property_status עם active, " +
+          "ואז משפט אחד: נשמר, ולפרסם אותו באתר?" };
+      }
+      const { error } = await supabase.from("gabriela_live_actions").update({ status: "done", result }).eq("id", r.id);
+      if (error) console.error("live action result failed", error.code);
+      out.push({ tool: r.tool, result });
+    }
+    return out;
+  }
+  /** אותו "כן" כבר נתפס בתור מקביל. */
+  async function resultsOf(ids: number[]): Promise<Done[]> {
+    for (let i = 0; i < 40 && !abort.signal.aborted; i++) {
+      const { data } = await supabase.from("gabriela_live_actions").select("tool, result, status").in("id", ids).order("id");
+      if (data?.length && data.every((r) => r.status === "done")) return data.map(({ tool, result }) => ({ tool, result }));
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    return [{ tool: "", result: { ok: false, error: "הפעולה עוד רצה. לומר שהיא בביצוע ושהתוצאה תופיע על המסך." } }];
+  }
 
   const conv: ConversationState = {
     history,
@@ -162,6 +253,9 @@ Deno.serve(async (req: Request) => {
     });
   // ElevenLabs עונה מראש על חצי משפט, ואז זורקת ושואלת שוב. פתיחה מתשובה שנזרקה מבוטלת
   // כשהתור הבא מגיע, לפני שהוא נשמע: הדפדפן קורא את הכרטיסים רק כשמתחילים לדבר.
+  // פעולה שהוכנה בתור שנזרק, או שהוחלפה: "כן" על משהו אחר אסור שיבצע אותה
+  const unstaged = supabase.from("gabriela_live_actions").delete().eq("call_id", callId).eq("status", "pending")
+    .gte("turn", turnNo).lt("asked_at", at).then(({ error }) => { if (error) console.error("live unstage failed", error.message); });
   const unopened = supabase.from("gabriela_live_items").update({ open_at: null }).eq("call_id", callId).not("open_at", "is", null)
     .then(({ error }) => { if (error) console.error("live unopen failed", error.message); });
   const enc = new TextEncoder();
@@ -181,18 +275,18 @@ Deno.serve(async (req: Request) => {
       };
       send(chunk(id, MODEL_LABEL, { role: "assistant", content: "" }));
       // לא סוגרים את התשובה מוקדם: אחרי "מצאתי. עכשיו בודקת." עוד יכול לבוא כלי, והתוצאה שלו הייתה אובדת
-      const limit = new SpokenLimit();
       const sentences = new SentenceBuffer((text) => { if (limit.take(text, timing.toolCalls)) say(text); });
       let outcome = "ok";
       // אחרי [DONE]: ElevenLabs מתחילה לדבר רק כשהתשובה הסתיימה, וכתיבה לפניו היא השהיה
       const afterTurn = async () => {
         const done = outcome === "ok" && !hungUp && !!userText;
         const items = done
-          ? liveItems([...(turn.open ? [turn.open] : []), ...byName.filter((c) => said(c.name!, answer)), ...spokenFirst(shown, answer)])
+          ? liveItems([...(turn.open ? [turn.open] : []), ...byName.filter((c) => said(c.name!, answer)), ...asManyAsSaid(spokenFirst(shown, answer), userText, answer)])
           : [];
         const work: PromiseLike<unknown>[] = [
           touched,
           unopened,
+          unstaged,
           recordTurnTiming(supabase, {
             ...buildTimingRow({
               agentId: agent.id,
@@ -240,6 +334,11 @@ Deno.serve(async (req: Request) => {
         } else if (filler) {
           sentences.push(filler);
         } else {
+          const [seen, acts] = await Promise.all([
+            supabase.from("gabriela_live_items").select("title, label, url").eq("call_id", callId).order("created_at", { ascending: false }).limit(16),
+            supabase.from("gabriela_live_actions").select("tool, input, status, turn, result").eq("call_id", callId).order("id"),
+          ]);
+          conv.recent_note = [knownNote(seen.data || []), actionsNote((acts.data || []) as LiveAction[], turnNo)].filter(Boolean).join("\n\n");
           await runAgentTurn({
             supabase,
             agent,
@@ -250,6 +349,7 @@ Deno.serve(async (req: Request) => {
             deniedToolMessage: LIVE_DENIED,
             outbox: [], // הכלים מנסחים לפי כפתורים ולא לפי קישורים. דבר מזה אינו נשלח
             screen,
+            writes,
             signal: abort.signal,
             timing,
             model: GABRIELA_SONNET,
@@ -258,6 +358,8 @@ Deno.serve(async (req: Request) => {
           });
         }
         sentences.flush();
+        // בלי שאלה "כן" לא יתקבל (asked), והשמירה הייתה נתקעת
+        if (staged && !answer.includes("?")) say("לאשר?");
       } catch (err) {
         outcome = hungUp ? "interrupted" : abort.signal.aborted ? "timeout" : "error";
         if (!hungUp) {

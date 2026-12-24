@@ -203,6 +203,7 @@ import {
   type OutboxItem,
 } from "./lookup_turn.ts";
 import { agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
+import { CONFIRM_ACTION_TOOL, confirmedInput, confirmedOutbox, type LiveWrites, outboxCards, savedCards, savesSomething } from "./live-actions.ts";
 import { agendaCards, clientCard, type LiveScreen, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, type ScreenCard } from "./live-screen.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
@@ -13060,6 +13061,8 @@ export async function runAgentTurn(opts: {
   onText?: (delta: string) => void;
   /** המסך של השיחה החיה (live-screen.ts). כלי שכותב אליו אינו שולח דבר בוואטסאפ. */
   screen?: LiveScreen;
+  /** שמירה בשיחה החיה (live-actions.ts): כלי כתיבה מחכה ל"כן", ואינו רץ בקריאה הראשונה. */
+  writes?: LiveWrites;
 }): Promise<string> {
   const { supabase, agent, conv, userContent, userSummary, allowedTools } = opts;
   const denied = opts.deniedToolMessage ||
@@ -13072,7 +13075,8 @@ export async function runAgentTurn(opts: {
     loadProfileForTurn(ctx),
     opts.model ? false : routeFlagOn(supabase),
   ]);
-  const tools = [...agentTools(demandOn, allowedTools), ...(opts.screen ? [OPEN_CARD_TOOL, OPEN_FORM_TOOL] : [])];
+  const tools = [...agentTools(demandOn, allowedTools), ...(opts.screen ? [OPEN_CARD_TOOL, OPEN_FORM_TOOL] : []),
+    ...(opts.writes ? [CONFIRM_ACTION_TOOL] : [])];
   const gaps = profileGaps(profile);
   const pendingSince = conv.pending_images.length ? await pendingImagesSince(ctx) : null;
   const listingCity = cachedListingCityName(ctx.listingCitySlot);
@@ -13232,25 +13236,37 @@ export async function runAgentTurn(opts: {
       // המודל רואה רק את `tools`, אבל שם של כלי הוא טקסט שהוא כותב — הגבול
       // נאכף כאן ולא רק ברשימה שנשלחה אליו.
       const toolStart = Date.now();
-      const blocked = !!allowedTools && !allowedTools.has(use.name);
+      const input = (use.input || {}) as Record<string, unknown>;
+      const confirming = !!opts.writes && use.name === CONFIRM_ACTION_TOOL.name;
+      const blocked = !!allowedTools && !allowedTools.has(use.name) && !confirming;
+      const outboxBefore = ctx.outbox?.length || 0;
       if (!blocked && agentToolMutates(use.name)) mutated = true;
       let result = blocked
         ? { error: denied }
         : opts.screen && use.name === OPEN_CARD_TOOL.name
         ? await opts.screen.open(String((use.input as { card?: unknown })?.card || ""))
         : opts.screen && use.name === OPEN_FORM_TOOL.name
-        ? opts.screen.openForm(String((use.input as { form?: unknown })?.form || ""))
-        : await runTool(
-          ctx,
-          use.name,
-          (use.input || {}) as Record<string, unknown>,
-        );
+        ? opts.screen.openForm(String(input.form || ""), String(input.deal || ""))
+        : confirming
+        ? await opts.writes!.confirm(async (tool, args) => {
+          // conv וה-screen משותפים לתור. ה-outbox נפרד: חלק מהכלים שואלים בכפתור כשהוא קיים
+          const outbox = confirmedOutbox(tool);
+          const done = await runTool({ ...ctx, outbox }, tool, confirmedInput(tool, args));
+          ctx.screen?.push(...savedCards(tool, done, DEMAND_SITE_BASE), ...outboxCards(outbox || []));
+          return done;
+        })
+        : opts.writes && savesSomething(use.name, input)
+        ? await opts.writes.stage(use.name, input)
+        : await runTool(ctx, use.name, input);
       const failed = !!result && typeof result === "object" &&
         ((result as { ok?: boolean }).ok === false || typeof (result as { error?: unknown }).error === "string");
       if (!blocked && !failed) toolsDone.push(use.name);
       if (opts.screen && ctx.screen) {
         if (ctx.pendingBoard) ctx.screen.push(...ctx.pendingBoard.cards);
         ctx.pendingBoard = undefined;
+        // דוח, מידע תכנוני, קישור לשליחה: בוואטסאפ זה כפתור, כאן כרטיס על המסך
+        const links = ctx.outbox?.splice(outboxBefore) || [];
+        if (!ctx.screen.length) ctx.screen.push(...outboxCards(links));
         const cards = ctx.screen.splice(0);
         if (cards.length && !failed) {
           result = {

@@ -16,7 +16,7 @@ export type LiveScreen = {
   /** מחזיר כמה מהכרטיסים באמת יוצגו: רק לפי המספר הזה גבריאלה אומרת "על המסך". */
   show(cards: readonly ScreenCard[]): number;
   open(card: string): Promise<Record<string, unknown>>;
-  openForm(form: string): Record<string, unknown>;
+  openForm(form: string, deal?: string): Record<string, unknown>;
 };
 
 export const OPEN_CARD_TOOL: Anthropic.Tool = {
@@ -41,17 +41,19 @@ const FORMS: Record<string, { title: string; goto: string }> = {
 export const OPEN_FORM_TOOL: Anthropic.Tool = {
   name: "open_form",
   description: "פותח ב-CRM, במסך של הסוכן/ת, טופס ריק להוספה: נכס, לקוח/ה, פגישה או סיור, משימה או תזכורת. " +
-    "לכל בקשה להוסיף, להזין, לקבוע או לפתוח חדש. נקרא מיד, בלי לשאול פרטים קודם. הטופס נפתח ריק ואינו שומר דבר: הסוכן/ת ממלא/ת ושומר/ת.",
+    "רק כשביקשו לפתוח טופס או למלא לבד. בקשה להוסיף או לקבוע בקול היא הכלי ששומר (create_property, create_client, agenda_add). הטופס אינו שומר דבר: הסוכן/ת ממלא/ת ושומר/ת.",
   input_schema: {
     type: "object",
-    properties: { form: { type: "string", enum: Object.keys(FORMS) } },
+    properties: { form: { type: "string", enum: Object.keys(FORMS) },
+      deal: { type: "string", enum: ["sale", "rent"], description: "לנכס חדש, כשנאמר למכירה או להשכרה: הטופס נפתח כשזה כבר מסומן." },
+    },
     required: ["form"],
   },
 };
 
-export function formCard(form: string, site: string): ScreenCard | null {
+export function formCard(form: string, site: string, deal?: string): ScreenCard | null {
   const f = Object.hasOwn(FORMS, form) ? FORMS[form] : null;
-  return f && { title: f.title, label: "לטופס", url: `${site}/crm?goto=${f.goto}` };
+  return f && { title: f.title, label: "לטופס", url: `${site}/crm?goto=${f.goto}${form === "property" && (deal === "sale" || deal === "rent") ? `&deal=${deal}` : ""}` };
 }
 
 const join = (parts: unknown[]) => parts.filter(Boolean).join(" · ");

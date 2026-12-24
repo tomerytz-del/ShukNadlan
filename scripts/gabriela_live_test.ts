@@ -1,8 +1,9 @@
 // השיחה החיה עם גבריאלה: node --experimental-strip-types scripts/gabriela_live_test.ts
 import { readFileSync } from "node:fs";
-import { liveItems, pickCards, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
+import { actionsNote, asManyAsSaid, knownNote, liveItems, pickCards, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { agendaCards, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
+import { changedList, isAssent, LIVE_WRITES, outboxCards, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
 import { presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
 import { chunk, cleanForSpeech, fillerReply, recapOf, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
@@ -49,14 +50,14 @@ eq("עיצוב ואימוג'י", cleanForSpeech("*דנה* 🏠 [laughs] כהן")
 eq("הוראות המערכת של ElevenLabs אינן נכנסות", splitMessages([
   { role: "system", content: "x" }, { role: "assistant", content: "היי" }, { role: "user", content: "כמה לקוחות" },
   { role: "assistant", content: "שלושה" }, { role: "user", content: "ומי" }, { role: "user", content: "הראשון?" },
-]), { history: [{ role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }], userText: "ומי הראשון?" });
+]), { history: [{ role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }], userText: "ומי הראשון?", turn: 2, asked: false });
 eq("שתיקה אינה משפט", splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: "..." }]).userText, "");
-eq("בלי הודעה", splitMessages(null), { history: [], userText: "" });
+eq("בלי הודעה", splitMessages(null), { history: [], userText: "", turn: 0, asked: false });
 eq("צורת החלק", JSON.parse(chunk("a", "m", { content: "x" }).slice(6)).choices[0].delta.content, "x");
 
 const src = readFileSync("supabase/functions/gabriela-live-llm/index.ts", "utf8");
 const agent = readFileSync("supabase/functions/whatsapp-webhook/agent.ts", "utf8");
-const tools = src.slice(src.indexOf("LIVE_TOOLS:"), src.indexOf("]);", src.indexOf("LIVE_TOOLS:")));
+const tools = src.slice(src.indexOf("const LIVE_READS"), src.indexOf("];", src.indexOf("const LIVE_READS")));
 const lookup = readFileSync("supabase/functions/whatsapp-webhook/lookup_turn.ts", "utf8");
 const mutating = lookup.slice(lookup.indexOf("const MUTATING_TOOLS"), lookup.indexOf("]);", lookup.indexOf("const MUTATING_TOOLS")));
 eq("נמצאה רשימת כלי הכתיבה", mutating.length > 100, true);
@@ -64,6 +65,44 @@ for (const [, t] of tools.matchAll(/"([a-z_]+)"/g)) {
   eq(`${t} קיים`, t === OPEN_CARD_TOOL.name || t === OPEN_FORM_TOOL.name || agent.includes(`name: "${t}"`), true);
   eq(`${t} אינו כלי כתיבה`, mutating.includes(`"${t}"`), false);
 }
+// שמירה בקול: רק ברשימה, ורק אחרי "כן"
+for (const t of LIVE_WRITES) {
+  eq(`${t} קיים`, agent.includes(`name: "${t}"`), true);
+  eq(`${t} אינו רץ ישר`, savesSomething(t, { level: "office", action: "enable" }), true);
+  if (!/^(update_profile|whatsapp_alerts|voice_replies|set_address_gender)$/.test(t)) eq(`${t} מרענן רשימה`, !!changedList(t), true);
+}
+for (const t of ["create_property_video", "cancel_agreement", "reissue_agreement", "invite_team_member", "manage_images", "login_email_change_request"]) {
+  eq(`${t} חסום בקול`, LIVE_WRITES.has(t) || tools.includes(`"${t}"`), false);
+}
+for (const t of ["כן", "כן, תשמרי", "אוקיי מעולה", "יאללה", "כן, תקבעי את הפגישה", "כן, תבטלי"]) eq(`אישור: ${t}`, isAssent(t), true);
+for (const t of ["לא", "כן, אבל ב-4,200", "כן, רגע", "כן, ותוסיפי גם ממ״ד", "תשני את המחיר", "אה", "מה?", "כן, בחמש ולא בשש"]) eq(`לא אישור: ${t}`, isAssent(t), false);
+const ask = (q: string, u: string) => splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: "נכס" }, { role: "assistant", content: q }, { role: "user", content: u }]);
+eq("שאלה שנקטעה לא נשמעה", [ask("לשמור?", "כן").asked, ask("לשמור דירת...", "כן").asked, ask("לשמור?", "כן").turn], [true, false, 2]);
+eq("רגע לפני התשובה אינו תשובה נוספת", splitMessages([{ role: "user", content: "נכס" }, { role: "assistant", content: "רגע..." }, { role: "assistant", content: "לשמור?" }, { role: "user", content: "כן" }]).turn, 1);
+eq("רק מה שנשאל לפני רגע מחכה", [2, 3].map((n) => actionsNote([{ tool: "create_client", input: { full_name: "דנה" }, status: "pending", turn: 1, result: null }], n).includes("דנה")), [true, false]);
+eq("שלושה משפטים כשמחכים לאישור", (() => {
+  const l = new SpokenLimit();
+  l.allowOneMore();
+  return [1, 2, 3, 4].map(() => l.take("משפט.", 1));
+})(), [true, true, true, false]);
+eq("קישור הופך לכרטיס, וכפתור תשובה לא", outboxCards([{ kind: "cta", body: "x", label: "📤 שליחה לזמיר", url: "https://a/w/1" }, { kind: "buttons", body: "x", buttons: [] }]).length, 1);
+eq("כרטיס רק למה שנשמר", [savedCards("create_property", { ok: true, property_id: "p", title: "הרצל 12" }, "https://s")[0]?.url, savedCards("create_property", { ok: false }, "").length], ["https://s/crm?goto=accProperties&property=p", 0]);
+eq("הטופס נפתח על השכרה", formCard("property", "", "rent")!.url.endsWith("&deal=rent"), true);
+eq("סוג עסקה רק לנכס", formCard("client", "", "rent")!.url.includes("deal"), false);
+
+// 24.12.2026: ביקשו שלוש מודעות מיד2, ועלו 16 כרטיסים
+{
+  const mk = (n: number, label: string, base: number) => Array.from({ length: n }, (_, i) => ({ title: `דירה · ${(base + i * 10).toLocaleString("en-US")} ₪`, label, url: `https://s/${label}${i}` }));
+  const all = [...mk(11, "לדף הנכס", 4000), ...mk(5, "פתיחה ביד2", 3980)];
+  const show = (u: string, a: string) => asManyAsSaid(spokenFirst(all, a), u, a).map((i) => i.label);
+  eq("שלוש מודעות", show("תמצאי שלוש מודעות", "מצאתי שלוש מודעות. הראשונה ב-3,990."), ["פתיחה ביד2", "פתיחה ביד2", "פתיחה ביד2"].slice(0, 3));
+  eq("חמש התאמות", show("יש דירה במאגר?", "יש חמש התאמות מלאות. למשל ב-4,100.").length, 5);
+  eq("בלי מספר אין חיתוך", show("מה יש", "יש כמה.").length, 16);
+  eq("4 חדרים אינו מספר תוצאות", show("דירת 4 חדרים", "יש כמה.").length, 16);
+}
+const ID = "11111111-1111-4111-8111-111111111111";
+eq("הלקוח שכבר נמצא", knownNote([{ title: "אבירם · לקוח/ה", label: "", url: `https://s/crm?goto=accClients&client=${ID}` }, { title: "x", label: "", url: "https://yad2" }]).includes(`אבירם · לקוח/ה | client_id=${ID}`), true);
+
 // 24.12.2026: ארבע מחמש בקשות היו להוסיף משהו, ובכולן היא סירבה
 const crmJs = readFileSync("assets/crm.js", "utf8");
 const goto_ = crmJs.slice(crmJs.indexOf("function handleGotoParam("), crmJs.indexOf("function openBlankForm("));
