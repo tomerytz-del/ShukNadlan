@@ -629,7 +629,10 @@ test("modelFromPixels: קלט צפוף מאוד נדחה מהר, ואינו נת
   const walls = Array.from({ length: 400 }, (_, i) => ({ v: i % 2 === 1, c: 20 + i * 4.9, a: 0, b: 1900, t: 6 }));
   const from = Date.now();
   assert.equal(modelFromPixels({ w: 2000, h: 2000, ext: 10, walls }, [], [], [], [], 1), null);
-  assert.ok(Date.now() - from < 2000);
+  // ומתחת לתקרה: 120 על 120 קירות מלאים הם 14,000 אזורים של תא אחד. מעבר על הרשת כולה לכל אזור לקח 11 שניות, יותר ממה שהפונקציה מקבלת
+  const cross = Array.from({ length: 240 }, (_, i) => ({ v: i % 2 === 1, c: 20 + (i >> 1) * 16, a: 0, b: 2000, t: 6 }));
+  modelFromPixels({ w: 2000, h: 2000, ext: 6, walls: cross }, [], [], [], [], 1);
+  assert.ok(Date.now() - from < 2000, `${Date.now() - from}ms`);
 });
 
 test("scaleFromDims: הערך שלפחות שלוש מידות מסכימות עליו, ומידה שגויה אינה מזיזה אותו", () => {
