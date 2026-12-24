@@ -41,7 +41,7 @@ export class SentenceBuffer {
   }
 }
 
-const MAX_SENTENCES = 2;
+export const MAX_SENTENCES = 2;
 
 /**
  * שני משפטים לתשובה, גם כשהמודל כתב חמישה: ההנחיה לבדה לא הספיקה (23.12.2026). מונה
@@ -50,9 +50,14 @@ const MAX_SENTENCES = 2;
 export class SpokenLimit {
   #left = MAX_SENTENCES;
   #tools = 0;
+  #max = MAX_SENTENCES;
+  /** סיכום לפני שמירה (השאלה עצמה נחתכה) ותשובת המנטור. חל אחרי הכלי שרץ עכשיו. */
+  allow(n: number) {
+    this.#max = n;
+  }
   /** האם לומר את הקטע. "שלוש מהטובות:" ו-"1." אינם משפט. */
   take(text: string, toolsRun: number): boolean {
-    if (toolsRun !== this.#tools) [this.#tools, this.#left] = [toolsRun, MAX_SENTENCES];
+    if (toolsRun !== this.#tools) [this.#tools, this.#left] = [toolsRun, this.#max];
     if (this.#left <= 0) return false;
     if (/\p{L}/u.test(text) && !/:\s*$/.test(text)) this.#left--;
     return true;
@@ -62,7 +67,7 @@ export class SpokenLimit {
 export type LiveMessage = { role: "user" | "assistant"; content: string };
 
 /** ההודעות של ElevenLabs (צורת OpenAI) → ההיסטוריה והמשפט האחרון של הסוכן/ת. */
-export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[]; userText: string } {
+export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[]; userText: string; turn: number; asked: boolean } {
   const all: LiveMessage[] = [];
   for (const m of Array.isArray(raw) ? raw : []) {
     if (m?.role !== "user" && m?.role !== "assistant") continue; // ההוראות יושבות ב-SYSTEM_STATIC
@@ -78,10 +83,14 @@ export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[
   // מה שנאמר מאז התשובה האחרונה הוא התור הנוכחי, גם כשהתמלול פיצל אותו
   const tail: string[] = [];
   while (all.length && all[all.length - 1].role === "user") tail.unshift(all.pop()!.content);
+  // מספר התשובות שנאמרו. תור שנזרק ונשאל שוב נושא אותו מספר, ולכן "כן" תקף רק למה שנשאל לפניו
+  const turn = all.filter((m, i) => m.role === "assistant" && all[i - 1]?.role !== "assistant").length;
+  let last = "";
+  for (let i = all.length - 1; i >= 0 && all[i].role === "assistant"; i--) last = all[i].content + " " + last;
   // בקפיצות של 10 ולא חלון מחליק: תחילת ההיסטוריה חייבת להישאר זהה כדי שתיקרא מהמטמון
   const history = all.slice(Math.max(0, Math.ceil((all.length - limit) / 10) * 10));
   while (history.length && history[0].role !== "user") history.shift();
-  return { history, userText: tail.join(" ") };
+  return { history, userText: tail.join(" "), turn, asked: last.includes("?") };
 }
 
 const WAIT = /^(?:רגע|שנייה|שניה|דקה|חכי|תחכי)$/;

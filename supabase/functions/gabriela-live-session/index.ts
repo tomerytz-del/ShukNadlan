@@ -2,7 +2,7 @@
 //
 // { action: "status" }                    → { state: on | locked | off } (200 גם כשכבוי: מצב רגיל, לא תקלה)
 // { action: "start" }                     → { call_id, call_token, signed_url, limit_seconds, first_name }
-// { action: "items", call_id }            → { items: [{ id, title, label, url, created_at }] }, החדש ראשון
+// { action: "items", call_id }            → { items: [{ id, title, label, url, created_at }], changed: [{ id, list }] }, החדש ראשון
 // { action: "end", call_id, reason }      → { seconds }
 //
 // מה שנשבר בשקט:
@@ -17,6 +17,7 @@ import { uuidOr } from "../_shared/agent-deep-link.ts";
 import { israelStartIso } from "../_shared/il-time.ts";
 import { newInviteToken } from "../_shared/invite-token.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
+import { changedList } from "../whatsapp-webhook/live-actions.ts";
 import { elevenKey } from "../_shared/tts.ts";
 
 const ELEVEN_AGENT_ID = "agent_7501maffhfc3eazbdrrwa7sbb23x";
@@ -92,11 +93,15 @@ Deno.serve(async (req: Request) => {
     return error ? json({ error: "db_error" }, 500) : json({ seconds: data });
   }
   if (body?.action === "items") {
-    const { data, error } = await service.from("gabriela_live_items")
-      .select("*, gabriela_live_calls!inner(agent_id)")
-      .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).order("created_at", { ascending: false }).limit(50);
+    const [{ data, error }, { data: saved }] = await Promise.all([
+      service.from("gabriela_live_items").select("*, gabriela_live_calls!inner(agent_id)")
+        .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).order("created_at", { ascending: false }).limit(50),
+      // מה נשמר בקול, כדי שה-CRM יטען את הרשימה מחדש
+      service.from("gabriela_live_actions").select("id, tool, gabriela_live_calls!inner(agent_id)")
+        .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).eq("result->>ok", "true"),
+    ]);
     if (error) return json({ error: "db_error" }, 500);
-    return json({ items: (data || []).map(({ id, title, label, url, created_at, open_at }) => ({ id, title, label, url, created_at, open_at })) });
+    return json({ changed: (saved || []).map((a) => ({ id: a.id, list: changedList(a.tool) })), items: (data || []).map(({ id, title, label, url, created_at, open_at }) => ({ id, title, label, url, created_at, open_at })) });
   }
 
   if (body?.action === "status") {

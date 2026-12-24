@@ -3772,6 +3772,7 @@ function handleGotoParam(){
   const propertyId = params.get('property');
   const leadId = params.get('lead');
   const focus = params.get('focus');
+  const deal = params.get('deal');
   const agendaId = params.get('agenda');
   const agreementId = params.get('agreement');
   const reviewId = params.get('review');
@@ -3787,7 +3788,7 @@ function handleGotoParam(){
     .reduce((o, k) => { o[k] = (params.get(k) || '').slice(0, 80); return o; }, {});
 
   if (window.history && window.history.replaceState){
-    ['goto', 'client', 'property', 'lead', 'focus', 'agenda', 'agreement', 'review', 'card', 'filter', 'status', 'import', 'tab', 'demand', 'mortgage',
+    ['goto', 'client', 'property', 'lead', 'focus', 'deal', 'agenda', 'agreement', 'review', 'card', 'filter', 'status', 'import', 'tab', 'demand', 'mortgage',
      'plan_city', 'plan_street', 'plan_num', 'plan_gush', 'plan_helka', 'wc', 'wt']
       .forEach(k => params.delete(k));
     const search = params.toString();
@@ -3828,7 +3829,7 @@ function handleGotoParam(){
   // קובץ נכסים שנשלח לגבריאלה: נפתח באשף לתיקון השורות שנפסלו (property-import.ts)
   if (raw === 'accProperties' && UUID_PARAM_RE.test(importJob || '')) openImportJobFromParam(importJob);
   // ‏?goto=accProperties&focus=new ועוד: טופס ריק (המנטור, וגבריאלה בשיחה חיה)
-  if (raw === 'accProperties' && focus === 'new') openBlankForm('property');
+  if (raw === 'accProperties' && focus === 'new') openBlankForm('property', deal);
   if (raw === 'accClients' && focus === 'new' && !clientId) openBlankForm('client');
   if (raw === 'accAgenda' && (focus === 'meeting' || focus === 'task')) openBlankForm(focus);
   if (raw === 'accLeads' && leadId) openLeadFromParam(leadId);
@@ -4113,7 +4114,7 @@ async function openLeadFromParam(id){
    כשטיפלה בניווט. */
 /* טופס ריק מקישור. פריט שפתוח לעריכה נשאר ונאמר: "לקוח חדש" על טופס עריכה היה דורס את
    הלקוח/ה הקיים/ת. וטופס שהתחילו למלא נשאר כמו שהוא (openAgendaForm מאפס אותו). */
-function openBlankForm(kind){
+function openBlankForm(kind, deal){
   const el = id => document.getElementById(id);
   const agenda = kind === 'meeting' || kind === 'task';
   const editing = agenda ? el('agAdd').open && el('agEditId').value
@@ -4122,7 +4123,13 @@ function openBlankForm(kind){
   if (editing) showToast('יש כאן עריכה פתוחה. שומרים או מבטלים אותה, ואז אפשר לפתוח טופס חדש.', 7000);
   if (!agenda){
     if (kind === 'client') openInlineForm('accClients', 'addClientForm', 'toggleAddClient');
-    else openInlineForm('accProperties', 'addPropertyForm', 'toggleAddProperty');
+    else openInlineForm('accProperties', 'addPropertyForm', 'toggleAddProperty', () => {
+      // "נכס חדש להשכרה". מה שכבר נבחר בטיוטה או בעריכה נשאר
+      const sel = el('npDeal');
+      if (editing || sel.value || (deal !== 'rent' && deal !== 'sale')) return;
+      sel.value = deal;
+      sel.dispatchEvent(new Event('change', { bubbles:true }));
+    });
     return;
   }
   const form = el('agForm');
