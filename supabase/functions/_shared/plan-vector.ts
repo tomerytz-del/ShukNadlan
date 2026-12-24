@@ -32,7 +32,7 @@ const MAX_WALL_PAIRS = 20_000;
 /** עובי קיר בס"מ, ומה נחשב קיר ארוך (לבחירת העט) */
 const WALL_MIN_CM = 9, WALL_MAX_CM = 32, LONG_CM = 150, MIN_LONG_PAIRS = 20;
 
-const fin = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+export const fin = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
 function parseLines(x: unknown, lim: number): VecLine[] {
   if (!Array.isArray(x)) return [];
