@@ -269,7 +269,7 @@
         },
         onMessage: ({ role, source, message }) => {
           if (call !== me || me.over) return;
-          if ((role || source) === 'user'){ me.asr++; setState('thinking'); return; }
+          if ((role || source) === 'user'){ if (message !== RESUME_TEXT) me.asr++; setState('thinking'); return; }
           me.asks = /\?/.test(message || '');
           me.stateAt = Date.now();
           if (++me.said === 2) unhush(me);   // הראשונה היא ברכת הפתיחה
