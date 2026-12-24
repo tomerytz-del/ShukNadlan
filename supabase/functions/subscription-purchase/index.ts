@@ -60,7 +60,6 @@ Deno.serve(async (req: Request) => {
   // חודש אחד, והחידוש ממשיך משם. תשלום מראש לכמה חודשים קיים במסד, אבל
   // אינו מוצע: עם חידוש אוטומטי הוא רק מגדיל את מה שנגבה ביום הראשון.
   const months = 1;
-  const autoRenew = body?.auto_renew !== false;
 
   const authed = createClient(supabaseUrl, anonKey, {
     global: { headers: { Authorization: authHeader } },
@@ -90,9 +89,10 @@ Deno.serve(async (req: Request) => {
   }
 
   // ‏billing-renew מוצא את הכרטיס השמור לפי המייל הזה, ולכן רק מייל הכניסה ולא זה
-  // שבכרטיס (‏_shared/contact-email.ts). חשבון שנפתח עם וואטסאפ: בלי חידוש אוטומטי.
+  // שבכרטיס (‏_shared/contact-email.ts). חשבון שנפתח עם וואטסאפ קונה חודש אחד בלי
+  // חידוש, ו-checkout.html אומר לו/ה את זה לפני התשלום.
   const renewEmail = loginEmail(userData.user);
-  if (autoRenew && !renewEmail) return json({ error: "renew_needs_email" }, 409);
+  const autoRenew = body?.auto_renew !== false && !!renewEmail;
 
   const { data: started, error: startErr } = await supabase.rpc("start_subscription_order", {
     p_agent_id: agent.id,

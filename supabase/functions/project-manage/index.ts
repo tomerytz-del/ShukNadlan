@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { invoiceEmailFor, loginEmail } from "../_shared/contact-email.ts";
+import { loginEmail } from "../_shared/contact-email.ts";
 import {
   bool, corsHeaders, developerCore, email, int, json, longText, MEDIA_KINDS, num, oneOf,
   phoneE164, PROJECT_FEATURES, PROJECT_PROPERTY_TYPES, PROJECT_STAGES,
@@ -532,13 +532,14 @@ Deno.serve(async (req: Request) => {
         const charged = Number(started.charged_amount ?? amount);
 
         const { data: dev } = await supabase
-          .from("developers").select("name").eq("id", developer.id).maybeSingle();
+          .from("developers").select("name, email").eq("id", developer.id).maybeSingle();
 
         const form = await createPaymentForm({
           amount: charged,
           description: 'טעינת ארנק יזם - שוק נדל"ן',
           ...clientFrom(body, dev?.name ?? null),
-          clientEmail: await invoiceEmailFor(supabase, userData.user),
+          // חשבונית של החברה: המייל שלה, ולא זה שבכרטיס הסוכן/ת
+          clientEmail: loginEmail(userData.user) ?? dev?.email ?? null,
           successUrl: `${siteBaseUrl}/developer-crm?topup=success&topup_id=${topupId}`,
           failureUrl: `${siteBaseUrl}/developer-crm?topup=failure&topup_id=${topupId}`,
           notifyUrl: `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/wallet-topup-callback` +
@@ -588,10 +589,9 @@ Deno.serve(async (req: Request) => {
           return json({ error: "morning_not_configured" }, 503);
         }
         // חידוש רק כשהוא אכן יגבה: סימון חידוש כשהמתג כבוי יצר מנוי שאיש לא מחייב (הדשבורד היה מבטיח חיוב שלא יבוא)
-        const autoRenew = body.auto_renew === true && await recurringEnabled(supabase);
         // כמו ב-subscription-purchase: החידוש מוצא את הכרטיס השמור לפי המייל הזה
         const renewEmail = loginEmail(userData.user);
-        if (autoRenew && !renewEmail) return json({ error: "renew_needs_email" }, 409);
+        const autoRenew = body.auto_renew === true && !!renewEmail && await recurringEnabled(supabase);
 
         const { data: started, error: startErr } = await supabase.rpc("start_developer_plan_order", {
           p_developer_id: developer.id,
@@ -614,13 +614,13 @@ Deno.serve(async (req: Request) => {
         }
 
         const { data: dev } = await supabase
-          .from("developers").select("name").eq("id", developer.id).maybeSingle();
+          .from("developers").select("name, email").eq("id", developer.id).maybeSingle();
 
         const form = await createPaymentForm({
           amount,
           description: `מסלול חשבון יזם - חודש${autoRenew ? ", מתחדש חודשית" : ""} - שוק נדל"ן`,
           ...clientFrom(body, dev?.name ?? null),
-          clientEmail: renewEmail ?? await invoiceEmailFor(supabase, userData.user),
+          clientEmail: renewEmail ?? dev?.email ?? null,
           successUrl: `${siteBaseUrl}/developer-crm?plan=success&order_id=${orderId}`,
           failureUrl: `${siteBaseUrl}/developer-crm?plan=failure&order_id=${orderId}`,
           notifyUrl: `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/wallet-topup-callback` +
@@ -695,7 +695,7 @@ Deno.serve(async (req: Request) => {
         const planOut = plan && !plan.error
           ? {
             ...plan,
-            recurring_enabled: await recurringEnabled(supabase),
+            recurring_enabled: !!loginEmail(userData.user) && await recurringEnabled(supabase),
             subscription: plan.subscription ? { ...plan.subscription, next_retry_at: subRow?.next_retry_at ?? null } : null,
           }
           : plan ?? null;

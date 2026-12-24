@@ -531,6 +531,13 @@ let countryRestored = false;
        כמו invoiceEmailFor בשרת (‏_shared/contact-email.ts). */
     const waOnly = /@users\.shuknadlan\.co\.il$/i.test(session.user.email || '');
     if (!waOnly) setIfEmpty(emailEl, session.user.email || '');
+    /* החידוש מוצא את הכרטיס השמור לפי מייל הכניסה, ובחשבון כזה אין. השרת אוכף. */
+    if (waOnly && isSub){
+      const renew = document.getElementById('autoRenew');
+      renew.checked = false;
+      renew.disabled = true;
+      renew.nextElementSibling.textContent = 'התשלום הוא לחודש אחד, בלי חידוש אוטומטי. כדי לחדש אוטומטית צריך מייל וסיסמה לכניסה: מוסיפים אותם באיזור הסוכנים, ב"הגדרות חשבון" ואז "אימות כניסה".';
+    }
     const { data: agent } = await sb.from('agency_members')
       .select('id, display_name, phone, email, is_platform_admin').eq('user_id', session.user.id).maybeSingle();
     if (waOnly) setIfEmpty(emailEl, agent?.email || '');
@@ -725,8 +732,6 @@ document.getElementById('checkoutForm').addEventListener('submit', async (e)=>{
           ? 'את המנוי אפשר לחדש בחודש האחרון של תקופת ההתנסות' +
             (data.promo_ends_at ? ' (היא נגמרת ב-' + new Date(data.promo_ends_at).toLocaleDateString('he-IL') + ')' : '') +
             '. עד אז המסלול המלא פתוח לך בלי תשלום.'
-        : data.error === 'renew_needs_email'
-          ? 'לחידוש אוטומטי צריך מייל וסיסמה לכניסה. מוסיפים אותם ב"אימות כניסה" שבהגדרות החשבון, או מורידים כאן את הסימון של החידוש האוטומטי.'
         : data.error === 'downgrade_at_period_end'
           ? 'מעבר למסלול נמוך יותר נכנס לתוקף בסוף החודש ששולם' +
             (data.paid_until ? ' (' + new Date(data.paid_until).toLocaleDateString('he-IL') + ')' : '') +

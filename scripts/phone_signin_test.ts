@@ -187,12 +187,11 @@ check("האתר: כל קוד שגיאה של account-email מקבל שורה ב-
   check("invoiceEmailFor: לעולם לא הכתובת הפנימית", await invoiceEmailFor(dbWith(phone.email), phone) === null);
   check("loginEmail: מייל אמיתי, או null לכתובת פנימית",
     loginEmail({ email: "real@x.co" }) === "real@x.co" && loginEmail(phone) === null && loginEmail({}) === null);
-  for (const [f, rpc] of [["subscription-purchase", "start_subscription_order"], ["project-manage", "start_developer_plan_order"]]) {
+  for (const f of ["subscription-purchase", "project-manage"]) {
     const src = readFileSync(new URL(`../supabase/functions/${f}/index.ts`, import.meta.url), "utf8");
-    const guard = src.indexOf('if (autoRenew && !renewEmail) return json({ error: "renew_needs_email" }, 409);');
-    check(`${f}: חידוש אוטומטי רק עם מייל כניסה, לפני פתיחת הזמנה`,
-      guard > 0 && guard < src.indexOf(`rpc("${rpc}"`) &&
-      src.includes("const renewEmail = loginEmail(userData.user);") && src.includes("contact_email: renewEmail }"));
+    check(`${f}: חידוש אוטומטי רק עם מייל כניסה, ולא לפי המייל שבכרטיס`,
+      src.includes("const renewEmail = loginEmail(userData.user);") && src.includes("contact_email: renewEmail }") &&
+      /const autoRenew = [^;]*&& !!renewEmail/.test(src));
   }
   const page = readFileSync(new URL("../checkout.html", import.meta.url), "utf8");
   check("checkout: אותו דומיין פנימי", page.includes("@" + INTERNAL_EMAIL_DOMAIN.replaceAll(".", "\\.") + "$"));
