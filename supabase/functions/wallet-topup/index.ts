@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { invoiceEmailFor } from "../_shared/contact-email.ts";
 import {
   clientFrom,
   corsHeaders,
@@ -65,7 +66,7 @@ async function resolveAgent(req: Request, supabase: any) {
   if (agentErr || !agentRow) return { error: "no_matching_agent_profile", status: 403 };
   if (!agentRow.active) return { error: "agent_inactive", status: 403 };
 
-  return { agent: agentRow, email: userData.user.email ?? null };
+  return { agent: agentRow, user: userData.user };
 }
 
 Deno.serve(async (req: Request) => {
@@ -105,7 +106,7 @@ Deno.serve(async (req: Request) => {
 
   const resolved = await resolveAgent(req, supabase);
   if ("error" in resolved) return json({ error: resolved.error }, resolved.status);
-  const { agent, email } = resolved;
+  const { agent, user } = resolved;
 
   // ---- טעינה בלי חיוב — מנהל/ת פלטפורמה בלבד ------------------------
   // עד היום זה קרה **אוטומטית** כשמורנינג לא הוגדר: כל סוכן/ת קיבל/ה כסף
@@ -170,7 +171,7 @@ Deno.serve(async (req: Request) => {
     amount: charged,
     description: `טעינת ארנק - שוק נדל"ן`,
     ...client,
-    clientEmail: email,
+    clientEmail: await invoiceEmailFor(supabase, user),
     // ‏topup_id ולא id: ‏crm.html מנקה מהכתובת רק את שני המפתחות האלה, ושם
     // גנרי היה מתנגש עם פרמטרים אחרים שהדף כבר קורא (‏invite, מפתחות OAuth).
     successUrl: `${siteBaseUrl}/${backTo}?topup=success&topup_id=${topupId}`,
