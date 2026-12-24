@@ -230,7 +230,7 @@ function prOpenPlanning(p, planning){
 }
 
 /* ---------- שיתופים: התאמות, סימניות ---------- */
-let sharedMatchCounts = {};      // property_id → כמה מהלקוחות שלי הנכס מתאים להם
+let sharedMatchedClients = {};   // property_id → הלקוחות שלי שהנכס מתאים להם [{id,name,score}], מהציון הגבוה לנמוך
 let prBookmarks = new Set();     // property_id
 let prBookmarksReady = false;    // הטבלה קיימת (המיגרציה רצה)
 let prSharedExtrasP = null;
@@ -252,20 +252,22 @@ async function prLoadSharedExtras(){
   const [bm, ...matchRes] = await Promise.all([
     sb.from('property_bookmarks').select('property_id'),
     ...chunks.map(c => sb.from('client_match_alerts')
-      .select('property_id, client_id, agent_clients(status)')
+      .select('property_id, client_id, score, agent_clients(full_name, status)')
       .in('property_id', c).neq('status', 'dismissed')),
   ]);
   prBookmarksReady = !bm.error;
   prBookmarks = new Set((bm.data || []).map(r => r.property_id));
   const seen = new Set();
-  sharedMatchCounts = {};
+  sharedMatchedClients = {};
   matchRes.forEach(({ data }) => (data || []).forEach(r => {
-    if (!r.agent_clients || r.agent_clients.status === 'closed') return;
+    // רק לקוח/ה פעיל/ה: סגור/ה או מושהה אינו/ה מחפש/ת עכשיו (הסקיל client-matching)
+    if (!r.agent_clients || r.agent_clients.status !== 'active') return;
     const k = r.property_id + '|' + r.client_id;
     if (seen.has(k)) return;
     seen.add(k);
-    sharedMatchCounts[r.property_id] = (sharedMatchCounts[r.property_id] || 0) + 1;
+    (sharedMatchedClients[r.property_id] ||= []).push({ id: r.client_id, name: r.agent_clients.full_name, score: r.score });
   }));
+  Object.values(sharedMatchedClients).forEach(list => list.sort((a, b) => (b.score || 0) - (a.score || 0)));
   prSyncPartnersSub();
 }
 

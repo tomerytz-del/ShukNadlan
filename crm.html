@@ -7943,7 +7943,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pr-mark:hover{background:var(--nv-ground)}
   .pr-mark[aria-pressed="true"]{color:var(--nv-accent)}
   .pr-mark[aria-pressed="true"] svg{fill:currentColor}
-  .tab-flag.pr-fit{background:var(--nv-ok-soft);color:var(--nv-ok)}
+  .tab-flag.pr-fit{background:var(--nv-ok-soft);color:var(--nv-ok);align-self:flex-start;max-width:100%;
+    overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+  .kind-shared .pc-matched-item{min-height:44px;padding-inline:14px;font-size:.85rem}
   @media (max-width:640px){
     .pr-thumb{display:none}
     .property-tab .prop-tab-head{gap:8px;padding:10px 12px}

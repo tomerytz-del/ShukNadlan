@@ -19580,6 +19580,22 @@ function bindHeroGallery(card, images){
   card.querySelector('.pc-hero-next')?.addEventListener('click', ()=> show(1));
 }
 
+// רשימת הלקוחות המתאימים - גם ב"הנכסים שלי" וגם בנכס ששותף איתי (buildSharedCard)
+function matchedClientsBox(matched){
+  const box = document.createElement('div');
+  box.className = 'pc-matched-list';
+  box.innerHTML = `<div class="pc-sec-head">לקוחות שהנכס מתאים להם</div>` +
+    matched.map(c => `<button type="button" class="pc-matched-item" data-client="${esc(c.id)}">
+      <span>${esc(c.name || 'לקוח/ה')}</span>${c.score ? `<b>${esc(String(c.score))}%</b>` : ''}</button>`).join('');
+  box.addEventListener('click', e => {
+    const item = e.target.closest('[data-client]');
+    if (!item) return;
+    gotoSection('accClients');
+    openClientFromParam(item.dataset.client, 'matches');
+  });
+  return box;
+}
+
 /* תגית "N לקוחות מתאימים" פותחת מתחת לשורת העובדות את רשימת הלקוחות, ומכל
    שם - את כרטיס הלקוח/ה בקובץ, ישר על רשימת ההתאמות שלו/ה (כמו התראת
    ההתאמה בפעמון, openNotificationTarget). רשימה ולא מעבר מיידי: "מי הם"
@@ -19595,17 +19611,7 @@ function bindMatchedClients(card, matched){
       btn.setAttribute('aria-expanded', 'false');
       return;
     }
-    const box = document.createElement('div');
-    box.className = 'pc-matched-list';
-    box.innerHTML = `<div class="pc-sec-head">לקוחות שהנכס מתאים להם</div>` +
-      matched.map(c => `<button type="button" class="pc-matched-item" data-client="${esc(c.id)}">
-        <span>${esc(c.name || 'לקוח/ה')}</span>${c.score ? `<b>${esc(String(c.score))}%</b>` : ''}</button>`).join('');
-    box.addEventListener('click', e => {
-      const item = e.target.closest('[data-client]');
-      if (!item) return;
-      gotoSection('accClients');
-      openClientFromParam(item.dataset.client, 'matches');
-    });
+    const box = matchedClientsBox(matched);
     card.querySelector('.pc-facts').insertAdjacentElement('afterend', box);
     btn.setAttribute('aria-expanded', 'true');
   });
@@ -26422,10 +26428,9 @@ function renderSharedWithMe(){
      ההתאמות והסימניות נטענות בפתיחת הלשונית (prEnsureSharedExtras) */
   const inScope = sharedWithMeRows.filter(r => !(mineOnly && r.fits_me === false));
   const weekAgo = Date.now() - 7 * 86400000;
-  const matchCounts = typeof sharedMatchCounts === 'undefined' ? {} : sharedMatchCounts;
   const bookmarks = typeof prBookmarks === 'undefined' ? null : prBookmarks;
   const bookmarksReady = typeof prBookmarksReady !== 'undefined' && prBookmarksReady;
-  const isMatch = r => (matchCounts[r.property_id] || 0) > 0;
+  const isMatch = r => sharedMatchedFor(r).length > 0;
   const isNew = r => r.shared_at && new Date(r.shared_at).getTime() >= weekAgo;
   const isSaved = r => !!(bookmarks && bookmarks.has(r.property_id));
   document.getElementById('sharedMatchN').textContent = inScope.filter(isMatch).length;
@@ -26544,26 +26549,42 @@ function sharedTabSub(r){
   ].filter(Boolean).join(' · ');
 }
 
+/* הלקוחות שלי שהנכס מתאים להם. ‏crm-properties.js נטען בנפרד, ולכן typeof */
+function sharedMatchedFor(r){
+  return (typeof sharedMatchedClients === 'undefined' ? {} : sharedMatchedClients)[r.property_id] || [];
+}
+
+/* "מתאים ל: יוסי כהן ועוד 2" - השם ולא רק המספר: "לאיזה לקוח/ה?" היא
+   השאלה שבגללה פותחים את הנכס. הרשימה המלאה בכרטיס (buildSharedCard). */
+function sharedFitText(matched){
+  const more = matched.length - 1;
+  return 'מתאים ל: ' + (matched[0].name || 'לקוח/ה מהקובץ')
+    + (more > 0 ? (more === 1 ? ' ועוד אחד/ת' : ` ועוד ${more}`) : '');
+}
+
 /* הכותרת בנויה כמו בטאב של "הנכסים שלי" — סוג הנכס והכתובת — ולא מכותרת
    המודעה: זה אותו סוג אובייקט, ולכן אותה שורה. כותרת מודעה היא טקסט חופשי
    שאורכו נע בין שלוש מילים לשורה וחצי, ובשורה שנחתכת בקצה היא דוחקת החוצה
    דווקא את מה שמזהה — הכתובת. המקורית נשארת בכרטיס. */
 function buildSharedTab(r){
-  /* "מתאים ל-N מהלקוחות שלך" (3.14) במקום גלולת העסקה, כשיש התאמה - זה מה
+  /* מי מהלקוחות מתאים/ה (3.14) במקום גלולת העסקה, כשיש התאמה - זה מה
      שגורם לפתוח את הנכס. העסקה עוברת לשורת המשנה. */
-  const fit = (typeof sharedMatchCounts === 'undefined' ? {} : sharedMatchCounts)[r.property_id] || 0;
+  const matched = sharedMatchedFor(r);
+  const fit = matched.length;
   const el = buildTabRow({
     key: r.share_id || r.property_id, list:'shared', expanded: expandedSharedIds,
     cls:'lead-tab kind-shared', icon:'🤝',
     title: (r.property_type || 'נכס') + ' · ' + propertyTabAddress(r),
     sub: fit ? [r.deal_type === 'rent' ? 'השכרה' : 'מכירה', sharedTabSub(r)].join(' · ') : sharedTabSub(r),
     pill: fit
-      ? { text: fit === 1 ? 'מתאים ללקוח/ה שלך' : `מתאים ל-${fit} מהלקוחות שלך`, cls:'tab-flag pr-fit' }
+      ? { text: sharedFitText(matched), cls:'tab-flag pr-fit' }
       : { text: r.deal_type === 'rent' ? 'השכרה' : 'מכירה', cls:'status-pill status-shared' },
     price: shekel(r.price),
     priceNote: r.deal_type === 'rent' ? 'לחודש' : '',
     buildCard: ()=> buildSharedCard(r),
   });
+  // התגית מתחת לכתובת ולא לידה: שם באורך משתנה דחק בטלפון את הכתובת עד שנעלמה
+  if (fit) el.querySelector('.prop-tab-main').appendChild(el.querySelector('.pr-fit'));
   if (typeof prAddBookmark === 'function') prAddBookmark(el, r);
   return el;
 }
@@ -26597,10 +26618,16 @@ function buildSharedCard(r){
         </div>
       </div>
       ${tags}
+      <div class="shared-fit"></div>
       <div class="lead-meta">שותף ${hebDate(r.shared_at)} · אחראי/ת: ${esc(r.owner_agent_name || '-')}${
         r.owner_agent_phone ? ' · <span class="lead-phone">' + esc(r.owner_agent_phone) + '</span>' : ''}</div>
       <div class="lead-actions"></div>
     `;
+
+    const matched = sharedMatchedFor(r);
+    const fitEl = el.querySelector('.shared-fit');
+    if (matched.length) fitEl.replaceWith(matchedClientsBox(matched));
+    else fitEl.remove();
 
     const actions = el.querySelector('.lead-actions');
     if (r.owner_agent_phone){
