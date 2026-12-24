@@ -1,0 +1,25 @@
+name: תבניות וואטסאפ
+
+# סוד WHATSAPP_*_TEMPLATE חדש שלא נרשם ב-_shared/wa-templates.ts אינו נבדק מול Meta,
+# ותבנית חסרה שלו נכשלת בשקט. docs/whatsapp-setup.md.
+
+on:
+  pull_request:
+    paths:
+      - "supabase/functions/**"
+      - "scripts/wa_templates_test.ts"
+      - ".github/workflows/wa_templates.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: רשימת התבניות מול הקוד
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: node --experimental-strip-types scripts/wa_templates_test.ts

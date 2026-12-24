@@ -28,6 +28,7 @@ def run(ctx) -> Iterator[Finding]:
     yield from _pwa_funnel(ctx)
     yield from _alert_failures(ctx)
     yield from _wa_template_delivery(ctx)
+    yield from _wa_template_status(ctx)
     yield from _untouched_leads(ctx)
     yield from _listings_without_images(ctx)
     yield from _saved_search_silence(ctx)
@@ -259,6 +260,51 @@ def _wa_template_delivery(ctx) -> Iterator[Finding]:
         metric=round(rate * 100, 1), metric_unit="%",
         evidence={"reported": reported, "failed": failed},
     )
+
+
+def _wa_template_status(ctx) -> Iterator[Finding]:
+    """תבניות וואטסאפ שאינן מאושרות ב-Meta, מהבדיקה היומית (wa-template-check).
+
+    ההתראה למנהל/ת הפלטפורמה יוצאת פעם אחת, כשהמצב משתנה. הממצא כאן נשאר פתוח
+    עד שהתבנית תוקנה, ומכסה גם את המקרה שהבדיקה עצמה הפסיקה לרוץ.
+    """
+    if not ctx.db.has_table("wa_template_status"):
+        return
+    ctx.count()
+    last = ctx.db.one(
+        """
+        select max(checked_at) as at,
+               max(checked_at) < now() - interval '2 days' as stale
+          from public.wa_template_status
+        """
+    )
+    if not last or last["at"] is None:
+        return   # עוד לא רצה מאז המיגרציה
+    if last["stale"]:
+        yield Finding(
+            area="health", code="wa_template_check_silent", severity="medium",
+            subject="wa-template-check",
+            title="הבדיקה היומית של תבניות הוואטסאפ לא רצה יותר מיומיים",
+            detail="הבדיקה האחרונה: %s. עד שתרוץ, תבנית שנדחתה או נמחקה ב-Meta לא תתגלה."
+                   % last["at"],
+            suggestion="לבדוק את ה-job wa-template-check ב-pg_cron ואת יומן הפונקציה.",
+        )
+        return
+    for r in ctx.db.rows(
+        """
+        select key, label, detail, since from public.wa_template_status
+         where problem is not null
+         order by since
+        """
+    ):
+        yield Finding(
+            area="health", code="wa_template_problem", severity="high",
+            subject=r["key"],
+            title="תבנית וואטסאפ לא פעילה: %s" % r["label"],
+            detail="%s. מאז %s." % (r["detail"], r["since"]),
+            suggestion="WhatsApp Manager - תבניות הודעה, והסוד של התבנית ב-Supabase. "
+                       "docs/whatsapp-setup.md, \"הבדיקה היומית של התבניות\".",
+        )
 
 
 def _untouched_leads(ctx) -> Iterator[Finding]:

@@ -147,6 +147,9 @@ verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role
 [functions.promo-lifecycle]
 verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role
 
+[functions.wa-template-check]
+verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role (authorizeInternalCaller)
+
 [functions.ops-scan-dispatch]
 verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role (authorizeInternalCaller)
 
