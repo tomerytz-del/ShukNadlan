@@ -237,7 +237,8 @@ function waSummary(items: Item[], withUrls = true): string {
     .slice(0, 900 - note.length) + note;
 }
 
-async function sendWhatsapp(to: string, name: string | null, items: Item[]): Promise<void> {
+/** מחזירה את מזהה ההודעה של Meta, שמחבר אליה את דיווחי המסירה. null = יצאה בלי מזהה. */
+async function sendWhatsapp(to: string, name: string | null, items: Item[]): Promise<string | null> {
   if (!WA_TOKEN || !WA_PHONE_ID) throw new WhatsappError("whatsapp not configured", null);
 
   const url = `https://graph.facebook.com/${GRAPH_VERSION}/${WA_PHONE_ID}/messages`;
@@ -356,6 +357,9 @@ async function sendWhatsapp(to: string, name: string | null, items: Item[]): Pro
     } catch { /* גוף שאינו JSON — נשמר כטקסט ב-last_error */ }
     throw new WhatsappError(`whatsapp ${res.status}: ${raw.slice(0, 300)}`, code);
   }
+  // ההודעה כבר יצאה: תשובה שאינה נקראת אינה הופכת אותה לכישלון
+  const out = await res.json().catch(() => null);
+  return out?.messages?.[0]?.id ?? null;
 }
 
 // תזכורת אחת לסוכן/ת לשבוע, דרך הפעמון. הדגל כבוי סופר ולא כותב.
@@ -434,6 +438,7 @@ Deno.serve(async (req: Request) => {
 
     let emStatus = wantEmail ? "pending" : "not_requested";
     let waStatus = wantWhatsapp ? "pending" : "not_requested";
+    let waId: string | null = null;
     const errors: string[] = [];
 
     if (wantEmail) {
@@ -448,7 +453,7 @@ Deno.serve(async (req: Request) => {
 
     if (wantWhatsapp) {
       try {
-        await sendWhatsapp(row.phone_e164, row.display_name, items);
+        waId = await sendWhatsapp(row.phone_e164, row.display_name, items);
         waStatus = "sent";
       } catch (err) {
         waStatus = "failed";
@@ -485,6 +490,13 @@ Deno.serve(async (req: Request) => {
       p_error: errors.length ? errors.join(" | ").slice(0, 500) : null,
     });
     if (markErr) console.error("mark failed", row.log_id, markErr.message);
+    if (waId) {
+      // לא קריטי, ונפרד מ-mark: הפונקציה עולה לפני המיגרציה, ובלי העמודה רק
+      // המסירה לא תירשם.
+      const { error: idErr } = await sb.from("agent_reminder_log")
+        .update({ wa_message_id: waId }).eq("id", row.log_id);
+      if (idErr) console.error("wa_message_id not saved", row.log_id, idErr.message);
+    }
 
     if (emStatus === "sent" || waStatus === "sent") sent++;
     else failed++;
