@@ -87,6 +87,7 @@ PRICES = {
     'plan_model_price':                  49,
     'plan_model_included_renders':       20,
     'plan_model_agents_open':            0,
+    'plan_model_developers_open':        0,
 }
 
 # ------------------------------------------------------------- התצוגה
