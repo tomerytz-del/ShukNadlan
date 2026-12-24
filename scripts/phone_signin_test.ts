@@ -147,6 +147,25 @@ check("האתר: בקשה אחת בכל רגע ורק בלשונית גלויה 
   /if \(busy \|\| document\.visibilityState !== 'visible'\) return null;/.test(crm));
 check("האתר: מייל החשבון לא מוצג ולא ממולא גולמי", (crm.match(/user\?\.email \|\| ''/g) || []).length === 2);   // isPhoneAccount, contactEmail
 
+// --- מייל וסיסמה לחשבון שנפתח בוואטסאפ (account-email) ---
+const ae = readFileSync("supabase/functions/account-email/index.ts", "utf8");
+const aeSql = readFileSync(
+  `supabase/migrations/${readdirSync("supabase/migrations").find((f) => f.endsWith("_account_email.sql"))}`, "utf8");
+check("account-email: רק לחשבון בכתובת פנימית, ולא לכתובת פנימית",
+  /if \(!isInternalEmail\(user\.email\)\) return json/.test(ae) && /\|\| isInternalEmail\(email\)\)/.test(ae));
+check("account-email: הקוד קשור לחשבון ולכתובת, ונבדק לפני העדכון",
+  ae.includes("`${user.id}:${email}:${code}`") &&
+  ae.indexOf('"account_email_check"') < ae.indexOf("updateUserById(user.id"));
+check("account-email: כתובת תפוסה מתגלה רק אחרי הקוד",
+  aeSql.indexOf("return 'email_in_use'") > aeSql.indexOf("return 'code_wrong'") &&
+  ae.includes("{ p_email: email }"));
+check("account-email: אותו דומיין פנימי במסד", aeSql.includes("'%@" + INTERNAL_EMAIL_DOMAIN + "'"));
+check("account-email: השומר רץ אחרי trg_protect_agency_member_fields (סדר אלפביתי)",
+  /create trigger zz_agency_members_phone_only_guard/.test(aeSql));
+check("האתר: כל קוד שגיאה של account-email מקבל שורה ב-RULES",
+  ["not_phone_account", "too_soon", "code_wrong", "code_expired", "code_locked", "email_in_use",
+    "email_send_failed", "phone_only_account", "weak_password", "invalid_email"].every((c) => fe.includes(`'${c}'`)));
+
 check("הדומיין הפנימי אחד", INTERNAL_EMAIL_DOMAIN === "users.shuknadlan.co.il" && sql.includes(INTERNAL_EMAIL_DOMAIN));
 
 console.log(failed ? `נכשלו ${failed}` : "✓ כניסה עם הנייד: כל הבדיקות עברו");
