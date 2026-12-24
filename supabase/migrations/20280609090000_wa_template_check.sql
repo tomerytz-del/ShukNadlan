@@ -110,8 +110,8 @@ begin
      where not exists (select 1 from jsonb_array_elements(p_results) e where e ->> 'key' = s.key);
   end if;
 
-  insert into public.notifications (agent_id, type, title, body, action_path)
-  select m.id, 'system', n.title, array_to_string(n.lines, E'\n'), '/crm?goto=dashPanelOps'
+  insert into public.notifications (agent_id, type, title, body, action_path, suppress_push)
+  select m.id, 'system', n.title, array_to_string(n.lines, E'\n'), '/crm?goto=dashPanelOps', false
     from public.agency_members m
     cross join (values ('תבניות וואטסאפ שדורשות טיפול', v_new),
                        ('תבניות וואטסאפ שחזרו לעבוד', v_fixed)) as n(title, lines)
