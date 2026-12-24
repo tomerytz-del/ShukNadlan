@@ -80,11 +80,13 @@ PRICES = {
     'office_price_tier2':                339,
     'office_price_tier3_min_agents':     11,
     'office_price_tier3':                299,
-    # סיור תלת-ממדי (20271129090000): ₪49 לדגם דירה לפני מע"מ, מהארנק, כולל סיור 360 אחד (20280530090000). התצוגה: שורת COMPARE ב-pricing.html ("₪49 לדגם דירה").
+    # סיור תלת-ממדי (20271129090000): ₪49 לדגם דירה לפני מע"מ, מהארנק, כולל סיור 360 אחד (20280530090000). הרכישה לסוכנים מושהית (20280606090000), ולכן אין לו תצוגה;
+    # בפתיחה מחדש חוזרות השורות ב-COMPARE וב-CRM ושתי שורות ה-DISPLAY ("₪49 לדגם דירה").
     # plan_model_included_renders (20) נשאר במסד ובהצהרה, אבל **אינו מוצג באף דף**: ההדמיות (שלב ג') לא נבנו, והבטחה עליהן הוסרה
     # מהדף ב-26.11.2026. כשיבנו - שורת DISPLAY חוזרת עם הנוסח שיוצג.
     'plan_model_price':                  49,
     'plan_model_included_renders':       20,
+    'plan_model_agents_open':            0,
 }
 
 # ------------------------------------------------------------- התצוגה
@@ -128,8 +130,6 @@ DISPLAY = [
     ('pricing.html', r"'₪" + N + r' ל-\d+ שעות',                       'promote_price'),
     ('pricing.html', r"'₪\d+ ל-" + N + r' שעות',                       'promote_duration_hours'),
     ('pricing.html', r'₪' + N + r' להפקה',                             'property_video_price_mid'),
-    ('pricing.html', r'₪' + N + r' לדגם דירה',                         'plan_model_price'),
-    ('assets/crm.js', r'₪' + N + r' לדגם דירה',                        'plan_model_price'),
     ('assets/tiers.js', r'₪' + N + r' להפקה',                          'property_video_price_mid'),
     ('pricing.html', r"'" + N + r' בחודש · ללא חיוב',                  'property_video_premium_monthly_cap'),
     ('assets/tiers.js', r"'" + N + r' סרטונים שיווקיים בחודש',         'property_video_premium_monthly_cap'),
