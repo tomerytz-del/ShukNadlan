@@ -202,7 +202,7 @@
   }
 
   async function start(){
-    const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], tracks: [], stream: null, reopening: null, reported: false, timer: 0, items: '', loading: false, again: false, opened: '', headers: null };
+    const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], tracks: [], stream: null, reopening: null, reported: false, meter: null, bridge: null, healing: false, heals: 0, healAt: 6, vol: 0, timer: 0, items: '', loading: false, again: false, opened: '', headers: null };
     $('homeLive').hidden = true;
     $('liveCard').hidden = $('lvEnd').hidden = false;
     $('lvClose').hidden = $('lvMute').hidden = $('lvActs').hidden = $('lvBox').hidden = true;
@@ -214,6 +214,7 @@
     setState('connecting');
     announce('מתחברת');
     sdk().catch(() => {});   // יורד בזמן שמאשרים את המיקרופון
+    meter(me);   // בתוך הלחיצה, אחרת הדפדפן משאיר אותו מושהה
 
     try { lendMic(); await openMic(me, SPEECH); }
     catch(_){ fail(me, 'mic_denied'); return; }
@@ -283,12 +284,14 @@
     const s = await realMic({ audio });
     me.stream = s;
     me.tracks.push(...s.getTracks());
+    listen(me);
     if (me.over) freeMic(me);   // סיימו בזמן שהוא נפתח
   }
   function freeMic(me){
     me.tracks.forEach(t => t.stop());   // גם העותקים של ה-SDK: כל עוד אחד מהם פתוח, המכשיר לא נסגר
     me.tracks = [];
     me.stream = null;
+    if (me.over) closeMeter(me);
   }
   async function reopenMic(me, audio){
     freeMic(me);
@@ -313,32 +316,58 @@
       if (!track || track.readyState !== 'live') me.reopening = me.reopening || reopenMic(me, SPEECH).finally(() => { me.reopening = null; });
       await me.reopening;
       if (!me.stream) throw new DOMException('closed', 'AbortError');
-      const copy = me.stream.clone();
+      const copy = (me.bridge || me.stream).clone();
       me.tracks.push(...copy.getTracks());
       return copy;
     };
   }
+  /* מד אחד לכל השיחה, על המיקרופון שלנו ולא על מה שה-SDK שומע. ‏peak: השיא מאז המדידה הקודמת.
+     ‏loud: מילישניות של דיבור. בלי ההשוואה ביניהם אי אפשר לדעת אם המכשיר חלש או שה-SDK לא שומע. */
+  function meter(me){
+    try {
+      const ctx = new window.AudioContext(), an = ctx.createAnalyser(), buf = new Float32Array(an.fftSize);
+      const m = me.meter = { ctx, an, src: null, peak: 0, loud: 0, timer: 0 };
+      ctx.resume().catch(() => {});
+      m.timer = setInterval(() => {
+        an.getFloatTimeDomainData(buf);
+        const p = buf.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+        m.peak = Math.max(m.peak, p);
+        if (p > .03) m.loud += 50;
+      }, 50);
+    } catch(_){ me.meter = null; }   // תקלה במד אינה מיקרופון מת
+  }
+  function listen(me){
+    const m = me.meter;
+    if (!m || me.over) return;
+    if (m.src) m.src.disconnect();
+    m.src = m.ctx.createMediaStreamSource(me.stream);
+    m.src.connect(m.an);
+    m.peak = m.loud = 0;
+  }
+  function closeMeter(me){
+    const m = me.meter;
+    if (!m) return;
+    me.meter = null;
+    clearInterval(m.timer);
+    m.ctx.close().catch(() => {});
+  }
+  /* רושם את השיא בדציבלים: דיבור הוא בערך 30- ומעלה, רחש של מכשיר 60- ומטה. */
+  function noteLevel(me, name){
+    const m = me.meter;
+    me.heard.push(name + '=' + (!m || m.ctx.state !== 'running' ? 'unknown' : m.peak ? Math.round(20 * Math.log10(m.peak)) : 'zero'));
+    if (m) m.peak = m.loud = 0;
+  }
   /* מיקרופון חי אינו נותן אפסים מוחלטים, גם בחדר שקט. ‏null: הדפדפן לא נתן לבדוק. */
   async function micAlive(me, ms){
-    const Ctx = window.AudioContext;
-    if (!Ctx || !me.stream) return null;
-    let ctx;
-    try {
-      ctx = new Ctx();
-      const an = ctx.createAnalyser(), buf = new Float32Array(an.fftSize);
-      ctx.createMediaStreamSource(me.stream).connect(an);
-      ctx.resume().catch(() => {});
-      for (const end = Date.now() + ms; Date.now() < end && !me.over; await wait(40)){
-        an.getFloatTimeDomainData(buf);
-        if (buf.some(v => Math.abs(v) > 1e-5)) return true;
-      }
-      return ctx.state === 'running' ? false : null;
-    } catch(_){ return null; }   // תקלה בבדיקה אינה מיקרופון מת
-    finally { if (ctx) ctx.close().catch(() => {}); }
+    const m = me.meter;
+    if (!m) return null;
+    m.peak = 0;
+    for (const end = Date.now() + ms; Date.now() < end && !me.over; await wait(40)) if (m.peak > 1e-5) return true;
+    return m.ctx.state === 'running' ? false : null;
   }
   async function noteMic(me, name, ms){
     const live = await micAlive(me, ms);
-    me.heard.push(name + '=' + (live === null ? 'unknown' : live ? 'live' : 'zero'));
+    noteLevel(me, name);
     return live;
   }
   /* האם יש קול לפני שמתחברים (ולפני שמשלמים). הפתיחה השנייה בלי עיבוד: סינון רעשים יכול
@@ -365,7 +394,7 @@
     const label = t ? t.label : '';
     // השם מגיע בשפת המכשיר. ‏earpiece לפני headset: "Headset earpiece" באנדרואיד הוא הטלפון עצמו
     const kind = !t ? 'none' : !label ? 'unnamed' : (KINDS.find(([, re]) => re.test(label)) || [/[א-ת]/.test(label) ? 'other-he' : 'other'])[0];
-    return ['kind=' + kind, 'os=' + (IS_ANDROID ? 'android' : /iphone|ipad/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'ios' : 'desktop'), ...(t && t.muted ? ['muted=1'] : []), ...me.heard].join(' ');
+    return ['kind=' + kind, 'os=' + (IS_ANDROID ? 'android' : /iphone|ipad/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'ios' : 'desktop'), ...(t && t.muted ? ['muted=1'] : []), ...me.heard, 'sdk=' + Math.round(me.vol * 1000)].join(' ');
   }
 
   const FAIL = {
@@ -393,25 +422,47 @@
     checkMic(me, me.limit - left);
   }
 
-  /* שום קול מתחילת השיחה: פעם אחת פותחים את המיקרופון מחדש, ואם עדיין שקט - אומרים. מי
-     שפשוט שותק/ת בחדר שקט רואה את ההודעה עד המילה הראשונה. */
+  /* ה-SDK לא שמע כלום מתחילת השיחה. אצלנו נשמע דיבור: הבעיה בצד שלו, והוא מקבל את הקול דרך המד
+     שלנו. גם אצלנו שקט: קודם מיקרופון הדיבורית במפורש, ואז בלי סינון רעשים. מי שפשוט שותק/ת
+     רואה את ההודעה עד המילה הראשונה. */
   function checkMic(me, secs){
     if (me.mic === 'ok' || me.muted) return;
-    if (!me.mic && secs >= 6){
-      me.mic = 'retry';
-      reviveMic(me).catch(err => console.warn('live mic', err));
-    } else if (me.mic === 'retry' && secs >= 12){
+    if (!me.healing){
+      if (!me.bridge && me.meter && me.meter.loud >= 500) heal(me, 'bridge', secs);
+      else if (secs >= me.healAt && me.heals < 2) heal(me, me.heals ? 'plain' : 'speaker', secs);
+    }
+    if (me.mic === 'retry' && secs >= 12){
       me.mic = 'silent';
       paintState();
       if (me.state === 'listening') announce($('lvState').textContent + '. ' + $('lvSub').textContent);
     }
   }
 
-  async function reviveMic(me){
-    const live = await noteMic(me, 'call', 1500);
-    if (me.over || me.mic === 'ok') return;   // התחילו לדבר בזמן הבדיקה
-    if (live === false) await reopenMic(me, SPEECH).catch(() => reopenMic(me, SPEECH));   // המכשיר חי: מספיק עותק חדש ל-SDK
-    if (!me.over) await me.conv.changeInputDevice({ format: 'pcm', sampleRate: 16000 });
+  async function heal(me, how, secs){
+    me.healing = true;
+    me.mic = me.mic || 'retry';
+    me.healAt = secs + 6;
+    noteLevel(me, how);   // מה נשמע לפני הניסיון הזה
+    try {
+      if (how === 'bridge'){
+        const out = me.meter.ctx.createMediaStreamDestination();
+        me.meter.an.connect(out);   // על ה-analyser ולא על המקור: פתיחה חוזרת מחליפה את המקור
+        me.bridge = out.stream;
+      } else {
+        me.heals++;
+        const id = how === 'speaker' && await speakerphone();
+        const audio = id ? { ...SPEECH, deviceId: { exact: id } } : { ...SPEECH, noiseSuppression: false };
+        await reopenMic(me, audio).catch(() => reopenMic(me, SPEECH));
+      }
+      if (!me.over) await me.conv.changeInputDevice({ format: 'pcm', sampleRate: 16000 });
+    } catch(err){ console.warn('live mic', err); }
+    me.healing = false;
+  }
+  async function speakerphone(){
+    const re = KINDS.find(([k]) => k === 'speakerphone')[1];
+    const all = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    const d = all.find(x => x.kind === 'audioinput' && re.test(x.label));
+    return d && d.deviceId;
   }
 
   function draw(me){
@@ -421,7 +472,13 @@
     const step = () => {
       if (me.over || call !== me){ bars.forEach(b => { b.style.transform = ''; }); return; }
       const heard = me.muted || (me.mic === 'ok' && me.state !== 'listening') ? 0 : me.conv.getInputVolume();
-      if (heard > .01 && me.mic !== 'ok'){ me.mic = 'ok'; paintState(); }
+      me.vol = Math.max(me.vol, heard);
+      if (heard > .01 && me.mic !== 'ok'){
+        if (me.mic) me.heard.push('fixed=' + (me.bridge ? 'bridge' : me.heals));
+        me.mic = 'ok';
+        if (!me.bridge) closeMeter(me);
+        paintState();
+      }
       if (!still && me.state !== 'thinking'){
         const v = me.state === 'speaking' ? me.conv.getOutputVolume() : heard;
         bars.forEach((b, i) => { b.style.transform = 'scaleY(' + (0.25 + Math.min(1, v * 2.2) * shape[i % 5] * 0.75).toFixed(2) + ')'; });
