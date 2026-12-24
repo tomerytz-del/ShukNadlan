@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { liveItems, pickCards, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
-import { agendaCards, clientCard, OPEN_CARD_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
+import { agendaCards, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
 import { chunk, cleanForSpeech, fillerReply, recapOf, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
@@ -61,9 +61,18 @@ const lookup = readFileSync("supabase/functions/whatsapp-webhook/lookup_turn.ts"
 const mutating = lookup.slice(lookup.indexOf("const MUTATING_TOOLS"), lookup.indexOf("]);", lookup.indexOf("const MUTATING_TOOLS")));
 eq("נמצאה רשימת כלי הכתיבה", mutating.length > 100, true);
 for (const [, t] of tools.matchAll(/"([a-z_]+)"/g)) {
-  eq(`${t} קיים`, t === OPEN_CARD_TOOL.name || agent.includes(`name: "${t}"`), true);
+  eq(`${t} קיים`, t === OPEN_CARD_TOOL.name || t === OPEN_FORM_TOOL.name || agent.includes(`name: "${t}"`), true);
   eq(`${t} אינו כלי כתיבה`, mutating.includes(`"${t}"`), false);
 }
+// 24.12.2026: ארבע מחמש בקשות היו להוסיף משהו, ובכולן היא סירבה
+const crmJs = readFileSync("assets/crm.js", "utf8");
+const goto_ = crmJs.slice(crmJs.indexOf("function handleGotoParam("), crmJs.indexOf("function openStoredActionPath("));
+// deno-lint-ignore no-explicit-any
+for (const f of (OPEN_FORM_TOOL.input_schema.properties as any).form.enum as string[]) {
+  const q = new URL(formCard(f, "https://shuknadlan.co.il")!.url).searchParams;
+  eq(`הטופס ${f} מטופל ב-CRM`, new RegExp(`raw === '${q.get("goto")}' && \\(?(?:focus === '\\w+' \\|\\| )?focus === '${q.get("focus")}'`).test(goto_), true);
+}
+eq("טופס שאינו ברשימה", [formCard("x", ""), formCard("constructor", "")], [null, null]);
 eq("הטוקן לפני הכול", src.indexOf("timingSafeEqual(await") < src.indexOf("req.json()"), true);
 
 // מה שמוצג במסך

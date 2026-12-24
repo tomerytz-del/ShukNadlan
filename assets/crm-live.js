@@ -353,12 +353,20 @@
     const again = noteMic(me, 'again', 1200);
     return raw !== false || await again !== false;   // הגולמי חי: לא מחכים לבדיקה השלישית
   }
+  const KINDS = [
+    ['bluetooth', /bluetooth|airpod|buds|בלוטות/i],
+    ['phone', /earpiece|iphone|ipad|built-?in|internal|מובנה|מובנית|אפרכסת/i],
+    ['headset', /headset|headphone|wired|usb|אוזני/i],
+    ['speakerphone', /speaker|רמקול|דיבורית/i],
+    ['default', /default|ברירת/i],
+  ];
   function micInfo(me){
     const t = me.stream && me.stream.getAudioTracks()[0];
     const label = t ? t.label : '';
-    const kind = !t ? 'none' : /bluetooth|airpod|buds/i.test(label) ? 'bluetooth' : /headset|headphone|wired|usb/i.test(label) ? 'headset'
-      : /speaker/i.test(label) ? 'speakerphone' : /default/i.test(label) ? 'default' : 'other';
-    return ['kind=' + kind, ...(t && t.muted ? ['muted=1'] : []), ...me.heard].join(' ');
+    // השם מגיע בשפת המכשיר. ‏earpiece לפני headset: "Headset earpiece" באנדרואיד הוא הטלפון עצמו
+    const kind = !t ? 'none' : !label ? 'unnamed' : (KINDS.find(([, re]) => re.test(label)) || [/[א-ת]/.test(label) ? 'other-he' : 'other'])[0];
+    const ua = navigator.userAgent;
+    return ['kind=' + kind, 'os=' + (/android/i.test(ua) ? 'android' : /iphone|ipad/i.test(ua) ? 'ios' : 'desktop'), ...(t && t.muted ? ['muted=1'] : []), ...me.heard].join(' ');
   }
 
   const FAIL = {
@@ -446,7 +454,11 @@
     const go = items.reduce((a, i) => i.open_at > (a ? a.open_at : me.opened) ? i : a, null);
     if (go){
       me.opened = go.open_at;
-      if (!me.over && isCrm(parse(go.url))) openInCrm(go.url);
+      const u = parse(go.url);
+      if (!me.over && isCrm(u)){
+        openInCrm(go.url);
+        if (u.searchParams.has('focus')) $('lvBox').open = false;   // טופס: הרשימה לא מכסה אותו
+      }
     }
     const key = items.map(i => i.id + i.created_at).join();
     if (!items.length || key === me.items) return;

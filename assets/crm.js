@@ -3828,6 +3828,14 @@ function handleGotoParam(){
   if (raw === 'accProperties' && UUID_PARAM_RE.test(importJob || '')) openImportJobFromParam(importJob);
   if (raw === 'accProperties' && focus === 'new')
     openInlineForm('accProperties', 'addPropertyForm', 'toggleAddProperty');
+  if (raw === 'accClients' && focus === 'new' && !clientId)
+    openInlineForm('accClients', 'addClientForm', 'toggleAddClient');
+  // טופס שכבר התחילו למלא נשאר כמו שהוא: openAgendaForm מאפס אותו
+  if (raw === 'accAgenda' && (focus === 'meeting' || focus === 'task')){
+    if (document.getElementById('agAdd').open && document.getElementById('agTitle').value.trim())
+      gotoSection('accAgenda', 'agTitle', { scrollTo:'#agAdd' });
+    else openAgendaForm({ kind: focus });
+  }
   if (raw === 'accLeads' && leadId) openLeadFromParam(leadId);
   if (raw === 'accLeadShelf' && tab === 'mortgage') {
     setShelfTab('mortgage');
@@ -16676,7 +16684,8 @@ function pfSheetOpen(){ pfSyncSheet(); return document.documentElement.classList
 let pfHistoryEntry = false;
 let pfClosingFromHistory = false;
 function pfSyncSheet(){
-  const open = addForm.style.display !== 'none' && PF_SHEET_MQ.matches;
+  // ‏nav-off: עברו מסך כשהטופס פתוח (גבריאלה בשיחה חיה). הטיוטה נשארת, והדף משתחרר
+  const open = addForm.style.display !== 'none' && PF_SHEET_MQ.matches && !addForm.closest('.nav-off');
   document.documentElement.classList.toggle('pf-sheet-open', open);
   if (open) document.getElementById('pfSheetTitle').textContent = editingPropertyId ? 'עריכת נכס' : 'נכס חדש';
   syncPublishDestRow();
@@ -33260,6 +33269,7 @@ function applyNavFilter(){
     acc.classList.toggle('is-tabbed', tabbed);
     if (tabbed && !acc.open) acc.open = true;
   });
+  pfSyncSheet();
 
   // "הפעילות שלי" ירד מדף הבית (3.0) - כל קטגוריה היא מסך משלה
   const head = document.getElementById('sectionsHead');
