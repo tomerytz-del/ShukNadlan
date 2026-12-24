@@ -1,5 +1,5 @@
 // שמירה בשיחה קולית חיה: כלי כתיבה אינו רץ כשהמודל קורא לו, אלא מחכה ל"כן" בתור הבא.
-// הסיבה והטבלה: 20280607090000_gabriela_live_actions.sql, docs/gabriela-live-crm-plan.md
+// הסיבה והטבלה: 20280608090000_gabriela_live_actions.sql, docs/gabriela-live-crm-plan.md
 import type Anthropic from "npm:@anthropic-ai/sdk";
 import type { OutboxItem } from "./lookup_turn.ts";
 import { agendaCards, clientCard, type ScreenCard } from "./live-screen.ts";
@@ -30,6 +30,8 @@ const WRITES: Record<string, "properties" | "clients" | "agenda" | "leads" | "ag
   set_address_gender: "",
   // אינו שומר, אבל כל קריאה יורדת מהמכסה היומית, וחצי משפט היה שורף שאלה
   ask_mentor: "",
+  // יוצר הזמנה לחוות דעת וכרטיס לשליחה. ללקוח/ה הסוכן/ת שולח/ת בלחיצה
+  request_review: "",
 };
 export const LIVE_WRITES: ReadonlySet<string> = new Set(Object.keys(WRITES));
 export const changedList = (tool: string): string => WRITES[tool] || "";

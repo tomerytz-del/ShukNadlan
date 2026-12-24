@@ -63,7 +63,6 @@ const LIVE_READS = [
   "profile_get",
   "page_link",
   "office_page_link",
-  "request_review",
   "open_card",
   "open_form",
 ];
@@ -243,7 +242,11 @@ Deno.serve(async (req: Request) => {
   async function runAll(rows: ClaimedAction[], run: Parameters<LiveWrites["confirm"]>[0]): Promise<ActionResult[]> {
     const out: ActionResult[] = [];
     for (const r of rows) {
-      const { result: raw, cards } = await run(r.tool, r.input);
+      const { result: raw, cards } = await run(r.tool, r.input).catch((err) => {
+        // בלי זה השורה נשארת "רצה" עד סוף השיחה. לא ידוע אם הספיק להישמר, ולכן לא אומרים "לא נשמר"
+        console.error("live action threw", r.tool, String((err as Error)?.message || err).slice(0, 200));
+        return { result: { ok: false, error: "תקלה באמצע, ולא ברור אם זה נשמר. לומר זאת, ולבדוק בכלי חיפוש לפני שמנסים שוב." } as Record<string, unknown>, cards: [] };
+      });
       const result = { ...raw };
       if (result.ok === true) delete result.error; // "דורש אישור לפרסום" על נכס שנשמר נראה ככישלון
       pinned.push(...cards);

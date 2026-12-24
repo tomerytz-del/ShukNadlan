@@ -99,7 +99,7 @@ export function actionsNote(actions: readonly LiveAction[], turn: number): strin
     list("מחכה לאישור, עוד לא בוצע. אישור - confirm_action. שינוי - שוב אותו כלי, עם כל הפרטים אחרי השינוי:",
       waiting.map((a) => `${a.tool} ${JSON.stringify(a.input).slice(0, 1500)}`)),
     list("כבר בוצע בשיחה הזו, לא לבצע שוב:", ended.filter((a) => a.result?.ok !== false).map(brief)),
-    list("נכשל ולא נשמר. אפשר שוב, אחרי שהחסר הושלם:", ended.filter((a) => a.result?.ok === false).map(brief)),
+    list("נכשל (הסיבה ב-error). אפשר שוב, אחרי שהחסר הושלם:", ended.filter((a) => a.result?.ok === false).map(brief)),
     list("בביצוע עכשיו:", actions.filter((a) => a.status === "running").map((a) => a.tool)),
   ].filter(Boolean).join("\n\n");
 }

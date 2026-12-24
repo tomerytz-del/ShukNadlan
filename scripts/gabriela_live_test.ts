@@ -68,10 +68,10 @@ for (const [, t] of tools.matchAll(/"([a-z_]+)"/g)) {
 }
 // שמירה בקול: רק ברשימה, ורק אחרי "כן"
 for (const t of LIVE_WRITES) {
-  if (t !== "ask_mentor") eq(`${t} ברשימת הכלים שכותבים`, agentToolMutates(t), true);
+  if (!/^(ask_mentor|request_review)$/.test(t)) eq(`${t} ברשימת הכלים שכותבים`, agentToolMutates(t), true);
   eq(`${t} קיים`, agent.includes(`name: "${t}"`), true);
   eq(`${t} אינו רץ ישר`, savesSomething(t, { level: "office", action: "enable" }), true);
-  if (!/^(update_profile|whatsapp_alerts|voice_replies|set_address_gender|ask_mentor)$/.test(t)) eq(`${t} מרענן רשימה`, !!changedList(t), true);
+  if (!/^(update_profile|whatsapp_alerts|voice_replies|set_address_gender|ask_mentor|request_review)$/.test(t)) eq(`${t} מרענן רשימה`, !!changedList(t), true);
 }
 for (const t of ["create_property_video", "cancel_agreement", "reissue_agreement", "invite_team_member", "manage_images", "login_email_change_request"]) {
   eq(`${t} חסום בקול`, LIVE_WRITES.has(t) || tools.includes(`"${t}"`), false);
@@ -93,7 +93,7 @@ eq("תבטלי הוא אישור רק לביטול", isAssent("כן, תבטלי"
 eq("מה נחשב ביטול", [isCancel("set_property_status", { status: "active" }), isCancel("set_property_status", { status: "archived" }), isCancel("agenda_update", { action: "reschedule" }), isCancel("cancel_showing", {})], [false, true, false, true]);
 eq("ביטול סיור מודיע למי שתיאם, אלא אם ביקשו שלא", [{}, { notify_targets: false }].map((i) => confirmedInput("cancel_showing", i).notify_targets), [true, false]);
 const note = (o: object) => actionsNote([{ tool: "create_client", input: {}, status: "done", turn: 1, claimed_turn: 2, result: { ok: true }, ...o }], 3);
-eq("כישלון אינו בוצע", [note({}).includes("כבר בוצע"), note({ result: { ok: false } }).includes("כבר בוצע"), note({ result: { ok: false } }).includes("נכשל ולא נשמר")], [true, false, true]);
+eq("כישלון אינו בוצע", [note({}).includes("כבר בוצע"), note({ result: { ok: false } }).includes("כבר בוצע"), note({ result: { ok: false } }).includes("נכשל (")], [true, false, true]);
 eq("תיקון שהגיע אחרי הכן", note({ claimed_turn: 3 }).includes("לפני שהמשפט נגמר"), true);
 eq("הטופס נפתח על השכרה", formCard("property", "", "rent")!.url.endsWith("&deal=rent"), true);
 eq("סוג עסקה רק לנכס", formCard("client", "", "rent")!.url.includes("deal"), false);
