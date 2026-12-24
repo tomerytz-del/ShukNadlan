@@ -767,7 +767,7 @@ Deno.serve(async (req: Request) => {
       if (mine) return json({ error: "already_member" }, 409);
 
       // העמודות מוגבלות לאלה שאין בהן מידע רגיש.
-      const found = await cardsWithLicense(supabase, license, "agency_id, display_name, user_id, active");
+      const found = await cardsWithLicense(supabase, license, "agency_id, display_name, user_id, active, role");
 
       if (found.length !== 1) return json({ error: "license_not_found" }, 404);
       const target = found[0] as any;
@@ -779,9 +779,9 @@ Deno.serve(async (req: Request) => {
       const blocked = await licenseGate(target.id);
       if (blocked) return json(blocked, 403);
 
-      const existing = await soleManagerLogin(supabase, target);
-      if (existing) {
-        return json({ error: "sole_manager", agency_name: await agencyName(supabase, target.agency_id), ...existing }, 409);
+      const methods = await soleManagerLogin(supabase, target);
+      if (methods) {
+        return json({ error: "sole_manager", agency_name: await agencyName(supabase, target.agency_id), methods }, 409);
       }
 
       const { error: insErr } = await openClaim({ member_id: target.id, agency_id: target.agency_id, license, via: "license" });

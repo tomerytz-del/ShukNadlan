@@ -5,33 +5,29 @@
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { isInternalEmail } from "./phone-signin.ts";
 
-/** ‏pi•••@gmail.com - מספיק כדי לזהות את הכתובת שלך, ולא כדי ללמוד אותה. */
-export function maskEmail(email: string): string {
-  const at = email.lastIndexOf("@");
-  if (at < 1) return "";
-  return `${email.slice(0, at > 3 ? 2 : 1)}•••${email.slice(at)}`;
-}
+export type LoginMethod = "whatsapp" | "google" | "apple" | "email";
 
-export type SoleManagerLogin = { login: "email" | "apple" | "phone"; email_hint: string };
-
-/** איך נכנסים לחשבון הקיים, לפי כתובת הכניסה שלו. */
-export function loginOf(email: string): SoleManagerLogin {
-  if (isInternalEmail(email)) return { login: "phone", email_hint: "" };
-  if (/@privaterelay\.appleid\.com$/i.test(email)) return { login: "apple", email_hint: "" };
-  return { login: "email", email_hint: maskEmail(email) };
+/**
+ * באילו דרכים נכנסים לחשבון. רק הדרך ולא הכתובת, גם לא חלק ממנה: מספר רישיון
+ * הוא מידע ציבורי, וכל מי שמחובר/ת יכול/ה להקליד רישיון של אחר/ת.
+ */
+export function loginMethods(user: { email?: string; app_metadata?: { providers?: string[] } }): LoginMethod[] {
+  if (isInternalEmail(user.email)) return ["whatsapp"];
+  const has = user.app_metadata?.providers ?? [];
+  return (["google", "apple", "email"] as const).filter((m) => has.includes(m));
 }
 
 /** ‏null = יש מי שיאשר, או שהבדיקה נכשלה: אז הבקשה נפתחת כרגיל. */
 export async function soleManagerLogin(
   supabase: SupabaseClient,
-  card: { id: string; agency_id: string; user_id: string | null },
-): Promise<SoleManagerLogin | null> {
-  if (!card.user_id) return null;
+  card: { id: string; agency_id: string; user_id: string | null; role: string; active: boolean },
+): Promise<LoginMethod[] | null> {
+  if (!card.user_id || !card.active || card.role !== "manager") return null;
   const { data, error } = await supabase
     .from("agency_members").select("id")
     .eq("agency_id", card.agency_id).eq("role", "manager").eq("active", true)
     .not("user_id", "is", null).neq("id", card.id).limit(1);
   if (error || data.length) return null;
   const { data: found } = await supabase.auth.admin.getUserById(card.user_id);
-  return found?.user ? loginOf(found.user.email ?? "") : null;
+  return found?.user ? loginMethods(found.user) : null;
 }

@@ -2775,12 +2775,13 @@ function showOtherLogin(on){
 /* הרישיון שייך למנהל/ת היחיד/ה במשרד, ולכן אין מי שיאשר בקשה: מסבירים איך
    להיכנס לחשבון הקיים (‏sole_manager מ-join-agency). */
 const SOLE_MANAGER_LOGIN = {
-  phone: ()=> 'כניסה עם וואטסאפ, מהנייד שבכרטיס',
-  apple: ()=> 'כניסה עם Apple, באותו חשבון Apple',
-  email: hint => `כניסה עם ${hint ? `\u2068${hint}\u2069` : 'המייל שאיתו נרשמת'}, דרך Google או עם הסיסמה שבחרת`,
+  whatsapp: 'כניסה עם וואטסאפ',
+  google:   'כניסה עם Google',
+  apple:    'כניסה עם Apple',
+  email:    'כניסה עם המייל והסיסמה (או עם Google, באותו מייל)',
 };
 function soleManagerText(data){
-  const how = (SOLE_MANAGER_LOGIN[data.login] || SOLE_MANAGER_LOGIN.email)(data.email_hint);
+  const how = (data.methods || []).map(m => SOLE_MANAGER_LOGIN[m]).filter(Boolean).join(' או ') || 'את הדרך שבה נרשמת';
   return `המשרד ${data.agency_name || ''} כבר רשום, והכרטיס עם הרישיון הזה מחובר לחשבון אחר. לוחצים "כניסה בדרך אחרת" ובוחרים ${how}. אין גישה לחשבון הזה? נעזור בטלפון 054-6929991.`;
 }
 
