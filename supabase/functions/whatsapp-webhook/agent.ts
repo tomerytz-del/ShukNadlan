@@ -203,7 +203,7 @@ import {
   type OutboxItem,
 } from "./lookup_turn.ts";
 import { agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
-import { changedList, CONFIRM_ACTION_TOOL, confirmedInput, confirmedOutbox, type LiveWrites, outboxCards, savedCards, savesSomething } from "./live-actions.ts";
+import { changedList, CHECKED_BEFORE_YES, CONFIRM_ACTION_TOOL, confirmedInput, confirmedOutbox, type LiveWrites, outboxCards, savedCards, savesSomething } from "./live-actions.ts";
 import { agendaCards, clientCard, type LiveScreen, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, type ScreenCard } from "./live-screen.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
@@ -2497,6 +2497,8 @@ interface ToolContext {
   userText?: string;
   /** מה שהכלי הנוכחי מציג על המסך. ראו `screen` ב-runAgentTurn. */
   screen?: ScreenCard[];
+  /** שיחה חיה: רק הבדיקות של הכלי, בלי לכתוב (CHECKED_BEFORE_YES). הכלי חוזר רגע לפני הכתיבה הראשונה. */
+  dryRun?: boolean;
   /** תור עם רשימת כלים סגורה (מייל, קובץ): הטקסט נכתב בידי אחרים. */
   limitedTurn?: boolean;
   /** עיר ברירת המחדל של התור. נטענת פעם אחת, לא בכל כלי. */
@@ -3357,7 +3359,7 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   }
 
   // פין על המפה: בלי lat/lng הנכס לא מופיע במפה בעמוד הבית
-  if (payload.city && street && houseNumber) {
+  if (payload.city && street && houseNumber && !ctx.dryRun) {
     const coords = await geocodeForProperty(ctx, String(payload.city), street, houseNumber);
     if (coords) {
       payload.lat = coords.lat;
@@ -3400,6 +3402,7 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
     }
   }
 
+  if (ctx.dryRun) return { ok: true };
   // התמונות שהצטברו בשיחה מתחברות מיד לנכס החדש. לקיחה אטומית, לא
   // הרשימה שבזיכרון: באלבום חסרות תמונות שהגיעו במקביל.
   // הוותיקה מעל 20 דקות עוצרת את כולן. מעל יממה לא מצטרפת גם עם הדגל.
@@ -7764,7 +7767,8 @@ async function toolCreateClient(ctx: ToolContext, input: Record<string, unknown>
   const maybe = !input.force_new
     ? existing.find((c) => c.kind === "confirm")
     : undefined;
-  if (maybe) {
+  // בקול שם משפחה משותף לא עוצר (24.12.2026: "כהן" דרש אישור נוסף): הוא נאמר בסיכום, וה"כן" עליו הוא האישור
+  if (maybe && !ctx.screen) {
     return {
       ok: false,
       needs_confirm: true,
@@ -7780,6 +7784,7 @@ async function toolCreateClient(ctx: ToolContext, input: Record<string, unknown>
     };
   }
 
+  if (ctx.dryRun) return { ok: true, similar: maybe?.full_name };
   let neighborhoodDeferred = false;
   const createdSelect = "id, full_name, phone, status, " + CLIENT_CARD_FIELDS;
   let { data, error } = await ctx.supabase
@@ -7887,6 +7892,7 @@ async function toolUpdateClient(ctx: ToolContext, input: Record<string, unknown>
   const hoodErr = await attachClientNeighborhood(ctx, input, payload, existing as { cities?: string[] }, clientId);
   if (hoodErr) return { ok: false, error: hoodErr };
   if (!Object.keys(payload).length) return { ok: false, error: "לא נשלח אף שדה לעדכון." };
+  if (ctx.dryRun) return { ok: true };
   payload.updated_at = new Date().toISOString();
 
   let neighborhoodDeferred = false;
@@ -8435,6 +8441,7 @@ async function toolCreateShowcase(ctx: ToolContext, input: Record<string, unknow
     ids = (data || []).map((m: Record<string, unknown>) => String(m.property_id));
   }
   if (!ids.length) return { ok: false, error: SHOWCASE_ERRORS.no_properties };
+  if (ctx.dryRun) return { ok: true };
 
   const { data: res, error } = await ctx.supabase.rpc("agent_showcase_add_properties", {
     p_agent_id: ctx.agent.id,
@@ -11509,10 +11516,14 @@ async function toolAgendaAdd(ctx: ToolContext, input: Record<string, unknown>) {
     : row.lead_id ? externalText(ctx, leadRef?.row?.raw_name) : null;
   // רק פגישה, סיור וחתימה עם מועד: אלה היחידות שיוצא מהן אישור ללקוח/ה (clientFollowupPlan). משימה ותזכורת
   // שמקושרות לכרטיס לא שולחות כלום, ולכן אין סיבה לשאול.
+  let linked: string | undefined;
   if ((row.client_id || row.lead_id) && due && ["meeting", "showing", "signing"].includes(kind)) {
     const guard = linkGuard(linkedName, recentAgentWords(ctx.conv.history, ctx.userText || ""), input.client_confirmed);
-    if (guard) return guard;
+    // בקול השם המלא נאמר לפני ה"כן" (facts ב-gabriela-live-llm), ולכן ה"כן" הוא גם האישור לקישור
+    if (guard && !(ctx.screen && linkedName)) return guard;
+    if (guard) linked = String(linkedName);
   }
+  if (ctx.dryRun) return { ok: true, linked };
   const followup = await clientFollowupPlan(ctx, kind, row.client_id as string | null, leadRef, due ?? null,
     input.notify_client, input.lead_phone);
   if (followup.notify) row.client_notify = true;
@@ -13270,7 +13281,8 @@ export async function runAgentTurn(opts: {
           return { result: done, cards: [...home, ...savedCards(done, DEMAND_SITE_BASE), ...outboxCards(own.outbox || [])] };
         })
         : opts.writes && savesSomething(use.name, input)
-        ? await opts.writes.stage(use.name, input)
+        ? await opts.writes.stage(use.name, input, async () =>
+          CHECKED_BEFORE_YES.has(use.name) ? await runTool({ ...ctx, dryRun: true }, use.name, input) as Record<string, unknown> : { ok: true })
         : await runTool(ctx, use.name, input);
       const failed = !!result && typeof result === "object" &&
         ((result as { ok?: boolean }).ok === false || typeof (result as { error?: unknown }).error === "string");

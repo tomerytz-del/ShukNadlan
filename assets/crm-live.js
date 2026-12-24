@@ -16,6 +16,8 @@
      שמתחברים. פתיחה חוזרת: קודם סוגרים הכול, ורק אז פותחים.
    * **את הקול שולחים אנחנו ולא ה-SDK** (uplink). בארבע שיחות מאנדרואיד (24.12.2026) המד שלנו שמע
      דיבור חזק, וה-SDK שמע אפס גם כשקיבל את הקול מהמד. הוא נשאר גיבוי: שולח רק כשאנחנו לא.
+   * **המיקרופון יכול להילקח באמצע** (שיחת טלפון, אפליקציה אחרת), ולא תמיד באירוע. watchMic בודק כל שנייה,
+     הבאנר אומר "בהשהיה", והוא נפתח שוב לבד. ElevenLabs מנתקת אחרי 30 שניות של שקט: אז "להמשיך את השיחה".
    * **המיקרופון לפני start.** בקשה לשרת לפני האישור הייתה פותחת שיחה וסופרת
      דקות למי שלחץ/ה "חסימה".
    * **ה-worklets מ-/vendor/ ובאותה גרסה של ה-SDK.** ה-CSP חוסם blob: ו-data:,
@@ -116,6 +118,10 @@
     float();
     if (focused) focused.focus({ preventScroll: true });
   }
+  function clearItems(){
+    $('lvItems').innerHTML = '';
+    $('lvBox').hidden = $('lvBox').open = true;
+  }
   function float(){
     const c = $('liveCard');
     document.documentElement.classList.toggle('lv-float', !c.hidden && c.parentNode === document.body);
@@ -127,7 +133,7 @@
     $('homeLive').hidden = gate !== 'on';
     if (!c || c.hidden) return;
     c.hidden = true;
-    $('lvItems').innerHTML = '';   // שמות של לקוחות לא נשארים בדף אחרי יציאה
+    clearItems();   // שמות של לקוחות לא נשארים בדף אחרי יציאה
     $('homeLiveSlot').style.minHeight = '';
     float();
     if (opener && opener.isConnected) opener.focus({ preventScroll: true });
@@ -147,7 +153,7 @@
     if (!act) return;
     if (act.dataset.lv === 'end') finish('user');
     else if (act.dataset.lv === 'mute') toggleMute();
-    else if (act.dataset.lv === 'again') start();
+    else if (act.dataset.lv === 'again') start(call.resumeId);
     else if (act.dataset.lv === 'close') dismiss();
     else if (act.dataset.lv === 'wa'){ dismiss(); openGabrielaChat(); }
   }
@@ -158,14 +164,16 @@
   const announce = text => { $('lvLive').textContent = text; };
   function paintState(){
     const c = $('liveCard');
-    c.dataset.state = call.state;
-    if (call.muted) say('המיקרופון מושתק', '');
+    c.dataset.state = call.paused ? 'paused' : call.state;
+    if (call.paused) say('השיחה בהשהיה', 'המיקרופון תפוס או מושתק. ממשיכים כשהוא חוזר.');
+    else if (call.muted) say('המיקרופון מושתק', '');
     else if (call.mic === 'silent' && call.state === 'listening') say('לא שומעת אותך', 'לא נקלט קול מהמיקרופון. כדאי לסיים ולהתחיל שוב.');
     else say(...STATE[call.state]);
   }
   function setState(name){
     if (!active() || call.state === name) return;
     call.state = name;
+    call.stateAt = Date.now();
     paintState();
   }
   function endView(title, sub, retry){
@@ -203,14 +211,16 @@
     return sdkP;
   }
 
-  async function start(){
-    const me = call = { state: '', over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], asr: 0, sentAt: 0, tracks: [], stream: null, reopening: null, reported: false, meter: null, healing: false, saved: new Set(), heals: 0, healAt: 6, vol: 0, timer: 0, items: '', loading: false, again: false, opened: '', headers: null };
+  // הטקסט זהה ל-RESUME_TEXT בשרת (speech.ts), והבדיקה משווה ביניהם
+  const RESUME_TEXT = 'ממשיכים מאיפה שהפסקנו';
+  async function start(resume){
+    const me = call = { resumeId: resume, state: '', stateAt: 0, asks: false, paused: false, taken: false, hides: 0, quietFor: 0, triedAt: 0, over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], asr: 0, sentAt: 0, sdkAt: 0, tracks: [], stream: null, reopening: null, reported: false, meter: null, healing: false, saved: new Set(), heals: 0, healAt: 6, vol: 0, timer: 0, items: '', loading: false, again: false, said: 0, hushed: false, probing: false, opened: '', headers: null };
     $('homeLive').hidden = true;
     $('liveCard').hidden = $('lvEnd').hidden = false;
-    $('lvClose').hidden = $('lvMute').hidden = $('lvActs').hidden = $('lvBox').hidden = true;
+    $('lvClose').hidden = $('lvMute').hidden = $('lvActs').hidden = true;
     $('lvMute').setAttribute('aria-pressed', 'false');
-    $('lvBox').open = true;
-    $('lvItems').innerHTML = $('lvTime').textContent = '';
+    $('lvTime').textContent = '';
+    if (!resume) clearItems();   // בהמשך של שיחה הכרטיסים נשארים
     $('lvTime').classList.remove('is-last');
     float();
     setState('connecting');
@@ -229,7 +239,7 @@
         if (session) me.headers = edgeHeaders(session);
         lib = await sdk();
         if (me.over) return { ok: false };
-        const r = await api({ action: 'start' });
+        const r = await api({ action: 'start', ...(resume ? { resume } : {}) });
         if (r.ok) me.id = r.data.call_id;
         return r;
       } catch(_){ return { ok: false }; }
@@ -242,6 +252,8 @@
     if (!awake){ me.mic = 'dead'; report(me, 'connect_failed'); fail(me, 'mic_dead'); return; }
 
     me.limit = r.data.limit_seconds;
+    const resumed = r.data.resumed === true;
+    if (resume && !resumed) clearItems();   // עבר יותר מדי זמן: שיחה חדשה
     try {
       const conv = await lib.Conversation.startSession({
         signedUrl: r.data.signed_url,
@@ -255,9 +267,12 @@
           // התשובה מתחילה להישמע לפני שהכרטיסים נשמרו, ובלי בדיקה נוספת הם חיכו לסוף הדיבור
           if (mode === 'speaking'){ clearTimeout(me.recheck); me.recheck = setTimeout(() => { if (call === me && !me.over) loadItems(me); }, 1200); }
         },
-        onMessage: ({ role, source }) => {
+        onMessage: ({ role, source, message }) => {
           if (call !== me || me.over) return;
-          if ((role || source) === 'user'){ me.asr++; setState('thinking'); }
+          if ((role || source) === 'user'){ if (message !== RESUME_TEXT) me.asr++; setState('thinking'); return; }
+          me.asks = /\?/.test(message || '');
+          me.stateAt = Date.now();
+          if (++me.said === 2) unhush(me);   // הראשונה היא ברכת הפתיחה
         },
         onDisconnect: () => { if (!me.over) finish('disconnected', me); },
         onError: msg => console.warn('live call', msg),
@@ -265,6 +280,14 @@
       if (me.over){ conv.endSession(); return; }
       me.conv = conv;
       uplink(me);
+      if (resumed){
+        // במקום "היי, מה לבדוק?" היא אומרת איפה עצרנו. הברכה מושתקת עד התשובה הזו
+        me.hushed = true;
+        volume(me);
+        conv.sendUserMessage(RESUME_TEXT);
+        loadItems(me);
+        setTimeout(() => unhush(me), 8000);
+      }
     } catch(err){
       console.warn('live call failed', err);
       if (!me.over){ report(me, 'connect_failed'); fail(me, 'live_connect_failed'); }
@@ -278,6 +301,15 @@
     me.timer = setInterval(() => tick(me), 1000);
     tick(me);
     draw(me);
+  }
+
+  /* בזמן שיחת טלפון שמכסה את הדף, ובברכה של שיחה שממשיכה, לא שומעים אותה. מיקרופון שהושתק באוזניות
+     נראה אותו דבר, ולכן כשהדף גלוי היא ממשיכה להישמע */
+  const volume = me => { try { me.conv.setVolume({ volume: me.hushed || (me.paused && document.hidden) ? 0 : 1 }); } catch(_){} };
+  function unhush(me){
+    if (!me.hushed || me.over) return;
+    me.hushed = false;
+    volume(me);
   }
 
   /* ---------- המיקרופון ---------- */
@@ -298,10 +330,13 @@
     if (me.meter && me.meter.src){ me.meter.src.disconnect(); me.meter.src = null; }   // הפתיחה הבאה יכולה להיכשל
     if (me.over) closeMeter(me);
   }
-  async function reopenMic(me, audio){
-    freeMic(me);
-    await wait(300);
-    if (!me.over) await openMic(me, audio);
+  function reopenMic(me, audio){
+    const p = me.reopening = (async () => {
+      freeMic(me);
+      await wait(300);
+      if (!me.over) await openMic(me, audio);
+    })().finally(() => { if (me.reopening === p) me.reopening = null; });
+    return p;
   }
   /* בקשה של ה-SDK למיקרופון (voiceIsolation, או audio: true בזמן החיבור) מקבלת עותק של שלנו.
      פעם אחת ולתמיד, ולא מסביב לכל קריאה: ה-SDK פותח אותו מעצמו גם כשהרשאה משתנה באמצע. */
@@ -318,8 +353,7 @@
       // ההרשאה בוטלה ואושרה באמצע: העותק של מיקרופון שנסגר סגור גם הוא
       // שתי בקשות יחד מחכות לאותה פתיחה
       const track = me.stream && me.stream.getAudioTracks()[0];
-      if (!track || track.readyState !== 'live') me.reopening = me.reopening || reopenMic(me, SPEECH).finally(() => { me.reopening = null; });
-      await me.reopening;
+      if (!track || track.readyState !== 'live') await (me.reopening || reopenMic(me, SPEECH));
       if (!me.stream) throw new DOMException('closed', 'AbortError');
       const copy = me.stream.clone();
       me.tracks.push(...copy.getTracks());
@@ -338,6 +372,7 @@
         const p = buf.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
         m.peak = Math.max(m.peak, p);
         m.level = p;
+        me.quietFor = p > 1e-5 ? 0 : me.quietFor + (me.state === 'speaking' ? 0 : 50);   // פתיחה מחדש כשהיא מדברת הייתה קוטעת אותה
         if (p > .02 && !me.muted && me.state !== 'speaking'){ m.loud += 50; m.quiet = 0; }
         else if ((m.quiet += 50) > 150) m.loud = 0;   // הפסקה בין הברות אינה שקט; נקישות נפרדות אינן דיבור
       }, 50);
@@ -365,11 +400,11 @@
       if (me.over || me.meter !== m) return;
       const node = m.node = new AudioWorkletNode(m.ctx, 'live-mic', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit', processorOptions: { rate: format.sampleRate } });
       const send = link.sendMessage.bind(link);
-      link.sendMessage = msg => { if (!msg.user_audio_chunk || !flowing(me)) send(msg); };
+      link.sendMessage = msg => { if (msg.user_audio_chunk){ if (flowing(me)) return; me.sdkAt = Date.now(); } send(msg); };
       node.port.onmessage = ({ data }) => {
         if (me.over) return;
         me.sentAt = Date.now();
-        if (me.muted) data.fill(0);
+        if (me.muted || me.probing) data.fill(0);
         try { send({ user_audio_chunk: btoa(String.fromCharCode(...new Uint8Array(data.buffer))) }); } catch(_){}   // נותק: onDisconnect מטפל
       };
       m.an.connect(node);   // על ה-analyser ולא על המקור: פתיחה חוזרת מחליפה את המקור
@@ -382,10 +417,11 @@
     clearInterval(m.timer);
     m.ctx.close().catch(() => {});
   }
+  const note = (me, text) => { if (me.heard.length < 14) me.heard.push(text); };   // השרת חותך את השורה, והסוף שלה חשוב
   /* רושם את השיא בדציבלים: דיבור הוא בערך 30- ומעלה, רחש של מכשיר 60- ומטה. */
   function noteLevel(me, name){
     const m = me.meter;
-    me.heard.push(name + '=' + (!m || m.ctx.state !== 'running' ? 'unknown' : m.peak ? Math.round(20 * Math.log10(m.peak)) : 'zero'));
+    note(me, name + '=' + (!m || m.ctx.state !== 'running' ? 'unknown' : m.peak ? Math.round(20 * Math.log10(m.peak)) : 'zero'));
     if (m) m.peak = m.loud = 0;
   }
   /* מיקרופון חי אינו נותן אפסים מוחלטים, גם בחדר שקט. ‏null: הדפדפן לא נתן לבדוק. */
@@ -403,15 +439,62 @@
   }
   /* האם יש קול לפני שמתחברים (ולפני שמשלמים). הפתיחה השנייה בלי עיבוד: סינון רעשים יכול
      לאפס חדר שקט, ומיקרופון גולמי שנותן אפסים הוא מת. */
-  async function wakeMic(me){
+  async function wakeMic(me, again){
     if (await noteMic(me, 'open', 1200) !== false) return true;
     if (me.over) return false;
-    say('בודקת את המיקרופון', '');
-    await reopenMic(me, RAW);
-    const raw = await noteMic(me, 'raw', 1200);
-    await reopenMic(me, SPEECH);
-    const again = noteMic(me, 'again', 1200);
-    return raw !== false || await again !== false;   // הגולמי חי: לא מחכים לבדיקה השלישית
+    if (!again) say('בודקת את המיקרופון', '');
+    me.probing = true;   // בלי ביטול הד: באמצע שיחה היא הייתה שומעת את עצמה
+    let raw;
+    try {
+      await reopenMic(me, RAW);
+      raw = await noteMic(me, 'raw', 1200);
+      await reopenMic(me, SPEECH);
+    } finally { me.probing = false; }
+    const last = noteMic(me, 'again', 1200);
+    return raw !== false || await last !== false;   // הגולמי חי: לא מחכים לבדיקה השלישית
+  }
+  /* למה המיקרופון לא מעביר קול עכשיו. ‏zero: אפסים מוחלטים, כמו שאנדרואיד נותן לדפדפן בזמן שיחת טלפון. */
+  function micGone(me){
+    const t = me.stream && me.stream.getAudioTracks()[0], m = me.meter;
+    return !t || t.readyState === 'ended' ? 'ended' : t.muted ? 'muted' : m && m.ctx.state !== 'running' ? 'ctx' : me.quietFor >= 5000 ? 'zero' : '';
+  }
+  function pause(me, on){
+    if (me.paused === on || me.over) return;
+    me.paused = on;
+    volume(me);
+    paintState();
+    announce(on ? 'השיחה בהשהיה' : 'השיחה ממשיכה');
+  }
+  /* רץ מ-tick. רק אחרי שהמיקרופון כבר עבד: לפני זה checkMic מטפל. */
+  async function watchMic(me){
+    if (me.taken || me.healing || me.mic !== 'ok') return;
+    const why = micGone(me);
+    if (!why) return;
+    me.taken = true;
+    note(me, 'lost=' + why);
+    const from = Date.now();
+    let reopened = false;
+    while (!me.over){
+      if (why === 'zero' ? me.quietFor === 0 : !micGone(me)) break;   // חזר לבד
+      // אפסים יכולים להיות גם חדר שקט עם סינון רעשים: "בהשהיה" רק אם גם פתיחה מחדש לא עזרה. כשהדף מוסתר
+      // אי אפשר לפתוח, וזו כנראה שיחת טלפון שמכסה אותו
+      if (why !== 'zero' || document.hidden) pause(me, true);
+      if (!document.hidden && Date.now() - me.triedAt > 4000){   // ברקע הפתיחה נכשלת
+        reopened = true;
+        if (me.meter) me.meter.ctx.resume().catch(() => {});
+        const ok = await (me.meter && me.stream ? wakeMic(me, true) : reopenMic(me, SPEECH).then(() => true)).catch(() => false);
+        me.triedAt = Date.now();
+        if (ok && !['ended', 'muted', 'ctx'].includes(micGone(me))) break;
+        pause(me, true);
+      }
+      await wait(500);
+    }
+    if (me.over) return;
+    me.quietFor = -Infinity;   // חדר שקט: לא פותחים שוב עד שנשמע משהו
+    note(me, 'back=' + Math.round((Date.now() - from) / 1000));
+    pause(me, false);
+    me.taken = false;
+    if (reopened) me.conv.changeInputDevice({ format: 'pcm', sampleRate: 16000 }).catch(err => console.warn('live mic', err));
   }
   const KINDS = [
     ['bluetooth', /bluetooth|airpod|buds|בלוטות/i],
@@ -428,7 +511,7 @@
   }
   function micInfo(me){
     const t = me.stream && me.stream.getAudioTracks()[0];
-    return ['kind=' + micKind(me), 'os=' + (IS_ANDROID ? 'android' : /iphone|ipad/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'ios' : 'desktop'), ...(t && t.muted ? ['muted=1'] : []), ...me.heard, 'up=' + (me.sentAt ? 1 : 0), 'vol=' + Math.round(me.vol * 1000), 'asr=' + me.asr].join(' ');
+    return ['kind=' + micKind(me), 'os=' + (IS_ANDROID ? 'android' : /iphone|ipad/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'ios' : 'desktop'), ...(t && t.muted ? ['muted=1'] : []), ...me.heard, 'up=' + (me.sentAt ? 1 : 0), 'vol=' + Math.round(me.vol * 1000), 'hid=' + me.hides, 'asr=' + me.asr].join(' ');
   }
 
   const FAIL = {
@@ -447,13 +530,24 @@
 
   function tick(me){
     if (me.over) return;
-    const left = me.limit - Math.floor((Date.now() - me.t0) / 1000);
-    if (left <= 0){ finish('limit', me); return; }
+    const now = Date.now(), sent = Math.max(me.sentAt, me.sdkAt), silent = sent ? now - sent : 0;
+    // הדף ישן ברקע: ElevenLabs כבר ניתקה על שקט, וההודעה על כך לא תמיד מגיעה
+    if (silent > 40000){ finish('disconnected', me); return; }
+    const left = me.limit - Math.floor((now - me.t0) / 1000);
+    if (left <= 0){
+      // לא מנתקים באמצע תשובה, או כשהיא מחכה ל"כן"
+      const busy = me.state !== 'listening' || (me.asks && now - me.stateAt < 8000);
+      if (silent > 5000) finish('disconnected', me);
+      else if (left <= -25 || me.paused || !busy) finish('limit', me);
+      else $('lvTime').textContent = 'הזמן נגמר';
+      return;
+    }
     const text = left <= 60 ? 'נשארו ' + fmtClock(left) : fmtClock(me.limit - left);
     $('lvTime').textContent = text;
     $('lvTime').classList.toggle('is-last', left <= 60);
     if (left === 60) announce('נשארה דקה לשיחה');
     checkMic(me, me.limit - left);
+    watchMic(me);
   }
 
   /* לא נשמע כלום מתחילת השיחה: קודם מיקרופון הדיבורית במפורש (לא כשמחוברות אוזניות: הקול שלה היה
@@ -504,7 +598,7 @@
       me.vol = Math.max(me.vol, heard);
       // משפט שתומלל הוא הוכחה. מהמד שלנו צריך דיבור רצוף, ולא נקישה על הטלפון או הד של גבריאלה. הסולם של ה-SDK אחר
       if (me.mic !== 'ok' && (me.asr || (ours ? me.meter.loud >= 300 : heard > .01))){
-        if (me.mic) me.heard.push('fixed=' + me.heals);
+        if (me.mic) note(me, 'fixed=' + me.heals);
         me.mic = 'ok';
         paintState();
       }
@@ -592,6 +686,9 @@
     if (call !== me) return;
     const time = me.t0 ? fmtClock(Math.round((Date.now() - me.t0) / 1000)) : '';
     // בלי תוצאות על המסך אין מה להשאיר: הבאנר חוזר להיות כפתור
+    // נותק בלי שביקשו: ממשיכים מאותו מקום. לא נאמר בה דבר? אז מהשיחה שהיא עצמה המשיכה
+    me.resumeId = reason !== 'disconnected' ? '' : me.asr ? me.id : me.resumeId;
+    if (me.resumeId){ endView('השיחה נעצרה', 'אפשר להמשיך מאותו מקום.', 'להמשיך את השיחה'); return; }
     if (reason === 'user' && !me.items){ dismiss(); if (time) showToast('השיחה הסתיימה (' + time + ')'); return; }
     endView('השיחה הסתיימה', reason === 'limit' ? 'הגענו לסוף הזמן. אפשר להמשיך עם גבריאלה בוואטסאפ.' : time && 'משך השיחה ' + time, reason === 'limit' ? null : 'שיחה חדשה');
   }
@@ -603,6 +700,12 @@
     finish('user');
     gate = 'unknown';
     dismiss();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!active() || !call.t0) return;
+    volume(call);
+    if (document.hidden) call.hides++;
+    else { call.triedAt = 0; tick(call); }   // חזרו: לא מחכים לשנייה הבאה
   });
   window.addEventListener('pagehide', () => { if (active()) finish('page_closed'); });
   window.addEventListener('beforeunload', e => { if (active() && call.conv) e.preventDefault(); });

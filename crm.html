@@ -6209,7 +6209,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   #lvTime:not(:empty)+#lvSub:not(:empty)::before{content:"· "}
   #lvTime.is-last{color:#9A5B00;font-weight:700}
   .lv-card .lv-wave i{transition:transform .08s linear}
-  .lv-card[data-state=connecting] .lv-wave,.lv-card[data-state=over] .lv-wave{filter:grayscale(1);opacity:.45}
+  .lv-card:is([data-state=connecting],[data-state=paused]) .lv-wave,.lv-card[data-state=over] .lv-wave{filter:grayscale(1);opacity:.45}
   [data-state=thinking] .lv-wave{animation:lvThink 1.4s ease-in-out infinite}
   @keyframes lvThink{50%{opacity:.45;transform:scale(.94)}}
   .lv-mute,.lv-end{flex-shrink:0;min-height:48px;border-radius:999px;font:inherit;font-weight:800;cursor:pointer}

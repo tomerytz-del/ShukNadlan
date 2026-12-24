@@ -43,10 +43,17 @@ const ASKS_BY_BUTTON: ReadonlySet<string> = new Set(["create_property", "update_
 export const savesSomething = (tool: string, input: Record<string, unknown>) =>
   LIVE_WRITES.has(tool) && !(tool === "set_share_level" && !input.level) && !(tool === "whatsapp_alerts" && input.action === "get");
 
+/**
+ * כלים שיודעים לבדוק בלי לכתוב (dryRun ב-agent.ts). עיר חסרה או כפילות נאמרות לפני "לשמור?" ולא אחרי ה"כן":
+ * ב-24.12.2026 לקוח אחד נשמר רק בניסיון החמישי. **כלי שנכנס לכאן חייב לעצור ב-dryRun לפני הכתיבה הראשונה**
+ * (gabriela_live_test בודק), אחרת הוא שומר בלי אישור.
+ */
+export const CHECKED_BEFORE_YES: ReadonlySet<string> = new Set(["create_property", "create_client", "update_client", "create_showcase", "agenda_add"]);
+
 /** ‏`cards`: מה שנשמר וקישורים לשליחה. עולים למסך גם כשהתשובה נקטעה. */
 export type LiveDone = { result: Record<string, unknown>; cards: ScreenCard[] };
 export type LiveWrites = {
-  stage(tool: string, input: Record<string, unknown>): Promise<Record<string, unknown>>;
+  stage(tool: string, input: Record<string, unknown>, check?: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>>;
   confirm(run: (tool: string, input: Record<string, unknown>) => Promise<LiveDone>): Promise<Record<string, unknown>>;
 };
 
