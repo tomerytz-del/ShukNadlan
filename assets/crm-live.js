@@ -268,6 +268,7 @@
       return;
     }
     me.t0 = Date.now();
+    if (me.meter) me.meter.peak = me.meter.loud = 0;   // מה שנאמר בזמן החיבור ה-SDK לא יכול היה לשמוע
     $('lvMute').hidden = false;
     if (me.state === 'connecting') setState('listening');
     announce('השיחה התחילה');
@@ -332,7 +333,7 @@
         an.getFloatTimeDomainData(buf);
         const p = buf.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
         m.peak = Math.max(m.peak, p);
-        if (p > .03) m.loud += 50;
+        if (p > .03 && !me.muted) m.loud += 50;
       }, 50);
     } catch(_){ me.meter = null; }   // תקלה במד אינה מיקרופון מת
   }
@@ -340,9 +341,11 @@
     const m = me.meter;
     if (!m || me.over) return;
     if (m.src) m.src.disconnect();
-    m.src = m.ctx.createMediaStreamSource(me.stream);
-    m.src.connect(m.an);
-    m.peak = m.loud = 0;
+    try {
+      m.src = m.ctx.createMediaStreamSource(me.stream);
+      m.src.connect(m.an);
+      m.peak = m.loud = 0;
+    } catch(_){ closeMeter(me); }   // Firefox זורק על קצב דגימה שונה. השיחה עצמה תקינה
   }
   function closeMeter(me){
     const m = me.meter;
@@ -389,12 +392,15 @@
     ['speakerphone', /speaker|רמקול|דיבורית/i],
     ['default', /default|ברירת/i],
   ];
-  function micInfo(me){
+  function micKind(me){
     const t = me.stream && me.stream.getAudioTracks()[0];
     const label = t ? t.label : '';
     // השם מגיע בשפת המכשיר. ‏earpiece לפני headset: "Headset earpiece" באנדרואיד הוא הטלפון עצמו
-    const kind = !t ? 'none' : !label ? 'unnamed' : (KINDS.find(([, re]) => re.test(label)) || [/[א-ת]/.test(label) ? 'other-he' : 'other'])[0];
-    return ['kind=' + kind, 'os=' + (IS_ANDROID ? 'android' : /iphone|ipad/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'ios' : 'desktop'), ...(t && t.muted ? ['muted=1'] : []), ...me.heard, 'sdk=' + Math.round(me.vol * 1000)].join(' ');
+    return !t ? 'none' : !label ? 'unnamed' : (KINDS.find(([, re]) => re.test(label)) || [/[א-ת]/.test(label) ? 'other-he' : 'other'])[0];
+  }
+  function micInfo(me){
+    const t = me.stream && me.stream.getAudioTracks()[0];
+    return ['kind=' + micKind(me), 'os=' + (IS_ANDROID ? 'android' : /iphone|ipad/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'ios' : 'desktop'), ...(t && t.muted ? ['muted=1'] : []), ...me.heard, 'sdk=' + Math.round(me.vol * 1000)].join(' ');
   }
 
   const FAIL = {
@@ -423,15 +429,18 @@
   }
 
   /* ה-SDK לא שמע כלום מתחילת השיחה. אצלנו נשמע דיבור: הבעיה בצד שלו, והוא מקבל את הקול דרך המד
-     שלנו. גם אצלנו שקט: קודם מיקרופון הדיבורית במפורש, ואז בלי סינון רעשים. מי שפשוט שותק/ת
+     שלנו. גם אצלנו שקט: קודם מיקרופון הדיבורית במפורש (לא כשמחוברות
+     אוזניות: הקול שלה היה עובר לרמקול), ואז בלי סינון רעשים. מי שפשוט שותק/ת
      רואה את ההודעה עד המילה הראשונה. */
   function checkMic(me, secs){
-    if (me.mic === 'ok' || me.muted) return;
-    if (!me.healing){
-      if (!me.bridge && me.meter && me.meter.loud >= 500) heal(me, 'bridge', secs);
-      else if (secs >= me.healAt && me.heals < 2) heal(me, me.heals ? 'plain' : 'speaker', secs);
+    if (me.mic === 'ok' || me.muted || document.hidden) return;   // בלשונית מוסתרת draw לא רץ, ו-ok לא היה מגיע
+    const m = me.meter;
+    if (!me.healing && secs >= 2){
+      if (!me.bridge && m && m.loud >= 500) heal(me, 'bridge', secs);
+      // חדר שקט אינו מיקרופון חלש: מחליפים מיד רק כשגם רחש כמעט אין
+      else if (secs >= me.healAt && me.heals < 2 && (!m || m.peak < .003 || secs >= 12)) heal(me, me.heals || micKind(me) !== 'default' ? 'plain' : 'speaker', secs);
     }
-    if (me.mic === 'retry' && secs >= 12){
+    if (me.mic !== 'silent' && secs >= 12){
       me.mic = 'silent';
       paintState();
       if (me.state === 'listening') announce($('lvState').textContent + '. ' + $('lvSub').textContent);
@@ -452,6 +461,7 @@
         me.heals++;
         const id = how === 'speaker' && await speakerphone();
         const audio = id ? { ...SPEECH, deviceId: { exact: id } } : { ...SPEECH, noiseSuppression: false };
+        if (me.mic === 'ok' || me.over){ me.healing = false; return; }   // התחילו לדבר בינתיים: לא קוטעים
         await reopenMic(me, audio).catch(() => reopenMic(me, SPEECH));
       }
       if (!me.over) await me.conv.changeInputDevice({ format: 'pcm', sampleRate: 16000 });
@@ -492,6 +502,7 @@
     if (!active() || !call.conv) return;
     call.muted = !call.muted;
     call.conv.setMicMuted(call.muted);
+    if (call.meter) call.meter.peak = call.meter.loud = 0;
     $('lvMute').setAttribute('aria-pressed', String(call.muted));
     paintState();
   }
