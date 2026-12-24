@@ -22,8 +22,10 @@ export function loginEmail(user: Pick<LoginUser, "email">): string | null {
 /** המייל שהוקלד ב-checkout.html: יעד החשבונית בלבד, אף פעם לא contact_email של מנוי. */
 export function formEmail(body: unknown): string | null {
   const v = (body as { client_email?: unknown } | null)?.client_email;
-  const email = typeof v === "string" ? v.trim().toLowerCase() : "";
-  return email.length <= 254 && /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>".]{2,}$/.test(email)
+  // סימני כיוון ורוחב אפס מגיעים בהדבקה מטקסט עברי, ו-trim אינו מסיר אותם
+  const email = typeof v === "string"
+    ? v.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "").trim().toLowerCase() : "";
+  return email.length <= 254 && /^[\w%+'-]+(\.[\w%+'-]+)*@([a-z0-9-]+\.)+[a-z][a-z0-9-]+$/.test(email)
     ? loginEmail({ email }) : null;
 }
 

@@ -124,7 +124,8 @@ check("join-agency: בקשת שיוך לפי רישיון - לא לחשבון ב
   /if \(action === "claim"\) \{[\s\S]{0,400}if \(!userEmail\) return json\(\{ error: "email_required" \}/.test(ja));
 const mo = readFileSync("supabase/functions/_shared/morning.ts", "utf8");
 check("חשבונית: שירות החשבוניות לא מקבל כתובת פנימית (שני המקומות)",
-  /const emails = \[\.\.\.new Set\(\[\s+req\.clientEmail,\s+req\.saveCard && SAVE_CARD_FIELDS \? req\.renewEmail : null,\s+\]\.filter\(invoiceEmail\)\)\];/.test(mo) &&
+  mo.includes("const invoiceTo = req.saveCard && SAVE_CARD_FIELDS && req.renewEmail ? req.renewEmail : req.clientEmail;") &&
+  mo.includes("invoiceEmail(invoiceTo) ? { emails: [invoiceTo] }") &&
   (mo.match(/invoiceEmail\(req\.clientEmail\) \? \{ emails/g) || []).length === 1 &&
   !/req\.clientEmail \? \{ emails/.test(mo) && /!isInternalEmail\(email\)/.test(mo));
 check("סירוב: אותו נוסח לכל כשל, והוא אומר איך מנהלים נכנסים",
@@ -188,10 +189,16 @@ check("האתר: כל קוד שגיאה של account-email מקבל שורה ב-
   check("invoiceEmailFor: לעולם לא הכתובת הפנימית", await invoiceEmailFor(dbWith(phone.email), phone) === null);
   check("loginEmail: מייל אמיתי, או null לכתובת פנימית",
     loginEmail({ email: "real@x.co" }) === "real@x.co" && loginEmail(phone) === null && loginEmail({}) === null);
+  const rule = String.raw`/^[\w%+'-]+(\.[\w%+'-]+)*@([a-z0-9-]+\.)+[a-z][a-z0-9-]+$/`;
+  check("formEmail: אותו כלל בטופס ובשרת",
+    readFileSync(new URL("../checkout.html", import.meta.url), "utf8").includes(`${rule}i.test(email)`) &&
+    readFileSync(new URL("../supabase/functions/_shared/contact-email.ts", import.meta.url), "utf8").includes(`${rule}.test(email)`));
   check("formEmail: מה שהוקלד, מנורמל",
     formEmail({ client_email: " Books@Firma.co.il " }) === "books@firma.co.il");
+  check("formEmail: סימני כיוון מהדבקה מוסרים",
+    formEmail({ client_email: "\u200fa.b+x@mail.firma.co.il\u200e" }) === "a.b+x@mail.firma.co.il");
   check("formEmail: ריק, פגום, כמה כתובות או כתובת פנימית - null",
-    [undefined, null, {}, { client_email: 5 }, { client_email: "" }, { client_email: "a@b" }, { client_email: "a@b.co,c@d.co" },
+    [undefined, null, {}, { client_email: 5 }, { client_email: "" }, { client_email: "a@b" }, { client_email: "a@b..co" }, { client_email: "a..b@c.co" }, { client_email: "דנה@b.co" }, { client_email: "a@b.co,c@d.co" },
       { client_email: "a@b.co c@d.co" }, { client_email: `${"a".repeat(260)}@b.co` }, { client_email: phone.email }]
       .every((b) => formEmail(b) === null));
   for (const [f, n] of [["wallet-topup", 1], ["subscription-purchase", 1], ["project-manage", 2]] as [string, number][]) {

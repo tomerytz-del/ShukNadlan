@@ -149,8 +149,9 @@ Deno.serve(async (req: Request) => {
   // בלי מייל כניסה (חשבון שנפתח עם וואטסאפ): כתובת החיוב שבכרטיסיית בעל/ת המקצוע
   let clientEmail = loginEmail(userData.user);
   if (!clientEmail && account.card_id) {
-    const { data: card } = await supabase
+    const { data: card, error: cardErr } = await supabase
       .from("ad_placements").select("contact_email").eq("id", account.card_id).maybeSingle();
+    if (cardErr) console.error("lawyer-lead-checkout: billing email lookup failed", account.id, cardErr.message);
     clientEmail = card?.contact_email ?? null;
   }
 

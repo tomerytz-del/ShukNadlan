@@ -642,7 +642,9 @@ document.getElementById('checkoutForm').addEventListener('submit', async (e)=>{
   if (isSub) await subQuoteP;        /* המחיר שנראה הוא מחיר השרת לפני שממשיכים */
   const first = firstEl.value.trim();
   const last  = lastEl.value.trim();
-  const email = emailEl.value.trim();
+  /* סימני כיוון בלתי נראים מהדבקה מוסרים, ואותו כלל כמו formEmail בשרת: כתובת שהוא
+     היה דוחה הייתה נופלת שם בשקט למייל הכניסה */
+  const email = emailEl.value.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').trim();
   const name  = (first + ' ' + last).trim();
   const phone = fullPhone();
 
@@ -651,7 +653,7 @@ document.getElementById('checkoutForm').addEventListener('submit', async (e)=>{
     fail('נא למלא שם פרטי, שם משפחה, אימייל וטלפון.');
     return;
   }
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)){
+  if (!/^[\w%+'-]+(\.[\w%+'-]+)*@([a-z0-9-]+\.)+[a-z][a-z0-9-]+$/i.test(email)){
     fail('כתובת האימייל אינה תקינה. החשבונית נשלחת אליה.');
     return;
   }

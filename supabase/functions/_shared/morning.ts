@@ -189,8 +189,8 @@ export type PaymentFormRequest = {
   notifyUrl: string;
   /** מזהה הטעינה שלנו. חוזר אלינו ב-webhook וקושר את התשלום לשורה במסד. */
   reference: string;
-  /** המייל ש-billing-renew יחפש לפיו את הכרטיס השמור. נוסף למסמך כשהכרטיס נשמר
-   *  והחשבונית הולכת לכתובת אחרת, אחרת החידוש לא היה מוצא את הכרטיס. */
+  /** המייל ש-billing-renew יחפש לפיו את הכרטיס השמור. כשהכרטיס נשמר הוא **היחיד** על
+   *  המסמך: כתובת אחרת שהוקלדה הייתה קושרת את הכרטיס הזה לחידוש של בעל/ת הכתובת. */
   renewEmail?: string | null;
   /** לבקש ממורנינג לשמור את הכרטיס לחיוב חודשי. ראו SAVE_CARD_FIELDS. */
   saveCard?: boolean;
@@ -211,7 +211,7 @@ export type PaymentFormResult =
 // מ-display_name של הפרופיל, שהוא כינוי תצוגה ועשוי להיות "משרד כהן" או שם
 // פרטי בלבד.
 //
-// **אלה השדות היחידים שמותר להם להגיע מהדפדפן.** הסכום, המסלול והזכאות
+// **אלה, והמייל לחשבונית (formEmail ב-contact-email.ts), השדות היחידים שמותר להם להגיע מהדפדפן.** הסכום, המסלול והזכאות
 // נקבעים בשרת בלבד ולעולם לא מגוף הבקשה — ההפרדה הזו היא מה שמונע מטופס
 // לקבוע כמה נגבה.
 //
@@ -283,10 +283,7 @@ export async function createPaymentForm(req: PaymentFormRequest): Promise<Paymen
   // בונוס: שליחת `amount` ו-`income[].price` יחד היא בדיוק המצב שטבלת
   // השגיאות מכנה `2422 — חוסר התאמה בין סכום התקבולים לסכום התשלומים`.
   // ---------------------------------------------------------------------
-  const emails = [...new Set([
-    req.clientEmail,
-    req.saveCard && SAVE_CARD_FIELDS ? req.renewEmail : null,
-  ].filter(invoiceEmail))];
+  const invoiceTo = req.saveCard && SAVE_CARD_FIELDS && req.renewEmail ? req.renewEmail : req.clientEmail;
   const buildPayload = (withClientExtras: boolean): Record<string, unknown> => ({
     description: req.description,
     type: 320,
@@ -298,7 +295,7 @@ export async function createPaymentForm(req: PaymentFormRequest): Promise<Paymen
     group: 100,
     client: {
       name: req.clientName,
-      ...(emails.length ? { emails } : {}),
+      ...(invoiceEmail(invoiceTo) ? { emails: [invoiceTo] } : {}),
       ...(withClientExtras
         ? {
           ...(req.clientTaxId ? { taxId: req.clientTaxId } : {}),
