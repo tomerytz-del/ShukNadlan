@@ -17,6 +17,7 @@ import { classifyInvite, hashInviteToken, type InviteVerdict } from "../_shared/
 import { agencyName } from "../_shared/agency-lookup.ts";
 import { newOtpCode } from "../_shared/otp-code.ts";
 import { isInternalEmail } from "../_shared/phone-signin.ts";
+import { soleManagerLogin } from "../_shared/sole-manager.ts";
 
 /** מאיזה פתח נפתחה בקשת שיוך - נשמר ב-`agency_member_claims.via`. */
 type ClaimVia = "license" | "invite_mismatch";
@@ -777,6 +778,11 @@ Deno.serve(async (req: Request) => {
       // ולתת לו/ה את מסלול הערעור עכשיו, כשהוא/היא מול המסך.
       const blocked = await licenseGate(target.id);
       if (blocked) return json(blocked, 403);
+
+      const existing = await soleManagerLogin(supabase, target);
+      if (existing) {
+        return json({ error: "sole_manager", agency_name: await agencyName(supabase, target.agency_id), ...existing }, 409);
+      }
 
       const { error: insErr } = await openClaim({ member_id: target.id, agency_id: target.agency_id, license, via: "license" });
       if (insErr) {
