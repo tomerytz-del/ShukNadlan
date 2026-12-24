@@ -32369,7 +32369,7 @@ const NAV_CFIELDS = '__clientFields';
 /* "אזור ההטמעה" - פעולה ולא קטגוריה: מעבר ל-/csm, רק למי שרשומה גם ב-csm_staff
    (detectCsmStaff, docs/csm-adoption.md "גם סוכנת"). */
 const NAV_CSM = '__csm';
-/* "סיור מתוכנית דירה" - פעולה ולא קטגוריה: מעבר ל-/tour3d (docs/plan-3d-tour.md). כל המסלולים, בתשלום. */
+/* "סיור מתוכנית דירה" - פעולה ולא קטגוריה: מעבר ל-/tour3d (docs/plan-3d-tour.md). */
 const NAV_PLAN_TOUR = '__planTour';
 let csmStaff = false;
 let csmProbedFor = null;   // ה-user.id שכבר נבדק: loadDashboard רץ גם אחרי פעולות
@@ -32411,7 +32411,7 @@ const NAV_GROUPS = [
     { acc:NAV_FAQ,               label:'תשובות לגבריאלה',   icon:'chat',     tab:'more',
       sub:'מה היא עונה לפונים על הנכסים שלך' },
     { acc:NAV_PLAN_TOUR,         label:'סיור מתוכנית דירה', icon:'globe',    tab:'more',
-      sub:'תלת-ממד וסיור 360 לדף הנכס, ₪49 לדגם דירה' },
+      sub:'תלת-ממד וסיור 360 לדף הנכס' },
     { acc:NAV_CSM,               label:'אזור ההטמעה',       icon:'target',   tab:'more',
       sub:'ההדרכה וההטמעה של הסוכנים' },
   ]},
@@ -32611,7 +32611,8 @@ function navItemVisible(item){
   if (item.acc === NAV_FAQ) return dashView === 'agent' && !!currentAgent;
   if (item.acc === NAV_CFIELDS) return dashView === 'agent' && propIsManager();
   if (item.acc === NAV_CSM) return dashView === 'agent' && csmStaff;
-  if (item.acc === NAV_PLAN_TOUR) return dashView === 'agent' && !!currentAgent;
+  /* מושהה לסוכנים עד שהקריאה תדויק (plan_model_agents_open, docs/plan-3d-tour.md): רק מנהל/ת פלטפורמה */
+  if (item.acc === NAV_PLAN_TOUR) return dashView === 'agent' && !!currentAgent?.is_platform_admin;
   if (item.acc === NAV_CMA) return dashView === 'agent' && !!currentAgent
     && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium');
   // שורה מאוחדת גלויה כל עוד אחת מהקטגוריות שלה גלויה
