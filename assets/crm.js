@@ -19592,6 +19592,8 @@ async function openMatchedClient(id){
   gotoSection('accClients');
   const loaded = ()=> clientRows.some(r => r.id === id);
   if (!loaded() && clientsListReady) { try { await clientsListReady(); } catch (e) {} }
+  // נוסף/ה מוואטסאפ או מלשונית אחרת אחרי שהרשימה נטענה - טעינה אחת מחדש לפני "לא נמצא"
+  if (!loaded()) { try { await loadClients(); } catch (e) {} }
   if (loaded()) openClientFromParam(id, 'matches');
   else showToast('הלקוח/ה לא נמצא/ה בקובץ הלקוחות');
 }
