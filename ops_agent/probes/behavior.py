@@ -278,9 +278,7 @@ def _wa_template_status(ctx) -> Iterator[Finding]:
           from public.wa_template_status
         """
     )
-    if not last or last["at"] is None:
-        return   # עוד לא רצה מאז המיגרציה
-    if last["stale"]:
+    if last and last["stale"]:
         yield Finding(
             area="health", code="wa_template_check_silent", severity="medium",
             subject="wa-template-check",
@@ -289,7 +287,7 @@ def _wa_template_status(ctx) -> Iterator[Finding]:
                    % last["at"],
             suggestion="לבדוק את ה-job wa-template-check ב-pg_cron ואת יומן הפונקציה.",
         )
-        return
+    # גם כשהבדיקה עומדת: ממצא שלא דווח נסגר, ותבנית שבורה הייתה נראית כאילו תוקנה
     for r in ctx.db.rows(
         """
         select key, label, detail, since from public.wa_template_status

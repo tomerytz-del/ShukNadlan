@@ -23,6 +23,12 @@ alter table public.wa_template_status enable row level security;
 revoke all on table public.wa_template_status from public, anon, authenticated;
 grant select on table public.wa_template_status to service_role;
 
+-- שורת הבדיקה נולדת כאן: אם הפונקציה לא תצליח לרוץ אפילו פעם אחת, checked_at מתיישן
+-- והסוכן התפעולי מדווח אחרי יומיים, במקום טבלה ריקה שנראית תקינה.
+insert into public.wa_template_status (key, label, detail)
+values ('_check', 'הבדיקה היומית של התבניות', 'עוד לא רצה')
+on conflict (key) do nothing;
+
 create or replace function public.wa_template_check_apply(p_results jsonb)
 returns jsonb
 language plpgsql
@@ -42,15 +48,30 @@ begin
   -- שתי הרצות חופפות היו מתריעות פעמיים
   perform pg_advisory_xact_lock(hashtext('wa_template_check_apply'));
 
-  -- הודעות שלא נשלחו כי התבנית לא מוגדרת, לפי שם הסוד בטקסט השגיאה
+  -- הודעות שלא נשלחו כי התבנית לא מוגדרת, לפי שם הסוד. חלק מהשולחים כותבים אותו בשגיאה,
+  -- ותיאום ביקור והזמנה לצוות רושמים כישלון בלעדיו. תזכורת לפגישה נוצרת כשהפגישה נקבעת
+  -- ונכשלת חודש אחר כך, ולכן sent_at (מועד הניסיון) קודם ל-created_at.
   select jsonb_object_agg(x.env, x.n) into v_failures
-    from (select substring(e.error from 'WHATSAPP_[A-Z_]+_TEMPLATE') as env, count(*) as n
-            from (select m.error, m.created_at from public.agent_agenda_client_messages m
+    from (select e.env, count(*) as n
+            from (select substring(m.error from 'WHATSAPP_[A-Z_]+_TEMPLATE'), coalesce(m.sent_at, m.created_at)
+                    from public.agent_agenda_client_messages m
                   union all
-                  select w.error, w.created_at from public.whatsapp_messages w) e
-           where e.created_at > now() - interval '30 days' and e.error like '%WHATSAPP\_%'
-           group by 1) x
-   where x.env is not null;
+                  select substring(w.error from 'WHATSAPP_[A-Z_]+_TEMPLATE'), w.created_at
+                    from public.whatsapp_messages w
+                  union all
+                  select substring(c.wa_last_error from 'WHATSAPP_[A-Z_]+_TEMPLATE'), c.updated_at
+                    from public.client_showcases c
+                  union all
+                  -- תזכורת (nudged_at) שלא יצאה כבר נספרה ב-whatsapp_messages
+                  select 'WHATSAPP_SHOWING_COORD_TEMPLATE', q.created_at
+                    from public.showing_coord_requests q
+                   where q.status = 'no_channel' and q.nudged_at is null
+                  union all
+                  select 'WHATSAPP_INVITE_TEMPLATE', i.created_at
+                    from public.agency_invitations i
+                   where i.wa_status = 'failed' or coalesce(i.wa_error, 'no_mobile') <> 'no_mobile') e(env, at)
+           where e.at > now() - interval '30 days' and e.env is not null
+           group by 1) x;
 
   for r in
     select x.key, x.label, x.problem, x.detail
