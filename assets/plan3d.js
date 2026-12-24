@@ -1583,7 +1583,9 @@ function fillCal(){
   $('calRoom').innerHTML=MODEL.rooms.filter(function(r){return !r.svc}).map(function(r,i){return '<option value="'+esc(r.id)+'">'+esc(r.name)+'</option>'}).join('');
   calHint();
 }
-function roomBox(id){var r=MODEL.rooms.filter(function(x){return x.id===id})[0]||MODEL.rooms[0];if(!r)return {w:1,d:1};var q=r.r[0];return {w:q[2]-q[0],d:q[3]-q[1]}}
+/* מקצה לקצה, על פני כל מלבני החדר: כך מודדים חדר שלם, וסלון בצורת L הוא כמה מלבנים */
+function spanOf(rects){var b=[1e9,1e9,-1e9,-1e9];rects.forEach(function(q){b=[Math.min(b[0],q[0]),Math.min(b[1],q[1]),Math.max(b[2],q[2]),Math.max(b[3],q[3])]});return {w:b[2]-b[0],d:b[3]-b[1]}}
+function roomBox(id){var r=MODEL.rooms.filter(function(x){return x.id===id})[0]||MODEL.rooms[0];return r?spanOf(r.r):{w:1,d:1}}
 function calHint(){var b=roomBox($('calRoom').value),ax=$('calAxis').value;$('calCm').value=Math.round((ax==='w'?b.w:b.d)*S.scale)}
 $('calRoom').addEventListener('change',calHint);$('calAxis').addEventListener('change',calHint);
 $('calGo').addEventListener('click',function(){
@@ -1970,7 +1972,7 @@ function buildPins(){
     g.rooms.forEach(function(r){bal=bal||!!r.bal;r.r.forEach(function(q){var a=(q[2]-q[0])*(q[3]-q[1]);area+=a;if(!big||a>big.a)big={a:a,q:q,r:r}})});
     if(Math.min(big.q[2]-big.q[0],big.q[3]-big.q[1])<minPx)return;
     PINS.push({name:g.name,room:big.r,ids:g.rooms.map(function(r){return r.id}),x:(big.q[0]+big.q[2])/2,z:(big.q[1]+big.q[3])/2,
-      area:area*S.scale*S.scale/10000,w:(big.q[2]-big.q[0])*S.scale/100,d:(big.q[3]-big.q[1])*S.scale/100,bal:bal})});
+      area:area*S.scale*S.scale/10000,w:(big.q[2]-big.q[0])*S.scale/100,d:(big.q[3]-big.q[1])*S.scale/100,part:big.a<.9*area,bal:bal})});
 }
 function initPins(){
   if(EDIT)return;buildPins();if(!PINS.length)return;
@@ -2032,6 +2034,8 @@ function pickPin(i){
   if(ri){if(im.getAttribute('src')!==ri){im.removeAttribute('src');im.src=ri}im.alt='הדמיה של '+o.name}else im.removeAttribute('src');
   rcardEl.hidden=false;rcardEl.querySelector('.rk').textContent='חדר '+(i+1)+' מתוך '+PINS.length;rcardEl.querySelector('.rn').textContent=o.name;
   rcardEl.querySelector('.ra').textContent=o.area.toFixed(1)+' מ"ר';rcardEl.querySelector('.rd').textContent=o.w.toFixed(1)+' × '+o.d.toFixed(1)+' מ\'';
+  /* חדר שאינו מלבן: המידות הן של המלבן הגדול שבו, והשטח של כולו. בלי לומר את זה הם סותרים זה את זה */
+  rcardEl.querySelector('.rd').previousSibling.textContent=o.part?'מידות החלק הראשי':'מידות';
   [].forEach.call(pinsEl.children,function(b,k){b.setAttribute('aria-pressed',k===i)});
   sheet(false);
   /* קרוב לחדר, בלי לאבד את הזווית שהצופה בחר */

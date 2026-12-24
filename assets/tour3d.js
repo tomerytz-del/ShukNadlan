@@ -140,6 +140,20 @@ function show(html){homeBody.innerHTML=html}
 function fail(text,linkHtml){show('<div class="card"><p class="msg bad">'+esc(text)+'</p>'+(linkHtml||'')+'</div>')}
 
 async function token(){var r=await sb.auth.getSession();return r.data&&r.data.session?r.data.session.access_token:null}
+/* צילום מטלפון נשמר לפעמים שכוב, עם סיבוב ב-EXIF: הדפדפן מסובב והשרת לא. מיישרים את הקובץ עצמו, כדי שהקריאה, המדידה והתצוגה יראו אותה תמונה */
+async function upright(file){
+  if(file.type!=='image/jpeg')return file;
+  var head=new Uint8Array(await file.slice(0,65536).arrayBuffer()),exif=false;
+  for(var i=2;i+10<head.length&&head[i]===0xff&&head[i+1]!==0xda;i+=2+(head[i+2]<<8|head[i+3]))if(head[i+1]===0xe1&&head[i+4]===0x45&&head[i+5]===0x78&&head[i+6]===0x69&&head[i+7]===0x66)exif=true;
+  if(!exif)return file;
+  var im=await createImageBitmap(file),k=Math.min(1,4000/Math.max(im.width,im.height)),c=document.createElement('canvas');
+  c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
+  try{
+    c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+    for(var q of [.92,.8]){var b=await new Promise(function(ok){c.toBlob(ok,'image/jpeg',q)});if(b&&b.size<=MAX_FILE)return b}
+    return file;
+  }finally{im.close();c.width=c.height=0}
+}
 function blobB64(b){return new Promise(function(ok,no){var fr=new FileReader();fr.onload=function(){ok(String(fr.result).split(',')[1]||'')};fr.onerror=no;fr.readAsDataURL(b)})}
 async function callFn(body,url){
   var t=await token();if(!t)throw {error:'unauthorized'};
@@ -453,6 +467,7 @@ async function openHome(){
       if(isPdf(file)){
         var pj=await pdfToJpeg(pdfState,+$('nPage').value||pdfState.best);file=pj.blob;vector=pj.vector;
       }
+      else file=await upright(file).catch(function(){return file});
       var b64=await blobB64(file);
       /* רשות. הטווחים נבדקים רק בשרת (parseHints), וערך שגוי מתעלמים ממנו */
       var hints={apartment_sqm:parseFloat($('nArea').value)||null,rooms:parseFloat($('nRooms').value)||null};

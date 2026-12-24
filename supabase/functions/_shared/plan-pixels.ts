@@ -153,6 +153,36 @@ export function cellRects(xs: number[], ys: number[], mine: (j: number, i: numbe
   return out.sort((p, q) => (q[2] - q[0]) * (q[3] - q[1]) - (p[2] - p[0]) * (p[3] - p[1]));
 }
 
+/** תקרה למלבנים הגדולים של חדר אחד; מה שנשאר אחריהם נחתך לרצועות */
+const MAX_BIG_RECTS = 8;
+/**
+ * חדר שנמדד: r[0] הוא המלבן הגדול ביותר שנכנס בו, ואחריו מה שנשאר. לא רצועות: סלון בצורת L נחתך לרצועות בעומק מטר וחצי, והריהוט,
+ * התווית ונקודת העמידה בסיור נשענים כולם על r[0].
+ */
+export function roomRects(xs: number[], ys: number[], mine: (j: number, i: number) => boolean): Rect[] {
+  const nx = xs.length - 1, ny = ys.length - 1, left = new Set<number>(), out: Rect[] = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (mine(j, i)) left.add(j * nx + i);
+  while (left.size && out.length < MAX_BIG_RECTS) {
+    let best = [0, 0, 0, 0], area = 0;
+    const up = new Array(nx).fill(0);   // כמה שורות רצופות של החדר נגמרות בתא
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) up[i] = left.has(j * nx + i) ? up[i] + 1 : 0;
+      for (let i = 0; i < nx; i++) {
+        let h = up[i];
+        for (let e = i; e < nx && up[e]; e++) {
+          h = Math.min(h, up[e]);
+          const a = (xs[e + 1] - xs[i]) * (ys[j + 1] - ys[j + 1 - h]);
+          if (a > area) { area = a; best = [i, j + 1 - h, e + 1, j + 1]; }
+        }
+      }
+    }
+    const [i0, j0, i1, j1] = best;
+    out.push([xs[i0], ys[j0], xs[i1], ys[j1]]);
+    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) left.delete(j * nx + i);
+  }
+  return left.size ? out.concat(cellRects(xs, ys, (j, i) => left.has(j * nx + i))) : out;
+}
+
 export type ReadOpen = { hz: boolean; line: number; a: number; b: number; kind: Opening[0] };
 
 const OUT = -1, CORE = -2;
@@ -255,7 +285,7 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
   }
   const own: number[] = claim.map((k, c) => {
     const r = find(c), m = main.get(r)!;
-    if (border.has(r)) return m.includes(k) ? k : OUT;
+    if (border.has(r)) return k === CORE || m.includes(k) ? k : OUT;
     if (!m.length) return OUT;
     if (m.length === 1) return m[0];
     return m.includes(k) ? k : m[0];
@@ -375,7 +405,13 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
     let k: number;
     if (open) k = open[0];
     else if (ar * scale * scale < 13_000 || touch.size < 2) k = by[0][0];   // גומחה קטנה, או חלל עם שכן אחד: חלק ממנו
-    else { outRooms.push({ id: `corridor${++added}`, name: "מסדרון", f: "tile", r: [] }); k = outRooms.length - 1; }
+    else {
+      added++;
+      let n = 1;
+      while (outRooms.some((r) => r.id === `corridor${n}`)) n++;   // ייתכן שהקריאה כבר נתנה מסדרון
+      outRooms.push({ id: `corridor${n}`, name: "מסדרון", f: "tile", r: [] });
+      k = outRooms.length - 1;
+    }
     for (const c of comp) own[c] = k;
   }
 
@@ -450,8 +486,8 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
             continue;
           }
           const w = push(t, a, b, A, B, false), os = (w.o ??= []), last = os[os.length - 1];
-          // מחדר סגור (שינה, רחצה) אין דלת החוצה: זה חלון שנקרא כדלת. מחסן בלי שכן מטופל למטה
-          const kind: Opening[0] = both ? "d" : bal(A) || bal(B) ? (rd ?? (cm > DOOR_MAX_CM ? "s" : "d")) : tight && rd === "d" ? "w" : (rd ?? "w");
+          // מחדר סגור (שינה, רחצה) אין דלת החוצה: זה חלון שנקרא כדלת, וכך גם פתח רחב מדלת. מחסן בלי שכן מטופל למטה
+          const kind: Opening[0] = both ? "d" : bal(A) || bal(B) ? (rd === "w" ? "w" : cm > DOOR_MAX_CM ? "s" : rd ?? "d") : rd === "d" && (tight || cm > DOOR_MAX_CM) ? "w" : (rd ?? "w");
           if (last && last[2] === a) last[2] = b; else { os.push([kind, a, b]); nOpen++; }
           continue;
         }
@@ -529,7 +565,7 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
     put(s.wall, "d", s.a + pad, s.a + pad + w);
   });
 
-  const strips = (k: number) => cellRects(xs, ys, (j, i) => own[cell(i, j)] === k);
+  const shape = (k: number) => roomRects(xs, ys, (j, i) => own[cell(i, j)] === k);
   const R = Math.round, round = (q: Rect): Rect => [R(q[0]), R(q[1]), R(q[2]), R(q[3])];
   const minW = 25 / scale;   // קיר קצר מ-25 ס"מ הוא שארית של הרשת
   // מחיצה קצרה שכולה בתוך חדר סגור אחד היא רהיט (שמיכה כהה, כיור), גם כשהוא בצבע הקיר. בחדר רחצה יש גם מחיצת מקלחת
@@ -542,9 +578,9 @@ function tryGap(px: PlanPixels, rooms: Room[], read: Wall[], opens: ReadOpen[], 
     const base = w.h !== undefined ? { h: R(w.h), a: R(w.a), b: R(w.b), t: w.t } : { v: R(w.v!), a: R(w.a), b: R(w.b), t: w.t };
     return o.length ? { ...base, o } : base;
   });
-  const finalRooms = outRooms.map((r, k) => ({ ...r, r: strips(k).map(round) })).filter((r) => r.r.length);
+  const finalRooms = outRooms.map((r, k) => ({ ...r, r: shape(k).map(round) })).filter((r) => r.r.length);
   return {
-    rooms: finalRooms, walls: finalWalls, solids: strips(CORE).map(round),
+    rooms: finalRooms, walls: finalWalls, solids: shape(CORE).map(round),
     info: { used: true, walls: finalWalls.length, openings: nOpen, rooms_added: added, fit: Math.round(fit * 100) / 100 }, fit,
   };
 }

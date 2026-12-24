@@ -411,6 +411,21 @@ export function inferWalls(rooms: Room[], read: Wall[], g: Grid, tol: number, sc
   return { rooms: out, walls };
 }
 
+/** אזור (מטבח, פינת אוכל) שנקרא נשאר במקום שנקרא גם כשהחדר שלו זז למקום שנמדד: נכנס לחלק של הדירה שהוא חופף לו הכי הרבה */
+function intoRooms(q: Rect, rooms: Room[]): Rect {
+  const common = (p: Rect) => Math.max(0, Math.min(p[2], q[2]) - Math.max(p[0], q[0])) * Math.max(0, Math.min(p[3], q[3]) - Math.max(p[1], q[1]));
+  const open = rooms.filter((r) => /^(living|kitchen|dining)/.test(r.id)).flatMap((r) => r.r);
+  if (!open.length || open.reduce((n, p) => n + common(p), 0) >= 0.97 * (q[2] - q[0]) * (q[3] - q[1])) return q;
+  const p = open.reduce((m, x) => (common(x) > common(m) ? x : m));
+  if (!common(p)) return q;
+  const fit = (a: number, b: number, lo: number, hi: number) => {
+    const w = Math.min(b - a, hi - lo), s = Math.min(Math.max(a, lo), hi - w);
+    return [s, s + w];
+  };
+  const [x1, x2] = fit(q[0], q[2], p[0], p[2]), [y1, y2] = fit(q[1], q[3], p[1], p[3]);
+  return [x1, y1, x2, y2];
+}
+
 export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: number, hints: PlanHints | null = null, vector: PlanVector | null = null, pixels: PlanPixels | null = null): { model: PlanModel; settings: PlanSettings } {
   const W = Math.round(imgW), H = Math.round(imgH);
   if (!validImageSize(W, H)) throw new PlanReadError("bad_image_size", "גודל התמונה אינו תקין");
@@ -596,6 +611,7 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
       noteDropped(rooms.filter((r) => !m.rooms.some((x) => x.id === r.id)).length);
       rooms = m.rooms;
       walls = m.walls;
+      for (const z of zones) z.q = intoRooms(z.q, rooms);
       solids.splice(0, solids.length, ...m.solids);
       const sc = scaleFromDims(dims, rooms, 0.75 * pixels.ext, s0);
       if (sc) { ratios.length = 0; ratios.push(sc); }
@@ -668,9 +684,15 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
     if (best) {
       const doorPx = Math.max(10, Math.round(90 / scale)), c = Math.round((Math.max(lo, best.a) + Math.min(hi, best.b)) / 2);
       // פתח שכבר נמדד שם הוא הדלת, במקומו ובמידותיו. אחרת פתח ברוחב דלת במקום שנקרא
-      const cut = pixInfo?.used ? (best.o ?? []).find((o) => o[1] < hi && o[2] > lo) : undefined;
+      const common = (o: Opening) => Math.min(o[2], hi) - Math.max(o[1], lo);
+      const cut = pixInfo?.used
+        ? (best.o ?? []).filter((o) => (o[2] - o[1]) * scale <= 150 && common(o) >= 0.4 * Math.min(o[2] - o[1], hi - lo)).sort((p, q) => common(q) - common(p))[0]
+        : undefined;
       const from = cut ? cut[1] : Math.max(best.a, Math.round(c - doorPx / 2)), to = cut ? cut[2] : Math.min(best.b, from + doorPx);
-      best.o = (best.o ?? []).filter((o) => o[2] <= from || o[1] >= to).concat([["d", from, to]]).sort((p, q) => p[1] - q[1]);
+      // חלון שהדלת רק נוגעת בו מתקצר ולא נעלם. מה שנשאר ממנו צר מ-35 ס"מ יורד
+      const rest = (best.o ?? []).flatMap((o): Opening[] => o[2] <= from || o[1] >= to ? [o]
+        : pixInfo?.used ? ([[o[0], o[1], from], [o[0], to, o[2]]] as Opening[]).filter((x) => (x[2] - x[1]) * scale >= 35) : []);
+      best.o = rest.concat([["d", from, to]]).sort((p, q) => p[1] - q[1]);
       const line = best.h !== undefined ? best.h : best.v!, off = Math.max(14, Math.round(60 / scale));
       const inRoom = (x: number, y: number) => rooms.some((r) => !r.bal && r.r.some((q) => x > q[0] && x < q[2] && y > q[1] && y < q[3]));
       const side = [1, -1].find((sg) => (hz ? inRoom(c, line + sg * off) : inRoom(line + sg * off, c)));

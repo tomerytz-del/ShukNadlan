@@ -601,6 +601,34 @@ test("קירות מהפיקסלים: דירה אמיתית מתקרבת למוד
   for (const r of raw.rooms as { name: string }[]) assert.ok(full.model.rooms.some((x) => x.name === r.name), r.name);
 });
 
+test("קירות מהפיקסלים: מה שנשען על החדרים ממשיך לעבוד (ריהוט, מזהים, כניסה, גרעין, אזורים)", () => {
+  const { raw, W4, H4, px } = apt4(), A = { ...raw, apartment_sqm: 118.34 };
+  const X = (v: number) => v / W4 * 1000, Y = (v: number) => v / H4 * 1000, box = (a: number, b: number, c: number, d: number) => ({ x1: X(a), y1: Y(b), x2: X(c), y2: Y(d) });
+  const run = (o: Record<string, unknown>) => buildModel({ ...A, ...o }, W4, H4, null, null, px).model;
+  const base = run({});
+  // סלון בצורת L: המלבן הראשון הוא הגדול שנכנס בו ולא רצועה, ולכן יש ספה
+  const living = base.rooms.find((r) => r.id.startsWith("living"))!, q0 = living.r[0];
+  assert.ok(q0[3] - q0[1] > 200 && q0[2] - q0[0] > 200, String(q0));
+  assert.ok(base.furniture.some((f) => f[0] === "sofa"));
+  for (const r of base.rooms) for (const [i, p] of r.r.entries()) for (const q of r.r.slice(i + 1)) {
+    assert.ok(Math.min(p[2], q[2]) <= Math.max(p[0], q[0]) || Math.min(p[3], q[3]) <= Math.max(p[1], q[1]), `חפיפה בתוך ${r.id}`);
+  }
+  // מסדרון שהמדידה מוסיפה אינו לוקח מזהה של מסדרון שנקרא
+  const ids = run({ rooms: (A.rooms as { kind: string }[]).map((r) => r.kind === "storage" ? { ...r, kind: "corridor" } : r) }).rooms.map((r) => r.id);
+  assert.ok(ids.includes("corridor1") && ids.includes("corridor2"), String(ids));
+  assert.equal(new Set(ids).size, ids.length);
+  // כניסה שנקראה כמה פיקסלים בתוך חלון: החלון (628-697) נשאר חלון, והדלת ברוחב של דלת
+  const top = run({ entrance: box(690, 73, 745, 73) }).walls.filter((w) => w.h !== undefined && Math.abs(w.h - 73) < 4).flatMap((w) => w.o ?? []);
+  const door = top.find((o) => o[0] === "d")!;
+  assert.ok(door && door[2] - door[1] < 60, String(door));
+  assert.ok(top.some((o) => o[0] === "w" && o[1] < 640 && o[2] > 670), JSON.stringify(top));
+  // גרעין שנקרא מחוץ לקירות שנמדדו נשאר
+  assert.ok(run({ core: [box(500, 382, 650, 452)] }).solids.length > 0);
+  // אזור שנקרא מחוץ לסלון נכנס אליו, ואיתו התווית
+  const lab = run({ zones: [{ kind: "dining", ...box(500, 250, 600, 330) }] }).labels.find((l) => l[0] === "פינת אוכל")!;
+  assert.ok(living.r.some((q) => lab[1] - 40 >= q[0] && lab[1] <= q[2] && lab[2] >= q[1] && lab[2] <= q[3]), String(lab));
+});
+
 test("קירות מהפיקסלים: מספיקים גם כשהמודל לא קרא אף קיר, ובלעדיהם זו עדיין שגיאה", () => {
   const { raw, W4, H4, px } = apt4();
   raw.walls = [];
