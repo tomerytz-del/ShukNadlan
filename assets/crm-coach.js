@@ -1290,6 +1290,6 @@ document.addEventListener('click', e => {
   if (!a || typeof handleGotoParam !== 'function') return;
   e.preventDefault();
   if (typeof closeNavLayers === 'function') closeNavLayers();
-  history.replaceState(history.state, '', location.pathname + '?' + a.dataset.crmGo + location.hash);
+  history.replaceState(history.state, '', (typeof crmSafePath === 'function' ? crmSafePath() : location.pathname) + '?' + a.dataset.crmGo + location.hash);
   handleGotoParam();
 });
