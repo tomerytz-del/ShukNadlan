@@ -519,32 +519,28 @@
     if (call !== me) return;
     if (me.again){ me.again = false; loadItems(me); }
     const items = r.ok ? r.data.items || [] : [];
-    // נשמר משהו בקול: הרשימה ב-CRM נטענת מחדש לפני שפותחים ממנה כרטיס
+    const key = items.map(i => i.id + i.created_at).join();
+    if (items.length && key !== me.items){ me.items = key; paintItems(items); }
+    // נשמר משהו בקול: הרשימה ב-CRM נטענת מחדש, ופתיחה של כרטיס מחכה לה
     const fresh = (r.data && r.data.changed || []).filter(c => !me.saved.has(c.id));
-    if (fresh.length){
-      fresh.forEach(c => me.saved.add(c.id));
-      await Promise.allSettled([...new Set(fresh.map(c => c.list))].map(async l => {
-        if (l === 'properties') await loadProperties(myPropertyAgentId);
-        else if (l === 'clients') await loadClients();
-        else if (l === 'agenda') await loadAgenda();
-        else if (l === 'leads') await loadLeads(currentAgent.id);
-        else if (l === 'agreements') await loadAgreements();
-      }));
-      if (call !== me) return;
-    }
+    fresh.forEach(c => me.saved.add(c.id));
+    if (fresh.length) me.reload = Promise.allSettled([me.reload, ...new Set(fresh.map(c => c.list))].map(async l => RELOAD[l] ? RELOAD[l]() : l));
     // "תפתחי לי את הנכס": הכרטיס שזמן הפתיחה שלו חדש. רק ל-CRM, ורק בזמן השיחה
     const go = items.reduce((a, i) => i.open_at > (a ? a.open_at : me.opened) ? i : a, null);
-    if (go){
-      me.opened = go.open_at;
-      const u = parse(go.url);
-      if (!me.over && isCrm(u)){
-        openInCrm(go.url);
-        if (u.searchParams.has('focus')) $('lvBox').open = false;   // טופס: הרשימה לא מכסה אותו
-      }
-    }
-    const key = items.map(i => i.id + i.created_at).join();
-    if (!items.length || key === me.items) return;
-    me.items = key;
+    if (!go) return;
+    me.opened = go.open_at;
+    await me.reload;
+    const u = parse(go.url);
+    if (call !== me || me.over || me.opened !== go.open_at || !isCrm(u)) return;
+    openInCrm(go.url);
+    if (u.searchParams.has('focus')) $('lvBox').open = false;   // טופס: הרשימה לא מכסה אותו
+  }
+  const RELOAD = {
+    properties: () => loadProperties(myPropertyAgentId), clients: () => loadClients(), agenda: () => loadAgenda(),
+    leads: () => loadLeads(currentAgent.id), agreements: () => loadAgreements(),
+  };
+
+  function paintItems(items){
     const box = $('lvItems');
     box.innerHTML = items.map(i => {
       const u = parse(i.url);

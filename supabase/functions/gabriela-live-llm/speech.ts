@@ -41,7 +41,7 @@ export class SentenceBuffer {
   }
 }
 
-const MAX_SENTENCES = 2;
+export const MAX_SENTENCES = 2;
 
 /**
  * שני משפטים לתשובה, גם כשהמודל כתב חמישה: ההנחיה לבדה לא הספיקה (23.12.2026). מונה
@@ -51,9 +51,9 @@ export class SpokenLimit {
   #left = MAX_SENTENCES;
   #tools = 0;
   #max = MAX_SENTENCES;
-  /** סיכום לפני שמירה: בלי המשפט הנוסף השאלה עצמה נחתכה. */
-  allowOneMore() {
-    this.#max = MAX_SENTENCES + 1;
+  /** סיכום לפני שמירה (השאלה עצמה נחתכה) ותשובת המנטור. חל אחרי הכלי שרץ עכשיו. */
+  allow(n: number) {
+    this.#max = n;
   }
   /** האם לומר את הקטע. "שלוש מהטובות:" ו-"1." אינם משפט. */
   take(text: string, toolsRun: number): boolean {

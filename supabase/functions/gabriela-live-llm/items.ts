@@ -53,16 +53,17 @@ const COUNTED = new RegExp(`(?<![\\p{L}\\d,.])(\\d{1,2}|${Object.keys(NUMBERS).j
 const countsIn = (s: string) => [...s.matchAll(COUNTED)].map((m) => Number(m[1]) || NUMBERS[m[1]]);
 
 /**
- * "שלוש מודעות מיד 2" העלו 16 כרטיסים (24.12.2026): אחרי spokenFirst מציגים רק את הסוג שהוזכר,
- * ורק כמה שביקשו או כמה שהיא אמרה. שני מספרים בתשובה ("שלוש שלך ושתיים מיד 2") - לא נוגעים.
+ * "שלוש מודעות מיד 2" העלו 16 כרטיסים (24.12.2026): רק כמה שביקשו או כמה שהיא אמרה, ורק מהסוג
+ * שהוזכר אם יש בו מספיק. שני מספרים בתשובה ("שלוש שלך ושתיים מיד 2") - לא נוגעים.
  */
-export function asManyAsSaid(items: readonly LiveItem[], userText: string, answer: string): LiveItem[] {
+export function asManyAsSaid(shown: readonly LiveItem[], userText: string, answer: string): LiveItem[] {
+  const items = spokenFirst(shown, answer);
   const asked = countsIn(userText), told = countsIn(answer);
-  const n = asked.length === 1 ? asked[0] : told.length === 1 ? told[0] : 0;
-  if (!n || told.length > 1) return [...items];
-  const spoken = new Set(spokenItems(items, answer).map((i) => i.label));
-  const kind = spoken.size ? items.filter((i) => spoken.has(i.label)) : items;
-  return kind.slice(0, Math.max(n, spokenItems(items, answer).length));
+  const n = asked.length === 1 ? asked[0] : told[0];
+  if (!n || told.length > 1) return items;
+  const spoken = spokenItems(items, answer);
+  const kind = items.filter((i) => spoken.some((s) => s.label === i.label));
+  return (kind.length >= n ? kind : items).slice(0, Math.max(n, spoken.length));
 }
 
 /** הכרטיסים שמתאימים למה שביקשו לפתוח: כותרת זהה, ואחריה רק השם או הכתובת (לא חדרים ומחיר). */
@@ -82,17 +83,23 @@ export function knownNote(items: readonly LiveItem[]): string {
     : "";
 }
 
-export type LiveAction = { tool: string; input: unknown; status: string; turn: number; result: unknown };
-const KEEP = ["ok", "error", "property_id", "client_id", "agreement_id", "title", "full_name", "status", "needs_price", "item"];
+export type LiveAction = { tool: string; input: unknown; status: string; turn: number; claimed_turn: number | null; result: { ok?: boolean } | null };
+const KEEP = ["error", "property_id", "client_id", "agreement_id", "title", "full_name", "status", "needs_price", "item"];
 
 /** מה מחכה ל"כן" ומה כבר נשמר. ההיסטוריה היא טקסט בלבד, ותשובה שנקטעה אינה בה. */
 export function actionsNote(actions: readonly LiveAction[], turn: number): string {
+  const brief = (a: LiveAction) =>
+    `${a.tool} ${JSON.stringify(Object.fromEntries(Object.entries(a.result || {}).filter(([k]) => KEEP.includes(k)))).slice(0, 500)}` +
+    // "כן..." בוצע, ואז הגיע ההמשך של אותו משפט
+    (a.claimed_turn === turn ? " (הרגע, לפני שהמשפט נגמר: תיקון במשפט הזה הוא כלי העדכון עם הפרט החדש)" : "");
+  const list = (title: string, rows: string[]) => rows.length ? `${title}\n${rows.join("\n")}` : "";
+  const ended = actions.filter((a) => a.status === "done").slice(-6);
   const waiting = actions.filter((a) => a.status === "pending" && a.turn === turn - 1);
-  const done = actions.filter((a) => a.status === "done").slice(-6);
-  const brief = (r: unknown) => JSON.stringify(Object.fromEntries(Object.entries((r || {}) as object).filter(([k]) => KEEP.includes(k)))).slice(0, 500);
   return [
-    waiting.length && "מחכה לאישור, עוד לא נשמר:\n" + waiting.map((a) => `${a.tool} ${JSON.stringify(a.input).slice(0, 1500)}`).join("\n") +
-      "\nאישור - confirm_action. שינוי - שוב אותו כלי, עם כל הפרטים אחרי השינוי.",
-    done.length && "כבר בוצע בשיחה הזו, לא לבצע שוב:\n" + done.map((a) => `${a.tool} ${brief(a.result)}`).join("\n"),
+    list("מחכה לאישור, עוד לא בוצע. אישור - confirm_action. שינוי - שוב אותו כלי, עם כל הפרטים אחרי השינוי:",
+      waiting.map((a) => `${a.tool} ${JSON.stringify(a.input).slice(0, 1500)}`)),
+    list("כבר בוצע בשיחה הזו, לא לבצע שוב:", ended.filter((a) => a.result?.ok !== false).map(brief)),
+    list("נכשל ולא נשמר. אפשר שוב, אחרי שהחסר הושלם:", ended.filter((a) => a.result?.ok === false).map(brief)),
+    list("בביצוע עכשיו:", actions.filter((a) => a.status === "running").map((a) => a.tool)),
   ].filter(Boolean).join("\n\n");
 }

@@ -93,14 +93,14 @@ Deno.serve(async (req: Request) => {
     return error ? json({ error: "db_error" }, 500) : json({ seconds: data });
   }
   if (body?.action === "items") {
-    const { data, error } = await service.from("gabriela_live_items")
-      .select("*, gabriela_live_calls!inner(agent_id)")
-      .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).order("created_at", { ascending: false }).limit(50);
+    const [{ data, error }, { data: saved }] = await Promise.all([
+      service.from("gabriela_live_items").select("*, gabriela_live_calls!inner(agent_id)")
+        .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).order("created_at", { ascending: false }).limit(50),
+      // מה נשמר בקול, כדי שה-CRM יטען את הרשימה מחדש
+      service.from("gabriela_live_actions").select("id, tool, gabriela_live_calls!inner(agent_id)")
+        .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).eq("result->>ok", "true"),
+    ]);
     if (error) return json({ error: "db_error" }, 500);
-    // מה נשמר בקול, כדי שה-CRM יטען את הרשימה מחדש. רק של הסוכן/ת הזה/זו
-    const { data: saved } = await service.from("gabriela_live_actions")
-      .select("id, tool, gabriela_live_calls!inner(agent_id)")
-      .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).eq("status", "done").order("id");
     return json({ changed: (saved || []).map((a) => ({ id: a.id, list: changedList(a.tool) })), items: (data || []).map(({ id, title, label, url, created_at, open_at }) => ({ id, title, label, url, created_at, open_at })) });
   }
 
