@@ -813,10 +813,6 @@ const SKY_DEPTH = [
 ];
 let skyRaf = 0, skyMx = 0, skyMy = 0, skyTx = 0, skyTy = 0;
 
-function skyMotionOff(){
-  return navReduceMotion() || document.documentElement.classList.contains('a11y-nomotion');
-}
-
 function skyFrame(){
   skyRaf = 0;
   const sky = document.querySelector('.crm-sky');
@@ -836,7 +832,7 @@ function skyFrame(){
 }
 
 function skyQueue(){
-  if (skyRaf || skyMotionOff()) return;
+  if (skyRaf || motionOff()) return;
   skyRaf = requestAnimationFrame(skyFrame);
 }
 
@@ -32804,6 +32800,10 @@ function navGroupsForView(){
 function navReduceMotion(){
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
+// בלי תנועה: הגדרת המערכת, או "עצירת אנימציות" בתפריט הנגישות (html.a11y-nomotion)
+function motionOff(){
+  return navReduceMotion() || document.documentElement.classList.contains('a11y-nomotion');
+}
 
 function navBadgeSum(accs){
   return accs.filter(navAccVisible).reduce((sum, acc) => sum + accCountOf(acc), 0);
@@ -33301,33 +33301,66 @@ function screenTabAccs(){
   const accs = [hit.item.acc, ...(hit.item.also || [])].filter(navAccVisible);
   return accs.length > 1 ? accs : null;
 }
+/* מונה על לשונית שעלה פועם פעם אחת (תצוגת הניהול, docs/admin-navigation.md
+   "תנועה"): שורה שנכנסה לתור בזמן שהמסך פתוח. רק כשזה אותו מסך - מעבר
+   מסך מצייר את הלשוניות מאפס, ושם אין "עלה". */
+let screenTabPrev = { screen: null, n: {} };
 function renderScreenTabs(accs){
   const el = document.getElementById('screenTabs');
   if (!el) return false;
   const hit = accs ? navScreenItem(navActive) : null;
   el.hidden = !accs || (hit && hit.item.tabs === 'quiet');
-  if (el.hidden) return false;
+  // מסך בלי לשוניות מאפס את ההשוואה: חזרה ללשוניות היא מסך חדש, לא "עלה"
+  if (el.hidden){ screenTabPrev = { screen: null, n: {} }; return false; }
   const cur = accs.includes(navActive) ? navActive : accs[0];
   // המסך שהלשוניות שלו - לעיצוב של מסך מסוים (‏.screen-tabs[data-screen=...])
   el.dataset.screen = accs[0];
   // יותר משלוש לשוניות (תיבת המשימות) גוללות לרוחב ולא נדחסות לשורה אחת
   el.classList.toggle('is-many', accs.length > 3);
   const named = (hit && hit.item.tabLabels) || {};
+  const same = dashView === 'admin' && screenTabPrev.screen === accs[0];
+  const counts = {};
   el.innerHTML = accs.map(acc => {
     const t = named[acc] ? null : document.querySelector('#' + acc + ' > summary .acc-title');
     const label = named[acc] || (t ? (t.firstChild && t.firstChild.textContent || t.textContent).trim() : acc);
     const n = accCountOf(acc);
+    counts[acc] = n;
+    const bump = same && n > (screenTabPrev.n[acc] || 0);
     // בלי תבנית בתוך תבנית: הסורק של check_long_dash.py מאבד בה את המקום
-    const badge = n ? ' <span class="screen-tab-n' + (navAccHot(acc) ? ' is-hot' : '') + '">'
+    const badge = n ? ' <span class="screen-tab-n' + (navAccHot(acc) ? ' is-hot' : '') + (bump ? ' is-bump' : '') + '">'
       + (n > 99 ? '99+' : n) + '</span>' : '';
     return '<button type="button" class="ui-tab" role="tab" data-screen-tab="' + acc + '" aria-selected="' + (acc === cur) + '"'
       + ' tabindex="' + (acc === cur ? 0 : -1) + '">' + esc(label) + badge + '</button>';
   }).join('');
+  screenTabPrev = { screen: accs[0], n: counts };
   return true;
 }
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-screen-tab]');
   if (t) gotoSection(t.dataset.screenTab);
+});
+
+/* מעבר מסך או לשונית בתצוגת הניהול: המסך החדש נכנס בדהייה והזזה של 4px
+   (160ms, ‏.scr-in ב-crm.html). רק כשהמסך באמת התחלף - רענון מונים קורא ל-
+   applyNavFilter שוב, ותנועה בכל קריאה הייתה מהבהבת. מרכז הפיקוד בחוץ: הכרטיסים
+   שלו נכנסים בעצמם (ccIn), ושתי תנועות זו על זו הן כפילות. בלי תנועה
+   (prefers-reduced-motion או "עצירת אנימציות", motionOff) המחלקה לא נוספת
+   בכלל, וה-CSS שומר גם הוא. תצוגת הסוכן/ת לא משתנה. */
+let navScreenKey = null;
+function screenEnterMotion(isAdminView, key){
+  const changed = navScreenKey !== null && key !== navScreenKey;
+  navScreenKey = key;
+  if (!changed) return;
+  // מסך שיצא באמצע התנועה (display:none) לא מקבל animationend, ולכן המחלקה יורדת מכולם כאן
+  document.querySelectorAll('#dashboard .scr-in').forEach(el => el.classList.remove('scr-in'));
+  if (!isAdminView || key === 'home' || motionOff()) return;
+  void document.body.offsetWidth;   // פריסה אחת, כדי שהאנימציה תתחיל מחדש כשחוזרים לאותו מסך
+  document.querySelectorAll('#dashboard .dash-panel:not(.nav-off), #dashboard details.acc:not(.nav-off)')
+    .forEach(el => el.classList.add('scr-in'));
+}
+// בסוף התנועה המחלקה יורדת: transform שנשאר על פאנל הופך אותו לבלוק המכיל של כל fixed שבתוכו
+document.addEventListener('animationend', e => {
+  if (e.animationName === 'ccIn') e.target.classList.remove('scr-in');
 });
 
 function applyNavFilter(){
@@ -33360,6 +33393,8 @@ function applyNavFilter(){
     acc.classList.toggle('is-tabbed', tabbed);
     if (tabbed && !acc.open) acc.open = true;
   });
+
+  screenEnterMotion(isAdminView, showHome ? 'home' : screen.join(','));
 
   // "הפעילות שלי" ירד מדף הבית (3.0) - כל קטגוריה היא מסך משלה
   const head = document.getElementById('sectionsHead');
@@ -33400,6 +33435,7 @@ function navTypingIn(el){
 
 // חלון של אשף או ייבוא שפתוח עכשיו - N שם הוא אות בשם, לא פקודה
 function navOverlayOpen(){
+  if (document.querySelector('dialog[open]')) return true;   // "מה חדש", כרטיס המשרד ושאר ה-<dialog>
   return [...document.querySelectorAll('.imp-overlay,.pm-overlay')]
     .some(el => el.style.display !== 'none' && getComputedStyle(el).display !== 'none'); // inline קודם: אחרי סגירה ה-computed נשאר flex כ-150ms (יציאה מונפשת)
 }
@@ -33412,11 +33448,17 @@ document.addEventListener('keydown', (e)=>{
     return;
   }
   if (e.code === 'KeyN' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey
-      && !navTypingIn(e.target) && !navLayer && dashView === 'agent'
-      && !navOverlayOpen()){
-    e.preventDefault();
-    openNavLayer('create');
-    navLayerKeyboard('create');
+      && !navTypingIn(e.target) && !navLayer && !navOverlayOpen()){
+    // N = הפעולה של ה-+ בסרגל התחתון: יצירה אצל סוכן/ת, הודעה לכל הסוכנים בניהול.
+    // ההודעה רק נפתחת לכתיבה - השליחה נשארת כפתור בחלון
+    if (dashView === 'agent'){
+      e.preventDefault();
+      openNavLayer('create');
+      navLayerKeyboard('create');
+    } else if (dashView === 'admin'){
+      e.preventDefault();
+      crmNeedThen('command', () => { if (typeof openBroadcastComposer === 'function') openBroadcastComposer(); });
+    }
   }
 });
 
