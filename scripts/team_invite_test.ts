@@ -84,5 +84,16 @@ check("הפרומפט שולח מחיקה ל-CRM", agent.includes("מחיקת ס
 check("לא בתור מייל", !readFileSync("supabase/functions/whatsapp-webhook/email-intake.ts", "utf8").includes("invite_team_member"));
 check("הפונקציה ב-CRM משתמשת באותה ליבה", readFileSync("supabase/functions/add-team-member/index.ts", "utf8").includes("teamInvite("));
 
+// החלפת מייל הכניסה מהצ'אט (20280603090000): בקשה בלבד, לא מהמייל ולא מקובץ,
+// ובלי הפניה לאזור האישי למי שלא מצליח/ה להיכנס.
+const media = readFileSync("supabase/functions/whatsapp-webhook/media-intake.ts", "utf8");
+const mailQ = readFileSync("supabase/functions/whatsapp-webhook/email-intake.ts", "utf8");
+check("מייל כניסה: הכלי רשום ומופעל", agent.includes('name: "login_email_change_request"') && agent.includes('case "login_email_change_request"'));
+check("מייל כניסה: לא בתור מייל או קובץ", !mailQ.includes("login_email_change_request") && !media.includes("login_email_change_request"));
+check("מייל כניסה: הפרומפט אוסר הפניה לאזור האישי", agent.includes("לעולם אל תפני לאזור האישי") && agent.includes("את לא מחליפה מייל בעצמך"));
+const mig = readFileSync("supabase/migrations/20280603090000_login_email_change_request.sql", "utf8");
+check("מייל כניסה: הפונקציה רק ל-service_role", /from public, anon, authenticated;\s*grant execute on function public\.login_email_change_request\(uuid, text, text\) to service_role;/.test(mig));
+check("מייל כניסה: הפונקציה אינה מעדכנת חשבון", !/update\s+(public\.)?agency_members|update\s+auth\./i.test(mig));
+
 console.log(failed ? `נכשלו ${failed}` : "✓ הזמנת צוות: כל הבדיקות עברו");
 process.exit(failed ? 1 : 0);
