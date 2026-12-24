@@ -373,7 +373,7 @@ async function openHome(){
   function kind(){return $('nKind')?$('nKind').value:kinds[0]}
   function quoteUi(keep){
     var k=kind(),q=quotes[k]||{},price=priceOf(q),bal=+q.balance||0,html='';
-    if(!q.eligible)html='<p class="msg bad">'+(k==='agent'?'יצירת סיורים חדשים מתוכנית מושהית זמנית, בזמן שאנחנו משפרים את דיוק הקריאה. סיורים קיימים זמינים כרגיל.':'החשבון אינו פעיל.')+'</p>';
+    if(!q.eligible)html='<p class="msg bad">יצירת סיורים חדשים מתוכנית מושהית זמנית, בזמן שאנחנו משפרים את דיוק הקריאה. סיורים קיימים זמינים כרגיל.</p>';
     else{
       html='<p class="msg">'+(price?'<b>'+money(price)+(floorBase?' לקומה':' לדגם')+'</b>, לפני מע״מ, מהארנק.'+(k==='agent'?' המחיר כולל סיור תלת-ממדי וסיור 360 לדף הנכס.':''):'<b>ללא חיוב</b> בחשבון הזה.')+(price?' היתרה בארנק: '+money(bal)+'.':'')+'</p>';
       if(bal<price)html+='<a class="btn sm" href="/checkout?product='+(k==='agent'?'wallet':'developer_wallet')+'&amount=100'+(k==='agent'?'&return=tour3d':'')+'">טעינת הארנק</a>';
