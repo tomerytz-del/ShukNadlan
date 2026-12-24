@@ -175,34 +175,45 @@ Deno.serve(async (req: Request) => {
   const pinned: ScreenCard[] = []; // מה שנשמר עכשיו: עולה תמיד, גם כשהתשובה נקטעה
   let staged = false;
   const at = new Date(arrivedAt).toISOString();
-  const waiting = async () => (await actsP).filter((a) => a.status === "pending" && a.turn === turnNo - 1).map((a) => a.tool);
+  const waiting = async () => (await actsP).filter((a) => a.status === "pending" && a.turn === turnNo - 1);
+  let claimed = false, askPublish = false;
   const writes: LiveWrites = {
     async stage(tool, input) {
       const [before] = await Promise.all([waiting(), touched]);
+      // שאלת הפרסום הוכנה בקוד. אם מבקשים עכשיו משהו אחר, "כן" עליו היה מפרסם גם את הנכס
+      const unpublish = askPublish;
+      askPublish = false;
+      if (unpublish) await dropStaged();
       const { data, error } = await supabase.rpc("gabriela_live_stage", { p_call_id: callId, p_turn: turnNo, p_at: at, p_tool: tool, p_input: input });
       if (error) console.error("live stage failed", error.code, error.message);
       if (!data) return { ok: false, error: "לא הצלחתי להכין את השמירה. שום דבר לא נשמר. אפשר לבקש שוב." };
       staged = true;
       limit.allow(MAX_SENTENCES + 1);
-      const dropped = before.filter((t) => t !== tool);
+      const dropped = claimed ? [] : before.map((a) => a.tool).filter((t) => t !== tool);
       return {
         ok: true,
         waiting_for_yes: true,
-        note: "עוד לא בוצע. לסכם במשפט אחד ולסיים בשאלה." +
+        note: "עוד לא בוצע. לסכם במשפט אחד את כל מה שהוכן עכשיו ולסיים בשאלה." +
+          (unpublish && tool !== "set_property_status" ? " פרסום הנכס שנשמר ירד מהשאלה: לשאול עליו אחר כך." : "") +
           (/^agenda_/.test(tool) ? " אם הלקוח מקבל על זה הודעה (ברירת המחדל כשיש לקוח או ליד ומועד) - לומר גם את זה." : "") +
           (tool === "cancel_showing" ? " לומר גם שמי שכבר תיאם את הסיור יקבל הודעה על הביטול. לא רוצים - שוב הכלי עם notify_targets=false." : "") +
           (dropped.length ? ` ${dropped.join(", ")} שחיכה לאישור ירד מההמתנה. אם עדיין רוצים אותו - לקרוא גם לו שוב עכשיו, עם אותם פרטים.` : ""),
       };
     },
     async confirm(run) {
-      const cancelling = (await waiting()).some(isCancel);
+      const cancelling = (await waiting()).some((a) => isCancel(a.tool, a.input));
       if (!asked || !isAssent(userText, cancelling)) {
-        const { data } = await supabase.from("gabriela_live_actions").select("tool").eq("call_id", callId).eq("claimed_turn", turnNo);
+        const { data } = await supabase.from("gabriela_live_actions").select("id").eq("call_id", callId).eq("claimed_turn", turnNo);
+        if (data?.length) {
+          return {
+            ok: false,
+            error: "ה\"כן\" הגיע לפני שהמשפט נגמר, והפעולה כבר רצה. results אומר מה נשמר ומה לא. לומר זאת, ואם זה תיקון למה שנשמר - לקרוא עכשיו לכלי שמעדכן, עם הפרט המתוקן.",
+            results: await resultsOf(data.map((r) => r.id)),
+          };
+        }
         return {
           ok: false,
-          error: data?.length
-            ? `${data.map((r) => r.tool).join(", ")} כבר בוצע לפני שהמשפט נגמר. לומר זאת, ואם זה תיקון - לקרוא עכשיו לכלי שמעדכן, עם הפרט המתוקן.`
-            : "זה לא אישור ברור, או שהשאלה לא נשמעה עד הסוף. לא בוצע כלום. יש שינוי - שוב הכלי עם כל הפרטים. אין - לסכם ולשאול שוב.",
+          error: "זה לא אישור ברור, או שהשאלה לא נשמעה עד הסוף. לא בוצע כלום. יש שינוי - שוב הכלי עם כל הפרטים. אין - לסכם ולשאול שוב.",
         };
       }
       // "כן..." שממשיך ל"אבל ב-4,200" מגיע קודם כחצי משפט. אם ההמשך הגיע, המסד כבר לא ייתן לתפוס
@@ -212,6 +223,7 @@ Deno.serve(async (req: Request) => {
       if (error) console.error("live claim failed", error.code, error.message);
       const rows = (data || []) as ClaimedAction[];
       if (!rows.length) return { ok: false, error: "אין פעולה שמחכה לאישור. לא בוצע כלום. לקרוא שוב לכלי עם הפרטים." };
+      claimed = true;
       const work = rows[0].mine ? runAll(rows, run) : resultsOf(rows.map((r) => r.id));
       // הסוכן/ת קטע/ה באמצע: הפעולה כבר נתפסה, ולכן היא מסתיימת ונרשמת
       // @ts-ignore - EdgeRuntime.waitUntil זמין ב-Edge Functions של Supabase
@@ -221,6 +233,7 @@ Deno.serve(async (req: Request) => {
       // נכס נשמר כטיוטה. שאלת הפרסום מוכנה כאן, אחרת ה"כן" הבא לא היה מוצא מה לפרסם
       const draft = results.find((r) => r.tool === "create_property" && r.result.ok && r.result.needs_confirmation);
       if (draft && (await writes.stage("set_property_status", { property_id: draft.result.property_id, status: "active" })).ok) {
+        askPublish = true;
         draft.result = { ...draft.result, guidance: "הנכס נשמר ועוד לא פורסם. במשפט אחד: נשמר, ולפרסם אותו באתר? אישור בתור הבא הוא confirm_action." };
       }
       if (results.length === 1) return { ...results[0].result, ...(pinned.length ? { on_screen: pinned.length } : {}) };

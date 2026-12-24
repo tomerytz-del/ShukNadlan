@@ -77,7 +77,10 @@ export function isAssent(text: string, cancelling = false): boolean {
   const yes = (t: string) => YES.has(t) || (cancelling && CANCEL.has(t));
   return all.some(yes) && all.every((t) => yes(t) || PLAIN.has(t));
 }
-export const isCancel = (tool: string) => /^(cancel|remove|unshare)_|_status$|^agenda_update$/.test(tool);
+/** הפעולה שמחכה היא הורדה או ביטול. "לפרסם?" ואחריו "תבטלי" אינו אישור לפרסם. */
+export const isCancel = (tool: string, input: Record<string, unknown>) =>
+  /^(cancel|remove|unshare)_/.test(tool) || (tool === "agenda_update" && input.action === "cancel") ||
+  (/_status$/.test(tool) && !!input.status && input.status !== "active");
 
 /** כפתורי הקישור של הכלים, ככרטיסים על המסך. כפתורי תשובה אינם חלים בשיחה. */
 export function outboxCards(items: readonly OutboxItem[]): ScreenCard[] {

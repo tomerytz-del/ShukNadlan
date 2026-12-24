@@ -83,7 +83,7 @@ export function knownNote(items: readonly LiveItem[]): string {
     : "";
 }
 
-export type LiveAction = { tool: string; input: unknown; status: string; turn: number; claimed_turn: number | null; result: { ok?: boolean } | null };
+export type LiveAction = { tool: string; input: Record<string, unknown>; status: string; turn: number; claimed_turn: number | null; result: { ok?: boolean } | null };
 const KEEP = ["error", "property_id", "client_id", "agreement_id", "title", "full_name", "status", "needs_price", "item"];
 
 /** מה מחכה ל"כן" ומה כבר נשמר. ההיסטוריה היא טקסט בלבד, ותשובה שנקטעה אינה בה. */

@@ -34,6 +34,12 @@ begin
   if not found then return false; end if;
   -- בקשה חדשה מחליפה את הקודמת. כמה פעולות מאותה בקשה מחכות יחד
   delete from public.gabriela_live_actions where call_id = p_call_id and status = 'pending' and asked_at <> p_at;
+  -- אותו כלי על אותו פריט באותה בקשה הוא תיקון, ולא פעולה שנייה: פגישה אחת ולא שתיים
+  update public.gabriela_live_actions a set input = a.input || p_input
+   where a.call_id = p_call_id and a.status = 'pending' and a.tool = p_tool
+     and coalesce(a.input->>'item_id', a.input->>'title', a.input->>'full_name', a.input->>'property_id', a.input->>'client_id', a.input::text)
+       = coalesce(p_input->>'item_id', p_input->>'title', p_input->>'full_name', p_input->>'property_id', p_input->>'client_id', p_input::text);
+  if found then return true; end if;
   insert into public.gabriela_live_actions (call_id, turn, asked_at, tool, input)
   values (p_call_id, p_turn, p_at, p_tool, p_input);
   return true;

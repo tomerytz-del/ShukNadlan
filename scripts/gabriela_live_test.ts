@@ -4,7 +4,7 @@ import { actionsNote, asManyAsSaid, knownNote, liveItems, pickCards, said, spoke
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { agendaCards, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { agentToolMutates } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
-import { changedList, confirmedInput, isAssent, LIVE_WRITES, outboxCards, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
+import { changedList, confirmedInput, isAssent, isCancel, LIVE_WRITES, outboxCards, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
 import { presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
 import { chunk, cleanForSpeech, fillerReply, recapOf, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
@@ -90,6 +90,7 @@ eq("שלושה משפטים כשמחכים לאישור", (() => {
 eq("קישור הופך לכרטיס, וכפתור תשובה לא", outboxCards([{ kind: "cta", body: "x", label: "📤 שליחה לזמיר", url: "https://a/w/1" }, { kind: "buttons", body: "x", buttons: [] }]).length, 1);
 eq("כרטיס רק למה שנשמר", [savedCards({ ok: true, client_id: "c", full_name: "דנה" }, "https://s")[0]?.url, savedCards({ ok: false, client_id: "c", full_name: "דנה" }, "").length], ["https://s/crm?goto=accClients&client=c", 0]);
 eq("תבטלי הוא אישור רק לביטול", isAssent("כן, תבטלי", true), true);
+eq("מה נחשב ביטול", [isCancel("set_property_status", { status: "active" }), isCancel("set_property_status", { status: "archived" }), isCancel("agenda_update", { action: "reschedule" }), isCancel("cancel_showing", {})], [false, true, false, true]);
 eq("ביטול סיור מודיע למי שתיאם, אלא אם ביקשו שלא", [{}, { notify_targets: false }].map((i) => confirmedInput("cancel_showing", i).notify_targets), [true, false]);
 const note = (o: object) => actionsNote([{ tool: "create_client", input: {}, status: "done", turn: 1, claimed_turn: 2, result: { ok: true }, ...o }], 3);
 eq("כישלון אינו בוצע", [note({}).includes("כבר בוצע"), note({ result: { ok: false } }).includes("כבר בוצע"), note({ result: { ok: false } }).includes("נכשל ולא נשמר")], [true, false, true]);
