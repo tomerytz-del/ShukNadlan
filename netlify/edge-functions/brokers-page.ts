@@ -131,7 +131,7 @@ async function load(page: Page): Promise<Data | undefined> {
   if (offices.length < 3) {
     const props = await getJson(
       "properties?select=id,title,price,deal_type,city&status=eq.active&deal_type=eq.sale&category=eq.residential&city=eq."
-        + encodeURIComponent(page.cityName) + "&order=created_at.desc&limit=9",
+        + encodeURIComponent(page.cityName) + "&order=listed_at.desc&limit=9",
     );
     if (Array.isArray(props)) related = props as Row[];
   }

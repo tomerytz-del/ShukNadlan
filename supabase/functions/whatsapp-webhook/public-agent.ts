@@ -988,8 +988,7 @@ async function searchProperties(
   const askedAirLiving = airLivingGapNote([{ air_directions: null, living_room_sqm: null }], args) !== null;
   let { data, error } = await query
     .order("is_promoted", { ascending: false })
-    .order("bumped_at", { ascending: false, nullsFirst: false })
-    .order("created_at", { ascending: false })
+    .order("listed_at", { ascending: false })
     .limit(area || askedAirLiving ? AREA_SCAN_LIMIT : limit);
 
   // האתר עולה לפני המיגרציה. עמודה חסרה לא מפילה את החיפוש.
@@ -1001,8 +1000,7 @@ async function searchProperties(
     );
     ({ data, error } = await again.query
       .order("is_promoted", { ascending: false })
-      .order("bumped_at", { ascending: false, nullsFirst: false })
-      .order("created_at", { ascending: false })
+      .order("listed_at", { ascending: false })
       .limit(area ? AREA_SCAN_LIMIT : limit));
   }
 

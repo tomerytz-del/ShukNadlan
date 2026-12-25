@@ -575,7 +575,7 @@
       "status=eq.active",
       "category=eq." + encodeURIComponent(page.category || "residential"),
       cityFilter,
-      "order=is_promoted.desc,created_at.desc",
+      "order=is_promoted.desc,listed_at.desc",
       "limit=" + limit,
     ];
     if (narrow === false) return parts.join("&");
@@ -596,9 +596,9 @@
   function queryOf(page) {
     /* ‏דף מסחרי מציג את כל המלאי (המסנן בדפדפן), ולכן גם רחוב, קומה והמפרסם. */
     if (isCm(page)) {
-      return queryParts(page, "id,title,price,price_per_sqm,size_sqm,floor,street,property_type,deal_type,images,city,created_at,updated_at,features,sales_area,agent_id,neighborhoods(name,is_planned)", 200);
+      return queryParts(page, "id,title,price,price_per_sqm,size_sqm,floor,street,property_type,deal_type,images,city,created_at,listed_at,updated_at,features,sales_area,agent_id,neighborhoods(name,is_planned)", 200);
     }
-    return queryParts(page, "id,title,price,rooms,size_sqm,property_type,deal_type,images,city,created_at,updated_at,features,sales_area,is_promoted,neighborhoods(name,is_planned)", 24);
+    return queryParts(page, "id,title,price,rooms,size_sqm,property_type,deal_type,images,city,created_at,listed_at,updated_at,features,sales_area,is_promoted,neighborhoods(name,is_planned)", 24);
   }
 
   /* ‏כל מלאי המגורים של הדף לחיפוש ולסינון בדפדפן (‏assets/listing-explorer.js): בלי
@@ -606,7 +606,7 @@
      המערך: עד 1,000 שורות), כי firstImage מדלגת על תמונה שאינה מהאחסון שלנו; ‏lat/lng
      ודיוק המיקום (‏location_precision, ‏docs/property-map.md) למפה. */
   function listQuery(page) {
-    return queryParts(page, "id,title,price,rooms,size_sqm,property_type,deal_type,i0:images->0,i1:images->1,i2:images->2,i3:images->3,city,street,created_at,updated_at,features,sales_area,is_promoted,lat,lng,location_precision,location_radius_m,neighborhoods(name,is_planned)", 1000, false);
+    return queryParts(page, "id,title,price,rooms,size_sqm,property_type,deal_type,i0:images->0,i1:images->1,i2:images->2,i3:images->3,city,street,created_at,listed_at,updated_at,features,sales_area,is_promoted,lat,lng,location_precision,location_radius_m,neighborhoods(name,is_planned)", 1000, false);
   }
 
   /* מלאי מלא לסוגים ולסוג העסקה. 24 הכרטיסים אינם המלאי: סוג שנדחק
