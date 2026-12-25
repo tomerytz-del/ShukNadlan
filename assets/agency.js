@@ -993,7 +993,7 @@ let agencyProperties = [];
 async function loadActiveProperties(sb, agencyId){
   const { data: props } = await sb.from('properties')
     // ‏created_at, floor, features, is_promoted ו-promoted_until נוספו בשביל
-    // המדף: הוא ממיין לפי סדר ההעלאה, מציג קומה וחניה בשורת המאפיינים,
+    // המדף: הוא ממיין לפי listed_at (העלאה או הקפצה), מציג קומה וחניה בשורת המאפיינים,
     // ומצמיד עד שני נכסים מקודמים לראש — בדיוק כמו בדף הבית.
     .select('id, title, price, price_unit, price_total, deal_type, category, price_includes_vat, mamad_location, rooms, property_type, size_sqm, floor, features, city, street, images, tour_3d_url, has_virtual_tour, video_url, video_poster_url, created_at, listed_at, is_promoted, promoted_until')
     .eq('agency_id', agencyId).eq('status', 'active').order('listed_at', { ascending:false });

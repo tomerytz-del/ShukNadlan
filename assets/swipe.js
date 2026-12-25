@@ -744,7 +744,7 @@
     if (sortKey === 'rec') return list;
     var pr = function (p) { var n = Number(p.price); return isFinite(n) && n > 0 ? n : null; };
     var key = {
-      'new': function (p) { return -(Date.parse(p.created_at || '') || 0); },
+      'new': function (p) { return -(Date.parse(p.listed_at || p.created_at || '') || 0); },
       price_asc: function (p) { return pr(p); },
       price_desc: function (p) { var n = pr(p); return n === null ? null : -n; },
       ppsqm: function (p) { var n = pr(p), a = Number(p.size_sqm); return n !== null && a > 0 ? n / a : null; },

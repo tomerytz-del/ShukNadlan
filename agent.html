@@ -1986,7 +1986,7 @@ async function loadAgentProperties(sb, agent){
   const el = document.getElementById('activeProps');
   const { data: props } = await sb.from('properties')
     // ‏created_at, is_promoted ו-promoted_until נוספו בשביל המדף: הוא ממיין
-    // לפי סדר ההעלאה ומצמיד עד שני נכסים מקודמים לראש, כמו בדף הבית.
+    // לפי listed_at (העלאה או הקפצה) ומצמיד עד שני נכסים מקודמים לראש, כמו בדף הבית.
     .select('id, title, price, price_unit, price_total, deal_type, category, price_includes_vat, mamad_location, rooms, property_type, size_sqm, floor, city, street, features, images, tour_3d_url, has_virtual_tour, video_url, video_poster_url, created_at, listed_at, is_promoted, promoted_until')
     .eq('agent_id', agent.id).eq('status', 'active').order('listed_at', { ascending:false });
 

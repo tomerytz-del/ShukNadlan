@@ -351,7 +351,7 @@ const PROPERTY_FIELDS = [
   "size_sqm", "built_size_sqm", "garden_sqm", "living_room_sqm",
   "air_directions", "floor", "total_floors", "city",
   "street", "address", "house_number", "sales_area", "features", "condition",
-  "project_status", "images", "listing_number", "is_promoted", "bumped_at",
+  "project_status", "images", "listing_number", "is_promoted",
   "created_at", "has_virtual_tour", "video_url", "open_house",
   "open_house_start", "open_house_end", "neighborhood_id", "neighborhoods(name,is_planned)",
 ].join(", ");
