@@ -207,12 +207,14 @@ Deno.serve(async (req: Request) => {
       if (error) console.error("live stage failed", error.code, error.message);
       if (!data) return { ok: false, error: "לא הצלחתי להכין את השמירה. שום דבר לא נשמר. אפשר לבקש שוב." };
       staged = true;
-      const again = before.find((a) => a.tool === tool && sameInput(a.input, input));
-      if (again && (asked || again.heard)) {
-        // רק השורה הזו: פגישה שנייה מאותה בקשה עוד לא נשמעה
-        const { data: rows } = await supabase.from("gabriela_live_actions").select("id, input").eq("call_id", callId).eq("tool", tool).eq("asked_at", at);
-        const ids = (rows || []).filter((r) => sameInput(r.input, input)).map((r) => r.id);
-        if (ids.length) await supabase.from("gabriela_live_actions").update({ heard: true }).in("id", ids);
+      // רק שורה שזהה למה שנשמע: פגישה שנייה מאותה בקשה, או מחיר שתוקן בה, עוד לא נשמעו
+      const said = before.filter((a) => a.tool === tool && (asked || a.heard));
+      if (said.length) {
+        const { data: rows } = await supabase.from("gabriela_live_actions").select("id, input, heard").eq("call_id", callId).eq("tool", tool).eq("asked_at", at);
+        await Promise.all((rows || []).map((r) => {
+          const heard = said.some((a) => sameInput(a.input, r.input));
+          return heard === r.heard ? null : supabase.from("gabriela_live_actions").update({ heard }).eq("id", r.id);
+        }));
       }
       limit.allow(MAX_SENTENCES + 1);
       const spoken = [
