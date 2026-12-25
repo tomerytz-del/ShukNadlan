@@ -2746,9 +2746,11 @@ function showIdentifyScreen(user, notice, { invited = false } = {}){
   const phoneOnly = isPhoneAccount(user);
   // נכנס/ה עם Apple ובחר/ה "הסתרת הדוא״ל": הכתובת היא ממסר של Apple, ולכן לא
   // תתאים לשום הזמנה ולשום חשבון קיים. בלי השורה הזו נראה שהכרטיס "נעלם".
-  const relay = isAppleRelayEmail(user)
-    ? 'נכנסת עם Apple עם "הסתרת הדוא״ל", ולכן לא מצאנו חשבון או הזמנה שלך. כבר יש לך חשבון או הזמנה? כדאי לצאת ולהיכנס בדרך הקודמת, או עם Apple אחרי שבוחרים "שיתוף הדוא״ל שלי" (בהגדרות Apple ID אפשר להפסיק את הכניסה עם Apple לאתר ולבחור מחדש).'
+  const isRelay = isAppleRelayEmail(user);
+  const relay = isRelay
+    ? 'נכנסת עם Apple עם "הסתרת הדוא״ל", ולכן לא מצאנו חשבון או הזמנה שלך. כבר נרשמת, או קיבלת הזמנה? לוחצים "כניסה בדרך אחרת" ונכנסים כמו שנרשמת: עם Google, או עם אימייל וסיסמה.'
     : '';
+  showOtherLogin(isRelay);
   document.getElementById('idNotice').textContent = [notice, relay].filter(Boolean).join(' ') || (phoneOnly
     ? 'החיבור לכרטיס לא הושלם. כדאי לצאת ולהיכנס שוב עם וואטסאפ מהנייד שבהזמנה, או עם Google.' : '');
   document.getElementById('idFeedback').textContent = '';
@@ -2758,6 +2760,29 @@ function showIdentifyScreen(user, notice, { invited = false } = {}){
   const openWrap = document.getElementById('idOpenAgencyWrap');
   if (openWrap) openWrap.style.display = (invited || phoneOnly) ? 'none' : '';
   showScreen('identify');
+}
+
+/* "כניסה בדרך אחרת" הופך לכפתור הראשי, וחיבור לפי רישיון למשני. */
+function showOtherLogin(on){
+  const other = document.getElementById('idOtherLoginBtn');
+  if (!other) return;   // crm.html ישן מהמטמון
+  other.style.display = on ? '' : 'none';
+  const claim = document.getElementById('idClaimBtn');
+  claim.classList.toggle('btn-gold', !on);
+  claim.classList.toggle('btn-ghost', on);
+}
+
+/* הרישיון שייך למנהל/ת היחיד/ה במשרד, ולכן אין מי שיאשר בקשה: מסבירים איך
+   להיכנס לחשבון הקיים (‏sole_manager מ-join-agency). */
+const SOLE_MANAGER_LOGIN = {
+  whatsapp: 'כניסה עם וואטסאפ',
+  google:   'כניסה עם Google',
+  apple:    'כניסה עם Apple',
+  email:    'כניסה עם המייל והסיסמה (או עם Google, באותו מייל)',
+};
+function soleManagerText(data){
+  const how = (data.methods || []).map(m => SOLE_MANAGER_LOGIN[m]).filter(Boolean).join(' או ') || 'את הדרך שבה נרשמת';
+  return `המשרד ${data.agency_name || ''} כבר רשום, והכרטיס עם הרישיון הזה מחובר לחשבון אחר. לוחצים "כניסה בדרך אחרת" ובוחרים ${how}. אין גישה לחשבון הזה? נעזור בטלפון 054-6929991.`;
 }
 
 function showAppealPendingScreen(license){
@@ -2888,6 +2913,13 @@ document.getElementById('idClaimBtn').addEventListener('click', async ()=>{
     return;
   }
 
+  if (data.error === 'sole_manager'){
+    showOtherLogin(true);
+    feedback.style.color = 'var(--brick)';
+    feedback.textContent = soleManagerText(data);
+    return;
+  }
+
   if (!ok){
     const messages = {
       license_not_found:     'לא נמצא כרטיס עם מספר הרישיון הזה. כדאי לוודא מול מנהל/ת המשרד שהכרטיס נפתח, ושהמספר זהה.',
@@ -2904,9 +2936,9 @@ document.getElementById('idClaimBtn').addEventListener('click', async ()=>{
 });
 
 document.getElementById('idOpenAgencyBtn').addEventListener('click', ()=> showCreateAgencyScreen());
-document.getElementById('idLogoutBtn').addEventListener('click', async ()=>{
+['idLogoutBtn', 'idOtherLoginBtn'].forEach(id => document.getElementById(id)?.addEventListener('click', async ()=>{
   await sb.auth.signOut(); routedUserId = null; showLoginCard();
-});
+}));
 
 document.getElementById('claimRefreshBtn').addEventListener('click', async ()=>{
   const btn = document.getElementById('claimRefreshBtn');

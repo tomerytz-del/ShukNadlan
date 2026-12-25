@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent / "supabase" / "functions"
 
 IDENTITY = {
+    "_shared/sole-manager.ts": "בודקת אם הכתובת פנימית",
     "_shared/contact-email.ts": "העזר עצמו",
     "account-email/index.ts": "בודקת אם הכתובת פנימית",
     "create-own-agency/index.ts": "עוצרת חשבון עם כתובת פנימית לפני השימוש",
