@@ -141,6 +141,9 @@ node "$REPO/.claude/skills/crm-startup/dashboard_load.mjs" "$REPO" agent
 # וגם manager - מנהל/ת משרד שהוא/היא גם מנהל/ת פלטפורמה, עוד 12 טעינות
 ```
 
+למנהל/ת פלטפורמה גם המעבר לתצוגת הניהול: `admin_load.mjs` (אותם ארגומנטים), כי `dashboard_load.mjs`
+נגמר בסוף `loadDashboard`, והדוחות של הניהול יוצאים רק אחריו (`docs/admin-redesign/v2-plan.md`).
+
 הסקריפט טוען את `crm.html` עם Supabase מדומה שעונה אחרי 150ms לכל בקשה,
 ומודד את `loadDashboard()`. הפלט: `ms`, ‏`calls` (בקשות), ‏`nav` (בניות
 הניווט), ‏`kpi` (מונה הנכסים - סימן שהדשבורד נבנה) ושגיאות דף.

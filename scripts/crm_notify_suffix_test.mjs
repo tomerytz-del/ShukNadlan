@@ -1,6 +1,6 @@
 /**
  * סיומת כפתור התבנית של ניהול ההתראות.
- * תבנית ההתראות המתועדת עם לוכסן בסוף הבסיס; תבנית התזכורות בלי ראיה מספקת.
+ * תבנית ההתראות המתועדת עם לוכסן בסוף הבסיס, וגם התזכורות יוצאות בה.
  *
  *     node scripts/crm_notify_suffix_test.mjs
  */
@@ -38,9 +38,8 @@ check('sendNotifyTemplate מסיר לוכסן מוביל',
   wa.includes('String(urlSuffix || "").replace(/^\\/+/, "")'));
 check('תבנית השיחה מסירה לוכסן מוביל',
   voice.includes('(suffix || withClick("/crm?goto=accClients", "call")).replace(/^\\//, "")'));
-check('סיומת תבנית התזכורות נשארת עם לוכסן',
-  reminders.includes('withClick(`/crm?goto=${MANAGE_ACC}`, "notif_prefs")')
-  && !reminders.includes('MANAGE_ACC}`, "notif_prefs").replace'));
+check('התזכורות בונות את הסיומת ב-utilityTemplateMessage, שמסירה את הלוכסן',
+  reminders.includes('payload = utilityTemplateMessage({') && !reminders.includes('sub_type: "url"'));
 
 if (failed) {
   console.error('נכשלו ' + failed);

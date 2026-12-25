@@ -118,7 +118,7 @@ Dashboard → Project Settings → **Edge Functions → Secrets** (או `supabas
 | `WHATSAPP_NOTIFY_TEMPLATE_LANG` | ⬜ | ברירת מחדל `he` |
 | `WHATSAPP_NOTIFY_UTILITY_TEMPLATE` | ⬜ | תבנית UTILITY עם כפתור ליעד המדויק. **לא להגדיר לפני אישור מטא.** ריק = התבנית למעלה, בלי שינוי. ההגדרה ב-`docs/whatsapp-deep-links.md` |
 | `WHATSAPP_NOTIFY_UTILITY_TEMPLATE_LANG` | ⬜ | ברירת מחדל `he` |
-| `WHATSAPP_REMINDER_UTILITY_TEMPLATE` | ⬜ | אותו רעיון לתזכורות. ריק = `WHATSAPP_REMINDER_TEMPLATE` כמו היום |
+| `WHATSAPP_REMINDER_UTILITY_TEMPLATE` | ⬜ | אותו רעיון לתזכורות. ריק = `WHATSAPP_REMINDER_TEMPLATE`, ואם גם היא ריקה `WHATSAPP_NOTIFY_TEMPLATE` |
 | `WHATSAPP_LEAD_ALERT_TEMPLATE` | ללידי מטא | שם התבנית `ads_lead_alert` אחרי אישור. בלעדיה התראת הליד נופלת ל-`WHATSAPP_NOTIFY_TEMPLATE`. ראו "התראה על ליד חדש ממטא" |
 | `WHATSAPP_OTP_TEMPLATE` | ⬜ | תבנית **Authentication** לקוד **יוצא** לחותם/ת על הסכם. Meta פותחת את הקטגוריה רק לעסק מאומת עם נפח שליחה גבוה, ובלעדיה החותם/ת מאמת/ת בהודעה **נכנסת** ("אימות חתימה NNNNNN") שה-webhook בודק לפני זיהוי הסוכן/ת. ראו [`client-agreements.md`](client-agreements.md) |
 | `WHATSAPP_BUSINESS_NUMBER` | ⬜ | המספר העסקי בספרות (`972…`), לקישור האימות בחתימה. ברירת מחדל זהה ל-`assets/bot-link.js` |
@@ -2055,8 +2055,8 @@ select created_at, wa_phone, status, status_detail, left(body, 60)
 אושרה. ב"בריאות המערכת" הממצא נשאר פתוח עד התיקון, וגם כשהבדיקה לא רצה יומיים.
 
 **מה היא לא תופסת:** מספר משתנים או סדר כפתורים שאינם תואמים לקוד, וסוד לא מוגדר של
-תזכורות לסוכנים, חיפוש שמור, קוד אימות והתראת ליד: השולחים האלה עוברים לטקסט חופשי או לתבנית
-אחרת, והכישלון אינו נרשם עם שם הסוד. נספרים: הודעות פגישה, תיאום ביקור, מיניסייט, הזמנה לצוות
+חיפוש שמור, קוד אימות והתראת ליד: השולחים האלה עוברים לטקסט חופשי או לתבנית
+אחרת, והכישלון אינו נרשם עם שם הסוד. נספרים: תזכורות לסוכנים, הודעות פגישה, תיאום ביקור, מיניסייט, הזמנה לצוות
 וכל שגיאה ב-`whatsapp_messages` שנושאת את שם הסוד. וכשתבנית ההתראות
 (`WHATSAPP_NOTIFY_TEMPLATE`) היא זו שנפלה, ההתראה עליה מגיעה לפעמון ולא תמיד לוואטסאפ.
 
