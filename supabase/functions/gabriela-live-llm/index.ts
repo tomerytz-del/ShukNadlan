@@ -13,7 +13,7 @@
 //     **בלי טוקן תקף אין תשובה, ואין סוכן/ת ברירת מחדל:** הכותרת באה ממשתנה שהדפדפן שולח,
 //     ומי שהיה משמיט/ה אותו היה מקבל/ת את הלקוחות של סוכן/ת אחר/ת.
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { type AgentRow, type ConversationState, runAgentTurn } from "../whatsapp-webhook/agent.ts";
+import { type AgentRow, type ConversationState, runAgentTurn, TURN_INCOMPLETE } from "../whatsapp-webhook/agent.ts";
 import { GABRIELA_SONNET } from "../whatsapp-webhook/agent-model.ts";
 import { addressNote, genderOf } from "../whatsapp-webhook/voice-reply.ts";
 import { buildTimingRow, newTurnTiming, recordTurnTiming } from "../whatsapp-webhook/turn-timing.ts";
@@ -441,7 +441,7 @@ Deno.serve(async (req: Request) => {
             effort: "low",
             onText: (delta) => sentences.push(delta),
           });
-          if (staged && final.startsWith("לא הצלחתי להשלים")) await dropStaged();
+          if (staged && final === TURN_INCOMPLETE) await dropStaged();
         }
         sentences.flush();
         // בלי שאלה "כן" לא יתקבל (asked), והשמירה הייתה נתקעת

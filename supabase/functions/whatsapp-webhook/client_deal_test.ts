@@ -135,7 +135,7 @@ Deno.test("הכלים מחזירים את שם השכונה, וההנחיה סו
     if (!block.includes("savedCard(")) fail(`${name}: הסיכום לא עובר ב-savedCard`);
     if (!block.includes("fillNeighborhoodNames")) fail(`${name}: שם חסר לא מושלם מהטבלה`);
   }
-  if (!agent.includes('const CLIENT_CARD_HOOD = ", neighborhood_id, neighborhoods(name,is_planned)"')) {
+  if (!agent.includes('const CLIENT_CARD_HOOD = ", preferred_features, neighborhood_id, neighborhoods(name,is_planned)"')) {
     fail("שם השכונה לא נשלף מ-neighborhood_id");
   }
   const list = agent.slice(agent.indexOf("async function toolListClients"), agent.indexOf("async function toolListCalls"));
