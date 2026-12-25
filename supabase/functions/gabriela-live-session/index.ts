@@ -4,6 +4,8 @@
 // { action: "start", resume? }            → { call_id, call_token, signed_url, limit_seconds, first_name, resumed }
 //                                           ‏resume = call_id של שיחה שנותקה בחצי השעה האחרונה: ממשיכים ממנה
 // { action: "items", call_id }            → { items: [{ id, title, label, url, created_at }], changed: [{ id, list }] }, החדש ראשון
+// { action: "attach", call_id, paths }     → { count }. תמונות שהדפדפן כבר העלה לתיקייה שלו/ה ב-property-images.
+//                                           גם לשיחה שנותקה: בבחירת הקבצים הדף מוסתר, וההמשך לוקח אותן איתו
 // { action: "end", call_id, reason }      → { seconds }
 //
 // מה שנשבר בשקט:
@@ -59,6 +61,14 @@ async function signedUrl(): Promise<{ url: string; conversationId: string | null
   }
 }
 
+/** תמונות שהועלו ולא צורפו: הדלי ציבורי, ולכן אחרי יום הן נמחקות. */
+// deno-lint-ignore no-explicit-any
+async function dropStaleFiles(service: any, agentId: string) {
+  const { data } = await service.from("gabriela_live_files").delete().eq("agent_id", agentId).is("used_at", null)
+    .lt("created_at", new Date(Date.now() - 86_400_000).toISOString()).select("path");
+  if (data?.length) await service.storage.from("property-images").remove(data.map((f: { path: string }) => f.path));
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -80,7 +90,7 @@ Deno.serve(async (req: Request) => {
   const body = await req.json().catch(() => ({}));
   const callId = String(body?.call_id || "");
 
-  if ((body?.action === "end" || body?.action === "items") && !uuidOr(callId)) return json({ error: "invalid_body" }, 400);
+  if (["end", "items", "attach"].includes(body?.action) && !uuidOr(callId)) return json({ error: "invalid_body" }, 400);
 
   // סיום וכרטיסים לפני המתג והמסלול: שיחה פתוחה נסגרת גם אם המתג כבה באמצע
   if (body?.action === "end") {
@@ -103,6 +113,22 @@ Deno.serve(async (req: Request) => {
     ]);
     if (error) return json({ error: "db_error" }, 500);
     return json({ changed: (saved || []).map((a) => ({ id: a.id, list: changedList(a.tool) })), items: (data || []).map(({ id, title, label, url, created_at, open_at }) => ({ id, title, label, url, created_at, open_at })) });
+  }
+
+  if (body?.action === "attach") {
+    const own = new RegExp(`^${me.id}/live/[0-9a-f-]{36}\\.jpg$`);
+    const paths = [...new Set(Array.isArray(body.paths) ? body.paths : [])].filter((p) => typeof p === "string" && own.test(p)).slice(0, 20);
+    if (!paths.length) return json({ error: "invalid_body" }, 400);
+    const { data: call } = await service.from("gabriela_live_calls").select("id").eq("id", callId).eq("agent_id", me.id).maybeSingle();
+    if (!call) return json({ error: "not_found" }, 404);
+    const { error } = await service.from("gabriela_live_files").insert(paths.map((path) => ({ call_id: callId, agent_id: me.id, path })));
+    if (error) {
+      console.error("live attach failed", error.code);
+      return json({ error: "db_error" }, 500);
+    }
+    // @ts-ignore - EdgeRuntime.waitUntil זמין ב-Edge Functions של Supabase
+    EdgeRuntime.waitUntil(dropStaleFiles(service, me.id));
+    return json({ count: paths.length });
   }
 
   if (body?.action === "status") {
@@ -131,6 +157,9 @@ Deno.serve(async (req: Request) => {
     }
     return json({ error: started.error }, 429);
   }
+
+  // מה שהועלה ולא צורף עובר לשיחה שממשיכה
+  if (started.resumed) await service.from("gabriela_live_files").update({ call_id: started.call_id }).eq("call_id", resume).eq("agent_id", me.id).is("used_at", null);
 
   const signed = await signedUrl();
   if (!signed) {

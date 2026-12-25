@@ -203,7 +203,7 @@ import {
   type OutboxItem,
 } from "./lookup_turn.ts";
 import { agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
-import { changedList, CHECKED_BEFORE_YES, CONFIRM_ACTION_TOOL, confirmedInput, confirmedOutbox, type LiveWrites, outboxCards, savedCards, savesSomething } from "./live-actions.ts";
+import { changedList, CHECKED_BEFORE_YES, CONFIRM_ACTION_TOOL, confirmedInput, confirmedOutbox, type LiveFiles, type LiveWrites, outboxCards, savedCards, savesSomething } from "./live-actions.ts";
 import { agendaCards, clientCard, type LiveScreen, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, type ScreenCard } from "./live-screen.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
@@ -274,7 +274,7 @@ import {
   GoogleRevokedError,
 } from "../_shared/google-calendar.ts";
 import { configureImportVocab, runImportJob } from "./property-import.ts";
-import { findStaged, runExternalUpload } from "../_shared/external-agreement-run.ts";
+import { findStaged, notifyAgent, type RunResult, runExternalUpload } from "../_shared/external-agreement-run.ts";
 import { answerLeadImport, runLeadImport } from "./lead-import.ts";
 import { buildLeadUpdatePayload, leadUpdateReply } from "./lead-update.ts";
 import { clientPhoneE164 } from "../_shared/phone-il.ts";
@@ -2519,6 +2519,8 @@ interface ToolContext {
   screen?: ScreenCard[];
   /** שיחה חיה: רק הבדיקות של הכלי, בלי לכתוב (CHECKED_BEFORE_YES). הכלי חוזר רגע לפני הכתיבה הראשונה. */
   dryRun?: boolean;
+  /** שיחה חיה: התמונות שהועלו בה. לעולם לא אלה שמחכות בוואטסאפ. */
+  files?: LiveFiles;
   /** תור עם רשימת כלים סגורה (מייל, קובץ): הטקסט נכתב בידי אחרים. */
   limitedTurn?: boolean;
   /** עיר ברירת המחדל של התור. נטענת פעם אחת, לא בכל כלי. */
@@ -3427,8 +3429,8 @@ async function toolCreateProperty(ctx: ToolContext, input: Record<string, unknow
   // הרשימה שבזיכרון: באלבום חסרות תמונות שהגיעו במקביל.
   // הוותיקה מעל 20 דקות עוצרת את כולן. מעל יממה לא מצטרפת גם עם הדגל.
   const explicitImages = input.include_waiting_images === true;
-  // בשיחה חיה לא נאמר דבר על תמונות: הן נשארות ממתינות בוואטסאפ, ולא נצמדות לדירה אחרת
-  const picked = ctx.screen ? { attach: [], hold: 0 } : await takeImagesForNewProperty(ctx, explicitImages);
+  // בשיחה חיה רק מה שהועלה בה, וכשנאמר שזה לנכס הזה. מה שמחכה בוואטסאפ שייך לדירה אחרת
+  const picked = ctx.screen ? { attach: explicitImages ? await takePendingImages(ctx) : [], hold: 0 } : await takeImagesForNewProperty(ctx, explicitImages);
   const images = picked.attach;
   if (images.length) payload.images = images;
   const heldCount = picked.hold;
@@ -3576,17 +3578,43 @@ async function toolExternalExclusivityUpload(ctx: ToolContext, input: Record<str
     .select("id, agent_id, title, city, street, house_number, rooms, floor, deal_type, status")
     .eq("id", propertyId).eq("agent_id", ctx.agent.id).maybeSingle();
   if (!prop) return { ok: false, say: EXT_EXCL_SAY.property_not_yours };
-  const res = await runExternalUpload(ctx.supabase, {
+  if (ctx.dryRun) return { ok: true };
+  const running = runExternalUpload(ctx.supabase, {
     agent: { id: ctx.agent.id, agency_id: ctx.agent.agency_id ?? null }, prop, channel: "whatsapp",
     file: { stagedId: staged.id },
+  }).then((res) => externalUploadSay(propertyId, res));
+  if (!ctx.screen) return await running;
+  // קריאת המסמך לוקחת עד חצי דקה, ובשיחה זו שתיקה. מה שלא הספיק מגיע כהתראה
+  let late = false;
+  const settled = running.catch((err) => {
+    console.error("external upload failed", String((err as Error)?.message || err));
+    return { ok: false, say: EXT_EXCL_FAILED };
+  }).then(async (r) => {
+    if (late) await notifyAgent(ctx.supabase, ctx.agent.id, propertyId, "מסמך הבלעדיות", r.say);
+    return r;
   });
+  // @ts-ignore - EdgeRuntime.waitUntil זמין ב-Edge Functions של Supabase
+  EdgeRuntime.waitUntil(settled);
+  return await Promise.race([
+    settled,
+    new Promise<Record<string, unknown>>((done) => setTimeout(() => {
+      late = true;
+      done({ ok: true, property_id: propertyId, status: "reading", say: "המסמך התקבל ונבדק עכשיו. התשובה תגיע בהתראה בעוד רגע.",
+        note: "עוד לא אושר ולא נדחה. למסור את say." });
+    }, LIVE_EXCL_WAIT_MS)),
+  ]);
+}
+const LIVE_EXCL_WAIT_MS = 5000;
+const EXT_EXCL_FAILED = "לא הצלחתי לקלוט את המסמך. אפשר לנסות שוב בעוד כמה דקות.";
+
+function externalUploadSay(propertyId: string, res: RunResult): Record<string, unknown> & { ok: boolean; say: string } {
   const b = res.body as { status?: string; error?: string; ends_on?: string; reasons_text?: string };
-  if (res.status !== 200) return { ok: false, say: EXT_EXCL_SAY[String(b.error)] || "לא הצלחתי לקלוט את המסמך. אפשר לנסות שוב בעוד כמה דקות." };
+  if (res.status !== 200) return { ok: false, say: EXT_EXCL_SAY[String(b.error)] || EXT_EXCL_FAILED };
   if (b.status === "auto_approved") {
-    return { ok: true, status: "approved", say: `הבלעדיות אושרה ותקפה עד ${b.ends_on}. הנכס מסומן בבלעדיות.` };
+    return { ok: true, property_id: propertyId, status: "approved", say: `הבלעדיות אושרה ותקפה עד ${b.ends_on}. הנכס מסומן בבלעדיות.` };
   }
   return {
-    ok: true, status: "needs_review",
+    ok: true, property_id: propertyId, status: "needs_review",
     say: "קיבלתי את המסמך והוא ממתין לבדיקה ידנית" + (b.reasons_text ? ` (${b.reasons_text})` : "") + ". תקבל/י התראה כשיוחלט.",
   };
 }
@@ -5017,6 +5045,11 @@ async function toolAttachImages(ctx: ToolContext, input: Record<string, unknown>
   const existing = await ownedProperty(ctx, propertyId);
   if (!existing) return { ok: false, error: "לא נמצא נכס כזה אצל הסוכן/ת." };
 
+  if (ctx.dryRun && !(await ctx.files?.count())) {
+    return { ok: false, error: "אין תמונות שמחכות בשיחה. הסוכן/ת מעלה אותן בפלוס שבבאנר השיחה." };
+  }
+  if (ctx.dryRun) return { ok: true };
+
   // לקיחה וצירוף אטומיים: ‏`images || urls` בפקודה אחת ולא קריאה-מיזוג-כתיבה,
   // שאיבדה תמונות כשאלבום הגיע בבקשות מקבילות.
   const urls = await takePendingImages(ctx);
@@ -5315,6 +5348,7 @@ async function pendingImageCount(ctx: ToolContext): Promise<number> {
 
 /** כל התמונות הממתינות, ורשימה ריקה אחריהן - בפקודה אחת במסד. */
 async function takePendingImages(ctx: ToolContext): Promise<string[]> {
+  if (ctx.screen) return await ctx.files?.take() || [];
   const { data, error } = await ctx.supabase.rpc("whatsapp_pending_images_take", {
     p_agent_id: ctx.agent.id,
   });
@@ -5327,6 +5361,7 @@ async function takePendingImages(ctx: ToolContext): Promise<string[]> {
 
 /** כשל אחרי לקיחה: התמונות חוזרות לרשימה, כדי שלא ייעלמו. */
 async function returnPendingImages(ctx: ToolContext, urls: string[]): Promise<void> {
+  if (ctx.screen) return await ctx.files?.giveBack(urls);
   const { data: conv } = await ctx.supabase.from("whatsapp_conversations")
     .select("wa_phone").eq("agent_id", ctx.agent.id).maybeSingle();
   for (const u of urls) {
@@ -8210,7 +8245,7 @@ async function toolSetClientStatus(ctx: ToolContext, input: Record<string, unkno
     client_id: clientId,
     full_name: existing.full_name,
     status,
-    ...(hadShowcase ? { showcase_closed: true } : {}),
+    ...(hadShowcase ? { showcase_closed: true, note: "לא ידוע אם הקישור למיניסייט נשלח ללקוח/ה. לא לומר שהוא נשלח." } : {}),
   };
 }
 
@@ -13159,11 +13194,12 @@ export async function runAgentTurn(opts: {
   writes?: LiveWrites;
   /** שיחה חיה: מה ידוע מהשיחה (conv.recent_note). נקרא במקביל להכנה, כדי לא לעכב את המילה הראשונה. */
   recentNote?: Promise<string>;
+  files?: LiveFiles;
 }): Promise<string> {
   const { supabase, agent, conv, userContent, userSummary, allowedTools } = opts;
   const denied = opts.deniedToolMessage ||
     "הכלי אינו זמין בטיפול במייל. יש לבקש מהסוכן/ת אישור בוואטסאפ.";
-  const ctx: ToolContext = { supabase, agent, conv, outbox: opts.outbox, screen: opts.screen && [], userText: userSummary, limitedTurn: !!allowedTools };
+  const ctx: ToolContext = { supabase, agent, conv, outbox: opts.outbox, screen: opts.screen && [], files: opts.files, userText: userSummary, limitedTurn: !!allowedTools };
   const effort = opts.effort ?? "medium";
   // במקביל: כולן לפני המילה הראשונה, ואינן תלויות זו בזו
   const [demandOn, profile, flagOn, recentNote] = await Promise.all([

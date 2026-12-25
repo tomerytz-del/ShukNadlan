@@ -22,8 +22,8 @@ import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injecti
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import { formCard, type LiveScreen, type ScreenCard } from "../whatsapp-webhook/live-screen.ts";
-import { isAssent, isCancel, LIVE_WRITES, type LiveWrites } from "../whatsapp-webhook/live-actions.ts";
-import { actionsNote, asManyAsSaid, knownNote, type LiveAction, type LiveContext, type LiveItem, liveItems, pickCards, resumeNote, said } from "./items.ts";
+import { alreadyDone, isAssent, isCancel, LIVE_WRITES, type LiveFiles, type LiveWrites, sameInput } from "../whatsapp-webhook/live-actions.ts";
+import { actionsNote, asManyAsSaid, filesNote, knownNote, type LiveAction, type LiveContext, type LiveItem, liveItems, pickCards, resumeNote, said } from "./items.ts";
 import { MAX_SENTENCES, chunk, fillerReply, lastMinute, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
 
 const TOKEN_SHA256 = "9affdd522e4facf678203d7968e010bf452a462aaf657e161a3aa15f9bf2e6c4";
@@ -67,7 +67,7 @@ const LIVE_READS = [
   "open_form",
 ];
 const LIVE_TOOLS: ReadonlySet<string> = new Set([...LIVE_READS, ...LIVE_WRITES]);
-const LIVE_DENIED = "את זה לא עושים בקול: תשלום וסרטונים, תמונות וקבצים, ביטול או הנפקה מחדש של הסכם, הזמנת סוכן לצוות ושינוי מייל. " +
+const LIVE_DENIED = "את זה לא עושים בקול: תשלום וסרטונים, סידור ומחיקה של תמונות, קובץ נכסים או לידים, ביטול או הנפקה מחדש של הסכם, הזמנת סוכן לצוות ושינוי מייל. " +
   "לומר שזה במסך (open_card, אם יש כרטיס) או בוואטסאפ.";
 
 const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון, והתשובה מוקראת תוך כדי כתיבה.** " +
@@ -80,6 +80,8 @@ const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון
   "כשיש את פרטי החובה - לקרוא מיד לכלי, בלי לשאול קודם אם לשמור: הוא אינו שומר אלא מחזיר waiting_for_yes, ואז סיכום של הפרטים החשובים במשפט אחד שנגמר בשאלה. " +
   '"לשמור דירת 4 חדרים בהרצל 12 בעפולה, להשכרה ב-4,000?". שם, מספר טלפון ומחיר תמיד בסיכום, כי הם תמלול. ' +
   'אישור - confirm_action, ורק כשהוא מחזיר ok לומר שנשמר. לעולם לא "שמרתי" לפני כן. ' +
+  "תמונות לנכס והסכם בלעדיות חתום מעלים כאן, בכפתור הפלוס שבבאנר השיחה: רוצים לשלוח אותם - לומר ללחוץ עליו. " +
+  'מיניסייט נפתח ואינו נשלח: לא לומר "שלחת לו" או "ששלחנו" אם הסוכן/ת לא אמר/ה ששלח/ה. ' +
   "ביקשו טופס או רוצים למלא לבד - open_form. " +
   "המסך של הסוכן/ת פתוח לפניו/ה. on_screen בתוצאה של כלי = כמה כרטיסים שלה מופיעים בו עכשיו: רק אם הוא מעל אפס " +
   'לומר "שמתי לך על המסך" (ולא "שלחתי"), בלי לומר כמה כרטיסים. ביקשו מספר מסוים - לומר אותו ("שלוש המתאימות"). on_screen_by_name: כרטיס עולה רק למי שאמרת את השם המלא כמו שהוא בתוצאה. ' +
@@ -188,6 +190,9 @@ Deno.serve(async (req: Request) => {
   let claimed = false, askPublish = false;
   const writes: LiveWrites = {
     async stage(tool, input, check) {
+      if (alreadyDone(await actsP, tool, input)) {
+        return { ok: true, already_saved: true, note: "זה כבר נשמר בשיחה הזו, עם אותם פרטים. לא לשאול עליו שוב ולא לחכות לאישור: להמשיך עכשיו למה שביקשו במשפט האחרון." };
+      }
       const [before] = await Promise.all([waiting(), touched]);
       // שאלת הפרסום הוכנה בקוד. אם מבקשים עכשיו משהו אחר, "כן" עליו היה מפרסם גם את הנכס
       const unpublish = askPublish;
@@ -202,6 +207,10 @@ Deno.serve(async (req: Request) => {
       if (error) console.error("live stage failed", error.code, error.message);
       if (!data) return { ok: false, error: "לא הצלחתי להכין את השמירה. שום דבר לא נשמר. אפשר לבקש שוב." };
       staged = true;
+      const again = before.find((a) => a.tool === tool && sameInput(a.input, input));
+      if (again && (asked || again.heard)) {
+        await supabase.from("gabriela_live_actions").update({ heard: true }).eq("call_id", callId).eq("tool", tool).eq("asked_at", at);
+      }
       limit.allow(MAX_SENTENCES + 1);
       const spoken = [
         ...(checked?.linked ? [`הפגישה תקושר לכרטיס של ${checked.linked}.`] : []),
@@ -221,8 +230,9 @@ Deno.serve(async (req: Request) => {
       };
     },
     async confirm(run) {
-      const cancelling = (await waiting()).some((a) => isCancel(a.tool, a.input));
-      if (!asked || !isAssent(userText, cancelling)) {
+      const ready = await waiting();
+      const cancelling = ready.some((a) => isCancel(a.tool, a.input));
+      if (!(asked || (ready.length && ready.every((a) => a.heard))) || !isAssent(userText, cancelling)) {
         const { data } = await supabase.from("gabriela_live_actions").select("id").eq("call_id", callId).eq("claimed_turn", turnNo);
         if (data?.length) {
           return {
@@ -231,6 +241,7 @@ Deno.serve(async (req: Request) => {
             results: await resultsOf(data.map((r) => r.id)),
           };
         }
+        if (!ready.length && !staged) return { ok: false, error: "אין פעולה שמחכה לאישור, ואין מה לאשר. לענות על מה שביקשו עכשיו." };
         return {
           ok: false,
           error: "זה לא אישור ברור, או שהשאלה לא נשמעה עד הסוף. לא בוצע כלום. יש שינוי - שוב הכלי עם כל הפרטים. אין - לסכם ולשאול שוב.",
@@ -295,6 +306,25 @@ Deno.serve(async (req: Request) => {
     if (error) console.error("live drop failed", error.message);
   };
 
+  const IMAGES = supabase.storage.from("property-images");
+  const files: LiveFiles = {
+    async count() {
+      const { count } = await supabase.from("gabriela_live_files").select("id", { count: "exact", head: true }).eq("call_id", callId).is("used_at", null);
+      return count || 0;
+    },
+    async take() {
+      const { data, error } = await supabase.from("gabriela_live_files").update({ used_at: new Date().toISOString() })
+        .eq("call_id", callId).is("used_at", null).select("id, path");
+      if (error) console.error("live files take failed", error.code);
+      return (data || []).sort((a, b) => a.id - b.id).map((f) => IMAGES.getPublicUrl(f.path).data.publicUrl);
+    },
+    async giveBack(urls) {
+      const { error } = await supabase.from("gabriela_live_files").update({ used_at: null }).eq("call_id", callId)
+        .in("path", urls.map((u) => u.split("/property-images/")[1]));
+      if (error) console.error("live files give back failed", error.code);
+    },
+  };
+
   const past = [...(context?.messages || []), ...history];
   while (past.length && past[0].role !== "user") past.shift(); // Claude דורש להתחיל בסוכן/ת, והחיתוך במסד הוא לפי מספר
   const conv: ConversationState = {
@@ -331,12 +361,16 @@ Deno.serve(async (req: Request) => {
   // וגם מה שנשאל לפני שני תורים ולא אושר: אחרי ניתוק הוא היה חוזר כ"חיכה לאישור"
   const unstaged = supabase.from("gabriela_live_actions").delete().eq("call_id", callId).eq("status", "pending")
     .or(`turn.lt.${turnNo - 1},and(turn.gte.${turnNo},asked_at.lt."${at}")`).then(({ error }) => { if (error) console.error("live unstage failed", error.message); });
-  const actsP = Promise.resolve(supabase.from("gabriela_live_actions").select("tool, input, status, turn, claimed_turn, result")
+  const actsP = Promise.resolve(supabase.from("gabriela_live_actions").select("*")
     .eq("call_id", callId).order("id")).then(({ data }) => (data || []) as LiveAction[]);
   const recentNote = Promise.all([
     actsP,
     supabase.from("gabriela_live_items").select("title, label, url").eq("call_id", callId).order("created_at", { ascending: false }).limit(16),
-  ]).then(([acts, seen]) => [knownNote(seen.data || []), context && resumeNote(context, resuming), actionsNote(acts, turnNo)].filter(Boolean).join("\n\n"));
+    files.count(),
+    // הסכם שהועלה ב-+ (agreement-upload, stage). חצי שעה, כמו המשך שיחה
+    supabase.from("agreement_uploads").select("id").eq("agent_id", agent.id).eq("status", "staged")
+      .gte("created_at", new Date(arrivedAt - 30 * 60_000).toISOString()).order("created_at", { ascending: false }).limit(3),
+  ]).then(([acts, seen, images, docs]) => [knownNote(seen.data || []), filesNote(images, docs.data || []), context && resumeNote(context, resuming), actionsNote(acts, turnNo)].filter(Boolean).join("\n\n"));
   const unopened = supabase.from("gabriela_live_items").update({ open_at: null }).eq("call_id", callId).not("open_at", "is", null)
     .then(({ error }) => { if (error) console.error("live unopen failed", error.message); });
   const enc = new TextEncoder();
@@ -434,6 +468,7 @@ Deno.serve(async (req: Request) => {
             outbox: [], // הכלים מנסחים לפי כפתורים ולא לפי קישורים. דבר מזה אינו נשלח
             screen,
             writes,
+            files,
             recentNote,
             signal: abort.signal,
             timing,

@@ -83,7 +83,7 @@ export function knownNote(items: readonly LiveItem[]): string {
     : "";
 }
 
-export type LiveAction = { tool: string; input: Record<string, unknown>; status: string; turn: number; claimed_turn: number | null; result: { ok?: boolean } | null };
+export type LiveAction = { tool: string; input: Record<string, unknown>; status: string; turn: number; claimed_turn: number | null; result: { ok?: boolean } | null; heard?: boolean };
 /** מה שעובר לשיחה שממשיכה שיחה שנותקה (gabriela_live_end). */
 export type LiveContext = { messages?: { role: "user" | "assistant"; content: string }[]; actions?: LiveAction[] };
 
@@ -101,6 +101,19 @@ export function resumeNote(c: LiveContext, first: boolean): string {
       first ? rows("pending") : []),
     list("בוצע לפני הניתוק, לא לבצע שוב:", rows("done").filter((a) => a.result?.ok !== false)),
     list("היה באמצע ביצוע כשהשיחה נותקה. לבדוק בכלי חיפוש אם נשמר לפני שמנסים שוב:", rows("running")),
+  ].filter(Boolean).join("\n\n");
+}
+
+/** מה הועלה ב-+ ועוד לא נרשם על נכס. ההסכם לפי מזהה בלבד: יש בו פרטים של הבעלים. */
+export function filesNote(images: number, agreements: readonly { id: string }[]): string {
+  return [
+    images
+      ? `בשיחה הזו הועלו ${images === 1 ? "תמונה אחת" : images + " תמונות"} שעוד לא צורפו לנכס. ברור לאיזה נכס (זה שדובר עליו) - לקרוא מיד ל-attach_images עם ה-property_id שלו. ` +
+        "הן לנכס שעוד לא נשמר - create_property עם include_waiting_images=true. לא ברור - לשאול לאיזה נכס. בסיכום לומר כמה תמונות ולאיזה נכס. לא שייכות לשום נכס - discard_pending_images."
+      : "",
+    agreements.length
+      ? `הועלה הסכם בלעדיות חתום שעוד לא נרשם על נכס. ברור לאיזה נכס - external_exclusivity_upload עם property_id ו-upload_id. לא ברור - לשאול. התוכן לא נקרא עדיין, ואין לנחש אותו. upload_id מהחדש לישן: ${agreements.map((a) => a.id).join(", ")}`
+      : "",
   ].filter(Boolean).join("\n\n");
 }
 

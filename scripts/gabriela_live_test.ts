@@ -1,10 +1,10 @@
 // השיחה החיה עם גבריאלה: node --experimental-strip-types scripts/gabriela_live_test.ts
 import { readFileSync } from "node:fs";
-import { actionsNote, asManyAsSaid, knownNote, liveItems, pickCards, resumeNote, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
+import { actionsNote, asManyAsSaid, filesNote, knownNote, liveItems, pickCards, resumeNote, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { agendaCards, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { agentToolMutates } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
-import { changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_WRITES, outboxCards, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
+import { alreadyDone, changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_WRITES, outboxCards, sameInput, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
 import { presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
 import { chunk, cleanForSpeech, fillerReply, lastMinute, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
@@ -71,13 +71,13 @@ for (const t of LIVE_WRITES) {
   if (!/^(ask_mentor|request_review)$/.test(t)) eq(`${t} ברשימת הכלים שכותבים`, agentToolMutates(t), true);
   eq(`${t} קיים`, agent.includes(`name: "${t}"`), true);
   eq(`${t} אינו רץ ישר`, savesSomething(t, { level: "office", action: "enable" }), true);
-  if (!/^(update_profile|whatsapp_alerts|voice_replies|set_address_gender|ask_mentor|request_review)$/.test(t)) eq(`${t} מרענן רשימה`, !!changedList(t), true);
+  if (!/^(update_profile|whatsapp_alerts|voice_replies|set_address_gender|ask_mentor|request_review|discard_pending_images)$/.test(t)) eq(`${t} מרענן רשימה`, !!changedList(t), true);
 }
 for (const t of ["create_property_video", "cancel_agreement", "reissue_agreement", "invite_team_member", "manage_images", "login_email_change_request"]) {
   eq(`${t} חסום בקול`, LIVE_WRITES.has(t) || tools.includes(`"${t}"`), false);
 }
-for (const t of ["כן", "כן, תשמרי", "אוקיי מעולה", "יאללה", "כן, תקבעי את הפגישה", "או קיי", "אין בעיה, תפרסמי", "כן, תקפיצי"]) eq(`אישור: ${t}`, isAssent(t), true);
-for (const t of ["לא", "כן, אבל ב-4,200", "כן, רגע", "כן, ותוסיפי גם ממ״ד", "תשני את המחיר", "אה", "מה?", "כן, בחמש ולא בשש", "תבטלי", "כן, תבטלי", "כן, בשלושת אלפים", "כן, בלי לפרסם", "מה לשמור?", "למה לשמור", "מתי תקבעי", "זה"]) eq(`לא אישור: ${t}`, isAssent(t), false);
+for (const t of ["כן", "כן, תשמרי", "אוקיי מעולה", "יאללה", "כן, תקבעי את הפגישה", "או קיי", "אין בעיה, תפרסמי", "כן, תקפיצי", "חיובי.", "כן, כן, כן, אני מאשר.", "כן, תצרפי את התמונות"]) eq(`אישור: ${t}`, isAssent(t), true);
+for (const t of ["לא", "כן, אבל ב-4,200", "כן, רגע", "כן, ותוסיפי גם ממ״ד", "תשני את המחיר", "אה", "מה?", "כן, בחמש ולא בשש", "תבטלי", "כן, תבטלי", "כן, בשלושת אלפים", "כן, בלי לפרסם", "מה לשמור?", "למה לשמור", "מתי תקבעי", "זה", "אני", "כן, אני רוצה גם מחסן", "העליתי 8 תמונות"]) eq(`לא אישור: ${t}`, isAssent(t), false);
 const ask = (q: string, u: string) => splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: "נכס" }, { role: "assistant", content: q }, { role: "user", content: u }]);
 eq("שאלה שנקטעה לא נשמעה", [ask("לשמור?", "כן").asked, ask("לשמור דירת...", "כן").asked, ask("לשמור?", "כן").turn], [true, false, 2]);
 eq("רגע לפני התשובה אינו תשובה נוספת", splitMessages([{ role: "user", content: "נכס" }, { role: "assistant", content: "רגע..." }, { role: "assistant", content: "לשמור?" }, { role: "user", content: "כן" }]).turn, 1);
@@ -119,7 +119,7 @@ for (const t of CHECKED_BEFORE_YES) {
   const at = agent.indexOf(`async function ${fn}(`);
   const body = agent.slice(at, agent.indexOf("\n}\n", at));
   const stop = body.indexOf("if (ctx.dryRun) return { ok: true");
-  const write = body.search(/\.(insert|update|upsert|delete)\(|takeImagesForNewProperty|agent_showcase_add_properties|clientFollowupPlan\(/);
+  const write = body.search(/\.(insert|update|upsert|delete)\(|takeImagesForNewProperty|agent_showcase_add_properties|clientFollowupPlan\(|property_images_append|runExternalUpload\(/);
   eq(`${t} עוצר לפני הכתיבה הראשונה`, [LIVE_WRITES.has(t), stop > 0 && stop < write], [true, true]);
 }
 eq("נשארה דקה, פעם אחת", [lastMinute(90_000, []), lastMinute(60_000, []), lastMinute(20_000, []), lastMinute(-1, []), lastMinute(50_000, [{ role: "assistant", content: "נשארה לנו בערך דקה. לשמור?" }])],
@@ -144,6 +144,19 @@ for (const f of (OPEN_FORM_TOOL.input_schema.properties as any).form.enum as str
 }
 eq("טופס שאינו ברשימה", [formCard("x", ""), formCard("constructor", "")], [null, null]);
 eq("הטוקן לפני הכול", src.indexOf("timingSafeEqual(await") < src.indexOf("req.json()"), true);
+
+// 25.12.2026: "תחפשי לו התאמות" קיבל שוב את שאלת התקציב שכבר נשמר
+{
+  const saved = (max: number, tool = "update_client") => ({ tool, input: { client_id: "c", max_price: max }, status: "done", result: { ok: true } });
+  const upd = (max: number) => ({ max_price: max, client_id: "c", description: "" });
+  eq("כבר נשמר, ורק מול הפעם האחרונה", [
+    alreadyDone([saved(5000)], "update_client", upd(5000)), alreadyDone([saved(5000)], "update_client", upd(6000)),
+    alreadyDone([saved(5000), saved(6000)], "update_client", upd(5000)), alreadyDone([{ ...saved(5000), result: { ok: false } }], "update_client", upd(5000)),
+    alreadyDone([saved(5000, "attach_images")], "attach_images", upd(5000)),
+  ], [true, false, false, false, false]);
+  eq("אותה פעולה גם בניסוח אחר של התיאור", [sameInput({ price: 50, description: "שלושה חדרים" }, { description: "מחולק לשלושה", price: 50 }), sameInput({ price: 50 }, { price: 60 })], [true, false]);
+}
+eq("קבצים שהועלו", [filesNote(0, []), filesNote(8, []).includes("8 תמונות"), filesNote(1, []).includes("תמונה אחת"), filesNote(0, [{ id: "u1" }]).includes("u1")], ["", true, true, true]);
 
 // מה שמוצג במסך
 const SITE = "https://shuknadlan.co.il";

@@ -14,6 +14,10 @@ const WRITES: Record<string, "properties" | "clients" | "agenda" | "leads" | "ag
   bump_properties: "properties",
   set_share_level: "properties",
   record_building_developer: "properties",
+  // תמונות והסכם שהועלו ב-+ של השיחה
+  attach_images: "properties",
+  discard_pending_images: "",
+  external_exclusivity_upload: "properties",
   create_client: "clients",
   update_client: "clients",
   set_client_status: "clients",
@@ -49,10 +53,12 @@ export const savesSomething = (tool: string, input: Record<string, unknown>) =>
  * ב-24.12.2026 לקוח אחד נשמר רק בניסיון החמישי. **כלי שנכנס לכאן חייב לעצור ב-dryRun לפני הכתיבה הראשונה**
  * (gabriela_live_test בודק), אחרת הוא שומר בלי אישור.
  */
-export const CHECKED_BEFORE_YES: ReadonlySet<string> = new Set(["create_property", "create_client", "update_client", "create_showcase", "agenda_add"]);
+export const CHECKED_BEFORE_YES: ReadonlySet<string> = new Set(["create_property", "create_client", "update_client", "create_showcase", "agenda_add", "attach_images", "external_exclusivity_upload"]);
 
 /** ‏`cards`: מה שנשמר וקישורים לשליחה. עולים למסך גם כשהתשובה נקטעה. */
 export type LiveDone = { result: Record<string, unknown>; cards: ScreenCard[] };
+/** התמונות שהועלו בשיחה וטרם צורפו. ‏take לוקח פעם אחת, ו-giveBack מחזיר כשהצירוף נכשל. */
+export type LiveFiles = { count(): Promise<number>; take(): Promise<string[]>; giveBack(urls: string[]): Promise<void> };
 export type LiveWrites = {
   stage(tool: string, input: Record<string, unknown>, check?: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>>;
   confirm(run: (tool: string, input: Record<string, unknown>) => Promise<LiveDone>): Promise<Record<string, unknown>>;
@@ -73,9 +79,9 @@ export const confirmedInput = (tool: string, input: Record<string, unknown>) =>
 export const confirmedOutbox = (tool: string): OutboxItem[] | undefined => ASKS_BY_BUTTON.has(tool) ? undefined : [];
 
 const words = (s: string) => new Set(s.split(" "));
-const YES = words("כן בטח ברור מאשר מאשרת אשרי תאשרי לאשר תשמרי שמרי לשמור תוסיפי תקבעי תעדכני תכניסי תפתחי תפרסמי לפרסם תשאלי תכיני תשתפי תקפיצי להקפיץ תעשי תמשיכי קדימה יאללה סבבה בסדר אוקיי אוקי קיי מעולה מצוין נכון בדיוק סגור טוב יופי");
+const YES = words("כן חיובי בטח ברור מאשר מאשרת אישרתי מאושר תצרפי לצרף תרשמי לרשום אשרי תאשרי לאשר תשמרי שמרי לשמור תוסיפי תקבעי תעדכני תכניסי תפתחי תפרסמי לפרסם תשאלי תכיני תשתפי תקפיצי להקפיץ תעשי תמשיכי קדימה יאללה סבבה בסדר אוקיי אוקי קיי מעולה מצוין נכון בדיוק סגור טוב יופי");
 const CANCEL = words("תבטלי לבטל תסירי להסיר תמחקי תורידי להוריד");
-const PLAIN = words("או אין בעיה את אותו אותה אותם זה זאת לי נו אז עכשיו כבר מיד תודה בבקשה גבריאלה הנכס הדירה הלקוח הלקוחה הליד הפגישה הסיור המשימה המיניסייט ההסכם המודעה המנטור באתר ביומן");
+const PLAIN = words("או אני אין בעיה את אותו אותה אותם זה זאת לי נו אז עכשיו כבר מיד תודה בבקשה גבריאלה הנכס הדירה הלקוח הלקוחה הליד הפגישה הסיור המשימה המיניסייט ההסכם הבלעדיות התמונות המודעה המנטור באתר ביומן");
 
 /**
  * אישור נקי: כל מילה מהרשימות. "כן, בשלושת אלפים", "כן, בלי לפרסם" ו"מה לשמור?" אינם אישור, ומילה
@@ -89,8 +95,27 @@ export function isAssent(text: string, cancelling = false): boolean {
 }
 /** הפעולה שמחכה היא הורדה או ביטול. "לפרסם?" ואחריו "תבטלי" אינו אישור לפרסם. */
 export const isCancel = (tool: string, input: Record<string, unknown>) =>
-  /^(cancel|remove|unshare)_/.test(tool) || (tool === "agenda_update" && input.action === "cancel") ||
+  /^(cancel|remove|unshare|discard)_/.test(tool) || (tool === "agenda_update" && input.action === "cancel") ||
   (/_status$/.test(tool) && !!input.status && input.status !== "active");
+
+const asText = (v: unknown): string =>
+  v && typeof v === "object" && !Array.isArray(v)
+    ? `{${Object.entries(v).filter(([, x]) => x != null && x !== "").sort(([a], [b]) => a < b ? -1 : 1).map(([k, x]) => k + asText(x)).join()}}`
+    : JSON.stringify(v);
+/** אותה פעולה, גם כשהמודל ניסח את התיאור החופשי קצת אחרת. */
+export const sameInput = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+  asText({ ...a, description: null }) === asText({ ...b, description: null });
+
+type DoneAction = { tool: string; input: Record<string, unknown>; status: string; result: { ok?: boolean } | null };
+/**
+ * כבר נשמר בשיחה הזו, עם אותם פרטים. ב-25.12.2026 "תחפשי לו התאמות" קיבל שוב את שאלת התקציב שנשמר דקה
+ * קודם. רק מול הפעם האחרונה של אותו כלי: 5,000, 6,000 ושוב 5,000 הם שלושה שינויים.
+ */
+export function alreadyDone(actions: readonly DoneAction[], tool: string, input: Record<string, unknown>): boolean {
+  if (!/^(create_property|create_client|update_property|update_client|agenda_add|agenda_update)$/.test(tool)) return false;
+  const last = actions.filter((a) => a.tool === tool && a.status === "done" && a.result?.ok === true).at(-1);
+  return !!last && sameInput(last.input, input);
+}
 
 /** כפתורי הקישור של הכלים, ככרטיסים על המסך. כפתורי תשובה אינם חלים בשיחה. */
 export function outboxCards(items: readonly OutboxItem[]): ScreenCard[] {
