@@ -192,6 +192,35 @@ function check(name: string, ok: boolean) {
   check("H1 בלי הכפלה", html.includes('<h1 id="dealsH1">השכונה הצפון מערבית, עפולה</h1>'));
 }
 {
+  const yizrael = {
+    ...HOOD,
+    name: "רובע יזרעאל",
+    slug: "רובע-יזרעאל",
+    about: {
+      ...HOOD.about,
+      intro: "פסקת פתיחה על רובע יזרעאל עם מספיק מילים כדי להיות פסקה, ליד גבעת המורה.\n\nפסקה שנייה על השכונה. [רע](javascript:alert(1)) [זר](//evil.example) </script>",
+    },
+  };
+  const href = "/article?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%A9%D7%9B%D7%95%D7%A0%D7%AA-%D7%92%D7%91%D7%A2%D7%AA-%D7%94%D7%9E%D7%95%D7%A8%D7%94-%D7%91%D7%A2%D7%A4%D7%95%D7%9C%D7%94-%D7%A0%D7%95%D7%A3-%D7%99%D7%A2%D7%A8-%D7%95%D7%A7%D7%94%D7%99%D7%9C%D7%94-%D7%A2%D7%9C-%D7%94%D7%94%D7%A8";
+  const sentence = 'מי ששוקל לגור באזור יכול לקרוא גם את המדריך על <a href="' + href + '">גבעת המורה</a>.';
+  const res = await run("https://shuknadlan.co.il/n/afula/" + encodeURIComponent("רובע-יזרעאל"), 200, yizrael);
+  const html = await res.text();
+  const about = html.match(/<section class="hood-about">[\s\S]*?<\/section>/);
+  const lead = html.match(/<p id="dealsLead">[\s\S]*?<\/p>/);
+  check("רובע יזרעאל: משפט המדריך אחרי פסקת הפתיחה",
+    !!about && about[0].includes("<p>פסקת פתיחה על רובע יזרעאל עם מספיק מילים כדי להיות פסקה, ליד גבעת המורה.</p><p>" + sentence + "</p>")
+    && (about[0].match(/גבעת המורה<\/a>/g) || []).length === 1
+    && !about[0].includes("[גבעת המורה]")
+    && about[0].includes("[רע](javascript:alert(1))") && about[0].includes("[זר](//evil.example)")
+    && !about[0].includes('href="javascript:') && !about[0].includes('href="//evil.example"')
+    && !about[0].includes("</script>")
+    && !!lead && !lead[0].includes("מי ששוקל לגור באזור") && !lead[0].includes("<a "));
+  const other = await run(URL_HOOD, 200, HOOD);
+  const otherHtml = await other.text();
+  check("שכונה אחרת בלי משפט המדריך של רובע יזרעאל",
+    !otherHtml.includes("מי ששוקל לגור באזור") && !otherHtml.includes(href));
+}
+{
   const lead = { ...HOOD, about: { ...HOOD.about, hero_intro: "משפט קצר על גבעת המורה." } };
   const res = await run(URL_HOOD, 200, lead);
   const html = await res.text();
@@ -743,6 +772,12 @@ resetLastGood();
   const ids = [...html.matchAll(/property\?id=(p\d)/g)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i).join(",");
   check("דף שכונה: מודעה עם תמונה קודם (" + ids + ")", ids === "p1,p3,p2");
   check("שכונות סמוכות: בלי · 0, ועם · 3", !/אזור בתכנון <span>· 0/.test(html) && /מרכז העיר <span>· 3<\/span>/.test(html));
+  const yHtml = H.render({
+    ...HOOD, city_slug: "afula", slug: "רובע-יזרעאל", name: "רובע יזרעאל",
+    about: { ...HOOD.about, intro: "פסקת פתיחה על רובע יזרעאל.\n\nפסקה שנייה." },
+  });
+  check("רובע יזרעאל: אותו קישור גם בציור של הדפדפן, פעם אחת",
+    (yHtml.match(/מי ששוקל לגור באזור יכול לקרוא גם את המדריך על <a href="\/article\?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%A9%D7%9B%D7%95%D7%A0%D7%AA-%D7%92%D7%91%D7%A2%D7%AA-%D7%94%D7%9E%D7%95%D7%A8%D7%94-%D7%91%D7%A2%D7%A4%D7%95%D7%9C%D7%94-%D7%A0%D7%95%D7%A3-%D7%99%D7%A2%D7%A8-%D7%95%D7%A7%D7%94%D7%99%D7%9C%D7%94-%D7%A2%D7%9C-%D7%94%D7%94%D7%A8">גבעת המורה<\/a>\./g) || []).length === 1);
 }
 
 if (failed) {

@@ -403,7 +403,7 @@ resetLastGood();
   const DESC = "בתים פרטיים ומגרשים למכירה במושבים וביישובים שסביב עפולה, מיועצי הנדל״ן באתר, עם מחיר, גודל ומיקום.";
   const INTRO = "בעמוד הזה מרוכזים בתים פרטיים ומגרשים למכירה ביישובים שסביב עפולה, ביניהם היוגב, אומן וחבר. המודעות מתפרסמות על ידי משרדי תיווך שפועלים בעפולה ובעמק, ובכל אחת מופיעים המחיר, הגודל והתמונות כפי שפורסמו. דירות בעפולה עצמה מופיעות בדפים של העיר: בתים פרטיים, דירות גן ודירות 3 חדרים.";
   const FAQ: [string, string][] = [
-    ["אילו יישובים כלולים בעמוד?", "היישובים שסביב עפולה שהאתר משייך לאזור עפולה והעמק, ביניהם היוגב, אומן, חבר, גן נר, כפר תבור, תל עדשים, בלפוריה, מרחביה, כפר גדעון, מגן שאול, נורית, גדיש, אביטל ואחוזת ברק. נכסים בעפולה עצמה מופיעים בדפים של העיר."],
+    ["אילו יישובים כלולים בעמוד?", "היישובים שסביב עפולה שהאתר משייך לאזור עפולה והעמק, ביניהם היוגב, אומן, חבר, גן נר, כפר תבור, תל עדשים, בלפוריה, מרחביה, כפר גדעון, מגן שאול, נורית, גדיש, אביטל ואחוזת ברק. נכסים בעפולה עצמה מופיעים בדפים של העיר. באתר יש גם מדריך על היישוב גן נר, עם מידע על המיקום, הקהילה, החינוך והתחבורה לעפולה. מדריך נוסף מוקדש ליישוב אחוזת ברק, ומסביר מה כדאי לבדוק לפני קנייה."],
     ["מי מפרסם את הנכסים?", "משרדי תיווך שמפרסמים באתר. בדף של כל נכס מופיעים שם המשרד ופרטי הקשר שלו."],
     ["מה כדאי לבדוק לפני קניית מגרש או בית במושב?", "את ייעוד הקרקע וזכויות הבנייה, מול הוועדה המקומית לתכנון ובנייה, ואת תנאי הקבלה ליישוב, שבחלק מהיישובים כוללים הליך קבלה. הפרטים שפורסמו במודעה מופיעים בדף הנכס."],
     ["איפה רואים מחירי עסקאות ביישובים?", "בעמוד עסקאות הנדל״ן לפי יישוב, מתוך דיווחי רשות המסים. ביישוב עם פחות מ-5 עסקאות בשנה האחרונה האתר אינו מציג מחיר חציוני."],
@@ -448,8 +448,17 @@ resetLastGood();
   check("עמק: כותרת, תיאור ו-H1", html.includes(`<title>${H1} | שוק נדל״ן</title>`)
     && html.includes(`content="${DESC}"`)
     && html.includes(`<h1 id="siloH1">${H1}</h1>`));
-  check("עמק: פתיח וחמש שאלות", html.includes(INTRO) && FAQ.every(([q, a]) => html.includes(q) && html.includes(a))
+  const ganHref = "/article?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%92%D7%9F-%D7%A0%D7%A8-%D7%91%D7%92%D7%9C%D7%91%D7%95%D7%A2-%D7%99%D7%99%D7%A9%D7%95%D7%91-%D7%A7%D7%94%D7%99%D7%9C%D7%AA%D7%99-%D7%91%D7%A9%D7%99%D7%A4%D7%95%D7%9C%D7%99-%D7%94%D7%94%D7%A8-%D7%A2%D7%A9%D7%A8-%D7%93%D7%A7%D7%95%D7%AA-%D7%9E%D7%A2%D7%A4%D7%95%D7%9C%D7%94";
+  const ahuzatHref = "/article?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%90%D7%97%D7%95%D7%96%D7%AA-%D7%91%D7%A8%D7%A7-%D7%91%D7%A2%D7%9E%D7%A7-%D7%99%D7%96%D7%A8%D7%A2%D7%90%D7%9C-%D7%99%D7%99%D7%A9%D7%95%D7%91-%D7%A7%D7%94%D7%99%D7%9C%D7%AA%D7%99-%D7%9C%D7%99%D7%93-%D7%A2%D7%A4%D7%95%D7%9C%D7%94-3b0af1";
+  const emekFaqHtml = "היישובים שסביב עפולה שהאתר משייך לאזור עפולה והעמק, ביניהם היוגב, אומן, חבר, גן נר, כפר תבור, תל עדשים, בלפוריה, מרחביה, כפר גדעון, מגן שאול, נורית, גדיש, אביטל ואחוזת ברק. נכסים בעפולה עצמה מופיעים בדפים של העיר. באתר יש גם מדריך על היישוב <a href=\"" + ganHref + "\">גן נר</a>, עם מידע על המיקום, הקהילה, החינוך והתחבורה לעפולה. מדריך נוסף מוקדש ליישוב <a href=\"" + ahuzatHref + "\">אחוזת ברק</a>, ומסביר מה כדאי לבדוק לפני קנייה.";
+  const emekFaqBlock = html.match(/<details><summary>אילו יישובים כלולים בעמוד\?<\/summary><p>([\s\S]*?)<\/p><\/details>/);
+  check("עמק: פתיח וחמש שאלות", html.includes(INTRO) && FAQ.every(([q]) => html.includes(q))
+    && FAQ.slice(1).every(([, a]) => html.includes(a))
     && (html.match(/<details><summary>/g) || []).length === 5);
+  check("עמק: קישורי המדריכים בתשובת היישובים", !!emekFaqBlock && emekFaqBlock[1] === emekFaqHtml
+    && (html.match(new RegExp(ganHref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) || []).length === 1
+    && (html.match(new RegExp(ahuzatHref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) || []).length === 1
+    && !html.includes("[גן נר]") && !html.includes("[אחוזת ברק]"));
   check("עמק: תמונת הבתים הקיימת", html.includes("hero-house-800.webp") && html.includes("hero-house-1600.webp") && !html.includes("hero-emek"));
   check("עמק: canonical מקודד", html.includes(`<link rel="canonical" href="${CANON_E}">`));
   check("עמק: שאילתה על כמה יישובים", props.some((u) => u.includes("city=in.(")
@@ -470,7 +479,9 @@ resetLastGood();
     && pageLd?.isPartOf?.["@id"] === SITE + "/#website" && pageLd?.about?.name === "עמק יזרעאל"
     && crumbs?.itemListElement?.[1]?.name === "עפולה והעמק" && crumbs?.itemListElement?.[1]?.item === SITE + "/"
     && crumbs?.itemListElement?.[2]?.name === H1 && crumbs?.itemListElement?.[2]?.item === CANON_E);
-  check("עמק: FAQ ב-JSON-LD", JSON.stringify(faq?.mainEntity?.map((q) => [q.name, q.acceptedAnswer.text])) === JSON.stringify(FAQ));
+  check("עמק: FAQ ב-JSON-LD", JSON.stringify(faq?.mainEntity?.map((q) => [q.name, q.acceptedAnswer.text])) === JSON.stringify(FAQ)
+    && !!faq?.mainEntity?.[0] && !/[<>\[\]]/.test(faq.mainEntity[0].acceptedAnswer.text)
+    && emekFaqBlock?.[1].replace(/<[^>]+>/g, "") === faq.mainEntity[0].acceptedAnswer.text);
   check("עמק: בלי HTML ב-JSON", html.includes("\\u003c") && !html.includes("מגרש <ב"));
   check("עמק: קישורים לעפולה ולעסקאות", html.includes('href="/afula/בתים-פרטיים"') && html.includes('href="/afula/מתווכים"') && html.includes('href="/deals"')
     && !html.includes("/emek-yizrael/מתווכים"));
@@ -854,6 +865,16 @@ function descOf(html: string): string {
   const res = await run(SITE + PATH, 500, { error: "x" });
   const html = await res.text();
   check("503: בלי סרגל בשרת (silo.js ממלא בדפדפן)", res.status === 503 && !html.includes('id="siloExplorer"') && !/noindex/.test(html));
+}
+
+{
+  const S = (globalThis as unknown as { ShukSilo: { render: (page: unknown, rows: unknown[], extras?: unknown) => string; pageOf: (path: string) => unknown } }).ShukSilo;
+  const page = S.pageOf("/emek-yizrael/בתים-ומגרשים");
+  const html = S.render(page, [], {});
+  check("עמק: אותם קישורי מדריך גם בציור של הדפדפן, פעם אחת",
+    (html.match(/<a href="\/article\?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%92%D7%9F-%D7%A0%D7%A8-%D7%91%D7%92%D7%9C%D7%91%D7%95%D7%A2-%D7%99%D7%99%D7%A9%D7%95%D7%91-%D7%A7%D7%94%D7%99%D7%9C%D7%AA%D7%99-%D7%91%D7%A9%D7%99%D7%A4%D7%95%D7%9C%D7%99-%D7%94%D7%94%D7%A8-%D7%A2%D7%A9%D7%A8-%D7%93%D7%A7%D7%95%D7%AA-%D7%9E%D7%A2%D7%A4%D7%95%D7%9C%D7%94">גן נר<\/a>/g) || []).length === 1
+    && (html.match(/<a href="\/article\?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%90%D7%97%D7%95%D7%96%D7%AA-%D7%91%D7%A8%D7%A7-%D7%91%D7%A2%D7%9E%D7%A7-%D7%99%D7%96%D7%A8%D7%A2%D7%90%D7%9C-%D7%99%D7%99%D7%A9%D7%95%D7%91-%D7%A7%D7%94%D7%99%D7%9C%D7%AA%D7%99-%D7%9C%D7%99%D7%93-%D7%A2%D7%A4%D7%95%D7%9C%D7%94-3b0af1">אחוזת ברק<\/a>/g) || []).length === 1
+    && !html.includes("[גן נר]") && !html.includes("[אחוזת ברק]"));
 }
 
 if (failed) {

@@ -22,6 +22,36 @@
       .replace(/'/g, "&#39;");
   }
 
+  /* ‏`[טקסט](/נתיב)` הופך לקישור פנימי. נתיב שמתחיל ב-`/` בלבד, לא `//`
+     ולא סכמה. כל השאר נשאר טקסט מוברח. ‏JSON-LD מקבל את הטקסט הגלוי,
+     בלי סוגריים ובלי תגיות. */
+  function internalHref(href) {
+    var h = String(href || "").trim();
+    if (h.charAt(0) !== "/" || h.charAt(1) === "/" || h.charAt(1) === "\\") return "";
+    if (/[\s<>"'`\\\u0000-\u001F\u007F]/.test(h)) return "";
+    return h;
+  }
+  function internalHtml(text) {
+    var src = String(text || "");
+    var re = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+    var out = "";
+    var last = 0;
+    var m;
+    while ((m = re.exec(src)) !== null) {
+      var href = internalHref(m[2]);
+      if (!href) continue;
+      out += escapeHtml(src.slice(last, m.index));
+      out += '<a href="' + escapeHtml(href) + '">' + escapeHtml(m[1]) + "</a>";
+      last = m.index + m[0].length;
+    }
+    return out + escapeHtml(src.slice(last));
+  }
+  function plainInternal(text) {
+    return String(text || "").replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, function (all, label, href) {
+      return internalHref(href) ? label : all;
+    });
+  }
+
   var IMG_HOST = "https://obookujgolazrwycsiyn.supabase.co/storage/v1/object/public/";
   var SITE_NAME = "שוק נדל״ן";
   var WEEK_MS = 7 * 24 * 3600 * 1000;
@@ -395,7 +425,7 @@
         property_types: ["בית פרטי/קוטג'", "מגרש"],
         rooms: null,
         faqs: [
-          ["אילו יישובים כלולים בעמוד?", "היישובים שסביב עפולה שהאתר משייך לאזור עפולה והעמק, ביניהם היוגב, אומן, חבר, גן נר, כפר תבור, תל עדשים, בלפוריה, מרחביה, כפר גדעון, מגן שאול, נורית, גדיש, אביטל ואחוזת ברק. נכסים בעפולה עצמה מופיעים בדפים של העיר."],
+          ["אילו יישובים כלולים בעמוד?", "היישובים שסביב עפולה שהאתר משייך לאזור עפולה והעמק, ביניהם היוגב, אומן, חבר, גן נר, כפר תבור, תל עדשים, בלפוריה, מרחביה, כפר גדעון, מגן שאול, נורית, גדיש, אביטל ואחוזת ברק. נכסים בעפולה עצמה מופיעים בדפים של העיר. באתר יש גם מדריך על היישוב [גן נר](/article?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%92%D7%9F-%D7%A0%D7%A8-%D7%91%D7%92%D7%9C%D7%91%D7%95%D7%A2-%D7%99%D7%99%D7%A9%D7%95%D7%91-%D7%A7%D7%94%D7%99%D7%9C%D7%AA%D7%99-%D7%91%D7%A9%D7%99%D7%A4%D7%95%D7%9C%D7%99-%D7%94%D7%94%D7%A8-%D7%A2%D7%A9%D7%A8-%D7%93%D7%A7%D7%95%D7%AA-%D7%9E%D7%A2%D7%A4%D7%95%D7%9C%D7%94), עם מידע על המיקום, הקהילה, החינוך והתחבורה לעפולה. מדריך נוסף מוקדש ליישוב [אחוזת ברק](/article?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%90%D7%97%D7%95%D7%96%D7%AA-%D7%91%D7%A8%D7%A7-%D7%91%D7%A2%D7%9E%D7%A7-%D7%99%D7%96%D7%A8%D7%A2%D7%90%D7%9C-%D7%99%D7%99%D7%A9%D7%95%D7%91-%D7%A7%D7%94%D7%99%D7%9C%D7%AA%D7%99-%D7%9C%D7%99%D7%93-%D7%A2%D7%A4%D7%95%D7%9C%D7%94-3b0af1), ומסביר מה כדאי לבדוק לפני קנייה."],
           ["מי מפרסם את הנכסים?", "משרדי תיווך שמפרסמים באתר. בדף של כל נכס מופיעים שם המשרד ופרטי הקשר שלו."],
           ["מה כדאי לבדוק לפני קניית מגרש או בית במושב?", "את ייעוד הקרקע וזכויות הבנייה, מול הוועדה המקומית לתכנון ובנייה, ואת תנאי הקבלה ליישוב, שבחלק מהיישובים כוללים הליך קבלה. הפרטים שפורסמו במודעה מופיעים בדף הנכס."],
           ["איפה רואים מחירי עסקאות ביישובים?", "בעמוד עסקאות הנדל״ן לפי יישוב, מתוך דיווחי רשות המסים. ביישוב עם פחות מ-5 עסקאות בשנה האחרונה האתר אינו מציג מחיר חציוני."],
@@ -1263,7 +1293,7 @@
     var rows = faqs(page);
     var html = '<section class="land-faq"><h2>שאלות נפוצות</h2>';
     for (var i = 0; i < rows.length; i++) {
-      html += "<details><summary>" + escapeHtml(rows[i][0]) + "</summary><p>" + escapeHtml(rows[i][1]) + "</p></details>";
+      html += "<details><summary>" + escapeHtml(rows[i][0]) + "</summary><p>" + internalHtml(rows[i][1]) + "</p></details>";
     }
     return html + "</section>";
   }
@@ -1689,7 +1719,7 @@
       main.push({
         "@type": "Question",
         name: qa[q][0],
-        acceptedAnswer: { "@type": "Answer", text: qa[q][1] },
+        acceptedAnswer: { "@type": "Answer", text: plainInternal(qa[q][1]) },
       });
     }
     var graph = {
@@ -1784,7 +1814,7 @@
       main.push({
         "@type": "Question",
         name: qa[q][0],
-        acceptedAnswer: { "@type": "Answer", text: qa[q][1] },
+        acceptedAnswer: { "@type": "Answer", text: plainInternal(qa[q][1]) },
       });
     }
     var faq = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: main };
