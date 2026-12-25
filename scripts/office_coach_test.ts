@@ -281,6 +281,9 @@ const hop = cleanSummaryV2({ headline: "x", actions: [act({ kind: "open_prefs" }
 check("קידום: גם 'להקפיץ'", hop?.actions[0].cta === null);
 const progress = cleanSummaryV2({ headline: "x", actions: [act({ kind: "new_agenda_item" }, "לבדוק את ההתקדמות עם הבעלים")] }, "agent", qRefs.map);
 check("קידום: 'התקדמות' אינה קידום - הכפתור נשאר", progress?.actions[0].cta?.kind === "new_agenda_item");
+// עד 25.12.2026 המנטור אמר שהקפצה עולה כסף
+check("הקפצה חינם, קידום בתשלום", /הקפצה היא חינם/.test(SYSTEM_PROMPTS.agent) && /הקפצת נכס: חינם/.test(SYSTEM_PROMPTS.agent) &&
+  !/קידום או הקפצה עולים/.test(SYSTEM_PROMPTS.agent));
 check("פרומפט הסוכן/ת: קידום רק מ-listings_quiet", /רק לנכס מ-listings_quiet/.test(SYSTEM_PROMPTS.agent));
 
 const v2 = cleanSummaryV2({
