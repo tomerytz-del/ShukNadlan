@@ -18,17 +18,11 @@ set search_path = ''
 as $$
 declare
   v_last timestamptz;
-  v_rows int;
 begin
   if p_agent_id is null or not exists (
     select 1 from public.agency_members where id = p_agent_id and active = true and released_at is null
   ) then
     return jsonb_build_object('error', 'agent_not_found');
-  end if;
-  if not exists (
-    select 1 from public.properties where id = p_property_id and agent_id = p_agent_id
-  ) then
-    return jsonb_build_object('error', 'not_your_property');
   end if;
 
   -- התנאי בתוך ה-update ולא לפניו: שתי לחיצות במקביל מקפיצות פעם אחת
@@ -36,13 +30,16 @@ begin
      set bumped_at = now(), last_free_bump_at = now()
    where id = p_property_id and agent_id = p_agent_id
      and (last_free_bump_at is null or last_free_bump_at < now() - interval '24 hours');
-  get diagnostics v_rows = row_count;
-
-  if v_rows = 0 then
-    select last_free_bump_at into v_last from public.properties where id = p_property_id;
-    return jsonb_build_object('error', 'cooldown_active', 'next_at', v_last + interval '24 hours');
+  if found then
+    return jsonb_build_object('success', true);
   end if;
-  return jsonb_build_object('success', true);
+
+  select last_free_bump_at into v_last
+    from public.properties where id = p_property_id and agent_id = p_agent_id;
+  if not found then
+    return jsonb_build_object('error', 'not_your_property');
+  end if;
+  return jsonb_build_object('error', 'cooldown_active', 'next_at', v_last + interval '24 hours');
 end;
 $$;
 

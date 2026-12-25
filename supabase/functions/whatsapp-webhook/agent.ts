@@ -5458,18 +5458,19 @@ async function toolBumpProperties(ctx: ToolContext, input: Record<string, unknow
 
   const results = await Promise.all(ids.map(async (id) => {
     const p = own.get(id);
-    if (!p) return { property_id: id, bumped: false, reason: PROPERTY_RPC_ERRORS.not_your_property };
-    const row = { property_id: id, title: p.title };
-    if (p.status !== "active") return { ...row, bumped: false, reason: "הנכס לא מפורסם באתר, ולכן אין מה להקפיץ." };
+    const row = { property_id: id, title: p?.title };
+    const skip = (reason: string, extra = {}) => ({ ...row, bumped: false, reason, ...extra });
+    if (!p) return skip(PROPERTY_RPC_ERRORS.not_your_property);
+    if (p.status !== "active") return skip("הנכס לא מפורסם באתר, ולכן אין מה להקפיץ.");
     const { data: res, error: failed } = await ctx.supabase.rpc("bump_property_for_agent", {
       p_agent_id: ctx.agent.id,
       p_property_id: id,
     });
-    if (failed) return { ...row, bumped: false, reason: failed.message };
+    if (failed) return skip(failed.message);
     if (res?.error === "cooldown_active") {
-      return { ...row, bumped: false, reason: "כבר הוקפץ ב-24 השעות האחרונות.", again_from: ilWhen(res.next_at) };
+      return skip("כבר הוקפץ ב-24 השעות האחרונות.", { again_from: ilWhen(res.next_at) });
     }
-    if (res?.error) return { ...row, bumped: false, reason: rpcError(res.error).error };
+    if (res?.error) return skip(rpcError(res.error).error);
     return { ...row, bumped: true };
   }));
 
