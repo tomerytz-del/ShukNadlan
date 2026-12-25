@@ -13370,7 +13370,8 @@ export async function runAgentTurn(opts: {
   if (silentEnd) finalText = "";
   if (!finalText) {
     // בשיחה חיה כלי כתיבה רק מכין שמירה שמחכה ל"כן", ולכן שום דבר עוד לא בוצע
-    finalText = mutated && !opts.writes
+    // רק פעולה שהצליחה: ניסיון שנכשל אינו "כבר בוצע"
+    finalText = !opts.writes && toolsDone.some(agentToolMutates)
       ? "לא הצלחתי לסכם את הבקשה, וחלק מהפעולות כנראה כבר בוצעו. כדאי לבדוק באיזור הסוכנים לפני שמנסים שוב."
       : TURN_INCOMPLETE;
   } else if (!finalText.startsWith("לא הצלחתי") && !finalText.startsWith("מצטערת")) {
