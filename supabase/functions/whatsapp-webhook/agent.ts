@@ -13052,6 +13052,9 @@ export async function warmPromptCache(demandOn = false, routeOn = false): Promis
   return response;
 }
 
+/** תור שנגמר בלי תשובה. gabriela-live-llm משווה אליו כדי לבטל שמירה שמחכה. */
+export const TURN_INCOMPLETE = "לא הצלחתי להשלים את הפעולה. אפשר לנסות שוב או לפנות לדשבורד.";
+
 /**
  * מריץ תור אחד של שיחה: קלט הסוכן/ת -> (כלים) -> טקסט תשובה.
  * ‏conv מתעדכן במקום (pending_images / last_property_id) ונשמר על ידי הקורא.
@@ -13366,9 +13369,10 @@ export async function runAgentTurn(opts: {
   const silentEnd = !!onText && !spoken;
   if (silentEnd) finalText = "";
   if (!finalText) {
-    finalText = mutated
+    // בשיחה חיה כלי כתיבה רק מכין שמירה שמחכה ל"כן", ולכן שום דבר עוד לא בוצע
+    finalText = mutated && !opts.writes
       ? "לא הצלחתי לסכם את הבקשה, וחלק מהפעולות כנראה כבר בוצעו. כדאי לבדוק באיזור הסוכנים לפני שמנסים שוב."
-      : "לא הצלחתי להשלים את הפעולה. אפשר לנסות שוב או לפנות לדשבורד.";
+      : TURN_INCOMPLETE;
   } else if (!finalText.startsWith("לא הצלחתי") && !finalText.startsWith("מצטערת")) {
     finalText = shapeAgentReply(finalText, { userText: userSummary, history: conv.history, toolAsks });
   }
