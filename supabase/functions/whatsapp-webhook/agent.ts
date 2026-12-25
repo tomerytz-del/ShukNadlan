@@ -7713,7 +7713,7 @@ async function toolCreateClient(ctx: ToolContext, input: Record<string, unknown>
     isCreate: true,
     notesSent,
     notes: String(input.notes || ""),
-    required: Array.isArray(input.required_features) ? input.required_features.map(String) : undefined,
+    required: input.required_features,
     category: payload.category as string | undefined,
     deal_type: ownerWrite ? null : payload.deal_type as string | undefined,
     cities: payload.cities as string[] | undefined,
@@ -7878,7 +7878,7 @@ async function toolUpdateClient(ctx: ToolContext, input: Record<string, unknown>
     isCreate: false,
     notesSent,
     notes: String(input.notes || ""),
-    required: Array.isArray(input.required_features) ? input.required_features.map(String) : undefined,
+    required: input.required_features,
     category: (payload.category as string | undefined) ?? (existing as { category?: string }).category,
     deal_type: ownerWrite ? null : (payload.deal_type as string | undefined) ?? (existing as { deal_type?: string }).deal_type,
     cities: (payload.cities as string[] | undefined) ?? (existing as { cities?: string[] }).cities,
@@ -13155,7 +13155,6 @@ export async function runAgentTurn(opts: {
     spoken = true;
     opts.onText!(delta);
   });
-  let upgraded = false;
   console.log(`llm route ${routed.reason} model=${model}`);
 
   // ‏**הסבב הנוסף (i === MAX) הוא סיכום בלבד**, בלי כלים. עד 25.12.2026 תור שהגיע
@@ -13213,8 +13212,8 @@ export async function runAgentTurn(opts: {
       return response;
     };
     const answer = async (): Promise<Anthropic.Message> => {
+      const canRetry = () => !spoken && model !== MODEL;
       const retry = () => {
-        upgraded = true;
         model = MODEL;
         return ask(MODEL);
       };
@@ -13222,11 +13221,11 @@ export async function runAgentTurn(opts: {
       try {
         first = await ask(model);
       } catch (err) {
-        if (upgraded || spoken || model === MODEL || llmFailureKind(err) === "billing") throw err;
+        if (!canRetry() || llmFailureKind(err) === "billing") throw err;
         console.warn("gabriela sonnet failed, retrying production model");
         return await retry();
       }
-      if ((first.stop_reason as string) !== "refusal" || upgraded || spoken || model === MODEL) return first;
+      if ((first.stop_reason as string) !== "refusal" || !canRetry()) return first;
       console.warn("gabriela sonnet refused, retrying production model");
       return await retry();
     };

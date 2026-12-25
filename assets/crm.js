@@ -37320,11 +37320,9 @@ function renderKpiInsights(){
 
   // נכסים: בלעדיות מתחת לסף, אחרת נכסים בלי תמונות, אחרת מצב התיק
   let prop = null;
-  if (!propsLoaded){
-    prop = null;
-  } else if (!active.length){
+  if (propsLoaded && !active.length){
     prop = { tone:'info', title:'עוד אין נכסים פעילים', cta:'נכס חדש', run: newProperty };
-  } else {
+  } else if (active.length){
     const excl = active.filter(p => Array.isArray(p.features) && p.features.includes('exclusive')).length;
     const noPhotos = active.filter(p => !(p.images || []).length);
     if (excl / active.length < KPI_EXCL_WARN){
