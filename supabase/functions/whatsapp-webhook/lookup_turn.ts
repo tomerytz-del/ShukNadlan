@@ -299,6 +299,7 @@ const MUTATING_TOOLS = new Set([
   "move_property_photos",
   "share_property",
   "unshare_property",
+  "bump_properties",
   "set_share_level",
   "create_property_video",
   "create_client",
