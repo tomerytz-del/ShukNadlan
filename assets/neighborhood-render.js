@@ -20,6 +20,30 @@
       .replace(/'/g, '&#39;');
   }
 
+  /* ‏`[טקסט](/נתיב)` הופך לקישור פנימי. נתיב שמתחיל ב-`/` בלבד, לא `//`
+     ולא סכמה. כל השאר נשאר טקסט מוברח: אין כאן HTML מהמסד. */
+  function internalHref(href) {
+    var h = String(href || '').trim();
+    if (h.charAt(0) !== '/' || h.charAt(1) === '/' || h.charAt(1) === '\\') return '';
+    if (/[\s<>"'`\\\u0000-\u001F\u007F]/.test(h)) return '';
+    return h;
+  }
+  function internalHtml(text) {
+    var src = String(text || '');
+    var re = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+    var out = '';
+    var last = 0;
+    var m;
+    while ((m = re.exec(src)) !== null) {
+      var href = internalHref(m[2]);
+      if (!href) continue;
+      out += escapeHtml(src.slice(last, m.index));
+      out += '<a href="' + escapeHtml(href) + '">' + escapeHtml(m[1]) + '</a>';
+      last = m.index + m[0].length;
+    }
+    return out + escapeHtml(src.slice(last));
+  }
+
   var MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי',
                 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
   var IMG_HOST = 'https://obookujgolazrwycsiyn.supabase.co/storage/v1/object/public/';
@@ -426,6 +450,22 @@
       + escapeHtml('מדריך שכונת ' + name) + '</a>';
   }
 
+  /* משפט מאושר אחרי פסקת הפתיחה של «על השכונה», רק ברובע יזרעאל.
+     הפתיחה מתחת ל-H1 נשארת כמו שהיא: היא חתוכה ל-180 תווים. */
+  var YIZRAEL_GUIDE = 'מי ששוקל לגור באזור יכול לקרוא גם את המדריך על [גבעת המורה](/article?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%A9%D7%9B%D7%95%D7%A0%D7%AA-%D7%92%D7%91%D7%A2%D7%AA-%D7%94%D7%9E%D7%95%D7%A8%D7%94-%D7%91%D7%A2%D7%A4%D7%95%D7%9C%D7%94-%D7%A0%D7%95%D7%A3-%D7%99%D7%A2%D7%A8-%D7%95%D7%A7%D7%94%D7%99%D7%9C%D7%94-%D7%A2%D7%9C-%D7%94%D7%94%D7%A8).';
+  function yizraelGuideHtml(d) {
+    if (!d || d.city_slug !== 'afula' || d.slug !== 'רובע-יזרעאל') return '';
+    return '<p>' + internalHtml(YIZRAEL_GUIDE) + '</p>';
+  }
+  function aboutClipHtml(d, head) {
+    var html = paras(head);
+    var extra = yizraelGuideHtml(d);
+    if (!extra) return html;
+    var end = html.indexOf('</p>');
+    if (end < 0) return html + extra;
+    return html.slice(0, end + 4) + extra + html.slice(end + 4);
+  }
+
   function aboutBlock(d) {
     var a = d.about;
     var guide = guideHtml(d);
@@ -434,7 +474,7 @@
     if (!a || !a.intro) return '<section class="hood-about">' + head + '</section>';
     var parts = splitIntro(a.intro);
     var html = '<section class="hood-about">' + head
-      + '<div class="hood-about-clip" id="hoodAboutClip">' + paras(parts.head) + '</div>';
+      + '<div class="hood-about-clip" id="hoodAboutClip">' + aboutClipHtml(d, parts.head) + '</div>';
     if (parts.rest) {
       html += '<input type="checkbox" id="hoodAboutOpen" class="hood-about-toggle">'
         + '<div class="hood-about-rest">' + paras(parts.rest) + '</div>'
