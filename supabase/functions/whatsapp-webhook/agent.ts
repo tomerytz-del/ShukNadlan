@@ -690,6 +690,8 @@ const PROFILE_SPECIALTIES = [
   "יזמות ופרויקטים", "שכירות", "תמ״א והתחדשות עירונית", "משקי בית ונחלות",
 ];
 const MAX_PROFILE_SPECIALTIES = 4;
+/** כמה נכסים מקפיצים בקריאה אחת. */
+const MAX_BUMP = 30;
 
 const TOOLS: Anthropic.Tool[] = [
   {
@@ -1413,6 +1415,19 @@ const TOOLS: Anthropic.Tool[] = [
       type: "object",
       properties: { property_id: { type: "string" } },
       required: ["property_id"],
+    },
+  },
+  {
+    name: "bump_properties",
+    description:
+      "מקפיץ נכסים של הסוכן/ת לראש תוצאות החיפוש באתר. חינם, פעם ב-24 שעות לכל נכס, אותה " +
+      "הקפצה של הכפתור בכרטיס הנכס. כמה נכסים = כל המזהים בקריאה אחת. זה לא קידום בתשלום.",
+    input_schema: {
+      type: "object",
+      properties: {
+        property_ids: { type: "array", items: { type: "string" }, description: `מזהי הנכסים (UUID), עד ${MAX_BUMP}.` },
+      },
+      required: ["property_ids"],
     },
   },
   // רמת שיתוף (פרטי / משרדי / רשת) לנכסים וללקוחות - אותה
@@ -5421,6 +5436,52 @@ async function toolUnshareProperty(ctx: ToolContext, input: Record<string, unkno
     title: res.title,
     removed: res.removed,
     note: "הנכס עצמו נשאר פעיל באתר.",
+  };
+}
+
+/**
+ * הקפצה חינמית. ‏`bump_property_for_agent` הוא המנוע של הכפתור ב-CRM, ולכן מגבלת 24 השעות
+ * משותפת לשניהם. נכס שאינו באוויר נעצר כאן: הקפצה שלו הייתה שורפת את היום בלי שאיש יראה.
+ */
+async function toolBumpProperties(ctx: ToolContext, input: Record<string, unknown>) {
+  const ids = Array.isArray(input.property_ids) ? [...new Set(input.property_ids.map(String).filter(Boolean))] : [];
+  if (!ids.length) return { ok: false, error: "חסר property_ids." };
+  if (ids.length > MAX_BUMP) return { ok: false, error: `עד ${MAX_BUMP} נכסים בקריאה אחת. שלחי את השאר בקריאה נוספת.` };
+
+  const { data, error } = await ctx.supabase
+    .from("properties")
+    .select("id, title, status")
+    .in("id", ids)
+    .eq("agent_id", ctx.agent.id);
+  if (error) return { ok: false, error: error.message };
+  const own = new Map((data || []).map((p) => [String(p.id), p]));
+
+  const results = await Promise.all(ids.map(async (id) => {
+    const p = own.get(id);
+    const row = { property_id: id, title: p?.title };
+    const skip = (reason: string, extra = {}) => ({ ...row, bumped: false, reason, ...extra });
+    if (!p) return skip(PROPERTY_RPC_ERRORS.not_your_property);
+    if (p.status !== "active") return skip("הנכס לא מפורסם באתר, ולכן אין מה להקפיץ.");
+    const { data: res, error: failed } = await ctx.supabase.rpc("bump_property_for_agent", {
+      p_agent_id: ctx.agent.id,
+      p_property_id: id,
+    });
+    if (failed) return skip(failed.message);
+    if (res?.error === "cooldown_active") {
+      return skip("כבר הוקפץ ב-24 השעות האחרונות.", { again_from: ilWhen(res.next_at) });
+    }
+    if (res?.error) return skip(rpcError(res.error).error);
+    return { ...row, bumped: true };
+  }));
+
+  const bumped = results.filter((r) => r.bumped).length;
+  if (ids.length === 1 && own.has(ids[0])) ctx.conv.last_property_id = ids[0];
+  return {
+    ok: bumped > 0,
+    ...(ids.length === 1 ? { property_id: ids[0] } : {}),
+    bumped,
+    results,
+    ...(bumped ? {} : { error: "אף נכס לא הוקפץ. הסיבה לכל נכס ב-results." }),
   };
 }
 
@@ -12237,6 +12298,7 @@ async function runTool(
       // שת"פ
       case "share_property": return await toolShareProperty(ctx, input);
       case "unshare_property": return await toolUnshareProperty(ctx, input);
+      case "bump_properties": return await toolBumpProperties(ctx, input);
       case "property_share_status": return await toolPropertyShareStatus(ctx, input);
       case "set_share_level": return await toolSetShareLevel(ctx, input);
       // סרטון שיווקי
@@ -12524,6 +12586,9 @@ const SYSTEM_STATIC: string = (() => {
       "את/ה לא כותב/ת אותן.",
     "- \"כמה צפיות\" / \"למה אין פניות\" = property_performance. אם יש מעט צפיות והנכס " +
       "בלי תמונות או בלי קידום - זו התשובה, ואמור/אמרי אותה.",
+    "- \"תקפיצי את הנכס\" / \"תעלי אותו לראש\" / \"תקפיצי את כל הנכסים שלי\" = bump_properties, בלי לשאול אם לאשר: " +
+      "ההקפצה חינם. לכמה נכסים - list_properties ואז כל המזהים הפעילים בקריאה אחת. נכס שהוקפץ ביממה האחרונה: " +
+      "אמור/אמרי ממתי אפשר שוב (again_from). \"קידום\" הוא דבר אחר, בתשלום, ונעשה רק מכרטיס הנכס ב-CRM.",
     "",
     "שת\"פ בין משרדים:",
     "- \"תפתח את הנכס לשת\"פ\" / \"תפיץ אותו למשרדים\" / \"תעדכן את ההפצה\" = share_property. " +
