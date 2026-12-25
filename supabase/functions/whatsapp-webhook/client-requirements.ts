@@ -61,22 +61,28 @@ export function featureWritePlan(opts: {
   isCreate: boolean;
   notesSent: boolean;
   notes: string;
-  requiredSent: boolean;
+  /** מה שנשלח ב-required_features באותה קריאה. undefined = לא נשלח. */
+  required?: readonly string[];
   category?: string | null;
   deal_type?: string | null;
   cities?: readonly string[] | null;
   min_price?: number | null;
   max_price?: number | null;
 }): { preferred: string[] | undefined; ask: string[] | undefined; suggested: string[] } {
-  const suggested = opts.notesSent ? featuresInNotes(opts.notes, opts.category) : [];
-  const preferred = opts.notesSent && !opts.requiredSent && suggested.length ? suggested : undefined;
+  // מה שנשלח כחובה באותה קריאה יורד מהדירוג, ורק הוא: "מעלית חובה, חניה או
+  // מחסן עדיפות" בקריאה אחת איבד עד 25.12.2026 את החניה והמחסן בשקט.
+  const required = new Set((opts.required || []).map(String));
+  const suggested = opts.notesSent
+    ? featuresInNotes(opts.notes, opts.category).filter((f) => !required.has(f))
+    : [];
+  const preferred = suggested.length ? suggested : undefined;
   const asked = requirementsFromNotes(opts.notesSent ? opts.notes : "", {
     deal_type: opts.deal_type,
     category: opts.category,
     cities: opts.cities,
     min_price: opts.min_price,
     max_price: opts.max_price,
-    required_features: opts.requiredSent ? ["confirmed"] : undefined,
+    required_features: opts.required ? ["confirmed"] : undefined,
   });
   return {
     preferred,

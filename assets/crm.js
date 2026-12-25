@@ -37296,6 +37296,8 @@ function hkInsight(id, ins){
 
 function renderKpiInsights(){
   if (!document.getElementById('kpiCommissionIns') || dashView !== 'agent' || !currentAgent) return;
+  // עד שהרשימה הגיעה (או כשנכשלה) לא יודעים כמה נכסים יש, ו"עוד אין נכסים" הוא טענה שגויה
+  const propsLoaded = !!myPropertyAgentId;
   const active = dashActiveProperties();
   const newProperty = ()=> openInlineForm('accProperties', 'addPropertyForm', 'toggleAddProperty');
   const openProp = p => ()=>{ gotoSection('accProperties'); openPropertyFromParam(p.id); };
@@ -37311,14 +37313,16 @@ function renderKpiInsights(){
     const top = active.reduce((m, p)=> propertyCommission(p) > propertyCommission(m) ? p : m, active[0]);
     money = { tone:'info', title:'העמלה הגבוהה בתיק: ' + shekelCompact(propertyCommission(top)),
       sub: top.title || top.address || '', cta:'לנכס', run: openProp(top) };
-  } else {
+  } else if (propsLoaded){
     money = { tone:'info', title:'כל נכס שתפרסמו ייכנס למדד הזה', cta:'נכס חדש', run: newProperty };
   }
   hkInsight('kpiCommissionIns', money);
 
   // נכסים: בלעדיות מתחת לסף, אחרת נכסים בלי תמונות, אחרת מצב התיק
   let prop = null;
-  if (!active.length){
+  if (!propsLoaded){
+    prop = null;
+  } else if (!active.length){
     prop = { tone:'info', title:'עוד אין נכסים פעילים', cta:'נכס חדש', run: newProperty };
   } else {
     const excl = active.filter(p => Array.isArray(p.features) && p.features.includes('exclusive')).length;

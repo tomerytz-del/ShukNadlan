@@ -1984,12 +1984,17 @@ let agentProperties = [];
 
 async function loadAgentProperties(sb, agent){
   const el = document.getElementById('activeProps');
-  const { data: props } = await sb.from('properties')
+  const { data: props, error } = await sb.from('properties')
     // ‏created_at, is_promoted ו-promoted_until נוספו בשביל המדף: הוא ממיין
     // לפי סדר ההעלאה ומצמיד עד שני נכסים מקודמים לראש, כמו בדף הבית.
     .select('id, title, price, price_unit, price_total, deal_type, category, price_includes_vat, mamad_location, rooms, property_type, size_sqm, floor, city, street, features, images, tour_3d_url, has_virtual_tour, video_url, video_poster_url, created_at, is_promoted, promoted_until')
     .eq('agent_id', agent.id).eq('status', 'active').order('created_at', { ascending:false });
 
+  // שאילתה שנכשלה אינה "אין נכסים"
+  if (error){
+    el.innerHTML = '<div class="empty-state">הנכסים לא נטענו כרגע. אפשר לרענן את הדף ולנסות שוב.</div>';
+    throw error;
+  }
   if (!props || props.length === 0){
     el.innerHTML = '<div class="empty-state">אין כרגע נכסים פעילים לסוכן זה.</div>';
     // הווידג'טים אינם תלויים במלאי: הערכת שווי והתאמת נכס עומדות בפני
