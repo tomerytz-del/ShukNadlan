@@ -224,7 +224,7 @@
     return true;
   }
 
-  function ts(p) { var t = Date.parse(p && p.created_at || ""); return isFinite(t) ? t : 0; }
+  function ts(p) { var t = Date.parse(p && (p.listed_at || p.created_at) || ""); return isFinite(t) ? t : 0; }
   function price(p) { var v = Number(p && p.price); return isFinite(v) && v > 0 ? v : 0; }
   function size(p) { var v = Number(p && p.size_sqm); return isFinite(v) && v > 0 ? v : 0; }
   /* ‏"מומלצים" הוא הסדר של דף הבית ושל השרת (‏recOrder ב-silo-render.js): מקודם, אחריו

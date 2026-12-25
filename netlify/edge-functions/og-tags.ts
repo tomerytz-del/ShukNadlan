@@ -1577,7 +1577,7 @@ async function agencyMeta(slug: string, canonical: string): Promise<MetaResult> 
         `agency_members_public?agency_id=eq.${id}&select=${encodeURIComponent("id,slug,display_name,role,photo_url,photo_position,license_number,has_ethics_badge,phone_e164")}`,
       ),
       sbList(
-        `properties?agency_id=eq.${id}&status=eq.active&select=${encodeURIComponent("id,title,price,deal_type,property_type,rooms,size_sqm,floor,city,street,images")}&order=created_at.desc&limit=12`,
+        `properties?agency_id=eq.${id}&status=eq.active&select=${encodeURIComponent("id,title,price,deal_type,property_type,rooms,size_sqm,floor,city,street,images")}&order=listed_at.desc&limit=12`,
       ),
       sbList(
         `properties?agency_id=eq.${id}&status=eq.active&select=${encodeURIComponent("deal_type,property_type,category")}&limit=1000`,

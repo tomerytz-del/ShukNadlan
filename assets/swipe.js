@@ -27,7 +27,7 @@
   var INQUIRY_URL = SUPABASE_URL + '/functions/v1/property-inquiry-intake';
   var SAVED_SEARCH_URL = SUPABASE_URL + '/functions/v1/saved-search-intake';
   var COLS = 'id, price, price_unit, title, description, marketing_description, rooms, size_sqm, floor, city, city_id, street, address, house_number, ' +
-    'property_type, deal_type, category, price_includes_vat, created_at, lat, lng, is_promoted, images, features, agent_id, agency_id, listing_number, ' +
+    'property_type, deal_type, category, price_includes_vat, created_at, listed_at, lat, lng, is_promoted, images, features, agent_id, agency_id, listing_number, ' +
     'neighborhood_id, sales_area, open_house, open_house_start, open_house_end, video_url, video_poster_url, agencies!properties_agency_id_fkey(name, slug, logo_url, cover_url), neighborhoods(name,is_planned), ' +
     /* ‏R5-5: הסינון המתקדם שמגיע מדף הבית (‏hf=) */
     'condition, project_status, move_in_soon, move_in_date, mamad_location, storage_location, restrooms_location';
@@ -167,7 +167,7 @@
   function photosOnlyPref() { return store('sk_swipe_photos_only') !== '0'; }
   function npOrder(list) {
     return list.slice().sort(function (a, b) {
-      return (!!b.is_promoted - !!a.is_promoted) || ((Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0));
+      return (!!b.is_promoted - !!a.is_promoted) || ((Date.parse(b.listed_at || b.created_at || '') || 0) - (Date.parse(a.listed_at || a.created_at || '') || 0));
     });
   }
   /* תמונה מוקטנת מהאחסון (‏render/image). כתובת שאינה מהאחסון שלנו - כמו שהיא.
@@ -673,7 +673,7 @@
       function page(from) {
         var q = sb.from('properties').select(COLS).eq('status', 'active');
         if (window.MarketScope) q = MarketScope.apply(q, spec);
-        return q.order('is_promoted', { ascending: false }).order('created_at', { ascending: false }).order('id')
+        return q.order('is_promoted', { ascending: false }).order('listed_at', { ascending: false }).order('id')
           .range(from, from + PAGE - 1).then(function (r) {
             if (!r || r.error) { console.warn('swipe: טעינת עמוד נכסים נכשלה, החפיסה חלקית (' + all.length + ')', r && r.error); return all; }
             var d = r.data || [];
@@ -744,7 +744,7 @@
     if (sortKey === 'rec') return list;
     var pr = function (p) { var n = Number(p.price); return isFinite(n) && n > 0 ? n : null; };
     var key = {
-      'new': function (p) { return -(Date.parse(p.created_at || '') || 0); },
+      'new': function (p) { return -(Date.parse(p.listed_at || p.created_at || '') || 0); },
       price_asc: function (p) { return pr(p); },
       price_desc: function (p) { var n = pr(p); return n === null ? null : -n; },
       ppsqm: function (p) { var n = pr(p), a = Number(p.size_sqm); return n !== null && a > 0 ? n / a : null; },

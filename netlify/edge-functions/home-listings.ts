@@ -101,7 +101,7 @@ function cityFilter(): string {
 
 async function latest(signal: AbortSignal, filter = cityFilter()): Promise<Row[] | undefined> {
   const res = await fetch(
-    `${SUPABASE_URL}/rest/v1/properties?select=id,title,price,deal_type&status=eq.active&${filter}&order=is_promoted.desc,created_at.desc&limit=${LIMIT}`,
+    `${SUPABASE_URL}/rest/v1/properties?select=id,title,price,deal_type&status=eq.active&${filter}&order=is_promoted.desc,listed_at.desc&limit=${LIMIT}`,
     { headers: authHeaders(), signal, cache: "manual" },
   );
   if (!res.ok) return undefined;

@@ -262,6 +262,12 @@ const listingRows = [
 const quiet = quietListings(listingRows, now);
 check("שקטים: 14 יום ומעלה, בלי ליד ובלי קידום פעיל, הוותיק קודם",
   quiet.map((q) => q.id).join(",") === "q-old-promo," + QUIET_ID, quiet);
+const bumpedAgo = (h: number) => [{ ...listingRows[0], last_free_bump_at: new Date(now.getTime() - h * 3_600_000).toISOString() }];
+check("שקטים: can_bump רק אחרי 24 שעות מההקפצה, או כשלא הוקפץ",
+  quiet.every((q) => q.can_bump === true) && quietListings(bumpedAgo(1), now)[0].can_bump === false && quietListings(bumpedAgo(25), now)[0].can_bump === true);
+check("טביעת אצבע: נכס שהוקפץ - סיכום חדש, אחרת מחר תחזור המלצת ההקפצה",
+  agentFingerprintSource(compactAgent(myDash(), myDash(), null, new Refs(), now, bumpedAgo(1)))
+    !== agentFingerprintSource(compactAgent(myDash(), myDash(), null, new Refs(), now, [listingRows[0]])));
 const qRefs = new Refs();
 const withQuiet = compactAgent(myDash(), myDash(), null, qRefs, now, listingRows);
 const tq = (withQuiet.todo as Record<string, Record<string, unknown>[]>).listings_quiet;
@@ -281,6 +287,9 @@ const hop = cleanSummaryV2({ headline: "x", actions: [act({ kind: "open_prefs" }
 check("קידום: גם 'להקפיץ'", hop?.actions[0].cta === null);
 const progress = cleanSummaryV2({ headline: "x", actions: [act({ kind: "new_agenda_item" }, "לבדוק את ההתקדמות עם הבעלים")] }, "agent", qRefs.map);
 check("קידום: 'התקדמות' אינה קידום - הכפתור נשאר", progress?.actions[0].cta?.kind === "new_agenda_item");
+// עד 25.12.2026 המנטור אמר שהקפצה עולה כסף
+check("הקפצה חינם, קידום בתשלום", /הקפצה היא חינם/.test(SYSTEM_PROMPTS.agent) && /הקפצת נכס: חינם/.test(SYSTEM_PROMPTS.agent) &&
+  !/קידום או הקפצה עולים/.test(SYSTEM_PROMPTS.agent));
 check("פרומפט הסוכן/ת: קידום רק מ-listings_quiet", /רק לנכס מ-listings_quiet/.test(SYSTEM_PROMPTS.agent));
 
 const v2 = cleanSummaryV2({
