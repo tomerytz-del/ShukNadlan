@@ -360,6 +360,10 @@ const MODEL = Deno.env.get("WHATSAPP_BOT_MODEL") || "claude-opus-5";
 // שמונה ולא שש: זרימות הלקוחות דורשות שני כלים לפני הפעולה עצמה ("מצא את
 // הלקוח/ה" → "הצלב" → "עדכן"), ושש סבבים היו נגמרים באמצע.
 const MAX_TOOL_ITERATIONS = 8;
+/** נוסף לתוצאות הכלים האחרונות כשהתור הגיע לתקרה, לפני קריאת הסיכום. */
+const LAST_CALL_NOTE =
+  "[הודעת מערכת: לא נשארו קריאות לכלים בתור הזה. סכמי לסוכן/ת בקצרה מה בוצע לפי תוצאות הכלים, " +
+  "ומה נשאר לעשות אם נשאר. אל תאמרי שהפעולה נכשלה אם הכלי החזיר ok, ואל תבטיחי שתמשיכי לבד.]";
 // כמה הודעות שיחה קודמות לשמור. מספיק כדי ש"תוסיף לזה מרפסת" יעבוד,
 // קצר מספיק כדי שהעלות והלטנטיות לא יזחלו עם הזמן.
 const HISTORY_LIMIT = 12;
@@ -586,7 +590,8 @@ const clientFields = {
     type: "string",
     description:
       "הערות חופשיות. מאפיין שנאמר כאן נשמר כדירוג, לא כתנאי, " +
-      "אלא אם נשלח גם ב-required_features אחרי שהסוכן/ת אישר/ה שהוא חובה.",
+      "אלא אם נשלח גם ב-required_features אחרי שהסוכן/ת אישר/ה שהוא חובה. " +
+      "אין תנאי \"או\": \"חניה או מחסן\" נכתב כאן, ושניהם נשמרים כהעדפה שמעלה בדירוג.",
   },
   client_kind: {
     type: "string",
@@ -690,6 +695,8 @@ const PROFILE_SPECIALTIES = [
   "יזמות ופרויקטים", "שכירות", "תמ״א והתחדשות עירונית", "משקי בית ונחלות",
 ];
 const MAX_PROFILE_SPECIALTIES = 4;
+/** כמה נכסים מקפיצים בקריאה אחת. */
+const MAX_BUMP = 30;
 
 const TOOLS: Anthropic.Tool[] = [
   {
@@ -1413,6 +1420,19 @@ const TOOLS: Anthropic.Tool[] = [
       type: "object",
       properties: { property_id: { type: "string" } },
       required: ["property_id"],
+    },
+  },
+  {
+    name: "bump_properties",
+    description:
+      "מקפיץ נכסים של הסוכן/ת לראש תוצאות החיפוש באתר. חינם, פעם ב-24 שעות לכל נכס, אותה " +
+      "הקפצה של הכפתור בכרטיס הנכס. כמה נכסים = כל המזהים בקריאה אחת. זה לא קידום בתשלום.",
+    input_schema: {
+      type: "object",
+      properties: {
+        property_ids: { type: "array", items: { type: "string" }, description: `מזהי הנכסים (UUID), עד ${MAX_BUMP}.` },
+      },
+      required: ["property_ids"],
     },
   },
   // רמת שיתוף (פרטי / משרדי / רשת) לנכסים וללקוחות - אותה
@@ -2331,7 +2351,7 @@ const TOOLS: Anthropic.Tool[] = [
   {
     name: "profile_get",
     description:
-      "הפרופיל האישי של הסוכן/ת כפי שהוא מוצג בדף הסוכן/ת באתר: שם, ביו, תמונת " +
+      "הפרופיל האישי של הסוכן/ת כפי שהוא מוצג בדף הסוכן/ת באתר: שם, טלפון, ביו, תמונת " +
       "פרופיל, ותק, אזור, השכלה/הסמכות ותחומי התמחות - ומה חסר בו. " +
       "לקרוא לפני עריכת ביו קיים (\"תוסיף לביו ש...\"), כדי לשלוח את הנוסח המלא.",
     input_schema: { type: "object", properties: {}, required: [] },
@@ -2520,7 +2540,7 @@ interface ToolContext {
 // ---------------------------------------------------------------------------
 
 const PROFILE_SELECT =
-  "slug, display_name, bio, photo_url, years_experience, service_area, " +
+  "slug, display_name, phone, bio, photo_url, years_experience, service_area, " +
   "credentials, specialties, tier, service_markets";
 
 // ביו קצר מזה נראה בדף כמו שדה שלא מולא. ‏40 תווים הם משפט אחד.
@@ -4380,7 +4400,7 @@ async function agentPropertySearch(
   );
   let { data, error } = await withStreet(built.query)
     .order("is_promoted", { ascending: false })
-    .order("created_at", { ascending: false })
+    .order("listed_at", { ascending: false })
     .limit(AREA_SCAN_LIMIT);
   if (error && /air_directions|living_room_sqm/.test(error.message || "")) {
     const bare = { ...args };
@@ -4394,7 +4414,7 @@ async function agentPropertySearch(
     );
     ({ data, error } = await withStreet(built.query)
       .order("is_promoted", { ascending: false })
-      .order("created_at", { ascending: false })
+      .order("listed_at", { ascending: false })
       .limit(AREA_SCAN_LIMIT));
   }
   if (error) return { ok: false, error: error.message };
@@ -5421,6 +5441,52 @@ async function toolUnshareProperty(ctx: ToolContext, input: Record<string, unkno
     title: res.title,
     removed: res.removed,
     note: "הנכס עצמו נשאר פעיל באתר.",
+  };
+}
+
+/**
+ * הקפצה חינמית. ‏`bump_property_for_agent` הוא המנוע של הכפתור ב-CRM, ולכן מגבלת 24 השעות
+ * משותפת לשניהם. נכס שאינו באוויר נעצר כאן: הקפצה שלו הייתה שורפת את היום בלי שאיש יראה.
+ */
+async function toolBumpProperties(ctx: ToolContext, input: Record<string, unknown>) {
+  const ids = Array.isArray(input.property_ids) ? [...new Set(input.property_ids.map(String).filter(Boolean))] : [];
+  if (!ids.length) return { ok: false, error: "חסר property_ids." };
+  if (ids.length > MAX_BUMP) return { ok: false, error: `עד ${MAX_BUMP} נכסים בקריאה אחת. שלחי את השאר בקריאה נוספת.` };
+
+  const { data, error } = await ctx.supabase
+    .from("properties")
+    .select("id, title, status")
+    .in("id", ids)
+    .eq("agent_id", ctx.agent.id);
+  if (error) return { ok: false, error: error.message };
+  const own = new Map((data || []).map((p) => [String(p.id), p]));
+
+  const results = await Promise.all(ids.map(async (id) => {
+    const p = own.get(id);
+    const row = { property_id: id, title: p?.title };
+    const skip = (reason: string, extra = {}) => ({ ...row, bumped: false, reason, ...extra });
+    if (!p) return skip(PROPERTY_RPC_ERRORS.not_your_property);
+    if (p.status !== "active") return skip("הנכס לא מפורסם באתר, ולכן אין מה להקפיץ.");
+    const { data: res, error: failed } = await ctx.supabase.rpc("bump_property_for_agent", {
+      p_agent_id: ctx.agent.id,
+      p_property_id: id,
+    });
+    if (failed) return skip(failed.message);
+    if (res?.error === "cooldown_active") {
+      return skip("כבר הוקפץ ב-24 השעות האחרונות.", { again_from: ilWhen(res.next_at) });
+    }
+    if (res?.error) return skip(rpcError(res.error).error);
+    return { ...row, bumped: true };
+  }));
+
+  const bumped = results.filter((r) => r.bumped).length;
+  if (ids.length === 1 && own.has(ids[0])) ctx.conv.last_property_id = ids[0];
+  return {
+    ok: bumped > 0,
+    ...(ids.length === 1 ? { property_id: ids[0] } : {}),
+    bumped,
+    results,
+    ...(bumped ? {} : { error: "אף נכס לא הוקפץ. הסיבה לכל נכס ב-results." }),
   };
 }
 
@@ -7293,8 +7359,8 @@ const NOTES_BROWSE_CHARS = 240;
 /** שדות הסיכום בלי שכונה. הניסיון השני, כשהעמודה עוד לא עלתה. */
 const CLIENT_CARD_FIELDS =
   "client_kind, deal_type, category, property_types, cities, min_price, max_price, min_rooms, max_rooms, min_size_sqm, max_size_sqm, max_floor, required_features";
-/** שם השכונה מ-neighborhood_id, כדי שהסיכום לא יראה רק את העיר. */
-const CLIENT_CARD_HOOD = ", neighborhood_id, neighborhoods(name,is_planned)";
+/** שם השכונה מ-neighborhood_id, כדי שהסיכום לא יראה רק את העיר; וההעדפות. עמודות שהניסיון השני מוותר עליהן. */
+const CLIENT_CARD_HOOD = ", preferred_features, neighborhood_id, neighborhoods(name,is_planned)";
 const LIST_CLIENT_COLUMNS =
   "id, full_name, phone, email, notes, status, " + CLIENT_CARD_FIELDS + ", created_at";
 const LIST_CLIENT_COLUMNS_HOOD = LIST_CLIENT_COLUMNS.replace(
@@ -7704,12 +7770,11 @@ async function toolCreateClient(ctx: ToolContext, input: Record<string, unknown>
   }
   const citiesDropped = await canonicalizeClientCities(ctx, payload);
   const notesSent = Object.prototype.hasOwnProperty.call(input, "notes");
-  const requiredSent = Object.prototype.hasOwnProperty.call(input, "required_features");
   const planned = featureWritePlan({
     isCreate: true,
     notesSent,
     notes: String(input.notes || ""),
-    requiredSent,
+    required: input.required_features,
     category: payload.category as string | undefined,
     deal_type: ownerWrite ? null : payload.deal_type as string | undefined,
     cities: payload.cities as string[] | undefined,
@@ -7870,12 +7935,11 @@ async function toolUpdateClient(ctx: ToolContext, input: Record<string, unknown>
   }
   const citiesDropped = await canonicalizeClientCities(ctx, payload);
   const notesSent = Object.prototype.hasOwnProperty.call(input, "notes");
-  const requiredSent = Object.prototype.hasOwnProperty.call(input, "required_features");
   const planned = featureWritePlan({
     isCreate: false,
     notesSent,
     notes: String(input.notes || ""),
-    requiredSent,
+    required: input.required_features,
     category: (payload.category as string | undefined) ?? (existing as { category?: string }).category,
     deal_type: ownerWrite ? null : (payload.deal_type as string | undefined) ?? (existing as { deal_type?: string }).deal_type,
     cities: (payload.cities as string[] | undefined) ?? (existing as { cities?: string[] }).cities,
@@ -10863,6 +10927,7 @@ async function toolProfileGet(ctx: ToolContext) {
   return {
     ok: true,
     display_name: row.display_name,
+    phone: row.phone,
     bio: row.bio,
     has_profile_photo: !!row.photo_url,
     cover_note: "תמונת הנושא בראש הדף היא של המשרד, ומנהל/ת המשרד קובע/ת אותה לכל הסוכנים.",
@@ -12237,6 +12302,7 @@ async function runTool(
       // שת"פ
       case "share_property": return await toolShareProperty(ctx, input);
       case "unshare_property": return await toolUnshareProperty(ctx, input);
+      case "bump_properties": return await toolBumpProperties(ctx, input);
       case "property_share_status": return await toolPropertyShareStatus(ctx, input);
       case "set_share_level": return await toolSetShareLevel(ctx, input);
       // סרטון שיווקי
@@ -12524,6 +12590,9 @@ const SYSTEM_STATIC: string = (() => {
       "את/ה לא כותב/ת אותן.",
     "- \"כמה צפיות\" / \"למה אין פניות\" = property_performance. אם יש מעט צפיות והנכס " +
       "בלי תמונות או בלי קידום - זו התשובה, ואמור/אמרי אותה.",
+    "- \"תקפיצי את הנכס\" / \"תעלי אותו לראש\" / \"תקפיצי את כל הנכסים שלי\" = bump_properties, בלי לשאול אם לאשר: " +
+      "ההקפצה חינם. לכמה נכסים - list_properties ואז כל המזהים הפעילים בקריאה אחת. נכס שהוקפץ ביממה האחרונה: " +
+      "אמור/אמרי ממתי אפשר שוב (again_from). \"קידום\" הוא דבר אחר, בתשלום, ונעשה רק מכרטיס הנכס ב-CRM.",
     "",
     "שת\"פ בין משרדים:",
     "- \"תפתח את הנכס לשת\"פ\" / \"תפיץ אותו למשרדים\" / \"תעדכן את ההפצה\" = share_property. " +
@@ -12765,7 +12834,9 @@ const SYSTEM_STATIC: string = (() => {
     "- **עיר קבועה לנכס חדש** (\"העיר שלי עפולה\", \"תשמרי שעפולה ברירת המחדל\") = " +
       "update_profile עם default_city. זו הגדרה שנשמרת. אל תאמרי שאין דרך לשמור אותה. " +
       "\"תבטלי את עיר ברירת המחדל\" = default_city ריק. זה לא אזור הפעילות באתר ולא עיר המשרד.",
-    "- מספר רישיון וטלפון אינם נערכים בצ'אט - הפנה/י לדשבורד.",
+    "- מספר רישיון וטלפון אינם נערכים בצ'אט - הפנה/י לדשבורד. **בקשה להחליף את הטלפון במודעות** - " +
+      "קודם profile_get: המודעות מציגות את phone שבפרופיל, אותו מספר בכולן. אם זה כבר המספר שביקשו " +
+      "(972 בהתחלה = 0) - אמרי שהוא כבר המספר במודעות ואין מה לשנות.",
     "",
     "יומן, פגישות ותזכורות:",
     "- **שאלה רק כשהפעולה נחסמת בלעדיה** (סוג עסקה, עיר, מחיר, איות שם, או על איזה פריט). " +
@@ -13046,6 +13117,9 @@ export async function warmPromptCache(demandOn = false, routeOn = false): Promis
   return response;
 }
 
+/** תור שנגמר בלי תשובה. gabriela-live-llm משווה אליו כדי לבטל שמירה שמחכה. */
+export const TURN_INCOMPLETE = "לא הצלחתי להשלים את הפעולה. אפשר לנסות שוב או לפנות לדשבורד.";
+
 /**
  * מריץ תור אחד של שיחה: קלט הסוכן/ת -> (כלים) -> טקסט תשובה.
  * ‏conv מתעדכן במקום (pending_images / last_property_id) ונשמר על ידי הקורא.
@@ -13149,10 +13223,13 @@ export async function runAgentTurn(opts: {
     spoken = true;
     opts.onText!(delta);
   });
-  let upgraded = false;
   console.log(`llm route ${routed.reason} model=${model}`);
 
-  for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
+  // ‏**הסבב הנוסף (i === MAX) הוא סיכום בלבד**, בלי כלים. עד 25.12.2026 תור שהגיע
+  // לתקרה נגמר ב"לא הצלחתי להשלים" גם כשכל הכלים הצליחו (מיניסייט שעודכן, 23.12).
+  for (let i = 0; i <= MAX_TOOL_ITERATIONS; i++) {
+    const closing = i === MAX_TOOL_ITERATIONS;
+    if (closing) finalText = "";   // "רגע, בודקת" מסבב קודם אינו סיכום
     if (opts.signal?.aborted) stopForAbort();
     spoken = false; // לכל קריאה בנפרד: "רגע, בודקת" אינו מונע ניסיון שני אחרי הכלי
     const ask = async (useModel: string) => {
@@ -13179,6 +13256,7 @@ export async function runAgentTurn(opts: {
         { type: "text", text: SYSTEM_STATIC, cache_control: { type: "ephemeral", ttl: "1h" } },
       ],
         tools,
+        ...(closing ? { tool_choice: { type: "none" } } : {}),
         messages,
       } as Anthropic.MessageCreateParamsNonStreaming, opts.signal, onText);
       if (opts.signal?.aborted) stopForAbort();
@@ -13201,24 +13279,32 @@ export async function runAgentTurn(opts: {
         { agency_id: agent.agency_id, agent_id: agent.id }));
       return response;
     };
+    const answer = async (): Promise<Anthropic.Message> => {
+      const canRetry = () => !spoken && model !== MODEL;
+      const retry = () => {
+        model = MODEL;
+        return ask(MODEL);
+      };
+      let first: Anthropic.Message;
+      try {
+        first = await ask(model);
+      } catch (err) {
+        if (!canRetry() || llmFailureKind(err) === "billing") throw err;
+        console.warn("gabriela sonnet failed, retrying production model");
+        return await retry();
+      }
+      if ((first.stop_reason as string) !== "refusal" || !canRetry()) return first;
+      console.warn("gabriela sonnet refused, retrying production model");
+      return await retry();
+    };
     let response: Anthropic.Message;
     try {
-      response = await ask(model);
+      response = await answer();
     } catch (err) {
-      if (!upgraded && !spoken && model !== MODEL && llmFailureKind(err) !== "billing") {
-        console.warn("gabriela sonnet failed, retrying production model");
-        upgraded = true;
-        model = MODEL;
-        response = await ask(MODEL);
-      } else {
-        throw err;
-      }
-    }
-    if ((response.stop_reason as string) === "refusal" && !upgraded && !spoken && model !== MODEL) {
-      console.warn("gabriela sonnet refused, retrying production model");
-      upgraded = true;
-      model = MODEL;
-      response = await ask(MODEL);
+      if (!closing || opts.signal?.aborted) throw err;
+      // הכלים כבר רצו. "תקלה טכנית" הייתה שולחת את הסוכן/ת לבצע הכול שוב
+      console.warn("closing summary failed", err);
+      break;
     }
 
     const text = response.content
@@ -13338,14 +13424,21 @@ export async function runAgentTurn(opts: {
     const last = results[results.length - 1];
     if (last && i < MAX_TOOL_ITERATIONS - 1) rolling.add(last as { cache_control?: { type: "ephemeral" } });
 
-    messages.push({ role: "user", content: results });
+    messages.push({
+      role: "user",
+      content: i === MAX_TOOL_ITERATIONS - 1 ? [...results, { type: "text", text: LAST_CALL_NOTE }] : results,
+    });
   }
 
   // שיחה חיה: הקריאה האחרונה לא אמרה דבר, ומה שנשאר הוא "רגע, בודקת" מלפני הכלי
   const silentEnd = !!onText && !spoken;
   if (silentEnd) finalText = "";
   if (!finalText) {
-    finalText = "לא הצלחתי להשלים את הפעולה. אפשר לנסות שוב או לפנות לדשבורד.";
+    // בשיחה חיה כלי כתיבה רק מכין שמירה שמחכה ל"כן", ולכן שום דבר עוד לא בוצע
+    // רק פעולה שהצליחה: ניסיון שנכשל אינו "כבר בוצע"
+    finalText = !opts.writes && toolsDone.some(agentToolMutates)
+      ? "לא הצלחתי לסכם את הבקשה, וחלק מהפעולות כנראה כבר בוצעו. כדאי לבדוק באיזור הסוכנים לפני שמנסים שוב."
+      : TURN_INCOMPLETE;
   } else if (!finalText.startsWith("לא הצלחתי") && !finalText.startsWith("מצטערת")) {
     finalText = shapeAgentReply(finalText, { userText: userSummary, history: conv.history, toolAsks });
   }

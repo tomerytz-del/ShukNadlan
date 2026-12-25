@@ -127,6 +127,8 @@ export function clientNeeds(c: Record<string, unknown>): string {
   if (c.min_living_room_sqm) parts.push(`סלון ${c.min_living_room_sqm}+ מ"ר`);
   const feats = (c.required_features as string[]) || [];
   if (feats.length) parts.push(`חובה: ${feats.join(", ")}`);
+  const nice = ((c.preferred_features as string[]) || []).filter((f) => !feats.includes(f));
+  if (nice.length) parts.push(`עדיפות, לא חובה: ${nice.join(", ")}`);
   return parts.join(" · ");
 }
 

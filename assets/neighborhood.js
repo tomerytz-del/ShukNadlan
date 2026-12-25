@@ -46,7 +46,7 @@
       built_size_sqm: p.built_size_sqm == null ? null : p.built_size_sqm,
       city: p.city || (readPayload().city || ''),
       neighborhood_name: p.neighborhood_name || (readPayload().name || ''),
-      image: img, updated_at: p.updated_at || null, created_at: p.created_at || null,
+      image: img, updated_at: p.updated_at || null, created_at: p.created_at || null, listed_at: p.listed_at || null,
     };
     if (p && (p.vis === true || p.vis === false)) row.vis = p.vis;
     return row;
@@ -94,7 +94,7 @@
     }
     function page(id, from, acc, seen) {
       if (ctrl.signal.aborted || acc.length >= total || acc.length >= LIST_CAP) { finish(acc); return; }
-      var q = SUPABASE_URL + '/rest/v1/properties?select=id,title,property_type,deal_type,price,price_unit,rooms,size_sqm,built_size_sqm,image:images->0,updated_at,created_at'
+      var q = SUPABASE_URL + '/rest/v1/properties?select=id,title,property_type,deal_type,price,price_unit,rooms,size_sqm,built_size_sqm,image:images->0,updated_at,created_at,listed_at'
         + '&neighborhood_id=eq.' + encodeURIComponent(id)
         + '&status=eq.active&order=updated_at.desc.nullslast,id.desc&limit=80&offset=' + from;
       fetch(q, { headers: headers(), signal: ctrl.signal }).then(function (r) {
@@ -191,8 +191,8 @@
     var s = list.slice();
     if (state.sort === 'new') {
       s.sort(function (a, b) {
-        var ta = Date.parse(a.created_at) || Date.parse(a.updated_at) || 0;
-        var tb = Date.parse(b.created_at) || Date.parse(b.updated_at) || 0;
+        var ta = Date.parse(a.listed_at) || Date.parse(a.created_at) || Date.parse(a.updated_at) || 0;
+        var tb = Date.parse(b.listed_at) || Date.parse(b.created_at) || Date.parse(b.updated_at) || 0;
         return tb - ta;
       });
     } else if (state.sort === 'price-asc' || state.sort === 'price-desc') {

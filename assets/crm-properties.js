@@ -69,7 +69,7 @@ function prSyncOwnerSubs(){
     const arch = myPropertyRows.filter(p => p.status === 'archived').length;
     mineSub.textContent = myPropertyRows.length
       ? [`${live} מפורסמים`, arch ? `${arch} בארכיון` : ''].filter(Boolean).join(' · ')
-      : 'עוד אין נכסים';
+      : myPropertyAgentId ? 'עוד אין נכסים' : '';   // לפני שהרשימה נטענה לא יודעים
   }
   const sharedSub = document.getElementById('prSharedSub');
   if (sharedSub && typeof sharedWithMeRows !== 'undefined'){
