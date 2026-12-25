@@ -351,7 +351,7 @@ const PROPERTY_FIELDS = [
   "size_sqm", "built_size_sqm", "garden_sqm", "living_room_sqm",
   "air_directions", "floor", "total_floors", "city",
   "street", "address", "house_number", "sales_area", "features", "condition",
-  "project_status", "images", "listing_number", "is_promoted", "bumped_at",
+  "project_status", "images", "listing_number", "is_promoted",
   "created_at", "has_virtual_tour", "video_url", "open_house",
   "open_house_start", "open_house_end", "neighborhood_id", "neighborhoods(name,is_planned)",
 ].join(", ");
@@ -988,8 +988,7 @@ async function searchProperties(
   const askedAirLiving = airLivingGapNote([{ air_directions: null, living_room_sqm: null }], args) !== null;
   let { data, error } = await query
     .order("is_promoted", { ascending: false })
-    .order("bumped_at", { ascending: false, nullsFirst: false })
-    .order("created_at", { ascending: false })
+    .order("listed_at", { ascending: false })
     .limit(area || askedAirLiving ? AREA_SCAN_LIMIT : limit);
 
   // האתר עולה לפני המיגרציה. עמודה חסרה לא מפילה את החיפוש.
@@ -1001,8 +1000,7 @@ async function searchProperties(
     );
     ({ data, error } = await again.query
       .order("is_promoted", { ascending: false })
-      .order("bumped_at", { ascending: false, nullsFirst: false })
-      .order("created_at", { ascending: false })
+      .order("listed_at", { ascending: false })
       .limit(area ? AREA_SCAN_LIMIT : limit));
   }
 

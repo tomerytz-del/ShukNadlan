@@ -4395,7 +4395,7 @@ async function agentPropertySearch(
   );
   let { data, error } = await withStreet(built.query)
     .order("is_promoted", { ascending: false })
-    .order("created_at", { ascending: false })
+    .order("listed_at", { ascending: false })
     .limit(AREA_SCAN_LIMIT);
   if (error && /air_directions|living_room_sqm/.test(error.message || "")) {
     const bare = { ...args };
@@ -4409,7 +4409,7 @@ async function agentPropertySearch(
     );
     ({ data, error } = await withStreet(built.query)
       .order("is_promoted", { ascending: false })
-      .order("created_at", { ascending: false })
+      .order("listed_at", { ascending: false })
       .limit(AREA_SCAN_LIMIT));
   }
   if (error) return { ok: false, error: error.message };

@@ -103,7 +103,7 @@
         shape: "array",
         count: true,
         url: SUPABASE + "/rest/v1/properties?select=id,title,price,price_unit,rooms,size_sqm,property_type,deal_type,category,images,city,created_at,features,sales_area,neighborhoods(name)&"
-          + active + "&order=created_at.desc&limit=" + LISTINGS_LIMIT,
+          + active + "&order=listed_at.desc&limit=" + LISTINGS_LIMIT,
       },
       {
         key: "stock",
