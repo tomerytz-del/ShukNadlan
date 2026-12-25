@@ -11,6 +11,7 @@ const WRITES: Record<string, "properties" | "clients" | "agenda" | "leads" | "ag
   set_property_status: "properties",
   share_property: "properties",
   unshare_property: "properties",
+  bump_properties: "properties",
   set_share_level: "properties",
   record_building_developer: "properties",
   create_client: "clients",
