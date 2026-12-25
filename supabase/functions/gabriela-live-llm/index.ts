@@ -209,7 +209,10 @@ Deno.serve(async (req: Request) => {
       staged = true;
       const again = before.find((a) => a.tool === tool && sameInput(a.input, input));
       if (again && (asked || again.heard)) {
-        await supabase.from("gabriela_live_actions").update({ heard: true }).eq("call_id", callId).eq("tool", tool).eq("asked_at", at);
+        // רק השורה הזו: פגישה שנייה מאותה בקשה עוד לא נשמעה
+        const { data: rows } = await supabase.from("gabriela_live_actions").select("id, input").eq("call_id", callId).eq("tool", tool).eq("asked_at", at);
+        const ids = (rows || []).filter((r) => sameInput(r.input, input)).map((r) => r.id);
+        if (ids.length) await supabase.from("gabriela_live_actions").update({ heard: true }).in("id", ids);
       }
       limit.allow(MAX_SENTENCES + 1);
       const spoken = [
@@ -323,6 +326,15 @@ Deno.serve(async (req: Request) => {
         .in("path", urls.map((u) => u.split("/property-images/")[1]));
       if (error) console.error("live files give back failed", error.code);
     },
+    async drop() {
+      const { data, error: readErr } = await supabase.from("gabriela_live_files").select("id, path").eq("call_id", callId).is("used_at", null);
+      if (readErr) throw new Error("live files drop: " + readErr.message);
+      if (!data?.length) return 0;
+      const { error } = await IMAGES.remove(data.map((f) => f.path));
+      if (error) throw new Error("live files drop: " + error.message);
+      await supabase.from("gabriela_live_files").delete().in("id", data.map((f) => f.id));
+      return data.length;
+    },
   };
 
   const past = [...(context?.messages || []), ...history];
@@ -367,8 +379,8 @@ Deno.serve(async (req: Request) => {
     actsP,
     supabase.from("gabriela_live_items").select("title, label, url").eq("call_id", callId).order("created_at", { ascending: false }).limit(16),
     files.count(),
-    // הסכם שהועלה ב-+ (agreement-upload, stage). חצי שעה, כמו המשך שיחה
-    supabase.from("agreement_uploads").select("id").eq("agent_id", agent.id).eq("status", "staged")
+    // הסכם שהועלה ב-+ (agreement-upload, stage), ולא מה שנשלח בוואטסאפ. חצי שעה, כמו המשך שיחה
+    supabase.from("agreement_uploads").select("id").eq("agent_id", agent.id).eq("status", "staged").eq("channel", "crm")
       .gte("created_at", new Date(arrivedAt - 30 * 60_000).toISOString()).order("created_at", { ascending: false }).limit(3),
   ]).then(([acts, seen, images, docs]) => [knownNote(seen.data || []), filesNote(images, docs.data || []), context && resumeNote(context, resuming), actionsNote(acts, turnNo)].filter(Boolean).join("\n\n"));
   const unopened = supabase.from("gabriela_live_items").update({ open_at: null }).eq("call_id", callId).not("open_at", "is", null)

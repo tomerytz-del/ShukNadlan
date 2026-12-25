@@ -57,8 +57,8 @@ export const CHECKED_BEFORE_YES: ReadonlySet<string> = new Set(["create_property
 
 /** ‏`cards`: מה שנשמר וקישורים לשליחה. עולים למסך גם כשהתשובה נקטעה. */
 export type LiveDone = { result: Record<string, unknown>; cards: ScreenCard[] };
-/** התמונות שהועלו בשיחה וטרם צורפו. ‏take לוקח פעם אחת, ו-giveBack מחזיר כשהצירוף נכשל. */
-export type LiveFiles = { count(): Promise<number>; take(): Promise<string[]>; giveBack(urls: string[]): Promise<void> };
+/** התמונות שהועלו בשיחה וטרם צורפו. ‏take לוקח פעם אחת, giveBack מחזיר כשהצירוף נכשל, ו-drop מוחק מהדלי הציבורי. */
+export type LiveFiles = { count(): Promise<number>; take(): Promise<string[]>; giveBack(urls: string[]): Promise<void>; drop(): Promise<number> };
 export type LiveWrites = {
   stage(tool: string, input: Record<string, unknown>, check?: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>>;
   confirm(run: (tool: string, input: Record<string, unknown>) => Promise<LiveDone>): Promise<Record<string, unknown>>;
@@ -109,12 +109,13 @@ export const sameInput = (a: Record<string, unknown>, b: Record<string, unknown>
 type DoneAction = { tool: string; input: Record<string, unknown>; status: string; result: { ok?: boolean } | null };
 /**
  * כבר נשמר בשיחה הזו, עם אותם פרטים. ב-25.12.2026 "תחפשי לו התאמות" קיבל שוב את שאלת התקציב שנשמר דקה
- * קודם. רק מול הפעם האחרונה של אותו כלי: 5,000, 6,000 ושוב 5,000 הם שלושה שינויים.
+ * קודם. רק מול הפעם האחרונה של אותו כלי: 5,000, 6,000 ושוב 5,000 הם שלושה שינויים. בלי היומן: פגישה שבוטלה
+ * מותר להוסיף שוב, ו"בעוד 5 דקות" הוא כל פעם מועד אחר. וכאן התיאור נחשב: שינוי שלו הוא שינוי.
  */
 export function alreadyDone(actions: readonly DoneAction[], tool: string, input: Record<string, unknown>): boolean {
-  if (!/^(create_property|create_client|update_property|update_client|agenda_add|agenda_update)$/.test(tool)) return false;
+  if (!/^(create_property|create_client|update_property|update_client)$/.test(tool)) return false;
   const last = actions.filter((a) => a.tool === tool && a.status === "done" && a.result?.ok === true).at(-1);
-  return !!last && sameInput(last.input, input);
+  return !!last && asText(last.input) === asText(input);
 }
 
 /** כפתורי הקישור של הכלים, ככרטיסים על המסך. כפתורי תשובה אינם חלים בשיחה. */

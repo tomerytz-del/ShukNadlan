@@ -7,7 +7,8 @@
 //
 // נקראת מ-pg_cron פעם ביום (x-alert-cron-secret) או ידנית (service role). verify_jwt = false,
 // ולכן האימות כאן: authorizeInternalCaller, fail-closed.
-// docs/external-exclusivity.md.
+// באותה ריצה: תמונות שהועלו בשיחה הקולית (gabriela_live_files) ולא צורפו. הדלי שלהן ציבורי.
+// docs/external-exclusivity.md, docs/gabriela-live-crm-plan.md.
 // ============================================================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { authorizeInternalCaller } from "../_shared/cron-auth.ts";
@@ -26,10 +27,19 @@ Deno.serve(async (req) => {
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const cutoff = new Date(Date.now() - STAGED_TTL_MS).toISOString();
 
+  // הקובץ קודם: שורה שנשארה תנוסה שוב מחר, וקובץ ציבורי בלי שורה לא היה נמחק לעולם
+  const { data: photos } = await supabase.from("gabriela_live_files").select("id, path")
+    .is("used_at", null).lt("created_at", cutoff).order("created_at").limit(BATCH);
+  if (photos?.length) {
+    const rm = await supabase.storage.from("property-images").remove(photos.map((f: { path: string }) => f.path));
+    if (rm.error) console.error("agreement-staged-cleanup: live photos", rm.error.message);
+    else await supabase.from("gabriela_live_files").delete().in("id", photos.map((f: { id: number }) => f.id));
+  }
+
   const { data: stale, error } = await supabase.from("agreement_uploads").select("id")
     .eq("status", "staged").lt("created_at", cutoff).order("created_at").limit(BATCH);
   if (error) return json({ error: "db_error" }, 500);
-  if (!stale?.length) return json({ ok: true, deleted: 0, remaining: false });
+  if (!stale?.length) return json({ ok: true, deleted: 0, photos: photos?.length ?? 0, remaining: false });
 
   // השורה קודם, ובתנאי status: שורה שצורפה לנכס בין הבחירה למחיקה אינה נמחקת. קובץ יתום (מחיקה שנכשלה)
   // פחות גרוע משורה חיה שהקובץ שלה נעלם, ולכן הקובץ נמחק רק אחרי שהשורה הלכה.
@@ -45,5 +55,5 @@ Deno.serve(async (req) => {
       console.error("agreement-staged-cleanup: storage", rm.error.message);
     }
   }
-  return json({ ok: true, deleted: gone?.length ?? 0, orphan_files: orphans, remaining: stale.length === BATCH });
+  return json({ ok: true, deleted: gone?.length ?? 0, orphan_files: orphans, photos: photos?.length ?? 0, remaining: stale.length === BATCH });
 });

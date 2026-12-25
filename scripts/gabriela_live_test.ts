@@ -152,8 +152,10 @@ eq("הטוקן לפני הכול", src.indexOf("timingSafeEqual(await") < src.in
   eq("כבר נשמר, ורק מול הפעם האחרונה", [
     alreadyDone([saved(5000)], "update_client", upd(5000)), alreadyDone([saved(5000)], "update_client", upd(6000)),
     alreadyDone([saved(5000), saved(6000)], "update_client", upd(5000)), alreadyDone([{ ...saved(5000), result: { ok: false } }], "update_client", upd(5000)),
+    alreadyDone([{ ...saved(5000), input: { ...upd(5000), description: "א" } }], "update_client", { ...upd(5000), description: "ב" }),
+    alreadyDone([saved(5000, "agenda_add")], "agenda_add", upd(5000)),
     alreadyDone([saved(5000, "attach_images")], "attach_images", upd(5000)),
-  ], [true, false, false, false, false]);
+  ], [true, false, false, false, false, false, false]);
   eq("אותה פעולה גם בניסוח אחר של התיאור", [sameInput({ price: 50, description: "שלושה חדרים" }, { description: "מחולק לשלושה", price: 50 }), sameInput({ price: 50 }, { price: 60 })], [true, false]);
 }
 eq("קבצים שהועלו", [filesNote(0, []), filesNote(8, []).includes("8 תמונות"), filesNote(1, []).includes("תמונה אחת"), filesNote(0, [{ id: "u1" }]).includes("u1")], ["", true, true, true]);
@@ -228,7 +230,7 @@ eq("סיכום לוואטסאפ", [recap[0].role, recap[0].content, recap.length
 
 // הסדר בפתיחה: זיהוי, מתג, מסלול, תקרה, ורק אז ElevenLabs
 const session = readFileSync("supabase/functions/gabriela-live-session/index.ts", "utf8");
-const order = ["auth.getUser()", "if (!liveOn(", "if (!paidSubscriptionOk(", 'rpc("gabriela_live_start"', "await signedUrl()"].map((x) => session.indexOf(x));
+const order = ["auth.getUser()", "if (!liveOn(", "if (!paidSubscriptionOk(", 'rpc("gabriela_live_start"', "[signedUrl(), "].map((x) => session.indexOf(x));
 eq("סדר הגייטים", order.every((n, i) => n > 0 && (!i || n > order[i - 1])), true);
 
 // הגרסה של ה-SDK ושל ה-worklets

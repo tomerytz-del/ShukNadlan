@@ -5162,10 +5162,10 @@ async function toolAttachVideo(ctx: ToolContext, input: Record<string, unknown>)
 
 /** "לא שייכות": הממתינות יורדות מהרשימה, ולא יצורפו לשום נכס (27.10.2026). */
 async function toolDiscardPendingImages(ctx: ToolContext) {
-  const urls = await takePendingImages(ctx);
+  const n = ctx.screen ? await ctx.files?.drop() || 0 : (await takePendingImages(ctx)).length;
   ctx.conv.pending_images = [];
-  return urls.length
-    ? { ok: true, discarded: urls.length, note: "הן לא צורפו לשום נכס ולא יצורפו." }
+  return n
+    ? { ok: true, discarded: n, note: "הן לא צורפו לשום נכס ולא יצורפו." }
     : { ok: true, discarded: 0, note: "לא היו תמונות שממתינות לשיוך." };
 }
 

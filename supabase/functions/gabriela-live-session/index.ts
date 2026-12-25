@@ -61,12 +61,18 @@ async function signedUrl(): Promise<{ url: string; conversationId: string | null
   }
 }
 
-/** תמונות שהועלו ולא צורפו: הדלי ציבורי, ולכן אחרי יום הן נמחקות. */
+/** מה שהועלה ולא צורף עובר לשיחה הבאה: זו שממשיכים, או אחת חדשה אחרי שנגמר הזמן. מי שסיים/ה בעצמו/ה - לא. */
 // deno-lint-ignore no-explicit-any
-async function dropStaleFiles(service: any, agentId: string) {
-  const { data } = await service.from("gabriela_live_files").delete().eq("agent_id", agentId).is("used_at", null)
-    .lt("created_at", new Date(Date.now() - 86_400_000).toISOString()).select("path");
-  if (data?.length) await service.storage.from("property-images").remove(data.map((f: { path: string }) => f.path));
+async function carryFiles(service: any, agentId: string, resume: string | null, to: string) {
+  let from = resume;
+  if (!from) {
+    const { data } = await service.from("gabriela_live_calls").select("id, end_reason").eq("agent_id", agentId).neq("id", to)
+      .gte("ended_at", new Date(Date.now() - 30 * 60_000).toISOString()).order("ended_at", { ascending: false }).limit(1).maybeSingle();
+    if (data?.end_reason !== "limit") return;
+    from = data.id;
+  }
+  const { error } = await service.from("gabriela_live_files").update({ call_id: to }).eq("call_id", from).eq("agent_id", agentId).is("used_at", null);
+  if (error) console.error("live files carry failed", error.code);
 }
 
 Deno.serve(async (req: Request) => {
@@ -126,8 +132,6 @@ Deno.serve(async (req: Request) => {
       console.error("live attach failed", error.code);
       return json({ error: "db_error" }, 500);
     }
-    // @ts-ignore - EdgeRuntime.waitUntil זמין ב-Edge Functions של Supabase
-    EdgeRuntime.waitUntil(dropStaleFiles(service, me.id));
     return json({ count: paths.length });
   }
 
@@ -158,10 +162,7 @@ Deno.serve(async (req: Request) => {
     return json({ error: started.error }, 429);
   }
 
-  // מה שהועלה ולא צורף עובר לשיחה שממשיכה
-  if (started.resumed) await service.from("gabriela_live_files").update({ call_id: started.call_id }).eq("call_id", resume).eq("agent_id", me.id).is("used_at", null);
-
-  const signed = await signedUrl();
+  const [signed] = await Promise.all([signedUrl(), carryFiles(service, me.id, resume, started.call_id)]);
   if (!signed) {
     await service.rpc("gabriela_live_end", { p_agent_id: me.id, p_call_id: started.call_id, p_reason: "connect_failed" });
     return json({ error: "live_connect_failed" }, 502);

@@ -154,7 +154,7 @@ Deno.serve(async (req: Request) => {
   if (!bytes.length || bytes.length > MAX_FILE_BYTES) return json({ error: "bad_file" }, 400);
 
   if (action === "stage") {
-    const id = await stageExternalFile(supabase, { id: me, agency_id: self.agency_id ?? null }, bytes, mime, fileName);
+    const id = await stageExternalFile(supabase, { id: me, agency_id: self.agency_id ?? null }, bytes, mime, fileName, "crm");
     return id ? json({ ok: true, upload_id: id }) : json({ error: "storage_error" }, 500);
   }
 
