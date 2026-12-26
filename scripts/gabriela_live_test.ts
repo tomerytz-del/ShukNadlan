@@ -232,6 +232,14 @@ eq("הסיכום מכל השיחה ולא מהחלון של המודל", [recapO
 const longCall = recapOf(Array.from({ length: 120 }, (_, i) => ({ role: i % 2 ? "assistant" as const : "user" as const, content: "ב".repeat(300) })));
 eq("שיחה ארוכה נשארת בתקציב", [longCall[0].role, longCall.reduce((n, m) => n + m.content.length, 0) <= 6000, longCall.length > 20], ["user", true, true]);
 
+// שם עמודה שגוי אינו שגיאת טיפוס, והשאילתה נכשלת בשקט: פעולה שנזרקה נשארת ומחכה ל"כן"
+{
+  const llm = readFileSync("supabase/functions/gabriela-live-llm/index.ts", "utf8");
+  const cols = new Set("id call_id turn asked_at tool input status claimed_turn result created_at heard".split(" "));
+  const used = [...llm.matchAll(/from\("gabriela_live_actions"\)([\s\S]*?);/g)].flatMap((q) => [...q[1].matchAll(/\.(?:eq|neq|in|is|lt|gt|gte|lte|order)\("(\w+)"/g)].map((m) => m[1]));
+  eq("עמודות של gabriela_live_actions", [used.length > 5, used.filter((c) => !cols.has(c))], [true, []]);
+}
+
 // הסדר בפתיחה: זיהוי, מתג, מסלול, תקרה, ורק אז ElevenLabs
 const session = readFileSync("supabase/functions/gabriela-live-session/index.ts", "utf8");
 const order = ["auth.getUser()", "if (!liveOn(", "if (!paidSubscriptionOk(", 'rpc("gabriela_live_start"', "[signedUrl(), "].map((x) => session.indexOf(x));

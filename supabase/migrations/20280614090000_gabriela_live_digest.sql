@@ -110,6 +110,7 @@ begin
           from (select * from public.gabriela_live_actions where call_id = v.id order by id desc limit 8) a), '[]'::jsonb)) end;
   end if;
 
+  v_context := v_context - 'digest';   -- של השיחה שממנה המשיכו, ונשאר אצלה
   v_digest := public.gabriela_live_digest(v);   -- לפני הסגירה: היא מוחקת את הפעולות
   -- מי שעוד לא כתב/ה לגבריאלה: אין שורה, ושורה ריקה הייתה נספרת כ"וואטסאפ מחובר". הסיכום מחכה חצי שעה ב-context
   -- (gabriela_live_sweep מוחקת), והטריגר למטה מכניס אותו עם ההודעה הראשונה
@@ -137,9 +138,12 @@ as $$
 begin
   if coalesce(jsonb_array_length(new.history), 0) = 0 then
     new.history := coalesce((
-      select c.context->'digest' from public.gabriela_live_calls c
-       where c.agent_id = new.agent_id and c.context ? 'digest' and c.ended_at > now() - interval '30 minutes'
-       order by c.ended_at desc limit 1), new.history);
+      -- שיחה שנותקה והמשיכה היא שתי שיחות ושני סיכומים
+      select jsonb_agg(m.value order by c.ended_at, m.ordinality)
+        from (select context->'digest' as digest, ended_at from public.gabriela_live_calls
+               where agent_id = new.agent_id and context ? 'digest' and ended_at > now() - interval '30 minutes'
+               order by ended_at desc limit 6) c,
+             jsonb_array_elements(c.digest) with ordinality m), new.history);
   end if;
   return new;
 end;

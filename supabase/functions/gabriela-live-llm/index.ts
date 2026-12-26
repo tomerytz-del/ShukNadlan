@@ -210,7 +210,7 @@ Deno.serve(async (req: Request) => {
       // רק שורה שזהה למה שנשמע: פגישה שנייה מאותה בקשה, או מחיר שתוקן בה, עוד לא נשמעו
       const said = before.filter((a) => a.tool === tool && (asked || a.heard));
       if (said.length) {
-        const { data: rows } = await supabase.from("gabriela_live_actions").select("id, input, heard").eq("call_id", callId).eq("tool", tool).eq("requestSavedat", at);
+        const { data: rows } = await supabase.from("gabriela_live_actions").select("id, input, heard").eq("call_id", callId).eq("tool", tool).eq("asked_at", at);
         await Promise.all((rows || []).map((r) => {
           const heard = said.some((a) => sameInput(a.input, r.input));
           return heard === r.heard ? null : supabase.from("gabriela_live_actions").update({ heard }).eq("id", r.id);
@@ -307,7 +307,7 @@ Deno.serve(async (req: Request) => {
   const dropStaged = async () => {
     staged = false;
     facts.clear();
-    const { error } = await supabase.from("gabriela_live_actions").delete().eq("call_id", callId).eq("status", "pending").eq("requestSavedat", at);
+    const { error } = await supabase.from("gabriela_live_actions").delete().eq("call_id", callId).eq("status", "pending").eq("asked_at", at);
     if (error) console.error("live drop failed", error.message);
   };
 
@@ -382,7 +382,7 @@ Deno.serve(async (req: Request) => {
   // ובאותו אופן: פעולה שהוכנה בתור שנזרק, או שהוחלפה: "כן" על משהו אחר אסור שיבצע אותה
   // וגם מה שנשאל לפני שני תורים ולא אושר: אחרי ניתוק הוא היה חוזר כ"חיכה לאישור"
   const unstaged = supabase.from("gabriela_live_actions").delete().eq("call_id", callId).eq("status", "pending")
-    .or(`turn.lt.${turnNo - 1},and(turn.gte.${turnNo},requestSavedat.lt."${at}")`).then(({ error }) => { if (error) console.error("live unstage failed", error.message); });
+    .or(`turn.lt.${turnNo - 1},and(turn.gte.${turnNo},asked_at.lt."${at}")`).then(({ error }) => { if (error) console.error("live unstage failed", error.message); });
   const actsP = Promise.resolve(supabase.from("gabriela_live_actions").select("*")
     .eq("call_id", callId).order("id")).then(({ data }) => (data || []) as LiveAction[]);
   const recentNote = Promise.all([
