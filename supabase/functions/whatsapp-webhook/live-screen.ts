@@ -83,6 +83,9 @@ export const clientCard = (id: unknown, title: string, site: string, name?: stri
   ...(name ? { name } : {}),
 });
 
+/** הרשימה המלאה ב-CRM: בשיחה מקריאים שם או שניים, ומי שרוצה את כולם פותח/ת אותה. */
+export const allClientsCard = (site: string): ScreenCard => ({ title: "כל הלקוחות", label: "לרשימה", url: `${site}/crm?goto=accClients&focus=all` });
+
 type Item = { item_id: unknown; title: unknown; when: string; overdue?: boolean };
 type Showing = { client_id: string | null; client_name: string; when: string; closed: boolean };
 

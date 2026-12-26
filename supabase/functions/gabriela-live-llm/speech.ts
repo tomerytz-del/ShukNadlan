@@ -64,7 +64,8 @@ export class SpokenLimit {
   }
 }
 
-export type LiveMessage = { role: "user" | "assistant"; content: string };
+/** ‏staged: התשובה שאלה על פעולה שהוכנה באותו תור, ו"כן" עליה הוא עליה (openQuestion). */
+export type LiveMessage = { role: "user" | "assistant"; content: string; staged?: true };
 
 /** ההודעות של ElevenLabs (צורת OpenAI) → ההיסטוריה והמשפט האחרון של הסוכן/ת. */
 export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[]; userText: string; turn: number; asked: boolean; resuming: boolean; all: LiveMessage[] } {
@@ -142,7 +143,7 @@ export function recapOf(messages: readonly LiveMessage[]): LiveMessage[] {
 /** הדפדפן שולח את זה בשם הסוכן/ת כשממשיכים שיחה שנותקה (crm-live.js). אינו משפט שנאמר. */
 export const RESUME_TEXT = "ממשיכים מאיפה שהפסקנו";
 
-const LAST_MINUTE = ["נשארה לנו בערך דקה.", "עוד רגע נגמר לנו הזמן."];
+export const LAST_MINUTE = ["נשארה לנו בערך דקה.", "עוד רגע נגמר לנו הזמן."];
 /** פעם אחת בשיחה, בתחילת התשובה. 75 שניות: עם דקה בדיוק, תור שהתחיל שנייה קודם לא היה אומר דבר. */
 export function lastMinute(leftMs: number, history: readonly LiveMessage[]): string {
   if (leftMs > 75_000 || leftMs <= 0) return "";

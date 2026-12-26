@@ -139,3 +139,23 @@ export function dealNullRejected(error: { code?: string; message?: string } | nu
   return (/23502/.test(blob) || /23514/.test(blob)) &&
     /deal_type|deal_present_unless_owner/.test(blob);
 }
+
+/**
+ * כמה לקוחות מחפשים כל דבר, מכל הקובץ: "דירה, השכרה" -> 5. מי שביקש/ה שני סוגים נספר/ת בשניהם.
+ * ולכן הסכום לכל עסקה בשורה משלו. בלי סוג נכס ובעלי נכסים בשורה משלהם: הם לא "מחפשים דירה", וגם לא נעלמים.
+ */
+export function countNeeds(rows: readonly Record<string, unknown>[]): Record<string, number> {
+  const out = new Map<string, number>();
+  for (const c of rows) {
+    const deal = c.deal_type === "rent" ? "השכרה" : c.deal_type === "sale" ? "מכירה" : "לא צוין מכירה או השכרה";
+    const types = [...new Set(((c.property_types as string[] | null) || []).filter(Boolean))];
+    const keys = c.client_kind === "owner"
+      ? [`בעלי נכס, ${deal}`]
+      : types.length
+      ? types.map((t) => `מחפשים ${t}, ${deal}`)
+      : [`מחפשים ${c.category === "commercial" ? "נכס מסחרי" : "מגורים"} בלי סוג נכס, ${deal}`];
+    if (c.client_kind !== "owner") keys.push(`סה״כ מחפשים, ${deal}`);
+    for (const k of keys) out.set(k, (out.get(k) || 0) + 1);
+  }
+  return Object.fromEntries([...out].sort((a, b) => b[1] - a[1]));
+}
