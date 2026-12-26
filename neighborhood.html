@@ -266,8 +266,12 @@ footer.site .footer-seo-links a{min-height:44px;display:inline-flex;align-items:
 .hood-map{order:4}
 @media (max-width:959px){
   .hood-metrics{font-size:13px;padding:6px 0}
-  .hood-filters-bar{flex-wrap:nowrap}
-  .hood-seg,.hood-tools{flex:1 1 0}
+  .hood-filters-bar{flex-wrap:nowrap;gap:4px}
+  .hood-seg{flex:1.05 1 0}
+  .hood-tools{flex:1.45 1 0;gap:4px}
+  .hood-seg button,.hood-tools button{font-size:12px;padding-inline:3px}
+  .hood-tools button[data-hood="sort"],.hood-tools button[data-v="sort"]{flex:1.7 1 0;overflow:visible;text-overflow:clip}
+  .hood-tools .hood-view{flex:0 0 36px;width:36px}
 }
 @media (max-width:959px){
   .hood-hero{margin-inline:-18px}

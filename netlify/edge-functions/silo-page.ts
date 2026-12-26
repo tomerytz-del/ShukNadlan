@@ -352,10 +352,9 @@ export function inject(html: string, page: Page, rows: Row[], extras: Extras = {
     .replace(/(<span id="siloCrumb">)[\s\S]*?(<\/span>)/, (_m, a, b) => `${a}${text(hereName)}${b}`)
     .replace(/<div id="landChips">[\s\S]*?<\/div>/, () => `<div id="landChips">${S.chipsHtml(view, rows, extras)}</div>`)
     .replace(/<p class="land-updated" id="landUpdated">[\s\S]*?<\/p>/, () => `<p class="land-updated" id="landUpdated">${S.updatedHtml(rows)}</p>`)
-    .replace(/(<a\b[^>]*\bid="landAll"[^>]*)(>)[\s\S]*?(<\/a>)/, (_m, open, _gt, close) => {
-      let next = String(open).replace(/\bhref="[^"]*"/, 'href="#lxResults"');
-      next = next.replace(/\bdata-count="[^"]*"/, `data-count="${count}"`);
-      return `${next}>לנכסים בעמוד${close}`;
+    .replace(/(<button\b[^>]*\bdata-land-alert\b[^>]*)(>)/, (_m, open, close) => {
+      const next = String(open).replace(/\bdata-count="[^"]*"/, `data-count="${count}"`);
+      return `${next}${close}`;
     })
     .replace(/(<a\b[^>]*\bid="landSwitchList"[^>]*>)[\s\S]*?(<\/a>)/, (_m, open, close) => {
       const n = Number(count) || 0;

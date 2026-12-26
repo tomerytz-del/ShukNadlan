@@ -855,8 +855,8 @@
         box.scrollIntoView({ behavior: "smooth", block: "start" });
         return;
       }
-      /* "לנכסים בעמוד" בשער מוביל לרשימה שבדף */
-      var all = t.closest("#landAll");
+      /* «נכסים פעילים» בשער מוביל לרשימה שבדף */
+      var all = t.closest("#landSwitchList");
       if (all) {
         e.preventDefault();
         var results = el("lxResults") || box;

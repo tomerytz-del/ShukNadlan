@@ -18,7 +18,7 @@
   function resultCount(el) {
     var n = el && el.getAttribute("data-count");
     if (n == null) {
-      var all = document.getElementById("landAll");
+      var all = document.getElementById("landAll") || document.querySelector("[data-land-alert]");
       n = all ? all.getAttribute("data-count") : "0";
     }
     return Number(n) || 0;

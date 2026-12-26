@@ -14,8 +14,6 @@ body.land-page .land-hero--compact .wrap.land-hero-copy { padding-block: 8px 14p
 .land-hero--compact .land-crumbs { margin-bottom: 2px; font-size: 12.5px; }
 .land-hero--compact .land-crumbs a { min-height: 32px; }
 .land-hero--compact h1 { font-size: clamp(19px, 5vw, 32px); line-height: 1.2; }
-/* בטלפון המסלול נשאר ב-JSON-LD, וכפתור "דף הבית" נמצא בכותרת: מקום לכרטיס הראשון */
-@media (max-width: 759px) { .land-hero--compact nav[aria-label="נתיב ניווט"] { display: none; } }
 .land-hero--compact .land-benefit { margin-top: 4px; font-size: 14.5px; max-width: none; }
 /* הפס התחתון הכללי של דפי הנחיתה מוחלף בכפתור הקבוע של הדף הזה */
 body:has(.land-hero--compact) .land-bar { display: none !important; }

@@ -6,16 +6,19 @@ html { scroll-behavior: smooth; }
 html, body.land-page { overflow-x: clip; }
 #lxResults, #siloInfo { scroll-margin-top: 78px; }
 
+/* הגובה לפי התוכן. תקרה נמוכה עם overflow:hidden ו-align-items:flex-end
+   חתכה את הפירורים ואת ה-H1 אל מאחורי הכותרת הדביקה. */
 body.land-page .land-hero:not(.land-hero--compact) .land-hero-media {
   height: auto;
-  min-height: 176px;
-  max-height: 196px;
+  min-height: 0;
+  max-height: none;
+  align-items: flex-start;
 }
 @media (min-width: 760px) {
   body.land-page .land-hero:not(.land-hero--compact) .land-hero-media {
     height: auto;
-    min-height: 196px;
-    max-height: 220px;
+    min-height: 0;
+    max-height: none;
   }
 }
 body.land-page .land-hero .land-hero-copy,
@@ -56,7 +59,12 @@ body.land-page .land-switch-btn.is-on {
   border-color: #c9a227;
   color: #0d1b3d;
 }
-body.land-page .land-hero .land-ctas { margin-top: 8px; }
+body.land-page .land-hero .land-ctas {
+  display: flex;
+  grid-template-columns: none;
+  margin-top: 8px;
+  max-width: 440px;
+}
 body.land-page .land-hero .land-btn,
 body.land-page .land-hero a.land-btn { min-height: 40px; }
 

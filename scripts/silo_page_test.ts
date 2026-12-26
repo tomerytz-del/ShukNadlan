@@ -356,8 +356,9 @@ resetLastGood();
     && !urls.some((u) => u.includes("/agencies?") && u.includes("city_id=eq.")));
   check("חיפה: קישורים", html.includes('href="/deals/haifa"') && html.includes("/n/haifa/" + encodeURIComponent("נווה-שאנן"))
     && html.includes('href="/haifa/מתווכים"') && html.includes('href="/haifa/דירות-גן"') && html.includes('href="/haifa">חיפה והסביבה</a>'));
-  check("חיפה: החיפוש של חיפה", html.includes('id="landAll"') && /id="landAll"[^>]*href="#lxResults"/.test(html)
-    && html.includes("לנכסים בעמוד")
+  check("חיפה: החיפוש של חיפה", html.includes('id="landSwitchList"') && html.includes('href="#lxResults"')
+    && html.includes("נכסים פעילים")
+    && !html.includes('id="landAll"') && !html.includes("לנכסים בעמוד")
     && !((html.split('id="siloBody"')[1] || "").split("<!--/silo-->")[0]).includes('href="/?'));
   check("חיפה: בלי עפולה בגוף", !(html.split('id="siloBody"')[1] || "").split("<!--/silo-->")[0].includes("עפולה"));
   check("חיפה: פירור גלוי", html.includes('<a href="/haifa" id="landCityCrumb">חיפה</a>'));
@@ -689,11 +690,10 @@ function descOf(html: string): string {
   check("מסחרי: התיאור קבוע גם עם מלאי", descOf(html) === COMM_DESC);
   check("מסחרי: השאילתה אינה נועלת מכירה", urls.some((u) => u.includes("category=eq.commercial") && !u.includes("deal_type=eq.sale")));
   check("מסחרי: בלי שם ובלי רישיון", !html.includes("תומר") && !html.includes("3134355"));
-  const landAllTag = (html.match(/<a\b[^>]*\bid="landAll"[^>]*>/) || [""])[0];
   const switchListTag = (html.match(/<a\b[^>]*\bid="landSwitchList"[^>]*>/) || [""])[0];
   check("מסחרי: כפתורי השער גוללים לרשימה",
-    landAllTag.includes('href="#lxResults"')
-    && switchListTag.includes('href="#lxResults"')
+    switchListTag.includes('href="#lxResults"')
+    && !html.includes('id="landAll"')
     && html.includes('id="lxResults"')
     && html.includes('id="cmRoot"')
     && html.indexOf('id="lxResults"') < html.indexOf('id="cmGrid"')
