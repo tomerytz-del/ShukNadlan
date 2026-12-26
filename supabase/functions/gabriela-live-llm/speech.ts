@@ -120,11 +120,23 @@ export function fillerReply(userText: string, history: readonly LiveMessage[]): 
   return waiting ? "בסדר, אני מחכה." : "אני כאן. מה עוד לבדוק?";
 }
 
-/** מה שעובר בסוף השיחה להיסטוריה בוואטסאפ: שלושה חילופי דברים, כי שם נשמרות רק 12 הודעות. */
+/**
+ * כל השיחה, מקוצרת. gabriela_live_digest הופכת אותה בסוף לסיכום בוואטסאפ, ושמונה האחרונות משמשות להמשך שיחה
+ * שנותקה: לכן הסוף כמעט מלא, ומה שלפניו קצר. חורג מהתקציב? יורד הישן ביותר.
+ */
 export function recapOf(messages: readonly LiveMessage[]): LiveMessage[] {
-  const last = messages.slice(-6);
-  while (last.length && last[0].role !== "user") last.shift();
-  return last.map((m, i) => ({ role: m.role, content: (i === 0 ? "[בשיחה קולית ב-CRM] " : "") + m.content.slice(0, 600) }));
+  const all = messages.filter((m) => m.content !== RESUME_TEXT);
+  const out: LiveMessage[] = [];
+  let left = 6000;
+  for (let i = all.length - 1; i >= 0; i--) {
+    const max = i >= all.length - 6 ? 600 : all[i].role === "user" ? 200 : 100;
+    const text = all[i].content.replace(/\s+/g, " ").trim();
+    const content = text.length > max ? text.slice(0, max) + "..." : text;
+    if ((left -= content.length) < 0) break;
+    if (content) out.unshift({ role: all[i].role, content });
+  }
+  while (out.length && out[0].role !== "user") out.shift();
+  return out;
 }
 
 /** הדפדפן שולח את זה בשם הסוכן/ת כשממשיכים שיחה שנותקה (crm-live.js). אינו משפט שנאמר. */

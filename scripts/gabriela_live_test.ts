@@ -224,9 +224,11 @@ eq("המסך רק בשיחה החיה, ומה שבו אינו נשלח בווא�
 const search = agent.slice(agent.indexOf("async function toolSearchProperties("), agent.indexOf("async function logAgentSearchMiss("));
 eq("חיפוש שרק סופר נכסים בלי המאפיין אינו מציג אותם", search.indexOf("ctx.screen?.push(") > search.indexOf("without_required"), true);
 
-// מה שעובר לוואטסאפ: עד שלושה חילופי דברים, מתחיל בסוכן/ת, עם סימון
-const recap = recapOf(Array.from({ length: 9 }, (_, i) => ({ role: i % 2 ? "user" : "assistant", content: `m${i}` })));
-eq("סיכום לוואטסאפ", [recap[0].role, recap[0].content, recap.length], ["user", "[בשיחה קולית ב-CRM] m3", 6]);
+// הסיכום לוואטסאפ: כל השיחה, הסוף מלא והתחלה קצרה, מתחיל בסוכן/ת ובלי משפט ההמשך
+const recap = recapOf([{ role: "assistant", content: "היי" }, { role: "user", content: RESUME_TEXT }, ...Array.from({ length: 20 }, (_, i) => ({ role: i % 2 ? "assistant" as const : "user" as const, content: `m${i} ` + "א".repeat(700) }))]);
+eq("סיכום לוואטסאפ", [recap[0].role, recap[0].content.startsWith("m0 "), recap[0].content.length, recap[1].content.length, recap.at(-1)!.content.length, recap.length], ["user", true, 203, 103, 603, 20]);
+const longCall = recapOf(Array.from({ length: 120 }, (_, i) => ({ role: i % 2 ? "assistant" as const : "user" as const, content: "ב".repeat(300) })));
+eq("שיחה ארוכה נשארת בתקציב", [longCall[0].role, longCall.reduce((n, m) => n + m.content.length, 0) <= 6000, longCall.length > 20], ["user", true, true]);
 
 // הסדר בפתיחה: זיהוי, מתג, מסלול, תקרה, ורק אז ElevenLabs
 const session = readFileSync("supabase/functions/gabriela-live-session/index.ts", "utf8");

@@ -37520,10 +37520,10 @@ function navAssistants(rail){
 /* "גבריאלה" פותחת שיחה, לא מסך (תומר, 22.12.2026). היא מזהה לפי המספר ששולח,
    ועונה לסוכנים ב-PROFESSIONAL ו-Elite: רק בלי מספר שמור או במסלול אחר, שבהם
    השיחה הייתה נענית ב"איני מזהה", נפתח כרטיס החיבור שמסביר מה חסר. */
-function openGabrielaChat(){
+function openGabrielaChat(text){
   const phone = currentAgent && String(currentAgent.phone || '').trim();
   if (!phone || !assistantTierOk()){ gotoSection('accWhatsapp'); return; }
-  openAssistantWa('');
+  openAssistantWa(text || '');
 }
 /* אנדרואיד - וואטסאפ ביזנס ישירות (intent:// בלשונית חדשה משאיר לשונית
    ריקה), אחרת wa.me בלשונית חדשה */
