@@ -7,8 +7,8 @@
 .land-hero--compact .land-hero-bg,
 .land-hero--compact .land-hero-overlay,
 body.land-page .land-hero.land-hero--compact .land-ctas,
-body.land-page .land-hero.land-hero--compact .land-chips,
-.land-hero--compact .land-updated { display: none; }
+body.land-page .land-hero.land-hero--compact .land-chips { display: none; }
+.land-hero--compact .land-updated { margin: 4px 0 0; font-size: 12px; line-height: 1.35; color: rgba(255, 255, 255, .82); }
 body.land-page .land-hero--compact .land-hero-copy,
 body.land-page .land-hero--compact .wrap.land-hero-copy { padding-block: 8px 14px; }
 .land-hero--compact .land-crumbs { margin-bottom: 2px; font-size: 12.5px; }

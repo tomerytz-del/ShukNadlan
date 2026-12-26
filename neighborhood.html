@@ -161,6 +161,7 @@ html{scroll-behavior:smooth}
 .hood-kpis{display:block}
 .hood-kpi-src{margin:4px 0 0;font-size:12px;color:#5b6478}
 .hood-filters{position:sticky;top:calc(66px + env(safe-area-inset-top,0px));z-index:30;background:#f4f7fe;border-bottom:1px solid #e3e6ef;padding:6px 0 8px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.hood-filters-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:1 1 100%;min-width:0}
 .hood-seg,.hood-tools,.hood-panel{display:flex;flex-wrap:nowrap;gap:6px;min-width:0;box-sizing:border-box}
 .hood-seg{flex:1 1 180px;background:#eef1f8;padding:3px;border-radius:14px;gap:3px}
 .hood-seg button,.hood-tools button,.hood-panel button,.hood-panel select,.hood-panel input{font:inherit;font-size:13px;font-weight:700;height:40px;min-height:40px;box-sizing:border-box}
@@ -264,9 +265,8 @@ footer.site .footer-seo-links a{min-height:44px;display:inline-flex;align-items:
 .hood-cta{order:3}
 .hood-map{order:4}
 @media (max-width:959px){
-  .hood-kpi-src{display:none}
   .hood-metrics{font-size:13px;padding:6px 0}
-  .hood-filters{flex-wrap:nowrap}
+  .hood-filters-bar{flex-wrap:nowrap}
   .hood-seg,.hood-tools{flex:1 1 0}
 }
 @media (max-width:959px){

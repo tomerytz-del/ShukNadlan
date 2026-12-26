@@ -1675,10 +1675,11 @@
     var firstAt = 0;
     for (var f = 0; f < list.length; f++) if (list[f].deal_type === "rent") { firstAt = f; break; }
     for (var i = 0; i < list.length; i++) cardsHtml += cmCard(list[i], extras, i === firstAt);
-    var html = CM_SPRITE + '<div class="cm" id="cmRoot" data-deal="rent" data-cm>' + cmControls()
+    /* ‏#lxResults הוא יעד כפתורי השער גם בדף המסחרי, שאין בו את סרגל listing-explorer. */
+    var html = CM_SPRITE + '<div id="lxResults"><div class="cm" id="cmRoot" data-deal="rent" data-cm>' + cmControls()
       + '<h2 class="cm-list-title" id="cmListTitle">מודעות פעילות</h2>'
       + '<ul class="cm-grid" id="cmGrid">' + cardsHtml + "</ul>"
-      + '<div class="cm-empty" id="cmEmpty" hidden></div></div>';
+      + '<div class="cm-empty" id="cmEmpty" hidden></div></div></div>';
     html += '<div class="silo-zone silo-zone-2" id="siloInfo">'
       + '<p class="silo-zone-badge">מידע ונתוני שוק</p>'
       + cmSections(page, rows, extras)

@@ -73,6 +73,17 @@
     if (cta && window.shukTrack) {
       window.shukTrack("search_submit", { result_count: resultCount(cta), landing_action: "cta" });
     }
+    /* ‏base href="/" הופך href="#id" לכתובת של דף הבית. גוללים בתוך הדף. */
+    var jump = node.closest('a[href^="#"]');
+    if (jump) {
+      var id = (jump.getAttribute("href") || "").slice(1);
+      var dest = id ? document.getElementById(id) : null;
+      if (dest) {
+        e.preventDefault();
+        dest.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (history.replaceState) history.replaceState(null, "", location.pathname + location.search + "#" + id);
+      }
+    }
   }, true);
 
   var LANDING_HELLO = 'שלום, הגעתי מהאתר מדף הנחיתה בעפולה ואשמח לעזרה';

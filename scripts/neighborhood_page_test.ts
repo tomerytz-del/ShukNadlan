@@ -137,6 +137,14 @@ function check(name: string, ok: boolean) {
   check("פירור עפולה לדף העיר", html.includes('href="/afula">עפולה</a>'));
   check("שאלות נפוצות כ-3 לכל היותר", (html.match(/<details class="hood-faq-item">/g) || []).length === 1);
   check("חלון העסקאות הוא שנתיים", html.includes("עסקאות · שנתיים") && !html.includes("12 חודשים"));
+  check("מקור העסקאות ליד טבלת העסקאות", html.includes('id="hoodDeals"')
+    && html.indexOf('class="hood-kpi-src"') > html.indexOf('id="hoodDeals"')
+    && html.includes("מקור העסקאות: רשות המסים")
+    && !/\.hood-kpi-src\{[^}]*display:\s*none/.test(PAGE));
+  check("סרגל הסינון עוטף את הפאנלים", html.includes('class="hood-filters-bar"')
+    && html.indexOf('class="hood-filters-bar"') < html.indexOf('id="hoodFilterPanel"')
+    && html.indexOf('id="hoodFilterPanel"') < html.indexOf('id="hoodSortPanel"')
+    && !/\.hood-filters\{[^}]*flex-wrap:\s*nowrap/.test(PAGE));
   check("בלי הדמיה כשאין עמודה", !html.includes("רק עם הדמיה") && !html.includes('data-hood="vis"'));
   check("מיון מסומן", html.includes('data-hood="sort" data-v="default" aria-pressed="true"')
     && html.includes('data-v="" aria-pressed="true"'));

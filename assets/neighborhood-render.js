@@ -595,7 +595,7 @@
       ? ' <a class="hood-metrics-link" href="#hoodDeals">לנתוני העסקאות</a>'
       : '';
     return '<p class="hood-metrics hood-kpis" id="hoodMetrics">' + withMoney(bits.join(' · '))
-      + dealsLink + '</p><p class="hood-kpi-src">מקור העסקאות: רשות המסים</p>';
+      + dealsLink + '</p>';
   }
 
   /* vis בוליאני אומר שהעמודה כבר במסד. בלי זה המתג לא מסנן כלום. */
@@ -612,6 +612,7 @@
       ? '<button type="button" class="hood-switch" role="switch" data-hood="vis" aria-checked="false"><span class="hood-switch-ui" aria-hidden="true"></span>רק עם הדמיה</button>'
       : '';
     return '<div class="hood-filters" id="hoodFilters">'
+      + '<div class="hood-filters-bar">'
       + '<div class="hood-seg" role="group" aria-label="סוג עסקה בשכונה">'
       + '<button type="button" data-hood="deal" data-v="" aria-pressed="true">הכל</button>'
       + '<button type="button" data-hood="deal" data-v="sale" aria-pressed="false">קנייה <span>' + num(d.props_sale || 0) + '</span></button>'
@@ -621,7 +622,7 @@
       + '<button type="button" data-hood="panel" data-v="filter" aria-expanded="false">סינון</button>'
       + '<button type="button" data-hood="panel" data-v="sort" aria-expanded="false">מיון: <span id="hoodSortLabel">מומלצים</span></button>'
       + '<button type="button" class="hood-view" data-hood="view" aria-pressed="false" aria-label="תצוגת רשת או רשימה">▦</button>'
-      + '</div>'
+      + '</div></div>'
       + '<div class="hood-panel" id="hoodFilterPanel" hidden>'
       + '<select data-hood="kind" aria-label="סוג נכס">'
       + '<option value="">כל הסוגים</option><option value="flats">דירות</option>'
@@ -671,6 +672,7 @@
     }
     if (d.city_slug) html += '<p class="hood-note"><a href="/deals/' + encodeURIComponent(d.city_slug) + '">לכל העסקאות ב'
       + escapeHtml(d.city) + '</a></p>';
+    html += '<p class="hood-kpi-src">מקור העסקאות: רשות המסים</p>';
     return html + '</section>';
   }
 

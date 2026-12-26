@@ -271,6 +271,18 @@
       openHoodAlert();
       return;
     }
+    /* ‏base href="/" הופך href="#id" לכתובת של דף הבית. גוללים בתוך הדף. */
+    var jump = e.target.closest('a[href^="#"]');
+    if (jump) {
+      var id = (jump.getAttribute('href') || '').slice(1);
+      var dest = id ? document.getElementById(id) : null;
+      if (dest) {
+        e.preventDefault();
+        dest.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (history.replaceState) history.replaceState(null, '', location.pathname + location.search + '#' + id);
+        return;
+      }
+    }
     var t = e.target.closest('[data-hood]');
     if (!t) return;
     var kind = t.getAttribute('data-hood');
@@ -427,7 +439,7 @@
 
   function mountTopGuide(name, slug) {
     if (!name || !slug || document.querySelector('.hood-guide-link')) return;
-    var anchor = document.querySelector('.hood-kpi-src') || document.querySelector('.hood-kpis');
+    var anchor = document.querySelector('.hood-kpis');
     if (!anchor || !anchor.parentNode) return;
     var p = document.createElement('p');
     p.className = 'hood-guide-top';

@@ -1,6 +1,9 @@
 /* דריסה לדפי הנחיתה בלבד. assets/landing.css נעול (PR #955), ולכן
    הגיבור הקומפקטי, סרגל הסינון בטלפון והפרדת שני האזורים יושבים כאן. */
 html { scroll-behavior: smooth; }
+/* clip ולא hidden: hidden יוצר scrollport ושובר sticky, ו-50vw של אזור המידע
+   עלול להרחיב את הדף כשיש פס גלילה קלאסי. */
+html, body.land-page { overflow-x: clip; }
 #lxResults, #siloInfo { scroll-margin-top: 78px; }
 
 body.land-page .land-hero:not(.land-hero--compact) .land-hero-media {
@@ -24,7 +27,7 @@ body.land-page .land-hero .wrap.land-hero-copy { padding-block: 10px 12px; }
 
 body.land-page .land-hero h1 { font-size: clamp(20px, 5.4vw, 34px); line-height: 1.2; margin: 4px 0; }
 body.land-page .land-benefit { margin: 4px 0 0; font-size: 14px; }
-body.land-page .land-updated { margin: 2px 0 0; font-size: 12px; }
+body.land-page .land-updated { margin: 4px 0 0; font-size: 12px; line-height: 1.35; color: rgba(255, 255, 255, .82); }
 body.land-page .land-switch {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -59,7 +62,6 @@ body.land-page .land-hero a.land-btn { min-height: 40px; }
 
 @media (max-width: 759px) {
   body.land-page .land-hero .land-chips { min-height: 0; }
-  body.land-page .land-updated { display: none; }
   body.land-page .lx-filter-toggle {
     display: inline-flex;
     align-items: center;
@@ -85,7 +87,6 @@ body.land-page .land-hero a.land-btn { min-height: 40px; }
   body.land-page .lx-tools { display: flex; align-items: center; gap: 8px; }
 }
 @media (min-width: 760px) {
-  body.land-page .land-updated { display: none; }
   body.land-page .lx-head {
     display: flex;
     align-items: center;

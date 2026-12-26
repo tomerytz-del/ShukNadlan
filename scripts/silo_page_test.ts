@@ -689,6 +689,15 @@ function descOf(html: string): string {
   check("מסחרי: התיאור קבוע גם עם מלאי", descOf(html) === COMM_DESC);
   check("מסחרי: השאילתה אינה נועלת מכירה", urls.some((u) => u.includes("category=eq.commercial") && !u.includes("deal_type=eq.sale")));
   check("מסחרי: בלי שם ובלי רישיון", !html.includes("תומר") && !html.includes("3134355"));
+  const landAllTag = (html.match(/<a\b[^>]*\bid="landAll"[^>]*>/) || [""])[0];
+  const switchListTag = (html.match(/<a\b[^>]*\bid="landSwitchList"[^>]*>/) || [""])[0];
+  check("מסחרי: כפתורי השער גוללים לרשימה",
+    landAllTag.includes('href="#lxResults"')
+    && switchListTag.includes('href="#lxResults"')
+    && html.includes('id="lxResults"')
+    && html.includes('id="cmRoot"')
+    && html.indexOf('id="lxResults"') < html.indexOf('id="cmGrid"')
+    && readFileSync(new URL("../assets/landing.js", import.meta.url), "utf8").includes('a[href^="#"]'));
 }
 
 {
@@ -878,6 +887,16 @@ function descOf(html: string): string {
     (html.match(/<a href="\/article\?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%92%D7%9F-%D7%A0%D7%A8-%D7%91%D7%92%D7%9C%D7%91%D7%95%D7%A2-%D7%99%D7%99%D7%A9%D7%95%D7%91-%D7%A7%D7%94%D7%99%D7%9C%D7%AA%D7%99-%D7%91%D7%A9%D7%99%D7%A4%D7%95%D7%9C%D7%99-%D7%94%D7%94%D7%A8-%D7%A2%D7%A9%D7%A8-%D7%93%D7%A7%D7%95%D7%AA-%D7%9E%D7%A2%D7%A4%D7%95%D7%9C%D7%94">גן נר<\/a>/g) || []).length === 1
     && (html.match(/<a href="\/article\?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%90%D7%97%D7%95%D7%96%D7%AA-%D7%91%D7%A8%D7%A7-%D7%91%D7%A2%D7%9E%D7%A7-%D7%99%D7%96%D7%A8%D7%A2%D7%90%D7%9C-%D7%99%D7%99%D7%A9%D7%95%D7%91-%D7%A7%D7%94%D7%99%D7%9C%D7%AA%D7%99-%D7%9C%D7%99%D7%93-%D7%A2%D7%A4%D7%95%D7%9C%D7%94-3b0af1">אחוזת ברק<\/a>/g) || []).length === 1
     && !html.includes("[גן נר]") && !html.includes("[אחוזת ברק]"));
+}
+
+{
+  const zones = readFileSync(new URL("../assets/silo-zones.css", import.meta.url), "utf8");
+  const commercial = readFileSync(new URL("../assets/silo-commercial.css", import.meta.url), "utf8");
+  check("שורת העדכון נשארת גלויה", !/\.land-updated\s*\{[^}]*display:\s*none/.test(zones)
+    && !/\.land-updated\s*\{[^}]*display:\s*none/.test(commercial)
+    && PAGE.includes('id="landUpdated"'));
+  check("דפי הנחיתה חוסמים גלילה אופקית בלי hidden", /html,\s*body\.land-page\s*\{\s*overflow-x:\s*clip/.test(zones)
+    && !/overflow-x:\s*hidden/.test(zones));
 }
 
 if (failed) {
