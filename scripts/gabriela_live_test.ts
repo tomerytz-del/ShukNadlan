@@ -144,7 +144,8 @@ eq("מה שמחכה חוזר עם השאלה עליו", cutAt("לשמור את �
 eq("שאלה על דבר אחר, פעולה באמצע, בלי שאלה, או שכבר ענו: המודל", [
   cutAt("ובאיזו עיר?", {}, wait1), cutAt("לשמור?", { staged: true }), cutAt("לשמור?", {}, [{ ...wait1[0], status: "running" }]), cutAt("שמרתי את דנה."),
   openQuestion({ messages: [{ role: "assistant", content: "לשמור?" }, { role: "user", content: "כן" }] }), openQuestion({}),
-], [null, null, null, null, null, null]);
+  cutAt("לקבוע ל-14:20?", { staged: true }, [{ ...wait1[0], tool: "agenda_add", input: { in_minutes: 20 } }]),
+], [null, null, null, null, null, null, null]);
 eq("המשך שיחה: אותו משפט בדפדפן ובשרת", readFileSync("assets/crm-live.js", "utf8").includes(`RESUME_TEXT = '${RESUME_TEXT}'`), true);
 
 // 24.12.2026: ארבע מחמש בקשות היו להוסיף משהו, ובכולן היא סירבה
@@ -215,7 +216,8 @@ for (const f of ["toolListClients", "toolClientMatches", "toolPropertyMatches", 
   const at = agent.indexOf(`async function ${f}(`);
   eq(`${f} כותב למסך`, at > 0 && agent.slice(at, agent.indexOf("\nasync function ", at + 9)).includes("ctx.screen?.push("), true);
 }
-eq("כל הלקוחות: כרטיס שנפתח ב-CRM", ["כל הלקוחות", "הלקוחות"].map((q) => pickCards(liveItems([allClientsCard(SITE)]), q).map((i) => i.url)[0]), [SITE + "/crm?goto=accClients", SITE + "/crm?goto=accClients"]);
+eq("כל הלקוחות: כרטיס שנפתח ב-CRM", ["כל הלקוחות", "הלקוחות"].map((q) => pickCards(liveItems([allClientsCard(SITE)]), q).map((i) => i.url)[0]), [SITE + "/crm?goto=accClients&focus=all", SITE + "/crm?goto=accClients&focus=all"]);
+eq("הכרטיס פותח את כולם, בלי הסינון של קודם", crmJs.includes("focus === 'all' && !clientId) openAllClients()"), true);
 eq("אין נתונים מהלוחות: נאמר רק כשביקשו אותם", [/ביקשו במפורש.*אין לנו כרגע נתונים.*לא ביקשו/.test(String(boardStatusFields("unavailable").board_note)), /unavailable[^+]*(?:לא מזכירים|אל תזכירי)/.test(agent)], [true, false]);
 eq("בלי סוכן/ת ברירת מחדל", src.includes("GABRIELA_LIVE_TEST_AGENT"), false);
 

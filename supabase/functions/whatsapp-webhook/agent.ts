@@ -7534,12 +7534,9 @@ async function toolListClients(ctx: ToolContext, input: Record<string, unknown>)
   // "כמה מחפשים דירה להשכרה" נענה פעם 7 ופעם 5 (26.12.2026): המודל ספר מתוך חלון של 20
   const needsOf = async () => {
     if (q) return null;
-    let query = ctx.supabase.from("agent_clients").select("client_kind, deal_type, category, property_types").eq("agent_id", ctx.agent.id);
-    if (input.status) query = query.eq("status", String(input.status));
-    else if (!input.all_statuses) query = query.eq("status", "active");
-    const { data, error } = await query.limit(1000);
+    const { data, error } = await scoped("client_kind, deal_type, category, property_types", { text: false, cap: 1000 });
     if (error) console.warn("client needs count failed", error.message);
-    return error || data.length >= 1000 ? null : countNeeds(data);
+    return error || (data || []).length >= 1000 ? null : countNeeds((data || []) as unknown as Record<string, unknown>[]);
   };
   // הכול במקביל: אף שליפה אינה תלויה באחרת, וכל אחת היא סיבוב לרשת. ספירת ההתאמות
   // בקריאה אחת לכל הלקוחות, וכשל בה אינו מפיל את הרשימה. שתי הספירות הכוללות נפרדות
@@ -7589,7 +7586,8 @@ async function toolListClients(ctx: ToolContext, input: Record<string, unknown>)
     counts.set(String(row.client_id), { n: Number(row.match_count) || 0, top });
   }
 
-  if (!q && rows.length) ctx.screen?.push(allClientsCard(DEMAND_SITE_BASE));
+  const allCard = !q && rows.length > 0 && !!ctx.screen;
+  if (allCard) ctx.screen?.push(allClientsCard(DEMAND_SITE_BASE));
   ctx.screen?.push(...rows.map((c) => clientCard(c.id, `${c.full_name} · לקוח/ה`, DEMAND_SITE_BASE, String(c.full_name || " "))));
 
   // עיון ברשימה מול שליפה של לקוח/ה. ראו ההסבר מעל הפונקציה.
@@ -7637,9 +7635,9 @@ async function toolListClients(ctx: ToolContext, input: Record<string, unknown>)
         ? `ההערות של ${notesTrimmed} לקוחות נגזמו כי הרשימה ארוכה - לקריאה מלאה, query על השם.`
         : null,
       needs
-        ? "כמה מחפשים משהו מסוים - המספר מ-counts_by_need כמו שהוא, ולא ספירה של clients. יש גם מי שלא צוין אצלם סוג נכס - לומר אותם בנפרד."
+        ? "כמה מחפשים משהו מסוים - המספר מ-counts_by_need כמו שהוא, ולא ספירה של clients. לכל מי שמחפש להשכרה או למכירה - השורה \"סה״כ\"; לא מחברים שורות, כי מי שמחפש כמה סוגים מופיע בכמה. יש גם מי שלא צוין אצלם סוג נכס - לומר אותם בנפרד."
         : null,
-      !q && ctx.screen
+      allCard
         ? "על המסך עלה כרטיס \"כל הלקוחות\" שפותח את הרשימה המלאה. ביקשו לראות או לקבל את כולם - open_card עליו, ולא להקריא."
         : null,
     ].filter(Boolean).join(" ") || undefined,
@@ -8511,14 +8509,14 @@ const SHOWCASE_ERRORS: Record<string, string> = {
 };
 
 /** מה מותר להכניס לעמוד: נכס פעיל של המשרד או כזה ששותף איתו, כמו ב-agent_showcase_add_properties. ‏why: מה נשאר בחוץ ולמה. */
-async function showcasePool(ctx: ToolContext, ids: string[]): Promise<{ ids: string[]; why: string }> {
+async function showcasePool(ctx: ToolContext, ids: string[]): Promise<{ ids: string[]; why: string } | null> {
   const [props, shares] = await Promise.all([
     ctx.supabase.from("properties").select("id, title, status, agency_id").in("id", ids),
     ctx.supabase.from("property_shares").select("property_id").in("property_id", ids).eq("shared_with_agency_id", ctx.agent.agency_id),
   ]);
   if (props.error || shares.error) {
     console.warn("showcase pool check failed", (props.error || shares.error)?.message);
-    return { ids, why: "" }; // המסד מסנן בכל מקרה
+    return null; // להמשיך בלי הבדיקה = עמוד ריק ו"כבר בעמוד", בדיוק מה שהיא מונעת
   }
   const shared = new Set((shares.data || []).map((s: { property_id: string }) => s.property_id));
   const found = new Map((props.data || []).map((p: Record<string, unknown>) => [String(p.id), p]));
@@ -8532,8 +8530,9 @@ async function toolCreateShowcase(ctx: ToolContext, input: Record<string, unknow
   if (!SITE_BASE_URL) return { ok: false, error: "כתובת האתר אינה מוגדרת בשרת - אין דרך לבנות קישור." };
 
   let ids = Array.isArray(input.property_ids)
-    ? (input.property_ids as unknown[]).map(String).filter(Boolean)
+    ? [...new Set((input.property_ids as unknown[]).map(String).filter(Boolean))]
     : [];
+  const picked = ids.length > 0;
   const refs = Array.isArray(input.property_refs)
     ? (input.property_refs as unknown[]).map((ref) => String(ref ?? "").trim()).filter(Boolean)
     : [];
@@ -8576,8 +8575,9 @@ async function toolCreateShowcase(ctx: ToolContext, input: Record<string, unknow
     ids = (data || []).map((m: Record<string, unknown>) => String(m.property_id));
   }
   if (!ids.length) return { ok: false, error: SHOWCASE_ERRORS.no_properties };
-  // לפני הפונקציה במסד: היא פותחת עמוד גם כשאף נכס לא נכנס אליו, ואומרת רק skipped
-  const pool = await showcasePool(ctx, ids);
+  // לפני הפונקציה במסד: היא פותחת עמוד גם כשאף נכס לא נכנס אליו, ואומרת רק skipped. ההתאמות של הלקוח/ה כבר מהמאגר
+  const pool = picked ? await showcasePool(ctx, ids) : { ids, why: "" };
+  if (!pool) return { ok: false, error: "לא הצלחתי לבדוק אם אפשר להוסיף את הנכסים. לא נפתח עמוד. אפשר לבקש שוב." };
   if (!pool.ids.length) {
     return { ok: false, error: `${pool.why} לא נפתח עמוד ולא נוסף אליו דבר. לומר את הסיבה, ולא לומר שהנכס כבר בעמוד.` };
   }

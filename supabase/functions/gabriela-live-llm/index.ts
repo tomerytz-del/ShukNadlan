@@ -381,7 +381,7 @@ Deno.serve(async (req: Request) => {
     if (!userText || userText === RESUME_TEXT) return;
     const recap = recapOf([...all, { role: "user", content: userText }, ...more]);
     const last = recap.at(-1);
-    if (staged && last?.role === "assistant" && more.length) last.staged = true;
+    if (staged && last?.role === "assistant") last.staged = true;
     const { error } = await supabase.from("gabriela_live_calls").update({ recap })
       .eq("id", callId).is("ended_at", null);
     if (error) console.error("live recap failed", error.code);

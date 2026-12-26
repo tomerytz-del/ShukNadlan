@@ -142,7 +142,7 @@ export function dealNullRejected(error: { code?: string; message?: string } | nu
 
 /**
  * כמה לקוחות מחפשים כל דבר, מכל הקובץ: "דירה, השכרה" -> 5. מי שביקש/ה שני סוגים נספר/ת בשניהם.
- * בלי סוג נכס ובעלי נכסים בשורה משלהם: הם לא "מחפשים דירה", וגם לא נעלמים.
+ * ולכן הסכום לכל עסקה בשורה משלו. בלי סוג נכס ובעלי נכסים בשורה משלהם: הם לא "מחפשים דירה", וגם לא נעלמים.
  */
 export function countNeeds(rows: readonly Record<string, unknown>[]): Record<string, number> {
   const out = new Map<string, number>();
@@ -154,6 +154,7 @@ export function countNeeds(rows: readonly Record<string, unknown>[]): Record<str
       : types.length
       ? types.map((t) => `מחפשים ${t}, ${deal}`)
       : [`מחפשים ${c.category === "commercial" ? "נכס מסחרי" : "מגורים"} בלי סוג נכס, ${deal}`];
+    if (c.client_kind !== "owner") keys.push(`סה״כ מחפשים, ${deal}`);
     for (const k of keys) out.set(k, (out.get(k) || 0) + 1);
   }
   return Object.fromEntries([...out].sort((a, b) => b[1] - a[1]));

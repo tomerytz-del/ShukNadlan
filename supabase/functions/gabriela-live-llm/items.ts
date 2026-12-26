@@ -114,6 +114,8 @@ export function openQuestion(c: LiveContext): { text: string; pending: LiveActio
   if (last?.role !== "assistant" || !/\?\s*$/.test(last.content)) return null;
   const pending = acts.filter((a) => a.status === "pending");
   if ((pending.length > 0) !== !!last.staged || acts.some((a) => a.status === "running")) return null;
+  // "בעוד 20 דקות" נספר מהביצוע, ושעה שכבר עברה נכשלת: המודל מנסח את המועד מחדש
+  if (pending.some((a) => a.tool.startsWith("agenda_"))) return null;
   const text = [RESUMING, ...LAST_MINUTE].reduce((t, s) => t.replace(s, ""), last.content).replace(/\s+/g, " ").trim();
   return { text: `${RESUMING} ${text}`, pending };
 }
