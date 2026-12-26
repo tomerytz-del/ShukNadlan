@@ -601,3 +601,23 @@ export function resolveShowcaseRefs(
   }
   return { ok: true, ids };
 }
+
+/** נכס של משרד אחר שלא שותף, או שירד מהאוויר, אינו נכנס לעמוד הלקוח/ה. ‏why: משפט שנאמר לסוכן/ת. */
+export function splitShowcasePool(
+  ids: readonly string[],
+  found: ReadonlyMap<string, Record<string, unknown>>,
+  shared: ReadonlySet<string>,
+  agencyId: unknown,
+): { ids: string[]; why: string } {
+  const live = (id: string) => found.get(id)?.status === "active";
+  const ours = (id: string) => found.get(id)?.agency_id === agencyId || shared.has(id);
+  const names = (list: string[]) => list.map((id) => String(found.get(id)?.title || "").trim() || "נכס").slice(0, 3).join(", ") + (list.length > 3 ? ` ועוד ${list.length - 3}` : "");
+  const off = ids.filter((id) => !live(id)), foreign = ids.filter((id) => live(id) && !ours(id));
+  return {
+    ids: ids.filter((id) => live(id) && ours(id)),
+    why: [
+      foreign.length ? `אי אפשר להוסיף לעמוד: ${names(foreign)}. זה נכס של משרד אחר, והוא נכנס רק אחרי שהמשרד שלו משתף אותו איתכם.` : "",
+      off.length ? `אי אפשר להוסיף לעמוד: ${names(off)}. המודעה לא באוויר.` : "",
+    ].filter(Boolean).join(" "),
+  };
+}

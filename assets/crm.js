@@ -3873,6 +3873,7 @@ function handleGotoParam(){
   // ‏?goto=accProperties&focus=new ועוד: טופס ריק (המנטור, וגבריאלה בשיחה חיה)
   if (raw === 'accProperties' && focus === 'new') openBlankForm('property', deal);
   if (raw === 'accClients' && focus === 'new' && !clientId) openBlankForm('client');
+  if (raw === 'accClients' && focus === 'all' && !clientId) openAllClients();
   if (raw === 'accAgenda' && (focus === 'meeting' || focus === 'task')) openBlankForm(focus);
   if (raw === 'accLeads' && leadId) openLeadFromParam(leadId);
   if (raw === 'accLeadShelf' && tab === 'mortgage') {
@@ -30122,6 +30123,17 @@ function clientStatusFilterFor(c, current){
 function clientKindFor(c, current){
   if (current === 'all') return 'all';
   return isOwnerClient(c) ? 'owners' : 'seekers';
+}
+
+/* ‏?goto=accClients&focus=all: "תראי לי את כל הלקוחות" (גבריאלה בשיחה חיה). מחפשים ובעלי נכסים יחד,
+   פעילים, בלי החיפוש והסינון של קודם - אותם לקוחות שהיא ספרה. */
+function openAllClients(){
+  ['clientSearch','clientDealFilter','clientCategoryFilter','clientTypeFilter','clientCityFilter']
+    .forEach(fid => { const el = document.getElementById(fid); if (el) el.value = ''; });
+  document.getElementById('clientStatusFilter').value = 'active';
+  clearTimeout(clientSearchTimer);
+  if (typeof clientsKind !== 'undefined') clientsKind = 'all';
+  renderClientsFromTop();
 }
 
 /* ‏?client=<id> לצד ?goto=accClients - הקישור מהוואטסאפ ("מתקשר/ת עכשיו",

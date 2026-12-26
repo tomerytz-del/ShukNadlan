@@ -535,7 +535,8 @@ export function boardStatusFields(status: BoardStatus): Record<string, unknown> 
   if (status === "unavailable") {
     return {
       board_status: status,
-      board_note: "הלוחות לא נבדקו, או שאין מלאי לעיר. אל תאמרי שאין מודעות ביד 2 ובמדלן.",
+      board_note: "אין לנו כרגע נתונים מהלוחות לחיפוש הזה (העיר לא נאספת, או שהבדיקה נכשלה). אל תאמרי שאין מודעות ביד 2 ובמדלן. " +
+        "ביקשו במפורש יד 2, מדלן, לוחות או מודעות פרטיות - לומר שאין לנו כרגע נתונים משם על העיר הזו, ושכדאי לבדוק באתר שלהם. לא ביקשו - לא להזכיר אותם.",
     };
   }
   return { board_status: status };

@@ -1,6 +1,7 @@
 // הכרטיסים שעולים למסך בשיחה החיה: ניקוי, מי נאמר/ה בשם, ומה לפתוח.
 import type { ScreenCard } from "../whatsapp-webhook/live-screen.ts";
 import { fuzzyMatches, words } from "../whatsapp-webhook/fuzzy-text.ts";
+import { LAST_MINUTE, type LiveMessage } from "./speech.ts";
 
 export type LiveItem = { title: string; label: string; url: string };
 
@@ -85,7 +86,7 @@ export function knownNote(items: readonly LiveItem[]): string {
 
 export type LiveAction = { tool: string; input: Record<string, unknown>; status: string; turn: number; claimed_turn: number | null; result: { ok?: boolean } | null; heard?: boolean };
 /** מה שעובר לשיחה שממשיכה שיחה שנותקה (gabriela_live_end). */
-export type LiveContext = { messages?: { role: "user" | "assistant"; content: string }[]; actions?: LiveAction[] };
+export type LiveContext = { messages?: LiveMessage[]; actions?: LiveAction[] };
 
 /** השיחה נותקה (שיחת טלפון, אפליקציה אחרת) וממשיכים. מה שחיכה ל"כן" לא נשמר מעצמו: מכינים ושואלים שוב. */
 export function resumeNote(c: LiveContext, first: boolean): string {
@@ -103,6 +104,22 @@ export function resumeNote(c: LiveContext, first: boolean): string {
     list("היה באמצע ביצוע כשהשיחה נותקה. לבדוק בכלי חיפוש אם נשמר לפני שמנסים שוב:", rows("running")),
   ].filter(Boolean).join("\n\n");
 }
+
+/**
+ * השאלה שהשיחה נקטעה עליה, ומה שחיכה ל"כן" עליה. ‏null: כבר ענו, לא הייתה שאלה, או שלא בטוח שמה שמחכה הוא
+ * מה שנשאל (staged) - "כן" היה מבצע משהו אחר. אז המודל אומר איפה עצרנו.
+ */
+export function openQuestion(c: LiveContext): { text: string; pending: LiveAction[] } | null {
+  const last = c.messages?.at(-1), acts = c.actions || [];
+  if (last?.role !== "assistant" || !/\?\s*$/.test(last.content)) return null;
+  const pending = acts.filter((a) => a.status === "pending");
+  if ((pending.length > 0) !== !!last.staged || acts.some((a) => a.status === "running")) return null;
+  // "בעוד 20 דקות" נספר מהביצוע, ושעה שכבר עברה נכשלת: המודל מנסח את המועד מחדש
+  if (pending.some((a) => a.tool.startsWith("agenda_"))) return null;
+  const text = [RESUMING, ...LAST_MINUTE].reduce((t, s) => t.replace(s, ""), last.content).replace(/\s+/g, " ").trim();
+  return { text: `${RESUMING} ${text}`, pending };
+}
+const RESUMING = "ממשיכים.";
 
 /** מה הועלה ב-+ ועוד לא נרשם על נכס. ההסכם לפי מזהה בלבד: יש בו פרטים של הבעלים. */
 export function filesNote(images: number, agreements: readonly { id: string }[]): string {
