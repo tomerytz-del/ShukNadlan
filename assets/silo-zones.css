@@ -1,0 +1,126 @@
+/* דריסה לדפי הנחיתה בלבד. assets/landing.css נעול (PR #955), ולכן
+   הגיבור הקומפקטי, סרגל הסינון בטלפון והפרדת שני האזורים יושבים כאן. */
+html { scroll-behavior: smooth; }
+#lxResults, #siloInfo { scroll-margin-top: 78px; }
+
+body.land-page .land-hero:not(.land-hero--compact) .land-hero-media {
+  height: auto;
+  min-height: 176px;
+  max-height: 196px;
+}
+@media (min-width: 760px) {
+  body.land-page .land-hero:not(.land-hero--compact) .land-hero-media {
+    height: auto;
+    min-height: 196px;
+    max-height: 220px;
+  }
+}
+body.land-page .land-hero .land-hero-copy,
+body.land-page .land-hero .wrap.land-hero-copy { padding-block: 10px 12px; }
+@media (min-width: 760px) {
+  body.land-page .land-hero .land-hero-copy,
+  body.land-page .land-hero .wrap.land-hero-copy { padding-block: 12px 16px; }
+}
+
+body.land-page .land-hero h1 { font-size: clamp(20px, 5.4vw, 34px); line-height: 1.2; margin: 4px 0; }
+body.land-page .land-benefit { margin: 4px 0 0; font-size: 14px; }
+body.land-page .land-updated { margin: 2px 0 0; font-size: 12px; }
+body.land-page .land-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  width: 100%;
+  max-width: 440px;
+  margin-top: 8px;
+}
+body.land-page .land-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, .75);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+  background: rgba(14, 42, 107, .45);
+  box-sizing: border-box;
+}
+body.land-page .land-switch-btn.is-on {
+  background: #c9a227;
+  border-color: #c9a227;
+  color: #0d1b3d;
+}
+body.land-page .land-hero .land-ctas { margin-top: 8px; }
+body.land-page .land-hero .land-btn,
+body.land-page .land-hero a.land-btn { min-height: 40px; }
+
+@media (max-width: 759px) {
+  body.land-page .land-hero .land-chips { min-height: 0; }
+  body.land-page .land-updated { display: none; }
+  body.land-page .lx-filter-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 12px;
+    border: 1.5px solid #0e2a6b;
+    background: #fff;
+    color: #0e2a6b;
+    font: inherit;
+    font-weight: 800;
+  }
+  body.land-page .lx:not(.is-filters-open) .lx-body { display: none; }
+  body.land-page .lx-head { gap: 8px; padding: 10px; }
+  body.land-page .lx-modes { width: 100%; }
+  body.land-page .lx-seg { display: none; }
+  body.land-page .lx:not(.is-filters-open) .lx-seg { display: none; }
+  body.land-page .lx.is-filters-open .lx-seg { display: flex; }
+  body.land-page .lx-tools { padding: 8px 10px; flex-wrap: nowrap; }
+  body.land-page .doc .lx-count { display: none; }
+  body.land-page .lx-sort { flex: 1 1 auto; }
+  body.land-page .lx-tools { display: flex; align-items: center; gap: 8px; }
+}
+@media (min-width: 760px) {
+  body.land-page .land-updated { display: none; }
+  body.land-page .lx-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+  }
+  body.land-page .lx-q { flex: 1 1 auto; }
+  body.land-page .lx-modes { flex: 0 0 auto; }
+}
+@media (min-width: 760px) {
+  body.land-page .lx-filter-toggle { display: none; }
+  body.land-page .lx-body { padding: 10px 14px; gap: 8px; }
+  body.land-page .lx-tools { padding: 8px 14px; }
+}
+
+body.land-page .silo-zone-2 {
+  margin-inline: calc(50% - 50vw);
+  padding: 22px max(18px, calc(50vw - 540px)) 8px;
+  background: #f8f6f0;
+  border-top: 3px solid #c9a227;
+}
+body.land-page .silo-zone-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  margin: 0 0 10px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid #e4d7b0;
+  color: #8a6a2a;
+  font-size: 12px;
+  font-weight: 800;
+}
+body.land-page .land-related-search { margin: 18px 0; }
+body.land-page .land-guides { margin: 18px 0; }
+body.land-page .land-guides a { color: #0e2a6b; font-weight: 700; }
+body.land-page .doc a.lx-gab { margin: 16px 0 0; }

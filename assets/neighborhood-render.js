@@ -169,16 +169,7 @@
     var t = d.about && d.about.hero_intro != null ? String(d.about.hero_intro).replace(/\s+/g, ' ').trim() : '';
     return t;
   }
-  /* מטא עד 180 תווים, על גבול מילה, בלי שלוש נקודות. */
-  function clipMeta(s) {
-    var t = String(s || '').replace(/\s+/g, ' ').trim();
-    if (t.length <= 180) return t;
-    var cut = t.slice(0, 180);
-    var sp = cut.lastIndexOf(' ');
-    if (sp > 40) cut = cut.slice(0, sp);
-    return cut.trim();
-  }
-  /* ‏הפסקה הגלויה מתחת ל-H1. אינה תגית ה-meta: פתיחה מאושרת קודמת,
+  /* ‏הפסקה הגלויה. אינה תגית ה-meta: פתיחה מאושרת קודמת,
      ואחרת המשפט הישן בלי ספירת מודעות. */
   function leadSentence(d) {
     var parts = [hoodLabel(d.name) + ' ' + inPlace(d.city)];
@@ -208,12 +199,41 @@
     }
     return head + 'נכסים פעילים למכירה ולהשכרה, משרדי התיווך שפועלים בשכונה ושכונות סמוכות.';
   }
+  function firstPara(text) {
+    var src = String(text || '').trim();
+    if (!src) return '';
+    return src.split(/\n\s*\n/)[0].replace(/\s+/g, ' ').trim();
+  }
+  function normLead(s) {
+    return String(s || '').replace(/\s+/g, ' ').trim();
+  }
+  /* הפתיחה הגלויה ב-Zone 2. פתיחה קצרה קודמת; אחרת הפסקה הראשונה של
+     «על השכונה» במלואה, בלי חיתוך באמצע משפט; אחרת המשפט הישן. */
   function heroLead(d) {
     var lead = heroIntro(d);
     if (lead) return lead;
-    var intro = d.about && d.about.intro ? String(d.about.intro).replace(/\s+/g, ' ').trim() : '';
-    if (!intro) return leadSentence(d);
-    return clipMeta(intro);
+    var intro = d.about && d.about.intro ? firstPara(d.about.intro) : '';
+    if (intro) return intro;
+    return leadSentence(d);
+  }
+  function leadRepeatsAbout(d) {
+    var lead = normLead(heroLead(d));
+    var intro = d.about && d.about.intro ? normLead(firstPara(d.about.intro)) : '';
+    if (!lead || !intro) return false;
+    return intro === lead || intro.indexOf(lead) === 0 || lead.indexOf(intro) === 0;
+  }
+  function aboutIntroRest(d) {
+    var src = d.about && d.about.intro ? String(d.about.intro).trim() : '';
+    if (!src) return '';
+    if (!leadRepeatsAbout(d)) return src;
+    var parts = src.split(/\n\s*\n/);
+    return parts.slice(1).join('\n\n').trim();
+  }
+  function rewriteStalePlace(text) {
+    return String(text || '').replace(
+      /העסקאות האחרונות והנכסים הפעילים מופיעים בהמשך הדף\.?/g,
+      'הנכסים הפעילים מופיעים בראש הדף, ונתוני העסקאות בטבלה שלמטה.'
+    );
   }
   /* אחרי כ-120 מילים, בסוף משפט. השאר נשאר ב-HTML ומוסתר ב-CSS. */
   function splitIntro(text) {
@@ -367,10 +387,27 @@
     if (isFinite(all) && all > denom) denom = Math.round(all);
     return 'מציג ' + num(n) + ' מתוך ' + num(denom) + ' נכסים';
   }
-  /* eagerFirst רק ב-SSR ובלי תמונת שער: אז הכרטיס הראשון הוא ה-LCP. */
-  function resultsHtml(list, shown, eagerFirst, total) {
+  function emptyHoodHtml(d) {
+    var sib = d && Array.isArray(d.siblings) ? d.siblings : [];
+    var near = '';
+    if (sib.length) {
+      near = '<div class="hood-near">' + sib.slice(0, 6).map(function (s) {
+        return '<a href="' + escapeHtml(path(d.city_slug, s.slug)) + '">' + escapeHtml(s.name) + '</a>';
+      }).join('') + '</div>';
+    }
+    return '<div class="hood-empty-card">'
+      + '<p class="hood-empty-title">כרגע אין נכסים פעילים בשכונה</p>'
+      + '<p class="hood-empty-copy">אפשר לקבל עדכון כשיעלה נכס, או לעבור לשכונה סמוכה.</p>'
+      + '<button type="button" class="hood-btn hood-btn-line" data-hood-alert>עדכנו אותי כשיעלה נכס</button>'
+      + near
+      + '</div>';
+  }
+  /* eagerFirst רק ב-SSR ובלי תמונת שער: אז הכרטיס הראשון הוא ה-LCP.
+     hoodEmpty הוא אובייקט השכונה כשאין מלאי בכלל, לא כשסינון לא מצא. */
+  function resultsHtml(list, shown, eagerFirst, total, hoodEmpty) {
     var rows = Array.isArray(list) ? list : [];
     var n = Math.min(shown || rows.length, rows.length);
+    if (hoodEmpty && typeof hoodEmpty === 'object') return emptyHoodHtml(hoodEmpty);
     var html = '<p class="hood-count">' + escapeHtml(countLine(n, rows.length, total)) + '</p>';
     if (!rows.length) {
       return html + '<p class="hood-empty">אין נכסים שמתאימים לסינון. <button type="button" data-hood="clear">ניקוי הסינון</button></p>';
@@ -389,7 +426,7 @@
   }
 
   function paras(t) {
-    return String(t || '').split(/\n\s*\n/).map(function (x) { return x.trim(); }).filter(Boolean)
+    return String(t || '').split(/\n\s*\n/).map(function (x) { return rewriteStalePlace(x.trim()); }).filter(Boolean)
       .map(function (x) { return '<p>' + escapeHtml(x) + '</p>'; }).join('');
   }
   /* שאילתה מדויקת: slug השכונה כמפתח שלם (שווה, או תחום במקפים), לא ilike פתוח.
@@ -459,22 +496,23 @@
   }
   function aboutClipHtml(d, head) {
     var html = paras(head);
-    var extra = yizraelGuideHtml(d);
-    if (!extra) return html;
-    var end = html.indexOf('</p>');
-    if (end < 0) return html + extra;
-    return html.slice(0, end + 4) + extra + html.slice(end + 4);
+    /* המשפט של רובע יזרעאל יושב אחרי #dealsLead, שהוא פסקת הפתיחה. */
+    return html;
   }
 
   function aboutBlock(d) {
     var a = d.about;
     var guide = guideHtml(d);
-    if ((!a || !a.intro) && !guide) return '';
+    var lead = rewriteStalePlace(heroLead(d));
+    var restIntro = aboutIntroRest(d);
+    if ((!a || !a.intro) && !guide && !lead) return '';
     var head = '<div class="hood-about-head"><h2>על השכונה</h2>' + guide + '</div>';
-    if (!a || !a.intro) return '<section class="hood-about">' + head + '</section>';
-    var parts = splitIntro(a.intro);
     var html = '<section class="hood-about">' + head
-      + '<div class="hood-about-clip" id="hoodAboutClip">' + aboutClipHtml(d, parts.head) + '</div>';
+      + '<p id="dealsLead">' + escapeHtml(lead) + '</p>'
+      + yizraelGuideHtml(d);
+    if (!restIntro) return html + poiHtml(d) + '</section>';
+    var parts = splitIntro(rewriteStalePlace(restIntro));
+    html += '<div class="hood-about-clip" id="hoodAboutClip">' + aboutClipHtml(d, parts.head) + '</div>';
     if (parts.rest) {
       html += '<input type="checkbox" id="hoodAboutOpen" class="hood-about-toggle">'
         + '<div class="hood-about-rest">' + paras(parts.rest) + '</div>'
@@ -550,14 +588,14 @@
   }
 
   function kpis(d) {
-    var saleNote = [d.props_sale ? num(d.props_sale) + ' למכירה' : '', d.props_rent ? num(d.props_rent) + ' להשכרה' : '']
-      .filter(Boolean).join(' · ');
-    return '<div class="hood-kpis">'
-      + kpi('נכסים פעילים', num(d.props_active || 0), saleNote)
-      + kpi('מחיר חציוני', d.median_price != null ? money(d.median_price) : '', '')
-      + kpi('עסקאות · שנתיים', d.deals ? num(d.deals) : '', '')
-      + kpi('חציון למ״ר', d.median_ppsqm != null ? money(d.median_ppsqm) : '', '')
-      + '</div><p class="hood-kpi-src">מקור העסקאות: רשות המסים</p>';
+    var bits = [num(d.props_active || 0) + ' נכסים פעילים'];
+    if (d.median_price != null) bits.push('חציון ' + money(d.median_price));
+    if (d.deals) bits.push(num(d.deals) + ' עסקאות · שנתיים');
+    var dealsLink = d.deals
+      ? ' <a class="hood-metrics-link" href="#hoodDeals">לנתוני העסקאות</a>'
+      : '';
+    return '<p class="hood-metrics hood-kpis" id="hoodMetrics">' + withMoney(bits.join(' · '))
+      + dealsLink + '</p><p class="hood-kpi-src">מקור העסקאות: רשות המסים</p>';
   }
 
   /* vis בוליאני אומר שהעמודה כבר במסד. בלי זה המתג לא מסנן כלום. */
@@ -616,7 +654,7 @@
   function dealsBlock(d) {
     var rows = Array.isArray(d.by_rooms) ? d.by_rooms : [];
     if (!d.deals) return '';
-    var html = '<section class="hood-deals"><h2>מחירי עסקאות לפי חדרים</h2>'
+    var html = '<section class="hood-deals" id="hoodDeals"><h2>מחירי עסקאות לפי חדרים</h2>'
       + '<p class="hood-note">' + escapeHtml(num(d.deals) + ' עסקאות למגורים שדווחו לרשות המסים'
         + (d.period_start && d.period_end ? ', ' + monthYear(d.period_start) + ' עד ' + monthYear(d.period_end) : '')
         + '. קבוצה עם פחות מ-5 עסקאות מוצגת בלי חציון.') + '</p>';
@@ -718,10 +756,19 @@
       + '<span class="hood-map-cap">מפת השכונה · נטענת כשנכנסת למסך</span></div>';
   }
 
+  function switcher(d) {
+    var n = Number(d.props_active) || 0;
+    var label = n > 0 ? ('נכסים פעילים (' + num(n) + ')') : 'נכסים פעילים';
+    return '<nav class="hood-switcher" aria-label="מעבר בין נכסים למידע">'
+      + '<a class="hood-switcher-btn is-on" href="#hoodListings">' + escapeHtml(label) + '</a>'
+      + '<a class="hood-switcher-btn" href="#hoodInfo">מידע על השכונה</a>'
+      + '</nav>';
+  }
   function hero(d) {
     var c = coverModel(d);
-    var h = '<h1 id="dealsH1">' + escapeHtml(heading(d)) + '</h1>'
-      + '<p id="dealsLead">' + escapeHtml(heroLead(d)) + '</p>';
+    var h = '<p class="hood-hero-kicker">נכסים ומידע על השכונה</p>'
+      + '<h1 id="dealsH1">' + escapeHtml(heading(d)) + '</h1>'
+      + switcher(d);
     var media = '';
     var caption = '';
     if (c) {
@@ -806,6 +853,9 @@
       city_slug: d.city_slug || '',
       market_slug: d.market_slug || '',
       slug: d.slug || '',
+      siblings: Array.isArray(d.siblings) ? d.siblings.map(function (s) {
+        return { name: s && s.name || '', slug: s && s.slug || '', props: s && s.props };
+      }) : [],
     }).replace(/&/g, '\\u0026').replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
     return '<textarea id="hoodData" hidden readonly>' + json + '</textarea>';
   }
@@ -813,25 +863,31 @@
   function render(d) {
     var all = catalog(d).map(function (p) { return placeOn(p, d); });
     var cover = coverModel(d);
+    var empty = !hasListings(d);
     var html = '<div class="hood-page">'
       + crumbs(d)
       + hero(d)
       + kpis(d)
       + topGuideLink(d)
+      + '<div class="hood-zone hood-zone-1" id="hoodListings">'
       + '<div class="hood-layout"><div class="hood-main">'
-      + filters(d)
-      + '<div id="hoodResults"><h2>נכסים בשכונה</h2>' + resultsHtml(all, 12, !cover, d.props_active) + '</div>'
-      + aboutBlock(d)
-      + fitsBlock(d)
-      + dealsBlock(d)
-      + faqBlock(d)
+      + (empty ? '' : filters(d))
+      + '<div id="hoodResults"><h2>נכסים בשכונה</h2>'
+      + resultsHtml(all, 12, !cover, d.props_active, empty ? d : false) + '</div>'
       + '</div><aside class="hood-side">'
       + mapBlock(d)
       + cta(d)
+      + '</aside></div></div>'
+      + '<div class="hood-zone hood-zone-2" id="hoodInfo">'
+      + '<p class="hood-zone-badge">מדריך שכונתי</p>'
+      + aboutBlock(d)
+      + fitsBlock(d)
+      + dealsBlock(d)
       + agenciesBlock(d)
-      + '</aside></div>'
+      + faqBlock(d)
       + nearby(d)
       + commercialLink(d)
+      + '</div>'
       + dataBlob(d, all)
       + '</div>';
     return html;
@@ -871,5 +927,6 @@
     pickGuide: pickGuide, guideQuery: guideQuery,
     countLine: countLine,
     resultsHtml: resultsHtml,
+    emptyHoodHtml: emptyHoodHtml,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

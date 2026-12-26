@@ -115,9 +115,12 @@
       document.head.insertAdjacentHTML("beforeend", S.heroPreload(view));
     }
     if (all) {
-      all.setAttribute("href", S.allHref(view));
+      all.setAttribute("href", "#lxResults");
+      all.textContent = "לנכסים בעמוד";
       var n = compact ? 0 : packed.extras.counted ? packed.extras.total : (packed.rows.length < 24 ? packed.rows.length : 0);
       all.setAttribute("data-count", String(n || 0));
+      var sw = document.getElementById("landSwitchList");
+      if (sw) sw.textContent = n > 0 ? ("נכסים פעילים (" + n + ")") : "נכסים פעילים";
     }
     document.title = S.fullTitle(view);
   }).catch(function () {

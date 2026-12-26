@@ -62,6 +62,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <link rel="preload" as="image" href="assets/hero-valley.webp" media="(min-width: 760px)" fetchpriority="high">
 <link rel="stylesheet" href="assets/landing.css">
 <link rel="stylesheet" href="assets/landing-hero-v10.css">
+<link rel="stylesheet" href="assets/silo-zones.css">
 <script src="assets/page-bg.js" data-auto></script>
 <script defer src="assets/site-footer.js"></script>
 <script defer src="assets/buyer-banner.js"></script>
@@ -112,9 +113,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <h1 id="siloH1">נכסים למכירה בעפולה</h1>
       <p class="land-benefit" id="siloBenefit">מודעות פעילות בעיר.</p>
       <div id="landChips"></div>
+      <nav class="land-switch" id="landSwitch" aria-label="מעבר בין נכסים למידע">
+        <a class="land-switch-btn is-on" href="#lxResults" id="landSwitchList">נכסים פעילים</a>
+        <a class="land-switch-btn" href="#siloInfo">מידע ושאלות נפוצות</a>
+      </nav>
       <p class="land-updated" id="landUpdated"></p>
       <div class="land-ctas">
-        <a class="land-btn land-btn-primary" id="landAll" data-land-cta data-count="0" href="/?deal=sale">לכל הנכסים</a>
+        <a class="land-btn land-btn-primary" id="landAll" data-land-cta data-count="0" href="#lxResults">לנכסים בעמוד</a>
         <button type="button" class="land-btn land-btn-ghost" data-land-alert>קבלו התראה</button>
       </div>
     </div>

@@ -397,7 +397,7 @@
       + '<div class="lx-seg" role="group" aria-label="סוג עסקה">' + deal("sale", "למכירה") + deal("rent", "להשכרה") + "</div>"
       + views
       + "</div></div>"
-      + '<div class="lx-body">'
+      + '<div class="lx-body" id="lxBody">'
       + '<div class="lx-grid">'
       + (multi ? cell("lxCity", "יישוב", '<select class="lx-input" id="lxCity" name="city">' + options(cityOptions(list), "") + "</select>") : "")
       + cell("lxHood", "שכונה", '<select class="lx-input" id="lxHood" name="hood">' + options(hoodOptions(list), "") + "</select>")
@@ -411,19 +411,21 @@
       + "</div></details>"
       + "</div>"
       + '<div class="lx-tools">'
+      + '<button type="button" class="lx-filter-toggle" data-lx-filter-toggle aria-expanded="false" aria-controls="lxBody">סינון</button>'
       + '<p class="lx-count" id="lxCount" aria-live="polite">' + (count > 0 ? countHtml(count) : "") + "</p>"
       + '<button type="button" class="lx-reset" id="lxReset" data-lx-reset hidden>ניקוי הסינון</button>'
       + '<div class="lx-sort"><label class="lx-sr" for="lxSort">מיון</label>' + ICON.sort + '<select class="lx-input" id="lxSort" name="sort">' + options(SORTS, "rec") + "</select></div>"
       + "</div>"
-      /* גבריאלה: מתחת לתוצאות של הסרגל, לא מעל המודעות. בשרת הקישור הוא לבאנר ההתראה (בלי JS),
-         ו-mount מחליף אותו בקישור מ-ShukBot (או בהתראה כשהעוזרת כבויה) - בלי wa.me שנבנה ביד */
-      + '<a class="lx-gab" id="lxGab" href="#buyerBanner" data-bot="1" data-bot-entry="silo_search">'
-      + '<img class="lx-gab-img" src="/assets/gabriela-avatar.webp" alt="" width="40" height="40" loading="lazy" decoding="async">'
-      + '<span class="lx-gab-t"><b>לא מוצאים בדיוק?</b> <span>גבריאלה תחפש בשבילכם בוואטסאפ</span></span>'
-      + '<span class="lx-gab-go" data-lx-gab-go>שאלו את גבריאלה</span></a>'
       + "</form>"
       + '<div class="lx-map" id="lxMap" hidden></div>'
       + "</section>";
+  }
+  /* גבריאלה: במעבר בין הנכסים למידע, לא בתוך תיבת הסינון. */
+  function gabHtml() {
+    return '<a class="lx-gab" id="lxGab" href="#buyerBanner" data-bot="1" data-bot-entry="silo_search">'
+      + '<img class="lx-gab-img" src="/assets/gabriela-avatar.webp" alt="" width="40" height="40" loading="lazy" decoding="async">'
+      + '<span class="lx-gab-t"><b>לא מוצאים בדיוק?</b> <span>גבריאלה תחפש בשבילכם בוואטסאפ</span></span>'
+      + '<span class="lx-gab-go" data-lx-gab-go>שאלו את גבריאלה</span></a>';
   }
 
   var API = {
@@ -436,6 +438,7 @@
     swipeHref: swipeHref,
     gabHello: gabHello,
     toolbarHtml: toolbarHtml,
+    gabHtml: gabHtml,
     current: function () { return null; },
   };
   root.ListingExplorer = API;
@@ -832,6 +835,12 @@
         return;
       }
       if (t.closest("[data-lx-reset]")) { resetAll(); return; }
+      var filterToggle = t.closest("[data-lx-filter-toggle]");
+      if (filterToggle) {
+        var open = box.classList.toggle("is-filters-open");
+        filterToggle.setAttribute("aria-expanded", open ? "true" : "false");
+        return;
+      }
       /* צ'יפ מחיר מהיר: מסנן בדף, במקום לעבור לדף הבית */
       var chip = t.closest("[data-lx-set]");
       if (chip) {
@@ -846,11 +855,12 @@
         box.scrollIntoView({ behavior: "smooth", block: "start" });
         return;
       }
-      /* "לכל הנכסים" בשער מוביל לרשימה שבדף */
+      /* "לנכסים בעמוד" בשער מוביל לרשימה שבדף */
       var all = t.closest("#landAll");
       if (all) {
         e.preventDefault();
-        box.scrollIntoView({ behavior: "smooth", block: "start" });
+        var results = el("lxResults") || box;
+        results.scrollIntoView({ behavior: "smooth", block: "start" });
       }
     });
 
