@@ -78,7 +78,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 #dealsBody .hood-guide-top{margin:10px 0 0;text-align:start}
 #dealsBody .hood-guide-top .hood-guide-link{display:inline-flex;align-items:center;min-height:44px;font-size:15px;font-weight:700;color:var(--sapphire,#0e2a6b);text-decoration:underline;text-underline-offset:3px}
 #dealsBody .hood-about h3{font-size:1rem;margin:16px 0 4px}
-#dealsBody .hood-props{list-style:none;padding:0;margin:14px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+#dealsBody .hood-props{list-style:none;padding:0;margin:14px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #dealsBody .hood-prop{display:flex;flex-direction:column;border:1px solid var(--line,#e3e7ef);border-radius:var(--radius-md,12px);overflow:hidden;background:#fff;text-decoration:none;color:var(--ink,#0d1b3d);height:100%}
 #dealsBody .hood-prop:hover{border-color:var(--brand,#0e2a6b)}
 #dealsBody .hood-prop img,#dealsBody .hood-noimg{width:100%;aspect-ratio:16/10;object-fit:cover;background:var(--paper,#f4f7fe);display:block}
@@ -132,34 +132,45 @@ main.doc > .wrap{max-width:1180px}
    margin-inline:-18px של ההירו (הריפוד של .wrap) והשער לא מגיע לקצה.
    clip ולא hidden: hidden יוצר scrollport ושובר את ה-sticky של הסרגל. */
 html,body{overflow-x:clip}
-.hood-hero{position:relative;display:flex;flex-direction:column;justify-content:flex-end;min-height:220px;overflow:hidden;background:#0d1b3d;color:#fff}
+html{scroll-behavior:smooth}
+.hood-hero{position:relative;display:flex;flex-direction:column;justify-content:flex-end;min-height:128px;overflow:hidden;background:#0d1b3d;color:#fff}
 .hood-hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
-.hood-hero-shade{position:absolute;inset:0;z-index:0;background:linear-gradient(to top,rgba(13,27,61,.9) 0%,rgba(13,27,61,.45) 52%,rgba(13,27,61,.12) 100%)}
+.hood-hero-shade{position:absolute;inset:0;z-index:0;background:linear-gradient(to top,rgba(13,27,61,.92) 0%,rgba(13,27,61,.55) 58%,rgba(13,27,61,.22) 100%)}
 .hood-hero-empty .hood-hero-shade{background:linear-gradient(160deg,#0e2a6b,#0d1b3d)}
-.hood-hero-copy{position:relative;z-index:1;padding:28px 16px 18px;max-width:760px}
-.hood-hero h1{margin:0 0 8px;color:#fff;font-size:28px;line-height:36px;font-weight:800}
+.hood-hero-copy{position:relative;z-index:1;padding:12px 16px 12px;max-width:760px}
+.hood-hero-kicker{margin:0 0 4px;color:#e8d58e;font-size:12px;font-weight:700;letter-spacing:.01em}
+.hood-hero h1{margin:0 0 8px;color:#fff;font-size:22px;line-height:28px;font-weight:800}
 .hood-hero-copy p{margin:0;color:rgba(255,255,255,.92);font-size:15px;line-height:1.6;max-width:62ch}
+.hood-switcher{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:2px}
+.hood-switcher-btn{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 10px;border-radius:999px;border:1.5px solid rgba(255,255,255,.7);color:#fff;font-size:13px;font-weight:800;text-decoration:none;background:rgba(14,42,107,.45);box-sizing:border-box}
+.hood-switcher-btn.is-on{background:#c9a227;border-color:#c9a227;color:#0d1b3d}
+.hood-metrics{margin:8px 0 0;padding:8px 0;font-size:13.5px;line-height:1.45;font-weight:700;color:#0e2a6b;border-bottom:1px solid #e3e6ef}
+.hood-metrics-link{margin-inline-start:8px;color:#0e2a6b;font-weight:800;text-decoration:underline;text-underline-offset:3px}
+.hood-zone-1{padding-bottom:8px}
+.hood-zone-2{margin-inline:calc(50% - 50vw);padding:22px max(18px,calc(50vw - 590px)) 12px;background:#f8f6f0;border-top:3px solid #c9a227}
+.hood-zone-badge{display:inline-flex;align-items:center;min-height:28px;margin:0 0 10px;padding:0 10px;border-radius:999px;background:#fff;border:1px solid #e4d7b0;color:#8a6a2a;font-size:12px;font-weight:800}
+.hood-empty-card{margin:10px 0 0;padding:16px;border:1px solid #e3e6ef;border-radius:14px;background:#fff}
+.hood-empty-title{margin:0 0 6px;font-size:16px;font-weight:800;color:#0e2a6b}
+.hood-empty-copy{margin:0 0 12px;font-size:14px;color:#5b6478}
+.hood-empty-card .hood-btn{width:100%;margin-bottom:10px}
+#hoodListings,#hoodInfo,#hoodDeals{scroll-margin-top:78px}
 .hood-credit{margin:6px 0 0;font-size:12px;line-height:1.4;color:#5b6577}
 .hood-credit a{display:inline-flex;align-items:center;min-height:44px;color:#0e2a6b;font-weight:700}
 .hood-kpis,.hood-agencies-row{scrollbar-width:none}
 .hood-kpis::-webkit-scrollbar,.hood-agencies-row::-webkit-scrollbar{display:none}
-.hood-kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;overflow:visible;align-items:stretch;padding:12px 0 0}
-.hood-kpi{min-width:0;background:#fff;border:1px solid #e3e6ef;border-radius:14px;padding:12px 14px;box-sizing:border-box;min-height:96px;display:flex;flex-direction:column}
-.hood-kpi-l{display:block;font-size:13px;color:#5b6478;white-space:nowrap}
-.hood-kpi-n{display:block;font-size:12px;color:#5b6478;margin-top:auto}
-.hood-kpi-v{display:block;margin:4px 0;font-size:18px;line-height:1.2;font-weight:800;color:#0e2a6b;white-space:nowrap}
-.hood-kpi-src{margin:8px 0 0;font-size:12px;color:#5b6478}
-.hood-kpi-v bdi,.hood-kpi-n bdi{unicode-bidi:isolate}
-.hood-filters{position:sticky;top:calc(66px + env(safe-area-inset-top,0px));z-index:30;background:#f6f7fb;border-bottom:1px solid #e3e6ef;padding:8px 0 10px}
-.hood-seg,.hood-tools,.hood-panel{display:flex;flex-wrap:nowrap;gap:8px;width:100%;min-width:0;box-sizing:border-box}
-.hood-seg{background:#eef1f8;padding:3px;border-radius:14px;gap:3px}
-.hood-seg button,.hood-tools button,.hood-panel button,.hood-panel select,.hood-panel input{font:inherit;font-size:14px;font-weight:700;height:44px;min-height:44px;box-sizing:border-box}
+.hood-kpis{display:block}
+.hood-kpi-src{margin:4px 0 0;font-size:12px;color:#5b6478}
+.hood-filters{position:sticky;top:calc(66px + env(safe-area-inset-top,0px));z-index:30;background:#f4f7fe;border-bottom:1px solid #e3e6ef;padding:6px 0 8px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.hood-filters-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:1 1 100%;min-width:0}
+.hood-seg,.hood-tools,.hood-panel{display:flex;flex-wrap:nowrap;gap:6px;min-width:0;box-sizing:border-box}
+.hood-seg{flex:1 1 180px;background:#eef1f8;padding:3px;border-radius:14px;gap:3px}
+.hood-seg button,.hood-tools button,.hood-panel button,.hood-panel select,.hood-panel input{font:inherit;font-size:13px;font-weight:700;height:40px;min-height:40px;box-sizing:border-box}
 .hood-seg button{flex:1 1 0;min-width:0;border:0;border-radius:11px;background:transparent;color:#0e2a6b;padding:0 4px;white-space:nowrap}
-.hood-tools{margin-top:8px}
-.hood-tools button{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:12px;border:1.5px solid #0e2a6b;background:#fff;color:#0e2a6b;padding:0 10px}
+.hood-tools{flex:1 1 160px;margin-top:0}
+.hood-tools button{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:12px;border:1.5px solid #0e2a6b;background:#fff;color:#0e2a6b;padding:0 8px}
 .hood-tools .hood-view{flex:0 0 44px;width:44px;padding:0}
 .hood-filters button[aria-pressed="true"]{background:#0e2a6b;color:#fff}
-.hood-panel{display:none;flex-wrap:wrap;margin-top:8px;background:#fff;border:1px solid #e3e6ef;border-radius:14px;padding:12px;gap:8px}
+.hood-panel{display:none;flex:1 1 100%;flex-wrap:wrap;margin-top:0;background:#fff;border:1px solid #e3e6ef;border-radius:14px;padding:12px;gap:8px}
 .hood-panel button{border:1.5px solid #0e2a6b;background:#fff;color:#0e2a6b;border-radius:12px;padding:0 12px;min-height:44px}
 .hood-panel button[aria-pressed="true"]{background:#0e2a6b;color:#fff}
 .hood-panel.is-open{display:flex}
@@ -249,27 +260,36 @@ footer.site .footer-seo-links a{min-height:44px;display:inline-flex;align-items:
 .hood-map-cap{position:absolute;bottom:8px;inset-inline-start:8px;font-size:12px;background:rgba(255,255,255,.92);border-radius:8px;padding:3px 8px;color:#5b6478;z-index:2}
 .hood-layout{display:flex;flex-direction:column}
 .hood-main,.hood-side{display:contents}
-.hood-filters{order:1}.hood-results{order:2}.hood-about{order:3}.hood-fits{order:4}
-.hood-cta{order:5}.hood-deals{order:6}.hood-agencies{order:7}.hood-faq{order:8}.hood-map{order:9}
-#hoodResults{order:2}
+.hood-filters{order:1}
+#hoodResults,.hood-results{order:2}
+.hood-cta{order:3}
+.hood-map{order:4}
+@media (max-width:959px){
+  .hood-metrics{font-size:13px;padding:6px 0}
+  .hood-filters-bar{flex-wrap:nowrap;gap:4px}
+  .hood-seg{flex:1.05 1 0}
+  .hood-tools{flex:1.45 1 0;gap:4px}
+  .hood-seg button,.hood-tools button{font-size:12px;padding-inline:3px}
+  .hood-tools button[data-hood="sort"],.hood-tools button[data-v="sort"]{flex:1.7 1 0;overflow:visible;text-overflow:clip}
+  .hood-tools .hood-view{flex:0 0 36px;width:36px}
+}
 @media (max-width:959px){
   .hood-hero{margin-inline:-18px}
 }
 @media (min-width:960px){
-  .hood-hero{min-height:320px;border-radius:22px}
-  .hood-hero h1{font-size:40px;line-height:48px}
-  .hood-hero-copy{padding:48px 48px 28px}
-  .hood-hero-copy p{font-size:18px}
-  .hood-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible}
-  .hood-kpi{flex:none}
-  .hood-kpi-v{font-size:26px}
-  .hood-props{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+  .hood-hero{min-height:168px;border-radius:22px}
+  .hood-hero h1{font-size:32px;line-height:38px}
+  .hood-hero-copy{padding:20px 28px 16px}
+  .hood-hero-copy p{font-size:16px}
+  .hood-switcher{max-width:420px}
+  .hood-metrics{font-size:15px}
+  #dealsBody .hood-props,.hood-props{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
   .hood-prop img,.hood-noimg{height:180px}
   .hood-fits-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
   .hood-layout{display:grid;grid-template-columns:minmax(0,68%) minmax(240px,32%);column-gap:28px;align-items:start}
   .hood-main{display:block;grid-column:1;min-width:0}
   .hood-side{display:flex;flex-direction:column;gap:16px;grid-column:2;position:sticky;top:calc(82px + env(safe-area-inset-top,0px));align-self:start;min-width:0}
-  .hood-filters,.hood-results,#hoodResults,.hood-about,.hood-fits,.hood-cta,.hood-deals,.hood-agencies,.hood-faq,.hood-map{order:unset}
+  .hood-filters,.hood-results,#hoodResults,.hood-cta,.hood-map{order:unset}
   .hood-map{display:block}
   .hood-agencies-row{flex-direction:column;overflow:visible}
   .hood-office{flex:none;width:100%;flex-direction:row;text-align:start;align-items:center;padding:8px 0;border:0;border-top:1px solid #e3e6ef;border-radius:0;background:transparent}

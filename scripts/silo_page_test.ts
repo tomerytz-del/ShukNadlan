@@ -275,8 +275,8 @@ resetLastGood();
 }
 
 {
-  const DESC4 = "דירות 4 חדרים למכירה בעפולה ממשרדי התיווך ויועצי הנדל״ן באזור: מחיר, גודל, קומה ותמונות, ופנייה ישירה למשווק.";
-  const DESC5 = "דירות 5 חדרים ומעלה למכירה בעפולה ממשרדי התיווך ויועצי הנדל״ן באזור: מחיר, גודל, קומה ותמונות, ופנייה ישירה למשווק.";
+  const DESC4 = "דירות 4 חדרים למכירה בעפולה מיועצי הנדל״ן ומשרדים באזור: מחיר, גודל, קומה ותמונות, ופנייה ישירה למשווק.";
+  const DESC5 = "דירות 5 חדרים ומעלה למכירה בעפולה מיועצי הנדל״ן ומשרדים באזור: מחיר, גודל, קומה ותמונות, ופנייה ישירה למשווק.";
   const row4 = { ...ROWS[0], id: "r4", title: "דירה", property_type: "דירה", rooms: 4, price: 980000 };
   for (const [n, desc] of [[4, DESC4], [5, DESC5]] as [number, string][]) {
     const heading = n === 5 ? "דירות 5 חדרים ומעלה למכירה בעפולה" : `דירות ${n} חדרים למכירה בעפולה`;
@@ -356,7 +356,9 @@ resetLastGood();
     && !urls.some((u) => u.includes("/agencies?") && u.includes("city_id=eq.")));
   check("חיפה: קישורים", html.includes('href="/deals/haifa"') && html.includes("/n/haifa/" + encodeURIComponent("נווה-שאנן"))
     && html.includes('href="/haifa/מתווכים"') && html.includes('href="/haifa/דירות-גן"') && html.includes('href="/haifa">חיפה והסביבה</a>'));
-  check("חיפה: החיפוש של חיפה", html.includes('id="landAll"') && /id="landAll"[^>]*href="\/haifa\?deal=sale/.test(html)
+  check("חיפה: החיפוש של חיפה", html.includes('id="landSwitchList"') && html.includes('href="#lxResults"')
+    && html.includes("נכסים פעילים")
+    && !html.includes('id="landAll"') && !html.includes("לנכסים בעמוד")
     && !((html.split('id="siloBody"')[1] || "").split("<!--/silo-->")[0]).includes('href="/?'));
   check("חיפה: בלי עפולה בגוף", !(html.split('id="siloBody"')[1] || "").split("<!--/silo-->")[0].includes("עפולה"));
   check("חיפה: פירור גלוי", html.includes('<a href="/haifa" id="landCityCrumb">חיפה</a>'));
@@ -401,10 +403,10 @@ resetLastGood();
   const CANON_E = SITE + "/emek-yizrael/%D7%91%D7%AA%D7%99%D7%9D-%D7%95%D7%9E%D7%92%D7%A8%D7%A9%D7%99%D7%9D";
   const H1 = "בתים ומגרשים למכירה ביישובי עמק יזרעאל";
   const DESC = "בתים פרטיים ומגרשים למכירה במושבים וביישובים שסביב עפולה, מיועצי הנדל״ן באתר, עם מחיר, גודל ומיקום.";
-  const INTRO = "בעמוד הזה מרוכזים בתים פרטיים ומגרשים למכירה ביישובים שסביב עפולה, ביניהם היוגב, אומן וחבר. המודעות מתפרסמות על ידי משרדי תיווך שפועלים בעפולה ובעמק, ובכל אחת מופיעים המחיר, הגודל והתמונות כפי שפורסמו. דירות בעפולה עצמה מופיעות בדפים של העיר: בתים פרטיים, דירות גן ודירות 3 חדרים.";
+  const INTRO = "בעמוד הזה מרוכזים בתים פרטיים ומגרשים למכירה ביישובים שסביב עפולה, ביניהם היוגב, אומן וחבר. המודעות מתפרסמות על ידי יועצי נדל״ן ומשרדים שפועלים בעפולה ובעמק, ובכל אחת מופיעים המחיר, הגודל והתמונות כפי שפורסמו. דירות בעפולה עצמה מופיעות בדפים של העיר: בתים פרטיים, דירות גן ודירות 3 חדרים.";
   const FAQ: [string, string][] = [
     ["אילו יישובים כלולים בעמוד?", "היישובים שסביב עפולה שהאתר משייך לאזור עפולה והעמק, ביניהם היוגב, אומן, חבר, גן נר, כפר תבור, תל עדשים, בלפוריה, מרחביה, כפר גדעון, מגן שאול, נורית, גדיש, אביטל ואחוזת ברק. נכסים בעפולה עצמה מופיעים בדפים של העיר. באתר יש גם מדריך על היישוב גן נר, עם מידע על המיקום, הקהילה, החינוך והתחבורה לעפולה. מדריך נוסף מוקדש ליישוב אחוזת ברק, ומסביר מה כדאי לבדוק לפני קנייה."],
-    ["מי מפרסם את הנכסים?", "משרדי תיווך שמפרסמים באתר. בדף של כל נכס מופיעים שם המשרד ופרטי הקשר שלו."],
+    ["מי מפרסם את הנכסים?", "יועצי נדל״ן ומשרדים שמפרסמים באתר. בדף של כל נכס מופיעים שם המשרד ופרטי הקשר שלו."],
     ["מה כדאי לבדוק לפני קניית מגרש או בית במושב?", "את ייעוד הקרקע וזכויות הבנייה, מול הוועדה המקומית לתכנון ובנייה, ואת תנאי הקבלה ליישוב, שבחלק מהיישובים כוללים הליך קבלה. הפרטים שפורסמו במודעה מופיעים בדף הנכס."],
     ["איפה רואים מחירי עסקאות ביישובים?", "בעמוד עסקאות הנדל״ן לפי יישוב, מתוך דיווחי רשות המסים. ביישוב עם פחות מ-5 עסקאות בשנה האחרונה האתר אינו מציג מחיר חציוני."],
     ["מה עושים אם אין כרגע נכס שמתאים לי?", "אפשר להשאיר התראה ולקבל עדכון כשעולה נכס מתאים באחד מיישובי העמק."],
@@ -455,9 +457,11 @@ resetLastGood();
   check("עמק: פתיח וחמש שאלות", html.includes(INTRO) && FAQ.every(([q]) => html.includes(q))
     && FAQ.slice(1).every(([, a]) => html.includes(a))
     && (html.match(/<details><summary>/g) || []).length === 5);
+  check("עמק: מדריכי יישובים באזור", html.includes("מדריכי יישובים באזור")
+    && html.includes(">מדריך גן נר</a>") && html.includes(">מדריך אחוזת ברק</a>"));
   check("עמק: קישורי המדריכים בתשובת היישובים", !!emekFaqBlock && emekFaqBlock[1] === emekFaqHtml
-    && (html.match(new RegExp(ganHref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) || []).length === 1
-    && (html.match(new RegExp(ahuzatHref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) || []).length === 1
+    && (html.match(new RegExp(ganHref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) || []).length === 2
+    && (html.match(new RegExp(ahuzatHref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) || []).length === 2
     && !html.includes("[גן נר]") && !html.includes("[אחוזת ברק]"));
   check("עמק: תמונת הבתים הקיימת", html.includes("hero-house-800.webp") && html.includes("hero-house-1600.webp") && !html.includes("hero-emek"));
   check("עמק: canonical מקודד", html.includes(`<link rel="canonical" href="${CANON_E}">`));
@@ -618,7 +622,7 @@ resetLastGood();
   ].join("\n");
   check("דירות להשכרה: בלי מקף ארוך, בלי שם ובלי רישיון", !/[—–]/.test(shown)
     && !html.includes("תומר") && !html.includes("3134355")
-    && !shown.includes("מיד"));
+    && !/(^|[^\u05D0-\u05EA])מיד([^\u05D0-\u05EA]|$)/.test(shown));
   const filters = (html.split('aria-label="סינון מהיר"')[1] || "").split("</nav>")[0];
   check("דירות להשכרה: סינון השכרה", filters.includes('aria-current="page"')
     && filters.includes("/afula/דירות-להשכרה")
@@ -686,6 +690,14 @@ function descOf(html: string): string {
   check("מסחרי: התיאור קבוע גם עם מלאי", descOf(html) === COMM_DESC);
   check("מסחרי: השאילתה אינה נועלת מכירה", urls.some((u) => u.includes("category=eq.commercial") && !u.includes("deal_type=eq.sale")));
   check("מסחרי: בלי שם ובלי רישיון", !html.includes("תומר") && !html.includes("3134355"));
+  const switchListTag = (html.match(/<a\b[^>]*\bid="landSwitchList"[^>]*>/) || [""])[0];
+  check("מסחרי: כפתורי השער גוללים לרשימה",
+    switchListTag.includes('href="#lxResults"')
+    && !html.includes('id="landAll"')
+    && html.includes('id="lxResults"')
+    && html.includes('id="cmRoot"')
+    && html.indexOf('id="lxResults"') < html.indexOf('id="cmGrid"')
+    && readFileSync(new URL("../assets/landing.js", import.meta.url), "utf8").includes('a[href^="#"]'));
 }
 
 {
@@ -875,6 +887,16 @@ function descOf(html: string): string {
     (html.match(/<a href="\/article\?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%92%D7%9F-%D7%A0%D7%A8-%D7%91%D7%92%D7%9C%D7%91%D7%95%D7%A2-%D7%99%D7%99%D7%A9%D7%95%D7%91-%D7%A7%D7%94%D7%99%D7%9C%D7%AA%D7%99-%D7%91%D7%A9%D7%99%D7%A4%D7%95%D7%9C%D7%99-%D7%94%D7%94%D7%A8-%D7%A2%D7%A9%D7%A8-%D7%93%D7%A7%D7%95%D7%AA-%D7%9E%D7%A2%D7%A4%D7%95%D7%9C%D7%94">גן נר<\/a>/g) || []).length === 1
     && (html.match(/<a href="\/article\?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%90%D7%97%D7%95%D7%96%D7%AA-%D7%91%D7%A8%D7%A7-%D7%91%D7%A2%D7%9E%D7%A7-%D7%99%D7%96%D7%A8%D7%A2%D7%90%D7%9C-%D7%99%D7%99%D7%A9%D7%95%D7%91-%D7%A7%D7%94%D7%99%D7%9C%D7%AA%D7%99-%D7%9C%D7%99%D7%93-%D7%A2%D7%A4%D7%95%D7%9C%D7%94-3b0af1">אחוזת ברק<\/a>/g) || []).length === 1
     && !html.includes("[גן נר]") && !html.includes("[אחוזת ברק]"));
+}
+
+{
+  const zones = readFileSync(new URL("../assets/silo-zones.css", import.meta.url), "utf8");
+  const commercial = readFileSync(new URL("../assets/silo-commercial.css", import.meta.url), "utf8");
+  check("שורת העדכון נשארת גלויה", !/\.land-updated\s*\{[^}]*display:\s*none/.test(zones)
+    && !/\.land-updated\s*\{[^}]*display:\s*none/.test(commercial)
+    && PAGE.includes('id="landUpdated"'));
+  check("דפי הנחיתה חוסמים גלילה אופקית בלי hidden", /html,\s*body\.land-page\s*\{\s*overflow-x:\s*clip/.test(zones)
+    && !/overflow-x:\s*hidden/.test(zones));
 }
 
 if (failed) {

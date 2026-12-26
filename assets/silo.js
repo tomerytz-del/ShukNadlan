@@ -96,7 +96,7 @@
     var chips = document.getElementById("landChips");
     var updated = document.getElementById("landUpdated");
     var hero = document.getElementById("landHeroBg");
-    var all = document.getElementById("landAll");
+    var alertBtn = document.querySelector("[data-land-alert]");
     var cityCrumb = document.getElementById("landCityCrumb");
     if (cityCrumb) {
       var city = S.cityOf(page);
@@ -114,11 +114,10 @@
       for (var i = 0; i < old.length; i++) old[i].parentNode.removeChild(old[i]);
       document.head.insertAdjacentHTML("beforeend", S.heroPreload(view));
     }
-    if (all) {
-      all.setAttribute("href", S.allHref(view));
-      var n = compact ? 0 : packed.extras.counted ? packed.extras.total : (packed.rows.length < 24 ? packed.rows.length : 0);
-      all.setAttribute("data-count", String(n || 0));
-    }
+    var n = compact ? 0 : packed.extras.counted ? packed.extras.total : (packed.rows.length < 24 ? packed.rows.length : 0);
+    if (alertBtn) alertBtn.setAttribute("data-count", String(n || 0));
+    var sw = document.getElementById("landSwitchList");
+    if (sw) sw.textContent = n > 0 ? ("נכסים פעילים (" + n + ")") : "נכסים פעילים";
     document.title = S.fullTitle(view);
   }).catch(function () {
     box.innerHTML = '<p class="deals-note">לא הצלחנו לטעון את הנכסים. נסו לרענן את הדף.</p>';

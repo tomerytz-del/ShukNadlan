@@ -182,7 +182,9 @@ function serverRows(page) {
   for (const p of S.pages) if (!S.isCommercial(p) && /[—–]/.test(X.gabHello({ ...X.baseState(p), maxPrice: 1 }, p))) clean = false;
   check("גבריאלה: בלי מקף ארוך בהודעה", clean);
   const html = X.toolbarHtml(page, ROWS, 3, "/");
-  check("גבריאלה בסרגל: data-bot, entry, ובלי wa.me שנבנה ביד", /id="lxGab"[^>]*data-bot="1"[^>]*data-bot-entry="silo_search"/.test(html) && !html.includes("wa.me"));
+  const gab = X.gabHtml();
+  check("גבריאלה מחוץ לסרגל: data-bot, entry, ובלי wa.me שנבנה ביד", /id="lxGab"[^>]*data-bot="1"[^>]*data-bot-entry="silo_search"/.test(gab) && !gab.includes("wa.me") && !html.includes('id="lxGab"'));
+  check("סרגל: כפתור סינון לטלפון", html.includes('data-lx-filter-toggle') && html.includes(">סינון</button>"));
 }
 
 if (failed) {

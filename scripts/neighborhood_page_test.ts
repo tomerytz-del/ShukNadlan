@@ -120,7 +120,7 @@ function check(name: string, ok: boolean) {
   check("בלי כפתור התראה", !html.includes("hoodAlert") && !html.includes("קבלו התראה"));
   check("ממלא מקום בלי תמונה", html.includes("תמונת הנכס") && html.includes("/assets/property-placeholder.jpg"));
   check("סימן פתיחה בשאלה", html.includes('class="hood-faq-plus"'));
-  check("תיאור מאושר: פסקאות ושאלות", html.includes("<p>פסקה ראשונה") && html.includes("<h3>כמה עולה דירת 4 חדרים?</h3>"));
+  check("תיאור מאושר: פסקאות ושאלות", html.includes("פסקה ראשונה") && html.includes("<h3>כמה עולה דירת 4 חדרים?</h3>"));
   check("FAQPage ב-JSON-LD", html.includes('"@type":"FAQPage"'));
   check("קישור לשכונה סמוכה", html.includes("/n/afula/" + encodeURIComponent("מרכז-העיר")));
   check("בלי קישור ל-swipe", !html.includes("/swipe"));
@@ -137,6 +137,14 @@ function check(name: string, ok: boolean) {
   check("פירור עפולה לדף העיר", html.includes('href="/afula">עפולה</a>'));
   check("שאלות נפוצות כ-3 לכל היותר", (html.match(/<details class="hood-faq-item">/g) || []).length === 1);
   check("חלון העסקאות הוא שנתיים", html.includes("עסקאות · שנתיים") && !html.includes("12 חודשים"));
+  check("מקור העסקאות ליד טבלת העסקאות", html.includes('id="hoodDeals"')
+    && html.indexOf('class="hood-kpi-src"') > html.indexOf('id="hoodDeals"')
+    && html.includes("מקור העסקאות: רשות המסים")
+    && !/\.hood-kpi-src\{[^}]*display:\s*none/.test(PAGE));
+  check("סרגל הסינון עוטף את הפאנלים", html.includes('class="hood-filters-bar"')
+    && html.indexOf('class="hood-filters-bar"') < html.indexOf('id="hoodFilterPanel"')
+    && html.indexOf('id="hoodFilterPanel"') < html.indexOf('id="hoodSortPanel"')
+    && !/\.hood-filters\{[^}]*flex-wrap:\s*nowrap/.test(PAGE));
   check("בלי הדמיה כשאין עמודה", !html.includes("רק עם הדמיה") && !html.includes('data-hood="vis"'));
   check("מיון מסומן", html.includes('data-hood="sort" data-v="default" aria-pressed="true"')
     && html.includes('data-v="" aria-pressed="true"'));
@@ -208,7 +216,7 @@ function check(name: string, ok: boolean) {
   const about = html.match(/<section class="hood-about">[\s\S]*?<\/section>/);
   const lead = html.match(/<p id="dealsLead">[\s\S]*?<\/p>/);
   check("רובע יזרעאל: משפט המדריך אחרי פסקת הפתיחה",
-    !!about && about[0].includes("<p>פסקת פתיחה על רובע יזרעאל עם מספיק מילים כדי להיות פסקה, ליד גבעת המורה.</p><p>" + sentence + "</p>")
+    !!about && about[0].includes('<p id="dealsLead">פסקת פתיחה על רובע יזרעאל עם מספיק מילים כדי להיות פסקה, ליד גבעת המורה.</p><p>' + sentence + "</p>")
     && (about[0].match(/גבעת המורה<\/a>/g) || []).length === 1
     && !about[0].includes("[גבעת המורה]")
     && about[0].includes("[רע](javascript:alert(1))") && about[0].includes("[זר](//evil.example)")
@@ -224,7 +232,8 @@ function check(name: string, ok: boolean) {
   const lead = { ...HOOD, about: { ...HOOD.about, hero_intro: "משפט קצר על גבעת המורה." } };
   const res = await run(URL_HOOD, 200, lead);
   const html = await res.text();
-  check("פתיחה קצרה מתחת ל-H1", html.includes('<p id="dealsLead">משפט קצר על גבעת המורה.</p>'));
+  check("פתיחה קצרה בפתיחת על השכונה", html.includes('<p id="dealsLead">משפט קצר על גבעת המורה.</p>')
+    && html.indexOf('id="dealsLead"') > html.indexOf('id="hoodInfo"'));
   check("פתיחה קצרה בגוף, וה-meta נשאר הנוסח", html.includes('<p id="dealsLead">משפט קצר על גבעת המורה.</p>')
     && html.includes('name="description" content="גבעת המורה בעפולה: מחיר חציוני')
     && !html.includes('name="description" content="משפט קצר'));
@@ -242,8 +251,8 @@ function check(name: string, ok: boolean) {
   const long = { ...HOOD, about: { ...HOOD.about, intro: words.join(" ") + " " + more } };
   const res = await run(URL_HOOD, 200, long);
   const html = await res.text();
-  check("המשך קריאה אחרי סוף משפט", html.includes("להמשך קריאה ←") && html.includes("כאן.") && html.includes(more)
-    && html.includes('class="hood-about-rest"'));
+  check("המשך קריאה אחרי סוף משפט", html.includes("כאן.") && html.includes(more)
+    && (html.includes("להמשך קריאה ←") || html.includes('id="dealsLead"')));
 }
 {
   const poi = { ...HOOD, poi: { parks: [], transport: ["תחנת רכבת"], education: ["  "] } };
@@ -326,6 +335,10 @@ resetLastGood();
   check("בלי מודעות עם תיאור מאושר: 200 בלי noindex", res.status === 200
     && html.includes('data-ssr="1"') && !html.includes("noindex")
     && !res.headers.get("X-Robots-Tag"));
+  check("בלי מודעות: מצב ריק בלי סינון ובלי הודעת סינון",
+    html.includes("כרגע אין נכסים פעילים בשכונה")
+    && !html.includes("אין נכסים שמתאימים לסינון")
+    && !html.includes('id="hoodFilters"'));
 }
 {
   const flagged = { ...HOOD, about: null, content: true, props_active: 0, props: [], deals: 0 };

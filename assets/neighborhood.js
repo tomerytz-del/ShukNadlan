@@ -215,7 +215,9 @@
     var data = readPayload();
     var all = Number(data.total) || 0;
     var wide = state.deal || state.kind || state.rooms || state.min || state.max || state.vis || state.sort !== 'default';
-    box.innerHTML = '<h2>נכסים בשכונה</h2>' + H.resultsHtml(sorted(filtered()), state.shown, false, wide ? 0 : all);
+    var list = sorted(filtered());
+    var emptyHood = !all && !readList().length;
+    box.innerHTML = '<h2>נכסים בשכונה</h2>' + H.resultsHtml(list, state.shown, false, wide ? 0 : all, emptyHood && H.emptyHoodHtml ? readPayload() : false);
     var ul = box.querySelector('.hood-props');
     if (ul && state.view === 'rows') ul.classList.add('is-rows');
   }
@@ -255,7 +257,32 @@
     return s ? Number(s) : 0;
   }
 
+  function openHoodAlert() {
+    var start = document.getElementById('buyerStartBtn');
+    var banner = document.getElementById('buyerBanner');
+    if (start && start.getAttribute('aria-expanded') !== 'true') start.click();
+    var target = document.getElementById('buyerWizard') || banner;
+    if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   function onClick(e) {
+    if (e.target.closest('[data-hood-alert]')) {
+      e.preventDefault();
+      openHoodAlert();
+      return;
+    }
+    /* ‏base href="/" הופך href="#id" לכתובת של דף הבית. גוללים בתוך הדף. */
+    var jump = e.target.closest('a[href^="#"]');
+    if (jump) {
+      var id = (jump.getAttribute('href') || '').slice(1);
+      var dest = id ? document.getElementById(id) : null;
+      if (dest) {
+        e.preventDefault();
+        dest.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (history.replaceState) history.replaceState(null, '', location.pathname + location.search + '#' + id);
+        return;
+      }
+    }
     var t = e.target.closest('[data-hood]');
     if (!t) return;
     var kind = t.getAttribute('data-hood');
@@ -412,7 +439,7 @@
 
   function mountTopGuide(name, slug) {
     if (!name || !slug || document.querySelector('.hood-guide-link')) return;
-    var anchor = document.querySelector('.hood-kpi-src') || document.querySelector('.hood-kpis');
+    var anchor = document.querySelector('.hood-kpis');
     if (!anchor || !anchor.parentNode) return;
     var p = document.createElement('p');
     p.className = 'hood-guide-top';
