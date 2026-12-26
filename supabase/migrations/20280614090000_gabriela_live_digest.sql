@@ -16,7 +16,7 @@ declare
   v_done text;
   v_open text;
   v_photos int;
-  v_doc uuid;
+  v_docs text;
   v_talk text;
   v_last text;
 begin
@@ -37,9 +37,10 @@ begin
             from (select * from public.gabriela_live_actions where call_id = v.id order by id desc limit 15) a) x;
 
   select count(*) into v_photos from public.gabriela_live_files where call_id = v.id and used_at is null;
-  select u.id into v_doc from public.agreement_uploads u
-   where u.agent_id = v.agent_id and u.status = 'staged' and u.channel = 'crm' and u.created_at >= v.started_at
-   order by u.created_at desc limit 1;
+  select string_agg(u.id::text, ', ' order by u.created_at desc) into v_docs
+    from (select id, created_at from public.agreement_uploads
+           where agent_id = v.agent_id and status = 'staged' and channel = 'crm' and created_at >= v.started_at
+           order by created_at desc limit 3) u;
 
   if v.recap->(v_n - 1)->>'role' = 'assistant' then
     v_last := v.recap->(v_n - 1)->>'content';
@@ -52,11 +53,11 @@ begin
   return jsonb_build_array(
     jsonb_build_object('role', 'user', 'content', concat_ws(E'\n',
       '[סיכום שיחה קולית ב-CRM בינך לבין הסוכן/ת, הסתיימה ב-' || to_char(now() at time zone 'Asia/Jerusalem', 'DD/MM HH24:MI') || ']',
-      'ביקשו להמשיך את השיחה: לומר בקצרה מה נשמר ומה נשאר פתוח, ולהמשיך משם.',
+      'רק אם הסוכן/ת מבקש/ת להמשיך את השיחה הקולית: לומר בקצרה מה נשמר ומה נשאר פתוח, ולהמשיך משם. על כל הודעה אחרת עונים כרגיל.',
       case when v_done is not null then E'פעולות בשיחה:\n' || v_done end,
       case when v_open is not null then E'חיכה לאישור ולא בוצע:\n' || v_open end,
-      case when v_photos > 0 then 'תמונות שהועלו בשיחה ולא צורפו לנכס: ' || v_photos || '. מכאן אין גישה אליהן, צריך לשלוח אותן שוב בוואטסאפ.' end,
-      case when v_doc is not null then 'הועלה הסכם בלעדיות חתום שעוד לא נרשם על נכס. לשאול לאיזה נכס, ואז external_exclusivity_upload עם upload_id: ' || v_doc end,
+      case when v_photos > 0 then 'תמונות שהועלו ולא צורפו לנכס עד סוף השיחה הזו: ' || v_photos || '. מכאן אין גישה אליהן: לבקש לשלוח שוב בוואטסאפ, אלא אם יש אחרי הסיכום הזה סיכום של שיחה נוספת שבה הן צורפו.' end,
+      case when v_docs is not null then 'הסכם בלעדיות חתום שהועלה ולא נרשם על נכס עד סוף השיחה הזו. לשאול לאיזה נכס, ואז external_exclusivity_upload עם upload_id (לכל הסכם מזהה): ' || v_docs end,
       E'מה נאמר, מקוצר:\n' || v_talk,
       '[סוף הסיכום]')),
     jsonb_build_object('role', 'assistant', 'content', coalesce(nullif(v_last, ''), 'בסדר.')));
@@ -110,15 +111,15 @@ begin
   end if;
 
   v_digest := public.gabriela_live_digest(v);   -- לפני הסגירה: היא מוחקת את הפעולות
+  -- מי שעוד לא כתב/ה לגבריאלה: אין שורה, ושורה ריקה הייתה נספרת כ"וואטסאפ מחובר". הסיכום מחכה חצי שעה ב-context
+  -- (gabriela_live_sweep מוחקת), והטריגר למטה מכניס אותו עם ההודעה הראשונה
+  if v_digest is not null and not exists (select 1 from public.whatsapp_conversations where agent_id = p_agent_id) then
+    v_context := coalesce(v_context, '{}'::jsonb) || jsonb_build_object('digest', v_digest);
+  end if;
   update public.gabriela_live_calls
      set ended_at = now(), end_reason = left(p_reason, 40), recap = null, context = v_context, seconds = v_seconds
    where id = v.id;
   if v_digest is not null then
-    -- מי שעוד לא כתב/ה לגבריאלה: בלי שורה הסיכום היה אובד. last_message_at ישן, כי חלון 24 השעות של Meta לא נפתח
-    insert into public.whatsapp_conversations (agent_id, wa_phone, last_message_at)
-    select m.id, coalesce(nullif(btrim(m.phone_e164), ''), 'unknown'), 'epoch'::timestamptz
-      from public.agency_members m where m.id = p_agent_id
-    on conflict (agent_id) do nothing;
     perform public.whatsapp_history_append(p_agent_id, v_digest);
   end if;
   return v_seconds;
@@ -126,3 +127,25 @@ end;
 $$;
 revoke all on function public.gabriela_live_end(uuid, uuid, text) from public, anon, authenticated;
 grant execute on function public.gabriela_live_end(uuid, uuid, text) to service_role;
+
+create or replace function public.gabriela_live_digest_first_message()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if coalesce(jsonb_array_length(new.history), 0) = 0 then
+    new.history := coalesce((
+      select c.context->'digest' from public.gabriela_live_calls c
+       where c.agent_id = new.agent_id and c.context ? 'digest' and c.ended_at > now() - interval '30 minutes'
+       order by c.ended_at desc limit 1), new.history);
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.gabriela_live_digest_first_message() from public, anon, authenticated;
+
+drop trigger if exists gabriela_live_digest_first_message on public.whatsapp_conversations;
+create trigger gabriela_live_digest_first_message before insert on public.whatsapp_conversations
+  for each row execute function public.gabriela_live_digest_first_message();

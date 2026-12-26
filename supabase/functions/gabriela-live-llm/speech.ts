@@ -67,7 +67,7 @@ export class SpokenLimit {
 export type LiveMessage = { role: "user" | "assistant"; content: string };
 
 /** ההודעות של ElevenLabs (צורת OpenAI) → ההיסטוריה והמשפט האחרון של הסוכן/ת. */
-export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[]; userText: string; turn: number; asked: boolean; resuming: boolean } {
+export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[]; userText: string; turn: number; asked: boolean; resuming: boolean; all: LiveMessage[] } {
   const all: LiveMessage[] = [];
   for (const m of Array.isArray(raw) ? raw : []) {
     if (m?.role !== "user" && m?.role !== "assistant") continue; // ההוראות יושבות ב-SYSTEM_STATIC
@@ -94,7 +94,7 @@ export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[
   const history = all.slice(Math.max(0, Math.ceil((all.length - limit) / 10) * 10));
   while (history.length && history[0].role !== "user") history.shift();
   if (history[0]?.content === RESUME_TEXT) history.shift();
-  return { history, userText: tail.join(" "), turn, asked: last.includes("?"), resuming };
+  return { history, userText: tail.join(" "), turn, asked: last.includes("?"), resuming, all };
 }
 
 const WAIT = /^(?:רגע|שנייה|שניה|דקה|חכי|תחכי)$/;
