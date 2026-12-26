@@ -18,6 +18,8 @@
      דיבור חזק, וה-SDK שמע אפס גם כשקיבל את הקול מהמד. הוא נשאר גיבוי: שולח רק כשאנחנו לא.
    * **המיקרופון יכול להילקח באמצע** (שיחת טלפון, אפליקציה אחרת), ולא תמיד באירוע. watchMic בודק כל שנייה,
      הבאנר אומר "בהשהיה", והוא נפתח שוב לבד. ElevenLabs מנתקת אחרי 30 שניות של שקט: אז "להמשיך את השיחה".
+   * **"+" שואל קודם מה מעלים** (pick): הסכם בלעדיות עולה לדלי הפרטי, ותמונות לציבורי. בבחירת הקבצים הדף
+     מוסתר והשיחה יכולה להתנתק: מה שעלה נרשם בכל זאת, והשיחה שממשיכה לוקחת אותו.
    * **המיקרופון לפני start.** בקשה לשרת לפני האישור הייתה פותחת שיחה וסופרת
      דקות למי שלחץ/ה "חסימה".
    * **ה-worklets מ-/vendor/ ובאותה גרסה של ה-SDK.** ה-CSP חוסם blob: ו-data:,
@@ -94,9 +96,12 @@
     c.setAttribute('aria-label', 'שיחה עם גבריאלה');
     c.innerHTML = '<div class="lv-row">' + WAVE
       + '<div class="lv-text"><b id="lvState" tabindex="-1"></b><small><span id="lvTime"></span> <span id="lvSub"></span></small></div>'
+      + '<button type="button" class="lv-mute lv-plus" id="lvPlus" data-lv="add" aria-expanded="false" aria-controls="lvAdd" aria-label="צירוף תמונות או הסכם"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>'
       + '<button type="button" class="lv-mute" id="lvMute" data-lv="mute" aria-pressed="false" aria-label="השתקת המיקרופון">' + MIC + '</button>'
       + '<button type="button" class="lv-end" id="lvEnd" data-lv="end">סיום</button>'
       + '<button type="button" class="lv-close" id="lvClose" data-lv="close" aria-label="סגירה" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>'
+      + '<p class="lv-note" id="lvNote" hidden></p>'
+      + '<div class="lv-acts" id="lvAdd" hidden><button type="button" class="lv-btn" data-lv="images">תמונות לנכס</button><button type="button" class="lv-btn" data-lv="doc">הסכם בלעדיות חתום</button></div>'
       + '<div class="lv-acts" id="lvActs" hidden></div>'
       + '<details class="lv-box" id="lvBox" hidden><summary id="lvCount"></summary><div class="lv-items" id="lvItems"></div></details>'
       + '<p class="sr-only" role="status" id="lvLive"></p>';
@@ -153,19 +158,25 @@
     if (!act) return;
     if (act.dataset.lv === 'end') finish('user');
     else if (act.dataset.lv === 'mute') toggleMute();
+    else if (act.dataset.lv === 'add') openAdd($('lvAdd').hidden);
+    else if (act.dataset.lv === 'images' || act.dataset.lv === 'doc') pick(act.dataset.lv);
     else if (act.dataset.lv === 'again') start(call.resumeId);
     else if (act.dataset.lv === 'close') dismiss();
     else if (act.dataset.lv === 'wa'){ dismiss(); openGabrielaChat(); }
   }
   function say(state, sub){
     $('lvState').textContent = state;
-    $('lvSub').textContent = sub || '';
+    const long = active() && (sub || '').length > 20;   // ליד ארבעה כפתורים אין לו מקום: שורה משלו
+    $('lvSub').textContent = long ? '' : sub || '';
+    $('lvNote').textContent = long ? sub : '';
+    $('lvNote').hidden = !long;
   }
   const announce = text => { $('lvLive').textContent = text; };
   function paintState(){
     const c = $('liveCard');
     c.dataset.state = call.paused ? 'paused' : call.state;
     if (call.paused) say('השיחה בהשהיה', 'המיקרופון תפוס או מושתק. ממשיכים כשהוא חוזר.');
+    else if (call.busy) say(call.busy, '');
     else if (call.muted) say('המיקרופון מושתק', '');
     else if (call.mic === 'silent' && call.state === 'listening') say('לא שומעת אותך', 'לא נקלט קול מהמיקרופון. כדאי לסיים ולהתחיל שוב.');
     else say(...STATE[call.state]);
@@ -179,7 +190,8 @@
   function endView(title, sub, retry){
     $('liveCard').dataset.state = 'over';
     $('lvTime').textContent = '';
-    $('lvMute').hidden = $('lvEnd').hidden = true;
+    $('lvMute').hidden = $('lvEnd').hidden = $('lvPlus').hidden = true;
+    openAdd(false);
     $('lvClose').hidden = false;
     say(title, sub);
     $('lvActs').innerHTML = [...(retry ? [['again', retry]] : []), ['wa', 'המשך בוואטסאפ']]
@@ -214,10 +226,11 @@
   // הטקסט זהה ל-RESUME_TEXT בשרת (speech.ts), והבדיקה משווה ביניהם
   const RESUME_TEXT = 'ממשיכים מאיפה שהפסקנו';
   async function start(resume){
-    const me = call = { resumeId: resume, state: '', stateAt: 0, asks: false, paused: false, taken: false, hides: 0, quietFor: 0, triedAt: 0, over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], asr: 0, sentAt: 0, sdkAt: 0, tracks: [], stream: null, reopening: null, reported: false, meter: null, healing: false, saved: new Set(), heals: 0, healAt: 6, vol: 0, timer: 0, items: '', loading: false, again: false, said: 0, hushed: false, probing: false, opened: '', headers: null };
+    const me = call = { resumeId: resume, busy: '', picking: null, files: '', ended: '', typed: new Set(), state: '', stateAt: 0, asks: false, paused: false, taken: false, hides: 0, quietFor: 0, triedAt: 0, over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], asr: 0, sentAt: 0, sdkAt: 0, tracks: [], stream: null, reopening: null, reported: false, meter: null, healing: false, saved: new Set(), heals: 0, healAt: 6, vol: 0, timer: 0, items: '', loading: false, again: false, said: 0, hushed: false, probing: false, opened: '', headers: null };
     $('homeLive').hidden = true;
     $('liveCard').hidden = $('lvEnd').hidden = false;
-    $('lvClose').hidden = $('lvMute').hidden = $('lvActs').hidden = true;
+    $('lvClose').hidden = $('lvMute').hidden = $('lvPlus').hidden = $('lvActs').hidden = true;
+    openAdd(false);
     $('lvMute').setAttribute('aria-pressed', 'false');
     $('lvTime').textContent = '';
     if (!resume) clearItems();   // בהמשך של שיחה הכרטיסים נשארים
@@ -269,7 +282,7 @@
         },
         onMessage: ({ role, source, message }) => {
           if (call !== me || me.over) return;
-          if ((role || source) === 'user'){ if (message !== RESUME_TEXT) me.asr++; setState('thinking'); return; }
+          if ((role || source) === 'user'){ if (message !== RESUME_TEXT && !me.typed.has(message)) me.asr++; setState('thinking'); return; }
           me.asks = /\?/.test(message || '');
           me.stateAt = Date.now();
           if (++me.said === 2) unhush(me);   // הראשונה היא ברכת הפתיחה
@@ -295,7 +308,7 @@
     }
     me.t0 = Date.now();
     if (me.meter) me.meter.peak = me.meter.loud = 0;   // מה שנאמר בזמן החיבור לא נשלח
-    $('lvMute').hidden = false;
+    $('lvMute').hidden = $('lvPlus').hidden = false;
     if (me.state === 'connecting') setState('listening');
     announce('השיחה התחילה');
     me.timer = setInterval(() => tick(me), 1000);
@@ -560,7 +573,7 @@
     if (me.mic !== 'silent' && secs >= 12){
       me.mic = 'silent';
       paintState();
-      if (me.state === 'listening') announce($('lvState').textContent + '. ' + $('lvSub').textContent);
+      if (me.state === 'listening') announce($('lvState').textContent + '. ' + ($('lvSub').textContent || $('lvNote').textContent));
     }
   }
 
@@ -618,6 +631,110 @@
     if (call.meter) call.meter.peak = call.meter.loud = 0;
     $('lvMute').setAttribute('aria-pressed', String(call.muted));
     paintState();
+  }
+
+  /* ---------- צירוף קבצים ---------- */
+  const DOC_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'], DOC_MAX = 7 * 1024 * 1024, MAX_PHOTOS = 20;
+  function openAdd(on){
+    $('lvAdd').hidden = !on;
+    $('lvPlus').setAttribute('aria-expanded', String(on));
+  }
+  function busy(me, text){
+    me.busy = text;
+    if (call === me && !me.over) paintState();
+    if (text) announce(text);
+  }
+  function pick(kind){
+    const me = call;
+    openAdd(false);
+    if (!active() || !me.conv || (me.busy && !me.picking)) return;   // בחירה שנשכחה פתוחה - החדשה מחליפה אותה
+    const input = me.picking = document.createElement('input');   // נשמר: ספארי אוסף אלמנט שאינו בדף באמצע הבחירה
+    input.type = 'file';
+    input.accept = kind === 'doc' ? DOC_TYPES.join(',') : 'image/*';
+    input.multiple = kind === 'images';
+    me.files = me.files || 'pick';   // נותקה בזמן הבחירה? יש מה להמשיך גם אם עוד לא דיברו
+    busy(me, kind === 'doc' ? 'מחכה להסכם' : 'מחכה לתמונות');
+    // בזמן הבחירה שותקים: בלי זה היא שואלת "אפשר להמשיך?" ו-ElevenLabs מנתקת על שקט. עד שתי דקות
+    let keep = 0;
+    const alive = () => {
+      const from = Date.now();
+      clearInterval(keep);
+      keep = setInterval(() => {
+        if (me.over || Date.now() - from > 120000) stop();
+        else try { me.conv.sendUserActivity(); } catch(_){}
+      }, 3000);
+    };
+    const stop = () => {
+      clearInterval(keep);
+      if (me.picking && me.picking !== input) return;   // כבר בוחרים משהו אחר
+      me.picking = null;
+      busy(me, '');
+    };
+    alive();
+    input.addEventListener('cancel', stop);
+    input.addEventListener('change', () => {
+      const files = [...input.files];
+      if (!files.length || (me.picking && me.picking !== input)){ stop(); return; }
+      me.picking = null;
+      alive();
+      send(me, kind, files).catch(err => { console.warn('live attach', err); showToast('ההעלאה לא הצליחה. כדאי לנסות שוב.', 7000); }).finally(stop);
+    });
+    input.click();
+  }
+  async function send(me, kind, files){
+    let text;
+    const paths = [];
+    if (kind === 'doc'){
+      const f = files[0];
+      if (!DOC_TYPES.includes(f.type)){ showToast('אפשר להעלות PDF או תמונה (JPG, PNG, WEBP).', 6000); return; }
+      if (f.size > DOC_MAX){ showToast('הקובץ גדול מדי. עד 7MB.', 6000); return; }
+      busy(me, 'מעלה את ההסכם');
+      const r = await edgeCall(SUPABASE_URL + '/functions/v1/agreement-upload', { action: 'stage', mime: f.type, file_name: f.name,
+        file_base64: String(await readAsDataUrl(f)).split(',')[1] || '' });
+      if (!r.ok) throw new Error(r.data && r.data.error || 'stage');
+      text = 'העליתי הסכם בלעדיות חתום';
+    } else {
+      const all = files.slice(0, MAX_PHOTOS), store = sb.storage.from(IMAGES_BUCKET), agentId = currentAgent.id;
+      let next = 0, done = 0;
+      const worker = async () => {
+        while (next < all.length){
+          const i = next++;
+          try {
+            const blob = await fileToResizedBlob(all[i], MAX_IMAGE_DIM, .82, IMAGE_TYPE_EXTERNAL), path = agentId + '/live/' + crypto.randomUUID() + '.jpg';
+            const { error } = await store.upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+            if (error) throw error;
+            paths[i] = path;   // לפי הסדר שנבחר: הראשונה היא הראשית
+          } catch(err){ console.warn('live photo', err); }
+          busy(me, 'מעלה ' + (++done) + ' מתוך ' + all.length);
+        }
+      };
+      busy(me, 'מעלה תמונות');
+      await Promise.all([worker(), worker(), worker()]);
+      const ok = paths.filter(Boolean);
+      if (!ok.length) throw new Error('no photos');
+      if (ok.length < files.length) showToast((files.length > MAX_PHOTOS ? 'אפשר עד ' + MAX_PHOTOS + ' תמונות בפעם אחת. ' : '') + 'עלו ' + ok.length + ' מתוך ' + files.length + '.', 7000);
+      paths.splice(0, paths.length, ...ok);
+      text = ok.length === 1 ? 'העליתי תמונה אחת' : 'העליתי ' + ok.length + ' תמונות';
+    }
+    const undo = () => { if (paths.length) sb.storage.from(IMAGES_BUCKET).remove(paths).catch(() => {}); };   // הדלי ציבורי
+    if (me.ended === 'user'){ undo(); return; }
+    // נותקה בזמן הבחירה, ואולי כבר ממשיכים אותה: רושמים בשיחה שפתוחה עכשיו
+    while (active() && !call.id) await wait(200);
+    const to = active() ? call : me;
+    if (paths.length){
+      const r = await api({ action: 'attach', call_id: to.id, paths });
+      if (!r.ok){ undo(); throw new Error(r.data && r.data.error || 'attach'); }
+    }
+    to.files = 'sent';
+    if (to.over){
+      if (call === to && to.resumeId) say('השיחה נעצרה', (kind === 'doc' ? 'ההסכם עלה' : 'התמונות עלו') + '. אפשר להמשיך מאותו מקום.');
+      return;
+    }
+    while (!to.over && !to.conv) await wait(200);
+    if (to.over) return;
+    to.typed.add(text);
+    to.conv.sendUserMessage(text);
+    setState('thinking');
   }
 
   async function loadItems(me){
@@ -679,6 +796,7 @@
     me = me || call;
     if (!me || me.over) return;
     me.over = true;
+    me.ended = reason;
     clearInterval(me.timer);
     if (me.conv) me.conv.endSession().catch(() => {});
     report(me, me.conv ? reason : 'connect_failed');
@@ -687,9 +805,10 @@
     const time = me.t0 ? fmtClock(Math.round((Date.now() - me.t0) / 1000)) : '';
     // בלי תוצאות על המסך אין מה להשאיר: הבאנר חוזר להיות כפתור
     // נותק בלי שביקשו: ממשיכים מאותו מקום. לא נאמר בה דבר? אז מהשיחה שהיא עצמה המשיכה
-    me.resumeId = reason !== 'disconnected' ? '' : me.asr ? me.id : me.resumeId;
+    me.resumeId = reason !== 'disconnected' ? '' : me.asr || me.files ? me.id : me.resumeId;
     if (me.resumeId){ endView('השיחה נעצרה', 'אפשר להמשיך מאותו מקום.', 'להמשיך את השיחה'); return; }
     if (reason === 'user' && !me.items){ dismiss(); if (time) showToast('השיחה הסתיימה (' + time + ')'); return; }
+    if (reason === 'limit' && me.files === 'sent'){ endView('השיחה הסתיימה', 'הגענו לסוף הזמן. תמונות או הסכם שהעלית ולא צורפו יחכו לשיחה חדשה בחצי השעה הקרובה.', 'שיחה חדשה'); return; }
     endView('השיחה הסתיימה', reason === 'limit' ? 'הגענו לסוף הזמן. אפשר להמשיך עם גבריאלה בוואטסאפ.' : time && 'משך השיחה ' + time, reason === 'limit' ? null : 'שיחה חדשה');
   }
 

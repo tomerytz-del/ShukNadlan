@@ -63,7 +63,7 @@ export async function notifyAgent(supabase: Sb, agentId: string, propertyId: str
 /** שלב א' של וואטסאפ: שומרים את הקובץ בלי נכס. מחזיר את מזהה השורה, או null. מנקה שורות staged ישנות. */
 export async function stageExternalFile(
   supabase: Sb, agent: { id: string; agency_id: string | null },
-  bytes: Uint8Array, mime: string, fileName: string | null,
+  bytes: Uint8Array, mime: string, fileName: string | null, channel: "crm" | "whatsapp" = "whatsapp",
 ): Promise<string | null> {
   try {
     mime = mime.toLowerCase();
@@ -82,7 +82,7 @@ export async function stageExternalFile(
     const up = await supabase.storage.from(BUCKET).upload(path, bytes, { contentType: mime, upsert: false });
     if (up.error) return null;
     const { data: row, error } = await supabase.from("agreement_uploads").insert({
-      agent_id: agent.id, agency_id: agent.agency_id, property_id: null, channel: "whatsapp", status: "staged",
+      agent_id: agent.id, agency_id: agent.agency_id, property_id: null, channel, status: "staged",
       storage_path: path, mime_type: mime, file_name: fileName ? fileName.slice(0, 120) : null,
       file_bytes: bytes.length, file_sha256: hash,
     }).select("id").single();

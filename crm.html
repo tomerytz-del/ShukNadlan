@@ -6225,6 +6225,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .lv-mute .lv-slash{display:none}
   .lv-mute[aria-pressed=true]{background:#E0B84A;border-color:#E0B84A}
   .lv-mute[aria-pressed=true] .lv-slash{display:inline}
+  .lv-plus[aria-expanded=true]{background:#F1F5FC;border-color:#1F5BF0;color:#1846C2}
+  .lv-note{margin:0;padding:0 14px 12px;font-size:.85rem;line-height:1.4;color:#52607A}
+  @media(max-width:460px){.lv-card .lv-row{gap:7px;padding-inline:10px}.lv-card .lv-end{padding:0 14px}}
   .lv-end{padding:0 18px;border:0;background:#C2413A;color:#fff}
   .lv-close{display:grid;place-items:center;flex-shrink:0;width:44px;height:44px;margin-inline-end:-8px;padding:0;border:0;border-radius:50%;background:none;color:#52607A;cursor:pointer}
   .lv-acts{display:flex;gap:8px;padding:0 14px 12px}
@@ -6249,7 +6252,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* טופס הנכס בנייד מכסה את כל המסך: השיחה היא פס מעליו, אחרת המיקרופון פתוח בלי "סיום" */
   @media(max-width:1023px){
     html.pf-sheet-open body>.lv-card{z-index:251;inset:0 0 auto;border-width:0 0 1px;border-radius:0;box-shadow:none;padding-top:var(--sa-top,0px)}
-    html.pf-sheet-open body>.lv-card .lv-box{display:none}
+    html.pf-sheet-open body>.lv-card :is(.lv-box,.lv-plus,.lv-note,#lvAdd){display:none}
     html.pf-sheet-open body>.lv-card:not([data-state=over]) .lv-row{height:64px;overflow:hidden}
     html.pf-sheet-open.lv-float #addPropertyForm{top:calc(65px + var(--sa-top,0px));padding-top:0}
   }
