@@ -24,7 +24,7 @@ import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import { formCard, type LiveScreen, type ScreenCard } from "../whatsapp-webhook/live-screen.ts";
 import { alreadyDone, isAssent, isCancel, LIVE_WRITES, type LiveFiles, type LiveWrites, sameInput } from "../whatsapp-webhook/live-actions.ts";
 import { actionsNote, asManyAsSaid, filesNote, knownNote, type LiveAction, type LiveContext, type LiveItem, liveItems, pickCards, resumeNote, said } from "./items.ts";
-import { MAX_SENTENCES, chunk, fillerReply, lastMinute, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
+import { MAX_SENTENCES, chunk, fillerReply, lastMinute, type LiveMessage, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
 
 const TOKEN_SHA256 = "9affdd522e4facf678203d7968e010bf452a462aaf657e161a3aa15f9bf2e6c4";
 const TURN_TIMEOUT_MS = 45_000;
@@ -115,7 +115,7 @@ Deno.serve(async (req: Request) => {
   if (!/^[0-9a-f]{64}$/.test(callToken)) return json({ error: "unauthorized" }, 401);
 
   const body = await req.json().catch(() => null);
-  const { history, userText, turn: turnNo, asked, resuming } = splitMessages(body?.messages);
+  const { history, userText, turn: turnNo, asked, resuming, all } = splitMessages(body?.messages);
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   let hit = calls.get(callToken);
@@ -369,6 +369,14 @@ Deno.serve(async (req: Request) => {
       calls.delete(callToken);
       abort.abort();
     });
+  // הסיכום לוואטסאפ, מכל השיחה ולא מהחלון של המודל. כבר עכשיו: מי שמסיים/ת לפני התשובה לא מאבד/ת את הבקשה
+  const saveRecap = async (...more: LiveMessage[]) => {
+    if (!userText || userText === RESUME_TEXT) return;
+    const { error } = await supabase.from("gabriela_live_calls").update({ recap: recapOf([...all, { role: "user", content: userText }, ...more]) })
+      .eq("id", callId).is("ended_at", null);
+    if (error) console.error("live recap failed", error.code);
+  };
+  const requestSaved = saveRecap();
   // ElevenLabs עונה מראש על חצי משפט, ואז זורקת ושואלת שוב. פתיחה מתשובה שנזרקה מבוטלת
   // כשהתור הבא מגיע, לפני שהוא נשמע: הדפדפן קורא את הכרטיסים רק כשמתחילים לדבר.
   // ובאותו אופן: פעולה שהוכנה בתור שנזרק, או שהוחלפה: "כן" על משהו אחר אסור שיבצע אותה
@@ -430,10 +438,7 @@ Deno.serve(async (req: Request) => {
             kind: "live",
           }),
         ];
-        if (done && userText !== RESUME_TEXT) {
-          const recap = recapOf([...history, { role: "user", content: userText }, { role: "assistant", content: answer.trim() }]);
-          work.push(supabase.from("gabriela_live_calls").update({ recap }).eq("id", callId).is("ended_at", null));
-        }
+        work.push(done ? requestSaved.then(() => saveRecap({ role: "assistant", content: answer.trim() })) : requestSaved);
         if (items.length || pinned.length) {
           work.push((async () => {
             await Promise.all([touched, unopened]);

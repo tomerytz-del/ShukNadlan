@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
   const { data: stale, error } = await supabase.from("agreement_uploads").select("id")
     .eq("status", "staged").lt("created_at", cutoff).order("created_at").limit(BATCH);
   if (error) return json({ error: "db_error" }, 500);
-  if (!stale?.length) return json({ ok: true, deleted: 0, photos: photos?.length ?? 0, remaining: false });
+  if (!stale?.length) return json({ ok: true, deleted: 0, photos: photos?.length ?? 0, remaining: photos?.length === BATCH });
 
   // השורה קודם, ובתנאי status: שורה שצורפה לנכס בין הבחירה למחיקה אינה נמחקת. קובץ יתום (מחיקה שנכשלה)
   // פחות גרוע משורה חיה שהקובץ שלה נעלם, ולכן הקובץ נמחק רק אחרי שהשורה הלכה.
@@ -55,5 +55,5 @@ Deno.serve(async (req) => {
       console.error("agreement-staged-cleanup: storage", rm.error.message);
     }
   }
-  return json({ ok: true, deleted: gone?.length ?? 0, orphan_files: orphans, photos: photos?.length ?? 0, remaining: stale.length === BATCH });
+  return json({ ok: true, deleted: gone?.length ?? 0, orphan_files: orphans, photos: photos?.length ?? 0, remaining: stale.length === BATCH || photos?.length === BATCH });
 });

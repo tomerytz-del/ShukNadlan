@@ -51,9 +51,9 @@ eq("עיצוב ואימוג'י", cleanForSpeech("*דנה* 🏠 [laughs] כהן")
 eq("הוראות המערכת של ElevenLabs אינן נכנסות", splitMessages([
   { role: "system", content: "x" }, { role: "assistant", content: "היי" }, { role: "user", content: "כמה לקוחות" },
   { role: "assistant", content: "שלושה" }, { role: "user", content: "ומי" }, { role: "user", content: "הראשון?" },
-]), { history: [{ role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }], userText: "ומי הראשון?", turn: 2, asked: false, resuming: false });
+]), { history: [{ role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }], userText: "ומי הראשון?", turn: 2, asked: false, resuming: false, all: [{ role: "assistant", content: "היי" }, { role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }] });
 eq("שתיקה אינה משפט", splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: "..." }]).userText, "");
-eq("בלי הודעה", splitMessages(null), { history: [], userText: "", turn: 0, asked: false, resuming: false });
+eq("בלי הודעה", splitMessages(null), { history: [], userText: "", turn: 0, asked: false, resuming: false, all: [] });
 eq("צורת החלק", JSON.parse(chunk("a", "m", { content: "x" }).slice(6)).choices[0].delta.content, "x");
 
 const src = readFileSync("supabase/functions/gabriela-live-llm/index.ts", "utf8");
@@ -224,9 +224,21 @@ eq("המסך רק בשיחה החיה, ומה שבו אינו נשלח בווא�
 const search = agent.slice(agent.indexOf("async function toolSearchProperties("), agent.indexOf("async function logAgentSearchMiss("));
 eq("חיפוש שרק סופר נכסים בלי המאפיין אינו מציג אותם", search.indexOf("ctx.screen?.push(") > search.indexOf("without_required"), true);
 
-// מה שעובר לוואטסאפ: עד שלושה חילופי דברים, מתחיל בסוכן/ת, עם סימון
-const recap = recapOf(Array.from({ length: 9 }, (_, i) => ({ role: i % 2 ? "user" : "assistant", content: `m${i}` })));
-eq("סיכום לוואטסאפ", [recap[0].role, recap[0].content, recap.length], ["user", "[בשיחה קולית ב-CRM] m3", 6]);
+// הסיכום לוואטסאפ: כל השיחה, הסוף מלא והתחלה קצרה, מתחיל בסוכן/ת ובלי משפט ההמשך
+const recap = recapOf([{ role: "assistant", content: "היי" }, { role: "user", content: RESUME_TEXT }, ...Array.from({ length: 20 }, (_, i) => ({ role: i % 2 ? "assistant" as const : "user" as const, content: `m${i} ` + "א".repeat(700) }))]);
+eq("סיכום לוואטסאפ", [recap[0].role, recap[0].content.startsWith("m0 "), recap[0].content.length, recap[1].content.length, recap.at(-1)!.content.length, recap.length], ["user", true, 203, 103, 603, 20]);
+const whole = splitMessages(Array.from({ length: 51 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `m${i}` })));
+eq("הסיכום מכל השיחה ולא מהחלון של המודל", [recapOf(whole.all)[0].content, whole.history.length <= 20], ["m0", true]);
+const longCall = recapOf(Array.from({ length: 120 }, (_, i) => ({ role: i % 2 ? "assistant" as const : "user" as const, content: "ב".repeat(300) })));
+eq("שיחה ארוכה נשארת בתקציב", [longCall[0].role, longCall.reduce((n, m) => n + m.content.length, 0) <= 6000, longCall.length > 20], ["user", true, true]);
+
+// שם עמודה שגוי אינו שגיאת טיפוס, והשאילתה נכשלת בשקט: פעולה שנזרקה נשארת ומחכה ל"כן"
+{
+  const llm = readFileSync("supabase/functions/gabriela-live-llm/index.ts", "utf8");
+  const cols = new Set("id call_id turn asked_at tool input status claimed_turn result created_at heard".split(" "));
+  const used = [...llm.matchAll(/from\("gabriela_live_actions"\)([\s\S]*?);/g)].flatMap((q) => [...q[1].matchAll(/\.(?:eq|neq|in|is|lt|gt|gte|lte|order)\("(\w+)"/g)].map((m) => m[1]));
+  eq("עמודות של gabriela_live_actions", [used.length > 5, used.filter((c) => !cols.has(c))], [true, []]);
+}
 
 // הסדר בפתיחה: זיהוי, מתג, מסלול, תקרה, ורק אז ElevenLabs
 const session = readFileSync("supabase/functions/gabriela-live-session/index.ts", "utf8");

@@ -54,10 +54,13 @@ export function nameSupportedByWords(fullName: unknown, texts: readonly string[]
 // מה שלא נכתב בידי הסוכן/ת: תמלול הקלטה או מסמך שהועברו אליי (media-intake.ts), והודעה מועברת.
 const THIRD_PARTY_BLOCK = /\[(?:הקלטת שיחה - תמלול|מסמך שהתקבל)[^\]\n]*\]\n[\s\S]*?\n\[סוף הקובץ\]/g;
 
-/** רק מה שהסוכן/ת כתב/ה: בלי בלוקי תמלול ומסמך, ובלי הודעה מועברת (שנכתבה בידי אחר/ת). */
+// סיכום של שיחה קולית (gabriela_live_digest): יש בו גם את דבריה של גבריאלה, ושם שהיא אמרה אינו שם שהסוכן/ת אמר/ה
+const CALL_DIGEST = /\[סיכום שיחה קולית[\s\S]*?\[סוף הסיכום\]/g;
+
+/** רק מה שהסוכן/ת כתב/ה: בלי סיכום שיחה, בלי בלוקי תמלול ומסמך, ובלי הודעה מועברת (שנכתבה בידי אחר/ת). */
 export function agentOwnWords(text: string): string {
   if (text.startsWith(FORWARDED_MARK)) return "";
-  return text.replace(THIRD_PARTY_BLOCK, " ");
+  return text.replace(THIRD_PARTY_BLOCK, " ").replace(CALL_DIGEST, " ");
 }
 
 /** מה שהסוכן/ת כתב/ה בתור הזה ובכמה התורים שלפניו (ההיסטוריה שומרת טקסט בלבד). */

@@ -162,7 +162,7 @@
     else if (act.dataset.lv === 'images' || act.dataset.lv === 'doc') pick(act.dataset.lv);
     else if (act.dataset.lv === 'again') start(call.resumeId);
     else if (act.dataset.lv === 'close') dismiss();
-    else if (act.dataset.lv === 'wa'){ dismiss(); openGabrielaChat(); }
+    else if (act.dataset.lv === 'wa'){ const text = call && call.asr ? 'היי גבריאלה, נמשיך מהשיחה הקולית שלנו' : ''; dismiss(); openGabrielaChat(text); }
   }
   function say(state, sub){
     $('lvState').textContent = state;
@@ -194,7 +194,7 @@
     openAdd(false);
     $('lvClose').hidden = false;
     say(title, sub);
-    $('lvActs').innerHTML = [...(retry ? [['again', retry]] : []), ['wa', 'המשך בוואטסאפ']]
+    $('lvActs').innerHTML = [...(retry ? [['again', retry]] : []), ['wa', 'להמשיך בוואטסאפ']]
       .map(([key, label]) => '<button type="button" class="lv-btn" data-lv="' + key + '">' + label + '</button>').join('');
     $('lvActs').hidden = false;
     announce(title + '. ' + (sub || ''));
@@ -803,11 +803,11 @@
     freeMic(me);
     if (call !== me) return;
     const time = me.t0 ? fmtClock(Math.round((Date.now() - me.t0) / 1000)) : '';
-    // בלי תוצאות על המסך אין מה להשאיר: הבאנר חוזר להיות כפתור
+    // לא דיברו ואין תוצאות על המסך: אין מה להשאיר, והבאנר חוזר להיות כפתור. דיברו? נשאר "להמשיך בוואטסאפ"
     // נותק בלי שביקשו: ממשיכים מאותו מקום. לא נאמר בה דבר? אז מהשיחה שהיא עצמה המשיכה
     me.resumeId = reason !== 'disconnected' ? '' : me.asr || me.files ? me.id : me.resumeId;
     if (me.resumeId){ endView('השיחה נעצרה', 'אפשר להמשיך מאותו מקום.', 'להמשיך את השיחה'); return; }
-    if (reason === 'user' && !me.items){ dismiss(); if (time) showToast('השיחה הסתיימה (' + time + ')'); return; }
+    if (reason === 'user' && !me.items && !me.asr){ dismiss(); if (time) showToast('השיחה הסתיימה (' + time + ')'); return; }
     if (reason === 'limit' && me.files === 'sent'){ endView('השיחה הסתיימה', 'הגענו לסוף הזמן. תמונות או הסכם שהעלית ולא צורפו יחכו לשיחה חדשה בחצי השעה הקרובה.', 'שיחה חדשה'); return; }
     endView('השיחה הסתיימה', reason === 'limit' ? 'הגענו לסוף הזמן. אפשר להמשיך עם גבריאלה בוואטסאפ.' : time && 'משך השיחה ' + time, reason === 'limit' ? null : 'שיחה חדשה');
   }

@@ -3580,7 +3580,7 @@ async function toolExternalExclusivityUpload(ctx: ToolContext, input: Record<str
   if (!prop) return { ok: false, say: EXT_EXCL_SAY.property_not_yours };
   if (ctx.dryRun) return { ok: true };
   const running = runExternalUpload(ctx.supabase, {
-    agent: { id: ctx.agent.id, agency_id: ctx.agent.agency_id ?? null }, prop, channel: "whatsapp",
+    agent: { id: ctx.agent.id, agency_id: ctx.agent.agency_id ?? null }, prop, channel: ctx.screen ? "crm" : "whatsapp", quiet: true,
     file: { stagedId: staged.id },
   }).then((res) => externalUploadSay(propertyId, res));
   if (!ctx.screen) return await running;

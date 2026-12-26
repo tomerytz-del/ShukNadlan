@@ -123,6 +123,8 @@ export async function runExternalUpload(
     agent: { id: string; agency_id: string | null };
     prop: UploadProperty;
     channel: "crm" | "whatsapp";
+    /** גבריאלה עונה בעצמה (שיחה חיה): בלי התראה כפולה על אישור. */
+    quiet?: boolean;
     file: { bytes: Uint8Array; mime: string; fileName: string | null } | { stagedId: string };
   },
 ): Promise<RunResult> {
@@ -226,7 +228,7 @@ export async function runExternalUpload(
     const { data: ap } = await supabase.rpc("agreement_upload_approve", { p_upload: uploadId, p_auto: true, p_by: null, p_note: null });
     if (ap?.ok) {
       // בוואטסאפ התשובה היא מגבריאלה עצמה, ובלי התראה כפולה
-      if (o.channel === "crm") await notifyAgent(supabase, agent.id, prop.id, "הבלעדיות אושרה", `מסמך הבלעדיות נקרא ואושר, ותקף עד ${until}.`);
+      if (o.channel === "crm" && !o.quiet) await notifyAgent(supabase, agent.id, prop.id, "הבלעדיות אושרה", `מסמך הבלעדיות נקרא ואושר, ותקף עד ${until}.`);
       return { status: 200, body: { ok: true, upload_id: uploadId, status: "auto_approved", ends_on: until } };
     }
     // המסד סירב (התנגשות, כתובת חסרה): נשאר לאישור ידני, עם הסיבה
