@@ -18,6 +18,7 @@ import {
 import { neighborhoodPublicName } from "../_shared/neighborhood-public.ts";
 import {
   clientNeeds,
+  countNeeds,
   dealNullRejected,
   neighborhoodLabels,
   OWNER_DEAL_ASK,
@@ -200,11 +201,12 @@ import {
   resolveShowcaseRefs,
   screenOutbox,
   showcaseRefsCall,
+  splitShowcasePool,
   type OutboxItem,
 } from "./lookup_turn.ts";
 import { agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
 import { changedList, CHECKED_BEFORE_YES, CONFIRM_ACTION_TOOL, confirmedInput, confirmedOutbox, type LiveFiles, type LiveWrites, outboxCards, savedCards, savesSomething } from "./live-actions.ts";
-import { agendaCards, clientCard, type LiveScreen, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, type ScreenCard } from "./live-screen.ts";
+import { agendaCards, allClientsCard, clientCard, type LiveScreen, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, type ScreenCard } from "./live-screen.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
 import { builtSqm, rightsAnswer } from "./planning-sheet-answer.ts";
@@ -939,7 +941,7 @@ const TOOLS: Anthropic.Tool[] = [
       "נכסים שלך. אין בהן טלפון. **כל מודעות יד2 ומדלן במאגר הן של בעלים פרטיים (ללא תיווך)**, ולכן " +
       "\"בלי תיווך\" / \"פרטי בלבד\" = החיפוש הזה כרגיל, והלוחות הם התשובה. board_status: matches מציגים בכותרת בלי כתובת; " +
       "none - כותבים את board_say בתוך התשובה; skipped_feature - כותבים את board_say " +
-      "ולא אומרים שאין מודעות; unavailable - לא מזכירים את הלוחות. " +
+      "ולא אומרים שאין מודעות; unavailable - לפי board_note. " +
       "שכונה בהתאמה סלחנית ('סי 1', 'ברובע').",
     input_schema: {
       type: "object",
@@ -1659,7 +1661,7 @@ const TOOLS: Anthropic.Tool[] = [
       "שעוד אין להם סוכן, באותו דירוג. הלחיצה על הפוסט בהודעה מסמנת \"אני פונה\". " +
       "אין בהן טלפון ואין לפנות לבעלים. board_status none: " +
       "כותבים את board_say בתוך התשובה. skipped_feature (מאפיין חובה): כותבים את " +
-      "board_say ולא אומרים שאין מודעות. unavailable: לא מזכירים את הלוחות. " +
+      "board_say ולא אומרים שאין מודעות. unavailable: לפי board_note. " +
       "מאפיין חובה של הלקוח/ה אינו חוסם את הלוחות: מודעה שציינה אותו מדורגת גבוה יותר " +
       "(features_matched), ומה שלא צוין נאמר ב-board_verify_say, פעם אחת. " +
       "מאפייני החובה של הלקוח/ה " +
@@ -5028,7 +5030,7 @@ async function toolSearchProperties(ctx: ToolContext, input: Record<string, unkn
       "אחר/ת באזור. ב-shared וב-market: שם המתווך/ת, המשרד והטלפון - לתיאום שת\"פ לפני " +
       "שמציעים ללקוח/ה. נכס market אינו נכנס למיניסייט עד שהמשרד שלו משתף אותו. " +
       "board_status אומר מה לומר על הלוחות: none - את board_say בתוך התשובה; " +
-      "skipped_feature - את board_say, לא \"אין מודעות\"; unavailable - לא מזכירים. " +
+      "skipped_feature - את board_say, לא \"אין מודעות\"; unavailable - לפי board_note. " +
       "board_listings, אם יש, הן מודעות מהלוחות ולא נכסים שלך - אחרי שלך ושל המשרד, בכותרת נפרדת." +
       (res.total > res.results.length ? ` מוצגים ${res.results.length} מתוך ${res.total}.` : ""),
   };
@@ -7529,15 +7531,26 @@ async function toolListClients(ctx: ToolContext, input: Record<string, unknown>)
   let columns = LIST_CLIENT_COLUMNS_HOOD;
   const ofAgent = () =>
     ctx.supabase.from("agent_clients").select("id", { count: "exact", head: true }).eq("agent_id", ctx.agent.id);
+  // "כמה מחפשים דירה להשכרה" נענה פעם 7 ופעם 5 (26.12.2026): המודל ספר מתוך חלון של 20
+  const needsOf = async () => {
+    if (q) return null;
+    let query = ctx.supabase.from("agent_clients").select("client_kind, deal_type, category, property_types").eq("agent_id", ctx.agent.id);
+    if (input.status) query = query.eq("status", String(input.status));
+    else if (!input.all_statuses) query = query.eq("status", "active");
+    const { data, error } = await query.limit(1000);
+    if (error) console.warn("client needs count failed", error.message);
+    return error || data.length >= 1000 ? null : countNeeds(data);
+  };
   // הכול במקביל: אף שליפה אינה תלויה באחרת, וכל אחת היא סיבוב לרשת. ספירת ההתאמות
   // בקריאה אחת לכל הלקוחות, וכשל בה אינו מפיל את הרשימה. שתי הספירות הכוללות נפרדות
   // מה-limit: "כמה לקוחות יש לי" היא שאלה על הקובץ ולא על החלון שהוחזר.
-  let [listed, counted, { data: matchRows, error: matchErr }, { count: totalActive }, { count: totalAll }] = await Promise.all([
+  let [listed, counted, { data: matchRows, error: matchErr }, { count: totalActive }, { count: totalAll }, needs] = await Promise.all([
     scoped(columns, { text: true, cap: limit }),
     counter,
     ctx.supabase.rpc("agent_client_match_counts", { p_agent_id: ctx.agent.id }),
     ofAgent().eq("status", "active"),
     ofAgent(),
+    needsOf(),
   ]);
   if (listed.error && clientColumnMissing(listed.error)) {
     columns = LIST_CLIENT_COLUMNS;
@@ -7576,6 +7589,7 @@ async function toolListClients(ctx: ToolContext, input: Record<string, unknown>)
     counts.set(String(row.client_id), { n: Number(row.match_count) || 0, top });
   }
 
+  if (!q && rows.length) ctx.screen?.push(allClientsCard(DEMAND_SITE_BASE));
   ctx.screen?.push(...rows.map((c) => clientCard(c.id, `${c.full_name} · לקוח/ה`, DEMAND_SITE_BASE, String(c.full_name || " "))));
 
   // עיון ברשימה מול שליפה של לקוח/ה. ראו ההסבר מעל הפונקציה.
@@ -7594,6 +7608,7 @@ async function toolListClients(ctx: ToolContext, input: Record<string, unknown>)
     returned: rows.length,
     query: q || undefined,
     spelling_tolerant: fuzzyAdded > 0 || undefined,
+    counts_by_need: needs || undefined,
     clients: rows.map((c) => {
       const full = String(c.notes ?? "");
       const trim = browsing && full.length > NOTES_BROWSE_CHARS;
@@ -7620,6 +7635,12 @@ async function toolListClients(ctx: ToolContext, input: Record<string, unknown>)
         : null,
       notesTrimmed
         ? `ההערות של ${notesTrimmed} לקוחות נגזמו כי הרשימה ארוכה - לקריאה מלאה, query על השם.`
+        : null,
+      needs
+        ? "כמה מחפשים משהו מסוים - המספר מ-counts_by_need כמו שהוא, ולא ספירה של clients. יש גם מי שלא צוין אצלם סוג נכס - לומר אותם בנפרד."
+        : null,
+      !q && ctx.screen
+        ? "על המסך עלה כרטיס \"כל הלקוחות\" שפותח את הרשימה המלאה. ביקשו לראות או לקבל את כולם - open_card עליו, ולא להקריא."
         : null,
     ].filter(Boolean).join(" ") || undefined,
   };
@@ -8489,6 +8510,21 @@ const SHOWCASE_ERRORS: Record<string, string> = {
   too_many: "יותר מדי נכסים בבת אחת (עד 40).",
 };
 
+/** מה מותר להכניס לעמוד: נכס פעיל של המשרד או כזה ששותף איתו, כמו ב-agent_showcase_add_properties. ‏why: מה נשאר בחוץ ולמה. */
+async function showcasePool(ctx: ToolContext, ids: string[]): Promise<{ ids: string[]; why: string }> {
+  const [props, shares] = await Promise.all([
+    ctx.supabase.from("properties").select("id, title, status, agency_id").in("id", ids),
+    ctx.supabase.from("property_shares").select("property_id").in("property_id", ids).eq("shared_with_agency_id", ctx.agent.agency_id),
+  ]);
+  if (props.error || shares.error) {
+    console.warn("showcase pool check failed", (props.error || shares.error)?.message);
+    return { ids, why: "" }; // המסד מסנן בכל מקרה
+  }
+  const shared = new Set((shares.data || []).map((s: { property_id: string }) => s.property_id));
+  const found = new Map((props.data || []).map((p: Record<string, unknown>) => [String(p.id), p]));
+  return splitShowcasePool(ids, found, shared, ctx.agent.agency_id);
+}
+
 async function toolCreateShowcase(ctx: ToolContext, input: Record<string, unknown>) {
   const clientId = String(input.client_id || "");
   const client = await ownedClient(ctx, clientId);
@@ -8540,7 +8576,13 @@ async function toolCreateShowcase(ctx: ToolContext, input: Record<string, unknow
     ids = (data || []).map((m: Record<string, unknown>) => String(m.property_id));
   }
   if (!ids.length) return { ok: false, error: SHOWCASE_ERRORS.no_properties };
-  if (ctx.dryRun) return { ok: true };
+  // לפני הפונקציה במסד: היא פותחת עמוד גם כשאף נכס לא נכנס אליו, ואומרת רק skipped
+  const pool = await showcasePool(ctx, ids);
+  if (!pool.ids.length) {
+    return { ok: false, error: `${pool.why} לא נפתח עמוד ולא נוסף אליו דבר. לומר את הסיבה, ולא לומר שהנכס כבר בעמוד.` };
+  }
+  ids = pool.ids;
+  if (ctx.dryRun) return { ok: true, ...(pool.why ? { left_out: pool.why } : {}) };
 
   const { data: res, error } = await ctx.supabase.rpc("agent_showcase_add_properties", {
     p_agent_id: ctx.agent.id,
@@ -8589,7 +8631,9 @@ async function toolCreateShowcase(ctx: ToolContext, input: Record<string, unknow
     ok: true,
     client_name: client.full_name,
     added: res.added,
-    skipped: res.skipped,
+    // מה שאי אפשר להוסיף כבר ירד ב-showcasePool, ולכן מי שלא נוסף כבר שם
+    already_on_page: res.skipped,
+    ...(pool.why ? { left_out: pool.why } : {}),
     client_phone_missing: !clientWa,
     ...(buttons
       ? { buttons_sent: true }
@@ -12521,7 +12565,7 @@ const SYSTEM_STATIC: string = (() => {
       "אם properties ריק ויש board_listings - יש מודעות בלוחות, לא אפס. " +
       "board_status none: כתבי את board_say כמו שהוא בתוך התשובה, בלי הודעה נוספת. " +
       "skipped_feature: כתבי את board_say, ואל תאמרי שאין מודעות בלוחות. " +
-      "unavailable: אל תזכירי את יד 2 ואת מדלן. " +
+      "unavailable: לפי board_note. " +
       "מאפיין חובה או without_required: נכסים בלי המאפיין לא מוצגים עד אישור, אבל board_listings כן, " +
       "עם board_verify_say (מה שהמודעה לא ציינה, ויש לוודא בה).",
     "- **כל המודעות מיד2 וממדלן במאגר הן של בעלים פרטיים (ללא תיווך)** - מודעות של מתווכים מהלוחות " +
@@ -12695,7 +12739,7 @@ const SYSTEM_STATIC: string = (() => {
       "ואם חזר demand_posts - אחרי הלוחות, בכותרת \"פוסטים בפייסבוק\": שורה לפוסט, ובמשפט אחד " +
       "שהלחיצה על הפוסט בהודעה מסמנת \"אני פונה\" ופותחת אותו. " +
       "board_status none: כתבי את board_say כמו שהוא בתוך התשובה. " +
-      "skipped_feature: כתבי את board_say, לא שאין מודעות. unavailable: אל תזכירי את הלוחות. " +
+      "skipped_feature: כתבי את board_say, לא שאין מודעות. unavailable: לפי board_note. " +
       "\"למי מתאים הנכס הזה\" = property_matches. " +
       "\"מה חדש בהתאמות\" = list_match_alerts.",
     "- **מאפייני החובה של הלקוח/ה (required_features) הם סינון קשיח** - client_matches לא מחזיר נכס " +

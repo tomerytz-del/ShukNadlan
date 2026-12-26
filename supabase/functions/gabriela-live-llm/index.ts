@@ -23,7 +23,7 @@ import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import { formCard, type LiveScreen, type ScreenCard } from "../whatsapp-webhook/live-screen.ts";
 import { alreadyDone, isAssent, isCancel, LIVE_WRITES, type LiveFiles, type LiveWrites, sameInput } from "../whatsapp-webhook/live-actions.ts";
-import { actionsNote, asManyAsSaid, filesNote, knownNote, type LiveAction, type LiveContext, type LiveItem, liveItems, pickCards, resumeNote, said } from "./items.ts";
+import { actionsNote, asManyAsSaid, filesNote, knownNote, type LiveAction, type LiveContext, type LiveItem, liveItems, openQuestion, pickCards, resumeNote, said } from "./items.ts";
 import { MAX_SENTENCES, chunk, fillerReply, lastMinute, type LiveMessage, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
 
 const TOKEN_SHA256 = "9affdd522e4facf678203d7968e010bf452a462aaf657e161a3aa15f9bf2e6c4";
@@ -218,6 +218,7 @@ Deno.serve(async (req: Request) => {
       }
       limit.allow(MAX_SENTENCES + 1);
       const spoken = [
+        ...(checked?.left_out ? [String(checked.left_out)] : []),
         ...(checked?.linked ? [`הפגישה תקושר לכרטיס של ${checked.linked}.`] : []),
         ...(checked?.similar ? [`בקובץ כבר יש ${checked.similar}, עם אותו שם משפחה.`] : []),
       ];
@@ -339,7 +340,7 @@ Deno.serve(async (req: Request) => {
     },
   };
 
-  const past = [...(context?.messages || []), ...history];
+  const past = [...(context?.messages || []), ...history].map(({ role, content }) => ({ role, content }));
   while (past.length && past[0].role !== "user") past.shift(); // Claude דורש להתחיל בסוכן/ת, והחיתוך במסד הוא לפי מספר
   const conv: ConversationState = {
     history: past,
@@ -350,6 +351,12 @@ Deno.serve(async (req: Request) => {
   };
 
   const filler = fillerReply(userText, history);
+  // ממשיכים שיחה שנותקה בשאלה פתוחה: שואלים אותה שוב מיד, בלי מודל. הוא לקח 5 שניות של שקט (26.12.2026)
+  const again = userText === RESUME_TEXT && context ? openQuestion(context) : null;
+  const restage = async (rows: readonly LiveAction[]) => {
+    for (const a of rows) if ((await writes.stage(a.tool, a.input)).waiting_for_yes !== true) { await dropStaged(); return false; }
+    return true;
+  };
   // שיחה שלא נשמע בה משפט אינה יורדת מהדקות של היום (gabriela_live_quota)
   if (userText && userText !== RESUME_TEXT && !hit.call.heard) {
     hit.call.heard = true;
@@ -372,7 +379,10 @@ Deno.serve(async (req: Request) => {
   // הסיכום לוואטסאפ, מכל השיחה ולא מהחלון של המודל. כבר עכשיו: מי שמסיים/ת לפני התשובה לא מאבד/ת את הבקשה
   const saveRecap = async (...more: LiveMessage[]) => {
     if (!userText || userText === RESUME_TEXT) return;
-    const { error } = await supabase.from("gabriela_live_calls").update({ recap: recapOf([...all, { role: "user", content: userText }, ...more]) })
+    const recap = recapOf([...all, { role: "user", content: userText }, ...more]);
+    const last = recap.at(-1);
+    if (staged && last?.role === "assistant" && more.length) last.staged = true;
+    const { error } = await supabase.from("gabriela_live_calls").update({ recap })
       .eq("id", callId).is("ended_at", null);
     if (error) console.error("live recap failed", error.code);
   };
@@ -475,6 +485,8 @@ Deno.serve(async (req: Request) => {
           sentences.push("הזמן של השיחה נגמר. אפשר להמשיך איתי בוואטסאפ.");
         } else if (filler) {
           sentences.push(filler);
+        } else if (again && await restage(again.pending)) {
+          say(again.text);
         } else {
           const final = await runAgentTurn({
             supabase,

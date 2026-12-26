@@ -1,11 +1,11 @@
 // השיחה החיה עם גבריאלה: node --experimental-strip-types scripts/gabriela_live_test.ts
 import { readFileSync } from "node:fs";
-import { actionsNote, asManyAsSaid, filesNote, knownNote, liveItems, pickCards, resumeNote, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
+import { actionsNote, asManyAsSaid, filesNote, knownNote, liveItems, openQuestion, pickCards, resumeNote, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
-import { agendaCards, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
+import { agendaCards, allClientsCard, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { agentToolMutates } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
 import { alreadyDone, changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_WRITES, outboxCards, sameInput, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
-import { presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
+import { boardStatusFields, presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
 import { chunk, cleanForSpeech, fillerReply, lastMinute, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
 
@@ -132,6 +132,19 @@ const cut = { actions: [
   { tool: "agenda_add", input: {}, status: "done", turn: 1, claimed_turn: 2, result: { ok: true, title: "פגישה" } },
 ] };
 eq("מה שחיכה לאישור חוזר כשאלה, ורק במשפט הראשון", [true, false].map((f) => resumeNote(cut, f)).map((n) => [n.includes("דנה"), n.includes("לקרוא עכשיו"), n.includes("פגישה")]), [[true, true, true], [false, false, true]]);
+// 26.12.2026: אחרי ניתוק היו חמש שניות של שקט עד שהמודל חזר לשאלה שכבר נשאלה
+const cutAt = (content: string, extra = {}, actions: unknown[] = []) =>
+  // deno-lint-ignore no-explicit-any
+  openQuestion({ messages: [{ role: "user", content: "תוסיפי את דנה" }, { role: "assistant", content, ...extra }], actions } as any);
+const wait1 = [cut.actions[0]];
+eq("ממשיכים בשאלה שנקטעה, ובלי לחזור על מה שכבר לא נכון", [
+  cutAt("לשמור את דנה?", { staged: true }, wait1)?.text, cutAt("נשארה לנו בערך דקה. לאיזה נכס?")?.text, cutAt("ממשיכים. לאיזה נכס?")?.text,
+], ["ממשיכים. לשמור את דנה?", "ממשיכים. לאיזה נכס?", "ממשיכים. לאיזה נכס?"]);
+eq("מה שמחכה חוזר עם השאלה עליו", cutAt("לשמור את דנה?", { staged: true }, cut.actions)?.pending.map((a) => a.tool), ["create_client"]);
+eq("שאלה על דבר אחר, פעולה באמצע, בלי שאלה, או שכבר ענו: המודל", [
+  cutAt("ובאיזו עיר?", {}, wait1), cutAt("לשמור?", { staged: true }), cutAt("לשמור?", {}, [{ ...wait1[0], status: "running" }]), cutAt("שמרתי את דנה."),
+  openQuestion({ messages: [{ role: "assistant", content: "לשמור?" }, { role: "user", content: "כן" }] }), openQuestion({}),
+], [null, null, null, null, null, null]);
 eq("המשך שיחה: אותו משפט בדפדפן ובשרת", readFileSync("assets/crm-live.js", "utf8").includes(`RESUME_TEXT = '${RESUME_TEXT}'`), true);
 
 // 24.12.2026: ארבע מחמש בקשות היו להוסיף משהו, ובכולן היא סירבה
@@ -202,6 +215,8 @@ for (const f of ["toolListClients", "toolClientMatches", "toolPropertyMatches", 
   const at = agent.indexOf(`async function ${f}(`);
   eq(`${f} כותב למסך`, at > 0 && agent.slice(at, agent.indexOf("\nasync function ", at + 9)).includes("ctx.screen?.push("), true);
 }
+eq("כל הלקוחות: כרטיס שנפתח ב-CRM", ["כל הלקוחות", "הלקוחות"].map((q) => pickCards(liveItems([allClientsCard(SITE)]), q).map((i) => i.url)[0]), [SITE + "/crm?goto=accClients", SITE + "/crm?goto=accClients"]);
+eq("אין נתונים מהלוחות: נאמר רק כשביקשו אותם", [/ביקשו במפורש.*אין לנו כרגע נתונים.*לא ביקשו/.test(String(boardStatusFields("unavailable").board_note)), /unavailable[^+]*(?:לא מזכירים|אל תזכירי)/.test(agent)], [true, false]);
 eq("בלי סוכן/ת ברירת מחדל", src.includes("GABRIELA_LIVE_TEST_AGENT"), false);
 
 // היומן: 47 באיחור ופגישה אחת היום. עד 23.12.2026 הפגישה של היום נחתכה

@@ -18,6 +18,7 @@ import {
   resolveShowcaseRefs,
   screenOutbox,
   showcaseRefsCall,
+  splitShowcasePool,
   showcaseShownLimit,
   stampShownMatches,
   turnOutbound,
@@ -437,3 +438,21 @@ Deno.test("חיתוך היסטוריה מקלף את הסמן לפני החלו�
 function messageHasMark(history: readonly { content?: unknown }[]): boolean {
   return history.some((message) => String(message.content || "").includes("shown-matches"));
 }
+
+// 26.12.2026: נפתח עמוד ריק, ונאמר "הדירה כבר הייתה בעמוד"
+Deno.test("נכס של משרד אחר שלא שותף אינו נכנס לעמוד, ונאמר למה", () => {
+  const found = new Map<string, Record<string, unknown>>([
+    ["own", { title: "שלי", status: "active", agency_id: "a" }],
+    ["shared", { title: "משותף", status: "active", agency_id: "b" }],
+    ["market", { title: "דירה ברייך", status: "active", agency_id: "b" }],
+    ["off", { title: "ישן", status: "sold", agency_id: "a" }],
+  ]);
+  const split = (ids: string[]) => splitShowcasePool(ids, found, new Set(["shared"]), "a");
+  const all = split(["own", "shared", "market", "off", "gone"]);
+  if (all.ids.join() !== "own,shared") fail(all.ids.join());
+  if (!/דירה ברייך\. זה נכס של משרד אחר/.test(all.why) || !/ישן, נכס\. המודעה לא באוויר/.test(all.why)) fail(all.why);
+  if (split(["own"]).why !== "" || split(["market"]).ids.length) fail("חלוקה");
+  const agent = Deno.readTextFileSync(new URL("./agent.ts", import.meta.url));
+  const fn = agent.slice(agent.indexOf("async function toolCreateShowcase"));
+  if (fn.indexOf("if (!pool.ids.length)") > fn.indexOf("agent_showcase_add_properties")) fail("העמוד נפתח לפני הבדיקה");
+});

@@ -226,7 +226,7 @@
   // הטקסט זהה ל-RESUME_TEXT בשרת (speech.ts), והבדיקה משווה ביניהם
   const RESUME_TEXT = 'ממשיכים מאיפה שהפסקנו';
   async function start(resume){
-    const me = call = { resumeId: resume, busy: '', picking: null, files: '', ended: '', typed: new Set(), state: '', stateAt: 0, asks: false, paused: false, taken: false, hides: 0, quietFor: 0, triedAt: 0, over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], asr: 0, sentAt: 0, sdkAt: 0, tracks: [], stream: null, reopening: null, reported: false, meter: null, healing: false, saved: new Set(), heals: 0, healAt: 6, vol: 0, timer: 0, items: '', loading: false, again: false, said: 0, hushed: false, probing: false, opened: '', headers: null };
+    const me = call = { resumeId: resume, busy: '', picking: null, files: '', ended: '', typed: new Set(), state: '', stateAt: 0, asks: false, paused: false, taken: false, hides: 0, quietFor: 0, gated: false, triedAt: 0, over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], asr: 0, sentAt: 0, sdkAt: 0, tracks: [], stream: null, reopening: null, reported: false, meter: null, healing: false, saved: new Set(), heals: 0, healAt: 6, vol: 0, timer: 0, items: '', loading: false, again: false, said: 0, hushed: false, probing: false, opened: '', headers: null };
     $('homeLive').hidden = true;
     $('liveCard').hidden = $('lvEnd').hidden = false;
     $('lvClose').hidden = $('lvMute').hidden = $('lvPlus').hidden = $('lvActs').hidden = true;
@@ -385,6 +385,7 @@
         const p = buf.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
         m.peak = Math.max(m.peak, p);
         m.level = p;
+        if (p > 1e-5 && me.quietFor >= 500 && me.quietFor < 5000 && me.t0 && !me.taken && !me.healing && !me.reopening) gated(me);
         me.quietFor = p > 1e-5 ? 0 : me.quietFor + (me.state === 'speaking' ? 0 : 50);   // פתיחה מחדש כשהיא מדברת הייתה קוטעת אותה
         if (p > .02 && !me.muted && me.state !== 'speaking'){ m.loud += 50; m.quiet = 0; }
         else if ((m.quiet += 50) > 150) m.loud = 0;   // הפסקה בין הברות אינה שקט; נקישות נפרדות אינן דיבור
@@ -463,13 +464,21 @@
       raw = await noteMic(me, 'raw', 1200);
       await reopenMic(me, SPEECH);
     } finally { me.probing = false; }
+    if (again && raw) gated(me);   // הגולמי שומע והמסונן אפס: זה הסינון
     const last = noteMic(me, 'again', 1200);
     return raw !== false || await last !== false;   // הגולמי חי: לא מחכים לבדיקה השלישית
+  }
+  /* סינון הרעשים של הטלפון נותן אפסים מוחלטים בכל שתיקה (26.12.2026: שלוש פעמים בשיחה אחת). מיקרופון
+     כזה חוזר לבד, והפתיחה מחדש היא שהשאירה אותה 4 שניות בלי לשמוע. מזוהה כששתיקה קצרה נגמרת מעצמה. */
+  function gated(me){
+    if (me.gated) return;
+    me.gated = true;
+    note(me, 'gated=1');
   }
   /* למה המיקרופון לא מעביר קול עכשיו. ‏zero: אפסים מוחלטים, כמו שאנדרואיד נותן לדפדפן בזמן שיחת טלפון. */
   function micGone(me){
     const t = me.stream && me.stream.getAudioTracks()[0], m = me.meter;
-    return !t || t.readyState === 'ended' ? 'ended' : t.muted ? 'muted' : m && m.ctx.state !== 'running' ? 'ctx' : me.quietFor >= 5000 ? 'zero' : '';
+    return !t || t.readyState === 'ended' ? 'ended' : t.muted ? 'muted' : m && m.ctx.state !== 'running' ? 'ctx' : me.quietFor >= (me.gated && !document.hidden ? 20000 : 5000) ? 'zero' : '';
   }
   function pause(me, on){
     if (me.paused === on || me.over) return;
