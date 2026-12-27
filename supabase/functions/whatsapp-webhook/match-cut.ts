@@ -64,7 +64,7 @@ export function matchCounts<T>(cut: MatchCut<T>, tool: string, screen?: { others
     total: cut.total,
     total_is_capped: cut.capped || undefined,
     more_note: screen && cut.total
-      ? `לומר ${totalText} מהמאגר${screen.others ? ", ובנפרד שיש גם נכסים של משרדים אחרים או מודעות מהלוחות, לפי מה שחזר" : ""}. הכול כבר על המסך.`
+      ? `לומר ${totalText} מהמאגר${screen.others ? ", ובנפרד שיש גם נכסים של משרדים אחרים או מודעות מהלוחות, לפי מה שחזר" : ""}. ${cut.capped ? `${MATCH_FETCH_CAP} הראשונות` : "כולן"} על המסך (ביקשו מספר מסוים - רק כמה שביקשו).`
       : parts.length ? parts.join(" ") : undefined,
   };
 }

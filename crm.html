@@ -6274,9 +6274,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   @media(max-width:1023.98px){.lv-float .cf-footer{position:static}}   /* השמירה בסוף הטופס, ולא מתחת לכרטיס */
   /* טופס הנכס בנייד מכסה את כל המסך: השיחה היא פס מעליו, אחרת המיקרופון פתוח בלי "סיום" */
   @media(max-width:1023px){
-    html.pf-sheet-open body>.lv-card{z-index:251;inset:0 0 auto;border-width:0 0 1px;border-radius:0;box-shadow:none;padding-top:var(--sa-top,0px)}
-    html.pf-sheet-open body>.lv-card :is(.lv-box,.lv-plus,.lv-note,#lvAdd){display:none}
-    html.pf-sheet-open body>.lv-card:not([data-state=over]) .lv-row{height:64px;overflow:hidden}
+    html.pf-sheet-open:not(.lv-full) body>.lv-card{z-index:251;inset:0 0 auto;border-width:0 0 1px;border-radius:0;box-shadow:none;padding-top:var(--sa-top,0px)}
+    html.pf-sheet-open:not(.lv-full) body>.lv-card :is(.lv-box,.lv-plus,.lv-note,#lvAdd){display:none}
+    html.pf-sheet-open:not(.lv-full) body>.lv-card:not([data-state=over]) .lv-row{height:64px;overflow:hidden}
     html.pf-sheet-open.lv-float #addPropertyForm{top:calc(65px + var(--sa-top,0px));padding-top:0}
   }
   @media(min-width:1024px){

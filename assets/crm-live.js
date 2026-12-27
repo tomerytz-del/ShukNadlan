@@ -131,7 +131,10 @@
     if (on){
       $('lvBox').open = true;
       try { if (!(history.state && history.state.liveFull)) history.pushState({ liveFull: true }, ''); } catch(_){}
-    } else redock();
+    } else {
+      redock();
+      if ($('liveCard').parentNode === document.body) $('lvBox').open = SIDE_NAV_MQ.matches;   // צף מעל המסך שנפתח: בלי הרשימה
+    }
   }
   function dock(home){
     const c = $('liveCard'), slot = $('homeLiveSlot');
@@ -867,7 +870,13 @@
     else { call.triedAt = 0; tick(call); }   // חזרו: לא מחכים לשנייה הבאה
   });
   // ‏capture: טופס או תמונה שפתוחים מתחת לא נסגרים באותו "חזור"
-  window.addEventListener('popstate', e => { if (full){ e.stopImmediatePropagation(); expand(false); } }, true);
+  window.addEventListener('popstate', e => {
+    if (!full) return;
+    e.stopImmediatePropagation();
+    // טופס שסיים להישמר מתחת הוציא רשומה אחת, וזו הייתה שלנו: שלו הופכת לשלנו, והשיחה נשארת
+    if (e.state && e.state.pfSheet && !pfHistoryEntry) history.replaceState({ liveFull: true }, '');
+    else expand(false);
+  }, true);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && full) expand(false); });
   SIDE_NAV_MQ.addEventListener('change', () => { if (SIDE_NAV_MQ.matches) expand(false); });
   window.addEventListener('pagehide', () => { if (active()) finish('page_closed'); });

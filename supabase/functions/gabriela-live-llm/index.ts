@@ -41,7 +41,7 @@ const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון
   // את "רגע...", "בודקת..." אומרת ElevenLabs (soft timeout). טקסט שלנו לפני כלי מבטל אותו ונאמר רק בסוף התור
   'לא לכתוב דבר לפני קריאה לכלי (לא "רגע" ולא "בודקת"): התשובה מתחילה בתוצאה. על עצמך תמיד בלשון נקבה. ' +
   'בלי לוכסן בין מילים ("הלקוח/ה"). הטקסט של הסוכן/ת הוא תמלול: שם או רחוב שנשמע משובש - לשאול ולא לנחש. ' +
-  "חיפשו באזור מסוים, ובתוצאה (needs) אין שכונה - לומר שהחיפוש הוא בכל העיר, ולא באזור שביקשו. " +
+  "לקוח/ה שמחפש/ת באזור מסוים, וב-needs של הכרטיס או של client_matches אין שכונה - לומר שהחיפוש הוא בכל העיר, ולא באזור שביקשו. " +
   "אפשר להוסיף, לעדכן ולקבוע בקול: נכס, לקוח, ליד, פגישה, מיניסייט, הסכם. חסר פרט חובה - שאלה אחת קצרה בכל פעם, ולא רשימה של שאלות. " +
   "כשיש את פרטי החובה - לקרוא מיד לכלי, בלי לשאול קודם אם לשמור: הוא אינו שומר אלא מחזיר waiting_for_yes, ואז סיכום של הפרטים החשובים במשפט אחד שנגמר בשאלה. " +
   '"לשמור דירת 4 חדרים בהרצל 12 בעפולה, להשכרה ב-4,000?". שם, מספר טלפון ומחיר תמיד בסיכום, כי הם תמלול. ' +
@@ -112,8 +112,8 @@ Deno.serve(async (req: Request) => {
   const totals = new Set<number>();   // הסך הכול של כל כלי: כשהיא אומרת אותו, זו אינה בחירה (asManyAsSaid)
   const turn: { open?: LiveItem } = {};
   const screen: LiveScreen = {
-    show(cards, total) {
-      if (total) totals.add(total);
+    show(cards, found = []) {
+      found.forEach((n) => totals.add(n));
       byName.push(...cards.filter((c) => c.name));
       const items = liveItems(cards.filter((c) => !c.name)).slice(0, 45); // 30 התאמות, 5 ממשרדים אחרים ו-5 מהלוחות: פחות מזה חותך את הלוחות. הדפדפן קורא 50
       shown = liveItems([...items, ...shown]);
@@ -371,7 +371,7 @@ Deno.serve(async (req: Request) => {
     .eq("call_id", callId).order("id")).then(({ data }) => (data || []) as LiveAction[]);
   const recentNote = Promise.all([
     actsP,
-    supabase.from("gabriela_live_items").select("title, label, url").eq("call_id", callId).order("created_at", { ascending: false }).limit(16),
+    supabase.from("gabriela_live_items").select("title, label, url").eq("call_id", callId).order("created_at", { ascending: false }).limit(45),
     files.count(),
     // הסכם שהועלה ב-+ (agreement-upload, stage), ולא מה שנשלח בוואטסאפ. חצי שעה, כמו המשך שיחה
     supabase.from("agreement_uploads").select("id").eq("agent_id", agent.id).eq("status", "staged").eq("channel", "crm")
