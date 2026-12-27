@@ -6,7 +6,9 @@
 --    (הפונקציה שלפני הפריסה) ממשיכה לעבוד בזכות ברירת המחדל.
 -- 2. התראת התבניות נכתבה כ-system, שנאסף לתקציר היומי בלי הפירוט. ops_alert יוצא
 --    בהודעה משלו, למנהל/ת הפלטפורמה בלבד. שאר הגוף הוא של 20280611090000.
--- docs/notifications-center.md, docs/whatsapp-setup.md.
+-- 3. מעכשיו דחיית 131049 של תקציר נרשמת, ועוצרת תבניות לסוכן/ת ל-72 שעות כמו כל תבנית
+--    אחרת. לכן גם התקציר עצמו מכבד את העצירה ונשאר בפעמון (הגוף הוא של 20271205140000).
+-- docs/whatsapp-setup.md.
 
 drop function if exists public.notif_cadence_digest_finish(uuid, text, text, uuid[], text);
 
@@ -158,3 +160,86 @@ end;
 $$;
 revoke all on function public.wa_template_check_apply(jsonb) from public, anon, authenticated;
 grant execute on function public.wa_template_check_apply(jsonb) to service_role;
+
+create or replace function public.lead_wa_digest_cap_allows(
+  p_agent uuid,
+  p_except uuid default null
+)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_count int := 0;
+  v_last timestamptz;
+  v_hours numeric;
+  v_daily int := 1;
+  v_hard int := 2;
+  v_gap numeric := 8;
+begin
+  -- Meta הגבילה תבניות לסוכן/ת הזה/ו: אותה עצירה של notification_push_due_agents.
+  -- בלעדיה התקציר היה ממשיך כתבנית, נדחה, ומחדש את העצירה כל יום.
+  if coalesce((select value::int from public.pricing_config where key = 'notif_stop_131049'), 0) = 1
+     and exists (
+       select 1
+         from public.notification_push_log l
+        where l.agent_id = p_agent
+          and l.created_at > now() - make_interval(hours => greatest(1, least(
+                coalesce((select value::int from public.pricing_config
+                           where key = 'notif_131049_hold_hours'), 72), 24 * 30)))
+          and public.notification_log_hit_131049(l.last_error, l.delivery_detail)
+     )
+  then
+    return false;
+  end if;
+
+  -- החריץ השמור כבר אושר ב-whatsapp_template_cap_allow. בלי זה השליחה
+  -- מסרבת, רושמת template_cap, וה-claim חוזר כל 5 דקות באותו חלון.
+  if p_except is not null
+     and exists (
+       select 1
+         from public.notification_push_log l
+        where l.id = p_except
+          and l.agent_id = p_agent
+          and 'template_cap_digest_reserved' = any(coalesce(l.types, '{}'::text[]))
+     )
+     and public.whatsapp_template_cap_digest_allow_reserved(p_agent, p_except)
+  then
+    return true;
+  end if;
+
+  if to_regprocedure('public.whatsapp_template_cap_usage(uuid,uuid)') is not null then
+    execute 'select n, last_at from public.whatsapp_template_cap_usage($1, $2)'
+      into v_count, v_last
+      using p_agent, p_except;
+  else
+    select count(*)::int, max(l.created_at)
+      into v_count, v_last
+      from public.notification_push_log l
+     where l.agent_id = p_agent
+       and l.id is distinct from p_except
+       and l.created_at > now() - interval '2 days'
+       and l.channel_mode = 'template'
+       and l.whatsapp_status in ('sent', 'pending')
+       and (l.created_at at time zone 'Asia/Jerusalem')::date
+           = (now() at time zone 'Asia/Jerusalem')::date;
+  end if;
+  if v_last is not null then
+    v_hours := extract(epoch from (now() - v_last)) / 3600.0;
+  end if;
+  if to_regprocedure('public.whatsapp_template_cap_decide(integer,numeric,boolean,integer,integer,numeric)') is not null then
+    return public.whatsapp_template_cap_decide(v_count, v_hours, false, v_daily, v_hard, v_gap);
+  end if;
+  if coalesce(v_count, 0) < v_daily then
+    return true;
+  end if;
+  if coalesce(v_count, 0) >= v_hard then
+    return false;
+  end if;
+  return v_hours is not null and v_hours >= v_gap;
+end;
+$$;
+revoke all on function public.lead_wa_digest_cap_allows(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.lead_wa_digest_cap_allows(uuid, uuid) to service_role;

@@ -1,5 +1,5 @@
 // סגירת משבצת התקציר ורישום ההודעה ביומן, עם מזהה ההודעה של Meta: לפיו
-// record_whatsapp_status רושמת אם התקציר נמסר. docs/notifications-center.md.
+// record_whatsapp_status רושמת אם התקציר נמסר. docs/whatsapp-setup.md.
 
 type Rpc = { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ error: { code?: string; message?: string } | null }> };
 

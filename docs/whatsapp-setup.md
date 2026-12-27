@@ -1761,7 +1761,7 @@ WHATSAPP_TXN_UTILITY_TEMPLATE=agent_txn_action
 | --- | --- |
 | מזהה ההודעה (‏wamid) | `notification_push_log.wa_message_id`, נכתב אחרי שליחה מוצלחת |
 | מה Meta דיווחה אחר כך | `delivery_status` (‏sent / delivered / read / failed), `delivery_detail` ("קוד · כותרת · הודעה"), `delivery_at` - נכתבים ב-`record_whatsapp_status` |
-| התקצירים (`lead_digest`) | מ-`20280617090000` גם הם: ‏`digest-finish.ts` מעבירה את המזהה ל-`notif_cadence_digest_finish`. שורת תקציר ישנה בלי מזהה = לא ידוע אם נמסרה |
+| התקצירים (`lead_digest`) | מ-`20280617090000` גם הם: ‏`digest-finish.ts` מעבירה את המזהה ל-`notif_cadence_digest_finish`. שורת תקציר ישנה בלי מזהה = לא ידוע אם נמסרה. תקציר שנדחה ב-131049 נכנס לאותה עצירה של 72 שעות, והתקציר הבא נשאר בפעמון (`lead_wa_digest_cap_allows`) |
 | מי חסם/ה | ממצא `wa_marketing_blocked` בפאנל "בריאות המערכת", עם השמות: הדיווח האחרון על תבנית ב-30 ימים הוא `failed` עם 131050. מסירה מאוחרת יותר מוציאה מהרשימה |
 | כמה לא הגיע | ממצא `wa_template_undelivered` מ-15% כישלון בשבוע (מ-20 דיווחים) |
 
