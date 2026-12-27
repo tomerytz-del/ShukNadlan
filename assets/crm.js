@@ -18055,6 +18055,19 @@ let propertyExclusivities = {};
 // property_id → הלקוחות שלי שהנכס התאים להם (‏client_match_alerts, בלי
 // מה שנדחה, ורק לקוח/ה פעיל/ה), מהציון הגבוה לנמוך
 let propertyMatchedClients = {};
+function propertyMatchRows(ids){
+  return sb.from('client_match_alerts').select('property_id, client_id, score, agent_clients(full_name, status)')
+    .in('property_id', ids).neq('status', 'dismissed');
+}
+/* לקוח/ה שעבר/ה להמתנה, חזר/ה לפעילות, נסגר/ה או נמחק/ה: התגית והסינון ב"הנכסים שלי" בלי טעינה של כל הנכסים */
+async function refreshPropertyMatches(){
+  const ids = propAllRows().map(p => p.id);
+  if (!ids.length) return;
+  const { data, error } = await propertyMatchRows(ids);
+  if (error) return;
+  propertyMatchedClients = groupMatchedClients(data);
+  renderProperties();
+}
 /* שורות client_match_alerts → property_id → [{id,name,score}], מהציון הגבוה לנמוך. הכלל האחד ל"הנכסים שלי" ולנכסים
    ששותפו איתי (crm-properties.js): רק לקוח/ה פעיל/ה - סגור/ה או בהמתנה אינו/ה מחפש/ת עכשיו (הסקיל client-matching) */
 function groupMatchedClients(rows){
@@ -18955,8 +18968,7 @@ async function loadProperties(agentId, opts){
     sb.from('property_exclusivities').select('property_id, ends_on')
       .in('property_id', propertyIds).is('released_at', null)
       .gte('ends_on', localIsoDate(new Date())),
-    sb.from('client_match_alerts').select('property_id, client_id, score, agent_clients(full_name, status)')
-      .in('property_id', propertyIds).neq('status', 'dismissed'),
+    propertyMatchRows(propertyIds),
     // ההיצע בלוחות, קריאה אחת לכל הרשימה. לפני המיגרציה הפונקציה אינה
     // קיימת: שגיאה משאירה את התגית בחוץ, כמו שאר הקריאות כאן.
     sb.rpc('properties_board_supply', { p_ids: loadedRows.filter(p => p.status === 'active').map(p => p.id).slice(0, 500) })
@@ -26970,6 +26982,8 @@ async function loadClients(opts){
   clientRows = data || [];
   // לקוח/ה שנמחק/ה, נסגר/ה או שינה/תה שם - גם בתגיות של הנכסים ששותפו איתי
   refreshSharedExtras();
+  // בכניסה (opts.topsP) loadProperties כבר טענה אותן
+  if (!(opts && opts.topsP)) refreshPropertyMatches();
   // לקוחות שנמסרו בהפנייה - שמות המוסר/ת והמטפל/ת לשורת ההפנייה בכרטיס
   if (typeof officePreloadNames === 'function') await officePreloadNames(clientRows);
 
