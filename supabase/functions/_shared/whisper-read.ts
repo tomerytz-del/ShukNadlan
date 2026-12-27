@@ -85,6 +85,27 @@ export function isTranscriptLoop(text: string): boolean {
   return false;
 }
 
+/**
+ * רצף של ארבע מילים מהפרומפט **שחזר** בטקסט, ומכסה לפחות חצי ממנו: משפט שחזר פעמיים בלבד, או לולאה עם מעט
+ * ג'יבריש בסוף, ש-isTranscriptLoop לא תופסת. החזרה היא תנאי, כי "קומה, מעלית, חניה, ממ״ד" נאמר גם בשיחה
+ * אמיתית; והסף של חצי משאיר שיחה שהפרומפט השתרבב לקטע שקט בה.
+ */
+export function isHintEcho(text: string, hint: string): boolean {
+  const words = (s: string) => squash(s).replace(/[^\p{L}\p{N} ]/gu, "").split(" ").filter(Boolean);
+  const w = words(text);
+  const h = ` ${words(hint).join(" ")} `;
+  const at = new Map<string, number[]>();
+  for (let i = 0; i + 4 <= w.length; i++) {
+    const run = w.slice(i, i + 4).join(" ");
+    if (h.includes(` ${run} `)) at.set(run, [...(at.get(run) || []), i]);
+  }
+  const covered = new Set<number>();
+  for (const starts of at.values()) {
+    if (starts.length > 1) for (const i of starts) for (let j = i; j < i + 4; j++) covered.add(j);
+  }
+  return covered.size > 0 && covered.size * 2 >= w.length;
+}
+
 /** טקסט מ-verbose_json. segments גוברים כשהשדה text ריק. פרומפט שהוחזר כמו שהוא אינו תמלול. */
 export function readWhisperBody(out: unknown, hint: string): WhisperRead {
   const o = out && typeof out === "object" ? out as Record<string, unknown> : {};
@@ -97,7 +118,7 @@ export function readWhisperBody(out: unknown, hint: string): WhisperRead {
   const probs = segments.map((s) => Number(s.no_speech_prob)).filter((n) => Number.isFinite(n));
   const noSpeech = probs.length ? Math.max(...probs) : 0;
   const loop = isTranscriptLoop(text);
-  const echoed = !!hint && !!text && (loop || sameWords(text, hint));
+  const echoed = !!hint && !!text && (loop || sameWords(text, hint) || isHintEcho(text, hint));
   const letters = lettersOf(echoed || loop ? "" : text);
   if (!letters || letters.length < 2 || echoed) {
     return {
