@@ -1428,8 +1428,8 @@ const TOOLS: Anthropic.Tool[] = [
   {
     name: "bump_properties",
     description:
-      "מקפיץ נכסים של הסוכן/ת לראש תוצאות החיפוש באתר. חינם, פעם ב-24 שעות לכל נכס, אותה " +
-      "הקפצה של הכפתור בכרטיס הנכס. כמה נכסים = כל המזהים בקריאה אחת. זה לא קידום בתשלום.",
+      "מקפיץ נכסים של הסוכן/ת לראש תוצאות החיפוש באתר. חינם, פעם ב-24 שעות לכל נכס, ועד 5 ביום " +
+      "לסוכן/ת, אותה הקפצה של הכפתור בכרטיס הנכס. כמה נכסים = כל המזהים בקריאה אחת. זה לא קידום בתשלום.",
     input_schema: {
       type: "object",
       properties: {
@@ -5495,20 +5495,44 @@ async function toolUnshareProperty(ctx: ToolContext, input: Record<string, unkno
 
 /**
  * הקפצה חינמית. ‏`bump_property_for_agent` הוא המנוע של הכפתור ב-CRM, ולכן מגבלת 24 השעות
- * משותפת לשניהם. נכס שאינו באוויר נעצר כאן: הקפצה שלו הייתה שורפת את היום בלי שאיש יראה.
+ * והתקרה היומית (‏`bump_daily_cap`) משותפות לשניהם. נכס שאינו באוויר נעצר כאן: הקפצה שלו הייתה
+ * שורפת את היום בלי שאיש יראה. ביקשו יותר ממה שנשאר היום - לא מקפיצים כלום ושואלים אילו:
+ * הסדר של המזהים הוא של המודל, ולא בחירה של הסוכן/ת.
  */
 async function toolBumpProperties(ctx: ToolContext, input: Record<string, unknown>) {
   const ids = Array.isArray(input.property_ids) ? [...new Set(input.property_ids.map(String).filter(Boolean))] : [];
   if (!ids.length) return { ok: false, error: "חסר property_ids." };
-  if (ids.length > MAX_BUMP) return { ok: false, error: `עד ${MAX_BUMP} נכסים בקריאה אחת. שלחי את השאר בקריאה נוספת.` };
+  // בלי "שלחי את השאר בקריאה נוספת": הקריאה השנייה, הקטנה, הייתה עוברת את התקרה היומית
+  // ומקפיצה נכסים שהמודל בחר ולא הסוכן/ת
+  if (ids.length > MAX_BUMP) {
+    return { ok: false, bumped: 0, error: "זה הרבה מעל התקרה היומית להקפצות. עוד לא הוקפץ אף נכס. שאלי אילו נכסים להקפיץ." };
+  }
 
   const { data, error } = await ctx.supabase
     .from("properties")
-    .select("id, title, status")
+    .select("id, title, status, last_free_bump_at")
     .in("id", ids)
     .eq("agent_id", ctx.agent.id);
   if (error) return { ok: false, error: error.message };
   const own = new Map((data || []).map((p) => [String(p.id), p]));
+
+  const dayAgo = Date.now() - 86_400_000;
+  const ready = (data || []).filter((p) =>
+    p.status === "active" && !(p.last_free_bump_at && Date.parse(p.last_free_bump_at) >= dayAgo)
+  ).length;
+  // כשל בקריאה אינו חוסם: התקרה עצמה נאכפת במסד
+  const { data: quota } = await ctx.supabase.rpc("bump_quota_for_agent", { p_agent_id: ctx.agent.id });
+  if (quota && ready > quota.remaining) {
+    return {
+      ok: false,
+      bumped: 0,
+      cap: quota.cap,
+      remaining_today: quota.remaining,
+      error: quota.remaining
+        ? `אפשר להקפיץ עד ${quota.cap} נכסים ביום, ונשארו היום ${quota.remaining}. עוד לא הוקפץ אף נכס. שאלי אילו נכסים להקפיץ.`
+        : `כבר הוקפצו היום ${quota.cap} נכסים, וזו התקרה היומית. אפשר שוב מחר.`,
+    };
+  }
 
   const results = await Promise.all(ids.map(async (id) => {
     const p = own.get(id);
@@ -5524,6 +5548,9 @@ async function toolBumpProperties(ctx: ToolContext, input: Record<string, unknow
     if (res?.error === "cooldown_active") {
       return skip("כבר הוקפץ ב-24 השעות האחרונות.", { again_from: ilWhen(res.next_at) });
     }
+    if (res?.error === "daily_cap_reached") {
+      return skip(`התקרה היומית, ${res.cap} הקפצות, נוצלה. אפשר שוב מחר.`);
+    }
     if (res?.error) return skip(rpcError(res.error).error);
     return { ...row, bumped: true };
   }));
@@ -5534,6 +5561,7 @@ async function toolBumpProperties(ctx: ToolContext, input: Record<string, unknow
     ok: bumped > 0,
     ...(ids.length === 1 ? { property_id: ids[0] } : {}),
     bumped,
+    ...(quota ? { remaining_today: Math.max(quota.remaining - bumped, 0) } : {}),
     results,
     ...(bumped ? {} : { error: "אף נכס לא הוקפץ. הסיבה לכל נכס ב-results." }),
   };
@@ -12721,7 +12749,8 @@ const SYSTEM_STATIC: string = (() => {
     "- \"כמה צפיות\" / \"למה אין פניות\" = property_performance. אם יש מעט צפיות והנכס " +
       "בלי תמונות או בלי קידום - זו התשובה, ואמור/אמרי אותה.",
     "- \"תקפיצי את הנכס\" / \"תעלי אותו לראש\" / \"תקפיצי את כל הנכסים שלי\" = bump_properties, בלי לשאול אם לאשר: " +
-      "ההקפצה חינם. לכמה נכסים - list_properties ואז כל המזהים הפעילים בקריאה אחת. נכס שהוקפץ ביממה האחרונה: " +
+      "ההקפצה חינם, עד 5 נכסים ביום. לכמה נכסים - list_properties ואז כל המזהים הפעילים בקריאה אחת, והכלי " +
+      "אומר אם צריך לשאול אילו. נכס שהוקפץ ביממה האחרונה: " +
       "אמור/אמרי ממתי אפשר שוב (again_from). \"קידום\" הוא דבר אחר, בתשלום, ונעשה רק מכרטיס הנכס ב-CRM.",
     "",
     "שת\"פ בין משרדים:",
