@@ -129,6 +129,15 @@ body.land-page .silo-zone-badge {
   font-size: 12px;
   font-weight: 800;
 }
+body.land-page .land-parent {
+  margin: 14px 0 0;
+  font-size: 15px;
+  line-height: 1.45;
+}
+body.land-page .land-parent a {
+  color: #0e2a6b;
+  font-weight: 800;
+}
 body.land-page .land-related-search { margin: 18px 0; }
 body.land-page .land-guides { margin: 18px 0; }
 body.land-page .land-guides a { color: #0e2a6b; font-weight: 700; }
