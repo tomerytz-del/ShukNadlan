@@ -2527,6 +2527,8 @@ interface ToolContext {
   conv: ConversationState;
   /** הודעות כפתורים שיוצאות אחרי התשובה (‏index.ts). חסר בתור שאינו מוואטסאפ. */
   outbox?: OutboxItem[];
+  /** נכסים ש-property_link כבר הכין להם כפתורים בתור הזה (MAX_LINKS_PER_TURN). */
+  linkedProperties?: Set<string>;
   /** מה שהסוכן/ת כתב/ה בתור הזה (link-guard.ts): קישור פגישה לכרטיס נבדק מולו. */
   userText?: string;
   /** מה שהכלי הנוכחי מציג על המסך. ראו `screen` ב-runAgentTurn. */
@@ -3101,7 +3103,7 @@ async function activeAtStreet(
   const streetKey = normText(street);
   const houseKey = normText(house);
   if (!cityKey || !streetKey || !houseKey) return [];
-  const cols = "id, listing_number, city, street, house_number, floor, unit_label, rooms, deal_type, size_sqm, agency_id, status";
+  const cols = "id, listing_number, city, street, house_number, floor, unit_label, rooms, deal_type, size_sqm, agency_id, agent_id, status";
   const prefix = houseNumberPrefix(house);
   if (!prefix) return [];
   const run = (select: string) => ctx.supabase
@@ -3149,6 +3151,7 @@ async function activeAtStreet(
       deal: p.deal_type == null ? null : String(p.deal_type),
       size: sizeOrNull(p.size_sqm),
       sameOffice: !!ctx.agent.agency_id && String(p.agency_id || "") === ctx.agent.agency_id,
+      mine: String(p.agent_id || "") === ctx.agent.id,
       listing_number: p.listing_number == null ? null : Number(p.listing_number),
     }));
 }
@@ -5126,7 +5129,7 @@ async function toolAttachVideo(ctx: ToolContext, input: Record<string, unknown>)
     return {
       ok: false,
       code: "no_pending_video",
-      error: "אין סרטון שממתין בשיחה. הסוכן/ת שולח/ת את הסרטון כאן (עד דקה), ואז מצרפים. " +
+      error: "אין סרטון שממתין בשיחה. הסוכן/ת שולח/ת את הסרטון כאן (עד דקה וחצי), ואז מצרפים. " +
         "אפשר גם להעלות מה-CRM: " + VIDEO_CRM_WHERE,
       ...modelLink(ctx, crmPropertyLink(propertyId), CRM_EDIT_LABEL, "להעלאת סרטון מה-CRM:", "crm_link"),
     };
@@ -5896,18 +5899,39 @@ async function agreementSignerButtons(
     }
   }
 }
+/** כל נכס הוא שתי הודעות כפתורים. "שלחי לי את כולן" על 20 דירות היה 40 הודעות (13.12.2026). */
+const MAX_LINKS_PER_TURN = 3;
+
 async function toolPropertyLink(ctx: ToolContext, input: Record<string, unknown>) {
   const propertyId = String(input.property_id || "");
+  if (ctx.outbox) {
+    // לפני כל await: כמה קריאות באותו תור רצות יחד
+    const linked = ctx.linkedProperties ??= new Set<string>();
+    if (!linked.has(propertyId) && linked.size >= MAX_LINKS_PER_TURN) {
+      return {
+        ok: false,
+        too_many: true,
+        error: `כבר הוכנו כפתורים ל-${MAX_LINKS_PER_TURN} נכסים בתשובה הזו, ולא נכין עוד. ` +
+          "ללקוח/ה: הציעי עמוד אחד עם כולם (create_showcase) ושאלי לאיזה לקוח/ה. " +
+          "לסוכן/ת עצמו/ה: הרשימה ששלחת כבר פותחת כל נכס, או לבחור עד שלושה. אל תאמרי שיגיעו כפתורים לשאר.",
+      };
+    }
+    linked.add(propertyId);
+  }
   const p = await visibleProperty(
     ctx,
     propertyId,
     "id, agent_id, title, address, city, street, house_number, sales_area, neighborhoods(name,is_planned), price, price_unit, rooms, " +
       "size_sqm, built_size_sqm, deal_type, property_type, status, listing_number",
   );
-  if (!p) return { ok: false, error: "לא נמצא נכס כזה." };
+  if (!p) {
+    ctx.linkedProperties?.delete(propertyId);
+    return { ok: false, error: "לא נמצא נכס כזה." };
+  }
 
   const link = propertyLink(String(p.id));
   if (!link) {
+    ctx.linkedProperties?.delete(propertyId);
     return { ok: false, error: "כתובת האתר אינה מוגדרת בשרת - אין דרך לבנות קישור." };
   }
   const shareLink = forwardPropertyLink(p.status, propertyPublicUrl(SITE_BASE_URL, p.listing_number), link);
@@ -12593,6 +12617,8 @@ const SYSTEM_STATIC: string = (() => {
     "- **איפוס סיסמה** לא נעשה מהצ'אט: אין לך גישה לסיסמה. במסך הכניסה יש \"שכחתי סיסמה\" ששולח קישור למייל: " +
       "שלחי page_link topic home, ואמרי ללחוץ שם על \"שכחתי סיסמה\" (או להיכנס עם Google, בלי סיסמה). " +
       "אם זה לא עוזר - פנייה לתמיכת הפלטפורמה.",
+    "- **רוצה לדבר במקום להקליד:** בוואטסאפ אין שיחת טלפון, אבל יש שיחה קולית חיה איתך ב-CRM: הכפתור \"דברו עם גבריאלה\" " +
+      "(במסלולי PROFESSIONAL ו-Elite, לפי זמינות). הציעי אותה עם page_link topic home, ואמרי שגם הודעה קולית כאן עובדת.",
     "- **כשבאמת אין כלי** (חיבור יומן Google, כיבוי התראות): " +
       "page_link. אם חזר crm_button_sent - כתוב/י את say בלי כתובת, הכפתור נשלח אחרייך. " +
       "בלי כפתור, את say מעתיקים כמו שהוא, משפט אחד והקישור המדויק. בלי \"היכנסו לדשבורד\" ובלי \"דרך ה-CRM\" בלי נתיב. " +
@@ -12684,7 +12710,7 @@ const SYSTEM_STATIC: string = (() => {
       "גם אם נשלח confirm. אל תאמרי שפורסם עד אחרי הבחירה. sold, rented ו-archived לא מחכים לרשימה. " +
       "confirm=true מפרסם לאתר רק כשאין רשימה (מייל) ואחרי אישור מפורש.",
     "- אם create_property או update_property החזירו needs_unit: הכתובת לא נשמרה. " +
-      "אמרי את say כמו שהוא, ואל תמלאי קומה או מספר משרד בעצמך. אחרי התשובה קראי שוב עם floor או unit_label כמו שנאמר. " +
+      "אמרי את say כמו שהוא, ואל תמלאי קומה או מספר משרד בעצמך. אם הסוכן/ת אומר/ת שזו אותה דירה - לא פותחים נוספת, וממשיכים לפי guidance. אחרי התשובה קראי שוב עם floor או unit_label כמו שנאמר. " +
       "אם חזר same_unit: אותה קומה ואותו מספר כבר מפורסמים, ו-force_new לא עוקף את זה. אין למסור טלפון.",
     "- אם create_property החזיר duplicate: אל תיצור/י מודעה נוספת. אמור/אמרי לסוכן/ת " +
       "מה קיים (כתובת, מספר מודעה וסטטוס) ושאל/י בשאלה אחת: להחזיר ולעדכן את הקיימת, " +
@@ -12700,6 +12726,9 @@ const SYSTEM_STATIC: string = (() => {
     "- כשהסוכן/ת אומר/ת למי ההודעה (\"תשלח את זה לרונית\") - מצא/י את הלקוח/ה עם " +
       "list_clients, והעבר/י client_id ל-property_link. אז הכפתור פותח ישר את הצ'אט " +
       "שלו/ה. אם חזר client_phone_missing - אמור/אמרי שאין טלפון בקובץ.",
+    "- **קישור אחד לכמה נכסים, או \"לראות את הכול יחד\"** = create_showcase, לא property_link לכל נכס. " +
+      "העמוד נפתח על שם לקוח/ה. אם הסוכן/ת רוצה לראות קודם - אמרי ששום דבר לא נשלח ללקוח/ה, שיש כפתור תצוגה מקדימה, " +
+      "ושאלי רק לאיזה לקוח/ה. property_link מוגבל לשלושה נכסים בתשובה.",
     "- **הבוט אינו שולח ללקוח/ה.** ההודעה יוצאת מהמספר של הסוכן/ת בלחיצה שלו/ה, " +
       "בדיוק כמו קישור החתימה. אל תבטיח/י ששלחת.",
     "- אם חזר warning - אמור/אמרי אותו. קישור לנכס שאינו active לא נפתח אצל הלקוח/ה.",
@@ -12774,7 +12803,7 @@ const SYSTEM_STATIC: string = (() => {
       "‏attach_video מצרף אותו לנכס שהסוכן/ת אמר/ה. לא נאמר לאיזה נכס - שאל/י, ואל תנחש/י " +
       "לפי הנכס האחרון. ‏video_exists = שאל/י אם להחליף.",
     "- **אל תאמר/י \"לא הגיע סרטון\" לפני attach_video**: הכלי הוא שיודע אם ממתין סרטון.",
-    "- העלאה מה-CRM, כשצריך (סרטון ארוך מדקה, קישור ליוטיוב): " + VIDEO_CRM_WHERE +
+    "- העלאה מה-CRM, כשצריך (סרטון ארוך מדקה וחצי: לקצר קודם; קישור ליוטיוב): " + VIDEO_CRM_WHERE +
       " אל תפנה/י לתמיכה על זה ואל תאמר/י שאולי אי אפשר.",
     "",
     "סרטון שיווקי מהתמונות:",

@@ -19,8 +19,8 @@ import { mp4SecondsFromBytes } from "../_shared/property-video.ts";
 
 /** אותן תקרות של ההעלאה מה-CRM (‏assets/crm.js, ‏VIDEO_MAX_SECONDS). */
 const VIDEO_INTAKE_MAX_BYTES = 50 * 1024 * 1024;
-const VIDEO_INTAKE_MAX_SECONDS = 60;
-/** מרווח קטן: סרטון של "דקה" מהטלפון יוצא לעתים 60.4 שניות. */
+const VIDEO_INTAKE_MAX_SECONDS = 90;
+/** מרווח קטן: סרטון של "דקה וחצי" מהטלפון יוצא לעתים 90.4 שניות. */
 const LENGTH_SLACK_SECONDS = 2;
 /** סרטון שהגיע לפני יותר מזה אינו "הסרטון ששלחתי עכשיו". */
 export const VIDEO_PENDING_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -79,7 +79,7 @@ export function checkVideo(bytes: Uint8Array, mimeType: string): VideoCheck {
     return {
       ok: false,
       code: "too_long",
-      reply: `הסרטון באורך ${Math.round(seconds)} שניות, ובדף הנכס אפשר סרטון של עד דקה אחת. ` +
+      reply: `הסרטון באורך ${Math.round(seconds)} שניות, ובדף הנכס אפשר סרטון של עד דקה וחצי. ` +
         "אפשר לקצר אותו ולשלוח לי שוב, ואצרף אותו למודעה.",
     };
   }

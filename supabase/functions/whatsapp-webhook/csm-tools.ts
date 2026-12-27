@@ -439,12 +439,13 @@ export const CSM_TOOLS: Anthropic.Tool[] = [
       "מאגר הטלפונים הגולמי - מספרים שהיא רוצה לפנות אליהם ועוד אינם מתעניינים. action: " +
       "search (query: שם, טלפון, משרד, עיר, מקור או מילה מההערות; status ו-city לסינון; total הוא המספר המלא גם כשמוחזרות פחות שורות - limit עד 100), add (phone, name, office, city, source - מאיפה הגיע המספר, חובה), " +
       "queue (למי להתקשר עכשיו), outcome (id + outcome: no_answer / busy / callback עם date ו-time / interested / not_relevant / " +
-      "wrong_number / do_not_contact; note לא חובה), promote (id - העברה לצנרת כמתעניין/ת), suppress (phone - רשימת \"לא לפנות\"). " +
+      "wrong_number / do_not_contact; note לא חובה), edit_note (id + note: הנוסח המלא של ההערות אחרי התיקון; note ריק מוחק את כולן. " +
+      "קודם search, ולשמור את שאר השורות כמו שהן. הסטטוס לא משתנה), promote (id - העברה לצנרת כמתעניין/ת), suppress (phone - רשימת \"לא לפנות\"). " +
       "do_not_contact ו-suppress רק כשהיא אמרה במפורש שהאדם ביקש לא לפנות אליו.",
     input_schema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["search", "add", "queue", "outcome", "promote", "suppress"] },
+        action: { type: "string", enum: ["search", "add", "queue", "outcome", "edit_note", "promote", "suppress"] },
         query: { type: "string" },
         limit: { type: "integer", description: "עם search, ברירת מחדל 20" },
         status: { type: "string", enum: ["new", "no_answer", "callback", "not_relevant", "wrong_number", "do_not_contact", "promoted"] },
@@ -490,7 +491,7 @@ export const CSM_TOOLS: Anthropic.Tool[] = [
     name: "csm_day_report",
     description:
       "מה היא עשתה ביום אחד: כל שיחות הטלפון (גם שלא נענו, עם ספירה לפי תוצאה), כל מי שעודכן במאגר הטלפונים באותו יום עם ההערה של היום, " +
-      "פגישות והערות על סוכנים. לשאלות \"מה עשיתי היום\", \"למי התקשרתי\", \"מי לא ענה\", \"סיכום יום\". date - YYYY-MM-DD, ברירת מחדל היום.",
+      "פגישות והערות על סוכנים. time הוא שעת העדכון, ומכל הערים יחד. לשאלות \"מה עשיתי היום\", \"מה עודכן היום במאגר\", \"למי התקשרתי\", \"מי לא ענה\", \"סיכום יום\". date - YYYY-MM-DD, ברירת מחדל היום.",
     input_schema: { type: "object", properties: { date: { type: "string" } } },
   },
 ];
@@ -836,7 +837,11 @@ export async function runCsmTool(
       if (error) return dbFail("raw search", error);
       const rows = ((data as Row[] | null) ?? []).map(view);
       // רשימה ארוכה: סוף ההערות (החדשות למטה), אחרת התוצאה נחתכת באמצע JSON לפני המודל
-      if (rows.length > 20) for (const r of rows) r.notes = r.notes ? String(r.notes).slice(-200) : null;
+      if (rows.length > 20) for (const r of rows) {
+        const all = String(r.notes ?? "");
+        // ‏notes_cut: מה שמוצג אינו הכול, ו-edit_note עליו היה מוחק את ההתחלה
+        if (all.length > 200) Object.assign(r, { notes: all.slice(-200), notes_cut: true });
+      }
       return { ok: true, total: count ?? null, rows };
     }
     if (act === "add") {
@@ -849,6 +854,15 @@ export async function runCsmTool(
       const at = input.outcome === "callback" ? ilLocalToIso(input.date, input.time || "10:00") : null;
       if (input.outcome === "callback" && !at) return { ok: false, error: "צריך תאריך (ושעה) לחזרה." };
       return await rpc("csm_raw_outcome", { p_id: input.id, p_outcome: input.outcome ?? null, p_at: at, p_note: input.note ?? null });
+    }
+    if (act === "edit_note") {
+      if (!isId(input.id)) return { ok: false, error: "איזה מספר? קודם search." };
+      if (typeof input.note !== "string") return { ok: false, error: "מה צריך להישאר בהערות? note ריק מוחק את כולן." };
+      const note = input.note.trim();
+      if (note.length > 2000) return { ok: false, error: "ההערות ארוכות מדי (עד 2,000 תווים)." };
+      const r = await rpc("csm_raw_save", { p_id: input.id, p_phone: null, p_name: null, p_office: null, p_city: null, p_email: null,
+        p_notes: note, p_source: null });
+      return r.ok ? { ok: true, notes: note || null } : r;
     }
     if (act === "promote") {
       if (!isId(input.id)) return { ok: false, error: "איזה מספר? קודם search." };
@@ -964,6 +978,8 @@ export async function runCsmTool(
     const rawRows = ofDay.map(({ r, day }) => ({
       name: r.name, phone: localDigits(r.phone_e164), office: r.office, city: r.city, status: RAW_STATUS_HE[String(r.status)] || r.status,
       attempts: r.attempts, next: r.next_action_at ? ilWhen(r.next_action_at) : null,
+      // השעה של העדכון האחרון; עודכן/ה שוב ביום אחר - אין שעה ליום הזה
+      time: ilDate(new Date(String(r.last_contact_at)).getTime()) === date ? ilTime(new Date(String(r.last_contact_at)).getTime()) : null,
       today_note: day.join(" | ") || null,
     }));
     return {

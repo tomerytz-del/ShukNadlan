@@ -24,6 +24,8 @@ export interface ListedUnit extends UnitAddress {
   listing_number?: number | null;
   /** false = משרד אחר. חסר = אותו משרד (הקוראים הישנים). */
   sameOffice?: boolean;
+  /** המודעה של הסוכן/ת עצמו/ה. של עמית/ה מהמשרד אי אפשר לעדכן מכאן (ownedProperty). */
+  mine?: boolean;
 }
 
 export type ShareStop =
@@ -65,6 +67,28 @@ export type ShareStop =
 /** המשפט שהסוכן/ת שומע/ת כשחסר מספר. בלי טלפון ובלי כתובת אתר. */
 export const UNIT_ASK_SAY =
   "בכתובת הזו כבר יש מודעה. כדי לשמור משרד אחר באותו בניין צריך מספר קומה או מספר משרד. מה המספר?";
+
+/**
+ * דירה (לא מסחרי) מול מודעה ידועה של אותו משרד: קודם שואלים אם זו אותה דירה.
+ * הנוסח הכללי ביקש "מספר משרד" על דירה, ולא אמר שהמודעה כבר קיימת אצל המשרד.
+ */
+export function sameHomeAskSay(listing: number, floor: number | null, mine = true): string {
+  const where = mine ? "אצלך" : "אצל עמית/ה מהמשרד שלך";
+  return floor === null
+    ? `כבר יש ${where} מודעה לדירה כזו בכתובת הזו (מספר ${listing}). זו אותה דירה? אם זו דירה אחרת בבניין, באיזו קומה היא או מה מספר הדירה?`
+    : `כבר יש ${where} מודעה לדירה כזו בכתובת הזו (מספר ${listing}), באותה קומה. זו אותה דירה? אם זו דירה אחרת, מה מספר הדירה?`;
+}
+
+export const SAME_HOME_GUIDANCE =
+  "הכתובת לא נשמרה. אמרי את say כמו שהוא ואל תנחשי מספר. אם זו אותה דירה: אל תפתחי מודעה נוספת, מעדכנים את המודעה הקיימת לפי listing_number, " +
+  "ותמונות שנשלחו שייכות אליה. אם נפתחה בדרך טיוטה כפולה - אמרי זאת ושאלי אם להעביר אותה לארכיון. " +
+  "אם זו דירה אחרת: קראי שוב לאותו כלי עם floor או unit_label כמו שנאמר. אין למסור טלפון ואין לכתוב כתובת אתר.";
+
+/** אותה דירה אצל עמית/ה: אין מה לעדכן מכאן, ו-update_property היה עונה "לא נמצא". */
+export const SAME_HOME_COLLEAGUE_GUIDANCE =
+  "הכתובת לא נשמרה. אמרי את say כמו שהוא ואל תנחשי מספר. אם זו אותה דירה: היא כבר מפורסמת במשרד, אין לפתוח מודעה נוספת, " +
+  "ואי אפשר לעדכן אותה או לצרף לה תמונות מכאן - זה אצל מי שפרסם/ה אותה או אצל מנהל/ת המשרד. " +
+  "אם זו דירה אחרת: קראי שוב לאותו כלי עם floor או unit_label כמו שנאמר. אין למסור טלפון ואין לכתוב כתובת אתר.";
 
 export const UNIT_ASK_GUIDANCE =
   "הכתובת לא נשמרה. אמרי את say כמו שהוא. אל תנחשי מספר ואל תמלאי 1 או כל ברירת מחדל. " +
@@ -264,14 +288,20 @@ export function shareStop(incoming: UnitAddress, existing: ListedUnit[]): ShareS
   const kind = sharedBuildingDecision(incoming, existing);
   if (kind === "allow") return null;
   if (kind === "ask") {
-    const hit = existing.find((row) => dedupeKeyCollides(incoming, row));
+    // ‏"ask" נקבע לפי מודעות המשרד בלבד, ולכן גם המספר שנאמר הוא שלהן ולא של משרד אחר
+    const hits = existing.filter((row) => row.sameOffice !== false && dedupeKeyCollides(incoming, row));
+    const hit = hits.find((row) => row.mine) ?? hits[0];
+    const mine = hit?.mine !== false;
+    const listing = listingOf(hit);
+    const home = incoming.commercial === false && listing !== null;
+    const say = home ? sameHomeAskSay(listing, floorOrNull(incoming.floor), mine) : UNIT_ASK_SAY;
     return {
       ok: false,
       needs_unit: true,
-      error: UNIT_ASK_SAY,
-      say: UNIT_ASK_SAY,
-      guidance: UNIT_ASK_GUIDANCE,
-      listing_number: listingOf(hit || existing[0]),
+      error: say,
+      say,
+      guidance: home ? (mine ? SAME_HOME_GUIDANCE : SAME_HOME_COLLEAGUE_GUIDANCE) : UNIT_ASK_GUIDANCE,
+      listing_number: listing,
     };
   }
   if (kind === "ask_owner" || kind === "ask_unit_owner") {

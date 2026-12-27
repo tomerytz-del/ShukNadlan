@@ -168,7 +168,7 @@ export function planPhotoTransfer(
   positions: readonly number[],
   mode: "move" | "copy",
   place: "end" | "cover",
-  maxImages = 8,
+  maxImages = 10,
 ): { ok: true; source: string[]; added: string[]; target: string[]; room: number }
   | { ok: false; error: string; room?: number } {
   const planned = planPhotoMove([...source], [...target], [...positions]);

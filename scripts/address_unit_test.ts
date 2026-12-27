@@ -111,6 +111,39 @@ check(
     && !composeAddress("המלאכה", "25", null, null)!.includes("קומה 1"),
 );
 
+// 20.12.2026: סוכנת שלחה שוב דירה שכבר באוויר אצלה, ונשאלה "מה מספר המשרד"
+const again = shareStop(
+  { floor: 7, unit: null, rooms: 4, deal: "sale", commercial: false },
+  [apt({ floor: 7, rooms: 4, deal: "sale", sameOffice: true, listing_number: 1402 })],
+);
+check(
+  "דירה שכבר מפורסמת אצל המשרד: שואלים אם זו אותה דירה, עם מספר המודעה",
+  again?.ok === false && "needs_unit" in again && again.say.includes("1402") && again.say.includes("זו אותה דירה?")
+    && !again.say.includes("מספר משרד") && again.listing_number === 1402,
+);
+const colleague = shareStop(
+  { floor: 7, unit: null, rooms: 4, deal: "sale", commercial: false },
+  [apt({ floor: 7, rooms: 4, deal: "sale", sameOffice: true, mine: false, listing_number: 1402 })],
+);
+check(
+  "אותה דירה אצל עמית/ה: לא מציעים לעדכן מודעה שאי אפשר לערוך",
+  colleague !== null && colleague.say.includes("עמית/ה") && colleague.guidance.includes("אי אפשר לעדכן") && again?.say.includes("אצלך") === true,
+);
+check(
+  "מודעה של משרד אחר לא נחשפת בשאלה",
+  shareStop(
+    { floor: 7, unit: null, rooms: 4, deal: "sale", commercial: false, owner: "דנה כהן" },
+    [
+      apt({ floor: 7, rooms: 4, deal: "sale", sameOffice: false, listing_number: 1055, owner: "רון לוי" }),
+      apt({ floor: 7, rooms: 4, deal: "sale", sameOffice: true, listing_number: 1402 }),
+    ],
+  )?.listing_number === 1402,
+);
+check(
+  "מסחרי נשאר עם השאלה על מספר משרד",
+  shareStop({ floor: 2, unit: null, deal: "rent", commercial: true }, [{ floor: 2, unit: null, deal: "rent", listing_number: 9 }])?.say === UNIT_ASK_SAY,
+);
+
 const ask = shareStop({ floor: null, unit: null }, [other]);
 const block = shareStop({ floor: null, unit: "5" }, [office5]);
 const shown = `${ask?.say || ""} ${ask?.guidance || ""} ${block?.say || ""} ${UNIT_BLOCK_SAY}`;

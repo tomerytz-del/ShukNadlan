@@ -10,8 +10,8 @@ Supabase ועונות עליה. אין כאן שום פעולה שמוחקת —
 
 | דלי | מה בפנים | נתיב |
 | --- | --- | --- |
-| `property-images` | תמונות נכס (עד 8), תמונה שיווקית, וגם תמונות פרופיל, מיתוג משרד, כתבות ובעלי מקצוע | `<agent_id>/<property_id>/…` לנכסים, `<agent_id>/profile|branding|articles/…` לשאר |
-| `property-videos` | סרטון נכס אחד, עד 50MB (נדחס במכשיר ל-20MB לדקה, עד דקה) | `<agent_id>/<property_id>/video-<uuid>.<ext>` |
+| `property-images` | תמונות נכס (עד 10), תמונה שיווקית, וגם תמונות פרופיל, מיתוג משרד, כתבות ובעלי מקצוע | `<agent_id>/<property_id>/…` לנכסים, `<agent_id>/profile|branding|articles/…` לשאר |
+| `property-videos` | סרטון נכס אחד, עד 50MB (נדחס במכשיר ל-20MB לדקה, עד דקה וחצי) | `<agent_id>/<property_id>/video-<uuid>.<ext>` |
 | `property-visualizations` | הדמיות AI | נכתב ב-`service_role` בלבד |
 
 סדרי הגודל שקובעים את סדר העדיפויות: תמונת נכס ≈ 200–400KB (‏JPEG, אחרי

@@ -52,7 +52,7 @@ check("קובץ ריק - null", mp4DurationSeconds(new Uint8Array(0)) === null);
 
 const ok = checkVideo(mp4(30), "video/mp4");
 check("סרטון של 30 שניות עובר", ok.ok && ok.ext === "mp4" && ok.seconds === 30);
-check("דקה ושנייה עוברת (מרווח)", checkVideo(mp4(61), "video/mp4").ok);
+check("דקה וחצי ושנייה עוברת (מרווח)", checkVideo(mp4(91), "video/mp4").ok);
 const long = checkVideo(mp4(95), "video/mp4");
 check("95 שניות נדחה, עם האורך בהודעה", !long.ok && long.code === "too_long" && long.reply.includes("95"));
 const fmt = checkVideo(mp4(10), "video/3gpp");

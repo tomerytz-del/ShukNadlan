@@ -176,7 +176,7 @@ async function streetCanonicalizer(supabase: SupabaseClient, cities: string[]) {
 /** המצב שהליבה צריכה (‏S), מהמסד של עכשיו. אותו סדר כמו impRenderStep3. */
 async function buildState(supabase: SupabaseClient, agentId: string, agencyId: string, headers: string[], rows: unknown[][]) {
   ensureConfigured();
-  const S: Row = { headers, rows, mapping: PIC.autoMap(headers), overrides: {}, maxImages: 8 };
+  const S: Row = { headers, rows, mapping: PIC.autoMap(headers), overrides: {}, maxImages: 10 };
   S.yad2 = PIC.detectYad2(headers);
   const at = (n: string) => headers.findIndex((h) => PIC.norm(h) === PIC.norm(n));
   if (S.yad2) {
