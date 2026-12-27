@@ -13,6 +13,8 @@
      האריחים, ומאגר מוסדות החינוך של משרד החינוך ב-data.gov.il (ITM, ולכן
      proj4). הבדיקה של מה נשמר - במסד, ב-property_area_save.
    * ‏CATS זהה לרשימה ב-property_area_save. קטגוריה חדשה נכנסת לשניהם.
+   * osmCat, walkMin ו-cityVariants קיימים גם בשרת (supabase/functions/_shared/area-auto.ts),
+     שבוחר את הנקודות אוטומטית לכל נכס זכאי. שינוי כאן נכנס גם לשם.
    ============================================================================ */
 (function(){
 'use strict';
@@ -394,7 +396,7 @@ function controls(el){
 }
 
 /* ---------------- עורך ---------------- */
-var STATE={pois:[],published:false,eligible:false},SUG=[],addMode=false;
+var STATE={pois:[],published:false,eligible:false,auto:false},SUG=[],addMode=false;
 /* השם מנורמל כמו ב-property_area_save, אחרת נקודה שנשמרה לא מזוהה כהצעה שממנה באה */
 function key(p){return p.k+':'+String(p.n||'').replace(/[<>\u0000-\u001f]/g,'').replace(/[\u2013\u2014]/g,'-').trim()}
 async function suggestions(A,city){
@@ -414,6 +416,8 @@ async function suggestions(A,city){
 function cityVariants(city){
   var c=String(city||'').trim(),out=[c];
   function add(v){if(out.indexOf(v)<0)out.push(v)}
+  /* במאגר העיר רשומה רק כ"תל אביב - יפו", ובכתובות שלנו לרוב "תל אביב" */
+  if(/^תל[ -]אביב$/.test(c))add('תל אביב - יפו');
   out.slice().forEach(function(v){add(v.replace(/קריית/g,'קרית'));add(v.replace(/קרית(?!ת)/g,'קריית'))});
   out.slice().forEach(function(v){var b=v.replace(/\s*-\s*/g,'-');add(b);add(b.replace(/-/g,' '));add(b.replace(/-/g,' - '));add(v.replace(/ /g,'-'))});
   out.slice().forEach(function(v){add(v.replace(/[״"]/g,'"').replace(/[׳']/g,"'"));add(v.replace(/[״"]/g,'״').replace(/[׳']/g,'׳'))});
@@ -451,7 +455,7 @@ function renderEditor(){
     });
   });
   $('a3Count').textContent=STATE.pois.length+' / '+MAX_POIS;
-  $('a3Status').textContent=STATE.published?'מוצג בדף הנכס':'טיוטה - לא מוצג בדף הנכס';
+  $('a3Status').textContent=(STATE.published?'מוצג בדף הנכס':'טיוטה - לא מוצג בדף הנכס')+(STATE.auto?' · הנקודות נבחרו אוטומטית, אפשר לשנות':'');
   $('a3Publish').textContent=STATE.published?'עדכון בדף הנכס':'פרסום בדף הנכס';
   $('a3Unpublish').hidden=!STATE.published;
   $('a3Elig').hidden=STATE.eligible;$('a3Publish').disabled=!STATE.eligible;
@@ -466,7 +470,7 @@ async function save(pub){
   try{
     var r=await sb.rpc('property_area_save',{p_property_id:PID,p_pois:STATE.pois.map(function(p){return {k:p.k,n:p.n,lat:p.lat,lng:p.lng,src:p.src}}),p_published:pub});
     if(r.error)throw r.error;
-    STATE.published=!!r.data.published;STATE.pois=r.data.pois||[];isDirty=false;
+    STATE.published=!!r.data.published;STATE.pois=r.data.pois||[];STATE.auto=!!r.data.auto;isDirty=false;
     say(pub?'נשמר ומוצג בדף הנכס.':'נשמר.');
   }catch(e){
     say(heText(e));
@@ -512,7 +516,7 @@ async function main(){
   if(!d||d.lat==null)return fail(EDIT?'אין הרשאה לערוך את הנכס הזה, או שאין לו מיקום. התחברו ל-CRM עם החשבון של הנכס ופתחו שוב מכרטיס הנכס.':'ההדמיה אינה זמינה לנכס הזה.');
   if(EDIT&&!d.can_edit)return fail('אין הרשאה לערוך את הנכס הזה.');
   LAT=+d.lat;LNG=+d.lng;MLNG=111320*Math.cos(LAT*Math.PI/180);
-  STATE={pois:d.pois||[],published:!!d.published,eligible:!!d.eligible};
+  STATE={pois:d.pois||[],published:!!d.published,eligible:!!d.eligible,auto:!!d.auto};
   var A;
   try{A=await fetchArea();await threeP}catch(e){console.warn(e);return fail('ההדמיה לא נטענה. בדקו את החיבור לרשת ורעננו.')}
   T=window.THREE;
@@ -537,8 +541,15 @@ async function main(){
 if(INLINE)$('a3Close').hidden=true;
 else if(EMBED&&parent!==window){$('a3Close').addEventListener('click',function(){parent.postMessage('a3-close',location.origin)});
   addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage('a3-close',location.origin)})}
-else if(history.length>1)$('a3Close').addEventListener('click',function(){history.back()});
-else $('a3Close').hidden=true;
+/* לשונית חדשה מה-CRM, או חלון של האפליקציה המותקנת: אין לאן לחזור ואין כפתור סגירה של הדפדפן.
+   מנסים לסגור את הלשונית, ואם הדפדפן מסרב (לשונית שלא נפתחה בסקריפט) עוברים לנכס ב-CRM או לדף הנכס.
+   שינויים שלא נשמרו בעורך עוצרים ב-beforeunload כמו בכל יציאה אחרת. */
+else $('a3Close').addEventListener('click',function(){
+  if(history.length>1)return history.back();
+  window.close();
+  /* עם שינויים שלא נשמרו הדפדפן כבר שאל, ומי שבחר/ה להישאר נשאר/ת: בלי שאלה שנייה */
+  if(!isDirty)setTimeout(function(){location.href=EDIT?'/crm?goto=accProperties&property='+encodeURIComponent(PID):'/property?id='+encodeURIComponent(PID)},200);
+});
 main().catch(function(e){console.error(e);fail('ההדמיה לא נטענה. רעננו את הדף.')});
 window.a3SetT=function(t){introT=+t;need=true;frame()};
 })();
