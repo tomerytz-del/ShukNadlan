@@ -3734,6 +3734,7 @@ function gotoLoadKeys(raw, tab){
     accExtExcl: 'adm:extExcl',
     accAdminInbox: 'adm:adminInbox',
     accAreaMisses: 'adm:areaMisses',
+    accGabGaps: 'adm:gabGaps',
   };
   if (Object.prototype.hasOwnProperty.call(ADMIN_GOTO_LOADS, raw)) return [ADMIN_GOTO_LOADS[raw]];
   return [];
@@ -3756,6 +3757,7 @@ const ADMIN_LOAD_FNS = {
   'adm:extExcl': () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : crmNeedThen('properties', () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : null))),
   'adm:adminInbox': () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : crmNeedThen('adminInbox', () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : null))),
   'adm:areaMisses': () => (typeof loadAreaMisses === 'function' ? loadAreaMisses() : crmNeedThen('adminInbox', () => (typeof loadAreaMisses === 'function' ? loadAreaMisses() : null))),
+  'adm:gabGaps': () => (typeof loadGabGaps === 'function' ? loadGabGaps() : crmNeedThen('adminInbox', () => (typeof loadGabGaps === 'function' ? loadGabGaps() : null))),
 };
 
 /* יעד של תצוגת הניהול. עד 4.11.2026 הוא חיכה לכל loadDashboard (מצב העסקאות
@@ -8401,6 +8403,7 @@ const AI_FEATURES = {
   gabriela_csm:      { label: 'גבריאלה לצוות ההטמעה', sub: 'קריאה בתור (כמה בכל הודעה)', unit: 'לקריאה' },
   neighborhood_describe: { label: 'תיאורי שכונות', sub: 'טיוטה שבועית לדפי השכונות', unit: 'לשכונה' },
   platform_coach:    { label: 'המנטור של מנהל/ת הפלטפורמה', sub: 'סיכום שבועי, ועדכון על חריגה חדשה', unit: 'לסיכום' },
+  gabriela_gaps:     { label: 'מה גבריאלה לא הצליחה', sub: 'סריקה של השיחות, פעם ביום', unit: 'לקריאה' },
   // קריאת תוכנית דירה לסיור התלת-ממדי (plan-model, docs/plan-3d-tour.md)
   plan_read:         { label: 'קריאת תוכנית דירה', sub: 'הסיור התלת-ממדי, קריאה אחת לכל דגם', unit: 'לתוכנית' },
   external_agreement_read: { label: 'קריאת הסכם בלעדיות חיצוני', sub: 'העלאת מסמך שנחתם מחוץ למערכת', unit: 'למסמך' },
@@ -15147,6 +15150,14 @@ function photoAiStamp(canvas, text){
   ctx.restore();
 }
 
+/* מדידה בלבד (photo_editor_events, docs/photo-editor.md): כמה סוכנים פותחים את העורך,
+   כמה לוחצים על פעולת AI ומאיפה. לא מעכבת ולא מציגה שגיאה; עד שהמיגרציה רצה
+   הקריאה נכשלת בשקט. */
+function photoEditorLog(event, source){
+  if (!currentAgent) return;
+  sb.rpc('photo_editor_log', { p_event: event, p_source: source }).then(()=>{}, ()=>{});
+}
+
 function photoAiError(message){
   const err = new Error(message);
   err.userMessage = message;
@@ -15164,11 +15175,13 @@ function photoAiHooks(slot){
       : imageSlots.length >= MAX_IMAGES ? `הגלריה מלאה (${MAX_IMAGES} תמונות). הסירו תמונה כדי להוסיף ${k.full}.`
       : '';
     return {
+      kind: k.kind,
       label: k.label,
       badge: elite ? '' : 'Elite',
       waiting: k.waiting,
       note: `לפני ההוספה בדקו שהחדר נשאר זהה: ${k.check}. התמונה תתווסף לגלריה ליד המקורית, עם הכיתוב "${k.stamp}".`,
       blocked,
+      clicked: (auto)=> photoEditorLog('ai_' + k.kind, auto ? 'menu' : 'editor'),
       run: async (blob)=>{
         const image = String(await readAsDataUrl(blob)).split(',')[1] || '';
         const { ok, data } = await edgeCall(url,
@@ -15204,9 +15217,15 @@ function photoAiHooks(slot){
   });
 }
 
-async function openPhotoEdit(index){
+// aiKind: 'declutter' / 'tidy' מתפריט ⋮ - העורך נפתח והפעולה רצה מיד
+async function openPhotoEdit(index, aiKind){
   const slot = imageSlots[index];
   if (!slot) return;
+  const ai = photoAiHooks(slot);
+  // פעולה חסומה (מסלול, גלריה מלאה) עונה מיד, בלי להוריד את התמונה ולפתוח עורך
+  const start = aiKind && ai.find(a => a.kind === aiKind);
+  const why = start && start.blocked();
+  if (why){ start.clicked(true); showToast(why, 6000); return; }
   if (!(await photoEditorReady())){ showToast('עורך התמונות לא נטען. נסו שוב בעוד רגע'); return; }
   try{
     // לתמונה שעלתה לפני העורך אין קובץ מקור, והיא עצמה המקור
@@ -15219,7 +15238,8 @@ async function openPhotoEdit(index){
     if (typeof PhotoEditor === 'undefined') return;
     // קובץ מקור באחסון = התמונה כבר שופרה או נערכה
     const enhanced = photoEnhOn(slot) || !!slot.autoDone || !!fetchedOrig;
-    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL, ai: photoAiHooks(slot) });
+    photoEditorLog('open', aiKind ? 'menu' : 'editor');
+    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL, ai, startAi: aiKind });
     // לפי הסלוט ולא לפי המיקום: ניקוי ריהוט מוסיף תמונה ליד, והסדר יכול לזוז
     index = imageSlots.indexOf(slot);
     if (!out || index === -1) return;
@@ -15331,6 +15351,7 @@ function openImageMenu(btn, index){
   const canToggle = !!(slot && slot.enhBlob);
   menu.innerHTML = `
     <button type="button" data-act="edit">עריכה</button>
+    ${slot ? photoAiHooks(slot).map(a => `<button type="button" data-act="ai" data-kind="${a.kind}">${a.label}${a.badge ? ` <small>${a.badge}</small>` : ''}</button>`).join('') : ''}
     ${canToggle ? `<button type="button" data-act="enh">${photoEnhOn(slot) ? 'ביטול השיפור האוטומטי' : 'החזרת השיפור האוטומטי'}</button>` : ''}
     <button type="button" data-act="main">הפיכה לראשית</button>
     <button type="button" data-act="move" ${saved ? '' : 'disabled'}>העברה לנכס אחר</button>
@@ -15340,11 +15361,18 @@ function openImageMenu(btn, index){
   menu.style.top = (box.bottom + 4) + 'px';
   menu.style.left = Math.max(8, box.left - 120) + 'px';
   document.body.appendChild(menu);
+  // אין מקום מתחת לכפתור: נפתח מעליו, ואם גם שם אין - נצמד לקצה העליון ונגלל
+  const menuH = menu.offsetHeight;
+  if (box.bottom + 4 + menuH > window.innerHeight - 8) {
+    menu.style.top = Math.max(8, box.top - 4 - menuH) + 'px';
+  }
   imageMenu = { el: menu, btn, at: Date.now() };
   menu.addEventListener('click', (ev) => {
-    const act = ev.target.dataset && ev.target.dataset.act;
+    const item = ev.target.closest('[data-act]');
+    const act = item?.dataset.act;
     closeImageMenu();
     if (act === 'main') makeImageMain(index);
+    else if (act === 'ai') openPhotoEdit(index, item.dataset.kind);
     else if (act === 'edit') openPhotoEdit(index);
     else if (act === 'enh') togglePhotoEnhance(index);
     else if (act === 'del') removeImage(index);
@@ -32595,8 +32623,8 @@ const NAV_GROUPS = [
     /* כל התורים שמחכים לטיפול. "הכול" היא התיבה המאוחדת, ושאר הלשוניות הן
        התורים עצמם - שם הפעולות (docs/admin-inbox.md) */
     { acc:'accAdminInbox',      label:'תיבת משימות',      icon:'inbox',   tab:'admin', tabs:true,
-      also:['accUnroutedLeads','accLeadReports','accLicenseAppeals','accExtExcl','accSuggestions','accCoachGaps','accAreaMisses'],
-      tabLabels:{ accAdminInbox:'הכול', accLicenseAppeals:'ערעורי רישיון', accCoachGaps:'חסר למנטור' } },
+      also:['accUnroutedLeads','accLeadReports','accLicenseAppeals','accExtExcl','accSuggestions','accGabGaps','accCoachGaps','accAreaMisses'],
+      tabLabels:{ accAdminInbox:'הכול', accLicenseAppeals:'ערעורי רישיון', accGabGaps:'לשפר בגבריאלה', accCoachGaps:'חסר למנטור' } },
   ]},
   { key:'aSupply', label:'שוק והיצע', icon:'map', adminOnly:true, open:true, items:[
     { acc:'accGrowth',          label:'שווקים',           icon:'chart',   tab:'admin', tabs:true,

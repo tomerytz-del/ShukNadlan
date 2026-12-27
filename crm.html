@@ -1001,9 +1001,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* התפריט והחלון נפתחים מתוך טופס הנכס, שמתחת ל-1024px הוא שכבה ב-z-index 250 */
   .img-tools{margin:8px 0}
   .img-thumb .more{position:absolute;top:2px;right:2px;border:0;background:#fff;border-radius:8px;min-width:28px;min-height:28px;cursor:pointer}
-  .img-menu{position:fixed;z-index:270;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:4px;min-width:160px}
+  .img-menu{position:fixed;z-index:270;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:4px;min-width:160px;max-height:calc(100vh - 16px);overflow-y:auto}
   .img-menu button{display:block;width:100%;text-align:right;background:none;border:0;padding:8px;font:inherit;cursor:pointer}
   .img-menu button.danger{color:#9f1239}
+  .img-menu button small{font-weight:700;font-size:.7rem;background:#ede9fe;color:#5b21b6;border-radius:6px;padding:1px 5px;margin-inline-start:4px}
   .photo-sheet{position:fixed;inset:0;z-index:280;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center}
   .photo-sheet[hidden]{display:none}
   .photo-sheet-card{background:#fff;width:min(520px,100%);max-height:88vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px}
@@ -4555,6 +4556,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .coach-go:hover{background:var(--nv-accent,#1F5BD9);color:#fff}
   .coach-ask-left{margin:0;font-size:.74rem;color:var(--nv-muted)}
   /* סגנון המנטור (coach_preferences): שתי גלולות, הנבחרת זהובה */
+  /* "מה גבריאלה לא הצליחה" (accGabGaps, assets/crm-gabriela-gaps.js) */
+  .gg-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px;font-size:.8rem;color:var(--nv-muted)}
+  .gg-item{border:1px solid var(--line);border-radius:var(--radius-sm);padding:12px;margin-bottom:10px;font-size:.86rem}
+  .gg-item h4{margin:0 0 4px;font-size:.95rem}
+  .gg-item p{margin:6px 0 0;line-height:1.5}
+  .gg-meta{color:var(--nv-muted);font-size:.76rem}
+  .gg-exists{background:rgba(201,168,76,.12);border-radius:var(--radius-sm);padding:6px 8px}
+  .gg-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
   .coach-gap{border:1px solid var(--line);border-radius:var(--radius-sm);padding:10px;margin-bottom:8px}
   .coach-gap-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;font-size:.85rem}
   .coach-gap-head span{color:var(--nv-muted);font-size:.76rem}
@@ -11257,6 +11266,20 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <button type="button" role="tab" data-csm-tab="staff" aria-selected="false" hidden>צוות ההטמעה</button>
           </div>
           <div id="csmBody"><div class="empty-state">טוען…</div></div>
+        </div>
+      </details>
+      <details class="acc" id="accGabGaps">
+        <summary>
+          <span class="acc-title">מה גבריאלה לא הצליחה</span>
+          <span class="acc-count" id="accGabGapsCount"></span>
+          <svg class="acc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </summary>
+        <div class="acc-body">
+          <p class="acc-sub">
+            כל בוקר נסרקות השיחות של אתמול עם סוכנים, גולשים וצוות ההטמעה, וגם השיחות הקוליות. כאן מה שלא
+            עבד, עם המלצה. מה שחוזר הכי הרבה מופיע ראשון. ההמלצות נכתבו ב-AI, ושום דבר לא משתנה בגבריאלה מעצמו.
+          </p>
+          <div id="gabGapsBox"><div class="empty-state">טוען…</div></div>
         </div>
       </details>
       <details class="acc" id="accCoachGaps">
