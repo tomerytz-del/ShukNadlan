@@ -275,8 +275,8 @@ grant execute on function public.property_area_auto_save(uuid, jsonb, double pre
 
 -- ---------------------------------------------------------------------------
 -- 5א. ניסיון שנכשל. לנכס בלי שורה נוצרת שורה אוטומטית ריקה ולא מפורסמת
---     (auto_lat ריק, ולכן היא עדיין בתור), ולשורה אוטומטית קיימת מתעדכן רק
---     הזמן: הרשימה שכבר מוצגת נשארת. רשימה של סוכן/ת אינה נגעת.
+--     (auto_lat ריק, ולכן היא עדיין בתור), ולשורה אוטומטית קיימת מתעדכן
+--     הזמן: הרשימה שכבר מוצגת נשארת, אלא אם הנכס זז. רשימה של סוכן/ת אינה נגעת.
 -- ---------------------------------------------------------------------------
 create or replace function public.property_area_auto_failed(p_property_id uuid)
 returns void
@@ -287,7 +287,14 @@ set search_path = ''
 as $$
   insert into public.property_area (property_id, pois, published, updated_at, updated_by, auto, auto_tried_at)
   select p.id, '[]'::jsonb, false, now(), null, true, now() from public.properties p where p.id = p_property_id
-  on conflict (property_id) do update set auto_tried_at = now()
+  on conflict (property_id) do update
+     set auto_tried_at = now(),
+         -- נכס שזז והחישוב החדש נכשל: הרשימה נמדדה מהמיקום הישן, ולכן היא יורדת מהדף
+         -- עד שחישוב מצליח. נכס שלא זז שומר את מה שמוצג.
+         published = public.property_area.published and coalesce((
+           select public.geo_distance_meters(public.property_area.auto_lat, public.property_area.auto_lng,
+                                             p.lat::double precision, p.lng::double precision) <= 50
+             from public.properties p where p.id = public.property_area.property_id), false)
    where public.property_area.auto;
 $$;
 

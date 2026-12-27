@@ -45,7 +45,17 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
+// ניסיון שני אחד: כישלון נשמר במטמון של הריצה, וכל הנכסים של אותו אריח או אותה עיר
+// היו מחכים שלוש שעות בגלל תקלה של רגע.
 async function fetchOk(url: string, headers?: Record<string, string>): Promise<Response> {
+  try {
+    return await fetchOnce(url, headers);
+  } catch (_e) {
+    return await fetchOnce(url, headers);
+  }
+}
+
+async function fetchOnce(url: string, headers?: Record<string, string>): Promise<Response> {
   const r = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!r.ok) throw new Error(`http_${r.status}`);
   return r;
