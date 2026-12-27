@@ -267,12 +267,18 @@ function matchKey(params: URLSearchParams): string {
    של 3 חדרים. ה-canonical נשאר בלי העיר ובלי utm. */
 const CITY_PARAM = new Set(["city"]);
 
-/* ‏region בוחר שוק ואינו סינון רשימה. פרמטרי המעקב כבר ב-NOT_CONTENT. */
-const NOT_FILTER = new Set(["region"]);
+/* פרמטרי הסינון של `/`, תת-קבוצה של HOME_VARY בלי `region`.
+   `region` בוחר שוק. פרמטר שאינו ברשימה, כולל מעקב ופרסום
+   (`ttclid`, `igshid`, `srsltid`, `_gl`, `twclid`, `mc_cid`), אינו noindex. */
+const LISTING_FILTER = new Set([
+  "deal", "type", "ptype", "rooms", "minPrice", "maxPrice", "q", "hoods", "city", "ai", "page",
+  "features", "listing", "floorMin", "floorMax", "sizeMin", "sizeMax", "condition", "status",
+  "moveIn", "soon", "text", "restrooms", "storageAt", "mamadAt", "ppsqmMin", "ppsqmMax", "newOnly",
+]);
 
 function hasListingFilter(params: URLSearchParams): boolean {
   for (const [key, raw] of params) {
-    if (NOT_CONTENT.has(key) || NOT_FILTER.has(key) || key.startsWith("utm_")) continue;
+    if (!LISTING_FILTER.has(key)) continue;
     if (!String(raw || "").trim()) continue;
     return true;
   }

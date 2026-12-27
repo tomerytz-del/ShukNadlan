@@ -317,15 +317,6 @@ function failureHeaders(base: Headers, status: number): Headers {
   return headers;
 }
 
-/* ‏cache: "manual" מחיל את Netlify-CDN-Cache-Control. בלי הכותרת
-   התשובה תלויה בקובץ הסטטי, ולכן יציאה בלי מילוי אומרת no-store. */
-function uncached(res: Response): Response {
-  const headers = new Headers(res.headers);
-  headers.set("Cache-Control", "no-store");
-  headers.set("Netlify-CDN-Cache-Control", "no-store");
-  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
-}
-
 export function inject(html: string, page: Page, rows: Row[], extras: Extras = {}): string {
   const S = silo();
   const view = S.withStock ? S.withStock(page, rows, extras) : page;
@@ -391,12 +382,11 @@ export default async function handler(request: Request, context: Context) {
   /* ‏נתיב עברי ב-config.path וב-_redirects לא נתפס ב-Netlify: הבקשה
      המקודדת חזרה 404 של הפלטפורמה, בלי שהפונקציה רצה. ‏`/afula/*` כן
      נתפס, כמו `/n/*`. נתיב שאינו אחד משלנו חוזר כמו שהוא, כדי שדף אחר
-     תחת אותה קידומת (מתווכים) לא ייעצר כאן ב-404.
-     עם cache: "manual" יציאה בלי מילוי נושאת no-store, אחרת התשובה
-     של דף אחר עלולה להישמר תחת המפתח של הפונקציה הזו. */
-  if (!page && underCity(pathname)) return uncached(res);
+     תחת אותה קידומת (מתווכים) לא ייעצר כאן ב-404. התשובה של הדף האחר
+     חוזרת כמו שהיא, כולל כותרות המטמון של הפונקציה שמילאה אותו. */
+  if (!page && underCity(pathname)) return res;
   const type = res.headers.get("content-type") || "";
-  if (!res.ok || !type.includes("text/html")) return uncached(res);
+  if (!res.ok || !type.includes("text/html")) return res;
   const html = await res.text();
   let out = html;
   let cache = false;
@@ -444,7 +434,15 @@ export default async function handler(request: Request, context: Context) {
   if (status === 404 || status === 503 || empty) {
     if (status === 503) {
       const prev = await recall(lastGoodKey(request.url));
-      if (prev) return prev;
+      if (prev) {
+        /* העותק נשמר עם מטמון ההצלחה. בכשל הוא יוצא בלי מטמון CDN,
+           כדי שהדף יחזור להישאל מהמסד ברגע שהוא עונה. */
+        const headers = new Headers(prev.headers);
+        headers.set("Cache-Control", "no-store");
+        headers.set("Netlify-CDN-Cache-Control", "no-store");
+        headers.delete("Retry-After");
+        return new Response(prev.body, { status: 200, headers });
+      }
     }
     const failed = failureHeaders(res.headers, status);
     if (empty) failed.set("X-Robots-Tag", "noindex, follow");

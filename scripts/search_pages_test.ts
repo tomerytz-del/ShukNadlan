@@ -681,6 +681,23 @@ for (const [name, url] of UNTOUCHED) {
       && trackedHtml === PAGE,
     JSON.stringify({ clean: clean.headers.get("X-Robots-Tag"), tracked: trackedHtml === PAGE }),
   );
+  const rooms = await handler(new Request(`${SITE}/?rooms=4`), contextFor(PAGE));
+  const roomsHtml = await rooms.text();
+  check(
+    "rooms לבד הוא סינון: noindex בתגית ובכותרת",
+    roomsHtml.includes('<meta name="robots" content="noindex,follow">')
+      && rooms.headers.get("X-Robots-Tag") === "noindex, follow",
+    rooms.headers.get("X-Robots-Tag") || "",
+  );
+  for (const key of ["ttclid", "igshid", "srsltid", "_gl", "twclid", "mc_cid"]) {
+    const res = await handler(new Request(`${SITE}/?${key}=abc`), contextFor(PAGE));
+    const html = await res.text();
+    check(
+      key + " לבד נשאר בלי noindex",
+      html === PAGE && !/noindex/.test(html) && res.headers.get("X-Robots-Tag") == null,
+      html.slice(0, 60),
+    );
+  }
 }
 
 if (failed) {

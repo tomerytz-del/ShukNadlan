@@ -101,7 +101,7 @@ function ldBlocks(html: string): Record<string, unknown>[] {
   const types = blocks.map((b) => b["@type"]);
   const crumbs = blocks.find((b) => b["@type"] === "BreadcrumbList") as { itemListElement: { position: number; name: string; item: string }[] } | undefined;
   const list = blocks.find((b) => b["@type"] === "ItemList") as { numberOfItems: number; itemListElement: { position: number; url: string }[] } | undefined;
-  const web = blocks.find((b) => b["@type"] === "CollectionPage") as { url?: string; name?: string } | undefined;
+  const web = blocks.find((b) => b["@type"] === "CollectionPage") as { url?: string; name?: string; inLanguage?: string; about?: { "@type"?: string; name?: string } } | undefined;
   check("200", res.status === 200);
   check("עפולה: city=eq ומסוג אחד", urls.some((u) => u.includes("/properties?")
     && u.includes("city=eq." + encodeURIComponent("עפולה"))
@@ -117,7 +117,10 @@ function ldBlocks(html: string): Record<string, unknown>[] {
   check("script לא נשבר", !html.includes("</script><b>"));
   check("מקום לתמונה", html.includes('width="320"') && html.includes('height="200"'));
   check("שלושה סוגים", types.includes("CollectionPage") && types.includes("BreadcrumbList") && types.includes("ItemList"), types.join(","));
-  check("CollectionPage.url", web?.url === CANON && web?.name === "בית פרטי למכירה בעפולה");
+  check("CollectionPage.url", web?.url === SITE + "/afula/" + encodeURIComponent("בתים-פרטיים")
+    && web?.name === "בית פרטי למכירה בעפולה | שוק נדל״ן"
+    && web?.inLanguage === "he-IL"
+    && web?.about?.["@type"] === "City" && web?.about?.name === "עפולה");
   check("פירורי לחם", !!crumbs && crumbs.itemListElement.length === 3
     && crumbs.itemListElement.every((x, i) => x.position === i + 1 && !!x.item && !!x.name));
   check("ItemList", !!list && list.numberOfItems === 2 && list.itemListElement[0].position === 1
@@ -210,6 +213,9 @@ resetLastGood();
   const badHtml = await bad.text();
   check("אחרי הצלחה, כשל מגיש את אותו דף", bad.status === 200 && badHtml === goodHtml && goodHtml.includes("data-ssr"));
   check("העותק בלי Retry-After", !bad.headers.get("Retry-After") && !/noindex/.test(badHtml));
+  check("עותק חירום בלי מטמון CDN", bad.headers.get("Cache-Control") === "no-store"
+    && bad.headers.get("Netlify-CDN-Cache-Control") === "no-store"
+    && !(bad.headers.get("Netlify-CDN-Cache-Control") || "").includes("max-age=3600"));
 }
 
 {
@@ -235,7 +241,8 @@ resetLastGood();
   const res = await run(SITE + "/afula/" + encodeURIComponent("מתווכים"), 200, ROWS, marker);
   const html = await res.text();
   check("נתיב /afula אחר עובר הלאה, בלי 404 ובלי noindex", res.status === 200 && html.includes(marker) && !/noindex/.test(html) && calls === 0
-    && res.headers.get("Netlify-CDN-Cache-Control") === "no-store");
+    && res.headers.get("Netlify-CDN-Cache-Control") == null
+    && res.headers.get("Cache-Control") == null);
 }
 
 {
@@ -293,7 +300,7 @@ resetLastGood();
     const blocks = ldBlocks(html);
     const graph = blocks.find((b) => Array.isArray(b["@graph"])) as { "@graph": Record<string, unknown>[] } | undefined;
     const gtypes = (graph?.["@graph"] || []).map((b) => b["@type"]);
-    const pageLd = (graph?.["@graph"] || []).find((b) => b["@type"] === "CollectionPage") as { url?: string; name?: string; description?: string } | undefined;
+    const pageLd = (graph?.["@graph"] || []).find((b) => b["@type"] === "CollectionPage") as { url?: string; name?: string; description?: string; inLanguage?: string; about?: { "@type"?: string; name?: string } } | undefined;
     const crumbs = (graph?.["@graph"] || []).find((b) => b["@type"] === "BreadcrumbList") as { itemListElement?: { name: string; item: string }[] } | undefined;
     const visible = (html.split('class="land-crumbs"')[1] || "").split("</ol>")[0];
     check(`${n} חדרים: כותרת, H1 ותיאור`, res.status === 200
@@ -305,13 +312,16 @@ resetLastGood();
     check(`${n} חדרים: CollectionPage`, gtypes.join(",") === "CollectionPage,BreadcrumbList,FAQPage"
       && blocks.some((b) => b["@type"] === "ItemList")
       && !blocks.some((b) => b["@type"] === "WebPage")
-      && pageLd?.url === canon && pageLd?.name === heading && pageLd?.description === desc);
+      && pageLd?.url === SITE + "/afula/" + encodeURIComponent(`דירות-${n}-חדרים`)
+      && pageLd?.name === heading + " | שוק נדל״ן" && pageLd?.description === desc
+      && pageLd?.inLanguage === "he-IL"
+      && pageLd?.about?.["@type"] === "City" && pageLd?.about?.name === "עפולה");
     check(`${n} חדרים: פירורים`, crumbs?.itemListElement?.[0]?.name === "דף הבית"
       && crumbs?.itemListElement?.[0]?.item === SITE + "/"
       && crumbs?.itemListElement?.[1]?.name === "דירות למכירה בעפולה"
       && crumbs?.itemListElement?.[1]?.item === SITE + "/afula/דירות-למכירה"
       && crumbs?.itemListElement?.[2]?.name === crumb
-      && crumbs?.itemListElement?.[2]?.item === canon
+      && crumbs?.itemListElement?.[2]?.item === SITE + "/afula/" + encodeURIComponent(`דירות-${n}-חדרים`)
       && visible.includes('href="/"')
       && visible.includes('href="/afula/דירות-למכירה" id="landCityCrumb">דירות למכירה בעפולה')
       && visible.includes(`<span id="siloCrumb">${crumb}</span>`));
@@ -490,10 +500,11 @@ resetLastGood();
   check("עמק: בלי שאילתת משרדים", !urls.some((u) => u.includes("/agencies?")));
   check("עמק: JSON-LD", gtypes.includes("CollectionPage") && gtypes.includes("BreadcrumbList") && gtypes.includes("FAQPage")
     && !gtypes.includes("ItemList") && list?.numberOfItems === 2 && blocks.filter((b) => b["@type"] === "WebPage").length === 0);
-  const pageLd = (graph?.["@graph"] || []).find((b) => b["@type"] === "CollectionPage") as { url?: string; name?: string; description?: string; isPartOf?: { "@id"?: string }; about?: { name?: string } } | undefined;
+  const pageLd = (graph?.["@graph"] || []).find((b) => b["@type"] === "CollectionPage") as { url?: string; name?: string; description?: string; inLanguage?: string; isPartOf?: { "@id"?: string }; about?: { "@type"?: string; name?: string } } | undefined;
   const crumbs = (graph?.["@graph"] || []).find((b) => b["@type"] === "BreadcrumbList") as { itemListElement?: { name: string; item: string }[] } | undefined;
-  check("עמק: כתובות ה-JSON-LD", pageLd?.url === CANON_E && pageLd?.name === H1 && pageLd?.description === DESC
+  check("עמק: כתובות ה-JSON-LD", pageLd?.url === CANON_E && pageLd?.name === H1 + " | שוק נדל״ן" && pageLd?.description === DESC
     && pageLd?.isPartOf?.["@id"] === SITE + "/#website" && pageLd?.about?.name === "עמק יזרעאל"
+    && pageLd?.about?.["@type"] === "City" && pageLd?.inLanguage === "he-IL"
     && crumbs?.itemListElement?.[1]?.name === "עפולה והעמק" && crumbs?.itemListElement?.[1]?.item === SITE + "/"
     && crumbs?.itemListElement?.[2]?.name === H1 && crumbs?.itemListElement?.[2]?.item === CANON_E);
   check("עמק: FAQ ב-JSON-LD", JSON.stringify(faq?.mainEntity?.map((q) => [q.name, q.acceptedAnswer.text])) === JSON.stringify(FAQ)

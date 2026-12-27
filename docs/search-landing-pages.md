@@ -435,7 +435,7 @@ node --experimental-strip-types scripts/search_pages_test.ts   # ההתנהגו�
 
 ## שכונה: הדף הראשי הוא `/n/`, לא צירוף על דף הבית
 
-כתובת `/` עם פרמטר סינון (`deal`, `ptype`, `rooms`, `city`, `q`, `minPrice`, `maxPrice` ועוד) יוצאת עם `<meta name="robots" content="noindex,follow">` ועם `X-Robots-Tag: noindex, follow`. `/` נקי, ופרמטרי מעקב (`utm_*`, `fbclid`, `gclid` וחבריהם), נשארים בלי noindex. הכותרת וה-canonical של עמוד התוצאות לא השתנו: גוגל כבר בחרה בכתובת הסינון כ-canonical של עצמה, והיא התחרתה בדף הנחיתה.
+כתובת `/` עם פרמטר סינון מהרשימה של `HOME_VARY`, בלי `region` (`deal`, `ptype`, `rooms`, `city`, `q`, `minPrice`, `maxPrice` ועוד), יוצאת עם `<meta name="robots" content="noindex,follow">` ועם `X-Robots-Tag: noindex, follow`. `/` נקי, ופרמטר שאינו ברשימה (`utm_*`, `fbclid`, `gclid`, `ttclid`, `igshid`, `srsltid`, `_gl` וחבריהם), נשאר בלי noindex. הכותרת וה-canonical של עמוד התוצאות לא השתנו: גוגל כבר בחרה בכתובת הסינון כ-canonical של עצמה, והיא התחרתה בדף הנחיתה.
 
 `/?deal=sale&q=גבעת המורה` ו-`/?deal=sale&q=עפולה עילית` נשארו ברשימה
 ובפוטר, אבל ה-`canonical` שלהם הוא דף השכונה (`/n/afula/גבעת-המורה`,
