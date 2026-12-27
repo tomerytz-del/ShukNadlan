@@ -5,6 +5,7 @@ import { mapPool } from "../_shared/pool.ts";
 import {
   LEAD_CTA, type LeadInfo, leadListTitle, leadTemplateLine, leadText, loadLeadInfo,
 } from "./lead-alert.ts";
+import { finishDigest, messageId } from "./digest-finish.ts";
 import { clipWhatsappBody, showingCloseNotifyButton } from "../whatsapp-webhook/showing-match.ts";
 import { negotiationCheckButtons, unpublishedNudgeButtons } from "../whatsapp-webhook/listing-actions.ts";
 import { matchDigestButtons, type MatchRow } from "../whatsapp-webhook/match-feedback.ts";
@@ -965,8 +966,8 @@ function digestLeadRows(leads: { lead_id?: string | null; title?: string | null;
   return rows;
 }
 
-async function postGraph(payload: Record<string, unknown>): Promise<void> {
-  if (!WA_TOKEN || !WA_PHONE_ID) return;
+async function postGraph(payload: Record<string, unknown>): Promise<string | null> {
+  if (!WA_TOKEN || !WA_PHONE_ID) return null;
   const url = `https://graph.facebook.com/${GRAPH_VERSION}/${WA_PHONE_ID}/messages`;
   const res = await fetch(url, {
     method: "POST",
@@ -974,6 +975,7 @@ async function postGraph(payload: Record<string, unknown>): Promise<void> {
     body: JSON.stringify(payload),
   });
   if (!res.ok) throw new Error(await res.text());
+  return await messageId(res);
 }
 
 async function sendLeadDigests(sb: CadenceSb): Promise<void> {
@@ -993,13 +995,13 @@ async function sendLeadDigests(sb: CadenceSb): Promise<void> {
     const channel = row.allow_template === false
       ? (row.in_window ? "text" : "bell")
       : ordinalChannel;
-    const finish = (outcome: "sent" | "bell", mode: string) => sb.rpc("notif_cadence_digest_finish", {
+    const finish = (outcome: "sent" | "bell", mode: string, waId: string | null = null) => finishDigest(sb, {
       p_agent: row.agent_id,
       p_slot: row.slot_key,
       p_outcome: outcome,
       p_ids: outcome === "sent" ? ids : [],
       p_mode: mode,
-    });
+    }, waId);
     if (channel === "bell" || (channel === "template" && !WA_TEMPLATE && !WA_UTILITY && !WA_ACTION && !WA_TXN)) {
       await finish("bell", "text");
       continue;
@@ -1015,24 +1017,25 @@ async function sendLeadDigests(sb: CadenceSb): Promise<void> {
       ? OPEN_LEADS_PATH
       : `/crm?goto=${ACC_BY_TYPE[row.notif_type] || "accNotifPrefs"}`;
     try {
+      let waId: string | null = null;
       if (channel === "text") {
         const nav = digestLeadRows(leads);
         const body = clipWhatsappBody(intro, 1024);
         if (row.notif_type && row.notif_type !== "new_lead" && row.notif_type !== "new_leads") {
-          await postGraph(ctaMessage(
+          waId = await postGraph(ctaMessage(
             row.phone_e164,
             body,
             "לרשימה",
             absoluteUrl(SITE_BASE, withClick(digestHome, "lead_digest")),
           ));
         } else if (nav.length <= 1 && nav[0]) {
-          await postGraph(ctaMessage(row.phone_e164, body, "לליד", absoluteUrl(SITE_BASE, nav[0].path)));
+          waId = await postGraph(ctaMessage(row.phone_e164, body, "לליד", absoluteUrl(SITE_BASE, nav[0].path)));
         } else if (nav.length > 1 && nav.length <= 3) {
-          await postGraph(replyButtonsMessage(row.phone_e164, body, nav));
+          waId = await postGraph(replyButtonsMessage(row.phone_e164, body, nav));
         } else if (nav.length > 3) {
-          await postGraph(listMessage(row.phone_e164, body, "הלידים", "לידים חדשים", nav));
+          waId = await postGraph(listMessage(row.phone_e164, body, "הלידים", "לידים חדשים", nav));
         } else {
-          await postGraph({
+          waId = await postGraph({
             messaging_product: "whatsapp",
             to: row.phone_e164,
             type: "text",
@@ -1065,9 +1068,9 @@ async function sendLeadDigests(sb: CadenceSb): Promise<void> {
               ],
             },
           };
-        await postGraph(payload);
+        waId = await postGraph(payload);
       }
-      await finish("sent", channel);
+      await finish("sent", channel, waId);
     } catch (err) {
       console.error("lead digest failed", err instanceof Error ? err.message : String(err));
       await sb.from("notif_cadence_digest").delete()
