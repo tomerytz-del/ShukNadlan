@@ -101,6 +101,8 @@ DISPLAY = [
     ('for-brokers.html', r'לראש התוצאות, עד ' + N + r' נכסים ביום',     'bump_daily_cap'),
     ('supabase/functions/_shared/coach/tools.ts', r'לכל נכס ועד ' + N + r' נכסים ביום', 'bump_daily_cap'),
     ('supabase/functions/_shared/coach/prompts.ts', r'לנכס, עד ' + N + r' נכסים ביום', 'bump_daily_cap'),
+    ('supabase/functions/whatsapp-webhook/agent.ts', r'לכל נכס, ועד ' + N + r' ביום',  'bump_daily_cap'),
+    ('assets/crm.js', r"priceOf\('bump_daily_cap', " + N,             'bump_daily_cap'),
     ('supabase/functions/whatsapp-webhook/agent.ts', r'ההקפצה חינם, עד ' + N + r' נכסים ביום', 'bump_daily_cap'),
     # המסלולים
     ('assets/tiers.js', r"id: 'mid',[\s\S]*?priceMonthly: " + N,      'tier_mid_monthly_price'),

@@ -5501,7 +5501,11 @@ async function toolUnshareProperty(ctx: ToolContext, input: Record<string, unkno
 async function toolBumpProperties(ctx: ToolContext, input: Record<string, unknown>) {
   const ids = Array.isArray(input.property_ids) ? [...new Set(input.property_ids.map(String).filter(Boolean))] : [];
   if (!ids.length) return { ok: false, error: "חסר property_ids." };
-  if (ids.length > MAX_BUMP) return { ok: false, error: `עד ${MAX_BUMP} נכסים בקריאה אחת. שלחי את השאר בקריאה נוספת.` };
+  // בלי "שלחי את השאר בקריאה נוספת": הקריאה השנייה, הקטנה, הייתה עוברת את התקרה היומית
+  // ומקפיצה נכסים שהמודל בחר ולא הסוכן/ת
+  if (ids.length > MAX_BUMP) {
+    return { ok: false, bumped: 0, error: "זה הרבה מעל התקרה היומית להקפצות. עוד לא הוקפץ אף נכס. שאלי אילו נכסים להקפיץ." };
+  }
 
   const { data, error } = await ctx.supabase
     .from("properties")

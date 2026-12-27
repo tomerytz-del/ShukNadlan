@@ -80,7 +80,8 @@ begin
   update public.properties
      set bumped_at = now(), last_free_bump_at = now()
    where id = p_property_id and agent_id = p_agent_id;
-  return jsonb_build_object('success', true) || public.bump_quota_for_agent(p_agent_id);
+  return jsonb_build_object('success', true) || v_quota
+    || jsonb_build_object('remaining', (v_quota->>'remaining')::int - 1);
 end;
 $$;
 
