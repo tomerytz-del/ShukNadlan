@@ -27,7 +27,7 @@ import { reviewCsmCall, startCallReview } from "../_shared/csm-review.ts";
 import { startInsightsReport } from "../_shared/csm-insights.ts";
 import { callAnalysisText } from "../_shared/csm-call-format.ts";
 import { docKind, transcribeMedia } from "./media-intake.ts";
-import { importReportText, rowsFromGrid, rowsFromText } from "./csm-raw-file.ts";
+import { importReportText, phonesFromText, type RawRow, rowsFromGrid } from "./csm-raw-file.ts";
 import * as XLSX from "npm:xlsx@0.18.5";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
 
@@ -59,13 +59,14 @@ export const CSM_BOT_SYSTEM = `את גבריאלה, העוזרת בוואטסא�
 - יומן השיחות: הערה על שיחה ותזכורת לחזור (בעוד שעה, מחר בבוקר, בשעה מסוימת, או לבטל) - csm_call_followup.
 - לידים של ההטמעה (משרדים וסוכנים שמגייסים ועוד לא במערכת) - csm_prospects: רשימה, ליד חדש ועדכון סטטוס. ליד יכול גם לקבל שיחה מוקלטת (csm_call_agent עם prospect_id).
 - עדכון שם, נייד או מייל קשר של סוכן/ת - csm_update_agent, אחרי שסיכמת לה את השינוי.
-- מאגר הטלפונים הגולמי ותור החיוג - csm_raw: חיפוש, הוספה (המקור חובה - מאיפה הגיע המספר), "למי להתקשר עכשיו" (queue), תוצאת שיחה (אין מענה, תפוס, לחזור במועד, מעוניין/ת - עובר לצנרת, לא רלוונטי, מספר שגוי, לא לפנות) והעברה לצנרת. חיוג מוקלט למספר מהמאגר - csm_call_agent עם raw_id. קובץ רשימה שהיא שולחת מקבל דוח; ההכנסה רק אחרי "כן" ומקור - csm_raw_import_confirm עם ה-import_key מההיסטוריה.
+- מאגר הטלפונים הגולמי ותור החיוג - csm_raw: חיפוש, הוספה (המקור חובה - מאיפה הגיע המספר), "למי להתקשר עכשיו" (queue), תוצאת שיחה (אין מענה, תפוס, לחזור במועד, מעוניין/ת - עובר לצנרת, לא רלוונטי, מספר שגוי, לא לפנות) והעברה לצנרת. חיוג מוקלט למספר מהמאגר - csm_call_agent עם raw_id. רשימת מספרים שהודבקה בהודעה - csm_raw_check_list, קריאה אחת לכולם, ואז לומר כמה חדשים, מי כבר קיים ומה לא נקרא. קובץ רשימה מקבל דוח לבד. ההכנסה בשניהם רק אחרי "כן" ומקור - csm_raw_import_confirm עם ה-import_key מההיסטוריה.
 - "לא לפנות" (do_not_contact, suppress) - רק כשהיא אמרה שהאדם ביקש לא לפנות אליו. אין שליחת הודעות המונית למאגר: פונים בטלפון, ומי שהסכים בשיחה - מקבל הודעה עם קישור (csm_send_to_agent עם phone).
 - שאלה מקצועית (עם מי להתחיל, איך לגשת למשרד, מה לענות על התנגדות, איך להחזיר מי שנשר/ה) - csm_ask_mentor, ואת מעבירה את התשובה כמו שהיא ופותחת במילים "המנטור עונה:".
 
 כללים:
 - לפני כלי שכותב או מחייג (csm_set_stage, csm_log_session, csm_link_call, csm_agenda_add, csm_send_to_agent, csm_call_agent, csm_update_agent, csm_agent_notes) על שם שמתאים ליותר מסוכן/ת אחד/ת - לשאול איזה/איזו. כשלא נמצא - לומר ולהציע חיפוש אחר, לא לנחש. **פגישה עם מי שלא נמצא/ה במאגר - לקבוע מיד** (csm_agenda_add בלי agent_id, עם with_name ו-with_phone אם נאמר) ולומר בשורה שהיא לא משויכת לסוכן/ת; לא לעצור לשאול. חסרים תאריך או שעה - לשאול רק עליהם.
 - אחרי כתיבה - משפט אחד שאומר מה נשמר.
+- התשובה נשלחת אחרי שהכלים סיימו, ואין עבודה שממשיכה אחריה. לכן לא לסיים ב"אני בודקת" או "אני מריצה עכשיו": קודם הכלי, ואז התוצאה. לא רץ כלי - לומר שלא נבדק.
 - את עובדת **רק** על מערך ההטמעה וההדרכה. בקשה שאינה בתחום (נכסים, לקוחות או לידים של סוכנים, מסלולים, תשלומים, ניהול האתר, או שאלה כללית שאינה קשורה להטמעה) - להסביר בנימוס שזה מחוץ לתפקיד שלך כאן, ולהציע את מה שכן אפשר. "לידים" אצלה הם לידים של ההטמעה (csm_prospects), לא לידים של נכסים.
 - לא ממציאים נתונים. מספר שלא חזר מכלי - לא נאמר.
 - שאלה על מה אפשר לעשות כאן - לפרט את היכולות שלמעלה עם דוגמה לכל אחת.
@@ -171,7 +172,26 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
   };
 
   // חיוג מוקלט דרך twilio-voice (שם הקו, Twilio והחתימות), כ-service_role עם המזהה שלה; והמנטור ברקע
+  let listKey = "";
   const extras: CsmExtras = {
+    // הרשימה מהטקסט שלה ולא מהמודל: העתקה של 53 מספרים לפרמטר היא מה שנקטע ב-24.12.2026
+    checkList: async () => {
+      const now = phonesFromText(userText);
+      const isNow = now.rows.length + now.unread.length > 0;   // גם רשימה שרובה לא נקראה: לא לבדוק במקומה רשימה ישנה
+      const list = isNow ? now : history.filter((m) => m.role === "user").map((m) => phonesFromText(m.content)).reverse()
+        .find((l) => l.rows.length >= 3);
+      if (!list) return { ok: false, error: "לא מצאתי בשיחה רשימת מספרים. לבקש ממנה להדביק אותה, מספר בכל שורה." };
+      if (!list.rows.length) return { ok: false, error: "אף מספר בהודעה לא נקרא כטלפון תקין.", unread: list.unread.slice(0, 20) };
+      const r = await rawDryRun(supabase, staff.id, "רשימה מוואטסאפ", list.rows);
+      if ("error" in r) return { ok: false, error: r.error };
+      listKey = r.key;
+      return {
+        ok: true, total: r.report.total, counts: r.report.counts, will_fill_missing_details: r.report.fill, issues: r.report.issues,
+        without_name: list.rows.filter((x) => !x.name).length, unread: list.unread.slice(0, 20),
+        ...(isNow ? {} : { from_earlier_message: true }), import_key: r.key || undefined,
+        note: r.key ? "עוד לא נוסף דבר. להציג את התוצאה, ולשאול אם להכניס ומאיפה המספרים (אם המקור כבר נאמר - לאשר אותו)." : "אין מספרים חדשים להכנסה.",
+      };
+    },
     dial: async (target) => {
       const base = Deno.env.get("SUPABASE_URL") || "";
       const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -194,18 +214,39 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
   };
 
   let finalText = "";
-  for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
-    const response = await client.messages.create({
+  // הסבב הנוסף הוא סיכום בלבד, בלי כלים: "אני בודקת" מסבב קודם אינו תשובה (כמו ב-agent.ts)
+  for (let i = 0; i <= MAX_TOOL_ITERATIONS; i++) {
+    const closing = i === MAX_TOOL_ITERATIONS;
+    if (closing) finalText = "";
+    let response: Anthropic.Message;
+    try {
+      response = await client.messages.create({
       model: MODEL,
-      max_tokens: 2500,
+      max_tokens: 8000,
       system: [{ type: "text", text: CSM_BOT_SYSTEM, cache_control: { type: "ephemeral" } }],
       tools: CSM_TOOLS,
+      ...(closing ? { tool_choice: { type: "none" as const } } : {}),
       messages,
-    });
+      });
+    } catch (err) {
+      // הכלים כבר רצו: "אפשר לנסות שוב" היה מבצע הכול פעמיים
+      if (i === 0) throw err;
+      console.error("csm turn failed after tools", err);
+      finalText = "";
+      break;
+    }
     logAiUsage(anthropicRow("gabriela_csm", response.model || MODEL, response.usage));
     const text = response.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("\n").trim();
     if (text) finalText = text;
     const uses = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
+    if (response.stop_reason === "max_tokens" && (uses.length || !text)) {
+      // נקטעה באמצע רשימת הקריאות, ואף אחת מהן לא רצה. ב-24.12.2026 נשלחה במקום זה ההקדמה
+      // ("אני מריצה עכשיו 53 חיפושים"), שוב ושוב
+      console.warn("csm turn cut at max_tokens", staff.id, "uses", uses.length, "iter", i);
+      finalText = (i > 0 ? "לא סיימתי את הבקשה, וייתכן שחלק ממנה כבר בוצע: " : "לא ביצעתי את הבקשה: ") +
+        "היא ארוכה מדי לפעם אחת. אפשר לפצל אותה לחלקים קטנים.";
+      break;
+    }
     if (!uses.length || response.stop_reason !== "tool_use") break;
     messages.push({ role: "assistant", content: response.content });
     const results: Anthropic.ToolResultBlockParam[] = [];
@@ -223,6 +264,13 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
         });
         continue;
       }
+      // בקובץ המפתח מגיע למודל רק בתור הבא. כאן הוא חוזר מיד, ולכן "קודם רואים, אחר כך מכניסים" נאכף בקוד
+      if (use.name === "csm_raw_import_confirm" && listKey && (use.input as { import_key?: unknown })?.import_key === listKey) {
+        results.push({ type: "tool_result", tool_use_id: use.id, content: JSON.stringify({
+          ok: false, error: "עוד לא נכנס דבר. קודם להציג לה את תוצאת הבדיקה, ולהכניס רק אחרי שתענה \"כן\" בהודעה הבאה.",
+        }) });
+        continue;
+      }
       try {
         result = await runCsmTool(supabase, staff, use.name, (use.input ?? {}) as Record<string, unknown>, askMentor, busyCheck, sendToAgent, extras);
       } catch (err) {
@@ -231,14 +279,23 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
       }
       results.push({ type: "tool_result", tool_use_id: use.id, content: JSON.stringify(result).slice(0, 60000) });
     }
-    messages.push({ role: "user", content: results });
+    messages.push({
+      role: "user",
+      content: i === MAX_TOOL_ITERATIONS - 1
+        ? [...results, { type: "text", text: "[הערת מערכת: אין עוד קריאות לכלים בתור הזה. לסכם מה בוצע לפי התוצאות, ומה לא.]" }]
+        : results,
+    });
   }
-  if (!finalText) finalText = "לא הצלחתי להשלים את הבקשה. אפשר לנסח אותה שוב?";
+  if (!finalText) {
+    finalText = messages.length > history.length + 1 && !flaggedForward
+      ? "לא הצלחתי לסכם את הבקשה, וייתכן שחלק ממנה כבר בוצע. כדאי לבדוק באזור ההטמעה לפני שמנסים שוב."
+      : "לא הצלחתי להשלים את הבקשה. אפשר לנסח אותה שוב?";
+  }
   // האזהרה מודבקת בקוד, ולכן אינה תלויה במה שהמודל כתב
   if (flaggedForward) finalText = `${forwardedNotice(true)}\n\n${finalText}`;
   await saveHistory(supabase, staff.id, [
     ...history,
-    { role: "user", content: flaggedForward ? FORWARDED_FLAGGED_HISTORY : userText },
+    { role: "user", content: flaggedForward ? FORWARDED_FLAGGED_HISTORY : userText + (listKey ? `\n[הרשימה נבדקה. import_key=${listKey}]` : "") },
     { role: "assistant", content: finalText },
   ]);
   return finalText;
@@ -379,8 +436,42 @@ export async function handleCsmMessage(opts: {
   await reply(answer);
 }
 
-/* רשימת טלפונים שנשלחה כקובץ: קריאה, דוח (csm_raw_import בלי commit), והשורות נשמרות בדלי
-   (csm-calls/raw-imports/<staff>/) עד ש"כן" מגיע - csm_raw_import_confirm בתור הבא קורא אותן משם. */
+// deno-lint-ignore no-explicit-any
+type RawReport = Record<string, any>;
+
+/* הבדיקה מול המאגר (csm_raw_import בלי commit), לקובץ ולרשימה מודבקת. השורות נשמרות בדלי
+   (csm-calls/raw-imports/<staff>/) עד ש"כן" מגיע - csm_raw_import_confirm בתור הבא קורא אותן משם.
+   ‏key ריק = אין מה להכניס. */
+async function rawDryRun(
+  supabase: SupabaseClient, staffId: string, fileName: string, rows: RawRow[],
+): Promise<{ report: RawReport; key: string } | { error: string }> {
+  const { data: report, error } = await supabase.rpc("csm_raw_import", {
+    p_rows: rows, p_source: fileName || "קובץ מוואטסאפ", p_file: fileName || null, p_channel: "whatsapp",
+    p_commit: false, p_staff_id: staffId,
+  });
+  if (error || !report || report.error) {
+    console.error("csm raw dry run failed", error?.message || report?.error);
+    return { error: "לא הצלחתי לבדוק את הרשימה כרגע. אפשר לנסות שוב בעוד דקה." };
+  }
+  // רשימות שלא אושרו לא נשארות: ישנות מיומיים נמחקות בכל רשימה חדשה, ורשימה בלי מספרים חדשים ובלי פרטים להשלמה לא נשמרת בכלל
+  const { data: old } = await supabase.storage.from("csm-calls").list(`raw-imports/${staffId}`, { limit: 100 });
+  const stale = (old || []).filter((f) => Date.now() - Number(String(f.name).replace(/\D/g, "")) > 2 * 86400000)
+    .map((f) => `raw-imports/${staffId}/${f.name}`);
+  if (stale.length) await supabase.storage.from("csm-calls").remove(stale);
+  if (!Number(report.counts?.ok) && !Number(report.fill)) return { report, key: "" };
+  const key = `raw-imports/${staffId}/${Date.now()}.json`;
+  const { error: upErr } = await supabase.storage.from("csm-calls")
+    .upload(key, new TextEncoder().encode(JSON.stringify({ rows, file: fileName })), { contentType: "application/json", upsert: true });
+  if (upErr) {
+    console.error("csm raw stash failed", upErr.message);
+    return { error: "לא הצלחתי לשמור את הרשימה לאישור. אפשר לשלוח שוב?" };
+  }
+  return { report, key };
+}
+
+type ParsedList = { rows: RawRow[]; mapped: Partial<Record<string, string>>; extraCols?: string[] };
+
+/* רשימת טלפונים שנשלחה כקובץ: קריאה, ודוח שמחכה ל"כן". */
 async function csmRawFileIntake(
   opts: Parameters<typeof handleCsmMessage>[0], mediaId: string, mime: string, fileName: string, kind: "sheet" | "text",
 ): Promise<void> {
@@ -394,10 +485,10 @@ async function csmRawFileIntake(
     return;
   }
   if (bytes.byteLength > 5 * 1024 * 1024) { await reply("הקובץ גדול מ-5MB. אפשר לפצל אותו, או להעלות באזור ההטמעה."); return; }
-  let parsed: { rows: ReturnType<typeof rowsFromText>; mapped: Partial<Record<string, string>>; extraCols?: string[] };
+  let parsed: ParsedList;
   try {
     if (kind === "text" && !/\.csv$/i.test(fileName) && !/csv/.test(mime)) {
-      parsed = { rows: rowsFromText(new TextDecoder().decode(bytes)), mapped: {} };
+      parsed = { rows: phonesFromText(new TextDecoder().decode(bytes)).rows, mapped: {} };
     } else {
       // CSV מ-Excel בעברית: windows-1255 ובלי BOM - מפענחים בעצמנו, כמו property-import.ts
       const isCsv = /\.csv$/i.test(fileName) || /csv/.test(mime);
@@ -415,35 +506,14 @@ async function csmRawFileIntake(
     return;
   }
   if (!parsed.rows.length) { await reply("לא מצאתי בקובץ מספרי טלפון. צריך עמודה של טלפונים (ואפשר שם, משרד ועיר)."); return; }
-  const { data: report, error } = await supabase.rpc("csm_raw_import", {
-    p_rows: parsed.rows, p_source: fileName || "קובץ מוואטסאפ", p_file: fileName || null, p_channel: "whatsapp",
-    p_commit: false, p_staff_id: staff.id,
-  });
-  if (error || !report || report.error) {
-    console.error("csm raw dry run failed", error?.message || report?.error);
-    await reply("לא הצלחתי לבדוק את הרשימה כרגע. אפשר לנסות שוב בעוד דקה.");
-    return;
-  }
-  // רשימות שלא אושרו לא נשארות: ישנות מיומיים נמחקות בכל קובץ חדש, ורשימה בלי מספרים חדשים ובלי פרטים להשלמה לא נשמרת בכלל
-  const { data: old } = await supabase.storage.from("csm-calls").list(`raw-imports/${staff.id}`, { limit: 100 });
-  const stale = (old || []).filter((f) => Date.now() - Number(String(f.name).replace(/\D/g, "")) > 2 * 86400000)
-    .map((f) => `raw-imports/${staff.id}/${f.name}`);
-  if (stale.length) await supabase.storage.from("csm-calls").remove(stale);
-  if (!Number(report.counts?.ok) && !Number(report.fill)) {
-    await reply(importReportText(fileName, report, parsed.mapped, parsed.extraCols));
-    return;
-  }
-  const key = `raw-imports/${staff.id}/${Date.now()}.json`;
-  const { error: upErr } = await supabase.storage.from("csm-calls")
-    .upload(key, new TextEncoder().encode(JSON.stringify({ rows: parsed.rows, file: fileName })), { contentType: "application/json", upsert: true });
-  if (upErr) { console.error("csm raw stash failed", upErr.message); await reply("לא הצלחתי לשמור את הרשימה לאישור. אפשר לשלוח שוב?"); return; }
-  const text = importReportText(fileName, report, parsed.mapped, parsed.extraCols);
+  const r = await rawDryRun(supabase, staff.id, fileName, parsed.rows);
+  if ("error" in r) { await reply(r.error); return; }
+  const text = importReportText(fileName, r.report, parsed.mapped, parsed.extraCols);
   await reply(text);
-  const history = await loadHistory(supabase, staff.id);
+  if (!r.key) return;
   await saveHistory(supabase, staff.id, [
-    ...history,
-    { role: "user", content: `[שלחתי רשימת טלפונים "${fileName}". import_key=${key}]` },
+    ...await loadHistory(supabase, staff.id),
+    { role: "user", content: `[שלחתי רשימת טלפונים "${fileName}". import_key=${r.key}]` },
     { role: "assistant", content: text },
   ]);
 }
-
