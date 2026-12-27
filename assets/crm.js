@@ -19521,14 +19521,13 @@ function buildPropertyCard(p, agentId){
     title:'עריכת פרטי המודעה', onClick:()=> openEditProperty(p),
   });
 
-  /* צילום ישיר: בטלפון פותח את המצלמה, והתמונה עולה לנכס ונכנסת לסוף הגלריה
-     בלי לפתוח את הטופס. רק לנכס של הסוכן/ת עצמו/ה, מאותה סיבה שהעלאה
+  /* הוספת תמונות (מצלמה או גלריה) לסוף הגלריה, בלי לפתוח את הטופס. רק לנכס של הסוכן/ת עצמו/ה, מאותה סיבה שהעלאה
      נכתבת תחת התיקייה שלו/ה. */
   if (!officeView && (!p.agent_id || p.agent_id === agentId)){
     addQuickAction(actions, {
-      label:'צילום', icon:'camera',
-      title:'צילום תמונה לנכס: במכשיר נייד נפתחת המצלמה, והתמונה נוספת לגלריה',
-      onClick: btn => capturePropertyPhoto(p, btn, agentId),
+      label:'הוספת תמונות', icon:'camera',
+      title:'הוספת תמונות לנכס, מהמצלמה או מהגלריה',
+      onClick: btn => addPropertyPhotos(p, btn, agentId),
     });
   }
 
@@ -25005,6 +25004,7 @@ const CARD_ICONS = {
   hide:     '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
   give:     '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>',
   mail:     '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  image:    '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
   copy:     '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
   dots:     '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
   facebook: '<path d="M15 3h-2a4 4 0 0 0-4 4v3H6v4h3v7h4v-7h3l1-4h-4V7a1 1 0 0 1 1-1h3Z"/>',
@@ -26380,67 +26380,112 @@ async function shareProperty(p, btn, agentId){
   await loadProperties(agentId);
 }
 
-/* ---------- צילום ישיר מכרטיס הנכס ----------
-   קלט קובץ אחד ל-DOM כולו, עם capture=environment: בנייד בורר הקבצים הרגיל
-   אינו פותח מצלמה, וזה מה שהסוכן/ת צריך/ה בדירה. במחשב capture נבלע וזה
-   בורר קבצים רגיל. תמונה אחת לכל לחיצה (capture אינו תומך בכמה), והיא עוברת
-   אותו שיפור אוטומטי כמו בטופס (photoFileToSlot).
+/* ---------- הוספת תמונות מכרטיס הנכס ----------
+   בטלפון שואלים קודם: מצלמה או גלריה. ‏capture=environment פותח מצלמה בלבד (ותמונה
+   אחת), ובלעדיו נפתחת הגלריה עם בחירה מרובה - קלט אחד אינו יכול את שניהם. במחשב
+   נפתח ישר בורר הקבצים. כל תמונה עוברת אותו שיפור אוטומטי כמו בטופס (photoFileToSlot).
    התמונות נקראות מחדש מהמסד לפני הכתיבה ולא מהשורה שבזיכרון: הכרטיס עלול
    להיות ישן, וכתיבה ממנו הייתה מוחקת תמונה שנוספה בינתיים. */
-let captureInput = null;
+const captureInputs = {};
 let captureBusy = false;
-function capturePropertyPhoto(p, btn, agentId){
-  if (captureBusy){ showToast('התמונה הקודמת עדיין עולה. עוד רגע.'); return; }
+function addPropertyPhotos(p, btn, agentId){
+  if (captureBusy){ showToast('התמונות הקודמות עדיין עולות. עוד רגע.'); return; }
   if (editingPropertyId === p.id){
-    showToast('הנכס פתוח בעריכה. הוסיפו את התמונה מתוך הטופס, כדי שלא תידרס בשמירה.');
+    showToast('הנכס פתוח בעריכה. הוסיפו את התמונות מתוך הטופס, כדי שלא יידרסו בשמירה.');
     return;
   }
   if ((p.images || []).length >= MAX_IMAGES){
     showToast(`אפשר עד ${MAX_IMAGES} תמונות לנכס. הסירו תמונה בעריכה כדי להוסיף.`);
     return;
   }
-  if (!captureInput){
-    captureInput = document.createElement('input');
-    captureInput.type = 'file';
-    captureInput.accept = 'image/*';
-    captureInput.setAttribute('capture', 'environment');
-    captureInput.style.display = 'none';
-    document.body.appendChild(captureInput);
+  if (!matchMedia('(pointer:coarse)').matches){ pickPropertyPhotos('gallery', p, btn, agentId); return; }
+  document.getElementById('propPhotoDialog')?.remove();
+  const dlg = document.createElement('dialog');
+  dlg.id = 'propPhotoDialog';
+  dlg.className = 'ps-dialog';
+  dlg.setAttribute('aria-labelledby', 'pphTitle');
+  dlg.innerHTML = `<div class="ps-head"><h2 id="pphTitle" tabindex="-1">הוספת תמונות</h2>
+      <button type="button" class="ps-close" data-src="" aria-label="סגירה">${cardIconSvg('close')}</button></div>
+    <div class="ps-body"><div class="ps-mains">
+      <button type="button" class="ps-main" data-src="camera">${cardIconSvg('camera')}מצלמה</button>
+      <button type="button" class="ps-main" data-src="gallery">${cardIconSvg('image')}גלריה</button></div>
+      <p class="ps-note">התמונות נוספות לסוף הגלריה של הנכס. מהגלריה אפשר לבחור כמה יחד.</p></div>`;
+  document.body.appendChild(dlg);
+  dlg.addEventListener('close', ()=> dlg.remove());
+  dlg.addEventListener('click', e => {
+    const src = e.target === dlg ? '' : e.target.closest('[data-src]')?.dataset.src;
+    if (src === undefined) return;
+    dlg.close();
+    if (src) pickPropertyPhotos(src, p, btn, agentId);
+  });
+  dlg.showModal();
+  dlg.querySelector('#pphTitle').focus();
+}
+
+// ‏click() חייב לרוץ באותה לחיצה, בלי await לפניו
+function pickPropertyPhotos(source, p, btn, agentId){
+  let input = captureInputs[source];
+  if (!input){
+    input = captureInputs[source] = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    if (source === 'camera') input.setAttribute('capture', 'environment');
+    else input.multiple = true;
+    input.style.display = 'none';
+    document.body.appendChild(input);
   }
-  captureInput.onchange = async ()=>{
-    const file = captureInput.files && captureInput.files[0];
-    captureInput.value = '';
-    if (!file) return;
+  input.onchange = async ()=>{
+    const files = [...(input.files || [])];
+    input.value = '';
+    if (!files.length) return;
     captureBusy = true;
     const original = actionLabel(btn);
     btn.disabled = true; setActionLabel(btn, 'מעלה…');
     try{
-      await uploadCapturedPhoto(p, file, agentId);
+      await uploadPropertyPhotos(p, files, agentId, i => setActionLabel(btn, files.length > 1 ? `מעלה ${i} מתוך ${files.length}` : 'מעלה…'));
     } catch(err){
-      console.warn('capture upload failed', err);
-      showToast('התמונה לא עלתה: ' + heErr(err));
+      console.warn('photo upload failed', err);
+      showToast('התמונות לא עלו: ' + heErr(err));
+    } finally {
+      captureBusy = false;
       btn.disabled = false; setActionLabel(btn, original);
-    } finally { captureBusy = false; }
+    }
   };
-  captureInput.click();
+  input.click();
 }
 
-async function uploadCapturedPhoto(p, file, agentId){
-  const slot = await photoFileToSlot(file, photoAutoOn() && await photoEditorReady());
-  const { name, url, origDone } = await uploadPhotoSlot(p.id, slot);
+async function uploadPropertyPhotos(p, files, agentId, onProgress){
+  const auto = photoAutoOn() && await photoEditorReady();
   const store = sb.storage.from(IMAGES_BUCKET);
-  const { data: fresh, error: readErr } = await sb.from('properties').select('images').eq('id', p.id).single();
   // אחרי העלאת המקור: מחיקה שרצה לפניה משאירה אותו יתום באחסון
-  const cleanup = ()=> origDone.then(()=> store.remove([name, photoOrigPath(name)])).catch(()=>{});
-  if (readErr){ cleanup(); throw readErr; }
-  const images = Array.isArray(fresh && fresh.images) ? fresh.images : [];
-  if (images.length >= MAX_IMAGES){
-    cleanup();
-    throw new Error(`אפשר עד ${MAX_IMAGES} תמונות לנכס`);
+  const cleanup = list => list.forEach(u => u.origDone.then(()=> store.remove([u.name, photoOrigPath(u.name)])).catch(()=>{}));
+  const room = MAX_IMAGES - (p.images || []).length;
+  const chosen = files.slice(0, room);
+  const done = [];
+  let lastErr = null;
+  // אחת אחרי השנייה: פענוח של כמה תמונות מלאות יחד מפיל דפדפן בטלפון
+  for (const [i, file] of chosen.entries()){
+    if (onProgress) onProgress(i + 1);
+    try { done.push(await uploadPhotoSlot(p.id, await photoFileToSlot(file, auto))); }
+    catch (err){ lastErr = err; console.warn('photo skipped', err); }
   }
-  const { error } = await sb.from('properties').update({ images: [...images, url] }).eq('id', p.id);
-  if (error){ cleanup(); throw error; }
-  showToast(`התמונה נוספה לנכס (${images.length + 1} מתוך ${MAX_IMAGES})`);
+  if (!done.length) throw lastErr || new Error('לא נבחרו תמונות');
+  const { data: fresh, error: readErr } = await sb.from('properties').select('images').eq('id', p.id).single();
+  if (readErr){ cleanup(done); throw readErr; }
+  const images = Array.isArray(fresh && fresh.images) ? fresh.images : [];
+  const fit = Math.max(0, MAX_IMAGES - images.length);
+  cleanup(done.slice(fit));
+  const added = done.slice(0, fit);
+  if (!added.length) throw new Error(`אפשר עד ${MAX_IMAGES} תמונות לנכס`);
+  const { error } = await sb.from('properties').update({ images: [...images, ...added.map(u => u.url)] }).eq('id', p.id);
+  if (error){ cleanup(added); throw error; }
+  const failed = chosen.length - done.length;
+  const over = files.length - chosen.length + done.length - added.length;
+  showToast([
+    `${added.length === 1 ? 'התמונה נוספה' : added.length + ' תמונות נוספו'} לנכס (${images.length + added.length} מתוך ${MAX_IMAGES})`,
+    failed && `${failed === 1 ? 'תמונה אחת לא עלתה' : failed + ' תמונות לא עלו'}`,
+    over && `${over === 1 ? 'תמונה אחת לא נכנסה' : over + ' תמונות לא נכנסו'}, כי הגלריה מלאה`,
+  ].filter(Boolean).join('. '));
   await loadProperties(agentId);
 }
 
