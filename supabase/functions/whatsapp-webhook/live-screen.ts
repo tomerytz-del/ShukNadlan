@@ -13,11 +13,15 @@ export type ScreenCard = {
 };
 
 export type LiveScreen = {
-  /** מחזיר כמה מהכרטיסים באמת יוצגו: רק לפי המספר הזה גבריאלה אומרת "על המסך". */
-  show(cards: readonly ScreenCard[]): number;
+  /** מחזיר כמה מהכרטיסים באמת יוצגו: רק לפי המספר הזה גבריאלה אומרת "על המסך". ‏`totals` = הסך הכול שהכלי החזיר. */
+  show(cards: readonly ScreenCard[], totals?: readonly number[]): number;
   open(card: string): Promise<Record<string, unknown>>;
   openForm(form: string, deal?: string): Record<string, unknown>;
 };
+
+/** כל total בתוצאה, גם מקונן: create_client מחזיר אותו ב-matches_now, ו-confirm_action בתוך results. */
+export const totalsIn = (result: unknown): number[] =>
+  [...(JSON.stringify(result) || "").matchAll(/"total":(\d+)/g)].map((m) => Number(m[1]));
 
 export const OPEN_CARD_TOOL: Anthropic.Tool = {
   name: "open_card",

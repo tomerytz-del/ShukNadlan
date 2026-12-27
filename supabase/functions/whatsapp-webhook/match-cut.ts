@@ -43,7 +43,8 @@ export function cutMatches<T extends Record<string, unknown>>(rows: T[], limit: 
   };
 }
 
-export function matchCounts<T>(cut: MatchCut<T>, tool: string) {
+/** ‏`screen` = שיחה חיה: כל ההתאמות כבר על המסך, ולכן אין "מוצגות 5" ואין מה להציע להציג עוד. */
+export function matchCounts<T>(cut: MatchCut<T>, tool: string, screen?: { others?: boolean }) {
   const shown = cut.shown.length;
   const totalText = cut.capped ? `${MATCH_FETCH_CAP} ומעלה` : String(cut.total);
   const parts: string[] = [];
@@ -62,6 +63,8 @@ export function matchCounts<T>(cut: MatchCut<T>, tool: string) {
     count: shown,
     total: cut.total,
     total_is_capped: cut.capped || undefined,
-    more_note: parts.length ? parts.join(" ") : undefined,
+    more_note: screen && cut.total
+      ? `לומר ${totalText} מהמאגר${screen.others ? ", ובנפרד שיש גם נכסים של משרדים אחרים או מודעות מהלוחות, לפי מה שחזר" : ""}. ${cut.capped ? `${MATCH_FETCH_CAP} הראשונות` : "כולן"} על המסך (ביקשו מספר מסוים - רק כמה שביקשו).`
+      : parts.length ? parts.join(" ") : undefined,
   };
 }

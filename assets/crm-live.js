@@ -5,9 +5,10 @@
    ל-gabriela-live-llm בשביל התשובה. gabriela-live-session פותחת וסוגרת, וסופרת.
 
    מה שנשבר בשקט:
-   * **השיחה מתנהלת בתוך הבאנר ולא בחלון** (תומר, 23.12.2026). אותו אלמנט (#liveCard)
-     יושב במקום הכפתור בדף הבית, וצף מעל הסרגל כשהמקום אינו על המסך. הוא אינו שכבת
-     ניווט: closeNavLayers בכל מעבר מסך היה מנתק את השיחה. רק "סיום" (או ניתוק) מסיים.
+   * **בטלפון השיחה נפתחת במסך מלא** (תומר, 27.12.2026), וממוזערת לבאנר שלה: בכפתור, ב"חזור", ולבד כשנפתח
+     מסך ב-CRM (openInCrm). זה אותו אלמנט (#liveCard, ‏html.lv-full): ממוזער הוא יושב במקום הכפתור בדף הבית, או צף
+     מעל הסרגל כשהמקום אינו על המסך. הוא אינו שכבת ניווט: closeNavLayers בכל מעבר מסך היה מנתק את השיחה.
+     רק "סיום" (או ניתוק) מסיים. במחשב הוא תמיד צף בפינה.
    * **המקום בדף הבית שומר על הגובה כשהכרטיס צף** (dock). בלי זה הדף מתכווץ, המקום
      חוזר למסך, והכרטיס קופץ הלוך ושוב.
    * **מיקרופון שקט אינו שגיאה, ולכן פותחים אותו פעם אחת.** ה-SDK פותח שניים במקביל עם
@@ -38,6 +39,8 @@
   let probing = false;
   let call = null;        // השיחה הפעילה (או זו שהסתיימה ועוד מוצגת)
   let opener = null;
+  let full = false;       // מסך מלא (בטלפון)
+  let homeSeen = false;   // המקום של הבאנר בדף הבית על המסך
 
   const api = payload => edgeCall(SUPABASE_URL + '/functions/v1/gabriela-live-session', payload);
   const $ = id => document.getElementById(id);
@@ -94,13 +97,15 @@
     c.className = 'lv-card';
     c.hidden = true;
     c.setAttribute('aria-label', 'שיחה עם גבריאלה');
-    c.innerHTML = '<div class="lv-row">' + WAVE
+    c.innerHTML = '<button type="button" class="lv-close lv-min" id="lvMin" data-lv="min" aria-label="מזעור השיחה"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>'
+      + '<div class="lv-row"><button type="button" class="lv-max" id="lvMax" data-lv="max" aria-label="השיחה במסך מלא">' + WAVE + '</button>'
       + '<div class="lv-text"><b id="lvState" tabindex="-1"></b><small><span id="lvTime"></span> <span id="lvSub"></span></small></div>'
-      + '<button type="button" class="lv-mute lv-plus" id="lvPlus" data-lv="add" aria-expanded="false" aria-controls="lvAdd" aria-label="צירוף תמונות או הסכם"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>'
-      + '<button type="button" class="lv-mute" id="lvMute" data-lv="mute" aria-pressed="false" aria-label="השתקת המיקרופון">' + MIC + '</button>'
+      + '<button type="button" class="lv-mute lv-plus" id="lvPlus" data-lv="add" aria-expanded="false" aria-controls="lvAdd" aria-label="צירוף תמונות או הסכם"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="lv-lbl">צירוף</span></button>'
+      + '<button type="button" class="lv-mute" id="lvMute" data-lv="mute" aria-pressed="false" aria-label="השתקה של המיקרופון">' + MIC + '<span class="lv-lbl">השתקה</span></button>'
       + '<button type="button" class="lv-end" id="lvEnd" data-lv="end">סיום</button>'
       + '<button type="button" class="lv-close" id="lvClose" data-lv="close" aria-label="סגירה" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>'
       + '<p class="lv-note" id="lvNote" hidden></p>'
+      + '<p class="lv-hint">אפשר לבקש למשל: "תוסיפי לקוח", "תמצאי לו דירות" או "תקבעי פגישה למחר"</p>'
       + '<div class="lv-acts" id="lvAdd" hidden><button type="button" class="lv-btn" data-lv="images">תמונות לנכס</button><button type="button" class="lv-btn" data-lv="doc">הסכם בלעדיות חתום</button></div>'
       + '<div class="lv-acts" id="lvActs" hidden></div>'
       + '<details class="lv-box" id="lvBox" hidden><summary id="lvCount"></summary><div class="lv-items" id="lvItems"></div></details>'
@@ -110,8 +115,26 @@
     const mark = document.createElement('span');
     mark.className = 'lv-mark';
     $('homeLiveSlot').appendChild(mark);
-    new IntersectionObserver(es => { if (!c.hidden) dock(es[es.length - 1].isIntersecting && !SIDE_NAV_MQ.matches); },   // במחשב הכניסה בסרגל הצד: תמיד צף
+    new IntersectionObserver(es => { homeSeen = es[es.length - 1].isIntersecting; redock(); },
       { rootMargin: '-70px 0px -84px 0px', threshold: .5 }).observe(mark);
+  }
+  // במחשב הכניסה בסרגל הצד: תמיד צף
+  const redock = () => { if (!full && !$('liveCard').hidden) dock(homeSeen && !SIDE_NAV_MQ.matches); };
+  /* מסך מלא, או חזרה לבאנר. מה שמתחת הוא inert כדי שהמקלדת וקורא המסך לא יגיעו לשם. ‏"חזור" בטלפון ממזער:
+     בלי הרשומה בהיסטוריה הוא היה יוצא מה-CRM ומנתק. היא נשארת אחרי מזעור: back() היה סוגר גם טופס פתוח */
+  function expand(on){
+    if (on === full || (on && SIDE_NAV_MQ.matches)) return;
+    if (on) dock(false);
+    full = on;
+    document.documentElement.classList.toggle('lv-full', on);
+    ['dashboard', 'bottomNav'].forEach(id => { if ($(id)) $(id).inert = on; });
+    if (on){
+      $('lvBox').open = true;
+      try { if (!(history.state && history.state.liveFull)) history.pushState({ liveFull: true }, ''); } catch(_){}
+    } else {
+      redock();
+      if ($('liveCard').parentNode === document.body) $('lvBox').open = SIDE_NAV_MQ.matches;   // צף מעל המסך שנפתח: בלי הרשימה
+    }
   }
   function dock(home){
     const c = $('liveCard'), slot = $('homeLiveSlot');
@@ -138,12 +161,20 @@
     $('homeLive').hidden = gate !== 'on';
     if (!c || c.hidden) return;
     c.hidden = true;
+    expand(false);
     clearItems();   // שמות של לקוחות לא נשארים בדף אחרי יציאה
     $('homeLiveSlot').style.minHeight = '';
     float();
     if (opener && opener.isConnected) opener.focus({ preventScroll: true });
   }
-  const openInCrm = href => { const u = new URL(href); return openStoredActionPath(u.pathname + u.search); };
+  // נפתח מסך ב-CRM: השיחה ממוזערת כדי שיראו אותו. קודם מזעור, אחרת הפוקוס של המסך החדש נופל על inert
+  const openInCrm = href => {
+    const u = new URL(href), was = full;
+    expand(false);
+    const ok = openStoredActionPath(u.pathname + u.search);
+    if (!ok) expand(was);
+    return ok;
+  };
   const parse = href => { try { return new URL(href); } catch(_){ return null; } };
   const isCrm = u => !!u && u.hostname.replace(/^www\./, '') === 'shuknadlan.co.il' && u.pathname === '/crm' && u.searchParams.has('goto');
   function onClick(e){
@@ -155,8 +186,9 @@
       return;
     }
     const act = e.target.closest('[data-lv]');
-    if (!act) return;
-    if (act.dataset.lv === 'end') finish('user');
+    if (!act){ if (!full && e.target.closest('.lv-text')) expand(true); return; }
+    if (act.dataset.lv === 'min' || act.dataset.lv === 'max'){ expand(!full); $(full ? 'lvMin' : 'lvMax').focus({ preventScroll: true }); }
+    else if (act.dataset.lv === 'end') finish('user');
     else if (act.dataset.lv === 'mute') toggleMute();
     else if (act.dataset.lv === 'add') openAdd($('lvAdd').hidden);
     else if (act.dataset.lv === 'images' || act.dataset.lv === 'doc') pick(act.dataset.lv);
@@ -204,10 +236,11 @@
   /* ---------- השיחה ---------- */
   function open(from){
     build();
-    if (active()){ $('lvState').focus(); return; }
+    if (active()){ expand(true); $('lvState').focus(); return; }
     opener = from || null;
     if ($('liveCard').hidden) dock(from === $('homeLive'));
     start();
+    expand(true);
     $('lvState').focus({ preventScroll: true });
   }
 
@@ -789,7 +822,7 @@
         + (more.length ? '<small>' + more.map(t => '<i' + (t === 'באיחור' ? ' class="is-late"' : '') + '>' + escapeHtml(t) + '</i>').join(' ') + '</small>' : '')
         + '</span><b>' + escapeHtml(i.label) + '</b></a>';
     }).join('');
-    box.scrollTop = 0;
+    box.scrollTop = $('lvBox').scrollTop = 0;   // במסך מלא נגללת כל הרשימה עם הכותרת
     $('lvBox').hidden = !box.innerHTML;
     $('lvCount').textContent = 'על המסך: ' + box.children.length;
   }
@@ -836,6 +869,16 @@
     if (document.hidden) call.hides++;
     else { call.triedAt = 0; tick(call); }   // חזרו: לא מחכים לשנייה הבאה
   });
+  // ‏capture: טופס או תמונה שפתוחים מתחת לא נסגרים באותו "חזור"
+  window.addEventListener('popstate', e => {
+    if (!full) return;
+    e.stopImmediatePropagation();
+    // טופס שסיים להישמר מתחת הוציא רשומה אחת, וזו הייתה שלנו: שלו הופכת לשלנו, והשיחה נשארת
+    if (e.state && e.state.pfSheet && !pfHistoryEntry) history.replaceState({ liveFull: true }, '');
+    else expand(false);
+  }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && full) expand(false); });
+  SIDE_NAV_MQ.addEventListener('change', () => { if (SIDE_NAV_MQ.matches) expand(false); });
   window.addEventListener('pagehide', () => { if (active()) finish('page_closed'); });
   window.addEventListener('beforeunload', e => { if (active() && call.conv) e.preventDefault(); });
   document.addEventListener('click', e => {
