@@ -27,6 +27,7 @@ import {
 import {
   detailAfterRetry,
   extFromAudioMime,
+  isHintEcho,
   isTranscriptLoop,
   readWhisperBody,
   shouldRetryBare,
@@ -63,6 +64,13 @@ const loopRead = readWhisperBody({ text: loop, duration: 130, segments: [{ no_sp
 check("תמלול בלולאה נזרק ומנוסה בלי פרומפט", isTranscriptLoop(loop) && !loopRead.text && shouldRetryBare(loopRead, true), loopRead);
 check("לולאה גם בניסיון השני אינה תמלול", !readWhisperBody({ text: loop, duration: 130 }, "").text);
 check("דיבור רגיל עם חזרות אינו לולאה", !isTranscriptLoop("כן כן כן כן כן כן כן כן כן כן") && !isTranscriptLoop("הלו? הלו? היי מה נשמע, מדברת משוק הנדל״ן, מה נשמע, הלו? כן כן בסדר"));
+const csmHint = "קומה, כניסה. שיחת הדרכה על מערכת שוק נדל״ן: גבריאלה, וואטסאפ, CRM, התאמות, נכס, לקוח.";
+const phrase = "שיחת הדרכה על מערכת שוק נדל״ן";
+const twice = readWhisperBody({ text: `${phrase} ${phrase}`, duration: 57 }, csmHint);
+check("הפרומפט שחזר פעמיים נזרק ומנוסה בלי פרומפט", !twice.text && shouldRetryBare(twice, true), twice);
+check("לולאה עם ג'יבריש בסוף", isHintEcho(`${phrase} ${phrase} ${phrase} שיחת דרכה על מערכת שוק נדל״ן שיחת פוסט שוק ירO ביי, שיח יום טוב בינתיים. ביי ביי.`, csmHint));
+check("שיחה אמיתית עם הד קצר נשארת", !isHintEcho(`הלו, היי דולב, מה שלומך, אני מדברת משוק הנדלן, יש לך כמה דקות? כן, בטח, תגידי ${phrase} אז בוא ננסה יחד`, csmHint)
+  && !isHintEcho("יש שם קומה, מעלית, חניה, ממ״ד, מרפסת", "קומה, מעלית, חניה, ממ״ד, מרפסת, תקציב") && !isHintEcho("", csmHint));
 check("אבירם נענה", settled.some((s) => s.q.includes("אבירם כהן") && s.a.includes("הכוונה לאבירם כהן")));
 check("כן הוא תשובה", isClearAnswer("כן") && isClearAnswer("כן."));
 check("בקשה חדשה אינה תשובה", !isClearAnswer("תתקני, הפגישה עם עליזה היא היום בקפה קפה"));
