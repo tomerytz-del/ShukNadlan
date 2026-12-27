@@ -85,7 +85,7 @@ GATES = {
     'המנטור וגבריאלה בקול - שואלים את המנטור בקול ב-CRM, וגבריאלה עונה בהודעה קולית להודעה קולית':
         'paidSubscriptionOk',
     # אפס דקות למי שאינו במנוי בתשלום. לפניה גם paidSubscriptionOk ב-gabriela-live-session.
-    'שיחה קולית חיה עם גבריאלה ב-CRM - מדברים איתה, והיא עונה, מחפשת ושומרת': 'gabriela_live_quota',
+    'שיחה קולית חיה עם גבריאלה ב-CRM - מדברים איתה, והיא עונה, מחפשת ושומרת (לפי זמינות)': 'gabriela_live_quota',
     'התראות הפעמון גם בוואטסאפ':                   'notification_push_due_agents',
     # הגייט נאכף בטריגר ‏agent_agenda_items_before על כל הוספה (גם מהבוט,
     # שעוקף RLS), ושוב ב-agent_agenda_dispatch לפני כל התראה.
