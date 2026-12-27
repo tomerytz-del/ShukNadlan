@@ -86,6 +86,12 @@ async function scanDay(supabase: SupabaseClient, client: Anthropic, day: string,
   const { chunks, refs } = buildChunks(data, mask);
   const total = Math.max(1, chunks.length);   // יום ריק נסגר בלי קריאה למודל
   let topics = 0;
+  // המנות נבנות מחדש בכל הרצה. סיכום קולי שיצא בינתיים מההיסטוריה יכול לקצר את היום אל
+  // מתחת למה שכבר נסרק: אין מה לסרוק, והיום נסגר (אחרת הוא נשאר "רץ" עד שנספר כתקלה)
+  if (scanR.data!.chunks_done >= total) {
+    const { error } = await supabase.from("gabriela_gap_scans").update({ status: "done" }).eq("day", day).eq("status", "running");
+    if (error) throw new Error(`db_${error.code}`);
+  }
   for (let i = scanR.data!.chunks_done; i < total; i++) {
     if (!hasTime()) {
       await supabase.from("gabriela_gap_scans").update({ status: "partial" }).eq("day", day).eq("status", "running");
