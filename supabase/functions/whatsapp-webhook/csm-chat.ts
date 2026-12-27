@@ -177,9 +177,12 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
     // הרשימה מהטקסט שלה ולא מהמודל: העתקה של 53 מספרים לפרמטר היא מה שנקטע ב-24.12.2026
     checkList: async () => {
       const now = phonesFromText(userText);
-      const isNow = now.rows.length + now.unread.length > 0;   // גם רשימה שרובה לא נקראה: לא לבדוק במקומה רשימה ישנה
-      const list = isNow ? now : history.filter((m) => m.role === "user").map((m) => phonesFromText(m.content)).reverse()
+      // רשימה שרובה לא נקראה היא עדיין הרשימה: לא לבדוק במקומה רשימה ישנה. מספר בודד ליד "תבדקי את הרשימה" אינו רשימה
+      const isList = now.rows.length >= 3 || now.unread.length > 0;
+      const earlier = isList ? undefined : history.filter((m) => m.role === "user").reverse()
+        .map((m) => phonesFromText(m.content.replace(/^\[[^\]\n]*import_key=[^\]\n]*\]/gm, "")))   // המפתח נושא חותמת זמן, לא טלפון
         .find((l) => l.rows.length >= 3);
+      const list = earlier ?? (now.rows.length || now.unread.length ? now : undefined);
       if (!list) return { ok: false, error: "לא מצאתי בשיחה רשימת מספרים. לבקש ממנה להדביק אותה, מספר בכל שורה." };
       if (!list.rows.length) return { ok: false, error: "אף מספר בהודעה לא נקרא כטלפון תקין.", unread: list.unread.slice(0, 20) };
       const r = await rawDryRun(supabase, staff.id, "רשימה מוואטסאפ", list.rows);
@@ -188,7 +191,7 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
       return {
         ok: true, total: r.report.total, counts: r.report.counts, will_fill_missing_details: r.report.fill, issues: r.report.issues,
         without_name: list.rows.filter((x) => !x.name).length, unread: list.unread.slice(0, 20),
-        ...(isNow ? {} : { from_earlier_message: true }), import_key: r.key || undefined,
+        ...(earlier ? { from_earlier_message: true } : {}), import_key: r.key || undefined,
         note: r.key ? "עוד לא נוסף דבר. להציג את התוצאה, ולשאול אם להכניס ומאיפה המספרים (אם המקור כבר נאמר - לאשר אותו)." : "אין מספרים חדשים להכנסה.",
       };
     },
