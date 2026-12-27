@@ -85,6 +85,9 @@ check("העברה שומרת ראשית ביעד", moved.ok && moved.source.join
 const bad = planPhotoMove(["a"], ["b"], [4]);
 check("מספר לא קיים", !bad.ok);
 
+const nine = Array.from({ length: 9 }, (_, i) => `t${i}`);
+const tenth = planPhotoTransfer(["a", "b"], nine, [1, 2], "move", "end");
+check("עד 10 תמונות לנכס: התמונה העשירית נכנסת, האחת עשרה לא", tenth.ok && tenth.target.length === 10 && tenth.source.join() === "b");
 const copy = planPhotoTransfer(["a", "b"], ["cover"], [1], "copy", "end");
 check("העתקה לא מורידה מהמקור", copy.ok && copy.source.join() === "a,b" && copy.target.join() === "cover,a");
 const movedCover = planPhotoTransfer(["a", "b", "c"], ["t"], [1], "move", "end");

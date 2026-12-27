@@ -14993,7 +14993,7 @@ syncMarketingCopyField(null);         // הטופס נפתח במצב "נכס ח
    ב-JPEG, בדפדפן שלא מקודד WebP). ה-bucket חוסם מעל 3MB ממילא, אז בלי
    ההקטנה העלאות מהמובייל היו נכשלות.                                      */
 const IMAGES_BUCKET = 'property-images';
-const MAX_IMAGES = 8;
+const MAX_IMAGES = 10;             // כמו maxImages ב-photo-target.ts וב-property-import.ts
 const MAX_IMAGE_DIM = 1600;
 
 // רשימה מסודרת אחת, כי הסדר הוא נתון בפני עצמו (איבר 0 = התמונה הראשית).
@@ -15728,7 +15728,7 @@ const VIDEOS_BUCKET = 'property-videos';
 const MAX_VIDEO_MB = 50;          // חייב להתאים ל-file_size_limit של הדלי במיגרציה
 const VIDEO_TARGET_MB = 40;       // תקציב למקודד — מרווח מתחת לתקרה, כי VBR חורג
 const VIDEO_SKIP_COMPRESS_MB = 8; // מתחת לזה הדחיסה רק תוריד איכות בלי להרוויח
-const VIDEO_MAX_SECONDS = 60;
+const VIDEO_MAX_SECONDS = 90;     // כמו VIDEO_INTAKE_MAX_SECONDS ב-video-intake.ts
 const VIDEO_AUDIO_KBPS = 96;
 const VIDEO_MIN_KBPS = 700, VIDEO_MAX_KBPS = 3500;
 const VIDEO_MIME_EXT = { 'video/mp4':'mp4', 'video/webm':'webm', 'video/quicktime':'mov' };
@@ -15748,6 +15748,7 @@ function fmtClock(sec){
 function fmtMinutes(sec){
   const m = sec / 60;
   if (m === 1) return 'דקה אחת';
+  if (m === 1.5) return 'דקה וחצי';
   if (m === 2) return 'שתי דקות';
   return plural(m, 'דקה אחת', 'דקות');
 }
@@ -15822,8 +15823,8 @@ async function compressVideo(file, onProgress, abort){
     if (!video.videoWidth || !video.videoHeight) throw new Error('לא ניתן לקרוא את מידות הסרטון');
 
     // הביטרייט נגזר מהאורך ולא קבוע מראש, כך שהתוצאה נכנסת לתקציב בכל אורך.
-    // בתקרה הנוכחית (דקה) החישוב תמיד נעצר ב-VIDEO_MAX_KBPS, כלומר כל סרטון
-    // מקבל את האיכות המקסימלית ויוצא סביב 26MB; ההצמדה לרצפה ולירידת
+    // בתקרה הנוכחית (דקה וחצי) החישוב עדיין נעצר ב-VIDEO_MAX_KBPS, כלומר כל סרטון
+    // מקבל את האיכות המקסימלית ויוצא עד כ-40MB; ההצמדה לרצפה ולירידת
     // הרזולוציה נשארת כדי שהעלאת התקרה בעתיד לא תחרוג מהתקציב בשקט.
     // ‏720p בביטרייט נמוך מדי נראה גרוע יותר מ-480p באותו ביטרייט.
     const budgetKbps = (VIDEO_TARGET_MB * 8192) / duration;

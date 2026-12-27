@@ -5127,7 +5127,7 @@ async function toolAttachVideo(ctx: ToolContext, input: Record<string, unknown>)
     return {
       ok: false,
       code: "no_pending_video",
-      error: "אין סרטון שממתין בשיחה. הסוכן/ת שולח/ת את הסרטון כאן (עד דקה), ואז מצרפים. " +
+      error: "אין סרטון שממתין בשיחה. הסוכן/ת שולח/ת את הסרטון כאן (עד דקה וחצי), ואז מצרפים. " +
         "אפשר גם להעלות מה-CRM: " + VIDEO_CRM_WHERE,
       ...modelLink(ctx, crmPropertyLink(propertyId), CRM_EDIT_LABEL, "להעלאת סרטון מה-CRM:", "crm_link"),
     };
@@ -12794,7 +12794,7 @@ const SYSTEM_STATIC: string = (() => {
       "‏attach_video מצרף אותו לנכס שהסוכן/ת אמר/ה. לא נאמר לאיזה נכס - שאל/י, ואל תנחש/י " +
       "לפי הנכס האחרון. ‏video_exists = שאל/י אם להחליף.",
     "- **אל תאמר/י \"לא הגיע סרטון\" לפני attach_video**: הכלי הוא שיודע אם ממתין סרטון.",
-    "- העלאה מה-CRM, כשצריך (סרטון ארוך מדקה, קישור ליוטיוב): " + VIDEO_CRM_WHERE +
+    "- העלאה מה-CRM, כשצריך (סרטון ארוך מדקה וחצי: לקצר קודם; קישור ליוטיוב): " + VIDEO_CRM_WHERE +
       " אל תפנה/י לתמיכה על זה ואל תאמר/י שאולי אי אפשר.",
     "",
     "סרטון שיווקי מהתמונות:",
