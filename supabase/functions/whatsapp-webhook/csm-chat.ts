@@ -100,10 +100,13 @@ async function saveHistory(supabase: SupabaseClient, staffId: string, history: M
   if (error) console.error("csm history save failed", error.message);
 }
 
+// deno-lint-ignore no-explicit-any
+const isForwarded = (msg: Record<string, any>) => !!(msg.context?.forwarded || msg.context?.frequently_forwarded);
+
 /** ‏Meta מסמנת הודעה מועברת - היא נכתבה בידי מישהו אחר, ואינה הוראה של מנהלת ההטמעה.
  *  הטקסט כפי שהוא נכנס לתור: סימון להודעה מועברת, ושורת בדיקת ההזרקה אם נמצא משהו. */
 function csmInbound(body: string, msg: Record<string, any>, staffId: string): string {
-  const forwarded = !!(msg.context?.forwarded || msg.context?.frequently_forwarded);
+  const forwarded = isForwarded(msg);
   const { text, findings } = inboundText(body, forwarded);
   if (findings.length) {
     console.warn("csm inbound injection flagged", staffId, forwarded ? "forwarded" : "typed", JSON.stringify(findings));
@@ -205,6 +208,7 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
   let finalText = "";
   let ranTools = false;
   let nudged = false;
+  let cached: Anthropic.ToolResultBlockParam | null = null;
   for (let i = 0; i <= MAX_TOOL_ITERATIONS; i++) {
     // הסבב האחרון בלי כלים: תשובה ממה שכבר נמצא, ולא הטקסט שקדם לכלי האחרון
     const closing = i === MAX_TOOL_ITERATIONS;
@@ -229,21 +233,19 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
     }
     if (!uses.length || response.stop_reason !== "tool_use") {
       finalText = text;
-      // הבטחה במקום ביצוע: הזדמנות אחת לתקן, ואחריה תשובה כנה מהקוד
-      // (אחרי שכלי רץ - רק תשובה קצרה: תשובת מנטור או טיוטה לסוכן/ת יכולות להכיל את המילים האלה כדין)
-      if (isEmptyPromise(text) && (!ranTools || text.length < 160)) {
-        if (nudged || closing) {
-          if (!ranTools) finalText = "לא ביצעתי את זה, ושום דבר לא רץ ברקע. אפשר לנסח את הבקשה אחרת, או לעשות אותה באזור ההטמעה: https://shuknadlan.co.il/csm";
-          break;
-        }
-        nudged = true;
-        messages.push({ role: "assistant", content: response.content }, {
-          role: "user",
-          content: "[הערת מערכת, לא נכתבה בידי מנהלת ההטמעה: אין עבודה ברקע, והתשובה שלך מבטיחה פעולה שלא תקרה. להריץ עכשיו את הכלי ולענות עם התוצאה, או לומר בפשטות שאי אפשר ומה כן.]",
-        });
-        continue;
+      // הבטחה במקום ביצוע: הזדמנות אחת לתקן, ואחריה תשובה כנה מהקוד. אחרי שכלי רץ - רק תשובה קצרה:
+      // תשובת מנטור או טיוטה לסוכן/ת יכולות להכיל את המילים האלה כדין
+      if (!isEmptyPromise(text) || (ranTools && text.length >= 160)) break;
+      if (nudged || closing) {
+        if (!ranTools) finalText = "לא ביצעתי את זה, ושום דבר לא רץ ברקע. אפשר לנסח את הבקשה אחרת, או לעשות אותה באזור ההטמעה: https://shuknadlan.co.il/csm";
+        break;
       }
-      break;
+      nudged = true;
+      messages.push({ role: "assistant", content: response.content }, {
+        role: "user",
+        content: "[הערת מערכת, לא נכתבה בידי מנהלת ההטמעה: אין עבודה ברקע, והתשובה שלך מבטיחה פעולה שלא תקרה. להריץ עכשיו את הכלי ולענות עם התוצאה, או לומר בפשטות שאי אפשר ומה כן.]",
+      });
+      continue;
     }
     messages.push({ role: "assistant", content: response.content });
     const results: Anthropic.ToolResultBlockParam[] = [];
@@ -270,6 +272,10 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
       }
       results.push({ type: "tool_result", tool_use_id: use.id, content: JSON.stringify(result).slice(0, 60000) });
     }
+    // נקודת מטמון אחת שזזה לתוצאה האחרונה: בלעדיה כל סבב שילם שוב על כל התוצאות שלפניו
+    if (cached) delete cached.cache_control;
+    cached = results[results.length - 1];
+    cached.cache_control = { type: "ephemeral" };
     messages.push({ role: "user", content: results });
   }
   if (!finalText) finalText = "לא הצלחתי להשלים את הבקשה. אפשר לנסח אותה שוב?";
@@ -409,7 +415,7 @@ export async function handleCsmMessage(opts: {
   if (msg.type === "text" && !hasForwardedGuard(userText)) {
     const rows = rowsFromText(userText);
     if (isPhoneList(userText, rows)) {
-      await csmRawStash(opts, { rows, mapped: {}, label: "", channelNote: "[שלחתי רשימת טלפונים בהודעה", prose: proseAround(userText) });
+      await csmRawStash(opts, { rows, label: "", channelNote: "[שלחתי רשימת טלפונים בהודעה", prose: proseAround(userText) });
       return;
     }
   }
@@ -502,8 +508,7 @@ const MAX_SCAN_BYTES = 5 * 1024 * 1024;
 
 /** כיתוב של תמונה מועברת נכתב בידי מישהו אחר, ולא נכנס להיסטוריה כמילים שלה */
 // deno-lint-ignore no-explicit-any
-const ownCaption = (msg: Record<string, any>, caption: unknown) =>
-  msg.context?.forwarded || msg.context?.frequently_forwarded ? "" : String(caption || "");
+const ownCaption = (msg: Record<string, any>, caption: unknown) => (isForwarded(msg) ? "" : String(caption || ""));
 
 async function csmRawScanIntake(
   opts: Parameters<typeof handleCsmMessage>[0], mediaId: string, fileName: string, caption: string,
@@ -519,8 +524,9 @@ async function csmRawScanIntake(
   }
   if (file.bytes.byteLength > MAX_SCAN_BYTES) { await reply("הקובץ גדול מ-5MB. אפשר לשלוח צילום מסך רגיל, או קובץ Excel?"); return; }
   const mime = file.mimeType.split(";")[0].trim().toLowerCase();
-  const pdf = mime === "application/pdf";
-  if (!pdf && !["image/jpeg", "image/png", "image/webp"].includes(mime)) { await reply(ACCEPTS); return; }
+  const kind = docKind(mime, "");
+  const pdf = kind === "pdf";
+  if (!pdf && kind !== "image") { await reply(ACCEPTS); return; }
   const source = { type: "base64", media_type: mime, data: toBase64(file.bytes) };
   const res = await toolCall({
     feature: "gabriela_csm", model: MODEL, maxTokens: 10000, system: SCAN_SYSTEM, tool: SCAN_TOOL,
@@ -541,15 +547,15 @@ async function csmRawScanIntake(
     return;
   }
   await csmRawStash(opts, {
-    rows, mapped: {}, label: fileName || "צילום מסך", channelNote: `[שלחתי ${pdf ? "PDF" : "צילום מסך"} עם רשימת טלפונים`,
-    prose: caption.slice(0, 600), readBack: rows,
+    rows, label: fileName || "צילום מסך", channelNote: `[שלחתי ${pdf ? "PDF" : "צילום מסך"} עם רשימת טלפונים`,
+    prose: caption.slice(0, 600), readBack: true,
   });
 }
 
 /* המשותף לקובץ, להדבקה ולתמונה: דוח בלי כתיבה, שמירה בדלי עד "כן", והמפתח בהיסטוריה */
 async function csmRawStash(
   opts: Parameters<typeof handleCsmMessage>[0],
-  list: { rows: RawRow[]; mapped: Partial<Record<string, string>>; extraCols?: string[]; label: string; channelNote: string; prose: string; readBack?: RawRow[] },
+  list: { rows: RawRow[]; mapped?: Partial<Record<string, string>>; extraCols?: string[]; label: string; channelNote: string; prose: string; readBack?: boolean },
 ): Promise<void> {
   const { supabase, staff, reply } = opts;
   const { label } = list;
@@ -564,11 +570,13 @@ async function csmRawStash(
     return;
   }
   // רשימות שלא אושרו לא נשארות: ישנות מיומיים נמחקות בכל קובץ חדש, ורשימה בלי מספרים חדשים ובלי פרטים להשלמה לא נשמרת בכלל
-  const { data: old } = await supabase.storage.from("csm-calls").list(`raw-imports/${staff.id}`, { limit: 100 });
-  const stale = (old || []).filter((f) => Date.now() - stashTime(f.name) > 2 * 86400000)
-    .map((f) => `raw-imports/${staff.id}/${f.name}`);
-  if (stale.length) await supabase.storage.from("csm-calls").remove(stale);
-  const text = importReportText(label, report, list.mapped, list.extraCols, list.readBack);
+  const bucket = supabase.storage.from("csm-calls");
+  const cleanup = async () => {
+    const { data: old } = await bucket.list(`raw-imports/${staff.id}`, { limit: 100 });
+    const stale = (old || []).filter((f) => Date.now() - stashTime(f.name) > 2 * 86400000).map((f) => `raw-imports/${staff.id}/${f.name}`);
+    if (stale.length) await bucket.remove(stale);
+  };
+  const text = importReportText(label, report, list.mapped ?? {}, list.extraCols, list.readBack ? list.rows : []);
   const remember = async (note: string) => {
     const history = await loadHistory(supabase, staff.id);
     await saveHistory(supabase, staff.id, [
@@ -584,10 +592,11 @@ async function csmRawStash(
   }
   // כמה צילומים מגיעים באותה שנייה: אותיות אקראיות (לא ספרות - stashTime קוראת את הזמן מהשם)
   const key = `raw-imports/${staff.id}/${Date.now()}-${crypto.randomUUID().replace(/[^a-f]/g, "")}.json`;
-  const { error: upErr } = await supabase.storage.from("csm-calls")
+  const { error: upErr } = await bucket
     .upload(key, new TextEncoder().encode(JSON.stringify({ rows: list.rows, file: label })), { contentType: "application/json", upsert: true });
   if (upErr) { console.error("csm raw stash failed", upErr.message); await reply("לא הצלחתי לשמור את הרשימה לאישור. אפשר לשלוח שוב?"); return; }
   await reply(text);
   await remember(`. import_key=${key}`);
+  await cleanup().catch((e) => console.error("csm raw cleanup failed", e));
 }
 

@@ -6,6 +6,8 @@
 // assets/csm-prospecting.js) - כותרת חדשה נכנסת לשניהם. docs/csm-adoption.md, "מאגר טלפונים".
 // ============================================================================
 
+import { phoneKey } from "./hebrew-name.ts";
+
 export type RawRow = {
   phone: string; name?: string; office?: string; city?: string; email?: string; notes?: string;
   /** עמודות שלא שויכו לשדה: [{k: כותרת, v: ערך}] לפי סדר הקובץ - נשמרות ומוצגות בכרטיס */
@@ -89,6 +91,8 @@ export function rowsFromGrid(grid: unknown[][]): { rows: RawRow[]; mapped: Parti
 
 // סימני כיווניות שוואטסאפ ואקסל מוסיפים סביב מספרים, ומקפים שאינם "-"
 const cleanLine = (l: string) => l.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "").replace(/[\u2010\u2011]/g, "-").replace(/\u00a0/g, " ");
+// שורה של רשימה קצרה: מעבר ל-500 תווים זה כבר לא איש קשר, והתקרה מגבילה את עלות הביטויים בקובץ גדול
+const linesOf = (text: string) => String(text || "").split(/\r?\n/).map((l) => cleanLine(l.slice(0, 500))).filter((l) => l.trim());
 // טלפון ישראלי בכל מקום בשורה: נייד / 07x (10 ספרות) או קו קבוע (9), עם 972 או בלי, עם מפרידים בין הספרות
 const PHONE_IN_LINE = /(?<!\d)(?:\+?972[\s\-.()]{0,3}\(?0?\)?|\(?0)[\s\-.()]{0,3}(?:[57](?:[\s\-.()]{0,3}\d){8}|[234689](?:[\s\-.()]{0,3}\d){7})(?!\d)/g;
 
@@ -104,8 +108,7 @@ const cellText = (c: string) => {
  * רק כשרוב הרשימה בנויה כך, כדי שכותרת ("בלי שמות") לא תהפוך לשם של המספר שמתחתיה.
  */
 export function rowsFromText(text: string): RawRow[] {
-  const lines = String(text || "").split(/\r?\n/).map(cleanLine).filter((l) => l.trim());
-  const parsed = lines.map((line) => {
+  const parsed = linesOf(text).map((line) => {
     let phones: string[] = line.match(PHONE_IN_LINE) ?? [];
     let rest = line.replace(PHONE_IN_LINE, "\t");
     if (!phones.length) {
@@ -131,7 +134,6 @@ export function rowsFromText(text: string): RawRow[] {
   }).slice(0, 5000);
 }
 
-const digitsOf = (p: string) => p.replace(/\D/g, "").replace(/^972/, "0").replace(/^00/, "0");
 const OUTCOME_WORDS = /לא ענ|ענה|ענתה|אין מענה|תפוס|עסוק|לחזור|יחזור|תחזור|לא רלוונטי|שגוי|מעוניינ|מעוניין|מתעניין|מתעניינת|לא לפנות|ביקש/;
 
 /**
@@ -139,14 +141,14 @@ const OUTCOME_WORDS = /לא ענ|ענה|ענתה|אין מענה|תפוס|עסו
  * נושאות תוצאת שיחה. רשימה כזו לא עוברת במודל (53 מספרים = 53 קריאות לכלי, שנחתכו ב-max_tokens).
  */
 export function isPhoneList(text: string, rows: RawRow[] = rowsFromText(text)): boolean {
-  if (new Set(rows.map((r) => digitsOf(r.phone))).size < 5) return false;
-  const withPhone = String(text || "").split(/\r?\n/).map(cleanLine).filter((l) => l.match(PHONE_IN_LINE));
+  if (new Set(rows.map((r) => phoneKey(r.phone))).size < 5) return false;
+  const withPhone = linesOf(text).filter((l) => l.match(PHONE_IN_LINE));
   return withPhone.filter((l) => OUTCOME_WORDS.test(l)).length <= withPhone.length / 3;
 }
 
 /** המילים שלה סביב הרשימה ("תוסיפי, זה מקבוצת טבריה") - נשמרות בהיסטוריה, כי המקור כתוב שם */
 export function proseAround(text: string): string {
-  return String(text || "").split(/\r?\n/).map(cleanLine).filter((l) => l.trim() && !l.match(PHONE_IN_LINE)).join(" ").trim().slice(0, 600);
+  return linesOf(text).filter((l) => !l.match(PHONE_IN_LINE)).join(" ").trim().slice(0, 600);
 }
 
 /** קלט הכלי של קריאת תמונה ← שורות: רק מה שנראה כמו טלפון, ורק ארבעת השדות */

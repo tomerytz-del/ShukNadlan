@@ -63,7 +63,7 @@ import { CSM_TIP_QUESTION } from "../supabase/functions/_shared/coach/csm-prompt
 import { CSM_LINKS, csmLinkFor, csmLinkIsPublic, csmOutreachText, ilMobileDigits, waComposeUrl } from "../supabase/functions/whatsapp-webhook/csm-links.ts";
 import { CSM_GREETING, CSM_TOOLS, csmCapabilities, gcalTemplateUrl, ilLocalToIso, isCapabilitiesQuestion, isEmptyPromise } from "../supabase/functions/whatsapp-webhook/csm-tools.ts";
 import { importReportText, isPhoneList, proseAround, rowsFromGrid, rowsFromScan, rowsFromText, stashTime } from "../supabase/functions/whatsapp-webhook/csm-raw-file.ts";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail?: unknown) {
@@ -592,6 +592,7 @@ for (const kind of ["agent", "team", "office"] as const) {
     csmCallSystem().includes(CSM_PLAYBOOK) && !/[–—]/.test(csmCallSystem()));
 
   const src = (f: string) => readFileSync(new URL("../supabase/functions/" + f, import.meta.url), "utf8");
+  const fnFiles = () => (readdirSync(new URL("../supabase/functions/", import.meta.url), { recursive: true }) as string[]).filter((f) => f.endsWith(".ts"));
   const agentSrc = src("whatsapp-webhook/agent.ts");
   const indexSrc = src("whatsapp-webhook/index.ts");
   const chatSrc = src("whatsapp-webhook/csm-chat.ts");
@@ -690,10 +691,9 @@ for (const kind of ["agent", "team", "office"] as const) {
         "אני לא יכולה למחוק הערה מכאן. אפשר באזור ההטמעה."].some(isEmptyPromise));
   check("גבריאלה לצוות ההטמעה: תור שנחתך לא שולח את הטקסט שלפני הכלים, והסבב האחרון בלי כלים",
     /stop_reason === "max_tokens"/.test(chatSrc) && /tool_choice: \{ type: "none"/.test(chatSrc) && chatSrc.indexOf("isPhoneList(userText") < chatSrc.indexOf("answer = await runCsmTurn"));
-  // ‏tool_choice כפוי מחזיר 400 ב-Sonnet 5.5: כך כל סיכום שיחה נכשל חודש
-  check("ניתוח שיחות והסכמים: אף קריאה אינה כופה כלי",
-    ["_shared/csm-model.ts", "_shared/csm-call.ts", "_shared/csm-review.ts", "_shared/call-review.ts", "_shared/csm-insights.ts", "_shared/external-agreement.ts"]
-      .every((f) => !/tool_choice:\s*\{\s*type:\s*"(tool|any)"/.test(src(f).replace(/^\s*\/\/.*$/gm, ""))));
+  // ‏tool_choice כפוי מחזיר 400 ב-Sonnet 5.5: כך כל סיכום שיחה נכשל חודש. נבדק בכל הפונקציות
+  const forced = fnFiles().filter((f) => /tool_choice:\s*\{\s*type:\s*"(tool|any)"/.test(src(f).replace(/^\s*\/\/.*$/gm, "")));
+  check("אף פונקציה אינה כופה כלי על המודל", forced.length === 0, forced);
   // היומן: שעון ישראל עם קיץ/חורף, וקישור Google בלי OAuth
   check("יומן ההטמעה: שעה מקומית → UTC בקיץ ובחורף, ותאריך לא תקין נדחה",
     ilLocalToIso("2026-07-01", "10:00") === "2026-07-01T07:00:00.000Z"

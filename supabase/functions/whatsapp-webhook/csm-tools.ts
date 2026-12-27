@@ -731,6 +731,7 @@ const NOTE_ERRORS: Record<string, string> = {
   invalid_note: "מה לרשום? (עד 2,000 תווים)", agent_not_found: "הסוכן/ת לא נמצא/ה.", call_not_found: "השיחה לא נמצאה.",
   not_allowed: "הכלי פתוח לצוות ההטמעה בלבד.",
 };
+// אותם מפתחות של CSM_CALL_OUTCOME ב-assets/crm-csm.js: תוצאה חדשה נכנסת לשניהם
 const CALL_RESULT_HE: Record<string, string> = {
   answered: "נענתה", no_answer: "לא נענתה", busy: "תפוס", failed: "נכשלה", voicemail: "תא קולי",
   abandoned: "ניתק/ה לפני החיבור", ringing: "מצלצלת",
@@ -781,7 +782,7 @@ export async function runCsmTool(
       return { ok: true, ...r };
     };
     if (act === "search" || act === "queue") {
-      let q = supabase.from("csm_raw_contacts").select("*", { count: "exact" });
+      let q = supabase.from("csm_raw_contacts").select("id, name, phone_e164, office, city, source, status, attempts, next_action_at, notes", { count: "exact" });
       if (act === "queue") {
         q = q.or(`status.eq.new,and(status.in.(no_answer,callback),next_action_at.lte.${new Date().toISOString()})`)
           .order("next_action_at", { ascending: true, nullsFirst: false }).limit(15);
@@ -801,7 +802,10 @@ export async function runCsmTool(
       }
       const { data, error, count } = await q;
       if (error) return dbFail("raw search", error);
-      return { ok: true, total: count ?? null, rows: ((data as Row[] | null) ?? []).map(view) };
+      const rows = ((data as Row[] | null) ?? []).map(view);
+      // רשימה ארוכה: סוף ההערות (החדשות למטה), אחרת התוצאה נחתכת באמצע JSON לפני המודל
+      if (rows.length > 20) for (const r of rows) r.notes = r.notes ? String(r.notes).slice(-200) : null;
+      return { ok: true, total: count ?? null, rows };
     }
     if (act === "add") {
       if (!given(input.source)) return { ok: false, error: "מאיפה הגיע המספר? (חובה - למשל \"כנס יזמים\" או \"המלצה של דנה\")" };
@@ -828,15 +832,17 @@ export async function runCsmTool(
     if (!given(input.source)) return { ok: false, error: "מאיפה הגיעו המספרים? (חובה)" };
     const dir = `raw-imports/${staff.id}`;
     const bucket = supabase.storage.from("csm-calls");
-    let keys = [String(input.import_key || "")];
+    let keys: string[];
     if (input.all_pending === true) {
       const { data: files, error } = await bucket.list(dir, { limit: 100 });
       if (error) return dbFail("raw pending", error);
       keys = (files || []).filter((f) => Date.now() - stashTime(f.name) < PENDING_LISTS_MS)
         .sort((x, y) => stashTime(x.name) - stashTime(y.name)).map((f) => `${dir}/${f.name}`);
       if (!keys.length) return { ok: false, error: "אין רשימה שמחכה לאישור. אפשר לשלוח אותה שוב?" };
-    } else if (!keys[0].startsWith(dir + "/")) {
-      return { ok: false, error: "לא מצאתי את הרשימה. אפשר לשלוח אותה שוב?" };
+    } else {
+      const key = String(input.import_key || "");
+      if (!key.startsWith(dir + "/")) return { ok: false, error: "לא מצאתי את הרשימה. אפשר לשלוח אותה שוב?" };
+      keys = [key];
     }
     const city = given(input.city) ? String(input.city).trim().slice(0, 80) : "";
     const one = async (key: string): Promise<{ added: number; updated: number } | { error: string }> => {
@@ -876,7 +882,7 @@ export async function runCsmTool(
     const toIso = ilLocalToIso(ilDate(new Date(fromIso).getTime() + 30 * 3600000), "00:00")!;
     const noteTag = `${date.slice(8, 10)}.${date.slice(5, 7)}:`; // כך csm_raw_outcome והכרטיס פותחים הערה של יום
     const [calls, raw, sessions, notes, overview] = await Promise.all([
-      supabase.from("csm_calls").select("title, agent_id, direction, call_status, voicemail, source, duration_sec, created_at, analysis")
+      supabase.from("csm_calls").select("title, agent_id, direction, call_status, voicemail, source, duration_sec, created_at, summary:analysis->>summary")
         .gte("created_at", fromIso).lt("created_at", toIso).order("created_at").limit(300),
       supabase.from("csm_raw_contacts").select("name, phone_e164, office, city, status, attempts, notes, next_action_at, updated_at", { count: "exact" })
         .or(`and(last_contact_at.gte.${fromIso},last_contact_at.lt.${toIso}),notes.ilike."*${noteTag}*"`)
@@ -892,7 +898,7 @@ export async function runCsmTool(
       time: ilTime(new Date(String(c.created_at)).getTime()), title: c.title, agent: names.get(c.agent_id) ?? null,
       direction: c.direction === "inbound" ? "נכנסת" : c.direction === "outbound" ? "יוצאת" : null,
       result: CALL_RESULT_HE[String(c.call_status || (c.voicemail ? "voicemail" : "answered"))] ?? String(c.call_status),
-      seconds: c.duration_sec ?? null, summary: String((c.analysis as Row | null)?.summary ?? "").slice(0, 200) || null,
+      seconds: c.duration_sec ?? null, summary: String(c.summary ?? "").slice(0, 150) || null,
     }));
     const tally = (list: unknown[]) => list.reduce<Record<string, number>>((o, k) => ({ ...o, [String(k)]: (o[String(k)] || 0) + 1 }), {});
     const rawRows = ((raw.data as Row[] | null) ?? []).map((r) => ({
@@ -905,7 +911,7 @@ export async function runCsmTool(
       calls_total: callRows.length, calls_by_result: tally(callRows.map((c) => c.result)), calls: callRows,
       raw_total: raw.count ?? rawRows.length, raw_by_status: tally(rawRows.map((r) => r.status)), raw: rawRows,
       sessions: ((sessions.data as Row[] | null) ?? []).map((x) => ({ agent: names.get(x.agent_id) ?? null, kind: x.kind, weekly_goal: x.weekly_goal })),
-      agent_notes: ((notes.data as Row[] | null) ?? []).map((x) => ({ agent: names.get(x.agent_id) ?? null, text: x.body })),
+      agent_notes: ((notes.data as Row[] | null) ?? []).map((x) => ({ agent: names.get(x.agent_id) ?? null, text: String(x.body).slice(0, 300) })),
       note: "calls הן שיחות מהמספר הווירטואלי בלבד; שיחה מהנייד הפרטי מופיעה רק אם סומנה במאגר (raw). הסטטוס ב-raw הוא הנוכחי, לא בהכרח של אותו יום. " +
         "הודעת וואטסאפ מוגבלת ל-4,000 תווים: קודם המספרים, אחר כך השמות לפי קבוצות, ואם ארוך - להציע את השאר.",
     };
