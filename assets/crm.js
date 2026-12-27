@@ -15358,6 +15358,11 @@ function openImageMenu(btn, index){
   menu.style.top = (box.bottom + 4) + 'px';
   menu.style.left = Math.max(8, box.left - 120) + 'px';
   document.body.appendChild(menu);
+  // אין מקום מתחת לכפתור: נפתח מעליו, ואם גם שם אין - נצמד לקצה העליון ונגלל
+  const menuH = menu.offsetHeight;
+  if (box.bottom + 4 + menuH > window.innerHeight - 8) {
+    menu.style.top = Math.max(8, box.top - 4 - menuH) + 'px';
+  }
   imageMenu = { el: menu, btn, at: Date.now() };
   menu.addEventListener('click', (ev) => {
     const item = ev.target.closest('[data-act]');
