@@ -19547,11 +19547,14 @@ function buildPropertyCard(p, agentId){
       info && info.offer_price ? 'הצעה: ₪' + Math.round(info.offer_price).toLocaleString('he-IL') : null,
       info && info.buyer_name ? (p.deal_type === 'rent' ? 'שוכר/ת: ' : 'קונה: ') + info.buyer_name : null,
     ].filter(Boolean);
-    addQuickAction(actions, {
+    // לנכס שנשאר באתר כבר יש ארבעה אריחים, ולכן שם זו שורה בקבוצה
+    const negotiation = {
       label:'פרטי המו״מ', icon:'tag',
       title: (bits.length ? bits.join(' · ') + '. ' : '') + 'מחיר ההצעה ושם הקונה, לעיניך ולעיני מנהל/ת המשרד בלבד',
       onClick: () => askNegotiationDetails(p, false),
-    });
+    };
+    if (p.status === 'active') addGroupAction(owner, { ...negotiation, desc: bits.join(' · ') || 'מחיר ההצעה ושם הקונה' });
+    else addQuickAction(actions, negotiation);
   }
   // נכס במשא ומתן ירד בכוונה ואינו מקבל תזכורות, ולכן אין לו שת״פ והשתקה
   if (p.status === 'unpublished' && !propertyInNegotiation(p) && !propertyHeldForLicense(p) && (!p.agent_id || p.agent_id === agentId)){
@@ -19657,7 +19660,11 @@ function buildPropertyCard(p, agentId){
       title:'סימון שבדקתי מול הבעלים והנכס עדיין זמין. התאריך אינו מוצג באתר',
       onClick: btn => verifyProperty(p, btn, agentId),
     });
-    // מדבקת ה-QR יושבת בחלון "שליחה ללקוח/ה" (openPropertySend): גם היא דרך להעביר את דף הנכס
+    // להדפסה ולהדבקה על השלט הפיזי, ולכן כאן ולא בחלון השליחה (תומר, 28.12.2026)
+    addGroupAction(promo, {
+      label:'מדבקת QR לשלט', icon:'qr', desc:'להדפסה. סריקה מהשלט פותחת את דף הנכס',
+      onClick:btn => openQrSticker(p, btn),
+    });
     if (p.shared_with_partners && !officeView){
       addGroupAction(collab, {
         label:'חשיפה בשת״פ', icon:'eye', desc:'מה השותפים רואים: מלא או בלי מספר בית ותמונות',
@@ -19862,7 +19869,8 @@ function mountPropGroups(card, groups){
     g.head.disabled = wide;
   });
   list.forEach(g => g.head.addEventListener('click', ()=>{
-    setPropGroupOpen(propGroupOpen === g.key ? '' : g.key);
+    // לפי מה שרואים בכרטיס הזה ולא לפי הערך השמור: שני כרטיסים יכולים להיות פתוחים יחד
+    setPropGroupOpen(g.body.hidden ? g.key : '');
     sync();
     // פתיחה סוגרת קבוצה שמעליה, והכותרת שנלחצה עלולה לעלות מחוץ למסך
     if (propGroupOpen) g.el.scrollIntoView({ behavior: navReduceMotion() ? 'auto' : 'smooth', block:'nearest' });
@@ -24985,6 +24993,10 @@ const CARD_ICONS = {
   refresh:  '<path d="M20 11a8 8 0 0 0-14-4L3 10"/><path d="M3 4v6h6"/><path d="M4 13a8 8 0 0 0 14 4l3-3"/><path d="M21 20v-6h-6"/>',
   hide:     '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
   give:     '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>',
+  mail:     '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  copy:     '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+  dots:     '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+  facebook: '<path d="M15 3h-2a4 4 0 0 0-4 4v3H6v4h3v7h4v-7h3l1-4h-4V7a1 1 0 0 1 1-1h3Z"/>',
   phone:    '<path d="M6.6 3h3l1.5 4-2 1.4a12 12 0 0 0 6.5 6.5l1.4-2 4 1.5v3a2 2 0 0 1-2.2 2A17 17 0 0 1 4.6 5.2 2 2 0 0 1 6.6 3Z"/>',
   chat:     '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.4-.7L3 21l1.8-5.1A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5Z"/>',
 };
@@ -38455,6 +38467,7 @@ function renderCreateSheet(view){
         + '<span class="cs-row-s">' + esc([p.city, p.price ? shekel(p.price) : ''].filter(Boolean).join(' · ')) + '</span>';
       row.addEventListener('click', ()=>{
         closeCreateSheet();
+        propGroupOpen = 'promo';   // "קידום" יושב בקבוצה, והבטחנו שהוא יהיה שם
         gotoSection('accProperties');
         openPropertyFromParam(p.id);
       });

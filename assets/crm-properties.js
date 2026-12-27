@@ -208,7 +208,9 @@ function propertySendUrl(p, source){
 }
 function propertySendHead(p){
   const rooms = Number(p.rooms) > 0 ? ' ' + plural(Number(p.rooms), 'חדר אחד', 'חדרים') : '';
-  const where = [...new Set([p.sales_area, p.city].map(v => String(v || '').trim()).filter(Boolean))].join(', ');
+  // השכונה המשויכת קודם, כמו בדף הנכס: ‏sales_area הוא טקסט חופשי ולפעמים סותר אותה
+  const hood = (allNeighborhoods || []).find(n => n.id === p.neighborhood_id && !n.is_planned);
+  const where = [...new Set([hood ? hood.name : p.sales_area, p.city].map(v => String(v || '').trim()).filter(Boolean))].join(', ');
   const price = propPriceMissingHtml(p) ? '' : `${shekel(p.price)} ${propPriceNote(p)}`.trim();
   return [(p.property_type || 'נכס') + rooms + (p.deal_type === 'rent' ? ' להשכרה' : ' למכירה'), where, price]
     .filter(Boolean).join(' · ');
@@ -218,71 +220,123 @@ function propertySendText(p, source, name){
   return [`היי${first ? ' ' + first : ''}, זה נכס שחשבתי שיתאים לך:`, propertySendHead(p), propertySendUrl(p, source)].join('\n');
 }
 
-function openPropertySend(p, matched){
+/* שני דברים בלבד: למי לשלוח (לקוחות מהקובץ, ואנשי הקשר של הטלפון כשהדפדפן מרשה),
+   וכפתור "שיתוף" אחד שפותח את כל הדרכים. מדבקת ה-QR אינה כאן: היא להדפסה לשלט. */
+async function openPropertySend(p, matched){
   document.getElementById('propSendDialog')?.remove();
+  try { await ensureNeighborhoodsLoaded(); } catch (e) {}
   const dlg = document.createElement('dialog');
   dlg.id = 'propSendDialog';
   dlg.className = 'ps-dialog';
   dlg.setAttribute('aria-labelledby', 'psTitle');
-  const clients = matched || [];
-  const way = (act, icon, label, cls) => `<button type="button" class="ps-way${cls || ''}" data-ps="${act}"><span>${cardIconSvg(icon)}</span>${label}</button>`;
+  const clients = (matched || []).slice();   // {id, name, score, phone}; phone חסר = עוד נטען
+  const picked = [];                         // אנשי קשר מהטלפון. לא נשמרים בשום מקום
+  // ‏Contact Picker - אנדרואיד בכרום. באייפון ובמחשב אין, ושם נשארים החיפוש והשיתוף
+  const canPick = !!navigator.contacts && 'ContactsManager' in window;
+  const enc = src => encodeURIComponent(propertySendText(p, src));
+  const url = src => encodeURIComponent(propertySendUrl(p, src));
+  const way = (label, icon, attrs, cls) =>
+    `<a class="ps-way ${cls || ''}" data-share ${attrs} target="_blank" rel="noopener noreferrer"><span>${cardIconSvg(icon)}</span>${label}</a>`;
+  const act = (label, icon, name) =>
+    `<button type="button" class="ps-way" data-ps="${name}"><span>${cardIconSvg(icon)}</span>${label}</button>`;
+  const ways = [
+    way('וואטסאפ', 'chat', `href="https://wa.me/?text=${enc('whatsapp')}"`, 'ps-wa'),
+    way('הודעת SMS', 'phone', `href="sms:?&body=${enc('sms')}"`),
+    way('מייל', 'mail', `href="mailto:?subject=${encodeURIComponent(propertySendHead(p))}&body=${enc('email')}"`),
+    way('פייסבוק', 'facebook', `href="https://www.facebook.com/sharer/sharer.php?u=${url('facebook')}"`),
+    act('העתקת קישור', 'copy', 'copy'),
+    navigator.share ? act('עוד אפליקציות', 'dots', 'more') : '',
+  ].join('');
+  const pickBtn = canPick
+    ? `<button type="button" class="ps-main" data-ps="pick">${cardIconSvg('person')}אנשי קשר</button>` : '';
   dlg.innerHTML = `
     <div class="ps-head"><h2 id="psTitle" tabindex="-1">שליחה ללקוח/ה</h2>
       <button type="button" class="ps-close" data-ps="close" aria-label="סגירה">${cardIconSvg('close')}</button></div>
     <div class="ps-body">
       <div class="ps-msg"><p>היי, זה נכס שחשבתי שיתאים לך:</p><p><b>${escapeHtml(propertySendHead(p))}</b></p>
         <p class="ps-url"><bdi dir="ltr">${escapeHtml(propertySendUrl(p).replace('https://', ''))}</bdi></p></div>
-      <div class="ps-ways">
-        <a class="ps-way ps-wa" data-share href="https://wa.me/?text=${encodeURIComponent(propertySendText(p, 'whatsapp'))}"
-          target="_blank" rel="noopener noreferrer"><span>${cardIconSvg('chat')}</span>וואטסאפ</a>
-        ${way('copy', 'link', 'העתקת קישור')}
-        ${way('qr', 'qr', 'מדבקת QR')}
-        ${navigator.share ? way('more', 'share', 'אפליקציות') : ''}
-      </div>
-      ${clients.length ? `<h3>לקוחות מתאימים מהקובץ שלך</h3><div class="ps-clients">${clients.map(c => `
-        <div class="ps-client" data-client="${escapeHtml(c.id)}">
-          <button type="button" class="ps-name" data-ps="client" title="פתיחת כרטיס הלקוח/ה">${escapeHtml(c.name || 'לקוח/ה')}</button>
-          ${c.score ? `<span class="ps-score">התאמה ${escapeHtml(String(c.score))}%</span>` : ''}
-          <span class="ps-go"></span></div>`).join('')}</div>` : ''}
+      <div class="ps-mains">${pickBtn}
+        <button type="button" class="ps-main ps-main-share" data-ps="share" aria-expanded="false" aria-controls="psWays">${cardIconSvg('share')}שיתוף</button></div>
+      <div class="ps-ways" id="psWays" hidden>${ways}</div>
+      <div class="ps-picked"></div>
+      <input type="search" class="ps-search" placeholder="חיפוש בקובץ הלקוחות שלך" aria-label="חיפוש בקובץ הלקוחות שלך" autocomplete="off">
+      <h3 class="ps-list-title"></h3><div class="ps-clients" aria-live="polite"></div>
     </div>`;
   document.body.appendChild(dlg);
+
+  const search = dlg.querySelector('.ps-search');
+  const rowsHtml = list => list.map(c => propertySendRow(p, c)).join('');
+  const drawClients = ()=>{
+    const q = search.value.trim();
+    const list = q ? propertySendSearch(q) : clients;
+    dlg.querySelector('.ps-list-title').textContent = q ? (list.length ? 'מקובץ הלקוחות' : 'לא נמצאו לקוחות בשם או בטלפון הזה')
+      : list.length ? 'לקוחות שהנכס מתאים להם' : '';
+    dlg.querySelector('.ps-clients').innerHTML = rowsHtml(list);
+  };
+  search.addEventListener('input', drawClients);
   dlg.addEventListener('close', ()=> dlg.remove());
   dlg.addEventListener('click', async e => {
     if (e.target === dlg){ dlg.close(); return; }
     const btn = e.target.closest('[data-ps]');
     if (!btn) return;
-    const act = btn.dataset.ps;
-    if (act === 'more'){
+    const what = btn.dataset.ps;
+    if (what === 'share'){
+      const box = dlg.querySelector('.ps-ways');
+      box.hidden = !box.hidden;
+      btn.setAttribute('aria-expanded', String(!box.hidden));
+      return;
+    }
+    if (what === 'more'){
       try { await navigator.share({ text: propertySendText(p, 'app') }); } catch (err) {}
       return;
     }
-    // החלון נסגר לפני כל השאר: ‏showToast וחלון המדבקה יושבים מתחת ל-<dialog> פתוח
+    if (what === 'pick'){
+      // הבחירה מגיעה אחרי המתנה, ושם פתיחת חלון נחסמת. לכן שורה עם כפתור שליחה ולא מעבר אוטומטי
+      let rows = [];
+      try { await crmNeed('contacts'); rows = await ContactImport.pick(true); } catch (err) {}
+      rows.forEach(c => { if (!picked.some(x => x.phone === c.phone && x.name === c.name)) picked.push({ name:c.name, phone:c.phone || '' }); });
+      if (picked.length) dlg.querySelector('.ps-picked').innerHTML = '<h3>מאנשי הקשר</h3>' + rowsHtml(picked);
+      return;
+    }
+    // החלון נסגר לפני השאר: ‏showToast יושב מתחת ל-<dialog> פתוח
     dlg.close();
-    if (act === 'copy'){
-      const url = propertySendUrl(p);
-      try { await navigator.clipboard.writeText(url); showToast('הקישור לדף הנכס הועתק'); }
-      catch (err) { prompt('הקישור לדף הנכס:', url); }
-    } else if (act === 'qr') openQrSticker(p, null);
-    else if (act === 'client') openMatchedClient(btn.closest('[data-client]').dataset.client);
+    if (what === 'copy'){
+      const link = propertySendUrl(p);
+      try { await navigator.clipboard.writeText(link); showToast('הקישור לדף הנכס הועתק'); }
+      catch (err) { prompt('הקישור לדף הנכס:', link); }
+    } else if (what === 'client') openMatchedClient(btn.dataset.client);
   });
+  drawClients();
   dlg.showModal();
   dlg.querySelector('#psTitle').focus();
-  if (clients.length) propertySendPhones(p, clients, dlg);
+  // מראש, כדי שהלחיצה על אנשי הקשר לא תחכה לקובץ ותאבד את ההרשאה של הלחיצה
+  if (canPick) crmNeed('contacts').catch(()=>{});
+  if (clients.length) propertySendPhones(clients).then(drawClients);
+  if (!clientRows.length && clientsListReady) Promise.resolve(clientsListReady()).then(drawClients, ()=>{});
 }
 
-async function propertySendPhones(p, clients, dlg){
+function propertySendSearch(q){
+  const digits = q.replace(/\D/g, '');
+  return clientRows.filter(c => c.status !== 'closed' && (String(c.full_name || '').includes(q)
+      || (digits.length > 2 && String(c.phone || '').replace(/\D/g, '').includes(digits))))
+    .slice(0, 8).map(c => ({ id:c.id, name:c.full_name, phone:c.phone || '' }));
+}
+
+function propertySendRow(p, c){
+  const name = escapeHtml(c.name || 'איש קשר');
+  const wa = c.phone ? waLink(c.phone) : '';
+  const label = c.id ? `<button type="button" class="ps-name" data-ps="client" data-client="${escapeHtml(c.id)}" title="פתיחת כרטיס הלקוח/ה">${name}</button>`
+    : `<span class="ps-name">${name}</span>`;
+  const score = c.score ? `<span class="ps-score">התאמה ${escapeHtml(String(c.score))}%</span>` : '';
+  const go = wa ? `<a data-share href="${escapeHtml(wa + '?text=' + encodeURIComponent(propertySendText(p, 'whatsapp', c.name)))}" target="_blank" rel="noopener noreferrer" aria-label="שליחה בוואטסאפ ל${name}">שליחה</a>`
+    : c.phone === undefined ? '' : `<small>${c.phone === null ? 'הטלפון לא נטען' : 'אין טלפון'}</small>`;
+  return `<div class="ps-client">${label}${score}<span class="ps-go">${go}</span></div>`;
+}
+
+async function propertySendPhones(clients){
   const { data, error } = await sb.from('agent_clients').select('id, phone').in('id', clients.map(c => c.id));
-  const phones = Object.fromEntries((data || []).map(r => [r.id, r.phone]));
-  const slots = dlg.querySelectorAll('.ps-go');   // באותו סדר של clients
-  clients.forEach((c, i) => {
-    const slot = slots[i];
-    const wa = waLink(phones[c.id]);
-    if (!slot) return;
-    slot.innerHTML = wa
-      ? `<a href="${escapeHtml(wa + '?text=' + encodeURIComponent(propertySendText(p, 'whatsapp', c.name)))}" target="_blank" rel="noopener noreferrer"
-          aria-label="שליחה בוואטסאפ ל${escapeHtml(c.name || 'לקוח/ה')}">שליחה</a>`
-      : `<small>${error ? 'הטלפון לא נטען' : 'אין טלפון'}</small>`;
-  });
+  const phones = new Map((data || []).map(r => [r.id, r.phone]));
+  clients.forEach((c, i) => { clients[i] = { ...c, phone: error ? null : phones.get(c.id) || '' }; });
 }
 
 /* ---------- שיתופים: התאמות, סימניות ---------- */

@@ -2338,18 +2338,28 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .ps-msg{padding:12px 14px;border-radius:14px;background:#f1f5f9;font-size:.94rem;line-height:1.5}
   .ps-msg p{margin:0}
   .ps-url{color:#1d4f91;overflow-wrap:anywhere}
-  .ps-ways{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin:16px 0 4px}
+  .ps-mains{display:flex;gap:8px;margin-top:14px}
+  .ps-main{flex:1 1 0;min-height:50px;padding:6px 10px;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    border:1.5px solid #1C3A5E;border-radius:14px;background:#1C3A5E;color:#fff;font-family:inherit;font-size:.95rem;font-weight:700;cursor:pointer}
+  .ps-main-share:not(:only-child){background:#fff;color:#1C3A5E}
+  .ps-main:focus-visible,.ps-search:focus-visible{outline:2px solid #1C3A5E;outline-offset:2px}
+  .ps-ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 6px;margin-top:14px}
+  .ps-ways[hidden]{display:none}
+  .ps-search{width:100%;box-sizing:border-box;min-height:46px;margin-top:16px;padding:0 14px;border:1.5px solid #d5dce6;border-radius:13px;
+    background:#fff;color:inherit;font-family:inherit;font-size:16px}
   .ps-way{display:flex;flex-direction:column;align-items:center;gap:7px;padding:4px 0;border:0;border-radius:14px;background:none;
     color:#0f172a;font-family:inherit;font-size:.8rem;font-weight:600;line-height:1.25;text-align:center;text-decoration:none;cursor:pointer}
   .ps-way span{width:54px;height:54px;border-radius:17px;background:#eef3f9;color:#1C3A5E;display:flex;align-items:center;justify-content:center}
   .ps-way .pc-ico{width:23px;height:23px}
   .ps-way:hover span{background:#dde6f0}
   .ps-wa span,.ps-wa:hover span{background:#1f7a45;color:#fff}
-  .ps-body h3{margin:16px 0 4px;padding-top:14px;border-top:1px solid #e8edf3;font-size:.95rem;font-weight:700}
+  .ps-body h3{margin:14px 0 4px;font-size:.95rem;font-weight:700}
+  .ps-body h3:empty{display:none}
   .ps-client{display:flex;align-items:center;gap:10px;min-height:52px}
   .ps-name{flex:1;min-width:0;min-height:44px;padding:0;border:0;background:none;color:inherit;font-family:inherit;font-size:.95rem;
     font-weight:600;text-align:start;cursor:pointer;overflow-wrap:anywhere}
-  .ps-name:hover{text-decoration:underline}
+  span.ps-name{display:flex;align-items:center;cursor:default}
+  button.ps-name:hover{text-decoration:underline}
   .ps-score,.ps-go small{font-size:.8rem;color:#526074;white-space:nowrap}
   .ps-go{flex:none;min-width:76px;text-align:end}
   .ps-go a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid #bcd9c6;border-radius:12px;
