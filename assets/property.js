@@ -2257,7 +2257,9 @@ const AREA3D_WAIT_MS = 12000;
 function area3dTooHeavy(){
   const n = navigator, c = n.connection || {};
   return n.deviceMemory <= 2
-    || (n.hardwareConcurrency <= 4 && matchMedia('(pointer:coarse)').matches)
+    /* ליבות רק יחד עם זיכרון ידוע: ספארי באייפון מדווח על מעט ליבות בכל מכשיר, גם בחדש ביותר,
+       ואינו מדווח על זיכרון - תנאי על ליבות לבדן היה מכבה את ההדמיה בכל האייפונים */
+    || (n.deviceMemory <= 4 && n.hardwareConcurrency <= 4)
     || c.saveData === true || /^(slow-2g|2g|3g)$/.test(c.effectiveType || '');
 }
 /* מה מוצג לפני "הצגת הכול": הקרוב מכל קטגוריה, ובחינוך בית ספר לפני גן */
