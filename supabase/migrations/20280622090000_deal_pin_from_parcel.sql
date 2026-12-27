@@ -43,7 +43,7 @@
 
 alter table public.market_deals_official add column if not exists geocode_source text;
 comment on column public.market_deals_official.geocode_source is
-  'מאיפה הפין: parcels_open = מרכז החלקה מהמאגר הפתוח; address_copy = הועתק מעסקה באותה כתובת; null = העירייה או GovMap. 20280621090000.';
+  'מאיפה הפין: parcels_open = מרכז החלקה מהמאגר הפתוח; address_copy = הועתק מעסקה באותה כתובת; null = העירייה או GovMap. 20280622090000.';
 
 -- ---------------------------------------------------------------------------
 -- 1. הכלל

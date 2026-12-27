@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""פין לעסקה רשמית ממרכז החלקה (20280621090000): מה מקבל פין, ומה לא.
+"""פין לעסקה רשמית ממרכז החלקה (20280622090000): מה מקבל פין, ומה לא.
 
 מריצה את המיגרציה פעמיים על Postgres מקומי, עם עסקאות שהיו לפניה ועסקאות
 שנכנסות אחריה, ובודקת את הטריגר, את המשימה הלילית ואת התור של הכפתור."""
@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "supabase/migrations/20280621090000_deal_pin_from_parcel.sql"
+MIGRATION = ROOT / "supabase/migrations/20280622090000_deal_pin_from_parcel.sql"
 DB = os.environ.get("DEAL_PARCEL_PIN_DB", "deal_parcel_pin_test")
 
 SETUP = r"""
