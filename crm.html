@@ -2259,14 +2259,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pc-tile .pc-ico{color:var(--navy,var(--teal))}
   .pc-tile.pc-share{background:#2A5B36;border-color:#2A5B36;color:#EAF4EC}
   .pc-tile.pc-share .pc-ico{color:#EAF4EC}
-  .pc-tile.pc-fair{background:#C8102E;border-color:#C8102E;color:#fff}
-  .pc-tile.pc-fair .pc-ico{color:#fff}
-  .pc-tile.pc-fair:hover{background:#9C0C24;border-color:#9C0C24}
-  .pc-tile.pc-fair-on{background:#FDECEE;border-color:rgba(200,16,46,.45);color:#9C0C24}
-  .pc-tile.pc-fair-on .pc-ico{color:#C8102E}
   /* התווית של היריד נושאת גם תאריך ("ביריד · עד 30.9"), ולכן היא
      היחידה ברשת שמותר לה לרדת לגופן קטן יותר במקום לגלוש */
-  .pc-tile.pc-fair-on .pc-label{font-size:.66rem}
 
   /* ---------- הכפתור הראשי: שליחה ללקוח/ה ----------
      "דף הנכס" לצידו רק מ-520c: בטלפון התמונה היא הקישור לדף. */
@@ -2304,6 +2298,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     font-family:inherit;text-align:start;text-decoration:none;cursor:pointer;transition:border-color .12s ease}
   .pc-row:hover{border-color:var(--navy,var(--teal))}
   .pc-row:disabled{opacity:.55;cursor:not-allowed}
+  /* היריד: מילוי מלא לקריאה לפעולה, ורך כשהנכס כבר בפנים */
+  .pc-chip.pc-row.pc-fair{background:#C8102E;color:#fff}
+  .pc-chip.pc-row.pc-fair:hover{background:#9C0C24;border-color:#9C0C24}
+  .pc-row.pc-fair .pc-ico,.pc-row.pc-fair .pc-desc{color:#fff}
+  .pc-chip.pc-row.pc-fair-on{background:#FDECEE;border-color:rgba(200,16,46,.45);color:#9C0C24}
+  .pc-row.pc-fair-on .pc-ico,.pc-row.pc-fair-on .pc-desc{color:#9C0C24}
   /* כפתור שהנכס אינו זכאי לו: נראה כבוי ועדיין נפתח, והעורך אומר למה (docs/area-3d.md) */
   .pc-row.is-off .pc-ico,.pc-row.is-off .pc-label{opacity:.55}
   .pc-row .pc-ico{width:19px;height:19px;color:var(--navy,var(--teal))}
@@ -2343,6 +2343,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     border:1.5px solid #1C3A5E;border-radius:14px;background:#1C3A5E;color:#fff;font-family:inherit;font-size:.95rem;font-weight:700;cursor:pointer}
   .ps-main-share:not(:only-child){background:#fff;color:#1C3A5E}
   .ps-main:focus-visible,.ps-search:focus-visible{outline:2px solid #1C3A5E;outline-offset:2px}
+  .ps-main:disabled{opacity:.6;cursor:progress}
+  .ps-mains:empty{display:none}
+  .ps-post{width:100%;box-sizing:border-box;padding:12px 14px;border:1.5px solid #d5dce6;border-radius:14px;background:#f8fafc;color:inherit;
+    font-family:inherit;font-size:16px;line-height:1.5;resize:vertical}
+  .ps-post:focus-visible{outline:2px solid #1C3A5E;outline-offset:2px}
+  .ps-note{margin:8px 2px 0;font-size:.85rem;line-height:1.45;color:#526074}
+  .ps-warn{margin:0 0 10px;padding:9px 12px;border-radius:12px;background:#fdf3e0;color:#7a4b06}
   .ps-ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 6px;margin-top:14px}
   .ps-ways[hidden]{display:none}
   .ps-search{width:100%;box-sizing:border-box;min-height:46px;margin-top:16px;padding:0 14px;border:1.5px solid #d5dce6;border-radius:13px;
@@ -2452,6 +2459,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     .prop-card .pc-hero-eye{display:flex}
   }
   @media(prefers-reduced-motion:reduce){.pc-owner-act{transition:none}}
+  /* שני אריחים בלבד (נכס פעיל): האייקון לצד התווית, ושורה נמוכה יותר */
+  .prop-card .pc-grid:not(:has(> :nth-child(3))) .pc-tile{flex-direction:row;justify-content:center;gap:8px;min-height:46px;padding:6px 10px;font-size:.9rem}
   @container proptab (min-width:520px){
     .pc-page{display:inline-flex}
   }

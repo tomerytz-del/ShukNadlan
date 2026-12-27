@@ -19547,7 +19547,7 @@ function buildPropertyCard(p, agentId){
       info && info.offer_price ? 'הצעה: ₪' + Math.round(info.offer_price).toLocaleString('he-IL') : null,
       info && info.buyer_name ? (p.deal_type === 'rent' ? 'שוכר/ת: ' : 'קונה: ') + info.buyer_name : null,
     ].filter(Boolean);
-    // לנכס שנשאר באתר כבר יש ארבעה אריחים, ולכן שם זו שורה בקבוצה
+    // בנכס שנשאר באתר זו שורה בקבוצה, ובנכס שירד - אריח
     const negotiation = {
       label:'פרטי המו״מ', icon:'tag',
       title: (bits.length ? bits.join(' · ') + '. ' : '') + 'מחיר ההצעה ושם הקונה, לעיניך ולעיני מנהל/ת המשרד בלבד',
@@ -19619,27 +19619,37 @@ function buildPropertyCard(p, agentId){
 
     /* יריד הבתים הפתוחים. מתוך כל הפעולות בכרטיס זו היחידה שמשנה את מה
        שהקונה ישלם בפועל, והיא גם היחידה שחוזרים אליה מדי כמה שבועות
-       ("הנכס הזה, לשבועיים הקרובים"). לכן היא אריח מלא בצבע ותמיד גלוי, ולא
-       שורה בקבוצה (החלטת תומר, 27.12.2026) - כשהשדות ישבו רק בטופס העריכה
+       ("הנכס הזה, לשבועיים הקרובים"). לכן היא שורה מלאה בצבע, בקבוצת הקידום
+       שפתוחה כברירת מחדל (תומר, 28.12.2026) - כשהשדות ישבו רק בטופס העריכה
        איש לא מצא אותם.
 
        התווית אומרת שלושה דברים שונים לפי מצב הנכס - מחוץ ליריד, בתוכו,
        או מחכה לתאריך - כי זו השאלה הראשונה שנשאלת במבט על הכרטיס. אין
        כאן מחיר: ההשתתפות חינם ובלי תלות במסלול. ראו docs/open-house-fair.md */
     const ohSoon = window.OpenHouse && OpenHouse.upcoming(p);
-    if (!officeView) addQuickAction(actions, {
+    // פוסט מוכן לפרופיל האישי של היועץ/ת (openPropertyPost) - לא הפרסום בדפים של שוק נדל״ן
+    if (!officeView) addGroupAction(promo, {
+      label:'פוסט לרשתות שלי', icon:'share', desc:'נוסח ותמונות מוכנים לפייסבוק ולאינסטגרם',
+      title:'פוסט מוכן עם התמונות, לפרסום מהפרופיל האישי שלך',
+      onClick: () => {
+        if (typeof openPropertyPost === 'function') openPropertyPost(p);
+        else showToast('החלון עוד נטען. נסו שוב בעוד רגע.');
+      },
+    });
+    if (!officeView) addGroupAction(promo, {
       label: ohLive ? `ביריד · ${OpenHouse.endLabel(p)}`
            : ohSoon ? `ביריד מ-${OpenHouse.hebDay(OpenHouse.startsAt(p))}`
            : 'הכנסה ליריד',
       icon:'tag', tone: ohLive || ohSoon ? 'fair-on' : 'fair',
+      desc: ohLive || ohSoon ? 'שינוי התקופה או הוצאה מהיריד' : 'ללא עמלת תיווך לקונה, לתקופה שתבחרו',
       title: ohLive || ohSoon
         ? 'שינוי תקופת ההשתתפות ביריד הבתים הפתוחים, או הוצאה ממנו'
         : 'הצעת הנכס ללא עמלת תיווך לקונה, לתקופה קצובה - בדף היריד ובסימן משלו על המפה',
       onClick: () => openOpenHouseModal(p, agentId),
     });
 
-    if (!officeView) addQuickAction(actions, {
-      label:'הקפצה', icon:'arrowUp', badge:'חינם', badgeFree:true,
+    if (!officeView) addGroupAction(promo, {
+      label:'הקפצה', icon:'arrowUp', desc:'לראש התוצאות, פעם ב-24 שעות', badge:'חינם', badgeFree:true,
       title:`העלאת הנכס לראש התוצאות · פעם ב-24 שעות לנכס, עד ${priceOf('bump_daily_cap', 5)} נכסים ביום`,
       onClick:btn => bumpProperty(p.id, btn, agentId),
     });
@@ -19833,8 +19843,9 @@ function buildPropertyCard(p, agentId){
    קוראים אותו. ‏propGroupsWide זוכר את התשובה האחרונה, כדי שרינדור חוזר ייבנה פתוח. */
 const PROP_GROUP_KEY = 'crm_prop_group';
 let propGroupsWide = false;
-let propGroupOpen = '';
-try { propGroupOpen = localStorage.getItem(PROP_GROUP_KEY) || ''; } catch (e) {}
+// ברירת המחדל היא קבוצת הקידום: שם היריד, וההחלטה היא שהוא גלוי. '' שמור = נסגרה ביד
+let propGroupOpen = 'promo';
+try { propGroupOpen = localStorage.getItem(PROP_GROUP_KEY) ?? 'promo'; } catch (e) {}
 function setPropGroupOpen(key){
   propGroupOpen = key;
   try { localStorage.setItem(PROP_GROUP_KEY, key); } catch (e) {}

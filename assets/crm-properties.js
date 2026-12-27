@@ -206,14 +206,17 @@ function propertySendUrl(p, source){
     ? 'https://shuknadlan.co.il/p/' + encodeURIComponent(p.listing_number) + (utm ? '?' + utm : '')
     : 'https://shuknadlan.co.il/property?id=' + encodeURIComponent(p.id) + (utm ? '&' + utm : '');
 }
-function propertySendHead(p){
+function propertySendParts(p){
   const rooms = Number(p.rooms) > 0 ? ' ' + plural(Number(p.rooms), 'חדר אחד', 'חדרים') : '';
   // השכונה המשויכת קודם, כמו בדף הנכס: ‏sales_area הוא טקסט חופשי ולפעמים סותר אותה
   const hood = (allNeighborhoods || []).find(n => n.id === p.neighborhood_id && !n.is_planned);
   const where = [...new Set([hood ? hood.name : p.sales_area, p.city].map(v => String(v || '').trim()).filter(Boolean))].join(', ');
   const price = propPriceMissingHtml(p) ? '' : `${shekel(p.price)} ${propPriceNote(p)}`.trim();
-  return [(p.property_type || 'נכס') + rooms + (p.deal_type === 'rent' ? ' להשכרה' : ' למכירה'), where, price]
-    .filter(Boolean).join(' · ');
+  return { what: (p.property_type || 'נכס') + rooms + (p.deal_type === 'rent' ? ' להשכרה' : ' למכירה'), where, price };
+}
+function propertySendHead(p){
+  const { what, where, price } = propertySendParts(p);
+  return [what, where, price].filter(Boolean).join(' · ');
 }
 function propertySendText(p, source, name){
   const first = String(name || '').trim().split(/\s+/)[0];
@@ -331,6 +334,114 @@ function propertySendRow(p, c){
   const go = wa ? `<a data-share href="${escapeHtml(wa + '?text=' + encodeURIComponent(propertySendText(p, 'whatsapp', c.name)))}" target="_blank" rel="noopener noreferrer" aria-label="שליחה בוואטסאפ ל${name}">שליחה</a>`
     : c.phone === undefined ? '' : `<small>${c.phone === null ? 'הטלפון לא נטען' : 'אין טלפון'}</small>`;
   return `<div class="ps-client">${label}${score}<span class="ps-go">${go}</span></div>`;
+}
+
+/* ---------- "פוסט לרשתות שלי" ----------
+   פוסט מוכן לפרופיל האישי של היועץ/ת. ‏Meta אינה מאפשרת לאתר לפרסם בפרופיל אישי או
+   למלא בו טקסט, ולכן: הטקסט מועתק באותה לחיצה, והתמונות עוברות בתפריט השיתוף של
+   הטלפון. הפרסום בדפים של שוק נדל״ן הוא מסלול אחר (docs/facebook-auto-publish.md). */
+function propertyPostText(p){
+  const { what, where, price } = propertySendParts(p);
+  const lead = String(p.post_text || p.marketing_description || '').trim();
+  const size = Number(p.size_sqm) > 0 ? ` · ${Number(p.size_sqm).toLocaleString('he-IL')} מ״ר` : '';
+  // חוק המתווכים: שם ומספר רישיון בכל פרסום
+  const me = currentAgent || {};
+  const license = me.license_number ? `רישיון תיווך ${me.license_number}` : '';
+  const contact = [[me.display_name, license].filter(Boolean).join(', '), window.currentAgency?.name, me.phone].filter(Boolean).join(' · ');
+  // הקישור בלי utm: כאן הוא טקסט שהגולשים קוראים
+  return [lead, lead ? '' : null, where && `📍 ${where}`, `🏠 ${what}${size}`, price && `💰 ${price}`, '',
+    contact && `לפרטים: ${contact}`, `👇 כל התמונות והפרטים: ${propertySendUrl(p)}`]
+    .filter(line => line === '' || line).join('\n').replace(/[\u2013\u2014]/g, '-');
+}
+
+/* עד שש תמונות כ-JPEG ברוחב 1440: חלק מהאפליקציות דוחות webp. תמונה שלא נטענה מדולגת */
+async function propertyPostFiles(p){
+  const urls = [...new Set([p.marketing_image, ...(p.images || [])].filter(Boolean))].slice(0, 6);
+  const files = await Promise.all(urls.map(async (url, i) => {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const bmp = await createImageBitmap(await res.blob());
+      const scale = Math.min(1, 1440 / Math.max(bmp.width, bmp.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bmp.width * scale);
+      canvas.height = Math.round(bmp.height * scale);
+      canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      bmp.close();
+      const blob = await new Promise(done => canvas.toBlob(done, 'image/jpeg', .88));
+      return blob && new File([blob], `property-${p.listing_number || 'photo'}-${i + 1}.jpg`, { type:'image/jpeg' });
+    } catch (e) { return null; }
+  }));
+  return files.filter(Boolean);
+}
+
+async function openPropertyPost(p){
+  document.getElementById('propPostDialog')?.remove();
+  try { await ensureNeighborhoodsLoaded(); } catch (e) {}
+  const dlg = document.createElement('dialog');
+  dlg.id = 'propPostDialog';
+  dlg.className = 'ps-dialog';
+  dlg.setAttribute('aria-labelledby', 'ppTitle');
+  let files = [];
+  const probe = new File(['x'], 'x.jpg', { type:'image/jpeg' });
+  const hasPhotos = !!(p.marketing_image || (p.images || []).length);
+  const canFiles = hasPhotos && !!navigator.share && !!navigator.canShare && navigator.canShare({ files:[probe] });
+  const siteOnly = Array.isArray(p.publish_channels) && p.publish_channels.length && !p.publish_channels.includes('social');
+  const fb = 'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(propertySendUrl(p, 'facebook'));
+  const mainBtn = canFiles
+    ? `<button type="button" class="ps-main" data-pp="share" disabled>${cardIconSvg('share')}<span>מכין את התמונות…</span></button>` : '';
+  const warn = siteOnly ? '<p class="ps-note ps-warn">יעד הפרסום של הנכס אינו כולל רשתות. כדאי לוודא מול הבעלים לפני שמפרסמים.</p>' : '';
+  const noText = p.post_text || p.marketing_description ? ''
+    : '<p class="ps-note">לנכס אין עדיין נוסח שיווקי, ולכן הפוסט בנוי מהנתונים בלבד. אפשר להוסיף משפט פתיחה.</p>';
+  dlg.innerHTML = `
+    <div class="ps-head"><h2 id="ppTitle" tabindex="-1">פוסט לרשתות שלי</h2>
+      <button type="button" class="ps-close" data-pp="close" aria-label="סגירה">${cardIconSvg('close')}</button></div>
+    <div class="ps-body">
+      ${warn}${noText}
+      <textarea class="ps-post" rows="11" aria-label="טקסט הפוסט"></textarea>
+      <div class="ps-mains">${mainBtn}</div>
+      <p class="ps-note" role="status"></p>
+      <div class="ps-ways">
+        <a class="ps-way" data-share data-pp="fb" href="${fb}" target="_blank" rel="noopener noreferrer"><span>${cardIconSvg('facebook')}</span>פייסבוק, עם קישור</a>
+        <a class="ps-way ps-wa" data-share data-pp="wa" href="https://wa.me/?text=" target="_blank" rel="noopener noreferrer"><span>${cardIconSvg('chat')}</span>קבוצת וואטסאפ</a>
+        <button type="button" class="ps-way" data-pp="copy"><span>${cardIconSvg('copy')}</span>העתקת הטקסט</button>
+      </div>
+    </div>`;
+  const text = dlg.querySelector('.ps-post');
+  text.value = propertyPostText(p);
+  const status = dlg.querySelector('[role=status]');
+  const PASTE = 'הטקסט מועתק לבד. בפייסבוק ובאינסטגרם מדביקים אותו בפוסט.';
+  status.textContent = PASTE;
+  // בלי await לפני הפתיחה או השיתוף: המתנה מאבדת את ההרשאה של הלחיצה
+  const copy = () => {
+    const fail = () => { text.focus(); text.select(); status.textContent = 'ההעתקה נחסמה. הטקסט מסומן, אפשר להעתיק אותו ביד.'; };
+    try { navigator.clipboard.writeText(text.value).then(() => { status.textContent = 'הטקסט הועתק. נשאר להדביק אותו בפוסט.'; }, fail); }
+    catch (e) { fail(); }
+  };
+  document.body.appendChild(dlg);
+  dlg.addEventListener('close', ()=> dlg.remove());
+  dlg.addEventListener('click', async e => {
+    const btn = e.target.closest('[data-pp]');
+    if (!btn) return;
+    const what = btn.dataset.pp;
+    if (what === 'close') dlg.close();
+    else if (what === 'wa') btn.href = 'https://wa.me/?text=' + encodeURIComponent(text.value);
+    else if (what === 'share'){
+      copy();
+      try { await navigator.share({ files, text: text.value }); }
+      catch (err) { if (err?.name !== 'AbortError') status.textContent = 'השיתוף לא נפתח. אפשר לפרסם עם הכפתורים שלמטה.'; }
+    } else copy();   // ‏fb: הקישור נפתח מעצמו
+  });
+  dlg.showModal();
+  dlg.querySelector('#ppTitle').focus();
+  if (!canFiles) return;
+  // מראש, מאותה סיבה: השיתוף חייב לצאת ישר מהלחיצה
+  files = await propertyPostFiles(p);
+  const main = dlg.querySelector('[data-pp=share]');
+  if (files.length && navigator.canShare({ files })){
+    main.disabled = false;
+    main.querySelector('span').textContent = files.length > 1 ? `פרסום עם ${files.length} תמונות` : 'פרסום עם התמונה';
+  } else main.remove();
 }
 
 async function propertySendPhones(clients){
