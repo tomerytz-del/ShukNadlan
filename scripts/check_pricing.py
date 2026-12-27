@@ -45,6 +45,7 @@ PRICES = {
     # אין מקום תצוגה ב-DISPLAY - מי שבונה אותן מוסיף אחד.
     'phone_line_outbound_minute_weight': 1.5,
     'promote_price':                     20,
+    'bump_daily_cap':                    5,
     'promote_duration_hours':            72,
     'property_video_price_mid':          25,
     'property_video_premium_monthly_cap': 8,
@@ -94,6 +95,13 @@ PRICES = {
 # (קובץ, תבנית עם קבוצת לכידה אחת למספר, המפתח). כל התאמה נבדקת.
 N = r'(\d+(?:\.\d+)?)'
 DISPLAY = [
+    # תקרת ההקפצות היומית
+    ('pricing.html', r'חינם · עד ' + N + r' ביום',                      'bump_daily_cap'),
+    ('pricing.html', r'לראש התוצאות של עד ' + N + r' נכסים ביום',       'bump_daily_cap'),
+    ('for-brokers.html', r'לראש התוצאות, עד ' + N + r' נכסים ביום',     'bump_daily_cap'),
+    ('supabase/functions/_shared/coach/tools.ts', r'לכל נכס ועד ' + N + r' נכסים ביום', 'bump_daily_cap'),
+    ('supabase/functions/_shared/coach/prompts.ts', r'לנכס, עד ' + N + r' נכסים ביום', 'bump_daily_cap'),
+    ('supabase/functions/whatsapp-webhook/agent.ts', r'ההקפצה חינם, עד ' + N + r' נכסים ביום', 'bump_daily_cap'),
     # המסלולים
     ('assets/tiers.js', r"id: 'mid',[\s\S]*?priceMonthly: " + N,      'tier_mid_monthly_price'),
     ('assets/tiers.js', r"id: 'premium',[\s\S]*?priceMonthly: " + N,  'tier_premium_monthly_price'),
