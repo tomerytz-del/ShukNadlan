@@ -19609,7 +19609,7 @@ function buildPropertyCard(p, agentId){
 
     if (!officeView) addQuickAction(actions, {
       label:'הקפצה', icon:'arrowUp', badge:'חינם', badgeFree:true,
-      title:'העלאת הנכס לראש התוצאות · פעם ב-24 שעות',
+      title:`העלאת הנכס לראש התוצאות · פעם ב-24 שעות לנכס, עד ${priceOf('bump_daily_cap', 5)} נכסים ביום`,
       onClick:btn => bumpProperty(p.id, btn, agentId),
     });
 
@@ -20138,12 +20138,18 @@ async function bumpProperty(propertyId, btn, agentId){
   btn.disabled = true; setActionLabel(btn, 'מקפיץ…');
   const { data, error } = await sb.rpc('bump_property', { p_property_id: propertyId });
   if (error || data?.error){
-    const messages = { cooldown_active: 'כבר הקפצת את הנכס הזה ב-24 השעות האחרונות', not_your_property: 'שגיאת הרשאה' };
+    const messages = {
+      cooldown_active: 'כבר הקפצת את הנכס הזה ב-24 השעות האחרונות',
+      daily_cap_reached: `הקפצת היום ${data?.cap} נכסים, וזו התקרה היומית. אפשר שוב מחר`,
+      not_your_property: 'שגיאת הרשאה',
+    };
     showToast(messages[data?.error] || 'שגיאה בהקפצה');
     btn.disabled = false; setActionLabel(btn, original);
     return;
   }
-  showToast('הנכס הוקפץ בהצלחה!');
+  // ‏remaining חסר עד שהמיגרציה של התקרה (20280623090000) רצה
+  const left = data?.remaining;
+  showToast('הנכס הוקפץ בהצלחה!' + (left === undefined ? '' : left > 1 ? ` נשארו לך עוד ${left} הקפצות היום` : left === 1 ? ' נשארה לך עוד הקפצה אחת היום' : ' זו הייתה ההקפצה האחרונה להיום'));
   btn.disabled = false; setActionLabel(btn, original);
   await loadProperties(agentId);
 }
