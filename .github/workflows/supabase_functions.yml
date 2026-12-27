@@ -235,6 +235,14 @@ jobs:
                 CANDIDATES=$(echo "$CHANGED" \
                   | grep -E '^supabase/functions/[^/]+/' \
                   | cut -d/ -f3 | sort -u || true)
+                # פונקציה שמייבאת מתיקייה של אחרת (gabriela-live-llm ו-gabriela-gaps
+                # מ-whatsapp-webhook) אורזת את הקוד שלה, ובלי פריסה נשארת עם הישן.
+                for fn in $CANDIDATES; do
+                  [ "$fn" = "_shared" ] && continue
+                  CANDIDATES="$CANDIDATES $(grep -rlE "from [\"']\.\./$fn/" supabase/functions --include='*.ts' \
+                    | cut -d/ -f3 || true)"
+                done
+                CANDIDATES=$(echo "$CANDIDATES" | tr ' ' '\n' | sed '/^$/d' | sort -u)
                 # תיקייה שנמחקה מופיעה ב-diff אבל כבר לא קיימת בעץ, ואי אפשר
                 # לפרוס אותה. מחיקת פונקציה מ-Supabase נשארת פעולה ידנית.
                 TARGETS=""

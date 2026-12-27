@@ -171,6 +171,11 @@ verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role: �
 [functions.license-reminder]
 verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role
 
+# מה גבריאלה לא הצליחה: סריקה יומית של השיחות (docs/gabriela-gaps.md). pg_cron בבוקר,
+# או מנהל/ת פלטפורמה מה-CRM - הפונקציה בודקת current_is_platform_admin בעצמה.
+[functions.gabriela-gaps]
+verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role / JWT של מנהל/ת
+
 # טיוטות תיאור לדפי השכונות (docs/neighborhood-pages.md). pg_cron פעם בשבוע,
 # או מנהל/ת פלטפורמה מה-CRM - הפונקציה בודקת current_is_platform_admin בעצמה.
 [functions.neighborhood-describe]

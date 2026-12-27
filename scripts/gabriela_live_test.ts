@@ -4,7 +4,7 @@ import { actionsNote, asManyAsSaid, filesNote, knownNote, liveItems, openQuestio
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { agendaCards, allClientsCard, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { agentToolMutates } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
-import { alreadyDone, changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_WRITES, outboxCards, sameInput, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
+import { alreadyDone, changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_READS, LIVE_WRITES, outboxCards, sameInput, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
 import { boardStatusFields, presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
 import { chunk, cleanForSpeech, fillerReply, lastMinute, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
@@ -58,11 +58,10 @@ eq("צורת החלק", JSON.parse(chunk("a", "m", { content: "x" }).slice(6)).c
 
 const src = readFileSync("supabase/functions/gabriela-live-llm/index.ts", "utf8");
 const agent = readFileSync("supabase/functions/whatsapp-webhook/agent.ts", "utf8");
-const tools = src.slice(src.indexOf("const LIVE_READS"), src.indexOf("];", src.indexOf("const LIVE_READS")));
 const lookup = readFileSync("supabase/functions/whatsapp-webhook/lookup_turn.ts", "utf8");
 const mutating = lookup.slice(lookup.indexOf("const MUTATING_TOOLS"), lookup.indexOf("]);", lookup.indexOf("const MUTATING_TOOLS")));
 eq("נמצאה רשימת כלי הכתיבה", mutating.length > 100, true);
-for (const [, t] of tools.matchAll(/"([a-z_]+)"/g)) {
+for (const t of LIVE_READS) {
   eq(`${t} קיים`, t === OPEN_CARD_TOOL.name || t === OPEN_FORM_TOOL.name || agent.includes(`name: "${t}"`), true);
   eq(`${t} אינו כלי כתיבה`, mutating.includes(`"${t}"`), false);
 }
@@ -74,7 +73,7 @@ for (const t of LIVE_WRITES) {
   if (!/^(update_profile|whatsapp_alerts|voice_replies|set_address_gender|ask_mentor|request_review|discard_pending_images)$/.test(t)) eq(`${t} מרענן רשימה`, !!changedList(t), true);
 }
 for (const t of ["create_property_video", "cancel_agreement", "reissue_agreement", "invite_team_member", "manage_images", "login_email_change_request"]) {
-  eq(`${t} חסום בקול`, LIVE_WRITES.has(t) || tools.includes(`"${t}"`), false);
+  eq(`${t} חסום בקול`, LIVE_WRITES.has(t) || LIVE_READS.includes(t), false);
 }
 for (const t of ["כן", "כן, תשמרי", "אוקיי מעולה", "יאללה", "כן, תקבעי את הפגישה", "או קיי", "אין בעיה, תפרסמי", "כן, תקפיצי", "חיובי.", "כן, כן, כן, אני מאשר.", "כן, תצרפי את התמונות"]) eq(`אישור: ${t}`, isAssent(t), true);
 for (const t of ["לא", "כן, אבל ב-4,200", "כן, רגע", "כן, ותוסיפי גם ממ״ד", "תשני את המחיר", "אה", "מה?", "כן, בחמש ולא בשש", "תבטלי", "כן, תבטלי", "כן, בשלושת אלפים", "כן, בלי לפרסם", "מה לשמור?", "למה לשמור", "מתי תקבעי", "זה", "אני", "כן, אני רוצה גם מחסן", "העליתי 8 תמונות"]) eq(`לא אישור: ${t}`, isAssent(t), false);

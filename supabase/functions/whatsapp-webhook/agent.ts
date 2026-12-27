@@ -13159,8 +13159,8 @@ export async function callClaude(
  * אותו `SYSTEM_STATIC` עם אותו `cache_control`, ואותו `effort` (הוא מרונדר לתוך
  * הפרומפט). שינוי שם בלי כאן = בקשה שכותבת מטמון שאף תור אינו קורא.
  */
-/** הקידומת הקבועה (כלים והוראות) - בשביל scripts/gabriela_model_eval.ts בלבד,
- *  שמשווה מודלים מול הפרומפט האמיתי בלי להריץ כלים. */
+/** הקידומת הקבועה (כלים והוראות), בלי להריץ כלים: ל-scripts/gabriela_model_eval.ts
+ *  שמשווה מודלים, ול-gabriela-gaps שבודקת מה כבר אפשר. */
 export function evalPromptParts(): { tools: Anthropic.Tool[]; system: string; model: string } {
   return { tools: TOOLS, system: SYSTEM_STATIC, model: MODEL };
 }
