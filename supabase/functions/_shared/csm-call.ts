@@ -82,7 +82,7 @@ export async function processCsmCall(service: SupabaseClient, callId: string): P
     if (!transcript && heard.silent) {
       // הנוסח נבדק ב-csm_call_rerun_claim: שתיקה אינה תקלה, ולא עוצרת הרצה מרוכזת
       await service.from("csm_calls").update({ transcript: null }).eq("id", callId);
-      return fail(service, callId, "לא נשמע דיבור בהקלטה, ולכן אין מה לסכם.");
+      return fail(service, callId, "לא זוהה דיבור ברור בהקלטה, ולכן אין סיכום. אפשר להאזין לה ולהוסיף הערה.");
     }
     if (!transcript) return fail(service, callId, "לא הצלחתי לתמלל את ההקלטה. אפשר לנסות קובץ בפורמט אחר (M4A או MP3)?");
     await service.from("csm_calls").update({ transcript }).eq("id", callId);

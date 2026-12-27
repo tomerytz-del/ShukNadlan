@@ -10,8 +10,9 @@
 -- docs/csm-adoption.md
 -- ============================================================================
 
--- ההרצה הקודמת: מה שהסתיים כבר דווח, ואינו נספר שוב
-delete from public.csm_call_reruns where finished_at is not null;
+-- ההרצה הקודמת הסתיימה ודווחה: אינה נספרת שוב. אם היא עוד רצה - השורות נשארות, וההתראה המסכמת סופרת גם אותן
+delete from public.csm_call_reruns
+ where not exists (select 1 from public.csm_call_reruns where finished_at is null);
 
 -- ‏started_at זמני (תאריך קבוע ולא now(), שמשתנה בין פקודות): כך csm_calls_notify לא מתריעה על ההחזרה ל-failed שלמטה
 insert into public.csm_call_reruns (call_id, started_at)
@@ -78,7 +79,7 @@ begin
     from (select r.ok from public.csm_call_reruns r join public.csm_calls c on c.id = r.call_id
            where r.started_at is not null and r.finished_at is not null
              -- הקלטה בלי דיבור (csm-call.ts) אינה תקלה
-             and coalesce(c.error, '') not like 'לא נשמע דיבור%'
+             and coalesce(c.error, '') not like 'לא זוהה דיבור%'
            order by r.finished_at desc limit 2) l;
 
   -- היממה היא מתאריך הכניסה לתור: שיחה שנתקעה בהרצה ידנית לא משאירה את ה-job לנצח
@@ -95,6 +96,12 @@ begin
     -- null כאן = מה שנשאר רץ עכשיו ביד; בודקים שוב בעוד שתי דקות
     return v_id;
   end if;
+
+  -- נעצר באמצע: מה שלא הגיע תורו לא נשאר "ממתינה"
+  update public.csm_calls c
+     set error = 'ההרצה נעצרה לפני השיחה הזו. אפשר ללחוץ "לנסות שוב".'
+    from public.csm_call_reruns r
+   where r.call_id = c.id and r.finished_at is null and c.status = 'failed';
 
   -- נגמר או נעצר: ה-job מוסר, והתראה אחת על כל מה שסוכם
   if exists (select 1 from pg_catalog.pg_namespace where nspname = 'cron') then
