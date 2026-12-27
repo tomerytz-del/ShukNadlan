@@ -38,12 +38,17 @@ var CATS={
 };
 var Q=new URLSearchParams(location.search);
 var PID=Q.get('p')||'',EDIT=Q.get('edit')==='1',EMBED=Q.get('embed')==='1',INLINE=EMBED&&Q.get('inline')==='1';
+/* במסגרת שבדף הנכס הנקודות הן סיכות, ורק לנקודה שנבחרה יש כרטיס וקשת: עשר תוויות עם שם אינן נכנסות
+   למסגרת של טלפון (הן כיסו זו את זו ואת הנכס). השמות עצמם ברשימה שבדף (mountArea3d ב-property.js),
+   והבחירה מסונכרנת בין השניים ב-postMessage. במסך המלא ובעורך התוויות נשארות */
+var PINS=INLINE,SEL=-1;
+function tellParent(m){if(EMBED&&parent!==window)parent.postMessage(m,location.origin)}
 var $=function(id){return document.getElementById(id)};
 var sb=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY):null;
 function esc(s){return escapeHtml(s)}
 function heText(e){return window.FriendlyError?FriendlyError.text(e):'משהו השתבש. נסו שוב.'}
 
-function fail(msg){$('a3Load').hidden=true;$('a3Fail').hidden=false;$('a3FailMsg').textContent=msg}
+function fail(msg){tellParent({a3:'fail'});$('a3Load').hidden=true;$('a3Fail').hidden=false;$('a3FailMsg').textContent=msg}
 function loadScript(src,sri){
   return new Promise(function(ok,no){
     var s=document.createElement('script');if(sri){s.integrity=sri;s.crossOrigin='anonymous'}s.referrerPolicy='no-referrer';
@@ -260,10 +265,19 @@ function drawPois(pois){
     var m=new T.Mesh(g,new T.MeshBasicMaterial({color:C.c}));SC.add(m);
     var ring=new T.Mesh(new T.RingGeometry(6,9,32),new T.MeshBasicMaterial({color:C.c,side:T.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.set(E.x,1.2,E.z);SC.add(ring);
     var l=addLabel('<div class="card"><i>'+C.i+'</i>'+esc(p.n)+'<small>'+walkMin(d)+' דק\' הליכה · '+Math.round(d/10)*10+' מ\'</small></div>',xy[0],xy[1],14,'poi',C.c);
-    l.poi=true;l.k=p.k;
+    l.poi=true;l.k=p.k;l.j=j;
+    if(PINS){l.d.classList.add('pinm');var dot=l.d.querySelector('.dot');dot.textContent=C.i;
+      dot.addEventListener('click',function(){setSel(SEL===j?-1:j)})}
     ARCS.push({k:p.k,m:m,ring:ring,l:l,n:g.index.count,j:j});
   });
+  if(SEL>=pois.length)SEL=-1;
   renderChips(pois);need=true;
+}
+/* בחירת נקודה במסגרת: הסיכה הופכת לתווית עם כרטיס וקשת. quiet - הבחירה הגיעה מהדף, ואין מה להחזיר לו */
+function setSel(j,quiet){
+  if(!PINS)return;SEL=j;
+  LABS.forEach(function(l){if(l.poi){l.d.classList.toggle('sel',l.j===j);l.k=null;l.w=l.h=0}});
+  need=true;if(!quiet)tellParent({a3:'sel',i:j});
 }
 function renderChips(pois){
   var have={};pois.forEach(function(p){have[p.k]=1});
@@ -287,9 +301,9 @@ function frame(){
   var e=introT<.5?2*introT*introT:1-Math.pow(-2*introT+2,2)/2;
   frameCam(e);
   var grow=Math.max(0,Math.min(1,(introT-.35)/.6))*1.5;
-  ARCS.forEach(function(a){var on=ON[a.k]!==false,f=on?Math.max(0,Math.min(1,(grow-a.j*.1)/.4)):0;
-    a.m.visible=a.ring.visible=f>0;a.m.geometry.setDrawRange(0,Math.floor(a.n*f/6)*6);a.ring.scale.setScalar(f>=1?1:.01);
-    a.l.hide=!on;var op=on?Math.max(0,(f-.75)/.25):0;if(a.op!==op){a.op=op;a.l.d.style.opacity=op}});
+  ARCS.forEach(function(a){var on=ON[a.k]!==false,g=on?Math.max(0,Math.min(1,(grow-a.j*.1)/.4)):0,f=PINS&&a.j!==SEL?0:g;
+    a.m.visible=f>0;a.ring.visible=g>0;a.m.geometry.setDrawRange(0,Math.floor(a.n*f/6)*6);a.ring.scale.setScalar(g>=1?1:.01);
+    a.l.hide=!on;var op=on?(PINS?g:Math.max(0,(f-.75)/.25)):0;if(a.op!==op){a.op=op;a.l.d.style.opacity=op}});
   R.render(SC,CAM);place();
 }
 var PV=null;
@@ -299,11 +313,14 @@ var PV=null;
    הנכס (טלפון) חמש תוויות מעל הנקודה בלבד כיסו זו את זו */
 function place(){
   if(!PV)PV=new T.Vector3();
-  var dots=[],BOT=H-(INLINE?44:72),TOP=INLINE?50:4;/* במסגרת: הפינות העליונות שייכות לכפתורי הדף */
+  var dots=[],all=[],BOT=H-(INLINE?44:72),TOP=INLINE?50:4;/* במסגרת: הפינות העליונות שייכות לכפתורי הדף */
   LABS.forEach(function(l){
     var v=PV.copy(l.v).project(CAM);l.vis=!l.hide&&v.z<1&&Math.abs(v.x)<1.05&&Math.abs(v.y)<1.05;
     l.d.style.display=l.vis?'':'none';if(!l.vis)return;
-    l.x=(v.x+1)/2*W;l.y=(1-v.y)/2*H;dots.push(l);
+    l.x=(v.x+1)/2*W;l.y=(1-v.y)/2*H;
+    /* סיכה: יושבת על הנקודה, בלי כרטיס שצריך למצוא לו מקום. היא עדיין מכשול לכרטיסים (all) */
+    if(PINS&&l.poi&&l.j!==SEL){l.d.classList.remove('dn');l.d.style.left=l.x+'px';l.d.style.top=l.y+'px'}else dots.push(l);
+    all.push(l);
   });
   function ov(a,b){var w=Math.min(a.r,b.r)-Math.max(a.l,b.l),h=Math.min(a.b,b.b)-Math.max(a.t,b.t);return w>0&&h>0?w*h:0}
   /* המועמדים של כל תווית */
@@ -315,7 +332,7 @@ function place(){
         var c=x+dx,r={l:c-cw/2,r:c+cw/2,t:st[0]?y+st[1]:y-st[1]-ch,b:st[0]?y+st[1]+ch:y-st[1]};
         /* סדר ההעדפה, ומחוץ למסך (או מתחת לכפתורים / להסתייגות) - כמעט אסור */
         var base=k*3+(Math.max(0,TOP-r.t)+Math.max(0,r.b-BOT)+Math.max(0,4-r.l)+Math.max(0,r.r-(W-4)))*400;
-        dots.forEach(function(o){if(o!==l)base+=ov(r,{l:o.x-9,r:o.x+9,t:o.y-9,b:o.y+9})*4});
+        all.forEach(function(o){if(o!==l)base+=ov(r,{l:o.x-9,r:o.x+9,t:o.y-9,b:o.y+9})*4});
         l.cand.push({r:r,dx:dx,dn:st[0],stem:st[1],k:k,base:base});k++;
       });
     });
@@ -362,6 +379,8 @@ function fit(){
   /* השוליים בפיקסלים ולא רק בשבר מהמסך: התווית (כרטיס ועמוד, כ-130 פיקסלים) עולה מעל הנקודה, וכשהמסך
      נמוך (מסגרת המפה בדף הנכס) נקודה ב-0.62 הייתה משאירה את הכרטיס מחוץ למסך */
   var XL=Math.min(.8,1-180/W),YT=Math.min(.62,1-260/H),YB=Math.max(-.82,-1+120/H);
+  /* סיכות: בלי כרטיס מעל כל נקודה השוליים קטנים, והמצלמה מתקרבת (הכפתורים של הדף למעלה, ההסתייגות למטה) */
+  if(PINS){XL=Math.min(.9,1-48/W);YT=Math.min(.8,1-150/H);YB=Math.max(-.86,-1+110/H)}
   function inView(p){P.set(p[0],0,-p[1]).project(CAM);return Math.abs(P.x)<XL&&P.y>YB&&P.y<YT}
   /* וגם זווית נמוכה יותר: מבט משופע פורש יותר קרקע לעומק, כשהנקודות רחוקות זו מזו */
   var el0=view.el;
@@ -382,13 +401,16 @@ function fit(){
 }
 function controls(el){
   var pts={},last=null,pinch=0;
-  el.addEventListener('pointerdown',function(e){if(EDIT&&addMode)return;pts[e.pointerId]=[e.clientX,e.clientY];el.setPointerCapture(e.pointerId);introT=1});
+  var tap=null;
+  el.addEventListener('pointerdown',function(e){if(EDIT&&addMode)return;tap=[e.clientX,e.clientY];pts[e.pointerId]=[e.clientX,e.clientY];el.setPointerCapture(e.pointerId);introT=1});
   el.addEventListener('pointermove',function(e){if(!pts[e.pointerId])return;var p=pts[e.pointerId],ids=Object.keys(pts);
     if(ids.length===1){view.az+=(e.clientX-p[0])*.006;view.el=Math.max(.35,Math.min(1.4,view.el+(e.clientY-p[1])*.004))}
     pts[e.pointerId]=[e.clientX,e.clientY];
     if(ids.length===2){var a=pts[ids[0]],b=pts[ids[1]],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)view.d=Math.max(200,Math.min(MAX_VIEW_D,view.d*pinch/d));pinch=d}
     need=true});
   function up(e){delete pts[e.pointerId];pinch=0}
+  /* הקשה על הרקע (בלי גרירה) מנקה את הבחירה */
+  el.addEventListener('pointerup',function(e){if(tap&&SEL>=0&&Math.hypot(e.clientX-tap[0],e.clientY-tap[1])<8)setSel(-1);tap=null});
   el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
   /* בתוך הדף הגלגלת גוללת את הדף, וזום רק עם Ctrl (גם צביטה במשטח מגע) */
   el.addEventListener('wheel',function(e){if(INLINE&&!e.ctrlKey)return;e.preventDefault();view.d=Math.max(200,Math.min(MAX_VIEW_D,view.d*(e.deltaY>0?1.1:.9)));introT=1;need=true},{passive:false});
@@ -535,7 +557,9 @@ async function main(){
   controls(R.domElement);
   $('a3Load').hidden=true;$('a3Credit').innerHTML='© OpenStreetMap contributors'+(STATE.pois.some(function(p){return p.src==='moe'})||EDIT?' · מוסדות חינוך: משרד החינוך':'');
   if(EDIT)initEditor(A,d.city||'');
-  requestAnimationFrame(loop);window.a3Ready=true;
+  requestAnimationFrame(loop);window.a3Ready=true;tellParent({a3:'ready'});
+  if(PINS)addEventListener('message',function(e){var m=e.data;
+    if(e.origin===location.origin&&m&&m.a3==='sel'&&m.i>=-1&&m.i<STATE.pois.length)setSel(m.i|0,true)});
 }
 /* סגירה: בתוך דף הנכס (iframe) ההורה סוגר. בדף עצמאי - חזרה, ואם אין לאן (לשונית חדשה מה-CRM) הכפתור לא מוצג */
 if(INLINE)$('a3Close').hidden=true;

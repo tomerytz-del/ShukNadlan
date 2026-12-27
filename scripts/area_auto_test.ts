@@ -55,6 +55,16 @@ assert.equal(walkMin(715), 12);
 }
 assert.deepEqual(pickPois([], []), [], "אין מועמדים: רשימה ריקה, לא שגיאה");
 
+// --- אותו מקום בכמה רשומות של המפה תופס מקום אחד ---
+{
+  const got = pickPois([at("park", "שדרת ארלוזורוב", 120), at("park", "שדרת ארלוזורוב/פארק הרכבת", 170),
+    at("park", "פארק הרכבת", 200), at("park", "גן הבנים", 300), at("shop", "פארק הרכבת", 210)], []);
+  assert.deepEqual(got.map((p) => p.k + ":" + p.n), ["park:שדרת ארלוזורוב", "park:פארק הרכבת", "shop:פארק הרכבת", "park:גן הבנים"]);
+  // שם זהה במרחק גדול הוא מקום אחר (שני סניפים)
+  const far = pickPois([at("shop", "סופר יוחננוף", 100), { ...at("shop", "סופר יוחננוף סניף ב", 100), lat: LAT - 500 / 111320, d: 500 }], []);
+  assert.equal(far.length, 2);
+}
+
 // --- קטגוריות: בית תפילה נכנס רק כשהוא מסומן יהודי ---
 assert.equal(osmCat("place_of_worship", "jewish"), "worship");
 assert.equal(osmCat("place_of_worship", "muslim"), null);

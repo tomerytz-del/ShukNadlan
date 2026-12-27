@@ -263,6 +263,18 @@ export function moeCandidates(places: MoePlace[], lat: number, lng: number): Can
  *
  * הסדר שחוזר הוא לפי מרחק: כך הרשימה נראית בעורך, וכך נבחרות התוויות.
  */
+/**
+ * אותו מקום בשתי רשומות: ב-OSM שדרה או פארק ארוך מופיעים כמה פעמים ("שדרת ארלוזורוב",
+ * "שדרת ארלוזורוב/פארק הרכבת"), ושלוש שורות כאלה תפסו שלושה מעשרת המקומות. נחשב כפילות: אותה
+ * קטגוריה, עד 400 מ' זה מזה, ושם משותף (שם אחד מכיל את השני, או חלק משותף משני צדי "/").
+ * הרשימה ממוינת לפי מרחק מהנכס, ולכן הקרוב נשאר.
+ */
+export function samePlace(a: Candidate, b: Candidate): boolean {
+  if (a.k !== b.k || metersBetween(a.lat, a.lng, b.lat, b.lng) > 400) return false;
+  const parts = (n: string) => n.split("/").map((s) => s.trim()).filter((s) => s.length >= 3);
+  return parts(a.n).some((x) => parts(b.n).some((y) => x.includes(y) || y.includes(x)));
+}
+
 export function pickPois(osm: Candidate[], moe: Candidate[]): Poi[] {
   const near = (c: Candidate) => walkMin(c.d) <= MAX_WALK_MIN;
   const moeNear = moe.filter(near);
@@ -273,7 +285,7 @@ export function pickPois(osm: Candidate[], moe: Candidate[]): Poi[] {
   const seen = new Set<string>(), pool: Candidate[] = [];
   for (const c of all) {
     const key = c.k + ":" + c.n;
-    if (seen.has(key)) continue;
+    if (seen.has(key) || pool.some((p) => samePlace(p, c))) continue;
     seen.add(key);
     pool.push(c);
   }
