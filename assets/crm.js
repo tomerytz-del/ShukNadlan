@@ -15204,6 +15204,7 @@ function photoAiHooks(slot){
         const added = { aiMade:true };
         setSlotBlob(added, stamped);
         imageSlots.splice(at + 1, 0, added);
+        if (imageZoom) imageZoom.slot = added;   // התצוגה המוגדלת עוברת לתוצאה
         // הבחירה המרובה שמורה לפי מיקום: מה שאחרי התמונה החדשה זז באחד
         const picked = [...imagePicked].map(i => i > at ? i + 1 : i);
         imagePicked.clear();
@@ -15289,17 +15290,28 @@ function renderImagePreview(){
     });
     wrap.appendChild(el);
   });
+  if (imageZoom) imageZoom.sync();
 }
 
 /* ---------- תצוגה מוגדלת של תמונה בטופס (docs/photo-editor.md) ----------
    הקשה על תמונה בגלריה פותחת אותה בגדול, עם מעבר בין התמונות ואותן פעולות של
-   תפריט ⋮. התצוגה עוקבת אחרי הסלוט ולא אחרי המיקום: עריכה, מחיקה ו"ראשית" מזיזים
-   את הסדר, ותוצאת AI נכנסת ליד המקור - ואז עוברים אליה, כדי לראות אותה בגדול. */
-let imageZoom = null;   // { el, slot }
-function closeImageZoom(){
+   תפריט ⋮. התצוגה עוקבת אחרי הסלוט ולא אחרי המיקום, ומתרעננת מ-renderImagePreview:
+   כל שינוי בגלריה (עריכה, מחיקה, "ראשית", העלאה שמסתיימת ברקע) עובר שם ממילא.
+   תוצאת AI שנוספה לגלריה הופכת לסלוט המוצג (accept ב-photoAiHooks), כדי לראות
+   אותה בגדול. לתצוגה רשומת היסטוריה משלה, כמו לחלון ה-QR: "חזרה" בטלפון סוגר
+   אותה ולא את הטופס שמתחתיה. */
+let imageZoom = null;   // { el, slot, index, sync }
+let imageZoomHistory = false;
+function closeImageZoom(fromHistory){
   if (!imageZoom) return;
   imageZoom.el.remove();
   imageZoom = null;
+  const hadEntry = imageZoomHistory;
+  imageZoomHistory = false;
+  if (fromHistory !== true && hadEntry){ try{ history.back(); }catch(e){} }
+}
+function photoAiButtons(slot){
+  return photoAiHooks(slot).map(a => `<button type="button" data-act="ai" data-kind="${a.kind}">${a.label}${a.badge ? ` <small>${a.badge}</small>` : ''}</button>`).join('');
 }
 function openImageZoom(index){
   closeImageZoom();
@@ -15320,12 +15332,10 @@ function openImageZoom(index){
     </div>
     <div class="iz-acts"></div>`;
   document.body.appendChild(el);
-  imageZoom = { el, slot: imageSlots[index] };
-  const z = imageZoom;
-  const at = ()=> imageSlots.indexOf(z.slot);
   const show = (i)=>{
     if (!imageSlots.length) return closeImageZoom();
     i = Math.max(0, Math.min(imageSlots.length - 1, i));
+    z.index = i;
     z.slot = imageSlots[i];
     el.querySelector('img').src = z.slot.url || z.slot.previewUrl;
     el.querySelector('.iz-count').textContent = `${i + 1} מתוך ${imageSlots.length}${i === 0 ? ' · ראשית' : ''}`;
@@ -15333,31 +15343,29 @@ function openImageZoom(index){
     el.querySelector('[data-act="next"]').disabled = i === imageSlots.length - 1;
     el.querySelector('.iz-acts').innerHTML = `
       <button type="button" data-act="edit">✏️ עריכה</button>
-      ${photoAiHooks(z.slot).map(a => `<button type="button" class="iz-ai" data-act="ai" data-kind="${a.kind}">${a.label}${a.badge ? ` <small>${a.badge}</small>` : ''}</button>`).join('')}
+      ${photoAiButtons(z.slot)}
       ${i === 0 ? '' : '<button type="button" data-act="main">הפיכה לראשית</button>'}
       <button type="button" class="danger" data-act="del">מחיקה</button>`;
   };
+  // סלוט שנמחק: נשארים באותו מיקום, כלומר על התמונה שבאה אחריו
+  const z = imageZoom = { el, slot: null, index, sync(){ const i = imageSlots.indexOf(z.slot); show(i === -1 ? z.index : i); } };
+  try{ history.pushState({ imgZoom:true }, ''); imageZoomHistory = true; }
+  catch(e){ imageZoomHistory = false; }
   let busy = false;
   el.addEventListener('click', async (ev)=>{
     if (ev.target === el || ev.target.classList.contains('iz-stage')) return closeImageZoom();
     const item = ev.target.closest('[data-act]');
     const act = item?.dataset.act;
     if (!act || busy) return;
-    const i = at();
     if (act === 'close') return closeImageZoom();
-    if (act === 'prev') return show(i - 1);
-    if (act === 'next') return show(i + 1);
-    if (act === 'main'){ makeImageMain(i); return show(0); }
-    if (act === 'del'){ removeImage(i); return show(i); }
-    // עריכה או פעולת AI: העורך נפתח מעל התצוגה, ובחזרה ממנו מציגים את המצב החדש
+    if (act === 'prev') return show(z.index - 1);
+    if (act === 'next') return show(z.index + 1);
+    if (act === 'main') return makeImageMain(z.index);
+    if (act === 'del') return removeImage(z.index);
+    // עריכה או פעולת AI: העורך נפתח מעל התצוגה, והיא מתרעננת כשהגלריה משתנה
     busy = true;
-    const before = imageSlots.length;
-    try { await openPhotoEdit(i, act === 'ai' ? item.dataset.kind : undefined); }
+    try { await openPhotoEdit(z.index, act === 'ai' ? item.dataset.kind : undefined); }
     finally { busy = false; }
-    if (imageZoom !== z) return;
-    const now = at();
-    if (now === -1) return show(i);
-    show(imageSlots.length > before ? now + 1 : now);
   });
   // החלקה בטלפון. הגלריה מימין לשמאל, ולכן החלקה ימינה מביאה את התמונה הבאה.
   let touchX = null;
@@ -15366,7 +15374,7 @@ function openImageZoom(index){
     if (touchX === null || busy) return;
     const dx = ev.changedTouches[0].clientX - touchX;
     touchX = null;
-    if (Math.abs(dx) > 50) show(at() + (dx > 0 ? 1 : -1));
+    if (Math.abs(dx) > 50) show(z.index + (dx > 0 ? 1 : -1));
   }, { passive:true });
   show(index);
   el.querySelector('.iz-close').focus();
@@ -15378,7 +15386,7 @@ document.addEventListener('keydown', (ev)=>{
   else if (ev.key === 'ArrowLeft') imageZoom.el.querySelector('[data-act="next"]').click();
   else if (ev.key === 'ArrowRight') imageZoom.el.querySelector('[data-act="prev"]').click();
 }, true);
-window.addEventListener('popstate', closeImageZoom);
+window.addEventListener('popstate', ()=>{ if (imageZoomHistory) closeImageZoom(true); });
 
 function removeImage(i){
   const [slot] = imageSlots.splice(i, 1);
@@ -15441,7 +15449,7 @@ function openImageMenu(btn, index){
   const canToggle = !!(slot && slot.enhBlob);
   menu.innerHTML = `
     <button type="button" data-act="edit">עריכה</button>
-    ${slot ? photoAiHooks(slot).map(a => `<button type="button" data-act="ai" data-kind="${a.kind}">${a.label}${a.badge ? ` <small>${a.badge}</small>` : ''}</button>`).join('') : ''}
+    ${slot ? photoAiButtons(slot) : ''}
     ${canToggle ? `<button type="button" data-act="enh">${photoEnhOn(slot) ? 'ביטול השיפור האוטומטי' : 'החזרת השיפור האוטומטי'}</button>` : ''}
     <button type="button" data-act="main">הפיכה לראשית</button>
     <button type="button" data-act="move" ${saved ? '' : 'disabled'}>העברה לנכס אחר</button>
@@ -16893,6 +16901,8 @@ function pfSyncSheet(){
 }
 window.addEventListener('popstate', ()=>{
   if (!pfHistoryEntry) return;
+  // נחיתה על הרשומה של הטופס עצמו = נסגרה שכבה שמעליו (התמונה המוגדלת), לא הטופס
+  if (history.state && history.state.pfSheet) return;
   const dirty = addForm.dataset.touched === '1' && crmFormHasContent(addForm);
   if (dirty && !confirm('יש פרטים שהוקלדו ולא נשמרו. לסגור את הטופס בלי לשמור?')){
     // נשארים: הרשומה שנשלפה חוזרת, כדי ש"אחורה" הבא ישאל שוב
