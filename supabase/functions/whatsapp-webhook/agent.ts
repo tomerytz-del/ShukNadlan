@@ -206,7 +206,7 @@ import {
 } from "./lookup_turn.ts";
 import { agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
 import { changedList, CHECKED_BEFORE_YES, CONFIRM_ACTION_TOOL, confirmedInput, confirmedOutbox, type LiveFiles, type LiveWrites, outboxCards, savedCards, savesSomething } from "./live-actions.ts";
-import { agendaCards, allClientsCard, clientCard, type LiveScreen, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, type ScreenCard } from "./live-screen.ts";
+import { agendaCards, allClientsCard, clientCard, type LiveScreen, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, type ScreenCard, totalsIn } from "./live-screen.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
 import { builtSqm, rightsAnswer } from "./planning-sheet-answer.ts";
@@ -593,7 +593,8 @@ const clientFields = {
     description:
       "הערות חופשיות. מאפיין שנאמר כאן נשמר כדירוג, לא כתנאי, " +
       "אלא אם נשלח גם ב-required_features אחרי שהסוכן/ת אישר/ה שהוא חובה. " +
-      "אין תנאי \"או\": \"חניה או מחסן\" נכתב כאן, ושניהם נשמרים כהעדפה שמעלה בדירוג.",
+      "אין תנאי \"או\": \"חניה או מחסן\" נכתב כאן, ושניהם נשמרים כהעדפה שמעלה בדירוג. " +
+      "אזור בעיר (\"מרכז העיר\") הוא קודם כל ב-neighborhood: כאן הוא לא מסנן כלום.",
   },
   client_kind: {
     type: "string",
@@ -634,7 +635,7 @@ const clientFields = {
   neighborhood: {
     type: "string",
     description:
-      "שכונה. לא נשמרת כטקסט: הופכת ל-neighborhood_id. מחפשים אותה בכל הערים, לא רק בראשונה. " +
+      "שכונה או אזור בעיר, גם \"מרכז העיר\", \"דרום העיר\" ו\"מזרח העיר\". לא נשמרת כטקסט: הופכת ל-neighborhood_id. מחפשים אותה בכל הערים, לא רק בראשונה. " +
       "מחרוזת ריקה מוחקת. שינוי ערים מוחק שכונה שכבר לא שייכת לאף עיר. " +
       "היא מסננת רק נכסים בעיר שלה, ולא מסתירה עיר אחרת. " +
       "השם שנשמר חוזר ב-needs (\"שכונה: ...\"), לא רק העיר.",
@@ -8192,7 +8193,11 @@ async function attachClientNeighborhood(
   if (asked) {
     if (!cities.length) return "כדי לשמור שכונה צריך גם עיר.";
     const hood = await resolveHoodInCities(ctx, cities, asked);
-    if ("error" in hood) return hood.error;
+    if ("error" in hood) {
+      return `${hood.error} לא נשמר כלום. השמות בעיר: ${hood.known.join(", ") || "אין"}. ` +
+        "אחד מהם הוא מה שנאמר (\"דרום העיר\" = \"עפולה דרום\") - לשלוח שוב אותו. אף אחד לא - לשלוח שוב בלי neighborhood, " +
+        "עם האזור ב-notes, ולומר שהחיפוש הוא בכל העיר.";
+    }
     payload.neighborhood_id = hood.id;
     return null;
   }
@@ -8362,7 +8367,8 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
   ctx.matchWaive = { clientId, features: waive, limit };
   const cut = cutMatches((allRows || []) as Array<Record<string, unknown>>, limit);
   ctx.conv.shownMatches = rememberShownMatches(ctx.conv.shownMatches, clientId, {
-    ids: (cut.shown || []).map((row) => String(row.property_id || "")),
+    // בשיחה חיה כולן על המסך. נשמרות 15 (MATCH_SHOW_MAX); את השאר המודל מכיר לפי מזהה, מ-knownNote
+    ids: (ctx.screen ? (allRows || []) as Array<Record<string, unknown>> : cut.shown).map((row) => String(row.property_id || "")),
     limit,
     waive,
   });
@@ -8422,14 +8428,15 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
   const summary = card || client;
   // ההתאמות חוזרות בלי יחידת המחיר: סכום נמוך עלול להיות למ״ר, ואז הכרטיס בלי מחיר
   const total = client.deal_type === "rent" ? 1000 : 100_000;
-  ctx.screen?.push(...[...(data || []), ...marketMatches].map((m) =>
+  // בשיחה החיה כל ההתאמות עולות למסך, ולא רק מה שנשלח למודל: היא אומרת "27", והיו שם 15 (27.12.2026)
+  ctx.screen?.push(...[...((allRows || []) as Array<Record<string, unknown>>), ...marketMatches].map((m) =>
     propertyCard({ ...m, price_unit: Number(m.price) >= total && priceUnitLabel(client.deal_type, null), address: [m.street, m.house_number].filter(Boolean).join(" ") || m.address }, DEMAND_SITE_BASE)));
   return {
     ok: true,
     client_id: clientId,
     client_name: client.full_name,
     ...savedCard(summary),
-    ...matchCounts(cut, "client_matches"),
+    ...matchCounts(cut, "client_matches", ctx.screen && { others: marketMatches.length > 0 || boards.board_status === "matches" }),
     required_features: required.length ? featureNames(required) : undefined,
     waived_features: waive.length ? featureNames(waive) : undefined,
     showcase: showcase
@@ -8956,11 +8963,11 @@ async function toolPropertyMatches(ctx: ToolContext, input: Record<string, unkno
   const cut = cutMatches((allRows || []) as Array<Record<string, unknown>>, limit);
 
   ctx.conv.last_property_id = propertyId;
-  ctx.screen?.push(...cut.shown.map((c) => clientCard(c.client_id, `${c.client_name} · התאמה ${c.score}%`, DEMAND_SITE_BASE)));
+  ctx.screen?.push(...((allRows || []) as Array<Record<string, unknown>>).map((c) => clientCard(c.client_id, `${c.client_name} · התאמה ${c.score}%`, DEMAND_SITE_BASE)));
   return {
     ok: true,
     property_id: propertyId,
-    ...matchCounts(cut, "property_matches"),
+    ...matchCounts(cut, "property_matches", ctx.screen && {}),
     clients: cut.shown.map((c: Record<string, unknown>) => ({
       client_id: c.client_id,
       full_name: c.client_name,
@@ -13562,7 +13569,7 @@ export async function runAgentTurn(opts: {
         if (cards.length && !failed) {
           result = {
             ...(result as Record<string, unknown>),
-            on_screen: opts.screen.show(cards),
+            on_screen: opts.screen.show(cards, totalsIn(result)),
             ...(cards.some((c) => c.name) ? { on_screen_by_name: true } : {}),
           };
         }
