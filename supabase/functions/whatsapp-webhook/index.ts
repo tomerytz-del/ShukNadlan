@@ -36,7 +36,7 @@ import { israelStartIso } from "../_shared/il-time.ts";
 import { continueImportDeal, parseDealButtonId, prepareImportJob, type ImportDealOutcome } from "./property-import.ts";
 import { prepareLeadImportJob } from "./lead-import.ts";
 import { geocodeAfula, geocodeInCity } from "./geocode.ts";
-import { choosePhotoTarget, clipTitle, photoContextText, type PhotoCandidate } from "./photo-target.ts";
+import { choosePhotoTarget, clipTitle, photoContextText, photoRowNote, type PhotoCandidate } from "./photo-target.ts";
 import { handleCsmMessage } from "./csm-chat.ts";
 import { runCsmMentorTips, runCsmNotify } from "./csm-notify.ts";
 import { processAndReviewCsmCall } from "../_shared/csm-review.ts";
@@ -2254,7 +2254,7 @@ async function flushImageBatch(
   const olderWaiting = since != null && Date.now() - since > PHOTO_ASK_GAP_MS;
 
   const { data: owned } = await supabase.from("properties")
-    .select("id, title, property_type, street, listing_number, updated_at")
+    .select("id, title, property_type, street, listing_number, price, floor, updated_at")
     .eq("agent_id", agentId)
     .in("status", ["active", "unpublished", "sold", "rented"])
     .order("updated_at", { ascending: false })
@@ -2300,9 +2300,9 @@ async function flushImageBatch(
     const body = formatForWhatsapp(
       `📸 ${lead}. לאיזה נכס לצרף? ${PHOTO_ASK_MARK}`);
     const titleMax = choice.ids.length + 2 <= 3 ? 20 : 24;
-    const rows = choice.ids.slice(0, 8).map((id) => {
+    const rows: { id: string; title: string; description?: string }[] = choice.ids.slice(0, 8).map((id) => {
       const c = candidates.find((x) => x.id === id);
-      return { id: `pimg:p:${id}`, title: clipTitle(c?.title || "נכס", titleMax) };
+      return { id: `pimg:p:${id}`, title: clipTitle(c?.title || "נכס", titleMax), description: c ? photoRowNote(c) : "" };
     });
     rows.push({ id: "pimg:n", title: "נכס חדש" });
     rows.push({ id: "pimg:d", title: "לא לשום נכס" });

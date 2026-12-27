@@ -6,6 +6,8 @@ export interface PhotoCandidate {
   property_type?: string | null;
   street?: string | null;
   listing_number?: number | string | null;
+  price?: number | string | null;
+  floor?: number | string | null;
   updated_at?: string | null;
 }
 
@@ -62,6 +64,17 @@ export function photoContextText(
     .slice(-6)
     .map((m) => String(m.content))
     .join("\n");
+}
+
+/** שורת המשנה ברשימת הבחירה: לסוכן/ת יש כמה נכסים עם אותה כותרת ("דירה 4 חדרים בטבריה"). */
+export function photoRowNote(c: PhotoCandidate): string {
+  const price = Number(c.price);
+  return [
+    c.listing_number ? `מודעה ${c.listing_number}` : "",
+    price > 0 ? `${price.toLocaleString("en-US")} ₪` : "",
+    c.floor != null && String(c.floor).trim() !== "" ? `קומה ${c.floor}` : "",
+    c.street && !c.title.includes(c.street) ? c.street : "",
+  ].filter(Boolean).join(" · ");
 }
 
 /** כותרת לכפתור (20) או לשורת רשימה (24), לפי נקודות קוד, עם אליפסיס. */
