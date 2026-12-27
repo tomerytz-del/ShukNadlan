@@ -10,7 +10,7 @@
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { csmAgentCard, processCsmCall } from "./csm-call.ts";
 import { background } from "./background.ts";
-import { CSM_ANALYSIS_MODEL, forcedToolCall } from "./csm-model.ts";
+import { CSM_ANALYSIS_MODEL, toolCall } from "./csm-model.ts";
 import { type CallReview, cleanCallReview, csmReviewSystem, REVIEW_TOOL, reviewInsightRows } from "./csm-review-format.ts";
 
 const MODEL = CSM_ANALYSIS_MODEL("CSM_REVIEW_MODEL");
@@ -43,7 +43,7 @@ export async function reviewCsmCall(
   if (!Deno.env.get("ANTHROPIC_API_KEY")) return failReview(service, callId, "ניתוח המנטור עדיין לא מופעל.");
 
   const agentCard = card !== undefined ? card : call.agent_id ? await csmAgentCard(service, call.agent_id as string) : null;
-  const res = await forcedToolCall({
+  const res = await toolCall({
     feature: "csm_review", model: MODEL, maxTokens: 4000, system: csmReviewSystem(), tool: REVIEW_TOOL,
     content: (agentCard ? "כרטיס הסוכן/ת: " + JSON.stringify(agentCard) + "\n\n" : "") +
       "התמלול:\n" + String(call.transcript).slice(0, 120000),
