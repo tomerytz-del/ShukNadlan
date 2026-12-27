@@ -217,7 +217,7 @@ check("האתר: כל קוד שגיאה של account-email מקבל שורה ב-
   check("checkout: אותו דומיין פנימי", page.includes("@" + INTERNAL_EMAIL_DOMAIN.replaceAll(".", "\\.") + "$"));
 }
 
-// --- הפעלה בידי בעל/ת החשבון (20280624090000) ---
+// --- הפעלה בידי בעל/ת החשבון (20280624120000) ---
 {
   check("הודעת ההפעלה נתפסת", phoneSigninEnableCode(phoneSigninEnableMessage("482193")) === "482193");
   check("הפעלה: בלי ב', רווחים ותו כיוון",

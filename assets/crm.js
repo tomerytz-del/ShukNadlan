@@ -2259,7 +2259,7 @@ function mfaWaSendStep(box, head, url, help, fb, doneToast, fetchStatus){
   });
 }
 
-/* ---- כניסה עם וואטסאפ, בלי סיסמה (20280624090000) ----
+/* ---- כניסה עם וואטסאפ, בלי סיסמה (20280624120000) ----
    הקוד נוצר כאן, בתוך session של החשבון. למנהלים המקטע לא מוצג.
    הנימוק: docs/phone-login-proposal.md, "הפעלה בידי בעל/ת החשבון". */
 const PHONE_SIGNIN_BLOCKS = {
