@@ -107,7 +107,7 @@ begin
       btrim(case when v_s.n > 0 then 'הסיכומים וניתוח המנטור מחכים בלשונית "שיחות" באזור ההטמעה.' else '' end
         || case when v_s.missing > 0
              then ' שיחות שעדיין בלי סיכום: ' || v_s.missing || '. אפשר ללחוץ "לנסות שוב" בלשונית "שיחות".' else '' end),
-      null, null, null, 'rerun:20280618');
+      null, null, null, 'rerun:20280619');
   end loop;
   return null;
 end;
