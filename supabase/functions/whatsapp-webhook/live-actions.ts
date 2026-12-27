@@ -103,6 +103,7 @@ export type LiveWrites = {
 export const CONFIRM_ACTION_TOOL: Anthropic.Tool = {
   name: "confirm_action",
   description: "מבצע את הפעולה שמחכה לאישור, בדיוק כפי שסוכמה. רק כשהסוכן/ת אישר/ה עכשיו (\"כן\", \"תשמרי\"). " +
+    "אישר/ה וביקש/ה באותו משפט גם דבר אחר (\"כן, ותחפשי לו דירות\") - קודם זה, ואז הכלי של הבקשה הנוספת. " +
     "ביקש/ה לשנות פרט - לא לקרוא לזה, אלא שוב לכלי עצמו עם כל הפרטים אחרי התיקון.",
   input_schema: { type: "object", properties: {} },
 };
@@ -128,6 +129,33 @@ export function isAssent(text: string, cancelling = false): boolean {
   const all = text.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
   const yes = (t: string) => YES.has(t) || (cancelling && CANCEL.has(t));
   return all.some(yes) && all.every((t) => yes(t) || PLAIN.has(t));
+}
+// בקשה חדשה אחרי ה"כן": חיפוש, או פריט אחר (מיניסייט, פגישה) שאינו מה שמחכה לאישור
+const LEAD = "^ו?(?:(?:אז|עכשיו|גם|אחר כך|אחרי זה|אחרי כן) )*ו?";
+const ASKS_SEARCH = new RegExp(`${LEAD}(?:(?:תחפשי|תמצאי|תבדקי|תראי|אני רוצה לראות) \\S+ \\S|תעשי (?:\\S+ ){0,3}(?:בדיקה|חיפוש)(?: |$))`);
+const ASKS_NEW = new RegExp(`${LEAD}(?:תפתחי|תכיני|תיצרי|תעשי|תקבעי|תוסיפי)(?: (?:לי|לו|לה|להם|גם|עוד))* (מיניסייט|פגישה|תזכורת|משימה|סיור)(?: |$)`);
+// ספק או תיקון של מה שמחכה: "כן, ותבדקי שוב את הטלפון", "כן, ותראי שזה 4,200"
+const DOUBT = words("אבל לא בלי במקום קודם לפני רגע בעצם טעות טעיתי תשני תעדכני תתקני תחליפי תורידי תמחקי תבטלי לשנות לתקן מחיר המחיר טלפון הטלפון מספר המספר שם השם כתובת הכתובת פרטים הפרטים תקציב התקציב שמרת רשמת כתבת");
+const CHANGES = /\d{3}|אלף|אלפים|מיליון|מליון|(?:^| )ש(?:ה|זה|זו|זאת|י)|תבדקי (?:את |לי |זה )*(?:שוב|עוד)|תבדקי את/;
+
+/**
+ * "כן, ותחפשי לו דירות ביד 2": האישור נקי, ומה שאחריו הוא בקשה נפרדת. מחזיר אותה, או null. ב-27.12.2026
+ * משפט כזה קיבל שוב את השאלה שכבר נענתה. בכל ספק null: שאלה נוספת, ולא שמירה של פרט שתוקן.
+ */
+export function requestAfterYes(text: string, pending: readonly { tool: string; input: Record<string, unknown> }[]): string | null {
+  const said = text.trim().replace(/\?$/, "");
+  if (said.includes("?")) return null;
+  const all = said.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
+  const cancelling = pending.some((a) => isCancel(a.tool, a.input));
+  for (let i = 1; i < all.length; i++) {
+    if (!isAssent(all.slice(0, i).join(" "), cancelling)) continue;
+    const rest = all.slice(i).join(" ");
+    const fresh = rest.match(ASKS_NEW)?.[1];
+    const family = fresh === "מיניסייט" ? /showcase/ : /^agenda_|showing/;
+    if (!ASKS_SEARCH.test(rest) && !(fresh && !pending.some((a) => family.test(a.tool)))) continue;
+    return CHANGES.test(rest) || all.slice(i).some((w) => DOUBT.has(w) || DOUBT.has(w.replace(/^ו/, ""))) ? null : rest;
+  }
+  return null;
 }
 /** הפעולה שמחכה היא הורדה או ביטול. "לפרסם?" ואחריו "תבטלי" אינו אישור לפרסם. */
 export const isCancel = (tool: string, input: Record<string, unknown>) =>

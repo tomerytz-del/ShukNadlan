@@ -12,6 +12,22 @@ export function cleanForSpeech(text: string): string {
   );
 }
 
+const MILLION = "מִילְיוֹן";
+/**
+ * רק מה שנשלח לקול. "1,450,000" ו"מיליון" בלי ניקוד נהגו לא נכון (27.12.2026), ולכן המילה מנוקדת והסכום
+ * נכתב כמו שאומרים אותו. splitMessages מוריד את הניקוד כשהטקסט חוזר אלינו בהיסטוריה.
+ */
+export function forVoice(text: string): string {
+  return text
+    .replace(/(?:(?<![\u05D0-\u05EA])([\u05D0-\u05EA]{1,2})-)?(?<![\d.,])(\d{1,3}),(\d{3}),(\d{3})(?!,?\d)/g, (_, prefix = "", m, k, u) => {
+      const head = m === "1" ? MILLION : `${m === "2" ? "שני" : m} ${MILLION}`;
+      const thousands = +k === 1 ? "אלף" : `${+k} אלף`;
+      const tail = +k === 500 && !+u ? " וחצי" : +k && +u ? ` ${thousands} ו-${+u}` : +k ? (+k === 1 ? " ואלף" : ` ו-${thousands}`) : +u ? ` ו-${+u}` : "";
+      return (prefix && +m > 2 ? `${prefix}-` : prefix) + head + tail;
+    })
+    .replace(/מי?ליון(?![\u05D0-\u05EA])/g, MILLION);
+}
+
 /**
  * אוסף את הטקסט שהמודל כותב ומשחרר משפטים שלמים: קישור או סימון שנחתך באמצע
  * לא היה מתנקה. סוף משפט הוא פיסוק ואחריו רווח, ולכן "1.5" ו-"co.il" נשארים שלמים.
@@ -77,7 +93,7 @@ export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[
       : Array.isArray(m.content)
       ? m.content.map((p: { text?: unknown }) => typeof p?.text === "string" ? p.text : "").join(" ")
       : "";
-    const text = content.trim().slice(0, 4000);
+    const text = content.replace(/[\u05B0-\u05BC\u05C1\u05C2\u05C7]/g, "").trim().slice(0, 4000); // הניקוד של forVoice
     // "..." הוא מה ש-ElevenLabs שולחת כשהסוכן/ת שתק/ה: לא משפט
     if (/[\p{L}\p{N}]/u.test(text)) all.push({ role: m.role, content: text });
   }

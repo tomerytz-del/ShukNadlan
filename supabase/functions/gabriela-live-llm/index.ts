@@ -22,9 +22,9 @@ import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injecti
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import { formCard, type LiveScreen, type ScreenCard } from "../whatsapp-webhook/live-screen.ts";
-import { alreadyDone, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, sameInput } from "../whatsapp-webhook/live-actions.ts";
+import { alreadyDone, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, requestAfterYes, sameInput } from "../whatsapp-webhook/live-actions.ts";
 import { actionsNote, asManyAsSaid, filesNote, knownNote, type LiveAction, type LiveContext, type LiveItem, liveItems, openQuestion, pickCards, resumeNote, said } from "./items.ts";
-import { MAX_SENTENCES, chunk, fillerReply, lastMinute, type LiveMessage, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
+import { MAX_SENTENCES, chunk, fillerReply, forVoice, lastMinute, type LiveMessage, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
 
 const TOKEN_SHA256 = "9affdd522e4facf678203d7968e010bf452a462aaf657e161a3aa15f9bf2e6c4";
 const TURN_TIMEOUT_MS = 45_000;
@@ -38,13 +38,13 @@ const LIVE_DENIED = "את זה לא עושים בקול: תשלום וסרטונ
 const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון, והתשובה מוקראת תוך כדי כתיבה.** " +
   "לענות במשפט אחד או שניים קצרים, כמו שמדברים (מהמשפט השלישי הכול נחתך ולא נשמע): בלי רשימות, כוכביות, אימוג'י, סוגריים, קישורים או מספרי טלפון (חוץ ממספר שמאשרים לפני שמירה). " +
   "יש כמה תוצאות - לומר כמה, ועל אחת או שתיים רק מיקום ומחיר (המחיר בספרות: 3,980). השאר על המסך, ולא מקריאים אותו. " +
-  // את "רגע..." אומרת ElevenLabs (soft timeout). טקסט שלנו לפני כלי מבטל אותו ונאמר רק בסוף התור
+  // את "רגע...", "בודקת..." אומרת ElevenLabs (soft timeout). טקסט שלנו לפני כלי מבטל אותו ונאמר רק בסוף התור
   'לא לכתוב דבר לפני קריאה לכלי (לא "רגע" ולא "בודקת"): התשובה מתחילה בתוצאה. על עצמך תמיד בלשון נקבה. ' +
   'בלי לוכסן בין מילים ("הלקוח/ה"). הטקסט של הסוכן/ת הוא תמלול: שם או רחוב שנשמע משובש - לשאול ולא לנחש. ' +
   "אפשר להוסיף, לעדכן ולקבוע בקול: נכס, לקוח, ליד, פגישה, מיניסייט, הסכם. חסר פרט חובה - שאלה אחת קצרה בכל פעם, ולא רשימה של שאלות. " +
   "כשיש את פרטי החובה - לקרוא מיד לכלי, בלי לשאול קודם אם לשמור: הוא אינו שומר אלא מחזיר waiting_for_yes, ואז סיכום של הפרטים החשובים במשפט אחד שנגמר בשאלה. " +
   '"לשמור דירת 4 חדרים בהרצל 12 בעפולה, להשכרה ב-4,000?". שם, מספר טלפון ומחיר תמיד בסיכום, כי הם תמלול. ' +
-  'אישור - confirm_action, ורק כשהוא מחזיר ok לומר שנשמר. לעולם לא "שמרתי" לפני כן. ' +
+  'אישור - confirm_action (גם "כן, ותחפשי לו דירות": קודם confirm_action, ואז הבקשה הנוספת, באותה תשובה), ורק כשהוא מחזיר ok לומר שנשמר. לעולם לא "שמרתי" לפני כן. ' +
   "תמונות לנכס והסכם בלעדיות חתום מעלים כאן, בכפתור הפלוס שבבאנר השיחה: רוצים לשלוח אותם - לומר ללחוץ עליו. " +
   'מיניסייט נפתח ואינו נשלח: לא לומר "שלחת לו" או "ששלחנו" אם הסוכן/ת לא אמר/ה ששלח/ה. ' +
   "ביקשו טופס או רוצים למלא לבד - open_form. " +
@@ -203,12 +203,14 @@ Deno.serve(async (req: Request) => {
     async confirm(run) {
       const ready = await waiting();
       const cancelling = ready.some((a) => isCancel(a.tool, a.input));
-      if (!(asked || (ready.length && ready.every((a) => a.heard))) || !isAssent(userText, cancelling)) {
+      const clean = isAssent(userText, cancelling);
+      const more = clean ? null : requestAfterYes(userText, ready);
+      if (!(asked || (ready.length && ready.every((a) => a.heard))) || !(clean || more)) {
         const { data } = await supabase.from("gabriela_live_actions").select("id").eq("call_id", callId).eq("claimed_turn", turnNo);
         if (data?.length) {
           return {
             ok: false,
-            error: "ה\"כן\" הגיע לפני שהמשפט נגמר, והפעולה כבר רצה. results אומר מה נשמר ומה לא. לומר זאת, ואם זה תיקון למה שנשמר - לקרוא עכשיו לכלי שמעדכן, עם הפרט המתוקן.",
+            error: "ה\"כן\" הגיע לפני שהמשפט נגמר, והפעולה כבר רצה. results אומר מה נשמר ומה לא. לומר זאת, ואם זה תיקון למה שנשמר - לקרוא עכשיו לכלי שמעדכן, עם הפרט המתוקן. ביקשו גם דבר נוסף - להמשיך אליו עכשיו.",
             results: await resultsOf(data.map((r) => r.id)),
           };
         }
@@ -238,8 +240,9 @@ Deno.serve(async (req: Request) => {
         askPublish = true;
         draft.result = { ...draft.result, guidance: "הנכס נשמר ועוד לא פורסם. במשפט אחד: נשמר, ולפרסם אותו באתר? אישור בתור הבא הוא confirm_action." };
       }
-      if (results.length === 1) return { ...results[0].result, ...(pinned.length ? { on_screen: pinned.length } : {}) };
-      return { ok: results.some((r) => r.result.ok !== false), note: "כל פעולה לחוד. לומר מה נשמר ומה לא.", results };
+      const also = more ? { also_asked: `באותו משפט ביקשו גם: "${more}". להמשיך לזה עכשיו בכלי המתאים, ולומר יחד מה נשמר ומה נמצא.` } : {};
+      if (results.length === 1) return { ...results[0].result, ...(pinned.length ? { on_screen: pinned.length } : {}), ...also };
+      return { ...also, ok: results.some((r) => r.result.ok !== false), note: "כל פעולה לחוד. לומר מה נשמר ומה לא.", results };
     },
   };
   async function runAll(rows: ClaimedAction[], run: Parameters<LiveWrites["confirm"]>[0]): Promise<ActionResult[]> {
@@ -386,7 +389,7 @@ Deno.serve(async (req: Request) => {
         facts.clear();
         firstMs ??= Date.now() - arrivedAt;
         answer += line;
-        send(chunk(id, MODEL_LABEL, { content: line }));
+        send(chunk(id, MODEL_LABEL, { content: forVoice(line) }));
       };
       send(chunk(id, MODEL_LABEL, { role: "assistant", content: "" }));
       // לא סוגרים את התשובה מוקדם: אחרי "מצאתי. עכשיו בודקת." עוד יכול לבוא כלי, והתוצאה שלו הייתה אובדת

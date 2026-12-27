@@ -4,10 +4,10 @@ import { actionsNote, asManyAsSaid, filesNote, knownNote, liveItems, openQuestio
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { agendaCards, allClientsCard, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { agentToolMutates } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
-import { alreadyDone, changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_READS, LIVE_WRITES, outboxCards, sameInput, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
+import { alreadyDone, changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_READS, LIVE_WRITES, outboxCards, requestAfterYes, sameInput, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
 import { boardStatusFields, presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
-import { chunk, cleanForSpeech, fillerReply, lastMinute, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
+import { chunk, cleanForSpeech, fillerReply, forVoice, lastMinute, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
 
 let failed = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -77,6 +77,21 @@ for (const t of ["create_property_video", "cancel_agreement", "reissue_agreement
 }
 for (const t of ["כן", "כן, תשמרי", "אוקיי מעולה", "יאללה", "כן, תקבעי את הפגישה", "או קיי", "אין בעיה, תפרסמי", "כן, תקפיצי", "חיובי.", "כן, כן, כן, אני מאשר.", "כן, תצרפי את התמונות"]) eq(`אישור: ${t}`, isAssent(t), true);
 for (const t of ["לא", "כן, אבל ב-4,200", "כן, רגע", "כן, ותוסיפי גם ממ״ד", "תשני את המחיר", "אה", "מה?", "כן, בחמש ולא בשש", "תבטלי", "כן, תבטלי", "כן, בשלושת אלפים", "כן, בלי לפרסם", "מה לשמור?", "למה לשמור", "מתי תקבעי", "זה", "אני", "כן, אני רוצה גם מחסן", "העליתי 8 תמונות"]) eq(`לא אישור: ${t}`, isAssent(t), false);
+// 27.12.2026: "כן" ואחריו בקשה נפרדת קיבל שוב את אותה שאלה
+const CLIENT = [{ tool: "update_client", input: {} }];
+for (const t of ["כן, ותעשי עוד הפעם בדיקה ואני רוצה לראות איזה אפשרויות יש ביד שתיים רק.", "כן, ותחפשי לו דירות ביד 2", "כן, תשמרי ואז תראי לי את ההתאמות שלו", "כן, תמצאי לו גם משהו בגבעת המורה?", "כן, ותפתחי לו מיניסייט", "מעולה, ותקבעי לו פגישה מחר בחמש"]) {
+  eq(`כן ובקשה: ${t}`, !!requestAfterYes(t, CLIENT), true);
+}
+for (const t of ["כן", "כן, אבל תחפשי ב-4,200", "כן, ותבדקי שוב את הטלפון", "כן, ותבדקי שוב", "כן, ותראי שזה בקומה שלוש", "כן, ותחפשי עד מיליון וחצי", "כן, ותוסיפי גם ממ״ד", "כן, בשלושת אלפים", "לא, תחפשי לו דירות", "כן, תחפשי לו דירות ולא לשמור", "תחפשי לו דירות", "כן? תחפשי לו דירות", "כן, ותגידי לי שוב מה שומרים", "כן, רגע, תראי לי מה כתבת", "כן, ותראי לי מה הטלפון"]) {
+  eq(`לא כן ובקשה: ${t}`, requestAfterYes(t, CLIENT), null);
+}
+eq("פגישה שמחכה לאישור, ותיקון שלה", requestAfterYes("כן, ותקבעי פגישה בחמש", [{ tool: "agenda_add", input: {} }]), null);
+for (const [t, want] of [["1,450,000?", "מיליון ו-450 אלף?"], ["בין 1,400,000 ל-1,500,000. ", "בין מיליון ו-400 אלף למיליון וחצי. "], ["כ-1,090,000 שקל", "כמיליון ו-90 אלף שקל"], ["ב-2,000,000", "בשני מיליון"], ["ב-3,001,000", "ב-3 מיליון ואלף"], ["1,447,500", "מיליון 447 אלף ו-500"], ["ב-450,000", "ב-450,000"], ["במליון", "במיליון"], ["054-692-9991", "054-692-9991"]]) {
+  const heard = forVoice(t);
+  eq(`סכום בקול: ${t}`, splitMessages([{ role: "assistant", content: heard }]).all[0].content, want.trim());
+  eq(`מיליון מנוקד: ${t}`, /מי?ליון/.test(heard), false);
+}
+eq("כמה מילות ביניים הן תשובה אחת", splitMessages([{ role: "user", content: "נכס" }, { role: "assistant", content: "אוקיי... בודקת..." }, { role: "assistant", content: "לשמור?" }, { role: "user", content: "כן" }]).turn, 1);
 const ask = (q: string, u: string) => splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: "נכס" }, { role: "assistant", content: q }, { role: "user", content: u }]);
 eq("שאלה שנקטעה לא נשמעה", [ask("לשמור?", "כן").asked, ask("לשמור דירת...", "כן").asked, ask("לשמור?", "כן").turn], [true, false, 2]);
 eq("רגע לפני התשובה אינו תשובה נוספת", splitMessages([{ role: "user", content: "נכס" }, { role: "assistant", content: "רגע..." }, { role: "assistant", content: "לשמור?" }, { role: "user", content: "כן" }]).turn, 1);

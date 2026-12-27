@@ -321,7 +321,7 @@ select created_at::date day, kind, count(*), sum(input_tokens) i, sum(output_tok
 ### בקול (`coach-voice`, 18.12.2026)
 
 כפתור 🎤 ליד "שליחה" בכרטיס, בשכבה ובשורה שבדף הבית. שאלה בקול, ותשובה בטקסט ובקול של ארז (ElevenLabs).
-**כבוי עד `MENTOR_VOICE=on`** בסודות של Supabase. התוכנית וההחלטות: [`mentor-voice-plan.md`](mentor-voice-plan.md).
+דולק ב-`MENTOR_VOICE=on` בסודות של Supabase, לכל PROFESSIONAL ו-Elite (27.12.2026). התוכנית וההחלטות: [`mentor-voice-plan.md`](mentor-voice-plan.md).
 
 | מה | איפה | מה שנשבר בשקט |
 | --- | --- | --- |
