@@ -18053,8 +18053,20 @@ let propertyPlanningInfo = {};
 // רק בלעדיות של הסוכן/ת או של המשרד - בדיוק מה שהרשימה הזו מציגה.
 let propertyExclusivities = {};
 // property_id → הלקוחות שלי שהנכס התאים להם (‏client_match_alerts, בלי
-// מה שנדחה ובלי לקוח/ה שסגר/ה עסקה), מהציון הגבוה לנמוך
+// מה שנדחה, ורק לקוח/ה פעיל/ה), מהציון הגבוה לנמוך
 let propertyMatchedClients = {};
+/* שורות client_match_alerts → property_id → [{id,name,score}], מהציון הגבוה לנמוך. הכלל האחד ל"הנכסים שלי" ולנכסים
+   ששותפו איתי (crm-properties.js): רק לקוח/ה פעיל/ה - סגור/ה או בהמתנה אינו/ה מחפש/ת עכשיו (הסקיל client-matching) */
+function groupMatchedClients(rows){
+  const out = {};
+  (rows || []).forEach(r => {
+    const c = r.agent_clients;
+    if (!c || c.status !== 'active') return;
+    (out[r.property_id] ||= []).push({ id: r.client_id, name: c.full_name, score: r.score });
+  });
+  Object.values(out).forEach(list => list.sort((a, b) => (b.score || 0) - (a.score || 0)));
+  return out;
+}
 /* ההיצע בלוחות יד2/מדלן לכל נכס פעיל: { [property_id]: board_supply }, מ-
    properties_board_supply (אותו חישוב של דוח ה-CMA, listing_supply_stats).
    נטען פעם אחת ב-loadProperties. משמש את התגית בכרטיס ואת חלון "דוח
@@ -18972,14 +18984,7 @@ async function loadProperties(agentId, opts){
       propertyExclusivities[r.property_id] = r.ends_on;
     }
   });
-  propertyMatchedClients = {};
-  (matchRows||[]).forEach(r => {
-    const c = r.agent_clients;
-    if (!c || c.status === 'closed') return;
-    if (!propertyMatchedClients[r.property_id]) propertyMatchedClients[r.property_id] = [];
-    propertyMatchedClients[r.property_id].push({ id: r.client_id, name: c.full_name, score: r.score });
-  });
-  Object.values(propertyMatchedClients).forEach(list => list.sort((a, b) => (b.score || 0) - (a.score || 0)));
+  propertyMatchedClients = groupMatchedClients(matchRows);
 
   syncPropertyFilterOptions();
   renderProperties();

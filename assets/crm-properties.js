@@ -246,7 +246,8 @@ function prEnsureSharedExtras(force){
 
 async function prLoadSharedExtras(){
   if (typeof sb === 'undefined' || !currentAgent) return;
-  const ids = (typeof sharedWithMeRows !== 'undefined' ? sharedWithMeRows : []).map(r => r.property_id).filter(Boolean);
+  // בלי כפולים: נכס שנמצא בשתי מנות היה מחזיר כל לקוח/ה פעמיים
+  const ids = [...new Set((typeof sharedWithMeRows !== 'undefined' ? sharedWithMeRows : []).map(r => r.property_id).filter(Boolean))];
   const chunks = [];
   for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
   const [bm, ...matchRes] = await Promise.all([
@@ -257,17 +258,7 @@ async function prLoadSharedExtras(){
   ]);
   prBookmarksReady = !bm.error;
   prBookmarks = new Set((bm.data || []).map(r => r.property_id));
-  const seen = new Set();
-  sharedMatchedClients = {};
-  matchRes.forEach(({ data }) => (data || []).forEach(r => {
-    // רק לקוח/ה פעיל/ה: סגור/ה או מושהה אינו/ה מחפש/ת עכשיו (הסקיל client-matching)
-    if (!r.agent_clients || r.agent_clients.status !== 'active') return;
-    const k = r.property_id + '|' + r.client_id;
-    if (seen.has(k)) return;
-    seen.add(k);
-    (sharedMatchedClients[r.property_id] ||= []).push({ id: r.client_id, name: r.agent_clients.full_name, score: r.score });
-  }));
-  Object.values(sharedMatchedClients).forEach(list => list.sort((a, b) => (b.score || 0) - (a.score || 0)));
+  sharedMatchedClients = groupMatchedClients(matchRes.flatMap(r => r.data || []));
   prSyncPartnersSub();
 }
 
