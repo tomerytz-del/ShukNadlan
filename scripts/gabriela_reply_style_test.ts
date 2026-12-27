@@ -70,7 +70,7 @@ const twice = readWhisperBody({ text: `${phrase} ${phrase}`, duration: 57 }, csm
 check("הפרומפט שחזר פעמיים נזרק ומנוסה בלי פרומפט", !twice.text && shouldRetryBare(twice, true), twice);
 check("לולאה עם ג'יבריש בסוף", isHintEcho(`${phrase} ${phrase} ${phrase} שיחת דרכה על מערכת שוק נדל״ן שיחת פוסט שוק ירO ביי, שיח יום טוב בינתיים. ביי ביי.`, csmHint));
 check("שיחה אמיתית עם הד קצר נשארת", !isHintEcho(`הלו, היי דולב, מה שלומך, אני מדברת משוק הנדלן, יש לך כמה דקות? כן, בטח, תגידי ${phrase} אז בוא ננסה יחד`, csmHint)
-  && !isHintEcho("גבריאלה, וואטסאפ, נכס, לקוח", csmHint) && !isHintEcho("", csmHint));
+  && !isHintEcho("יש שם קומה, מעלית, חניה, ממ״ד, מרפסת", "קומה, מעלית, חניה, ממ״ד, מרפסת, תקציב") && !isHintEcho("", csmHint));
 check("אבירם נענה", settled.some((s) => s.q.includes("אבירם כהן") && s.a.includes("הכוונה לאבירם כהן")));
 check("כן הוא תשובה", isClearAnswer("כן") && isClearAnswer("כן."));
 check("בקשה חדשה אינה תשובה", !isClearAnswer("תתקני, הפגישה עם עליזה היא היום בקפה קפה"));

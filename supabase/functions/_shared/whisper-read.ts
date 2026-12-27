@@ -86,17 +86,22 @@ export function isTranscriptLoop(text: string): boolean {
 }
 
 /**
- * רוב הטקסט הוא רצפים מהפרומפט: גם משפט שחזר פעמיים בלבד, או לולאה עם מעט ג'יבריש בסוף, ש-isTranscriptLoop
- * לא תופסת. רצף של ארבע מילים, כי הפרומפט הוא רשימת מילים שבשיחה נאמרות לבד. סף של חצי: שיחה אמיתית
- * שהפרומפט השתרבב לקטע שקט בה נשארת.
+ * רצף של ארבע מילים מהפרומפט **שחזר** בטקסט, ומכסה לפחות חצי ממנו: משפט שחזר פעמיים בלבד, או לולאה עם מעט
+ * ג'יבריש בסוף, ש-isTranscriptLoop לא תופסת. החזרה היא תנאי, כי "קומה, מעלית, חניה, ממ״ד" נאמר גם בשיחה
+ * אמיתית; והסף של חצי משאיר שיחה שהפרומפט השתרבב לקטע שקט בה.
  */
 export function isHintEcho(text: string, hint: string): boolean {
   const words = (s: string) => squash(s).replace(/[^\p{L}\p{N} ]/gu, "").split(" ").filter(Boolean);
   const w = words(text);
   const h = ` ${words(hint).join(" ")} `;
-  const covered = new Set<number>();
+  const at = new Map<string, number[]>();
   for (let i = 0; i + 4 <= w.length; i++) {
-    if (h.includes(` ${w.slice(i, i + 4).join(" ")} `)) for (let j = i; j < i + 4; j++) covered.add(j);
+    const run = w.slice(i, i + 4).join(" ");
+    if (h.includes(` ${run} `)) at.set(run, [...(at.get(run) || []), i]);
+  }
+  const covered = new Set<number>();
+  for (const starts of at.values()) {
+    if (starts.length > 1) for (const i of starts) for (let j = i; j < i + 4; j++) covered.add(j);
   }
   return covered.size > 0 && covered.size * 2 >= w.length;
 }

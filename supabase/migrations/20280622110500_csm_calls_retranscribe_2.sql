@@ -22,6 +22,7 @@ delete from public.csm_call_insights i using public.csm_call_reruns r
 
 update public.csm_calls c
    set status = 'failed', error = 'ממתינה לתמלול מחדש.', analysis = null,
+       transcript = null, -- מתמללים מחדש בכל גרסה של הפונקציה, גם אם הפריסה התעכבה
        review = null, reviewed_at = null, review_error = null
   from public.csm_call_reruns r
  where r.call_id = c.id and r.started_at = '2000-01-01';
