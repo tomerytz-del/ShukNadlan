@@ -15281,6 +15281,7 @@ function renderImagePreview(){
       ${i === 0 ? '<div class="main-tag">ראשית</div>' : ''}`;
     el.querySelector('.x').addEventListener('click', ()=> removeImage(i));
     el.querySelector('.more').addEventListener('click', (ev)=> openImageMenu(ev.currentTarget, i));
+    el.querySelector('img').addEventListener('click', ()=> { if (!imageSelectOn) openImageZoom(i); });
     const pick = el.querySelector('[data-img-pick]');
     if (pick) pick.addEventListener('change', ()=> {
       if (pick.checked) imagePicked.add(i); else imagePicked.delete(i);
@@ -15289,6 +15290,95 @@ function renderImagePreview(){
     wrap.appendChild(el);
   });
 }
+
+/* ---------- תצוגה מוגדלת של תמונה בטופס (docs/photo-editor.md) ----------
+   הקשה על תמונה בגלריה פותחת אותה בגדול, עם מעבר בין התמונות ואותן פעולות של
+   תפריט ⋮. התצוגה עוקבת אחרי הסלוט ולא אחרי המיקום: עריכה, מחיקה ו"ראשית" מזיזים
+   את הסדר, ותוצאת AI נכנסת ליד המקור - ואז עוברים אליה, כדי לראות אותה בגדול. */
+let imageZoom = null;   // { el, slot }
+function closeImageZoom(){
+  if (!imageZoom) return;
+  imageZoom.el.remove();
+  imageZoom = null;
+}
+function openImageZoom(index){
+  closeImageZoom();
+  closeImageMenu();
+  if (!imageSlots[index]) return;
+  const el = document.createElement('div');
+  el.className = 'img-zoom';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', 'תמונה מוגדלת');
+  el.innerHTML = `
+    <div class="iz-head"><span class="iz-count" aria-live="polite"></span>
+      <button type="button" class="iz-close" data-act="close" aria-label="סגירה">✕</button></div>
+    <div class="iz-stage">
+      <button type="button" class="iz-nav" data-act="prev" aria-label="התמונה הקודמת">›</button>
+      <img alt="">
+      <button type="button" class="iz-nav" data-act="next" aria-label="התמונה הבאה">‹</button>
+    </div>
+    <div class="iz-acts"></div>`;
+  document.body.appendChild(el);
+  imageZoom = { el, slot: imageSlots[index] };
+  const z = imageZoom;
+  const at = ()=> imageSlots.indexOf(z.slot);
+  const show = (i)=>{
+    if (!imageSlots.length) return closeImageZoom();
+    i = Math.max(0, Math.min(imageSlots.length - 1, i));
+    z.slot = imageSlots[i];
+    el.querySelector('img').src = z.slot.url || z.slot.previewUrl;
+    el.querySelector('.iz-count').textContent = `${i + 1} מתוך ${imageSlots.length}${i === 0 ? ' · ראשית' : ''}`;
+    el.querySelector('[data-act="prev"]').disabled = i === 0;
+    el.querySelector('[data-act="next"]').disabled = i === imageSlots.length - 1;
+    el.querySelector('.iz-acts').innerHTML = `
+      <button type="button" data-act="edit">✏️ עריכה</button>
+      ${photoAiHooks(z.slot).map(a => `<button type="button" class="iz-ai" data-act="ai" data-kind="${a.kind}">${a.label}${a.badge ? ` <small>${a.badge}</small>` : ''}</button>`).join('')}
+      ${i === 0 ? '' : '<button type="button" data-act="main">הפיכה לראשית</button>'}
+      <button type="button" class="danger" data-act="del">מחיקה</button>`;
+  };
+  let busy = false;
+  el.addEventListener('click', async (ev)=>{
+    if (ev.target === el || ev.target.classList.contains('iz-stage')) return closeImageZoom();
+    const item = ev.target.closest('[data-act]');
+    const act = item?.dataset.act;
+    if (!act || busy) return;
+    const i = at();
+    if (act === 'close') return closeImageZoom();
+    if (act === 'prev') return show(i - 1);
+    if (act === 'next') return show(i + 1);
+    if (act === 'main'){ makeImageMain(i); return show(0); }
+    if (act === 'del'){ removeImage(i); return show(i); }
+    // עריכה או פעולת AI: העורך נפתח מעל התצוגה, ובחזרה ממנו מציגים את המצב החדש
+    busy = true;
+    const before = imageSlots.length;
+    try { await openPhotoEdit(i, act === 'ai' ? item.dataset.kind : undefined); }
+    finally { busy = false; }
+    if (imageZoom !== z) return;
+    const now = at();
+    if (now === -1) return show(i);
+    show(imageSlots.length > before ? now + 1 : now);
+  });
+  // החלקה בטלפון. הגלריה מימין לשמאל, ולכן החלקה ימינה מביאה את התמונה הבאה.
+  let touchX = null;
+  el.addEventListener('touchstart', (ev)=>{ touchX = ev.touches.length === 1 ? ev.touches[0].clientX : null; }, { passive:true });
+  el.addEventListener('touchend', (ev)=>{
+    if (touchX === null || busy) return;
+    const dx = ev.changedTouches[0].clientX - touchX;
+    touchX = null;
+    if (Math.abs(dx) > 50) show(at() + (dx > 0 ? 1 : -1));
+  }, { passive:true });
+  show(index);
+  el.querySelector('.iz-close').focus();
+}
+document.addEventListener('keydown', (ev)=>{
+  // העורך פתוח מעל התצוגה: המקשים שלו
+  if (!imageZoom || document.querySelector('.pe-overlay')) return;
+  if (ev.key === 'Escape'){ ev.stopPropagation(); closeImageZoom(); }
+  else if (ev.key === 'ArrowLeft') imageZoom.el.querySelector('[data-act="next"]').click();
+  else if (ev.key === 'ArrowRight') imageZoom.el.querySelector('[data-act="prev"]').click();
+}, true);
+window.addEventListener('popstate', closeImageZoom);
 
 function removeImage(i){
   const [slot] = imageSlots.splice(i, 1);
@@ -15526,6 +15616,7 @@ function storagePathFromPublicUrl(url){
 
 function resetImageState(){
   closeImageMenu();
+  closeImageZoom();
   imageSlots.forEach(s => { if (s.previewUrl) URL.revokeObjectURL(s.previewUrl); });
   imageSlots = [];
   photoPurge = [];
