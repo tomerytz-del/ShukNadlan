@@ -18,6 +18,9 @@ const WRITES: Record<string, "properties" | "clients" | "agenda" | "leads" | "ag
   attach_images: "properties",
   discard_pending_images: "",
   external_exclusivity_upload: "properties",
+  // קובץ שהועלה בכפתור "קובץ". לאן נכנסו האנשים (לידים או לקוחות) - changedList
+  import_properties_file: "properties",
+  import_leads_file: "leads",
   create_client: "clients",
   update_client: "clients",
   set_client_status: "clients",
@@ -75,7 +78,8 @@ export const LIVE_READS = [
   "open_card",
   "open_form",
 ];
-export const changedList = (tool: string): string => WRITES[tool] || "";
+export const changedList = (tool: string, input?: Record<string, unknown> | null): string =>
+  tool === "import_leads_file" && input?.save_as === "clients" ? "clients" : WRITES[tool] || "";
 
 /** בוואטסאפ הם שואלים בכפתור תשובה. כאן ה"כן" כבר נאמר, ושאלת החברה היזמית נשארת לוואטסאפ. */
 const ASKS_BY_BUTTON: ReadonlySet<string> = new Set(["create_property", "update_property", "set_property_status"]);
@@ -89,12 +93,12 @@ export const savesSomething = (tool: string, input: Record<string, unknown>) =>
  * ב-24.12.2026 לקוח אחד נשמר רק בניסיון החמישי. **כלי שנכנס לכאן חייב לעצור ב-dryRun לפני הכתיבה הראשונה**
  * (gabriela_live_test בודק), אחרת הוא שומר בלי אישור.
  */
-export const CHECKED_BEFORE_YES: ReadonlySet<string> = new Set(["create_property", "create_client", "update_client", "create_showcase", "agenda_add", "attach_images", "external_exclusivity_upload"]);
+export const CHECKED_BEFORE_YES: ReadonlySet<string> = new Set(["create_property", "create_client", "update_client", "create_showcase", "agenda_add", "attach_images", "external_exclusivity_upload", "import_properties_file", "import_leads_file"]);
 
 /** ‏`cards`: מה שנשמר וקישורים לשליחה. עולים למסך גם כשהתשובה נקטעה. */
 export type LiveDone = { result: Record<string, unknown>; cards: ScreenCard[] };
 /** התמונות שהועלו בשיחה וטרם צורפו. ‏take לוקח פעם אחת, giveBack מחזיר כשהצירוף נכשל, ו-drop מוחק מהדלי הציבורי. */
-export type LiveFiles = { count(): Promise<number>; take(): Promise<string[]>; giveBack(urls: string[]): Promise<void>; drop(): Promise<number> };
+export type LiveFiles = { count(): Promise<number>; take(): Promise<string[]>; giveBack(urls: string[]): Promise<void>; drop(): Promise<number>; /** קליטת קובץ שהסתיימה אחרי שהתור נגמר: התוצאה הסופית, והכרטיס */ importDone(jobId: string, result: Record<string, unknown>, card: ScreenCard | null): Promise<void> };
 export type LiveWrites = {
   stage(tool: string, input: Record<string, unknown>, check?: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>>;
   confirm(run: (tool: string, input: Record<string, unknown>) => Promise<LiveDone>): Promise<Record<string, unknown>>;
@@ -116,9 +120,9 @@ export const confirmedInput = (tool: string, input: Record<string, unknown>) =>
 export const confirmedOutbox = (tool: string): OutboxItem[] | undefined => ASKS_BY_BUTTON.has(tool) ? undefined : [];
 
 const words = (s: string) => new Set(s.split(" "));
-const YES = words("כן חיובי בטח ברור מאשר מאשרת אישרתי מאושר תצרפי לצרף תרשמי לרשום אשרי תאשרי לאשר תשמרי שמרי לשמור תוסיפי תקבעי תעדכני תכניסי תפתחי תפרסמי לפרסם תשאלי תכיני תשתפי תקפיצי להקפיץ תעשי תמשיכי קדימה יאללה סבבה בסדר אוקיי אוקי קיי מעולה מצוין נכון בדיוק סגור טוב יופי");
+const YES = words("כן חיובי בטח ברור מאשר מאשרת אישרתי מאושר תצרפי לצרף תרשמי לרשום אשרי תאשרי לאשר תשמרי שמרי לשמור תוסיפי תקבעי תעדכני תכניסי להכניס תקלטי לקלוט תייבאי לייבא תפתחי תפרסמי לפרסם תשאלי תכיני תשתפי תקפיצי להקפיץ תעשי תמשיכי קדימה יאללה סבבה בסדר אוקיי אוקי קיי מעולה מצוין נכון בדיוק סגור טוב יופי");
 const CANCEL = words("תבטלי לבטל תסירי להסיר תמחקי תורידי להוריד");
-const PLAIN = words("או אני אין בעיה את אותו אותה אותם זה זאת לי נו אז עכשיו כבר מיד תודה בבקשה גבריאלה הנכס הדירה הלקוח הלקוחה הליד הפגישה הסיור המשימה המיניסייט ההסכם הבלעדיות התמונות המודעה המנטור באתר ביומן");
+const PLAIN = words("או אני אין בעיה את אותו אותה אותם זה זאת לי נו אז עכשיו כבר מיד תודה בבקשה גבריאלה הנכס הדירה הלקוח הלקוחה הליד הפגישה הסיור המשימה המיניסייט ההסכם הבלעדיות התמונות הקובץ הנכסים הלקוחות הלידים כולם המודעה המנטור באתר ביומן");
 
 /**
  * אישור נקי: כל מילה מהרשימות. "כן, בשלושת אלפים", "כן, בלי לפרסם" ו"מה לשמור?" אינם אישור, ומילה

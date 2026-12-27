@@ -45,6 +45,8 @@
       'הקישור פג או כבר נוצל. אפשר לבקש קישור חדש.'],
     [['over_email_send_rate_limit', 'over_request_rate_limit', 'over_sms_send_rate_limit', 'rate_limited', /rate.?limit|too many requests|after \d+ seconds|^429$/i],
       'יותר מדי ניסיונות בזמן קצר. כדאי לחכות דקה ולנסות שוב.'],
+    [['file_too_large'], 'הקובץ גדול מדי. עד 5MB.'],
+    [['file_too_many_rows'], 'בקובץ יותר מדי שורות: עד 500 נכסים או 300 אנשים בפעם אחת. כדאי לפצל אותו.'],
     [['session_not_found', 'refresh_token_not_found', 'bad_jwt', 'PGRST301', 'PGRST303', /jwt expired|invalid jwt|refresh token|auth session missing/i],
       'החיבור פג. יש לרענן את הדף ולהתחבר מחדש.'],
     [['user_banned'], 'החשבון הזה חסום. לבירור - כתבו לנו.'],

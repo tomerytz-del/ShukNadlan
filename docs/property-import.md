@@ -204,6 +204,10 @@ python scripts/check_import_core.py         # בדיקה (חוסמת ב-CI)
 **העותק נמחק אחרי 14 יום** (`property_import_jobs_purge`, ‏cron יומי): זה
 עותק של מה שנשלח, לא רשומה - הנכסים עצמם כבר ב-`properties`.
 
+### ובשיחה החיה
+
+אותו job עם `source = 'crm'`, בלי כפתורים: מה שחסר בו סוג עסקה נאמר ב-`empty_deal`, או נשאר לתיקון באשף. `docs/gabriela-live-crm-plan.md`.
+
 ## שינויים שחלים על כל קובץ, לא רק יד2
 
 - "ללא" ו"אין" הם "לא" (`IMP_FALSE_WORDS`).

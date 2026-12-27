@@ -31,8 +31,8 @@ function crmVocab(){
   };
 }
 function serverVocab(){
-  const agent = fs.readFileSync(path.join(ROOT, 'supabase/functions/whatsapp-webhook/agent.ts'), 'utf8');
-  const arr = (name) => Function('return ' + agent.match(new RegExp('export const ' + name + ' = (\\[[\\s\\S]*?\\]);'))[1])();
+  const ptypes = fs.readFileSync(path.join(ROOT, 'supabase/functions/whatsapp-webhook/ptypes.ts'), 'utf8');
+  const arr = (name) => Function('return ' + ptypes.match(new RegExp('export const ' + name + ' = (\\[[\\s\\S]*?\\]);'))[1])();
   const copy = fs.readFileSync(path.join(ROOT, 'supabase/functions/_shared/marketing-copy.ts'), 'utf8');
   const labels = Function('return ' + copy.match(/const FEATURE_LABELS[^=]*= (\{[\s\S]*?\});/)[1])();
   return { residentialTypes: arr('RESIDENTIAL_PTYPES'), commercialTypes: arr('COMMERCIAL_PTYPES'), features: Object.entries(labels) };

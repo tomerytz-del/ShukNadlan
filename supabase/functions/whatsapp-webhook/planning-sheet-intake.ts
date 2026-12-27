@@ -34,7 +34,7 @@ const SHEET_BUTTON_BODY = "דף המידע נקלט. לצפייה בזכויות
 
 export type SheetOutcome =
   | { kind: "cta"; body: string; label: string; url: string }
-  | { kind: "text"; text: string };
+  | { kind: "text"; text: string; parcels?: number[] };
 
 /**
  * איזו חלקה מהדף. דף של חלקה אחת - היא. מגרש של כמה חלקות - זו שנכתבה בכיתוב
@@ -96,7 +96,7 @@ export async function planningSheetIntake(opts: {
 
     const helka = pickParcel(sheet.land.parcels, opts.caption);
     if (helka == null) {
-      return { kind: "text", text: "זיהיתי דף מידע תכנוני של מגרש שכולל כמה חלקות. כדי לצרף אותו לחלקה, " +
+      return { kind: "text", parcels: sheet.land.parcels.map(Number), text: "זיהיתי דף מידע תכנוני של מגרש שכולל כמה חלקות. כדי לצרף אותו לחלקה, " +
         "שלח/י את הקובץ שוב, ובכיתוב את מספר החלקה (למשל: חלקה 123)." };
     }
     const gush = String(sheet.land.gush), parcel = String(helka);

@@ -137,8 +137,8 @@ for (const t of CHECKED_BEFORE_YES) {
   const fn = agent.match(new RegExp(`case "${t}": return await (\\w+)`))![1];
   const at = agent.indexOf(`async function ${fn}(`);
   const body = agent.slice(at, agent.indexOf("\n}\n", at));
-  const stop = body.indexOf("if (ctx.dryRun) return { ok: true");
-  const write = body.search(/\.(insert|update|upsert|delete)\(|takeImagesForNewProperty|agent_showcase_add_properties|clientFollowupPlan\(|property_images_append|runExternalUpload\(/);
+  const stop = body.search(/if \(ctx\.dryRun\) return (?:\{ ok: true|await check\w*Import)/);
+  const write = body.search(/\.(insert|update|upsert|delete)\(|runImportJob\(|runLeadImport\(|takeImagesForNewProperty|agent_showcase_add_properties|clientFollowupPlan\(|property_images_append|runExternalUpload\(/);
   eq(`${t} עוצר לפני הכתיבה הראשונה`, [LIVE_WRITES.has(t), stop > 0 && stop < write], [true, true]);
 }
 eq("נשארה דקה, פעם אחת", [lastMinute(90_000, []), lastMinute(60_000, []), lastMinute(20_000, []), lastMinute(-1, []), lastMinute(50_000, [{ role: "assistant", content: "נשארה לנו בערך דקה. לשמור?" }])],

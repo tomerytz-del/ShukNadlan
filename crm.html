@@ -6255,6 +6255,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .lv-close{display:grid;place-items:center;flex-shrink:0;width:44px;height:44px;margin-inline-end:-8px;padding:0;border:0;border-radius:50%;background:none;color:#52607A;cursor:pointer}
   .lv-acts{display:flex;gap:8px;padding:0 14px 12px}
   .lv-btn{flex:1;min-height:44px;padding:0 8px;border-radius:999px;border:1px solid #D5DBE6;background:#fff;color:#1846C2;font:inherit;font-size:.9rem;font-weight:700;cursor:pointer}
+  .lv-acts:is(#lvAdd,.lv-parcels){flex-wrap:wrap}
+  .lv-acts:is(#lvAdd,.lv-parcels) .lv-btn{flex:1 0 auto;padding:0 12px}
+  .lv-acts small{flex-basis:100%;font-size:.8rem;line-height:1.4;color:#52607A}
   .lv-box{border-top:1px solid #E6EAF2}
   .lv-box summary{display:flex;align-items:center;min-height:44px;padding:0 14px;font-size:.85rem;font-weight:700;color:#1846C2;cursor:pointer}
   .lv-box summary::after{content:"⌄";margin-inline-start:auto;font-size:1.1rem}
@@ -7929,6 +7932,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .wn-draft{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
   .wn-draft-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
   .wn-form{display:flex;flex-direction:column;gap:8px}
+  /* השלמת שורות מקובץ (assets/crm-people-fix.js) */
+  .fx-row{background:#fff;border:1px solid var(--nv-line);border-radius:14px;padding:14px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .fx-row b{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;font-size:15px;color:var(--nv-ink)}
+  .fx-row label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--nv-muted)}
+  .fx-row label.is-missing{font-weight:700;color:var(--nv-ink)}
+  .fx-row label.is-missing .wn-input{border-color:#B45309}
+  .fx-skip{display:inline-flex;flex-direction:row!important;align-items:center;min-height:44px;font-weight:400}
   .wn-input{width:100%;min-height:44px;border:1px solid var(--nv-chip-line);border-radius:12px;padding:10px 12px;
     font:inherit;font-size:16px;color:var(--nv-ink);background:#fff}
   .wn-input:focus-visible{outline:2px solid var(--nv-accent);outline-offset:1px}

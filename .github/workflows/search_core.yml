@@ -17,6 +17,7 @@ on:
       - "scripts/search_feature_cases.json"
       # ‏FEATURE_CODES / PTYPE_NAMES מוצלבים מול רשימות טופס הנכס שם
       - "supabase/functions/whatsapp-webhook/agent.ts"
+      - "supabase/functions/whatsapp-webhook/ptypes.ts"
       - ".github/workflows/search_core.yml"
   push:
     branches: [main]
@@ -28,6 +29,7 @@ on:
       - "scripts/search_feature_cases.json"
       # ‏FEATURE_CODES / PTYPE_NAMES מוצלבים מול רשימות טופס הנכס שם
       - "supabase/functions/whatsapp-webhook/agent.ts"
+      - "supabase/functions/whatsapp-webhook/ptypes.ts"
       - ".github/workflows/search_core.yml"
   workflow_dispatch:
 
