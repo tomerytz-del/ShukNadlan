@@ -61,9 +61,9 @@ import {
 import { CSM_KIND_TIPS, callFollowupHint, kindTipLine } from "../supabase/functions/whatsapp-webhook/csm-tips.ts";
 import { CSM_TIP_QUESTION } from "../supabase/functions/_shared/coach/csm-prompt.ts";
 import { CSM_LINKS, csmLinkFor, csmLinkIsPublic, csmOutreachText, ilMobileDigits, waComposeUrl } from "../supabase/functions/whatsapp-webhook/csm-links.ts";
-import { CSM_GREETING, CSM_TOOLS, csmCapabilities, gcalTemplateUrl, ilLocalToIso, isCapabilitiesQuestion } from "../supabase/functions/whatsapp-webhook/csm-tools.ts";
-import { importReportText, phonesFromText, rowsFromGrid } from "../supabase/functions/whatsapp-webhook/csm-raw-file.ts";
-import { readFileSync } from "node:fs";
+import { CSM_GREETING, CSM_TOOLS, csmCapabilities, gcalTemplateUrl, ilLocalToIso, isCapabilitiesQuestion, isEmptyPromise, rawNotesOfDay } from "../supabase/functions/whatsapp-webhook/csm-tools.ts";
+import { importReportText, phonesFromText, rowsFromGrid, rowsFromScan, rowsFromVcard, stashTime } from "../supabase/functions/whatsapp-webhook/csm-raw-file.ts";
+import { readdirSync, readFileSync } from "node:fs";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail?: unknown) {
@@ -592,6 +592,7 @@ for (const kind of ["agent", "team", "office"] as const) {
     csmCallSystem().includes(CSM_PLAYBOOK) && !/[–—]/.test(csmCallSystem()));
 
   const src = (f: string) => readFileSync(new URL("../supabase/functions/" + f, import.meta.url), "utf8");
+  const fnFiles = () => (readdirSync(new URL("../supabase/functions/", import.meta.url), { recursive: true }) as string[]).filter((f) => f.endsWith(".ts"));
   const agentSrc = src("whatsapp-webhook/agent.ts");
   const indexSrc = src("whatsapp-webhook/index.ts");
   const chatSrc = src("whatsapp-webhook/csm-chat.ts");
@@ -618,7 +619,9 @@ for (const kind of ["agent", "team", "office"] as const) {
     csm_links: /קישורים לסוכנים/, csm_send_to_agent: /קישורים לסוכנים/, csm_draft_message: /הודעה לסוכן\/ת/,
     csm_call_agent: /חיוג מוקלט/, csm_call_review: /מה המנטור אמר על שיחה/, csm_insights: /מה חוזר בשיחות/,
     csm_agent_notes: /הערות על סוכן\/ת/, csm_call_followup: /יומן השיחות/, csm_prospects: /לידים של ההטמעה/,
-    csm_update_agent: /עדכון פרטי סוכן\/ת/, csm_raw: /מאגר טלפונים/, csm_raw_import_confirm: /קובץ Excel/, csm_raw_check_list: /להדביק כאן רשימת מספרים/,
+    csm_update_agent: /עדכון פרטי סוכן\/ת/, csm_raw: /מאגר טלפונים/, csm_raw_import_confirm: /קובץ Excel/,
+    csm_day_report: /סיכום יום/,
+    csm_raw_check_list: /להדביק כאן רשימת מספרים/,
   };
   check("גבריאלה לצוות ההטמעה: ההיכרות מפרטת כל כלי, בשם, בלי מקף ארוך",
     CSM_TOOLS.every((t) => capAreas[t.name] && capAreas[t.name].test(caps)) && /^היי רותם, אני גבריאלה/.test(caps)
@@ -674,6 +677,35 @@ for (const kind of ["agent", "team", "office"] as const) {
       phonesFromText("דנה 1234567890\n1,250,000 ב-24.12.2026").unread.length === 1 && !one("1,250,000 ב-24.12.2026").length);
     check("גבריאלה לצוות ההטמעה: תשובה שנקטעה אינה נשלחת כהבטחה, והסבב האחרון בלי כלים",
       /stop_reason === "max_tokens"/.test(chatSrc) && /closing \? \{ tool_choice/.test(chatSrc) && /checkList: async/.test(chatSrc));
+    const twoLine = one("אבי לוי\n050-1112233\nדנה כץ\n052-2223344\nרון\n054-3334455");
+    check("מאגר טלפונים: כרטיס בשתי שורות (שם ומתחתיו מספר)", twoLine.length === 3 && twoLine[2].name === "רון", twoLine);
+    const below = one("050-1112233\nאבי\n050-2223344\nבני\n050-3334455\nגדי\n050-4445566\nדן\n050-5556677\nהדס");
+    check("מאגר טלפונים: שם מתחת למספר לא זז למספר השכן", below.map((r) => r.name).join() === "אבי,בני,גדי,דן,הדס", below);
+    check("מאגר טלפונים: שורת הקדמה לפני שמות שמתחת למספר - בלי שמות, ולא שם של אחר",
+      one("כנס טבריה\n050-1112233\nאבי\n050-2223344\nבני\n050-3334455\nגדי").every((r) => r.name === undefined));
+    check("מאגר טלפונים: בקשה בסוף רשימה לא הופכת לשם ולא מבלבלת את הכיוון",
+      one("אבי\n050-1112233\nדנה\n050-2223344\nרון\n050-3334455\nתוסיפי למאגר מקבוצת טבריה").map((r) => r.name).join() === "אבי,דנה,רון");
+    const dated = "16.12: לא ענה\n02.03: ביקש לחזור\n16.12: מעוניין\n16.12: נשלח קישור";
+    check("סיכום יום: הערה מאותו תאריך בשנה קודמת לא נכנסת",
+      rawNotesOfDay(dated, "2027-12-16T10:00:00Z", "2027-12-16").join() === "מעוניין,נשלח קישור"
+        && rawNotesOfDay(dated, "2027-12-16T10:00:00Z", "2026-12-16").join() === "לא ענה"
+        && rawNotesOfDay("30.12: א\n02.01: ב", "2027-01-02T10:00:00Z", "2026-12-30").join() === "א");
+    const photo = rowsFromVcard("BEGIN:VCARD\r\nFN:דנה\r\nPHOTO;ENCODING=b:AAAA=\r\nTEL:050-1112233\r\nEND:VCARD\r\nBEGIN:VCARD\r\nFN;ENCODING=QUOTED-PRINTABLE:=D7=A8=D7=\r\n=95=D7=9F\r\nTEL:050-2223344\r\nEND:VCARD");
+    check("מאגר טלפונים: vcf עם תמונה ועם שם שנשבר לשתי שורות", photo.map((r) => `${r.name} ${r.phone}`).join() === "דנה 050-1112233,רון 050-2223344", photo);
+    const vc = rowsFromVcard("BEGIN:VCARD\nVERSION:3.0\nFN:דנה כץ\nORG:הצפון;\nitem1.TEL;TYPE=CELL:+972501234567\nEND:VCARD\nBEGIN:VCARD\nFN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:=D7=A8=D7=95=D7=9F\nTEL:050-2223344\nTEL:04-6551234\nEND:VCARD");
+    check("מאגר טלפונים: כרטיסי אנשי קשר (vcf)", vc.length === 3 && vc[0].name === "דנה כץ" && vc[0].office === "הצפון" && vc[1].name === "רון" && vc[2].phone === "04-6551234", vc);
+    const scan = rowsFromScan({ contacts: [{ phone: "050-1112233", name: "אבי" }, { phone: "לא קריא" }, { name: "בלי מספר" }, null] });
+    check("מאגר טלפונים: מצילום מסך נכנס רק מה שנראה כמו טלפון, והדוח מציג אותו להשוואה",
+      scan.length === 1 && scan[0].name === "אבי" && rowsFromScan(null).length === 0
+        && /אבי/.test(importReportText("צילום מסך", { total: 1, counts: { ok: 1 } }, {}, [], { title: "x", rows: scan, max: 5 })), scan);
+    check("מאגר טלפונים: הדוח מונה בשמות את מי שכבר קיים",
+      /הקיימים: דנה, 050-1/.test(importReportText("", { total: 3, counts: { ok: 1, raw: 2 }, issues: [{ kind: "raw", name: "דנה" }, { kind: "raw", phone: "050-1" }, { kind: "in_file", name: "רון" }] }, {})));
+    check("מאגר טלפונים: זמן השמירה נקרא משם הקובץ, גם עם סיומת אותיות", stashTime("1798000000000-abcf.json") === 1798000000000 && stashTime("1798000000000.json") === 1798000000000);
+    check("מאגר טלפונים: מקף ארוך בתוך מספר ותווית לפניו נקראים, גם מצילום",
+      one("050\u20141234567, דנה")[0]?.name === "דנה" && rowsFromScan({ contacts: [{ phone: "טל: 050-1234567" }, { phone: "050\u20131234567" }, { phone: "+1 212 555 0100" }] }).length === 3);
+    const longScan = Array.from({ length: 50 }, (_, i) => ({ phone: "050-1234567", name: "שם ".repeat(35) + i, office: "משרד ".repeat(25), city: "טבריה" }));
+    const longText = importReportText("צילום", { total: 50, counts: { ok: 50 } }, {}, [], { title: "x", rows: longScan, max: 50 });
+    check("מאגר טלפונים: דוח ארוך נשאר בתקרה של וואטסאפ, והשאלה בסוף נשארת", longText.length < 4000 && /להכניס למאגר\?/.test(longText) && /ועוד \d+/.test(longText), longText.length);
     const moreG = rowsFromGrid([["שם", "טלפון", "כתובת", "אתר", "אזור"], ["משה", "050-1234567", "הנשיא 5 עפולה", "", "עפולה"]]);
     const more = moreG.rows[0];
     check("מאגר טלפונים: עמודה שלא שויכה נשמרת עם הכותרת שלה (extra), ריקה לא, ו\"אזור\" הוא העיר",
@@ -688,6 +720,18 @@ for (const kind of ["agent", "team", "office"] as const) {
     const rep = importReportText("a.xlsx", { total: 3, counts: { ok: 2, invalid: 1 } }, { phone: "טלפון" });
     check("מאגר טלפונים: הדוח מבקש \"כן\" ומקור, ובלי מקף ארוך", /כן/.test(rep) && /מאיפה/.test(rep) && !/[\u2013\u2014]/.test(rep), rep);
   }
+  // תשובה שמבטיחה עבודה אחרי התור (הנוסחים מהשיחות של דצמבר 2026) - ותשובות תקינות שאינן כאלה
+  check("גבריאלה לצוות ההטמעה: הבטחה ריקה מזוהה, ותשובה עם תוצאה לא",
+    ["אני מריצה עכשיו את 53 החיפושים במאגר. אחרי שהתוצאות יחזרו אוסיף רק את מי שחסר.", "אני בודקת את כל 53 המספרים מול המאגר עכשיו.",
+      "אני מתחילה בבדיקה של כל 53 המספרים מול המאגר.", "אני מריצה עכשיו את החיפושים במאגר, ואחזור אלייך עם התוצאות.",
+      "אתחיל. אני אוספת עכשיו. בודקת מול המאגר"].every(isEmptyPromise)
+      && !["בדקתי את כל המספרים: 42 חדשים ו-11 כבר במאגר.", "נשמר. לחזור לדנה מחר ב-10:00.", "מצלצלים אלייך עכשיו מהמספר הווירטואלי.",
+        "אני לא יכולה למחוק הערה מכאן. אפשר באזור ההטמעה."].some(isEmptyPromise));
+  check("גבריאלה לצוות ההטמעה: תור שנחתך לא שולח את הטקסט שלפני הכלים, והסבב האחרון בלי כלים",
+    /stop_reason === "max_tokens"/.test(chatSrc) && /tool_choice: \{ type: "none"/.test(chatSrc) && /listKey && args\.discard !== true/.test(chatSrc));
+  // ‏tool_choice כפוי מחזיר 400 ב-Sonnet 5.5: כך כל סיכום שיחה נכשל חודש. נבדק בכל הפונקציות
+  const forced = fnFiles().filter((f) => /tool_choice:\s*\{\s*type:\s*"(tool|any)"/.test(src(f).replace(/^\s*\/\/.*$/gm, "")));
+  check("אף פונקציה אינה כופה כלי על המודל", forced.length === 0, forced);
   // היומן: שעון ישראל עם קיץ/חורף, וקישור Google בלי OAuth
   check("יומן ההטמעה: שעה מקומית → UTC בקיץ ובחורף, ותאריך לא תקין נדחה",
     ilLocalToIso("2026-07-01", "10:00") === "2026-07-01T07:00:00.000Z"
@@ -698,6 +742,8 @@ for (const kind of ["agent", "team", "office"] as const) {
     gurl.host === "calendar.google.com" && gurl.searchParams.get("text") === "פגישה עם יוסי"
       && gurl.searchParams.get("dates") === "20261201T080000Z/20261201T084500Z", gurl.toString());
   const toolsSrc = src("whatsapp-webhook/csm-tools.ts");
+  check("סיכום יום: פגישות והערות רק של מי ששואלת, ופגישה מגבריאלה נרשמת על שמה",
+      (toolsSrc.match(/\.eq\("created_by", author\)/g) ?? []).length === 2 && /created_by: staff\.user_id/.test(toolsSrc));
   check("יומן ההטמעה: גבריאלה כותבת ומעדכנת רק פגישות של אשת הצוות שמולה",
     /\.eq\("staff_id", staff\.id\)\.maybeSingle\(\)/.test(toolsSrc) && /staff_id: staff\.id, agent_id/.test(toolsSrc)
       && /p_allow_phone: false/.test(toolsSrc));

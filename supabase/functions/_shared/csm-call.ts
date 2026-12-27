@@ -10,12 +10,11 @@
 // משרד, שלב ושימוש - בלי טלפון ומייל) ל-Claude. docs/csm-adoption.md.
 // ============================================================================
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
-import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import { transcribe, WHISPER_DOMAIN, WHISPER_MAX_BYTES } from "./whisper.ts";
-import { anthropicRow, logAiUsage } from "./ai-usage.ts";
+import { CSM_ANALYSIS_MODEL, toolCall } from "./csm-model.ts";
 import { CALL_ANALYSIS_TOOL, type CallAnalysis, cleanCallAnalysis, csmCallSystem } from "./csm-call-format.ts";
 
-const MODEL = Deno.env.get("CSM_CALL_MODEL") || Deno.env.get("COACH_ASK_MODEL") || "claude-sonnet-5-5";
+const MODEL = CSM_ANALYSIS_MODEL("CSM_CALL_MODEL");
 
 /* סיומת ל-Whisper: מהשם, ואחרת מהסוג. הבתים עצמם נבדקים שוב ב-transcribe. */
 const EXT_BY_MIME: Record<string, string> = {
@@ -82,27 +81,15 @@ export async function processCsmCall(service: SupabaseClient, callId: string): P
 
   // 4. הניתוח
   if (!Deno.env.get("ANTHROPIC_API_KEY")) return fail(service, callId, "הסיכום האוטומטי עדיין לא מופעל.");
-  let response: Anthropic.Messages.Message;
-  try {
-    response = await new Anthropic({ apiKey: Deno.env.get("ANTHROPIC_API_KEY") || "" }).messages.create({
-      model: MODEL,
-      max_tokens: 3000,
-      system: [{ type: "text", text: csmCallSystem(), cache_control: { type: "ephemeral" } }],
-      tools: [CALL_ANALYSIS_TOOL as unknown as Anthropic.Tool],
-      tool_choice: { type: "tool", name: CALL_ANALYSIS_TOOL.name },
-      messages: [{
-        role: "user",
-        content: (agentCard ? "כרטיס הסוכן/ת: " + JSON.stringify(agentCard) + "\n\n" : "") +
-          "התמלול:\n" + transcript.slice(0, 120000),
-      }],
-    });
-  } catch (err) {
-    console.error("csm call analysis failed", err instanceof Anthropic.APIError ? err.status : "network");
+  const res = await toolCall({
+    feature: "csm_call", model: MODEL, maxTokens: 4000, system: csmCallSystem(), tool: CALL_ANALYSIS_TOOL,
+    content: (agentCard ? "כרטיס הסוכן/ת: " + JSON.stringify(agentCard) + "\n\n" : "") +
+      "התמלול:\n" + transcript.slice(0, 120000),
+  });
+  if ("error" in res && res.error !== "empty") {
     return fail(service, callId, "התמלול נשמר, אבל הסיכום נכשל. אפשר לנסות שוב בעוד כמה דקות.");
   }
-  logAiUsage(anthropicRow("csm_call", response.model || MODEL, response.usage));
-  const use = response.content.find((b) => b.type === "tool_use") as Anthropic.ToolUseBlock | undefined;
-  const analysis = cleanCallAnalysis(use?.input);
+  const analysis = "input" in res ? cleanCallAnalysis(res.input) : null;
   if (!analysis) return fail(service, callId, "התמלול נשמר, אבל הסיכום יצא ריק. אפשר לנסות שוב.");
 
   await service.from("csm_calls").update({
