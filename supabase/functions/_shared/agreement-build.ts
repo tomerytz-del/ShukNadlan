@@ -90,6 +90,8 @@ export interface BuildInput {
   exclusive?: { from?: string | null; until?: string | null } | null;
   notes?: string | null;
   language?: string;
+  /** false = הסוכן/ת ויתר/ה על האימות. חסר = כלל הטופס (`requiresOtp`). */
+  requireOtp?: boolean;
 }
 
 export function templateFor(kind: string) {
@@ -121,6 +123,26 @@ function carriesExclusivePeriod(tpl: any): boolean {
 // deno-lint-ignore no-explicit-any
 export function requiresOtp(tpl: any): boolean {
   return Templates.requiresOtp(tpl.key);
+}
+
+/** מה שהסוכן/ת מאשר/ת לפני הסכם אחד בלי אימות, ומה שנאמר אחרי שנוצר. */
+export const SKIP_OTP_WARNING =
+  "בלי אימות קשה יותר להוכיח מי חתם/ה אם תהיה מחלוקת, וכל מי שהקישור יגיע אליו יראה את פרטי ההסכם.";
+
+/**
+ * עם אימות או בלי, להסכם אחד: בקשה מפורשת גוברת על ההעדפה האישית
+ * (`agency_members.agreements_skip_otp`). ויתור חד-פעמי דורש אישור אחרי
+ * האזהרה; מי שקבע/ה את ההעדפה כבר ראה/תה אותה ב-CRM.
+ */
+export function otpChoice(
+  verification: unknown,
+  confirmed: unknown,
+  skipByDefault: boolean,
+): { requireOtp: boolean; needsConfirm: boolean } {
+  if (verification === "required") return { requireOtp: true, needsConfirm: false };
+  if (skipByDefault) return { requireOtp: false, needsConfirm: false };
+  if (verification !== "none") return { requireOtp: true, needsConfirm: false };
+  return { requireOtp: confirmed !== true, needsConfirm: confirmed !== true };
 }
 
 /**
@@ -294,7 +316,7 @@ export function insertPayload(input: BuildInput) {
     language: input.language || "he",
     notes: input.notes || null,
     // אותו כלל כמו באשף - ראו requiresOtp
-    require_otp: requiresOtp(tpl),
+    require_otp: input.requireOtp !== false && requiresOtp(tpl),
     property_ids: input.properties.map((p) => p.property_id).filter(Boolean),
     client_ids: input.signers.map((s) => s.client_id).filter(Boolean),
     snapshot: {

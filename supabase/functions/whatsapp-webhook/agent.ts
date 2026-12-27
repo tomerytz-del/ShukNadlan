@@ -59,6 +59,8 @@ import {
   templateFor,
   type AgreementProperty,
   type AgreementSigner,
+  otpChoice,
+  SKIP_OTP_WARNING,
   consentInputFor,
   requiresOtp,
 } from "../_shared/agreement-build.ts";
@@ -1862,6 +1864,18 @@ const TOOLS: Anthropic.Tool[] = [
             "true רק כשהסוכן/ת אמר/ה במפורש שהחתימה תהיה פנים מול פנים, במכשיר שלו/ה. " +
             "אז אין קוד אימות ולא נדרש מייל.",
         },
+        verification: {
+          type: "string",
+          enum: ["required", "none"],
+          description:
+            "רק כשהסוכן/ת ביקש/ה במפורש: none = חתימה מרחוק בלי קוד/אימות, required = עם אימות. " +
+            "בלי השדה - לפי ההגדרה הקבועה של הסוכן/ת.",
+        },
+        verification_confirmed: {
+          type: "boolean",
+          description:
+            "true רק אחרי שהצגת את skip_otp_warning והסוכן/ת אישר/ה בהודעה נפרדת להוציא בלי אימות.",
+        },
         property_ids: {
           type: "array",
           items: { type: "string" },
@@ -1962,6 +1976,11 @@ const TOOLS: Anthropic.Tool[] = [
         notes: { type: "string" },
         client_email: { type: "string" },
         in_person_only: { type: "boolean" },
+        verification: {
+          type: "string",
+          enum: ["required"],
+          description: "רק כשביקשו שהחדש יהיה עם אימות. בלי השדה - כמו בהסכם המוחלף.",
+        },
       },
       required: ["agreement_id"],
     },
@@ -9320,6 +9339,12 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
   const { data: memberIdNumber } = await ctx.supabase.rpc("member_id_number", { p_member: member.id });
   const agency = await loadAgency(ctx.supabase, member.agency_id, "name, address");
 
+  // ‏עם אימות או בלי. שאילתה נפרדת: עמודה שעוד לא קיימת = עם אימות, ולא הסכם שנופל
+  const { data: otpPref } = await ctx.supabase.from("agency_members")
+    .select("agreements_skip_otp").eq("id", ctx.agent.id).maybeSingle();
+  const otp = otpChoice(
+    input.verification, input.verification_confirmed, otpPref?.agreements_skip_otp === true);
+
   // ---- הנכסים
   const requested = (input.property_ids as string[] | undefined) || [];
   if (!requested.length) return { ok: false, error: "לא נבחרו נכסים להסכם." };
@@ -9468,6 +9493,7 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
     },
     exclusive: { from: exclusiveFrom, until: exclusiveUntil },
     notes: (input.notes as string) || null,
+    requireOtp: otp.requireOtp,
   };
 
   const missing = missingForAgreement(build);
@@ -9477,7 +9503,7 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
      בוואטסאפ, ומייל מקבל קוד. בלי אף אחד מהשניים הקישור נפתח ונתקע — וזה
      בדיוק מה שקרה ב-1.10.2026. לכן מבקשים מייל **לפני** שההסכם נוצר ונועל
      את גוף המסמך, ולא אחרי. */
-  if (requiresOtp(tpl) && !input.in_person_only) {
+  if (requiresOtp(tpl) && otp.requireOtp && !otp.needsConfirm && !input.in_person_only) {
     signers.forEach((sg, i) => {
       if (otpReachable(sg)) return;
       const who = sg.full_name || `חותם/ת ${i + 1}`;
@@ -9485,6 +9511,18 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
         ? `מייל של ${who} (client_email) - אין נייד בכרטיס, ובלי נייד או מייל אין איך לאמת חתימה מרחוק`
         : `מייל של ${who} (extra_signers[${i - 1}].email) - אין נייד, ובלי נייד או מייל אין איך לאמת חתימה מרחוק`);
     });
+  }
+
+  if (otp.needsConfirm) {
+    return {
+      ok: false,
+      needs_confirmation: true,
+      missing: missing.length ? missing : undefined,
+      skip_otp_warning: SKIP_OTP_WARNING,
+      note: "ההסכם לא נוצר. הצג/י את skip_otp_warning ושאל/י אם להוציא בכל זאת בלי אימות" +
+        (missing.length ? ", ובקש/י באותה הודעה את מה שב-missing" : "") +
+        ". רק אחרי \"כן\" - קרא/י שוב עם verification=none ו-verification_confirmed=true.",
+    };
   }
 
   if (missing.length) {
@@ -9594,7 +9632,7 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
     otp_note: created.require_otp
       ? "בחתימה מרחוק החותם/ת מאמת/ת את עצמו/ה בלחיצה: שולח/ת לנו הודעה מוכנה בוואטסאפ מהנייד שבכרטיס (או קוד במייל). " +
         "פנים מול פנים - כשהקישור נפתח בטלפון שלך, כשאת/ה מחובר/ת לאזור האישי - אין קוד."
-      : undefined,
+      : `ההסכם יצא בלי אימות: הלקוח/ה פותח/ת את הקישור וחותם/ת. ${SKIP_OTP_WARNING}`,
     // ‏OTP בלי נייד ובלי מייל = קישור שנפתח ונתקע מרחוק. עדיף לומר את זה
     // עכשיו. ‏(הבדיקה זהה ל-toWhatsappMsisdn שב-agreement-sign: נייד ישראלי.)
     otp_no_contact: created.require_otp
@@ -9618,7 +9656,7 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
 
 const AGREEMENT_MUTABLE =
   "id, agent_id, agency_id, kind, status, title, commission_pct, commission_amount, " +
-  "commission_note, exclusive_from, exclusive_until, notes, property_ids, client_ids";
+  "commission_note, exclusive_from, exclusive_until, notes, property_ids, client_ids, require_otp, created_at";
 
 async function loadOwnedAgreement(
   supabase: SupabaseClient,
@@ -9770,7 +9808,7 @@ async function reissueOwnedAgreement(
   }
   const title = String(prepared.title || "").trim();
   return {
-    text: `יצא הסכם חדש${title ? `: ${title}` : ""}.${tail}`,
+    text: `יצא הסכם חדש${title ? `: ${title}` : ""}.${tail}${prepared.requires_otp ? "" : " גם הוא בלי אימות לקוח."}`,
     newAgreementId: newId || undefined,
   };
 }
@@ -13054,12 +13092,15 @@ const SYSTEM_STATIC: string = (() => {
       "יקבל/תקבל קוד לחתימה מרחוק צריך את המייל\" - ואז קרא/י שוב עם client_email " +
       "(הוא נשמר גם בכרטיס). אם הסוכן/ת אומר/ת שהחתימה תהיה פנים מול פנים - " +
       "קרא/י שוב עם in_person_only=true, ואין צורך במייל. אל תנחש/י כתובת.",
+    "- \"בלי קוד\" / \"בלי אימות\" בחתימה מרחוק = verification=none. אם חזר skip_otp_warning - " +
+      "ההסכם לא נוצר: הצג/י אותו וחכה/י לאישור. אל תציע/י לוותר על האימות מיוזמתך. מי שרוצה " +
+      "את זה תמיד: \"הסכמים והחתמות\" באזור האישי, \"לשלוח הסכמים בלי אימות לקוח\".",
     "- אחרי היצירה: אם חזר buttons_sent - **אל תכתוב/תכתבי את sign_url**: לכל חותם/ת יוצא " +
       "כפתור אחרי התשובה (שליחה לצ'אט שלו/ה, או הקישור עצמו כשאין נייד). את sign_url הצג/י רק " +
       "אם ביקשו חתימה פנים מול פנים. בלי buttons_sent - sign_url של כל חותם/ת עם השם, ו-wa_send_url " +
       "כדרך המהירה להעביר. בכל מקרה אמור/אמרי את how_to_sign.",
     "- אמור/אמרי גם את frozen_note: גוף המסמך ננעל, ותיקון נעשה בביטול והוצאת " +
-      "הסכם חדש בדשבורד. אם requires_otp - אמור/אמרי את otp_note. אם otp_no_contact " +
+      "הסכם חדש בדשבורד. אמור/אמרי את otp_note. אם otp_no_contact " +
       "אינו ריק - אמור/אמרי שלחותם/ת הזה/ו אין נייד או מייל לקוד, ולכן מרחוק הקישור " +
       "ייתקע - פנים מול פנים, או להוסיף נייד בכרטיס.",
     "- **הבוט אינו שולח ללקוח/ה**, כאן כמו בכל קישור אחר. הסוכן/ת מעביר/ה.",

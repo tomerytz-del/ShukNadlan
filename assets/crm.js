@@ -340,6 +340,7 @@ function initAccordions(){
       if (acc.open && acc.id === 'accProperties') armPropertyLibsRedraw();
       if (acc.open && acc.id === 'accAgreements' && window.crmNeed)
         crmNeed('agreements').then(() => { agrFillKindFilter(); renderAgreements(); }).catch(() => {});
+      if (acc.open && acc.id === 'accAgreements') agrLoadSkipOtp();
     });
   });
 }
@@ -38975,7 +38976,47 @@ const agrKindLabel = kind => { const t = agrTpl(kind); return t ? t.docTitle : k
 
 /* ---------- טעינה ורשימה ---------- */
 
+/* ---------- הסכמים בלי אימות לקוח - העדפה אישית ----------
+   ‏agency_members.agreements_skip_otp (20280625100000). נקראת בנפרד ולא עם שורת
+   הסוכן/ת: הדף עולה לפני המיגרציה, ועמודה חסרה הייתה מפילה את הכניסה. כל כשל
+   בקריאה = עם אימות, והתיבה נשארת מוסתרת. */
+async function agrSkipOtp(){
+  const { data, error } = await sb.from('agency_members')
+    .select('agreements_skip_otp').eq('id', currentAgent.id).maybeSingle();
+  if (error || !data) return null;
+  return data.agreements_skip_otp === true;
+}
+function agrShowSkipOtp(on){
+  document.getElementById('agrSkipOtp').checked = on;
+  document.getElementById('agrSkipOtpWarn').hidden = !on;
+}
+async function agrLoadSkipOtp(){
+  if (!currentAgent) return;
+  const on = await agrSkipOtp();
+  if (on === null) return;
+  agrShowSkipOtp(on);
+  document.getElementById('agrSkipOtpBox').hidden = false;
+}
+document.getElementById('agrSkipOtp').addEventListener('change', async e => {
+  const box = e.target;
+  const on = box.checked;
+  box.disabled = true;
+  // קוראים את השורה חזרה: עדכון שנחסם מחזיר 0 שורות ולא שגיאה
+  const { data, error } = await sb.from('agency_members')
+    .update({ agreements_skip_otp: on }).eq('id', currentAgent.id)
+    .select('agreements_skip_otp').maybeSingle();
+  box.disabled = false;
+  if (error || !data || data.agreements_skip_otp !== on){
+    agrShowSkipOtp(!on);
+    showToast('ההגדרה לא נשמרה: ' + (error ? heErr(error) : 'נסו שוב'));
+    return;
+  }
+  agrShowSkipOtp(on);
+  showToast(on ? 'הסכמים חדשים ייצאו בלי אימות לקוח' : 'הסכמים חדשים ייצאו עם אימות לקוח');
+});
+
 async function loadAgreements(){
+  if (accIsOpen('accAgreements')) agrLoadSkipOtp();
   const libsP = (window.crmNeed && accIsOpen('accAgreements'))
     ? crmNeed('agreements').catch(() => {})
     : Promise.resolve();
@@ -41153,8 +41194,9 @@ async function agrPersistAgreement(kind, existingId, extra){
        הנכסים שבמסמך היא עצמה המידע שמוגן, וקישור שהועבר הלאה חושף אותה.
        בבלעדיות - שני הטפסים הם הראיה להתחייבות של בעל/ת הנכס, והאימות
        (פעם אחת, בטופס הראשון) מוכיח שחתם/ה מי שבכרטיס. מ-29.11.2026 גם
-       בטופס בעל/ת נכס רגיל, מאותה סיבה: האימות הוא הראיה למי חתם/ה. */
-    require_otp: window.AgreementTemplates.requiresOtp(kind),
+       בטופס בעל/ת נכס רגיל, מאותה סיבה: האימות הוא הראיה למי חתם/ה.
+       סוכן/ת שקבע/ה "בלי אימות" (agrSkipOtp) מקבל/ת את ההסכם בלעדיו. */
+    require_otp: w.requireOtp !== false && window.AgreementTemplates.requiresOtp(kind),
     property_ids: w.properties.map(p => p.property_id).filter(Boolean),
     client_ids: w.signers.map(s => s.client_id).filter(Boolean),
     snapshot: {
@@ -41246,6 +41288,11 @@ async function agrSaveAndGoSign(btn){
   const consentKind = window.AgreementTemplates.consentKind(w.kind);
   let newConsentId = null;
   try {
+    // פעם אחת לשני הטפסים: ההסכמה והבלעדיות חייבות להסכים על האימות.
+    // טיוטה שנשמרת מחדש שומרת את מה שנבחר בה בשלב 4 - ההעדפה חלה על חדש בלבד
+    w.requireOtp = w.agreementId && w.record
+      ? w.record.require_otp !== false
+      : (await agrSkipOtp()) !== true;
     if (consentKind){
       const consent = await agrPersistAgreement(consentKind, w.consentId || null, null);
       if (!w.consentId) newConsentId = consent.id;

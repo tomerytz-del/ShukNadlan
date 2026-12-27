@@ -8275,6 +8275,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .agr-top-row .ui-hint{flex:1 1 260px}
   .agr-how{background:#F3F6FD;border:1px solid #DCE5FB;border-radius:14px;padding:0 14px}
   .agr-how>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700;font-size:14px}
+  .agr-otp-pref .checkbox-item{align-items:flex-start;min-height:44px;padding:8px 2px;font-size:14px;line-height:1.5;cursor:pointer}
+  .agr-otp-pref .checkbox-item input{margin-top:4px;flex:none}
+  .agr-otp-pref .agr-missing{margin:0 0 8px;font-weight:600}
   .agr-how p{margin:0 0 12px;font-size:14px;line-height:1.6;color:#3A4458}
   .agr-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
   .agr-tile{display:flex;flex-direction:column;gap:4px;align-items:flex-start;min-height:76px;padding:12px 14px;border-radius:16px;border:1px solid var(--nv-line);
@@ -10713,6 +10716,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <summary>שתי דרכים להחתים</summary>
             <p>הלקוח/ה חותם/ת על המכשיר שלך במעמד הפגישה, או מקבל/ת קישור אישי במייל או בוואטסאפ וחותם/ת מהטלפון. כשכל הצדדים חתמו, העותק החתום נשלח לכולם במייל.</p>
           </details>
+          <!-- העדפה אישית (agency_members.agreements_skip_otp). מוצג רק אחרי שהערך
+               נקרא מהמסד - agrLoadSkipOtp -->
+          <div class="agr-otp-pref" id="agrSkipOtpBox" hidden>
+            <label class="checkbox-item"><input type="checkbox" id="agrSkipOtp"> <span><b>לשלוח הסכמים בלי אימות לקוח.</b> חל על הסכמים חדשים שלך, גם דרך גבריאלה. אפשר לשנות בכל הסכם בשלב החתימה.</span></label>
+            <p class="agr-missing" id="agrSkipOtpWarn" role="status" hidden>שימו לב - לא מומלץ. האימות יכול לשמש כהוכחה לזהות החותם/ת במקרה של אי הסכמה, ובלעדיו כל מי שהקישור הגיע אליו רואה את פרטי ההסכם.</p>
+          </div>
           <div class="agr-tiles" id="agrTiles" role="group" aria-label="סינון לפי מצב"></div>
         </div>
 
