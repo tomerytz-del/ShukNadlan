@@ -12327,7 +12327,7 @@ const PHONE_REQUEST_SAY: Record<string, string> = {
     "קודם מוסיפים מייל וסיסמה באזור האישי: \"הגדרות חשבון\" ואז \"אימות כניסה\".",
 };
 
-// ‏הבקשה בלבד. האישור בתיבת המשימות (admin_phone_request_decide, 20280620091000)
+// ‏הבקשה בלבד. האישור בתיבת המשימות (admin_phone_request_decide, 20280621121000)
 async function toolPhoneChange(ctx: ToolContext, input: Record<string, unknown>) {
   const { data, error } = await ctx.supabase.rpc("agent_phone_change_request", {
     p_member: ctx.agent.id, p_phone: String(input.new_phone ?? ""),
