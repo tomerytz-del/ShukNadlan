@@ -51,7 +51,7 @@ export async function toolCall(o: {
     }
     return { error: "empty" };
   } catch (err) {
-    console.error(`${o.feature} model call failed`, err instanceof Anthropic.APIError ? `${err.status} ${String(err.message).slice(0, 300)}` : "network");
+    console.error(`${o.feature} model call failed`, err instanceof Anthropic.APIError ? `${err.status} ${String(err.message).slice(0, 300)}` : String((err as Error)?.message || err).slice(0, 300));
     return { error: "model_failed" };
   }
 }
