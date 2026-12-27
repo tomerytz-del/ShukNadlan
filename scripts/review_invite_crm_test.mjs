@@ -49,7 +49,7 @@ c = await run({ data: null, error: { message: "boom" } }, "0501234567");
 check("שגיאת מסד מוצגת והחלון נסגר", c.win.closed && c.toast[0].includes("boom"));
 
 check("כפתור בכרטיס הלקוח/ה, רק בקובץ של הסוכן/ת", /c\.agent_id === currentAgent\.id\)\{\s*moreItems\.push\(\{ label:'⭐ בקשת חוות דעת'[\s\S]{0,160}requestReviewInvite\('client'/.test(src));
-check("אריח בכרטיס הנכס, רק לנכס של הסוכן/ת ולא בתצוגת משרד", /p\.agent_id === agentId && !officeView\)\{\s*addQuickAction\(actions, \{\s*label:'חוות דעת', icon:'star'[\s\S]{0,300}requestReviewInvite\('owner'/.test(src));
+check("אריח בכרטיס הנכס, רק לנכס של הסוכן/ת ולא בתצוגת משרד", /p\.agent_id === agentId && !officeView\)\{\s*addGroupAction\(owner, \{\s*label:'חוות דעת', icon:'star'[\s\S]{0,300}requestReviewInvite\('owner'/.test(src));
 check("האייקון קיים", /\n  star: +'<path/.test(src));
 check("אין מקף ארוך בטקסט החדש", !/[—–]/.test(fnSrc.replace(/\/\*[\s\S]*?\*\//g, "")));
 

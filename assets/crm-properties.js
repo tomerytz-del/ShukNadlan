@@ -9,8 +9,8 @@
        מהתראות שכבר נשלחו ומ-notification-push ימשיכו לעבוד
      · "דורש תשומת לב" - צ'יפים עם מונים מעל הרשימה (PR_SMART). הערך נשמר
        בשדה הנסתר #propSmartFilter, שהוא עוד פקד ב-PROP_FILTER_IDS
-     · "כלים לנכס" מתחת לכרטיס שנפתח: עסקאות שנסגרו באזור ומידע תכנוני
-       ממולאים מכתובת הנכס, ולקוחות מתאימים
+     · עסקאות באזור ומידע תכנוני, ממולאים מכתובת הנכס (prOpenDeals, prOpenPlanning)
+     · החלון "שליחה ללקוח/ה" (openPropertySend)
      · בלשונית השיתופים: התאמה ללקוחות שלי, חדשים מהשבוע, וסימנייה לשמירה
        (property_bookmarks, 20270713090000). שני אלה נטענים רק כשהלשונית
        נפתחת בפעם הראשונה, כדי לא להוסיף בקשות לכניסה ל-CRM
@@ -163,41 +163,7 @@ function prStatusPill(p){
   return `<span class="pr-st${d >= 14 ? ' is-stale' : ''}">${text}</span>`;
 }
 
-/* ---------- כלים לנכס ----------
-   מתחת לכרטיס שנפתח. הכלים עצמם הם המסכים הקיימים (accDealsLookup,
-   accPlanning) - כאן רק ממלאים את הכתובת ומריצים. המידע התכנוני עובד בכל
-   עיר: בעפולה מהשכבה של העירייה, בשאר הארץ מ-GovMap. */
-function prToolsRow(p, panel){
-  const row = document.createElement('div');
-  row.className = 'ui-scope pr-tools';
-  const planning = typeof propertyPlanningInfo !== 'undefined' && propertyPlanningInfo[p.id];
-  const matched = (typeof propertyMatchedClients !== 'undefined' && propertyMatchedClients[p.id]) || [];
-  const tools = [
-    p.city && { key:'deals', label:'עסקאות שנסגרו באזור' },
-    // בכל עיר: בעפולה מהעירייה, בשאר הארץ מ-GovMap (כלי המידע התכנוני, crm.js)
-    (planning || p.city) && { key:'plan', label:'מידע תכנוני' },
-    matched.length && { key:'match', label: matched.length === 1 ? 'לקוח/ה מתאים/ה' : `${matched.length} לקוחות מתאימים` },
-  ].filter(Boolean);
-  if (!tools.length) return row;
-  row.innerHTML = '<span class="pr-tools-label">כלים לנכס:</span>'
-    + tools.map(t => `<button type="button" class="pr-tool" data-pr-tool="${t.key}">${escapeHtml(t.label)}</button>`).join('');
-  row.addEventListener('click', e => {
-    const b = e.target.closest('[data-pr-tool]');
-    if (!b) return;
-    if (b.dataset.prTool === 'deals') prOpenDeals(p);
-    else if (b.dataset.prTool === 'plan') prOpenPlanning(p, planning);
-    else {
-      // רשימת הלקוחות כבר בכרטיס (bindMatchedClients) - פותחים אותה שם
-      const btn = panel.querySelector('.pc-matched');
-      if (!btn) return;
-      if (btn.getAttribute('aria-expanded') !== 'true') btn.click();
-      const list = panel.querySelector('.pc-matched-list') || btn;
-      list.scrollIntoView({ behavior: navReduceMotion() ? 'auto' : 'smooth', block:'center' });
-    }
-  });
-  return row;
-}
-
+/* ---------- עסקאות ומידע תכנוני לנכס (הקבוצה "נתוני שוק ותכנון" בכרטיס) ---------- */
 function prSetVal(id, v){
   const el = document.getElementById(id);
   if (el) el.value = v == null ? '' : String(v);
@@ -227,6 +193,97 @@ function prOpenPlanning(p, planning){
   prSetVal('planHelka', '');
   gotoSection('accPlanning', null, { scrollTo:'#planResultPanel' });
   document.getElementById('planLookupBtn')?.click();
+}
+
+/* ---------- "שליחה ללקוח/ה" ----------
+   מה שדף הנכס הציבורי מציע ב"שיתוף", מתוך הכרטיס ובקול של היועץ/ת. הקישור הוא
+   הקצר (‏/p/<מספר>), והתמונה והכותרת בתצוגה המקדימה מגיעות מ-og-tags.
+   הנוסח נבנה מהשדות ולא מ-title: הכותרת נכתבת ביד ועלולה לשאת מספר בית.
+   הטלפונים של הלקוחות המתאימים נקראים רק כאן, בפתיחה, ולא עם כל הרשימה. */
+function propertySendUrl(p, source){
+  const utm = source ? `utm_source=${source}&utm_medium=share&utm_campaign=agent_share` : '';
+  return p.listing_number
+    ? 'https://shuknadlan.co.il/p/' + encodeURIComponent(p.listing_number) + (utm ? '?' + utm : '')
+    : 'https://shuknadlan.co.il/property?id=' + encodeURIComponent(p.id) + (utm ? '&' + utm : '');
+}
+function propertySendHead(p){
+  const rooms = Number(p.rooms) > 0 ? ' ' + plural(Number(p.rooms), 'חדר אחד', 'חדרים') : '';
+  const where = [...new Set([p.sales_area, p.city].map(v => String(v || '').trim()).filter(Boolean))].join(', ');
+  const note = propPriceUnitNote(p);
+  const price = propPriceMissingHtml(p) ? '' : shekel(p.price) + (note ? ' ' + note : '')
+    + (p.category === 'commercial' && p.price_includes_vat !== true ? ' + מע״מ' : '');
+  return [(p.property_type || 'נכס') + rooms + (p.deal_type === 'rent' ? ' להשכרה' : ' למכירה'), where, price]
+    .filter(Boolean).join(' · ');
+}
+function propertySendText(p, source, name){
+  const first = String(name || '').trim().split(/\s+/)[0];
+  return [`היי${first ? ' ' + first : ''}, זה נכס שחשבתי שיתאים לך:`, propertySendHead(p), propertySendUrl(p, source)].join('\n');
+}
+
+function openPropertySend(p, matched){
+  document.getElementById('propSendDialog')?.remove();
+  const dlg = document.createElement('dialog');
+  dlg.id = 'propSendDialog';
+  dlg.className = 'ps-dialog';
+  dlg.setAttribute('aria-labelledby', 'psTitle');
+  const clients = matched || [];
+  const way = (act, icon, label, cls) => `<button type="button" class="ps-way${cls || ''}" data-ps="${act}"><span>${cardIconSvg(icon)}</span>${label}</button>`;
+  dlg.innerHTML = `
+    <div class="ps-head"><h2 id="psTitle" tabindex="-1">שליחה ללקוח/ה</h2>
+      <button type="button" class="ps-close" data-ps="close" aria-label="סגירה">${cardIconSvg('close')}</button></div>
+    <div class="ps-body">
+      <div class="ps-msg"><p>היי, זה נכס שחשבתי שיתאים לך:</p><p><b>${escapeHtml(propertySendHead(p))}</b></p>
+        <p class="ps-url"><bdi dir="ltr">${escapeHtml(propertySendUrl(p).replace('https://', ''))}</bdi></p></div>
+      <div class="ps-ways">
+        <a class="ps-way ps-wa" data-share href="https://wa.me/?text=${encodeURIComponent(propertySendText(p, 'whatsapp'))}"
+          target="_blank" rel="noopener noreferrer"><span>${cardIconSvg('chat')}</span>וואטסאפ</a>
+        ${way('copy', 'link', 'העתקת קישור')}
+        ${way('qr', 'qr', 'מדבקת QR')}
+        ${navigator.share ? way('more', 'share', 'אפליקציות') : ''}
+      </div>
+      ${clients.length ? `<h3>לקוחות מתאימים מהקובץ שלך</h3><div class="ps-clients">${clients.map(c => `
+        <div class="ps-client" data-client="${escapeHtml(c.id)}">
+          <button type="button" class="ps-name" data-ps="client" title="פתיחת כרטיס הלקוח/ה">${escapeHtml(c.name || 'לקוח/ה')}</button>
+          ${c.score ? `<span class="ps-score">התאמה ${escapeHtml(String(c.score))}%</span>` : ''}
+          <span class="ps-go"></span></div>`).join('')}</div>` : ''}
+    </div>`;
+  document.body.appendChild(dlg);
+  dlg.addEventListener('close', ()=> dlg.remove());
+  dlg.addEventListener('click', async e => {
+    if (e.target === dlg){ dlg.close(); return; }
+    const btn = e.target.closest('[data-ps]');
+    if (!btn) return;
+    const act = btn.dataset.ps;
+    if (act === 'more'){
+      try { await navigator.share({ text: propertySendText(p, 'app') }); } catch (err) {}
+      return;
+    }
+    // החלון נסגר לפני כל השאר: ‏showToast וחלון המדבקה יושבים מתחת ל-<dialog> פתוח
+    dlg.close();
+    if (act === 'copy'){
+      const url = propertySendUrl(p);
+      try { await navigator.clipboard.writeText(url); showToast('הקישור לדף הנכס הועתק'); }
+      catch (err) { prompt('הקישור לדף הנכס:', url); }
+    } else if (act === 'qr') openQrSticker(p, null);
+    else if (act === 'client') openMatchedClient(btn.closest('[data-client]').dataset.client);
+  });
+  dlg.showModal();
+  dlg.querySelector('#psTitle').focus();
+  if (clients.length) propertySendPhones(p, clients, dlg);
+}
+
+async function propertySendPhones(p, clients, dlg){
+  const { data, error } = await sb.from('agent_clients').select('id, phone').in('id', clients.map(c => c.id));
+  const phones = Object.fromEntries((data || []).map(r => [r.id, r.phone]));
+  clients.forEach(c => {
+    const slot = [...dlg.querySelectorAll('.ps-client')].find(n => n.dataset.client === String(c.id))?.querySelector('.ps-go');
+    const wa = waLink(phones[c.id]);
+    if (!slot) return;
+    slot.innerHTML = wa
+      ? `<a href="${escapeHtml(wa + '?text=' + encodeURIComponent(propertySendText(p, 'whatsapp', c.name)))}" target="_blank" rel="noopener noreferrer"
+          aria-label="שליחה בוואטסאפ ל${escapeHtml(c.name || 'לקוח/ה')}">שליחה</a>`
+      : `<small>${error ? 'הטלפון לא נטען' : 'אין טלפון'}</small>`;
+  });
 }
 
 /* ---------- שיתופים: התאמות, סימניות ---------- */
