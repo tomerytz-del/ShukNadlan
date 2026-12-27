@@ -19204,6 +19204,12 @@ function propPriceUnitNote(p){
   return unit === 'month' ? 'לחודש' : '';
 }
 
+// מה שנכתב אחרי המחיר: "למ״ר לחודש + מע״מ"
+function propPriceNote(p){
+  return [propPriceUnitNote(p),
+    p.category === 'commercial' && p.price_includes_vat !== true ? '+ מע״מ' : ''].filter(Boolean).join(' ');
+}
+
 function buildPropertyTab(p, agentId){
   const isOpen = expandedPropertyIds.has(p.id);
   const el = document.createElement('div');
@@ -19212,8 +19218,7 @@ function buildPropertyTab(p, agentId){
     + (p.status === 'archived' ? ' is-archived' : '');
   const panelId = 'propTabPanel-' + esc(String(p.id));
   // המחיר בגדול, ומתחתיו "לחודש + מע״מ" (3.13)
-  const priceNote = [propPriceUnitNote(p),
-    p.category === 'commercial' && p.price_includes_vat !== true ? '+ מע״מ' : ''].filter(Boolean).join(' ');
+  const priceNote = propPriceNote(p);
   // טיוטה בלי מחיר נשמרת עם price = 0 (מציין מקום, ‏create_property בגבריאלה): "חסר מחיר" ולא ₪0, והעלייה לאוויר חסומה במסד
   const priceHtml = propPriceMissingHtml(p)
     || `<span>${shekel(p.price)}</span>` + (priceNote ? `<span class="per">${priceNote}</span>` : '');
@@ -19310,9 +19315,8 @@ function buildPropertyCard(p, agentId){
      רק בדף הנכס. המונה תמיד גלוי; החיצים רק כשהתמונה היא תמונת נושא
      (‏@container, ראו ‎.pc-hero-nav‎) - על בול של 68px הם היו מכסים אותה. */
   /* ‏**ובטלפון, לנכס שבאוויר, התמונה היא הקישור לדף הנכס** (בלשונית חדשה),
-     עם עין בפינה שאומרת שהיא לחיצה - ושם היא מחליפה את אריח "דף נכס", כדי
-     לחסוך שורה ברשת. **במחשב לא:** שם האריח נשאר והתמונה אינה לחיצה (‏CSS,
-     לפי רוחב הכרטיס - ‎.pc-hero-link‎ ו-‎.pc-wide-only‎). רק לנכס פעיל - דף הנכס טוען ‎status=active‎ בלבד, ולכל השאר יציג
+     עם עין בפינה שאומרת שהיא לחיצה. מ-520c כפתור "דף הנכס" (‎.pc-page‎) מחליף אותה
+     והתמונה אינה לחיצה. רק לנכס פעיל - דף הנכס טוען ‎status=active‎ בלבד, ולכל השאר יציג
      "לא נמצא". החיצים והמונה הם אחים של הקישור ולא בתוכו: כפתור בתוך
      ‏<a> אינו HTML תקין, ולחיצה על חץ הייתה פותחת גם את הדף. */
   const pageHref = p.status === 'active' ? '/property?id=' + encodeURIComponent(p.id) : '';
@@ -19403,19 +19407,8 @@ function buildPropertyCard(p, agentId){
     p.verified_at && { text:`✔ נבדק ${tabShortDate(p.verified_at)}`, title:`סומן "אימתתי" ב-${hebDate(p.verified_at)}. לא מוצג באתר` },
   ]);
 
-  /* שלושה בנים ישירים: הכותרת, שורת העובדות (תגיות + בעלים), והפעולות.
-     בטלפון הם נערמים בסדר הזה, וברוחב של מחשב הכותרת והפעולות עומדות זו
-     לצד זו ושורת העובדות פורשת מתחתיהן על רוחב הכרטיס כולו. ההחלטה מתי
-     נשענת על @container ולא על רוחב החלון; ראו ‎.prop-card‎ ב-CSS.
-
-     ‏**למה שורת העובדות פורשת ולא יושבת בעמודת המידע:** שם רוחבה 330px,
-     ושורת הבעלים לבדה צריכה 290px - כלומר תגית אחת לא הייתה נכנסת לצידה.
-     ברוחב מלא שתיהן על שורה אחת, ועדיין נשאר מקום לחמש תגיות.
-
-     ובלוק הסטטוס יושב **בשורת הכותרת**, בקצה שנשאר פנוי בה. קודם היה לו
-     בלוק משלו ברוחב הכרטיס, ואז רצועה שנגללת לרוחב - שתיהן עלו בשורה
-     שלמה על כל נכס שנפתח. השורה הזו כבר קיימת ממילא, והמקום בקצה שלה
-     היה ריק: הסטטוס עולה שם אפס גובה. */
+  /* שתי עמודות (‎.prop-card‎ ב-CSS): הנכס ומה שעושים כל יום, והקבוצות. בלוק
+     הסטטוס יושב **בשורת הכותרת**, בקצה שהיה פנוי בה, ולכן אינו עולה גובה. */
   /* שורת הבעלים, ולמה הטלפון בה הוא קישור ולא טקסט: זה המספר שהסוכן/ת
      מחייג/ת אליו יותר מכל מספר אחר במערכת - "מתי אפשר להראות", "ירדנו
      במחיר?", "יש הצעה". עד כה הוא היה טקסט אפור בתוך שורה, כלומר סימון
@@ -19431,7 +19424,7 @@ function buildPropertyCard(p, agentId){
   const promoKind = isCurrentlyPromoted && p.promoted_until ? `<span class="lead-kind">🌟 מקודם · ${esc(timeLeftLabel(p.promoted_until))}</span>` : (isCurrentlyPromoted ? '<span class="lead-kind">🌟 מקודם</span>' : '');
   const officeNote = officeView ? `<div class="lead-meta referral-note">👤 נכס של ${esc(propAgentName(p.agent_id) || 'סוכן/ת במשרד')} · מוצג לך כמנהל/ת המשרד</div>` : '';
   const promoNote = isCurrentlyPromoted && p.promoted_until ? `<div class="lead-meta">הקידום בתוקף עד ${hebDateTime(p.promoted_until)} · אחר כך ניתן לקדם שוב</div>` : '';
-  const ctaHtml = `<div class="pc-cta">
+  const ctaHtml = !pageHref ? '' : `<div class="pc-cta">
         <button type="button" class="pc-send">${cardIconSvg('share')}<span>שליחה ללקוח/ה</span></button>
         <a class="pc-page" href="${esc(pageHref)}" target="_blank" rel="noopener noreferrer"
           title="פתיחת עמוד הנכס באתר בלשונית חדשה">${cardIconSvg('link')}<span>דף הנכס</span></a>
@@ -19477,7 +19470,7 @@ function buildPropertyCard(p, agentId){
         ${tags}
         ${ownerHtml}
       </div>
-      ${pageHref ? ctaHtml : ''}
+      ${ctaHtml}
       <div class="pc-grid" role="group" aria-label="פעולות מהירות"></div>
     </div>
     <div class="pc-col-side"><div class="pc-groups"></div></div>
@@ -19491,6 +19484,7 @@ function buildPropertyCard(p, agentId){
   el.querySelector('.pc-send')?.addEventListener('click', openSend);
   bindMatchedClients(el, matched, pageHref ? openSend : null);
 
+  const ohLive = p.status === 'active' && window.OpenHouse && OpenHouse.live(p);
   const actions = el.querySelector('.pc-grid');
   /* חמש קבוצות לפי נושא. כל אחת היא רשימת שורות, והיא נכנסת לכרטיס בסוף
      (mountPropGroups) רק אם נוסף אליה משהו - לפי סטטוס, מסלול ותפקיד. */
@@ -19515,6 +19509,7 @@ function buildPropertyCard(p, agentId){
      ‏בעמודת הזהות מותר להיות רק לשבבי `nowrap` קצרים. */
   el.querySelector('.pc-status-slot').replaceWith(buildPropertyStatusPanel(p, agentId, {
     noteSlot: el.querySelector('.pc-note-slot'),
+    hideOwnExclusivity: exDays !== null,
   }));
 
   /* שתי רמות: ‎actions‎ = עד ארבעה אריחים שחוזרים אליהם כל הזמן, וכל השאר
@@ -19628,7 +19623,6 @@ function buildPropertyCard(p, agentId){
        התווית אומרת שלושה דברים שונים לפי מצב הנכס - מחוץ ליריד, בתוכו,
        או מחכה לתאריך - כי זו השאלה הראשונה שנשאלת במבט על הכרטיס. אין
        כאן מחיר: ההשתתפות חינם ובלי תלות במסלול. ראו docs/open-house-fair.md */
-    const ohLive = window.OpenHouse && OpenHouse.live(p);
     const ohSoon = window.OpenHouse && OpenHouse.upcoming(p);
     if (!officeView) addQuickAction(actions, {
       label: ohLive ? `ביריד · ${OpenHouse.endLabel(p)}`
@@ -19801,11 +19795,10 @@ function buildPropertyCard(p, agentId){
 
   const lvl = shareLevelOf(p);
   const offices = propertyShareCounts[p.id] || 0;
-  const ohOn = window.OpenHouse && OpenHouse.live(p);
   const dest = PUBLISH_DEST_OPTIONS.find(o => o[0] === (p.publish_channels || []).join(','));
   mountPropGroups(el, [
     { key:'promo', label: p.status === 'active' ? 'קידום וחשיפה' : 'פרסום', icon:'megaphone', body: promo,
-      state: [isCurrentlyPromoted && 'מקודם', ohOn && 'ביריד', destSel && dest && dest[1]].filter(Boolean).join(' · ') },
+      state: [isCurrentlyPromoted && 'מקודם', ohLive && 'ביריד', destSel && dest && dest[1]].filter(Boolean).join(' · ') },
     { key:'collab', label: officeView ? 'העברה בצוות' : 'שת״פ וצוות', icon:'partners', body: collab,
       state: officeView ? '' : lvl === 'network' ? 'ברשת' + (offices ? ' · ' + plural(offices, 'משרד אחד', 'משרדים') : '')
         : lvl === 'private' ? 'פרטי' : 'במשרד בלבד' },
@@ -19828,11 +19821,11 @@ function buildPropertyCard(p, agentId){
    נכס על אותו נושא לא פותח/ת אותו מחדש, וגם כל פעולה שמציירת את הרשימה מחדש
    (loadProperties) משאירה אותה פתוחה.
 
-   בכרטיס רחב (PROP_GROUPS_WIDE) כל הקבוצות פתוחות זו לצד זו, והכותרת היא
-   כותרת ולא כפתור. לפי רוחב הכרטיס ולא רוחב החלון, כמו ה-@container שמצייר
-   את העמודות - שני המספרים חייבים להיות זהים. */
+   בכרטיס רחב (860c) כל הקבוצות פתוחות זו לצד זו, והכותרת היא
+   כותרת ולא כפתור. הסף כתוב רק ב-CSS (‏‎--pc-wide‎ בתוך ה-@container), וכאן
+   קוראים אותו. ‏propGroupsWide זוכר את התשובה האחרונה, כדי שרינדור חוזר ייבנה פתוח. */
 const PROP_GROUP_KEY = 'crm_prop_group';
-const PROP_GROUPS_WIDE = 860;
+let propGroupsWide = false;
 let propGroupOpen = '';
 try { propGroupOpen = localStorage.getItem(PROP_GROUP_KEY) || ''; } catch (e) {}
 function setPropGroupOpen(key){
@@ -19844,12 +19837,12 @@ function mountPropGroups(card, groups){
   const box = card.querySelector('.pc-groups');
   const list = groups.filter(g => g.body.childElementCount).map(g => {
     const id = `pcg-${g.key}-${++pspSeq}`;
-    const labels = [...g.body.querySelectorAll('.pc-row .pc-label')].map(n => n.textContent);
+    const state = g.state || [...g.body.querySelectorAll('.pc-row .pc-label')].map(n => n.textContent).join(', ');
     const el = document.createElement('section');
     el.className = 'pc-group';
     el.innerHTML = `<button type="button" class="pc-group-head" aria-controls="${id}">
         ${cardIconSvg(g.icon)}<span class="pc-group-text"><span class="pc-group-name">${esc(g.label)}</span>
-        <span class="pc-group-state">${esc(g.state || labels.join(', '))}</span></span>
+        <span class="pc-group-state">${esc(state)}</span></span>
         <svg class="pc-group-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
       </button>`;
@@ -19860,7 +19853,7 @@ function mountPropGroups(card, groups){
     return { ...g, el, head: el.firstElementChild };
   });
   box.closest('.pc-col-side').hidden = !list.length;
-  let wide = false;
+  let wide = propGroupsWide;
   const sync = ()=> list.forEach(g => {
     const open = wide || propGroupOpen === g.key;
     g.body.hidden = !open;
@@ -19876,10 +19869,10 @@ function mountPropGroups(card, groups){
   }));
   sync();
   if (typeof ResizeObserver === 'undefined') return;
-  const ro = new ResizeObserver(entries => {
+  const ro = new ResizeObserver(() => {
     if (!card.isConnected){ ro.disconnect(); return; }
-    const next = card.offsetWidth >= PROP_GROUPS_WIDE;   // הכרטיס ממלא את הקונטיינר, אותו רוחב של @container
-    if (next !== wide){ wide = next; sync(); }
+    const next = getComputedStyle(box).getPropertyValue('--pc-wide').trim() === '1';
+    if (next !== wide){ wide = propGroupsWide = next; sync(); }
   });
   ro.observe(card);
 }
@@ -19909,14 +19902,7 @@ async function setPropertyShareLevel(p, level, btn, agentId){
   const drops = p.shared_with_partners ? ' הנכס יוסר מכל משרדי השת״פ.' : '';
   if (!confirm(`לשנות את "${p.title}" ל"${t.label}"? ${t.property}${drops}`)) return;
   btn.disabled = true;
-  const { data, error } = await sb.rpc('set_share_level', { p_kind:'property', p_ids:[p.id], p_level: level });
-  const code = data?.error || (data?.errors || [])[0]?.error;
-  if (error || code){
-    showToast(SHARE_LEVEL_ERRORS[code] || ('שמירת רמת השיתוף נכשלה' + (error ? ': ' + heErr(error) : '')));
-    btn.disabled = false;
-    return;
-  }
-  showToast('רמת השיתוף עודכנה: ' + t.label);
+  if (!await saveShareLevel('property', p.id, level)){ btn.disabled = false; return; }
   await loadProperties(agentId);
 }
 
@@ -21136,9 +21122,8 @@ function buildPropertyStatusPanel(p, agentId, opts){
   sb.rpc('property_listing_context', { p_property_id: p.id }).then(({ data: ctx, error })=>{
     if (error || !ctx || !el.isConnected) return;
     const info = propertyContextNote(ctx);
-    // בכרטיס הנכס התגית "בלעדיות עוד N ימים" כבר אומרת את זה (noteSlot = הכרטיס)
-    const said = opts?.noteSlot && ctx.state === 'exclusive_mine' && exclusivityDaysLeft(p) !== null;
-    if (info && !said){
+    // בכרטיס הנכס התגית "בלעדיות · N ימים" כבר אומרת את זה
+    if (info && !(opts?.hideOwnExclusivity && ctx.state === 'exclusive_mine')){
       note.hidden = false;
       note.className = 'psp-note' + (info.warn ? ' psp-warn' : '');
       note.textContent = info.text;
@@ -25010,7 +24995,7 @@ function cardIconSvg(name){
 }
 
 /* אריח ברשת הפעולות המהירות (אייקון מעל תווית) או שורה בקבוצה (אייקון, תווית
-   והסבר קצר ב-desc) - אותו בונה, שתי צורות. ‏tone בוחר את הגוון הרך של האריח, ‏badge מוסיף
+   והסבר קצר ב-desc) - אותו בונה, שתי צורות. ‏tone הוא מילוי של קריאה לפעולה (share, fair, fair-on), ‏badge מוסיף
    תגית פינה ("חינם" / מחיר).
 
    התווית יושבת ב-<span class="pc-label"> ולא ישירות באלמנט, כי לצידה יש
@@ -25019,7 +25004,7 @@ function cardIconSvg(name){
 function buildCardTile(opts, kind){
   const el = document.createElement(opts.href ? 'a' : 'button');
   if (!opts.href) el.type = 'button';
-  el.className = kind + (opts.tone ? ' pc-' + opts.tone : '') + (opts.cls ? ' ' + opts.cls : '');
+  el.className = kind + (opts.tone ? ' pc-' + opts.tone : '');
   el.innerHTML = cardIconSvg(opts.icon)
     + (opts.desc ? `<span class="pc-text"><span class="pc-label">${escapeHtml(opts.label)}</span><span class="pc-desc">${escapeHtml(opts.desc)}</span></span>`
       : `<span class="pc-label">${escapeHtml(opts.label)}</span>`)
@@ -26604,24 +26589,36 @@ function shareLevelOf(row){
 
 let shareLevelState = null;
 
-function openShareLevelModal(kind, row, label, onDone){
+/* כתיבת הרמה, עם הודעת הצלחה או כישלון. משותפת לחלון של הלקוח/ה ולבורר שבכרטיס
+   הנכס (setPropertyShareLevel). ‏true = נשמר. */
+async function saveShareLevel(kind, id, level){
+  const { data, error } = await sb.rpc('set_share_level', { p_kind: kind, p_ids: [id], p_level: level });
+  const first = (data?.errors || [])[0];
+  if (error || data?.error || first){
+    showToast(SHARE_LEVEL_ERRORS[data?.error || first?.error] || ('שמירת רמת השיתוף נכשלה' + (error ? ': ' + heErr(error) : '')));
+    return false;
+  }
+  showToast('רמת השיתוף עודכנה: ' + SHARE_LEVEL_TEXT[level].label);
+  return true;
+}
+
+// הרמה של לקוח/ה. לנכס יש בורר בתוך הכרטיס (shareLevelPicker)
+function openShareLevelModal(row, label, onDone){
   const modal = document.getElementById('shareLevelModal');
   if (!modal) return;
   const current = shareLevelOf(row);
-  shareLevelState = { kind, row, onDone };
-  document.getElementById('shareLevelTitle').textContent =
-    kind === 'property' ? 'רמת שיתוף לנכס' : 'רמת שיתוף ללקוח/ה';
+  shareLevelState = { row, onDone };
+  document.getElementById('shareLevelTitle').textContent = 'רמת שיתוף ללקוח/ה';
   document.getElementById('shareLevelWhat').textContent = label || '';
   document.getElementById('shareLevelOpts').innerHTML = SHARE_LEVELS.map(lvl => {
     const t = SHARE_LEVEL_TEXT[lvl];
     return `<label class="share-level-opt">
       <input type="radio" name="shareLevel" value="${lvl}"${lvl === current ? ' checked' : ''}>
-      <span><b>${t.icon} ${escapeHtml(t.label)}</b><small>${escapeHtml(t[kind])}</small></span>
+      <span><b>${t.icon} ${escapeHtml(t.label)}</b><small>${escapeHtml(t.client)}</small></span>
     </label>`;
   }).join('');
-  document.getElementById('shareLevelNote').textContent = kind === 'property'
-    ? 'שיתוף רשת מפיץ את הנכס מיד, ובחזרה למשרדי או לפרטי ההפצה מבוטלת.'
-    : 'שם הלקוח/ה, הטלפון והדרישות לא נחשפים באף רמה - רק שיש לך לקוח/ה מתאים/ה, והפרטים שלך ליצירת קשר.';
+  document.getElementById('shareLevelNote').textContent =
+    'שם הלקוח/ה, הטלפון והדרישות לא נחשפים באף רמה - רק שיש לך לקוח/ה מתאים/ה, והפרטים שלך ליצירת קשר.';
   document.getElementById('shareLevelRun').disabled = false;
   modal.style.display = 'flex';
   modal.querySelector('input:checked')?.focus();
@@ -26635,24 +26632,12 @@ function closeShareLevelModal(){
 async function runShareLevel(){
   if (!shareLevelState) return;
   const picked = document.querySelector('#shareLevelOpts input:checked')?.value;
-  const { kind, row, onDone } = shareLevelState;
+  const { row, onDone } = shareLevelState;
   if (!picked || picked === shareLevelOf(row)){ closeShareLevelModal(); return; }
-  if (kind === 'property' && picked === 'network' && shareFeatureReady && sharePartnerCount() === 0){
-    showToast('לא נבחרו משרדי שת״פ - בחרו משרדים בקטגוריית "משרדי שיתוף פעולה"');
-    return;
-  }
   const btn = document.getElementById('shareLevelRun');
   btn.disabled = true;
-  const { data, error } = await sb.rpc('set_share_level', { p_kind: kind, p_ids: [row.id], p_level: picked });
-  const failed = error || data?.error || (data?.errors || [])[0];
-  if (failed){
-    const code = data?.error || (data?.errors || [])[0]?.error;
-    showToast(SHARE_LEVEL_ERRORS[code] || ('שמירת רמת השיתוף נכשלה' + (error ? ': ' + heErr(error) : '')));
-    btn.disabled = false;
-    return;
-  }
+  if (!await saveShareLevel('client', row.id, picked)){ btn.disabled = false; return; }
   closeShareLevelModal();
-  showToast('רמת השיתוף עודכנה: ' + SHARE_LEVEL_TEXT[picked].label);
   if (onDone) await onDone();
 }
 
@@ -26684,7 +26669,7 @@ function renderShareLevelNotice(kind, rows){
     : '';
   const ask = kind === 'client'
     ? 'כל הלקוחות נמצאים עכשיו בשיתוף רשת, כדי שמפרסמים ממשרדים אחרים ישמעו שיש לכם קונה לנכס שלהם. עברו על הלקוחות שלכם: לקוח/ה שרוצה לעבוד רק דרך המשרד - שיתוף משרדי; לקוח/ה רגיש/ה - פרטי. השינוי בעריכת הלקוח/ה, בתגית הרמה בכרטיס, או בבקשה לגבריאלה בוואטסאפ.'
-    : 'נכס שתרצו להשאיר ללקוחות שלכם בלבד - פרטי; נכס שתרצו להפיץ - שיתוף רשת. השינוי באריח "שיתוף" בכרטיס הנכס, או בבקשה לגבריאלה בוואטסאפ.';
+    : 'נכס שתרצו להשאיר ללקוחות שלכם בלבד - פרטי; נכס שתרצו להפיץ - שיתוף רשת. השינוי ב"מי רואה את הנכס" בכרטיס הנכס, תחת "שת״פ וצוות", או בבקשה לגבריאלה בוואטסאפ.';
   el.innerHTML = `<b>חדש: רמות שיתוף, וסיכום התאמות שלוש פעמים ביום</b>
     <ul>
       <li>התראות על התאמות בין נכסים ללקוחות מגיעות מעכשיו כ<b>סיכום שלוש פעמים ביום - ב-8:30, ב-12:07 וב-16:07</b> - במקום התראה על כל התאמה. בשעות ובימים השקטים שלך הסיכום מחכה. ההתאמות עצמן ממשיכות להופיע מיד בכרטיסים וב"התראות התאמה".</li>
@@ -27772,7 +27757,7 @@ function buildClientCard(c){
   const manage = el.querySelector('.cc-manage');
   const panel = el.querySelector('.match-panel');
   el.querySelector('.share-level-pill')?.addEventListener('click', () =>
-    openShareLevelModal('client', c, c.full_name, () => loadClients()));
+    openShareLevelModal(c, c.full_name, () => loadClients()));
 
   // ההתאמה המובילה - מיד עם פתיחת הכרטיס, מעל הסרגל
   const peek = owner ? null : clientMatchPeek(c, () => el.querySelector('.match-cta'));

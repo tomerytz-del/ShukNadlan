@@ -84,7 +84,7 @@
 | --- | --- | --- |
 | `open_lead` | `openLeadFromParam(ref)` | agent |
 | `open_leads_unanswered` | "הלידים שלי" | agent |
-| `open_property` / `promote_property` | `openPropertyFromParam(ref)`. ‏`promote_property` פותח גם את קבוצת הקידום בכרטיס (`setPropGroupOpen`) | agent |
+| `open_property` / `promote_property` | `openPropertyFromParam(ref)`. ‏`promote_property` פותח גם את קבוצת הקידום בכרטיס (`propGroupOpen`, בלי לשמור) | agent |
 | `open_agreement` | `openAgreementFromParam(ref)` | agent |
 | `new_agreement` | `openAgreementWizard()` | agent |
 | `open_agenda` | `agendaFocus(ref)`, או היומן | כולם |

@@ -209,9 +209,7 @@ function propertySendUrl(p, source){
 function propertySendHead(p){
   const rooms = Number(p.rooms) > 0 ? ' ' + plural(Number(p.rooms), 'חדר אחד', 'חדרים') : '';
   const where = [...new Set([p.sales_area, p.city].map(v => String(v || '').trim()).filter(Boolean))].join(', ');
-  const note = propPriceUnitNote(p);
-  const price = propPriceMissingHtml(p) ? '' : shekel(p.price) + (note ? ' ' + note : '')
-    + (p.category === 'commercial' && p.price_includes_vat !== true ? ' + מע״מ' : '');
+  const price = propPriceMissingHtml(p) ? '' : `${shekel(p.price)} ${propPriceNote(p)}`.trim();
   return [(p.property_type || 'נכס') + rooms + (p.deal_type === 'rent' ? ' להשכרה' : ' למכירה'), where, price]
     .filter(Boolean).join(' · ');
 }
@@ -275,8 +273,9 @@ function openPropertySend(p, matched){
 async function propertySendPhones(p, clients, dlg){
   const { data, error } = await sb.from('agent_clients').select('id, phone').in('id', clients.map(c => c.id));
   const phones = Object.fromEntries((data || []).map(r => [r.id, r.phone]));
-  clients.forEach(c => {
-    const slot = [...dlg.querySelectorAll('.ps-client')].find(n => n.dataset.client === String(c.id))?.querySelector('.ps-go');
+  const slots = dlg.querySelectorAll('.ps-go');   // באותו סדר של clients
+  clients.forEach((c, i) => {
+    const slot = slots[i];
     const wa = waLink(phones[c.id]);
     if (!slot) return;
     slot.innerHTML = wa

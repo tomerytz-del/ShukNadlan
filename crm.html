@@ -2283,7 +2283,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     outline:2px solid var(--navy,var(--teal));outline-offset:2px}
 
   /* ---------- קבוצות הפעולות (mountPropGroups ב-crm.js) ----------
-     בכרטיס צר: אקורדיון במסגרת אחת. בכרטיס רחב (860c, ‏PROP_GROUPS_WIDE):
+     בכרטיס צר: אקורדיון במסגרת אחת. בכרטיס רחב (860c):
      כל הקבוצות פתוחות בשתי עמודות, והכותרת אינה לחיצה. */
   .pc-groups{border:1px solid var(--edge,var(--line));border-radius:16px;background:var(--surface,#fff);overflow:hidden}
   .pc-group + .pc-group{border-top:1px solid var(--edge,var(--line))}
@@ -2362,19 +2362,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* ==========================================================================
      כרטיס נכס פתוח: כותרת גדולה, ושתי עמודות ברגע שיש רוחב
      --------------------------------------------------------------------------
-     הכרטיס הפתוח היה טור אחד ארוך — כותרת, תגיות, בלוק סטטוס בן שלוש
-     שורות, שתים־עשרה פעולות, בלוק כלים ועוד שורה של שלוש. במחשב זה היה
-     חצי מסך של כרטיס אחד שרובו אוויר בצדדים, ובטלפון מסך וחצי של גלילה
-     לפני הנכס הבא ברשימה.
-
-     שתי החלטות מקצרות אותו, ושתיהן נשענות על אותו עיקרון — לנצל את
-     הרוחב שכבר יש במקום להוסיף גובה:
-
-       1. בלוק הסטטוס ירד לשבב בשורת הכותרת (ראו `.psp-toggle`), כלומר
-          לאפס גובה, ושתי הפעולות הרחבות שהיו מתחת לרשת הפכו לאריחים
-          בתוכה.
-       2. מרגע שיש רוחב, המידע (`.pc-col-main`) והפעולות (`.pc-col-side`)
-          עומדים זה לצד זה במקום זה מתחת לזה.
+     בטלפון טור אחד: הנכס ומה שעושים כל יום (`.pc-col-main`), ואחריו
+     הקבוצות (`.pc-col-side`). מ-640c הם זה לצד זה, ומ-860c הקבוצות פתוחות.
 
      **למה `@container` ולא `@media`:** אותו כרטיס בדיוק מוצג גם ברוחב
      מלא של דסקטופ וגם בתוך אקורדיון צר, ורוחב החלון אינו יודע להבחין
@@ -2382,23 +2371,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      שנפתח. דפדפן בלי `@container` פשוט נשאר בטור אחד — כלומר במצב
      הקודם, שהוא תקין ולא שבור.
 
-     הגדלים: 520c היא נקודה שבה טלפון לרוחב וטאבלט קטן כבר מחזיקים ארבע
-     עמודות פעולות, ו-640c היא הרוחב שבו שתי עמודות של כ-310px עדיין
-     קוראות תוויות שלמות. מתחת לזה הפיצול רק היה שובר כל תווית לשתי
-     שורות, כלומר מחזיר את הגובה שחסכנו.
+     הגדלים: 520c - "דף הנכס" ליד כפתור השליחה; 640c - הרוחב שבו שתי עמודות
+     של כ-310px עדיין קוראות תוויות שלמות.
      ========================================================================== */
   .prop-tab-panel{container-type:inline-size;container-name:proptab}
-  /* הרווח בין העמודות מגיע מ-column-gap כשיש פיצול, ומקו המקטע המקווקו
-     של `.pc-quick-head` כשאין — ולכן gap אחיד של הכרטיס היה נספר פעמיים */
   .prop-card{gap:0;padding:11px 12px}
   .prop-card .pc-col-main{display:flex;flex-direction:column;gap:6px;min-width:0}
   .prop-card .pc-col-side{min-width:0;margin-top:9px}
   .prop-card .card-tags{margin-top:0;gap:4px}
-  /* ---------- שורת העובדות: תגיות ובעלים ----------
-     בטלפון הן שתי שורות, זו מתחת לזו, כפי שהיו. במחשב הן שורה אחת -
-     וזה אפשרי רק כי השורה פורשת על **רוחב הכרטיס כולו** ולא יושבת
-     בעמודת המידע: שם רוחבה 330px, ושורת הבעלים לבדה צריכה 290px, כלומר
-     אפילו תגית אחת לא הייתה נכנסת לצידה. ברוחב מלא נשאר מקום לחמש. */
   .prop-card .pc-facts{display:flex;flex-direction:column;gap:6px;min-width:0;margin-top:6px}
   /* ‏"+N" — התגיות שלא נכנסו לשתי השורות הראשונות. ראו clampCardTags
      ב-assets/crm.js: שם המדידה, וכאן רק המראה. ‏`<button>` ולא `<span>`
@@ -2417,7 +2397,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      וואטסאפ למי שלא. */
   .pc-owner{display:flex;flex-wrap:wrap;align-items:center;gap:6px;
     font-size:.74rem;color:var(--txt-soft,var(--ink-soft))}
-  .pc-owner-lbl{font-weight:600}
   /* יעד הפרסום: שורה בקבוצת הקידום, באותה צורה של ‎.pc-row‎ */
   .pc-dest{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:7px 10px;border-radius:12px;
     background:var(--surface,#fff);font-size:.9rem;font-weight:600;color:var(--txt,var(--ink))}
@@ -2433,7 +2412,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      בשורה עברית, וספרות ברוחב אחיד נקראות בקבוצות. */
   .pc-owner-act bdi{direction:ltr;font-variant-numeric:tabular-nums;letter-spacing:.01em}
   .pc-owner-act .pc-ico{width:17px;height:17px;color:inherit}
-  .pc-owner-lbl{flex:1 1 auto;font-size:.85rem}
+  .pc-owner-lbl{flex:1 1 auto;font-size:.85rem;font-weight:600}
   .pc-call-lbl{display:none}
   .pc-owner-lbl b{color:var(--txt,var(--ink));font-weight:700}
   .pc-owner-act:hover{border-color:currentColor;box-shadow:0 2px 8px rgba(15,52,53,.1)}
@@ -2461,7 +2440,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     /* ‏‎.prop-card‎ בסלקטור: הכללים הבסיסיים של שניהם יושבים בהמשך הקובץ */
     .prop-card .pc-hero-link{pointer-events:auto;cursor:pointer}
     .prop-card .pc-hero-eye{display:flex}
-    .pc-tile.pc-fair-on .pc-label{font-size:.66rem}
   }
   @media(prefers-reduced-motion:reduce){.pc-owner-act{transition:none}}
   @container proptab (min-width:520px){
@@ -2475,12 +2453,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     .pc-owner-lbl{flex-basis:100%}
     .pc-owner-act{flex:1 1 auto;padding:3px 9px}
   }
-  /* כרטיס רחב (PROP_GROUPS_WIDE ב-crm.js - אותו מספר): הקבוצות פתוחות
+  /* כרטיס רחב: ‎--pc-wide‎ הוא מה ש-mountPropGroups קורא כדי לפתוח את כולן. הקבוצות פתוחות
      ככרטיסיות בשתי עמודות. ‏columns ולא grid, כי הגבהים שונים מאוד
      (שלוש שורות מול שבע) ורשת הייתה משאירה חורים. */
   @container proptab (min-width:860px){
     .prop-card{grid-template-columns:minmax(300px,.62fr) minmax(0,1.38fr)}
-    .pc-groups{border:0;border-radius:0;background:none;overflow:visible;columns:2;column-gap:12px}
+    .pc-groups{--pc-wide:1;border:0;border-radius:0;background:none;overflow:visible;columns:2;column-gap:12px}
     .pc-group,.pc-group + .pc-group{break-inside:avoid;margin-bottom:12px;border:1px solid var(--edge,var(--line));border-radius:16px;
       background:var(--navy-tint,#eef3f9)}
     .pc-group-head{cursor:default;min-height:50px}
@@ -2511,8 +2489,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pc-hero-media{position:relative;flex:none;line-height:0}
   /* בטלפון התמונה היא הקישור לדף הנכס (נכס פעיל בלבד, ראו pageHref ב-crm.js),
      והעין בפינה העליונה היא מה שאומר "לחיץ" - אין ריחוף שיגלה את זה.
-     **במחשב לא:** הקישור כבוי (‏pointer-events), העין מוסתרת ואריח "דף נכס"
-     נשאר. ההחלפה כולה בתוך ה-@container של הטלפון שלמטה. */
+     **במחשב לא:** הקישור כבוי (‏pointer-events), העין מוסתרת, והכפתור
+     "דף הנכס" במקומה. ההחלפה כולה בתוך ה-@container של הטלפון שלמטה. */
   .pc-hero-link{display:block;position:relative;border-radius:var(--r-xs,12px);color:inherit;text-decoration:none;
     pointer-events:none;cursor:default}
   .pc-hero-link:focus-visible{outline:2px solid var(--navy,var(--teal));outline-offset:2px}
@@ -13514,7 +13492,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   </div>
 </div>
 
-<!-- רמת השיתוף של נכס או של לקוח/ה. התוכן נבנה ב-openShareLevelModal() ב-assets/crm.js -->
+<!-- רמת השיתוף של לקוח/ה. התוכן נבנה ב-openShareLevelModal() ב-assets/crm.js -->
 <div class="pm-overlay" id="shareLevelModal" role="dialog" aria-modal="true" aria-labelledby="shareLevelTitle" style="display:none">
   <div class="pm-card">
     <div class="pm-title" id="shareLevelTitle">רמת שיתוף</div>
