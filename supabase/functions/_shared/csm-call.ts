@@ -9,6 +9,7 @@
 // מה יוצא החוצה: ההקלטה ל-Whisper (OpenAI), והתמלול עם כרטיס הסוכן/ת (שם,
 // משרד, שלב ושימוש - בלי טלפון ומייל) ל-Claude. docs/csm-adoption.md.
 // ============================================================================
+import { isTranscriptLoop } from "./whisper-read.ts";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { transcribe, WHISPER_DOMAIN, WHISPER_MAX_BYTES } from "./whisper.ts";
 import { CSM_ANALYSIS_MODEL, toolCall } from "./csm-model.ts";
@@ -56,6 +57,7 @@ export async function processCsmCall(service: SupabaseClient, callId: string): P
 
   // תמלול שנשמר בניסיון קודם משמש שוב: "לנסות שוב" אחרי כשל בסיכום לא מתמלל (ולא משלם) פעם שנייה
   let transcript = String(call.transcript || "").trim();
+  if (isTranscriptLoop(transcript)) transcript = ""; // תמלול פגום (הפרומפט בלולאה) - מתמללים מחדש
   if (!transcript) {
     // 1. ההקלטה
     const { data: blob, error: dlErr } = await service.storage.from("csm-calls").download(call.audio_path);

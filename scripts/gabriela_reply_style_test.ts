@@ -27,6 +27,7 @@ import {
 import {
   detailAfterRetry,
   extFromAudioMime,
+  isTranscriptLoop,
   readWhisperBody,
   shouldRetryBare,
   VOICE_NOTE_EMPTY_REPLY,
@@ -56,6 +57,12 @@ const aviramHistory: HistoryMsg[] = [
   { role: "assistant", content: "שייכתי את הפגישה לאבירם כהן." },
 ];
 const settled = settledFromHistory(aviramHistory);
+// ‏Whisper החזיר קטע מהפרומפט בלולאה במקום שיחה של שתי דקות
+const loop = Array(9).fill("שיחת הדרכה על מערכת שוק נדל״ן").join(" ");
+const loopRead = readWhisperBody({ text: loop, duration: 130, segments: [{ no_speech_prob: 0.95 }] }, "מילים. שיחת הדרכה על מערכת שוק נדל״ן: גבריאלה.");
+check("תמלול בלולאה נזרק ומנוסה בלי פרומפט", isTranscriptLoop(loop) && !loopRead.text && shouldRetryBare(loopRead, true), loopRead);
+check("לולאה גם בניסיון השני אינה תמלול", !readWhisperBody({ text: loop, duration: 130 }, "").text);
+check("דיבור רגיל עם חזרות אינו לולאה", !isTranscriptLoop("כן כן כן כן כן כן כן כן כן כן") && !isTranscriptLoop("הלו? הלו? היי מה נשמע, מדברת משוק הנדל״ן, מה נשמע, הלו? כן כן בסדר"));
 check("אבירם נענה", settled.some((s) => s.q.includes("אבירם כהן") && s.a.includes("הכוונה לאבירם כהן")));
 check("כן הוא תשובה", isClearAnswer("כן") && isClearAnswer("כן."));
 check("בקשה חדשה אינה תשובה", !isClearAnswer("תתקני, הפגישה עם עליזה היא היום בקפה קפה"));
