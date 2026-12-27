@@ -593,7 +593,8 @@ const clientFields = {
     description:
       "הערות חופשיות. מאפיין שנאמר כאן נשמר כדירוג, לא כתנאי, " +
       "אלא אם נשלח גם ב-required_features אחרי שהסוכן/ת אישר/ה שהוא חובה. " +
-      "אין תנאי \"או\": \"חניה או מחסן\" נכתב כאן, ושניהם נשמרים כהעדפה שמעלה בדירוג.",
+      "אין תנאי \"או\": \"חניה או מחסן\" נכתב כאן, ושניהם נשמרים כהעדפה שמעלה בדירוג. " +
+      "אזור בעיר (\"מרכז העיר\") אינו הערה: הוא ב-neighborhood, אחרת הוא לא מסנן כלום.",
   },
   client_kind: {
     type: "string",
@@ -634,7 +635,7 @@ const clientFields = {
   neighborhood: {
     type: "string",
     description:
-      "שכונה. לא נשמרת כטקסט: הופכת ל-neighborhood_id. מחפשים אותה בכל הערים, לא רק בראשונה. " +
+      "שכונה או אזור בעיר, גם \"מרכז העיר\", \"דרום העיר\" ו\"מזרח העיר\". לא נשמרת כטקסט: הופכת ל-neighborhood_id. מחפשים אותה בכל הערים, לא רק בראשונה. " +
       "מחרוזת ריקה מוחקת. שינוי ערים מוחק שכונה שכבר לא שייכת לאף עיר. " +
       "היא מסננת רק נכסים בעיר שלה, ולא מסתירה עיר אחרת. " +
       "השם שנשמר חוזר ב-needs (\"שכונה: ...\"), לא רק העיר.",
@@ -8394,7 +8395,8 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
   const summary = card || client;
   // ההתאמות חוזרות בלי יחידת המחיר: סכום נמוך עלול להיות למ״ר, ואז הכרטיס בלי מחיר
   const total = client.deal_type === "rent" ? 1000 : 100_000;
-  ctx.screen?.push(...[...(data || []), ...marketMatches].map((m) =>
+  // בשיחה החיה כל ההתאמות עולות למסך, ולא רק מה שנשלח למודל: היא אומרת "27", והיו שם 15 (27.12.2026)
+  ctx.screen?.push(...[...((allRows || []) as Array<Record<string, unknown>>), ...marketMatches].map((m) =>
     propertyCard({ ...m, price_unit: Number(m.price) >= total && priceUnitLabel(client.deal_type, null), address: [m.street, m.house_number].filter(Boolean).join(" ") || m.address }, DEMAND_SITE_BASE)));
   return {
     ok: true,
@@ -8402,6 +8404,8 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
     client_name: client.full_name,
     ...savedCard(summary),
     ...matchCounts(cut, "client_matches"),
+    // כולן כבר על המסך: אין "מוצגות 5" ואין מה להציע להציג עוד
+    ...(ctx.screen && cut.total ? { more_note: `לומר ${cut.total}${cut.capped ? " ומעלה" : ""} מהמאגר${marketMatches.length || boards.board_status === "matches" ? ", ובנפרד שיש גם נכסים של משרדים אחרים או מודעות מהלוחות, לפי מה שחזר" : ""}. הכול כבר על המסך.` } : {}),
     required_features: required.length ? featureNames(required) : undefined,
     waived_features: waive.length ? featureNames(waive) : undefined,
     showcase: showcase

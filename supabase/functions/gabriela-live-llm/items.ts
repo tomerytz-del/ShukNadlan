@@ -56,12 +56,13 @@ const countsIn = (s: string) => [...s.matchAll(COUNTED)].map((m) => Number(m[1])
 /**
  * "שלוש מודעות מיד 2" העלו 16 כרטיסים (24.12.2026): רק כמה שביקשו או כמה שהיא אמרה, ורק מהסוג
  * שהוזכר אם יש בו מספיק. שני מספרים בתשובה ("שלוש שלך ושתיים מיד 2") - לא נוגעים.
+ * "מצאתי 27" הוא הסך הכול ולא בחירה: חיתוך לפיו היה מוריד מהמסך את המודעות מיד 2.
  */
 export function asManyAsSaid(shown: readonly LiveItem[], userText: string, answer: string): LiveItem[] {
   const items = spokenFirst(shown, answer);
   const asked = countsIn(userText), told = countsIn(answer);
   const n = asked.length === 1 ? asked[0] : told[0];
-  if (!n || told.length > 1) return items;
+  if (!n || told.length > 1 || (!asked.length && n > 10)) return items;
   const spoken = spokenItems(items, answer);
   const kind = items.filter((i) => spoken.some((s) => s.label === i.label));
   return (kind.length >= n ? kind : items).slice(0, Math.max(n, spoken.length));
