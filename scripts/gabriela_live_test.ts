@@ -72,7 +72,7 @@ for (const t of LIVE_WRITES) {
   eq(`${t} אינו רץ ישר`, savesSomething(t, { level: "office", action: "enable" }), true);
   if (!/^(update_profile|whatsapp_alerts|voice_replies|set_address_gender|ask_mentor|request_review|discard_pending_images)$/.test(t)) eq(`${t} מרענן רשימה`, !!changedList(t), true);
 }
-for (const t of ["create_property_video", "cancel_agreement", "reissue_agreement", "invite_team_member", "manage_images", "login_email_change_request"]) {
+for (const t of ["create_property_video", "cancel_agreement", "reissue_agreement", "invite_team_member", "manage_images", "login_email_change_request", "phone_change_request"]) {
   eq(`${t} חסום בקול`, LIVE_WRITES.has(t) || LIVE_READS.includes(t), false);
 }
 for (const t of ["כן", "כן, תשמרי", "אוקיי מעולה", "יאללה", "כן, תקבעי את הפגישה", "או קיי", "אין בעיה, תפרסמי", "כן, תקפיצי", "חיובי.", "כן, כן, כן, אני מאשר.", "כן, תצרפי את התמונות"]) eq(`אישור: ${t}`, isAssent(t), true);
