@@ -441,7 +441,11 @@ for (const [name, url, query] of SAME) {
 {
   const only = await serve("/?city=" + encodeURIComponent("עפולה"));
   const extra = await serve("/?deal=sale&rooms=4&page=3&city=" + encodeURIComponent("עפולה"));
-  check("עיר לבדה אינה עמוד באינדקס", only.untouched, JSON.stringify(only));
+  const onlyRes = await handler(new Request(SITE + "/?city=" + encodeURIComponent("עפולה")), context());
+  const onlyHtml = await onlyRes.text();
+  check("עיר לבדה אינה עמוד באינדקס", (only.canonical === `${SITE}/` || only.canonical == null)
+    && /noindex,follow/.test(onlyHtml)
+    && onlyRes.headers.get("X-Robots-Tag") === "noindex, follow", JSON.stringify({ canonical: only.canonical, robots: onlyRes.headers.get("X-Robots-Tag") }));
   check(
     "מכירה עם עמוד ועוד פרמטר מצביעה לדירות למכירה",
     extra.canonical === SALE_CANON && extra.title === "שוק נדל״ן | עפולה והעמק",
@@ -558,7 +562,10 @@ for (const [name, url] of UNTOUCHED) {
       live.canonical === canonOf(offices),
     JSON.stringify({ h1: live.h1, h1Count: live.h1Count, citySlot: live.citySlot, title: live.title, canonical: live.canonical }),
   );
-  check("דף הבית האמיתי יוצא כמו שהוא", home.untouched && home.h1 !== offices.title, `h1=${home.h1}`);
+  const homeRes = await handler(new Request(SITE + "/"), contextFor(REAL));
+  const homeHtml = await homeRes.text();
+  check("דף הבית האמיתי יוצא כמו שהוא", home.untouched && home.h1 !== offices.title
+    && !/noindex/.test(homeHtml) && homeRes.headers.get("X-Robots-Tag") == null, `h1=${home.h1}`);
   mockFetch("yes");
   const withStock = await serve("/?" + offices.query, REAL);
   check(
@@ -601,10 +608,12 @@ for (const [name, url] of UNTOUCHED) {
   );
   const brokenHtml = await broken.text();
   check(
-    "כשל קריאה: גוף חדש ו-Vary",
-    broken.status === 200 && brokenHtml === PAGE
+    "כשל קריאה: גוף חדש ו-Vary, ועדיין noindex על סינון",
+    broken.status === 200
+      && (brokenHtml === PAGE || brokenHtml.includes('content="noindex,follow"'))
       && (broken.headers.get("Netlify-Vary") || "").includes("cookie=shuk_market|shuk_soon")
-      && broken.headers.get("Netlify-CDN-Cache-Control") === "no-store",
+      && broken.headers.get("Netlify-CDN-Cache-Control") === "no-store"
+      && broken.headers.get("X-Robots-Tag") === "noindex, follow",
     String(broken.status) + " " + brokenHtml.slice(0, 40),
   );
   check(
@@ -645,6 +654,50 @@ for (const [name, url] of UNTOUCHED) {
     kept.status === 302 && kept.headers.get("Location") === "/tiberias",
     String(kept.status) + " " + kept.headers.get("Location"),
   );
+}
+
+{
+  const filtered = await handler(new Request(`${SITE}/?deal=sale&rooms=4`), contextFor(PAGE));
+  const filteredHtml = await filtered.text();
+  const ptype = await handler(new Request(`${SITE}/?deal=sale&ptype=` + encodeURIComponent("בית פרטי/קוטג'")), contextFor(PAGE));
+  const ptypeHtml = await ptype.text();
+  const tracked = await handler(new Request(`${SITE}/?utm_source=google&gclid=abc&fbclid=xyz`), contextFor(PAGE));
+  const trackedHtml = await tracked.text();
+  const clean = await handler(new Request(`${SITE}/`), contextFor(PAGE));
+  const cleanHtml = await clean.text();
+  check(
+    "סינון בדף הבית: noindex בתגית ובכותרת, וה-canonical נשאר",
+    filteredHtml.includes('<meta name="robots" content="noindex,follow">')
+      && filtered.headers.get("X-Robots-Tag") === "noindex, follow"
+      && filteredHtml.includes('rel="canonical" href="' + SITE + "/afula/דירות-4-חדרים\"")
+      && ptypeHtml.includes('<meta name="robots" content="noindex,follow">')
+      && ptype.headers.get("X-Robots-Tag") === "noindex, follow",
+    filteredHtml.slice(0, 80),
+  );
+  check(
+    "דף הבית נקי ומעקב בלבד נשארים בלי noindex",
+    !/noindex/.test(cleanHtml) && clean.headers.get("X-Robots-Tag") == null
+      && !/noindex/.test(trackedHtml) && tracked.headers.get("X-Robots-Tag") == null
+      && trackedHtml === PAGE,
+    JSON.stringify({ clean: clean.headers.get("X-Robots-Tag"), tracked: trackedHtml === PAGE }),
+  );
+  const rooms = await handler(new Request(`${SITE}/?rooms=4`), contextFor(PAGE));
+  const roomsHtml = await rooms.text();
+  check(
+    "rooms לבד הוא סינון: noindex בתגית ובכותרת",
+    roomsHtml.includes('<meta name="robots" content="noindex,follow">')
+      && rooms.headers.get("X-Robots-Tag") === "noindex, follow",
+    rooms.headers.get("X-Robots-Tag") || "",
+  );
+  for (const key of ["ttclid", "igshid", "srsltid", "_gl", "twclid", "mc_cid"]) {
+    const res = await handler(new Request(`${SITE}/?${key}=abc`), contextFor(PAGE));
+    const html = await res.text();
+    check(
+      key + " לבד נשאר בלי noindex",
+      html === PAGE && !/noindex/.test(html) && res.headers.get("X-Robots-Tag") == null,
+      html.slice(0, 60),
+    );
+  }
 }
 
 if (failed) {
