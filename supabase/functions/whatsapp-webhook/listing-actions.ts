@@ -31,6 +31,7 @@ export const REISSUE_BUTTON_TTL_MS = 6 * 60 * 60 * 1000;
 export const REISSUE_OVERRIDE_KEYS = [
   "commission_pct", "commission_amount", "commission_basis",
   "exclusive_from", "exclusive_until", "notes", "client_email", "in_person_only",
+  "verification",
 ] as const;
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -595,6 +596,28 @@ export interface ReissueSource {
   exclusive_from?: string | null;
   exclusive_until?: string | null;
   notes?: string | null;
+  require_otp?: boolean | null;
+  created_at?: string | null;
+}
+
+/** מיום זה כל טופס נוצר עם אימות, ולכן `require_otp = false` הוא ויתור של הסוכן/ת. */
+const OTP_ALL_FORMS_SINCE = "2026-11-29";
+
+/**
+ * האימות בהסכם שמוחלף נשמר בחדש, ובקשה מפורשת גוברת. ויתור מפורש אושר בכפתור,
+ * עם האזהרה מעליו (`askReissueConfirm`). הסכם בלי אימות מלפני
+ * הכלל לא אושר בידי אף אחד, ולכן הוא חוזר להגדרה של הסוכן/ת.
+ */
+function reissueVerification(
+  row: ReissueSource,
+  override: unknown,
+): { verification?: "required" | "none"; verification_confirmed?: true } {
+  if (override === "none") return { verification: "none", verification_confirmed: true };
+  if (override === "required" || row.require_otp === true) return { verification: "required" };
+  if (row.require_otp === false && String(row.created_at || "") >= OTP_ALL_FORMS_SINCE) {
+    return { verification: "none", verification_confirmed: true };
+  }
+  return {};
 }
 
 export interface ReissueSigner {
@@ -652,6 +675,7 @@ export function reissuePrepareInput(
     notes: overrides.notes ?? row.notes ?? undefined,
     client_email: overrides.client_email || undefined,
     in_person_only: overrides.in_person_only === true ? true : undefined,
+    ...reissueVerification(row, overrides.verification),
     extra_signers: extras.length ? extras : undefined,
     also_client_ids: also.length ? also : undefined,
     force_new: true,

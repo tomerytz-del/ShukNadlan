@@ -63,10 +63,12 @@ import {
   reissueBlockedKind,
   reissueClickDecision,
   reissueDecisionText,
+  REISSUE_OVERRIDE_KEYS,
   reissueOverridePayload,
   reissuePrepareInput,
   type PendingActionRow,
 } from "../supabase/functions/whatsapp-webhook/listing-actions.ts";
+import { consentInputFor, insertPayload, otpChoice, SKIP_OTP_WARNING, skipOtpWarned } from "../supabase/functions/_shared/agreement-build.ts";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail?: unknown) {
@@ -474,6 +476,49 @@ check("דגל 0 לא כותב שאלת פרסום",
   nudgeSql.includes("gabriela_ask_before_publish'), 0) = 0")
   && nudgeSql.includes("gabriela_publish_ask_since")
   && nudgeSql.includes("a.asked_at >= v_since"));
+
+// ---- עם אימות לקוח או בלי (‏prepare_agreement.verification)
+const otp = (v: unknown, c: unknown, d: boolean) =>
+  ({ required: "עם", none: "בלי", confirm: "אישור" })[otpChoice(v, c, d)];
+check("ברירת המחדל - עם אימות", otp(undefined, undefined, false) === "עם");
+check("בלי קוד חד-פעמי עוצר לאישור", otp("none", undefined, false) === "אישור");
+check("אחרי אישור - בלי אימות", otp("none", true, false) === "בלי");
+check("אישור בלי בקשה אינו ויתור", otp(undefined, true, false) === "עם");
+check("ערך לא מוכר - עם אימות", otp("off", true, false) === "עם");
+check("העדפה קבועה - בלי אימות ובלי שאלה", otp(undefined, undefined, true) === "בלי" && otp("none", undefined, true) === "בלי");
+check("בקשה לאימות גוברת על ההעדפה", otp("required", undefined, true) === "עם");
+const otpBuild = {
+  kind: "exclusive_sell", agentId: "a", agencyId: "g",
+  agent: { name: "א", id_number: null, license_number: null, phone: null, agency_name: null, agency_address: null },
+  signers: [], properties: [], commission: {},
+};
+const consentOff = consentInputFor({ ...otpBuild, requireOtp: false });
+check("הסכם בלי ההגדרה - עם אימות", insertPayload(otpBuild).require_otp === true);
+check(
+  "בבלעדיות גם טופס ההסכמה יוצא בלי אימות",
+  insertPayload({ ...otpBuild, requireOtp: false }).require_otp === false &&
+    !!consentOff && insertPayload(consentOff).require_otp === false,
+);
+const otpSource = { kind: "sell", client_ids: ["c1"], property_ids: ["p1"] };
+// מה יוצא בפועל בהנפקה מחדש: דרך otpChoice, עם ההעדפה הקבועה ובלעדיה
+const reissued = (on: boolean, at: string, pref: boolean, over: Record<string, unknown> = {}) => {
+  const r = reissuePrepareInput({ ...otpSource, require_otp: on, created_at: at }, [], over) as Record<string, unknown>;
+  return otp(r.verification, r.verification_confirmed, pref);
+};
+check("הנפקה מחדש שומרת על בלי אימות", reissued(false, "2026-12-20T10:00:00Z", false) === "בלי");
+check("הנפקה מחדש שומרת על אימות גם מול ההעדפה", reissued(true, "2026-12-20T10:00:00Z", true) === "עם");
+check("הסכם ישן שנוצר בלי אימות כברירת מחדל חוזר לאימות", reissued(false, "2026-10-20T10:00:00Z", false) === "עם");
+check("הפעם עם אימות גובר", reissued(false, "2026-12-20T10:00:00Z", true, { verification: "required" }) === "עם");
+check("הפעם בלי אימות גובר (אושר בכפתור)", reissued(true, "2026-12-20T10:00:00Z", false, { verification: "none" }) === "בלי");
+const said = (role: string, content: string) => [{ role, content }];
+check("האזהרה נאמרה", skipOtpWarned(said("assistant", SKIP_OTP_WARNING + " להוציא בכל זאת?")));
+check("שיחה בלי האזהרה אינה אישור", !skipOtpWarned(said("assistant", "ההסכם מוכן")) && !skipOtpWarned([]) && !skipOtpWarned(undefined));
+check("אזהרה של הסכם קודם אינה אישור לבא", !skipOtpWarned([
+  ...said("assistant", SKIP_OTP_WARNING), ...said("user", "כן"),
+  ...said("assistant", "ההסכם יצא בלי אימות"), ...said("user", "עוד אחד בלי קוד, בטוח"),
+]));
+check("הסוכן/ת לא מאשר/ת בשם האזהרה", !skipOtpWarned(said("user", SKIP_OTP_WARNING)));
+check("verification נשמר בבקשת ההנפקה", (REISSUE_OVERRIDE_KEYS as readonly string[]).includes("verification"));
 
 if (failed) {
   console.error(`נכשלו ${failed}`);
