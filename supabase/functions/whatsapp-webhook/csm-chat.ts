@@ -40,7 +40,7 @@ const MAX_TOOL_ITERATIONS = 8;
 const MAX_TOKENS = 10000;
 const HISTORY_KEEP = 16;
 
-export type CsmStaff = { id: string; display_name: string | null };
+export type CsmStaff = { id: string; user_id: string | null; display_name: string | null };
 type Msg = { role: "user" | "assistant"; content: string };
 
 /* קבוע לגמרי - בלי שם, תאריך או מזהה - כדי שיישמר במטמון. מה שמשתנה יושב

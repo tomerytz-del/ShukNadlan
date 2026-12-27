@@ -2810,7 +2810,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     const { data: staff } = onPublicNumber
       ? { data: null }
       : await supabase.from("csm_staff")
-        .select("id, display_name").eq("phone_e164", from).eq("active", true).maybeSingle();
+        .select("id, user_id, display_name").eq("phone_e164", from).eq("active", true).maybeSingle();
     if (staff) {
       await handleCsmMessage({
         supabase, msg, staff, openaiKey, downloadMedia,

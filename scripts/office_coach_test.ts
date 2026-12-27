@@ -61,7 +61,7 @@ import {
 import { CSM_KIND_TIPS, callFollowupHint, kindTipLine } from "../supabase/functions/whatsapp-webhook/csm-tips.ts";
 import { CSM_TIP_QUESTION } from "../supabase/functions/_shared/coach/csm-prompt.ts";
 import { CSM_LINKS, csmLinkFor, csmLinkIsPublic, csmOutreachText, ilMobileDigits, waComposeUrl } from "../supabase/functions/whatsapp-webhook/csm-links.ts";
-import { CSM_GREETING, CSM_TOOLS, csmCapabilities, gcalTemplateUrl, ilLocalToIso, isCapabilitiesQuestion, isEmptyPromise } from "../supabase/functions/whatsapp-webhook/csm-tools.ts";
+import { CSM_GREETING, CSM_TOOLS, csmCapabilities, gcalTemplateUrl, ilLocalToIso, isCapabilitiesQuestion, isEmptyPromise, rawNotesOfDay } from "../supabase/functions/whatsapp-webhook/csm-tools.ts";
 import { importReportText, isPhoneList, proseAround, rowsFromGrid, rowsFromScan, rowsFromText, rowsFromVcard, stashTime } from "../supabase/functions/whatsapp-webhook/csm-raw-file.ts";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -666,6 +666,11 @@ for (const kind of ["agent", "team", "office"] as const) {
       rowsFromText("כנס טבריה\n050-1112233\nאבי\n050-2223344\nבני\n050-3334455\nגדי").every((r) => r.name === undefined));
     check("מאגר טלפונים: בקשה בסוף רשימה לא הופכת לשם ולא מבלבלת את הכיוון",
       rowsFromText("אבי\n050-1112233\nדנה\n050-2223344\nרון\n050-3334455\nתוסיפי למאגר מקבוצת טבריה").map((r) => r.name).join() === "אבי,דנה,רון");
+    const dated = "16.12: לא ענה\n02.03: ביקש לחזור\n16.12: מעוניין\n16.12: נשלח קישור";
+    check("סיכום יום: הערה מאותו תאריך בשנה קודמת לא נכנסת",
+      rawNotesOfDay(dated, "2027-12-16T10:00:00Z", "2027-12-16").join() === "מעוניין,נשלח קישור"
+        && rawNotesOfDay(dated, "2027-12-16T10:00:00Z", "2026-12-16").join() === "לא ענה"
+        && rawNotesOfDay("30.12: א\n02.01: ב", "2027-01-02T10:00:00Z", "2026-12-30").join() === "א");
     const five = ["050-1112233", "050-2223344", "050-3334455", "050-4445566", "050-5556677"];
     check("מאגר טלפונים: בקשה אחרת או משפט שחוזר ליד המספרים עוברים למודל",
       !isPhoneList("תוסיפי לכל אלה תזכורת להתקשר מחר: " + five.join(", ")) && !isPhoneList("תסמני שאלה לא רלוונטיים:\n" + five.join("\n"))
@@ -723,6 +728,8 @@ for (const kind of ["agent", "team", "office"] as const) {
     gurl.host === "calendar.google.com" && gurl.searchParams.get("text") === "פגישה עם יוסי"
       && gurl.searchParams.get("dates") === "20261201T080000Z/20261201T084500Z", gurl.toString());
   const toolsSrc = src("whatsapp-webhook/csm-tools.ts");
+  check("סיכום יום: פגישות והערות רק של מי ששואלת, ופגישה מגבריאלה נרשמת על שמה",
+      (toolsSrc.match(/\.eq\("created_by", author\)/g) ?? []).length === 2 && /created_by: staff\.user_id/.test(toolsSrc));
   check("יומן ההטמעה: גבריאלה כותבת ומעדכנת רק פגישות של אשת הצוות שמולה",
     /\.eq\("staff_id", staff\.id\)\.maybeSingle\(\)/.test(toolsSrc) && /staff_id: staff\.id, agent_id/.test(toolsSrc)
       && /p_allow_phone: false/.test(toolsSrc));

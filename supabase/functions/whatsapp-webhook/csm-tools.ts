@@ -541,6 +541,24 @@ export function isCapabilitiesQuestion(text: string): boolean {
 }
 export const CSM_GREETING = /^(היי|הי|הַי|שלום|אהלן|בוקר טוב|צהריים טובים|ערב טוב|hi|hello)[\s!.,?]*$/i;
 
+/** ההערות של יום אחד מתוך הערות המאגר ("16.12: ..."). התגית בלי שנה, ולכן השנה נגזרת לאחור מהקשר האחרון:
+ *  השורות לפי הסדר, וכל קפיצה קדימה בתאריך בהליכה לאחור היא שנה קודמת. */
+export function rawNotesOfDay(notes: unknown, lastContact: unknown, date: string): string[] {
+  if (!lastContact) return [];
+  const last = ilDate(new Date(String(lastContact)).getTime());
+  let year = Number(last.slice(0, 4)), cur = last.slice(5);
+  const out: string[] = [];
+  for (const line of String(notes ?? "").split("\n").reverse()) {
+    const m = line.match(/^(\d{2})\.(\d{2}):\s*(.*)$/);
+    if (!m) continue;
+    const md = `${m[2]}-${m[1]}`;
+    if (md > cur) year--;
+    cur = md;
+    if (`${year}-${md}` === date) out.unshift(m[3].trim());
+  }
+  return out;
+}
+
 /** תשובה שמבטיחה עבודה אחרי שהתור נגמר. שום דבר לא רץ אחרי התשובה, ולכן זו תמיד הבטחה ריקה.
  *  "אחזור אלייך" לבדו לא נבדק: זה נוסח רגיל בהודעה שהיא מבקשת לנסח לסוכן/ת. */
 export function isEmptyPromise(text: string): boolean {
@@ -764,7 +782,7 @@ async function teamAgent(supabase: SupabaseClient, id: unknown): Promise<Row | n
 const localDigits = (e164: unknown) => (e164 ? "0" + String(e164).replace(/^972/, "") : null);
 
 export async function runCsmTool(
-  supabase: SupabaseClient, staff: { id: string; display_name?: string | null }, name: string, input: Record<string, unknown>,
+  supabase: SupabaseClient, staff: { id: string; user_id?: string | null; display_name?: string | null }, name: string, input: Record<string, unknown>,
   askMentor?: (q: unknown) => Promise<unknown>,
   busyCheck?: BusyCheck,
   sendToAgent?: SendToAgent,
@@ -900,16 +918,18 @@ export async function runCsmTool(
     if (!fromIso) return { ok: false, error: "תאריך לא תקין." };
     // חצות הבאה לפי שעון ישראל ולא +24 שעות: יום של מעבר שעון הוא 23 או 25 שעות
     const toIso = ilLocalToIso(ilDate(new Date(fromIso).getTime() + 30 * 3600000), "00:00")!;
-    const noteTag = `${date.slice(8, 10)}.${date.slice(5, 7)}:`; // כך csm_raw_outcome והכרטיס פותחים הערה של יום
+    const noteTag = `${date.slice(8, 10)}.${date.slice(5, 7)}:`; // כך csm_raw_outcome פותחת הערה של יום; השנה ב-rawNotesOfDay
+    // פגישה והערה רשומות על המשתמש/ת (created_by) ולא על csm_staff. בלי משתמש/ת - אין מה לשייך, ולא "של כולן"
+    const author = staff.user_id || staff.id;
     const [calls, raw, sessions, notes, overview] = await Promise.all([
       supabase.from("csm_calls").select("title, agent_id, direction, call_status, voicemail, source, duration_sec, created_at, summary:analysis->>summary")
         .eq("staff_id", staff.id).eq("source", "phone") // הקלטה שהועלתה היום היא לא שיחה מהיום
         .gte("created_at", fromIso).lt("created_at", toIso).order("created_at").limit(300),
-      supabase.from("csm_raw_contacts").select("name, phone_e164, office, city, status, attempts, notes, next_action_at, updated_at", { count: "exact" })
-        .or(`and(last_contact_at.gte.${fromIso},last_contact_at.lt.${toIso}),notes.ilike."*${noteTag}*"`)
+      supabase.from("csm_raw_contacts").select("name, phone_e164, office, city, status, attempts, notes, next_action_at, last_contact_at", { count: "exact" })
+        .or(`and(last_contact_at.gte.${fromIso},last_contact_at.lt.${toIso}),and(last_contact_at.gte.${toIso},notes.ilike."*${noteTag}*")`)
         .order("updated_at", { ascending: false }).limit(150),
-      supabase.from("csm_sessions").select("agent_id, kind, weekly_goal").gte("held_at", fromIso).lt("held_at", toIso).limit(50),
-      supabase.from("csm_agent_notes").select("agent_id, body").gte("created_at", fromIso).lt("created_at", toIso).limit(50),
+      supabase.from("csm_sessions").select("agent_id, kind, weekly_goal").eq("created_by", author).gte("held_at", fromIso).lt("held_at", toIso).limit(50),
+      supabase.from("csm_agent_notes").select("agent_id, body").eq("created_by", author).gte("created_at", fromIso).lt("created_at", toIso).limit(50),
       overviewRows(supabase),
     ]);
     const bad = calls.error || raw.error || sessions.error || notes.error;
@@ -922,15 +942,18 @@ export async function runCsmTool(
       seconds: c.duration_sec ?? null, summary: String(c.summary ?? "").slice(0, 150) || null,
     }));
     const tally = (list: unknown[]) => list.reduce<Record<string, number>>((o, k) => ({ ...o, [String(k)]: (o[String(k)] || 0) + 1 }), {});
-    const rawRows = ((raw.data as Row[] | null) ?? []).map((r) => ({
+    const fetched = ((raw.data as Row[] | null) ?? []).map((r) => ({ r, day: rawNotesOfDay(r.notes, r.last_contact_at, date) }));
+    // הערה מאותו תאריך בשנה אחרת אינה של היום הזה
+    const ofDay = fetched.filter(({ r, day }) => day.length || ilDate(new Date(String(r.last_contact_at)).getTime()) === date);
+    const rawRows = ofDay.map(({ r, day }) => ({
       name: r.name, phone: localDigits(r.phone_e164), office: r.office, city: r.city, status: RAW_STATUS_HE[String(r.status)] || r.status,
       attempts: r.attempts, next: r.next_action_at ? ilWhen(r.next_action_at) : null,
-      today_note: String(r.notes ?? "").split("\n").filter((l) => l.startsWith(noteTag)).map((l) => l.slice(noteTag.length).trim()).join(" | ") || null,
+      today_note: day.join(" | ") || null,
     }));
     return {
       ok: true, date,
       calls_total: callRows.length, calls_by_result: tally(callRows.map((c) => c.result)), calls: callRows,
-      raw_total: raw.count ?? rawRows.length, raw_by_status: tally(rawRows.map((r) => r.status)), raw: rawRows,
+      raw_total: raw.count == null ? rawRows.length : raw.count - (fetched.length - ofDay.length), raw_by_status: tally(rawRows.map((r) => r.status)), raw: rawRows,
       sessions: ((sessions.data as Row[] | null) ?? []).map((x) => ({ agent: names.get(x.agent_id) ?? null, kind: x.kind, weekly_goal: x.weekly_goal })),
       agent_notes: ((notes.data as Row[] | null) ?? []).map((x) => ({ agent: names.get(x.agent_id) ?? null, text: String(x.body).slice(0, 300) })),
       note: "calls הן שיחות מהמספר הווירטואלי בלבד; שיחה מהנייד הפרטי מופיעה רק אם סומנה במאגר (raw). הסטטוס ב-raw הוא הנוכחי, והמאגר משותף לכל הצוות. " +
@@ -1601,6 +1624,7 @@ export async function runCsmTool(
       followup_at: follow,
       notes: input.notes ? String(input.notes).slice(0, 4000) : null,
       dev_notes: input.dev_notes ? String(input.dev_notes).slice(0, 4000) : null,
+      created_by: staff.user_id ?? null,
     });
     if (error) return { ok: false, error: error.message };
     // כמו "שמירת הפגישה" ב-CRM: הצלחה מקדמת ל"עבר/ה הדרכה", רק קדימה; מנשירה - לפיילוט
