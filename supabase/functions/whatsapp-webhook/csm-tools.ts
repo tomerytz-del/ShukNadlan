@@ -11,6 +11,7 @@
 // ============================================================================
 import type Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
+import { stashTime } from "./csm-raw-file.ts";
 import { csmLinkCatalog, csmLinkFor, csmLinkIsPublic, csmOutreachText, ilMobileDigits, waComposeUrl } from "./csm-links.ts";
 
 type Row = Record<string, unknown>;
@@ -436,7 +437,7 @@ export const CSM_TOOLS: Anthropic.Tool[] = [
     name: "csm_raw",
     description:
       "מאגר הטלפונים הגולמי - מספרים שהיא רוצה לפנות אליהם ועוד אינם מתעניינים. action: " +
-      "search (query: שם, טלפון, משרד, עיר או מקור; status לסינון), add (phone, name, office, city, source - מאיפה הגיע המספר, חובה), " +
+      "search (query: שם, טלפון, משרד, עיר, מקור או מילה מההערות; status ו-city לסינון; total הוא המספר המלא גם כשמוחזרות פחות שורות - limit עד 100), add (phone, name, office, city, source - מאיפה הגיע המספר, חובה), " +
       "queue (למי להתקשר עכשיו), outcome (id + outcome: no_answer / busy / callback עם date ו-time / interested / not_relevant / " +
       "wrong_number / do_not_contact; note לא חובה), promote (id - העברה לצנרת כמתעניין/ת), suppress (phone - רשימת \"לא לפנות\"). " +
       "do_not_contact ו-suppress רק כשהיא אמרה במפורש שהאדם ביקש לא לפנות אליו.",
@@ -445,6 +446,7 @@ export const CSM_TOOLS: Anthropic.Tool[] = [
       properties: {
         action: { type: "string", enum: ["search", "add", "queue", "outcome", "promote", "suppress"] },
         query: { type: "string" },
+        limit: { type: "integer", description: "עם search, ברירת מחדל 20" },
         status: { type: "string", enum: ["new", "no_answer", "callback", "not_relevant", "wrong_number", "do_not_contact", "promoted"] },
         id: { type: "string" },
         phone: { type: "string" },
@@ -463,13 +465,21 @@ export const CSM_TOOLS: Anthropic.Tool[] = [
   {
     name: "csm_raw_import_confirm",
     description:
-      "אחרי שהיא שלחה קובץ עם רשימת טלפונים וראתה את הדוח: הכנסה למאגר, והשלמת פרטים חסרים למספרים שכבר בו (התוצאה: added חדשים, updated שהושלמו - לומר לה את שניהם). import_key מההיסטוריה ([... import_key=...]), " +
-      "source - מאיפה הגיעו המספרים (חובה; לשאול אם לא נאמר). רק אחרי \"כן\" מפורש.",
+      "אחרי שהיא שלחה רשימת טלפונים (קובץ, הודעה, צילום מסך או PDF) וראתה את הדוח: הכנסה למאגר, והשלמת פרטים חסרים למספרים שכבר בו (התוצאה: added חדשים, updated שהושלמו - לומר לה את שניהם). import_key מההיסטוריה ([... import_key=...]), " +
+      "source - מאיפה הגיעו המספרים (חובה; לשאול אם לא נאמר). רק אחרי \"כן\" מפורש. all_pending=true במקום import_key - כל הרשימות שמחכות מהשעות האחרונות יחד (כמה צילומי מסך), " +
+      "כשהיא אישרה את כולן. city - רק אם היא אמרה שכל הרשימה מאותה עיר; ממלאת שורות בלי עיר.",
     input_schema: {
       type: "object",
-      properties: { import_key: { type: "string" }, source: { type: "string" } },
-      required: ["import_key", "source"],
+      properties: { import_key: { type: "string" }, all_pending: { type: "boolean" }, source: { type: "string" }, city: { type: "string" } },
+      required: ["source"],
     },
+  },
+  {
+    name: "csm_day_report",
+    description:
+      "מה היא עשתה ביום אחד: כל שיחות הטלפון (גם שלא נענו, עם ספירה לפי תוצאה), כל מי שעודכן במאגר הטלפונים באותו יום עם ההערה של היום, " +
+      "פגישות והערות על סוכנים. לשאלות \"מה עשיתי היום\", \"למי התקשרתי\", \"מי לא ענה\", \"סיכום יום\". date - YYYY-MM-DD, ברירת מחדל היום.",
+    input_schema: { type: "object", properties: { date: { type: "string" } } },
   },
 ];
 
@@ -511,7 +521,8 @@ export function csmCapabilities(name?: string | null, first = false): string {
     "- *הערות על סוכן/ת* - \"תרשמי על דנה שהיא מעדיפה בוקר\", \"מה רשום על יוסי?\"",
     "- *יומן השיחות* - הערה על שיחה ותזכורת לחזור: \"תזכירי לי לחזור אליו מחר בבוקר\"",
     "- *לידים של ההטמעה* - משרדים שמגייסים: \"תוסיפי ליד: משרד אלון, 052-1234567\", \"מה הלידים הפתוחים?\"",
-    "- *מאגר טלפונים ותור חיוג* - \"תוסיפי למאגר 050-1234567 משה, רימקס, מכנס היזמים\", \"למי להתקשר עכשיו?\", \"משה לא ענה\", \"משה מעוניין\"; ואפשר לשלוח לי קובץ Excel או CSV עם רשימה - אראה מה ייכנס לפני שאכניס",
+    "- *מאגר טלפונים ותור חיוג* - \"תוסיפי למאגר 050-1234567 משה, רימקס, מכנס היזמים\", \"למי להתקשר עכשיו?\", \"משה לא ענה\", \"משה מעוניין\"; ואפשר לשלוח לי רשימה שלמה - קובץ Excel או CSV, צילום מסך, PDF או הדבקה בהודעה - ואראה מה חדש ומה כבר קיים לפני שאכניס",
+    "- *סיכום יום* - \"מה עשיתי היום?\", \"מי לא ענה לי היום?\", \"תני לי את הסיכום של אתמול\"",
     "- *עדכון פרטי סוכן/ת* - \"הנייד החדש של יוסי הוא 050-...\"",
     "- *קישורים לסוכנים* - \"מה הקישור למסלולים?\", \"תשלחי ליוסי את הקישור להוספת נכס ב-CRM\" (אראה לך את הנוסח לפני שאשלח), \"תכיני לי הודעה עם המסלולים למשרד אלון 052-1234567\" (קישור שנשלח מהטלפון שלך)",
     "",
@@ -526,6 +537,15 @@ export function isCapabilitiesQuestion(text: string): boolean {
   return t.length <= 60 && /^(מה\s+(אני\s+)?(יכולה|אפשר|אוכל)\s+(לעשות|לבקש)(\s+(כאן|פה|איתך|בשיחה))?|מה\s+את\s+(יודעת|יכולה)(\s+לעשות)?|עזרה|תפריט|help|menu)[\s?!.]*$/i.test(t);
 }
 export const CSM_GREETING = /^(היי|הי|הַי|שלום|אהלן|בוקר טוב|צהריים טובים|ערב טוב|hi|hello)[\s!.,?]*$/i;
+
+/** תשובה שמבטיחה עבודה אחרי שהתור נגמר. שום דבר לא רץ אחרי התשובה, ולכן זו תמיד הבטחה ריקה.
+ *  "אחזור אלייך" לבדו לא נבדק: זה נוסח רגיל בהודעה שהיא מבקשת לנסח לסוכן/ת. */
+export function isEmptyPromise(text: string): boolean {
+  const t = String(text || "");
+  return /(^|[^\u05d0-\u05ea])אני\s+(כבר\s+)?(מריצה|בודקת|מתחילה|אוספת|מחפשת|מכניסה|מוסיפה|עוברת|אוסיף|אבדוק)[^.\n?]{0,60}(עכשיו|כעת|מיד|במקביל|ברקע)/.test(t)
+    || /(^|[^\u05d0-\u05ea])(אני\s+)?(עכשיו|כעת)\s+(אני\s+)?(מריצה|בודקת|אוספת|מחפשת)/.test(t)
+    || /אני\s+(מריצה|בודקת|מתחילה|אוספת|מחפשת)\s+(עכשיו|כעת|את כל|בבדיקה|חיפוש|בדיקה)/.test(t);
+}
 
 const num = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
 const days = (v: unknown) => (v ? Math.floor((Date.now() - new Date(String(v)).getTime()) / 86400000) : null);
@@ -711,6 +731,12 @@ const NOTE_ERRORS: Record<string, string> = {
   invalid_note: "מה לרשום? (עד 2,000 תווים)", agent_not_found: "הסוכן/ת לא נמצא/ה.", call_not_found: "השיחה לא נמצאה.",
   not_allowed: "הכלי פתוח לצוות ההטמעה בלבד.",
 };
+const CALL_RESULT_HE: Record<string, string> = {
+  answered: "נענתה", no_answer: "לא נענתה", busy: "תפוס", failed: "נכשלה", voicemail: "תא קולי",
+  abandoned: "ניתק/ה לפני החיבור", ringing: "מצלצלת",
+};
+// "כן, להכניס את כולם" אחרי כמה צילומי מסך: רק מהשעות האחרונות, כדי שרשימה מאתמול שלא אושרה לא תיכנס בטעות
+const PENDING_LISTS_MS = 3 * 3600000;
 const NOT_FOUND_AGENT = "agent_id לא נמצא. קודם csm_find_agent.";
 const isId = (v: unknown) => /^[0-9a-f-]{36}$/i.test(String(v ?? ""));
 // שגיאת מסד גולמית (באנגלית) לא חוזרת למודל: נרשמת ביומן, והתשובה בעברית
@@ -755,7 +781,7 @@ export async function runCsmTool(
       return { ok: true, ...r };
     };
     if (act === "search" || act === "queue") {
-      let q = supabase.from("csm_raw_contacts").select("*");
+      let q = supabase.from("csm_raw_contacts").select("*", { count: "exact" });
       if (act === "queue") {
         q = q.or(`status.eq.new,and(status.in.(no_answer,callback),next_action_at.lte.${new Date().toISOString()})`)
           .order("next_action_at", { ascending: true, nullsFirst: false }).limit(15);
@@ -765,16 +791,17 @@ export async function runCsmTool(
           const d = t.replace(/\D/g, "");
           // אותם שדות של החיפוש במסך (csmLoadRaw): גם מייל, וגם הפרטים הנוספים מהקובץ (extra_text)
           const parts = [`name.ilike.*${t}*`, `office.ilike.*${t}*`, `city.ilike.*${t}*`, `source.ilike.*${t}*`,
-            `email.ilike.*${t}*`, `extra_text.ilike.*${t}*`];
+            `email.ilike.*${t}*`, `notes.ilike.*${t}*`, `extra_text.ilike.*${t}*`];
           if (d.length >= 3) parts.push(`phone_e164.like.*${d.replace(/^0/, "")}*`);
           q = q.or(parts.join(","));
         }
         if (input.status) q = q.eq("status", String(input.status));
-        q = q.order("created_at", { ascending: false }).limit(20);
+        if (given(input.city)) q = q.ilike("city", `%${String(input.city).replace(/[%_]/g, " ").trim()}%`);
+        q = q.order("created_at", { ascending: false }).limit(Math.min(100, Math.max(1, Number(input.limit) || 20)));
       }
-      const { data, error } = await q;
+      const { data, error, count } = await q;
       if (error) return dbFail("raw search", error);
-      return { ok: true, rows: ((data as Row[] | null) ?? []).map(view) };
+      return { ok: true, total: count ?? null, rows: ((data as Row[] | null) ?? []).map(view) };
     }
     if (act === "add") {
       if (!given(input.source)) return { ok: false, error: "מאיפה הגיע המספר? (חובה - למשל \"כנס יזמים\" או \"המלצה של דנה\")" };
@@ -798,22 +825,90 @@ export async function runCsmTool(
   }
 
   if (name === "csm_raw_import_confirm") {
-    const key = String(input.import_key || "");
-    if (!key.startsWith(`raw-imports/${staff.id}/`)) return { ok: false, error: "לא מצאתי את הרשימה. אפשר לשלוח את הקובץ שוב?" };
     if (!given(input.source)) return { ok: false, error: "מאיפה הגיעו המספרים? (חובה)" };
-    const { data: blob, error: dlErr } = await supabase.storage.from("csm-calls").download(key);
-    if (dlErr || !blob) return { ok: false, error: "הרשימה כבר לא שמורה. אפשר לשלוח את הקובץ שוב?" };
-    let stash: { rows?: unknown[]; file?: string };
-    try { stash = JSON.parse(await blob.text()); } catch { return { ok: false, error: "הרשימה פגומה. אפשר לשלוח את הקובץ שוב?" }; }
-    const { data, error } = await supabase.rpc("csm_raw_import", { p_rows: stash.rows ?? [], p_source: String(input.source).slice(0, 200),
-      p_file: stash.file ?? null, p_channel: "whatsapp", p_commit: true, p_staff_id: staff.id });
-    if (error) return dbFail("raw import", error);
-    const r = (data ?? {}) as Row;
-    if (r.error) return { ok: false, error: RAW_ERRORS[String(r.error)] || "לא נכנס." };
-    // לא נכתב כלום (למשל המספרים נכנסו בינתיים מהאזור): הרשימה נשארת שמורה, ונמחקת לבד אחרי יומיים
-    if (!r.committed) return { ok: false, error: "אין ברשימה מספרים חדשים או פרטים חסרים." };
-    await supabase.storage.from("csm-calls").remove([key]);
-    return { ok: true, added: r.added, updated: r.fill, note: "added נכנסו למאגר, ול-updated מספרים שכבר היו בו הושלמו פרטים חסרים. אפשר לבטל את ההעלאה באזור ההטמעה (מאגר טלפונים ← העלאות אחרונות)." };
+    const dir = `raw-imports/${staff.id}`;
+    const bucket = supabase.storage.from("csm-calls");
+    let keys = [String(input.import_key || "")];
+    if (input.all_pending === true) {
+      const { data: files, error } = await bucket.list(dir, { limit: 100 });
+      if (error) return dbFail("raw pending", error);
+      keys = (files || []).filter((f) => Date.now() - stashTime(f.name) < PENDING_LISTS_MS)
+        .sort((x, y) => stashTime(x.name) - stashTime(y.name)).map((f) => `${dir}/${f.name}`);
+      if (!keys.length) return { ok: false, error: "אין רשימה שמחכה לאישור. אפשר לשלוח אותה שוב?" };
+    } else if (!keys[0].startsWith(dir + "/")) {
+      return { ok: false, error: "לא מצאתי את הרשימה. אפשר לשלוח אותה שוב?" };
+    }
+    const city = given(input.city) ? String(input.city).trim().slice(0, 80) : "";
+    const one = async (key: string): Promise<{ added: number; updated: number } | { error: string }> => {
+      const { data: blob, error: dlErr } = await bucket.download(key);
+      if (dlErr || !blob) return { error: "הרשימה כבר לא שמורה. אפשר לשלוח אותה שוב?" };
+      let stash: { rows?: Row[]; file?: string };
+      try { stash = JSON.parse(await blob.text()); } catch { return { error: "הרשימה פגומה. אפשר לשלוח אותה שוב?" }; }
+      const rows = (stash.rows ?? []).map((r) => (city && !r.city ? { ...r, city } : r));
+      const { data, error } = await supabase.rpc("csm_raw_import", { p_rows: rows, p_source: String(input.source).slice(0, 200),
+        p_file: stash.file || null, p_channel: "whatsapp", p_commit: true, p_staff_id: staff.id });
+      if (error) return dbFail("raw import", error);
+      const r = (data ?? {}) as Row;
+      if (r.error) return { error: RAW_ERRORS[String(r.error)] || "לא נכנס." };
+      // לא נכתב כלום (למשל המספרים נכנסו בינתיים מהאזור, או מצילום קודם): הרשימה נמחקת לבד אחרי יומיים
+      if (!r.committed) return { added: 0, updated: 0 };
+      await bucket.remove([key]);
+      return { added: num(r.added), updated: num(r.fill) };
+    };
+    let added = 0, updated = 0;
+    const errors: string[] = [];
+    // בזה אחר זה: אותו מספר בשני צילומים צריך להיספר פעם אחת
+    for (const key of keys) {
+      const r = await one(key);
+      if ("error" in r) errors.push(r.error);
+      else { added += r.added; updated += r.updated; }
+    }
+    if (!added && !updated) return { ok: false, error: errors[0] || "אין ברשימה מספרים חדשים או פרטים חסרים." };
+    return { ok: true, lists: keys.length, added, updated, ...(errors.length ? { failed_lists: errors } : {}),
+      note: "added נכנסו למאגר, ול-updated מספרים שכבר היו בו הושלמו פרטים חסרים. אפשר לבטל את ההעלאה באזור ההטמעה (מאגר טלפונים ← העלאות אחרונות)." };
+  }
+
+  if (name === "csm_day_report") {
+    const date = given(input.date) ? String(input.date) : ilDate(Date.now());
+    const fromIso = ilLocalToIso(date, "00:00");
+    if (!fromIso) return { ok: false, error: "תאריך לא תקין." };
+    // חצות הבאה לפי שעון ישראל ולא +24 שעות: יום של מעבר שעון הוא 23 או 25 שעות
+    const toIso = ilLocalToIso(ilDate(new Date(fromIso).getTime() + 30 * 3600000), "00:00")!;
+    const noteTag = `${date.slice(8, 10)}.${date.slice(5, 7)}:`; // כך csm_raw_outcome והכרטיס פותחים הערה של יום
+    const [calls, raw, sessions, notes, overview] = await Promise.all([
+      supabase.from("csm_calls").select("title, agent_id, direction, call_status, voicemail, source, duration_sec, created_at, analysis")
+        .gte("created_at", fromIso).lt("created_at", toIso).order("created_at").limit(300),
+      supabase.from("csm_raw_contacts").select("name, phone_e164, office, city, status, attempts, notes, next_action_at, updated_at", { count: "exact" })
+        .or(`and(last_contact_at.gte.${fromIso},last_contact_at.lt.${toIso}),notes.ilike."*${noteTag}*"`)
+        .order("updated_at", { ascending: false }).limit(150),
+      supabase.from("csm_sessions").select("agent_id, kind, weekly_goal").gte("held_at", fromIso).lt("held_at", toIso).limit(50),
+      supabase.from("csm_agent_notes").select("agent_id, body").gte("created_at", fromIso).lt("created_at", toIso).limit(50),
+      overviewRows(supabase),
+    ]);
+    const bad = calls.error || raw.error || sessions.error || notes.error;
+    if (bad) return dbFail("day report", bad);
+    const names = new Map((overview ?? []).map((r) => [r.agent_id, r.display_name]));
+    const callRows = ((calls.data as Row[] | null) ?? []).map((c) => ({
+      time: ilTime(new Date(String(c.created_at)).getTime()), title: c.title, agent: names.get(c.agent_id) ?? null,
+      direction: c.direction === "inbound" ? "נכנסת" : c.direction === "outbound" ? "יוצאת" : null,
+      result: CALL_RESULT_HE[String(c.call_status || (c.voicemail ? "voicemail" : "answered"))] ?? String(c.call_status),
+      seconds: c.duration_sec ?? null, summary: String((c.analysis as Row | null)?.summary ?? "").slice(0, 200) || null,
+    }));
+    const tally = (list: unknown[]) => list.reduce<Record<string, number>>((o, k) => ({ ...o, [String(k)]: (o[String(k)] || 0) + 1 }), {});
+    const rawRows = ((raw.data as Row[] | null) ?? []).map((r) => ({
+      name: r.name, phone: localDigits(r.phone_e164), office: r.office, city: r.city, status: RAW_STATUS_HE[String(r.status)] || r.status,
+      attempts: r.attempts, next: r.next_action_at ? ilWhen(r.next_action_at) : null,
+      today_note: String(r.notes ?? "").split("\n").filter((l) => l.startsWith(noteTag)).map((l) => l.slice(noteTag.length).trim()).join(" | ") || null,
+    }));
+    return {
+      ok: true, date,
+      calls_total: callRows.length, calls_by_result: tally(callRows.map((c) => c.result)), calls: callRows,
+      raw_total: raw.count ?? rawRows.length, raw_by_status: tally(rawRows.map((r) => r.status)), raw: rawRows,
+      sessions: ((sessions.data as Row[] | null) ?? []).map((x) => ({ agent: names.get(x.agent_id) ?? null, kind: x.kind, weekly_goal: x.weekly_goal })),
+      agent_notes: ((notes.data as Row[] | null) ?? []).map((x) => ({ agent: names.get(x.agent_id) ?? null, text: x.body })),
+      note: "calls הן שיחות מהמספר הווירטואלי בלבד; שיחה מהנייד הפרטי מופיעה רק אם סומנה במאגר (raw). הסטטוס ב-raw הוא הנוכחי, לא בהכרח של אותו יום. " +
+        "הודעת וואטסאפ מוגבלת ל-4,000 תווים: קודם המספרים, אחר כך השמות לפי קבוצות, ואם ארוך - להציע את השאר.",
+    };
   }
 
   if (name === "csm_call_agent") {

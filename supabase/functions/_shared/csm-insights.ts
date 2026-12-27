@@ -7,7 +7,7 @@
 // הפורמט והניקוי ב-csm-insights-format.ts. docs/csm-adoption.md.
 // ============================================================================
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
-import { CSM_ANALYSIS_MODEL, forcedToolCall } from "./csm-model.ts";
+import { CSM_ANALYSIS_MODEL, toolCall } from "./csm-model.ts";
 import { background } from "./background.ts";
 import { cleanInsightsReport, csmInsightsSystem, INSIGHTS_TOOL, MIN_REVIEWED_CALLS } from "./csm-insights-format.ts";
 
@@ -64,7 +64,7 @@ export async function runInsightsReport(service: SupabaseClient, reportId: strin
   const scriptNotes = reviewed_.flatMap((r) => (r.script_notes ?? []).slice(0, 4)).slice(0, 80);
   const verdicts = reviewed_.map((r) => r.verdict).filter(Boolean).slice(0, 25);
 
-  const res = await forcedToolCall({
+  const res = await toolCall({
     feature: "csm_insights", model: MODEL, maxTokens: 6000, system: csmInsightsSystem(), tool: INSIGHTS_TOOL,
     content: "ריכוז השיחות:\n" + JSON.stringify({ overview, quotes_by_type: byType, script_notes: scriptNotes, call_verdicts: verdicts }).slice(0, 90000),
   });

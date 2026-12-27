@@ -2,15 +2,15 @@
 // _shared/external-agreement.ts - הסכם בלעדיות שנחתם מחוץ למערכת: קריאה והחלטה
 //
 // שני חלקים נפרדים בכוונה:
-//   1. analyzeDocument: קריאת המסמך במודל (PDF או תמונה) לכלי כפוי. המודל **קורא ומדווח**, הוא לא מחליט.
+//   1. analyzeDocument: קריאת המסמך במודל (PDF או תמונה) לכלי אחד. המודל **קורא ומדווח**, הוא לא מחליט.
 //   2. decideUpload: פונקציה טהורה שמחליטה אם מותר לאשר אוטומטית. כל תנאי שלא מתקיים הוא סיבה, והסיבות
 //      מוצגות לתומר באישור הידני. רק מסמך שעובר את **כולם** מאושר לבד.
 //
 // ההחלטה האחרונה היא של המסד (agreement_upload_approve): היא בודקת שוב תאריכים, 6 חודשים והתנגשות.
 // docs/external-exclusivity.md.
 // ============================================================================
-import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
-import { anthropicRow, logAiUsage } from "./ai-usage.ts";
+import type Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
+import { toolCall } from "./csm-model.ts";
 import type { Reading } from "./external-agreement-decide.ts";
 
 export { AUTO_MAX_MONTHS, AUTO_MAX_FUTURE_START_DAYS, AUTO_MIN_CONFIDENCE, addMonths, addressMatches, decideUpload, isExclusivityCaption, looksLikeExclusivityAgreement, REASON_TEXT } from "./external-agreement-decide.ts";
@@ -93,24 +93,15 @@ export async function analyzeDocument(
       ? { type: "document", source: { type: "base64", media_type: "application/pdf", data } }
       : { type: "image", source: { type: "base64", media_type: mime, data } };
     const model = EXTERNAL_AGREEMENT_MODEL();
-    const response = await new Anthropic({ apiKey: Deno.env.get("ANTHROPIC_API_KEY") || "" }).messages.create({
-      model,
-      max_tokens: 2000,
-      system: READING_SYSTEM,
-      tools: [READING_TOOL as unknown as Anthropic.Tool],
-      tool_choice: { type: "tool", name: READING_TOOL.name },
-      messages: [{
-        role: "user",
-        content: [block as unknown as Anthropic.ContentBlockParam, { type: "text", text: "קראו את ההסכם ודווחו בכלי." }],
-      }],
+    const res = await toolCall({
+      feature: "external_agreement_read", model, maxTokens: 2000, system: READING_SYSTEM, tool: READING_TOOL, ids,
+      content: [block as unknown as Anthropic.ContentBlockParam, { type: "text", text: "קראו את ההסכם ודווחו בכלי." }],
     });
-    logAiUsage(anthropicRow("external_agreement_read", response.model || model, response.usage, ids));
-    if (response.stop_reason === "max_tokens") return { error: "truncated" };
-    const use = response.content.find((b) => b.type === "tool_use") as Anthropic.ToolUseBlock | undefined;
-    const reading = coerce(use?.input);
+    if ("error" in res) return { error: res.error };
+    const reading = coerce(res.input);
     return reading ? { reading } : { error: "empty" };
   } catch (err) {
-    console.error("external agreement read failed", err instanceof Anthropic.APIError ? err.status : "network");
+    console.error("external agreement read failed", String((err as Error)?.message || err).slice(0, 200));
     return { error: "model_failed" };
   }
 }
