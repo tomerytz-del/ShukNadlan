@@ -65,7 +65,6 @@
 | ניקוי ריהוט מתמונת נכס ב-AI (עורך התמונות ב-CRM) | ✗ | ✗ | ✓ |
 | סידור הבית בתמונת נכס ב-AI (עורך התמונות ב-CRM) | ✗ | ✗ | ✓ |
 | הפקת סיור וירטואלי 360° בדף הנכס | ✗ | ✗ | ✓ |
-| סיור תלת-ממדי וסיור 360 מתוכנית דירה, עם קריינות | ₪49 לדגם דירה | ₪49 לדגם דירה | ₪49 לדגם דירה |
 | עוזר אישי בוואטסאפ (נכסים, לקוחות, התאמות, דוח שוק, מידע תכנוני, הכנת הסכמים, מיילים מועברים) | ✗ | ✓ שימוש הוגן (הספים פנימיים: `gabriela_fair_use_monthly` ו-`gabriela_fair_use_hard_monthly`, לא מתפרסמים) | ✓ בלי תקרה |
 | התראות הפעמון גם בוואטסאפ | ✗ | ✓ | ✓ |
 | מדריך התחלה מלווה בצעדים הראשונים | ✓ | ✓ | ✓ |
@@ -91,13 +90,13 @@
 | דוח CMA לכתובת | `agent_cma_report_address`, ולשכירות `agent_rent_cma_address` - `mid`/`premium`, פעיל ובמנוי בתוקף (עד `20280327120000` - `premium` בלבד); ‏`cma_report_address` העטיפה לדפדפן, וגבריאלה קוראת לה מ-`cma_report_address` ב-`agent.ts` |
 | שאילתת עסקאות היסטוריות | `agent_market_deals_lookup` — `premium` בלבד, ‏`market_deals_lookup` היא העטיפה לדפדפן. לפי גוש/חלקה: `agent_market_deals_by_parcel` בודקת את אותו גייט בעצמה |
 | מפת מיקום ומידע תכנוני | `property_map_enabled` — `mid`/`premium`; ‏`agent_property_planning` בודקת את אותו מסלול. בערים שאינן עפולה המידע נשלף מ-GovMap בדפדפן, ולכן הגייט הוא **בשמירה**: ‏`govmap_save_planning` בודקת בעלות, מסלול ו-`billing_status` (`docs/govmap.md`). בוואטסאפ, על כתובת או גוש/חלקה בלי נכס: ‏`toolPlanningLookup` ב-`whatsapp-webhook/agent.ts` בודקת `tier` ו-`billing_status` |
-| הסביבה בתלת-ממד בדף הנכס | `property_area_eligible` — דרך `property_map_enabled` (`mid`/`premium`) ומיקום מדויק; `property_area_save` מסרבת לפרסם נכס לא זכאי, ו-`property_area_get` לא מחזירה אותו לגולשים (`docs/area-3d.md`) |
+| הסביבה בתלת-ממד בדף הנכס | `property_area_eligible` — דרך `property_map_enabled` (`mid`/`premium`) ומיקום מדויק; `property_area_save` מסרבת לפרסם נכס לא זכאי, ו-`property_area_get` לא מחזירה אותו לגולשים (`docs/area-3d.md`) הנקודות נבחרות אוטומטית רק לנכס זכאי (`property_area_auto_due`, `property_area_auto_save`). |
 | סרטון שיווקי | `property_video_tier` במסד |
 | מחיר משרד ב-Elite | `subscription_price` (העומס עם הסוכן/ת) ← `office_elite_price`: **Elite בלבד**, מחיר לכל סוכן/ת לפי גודל הצוות ברגע החיוב. ראו "מחיר משרד" למטה |
 | הדמיות AI | `property_visualizations_enabled` — `premium` בלבד, ובנוסף ב-policies של טבלת `property_visualizations` |
 | ניקוי ריהוט וסידור הבית בתמונה | `photo_ai_begin` — `premium` פעיל (דרך `property_virtual_tour_eligible`) ותקרה יומית משותפת `photo_ai_daily_cap` (15); נקראת רק מ-`property-photo-ai` (`docs/photo-editor.md`) |
 | הפקת סיור 360° | `property_virtual_tour_eligible` — `premium` בלבד, ב-policies של **הכתיבה** לטבלה ולדלי. התצוגה אינה תלויה במסלול: סיור שהופק נשאר בדף |
-| סיור תלת-ממדי וסיור 360 מתוכנית דירה | `plan_model_eligible` — כל סוכן/ת פעיל/ה, ויזם/משווק פעיל (עד 23.12.2026: סוכני Elite בלבד). נאכף ב-`start_plan_model`, יחד עם החיוב של `plan_model_price` (‏₪49 לדגם, מראה = דגם נוסף). המחיר כולל הפקה מוצלחת אחת של סיור 360 (`quota` ב-`tour-package`). `docs/plan-3d-tour.md` |
+| סיור תלת-ממדי וסיור 360 מתוכנית דירה | **מושהה לסוכנים וליזמים מ-24.12.2026** (`plan_model_agents_open`, `plan_model_developers_open` = 0), ולכן אין לו שורה בדף המחירים. `plan_model_eligible` — כשפתוח, כל סוכן/ת פעיל/ה; ויזם/משווק פעיל. נאכף ב-`start_plan_model`, יחד עם החיוב של `plan_model_price` (‏₪49 לדגם, מראה = דגם נוסף). המחיר כולל הפקה מוצלחת אחת של סיור 360 (`quota` ב-`tour-package`). `docs/plan-3d-tour.md` |
 | תיאור שיווקי אוטומטי ב-AI | `property_description_tier_ok` — שלוש נקודות, ראו למטה |
 | העוזר בוואטסאפ | `TIER_ALLOWED` ב-`whatsapp-webhook/index.ts` — בדיקת `tier` לפני כל עיבוד. מייל מועבר עובר את אותה בדיקה (`tier` + `billing_status`) ב-`whatsapp-webhook/email-intake.ts`, לפני הקריאה למודל (`docs/email-intake.md`) |
 | המנטור וגבריאלה בקול | `paidSubscriptionOk` (‏`_shared/paid-tier.ts`) ב-`coach-voice` (גייט ב-Edge, רשום ב-`EDGE_GATES`) - `mid`/`premium` + `billing_status = 'active'` + `active`, **לפני** התמלול, המודל וההקראה; אחרת `403 coach_voice_tier`. המנטור בטקסט (`coach-ask`) נשאר בכל המסלולים. גבריאלה בקול בוואטסאפ עוברת את `TIER_ALLOWED` של העוזרת. `docs/mentor-voice-plan.md` |
@@ -358,6 +357,12 @@ CMA), ובטופס העריכה הוא נשאר מושבת עם ההסבר — �
 **נבנה ב-7.10.2026** (מיגרציה `20270307090000_tier_auto_renew.sql`), על
 התשתית של בעלי המקצוע: `billing_subscriptions` (עכשיו גם `kind = 'tier'`),
 `billing-renew`, ואותו מתג - **`recurring_charging_enabled`, שעדיין 0**.
+
+**לפני שמדליקים את המתג (נמצא ב-24.12.2026): `billing-renew` מוצא את הכרטיס השמור לפי מייל
+בלבד** (‏`findCardToken`), ולוקח את הראשון שחוזר. מייל הכניסה אינו תמיד מוכח: `agency-signup`
+ו-`developer-signup` פותחות חשבון עם `email_confirm` על מה שהוקלד. מי שנרשם/ת עם מייל של אדם
+אחר עלול/ה לחייב את הכרטיס שלו/ה. קודם לשמור את מזהה הכרטיס מהרכישה עצמה, או לדרוש אימות של
+תיבת הדואר. כל עוד המתג 0 אין חיוב כזה.
 
 | שלב | איפה |
 | --- | --- |

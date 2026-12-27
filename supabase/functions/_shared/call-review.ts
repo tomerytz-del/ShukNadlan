@@ -7,7 +7,7 @@
 // call-review-format.ts. docs/call-tracking.md, "המנטור עובר על השיחה".
 // ============================================================================
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
-import { CSM_ANALYSIS_MODEL, forcedToolCall } from "./csm-model.ts";
+import { CSM_ANALYSIS_MODEL, toolCall } from "./csm-model.ts";
 import { type AgentCallReview, CALL_REVIEW_TOOL, callReviewSystem, cleanAgentCallReview } from "./call-review-format.ts";
 
 const MODEL = CSM_ANALYSIS_MODEL("CALL_REVIEW_MODEL");
@@ -44,7 +44,7 @@ export async function reviewAgentCall(service: SupabaseClient, callId: string): 
       .select("id");
     if (!claimed?.length) return { ok: false, error: "המנטור כבר עובר על השיחה. אפשר לחזור בעוד כמה דקות.", busy: true };
 
-    const res = await forcedToolCall({
+    const res = await toolCall({
       feature: "call_review", model: MODEL, maxTokens: 6000, system: callReviewSystem(transcript),
       tool: CALL_REVIEW_TOOL, content: "התמלול:\n" + transcript.slice(0, 60000),
     });

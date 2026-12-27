@@ -18,7 +18,7 @@
   function resultCount(el) {
     var n = el && el.getAttribute("data-count");
     if (n == null) {
-      var all = document.getElementById("landAll");
+      var all = document.getElementById("landAll") || document.querySelector("[data-land-alert]");
       n = all ? all.getAttribute("data-count") : "0";
     }
     return Number(n) || 0;
@@ -72,6 +72,17 @@
     var cta = node.closest("[data-land-cta]");
     if (cta && window.shukTrack) {
       window.shukTrack("search_submit", { result_count: resultCount(cta), landing_action: "cta" });
+    }
+    /* ‏base href="/" הופך href="#id" לכתובת של דף הבית. גוללים בתוך הדף. */
+    var jump = node.closest('a[href^="#"]');
+    if (jump) {
+      var id = (jump.getAttribute("href") || "").slice(1);
+      var dest = id ? document.getElementById(id) : null;
+      if (dest) {
+        e.preventDefault();
+        dest.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (history.replaceState) history.replaceState(null, "", location.pathname + location.search + "#" + id);
+      }
     }
   }, true);
 

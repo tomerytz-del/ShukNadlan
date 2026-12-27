@@ -11,7 +11,7 @@
    Function שלו. כך אין כאן עותק שני של לוגיקה של כסף או של רישיון.
 
    הקובץ נטען לפני assets/crm.js ומשתמש בגלובלים שלו (sb, esc, shekel,
-   accSetCount, gotoSection, heErr, showToast, admEl, admInt, plural) רק
+   accSetCount, gotoSection, heErr, showToast, admEl, admInt, plural, motionOff) רק
    בזמן קריאה.
 
    כאן גם "שמות שלא זוהו" (accAreaMisses) - התור היחיד שההכרעה בו לא הייתה
@@ -33,6 +33,8 @@ const ADMIN_INBOX_KINDS = {
   ext_exclusivity:{ label:'בלעדיות חיצונית', acc:'accExtExcl' },
   suggestion:     { label:'הצעה לשיפור',    acc:'accSuggestions' },
   tier_request:   { label:'שינוי מסלול',    acc:'accSubscriptions' },
+  // ההחלטה בשורה עצמה: אישור או דחייה (admin_phone_request_decide)
+  phone_request:  { label:'החלפת טלפון',    acc:'accAdminInbox', decide: decidePhoneRequest },
   // שורה אחת לכל השמות, וההכרעה בלשונית "שמות שלא זוהו" (accAreaMisses, למטה).
   // עד 22.12.2026 היא ישבה בתוך הדוח החודשי - פעולת כתיבה בדוח לקריאה
   area_miss:      { label:'שמות שלא זוהו',  acc:'accAreaMisses' },
@@ -61,7 +63,7 @@ function inboxWaitClass(row){
 }
 
 /* כותרת ושורת משנה לכל סוג. **אין כאן טלפון, מייל או תוכן פנייה** - גם
-   ה-RPC אינו מחזיר אותם. מי שצריך/ה אותם פותח/ת את המסך של התור. */
+   ה-RPC אינו מחזיר אותם (חוץ מהטלפון של הסוכן/ת בבקשה להחליף אותו). מי שצריך/ה אותם פותח/ת את המסך של התור. */
 function inboxRowText(row){
   const m = row.meta || {};
   if (row.kind === 'unrouted_lead'){
@@ -98,6 +100,9 @@ function inboxRowText(row){
   if (row.kind === 'area_miss'){
     const n = Number(m.count) || 0;
     return { title: n === 1 ? 'שם אחד שלא זוהה' : n + ' שמות שלא זוהו', sub: m.top ? 'המוביל: ' + m.top : '' };
+  }
+  if (row.kind === 'phone_request'){
+    return { title: m.agent || 'סוכן/ת', sub: 'מ-' + (m.from || '(אין)') + ' ל-' + m.to };
   }
   return { title: (ADMIN_INBOX_KINDS[row.kind] || {}).label || 'פריט', sub: '' };
 }
@@ -212,6 +217,18 @@ function buildInboxRow(row, onOpen){
     + '</div>'
     + '<span class="inbx-wait ' + inboxWaitClass(row) + '" title="' + esc('זמן היעד: ' + slaH + ' שעות') + '">'
     +   esc((row.overdue ? 'חרג · ' : '') + inboxWaitText(row.waiting_minutes)) + '</span>';
+  if (def.decide){
+    [[true, 'אישור'], [false, 'דחייה']].forEach(([ok, label]) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = ok ? 'inbx-open inbx-decide' : 'btn btn-ghost';
+      b.textContent = label;
+      b.setAttribute('aria-label', label + ' - ' + def.label + ': ' + t.title);
+      b.addEventListener('click', () => def.decide(row, ok, el));
+      el.appendChild(b);
+    });
+    return el;
+  }
   const open = document.createElement('button');
   open.type = 'button';
   open.className = 'inbx-open';
@@ -225,6 +242,27 @@ function buildInboxRow(row, onOpen){
   return el;
 }
 
+const PHONE_REQUEST_ERRORS = {
+  phone_taken: 'המספר כבר רשום אצל סוכן/ת אחר/ת.', bad_phone: 'המספר אינו תקין.', no_member: 'הכרטיס כבר אינו פעיל.',
+  phone_only: 'הסוכן/ת נכנס/ת רק עם וואטסאפ מהנייד הנוכחי. קודם צריך להוסיף לחשבון מייל וסיסמה.',
+};
+async function decidePhoneRequest(row, ok, el){
+  const m = row.meta || {};
+  if (ok && !confirm('להחליף את הטלפון של ' + (m.agent || 'הסוכן/ת') + ' ל-' + m.to
+    + '?\nהמספר יופיע בכל המודעות, וגבריאלה תזהה את הסוכן/ת רק ממנו.')) return;
+  const btns = el.querySelectorAll('button');
+  btns.forEach(b => { b.disabled = true; });
+  const { data, error } = await sb.rpc('admin_phone_request_decide', { p_id: row.ref_id, p_approve: ok });
+  if (error || !data || (!data.ok && data.reason !== 'not_pending')){
+    btns.forEach(b => { b.disabled = false; });
+    showToast('לא נשמר: ' + (error ? heErr(error) : PHONE_REQUEST_ERRORS[data && data.reason] || 'אפשר לנסות שוב.'));
+    return;
+  }
+  el.remove();
+  showToast(!data.ok ? 'הבקשה כבר אינה ממתינה.' : ok ? 'הטלפון הוחלף, ונשלחת הודעה לסוכן/ת.' : 'הבקשה נדחתה, ונשלחת הודעה לסוכן/ת.');
+  loadAdminInbox();
+}
+
 /* מקלדת - התיבה כתור עבודה: J/↓ לבא, K/↑ לקודם, Enter פותח. רק כשהפוקוס
    על שורה, ולכן הקלדה בשדה (זמן היעד) או בכל מקום אחר ב-CRM אינה נתפסת. */
 function inboxKeydown(e){
@@ -233,7 +271,7 @@ function inboxKeydown(e){
   // ‏e.code ולא e.key: בפריסה עברית J ו-K הם ח ו-ל (כמו הקיצורים ב-crm.js)
   const k = e.key, c = e.code;
   if (k === 'Enter'){
-    const open = row.querySelector('.inbx-open');
+    const open = row.querySelector('.inbx-open:not(.inbx-decide)');   // אישור רק בלחיצה עליו
     if (open){ e.preventDefault(); open.click(); }
     return;
   }
@@ -337,10 +375,15 @@ async function loadAreaMisses(){
   }
 
   const list = admEl('div', 'adm-facts adm-facts-wide');
-  rows.forEach(r => list.appendChild(areaMissItem(r, hoods, () => {
-    // ההכרעה מוציאה את השם מהתור. התיבה עצמה נטענת מחדש כשחוזרים אליה
+  rows.forEach(r => list.appendChild(areaMissItem(r, hoods, item => {
+    // ההכרעה מוציאה את השם מהתור: הוא מתקפל, והבא עולה למקומו. התיבה עצמה
+    // נטענת מחדש כשחוזרים אליה
     left -= 1;
     accSetCount('accAreaMisses', left || '');
+    collapseOut(item, () => {
+      // טעינה חדשה שהתחילה בזמן הקיפול כבר ציירה רשימה משלה
+      if (!left && seq === areaMissSeq) host.replaceChildren(admEl('div', 'empty-state', 'כל השמות טופלו.'));
+    });
   })));
   host.replaceChildren(list);
 }
@@ -367,7 +410,8 @@ function areaMissItem(r, hoods, onDecided){
   ok.type = 'button';
   const no = admEl('button', 'btn btn-ghost', 'דחייה');
   no.type = 'button';
-  const done = text => { ctl.replaceChildren(admEl('span', 'adm-fact-val', text)); onDecided(); };
+  // מה קרה נאמר בהודעה, כי השורה עצמה מתקפלת ויוצאת מהרשימה
+  const done = text => { showToast(text); onDecided(item); };
   ok.addEventListener('click', async () => {
     if (!sel.value){ showToast('בחרו את השכונה שהשם הוא כינוי שלה'); return; }
     ok.disabled = no.disabled = true;
@@ -392,3 +436,15 @@ function areaMissItem(r, hoods, onDecided){
   if (acc) acc.addEventListener('toggle', () => { if (acc.open) loadAreaMisses(); });
   if (acc && acc.open) loadAreaMisses();
 })();
+
+/* פריט שטופל מתקפל מהרשימה ב-200ms (docs/admin-navigation.md, "תנועה"): גובה
+   ושקיפות לאפס, ואז יוצא מה-DOM. בלי תנועה (prefers-reduced-motion או "עצירת
+   אנימציות" בתפריט הנגישות) - יוצא מיד. */
+function collapseOut(el, then){
+  const finish = () => { el.remove(); if (then) then(); };
+  if (motionOff() || !el.animate) return finish();   // motionOff (crm.js): המערכת או תפריט הנגישות
+  const h = el.offsetHeight;
+  el.style.overflow = 'hidden';
+  el.animate([{ height: h + 'px', opacity: 1 }, { height: '0px', opacity: 0, paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px' }],
+    { duration: 200, easing: 'ease-out' }).finished.then(finish, finish);
+}

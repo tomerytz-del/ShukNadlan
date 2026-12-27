@@ -527,9 +527,21 @@ let countryRestored = false;
     if (!session){ document.getElementById('guestNotice').style.display = ''; return; }
     signedIn = true;
     if (isSub) loadSubQuote();
-    setIfEmpty(emailEl, session.user.email || '');
+    /* חשבון שנפתח עם וואטסאפ: כתובת פנימית בלי תיבת דואר. במקומה המייל שבכרטיס,
+       כמו invoiceEmailFor בשרת (‏_shared/contact-email.ts). */
+    const waOnly = /@users\.shuknadlan\.co\.il$/i.test(session.user.email || '');
+    if (!waOnly) setIfEmpty(emailEl, session.user.email || '');
+    /* החידוש מוצא את הכרטיס השמור לפי מייל הכניסה, ובחשבון כזה אין. השרת אוכף. */
+    if (waOnly && isSub){
+      const renew = document.getElementById('autoRenew');
+      renew.checked = false;
+      renew.disabled = true;
+      renew.nextElementSibling.textContent = 'התשלום הוא לחודש אחד, בלי חידוש אוטומטי. כדי לחדש אוטומטית צריך מייל וסיסמה לכניסה: מוסיפים אותם באיזור הסוכנים, ב"הגדרות חשבון" ואז "אימות כניסה".';
+    }
     const { data: agent } = await sb.from('agency_members')
-      .select('id, display_name, phone, is_platform_admin').eq('user_id', session.user.id).maybeSingle();
+      .select('id, display_name, phone, email, is_platform_admin').eq('user_id', session.user.id).maybeSingle();
+    /* חשבונית של חברה יזמית אינה הולכת למייל שבכרטיס הסוכן/ת: שם מקלידים */
+    if (waOnly && !isDevWallet) setIfEmpty(emailEl, agent?.email || '');
     /* כפתור טעינת הבדיקה — למנהל/ת פלטפורמה בלבד. זו תצוגה; השרת בודק שוב
        ודוחה כל אחד/ת אחר/ת ב-test_topup_forbidden. */
     if (agent && agent.is_platform_admin && isWallet) document.getElementById('testTopupBtn').style.display = '';
@@ -630,7 +642,9 @@ document.getElementById('checkoutForm').addEventListener('submit', async (e)=>{
   if (isSub) await subQuoteP;        /* המחיר שנראה הוא מחיר השרת לפני שממשיכים */
   const first = firstEl.value.trim();
   const last  = lastEl.value.trim();
-  const email = emailEl.value.trim();
+  /* סימני כיוון בלתי נראים מהדבקה מוסרים, ואותו כלל כמו formEmail בשרת: כתובת שהוא
+     היה דוחה הייתה נופלת שם בשקט למייל הכניסה */
+  const email = emailEl.value.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').trim();
   const name  = (first + ' ' + last).trim();
   const phone = fullPhone();
 
@@ -639,7 +653,7 @@ document.getElementById('checkoutForm').addEventListener('submit', async (e)=>{
     fail('נא למלא שם פרטי, שם משפחה, אימייל וטלפון.');
     return;
   }
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)){
+  if (!/^[\w%+'-]+(\.[\w%+'-]+)*@([a-z0-9-]+\.)+[a-z][a-z0-9-]+$/i.test(email)){
     fail('כתובת האימייל אינה תקינה. החשבונית נשלחת אליה.');
     return;
   }
@@ -689,6 +703,7 @@ document.getElementById('checkoutForm').addEventListener('submit', async (e)=>{
        מהטופס עוברים אך ורק הסכום ופרטי הזיהוי של הלקוח/ה. */
     const client = {
       client_name: name,
+      client_email: email,   // לאן נשלחת החשבונית
       client_phone: phone,
       client_country: countryEl.value,
       client_business: businessEl.value.trim(),

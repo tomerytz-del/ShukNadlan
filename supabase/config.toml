@@ -147,6 +147,9 @@ verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role
 [functions.promo-lifecycle]
 verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role
 
+[functions.wa-template-check]
+verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role (authorizeInternalCaller)
+
 [functions.ops-scan-dispatch]
 verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role (authorizeInternalCaller)
 
@@ -167,6 +170,11 @@ verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role: �
 # רצה פעם ביום מ-pg_cron בלבד ואינה מקבלת קלט שמשפיע על מי מטופל/ת.
 [functions.license-reminder]
 verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role
+
+# מה גבריאלה לא הצליחה: סריקה יומית של השיחות (docs/gabriela-gaps.md). pg_cron בבוקר,
+# או מנהל/ת פלטפורמה מה-CRM - הפונקציה בודקת current_is_platform_admin בעצמה.
+[functions.gabriela-gaps]
+verify_jwt = false          # ‏pg_cron + x-alert-cron-secret / service role / JWT של מנהל/ת
 
 # טיוטות תיאור לדפי השכונות (docs/neighborhood-pages.md). pg_cron פעם בשבוע,
 # או מנהל/ת פלטפורמה מה-CRM - הפונקציה בודקת current_is_platform_admin בעצמה.
@@ -440,3 +448,6 @@ verify_jwt = false          # הדפדפן שולח דיווחי CSP בלי כו
 
 [functions.agreement-upload]
 verify_jwt = true            # JWT של סוכן/ת (העלאה) או של מנהל/ת פלטפורמה (אישור ידני)
+
+[functions.property-area-auto]
+verify_jwt = false          # cron כל 10 דקות - מאמת x-alert-cron-secret בעצמו (authorizeInternalCaller), בלי קלט מהקורא

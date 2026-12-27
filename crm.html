@@ -2,6 +2,20 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="UTF-8">
+<!-- ‏//crm מגיע מכפתור תבנית שהבסיס שלה נגמר בלוכסן והסיומת מתחילה בו.
+     הנתיב נשאר //crm, ו-replaceState עם הנתיב הזה נקרא כמארח crm וזורק.
+     מקפלים ללוכסן אחד לפני שאר הסקריפטים, בלי לצאת מהאתר. -->
+<script>
+(function () {
+  var path = String(location.pathname || '');
+  if (path.indexOf('//') !== 0) return;
+  var safe = '/' + path.replace(/^\/+/, '');
+  if (!safe || safe.indexOf('//') === 0) return;
+  var next = safe + location.search + location.hash;
+  try { history.replaceState(history.state, '', next); }
+  catch (e) { try { location.replace(next); } catch (e2) {} }
+})();
+</script>
 <!-- Google Tag Manager. ב-CRM המכולה נטענת אחרי שהמסך היעד מצויר
      (shukArmTrackers מ-crm.js), כדי ש-gtm.js ומה שהוא מושך (gtag, פיקסל)
      לא יתחרו בציור הראשון. אותו מזהה, אותו dataLayer, ואותן הגדרות
@@ -470,6 +484,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <h1>ברוך/ה הבא/ה!</h1>
     <p class="sub">החשבון <b id="idEmail"></b> עדיין לא מקושר לכרטיס סוכן/ת. אם מנהל/ת המשרד כבר הוסיף/ה אותך לצוות - נחבר את הכרטיס עכשיו.</p>
     <div id="idNotice" style="font-size:.82rem;text-align:center;margin-bottom:12px;color:var(--brick)"></div>
+    <!-- הדרך הנכונה למי שכבר רשום/ה ונכנס/ה בחשבון אחר (Apple עם הסתרת הדוא״ל,
+         או רישיון של המנהל/ת היחיד/ה). מעל שדה הרישיון, כי הבקשה שם לא תאושר. -->
+    <button type="button" class="btn btn-gold btn-block" id="idOtherLoginBtn" style="display:none;margin-bottom:16px">כניסה בדרך אחרת</button>
     <div class="field">
       <label>מספר רישיון התיווך שלך</label>
       <input type="text" id="idLicense" inputmode="numeric" placeholder="לדוגמה: 123456" autocomplete="off">
@@ -984,9 +1001,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* התפריט והחלון נפתחים מתוך טופס הנכס, שמתחת ל-1024px הוא שכבה ב-z-index 250 */
   .img-tools{margin:8px 0}
   .img-thumb .more{position:absolute;top:2px;right:2px;border:0;background:#fff;border-radius:8px;min-width:28px;min-height:28px;cursor:pointer}
-  .img-menu{position:fixed;z-index:270;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:4px;min-width:160px}
+  .img-menu{position:fixed;z-index:270;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:4px;min-width:160px;max-height:calc(100vh - 16px);overflow-y:auto}
   .img-menu button{display:block;width:100%;text-align:right;background:none;border:0;padding:8px;font:inherit;cursor:pointer}
   .img-menu button.danger{color:#9f1239}
+  .img-menu button small{font-weight:700;font-size:.7rem;background:#ede9fe;color:#5b21b6;border-radius:6px;padding:1px 5px;margin-inline-start:4px}
   .photo-sheet{position:fixed;inset:0;z-index:280;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center}
   .photo-sheet[hidden]{display:none}
   .photo-sheet-card{background:#fff;width:min(520px,100%);max-height:88vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px}
@@ -1338,6 +1356,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   @keyframes ccIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
   @media(prefers-reduced-motion:no-preference){
     html:not(.a11y-nomotion) .cc-wrap:not([hidden]) :is(.cc-card,.cc-tile){animation:ccIn .18s ease-out both}
+    /* מעבר מסך או לשונית בניהול (screenEnterMotion ב-crm.js): 160ms, 4px, בלי לחסום לחיצה */
+    html:not(.a11y-nomotion) .scr-in{animation:ccIn .16s ease-out both}
+    /* מונה על לשונית שעלה בזמן שהמסך פתוח פועם פעם אחת (renderScreenTabs) */
+    html:not(.a11y-nomotion) .screen-tab-n.is-bump{display:inline-block;animation:todoPop 180ms cubic-bezier(.34,1.4,.64,1)}
   }
   .inbx-keys{font-size:.72rem;color:#5A6478;margin:0 0 4px}
   @media(hover:none){ .inbx-keys{display:none} }
@@ -1805,6 +1827,20 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .img-preview{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
   .img-thumb{position:relative;width:78px;height:78px;border-radius:var(--radius-sm);overflow:hidden;border:1px solid var(--line);background:var(--paper)}
   .img-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  #npImagePreview .img-thumb img{cursor:zoom-in}
+  .img-zoom{position:fixed;inset:0;z-index:300;background:rgba(15,23,42,.92);display:flex;flex-direction:column;padding:calc(8px + env(safe-area-inset-top,0px)) 8px calc(10px + env(safe-area-inset-bottom,0px))}
+  .img-zoom .iz-head{display:flex;align-items:center;justify-content:space-between;color:#fff;font-weight:700;font-size:.9rem;padding:2px 6px 8px}
+  .img-zoom .iz-close,.img-zoom .iz-nav{flex:0 0 auto;border:0;background:rgba(255,255,255,.16);color:#fff;border-radius:50%;width:40px;height:40px;font-size:1.1rem;cursor:pointer}
+  .img-zoom .iz-stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;gap:6px}
+  .img-zoom .iz-stage img{max-width:100%;max-height:100%;min-width:0;object-fit:contain;border-radius:8px}
+  .img-zoom .iz-nav{font-size:1.5rem;line-height:1}
+  .img-zoom .iz-nav:disabled{opacity:.25;cursor:default}
+  .img-zoom .iz-acts{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding-top:10px}
+  .img-zoom .iz-acts button{font:inherit;font-size:.85rem;font-weight:700;border:1px solid #cbd5e1;background:#fff;color:#1b1f26;border-radius:10px;padding:8px 12px;min-height:42px;cursor:pointer}
+  .img-zoom .iz-acts [data-act="ai"]{border-color:#7c3aed;color:#5b21b6}
+  .img-zoom .iz-acts [data-act="ai"] small{font-size:.7rem;background:#ede9fe;border-radius:6px;padding:1px 5px;margin-inline-start:4px}
+  .img-zoom .iz-acts .danger{color:#9f1239}
+  @media(max-width:520px){.img-zoom .iz-nav{position:absolute;top:50%;transform:translateY(-50%)}.img-zoom .iz-nav[data-act="prev"]{right:10px}.img-zoom .iz-nav[data-act="next"]{left:10px}}
   .img-thumb .main-tag{position:absolute;bottom:0;right:0;left:0;background:rgba(28,58,94,.85);color:#fff;font-size:.6rem;font-weight:800;text-align:center;padding:1px 0}
   .img-thumb .x{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:rgba(27,31,38,.72);color:#fff;font-size:.75rem;line-height:20px;text-align:center;padding:0}
   .img-thumb .enh{position:absolute;bottom:2px;left:2px;font-size:.7rem;line-height:1;background:rgba(255,255,255,.9);border-radius:6px;padding:2px 3px;pointer-events:none}
@@ -1962,6 +1998,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      בשורה ובכרטיס: `.status-masked` / `.status-unlocked` לסטטוס, ו-
      `.score-pill` לציוני האיכות וההתעניינות שבחנות. */
   .tab-pill{flex-shrink:0}
+  .prop-tab-main>.tab-pill{align-self:flex-start;max-width:100%;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
   /* ‏"3 התאמות" הוא מה שגורם לפתוח את כרטיס הלקוח/ה, ולכן הוא תגית משלו
      ולא עוד פרט בשורת המשנה — שנחתכת ראשונה ברוחב טלפון. הירוק הוא בדיוק
      הירוק של תגית ההתאמות שבכרטיס (`.status-shared`): אותו נתון, אותו
@@ -4533,6 +4570,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .coach-go:hover{background:var(--nv-accent,#1F5BD9);color:#fff}
   .coach-ask-left{margin:0;font-size:.74rem;color:var(--nv-muted)}
   /* סגנון המנטור (coach_preferences): שתי גלולות, הנבחרת זהובה */
+  /* "מה גבריאלה לא הצליחה" (accGabGaps, assets/crm-gabriela-gaps.js) */
+  .gg-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px;font-size:.8rem;color:var(--nv-muted)}
+  .gg-item{border:1px solid var(--line);border-radius:var(--radius-sm);padding:12px;margin-bottom:10px;font-size:.86rem}
+  .gg-item h4{margin:0 0 4px;font-size:.95rem}
+  .gg-item p{margin:6px 0 0;line-height:1.5}
+  .gg-meta{color:var(--nv-muted);font-size:.76rem}
+  .gg-exists{background:rgba(201,168,76,.12);border-radius:var(--radius-sm);padding:6px 8px}
+  .gg-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
   .coach-gap{border:1px solid var(--line);border-radius:var(--radius-sm);padding:10px;margin-bottom:8px}
   .coach-gap-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;font-size:.85rem}
   .coach-gap-head span{color:var(--nv-muted);font-size:.76rem}
@@ -6195,7 +6240,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   #lvTime:not(:empty)+#lvSub:not(:empty)::before{content:"· "}
   #lvTime.is-last{color:#9A5B00;font-weight:700}
   .lv-card .lv-wave i{transition:transform .08s linear}
-  .lv-card[data-state=connecting] .lv-wave,.lv-card[data-state=over] .lv-wave{filter:grayscale(1);opacity:.45}
+  .lv-card:is([data-state=connecting],[data-state=paused]) .lv-wave,.lv-card[data-state=over] .lv-wave{filter:grayscale(1);opacity:.45}
   [data-state=thinking] .lv-wave{animation:lvThink 1.4s ease-in-out infinite}
   @keyframes lvThink{50%{opacity:.45;transform:scale(.94)}}
   .lv-mute,.lv-end{flex-shrink:0;min-height:48px;border-radius:999px;font:inherit;font-weight:800;cursor:pointer}
@@ -6203,6 +6248,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .lv-mute .lv-slash{display:none}
   .lv-mute[aria-pressed=true]{background:#E0B84A;border-color:#E0B84A}
   .lv-mute[aria-pressed=true] .lv-slash{display:inline}
+  .lv-plus[aria-expanded=true]{background:#F1F5FC;border-color:#1F5BF0;color:#1846C2}
+  .lv-note{margin:0;padding:0 14px 12px;font-size:.85rem;line-height:1.4;color:#52607A}
+  @media(max-width:460px){.lv-card .lv-row{gap:7px;padding-inline:10px}.lv-card .lv-end{padding:0 14px}}
   .lv-end{padding:0 18px;border:0;background:#C2413A;color:#fff}
   .lv-close{display:grid;place-items:center;flex-shrink:0;width:44px;height:44px;margin-inline-end:-8px;padding:0;border:0;border-radius:50%;background:none;color:#52607A;cursor:pointer}
   .lv-acts{display:flex;gap:8px;padding:0 14px 12px}
@@ -6223,8 +6271,17 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   body>.lv-card{position:fixed;z-index:210;inset-inline:8px;bottom:calc(86px + var(--sa-bottom));margin:0;box-shadow:0 8px 24px rgba(14,26,51,.22)}
   @media(max-width:1023.98px){.lv-float .toast{top:calc(84px + env(safe-area-inset-top,0px));bottom:auto}   /* הכרטיס משתנה בגובה, והודעה למטה כיסתה את "סיום" */}
   .lv-on [data-coach-mic]{display:none}
+  @media(max-width:1023.98px){.lv-float .cf-footer{position:static}}   /* השמירה בסוף הטופס, ולא מתחת לכרטיס */
+  /* טופס הנכס בנייד מכסה את כל המסך: השיחה היא פס מעליו, אחרת המיקרופון פתוח בלי "סיום" */
+  @media(max-width:1023px){
+    html.pf-sheet-open body>.lv-card{z-index:251;inset:0 0 auto;border-width:0 0 1px;border-radius:0;box-shadow:none;padding-top:var(--sa-top,0px)}
+    html.pf-sheet-open body>.lv-card :is(.lv-box,.lv-plus,.lv-note,#lvAdd){display:none}
+    html.pf-sheet-open body>.lv-card:not([data-state=over]) .lv-row{height:64px;overflow:hidden}
+    html.pf-sheet-open.lv-float #addPropertyForm{top:calc(65px + var(--sa-top,0px));padding-top:0}
+  }
   @media(min-width:1024px){
     body>.lv-card{inset-inline:auto 24px;bottom:24px;width:380px}
+    .lv-float :is(.pf-footer,.cf-footer){padding-inline-end:376px}   /* הכרטיס בפינה כיסה את "ביטול" ואת השמירה */
   }
   @media(prefers-reduced-motion:reduce){.hm-live:active{transform:none}[data-state=thinking] .lv-wave{animation:none}}
   /* ---------- התפריט בתצוגת הסוכן/ת ----------
@@ -7935,6 +7992,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pr-mark[aria-pressed="true"]{color:var(--nv-accent)}
   .pr-mark[aria-pressed="true"] svg{fill:currentColor}
   .tab-flag.pr-fit{background:var(--nv-ok-soft);color:var(--nv-ok)}
+  .kind-shared .pc-matched-item{min-height:44px;padding-inline:14px;font-size:.85rem}
   @media (max-width:640px){
     .pr-thumb{display:none}
     .property-tab .prop-tab-head{gap:8px;padding:10px 12px}
@@ -9739,7 +9797,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <div class="hint">עד 8 תמונות · התמונה הראשונה היא הראשית · הקבצים מוקטנים אוטומטית לפני ההעלאה</div>
           </div>
           <label class="img-auto"><input type="checkbox" id="npPhotoAuto" checked> שיפור אוטומטי של תמונות חדשות (תאורה, צבע וחדות)</label>
-          <div class="hint">המקור נשמר. עריכה, חיתוך, טשטוש וביטול השיפור - בתפריט ⋮ שעל כל תמונה.</div>
+          <div class="hint">המקור נשמר. הקשה על תמונה מגדילה אותה. עריכה, חיתוך, טשטוש וביטול השיפור - בתפריט ⋮ שעל כל תמונה.</div>
           <div class="img-tools"><button type="button" class="mkt-btn" id="npImageSelect">בחירה</button></div>
           <div class="img-preview" id="npImagePreview"></div>
         </div>
@@ -9749,7 +9807,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <div class="img-dropzone">
             <label class="pick" for="npMarketingImage">+ בחירת תמונה שיווקית</label>
             <input type="file" id="npMarketingImage" accept="image/jpeg,image/png,image/webp">
-            <div class="hint">תמונה מעוצבת אחת (לוגו/מחיר/טקסט) לשימוש בפרסום - נפרדת מגלריית הנכס</div>
+            <div class="hint">תמונה מעוצבת אחת (לוגו/מחיר/טקסט) לפוסטים ברשתות ולמודעות ממומנות - לא מוצגת בדף הנכס באתר</div>
           </div>
           <div class="img-preview" id="npMarketingImagePreview"></div>
         </div>
@@ -11145,7 +11203,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div class="acc-body">
           <p class="acc-sub">כל מה שמחכה לך, מהוותיק ביחס לזמן היעד שלו. ירוק בזמן, צהוב אחרי חצי מהזמן, אדום כשחרג. הטיפול עצמו נעשה במסך של כל סוג.</p>
           <div class="inbx-chips" id="adminInboxChips" role="group" aria-label="סינון לפי סוג"></div>
-          <p class="inbx-keys">מקלדת: J ו-K למעבר בין פריטים, Enter לפתיחה</p>
+          <p class="inbx-keys">מקלדת: J ו-K למעבר בין פריטים, Enter לפתיחה, N להודעה לכל הסוכנים, Ctrl+K לחיפוש</p>
           <div id="adminInboxList"><div class="empty-state">טוען…</div></div>
           <details class="inbx-sla" id="adminSlaBox">
             <summary>כללי זמן תגובה</summary>
@@ -11222,6 +11280,20 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <button type="button" role="tab" data-csm-tab="staff" aria-selected="false" hidden>צוות ההטמעה</button>
           </div>
           <div id="csmBody"><div class="empty-state">טוען…</div></div>
+        </div>
+      </details>
+      <details class="acc" id="accGabGaps">
+        <summary>
+          <span class="acc-title">מה גבריאלה לא הצליחה</span>
+          <span class="acc-count" id="accGabGapsCount"></span>
+          <svg class="acc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </summary>
+        <div class="acc-body">
+          <p class="acc-sub">
+            כל בוקר נסרקות השיחות של אתמול עם סוכנים, גולשים וצוות ההטמעה, וגם השיחות הקוליות. כאן מה שלא
+            עבד, עם המלצה. מה שחוזר הכי הרבה מופיע ראשון. ההמלצות נכתבו ב-AI, ושום דבר לא משתנה בגבריאלה מעצמו.
+          </p>
+          <div id="gabGapsBox"><div class="empty-state">טוען…</div></div>
         </div>
       </details>
       <details class="acc" id="accCoachGaps">

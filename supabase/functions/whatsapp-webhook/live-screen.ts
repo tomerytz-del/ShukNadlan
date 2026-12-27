@@ -16,6 +16,7 @@ export type LiveScreen = {
   /** מחזיר כמה מהכרטיסים באמת יוצגו: רק לפי המספר הזה גבריאלה אומרת "על המסך". */
   show(cards: readonly ScreenCard[]): number;
   open(card: string): Promise<Record<string, unknown>>;
+  openForm(form: string, deal?: string): Record<string, unknown>;
 };
 
 export const OPEN_CARD_TOOL: Anthropic.Tool = {
@@ -28,6 +29,32 @@ export const OPEN_CARD_TOOL: Anthropic.Tool = {
     required: ["card"],
   },
 };
+
+/** הטפסים שנפתחים בבקשה להוסיף. ה-goto הוא של handleGotoParam ב-assets/crm.js. */
+const FORMS: Record<string, { title: string; goto: string }> = {
+  property: { title: "טופס נכס חדש", goto: "accProperties&focus=new" },
+  client: { title: "טופס לקוח/ה חדש/ה", goto: "accClients&focus=new" },
+  meeting: { title: "טופס פגישה חדשה", goto: "accAgenda&focus=meeting" },
+  task: { title: "טופס משימה חדשה", goto: "accAgenda&focus=task" },
+};
+
+export const OPEN_FORM_TOOL: Anthropic.Tool = {
+  name: "open_form",
+  description: "פותח ב-CRM, במסך של הסוכן/ת, טופס ריק להוספה: נכס, לקוח/ה, פגישה או סיור, משימה או תזכורת. " +
+    "רק כשביקשו לפתוח טופס או למלא לבד. בקשה להוסיף או לקבוע בקול היא הכלי ששומר (create_property, create_client, agenda_add). הטופס אינו שומר דבר: הסוכן/ת ממלא/ת ושומר/ת.",
+  input_schema: {
+    type: "object",
+    properties: { form: { type: "string", enum: Object.keys(FORMS) },
+      deal: { type: "string", enum: ["sale", "rent"], description: "לנכס חדש, כשנאמר למכירה או להשכרה: הטופס נפתח כשזה כבר מסומן." },
+    },
+    required: ["form"],
+  },
+};
+
+export function formCard(form: string, site: string, deal?: string): ScreenCard | null {
+  const f = Object.hasOwn(FORMS, form) ? FORMS[form] : null;
+  return f && { title: f.title, label: "לטופס", url: `${site}/crm?goto=${f.goto}${form === "property" && (deal === "sale" || deal === "rent") ? `&deal=${deal}` : ""}` };
+}
 
 const join = (parts: unknown[]) => parts.filter(Boolean).join(" · ");
 
@@ -55,6 +82,9 @@ export const clientCard = (id: unknown, title: string, site: string, name?: stri
   url: `${site}/crm?goto=accClients&client=${id}`,
   ...(name ? { name } : {}),
 });
+
+/** הרשימה המלאה ב-CRM: בשיחה מקריאים שם או שניים, ומי שרוצה את כולם פותח/ת אותה. */
+export const allClientsCard = (site: string): ScreenCard => ({ title: "כל הלקוחות", label: "לרשימה", url: `${site}/crm?goto=accClients&focus=all` });
 
 type Item = { item_id: unknown; title: unknown; when: string; overdue?: boolean };
 type Showing = { client_id: string | null; client_name: string; when: string; closed: boolean };

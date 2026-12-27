@@ -17,7 +17,7 @@ const MOOD_HE: Record<string, string> = {
   positive: "חיובי/ת ומעורב/ת", neutral: "ניטרלי/ת", hesitant: "מהסס/ת", negative: "מתנגד/ת או מתוסכל/ת",
 };
 
-/* הכלי שהמודל חייב לקרוא לו (tool_choice): כך התשובה היא תמיד מבנה ולא טקסט
+/* הכלי שדרכו המודל עונה (toolCall ב-csm-model.ts): כך התשובה היא תמיד מבנה ולא טקסט
    חופשי שצריך לפרסר. */
 export const CALL_ANALYSIS_TOOL = {
   name: "save_call_analysis",

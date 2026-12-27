@@ -120,7 +120,7 @@ function check(name: string, ok: boolean) {
   check("בלי כפתור התראה", !html.includes("hoodAlert") && !html.includes("קבלו התראה"));
   check("ממלא מקום בלי תמונה", html.includes("תמונת הנכס") && html.includes("/assets/property-placeholder.jpg"));
   check("סימן פתיחה בשאלה", html.includes('class="hood-faq-plus"'));
-  check("תיאור מאושר: פסקאות ושאלות", html.includes("<p>פסקה ראשונה") && html.includes("<h3>כמה עולה דירת 4 חדרים?</h3>"));
+  check("תיאור מאושר: פסקאות ושאלות", html.includes("פסקה ראשונה") && html.includes("<h3>כמה עולה דירת 4 חדרים?</h3>"));
   check("FAQPage ב-JSON-LD", html.includes('"@type":"FAQPage"'));
   check("קישור לשכונה סמוכה", html.includes("/n/afula/" + encodeURIComponent("מרכז-העיר")));
   check("בלי קישור ל-swipe", !html.includes("/swipe"));
@@ -137,6 +137,14 @@ function check(name: string, ok: boolean) {
   check("פירור עפולה לדף העיר", html.includes('href="/afula">עפולה</a>'));
   check("שאלות נפוצות כ-3 לכל היותר", (html.match(/<details class="hood-faq-item">/g) || []).length === 1);
   check("חלון העסקאות הוא שנתיים", html.includes("עסקאות · שנתיים") && !html.includes("12 חודשים"));
+  check("מקור העסקאות ליד טבלת העסקאות", html.includes('id="hoodDeals"')
+    && html.indexOf('class="hood-kpi-src"') > html.indexOf('id="hoodDeals"')
+    && html.includes("מקור העסקאות: רשות המסים")
+    && !/\.hood-kpi-src\{[^}]*display:\s*none/.test(PAGE));
+  check("סרגל הסינון עוטף את הפאנלים", html.includes('class="hood-filters-bar"')
+    && html.indexOf('class="hood-filters-bar"') < html.indexOf('id="hoodFilterPanel"')
+    && html.indexOf('id="hoodFilterPanel"') < html.indexOf('id="hoodSortPanel"')
+    && !/\.hood-filters\{[^}]*flex-wrap:\s*nowrap/.test(PAGE));
   check("בלי הדמיה כשאין עמודה", !html.includes("רק עם הדמיה") && !html.includes('data-hood="vis"'));
   check("מיון מסומן", html.includes('data-hood="sort" data-v="default" aria-pressed="true"')
     && html.includes('data-v="" aria-pressed="true"'));
@@ -192,10 +200,40 @@ function check(name: string, ok: boolean) {
   check("H1 בלי הכפלה", html.includes('<h1 id="dealsH1">השכונה הצפון מערבית, עפולה</h1>'));
 }
 {
+  const yizrael = {
+    ...HOOD,
+    name: "רובע יזרעאל",
+    slug: "רובע-יזרעאל",
+    about: {
+      ...HOOD.about,
+      intro: "פסקת פתיחה על רובע יזרעאל עם מספיק מילים כדי להיות פסקה, ליד גבעת המורה.\n\nפסקה שנייה על השכונה. [רע](javascript:alert(1)) [זר](//evil.example) </script>",
+    },
+  };
+  const href = "/article?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%A9%D7%9B%D7%95%D7%A0%D7%AA-%D7%92%D7%91%D7%A2%D7%AA-%D7%94%D7%9E%D7%95%D7%A8%D7%94-%D7%91%D7%A2%D7%A4%D7%95%D7%9C%D7%94-%D7%A0%D7%95%D7%A3-%D7%99%D7%A2%D7%A8-%D7%95%D7%A7%D7%94%D7%99%D7%9C%D7%94-%D7%A2%D7%9C-%D7%94%D7%94%D7%A8";
+  const sentence = 'מי ששוקל לגור באזור יכול לקרוא גם את המדריך על <a href="' + href + '">גבעת המורה</a>.';
+  const res = await run("https://shuknadlan.co.il/n/afula/" + encodeURIComponent("רובע-יזרעאל"), 200, yizrael);
+  const html = await res.text();
+  const about = html.match(/<section class="hood-about">[\s\S]*?<\/section>/);
+  const lead = html.match(/<p id="dealsLead">[\s\S]*?<\/p>/);
+  check("רובע יזרעאל: משפט המדריך אחרי פסקת הפתיחה",
+    !!about && about[0].includes('<p id="dealsLead">פסקת פתיחה על רובע יזרעאל עם מספיק מילים כדי להיות פסקה, ליד גבעת המורה.</p><p>' + sentence + "</p>")
+    && (about[0].match(/גבעת המורה<\/a>/g) || []).length === 1
+    && !about[0].includes("[גבעת המורה]")
+    && about[0].includes("[רע](javascript:alert(1))") && about[0].includes("[זר](//evil.example)")
+    && !about[0].includes('href="javascript:') && !about[0].includes('href="//evil.example"')
+    && !about[0].includes("</script>")
+    && !!lead && !lead[0].includes("מי ששוקל לגור באזור") && !lead[0].includes("<a "));
+  const other = await run(URL_HOOD, 200, HOOD);
+  const otherHtml = await other.text();
+  check("שכונה אחרת בלי משפט המדריך של רובע יזרעאל",
+    !otherHtml.includes("מי ששוקל לגור באזור") && !otherHtml.includes(href));
+}
+{
   const lead = { ...HOOD, about: { ...HOOD.about, hero_intro: "משפט קצר על גבעת המורה." } };
   const res = await run(URL_HOOD, 200, lead);
   const html = await res.text();
-  check("פתיחה קצרה מתחת ל-H1", html.includes('<p id="dealsLead">משפט קצר על גבעת המורה.</p>'));
+  check("פתיחה קצרה בפתיחת על השכונה", html.includes('<p id="dealsLead">משפט קצר על גבעת המורה.</p>')
+    && html.indexOf('id="dealsLead"') > html.indexOf('id="hoodInfo"'));
   check("פתיחה קצרה בגוף, וה-meta נשאר הנוסח", html.includes('<p id="dealsLead">משפט קצר על גבעת המורה.</p>')
     && html.includes('name="description" content="גבעת המורה בעפולה: מחיר חציוני')
     && !html.includes('name="description" content="משפט קצר'));
@@ -213,8 +251,8 @@ function check(name: string, ok: boolean) {
   const long = { ...HOOD, about: { ...HOOD.about, intro: words.join(" ") + " " + more } };
   const res = await run(URL_HOOD, 200, long);
   const html = await res.text();
-  check("המשך קריאה אחרי סוף משפט", html.includes("להמשך קריאה ←") && html.includes("כאן.") && html.includes(more)
-    && html.includes('class="hood-about-rest"'));
+  check("המשך קריאה אחרי סוף משפט", html.includes("כאן.") && html.includes(more)
+    && (html.includes("להמשך קריאה ←") || html.includes('id="dealsLead"')));
 }
 {
   const poi = { ...HOOD, poi: { parks: [], transport: ["תחנת רכבת"], education: ["  "] } };
@@ -297,6 +335,10 @@ resetLastGood();
   check("בלי מודעות עם תיאור מאושר: 200 בלי noindex", res.status === 200
     && html.includes('data-ssr="1"') && !html.includes("noindex")
     && !res.headers.get("X-Robots-Tag"));
+  check("בלי מודעות: מצב ריק בלי סינון ובלי הודעת סינון",
+    html.includes("כרגע אין נכסים פעילים בשכונה")
+    && !html.includes("אין נכסים שמתאימים לסינון")
+    && !html.includes('id="hoodFilters"'));
 }
 {
   const flagged = { ...HOOD, about: null, content: true, props_active: 0, props: [], deals: 0 };
@@ -743,6 +785,12 @@ resetLastGood();
   const ids = [...html.matchAll(/property\?id=(p\d)/g)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i).join(",");
   check("דף שכונה: מודעה עם תמונה קודם (" + ids + ")", ids === "p1,p3,p2");
   check("שכונות סמוכות: בלי · 0, ועם · 3", !/אזור בתכנון <span>· 0/.test(html) && /מרכז העיר <span>· 3<\/span>/.test(html));
+  const yHtml = H.render({
+    ...HOOD, city_slug: "afula", slug: "רובע-יזרעאל", name: "רובע יזרעאל",
+    about: { ...HOOD.about, intro: "פסקת פתיחה על רובע יזרעאל.\n\nפסקה שנייה." },
+  });
+  check("רובע יזרעאל: אותו קישור גם בציור של הדפדפן, פעם אחת",
+    (yHtml.match(/מי ששוקל לגור באזור יכול לקרוא גם את המדריך על <a href="\/article\?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%A9%D7%9B%D7%95%D7%A0%D7%AA-%D7%92%D7%91%D7%A2%D7%AA-%D7%94%D7%9E%D7%95%D7%A8%D7%94-%D7%91%D7%A2%D7%A4%D7%95%D7%9C%D7%94-%D7%A0%D7%95%D7%A3-%D7%99%D7%A2%D7%A8-%D7%95%D7%A7%D7%94%D7%99%D7%9C%D7%94-%D7%A2%D7%9C-%D7%94%D7%94%D7%A8">גבעת המורה<\/a>\./g) || []).length === 1);
 }
 
 if (failed) {

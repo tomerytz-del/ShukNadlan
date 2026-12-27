@@ -27,6 +27,7 @@ on:
       - "supabase/functions/**"
       - "supabase/config.toml"
       - "scripts/check_edge_config.py"
+      - "scripts/check_contact_email.py"
       - ".github/workflows/edge_config.yml"
   push:
     branches: [main]
@@ -34,6 +35,7 @@ on:
       - "supabase/functions/**"
       - "supabase/config.toml"
       - "scripts/check_edge_config.py"
+      - "scripts/check_contact_email.py"
       - ".github/workflows/edge_config.yml"
   workflow_dispatch:
 
@@ -49,3 +51,7 @@ jobs:
       # ‏הבדיקה עצמה, והפלט שלה, הם המקום שבו כתוב מה להוסיף ואיפה.
       - name: בדיקת כיסוי
         run: python3 scripts/check_edge_config.py
+
+      # ‏user.email הוא מזהה כניסה: בחשבון שנפתח עם וואטסאפ אין לו תיבת דואר
+      - name: מייל כניסה אינו כתובת קשר
+        run: python3 scripts/check_contact_email.py

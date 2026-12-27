@@ -379,7 +379,8 @@ const daysUntil = (iso: unknown, now: Date) =>
    פעיל. אלה הנכסים היחידים שהמנטור יכול להציע לקדם (promote_property), כי רק
    להם יש אסימון. בלי הרשימה הוא המליץ "קדם/י נכס אחד מתוך ה-13" והצמיד כפתור
    שגוי. עד שלושה, הוותיקים קודם. יוצאים מספרים בלבד - לא כותרת ולא עיר.
-   ‏rows: ‏{ id, created_at, promoted_until, leads_14d } מ-runAgentOne. */
+   ‏can_bump: עברו 24 שעות מההקפצה האחרונה (המגבלה של bump_property_for_agent).
+   ‏rows: ‏{ id, created_at, promoted_until, last_free_bump_at, leads_14d } מ-runAgentOne. */
 const QUIET_DAYS = 14;
 export function quietListings(rows: Row[], now = new Date()): Row[] {
   const day = 86_400_000;
@@ -388,6 +389,7 @@ export function quietListings(rows: Row[], now = new Date()): Row[] {
       id: p.id,
       days_listed: typeof p.created_at === "string" ? Math.floor((now.getTime() - Date.parse(p.created_at)) / day) : null,
       promoted: typeof p.promoted_until === "string" && Date.parse(p.promoted_until) > now.getTime(),
+      can_bump: typeof p.last_free_bump_at !== "string" || Date.parse(p.last_free_bump_at) < now.getTime() - day,
       leads: num(p.leads_14d),
     }))
     .filter((p) => typeof p.id === "string" && p.days_listed !== null && p.days_listed >= QUIET_DAYS && !p.promoted && p.leads === 0)
@@ -425,7 +427,7 @@ export function compactAgent(
         overdue: typeof a.due_at === "string" ? Date.parse(a.due_at) < now.getTime() : false,
       })),
       listings_quiet: quietListings(listings, now).map((p) => ({
-        ref: refs.add("property", p.id), days_listed: p.days_listed, leads_14_days: 0,
+        ref: refs.add("property", p.id), days_listed: p.days_listed, leads_14_days: 0, can_bump: p.can_bump,
       })),
     },
   };

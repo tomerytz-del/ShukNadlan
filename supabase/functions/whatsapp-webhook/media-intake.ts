@@ -462,7 +462,7 @@ async function pdfToText(bytes: Uint8Array): Promise<MediaResult> {
   return { ok: true, text: data?.stop_reason === "max_tokens" ? text + "\n(…המסמך ארוך, והמשך נחתך)" : text };
 }
 
-function toBase64(bytes: Uint8Array): string {
+export function toBase64(bytes: Uint8Array): string {
   let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) {
     s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));

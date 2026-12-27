@@ -72,6 +72,19 @@ function sameWords(a: string, b: string): boolean {
   return !!na && na === nb;
 }
 
+/**
+ * לולאה: אותו משפט (שלוש מילים ומעלה) שוב ושוב ותו לא. כך Whisper מחזיר קטע מהפרומפט במקום שיחה שלמה -
+ * 15 שיחות הטמעה של 44 עד 174 שניות יצאו "שיחת הדרכה על מערכת שוק נדל״ן" בלולאה (27.12.2026).
+ */
+export function isTranscriptLoop(text: string): boolean {
+  const w = squash(text).replace(/[^\p{L}\p{N} ]/gu, "").split(" ").filter(Boolean);
+  if (new Set(w).size < 3) return false;
+  for (let p = 3; p * 3 <= w.length && p <= 40; p++) {
+    if (w.every((x, i) => x === w[i % p])) return true;
+  }
+  return false;
+}
+
 /** טקסט מ-verbose_json. segments גוברים כשהשדה text ריק. פרומפט שהוחזר כמו שהוא אינו תמלול. */
 export function readWhisperBody(out: unknown, hint: string): WhisperRead {
   const o = out && typeof out === "object" ? out as Record<string, unknown> : {};
@@ -83,8 +96,9 @@ export function readWhisperBody(out: unknown, hint: string): WhisperRead {
   const text = raw || segText;
   const probs = segments.map((s) => Number(s.no_speech_prob)).filter((n) => Number.isFinite(n));
   const noSpeech = probs.length ? Math.max(...probs) : 0;
-  const echoed = !!hint && !!text && sameWords(text, hint);
-  const letters = lettersOf(echoed ? "" : text);
+  const loop = isTranscriptLoop(text);
+  const echoed = !!hint && !!text && (loop || sameWords(text, hint));
+  const letters = lettersOf(echoed || loop ? "" : text);
   if (!letters || letters.length < 2 || echoed) {
     return {
       text: null,
@@ -108,7 +122,8 @@ export function shouldRetryBare(read: WhisperRead, hadHint: boolean): boolean {
   // קריאה שנייה רק כשהפרומפט עצמו חזר. טקסט ריק בלי הד אינו שווה עוד קריאה.
   if (!hadHint || read.text || !read.echoed) return false;
   if (read.duration < 1.2) return false;
-  if (read.noSpeech >= 0.9) return false;
+  // no_speech הוא המקסימום על כל המקטעים: בהקלטה ארוכה די בשתיקה אחת, ולכן שם הוא לא עוצר
+  if (read.noSpeech >= 0.9 && read.duration < 20) return false;
   return true;
 }
 

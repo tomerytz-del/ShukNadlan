@@ -18,7 +18,7 @@ window.SHUK_APPLE_SIGNIN = true;
 
   function redirectTo() {
     if (location.pathname.indexOf('developer-signup') !== -1) return location.origin + '/developer-crm';
-    return location.origin + location.pathname;
+    return location.origin + '/' + String(location.pathname || '/').replace(/^\/+/, '');
   }
 
   // רושם גם את הספק: הדף שחוזרים אליו מנסח את הודעת השגיאה לפי

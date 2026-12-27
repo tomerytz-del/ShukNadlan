@@ -813,10 +813,6 @@ const SKY_DEPTH = [
 ];
 let skyRaf = 0, skyMx = 0, skyMy = 0, skyTx = 0, skyTy = 0;
 
-function skyMotionOff(){
-  return navReduceMotion() || document.documentElement.classList.contains('a11y-nomotion');
-}
-
 function skyFrame(){
   skyRaf = 0;
   const sky = document.querySelector('.crm-sky');
@@ -836,7 +832,7 @@ function skyFrame(){
 }
 
 function skyQueue(){
-  if (skyRaf || skyMotionOff()) return;
+  if (skyRaf || motionOff()) return;
   skyRaf = requestAnimationFrame(skyFrame);
 }
 
@@ -1182,6 +1178,15 @@ function clearNewAgencyIntent(){
 }
 readNewAgencyIntent();
 
+/* ‏//crm נשאר ב-location.pathname. מחרוזת שמתחילה ב-// היא כתובת למארח אחר,
+   ו-replaceState עליה זורק SecurityError. נתיב לכתיבה לכתובת הוא תמיד לוכסן אחד. */
+function crmSafePath(pathname){
+  return '/' + String(pathname == null ? (location.pathname || '/') : pathname).replace(/^\/+/, '');
+}
+function crmAuthRedirect(){
+  return window.location.origin + crmSafePath();
+}
+
 function cleanAuthParamsFromUrl(){
   // ‏history.state ולא null: הרשומה עשויה להיות הזקיף של exit-guard.js
   if (!window.history || !window.history.replaceState) return;
@@ -1194,8 +1199,10 @@ function cleanAuthParamsFromUrl(){
   }
   if (!dropHash && !dropped) return;
   const search = query.toString();
-  history.replaceState(history.state, '',
-    window.location.pathname + (search ? '?' + search : '') + (dropHash ? '' : window.location.hash));
+  try {
+    history.replaceState(history.state, '',
+      crmSafePath() + (search ? '?' + search : '') + (dropHash ? '' : window.location.hash));
+  } catch (_) { /* ניקוי הכתובת לא עוצר את הכניסה */ }
 }
 
 // קריאת שגיאת OAuth מהכתובת. נעשית בטעינה, לפני שהכתובת מנוקה.
@@ -1246,7 +1253,7 @@ async function googleRedirect(){
     provider: 'google',
     // select_account: בלי זה Google נכנסת בשקט עם החשבון שכבר מחובר בדפדפן,
     // ומי שצריך/ה חשבון אחר אינו/ה יכול/ה לבחור בו. docs/google-login.md
-    options: { redirectTo: window.location.origin + window.location.pathname, queryParams: { prompt: 'select_account' } }
+    options: { redirectTo: crmAuthRedirect(), queryParams: { prompt: 'select_account' } }
   });
   return error;
 }
@@ -1327,7 +1334,7 @@ document.getElementById('resendConfirmBtn').addEventListener('click', async ()=>
   try{
     const { error } = await sb.auth.resend({
       type: 'signup', email,
-      options: { emailRedirectTo: window.location.origin + window.location.pathname },
+      options: { emailRedirectTo: crmAuthRedirect() },
     });
     if (error){ errEl.textContent = authErrorText(error, 'השליחה נכשלה: '); loginHelp(); return; }
     errEl.style.color = 'var(--ink)';
@@ -1353,7 +1360,7 @@ document.getElementById('forgotPasswordBtn').addEventListener('click', async ()=
   if (!email){ errEl.textContent = 'כתבו את כתובת האימייל בשדה למעלה ולחצו שוב.'; return; }
   btn.disabled = true;
   try{
-    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: crmAuthRedirect() });
     if (error){ errEl.textContent = authErrorText(error, 'השליחה נכשלה: '); loginHelp(); return; }
     errEl.style.color = 'var(--ink)';
     errEl.textContent = 'אם הכתובת רשומה, שלחנו אליה קישור לקביעת סיסמה חדשה (בדקו גם בספאם). מי שנכנס/ת עם Google אינו/ה צריך/ה סיסמה: אפשר פשוט ללחוץ על "התחברות עם Google".';
@@ -1425,7 +1432,7 @@ document.getElementById('inviteSignupBtn').addEventListener('click', async ()=>{
   try{
     const { data, error } = await sb.auth.signUp({
       email, password,
-      options: { emailRedirectTo: window.location.origin + window.location.pathname },
+      options: { emailRedirectTo: crmAuthRedirect() },
     });
     if (error){
       errEl.textContent = authErrorText(error, 'יצירת החשבון נכשלה: ');
@@ -2739,9 +2746,11 @@ function showIdentifyScreen(user, notice, { invited = false } = {}){
   const phoneOnly = isPhoneAccount(user);
   // נכנס/ה עם Apple ובחר/ה "הסתרת הדוא״ל": הכתובת היא ממסר של Apple, ולכן לא
   // תתאים לשום הזמנה ולשום חשבון קיים. בלי השורה הזו נראה שהכרטיס "נעלם".
-  const relay = isAppleRelayEmail(user)
-    ? 'נכנסת עם Apple עם "הסתרת הדוא״ל", ולכן לא מצאנו חשבון או הזמנה שלך. כבר יש לך חשבון או הזמנה? כדאי לצאת ולהיכנס בדרך הקודמת, או עם Apple אחרי שבוחרים "שיתוף הדוא״ל שלי" (בהגדרות Apple ID אפשר להפסיק את הכניסה עם Apple לאתר ולבחור מחדש).'
+  const isRelay = isAppleRelayEmail(user);
+  const relay = isRelay
+    ? 'נכנסת עם Apple עם "הסתרת הדוא״ל", ולכן לא מצאנו חשבון או הזמנה שלך. כבר נרשמת, או קיבלת הזמנה? לוחצים "כניסה בדרך אחרת" ונכנסים כמו שנרשמת: עם Google, או עם אימייל וסיסמה.'
     : '';
+  showOtherLogin(isRelay);
   document.getElementById('idNotice').textContent = [notice, relay].filter(Boolean).join(' ') || (phoneOnly
     ? 'החיבור לכרטיס לא הושלם. כדאי לצאת ולהיכנס שוב עם וואטסאפ מהנייד שבהזמנה, או עם Google.' : '');
   document.getElementById('idFeedback').textContent = '';
@@ -2751,6 +2760,29 @@ function showIdentifyScreen(user, notice, { invited = false } = {}){
   const openWrap = document.getElementById('idOpenAgencyWrap');
   if (openWrap) openWrap.style.display = (invited || phoneOnly) ? 'none' : '';
   showScreen('identify');
+}
+
+/* "כניסה בדרך אחרת" הופך לכפתור הראשי, וחיבור לפי רישיון למשני. */
+function showOtherLogin(on){
+  const other = document.getElementById('idOtherLoginBtn');
+  if (!other) return;   // crm.html ישן מהמטמון
+  other.style.display = on ? '' : 'none';
+  const claim = document.getElementById('idClaimBtn');
+  claim.classList.toggle('btn-gold', !on);
+  claim.classList.toggle('btn-ghost', on);
+}
+
+/* הרישיון שייך למנהל/ת היחיד/ה במשרד, ולכן אין מי שיאשר בקשה: מסבירים איך
+   להיכנס לחשבון הקיים (‏sole_manager מ-join-agency). */
+const SOLE_MANAGER_LOGIN = {
+  whatsapp: 'כניסה עם וואטסאפ',
+  google:   'כניסה עם Google',
+  apple:    'כניסה עם Apple',
+  email:    'כניסה עם המייל והסיסמה (או עם Google, באותו מייל)',
+};
+function soleManagerText(data){
+  const how = (data.methods || []).map(m => SOLE_MANAGER_LOGIN[m]).filter(Boolean).join(' או ') || 'את הדרך שבה נרשמת';
+  return `המשרד ${data.agency_name || ''} כבר רשום, והכרטיס עם הרישיון הזה מחובר לחשבון אחר. לוחצים "כניסה בדרך אחרת" ובוחרים ${how}. אין גישה לחשבון הזה? נעזור בטלפון 054-6929991.`;
 }
 
 function showAppealPendingScreen(license){
@@ -2881,6 +2913,13 @@ document.getElementById('idClaimBtn').addEventListener('click', async ()=>{
     return;
   }
 
+  if (data.error === 'sole_manager'){
+    showOtherLogin(true);
+    feedback.style.color = 'var(--brick)';
+    feedback.textContent = soleManagerText(data);
+    return;
+  }
+
   if (!ok){
     const messages = {
       license_not_found:     'לא נמצא כרטיס עם מספר הרישיון הזה. כדאי לוודא מול מנהל/ת המשרד שהכרטיס נפתח, ושהמספר זהה.',
@@ -2897,9 +2936,9 @@ document.getElementById('idClaimBtn').addEventListener('click', async ()=>{
 });
 
 document.getElementById('idOpenAgencyBtn').addEventListener('click', ()=> showCreateAgencyScreen());
-document.getElementById('idLogoutBtn').addEventListener('click', async ()=>{
+['idLogoutBtn', 'idOtherLoginBtn'].forEach(id => document.getElementById(id)?.addEventListener('click', async ()=>{
   await sb.auth.signOut(); routedUserId = null; showLoginCard();
-});
+}));
 
 document.getElementById('claimRefreshBtn').addEventListener('click', async ()=>{
   const btn = document.getElementById('claimRefreshBtn');
@@ -3407,6 +3446,7 @@ async function loadDashboard(user, { alreadyResolved = false } = {}){
     }));
   }
   function clientsListP(){ return start('clientsList', () => propsP().then(() => loadClients({ topsP: clientTopEarly }))); }
+  clientsListReady = clientsListP;   // הפונקציה עצמה, לא קריאה (openMatchedClient)
   const gotoParams = new URLSearchParams(location.search);
   const gotoRaw = gotoParams.get('goto') || '';
   const gotoTab = gotoParams.get('tab') || '';
@@ -3694,6 +3734,7 @@ function gotoLoadKeys(raw, tab){
     accExtExcl: 'adm:extExcl',
     accAdminInbox: 'adm:adminInbox',
     accAreaMisses: 'adm:areaMisses',
+    accGabGaps: 'adm:gabGaps',
   };
   if (Object.prototype.hasOwnProperty.call(ADMIN_GOTO_LOADS, raw)) return [ADMIN_GOTO_LOADS[raw]];
   return [];
@@ -3716,6 +3757,7 @@ const ADMIN_LOAD_FNS = {
   'adm:extExcl': () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : crmNeedThen('properties', () => (typeof loadExternalExclusivityAdmin === 'function' ? loadExternalExclusivityAdmin() : null))),
   'adm:adminInbox': () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : crmNeedThen('adminInbox', () => (typeof loadAdminInbox === 'function' ? loadAdminInbox() : null))),
   'adm:areaMisses': () => (typeof loadAreaMisses === 'function' ? loadAreaMisses() : crmNeedThen('adminInbox', () => (typeof loadAreaMisses === 'function' ? loadAreaMisses() : null))),
+  'adm:gabGaps': () => (typeof loadGabGaps === 'function' ? loadGabGaps() : crmNeedThen('adminInbox', () => (typeof loadGabGaps === 'function' ? loadGabGaps() : null))),
 };
 
 /* יעד של תצוגת הניהול. עד 4.11.2026 הוא חיכה לכל loadDashboard (מצב העסקאות
@@ -3772,6 +3814,7 @@ function handleGotoParam(){
   const propertyId = params.get('property');
   const leadId = params.get('lead');
   const focus = params.get('focus');
+  const deal = params.get('deal');
   const agendaId = params.get('agenda');
   const agreementId = params.get('agreement');
   const reviewId = params.get('review');
@@ -3787,12 +3830,14 @@ function handleGotoParam(){
     .reduce((o, k) => { o[k] = (params.get(k) || '').slice(0, 80); return o; }, {});
 
   if (window.history && window.history.replaceState){
-    ['goto', 'client', 'property', 'lead', 'focus', 'agenda', 'agreement', 'review', 'card', 'filter', 'status', 'import', 'tab', 'demand', 'mortgage',
+    ['goto', 'client', 'property', 'lead', 'focus', 'deal', 'agenda', 'agreement', 'review', 'card', 'filter', 'status', 'import', 'tab', 'demand', 'mortgage',
      'plan_city', 'plan_street', 'plan_num', 'plan_gush', 'plan_helka', 'wc', 'wt']
       .forEach(k => params.delete(k));
     const search = params.toString();
-    history.replaceState(history.state, '',
-      location.pathname + (search ? '?' + search : '') + location.hash);
+    try {
+      history.replaceState(history.state, '',
+        crmSafePath() + (search ? '?' + search : '') + location.hash);
+    } catch (_) { /* פתיחת היעד לא תלויה בניקוי הכתובת */ }
   }
 
   try {
@@ -3813,6 +3858,7 @@ function handleGotoParam(){
       && dashView !== 'admin') setDashView('admin', { initial:true });
   if (!navAccVisible(accAliasTarget(raw))){ armTrackers(); return; }
   // הקישור שנשלח לסוכנים כדי לבחור אזורי פעילות
+  pfParkSheet(!(raw === 'accProperties' && focus === 'new'));
   gotoSection(raw, null, raw === 'accProfile' && focus === 'areas' ? { scrollTo:'#pfCardAreas' } : undefined);
   if (raw === 'accNotifPrefs' && (focus === 'lead_wa' || (focus && focus.indexOf('cadence_') === 0))) {
     if (typeof focusNotifCadence === 'function') focusNotifCadence(focus);
@@ -3826,8 +3872,11 @@ function handleGotoParam(){
   if (raw === 'accProperties' && status && !propertyId && !filter) openPropertyStatusFromParam(status);
   // קובץ נכסים שנשלח לגבריאלה: נפתח באשף לתיקון השורות שנפסלו (property-import.ts)
   if (raw === 'accProperties' && UUID_PARAM_RE.test(importJob || '')) openImportJobFromParam(importJob);
-  if (raw === 'accProperties' && focus === 'new')
-    openInlineForm('accProperties', 'addPropertyForm', 'toggleAddProperty');
+  // ‏?goto=accProperties&focus=new ועוד: טופס ריק (המנטור, וגבריאלה בשיחה חיה)
+  if (raw === 'accProperties' && focus === 'new') openBlankForm('property', deal);
+  if (raw === 'accClients' && focus === 'new' && !clientId) openBlankForm('client');
+  if (raw === 'accClients' && focus === 'all' && !clientId) openAllClients();
+  if (raw === 'accAgenda' && (focus === 'meeting' || focus === 'task')) openBlankForm(focus);
   if (raw === 'accLeads' && leadId) openLeadFromParam(leadId);
   if (raw === 'accLeadShelf' && tab === 'mortgage') {
     setShelfTab('mortgage');
@@ -4108,6 +4157,33 @@ async function openLeadFromParam(id){
 /* היעד של התראה בפעמון, כשיש לה פריט אחד: אותם שלושה פותחים כמו הקישור
    מהוואטסאפ, ולפי אותו סדר (itemPath ב-notification-push). מחזירה true
    כשטיפלה בניווט. */
+/* טופס ריק מקישור. פריט שפתוח לעריכה נשאר ונאמר: "לקוח חדש" על טופס עריכה היה דורס את
+   הלקוח/ה הקיים/ת. וטופס שהתחילו למלא נשאר כמו שהוא (openAgendaForm מאפס אותו). */
+function openBlankForm(kind, deal){
+  const el = id => document.getElementById(id);
+  const agenda = kind === 'meeting' || kind === 'task';
+  const editing = agenda ? el('agAdd').open && el('agEditId').value
+    : kind === 'client' ? el('addClientForm').style.display !== 'none' && editingClientId
+    : addForm.style.display !== 'none' && editingPropertyId;
+  if (editing) showToast('יש כאן עריכה פתוחה. שומרים או מבטלים אותה, ואז אפשר לפתוח טופס חדש.', 7000);
+  if (!agenda){
+    if (kind === 'client') openInlineForm('accClients', 'addClientForm', 'toggleAddClient');
+    else openInlineForm('accProperties', 'addPropertyForm', 'toggleAddProperty', () => {
+      // "נכס חדש להשכרה". מה שכבר נבחר בטיוטה או בעריכה נשאר
+      const sel = el('npDeal');
+      if (editing || sel.value || (deal !== 'rent' && deal !== 'sale')) return;
+      sel.value = deal;
+      sel.dispatchEvent(new Event('change', { bubbles:true }));
+    });
+    return;
+  }
+  const form = el('agForm');
+  const started = el('agAdd').open && (el('agLeadId').value
+    || (form.dataset.touched === '1' && (crmFormHasContent(form) || el('agClient').value)));
+  if (editing || started) gotoSection('accAgenda', 'agTitle', { scrollTo:'#agAdd' });
+  else openAgendaForm({ kind });
+}
+
 function openStoredActionPath(path){
   if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || path.indexOf('://') >= 0 || path.length > 180 || /\s/.test(path)) return false;
   let u;
@@ -8327,6 +8403,7 @@ const AI_FEATURES = {
   gabriela_csm:      { label: 'גבריאלה לצוות ההטמעה', sub: 'קריאה בתור (כמה בכל הודעה)', unit: 'לקריאה' },
   neighborhood_describe: { label: 'תיאורי שכונות', sub: 'טיוטה שבועית לדפי השכונות', unit: 'לשכונה' },
   platform_coach:    { label: 'המנטור של מנהל/ת הפלטפורמה', sub: 'סיכום שבועי, ועדכון על חריגה חדשה', unit: 'לסיכום' },
+  gabriela_gaps:     { label: 'מה גבריאלה לא הצליחה', sub: 'סריקה של השיחות, פעם ביום', unit: 'לקריאה' },
   // קריאת תוכנית דירה לסיור התלת-ממדי (plan-model, docs/plan-3d-tour.md)
   plan_read:         { label: 'קריאת תוכנית דירה', sub: 'הסיור התלת-ממדי, קריאה אחת לכל דגם', unit: 'לתוכנית' },
   external_agreement_read: { label: 'קריאת הסכם בלעדיות חיצוני', sub: 'העלאת מסמך שנחתם מחוץ למערכת', unit: 'למסמך' },
@@ -11523,7 +11600,7 @@ async function handleTopupReturn(){
     params.delete('topup'); params.delete('topup_id');
     const search = params.toString();
     history.replaceState(history.state, '',
-      location.pathname + (search ? '?' + search : '') + location.hash);
+      crmSafePath() + (search ? '?' + search : '') + location.hash);
   }
   document.getElementById('accWallet')?.setAttribute('open', '');
   const feedback = document.getElementById('topupFeedback');
@@ -11648,7 +11725,7 @@ async function handleSubscriptionReturn(){
   if (window.history && window.history.replaceState){
     params.delete('subscription'); params.delete('order_id');
     const search = params.toString();
-    history.replaceState(history.state, '', location.pathname + (search ? '?' + search : '') + location.hash);
+    history.replaceState(history.state, '', crmSafePath() + (search ? '?' + search : '') + location.hash);
   }
   document.getElementById('accWallet')?.setAttribute('open', '');
   const feedback = document.getElementById('subFeedback');
@@ -15073,6 +15150,14 @@ function photoAiStamp(canvas, text){
   ctx.restore();
 }
 
+/* מדידה בלבד (photo_editor_events, docs/photo-editor.md): כמה סוכנים פותחים את העורך,
+   כמה לוחצים על פעולת AI ומאיפה. לא מעכבת ולא מציגה שגיאה; עד שהמיגרציה רצה
+   הקריאה נכשלת בשקט. */
+function photoEditorLog(event, source){
+  if (!currentAgent) return;
+  sb.rpc('photo_editor_log', { p_event: event, p_source: source }).then(()=>{}, ()=>{});
+}
+
 function photoAiError(message){
   const err = new Error(message);
   err.userMessage = message;
@@ -15090,11 +15175,13 @@ function photoAiHooks(slot){
       : imageSlots.length >= MAX_IMAGES ? `הגלריה מלאה (${MAX_IMAGES} תמונות). הסירו תמונה כדי להוסיף ${k.full}.`
       : '';
     return {
+      kind: k.kind,
       label: k.label,
       badge: elite ? '' : 'Elite',
       waiting: k.waiting,
       note: `לפני ההוספה בדקו שהחדר נשאר זהה: ${k.check}. התמונה תתווסף לגלריה ליד המקורית, עם הכיתוב "${k.stamp}".`,
       blocked,
+      clicked: (auto)=> photoEditorLog('ai_' + k.kind, auto ? 'menu' : 'editor'),
       run: async (blob)=>{
         const image = String(await readAsDataUrl(blob)).split(',')[1] || '';
         const { ok, data } = await edgeCall(url,
@@ -15117,6 +15204,7 @@ function photoAiHooks(slot){
         const added = { aiMade:true };
         setSlotBlob(added, stamped);
         imageSlots.splice(at + 1, 0, added);
+        if (imageZoom) imageZoom.slot = added;   // התצוגה המוגדלת עוברת לתוצאה
         // הבחירה המרובה שמורה לפי מיקום: מה שאחרי התמונה החדשה זז באחד
         const picked = [...imagePicked].map(i => i > at ? i + 1 : i);
         imagePicked.clear();
@@ -15130,9 +15218,15 @@ function photoAiHooks(slot){
   });
 }
 
-async function openPhotoEdit(index){
+// aiKind: 'declutter' / 'tidy' מתפריט ⋮ - העורך נפתח והפעולה רצה מיד
+async function openPhotoEdit(index, aiKind){
   const slot = imageSlots[index];
   if (!slot) return;
+  const ai = photoAiHooks(slot);
+  // פעולה חסומה (מסלול, גלריה מלאה) עונה מיד, בלי להוריד את התמונה ולפתוח עורך
+  const start = aiKind && ai.find(a => a.kind === aiKind);
+  const why = start && start.blocked();
+  if (why){ start.clicked(true); showToast(why, 6000); return; }
   if (!(await photoEditorReady())){ showToast('עורך התמונות לא נטען. נסו שוב בעוד רגע'); return; }
   try{
     // לתמונה שעלתה לפני העורך אין קובץ מקור, והיא עצמה המקור
@@ -15145,7 +15239,8 @@ async function openPhotoEdit(index){
     if (typeof PhotoEditor === 'undefined') return;
     // קובץ מקור באחסון = התמונה כבר שופרה או נערכה
     const enhanced = photoEnhOn(slot) || !!slot.autoDone || !!fetchedOrig;
-    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL, ai: photoAiHooks(slot) });
+    photoEditorLog('open', aiKind ? 'menu' : 'editor');
+    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL, ai, startAi: aiKind });
     // לפי הסלוט ולא לפי המיקום: ניקוי ריהוט מוסיף תמונה ליד, והסדר יכול לזוז
     index = imageSlots.indexOf(slot);
     if (!out || index === -1) return;
@@ -15187,6 +15282,7 @@ function renderImagePreview(){
       ${i === 0 ? '<div class="main-tag">ראשית</div>' : ''}`;
     el.querySelector('.x').addEventListener('click', ()=> removeImage(i));
     el.querySelector('.more').addEventListener('click', (ev)=> openImageMenu(ev.currentTarget, i));
+    el.querySelector('img').addEventListener('click', ()=> { if (!imageSelectOn) openImageZoom(i); });
     const pick = el.querySelector('[data-img-pick]');
     if (pick) pick.addEventListener('change', ()=> {
       if (pick.checked) imagePicked.add(i); else imagePicked.delete(i);
@@ -15194,7 +15290,117 @@ function renderImagePreview(){
     });
     wrap.appendChild(el);
   });
+  if (imageZoom) imageZoom.sync();
 }
+
+/* ---------- תצוגה מוגדלת של תמונה בטופס (docs/photo-editor.md) ----------
+   הקשה על תמונה בגלריה פותחת אותה בגדול, עם מעבר בין התמונות ואותן פעולות של
+   תפריט ⋮. התצוגה עוקבת אחרי הסלוט ולא אחרי המיקום, ומתרעננת מ-renderImagePreview:
+   כל שינוי בגלריה (עריכה, מחיקה, "ראשית", העלאה שמסתיימת ברקע) עובר שם ממילא.
+   תוצאת AI שנוספה לגלריה הופכת לסלוט המוצג (accept ב-photoAiHooks), כדי לראות
+   אותה בגדול. לתצוגה רשומת היסטוריה משלה, כמו לחלון ה-QR: "חזרה" בטלפון סוגר
+   אותה ולא את הטופס שמתחתיה. */
+let imageZoom = null;   // { el, slot, index, sync }
+let imageZoomHistory = false;
+let imageZoomBackPending = false;   // סגירה ב-✕ קראה ל-history.back(), וה-popstate שלה עוד בדרך
+let imageZoomPop = false;           // ה-popstate הנוכחי שייך לתצוגה: הטופס שמתחת מתעלם ממנו
+function closeImageZoom(fromHistory){
+  if (!imageZoom) return;
+  imageZoom.el.remove();
+  imageZoom = null;
+  const hadEntry = imageZoomHistory;
+  imageZoomHistory = false;
+  if (fromHistory !== true && hadEntry){ imageZoomBackPending = true; try{ history.back(); }catch(e){ imageZoomBackPending = false; } }
+}
+function photoAiButtons(slot){
+  return photoAiHooks(slot).map(a => `<button type="button" data-act="ai" data-kind="${a.kind}">${a.label}${a.badge ? ` <small>${a.badge}</small>` : ''}</button>`).join('');
+}
+function openImageZoom(index){
+  closeImageZoom();
+  closeImageMenu();
+  if (!imageSlots[index]) return;
+  const el = document.createElement('div');
+  el.className = 'img-zoom';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', 'תמונה מוגדלת');
+  el.innerHTML = `
+    <div class="iz-head"><span class="iz-count" aria-live="polite"></span>
+      <button type="button" class="iz-close" data-act="close" aria-label="סגירה">✕</button></div>
+    <div class="iz-stage">
+      <button type="button" class="iz-nav" data-act="prev" aria-label="התמונה הקודמת">›</button>
+      <img alt="">
+      <button type="button" class="iz-nav" data-act="next" aria-label="התמונה הבאה">‹</button>
+    </div>
+    <div class="iz-acts"></div>`;
+  document.body.appendChild(el);
+  const show = (i)=>{
+    if (!imageSlots.length) return closeImageZoom();
+    i = Math.max(0, Math.min(imageSlots.length - 1, i));
+    z.index = i;
+    z.slot = imageSlots[i];
+    el.querySelector('img').src = z.slot.url || z.slot.previewUrl;
+    el.querySelector('.iz-count').textContent = `${i + 1} מתוך ${imageSlots.length}${i === 0 ? ' · ראשית' : ''}`;
+    el.querySelector('[data-act="prev"]').disabled = i === 0;
+    el.querySelector('[data-act="next"]').disabled = i === imageSlots.length - 1;
+    el.querySelector('.iz-acts').innerHTML = `
+      <button type="button" data-act="edit">✏️ עריכה</button>
+      ${photoAiButtons(z.slot)}
+      ${i === 0 ? '' : '<button type="button" data-act="main">הפיכה לראשית</button>'}
+      <button type="button" class="danger" data-act="del">מחיקה</button>`;
+  };
+  // סלוט שנמחק: נשארים באותו מיקום, כלומר על התמונה שבאה אחריו
+  const z = imageZoom = { el, slot: null, index, sync(){ const i = imageSlots.indexOf(z.slot); show(i === -1 ? z.index : i); } };
+  try{ history.pushState({ imgZoom:true }, ''); imageZoomHistory = true; }
+  catch(e){ imageZoomHistory = false; }
+  let busy = false;
+  el.addEventListener('click', async (ev)=>{
+    if (ev.target === el || ev.target.classList.contains('iz-stage')) return closeImageZoom();
+    const item = ev.target.closest('[data-act]');
+    const act = item?.dataset.act;
+    if (act === 'close') return closeImageZoom();
+    if (!act || busy) return;
+    if (act === 'prev') return show(z.index - 1);
+    if (act === 'next') return show(z.index + 1);
+    if (act === 'main') return makeImageMain(z.index);
+    if (act === 'del') return removeImage(z.index);
+    // עריכה או פעולת AI: העורך נפתח מעל התצוגה, והיא מתרעננת כשהגלריה משתנה
+    busy = true;
+    try { await openPhotoEdit(z.index, act === 'ai' ? item.dataset.kind : undefined); }
+    finally { busy = false; }
+  });
+  // החלקה בטלפון. הגלריה מימין לשמאל, ולכן החלקה ימינה מביאה את התמונה הבאה.
+  let touchX = null;
+  el.addEventListener('touchstart', (ev)=>{ touchX = ev.touches.length === 1 ? ev.touches[0].clientX : null; }, { passive:true });
+  el.addEventListener('touchend', (ev)=>{
+    if (touchX === null || busy) return;
+    const dx = ev.changedTouches[0].clientX - touchX;
+    touchX = null;
+    if (Math.abs(dx) > 50) show(z.index + (dx > 0 ? 1 : -1));
+  }, { passive:true });
+  show(index);
+  el.querySelector('.iz-close').focus();
+}
+document.addEventListener('keydown', (ev)=>{
+  // העורך פתוח מעל התצוגה: המקשים שלו
+  if (!imageZoom || document.querySelector('.pe-overlay')) return;
+  if (ev.key === 'Escape'){ ev.stopPropagation(); closeImageZoom(); }
+  else if (ev.key === 'ArrowLeft') imageZoom.el.querySelector('[data-act="next"]').click();
+  else if (ev.key === 'ArrowRight') imageZoom.el.querySelector('[data-act="prev"]').click();
+}, true);
+// נרשם לפני המאזין של הטופס, ולכן רץ לפניו ומסמן לו שה"חזרה" הזו אינה שלו
+window.addEventListener('popstate', ()=>{
+  if (!imageZoomHistory && !imageZoomBackPending) return;
+  imageZoomPop = true;
+  setTimeout(()=>{ imageZoomPop = false; }, 0);
+  if (imageZoomBackPending){ imageZoomBackPending = false; return; }
+  // העורך פתוח מעל התצוגה ואין לו רשומה משלו: התצוגה נשארת מתחתיו
+  if (document.querySelector('.pe-overlay')){
+    try{ history.pushState({ imgZoom:true }, ''); }catch(e){ imageZoomHistory = false; }
+    return;
+  }
+  closeImageZoom(true);
+});
 
 function removeImage(i){
   const [slot] = imageSlots.splice(i, 1);
@@ -15257,6 +15463,7 @@ function openImageMenu(btn, index){
   const canToggle = !!(slot && slot.enhBlob);
   menu.innerHTML = `
     <button type="button" data-act="edit">עריכה</button>
+    ${slot ? photoAiButtons(slot) : ''}
     ${canToggle ? `<button type="button" data-act="enh">${photoEnhOn(slot) ? 'ביטול השיפור האוטומטי' : 'החזרת השיפור האוטומטי'}</button>` : ''}
     <button type="button" data-act="main">הפיכה לראשית</button>
     <button type="button" data-act="move" ${saved ? '' : 'disabled'}>העברה לנכס אחר</button>
@@ -15266,11 +15473,18 @@ function openImageMenu(btn, index){
   menu.style.top = (box.bottom + 4) + 'px';
   menu.style.left = Math.max(8, box.left - 120) + 'px';
   document.body.appendChild(menu);
+  // אין מקום מתחת לכפתור: נפתח מעליו, ואם גם שם אין - נצמד לקצה העליון ונגלל
+  const menuH = menu.offsetHeight;
+  if (box.bottom + 4 + menuH > window.innerHeight - 8) {
+    menu.style.top = Math.max(8, box.top - 4 - menuH) + 'px';
+  }
   imageMenu = { el: menu, btn, at: Date.now() };
   menu.addEventListener('click', (ev) => {
-    const act = ev.target.dataset && ev.target.dataset.act;
+    const item = ev.target.closest('[data-act]');
+    const act = item?.dataset.act;
     closeImageMenu();
     if (act === 'main') makeImageMain(index);
+    else if (act === 'ai') openPhotoEdit(index, item.dataset.kind);
     else if (act === 'edit') openPhotoEdit(index);
     else if (act === 'enh') togglePhotoEnhance(index);
     else if (act === 'del') removeImage(index);
@@ -15424,6 +15638,7 @@ function storagePathFromPublicUrl(url){
 
 function resetImageState(){
   closeImageMenu();
+  closeImageZoom();
   imageSlots.forEach(s => { if (s.previewUrl) URL.revokeObjectURL(s.previewUrl); });
   imageSlots = [];
   photoPurge = [];
@@ -16675,22 +16890,37 @@ function pfSheetOpen(){ pfSyncSheet(); return document.documentElement.classList
    ולכן כשהטופס נגוע - אותה שאלה ש-exit-guard שואל ביציאה מהדף. */
 let pfHistoryEntry = false;
 let pfClosingFromHistory = false;
+/* קישור לפריט אחר כשהטופס פתוח (גבריאלה בשיחה חיה): בלי זה המסך המלא מכסה את מה שנפתח.
+   הטיוטה נשארת כטופס רגיל בתוך הדף, וגם הרשומה בהיסטוריה - history.back() כאן היה
+   מחזיר את הגלילה הקודמת אחרי שכבר גללו ליעד. */
+let pfParked = false;
+function pfParkSheet(on){
+  pfParked = on && addForm.style.display !== 'none';
+  pfSyncSheet();
+}
 function pfSyncSheet(){
-  const open = addForm.style.display !== 'none' && PF_SHEET_MQ.matches;
+  if (addForm.style.display === 'none') pfParked = false;
+  const open = addForm.style.display !== 'none' && PF_SHEET_MQ.matches && !pfParked;
   document.documentElement.classList.toggle('pf-sheet-open', open);
   if (open) document.getElementById('pfSheetTitle').textContent = editingPropertyId ? 'עריכת נכס' : 'נכס חדש';
   syncPublishDestRow();
   if (open && !pfHistoryEntry){
     try{ history.pushState({ pfSheet:true }, ''); pfHistoryEntry = true; }
     catch(e){ pfHistoryEntry = false; }
-  } else if (!open && pfHistoryEntry){
+  } else if (!open && !pfParked && pfHistoryEntry){
     pfHistoryEntry = false;
-    if (!pfClosingFromHistory){ try{ history.back(); }catch(e){} }
+    // הרשומה של התמונה המוגדלת יושבת מעל זו של הטופס. יורדים על שתיהן בקריאה
+    // אחת: שתי קריאות history.back() רצופות עלולות להתאחד ולהשאיר רשומה יתומה.
+    const zoomEntry = imageZoomHistory;
+    closeImageZoom(true);
+    if (!pfClosingFromHistory){ try{ history.go(zoomEntry ? -2 : -1); }catch(e){} }
   }
   if (!open) pfClosingFromHistory = false;
 }
 window.addEventListener('popstate', ()=>{
   if (!pfHistoryEntry) return;
+  // ה"חזרה" הזו סגרה את התמונה המוגדלת שמעל הטופס, לא את הטופס
+  if (imageZoomPop) return;
   const dirty = addForm.dataset.touched === '1' && crmFormHasContent(addForm);
   if (dirty && !confirm('יש פרטים שהוקלדו ולא נשמרו. לסגור את הטופס בלי לשמור?')){
     // נשארים: הרשומה שנשלפה חוזרת, כדי ש"אחורה" הבא ישאל שוב
@@ -18816,13 +19046,17 @@ function buildTabRow({ key, list = 'tab', expanded, cls = '', icon = '', title,
   el.className = ('prop-tab ' + cls).trim() + (isOpen ? ' is-open' : '');
   const panelId = 'tabPanel-' + esc(list) + '-' + esc(String(key));
 
+  // ‏pill.below: מתחת לכתובת ולא לידה - טקסט באורך משתנה (שם לקוח/ה) דוחק בטלפון את הכתובת עד שנעלמת
+  const pillHtml = pill
+    ? `<span class="tab-pill ${esc(pill.cls || 'status-pill status-masked')}">${esc(pill.text)}</span>` : '';
   el.innerHTML = `
     <button type="button" class="prop-tab-head" aria-expanded="${isOpen}" aria-controls="${panelId}">
       <span class="prop-tab-main">
         <span class="prop-tab-title">${icon ? icon + ' ' : ''}${esc(title)}</span>
         <span class="prop-tab-sub">${esc(sub)}</span>
+        ${pill && pill.below ? pillHtml : ''}
       </span>
-      ${pill ? `<span class="tab-pill ${esc(pill.cls || 'status-pill status-masked')}">${esc(pill.text)}</span>` : ''}
+      ${pill && !pill.below ? pillHtml : ''}
       ${price ? `<span class="prop-tab-price">${esc(price)}${
         priceNote ? ` <span class="per">${esc(priceNote)}</span>` : ''}</span>` : ''}
       <svg class="prop-tab-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
@@ -19540,6 +19774,33 @@ function bindHeroGallery(card, images){
   card.querySelector('.pc-hero-next')?.addEventListener('click', ()=> show(1));
 }
 
+/* נכס ששותף נטען לפני קובץ הלקוחות: לחיצה מוקדמת על שם מחכה לרשימה,
+   אחרת openClientFromParam לא מוצאת את הלקוח/ה ולא קורה כלום */
+let clientsListReady = null;
+async function openMatchedClient(id){
+  gotoSection('accClients');
+  const loaded = ()=> clientRows.some(r => r.id === id);
+  if (!loaded() && clientsListReady) { try { await clientsListReady(); } catch (e) {} }
+  // נוסף/ה מוואטסאפ או מלשונית אחרת אחרי שהרשימה נטענה - טעינה אחת מחדש לפני "לא נמצא"
+  if (!loaded()) { try { await loadClients(); } catch (e) {} }
+  if (loaded()) openClientFromParam(id, 'matches');
+  else showToast('הלקוח/ה לא נמצא/ה בקובץ הלקוחות');
+}
+
+// רשימת הלקוחות המתאימים - גם ב"הנכסים שלי" וגם בנכס ששותף איתי (buildSharedCard)
+function matchedClientsBox(matched){
+  const box = document.createElement('div');
+  box.className = 'pc-matched-list';
+  box.innerHTML = `<div class="pc-sec-head">לקוחות שהנכס מתאים להם</div>` +
+    matched.map(c => `<button type="button" class="pc-matched-item" data-client="${esc(c.id)}">
+      <span>${esc(c.name || 'לקוח/ה')}</span>${c.score ? `<b>${esc(String(c.score))}%</b>` : ''}</button>`).join('');
+  box.addEventListener('click', e => {
+    const item = e.target.closest('[data-client]');
+    if (item) openMatchedClient(item.dataset.client);
+  });
+  return box;
+}
+
 /* תגית "N לקוחות מתאימים" פותחת מתחת לשורת העובדות את רשימת הלקוחות, ומכל
    שם - את כרטיס הלקוח/ה בקובץ, ישר על רשימת ההתאמות שלו/ה (כמו התראת
    ההתאמה בפעמון, openNotificationTarget). רשימה ולא מעבר מיידי: "מי הם"
@@ -19555,17 +19816,7 @@ function bindMatchedClients(card, matched){
       btn.setAttribute('aria-expanded', 'false');
       return;
     }
-    const box = document.createElement('div');
-    box.className = 'pc-matched-list';
-    box.innerHTML = `<div class="pc-sec-head">לקוחות שהנכס מתאים להם</div>` +
-      matched.map(c => `<button type="button" class="pc-matched-item" data-client="${esc(c.id)}">
-        <span>${esc(c.name || 'לקוח/ה')}</span>${c.score ? `<b>${esc(String(c.score))}%</b>` : ''}</button>`).join('');
-    box.addEventListener('click', e => {
-      const item = e.target.closest('[data-client]');
-      if (!item) return;
-      gotoSection('accClients');
-      openClientFromParam(item.dataset.client, 'matches');
-    });
+    const box = matchedClientsBox(matched);
     card.querySelector('.pc-facts').insertAdjacentElement('afterend', box);
     btn.setAttribute('aria-expanded', 'true');
   });
@@ -26308,6 +26559,11 @@ async function loadSharedWithMe(){
   renderSharedWithMe();
   /* ההתאמות והסימניות תלויות ברשימה: אם הלשונית כבר נפתחה (קישור מהתראה,
      "רענון"), טוענים אותן מחדש מול הרשימה החדשה */
+  refreshSharedExtras();
+}
+
+// טעינה מחדש רק אם הלשונית כבר נפתחה (crm-properties.js נטען בנפרד, ולכן typeof)
+function refreshSharedExtras(){
   if (typeof prSharedExtrasP !== 'undefined' && prSharedExtrasP && typeof prEnsureSharedExtras === 'function') prEnsureSharedExtras(true);
 }
 
@@ -26382,10 +26638,9 @@ function renderSharedWithMe(){
      ההתאמות והסימניות נטענות בפתיחת הלשונית (prEnsureSharedExtras) */
   const inScope = sharedWithMeRows.filter(r => !(mineOnly && r.fits_me === false));
   const weekAgo = Date.now() - 7 * 86400000;
-  const matchCounts = typeof sharedMatchCounts === 'undefined' ? {} : sharedMatchCounts;
   const bookmarks = typeof prBookmarks === 'undefined' ? null : prBookmarks;
   const bookmarksReady = typeof prBookmarksReady !== 'undefined' && prBookmarksReady;
-  const isMatch = r => (matchCounts[r.property_id] || 0) > 0;
+  const isMatch = r => sharedMatchedFor(r).length > 0;
   const isNew = r => r.shared_at && new Date(r.shared_at).getTime() >= weekAgo;
   const isSaved = r => !!(bookmarks && bookmarks.has(r.property_id));
   document.getElementById('sharedMatchN').textContent = inScope.filter(isMatch).length;
@@ -26504,21 +26759,35 @@ function sharedTabSub(r){
   ].filter(Boolean).join(' · ');
 }
 
+/* הלקוחות שלי שהנכס מתאים להם. ‏crm-properties.js נטען בנפרד, ולכן typeof */
+function sharedMatchedFor(r){
+  return (typeof sharedMatchedClients === 'undefined' ? {} : sharedMatchedClients)[r.property_id] || [];
+}
+
+/* "מתאים ל: יוסי כהן ועוד 2" - השם ולא רק המספר: "לאיזה לקוח/ה?" היא
+   השאלה שבגללה פותחים את הנכס. הרשימה המלאה בכרטיס (buildSharedCard). */
+function sharedFitText(matched){
+  const more = matched.length - 1;
+  return 'מתאים ל: ' + (matched[0].name || 'לקוח/ה מהקובץ')
+    + (more > 0 ? (more === 1 ? ' ועוד אחד/ת' : ` ועוד ${more}`) : '');
+}
+
 /* הכותרת בנויה כמו בטאב של "הנכסים שלי" — סוג הנכס והכתובת — ולא מכותרת
    המודעה: זה אותו סוג אובייקט, ולכן אותה שורה. כותרת מודעה היא טקסט חופשי
    שאורכו נע בין שלוש מילים לשורה וחצי, ובשורה שנחתכת בקצה היא דוחקת החוצה
    דווקא את מה שמזהה — הכתובת. המקורית נשארת בכרטיס. */
 function buildSharedTab(r){
-  /* "מתאים ל-N מהלקוחות שלך" (3.14) במקום גלולת העסקה, כשיש התאמה - זה מה
+  /* מי מהלקוחות מתאים/ה (3.14) במקום גלולת העסקה, כשיש התאמה - זה מה
      שגורם לפתוח את הנכס. העסקה עוברת לשורת המשנה. */
-  const fit = (typeof sharedMatchCounts === 'undefined' ? {} : sharedMatchCounts)[r.property_id] || 0;
+  const matched = sharedMatchedFor(r);
+  const fit = matched.length > 0;
   const el = buildTabRow({
     key: r.share_id || r.property_id, list:'shared', expanded: expandedSharedIds,
     cls:'lead-tab kind-shared', icon:'🤝',
     title: (r.property_type || 'נכס') + ' · ' + propertyTabAddress(r),
     sub: fit ? [r.deal_type === 'rent' ? 'השכרה' : 'מכירה', sharedTabSub(r)].join(' · ') : sharedTabSub(r),
     pill: fit
-      ? { text: fit === 1 ? 'מתאים ללקוח/ה שלך' : `מתאים ל-${fit} מהלקוחות שלך`, cls:'tab-flag pr-fit' }
+      ? { text: sharedFitText(matched), cls:'tab-flag pr-fit', below:true }
       : { text: r.deal_type === 'rent' ? 'השכרה' : 'מכירה', cls:'status-pill status-shared' },
     price: shekel(r.price),
     priceNote: r.deal_type === 'rent' ? 'לחודש' : '',
@@ -26561,6 +26830,9 @@ function buildSharedCard(r){
         r.owner_agent_phone ? ' · <span class="lead-phone">' + esc(r.owner_agent_phone) + '</span>' : ''}</div>
       <div class="lead-actions"></div>
     `;
+
+    const matched = sharedMatchedFor(r);
+    if (matched.length) el.querySelector('.lead-meta').before(matchedClientsBox(matched));
 
     const actions = el.querySelector('.lead-actions');
     if (r.owner_agent_phone){
@@ -26691,6 +26963,8 @@ async function loadClients(opts){
   }
 
   clientRows = data || [];
+  // לקוח/ה שנמחק/ה, נסגר/ה או שינה/תה שם - גם בתגיות של הנכסים ששותפו איתי
+  refreshSharedExtras();
   // לקוחות שנמסרו בהפנייה - שמות המוסר/ת והמטפל/ת לשורת ההפנייה בכרטיס
   if (typeof officePreloadNames === 'function') await officePreloadNames(clientRows);
 
@@ -29998,6 +30272,17 @@ function clientKindFor(c, current){
   return isOwnerClient(c) ? 'owners' : 'seekers';
 }
 
+/* ‏?goto=accClients&focus=all: "תראי לי את כל הלקוחות" (גבריאלה בשיחה חיה). מחפשים ובעלי נכסים יחד,
+   פעילים, בלי החיפוש והסינון של קודם - אותם לקוחות שהיא ספרה. */
+function openAllClients(){
+  ['clientSearch','clientDealFilter','clientCategoryFilter','clientTypeFilter','clientCityFilter']
+    .forEach(fid => { const el = document.getElementById(fid); if (el) el.value = ''; });
+  document.getElementById('clientStatusFilter').value = 'active';
+  clearTimeout(clientSearchTimer);
+  if (typeof clientsKind !== 'undefined') clientsKind = 'all';
+  renderClientsFromTop();
+}
+
 /* ‏?client=<id> לצד ?goto=accClients - הקישור מהוואטסאפ ("מתקשר/ת עכשיו",
    סיכום שיחה) פותח את הכרטיס עצמו ואת השיחות שבו, ולא רק את הקטגוריה.
    ‏focus=matches (התראת התאמה) פותח במקום השיחות את רשימת ההתאמות. */
@@ -30130,7 +30415,7 @@ async function handleShareParam(){
     params.delete('share');
     const search = params.toString();
     history.replaceState(history.state, '',
-      location.pathname + (search ? '?' + search : '') + location.hash);
+      crmSafePath() + (search ? '?' + search : '') + location.hash);
   }
   if (kind === 'contacts' && window.crmNeed) {
     try { await crmNeed('contacts'); } catch (e) {}
@@ -30321,6 +30606,7 @@ async function setAlertStatus(row, status, btn){
     return;
   }
 
+  if (status === 'dismissed') refreshSharedExtras();
   if (status === 'dismissed' || alertScope() === 'new'){
     alertRows = alertRows.filter(r => r.id !== row.id);
   } else {
@@ -31699,7 +31985,7 @@ function consumeGcalResult(){
   if (!result) return;
   params.delete('gcal');
   const qs = params.toString();
-  history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+  history.replaceState(null, '', crmSafePath() + (qs ? '?' + qs : '') + location.hash);
   showToast(GCAL_RESULT_TEXT[result] || GCAL_RESULT_TEXT.error, 7000);
 }
 
@@ -32336,7 +32622,7 @@ const NAV_CFIELDS = '__clientFields';
 /* "אזור ההטמעה" - פעולה ולא קטגוריה: מעבר ל-/csm, רק למי שרשומה גם ב-csm_staff
    (detectCsmStaff, docs/csm-adoption.md "גם סוכנת"). */
 const NAV_CSM = '__csm';
-/* "סיור מתוכנית דירה" - פעולה ולא קטגוריה: מעבר ל-/tour3d (docs/plan-3d-tour.md). כל המסלולים, בתשלום. */
+/* "סיור מתוכנית דירה" - פעולה ולא קטגוריה: מעבר ל-/tour3d (docs/plan-3d-tour.md). */
 const NAV_PLAN_TOUR = '__planTour';
 let csmStaff = false;
 let csmProbedFor = null;   // ה-user.id שכבר נבדק: loadDashboard רץ גם אחרי פעולות
@@ -32378,7 +32664,7 @@ const NAV_GROUPS = [
     { acc:NAV_FAQ,               label:'תשובות לגבריאלה',   icon:'chat',     tab:'more',
       sub:'מה היא עונה לפונים על הנכסים שלך' },
     { acc:NAV_PLAN_TOUR,         label:'סיור מתוכנית דירה', icon:'globe',    tab:'more',
-      sub:'תלת-ממד וסיור 360 לדף הנכס, ₪49 לדגם דירה' },
+      sub:'תלת-ממד וסיור 360 לדף הנכס' },
     { acc:NAV_CSM,               label:'אזור ההטמעה',       icon:'target',   tab:'more',
       sub:'ההדרכה וההטמעה של הסוכנים' },
   ]},
@@ -32456,8 +32742,8 @@ const NAV_GROUPS = [
     /* כל התורים שמחכים לטיפול. "הכול" היא התיבה המאוחדת, ושאר הלשוניות הן
        התורים עצמם - שם הפעולות (docs/admin-inbox.md) */
     { acc:'accAdminInbox',      label:'תיבת משימות',      icon:'inbox',   tab:'admin', tabs:true,
-      also:['accUnroutedLeads','accLeadReports','accLicenseAppeals','accExtExcl','accSuggestions','accCoachGaps','accAreaMisses'],
-      tabLabels:{ accAdminInbox:'הכול', accLicenseAppeals:'ערעורי רישיון', accCoachGaps:'חסר למנטור' } },
+      also:['accUnroutedLeads','accLeadReports','accLicenseAppeals','accExtExcl','accSuggestions','accGabGaps','accCoachGaps','accAreaMisses'],
+      tabLabels:{ accAdminInbox:'הכול', accLicenseAppeals:'ערעורי רישיון', accGabGaps:'לשפר בגבריאלה', accCoachGaps:'חסר למנטור' } },
   ]},
   { key:'aSupply', label:'שוק והיצע', icon:'map', adminOnly:true, open:true, items:[
     { acc:'accGrowth',          label:'שווקים',           icon:'chart',   tab:'admin', tabs:true,
@@ -32578,7 +32864,8 @@ function navItemVisible(item){
   if (item.acc === NAV_FAQ) return dashView === 'agent' && !!currentAgent;
   if (item.acc === NAV_CFIELDS) return dashView === 'agent' && propIsManager();
   if (item.acc === NAV_CSM) return dashView === 'agent' && csmStaff;
-  if (item.acc === NAV_PLAN_TOUR) return dashView === 'agent' && !!currentAgent;
+  /* מושהה לסוכנים עד שהקריאה תדויק (plan_model_agents_open, docs/plan-3d-tour.md): רק מנהל/ת פלטפורמה */
+  if (item.acc === NAV_PLAN_TOUR) return dashView === 'agent' && !!currentAgent?.is_platform_admin;
   if (item.acc === NAV_CMA) return dashView === 'agent' && !!currentAgent
     && (currentAgent.tier === 'mid' || currentAgent.tier === 'premium');
   // שורה מאוחדת גלויה כל עוד אחת מהקטגוריות שלה גלויה
@@ -32703,6 +32990,10 @@ function navGroupsForView(){
 
 function navReduceMotion(){
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+// בלי תנועה: הגדרת המערכת, או "עצירת אנימציות" בתפריט הנגישות (html.a11y-nomotion)
+function motionOff(){
+  return navReduceMotion() || document.documentElement.classList.contains('a11y-nomotion');
 }
 
 function navBadgeSum(accs){
@@ -33201,33 +33492,66 @@ function screenTabAccs(){
   const accs = [hit.item.acc, ...(hit.item.also || [])].filter(navAccVisible);
   return accs.length > 1 ? accs : null;
 }
+/* מונה על לשונית שעלה פועם פעם אחת (תצוגת הניהול, docs/admin-navigation.md
+   "תנועה"): שורה שנכנסה לתור בזמן שהמסך פתוח. רק כשזה אותו מסך - מעבר
+   מסך מצייר את הלשוניות מאפס, ושם אין "עלה". */
+let screenTabPrev = { screen: null, n: {} };
 function renderScreenTabs(accs){
   const el = document.getElementById('screenTabs');
   if (!el) return false;
   const hit = accs ? navScreenItem(navActive) : null;
   el.hidden = !accs || (hit && hit.item.tabs === 'quiet');
-  if (el.hidden) return false;
+  // מסך בלי לשוניות מאפס את ההשוואה: חזרה ללשוניות היא מסך חדש, לא "עלה"
+  if (el.hidden){ screenTabPrev = { screen: null, n: {} }; return false; }
   const cur = accs.includes(navActive) ? navActive : accs[0];
   // המסך שהלשוניות שלו - לעיצוב של מסך מסוים (‏.screen-tabs[data-screen=...])
   el.dataset.screen = accs[0];
   // יותר משלוש לשוניות (תיבת המשימות) גוללות לרוחב ולא נדחסות לשורה אחת
   el.classList.toggle('is-many', accs.length > 3);
   const named = (hit && hit.item.tabLabels) || {};
+  const same = dashView === 'admin' && screenTabPrev.screen === accs[0];
+  const counts = {};
   el.innerHTML = accs.map(acc => {
     const t = named[acc] ? null : document.querySelector('#' + acc + ' > summary .acc-title');
     const label = named[acc] || (t ? (t.firstChild && t.firstChild.textContent || t.textContent).trim() : acc);
     const n = accCountOf(acc);
+    counts[acc] = n;
+    const bump = same && n > (screenTabPrev.n[acc] || 0);
     // בלי תבנית בתוך תבנית: הסורק של check_long_dash.py מאבד בה את המקום
-    const badge = n ? ' <span class="screen-tab-n' + (navAccHot(acc) ? ' is-hot' : '') + '">'
+    const badge = n ? ' <span class="screen-tab-n' + (navAccHot(acc) ? ' is-hot' : '') + (bump ? ' is-bump' : '') + '">'
       + (n > 99 ? '99+' : n) + '</span>' : '';
     return '<button type="button" class="ui-tab" role="tab" data-screen-tab="' + acc + '" aria-selected="' + (acc === cur) + '"'
       + ' tabindex="' + (acc === cur ? 0 : -1) + '">' + esc(label) + badge + '</button>';
   }).join('');
+  screenTabPrev = { screen: accs[0], n: counts };
   return true;
 }
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-screen-tab]');
   if (t) gotoSection(t.dataset.screenTab);
+});
+
+/* מעבר מסך או לשונית בתצוגת הניהול: המסך החדש נכנס בדהייה והזזה של 4px
+   (160ms, ‏.scr-in ב-crm.html). רק כשהמסך באמת התחלף - רענון מונים קורא ל-
+   applyNavFilter שוב, ותנועה בכל קריאה הייתה מהבהבת. מרכז הפיקוד בחוץ: הכרטיסים
+   שלו נכנסים בעצמם (ccIn), ושתי תנועות זו על זו הן כפילות. בלי תנועה
+   (prefers-reduced-motion או "עצירת אנימציות", motionOff) המחלקה לא נוספת
+   בכלל, וה-CSS שומר גם הוא. תצוגת הסוכן/ת לא משתנה. */
+let navScreenKey = null;
+function screenEnterMotion(isAdminView, key){
+  const changed = navScreenKey !== null && key !== navScreenKey;
+  navScreenKey = key;
+  if (!changed) return;
+  // מסך שיצא באמצע התנועה (display:none) לא מקבל animationend, ולכן המחלקה יורדת מכולם כאן
+  document.querySelectorAll('#dashboard .scr-in').forEach(el => el.classList.remove('scr-in'));
+  if (!isAdminView || key === 'home' || motionOff()) return;
+  void document.body.offsetWidth;   // פריסה אחת, כדי שהאנימציה תתחיל מחדש כשחוזרים לאותו מסך
+  document.querySelectorAll('#dashboard .dash-panel:not(.nav-off), #dashboard details.acc:not(.nav-off)')
+    .forEach(el => el.classList.add('scr-in'));
+}
+// בסוף התנועה המחלקה יורדת: transform שנשאר על פאנל הופך אותו לבלוק המכיל של כל fixed שבתוכו
+document.addEventListener('animationend', e => {
+  if (e.animationName === 'ccIn') e.target.classList.remove('scr-in');
 });
 
 function applyNavFilter(){
@@ -33260,6 +33584,8 @@ function applyNavFilter(){
     acc.classList.toggle('is-tabbed', tabbed);
     if (tabbed && !acc.open) acc.open = true;
   });
+
+  screenEnterMotion(isAdminView, showHome ? 'home' : screen.join(','));
 
   // "הפעילות שלי" ירד מדף הבית (3.0) - כל קטגוריה היא מסך משלה
   const head = document.getElementById('sectionsHead');
@@ -33300,6 +33626,7 @@ function navTypingIn(el){
 
 // חלון של אשף או ייבוא שפתוח עכשיו - N שם הוא אות בשם, לא פקודה
 function navOverlayOpen(){
+  if (document.querySelector('dialog[open]')) return true;   // "מה חדש", כרטיס המשרד ושאר ה-<dialog>
   return [...document.querySelectorAll('.imp-overlay,.pm-overlay')]
     .some(el => el.style.display !== 'none' && getComputedStyle(el).display !== 'none'); // inline קודם: אחרי סגירה ה-computed נשאר flex כ-150ms (יציאה מונפשת)
 }
@@ -33312,11 +33639,17 @@ document.addEventListener('keydown', (e)=>{
     return;
   }
   if (e.code === 'KeyN' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey
-      && !navTypingIn(e.target) && !navLayer && dashView === 'agent'
-      && !navOverlayOpen()){
-    e.preventDefault();
-    openNavLayer('create');
-    navLayerKeyboard('create');
+      && !navTypingIn(e.target) && !navLayer && !navOverlayOpen()){
+    // N = הפעולה של ה-+ בסרגל התחתון: יצירה אצל סוכן/ת, הודעה לכל הסוכנים בניהול.
+    // ההודעה רק נפתחת לכתיבה - השליחה נשארת כפתור בחלון
+    if (dashView === 'agent'){
+      e.preventDefault();
+      openNavLayer('create');
+      navLayerKeyboard('create');
+    } else if (dashView === 'admin'){
+      e.preventDefault();
+      crmNeedThen('command', () => { if (typeof openBroadcastComposer === 'function') openBroadcastComposer(); });
+    }
   }
 });
 
@@ -37122,6 +37455,8 @@ function hkInsight(id, ins){
 
 function renderKpiInsights(){
   if (!document.getElementById('kpiCommissionIns') || dashView !== 'agent' || !currentAgent) return;
+  // עד שהרשימה הגיעה (או כשנכשלה) לא יודעים כמה נכסים יש, ו"עוד אין נכסים" הוא טענה שגויה
+  const propsLoaded = !!myPropertyAgentId;
   const active = dashActiveProperties();
   const newProperty = ()=> openInlineForm('accProperties', 'addPropertyForm', 'toggleAddProperty');
   const openProp = p => ()=>{ gotoSection('accProperties'); openPropertyFromParam(p.id); };
@@ -37137,16 +37472,16 @@ function renderKpiInsights(){
     const top = active.reduce((m, p)=> propertyCommission(p) > propertyCommission(m) ? p : m, active[0]);
     money = { tone:'info', title:'העמלה הגבוהה בתיק: ' + shekelCompact(propertyCommission(top)),
       sub: top.title || top.address || '', cta:'לנכס', run: openProp(top) };
-  } else {
+  } else if (propsLoaded){
     money = { tone:'info', title:'כל נכס שתפרסמו ייכנס למדד הזה', cta:'נכס חדש', run: newProperty };
   }
   hkInsight('kpiCommissionIns', money);
 
   // נכסים: בלעדיות מתחת לסף, אחרת נכסים בלי תמונות, אחרת מצב התיק
   let prop = null;
-  if (!active.length){
+  if (propsLoaded && !active.length){
     prop = { tone:'info', title:'עוד אין נכסים פעילים', cta:'נכס חדש', run: newProperty };
-  } else {
+  } else if (active.length){
     const excl = active.filter(p => Array.isArray(p.features) && p.features.includes('exclusive')).length;
     const noPhotos = active.filter(p => !(p.images || []).length);
     if (excl / active.length < KPI_EXCL_WARN){
@@ -37344,10 +37679,10 @@ function navAssistants(rail){
 /* "גבריאלה" פותחת שיחה, לא מסך (תומר, 22.12.2026). היא מזהה לפי המספר ששולח,
    ועונה לסוכנים ב-PROFESSIONAL ו-Elite: רק בלי מספר שמור או במסלול אחר, שבהם
    השיחה הייתה נענית ב"איני מזהה", נפתח כרטיס החיבור שמסביר מה חסר. */
-function openGabrielaChat(){
+function openGabrielaChat(text){
   const phone = currentAgent && String(currentAgent.phone || '').trim();
   if (!phone || !assistantTierOk()){ gotoSection('accWhatsapp'); return; }
-  openAssistantWa('');
+  openAssistantWa(text || '');
 }
 /* אנדרואיד - וואטסאפ ביזנס ישירות (intent:// בלשונית חדשה משאיר לשונית
    ריקה), אחרת wa.me בלשונית חדשה */

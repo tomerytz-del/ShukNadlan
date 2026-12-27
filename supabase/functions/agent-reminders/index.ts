@@ -19,6 +19,8 @@ import {
   utilityTemplateMessage,
   withClick,
 } from "../_shared/agent-deep-link.ts";
+import { LEAD_ALERT_WINDOW_MS } from "../_shared/lead-alert.ts";
+import { type Block, BLOCK_LOOKBACK_MS, type Failure, metaBlock, pickRoute, type Route, type Template } from "./route.ts";
 
 // ============================================================================
 // שרת התזכורות לסוכנים — מוציא את הודעת התזכורת המקובצת במייל ובוואטסאפ.
@@ -47,10 +49,9 @@ import {
 // ## על תבנית הוואטסאפ
 //
 // ‏Meta מרשה לעסק לפתוח שיחה מחוץ לחלון 24 השעות **רק** דרך תבנית מאושרת
-// מראש. סוכן/ת שלא כתב/ה לבוט היום הוא/היא בדיוק המצב הזה, ולכן
-// ‏`WHATSAPP_REMINDER_TEMPLATE` הוא הדרך הנכונה בפרודקשן. בלעדיו נשלח טקסט
-// חופשי — מצב שמתאים לבדיקה מול מספר ששלח לנו הודעה בשעות האחרונות, ולא
-// לפרודקשן. אותו שיקול בדיוק כמו ב-saved-search-notify.
+// מראש. בתוך החלון יוצאת הודעה רגילה עם כפתור לפריט, ומחוצה לו תבנית:
+// תבנית התזכורות אם הוגדרה, ואחרת תבנית ההתראות. כשאין תבנית, או כש-Meta
+// חוסמת תבניות לסוכן/ת, התזכורת יוצאת במייל. ההחלטה ב-route.ts.
 // ============================================================================
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -59,11 +60,15 @@ const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const GRAPH_VERSION = Deno.env.get("WHATSAPP_GRAPH_VERSION") || "v23.0";
 const WA_TOKEN = Deno.env.get("WHATSAPP_TOKEN") || "";
 const WA_PHONE_ID = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") || "";
-const WA_TEMPLATE = Deno.env.get("WHATSAPP_REMINDER_TEMPLATE") || "";
-const WA_TEMPLATE_LANG = Deno.env.get("WHATSAPP_REMINDER_TEMPLATE_LANG") || "he";
-// ריק = התבנית המאושרת למעלה, כולל כפתור ההפסקה. לא מגישים תבנית חדשה מכאן.
-const WA_UTILITY = Deno.env.get(REMINDER_UTILITY_ENV) || "";
-const WA_UTILITY_LANG = Deno.env.get(REMINDER_UTILITY_LANG_ENV) || "he";
+const env = (name: string) => Deno.env.get(name) || "";
+const WA_UTILITY = env(REMINDER_UTILITY_ENV);
+// לפי סדר העדיפות. לכולן אותו מבנה: שם פרטי, תקציר, וכפתור כתובת אחד
+// שהבסיס שלו https://shuknadlan.co.il/.
+const WA_TEMPLATES: Template[] = [
+  { name: WA_UTILITY, lang: env(REMINDER_UTILITY_LANG_ENV) || "he" },
+  { name: env("WHATSAPP_REMINDER_TEMPLATE"), lang: env("WHATSAPP_REMINDER_TEMPLATE_LANG") || "he" },
+  { name: env("WHATSAPP_NOTIFY_TEMPLATE"), lang: env("WHATSAPP_NOTIFY_TEMPLATE_LANG") || "he" },
+];
 
 const SITE_BASE = (Deno.env.get("SITE_BASE_URL") || "https://shuknadlan.co.il")
   .replace(/\/+$/, "");
@@ -225,12 +230,11 @@ const WA_OPTED_OUT = 131050;
  * גופי הממצאים נבנים במסד ועשויים להכיל רווחים כפולים, ולכן הניקוי הוא על
  * המחרוזת כולה ולא רק על המפריד.
  */
-function waSummary(items: Item[], withUrls = true): string {
-  // בתבנית המאושרת הקישור בסוף הפריט: הכפתור היחיד הוא ניהול התזכורות.
-  // בתבנית UTILITY החדשה (כשהסוד מוגדר) הקישור יורד לכפתור והגוף בלי כתובת.
-  const note = withUrls ? "" : " פרטים ב-CRM.";
+function waSummary(items: Item[]): string {
+  // בלי כתובת בגוף: היא בכפתור של התבנית
+  const note = " פרטים ב-CRM.";
   return items
-    .map((it) => `• ${it.title}: ${it.body}${withUrls ? ` ${itemUrl(it)}` : ""}`)
+    .map((it) => `• ${it.title}: ${it.body}`)
     .join(" ")
     .replace(/\s*[\r\n\t]+\s*/g, " ")
     .replace(/ {4,}/g, "   ")
@@ -238,7 +242,7 @@ function waSummary(items: Item[], withUrls = true): string {
 }
 
 /** מחזירה את מזהה ההודעה של Meta, שמחבר אליה את דיווחי המסירה. null = יצאה בלי מזהה. */
-async function sendWhatsapp(to: string, name: string | null, items: Item[]): Promise<string | null> {
+async function sendWhatsapp(to: string, name: string | null, items: Item[], template: Template | null): Promise<string | null> {
   if (!WA_TOKEN || !WA_PHONE_ID) throw new WhatsappError("whatsapp not configured", null);
 
   const url = `https://graph.facebook.com/${GRAPH_VERSION}/${WA_PHONE_ID}/messages`;
@@ -249,68 +253,31 @@ async function sendWhatsapp(to: string, name: string | null, items: Item[]): Pro
 
   let payload: Record<string, unknown>;
 
-  const reminderScreens = () => items.map((it) => ({
+  const plan = screenBundle(items.map((it) => ({
     type: it.kind,
     path: itemPath(it),
     title: it.title,
     body: it.body,
-  }));
-  const bareBody = () => stripHttpUrls(textBody(name, items, false)).slice(0, 1024);
+  })), () => null);
 
-  if (WA_UTILITY) {
-    // כפתור ה-URL הוא היעד. ההפסקה היא תשובה מהירה "הפסקה" בהגדרת התבנית
-    // (בלי פרמטר בשליחה) וגם המילה הפסק או הפסקה בוובהוק.
-    // docs/whatsapp-deep-links.md
-    const plan = screenBundle(reminderScreens(), () => null);
-    const path = plan.kind === "single" ? plan.path
+  if (template) {
+    // תבנית ה-UTILITY נפתחת על היעד. באחרות הכפתור הוא "ניהול ההתראות", ובלי
+    // דרך להנמיך את הקצב Meta פוסלת את התבנית. docs/whatsapp-deep-links.md
+    const managePath = `/crm?goto=${MANAGE_ACC}`;
+    const path = template.name !== WA_UTILITY ? withClick(managePath, "notif_prefs")
+      : plan.kind === "single" ? plan.path
       : plan.kind === "list" || plan.kind === "buttons" ? plan.allPath
-      : "/crm?goto=accNotifPrefs";
+      : managePath;
     payload = utilityTemplateMessage({
       to,
-      templateName: WA_UTILITY,
-      lang: WA_UTILITY_LANG,
+      templateName: template.name,
+      lang: template.lang,
       name: String(name || "").trim().split(/\s+/)[0] || "שלום",
-      summary: waSummary(items, false),
+      summary: waSummary(items),
       path,
     });
-  } else if (WA_TEMPLATE) {
-    // שני פרמטרים בגוף התבנית, בסדר הזה:
-    //   {{1}} השם הפרטי  ·  {{2}} רשימת הממצאים
-    //
-    // וכפתור URL דינמי אחד שמוביל לניהול התזכורות. הפרמטר הוא **סיומת
-    // הכתובת בלבד** — כך Meta מגדירה כפתור דינמי — ולכן הקידומת
-    // (‏https://shuknadlan.co.il/) נקבעת בתבנית עצמה ולא כאן.
-    //
-    // הכפתור הזה אינו נימוס אלא תנאי: תבנית שאין ממנה דרך להנמיך את הקצב
-    // נפסלת באישור, וסוכן/ת שמוצף/ת ולא מוצא/ת איך לעצור חוסם/ת את המספר —
-    // וזה עולה לנו בכל הנמענים.
-    payload = {
-      messaging_product: "whatsapp",
-      to,
-      type: "template",
-      template: {
-        name: WA_TEMPLATE,
-        language: { code: WA_TEMPLATE_LANG },
-        components: [
-          {
-            type: "body",
-            parameters: [
-              { type: "text", text: (String(name || "").trim().split(/\s+/)[0] || "שלום").slice(0, 60) },
-              { type: "text", text: waSummary(items, false) },
-            ],
-          },
-          {
-            type: "button",
-            sub_type: "url",
-            index: "0",
-            parameters: [{ type: "text", text: withClick(`/crm?goto=${MANAGE_ACC}`, "notif_prefs") }],
-          },
-        ],
-      },
-    };
   } else {
-    const plan = screenBundle(reminderScreens(), () => null);
-    const body = bareBody();
+    const body = stripHttpUrls(textBody(name, items, false)).slice(0, 1024);
     const interactive = !containsHttpUrl(body) && plan.kind === "single"
       ? ctaMessage(to, body, plan.label, absoluteUrl(SITE_BASE, plan.path))
       // שני ממצאים = `buttons` (עד שלושה כפתורי תשובה). בלי הענף הזה התזכורת
@@ -389,6 +356,58 @@ async function enqueueUnpublishedNudges(sb: SupabaseClient) {
   }
 }
 
+/**
+ * לכל סוכן/ת בסבב: האם בחלון 24 השעות, והאם Meta חוסמת אליו/ה תבניות.
+ *
+ * החלון נקבע לפי הודעה נכנסת **מהמספר שאליו שולחים, למספר שממנו שולחים**, ולא לפי
+ * ‏whatsapp_conversations.last_message_at: גם מייל לגבריאלה מזיז אותו, והוא נשאר
+ * אחרי החלפת נייד. קריאה שנכשלה = תבנית, שמגיעה גם בתוך החלון.
+ */
+async function loadRoutes(sb: SupabaseClient, rows: { agent_id: string; phone_e164: string | null }[]) {
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const agentIds = rows.map((r) => r.agent_id);
+  const failures = (table: string) =>
+    sb.from(table).select("agent_id, last_error, delivery_detail")
+      .in("agent_id", agentIds)
+      .gt("created_at", ago(BLOCK_LOOKBACK_MS))
+      .or(["last_error", "delivery_detail"]
+        .flatMap((c) => [`${c}.like.*131049*`, `${c}.like.*131050*`]).join(","));
+  const [inbound, push, own] = await Promise.all([
+    sb.from("whatsapp_messages").select("wa_phone")
+      .in("wa_phone", rows.map((r) => r.phone_e164).filter(Boolean))
+      .eq("direction", "in").eq("phone_number_id", WA_PHONE_ID)
+      .gt("created_at", ago(LEAD_ALERT_WINDOW_MS)),
+    failures("notification_push_log"),
+    failures("agent_reminder_log"),
+  ]);
+  for (const q of [inbound, push, own]) if (q.error) console.error("route lookup failed", q.error.message);
+
+  const open = new Set((inbound.data ?? []).map((m) => m.wa_phone as string));
+  const failed = [...(push.data ?? []), ...(own.data ?? [])] as (Failure & { agent_id: string })[];
+  return (agentId: string, phone: string): { route: Route; block: Block | null } => {
+    const block = metaBlock(failed.filter((f) => f.agent_id === agentId));
+    return { route: pickRoute({ inWindow: open.has(phone), block, templates: WA_TEMPLATES }), block };
+  };
+}
+
+/**
+ * ביטול שנעשה מול Meta הוא ביטול: מורידים את הוואטסאפ מההעדפות, אחרת נמשיך לשלוח
+ * לאותו מספר. שאר ההעדפות נשארות, ומי שנשאר/ה בלי ערוץ עובר/ת למייל.
+ *
+ * ‏upsert ולא update: מאז 20270303090000 ברירת המחדל היא `{whatsapp}`, כלומר הערוץ
+ * דלוק גם אצל מי שאין לו/ה שורת העדפות בכלל.
+ */
+async function dropWhatsappChannel(sb: SupabaseClient, agentId: string, channels: string[], hasEmail: boolean) {
+  const rest = channels.filter((c) => c !== "whatsapp");
+  const { error } = await sb.from("agent_reminder_preferences").upsert({
+    agent_id: agentId,
+    channels: rest.length ? rest : (hasEmail ? ["email"] : []),
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "agent_id" });
+  if (error) console.error("opt-out channel removal failed", error.message);
+  else console.log("whatsapp channel removed after Meta opt-out", agentId);
+}
+
 // ---------------------------------------------------------------------------
 // הלולאה
 // ---------------------------------------------------------------------------
@@ -419,6 +438,7 @@ Deno.serve(async (req: Request) => {
   if (error) return json({ error: "db_error", detail: error.message }, 500);
   if (!batch || batch.length === 0) return json({ sent: 0, failed: 0, empty: true });
 
+  const routeFor = await loadRoutes(sb, batch as any[]);
   let sent = 0, failed = 0;
 
   // ‏mapPool ולא לולאה: עד התיקון הסבב עבר על הנמענים בטור, ומשכו גדל
@@ -433,52 +453,26 @@ Deno.serve(async (req: Request) => {
     const items = (row.items || []) as Item[];
     const channels: string[] = row.channels || [];
 
-    const wantEmail = channels.includes("email") && !!row.email;
-    const wantWhatsapp = channels.includes("whatsapp") && !!row.phone_e164;
-
-    let emStatus = wantEmail ? "pending" : "not_requested";
-    let waStatus = wantWhatsapp ? "pending" : "not_requested";
+    const wa = channels.includes("whatsapp") && row.phone_e164 ? routeFor(row.agent_id, row.phone_e164) : null;
+    let waStatus = "not_requested";
     let waId: string | null = null;
     const errors: string[] = [];
 
-    if (wantEmail) {
+    if (wa?.route.mode === "email") {
+      errors.push(`whatsapp not sent: ${wa.route.reason}`);
+      // הביטול הגיע בדיווח המסירה ולא בתשובת השליחה
+      if (wa.block === "opt_out") await dropWhatsappChannel(sb, row.agent_id, channels, !!row.email);
+    } else if (wa) {
       try {
-        await sendEmail(row.email, row.display_name, items);
-        emStatus = "sent";
-      } catch (err) {
-        emStatus = "failed";
-        errors.push(`email: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
-
-    if (wantWhatsapp) {
-      try {
-        waId = await sendWhatsapp(row.phone_e164, row.display_name, items);
+        waId = await sendWhatsapp(
+          row.phone_e164, row.display_name, items, wa.route.mode === "template" ? wa.route.template : null,
+        );
         waStatus = "sent";
       } catch (err) {
         waStatus = "failed";
         errors.push(`whatsapp: ${err instanceof Error ? err.message : String(err)}`);
-
-        // ביטול שנעשה מול Meta הוא ביטול. מורידים את הערוץ מההעדפות כאן,
-        // אחרת נמשיך לשלוח לאותו מספר בכל סבב. שאר ההעדפות — הקצב, התקרה
-        // והסוגים — לא נגענו בהן, וגם המייל נשאר אם הוא היה מסומן.
-        //
-        // ‏upsert ולא update: מאז 20270303090000 ברירת המחדל היא `{whatsapp}`,
-        // כלומר הערוץ דלוק גם אצל מי שאין לו/ה שורת העדפות בכלל - ו-update
-        // היה מעדכן אפס שורות וממשיך לשלוח לאותו מספר בכל סבב. ומי שנשאר/ה
-        // בלי ערוץ עובר/ת למייל: ביטול מול Meta הוא ביטול של הוואטסאפ, לא
-        // של התזכורות.
         if (err instanceof WhatsappError && err.code === WA_OPTED_OUT) {
-          const rest = channels.filter((c) => c !== "whatsapp");
-          const { error: offErr } = await sb
-            .from("agent_reminder_preferences")
-            .upsert({
-              agent_id: row.agent_id,
-              channels: rest.length ? rest : (row.email ? ["email"] : []),
-              updated_at: new Date().toISOString(),
-            }, { onConflict: "agent_id" });
-          if (offErr) console.error("opt-out channel removal failed", offErr.message);
-          else console.log("whatsapp channel removed after Meta opt-out", row.agent_id);
+          await dropWhatsappChannel(sb, row.agent_id, channels, !!row.email);
         }
       }
     }
@@ -489,6 +483,18 @@ Deno.serve(async (req: Request) => {
       const { error: idErr } = await sb.from("agent_reminder_log")
         .update({ wa_message_id: waId }).eq("id", row.log_id);
       if (idErr) console.error("wa_message_id not saved", row.log_id, idErr.message);
+    }
+
+    // וואטסאפ שלא יצא עובר למייל, גם למי שבחר/ה רק וואטסאפ. לכן המייל אחרון.
+    let emStatus = "not_requested";
+    if (row.email && (channels.includes("email") || (wa && waStatus !== "sent"))) {
+      try {
+        await sendEmail(row.email, row.display_name, items);
+        emStatus = "sent";
+      } catch (err) {
+        emStatus = "failed";
+        errors.push(`email: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
 
     const { error: markErr } = await sb.rpc("agent_reminders_mark", {

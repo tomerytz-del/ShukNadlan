@@ -123,6 +123,15 @@ test("agent.ts: השער לפני הפולואפ, בהוספה ובעדכון ל
   if (!/userText: userSummary/.test(s)) throw new Error("ctx.userText");
 });
 
+{
+  const digest = "[סיכום שיחה קולית ב-CRM בינך לבין הסוכן/ת, הסתיימה ב-26/12 20:37]\nסוכן/ת: מה עם אברהים\nאת: אברהים זועבי, מחפש דירה\n[סוף הסיכום]";
+  const words = recentAgentWords([{ role: "user", content: digest }], "תקבעי חתימה עם אברהים מחר ב-10");
+  if (linkGuard("אברהים זועבי", words, undefined) === null) {
+    failed++;
+    console.log("✗ שם שגבריאלה אמרה בשיחה קולית אינו שם שהסוכן/ת אמר/ה");
+  }
+}
+
 if (failed) {
   console.log(`${failed} failed`);
   process.exit(1);

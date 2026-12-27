@@ -9,13 +9,13 @@
 // מה יוצא החוצה: ההקלטה ל-Whisper (OpenAI), והתמלול עם כרטיס הסוכן/ת (שם,
 // משרד, שלב ושימוש - בלי טלפון ומייל) ל-Claude. docs/csm-adoption.md.
 // ============================================================================
+import { isTranscriptLoop } from "./whisper-read.ts";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
-import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
-import { transcribe, WHISPER_DOMAIN, WHISPER_MAX_BYTES } from "./whisper.ts";
-import { anthropicRow, logAiUsage } from "./ai-usage.ts";
+import { transcribeDetail, WHISPER_DOMAIN, WHISPER_MAX_BYTES } from "./whisper.ts";
+import { CSM_ANALYSIS_MODEL, toolCall } from "./csm-model.ts";
 import { CALL_ANALYSIS_TOOL, type CallAnalysis, cleanCallAnalysis, csmCallSystem } from "./csm-call-format.ts";
 
-const MODEL = Deno.env.get("CSM_CALL_MODEL") || Deno.env.get("COACH_ASK_MODEL") || "claude-sonnet-5-5";
+const MODEL = CSM_ANALYSIS_MODEL("CSM_CALL_MODEL");
 
 /* סיומת ל-Whisper: מהשם, ואחרת מהסוג. הבתים עצמם נבדקים שוב ב-transcribe. */
 const EXT_BY_MIME: Record<string, string> = {
@@ -50,59 +50,58 @@ export type CallResult = { ok: true; analysis: CallAnalysis; agentName: string |
 
 export async function processCsmCall(service: SupabaseClient, callId: string): Promise<CallResult> {
   const { data: call, error } = await service.from("csm_calls")
-    .select("id, agent_id, audio_path, status").eq("id", callId).maybeSingle();
+    .select("id, agent_id, audio_path, transcript").eq("id", callId).maybeSingle();
   if (error || !call) return { ok: false, error: "השיחה לא נמצאה." };
   if (!call.audio_path) return fail(service, callId, "אין הקלטה לשיחה הזו.");
   await service.from("csm_calls").update({ status: "processing", error: null }).eq("id", callId);
 
-  // 1. ההקלטה
-  const { data: blob, error: dlErr } = await service.storage.from("csm-calls").download(call.audio_path);
-  if (dlErr || !blob) return fail(service, callId, "לא הצלחתי לקרוא את קובץ ההקלטה. אפשר להעלות אותו שוב?");
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  if (bytes.byteLength > WHISPER_MAX_BYTES) {
-    return fail(service, callId, "ההקלטה גדולה מדי לתמלול (עד 25MB - בערך שעה ב-m4a). אפשר לשלוח חלק ממנה?");
-  }
-  const ext = audioExtOf(call.audio_path, blob.type);
-  if (ext === "amr") {
-    return fail(service, callId, "ההקלטה בפורמט AMR, ואותו אי אפשר לתמלל. אפשר לשנות בהגדרות מקליט השיחות ל-M4A או MP3?");
-  }
+  // תמלול שנשמר בניסיון קודם משמש שוב: "לנסות שוב" אחרי כשל בסיכום לא מתמלל (ולא משלם) פעם שנייה
+  let transcript = String(call.transcript || "").trim();
+  if (isTranscriptLoop(transcript)) transcript = ""; // תמלול פגום (הפרומפט בלולאה) - מתמללים מחדש
+  if (!transcript) {
+    // 1. ההקלטה
+    const { data: blob, error: dlErr } = await service.storage.from("csm-calls").download(call.audio_path);
+    if (dlErr || !blob) return fail(service, callId, "לא הצלחתי לקרוא את קובץ ההקלטה. אפשר להעלות אותו שוב?");
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    if (bytes.byteLength > WHISPER_MAX_BYTES) {
+      return fail(service, callId, "ההקלטה גדולה מדי לתמלול (עד 25MB - בערך שעה ב-m4a). אפשר לשלוח חלק ממנה?");
+    }
+    const ext = audioExtOf(call.audio_path, blob.type);
+    if (ext === "amr") {
+      return fail(service, callId, "ההקלטה בפורמט AMR, ואותו אי אפשר לתמלל. אפשר לשנות בהגדרות מקליט השיחות ל-M4A או MP3?");
+    }
 
-  // 2. התמלול
-  const openaiKey = Deno.env.get("OPENAI_API_KEY") || "";
-  if (!openaiKey) return fail(service, callId, "תמלול הקלטות עדיין לא מופעל.");
-  const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
-  copy.set(bytes);
-  const transcript = await transcribe(openaiKey, copy, blob.type || "audio/mpeg", ext,
-    WHISPER_DOMAIN + " שיחת הדרכה על מערכת שוק נדל״ן: גבריאלה, וואטסאפ, CRM, התאמות, פוסט שיווקי, נכס, לקוח.");
-  if (!transcript) return fail(service, callId, "לא הצלחתי לתמלל את ההקלטה. אפשר לנסות קובץ בפורמט אחר (M4A או MP3)?");
-  await service.from("csm_calls").update({ transcript }).eq("id", callId);
+    // 2. התמלול
+    const openaiKey = Deno.env.get("OPENAI_API_KEY") || "";
+    if (!openaiKey) return fail(service, callId, "תמלול הקלטות עדיין לא מופעל.");
+    const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
+    copy.set(bytes);
+    const heard = await transcribeDetail(openaiKey, copy, blob.type || "audio/mpeg", ext,
+      WHISPER_DOMAIN + " שיחת הדרכה על מערכת שוק נדל״ן: גבריאלה, וואטסאפ, CRM, התאמות, פוסט שיווקי, נכס, לקוח.");
+    transcript = heard.text || "";
+    if (!transcript && heard.silent) {
+      // הנוסח נבדק ב-csm_call_rerun_claim: שתיקה אינה תקלה, ולא עוצרת הרצה מרוכזת
+      await service.from("csm_calls").update({ transcript: null }).eq("id", callId);
+      return fail(service, callId, "לא זוהה דיבור ברור בהקלטה, ולכן אין סיכום. אפשר להאזין לה ולהוסיף הערה.");
+    }
+    if (!transcript) return fail(service, callId, "לא הצלחתי לתמלל את ההקלטה. אפשר לנסות קובץ בפורמט אחר (M4A או MP3)?");
+    await service.from("csm_calls").update({ transcript }).eq("id", callId);
+  }
 
   // 3. הכרטיס של הסוכן/ת, כשהשיחה משויכת - בלי טלפון ומייל
   const agentCard = call.agent_id ? await csmAgentCard(service, call.agent_id as string) : null;
 
   // 4. הניתוח
   if (!Deno.env.get("ANTHROPIC_API_KEY")) return fail(service, callId, "הסיכום האוטומטי עדיין לא מופעל.");
-  let response: Anthropic.Messages.Message;
-  try {
-    response = await new Anthropic({ apiKey: Deno.env.get("ANTHROPIC_API_KEY") || "" }).messages.create({
-      model: MODEL,
-      max_tokens: 3000,
-      system: [{ type: "text", text: csmCallSystem(), cache_control: { type: "ephemeral" } }],
-      tools: [CALL_ANALYSIS_TOOL as unknown as Anthropic.Tool],
-      tool_choice: { type: "tool", name: CALL_ANALYSIS_TOOL.name },
-      messages: [{
-        role: "user",
-        content: (agentCard ? "כרטיס הסוכן/ת: " + JSON.stringify(agentCard) + "\n\n" : "") +
-          "התמלול:\n" + transcript.slice(0, 120000),
-      }],
-    });
-  } catch (err) {
-    console.error("csm call analysis failed", err instanceof Anthropic.APIError ? err.status : "network");
+  const res = await toolCall({
+    feature: "csm_call", model: MODEL, maxTokens: 4000, system: csmCallSystem(), tool: CALL_ANALYSIS_TOOL,
+    content: (agentCard ? "כרטיס הסוכן/ת: " + JSON.stringify(agentCard) + "\n\n" : "") +
+      "התמלול:\n" + transcript.slice(0, 120000),
+  });
+  if ("error" in res && res.error !== "empty") {
     return fail(service, callId, "התמלול נשמר, אבל הסיכום נכשל. אפשר לנסות שוב בעוד כמה דקות.");
   }
-  logAiUsage(anthropicRow("csm_call", response.model || MODEL, response.usage));
-  const use = response.content.find((b) => b.type === "tool_use") as Anthropic.ToolUseBlock | undefined;
-  const analysis = cleanCallAnalysis(use?.input);
+  const analysis = "input" in res ? cleanCallAnalysis(res.input) : null;
   if (!analysis) return fail(service, callId, "התמלול נשמר, אבל הסיכום יצא ריק. אפשר לנסות שוב.");
 
   await service.from("csm_calls").update({

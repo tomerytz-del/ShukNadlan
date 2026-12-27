@@ -351,7 +351,7 @@ async function runTeam(supabase: SupabaseClient, url: URL, dryRun: boolean, star
    quietListings (מה מותר להציע לקדם). תקלה כאן אינה מפילה את הסיכום - בלי
    רשימה המנטור פשוט לא מציע קידום. */
 async function activeListings(supabase: SupabaseClient, agentId: string): Promise<Row[]> {
-  const props = await supabase.from("properties").select("id, created_at, promoted_until")
+  const props = await supabase.from("properties").select("id, created_at, promoted_until, last_free_bump_at")
     .eq("agent_id", agentId).eq("status", "active").order("created_at").limit(200);
   if (props.error || !props.data?.length) {
     if (props.error) console.error("agent-coach listings failed", agentId, props.error.message);

@@ -18,6 +18,7 @@ import {
   requirementsFromNotes,
   shouldClearNeighborhood,
 } from "../supabase/functions/whatsapp-webhook/client-requirements.ts";
+import { clientNeeds } from "../supabase/functions/whatsapp-webhook/client-deal.ts";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail?: unknown) {
@@ -54,7 +55,6 @@ const phoneOnly = featureWritePlan({
   isCreate: false,
   notesSent: false,
   notes: "עם ממ״ד",
-  requiredSent: false,
   deal_type: null,
   cities: [],
   min_price: null,
@@ -67,7 +67,6 @@ const fromUpdateNotes = featureWritePlan({
   isCreate: false,
   notesSent: true,
   notes: "דירה עם ממ״ד וחניה",
-  requiredSent: false,
   deal_type: null,
   cities: [],
 });
@@ -78,18 +77,28 @@ const confirmed = featureWritePlan({
   isCreate: false,
   notesSent: true,
   notes: "עם ממ״ד",
-  requiredSent: true,
+  required: ["mamad"],
   deal_type: "sale",
   cities: ["עפולה"],
   max_price: 1000000,
 });
-check("אישור לא דורס את הדירוג מההערות", confirmed.preferred === undefined);
+check("מאפיין שאושר כחובה לא נשמר גם כדירוג", confirmed.preferred === undefined);
+
+// טל, 23.12.2026: חובה והעדפה באותה קריאה, וההעדפה אבדה
+const mixed = featureWritePlan({
+  isCreate: false,
+  notesSent: true,
+  notes: "מעלית חובה. חניה או מחסן - מספיק אחד מהם (העדפה, לא חובה)",
+  required: ["elevator"],
+});
+check("העדפה נשמרת גם כשנשלחה חובה באותה קריאה", [...(mixed.preferred || [])].sort().join() === "parking,storage");
+const card = clientNeeds({ deal_type: "sale", required_features: ["elevator"], preferred_features: ["elevator", "parking", "storage"] });
+check("הסיכום מראה את ההעדפה בנפרד מהחובה", card.includes("חובה: elevator · עדיפות, לא חובה: parking, storage"));
 
 const created = featureWritePlan({
   isCreate: true,
   notesSent: true,
   notes: "עם חניה",
-  requiredSent: false,
 });
 check("יצירה שואלת על מה שחסר", created.ask?.join() === "עסקה,עיר,תקציב");
 check("יצירה שומרת דירוג ולא חובה", created.preferred?.includes("parking") === true);

@@ -1,7 +1,7 @@
 // בעל/ת נכס בלי סוג עסקה אינו מוכר/ת.
 //   deno test supabase/functions/whatsapp-webhook/client_deal_test.ts
 
-import { clientNeeds, dealNullRejected, neighborhoodLabels, OWNER_DEAL_ASK, ownerDealWrite, SEEKER_DEAL_ASK, seekerDealAsk } from "./client-deal.ts";
+import { clientNeeds, countNeeds, dealNullRejected, neighborhoodLabels, OWNER_DEAL_ASK, ownerDealWrite, SEEKER_DEAL_ASK, seekerDealAsk } from "./client-deal.ts";
 
 function fail(message: string): never {
   throw new Error(message);
@@ -135,7 +135,7 @@ Deno.test("הכלים מחזירים את שם השכונה, וההנחיה סו
     if (!block.includes("savedCard(")) fail(`${name}: הסיכום לא עובר ב-savedCard`);
     if (!block.includes("fillNeighborhoodNames")) fail(`${name}: שם חסר לא מושלם מהטבלה`);
   }
-  if (!agent.includes('const CLIENT_CARD_HOOD = ", neighborhood_id, neighborhoods(name,is_planned)"')) {
+  if (!agent.includes('const CLIENT_CARD_HOOD = ", preferred_features, neighborhood_id, neighborhoods(name,is_planned)"')) {
     fail("שם השכונה לא נשלף מ-neighborhood_id");
   }
   const list = agent.slice(agent.indexOf("async function toolListClients"), agent.indexOf("async function toolListCalls"));
@@ -198,4 +198,19 @@ Deno.test("23514 ו-23502 על deal_type נתפסים לפני שגיאה כלל
   if (!matches.includes("בלי deal_type הכלי לא שומר ושואל קנייה או שכירות")) {
     fail("הפרומפט עדיין שולח עדכון מחפש/ת בלי עסקה");
   }
+});
+
+Deno.test("כמה מחפשים כל דבר: מהקובץ, עם מי שלא צוין אצלו סוג ובלי בעלי נכסים", () => {
+  const got = JSON.stringify(countNeeds([
+    { client_kind: "seeker", deal_type: "rent", category: "residential", property_types: ["דירה"] },
+    { client_kind: null, deal_type: "rent", category: "residential", property_types: ["דירה", "דופלקס"] },
+    { client_kind: "seeker", deal_type: "rent", category: "residential", property_types: [] },
+    { client_kind: "owner", deal_type: "rent", category: "residential", property_types: ["דירה"] },
+    { client_kind: "seeker", deal_type: null, category: "commercial", property_types: null },
+  ]));
+  const want = JSON.stringify({
+    "סה״כ מחפשים, השכרה": 3, "מחפשים דירה, השכרה": 2, "מחפשים דופלקס, השכרה": 1, "מחפשים מגורים בלי סוג נכס, השכרה": 1,
+    "בעלי נכס, השכרה": 1, "מחפשים נכס מסחרי בלי סוג נכס, לא צוין מכירה או השכרה": 1, "סה״כ מחפשים, לא צוין מכירה או השכרה": 1,
+  });
+  if (got !== want) fail(got);
 });

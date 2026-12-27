@@ -715,7 +715,7 @@ export async function sendNotifyTemplate(
             type: "button",
             sub_type: "url",
             index: "0",
-            parameters: [{ type: "text", text: urlSuffix }],
+            parameters: [{ type: "text", text: String(urlSuffix || "").replace(/^\/+/, "") }],
           },
         ],
       },

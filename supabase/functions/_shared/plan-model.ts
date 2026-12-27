@@ -17,6 +17,7 @@
 // ============================================================================
 
 import { snapToVector, vectorWalls, type PlanVector, type VectorInfo } from "./plan-vector.ts";
+import { cellRects, modelFromPixels, scaleFromDims, type PixelInfo, type PixelModel, type PlanPixels } from "./plan-pixels.ts";
 
 export type Rect = [number, number, number, number];
 export type Opening = ["d" | "w" | "s", number, number];
@@ -58,6 +59,7 @@ export type PlanSettings = {
   checks: PlanCheck[];
   /** נוכח רק כשהגיע וקטור (PDF): האם הקירות הוצמדו אליו, וכמה. מידע ולא אזהרה, ולכן לא ב-checks */
   vector?: VectorInfo;
+  pixels?: PixelInfo;
 };
 
 export class PlanReadError extends Error {
@@ -400,28 +402,31 @@ export function inferWalls(rooms: Room[], read: Wall[], g: Grid, tol: number, sc
     w.o = clean;
   }
 
-  // מלבני החדר: רצפים של תאים בכל שורה, ומיזוג שורות עוקבות עם אותו טווח. הגדול ראשון (r[0] הוא החדר "הראשי")
   const out: Room[] = [];
   rooms.forEach((r, k) => {
-    const rects: Rect[] = [];
-    own.forEach((row, j) => {
-      for (let i = 0; i < row.length;) {
-        if (row[i] !== k) { i++; continue; }
-        let e = i;
-        while (e + 1 < row.length && row[e + 1] === k) e++;
-        const prev = rects.find((q) => q[0] === xs[i] && q[2] === xs[e + 1] && q[3] === ys[j]);
-        if (prev) prev[3] = ys[j + 1]; else rects.push([xs[i], ys[j], xs[e + 1], ys[j + 1]]);
-        i = e + 1;
-      }
-    });
+    const rects = cellRects(xs, ys, (j, i) => own[j][i] === k);
     if (!rects.length) return;
-    rects.sort((p, q) => (q[2] - q[0]) * (q[3] - q[1]) - (p[2] - p[0]) * (p[3] - p[1]));
     out.push({ ...r, r: rects });
   });
   return { rooms: out, walls };
 }
 
-export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: number, hints: PlanHints | null = null, vector: PlanVector | null = null): { model: PlanModel; settings: PlanSettings } {
+/** אזור (מטבח, פינת אוכל) שנקרא נשאר במקום שנקרא גם כשהחדר שלו זז למקום שנמדד: נכנס לחלק של הדירה שהוא חופף לו הכי הרבה */
+function intoRooms(q: Rect, rooms: Room[]): Rect {
+  const common = (p: Rect) => Math.max(0, Math.min(p[2], q[2]) - Math.max(p[0], q[0])) * Math.max(0, Math.min(p[3], q[3]) - Math.max(p[1], q[1]));
+  const open = rooms.filter((r) => /^(living|kitchen|dining)/.test(r.id)).flatMap((r) => r.r);
+  if (!open.length || open.reduce((n, p) => n + common(p), 0) >= 0.97 * (q[2] - q[0]) * (q[3] - q[1])) return q;
+  const p = open.reduce((m, x) => (common(x) > common(m) ? x : m));
+  if (!common(p)) return q;
+  const fit = (a: number, b: number, lo: number, hi: number) => {
+    const w = Math.min(b - a, hi - lo), s = Math.min(Math.max(a, lo), hi - w);
+    return [s, s + w];
+  };
+  const [x1, x2] = fit(q[0], q[2], p[0], p[2]), [y1, y2] = fit(q[1], q[3], p[1], p[3]);
+  return [x1, y1, x2, y2];
+}
+
+export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: number, hints: PlanHints | null = null, vector: PlanVector | null = null, pixels: PlanPixels | null = null): { model: PlanModel; settings: PlanSettings } {
   const W = Math.round(imgW), H = Math.round(imgH);
   if (!validImageSize(W, H)) throw new PlanReadError("bad_image_size", "גודל התמונה אינו תקין");
   const checks: PlanCheck[] = [];
@@ -430,8 +435,6 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
 
   // ---- חדרים ----
   let rooms: Room[] = [];
-  const labels: [string, number, number][] = [];
-  const lamps: [number, number][] = [];
   const counts: Record<string, number> = {};
   let dropped = 0;
   for (const r of list(raw.rooms, MAX_ROOMS)) {
@@ -447,11 +450,12 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
     counts[kind] = (counts[kind] ?? 0) + 1;
     const room: Room = { id: `${kind}${counts[kind]}`, name: given || defName, r: [[b.x1, b.y1, b.x2, b.y2]], ...flags };
     rooms.push(room);
-    const cx = Math.round((b.x1 + b.x2) / 2), cy = Math.round((b.y1 + b.y2) / 2);
-    labels.push([room.name, cx, cy]);
-    if (!room.nc) lamps.push([cx, cy]);
   }
-  if (dropped) checks.push({ code: "rooms_dropped", n: dropped });
+  const noteDropped = (n: number) => {
+    const prev = checks.find((c) => c.code === "rooms_dropped");
+    if (prev && prev.code === "rooms_dropped") prev.n += n; else if (n) checks.push({ code: "rooms_dropped", n });
+  };
+  noteDropped(dropped);
   // ---- אזורים בחלל פתוח (מטבח, פינת אוכל, סלון): לריהוט ולתוויות, לא קירות ----
   const zones: Zone[] = [];
   for (const z of list(raw.zones, 6)) {
@@ -477,14 +481,6 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
       if (!kept.includes(r) && (kind === "kitchen" || kind === "dining") && !zones.some((z) => z.kind === kind)) zones.push({ kind, q: r.r[0] });
     }
     rooms = kept;
-    // התוויות והמנורות נבנו לפי כל החדרים: בונים מחדש, אחרת לאזור יש שתי תוויות באותה נקודה
-    labels.length = 0;
-    lamps.length = 0;
-    for (const r of rooms) {
-      const q = r.r[0], cx = Math.round((q[0] + q[2]) / 2), cy = Math.round((q[1] + q[3]) / 2);
-      labels.push([r.name, cx, cy]);
-      if (!r.nc) lamps.push([cx, cy]);
-    }
   }
   // כמה דירות בקובץ: לא מנחשים איזו מהן הבעלים התכוון. מבקשים קובץ נפרד לכל נכס, והחיוב מוחזר
   const units = num(raw.units);
@@ -526,7 +522,6 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
     walls.push(wall);
   }
   if (diagonal) checks.push({ code: "diagonal_walls", n: diagonal });
-  if (walls.length < 3) throw new PlanReadError("plan_unreadable", "לא זוהו קירות בתוכנית");
 
   // ---- גרעין הבניין ----
   const solids: Rect[] = [];
@@ -542,39 +537,41 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
   const declaredArea = num(raw.apartment_sqm), declaredBalcony = num(raw.balcony_sqm);
   const plausible = (a: number | null): a is number => a !== null && a > 15 && a < 1500;
   const hintArea = hints?.apartment_sqm ?? null;
-  const ratios: number[] = [];
-  for (const d of list(raw.dimensions, 8)) {
+  const sane = (v: number) => v > 0.2 && v < 12;
+  /** רוחבי הדלתות בפיקסלים. פונקציה, כי הקירות מתחלפים בדרך */
+  const doorWidths = () => walls.flatMap((w) => (w.o ?? []).filter((o) => o[0] === "d").map((o) => o[2] - o[1]));
+  const tol = Math.max(8, Math.round(Math.max(W, H) * 0.018));
+  let pixInfo: PlanSettings["pixels"];
+  /** רשת החדרים, וקנה המידה לפי שטח הדירה. לפי הרשת ולא לפי סכום המלבנים: חדרים שנקראו חופפים נספרים פעם אחת */
+  const measured = () => {
+    const grid = roomGrid(rooms, tol, solids);
+    // אחרי המדידה מהפיקסלים חדר הוא כמה מלבנים שאינם חופפים (סלון בצורת L), והרשת מכירה רק את הראשון
+    const px2 = pixInfo?.used
+      ? rooms.reduce((n, r) => n + (r.bal || r.svc ? 0 : r.r.reduce((m, q) => m + (q[2] - q[0]) * (q[3] - q[1]), 0)), 0)
+      : ownedArea(grid, (k) => !rooms[k].bal && !rooms[k].svc);
+    return { grid, fromArea: (a: number | null) => plausible(a) && px2 > 0 ? Math.sqrt(a * 10000 / px2) : 0 };
+  };
+  // המידות הכתובות: המספר, הקו שהמודל קרא לצדו, והכיוון והאמצע שלו
+  const dims = list(raw.dimensions, 8).flatMap((d) => {
     const cm = num((d as Record<string, unknown>)?.cm), b = boxPx(d, W, H);
-    if (cm === null || !b || cm < 30 || cm > 3000) continue;
-    const px = Math.hypot(b.x2 - b.x1, b.y2 - b.y1);
-    if (px < minSide) continue;
-    const ratio = cm / px;
-    if (ratio > 0.2 && ratio < 12) ratios.push(ratio);
-  }
+    if (cm === null || !b || cm < 30 || cm > 3000) return [];
+    const dx = b.x2 - b.x1, dy = b.y2 - b.y1, hz = dx >= dy;
+    return [{ cm, hz, len: hz ? dx : dy, px: Math.hypot(dx, dy), x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2 }];
+  });
+  const ratios = dims.filter((d) => d.px >= minSide).map((d) => d.cm / d.px).filter(sane);
   // ---- קירות מהווקטור (PDF): מה שנקרא מוצמד לקווים המדויקים. אין וקטור או אין בו קירות: הכול כמו תמיד ----
   let vecInfo: PlanSettings["vector"];
   if (vector) {
-    const dpx = walls.flatMap((w) => (w.o ?? []).filter((o) => o[0] === "d").map((o) => o[2] - o[1]));
+    const dpx = doorWidths();
     const s0 = ratios.length ? median(ratios) : dpx.length ? 85 / median(dpx) : 0;
-    const vw = s0 > 0.2 && s0 < 12 ? vectorWalls(vector, s0) : null;
+    const vw = sane(s0) ? vectorWalls(vector, s0) : null;
     if (!vw) vecInfo = { used: false };
     else {
       const snap = snapToVector(vw, s0, minSide, walls, rooms, solids);
-      // התוויות והמנורות נבנו ממלבני החדרים שלפני ההצמדה: בונים מחדש, כמו אחרי שחזור קירות
-      labels.length = 0;
-      lamps.length = 0;
-      for (const r of rooms) {
-        const q = r.r[0], cx = Math.round((q[0] + q[2]) / 2), cy = Math.round((q[1] + q[3]) / 2);
-        labels.push([r.name, cx, cy]);
-        if (!r.nc) lamps.push([cx, cy]);
-      }
       // קנה מידה מצלעות חדרים: מידה כתובה שמתאימה לצלע של חדר (בטווח 12%) נותנת ס"מ לפיקסל מדויק, כי הצלע כבר על פני הקירות.
       // מתקבל רק בטווח 10% מהקנה מידה שנקרא (אחרת הקריאה נשארת)
       const rv: number[] = [];
-      for (const d of list(raw.dimensions, 8)) {
-        const cm = num((d as Record<string, unknown>)?.cm), b = boxPx(d, W, H);
-        if (cm === null || !b || cm < 30 || cm > 3000) continue;
-        const hz = b.x2 - b.x1 >= b.y2 - b.y1, len = hz ? b.x2 - b.x1 : b.y2 - b.y1, mx = (b.x1 + b.x2) / 2, my = (b.y1 + b.y2) / 2;
+      for (const { cm, hz, len, x: mx, y: my } of dims) {
         let side = 0, bestErr = 0.12;
         for (const r of rooms) {
           if (r.bal || r.svc) continue;
@@ -594,16 +591,38 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
       vecInfo = { used: true, ...snap, scale_from_rooms: fromRooms };
     }
   }
+  // ---- קירות מהפיקסלים (תמונה): הגיאומטריה נמדדת מהתמונה, והקריאה נותנת את השמות. וקטור מדויק ממנה, ולכן הוא קודם ----
+  if (pixels && !vecInfo?.used) {
+    // אומדן ראשון, לרוחב של דלת ולגודל של רהיט: עובי הקיר החיצוני שנמדד (כ-22 ס"מ), ומה שנקרא ומסכים איתו עד פי 1.5.
+    // בלי הסינון דלת אחת שנקראה בחמישית מהרוחב שלה גררה את קנה המידה פי שלושה
+    const byWall = 22 / pixels.ext, dw = doorWidths();
+    const s0 = median([byWall, measured().fromArea(declaredArea), ratios.length ? median(ratios) : 0, dw.length ? 85 / median(dw) : 0].filter((v) => v > byWall / 1.5 && v < byWall * 1.5));
+    const opens = walls.flatMap((w) => (w.o ?? []).map((o) => ({ hz: w.h !== undefined, line: w.h ?? w.v!, a: o[1], b: o[2], kind: o[0] })));
+    const ent = boxPx(raw.entrance, W, H);
+    if (ent) {
+      const hz = ent.x2 - ent.x1 >= ent.y2 - ent.y1;
+      opens.push({ hz, line: hz ? (ent.y1 + ent.y2) / 2 : (ent.x1 + ent.x2) / 2, a: hz ? ent.x1 : ent.y1, b: hz ? ent.x2 : ent.y2, kind: "d" });
+    }
+    let m: PixelModel | null = null;
+    // המדידה היא שיפור: תקלה בה חוזרת לקריאה לבדה, ולא מפילה יצירה שכבר חויבה
+    try { m = modelFromPixels(pixels, rooms, walls, opens, solids, s0); } catch (e) { console.error("plan-pixels", (e as Error).message); }
+    pixInfo = m ? m.info : { used: false };
+    if (m) {
+      noteDropped(rooms.filter((r) => !m.rooms.some((x) => x.id === r.id)).length);
+      rooms = m.rooms;
+      walls = m.walls;
+      for (const z of zones) z.q = intoRooms(z.q, rooms);
+      solids.splice(0, solids.length, ...m.solids);
+      const sc = scaleFromDims(dims, rooms, 0.75 * pixels.ext, s0);
+      if (sc) { ratios.length = 0; ratios.push(sc); }
+    }
+  }
+  // רק אחרי המדידה: קריאה בלי קירות ועם חדרים מספיקה כשהקירות נמדדו מהתמונה
+  if (walls.length < 3) throw new PlanReadError("plan_unreadable", "לא זוהו קירות בתוכנית");
   // כל מקור נבדק בטווח לפני שהוא מתקבל: שטח שנקרא שגוי (1,200 במקום 120) נופל לרוחב הדלת, לא לברירת המחדל
-  const sane = (v: number) => v > 0.2 && v < 12;
   let scale = 1.5;
   let scaleSource: PlanSettings["scale_source"] = "default";
-  const doors = walls.flatMap((w) => (w.o ?? []).filter((o) => o[0] === "d").map((o) => o[2] - o[1]));
-  // השטח לפי הרשת ולא לפי סכום המלבנים: חדרים שנקראו חופפים נספרים פעם אחת
-  const tol = Math.max(8, Math.round(Math.max(W, H) * 0.018));
-  const grid = roomGrid(rooms, tol, solids);
-  const px2 = ownedArea(grid, (k) => !rooms[k].bal && !rooms[k].svc);
-  const fromArea = (a: number | null) => plausible(a) && px2 > 0 ? Math.sqrt(a * 10000 / px2) : 0;
+  const doors = doorWidths(), { grid, fromArea } = measured();
   const byArea = fromArea(declaredArea), byHint = fromArea(hintArea);
   const byDoor = doors.length ? 85 / median(doors) : 0;
   // מידה כתובה מתקבלת רק אם היא מסכימה עם השטח הכתוב (עד 35%): בפנטהאוז המידות הותאמו לקטעים
@@ -631,26 +650,23 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
 
   // קירות פנימיים חסרים (פחות מקיר לכל שני חדרים): משחזרים מהחדרים. מה שנקרא טוב נשאר כמו שהוא
   const inner = rooms.filter((r) => !r.bal).length;
-  if (walls.filter((w) => w.t === "int").length < Math.max(1, Math.floor(inner / 2))) {
+  if (!pixInfo?.used && walls.filter((w) => w.t === "int").length < Math.max(1, Math.floor(inner / 2))) {
     const inf = inferWalls(rooms, walls, grid, tol, scale);
     if (inf.walls.length >= 3 && inf.rooms.length >= 2) {
-      // חדר שנבלע כולו בחדרים קטנים ממנו ירד: נספר, והתוויות והמנורות נבנות מהחדרים שנשארו
-      const gone = rooms.length - inf.rooms.length;
-      if (gone) {
-        const prev = checks.find((c) => c.code === "rooms_dropped");
-        if (prev && prev.code === "rooms_dropped") prev.n += gone; else checks.push({ code: "rooms_dropped", n: gone });
-      }
+      noteDropped(rooms.length - inf.rooms.length);   // חדר שנבלע כולו בחדרים קטנים ממנו ירד
       rooms = inf.rooms;
       walls = inf.walls;
-      labels.length = 0;
-      lamps.length = 0;
-      for (const r of rooms) {
-        const q = r.r[0], cx = Math.round((q[0] + q[2]) / 2), cy = Math.round((q[1] + q[3]) / 2);
-        labels.push([r.name, cx, cy]);
-        if (!r.nc) lamps.push([cx, cy]);
-      }
       checks.push({ code: "walls_inferred" });
     }
+  }
+
+  // ---- תווית ומנורה לכל חדר: רק כאן, אחרי השלב האחרון שמשנה את החדרים (אזורים, וקטור, פיקסלים, שחזור) ----
+  const labels: [string, number, number][] = [];
+  const lamps: [number, number][] = [];
+  for (const r of rooms) {
+    const q = r.r[0], cx = Math.round((q[0] + q[2]) / 2), cy = Math.round((q[1] + q[3]) / 2);
+    labels.push([r.name, cx, cy]);
+    if (!r.nc) lamps.push([cx, cy]);
   }
 
   // ---- דלת הכניסה: נכנסת לקיר הקרוב, ותווית "כניסה" בצד של הדירה (משם נפתח מבט ראשון) ----
@@ -667,8 +683,16 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
     }
     if (best) {
       const doorPx = Math.max(10, Math.round(90 / scale)), c = Math.round((Math.max(lo, best.a) + Math.min(hi, best.b)) / 2);
-      const from = Math.max(best.a, Math.round(c - doorPx / 2)), to = Math.min(best.b, from + doorPx);
-      best.o = (best.o ?? []).filter((o) => o[2] <= from || o[1] >= to).concat([["d", from, to]]).sort((p, q) => p[1] - q[1]);
+      // פתח שכבר נמדד שם הוא הדלת, במקומו ובמידותיו. אחרת פתח ברוחב דלת במקום שנקרא
+      const common = (o: Opening) => Math.min(o[2], hi) - Math.max(o[1], lo);
+      const cut = pixInfo?.used
+        ? (best.o ?? []).filter((o) => (o[2] - o[1]) * scale <= 150 && common(o) >= 0.4 * Math.min(o[2] - o[1], hi - lo)).sort((p, q) => common(q) - common(p))[0]
+        : undefined;
+      const from = cut ? cut[1] : Math.max(best.a, Math.round(c - doorPx / 2)), to = cut ? cut[2] : Math.min(best.b, from + doorPx);
+      // חלון שהדלת רק נוגעת בו מתקצר ולא נעלם. מה שנשאר ממנו צר מ-35 ס"מ יורד
+      const rest = (best.o ?? []).flatMap((o): Opening[] => o[2] <= from || o[1] >= to ? [o]
+        : pixInfo?.used ? ([[o[0], o[1], from], [o[0], to, o[2]]] as Opening[]).filter((x) => (x[2] - x[1]) * scale >= 35) : []);
+      best.o = rest.concat([["d", from, to]]).sort((p, q) => p[1] - q[1]);
       const line = best.h !== undefined ? best.h : best.v!, off = Math.max(14, Math.round(60 / scale));
       const inRoom = (x: number, y: number) => rooms.some((r) => !r.bal && r.r.some((q) => x > q[0] && x < q[2] && y > q[1] && y < q[3]));
       const side = [1, -1].find((sg) => (hz ? inRoom(c, line + sg * off) : inRoom(line + sg * off, c)));
@@ -712,6 +736,7 @@ export function buildModel(raw: Record<string, unknown>, imgW: number, imgH: num
       declared_balcony_sqm: declaredBalcony !== null && declaredBalcony > 0 ? declaredBalcony : null,
       checks,
       vector: vecInfo,
+      pixels: pixInfo,
     },
   };
 }

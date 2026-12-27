@@ -79,7 +79,7 @@
      נכנס ל-location.replace. status נשמר גם הוא — קישור נכס לפי סטטוס
      (פעיל / נמכר / הושכר) משתמש בו, גם אם המסך עוד לא קורא אותו. */
   var GOTO_KEYS = [
-    'goto', 'client', 'property', 'lead', 'focus', 'agenda', 'agreement',
+    'goto', 'client', 'property', 'lead', 'focus', 'deal', 'agenda', 'agreement',
     'review', 'card', 'filter', 'status', 'import', 'tab', 'demand', 'mortgage',
     'plan_city', 'plan_street', 'plan_num', 'plan_gush', 'plan_helka',
     // מדידת הלחיצה (deeplink-timing): בלי wc ו-wt חזרה מ-Google נשארת
@@ -118,8 +118,20 @@
   // ‏provider: 'google' (ברירת המחדל) או 'apple'. נרשם בכל יציאה ולא נמחק בחזרה:
   // כך יציאה ל-Google אחרי ניסיון Apple שננטש (Back, סגירת לשונית) אינה
   // מדווחת כ-Apple, ו-readError קורא אותו בכל דף בלי תלות בסדר הסקריפטים.
+  /* ‏//crm הוא אותו דף כמו /crm. בלי הקיפול, remember שומר נתיב ש-storedPath
+     פוסל, ו-replaceState עם הנתיב הגולמי זורק כי //crm נקרא כמארח. */
+  function collapsePath(path){
+    var value = String(path || '').split('?')[0].split('#')[0];
+    if (value.indexOf('//') === 0) value = '/' + value.replace(/^\/+/, '');
+    return value;
+  }
+
+  function historyPath(){
+    return collapsePath(global.location.pathname) || DEFAULT_PATH;
+  }
+
   function remember(path, provider){
-    var value = String(path || global.location.pathname).split('?')[0].split('#')[0];
+    var value = collapsePath(path || global.location.pathname);
     try {
       global.sessionStorage.setItem(PROVIDER_KEY, provider || 'google');
       global.sessionStorage.setItem(STORE_KEY, value);
@@ -188,7 +200,7 @@
     try {
       var search = cur.toString();
       global.history.replaceState(global.history.state, '',
-        global.location.pathname + (search ? '?' + search : '') + global.location.hash);
+        historyPath() + (search ? '?' + search : '') + global.location.hash);
       clearQuery();
     } catch (e) { return false; }
     return changed;
@@ -202,13 +214,15 @@
     try { value = global.sessionStorage.getItem(STORE_KEY) || ''; }
     catch (e) { value = ''; }
     value = String(value).split('?')[0].split('#')[0];
+    // ‏//evil.example נשאר פסול. ‏//crm מתקפל ל-/crm, כי זה הדף עצמו ולא מארח.
+    if (value.indexOf('//') === 0 && /^\/\/crm(?:\.html)?$/i.test(value)) value = collapsePath(value);
     return /^\/[^/\\]/.test(value) ? value : DEFAULT_PATH;
   }
 
   /* ‏Netlify מגיש כל דף בשתי צורות — ‎/crm‎ ו-‎/crm.html‎ — ולצורך ההשוואה
      למטה אלה אותו דף. בלי זה, נחיתה שכן הגיעה ליעד הייתה מועברת אליו שוב. */
   function samePage(a, b){
-    return a.replace(/\.html$/, '') === b.replace(/\.html$/, '');
+    return collapsePath(a).replace(/\.html$/, '') === collapsePath(b).replace(/\.html$/, '');
   }
 
   /* מחזירה האם הועברנו — כדי שדף שקורא לה ידנית יוכל לדעת שאין טעם
@@ -258,7 +272,7 @@
     var search = query.toString();
     try {
       global.history.replaceState(global.history.state, '',
-        global.location.pathname + (search ? '?' + search : '') + (dropHash ? '' : global.location.hash));
+        historyPath() + (search ? '?' + search : '') + (dropHash ? '' : global.location.hash));
     } catch (e) { return false; }
     return true;
   }

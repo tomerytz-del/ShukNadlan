@@ -4,7 +4,7 @@ import { corsHeaders, json } from "../_shared/projects.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
 import { base64ToBytes } from "../_shared/visualization.ts";
 import { ALLOWED_MIME, MAX_FILE_BYTES } from "../_shared/external-agreement.ts";
-import { BUCKET, notifyAgent, reasonsText, runExternalUpload } from "../_shared/external-agreement-run.ts";
+import { BUCKET, notifyAgent, reasonsText, runExternalUpload, stageExternalFile } from "../_shared/external-agreement-run.ts";
 
 // ============================================================================
 // הסכם בלעדיות שנחתם מחוץ למערכת (docs/external-exclusivity.md)
@@ -12,6 +12,7 @@ import { BUCKET, notifyAgent, reasonsText, runExternalUpload } from "../_shared/
 // POST עם JWT. פעולות:
 //   create   { property_id, file_base64, mime, file_name? }  - סוכן/ת מעלה. הקובץ נשמר בדלי הפרטי,
 //            נקרא במודל, ואם **כל** התנאים מתקיימים (decideUpload) המסד מאשר אוטומטית. אחרת ממתין לתומר.
+//   stage    { file_base64, mime, file_name? } - אותו קובץ בלי נכס: מהשיחה הקולית (crm-live.js). גבריאלה מצרפת אחרי "כן"
 //   status   { upload_id }                                          - מצב ההעלאה, לבעלים
 //   pending  {}                                                     - מנהל/ת פלטפורמה: ההעלאות שממתינות
 //   file_url { upload_id }                                          - מנהל/ת: כתובת חתומה למסמך, ל-10 דקות
@@ -138,25 +139,30 @@ Deno.serve(async (req: Request) => {
   }
 
   // --------------------------------------------------------------------- סוכן/ת: העלאה
-  if (action !== "create") return json({ error: "unknown_action" }, 400);
+  if (action !== "create" && action !== "stage") return json({ error: "unknown_action" }, 400);
 
   const propertyId = typeof body.property_id === "string" && UUID.test(body.property_id) ? body.property_id : null;
   const mime = typeof body.mime === "string" ? body.mime.toLowerCase() : "";
   const b64 = typeof body.file_base64 === "string" ? body.file_base64 : "";
   const fileName = typeof body.file_name === "string" ? body.file_name.slice(0, 120) : null;
-  if (!propertyId || !b64) return json({ error: "missing_fields" }, 400);
+  if ((!propertyId && action === "create") || !b64) return json({ error: "missing_fields" }, 400);
   if (!(ALLOWED_MIME as readonly string[]).includes(mime)) return json({ error: "bad_mime" }, 400);
   if (b64.length > MAX_B64) return json({ error: "file_too_large" }, 413);
+
+  let bytes: Uint8Array;
+  try { bytes = base64ToBytes(b64); } catch { return json({ error: "bad_file" }, 400); }
+  if (!bytes.length || bytes.length > MAX_FILE_BYTES) return json({ error: "bad_file" }, 400);
+
+  if (action === "stage") {
+    const id = await stageExternalFile(supabase, { id: me, agency_id: self.agency_id ?? null }, bytes, mime, fileName, "crm");
+    return id ? json({ ok: true, upload_id: id }) : json({ error: "storage_error" }, 500);
+  }
 
   // הנכס של הסוכן/ת בלבד. מנהל/ת משרד מעלה בשם סוכן/ת מהצוות? לא: ההסכם הוא של בעל/ת הנכס
   const { data: prop } = await supabase.from("properties")
     .select("id, agent_id, agency_id, title, city, street, house_number, rooms, floor, deal_type, status")
     .eq("id", propertyId).maybeSingle();
   if (!prop || prop.agent_id !== me) return json({ error: "property_not_yours" }, 403);
-
-  let bytes: Uint8Array;
-  try { bytes = base64ToBytes(b64); } catch { return json({ error: "bad_file" }, 400); }
-  if (!bytes.length || bytes.length > MAX_FILE_BYTES) return json({ error: "bad_file" }, 400);
 
   const res = await runExternalUpload(supabase, {
     agent: { id: me, agency_id: self.agency_id ?? null }, prop, channel: "crm",

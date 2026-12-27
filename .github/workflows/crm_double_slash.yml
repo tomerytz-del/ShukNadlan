@@ -1,0 +1,63 @@
+name: כפתור וואטסאפ על ‎//crm
+
+# ‏תבנית שהבסיס שלה נגמר בלוכסן והסיומת מתחילה בו פותחת ‎//crm.
+# ‏replaceState עם הנתיב הזה זורק, והקישור לא נפתח. הבדיקה רצה בדפדפן
+# מול שרת מקומי, בלי פרודקשן.
+
+on:
+  pull_request:
+    paths:
+      - "crm.html"
+      - "assets/crm.js"
+      - "assets/crm-coach.js"
+      - "assets/auth-return.js"
+      - "assets/pwa-install.js"
+      - "assets/apple-signin.js"
+      - "supabase/functions/notification-push/**"
+      - "supabase/functions/agent-reminders/**"
+      - "supabase/functions/whatsapp-webhook/whatsapp.ts"
+      - "supabase/functions/twilio-voice/**"
+      - "scripts/crm_double_slash_test.mjs"
+      - "scripts/crm_notify_suffix_test.mjs"
+      - "scripts/auth_return_test.mjs"
+      - ".github/workflows/crm_double_slash.yml"
+  push:
+    branches: [main]
+    paths:
+      - "crm.html"
+      - "assets/crm.js"
+      - "assets/crm-coach.js"
+      - "assets/auth-return.js"
+      - "assets/pwa-install.js"
+      - "assets/apple-signin.js"
+      - "supabase/functions/notification-push/**"
+      - "supabase/functions/agent-reminders/**"
+      - "supabase/functions/whatsapp-webhook/whatsapp.ts"
+      - "supabase/functions/twilio-voice/**"
+      - "scripts/crm_double_slash_test.mjs"
+      - "scripts/crm_notify_suffix_test.mjs"
+      - "scripts/auth_return_test.mjs"
+      - ".github/workflows/crm_double_slash.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: דפדפן לבדיקה
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: ‏//crm פותח את ההגדרות
+        run: node scripts/crm_double_slash_test.mjs
+      - name: סיומת התבנית
+        run: node scripts/crm_notify_suffix_test.mjs
+      - name: חזרה מ-Google על ‎//crm
+        run: node scripts/auth_return_test.mjs

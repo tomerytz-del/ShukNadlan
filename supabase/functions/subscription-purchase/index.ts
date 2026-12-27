@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { formEmail, invoiceEmailFor, loginEmail } from "../_shared/contact-email.ts";
 import {
   clientFrom,
   corsHeaders,
@@ -59,7 +60,6 @@ Deno.serve(async (req: Request) => {
   // חודש אחד, והחידוש ממשיך משם. תשלום מראש לכמה חודשים קיים במסד, אבל
   // אינו מוצע: עם חידוש אוטומטי הוא רק מגדיל את מה שנגבה ביום הראשון.
   const months = 1;
-  const autoRenew = body?.auto_renew !== false;
 
   const authed = createClient(supabaseUrl, anonKey, {
     global: { headers: { Authorization: authHeader } },
@@ -88,6 +88,12 @@ Deno.serve(async (req: Request) => {
     }, 503);
   }
 
+  // ‏billing-renew מוצא את הכרטיס השמור לפי המייל הזה, ולכן רק מייל הכניסה ולא זה
+  // שבכרטיס (‏_shared/contact-email.ts). חשבון שנפתח עם וואטסאפ קונה חודש אחד בלי
+  // חידוש, ו-checkout.html אומר לו/ה את זה לפני התשלום.
+  const renewEmail = loginEmail(userData.user);
+  const autoRenew = body?.auto_renew !== false && !!renewEmail;
+
   const { data: started, error: startErr } = await supabase.rpc("start_subscription_order", {
     p_agent_id: agent.id,
     p_tier: tier,
@@ -98,10 +104,9 @@ Deno.serve(async (req: Request) => {
 
   const orderId = started.order_id as string;
   const amount = Number(started.amount);
-  const contactEmail = userData.user.email ?? null;
 
   await supabase.from("subscription_orders")
-    .update({ auto_renew: autoRenew, contact_email: contactEmail })
+    .update({ auto_renew: autoRenew, contact_email: renewEmail })
     .eq("id", orderId);
 
   const label = TIER_LABELS[tier] ?? tier;
@@ -112,11 +117,12 @@ Deno.serve(async (req: Request) => {
     amount,
     description: `מנוי ${label} - חודש${autoRenew ? ", מתחדש חודשית" : ""} - שוק נדל"ן`,
     ...clientFrom(body, agent.display_name),
-    clientEmail: contactEmail,
+    clientEmail: formEmail(body) ?? renewEmail ?? await invoiceEmailFor(supabase, userData.user),
     successUrl: `${siteBaseUrl}/crm?subscription=success&order_id=${orderId}`,
     failureUrl: `${siteBaseUrl}/crm?subscription=failure&order_id=${orderId}`,
     notifyUrl,
     reference: orderId,
+    renewEmail,
     saveCard: autoRenew,
   });
 

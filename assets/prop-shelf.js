@@ -129,11 +129,11 @@
 
   /* הרשימה חוזרת מה-DB ממוינת מקודמים־קודם, ולכן נכס מקודם ישן היה נכנס
      ל"החדשים ביותר" לפני נכס חדש שלא שולם עליו. כאן היא ממוינת לפי
-     ‎created_at‎ בלבד; ‏Array.sort יציב ב-JS מודרני, כך שרשומות בלי תאריך
+     ‎listed_at‎ בלבד (הפרסום או ההקפצה, המאוחר מביניהם); ‏Array.sort יציב ב-JS מודרני, כך שרשומות בלי תאריך
      שומרות על סדר המקור. */
   function newestFirst(list) {
     return list.slice().sort(function (a, b) {
-      return (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0);
+      return (Date.parse(b.listed_at || b.created_at || '') || 0) - (Date.parse(a.listed_at || a.created_at || '') || 0);
     });
   }
 

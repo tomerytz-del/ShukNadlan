@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { loginEmail } from "../_shared/contact-email.ts";
 import { mfaGate } from "../_shared/mfa-gate.ts";
 import {
   clientFrom,
@@ -75,7 +76,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: account } = await supabase
     .from("professional_accounts")
-    .select("id, active, kind, shelf_enabled, display_name")
+    .select("id, active, kind, shelf_enabled, display_name, card_id")
     .eq("user_id", userData.user.id)
     .maybeSingle();
   if (!account) return json({ error: "no_matching_account" }, 403);
@@ -145,11 +146,20 @@ Deno.serve(async (req: Request) => {
   const notifyUrl = `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/wallet-topup-callback` +
     `?token=${encodeURIComponent(webhookSecret)}`;
 
+  // בלי מייל כניסה (חשבון שנפתח עם וואטסאפ): כתובת החיוב שבכרטיסיית בעל/ת המקצוע
+  let clientEmail = loginEmail(userData.user);
+  if (!clientEmail && account.card_id) {
+    const { data: card, error: cardErr } = await supabase
+      .from("ad_placements").select("contact_email").eq("id", account.card_id).maybeSingle();
+    if (cardErr) console.error("lawyer-lead-checkout: billing email lookup failed", account.id, cardErr.message);
+    clientEmail = card?.contact_email ?? null;
+  }
+
   const form = await createPaymentForm({
     amount: Number(started.amount),
     description: "פרטי פונה, שאלה לעורך דין - שוק נדל\"ן",
     ...clientFrom(body, account.display_name),
-    clientEmail: userData.user.email ?? null,
+    clientEmail,
     successUrl: `${siteBaseUrl}/professional-crm?lead_payment=success&order_id=${orderId}`,
     failureUrl: `${siteBaseUrl}/professional-crm?lead_payment=failure&order_id=${orderId}`,
     notifyUrl,

@@ -133,7 +133,11 @@ function serverRows(page) {
   const ids = (k) => X.sortRows(P, k).map((p) => p.id).join(",");
   check("מומלצים: מקודם, תמונה, חדש", ids("rec") === "promo-bare,mid-photo,old-photo,new-bare,same-day-bare", ids("rec"));
   check("חדש: התאריך, והתמונה שוברת שוויון", ids("new") === "new-bare,mid-photo,same-day-bare,promo-bare,old-photo", ids("new"));
-  /* השאילתה בשרת מחזירה לפי created_at.desc (‏queryParts), ו-render מסדר מחדש */
+  /* הקפצה: הנכס הישן ביותר, שהוקפץ היום, לפני החדשים ממנו. לא לפני מקודם */
+  const bumped = P.map((p) => ({ ...p, listed_at: p.id === "old-photo" ? "2026-04-01" : p.created_at }));
+  const bids = (k) => X.sortRows(bumped, k).map((p) => p.id).join(",");
+  check("הקפצה מעלה נכס ישן, אחרי המקודם", bids("rec").startsWith("promo-bare,old-photo,mid-photo") && bids("new").startsWith("old-photo,new-bare"), bids("rec"));
+  /* השאילתה בשרת מחזירה לפי listed_at.desc (‏queryParts), ו-render מסדר מחדש */
   const S = globalThis.ShukSilo;
   const ssr = S.render(S.pageOf("/afula/דירות-למכירה"), X.sortRows(P, "new").map((p) => ({ ...p, deal_type: "sale", city: "עפולה", price: 1000000, title: p.id })), {});
   const order = [...ssr.matchAll(/property\?id=([\w-]+)/g)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i).join(",");
@@ -178,7 +182,9 @@ function serverRows(page) {
   for (const p of S.pages) if (!S.isCommercial(p) && /[—–]/.test(X.gabHello({ ...X.baseState(p), maxPrice: 1 }, p))) clean = false;
   check("גבריאלה: בלי מקף ארוך בהודעה", clean);
   const html = X.toolbarHtml(page, ROWS, 3, "/");
-  check("גבריאלה בסרגל: data-bot, entry, ובלי wa.me שנבנה ביד", /id="lxGab"[^>]*data-bot="1"[^>]*data-bot-entry="silo_search"/.test(html) && !html.includes("wa.me"));
+  const gab = X.gabHtml();
+  check("גבריאלה מחוץ לסרגל: data-bot, entry, ובלי wa.me שנבנה ביד", /id="lxGab"[^>]*data-bot="1"[^>]*data-bot-entry="silo_search"/.test(gab) && !gab.includes("wa.me") && !html.includes('id="lxGab"'));
+  check("סרגל: כפתור סינון לטלפון", html.includes('data-lx-filter-toggle') && html.includes(">סינון</button>"));
 }
 
 if (failed) {

@@ -1060,16 +1060,17 @@ const isPromoted = p => !!p.is_promoted && (!p.promoted_until || new Date(p.prom
    הנכסים ושורות התוצאות. loadProperties ו-runSearch חייבות למשוך בדיוק את
    אותה רשימה, אחרת תוצאות חיפוש יורדות לברירות מחדל (גרדיאנט במקום תמונה,
    "עפולה והעמק" במקום הכתובת) ברגע שהמשתמש חיפש. */
-/* created_at נטען אף שהמיון מה-DB כבר עושה בו שימוש: הרשימה חוזרת
-   ממוינת מקודמים-קודם, ומדפי הנכסים (‏newestFirst ב-assets/prop-shelf.js)
-   צריכים את התאריך עצמו כדי למיין מחדש לפי סדר ההעלאה, בלי הקידום. */
+/* ‏listed_at הוא המיון: המאוחר מבין created_at וההקפצה האחרונה (שדה מחושב במסד,
+   ‏20280612100000). הוא נטען אף שהמסד כבר ממיין לפיו: הרשימה חוזרת מקודמים-קודם, ומדפי
+   הנכסים (‏newestFirst ב-assets/prop-shelf.js) ממיינים אותה מחדש בלי הקידום.
+   ‏"חדש" ו"היום" נשארים לפי created_at - הקפצה אינה נכס חדש. */
 /* ‏floor, features, video_url ו-tour_3d_url נוספו כדי שאריח הנכס יוכל
    להציג את שורת המאפיינים (חדרים · מ״ר · קומה · חניה), את תגיות הבלעדיות
    והמדיה, ולתת עדיפות בתצוגה לנכסים שיש להם וידאו או סיור. כולן עמודות
    ותיקות שדף הסוכן/ת ודף המשרד כבר שולפים. */
 const PROPERTY_SELECT =
   'id, price, price_unit, price_total, title, rooms, size_sqm, floor, city, city_id, street, address, property_type, deal_type, category, price_includes_vat, mamad_location, ' +
-  'created_at, lat, lng, is_promoted, promoted_until, images, features, video_url, tour_3d_url, has_virtual_tour, neighborhood_id, ' +
+  'created_at, listed_at, lat, lng, is_promoted, promoted_until, images, features, video_url, tour_3d_url, has_virtual_tour, neighborhood_id, ' +
   /* יריד הבתים הפתוחים: שלוש העמודות נשלפות יחד כי התצוגה בודקת את החלון
      ולא את הדגל לבדו (ראו assets/open-house.js). בלעדיהן הפין על המפה,
      התגית על האריח והבאנר שמעל תיבת הנכסים לא היו יודעים על היריד דבר. */
@@ -1164,7 +1165,7 @@ async function loadProperties(){
       .select(PROPERTY_SELECT)
       .eq('status', 'active'), spec)
       .order('is_promoted', { ascending:false })
-      .order('created_at', { ascending:false })
+      .order('listed_at', { ascending:false })
       .limit(PROPERTY_LIMIT);
     /* ‏בשוק שאינו ברירת המחדל, "אין נכסים" היא תשובה אמיתית ולא תקלה: נתוני
        ה-fallback הם נכסי דמו של עפולה, ודף חיפה שמציג אותם משקר. */
@@ -1544,7 +1545,7 @@ async function loadCommercialProperties(){
       .eq('category', 'commercial'), spec)
       // בלי סדר מפורש ה-DB מחזיר שורות בסדר לא מוגדר, ואז גם הבריכה שממנה
       // בוחרים משתנה מטעינה לטעינה. החדשים קודם, כמו בשתי הרצועות האחרות.
-      .order('created_at', { ascending: false })
+      .order('listed_at', { ascending: false })
       .limit(COMMERCIAL_POOL);
     // ‏כמו בטעינה הראשית: בשוק אחר, מלאי מסחרי ריק הוא ריק ולא נכסי דמו של עפולה
     if (!error && Array.isArray(data) && data.length === 0 && marketText(false, () => true)) return [];
@@ -2994,7 +2995,7 @@ async function loadAwayProperties(){
       .select(PROPERTY_SELECT)
       .eq('status', 'active')
       .not('lat', 'is', null).not('lng', 'is', null)
-      .order('created_at', { ascending:false })
+      .order('listed_at', { ascending:false })
       .limit(AWAY_LIMIT);
     if (error) throw error;
     const here = new Set(mapProperties.map(p => p.id));
@@ -5611,7 +5612,7 @@ async function runSearchInner(){
 
     const { data, error } = await query
       .order('is_promoted', { ascending:false })
-      .order('created_at', { ascending:false })
+      .order('listed_at', { ascending:false })
       .limit(PROPERTY_LIMIT);
     if (error && textOr && !streetKeyMissing && isStreetKeyMissing(error)){
       streetKeyMissing = true;
@@ -5833,7 +5834,7 @@ function sortSearchRows(list){
      המחדל מיד אחרי המקודמים; במיון מפורש (מחיר, חדש) רק כשהמפתח שווה */
   const ph = v10On() ? (p => hasPhoto(p) || !!p.video_poster_url ? 1 : 0) : (() => 0);
   if (srSort === 'new'){
-    const t = p => Date.parse(p.created_at) || 0;
+    const t = p => Date.parse(p.listed_at || p.created_at) || 0;
     return list.slice().sort((a, b) => (t(b) - t(a)) || (ph(b) - ph(a)));
   }
   if (srSort === 'price-asc' || srSort === 'price-desc'){
@@ -7946,7 +7947,7 @@ let freeTextFeatures = new Set();
         .eq('status', 'active')
         .ilike('city', '%' + String(place.name).replace(/[%_\\]/g, '') + '%')
         .order('is_promoted', { ascending:false })
-        .order('created_at', { ascending:false })
+        .order('listed_at', { ascending:false })
         .limit(60);
       if (error) throw error;
       return (data || []).map(shapeProperty);

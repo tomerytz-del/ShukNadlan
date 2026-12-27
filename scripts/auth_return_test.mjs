@@ -203,6 +203,41 @@ test('כפתור התראות שורד כניסת Google, ונכנסה מחוב�
   assert.equal(already.replaced.length, 0);
 });
 
+test('נחיתה על //crm שומרת יעד ואינה יוצאת למארח crm', () => {
+  const page = boot(
+    'https://shuknadlan.co.il//crm?goto=accNotifPrefs&focus=lead_wa&wc=a1b2c3d4e5f6&wt=notif_prefs',
+  );
+  page.auth.remember();
+  assert.equal(page.store.get('shuknadlan.auth_return'), '/crm');
+  assert.match(page.store.get('shuknadlan.auth_return_query'), /goto=accNotifPrefs/);
+  assert.match(page.store.get('shuknadlan.auth_return_query'), /focus=lead_wa/);
+  assert.match(page.store.get('shuknadlan.auth_return_query'), /wc=a1b2c3d4e5f6/);
+
+  const back = boot('https://shuknadlan.co.il//crm?code=from-google');
+  back.store.set('shuknadlan.auth_return', '/crm');
+  back.store.set('shuknadlan.auth_return_query', page.store.get('shuknadlan.auth_return_query'));
+  assert.equal(back.auth.restoreQuery(), true);
+  assert.equal(back.params().get('goto'), 'accNotifPrefs');
+  assert.equal(back.params().get('focus'), 'lead_wa');
+  assert.equal(back.params().get('wc'), 'a1b2c3d4e5f6');
+  assert.equal(back.params().get('wt'), 'notif_prefs');
+  assert.equal(back.params().get('code'), 'from-google');
+  assert.equal(new URL(back.href()).origin, 'https://shuknadlan.co.il');
+  assert.equal(new URL(back.href()).pathname, '/crm');
+});
+
+test('נתיב שמור //evil.example עדיין נפסל', () => {
+  const landed = boot('https://shuknadlan.co.il/?code=oauth-code');
+  landed.store.set('shuknadlan.auth_return', '//evil.example');
+  landed.store.set('shuknadlan.auth_return_query', JSON.stringify({
+    q: 'goto=accNotifPrefs', t: Date.now(),
+  }));
+  assert.equal(landed.auth.catchLanding(), true);
+  const url = new URL(landed.replaced[0]);
+  assert.equal(url.origin, 'https://shuknadlan.co.il');
+  assert.equal(url.pathname, '/crm');
+});
+
 test('ערך שהוא כתובת או סקריפט לא נשמר', () => {
   const page = boot('https://shuknadlan.co.il/crm?goto=javascript:alert(1)&tab=%2F%2Fevil.example&lead=' + LEAD);
   page.auth.remember();

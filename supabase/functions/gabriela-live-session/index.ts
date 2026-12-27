@@ -1,8 +1,11 @@
 // שיחה קולית חיה עם גבריאלה: הצד של ה-CRM. docs/gabriela-live-crm-plan.md
 //
 // { action: "status" }                    → { state: on | locked | off } (200 גם כשכבוי: מצב רגיל, לא תקלה)
-// { action: "start" }                     → { call_id, call_token, signed_url, limit_seconds, first_name }
-// { action: "items", call_id }            → { items: [{ id, title, label, url, created_at }] }, החדש ראשון
+// { action: "start", resume? }            → { call_id, call_token, signed_url, limit_seconds, first_name, resumed }
+//                                           ‏resume = call_id של שיחה שנותקה בחצי השעה האחרונה: ממשיכים ממנה
+// { action: "items", call_id }            → { items: [{ id, title, label, url, created_at }], changed: [{ id, list }] }, החדש ראשון
+// { action: "attach", call_id, paths }     → { count }. תמונות שהדפדפן כבר העלה לתיקייה שלו/ה ב-property-images.
+//                                           גם לשיחה שנותקה: בבחירת הקבצים הדף מוסתר, וההמשך לוקח אותן איתו
 // { action: "end", call_id, reason }      → { seconds }
 //
 // מה שנשבר בשקט:
@@ -17,6 +20,7 @@ import { uuidOr } from "../_shared/agent-deep-link.ts";
 import { israelStartIso } from "../_shared/il-time.ts";
 import { newInviteToken } from "../_shared/invite-token.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
+import { changedList } from "../whatsapp-webhook/live-actions.ts";
 import { elevenKey } from "../_shared/tts.ts";
 
 const ELEVEN_AGENT_ID = "agent_7501maffhfc3eazbdrrwa7sbb23x";
@@ -57,6 +61,20 @@ async function signedUrl(): Promise<{ url: string; conversationId: string | null
   }
 }
 
+/** מה שהועלה ולא צורף עובר לשיחה הבאה, מכל השיחות של חצי השעה האחרונה שאחרי הסיום האחרון ביוזמת הסוכן/ת:
+ *  נותקו, נגמר בהן הזמן, או שהחיבור נכשל (ואז הקבצים כבר עברו לשיחה שלא התחילה). */
+// deno-lint-ignore no-explicit-any
+async function carryFiles(service: any, agentId: string, to: string) {
+  const { data } = await service.from("gabriela_live_calls").select("id, end_reason").eq("agent_id", agentId).neq("id", to)
+    .gte("ended_at", new Date(Date.now() - 30 * 60_000).toISOString()).order("ended_at", { ascending: false }).limit(20);
+  const calls: { id: string; end_reason: string | null }[] = data || [];
+  const stop = calls.findIndex((c) => c.end_reason === "user");
+  const from = (stop < 0 ? calls : calls.slice(0, stop)).map((c) => c.id);
+  if (!from.length) return;
+  const { error } = await service.from("gabriela_live_files").update({ call_id: to }).in("call_id", from).eq("agent_id", agentId).is("used_at", null);
+  if (error) console.error("live files carry failed", error.code);
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -78,7 +96,7 @@ Deno.serve(async (req: Request) => {
   const body = await req.json().catch(() => ({}));
   const callId = String(body?.call_id || "");
 
-  if ((body?.action === "end" || body?.action === "items") && !uuidOr(callId)) return json({ error: "invalid_body" }, 400);
+  if (["end", "items", "attach"].includes(body?.action) && !uuidOr(callId)) return json({ error: "invalid_body" }, 400);
 
   // סיום וכרטיסים לפני המתג והמסלול: שיחה פתוחה נסגרת גם אם המתג כבה באמצע
   if (body?.action === "end") {
@@ -86,17 +104,35 @@ Deno.serve(async (req: Request) => {
     // ‏mic=silent: הדפדפן לא קלט שום קול. זה מה שמבדיל בין "לא שמעה" ל"לא ענתה"
     const mic = ["ok", "retry", "silent", "dead"].includes(body.mic) ? body.mic : "-";
     // סוג המיקרופון ומה נקלט בכל ניסיון. לא השם שלו: באוזניות יש בו לפעמים שם של אדם
-    const info = String(body.mic_info || "").replace(/[^a-z0-9=,+ -]/g, "").slice(0, 160);
+    const info = String(body.mic_info || "").replace(/[^a-z0-9=,+ -]/g, "").slice(0, 240);
     console.log(`live call ${callId} end=${reason} mic=${mic} ${info}`);
     const { data, error } = await service.rpc("gabriela_live_end", { p_agent_id: me.id, p_call_id: callId, p_reason: reason });
     return error ? json({ error: "db_error" }, 500) : json({ seconds: data });
   }
   if (body?.action === "items") {
-    const { data, error } = await service.from("gabriela_live_items")
-      .select("*, gabriela_live_calls!inner(agent_id)")
-      .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).order("created_at", { ascending: false }).limit(50);
+    const [{ data, error }, { data: saved }] = await Promise.all([
+      service.from("gabriela_live_items").select("*, gabriela_live_calls!inner(agent_id)")
+        .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).order("created_at", { ascending: false }).limit(50),
+      // מה נשמר בקול, כדי שה-CRM יטען את הרשימה מחדש
+      service.from("gabriela_live_actions").select("id, tool, gabriela_live_calls!inner(agent_id)")
+        .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).eq("result->>ok", "true"),
+    ]);
     if (error) return json({ error: "db_error" }, 500);
-    return json({ items: (data || []).map(({ id, title, label, url, created_at, open_at }) => ({ id, title, label, url, created_at, open_at })) });
+    return json({ changed: (saved || []).map((a) => ({ id: a.id, list: changedList(a.tool) })), items: (data || []).map(({ id, title, label, url, created_at, open_at }) => ({ id, title, label, url, created_at, open_at })) });
+  }
+
+  if (body?.action === "attach") {
+    const own = new RegExp(`^${me.id}/live/[0-9a-f-]{36}\\.jpg$`);
+    const paths = [...new Set(Array.isArray(body.paths) ? body.paths : [])].filter((p) => typeof p === "string" && own.test(p)).slice(0, 20);
+    if (!paths.length) return json({ error: "invalid_body" }, 400);
+    const { data: call } = await service.from("gabriela_live_calls").select("id").eq("id", callId).eq("agent_id", me.id).maybeSingle();
+    if (!call) return json({ error: "not_found" }, 404);
+    const { error } = await service.from("gabriela_live_files").insert(paths.map((path) => ({ call_id: callId, agent_id: me.id, path })));
+    if (error) {
+      console.error("live attach failed", error.code);
+      return json({ error: "db_error" }, 500);
+    }
+    return json({ count: paths.length });
   }
 
   if (body?.action === "status") {
@@ -108,7 +144,10 @@ Deno.serve(async (req: Request) => {
   if (body?.action !== "start") return json({ error: "invalid_body" }, 400);
 
   const { token, token_hash } = await newInviteToken(32);
-  const { data: started, error: startErr } = await service.rpc("gabriela_live_start", { p_agent_id: me.id, p_token_hash: token_hash });
+  const resume = uuidOr(body.resume);
+  const { data: started, error: startErr } = await service.rpc("gabriela_live_start", {
+    p_agent_id: me.id, p_token_hash: token_hash, ...(resume ? { p_resume: resume } : {}),
+  });
   if (startErr || !started) return json({ error: "db_error" }, 500);
   if (started.error) {
     if (started.error === "live_global_cap") {
@@ -123,7 +162,7 @@ Deno.serve(async (req: Request) => {
     return json({ error: started.error }, 429);
   }
 
-  const signed = await signedUrl();
+  const [signed] = await Promise.all([signedUrl(), carryFiles(service, me.id, started.call_id)]);
   if (!signed) {
     await service.rpc("gabriela_live_end", { p_agent_id: me.id, p_call_id: started.call_id, p_reason: "connect_failed" });
     return json({ error: "live_connect_failed" }, 502);
@@ -134,6 +173,7 @@ Deno.serve(async (req: Request) => {
     call_id: started.call_id,
     limit_seconds: started.limit_seconds,
     call_token: token,
+    resumed: started.resumed === true,
     signed_url: signed.url,
     first_name: String(me.display_name || "").trim().split(/\s+/)[0] || "",
   });

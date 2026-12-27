@@ -36,9 +36,10 @@ import { israelStartIso } from "../_shared/il-time.ts";
 import { continueImportDeal, parseDealButtonId, prepareImportJob, type ImportDealOutcome } from "./property-import.ts";
 import { prepareLeadImportJob } from "./lead-import.ts";
 import { geocodeAfula, geocodeInCity } from "./geocode.ts";
-import { choosePhotoTarget, clipTitle, photoContextText, type PhotoCandidate } from "./photo-target.ts";
+import { choosePhotoTarget, clipTitle, photoContextText, photoRowNote, type PhotoCandidate } from "./photo-target.ts";
 import { handleCsmMessage } from "./csm-chat.ts";
 import { runCsmMentorTips, runCsmNotify } from "./csm-notify.ts";
+import { processAndReviewCsmCall } from "../_shared/csm-review.ts";
 import { offerButtonReply, runPropertyOffers } from "./property-offers.ts";
 import { matchFeedbackReply } from "./match-feedback.ts";
 import {
@@ -2253,7 +2254,7 @@ async function flushImageBatch(
   const olderWaiting = since != null && Date.now() - since > PHOTO_ASK_GAP_MS;
 
   const { data: owned } = await supabase.from("properties")
-    .select("id, title, property_type, street, listing_number, updated_at")
+    .select("id, title, property_type, street, listing_number, price, floor, updated_at")
     .eq("agent_id", agentId)
     .in("status", ["active", "unpublished", "sold", "rented"])
     .order("updated_at", { ascending: false })
@@ -2299,9 +2300,9 @@ async function flushImageBatch(
     const body = formatForWhatsapp(
       `📸 ${lead}. לאיזה נכס לצרף? ${PHOTO_ASK_MARK}`);
     const titleMax = choice.ids.length + 2 <= 3 ? 20 : 24;
-    const rows = choice.ids.slice(0, 8).map((id) => {
+    const rows: { id: string; title: string; description?: string }[] = choice.ids.slice(0, 8).map((id) => {
       const c = candidates.find((x) => x.id === id);
-      return { id: `pimg:p:${id}`, title: clipTitle(c?.title || "נכס", titleMax) };
+      return { id: `pimg:p:${id}`, title: clipTitle(c?.title || "נכס", titleMax), description: c ? photoRowNote(c) : "" };
     });
     rows.push({ id: "pimg:n", title: "נכס חדש" });
     rows.push({ id: "pimg:d", title: "לא לשום נכס" });
@@ -2810,7 +2811,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     const { data: staff } = onPublicNumber
       ? { data: null }
       : await supabase.from("csm_staff")
-        .select("id, display_name").eq("phone_e164", from).eq("active", true).maybeSingle();
+        .select("id, user_id, display_name").eq("phone_e164", from).eq("active", true).maybeSingle();
     if (staff) {
       await handleCsmMessage({
         supabase, msg, staff, openaiKey, downloadMedia,
@@ -4201,6 +4202,29 @@ Deno.serve(async (req: Request) => {
         .then((r) => console.log("csm notify", JSON.stringify(r)))
         .catch((err) => console.error("csm notify failed", err)),
     );
+    return new Response(JSON.stringify({ accepted: true }), {
+      status: 202,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  // ‏סיכום מחדש של שיחות הטמעה שנכשלו (‏csm_call_reruns): שיחה אחת בכל קריאה, והתור,
+  // העצירה והסרת ה-job במסד (‏csm_call_rerun_claim). אותו אימות פנימי.
+  if (url.searchParams.get("task") === "csm-calls-rerun") {
+    const auth = authorizeInternalCaller(req);
+    if (!auth.ok) {
+      return new Response(JSON.stringify({ error: auth.error, detail: auth.detail }), {
+        status: auth.status,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    inBackground((async () => {
+      const { data: callId, error } = await supabase.rpc("csm_call_rerun_claim");
+      if (error) throw new Error(error.message);
+      if (!callId) return;
+      const r = await processAndReviewCsmCall(supabase, String(callId));
+      console.log("csm call rerun", callId, r.ok ? "ok" : r.error);
+    })().catch((err) => console.error("csm call rerun failed", err)));
     return new Response(JSON.stringify({ accepted: true }), {
       status: 202,
       headers: { "Content-Type": "application/json" },

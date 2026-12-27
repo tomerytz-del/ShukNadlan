@@ -1,11 +1,13 @@
 // השיחה החיה עם גבריאלה: node --experimental-strip-types scripts/gabriela_live_test.ts
 import { readFileSync } from "node:fs";
-import { liveItems, pickCards, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
+import { actionsNote, asManyAsSaid, filesNote, knownNote, liveItems, openQuestion, pickCards, resumeNote, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
-import { agendaCards, clientCard, OPEN_CARD_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
-import { presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
+import { agendaCards, allClientsCard, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
+import { agentToolMutates } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
+import { alreadyDone, changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_READS, LIVE_WRITES, outboxCards, sameInput, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
+import { boardStatusFields, presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
-import { chunk, cleanForSpeech, fillerReply, recapOf, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
+import { chunk, cleanForSpeech, fillerReply, lastMinute, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
 
 let failed = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -49,22 +51,127 @@ eq("עיצוב ואימוג'י", cleanForSpeech("*דנה* 🏠 [laughs] כהן")
 eq("הוראות המערכת של ElevenLabs אינן נכנסות", splitMessages([
   { role: "system", content: "x" }, { role: "assistant", content: "היי" }, { role: "user", content: "כמה לקוחות" },
   { role: "assistant", content: "שלושה" }, { role: "user", content: "ומי" }, { role: "user", content: "הראשון?" },
-]), { history: [{ role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }], userText: "ומי הראשון?" });
+]), { history: [{ role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }], userText: "ומי הראשון?", turn: 2, asked: false, resuming: false, all: [{ role: "assistant", content: "היי" }, { role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }] });
 eq("שתיקה אינה משפט", splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: "..." }]).userText, "");
-eq("בלי הודעה", splitMessages(null), { history: [], userText: "" });
+eq("בלי הודעה", splitMessages(null), { history: [], userText: "", turn: 0, asked: false, resuming: false, all: [] });
 eq("צורת החלק", JSON.parse(chunk("a", "m", { content: "x" }).slice(6)).choices[0].delta.content, "x");
 
 const src = readFileSync("supabase/functions/gabriela-live-llm/index.ts", "utf8");
 const agent = readFileSync("supabase/functions/whatsapp-webhook/agent.ts", "utf8");
-const tools = src.slice(src.indexOf("LIVE_TOOLS:"), src.indexOf("]);", src.indexOf("LIVE_TOOLS:")));
 const lookup = readFileSync("supabase/functions/whatsapp-webhook/lookup_turn.ts", "utf8");
 const mutating = lookup.slice(lookup.indexOf("const MUTATING_TOOLS"), lookup.indexOf("]);", lookup.indexOf("const MUTATING_TOOLS")));
 eq("נמצאה רשימת כלי הכתיבה", mutating.length > 100, true);
-for (const [, t] of tools.matchAll(/"([a-z_]+)"/g)) {
-  eq(`${t} קיים`, t === OPEN_CARD_TOOL.name || agent.includes(`name: "${t}"`), true);
+for (const t of LIVE_READS) {
+  eq(`${t} קיים`, t === OPEN_CARD_TOOL.name || t === OPEN_FORM_TOOL.name || agent.includes(`name: "${t}"`), true);
   eq(`${t} אינו כלי כתיבה`, mutating.includes(`"${t}"`), false);
 }
+// שמירה בקול: רק ברשימה, ורק אחרי "כן"
+for (const t of LIVE_WRITES) {
+  if (!/^(ask_mentor|request_review)$/.test(t)) eq(`${t} ברשימת הכלים שכותבים`, agentToolMutates(t), true);
+  eq(`${t} קיים`, agent.includes(`name: "${t}"`), true);
+  eq(`${t} אינו רץ ישר`, savesSomething(t, { level: "office", action: "enable" }), true);
+  if (!/^(update_profile|whatsapp_alerts|voice_replies|set_address_gender|ask_mentor|request_review|discard_pending_images)$/.test(t)) eq(`${t} מרענן רשימה`, !!changedList(t), true);
+}
+for (const t of ["create_property_video", "cancel_agreement", "reissue_agreement", "invite_team_member", "manage_images", "login_email_change_request", "phone_change_request"]) {
+  eq(`${t} חסום בקול`, LIVE_WRITES.has(t) || LIVE_READS.includes(t), false);
+}
+for (const t of ["כן", "כן, תשמרי", "אוקיי מעולה", "יאללה", "כן, תקבעי את הפגישה", "או קיי", "אין בעיה, תפרסמי", "כן, תקפיצי", "חיובי.", "כן, כן, כן, אני מאשר.", "כן, תצרפי את התמונות"]) eq(`אישור: ${t}`, isAssent(t), true);
+for (const t of ["לא", "כן, אבל ב-4,200", "כן, רגע", "כן, ותוסיפי גם ממ״ד", "תשני את המחיר", "אה", "מה?", "כן, בחמש ולא בשש", "תבטלי", "כן, תבטלי", "כן, בשלושת אלפים", "כן, בלי לפרסם", "מה לשמור?", "למה לשמור", "מתי תקבעי", "זה", "אני", "כן, אני רוצה גם מחסן", "העליתי 8 תמונות"]) eq(`לא אישור: ${t}`, isAssent(t), false);
+const ask = (q: string, u: string) => splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: "נכס" }, { role: "assistant", content: q }, { role: "user", content: u }]);
+eq("שאלה שנקטעה לא נשמעה", [ask("לשמור?", "כן").asked, ask("לשמור דירת...", "כן").asked, ask("לשמור?", "כן").turn], [true, false, 2]);
+eq("רגע לפני התשובה אינו תשובה נוספת", splitMessages([{ role: "user", content: "נכס" }, { role: "assistant", content: "רגע..." }, { role: "assistant", content: "לשמור?" }, { role: "user", content: "כן" }]).turn, 1);
+eq("רק מה שנשאל לפני רגע מחכה", [2, 3].map((n) => actionsNote([{ tool: "create_client", input: { full_name: "דנה" }, status: "pending", turn: 1, claimed_turn: null, result: null }], n).includes("דנה")), [true, false]);
+eq("שלושה משפטים כשמחכים לאישור", (() => {
+  const l = new SpokenLimit();
+  l.allow(3);
+  return [1, 2, 3, 4].map(() => l.take("משפט.", 1));
+})(), [true, true, true, false]);
+eq("קישור הופך לכרטיס, וכפתור תשובה לא", outboxCards([{ kind: "cta", body: "x", label: "📤 שליחה לזמיר", url: "https://a/w/1" }, { kind: "buttons", body: "x", buttons: [] }]).length, 1);
+eq("כרטיס רק למה שנשמר", [savedCards({ ok: true, client_id: "c", full_name: "דנה" }, "https://s")[0]?.url, savedCards({ ok: false, client_id: "c", full_name: "דנה" }, "").length], ["https://s/crm?goto=accClients&client=c", 0]);
+eq("תבטלי הוא אישור רק לביטול", isAssent("כן, תבטלי", true), true);
+eq("מה נחשב ביטול", [isCancel("set_property_status", { status: "active" }), isCancel("set_property_status", { status: "archived" }), isCancel("agenda_update", { action: "reschedule" }), isCancel("cancel_showing", {})], [false, true, false, true]);
+eq("ביטול סיור מודיע למי שתיאם, אלא אם ביקשו שלא", [{}, { notify_targets: false }].map((i) => confirmedInput("cancel_showing", i).notify_targets), [true, false]);
+const note = (o: object) => actionsNote([{ tool: "create_client", input: {}, status: "done", turn: 1, claimed_turn: 2, result: { ok: true }, ...o }], 3);
+eq("כישלון אינו בוצע", [note({}).includes("כבר בוצע"), note({ result: { ok: false } }).includes("כבר בוצע"), note({ result: { ok: false } }).includes("נכשל (")], [true, false, true]);
+eq("תיקון שהגיע אחרי הכן", note({ claimed_turn: 3 }).includes("לפני שהמשפט נגמר"), true);
+eq("הטופס נפתח על השכרה", formCard("property", "", "rent")!.url.endsWith("&deal=rent"), true);
+eq("סוג עסקה רק לנכס", formCard("client", "", "rent")!.url.includes("deal"), false);
+
+// 24.12.2026: ביקשו שלוש מודעות מיד2, ועלו 16 כרטיסים
+{
+  const mk = (n: number, label: string, base: number) => Array.from({ length: n }, (_, i) => ({ title: `דירה · ${(base + i * 10).toLocaleString("en-US")} ₪`, label, url: `https://s/${label}${i}` }));
+  const all = [...mk(11, "לדף הנכס", 4000), ...mk(5, "פתיחה ביד2", 3980)];
+  const show = (u: string, a: string) => asManyAsSaid(all, u, a).map((i) => i.label);
+  eq("שלוש מודעות", show("תמצאי שלוש מודעות", "מצאתי שלוש מודעות. הראשונה ב-3,990."), ["פתיחה ביד2", "פתיחה ביד2", "פתיחה ביד2"]);
+  eq("חמש התאמות", show("יש דירה במאגר?", "יש חמש התאמות מלאות. למשל ב-4,100.").length, 5);
+  const mixed = [...mk(2, "לכרטיס", 4000), ...mk(3, "לדף הנכס", 5000)];
+  eq("חמש משני סוגים", asManyAsSaid(mixed, "מה יש", "יש חמש התאמות, למשל ב-4,000.").length, 5);
+  eq("בלי מספר אין חיתוך", show("מה יש", "יש כמה.").length, 16);
+  eq("4 חדרים אינו מספר תוצאות", show("דירת 4 חדרים", "יש כמה.").length, 16);
+}
+const ID = "11111111-1111-4111-8111-111111111111";
+eq("הלקוח שכבר נמצא", knownNote([{ title: "אבירם · לקוח/ה", label: "", url: `https://s/crm?goto=accClients&client=${ID}` }, { title: "x", label: "", url: "https://yad2" }]).includes(`אבירם · לקוח/ה | client_id=${ID}`), true);
+
+// 24.12.2026: לקוח אחד נשמר רק בניסיון החמישי. הבדיקה לפני "לשמור?" רצה בלי אישור, ולכן אסור שתכתוב
+for (const t of CHECKED_BEFORE_YES) {
+  const fn = agent.match(new RegExp(`case "${t}": return await (\\w+)`))![1];
+  const at = agent.indexOf(`async function ${fn}(`);
+  const body = agent.slice(at, agent.indexOf("\n}\n", at));
+  const stop = body.indexOf("if (ctx.dryRun) return { ok: true");
+  const write = body.search(/\.(insert|update|upsert|delete)\(|takeImagesForNewProperty|agent_showcase_add_properties|clientFollowupPlan\(|property_images_append|runExternalUpload\(/);
+  eq(`${t} עוצר לפני הכתיבה הראשונה`, [LIVE_WRITES.has(t), stop > 0 && stop < write], [true, true]);
+}
+eq("נשארה דקה, פעם אחת", [lastMinute(90_000, []), lastMinute(60_000, []), lastMinute(20_000, []), lastMinute(-1, []), lastMinute(50_000, [{ role: "assistant", content: "נשארה לנו בערך דקה. לשמור?" }])],
+  ["", "נשארה לנו בערך דקה. ", "עוד רגע נגמר לנו הזמן. ", "", ""]);
+const back = splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: RESUME_TEXT }, { role: "user", content: "כן" }]);
+eq("דיברו לפני שהיא סיכמה", [back.userText, back.resuming], ["כן", true]);
+eq("הסימן לא נשאר בהיסטוריה", splitMessages([{ role: "user", content: RESUME_TEXT }, { role: "assistant", content: "עצרנו בדנה" }, { role: "user", content: "כן" }]).history.length, 1);
+const cut = { actions: [
+  { tool: "create_client", input: { full_name: "דנה" }, status: "pending", turn: 1, claimed_turn: null, result: null },
+  { tool: "agenda_add", input: {}, status: "done", turn: 1, claimed_turn: 2, result: { ok: true, title: "פגישה" } },
+] };
+eq("מה שחיכה לאישור חוזר כשאלה, ורק במשפט הראשון", [true, false].map((f) => resumeNote(cut, f)).map((n) => [n.includes("דנה"), n.includes("לקרוא עכשיו"), n.includes("פגישה")]), [[true, true, true], [false, false, true]]);
+// 26.12.2026: אחרי ניתוק היו חמש שניות של שקט עד שהמודל חזר לשאלה שכבר נשאלה
+const cutAt = (content: string, extra = {}, actions: unknown[] = []) =>
+  // deno-lint-ignore no-explicit-any
+  openQuestion({ messages: [{ role: "user", content: "תוסיפי את דנה" }, { role: "assistant", content, ...extra }], actions } as any);
+const wait1 = [cut.actions[0]];
+eq("ממשיכים בשאלה שנקטעה, ובלי לחזור על מה שכבר לא נכון", [
+  cutAt("לשמור את דנה?", { staged: true }, wait1)?.text, cutAt("נשארה לנו בערך דקה. לאיזה נכס?")?.text, cutAt("ממשיכים. לאיזה נכס?")?.text,
+], ["ממשיכים. לשמור את דנה?", "ממשיכים. לאיזה נכס?", "ממשיכים. לאיזה נכס?"]);
+eq("מה שמחכה חוזר עם השאלה עליו", cutAt("לשמור את דנה?", { staged: true }, cut.actions)?.pending.map((a) => a.tool), ["create_client"]);
+eq("שאלה על דבר אחר, פעולה באמצע, בלי שאלה, או שכבר ענו: המודל", [
+  cutAt("ובאיזו עיר?", {}, wait1), cutAt("לשמור?", { staged: true }), cutAt("לשמור?", {}, [{ ...wait1[0], status: "running" }]), cutAt("שמרתי את דנה."),
+  openQuestion({ messages: [{ role: "assistant", content: "לשמור?" }, { role: "user", content: "כן" }] }), openQuestion({}),
+  cutAt("לקבוע ל-14:20?", { staged: true }, [{ ...wait1[0], tool: "agenda_add", input: { in_minutes: 20 } }]),
+], [null, null, null, null, null, null, null]);
+eq("המשך שיחה: אותו משפט בדפדפן ובשרת", readFileSync("assets/crm-live.js", "utf8").includes(`RESUME_TEXT = '${RESUME_TEXT}'`), true);
+
+// 24.12.2026: ארבע מחמש בקשות היו להוסיף משהו, ובכולן היא סירבה
+const crmJs = readFileSync("assets/crm.js", "utf8");
+const goto_ = crmJs.slice(crmJs.indexOf("function handleGotoParam("), crmJs.indexOf("function openBlankForm("));
+// deno-lint-ignore no-explicit-any
+for (const f of (OPEN_FORM_TOOL.input_schema.properties as any).form.enum as string[]) {
+  const q = new URL(formCard(f, "https://shuknadlan.co.il")!.url).searchParams;
+  eq(`הטופס ${f} מטופל ב-CRM`, goto_.split("\n").some((l) => l.includes(`raw === '${q.get("goto")}'`) && l.includes(`focus === '${q.get("focus")}'`) && l.includes("openBlankForm(")), true);
+}
+eq("טופס שאינו ברשימה", [formCard("x", ""), formCard("constructor", "")], [null, null]);
 eq("הטוקן לפני הכול", src.indexOf("timingSafeEqual(await") < src.indexOf("req.json()"), true);
+
+// 25.12.2026: "תחפשי לו התאמות" קיבל שוב את שאלת התקציב שכבר נשמר
+{
+  const saved = (max: number, tool = "update_client") => ({ tool, input: { client_id: "c", max_price: max }, status: "done", result: { ok: true } });
+  const upd = (max: number) => ({ max_price: max, client_id: "c", description: "" });
+  eq("כבר נשמר, ורק מול הפעם האחרונה", [
+    alreadyDone([saved(5000)], "update_client", upd(5000)), alreadyDone([saved(5000)], "update_client", upd(6000)),
+    alreadyDone([saved(5000), saved(6000)], "update_client", upd(5000)), alreadyDone([{ ...saved(5000), result: { ok: false } }], "update_client", upd(5000)),
+    alreadyDone([{ ...saved(5000), input: { ...upd(5000), description: "א" } }], "update_client", { ...upd(5000), description: "ב" }),
+    alreadyDone([saved(5000, "agenda_add")], "agenda_add", upd(5000)),
+    alreadyDone([saved(5000, "attach_images")], "attach_images", upd(5000)),
+  ], [true, false, false, false, false, false, false]);
+  eq("אותה פעולה גם בניסוח אחר של התיאור", [sameInput({ price: 50, description: "שלושה חדרים" }, { description: "מחולק לשלושה", price: 50 }), sameInput({ price: 50 }, { price: 60 })], [true, false]);
+}
+eq("קבצים שהועלו", [filesNote(0, []), filesNote(8, []).includes("8 תמונות"), filesNote(1, []).includes("תמונה אחת"), filesNote(0, [{ id: "u1" }]).includes("u1")], ["", true, true, true]);
 
 // מה שמוצג במסך
 const SITE = "https://shuknadlan.co.il";
@@ -108,6 +215,9 @@ for (const f of ["toolListClients", "toolClientMatches", "toolPropertyMatches", 
   const at = agent.indexOf(`async function ${f}(`);
   eq(`${f} כותב למסך`, at > 0 && agent.slice(at, agent.indexOf("\nasync function ", at + 9)).includes("ctx.screen?.push("), true);
 }
+eq("כל הלקוחות: כרטיס שנפתח ב-CRM", ["כל הלקוחות", "הלקוחות"].map((q) => pickCards(liveItems([allClientsCard(SITE)]), q).map((i) => i.url)[0]), [SITE + "/crm?goto=accClients&focus=all", SITE + "/crm?goto=accClients&focus=all"]);
+eq("הכרטיס פותח את כולם, בלי הסינון של קודם", crmJs.includes("focus === 'all' && !clientId) openAllClients()"), true);
+eq("אין נתונים מהלוחות: נאמר רק כשביקשו אותם", [/ביקשו במפורש.*אין לנו כרגע נתונים.*לא ביקשו/.test(String(boardStatusFields("unavailable").board_note)), /unavailable[^+]*(?:לא מזכירים|אל תזכירי)/.test(agent)], [true, false]);
 eq("בלי סוכן/ת ברירת מחדל", src.includes("GABRIELA_LIVE_TEST_AGENT"), false);
 
 // היומן: 47 באיחור ופגישה אחת היום. עד 23.12.2026 הפגישה של היום נחתכה
@@ -130,13 +240,25 @@ eq("המסך רק בשיחה החיה, ומה שבו אינו נשלח בווא�
 const search = agent.slice(agent.indexOf("async function toolSearchProperties("), agent.indexOf("async function logAgentSearchMiss("));
 eq("חיפוש שרק סופר נכסים בלי המאפיין אינו מציג אותם", search.indexOf("ctx.screen?.push(") > search.indexOf("without_required"), true);
 
-// מה שעובר לוואטסאפ: עד שלושה חילופי דברים, מתחיל בסוכן/ת, עם סימון
-const recap = recapOf(Array.from({ length: 9 }, (_, i) => ({ role: i % 2 ? "user" : "assistant", content: `m${i}` })));
-eq("סיכום לוואטסאפ", [recap[0].role, recap[0].content, recap.length], ["user", "[בשיחה קולית ב-CRM] m3", 6]);
+// הסיכום לוואטסאפ: כל השיחה, הסוף מלא והתחלה קצרה, מתחיל בסוכן/ת ובלי משפט ההמשך
+const recap = recapOf([{ role: "assistant", content: "היי" }, { role: "user", content: RESUME_TEXT }, ...Array.from({ length: 20 }, (_, i) => ({ role: i % 2 ? "assistant" as const : "user" as const, content: `m${i} ` + "א".repeat(700) }))]);
+eq("סיכום לוואטסאפ", [recap[0].role, recap[0].content.startsWith("m0 "), recap[0].content.length, recap[1].content.length, recap.at(-1)!.content.length, recap.length], ["user", true, 203, 103, 603, 20]);
+const whole = splitMessages(Array.from({ length: 51 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `m${i}` })));
+eq("הסיכום מכל השיחה ולא מהחלון של המודל", [recapOf(whole.all)[0].content, whole.history.length <= 20], ["m0", true]);
+const longCall = recapOf(Array.from({ length: 120 }, (_, i) => ({ role: i % 2 ? "assistant" as const : "user" as const, content: "ב".repeat(300) })));
+eq("שיחה ארוכה נשארת בתקציב", [longCall[0].role, longCall.reduce((n, m) => n + m.content.length, 0) <= 6000, longCall.length > 20], ["user", true, true]);
+
+// שם עמודה שגוי אינו שגיאת טיפוס, והשאילתה נכשלת בשקט: פעולה שנזרקה נשארת ומחכה ל"כן"
+{
+  const llm = readFileSync("supabase/functions/gabriela-live-llm/index.ts", "utf8");
+  const cols = new Set("id call_id turn asked_at tool input status claimed_turn result created_at heard".split(" "));
+  const used = [...llm.matchAll(/from\("gabriela_live_actions"\)([\s\S]*?);/g)].flatMap((q) => [...q[1].matchAll(/\.(?:eq|neq|in|is|lt|gt|gte|lte|order)\("(\w+)"/g)].map((m) => m[1]));
+  eq("עמודות של gabriela_live_actions", [used.length > 5, used.filter((c) => !cols.has(c))], [true, []]);
+}
 
 // הסדר בפתיחה: זיהוי, מתג, מסלול, תקרה, ורק אז ElevenLabs
 const session = readFileSync("supabase/functions/gabriela-live-session/index.ts", "utf8");
-const order = ["auth.getUser()", "if (!liveOn(", "if (!paidSubscriptionOk(", 'rpc("gabriela_live_start"', "await signedUrl()"].map((x) => session.indexOf(x));
+const order = ["auth.getUser()", "if (!liveOn(", "if (!paidSubscriptionOk(", 'rpc("gabriela_live_start"', "[signedUrl(), "].map((x) => session.indexOf(x));
 eq("סדר הגייטים", order.every((n, i) => n > 0 && (!i || n > order[i - 1])), true);
 
 // הגרסה של ה-SDK ושל ה-worklets

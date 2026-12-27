@@ -96,7 +96,7 @@ const COACH_CTA = {
   open_lead:             { label:'פתיחת הליד',        acc:'accLeads',       run: a => { gotoSection('accLeads'); openLeadFromParam(a.cta.ref); } },
   open_leads_unanswered: { label:'לרשימת הלידים',     acc:'accLeads',       run: () => gotoSection('accLeads') },
   open_property:         { label:'פתיחת הנכס',        acc:'accProperties',  run: a => { gotoSection('accProperties'); openPropertyFromParam(a.cta.ref); } },
-  promote_property:      { label:'קידום הנכס',        acc:'accProperties',  run: a => { gotoSection('accProperties'); openPropertyFromParam(a.cta.ref); } },
+  promote_property:      { label:'הקפצה וקידום',       acc:'accProperties',  run: a => { gotoSection('accProperties'); openPropertyFromParam(a.cta.ref); } },
   open_agreement:        { label:'פתיחת ההסכם',       acc:'accAgreements',  run: a => { gotoSection('accAgreements'); openAgreementFromParam(a.cta.ref); } },
   new_agreement:         { label:'החתמת לקוח/ה',      acc:'accAgreements',  run: () => openAgreementWizard() },
   open_agenda:           { label:'ליומן',             acc:'accAgenda',      run: a => a.cta.ref ? agendaFocus(a.cta.ref) : gotoSection('accAgenda') },
@@ -1290,6 +1290,6 @@ document.addEventListener('click', e => {
   if (!a || typeof handleGotoParam !== 'function') return;
   e.preventDefault();
   if (typeof closeNavLayers === 'function') closeNavLayers();
-  history.replaceState(history.state, '', location.pathname + '?' + a.dataset.crmGo + location.hash);
+  history.replaceState(history.state, '', (typeof crmSafePath === 'function' ? crmSafePath() : location.pathname) + '?' + a.dataset.crmGo + location.hash);
   handleGotoParam();
 });

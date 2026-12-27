@@ -22,6 +22,36 @@
       .replace(/'/g, "&#39;");
   }
 
+  /* ‏`[טקסט](/נתיב)` הופך לקישור פנימי. נתיב שמתחיל ב-`/` בלבד, לא `//`
+     ולא סכמה. כל השאר נשאר טקסט מוברח. ‏JSON-LD מקבל את הטקסט הגלוי,
+     בלי סוגריים ובלי תגיות. */
+  function internalHref(href) {
+    var h = String(href || "").trim();
+    if (h.charAt(0) !== "/" || h.charAt(1) === "/" || h.charAt(1) === "\\") return "";
+    if (/[\s<>"'`\\\u0000-\u001F\u007F]/.test(h)) return "";
+    return h;
+  }
+  function internalHtml(text) {
+    var src = String(text || "");
+    var re = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+    var out = "";
+    var last = 0;
+    var m;
+    while ((m = re.exec(src)) !== null) {
+      var href = internalHref(m[2]);
+      if (!href) continue;
+      out += escapeHtml(src.slice(last, m.index));
+      out += '<a href="' + escapeHtml(href) + '">' + escapeHtml(m[1]) + "</a>";
+      last = m.index + m[0].length;
+    }
+    return out + escapeHtml(src.slice(last));
+  }
+  function plainInternal(text) {
+    return String(text || "").replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, function (all, label, href) {
+      return internalHref(href) ? label : all;
+    });
+  }
+
   var IMG_HOST = "https://obookujgolazrwycsiyn.supabase.co/storage/v1/object/public/";
   var SITE_NAME = "שוק נדל״ן";
   var WEEK_MS = 7 * 24 * 3600 * 1000;
@@ -74,9 +104,9 @@
           what: "דירות 4 חדרים",
           hero: "דירות-3-חדרים",
           h1: "דירות 4 חדרים למכירה בעפולה",
-          benefit: "ממשרדי התיווך ויועצי הנדל״ן באזור.",
-          description: "דירות 4 חדרים למכירה בעפולה ממשרדי התיווך ויועצי הנדל״ן באזור: מחיר, גודל, קומה ותמונות, ופנייה ישירה למשווק.",
-          intro: "דירות 4 חדרים למכירה בעפולה ממשרדי התיווך ויועצי הנדל״ן באזור. בכל מודעה מופיעים המחיר, הגודל, הקומה והתמונות, ואפשר לפנות ישירות למשווק.",
+          benefit: "מיועצי הנדל״ן ומשרדים באזור.",
+          description: "דירות 4 חדרים למכירה בעפולה מיועצי הנדל״ן ומשרדים באזור: מחיר, גודל, קומה ותמונות, ופנייה ישירה למשווק.",
+          intro: "דירות 4 חדרים למכירה בעפולה מיועצי הנדל״ן ומשרדים באזור. בכל מודעה מופיעים המחיר, הגודל, הקומה והתמונות, ואפשר לפנות ישירות למשווק.",
           property_type: null,
           /* 4 ו-4.5, כמו סינון הבית. לא 5. */
           rooms: 4,
@@ -92,9 +122,9 @@
           what: "דירות 5 חדרים ומעלה",
           hero: "דירות-3-חדרים",
           h1: "דירות 5 חדרים ומעלה למכירה בעפולה",
-          benefit: "ממשרדי התיווך ויועצי הנדל״ן באזור.",
-          description: "דירות 5 חדרים ומעלה למכירה בעפולה ממשרדי התיווך ויועצי הנדל״ן באזור: מחיר, גודל, קומה ותמונות, ופנייה ישירה למשווק.",
-          intro: "דירות 5 חדרים ומעלה למכירה בעפולה ממשרדי התיווך ויועצי הנדל״ן באזור. בכל מודעה מופיעים המחיר, הגודל, הקומה והתמונות, ואפשר לפנות ישירות למשווק.",
+          benefit: "מיועצי הנדל״ן ומשרדים באזור.",
+          description: "דירות 5 חדרים ומעלה למכירה בעפולה מיועצי הנדל״ן ומשרדים באזור: מחיר, גודל, קומה ותמונות, ופנייה ישירה למשווק.",
+          intro: "דירות 5 חדרים ומעלה למכירה בעפולה מיועצי הנדל״ן ומשרדים באזור. בכל מודעה מופיעים המחיר, הגודל, הקומה והתמונות, ואפשר לפנות ישירות למשווק.",
           property_type: null,
           /* 5 ומעלה, כמו צ'יפ 5 חד׳ ובורר החדרים. */
           rooms: 5,
@@ -112,7 +142,7 @@
           label: "נדל״ן מסחרי בעפולה",
           benefit: "משרדים, חנויות, מחסנים וקליניקות · השכרה ומכירה",
           description: "משרדים, חנויות, מחסנים ושטחי מסחר למכירה ולהשכרה בעפולה. מחפשים משרד או חנות להשכרה? כל המודעות הפעילות במקום אחד.",
-          intro: "מודעות נדל״ן מסחרי בעפולה ממשרדי התיווך באזור: משרדים, חנויות ושטחי מסחר, ולפי המלאי גם מחסנים ומגרשים. בכל מודעה מופיעים המחיר, הגודל והתמונות.",
+          intro: "מודעות נדל״ן מסחרי בעפולה מיועצי הנדל״ן ומשרדים באזור: משרדים, חנויות ושטחי מסחר, ולפי המלאי גם מחסנים ומגרשים. בכל מודעה מופיעים המחיר, הגודל והתמונות.",
           property_type: null,
           category: "commercial",
           anyDeal: true,
@@ -124,10 +154,10 @@
              נכתבת מחדש ב-withStock לפי הסוגים שבמלאי. */
           faqs: [
             ["אילו נכסים כלולים בעמוד?", "העמוד מציג את מודעות הנדל״ן המסחרי הפעילות בעפולה."],
-            ["מי מפרסם את הנכסים?", "משרדי תיווך שמפרסמים באתר. בדף של כל נכס מופיעים שם המשרד ופרטי הקשר שלו."],
+            ["מי מפרסם את הנכסים?", "יועצי נדל״ן ומשרדים שמפרסמים באתר. בדף של כל נכס מופיעים שם המשרד ופרטי הקשר שלו."],
             ["מה עושים אם אין כרגע מודעות?", "אפשר להשאיר התראה ולקבל עדכון כשעולה נכס שמתאים."],
             ["איפה מוצאים משרד להשכרה בעפולה?", "בעמוד הזה, ברשימת המודעות. בוחרים השכרה ואז משרד, ומצמצמים לפי שטח, מחיר ושכונה. אזור התעשייה ומרכז העיר הם בין האזורים שבהם מפורסמים משרדים."],
-            ["יש חנויות או שטח מסחרי להשכרה?", "חנויות ושטחי מסחר מופיעים בעמוד כשמשרדי התיווך מפרסמים אותם, להשכרה ולמכירה. בוחרים חנות בשורת הסוגים. אם אין כרגע מה שמתאים, אפשר להשאיר התראה."],
+            ["יש חנויות או שטח מסחרי להשכרה?", "חנויות ושטחי מסחר מופיעים בעמוד כשיועצי נדל״ן ומשרדים מפרסמים אותם, להשכרה ולמכירה. בוחרים חנות בשורת הסוגים. אם אין כרגע מה שמתאים, אפשר להשאיר התראה."],
             ["מה לגבי מחסן או מבנה תעשייה?", "מחסנים ומבני תעשייה מופיעים לפי המודעות הפעילות באותו יום, ואין התחייבות למלאי. אפשר להשאיר התראה ולקבל עדכון כשעולה נכס כזה."],
             ["אפשר גם לקנות?", "העמוד מציג גם נכסים מסחריים למכירה כשמפורסמות מודעות כאלה. מעבירים את המתג מהשכרה למכירה."],
             ["מחפשים ביקנעם, במגדל העמק או בעמק?", "העמוד הזה מתמקד בעפולה. אפשר להשאיר התראה ולציין את האזור שמעניין, ונעדכן כשעולה נכס מתאים. אין התחייבות למלאי ביישובים אחרים."],
@@ -143,7 +173,7 @@
           description: "דירות למכירה בעפולה מיועצי הנדל״ן והמשרדים בעיר, עם מחיר, גודל ומיקום, מעבר לפי שכונה ופנייה ישירה דרך האתר.",
           intro: "דירות למכירה בעפולה מיועצי הנדל״ן והמשרדים בעיר. בכל מודעה מופיעים המחיר, הגודל והתמונות.",
           /* התשובה הראשונה רק כאן. השאר זהות ל-faqs() המשותף, כי הוא אומר
-             "משרדי התיווך" ומשמש את שאר דפי הנחיתה. */
+             "יועצי נדל״ן ומשרדים" ומשמש את שאר דפי הנחיתה. */
           faqs: [
             ["מאיפה המודעות בעמוד הזה?", "אלה נכסים למכירה בעפולה שיועצי נדל״ן ומשרדים מפרסמים באתר."],
             ["איפה רואים את המחיר ואת כל הפרטים?", "בדף של כל נכס מופיעים המחיר שפורסם והמפרט המלא. אם אין מחיר במודעה, אפשר לפנות דרך האתר ולשאול."],
@@ -286,7 +316,7 @@
         what: "דירות",
         hero: "דירות-3-חדרים",
         h1: "דירות למכירה בנוף הגליל",
-        benefit: "דירות ודירות גן למכירה בנוף הגליל, ממשרדי התיווך שמפרסמים באתר.",
+        benefit: "דירות ודירות גן למכירה בנוף הגליל, מיועצי הנדל״ן ומשרדים שמפרסמים באתר.",
         description: "דירות ודירות גן למכירה בנוף הגליל, עם מחיר וגודל. ב-12 החודשים האחרונים דווחו 1,020 עסקאות בעיר.",
         intro: "בעמוד הזה מרוכזות דירות למכירה בנוף הגליל, כולל דירות גן. בכל מודעה מופיעים המחיר, הגודל והתמונות כפי שפורסמו. ב-12 החודשים האחרונים דווחו 1,020 עסקאות בעיר.",
         property_type: null,
@@ -294,7 +324,7 @@
         rooms: null,
         faqs: [
           ["אילו נכסים כלולים בעמוד?", "דירות ודירות גן למכירה בנוף הגליל. בתים פרטיים ומגרשים אינם בעמוד הזה."],
-          ["מי מפרסם את הנכסים?", "משרדי תיווך שמפרסמים באתר. בדף של כל נכס מופיעים שם המשרד ופרטי הקשר שלו."],
+          ["מי מפרסם את הנכסים?", "יועצי נדל״ן ומשרדים שמפרסמים באתר. בדף של כל נכס מופיעים שם המשרד ופרטי הקשר שלו."],
           ["כמה עסקאות דווחו בעיר?", "ב-12 החודשים האחרונים דווחו 1,020 עסקאות בנוף הגליל, מתוך דיווחי רשות המסים."],
           ["איפה רואים מחירי עסקאות?", "בעמוד העסקאות של נוף הגליל, מתוך דיווחי רשות המסים. ביישוב עם פחות מ-5 עסקאות בשנה האחרונה האתר אינו מציג מחיר חציוני."],
           ["מה עושים אם אין כרגע דירה שמתאימה?", "אפשר להשאיר התראה ולקבל עדכון כשעולה נכס מתאים בנוף הגליל."],
@@ -312,7 +342,7 @@
         what: "דירות",
         hero: "דירות-3-חדרים",
         h1: "דירות למכירה במגדל העמק",
-        benefit: "דירות למכירה במגדל העמק, ממשרדי התיווך שמפרסמים באתר.",
+        benefit: "דירות למכירה במגדל העמק, מיועצי הנדל״ן ומשרדים שמפרסמים באתר.",
         description: "דירות למכירה במגדל העמק, עם מחיר וגודל. ב-12 החודשים האחרונים דווחו 562 עסקאות בעיר.",
         intro: "בעמוד הזה מרוכזות דירות למכירה במגדל העמק. בכל מודעה מופיעים המחיר, הגודל והתמונות כפי שפורסמו. ב-12 החודשים האחרונים דווחו 562 עסקאות בעיר.",
         property_type: null,
@@ -320,7 +350,7 @@
         rooms: null,
         faqs: [
           ["אילו נכסים כלולים בעמוד?", "דירות ודירות גן למכירה במגדל העמק. בתים פרטיים ומגרשים אינם בעמוד הזה."],
-          ["מי מפרסם את הנכסים?", "משרדי תיווך שמפרסמים באתר. בדף של כל נכס מופיעים שם המשרד ופרטי הקשר שלו."],
+          ["מי מפרסם את הנכסים?", "יועצי נדל״ן ומשרדים שמפרסמים באתר. בדף של כל נכס מופיעים שם המשרד ופרטי הקשר שלו."],
           ["כמה עסקאות דווחו בעיר?", "ב-12 החודשים האחרונים דווחו 562 עסקאות במגדל העמק, מתוך דיווחי רשות המסים."],
           ["איפה רואים מחירי עסקאות?", "בעמוד העסקאות של מגדל העמק, מתוך דיווחי רשות המסים. ביישוב עם פחות מ-5 עסקאות בשנה האחרונה האתר אינו מציג מחיר חציוני."],
           ["מה עושים אם אין כרגע דירה שמתאימה?", "אפשר להשאיר התראה ולקבל עדכון כשעולה נכס מתאים במגדל העמק."],
@@ -343,7 +373,7 @@
         what: "דירות",
         hero: "דירות-3-חדרים",
         h1: "דירות למכירה בטבריה",
-        benefit: "דירות ודירות גן למכירה בטבריה, ממשרדי התיווך שמפרסמים באתר.",
+        benefit: "דירות ודירות גן למכירה בטבריה, מיועצי הנדל״ן ומשרדים שמפרסמים באתר.",
         description: "דירות ודירות גן למכירה בטבריה, עם מחיר וגודל. ב-12 החודשים האחרונים דווחו 702 עסקאות בעיר.",
         intro: "בעמוד הזה מרוכזות דירות למכירה בטבריה, כולל דירות גן. בכל מודעה מופיעים המחיר, הגודל והתמונות כפי שפורסמו. ב-12 החודשים האחרונים דווחו 702 עסקאות בעיר.",
         property_type: null,
@@ -351,7 +381,7 @@
         rooms: null,
         faqs: [
           ["אילו נכסים כלולים בעמוד?", "דירות ודירות גן למכירה בטבריה. בתים פרטיים ומגרשים אינם בעמוד הזה."],
-          ["מי מפרסם את הנכסים?", "משרדי תיווך שמפרסמים באתר. בדף של כל נכס מופיעים שם המשרד ופרטי הקשר שלו."],
+          ["מי מפרסם את הנכסים?", "יועצי נדל״ן ומשרדים שמפרסמים באתר. בדף של כל נכס מופיעים שם המשרד ופרטי הקשר שלו."],
           ["כמה עסקאות דווחו בעיר?", "ב-12 החודשים האחרונים דווחו 702 עסקאות בטבריה, מתוך דיווחי רשות המסים."],
           ["איפה רואים מחירי עסקאות?", "בעמוד העסקאות של טבריה, מתוך דיווחי רשות המסים. ביישוב עם פחות מ-5 עסקאות בשנה האחרונה האתר אינו מציג מחיר חציוני."],
           ["מה עושים אם אין כרגע דירה שמתאימה?", "אפשר להשאיר התראה ולקבל עדכון כשעולה נכס מתאים בטבריה."],
@@ -368,8 +398,8 @@
       noBrokers: true,
       dealsPath: "/deals",
       dealsLabel: "עסקאות לפי יישוב",
-      trustTitle: "משרדי תיווך מעפולה והעמק",
-      trustNote: "המודעות מתפרסמות על ידי משרדי תיווך שפועלים בעפולה ובעמק.",
+      trustTitle: "יועצי נדל״ן ומשרדים מעפולה והעמק",
+      trustNote: "המודעות מתפרסמות על ידי יועצי נדל״ן ומשרדים שפועלים בעפולה ובעמק.",
       hoods: [], near: [], focus: [],
       ld: "collection",
       also: [
@@ -388,15 +418,15 @@
         what: "בתים ומגרשים",
         hero: "בתים-פרטיים",
         h1: "בתים ומגרשים למכירה ביישובי עמק יזרעאל",
-        benefit: "בתים ומגרשים במושבים וביישובים שסביב עפולה, ממשרדי התיווך באזור.",
+        benefit: "בתים ומגרשים במושבים וביישובים שסביב עפולה, מיועצי הנדל״ן ומשרדים באזור.",
         description: "בתים פרטיים ומגרשים למכירה במושבים וביישובים שסביב עפולה, מיועצי הנדל״ן באתר, עם מחיר, גודל ומיקום.",
-        intro: "בעמוד הזה מרוכזים בתים פרטיים ומגרשים למכירה ביישובים שסביב עפולה, ביניהם היוגב, אומן וחבר. המודעות מתפרסמות על ידי משרדי תיווך שפועלים בעפולה ובעמק, ובכל אחת מופיעים המחיר, הגודל והתמונות כפי שפורסמו. דירות בעפולה עצמה מופיעות בדפים של העיר: בתים פרטיים, דירות גן ודירות 3 חדרים.",
+        intro: "בעמוד הזה מרוכזים בתים פרטיים ומגרשים למכירה ביישובים שסביב עפולה, ביניהם היוגב, אומן וחבר. המודעות מתפרסמות על ידי יועצי נדל״ן ומשרדים שפועלים בעפולה ובעמק, ובכל אחת מופיעים המחיר, הגודל והתמונות כפי שפורסמו. דירות בעפולה עצמה מופיעות בדפים של העיר: בתים פרטיים, דירות גן ודירות 3 חדרים.",
         property_type: null,
         property_types: ["בית פרטי/קוטג'", "מגרש"],
         rooms: null,
         faqs: [
-          ["אילו יישובים כלולים בעמוד?", "היישובים שסביב עפולה שהאתר משייך לאזור עפולה והעמק, ביניהם היוגב, אומן, חבר, גן נר, כפר תבור, תל עדשים, בלפוריה, מרחביה, כפר גדעון, מגן שאול, נורית, גדיש, אביטל ואחוזת ברק. נכסים בעפולה עצמה מופיעים בדפים של העיר."],
-          ["מי מפרסם את הנכסים?", "משרדי תיווך שמפרסמים באתר. בדף של כל נכס מופיעים שם המשרד ופרטי הקשר שלו."],
+          ["אילו יישובים כלולים בעמוד?", "היישובים שסביב עפולה שהאתר משייך לאזור עפולה והעמק, ביניהם היוגב, אומן, חבר, גן נר, כפר תבור, תל עדשים, בלפוריה, מרחביה, כפר גדעון, מגן שאול, נורית, גדיש, אביטל ואחוזת ברק. נכסים בעפולה עצמה מופיעים בדפים של העיר. באתר יש גם מדריך על היישוב [גן נר](/article?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%92%D7%9F-%D7%A0%D7%A8-%D7%91%D7%92%D7%9C%D7%91%D7%95%D7%A2-%D7%99%D7%99%D7%A9%D7%95%D7%91-%D7%A7%D7%94%D7%99%D7%9C%D7%AA%D7%99-%D7%91%D7%A9%D7%99%D7%A4%D7%95%D7%9C%D7%99-%D7%94%D7%94%D7%A8-%D7%A2%D7%A9%D7%A8-%D7%93%D7%A7%D7%95%D7%AA-%D7%9E%D7%A2%D7%A4%D7%95%D7%9C%D7%94), עם מידע על המיקום, הקהילה, החינוך והתחבורה לעפולה. מדריך נוסף מוקדש ליישוב [אחוזת ברק](/article?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%90%D7%97%D7%95%D7%96%D7%AA-%D7%91%D7%A8%D7%A7-%D7%91%D7%A2%D7%9E%D7%A7-%D7%99%D7%96%D7%A8%D7%A2%D7%90%D7%9C-%D7%99%D7%99%D7%A9%D7%95%D7%91-%D7%A7%D7%94%D7%99%D7%9C%D7%AA%D7%99-%D7%9C%D7%99%D7%93-%D7%A2%D7%A4%D7%95%D7%9C%D7%94-3b0af1), ומסביר מה כדאי לבדוק לפני קנייה."],
+          ["מי מפרסם את הנכסים?", "יועצי נדל״ן ומשרדים שמפרסמים באתר. בדף של כל נכס מופיעים שם המשרד ופרטי הקשר שלו."],
           ["מה כדאי לבדוק לפני קניית מגרש או בית במושב?", "את ייעוד הקרקע וזכויות הבנייה, מול הוועדה המקומית לתכנון ובנייה, ואת תנאי הקבלה ליישוב, שבחלק מהיישובים כוללים הליך קבלה. הפרטים שפורסמו במודעה מופיעים בדף הנכס."],
           ["איפה רואים מחירי עסקאות ביישובים?", "בעמוד עסקאות הנדל״ן לפי יישוב, מתוך דיווחי רשות המסים. ביישוב עם פחות מ-5 עסקאות בשנה האחרונה האתר אינו מציג מחיר חציוני."],
           ["מה עושים אם אין כרגע נכס שמתאים לי?", "אפשר להשאיר התראה ולקבל עדכון כשעולה נכס מתאים באחד מיישובי העמק."],
@@ -421,7 +451,7 @@
     {
       slug: "דירות-גן",
       what: "דירות גן",
-      benefit: "דירות עם גינה ממשרדי התיווך בעיר.",
+      benefit: "דירות עם גינה מיועצי הנדל״ן ומשרדים בעיר.",
       description: function (c) { return "דירות גן למכירה " + c.at + ": דירה עם גינה פרטית, עם מחיר וגודל."; },
       intro: function (c) { return "דירות גן למכירה " + c.at + " הן דירות עם גינה, בדרך כלל בקומת קרקע. בכל מודעה מופיעים המחיר, הגודל והתמונות."; },
       property_type: "דירת גן",
@@ -575,7 +605,7 @@
       "status=eq.active",
       "category=eq." + encodeURIComponent(page.category || "residential"),
       cityFilter,
-      "order=is_promoted.desc,created_at.desc",
+      "order=is_promoted.desc,listed_at.desc",
       "limit=" + limit,
     ];
     if (narrow === false) return parts.join("&");
@@ -596,9 +626,9 @@
   function queryOf(page) {
     /* ‏דף מסחרי מציג את כל המלאי (המסנן בדפדפן), ולכן גם רחוב, קומה והמפרסם. */
     if (isCm(page)) {
-      return queryParts(page, "id,title,price,price_per_sqm,size_sqm,floor,street,property_type,deal_type,images,city,created_at,updated_at,features,sales_area,agent_id,neighborhoods(name,is_planned)", 200);
+      return queryParts(page, "id,title,price,price_per_sqm,size_sqm,floor,street,property_type,deal_type,images,city,created_at,listed_at,updated_at,features,sales_area,agent_id,neighborhoods(name,is_planned)", 200);
     }
-    return queryParts(page, "id,title,price,rooms,size_sqm,property_type,deal_type,images,city,created_at,updated_at,features,sales_area,is_promoted,neighborhoods(name,is_planned)", 24);
+    return queryParts(page, "id,title,price,rooms,size_sqm,property_type,deal_type,images,city,created_at,listed_at,updated_at,features,sales_area,is_promoted,neighborhoods(name,is_planned)", 24);
   }
 
   /* ‏כל מלאי המגורים של הדף לחיפוש ולסינון בדפדפן (‏assets/listing-explorer.js): בלי
@@ -606,7 +636,7 @@
      המערך: עד 1,000 שורות), כי firstImage מדלגת על תמונה שאינה מהאחסון שלנו; ‏lat/lng
      ודיוק המיקום (‏location_precision, ‏docs/property-map.md) למפה. */
   function listQuery(page) {
-    return queryParts(page, "id,title,price,rooms,size_sqm,property_type,deal_type,i0:images->0,i1:images->1,i2:images->2,i3:images->3,city,street,created_at,updated_at,features,sales_area,is_promoted,lat,lng,location_precision,location_radius_m,neighborhoods(name,is_planned)", 1000, false);
+    return queryParts(page, "id,title,price,rooms,size_sqm,property_type,deal_type,i0:images->0,i1:images->1,i2:images->2,i3:images->3,city,street,created_at,listed_at,updated_at,features,sales_area,is_promoted,lat,lng,location_precision,location_radius_m,neighborhoods(name,is_planned)", 1000, false);
   }
 
   /* מלאי מלא לסוגים ולסוג העסקה. 24 הכרטיסים אינם המלאי: סוג שנדחק
@@ -772,14 +802,14 @@
   }
 
   function filters(page) {
-    var html = '<nav class="land-filters" aria-label="סינון מהיר">';
+    var html = '<section class="land-related-search"><h2>חיפושים קשורים</h2><nav class="land-filters" aria-label="סינון מהיר">';
     /* מסחרי: רק סוג עסקה שקיים במלאי. בלי חדרים ובלי "לקנייה" כברירת מחדל. */
     if (page.category === "commercial") {
       var home = cityOf(page).home;
       var live = page.liveDeals || [];
       if (live.indexOf("sale") >= 0) html += chip(qs({ deal: "commercial", cdeal: "sale" }, home), "<span>לקנייה</span>", false);
       if (live.indexOf("rent") >= 0) html += chip(qs({ deal: "commercial", cdeal: "rent" }, home), "<span>להשכרה</span>", false);
-      return html + "</nav>";
+      return html + "</nav></section>";
     }
     var rentPage = page.deal === "rent";
     var saleLanding = cityOf(page).slug === "afula" ? "/afula/דירות-למכירה" : searchHref(page, { deal: "sale" });
@@ -813,7 +843,7 @@
         html += chip("/n/" + c.slug + "/" + encodeURIComponent(near[h][1]), "<span>" + escapeHtml(near[h][0]) + "</span>", false);
       }
     }
-    return html + "</nav>";
+    return html + "</nav></section>";
   }
 
   function chipsHtml(page, rows, extras) {
@@ -1124,7 +1154,7 @@
     }
     if (!stat && !offices.length) return "";
     var head = offices.length
-      ? countPhrase(offices.length, "משרד תיווך שפועל באזור", "משרדי תיווך שפועלים באזור")
+      ? countPhrase(offices.length, "משרד שפועל באזור", "יועצי נדל״ן ומשרדים שפועלים באזור")
       : stat;
     if (!head) return "";
     var strip = "";
@@ -1132,7 +1162,7 @@
       strip = '<ul class="land-logos">';
       for (var j = 0; j < logos.length && j < 12; j++) {
         var src = renderUrl(logos[j].logo_url, 144, 144, "contain") || logos[j].logo_url;
-        var img = '<img src="' + escapeHtml(src) + '" alt="' + escapeHtml(logos[j].name || "משרד תיווך")
+        var img = '<img src="' + escapeHtml(src) + '" alt="' + escapeHtml(logos[j].name || "משרד")
           + '" width="72" height="72" loading="lazy" decoding="async">';
         var slug = logos[j].slug;
         strip += '<li>' + (slug
@@ -1142,7 +1172,7 @@
       strip += "</ul>";
     }
     return '<section class="land-trust"><h2>' + head + "</h2>" + strip
-      + '<p><a href="' + escapeHtml(brokersPath(c)) + '">מתווכים ' + at + "</a></p></section>";
+      + '<p><a href="' + escapeHtml(brokersPath(c)) + '">יועצי נדל״ן ' + at + "</a></p></section>";
   }
 
   function kindPhrase(page, n) {
@@ -1199,7 +1229,7 @@
     }
     var at = escapeHtml(c.at);
     return "<p>שכונות " + at + ": " + links.join(", ") + ". "
-      + 'משרדי התיווך: <a href="' + escapeHtml(brokersPath(c)) + '">מתווכים ' + at + "</a> "
+      + 'יועצי נדל״ן ומשרדים: <a href="' + escapeHtml(brokersPath(c)) + '">יועצי נדל״ן ' + at + "</a> "
       + 'ו<a href="/agencies">רשימת המשרדים</a>.</p>';
   }
 
@@ -1211,7 +1241,7 @@
       return '<section class="land-seo"><h2>על הרשימה</h2>'
         + "<p>" + escapeHtml(page.intro) + "</p>"
         + (market ? "<p>" + market + "</p>" : "")
-        + "<p>המודעות מתפרסמות על ידי משרדי תיווך. המחיר והמפרט המלא נמצאים בדף של כל נכס. "
+        + "<p>המודעות מתפרסמות על ידי יועצי נדל״ן ומשרדים. המחיר והמפרט המלא נמצאים בדף של כל נכס. "
         + "להשוואת עסקאות שדווחו לרשות המסים: " + dealsLink(c, at) + ".</p></section>";
     }
     return '<section class="land-seo"><h2>על הרשימה</h2>'
@@ -1259,11 +1289,22 @@
     ]);
   }
 
+  function settlementGuides(page) {
+    if (!page || page.path !== "/emek-yizrael/בתים-ומגרשים") return "";
+    var gan = "/article?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%92%D7%9F-%D7%A0%D7%A8-%D7%91%D7%92%D7%9C%D7%91%D7%95%D7%A2-%D7%99%D7%99%D7%A9%D7%95%D7%91-%D7%A7%D7%94%D7%99%D7%9C%D7%AA%D7%99-%D7%91%D7%A9%D7%99%D7%A4%D7%95%D7%9C%D7%99-%D7%94%D7%94%D7%A8-%D7%A2%D7%A9%D7%A8-%D7%93%D7%A7%D7%95%D7%AA-%D7%9E%D7%A2%D7%A4%D7%95%D7%9C%D7%94";
+    var ahuzat = "/article?slug=%D7%9E%D7%93%D7%A8%D7%99%D7%9A-%D7%90%D7%97%D7%95%D7%96%D7%AA-%D7%91%D7%A8%D7%A7-%D7%91%D7%A2%D7%9E%D7%A7-%D7%99%D7%96%D7%A8%D7%A2%D7%90%D7%9C-%D7%99%D7%99%D7%A9%D7%95%D7%91-%D7%A7%D7%94%D7%99%D7%9C%D7%AA%D7%99-%D7%9C%D7%99%D7%93-%D7%A2%D7%A4%D7%95%D7%9C%D7%94-3b0af1";
+    return '<section class="land-guides"><h2>מדריכי יישובים באזור</h2><p>'
+      + '<a href="' + gan + '">מדריך גן נר</a>'
+      + " · "
+      + '<a href="' + ahuzat + '">מדריך אחוזת ברק</a>'
+      + "</p></section>";
+  }
+
   function faqHtml(page) {
     var rows = faqs(page);
     var html = '<section class="land-faq"><h2>שאלות נפוצות</h2>';
     for (var i = 0; i < rows.length; i++) {
-      html += "<details><summary>" + escapeHtml(rows[i][0]) + "</summary><p>" + escapeHtml(rows[i][1]) + "</p></details>";
+      html += "<details><summary>" + escapeHtml(rows[i][0]) + "</summary><p>" + internalHtml(rows[i][1]) + "</p></details>";
     }
     return html + "</section>";
   }
@@ -1580,14 +1621,14 @@
     var html = '<section class="land-seo" id="offices-section"><h2 id="offices">משרדים למכירה ולהשכרה</h2>'
       + "<p>משרדים בעפולה מפורסמים בכמה אזורים בעיר, בהם אזור התעשייה ומרכז העיר. בוחרים משרד בשורת הסוגים שבראש הרשימה, ומצמצמים לפי שטח, מחיר ושכונה.</p></section>";
     html += '<section class="land-seo"><h2>חנויות ושטחי מסחר</h2>'
-      + "<p>חנויות ושטחי מסחר מופיעים ברשימה כשמשרדי התיווך מפרסמים אותם, להשכרה ולמכירה. בכל כרטיס מופיעים סוג הנכס, המקום, המחיר והשטח.</p></section>";
+      + "<p>חנויות ושטחי מסחר מופיעים ברשימה כשיועצי נדל״ן ומשרדים מפרסמים אותם, להשכרה ולמכירה. בכל כרטיס מופיעים סוג הנכס, המקום, המחיר והשטח.</p></section>";
     if (cmHasGroup(rows, extras, ["warehouse", "land"])) {
       html += '<section class="land-seo"><h2>מחסנים, מבני תעשייה ומגרשים</h2>'
         + "<p>מחסנים, מבני תעשייה ומגרשים מופיעים לפי המודעות הפעילות באותו יום. אפשר לבחור מחסן/תעשייה או מגרש בשורת הסוגים.</p></section>";
     }
     html += cmHoods(page, extras);
     html += '<section class="land-seo"><h2>על הרשימה</h2><p>' + escapeHtml(page.intro) + "</p>"
-      + "<p>המודעות מתפרסמות על ידי משרדי תיווך. המחיר והמפרט המלא נמצאים בדף של כל נכס. "
+      + "<p>המודעות מתפרסמות על ידי יועצי נדל״ן ומשרדים. המחיר והמפרט המלא נמצאים בדף של כל נכס. "
       + "להשוואת עסקאות שדווחו לרשות המסים: " + dealsLink(c, escapeHtml(c.at)) + ".</p></section>";
     return html;
   }
@@ -1634,15 +1675,19 @@
     var firstAt = 0;
     for (var f = 0; f < list.length; f++) if (list[f].deal_type === "rent") { firstAt = f; break; }
     for (var i = 0; i < list.length; i++) cardsHtml += cmCard(list[i], extras, i === firstAt);
-    var html = CM_SPRITE + '<div class="cm" id="cmRoot" data-deal="rent" data-cm>' + cmControls()
+    /* ‏#lxResults הוא יעד כפתורי השער גם בדף המסחרי, שאין בו את סרגל listing-explorer. */
+    var html = CM_SPRITE + '<div id="lxResults"><div class="cm" id="cmRoot" data-deal="rent" data-cm>' + cmControls()
       + '<h2 class="cm-list-title" id="cmListTitle">מודעות פעילות</h2>'
       + '<ul class="cm-grid" id="cmGrid">' + cardsHtml + "</ul>"
-      + '<div class="cm-empty" id="cmEmpty" hidden></div></div>';
-    html += cmSections(page, rows, extras);
-    html += faqHtml(page);
-    html += cmAlso(page);
-    html += '<section class="land-final"><h2>התראה</h2><p>נעדכן אתכם ברגע שיעלה נכס מסחרי שמתאים.</p>'
-      + '<button type="button" class="land-btn land-btn-primary" data-cm-alert>לקבלת התראה</button></section>';
+      + '<div class="cm-empty" id="cmEmpty" hidden></div></div></div>';
+    html += '<div class="silo-zone silo-zone-2" id="siloInfo">'
+      + '<p class="silo-zone-badge">מידע ונתוני שוק</p>'
+      + cmSections(page, rows, extras)
+      + faqHtml(page)
+      + cmAlso(page)
+      + '<section class="land-final"><h2>התראה</h2><p>נעדכן אתכם ברגע שיעלה נכס מסחרי שמתאים.</p>'
+      + '<button type="button" class="land-btn land-btn-primary" data-cm-alert>לקבלת התראה</button></section>'
+      + "</div>";
     html += cmDrawer(cmAreas(list)) + cmLeadSheet();
     html += '<div class="cm-sticky" id="cmSticky"><button type="button" class="cm-sticky-btn" data-cm-lead>מחפשים נכס מסחרי? נמצא לכם</button></div>';
     return html;
@@ -1651,7 +1696,7 @@
   function render(page, rows, extras) {
     if (isCm(page)) return cmRender(page, rows, extras);
     var list = listOf(rows);
-    var html = filters(page);
+    var html = '<div class="silo-zone silo-zone-1">';
     /* ‏הסרגל של listing-explorer.js: חיפוש, סינון, מיון ורשימה / מפה / החלקה. נכתב בשרת
        עם הערכים של הדף, והדפדפן רק מחבר אותו. כל דף ב-PAGES מקבל אותו מכאן. */
     var X = root.ListingExplorer;
@@ -1659,12 +1704,19 @@
     html += '<div id="lxResults">' + (list.length ? cards(list) : emptyState()) + "</div>";
     html += relatedHtml(page, list, extras);
     html += allButton(page, list, extras);
-    html += neighborhoods(page, extras);
-    html += trust(page, list, extras);
-    html += seo(page, rows, extras);
-    html += also(page);
-    html += faqHtml(page);
-    html += finalCta();
+    html += "</div>";
+    if (X && X.gabHtml) html += X.gabHtml();
+    html += '<div class="silo-zone silo-zone-2" id="siloInfo">'
+      + '<p class="silo-zone-badge">מידע ונתוני שוק</p>'
+      + seo(page, rows, extras)
+      + trust(page, list, extras)
+      + neighborhoods(page, extras)
+      + filters(page)
+      + also(page)
+      + settlementGuides(page)
+      + faqHtml(page)
+      + finalCta()
+      + "</div>";
     return html;
   }
 
@@ -1689,7 +1741,7 @@
       main.push({
         "@type": "Question",
         name: qa[q][0],
-        acceptedAnswer: { "@type": "Answer", text: qa[q][1] },
+        acceptedAnswer: { "@type": "Answer", text: plainInternal(qa[q][1]) },
       });
     }
     var graph = {
@@ -1784,7 +1836,7 @@
       main.push({
         "@type": "Question",
         name: qa[q][0],
-        acceptedAnswer: { "@type": "Answer", text: qa[q][1] },
+        acceptedAnswer: { "@type": "Answer", text: plainInternal(qa[q][1]) },
       });
     }
     var faq = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: main };
