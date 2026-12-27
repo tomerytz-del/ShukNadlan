@@ -39,6 +39,7 @@ import { geocodeAfula, geocodeInCity } from "./geocode.ts";
 import { choosePhotoTarget, clipTitle, photoContextText, type PhotoCandidate } from "./photo-target.ts";
 import { handleCsmMessage } from "./csm-chat.ts";
 import { runCsmMentorTips, runCsmNotify } from "./csm-notify.ts";
+import { processAndReviewCsmCall } from "../_shared/csm-review.ts";
 import { offerButtonReply, runPropertyOffers } from "./property-offers.ts";
 import { matchFeedbackReply } from "./match-feedback.ts";
 import {
@@ -4201,6 +4202,29 @@ Deno.serve(async (req: Request) => {
         .then((r) => console.log("csm notify", JSON.stringify(r)))
         .catch((err) => console.error("csm notify failed", err)),
     );
+    return new Response(JSON.stringify({ accepted: true }), {
+      status: 202,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  // ‏סיכום מחדש של שיחות הטמעה שנכשלו (‏csm_call_reruns): שיחה אחת בכל קריאה, והתור,
+  // העצירה והסרת ה-job במסד (‏csm_call_rerun_claim). אותו אימות פנימי.
+  if (url.searchParams.get("task") === "csm-calls-rerun") {
+    const auth = authorizeInternalCaller(req);
+    if (!auth.ok) {
+      return new Response(JSON.stringify({ error: auth.error, detail: auth.detail }), {
+        status: auth.status,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    inBackground((async () => {
+      const { data: callId, error } = await supabase.rpc("csm_call_rerun_claim");
+      if (error) throw new Error(error.message);
+      if (!callId) return;
+      const r = await processAndReviewCsmCall(supabase, String(callId));
+      console.log("csm call rerun", callId, r.ok ? "ok" : r.error);
+    })().catch((err) => console.error("csm call rerun failed", err)));
     return new Response(JSON.stringify({ accepted: true }), {
       status: 202,
       headers: { "Content-Type": "application/json" },

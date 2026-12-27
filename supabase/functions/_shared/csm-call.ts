@@ -49,32 +49,36 @@ export type CallResult = { ok: true; analysis: CallAnalysis; agentName: string |
 
 export async function processCsmCall(service: SupabaseClient, callId: string): Promise<CallResult> {
   const { data: call, error } = await service.from("csm_calls")
-    .select("id, agent_id, audio_path, status").eq("id", callId).maybeSingle();
+    .select("id, agent_id, audio_path, transcript").eq("id", callId).maybeSingle();
   if (error || !call) return { ok: false, error: "השיחה לא נמצאה." };
   if (!call.audio_path) return fail(service, callId, "אין הקלטה לשיחה הזו.");
   await service.from("csm_calls").update({ status: "processing", error: null }).eq("id", callId);
 
-  // 1. ההקלטה
-  const { data: blob, error: dlErr } = await service.storage.from("csm-calls").download(call.audio_path);
-  if (dlErr || !blob) return fail(service, callId, "לא הצלחתי לקרוא את קובץ ההקלטה. אפשר להעלות אותו שוב?");
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  if (bytes.byteLength > WHISPER_MAX_BYTES) {
-    return fail(service, callId, "ההקלטה גדולה מדי לתמלול (עד 25MB - בערך שעה ב-m4a). אפשר לשלוח חלק ממנה?");
-  }
-  const ext = audioExtOf(call.audio_path, blob.type);
-  if (ext === "amr") {
-    return fail(service, callId, "ההקלטה בפורמט AMR, ואותו אי אפשר לתמלל. אפשר לשנות בהגדרות מקליט השיחות ל-M4A או MP3?");
-  }
+  // תמלול שנשמר בניסיון קודם משמש שוב: "לנסות שוב" אחרי כשל בסיכום לא מתמלל (ולא משלם) פעם שנייה
+  let transcript = String(call.transcript || "").trim();
+  if (!transcript) {
+    // 1. ההקלטה
+    const { data: blob, error: dlErr } = await service.storage.from("csm-calls").download(call.audio_path);
+    if (dlErr || !blob) return fail(service, callId, "לא הצלחתי לקרוא את קובץ ההקלטה. אפשר להעלות אותו שוב?");
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    if (bytes.byteLength > WHISPER_MAX_BYTES) {
+      return fail(service, callId, "ההקלטה גדולה מדי לתמלול (עד 25MB - בערך שעה ב-m4a). אפשר לשלוח חלק ממנה?");
+    }
+    const ext = audioExtOf(call.audio_path, blob.type);
+    if (ext === "amr") {
+      return fail(service, callId, "ההקלטה בפורמט AMR, ואותו אי אפשר לתמלל. אפשר לשנות בהגדרות מקליט השיחות ל-M4A או MP3?");
+    }
 
-  // 2. התמלול
-  const openaiKey = Deno.env.get("OPENAI_API_KEY") || "";
-  if (!openaiKey) return fail(service, callId, "תמלול הקלטות עדיין לא מופעל.");
-  const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
-  copy.set(bytes);
-  const transcript = await transcribe(openaiKey, copy, blob.type || "audio/mpeg", ext,
-    WHISPER_DOMAIN + " שיחת הדרכה על מערכת שוק נדל״ן: גבריאלה, וואטסאפ, CRM, התאמות, פוסט שיווקי, נכס, לקוח.");
-  if (!transcript) return fail(service, callId, "לא הצלחתי לתמלל את ההקלטה. אפשר לנסות קובץ בפורמט אחר (M4A או MP3)?");
-  await service.from("csm_calls").update({ transcript }).eq("id", callId);
+    // 2. התמלול
+    const openaiKey = Deno.env.get("OPENAI_API_KEY") || "";
+    if (!openaiKey) return fail(service, callId, "תמלול הקלטות עדיין לא מופעל.");
+    const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
+    copy.set(bytes);
+    transcript = (await transcribe(openaiKey, copy, blob.type || "audio/mpeg", ext,
+      WHISPER_DOMAIN + " שיחת הדרכה על מערכת שוק נדל״ן: גבריאלה, וואטסאפ, CRM, התאמות, פוסט שיווקי, נכס, לקוח.")) || "";
+    if (!transcript) return fail(service, callId, "לא הצלחתי לתמלל את ההקלטה. אפשר לנסות קובץ בפורמט אחר (M4A או MP3)?");
+    await service.from("csm_calls").update({ transcript }).eq("id", callId);
+  }
 
   // 3. הכרטיס של הסוכן/ת, כשהשיחה משויכת - בלי טלפון ומייל
   const agentCard = call.agent_id ? await csmAgentCard(service, call.agent_id as string) : null;
