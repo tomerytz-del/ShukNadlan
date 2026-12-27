@@ -22,7 +22,7 @@ import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injecti
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import { formCard, type LiveScreen, type ScreenCard } from "../whatsapp-webhook/live-screen.ts";
-import { alreadyDone, isAssent, isCancel, LIVE_WRITES, type LiveFiles, type LiveWrites, sameInput } from "../whatsapp-webhook/live-actions.ts";
+import { alreadyDone, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, sameInput } from "../whatsapp-webhook/live-actions.ts";
 import { actionsNote, asManyAsSaid, filesNote, knownNote, type LiveAction, type LiveContext, type LiveItem, liveItems, openQuestion, pickCards, resumeNote, said } from "./items.ts";
 import { MAX_SENTENCES, chunk, fillerReply, lastMinute, type LiveMessage, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
 
@@ -31,41 +31,6 @@ const TURN_TIMEOUT_MS = 45_000;
 const MODEL_LABEL = "gabriela-live";
 const SITE = "https://shuknadlan.co.il";
 
-const LIVE_READS = [
-  "list_clients",
-  "client_matches",
-  "property_matches",
-  "list_properties",
-  "search_properties",
-  "market_deals_lookup",
-  "list_leads",
-  "agenda_list",
-  "agenda_free_slots",
-  "list_showings",
-  "property_stats",
-  "property_performance",
-  "property_link",
-  "property_share_status",
-  "cma_report",
-  "cma_report_address",
-  "rent_cma_address",
-  "building_developer_lookup",
-  "planning_info",
-  "planning_lookup",
-  "showcase_status",
-  "list_match_alerts",
-  "list_agreements",
-  "agreement_details",
-  "agreement_sign_links",
-  "list_calls",
-  "open_demand_leads",
-  "list_notifications",
-  "profile_get",
-  "page_link",
-  "office_page_link",
-  "open_card",
-  "open_form",
-];
 const LIVE_TOOLS: ReadonlySet<string> = new Set([...LIVE_READS, ...LIVE_WRITES]);
 const LIVE_DENIED = "את זה לא עושים בקול: תשלום וסרטונים, סידור ומחיקה של תמונות, קובץ נכסים או לידים, ביטול או הנפקה מחדש של הסכם, הזמנת סוכן לצוות ושינוי מייל. " +
   "לומר שזה במסך (open_card, אם יש כרטיס) או בוואטסאפ.";

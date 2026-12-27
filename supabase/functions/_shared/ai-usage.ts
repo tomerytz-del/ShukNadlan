@@ -48,6 +48,8 @@ export type AiFeature =
   | "neighborhood_describe"
   // המנטור של מנהל/ת הפלטפורמה (office-coach?kind=platform, docs/coaches.md)
   | "platform_coach"
+  // הסריקה היומית של מה שגבריאלה לא הצליחה (gabriela-gaps, docs/gabriela-gaps.md)
+  | "gabriela_gaps"
   // קריאת תוכנית דירה לסיור התלת-ממדי (plan-model, docs/plan-3d-tour.md)
   | "plan_read"
   // קריאת הסכם בלעדיות שהועלה מחוץ למערכת (agreement-upload, docs/external-exclusivity.md)

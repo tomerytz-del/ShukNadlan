@@ -406,7 +406,7 @@ function publicProperty(p: any): Record<string, unknown> {
 // ---------------------------------------------------------------------------
 // הכלים
 // ---------------------------------------------------------------------------
-const TOOLS: Anthropic.Tool[] = [
+export const TOOLS: Anthropic.Tool[] = [   // נקרא גם ב-gabriela-gaps (הסריקה היומית)
   {
     name: "search_properties",
     description:

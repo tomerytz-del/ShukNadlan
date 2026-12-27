@@ -71,7 +71,7 @@
     home: [['assets/crm-home.js', '']],
     onboarding: [['assets/crm-onboarding.js', '']],
     csm: [['assets/crm-csm.js', ''], ['assets/csm-prospecting.js', '']],
-    adminInbox: [['assets/crm-admin-inbox.js', '']],
+    adminInbox: [['assets/crm-admin-inbox.js', ''], ['assets/crm-gabriela-gaps.js', '']],
     // כרטיס המשרד: נפתח מהחיפוש ומכל שם משרד בניהול, לא רק מהתיבה
     adminAgency: [['assets/crm-admin-agency.js', '']],
     command: [['assets/crm-command-center.js', '']],
@@ -160,6 +160,7 @@
     accCoachGaps: ['coach'],
     accAdminInbox: ['adminInbox'],
     accAreaMisses: ['adminInbox'],
+    accGabGaps: ['adminInbox'],
     accPlatformNews: ['command'],
     accTeams: ['teams'],
     accBudget: ['budget'],
