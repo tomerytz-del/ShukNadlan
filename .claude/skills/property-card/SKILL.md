@@ -61,8 +61,8 @@ description: קטגוריית "הנכסים שלי" ב-CRM של שוק נדל״�
    - בלעדיות = שורה חיה ב-`property_exclusivities` **או** המאפיין
      `exclusive` (`propertyIsExclusive`) - דשבורד "הנכסים שלי" סופר את
      השני, והסינון חייב להסכים איתו.
-   - לקוחות מתאימים = `client_match_alerts` (בלי `dismissed`, בלי לקוח/ה
-     `closed`). **לא רטרואקטיבי** - ראו הסקיל `client-matching`; אל
+   - לקוחות מתאימים = `client_match_alerts` (בלי `dismissed`, רק לקוח/ה
+     `active`; `groupMatchedClients`). **לא רטרואקטיבי** - ראו הסקיל `client-matching`; אל
      תכתבו "כל הלקוחות שמתאימים".
 
 5. **פעולה למנהל/ת משרד בלבד נכנסת לתפריט "⋯ עוד", מוסתרת.**

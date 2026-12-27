@@ -9,13 +9,14 @@
 // מה יוצא החוצה: ההקלטה ל-Whisper (OpenAI), והתמלול עם כרטיס הסוכן/ת (שם,
 // משרד, שלב ושימוש - בלי טלפון ומייל) ל-Claude. docs/csm-adoption.md.
 // ============================================================================
-import { isTranscriptLoop } from "./whisper-read.ts";
+import { isHintEcho, isTranscriptLoop } from "./whisper-read.ts";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { transcribeDetail, WHISPER_DOMAIN, WHISPER_MAX_BYTES } from "./whisper.ts";
 import { CSM_ANALYSIS_MODEL, toolCall } from "./csm-model.ts";
 import { CALL_ANALYSIS_TOOL, type CallAnalysis, cleanCallAnalysis, csmCallSystem } from "./csm-call-format.ts";
 
 const MODEL = CSM_ANALYSIS_MODEL("CSM_CALL_MODEL");
+const CSM_CALL_HINT = WHISPER_DOMAIN + " שיחת הדרכה על מערכת שוק נדל״ן: גבריאלה, וואטסאפ, CRM, התאמות, פוסט שיווקי, נכס, לקוח.";
 
 /* סיומת ל-Whisper: מהשם, ואחרת מהסוג. הבתים עצמם נבדקים שוב ב-transcribe. */
 const EXT_BY_MIME: Record<string, string> = {
@@ -57,7 +58,7 @@ export async function processCsmCall(service: SupabaseClient, callId: string): P
 
   // תמלול שנשמר בניסיון קודם משמש שוב: "לנסות שוב" אחרי כשל בסיכום לא מתמלל (ולא משלם) פעם שנייה
   let transcript = String(call.transcript || "").trim();
-  if (isTranscriptLoop(transcript)) transcript = ""; // תמלול פגום (הפרומפט בלולאה) - מתמללים מחדש
+  if (isTranscriptLoop(transcript) || isHintEcho(transcript, CSM_CALL_HINT)) transcript = ""; // תמלול פגום (הפרומפט חזר) - מתמללים מחדש
   if (!transcript) {
     // 1. ההקלטה
     const { data: blob, error: dlErr } = await service.storage.from("csm-calls").download(call.audio_path);
@@ -76,8 +77,7 @@ export async function processCsmCall(service: SupabaseClient, callId: string): P
     if (!openaiKey) return fail(service, callId, "תמלול הקלטות עדיין לא מופעל.");
     const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
     copy.set(bytes);
-    const heard = await transcribeDetail(openaiKey, copy, blob.type || "audio/mpeg", ext,
-      WHISPER_DOMAIN + " שיחת הדרכה על מערכת שוק נדל״ן: גבריאלה, וואטסאפ, CRM, התאמות, פוסט שיווקי, נכס, לקוח.");
+    const heard = await transcribeDetail(openaiKey, copy, blob.type || "audio/mpeg", ext, CSM_CALL_HINT);
     transcript = heard.text || "";
     if (!transcript && heard.silent) {
       // הנוסח נבדק ב-csm_call_rerun_claim: שתיקה אינה תקלה, ולא עוצרת הרצה מרוכזת
