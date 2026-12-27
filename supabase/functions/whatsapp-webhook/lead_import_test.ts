@@ -268,4 +268,7 @@ Deno.test("שיחה חיה: קליטה שנקטעה באמצע ממשיכה, ו�
 
   const row = clientPayload({ full_name: "א", phone: "0501111111" } as never, ["שם", "טלפון", "מזהה", "תזכורת"], ["א", "0501111111", 123456782, "מחר"]);
   assertEquals([String(row.notes).includes("123456782"), String(row.notes).includes("מחר")], [false, true]);
+
+  const free = clientPayload({ full_name: "א", phone: "0501111111", notes: "ת.ז. 123456782, גם 12345678-2. תקציב 1500000, 050-1112233" } as never, ["שם"], ["א"]);
+  assertEquals(String(free.notes), "יובא מקובץ.\nת.ז. [מספר זהות הוסר], גם [מספר זהות הוסר]. תקציב 1500000, 050-1112233");
 });

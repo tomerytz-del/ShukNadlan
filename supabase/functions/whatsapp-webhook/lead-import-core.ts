@@ -307,6 +307,9 @@ const ID_HEADER = /תז(?!כ)|זהות|דרכון|passport|^id$|idnumber|idno/;
 const isIdCell = (header: string, value: string) =>
   ID_HEADER.test(normHeader(header)) || (/^\d{9}$/.test(value.replace(/[\s-]/g, "")) && ilIdStatus(value) === "ok");
 
+/** גם בתוך טקסט חופשי (עמודת הערות). ספרת הביקורת מבדילה ממספר אחר */
+const ID_IN_TEXT = /(?<![\d-])\d{8}-?\d(?![\d-])/g;
+
 /** כרטיס לקוח/ה מהשורה. עמודות שאין להן שדה (תקציב, שכונה) נשמרות בהערה ולא נעלמות. */
 export function clientPayload(f: LeadFields, headers: string[], row: unknown[]): Record<string, unknown> {
   const map = mapLeadHeaders(headers);
@@ -324,7 +327,7 @@ export function clientPayload(f: LeadFields, headers: string[], row: unknown[]):
     f.property_type && `סוג נכס: ${f.property_type}`,
     f.seriousness && `דחיפות: ${f.seriousness}`,
     ...extra,
-  ].filter(Boolean).join("\n").slice(0, 2000);
+  ].filter(Boolean).join("\n").replace(ID_IN_TEXT, (m) => ilIdStatus(m) === "ok" ? "[מספר זהות הוסר]" : m).slice(0, 2000);
   return {
     full_name: f.full_name.slice(0, 80),
     phone: f.phone,
