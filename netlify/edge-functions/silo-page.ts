@@ -317,6 +317,15 @@ function failureHeaders(base: Headers, status: number): Headers {
   return headers;
 }
 
+/* ‏cache: "manual" מחיל את Netlify-CDN-Cache-Control. בלי הכותרת
+   התשובה תלויה בקובץ הסטטי, ולכן יציאה בלי מילוי אומרת no-store. */
+function uncached(res: Response): Response {
+  const headers = new Headers(res.headers);
+  headers.set("Cache-Control", "no-store");
+  headers.set("Netlify-CDN-Cache-Control", "no-store");
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
 export function inject(html: string, page: Page, rows: Row[], extras: Extras = {}): string {
   const S = silo();
   const view = S.withStock ? S.withStock(page, rows, extras) : page;
@@ -382,10 +391,12 @@ export default async function handler(request: Request, context: Context) {
   /* ‏נתיב עברי ב-config.path וב-_redirects לא נתפס ב-Netlify: הבקשה
      המקודדת חזרה 404 של הפלטפורמה, בלי שהפונקציה רצה. ‏`/afula/*` כן
      נתפס, כמו `/n/*`. נתיב שאינו אחד משלנו חוזר כמו שהוא, כדי שדף אחר
-     תחת אותה קידומת (מתווכים) לא ייעצר כאן ב-404. */
-  if (!page && underCity(pathname)) return res;
+     תחת אותה קידומת (מתווכים) לא ייעצר כאן ב-404.
+     עם cache: "manual" יציאה בלי מילוי נושאת no-store, אחרת התשובה
+     של דף אחר עלולה להישמר תחת המפתח של הפונקציה הזו. */
+  if (!page && underCity(pathname)) return uncached(res);
   const type = res.headers.get("content-type") || "";
-  if (!res.ok || !type.includes("text/html")) return res;
+  if (!res.ok || !type.includes("text/html")) return uncached(res);
   const html = await res.text();
   let out = html;
   let cache = false;
@@ -452,6 +463,9 @@ export default async function handler(request: Request, context: Context) {
   if (cache) {
     headers.set("Netlify-CDN-Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
     headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+  } else {
+    headers.set("Cache-Control", "no-store");
+    headers.set("Netlify-CDN-Cache-Control", "no-store");
   }
   const response = new Response(out, { status: res.status, headers });
   if (cache) await remember(lastGoodKey(request.url), response, waitUntilOf(context));
@@ -459,6 +473,9 @@ export default async function handler(request: Request, context: Context) {
 }
 
 export const config: Config = {
+  /* בלי זה Netlify-CDN-Cache-Control לא חל, והפונקציה רצה בכל בקשה
+     (נמדד: fwd=miss גם בבקשה השנייה, TTFB של מאות אלפיות). */
+  cache: "manual",
   path: [
     "/afula/*",
     "/silo",

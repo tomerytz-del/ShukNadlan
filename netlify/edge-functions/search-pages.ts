@@ -60,6 +60,14 @@
    וכל מסלול שאינו התאמה מדויקת מחזיר את התשובה המקורית בלי לקרוא את הגוף.
    דף הבית עצמו — הכתובת הנפוצה ביותר באתר — יוצא מכאן בלי שנגענו בו.
 
+   ‏**4. כתובת עם פרמטר סינון אינה נכנסת לאינדקס.** גוגל בחרה ב-
+   ‎/?deal=sale&rooms=4‎ כ-canonical של עצמה, למרות שהדף מצהיר על דף
+   החדרים, והכתובת התחרתה ב-‎/afula/דירות-למכירה‎. לכן כל ‎/‎ עם פרמטר
+   תוכן (‎deal‎, ‎ptype‎, ‎rooms‎, ‎city‎, ‎q‎, מחיר ועוד) יוצא עם
+   ‎noindex,follow‎ בתגית וב-‎X-Robots-Tag‎. ‎/‎ נקי, ופרמטרי מעקב
+   (‎utm_*‎, ‎fbclid‎, ‎gclid‎ וחבריהם) נשארים בלי noindex. הכותרת
+   וה-canonical של עמוד התוצאות נשארים: הגולש/ת עדיין מקבל/ת את הסינון.
+
    ## מטמון
 
    אותה מדיניות כמו רשימת דף הבית (`lib/page-cache.ts`): שעה ב-CDN
@@ -258,6 +266,51 @@ function matchKey(params: URLSearchParams): string {
    בחיפוש העמוד הוא יורד, כדי ש-?deal=sale&rooms=3&city=עפולה יישאר העמוד
    של 3 חדרים. ה-canonical נשאר בלי העיר ובלי utm. */
 const CITY_PARAM = new Set(["city"]);
+
+/* ‏region בוחר שוק ואינו סינון רשימה. פרמטרי המעקב כבר ב-NOT_CONTENT. */
+const NOT_FILTER = new Set(["region"]);
+
+function hasListingFilter(params: URLSearchParams): boolean {
+  for (const [key, raw] of params) {
+    if (NOT_CONTENT.has(key) || NOT_FILTER.has(key) || key.startsWith("utm_")) continue;
+    if (!String(raw || "").trim()) continue;
+    return true;
+  }
+  return false;
+}
+
+function robotsNoindex(html: string): string {
+  if (/<meta\b[^>]*\bname=["']robots["'][^>]*noindex/i.test(html)) return html;
+  return html.replace(/<\/head>/i, `<meta name="robots" content="noindex,follow">\n</head>`);
+}
+
+async function withFilterNoindex(request: Request, res: Response): Promise<Response> {
+  if (res.status >= 300 && res.status < 400) return res;
+  let params: URLSearchParams;
+  let page = "/";
+  try {
+    const url = new URL(request.url);
+    params = url.searchParams;
+    page = url.pathname.replace(/\.html$/, "").replace(/\/+$/, "") || "/";
+  } catch {
+    return res;
+  }
+  if (page !== "/" && page !== "/index") return res;
+  if (!hasListingFilter(params)) return res;
+  const headers = new Headers(res.headers);
+  headers.set("X-Robots-Tag", "noindex, follow");
+  const type = headers.get("content-type") || "";
+  if (!type.includes("text/html")) {
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  }
+  try {
+    const html = robotsNoindex(await res.text());
+    headers.delete("content-length");
+    return new Response(html, { status: res.status, statusText: res.statusText, headers });
+  } catch {
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  }
+}
 
 /* עיר לכותרת: עברית, רווח, גרש ומקף. ערך אחר אינו משנה את הכותרת. */
 function cityFromParams(params: URLSearchParams): string | null {
@@ -682,7 +735,7 @@ function decisionCookies(routing: NonNullable<ReturnType<typeof marketRouting>>)
   return out;
 }
 
-export default async function handler(request: Request, context: Context) {
+async function serveHome(request: Request, context: Context): Promise<Response> {
   let routing: ReturnType<typeof marketRouting> = null;
   try {
     const url = new URL(request.url);
@@ -841,6 +894,10 @@ export default async function handler(request: Request, context: Context) {
    בקרוב" כשהבחירה השמורה היא שוק שעוד לא נפתח. clearSoon מוחק פס ישן
    שנקבע מזיהוי IP. תשובה עם עוגייה היא פרטית, כדי שמטמון לא ידביק אותה
    לגולש/ת הבא/ה. */
+export default async function handler(request: Request, context: Context) {
+  return withFilterNoindex(request, await serveHome(request, context));
+}
+
 function withDecisionCookies(res: Response, routing: ReturnType<typeof marketRouting>): Response {
   const cookies = routing ? decisionCookies(routing) : [];
   if (!cookies.length) return res;
