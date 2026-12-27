@@ -9,6 +9,7 @@ const {
   INTERNAL_EMAIL_DOMAIN, phoneSigninEmail, isInternalEmail, deviceLabel,
   phoneSigninCode, parsePhoneSigninButton, phoneSigninMessage,
   phoneSigninVerifyReply, phoneSigninAnswerReply,
+  phoneSigninEnableCode, phoneSigninEnableMessage, phoneSigninEnableReply,
 } = await import("../supabase/functions/_shared/phone-signin.ts");
 
 let failed = 0;
@@ -214,6 +215,61 @@ check("האתר: כל קוד שגיאה של account-email מקבל שורה ב-
   }
   const page = readFileSync(new URL("../checkout.html", import.meta.url), "utf8");
   check("checkout: אותו דומיין פנימי", page.includes("@" + INTERNAL_EMAIL_DOMAIN.replaceAll(".", "\\.") + "$"));
+}
+
+// --- הפעלה בידי בעל/ת החשבון (20280624090000) ---
+{
+  check("הודעת ההפעלה נתפסת", phoneSigninEnableCode(phoneSigninEnableMessage("482193")) === "482193");
+  check("הפעלה: בלי ב', רווחים ותו כיוון",
+    phoneSigninEnableCode("\u200fהפעלת כניסה וואטסאפ: 482193") === "482193" &&
+    phoneSigninEnableCode("הפעלת  כניסה בוואטסאפ 482193") === "482193");
+  check("הפעלה: שבע ספרות או טקסט לפני - לא קוד",
+    phoneSigninEnableCode("הפעלת כניסה בוואטסאפ 4821934") === null &&
+    phoneSigninEnableCode("איך עושים הפעלת כניסה בוואטסאפ 482193") === null);
+  check("ההודעות לא נתפסות זו בזו",
+    phoneSigninCode(phoneSigninEnableMessage("482193")) === null &&
+    phoneSigninEnableCode(phoneSigninMessage("482193")) === null &&
+    !/אימות\s*כניסה/.test(phoneSigninEnableMessage("482193")));
+  check("תשובה: הצלחה, כשל וכשל במסד",
+    phoneSigninEnableReply({ ok: true, first_name: "מורן" }).startsWith("✅ מורן") &&
+    phoneSigninEnableReply({ ok: false }).includes("10 דקות") &&
+    phoneSigninEnableReply(null).includes("נסו לשלוח שוב"));
+
+  const enMig = readdirSync("supabase/migrations").find((f) => f.endsWith("_phone_signin_owner_enable.sql"));
+  const en = enMig ? readFileSync(`supabase/migrations/${enMig}`, "utf8") : "";
+  check("מיגרציית ההפעלה קיימת", !!enMig);
+  check("הקוד נוצר רק לכרטיס של החשבון המחובר",
+    /_phone_signin_my_card\(\)[\s\S]*?a\.user_id = \(select auth\.uid\(\)\)/.test(en) &&
+    /phone_signin_enable_start\(\)[\s\S]*?public\._phone_signin_my_card\(\)/.test(en));
+  // הכלל האחד: הכניסה וההפעלה על אותה פונקציה, ולא שתי העתקות שנפרדות
+  const elig = /function public\._phone_signin_eligible[\s\S]*?\n\$\$;/.exec(en)?.[0] || "";
+  check("הכניסה עצמה קוראת לכלל המשותף, ולא מעתיקה אותו",
+    elig.includes("public._phone_signin_account_block(m) is null") &&
+    !elig.includes("agent_wa_2fa") && !elig.includes("mfa_factors"));
+  check("כרטיס שנותק מהמשרד עדיין נכנס (כמו ב-20280604090000)",
+    /not \(p_member\.active or p_member\.released_at is not null\)/.test(en));
+  check("'פעיל' במקטע = הכניסה הייתה מכניסה עכשיו",
+    en.includes("exists (select 1 from public._phone_signin_eligible(m.id, m.phone_e164))"));
+  check("האימות: אותו חשבון ואותו נייד כמו בבקשה",
+    en.includes("m.user_id is distinct from r.user_id") && en.includes("m.phone_e164 is distinct from p_from") &&
+    en.includes("q.phone_e164 = p_from"));
+  check("אין רישום נייד אוטומטי מהודעה נכנסת בלי קוד",
+    !/insert into public\.agent_verified_phones[\s\S]*?whatsapp_messages/.test(en));
+  check("phone_signin_enable_verify ל-service_role בלבד",
+    /revoke all on function public\.phone_signin_enable_verify\(text, text\) from public, anon, authenticated;/.test(en) &&
+    /grant execute on function public\.phone_signin_enable_verify\(text, text\) to service_role;/.test(en));
+  check("כיבוי: חשבון שנכנס רק בנייד אינו נועל את עצמו בחוץ",
+    /phone_signin_disable\(\)[\s\S]*?_is_phone_only_account\(\(select auth\.uid\(\)\)\)[\s\S]*?delete from public\.agent_verified_phones/.test(en));
+  check("מנהלים חסומים, כמו בכניסה עצמה",
+    en.includes("'manager'") && en.includes("is_platform_admin"));
+
+  const hook = readFileSync("supabase/functions/whatsapp-webhook/index.ts", "utf8");
+  const iEnable = hook.indexOf('rpc("phone_signin_enable_verify"');
+  const iAgent = hook.indexOf("--- זיהוי הסוכן/ת לפי מספר הטלפון ---");
+  check("ה-webhook מטפל בהודעת ההפעלה לפני זיהוי הסוכן/ת", iEnable > 0 && iAgent > iEnable);
+  const crm = readFileSync("assets/crm.js", "utf8");
+  check("ה-CRM שולח את אותו נוסח שה-regex תופס",
+    crm.includes("'הפעלת כניסה בוואטסאפ ' + data.code") && phoneSigninEnableCode("הפעלת כניסה בוואטסאפ 123456") === "123456");
 }
 
 check("הדומיין הפנימי אחד", INTERNAL_EMAIL_DOMAIN === "users.shuknadlan.co.il" && sql.includes(INTERNAL_EMAIL_DOMAIN));
