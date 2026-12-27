@@ -6,8 +6,6 @@
 // assets/csm-prospecting.js) - כותרת חדשה נכנסת לשניהם. docs/csm-adoption.md, "מאגר טלפונים".
 // ============================================================================
 
-import { phoneKey } from "./hebrew-name.ts";
-
 export type RawRow = {
   phone: string; name?: string; office?: string; city?: string; email?: string; notes?: string;
   /** עמודות שלא שויכו לשדה: [{k: כותרת, v: ערך}] לפי סדר הקובץ - נשמרות ומוצגות בכרטיס */
@@ -89,84 +87,101 @@ export function rowsFromGrid(grid: unknown[][]): { rows: RawRow[]; mapped: Parti
   return { rows: rows.slice(0, 5000), mapped, extraCols };
 }
 
-// סימני כיווניות שוואטסאפ ואקסל מוסיפים סביב מספרים, ומקפים שאינם "-"
-const cleanLine = (l: string) => l.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "").replace(/\u00a0/g, " ")
-  // מקף ארוך בין ספרות הוא מפריד במספר; בתוך שם הוא נשאר
-  .replace(/(?<=\d)\s?[\u2010-\u2015\u2212]\s?(?=\d)/g, "-");
-// שורה של רשימה קצרה: מעבר ל-500 תווים זה כבר לא איש קשר, והתקרה מגבילה את עלות הביטויים בקובץ גדול
-const linesOf = (text: string) => String(text || "").split(/\r?\n/).map((l) => cleanLine(l.slice(0, 500))).filter((l) => l.trim());
-// טלפון ישראלי בכל מקום בשורה: נייד / 07x (10 ספרות) או קו קבוע (9), עם 972 או בלי, עם מפרידים בין הספרות
-const PHONE_IN_LINE = /(?<!\d)(?:\+?972[\s\-.()]{0,3}\(?0?\)?|\(?0)[\s\-.()]{0,3}(?:[57](?:[\s\-.()]{0,3}\d){8}|[234689](?:[\s\-.()]{0,3}\d){7})(?!\d)/g;
+// נייד או 07x (עשר ספרות) או קווי (תשע), עם +972 / (0) / סוגריים וכל מפריד. שתי צורות נפרדות,
+// אחרת "04-6521234 2 סניפים" בולע את ה-2
+const SEP = "[\\s\\-\u2010-\u2015\u2212.]{0,3}";
+const PHONE_IN_LINE = new RegExp(
+  `(?<!\\d)(?:(?:\\+|00)?972${SEP}(?:\\(0\\)|0)?${SEP}|\\(?0${SEP})(?:[57]\\d|[23489])\\)?(?:${SEP}\\d){7}(?!\\d)`, "g");
+// סוגר שנפתח לפני המספר ונסגר אחריו ("דנה (050-1234567)") אינו חלק ממנו
+const phonesIn = (s: string): string[] => (s.match(PHONE_IN_LINE) ?? []).map((p) => (p.includes(")") ? p : p.replace("(", "")).trim());
+const tidyName = (s: string) => s.replace(/(?:https?:\/\/|\bwa\.me\/)\S*/gi, " ").replace(/\(\s*\)|\[\s*\]/g, " ")
+  .replace(/^\s*\d{1,3}[.)]\s+|^\s*\d+\s*$/, "").replace(/\s+/g, " ")
+  .replace(/^[\s*•\-\u2011\u2013:\/]+|[\s\-\u2011\u2013:…\/]+$/g, "").replace(/(?:^|\s)(?:טל'?|טלפון|נייד|tel|phone)[.:]?$/i, "").trim();
 
-const DATE_LIKE = /\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b/g;
-/** רצף של 9 ספרות ומעלה שאינו טלפון ישראלי (וגם לא תאריך): נכנס לדוח כ"לא תקין", ולא נעלם */
-const strangeNumber = (s: string): string | null =>
-  (s.replace(DATE_LIKE, " ").match(/\+?\d[\d\s\-.()/]{7,}\d/g) ?? []).find((x) => x.replace(/\D/g, "").length >= 9) ?? null;
-
+// סימני כיוון בלתי נראים מגיעים עם מספר שהועתק מאנשי הקשר
+const cleanLine = (l: string) => l.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "").replace(/\u00a0/g, " ");
 // שורה שהיא בקשה או מקור ("תוסיפי למאגר מקבוצת...") ולא שם של איש קשר
 const REQUEST_LINE = /תוסיפי|תכניסי|תעלי|להוסיף|להכניס|להעלות|למאגר|במאגר|רשימה|מקבוצת|בבקשה|תבדקי|תסדרי/;
 
-/** מה שנשאר בתא אחרי הטלפון: בלי מספר שורה, תבליט או מקף תלוי. תא של ספרות בלבד אינו שם */
-const cellText = (c: string) => {
-  const t = c.replace(/^[\s\-\u2013\u2014:•*|]+|[\s\-\u2013\u2014:•*|]+$/g, "").replace(/^\d{1,4}[.)]\s*/, "").trim();
-  return /[^\d\s.\-()]/.test(t) ? t : "";
-};
-
-/**
- * טקסט חופשי (הודעה, ‎.txt‎ או טבלה שהודבקה): שורה לכל מספר, והטלפון בכל מקום בשורה. מה שסביבו, לפי הסדר:
- * שם, משרד, עיר. שני טלפונים בשורה - שתי שורות עם אותו שם. כרטיס בשתי שורות (שם, ומתחתיו מספר) נקרא
- * רק כשרוב הרשימה בנויה כך, כדי שכותרת ("בלי שמות") לא תהפוך לשם של המספר שמתחתיה.
- */
-export function rowsFromText(text: string): RawRow[] {
-  const parsed = linesOf(text).map((line) => {
-    let phones: string[] = line.match(PHONE_IN_LINE) ?? [];
-    let rest = line.replace(PHONE_IN_LINE, "\t");
-    if (!phones.length) {
-      const odd = strangeNumber(line);
-      if (odd) { phones = [odd]; rest = line.replace(odd, "\t"); }
-    }
-    return { phones: phones.map((p) => p.trim()), parts: rest.split(/[,\t;|]/).map(cellText).filter(Boolean) };
-  });
-  const bare = parsed.map((p, i) => p.phones.length && !p.parts.length ? i : -1).filter((i) => i >= 0);
-  // כרטיס בשתי שורות: הכיוון (שם מעל המספר או מתחתיו) נקבע פעם אחת לכל הרשימה, אחרת כל שם זז למספר השכן
-  const nameAt = (i: number, step: number) => {
-    const q = parsed[i + step];
-    return q && !q.phones.length && q.parts.length === 1 && q.parts[0].length <= 60 && !REQUEST_LINE.test(q.parts[0]) ? q.parts : null;
-  };
-  const above = bare.filter((i) => nameAt(i, -1)).length, below = bare.filter((i) => nameAt(i, 1)).length;
-  // שוויון עם שורה בשני הקצוות (הקדמה לפני הרשימה) אינו ניתן להכרעה: עדיף בלי שמות מאשר שם של מישהו אחר
-  const step = above > below ? -1 : below > above ? 1 : !nameAt(bare[0] ?? 0, -1) ? 1 : 0;
-  const twoLine = step !== 0 && bare.length >= 2 && Math.max(above, below) > bare.length * 0.6;
-  return parsed.flatMap((p, i) => {
-    const parts = twoLine && !p.parts.length ? nameAt(i, step) ?? p.parts : p.parts;
-    return p.phones.map((phone) => {
-      const o: RawRow = { phone };
-      if (parts[0]) o.name = parts[0].slice(0, 120);
-      if (parts[1]) o.office = parts[1].slice(0, 160);
-      if (parts[2]) o.city = parts[2].slice(0, 80);
-      return o;
-    });
-  }).slice(0, 5000);
+/** כרטיס בשתי שורות (שם, ומעליו או מתחתיו מספר) - רק כשרוב הרשימה בנויה כך. הכיוון נקבע פעם אחת לכולה,
+ *  אחרת כל שם זז למספר השכן; כשאי אפשר להכריע - בלי שמות, ולא שם של מישהו אחר. */
+function twoLineNames(lines: { bare: RawRow[]; name: string }[]): void {
+  const at = lines.flatMap((l, i) => (l.bare.length ? [i] : []));
+  const name = (i: number, step: number) => lines[i + step]?.name || "";
+  const above = at.filter((i) => name(i, -1)).length, below = at.filter((i) => name(i, 1)).length;
+  if (at.length < 2 || Math.max(above, below) <= at.length * 0.6) return;
+  const step = above > below ? -1 : below > above ? 1 : !name(at[0], -1) ? 1 : 0;
+  if (!step) return;
+  for (const i of at) if (name(i, step)) for (const r of lines[i].bare) r.name = name(i, step);
 }
 
-const OUTCOME_WORDS = /לא ענ|ניתק|ענה|ענתה|אין מענה|תפוס|עסוק|לחזור|יחזור|תחזור|לא רלוונטי|שגוי|מעוניינ|מעוניין|מתעניין|מתעניינת|לא לפנות|ביקש|הודעה|דיברתי|לא זמינ/;
-// בקשה על המספרים שאינה "להכניס" או "לבדוק מי קיים" - שייכת למודל
-const OTHER_REQUEST = /תזכור|תזכיר|תסמני|לסמן|סמני|(?:תעדכני|לעדכן)(?!.*מאגר)|תשלחי|לשלוח|תמחקי|למחוק|תתקשרי|לא לפנות/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/**
- * האם ההודעה היא **רשימה להעלאה** ולא דיווח או בקשה אחרת. רשימה כזו לא עוברת במודל (53 מספרים = 53
- * קריאות לכלי, שנחתכו ב-max_tokens). בספק - למודל: חמישה מספרים שונים ומעלה, רוב השורות בצורת איש קשר
- * (עד שני מספרים ומעט טקסט), רק מיעוט עם תוצאת שיחה, והטקסט שליד המספרים אינו אותו משפט שחוזר.
- */
-export function isPhoneList(text: string, rows: RawRow[] = rowsFromText(text)): boolean {
-  if (new Set(rows.map((r) => phoneKey(r.phone))).size < 5 || OTHER_REQUEST.test(proseAround(text))) return false;
-  const withPhone = linesOf(text).filter((l) => l.match(PHONE_IN_LINE));
-  const contact = withPhone.filter((l) => l.match(PHONE_IN_LINE)!.length <= 2 && l.replace(PHONE_IN_LINE, "").trim().length <= 80);
-  if (contact.length < withPhone.length * 0.7 || contact.length < 3) return false;
-  // משפט (שלוש מילים ומעלה) שחוזר ליד המספרים; שם משרד שחוזר ("רימקס") הוא רשימה
-  const names = rows.map((r) => r.name).filter((n) => n && n.split(/\s+/).length >= 3);
-  if (names.length >= 5 && new Set(names).size < names.length / 2) return false;
-  return withPhone.filter((l) => OUTCOME_WORDS.test(l)).length <= withPhone.length / 3;
+/** שורת כותרות של טבלה מודבקת: בלי מספר, ועם עמודת טלפון. מחזירה מה השדה של כל עמודה */
+function headerOf(parts: string[]): string[] | null {
+  if (parts.filter(Boolean).length < 2 || !parts.some((c) => GUESS.phone.test(c))) return null;
+  const used = new Set<string>();
+  const cols = parts.map((c) => {
+    const f = FIELDS.find((x) => !used.has(x) && GUESS[x].test(c));
+    if (f) used.add(f);
+    return f ?? c;
+  });
+  const area = cols.findIndex((c) => CITY_FALLBACK.test(c));
+  if (area >= 0 && !used.has("city")) cols[area] = "city";
+  return cols;
+}
+
+/** טקסט חופשי (הודעה מודבקת או ‎.txt‎). המספר בכל מקום בשורה, וכל מספר בשורה הוא כרטיס. שורת כותרות
+ *  (טאב, פסיק או קו) קובעת את השדות עד השורה הריקה הבאה; בלעדיה, לפי הסדר: שם, משרד, עיר (תא ריק
+ *  שומר מקום). ‏unread = שורות עם מספר ארוך שלא נקרא כטלפון, כדי שלא ייעלמו בשקט. */
+export function phonesFromText(text: string): { rows: RawRow[]; unread: string[] } {
+  const rows: RawRow[] = [];
+  const unread: string[] = [];
+  let header: string[] | null = null;
+  const lines: { bare: RawRow[]; name: string }[] = [];
+  for (const raw of cleanLine(String(text || "")).split(/\r?\n/)) {
+    const line = raw.replace(/^\s*\|/, "").replace(/\|\s*$/, "");
+    if (!line.trim()) { header = null; continue; }
+    const parts = line.split(line.includes("\t") ? "\t" : /[,;|]/).map((c) => c.trim());
+    const phones = phonesIn(line);
+    if (!phones.length) {
+      const foreign = parts.find(looksLikePhone);
+      if (foreign) phones.push(foreign);   // הדוח יגיד שהוא לא תקין
+      else {
+        const head = headerOf(parts);
+        header = head ?? header;
+        const alone = parts.filter(Boolean).length === 1 && line.length <= 60 && !REQUEST_LINE.test(line) ? tidyName(line) : "";
+        lines.push({ bare: [], name: !head && /\p{L}/u.test(alone) ? alone : "" });
+        if (/\d(?:[\s\-.]?\d){8,}/.test(line)) unread.push(line.trim().slice(0, 80));
+        continue;
+      }
+    }
+    const o: Omit<RawRow, "phone"> = {};
+    const put = (f: "name" | "office" | "city" | "email" | "notes", v: string) => {
+      if (v && !o[f]) o[f] = v.slice(0, f === "notes" ? 2000 : f === "city" ? 80 : 160);
+    };
+    const cells = parts.map((c) => {
+      const bare = tidyName(phones.reduce((t, ph) => t.replace(ph, " "), c));
+      return { bare, phoneOnly: !bare && phones.some((ph) => c.includes(ph)), index: /^\d{1,4}[.)]?$/.test(c) };
+    });
+    if (header && parts.length > 1) {
+      cells.forEach(({ bare }, n) => {
+        const f = header![n];
+        if (f === "phone") put("name", bare);   // "דנה 050-..." בתוך עמודת הטלפון
+        else if (f && (FIELDS as readonly string[]).includes(f)) put(f as "name", bare);
+        else if (bare) (o.extra ??= []).push({ k: (f || `עמודה ${n + 1}`).slice(0, 60), v: bare.slice(0, 500) });
+      });
+    } else {
+      const free = cells.filter((c, n) => !c.phoneOnly && !(n === 0 && c.index) && !EMAIL.test(c.bare)).map((c) => c.bare);
+      (["name", "office", "city"] as const).forEach((f, n) => put(f, free[n] ?? ""));
+      put("email", cells.find((c) => EMAIL.test(c.bare))?.bare ?? "");
+    }
+    const added = phones.map((phone): RawRow => ({ phone, ...o }));
+    rows.push(...added);
+    lines.push({ bare: Object.keys(o).length ? [] : added, name: "" });
+  }
+  twoLineNames(lines);
+  return { rows: rows.slice(0, 5000), unread };
 }
 
 /** כרטיסי אנשי קשר (‎.vcf‎): FN / ORG / TEL בכל כרטיס, כולל קידוד quoted-printable של אנדרואיד */
@@ -189,11 +204,6 @@ export function rowsFromVcard(text: string): RawRow[] {
   }).slice(0, 5000);
 }
 
-/** המילים שלה סביב הרשימה ("תוסיפי, זה מקבוצת טבריה") - נשמרות בהיסטוריה, כי המקור כתוב שם */
-export function proseAround(text: string): string {
-  return linesOf(text).filter((l) => !l.match(PHONE_IN_LINE)).join(" ").trim().slice(0, 600);
-}
-
 /** קלט הכלי של קריאת תמונה ← שורות: רק מה שנראה כמו טלפון, ורק ארבעת השדות */
 export function rowsFromScan(input: unknown): RawRow[] {
   const list = (input as { contacts?: unknown[] } | null)?.contacts;
@@ -203,7 +213,7 @@ export function rowsFromScan(input: unknown): RawRow[] {
     const txt = (v: unknown, n: number) => (typeof v === "string" ? cleanLine(v).trim().slice(0, n) : "");
     // "טל: 050-..." או מספר זר: המספר נשלף, ומה שלא ישראלי נספר בדוח כלא תקין
     const raw = txt(r.phone, 60);
-    const phone = raw.match(PHONE_IN_LINE)?.[0].trim() ?? strangeNumber(raw);
+    const phone = phonesIn(raw)[0] ?? raw.match(/\+?\d(?:[\s\-.()/]*\d){8,}/)?.[0];
     if (!phone) return [];
     const o: RawRow = { phone };
     const name = txt(r.name, 120), office = txt(r.office, 160), city = txt(r.city, 80);
@@ -218,7 +228,7 @@ export function rowsFromScan(input: unknown): RawRow[] {
 export const stashTime = (name: unknown) => Number(String(name ?? "").replace(/\D/g, "")) || 0;
 
 const KIND_HE: Record<string, string> = {
-  ok: "ייכנסו", in_file: "כפולים בקובץ", invalid: "מספר לא תקין", suppressed: "ברשימת \"לא לפנות\"",
+  ok: "ייכנסו", in_file: "כפולים ברשימה", invalid: "מספר לא תקין", suppressed: "ברשימת \"לא לפנות\"",
   agent: "כבר יועצים במערכת", staff: "צוות ההטמעה", prospect: "כבר מתעניינים", raw: "כבר במאגר",
 };
 
@@ -232,7 +242,7 @@ export function importReportText(fileName: string, report: ImportReport, mapped:
   const counts = report.counts || {};
   const fill = Number(report.fill) || 0;
   const lines = Object.entries(counts).filter(([, n]) => n).map(([k, n]) => `- ${n} ${KIND_HE[k] || k}`);
-  if (fill) lines.push(`- ${fill} מהמספרים שכבר במאגר יקבלו מהקובץ פרטים שחסרים להם`);
+  if (fill) lines.push(`- ${fill} מהמספרים שכבר במאגר יקבלו מהרשימה פרטים שחסרים להם`);
   // "מי מהם כבר קיים?" היא השאלה הראשונה על כל רשימה - שמות, ולא רק מספר
   const known = (report.issues || []).filter((x) => ["raw", "prospect", "agent", "suppressed"].includes(String(x.kind)))
     .map((x) => x.name || x.phone).filter(Boolean);

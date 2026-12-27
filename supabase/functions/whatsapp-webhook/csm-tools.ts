@@ -463,6 +463,15 @@ export const CSM_TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: "csm_raw_check_list",
+    description:
+      "רשימת מספרים שהיא הדביקה בשיחה: בדיקה אחת של **כולם** מול המאגר, הסוכנים, המתעניינים ורשימת \"לא לפנות\". בלי פרמטרים - " +
+      "המערכת קוראת את המספרים מההודעה שלה (הנוכחית, או האחרונה שיש בה רשימה). להשתמש בו לכל רשימה של שלושה מספרים ומעלה, במקום csm_raw " +
+      "לכל מספר. מחזיר כמה חדשים (counts.ok), מי כבר קיים ואיפה (issues), מה לא נקרא (unread), וכמה בלי שם. הבדיקה אינה מוסיפה: " +
+      "ההוספה ב-csm_raw_import_confirm, אחרי שהיא ראתה את התוצאה ואישרה. לא לרשימה של מי שביקשו לא לפנות אליהם.",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
     name: "csm_raw_import_confirm",
     description:
       "אחרי שהיא שלחה רשימת טלפונים (קובץ, הודעה, צילום מסך או PDF) וראתה את הדוח: הכנסה למאגר, והשלמת פרטים חסרים למספרים שכבר בו (התוצאה: added חדשים, updated שהושלמו - לומר לה את שניהם). import_key מההיסטוריה ([... import_key=...]), " +
@@ -524,7 +533,7 @@ export function csmCapabilities(name?: string | null, first = false): string {
     "- *הערות על סוכן/ת* - \"תרשמי על דנה שהיא מעדיפה בוקר\", \"מה רשום על יוסי?\"",
     "- *יומן השיחות* - הערה על שיחה ותזכורת לחזור: \"תזכירי לי לחזור אליו מחר בבוקר\"",
     "- *לידים של ההטמעה* - משרדים שמגייסים: \"תוסיפי ליד: משרד אלון, 052-1234567\", \"מה הלידים הפתוחים?\"",
-    "- *מאגר טלפונים ותור חיוג* - \"תוסיפי למאגר 050-1234567 משה, רימקס, מכנס היזמים\", \"למי להתקשר עכשיו?\", \"משה לא ענה\", \"משה מעוניין\"; ואפשר לשלוח לי רשימה שלמה - קובץ Excel או CSV, צילום מסך, PDF או הדבקה בהודעה - ואראה מה חדש ומה כבר קיים לפני שאכניס",
+    "- *מאגר טלפונים ותור חיוג* - \"תוסיפי למאגר 050-1234567 משה, רימקס, מכנס היזמים\", \"למי להתקשר עכשיו?\", \"משה לא ענה\", \"משה מעוניין\"; ואפשר לשלוח לי רשימה שלמה - קובץ Excel או CSV, צילום מסך, PDF, או להדביק כאן רשימת מספרים - ואראה מה חדש ומה כבר קיים לפני שאכניס",
     "- *סיכום יום* - \"מה עשיתי היום?\", \"מי לא ענה לי היום?\", \"תני לי את הסיכום של אתמול\"",
     "- *עדכון פרטי סוכן/ת* - \"הנייד החדש של יוסי הוא 050-...\"",
     "- *קישורים לסוכנים* - \"מה הקישור למסלולים?\", \"תשלחי ליוסי את הקישור להוספת נכס ב-CRM\" (אראה לך את הנוסח לפני שאשלח), \"תכיני לי הודעה עם המסלולים למשרד אלון 052-1234567\" (קישור שנשלח מהטלפון שלך)",
@@ -701,6 +710,8 @@ export type CsmExtras = {
   dial?: (target: { agent_id?: string; prospect_id?: string; raw_id?: string; phone?: string; name?: string }) =>
     Promise<{ success?: boolean; error?: string; prospect_id?: string | null }>;
   review?: (callId: string) => Promise<{ ok: true } | { error: string }>;
+  /** csm_raw_check_list: הרשימה מההודעה שלה, מול המאגר (csm-chat.ts) */
+  checkList?: () => Promise<Record<string, unknown>>;
   insights?: (days: unknown) => Promise<{ report_id: string; already?: boolean; days: number } | { error: string }>;
 };
 
@@ -847,6 +858,10 @@ export async function runCsmTool(
       return await rpc("csm_suppress", { p_phone: input.phone ?? null, p_reason: input.note ?? null });
     }
     return { ok: false, error: "פעולה לא מוכרת." };
+  }
+
+  if (name === "csm_raw_check_list") {
+    return extras.checkList ? await extras.checkList() : { ok: false, error: "הבדיקה לא זמינה כרגע." };
   }
 
   if (name === "csm_raw_import_confirm") {
