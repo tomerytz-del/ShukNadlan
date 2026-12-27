@@ -4080,6 +4080,20 @@ async function publishAskOpen(ctx: ToolContext, propertyId: string): Promise<boo
   return !!data;
 }
 
+/** אלבום ומיד אחריו הודעה, או יצירה וצירוף באותו תור: השאלה עוד מול העיניים. */
+const DESTINATION_REASK_MS = 2 * 60 * 1000;
+
+/** השאלה יצאה ממש עכשיו. ‏expires_at מתחדש בכל שליחה, ולכן ממנו יודעים מתי. */
+async function destinationJustAsked(ctx: ToolContext, propertyId: string): Promise<boolean> {
+  const { data, error } = await ctx.supabase.from("whatsapp_pending_actions")
+    .select("id").eq("agent_id", ctx.agent.id).eq("action", "publish").eq("subject_id", propertyId)
+    .is("executed_at", null).is("claimed_at", null)
+    .gt("expires_at", new Date(Date.now() + REISSUE_BUTTON_TTL_MS - DESTINATION_REASK_MS).toISOString())
+    .limit(1);
+  if (error) console.error("destination recent read failed", error.code);
+  return !!data?.length;
+}
+
 /**
  * אחרי כל פעולה על נכס שעוד לא נבחר לו יעד, השאלה יוצאת שוב. ב-27.12.2026 הסוכן
  * עדכן מחיר, צירף סרטון וביקש קישור, והבחירה נשארה למעלה בצ'אט בלי שנענתה.
@@ -4093,14 +4107,17 @@ async function remindDestination(
 ): Promise<Record<string, unknown>> {
   // בשיחה הקולית אין כפתורים, והקוד שלה שואל על הפרסום בעצמו
   if (!ctx.outbox || ctx.screen || !destinationOpenFor(p.status, p.unpublished_origin)) return {};
-  const [open, asks] = await Promise.all([firstPrice || publishAskOpen(ctx, p.id), gabrielaAsksBeforePublish(ctx)]);
+  const [open, asks, justAsked] = await Promise.all([
+    firstPrice || publishAskOpen(ctx, p.id),
+    gabrielaAsksBeforePublish(ctx),
+    destinationJustAsked(ctx, p.id),
+  ]);
   if (!open || !asks) return {};
-  const gate = await askPublishConfirm(ctx, p.id, String(p.title || ""));
-  if (!gate.ok) return {};
+  if (!justAsked && !(await askPublishConfirm(ctx, p.id, String(p.title || ""))).ok) return {};
   return {
     published: false,
     destination_pending: true,
-    destination_note: "הנכס עדיין לא מפורסם בשום מקום כי לא נבחר לאן. אמרי זאת במשפט ובקשי לבחור עכשיו בהודעה שיוצאת אחרייך. " +
+    destination_note: "הנכס עדיין לא מפורסם בשום מקום כי לא נבחר לאן. אמרי זאת במשפט ובקשי לבחור עכשיו בכפתורים של \"לאן לפרסם\". " +
       "בלי קישור לדף הנכס.",
   };
 }
@@ -6038,20 +6055,25 @@ async function unpublishedLinkStop(ctx: ToolContext, p: Record<string, unknown>)
   ctx.conv.last_property_id = id;
   const stop = { ok: false, not_published: true, property_id: id, title: p.title, status: p.status };
   const noLink = "אין קישור לשלוח, כי הנכס לא מפורסם באתר. אל תכתבי כתובת ואל תבטיחי כפתור לדף הנכס. ";
+  // בלי שאלת יעד: הכרטיס ב-CRM נפתח גם לנכס שנמכר או בארכיון
+  const card = () => {
+    const sent = crmButton(ctx, crmPropertyLink(id), "🏠 לכרטיס הנכס", "הנכס לא באתר. הכרטיס שלו ב-CRM:");
+    return sent.crm_button_sent ? { ...sent, crm_note: "יצא כפתור לכרטיס הנכס ב-CRM. הוא לסוכן/ת בלבד, לא ללקוחות." } : sent;
+  };
   if (p.license_hold_at) {
-    return { ...stop, error: "הנכס ממתין לאישור רישיון התיווך.", guidance: noLink + "הוא יעלה לאתר כשהרישיון יאושר." };
+    return { ...stop, ...card(), error: "הנכס ממתין לאישור רישיון התיווך.", guidance: noLink + "הוא יעלה לאתר כשהרישיון יאושר." };
   }
   // נכס שירד מהאתר, או שנבחר לו "רק מאגר", כבר נענה. שואלים שוב רק כשהשאלה עצמה פתוחה.
   const answered = p.unpublished_origin === "taken_down" ||
     (Array.isArray(p.publish_channels) && p.publish_channels.includes("save"));
   if (!destinationOpenFor(p.status, p.unpublished_origin) || (answered && !await publishAskOpen(ctx, id))) {
-    return { ...stop, error: "הנכס אינו באתר.", guidance: noLink + "אמרי את המצב שלו, ושאלי אם להחזיר אותו לפרסום (set_property_status עם active)." };
+    return { ...stop, ...card(), error: "הנכס אינו באתר.", guidance: noLink + "אמרי את המצב שלו, ושאלי אם להחזיר אותו לפרסום (set_property_status עם active)." };
   }
   if (!(Number(p.price) > 0)) {
-    return { ...stop, needs_price: true, error: "לנכס אין מחיר.", guidance: noLink + "שאלי מה המחיר, ואחריו מפרסמים." };
+    return { ...stop, ...card(), needs_price: true, error: "לנכס אין מחיר.", guidance: noLink + "שאלי מה המחיר, ואחריו מפרסמים." };
   }
   if (ctx.screen || !await gabrielaAsksBeforePublish(ctx)) {
-    return { ...stop, error: "הנכס לא מפורסם.", guidance: noLink + "שאלי אם לפרסם אותו (set_property_status עם active)." };
+    return { ...stop, ...card(), error: "הנכס לא מפורסם.", guidance: noLink + "שאלי אם לפרסם אותו (set_property_status עם active)." };
   }
   const gate = await askPublishConfirm(ctx, id, String(p.title || ""));
   if (!gate.ok) return { ...stop, error: gate.error, guidance: noLink + String(gate.guidance || "") };
@@ -6090,10 +6112,8 @@ async function toolPropertyLink(ctx: ToolContext, input: Record<string, unknown>
     return { ok: false, error: "לא נמצא נכס כזה." };
   }
   if (p.status !== "active") {
-    const stop = await unpublishedLinkStop(ctx, p);
-    // שאלה שיצאה היא הודעה, ונספרת בתקרה של התור
-    if (!stop.destination_pending) ctx.linkedProperties?.delete(propertyId);
-    return stop;
+    // גם כאן יוצאת הודעה (שאלת יעד או כפתור לכרטיס), ולכן הנכס נספר בתקרה של התור
+    return await unpublishedLinkStop(ctx, p);
   }
 
   const link = propertyLink(String(p.id));

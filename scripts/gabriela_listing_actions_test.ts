@@ -385,7 +385,11 @@ const linkTool = agentSrc.slice(agentSrc.indexOf("async function toolPropertyLin
 check("property_link עוצר נכס שאינו באוויר לפני שנבנה קישור",
   linkTool.indexOf("unpublishedLinkStop(ctx, p)") > 0
   && linkTool.indexOf("unpublishedLinkStop(ctx, p)") < linkTool.indexOf("propertyLink(String(p.id))"));
-check("עדכון, תמונות וסרטון שואלים שוב", agentSrc.split("...await remindDestination(ctx, existing").length === 5);
+// לפי הכלי ולא לפי מספר המופעים: ניסוח אחר של הקריאה, או כלי נוסף ששואל, לא שוברים
+for (const tool of ["toolUpdateProperty", "toolAttachImages", "toolAttachVideo", "toolManageImages"]) {
+  const body = agentSrc.split(`async function ${tool}(`)[1]?.split(/\n(?:export )?(?:async )?function /)[0] || "";
+  check(`${tool} שואל שוב לאן לפרסם`, /\bremindDestination\s*\(/.test(body));
+}
 const siteSocial = destRows.find((row) => row.title === "אתר + רשתות");
 const saveOnly = destRows.find((row) => row.title === "רק לשמור במאגר");
 check("שתי שורות של אותה בקשה", !!siteSocial && !!saveOnly
