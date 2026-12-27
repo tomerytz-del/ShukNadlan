@@ -100,13 +100,15 @@
     c.innerHTML = '<button type="button" class="lv-close lv-min" id="lvMin" data-lv="min" aria-label="מזעור השיחה"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>'
       + '<div class="lv-row"><button type="button" class="lv-max" id="lvMax" data-lv="max" aria-label="השיחה במסך מלא">' + WAVE + '</button>'
       + '<div class="lv-text"><b id="lvState" tabindex="-1"></b><small><span id="lvTime"></span> <span id="lvSub"></span></small></div>'
-      + '<button type="button" class="lv-mute lv-plus" id="lvPlus" data-lv="add" aria-expanded="false" aria-controls="lvAdd" aria-label="צירוף תמונות או הסכם"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="lv-lbl">צירוף</span></button>'
+      + '<button type="button" class="lv-mute lv-plus" id="lvPlus" data-lv="add" aria-expanded="false" aria-controls="lvAdd" aria-label="צירוף תמונות, הסכם או קובץ"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="lv-lbl">צירוף</span></button>'
       + '<button type="button" class="lv-mute" id="lvMute" data-lv="mute" aria-pressed="false" aria-label="השתקה של המיקרופון">' + MIC + '<span class="lv-lbl">השתקה</span></button>'
       + '<button type="button" class="lv-end" id="lvEnd" data-lv="end">סיום</button>'
       + '<button type="button" class="lv-close" id="lvClose" data-lv="close" aria-label="סגירה" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>'
       + '<p class="lv-note" id="lvNote" hidden></p>'
       + '<p class="lv-hint">אפשר לבקש למשל: "תוסיפי לקוח", "תמצאי לו דירות" או "תקבעי פגישה למחר"</p>'
-      + '<div class="lv-acts" id="lvAdd" hidden><button type="button" class="lv-btn" data-lv="images">תמונות לנכס</button><button type="button" class="lv-btn" data-lv="doc">הסכם בלעדיות חתום</button></div>'
+      + '<div class="lv-acts" id="lvAdd" hidden><button type="button" class="lv-btn" data-lv="images">תמונות לנכס</button><button type="button" class="lv-btn" data-lv="doc">הסכם בלעדיות</button><button type="button" class="lv-btn" data-lv="file">קובץ</button>'
+      + '<small>קובץ: אקסל של נכסים, לידים או לקוחות, אנשי קשר, או דף מידע תכנוני</small></div>'
+      + '<div class="lv-acts lv-parcels" id="lvParcels" hidden></div>'
       + '<div class="lv-acts" id="lvActs" hidden></div>'
       + '<details class="lv-box" id="lvBox" hidden><summary id="lvCount"></summary><div class="lv-items" id="lvItems"></div></details>'
       + '<p class="sr-only" role="status" id="lvLive"></p>';
@@ -191,7 +193,8 @@
     else if (act.dataset.lv === 'end') finish('user');
     else if (act.dataset.lv === 'mute') toggleMute();
     else if (act.dataset.lv === 'add') openAdd($('lvAdd').hidden);
-    else if (act.dataset.lv === 'images' || act.dataset.lv === 'doc') pick(act.dataset.lv);
+    else if (ATTACH[act.dataset.lv]) pick(act.dataset.lv);
+    else if (act.dataset.lv === 'parcel') pickedParcel(Number(act.dataset.parcel));
     else if (act.dataset.lv === 'again') start(call.resumeId);
     else if (act.dataset.lv === 'close') dismiss();
     else if (act.dataset.lv === 'wa'){ const text = call && call.asr ? 'היי גבריאלה, נמשיך מהשיחה הקולית שלנו' : ''; dismiss(); openGabrielaChat(text); }
@@ -678,7 +681,16 @@
 
   /* ---------- צירוף קבצים ---------- */
   const DOC_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'], DOC_MAX = 7 * 1024 * 1024, MAX_PHOTOS = 20;
+  // סיומות וגם סוגים: באנדרואיד אקסל מגיע לפעמים בלי סוג, ובאייפון הסינון הוא לפי הסוג
+  const FILE_TYPES = '.xlsx,.xls,.csv,.vcf,.pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/vcard,text/x-vcard,application/pdf';
+  const FILE_MAX = 5 * 1024 * 1024;
+  const ATTACH = {
+    images: { accept: 'image/*', wait: 'מחכה לתמונות', done: 'התמונות עלו' },
+    doc: { accept: DOC_TYPES.join(','), wait: 'מחכה להסכם', done: 'ההסכם עלה' },
+    file: { accept: FILE_TYPES, wait: 'מחכה לקובץ', done: 'הקובץ עלה' },
+  };
   function openAdd(on){
+    $('lvParcels').hidden = true;
     $('lvAdd').hidden = !on;
     $('lvPlus').setAttribute('aria-expanded', String(on));
   }
@@ -693,10 +705,10 @@
     if (!active() || !me.conv || (me.busy && !me.picking)) return;   // בחירה שנשכחה פתוחה - החדשה מחליפה אותה
     const input = me.picking = document.createElement('input');   // נשמר: ספארי אוסף אלמנט שאינו בדף באמצע הבחירה
     input.type = 'file';
-    input.accept = kind === 'doc' ? DOC_TYPES.join(',') : 'image/*';
+    input.accept = ATTACH[kind].accept;
     input.multiple = kind === 'images';
     me.files = me.files || 'pick';   // נותקה בזמן הבחירה? יש מה להמשיך גם אם עוד לא דיברו
-    busy(me, kind === 'doc' ? 'מחכה להסכם' : 'מחכה לתמונות');
+    busy(me, ATTACH[kind].wait);
     // בזמן הבחירה שותקים: בלי זה היא שואלת "אפשר להמשיך?" ו-ElevenLabs מנתקת על שקט. עד שתי דקות
     let keep = 0;
     const alive = () => {
@@ -720,11 +732,60 @@
       if (!files.length || (me.picking && me.picking !== input)){ stop(); return; }
       me.picking = null;
       alive();
-      send(me, kind, files).catch(err => { console.warn('live attach', err); showToast('ההעלאה לא הצליחה. כדאי לנסות שוב.', 7000); }).finally(stop);
+      send(me, kind, files).catch(uploadFailed).finally(stop);
     });
     input.click();
   }
-  async function send(me, kind, files){
+  const uploadFailed = err => { console.warn('live attach', err); showToast('ההעלאה לא הצליחה. ' + heErr(err), 7000); };
+
+  /* ‏"קובץ": השרת מזהה מה יש בו ואינו קולט דבר, וגבריאלה שואלת אם לקלוט. מחזיר את המשפט שנשלח לה, או null.
+     אנשי קשר נקראים כאן ולא עולים: ספר טלפונים שלם אינו יוצא מהמכשיר (docs/crm-contacts-import.md) */
+  async function sendFile(me, f, parcel){
+    if (f.size > FILE_MAX){ showToast('הקובץ גדול מדי. עד 5MB.', 6000); return null; }
+    if (/\.vcf$/i.test(f.name) || /vcard/i.test(f.type)) return openContacts(f);
+    busy(me, 'קוראת את הקובץ');
+    const r = await edgeCall(SUPABASE_URL + '/functions/v1/gabriela-live-file', { action: 'file', call_id: me.id, file_name: f.name,
+      parcel, file_base64: String(await readAsDataUrl(f)).split(',')[1] || '' });
+    if (!r.ok) throw r.data;
+    const d = r.data;
+    if (d.kind === 'properties') return 'העליתי קובץ נכסים';
+    if (d.kind === 'people') return 'העליתי קובץ של אנשים';
+    if (d.kind === 'planning'){
+      if (d.message) showToast(d.message, 8000);
+      loadItems(call);
+      return 'העליתי דף מידע תכנוני, והוא נשמר לחלקה';
+    }
+    if (d.kind === 'parcel'){ askParcel(me, f, d.parcels); return null; }
+    const text = /\.csv$/i.test(f.name) ? await openContacts(f, true) : null;   // ייצוא מ-Google Contacts
+    if (!text) showToast(/\.pdf$/i.test(f.name) ? 'זה לא דף מידע תכנוני שאני מכירה (כרגע רק של עפולה). הסכם בלעדיות מעלים בכפתור שלידו.'
+      : 'לא זיהיתי נכסים או אנשים בקובץ. צריך שורת כותרות, ובה למשל "שם" ו"טלפון", או "סוג נכס", "סוג עסקה" ו"מחיר".', 9000);
+    return text;
+  }
+  async function openContacts(f, quiet){
+    await crmNeed('contacts');
+    const list = await window.ContactImport.parseFile(f);
+    if (!list.length){ if (!quiet) showToast('לא נמצאו אנשי קשר בקובץ.', 6000); return null; }
+    expand(false);
+    ciShowList(list, 'file');
+    return 'פתחתי קובץ אנשי קשר במסך, ושם בוחרים מי נכנס ללקוחות';
+  }
+  let parcelFile = null;
+  function askParcel(me, f, parcels){
+    parcelFile = { me, f };
+    $('lvParcels').innerHTML = '<small>הדף כולל כמה חלקות. לאיזו לשמור אותו?</small>'
+      + parcels.map(n => Number(n)).filter(Boolean).map(n => '<button type="button" class="lv-btn" data-lv="parcel" data-parcel="' + n + '">חלקה ' + n + '</button>').join('');
+    $('lvParcels').hidden = false;
+    announce('הדף כולל כמה חלקות. לאיזו לשמור אותו?');
+  }
+  function pickedParcel(n){
+    const { me, f } = parcelFile || {};
+    parcelFile = null;
+    $('lvParcels').hidden = true;
+    if (!f || call !== me || me.over || me.busy) return;
+    send(me, 'file', [f], n).catch(uploadFailed).finally(() => busy(me, ''));
+  }
+
+  async function send(me, kind, files, parcel){
     let text;
     const paths = [];
     if (kind === 'doc'){
@@ -736,6 +797,9 @@
         file_base64: String(await readAsDataUrl(f)).split(',')[1] || '' });
       if (!r.ok) throw new Error(r.data && r.data.error || 'stage');
       text = 'העליתי הסכם בלעדיות חתום';
+    } else if (kind === 'file'){
+      text = await sendFile(me, files[0], parcel);
+      if (!text) return;
     } else {
       const all = files.slice(0, MAX_PHOTOS), store = sb.storage.from(IMAGES_BUCKET), agentId = currentAgent.id;
       let next = 0, done = 0;
@@ -770,7 +834,7 @@
     }
     to.files = 'sent';
     if (to.over){
-      if (call === to && to.resumeId) say('השיחה נעצרה', (kind === 'doc' ? 'ההסכם עלה' : 'התמונות עלו') + '. אפשר להמשיך מאותו מקום.');
+      if (call === to && to.resumeId) say('השיחה נעצרה', ATTACH[kind].done + '. אפשר להמשיך מאותו מקום.');
       return;
     }
     while (!to.over && !to.conv) await wait(200);
@@ -851,7 +915,7 @@
     me.resumeId = reason !== 'disconnected' ? '' : me.asr || me.files ? me.id : me.resumeId;
     if (me.resumeId){ endView('השיחה נעצרה', 'אפשר להמשיך מאותו מקום.', 'להמשיך את השיחה'); return; }
     if (reason === 'user' && !me.items && !me.asr){ dismiss(); if (time) showToast('השיחה הסתיימה (' + time + ')'); return; }
-    if (reason === 'limit' && me.files === 'sent'){ endView('השיחה הסתיימה', 'הגענו לסוף הזמן. תמונות או הסכם שהעלית ולא צורפו יחכו לשיחה חדשה בחצי השעה הקרובה.', 'שיחה חדשה'); return; }
+    if (reason === 'limit' && me.files === 'sent'){ endView('השיחה הסתיימה', 'הגענו לסוף הזמן. קבצים שהעלית ועוד לא טופלו יחכו לשיחה חדשה בחצי השעה הקרובה.', 'שיחה חדשה'); return; }
     endView('השיחה הסתיימה', reason === 'limit' ? 'הגענו לסוף הזמן. אפשר להמשיך עם גבריאלה בוואטסאפ.' : time && 'משך השיחה ' + time, reason === 'limit' ? null : 'שיחה חדשה');
   }
 

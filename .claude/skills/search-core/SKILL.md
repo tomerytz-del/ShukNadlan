@@ -154,7 +154,7 @@ Playwright על `crm.html` עם `myPropertyRows` מדומה (הסקיל `propert
 | `assets/sentence-search.js` | שורה ב-`TYPES` עם `url` = הערך במסד, אחרת `typeIn` מחזיר מפתח ש-`typeDef` אינו מכיר ונופל ל"נכס" |
 | `assets/filter-config.js` | צ'יפ ברשימת הסוגים מעל התוצאות (`TYPES.res` / `TYPES.comm`), אחרת סוג שנבחר במשפט משאיר את השורה בלי כפתור מסומן |
 | `assets/swipe.js` | שורה ב-`TYPES` עם regex על הערך - הליבה **אינה** נטענת שם, והקבוצות משוכפלות ביד |
-| `supabase/functions/whatsapp-webhook/agent.ts` | `RESIDENTIAL_PTYPES` / `COMMERCIAL_PTYPES` |
+| `supabase/functions/whatsapp-webhook/ptypes.ts` | `RESIDENTIAL_PTYPES` / `COMMERCIAL_PTYPES` |
 | `assets/crm.js` | `*_PTYPE_OPTIONS` - טופס הנכס, הלקוח/ה וההסכם |
 | `assets/home.js`, `agent.html`, `assets/agency.js`, `assets/buyer-banner.js` | רשימות הסוג של דף הבית ואשף הקונים |
 | `assets/property.js` | `TYPE_FAMILIES` - בלי משפחה, "נכסים דומים" מציע דירות ליד מרלו״ג |

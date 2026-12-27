@@ -24,7 +24,7 @@ description: קובץ הלקוחות ומנוע ההתאמות בריפו של �
 (`CLIENT_IO_FIELDS` ב-`assets/crm-office.js`), אנשי קשר, `create_client`
 ב-`whatsapp-webhook/agent.ts`, ו"כן, תוסיף" אחרי סיכום שיחה (`twilio-voice`
 מחזיר `needs.client_kind = "owner"`, וגבריאלה מעבירה את `needs` ל-
-`create_client`).
+`create_client`), וקובץ אנשים בשיחה החיה (`clientPayload` ב-`lead-import-core.ts`, `paused`).
 
 ## ‏2. `client_property_match` הוא המקום היחיד לכלל התאמה
 

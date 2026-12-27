@@ -33,6 +33,7 @@ import { SearchCore } from "./property-search.ts";
 import { FEATURE_LABELS } from "../_shared/marketing-copy.ts";
 import { locationPrecisionFromHit } from "../_shared/location-precision.ts";
 import { decodeText } from "./media-intake.ts";
+import { COMMERCIAL_PTYPES, RESIDENTIAL_PTYPES } from "./ptypes.ts";
 import {
   applyDealText,
   awaitingRows,
@@ -64,21 +65,13 @@ const PIC = (globalThis as any).PropertyImportCore;
 
 /** אותה תקרה של האשף (‏IMPORT_MAX_ROWS ב-crm.js) */
 export const IMPORT_MAX_ROWS = 500;
+/** תשובת prepare*ImportJob לשיחה החיה כשהקובץ גדול מדי: שם זו הודעה במסך ולא טקסט לגבריאלה */
+export const TOO_MANY_ROWS = "too_many_rows";
 const CHUNK = 50;
 /** אחרי זה הסיכום כבר לא מתאר את המצב - שולחים את הקובץ מחדש */
 const JOB_TTL_MS = 24 * 60 * 60 * 1000;
 
-let configured = false;
-/** אוצר המילים של השרת: סוגי הנכס של הבוט (agent.ts קורא לכאן בטעינה, אחרי
- *  שהרשימות שלו הוגדרו) ותוויות המאפיינים של התיאור השיווקי.
- *  ‏property_import_core_test.js בודק שהתוצאה זהה לזו של ה-CRM. */
-export function configureImportVocab(residentialTypes: string[], commercialTypes: string[]) {
-  PIC.configure({ residentialTypes, commercialTypes, features: Object.entries(FEATURE_LABELS) });
-  configured = true;
-}
-function ensureConfigured() {
-  if (!configured) throw new Error("property import vocab not configured (agent.ts)");
-}
+PIC.configure({ residentialTypes: RESIDENTIAL_PTYPES, commercialTypes: COMMERCIAL_PTYPES, features: Object.entries(FEATURE_LABELS) });
 
 /** ‏Date מהגיליון נשמר כ-yyyy-mm-dd: כך הוא עובר jsonb, ו-PIC.date קורא אותו */
 function cellOut(v: unknown): unknown {
@@ -175,7 +168,6 @@ async function streetCanonicalizer(supabase: SupabaseClient, cities: string[]) {
 
 /** המצב שהליבה צריכה (‏S), מהמסד של עכשיו. אותו סדר כמו impRenderStep3. */
 async function buildState(supabase: SupabaseClient, agentId: string, agencyId: string, headers: string[], rows: unknown[][]) {
-  ensureConfigured();
   const S: Row = { headers, rows, mapping: PIC.autoMap(headers), overrides: {}, maxImages: 10 };
   S.yad2 = PIC.detectYad2(headers);
   const at = (n: string) => headers.findIndex((h) => PIC.norm(h) === PIC.norm(n));
@@ -324,6 +316,41 @@ function summaryLines(_sum: Row, parsed: Row[]): string[] {
   return lines;
 }
 
+/** אותו סיכום לשיחה החיה: שם אין כפתורים, ואת סוג העסקה החסר שואלים בקול. */
+function liveNote(jobId: string, yad2: boolean, sum: Row, parsed: Row[]): string {
+  const hold = splitRows(parsed).hold.length;
+  return [
+    `[ייבוא נכסים] הועלה קובץ נכסים${yad2 ? " מיד2" : ""} שעוד לא נקלט (job_id: ${jobId}).`,
+    ...summaryLines(sum, parsed),
+    "לומר במשפט אחד כמה נכסים יש וכמה מהם עם חסר, ולשאול אם לקלוט. הקליטה: import_properties_file.",
+    ...(sum.guessed ? ["לפני כן לשאול על כל סוג ניחוש אם לאשר, ולהעביר ב-accept_guesses רק את מה שאושר ([] אם כלום)."] : []),
+    ...(hold
+      ? [`ל-${hold} שורות אין סוג עסקה: לשאול אם כולן למכירה או כולן להשכרה, ולהעביר ב-empty_deal. ` +
+        "מעורב או לא יודעים - בלי empty_deal, והן נשארות לתיקון במסך."]
+      : []),
+    "[סוף ייבוא נכסים]",
+  ].join("\n");
+}
+
+/** לפני "לקלוט?" בשיחה החיה: האם ה"כן" יכול להצליח. לא כותב דבר. */
+export async function checkImportJob(
+  supabase: SupabaseClient,
+  agentId: string,
+  jobId: string,
+  acceptGuesses?: string[],
+): Promise<Row> {
+  const loaded = await loadImportJob(supabase, agentId, jobId);
+  if ("error" in loaded) return loaded.error;
+  const { job } = loaded;
+  const blocked = jobBlocked(job);
+  if (blocked) return blocked;
+  if (job.status === "running") return { ok: false, error: "הקובץ הזה נקלט עכשיו." };
+  if (job.summary?.guessed && !acceptGuesses && !holdOf(job)) {
+    return { ok: false, error: "יש בקובץ ניחושים שעוד לא אושרו. לשאול על כל סוג, ואז לקרוא שוב עם accept_guesses ([] אם אף אחד)." };
+  }
+  return { ok: true };
+}
+
 /**
  * בקבלת הקובץ. מחזיר בלוק לתור של גבריאלה, או null כשזה לא קובץ נכסים.
  * לעולם אינו זורק: קובץ שלא נקרא כאן ממשיך להיות מסמך רגיל.
@@ -333,31 +360,34 @@ export async function prepareImportJob(
   agent: { id: string; agency_id: string | null },
   bytes: Uint8Array,
   fileName: string,
-  source: "whatsapp" | "email" = "whatsapp",
+  source: "whatsapp" | "email" | "crm" = "whatsapp",
 ): Promise<string | null> {
   try {
     if (!agent.agency_id) return null;
     const m = readMatrix(bytes, fileName);
     if (!m || !m.rows.length) return null;
-    ensureConfigured();
     if (!looksLikeProperties(m.headers)) return null;
     if (m.rows.length > IMPORT_MAX_ROWS) {
+      if (source === "crm") return TOO_MANY_ROWS;
       return `[ייבוא נכסים] זה קובץ נכסים עם יותר מ-${IMPORT_MAX_ROWS} שורות - יותר ממה שאפשר לקלוט בבת אחת. ` +
         `להציע לפצל אותו לכמה קבצים.`;
     }
     const S = await buildState(supabase, agent.id, agent.agency_id, m.headers, m.rows);
     const parsed = PIC.parseAll(S);
     const sum = PIC.summarize(parsed);
-    const { data: job, error } = await supabase.from("property_import_jobs").insert({
-      agent_id: agent.id, agency_id: agent.agency_id, source, file_name: fileName || null,
-      headers: m.headers, rows: m.rows, summary: sum,
-    }).select("id").single();
-    if (error || !job) {
+    const jobId = crypto.randomUUID();
+    const live = source === "crm" ? liveNote(jobId, S.yad2, sum, parsed) : null;
+    const { error } = await supabase.from("property_import_jobs").insert({
+      id: jobId, agent_id: agent.id, agency_id: agent.agency_id, source, file_name: fileName || null,
+      headers: m.headers, rows: m.rows, summary: sum, ...(live ? { note: live } : {}),
+    });
+    if (error) {
       console.error("property import job insert failed", error);
       return null;
     }
+    if (live) return live;
     return [
-      `[ייבוא נכסים] זוהה קובץ נכסים${S.yad2 ? " מיד2" : ""} (job_id: ${job.id}).`,
+      `[ייבוא נכסים] זוהה קובץ נכסים${S.yad2 ? " מיד2" : ""} (job_id: ${jobId}).`,
       ...summaryLines(sum, parsed),
       `אפשר לקלוט אותו עכשיו, בלי האשף: אחרי אישור הסוכן/ת - הכלי import_properties_file עם job_id הזה.`,
       ...(sum.guessed
@@ -399,7 +429,7 @@ async function insertRows(supabase: SupabaseClient, rows: Row[], failed: Row[]):
   return inserted;
 }
 
-const JOB_COLS_OLD = "id, agent_id, status, created_at, headers, rows, file_name, result";
+const JOB_COLS_OLD = "id, agent_id, status, created_at, headers, rows, file_name, result, summary";
 const JOB_COLS = JOB_COLS_OLD + ", deal_hold";
 
 function missingDealColumn(error: { message?: string } | null): boolean {
@@ -420,6 +450,15 @@ async function loadImportJob(supabase: SupabaseClient, agentId: string, jobId: s
   }
   if (res.error || !res.data) return { error: { ok: false, error: "לא מצאתי את הקובץ הזה. אפשר לשלוח את הקובץ שוב?" } };
   return { job: res.data, columnMissing };
+}
+
+/** קובץ שכבר אי אפשר לקלוט, ומה לומר עליו */
+function jobBlocked(job: Row): Row | null {
+  if (job.status === "done") return { ok: false, error: "הקובץ הזה כבר נקלט. כדי לעדכן - לשלוח אותו שוב." };
+  if (Date.now() - new Date(job.created_at).getTime() > JOB_TTL_MS) {
+    return { ok: false, error: "עבר יותר מיום מאז שהקובץ נשלח, והמצב במשרד אולי השתנה. אפשר לשלוח את הקובץ שוב?" };
+  }
+  return null;
 }
 
 function holdOf(job: Row): DealHold | null {
@@ -487,10 +526,8 @@ export async function runImportJob(
   const loaded = await loadImportJob(supabase, agent.id, jobId);
   if ("error" in loaded) return loaded.error;
   const { job, columnMissing } = loaded;
-  if (job.status === "done") return { ok: false, error: "הקובץ הזה כבר נקלט. כדי לעדכן - לשלוח אותו שוב." };
-  if (Date.now() - new Date(job.created_at).getTime() > JOB_TTL_MS) {
-    return { ok: false, error: "עבר יותר מיום מאז שהקובץ נשלח, והמצב במשרד אולי השתנה. אפשר לשלוח את הקובץ שוב?" };
-  }
+  const blocked = jobBlocked(job);
+  if (blocked) return blocked;
   const { data: locked } = await supabase.from("property_import_jobs")
     .update({ status: "running" }).eq("id", job.id).in("status", ["pending", "failed"]).select("id");
   if (!locked?.length) return { ok: false, error: "הקובץ הזה כבר בקליטה." };

@@ -47,6 +47,7 @@ const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון
   '"לשמור דירת 4 חדרים בהרצל 12 בעפולה, להשכרה ב-4,000?". שם, מספר טלפון ומחיר תמיד בסיכום, כי הם תמלול. ' +
   'אישור - confirm_action (גם "כן, ותחפשי לו דירות": קודם confirm_action, ואז הבקשה הנוספת, באותה תשובה), ורק כשהוא מחזיר ok לומר שנשמר. לעולם לא "שמרתי" לפני כן. ' +
   'תמונות לנכס והסכם בלעדיות חתום מעלים כאן, בכפתור "צירוף" (הפלוס) שבמסך השיחה: רוצים לשלוח אותם - לומר ללחוץ עליו. ' +
+  'שם גם "קובץ": אקסל של נכסים, לידים או לקוחות, אנשי קשר מהטלפון, ודף מידע תכנוני. ' +
   'מיניסייט נפתח ואינו נשלח: לא לומר "שלחת לו" או "ששלחנו" אם הסוכן/ת לא אמר/ה ששלח/ה. ' +
   "ביקשו טופס או רוצים למלא לבד - open_form. " +
   "המסך של הסוכן/ת פתוח לפניו/ה. on_screen בתוצאה של כלי = כמה כרטיסים שלה מופיעים בו עכשיו: רק אם הוא מעל אפס " +
@@ -312,6 +313,15 @@ Deno.serve(async (req: Request) => {
       await supabase.from("gabriela_live_files").delete().in("id", data.map((f) => f.id));
       return data.length;
     },
+    async importDone(jobId, result, card) {
+      // בלי still_running: עכשיו הדפדפן טוען את הרשימה (gabriela-live-session, items)
+      const { error: actErr } = await supabase.from("gabriela_live_actions").update({ result }).eq("call_id", callId).eq("input->>job_id", jobId).eq("status", "done");
+      if (actErr) console.error("live late result failed", actErr.message);
+      if (!card) return;
+      const { error } = await supabase.from("gabriela_live_items").upsert(
+        liveItems([card]).map((i) => ({ ...i, call_id: callId, created_at: new Date().toISOString() })), { onConflict: "call_id,url" });
+      if (error) console.error("live late card failed", error.message);
+    },
   };
 
   const past = [...(context?.messages || []), ...history].map(({ role, content }) => ({ role, content }));
@@ -376,7 +386,12 @@ Deno.serve(async (req: Request) => {
     // הסכם שהועלה ב-+ (agreement-upload, stage), ולא מה שנשלח בוואטסאפ. חצי שעה, כמו המשך שיחה
     supabase.from("agreement_uploads").select("id").eq("agent_id", agent.id).eq("status", "staged").eq("channel", "crm")
       .gte("created_at", new Date(arrivedAt - 30 * 60_000).toISOString()).order("created_at", { ascending: false }).limit(3),
-  ]).then(([acts, seen, images, docs]) => [knownNote(seen.data || []), filesNote(images, docs.data || []), context && resumeNote(context, resuming), actionsNote(acts, turnNo)].filter(Boolean).join("\n\n"));
+    // קובץ שהועלה ב"קובץ" (gabriela-live-file) ומחכה לקליטה
+    ...(["property_import_jobs", "lead_import_jobs"] as const).map((table) =>
+      supabase.from(table).select("note").eq("agent_id", agent.id).eq("source", "crm").not("note", "is", null)
+        .gte("created_at", new Date(arrivedAt - 30 * 60_000).toISOString()).order("created_at", { ascending: false }).limit(2)
+    ),
+  ]).then(([acts, seen, images, docs, ...jobs]) => [knownNote(seen.data || []), filesNote(images, docs.data || [], jobs.flatMap((j) => j.data || [])), context && resumeNote(context, resuming), actionsNote(acts, turnNo)].filter(Boolean).join("\n\n"));
   const unopened = supabase.from("gabriela_live_items").update({ open_at: null }).eq("call_id", callId).not("open_at", "is", null)
     .then(({ error }) => { if (error) console.error("live unopen failed", error.message); });
   const enc = new TextEncoder();

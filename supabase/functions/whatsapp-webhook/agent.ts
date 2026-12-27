@@ -275,9 +275,11 @@ import {
   googleCalendarConfigured,
   GoogleRevokedError,
 } from "../_shared/google-calendar.ts";
-import { configureImportVocab, runImportJob } from "./property-import.ts";
+import { background } from "../_shared/background.ts";
+import { checkImportJob, runImportJob } from "./property-import.ts";
+import { COMMERCIAL_PTYPES, RESIDENTIAL_PTYPES } from "./ptypes.ts";
 import { findStaged, notifyAgent, type RunResult, runExternalUpload } from "../_shared/external-agreement-run.ts";
-import { answerLeadImport, runLeadImport } from "./lead-import.ts";
+import { answerLeadImport, checkLeadImport, runLeadImport } from "./lead-import.ts";
 import { buildLeadUpdatePayload, leadUpdateReply } from "./lead-update.ts";
 import { clientPhoneE164 } from "../_shared/phone-il.ts";
 import {
@@ -375,17 +377,7 @@ const HISTORY_LIMIT = 12;
 // אם מוסיפים סוג נכס או מאפיין בטופס ב-CRM, לעדכן גם כאן, אחרת הבוט ייצור
 // נכסים עם ערכים שהטופס בדשבורד לא יודע להציג.
 // ---------------------------------------------------------------------------
-export const RESIDENTIAL_PTYPES = [
-  "דירה", "דירת גן", "גג/פנטהאוז", "מיני פנטהאוז", "דופלקס", "מרתף/פרטר", "טריפלקס",
-  "יחידת דיור", "סטודיו/לופט", "בית פרטי/קוטג'", "דו משפחתי",
-  "משק חקלאי/נחלה", "משק עזר", "מגרש", "בניין מגורים", "מחסן", "חניה",
-  "קב' רכישה/זכות לנכס",
-];
-export const COMMERCIAL_PTYPES = [
-  "משרדים", "חנויות/שטח מסחרי", "מבני תעשייה", "אולמות", "חלל עבודה משותף",
-  "בניין משרדים", "מגרשים", "מחסנים", "סטודיו", "כללי", "מרתף", "חניון",
-  "בית מלון", "קליניקות", "מרלו״ג/מרכז לוגיסטי",
-];
+export { COMMERCIAL_PTYPES, RESIDENTIAL_PTYPES }; // הרשימות עצמן ב-ptypes.ts
 const RESIDENTIAL_FEATURES = [
   "parking", "elevator", "balcony", "sun_balcony", "ac", "bars", "accessible",
   "renovated_feature", "furnished", "mamad", "exclusive", "building_shelter",
@@ -411,10 +403,6 @@ const SET_STATUSES = [...STATUSES, "unpublished", "negotiation", "negotiation_on
 // שני המצבים של משא ומתן, כתנאי PostgREST אחד
 const NEGOTIATION_OR =
   "and(status.eq.unpublished,unpublished_origin.eq.negotiation),and(status.eq.active,negotiation_on_site.is.true)";
-
-// ליבת ייבוא הנכסים מקובץ (משותפת עם האשף ב-CRM) מקבלת את אותם סוגי נכס
-// שהבוט מכיר - בלי רשימה מקבילה נוספת (property-import.ts)
-configureImportVocab(RESIDENTIAL_PTYPES, COMMERCIAL_PTYPES);
 
 const CLIENT_STATUSES = ["active", "paused", "closed"];
 
@@ -764,6 +752,7 @@ const TOOLS: Anthropic.Tool[] = [
           description: "סוגי הניחוש שהסוכן/ת אישר/ה במפורש. [] - אף אחד (השורות עם ניחוש יחכו לתיקון באשף). " +
             "להשמיט רק כשאין בקובץ ניחושים.",
         },
+        empty_deal: { type: "string", enum: ["sale", "rent"], description: "רק בשיחה חיה: הסוכן/ת אמר/ה שכל השורות בלי סוג עסקה הן למכירה, או כולן להשכרה." },
       },
       required: ["job_id"],
     },
@@ -797,8 +786,9 @@ const TOOLS: Anthropic.Tool[] = [
       type: "object",
       properties: {
         job_id: { type: "string", description: "המזהה מהבלוק [ייבוא לידים] (job_id)." },
-        default_kind: { type: "string", enum: ["owner", "seeker"] },
-        default_deal_type: { type: "string", enum: ["sale", "rent"] },
+        default_kind: { type: "string", enum: ["owner", "seeker", "mixed"] },
+        default_deal_type: { type: "string", enum: ["sale", "rent", "mixed"] },
+        save_as: { type: "string", enum: ["leads", "clients"], description: "רק בשיחה חיה: לאן לקלוט, לפי מה שהסוכן/ת אמר/ה. בוואטסאפ תמיד לידים." },
       },
       required: ["job_id"],
     },
@@ -3602,23 +3592,25 @@ async function toolExternalExclusivityUpload(ctx: ToolContext, input: Record<str
   }).then((res) => externalUploadSay(propertyId, res));
   if (!ctx.screen) return await running;
   // קריאת המסמך לוקחת עד חצי דקה, ובשיחה זו שתיקה. מה שלא הספיק מגיע כהתראה
-  let late = false;
-  const settled = running.catch((err) => {
-    console.error("external upload failed", String((err as Error)?.message || err));
-    return { ok: false, say: EXT_EXCL_FAILED };
-  }).then(async (r) => {
-    if (late) await notifyAgent(ctx.supabase, ctx.agent.id, propertyId, "מסמך הבלעדיות", r.say);
-    return r;
+  return await finishLater<Record<string, unknown> & { say: string }>(running, LIVE_EXCL_WAIT_MS, {
+    failed: { ok: false, say: EXT_EXCL_FAILED },
+    late: (r) => notifyAgent(ctx.supabase, ctx.agent.id, propertyId, "מסמך הבלעדיות", r.say),
+    meanwhile: { ok: true, property_id: propertyId, status: "reading", say: "המסמך התקבל ונבדק עכשיו. התשובה תגיע בהתראה בעוד רגע.",
+      note: "עוד לא אושר ולא נדחה. למסור את say." },
   });
-  // @ts-ignore - EdgeRuntime.waitUntil זמין ב-Edge Functions של Supabase
-  EdgeRuntime.waitUntil(settled);
+}
+
+/** פעולה ארוכה בשיחה החיה: מחכים `ms`, ומה שלא הספיק ממשיך ברקע ומגיע דרך `late` - גם כשנכשל. */
+async function finishLater<T>(work: Promise<T>, ms: number, on: { failed: T; meanwhile: T; late: (r: T) => Promise<unknown> }): Promise<T> {
+  let late = false;
+  const settled = work.catch((err) => {
+    console.error("live action failed", String((err as Error)?.message || err));
+    return on.failed;
+  });
+  void background(settled.then((r) => late ? on.late(r) : undefined).catch((err) => console.error("late result failed", String(err))));
   return await Promise.race([
     settled,
-    new Promise<Record<string, unknown>>((done) => setTimeout(() => {
-      late = true;
-      done({ ok: true, property_id: propertyId, status: "reading", say: "המסמך התקבל ונבדק עכשיו. התשובה תגיע בהתראה בעוד רגע.",
-        note: "עוד לא אושר ולא נדחה. למסור את say." });
-    }, LIVE_EXCL_WAIT_MS)),
+    new Promise<T>((done) => setTimeout(() => { late = true; done(on.meanwhile); }, ms)),
   ]);
 }
 const LIVE_EXCL_WAIT_MS = 5000;
@@ -3640,8 +3632,26 @@ async function toolImportPropertiesFile(ctx: ToolContext, input: Record<string, 
   const jobId = String(input.job_id || "").trim();
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) return { ok: false, error: "חסר job_id תקין מהבלוק [ייבוא נכסים]." };
   const accept = Array.isArray(input.accept_guesses) ? input.accept_guesses.map(String) : undefined;
-  const res = await runImportJob(ctx.supabase, ctx.agent, jobId,
-    (city, street, house) => geocodeForProperty(ctx, city, street, house), accept);
+  if (ctx.dryRun) return await checkImportJob(ctx.supabase, ctx.agent.id, jobId, accept);
+  const run = (action?: Parameters<typeof runImportJob>[5]) => runImportJob(ctx.supabase, ctx.agent, jobId,
+    (city, street, house) => geocodeForProperty(ctx, city, street, house), accept, action);
+  if (ctx.screen) {
+    const deal = input.empty_deal === "sale" || input.empty_deal === "rent" ? input.empty_deal : null;
+    return await liveImport(ctx, "property_import_jobs", jobId, async () => {
+      let res = await run();
+      if (res.needs_deal && deal) res = await run({ type: "all", deal });
+      if (!res.ok) return { result: res };
+      const open = res.needs_deal ? Number(res.waiting) : 0;
+      return {
+        result: { ...res, ask_body: undefined, buttons: undefined, note: "למסור במשפט אחד כמה נקלטו וכמה לא, בלי כתובות." +
+          (open ? ` ${open} שורות בלי סוג עסקה מחכות: כולן למכירה או כולן להשכרה - שוב הכלי עם empty_deal. מעורב - בתיקון שבמסך.` : "") },
+        note: open ? `[ייבוא נכסים] הקובץ נקלט, וב-${open} שורות עוד חסר סוג עסקה (job_id: ${jobId}). נאמר עכשיו "כולן למכירה" או "להשכרה" - import_properties_file עם empty_deal. לא להזכיר בלי שביקשו.` : null,
+        label: open || res.open_fix ? "תיקון שורות מהקובץ" : "הנכסים שלי",
+        path: `/crm?goto=accProperties${open || res.open_fix ? `&import=${jobId}` : ""}`,
+      };
+    });
+  }
+  const res = await run();
   if (!res.ok) return res;
   if (res.needs_deal) {
     const buttons = res.send_buttons && Array.isArray(res.buttons) ? res.buttons : [];
@@ -10860,9 +10870,67 @@ async function toolOpenDemandLeads(ctx: ToolContext, input: Record<string, unkno
 async function toolImportLeadsFile(ctx: ToolContext, input: Record<string, unknown>) {
   const jobId = String(input.job_id || "").trim();
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) return { ok: false, error: "חסר job_id תקין מהבלוק [ייבוא לידים]." };
+  if (ctx.dryRun) return await checkLeadImport(ctx.supabase, ctx.agent.id, jobId, input);
+  if (ctx.screen) {
+    return await liveImport(ctx, "lead_import_jobs", jobId, async () => {
+      const { next: _next, guidance: _guidance, ...res } = await runLeadImport(ctx.supabase, ctx.agent, jobId, input);
+      const clients = input.save_as === "clients", wait = Number(res.pending) || 0;
+      if (!res.ok) return { result: res };
+      return {
+        result: { ...res, note: "למסור במשפט אחד כמה נכנסו, וכמה כבר היו או נכשלו אם יש." +
+          (clients ? ' הלקוחות נכנסו בסטטוס "בהמתנה", עד שמשלימים מה הם מחפשים.' : "") +
+          (wait ? ` ${wait} שורות עם פרט חסר מחכות בכרטיס שעל המסך. לא לשאול עליהן אחת-אחת.` : "") },
+        note: null,
+        label: wait ? (wait === 1 ? "שורה אחת להשלמה" : `${wait} שורות להשלמה`) : clients ? "הלקוחות מהקובץ" : "הלידים שלי",
+        path: `/crm?goto=${clients ? "accClients" : "accLeads"}${wait ? `&import=${jobId}` : clients ? "&focus=paused" : ""}`,
+      };
+    });
+  }
   return await runLeadImport(ctx.supabase, ctx.agent, jobId,
     { default_kind: input.default_kind, default_deal_type: input.default_deal_type });
 }
+
+/**
+ * קליטת קובץ בשיחה החיה: הכרטיס למסך, ומה שגבריאלה תדע על הקובץ בהמשך (‏note: ‏null = אין מה, ‏undefined = לא השתנה).
+ * קובץ גדול שלא הספיק ממשיך ברקע, והתוצאה מגיעה כהתראה ולא כשתיקה.
+ */
+async function liveImport(
+  ctx: ToolContext,
+  table: "property_import_jobs" | "lead_import_jobs",
+  jobId: string,
+  run: () => Promise<LiveImport>,
+): Promise<Record<string, unknown>> {
+  // שורות שמחכות נרשמות גם בפעמון: הכרטיס נעלם עם סוף השיחה, והקישור אליהן רק בו
+  const tell = async (r: LiveImport) => {
+    const wait = Number(r.result.pending || r.result.waiting) || 0;
+    const { error } = await ctx.supabase.from("notifications").insert({
+      agent_id: ctx.agent.id, type: "system", suppress_push: true, title: "הקובץ מהשיחה עם גבריאלה", action_path: r.path || null,
+      body: r.result.ok === false ? String(r.result.error).slice(0, 300)
+        : `נקלטו ${Number(r.result.inserted) || 0}.` + (wait ? ` ${wait === 1 ? "שורה אחת מחכה" : `${wait} שורות מחכות`} להשלמה.` : ""),
+    });
+    if (error) console.error("live import notification failed", error.message);
+  };
+  const cardOf = ({ label, path }: LiveImport) => path && label ? { title: label, label: "לפתיחה", url: `${DEMAND_SITE_BASE}${path}` } : null;
+  const done = await finishLater<LiveImport>(run().then(async (r) => {
+    if (r.note === undefined) return r;
+    const { error } = await ctx.supabase.from(table).update({ note: r.note }).eq("id", jobId).eq("agent_id", ctx.agent.id);
+    if (error) console.error("live import note failed", error.message);
+    return r;
+  }), LIVE_IMPORT_WAIT_MS, {
+    failed: { result: { ok: false, error: "הקליטה נעצרה באמצע. כדאי לבדוק ברשימה מה נכנס לפני שמעלים שוב." } },
+    meanwhile: { result: { ok: true, still_running: true, note: "הקובץ גדול והקליטה ממשיכה. לומר שהתוצאה תגיע בהתראה, ולא כמה נקלטו." } },
+    late: async (r) => {
+      await tell(r);
+      await ctx.files?.importDone(jobId, r.result, cardOf(r));
+    },
+  });
+  if (done.result.pending || done.result.waiting) await tell(done);
+  const card = cardOf(done);
+  if (card) ctx.outbox?.push({ kind: "cta", body: "", label: card.title, url: card.url });
+  return done.result;
+}
+type LiveImport = { result: Record<string, unknown>; note?: string | null; label?: string; path?: string };
+const LIVE_IMPORT_WAIT_MS = 15_000;
 
 async function toolLeadImportAnswer(ctx: ToolContext, input: Record<string, unknown>) {
   const jobId = String(input.job_id || "").trim();

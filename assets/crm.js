@@ -3943,10 +3943,14 @@ function handleGotoParam(){
   if (raw === 'accProperties' && status && !propertyId && !filter) openPropertyStatusFromParam(status);
   // קובץ נכסים שנשלח לגבריאלה: נפתח באשף לתיקון השורות שנפסלו (property-import.ts)
   if (raw === 'accProperties' && UUID_PARAM_RE.test(importJob || '')) openImportJobFromParam(importJob);
+  // קובץ לידים או לקוחות: השורות שחסר בהן פרט (assets/crm-people-fix.js)
+  if ((raw === 'accLeads' || raw === 'accClients') && UUID_PARAM_RE.test(importJob || '')) openPeopleFixFromParam(importJob);
   // ‏?goto=accProperties&focus=new ועוד: טופס ריק (המנטור, וגבריאלה בשיחה חיה)
   if (raw === 'accProperties' && focus === 'new') openBlankForm('property', deal);
   if (raw === 'accClients' && focus === 'new' && !clientId) openBlankForm('client');
   if (raw === 'accClients' && focus === 'all' && !clientId) openAllClients();
+  // לקוחות שנקלטו מקובץ בשיחה חיה נכנסים "בהמתנה"
+  if (raw === 'accClients' && focus === 'paused' && !clientId) openAllClients('paused');
   if (raw === 'accAgenda' && (focus === 'meeting' || focus === 'task')) openBlankForm(focus);
   if (raw === 'accLeads' && leadId) openLeadFromParam(leadId);
   if (raw === 'accLeadShelf' && tab === 'mortgage') {
@@ -22829,6 +22833,11 @@ function impLoadMatrix(matrix, fileName, fail){
   impSetStep(2);
 }
 
+async function openPeopleFixFromParam(jobId){
+  try { await crmNeed('peopleFix'); } catch(err){ showToast(heErr(err)); return; }
+  openPeopleFix(jobId);
+}
+
 /* קובץ שהגיע לגבריאלה בוואטסאפ (‏property_import_jobs, ‏RLS: רק שלי). אותו
    אשף ואותה בדיקה - ייבוא חוזר מזהה את מה שכבר נקלט שם, ולכן מה שנשאר
    לעשות הוא בדיוק השורות שנפסלו. העותק נמחק אחרי 14 יום. */
@@ -30371,10 +30380,10 @@ function clientKindFor(c, current){
 
 /* ‏?goto=accClients&focus=all: "תראי לי את כל הלקוחות" (גבריאלה בשיחה חיה). מחפשים ובעלי נכסים יחד,
    פעילים, בלי החיפוש והסינון של קודם - אותם לקוחות שהיא ספרה. */
-function openAllClients(){
+function openAllClients(status = 'active'){
   ['clientSearch','clientDealFilter','clientCategoryFilter','clientTypeFilter','clientCityFilter']
     .forEach(fid => { const el = document.getElementById(fid); if (el) el.value = ''; });
-  document.getElementById('clientStatusFilter').value = 'active';
+  document.getElementById('clientStatusFilter').value = status;
   clearTimeout(clientSearchTimer);
   if (typeof clientsKind !== 'undefined') clientsKind = 'all';
   renderClientsFromTop();

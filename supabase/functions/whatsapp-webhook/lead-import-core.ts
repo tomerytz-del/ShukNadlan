@@ -7,6 +7,8 @@
  * לחזור אליו, וסוג שנוחש הופך מוכר למחפש בכרטיס.
  */
 
+import { ilIdStatus } from "../_shared/il-id.ts";
+
 export type LeadKind = "owner" | "seeker";
 export type LeadDeal = "sale" | "rent";
 
@@ -24,7 +26,9 @@ export interface LeadFields {
   notes: string;
 }
 
-export type LeadMissing = "phone" | "name" | "kind";
+export type LeadMissing = "phone" | "name" | "kind" | "deal";
+/** לאן השורות נכנסות. לקוח/ה שמחפש/ת בלי מכירה או השכרה אינו נשמר (agent_clients), ולכן שם גם העסקה חובה. */
+export type ImportTarget = "leads" | "clients";
 
 export interface LeadDraft {
   /** מספר השורה בקובץ כפי שהסוכן/ת רואה אותו (הכותרת היא שורה 1) */
@@ -162,6 +166,7 @@ export function draftFromRow(
   index: number,
   defaults: LeadDefaults = {},
   map: Record<Col, number> = mapLeadHeaders(headers),
+  target: ImportTarget = "leads",
 ): LeadDraft {
   const first = cell(row, map.first_name);
   const last = cell(row, map.last_name);
@@ -191,7 +196,7 @@ export function draftFromRow(
   };
 
   const hasAnything = Object.values(fields).some((v) => v !== "") || phoneRaw !== "";
-  const missing = missingOf(fields);
+  const missing = missingOf(fields, target);
   return {
     rowNumber: index + 2,
     index,
@@ -202,11 +207,12 @@ export function draftFromRow(
   };
 }
 
-export function missingOf(f: LeadFields): LeadMissing[] {
+export function missingOf(f: LeadFields, target: ImportTarget = "leads"): LeadMissing[] {
   const out: LeadMissing[] = [];
   if (!f.phone) out.push("phone");
   if (!f.full_name) out.push("name");
   if (!f.kind) out.push("kind");
+  if (target === "clients" && f.kind !== "owner" && !f.deal_type) out.push("deal");
   return out;
 }
 
@@ -214,6 +220,7 @@ const MISSING_LABEL: Record<LeadMissing, string> = {
   phone: "טלפון",
   name: "שם",
   kind: "סוג (מוכר/ת או מחפש/ת)",
+  deal: "מכירה או השכרה",
 };
 
 export function missingText(m: LeadMissing[]): string {
@@ -238,9 +245,9 @@ export interface LeadParse {
   map: Record<Col, number>;
 }
 
-export function parseLeadRows(headers: string[], rows: unknown[][], defaults: LeadDefaults = {}): LeadParse {
+export function parseLeadRows(headers: string[], rows: unknown[][], defaults: LeadDefaults = {}, target: ImportTarget = "leads"): LeadParse {
   const map = mapLeadHeaders(headers);
-  const drafts = rows.map((r, i) => draftFromRow(headers, r, i, defaults, map));
+  const drafts = rows.map((r, i) => draftFromRow(headers, r, i, defaults, map, target));
   return { drafts, map };
 }
 
@@ -255,7 +262,7 @@ export interface AnswerInput {
 }
 
 /** מיישם תשובה של הסוכן/ת על שורה אחת. טלפון לא תקין לא נכנס, והשורה נשארת עם החסר. */
-export function applyAnswer(d: LeadDraft, a: AnswerInput): { draft: LeadDraft; badPhone: string } {
+export function applyAnswer(d: LeadDraft, a: AnswerInput, target: ImportTarget = "leads"): { draft: LeadDraft; badPhone: string } {
   const f: LeadFields = { ...d.fields };
   let badPhone = "";
   const str = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
@@ -272,7 +279,7 @@ export function applyAnswer(d: LeadDraft, a: AnswerInput): { draft: LeadDraft; b
   if (str(a.city)) f.city = str(a.city).slice(0, 80);
   if (str(a.address)) f.address = str(a.address).slice(0, 200);
   if (str(a.notes)) f.notes = f.notes ? `${f.notes} · ${str(a.notes)}` : str(a.notes);
-  const missing = missingOf(f);
+  const missing = missingOf(f, target);
   return { draft: { ...d, fields: f, missing, badPhone: badPhone || (f.phone ? "" : d.badPhone) }, badPhone };
 }
 
@@ -291,5 +298,43 @@ export function rpcPayload(f: LeadFields): Record<string, unknown> {
     seriousness: f.seriousness,
     notes: f.notes,
     notify: false,
+  };
+}
+
+/** ת.ז. של לקוחות אינה נשמרת (docs/id-numbers.md), גם לא בהערה. */
+const ID_HEADER = /תז(?!כ)|זהות|דרכון|passport|^id$|idnumber|idno/;
+/** ת.ז. של לקוח/ה אינה נשמרת (docs/id-numbers.md): לפי הכותרת, ולפי הערך כשהכותרת לא אומרת */
+const isIdCell = (header: string, value: string) =>
+  ID_HEADER.test(normHeader(header)) || (/^\d{9}$/.test(value.replace(/[\s-]/g, "")) && ilIdStatus(value) === "ok");
+
+/** גם בתוך טקסט חופשי (עמודת הערות). ספרת הביקורת מבדילה ממספר אחר */
+const ID_IN_TEXT = /(?<![\d-])\d{8}-?\d(?![\d-])/g;
+
+/** כרטיס לקוח/ה מהשורה. עמודות שאין להן שדה (תקציב, שכונה) נשמרות בהערה ולא נעלמות. */
+export function clientPayload(f: LeadFields, headers: string[], row: unknown[]): Record<string, unknown> {
+  const map = mapLeadHeaders(headers);
+  const used = new Set(Object.values(map));
+  const extra = headers.flatMap((h, i) => {
+    const v = cell(row, i);
+    return used.has(i) || !v || isIdCell(h, v) ? [] : [`${h}: ${v}`];
+  });
+  const notes = [
+    "יובא מקובץ.",
+    f.notes,
+    f.address && `כתובת: ${f.address}`,
+    f.floor && `קומה: ${f.floor}`,
+    f.rooms && `חדרים: ${f.rooms}`,
+    f.property_type && `סוג נכס: ${f.property_type}`,
+    f.seriousness && `דחיפות: ${f.seriousness}`,
+    ...extra,
+  ].filter(Boolean).join("\n").replace(ID_IN_TEXT, (m) => ilIdStatus(m) === "ok" ? "[מספר זהות הוסר]" : m).slice(0, 2000);
+  return {
+    full_name: f.full_name.slice(0, 80),
+    phone: f.phone,
+    client_kind: f.kind || "seeker",
+    deal_type: f.deal_type || null,
+    notes,
+    // כמו ייבוא אנשי הקשר ב-CRM: כרטיס בלי דרישות מתאים לכל נכס, ומאה כאלה מציפים את ההתראות
+    status: "paused",
   };
 }

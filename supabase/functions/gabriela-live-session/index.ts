@@ -113,12 +113,12 @@ Deno.serve(async (req: Request) => {
     const [{ data, error }, { data: saved }] = await Promise.all([
       service.from("gabriela_live_items").select("*, gabriela_live_calls!inner(agent_id)")
         .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).order("created_at", { ascending: false }).limit(50),
-      // מה נשמר בקול, כדי שה-CRM יטען את הרשימה מחדש
-      service.from("gabriela_live_actions").select("id, tool, gabriela_live_calls!inner(agent_id)")
+      // מה נשמר בקול, כדי שה-CRM יטען את הרשימה מחדש. קובץ שעוד נקלט - רק כשנגמר
+      service.from("gabriela_live_actions").select("id, tool, save_as:input->>save_as, still:result->>still_running, gabriela_live_calls!inner(agent_id)")
         .eq("call_id", callId).eq("gabriela_live_calls.agent_id", me.id).eq("result->>ok", "true"),
     ]);
     if (error) return json({ error: "db_error" }, 500);
-    return json({ changed: (saved || []).map((a) => ({ id: a.id, list: changedList(a.tool) })), items: (data || []).map(({ id, title, label, url, created_at, open_at }) => ({ id, title, label, url, created_at, open_at })) });
+    return json({ changed: (saved || []).filter((a) => !a.still).map((a) => ({ id: a.id, list: changedList(a.tool, a) })), items: (data || []).map(({ id, title, label, url, created_at, open_at }) => ({ id, title, label, url, created_at, open_at })) });
   }
 
   if (body?.action === "attach") {

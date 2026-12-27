@@ -938,4 +938,4 @@ node --experimental-strip-types scripts/property_import_deal_test.ts  # אם נ�
 
 השיחה הקולית ב-CRM (`gabriela-live-llm`) מריצה את אותם כלים. כלי כתיבה חדש נכנס ל-`WRITES` ב-`live-actions.ts` (עם הרשימה
 ב-CRM שנטענת אחריו) או נשאר חסום בקול, וכלי קריאה ל-`LIVE_READS`. מה ששובר בשקט: כלי כתיבה ב-`LIVE_READS` רץ על חצי משפט ופעמיים.
-כסף, קבצים והזמנת צוות אינם בקול. `docs/gabriela-live-crm-plan.md`, "שמירה בקול".
+כסף והזמנת צוות אינם בקול. קובץ נקלט רק מהכפתור "קובץ" (`gabriela-live-file`), ואחרי "כן". `docs/gabriela-live-crm-plan.md`, "שמירה בקול".

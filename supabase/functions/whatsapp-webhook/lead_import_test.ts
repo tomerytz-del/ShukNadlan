@@ -2,13 +2,14 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import {
   applyAnswer,
+  clientPayload,
   dealFromText,
   kindFromText,
   looksLikeLeads,
   normalizePhone,
   parseLeadRows,
 } from "./lead-import-core.ts";
-import { answerLeadImport, runLeadImport } from "./lead-import.ts";
+import { answerLeadImport, answerLeadRows, checkLeadImport, pendingLeadRows, runLeadImport } from "./lead-import.ts";
 
 Deno.test("טלפון: אקסל מוריד אפס, +972, מקפים וכמה מספרים בתא", () => {
   assertEquals(normalizePhone("522784243"), "0522784243");
@@ -174,4 +175,100 @@ Deno.test("ייבוא: default_kind ממלא סוג לכל הקובץ, ו-skip_a
   assertEquals(all.pending, 0);
   assertEquals(all.next, null);
   assertEquals(job.status, "done");
+});
+
+// ---------------------------------------------------------------------------
+// השיחה החיה: לאן לקלוט, לקוחות, וההשלמה על המסך
+// ---------------------------------------------------------------------------
+// deno-lint-ignore no-explicit-any
+function clientsDb(job: any, existing: { id: string; phone: string }[]) {
+  const base = fakeDb(job);
+  // deno-lint-ignore no-explicit-any
+  const added: any[] = [];
+  const from = base.db.from;
+  base.db.from = (table: string) => {
+    if (table !== "agent_clients") return from(table);
+    const page = Promise.resolve({ data: existing.map((c) => ({ ...c, extra_phones: [] })), error: null });
+    return {
+      select: () => ({ eq: () => ({ order: () => ({ range: () => page }) }) }),
+      insert: (rows: Record<string, unknown> | Record<string, unknown>[]) => {
+        const list = Array.isArray(rows) ? rows : [rows];
+        // שורה אחת פגומה מפילה את כל המנה, כמו במסד
+        if (list.some((r) => r.full_name === "פגום")) return Promise.resolve({ error: { code: "23514" } });
+        added.push(...list);
+        return Promise.resolve({ error: null });
+      },
+    };
+  };
+  return { ...base, added };
+}
+const liveJob = (rows: unknown[][], headers = ["שם", "טלפון", "מספר ת.ז. לקוח", "תקציב"]) => ({
+  id: "00000000-0000-4000-8000-000000000003", agent_id: "a1", source: "crm", status: "pending",
+  created_at: new Date().toISOString(), state: {}, headers, rows,
+});
+
+Deno.test("שיחה חיה: הבדיקה לפני הכן שואלת מה שחסר, ולא כותבת", async () => {
+  const job = liveJob([["דנה", "0501112233", "", ""], ["", "0501112244", "", ""]]);
+  const { db } = fakeDb(job);
+  assertEquals((await checkLeadImport(db, "a1", job.id, {})).ok, false);
+  assertEquals((await checkLeadImport(db, "a1", job.id, { save_as: "clients" })).ok, false);
+  assertEquals((await checkLeadImport(db, "a1", job.id, { save_as: "leads" })).ok, false);
+  const ok = await checkLeadImport(db, "a1", job.id, { save_as: "clients", default_kind: "seeker", default_deal_type: "sale" });
+  assertEquals([ok.ok, String(ok.left_out).startsWith("שורה אחת")], [true, true]);
+  assertEquals(job.state, {});
+});
+
+Deno.test("שיחה חיה: לקוחות - כפילות מול הקובץ ומול עצמו, שורה פגומה לבדה, ובלי ת.ז.", async () => {
+  const job = liveJob([
+    ["דנה", "0501112233", "123456782", "2 מיליון"],
+    ["דנה שוב", "+972-50-1112233", "", ""],
+    ["קיים", "0522222222", "", ""],
+    ["פגום", "0503333333", "", ""],
+    ["", "0504444444", "", ""],
+  ]);
+  const { db, added, inserted, notes } = clientsDb(job, [{ id: "c1", phone: "972522222222" }]);
+  const agent = { id: "a1", agency_id: "g1" };
+  const run = await runLeadImport(db, agent, job.id, { save_as: "clients", default_kind: "seeker", default_deal_type: "sale" });
+  assertEquals([run.inserted, run.duplicates, run.failed, run.pending], [1, 2, 1, 1]);
+  assertEquals(inserted.length, 0);
+  assertEquals(notes.length, 0);
+  assertEquals([added[0].full_name, added[0].status, added[0].agent_id, added[0].agency_id], ["דנה", "paused", "a1", "g1"]);
+  assertEquals([added[0].notes.includes("2 מיליון"), added[0].notes.includes("123456782")], [true, false]);
+
+  const left = await pendingLeadRows(db, "a1", job.id);
+  assertEquals([left.target, left.rows.length, left.rows[0].row, left.rows[0].missing], ["clients", 1, 6, ["name"]]);
+  const done = await answerLeadRows(db, agent, job.id, [{ index: left.rows[0].index, full_name: "רון" }]);
+  assertEquals([done.inserted, added.length, job.status], [1, 2, "done"]);
+});
+
+Deno.test("השלמה על המסך: כמה שורות יחד, דילוג, ומה שמולא חלקית נשמר", async () => {
+  const job = liveJob([["א", "", "", ""], ["ב", "", "", ""], ["ג", "", "", ""]]);
+  const { db, inserted, notes } = fakeDb(job);
+  const agent = { id: "a1", agency_id: "g1" };
+  await runLeadImport(db, agent, job.id, { save_as: "leads", default_kind: "mixed", default_deal_type: "mixed" });
+  const step = await answerLeadRows(db, agent, job.id, [
+    { index: 0, phone: "0501111111", kind: "owner" }, { index: 1, kind: "seeker" }, { index: 2, skip: true }, { index: 99, skip: true },
+  ]);
+  assertEquals([step.inserted, inserted.length, notes.length], [1, 1, 0]);
+  const left = await pendingLeadRows(db, "a1", job.id);
+  assertEquals(left.rows.map((r: { full_name: string; kind: string }) => [r.full_name, r.kind]), [["ב", "seeker"]]);
+  await answerLeadRows(db, agent, job.id, [{ index: 1, phone: "0502222222" }]);
+  assertEquals([inserted.length, job.status, notes.length], [2, "done", 1]);
+});
+
+Deno.test("שיחה חיה: קליטה שנקטעה באמצע ממשיכה, ות.ז. בעמודה בלי שם מתאים לא נשמרת", async () => {
+  const job = liveJob([["א", "0501111111", "", ""], ["ב", "0502222222", "", ""]]);
+  const { db, inserted } = fakeDb(job);
+  Object.assign(job, { status: "running", state: { defaults: { kind: "seeker", deal_type: "sale" }, results: { "0": { s: "inserted" } }, running_at: Date.now() } });
+  assertEquals((await checkLeadImport(db, "a1", job.id, {})).ok, false);
+  (job.state as { running_at: number }).running_at = Date.now() - 4 * 60_000;
+  assertEquals((await checkLeadImport(db, "a1", job.id, {})).ok, true);
+  await runLeadImport(db, { id: "a1", agency_id: "g1" }, job.id, {});
+  assertEquals([inserted.length, inserted[0].phone, job.status], [1, "0502222222", "done"]);
+
+  const row = clientPayload({ full_name: "א", phone: "0501111111" } as never, ["שם", "טלפון", "מזהה", "תזכורת"], ["א", "0501111111", 123456782, "מחר"]);
+  assertEquals([String(row.notes).includes("123456782"), String(row.notes).includes("מחר")], [false, true]);
+
+  const free = clientPayload({ full_name: "א", phone: "0501111111", notes: "ת.ז. 123456782, גם 12345678-2. תקציב 1500000, 050-1112233" } as never, ["שם"], ["א"]);
+  assertEquals(String(free.notes), "יובא מקובץ.\nת.ז. [מספר זהות הוסר], גם [מספר זהות הוסר]. תקציב 1500000, 050-1112233");
 });

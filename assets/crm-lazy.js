@@ -63,6 +63,7 @@
     whatsNew: [['assets/crm-whats-new.js', '']],
     coach: [['assets/crm-coach.js', '']],
     live: [['assets/crm-live.js', '']],
+    peopleFix: [['assets/crm-people-fix.js', '']],
     officeDash: [['assets/crm-office-dashboard.js', '']],
     myDash: [['assets/crm-my-dashboard.js', '']],
     teamDash: [['assets/crm-team-dashboard.js', '']],

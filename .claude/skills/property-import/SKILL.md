@@ -20,7 +20,7 @@ description: ייבוא נכסים מקובץ בריפו של שוק נדל״ן 
 
 2. **אוצר המילים אינו בליבה.** ה-CRM מעביר את רשימות הטופס (`PIC.configure`
    ב-`crm.js`), והשרת את `RESIDENTIAL_PTYPES`/`COMMERCIAL_PTYPES` של הבוט
-   ואת `FEATURE_LABELS` (`configureImportVocab` ב-`agent.ts`). תווית שקיימת
+   ואת `FEATURE_LABELS` (סוגי הנכס ב-`whatsapp-webhook/ptypes.ts`, ש-`property-import.ts` קורא בטעינה). תווית שקיימת
    רק באחד מהם - מילה נרדפת ב-`IMP_FEATURE_SYNONYMS`, אחרת הבדיקה תיכשל
    על "השרת נותן תוצאה אחרת מה-CRM". זו בדיוק המטרה שלה.
 

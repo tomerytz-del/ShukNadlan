@@ -47,12 +47,13 @@ def vocab_drift() -> list[str]:
     נרשם כ"מילה שלא זוהתה" - שניהם בשקט, ולכן זו בדיקה ולא הערה."""
     core = SRC.read_text(encoding="utf-8")
     agent = AGENT.read_text(encoding="utf-8")
+    ptypes = AGENT.with_name("ptypes.ts").read_text(encoding="utf-8")
     out = []
     pairs = [
         ("FEATURE_CODES", js_list(core, "FEATURE_CODES"),
          js_list(agent, "RESIDENTIAL_FEATURES") | js_list(agent, "COMMERCIAL_FEATURES")),
         ("PTYPE_NAMES", js_list(core, "PTYPE_NAMES"),
-         js_list(agent, "RESIDENTIAL_PTYPES") | js_list(agent, "COMMERCIAL_PTYPES")),
+         js_list(ptypes, "RESIDENTIAL_PTYPES") | js_list(ptypes, "COMMERCIAL_PTYPES")),
     ]
     for name, mine, theirs in pairs:
         if not theirs:
