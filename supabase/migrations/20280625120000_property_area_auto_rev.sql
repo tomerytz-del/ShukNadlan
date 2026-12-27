@@ -7,8 +7,9 @@
 -- לתור: property_area_auto_due מחזירה רק נכס בלי רשימה, נכס שזז, או רשימה ריקה ישנה.
 --
 -- מה נכנס: auto_rev - גרסת הכלל שלפיו הרשימה חושבה. התור מחזיר רשימה אוטומטית
--- שגרסתה נמוכה מהנוכחית (2), והשמירה כותבת את הנוכחית. שינוי עתידי בכלל מעלה את
--- המספר בשתי הפונקציות, ולא נוגע בשורות.
+-- שגרסתה נמוכה מהנוכחית, והשמירה כותבת את הנוכחית. המספר יושב במקום אחד,
+-- property_area_auto_rev_current(): שינוי עתידי בכלל מחליף רק אותה (ומסמן את השורות
+-- כמנוסות, כמו כאן, כדי שהחישוב ימתין לפריסת הפונקציה).
 --
 -- רשימה של סוכן/ת (auto = false) אינה נוגעת: התנאי כולו בתוך "a.auto and (...)".
 -- הרשימה הישנה ממשיכה להיות מוצגת עד שהחישוב החדש מצליח.
@@ -23,12 +24,22 @@ alter table public.property_area add column if not exists auto_rev smallint not 
 comment on column public.property_area.auto_rev is
   'גרסת כלל הבחירה האוטומטי שלפיו הרשימה חושבה. property_area_auto_due מחזירה לתור גרסה ישנה.';
 
--- פעם אחת: שורה שכבר חושבה בגרסה 2 (auto_rev = 2) אינה נוגעת בהרצה חוזרת
+create or replace function public.property_area_auto_rev_current()
+returns smallint
+language sql
+immutable
+set search_path = ''
+as $$ select 2::smallint $$;
+
+revoke all on function public.property_area_auto_rev_current() from public, anon, authenticated;
+grant execute on function public.property_area_auto_rev_current() to service_role;
+
+-- פעם אחת: שורה שכבר חושבה בגרסה הנוכחית, או שכבר סומנה, אינה נוגעת בהרצה חוזרת
 update public.property_area
    set auto_tried_at = now() - interval '2 hours 30 minutes'
- where auto and auto_rev < 2 and auto_tried_at is null;
+ where auto and auto_rev < public.property_area_auto_rev_current() and auto_tried_at is null;
 
--- כמו ב-20280620090000, עם התנאי auto_rev < 2
+-- כמו ב-20280620090000, עם התנאי על auto_rev
 create or replace function public.property_area_auto_due(p_limit integer default 60)
 returns table (property_id uuid, lat double precision, lng double precision, city text)
 language sql
@@ -45,7 +56,7 @@ as $$
      and (a.property_id is null
           or (a.auto and (
                 a.auto_lat is null
-                or a.auto_rev < 2
+                or a.auto_rev < public.property_area_auto_rev_current()
                 or coalesce(public.geo_distance_meters(a.auto_lat, a.auto_lng, p.lat::double precision, p.lng::double precision), 1e9) > 50
                 or (jsonb_array_length(a.pois) = 0 and a.auto_at < now() - interval '30 days'))))
      -- הבדיקה הזולה לפני היקרה: מיקום משוער אינו זכאי ממילא
@@ -58,7 +69,7 @@ $$;
 revoke all on function public.property_area_auto_due(integer) from public, anon, authenticated;
 grant execute on function public.property_area_auto_due(integer) to service_role;
 
--- כמו ב-20280620090000, עם auto_rev = 2 בכתיבה
+-- כמו ב-20280620090000, עם auto_rev בכתיבה
 create or replace function public.property_area_auto_save(
   p_property_id uuid, p_pois jsonb, p_lat double precision, p_lng double precision)
 returns text
@@ -90,11 +101,11 @@ begin
   v_out := public.property_area_clean_pois(v_lat, v_lng, p_pois);
   v_pub := jsonb_array_length(v_out) > 0;
   insert into public.property_area (property_id, pois, published, updated_at, updated_by, auto, auto_at, auto_lat, auto_lng, auto_tried_at, auto_rev)
-  values (p_property_id, v_out, v_pub, now(), null, true, now(), v_lat, v_lng, null, 2)
+  values (p_property_id, v_out, v_pub, now(), null, true, now(), v_lat, v_lng, null, public.property_area_auto_rev_current())
   on conflict (property_id) do update
      set pois = excluded.pois, published = excluded.published, updated_at = excluded.updated_at,
          updated_by = null, auto = true, auto_at = excluded.auto_at,
-         auto_lat = excluded.auto_lat, auto_lng = excluded.auto_lng, auto_tried_at = null, auto_rev = 2
+         auto_lat = excluded.auto_lat, auto_lng = excluded.auto_lng, auto_tried_at = null, auto_rev = public.property_area_auto_rev_current()
    where public.property_area.auto;
   -- סוכן/ת ששמר/ה בדיוק עכשיו: התנאי של העדכון לא התקיים ולא נכתב דבר
   if not found then

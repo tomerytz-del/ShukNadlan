@@ -2259,7 +2259,6 @@ function areaTopPois(list){
   });
   return Object.values(best).sort((a, b)=> a.d - b.d).slice(0, AREA_TOP);
 }
-let area3dPick = null, area3dFail = null;
 async function mountArea3d(p){
   let data;
   try{
@@ -2294,15 +2293,16 @@ async function mountArea3d(p){
       + '<span class="nm"><b>' + escapeHtml(q.n) + '</b><small>' + c[0] + '</small></span>'
       + '<span class="mn">כ-' + areaWalkMin(q.d) + ' דק\'</span></button>';
   }).join('') + '</div>'
-    + (pois.length > top.size ? '<button type="button" class="map-pois-more" aria-expanded="false">הצגת כל ' + pois.length + ' המקומות</button>' : '')
+    + (pois.length > top.size ? '<button type="button" class="map-pois-more"></button>' : '')
     + '<p class="map-pois-src">זמני ההליכה משוערים. מקורות: OpenStreetMap' + (data.pois.some(q=> q.src === 'moe') ? ', משרד החינוך' : '') + '</p>';
-  frame.after(box);
+  /* אחרי שורת הכתובת, שנשארת צמודה למפה */
+  (document.getElementById('mapNote') || frame).after(box);
   frame.append(f, btn);
 
   const more = box.querySelector('.map-pois-more');
   const showAll = on => { box.classList.toggle('all', on); if (more){ more.setAttribute('aria-expanded', String(on)); more.textContent = on ? 'הצגת הקרוב מכל קטגוריה' : 'הצגת כל ' + pois.length + ' המקומות'; } };
-  if (more) more.addEventListener('click', ()=> showAll(!box.classList.contains('all')));
-  let sel = -1, failed = false;
+  if (more){ showAll(false); more.addEventListener('click', ()=> showAll(!box.classList.contains('all'))); }
+  let sel = -1, ready = false;
   const mark = i => {
     sel = i;
     box.querySelectorAll('.map-poi').forEach(b=>{
@@ -2310,26 +2310,28 @@ async function mountArea3d(p){
       if (on && b.classList.contains('more')) showAll(true);
     });
   };
+  const send = ()=> { if (ready) f.contentWindow.postMessage({ a3:'sel', i:sel }, location.origin); };
   box.addEventListener('click', e=>{
     const b = e.target.closest('.map-poi'); if (!b) return;
-    const i = +b.dataset.i === sel ? -1 : +b.dataset.i;
-    mark(i);
-    if (failed) return;
+    mark(+b.dataset.i === sel ? -1 : +b.dataset.i);
     if (!frame.classList.contains('is-3d')) show3d(true);
-    if (f.contentWindow) f.contentWindow.postMessage({ a3:'sel', i }, location.origin);
+    send();
   });
-  /* ההדמיה נכשלה (אין WebGL, האריחים לא נטענו): חוזרים למפה הרגילה שכבר טעונה מתחת, במקום
-     להשאיר הודעת שגיאה במסגרת. הרשימה נשארת */
-  let ready = false;
-  /* בלי הדמיה אין מה לבחור: הרשימה נשארת לקריאה */
-  const toMap = ()=> { if (failed) return; failed = true; mark(-1); show3d(false); btn.hidden = true; box.classList.add('static'); };
-  area3dPick = (src, i)=> { if (src === f.contentWindow) mark(i); };
-  area3dFail = (src, ok)=> {
-    if (src !== f.contentWindow) return;
-    if (ok){ ready = true; return; }
-    toMap();
+  /* ההדמיה נכשלה (אין WebGL, האריחים לא נטענו, או חצי דקה בלי תשובה): חוזרים למפה הרגילה שכבר טעונה
+     מתחת, במקום להשאיר הודעת שגיאה במסגרת. הרשימה נשארת לקריאה, ובלי הדמיה אין מה לבחור בה */
+  const toMap = ()=> {
+    mark(-1); show3d(false); btn.hidden = true;
+    box.querySelectorAll('.map-poi').forEach(b=> { b.disabled = true; });
   };
-  setTimeout(()=> { if (!ready) toMap(); }, 30000);
+  const timer = setTimeout(toMap, 30000);
+  window.addEventListener('message', e=>{
+    const m = e.data;
+    if (e.origin !== location.origin || e.source !== f.contentWindow || !m) return;
+    if (m.a3 === 'sel') mark(m.i | 0);
+    else if (m.a3 === 'fail'){ clearTimeout(timer); toMap(); }
+    /* שורה שנבחרה לפני שההדמיה עלתה: ההודעה ההיא אבדה, ולכן הבחירה נשלחת שוב */
+    else if (m.a3 === 'ready'){ clearTimeout(timer); ready = true; if (sel >= 0) send(); }
+  });
   show3d(true);
 }
 function openArea3d(id){
@@ -2350,13 +2352,7 @@ function closeArea3d(){
   ov.hidden = true; ov.querySelector('iframe').src = 'about:blank'; document.body.style.overflow = '';
   document.querySelector('.map-area3d')?.focus({ preventScroll:true });
 }
-window.addEventListener('message', e=>{
-  if (e.origin !== location.origin) return;
-  const m = e.data;
-  if (m === 'a3-close') closeArea3d();
-  else if (m && m.a3 === 'sel' && area3dPick) area3dPick(e.source, m.i | 0);
-  else if (m && (m.a3 === 'fail' || m.a3 === 'ready') && area3dFail) area3dFail(e.source, m.a3 === 'ready');
-});
+window.addEventListener('message', e=>{ if (e.origin === location.origin && e.data === 'a3-close') closeArea3d(); });
 document.addEventListener('keydown', e=>{ if (e.key === 'Escape') closeArea3d(); });
 
 function mapFullOpen(){

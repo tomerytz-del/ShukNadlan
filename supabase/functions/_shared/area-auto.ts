@@ -252,6 +252,20 @@ export function moeCandidates(places: MoePlace[], lat: number, lng: number): Can
 // הבחירה
 // ---------------------------------------------------------------------------
 /**
+ * אותו מקום בשתי רשומות: ב-OSM שדרה או פארק ארוך מופיעים כמה פעמים ("שדרת ארלוזורוב",
+ * "שדרת ארלוזורוב/פארק הרכבת"), ושלוש שורות כאלה תפסו שלושה מעשרת המקומות. נחשב כפילות: אותה
+ * קטגוריה, עד 400 מ' זה מזה, ושם זהה - כולו, או אחד החלקים שמשני צדי "/". השוואה מלאה ולא הכלה:
+ * "תמר" אינו "איתמר בן אבי", ו"שופרסל" אינו "שופרסל דיל". בית ספר וגן אינם אותו מקום לעולם.
+ * הרשימה ממוינת לפי מרחק מהנכס, ולכן הקרוב נשאר; שם זהה רחוק יותר הוא סניף אחר.
+ */
+export function samePlace(a: Candidate, b: Candidate): boolean {
+  if (a.k !== b.k || !!a.school !== !!b.school || metersBetween(a.lat, a.lng, b.lat, b.lng) > 400) return false;
+  const parts = (n: string) => n.split("/").map((x) => x.trim()).filter(Boolean);
+  const pb = parts(b.n);
+  return parts(a.n).some((x) => pb.includes(x));
+}
+
+/**
  * עד עשר נקודות מתוך המועמדים שבטווח 11 דקות הליכה.
  *
  *   1. מוסד חינוך מהמפה שיושב עד 150 מ' ממוסד של משרד החינוך נזרק (אותו בית ספר
@@ -263,18 +277,6 @@ export function moeCandidates(places: MoePlace[], lat: number, lng: number): Can
  *
  * הסדר שחוזר הוא לפי מרחק: כך הרשימה נראית בעורך, וכך נבחרות התוויות.
  */
-/**
- * אותו מקום בשתי רשומות: ב-OSM שדרה או פארק ארוך מופיעים כמה פעמים ("שדרת ארלוזורוב",
- * "שדרת ארלוזורוב/פארק הרכבת"), ושלוש שורות כאלה תפסו שלושה מעשרת המקומות. נחשב כפילות: אותה
- * קטגוריה, עד 400 מ' זה מזה, ושם משותף (שם אחד מכיל את השני, או חלק משותף משני צדי "/").
- * הרשימה ממוינת לפי מרחק מהנכס, ולכן הקרוב נשאר.
- */
-export function samePlace(a: Candidate, b: Candidate): boolean {
-  if (a.k !== b.k || metersBetween(a.lat, a.lng, b.lat, b.lng) > 400) return false;
-  const parts = (n: string) => n.split("/").map((s) => s.trim()).filter((s) => s.length >= 3);
-  return parts(a.n).some((x) => parts(b.n).some((y) => x.includes(y) || y.includes(x)));
-}
-
 export function pickPois(osm: Candidate[], moe: Candidate[]): Poi[] {
   const near = (c: Candidate) => walkMin(c.d) <= MAX_WALK_MIN;
   const moeNear = moe.filter(near);
@@ -282,13 +284,8 @@ export function pickPois(osm: Candidate[], moe: Candidate[]): Poi[] {
     .filter((o) => o.k !== "edu" || !moe.some((m) => metersBetween(m.lat, m.lng, o.lat, o.lng) < 150))
     .concat(moeNear)
     .sort((a, b) => a.d - b.d);
-  const seen = new Set<string>(), pool: Candidate[] = [];
-  for (const c of all) {
-    const key = c.k + ":" + c.n;
-    if (seen.has(key) || pool.some((p) => samePlace(p, c))) continue;
-    seen.add(key);
-    pool.push(c);
-  }
+  const pool: Candidate[] = [];
+  for (const c of all) if (!pool.some((p) => samePlace(p, c))) pool.push(c);
   const byCat = new Map<string, Candidate[]>();
   for (const c of pool) {
     if (!byCat.has(c.k)) byCat.set(c.k, []);

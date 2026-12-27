@@ -276,7 +276,7 @@ function drawPois(pois){
 /* בחירת נקודה במסגרת: הסיכה הופכת לתווית עם כרטיס וקשת. quiet - הבחירה הגיעה מהדף, ואין מה להחזיר לו */
 function setSel(j,quiet){
   if(!PINS)return;SEL=j;
-  LABS.forEach(function(l){if(l.poi){l.d.classList.toggle('sel',l.j===j);l.k=null;l.w=l.h=0}});
+  LABS.forEach(function(l){if(l.poi){l.d.classList.toggle('sel',l.j===j);l.k=null}});
   need=true;if(!quiet)tellParent({a3:'sel',i:j});
 }
 function renderChips(pois){
@@ -559,7 +559,7 @@ async function main(){
   if(EDIT)initEditor(A,d.city||'');
   requestAnimationFrame(loop);window.a3Ready=true;tellParent({a3:'ready'});
   if(PINS)addEventListener('message',function(e){var m=e.data;
-    if(e.origin===location.origin&&m&&m.a3==='sel'&&m.i>=-1&&m.i<STATE.pois.length)setSel(m.i|0,true)});
+    if(e.origin===location.origin&&m&&m.a3==='sel'&&Number.isInteger(m.i)&&m.i>=-1&&m.i<STATE.pois.length)setSel(m.i,true)});
 }
 /* סגירה: בתוך דף הנכס (iframe) ההורה סוגר. בדף עצמאי - חזרה, ואם אין לאן (לשונית חדשה מה-CRM) הכפתור לא מוצג */
 if(INLINE)$('a3Close').hidden=true;
