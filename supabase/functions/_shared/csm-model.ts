@@ -14,8 +14,9 @@ import { type AiFeature, anthropicRow, logAiUsage } from "./ai-usage.ts";
 export const CSM_ANALYSIS_MODEL = (override: string) =>
   Deno.env.get(override) || Deno.env.get("COACH_ASK_MODEL") || "claude-sonnet-5-5";
 
-/** החשיבה נספרת בתוך max_tokens, ולכן מתווספת למה שהכלי עצמו צריך */
-const THINKING_ROOM = 6000;
+/** החשיבה נספרת בתוך max_tokens, ולכן מתווספת למה שהכלי עצמו צריך. עם 6,000 ניתוח המנטור נחתך גם על תמלול
+ *  של 2,700 תווים (27.12.2026). זו תקרה ולא יעד: משלמים רק על מה שנכתב בפועל. */
+const THINKING_ROOM = 14000;
 
 export async function toolCall(o: {
   feature: AiFeature; model: string; maxTokens: number; system: string; tool: { name: string };
