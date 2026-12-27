@@ -8367,7 +8367,7 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
   ctx.matchWaive = { clientId, features: waive, limit };
   const cut = cutMatches((allRows || []) as Array<Record<string, unknown>>, limit);
   ctx.conv.shownMatches = rememberShownMatches(ctx.conv.shownMatches, clientId, {
-    // בשיחה חיה כולן על המסך, וגם על העשרים אפשר לומר "תוסיפי אותו למיניסייט"
+    // בשיחה חיה כולן על המסך. נשמרות 15 (MATCH_SHOW_MAX); את השאר המודל מכיר לפי מזהה, מ-knownNote
     ids: (ctx.screen ? (allRows || []) as Array<Record<string, unknown>> : cut.shown).map((row) => String(row.property_id || "")),
     limit,
     waive,
