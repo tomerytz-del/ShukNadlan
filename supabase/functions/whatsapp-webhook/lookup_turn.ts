@@ -317,6 +317,7 @@ const MUTATING_TOOLS = new Set([
   "agenda_update",
   "cancel_showing",
   "update_profile",
+  "phone_change_request",
   "invite_team_member",
   "record_building_developer",
 ]);

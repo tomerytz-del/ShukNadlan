@@ -42,6 +42,14 @@ check("הודעה בלי טקסט", one.chunks[0].includes("m3 פונה: [תמו
 check("גולש/ת לפי השיחה, סוכן/ת לפי המזהה", one.refs.get("m3")!.person === "c2" && one.refs.get("m1")!.person === null && one.refs.get("m1")!.agent_id === "Ac1");
 check("תשובה שלא הגיעה מסומנת", one.chunks[0].includes("m2 גבריאלה (ההודעה לא הגיעה לפונה): לא יכולה"));
 const many = buildChunks({ messages: Array.from({ length: 50 }, (_, i) => msg("x" + i, "c" + (i % 2), "in", "א".repeat(100))).sort((a, b) => a.conv.localeCompare(b.conv)), live: [], names: [] }, mask, 1000);
+const btn = (dir: "in" | "out", text: string) => buildChunks({ messages: [msg("b1", "c1", dir, text, { type: "interactive" })], live: [], names: [] }, mask).chunks[0];
+check("כפתורים שאינם ביומן מסומנים, רק בהודעה שלה", btn("out", "איזה נכס לפתוח?").includes("לפתוח? [נשלח עם כפתורים") && !btn("in", "כן").includes("נשלח עם"), btn("out", "x"));
+{
+  const m2 = masker(["אינה כהן", "נתי", "גבי", "ישי", "שמש", "נוי"]);
+  const s = "אני אינה יכולה, הבנתי והכנתי, לגבי יום שלישי, מרפסת שמש בבניין בנוי";
+  check("מילה רגילה שהיא גם שם, או נגמרת בשם", m2(s) === s, m2(s));
+  check("צירוף אותיות יחס אמיתי", m2("ולנתי שלגבי מהנתי") === "ול[שם] של[שם] מה[שם]", m2("ולנתי שלגבי מהנתי"));
+}
 check("חלוקה למנות בלי לאבד הודעה", many.chunks.length > 4 && many.chunks.every((c) => c.length < 1300) && many.refs.size === 50
   && [...many.refs.keys()].every((k) => many.chunks.some((c) => new RegExp("^" + k + " ", "m").test(c))), many.chunks.map((c) => c.length));
 

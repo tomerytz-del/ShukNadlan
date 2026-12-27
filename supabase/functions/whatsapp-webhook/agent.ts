@@ -2364,8 +2364,8 @@ const TOOLS: Anthropic.Tool[] = [
       "עורך את הפרופיל האישי של הסוכן/ת (דף הסוכן/ת באתר). רק השדות שנשלחים משתנים. " +
       "photo = להפוך את התמונה שהסוכן/ת שלח/ה עכשיו בשיחה לתמונת הפרופיל (profile). " +
       "אין תמונת נושא אישית: הרצועה בראש דף הסוכן/ת היא תמונת הנושא של המשרד, ומנהל/ת " +
-      "המשרד מחליף/ה אותה ב\"מיתוג ועיצוב דף המשרד\" באיזור הסוכנים. מספר רישיון, טלפון " +
-      "ומסלול אינם נערכים כאן. default_city = עיר קבועה לנכס חדש כשהסוכן/ת לא " +
+      "המשרד מחליף/ה אותה ב\"מיתוג ועיצוב דף המשרד\" באיזור הסוכנים. מספר רישיון " +
+      "ומסלול אינם נערכים כאן, וטלפון = phone_change_request. default_city = עיר קבועה לנכס חדש כשהסוכן/ת לא " +
       "אמר/ה עיר. זו הגדרה שנשמרת. מחרוזת ריקה מוחקת אותה.",
     input_schema: {
       type: "object",
@@ -2487,6 +2487,17 @@ const TOOLS: Anthropic.Tool[] = [
       "שפרסמת או שאין אפשרות. לא לפרסום נכס (לנכס: page_link topic marketing). " +
       "בלי משרד או בלי דף ציבורי חוזר say, ואין לנחש כתובת.",
     input_schema: { type: "object", properties: {}, required: [] },
+  },
+  {
+    name: "phone_change_request",
+    description:
+      "בקשה להחליף את הטלפון של הסוכן/ת בכרטיס, במודעות ובשת\"פ. את לא מחליפה: הבקשה עוברת לאישור צוות הפלטפורמה. " +
+      "קודם profile_get. רק אחרי שהסוכן/ת כתב/ה מספר מלא ואישר/ה שהוא במקום המספר הנוכחי. התחרט/ה ורוצה להישאר עם המספר הנוכחי - אותו כלי עם המספר הנוכחי, והבקשה מתבטלת. לא לטלפון של בעלים, לקוח/ה או סוכן/ת אחר/ת.",
+    input_schema: {
+      type: "object",
+      properties: { new_phone: { type: "string", description: "המספר החדש, כפי שנכתב." } },
+      required: ["new_phone"],
+    },
   },
   {
     name: "login_email_change_request",
@@ -10968,7 +10979,7 @@ async function toolListNotifications(ctx: ToolContext, input: Record<string, unk
 
   let query = ctx.supabase
     .from("notifications")
-    .select("id, type, title, body, read, created_at")
+    .select("id, type, title, body, read, created_at, related_property_id, related_client_id")
     .eq("agent_id", ctx.agent.id)
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -10995,6 +11006,9 @@ async function toolListNotifications(ctx: ToolContext, input: Record<string, unk
       body: n.body,
       read: n.read,
       created_at: n.created_at,
+      // "איזה נכס?" על התראה: המזהה, כדי לפתוח אותו ב-list_properties ולא לנחש
+      property_id: n.related_property_id ?? undefined,
+      client_id: n.related_client_id ?? undefined,
     })),
   };
 }
@@ -12305,6 +12319,35 @@ async function toolLoginEmailChange(ctx: ToolContext, input: Record<string, unkn
   };
 }
 
+const PHONE_REQUEST_SAY: Record<string, string> = {
+  bad_phone: "זה לא נראה כמו מספר נייד מלא. אפשר לכתוב אותו שוב, עם כל הספרות?",
+  same_phone: "זה כבר המספר בכרטיס ובמודעות, ואין מה לשנות.",
+  phone_taken: "המספר הזה כבר רשום במערכת אצל מישהו אחר, ולכן אי אפשר להעביר אותו. לבירור אפשר לפנות לתמיכת הפלטפורמה.",
+  phone_only: "הכניסה שלך לחשבון היא רק עם וואטסאפ מהנייד הנוכחי, והחלפה שלו הייתה נועלת אותך בחוץ. " +
+    "קודם מוסיפים מייל וסיסמה באזור האישי: \"הגדרות חשבון\" ואז \"אימות כניסה\".",
+};
+
+// ‏הבקשה בלבד. האישור בתיבת המשימות (admin_phone_request_decide, 20280620091000)
+async function toolPhoneChange(ctx: ToolContext, input: Record<string, unknown>) {
+  const { data, error } = await ctx.supabase.rpc("agent_phone_change_request", {
+    p_member: ctx.agent.id, p_phone: String(input.new_phone ?? ""),
+  });
+  if (error) console.error("agent_phone_change_request failed", error.message);
+  const r = (data ?? {}) as { ok?: boolean; reason?: string; already?: boolean; cancelled?: boolean };
+  if (r.cancelled) {
+    return { ok: true, say: "ביטלתי את הבקשה להחליף מספר. המספר בכרטיס ובמודעות נשאר כמו שהוא." };
+  }
+  if (error || !r.ok) {
+    return { ok: false, say: PHONE_REQUEST_SAY[r.reason ?? ""] ?? "לא הצלחתי להעביר את הבקשה כרגע. אפשר לנסות שוב בעוד כמה דקות." };
+  }
+  return {
+    ok: true,
+    already: r.already === true,
+    guidance: "אמרי שהבקשה הועברה לאישור צוות הפלטפורמה, שהמספר עוד לא הוחלף, ושתגיע הודעה כשתתקבל החלטה. " +
+      "אחרי האישור גבריאלה תזהה רק את המספר החדש. בלי להבטיח מתי.",
+  };
+}
+
 async function toolOfficePageLink(ctx: ToolContext) {
   const agencyId = typeof ctx.agent.agency_id === "string" ? ctx.agent.agency_id.trim() : "";
   let slug: unknown = null;
@@ -12432,6 +12475,7 @@ async function runTool(
       case "update_profile": return await toolUpdateProfile(ctx, input);
       case "page_link": return toolPageLink(ctx, input);
       case "office_page_link": return await toolOfficePageLink(ctx);
+      case "phone_change_request": return await toolPhoneChange(ctx, input);
       case "login_email_change_request": return await toolLoginEmailChange(ctx, input);
       case "request_review": return await toolRequestReview(ctx, input);
       case "invite_team_member": return await toolInviteTeamMember(ctx, input);
@@ -12913,9 +12957,10 @@ const SYSTEM_STATIC: string = (() => {
     "- **עיר קבועה לנכס חדש** (\"העיר שלי עפולה\", \"תשמרי שעפולה ברירת המחדל\") = " +
       "update_profile עם default_city. זו הגדרה שנשמרת. אל תאמרי שאין דרך לשמור אותה. " +
       "\"תבטלי את עיר ברירת המחדל\" = default_city ריק. זה לא אזור הפעילות באתר ולא עיר המשרד.",
-    "- מספר רישיון וטלפון אינם נערכים בצ'אט - הפנה/י לדשבורד. **בקשה להחליף את הטלפון במודעות** - " +
+    "- מספר רישיון אינו נערך בצ'אט - הפנה/י לדשבורד. **בקשה להחליף את הטלפון במודעות** - " +
       "קודם profile_get: המודעות מציגות את phone שבפרופיל, אותו מספר בכולן. אם זה כבר המספר שביקשו " +
-      "(972 בהתחלה = 0) - אמרי שהוא כבר המספר במודעות ואין מה לשנות.",
+      "(972 בהתחלה = 0) - אמרי שהוא כבר המספר במודעות ואין מה לשנות (ביקש/ה קודם להחליף והתחרט/ה - phone_change_request עם המספר הנוכחי מבטל). " +
+      "אחרת, אחרי אישור של המספר המלא: phone_change_request, והבקשה עוברת לאישור שלנו. הטלפון הוא אחד לכל המודעות, לא לנכס בודד.",
     "",
     "יומן, פגישות ותזכורות:",
     "- **שאלה רק כשהפעולה נחסמת בלעדיה** (סוג עסקה, עיר, מחיר, איות שם, או על איזה פריט). " +
@@ -12962,7 +13007,8 @@ const SYSTEM_STATIC: string = (() => {
     "- אם חזר past - המועד עבר; שאל/י לאיזה מועד התכוון/ה ואל תקבע/י לבד.",
     "- \"מתי אני פנוי/ה\" / \"תמצא לי שעה לסיור\" = agenda_free_slots. פגישות שנקבעות כאן " +
       "מופיעות גם ביומן Google של הסוכן/ת, אם חובר. החיבור עצמו נעשה רק בדשבורד " +
-      "(יומן Google → חיבור מאובטח ל-Google Calendar) - אי אפשר לחבר מכאן. כש-agenda_add מחזיר " +
+      "(יומן Google → חיבור מאובטח ל-Google Calendar) - אי אפשר לחבר מכאן. מצב החיבור כתוב בהקשר של כל הודעה " +
+      "(\"יומן Google:\"): רק לפיו אומרים אם מחובר, ובלי השורה אומרים שאין לך דרך לבדוק כרגע. כש-agenda_add מחזיר " +
       "gcal_offer - הצע/י אותו פעם אחת, אחרי אישור הפגישה.",
     "",
     "המנטור:",
@@ -12996,6 +13042,7 @@ function sessionContext(
   pendingSince: number | null = null,
   listingCity?: string | null,
   demandOn = false,
+  gcal: string | null = null,
 ): string {
   const now = Date.now();
   const today = ilDateOf(now);
@@ -13008,6 +13055,8 @@ function sessionContext(
     `הסוכן/ת: ${agent.display_name || "ללא שם"}${agent.agencies?.name ? ` · משרד ${agent.agencies.name}` : ""}.`,
     `תאריך היום: ${today}. עכשיו (שעון ישראל): ${nowText}.`,
   ];
+
+  if (gcal) lines.push(gcal);
 
   if (conv.introduce) {
     lines.push(
@@ -13072,6 +13121,22 @@ function sessionContext(
   return lines.join("\n");
 }
 
+/** מצב יומן Google להקשר. עד 27.12.2026 היא אמרה לסוכן מחובר "היומן לא מחובר", כי לא היה לה מאיפה לדעת. */
+async function gcalLine(ctx: ToolContext): Promise<string | null> {
+  if (!googleCalendarConfigured()) return null;
+  const { data, error } = await ctx.supabase.from("agent_calendar_connections")
+    .select("status").eq("agent_id", ctx.agent.id).maybeSingle();
+  if (error) {
+    console.error("gcal status failed", error.message);
+    return null;
+  }
+  return data?.status === "active"
+    ? "יומן Google: מחובר. פגישות, סיורים וחתימות עם מועד עוברים אליו לבד. תזכורות ומשימות נשארות ביומן כאן בלבד."
+    : data
+    ? "יומן Google: החיבור נותק. צריך לחבר מחדש באזור האישי (יומן Google)."
+    : "יומן Google: לא מחובר.";
+}
+
 /** הקשר התור: השעה והמצב, ואחריהם מה שכבר נענה וקריאה אחת אם יש. לא ב-SYSTEM_STATIC. */
 function turnContext(
   agent: AgentRow,
@@ -13081,8 +13146,9 @@ function turnContext(
   listingCity: string | null | undefined,
   demandOn: boolean,
   userText: string,
+  gcal: string | null,
 ): string {
-  const base = sessionContext(agent, conv, gaps, pendingSince, listingCity, demandOn);
+  const base = sessionContext(agent, conv, gaps, pendingSince, listingCity, demandOn, gcal);
   const extra = styleContext(conv.history, userText);
   return extra ? `${base}\n\n${extra}` : base;
 }
@@ -13246,11 +13312,12 @@ export async function runAgentTurn(opts: {
   const ctx: ToolContext = { supabase, agent, conv, outbox: opts.outbox, screen: opts.screen && [], files: opts.files, userText: userSummary, limitedTurn: !!allowedTools };
   const effort = opts.effort ?? "medium";
   // במקביל: כולן לפני המילה הראשונה, ואינן תלויות זו בזו
-  const [demandOn, profile, flagOn, recentNote] = await Promise.all([
+  const [demandOn, profile, flagOn, recentNote, gcal] = await Promise.all([
     !allowedTools || allowedTools.has("open_demand_leads") ? cadenceButtonOn(supabase) : false,
     loadProfileForTurn(ctx),
     opts.model ? false : routeFlagOn(supabase),
     opts.recentNote,
+    gcalLine(ctx),
   ]);
   if (recentNote) conv.recent_note = recentNote;
   const tools = [...agentTools(demandOn, allowedTools), ...(opts.screen ? [OPEN_CARD_TOOL, OPEN_FORM_TOOL] : []),
@@ -13263,7 +13330,7 @@ export async function runAgentTurn(opts: {
   const messages: Anthropic.MessageParam[] = [
     ...historyWithBreakpoint(conv.history),
     // ההקשר (שעה, נכס אחרון) כאן ולא ב-system: אחרת הוא מבטל את מטמון ההיסטוריה
-    { role: "user", content: withTurnContext(turnContext(agent, conv, gaps, pendingSince, listingCity, demandOn, userSummary), userContent) },
+    { role: "user", content: withTurnContext(turnContext(agent, conv, gaps, pendingSince, listingCity, demandOn, userSummary, gcal), userContent) },
   ];
 
   let finalText = "";
