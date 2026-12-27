@@ -696,8 +696,18 @@ export interface PublishDestination {
   edit: boolean;
 }
 
-/** רשימה אחת, בחירה אחת. הכותרות בתוך 24 יחידות UTF-16 של Meta. */
+/**
+ * רשימה אחת, בחירה אחת. הכותרות בתוך 24 יחידות UTF-16 של Meta.
+ * הראשונה היא ברירת המחדל (תומר, 28.12.2026): אתר + מתווכים.
+ */
 export const PUBLISH_DESTINATIONS: PublishDestination[] = [
+  {
+    code: "ab",
+    title: "אתר + מתווכים",
+    description: "ברירת המחדל: האתר, ושת״פ למשרדים אחרים",
+    channels: ["site", "brokers"],
+    edit: false,
+  },
   {
     code: "asb",
     title: "אתר + רשתות + מתווכים",
@@ -717,13 +727,6 @@ export const PUBLISH_DESTINATIONS: PublishDestination[] = [
     title: "רק אתר",
     description: "דף הנכס באתר, בלי רשתות ובלי שת״פ",
     channels: ["site"],
-    edit: false,
-  },
-  {
-    code: "ab",
-    title: "אתר + מתווכים",
-    description: "האתר, ושת״פ למשרדים אחרים",
-    channels: ["site", "brokers"],
     edit: false,
   },
   {
@@ -767,9 +770,9 @@ export function publishDestinations(socialOn: boolean): PublishDestination[] {
 
 export function destinationMenuGuidance(socialOn: boolean): string {
   if (socialOn) {
-    return "הבחירה היא אחת: אתר ורשתות ומתווכים, אתר ורשתות, רק אתר, אתר ומתווכים, רק מאגר, או עריכה. ";
+    return "הבחירה היא אחת: אתר ומתווכים (ברירת המחדל), אתר ורשתות ומתווכים, אתר ורשתות, רק אתר, רק מאגר, או עריכה. ";
   }
-  return "הבחירה היא אחת: רק אתר, אתר ומתווכים, רק מאגר, או עריכה. ";
+  return "הבחירה היא אחת: אתר ומתווכים (ברירת המחדל), רק אתר, או רק מאגר. ";
 }
 
 export function publishDestinationList(
@@ -792,6 +795,29 @@ export function publishDestinationList(
     section: DEST_LIST_SECTION,
     rows: rows.map(({ id, title, description }) => ({ id, title, description })),
   };
+}
+
+/**
+ * אותם יעדים ככפתורים גלויים, כשהרשתות כבויות. ב-WhatsApp אין שורה שמסומנת מראש
+ * ברשימה, ורשימה סגורה דולגה (27.12.2026). ברירת המחדל היא הכפתור הראשון, עם ✅,
+ * ולחיצה אחת היא האישור. "לערוך" לא נכנס (שלושה כפתורים לכל היותר): כפתור העריכה
+ * יוצא ממילא אחרי יצירה.
+ */
+export function publishDestinationButtons(
+  requestId: string,
+  propertyId: string,
+): { id: string; title: string }[] | null {
+  if (!/^[0-9a-f]{12}$/i.test(requestId) || !PUBLISH_UUID_RE.test(propertyId)) return null;
+  const buttons = publishDestinations(false).filter((row) => !row.edit).map((row, i) => ({
+    id: `dst:${row.code}:${requestId.toLowerCase()}:${propertyId.toLowerCase()}`,
+    title: i === 0 ? `✅ ${row.title}` : row.title,
+  }));
+  return buttons.length <= 3 && buttons.every((b) => utf16len(b.title) <= 20) ? buttons : null;
+}
+
+/** טיוטה שעוד אפשר לבחור לה יעד. נכס במשא ומתן ירד מהאתר בכוונה. */
+export function destinationOpenFor(status: unknown, origin: unknown): boolean {
+  return (status === "unpublished" || status === "draft") && origin !== "negotiation";
 }
 
 export function parsePublishDestination(

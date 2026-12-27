@@ -348,6 +348,12 @@ if(on)document.documentElement.classList.add('beta-hero');})();</script>
      (absolute) נצבע מעליו. לא על סרטון עם פוסטר: שם הווידאו נשאר
      בלי z-index משלו, ורילס אנכי נשאר על z-index:0. */
   .bento-video:has(.hero-placeholder) > video{position:relative;z-index:1}
+  /* נכס בלי תמונות: סימן ניגון על הפריים הראשון, עד שהסרטון מתחיל (setupHeroSound) */
+  .bento-video.vid-cue::before{
+    content:'';position:absolute;top:50%;left:50%;width:64px;height:64px;margin:-32px 0 0 -32px;
+    border-radius:50%;z-index:2;pointer-events:none;
+    background:rgba(10,18,30,.62) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23fff'%3E%3Cpath d='M8 5v14l11-7z'/%3E%3C/svg%3E") center/34px no-repeat;
+  }
   /* התא שנושא את מונה התמונות מקבל הצללה משלו — התגית יושבת עליו ולא על
      התמונה הראשית, ובלי ההצללה היא נבלעת בתמונות בהירות. */
   .bento-thumb.carries-count::after{
