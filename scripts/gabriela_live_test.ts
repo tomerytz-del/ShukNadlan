@@ -122,6 +122,7 @@ eq("סוג עסקה רק לנכס", formCard("client", "", "rent")!.url.includes
   const mixed = [...mk(2, "לכרטיס", 4000), ...mk(3, "לדף הנכס", 5000)];
   const lots = Array.from({ length: 37 }, (_, n) => ({ title: `רחוב ${n} · 1,000,000 ₪`, label: n < 32 ? "לדף הנכס" : "פתיחה ביד2", url: `https://x.co/${n}` }));
   eq("סך הכול אינו בחירה", asManyAsSaid(lots, "תמצאי לו דירות", "מצאתי 27 דירות, למשל ב-1,000,000.").length, 37);
+  eq("סך הכול קטן", [[], [8]].map((t) => asManyAsSaid(lots.slice(24), "תמצאי לו דירות", "מצאתי 8 דירות.", new Set(t as number[])).length), [8, 13]);
   eq("ביקשו מספר גדול", asManyAsSaid(lots, "תראי לי 12 דירות", "הנה.").length, 12);
   eq("חמש משני סוגים", asManyAsSaid(mixed, "מה יש", "יש חמש התאמות, למשל ב-4,000.").length, 5);
   eq("בלי מספר אין חיתוך", show("מה יש", "יש כמה.").length, 16);

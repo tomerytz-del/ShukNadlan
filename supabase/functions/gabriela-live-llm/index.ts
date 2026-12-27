@@ -109,9 +109,11 @@ Deno.serve(async (req: Request) => {
   // תוצאות של הכלים בתור הזה, של הכלי האחרון ראשונות. מי שמחכה לשם שלו/ה - ב-byName
   let shown: LiveItem[] = [];
   const byName: ScreenCard[] = [];
+  const totals = new Set<number>();   // הסך הכול של כל כלי: כשהיא אומרת אותו, זו אינה בחירה (asManyAsSaid)
   const turn: { open?: LiveItem } = {};
   const screen: LiveScreen = {
-    show(cards) {
+    show(cards, total) {
+      if (total) totals.add(total);
       byName.push(...cards.filter((c) => c.name));
       const items = liveItems(cards.filter((c) => !c.name)).slice(0, 45); // 30 התאמות, 5 ממשרדים אחרים ו-5 מהלוחות: פחות מזה חותך את הלוחות. הדפדפן קורא 50
       shown = liveItems([...items, ...shown]);
@@ -403,7 +405,7 @@ Deno.serve(async (req: Request) => {
       const afterTurn = async () => {
         const done = outcome === "ok" && !hungUp && !!userText;
         const items = done
-          ? liveItems([...(turn.open ? [turn.open] : []), ...pinned, ...byName.filter((c) => said(c.name!, answer)), ...asManyAsSaid(shown, userText, answer)])
+          ? liveItems([...(turn.open ? [turn.open] : []), ...pinned, ...byName.filter((c) => said(c.name!, answer)), ...asManyAsSaid(shown, userText, answer, totals)])
           : [];
         const work: PromiseLike<unknown>[] = [
           touched,

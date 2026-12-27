@@ -6,7 +6,7 @@
 
    מה שנשבר בשקט:
    * **בטלפון השיחה נפתחת במסך מלא** (תומר, 27.12.2026), וממוזערת לבאנר שלה: בכפתור, ב"חזור", ולבד כשנפתח
-     מסך ב-CRM (openInCrm). זה אותו אלמנט (#liveCard, ‏.is-full): ממוזער הוא יושב במקום הכפתור בדף הבית, או צף
+     מסך ב-CRM (openInCrm). זה אותו אלמנט (#liveCard, ‏html.lv-full): ממוזער הוא יושב במקום הכפתור בדף הבית, או צף
      מעל הסרגל כשהמקום אינו על המסך. הוא אינו שכבת ניווט: closeNavLayers בכל מעבר מסך היה מנתק את השיחה.
      רק "סיום" (או ניתוק) מסיים. במחשב הוא תמיד צף בפינה.
    * **המקום בדף הבית שומר על הגובה כשהכרטיס צף** (dock). בלי זה הדף מתכווץ, המקום
@@ -115,23 +115,23 @@
     const mark = document.createElement('span');
     mark.className = 'lv-mark';
     $('homeLiveSlot').appendChild(mark);
-    new IntersectionObserver(es => { homeSeen = es[es.length - 1].isIntersecting; if (!c.hidden && !full) dock(homeSeen && !SIDE_NAV_MQ.matches); },   // במחשב הכניסה בסרגל הצד: תמיד צף
+    new IntersectionObserver(es => { homeSeen = es[es.length - 1].isIntersecting; redock(); },
       { rootMargin: '-70px 0px -84px 0px', threshold: .5 }).observe(mark);
   }
+  // במחשב הכניסה בסרגל הצד: תמיד צף
+  const redock = () => { if (!full && !$('liveCard').hidden) dock(homeSeen && !SIDE_NAV_MQ.matches); };
   /* מסך מלא, או חזרה לבאנר. מה שמתחת הוא inert כדי שהמקלדת וקורא המסך לא יגיעו לשם. ‏"חזור" בטלפון ממזער:
      בלי הרשומה בהיסטוריה הוא היה יוצא מה-CRM ומנתק. היא נשארת אחרי מזעור: back() היה סוגר גם טופס פתוח */
   function expand(on){
     if (on === full || (on && SIDE_NAV_MQ.matches)) return;
-    const c = $('liveCard');
     if (on) dock(false);
     full = on;
-    c.classList.toggle('is-full', on);
     document.documentElement.classList.toggle('lv-full', on);
     ['dashboard', 'bottomNav'].forEach(id => { if ($(id)) $(id).inert = on; });
     if (on){
       $('lvBox').open = true;
       try { if (!(history.state && history.state.liveFull)) history.pushState({ liveFull: true }, ''); } catch(_){}
-    } else if (!c.hidden) dock(homeSeen && !SIDE_NAV_MQ.matches);
+    } else redock();
   }
   function dock(home){
     const c = $('liveCard'), slot = $('homeLiveSlot');

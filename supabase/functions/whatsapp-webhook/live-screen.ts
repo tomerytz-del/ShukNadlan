@@ -13,8 +13,8 @@ export type ScreenCard = {
 };
 
 export type LiveScreen = {
-  /** מחזיר כמה מהכרטיסים באמת יוצגו: רק לפי המספר הזה גבריאלה אומרת "על המסך". */
-  show(cards: readonly ScreenCard[]): number;
+  /** מחזיר כמה מהכרטיסים באמת יוצגו: רק לפי המספר הזה גבריאלה אומרת "על המסך". ‏`total` = הסך הכול שהכלי החזיר. */
+  show(cards: readonly ScreenCard[], total?: number): number;
   open(card: string): Promise<Record<string, unknown>>;
   openForm(form: string, deal?: string): Record<string, unknown>;
 };

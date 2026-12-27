@@ -8403,9 +8403,7 @@ async function toolClientMatches(ctx: ToolContext, input: Record<string, unknown
     client_id: clientId,
     client_name: client.full_name,
     ...savedCard(summary),
-    ...matchCounts(cut, "client_matches"),
-    // כולן כבר על המסך: אין "מוצגות 5" ואין מה להציע להציג עוד
-    ...(ctx.screen && cut.total ? { more_note: `לומר ${cut.total}${cut.capped ? " ומעלה" : ""} מהמאגר${marketMatches.length || boards.board_status === "matches" ? ", ובנפרד שיש גם נכסים של משרדים אחרים או מודעות מהלוחות, לפי מה שחזר" : ""}. הכול כבר על המסך.` } : {}),
+    ...matchCounts(cut, "client_matches", ctx.screen && { others: marketMatches.length > 0 || boards.board_status === "matches" }),
     required_features: required.length ? featureNames(required) : undefined,
     waived_features: waive.length ? featureNames(waive) : undefined,
     showcase: showcase
@@ -8932,11 +8930,11 @@ async function toolPropertyMatches(ctx: ToolContext, input: Record<string, unkno
   const cut = cutMatches((allRows || []) as Array<Record<string, unknown>>, limit);
 
   ctx.conv.last_property_id = propertyId;
-  ctx.screen?.push(...cut.shown.map((c) => clientCard(c.client_id, `${c.client_name} · התאמה ${c.score}%`, DEMAND_SITE_BASE)));
+  ctx.screen?.push(...((allRows || []) as Array<Record<string, unknown>>).map((c) => clientCard(c.client_id, `${c.client_name} · התאמה ${c.score}%`, DEMAND_SITE_BASE)));
   return {
     ok: true,
     property_id: propertyId,
-    ...matchCounts(cut, "property_matches"),
+    ...matchCounts(cut, "property_matches", ctx.screen && {}),
     clients: cut.shown.map((c: Record<string, unknown>) => ({
       client_id: c.client_id,
       full_name: c.client_name,
@@ -13537,7 +13535,7 @@ export async function runAgentTurn(opts: {
         if (cards.length && !failed) {
           result = {
             ...(result as Record<string, unknown>),
-            on_screen: opts.screen.show(cards),
+            on_screen: opts.screen.show(cards, Number((result as { total?: unknown }).total)),
             ...(cards.some((c) => c.name) ? { on_screen_by_name: true } : {}),
           };
         }
