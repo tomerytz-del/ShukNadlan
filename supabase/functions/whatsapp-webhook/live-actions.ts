@@ -130,13 +130,15 @@ export function isAssent(text: string, cancelling = false): boolean {
   const yes = (t: string) => YES.has(t) || (cancelling && CANCEL.has(t));
   return all.some(yes) && all.every((t) => yes(t) || PLAIN.has(t));
 }
+
 // בקשה חדשה אחרי ה"כן": חיפוש, או פריט אחר (מיניסייט, פגישה) שאינו מה שמחכה לאישור
 const LEAD = "^ו?(?:(?:אז|עכשיו|גם|אחר כך|אחרי זה|אחרי כן) )*ו?";
-const ASKS_SEARCH = new RegExp(`${LEAD}(?:(?:תחפשי|תמצאי|תבדקי|תראי|אני רוצה לראות) \\S+ \\S|תעשי (?:\\S+ ){0,3}(?:בדיקה|חיפוש)(?: |$))`);
+// דברים שמחפשים, ברבים: "תראי, הוא רוצה חמישה חדרים" ו"תבדקי לי את הקומה" הם תיקון ולא חיפוש
+const ASKS_SEARCH = new RegExp(`${LEAD}(?:(?:תחפשי|תמצאי|תבדקי|תראי לי|תראי את|אני רוצה לראות) (?:\\S+ ){0,4}(?:ה?דירות|ה?נכסים|ה?בתים|ה?התאמות|ה?מודעות|ה?אפשרויות|ה?לקוחות|ה?עסקאות|משהו)|תעשי (?:\\S+ ){0,3}(?:בדיקה|חיפוש))(?: |$)`);
 const ASKS_NEW = new RegExp(`${LEAD}(?:תפתחי|תכיני|תיצרי|תעשי|תקבעי|תוסיפי)(?: (?:לי|לו|לה|להם|גם|עוד))* (מיניסייט|פגישה|תזכורת|משימה|סיור)(?: |$)`);
 // ספק או תיקון של מה שמחכה: "כן, ותבדקי שוב את הטלפון", "כן, ותראי שזה 4,200"
-const DOUBT = words("אבל לא בלי במקום קודם לפני רגע בעצם טעות טעיתי תשני תעדכני תתקני תחליפי תורידי תמחקי תבטלי לשנות לתקן מחיר המחיר טלפון הטלפון מספר המספר שם השם כתובת הכתובת פרטים הפרטים תקציב התקציב שמרת רשמת כתבת");
-const CHANGES = /\d{3}|אלף|אלפים|מיליון|מליון|(?:^| )ש(?:ה|זה|זו|זאת|י)|תבדקי (?:את |לי |זה )*(?:שוב|עוד)|תבדקי את/;
+const DOUBT = words("אבל לא בלי במקום קודם לפני רגע בעצם טעות טעיתי תשני תעדכני תתקני תחליפי תורידי תמחקי תבטלי לשנות לתקן מחיר המחיר טלפון הטלפון מספר המספר שם השם כתובת הכתובת פרטים הפרטים תקציב התקציב חדרים קומה הקומה הוא היא שמרת רשמת כתבת");
+const CHANGES = /\d{3}|אלף|אלפים|מיליון|מליון|(?:^| )ש(?:ה|זה|זו|זאת|י)|תבדקי (?:לי |זה )*(?:את|שוב|עוד)/;
 
 /**
  * "כן, ותחפשי לו דירות ביד 2": האישור נקי, ומה שאחריו הוא בקשה נפרדת. מחזיר אותה, או null. ב-27.12.2026
@@ -153,10 +155,11 @@ export function requestAfterYes(text: string, pending: readonly { tool: string; 
     const fresh = rest.match(ASKS_NEW)?.[1];
     const family = fresh === "מיניסייט" ? /showcase/ : /^agenda_|showing/;
     if (!ASKS_SEARCH.test(rest) && !(fresh && !pending.some((a) => family.test(a.tool)))) continue;
-    return CHANGES.test(rest) || all.slice(i).some((w) => DOUBT.has(w) || DOUBT.has(w.replace(/^ו/, ""))) ? null : rest;
+    return CHANGES.test(rest) || all.slice(i).some((w) => DOUBT.has(w.replace(/^ו/, ""))) ? null : rest;
   }
   return null;
 }
+
 /** הפעולה שמחכה היא הורדה או ביטול. "לפרסם?" ואחריו "תבטלי" אינו אישור לפרסם. */
 export const isCancel = (tool: string, input: Record<string, unknown>) =>
   /^(cancel|remove|unshare|discard)_/.test(tool) || (tool === "agenda_update" && input.action === "cancel") ||

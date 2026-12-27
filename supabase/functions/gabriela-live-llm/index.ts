@@ -236,7 +236,10 @@ Deno.serve(async (req: Request) => {
       if (results.some((r) => r.tool === "ask_mentor")) limit.allow(6);
       // נכס נשמר כטיוטה. שאלת הפרסום מוכנה כאן, אחרת ה"כן" הבא לא היה מוצא מה לפרסם
       const draft = results.find((r) => r.tool === "create_property" && r.result.ok && r.result.needs_confirmation);
-      if (draft && (await writes.stage("set_property_status", { property_id: draft.result.property_id, status: "active" })).ok) {
+      if (draft && more) {
+        // התשובה תהיה על הבקשה הנוספת, ו"כן" עליה היה מפרסם נכס שאיש לא שאל עליו
+        draft.result = { ...draft.result, guidance: "הנכס נשמר ועוד לא פורסם באתר. לומר זאת, ושאפשר לבקש ממך לפרסם אותו. לא לשאול על זה עכשיו." };
+      } else if (draft && (await writes.stage("set_property_status", { property_id: draft.result.property_id, status: "active" })).ok) {
         askPublish = true;
         draft.result = { ...draft.result, guidance: "הנכס נשמר ועוד לא פורסם. במשפט אחד: נשמר, ולפרסם אותו באתר? אישור בתור הבא הוא confirm_action." };
       }
