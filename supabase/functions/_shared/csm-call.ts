@@ -11,7 +11,7 @@
 // ============================================================================
 import { isTranscriptLoop } from "./whisper-read.ts";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
-import { transcribe, WHISPER_DOMAIN, WHISPER_MAX_BYTES } from "./whisper.ts";
+import { transcribeDetail, WHISPER_DOMAIN, WHISPER_MAX_BYTES } from "./whisper.ts";
 import { CSM_ANALYSIS_MODEL, toolCall } from "./csm-model.ts";
 import { CALL_ANALYSIS_TOOL, type CallAnalysis, cleanCallAnalysis, csmCallSystem } from "./csm-call-format.ts";
 
@@ -76,8 +76,14 @@ export async function processCsmCall(service: SupabaseClient, callId: string): P
     if (!openaiKey) return fail(service, callId, "תמלול הקלטות עדיין לא מופעל.");
     const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
     copy.set(bytes);
-    transcript = (await transcribe(openaiKey, copy, blob.type || "audio/mpeg", ext,
-      WHISPER_DOMAIN + " שיחת הדרכה על מערכת שוק נדל״ן: גבריאלה, וואטסאפ, CRM, התאמות, פוסט שיווקי, נכס, לקוח.")) || "";
+    const heard = await transcribeDetail(openaiKey, copy, blob.type || "audio/mpeg", ext,
+      WHISPER_DOMAIN + " שיחת הדרכה על מערכת שוק נדל״ן: גבריאלה, וואטסאפ, CRM, התאמות, פוסט שיווקי, נכס, לקוח.");
+    transcript = heard.text || "";
+    if (!transcript && heard.silent) {
+      // הנוסח נבדק ב-csm_call_rerun_claim: שתיקה אינה תקלה, ולא עוצרת הרצה מרוכזת
+      await service.from("csm_calls").update({ transcript: null }).eq("id", callId);
+      return fail(service, callId, "לא נשמע דיבור בהקלטה, ולכן אין מה לסכם.");
+    }
     if (!transcript) return fail(service, callId, "לא הצלחתי לתמלל את ההקלטה. אפשר לנסות קובץ בפורמט אחר (M4A או MP3)?");
     await service.from("csm_calls").update({ transcript }).eq("id", callId);
   }
