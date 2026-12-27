@@ -2250,6 +2250,16 @@ const AREA_CATS = {
 };
 const AREA_TOP = 5;
 function areaWalkMin(d){ return Math.max(1, Math.round(d * 1.3 / 80)); }
+/* מכשיר או חיבור שההדמיה כבדה להם: נפתחים במפה הרגילה, וההדמיה (Three.js, אריחים, סצנה עם צללים) נטענת
+   רק בלחיצה על הכפתור. הדפדפן אינו חושף "חוזק", רק רמזים, ורובם קיימים רק בכרום באנדרואיד: באייפון ישן
+   מגן רק שעון העצר שב-mountArea3d. הספים הם הערכה ולא מדידה. קריאת ערכים בלבד, בלי רשת ובלי המתנה */
+const AREA3D_WAIT_MS = 12000;
+function area3dTooHeavy(){
+  const n = navigator, c = n.connection || {};
+  return n.deviceMemory <= 2
+    || (n.hardwareConcurrency <= 4 && matchMedia('(pointer:coarse)').matches)
+    || c.saveData === true || /^(slow-2g|2g|3g)$/.test(c.effectiveType || '');
+}
 /* מה מוצג לפני "הצגת הכול": הקרוב מכל קטגוריה, ובחינוך בית ספר לפני גן */
 function areaTopPois(list){
   const best = {};
@@ -2274,10 +2284,16 @@ async function mountArea3d(p){
 
   const f = document.createElement('iframe');
   f.className = 'map-3d'; f.title = 'הסביבה בתלת-ממד';
-  f.src = '/area3d?p=' + encodeURIComponent(p.id) + '&embed=1&inline=1';
   const btn = document.createElement('button');
   btn.type = 'button'; btn.className = 'map-area3d';
+  /* ההדמיה נטענת בפעם הראשונה שמציגים אותה, ומאותו רגע רץ שעון העצר */
+  let timer = 0, sel = -1, ready = false;
   const show3d = on => {
+    if (on && !f.src){
+      f.src = '/area3d?p=' + encodeURIComponent(p.id) + '&embed=1&inline=1';
+      timer = setTimeout(toMap, AREA3D_WAIT_MS);
+      rowsOff(false);
+    }
     frame.classList.toggle('is-3d', on);
     btn.textContent = on ? '🗺️ מפה רגילה' : '🏙️ הסביבה בתלת-ממד';
   };
@@ -2302,7 +2318,6 @@ async function mountArea3d(p){
   const more = box.querySelector('.map-pois-more');
   const showAll = on => { box.classList.toggle('all', on); if (more){ more.setAttribute('aria-expanded', String(on)); more.textContent = on ? 'הצגת הקרוב מכל קטגוריה' : 'הצגת כל ' + pois.length + ' המקומות'; } };
   if (more){ showAll(false); more.addEventListener('click', ()=> showAll(!box.classList.contains('all'))); }
-  let sel = -1, ready = false;
   const mark = i => {
     sel = i;
     box.querySelectorAll('.map-poi').forEach(b=>{
@@ -2317,13 +2332,11 @@ async function mountArea3d(p){
     if (!frame.classList.contains('is-3d')) show3d(true);
     send();
   });
-  /* ההדמיה נכשלה (אין WebGL, האריחים לא נטענו, או חצי דקה בלי תשובה): חוזרים למפה הרגילה שכבר טעונה
+  /* ההדמיה נכשלה (אין WebGL, האריחים לא נטענו) או לא עלתה בזמן: חוזרים למפה הרגילה שכבר טעונה
      מתחת, במקום להשאיר הודעת שגיאה במסגרת. הרשימה נשארת לקריאה, ובלי הדמיה אין מה לבחור בה */
-  const toMap = ()=> {
-    mark(-1); show3d(false); btn.hidden = true;
-    box.querySelectorAll('.map-poi').forEach(b=> { b.disabled = true; });
-  };
-  const timer = setTimeout(toMap, 30000);
+  function toMap(){ mark(-1); show3d(false); btn.hidden = true; rowsOff(true); }
+  /* בלי הדמיה טעונה אין מה לבחור: השורות לקריאה בלבד (גם במכשיר חלש, עד שלוחצים על הכפתור) */
+  function rowsOff(off){ box.querySelectorAll('.map-poi').forEach(b=> { b.disabled = off; }); }
   window.addEventListener('message', e=>{
     const m = e.data;
     if (e.origin !== location.origin || e.source !== f.contentWindow || !m) return;
@@ -2332,7 +2345,8 @@ async function mountArea3d(p){
     /* שורה שנבחרה לפני שההדמיה עלתה: ההודעה ההיא אבדה, ולכן הבחירה נשלחת שוב */
     else if (m.a3 === 'ready'){ clearTimeout(timer); ready = true; if (sel >= 0) send(); }
   });
-  show3d(true);
+  rowsOff(true);
+  show3d(!area3dTooHeavy());
 }
 function openArea3d(id){
   let ov = document.getElementById('area3dOverlay');
