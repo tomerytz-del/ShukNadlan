@@ -18053,8 +18053,33 @@ let propertyPlanningInfo = {};
 // רק בלעדיות של הסוכן/ת או של המשרד - בדיוק מה שהרשימה הזו מציגה.
 let propertyExclusivities = {};
 // property_id → הלקוחות שלי שהנכס התאים להם (‏client_match_alerts, בלי
-// מה שנדחה ובלי לקוח/ה שסגר/ה עסקה), מהציון הגבוה לנמוך
+// מה שנדחה, ורק לקוח/ה פעיל/ה), מהציון הגבוה לנמוך
 let propertyMatchedClients = {};
+function propertyMatchRows(ids){
+  return sb.from('client_match_alerts').select('property_id, client_id, score, agent_clients(full_name, status)')
+    .in('property_id', ids).neq('status', 'dismissed');
+}
+/* לקוח/ה שעבר/ה להמתנה, חזר/ה לפעילות, נסגר/ה או נמחק/ה: התגית והסינון ב"הנכסים שלי" בלי טעינה של כל הנכסים */
+async function refreshPropertyMatches(){
+  const ids = propAllRows().map(p => p.id);
+  if (!ids.length) return;
+  const { data, error } = await propertyMatchRows(ids);
+  if (error) return;
+  propertyMatchedClients = groupMatchedClients(data);
+  renderProperties();
+}
+/* שורות client_match_alerts → property_id → [{id,name,score}], מהציון הגבוה לנמוך. הכלל האחד ל"הנכסים שלי" ולנכסים
+   ששותפו איתי (crm-properties.js): רק לקוח/ה פעיל/ה - סגור/ה או בהמתנה אינו/ה מחפש/ת עכשיו (הסקיל client-matching) */
+function groupMatchedClients(rows){
+  const out = {};
+  (rows || []).forEach(r => {
+    const c = r.agent_clients;
+    if (!c || c.status !== 'active') return;
+    (out[r.property_id] ||= []).push({ id: r.client_id, name: c.full_name, score: r.score });
+  });
+  Object.values(out).forEach(list => list.sort((a, b) => (b.score || 0) - (a.score || 0)));
+  return out;
+}
 /* ההיצע בלוחות יד2/מדלן לכל נכס פעיל: { [property_id]: board_supply }, מ-
    properties_board_supply (אותו חישוב של דוח ה-CMA, listing_supply_stats).
    נטען פעם אחת ב-loadProperties. משמש את התגית בכרטיס ואת חלון "דוח
@@ -18943,8 +18968,7 @@ async function loadProperties(agentId, opts){
     sb.from('property_exclusivities').select('property_id, ends_on')
       .in('property_id', propertyIds).is('released_at', null)
       .gte('ends_on', localIsoDate(new Date())),
-    sb.from('client_match_alerts').select('property_id, client_id, score, agent_clients(full_name, status)')
-      .in('property_id', propertyIds).neq('status', 'dismissed'),
+    propertyMatchRows(propertyIds),
     // ההיצע בלוחות, קריאה אחת לכל הרשימה. לפני המיגרציה הפונקציה אינה
     // קיימת: שגיאה משאירה את התגית בחוץ, כמו שאר הקריאות כאן.
     sb.rpc('properties_board_supply', { p_ids: loadedRows.filter(p => p.status === 'active').map(p => p.id).slice(0, 500) })
@@ -18972,14 +18996,7 @@ async function loadProperties(agentId, opts){
       propertyExclusivities[r.property_id] = r.ends_on;
     }
   });
-  propertyMatchedClients = {};
-  (matchRows||[]).forEach(r => {
-    const c = r.agent_clients;
-    if (!c || c.status === 'closed') return;
-    if (!propertyMatchedClients[r.property_id]) propertyMatchedClients[r.property_id] = [];
-    propertyMatchedClients[r.property_id].push({ id: r.client_id, name: c.full_name, score: r.score });
-  });
-  Object.values(propertyMatchedClients).forEach(list => list.sort((a, b) => (b.score || 0) - (a.score || 0)));
+  propertyMatchedClients = groupMatchedClients(matchRows);
 
   syncPropertyFilterOptions();
   renderProperties();
@@ -26971,6 +26988,8 @@ async function loadClients(opts){
   clientRows = data || [];
   // לקוח/ה שנמחק/ה, נסגר/ה או שינה/תה שם - גם בתגיות של הנכסים ששותפו איתי
   refreshSharedExtras();
+  // בכניסה (opts.topsP) loadProperties כבר טענה אותן
+  if (!(opts && opts.topsP)) refreshPropertyMatches();
   // לקוחות שנמסרו בהפנייה - שמות המוסר/ת והמטפל/ת לשורת ההפנייה בכרטיס
   if (typeof officePreloadNames === 'function') await officePreloadNames(clientRows);
 
