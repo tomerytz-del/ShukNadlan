@@ -5,8 +5,8 @@
 -- לתור 19 השיחות עם תמלול ממשי (200 תווים ומעלה); שיחות של שנייה-שתיים לא.
 --
 -- ‏pg_cron מעיר את whatsapp-webhook?task=csm-calls-rerun כל שתי דקות, והפונקציה תופסת
--- **שיחה אחת** ב-csm_call_rerun_claim. הארוכה ראשונה, ושני כשלים עוצרים את הכול: תקלה
--- במודל לא תחויב 19 פעמים. כשנגמר התור (או נעצר) ה-job מסיר את עצמו.
+-- **שיחה אחת** ב-csm_call_rerun_claim. הארוכה ראשונה, ושני כשלים **ברצף** עוצרים את הכול:
+-- תקלה במודל לא תחויב 19 פעמים. כשנגמר התור, נעצר, או עברה יממה - ה-job מסיר את עצמו.
 --
 -- ההתראות על השיחות האלה מושתקות, ובסוף נשלחת אחת: Meta כבר חסמה לה התראות בגלל כמות.
 -- docs/csm-adoption.md
@@ -68,10 +68,16 @@ begin
     return null;
   end if;
 
-  select count(*) filter (where finished_at is null), count(*) filter (where ok is false)
-    into v_left, v_bad from public.csm_call_reruns;
+  select count(*) into v_left from public.csm_call_reruns where finished_at is null;
+  select count(*) filter (where not l.ok) into v_bad
+    from (select ok from public.csm_call_reruns
+           where started_at is not null and finished_at is not null
+           order by finished_at desc limit 2) l;
 
-  if v_left > 0 and v_bad < 2 then
+  -- היממה היא מתאריך הכניסה לתור: שיחה שנתקעה בהרצה ידנית לא משאירה את ה-job לנצח
+  if v_left > 0 and v_bad < 2
+     and exists (select 1 from public.csm_call_reruns
+                  where finished_at is null and queued_at > now() - interval '1 day') then
     select r.call_id into v_id
       from public.csm_call_reruns r join public.csm_calls c on c.id = r.call_id
      where r.finished_at is null and c.status = 'failed'
@@ -88,15 +94,19 @@ begin
     perform cron.unschedule(jobid) from cron.job where jobname = 'csm-calls-rerun';
   end if;
   for v_s in
-    select c.staff_id, count(*) as n
+    select c.staff_id, count(*) filter (where r.ok) as n, count(*) filter (where r.ok is not true) as missing
       from public.csm_call_reruns r join public.csm_calls c on c.id = r.call_id
-     where r.ok and r.started_at is not null and c.staff_id is not null
+     where c.staff_id is not null and (r.started_at is not null or r.finished_at is null)
      group by c.staff_id
   loop
     perform public._csm_notify(
       v_s.staff_id, 'call_ready',
-      case when v_s.n = 1 then 'שיחה קודמת אחת סוכמה' else v_s.n || ' שיחות קודמות סוכמו' end,
-      'הסיכומים וניתוח המנטור מחכים בלשונית "שיחות" באזור ההטמעה.',
+      case when v_s.n = 0 then 'הסיכום של השיחות הקודמות נכשל'
+           when v_s.n = 1 then 'שיחה קודמת אחת סוכמה'
+           else v_s.n || ' שיחות קודמות סוכמו' end,
+      btrim(case when v_s.n > 0 then 'הסיכומים וניתוח המנטור מחכים בלשונית "שיחות" באזור ההטמעה.' else '' end
+        || case when v_s.missing > 0
+             then ' שיחות שעדיין בלי סיכום: ' || v_s.missing || '. אפשר ללחוץ "לנסות שוב" בלשונית "שיחות".' else '' end),
       null, null, null, 'rerun:20280618');
   end loop;
   return null;
