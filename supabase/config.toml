@@ -448,3 +448,6 @@ verify_jwt = false          # הדפדפן שולח דיווחי CSP בלי כו
 
 [functions.agreement-upload]
 verify_jwt = true            # JWT של סוכן/ת (העלאה) או של מנהל/ת פלטפורמה (אישור ידני)
+
+[functions.property-area-auto]
+verify_jwt = false          # cron כל 10 דקות - מאמת x-alert-cron-secret בעצמו (authorizeInternalCaller), בלי קלט מהקורא
