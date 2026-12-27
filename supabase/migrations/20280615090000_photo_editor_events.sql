@@ -11,7 +11,8 @@
 -- source: 'editor' (דרך "עריכה" והכפתור שבעורך) או 'menu' (השורה בתפריט ⋮ של התמונה).
 --
 -- מדידה בלבד: שום דבר במוצר אינו קורא מהטבלה. הזהות נקבעת מ-current_agent_id()
--- ולא מפרמטר, הערכים מרשימה סגורה, ויש תקרה של 200 שורות לסוכן/ת ביממה.
+-- ולא מפרמטר, הערכים מרשימה סגורה, יש תקרה של 200 שורות לסוכן/ת ביממה, ושורות
+-- של אותו/ה סוכן/ת שעברו 90 יום נמחקות בקריאה הבאה שלו/ה (כמו photo_ai_begin).
 
 create table if not exists public.photo_editor_events (
   id         bigint generated always as identity primary key,
@@ -43,6 +44,8 @@ begin
      or p_source is null or p_source not in ('editor', 'menu') then
     return;
   end if;
+  delete from public.photo_editor_events e
+   where e.agent_id = v_agent and e.created_at < now() - interval '90 days';
   if (select count(*) from public.photo_editor_events e
        where e.agent_id = v_agent and e.created_at > now() - interval '1 day') >= 200 then
     return;

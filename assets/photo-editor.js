@@ -267,9 +267,9 @@
   };
 
   /* opts: { blob, original, enhanced, type, quality, ai, startAi }.
-     startAi (לא חובה): מיקום ב-ai של פעולה שרצה מיד עם הפתיחה.
-     ai (לא חובה): פעולה אחת או מערך של { label, badge, waiting, note,
-     blocked(), clicked(from), run(blob), accept(canvas, token) }. run מחזירה Blob, או
+     startAi (לא חובה): ה-kind של פעולה מ-ai שרצה מיד עם הפתיחה.
+     ai (לא חובה): פעולה אחת או מערך של { kind, label, badge, waiting, note,
+     blocked(), clicked(auto), run(blob), accept(canvas, token) }. run מחזירה Blob, או
      { blob, token } כשהקורא רוצה לקבל ב-accept מזהה של אותה תוצאה. כל אחת היא כפתור משלה:
      פעולת AI שמחזירה תמונה חדשה (ניקוי ריהוט, סידור הבית). העורך שולח את התמונה כמו
      שהיא מוצגת, מראה את התוצאה מול התמונה שלפני, ורק אחרי אישור קורא
@@ -576,12 +576,12 @@
           if (ev.key === ' ' || ev.key === 'Enter') aiPeek(true);
         });
 
-        /* מריץ פעולת AI. from: 'editor' (כפתור בעורך) או 'menu' (שורה בתפריט ⋮ של התמונה,
-           שפותחת את העורך ישר על הפעולה). clicked נקרא לפני blocked: גם לחיצה שנחסמה
-           (מסלול, גלריה מלאה) נמדדת. */
-        function runAi(ai, from) {
-          if (!ai || st.busy) return;
-          if (ai.clicked) { try { ai.clicked(from); } catch (e) {} }
+        /* מריץ פעולת AI. auto: הפעולה רצה מעצמה עם הפתיחה (startAi) ולא מלחיצה על
+           הכפתור בעורך. clicked נקרא לפני blocked: גם לחיצה שנחסמה (מסלול, גלריה
+           מלאה) נמדדת. */
+        function runAi(ai, auto) {
+          if (!ai) return;
+          if (ai.clicked) ai.clicked(auto);
           var why = ai.blocked();
           if (why) { hint.textContent = why; return; }
           exitMode();
@@ -621,7 +621,7 @@
           if (!el) return;
           var act = el.getAttribute('data-act');
           if (act === 'cancel') return close(null);
-          if (act === 'ai') return runAi(ais[Number(el.getAttribute('data-ai'))], 'editor');
+          if (act === 'ai') return runAi(ais[Number(el.getAttribute('data-ai'))], false);
           if (act === 'aiDrop') return setReview(null);
           if (act === 'aiKeep') {
             if (!review) return;
@@ -699,7 +699,7 @@
 
         drawNow();
         ov.querySelector('.pe-close').focus();
-        if (opts.startAi != null) runAi(ais[opts.startAi], 'menu');
+        if (opts.startAi) runAi(ais.filter(function (a) { return a.kind === opts.startAi; })[0], true);
       });
     });
   }
