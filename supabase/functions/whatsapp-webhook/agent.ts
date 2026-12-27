@@ -3102,7 +3102,7 @@ async function activeAtStreet(
   const streetKey = normText(street);
   const houseKey = normText(house);
   if (!cityKey || !streetKey || !houseKey) return [];
-  const cols = "id, listing_number, city, street, house_number, floor, unit_label, rooms, deal_type, size_sqm, agency_id, status";
+  const cols = "id, listing_number, city, street, house_number, floor, unit_label, rooms, deal_type, size_sqm, agency_id, agent_id, status";
   const prefix = houseNumberPrefix(house);
   if (!prefix) return [];
   const run = (select: string) => ctx.supabase
@@ -3150,6 +3150,7 @@ async function activeAtStreet(
       deal: p.deal_type == null ? null : String(p.deal_type),
       size: sizeOrNull(p.size_sqm),
       sameOffice: !!ctx.agent.agency_id && String(p.agency_id || "") === ctx.agent.agency_id,
+      mine: String(p.agent_id || "") === ctx.agent.id,
       listing_number: p.listing_number == null ? null : Number(p.listing_number),
     }));
 }
@@ -12701,7 +12702,7 @@ const SYSTEM_STATIC: string = (() => {
       "גם אם נשלח confirm. אל תאמרי שפורסם עד אחרי הבחירה. sold, rented ו-archived לא מחכים לרשימה. " +
       "confirm=true מפרסם לאתר רק כשאין רשימה (מייל) ואחרי אישור מפורש.",
     "- אם create_property או update_property החזירו needs_unit: הכתובת לא נשמרה. " +
-      "אמרי את say כמו שהוא, ואל תמלאי קומה או מספר משרד בעצמך. אם הסוכן/ת אומר/ת שזו אותה דירה - לא פותחים נוספת, מעדכנים את listing_number. אחרי התשובה קראי שוב עם floor או unit_label כמו שנאמר. " +
+      "אמרי את say כמו שהוא, ואל תמלאי קומה או מספר משרד בעצמך. אם הסוכן/ת אומר/ת שזו אותה דירה - לא פותחים נוספת, וממשיכים לפי guidance. אחרי התשובה קראי שוב עם floor או unit_label כמו שנאמר. " +
       "אם חזר same_unit: אותה קומה ואותו מספר כבר מפורסמים, ו-force_new לא עוקף את זה. אין למסור טלפון.",
     "- אם create_property החזיר duplicate: אל תיצור/י מודעה נוספת. אמור/אמרי לסוכן/ת " +
       "מה קיים (כתובת, מספר מודעה וסטטוס) ושאל/י בשאלה אחת: להחזיר ולעדכן את הקיימת, " +

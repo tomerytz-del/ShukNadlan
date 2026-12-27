@@ -322,10 +322,13 @@ async function csmRawSave(btn){
   const card = document.getElementById('csmRawFormCard');
   const v = id => ((document.getElementById(id) || {}).value || '').trim();
   if (!card.dataset.id && !v('csmRSource')){ showToast(CSM_RAW_ERR.source_required); return; }
+  // '' מוחק את ההערה במסד. נשלח רק כשהמשתמשת שינתה את השדה: אחרת הערה שנוספה בינתיים (עמיתה, גבריאלה) הייתה נמחקת
+  const notes = document.getElementById('csmRNotes');
+  const notesArg = notes && notes.value !== notes.defaultValue ? v('csmRNotes') : null;
   btn.disabled = true;
   const r = await csmRawRpc('csm_raw_save', {
     p_id: card.dataset.id || null, p_phone: v('csmRPhone'), p_name: v('csmRName'), p_office: v('csmROffice'),
-    p_city: v('csmRCity'), p_email: v('csmREmail'), p_notes: v('csmRNotes'), p_source: v('csmRSource') || null });
+    p_city: v('csmRCity'), p_email: v('csmREmail'), p_notes: notesArg, p_source: v('csmRSource') || null });
   // (עריכה: p_source לא נשלח לשורה קיימת - המקור לא משתנה)
   btn.disabled = false;
   if (r.error){ showToast(r.error); return; }

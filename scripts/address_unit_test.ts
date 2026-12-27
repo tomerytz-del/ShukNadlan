@@ -121,6 +121,14 @@ check(
   again?.ok === false && "needs_unit" in again && again.say.includes("1402") && again.say.includes("זו אותה דירה?")
     && !again.say.includes("מספר משרד") && again.listing_number === 1402,
 );
+const colleague = shareStop(
+  { floor: 7, unit: null, rooms: 4, deal: "sale", commercial: false },
+  [apt({ floor: 7, rooms: 4, deal: "sale", sameOffice: true, mine: false, listing_number: 1402 })],
+);
+check(
+  "אותה דירה אצל עמית/ה: לא מציעים לעדכן מודעה שאי אפשר לערוך",
+  colleague !== null && colleague.say.includes("עמית/ה") && colleague.guidance.includes("אי אפשר לעדכן") && again?.say.includes("אצלך") === true,
+);
 check(
   "מודעה של משרד אחר לא נחשפת בשאלה",
   shareStop(

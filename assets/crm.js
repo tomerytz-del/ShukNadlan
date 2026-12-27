@@ -15559,7 +15559,7 @@ function openPhotoMove(indexes, mode){
       const n = (p.images || []).length;
       const full = n >= MAX_IMAGES;
       return `<label><input type="radio" name="photoMoveTo" value="${esc(p.id)}" ${full ? 'disabled' : ''}>
-        ${esc(p.street || p.city || p.title || 'נכס')} · #${esc(p.listing_number || '')} · ${n}/8${full ? ' · מלא' : ''}</label>`;
+        ${esc(p.street || p.city || p.title || 'נכס')} · #${esc(p.listing_number || '')} · ${n}/${MAX_IMAGES}${full ? ' · מלא' : ''}</label>`;
     }).join('') || '<p>לא נמצא נכס. אפשר לחפש לפי מספר נכס.</p>';
   };
   sheet.querySelector('#photoMoveQ').addEventListener('input', draw);
