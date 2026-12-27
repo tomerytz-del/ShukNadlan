@@ -1029,6 +1029,14 @@
       + escapeHtml(allHref(page)) + '">' + label + "</a></p>";
   }
 
+  /* דפי 3 ו-5 חדרים בעפולה קיבלו הופעות על «דירות למכירה בעפולה».
+     העוגן כאן מצביע על דף הקטגוריה, בלי להחליף את קישור «גם מעניין». */
+  function parentSaleLink(page) {
+    if (!page || page.city !== "afula") return "";
+    if (page.slug !== "דירות-3-חדרים" && page.slug !== "דירות-5-חדרים") return "";
+    return '<p class="land-parent"><a href="/afula/דירות-למכירה">כל הדירות למכירה בעפולה</a></p>';
+  }
+
   function relatedRows(rows, extras, page) {
     var seen = {};
     var list = listOf(rows);
@@ -1704,6 +1712,7 @@
     html += '<div id="lxResults">' + (list.length ? cards(list) : emptyState()) + "</div>";
     html += relatedHtml(page, list, extras);
     html += allButton(page, list, extras);
+    html += parentSaleLink(page);
     html += "</div>";
     if (X && X.gabHtml) html += X.gabHtml();
     html += '<div class="silo-zone silo-zone-2" id="siloInfo">'
@@ -1732,8 +1741,7 @@
 
   function collectionJson(page, rows, site) {
     var c = cityOf(page);
-    /* collection מקודד. דף חדרים בעפולה נשאר בכתובת הגלויה, כמו 3 חדרים. */
-    var url = page.collection ? publicUrl(site, page.path) : (site + page.path);
+    var url = publicUrl(site, page.path);
     var list = ldOrder(page, rows);
     var qa = faqs(page);
     var main = [];
@@ -1751,11 +1759,11 @@
           "@type": "CollectionPage",
           "@id": url + "#page",
           url: url,
-          name: page.h1,
+          name: page.h1 + " | " + SITE_NAME,
           description: page.description,
-          inLanguage: "he",
+          inLanguage: "he-IL",
           isPartOf: { "@id": site + "/#website" },
-          about: { "@type": "Place", name: page.placeName || c.name },
+          about: { "@type": "City", name: page.placeName || c.name },
           breadcrumb: { "@id": url + "#breadcrumb" },
         },
         {
@@ -1794,16 +1802,17 @@
 
   function jsonLd(page, rows, site) {
     if (page && (page.collection || page.schema === "collection")) return collectionJson(page, rows, site);
-    var url = site + page.path;
+    var url = publicUrl(site, page.path);
     var list = ldOrder(page, rows);
     var web = {
       "@context": "https://schema.org",
       "@type": "CollectionPage",
-      name: page.h1,
+      name: page.h1 + " | " + SITE_NAME,
       url: url,
       description: page.description,
-      inLanguage: "he",
+      inLanguage: "he-IL",
       isPartOf: { "@type": "WebSite", name: SITE_NAME, url: site + "/" },
+      about: { "@type": "City", name: page.placeName || cityOf(page).name },
     };
     var crumbs = {
       "@context": "https://schema.org",

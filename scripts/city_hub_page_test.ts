@@ -242,7 +242,10 @@ resetLastGood();
   check("מדריך", html.includes("/article?slug=" + encodeURIComponent("מדריך-השכונות-של-עפולה-dd9519"))
     && html.includes("הבלוג של יועצי")
     && !html.includes(">בלוג המתווכים<"));
-  check("חיפושים נוספים ב-HTML", html.includes("חיפושים נוספים") && html.includes("/afula/דירות-גן") && html.includes("/prices"));
+  check("חיפושים נוספים ב-HTML", html.includes("חיפושים נוספים") && html.includes("/afula/דירות-גן") && html.includes("/prices")
+    && html.includes("/article?slug=" + encodeURIComponent("מדריך-גן-נר-בגלבוע-יישוב-קהילתי-בשיפולי-ההר-עשר-דקות-מעפולה"))
+    && html.includes(">מדריך גן נר</a>")
+    && (html.match(new RegExp(encodeURIComponent("מדריך-גן-נר-בגלבוע-יישוב-קהילתי-בשיפולי-ההר-עשר-דקות-מעפולה"), "g")) || []).length === 1);
   check("התראה בתוך הדף", html.includes("data-land-alert") && html.includes("קבלו התראה") && !html.includes("land-bar"));
   check("כרטיס ראשון eager", html.includes('fetchpriority="high"') && html.includes("/render/image/") && html.includes('rel="preload" as="image"'));
   check("תמונה זרה בחוץ", !html.includes("evil.example"));
