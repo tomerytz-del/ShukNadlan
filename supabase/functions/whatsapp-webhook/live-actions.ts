@@ -39,6 +39,42 @@ const WRITES: Record<string, "properties" | "clients" | "agenda" | "leads" | "ag
   request_review: "",
 };
 export const LIVE_WRITES: ReadonlySet<string> = new Set(Object.keys(WRITES));
+/** כלי הקריאה של השיחה הקולית. כאן ולא ב-gabriela-live-llm, כי גם gabriela-gaps קוראת אותם */
+export const LIVE_READS = [
+  "list_clients",
+  "client_matches",
+  "property_matches",
+  "list_properties",
+  "search_properties",
+  "market_deals_lookup",
+  "list_leads",
+  "agenda_list",
+  "agenda_free_slots",
+  "list_showings",
+  "property_stats",
+  "property_performance",
+  "property_link",
+  "property_share_status",
+  "cma_report",
+  "cma_report_address",
+  "rent_cma_address",
+  "building_developer_lookup",
+  "planning_info",
+  "planning_lookup",
+  "showcase_status",
+  "list_match_alerts",
+  "list_agreements",
+  "agreement_details",
+  "agreement_sign_links",
+  "list_calls",
+  "open_demand_leads",
+  "list_notifications",
+  "profile_get",
+  "page_link",
+  "office_page_link",
+  "open_card",
+  "open_form",
+];
 export const changedList = (tool: string): string => WRITES[tool] || "";
 
 /** בוואטסאפ הם שואלים בכפתור תשובה. כאן ה"כן" כבר נאמר, ושאלת החברה היזמית נשארת לוואטסאפ. */
