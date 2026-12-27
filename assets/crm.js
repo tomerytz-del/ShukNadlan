@@ -2092,6 +2092,8 @@ async function renderMfaSection(){
     accSetCount('accSecurity', 'כבוי');
     return;
   }
+  // במקביל ל-mfa_status: המקטע של הכניסה בוואטסאפ לא מחכה לו
+  const phoneSt = phoneSigninStatus().catch((err)=>{ console.warn('phone signin status failed', err); return null; });
   let s;
   try { s = await mfaStatus(); }
   catch(err){
@@ -2106,8 +2108,10 @@ async function renderMfaSection(){
       ((s.admin || s.manager) ? '<p class="mfa-help" style="margin:0 0 4px">לחשבון עם הרשאת ניהול (מנהל/ת משרד או מנהל/ת פלטפורמה) אימות כניסה הוא חובה, גם בלי להפעיל כאן כלום (חוץ ממכשיר שאומת ונזכר). בכניסה אפשר לעבור בוואטסאפ, ואם הופעלה - גם באפליקציה.</p>' : '')
     + '<div class="mfa-block" id="mfaWaBlock" style="border-top:0;margin-top:0;padding-top:4px"></div>'
     + '<div class="mfa-block" id="mfaTotpBlock"></div>'
-    + '<div class="mfa-block" id="mfaDevBlock"></div>';
+    + '<div class="mfa-block" id="mfaDevBlock"></div>'
+    + '<div class="mfa-block" id="mfaPhoneLoginBlock"></div>';
   renderMfaWaBlock(document.getElementById('mfaWaBlock'), s, fb);
+  renderPhoneSigninBlock(document.getElementById('mfaPhoneLoginBlock'), phoneSt, fb);
   renderMfaTotpBlock(document.getElementById('mfaTotpBlock'), s, fb);
   renderMfaDevicesBlock(document.getElementById('mfaDevBlock'), s, fb);
 }
@@ -2208,23 +2212,8 @@ function renderMfaWaBlock(box, s, fb){
       catch(err){ fb.style.color = 'var(--brick)'; fb.textContent = heErr(err); return; }
       // ‏await לפני הפתיחה, ולכן לא window.open (נחסם כחלון קופץ): כפתור
       // שני שהוא קישור אמיתי, ולחיצה עליו היא מחווה של המשתמש/ת.
-      box.innerHTML = '<p class="mfa-block-h">💬 הודעה בוואטסאפ</p>'
-                    + '<a class="btn btn-gold btn-block" target="_blank" rel="noopener" href="' + escapeHtml(url) + '">שליחת ההודעה בוואטסאפ</a>'
-                    + '<p class="mfa-help">ההודעה כבר כתובה, רק לשלוח. המקטע יתעדכן לבד.</p>';
-      box.querySelector('a').addEventListener('click', ()=>{
-        fb.style.color = 'var(--ink-soft)';
-        fb.textContent = 'מחכים להודעה בוואטסאפ…';
-        mfaStartPolling(async (st)=>{
-          if (!st.enabled) return false;
-          showToast('אימות כניסה בוואטסאפ הופעל');
-          renderMfaSection();
-          return true;
-        }, ()=>{
-          fb.style.color = 'var(--brick)';
-          fb.textContent = 'לא הגיעה הודעה. אפשר לנסות שוב.';
-          renderMfaSection();
-        });
-      });
+      mfaWaSendStep(box, '<p class="mfa-block-h">💬 הודעה בוואטסאפ</p>', url,
+        'ההודעה כבר כתובה, רק לשלוח. המקטע יתעדכן לבד.', fb, 'אימות כניסה בוואטסאפ הופעל');
     });
     return;
   }
@@ -2243,6 +2232,88 @@ function renderMfaWaBlock(box, s, fb){
     }
     showToast('האימות בוואטסאפ כובה');
     renderMfaSection();
+  });
+}
+
+/* שלב השליחה של הפעלה בוואטסאפ: קישור עם ההודעה המוכנה, ואז המתנה עד
+   ש-fetchStatus מחזיר enabled. ‏await לפני הפתיחה, ולכן קישור אמיתי ולא
+   window.open (נחסם כחלון קופץ): הלחיצה עליו היא מחווה של המשתמש/ת. */
+function mfaWaSendStep(box, head, url, help, fb, doneToast, fetchStatus){
+  box.innerHTML = head
+    + '<a class="btn btn-gold btn-block" target="_blank" rel="noopener" href="' + escapeHtml(url) + '">שליחת ההודעה בוואטסאפ</a>'
+    + '<p class="mfa-help">' + help + '</p>';
+  box.querySelector('a').addEventListener('click', ()=>{
+    fb.style.color = 'var(--ink-soft)';
+    fb.textContent = 'מחכים להודעה בוואטסאפ…';
+    mfaStartPolling(async (st)=>{
+      if (!st.enabled) return false;
+      fb.textContent = '';
+      showToast(doneToast);
+      renderMfaSection();
+      return true;
+    }, ()=>{
+      fb.style.color = 'var(--brick)';
+      fb.textContent = 'לא הגיעה הודעה. אפשר לנסות שוב.';
+      renderMfaSection();
+    }, fetchStatus);
+  });
+}
+
+/* ---- כניסה עם וואטסאפ, בלי סיסמה (20280624120000) ----
+   הקוד נוצר כאן, בתוך session של החשבון. למנהלים המקטע לא מוצג.
+   הנימוק: docs/phone-login-proposal.md, "הפעלה בידי בעל/ת החשבון". */
+const PHONE_SIGNIN_BLOCKS = {
+  no_phone: 'אין נייד בכרטיס שלך. אחרי שמוסיפים נייד בפרופיל אפשר להפעיל כאן.',
+  two_factor: 'לא זמין כשאימות כניסה פעיל: כניסה בנייד בלבד הייתה מורידה את השכבה הנוספת. אפשר להיכנס עם Google או עם אימייל וסיסמה.',
+  rate_limited: MFA_START_ERRORS.rate_limited,
+};
+async function phoneSigninStatus(){
+  const { data, error } = await sb.rpc('phone_signin_status');
+  if (error) throw error;
+  return data || {};
+}
+async function renderPhoneSigninBlock(box, stP, fb){
+  const head = '<p class="mfa-block-h">📲 כניסה עם וואטסאפ, בלי סיסמה</p>';
+  const st = await stP;
+  if (!st || st.block === 'manager' || st.block === 'no_card'){ box.remove(); return; }
+  if (st.block){
+    box.innerHTML = head + '<p class="mfa-help" style="margin:0;text-align:right">' + escapeHtml(PHONE_SIGNIN_BLOCKS[st.block] || '') + '</p>';
+    return;
+  }
+  const tail = st.phone_tail ? ' (שמסתיים ב-<bdi dir="ltr">' + escapeHtml(st.phone_tail) + '</bdi>)' : '';
+  if (st.enabled){
+    box.innerHTML = '<div class="mfa-on"><b>✓ 📲 כניסה עם וואטסאפ - פעיל</b><br>במסך הכניסה לוחצים "כניסה עם וואטסאפ" ושולחים לגבריאלה הודעה מהנייד שבכרטיס' + tail + '.</div>'
+                  + '<button type="button" class="btn btn-ghost btn-block">כיבוי</button>';
+    const off = box.querySelector('button');
+    off.addEventListener('click', async ()=>{
+      if (!confirm('לכבות את הכניסה עם וואטסאפ? Google ואימייל וסיסמה ימשיכו לעבוד.')) return;
+      off.disabled = true;
+      const { data, error } = await sb.rpc('phone_signin_disable');
+      if (error || !data?.ok){
+        fb.style.color = 'var(--brick)';
+        fb.textContent = error ? heErr(error) : 'זו דרך הכניסה היחידה לחשבון. קודם מוסיפים אימייל וסיסמה, ואז אפשר לכבות.';
+        off.disabled = false;
+        return;
+      }
+      showToast('הכניסה עם וואטסאפ כובתה');
+      renderMfaSection();
+    });
+    return;
+  }
+  box.innerHTML = head
+    + '<p class="mfa-help" style="margin:0 0 8px;text-align:right">נכנסים ל-CRM בהודעה אחת לגבריאלה מהנייד שבכרטיס' + tail + ', בלי לזכור סיסמה. ההפעלה עצמה היא הודעה כזו, כדי לוודא שהנייד שלך.</p>'
+    + '<button type="button" class="btn btn-ghost btn-block">הפעלה</button>';
+  box.querySelector('button').addEventListener('click', async ()=>{
+    fb.textContent = '';
+    const { data, error } = await sb.rpc('phone_signin_enable_start');
+    if (error || !data?.ok){
+      fb.style.color = 'var(--brick)';
+      fb.textContent = error ? heErr(error) : (PHONE_SIGNIN_BLOCKS[data?.reason] || heErr(data?.reason || 'error'));
+      return;
+    }
+    const url = 'https://wa.me/' + ASSISTANT_WA_NUMBER + '?text=' + encodeURIComponent('הפעלת כניסה בוואטסאפ ' + data.code);
+    mfaWaSendStep(box, head, url, 'ההודעה כבר כתובה, רק לשלוח מהנייד שבכרטיס. הקוד בתוקף 10 דקות, והמקטע יתעדכן לבד.',
+      fb, 'הכניסה עם וואטסאפ הופעלה', phoneSigninStatus);
   });
 }
 

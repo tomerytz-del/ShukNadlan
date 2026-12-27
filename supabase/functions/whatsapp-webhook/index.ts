@@ -201,6 +201,7 @@ import { locationBlock, locationLogLine, parseWaLocation, resolveLocationPoint }
 import { claimPhoneAnswer, claimPhoneMessage, claimPhoneNonce, parseClaimButton } from "./claim-phone.ts";
 import {
   parsePhoneSigninButton, phoneSigninAnswerReply, phoneSigninCode, phoneSigninVerifyReply,
+  phoneSigninEnableCode, phoneSigninEnableReply,
 } from "../_shared/phone-signin.ts";
 
 // ============================================================================
@@ -2760,6 +2761,17 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     });
     if (error) console.error("phone signin answer failed", error.message);
     await reply(from, phoneSigninAnswerReply(error ? null : data), null);
+    return;
+  }
+
+  // --- הפעלת כניסה עם וואטסאפ ("הפעלת כניסה בוואטסאפ 482193") ---
+  // הקוד נוצר ב-CRM בתוך session של בעל/ת החשבון; כאן רק הנייד ששלח.
+  // ‏phone_signin_enable_verify, ‏docs/phone-login-proposal.md.
+  const enableCode = msg.type === "text" ? phoneSigninEnableCode(String(msg.text?.body || "")) : null;
+  if (enableCode) {
+    const { data, error } = await supabase.rpc("phone_signin_enable_verify", { p_code: enableCode, p_from: from });
+    if (error) console.error("phone signin enable verify failed", error.message);
+    await reply(from, phoneSigninEnableReply(error ? null : data), null);
     return;
   }
 
