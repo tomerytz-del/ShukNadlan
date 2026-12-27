@@ -513,6 +513,10 @@ check("הפעם בלי אימות גובר (אושר בכפתור)", reissued(tr
 const said = (role: string, content: string) => [{ role, content }];
 check("האזהרה נאמרה", skipOtpWarned(said("assistant", SKIP_OTP_WARNING + " להוציא בכל זאת?")));
 check("שיחה בלי האזהרה אינה אישור", !skipOtpWarned(said("assistant", "ההסכם מוכן")) && !skipOtpWarned([]) && !skipOtpWarned(undefined));
+check("אזהרה של הסכם קודם אינה אישור לבא", !skipOtpWarned([
+  ...said("assistant", SKIP_OTP_WARNING), ...said("user", "כן"),
+  ...said("assistant", "ההסכם יצא בלי אימות"), ...said("user", "עוד אחד בלי קוד, בטוח"),
+]));
 check("הסוכן/ת לא מאשר/ת בשם האזהרה", !skipOtpWarned(said("user", SKIP_OTP_WARNING)));
 check("verification נשמר בבקשת ההנפקה", (REISSUE_OVERRIDE_KEYS as readonly string[]).includes("verification"));
 

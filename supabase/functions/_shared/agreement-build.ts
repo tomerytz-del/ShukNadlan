@@ -125,17 +125,20 @@ export function requiresOtp(tpl: any): boolean {
   return Templates.requiresOtp(tpl.key);
 }
 
-/** מה שהסוכן/ת מאשר/ת לפני הסכם אחד בלי אימות, ומה שנאמר אחרי שנוצר. */
+/** מה שהסוכן/ת מאשר/ת לפני הסכם אחד בלי אימות. לא אחרי היצירה - ראו `skipOtpWarned`. */
 export const SKIP_OTP_WARNING =
   "בלי אימות קשה יותר להוכיח מי חתם/ה אם תהיה מחלוקת, וכל מי שהקישור יגיע אליו יראה את פרטי ההסכם.";
 
-/** האזהרה נאמרה לסוכן/ת בהודעות האחרונות שלנו - גם בניסוח קרוב. */
+/**
+ * האזהרה נאמרה בהודעה האחרונה שלנו, גם בניסוח קרוב. רק האחרונה: אזהרה של הסכם
+ * קודם אינה אישור לבא אחריו.
+ */
 export function skipOtpWarned(
   history: readonly { role?: string; content?: unknown }[] | undefined,
 ): boolean {
   return (history || [])
     .filter((m) => m.role === "assistant" && typeof m.content === "string")
-    .slice(-4)
+    .slice(-1)
     .some((m) => /אימות|קוד/.test(m.content as string) && /להוכיח|הוכחה|מחלוקת/.test(m.content as string));
 }
 
