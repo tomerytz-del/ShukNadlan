@@ -813,7 +813,19 @@ function setupHeroSound(){
   const autoStart = ()=>{
     if (armed && inView && !document.hidden && isWideVideo(pending)) begin(true);
   };
-  const arm = ()=>{ armed = true; ensureSrc(); autoStart(); };
+  /* בלי תמונות ובלי שער, מה שנראה בתא הוא האיור הכללי, והסרטון נקרא כאילו לא עלה (27.12.2026).
+     לכן נטען הפריים הראשון בלבד (metadata ו-#t, שבלעדיו אייפון לא מצייר פריים), ועליו סימן ניגון. */
+  const showFirstFrame = ()=>{
+    if (started || !pending || isWideVideo(pending) || (shot && !isPlaceholderHero(shot))) return;
+    const cell = video.parentElement;
+    cell.classList.add('vid-cue');
+    video.addEventListener('playing', ()=> cell.classList.remove('vid-cue'), { once: true });
+    // יש דפדפנים שעוצרים ב-metadata. וידאו בלי פריים שקוף, ולכן אין מה לחכות ל-loadeddata
+    video.addEventListener('loadedmetadata', ()=>{ video.style.visibility = ''; }, { once: true });
+    video.preload = 'metadata';
+    video.src = pending + '#t=0.1';
+  };
+  const arm = ()=>{ armed = true; showFirstFrame(); ensureSrc(); autoStart(); };
   document.addEventListener('visibilitychange', autoStart);
   const schedule = ()=>{
     if (window.requestIdleCallback) window.requestIdleCallback(arm, { timeout: 4000 });

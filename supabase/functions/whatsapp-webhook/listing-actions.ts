@@ -696,8 +696,18 @@ export interface PublishDestination {
   edit: boolean;
 }
 
-/** רשימה אחת, בחירה אחת. הכותרות בתוך 24 יחידות UTF-16 של Meta. */
+/**
+ * רשימה אחת, בחירה אחת. הכותרות בתוך 24 יחידות UTF-16 של Meta.
+ * הראשונה היא ברירת המחדל (תומר, 28.12.2026): אתר + מתווכים.
+ */
 export const PUBLISH_DESTINATIONS: PublishDestination[] = [
+  {
+    code: "ab",
+    title: "אתר + מתווכים",
+    description: "ברירת המחדל: האתר, ושת״פ למשרדים אחרים",
+    channels: ["site", "brokers"],
+    edit: false,
+  },
   {
     code: "asb",
     title: "אתר + רשתות + מתווכים",
@@ -717,13 +727,6 @@ export const PUBLISH_DESTINATIONS: PublishDestination[] = [
     title: "רק אתר",
     description: "דף הנכס באתר, בלי רשתות ובלי שת״פ",
     channels: ["site"],
-    edit: false,
-  },
-  {
-    code: "ab",
-    title: "אתר + מתווכים",
-    description: "האתר, ושת״פ למשרדים אחרים",
-    channels: ["site", "brokers"],
     edit: false,
   },
   {
@@ -767,9 +770,20 @@ export function publishDestinations(socialOn: boolean): PublishDestination[] {
 
 export function destinationMenuGuidance(socialOn: boolean): string {
   if (socialOn) {
-    return "הבחירה היא אחת: אתר ורשתות ומתווכים, אתר ורשתות, רק אתר, אתר ומתווכים, רק מאגר, או עריכה. ";
+    return "הבחירה היא אחת: אתר ומתווכים (ברירת המחדל), אתר ורשתות ומתווכים, אתר ורשתות, רק אתר, רק מאגר, או עריכה. ";
   }
-  return "הבחירה היא אחת: רק אתר, אתר ומתווכים, רק מאגר, או עריכה. ";
+  return "הבחירה היא אחת: אתר ומתווכים (ברירת המחדל), רק אתר, או רק מאגר. ";
+}
+
+/** המזהה של שורה או כפתור יעד, במבנה ש-DEST_RE קורא. */
+function destinationId(code: string, requestId: string, propertyId: string): string | null {
+  if (!/^[0-9a-f]{12}$/i.test(requestId) || !PUBLISH_UUID_RE.test(propertyId)) return null;
+  return `dst:${code}:${requestId.toLowerCase()}:${propertyId.toLowerCase()}`;
+}
+
+/** המזהים של הודעה שכבר בתור: האם זו שאלת היעד של הנכס הזה. */
+export function asksDestination(ids: readonly string[], propertyId: string): boolean {
+  return ids.some((id) => parsePublishDestination(id)?.propertyId === propertyId.toLowerCase());
 }
 
 export function publishDestinationList(
@@ -777,21 +791,38 @@ export function publishDestinationList(
   propertyId: string,
   socialOn = true,
 ): { button: string; section: string; rows: { id: string; title: string; description: string }[] } | null {
-  if (!/^[0-9a-f]{12}$/i.test(requestId) || !PUBLISH_UUID_RE.test(propertyId)) return null;
   if (utf16len(DEST_LIST_BUTTON) > 20 || utf16len(DEST_LIST_SECTION) > 24) return null;
-  const rows = publishDestinations(socialOn).map((row) => {
-    const id = `dst:${row.code}:${requestId.toLowerCase()}:${propertyId.toLowerCase()}`;
-    return { id, title: row.title, description: row.description, code: row.code };
+  const rows = publishDestinations(socialOn).flatMap((row) => {
+    const id = destinationId(row.code, requestId, propertyId);
+    return id ? [{ id, title: row.title, description: row.description }] : [];
   });
-  if (rows.length > 10) return null;
+  if (!rows.length || rows.length > 10) return null;
   if (rows.some((row) => row.id.length > 200 || utf16len(row.title) > 24 || utf16len(row.description) > 72)) {
     return null;
   }
-  return {
-    button: DEST_LIST_BUTTON,
-    section: DEST_LIST_SECTION,
-    rows: rows.map(({ id, title, description }) => ({ id, title, description })),
-  };
+  return { button: DEST_LIST_BUTTON, section: DEST_LIST_SECTION, rows };
+}
+
+/**
+ * אותם יעדים ככפתורים גלויים, כשהרשתות כבויות. ב-WhatsApp אין שורה שמסומנת מראש
+ * ברשימה, ורשימה סגורה דולגה (27.12.2026). ברירת המחדל היא הכפתור הראשון, עם ✅,
+ * ולחיצה אחת היא האישור. "לערוך" לא נכנס (שלושה כפתורים לכל היותר): כפתור העריכה
+ * יוצא ממילא אחרי יצירה.
+ */
+export function publishDestinationButtons(
+  requestId: string,
+  propertyId: string,
+): { id: string; title: string }[] | null {
+  const buttons = publishDestinations(false).filter((row) => !row.edit).flatMap((row, i) => {
+    const id = destinationId(row.code, requestId, propertyId);
+    return id ? [{ id, title: i === 0 ? `✅ ${row.title}` : row.title }] : [];
+  });
+  return buttons.length > 0 && buttons.length <= 3 && buttons.every((b) => utf16len(b.title) <= 20) ? buttons : null;
+}
+
+/** טיוטה שעוד אפשר לבחור לה יעד. נכס במשא ומתן ירד מהאתר בכוונה. */
+export function destinationOpenFor(status: unknown, origin: unknown): boolean {
+  return unpublishedNudgeCanPublish(status as string | null) && origin !== "negotiation";
 }
 
 export function parsePublishDestination(

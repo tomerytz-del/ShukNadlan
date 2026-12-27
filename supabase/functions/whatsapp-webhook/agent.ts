@@ -248,10 +248,13 @@ import {
   publishStoreBlocked,
   publishWritesNow,
   destinationMenuGuidance,
+  destinationOpenFor,
   destinationReply,
   destinationStatusPatch,
   parsePublishDestination,
   publishChannelsToStore,
+  asksDestination,
+  publishDestinationButtons,
   publishDestinationList,
   socialEnqueuePlan,
   unpublishedAfterUnconfirmedPublish,
@@ -2780,6 +2783,11 @@ function propertyLink(id: string): string | undefined {
   return SITE_BASE_URL ? `${SITE_BASE_URL}/property?id=${id}` : undefined;
 }
 
+/** לכלי על נכס של הסוכן/ת: דף של נכס שאינו באוויר הוא "הנכס לא נמצא", גם אצלו/ה. */
+function livePropertyLink(p: { id?: unknown; status?: unknown }): string | undefined {
+  return p.status === "active" ? propertyLink(String(p.id)) : undefined;
+}
+
 /** הכרטיס של הנכס ב-CRM - שם עורכים, ושם גם נכס שאינו באוויר נפתח. */
 function crmPropertyLink(id: string): string | undefined {
   return SITE_BASE_URL ? `${SITE_BASE_URL}/crm?goto=accProperties&property=${id}` : undefined;
@@ -2948,9 +2956,11 @@ async function resolvePropertyHood(
 }
 
 const OWNED_PROPERTY_COLS =
-  "id, title, images, street, house_number, city, floor, unit_label, rooms, deal_type, category, size_sqm, status, agent_id, agency_id";
+  "id, title, images, street, house_number, city, floor, unit_label, rooms, deal_type, category, size_sqm, price, status, unpublished_origin, agent_id, agency_id";
 
 type OwnedProperty = {
+  unpublished_origin?: string | null;
+  price?: number | string | null;
   id: string;
   size_sqm?: number | null;
   title: string | null;
@@ -3868,14 +3878,15 @@ async function toolUpdateProperty(ctx: ToolContext, input: Record<string, unknow
   }
 
   ctx.conv.last_property_id = propertyId;
+  const firstPrice = !(Number(existing.price) > 0) && Number(payload.price) > 0;
   const updated = {
     ok: true,
     property_id: propertyId,
     updated_fields: Object.keys(payload).filter((k) => k !== "updated_at"),
-    ...modelLink(ctx, propertyLink(propertyId), "לדף הנכס", "הדף באתר:", "link"),
+    ...modelLink(ctx, livePropertyLink(existing), "לדף הנכס", "הדף באתר:", "link"),
     ...crmButton(ctx, crmPropertyLink(propertyId)),
   };
-  return { ...updated, ...await attachDeveloperAsk(ctx, propertyId) };
+  return { ...updated, ...await attachDeveloperAsk(ctx, propertyId), ...await remindDestination(ctx, existing, firstPrice) };
 }
 
 async function toolSetStatus(ctx: ToolContext, input: Record<string, unknown>) {
@@ -3953,6 +3964,8 @@ async function toolSetStatus(ctx: ToolContext, input: Record<string, unknown>) {
       .eq("unpublished_origin", "negotiation");
     if (cleared.error) console.error("negotiation clear failed", cleared.error.code);
   }
+  // סטטוס שנאמר במפורש (משא ומתן, לא לפרסם, נמכר) הוא התשובה, ולא שואלים שוב לאן לפרסם
+  await clearPublishAsk(ctx.supabase, propertyId);
 
   ctx.conv.last_property_id = propertyId;
   return { ok: true, property_id: propertyId, title: existing.title, status };
@@ -3978,67 +3991,151 @@ async function askPublishConfirm(
     .eq("agent_id", ctx.agent.id)
     .maybeSingle();
   const onSite = live.data?.status === "active";
-  const id = newPendingActionId();
   const nowIso = new Date().toISOString();
-  await ctx.supabase.from("whatsapp_pending_actions").update({
-    executed_at: nowIso,
-    result: "הוחלפה בבקשה חדשה.",
-  }).eq("agent_id", ctx.agent.id).eq("action", "publish").eq("subject_id", propertyId).is("executed_at", null);
-  let error: { code?: string; message?: string } | null = null;
-  try {
-    const saved = await ctx.supabase.from("whatsapp_pending_actions").insert({
-      id,
-      agent_id: ctx.agent.id,
-      action: "publish",
-      subject_id: propertyId,
-      payload: { destination: true },
-      expires_at: new Date(Date.now() + REISSUE_BUTTON_TTL_MS).toISOString(),
-    });
-    error = saved.error;
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error("pending publish save threw", message);
-    error = { message };
-  }
-  if (error) {
-    console.error("pending publish save failed", error.code, error.message);
-    if (publishStoreBlocked(error) || pendingStoreMissing(error)) {
-      return {
-        ok: false,
-        publish_from_site: true,
-        error: PUBLISH_STORE_MISSING,
-        guidance: "הנכס לא פורסם. אמרי שאפשר לפרסם אותו מאזור האישי. אל תאמרי שהוא באוויר.",
-        ...crmButton(ctx, crmPropertyLink(propertyId), "🏠 לפרסום באתר",
-          "אפשר לפרסם את הנכס מאזור האישי:", "publish_link"),
-      };
+  const expiresAt = new Date(Date.now() + REISSUE_BUTTON_TTL_MS).toISOString();
+  // אותה שאלה שנשלחת שוב משאירה את הבקשה: גם הכפתורים הקודמים בצ'אט ממשיכים לעבוד.
+  const { data: open, error: openError } = await ctx.supabase.from("whatsapp_pending_actions")
+    .update({ expires_at: expiresAt })
+    .eq("agent_id", ctx.agent.id).eq("action", "publish").eq("subject_id", propertyId)
+    .is("executed_at", null).is("claimed_at", null).gt("expires_at", nowIso)
+    .contains("payload", { destination: true })
+    .select("id");
+  if (openError) console.error("pending publish refresh failed", openError.code);
+  const reusedId = open?.length === 1 ? String(open[0].id) : null;
+  const id = reusedId ?? newPendingActionId();
+  if (!reusedId) {
+    await ctx.supabase.from("whatsapp_pending_actions").update({
+      executed_at: nowIso,
+      result: "הוחלפה בבקשה חדשה.",
+    }).eq("agent_id", ctx.agent.id).eq("action", "publish").eq("subject_id", propertyId).is("executed_at", null);
+    let error: { code?: string; message?: string } | null = null;
+    try {
+      const saved = await ctx.supabase.from("whatsapp_pending_actions").insert({
+        id,
+        agent_id: ctx.agent.id,
+        action: "publish",
+        subject_id: propertyId,
+        payload: { destination: true },
+        expires_at: expiresAt,
+      });
+      error = saved.error;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error("pending publish save threw", message);
+      error = { message };
     }
-    return { ok: false, error: PUBLISH_FAILED };
+    if (error) {
+      console.error("pending publish save failed", error.code, error.message);
+      if (publishStoreBlocked(error) || pendingStoreMissing(error)) {
+        return {
+          ok: false,
+          publish_from_site: true,
+          error: PUBLISH_STORE_MISSING,
+          guidance: "הנכס לא פורסם. אמרי שאפשר לפרסם אותו מאזור האישי. אל תאמרי שהוא באוויר.",
+          ...crmButton(ctx, crmPropertyLink(propertyId), "🏠 לפרסום באתר",
+            "אפשר לפרסם את הנכס מאזור האישי:", "publish_link"),
+        };
+      }
+      return { ok: false, error: PUBLISH_FAILED };
+    }
   }
   const socialOn = await gabrielaSocialFlagOn(ctx.supabase);
-  const list = publishDestinationList(id, propertyId, socialOn);
-  if (!list) return { ok: false, error: PUBLISH_FAILED };
+  const buttons = socialOn ? null : publishDestinationButtons(id, propertyId);
+  const list = buttons ? null : publishDestinationList(id, propertyId, socialOn);
+  if (!buttons && !list) return { ok: false, error: PUBLISH_FAILED };
   if (!onSite) await touchPublishAsk(ctx.supabase, propertyId, ctx.agent.id);
   const label = title.trim() ? `"${title.trim().slice(0, 80)}"` : "הנכס";
-  ctx.outbox.push({
-    kind: "list",
-    body: onSite
-      ? `${label} באתר. לאן להשאיר אותו?`
-      : `${label} נשמר ולא עלה לאתר. לאן להוציא אותו? בלי בחירה הוא נשאר במאגר.`,
-    button: list.button,
-    section: list.section,
-    rows: list.rows,
-  });
+  const body = onSite
+    ? `${label} באתר. לאן להשאיר אותו?`
+    : `${label} עוד לא מפורסם בשום מקום. לאן לפרסם?\n\n` +
+      "ברירת המחדל: אתר + מתווכים. לחיצה אחת מאשרת, ובלי בחירה הנכס נשאר רק במאגר שלך.";
+  // שני כלים על אותו נכס באותו תור (מחיר וסרטון): שאלה אחת, בסוף
+  const asked = ctx.outbox.findIndex((item) =>
+    asksDestination(
+      (item.kind === "buttons" ? item.buttons : item.kind === "list" ? item.rows : []).map((row) => row.id),
+      propertyId,
+    )
+  );
+  if (asked >= 0) ctx.outbox.splice(asked, 1);
+  if (buttons) ctx.outbox.push({ kind: "buttons", body, buttons });
+  else if (list) ctx.outbox.push({ kind: "list", body, button: list.button, section: list.section, rows: list.rows });
   const menu = destinationMenuGuidance(socialOn);
   return {
     ok: true,
     needs_confirmation: true,
     guidance: onSite
-      ? "יצאה רשימת יעד לנכס שכבר באתר. אל תשני את הסטטוס בעצמך. בלי לחיצה הוא נשאר באתר כמו שהוא."
-      : "יצאה רשימת יעד לנכס הזה. אל תאמרי שהוא פורסם. " +
+      ? "יצאה הודעה עם בחירת היעד לנכס שכבר באתר. אל תשני את הסטטוס בעצמך. בלי לחיצה הוא נשאר באתר כמו שהוא."
+      : "יצאה הודעה עם בחירת היעד לנכס הזה. אל תאמרי שהוא פורסם. סיימי בבקשה לבחור בה עכשיו. " +
         menu +
         "בלי לחיצה הנכס נשאר unpublished ולא נמחק, ואין פרסום אוטומטי. " +
         "אחרי 24 שעות, בתוך שעות השליחה, יוצאת תזכורת אחת. התזכורת השבועית נשארת.",
   };
+}
+
+/** הטיוטה הזו נשאלה "לאן לפרסם" ועוד לא נענתה (‏gabriela_publish_asks). */
+async function publishAskOpen(ctx: ToolContext, propertyId: string): Promise<boolean> {
+  const { data, error } = await ctx.supabase.from("gabriela_publish_asks")
+    .select("property_id").eq("property_id", propertyId).eq("agent_id", ctx.agent.id).maybeSingle();
+  if (error) console.error("publish ask read failed", error.code);
+  return !!data;
+}
+
+/** אלבום ומיד אחריו הודעה, או יצירה וצירוף באותו תור: השאלה עוד מול העיניים. */
+const DESTINATION_REASK_MS = 2 * 60 * 1000;
+
+/** השאלה יצאה ממש עכשיו. ‏expires_at מתחדש בכל שליחה, ולכן ממנו יודעים מתי. */
+async function destinationJustAsked(ctx: ToolContext, propertyId: string): Promise<boolean> {
+  const { data, error } = await ctx.supabase.from("whatsapp_pending_actions")
+    .select("id").eq("agent_id", ctx.agent.id).eq("action", "publish").eq("subject_id", propertyId)
+    .is("executed_at", null).is("claimed_at", null)
+    .gt("expires_at", new Date(Date.now() + REISSUE_BUTTON_TTL_MS - DESTINATION_REASK_MS).toISOString())
+    .limit(1);
+  if (error) console.error("destination recent read failed", error.code);
+  return !!data?.length;
+}
+
+/**
+ * אחרי כל פעולה על נכס שעוד לא נבחר לו יעד, השאלה יוצאת שוב. ב-27.12.2026 הסוכן
+ * עדכן מחיר, צירף סרטון וביקש קישור, והבחירה נשארה למעלה בצ'אט בלי שנענתה.
+ * נכס שנבחר לו "רק מאגר" כבר נענה, ואינו נשאל שוב. `firstPrice`: טיוטה בלי מחיר
+ * לא נשאלה ביצירה, ולכן השאלה הראשונה יוצאת כשהמחיר נאמר.
+ */
+async function remindDestination(
+  ctx: ToolContext,
+  p: OwnedProperty,
+  firstPrice = false,
+): Promise<Record<string, unknown>> {
+  // בשיחה הקולית אין כפתורים, והקוד שלה שואל על הפרסום בעצמו
+  if (!ctx.outbox || ctx.screen || !destinationOpenFor(p.status, p.unpublished_origin)) return {};
+  const [open, asks, justAsked] = await Promise.all([
+    firstPrice || publishAskOpen(ctx, p.id),
+    gabrielaAsksBeforePublish(ctx),
+    destinationJustAsked(ctx, p.id),
+  ]);
+  if (!open || !asks) return {};
+  if (!justAsked && !(await askPublishConfirm(ctx, p.id, String(p.title || ""))).ok) return {};
+  return {
+    published: false,
+    destination_pending: true,
+    destination_note: "הנכס עדיין לא מפורסם בשום מקום כי לא נבחר לאן. אמרי זאת במשפט ובקשי לבחור עכשיו בכפתורים של \"לאן לפרסם\". " +
+      "בלי קישור לדף הנכס.",
+  };
+}
+
+/** אלבום שהוובהוק צירף בלי המודל (‏attachPendingImages): אותה שאלה, באותם תנאים. */
+export async function destinationReminder(
+  supabase: SupabaseClient,
+  agentId: string,
+  propertyId: string,
+): Promise<OutboxItem[]> {
+  const { data, error } = await supabase.from("properties")
+    .select(OWNED_PROPERTY_COLS).eq("id", propertyId).eq("agent_id", agentId).maybeSingle();
+  if (error) console.error("destination reminder load failed", error.code);
+  if (!data) return [];
+  const outbox: OutboxItem[] = [];
+  const ctx = { supabase, agent: { id: agentId }, conv: {}, outbox } as unknown as ToolContext;
+  const asked = await remindDestination(ctx, data as unknown as OwnedProperty);
+  return asked.destination_pending ? outbox : [];
 }
 
 async function toolChooseDestination(ctx: ToolContext, input: Record<string, unknown>) {
@@ -4338,6 +4435,12 @@ async function toolListProperties(ctx: ToolContext, input: Record<string, unknow
       total > rows.length
         ? `מוצגים ${rows.length} מתוך ${total}. לצמצום - query` +
           (other ? "." : ", ולספירות - property_stats.")
+        : "",
+      // בלי תוצאה המודל עצר ב"לא מצאתי" והסוכן/ת ניסח/ה הכול מחדש (27.12.2026)
+      q && !total && !other
+        ? (status ? "החיפוש סונן לפי סטטוס - לבדוק שוב בלי status לפני שאומרים שהנכס לא קיים. " : "") +
+          "אם הסוכן/ת ביקש/ה פעולה על הנכס הזה: אפשר לחפש שוב לפי הרחוב בלי מספר הבית, " +
+          "ואם הנכס עצמו לא נמצא - להציע בתשובה גם לפתוח אותו כנכס חדש. לא ליצור לפני אישור."
         : "",
       variants.length
         ? "נכסים עם spelling_variant נמצאו בכתיב קרוב ולא מדויק (למשל אותיות שהתחלפו בשם הרחוב). " +
@@ -5112,7 +5215,10 @@ async function toolAttachImages(ctx: ToolContext, input: Record<string, unknown>
 
   ctx.conv.pending_images = [];
   ctx.conv.last_property_id = propertyId;
-  return { ok: true, property_id: propertyId, images_added: urls.length, total_images: total };
+  return {
+    ok: true, property_id: propertyId, images_added: urls.length, total_images: total,
+    ...await remindDestination(ctx, existing),
+  };
 }
 
 /**
@@ -5203,7 +5309,10 @@ async function toolAttachVideo(ctx: ToolContext, input: Record<string, unknown>)
     ok: true,
     property_id: propertyId,
     replaced_existing: !!oldUrl,
-    note: "הסרטון צורף למודעה ומופיע בדף הנכס. לאשר במשפט אחד.",
+    note: existing.status === "active"
+      ? "הסרטון צורף למודעה ומופיע בדף הנכס. לאשר במשפט אחד."
+      : "הסרטון צורף לנכס, ויופיע בדף הנכס אחרי הפרסום. לאשר במשפט אחד.",
+    ...await remindDestination(ctx, existing),
   };
 }
 
@@ -5285,7 +5394,7 @@ async function toolManageImages(ctx: ToolContext, input: Record<string, unknown>
         title: existing.title,
         count: n,
         note: n ? "תמונה 1 היא הראשית. המספור לפי הסדר בדף הנכס." : "אין לנכס תמונות.",
-        link: propertyLink(propertyId),
+        link: livePropertyLink(existing),
       };
     }
     if (!n) return { ok: false, error: "אין לנכס תמונות." };
@@ -5347,8 +5456,13 @@ async function toolManageImages(ctx: ToolContext, input: Record<string, unknown>
       action,
       total_images: total,
       removed: action === "remove" ? n - next.length : undefined,
-      link: propertyLink(propertyId),
-      guidance: "אשר/י במשפט אחד מה השתנה, וצרף/י את link כדי שהסוכן/ת יראה/תראה את הסדר.",
+      ...(existing.status === "active"
+        ? {
+          link: propertyLink(propertyId),
+          guidance: "אשר/י במשפט אחד מה השתנה, וצרף/י את link כדי שהסוכן/ת יראה/תראה את הסדר.",
+        }
+        : { guidance: "אשר/י במשפט אחד מה השתנה. הנכס לא מפורסם, ולכן אין קישור לדף." }),
+      ...await remindDestination(ctx, existing),
     };
   }
   return { ok: false, error: "התמונות של הנכס השתנו בדיוק עכשיו. אפשר לנסות שוב." };
@@ -5932,6 +6046,45 @@ async function agreementSignerButtons(
 /** כל נכס הוא שתי הודעות כפתורים. "שלחי לי את כולן" על 20 דירות היה 40 הודעות (13.12.2026). */
 const MAX_LINKS_PER_TURN = 3;
 
+/**
+ * ביקשו קישור לנכס שאינו באוויר. הדף מחזיר "הנכס לא נמצא" לכל מי שאינו מחובר/ת
+ * ל-CRM באותו דפדפן, ולכן אין קישור בכלל, ובטיוטה יוצאת שוב השאלה לאן לפרסם.
+ */
+async function unpublishedLinkStop(ctx: ToolContext, p: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const id = String(p.id);
+  ctx.conv.last_property_id = id;
+  const stop = { ok: false, not_published: true, property_id: id, title: p.title, status: p.status };
+  const noLink = "אין קישור לשלוח, כי הנכס לא מפורסם באתר. אל תכתבי כתובת ואל תבטיחי כפתור לדף הנכס. ";
+  // בלי שאלת יעד: הכרטיס ב-CRM נפתח גם לנכס שנמכר או בארכיון
+  const card = () => {
+    const sent = crmButton(ctx, crmPropertyLink(id), "🏠 לכרטיס הנכס", "הנכס לא באתר. הכרטיס שלו ב-CRM:");
+    return sent.crm_button_sent ? { ...sent, crm_note: "יצא כפתור לכרטיס הנכס ב-CRM. הוא לסוכן/ת בלבד, לא ללקוחות." } : sent;
+  };
+  if (p.license_hold_at) {
+    return { ...stop, ...card(), error: "הנכס ממתין לאישור רישיון התיווך.", guidance: noLink + "הוא יעלה לאתר כשהרישיון יאושר." };
+  }
+  // נכס שירד מהאתר, או שנבחר לו "רק מאגר", כבר נענה. שואלים שוב רק כשהשאלה עצמה פתוחה.
+  const answered = p.unpublished_origin === "taken_down" ||
+    (Array.isArray(p.publish_channels) && p.publish_channels.includes("save"));
+  if (!destinationOpenFor(p.status, p.unpublished_origin) || (answered && !await publishAskOpen(ctx, id))) {
+    return { ...stop, ...card(), error: "הנכס אינו באתר.", guidance: noLink + "אמרי את המצב שלו, ושאלי אם להחזיר אותו לפרסום (set_property_status עם active)." };
+  }
+  if (!(Number(p.price) > 0)) {
+    return { ...stop, ...card(), needs_price: true, error: "לנכס אין מחיר.", guidance: noLink + "שאלי מה המחיר, ואחריו מפרסמים." };
+  }
+  if (ctx.screen || !await gabrielaAsksBeforePublish(ctx)) {
+    return { ...stop, ...card(), error: "הנכס לא מפורסם.", guidance: noLink + "שאלי אם לפרסם אותו (set_property_status עם active)." };
+  }
+  const gate = await askPublishConfirm(ctx, id, String(p.title || ""));
+  if (!gate.ok) return { ...stop, error: gate.error, guidance: noLink + String(gate.guidance || "") };
+  return {
+    ...stop,
+    destination_pending: true,
+    error: "הנכס לא מפורסם, כי עוד לא נבחר לאן לפרסם אותו.",
+    guidance: noLink + "אמרי שקודם בוחרים לאן לפרסם, בהודעה שיוצאת אחרייך, ואחרי הבחירה אפשר לבקש את הקישור.",
+  };
+}
+
 async function toolPropertyLink(ctx: ToolContext, input: Record<string, unknown>) {
   const propertyId = String(input.property_id || "");
   if (ctx.outbox) {
@@ -5952,11 +6105,15 @@ async function toolPropertyLink(ctx: ToolContext, input: Record<string, unknown>
     ctx,
     propertyId,
     "id, agent_id, title, address, city, street, house_number, sales_area, neighborhoods(name,is_planned), price, price_unit, rooms, " +
-      "size_sqm, built_size_sqm, deal_type, property_type, status, listing_number",
+      "size_sqm, built_size_sqm, deal_type, property_type, status, listing_number, unpublished_origin, publish_channels, license_hold_at",
   );
   if (!p) {
     ctx.linkedProperties?.delete(propertyId);
     return { ok: false, error: "לא נמצא נכס כזה." };
+  }
+  if (p.status !== "active") {
+    // גם כאן יוצאת הודעה (שאלת יעד או כפתור לכרטיס), ולכן הנכס נספר בתקרה של התור
+    return await unpublishedLinkStop(ctx, p);
   }
 
   const link = propertyLink(String(p.id));
@@ -6003,10 +6160,6 @@ async function toolPropertyLink(ctx: ToolContext, input: Record<string, unknown>
 
   ctx.conv.last_property_id = String(p.id);
   if (client) ctx.conv.last_client_id = String(client.id);
-
-  const warning = p.status !== "active"
-    ? `הנכס במצב ${p.status}. הקישור הקצר /p/ נפתח רק למודעה באוויר, ולכן ההודעה נושאת את הכתובת המלאה. היא נפתחת אצל הסוכן/ת ולא אצל גולש/ת. להחזרה לאוויר: set_property_status עם active.`
-    : undefined;
 
   // בשיחה בוואטסאפ: כפתור שליחה במקום קישורים (כמו create_showcase). הכפתור
   // יוצא אחרי התשובה; לקוח/ה עם טלפון - ישר לצ'אט שלו/ה, אחרת בורר הצ'אטים.
@@ -6055,10 +6208,6 @@ async function toolPropertyLink(ctx: ToolContext, input: Record<string, unknown>
         // וכשיש לקוח/ה עם טלפון: ישר לצ'אט שלו/ה, מהמספר של הסוכן/ת
         wa_client_url: clientWa ? await waShortLink(ctx, message, clientWa) : undefined,
       }),
-    // קישור לנכס שאינו active נפתח רק אצל הסוכן/ת שלו — ה-policy על
-    // ‏`properties` מחזירה לאנונימי/ת נכסים פעילים בלבד. עדיף לומר את זה כאן
-    // מאשר שהלקוח/ה יקבל/תקבל דף ריק.
-    warning,
   };
 }
 
@@ -6137,7 +6286,7 @@ async function toolPropertyPerformance(ctx: ToolContext, input: Record<string, u
     promoted_until: p.promoted_until,
     last_bumped_at: p.bumped_at,
     shared_with_partners: !!p.shared_with_partners,
-    link: propertyLink(String(p.id)),
+    link: livePropertyLink(p),
   };
 }
 
@@ -10704,7 +10853,7 @@ async function toolAgreementDetails(ctx: ToolContext, input: Record<string, unkn
       listing_number: p.listing_number,
       status: p.status,
       price: p.price,
-      link: propertyLink(String(p.id)),
+      link: livePropertyLink(p),
     })),
     clients: clients.map((c) => ({ full_name: c.full_name, phone: c.phone })),
     signers: list.map((sg) => ({
@@ -12769,6 +12918,13 @@ const SYSTEM_STATIC: string = (() => {
     "- כמה נכסים נוצרו באותו תור: אשר/י בקצרה, בלי קישור CRM לכל אחד. כפתור עריכה אחד יוצא אחרי התשובה ומפרט אותם.",
     "- אם חסר אחד מהשלושה, בקש/י בשאלה אחת קצרה רק את מה שחסר.",
     "- לפני שינוי או ארכוב של נכס קיים - ודא/י שאת/ה יודע/ת על איזה נכס מדובר. אם לא, קרא/י ל-list_properties.",
+    "- **ביקשו פעולה על נכס קיים (עדכון, מחיר, סטטוס, תמונות, סרטון) והנכס לא נמצא אצל הסוכן/ת - הציעי גם לפתוח אותו כנכס חדש**, " +
+      "באותה תשובה. מספר בית אחר באותו רחוב הוא נכס אחר, לא הנכס שביקשו. " +
+      "נמצא נכס דומה: שאלה אחת עם שתי האפשרויות, למשל \"לא מצאתי אצלך נכס בהרצל 10. יש לך חנות בהרצל 17 (מודעה 1042). " +
+      "התכוונת אליה, או לפתוח נכס חדש בהרצל 10?\". לא נמצא דומה: \"לפתוח אותו כנכס חדש?\". " +
+      "חסר סוג נכס, סוג עסקה או מחיר - בקשי באותה שאלה רק את מה שחסר. " +
+      "אל תיצרי ואל תעדכני לפני התשובה. אחרי \"כן, חדש\" - create_property עם מה שכבר נאמר בשיחה, בלי לשאול שוב ובלי " +
+      "להעתיק פרטים מהנכס הדומה, ואז השלימי את הבקשה המקורית (סרטון שממתין = attach_video לנכס החדש).",
     "- **למצוא נכס שלך (לעדכון, לקישור) = list_properties עם query**, ולא משיכת כל הרשימה וסריקה שלה. " +
       "החיפוש רץ על כל הנכסים של הסוכן/ת; הרשימה בלי query היא רק החדשים. " +
       "\"הדירה באבן גבירול\" → query: \"אבן גבירול\". מספר מודעה → query עם המספר.",
@@ -12824,6 +12980,10 @@ const SYSTEM_STATIC: string = (() => {
       "בלי לחיצה הוא נשאר unpublished. אין פרסום אוטומטי אחרי זמן. " +
       "אם חזר publish_from_site - אמרי לפרסם מאזור האישי, בלי לומר שהנכס באוויר. " +
       "אם חזר elsewhere_warning - אמרי אותו כמו שהוא, בלי להוסיף שם.",
+    "- **הבחירה לאן לפרסם היא הצעד הכי חשוב בנכס חדש, ולא מדלגים עליה.** נכס שלא נבחר לו יעד לא מפורסם בשום מקום. " +
+      "כל עוד חוזר destination_pending: סיימי במשפט ברור שהנכס עוד לא מפורסם ושצריך לבחור עכשיו בהודעה שיוצאת אחרייך. " +
+      "ברירת המחדל היא אתר + מתווכים, והיא עדיין מחכה ללחיצה. " +
+      "חזר not_published: אין קישור לנכס. אל תכתבי כתובת, ואל תאמרי שהקישור נפתח אצל הסוכן/ת.",
     "- שינוי יעד של נכס קיים = choose_publish_destination. לא לכתוב את הערוצים בעצמך.",
     "- פרסום (set_property_status עם active) שולח את רשימת היעד והנכס לא עולה לפניה, " +
       "גם אם נשלח confirm. אל תאמרי שפורסם עד אחרי הבחירה. sold, rented ו-archived לא מחכים לרשימה. " +
