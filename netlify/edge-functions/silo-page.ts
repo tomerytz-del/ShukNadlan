@@ -382,7 +382,8 @@ export default async function handler(request: Request, context: Context) {
   /* ‏נתיב עברי ב-config.path וב-_redirects לא נתפס ב-Netlify: הבקשה
      המקודדת חזרה 404 של הפלטפורמה, בלי שהפונקציה רצה. ‏`/afula/*` כן
      נתפס, כמו `/n/*`. נתיב שאינו אחד משלנו חוזר כמו שהוא, כדי שדף אחר
-     תחת אותה קידומת (מתווכים) לא ייעצר כאן ב-404. */
+     תחת אותה קידומת (מתווכים) לא ייעצר כאן ב-404. התשובה של הדף האחר
+     חוזרת כמו שהיא, כולל כותרות המטמון של הפונקציה שמילאה אותו. */
   if (!page && underCity(pathname)) return res;
   const type = res.headers.get("content-type") || "";
   if (!res.ok || !type.includes("text/html")) return res;
@@ -433,7 +434,15 @@ export default async function handler(request: Request, context: Context) {
   if (status === 404 || status === 503 || empty) {
     if (status === 503) {
       const prev = await recall(lastGoodKey(request.url));
-      if (prev) return prev;
+      if (prev) {
+        /* העותק נשמר עם מטמון ההצלחה. בכשל הוא יוצא בלי מטמון CDN,
+           כדי שהדף יחזור להישאל מהמסד ברגע שהוא עונה. */
+        const headers = new Headers(prev.headers);
+        headers.set("Cache-Control", "no-store");
+        headers.set("Netlify-CDN-Cache-Control", "no-store");
+        headers.delete("Retry-After");
+        return new Response(prev.body, { status: 200, headers });
+      }
     }
     const failed = failureHeaders(res.headers, status);
     if (empty) failed.set("X-Robots-Tag", "noindex, follow");
@@ -452,6 +461,9 @@ export default async function handler(request: Request, context: Context) {
   if (cache) {
     headers.set("Netlify-CDN-Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
     headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+  } else {
+    headers.set("Cache-Control", "no-store");
+    headers.set("Netlify-CDN-Cache-Control", "no-store");
   }
   const response = new Response(out, { status: res.status, headers });
   if (cache) await remember(lastGoodKey(request.url), response, waitUntilOf(context));
@@ -459,6 +471,9 @@ export default async function handler(request: Request, context: Context) {
 }
 
 export const config: Config = {
+  /* בלי זה Netlify-CDN-Cache-Control לא חל, והפונקציה רצה בכל בקשה
+     (נמדד: fwd=miss גם בבקשה השנייה, TTFB של מאות אלפיות). */
+  cache: "manual",
   path: [
     "/afula/*",
     "/silo",
