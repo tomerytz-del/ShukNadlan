@@ -62,7 +62,7 @@ import { CSM_KIND_TIPS, callFollowupHint, kindTipLine } from "../supabase/functi
 import { CSM_TIP_QUESTION } from "../supabase/functions/_shared/coach/csm-prompt.ts";
 import { CSM_LINKS, csmLinkFor, csmLinkIsPublic, csmOutreachText, ilMobileDigits, waComposeUrl } from "../supabase/functions/whatsapp-webhook/csm-links.ts";
 import { CSM_GREETING, CSM_TOOLS, csmCapabilities, gcalTemplateUrl, ilLocalToIso, isCapabilitiesQuestion, isEmptyPromise } from "../supabase/functions/whatsapp-webhook/csm-tools.ts";
-import { importReportText, isPhoneList, proseAround, rowsFromGrid, rowsFromScan, rowsFromText, stashTime } from "../supabase/functions/whatsapp-webhook/csm-raw-file.ts";
+import { importReportText, isPhoneList, proseAround, rowsFromGrid, rowsFromScan, rowsFromText, rowsFromVcard, stashTime } from "../supabase/functions/whatsapp-webhook/csm-raw-file.ts";
 import { readdirSync, readFileSync } from "node:fs";
 
 let failed = 0;
@@ -660,11 +660,24 @@ for (const kind of ["agent", "team", "office"] as const) {
         && !isPhoneList("תוסיפי למאגר 050-1112233 משה, רימקס") && !isPhoneList("מה עשיתי היום?"));
     const twoLine = rowsFromText("אבי לוי\n050-1112233\nדנה כץ\n052-2223344\nרון\n054-3334455");
     check("מאגר טלפונים: כרטיס בשתי שורות (שם ומתחתיו מספר)", twoLine.length === 3 && twoLine[2].name === "רון", twoLine);
+    const below = rowsFromText("050-1112233\nאבי\n050-2223344\nבני\n050-3334455\nגדי\n050-4445566\nדן\n050-5556677\nהדס");
+    check("מאגר טלפונים: שם מתחת למספר לא זז למספר השכן", below.map((r) => r.name).join() === "אבי,בני,גדי,דן,הדס", below);
+    check("מאגר טלפונים: שורת הקדמה לפני שמות שמתחת למספר - בלי שמות, ולא שם של אחר",
+      rowsFromText("הרשימה מהכנס\n050-1112233\nאבי\n050-2223344\nבני\n050-3334455\nגדי").every((r) => r.name === undefined));
+    const five = ["050-1112233", "050-2223344", "050-3334455", "050-4445566", "050-5556677"];
+    check("מאגר טלפונים: בקשה אחרת או משפט שחוזר ליד המספרים עוברים למודל",
+      !isPhoneList("תוסיפי לכל אלה תזכורת להתקשר מחר: " + five.join(", ")) && !isPhoneList("תסמני שאלה לא רלוונטיים:\n" + five.join("\n"))
+        && !isPhoneList(five.map((p) => p + " השארתי הודעה").join("\n")) && !isPhoneList(five.map((p) => p + " ניתק לי").join("\n")) && isPhoneList(five.join("\n")));
+    check("מאגר טלפונים: מקף ארוך בתוך מספר, תווית לפניו ומספר זר - לא נעלמים; תאריך אינו מספר",
+      rowsFromText("050\u20131234567, דנה")[0]?.phone === "050-1234567" && rowsFromScan({ contacts: [{ phone: "טל: 050-1234567" }, { phone: "050\u20131234567" }] }).length === 2
+        && rowsFromText("John +1 212 555 0100").length === 1 && rowsFromText("נפגשנו ב-16.12.2026 10:30").length === 0);
+    const vc = rowsFromVcard("BEGIN:VCARD\nVERSION:3.0\nFN:דנה כץ\nORG:הצפון;\nitem1.TEL;TYPE=CELL:+972501234567\nEND:VCARD\nBEGIN:VCARD\nFN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:=D7=A8=D7=95=D7=9F\nTEL:050-2223344\nTEL:04-6551234\nEND:VCARD");
+    check("מאגר טלפונים: כרטיסי אנשי קשר (vcf)", vc.length === 3 && vc[0].name === "דנה כץ" && vc[0].office === "הצפון" && vc[1].name === "רון" && vc[2].phone === "04-6551234", vc);
     check("מאגר טלפונים: מספר לא תקין לא נעלם - הוא נכנס לדוח", rowsFromText("משה, 05012345678901")[0]?.phone === "05012345678901");
     const scan = rowsFromScan({ contacts: [{ phone: "050-1112233", name: "אבי" }, { phone: "לא קריא" }, { name: "בלי מספר" }, null] });
     check("מאגר טלפונים: מצילום מסך נכנס רק מה שנראה כמו טלפון, והדוח מציג אותו להשוואה",
       scan.length === 1 && scan[0].name === "אבי" && rowsFromScan(null).length === 0
-        && /אבי/.test(importReportText("צילום מסך", { total: 1, counts: { ok: 1 } }, {}, [], scan)), scan);
+        && /אבי/.test(importReportText("צילום מסך", { total: 1, counts: { ok: 1 } }, {}, [], { title: "x", rows: scan, max: 5 })), scan);
     check("מאגר טלפונים: הדוח מונה בשמות את מי שכבר קיים",
       /הקיימים: דנה, 050-1/.test(importReportText("", { total: 3, counts: { ok: 1, raw: 2 }, issues: [{ kind: "raw", name: "דנה" }, { kind: "raw", phone: "050-1" }, { kind: "in_file", name: "רון" }] }, {})));
     check("מאגר טלפונים: זמן השמירה נקרא משם הקובץ, גם עם סיומת אותיות", stashTime("1798000000000-abcf.json") === 1798000000000 && stashTime("1798000000000.json") === 1798000000000);

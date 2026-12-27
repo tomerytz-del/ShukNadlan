@@ -29,7 +29,7 @@ import { reviewCsmCall, startCallReview } from "../_shared/csm-review.ts";
 import { startInsightsReport } from "../_shared/csm-insights.ts";
 import { callAnalysisText } from "../_shared/csm-call-format.ts";
 import { docKind, toBase64, transcribeMedia } from "./media-intake.ts";
-import { type ImportReport, importReportText, isPhoneList, proseAround, type RawRow, rowsFromGrid, rowsFromScan, rowsFromText, stashTime } from "./csm-raw-file.ts";
+import { type ImportReport, importReportText, isPhoneList, proseAround, type RawRow, rowsFromGrid, rowsFromScan, rowsFromText, rowsFromVcard, stashTime } from "./csm-raw-file.ts";
 import { toolCall } from "../_shared/csm-model.ts";
 import * as XLSX from "npm:xlsx@0.18.5";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
@@ -64,7 +64,7 @@ export const CSM_BOT_SYSTEM = `את גבריאלה, העוזרת בוואטסא�
 - יומן השיחות: הערה על שיחה ותזכורת לחזור (בעוד שעה, מחר בבוקר, בשעה מסוימת, או לבטל) - csm_call_followup.
 - לידים של ההטמעה (משרדים וסוכנים שמגייסים ועוד לא במערכת) - csm_prospects: רשימה, ליד חדש ועדכון סטטוס. ליד יכול גם לקבל שיחה מוקלטת (csm_call_agent עם prospect_id).
 - עדכון שם, נייד או מייל קשר של סוכן/ת - csm_update_agent, אחרי שסיכמת לה את השינוי.
-- מאגר הטלפונים הגולמי ותור החיוג - csm_raw: חיפוש, הוספה (המקור חובה - מאיפה הגיע המספר), "למי להתקשר עכשיו" (queue), תוצאת שיחה (אין מענה, תפוס, לחזור במועד, מעוניין/ת - עובר לצנרת, לא רלוונטי, מספר שגוי, לא לפנות) והעברה לצנרת. חיוג מוקלט למספר מהמאגר - csm_call_agent עם raw_id. רשימה שהיא שולחת (קובץ, הודעה מודבקת, צילום מסך או PDF) מקבלת דוח מהמערכת - מה חדש ומה כבר קיים - בלי שתבדקי מספר-מספר. ההכנסה רק אחרי "כן" ומקור - csm_raw_import_confirm עם ה-import_key מההיסטוריה; כמה רשימות שמחכות יחד (כמה צילומי מסך) - all_pending=true. מקור או עיר שהיא כבר כתבה ליד הרשימה - להשתמש בהם ולא לשאול שוב.
+- מאגר הטלפונים הגולמי ותור החיוג - csm_raw: חיפוש, הוספה (המקור חובה - מאיפה הגיע המספר), "למי להתקשר עכשיו" (queue), תוצאת שיחה (אין מענה, תפוס, לחזור במועד, מעוניין/ת - עובר לצנרת, לא רלוונטי, מספר שגוי, לא לפנות) והעברה לצנרת. חיוג מוקלט למספר מהמאגר - csm_call_agent עם raw_id. רשימה שהיא שולחת (קובץ, הודעה מודבקת, צילום מסך או PDF) מקבלת דוח מהמערכת - מה חדש ומה כבר קיים - בלי שתבדקי מספר-מספר. ההכנסה רק אחרי "כן" ומקור - csm_raw_import_confirm עם ה-import_key מההיסטוריה; כמה רשימות (כמה צילומי מסך), או מפתח שחסר בהיסטוריה - קודם list_pending, ואז import_keys של הרשימות שהיא אישרה בלבד. רשימה שהיא דחתה או החליפה - discard. מקור או עיר שהיא כבר כתבה ליד הרשימה - להשתמש בהם ולא לשאול שוב.
 - "מה עשיתי היום", "למי התקשרתי", "מי לא ענה" - csm_day_report: כל השיחות של היום (גם שלא נענו) וכל מי שעודכן במאגר. לא לספור מהזיכרון או מההתראות.
 - "לא לפנות" (do_not_contact, suppress) - רק כשהיא אמרה שהאדם ביקש לא לפנות אליו. אין שליחת הודעות המונית למאגר: פונים בטלפון, ומי שהסכים בשיחה - מקבל הודעה עם קישור (csm_send_to_agent עם phone).
 - שאלה מקצועית (עם מי להתחיל, איך לגשת למשרד, מה לענות על התנגדות, איך להחזיר מי שנשר/ה) - csm_ask_mentor, ואת מעבירה את התשובה כמו שהיא ופותחת במילים "המנטור עונה:".
@@ -233,17 +233,17 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
     }
     if (!uses.length || response.stop_reason !== "tool_use") {
       finalText = text;
-      // הבטחה במקום ביצוע: הזדמנות אחת לתקן, ואחריה תשובה כנה מהקוד. אחרי שכלי רץ - רק תשובה קצרה:
-      // תשובת מנטור או טיוטה לסוכן/ת יכולות להכיל את המילים האלה כדין
-      if (!isEmptyPromise(text) || (ranTools && text.length >= 160)) break;
+      // הבטחה במקום ביצוע: הזדמנות אחת לתקן, ואחריה תשובה כנה מהקוד. אחרי שכלי רץ לא נבדק:
+      // תשובת מנטור, טיוטה לסוכן/ת וניתוח שבאמת התחיל ברקע מכילים את המילים האלה כדין
+      if (ranTools || !isEmptyPromise(text)) break;
       if (nudged || closing) {
-        if (!ranTools) finalText = "לא ביצעתי את זה, ושום דבר לא רץ ברקע. אפשר לנסח את הבקשה אחרת, או לעשות אותה באזור ההטמעה: https://shuknadlan.co.il/csm";
+        finalText = "לא ביצעתי את זה, ושום דבר לא רץ ברקע. אפשר לנסח את הבקשה אחרת, או לעשות אותה באזור ההטמעה: https://shuknadlan.co.il/csm";
         break;
       }
       nudged = true;
       messages.push({ role: "assistant", content: response.content }, {
         role: "user",
-        content: "[הערת מערכת, לא נכתבה בידי מנהלת ההטמעה: אין עבודה ברקע, והתשובה שלך מבטיחה פעולה שלא תקרה. להריץ עכשיו את הכלי ולענות עם התוצאה, או לומר בפשטות שאי אפשר ומה כן.]",
+        content: "[הערת מערכת, לא נכתבה בידי מנהלת ההטמעה: אין עבודה ברקע, והתשובה שלך מבטיחה פעולה שלא תקרה. קריאה או בדיקה - להריץ עכשיו את הכלי ולענות עם התוצאה. פעולה שדורשת את אישורה ועוד לא אושרה - לא לבצע, אלא לשאול. אי אפשר - לומר בפשטות, ומה כן.]",
       });
       continue;
     }
@@ -415,7 +415,7 @@ export async function handleCsmMessage(opts: {
   if (msg.type === "text" && !hasForwardedGuard(userText)) {
     const rows = rowsFromText(userText);
     if (isPhoneList(userText, rows)) {
-      await csmRawStash(opts, { rows, label: "", channelNote: "[שלחתי רשימת טלפונים בהודעה", prose: proseAround(userText) });
+      await csmRawStash(opts, { rows, readBack: SAMPLE, label: "", channelNote: "[שלחתי רשימת טלפונים בהודעה", prose: proseAround(userText) });
       return;
     }
   }
@@ -458,7 +458,9 @@ async function csmRawFileIntake(
   let parsed: { rows: ReturnType<typeof rowsFromText>; mapped: Partial<Record<string, string>>; extraCols?: string[] };
   try {
     if (kind === "text" && !/\.csv$/i.test(fileName) && !/csv/.test(mime)) {
-      parsed = { rows: rowsFromText(new TextDecoder().decode(bytes)), mapped: {} };
+      const text = new TextDecoder().decode(bytes);
+      const vcf = /\.vcf$/i.test(fileName) || /^\s*BEGIN:VCARD/i.test(text);
+      parsed = { rows: vcf ? rowsFromVcard(text) : rowsFromText(text), mapped: {} };
     } else {
       // CSV מ-Excel בעברית: windows-1255 ובלי BOM - מפענחים בעצמנו, כמו property-import.ts
       const isCsv = /\.csv$/i.test(fileName) || /csv/.test(mime);
@@ -476,7 +478,7 @@ async function csmRawFileIntake(
     return;
   }
   if (!parsed.rows.length) { await reply("לא מצאתי בקובץ מספרי טלפון. צריך עמודה של טלפונים (ואפשר שם, משרד ועיר)."); return; }
-  await csmRawStash(opts, { ...parsed, label: fileName, channelNote: `[שלחתי רשימת טלפונים "${fileName}"`, prose: "" });
+  await csmRawStash(opts, { ...parsed, readBack: SAMPLE, label: fileName, channelNote: `[שלחתי רשימת טלפונים "${fileName}"`, prose: "" });
 }
 
 /* צילום מסך או PDF של רשימת טלפונים: המודל מעתיק שורות (ולא מחליט), וההמשך זהה לקובץ. התמונה נכתבה בידי
@@ -548,14 +550,16 @@ async function csmRawScanIntake(
   }
   await csmRawStash(opts, {
     rows, label: fileName || "צילום מסך", channelNote: `[שלחתי ${pdf ? "PDF" : "צילום מסך"} עם רשימת טלפונים`,
-    prose: caption.slice(0, 600), readBack: true,
+    prose: caption.slice(0, 600), readBack: { title: "מה שקראתי מהתמונה - כדאי להשוות לפני שמאשרים:", max: 50 },
   });
 }
+
+const SAMPLE = { title: "כך קראתי את תחילת הרשימה:", max: 5 };
 
 /* המשותף לקובץ, להדבקה ולתמונה: דוח בלי כתיבה, שמירה בדלי עד "כן", והמפתח בהיסטוריה */
 async function csmRawStash(
   opts: Parameters<typeof handleCsmMessage>[0],
-  list: { rows: RawRow[]; mapped?: Partial<Record<string, string>>; extraCols?: string[]; label: string; channelNote: string; prose: string; readBack?: boolean },
+  list: { rows: RawRow[]; mapped?: Partial<Record<string, string>>; extraCols?: string[]; label: string; channelNote: string; prose: string; readBack: { title: string; max: number } },
 ): Promise<void> {
   const { supabase, staff, reply } = opts;
   const { label } = list;
@@ -576,7 +580,7 @@ async function csmRawStash(
     const stale = (old || []).filter((f) => Date.now() - stashTime(f.name) > 2 * 86400000).map((f) => `raw-imports/${staff.id}/${f.name}`);
     if (stale.length) await bucket.remove(stale);
   };
-  const text = importReportText(label, report, list.mapped ?? {}, list.extraCols, list.readBack ? list.rows : []);
+  const text = importReportText(label, report, list.mapped ?? {}, list.extraCols, { ...list.readBack, rows: list.rows });
   const remember = async (note: string) => {
     const history = await loadHistory(supabase, staff.id);
     await saveHistory(supabase, staff.id, [

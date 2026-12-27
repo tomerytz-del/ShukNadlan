@@ -466,12 +466,15 @@ export const CSM_TOOLS: Anthropic.Tool[] = [
     name: "csm_raw_import_confirm",
     description:
       "אחרי שהיא שלחה רשימת טלפונים (קובץ, הודעה, צילום מסך או PDF) וראתה את הדוח: הכנסה למאגר, והשלמת פרטים חסרים למספרים שכבר בו (התוצאה: added חדשים, updated שהושלמו - לומר לה את שניהם). import_key מההיסטוריה ([... import_key=...]), " +
-      "source - מאיפה הגיעו המספרים (חובה; לשאול אם לא נאמר). רק אחרי \"כן\" מפורש. all_pending=true במקום import_key - כל הרשימות שמחכות מהשעות האחרונות יחד (כמה צילומי מסך), " +
-      "כשהיא אישרה את כולן. city - רק אם היא אמרה שכל הרשימה מאותה עיר; ממלאת שורות בלי עיר.",
+      "source - מאיפה הגיעו המספרים (חובה; לשאול אם לא נאמר). רק אחרי \"כן\" מפורש. כמה רשימות (כמה צילומי מסך), או כשהמפתח חסר: list_pending=true מחזיר את כל מה שמחכה (מתי נשלח, כמה מספרים, שמות ראשונים), " +
+      "ואז import_keys - רק של הרשימות שהיא אישרה. discard=true עם import_keys - מחיקת רשימה שהיא דחתה או החליפה. " +
+      "city - רק אם היא אמרה שכל הרשימה מאותה עיר; ממלאת שורות בלי עיר.",
     input_schema: {
       type: "object",
-      properties: { import_key: { type: "string" }, all_pending: { type: "boolean" }, source: { type: "string" }, city: { type: "string" } },
-      required: ["source"],
+      properties: {
+        import_key: { type: "string" }, import_keys: { type: "array", items: { type: "string" } },
+        list_pending: { type: "boolean" }, discard: { type: "boolean" }, source: { type: "string" }, city: { type: "string" },
+      },
     },
   },
   {
@@ -736,8 +739,8 @@ const CALL_RESULT_HE: Record<string, string> = {
   answered: "נענתה", no_answer: "לא נענתה", busy: "תפוס", failed: "נכשלה", voicemail: "תא קולי",
   abandoned: "ניתק/ה לפני החיבור", ringing: "מצלצלת",
 };
-// "כן, להכניס את כולם" אחרי כמה צילומי מסך: רק מהשעות האחרונות, כדי שרשימה מאתמול שלא אושרה לא תיכנס בטעות
-const PENDING_LISTS_MS = 3 * 3600000;
+// רשימות שמחכות ל"כן": יומיים, כמו הניקוי ב-csm-chat.ts
+const PENDING_LISTS_MS = 2 * 86400000;
 const NOT_FOUND_AGENT = "agent_id לא נמצא. קודם csm_find_agent.";
 const isId = (v: unknown) => /^[0-9a-f-]{36}$/i.test(String(v ?? ""));
 // שגיאת מסד גולמית (באנגלית) לא חוזרת למודל: נרשמת ביומן, והתשובה בעברית
@@ -829,28 +832,39 @@ export async function runCsmTool(
   }
 
   if (name === "csm_raw_import_confirm") {
-    if (!given(input.source)) return { ok: false, error: "מאיפה הגיעו המספרים? (חובה)" };
     const dir = `raw-imports/${staff.id}`;
     const bucket = supabase.storage.from("csm-calls");
-    let keys: string[];
-    if (input.all_pending === true) {
-      const { data: files, error } = await bucket.list(dir, { limit: 100 });
-      if (error) return dbFail("raw pending", error);
-      keys = (files || []).filter((f) => Date.now() - stashTime(f.name) < PENDING_LISTS_MS)
-        .sort((x, y) => stashTime(x.name) - stashTime(y.name)).map((f) => `${dir}/${f.name}`);
-      if (!keys.length) return { ok: false, error: "אין רשימה שמחכה לאישור. אפשר לשלוח אותה שוב?" };
-    } else {
-      const key = String(input.import_key || "");
-      if (!key.startsWith(dir + "/")) return { ok: false, error: "לא מצאתי את הרשימה. אפשר לשלוח אותה שוב?" };
-      keys = [key];
+    const read = async (key: string): Promise<{ rows: Row[]; file?: string } | null> => {
+      const { data: blob, error } = await bucket.download(key);
+      if (error || !blob) return null;
+      try { const s = JSON.parse(await blob.text()); return { rows: s.rows ?? [], file: s.file }; } catch { return null; }
+    };
+    // מה שמחכה נקרא מהדלי ולא מההיסטוריה: צילומים שהגיעו באותה שנייה יכולים לדרוס זה את זה בהיסטוריה
+    const pending = async (skip: string[] = []) => {
+      const { data: files } = await bucket.list(dir, { limit: 100 });
+      const keys = (files || []).filter((f) => Date.now() - stashTime(f.name) < PENDING_LISTS_MS).map((f) => `${dir}/${f.name}`)
+        .filter((k) => !skip.includes(k)).sort();
+      return await Promise.all(keys.map(async (k) => {
+        const s = await read(k);
+        return { import_key: k, sent: ilWhen(new Date(stashTime(k.slice(dir.length + 1))).toISOString()), file: s?.file || null,
+          count: s?.rows.length ?? 0, first: (s?.rows ?? []).slice(0, 4).map((r) => r.name || r.phone) };
+      }));
+    };
+    if (input.list_pending === true) return { ok: true, pending: await pending() };
+    const keys = [...new Set([...(Array.isArray(input.import_keys) ? input.import_keys : []), input.import_key].filter(given).map(String))];
+    if (!keys.length || keys.some((k) => !k.startsWith(dir + "/"))) {
+      return { ok: false, error: "לא מצאתי את הרשימה. list_pending מראה מה מחכה; אם אין - לשלוח אותה שוב." };
     }
+    if (input.discard === true) {
+      const { error } = await bucket.remove(keys);
+      return error ? dbFail("raw discard", error) : { ok: true, discarded: keys.length, still_pending: await pending(keys) };
+    }
+    if (!given(input.source)) return { ok: false, error: "מאיפה הגיעו המספרים? (חובה)" };
     const city = given(input.city) ? String(input.city).trim().slice(0, 80) : "";
     const one = async (key: string): Promise<{ added: number; updated: number } | { error: string }> => {
-      const { data: blob, error: dlErr } = await bucket.download(key);
-      if (dlErr || !blob) return { error: "הרשימה כבר לא שמורה. אפשר לשלוח אותה שוב?" };
-      let stash: { rows?: Row[]; file?: string };
-      try { stash = JSON.parse(await blob.text()); } catch { return { error: "הרשימה פגומה. אפשר לשלוח אותה שוב?" }; }
-      const rows = (stash.rows ?? []).map((r) => (city && !r.city ? { ...r, city } : r));
+      const stash = await read(key);
+      if (!stash) return { error: "הרשימה כבר לא שמורה. אפשר לשלוח אותה שוב?" };
+      const rows = stash.rows.map((r) => (city && !r.city ? { ...r, city } : r));
       const { data, error } = await supabase.rpc("csm_raw_import", { p_rows: rows, p_source: String(input.source).slice(0, 200),
         p_file: stash.file || null, p_channel: "whatsapp", p_commit: true, p_staff_id: staff.id });
       if (error) return dbFail("raw import", error);
@@ -871,7 +885,8 @@ export async function runCsmTool(
     }
     if (!added && !updated) return { ok: false, error: errors[0] || "אין ברשימה מספרים חדשים או פרטים חסרים." };
     return { ok: true, lists: keys.length, added, updated, ...(errors.length ? { failed_lists: errors } : {}),
-      note: "added נכנסו למאגר, ול-updated מספרים שכבר היו בו הושלמו פרטים חסרים. אפשר לבטל את ההעלאה באזור ההטמעה (מאגר טלפונים ← העלאות אחרונות)." };
+      still_pending: await pending(keys),
+      note: "still_pending - רשימות אחרות שעוד מחכות: לומר לה ולשאול אם להכניס גם אותן. added נכנסו למאגר, ול-updated מספרים שכבר היו בו הושלמו פרטים חסרים. אפשר לבטל את ההעלאה באזור ההטמעה (מאגר טלפונים ← העלאות אחרונות)." };
   }
 
   if (name === "csm_day_report") {
@@ -883,6 +898,7 @@ export async function runCsmTool(
     const noteTag = `${date.slice(8, 10)}.${date.slice(5, 7)}:`; // כך csm_raw_outcome והכרטיס פותחים הערה של יום
     const [calls, raw, sessions, notes, overview] = await Promise.all([
       supabase.from("csm_calls").select("title, agent_id, direction, call_status, voicemail, source, duration_sec, created_at, summary:analysis->>summary")
+        .eq("staff_id", staff.id).eq("source", "phone") // הקלטה שהועלתה היום היא לא שיחה מהיום
         .gte("created_at", fromIso).lt("created_at", toIso).order("created_at").limit(300),
       supabase.from("csm_raw_contacts").select("name, phone_e164, office, city, status, attempts, notes, next_action_at, updated_at", { count: "exact" })
         .or(`and(last_contact_at.gte.${fromIso},last_contact_at.lt.${toIso}),notes.ilike."*${noteTag}*"`)
@@ -912,7 +928,8 @@ export async function runCsmTool(
       raw_total: raw.count ?? rawRows.length, raw_by_status: tally(rawRows.map((r) => r.status)), raw: rawRows,
       sessions: ((sessions.data as Row[] | null) ?? []).map((x) => ({ agent: names.get(x.agent_id) ?? null, kind: x.kind, weekly_goal: x.weekly_goal })),
       agent_notes: ((notes.data as Row[] | null) ?? []).map((x) => ({ agent: names.get(x.agent_id) ?? null, text: String(x.body).slice(0, 300) })),
-      note: "calls הן שיחות מהמספר הווירטואלי בלבד; שיחה מהנייד הפרטי מופיעה רק אם סומנה במאגר (raw). הסטטוס ב-raw הוא הנוכחי, לא בהכרח של אותו יום. " +
+      note: "calls הן שיחות מהמספר הווירטואלי בלבד; שיחה מהנייד הפרטי מופיעה רק אם סומנה במאגר (raw). הסטטוס ב-raw הוא הנוכחי, והמאגר משותף לכל הצוות. " +
+        (date === ilDate(Date.now()) ? "" : "**יום שעבר יכול להיות חלקי:** מי שעודכן/ה שוב מאז בלי הערה מאותו יום לא מופיע/ה ב-raw. לומר לה את זה. ") +
         "הודעת וואטסאפ מוגבלת ל-4,000 תווים: קודם המספרים, אחר כך השמות לפי קבוצות, ואם ארוך - להציע את השאר.",
     };
   }
