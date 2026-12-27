@@ -15147,6 +15147,14 @@ function photoAiStamp(canvas, text){
   ctx.restore();
 }
 
+/* מדידה בלבד (photo_editor_events, docs/photo-editor.md): כמה סוכנים פותחים את העורך,
+   כמה לוחצים על פעולת AI ומאיפה. לא מעכבת ולא מציגה שגיאה; עד שהמיגרציה רצה
+   הקריאה נכשלת בשקט. */
+function photoEditorLog(event, source){
+  if (!currentAgent) return;
+  sb.rpc('photo_editor_log', { p_event: event, p_source: source }).then(()=>{}, ()=>{});
+}
+
 function photoAiError(message){
   const err = new Error(message);
   err.userMessage = message;
@@ -15169,6 +15177,7 @@ function photoAiHooks(slot){
       waiting: k.waiting,
       note: `לפני ההוספה בדקו שהחדר נשאר זהה: ${k.check}. התמונה תתווסף לגלריה ליד המקורית, עם הכיתוב "${k.stamp}".`,
       blocked,
+      clicked: (from)=> photoEditorLog('ai_' + k.kind, from),
       run: async (blob)=>{
         const image = String(await readAsDataUrl(blob)).split(',')[1] || '';
         const { ok, data } = await edgeCall(url,
@@ -15204,7 +15213,8 @@ function photoAiHooks(slot){
   });
 }
 
-async function openPhotoEdit(index){
+// aiKind: 'declutter' / 'tidy' מתפריט ⋮ - העורך נפתח והפעולה רצה מיד
+async function openPhotoEdit(index, aiKind){
   const slot = imageSlots[index];
   if (!slot) return;
   if (!(await photoEditorReady())){ showToast('עורך התמונות לא נטען. נסו שוב בעוד רגע'); return; }
@@ -15219,7 +15229,10 @@ async function openPhotoEdit(index){
     if (typeof PhotoEditor === 'undefined') return;
     // קובץ מקור באחסון = התמונה כבר שופרה או נערכה
     const enhanced = photoEnhOn(slot) || !!slot.autoDone || !!fetchedOrig;
-    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL, ai: photoAiHooks(slot) });
+    const startAi = PHOTO_AI_KINDS.findIndex(k => k.kind === aiKind);
+    photoEditorLog('open', aiKind ? 'menu' : 'editor');
+    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL,
+      ai: photoAiHooks(slot), startAi: startAi === -1 ? null : startAi });
     // לפי הסלוט ולא לפי המיקום: ניקוי ריהוט מוסיף תמונה ליד, והסדר יכול לזוז
     index = imageSlots.indexOf(slot);
     if (!out || index === -1) return;
@@ -15329,8 +15342,10 @@ function openImageMenu(btn, index){
   const slot = imageSlots[index];
   const saved = !!(slot && slot.url);
   const canToggle = !!(slot && slot.enhBlob);
+  const elite = currentAgent?.tier === 'premium';
   menu.innerHTML = `
     <button type="button" data-act="edit">עריכה</button>
+    ${PHOTO_AI_KINDS.map(k => `<button type="button" data-act="ai" data-kind="${k.kind}">${k.label}${elite ? '' : ' <small>Elite</small>'}</button>`).join('')}
     ${canToggle ? `<button type="button" data-act="enh">${photoEnhOn(slot) ? 'ביטול השיפור האוטומטי' : 'החזרת השיפור האוטומטי'}</button>` : ''}
     <button type="button" data-act="main">הפיכה לראשית</button>
     <button type="button" data-act="move" ${saved ? '' : 'disabled'}>העברה לנכס אחר</button>
@@ -15342,9 +15357,11 @@ function openImageMenu(btn, index){
   document.body.appendChild(menu);
   imageMenu = { el: menu, btn, at: Date.now() };
   menu.addEventListener('click', (ev) => {
-    const act = ev.target.dataset && ev.target.dataset.act;
+    const item = ev.target.closest ? ev.target.closest('[data-act]') : null;
+    const act = item && item.dataset.act;
     closeImageMenu();
     if (act === 'main') makeImageMain(index);
+    else if (act === 'ai') openPhotoEdit(index, item.dataset.kind);
     else if (act === 'edit') openPhotoEdit(index);
     else if (act === 'enh') togglePhotoEnhance(index);
     else if (act === 'del') removeImage(index);
