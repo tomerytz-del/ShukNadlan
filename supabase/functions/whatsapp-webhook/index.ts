@@ -54,6 +54,7 @@ import { loadRecentPushesNote, loadReplyPrefix, rememberReplyTo } from "./reply-
 import {
   type AgentRow,
   type ConversationState,
+  destinationReminder,
   loadProfile,
   type OutboxItem,
   profileGaps,
@@ -2121,11 +2122,18 @@ async function attachPendingImages(
   const added = urls.length === 1 ? "נוספה תמונה אחת" : `נוספו ${urls.length} תמונות`;
   const text = `📸 ${added} ל"${property.title}" (${total} בסך הכול).`;
   await reply(from, text, agentId);
+  // טיוטה שעוד לא נבחר לה יעד: השאלה חוזרת גם כשהתמונות צורפו בלי המודל
+  const ask = await destinationReminder(supabase, agentId, property.id).catch((err) => {
+    console.error("destination reminder failed", err);
+    return [];
+  });
+  if (ask.length) await sendOutbox(from, ask, agentId);
   // המיקום ברשימה, כדי ש"תמחקי את מה שנוסף" יגיע ל-manage_images בלי ניחוש
   const from1 = Number(total) - urls.length + 1;
   rememberPhotoAction(conv,
     `${text} (נכס ${property.id}, תמונות ${from1}-${total}. ` +
-      "צורפו אוטומטית, בלי שהסוכן/ת אישר/ה. להסרה: manage_images עם remove ומספרים אלה.)");
+      "צורפו אוטומטית, בלי שהסוכן/ת אישר/ה. להסרה: manage_images עם remove ומספרים אלה.)" +
+      (ask.length ? " הנכס עוד לא מפורסם, ויצאה שוב ההודעה שבה בוחרים לאן לפרסם." : ""));
   conv.last_property_id = property.id;
   return true;
 }

@@ -50,6 +50,7 @@ import {
   DEST_LIST_SECTION,
   SOCIAL_QUEUE_ROWS_PER_PROPERTY,
   destinationMenuGuidance,
+  asksDestination,
   destinationOpenFor,
   publishDestinationButtons,
   publishDestinationList,
@@ -373,6 +374,9 @@ check("כפתורי יעד: ברירת המחדל ראשונה ומסומנת", 
   && destButtons.map((b) => parsePublishDestination(b.id)?.code).join(",") === "ab,a,m"
   && destButtons[0].title.startsWith("✅ ")
   && destButtons.every((b) => utf16(b.title) <= 20));
+check("אותה שאלה פעמיים באותו תור מזוהה", asksDestination(destButtons.map((b) => b.id), propertyUuid)
+  && !asksDestination(destButtons.map((b) => b.id), "00000000-0000-4000-8000-000000000000")
+  && !asksDestination([], propertyUuid));
 check("שאלת יעד רק לטיוטה", destinationOpenFor("unpublished", null) && destinationOpenFor("draft", null)
   && !destinationOpenFor("unpublished", "negotiation") && !destinationOpenFor("active", null)
   && !destinationOpenFor("sold", null));
@@ -381,7 +385,7 @@ const linkTool = agentSrc.slice(agentSrc.indexOf("async function toolPropertyLin
 check("property_link עוצר נכס שאינו באוויר לפני שנבנה קישור",
   linkTool.indexOf("unpublishedLinkStop(ctx, p)") > 0
   && linkTool.indexOf("unpublishedLinkStop(ctx, p)") < linkTool.indexOf("propertyLink(String(p.id))"));
-check("עדכון, תמונות וסרטון שואלים שוב", agentSrc.split("...await remindDestination(ctx, existing").length === 4);
+check("עדכון, תמונות וסרטון שואלים שוב", agentSrc.split("...await remindDestination(ctx, existing").length === 5);
 const siteSocial = destRows.find((row) => row.title === "אתר + רשתות");
 const saveOnly = destRows.find((row) => row.title === "רק לשמור במאגר");
 check("שתי שורות של אותה בקשה", !!siteSocial && !!saveOnly
