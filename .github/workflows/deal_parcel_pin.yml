@@ -1,0 +1,40 @@
+name: פין לעסקאות לפי חלקה
+
+# עסקה רשמית מקבלת בקליטה פין ממרכז החלקה, חוץ מחלקה גדולה, חלקת פרויקט,
+# גוש שגוי וכתובת בעפולה. docs/parcels-open.md
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/20280622090000_deal_pin_from_parcel.sql"
+      - "scripts/deal_parcel_pin_test.py"
+      - ".github/workflows/deal_parcel_pin.yml"
+  push:
+    branches: [main]
+    paths:
+      - "supabase/migrations/20280622090000_deal_pin_from_parcel.sql"
+      - "scripts/deal_parcel_pin_test.py"
+      - ".github/workflows/deal_parcel_pin.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Postgres מקומי
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql
+          cluster="$(sudo pg_lsclusters --no-header | awk 'NR==1 {print $1, $2}')"
+          sudo pg_ctlcluster $cluster start || true
+          sudo -u postgres createuser --superuser "$USER" || true
+
+      - name: מה מקבל פין ומה לא
+        run: python3 scripts/deal_parcel_pin_test.py
