@@ -103,6 +103,9 @@ const DATE_LIKE = /\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b/g;
 const strangeNumber = (s: string): string | null =>
   (s.replace(DATE_LIKE, " ").match(/\+?\d[\d\s\-.()/]{7,}\d/g) ?? []).find((x) => x.replace(/\D/g, "").length >= 9) ?? null;
 
+// שורה שהיא בקשה או מקור ("תוסיפי למאגר מקבוצת...") ולא שם של איש קשר
+const REQUEST_LINE = /תוסיפי|תכניסי|תעלי|להוסיף|להכניס|להעלות|למאגר|במאגר|רשימה|מקבוצת|בבקשה|תבדקי|תסדרי/;
+
 /** מה שנשאר בתא אחרי הטלפון: בלי מספר שורה, תבליט או מקף תלוי. תא של ספרות בלבד אינו שם */
 const cellText = (c: string) => {
   const t = c.replace(/^[\s\-\u2013\u2014:•*|]+|[\s\-\u2013\u2014:•*|]+$/g, "").replace(/^\d{1,4}[.)]\s*/, "").trim();
@@ -128,7 +131,7 @@ export function rowsFromText(text: string): RawRow[] {
   // כרטיס בשתי שורות: הכיוון (שם מעל המספר או מתחתיו) נקבע פעם אחת לכל הרשימה, אחרת כל שם זז למספר השכן
   const nameAt = (i: number, step: number) => {
     const q = parsed[i + step];
-    return q && !q.phones.length && q.parts.length === 1 && q.parts[0].length <= 60 ? q.parts : null;
+    return q && !q.phones.length && q.parts.length === 1 && q.parts[0].length <= 60 && !REQUEST_LINE.test(q.parts[0]) ? q.parts : null;
   };
   const above = bare.filter((i) => nameAt(i, -1)).length, below = bare.filter((i) => nameAt(i, 1)).length;
   // שוויון עם שורה בשני הקצוות (הקדמה לפני הרשימה) אינו ניתן להכרעה: עדיף בלי שמות מאשר שם של מישהו אחר
@@ -146,9 +149,9 @@ export function rowsFromText(text: string): RawRow[] {
   }).slice(0, 5000);
 }
 
-const OUTCOME_WORDS = /לא ענ|ענה|ענתה|אין מענה|תפוס|עסוק|לחזור|יחזור|תחזור|לא רלוונטי|שגוי|מעוניינ|מעוניין|מתעניין|מתעניינת|לא לפנות|ביקש|הודעה|דיברתי|לא זמינ/;
+const OUTCOME_WORDS = /לא ענ|ניתק|ענה|ענתה|אין מענה|תפוס|עסוק|לחזור|יחזור|תחזור|לא רלוונטי|שגוי|מעוניינ|מעוניין|מתעניין|מתעניינת|לא לפנות|ביקש|הודעה|דיברתי|לא זמינ/;
 // בקשה על המספרים שאינה "להכניס" או "לבדוק מי קיים" - שייכת למודל
-const OTHER_REQUEST = /תזכור|תזכיר|תסמני|לסמן|סמני|תעדכני|לעדכן|תשלחי|לשלוח|תמחקי|למחוק|תתקשרי|לא לפנות/;
+const OTHER_REQUEST = /תזכור|תזכיר|תסמני|לסמן|סמני|(?:תעדכני|לעדכן)(?!.*מאגר)|תשלחי|לשלוח|תמחקי|למחוק|תתקשרי|לא לפנות/;
 
 /**
  * האם ההודעה היא **רשימה להעלאה** ולא דיווח או בקשה אחרת. רשימה כזו לא עוברת במודל (53 מספרים = 53
@@ -160,7 +163,8 @@ export function isPhoneList(text: string, rows: RawRow[] = rowsFromText(text)): 
   const withPhone = linesOf(text).filter((l) => l.match(PHONE_IN_LINE));
   const contact = withPhone.filter((l) => l.match(PHONE_IN_LINE)!.length <= 2 && l.replace(PHONE_IN_LINE, "").trim().length <= 80);
   if (contact.length < withPhone.length * 0.7 || contact.length < 3) return false;
-  const names = rows.map((r) => r.name).filter(Boolean);
+  // משפט (שלוש מילים ומעלה) שחוזר ליד המספרים; שם משרד שחוזר ("רימקס") הוא רשימה
+  const names = rows.map((r) => r.name).filter((n) => n && n.split(/\s+/).length >= 3);
   if (names.length >= 5 && new Set(names).size < names.length / 2) return false;
   return withPhone.filter((l) => OUTCOME_WORDS.test(l)).length <= withPhone.length / 3;
 }
@@ -170,7 +174,9 @@ export function rowsFromVcard(text: string): RawRow[] {
   const unqp = (v: string) => {
     try { return decodeURIComponent(v.replace(/%/g, "%25").replace(/=([0-9A-F]{2})/gi, "%$1")); } catch { return v; }
   };
-  return String(text || "").replace(/=\r?\n/g, "").replace(/\r?\n[ \t]/g, "").split(/END:VCARD/i).flatMap((card) => {
+  return String(text || "").replace(/\r?\n[ \t]/g, "")
+    // שבירת שורה של quoted-printable, רק בשדה כזה: גם תמונה ב-base64 נגמרת ב-"="
+    .replace(/^[^:\r\n]*QUOTED-PRINTABLE[^:\r\n]*:(?:.*=\r?\n)*.*$/gim, (m) => m.replace(/=\r?\n/g, "")).split(/END:VCARD/i).flatMap((card) => {
     const field = (key: string) => [...card.matchAll(new RegExp(`^(?:[\\w-]+\\.)?${key}((?:;[^:\\r\\n]*)?):(.*)$`, "gim"))]
       .map((m) => cleanLine(/QUOTED-PRINTABLE/i.test(m[1]) ? unqp(m[2]) : m[2]).replace(/\\([,;])/g, "$1").trim()).filter(Boolean);
     const name = field("FN")[0], office = field("ORG")[0]?.replace(/;+/g, " ").trim();

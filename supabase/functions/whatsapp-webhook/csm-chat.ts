@@ -207,6 +207,7 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
 
   let finalText = "";
   let ranTools = false;
+  let acted = false;
   let nudged = false;
   let cached: Anthropic.ToolResultBlockParam | null = null;
   for (let i = 0; i <= MAX_TOOL_ITERATIONS; i++) {
@@ -233,9 +234,9 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
     }
     if (!uses.length || response.stop_reason !== "tool_use") {
       finalText = text;
-      // הבטחה במקום ביצוע: הזדמנות אחת לתקן, ואחריה תשובה כנה מהקוד. אחרי שכלי רץ לא נבדק:
-      // תשובת מנטור, טיוטה לסוכן/ת וניתוח שבאמת התחיל ברקע מכילים את המילים האלה כדין
-      if (ranTools || !isEmptyPromise(text)) break;
+      // הבטחה במקום ביצוע: הזדמנות אחת לתקן, ואחריה תשובה כנה מהקוד. אחרי כלי שביצע או
+      // ענה לא נבדק (תשובת מנטור, טיוטה, ניתוח שהתחיל ברקע); אחרי בדיקה בלבד של מה שמחכה - כן
+      if (acted || !isEmptyPromise(text)) break;
       if (nudged || closing) {
         finalText = "לא ביצעתי את זה, ושום דבר לא רץ ברקע. אפשר לנסח את הבקשה אחרת, או לעשות אותה באזור ההטמעה: https://shuknadlan.co.il/csm";
         break;
@@ -265,6 +266,7 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
       }
       try {
         ranTools = true;
+        if ((use.input as Record<string, unknown> | null)?.list_pending !== true) acted = true;
         result = await runCsmTool(supabase, staff, use.name, (use.input ?? {}) as Record<string, unknown>, askMentor, busyCheck, sendToAgent, extras);
       } catch (err) {
         console.error(`csm tool ${use.name} threw`, err);

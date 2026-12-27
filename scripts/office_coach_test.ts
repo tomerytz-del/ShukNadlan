@@ -663,7 +663,9 @@ for (const kind of ["agent", "team", "office"] as const) {
     const below = rowsFromText("050-1112233\nאבי\n050-2223344\nבני\n050-3334455\nגדי\n050-4445566\nדן\n050-5556677\nהדס");
     check("מאגר טלפונים: שם מתחת למספר לא זז למספר השכן", below.map((r) => r.name).join() === "אבי,בני,גדי,דן,הדס", below);
     check("מאגר טלפונים: שורת הקדמה לפני שמות שמתחת למספר - בלי שמות, ולא שם של אחר",
-      rowsFromText("הרשימה מהכנס\n050-1112233\nאבי\n050-2223344\nבני\n050-3334455\nגדי").every((r) => r.name === undefined));
+      rowsFromText("כנס טבריה\n050-1112233\nאבי\n050-2223344\nבני\n050-3334455\nגדי").every((r) => r.name === undefined));
+    check("מאגר טלפונים: בקשה בסוף רשימה לא הופכת לשם ולא מבלבלת את הכיוון",
+      rowsFromText("אבי\n050-1112233\nדנה\n050-2223344\nרון\n050-3334455\nתוסיפי למאגר מקבוצת טבריה").map((r) => r.name).join() === "אבי,דנה,רון");
     const five = ["050-1112233", "050-2223344", "050-3334455", "050-4445566", "050-5556677"];
     check("מאגר טלפונים: בקשה אחרת או משפט שחוזר ליד המספרים עוברים למודל",
       !isPhoneList("תוסיפי לכל אלה תזכורת להתקשר מחר: " + five.join(", ")) && !isPhoneList("תסמני שאלה לא רלוונטיים:\n" + five.join("\n"))
@@ -671,6 +673,10 @@ for (const kind of ["agent", "team", "office"] as const) {
     check("מאגר טלפונים: מקף ארוך בתוך מספר, תווית לפניו ומספר זר - לא נעלמים; תאריך אינו מספר",
       rowsFromText("050\u20131234567, דנה")[0]?.phone === "050-1234567" && rowsFromScan({ contacts: [{ phone: "טל: 050-1234567" }, { phone: "050\u20131234567" }] }).length === 2
         && rowsFromText("John +1 212 555 0100").length === 1 && rowsFromText("נפגשנו ב-16.12.2026 10:30").length === 0);
+    check("מאגר טלפונים: שם משרד שחוזר ו'לעדכן במאגר' הם רשימה",
+      isPhoneList(five.map((p) => p + ", רימקס").join("\n")) && isPhoneList("לעדכן במאגר:\n" + five.join("\n")) && !isPhoneList("לעדכן שלא ענו:\n" + five.join("\n")));
+    const photo = rowsFromVcard("BEGIN:VCARD\r\nFN:דנה\r\nPHOTO;ENCODING=b:AAAA=\r\nTEL:050-1112233\r\nEND:VCARD\r\nBEGIN:VCARD\r\nFN;ENCODING=QUOTED-PRINTABLE:=D7=A8=D7=\r\n=95=D7=9F\r\nTEL:050-2223344\r\nEND:VCARD");
+    check("מאגר טלפונים: vcf עם תמונה ועם שם שנשבר לשתי שורות", photo.map((r) => `${r.name} ${r.phone}`).join() === "דנה 050-1112233,רון 050-2223344", photo);
     const vc = rowsFromVcard("BEGIN:VCARD\nVERSION:3.0\nFN:דנה כץ\nORG:הצפון;\nitem1.TEL;TYPE=CELL:+972501234567\nEND:VCARD\nBEGIN:VCARD\nFN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:=D7=A8=D7=95=D7=9F\nTEL:050-2223344\nTEL:04-6551234\nEND:VCARD");
     check("מאגר טלפונים: כרטיסי אנשי קשר (vcf)", vc.length === 3 && vc[0].name === "דנה כץ" && vc[0].office === "הצפון" && vc[1].name === "רון" && vc[2].phone === "04-6551234", vc);
     check("מאגר טלפונים: מספר לא תקין לא נעלם - הוא נכנס לדוח", rowsFromText("משה, 05012345678901")[0]?.phone === "05012345678901");

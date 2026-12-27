@@ -840,8 +840,10 @@ export async function runCsmTool(
       try { const s = JSON.parse(await blob.text()); return { rows: s.rows ?? [], file: s.file }; } catch { return null; }
     };
     // מה שמחכה נקרא מהדלי ולא מההיסטוריה: צילומים שהגיעו באותה שנייה יכולים לדרוס זה את זה בהיסטוריה
+    // null = לא הצלחתי לבדוק, ולא "אין רשימות"
     const pending = async (skip: string[] = []) => {
-      const { data: files } = await bucket.list(dir, { limit: 100 });
+      const { data: files, error } = await bucket.list(dir, { limit: 100 });
+      if (error) { console.error("csm raw pending failed", error.message); return null; }
       const keys = (files || []).filter((f) => Date.now() - stashTime(f.name) < PENDING_LISTS_MS).map((f) => `${dir}/${f.name}`)
         .filter((k) => !skip.includes(k)).sort();
       return await Promise.all(keys.map(async (k) => {
@@ -850,7 +852,10 @@ export async function runCsmTool(
           count: s?.rows.length ?? 0, first: (s?.rows ?? []).slice(0, 4).map((r) => r.name || r.phone) };
       }));
     };
-    if (input.list_pending === true) return { ok: true, pending: await pending() };
+    if (input.list_pending === true) {
+      const list = await pending();
+      return list ? { ok: true, pending: list } : { ok: false, error: "לא הצלחתי לבדוק אילו רשימות מחכות. לנסות שוב בעוד רגע." };
+    }
     const keys = [...new Set([...(Array.isArray(input.import_keys) ? input.import_keys : []), input.import_key].filter(given).map(String))];
     if (!keys.length || keys.some((k) => !k.startsWith(dir + "/"))) {
       return { ok: false, error: "לא מצאתי את הרשימה. list_pending מראה מה מחכה; אם אין - לשלוח אותה שוב." };
@@ -886,7 +891,7 @@ export async function runCsmTool(
     if (!added && !updated) return { ok: false, error: errors[0] || "אין ברשימה מספרים חדשים או פרטים חסרים." };
     return { ok: true, lists: keys.length, added, updated, ...(errors.length ? { failed_lists: errors } : {}),
       still_pending: await pending(keys),
-      note: "still_pending - רשימות אחרות שעוד מחכות: לומר לה ולשאול אם להכניס גם אותן. added נכנסו למאגר, ול-updated מספרים שכבר היו בו הושלמו פרטים חסרים. אפשר לבטל את ההעלאה באזור ההטמעה (מאגר טלפונים ← העלאות אחרונות)." };
+      note: "still_pending (null = לא נבדק) - רשימות אחרות שעוד מחכות: לומר לה ולשאול אם להכניס גם אותן. added נכנסו למאגר, ול-updated מספרים שכבר היו בו הושלמו פרטים חסרים. אפשר לבטל את ההעלאה באזור ההטמעה (מאגר טלפונים ← העלאות אחרונות)." };
   }
 
   if (name === "csm_day_report") {
