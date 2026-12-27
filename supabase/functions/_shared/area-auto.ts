@@ -6,7 +6,7 @@
 // בוחרת בעצמה, והסוכן/ת רק מתקן/ת.
 //
 // הקובץ הזה הוא הליבה, בלי Deno ובלי רשת: מפענח האריח, המיון לקטגוריות וכלל
-// הבחירה. כך הוא נבדק ב-node (scripts/area_auto_test.mjs), והפונקציה
+// הבחירה. כך הוא נבדק ב-node (scripts/area_auto_test.ts), והפונקציה
 // property-area-auto רק מביאה את הנתונים ושומרת.
 //
 // שלושה דברים שחייבים להישאר זהים ל-assets/area3d.js, כי הסוכן/ת פותח/ת את
@@ -14,6 +14,7 @@
 //   * osmCat - אותו מיפוי משכבת ה-poi של OpenMapTiles, חוץ מבתי תפילה (למטה).
 //   * walkMin - קו אווירי כפול 1.3, ב-80 מ' לדקה.
 //   * cityVariants - הכתיבים של שם היישוב במאגר משרד החינוך.
+// scripts/area_auto_test.ts משווה את שלושתם מול הקובץ של הדפדפן, כי הערה אינה ערובה.
 // ============================================================================
 
 export type Poi = { k: string; n: string; lat: number; lng: number; src: "osm" | "moe" };
@@ -173,7 +174,10 @@ export function osmCat(c: string, s: string): string | null {
 
 /** השם כפי ש-property_area_save שומרת אותו: בלי תגיות, בלי תווי בקרה, מקף רגיל, עד 40 תווים. */
 export function cleanName(n: unknown): string {
-  return String(n ?? "").replace(/[<>\u0000-\u001f]/g, "").replace(/[\u2013\u2014]/g, "-").trim().slice(0, 40).trim();
+  // גם \u007f-\u009f: ב-[[:cntrl:]] של המסד הם תווי בקרה, ושם שכולו כאלה היה מגיע לשם ריק ונדחה.
+  const s = String(n ?? "").replace(/[<>\u0000-\u001f\u007f-\u009f]/g, "").replace(/[\u2013\u2014]/g, "-").trim();
+  // לפי תווים ולא לפי יחידות קוד: חיתוך באמצע זוג תחליפי משאיר חצי תו, ו-jsonb דוחה אותו.
+  return Array.from(s).slice(0, 40).join("").trim();
 }
 
 /** נקודות האריח כמועמדים: רק מה שיש לו שם וקטגוריה. */
@@ -185,11 +189,14 @@ export function osmCandidates(
     for (const p of t.pois) {
       const c = String(p.props["class"] ?? ""), s = String(p.props["subclass"] ?? "");
       const k = osmCat(c, s);
-      let n = cleanName(p.props["name:he"] ?? p.props["name"]);
+      let n = cleanName(p.props["name:he"] || p.props["name"]);
       if (!k || !n) continue;
       if (c === "railway" && n.indexOf("רכבת") < 0) n = cleanName("תחנת רכבת " + n.replace(/\s*\(.*\)\s*$/, ""));
       const ll = tileToLngLat(t.tx, t.ty, p.px, p.py, p.ext);
-      out.push({ k, n, lat: ll[1], lng: ll[0], src: "osm", d: metersBetween(lat, lng, ll[1], ll[0]) });
+      // ב-OpenMapTiles המחלקה school כוללת גם גנים (subclass = kindergarten)
+      const school = c === "college" || (c === "school" && s !== "kindergarten");
+      out.push({ k, n, lat: ll[1], lng: ll[0], src: "osm", d: metersBetween(lat, lng, ll[1], ll[0]),
+        ...(k === "edu" && school ? { school: true } : {}) });
     }
   }
   return out;
@@ -199,6 +206,8 @@ export function osmCandidates(
 export function cityVariants(city: string): string[] {
   const c = String(city || "").trim(), out = [c];
   const add = (v: string) => { if (out.indexOf(v) < 0) out.push(v); };
+  // במאגר העיר רשומה רק כ"תל אביב - יפו", ובכתובות שלנו לרוב "תל אביב"
+  if (/^תל[ -]אביב$/.test(c)) add("תל אביב - יפו");
   out.slice().forEach((v) => { add(v.replace(/קריית/g, "קרית")); add(v.replace(/קרית(?!ת)/g, "קריית")); });
   out.slice().forEach((v) => {
     const b = v.replace(/\s*-\s*/g, "-");
@@ -213,21 +222,30 @@ export function cityVariants(city: string): string[] {
 
 export type MoeRecord = { SHEM_MOSAD?: unknown; TEUR_TAT_SUG_MISGERET?: unknown; X?: unknown; Y?: unknown };
 
-/** רשומות משרד החינוך כמועמדים. ההמרה מ-ITM מגיעה מבחוץ (proj4 ב-Deno), כדי שהקובץ ירוץ גם ב-node. */
-export function moeCandidates(
-  records: MoeRecord[], lat: number, lng: number, itmToWgs84: (x: number, y: number) => [number, number],
-): Candidate[] {
-  const out: Candidate[] = [];
+export type MoePlace = { n: string; lat: number; lng: number; school: boolean };
+
+/**
+ * רשומות משרד החינוך של עיר, מומרות פעם אחת: רק גנים ובתי ספר עם קואורדינטות. ההמרה מ-ITM
+ * מגיעה מבחוץ (proj4 ב-Deno), כדי שהקובץ ירוץ גם ב-node. הפונקציה שומרת את התוצאה לכל
+ * הנכסים של אותה עיר בריצה, ולכן ההמרה אינה חוזרת לכל נכס.
+ */
+export function moePlaces(records: MoeRecord[], itmToWgs84: (x: number, y: number) => [number, number]): MoePlace[] {
+  const out: MoePlace[] = [];
   for (const r of records) {
     const x = Number(r.X), y = Number(r.Y), kind = String(r.TEUR_TAT_SUG_MISGERET ?? "");
     const n = cleanName(r.SHEM_MOSAD);
     if (!x || !y || !n || !/גן ילדים|בית ספר/.test(kind)) continue;
     const ll = itmToWgs84(x, y);
     if (!Number.isFinite(ll[0]) || !Number.isFinite(ll[1])) continue;
-    out.push({ k: "edu", n, lat: ll[1], lng: ll[0], src: "moe", school: /בית ספר/.test(kind),
-      d: metersBetween(lat, lng, ll[1], ll[0]) });
+    out.push({ n, lat: ll[1], lng: ll[0], school: /בית ספר/.test(kind) });
   }
   return out;
+}
+
+/** המוסדות כמועמדים לנכס אחד: עם המרחק ממנו. */
+export function moeCandidates(places: MoePlace[], lat: number, lng: number): Candidate[] {
+  return places.map((m) => ({ k: "edu", n: m.n, lat: m.lat, lng: m.lng, src: "moe" as const, school: m.school,
+    d: metersBetween(lat, lng, m.lat, m.lng) }));
 }
 
 // ---------------------------------------------------------------------------

@@ -3,8 +3,8 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { authorizeInternalCaller } from "../_shared/cron-auth.ts";
 import { itmToWgs84 } from "../_shared/geocode/itm.ts";
 import {
-  cityVariants, type MoeRecord, moeCandidates, osmCandidates, pickPois, readTilePois, TILE_Z, type TilePoi,
-  tilesAround,
+  cityVariants, moeCandidates, type MoePlace, moePlaces, type MoeRecord, osmCandidates, pickPois, readTilePois, TILE_Z,
+  type TilePoi, tilesAround,
 } from "../_shared/area-auto.ts";
 
 // ============================================================================
@@ -19,7 +19,8 @@ import {
 //
 // **מקור שנפל אינו "אין נקודות".** אריח או מאגר שלא נטענו משאירים את הנכס
 // בתור לריצה הבאה. שמירה של רשימה חלקית הייתה מפרסמת נכס בלי בתי הספר שלו,
-// והוא לא היה חוזר לתור (הנכס כבר "טופל").
+// והוא לא היה חוזר לתור (הנכס כבר "טופל"). הניסיון שנכשל נרשם (property_area_auto_failed),
+// והתור חוזר לנכס רק אחרי שלוש שעות: נכס שנכשל תמיד לא חוסם את מי שמאחוריו.
 //
 // אימות: _shared/cron-auth.ts. verify_jwt = false ב-config.toml.
 // ============================================================================
@@ -36,13 +37,16 @@ const BATCH = 60;
 /** תקרת זמן לריצה: ה-cron מחכה 150 שניות, והריצה הבאה ממשיכה מאיפה שנעצרנו. */
 const BUDGET_MS = 110_000;
 const FETCH_TIMEOUT_MS = 15_000;
+const MOE_PAGE = 1500;
+/** data.gov.il עונה 403 לקורא שאינו דפדפן בלי User-Agent (street-registry-sync/gov.ts, docs/street-registry.md). */
+const GOV_HEADERS = { "User-Agent": "datagov-external-client" };
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-async function fetchOk(url: string): Promise<Response> {
-  const r = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+async function fetchOk(url: string, headers?: Record<string, string>): Promise<Response> {
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!r.ok) throw new Error(`http_${r.status}`);
   return r;
 }
@@ -76,16 +80,23 @@ Deno.serve(async (req) => {
     }
     return tileCache.get(key)!;
   };
-  const moeCache = new Map<string, Promise<MoeRecord[]>>();
-  const moe = (city: string) => {
-    if (!moeCache.has(city)) {
-      const u = `${MOE_URL}?resource_id=${MOE_RESOURCE}&limit=1500&fields=SHEM_MOSAD,TEUR_TAT_SUG_MISGERET,X,Y&filters=` +
-        encodeURIComponent(JSON.stringify({ ISV_SHEM_ISHUV: cityVariants(city), TEUR_STATUS: "פעיל" }));
-      moeCache.set(city, fetchOk(u).then((r) => r.json()).then((j) => {
-        if (!j?.success || !Array.isArray(j?.result?.records)) throw new Error("moe");
-        return j.result.records as MoeRecord[];
-      }));
+  // כל הדפים של העיר: בירושלים יש כ-4,000 מוסדות פעילים, ודף אחד היה מחזיר 1,500 שרירותיים
+  // בלי שום סימן - ורשימה שנבחרה מהם מתפרסמת ואינה מחושבת שוב.
+  const moeCity = async (city: string): Promise<MoePlace[]> => {
+    const base = `${MOE_URL}?resource_id=${MOE_RESOURCE}&limit=${MOE_PAGE}&fields=SHEM_MOSAD,TEUR_TAT_SUG_MISGERET,X,Y&filters=` +
+      encodeURIComponent(JSON.stringify({ ISV_SHEM_ISHUV: cityVariants(city), TEUR_STATUS: "פעיל" }));
+    const all: MoeRecord[] = [];
+    for (let offset = 0; offset < 12_000; offset += MOE_PAGE) {
+      const j = await fetchOk(`${base}&offset=${offset}`, GOV_HEADERS).then((r) => r.json());
+      if (!j?.success || !Array.isArray(j?.result?.records)) throw new Error("moe");
+      all.push(...j.result.records as MoeRecord[]);
+      if (j.result.records.length < MOE_PAGE || all.length >= Number(j.result.total ?? 0)) return moePlaces(all, itmToWgs84);
     }
+    throw new Error("moe_too_many");
+  };
+  const moeCache = new Map<string, Promise<MoePlace[]>>();
+  const moe = (city: string) => {
+    if (!moeCache.has(city)) moeCache.set(city, moeCity(city));
     return moeCache.get(city)!;
   };
 
@@ -98,8 +109,8 @@ Deno.serve(async (req) => {
         tx, ty, pois: await tile(tx, ty),
       })));
       const city = String(row.city ?? "").trim();
-      const records = city ? await moe(city) : [];
-      const pois = pickPois(osmCandidates(tiles, lat, lng), moeCandidates(records, lat, lng, itmToWgs84));
+      const places = city ? await moe(city) : [];
+      const pois = pickPois(osmCandidates(tiles, lat, lng), moeCandidates(places, lat, lng));
       const { data, error } = await sb.rpc("property_area_auto_save", {
         p_property_id: row.property_id, p_pois: pois, p_lat: lat, p_lng: lng,
       });
@@ -114,6 +125,8 @@ Deno.serve(async (req) => {
       out.failed++;
       const msg = String((e as Error)?.message ?? e).slice(0, 120);
       if (out.errors.length < 5 && !out.errors.includes(msg)) out.errors.push(msg);
+      // רישום הניסיון. אם גם הוא נכשל, הנכס פשוט חוזר בריצה הבאה.
+      await sb.rpc("property_area_auto_failed", { p_property_id: row.property_id }).then(() => {}, () => {});
     }
   }
   if (out.failed) console.warn("property-area-auto: failures", JSON.stringify(out));

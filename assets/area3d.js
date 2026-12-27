@@ -416,6 +416,8 @@ async function suggestions(A,city){
 function cityVariants(city){
   var c=String(city||'').trim(),out=[c];
   function add(v){if(out.indexOf(v)<0)out.push(v)}
+  /* במאגר העיר רשומה רק כ"תל אביב - יפו", ובכתובות שלנו לרוב "תל אביב" */
+  if(/^תל[ -]אביב$/.test(c))add('תל אביב - יפו');
   out.slice().forEach(function(v){add(v.replace(/קריית/g,'קרית'));add(v.replace(/קרית(?!ת)/g,'קריית'))});
   out.slice().forEach(function(v){var b=v.replace(/\s*-\s*/g,'-');add(b);add(b.replace(/-/g,' '));add(b.replace(/-/g,' - '));add(v.replace(/ /g,'-'))});
   out.slice().forEach(function(v){add(v.replace(/[״"]/g,'"').replace(/[׳']/g,"'"));add(v.replace(/[״"]/g,'״').replace(/[׳']/g,'׳'))});
@@ -545,7 +547,8 @@ else if(EMBED&&parent!==window){$('a3Close').addEventListener('click',function()
 else $('a3Close').addEventListener('click',function(){
   if(history.length>1)return history.back();
   window.close();
-  setTimeout(function(){location.href=EDIT?'/crm?goto=accProperties&property='+encodeURIComponent(PID):'/property?id='+encodeURIComponent(PID)},200);
+  /* עם שינויים שלא נשמרו הדפדפן כבר שאל, ומי שבחר/ה להישאר נשאר/ת: בלי שאלה שנייה */
+  if(!isDirty)setTimeout(function(){location.href=EDIT?'/crm?goto=accProperties&property='+encodeURIComponent(PID):'/property?id='+encodeURIComponent(PID)},200);
 });
 main().catch(function(e){console.error(e);fail('ההדמיה לא נטענה. רעננו את הדף.')});
 window.a3SetT=function(t){introT=+t;need=true;frame()};

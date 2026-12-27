@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - "supabase/functions/_shared/area-auto.ts"
+      - "assets/area3d.js"
       - "scripts/area_auto_test.ts"
       - ".github/workflows/area_auto.yml"
   push:
     branches: [main]
     paths:
       - "supabase/functions/_shared/area-auto.ts"
+      - "assets/area3d.js"
       - "scripts/area_auto_test.ts"
       - ".github/workflows/area_auto.yml"
   workflow_dispatch:

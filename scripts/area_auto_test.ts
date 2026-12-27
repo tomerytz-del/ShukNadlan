@@ -1,9 +1,10 @@
 // בדיקת הליבה של הבחירה האוטומטית להדמיית הסביבה (supabase/functions/_shared/area-auto.ts).
 // הרצה: node --experimental-strip-types scripts/area_auto_test.ts
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
-  type Candidate, cityVariants, cleanName, MAX_POIS, moeCandidates, osmCandidates, osmCat, pickPois, readTilePois,
-  tilesAround, tileToLngLat, tileXY, walkMin,
+  type Candidate, cityVariants, cleanName, MAX_POIS, moeCandidates, moePlaces, osmCandidates, osmCat, pickPois,
+  readTilePois, tilesAround, tileToLngLat, tileXY, walkMin,
 } from "../supabase/functions/_shared/area-auto.ts";
 
 const LAT = 32.6107, LNG = 35.295;
@@ -66,18 +67,22 @@ assert.equal(osmCat("bus", "bus_stop"), null);
 // --- השם נשמר כמו ב-property_area_save ---
 assert.equal(cleanName("  <b>גן</b> — הדר\u0007 "), "bגן/b - הדר");
 assert.equal(cleanName("א".repeat(60)).length, 40);
+// חיתוך לפי תווים: חצי זוג תחליפי נדחה ב-jsonb, והנכס היה נכשל בכל ריצה
+assert.equal(cleanName("א".repeat(39) + "🌳🌳"), "א".repeat(39) + "🌳");
+assert.equal(cleanName("\u0085\u007f"), "", "תווי בקרה של המסד אינם שם");
+assert.ok(cityVariants("תל אביב").includes("תל אביב - יפו"));
 assert.ok(cityVariants("קרית שמונה").includes("קריית שמונה"));
 assert.ok(cityVariants("תל אביב - יפו").includes("תל אביב-יפו"));
 
 // --- משרד החינוך: רק גנים ובתי ספר עם קואורדינטות ---
 {
   const itm = (x: number, y: number): [number, number] => [LNG + (x - 1000) / 94000, LAT + (y - 1000) / 111320];
-  const got = moeCandidates([
+  const got = moeCandidates(moePlaces([
     { SHEM_MOSAD: "גן רימון", TEUR_TAT_SUG_MISGERET: "גן ילדים", X: 1000, Y: 1100 },
     { SHEM_MOSAD: "יסודי אלון", TEUR_TAT_SUG_MISGERET: "בית ספר יסודי", X: "1000", Y: "1200" },
     { SHEM_MOSAD: "מרכז הדרכה", TEUR_TAT_SUG_MISGERET: "מרכז", X: 1000, Y: 1000 },
     { SHEM_MOSAD: "בלי מיקום", TEUR_TAT_SUG_MISGERET: "גן ילדים", X: 0, Y: 0 },
-  ], LAT, LNG, itm);
+  ], itm), LAT, LNG);
   assert.deepEqual(got.map((c) => [c.n, !!c.school, Math.round(c.d)]), [["גן רימון", false, 100], ["יסודי אלון", true, 200]]);
 }
 
@@ -112,4 +117,46 @@ assert.ok(cityVariants("תל אביב - יפו").includes("תל אביב-יפו"
   assert.ok(cand[0].d < 5, "הנקודה חוזרת למקום שממנו קודדה");
 }
 
-console.log("✓ area-auto: הבחירה, הקטגוריות והמפענח");
+// --- בית ספר מהמפה מסומן, וגן מהמפה לא: "בית ספר אחד לפחות" חל גם בלי רשומה של המשרד ---
+{
+  const [fx, fy] = tileXY(LAT, LNG);
+  const tx = Math.floor(fx), ty = Math.floor(fy);
+  const poi = (cls: string, sub: string, name: string, dy: number) =>
+    ({ px: (fx - tx) * 4096, py: (fy - ty) * 4096 - dy, ext: 4096, props: { class: cls, subclass: sub, name } });
+  const cand = osmCandidates([{ tx, ty, pois: [poi("school", "kindergarten", "גן מהמפה", 100), poi("school", "school", "תיכון מהמפה", 900)] }], LAT, LNG);
+  assert.deepEqual(cand.map((c) => [c.n, !!c.school]), [["גן מהמפה", false], ["תיכון מהמפה", true]]);
+  const gardens = Array.from({ length: 12 }, (_, i) => at("edu", "גן " + i, 60 + i * 5, { src: "moe" }));
+  const far = { ...cand[1], d: 690, lat: LAT + 690 / 111320, lng: LNG };
+  assert.ok(pickPois([far], gardens).some((p) => p.n === "תיכון מהמפה"), "בית ספר מהמפה נכנס כחובה");
+}
+
+// --- אותן הגדרות בדפדפן ובשרת: הסוכן/ת פותח/ת את הרשימה בעורך ומצפה לראות את אותן נקודות ---
+{
+  const src = readFileSync(new URL("../assets/area3d.js", import.meta.url), "utf8");
+  const grab = (name: string) => {
+    const i = src.indexOf("function " + name + "(");
+    assert.ok(i >= 0, name + " לא נמצאה ב-assets/area3d.js");
+    let depth = 0, j = src.indexOf("{", i);
+    for (;; j++) { if (src[j] === "{") depth++; else if (src[j] === "}" && --depth === 0) break; }
+    return src.slice(i, j + 1);
+  };
+  const web = new Function(grab("osmCat") + grab("walkMin") + grab("cityVariants") + "return {osmCat,walkMin,cityVariants}")() as {
+    osmCat: (p: { c: string; s: string }) => string | null; walkMin: (d: number) => number; cityVariants: (c: string) => string[];
+  };
+  for (const d of [0, 1, 30, 61, 123, 677, 700, 715, 1200]) assert.equal(web.walkMin(d), walkMin(d), "walkMin " + d);
+  for (const c of ["עפולה", "קרית שמונה", "קריית גת", "תל אביב", "תל אביב - יפו", "מודיעין-מכבים-רעות", "נוף הגליל", 'פתח תקווה"']) {
+    assert.deepEqual(web.cityVariants(c), cityVariants(c), "cityVariants " + c);
+  }
+  const pairs = [["railway", "station"], ["railway", "halt"], ["railway", "tram_stop"], ["park", "park"], ["park", "garden"],
+    ["school", "school"], ["school", "kindergarten"], ["college", "college"], ["sports_centre", ""], ["swimming_pool", ""],
+    ["stadium", ""], ["library", ""], ["town_hall", "community_centre"], ["town_hall", "townhall"], ["grocery", "supermarket"],
+    ["grocery", "marketplace"], ["grocery", "convenience"], ["shop", "mall"], ["shop", "clothes"], ["hospital", ""],
+    ["pharmacy", ""], ["doctors", ""], ["bus", "bus_stop"], ["restaurant", ""]];
+  for (const [c, s] of pairs) assert.equal(web.osmCat({ c, s }), osmCat(c, s), `osmCat ${c}/${s}`);
+  // ההבדל המכוון היחיד: בבחירה אוטומטית בית תפילה נכנס רק כשהוא מסומן יהודי
+  assert.equal(web.osmCat({ c: "place_of_worship", s: "muslim" }), "worship");
+  assert.equal(osmCat("place_of_worship", "muslim"), null);
+  assert.equal(web.osmCat({ c: "place_of_worship", s: "jewish" }), osmCat("place_of_worship", "jewish"));
+}
+
+console.log("✓ area-auto: הבחירה, הקטגוריות, המפענח והתאמה לדפדפן");

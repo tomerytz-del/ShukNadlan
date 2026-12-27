@@ -19,12 +19,16 @@
 --      נבחרו לפי מרחק מהמיקום הישן. auto_lat / auto_lng זוכרות מאיפה חושב.
 --   3. נכס שלא נמצאה לו אף נקודה נשמר ריק ולא מפורסם, ונבדק שוב אחרי 30 יום
 --      (OSM מתעדכן). בלי השורה הוא היה חוזר לתור כל עשר דקות.
+--   4. ניסיון שנכשל (אריח או מאגר שלא נטענו) נרשם ב-auto_tried_at, והתור חוזר
+--      לנכס אחרי שלוש שעות. בלי זה נכס שנכשל תמיד היה נשאר בראש התור, מעיר את
+--      ה-cron 144 פעמים ביום, ושישים כאלה היו חוסמים את כל מי שמאחוריהם.
 -- ============================================================================
 
 alter table public.property_area add column if not exists auto     boolean not null default false;
 alter table public.property_area add column if not exists auto_at  timestamptz;
 alter table public.property_area add column if not exists auto_lat double precision;
 alter table public.property_area add column if not exists auto_lng double precision;
+alter table public.property_area add column if not exists auto_tried_at timestamptz;
 
 comment on column public.property_area.auto is
   'הרשימה נבחרה אוטומטית (property-area-auto) ועוד לא נערכה בידי סוכן/ת. property_area_save מכבה.';
@@ -200,13 +204,16 @@ as $$
     left join public.property_area a on a.property_id = p.id
    where p.status = 'active'
      and p.lat is not null and p.lng is not null
+     and (a.auto_tried_at is null or a.auto_tried_at < now() - interval '3 hours')
      and (a.property_id is null
           or (a.auto and (
                 a.auto_lat is null
                 or coalesce(public.geo_distance_meters(a.auto_lat, a.auto_lng, p.lat::double precision, p.lng::double precision), 1e9) > 50
                 or (jsonb_array_length(a.pois) = 0 and a.auto_at < now() - interval '30 days'))))
+     -- הבדיקה הזולה לפני היקרה: מיקום משוער אינו זכאי ממילא
+     and coalesce(p.location_precision, 'exact') = 'exact'
      and public.property_area_eligible(p.id)
-   order by a.auto_at nulls first, p.created_at desc
+   order by a.auto_tried_at nulls first, a.auto_at nulls first, p.created_at desc
    limit greatest(1, least(coalesce(p_limit, 60), 200));
 $$;
 
@@ -248,19 +255,44 @@ begin
   end if;
   v_out := public.property_area_clean_pois(v_lat, v_lng, p_pois);
   v_pub := jsonb_array_length(v_out) > 0;
-  insert into public.property_area (property_id, pois, published, updated_at, updated_by, auto, auto_at, auto_lat, auto_lng)
-  values (p_property_id, v_out, v_pub, now(), null, true, now(), v_lat, v_lng)
+  insert into public.property_area (property_id, pois, published, updated_at, updated_by, auto, auto_at, auto_lat, auto_lng, auto_tried_at)
+  values (p_property_id, v_out, v_pub, now(), null, true, now(), v_lat, v_lng, null)
   on conflict (property_id) do update
      set pois = excluded.pois, published = excluded.published, updated_at = excluded.updated_at,
          updated_by = null, auto = true, auto_at = excluded.auto_at,
-         auto_lat = excluded.auto_lat, auto_lng = excluded.auto_lng
+         auto_lat = excluded.auto_lat, auto_lng = excluded.auto_lng, auto_tried_at = null
    where public.property_area.auto;
+  -- סוכן/ת ששמר/ה בדיוק עכשיו: התנאי של העדכון לא התקיים ולא נכתב דבר
+  if not found then
+    return 'skipped';
+  end if;
   return case when v_pub then 'published' else 'saved' end;
 end;
 $$;
 
 revoke all on function public.property_area_auto_save(uuid, jsonb, double precision, double precision) from public, anon, authenticated;
 grant execute on function public.property_area_auto_save(uuid, jsonb, double precision, double precision) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- 5א. ניסיון שנכשל. לנכס בלי שורה נוצרת שורה אוטומטית ריקה ולא מפורסמת
+--     (auto_lat ריק, ולכן היא עדיין בתור), ולשורה אוטומטית קיימת מתעדכן רק
+--     הזמן: הרשימה שכבר מוצגת נשארת. רשימה של סוכן/ת אינה נגעת.
+-- ---------------------------------------------------------------------------
+create or replace function public.property_area_auto_failed(p_property_id uuid)
+returns void
+language sql
+volatile
+security definer
+set search_path = ''
+as $$
+  insert into public.property_area (property_id, pois, published, updated_at, updated_by, auto, auto_tried_at)
+  select p.id, '[]'::jsonb, false, now(), null, true, now() from public.properties p where p.id = p_property_id
+  on conflict (property_id) do update set auto_tried_at = now()
+   where public.property_area.auto;
+$$;
+
+revoke all on function public.property_area_auto_failed(uuid) from public, anon, authenticated;
+grant execute on function public.property_area_auto_failed(uuid) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 6. כל עשר דקות, ורק כשיש נכס בתור (אחרת 144 קריאות ריקות ביום). 60 נכסים
