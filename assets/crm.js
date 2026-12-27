@@ -15302,13 +15302,15 @@ function renderImagePreview(){
    אותה ולא את הטופס שמתחתיה. */
 let imageZoom = null;   // { el, slot, index, sync }
 let imageZoomHistory = false;
+let imageZoomBackPending = false;   // סגירה ב-✕ קראה ל-history.back(), וה-popstate שלה עוד בדרך
+let imageZoomPop = false;           // ה-popstate הנוכחי שייך לתצוגה: הטופס שמתחת מתעלם ממנו
 function closeImageZoom(fromHistory){
   if (!imageZoom) return;
   imageZoom.el.remove();
   imageZoom = null;
   const hadEntry = imageZoomHistory;
   imageZoomHistory = false;
-  if (fromHistory !== true && hadEntry){ try{ history.back(); }catch(e){} }
+  if (fromHistory !== true && hadEntry){ imageZoomBackPending = true; try{ history.back(); }catch(e){ imageZoomBackPending = false; } }
 }
 function photoAiButtons(slot){
   return photoAiHooks(slot).map(a => `<button type="button" data-act="ai" data-kind="${a.kind}">${a.label}${a.badge ? ` <small>${a.badge}</small>` : ''}</button>`).join('');
@@ -15356,8 +15358,8 @@ function openImageZoom(index){
     if (ev.target === el || ev.target.classList.contains('iz-stage')) return closeImageZoom();
     const item = ev.target.closest('[data-act]');
     const act = item?.dataset.act;
-    if (!act || busy) return;
     if (act === 'close') return closeImageZoom();
+    if (!act || busy) return;
     if (act === 'prev') return show(z.index - 1);
     if (act === 'next') return show(z.index + 1);
     if (act === 'main') return makeImageMain(z.index);
@@ -15386,7 +15388,19 @@ document.addEventListener('keydown', (ev)=>{
   else if (ev.key === 'ArrowLeft') imageZoom.el.querySelector('[data-act="next"]').click();
   else if (ev.key === 'ArrowRight') imageZoom.el.querySelector('[data-act="prev"]').click();
 }, true);
-window.addEventListener('popstate', ()=>{ if (imageZoomHistory) closeImageZoom(true); });
+// נרשם לפני המאזין של הטופס, ולכן רץ לפניו ומסמן לו שה"חזרה" הזו אינה שלו
+window.addEventListener('popstate', ()=>{
+  if (!imageZoomHistory && !imageZoomBackPending) return;
+  imageZoomPop = true;
+  setTimeout(()=>{ imageZoomPop = false; }, 0);
+  if (imageZoomBackPending){ imageZoomBackPending = false; return; }
+  // העורך פתוח מעל התצוגה ואין לו רשומה משלו: התצוגה נשארת מתחתיו
+  if (document.querySelector('.pe-overlay')){
+    try{ history.pushState({ imgZoom:true }, ''); }catch(e){ imageZoomHistory = false; }
+    return;
+  }
+  closeImageZoom(true);
+});
 
 function removeImage(i){
   const [slot] = imageSlots.splice(i, 1);
@@ -16895,14 +16909,15 @@ function pfSyncSheet(){
     catch(e){ pfHistoryEntry = false; }
   } else if (!open && !pfParked && pfHistoryEntry){
     pfHistoryEntry = false;
+    closeImageZoom();   // הרשומה שלה יושבת מעל זו של הטופס, ויורדת לפניה
     if (!pfClosingFromHistory){ try{ history.back(); }catch(e){} }
   }
   if (!open) pfClosingFromHistory = false;
 }
 window.addEventListener('popstate', ()=>{
   if (!pfHistoryEntry) return;
-  // נחיתה על הרשומה של הטופס עצמו = נסגרה שכבה שמעליו (התמונה המוגדלת), לא הטופס
-  if (history.state && history.state.pfSheet) return;
+  // ה"חזרה" הזו סגרה את התמונה המוגדלת שמעל הטופס, לא את הטופס
+  if (imageZoomPop) return;
   const dirty = addForm.dataset.touched === '1' && crmFormHasContent(addForm);
   if (dirty && !confirm('יש פרטים שהוקלדו ולא נשמרו. לסגור את הטופס בלי לשמור?')){
     // נשארים: הרשומה שנשלפה חוזרת, כדי ש"אחורה" הבא ישאל שוב
