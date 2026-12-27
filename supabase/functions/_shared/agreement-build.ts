@@ -129,6 +129,16 @@ export function requiresOtp(tpl: any): boolean {
 export const SKIP_OTP_WARNING =
   "בלי אימות קשה יותר להוכיח מי חתם/ה אם תהיה מחלוקת, וכל מי שהקישור יגיע אליו יראה את פרטי ההסכם.";
 
+/** האזהרה נאמרה לסוכן/ת בהודעות האחרונות שלנו - גם בניסוח קרוב. */
+export function skipOtpWarned(
+  history: readonly { role?: string; content?: unknown }[] | undefined,
+): boolean {
+  return (history || [])
+    .filter((m) => m.role === "assistant" && typeof m.content === "string")
+    .slice(-4)
+    .some((m) => /אימות|קוד/.test(m.content as string) && /להוכיח|הוכחה|מחלוקת/.test(m.content as string));
+}
+
 /**
  * עם אימות או בלי, להסכם אחד: בקשה מפורשת גוברת על ההעדפה האישית
  * (`agency_members.agreements_skip_otp`). ויתור חד-פעמי דורש אישור אחרי

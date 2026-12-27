@@ -38992,9 +38992,13 @@ function agrShowSkipOtp(on){
 }
 async function agrLoadSkipOtp(){
   const box = document.getElementById('agrSkipOtpBox');
-  if (!currentAgent || !box.hidden) return;   // כבר נטען, והתיבה עצמה מעודכנת
+  // כבר נטען לסוכן/ת הזה/ו, והתיבה עצמה מעודכנת. יציאה וכניסה של אחר/ת אינה טוענת את הדף
+  if (!currentAgent || box.dataset.agent === currentAgent.id) return;
+  const agentId = currentAgent.id;
+  box.hidden = true;
   const on = await agrSkipOtp();
-  if (on === null) return;
+  if (on === null || !currentAgent || currentAgent.id !== agentId) return;
+  box.dataset.agent = agentId;
   agrShowSkipOtp(on);
   box.hidden = false;
 }

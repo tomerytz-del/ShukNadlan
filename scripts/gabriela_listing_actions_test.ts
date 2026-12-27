@@ -68,7 +68,7 @@ import {
   reissuePrepareInput,
   type PendingActionRow,
 } from "../supabase/functions/whatsapp-webhook/listing-actions.ts";
-import { consentInputFor, insertPayload, otpChoice } from "../supabase/functions/_shared/agreement-build.ts";
+import { consentInputFor, insertPayload, otpChoice, SKIP_OTP_WARNING, skipOtpWarned } from "../supabase/functions/_shared/agreement-build.ts";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail?: unknown) {
@@ -509,6 +509,11 @@ check("הנפקה מחדש שומרת על בלי אימות", reissued(false, "
 check("הנפקה מחדש שומרת על אימות גם מול ההעדפה", reissued(true, "2026-12-20T10:00:00Z", true) === "עם");
 check("הסכם ישן שנוצר בלי אימות כברירת מחדל חוזר לאימות", reissued(false, "2026-10-20T10:00:00Z", false) === "עם");
 check("הפעם עם אימות גובר", reissued(false, "2026-12-20T10:00:00Z", true, { verification: "required" }) === "עם");
+check("הפעם בלי אימות גובר (אושר בכפתור)", reissued(true, "2026-12-20T10:00:00Z", false, { verification: "none" }) === "בלי");
+const said = (role: string, content: string) => [{ role, content }];
+check("האזהרה נאמרה", skipOtpWarned(said("assistant", SKIP_OTP_WARNING + " להוציא בכל זאת?")));
+check("שיחה בלי האזהרה אינה אישור", !skipOtpWarned(said("assistant", "ההסכם מוכן")) && !skipOtpWarned([]) && !skipOtpWarned(undefined));
+check("הסוכן/ת לא מאשר/ת בשם האזהרה", !skipOtpWarned(said("user", SKIP_OTP_WARNING)));
 check("verification נשמר בבקשת ההנפקה", (REISSUE_OVERRIDE_KEYS as readonly string[]).includes("verification"));
 
 if (failed) {

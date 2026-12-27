@@ -604,13 +604,15 @@ export interface ReissueSource {
 const OTP_ALL_FORMS_SINCE = "2026-11-29";
 
 /**
- * האימות בהסכם שמוחלף נשמר בחדש, ו"הפעם עם אימות" גובר. הסכם בלי אימות מלפני
+ * האימות בהסכם שמוחלף נשמר בחדש, ובקשה מפורשת גוברת. ויתור מפורש אושר בכפתור,
+ * עם האזהרה מעליו (`askReissueConfirm`). הסכם בלי אימות מלפני
  * הכלל לא אושר בידי אף אחד, ולכן הוא חוזר להגדרה של הסוכן/ת.
  */
 function reissueVerification(
   row: ReissueSource,
   override: unknown,
 ): { verification?: "required" | "none"; verification_confirmed?: true } {
+  if (override === "none") return { verification: "none", verification_confirmed: true };
   if (override === "required" || row.require_otp === true) return { verification: "required" };
   if (row.require_otp === false && String(row.created_at || "") >= OTP_ALL_FORMS_SINCE) {
     return { verification: "none", verification_confirmed: true };

@@ -61,6 +61,7 @@ import {
   type AgreementSigner,
   otpChoice,
   SKIP_OTP_WARNING,
+  skipOtpWarned,
   consentInputFor,
   requiresOtp,
 } from "../_shared/agreement-build.ts";
@@ -1978,8 +1979,8 @@ const TOOLS: Anthropic.Tool[] = [
         in_person_only: { type: "boolean" },
         verification: {
           type: "string",
-          enum: ["required"],
-          description: "רק כשביקשו שהחדש יהיה עם אימות. בלי השדה - כמו בהסכם המוחלף.",
+          enum: ["required", "none"],
+          description: "רק כשביקשו שהחדש יהיה עם אימות או בלי. בלי השדה - כמו בהסכם המוחלף.",
         },
       },
       required: ["agreement_id"],
@@ -9520,7 +9521,7 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
       needs_confirmation: true,
       missing: missing.length ? missing : undefined,
       skip_otp_warning: SKIP_OTP_WARNING,
-      note: "ההסכם לא נוצר. הצג/י את skip_otp_warning ושאל/י אם להוציא בכל זאת בלי אימות" +
+      note: "ההסכם לא נוצר. הצג/י את skip_otp_warning מילה במילה ושאל/י אם להוציא בכל זאת בלי אימות" +
         (missing.length ? ", ובקש/י באותה הודעה את מה שב-missing" : "") +
         ". רק אחרי \"כן\" - קרא/י שוב עם verification=none ו-verification_confirmed=true.",
     };
@@ -9809,7 +9810,8 @@ async function reissueOwnedAgreement(
   }
   const title = String(prepared.title || "").trim();
   return {
-    text: `יצא הסכם חדש${title ? `: ${title}` : ""}.${tail}${prepared.requires_otp ? "" : " גם הוא בלי אימות לקוח."}`,
+    text: `יצא הסכם חדש${title ? `: ${title}` : ""}.${tail}${
+      prepared.requires_otp ? " החתימה מרחוק עם אימות לקוח." : " החתימה מרחוק בלי אימות לקוח."}`,
     newAgreementId: newId || undefined,
   };
 }
@@ -9826,11 +9828,14 @@ async function askReissueConfirm(
   overrides: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   if (!agreementId) return { ok: false, error: "חסר מזהה הסכם." };
+  // הכפתור הוא האישור, ולכן מה שמוותרים עליו כתוב מעליו
+  const otpWarning = overrides.verification === "none" ? SKIP_OTP_WARNING : "";
   if (!ctx.outbox) {
     return {
       ok: false,
       needs_confirmation: true,
-      error: "צריך אישור מפורש. קרא/י שוב עם confirm=true רק אחרי שהסוכן/ת אישר/ה.",
+      error: "צריך אישור מפורש. קרא/י שוב עם confirm=true רק אחרי שהסוכן/ת אישר/ה." +
+        (otpWarning && ` לפני האישור הצג/י: ${otpWarning}`),
     };
   }
   const saved = await saveReissueRequest(ctx, agreementId, overrides);
@@ -9839,7 +9844,8 @@ async function askReissueConfirm(
   if (!buttons) return { ok: false, error: "חסר מזהה הסכם." };
   ctx.outbox.push({
     kind: "buttons",
-    body: "להוציא הסכם חדש עם הפרטים שסיכמנו? בלעדיות חתומה נשארת עד שהחדש ייחתם.",
+    body: `להוציא הסכם חדש עם הפרטים שסיכמנו${otpWarning && ", בלי אימות לקוח"}? בלעדיות חתומה נשארת עד שהחדש ייחתם.` +
+      (otpWarning && `\n\n${otpWarning}`),
     buttons,
   });
   return {
@@ -12613,7 +12619,13 @@ async function runTool(
       case "list_agreements": return await toolListAgreements(ctx, input);
       case "agreement_sign_links": return await toolAgreementSignLinks(ctx, input);
       case "agreement_details": return await toolAgreementDetails(ctx, input);
-      case "prepare_agreement": return await toolPrepareAgreement(ctx, input);
+      // האישור של המודל נספר רק אם האזהרה כבר נאמרה בשיחה. "בלי קוד, בטוח" בהודעה
+      // הראשונה עדיין מציג אותה
+      case "prepare_agreement":
+        return await toolPrepareAgreement(ctx, {
+          ...input,
+          verification_confirmed: input.verification_confirmed === true && skipOtpWarned(ctx.conv.history),
+        });
       case "cancel_agreement": return await toolCancelAgreement(ctx, input);
       case "reissue_agreement": return await toolReissueAgreement(ctx, input);
       // המנטור
