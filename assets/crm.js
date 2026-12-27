@@ -16909,8 +16909,11 @@ function pfSyncSheet(){
     catch(e){ pfHistoryEntry = false; }
   } else if (!open && !pfParked && pfHistoryEntry){
     pfHistoryEntry = false;
-    closeImageZoom();   // הרשומה שלה יושבת מעל זו של הטופס, ויורדת לפניה
-    if (!pfClosingFromHistory){ try{ history.back(); }catch(e){} }
+    // הרשומה של התמונה המוגדלת יושבת מעל זו של הטופס. יורדים על שתיהן בקריאה
+    // אחת: שתי קריאות history.back() רצופות עלולות להתאחד ולהשאיר רשומה יתומה.
+    const zoomEntry = imageZoomHistory;
+    closeImageZoom(true);
+    if (!pfClosingFromHistory){ try{ history.go(zoomEntry ? -2 : -1); }catch(e){} }
   }
   if (!open) pfClosingFromHistory = false;
 }
