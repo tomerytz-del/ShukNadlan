@@ -38991,11 +38991,12 @@ function agrShowSkipOtp(on){
   document.getElementById('agrSkipOtpWarn').hidden = !on;
 }
 async function agrLoadSkipOtp(){
-  if (!currentAgent) return;
+  const box = document.getElementById('agrSkipOtpBox');
+  if (!currentAgent || !box.hidden) return;   // כבר נטען, והתיבה עצמה מעודכנת
   const on = await agrSkipOtp();
   if (on === null) return;
   agrShowSkipOtp(on);
-  document.getElementById('agrSkipOtpBox').hidden = false;
+  box.hidden = false;
 }
 document.getElementById('agrSkipOtp').addEventListener('change', async e => {
   const box = e.target;
@@ -39006,13 +39007,10 @@ document.getElementById('agrSkipOtp').addEventListener('change', async e => {
     .update({ agreements_skip_otp: on }).eq('id', currentAgent.id)
     .select('agreements_skip_otp').maybeSingle();
   box.disabled = false;
-  if (error || !data || data.agreements_skip_otp !== on){
-    agrShowSkipOtp(!on);
-    showToast('ההגדרה לא נשמרה: ' + (error ? heErr(error) : 'נסו שוב'));
-    return;
-  }
-  agrShowSkipOtp(on);
-  showToast(on ? 'הסכמים חדשים ייצאו בלי אימות לקוח' : 'הסכמים חדשים ייצאו עם אימות לקוח');
+  const saved = !error && !!data && data.agreements_skip_otp === on;
+  agrShowSkipOtp(saved ? on : !on);
+  showToast(!saved ? 'ההגדרה לא נשמרה: ' + (error ? heErr(error) : 'נסו שוב')
+    : on ? 'הסכמים חדשים ייצאו בלי אימות לקוח' : 'הסכמים חדשים ייצאו עם אימות לקוח');
 });
 
 async function loadAgreements(){
@@ -41166,7 +41164,7 @@ function agrRenderStepPreview(){
 
 /* הסכם אחד במסד: השורה, גוף המסמך (אחרי ה-insert, כי verify_code נוצר
    במסד ומודפס בתחתיתו) והחותמים. ‏existingId - טיוטה שנשמרת מחדש. */
-async function agrPersistAgreement(kind, existingId, extra){
+async function agrPersistAgreement(kind, existingId, extra, requireOtp){
   if (window.crmNeed && (!window.AgreementTemplates || !window.AgreementDoc)){
     try { await crmNeed('agreements'); } catch (e) {}
   }
@@ -41196,7 +41194,7 @@ async function agrPersistAgreement(kind, existingId, extra){
        (פעם אחת, בטופס הראשון) מוכיח שחתם/ה מי שבכרטיס. מ-29.11.2026 גם
        בטופס בעל/ת נכס רגיל, מאותה סיבה: האימות הוא הראיה למי חתם/ה.
        סוכן/ת שקבע/ה "בלי אימות" (agrSkipOtp) מקבל/ת את ההסכם בלעדיו. */
-    require_otp: w.requireOtp !== false && window.AgreementTemplates.requiresOtp(kind),
+    require_otp: requireOtp && window.AgreementTemplates.requiresOtp(kind),
     property_ids: w.properties.map(p => p.property_id).filter(Boolean),
     client_ids: w.signers.map(s => s.client_id).filter(Boolean),
     snapshot: {
@@ -41290,17 +41288,17 @@ async function agrSaveAndGoSign(btn){
   try {
     // פעם אחת לשני הטפסים: ההסכמה והבלעדיות חייבות להסכים על האימות.
     // טיוטה שנשמרת מחדש שומרת את מה שנבחר בה בשלב 4 - ההעדפה חלה על חדש בלבד
-    w.requireOtp = w.agreementId && w.record
+    const requireOtp = w.agreementId && w.record
       ? w.record.require_otp !== false
       : (await agrSkipOtp()) !== true;
     if (consentKind){
-      const consent = await agrPersistAgreement(consentKind, w.consentId || null, null);
+      const consent = await agrPersistAgreement(consentKind, w.consentId || null, null, requireOtp);
       if (!w.consentId) newConsentId = consent.id;
       w.consentId = consent.id;
     }
 
     w.record = await agrPersistAgreement(w.kind, w.agreementId,
-      w.consentId ? { marketing_consent_id: w.consentId } : null);
+      w.consentId ? { marketing_consent_id: w.consentId } : null, requireOtp);
     w.agreementId = w.record.id;
     newConsentId = null;
 

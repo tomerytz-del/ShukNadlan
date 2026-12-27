@@ -138,11 +138,11 @@ export function otpChoice(
   verification: unknown,
   confirmed: unknown,
   skipByDefault: boolean,
-): { requireOtp: boolean; needsConfirm: boolean } {
-  if (verification === "required") return { requireOtp: true, needsConfirm: false };
-  if (skipByDefault) return { requireOtp: false, needsConfirm: false };
-  if (verification !== "none") return { requireOtp: true, needsConfirm: false };
-  return { requireOtp: confirmed !== true, needsConfirm: confirmed !== true };
+): "required" | "none" | "confirm" {
+  if (verification === "required") return "required";
+  if (skipByDefault) return "none";
+  if (verification !== "none") return "required";
+  return confirmed === true ? "none" : "confirm";
 }
 
 /**

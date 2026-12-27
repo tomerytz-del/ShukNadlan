@@ -9336,12 +9336,13 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
     .maybeSingle();
   if (!member) return { ok: false, error: "לא נמצאו פרטי הסוכן/ת." };
   // ‏ת.ז. של הסוכן/ת מוצפנת במסד; מפוענחת כאן רק לגוף ההסכם (service role)
-  const { data: memberIdNumber } = await ctx.supabase.rpc("member_id_number", { p_member: member.id });
-  const agency = await loadAgency(ctx.supabase, member.agency_id, "name, address");
-
-  // ‏עם אימות או בלי. שאילתה נפרדת: עמודה שעוד לא קיימת = עם אימות, ולא הסכם שנופל
-  const { data: otpPref } = await ctx.supabase.from("agency_members")
-    .select("agreements_skip_otp").eq("id", ctx.agent.id).maybeSingle();
+  // ‏עם אימות או בלי - שאילתה נפרדת: עמודה שעוד לא קיימת = עם אימות, ולא הסכם שנופל
+  const [{ data: memberIdNumber }, agency, { data: otpPref }] = await Promise.all([
+    ctx.supabase.rpc("member_id_number", { p_member: member.id }),
+    loadAgency(ctx.supabase, member.agency_id, "name, address"),
+    ctx.supabase.from("agency_members")
+      .select("agreements_skip_otp").eq("id", ctx.agent.id).maybeSingle(),
+  ]);
   const otp = otpChoice(
     input.verification, input.verification_confirmed, otpPref?.agreements_skip_otp === true);
 
@@ -9493,7 +9494,7 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
     },
     exclusive: { from: exclusiveFrom, until: exclusiveUntil },
     notes: (input.notes as string) || null,
-    requireOtp: otp.requireOtp,
+    requireOtp: otp !== "none",
   };
 
   const missing = missingForAgreement(build);
@@ -9503,7 +9504,7 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
      בוואטסאפ, ומייל מקבל קוד. בלי אף אחד מהשניים הקישור נפתח ונתקע — וזה
      בדיוק מה שקרה ב-1.10.2026. לכן מבקשים מייל **לפני** שההסכם נוצר ונועל
      את גוף המסמך, ולא אחרי. */
-  if (requiresOtp(tpl) && otp.requireOtp && !otp.needsConfirm && !input.in_person_only) {
+  if (requiresOtp(tpl) && otp === "required" && !input.in_person_only) {
     signers.forEach((sg, i) => {
       if (otpReachable(sg)) return;
       const who = sg.full_name || `חותם/ת ${i + 1}`;
@@ -9513,7 +9514,7 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
     });
   }
 
-  if (otp.needsConfirm) {
+  if (otp === "confirm") {
     return {
       ok: false,
       needs_confirmation: true,

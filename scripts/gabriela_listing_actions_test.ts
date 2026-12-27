@@ -478,12 +478,10 @@ check("דגל 0 לא כותב שאלת פרסום",
   && nudgeSql.includes("a.asked_at >= v_since"));
 
 // ---- עם אימות לקוח או בלי (‏prepare_agreement.verification)
-const otp = (v: unknown, c: unknown, d: boolean) => {
-  const r = otpChoice(v, c, d);
-  return `${r.requireOtp ? "עם" : "בלי"}${r.needsConfirm ? "+אישור" : ""}`;
-};
+const otp = (v: unknown, c: unknown, d: boolean) =>
+  ({ required: "עם", none: "בלי", confirm: "אישור" })[otpChoice(v, c, d)];
 check("ברירת המחדל - עם אימות", otp(undefined, undefined, false) === "עם");
-check("בלי קוד חד-פעמי עוצר לאישור", otp("none", undefined, false) === "עם+אישור");
+check("בלי קוד חד-פעמי עוצר לאישור", otp("none", undefined, false) === "אישור");
 check("אחרי אישור - בלי אימות", otp("none", true, false) === "בלי");
 check("אישור בלי בקשה אינו ויתור", otp(undefined, true, false) === "עם");
 check("ערך לא מוכר - עם אימות", otp("off", true, false) === "עם");
