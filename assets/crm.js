@@ -26786,6 +26786,8 @@ function sharedAddressLine(r){
 function waLink(phone){
   const digits = String(phone || '').replace(/\D/g, '');
   if (digits.length < 9) return null;
+  // מספר מחו״ל (‏+1, ‏00‎44) נשאר עם הקידומת שלו
+  if (/^\s*(\+|00)/.test(String(phone))) return 'https://wa.me/' + digits.replace(/^00/, '');
   return 'https://wa.me/' + (digits.startsWith('972') ? digits : '972' + digits.replace(/^0+/, ''));
 }
 

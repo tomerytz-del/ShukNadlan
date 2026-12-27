@@ -226,8 +226,8 @@ function propertySendText(p, source, name){
 /* שני דברים בלבד: למי לשלוח (לקוחות מהקובץ, ואנשי הקשר של הטלפון כשהדפדפן מרשה),
    וכפתור "שיתוף" אחד שפותח את כל הדרכים. מדבקת ה-QR אינה כאן: היא להדפסה לשלט. */
 async function openPropertySend(p, matched){
-  document.getElementById('propSendDialog')?.remove();
   try { await ensureNeighborhoodsLoaded(); } catch (e) {}
+  document.getElementById('propSendDialog')?.remove();   // אחרי ההמתנה: גם לחיצה כפולה פותחת חלון אחד
   const dlg = document.createElement('dialog');
   dlg.id = 'propSendDialog';
   dlg.className = 'ps-dialog';
@@ -261,9 +261,9 @@ async function openPropertySend(p, matched){
       <div class="ps-mains">${pickBtn}
         <button type="button" class="ps-main ps-main-share" data-ps="share" aria-expanded="false" aria-controls="psWays">${cardIconSvg('share')}שיתוף</button></div>
       <div class="ps-ways" id="psWays" hidden>${ways}</div>
-      <div class="ps-picked"></div>
+      <div class="ps-people"><div class="ps-picked"></div>
       <input type="search" class="ps-search" placeholder="חיפוש בקובץ הלקוחות שלך" aria-label="חיפוש בקובץ הלקוחות שלך" autocomplete="off">
-      <h3 class="ps-list-title"></h3><div class="ps-clients" aria-live="polite"></div>
+      <h3 class="ps-list-title"></h3><div class="ps-clients" aria-live="polite"></div></div>
     </div>`;
   document.body.appendChild(dlg);
 
@@ -277,6 +277,12 @@ async function openPropertySend(p, matched){
     dlg.querySelector('.ps-clients').innerHTML = rowsHtml(list);
   };
   search.addEventListener('input', drawClients);
+  // דרכי השיתוף או רשימת האנשים, לא שתיהן: יחד הן גבוהות ממסך של טלפון
+  const showWays = open => {
+    dlg.querySelector('.ps-ways').hidden = !open;
+    dlg.querySelector('.ps-people').hidden = open;
+    dlg.querySelector('[data-ps=share]').setAttribute('aria-expanded', String(open));
+  };
   dlg.addEventListener('close', ()=> dlg.remove());
   dlg.addEventListener('click', async e => {
     if (e.target === dlg){ dlg.close(); return; }
@@ -284,9 +290,7 @@ async function openPropertySend(p, matched){
     if (!btn) return;
     const what = btn.dataset.ps;
     if (what === 'share'){
-      const box = dlg.querySelector('.ps-ways');
-      box.hidden = !box.hidden;
-      btn.setAttribute('aria-expanded', String(!box.hidden));
+      showWays(dlg.querySelector('.ps-ways').hidden);
       return;
     }
     if (what === 'more'){
@@ -298,6 +302,7 @@ async function openPropertySend(p, matched){
       let rows = [];
       try { await crmNeed('contacts'); rows = await ContactImport.pick(true); } catch (err) {}
       rows.forEach(c => { if (!picked.some(x => x.phone === c.phone && x.name === c.name)) picked.push({ name:c.name, phone:c.phone || '' }); });
+      showWays(false);
       if (picked.length) dlg.querySelector('.ps-picked').innerHTML = '<h3>מאנשי הקשר</h3>' + rowsHtml(picked);
       return;
     }
@@ -319,9 +324,10 @@ async function openPropertySend(p, matched){
 }
 
 function propertySendSearch(q){
-  const digits = q.replace(/\D/g, '');
+  const local = v => String(v || '').replace(/\D/g, '').replace(/^(00)?972/, '0').replace(/^00/, '0');
+  const digits = local(q);
   return clientRows.filter(c => c.status !== 'closed' && (String(c.full_name || '').includes(q)
-      || (digits.length > 2 && String(c.phone || '').replace(/\D/g, '').includes(digits))))
+      || (digits.length > 2 && local(c.phone).includes(digits))))
     .slice(0, 8).map(c => ({ id:c.id, name:c.full_name, phone:c.phone || '' }));
 }
 
@@ -376,8 +382,8 @@ async function propertyPostFiles(p){
 }
 
 async function openPropertyPost(p){
-  document.getElementById('propPostDialog')?.remove();
   try { await ensureNeighborhoodsLoaded(); } catch (e) {}
+  document.getElementById('propPostDialog')?.remove();
   const dlg = document.createElement('dialog');
   dlg.id = 'propPostDialog';
   dlg.className = 'ps-dialog';
@@ -385,7 +391,9 @@ async function openPropertyPost(p){
   let files = [];
   const probe = new File(['x'], 'x.jpg', { type:'image/jpeg' });
   const hasPhotos = !!(p.marketing_image || (p.images || []).length);
-  const canFiles = hasPhotos && !!navigator.share && !!navigator.canShare && navigator.canShare({ files:[probe] });
+  // באפליקציה navigator.share מוחלף בגרסה בלי קבצים (mobile/www/native-bridge.js)
+  const inApp = !!window.Capacitor?.isNativePlatform?.();
+  const canFiles = hasPhotos && !inApp && !!navigator.share && !!navigator.canShare && navigator.canShare({ files:[probe] });
   const siteOnly = Array.isArray(p.publish_channels) && p.publish_channels.length && !p.publish_channels.includes('social');
   const fb = 'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(propertySendUrl(p, 'facebook'));
   const mainBtn = canFiles
@@ -393,15 +401,18 @@ async function openPropertyPost(p){
   const warn = siteOnly ? '<p class="ps-note ps-warn">יעד הפרסום של הנכס אינו כולל רשתות. כדאי לוודא מול הבעלים לפני שמפרסמים.</p>' : '';
   const noText = p.post_text || p.marketing_description ? ''
     : '<p class="ps-note">לנכס אין עדיין נוסח שיווקי, ולכן הפוסט בנוי מהנתונים בלבד. אפשר להוסיף משפט פתיחה.</p>';
+  const stale = p.marketing_description_stale
+    ? '<p class="ps-note ps-warn">נתוני הנכס השתנו מאז שהנוסח נכתב. כדאי לעבור על הטקסט לפני הפרסום.</p>' : '';
   dlg.innerHTML = `
     <div class="ps-head"><h2 id="ppTitle" tabindex="-1">פוסט לרשתות שלי</h2>
       <button type="button" class="ps-close" data-pp="close" aria-label="סגירה">${cardIconSvg('close')}</button></div>
     <div class="ps-body">
-      ${warn}${noText}
-      <textarea class="ps-post" rows="11" aria-label="טקסט הפוסט"></textarea>
-      <div class="ps-mains">${mainBtn}</div>
+      ${warn}${stale}${noText}
+      <textarea class="ps-post" rows="8" aria-label="טקסט הפוסט"></textarea>
+      <div class="ps-mains">${mainBtn}
+        <button type="button" class="ps-main ps-main-share" data-pp="ways" aria-expanded="false" aria-controls="ppWays">${cardIconSvg('share')}${canFiles ? 'עוד דרכים' : 'שיתוף'}</button></div>
       <p class="ps-note" role="status"></p>
-      <div class="ps-ways">
+      <div class="ps-ways" id="ppWays" hidden>
         <a class="ps-way" data-share data-pp="fb" href="${fb}" target="_blank" rel="noopener noreferrer"><span>${cardIconSvg('facebook')}</span>פייסבוק, עם קישור</a>
         <a class="ps-way ps-wa" data-share data-pp="wa" href="https://wa.me/?text=" target="_blank" rel="noopener noreferrer"><span>${cardIconSvg('chat')}</span>קבוצת וואטסאפ</a>
         <button type="button" class="ps-way" data-pp="copy"><span>${cardIconSvg('copy')}</span>העתקת הטקסט</button>
@@ -410,8 +421,12 @@ async function openPropertyPost(p){
   const text = dlg.querySelector('.ps-post');
   text.value = propertyPostText(p);
   const status = dlg.querySelector('[role=status]');
-  const PASTE = 'הטקסט מועתק לבד. בפייסבוק ובאינסטגרם מדביקים אותו בפוסט.';
-  status.textContent = PASTE;
+  status.textContent = 'הטקסט מועתק לבד. בפייסבוק ובאינסטגרם מדביקים אותו בפוסט.';
+  // הכתובת מעודכנת תמיד ולא בלחיצה: האפליקציה קוראת את ה-href לפני המאזין של החלון
+  const wa = dlg.querySelector('[data-pp=wa]');
+  const syncWa = () => { wa.href = 'https://wa.me/?text=' + encodeURIComponent(text.value); };
+  text.addEventListener('input', syncWa);
+  syncWa();
   // בלי await לפני הפתיחה או השיתוף: המתנה מאבדת את ההרשאה של הלחיצה
   const copy = () => {
     const fail = () => { text.focus(); text.select(); status.textContent = 'ההעתקה נחסמה. הטקסט מסומן, אפשר להעתיק אותו ביד.'; };
@@ -425,7 +440,12 @@ async function openPropertyPost(p){
     if (!btn) return;
     const what = btn.dataset.pp;
     if (what === 'close') dlg.close();
-    else if (what === 'wa') btn.href = 'https://wa.me/?text=' + encodeURIComponent(text.value);
+    else if (what === 'ways'){
+      const box = dlg.querySelector('.ps-ways');
+      box.hidden = !box.hidden;
+      btn.setAttribute('aria-expanded', String(!box.hidden));
+      if (!box.hidden) box.scrollIntoView({ block:'nearest' });
+    } else if (what === 'wa') return;   // הקישור נפתח מעצמו
     else if (what === 'share'){
       copy();
       try { await navigator.share({ files, text: text.value }); }
