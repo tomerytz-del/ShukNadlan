@@ -703,6 +703,9 @@ for (const kind of ["agent", "team", "office"] as const) {
     check("מאגר טלפונים: זמן השמירה נקרא משם הקובץ, גם עם סיומת אותיות", stashTime("1798000000000-abcf.json") === 1798000000000 && stashTime("1798000000000.json") === 1798000000000);
     check("מאגר טלפונים: מקף ארוך בתוך מספר ותווית לפניו נקראים, גם מצילום",
       one("050\u20141234567, דנה")[0]?.name === "דנה" && rowsFromScan({ contacts: [{ phone: "טל: 050-1234567" }, { phone: "050\u20131234567" }, { phone: "+1 212 555 0100" }] }).length === 3);
+    const longScan = Array.from({ length: 50 }, (_, i) => ({ phone: "050-1234567", name: "שם ".repeat(35) + i, office: "משרד ".repeat(25), city: "טבריה" }));
+    const longText = importReportText("צילום", { total: 50, counts: { ok: 50 } }, {}, [], { title: "x", rows: longScan, max: 50 });
+    check("מאגר טלפונים: דוח ארוך נשאר בתקרה של וואטסאפ, והשאלה בסוף נשארת", longText.length < 4000 && /להכניס למאגר\?/.test(longText) && /ועוד \d+/.test(longText), longText.length);
     const moreG = rowsFromGrid([["שם", "טלפון", "כתובת", "אתר", "אזור"], ["משה", "050-1234567", "הנשיא 5 עפולה", "", "עפולה"]]);
     const more = moreG.rows[0];
     check("מאגר טלפונים: עמודה שלא שויכה נשמרת עם הכותרת שלה (extra), ריקה לא, ו\"אזור\" הוא העיר",

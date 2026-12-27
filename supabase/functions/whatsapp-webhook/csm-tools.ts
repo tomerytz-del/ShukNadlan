@@ -914,17 +914,18 @@ export async function runCsmTool(
       return { added: num(r.added), updated: num(r.fill) };
     };
     let added = 0, updated = 0;
-    const errors: string[] = [];
+    const errors: { import_key: string; error: string }[] = [];
     // בזה אחר זה: אותו מספר בשני צילומים צריך להיספר פעם אחת
     for (const key of keys) {
       const r = await one(key);
-      if ("error" in r) errors.push(r.error);
+      if ("error" in r) errors.push({ import_key: key, error: r.error });
       else { added += r.added; updated += r.updated; }
     }
-    if (!added && !updated) return { ok: false, error: errors[0] || "אין ברשימה מספרים חדשים או פרטים חסרים." };
-    return { ok: true, lists: keys.length, added, updated, ...(errors.length ? { failed_lists: errors } : {}),
-      still_pending: await pending(keys),
-      note: "still_pending (null = לא נבדק) - רשימות אחרות שעוד מחכות: לומר לה ולשאול אם להכניס גם אותן. added נכנסו למאגר, ול-updated מספרים שכבר היו בו הושלמו פרטים חסרים. אפשר לבטל את ההעלאה באזור ההטמעה (מאגר טלפונים ← העלאות אחרונות)." };
+    if (!added && !updated) return { ok: false, error: errors[0]?.error || "אין ברשימה מספרים חדשים או פרטים חסרים." };
+    return { ok: true, lists: keys.length - errors.length, added, updated, ...(errors.length ? { failed_lists: errors } : {}),
+      still_pending: await pending(keys.filter((k) => !errors.some((e) => e.import_key === k))),
+      note: "failed_lists - לא נכנסו ועדיין מחכות (הפרטים ב-still_pending): לומר איזו רשימה. "
+        + "still_pending (null = לא נבדק) - רשימות אחרות שעוד מחכות: לומר לה ולשאול אם להכניס גם אותן. added נכנסו למאגר, ול-updated מספרים שכבר היו בו הושלמו פרטים חסרים. אפשר לבטל את ההעלאה באזור ההטמעה (מאגר טלפונים ← העלאות אחרונות)." };
   }
 
   if (name === "csm_day_report") {

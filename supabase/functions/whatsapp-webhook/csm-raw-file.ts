@@ -248,9 +248,16 @@ export function importReportText(fileName: string, report: ImportReport, mapped:
     .map((x) => x.name || x.phone).filter(Boolean);
   if (known.length) lines.push(`- הקיימים: ${known.slice(0, 20).join(", ")}${known.length > 20 ? ` ועוד ${known.length - 20}` : ""}`);
   if (readBack?.rows.length) {
-    lines.push("", `*${readBack.title}*`,
-      ...readBack.rows.slice(0, readBack.max).map((r) => `- ${[r.phone, r.name, r.office, r.city].filter(Boolean).join(", ")}`));
-    if (readBack.rows.length > readBack.max) lines.push(`ועוד ${readBack.rows.length - readBack.max}`);
+    // הודעה נחתכת ב-4,096 תווים, והשאלה "להכניס למאגר?" היא בסוף: ההשוואה מתקצרת, לא השאלה
+    const shown: string[] = [];
+    let room = 2400;
+    for (const r of readBack.rows.slice(0, readBack.max)) {
+      const row = `- ${[r.phone, r.name, r.office, r.city].filter(Boolean).join(", ")}`.slice(0, 160);
+      if ((room -= row.length + 1) < 0) break;
+      shown.push(row);
+    }
+    lines.push("", `*${readBack.title}*`, ...shown);
+    if (readBack.rows.length > shown.length) lines.push(`ועוד ${readBack.rows.length - shown.length}`);
   }
   const cols = Object.entries(mapped).map(([k, v]) => `${({ phone: "טלפון", name: "שם", office: "משרד", city: "עיר", email: "מייל", notes: "הערות" } as Record<string, string>)[k] || k}: ${v}`);
   return [
