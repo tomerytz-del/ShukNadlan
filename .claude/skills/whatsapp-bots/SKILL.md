@@ -545,6 +545,13 @@ slug בעברית (`אדל-נכסים-פתרונות-נדלן`), ועברית ג
 ‏`status`, ‏`agent_id`) ו-`client_property_match` ללקוח/ה. קריאות הכלים אינן
 נשמרות - משחזרים ביד. ‏`docs/whatsapp-setup.md`, "כתיב קרוב וספירת התאמות".
 
+**נכס שלא נמצא = הצעה לפתוח חדש** (27.12.2026): ההוראה ב-`SYSTEM_STATIC` וב-`note` של `list_properties` ריק.
+הצעה בלבד, `create_property` רק אחרי "כן". ‏`docs/whatsapp-setup.md`, "הנכס לא קיים".
+
+**בחירת יעד הפרסום** (28.12.2026): כפתורים, "✅ אתר + מתווכים" ראשון. כלי חדש שמשנה נכס של הסוכן/ת מוסיף
+`...await remindDestination(ctx, existing)`, וכלי שמחזיר קישור לדף נכס בודק קודם `status === "active"`: דף של טיוטה
+הוא "הנכס לא נמצא". ‏`docs/whatsapp-setup.md`, "בחירת יעד הפרסום".
+
 ## משוב על ריכוז ההתאמות (`mfb:`, `match-feedback.ts`)
 
 ‏`notification-push` מצמיד לסיכום `match_digest` (לבד, בתוך החלון, הדגל `match_feedback_buttons_enabled`)

@@ -50,6 +50,9 @@ import {
   DEST_LIST_SECTION,
   SOCIAL_QUEUE_ROWS_PER_PROPERTY,
   destinationMenuGuidance,
+  asksDestination,
+  destinationOpenFor,
+  publishDestinationButtons,
   publishDestinationList,
   parsePublishDestination,
   publishChannelsToStore,
@@ -364,6 +367,29 @@ check("כל יעד חוזר מהמזהה", PUBLISH_DESTINATIONS.every((row) => {
 }));
 check("כפתור ישן אינו יעד", parsePublishDestination(`pubx:y:${pubId}:${propertyUuid}`) === null);
 check("יעד בלי נכס נופל", publishDestinationList(pubId, "not-a-uuid") === null);
+check("ברירת המחדל ראשונה: אתר + מתווכים", parsePublishDestination(destRows[0]?.id || "")?.code === "ab"
+  && destRows[0].description.includes("ברירת המחדל"));
+const destButtons = publishDestinationButtons(pubId, propertyUuid) || [];
+check("כפתורי יעד: ברירת המחדל ראשונה ומסומנת", destButtons.length === 3
+  && destButtons.map((b) => parsePublishDestination(b.id)?.code).join(",") === "ab,a,m"
+  && destButtons[0].title.startsWith("✅ ")
+  && destButtons.every((b) => utf16(b.title) <= 20));
+check("אותה שאלה פעמיים באותו תור מזוהה", asksDestination(destButtons.map((b) => b.id), propertyUuid)
+  && !asksDestination(destButtons.map((b) => b.id), "00000000-0000-4000-8000-000000000000")
+  && !asksDestination([], propertyUuid));
+check("שאלת יעד רק לטיוטה", destinationOpenFor("unpublished", null) && destinationOpenFor("draft", null)
+  && !destinationOpenFor("unpublished", "negotiation") && !destinationOpenFor("active", null)
+  && !destinationOpenFor("sold", null));
+const agentSrc = readFileSync(new URL("../supabase/functions/whatsapp-webhook/agent.ts", import.meta.url), "utf8");
+const linkTool = agentSrc.slice(agentSrc.indexOf("async function toolPropertyLink("));
+check("property_link עוצר נכס שאינו באוויר לפני שנבנה קישור",
+  linkTool.indexOf("unpublishedLinkStop(ctx, p)") > 0
+  && linkTool.indexOf("unpublishedLinkStop(ctx, p)") < linkTool.indexOf("propertyLink(String(p.id))"));
+// לפי הכלי ולא לפי מספר המופעים: ניסוח אחר של הקריאה, או כלי נוסף ששואל, לא שוברים
+for (const tool of ["toolUpdateProperty", "toolAttachImages", "toolAttachVideo", "toolManageImages"]) {
+  const body = agentSrc.split(`async function ${tool}(`)[1]?.split(/\n(?:export )?(?:async )?function /)[0] || "";
+  check(`${tool} שואל שוב לאן לפרסם`, /\bremindDestination\s*\(/.test(body));
+}
 const siteSocial = destRows.find((row) => row.title === "אתר + רשתות");
 const saveOnly = destRows.find((row) => row.title === "רק לשמור במאגר");
 check("שתי שורות של אותה בקשה", !!siteSocial && !!saveOnly
@@ -426,7 +452,7 @@ const offRows = offList?.rows || [];
 const offText = offRows.map((row) => row.title + " " + row.description).join("\n");
 check("דגל רשתות כבוי: בלי פייסבוק ובלי אינסטגרם", !!offList
   && offRows.length === 4
-  && offRows.map((row) => parsePublishDestination(row.id)?.code).join(",") === "a,ab,m,e"
+  && offRows.map((row) => parsePublishDestination(row.id)?.code).join(",") === "ab,a,m,e"
   && !offText.includes("פייסבוק")
   && !offText.includes("אינסטגרם")
   && !offRows.some((row) => (parsePublishDestination(row.id)?.channels || []).includes("social")));
