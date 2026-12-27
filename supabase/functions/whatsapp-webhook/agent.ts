@@ -5931,6 +5931,7 @@ async function toolPropertyLink(ctx: ToolContext, input: Record<string, unknown>
 
   const link = propertyLink(String(p.id));
   if (!link) {
+    ctx.linkedProperties?.delete(propertyId);
     return { ok: false, error: "כתובת האתר אינה מוגדרת בשרת - אין דרך לבנות קישור." };
   }
   const shareLink = forwardPropertyLink(p.status, propertyPublicUrl(SITE_BASE_URL, p.listing_number), link);

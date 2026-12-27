@@ -29,7 +29,7 @@ begin
       office = coalesce(nullif(btrim(coalesce(p_office, '')), ''), office),
       city   = coalesce(nullif(btrim(coalesce(p_city, '')), ''), city),
       email  = coalesce(v_email, email),
-      notes  = case when p_notes is null then notes else nullif(btrim(p_notes), '') end,
+      notes  = case when p_notes is null then notes else left(nullif(btrim(p_notes), ''), 2000) end,
       updated_at = now()
      where id = p_id
     returning id into v_id;
