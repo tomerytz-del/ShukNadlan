@@ -1,3 +1,4 @@
+import { type CardIdentity, cardIdentity, pickCardToken } from "./saved-card.ts";
 import { isInternalEmail } from "./phone-signin.ts";
 // ============================================================================
 // לקוח ה-API של מורנינג (חשבונית ירוקה) — סליקה והפקת חשבוניות
@@ -189,8 +190,8 @@ export type PaymentFormRequest = {
   notifyUrl: string;
   /** מזהה הטעינה שלנו. חוזר אלינו ב-webhook וקושר את התשלום לשורה במסד. */
   reference: string;
-  /** המייל ש-billing-renew יחפש לפיו את הכרטיס השמור. כשהכרטיס נשמר הוא **היחיד** על
-   *  המסמך: כתובת אחרת שהוקלדה הייתה קושרת את הכרטיס הזה לחידוש של בעל/ת הכתובת. */
+  /** מייל הכניסה. כשהכרטיס נשמר הוא **היחיד** על המסמך, כדי שכתובת שהוקלדה לא תאחד
+   *  במורנינג את הלקוח/ה הזה/ו עם בעל/ת הכתובת. הכרטיס עצמו מזוהה ב-saved-card.ts. */
   renewEmail?: string | null;
   /** לבקש ממורנינג לשמור את הכרטיס לחיוב חודשי. ראו SAVE_CARD_FIELDS. */
   saveCard?: boolean;
@@ -418,54 +419,70 @@ export async function verifyPaymentByReference(
   since: string | null,
 ): Promise<PaymentStatus> {
   const empty = { paid: false, amount: null, transactionId: null, documentId: null, pdfUrl: null };
+  const from = since ? Date.parse(since) : Date.now();
+  const found = await searchDocuments("/documents/search", Number.isFinite(from) ? from : Date.now(), Date.now(),
+    (body) => findDocumentByReference(body, reference));
+  if (!found.ok) return { ok: false, ...empty, error: found.error, raw: found.raw };
+  if (!found.doc) return { ok: true, ...empty };
 
+  // מה שהגיע בפועל נרשם, כדי שהתשובה האמיתית הראשונה תהיה בלוג ולא בניחוש.
+  console.log("morning: matched document", JSON.stringify(found.doc).slice(0, 800));
+  return { ok: true, ...readDocumentShape(found.doc) };
+}
+
+/** מסמכי 320 בטווח, עמוד אחר עמוד, עד הראשון ש-`match` מוצאת. ‏doc: null = עברנו על כולם ואין. */
+async function searchDocuments(
+  path: "/documents/search" | "/documents/payments/search",
+  fromMs: number,
+  toMs: number,
+  // deno-lint-ignore no-explicit-any
+  match: (body: any) => any | null,
+): Promise<
+  // deno-lint-ignore no-explicit-any
+  { ok: true; doc: any | null } | { ok: false; error: string; raw?: string }
+> {
   const auth = await morningToken();
-  if (!auth.token) return { ok: false, ...empty, error: auth.error ?? "morning_not_configured" };
+  if (!auth.token) return { ok: false, error: auth.error ?? "morning_not_configured" };
 
   // יום אחד לכל כיוון: ‏documentDate של מורנינג הוא תאריך ישראלי, ו-created_at
   // שלנו ב-UTC. חלון רחב מעט אינו מסוכן — ההתאמה היא לפי UUID.
   const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  const from = since ? Date.parse(since) : Date.now();
-  const payload = {
-    page: 1,
-    pageSize: 100,
-    type: [320],
-    fromDate: day((Number.isFinite(from) ? from : Date.now()) - 86_400_000),
-    toDate: day(Date.now() + 86_400_000),
-  };
+  const MAX_PAGES = 20;
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}${path}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${auth.token}`,
+        },
+        body: JSON.stringify({
+          page,
+          pageSize: 100,
+          type: [320],
+          fromDate: day(fromMs - 86_400_000),
+          toDate: day(toMs + 86_400_000),
+        }),
+      });
+    } catch (err) {
+      return { ok: false, error: `morning_network: ${(err as Error).message}` };
+    }
 
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}/documents/search`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${auth.token}`,
-      },
-      body: JSON.stringify(payload),
-    });
-  } catch (err) {
-    return { ok: false, ...empty, error: `morning_network: ${(err as Error).message}` };
+    const raw = await res.text();
+    if (!res.ok) return { ok: false, error: `morning_search_failed: ${res.status}`, raw: raw.slice(0, 300) };
+    // deno-lint-ignore no-explicit-any
+    let body: any;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return { ok: false, error: "morning_search_bad_json" };
+    }
+    const doc = match(body);
+    if (doc) return { ok: true, doc };
+    if (!(Number(body?.pages) > page)) return { ok: true, doc: null };
   }
-
-  const raw = await res.text();
-  if (!res.ok) {
-    return { ok: false, ...empty, error: `morning_search_failed: ${res.status}`, raw: raw.slice(0, 300) };
-  }
-
-  let body: any;
-  try {
-    body = JSON.parse(raw);
-  } catch {
-    return { ok: false, ...empty, error: "morning_search_bad_json" };
-  }
-
-  const doc = findDocumentByReference(body, reference);
-  if (!doc) return { ok: true, ...empty };
-
-  // מה שהגיע בפועל נרשם, כדי שהתשובה האמיתית הראשונה תהיה בלוג ולא בניחוש.
-  console.log("morning: matched document", JSON.stringify(doc).slice(0, 800));
-  return { ok: true, ...readDocumentShape(doc) };
+  return { ok: false, error: "morning_search_too_many_pages" };
 }
 
 // ---------------------------------------------------------------------------
@@ -572,10 +589,9 @@ export function secretsMatch(a: string, b: string): boolean {
 // ===========================================================================
 // כרטיס שמור — החיוב החודשי של בעלי מקצוע
 //
-// ‼ **שום דבר בסעיף הזה טרם אומת מול מורנינג.** מה שידוע (מרשימת הנתיבים
-// המתועדת): ‏`POST /payments/tokens/search` ו-`POST /payments/tokens/{id}/charge`.
-// מה שאינו ידוע: גוף הבקשות, צורת התשובות, ובעיקר — **איזה שדה ב-
-// ‏`/payments/form` מורה לשמור את הכרטיס**.
+// ‼ **שום דבר בסעיף הזה טרם נוסה מול מורנינג.** גוף החיפוש והחיוב נכתבו לפי התיעוד
+// הרשמי (‏developers.morning.co/docs/openapi.bundled.json, ‏28.12.2026). מה שאינו מופיע
+// בתיעוד: **איזה שדה ב-`/payments/form` מורה לשמור את הכרטיס**.
 //
 // לכן שלוש הגנות, ואף אחת מהן אינה ניחוש שנכנס לכסף:
 //
@@ -631,25 +647,38 @@ async function morningPost(path: string, payload: unknown): Promise<
 }
 
 /**
- * הכרטיס השמור של לקוח/ה, לפי כתובת המייל שבחשבונית.
- * ‼ גוף החיפוש לא אומת. התשובה נרשמת (מפתחות בלבד) כדי שיהיה אפשר לתקן.
+ * הכרטיס השמור שאיתו שולמה ההזמנה המקורית, או null. הכללים ב-saved-card.ts.
+ * ‏ok: false = לא הצלחנו לברר (כולל מסמך שלא נמצא), ולא "אין כרטיס".
  */
-export async function findCardToken(email: string): Promise<
+export async function findCardToken(order: { id: string; created_at: string; completed_at: string }): Promise<
   { ok: true; token: string | null } | { ok: false; error: string }
 > {
-  const r = await morningPost("/payments/tokens/search", { email, page: 1, pageSize: 10 });
+  const from = Date.parse(order.created_at);
+  const to = Date.parse(order.completed_at);
+  const invoice = await searchDocuments("/documents/search", from, to, (b) => findDocumentByReference(b, order.id));
+  if (!invoice.ok) return { ok: false, error: invoice.error };
+  if (!invoice.doc?.id) return { ok: false, error: "original_document_not_found" };
+  // ספרות הכרטיס מתועדות רק בחיפוש התשלומים, ולא ב-/documents/search
+  const paid = await searchDocuments("/documents/payments/search", from, to, (b) =>
+    // deno-lint-ignore no-explicit-any
+    (b?.items ?? []).find((d: any) => d?.id === invoice.doc.id) ?? null);
+  if (!paid.ok) return { ok: false, error: paid.error };
+  if (!paid.doc) return { ok: false, error: "original_payment_not_found" };
+  const who: CardIdentity | null = cardIdentity(paid.doc);
+  if (!who) {
+    console.error("morning: no card identity on the original payment", JSON.stringify({
+      document: invoice.doc.id,
+      paymentKeys: Object.keys(paid.doc.payment?.[0] ?? {}),
+    }));
+    return { ok: true, token: null };
+  }
+  const r = await morningPost("/payments/tokens/search", {
+    externalKey: who.clientId, paymentNumber: who.last4, page: 1, pageSize: 25,
+  });
   if (!r.ok) return { ok: false, error: r.error };
-  const items: any[] = Array.isArray(r.body) ? r.body
-    : Array.isArray(r.body?.items) ? r.body.items
-    : Array.isArray(r.body?.data) ? r.body.data
-    : [];
-  console.log("morning: token search", JSON.stringify({
-    keys: r.body && typeof r.body === "object" ? Object.keys(r.body) : typeof r.body,
-    count: items.length,
-    itemKeys: items[0] && typeof items[0] === "object" ? Object.keys(items[0]) : null,
-  }));
-  const id = items.map((t) => t?.id ?? t?.tokenId ?? t?.token).find((v) => typeof v === "string" && v);
-  return { ok: true, token: id ?? null };
+  const token = pickCardToken(r.body?.items, who, to / 1000);
+  console.log("morning: token search", JSON.stringify({ count: r.body?.items?.length ?? null, matched: !!token }));
+  return { ok: true, token };
 }
 
 export type TokenChargeResult =
@@ -662,12 +691,12 @@ export type TokenChargeResult =
 
 /**
  * חיוב כרטיס שמור.
- * ‼ גוף הבקשה לא אומת. הוא בנוי כמו טופס התשלום (שכן אומת): אותו type 320,
- * אותו amount כולל מע״מ, ואותו custom/remarks שמחבר את המסמך להזמנה שלנו.
+ * הגוף לפי התיעוד (Charge Credit Card Token), וטרם נוסה בחיוב אמיתי. אין בו `client` ולא
+ * `custom`: המסמך יוצא ללקוח/ה שהכרטיס שלו/ה, ו-`remarks` הוא מה שמחבר אותו להזמנה שלנו.
  */
 export async function chargeCardToken(
   tokenId: string,
-  req: { amount: number; description: string; reference: string; clientName: string; clientEmail: string | null },
+  req: { amount: number; description: string; reference: string },
 ): Promise<TokenChargeResult> {
   const r = await morningPost(`/payments/tokens/${encodeURIComponent(tokenId)}/charge`, {
     description: req.description,
@@ -677,10 +706,7 @@ export async function chargeCardToken(
     vatType: 0,
     amount: req.amount,
     maxPayments: 1,
-    client: { name: req.clientName, ...(invoiceEmail(req.clientEmail) ? { emails: [req.clientEmail] } : {}) },
-    custom: req.reference,
     remarks: req.reference,
-    ...(PLUGIN_ID ? { pluginId: PLUGIN_ID } : {}),
   });
 
   if (!r.ok) {
@@ -698,6 +724,6 @@ export async function chargeCardToken(
   if (r.body?.errorCode) {
     return { outcome: "declined", error: `morning_error ${r.body.errorCode}: ${String(r.body.errorMessage ?? "").slice(0, 200)}` };
   }
-  const tx = r.body?.transactionId ?? r.body?.id ?? null;
+  const tx = r.body?.transactionId ?? null;   // ‏id הוא מזהה המסמך
   return { outcome: "charged", transactionId: tx ? String(tx) : null };
 }

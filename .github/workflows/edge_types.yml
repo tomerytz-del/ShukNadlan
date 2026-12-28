@@ -39,6 +39,7 @@ on:
       - "scripts/wa_templates_test.ts"
       - "scripts/reminder_route_test.ts"
       - "scripts/digest_finish_test.ts"
+      - "scripts/saved_card_test.ts"
       - "scripts/wa_url_guard_test.ts"
       - "scripts/wa_forward_test.ts"
       - "scripts/login_welcome_test.ts"
@@ -87,6 +88,7 @@ on:
       - "scripts/wa_templates_test.ts"
       - "scripts/reminder_route_test.ts"
       - "scripts/digest_finish_test.ts"
+      - "scripts/saved_card_test.ts"
       - "scripts/wa_url_guard_test.ts"
       - "scripts/wa_forward_test.ts"
       - "scripts/login_welcome_test.ts"
@@ -243,6 +245,9 @@ jobs:
 
       - name: תקציר ההתראות נרשם עם מזהה ההודעה
         run: node --experimental-strip-types scripts/digest_finish_test.ts
+
+      - name: חידוש מחייב רק את הכרטיס ששילם על המנוי
+        run: node --experimental-strip-types scripts/saved_card_test.ts
 
       - name: כתובת בוואטסאפ יוצאת ככפתור
         run: node --experimental-strip-types scripts/wa_url_guard_test.ts
