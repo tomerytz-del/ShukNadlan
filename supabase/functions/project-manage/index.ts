@@ -589,7 +589,7 @@ Deno.serve(async (req: Request) => {
           return json({ error: "morning_not_configured" }, 503);
         }
         // חידוש רק כשהוא אכן יגבה: סימון חידוש כשהמתג כבוי יצר מנוי שאיש לא מחייב (הדשבורד היה מבטיח חיוב שלא יבוא)
-        // כמו ב-subscription-purchase: החידוש מוצא את הכרטיס השמור לפי המייל הזה
+        // כמו ב-subscription-purchase: ההודעות על החיוב החודשי יוצאות למייל הזה
         const renewEmail = loginEmail(userData.user);
         const autoRenew = body.auto_renew === true && !!renewEmail && await recurringEnabled(supabase);
 

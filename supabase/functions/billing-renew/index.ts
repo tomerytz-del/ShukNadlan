@@ -72,7 +72,10 @@ type ChargeKind = {
   fail: (sb: any, orderId: string, reason: string) => Promise<unknown>;
   complete: string;
   completeParam: string;
-  describe: (row: any) => { who: string; description: string };
+  /** ההזמנה ששילמה על פתיחת המנוי, ולפיה מזוהה הכרטיס: הטבלה, והעמודה של בעל/ת המנוי. */
+  orders: string;
+  owner: "placement_id" | "agent_id" | "developer_id";
+  describe: (row: any) => string;
 };
 
 const KIND_PROFESSIONAL: ChargeKind = {
@@ -80,10 +83,9 @@ const KIND_PROFESSIONAL: ChargeKind = {
   fail: (sb, id, reason) => sb.rpc("fail_ad_order", { p_order_id: id, p_reason: reason }),
   complete: "complete_ad_order",
   completeParam: "p_order_id",
-  describe: (row) => ({
-    who: row.business_name || row.advertiser_name || "בעל/ת מקצוע",
-    description: 'חידוש חודשי - כרטיסיית בעל/ת מקצוע - שוק נדל"ן',
-  }),
+  orders: "ad_orders",
+  owner: "placement_id",
+  describe: () => 'חידוש חודשי - כרטיסיית בעל/ת מקצוע - שוק נדל"ן',
 };
 
 const TIER_LABELS: Record<string, string> = { mid: "PROFESSIONAL", premium: "Elite" };
@@ -93,10 +95,9 @@ const KIND_TIER: ChargeKind = {
   fail: (sb, id, reason) => sb.rpc("fail_subscription_order", { p_order_id: id, p_reason: reason }),
   complete: "complete_subscription_order",
   completeParam: "p_order_id",
-  describe: (row) => ({
-    who: row.display_name || "סוכן/ת",
-    description: `חידוש חודשי - מנוי ${TIER_LABELS[row.tier] ?? row.tier} - שוק נדל"ן`,
-  }),
+  orders: "subscription_orders",
+  owner: "agent_id",
+  describe: (row) => `חידוש חודשי - מנוי ${TIER_LABELS[row.tier] ?? row.tier} - שוק נדל"ן`,
 };
 
 const PLAN_LABELS: Record<string, string> = { tier1: "עד 10 פרויקטים", tier2: "עד 20 פרויקטים", tier3: "21 פרויקטים ומעלה" };
@@ -108,11 +109,20 @@ const KIND_DEVELOPER_PLAN: ChargeKind = {
   fail: (sb, id, reason) => sb.rpc("fail_developer_plan_order", { p_order_id: id, p_reason: reason }),
   complete: "complete_developer_plan_order",
   completeParam: "p_order_id",
-  describe: (row) => ({
-    who: row.display_name || "חברה יזמית",
-    description: `חידוש חודשי - מסלול חשבון יזם (${PLAN_LABELS[row.tier] ?? row.tier}) - שוק נדל"ן`,
-  }),
+  orders: "developer_plan_orders",
+  owner: "developer_id",
+  describe: (row) => `חידוש חודשי - מסלול חשבון יזם (${PLAN_LABELS[row.tier] ?? row.tier}) - שוק נדל"ן`,
 };
+
+/** הכרטיס ששילם על הרכישה האחרונה שסימנה חידוש. לא לפי contact_email: ראו saved-card.ts. */
+async function cardForSubscription(supabase: any, kind: ChargeKind, ownerId: string) {
+  const { data, error } = await supabase.from(kind.orders)
+    .select("id, completed_at")
+    .eq(kind.owner, ownerId).eq("status", "success").eq("auto_renew", true).is("subscription_id", null)
+    .order("completed_at", { ascending: false }).limit(1).maybeSingle();
+  if (error) return { ok: false as const, error: error.message as string };
+  return data?.completed_at ? await findCardToken(data.id, data.completed_at) : { ok: true as const, token: null };
+}
 
 async function chargeDue(supabase: any, kind: ChargeKind) {
   const stats = { claimed: 0, charged: 0, declined: 0, no_token: 0, pending: 0 };
@@ -129,8 +139,8 @@ async function chargeDue(supabase: any, kind: ChargeKind) {
 
     // הכרטיס. נשמר על המנוי אחרי הפעם הראשונה שנמצא.
     let token: string | null = row.card_token;
-    if (!token && row.contact_email) {
-      const found = await findCardToken(row.contact_email);
+    if (!token) {
+      const found = await cardForSubscription(supabase, kind, row[kind.owner]);
       if (!found.ok) {
         // תקלה בחיפוש אינה "אין כרטיס". ההזמנה נשארת, ה-reconcile יסגור אותה
         // בלי מסמך, והניסיון הבא יחפש שוב.
@@ -151,13 +161,10 @@ async function chargeDue(supabase: any, kind: ChargeKind) {
       continue;
     }
 
-    const { who, description } = kind.describe(row);
     const charge = await chargeCardToken(token, {
       amount: Number(row.amount),
-      description,
+      description: kind.describe(row),
       reference: row.order_id,
-      clientName: who,
-      clientEmail: row.contact_email,
     });
 
     if (charge.outcome === "declined") {
