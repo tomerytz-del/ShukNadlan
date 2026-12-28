@@ -1,6 +1,6 @@
 -- הנושאים של "מה גבריאלה לא הצליחה" נכנסים לתיבת המשימות כשורה אחת עם המספר (תומר, 28.12.2026: "לא מופיע לי
 -- בתיבת המשימות"). עד עכשיו הם היו רק בלשונית "לשפר בגבריאלה". ‏docs/admin-inbox.md, docs/gabriela-gaps.md
--- גופי הפונקציות מ-20280621121000 (md5 הושווה לפרודקשן), ונוספה רק השורה של הסוג.
+-- גופי הפונקציות מ-20280621121000 (md5 הושווה לפרודקשן), ונוספה השורה של הסוג, ושחרור ההתראה של פריט שכבר אינו חורג.
 insert into public.admin_sla (kind, minutes) values ('gabriela_gap', 4320) on conflict (kind) do nothing;
 
 create or replace function public._admin_inbox_rows()
@@ -124,9 +124,12 @@ declare
   v_body  text;
 begin
   -- פריט שיצא מהתיבה (טופל) משחרר את השורה שלו
+  -- וגם פריט שכבר אינו חורג: שורה מרוכזת (gabriela_gap, area_miss) נשארת בתיבה, והחריגה הבאה שלה היא חדשה
   delete from public.admin_inbox_alerts a
    where not exists (select 1 from public._admin_inbox_rows() r
-                      where r.kind = a.kind and r.ref_id = a.ref_id);
+                       join public.admin_sla s on s.kind = r.kind
+                      where r.kind = a.kind and r.ref_id = a.ref_id
+                        and extract(epoch from now() - r.created_at) / 60 >= s.minutes);
 
   with overdue as (
     select r.kind, r.ref_id

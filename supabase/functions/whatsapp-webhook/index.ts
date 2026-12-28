@@ -90,7 +90,7 @@ import {
 } from "../notification-push/notif-digest.ts";
 import { authorizeInternalCaller } from "../_shared/cron-auth.ts";
 import {
-  bareLoginCode, isLoginPhraseOnly, LOGIN_CODE_TTL_MS, LOGIN_NEEDS_CODE, LOGIN_NEEDS_PHRASE, LOGIN_WELCOME_HISTORY_NOTE, loginWelcomeText,
+  bareLoginCodes, isLoginPhraseOnly, LOGIN_CODE_TTL_MS, LOGIN_NEEDS_CODE, LOGIN_NEEDS_PHRASE, LOGIN_WELCOME_HISTORY_NOTE, loginWelcomeText,
 } from "./login-welcome.ts";
 import {
   appendOpsHistory,
@@ -1930,26 +1930,24 @@ async function maybeShareContactCard(phone: string): Promise<void> {
   }
 }
 
-/** יש בקשת אימות כניסה פתוחה עם הקוד הזה. כשל בקריאה = לא, וההודעה ממשיכה כרגיל. */
-async function loginCodeWaiting(code: string): Promise<boolean> {
-  const { data, error } = await supabase.from("wa_login_verifications").select("id").eq("nonce", code)
-    .is("verified_at", null).gt("requested_at", new Date(Date.now() - LOGIN_CODE_TTL_MS).toISOString()).limit(1);
+/** הראשון מבין הקודים שיש לו בקשת אימות כניסה פתוחה (לא אומתה, בתוקף). כשל בקריאה = אין. */
+async function waitingLoginCode(codes: string[]): Promise<string | null> {
+  if (!codes.length) return null;
+  const { data, error } = await supabase.from("wa_login_verifications").select("nonce").in("nonce", codes)
+    .is("verified_at", null).gt("requested_at", new Date(Date.now() - LOGIN_CODE_TTL_MS).toISOString());
   if (error) console.error("login code lookup failed", error.message);
-  return !!data?.length;
+  const waiting = new Set((data ?? []).map((r) => String(r.nonce)));
+  return codes.find((c) => waiting.has(c)) ?? null;
 }
 
-/** הקוד ששלח/ה אותו מספר לבדו בעשר הדקות האחרונות (תוקף הקוד), האחרון קודם. */
-async function recentBareLoginCode(from: string): Promise<string | null> {
+/** מה שאותו מספר כתב בזמן התוקף של הקוד, האחרון קודם. */
+async function recentLoginTexts(from: string): Promise<string[]> {
   const { data, error } = await supabase.from("whatsapp_messages").select("body")
     .eq("wa_phone", from).eq("direction", "in").eq("msg_type", "text")
     .gt("created_at", new Date(Date.now() - LOGIN_CODE_TTL_MS).toISOString())
-    .order("created_at", { ascending: false }).limit(10);
-  if (error) console.error("recent login code failed", error.message);
-  for (const row of data ?? []) {
-    const code = bareLoginCode(String(row.body ?? ""));
-    if (code) return code;
-  }
-  return null;
+    .order("created_at", { ascending: false }).limit(20);
+  if (error) console.error("recent login texts failed", error.message);
+  return (data ?? []).map((r) => String(r.body ?? ""));
 }
 
 /**
@@ -2813,19 +2811,22 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
   // ‏docs/mfa.md.
   if (msg.type === "text") {
     const loginText = String(msg.text?.body || "");
-    const bare = bareLoginCode(loginText);
-    if (bare && await loginCodeWaiting(bare)) {
-      await reply(from, LOGIN_NEEDS_PHRASE, null);
-      return;
-    }
     let code = /אימות\s*כניסה[\s‎‏:#-]*(\d{6})/.exec(loginText)?.[1] ?? null;
-    // בשתי הודעות: הקוד, ואחריו "אימות כניסה" (login-welcome.ts)
+    // בשתי הודעות, בכל סדר (login-welcome.ts). קוד לבד אינו מאשר: המילים חייבות להיאמר
     if (!code && isLoginPhraseOnly(loginText)) {
-      code = await recentBareLoginCode(from);
+      code = await waitingLoginCode(bareLoginCodes(await recentLoginTexts(from)));
       if (!code) {
         await reply(from, LOGIN_NEEDS_CODE, null);
         return;
       }
+    }
+    const bare = await waitingLoginCode(bareLoginCodes([loginText]));
+    if (bare) {
+      if (!(await recentLoginTexts(from)).some(isLoginPhraseOnly)) {
+        await reply(from, LOGIN_NEEDS_PHRASE, null);
+        return;
+      }
+      code = bare;
     }
     if (code) {
       const { data, error } = await supabase.rpc("wa_login_verify", { p_nonce: code, p_from: from });
