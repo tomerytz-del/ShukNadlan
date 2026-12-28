@@ -30,7 +30,7 @@ const src = readFileSync(new URL("../supabase/functions/whatsapp-webhook/index.t
 ok("נקראת אחרי תשובת האימות, רק בהצלחה ורק במספר של הסוכנים",
   /wa_login_verify[\s\S]{0,400}await reply\(from, error \?[\s\S]{0,300}if \(!error && !isPublicNumber\(msg\._phone_number_id\)\) await maybeWelcomeAfterLogin\(/.test(src));
 ok("קוד לבד לא מאמת: רק אם המילים נאמרו", /if \(!\(await recentLoginTexts\(from\)\)\.some\(isLoginPhraseOnly\)\) \{\s*await reply\(from, LOGIN_NEEDS_PHRASE, null\);\s*return;/.test(src));
-ok("רק קוד שעוד לא אומת ובתוקף", /async function waitingLoginCode[\s\S]{0,400}\.is\("verified_at", null\)\.gt\("requested_at"/.test(src));
+ok("רק קוד של בעל/ת הנייד, שעוד לא אומת ובתוקף", /async function waitingLoginCode[\s\S]{0,900}\.in\("user_id", users\)\s*\.is\("verified_at", null\)\.gt\("requested_at"/.test(src));
 const fn = src.slice(src.indexOf("async function maybeWelcomeAfterLogin"));
 const body = fn.slice(0, fn.indexOf("\n}\n"));
 ok("האימות נבדק לפי user_id ובחלון זמן", body.includes('.eq("user_id", agent.user_id)') && body.includes('.gt("verified_at"'));

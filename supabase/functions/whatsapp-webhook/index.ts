@@ -1930,10 +1930,19 @@ async function maybeShareContactCard(phone: string): Promise<void> {
   }
 }
 
-/** הראשון מבין הקודים שיש לו בקשת אימות כניסה פתוחה (לא אומתה, בתוקף). כשל בקריאה = אין. */
-async function waitingLoginCode(codes: string[]): Promise<string | null> {
+/**
+ * הראשון מבין הקודים שיש לו בקשת אימות כניסה פתוחה (לא אומתה, בתוקף) **של מי שהנייד ששלח רשום בכרטיס
+ * שלו/ה**, כדי שקוד של אחר/ת לא יקבל תשובה שמגלה שהוא קיים. כשל בקריאה = אין.
+ */
+async function waitingLoginCode(from: string, codes: string[]): Promise<string | null> {
   if (!codes.length) return null;
+  const { data: members, error: memberErr } = await supabase.from("agency_members").select("user_id")
+    .eq("phone_e164", from).eq("active", true).not("user_id", "is", null);
+  if (memberErr) console.error("login code member lookup failed", memberErr.message);
+  const users = (members ?? []).map((m) => String(m.user_id));
+  if (!users.length) return null;
   const { data, error } = await supabase.from("wa_login_verifications").select("nonce").in("nonce", codes)
+    .in("user_id", users)
     .is("verified_at", null).gt("requested_at", new Date(Date.now() - LOGIN_CODE_TTL_MS).toISOString());
   if (error) console.error("login code lookup failed", error.message);
   const waiting = new Set((data ?? []).map((r) => String(r.nonce)));
@@ -2814,13 +2823,13 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     let code = /אימות\s*כניסה[\s‎‏:#-]*(\d{6})/.exec(loginText)?.[1] ?? null;
     // בשתי הודעות, בכל סדר (login-welcome.ts). קוד לבד אינו מאשר: המילים חייבות להיאמר
     if (!code && isLoginPhraseOnly(loginText)) {
-      code = await waitingLoginCode(bareLoginCodes(await recentLoginTexts(from)));
+      code = await waitingLoginCode(from, bareLoginCodes(await recentLoginTexts(from)));
       if (!code) {
         await reply(from, LOGIN_NEEDS_CODE, null);
         return;
       }
     }
-    const bare = await waitingLoginCode(bareLoginCodes([loginText]));
+    const bare = await waitingLoginCode(from, bareLoginCodes([loginText]));
     if (bare) {
       if (!(await recentLoginTexts(from)).some(isLoginPhraseOnly)) {
         await reply(from, LOGIN_NEEDS_PHRASE, null);
