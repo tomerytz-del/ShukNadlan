@@ -16044,6 +16044,10 @@ let videoSlot = null;
 // מה-Storage אחרי שמירה שהחליפה או הסירה אותו — ורק אז: מחיקה כבר בלחיצה על
 // ✕ הייתה מוחקת את הסרטון גם כשהעריכה מבוטלת באמצע.
 let videoOriginalUrl = null;
+// הכתובת שיש כרגע במסד. נבדלת מהקודמת אחרי שמירה שנכשלה באמצע: העדכון הראשון כבר כתב
+let videoDbUrl = null;
+// משהו בטופס העריכה שונה מאז שנפתח (renderVideoAi: ההפקה קוראת רק את מה ששמור)
+let propFormDirty = false;
 
 function videoStoragePath(url){
   const marker = '/storage/v1/object/public/' + VIDEOS_BUCKET + '/';
@@ -16115,12 +16119,17 @@ function videoAiBlocker(){
   if (videoBusy) return 'סרטון מהמכשיר עוד בעיבוד. אפשר לבטל אותו או להמתין.';
   if (!row) return 'קודם שומרים את הנכס עם התמונות, ואז אפשר ליצור סרטון מכרטיס הנכס או מהעריכה.';
   if (row.status !== 'active') return 'אפשר ליצור סרטון רק לנכס שמפורסם באתר.';
+  if (row.video_url) return 'הסרת הסרטון עוד לא נשמרה. שמרו את הנכס, ואז אפשר ליצור סרטון חדש.';
   if (JSON.stringify(imageSlots.map(s => s.blob ? null : s.url)) !== JSON.stringify(row.images || []))
     return 'יש שינוי בתמונות שעוד לא נשמר. שמרו את הנכס, ואז אפשר ליצור ממנו סרטון.';
+  if (propFormDirty) return 'יש שינויים בנכס שעוד לא נשמרו, והסרטון נבנה מהפרטים השמורים. שמרו, ואז אפשר ליצור אותו.';
   if (imageSlots.length < 2) return 'צריך לפחות 2 תמונות בנכס כדי ליצור סרטון.';
   return '';
 }
 document.getElementById('npVideoUrl').addEventListener('input', renderVideoAi);
+for (const ev of ['input', 'change']) document.getElementById('addPropertyForm').addEventListener(ev, e => {
+  if (e.target.id !== 'npVideoUrl' && e.target.id !== 'npVideoFile') propFormDirty = true;
+});
 
 function removeVideo(){
   if (videoSlot?.previewUrl) URL.revokeObjectURL(videoSlot.previewUrl);
@@ -16135,7 +16144,7 @@ function resetVideoState(){
   if (videoBusy?.abort?.onCancel) videoBusy.abort.onCancel();
   if (videoSlot?.previewUrl) URL.revokeObjectURL(videoSlot.previewUrl);
   videoSlot = null;
-  videoOriginalUrl = null;
+  videoOriginalUrl = videoDbUrl = null;
   document.getElementById('npVideoFile').value = '';
   document.getElementById('npVideoUrl').value = '';
   renderVideoPreview();
@@ -16231,7 +16240,7 @@ function cleanupReplacedVideo(finalUrl){
     const path = videoStoragePath(videoOriginalUrl);
     if (path) sb.storage.from(VIDEOS_BUCKET).remove([path]).catch(()=>{});
   }
-  videoOriginalUrl = finalUrl || null;
+  videoOriginalUrl = videoDbUrl = finalUrl || null;
 }
 
 /* ==========================================================================
@@ -17734,7 +17743,7 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
   const ownerPhone = document.getElementById('npOwnerPhone').value.trim();
   /* סרטון שלא נגעו בו אינו נכתב: הפקה שהסתיימה בזמן שהטופס פתוח כבר שמרה סרטון, וערך ישן
      מהטופס היה מוחק אותו */
-  const videoUntouched = u => !!editingPropertyId && (u || null) === videoOriginalUrl;
+  const videoUntouched = u => !!editingPropertyId && (u || null) === videoDbUrl;
   if (videoUntouched(videoUrl)) delete payload.video_url;
   if (editingPropertyId){
     /* ‏.select('id'): ‏RLS שחוסם מחזיר 0 שורות ולא שגיאה, והטופס היה אומר
@@ -17745,6 +17754,7 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
       res = await sb.from('properties').update(payload).eq('id', editingPropertyId).select('id');
     }
     error = propUpdateError(res, 'אין לך הרשאה לעדכן את הנכס הזה. השינויים לא נשמרו.');
+    if (!error && 'video_url' in payload) videoDbUrl = payload.video_url;
   } else {
     btn.textContent = 'בודק כפילות…';
     const duplicate = await findPropertyDuplicate(payload);
@@ -20502,10 +20512,11 @@ async function produceMarketingVideo(property, btn, agentId){
     if (row.status === 'done'){
       showToast('הסרטון מוכן והוצמד לנכס 🎬');
       await loadProperties(agentId);
-      // הטופס של אותו נכס פתוח ועוד אין בו סרטון: מציגים את החדש
+      // הטופס של אותו נכס פתוח ועוד אין בו סרטון: מציגים את החדש. לא באמצע שמירה
       const ready = propRowById(property.id)?.video_url;
-      if (ready && editingPropertyId === property.id && !videoSlot && !videoBusy && !document.getElementById('npVideoUrl').value.trim()){
-        videoOriginalUrl = ready; videoSlot = { url: ready };
+      if (ready && editingPropertyId === property.id && !videoSlot && !document.getElementById('addPropertyBtn').disabled
+          && !document.getElementById('npVideoUrl').value.trim()){
+        videoOriginalUrl = videoDbUrl = ready; videoSlot = { url: ready };
         renderVideoPreview();
       }
       return;
@@ -22751,7 +22762,8 @@ function openEditProperty(p){
   // ‏video_url אחת, שני מצבים: קובץ שלנו בדלי מקבל תצוגה מקדימה עם נגן,
   // וכתובת חיצונית חוזרת לשדה הקישור. ‏videoOriginalUrl זוכרת את המצב ההתחלתי
   // כדי שהחלפה או הסרה ימחקו את הקובץ הישן מה-Storage בשמירה.
-  videoOriginalUrl = p.video_url || null;
+  videoOriginalUrl = videoDbUrl = p.video_url || null;
+  propFormDirty = false;
   if (videoStoragePath(p.video_url)){
     videoSlot = { url: p.video_url };
   } else {
