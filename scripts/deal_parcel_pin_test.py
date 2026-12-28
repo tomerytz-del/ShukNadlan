@@ -112,6 +112,7 @@ def main():
     psql("""insert into public.market_deals_official (tag, city, street, gush, helka, lat, lng) values
       ('town', 'אפרת', 'הגפן', '63650', '1', 31.66, 35.15), ('town', 'אפרת', 'התמר', '63650', '2', 31.67, 35.16),
       ('town', 'אפרת', 'הרימון', '63650', '3', 31.65, 35.15),
+      ('town', 'אפרת', 'התאנה', '63650', '4', 31.65, 35.16),
       ('lod', 'אפרת', null, '6705', '1', 31.9975, 34.9046), ('lod', 'אפרת', null, '6705', '1', 31.9975, 34.9046)""")
     psql(path=MIGRATION)
     psql(path=MIGRATION)
@@ -122,7 +123,7 @@ def main():
     psql(path=FOLLOWUP)
     check("אפרת: הפינים השגויים ירדו, של היישוב נשארו",
           psql("select string_agg(tag || n, ',' order by tag) from (select tag, count(lat) n from "
-               "public.market_deals_official where tag in ('lod', 'town') group by tag) x"), "lod0,town3")
+               "public.market_deals_official where tag in ('lod', 'town') group by tag) x"), "lod0,town4")
     psql("""insert into public.market_deals_official (tag, city, gush, helka, lat, lng) values
       ('lod', 'אפרת', '6705', '1', 31.9975, 34.9046), ('lod', 'אפרת', '6705', '1', null, null)""")
     check("הכלל החדש: מיעוט שגוי אינו מאשר",
@@ -208,7 +209,11 @@ def main():
 
     # ‏GovMap מחזיר נקודה בעיר אחרת
     psql("""insert into public.market_deals_official (tag, city, street, house_number, gush, helka, lat, lng) values
-      ('t', 'אפרת', 'הגפן', '1', '63650', '1', 31.66, 35.15), ('g', 'אפרת', null, null, '6705', '1', null, null),
+      ('t', 'אפרת', 'הגפן', '1', '63650', '1', 31.66, 35.15), ('t', 'אפרת', 'הגפן', '2', '63650', '1', 31.66, 35.15),
+      ('t', 'אפרת', 'הגפן', '3', '63650', '1', 31.66, 35.15), ('t', 'אפרת', 'הגפן', '4', '63650', '1', 31.66, 35.15),
+      ('t', 'אפרת', 'הגפן', '5', '63650', '1', 31.66, 35.15), ('bad', 'צפת', 'א', '1', null, null, 31.99, 34.90),
+      ('l1', 'חיפה', 'ד', '4', '100', '7', null, null), ('l2', 'חיפה', null, null, '100', '7', null, null),
+      ('hf', 'חיפה', 'ה', '5', null, null, 32.80, 35.00), ('g', 'אפרת', null, null, '6705', '1', null, null),
       ('s', 'אפרת', 'הדקל', '2', null, null, null, null)""")
     check("נקודה שנדחתה אינה נספרת כהצלחה",
           psql("select public.govmap_deal_save('אפרת', null, null, '6705', '1', 31.9975, 34.9046, null)"), "0")
@@ -221,6 +226,17 @@ def main():
     psql("select public.govmap_deal_save('אפרת', 'הדקל', '2', null, null, 31.67, 35.16, null)")
     check("ונקודה בעיר נשמרת",
           psql("select lat from public.market_deals_official where tag = 's'"), "31.67")
+
+    psql("insert into public.market_deals_official (tag, city, gush, helka) values ('sf', 'צפת', '400', '2')")
+    check("פין שגוי יחיד בעיר אינו חוסם חלקה שרשומה בה",
+          psql("select lat from public.market_deals_official where tag = 'sf'"), "32.9")
+
+    psql("insert into public.market_deals_official (tag, city, gush, helka) values ('l2', 'חיפה', '100', '7')")
+    check("לפני הסימון החלקה מקבלת פין",
+          psql("select count(lat) from public.market_deals_official where tag = 'l2'"), "1")
+    psql("select public.govmap_deal_save('חיפה', 'ד', '4', '100', '7', null, null, 'parcel_too_large')")
+    check("חלקה ארוכה מדי: הפינים שלנו יורדים מכל העסקאות בה",
+          psql("select count(lat) from public.market_deals_official where tag in ('l1', 'l2')"), "0")
 
     check("הרשאות", psql("""select bool_or(has_function_privilege(r, f, 'execute'))
       from unnest(array['anon', 'authenticated']) r,

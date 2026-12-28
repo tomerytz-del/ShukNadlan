@@ -5,10 +5,11 @@
 -- 1. **30 דונם ולא 15.** מול עסקאות עם פין לפי כתובת, מרכז חלקה של 15-20 דונם
 --    רחוק 69 מ' בחציון (90% עד 119), ושל 20-30 דונם 78 מ' (119). הרדיוס של
 --    ה-CMA מתחיל ב-750 מ'. ב-30-50 דונם כבר 134 (207), ומעל 50 - 166 (357).
---    מוסיף עד 988 עסקאות, בהרצה הלילית הבאה ולא כאן (נעילה).
+--    מוסיף כ-1,000 עסקאות, בהרצה הלילית הבאה ולא כאן (נעילה).
 -- 2. **רוב העסקאות בעיר, ולא אחת.** עסקה של אפרת בגוש 6705 קיבלה פין ליד לוד,
 --    44 ק"מ מהיישוב, כי חמש עסקאות שגויות מאותה חלקה כבר ישבו שם ו"אישרו"
---    אותה. מכל 76,709 הפינים, התקינים עד 10 ק"מ ממרכז העיר והשגויים מ-12.
+--    אותה. מכל 76,709 הפינים, השגויים (אפרת, ועוד 4 בנתיבות ובאריאל שאינם
+--    מנוקים כאן) רחוקים 43 ק"מ ומעלה ממרכז העיר, וכל השאר עד 13.
 -- 3. **ניקוי שש העסקאות של אפרת.** את החמש כתב הכפתור: GovMap עצמו ממקם שם את
 --    הגוש. לכן גם govmap_deal_save בודקת, אחרת הלחיצה הבאה הייתה מחזירה אותן.
 --
@@ -23,17 +24,21 @@ stable
 security definer
 set search_path to ''
 as $$
-  -- ‏true = רוב העסקאות הממוקמות בעיר נמצאות עד ~15 ק"מ; null = אין למה להשוות.
+  -- ‏true = רוב העסקאות הממוקמות בעיר נמצאות עד ~15 ק"מ; null = אין די פינים להשוות.
   -- ‏פינים שנקבעו כאן אינם מצביעים, אחרת טעות אחת מאשרת את הבאה.
-  select avg((n.lat between p_lat - 0.135 and p_lat + 0.135
-              and n.lng between p_lng - 0.16 and p_lng + 0.16)::integer) > 0.5
+  -- ‏פחות מ-5 פינים אינם פוסלים: פין שגוי אחד היה חוסם את כל הנכונים.
+  select case
+           when avg((n.lat between p_lat - 0.135 and p_lat + 0.135
+                     and n.lng between p_lng - 0.16 and p_lng + 0.16)::integer) > 0.5 then true
+           when count(*) >= 5 then false
+         end
     from public.market_deals_official n
    where n.city = p_city and n.geocode_source is null
      and n.lat is not null and n.lng is not null;
 $$;
 
 comment on function public.deal_point_in_city(text, double precision, double precision) is
-  'האם הנקודה ליד רוב העסקאות הממוקמות של העיר (~15 ק"מ). null כשאין בעיר אף פין להשוואה. לגוש שגוי במקור.';
+  'האם הנקודה ליד רוב העסקאות הממוקמות של העיר (~15 ק"מ). null כשאין בעיר די פינים (5) כדי לפסול. לגוש שגוי במקור.';
 
 revoke all on function public.deal_point_in_city(text, double precision, double precision)
   from public, anon, authenticated;
@@ -76,7 +81,7 @@ begin
     return;
   end if;
 
-  -- ‏גוש שגוי. עיר בלי אף פין להשוואה: רק חלקה שהקדסטר רושם באותו יישוב
+  -- ‏גוש שגוי. עיר בלי די פינים להשוואה: רק חלקה שהקדסטר רושם באותו יישוב
   if coalesce(public.deal_point_in_city(p_city, v_lat, v_lng),
               public.city_name_key(v_locality) = public.city_name_key(p_city), false) then
     return query select v_lat, v_lng;
@@ -90,7 +95,7 @@ comment on function public.deal_parcel_point(text, text, text) is
 revoke all on function public.deal_parcel_point(text, text, text) from public, anon, authenticated;
 grant execute on function public.deal_parcel_point(text, text, text) to service_role;
 
--- ‏אותו גוף כמו 20280622090000, ועוד בדיקת העיר
+-- ‏אותו גוף כמו 20280622090000, ועוד בדיקת העיר וניקוי חלקה ארוכה מדי
 create or replace function public.govmap_deal_save(
   p_city         text,
   p_street       text,
@@ -143,6 +148,14 @@ begin
      and o.helka is not distinct from p_helka;
 
   get diagnostics v_n = row_count;
+
+  -- ‏חלקה ארוכה מדי: גם מרכז החלקה שנקבע לה כאן קודם יורד, לכל העסקאות בה
+  if p_reason = 'parcel_too_large' then
+    update public.market_deals_official o
+       set lat = null, lng = null, geocode_source = null
+     where o.gush = p_gush and o.helka = p_helka and o.geocode_source = 'parcels_open';
+  end if;
+
   -- ‏הפאנל סופר את מה שחוזר כ"קיבלו מיקום"
   return case when p_reason = 'far_from_city' then 0 else v_n end;
 end;
