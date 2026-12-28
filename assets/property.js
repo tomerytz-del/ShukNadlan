@@ -2085,6 +2085,7 @@ function propMapMarker(p){
   return L.marker([p.lat, p.lng], {
     icon: L.divIcon({ className:'', html:'<div class="map-marker"></div>', iconSize:[0,0] }),
     keyboard: false,
+    zIndexOffset: 2000,   /* מעל סיכות נקודות העניין, גם מעל הנבחרת */
   });
 }
 function propMapTiles(map){
@@ -2347,6 +2348,8 @@ async function mountArea3d(p, map){
   /* הבחירה מוצגת במה שפתוח עכשיו: כרטיס בהדמיה, או הסיכה והשם שלה במפה הרגילה (גם במכשיר חלש
      וכשההדמיה נכשלה, ולכן הרשימה פעילה תמיד) */
   const pins = areaPins(map, i=> pick(i));
+  /* התווית של הסיכה הנבחרת נשארת פתוחה גם אחרי שהעכבר עבר מעליה ויצא (Leaflet סוגר אותה ב-mouseout) */
+  Object.keys(pins).forEach(i=> pins[i].on('tooltipclose', ()=> { if (+i === sel && !frame.classList.contains('is-3d')) setTimeout(()=> { if (+i === sel) pins[i].openTooltip(); }); }));
   function send(){ if (ready) f.contentWindow.postMessage({ a3:'sel', i:sel }, location.origin); }
   function showPin(){
     Object.keys(pins).forEach(i=>{

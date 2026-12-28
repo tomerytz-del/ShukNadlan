@@ -51,7 +51,7 @@ var sb=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_K
 function esc(s){return escapeHtml(s)}
 function heText(e){return window.FriendlyError?FriendlyError.text(e):'משהו השתבש. נסו שוב.'}
 
-function fail(msg){tellParent({a3:'fail'});$('a3Load').hidden=true;$('a3Fail').hidden=false;$('a3FailMsg').textContent=msg}
+function fail(msg){tellParent({a3:'fail'});$('a3Panel').hidden=true;document.body.classList.remove('a3-haspanel');$('a3Load').hidden=true;$('a3Fail').hidden=false;$('a3FailMsg').textContent=msg}
 function loadScript(src,sri){
   return new Promise(function(ok,no){
     var s=document.createElement('script');if(sri){s.integrity=sri;s.crossOrigin='anonymous'}s.referrerPolicy='no-referrer';
@@ -598,7 +598,7 @@ async function main(){
   controls(R.domElement);
   if(PANEL){
     $('a3Rows').addEventListener('click',function(e){var b=e.target.closest('.a3-prow');if(b)setSel(+b.dataset.j===SEL?-1:+b.dataset.j)});
-    $('a3PanelToggle').addEventListener('click',function(){var min=document.body.classList.toggle('a3-panel-min');this.setAttribute('aria-expanded',String(!min));resize()});
+    $('a3PanelToggle').addEventListener('click',function(){if(!matchMedia('(max-width:760px)').matches)return;/* במחשב הלוח בצד ואינו מתקפל */var min=document.body.classList.toggle('a3-panel-min');this.setAttribute('aria-expanded',String(!min));resize()});
   }
   $('a3Load').hidden=true;$('a3Credit').innerHTML='© OpenStreetMap contributors'+(STATE.pois.some(function(p){return p.src==='moe'})||EDIT?' · מוסדות חינוך: משרד החינוך':'');
   if(EDIT)initEditor(A,d.city||'');
