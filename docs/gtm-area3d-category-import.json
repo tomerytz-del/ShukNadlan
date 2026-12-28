@@ -1,0 +1,179 @@
+{
+ "exportFormatVersion": 2,
+ "exportTime": "2026-12-28 09:00:00",
+ "containerVersion": {
+  "path": "accounts/0/containers/0/versions/0",
+  "accountId": "0",
+  "containerId": "0",
+  "containerVersionId": "0",
+  "name": "הסביבה בתלת-ממד - בחירת קטגוריה: טריגר ותגית",
+  "description": "ייבוא חלקי: האירוע area3d_category_select של assets/area3d.js (המסך המלא של הסביבה בתלת-ממד). ראו docs/area-3d.md.",
+  "fingerprint": "0",
+  "container": {
+   "path": "accounts/0/containers/0",
+   "accountId": "0",
+   "containerId": "0",
+   "name": "shuknadlan.co.il",
+   "publicId": "GTM-NZHD7ZHT",
+   "usageContext": [
+    "WEB"
+   ],
+   "fingerprint": "0"
+  },
+  "variable": [
+   {
+    "accountId": "0",
+    "containerId": "0",
+    "variableId": "830",
+    "name": "DLV - area_category",
+    "type": "v",
+    "fingerprint": "0",
+    "parameter": [
+     {
+      "type": "INTEGER",
+      "key": "dataLayerVersion",
+      "value": "2"
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "setDefaultValue",
+      "value": "false"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "name",
+      "value": "area_category"
+     }
+    ],
+    "formatValue": {}
+   },
+   {
+    "accountId": "0",
+    "containerId": "0",
+    "variableId": "831",
+    "name": "DLV - page_type",
+    "type": "v",
+    "fingerprint": "0",
+    "parameter": [
+     {
+      "type": "INTEGER",
+      "key": "dataLayerVersion",
+      "value": "2"
+     },
+     {
+      "type": "BOOLEAN",
+      "key": "setDefaultValue",
+      "value": "false"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "name",
+      "value": "page_type"
+     }
+    ],
+    "formatValue": {}
+   }
+  ],
+  "trigger": [
+   {
+    "accountId": "0",
+    "containerId": "0",
+    "triggerId": "840",
+    "name": "CE — area3d_category_select",
+    "type": "CUSTOM_EVENT",
+    "fingerprint": "0",
+    "customEventFilter": [
+     {
+      "type": "EQUALS",
+      "parameter": [
+       {
+        "type": "TEMPLATE",
+        "key": "arg0",
+        "value": "{{_event}}"
+       },
+       {
+        "type": "TEMPLATE",
+        "key": "arg1",
+        "value": "area3d_category_select"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "tag": [
+   {
+    "accountId": "0",
+    "containerId": "0",
+    "tagId": "850",
+    "name": "GA4 — area3d_category_select",
+    "type": "gaawe",
+    "fingerprint": "0",
+    "notes": "בחירת קטגוריה במסך המלא של הסביבה בתלת-ממד (area_category: all/edu/bus/park/sport/shop/worship/health). בלי שם מקום, בלי כתובת ובלי מזהה נכס",
+    "parameter": [
+     {
+      "type": "BOOLEAN",
+      "key": "sendEcommerceData",
+      "value": "false"
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "eventName",
+      "value": "area3d_category_select"
+     },
+     {
+      "type": "LIST",
+      "key": "eventParameters",
+      "list": [
+       {
+        "type": "MAP",
+        "map": [
+         {
+          "type": "TEMPLATE",
+          "key": "name",
+          "value": "area_category"
+         },
+         {
+          "type": "TEMPLATE",
+          "key": "value",
+          "value": "{{DLV - area_category}}"
+         }
+        ]
+       },
+       {
+        "type": "MAP",
+        "map": [
+         {
+          "type": "TEMPLATE",
+          "key": "name",
+          "value": "page_type"
+         },
+         {
+          "type": "TEMPLATE",
+          "key": "value",
+          "value": "{{DLV - page_type}}"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "TEMPLATE",
+      "key": "measurementIdOverride",
+      "value": "G-40ZLLXSRFY"
+     }
+    ],
+    "firingTriggerId": [
+     "840"
+    ],
+    "tagFiringOption": "ONCE_PER_EVENT",
+    "monitoringMetadata": {
+     "type": "MAP"
+    },
+    "consentSettings": {
+     "consentStatus": "NOT_SET"
+    }
+   }
+  ]
+ }
+}
