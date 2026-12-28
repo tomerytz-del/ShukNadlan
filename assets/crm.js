@@ -16063,6 +16063,7 @@ function renderVideoPreview(){
   document.getElementById('npVideoUrlHint').textContent = videoSlot
     ? 'להזנת קישור חיצוני יש להסיר קודם את הסרטון שהועלה (✕ על התצוגה המקדימה)'
     : 'יוטיוב, וימאו או צילומי רחפן - כתובת מלאה שמתחילה ב-https';
+  renderVideoAi();
   if (!videoSlot) return;
 
   const el = document.createElement('div');
@@ -16080,6 +16081,46 @@ function renderVideoPreview(){
   el.querySelector('.x').addEventListener('click', removeVideo);
   wrap.appendChild(el);
 }
+
+/* "אין לך סרטון?" - אותה הפקה של כרטיס הנכס (produceMarketingVideo), במקום שבו מחפשים סרטון.
+   מוצג רק כשאין קובץ ואין קישור, ורק בנכס של הסוכן/ת. השורה נושאת pc-chip ו-badge, ולכן
+   האפליקציה מסתירה אותה כשהיא בתשלום. הזכאות והחיוב נבדקים במסד, ב-start_property_video_job. */
+function renderVideoAi(){
+  const box = document.getElementById('npVideoAi');
+  const row = editingPropertyId ? propRowById(editingPropertyId) : null;
+  box.innerHTML = '';
+  box.hidden = !currentAgent || !!videoSlot || !!document.getElementById('npVideoUrl').value.trim()
+    || (!!row && !!row.agent_id && row.agent_id !== currentAgent.id);
+  if (box.hidden) return;
+  const base = { label:'אין לך סרטון? ניצור אחד מהתמונות', icon:'film' };
+  if (currentAgent.tier !== 'mid' && currentAgent.tier !== 'premium'){
+    addGroupAction(box, { ...base, desc:'זמין במסלולים PROFESSIONAL ו-Elite. לפרטים ולשדרוג', href: pricingUrl(currentAgent), blank:true });
+    return;
+  }
+  const mid = currentAgent.tier === 'mid';
+  addGroupAction(box, {
+    ...base, desc:'רילס של כ-18 שניות עם קריינות והפרטים שלך',
+    badge: mid ? shekel(priceOf('property_video_price_mid', 25)) : 'כלול', badgeFree: !mid,
+    onClick: btn => {
+      const why = videoAiBlocker();
+      if (why){ showToast(why); return; }
+      produceMarketingVideo(propRowById(editingPropertyId), btn, currentAgent.id);
+    },
+  });
+}
+
+// ההפקה קוראת את הנכס מהמסד, ולכן רק נכס שבאוויר ורק תמונות שכבר נשמרו
+function videoAiBlocker(){
+  const row = editingPropertyId ? propRowById(editingPropertyId) : null;
+  if (videoBusy) return 'סרטון מהמכשיר עוד בעיבוד. אפשר לבטל אותו או להמתין.';
+  if (!row) return 'קודם שומרים את הנכס עם התמונות, ואז אפשר ליצור סרטון מכרטיס הנכס או מהעריכה.';
+  if (row.status !== 'active') return 'אפשר ליצור סרטון רק לנכס שמפורסם באתר.';
+  if (JSON.stringify(imageSlots.map(s => s.blob ? null : s.url)) !== JSON.stringify(row.images || []))
+    return 'יש שינוי בתמונות שעוד לא נשמר. שמרו את הנכס, ואז אפשר ליצור ממנו סרטון.';
+  if (imageSlots.length < 2) return 'צריך לפחות 2 תמונות בנכס כדי ליצור סרטון.';
+  return '';
+}
+document.getElementById('npVideoUrl').addEventListener('input', renderVideoAi);
 
 function removeVideo(){
   if (videoSlot?.previewUrl) URL.revokeObjectURL(videoSlot.previewUrl);
@@ -17691,6 +17732,10 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
   let signExclusivityAfterSave = false;
   const ownerName = document.getElementById('npOwnerName').value.trim();
   const ownerPhone = document.getElementById('npOwnerPhone').value.trim();
+  /* סרטון שלא נגעו בו אינו נכתב: הפקה שהסתיימה בזמן שהטופס פתוח כבר שמרה סרטון, וערך ישן
+     מהטופס היה מוחק אותו */
+  const videoUntouched = u => !!editingPropertyId && (u || null) === videoOriginalUrl;
+  if (videoUntouched(videoUrl)) delete payload.video_url;
   if (editingPropertyId){
     /* ‏.select('id'): ‏RLS שחוסם מחזיר 0 שורות ולא שגיאה, והטופס היה אומר
        "נשמר" על כלום - למשל מנהל/ת שעורך/ת נכס של סוכן/ת לפני שההרשאה במסד. */
@@ -17812,6 +17857,7 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
 
       mediaStage = 'שמירת קישורי המדיה';
       const mediaPatch = { images: urls, marketing_image: marketingUrl, video_url: uploadedVideoUrl ?? videoUrl };
+      if (videoUntouched(mediaPatch.video_url)) delete mediaPatch.video_url;
       // נכס שהוחזר מהארכיון: טופס "נכס חדש" נפתח בלי מדיה, ולכן ערך ריק כאן
       // הוא "לא העליתי כלום" ולא "מחקו את התמונות שכבר יש"
       if (restoredProperty){
@@ -20409,7 +20455,7 @@ async function produceMarketingVideo(property, btn, agentId){
     if (!res.ok || data.error){
       const messages = {
         insufficient_balance: `יתרה לא מספיקה - נדרש ${shekel(data.required)}. טענו קרדיט ונסו שוב`,
-        not_eligible:         'הפקת סרטון זמינה לסוכני MID ו-Premium בלבד',
+        not_eligible:         'הפקת סרטון זמינה במסלולים PROFESSIONAL ו-Elite',
         monthly_cap_reached:  `נוצלה המכסה החודשית (${data.used}/${data.cap} סרטונים). המכסה מתחדשת בתחילת החודש`,
         job_in_progress:      'כבר רצה הפקת סרטון לנכס הזה - יש להמתין לסיומה',
         video_exists:         'לנכס כבר יש סרטון - יש לאשר החלפה',
@@ -20456,6 +20502,12 @@ async function produceMarketingVideo(property, btn, agentId){
     if (row.status === 'done'){
       showToast('הסרטון מוכן והוצמד לנכס 🎬');
       await loadProperties(agentId);
+      // הטופס של אותו נכס פתוח ועוד אין בו סרטון: מציגים את החדש
+      const ready = propRowById(property.id)?.video_url;
+      if (ready && editingPropertyId === property.id && !videoSlot && !videoBusy && !document.getElementById('npVideoUrl').value.trim()){
+        videoOriginalUrl = ready; videoSlot = { url: ready };
+        renderVideoPreview();
+      }
       return;
     }
     if (row.status === 'failed'){
