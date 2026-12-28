@@ -503,6 +503,8 @@
   async function wakeMic(me, again){
     if (await noteMic(me, 'open', 1200) !== false) return true;
     if (me.over) return false;
+    const muted = () => !again && micGone(me) === 'muted';   // באמצע שיחה watchMic ממתין לו
+    if (muted()) return lateMic(me);   // הבדיקה הגולמית היא על סינון רעשים, ולא על השתקה
     if (!again) say('בודקת את המיקרופון', '');
     me.probing = true;   // בלי ביטול הד: באמצע שיחה היא הייתה שומעת את עצמה
     let raw;
@@ -514,7 +516,7 @@
     if (again && raw) gated(me);   // הגולמי שומע והמסונן אפס: זה הסינון
     const last = noteMic(me, 'again', 1200);
     if (raw !== false || await last !== false) return true;   // הגולמי חי: לא מחכים לבדיקה השלישית
-    return !again && lateMic(me);
+    return muted() && lateMic(me);
   }
   /* באייפון מערכת ההפעלה יכולה להשתיק מיקרופון שזה עתה נפתח (muted), והוא חוזר אחרי כמה שניות: 28.12.2026,
      ניסיון שנכשל ואחד שהצליח 38 שניות אחריו. שני ניסיונות נוספים לפני שמוצגת שגיאה. */
@@ -522,9 +524,9 @@
     for (const name of ['late', 'late2']){
       if (me.over) return false;
       say('המיקרופון מתעורר', 'עוד כמה שניות, לא צריך ללחוץ שוב');
-      for (const end = Date.now() + 2500; Date.now() < end && !me.over && micGone(me) === 'muted';) await wait(100);
+      for (const end = Date.now() + 2500; Date.now() < end && micGone(me) === 'muted';) await wait(100);
       if (me.over) return false;
-      if (me.meter) me.meter.ctx.resume().catch(() => {});
+      me.meter.ctx.resume().catch(() => {});
       if (micGone(me) || !await micAlive(me, 400)) await reopenMic(me, SPEECH);
       if (await noteMic(me, name, 1200) !== false) return true;
     }

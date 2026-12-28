@@ -104,9 +104,9 @@ export function rowPrices(raw: unknown): Map<number, number> {
   return new Map(list.map((x) => [Number(x?.row), Number(x?.price)] as const).filter(([row, price]) => Number.isInteger(row) && price > 0));
 }
 
-/** מחיר שכנראה תומלל לא נכון. במכירה, מתחת ל-100 הליבה קוראת כמיליונים (salePriceFromMillions), ולכן הוא תקין. */
+/** מחיר שכנראה תומלל לא נכון. מקבל אותו אחרי salePriceFromMillions של הליבה; 10,000 במכירה הוא הסף של האזהרה שם. */
 export function oddPrice(price: number, deal: unknown): boolean {
-  return deal === "rent" ? price < 200 || price > 300_000 : price >= 100 && price < 20_000;
+  return deal === "rent" ? price < 200 || price > 300_000 : price < 10_000;
 }
 
 /**
