@@ -1695,6 +1695,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* לא ‎.mkt-card‎: זה השם של כרטיסי השווקים בהמשך הקובץ, והם דרסו כאן את הרקע ואת הפריסה */
   .mktcopy-card{max-width:600px;display:flex;flex-direction:column;max-height:92vh}
   .mktcopy-card .pm-body{overflow:auto}
+  /* אפליקציה מותקנת ישנה מזריקה את ההערה הזו לתגית המסלול בכותרת ושוברת אותה. בגרסה החדשה זה ב-native-bridge.js */
+  header.crm [data-shuk-pay-note]{display:none !important}
   .mkt-facts{font-size:.78rem;color:var(--ink-soft);background:var(--paper-raised);border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:9px 11px;margin-bottom:12px;line-height:1.5}
   .mkt-label{font-size:.74rem;font-weight:800;color:var(--ink);margin:10px 0 4px}
   .mktcopy-card textarea{width:100%;font:inherit;font-size:.85rem;line-height:1.6;padding:10px 12px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:#fff;resize:vertical}
