@@ -2331,6 +2331,8 @@ async function mountArea3d(p, map){
   /* אחרי שורת הכתובת, שנשארת צמודה למפה */
   (document.getElementById('mapNote') || frame).after(box);
   frame.append(f, btn);
+  /* המפה במסך מלא נפתחה לפני שהנקודות הגיעו: היא נוצרת פעם אחת, ולכן מוסיפים לה עכשיו */
+  if (propMapFull) areaPins(propMapFull);
 
   const more = box.querySelector('.map-pois-more');
   const showAll = on => { box.classList.toggle('all', on); if (more){ more.setAttribute('aria-expanded', String(on)); more.textContent = on ? 'הצגת הקרוב מכל קטגוריה' : 'הצגת כל ' + pois.length + ' המקומות'; } };

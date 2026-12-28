@@ -289,12 +289,13 @@ function renderPanel(pois){
   var have={},box=$('a3Chips');pois.forEach(function(p){if(CATS[p.k])have[p.k]=1});
   if(CAT&&!have[CAT])CAT=null;
   Object.keys(CATS).forEach(function(k){ON[k]=!CAT||CAT===k});
-  box.replaceChildren();
-  function chip(k,text,color){var b=document.createElement('button'),on=CAT===k;b.type='button';b.className='a3-chip'+(on?' on':'');
-    b.style.setProperty('--c',color);b.textContent=text;b.setAttribute('aria-pressed',String(on));
+  /* הכפתורים נבנים פעם אחת ורק מתעדכנים, כדי שהמיקוד במקלדת יישאר על הכפתור שנלחץ */
+  function chip(k,text,color){var b=document.createElement('button');b.type='button';b.className='a3-chip';b.a3k=k;
+    b.style.setProperty('--c',color);b.textContent=text;
     b.addEventListener('click',function(){CAT=k;var s=STATE.pois[SEL];if(s&&k&&s.k!==k)setSel(-1);renderPanel(STATE.pois);need=true});box.appendChild(b)}
   var cats=Object.keys(CATS).filter(function(k){return have[k]});
-  if(cats.length>1){chip(null,'הכול','#2b2a26');cats.forEach(function(k){chip(k,CATS[k].i+' '+CATS[k].n,CATS[k].c)})}
+  if(!box.children.length&&cats.length>1){chip(null,'הכול','#2b2a26');cats.forEach(function(k){chip(k,CATS[k].i+' '+CATS[k].n,CATS[k].c)})}
+  Array.prototype.forEach.call(box.children,function(b){var on=CAT===b.a3k;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on))});
   box.hidden=!box.children.length;
   var rows=pois.map(function(p,j){var xy=toLocal(p.lng,p.lat);return {p:p,j:j,d:distSite(xy[0],xy[1])}})
     .filter(function(r){return CATS[r.p.k]&&ON[r.p.k]}).sort(function(a,b){return a.d-b.d});
