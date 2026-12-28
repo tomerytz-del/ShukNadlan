@@ -2064,6 +2064,17 @@ async function freshPendingImages(agentId: string): Promise<string[]> {
   return (data?.pending_images as string[]) || [];
 }
 
+/**
+ * נשלחה עוד הודעה ליד זו. הקלטה ותמונה נכנסות לרצף רק אחרי ההורדה והתמלול שלהן, אבל ביומן הן כבר בהגעה.
+ * בשגיאה true: מחכים כמו קודם, ולא עונים פעמיים.
+ */
+async function sentNearby(phone: string, waId: string, arrivedAt: number): Promise<boolean> {
+  const { data, error } = await supabase.from("whatsapp_messages").select("id")
+    .eq("wa_phone", phone).eq("direction", "in").neq("wa_message_id", waId)
+    .gte("created_at", new Date(arrivedAt - 5000).toISOString()).limit(1);
+  return !!error || !!data?.length;
+}
+
 /** חותמת התמונה הממתינה האחרונה. null אם אין חותמת או שהעמודה חסרה: נשאר חלון האלבום. */
 async function newestPendingImageAt(agentId: string): Promise<number | null> {
   const { data, error } = await supabase.from("whatsapp_conversations")
@@ -3461,6 +3472,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
   const photo = msg.type === "image" && !forwardedPrefix(msg);
   // תמונות ממתינות ישנות אינן אלבום שנפתח עכשיו. טקסט לא מחכה בגללן 4 שניות.
   // תמונה מהשניות האחרונות, מסמך, או הודעה מועברת - נשארים על החלון הארוך.
+  // הודעה קולית: התמלול כבר היה חלק מההמתנה, אלא אם עוד הודעה בדרך
   const burstMs = photo
     ? IMAGE_BURST_WAIT_MS
     : quickType
@@ -3469,6 +3481,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       albumMs: BURST_WAIT_MS,
       pendingImages: pendingNow.length,
       newestImageAt: pendingNow.length ? await newestPendingImageAt(agent.id) : null,
+      waitedMs: voiceKind && !(await sentNearby(from, msg.id, arrivedAt)) ? transcribeMs : null,
     })
     : BURST_WAIT_MS;
   await sleep(burstMs);

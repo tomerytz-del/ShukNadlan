@@ -22,7 +22,7 @@ import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injecti
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import { formCard, type LiveScreen, type ScreenCard } from "../whatsapp-webhook/live-screen.ts";
-import { rowsToFix, alreadyDone, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, requestAfterYes, sameInput } from "../whatsapp-webhook/live-actions.ts";
+import { rowsToFix, alreadyDone, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, plainSaveQuestion, requestAfterYes, sameInput, savedSentence } from "../whatsapp-webhook/live-actions.ts";
 import { actionsNote, asManyAsSaid, filesNote, knownNote, type LiveAction, type LiveContext, type LiveItem, liveItems, openQuestion, pickCards, resumeNote, said } from "./items.ts";
 import { MAX_SENTENCES, chunk, fillerReply, forVoice, lastMinute, type LiveMessage, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
 
@@ -55,7 +55,7 @@ const LIVE_NOTE = "**זו שיחה קולית חיה, כמו שיחת טלפון
   'בקשה לפתוח, להראות או להגיע לכרטיס - open_card, ולא הפניה לוואטסאפ. crm_button_sent, כותרות והודעות "שיוצאות אחרי התשובה" - אינם חלים בשיחה: כפתור עם קישור הוא כרטיס על המסך, ובמיניסייט הסוכן שולח בעצמו בלחיצה עליו. card_text הוא הטקסט של הכרטיס: כאן כן אומרים את עיקרו במשפט.';
 
 const CALL_TTL_MS = 60_000;
-// מהגעת ה"כן" ועד הביצוע. הקריאה למודל לוקחת לבדה כשנייה, כך שברוב התורים אין המתנה
+// מהגעת ה"כן" ועד הביצוע: "כן... אבל ב-4,200" מגיע קודם כחצי משפט. ב"כן" בלי מודל זו רצפת הזמן
 const CONFIRM_SETTLE_MS = 1500;
 // הדפדפן סופר מרגע החיבור והשרת מהלחיצה, ולכן משפט מהשניות האחרונות מגיע "אחרי הזמן"
 const END_SLACK_MS = 5000;
@@ -156,7 +156,15 @@ Deno.serve(async (req: Request) => {
   const facts = new Set<string>();
   const at = new Date(arrivedAt).toISOString();
   const waiting = async () => (await actsP).filter((a) => a.status === "pending" && a.turn === turnNo - 1);
-  let claimed = false, askPublish = false;
+  let claimed = false, askPublish = false, allSaved = false;
+  let readyLine: string | null = null;
+  /** מה מחכה לאישור, והאם המשפט הזה מאשר אותו. */
+  const assent = async () => {
+    const ready = await waiting();
+    const clean = isAssent(userText, ready.some((a) => isCancel(a.tool, a.input)));
+    const more = clean ? null : requestAfterYes(userText, ready);
+    return { ready, more, yes: (asked || (ready.length > 0 && ready.every((a) => a.heard))) && (clean || !!more) };
+  };
   const writes: LiveWrites = {
     async stage(tool, input, check) {
       if (alreadyDone(await actsP, tool, input)) {
@@ -205,11 +213,8 @@ Deno.serve(async (req: Request) => {
       };
     },
     async confirm(run) {
-      const ready = await waiting();
-      const cancelling = ready.some((a) => isCancel(a.tool, a.input));
-      const clean = isAssent(userText, cancelling);
-      const more = clean ? null : requestAfterYes(userText, ready);
-      if (!(asked || (ready.length && ready.every((a) => a.heard))) || !(clean || more)) {
+      const { ready, more, yes } = await assent();
+      if (!yes) {
         const { data } = await supabase.from("gabriela_live_actions").select("id").eq("call_id", callId).eq("claimed_turn", turnNo);
         if (data?.length) {
           return {
@@ -237,6 +242,7 @@ Deno.serve(async (req: Request) => {
       // @ts-ignore - EdgeRuntime.waitUntil זמין ב-Edge Functions של Supabase
       EdgeRuntime.waitUntil(work.catch(() => {}));
       const results = await work;
+      allSaved = results.every((r) => r.result.ok === true);
       if (results.some((r) => r.tool === "ask_mentor")) limit.allow(6);
       // כאן ולא ב-runAll: גם תור מקביל שקיבל את התוצאה מהמסד צריך לפתוח
       const order = rows[0].mine ? rows : [...rows].sort((a, b) => a.id - b.id);   // הסדר של resultsOf
@@ -252,6 +258,7 @@ Deno.serve(async (req: Request) => {
         draft.result = { ...draft.result, guidance: "הנכס נשמר ועוד לא פורסם. במשפט אחד: נשמר, ולפרסם אותו באתר? אישור בתור הבא הוא confirm_action." };
       }
       const also = more ? { also_asked: `באותו משפט ביקשו גם: "${more}". להמשיך לזה עכשיו בכלי המתאים, ולומר יחד מה נשמר ומה נמצא.` } : {};
+      if (results.length === 1 && !more && (!draft || askPublish)) readyLine = savedSentence(results[0].tool, order[0].input, results[0].result);
       if (results.length === 1) return { ...results[0].result, ...(pinned.length ? { on_screen: pinned.length } : {}), ...also };
       return { ...also, ok: results.some((r) => r.result.ok !== false), note: "כל פעולה לחוד. לומר מה נשמר ומה לא.", results };
     },
@@ -499,6 +506,11 @@ Deno.serve(async (req: Request) => {
             model: GABRIELA_SONNET,
             effort: "low",
             onText: (delta) => sentences.push(delta),
+            // "כן" על "לשמור?": השמירה מיד. סריקת הזרקה שמצאה משהו עוברת דרך המודל, כמו כל משפט אחר
+            confirmNow: findings.length
+              ? undefined
+              : assent().then(({ ready, yes }) => yes && plainSaveQuestion(all.at(-1)?.content || "", ready)),
+            confirmedLine: () => readyLine,
           });
           if (staged && final === TURN_INCOMPLETE) await dropStaged();
         }
@@ -510,7 +522,8 @@ Deno.serve(async (req: Request) => {
         outcome = hungUp ? "interrupted" : abort.signal.aborted ? "timeout" : "error";
         if (!hungUp) {
           console.error("live turn failed", String((err as Error)?.message || err).slice(0, 300));
-          say("סליחה, משהו נתקע לי. אפשר לומר את זה שוב?");
+          // נפל בניסוח, אחרי השמירה: "לומר שוב" היה מוביל לשמירה כפולה
+          say(allSaved ? "זה נשמר, אבל נתקעתי באמצע המשפט. אפשר להמשיך." : "סליחה, משהו נתקע לי. אפשר לומר את זה שוב?");
         }
       } finally {
         clearTimeout(timer);

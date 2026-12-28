@@ -128,6 +128,7 @@ export const confirmedInput = (tool: string, input: Record<string, unknown>) =>
 export const confirmedOutbox = (tool: string): OutboxItem[] | undefined => ASKS_BY_BUTTON.has(tool) ? undefined : [];
 
 const words = (s: string) => new Set(s.split(" "));
+const tokens = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
 const YES = words("כן חיובי בטח ברור מאשר מאשרת אישרתי מאושר תצרפי לצרף תרשמי לרשום אשרי תאשרי לאשר תשמרי שמרי לשמור תוסיפי תקבעי תעדכני תכניסי להכניס תקלטי לקלוט תייבאי לייבא תפתחי תפרסמי לפרסם תשאלי תכיני תשתפי תקפיצי להקפיץ תעשי תמשיכי קדימה יאללה סבבה בסדר אוקיי אוקי קיי מעולה מצוין נכון בדיוק סגור טוב יופי");
 const CANCEL = words("תבטלי לבטל תסירי להסיר תמחקי תורידי להוריד");
 const PLAIN = words("או אני אין בעיה את אותו אותה אותם זה זאת לי נו אז עכשיו כבר מיד תודה בבקשה גבריאלה הנכס הדירה הלקוח הלקוחה הליד הפגישה הסיור המשימה המיניסייט ההסכם הבלעדיות התמונות הקובץ הנכסים הלקוחות הלידים כולם המודעה המנטור באתר ביומן");
@@ -138,7 +139,7 @@ const PLAIN = words("או אני אין בעיה את אותו אותה אותם
  */
 export function isAssent(text: string, cancelling = false): boolean {
   if (text.includes("?")) return false;
-  const all = text.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
+  const all = tokens(text);
   const yes = (t: string) => YES.has(t) || (cancelling && CANCEL.has(t));
   return all.some(yes) && all.every((t) => yes(t) || PLAIN.has(t));
 }
@@ -159,7 +160,7 @@ const CHANGES = /\d{3}|אלף|אלפים|מיליון|מליון|(?:^| )ש(?:ה|
 export function requestAfterYes(text: string, pending: readonly { tool: string; input: Record<string, unknown> }[]): string | null {
   const said = text.trim().replace(/\?$/, "");
   if (said.includes("?")) return null;
-  const all = said.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
+  const all = tokens(said);
   const cancelling = pending.some((a) => isCancel(a.tool, a.input));
   for (let i = 1; i < all.length; i++) {
     if (!isAssent(all.slice(0, i).join(" "), cancelling)) continue;
@@ -170,6 +171,34 @@ export function requestAfterYes(text: string, pending: readonly { tool: string; 
     return CHANGES.test(rest) || all.slice(i).some((w) => DOUBT.has(w.replace(/^ו/, ""))) ? null : rest;
   }
   return null;
+}
+
+// הפועל בשאלה חייב להיות של הפעולה שמחכה: "להוסיף תמונות?" כשמחכה פרסום אינו שאלה על הפרסום. בלי "להוסיף",
+// שהוא כמעט תמיד פרט ולא הפעולה כולה. כלי שאינו כאן - המודל מחליט
+const ASKED_AS: [RegExp, ReadonlySet<string>][] = [
+  [/^(create_property|create_client|add_lead)$/, words("לשמור לפתוח לרשום לאשר")],
+  [/^(update_property|update_client)$/, words("לשמור לעדכן לשנות לאשר")],
+  [/^agenda_add$/, words("לקבוע לרשום לשמור לאשר")],
+  [/^agenda_update$/, words("להזיז לדחות לסמן לעדכן לאשר")],
+];
+const TAKE_DOWN = words("להוריד לסמן להעביר לבטל לאשר");
+// "לשמור, או קודם להוסיף טלפון?", "לשמור ולהוסיף ממ״ד?", "לעדכן פרט נוסף?": "כן" עליהן אינו אישור למה שהוכן
+const NOT_THIS = words("או גם עוד נוסף נוספת נוספים אחר אחרת משהו קודם במקום עדיין מה מי איזה איזו כמה מתי איפה למי");
+
+/**
+ * התשובה שנשמעה מסתיימת בשאלת אישור אחת ופשוטה על הפעולה שמחכה. רק עליה "כן" שומר בלי לשאול את המודל
+ * (gabriela-live-llm). בכל ספק false: המודל מחליט, כמו קודם, ורק לאט יותר.
+ */
+export function plainSaveQuestion(answer: string, pending: readonly { tool: string; input: Record<string, unknown> }[]): boolean {
+  const said = answer.trim();
+  if (pending.length !== 1 || said.indexOf("?") !== said.length - 1) return false;
+  const { tool, input } = pending[0];
+  const verbs = tool === "set_property_status" && !isCancel(tool, input) ? words("לפרסם להעלות לאשר")
+    : isCancel(tool, input) ? TAKE_DOWN : ASKED_AS.find(([re]) => re.test(tool))?.[1];
+  const all = tokens(said.split(/[.!:\n]\s+/).at(-1)!);
+  if (!verbs || all.some((w) => NOT_THIS.has(w) || /^ול/.test(w))) return false;
+  // "לשמור דירה בהרצל 12?" או "דירה בהרצל 12, לשמור?"
+  return verbs.has(all[0]) || verbs.has(all.at(-1)!);
 }
 
 /** הפעולה שמחכה היא הורדה או ביטול. "לפרסם?" ואחריו "תבטלי" אינו אישור לפרסם. */
@@ -195,6 +224,53 @@ export function alreadyDone(actions: readonly DoneAction[], tool: string, input:
   if (!/^(create_property|create_client|update_property|update_client)$/.test(tool)) return false;
   const last = actions.filter((a) => a.tool === tool && a.status === "done" && a.result?.ok === true).at(-1);
   return !!last && asText(last.input) === asText(input);
+}
+
+// מה שמותר להתעלם ממנו: מזהים, מה שכבר על המסך, והנחיות שהמשפט המוכן ממלא. **כל שדה אחר מחזיר למודל**
+const QUIET = new Set(("ok property_id client_id lead_id title full_name status published updated_fields images_attached on_map on_public_site matching_alerts " +
+  "needs_confirmation guidance reply_note crm_link link needs neighborhood saved_to item reminder action on_screen").split(" "));
+const STATUS_SAID: Record<string, string> = {
+  active: "הנכס עלה לאתר.", unpublished: "הנכס ירד מהפרסום.", archived: "הנכס עבר לארכיון.",
+  sold: "סימנתי שהנכס נמכר.", rented: "סימנתי שהנכס הושכר.",
+};
+
+/**
+ * המשפט שאחרי שמירה נקייה, בלי לשאול את המודל. null: יש בתוצאה מה לומר (התאמות, שאלה, אזהרה, שדה שלא
+ * מוכר כאן), והמודל מנסח. לכן שדה חדש בתוצאה של כלי נאמר תמיד, גם אם לא הוסיפו אותו לכאן.
+ */
+export function savedSentence(tool: string, input: Record<string, unknown>, result: Record<string, unknown>): string | null {
+  // deno-lint-ignore no-explicit-any
+  const r = result as Record<string, any>;
+  if (r.ok !== true) return null;
+  const guessed = tool === "create_property" && !!r.approximate_location;
+  const quiet = (k: string, v: unknown) => v === undefined || QUIET.has(k) || (guessed && k === "approximate_location") || (Array.isArray(v) && !v.length);
+  if (Object.entries(r).some(([k, v]) => !quiet(k, v))) return null;
+  switch (tool) {
+    case "create_property": {
+      const saved = `הנכס נשמר${r.published ? " ועלה לאתר" : ""}${guessed ? ", והמיקום על המפה מוערך" : ""}.`;
+      return r.needs_confirmation ? `${saved} לפרסם אותו באתר?` : saved;
+    }
+    case "update_property": {
+      const price = Number(input.price);
+      return price > 0 && String(r.updated_fields) === "price" ? `המחיר עודכן ל-${price.toLocaleString("en-US")}.` : "הנכס עודכן.";
+    }
+    case "set_property_status":
+      return STATUS_SAID[r.status] || null;
+    case "create_client":
+      return r.full_name ? `הכרטיס של ${r.full_name} נשמר.` : null;
+    case "update_client":
+    case "set_client_status":
+      return r.full_name ? `הכרטיס של ${r.full_name} עודכן.` : null;
+    case "add_lead":
+      return "הליד נשמר בלידים שלך.";
+    case "agenda_add":
+    case "agenda_update": {
+      if (!r.item?.title || r.item.client_followup) return null;
+      if (tool === "agenda_add") return `רשמתי ביומן: ${r.item.title}, ${r.item.when}.`;
+      return r.action === "done" ? "סימנתי שבוצע." : r.action === "cancel" ? "ביטלתי ביומן." : r.action === "reschedule" ? `הזזתי ל${r.item.when}.` : null;
+    }
+  }
+  return null;
 }
 
 /** כפתורי הקישור של הכלים, ככרטיסים על המסך. כפתורי תשובה אינם חלים בשיחה. */

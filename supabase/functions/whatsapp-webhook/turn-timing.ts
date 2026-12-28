@@ -81,19 +81,22 @@ export function mergeTurnKind(prev: TurnKind, next: TurnKind): TurnKind {
  * כמה טקסט מחכה כשיש תמונות ממתינות.
  * תמונה מהשניות האחרונות: חלון האלבום, כדי שכיתוב ותמונה נוספת ייכנסו לאותו תור.
  * תמונה ישנה: חלון קצר. בלי חותמת: חלון האלבום, כמו לפני השינוי.
+ * waitedMs (התמלול של הודעה קולית) יורד מהחלון הקצר: מה שנשלח בינתיים כבר ברצף.
  */
 export function textBurstWaitMs(opts: {
   quickMs: number;
   albumMs: number;
   pendingImages: number;
   newestImageAt: number | null;
+  waitedMs?: number | null;
   now?: number;
 }): number {
-  if (opts.pendingImages <= 0) return opts.quickMs;
+  const quick = Math.max(0, opts.quickMs - (opts.waitedMs ?? 0));
+  if (opts.pendingImages <= 0) return quick;
   if (opts.newestImageAt == null || !Number.isFinite(opts.newestImageAt)) return opts.albumMs;
   const now = opts.now ?? Date.now();
   if (now - opts.newestImageAt <= TEXT_IMAGE_JOIN_MS) return opts.albumMs;
-  return opts.quickMs;
+  return quick;
 }
 
 export function setTurnClock(agentId: string, clock: TurnClock) {

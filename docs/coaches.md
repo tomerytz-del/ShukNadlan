@@ -307,6 +307,12 @@ select day, count(*) filter (where model <> 'copy') calls, count(*) filter (wher
   "איך עושים".
 - **היומן:** כל שאלה ותשובה נכתבות ל-`coach_questions` עם המודל והטוקנים. הסוכן/ת
   קורא/ת את השורות של עצמו/ה בלבד, ואין כתיבה מהדפדפן.
+- **התשובה נכתבת תוך כדי** (28.12.2026): הדפדפן שולח `stream: true`, ו-`coach-ask` מחזירה `text/event-stream` של
+  ‏`{ at, add }` ובסוף `{ answer, remaining }` או `{ error }`. **הסוף הוא הקובע** ומחליף את מה שנכתב. `partialAnswer`
+  מחליטה מה מותר להראות באמצע: בלי הסימון "נושא חסר" ובלי קישור חצוי. בלי `stream` התשובה היא JSON כמו קודם, ודפדפן חדש
+  מול פונקציה ישנה (ולהפך) עובד. **זה מקצר את הזמן עד המילה הראשונה, לא את הזמן הכולל.** בקול ובוואטסאפ התשובה יוצאת שלמה.
+- **כמה מחכים:** `first_ms` ו-`total_ms` ב-`coach_questions` (מיגרציה `20280630090000`), לכל הערוצים:
+  `select kind, count(*), percentile_cont(0.5) within group (order by first_ms) f, percentile_cont(0.5) within group (order by total_ms) t from coach_questions where total_ms is not null group by 1`.
 - **השדה מוצג גם בלי סיכום** (מאז 18.10.2026): סוכן/ת שעוד לא קיבל/ה סיכום
   רואה כרטיס "עוד אין סיכום יומי" עם השדה. הפונקציה לא בודקת את
   `AGENT_COACH_ENABLED`, והמכסה היא מה שתוחם את העלות.

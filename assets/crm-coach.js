@@ -383,9 +383,9 @@ function coachAskHtml(kind, questions){
     ${coachVoiceLockHtml()}
     ${sugg.length && !st.q ? `<div class="coach-ask-sugg">${sugg.map(q =>
       `<button type="button" data-coach-q="${kind}" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}</div>` : ''}
-    ${st.q ? `<div class="coach-ask-out${st.folded ? ' is-folded' : ''}" aria-live="polite">
+    ${st.q ? `<div class="coach-ask-out${st.folded ? ' is-folded' : ''}" aria-live="polite" aria-busy="${!!st.busy}">
       <div class="coach-ask-head"><p class="coach-ask-q">${escapeHtml(st.q)}</p>${coachFoldBtn(kind, st)}</div>
-      ${st.folded ? '' : st.busy ? '<p class="coach-ask-a is-busy">המנטור חושב<span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span></p>'
+      ${st.folded ? '' : st.busy ? coachBusyHtml('coach-ask-a', st)
         : st.err ? `<p class="coach-ask-a is-err">${escapeHtml(st.err)}</p>`
         : `${coachVoiceBarHtml(kind, st)}<p class="coach-ask-a">${coachAnswerHtml(st.a)}</p>`}
       ${st.remaining != null && !st.busy && !st.folded ? `<p class="coach-ask-left">${st.remaining
@@ -413,6 +413,39 @@ function coachFoldBtn(kind, st){
     + (st.folded ? 'הצגת התשובה' : 'צמצום') + '</button>';
 }
 
+/* בזמן שהמנטור כותב: מה שכבר נכתב, ועד המילה הראשונה "חושב". ‏aria-busy על האזור
+   מונע מקורא מסך להקריא כל כמה מילים מחדש - הוא שומע את התשובה השלמה. */
+function coachBusyHtml(cls, st){
+  return st.a ? `<p class="${cls}">${coachAnswerHtml(st.a)}</p>`
+    : `<p class="${cls} is-busy">המנטור חושב<span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span></p>`;
+}
+/* רק הפסקה עצמה, בכל מקום שמציג אותה. ציור מלא (coachRepaint) כל 80ms היה מחליף גם
+   את השדה והכפתורים, ומאפס גלילה. */
+function coachStreamPaint(kind){
+  document.querySelectorAll(`[data-coach-ask-box="${kind}"] .coach-ask-out .coach-ask-a, #homeCoachRow[data-kind="${kind}"] #homeAskOut .a`)
+    .forEach(p => { p.classList.remove('is-busy'); p.innerHTML = coachAnswerHtml(coachAsk[kind].a); });
+}
+/* התשובה בזרימה (coach-ask, stream). מחזיר את ההודעה האחרונה - אותו מבנה כמו ה-JSON הרגיל. */
+async function coachReadStream(res, kind){
+  const st = coachAsk[kind];
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;){
+    const { done, value } = await reader.read();
+    if (done) return { error: 'coach_unavailable' };   // נותק לפני ההודעה האחרונה
+    buf += dec.decode(value, { stream: true });
+    const parts = buf.split('\n\n');
+    buf = parts.pop();
+    for (const part of parts){
+      const msg = JSON.parse(part.replace(/^data: /, ''));
+      if (msg.at == null) return msg;
+      st.a = st.a.slice(0, msg.at) + msg.add;
+      coachStreamPaint(kind);
+    }
+  }
+}
+
 /* ‏voice: שאלה בקול (coach-voice) - { audio } כשהגיעה הקלטה (גיבוי Whisper), או {}
    כשהטקסט מההכתבה בדפדפן. בלי voice - coach-ask, כמו תמיד. */
 async function coachAskSend(kind, question, voice){
@@ -438,10 +471,12 @@ async function coachAskSend(kind, question, voice){
       body.append('speak', coachVoiceMuted() ? '0' : '1');
       body.append('audio', audio, /mp4|aac/.test(audio.type) ? 'question.m4a' : 'question.webm');
     } else {
-      body = JSON.stringify(voice ? { kind, question: q, speak: !coachVoiceMuted() } : { kind, question: q });
+      body = JSON.stringify(voice ? { kind, question: q, speak: !coachVoiceMuted() } : { kind, question: q, stream: true });
     }
     const res = await fetch(SUPABASE_URL + '/functions/v1/' + (voice ? 'coach-voice' : 'coach-ask'), { method: 'POST', headers, body });
-    const data = await res.json().catch(() => ({}));
+    // הפונקציה הישנה, ושגיאה לפני השאלה, עונות JSON
+    const data = /event-stream/.test(res.headers.get('Content-Type') || '')
+      ? await coachReadStream(res, kind) : await res.json().catch(() => ({}));
     if (!res.ok || data.error){
       if (data.remaining != null) st.remaining = data.remaining;
       throw { code: data.error || String(res.status), message: data.error || ('HTTP ' + res.status) };
@@ -1010,8 +1045,9 @@ function homeCoachSync(){
     out.hidden = !st.q;
     if (st.q){
       out.classList.toggle('is-folded', !!st.folded);
+      out.setAttribute('aria-busy', String(!!st.busy));
       out.innerHTML = `<div class="head"><p class="q">${escapeHtml(st.q)}</p>${coachFoldBtn(kind, st)}</div>`
-        + (st.folded ? '' : st.busy ? '<p class="a is-busy">המנטור חושב<span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span></p>'
+        + (st.folded ? '' : st.busy ? coachBusyHtml('a', st)
           : st.err ? `<p class="a is-err">${escapeHtml(st.err)}</p>`
           : `${coachVoiceBarHtml(kind, st)}<p class="a">${coachAnswerHtml(st.a)}</p>`)
         + (st.remaining != null && !st.busy && !st.folded ? `<p class="left">${st.remaining

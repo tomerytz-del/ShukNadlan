@@ -13672,6 +13672,10 @@ export async function runAgentTurn(opts: {
   /** שיחה חיה: מה ידוע מהשיחה (conv.recent_note). נקרא במקביל להכנה, כדי לא לעכב את המילה הראשונה. */
   recentNote?: Promise<string>;
   files?: LiveFiles;
+  /** שיחה חיה: "כן" נקי על שאלת שמירה. confirm_action רץ מיד, בלי קריאה למודל שרק תבחר בו. */
+  confirmNow?: Promise<boolean>;
+  /** המשפט המוכן אחרי confirm_action. null: יש מה לספר על התוצאה, והמודל מנסח. */
+  confirmedLine?: () => string | null;
 }): Promise<string> {
   const { supabase, agent, conv, userContent, userSummary, allowedTools } = opts;
   const denied = opts.deniedToolMessage ||
@@ -13679,12 +13683,13 @@ export async function runAgentTurn(opts: {
   const ctx: ToolContext = { supabase, agent, conv, outbox: opts.outbox, screen: opts.screen && [], files: opts.files, userText: userSummary, limitedTurn: !!allowedTools };
   const effort = opts.effort ?? "medium";
   // במקביל: כולן לפני המילה הראשונה, ואינן תלויות זו בזו
-  const [demandOn, profile, flagOn, recentNote, gcal] = await Promise.all([
+  const [demandOn, profile, flagOn, recentNote, gcal, confirmNow] = await Promise.all([
     !allowedTools || allowedTools.has("open_demand_leads") ? cadenceButtonOn(supabase) : false,
     loadProfileForTurn(ctx),
     opts.model ? false : routeFlagOn(supabase),
     opts.recentNote,
     gcalLine(ctx),
+    opts.confirmNow,
   ]);
   if (recentNote) conv.recent_note = recentNote;
   const tools = [...agentTools(demandOn, allowedTools), ...(opts.screen ? [OPEN_CARD_TOOL, OPEN_FORM_TOOL] : []),
@@ -13811,9 +13816,14 @@ export async function runAgentTurn(opts: {
       console.warn("gabriela sonnet refused, retrying production model");
       return await retry();
     };
-    let response: Anthropic.Message;
+    // האישור כבר נבדק בקוד: אותו מסלול כאילו המודל קרא ל-confirm_action, בלי הסבב שלו
+    const confirmedInCode = i === 0 && !!confirmNow;
+    if (confirmedInCode && opts.timing) opts.timing.prepMs = Date.now() - opts.timing.startedAt;
+    let response: Pick<Anthropic.Message, "content" | "stop_reason">;
     try {
-      response = await answer();
+      response = confirmedInCode
+        ? { stop_reason: "tool_use", content: [{ type: "tool_use", id: "toolu_confirm_now", name: CONFIRM_ACTION_TOOL.name, input: {} } as Anthropic.ToolUseBlock] }
+        : await answer();
     } catch (err) {
       if (!closing || opts.signal?.aborted) throw err;
       // הכלים כבר רצו. "תקלה טכנית" הייתה שולחת את הסוכן/ת לבצע הכול שוב
@@ -13918,6 +13928,12 @@ export async function runAgentTurn(opts: {
       });
     }
     if (opts.signal?.aborted) stopForAbort();
+    const line = toolUses.length === 1 && toolUses[0].name === CONFIRM_ACTION_TOOL.name && !spoken ? opts.confirmedLine?.() : null;
+    if (line) {
+      finalText = line;
+      onText?.(line);
+      break;
+    }
 
     // נקודת שבירה שנייה, **מתגלגלת**: היא מסמנת את סוף מה שכבר נשלח, כך
     // שהסבב הבא יקרא אותו מהמטמון במקום לשלם עליו מחדש.
