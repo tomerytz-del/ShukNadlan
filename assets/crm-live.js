@@ -45,6 +45,11 @@
   const api = payload => edgeCall(SUPABASE_URL + '/functions/v1/gabriela-live-session', payload);
   const $ = id => document.getElementById(id);
   const active = () => !!call && !call.over;
+  // רטט קצר כשהיא עולה לקו ובסיום. רק באנדרואיד: הדפדפן באייפון לא מאפשר
+  const buzz = pattern => { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch(_){} };
+  /* ה-SDK מחכה באנדרואיד 3 שניות לפני החיבור, עד שהטלפון עובר למצב שיחה. המעבר מתחיל כשהמיקרופון נפתח, ואצלנו
+     זה קורה הרבה לפניו: סופרים מהפתיחה. קצר מדי = תחילת הברכה נחתכת */
+  const ANDROID_AUDIO_MS = 1500;
 
   /* ---------- הכניסות ---------- */
   async function probe(){
@@ -82,7 +87,7 @@
 
   /* ---------- הכרטיס ---------- */
   const STATE = {
-    connecting: ['מתחברת...', ''],
+    connecting: ['מתחברת לגבריאלה', 'עוד רגע מתחילים'],
     listening:  ['מקשיבה לך', ''],
     thinking:   ['רגע, בודקת', ''],
     speaking:   ['גבריאלה מדברת', 'אפשר לקטוע'],
@@ -262,7 +267,7 @@
   // הטקסט זהה ל-RESUME_TEXT בשרת (speech.ts), והבדיקה משווה ביניהם
   const RESUME_TEXT = 'ממשיכים מאיפה שהפסקנו';
   async function start(resume){
-    const me = call = { resumeId: resume, busy: '', picking: null, files: '', ended: '', typed: new Set(), state: '', stateAt: 0, asks: false, paused: false, taken: false, hides: 0, quietFor: 0, gated: false, gaps: 0, triedAt: 0, over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], asr: 0, sentAt: 0, sdkAt: 0, tracks: [], stream: null, reopening: null, reported: false, meter: null, healing: false, saved: new Set(), heals: 0, healAt: 6, vol: 0, timer: 0, items: '', loading: false, again: false, said: 0, hushed: false, probing: false, opened: '', headers: null };
+    const me = call = { resumeId: resume, busy: '', picking: null, files: '', ended: '', typed: new Set(), state: '', stateAt: 0, asks: false, paused: false, taken: false, hides: 0, quietFor: 0, gated: false, gaps: 0, triedAt: 0, over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], asr: 0, sentAt: 0, sdkAt: 0, tracks: [], stream: null, reopening: null, reported: false, meter: null, healing: false, saved: new Set(), heals: 0, healAt: 6, vol: 0, micAt: 0, timer: 0, items: '', loading: false, again: false, said: 0, hushed: false, probing: false, opened: '', headers: null };
     $('homeLive').hidden = true;
     $('liveCard').hidden = $('lvEnd').hidden = false;
     $('lvClose').hidden = $('lvMute').hidden = $('lvPlus').hidden = $('lvActs').hidden = true;
@@ -307,11 +312,13 @@
       const conv = await lib.Conversation.startSession({
         signedUrl: r.data.signed_url,
         connectionType: 'websocket',
+        connectionDelay: { default: 0, android: Math.max(0, me.micAt + ANDROID_AUDIO_MS - Date.now()) },
         dynamicVariables: { secret__call_token: r.data.call_token, agent_name: r.data.first_name || '' },
         workletPaths: { rawAudioProcessor: WORKLETS + 'rawAudioProcessor.js', audioConcatProcessor: WORKLETS + 'audioConcatProcessor.js' },
         onModeChange: ({ mode }) => {
           if (call !== me || me.over) return;
-          setState(mode === 'speaking' ? 'speaking' : 'listening');
+          // "מתחברת" עד שהברכה נשמעת, ולא "מקשיבה" שמתחלף מיד
+          if (mode === 'speaking' || me.state !== 'connecting') setState(mode === 'speaking' ? 'speaking' : 'listening');
           loadItems(me);   // גם בסוף הדיבור: הכרטיס נכתב אחרי שהתשובה הסתיימה
           // התשובה מתחילה להישמע לפני שהכרטיסים נשמרו, ובלי בדיקה נוספת הם חיכו לסוף הדיבור
           if (mode === 'speaking'){ clearTimeout(me.recheck); me.recheck = setTimeout(() => { if (call === me && !me.over) loadItems(me); }, 1200); }
@@ -345,7 +352,8 @@
     me.t0 = Date.now();
     if (me.meter) me.meter.peak = me.meter.loud = 0;   // מה שנאמר בזמן החיבור לא נשלח
     $('lvMute').hidden = $('lvPlus').hidden = false;
-    if (me.state === 'connecting') setState('listening');
+    setTimeout(() => { if (call === me && me.state === 'connecting') setState('listening'); }, 2500);
+    buzz(40);
     announce('השיחה התחילה');
     me.timer = setInterval(() => tick(me), 1000);
     tick(me);
@@ -368,6 +376,7 @@
   async function openMic(me, audio){
     const s = await realMic({ audio });
     me.stream = s;
+    me.micAt = Date.now();
     me.tracks.push(...s.getTracks());
     listen(me);
     if (me.over) freeMic(me);   // סיימו בזמן שהוא נפתח
@@ -909,6 +918,7 @@
     report(me, me.conv ? reason : 'connect_failed');
     freeMic(me);
     if (call !== me) return;
+    if (me.t0) buzz([30, 60, 30]);
     const time = me.t0 ? fmtClock(Math.round((Date.now() - me.t0) / 1000)) : '';
     // לא דיברו ואין תוצאות על המסך: אין מה להשאיר, והבאנר חוזר להיות כפתור. דיברו? נשאר "להמשיך בוואטסאפ"
     // נותק בלי שביקשו: ממשיכים מאותו מקום. לא נאמר בה דבר? אז מהשיחה שהיא עצמה המשיכה
