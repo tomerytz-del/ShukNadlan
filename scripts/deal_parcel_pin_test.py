@@ -15,6 +15,8 @@ MIGRATION = ROOT / "supabase/migrations/20280622090000_deal_pin_from_parcel.sql"
 FOLLOWUP = ROOT / "supabase/migrations/20280629120000_deal_pin_30_dunam_city_majority.sql"
 DB = os.environ.get("DEAL_PARCEL_PIN_DB", "deal_parcel_pin_test")
 
+PINNED = {"ok", "mid", "addr", "afgave", "afnoadr", "newtown"}
+
 SETUP = r"""
 do $$ declare r text; begin
   foreach r in array array['anon', 'authenticated', 'service_role'] loop
@@ -128,12 +130,12 @@ def main():
     check("המיגרציה עצמה אינה ממלאת (נעילה)", pinned("old_"), set())
     psql("select public.deal_parcel_pins_fill()")
 
-    check("מילוי חד-פעמי", pinned("old_"), {"ok", "mid", "addr", "afgave", "afnoadr", "newtown"})
+    check("מילוי חד-פעמי", pinned("old_"), PINNED)
     check("400 עסקאות בחלקה - בלי פין",
           psql("select count(*) from public.market_deals_official where tag = 'crowd' and lat is not null"), "0")
 
     psql(ROWS.format(p="new_"))
-    check("עסקה חדשה נולדת עם פין", pinned("new_"), {"ok", "mid", "addr", "afgave", "afnoadr", "newtown"})
+    check("עסקה חדשה נולדת עם פין", pinned("new_"), PINNED)
     check("הקואורדינטות הן של החלקה",
           psql("select lat || ',' || lng from public.market_deals_official where tag = 'new_ok'"), "32.801,35.001")
     check("פין קיים לא זז",
@@ -208,13 +210,17 @@ def main():
     psql("""insert into public.market_deals_official (tag, city, street, house_number, gush, helka, lat, lng) values
       ('t', 'אפרת', 'הגפן', '1', '63650', '1', 31.66, 35.15), ('g', 'אפרת', null, null, '6705', '1', null, null),
       ('s', 'אפרת', 'הדקל', '2', null, null, null, null)""")
-    psql("select public.govmap_deal_save('אפרת', null, null, '6705', '1', 31.9975, 34.9046, null)")
+    check("נקודה שנדחתה אינה נספרת כהצלחה",
+          psql("select public.govmap_deal_save('אפרת', null, null, '6705', '1', 31.9975, 34.9046, null)"), "0")
     check("GovMap לפי גוש, רחוק מהעיר: נדחה ויוצא מהתור",
           psql("select (lat is null) || geocode_error || (select count(*) from public.govmap_deal_locations(150) "
                "where gush = '6705') from public.market_deals_official where tag = 'g'"), "truegovmap:far_from_city0")
-    psql("select public.govmap_deal_save('אפרת', 'הדקל', '2', null, null, 31.9, 34.9, null)")
-    check("GovMap לפי כתובת: נשמר כמו קודם",
-          psql("select lat from public.market_deals_official where tag = 's'"), "31.9")
+    psql("select public.govmap_deal_save('אפרת', 'הדקל', '2', null, null, 31.9975, 34.9046, null)")
+    check("גם עם כתובת: נקודה רחוקה נדחית",
+          psql("select geocode_error from public.market_deals_official where tag = 's' and lat is null"), "govmap:far_from_city")
+    psql("select public.govmap_deal_save('אפרת', 'הדקל', '2', null, null, 31.67, 35.16, null)")
+    check("ונקודה בעיר נשמרת",
+          psql("select lat from public.market_deals_official where tag = 's'"), "31.67")
 
     check("הרשאות", psql("""select bool_or(has_function_privilege(r, f, 'execute'))
       from unnest(array['anon', 'authenticated']) r,

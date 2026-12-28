@@ -24,11 +24,9 @@ security definer
 set search_path to ''
 as $$
   -- ‏true = רוב העסקאות הממוקמות בעיר נמצאות עד ~15 ק"מ; null = אין למה להשוות.
-  -- ‏רק פינים שלא נקבעו מחלקה - אחרת טעות אחת מאשרת את הבאה.
-  select case when count(*) > 0 then
-           2 * count(*) filter (where n.lat between p_lat - 0.135 and p_lat + 0.135
-                                  and n.lng between p_lng - 0.16 and p_lng + 0.16) > count(*)
-         end
+  -- ‏פינים שנקבעו כאן אינם מצביעים, אחרת טעות אחת מאשרת את הבאה.
+  select avg((n.lat between p_lat - 0.135 and p_lat + 0.135
+              and n.lng between p_lng - 0.16 and p_lng + 0.16)::integer) > 0.5
     from public.market_deals_official n
    where n.city = p_city and n.geocode_source is null
      and n.lat is not null and n.lng is not null;
@@ -65,14 +63,18 @@ begin
      and p.helka = p_helka::integer
      and p.gush_suffix = 0
      and p.lat is not null and p.lng is not null
-     and p.legal_area > 0 and p.legal_area <= 30000
-     and (select count(*) from (select 1 from public.market_deals_official o
-                                 where o.gush = p_gush and o.helka = p_helka
-                                 limit 400) k) < 400
-     and not exists (select 1 from public.market_deals_official t
-                      where t.gush = p_gush and t.helka = p_helka
-                        and t.geocode_error = 'govmap:parcel_too_large');
+     and p.legal_area > 0 and p.legal_area <= 30000;
   if v_lat is null then return; end if;
+
+  -- ‏פרויקט שלם על חלקה אחת, או חלקה ש-GovMap סימן כארוכה מדי
+  if (select count(*) from (select 1 from public.market_deals_official o
+                             where o.gush = p_gush and o.helka = p_helka
+                             limit 400) k) >= 400
+     or exists (select 1 from public.market_deals_official t
+                 where t.gush = p_gush and t.helka = p_helka
+                   and t.geocode_error = 'govmap:parcel_too_large') then
+    return;
+  end if;
 
   -- ‏גוש שגוי. עיר בלי אף פין להשוואה: רק חלקה שהקדסטר רושם באותו יישוב
   if coalesce(public.deal_point_in_city(p_city, v_lat, v_lng),
@@ -88,7 +90,7 @@ comment on function public.deal_parcel_point(text, text, text) is
 revoke all on function public.deal_parcel_point(text, text, text) from public, anon, authenticated;
 grant execute on function public.deal_parcel_point(text, text, text) to service_role;
 
--- ‏אותו גוף כמו 20280622090000, ועוד בדיקת העיר לחיפוש בלי כתובת
+-- ‏אותו גוף כמו 20280622090000, ועוד בדיקת העיר
 create or replace function public.govmap_deal_save(
   p_city         text,
   p_street       text,
@@ -116,9 +118,9 @@ begin
        or p_lat not between 29.3 and 33.5 or p_lng not between 34.2 and 35.95 then
       raise exception 'bad_coordinates';
     end if;
-    -- ‏חיפוש לפי גוש בלבד, ונקודה רחוקה מהעיר: הגוש שגוי, לא העיר
-    if nullif(btrim(coalesce(p_street, '')), '') is null
-       and public.deal_point_in_city(p_city, p_lat, p_lng) is false then
+    -- ‏נקודה רחוקה מהעיר: הגוש שגוי. גם כשיש כתובת - הדפדפן עובר לחלקה כשהיא
+    -- לא נמצאה, ואינו אומר מאיפה הנקודה.
+    if public.deal_point_in_city(p_city, p_lat, p_lng) is false then
       p_lat := null;
       p_lng := null;
       p_reason := 'far_from_city';
@@ -141,7 +143,8 @@ begin
      and o.helka is not distinct from p_helka;
 
   get diagnostics v_n = row_count;
-  return v_n;
+  -- ‏הפאנל סופר את מה שחוזר כ"קיבלו מיקום"
+  return case when p_reason = 'far_from_city' then 0 else v_n end;
 end;
 $$;
 
@@ -150,9 +153,9 @@ revoke all on function public.govmap_deal_save(text, text, text, text, text, dou
 grant execute on function public.govmap_deal_save(text, text, text, text, text, double precision, double precision, text)
   to authenticated;
 
--- ‏השורה השנייה בתנאי הופכת הרצה חוזרת לאפס שורות. אין טריגר על lat/lng.
+-- ‏כל הפינים על החלקה הזו שגויים. lat is not null הופך הרצה חוזרת לאפס שורות.
 update public.market_deals_official
    set lat = null, lng = null, geocode_source = null,
        geocode_attempted_at = now(), geocode_error = 'govmap:far_from_city'
  where city = 'אפרת' and gush = '6705' and helka = '1'
-   and lat > 31.9;
+   and lat is not null;
