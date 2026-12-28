@@ -385,7 +385,7 @@ function coachAskHtml(kind, questions){
       `<button type="button" data-coach-q="${kind}" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}</div>` : ''}
     ${st.q ? `<div class="coach-ask-out${st.folded ? ' is-folded' : ''}" aria-live="polite">
       <div class="coach-ask-head"><p class="coach-ask-q">${escapeHtml(st.q)}</p>${coachFoldBtn(kind, st)}</div>
-      ${st.folded ? '' : st.busy ? '<p class="coach-ask-a is-busy">המנטור חושב…</p>'
+      ${st.folded ? '' : st.busy ? '<p class="coach-ask-a is-busy">המנטור חושב<span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span></p>'
         : st.err ? `<p class="coach-ask-a is-err">${escapeHtml(st.err)}</p>`
         : `${coachVoiceBarHtml(kind, st)}<p class="coach-ask-a">${coachAnswerHtml(st.a)}</p>`}
       ${st.remaining != null && !st.busy && !st.folded ? `<p class="coach-ask-left">${st.remaining
@@ -1011,7 +1011,7 @@ function homeCoachSync(){
     if (st.q){
       out.classList.toggle('is-folded', !!st.folded);
       out.innerHTML = `<div class="head"><p class="q">${escapeHtml(st.q)}</p>${coachFoldBtn(kind, st)}</div>`
-        + (st.folded ? '' : st.busy ? '<p class="a is-busy">המנטור חושב…</p>'
+        + (st.folded ? '' : st.busy ? '<p class="a is-busy">המנטור חושב<span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span></p>'
           : st.err ? `<p class="a is-err">${escapeHtml(st.err)}</p>`
           : `${coachVoiceBarHtml(kind, st)}<p class="a">${coachAnswerHtml(st.a)}</p>`)
         + (st.remaining != null && !st.busy && !st.folded ? `<p class="left">${st.remaining

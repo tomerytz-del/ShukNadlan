@@ -381,6 +381,7 @@ async function openHome(){
       '<p class="note">תוכנית חדה, ישרה ועם מידות כתובות נותנת את התוצאה המדויקת ביותר. אחרי הקריאה אפשר לכייל מידות ולתקן.</p>'+
       '<div class="ck"><input type="checkbox" id="nOk"><label for="nOk" id="nOkLbl"></label></div>'+
       '<div><button class="btn pri" id="nGo" type="button" disabled>יצירת הסיור</button></div>'+
+      '<div id="nWait"></div>'+
       '<p class="msg" id="nMsg" role="status"></p>'+
     '</div>');
 
@@ -459,10 +460,11 @@ async function openHome(){
 
   function msg(el,t,bad){el.textContent=t;el.classList.toggle('bad',!!bad)}
   $('nGo').addEventListener('click',async function(){
-    var file=$('nFile').files[0],btn=this,out=$('nMsg'),vector=null;
+    var file=$('nFile').files[0],btn=this,out=$('nMsg'),vector=null,wait=null;
     if(!file)return;
     if(!isPdf(file)&&file.size>MAX_FILE)return msg(out,'התמונה גדולה מדי. עד 6MB.',true);
-    btn.disabled=true;msg(out,'קוראים את התוכנית. זה לוקח עד דקה, לא לסגור את הדף.');
+    btn.disabled=true;msg(out,'לא לסגור את הדף עד שהסיור נפתח.');
+    if(window.WaitStage)wait=WaitStage.start($('nWait'),{scene:'plan',steps:[[0,'קוראים את התוכנית'],[8,'מזהים קירות, דלתות וחדרים'],[25,'בונים את הדגם'],[60,'לוקח יותר מהרגיל, עדיין עובדים']],usual:'בדרך כלל עד דקה'});
     try{
       if(isPdf(file)){
         var pj=await pdfToJpeg(pdfState,+$('nPage').value||pdfState.best);file=pj.blob;vector=pj.vector;
@@ -478,7 +480,7 @@ async function openHome(){
       if(floorBase){req.floor_of=floorBase.id;req.floor_label=$('nFloor').value.trim()}
       var d=await callFn(req);
       location.href=tourUrl(d.model_id,true);
-    }catch(e){msg(out,heText(e),true);btn.disabled=false}
+    }catch(e){if(wait)wait.stop();msg(out,heText(e),true);btn.disabled=false}
   });
   // התוכנית שהועלתה, בשכבה מעל הרשימה. כתובת חתומה לשעה מ-plan_url, ורק לבעלים (הבדיקה בפונקציה)
   var lb=null;

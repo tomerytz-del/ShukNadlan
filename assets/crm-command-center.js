@@ -82,7 +82,7 @@ if (typeof coachRerender !== 'undefined'){
     // ‏"סיכום עכשיו" - רק כשהכרטיס קיים (בלי הטבלה הוא ריק, ואין מה להריץ)
     host.innerHTML = card && card + '<div class="cc-coach-now">'
       + '<button type="button" class="cc-link" id="ccCoachNow"' + (ccCoachBusy ? ' disabled' : '') + '>'
-      + (ccCoachBusy ? 'המנטור כותב… (עד דקה)' : 'סיכום עכשיו') + '</button></div>';
+      + (ccCoachBusy ? 'המנטור כותב, עד שתי דקות<span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span>' : 'סיכום עכשיו') + '</button></div>';
     const btn = document.getElementById('ccCoachNow');
     if (btn) btn.addEventListener('click', ccCoachNow);
   };
