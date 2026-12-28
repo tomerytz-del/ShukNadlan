@@ -1,7 +1,7 @@
 /* השלמת שורות מקובץ לידים או לקוחות שגבריאלה קלטה, ושחסר בהן פרט. docs/gabriela-live-crm-plan.md
    נפתח מהכרטיס "5 שורות להשלמה" בשיחה החיה (?goto=accLeads&import=<id>). נטען בעצלות (peopleFix).
    השורות נשמרות ב-lead_import_jobs שסגור לדפדפן, ולכן הכול דרך gabriela-live-file. */
-let fxJob = '', fxTarget = 'leads';
+let fxJob = '', fxTarget = 'leads', fxDirty = false;
 const fxCall = payload => edgeCall(SUPABASE_URL + '/functions/v1/gabriela-live-file', payload).catch(err => ({ ok: false, data: err }));
 const FX_KIND = [['', 'לבחור'], ['owner', 'בעל/ת נכס'], ['seeker', 'מחפש/ת']];
 const FX_DEAL = [['', 'לבחור'], ['sale', 'מכירה'], ['rent', 'השכרה']];
@@ -23,6 +23,7 @@ function fxDialog(){
     if (b && b.dataset.fx === 'close') d.close();
     if (b && b.dataset.fx === 'save') fxSave();
   });
+  d.addEventListener('input', () => { fxDirty = true; });
   d.addEventListener('keydown', e => { if (e.key === 'Escape') d.close(); });
   d.addEventListener('change', e => { if (e.target.dataset.fxAll) fxApplyAll(e.target); else delete e.target.dataset.fromAll; });
   document.body.appendChild(d);
@@ -33,7 +34,10 @@ const fxSay = text => { document.getElementById('fxNote').textContent = text || 
 
 async function openPeopleFix(jobId){
   const d = fxDialog();
+  // קובץ שני באותה שיחה נפתח לבד, ומחק את מה שהוקלד
+  if (d.open && fxDirty && fxJob !== jobId){ fxSay('קודם שומרים את השורות האלה. הקובץ השני מחכה בכרטיס שלו.'); return; }
   fxJob = jobId;
+  fxDirty = false;
   fxSay('');
   document.getElementById('fxList').innerHTML = '<div class="empty-state">טוען…</div>';
   document.getElementById('fxSave').hidden = true;
@@ -52,6 +56,7 @@ function fxField(row, key, need, label, control){
   return '<label' + (miss ? ' class="is-missing"' : '') + '>' + label + (miss ? ' (חסר)' : '') + control(key) + '</label>';
 }
 function fxPaint(rows){
+  fxDirty = false;
   const box = document.getElementById('fxList');
   document.getElementById('fxSave').hidden = !rows.length;
   if (!rows.length){ box.innerHTML = '<div class="empty-state">אין שורות שמחכות להשלמה.</div>'; return; }

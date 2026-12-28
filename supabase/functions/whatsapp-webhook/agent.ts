@@ -3669,14 +3669,17 @@ async function toolImportPropertiesFile(ctx: ToolContext, input: Record<string, 
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) return { ok: false, error: "חסר job_id תקין מהבלוק [ייבוא נכסים]." };
   const accept = Array.isArray(input.accept_guesses) ? input.accept_guesses.map(String) : undefined;
   const prices = rowPrices(ctx.screen && input.row_prices);
-  if (ctx.dryRun) return await checkImportJob(ctx.supabase, ctx.agent.id, jobId, accept, prices);
+  if (ctx.dryRun) return await checkImportJob(ctx.supabase, ctx.agent, jobId, accept, prices);
   const run = (action?: Parameters<typeof runImportJob>[5]) => runImportJob(ctx.supabase, ctx.agent, jobId,
     (city, street, house) => geocodeForProperty(ctx, city, street, house), accept, action, prices);
   if (ctx.screen) {
     const deal = input.empty_deal === "sale" || input.empty_deal === "rent" ? input.empty_deal : null;
     return await liveImport(ctx, "property_import_jobs", jobId, async () => {
       let res = await run();
-      if (res.needs_deal && deal) res = await run({ type: "all", deal });
+      if (res.needs_deal && deal) {
+        prices.clear();   // נכנסו בקריאה הראשונה
+        res = await run({ type: "all", deal });
+      }
       if (!res.ok) return { result: res };
       const open = res.needs_deal ? Number(res.waiting) : 0;
       const noPrice = (res.missing_price as string[] | undefined) || [];
@@ -11089,7 +11092,7 @@ async function toolImportLeadsFile(ctx: ToolContext, input: Record<string, unkno
       return {
         result: { ...res, note: "למסור במשפט אחד כמה נכנסו, וכמה כבר היו או נכשלו אם יש." +
           (clients ? ' הלקוחות נכנסו בסטטוס "בהמתנה", עד שמשלימים מה הם מחפשים.' : "") +
-          (wait ? ` ${wait === 1 ? "שורה אחת עם פרט חסר נפתחת" : `${wait} שורות עם פרט חסר נפתחות`} עכשיו להשלמה על המסך. לומר זאת, ולא לשאול עליהן אחת-אחת.` : "") },
+          (wait ? ` ${wait === 1 ? "שורה אחת עם פרט חסר מחכה" : `${wait} שורות עם פרט חסר מחכות`} להשלמה על המסך. לומר זאת, ולא לשאול עליהן אחת-אחת.` : "") },
         note: null,
         label: clients ? "הלקוחות מהקובץ" : "הלידים שלי",
         path: `/crm?goto=${clients ? "accClients&focus=paused" : "accLeads"}`,

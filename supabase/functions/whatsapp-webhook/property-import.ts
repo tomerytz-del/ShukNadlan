@@ -338,15 +338,37 @@ function liveNote(jobId: string, yad2: boolean, sum: Row, parsed: Row[]): string
   ].join("\n");
 }
 
+/** המחירים שנאמרו נכנסים לשורות. שורה שאי אפשר להשלים כך - error שאומר למה, ולא קליטה "שהצליחה" בלעדיה. */
+function applyPrices(S: Row, parsed: Row[], prices: ReadonlyMap<number, number>, job: Row): { parsed: Row[]; priced: Set<number>; error?: string } {
+  if (!prices.size) return { parsed, priced: new Set() };
+  const hold = holdOf(job);
+  const done = hold ? doneNumbers(hold) : new Set<number>();
+  for (const row of prices.keys()) {
+    const r = parsed.find((x) => x.rowNumber === row);
+    const error = !r ? `אין בקובץ שורה ${row}.`
+      : done.has(row) ? `שורה ${row} כבר נקלטה. שינוי מחיר בה - update_property.`
+      : r.errorFields.some((f: string) => f !== "price") ? `בשורה ${row} חסר עוד פרט חוץ ממחיר, ולכן היא מושלמת רק בתיקון השורות שעל המסך.` : "";
+    if (error) return { parsed, priced: new Set(), error };
+  }
+  const priced = new Set(writeRowPrices(S as Parameters<typeof writeRowPrices>[0], parsed, prices));
+  // גם override: מחיר שנאמר במפורש אינו "מחיר למ"ר" שהליבה מנחשת
+  for (const row of priced) S.overrides[row] = { ...S.overrides[row], price: prices.get(row) };
+  parsed = PIC.parseAll(S);
+  // השורה הושלמה בינתיים בתיקון שבמסך, שאינו מעדכן את הקובץ השמור
+  const twin = job.status === "done" && parsed.find((r) => priced.has(r.rowNumber) && r.mode !== "update" &&
+    S.existingKeys?.has(`${PIC.norm(r.payload.title)}|${Number(r.payload.price)}`));
+  return { parsed, priced, ...(twin ? { error: `נכס כזה עם אותו מחיר כבר נמצא אצל הסוכן/ת (שורה ${twin.rowNumber}). לא נקלט שוב.` } : {}) };
+}
+
 /** לפני "לקלוט?" בשיחה החיה: האם ה"כן" יכול להצליח. לא כותב דבר. */
 export async function checkImportJob(
   supabase: SupabaseClient,
-  agentId: string,
+  agent: { id: string; agency_id: string | null },
   jobId: string,
   acceptGuesses?: string[],
   prices: ReadonlyMap<number, number> = new Map(),
 ): Promise<Row> {
-  const loaded = await loadImportJob(supabase, agentId, jobId);
+  const loaded = await loadImportJob(supabase, agent.id, jobId);
   if ("error" in loaded) return loaded.error;
   const { job } = loaded;
   const blocked = jobBlocked(job, prices);
@@ -354,6 +376,17 @@ export async function checkImportJob(
   if (job.status === "running") return { ok: false, error: "הקובץ הזה נקלט עכשיו." };
   if (job.summary?.guessed && !acceptGuesses && !holdOf(job)) {
     return { ok: false, error: "יש בקובץ ניחושים שעוד לא אושרו. לשאול על כל סוג, ואז לקרוא שוב עם accept_guesses ([] אם אף אחד)." };
+  }
+  if (prices.size && agent.agency_id) {
+    const S = await buildState(supabase, agent.id, agent.agency_id, job.headers, job.rows);
+    S.overrides = choiceOverrides(holdOf(job));
+    const { parsed, priced, error } = applyPrices(S, PIC.parseAll(S), prices, job);
+    if (error) return { ok: false, error };
+    // ניחוש בשורה בלי מחיר לא נספר בהעלאה, ובלי זה ה"כן" היה נכשל
+    const guesses = guessDetails(parsed.filter((r) => priced.has(r.rowNumber)));
+    if (guesses.length && !acceptGuesses) {
+      return { ok: false, guesses, error: "בשורות עם המחיר יש ניחוש שלא אושר. לשאול עליו, ואז שוב עם row_prices ו-accept_guesses ([] אם לא)." };
+    }
   }
   return { ok: true };
 }
@@ -590,12 +623,12 @@ export async function runImportJob(
 
     const S = await buildState(supabase, agent.id, agent.agency_id, job.headers, job.rows);
     S.overrides = choiceOverrides(hold);
-    let parsed: Row[] = PIC.parseAll(S);
-    const priced = new Set(prices.size ? writeRowPrices(S as Parameters<typeof writeRowPrices>[0], parsed, prices) : []);
-    if (priced.size) {
-      if (!await saveImportJob(supabase, job.id, { headers: S.headers, rows: S.rows })) throw new Error("row prices not saved");
-      parsed = PIC.parseAll(S);
+    const { parsed, priced, error: priceError } = applyPrices(S, PIC.parseAll(S), prices, job);
+    if (priceError) {
+      await backTo({ status: job.status });
+      return { ok: false, error: priceError };
     }
+    if (priced.size && !await saveImportJob(supabase, job.id, { headers: S.headers, rows: S.rows })) throw new Error("row prices not saved");
     const guesses = guessDetails(parsed);
     const decided = Array.isArray(acceptGuesses) ? acceptGuesses : (hold ? hold.accepted_guesses : undefined);
     if (guesses.length && !Array.isArray(decided)) {
@@ -750,7 +783,7 @@ export async function runImportJob(
       inserted: hold.inserted.length,
       updated: hold.updated.length,
       unchanged: hold.unchanged.length,
-      ...(priced.size ? { added_now: inserted.length } : {}),
+      ...(wasDone ? { added_now: toWrite.length - failed.length } : {}),
       rejected: hold.skipped_reasons.length,
       held_unconfirmed: unconfirmed.length,
       no_images: inserted.filter(({ row }) => !row.payload?.images?.length).length,
