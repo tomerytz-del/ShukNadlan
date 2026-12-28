@@ -8181,12 +8181,13 @@ async function loadCostsReport(){
 
   // ‏ai_usage_costs במקביל, וכשל שלו (מיגרציה שעוד לא רצה) אינו מפיל את הדוח
   // התקציב וההכנסות של החודש (crm-budget.js) - כשל שלהם אינו מפיל את הדוח
-  const [{ data, error }, ai, budget, revenue, ads] = await Promise.all([
+  const [{ data, error }, ai, budget, revenue, ads, live] = await Promise.all([
     sb.rpc('platform_costs_list', { p_from: range.prevFrom, p_to: range.to }),
     sb.rpc('ai_usage_costs', { p_from: range.from, p_to: range.to }),
     sb.rpc('platform_budget_status'),
     sb.rpc('platform_admin_monthly_report', { p_months: 1 }),
     sb.rpc('admin_ads_spend', {}),
+    sb.rpc('gabriela_live_usage'),
   ]);
   // הפרסום של התקופה ושל התקופה הקודמת - חלק מסך העלויות (docs/platform-costs.md)
   const [adsCur, adsPrev] = await Promise.all([
@@ -8211,6 +8212,7 @@ async function loadCostsReport(){
 
   const months = revenue.error || !revenue.data ? [] : (revenue.data.months || []);
   costsLast = { report: data || {}, range, ai: ai.error ? null : (ai.data || {}),
+    live: live.error ? null : live.data,
     budget: budget.error ? null : budget.data,
     ads: ads.error ? null : ads.data,
     adsCur: adsCur.error ? null : adsCur.data,
@@ -8370,6 +8372,9 @@ function renderCostsReport(){
   /* ---- 3א. עלות AI לפי יכולת ---- */
   host.appendChild(costsAiBlock(ai, bySvc));
 
+  /* ---- 3ב. השיחות החיות עם גבריאלה ---- */
+  if (costsLast.live) host.appendChild(liveUsageBlock(costsLast.live));
+
   /* ---- 4. לפי חודש ---- */
   const months = [];
   for (let d = new Date(range.from.slice(0, 7) + '-01T00:00:00'); costYmd(d) <= range.to; d.setMonth(d.getMonth() + 1)){
@@ -8441,6 +8446,37 @@ function renderCostsReport(){
   host.appendChild(how);
 
   dashPanelsMeasure();
+}
+
+/* העומס של השיחות החיות עם גבריאלה (gabriela_live_usage), תמיד 14 הימים האחרונים ולא לפי התקופה שנבחרה:
+   השאלה היא אם תקרת הדקות והשיחות במקביל מספיקות עכשיו. docs/gabriela-live-crm-plan.md, סעיף 6 */
+function liveUsageBlock(live){
+  const cap = Number(live.cap_minutes) || 0;
+  const days = live.days || [];
+  const full = days.filter(d => d.blocked_all || d.blocked_busy).length;
+  const block = admBlock('שיחות חיות עם גבריאלה, 14 הימים האחרונים',
+    'התקרה היום: ' + admInt(cap) + ' דקות ביום לכל הסוכנים יחד. שיחה פתוחה תופסת מראש עד 10 דקות, ולכן יש גם חסימה בגלל עומס רגעי. '
+    + (full ? 'סוכנים נחסמו בגללה ' + plural(full, 'ביום אחד', 'ימים', 'ב-' + full) + '.' : 'אף סוכן/ת לא נחסם/ה בגללה.'));
+  if (!days.length){
+    block.appendChild(admEl('div', 'empty-state', 'לא היו שיחות חיות בתקופה הזו.'));
+    return block;
+  }
+  const wrap = admEl('div', 'adm-table-wrap');
+  const table = admEl('table', 'adm-table');
+  const hr = admEl('tr');
+  ['יום', 'דקות', 'מהתקרה', 'שיחות', 'סוכנים', 'שיא במקביל', 'נחסמו: נגמרו הדקות', 'נחסמו: עומס רגעי', 'סיימו את הדקות שלהם', 'לא התחברו או ביטלו']
+    .forEach(h => hr.appendChild(admEl('th', null, h)));
+  table.appendChild(admEl('thead')).appendChild(hr);
+  const tbody = table.appendChild(admEl('tbody'));
+  days.forEach(d => {
+    const tr = tbody.appendChild(admEl('tr'));
+    tr.appendChild(admEl('td', null, gabDayLabel(d.day)));
+    [d.minutes, cap ? Math.round(d.minutes / cap * 100) + '%' : '', d.calls, d.agents, d.peak, d.blocked_all, d.blocked_busy, d.blocked_own, d.failed]
+      .forEach(v => tr.appendChild(admEl('td', 'num', v)));
+  });
+  wrap.appendChild(table);
+  block.appendChild(wrap);
+  return block;
 }
 
 /* עלות ה-AI לפי יכולת - **הערכה** מהיומנים (‏ai_usage_costs: יומני המנטור ו-

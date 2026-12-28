@@ -150,6 +150,9 @@ Deno.serve(async (req: Request) => {
   });
   if (startErr || !started) return json({ error: "db_error" }, 500);
   if (started.error) {
+    // כמה סוכנים נחסמו בתקרה - הבלוק "שיחות חיות עם גבריאלה" בפאנל העלויות (gabriela_live_usage)
+    const { error: logErr } = await service.from("gabriela_live_refusals").insert({ agent_id: me.id, reason: started.error });
+    if (logErr) console.error("live refusal log failed", logErr.code);
     if (started.error === "live_global_cap") {
       await notifyPlatformAdminsOnce(adminAlertDbFor(service), {
         type: "ops_alert",
