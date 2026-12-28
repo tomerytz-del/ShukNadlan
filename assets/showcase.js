@@ -437,6 +437,7 @@
     });
     box.addEventListener('pointermove', e => {
       if (!drag || e.pointerId !== drag.id) return;
+      if (e.pointerType === 'mouse' && !e.buttons){ drag = null; return; }   // הכפתור שוחרר מחוץ לתמונה
       if (!drag.on){
         const dx = Math.abs(e.clientX - drag.x);
         if (dx < 6 || dx <= Math.abs(e.clientY - drag.y)) return;
@@ -622,22 +623,25 @@
       // ‏"יורד מהמיניסייט": השרת לא יחזיר אותו בטעינה הבאה, וכאן הוא יוצא מיד
       const at = state.items.indexOf(it);
       state.items = state.items.filter(x => x.id !== it.id);
-      keepInPlace.delete(it.id);
+      const kept = keepInPlace.delete(it.id);
+      const live = el.isConnected;
       el.remove();
-      // הכרטיס האחרון בלשונית: ציור מלא, כדי שתופיע הודעת הסיום
-      if (document.querySelector('[data-item]')) refreshCounts(); else render();
+      // ציור מלא: הכרטיס האחרון בלשונית (הודעת הסיום), "אהבתי" (המספר בכפתור הסיור
+      // שבראשה), וכרטיס שכבר הוחלף כי עברו לשונית בזמן השליחה
+      if (live && tab === 'pending' && document.querySelector('[data-item]')) refreshCounts(); else render();
       toast('הנכס הוסר מהרשימה', async ()=>{
         try {
           await call('react', { item_id: it.id, reaction: prev || null });
           it.reaction = prev || null;
           state.items.splice(at, 0, it);
+          if (kept) keepInPlace.add(it.id);
           render();
         } catch(_){ toast('לא הצלחנו להחזיר את הנכס'); }
       });
       return;
     }
     it.reaction = reaction;
-    if (tab === 'pending'){
+    if (tab === 'pending' && el.isConnected){
       if (reaction === 'liked') keepInPlace.add(it.id);
       drawReaction(el, it);
       refreshCounts();

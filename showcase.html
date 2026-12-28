@@ -173,7 +173,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .react .nope{background:var(--raised);color:var(--ink);border:2px solid var(--ink)}
   .ask{width:100%;min-height:48px;margin-top:12px;padding:9px;border-radius:12px;background:var(--blue-tint);color:var(--blue);font-weight:600}
 
-  .reasons{margin-top:10px;padding:12px;border-radius:12px;background:#f6f7fb}
+  /* הגלילה ללוח נעצרת מעל הסרגל התחתון, שלא יסתיר את "להסיר" ו"להשאיר" */
+  .reasons{scroll-margin-bottom:calc(80px + env(safe-area-inset-bottom));margin-top:10px;padding:12px;border-radius:12px;background:#f6f7fb}
   .reasons p{margin:0 0 8px;font-weight:600;font-size:.92rem}
   .chips{display:flex;flex-wrap:wrap;gap:6px}
   .chips button{min-height:44px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:.92rem}
