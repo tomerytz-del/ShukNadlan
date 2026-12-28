@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""פין לעסקה רשמית ממרכז החלקה (20280622090000): מה מקבל פין, ומה לא.
+"""פין לעסקה רשמית ממרכז החלקה (20280622090000, 20280629120000): מה מקבל פין, ומה לא.
 
 מריצה את המיגרציה פעמיים על Postgres מקומי, עם עסקאות שהיו לפניה ועסקאות
 שנכנסות אחריה, ובודקת את הטריגר, את המשימה הלילית ואת התור של הכפתור."""
@@ -12,7 +12,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "supabase/migrations/20280622090000_deal_pin_from_parcel.sql"
+FOLLOWUP = ROOT / "supabase/migrations/20280629120000_deal_pin_30_dunam_city_majority.sql"
 DB = os.environ.get("DEAL_PARCEL_PIN_DB", "deal_parcel_pin_test")
+
+PINNED = {"ok", "mid", "addr", "afgave", "afnoadr", "newtown"}
 
 SETUP = r"""
 do $$ declare r text; begin
@@ -47,6 +50,8 @@ insert into public.parcels_open (gush, helka, legal_area, lat, lng) values
   (100, 5, 700, null, null),          -- בלי נקודה
   (200, 1, 600, 32.611, 35.291),      -- עפולה
   (300, 1, 600, 31.998, 34.904),      -- רחוקה מאפרת
+  (100, 7, 25000, 32.806, 35.006),    -- 25 דונם
+  (6705, 1, 600, 31.9978, 34.9045),   -- גוש שגוי שכבר יש בו פינים
   (100, 6, 900, 32.805, 35.005);      -- ש-GovMap סימן ארוכה מדי
 insert into public.parcels_open (gush, helka, legal_area, lat, lng, locality_name) values
   (400, 1, 600, 31.10, 34.80, 'יישוב חדש'), (400, 2, 600, 32.90, 35.40, 'צפת');
@@ -72,6 +77,7 @@ insert into public.market_deals_official (tag, city, street, house_number, gush,
   ('{p}newbad',  'יישוב חדש', null, null, '400', '2', null, null, 0, null),
   ('{p}house',   'חיפה', 'הנביאים', '9', '100', '1', 32.795, 35.009, 0, null),
   ('{p}same',    'חיפה', 'הנביאים', '9', '100', '1', null, null, 0, null),
+  ('{p}mid',     'חיפה', null, null, '100', '7', null, null, 0, null),
   ('{p}far',     'אפרת', null, null, '300', '1', null, null, 0, null),
   ('{p}efrat',   'אפרת', 'הדקל', '1', null, null, 31.65, 35.15, 0, null);
 """
@@ -103,23 +109,43 @@ def main():
     psql(ROWS.format(p="old_"))
     psql("insert into public.market_deals_official (tag, city, gush, helka) "
          "select 'crowd', 'חיפה', '100', '4' from generate_series(1, 400)")
+    psql("""insert into public.market_deals_official (tag, city, street, gush, helka, lat, lng) values
+      ('town', 'אפרת', 'הגפן', '63650', '1', 31.66, 35.15), ('town', 'אפרת', 'התמר', '63650', '2', 31.67, 35.16),
+      ('town', 'אפרת', 'הרימון', '63650', '3', 31.65, 35.15),
+      ('town', 'אפרת', 'התאנה', '63650', '4', 31.65, 35.16),
+      ('lod', 'אפרת', null, '6705', '1', 31.9975, 34.9046), ('lod', 'אפרת', null, '6705', '1', 31.9975, 34.9046),
+      ('net', 'נתיבות', null, '3992', '8', 31.9737, 34.9016), ('net', 'לוד', null, '3992', '8', 31.9737, 34.9016)""")
     psql(path=MIGRATION)
     psql(path=MIGRATION)
+    psql("insert into public.market_deals_official (tag, city, gush, helka) values ('lod', 'אפרת', '6705', '1')")
+    check("הכלל הישן: פינים שגויים מאשרים עוד אחד",
+          psql("select count(lat) from public.market_deals_official where tag = 'lod'"), "3")
+    psql(path=FOLLOWUP)
+    psql(path=FOLLOWUP)
+    check("אפרת: הפינים השגויים ירדו, של היישוב נשארו",
+          psql("select string_agg(tag || n, ',' order by tag) from (select tag, count(lat) n from "
+               "public.market_deals_official where tag in ('lod', 'town') group by tag) x"), "lod0,town4")
+    psql("""insert into public.market_deals_official (tag, city, gush, helka, lat, lng) values
+      ('lod', 'אפרת', '6705', '1', 31.9975, 34.9046), ('lod', 'אפרת', '6705', '1', null, null)""")
+    check("נתיבות נוקתה, ועיר אחרת על אותה חלקה לא",
+          psql("select string_agg(city, ',') from public.market_deals_official where tag = 'net' and lat is not null"), "לוד")
+    check("הכלל החדש: מיעוט שגוי אינו מאשר",
+          psql("select count(lat) from public.market_deals_official where tag = 'lod'"), "1")
     check("המיגרציה עצמה אינה ממלאת (נעילה)", pinned("old_"), set())
     psql("select public.deal_parcel_pins_fill()")
 
-    check("מילוי חד-פעמי", pinned("old_"), {"ok", "addr", "afgave", "afnoadr", "newtown"})
+    check("מילוי חד-פעמי", pinned("old_"), PINNED)
     check("400 עסקאות בחלקה - בלי פין",
           psql("select count(*) from public.market_deals_official where tag = 'crowd' and lat is not null"), "0")
 
     psql(ROWS.format(p="new_"))
-    check("עסקה חדשה נולדת עם פין", pinned("new_"), {"ok", "addr", "afgave", "afnoadr", "newtown"})
+    check("עסקה חדשה נולדת עם פין", pinned("new_"), PINNED)
     check("הקואורדינטות הן של החלקה",
           psql("select lat || ',' || lng from public.market_deals_official where tag = 'new_ok'"), "32.801,35.001")
     check("פין קיים לא זז",
           psql("select distinct lat || ',' || lng from public.market_deals_official where tag like '%pinned'"), "32.79,35.01")
     check("כל העסקאות נקלטו",
-          psql("select count(*) from public.market_deals_official where tag like 'new_%'"), "19")
+          psql("select count(*) from public.market_deals_official where tag like 'new_%'"), "20")
 
     check("אותה כתובת - אותו פין, ולא מרכז החלקה",
           psql("select string_agg(distinct geocode_source || ':' || lat, ',') from public.market_deals_official "
@@ -184,9 +210,45 @@ def main():
     check("GovMap מצא: נקודת הבית מחליפה",
           psql("select lat || coalesce(geocode_source, '-') from public.market_deals_official where tag = 'x'"), "31.2-")
 
+    # ‏GovMap מחזיר נקודה בעיר אחרת
+    psql("""insert into public.market_deals_official (tag, city, street, house_number, gush, helka, lat, lng) values
+      ('t', 'אפרת', 'הגפן', '1', '63650', '1', 31.66, 35.15), ('t', 'אפרת', 'הגפן', '2', '63650', '1', 31.66, 35.15),
+      ('t', 'אפרת', 'הגפן', '3', '63650', '1', 31.66, 35.15), ('t', 'אפרת', 'הגפן', '4', '63650', '1', 31.66, 35.15),
+      ('t', 'אפרת', 'הגפן', '5', '63650', '1', 31.66, 35.15), ('bad', 'צפת', 'א', '1', null, null, 31.99, 34.90),
+      ('l1', 'חיפה', 'ד', '4', '100', '7', null, null), ('l2', 'חיפה', null, null, '100', '7', null, null),
+      ('hf', 'חיפה', 'ה', '5', null, null, 32.80, 35.00), ('g', 'אפרת', null, null, '6705', '1', null, null),
+      ('s', 'אפרת', 'הדקל', '2', null, null, null, null)""")
+    check("נקודה שנדחתה אינה נספרת כהצלחה",
+          psql("select public.govmap_deal_save('אפרת', null, null, '6705', '1', 31.9975, 34.9046, null)"), "0")
+    check("GovMap לפי גוש, רחוק מהעיר: נדחה ויוצא מהתור",
+          psql("select (lat is null) || geocode_error || (select count(*) from public.govmap_deal_locations(150) "
+               "where gush = '6705') from public.market_deals_official where tag = 'g'"), "truegovmap:far_from_city0")
+    psql("select public.govmap_deal_save('אפרת', 'הדקל', '2', null, null, 31.9975, 34.9046, null)")
+    check("גם עם כתובת: נקודה רחוקה נדחית",
+          psql("select geocode_error from public.market_deals_official where tag = 's' and lat is null"), "govmap:far_from_city")
+    psql("select public.govmap_deal_save('אפרת', 'הדקל', '2', null, null, 31.67, 35.16, null)")
+    check("ונקודה בעיר נשמרת",
+          psql("select lat from public.market_deals_official where tag = 's'"), "31.67")
+
+    psql("insert into public.market_deals_official (tag, city, gush, helka) values ('sf', 'צפת', '400', '2')")
+    check("פין שגוי יחיד בעיר אינו חוסם חלקה שרשומה בה",
+          psql("select lat from public.market_deals_official where tag = 'sf'"), "32.9")
+
+    psql("insert into public.market_deals_official (tag, city, gush, helka) values ('l2', 'חיפה', '100', '7')")
+    check("לפני הסימון החלקה מקבלת פין",
+          psql("select count(lat) from public.market_deals_official where tag = 'l2'"), "1")
+    psql("select public.govmap_deal_save('חיפה', 'ד', '4', '100', '7', 32.81, 35.01, 'parcel_too_large')")
+    check("נקודה תקינה עם סיבה מיותרת אינה מוחקת את השכנות",
+          psql("select count(lat) from public.market_deals_official where tag in ('l1', 'l2')"), "2")
+    psql("update public.market_deals_official set lat = null, lng = null where tag = 'l1'")
+    psql("select public.govmap_deal_save('חיפה', 'ד', '4', '100', '7', null, null, 'parcel_too_large')")
+    check("חלקה ארוכה מדי: הפינים שלנו יורדים מכל העסקאות בה",
+          psql("select count(lat) from public.market_deals_official where tag in ('l1', 'l2')"), "0")
+
     check("הרשאות", psql("""select bool_or(has_function_privilege(r, f, 'execute'))
       from unnest(array['anon', 'authenticated']) r,
            unnest(array['public.deal_parcel_point(text,text,text)', 'public.deal_parcel_pins_fill()',
+                        'public.deal_point_in_city(text,double precision,double precision)',
                         'public.deal_pin_for(text,text,text,text,text,integer)',
                         'public.market_deals_official_parcel_pin()']) f"""), "f")
     subprocess.check_call(["dropdb", "--maintenance-db=postgres", DB])
