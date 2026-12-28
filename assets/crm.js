@@ -19665,7 +19665,7 @@ function buildPropertyCard(p, agentId){
     if (!officeView && (p.shared_with_partners || shareLevelOf(p) === 'network')) addGroupAction(collab, {
       label: p.shared_with_partners ? 'עדכון הפצה' : 'הפצה למשרדים', icon:'refresh',
       desc: gap ? shareGapText(gap) : gap === null ? 'מעודכן: כל משרדי השת״פ שלך קיבלו את הנכס' : 'סנכרון מול רשימת משרדי השת״פ שלך',
-      ...(gap && { badge:'לעדכון', badgeFree:true }),
+      ...(gap && (gap.missing || gap.stale) && { badge:'לעדכון', badgeFree:true }),
       title:'הפצה מחודשת של הנכס למשרדים שברשימת השת״פ',
       onClick: btn => shareProperty(p, btn, agentId),
     });
@@ -19871,7 +19871,7 @@ function buildPropertyCard(p, agentId){
       state: [isCurrentlyPromoted && 'מקודם', ohLive && 'ביריד', destSel && dest && dest[1]].filter(Boolean).join(' · ') },
     { key:'collab', label: officeView ? 'העברה בצוות' : 'שת״פ וצוות', icon:'partners', body: collab,
       state: officeView ? '' : lvl === 'network' ? 'ברשת' + (offices ? ' · ' + plural(offices, 'משרד אחד', 'משרדים') : '')
-          + (p.shared_with_partners && propertyShareGaps[p.id] ? ' · כדאי לעדכן הפצה' : '')
+          + (p.shared_with_partners && (propertyShareGaps[p.id]?.missing || propertyShareGaps[p.id]?.stale) ? ' · כדאי לעדכן הפצה' : '')
         : lvl === 'private' ? 'פרטי' : 'במשרד בלבד' },
     { key:'media', label:'תיאור, סרטון וסיורים', icon:'film', body: media,
       state: officeView ? '' : [mktState.level === 'missing' && 'חסר תיאור', p.video_url ? 'יש סרטון' : 'אין סרטון',
@@ -26260,7 +26260,7 @@ let shareExcludedReasons = {};      // agency_id → למה (של הסוכן/ת 
 let shareReasonColumn = true;       // false אחרי כשל על העמודה (המיגרציה עוד לא רצה)
 let sharedWithMeRows = [];
 let propertyShareCounts = {};       // property_id → כמה משרדים קיבלו את הנכס
-let propertyShareGaps = {};         // property_id → { missing, stale } מול רשימת השת"פ, רק כשיש פער
+let propertyShareGaps = {};         // property_id → { missing, stale } מול רשימת השת"פ, כשיש מה לומר
 let shareFeatureReady = false;      // false כל עוד המיגרציה לא רצה בפרויקט
 
 const missingSchema = err => /does not exist|schema cache|could not find/i.test(err?.message || '');
@@ -26279,7 +26279,7 @@ function applyShareStatus(status){
   propertyShareCounts = {}; propertyShareGaps = {};
   for (const [id, st] of Object.entries(status || {})){
     propertyShareCounts[id] = st.shared || 0;
-    if (st.missing || st.stale) propertyShareGaps[id] = st;
+    if (st.missing || st.stale || st.limited) propertyShareGaps[id] = st;
     else if (st.missing === 0) propertyShareGaps[id] = null;   // נבדק ומסונכרן, להבדיל מ"לא ידוע"
   }
 }
@@ -26291,7 +26291,7 @@ async function refreshShareStatus(){
 }
 // ‏missing: עוד לא קיבלו. stale: הוסרו מהרשימה ועדיין רואים
 function shareGapText(gap){
-  return [gap.missing && (gap.missing === 1 ? 'משרד אחד עוד לא קיבל את הנכס' : `${gap.missing} משרדים עוד לא קיבלו את הנכס`),
+  return [gap.limited && 'נשלח רק למשרדים שמתאימים לנכס. לחיצה תפיץ לכל משרדי השת״פ', gap.missing && (gap.missing === 1 ? 'משרד אחד עוד לא קיבל את הנכס' : `${gap.missing} משרדים עוד לא קיבלו את הנכס`),
     gap.stale && (gap.stale === 1 ? 'משרד אחד שהוסר עדיין רואה אותו' : `${gap.stale} משרדים שהוסרו עדיין רואים אותו`)]
     .filter(Boolean).join(' · ');
 }
@@ -26468,14 +26468,17 @@ async function shareProperty(p, btn, agentId){
     return;
   }
   const targets = sharePartnerCount();
-  if (targets === 0){
+  // נכס שכבר הופץ ממשיך גם בלי משרדים: ההפצה תסיר את מי שהוסר
+  if (targets === 0 && !p.shared_with_partners){
     showToast('לא נבחרו משרדי שת״פ - בחרו משרדים בקטגוריית "משרדי שיתוף פעולה"');
     // אותה סיבה: הקטגוריה יושבת בלשונית "עוד" והכפתור בכרטיס נכס
     gotoSection('accSharePartners');
     return;
   }
 
-  const question = p.shared_with_partners
+  const question = targets === 0
+    ? `אין משרדים ברשימת השת״פ שלך. להסיר את "${p.title}" מכל המשרדים שרואים אותו?`
+    : p.shared_with_partners
     ? `לסנכרן מחדש את "${p.title}" מול ${targets} משרדי השת״פ שלך? משרד שהוסר מהרשימה יאבד את הגישה לנכס.`
     : `להפיץ את "${p.title}" ל-${targets} משרדי תיווך? כל סוכן/ת במשרדים האלה יראה את הנכס ואת פרטי הקשר שלך.`;
   if (!confirm(question)) return;
@@ -26490,6 +26493,7 @@ async function shareProperty(p, btn, agentId){
   }
   showToast(data.newly_shared
     ? `הנכס הופץ ל-${plural(data.newly_shared, 'משרד אחד חדש', 'משרדים חדשים')} - סה״כ ${plural(data.shared_count, 'משרד אחד', 'משרדים')}`
+    : !data.shared_count ? 'הנכס הוסר מכל משרדי השת״פ'
     : `ההפצה מסונכרנת - הנכס משותף עם ${plural(data.shared_count, 'משרד אחד', 'משרדים')}`);
   await loadProperties(agentId);
 }
