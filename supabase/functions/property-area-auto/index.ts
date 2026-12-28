@@ -4,7 +4,7 @@ import { authorizeInternalCaller } from "../_shared/cron-auth.ts";
 import { itmToWgs84 } from "../_shared/geocode/itm.ts";
 import {
   cityVariants, moeCandidates, type MoePlace, moePlaces, type MoeRecord, osmCandidates, pickPois, readTilePois, TILE_Z,
-  type TilePoi, tilesAround,
+  type TilePoi, tilesAround, RULE_REV,
 } from "../_shared/area-auto.ts";
 
 // ============================================================================
@@ -122,7 +122,7 @@ Deno.serve(async (req) => {
       const places = city ? await moe(city) : [];
       const pois = pickPois(osmCandidates(tiles, lat, lng), moeCandidates(places, lat, lng));
       const { data, error } = await sb.rpc("property_area_auto_save", {
-        p_property_id: row.property_id, p_pois: pois, p_lat: lat, p_lng: lng,
+        p_property_id: row.property_id, p_pois: pois, p_lat: lat, p_lng: lng, p_rev: RULE_REV,
       });
       if (error) throw new Error(error.message);
       if (data === "skipped") out.skipped++;
