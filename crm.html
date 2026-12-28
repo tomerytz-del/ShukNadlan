@@ -2208,22 +2208,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
   .is-promoted .lead-actions .btn-ghost{background:rgba(255,255,255,.75)}
 
-  /* ---------- כרטיס נכס: שני מקטעי פעולות ----------
-     שתים־עשרה גלולות זהות ברוחב ובעובי, בטור אחד, הן רשימה שאי אפשר
-     לסרוק: העין לא מבדילה בין "עריכה" ל"בניית סיור 360°", וכל נכס דרש
-     שתי גלילות מלאות רק כדי להגיע לכפתור השלישי. החלוקה כאן היא לפי
-     **תפקיד** הפעולה, וכל מקטע נראה אחרת כדי שהעין תמצא אותו בלי לקרוא:
-
-       1. `.pc-grid`  — כל מה שעושים לנכס. רשת אייקון-מעל-תווית, שלוש
-          בשורה. אייקון וטקסט קצר בריבוע מעוגל תופסים פחות משליש
-          מהגובה של אותן פעולות כגלולות בטור.
-       2. `.pc-hub`   — כלי ה-AI והדאטה, בבלוק מובחן משלהם. הם נדירים
-          יותר ואינם תחזוקה, ולכן הם לא צריכים להתחרות על אותה רשת.
-
-     **היה כאן מקטע שלישי** — שורת "פעולות ראשיות" ובה שת"פ ויריד
-     ככפתורים רחבים. היא ירדה: שתי שורות שלמות לשתי פעולות, בזמן שהרשת
-     שמעליהן נגמרת באמצע שורה, הן גם גובה מיותר וגם שתי שפות לאותו
-     כרטיס. שתיהן אריחים היום, והצבע המלא הוא שממשיך לומר שהן אחרות.
+  /* ---------- כרטיס נכס: ארבעה אריחים, וחמש קבוצות ----------
+     עד דצמבר 2026 היו כאן עד 26 כפתורים בשתי רשתות. עכשיו:
+       1. `.pc-cta` + `.pc-grid` - מה שחוזרים אליו כל יום, תמיד גלוי.
+       2. `.pc-groups` - כל השאר, לפי נושא, כשורות עם הסבר קצר.
+     פעולה מופיעה פעם אחת בלבד. docs/agent-dashboard.md, "כרטיס הנכס".
 
      האייקונים הם SVG ולא אימוג'י: אימוג'י מצויר בכל מערכת הפעלה אחרת,
      גדלו אינו נשלט, וצבעו אינו מגיב למצב הכפתור. */
@@ -2233,28 +2222,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      להוסיף עוד קו מפריד לרוחב הכרטיס. */
   .pc-sec-head::before{content:'';flex:none;width:3px;height:11px;border-radius:2px;
     background:var(--navy,var(--teal));opacity:.45}
-  .pc-quick-head{margin-top:10px;padding-top:9px;border-top:1px dashed var(--edge,var(--line))}
-  /* ---------- שתי שורות, ולא שורה שלישית עם אריח בודד ----------
-     מספר האריחים אינו קבוע (חמישה עד תשעה, לפי מסלול, סטטוס ומצב
-     השיתוף), ולכן רשת ברוחב קבוע נתנה שורה שלישית ובה פריט אחד -
-     "ביטול שת״פ" לבדו מתחת לשתי שורות מלאות.
-
-       ‏`--pc-fit` — כמה עמודות צריך כדי שהכול ייכנס לשתי שורות.
-                     ‏`balanceGrid()` ב-crm.js כותב אותו לפי מספר
-                     הפריטים שנכנסו בפועל.
-       ‏`--pc-max` — כמה עמודות הרוחב באמת מרשה, לפי `@container`.
-
-     הרוחב מנצח: הביטוי הוא `min()` של השניים. בטלפון נשארות שלוש
-     עמודות גם כשהחישוב מבקש חמש, ושם `justify-content:center` הוא
-     שמונע את המראה הקרוע - שורה אחרונה חלקית מתמרכזת במקום להידבק
-     לקצה ולהשאיר חור.
-
-     ‏flex ולא grid: ‏`repeat()` מקבל מספר שלם בלבד ואינו יכול להכיל
-     `min()`, בעוד `flex-basis` הוא `calc()` רגיל שבו זה מותר. */
-  .pc-grid{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--pc-gap);
-    --pc-gap:7px;--pc-max:3;--pc-fit:3}
-  .pc-grid > *{--pc-c:min(var(--pc-max),var(--pc-fit));min-width:0;
-    flex:0 1 calc((100% - (var(--pc-c) - 1) * var(--pc-gap)) / var(--pc-c))}
+  /* ‏**ארבעה אריחים לכל היותר, בשורה אחת.** מה שחוזרים אליו כל יום; כל השאר
+     בקבוצות (‏.pc-groups). העמודות לפי מספר האריחים, ולכן אין שורה שנייה. */
+  .pc-grid{margin-top:5px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:7px}
   .pc-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;
     padding:9px 5px 8px;min-height:64px;border:1.5px solid var(--edge,var(--line));border-radius:13px;
     background:var(--surface,#fff);color:var(--txt,var(--ink));font-family:inherit;font-size:.7rem;font-weight:700;
@@ -2267,7 +2237,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pc-tile:focus-visible,.pc-chip:focus-visible{outline:2px solid var(--navy,var(--teal));outline-offset:2px}
   .pc-tile:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
   @media(prefers-reduced-motion:reduce){
-    .pc-tile,.pc-chip,.psp-btn{transition:none}
+    .pc-tile,.psp-btn{transition:none}
     .pc-tile:hover,.pc-tile:active:not(:disabled),.psp-btn:hover:not(:disabled){transform:none}
   }
   .pc-ico{width:20px;height:20px;flex:none}
@@ -2283,78 +2253,134 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     font-size:.58rem;font-weight:800;line-height:1.6;padding:0 6px;border-radius:999px;
     background:var(--teal);color:#EDF2F8;letter-spacing:.02em}
   .pc-badge.pc-badge-free{background:#2A5B36;color:#EAF4EC}
-  /* היה כאן גוון רך לכל אריח לפי מה שהפעולה עושה (כחול, ירוק, בורדו, חול,
-     אדום). ירד - ראו ההערה שמתחת. נשארו בורדו לפעולה בתשלום ואייקון אדום
-     לביטול.
-
-     ושני גוונים **מלאים**, לשתי הפעולות שהיו עד כה כפתורים רחבים משלהן:
-     ‏`pc-share` לפתיחה לשת"פ ו-`pc-fair` להכנסה ליריד. מילוי מלא הוא מה
-     שממשיך לומר "אלה לא עוד שני כלים ברשת" אחרי שהשורה הנפרדת ירדה.
-     כשהפעולה כבר בוצעה הן מתהפכות לגוון רך (אריח לבן בלי גוון לשת"פ שכבר הופץ,
-     ‏`pc-fair-on` לנכס שכבר ביריד): אז זה כבר תיאור מצב והדרך לשנות
-     אותו, ולא קריאה לפעולה. */
-  /* ‏**ובכרטיס הנכס רוב האריחים בלי גוון בכלל.** חמישה גוונים פסטליים על
-     עשרה אריחים יצרו ריצוד, והעין לא מצאה במה לבחור. אריח בלי tone הוא
-     לבן עם אייקון כחול; רקע צבעוני נשאר לקידום (בתשלום), לשני המלאים
-     שלמטה, ולביטול - שבו רק האייקון אדום, כי זו פעולה הפוכה ולא דחופה. */
+  /* ‏**צבע מלא רק לקריאה לפעולה:** ‏`pc-share` ("לפרסם") ו-`pc-fair` (הכנסה
+     ליריד). כשהנכס כבר ביריד האריח מתהפך ל-`pc-fair-on` הרך: אז זה תיאור מצב.
+     כל אריח אחר לבן עם אייקון כחול. */
   .pc-tile .pc-ico{color:var(--navy,var(--teal))}
-  .pc-tile.pc-gold{background:#F6E6E8;border-color:#E9D2D6}
-  .pc-tile.pc-gold .pc-ico{color:var(--gold)}
-  .pc-tile.pc-red .pc-ico{color:#9C0C24}
-  .pc-tile.pc-red:hover{border-color:#EFD4D8}
   .pc-tile.pc-share{background:#2A5B36;border-color:#2A5B36;color:#EAF4EC}
   .pc-tile.pc-share .pc-ico{color:#EAF4EC}
-  .pc-tile.pc-fair{background:#C8102E;border-color:#C8102E;color:#fff}
-  .pc-tile.pc-fair .pc-ico{color:#fff}
-  .pc-tile.pc-fair:hover{background:#9C0C24;border-color:#9C0C24}
-  .pc-tile.pc-fair-on{background:#FDECEE;border-color:rgba(200,16,46,.45);color:#9C0C24}
-  .pc-tile.pc-fair-on .pc-ico{color:#C8102E}
   /* התווית של היריד נושאת גם תאריך ("ביריד · עד 30.9"), ולכן היא
      היחידה ברשת שמותר לה לרדת לגופן קטן יותר במקום לגלוש */
-  .pc-tile.pc-fair-on .pc-label{font-size:.66rem}
 
-  /* בלוק כלי ה-AI והדאטה. רקע ומסגרת משלו — זה מה שאומר "אלה כלים
-     מקצועיים" בלי להוסיף עוד מילה של הסבר. הצ'יפים רחבים ולא מרובעים,
-     כדי שלא ייראו כשורה רביעית של הרשת שמעליהם. */
-  /* גוון נייבי רך ולא לבן: על כרטיס ‎--surface-2‎ בהיר, בלוק לבן היה
-     נבלע בין האריחים הלבנים שמעליו במקום להיבדל מהם. */
-  .pc-hub{margin-top:9px;padding:8px 9px 9px;border:1px solid var(--edge,#DCD8CC);
-    border-radius:14px;background:var(--navy-tint,linear-gradient(180deg,#FBFAF7,#EFEDE6))}
-  .is-promoted .pc-hub{background:linear-gradient(180deg,rgba(255,255,255,.7),rgba(255,255,255,.4))}
-  /* שתיים בשורה ולא אחת: צ'יפ ברוחב מלא הוא בדיוק הגלולה שממנה ברחנו,
-     וחמש מהן זו שוב רשימה שדורשת גלילה. שלוש רק כשיש באמת רוחב לכך —
-     ‏@container ולא @media, כי כאן קובע רוחב הכרטיס ולא רוחב החלון. */
-  .pc-hub-row{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--pc-gap);
-    --pc-gap:6px;--pc-max:2;--pc-fit:2}
-  .pc-hub-row > *{--pc-c:min(var(--pc-max),var(--pc-fit));min-width:0;
-    flex:0 1 calc((100% - (var(--pc-c) - 1) * var(--pc-gap)) / var(--pc-c))}
-  .pc-chip{display:inline-flex;align-items:center;justify-content:center;gap:6px;
-    padding:7px 9px;border:1.5px solid var(--edge,var(--line));border-radius:999px;background:var(--surface,#fff);
-    color:var(--txt,var(--ink));font-family:inherit;font-size:.73rem;font-weight:700;line-height:1.25;
-    text-align:center;text-decoration:none;cursor:pointer;min-width:0;
-    transition:border-color .12s ease,box-shadow .12s ease}
-  .pc-chip:hover{border-color:var(--navy,var(--teal));box-shadow:0 2px 8px rgba(15,52,53,.1)}
-  .pc-chip:disabled{opacity:.55;cursor:not-allowed;box-shadow:none}
+  /* ---------- הכפתור הראשי: שליחה ללקוח/ה ----------
+     "דף הנכס" לצידו רק מ-520c: בטלפון התמונה היא הקישור לדף. */
+  .pc-cta{display:flex;gap:7px;margin-top:4px}
+  .pc-send,.pc-page{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:6px 14px;
+    border-radius:13px;font-family:inherit;font-weight:700;line-height:1.2;text-decoration:none;cursor:pointer;
+    border:1.5px solid var(--navy,var(--teal))}
+  .pc-send{flex:1 1 auto;background:var(--navy,var(--teal));color:#fff;font-size:1rem}
+  .pc-send:hover{background:var(--navy-2,#2c5a8c)}
+  .pc-page{display:none;flex:0 0 auto;background:var(--surface,#fff);color:var(--navy,var(--teal));font-size:.88rem;
+    border-color:var(--edge,var(--line))}
+  .pc-page:hover{border-color:var(--navy,var(--teal))}
+  .pc-send:focus-visible,.pc-page:focus-visible,.pc-group-head:focus-visible,.pc-level-opts button:focus-visible{
+    outline:2px solid var(--navy,var(--teal));outline-offset:2px}
+
+  /* ---------- קבוצות הפעולות (mountPropGroups ב-crm.js) ----------
+     בכרטיס צר: אקורדיון במסגרת אחת. בכרטיס רחב (860c):
+     כל הקבוצות פתוחות בשתי עמודות, והכותרת אינה לחיצה. */
+  .pc-groups{border:1px solid var(--edge,var(--line));border-radius:16px;background:var(--surface,#fff);overflow:hidden}
+  .pc-group + .pc-group{border-top:1px solid var(--edge,var(--line))}
+  .pc-group.is-open{background:var(--navy-tint,#eef3f9)}
+  .pc-group-head{width:100%;display:flex;align-items:center;gap:11px;min-height:56px;padding:7px 13px;border:0;background:none;
+    color:var(--txt,var(--ink));font-family:inherit;text-align:start;cursor:pointer}
+  .pc-group-head:focus-visible{outline-offset:-3px;border-radius:14px}
+  .pc-group-head .pc-ico{color:var(--navy,var(--teal))}
+  .pc-group-text{flex:1;min-width:0}
+  .pc-group-name{display:block;font-size:.95rem;font-weight:700;line-height:1.3}
+  .pc-group-state{display:block;font-size:.8rem;line-height:1.35;color:#526074;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pc-group-chev{width:18px;height:18px;flex:none;color:#526074;transition:transform .15s ease}
+  .pc-group.is-open .pc-group-chev{transform:rotate(180deg)}
+  .pc-group-body{display:flex;flex-direction:column;gap:3px;padding:0 8px 8px}
+  .pc-group-body[hidden],.prop-card .pc-col-side[hidden]{display:none}
+  .pc-chip.pc-row{width:100%;box-sizing:border-box;display:flex;align-items:center;gap:11px;min-height:50px;padding:6px 10px;
+    border:1.5px solid transparent;border-radius:12px;background:var(--surface,#fff);color:var(--txt,var(--ink));
+    font-family:inherit;text-align:start;text-decoration:none;cursor:pointer;transition:border-color .12s ease}
+  .pc-row:hover{border-color:var(--navy,var(--teal))}
+  .pc-row:disabled{opacity:.55;cursor:not-allowed}
+  /* היריד: מילוי מלא לקריאה לפעולה, ורך כשהנכס כבר בפנים */
+  .pc-chip.pc-row.pc-fair{background:#C8102E;color:#fff}
+  .pc-chip.pc-row.pc-fair:hover{background:#9C0C24;border-color:#9C0C24}
+  .pc-row.pc-fair .pc-ico,.pc-row.pc-fair .pc-desc{color:#fff}
+  .pc-chip.pc-row.pc-fair-on{background:#FDECEE;border-color:rgba(200,16,46,.45);color:#9C0C24}
+  .pc-row.pc-fair-on .pc-ico,.pc-row.pc-fair-on .pc-desc{color:#9C0C24}
   /* כפתור שהנכס אינו זכאי לו: נראה כבוי ועדיין נפתח, והעורך אומר למה (docs/area-3d.md) */
-  .pc-chip.is-off{opacity:.55;box-shadow:none}
-  .pc-chip .pc-ico{width:15px;height:15px;color:var(--navy,var(--teal))}
+  .pc-row.is-off .pc-ico,.pc-row.is-off .pc-label{opacity:.55}
+  .pc-row .pc-ico{width:19px;height:19px;color:var(--navy,var(--teal))}
+  .pc-text{flex:1;min-width:0}
+  .pc-row .pc-label{font-size:.9rem;font-weight:600;line-height:1.3}
+  .pc-desc{display:block;font-size:.78rem;line-height:1.35;color:#526074}
+  .pc-row .pc-badge{position:static;flex:none;font-size:.8rem;padding:2px 10px;background:#e4ecf5;color:var(--navy,#1C3A5E)}
+  /* הבורר "מי רואה את הנכס" (shareLevelPicker) */
+  .pc-level{padding:2px 5px 7px}
+  .pc-level-q{font-size:.8rem;font-weight:700;color:#475569;margin-bottom:6px}
+  .pc-level-opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border-radius:13px;background:#dde6f0}
+  .pc-level-opts button{min-height:42px;border:0;border-radius:10px;background:transparent;color:#334155;font-family:inherit;
+    font-size:.88rem;font-weight:700;cursor:pointer}
+  .pc-level-opts button:not(:disabled):not([aria-pressed="true"]):hover{background:rgba(255,255,255,.6)}
+  .pc-level-opts button[aria-pressed="true"]{background:var(--navy,var(--teal));color:#fff;cursor:default}
+  .pc-level-opts button:disabled{opacity:.5;cursor:not-allowed}
+  .pc-level-note{margin:6px 2px 0;font-size:.78rem;line-height:1.45;color:#475569}
+  @media(prefers-reduced-motion:reduce){.pc-group-chev,.pc-chip.pc-row{transition:none}}
+
+  /* ---------- החלון "שליחה ללקוח/ה" (openPropertySend, crm-properties.js) ----------
+     בטלפון גיליון מלמטה, במחשב חלון במרכז. */
+  .ps-dialog{width:min(460px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:0;border-radius:22px;overflow:hidden;
+    background:#fff;color:#0f172a;box-shadow:0 24px 60px rgba(14,26,51,.25);font-family:inherit}
+  .ps-dialog[open]{display:flex;flex-direction:column}
+  .ps-dialog::backdrop{background:rgba(12,26,44,.55)}
+  .ps-head{flex:none;display:flex;align-items:center;gap:10px;padding:14px 18px 8px}
+  .ps-head h2,.ps-body h3{font-family:inherit}
+  .ps-head h2{flex:1;margin:0;font-size:1.2rem;font-weight:700;outline:none}
+  .ps-close{width:44px;height:44px;flex:none;border:0;border-radius:13px;background:#f1f5f9;color:#334155;cursor:pointer;
+    display:flex;align-items:center;justify-content:center}
+  .ps-body{overflow-y:auto;overscroll-behavior:contain;padding:4px 18px calc(18px + env(safe-area-inset-bottom))}
+  .ps-msg{padding:12px 14px;border-radius:14px;background:#f1f5f9;font-size:.94rem;line-height:1.5}
+  .ps-msg p{margin:0}
+  .ps-url{color:#1d4f91;overflow-wrap:anywhere}
+  .ps-mains{display:flex;gap:8px;margin-top:14px}
+  .ps-main{flex:1 1 0;min-height:50px;padding:6px 10px;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    border:1.5px solid #1C3A5E;border-radius:14px;background:#1C3A5E;color:#fff;font-family:inherit;font-size:.95rem;font-weight:700;cursor:pointer}
+  .ps-main-share:not(:only-child){background:#fff;color:#1C3A5E}
+  .ps-main:focus-visible,.ps-search:focus-visible{outline:2px solid #1C3A5E;outline-offset:2px}
+  .ps-main:disabled{opacity:.6;cursor:progress}
+  .ps-mains:empty{display:none}
+  .ps-post{width:100%;box-sizing:border-box;padding:12px 14px;border:1.5px solid #d5dce6;border-radius:14px;background:#f8fafc;color:inherit;
+    font-family:inherit;font-size:16px;line-height:1.5;resize:vertical}
+  .ps-post:focus-visible{outline:2px solid #1C3A5E;outline-offset:2px}
+  .ps-note{margin:8px 2px 0;font-size:.85rem;line-height:1.45;color:#526074}
+  .ps-warn{margin:0 0 10px;padding:9px 12px;border-radius:12px;background:#fdf3e0;color:#7a4b06}
+  .ps-ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 6px;margin-top:14px}
+  .ps-ways[hidden],.ps-people[hidden]{display:none}
+  .ps-search{width:100%;box-sizing:border-box;min-height:46px;margin-top:16px;padding:0 14px;border:1.5px solid #d5dce6;border-radius:13px;
+    background:#fff;color:inherit;font-family:inherit;font-size:16px}
+  .ps-way{display:flex;flex-direction:column;align-items:center;gap:7px;padding:4px 0;border:0;border-radius:14px;background:none;
+    color:#0f172a;font-family:inherit;font-size:.8rem;font-weight:600;line-height:1.25;text-align:center;text-decoration:none;cursor:pointer}
+  .ps-way span{width:54px;height:54px;border-radius:17px;background:#eef3f9;color:#1C3A5E;display:flex;align-items:center;justify-content:center}
+  .ps-way .pc-ico{width:23px;height:23px}
+  .ps-way:hover span{background:#dde6f0}
+  .ps-wa span,.ps-wa:hover span{background:#1f7a45;color:#fff}
+  .ps-body h3{margin:14px 0 4px;font-size:.95rem;font-weight:700}
+  .ps-body h3:empty{display:none}
+  .ps-client{display:flex;align-items:center;gap:10px;min-height:52px}
+  .ps-name{flex:1;min-width:0;min-height:44px;padding:0;border:0;background:none;color:inherit;font-family:inherit;font-size:.95rem;
+    font-weight:600;text-align:start;cursor:pointer;overflow-wrap:anywhere}
+  span.ps-name{display:flex;align-items:center;cursor:default}
+  button.ps-name:hover{text-decoration:underline}
+  .ps-score,.ps-go small{font-size:.8rem;color:#526074;white-space:nowrap}
+  .ps-go{flex:none;min-width:76px;text-align:end}
+  .ps-go a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid #bcd9c6;border-radius:12px;
+    background:#edf7f0;color:#1d5a33;font-size:.88rem;font-weight:700;text-decoration:none}
+  .ps-close:focus-visible,.ps-way:focus-visible,.ps-name:focus-visible,.ps-go a:focus-visible{outline:2px solid #1C3A5E;outline-offset:2px}
+  @media (max-width:560px){
+    .ps-dialog{width:100%;max-width:100%;margin:auto 0 0;border-radius:22px 22px 0 0;max-height:88dvh}
+  }
 
   /* ==========================================================================
      כרטיס נכס פתוח: כותרת גדולה, ושתי עמודות ברגע שיש רוחב
      --------------------------------------------------------------------------
-     הכרטיס הפתוח היה טור אחד ארוך — כותרת, תגיות, בלוק סטטוס בן שלוש
-     שורות, שתים־עשרה פעולות, בלוק כלים ועוד שורה של שלוש. במחשב זה היה
-     חצי מסך של כרטיס אחד שרובו אוויר בצדדים, ובטלפון מסך וחצי של גלילה
-     לפני הנכס הבא ברשימה.
-
-     שתי החלטות מקצרות אותו, ושתיהן נשענות על אותו עיקרון — לנצל את
-     הרוחב שכבר יש במקום להוסיף גובה:
-
-       1. בלוק הסטטוס ירד לשבב בשורת הכותרת (ראו `.psp-toggle`), כלומר
-          לאפס גובה, ושתי הפעולות הרחבות שהיו מתחת לרשת הפכו לאריחים
-          בתוכה.
-       2. מרגע שיש רוחב, המידע (`.pc-col-main`) והפעולות (`.pc-col-side`)
-          עומדים זה לצד זה במקום זה מתחת לזה.
+     בטלפון טור אחד: הנכס ומה שעושים כל יום (`.pc-col-main`), ואחריו
+     הקבוצות (`.pc-col-side`). מ-640c הם זה לצד זה, ומ-860c הקבוצות פתוחות.
 
      **למה `@container` ולא `@media`:** אותו כרטיס בדיוק מוצג גם ברוחב
      מלא של דסקטופ וגם בתוך אקורדיון צר, ורוחב החלון אינו יודע להבחין
@@ -2362,23 +2388,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      שנפתח. דפדפן בלי `@container` פשוט נשאר בטור אחד — כלומר במצב
      הקודם, שהוא תקין ולא שבור.
 
-     הגדלים: 520c היא נקודה שבה טלפון לרוחב וטאבלט קטן כבר מחזיקים ארבע
-     עמודות פעולות, ו-640c היא הרוחב שבו שתי עמודות של כ-310px עדיין
-     קוראות תוויות שלמות. מתחת לזה הפיצול רק היה שובר כל תווית לשתי
-     שורות, כלומר מחזיר את הגובה שחסכנו.
+     הגדלים: 520c - "דף הנכס" ליד כפתור השליחה; 640c - הרוחב שבו שתי עמודות
+     של כ-310px עדיין קוראות תוויות שלמות.
      ========================================================================== */
   .prop-tab-panel{container-type:inline-size;container-name:proptab}
-  /* הרווח בין העמודות מגיע מ-column-gap כשיש פיצול, ומקו המקטע המקווקו
-     של `.pc-quick-head` כשאין — ולכן gap אחיד של הכרטיס היה נספר פעמיים */
   .prop-card{gap:0;padding:11px 12px}
   .prop-card .pc-col-main{display:flex;flex-direction:column;gap:6px;min-width:0}
-  .prop-card .pc-col-side{min-width:0}
+  .prop-card .pc-col-side{min-width:0;margin-top:9px}
   .prop-card .card-tags{margin-top:0;gap:4px}
-  /* ---------- שורת העובדות: תגיות ובעלים ----------
-     בטלפון הן שתי שורות, זו מתחת לזו, כפי שהיו. במחשב הן שורה אחת -
-     וזה אפשרי רק כי השורה פורשת על **רוחב הכרטיס כולו** ולא יושבת
-     בעמודת המידע: שם רוחבה 330px, ושורת הבעלים לבדה צריכה 290px, כלומר
-     אפילו תגית אחת לא הייתה נכנסת לצידה. ברוחב מלא נשאר מקום לחמש. */
   .prop-card .pc-facts{display:flex;flex-direction:column;gap:6px;min-width:0;margin-top:6px}
   /* ‏"+N" — התגיות שלא נכנסו לשתי השורות הראשונות. ראו clampCardTags
      ב-assets/crm.js: שם המדידה, וכאן רק המראה. ‏`<button>` ולא `<span>`
@@ -2397,21 +2414,24 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      וואטסאפ למי שלא. */
   .pc-owner{display:flex;flex-wrap:wrap;align-items:center;gap:6px;
     font-size:.74rem;color:var(--txt-soft,var(--ink-soft))}
-  .pc-owner-lbl{font-weight:600}
-  .pc-dest{display:flex;flex-wrap:wrap;align-items:center;gap:6px;
-    font-size:.74rem;color:var(--txt-soft,var(--ink-soft));font-weight:600}
-  .pc-dest select{font:inherit;font-weight:700;max-width:100%;
+  /* יעד הפרסום: שורה בקבוצת הקידום, באותה צורה של ‎.pc-row‎ */
+  .pc-dest{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:7px 10px;border-radius:12px;
+    background:var(--surface,#fff);font-size:.9rem;font-weight:600;color:var(--txt,var(--ink))}
+  .pc-dest select{flex:1 1 180px;min-width:0;min-height:42px;font:inherit;font-size:.86rem;font-weight:700;max-width:100%;
     color:var(--ink,#0F3435);background:var(--surface,#fff);
     border:1.5px solid var(--edge,var(--line));border-radius:8px;padding:3px 8px}
-  .pc-owner-act{display:inline-flex;align-items:center;gap:5px;
-    padding:3px 9px;border-radius:999px;text-decoration:none;
+  .pc-owner-act{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;min-width:42px;box-sizing:border-box;
+    padding:3px 11px;border-radius:999px;text-decoration:none;
     border:1.5px solid var(--edge,var(--line));background:var(--surface,#fff);
     color:var(--navy,var(--teal));font-size:.76rem;font-weight:800;line-height:1.5;
     white-space:nowrap;transition:border-color .12s ease,box-shadow .12s ease}
   /* ‏tabular-nums ו-ltr: מספר טלפון הוא רצף ספרות שנקרא משמאל לימין גם
      בשורה עברית, וספרות ברוחב אחיד נקראות בקבוצות. */
   .pc-owner-act bdi{direction:ltr;font-variant-numeric:tabular-nums;letter-spacing:.01em}
-  .pc-owner-act .pc-ico{width:14px;height:14px;color:inherit}
+  .pc-owner-act .pc-ico{width:17px;height:17px;color:inherit}
+  .pc-owner-lbl{flex:1 1 auto;font-size:.85rem;font-weight:600}
+  .pc-call-lbl{display:none}
+  .pc-owner-lbl b{color:var(--txt,var(--ink));font-weight:700}
   .pc-owner-act:hover{border-color:currentColor;box-shadow:0 2px 8px rgba(15,52,53,.1)}
   .pc-owner-act:focus-visible{outline:2px solid var(--navy,var(--teal));outline-offset:2px}
   .pc-owner-wa{color:#2A5B36;border-color:#CFE3D5;background:#E4F0E7}
@@ -2419,8 +2439,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      לשלוש שורות. המילה "וואטסאפ" יורדת ראשונה: הבועה הירוקה לצד מספר
      טלפון אינה זקוקה לה, והשם הנגיש נשאר ב-aria-label. */
   @container proptab (max-width:519px){
-    .pc-owner-wa span{display:none}
-    .pc-owner-wa{padding:4px 8px}
+    .pc-owner-wa span,.pc-owner-nav span,.pc-owner-act bdi{display:none}
+    .pc-call-lbl{display:inline}
     /* ‏**בטלפון מספר המודעה והסטטוס יורדים מתחת לכותרת, בשורה.** עמודת
        הזהות היא `flex:0 0 auto` (ראו ‎.pc-ident‎) ואינה מתכווצת, ולצד בול
        התמונה נשארו לכותרת כ-60px: "דירה / 4 / חדרים / בקינמון," - מילה
@@ -2429,79 +2449,40 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
        ובאותה ספציפיות הכלל המאוחר היה גובר על זה */
     .prop-card .pc-hero-head{flex-direction:column;align-items:stretch;gap:5px}
     .prop-card .pc-ident{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:6px}
-    /* ‏**והשורה האחרונה ברשת מתמלאת.** בשלוש עמודות, עשרה אריחים הם
-       3+3+3+1, ו"ביטול שת״פ" עמד לבדו במרכז שורה ריקה. ‏flex-grow מותח
-       רק את מה שבשורה חלקית - שורות מלאות כבר ברוחב ה-basis. אותו דבר
-       בצ'יפים של כלי ה-AI (חמישה בשתי עמודות). */
-    .pc-grid > *,.pc-hub-row > *{flex-grow:1}
-    /* ‏**אריח נמוך, והתווית נשברת רק בין מילים.** אייקון מעל תווית היה 64px
-       לאריח - ארבע שורות של עשרה אריחים הן כמעט מסך. ניסיון ראשון שם את
-       האייקון *לצד* התווית (42px), ובטלפון צר עם גופן מוגדל (352px, ‏130%)
-       לא נשאר לתווית מקום: ‏`overflow-wrap:anywhere` שבר אותה באמצע מילה -
-       "עריכ/ה", "מסיר/ה", "החת/מה". עכשיו האייקון שוב מעל התווית, בריווח
-       הדוק (בערך 50px), והתווית נשברת בין מילים בלבד: "הכנסה ליריד" בשתי
-       שורות, אבל "עריכה" שלמה תמיד. */
-    .pc-tile{gap:2px;min-height:0;padding:6px 4px 5px;font-size:.72rem;line-height:1.18;border-radius:12px}
-    .pc-tile .pc-ico{width:16px;height:16px}
-    /* פחות אוויר בין המקטעים - כל פיקסל כאן חוזר בכל נכס שנפתח */
-    .prop-card .pc-quick-head{margin-top:8px;padding-top:7px}
-    .pc-sec-head{margin-bottom:5px}
-    .pc-grid{--pc-gap:6px}
+    /* האייקון מעל התווית ולא לצידה, והתווית נשברת רק בין מילים: בטלפון צר עם
+       גופן מוגדל (352px, ‏130%) ‏`overflow-wrap:anywhere` שבר "עריכ/ה". */
+    .pc-tile{gap:4px;min-height:58px;justify-content:center;padding:6px 2px;font-size:min(.78rem,5.2cqi);line-height:1.18;border-radius:13px}
     .pc-tile .pc-label{overflow-wrap:normal;word-break:normal;hyphens:none}
-    /* דף הנכס בטלפון: התמונה לחיצה, העין גלויה, ואריח "דף נכס" יורד.
-       ‏"ביטול שת״פ" עולה למקום שהתפנה - שני, אחרי "עריכה" (‏order בתוך
-       ה-flex של הרשת; ב-DOM הוא אחרון, כמו שהוא נשאר במחשב). */
+    /* דף הנכס בטלפון: התמונה לחיצה והעין גלויה (‏"דף הנכס" ליד השליחה מוסתר) */
     /* ‏‎.prop-card‎ בסלקטור: הכללים הבסיסיים של שניהם יושבים בהמשך הקובץ */
     .prop-card .pc-hero-link{pointer-events:auto;cursor:pointer}
     .prop-card .pc-hero-eye{display:flex}
-    .pc-tile.pc-wide-only{display:none}
-    .pc-tile.pc-edit{order:-2}
-    .pc-tile.pc-unshare{order:-1}
-    /* באריח צר הבאדג' ("חינם", "₪20") רחב כמעט כמו חצי האריח, ונופל על
-       האייקון שבמרכז. ריווח עליון רק לאריח שיש בו באדג' */
-    .pc-tile:has(.pc-badge){padding-top:14px}
-    .pc-tile.pc-fair-on .pc-label{font-size:.66rem}
-    .pc-chip{padding:5px 8px;font-size:.7rem}
-    .pc-hub{margin-top:7px;padding:6px 8px 7px}
   }
   @media(prefers-reduced-motion:reduce){.pc-owner-act{transition:none}}
-  /* תקרת העמודות לפי רוחב הכרטיס. הערכים נגזרים מרוחב אריח של ~85px
-     שבו התוויות עדיין נקראות: בטור אחד צר זה שלוש, בטור אחד רחב חמש,
-     ובשתי עמודות זה תלוי בכמה נשאר לעמודת הפעולות. הבחירה בפועל היא
-     ‏`min()` של זה עם `--pc-fit` - ראו למעלה. */
+  /* שני אריחים בלבד (נכס פעיל): האייקון לצד התווית, ושורה נמוכה יותר */
+  .prop-card .pc-grid:not(:has(> :nth-child(3))) .pc-tile{flex-direction:row;justify-content:center;gap:8px;min-height:46px;padding:6px 10px;font-size:.9rem}
   @container proptab (min-width:520px){
-    .pc-grid{--pc-max:5}
-    .pc-hub-row{--pc-max:3}
+    .pc-page{display:inline-flex}
   }
-  /* היחס אינו חצי-חצי אלא כ-‎2:3‎ לטובת הפעולות, וזו מדידה ולא טעם:
-     עמודת המידע מסתיימת אחרי שורת הבעלים, בעוד עמודת הפעולות נושאת רשת,
-     ובלוק כלים. בחלוקה שווה נפער מתחת למידע רבע כרטיס ריק - ועמודה
-     צרה יותר גם דוחפת את הרשת שלצידה לארבע עמודות במקום שלוש, כלומר
-     מקצרת את הצד הארוך פעמיים. */
+  /* שתי עמודות: הנכס ומה שעושים כל יום מימין, הקבוצות משמאל. */
   @container proptab (min-width:640px){
-    .prop-card{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);
-      column-gap:18px;align-items:start}
-    /* ‏grid-row מפורש ולא מיקום אוטומטי: בן שפורש על שתי העמודות
-       (‏`1/-1`) מזיז את סמן המיקום האוטומטי לשורה הבאה, וכל מה שאחריו
-       היה נוחת מתחתיו במקום לצידו. */
-    .prop-card .pc-col-main{grid-column:1;grid-row:1}
-    .prop-card .pc-col-side{grid-column:2;grid-row:1}
-    .prop-card .pc-matched-list{grid-column:1/-1;grid-row:3}
-    .prop-card .pc-facts{grid-column:1/-1;grid-row:2;
-      flex-direction:row;align-items:center;gap:10px;margin-top:9px}
-    /* התגיות לוקחות את מה שנשאר, והבעלים אינם מתכווצים: הטלפון והכפתורים
-       הם היעד של השורה, ולתגיות יש כבר "+N" לרדת אליו */
-    .prop-card .pc-facts > .card-tags{flex:1 1 auto;min-width:0}
-    .prop-card .pc-facts > .pc-owner{flex:0 0 auto}
-    /* בשתי עמודות אין "מה שמעל" להיפרד ממנו: הקו המקווקו של כותרת
-       המקטע היה קו שמרחף בראש העמודה השנייה */
-    .prop-card .pc-quick-head{margin-top:0;padding-top:0;border-top:none}
-    .prop-card .pc-grid{--pc-max:4}
-    .prop-card .pc-hub-row{--pc-max:2}
+    .prop-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);column-gap:18px;align-items:start}
+    .prop-card .pc-col-side{margin-top:0}
+    /* שם הבעלים בשורה משלו, ומתחתיו שלושת הכפתורים באותה שורה */
+    .pc-owner-lbl{flex-basis:100%}
+    .pc-owner-act{flex:1 1 auto;padding:3px 9px}
   }
-  @container proptab (min-width:780px){
-    .prop-card .pc-grid{--pc-max:5}
-    .prop-card .pc-hub-row{--pc-max:3}
+  /* כרטיס רחב: ‎--pc-wide‎ הוא מה ש-mountPropGroups קורא כדי לפתוח את כולן. הקבוצות פתוחות
+     ככרטיסיות בשתי עמודות. ‏columns ולא grid, כי הגבהים שונים מאוד
+     (שלוש שורות מול שבע) ורשת הייתה משאירה חורים. */
+  @container proptab (min-width:860px){
+    .prop-card{grid-template-columns:minmax(300px,.62fr) minmax(0,1.38fr)}
+    .pc-groups{--pc-wide:1;border:0;border-radius:0;background:none;overflow:visible;columns:2;column-gap:12px}
+    .pc-group,.pc-group + .pc-group{break-inside:avoid;margin-bottom:12px;border:1px solid var(--edge,var(--line));border-radius:16px;
+      background:var(--navy-tint,#eef3f9)}
+    .pc-group-head{cursor:default;min-height:50px}
+    .pc-group-chev{display:none}
+    .pc-chip.pc-row{min-height:46px}
   }
 
   /* ---------- כותרת הכרטיס ----------
@@ -2527,8 +2508,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pc-hero-media{position:relative;flex:none;line-height:0}
   /* בטלפון התמונה היא הקישור לדף הנכס (נכס פעיל בלבד, ראו pageHref ב-crm.js),
      והעין בפינה העליונה היא מה שאומר "לחיץ" - אין ריחוף שיגלה את זה.
-     **במחשב לא:** הקישור כבוי (‏pointer-events), העין מוסתרת ואריח "דף נכס"
-     נשאר. ההחלפה כולה בתוך ה-@container של הטלפון שלמטה. */
+     **במחשב לא:** הקישור כבוי (‏pointer-events), העין מוסתרת, והכפתור
+     "דף הנכס" במקומה. ההחלפה כולה בתוך ה-@container של הטלפון שלמטה. */
   .pc-hero-link{display:block;position:relative;border-radius:var(--r-xs,12px);color:inherit;text-decoration:none;
     pointer-events:none;cursor:default}
   .pc-hero-link:focus-visible{outline:2px solid var(--navy,var(--teal));outline-offset:2px}
@@ -7960,7 +7941,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .wn-avatar-dot{position:absolute;top:-1px;inset-inline-end:-1px;width:12px;height:12px;border-radius:50%;
     background:#F2C230;border:2px solid #fff;box-sizing:content-box;pointer-events:none}
 
-  /* "נכסים" - שתי לשוניות, "דורש תשומת לב" ו"כלים לנכס" (assets/crm-properties.js,
+  /* "נכסים" - שתי לשוניות, "דורש תשומת לב" וחלון השליחה (assets/crm-properties.js,
      docs/properties-unified.md). הרשימה עצמה היא עדיין .prop-tab, והכרטיס
      שנפתח הוא buildPropertyCard כמו שהיה. */
   .pr-owners{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:14px}
@@ -8004,11 +7985,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .property-tab .prop-tab-price .per{font-family:'Heebo',system-ui,sans-serif;font-size:11px;font-weight:500}
   .property-tab.is-archived{opacity:.75}
   .property-tab.is-archived.is-open{opacity:1}
-  .pr-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 6px 2px}
-  .pr-tools-label{font-size:12px;font-weight:700;color:var(--nv-muted)}
-  .pr-tool{min-height:44px;font:inherit;font-size:13px;font-weight:600;background:#fff;border:1px solid var(--nv-line);border-radius:999px;
-    padding:0 14px;color:var(--nv-accent);cursor:pointer}
-  .pr-tool:hover{border-color:#C9D6F7;background:var(--nv-accent-soft)}
   .pr-more-row{margin-top:12px}
   /* שיתופים */
   .pr-shared-top{display:flex;flex-direction:column;gap:12px;margin-bottom:12px}
@@ -13535,7 +13511,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   </div>
 </div>
 
-<!-- רמת השיתוף של נכס או של לקוח/ה. התוכן נבנה ב-openShareLevelModal() ב-assets/crm.js -->
+<!-- רמת השיתוף של לקוח/ה. התוכן נבנה ב-openShareLevelModal() ב-assets/crm.js -->
 <div class="pm-overlay" id="shareLevelModal" role="dialog" aria-modal="true" aria-labelledby="shareLevelTitle" style="display:none">
   <div class="pm-card">
     <div class="pm-title" id="shareLevelTitle">רמת שיתוף</div>

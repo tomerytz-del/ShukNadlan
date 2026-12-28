@@ -9,8 +9,8 @@
        מהתראות שכבר נשלחו ומ-notification-push ימשיכו לעבוד
      · "דורש תשומת לב" - צ'יפים עם מונים מעל הרשימה (PR_SMART). הערך נשמר
        בשדה הנסתר #propSmartFilter, שהוא עוד פקד ב-PROP_FILTER_IDS
-     · "כלים לנכס" מתחת לכרטיס שנפתח: עסקאות שנסגרו באזור ומידע תכנוני
-       ממולאים מכתובת הנכס, ולקוחות מתאימים
+     · עסקאות באזור ומידע תכנוני, ממולאים מכתובת הנכס (prOpenDeals, prOpenPlanning)
+     · החלון "שליחה ללקוח/ה" (openPropertySend)
      · בלשונית השיתופים: התאמה ללקוחות שלי, חדשים מהשבוע, וסימנייה לשמירה
        (property_bookmarks, 20270713090000). שני אלה נטענים רק כשהלשונית
        נפתחת בפעם הראשונה, כדי לא להוסיף בקשות לכניסה ל-CRM
@@ -163,41 +163,7 @@ function prStatusPill(p){
   return `<span class="pr-st${d >= 14 ? ' is-stale' : ''}">${text}</span>`;
 }
 
-/* ---------- כלים לנכס ----------
-   מתחת לכרטיס שנפתח. הכלים עצמם הם המסכים הקיימים (accDealsLookup,
-   accPlanning) - כאן רק ממלאים את הכתובת ומריצים. המידע התכנוני עובד בכל
-   עיר: בעפולה מהשכבה של העירייה, בשאר הארץ מ-GovMap. */
-function prToolsRow(p, panel){
-  const row = document.createElement('div');
-  row.className = 'ui-scope pr-tools';
-  const planning = typeof propertyPlanningInfo !== 'undefined' && propertyPlanningInfo[p.id];
-  const matched = (typeof propertyMatchedClients !== 'undefined' && propertyMatchedClients[p.id]) || [];
-  const tools = [
-    p.city && { key:'deals', label:'עסקאות שנסגרו באזור' },
-    // בכל עיר: בעפולה מהעירייה, בשאר הארץ מ-GovMap (כלי המידע התכנוני, crm.js)
-    (planning || p.city) && { key:'plan', label:'מידע תכנוני' },
-    matched.length && { key:'match', label: matched.length === 1 ? 'לקוח/ה מתאים/ה' : `${matched.length} לקוחות מתאימים` },
-  ].filter(Boolean);
-  if (!tools.length) return row;
-  row.innerHTML = '<span class="pr-tools-label">כלים לנכס:</span>'
-    + tools.map(t => `<button type="button" class="pr-tool" data-pr-tool="${t.key}">${escapeHtml(t.label)}</button>`).join('');
-  row.addEventListener('click', e => {
-    const b = e.target.closest('[data-pr-tool]');
-    if (!b) return;
-    if (b.dataset.prTool === 'deals') prOpenDeals(p);
-    else if (b.dataset.prTool === 'plan') prOpenPlanning(p, planning);
-    else {
-      // רשימת הלקוחות כבר בכרטיס (bindMatchedClients) - פותחים אותה שם
-      const btn = panel.querySelector('.pc-matched');
-      if (!btn) return;
-      if (btn.getAttribute('aria-expanded') !== 'true') btn.click();
-      const list = panel.querySelector('.pc-matched-list') || btn;
-      list.scrollIntoView({ behavior: navReduceMotion() ? 'auto' : 'smooth', block:'center' });
-    }
-  });
-  return row;
-}
-
+/* ---------- עסקאות ומידע תכנוני לנכס (הקבוצה "נתוני שוק ותכנון" בכרטיס) ---------- */
 function prSetVal(id, v){
   const el = document.getElementById(id);
   if (el) el.value = v == null ? '' : String(v);
@@ -227,6 +193,294 @@ function prOpenPlanning(p, planning){
   prSetVal('planHelka', '');
   gotoSection('accPlanning', null, { scrollTo:'#planResultPanel' });
   document.getElementById('planLookupBtn')?.click();
+}
+
+/* ---------- "שליחה ללקוח/ה" ----------
+   מה שדף הנכס הציבורי מציע ב"שיתוף", מתוך הכרטיס ובקול של היועץ/ת. הקישור הוא
+   הקצר (‏/p/<מספר>), והתמונה והכותרת בתצוגה המקדימה מגיעות מ-og-tags.
+   הנוסח נבנה מהשדות ולא מ-title: הכותרת נכתבת ביד ועלולה לשאת מספר בית.
+   הטלפונים של הלקוחות המתאימים נקראים רק כאן, בפתיחה, ולא עם כל הרשימה. */
+function propertySendUrl(p, source){
+  const utm = source ? `utm_source=${source}&utm_medium=share&utm_campaign=agent_share` : '';
+  return p.listing_number
+    ? 'https://shuknadlan.co.il/p/' + encodeURIComponent(p.listing_number) + (utm ? '?' + utm : '')
+    : 'https://shuknadlan.co.il/property?id=' + encodeURIComponent(p.id) + (utm ? '&' + utm : '');
+}
+function propertySendParts(p){
+  const rooms = Number(p.rooms) > 0 ? ' ' + plural(Number(p.rooms), 'חדר אחד', 'חדרים') : '';
+  // השכונה המשויכת קודם, כמו בדף הנכס: ‏sales_area הוא טקסט חופשי ולפעמים סותר אותה
+  const hood = (allNeighborhoods || []).find(n => n.id === p.neighborhood_id && !n.is_planned);
+  const where = [...new Set([hood ? hood.name : p.sales_area, p.city].map(v => String(v || '').trim()).filter(Boolean))].join(', ');
+  const price = propPriceMissingHtml(p) ? '' : `${shekel(p.price)} ${propPriceNote(p)}`.trim();
+  return { what: (p.property_type || 'נכס') + rooms + (p.deal_type === 'rent' ? ' להשכרה' : ' למכירה'), where, price };
+}
+function propertySendHead(p){
+  const { what, where, price } = propertySendParts(p);
+  return [what, where, price].filter(Boolean).join(' · ');
+}
+function propertySendText(p, source, name){
+  const first = String(name || '').trim().split(/\s+/)[0];
+  return [`היי${first ? ' ' + first : ''}, זה נכס שחשבתי שיתאים לך:`, propertySendHead(p), propertySendUrl(p, source)].join('\n');
+}
+
+/* שני דברים בלבד: למי לשלוח (לקוחות מהקובץ, ואנשי הקשר של הטלפון כשהדפדפן מרשה),
+   וכפתור "שיתוף" אחד שפותח את כל הדרכים. מדבקת ה-QR אינה כאן: היא להדפסה לשלט. */
+async function openPropertySend(p, matched){
+  try { await ensureNeighborhoodsLoaded(); } catch (e) {}
+  document.getElementById('propSendDialog')?.remove();   // אחרי ההמתנה: גם לחיצה כפולה פותחת חלון אחד
+  const dlg = document.createElement('dialog');
+  dlg.id = 'propSendDialog';
+  dlg.className = 'ps-dialog';
+  dlg.setAttribute('aria-labelledby', 'psTitle');
+  const clients = (matched || []).slice();   // {id, name, score, phone}; phone חסר = עוד נטען
+  const picked = [];                         // אנשי קשר מהטלפון. לא נשמרים בשום מקום
+  // ‏Contact Picker - אנדרואיד בכרום. באייפון ובמחשב אין, ושם נשארים החיפוש והשיתוף
+  const canPick = !!navigator.contacts && 'ContactsManager' in window;
+  const enc = src => encodeURIComponent(propertySendText(p, src));
+  const url = src => encodeURIComponent(propertySendUrl(p, src));
+  const way = (label, icon, attrs, cls) =>
+    `<a class="ps-way ${cls || ''}" data-share ${attrs} target="_blank" rel="noopener noreferrer"><span>${cardIconSvg(icon)}</span>${label}</a>`;
+  const act = (label, icon, name) =>
+    `<button type="button" class="ps-way" data-ps="${name}"><span>${cardIconSvg(icon)}</span>${label}</button>`;
+  const ways = [
+    way('וואטסאפ', 'chat', `href="https://wa.me/?text=${enc('whatsapp')}"`, 'ps-wa'),
+    way('הודעת SMS', 'phone', `href="sms:?&body=${enc('sms')}"`),
+    way('מייל', 'mail', `href="mailto:?subject=${encodeURIComponent(propertySendHead(p))}&body=${enc('email')}"`),
+    way('פייסבוק', 'facebook', `href="https://www.facebook.com/sharer/sharer.php?u=${url('facebook')}"`),
+    act('העתקת קישור', 'copy', 'copy'),
+    navigator.share ? act('עוד אפליקציות', 'dots', 'more') : '',
+  ].join('');
+  const pickBtn = canPick
+    ? `<button type="button" class="ps-main" data-ps="pick">${cardIconSvg('person')}אנשי קשר</button>` : '';
+  dlg.innerHTML = `
+    <div class="ps-head"><h2 id="psTitle" tabindex="-1">שליחה ללקוח/ה</h2>
+      <button type="button" class="ps-close" data-ps="close" aria-label="סגירה">${cardIconSvg('close')}</button></div>
+    <div class="ps-body">
+      <div class="ps-msg"><p>היי, זה נכס שחשבתי שיתאים לך:</p><p><b>${escapeHtml(propertySendHead(p))}</b></p>
+        <p class="ps-url"><bdi dir="ltr">${escapeHtml(propertySendUrl(p).replace('https://', ''))}</bdi></p></div>
+      <div class="ps-mains">${pickBtn}
+        <button type="button" class="ps-main ps-main-share" data-ps="share" aria-expanded="false" aria-controls="psWays">${cardIconSvg('share')}שיתוף</button></div>
+      <div class="ps-ways" id="psWays" hidden>${ways}</div>
+      <div class="ps-people"><div class="ps-picked"></div>
+      <input type="search" class="ps-search" placeholder="חיפוש בקובץ הלקוחות שלך" aria-label="חיפוש בקובץ הלקוחות שלך" autocomplete="off">
+      <h3 class="ps-list-title"></h3><div class="ps-clients" aria-live="polite"></div></div>
+    </div>`;
+  document.body.appendChild(dlg);
+
+  const search = dlg.querySelector('.ps-search');
+  const rowsHtml = list => list.map(c => propertySendRow(p, c)).join('');
+  const drawClients = ()=>{
+    const q = search.value.trim();
+    const list = q ? propertySendSearch(q) : clients;
+    dlg.querySelector('.ps-list-title').textContent = q ? (list.length ? 'מקובץ הלקוחות' : 'לא נמצאו לקוחות בשם או בטלפון הזה')
+      : list.length ? 'לקוחות שהנכס מתאים להם' : '';
+    dlg.querySelector('.ps-clients').innerHTML = rowsHtml(list);
+  };
+  search.addEventListener('input', drawClients);
+  // דרכי השיתוף או רשימת האנשים, לא שתיהן: יחד הן גבוהות ממסך של טלפון
+  const showWays = open => {
+    dlg.querySelector('.ps-ways').hidden = !open;
+    dlg.querySelector('.ps-people').hidden = open;
+    dlg.querySelector('[data-ps=share]').setAttribute('aria-expanded', String(open));
+  };
+  dlg.addEventListener('close', ()=> dlg.remove());
+  dlg.addEventListener('click', async e => {
+    if (e.target === dlg){ dlg.close(); return; }
+    const btn = e.target.closest('[data-ps]');
+    if (!btn) return;
+    const what = btn.dataset.ps;
+    if (what === 'share'){
+      showWays(dlg.querySelector('.ps-ways').hidden);
+      return;
+    }
+    if (what === 'more'){
+      try { await navigator.share({ text: propertySendText(p, 'app') }); } catch (err) {}
+      return;
+    }
+    if (what === 'pick'){
+      // הבחירה מגיעה אחרי המתנה, ושם פתיחת חלון נחסמת. לכן שורה עם כפתור שליחה ולא מעבר אוטומטי
+      let rows = [];
+      try { await crmNeed('contacts'); rows = await ContactImport.pick(true); } catch (err) {}
+      rows.forEach(c => { if (!picked.some(x => x.phone === c.phone && x.name === c.name)) picked.push({ name:c.name, phone:c.phone || '' }); });
+      showWays(false);
+      if (picked.length) dlg.querySelector('.ps-picked').innerHTML = '<h3>מאנשי הקשר</h3>' + rowsHtml(picked);
+      return;
+    }
+    // החלון נסגר לפני השאר: ‏showToast יושב מתחת ל-<dialog> פתוח
+    dlg.close();
+    if (what === 'copy'){
+      const link = propertySendUrl(p);
+      try { await navigator.clipboard.writeText(link); showToast('הקישור לדף הנכס הועתק'); }
+      catch (err) { prompt('הקישור לדף הנכס:', link); }
+    } else if (what === 'client') openMatchedClient(btn.dataset.client);
+  });
+  drawClients();
+  dlg.showModal();
+  dlg.querySelector('#psTitle').focus();
+  // מראש, כדי שהלחיצה על אנשי הקשר לא תחכה לקובץ ותאבד את ההרשאה של הלחיצה
+  if (canPick) crmNeed('contacts').catch(()=>{});
+  if (clients.length) propertySendPhones(clients).then(drawClients);
+  if (!clientRows.length && clientsListReady) Promise.resolve(clientsListReady()).then(drawClients, ()=>{});
+}
+
+function propertySendSearch(q){
+  const digitsOf = v => String(v || '').replace(/\D/g, '');
+  const local = v => digitsOf(v).replace(/^(00)?972/, '0').replace(/^00/, '');
+  const raw = digitsOf(q);
+  // קידומת ישראל לבדה מתאימה כמעט לכולם, ולכן אינה חיפוש. רצף קצר עלול להיות אמצע של מספר, ואינו מנורמל
+  const byPhone = raw.length > 2 && !/^(00)?972\d{0,2}$/.test(raw);
+  const full = /^\s*(\+|00)/.test(q) || raw.length > 7 ? local(q) : raw;
+  return clientRows.filter(c => c.status !== 'closed' && (String(c.full_name || '').includes(q)
+      || (byPhone && (local(c.phone).includes(full) || digitsOf(c.phone).includes(raw)))))
+    .slice(0, 8).map(c => ({ id:c.id, name:c.full_name, phone:c.phone || '' }));
+}
+
+function propertySendRow(p, c){
+  const name = escapeHtml(c.name || 'איש קשר');
+  const wa = c.phone ? waLink(c.phone) : '';
+  const label = c.id ? `<button type="button" class="ps-name" data-ps="client" data-client="${escapeHtml(c.id)}" title="פתיחת כרטיס הלקוח/ה">${name}</button>`
+    : `<span class="ps-name">${name}</span>`;
+  const score = c.score ? `<span class="ps-score">התאמה ${escapeHtml(String(c.score))}%</span>` : '';
+  const go = wa ? `<a data-share href="${escapeHtml(wa + '?text=' + encodeURIComponent(propertySendText(p, 'whatsapp', c.name)))}" target="_blank" rel="noopener noreferrer" aria-label="שליחה בוואטסאפ ל${name}">שליחה</a>`
+    : c.phone === undefined ? '' : `<small>${c.phone === null ? 'הטלפון לא נטען' : 'אין טלפון'}</small>`;
+  return `<div class="ps-client">${label}${score}<span class="ps-go">${go}</span></div>`;
+}
+
+/* ---------- "פוסט לרשתות שלי" ----------
+   פוסט מוכן לפרופיל האישי של היועץ/ת. ‏Meta אינה מאפשרת לאתר לפרסם בפרופיל אישי או
+   למלא בו טקסט, ולכן: הטקסט מועתק באותה לחיצה, והתמונות עוברות בתפריט השיתוף של
+   הטלפון. הפרסום בדפים של שוק נדל״ן הוא מסלול אחר (docs/facebook-auto-publish.md). */
+function propertyPostText(p){
+  const { what, where, price } = propertySendParts(p);
+  const lead = String(p.post_text || p.marketing_description || '').trim();
+  const size = Number(p.size_sqm) > 0 ? ` · ${Number(p.size_sqm).toLocaleString('he-IL')} מ״ר` : '';
+  // חוק המתווכים: שם ומספר רישיון בכל פרסום
+  const me = currentAgent || {};
+  const license = me.license_number ? `רישיון תיווך ${me.license_number}` : '';
+  const contact = [[me.display_name, license].filter(Boolean).join(', '), window.currentAgency?.name, me.phone].filter(Boolean).join(' · ');
+  // הקישור בלי utm: כאן הוא טקסט שהגולשים קוראים
+  return [lead, lead ? '' : null, where && `📍 ${where}`, `🏠 ${what}${size}`, price && `💰 ${price}`, '',
+    contact && `לפרטים: ${contact}`, `👇 כל התמונות והפרטים: ${propertySendUrl(p)}`]
+    .filter(line => line === '' || line).join('\n').replace(/[\u2013\u2014]/g, '-');
+}
+
+/* עד שש תמונות כ-JPEG ברוחב 1440: חלק מהאפליקציות דוחות webp. תמונה שלא נטענה מדולגת */
+async function propertyPostFiles(p){
+  const urls = [...new Set([p.marketing_image, ...(p.images || [])].filter(Boolean))].slice(0, 6);
+  const files = await Promise.all(urls.map(async (url, i) => {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const bmp = await createImageBitmap(await res.blob());
+      const scale = Math.min(1, 1440 / Math.max(bmp.width, bmp.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bmp.width * scale);
+      canvas.height = Math.round(bmp.height * scale);
+      canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      bmp.close();
+      const blob = await new Promise(done => canvas.toBlob(done, 'image/jpeg', .88));
+      return blob && new File([blob], `property-${p.listing_number || 'photo'}-${i + 1}.jpg`, { type:'image/jpeg' });
+    } catch (e) { return null; }
+  }));
+  return files.filter(Boolean);
+}
+
+async function openPropertyPost(p){
+  try { await ensureNeighborhoodsLoaded(); } catch (e) {}
+  document.getElementById('propPostDialog')?.remove();
+  const dlg = document.createElement('dialog');
+  dlg.id = 'propPostDialog';
+  dlg.className = 'ps-dialog';
+  dlg.setAttribute('aria-labelledby', 'ppTitle');
+  let files = [];
+  const probe = new File(['x'], 'x.jpg', { type:'image/jpeg' });
+  const hasPhotos = !!(p.marketing_image || (p.images || []).length);
+  // באפליקציה navigator.share מוחלף בגרסה בלי קבצים (mobile/www/native-bridge.js)
+  const inApp = !!window.Capacitor?.isNativePlatform?.();
+  const canFiles = hasPhotos && !inApp && !!navigator.share && !!navigator.canShare && navigator.canShare({ files:[probe] });
+  const siteOnly = Array.isArray(p.publish_channels) && p.publish_channels.length && !p.publish_channels.includes('social');
+  const fb = 'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(propertySendUrl(p, 'facebook'));
+  const mainBtn = canFiles
+    ? `<button type="button" class="ps-main" data-pp="share" disabled>${cardIconSvg('share')}<span>מכין את התמונות…</span></button>` : '';
+  const warn = siteOnly ? '<p class="ps-note ps-warn">יעד הפרסום של הנכס אינו כולל רשתות. כדאי לוודא מול הבעלים לפני שמפרסמים.</p>' : '';
+  const noLicense = currentAgent?.license_number ? ''
+    : '<p class="ps-note ps-warn">אין מספר רישיון תיווך בפרופיל שלך, ולכן הוא חסר בפוסט. חוק המתווכים דורש שם ומספר רישיון בכל פרסום - הוסיפו אותו לפני שמפרסמים.</p>';
+  const noText = p.post_text || p.marketing_description ? ''
+    : '<p class="ps-note">לנכס אין עדיין נוסח שיווקי, ולכן הפוסט בנוי מהנתונים בלבד. אפשר להוסיף משפט פתיחה.</p>';
+  const stale = p.marketing_description_stale
+    ? '<p class="ps-note ps-warn">נתוני הנכס השתנו מאז שהנוסח נכתב. כדאי לעבור על הטקסט לפני הפרסום.</p>' : '';
+  dlg.innerHTML = `
+    <div class="ps-head"><h2 id="ppTitle" tabindex="-1">פוסט לרשתות שלי</h2>
+      <button type="button" class="ps-close" data-pp="close" aria-label="סגירה">${cardIconSvg('close')}</button></div>
+    <div class="ps-body">
+      ${noLicense}${warn}${stale}${noText}
+      <textarea class="ps-post" rows="8" aria-label="טקסט הפוסט"></textarea>
+      <div class="ps-mains">${mainBtn}
+        <button type="button" class="ps-main ps-main-share" data-pp="ways" aria-expanded="false" aria-controls="ppWays">${cardIconSvg('share')}${canFiles ? 'עוד דרכים' : 'שיתוף'}</button></div>
+      <p class="ps-note" role="status"></p>
+      <div class="ps-ways" id="ppWays" hidden>
+        <a class="ps-way" data-share data-pp="fb" href="${fb}" target="_blank" rel="noopener noreferrer"><span>${cardIconSvg('facebook')}</span>פייסבוק, עם קישור</a>
+        <a class="ps-way ps-wa" data-share data-pp="wa" href="https://wa.me/?text=" target="_blank" rel="noopener noreferrer"><span>${cardIconSvg('chat')}</span>קבוצת וואטסאפ</a>
+        <button type="button" class="ps-way" data-pp="copy"><span>${cardIconSvg('copy')}</span>העתקת הטקסט</button>
+      </div>
+    </div>`;
+  const text = dlg.querySelector('.ps-post');
+  text.value = propertyPostText(p);
+  const status = dlg.querySelector('[role=status]');
+  status.textContent = 'הטקסט מועתק לבד. בפייסבוק ובאינסטגרם מדביקים אותו בפוסט.';
+  const showWays = open => {
+    const box = dlg.querySelector('.ps-ways');
+    box.hidden = !open;
+    dlg.querySelector('[data-pp=ways]').setAttribute('aria-expanded', String(open));
+    if (open) box.scrollIntoView({ block:'nearest' });
+  };
+  // הכתובת מעודכנת תמיד ולא בלחיצה: האפליקציה קוראת את ה-href לפני המאזין של החלון
+  const wa = dlg.querySelector('[data-pp=wa]');
+  const syncWa = () => { wa.href = 'https://wa.me/?text=' + encodeURIComponent(text.value); };
+  text.addEventListener('input', syncWa);
+  syncWa();
+  // בלי await לפני הפתיחה או השיתוף: המתנה מאבדת את ההרשאה של הלחיצה
+  const copy = () => {
+    const fail = () => { text.focus(); text.select(); status.textContent = 'ההעתקה נחסמה. הטקסט מסומן, אפשר להעתיק אותו ביד.'; };
+    try { navigator.clipboard.writeText(text.value).then(() => { status.textContent = 'הטקסט הועתק. נשאר להדביק אותו בפוסט.'; }, fail); }
+    catch (e) { fail(); }
+  };
+  document.body.appendChild(dlg);
+  dlg.addEventListener('close', ()=> dlg.remove());
+  dlg.addEventListener('click', async e => {
+    const btn = e.target.closest('[data-pp]');
+    if (!btn) return;
+    const what = btn.dataset.pp;
+    if (what === 'close') dlg.close();
+    else if (what === 'ways'){
+      showWays(dlg.querySelector('.ps-ways').hidden);
+    } else if (what === 'wa') return;   // הקישור נפתח מעצמו
+    else if (what === 'share'){
+      copy();
+      try { await navigator.share({ files, text: text.value }); }
+      catch (err) {
+        if (err?.name === 'AbortError') return;
+        status.textContent = 'השיתוף לא נפתח. אפשר לפרסם עם הכפתורים שלמטה.';
+        showWays(true);
+      }
+    } else copy();   // ‏fb: הקישור נפתח מעצמו
+  });
+  dlg.showModal();
+  dlg.querySelector('#ppTitle').focus();
+  if (!canFiles) return;
+  // מראש, מאותה סיבה: השיתוף חייב לצאת ישר מהלחיצה
+  files = await propertyPostFiles(p);
+  const main = dlg.querySelector('[data-pp=share]');
+  if (files.length && navigator.canShare({ files })){
+    main.disabled = false;
+    main.querySelector('span').textContent = files.length > 1 ? `פרסום עם ${files.length} תמונות` : 'פרסום עם התמונה';
+  } else main.remove();
+}
+
+async function propertySendPhones(clients){
+  const { data, error } = await sb.from('agent_clients').select('id, phone').in('id', clients.map(c => c.id));
+  const phones = new Map((data || []).map(r => [r.id, r.phone]));
+  clients.forEach((c, i) => { clients[i] = { ...c, phone: error ? null : phones.get(c.id) || '' }; });
 }
 
 /* ---------- שיתופים: התאמות, סימניות ---------- */

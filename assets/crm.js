@@ -19204,6 +19204,12 @@ function propPriceUnitNote(p){
   return unit === 'month' ? 'לחודש' : '';
 }
 
+// מה שנכתב אחרי המחיר: "למ״ר לחודש + מע״מ"
+function propPriceNote(p){
+  return [propPriceUnitNote(p),
+    p.category === 'commercial' && p.price_includes_vat !== true ? '+ מע״מ' : ''].filter(Boolean).join(' ');
+}
+
 function buildPropertyTab(p, agentId){
   const isOpen = expandedPropertyIds.has(p.id);
   const el = document.createElement('div');
@@ -19212,8 +19218,7 @@ function buildPropertyTab(p, agentId){
     + (p.status === 'archived' ? ' is-archived' : '');
   const panelId = 'propTabPanel-' + esc(String(p.id));
   // המחיר בגדול, ומתחתיו "לחודש + מע״מ" (3.13)
-  const priceNote = [propPriceUnitNote(p),
-    p.category === 'commercial' && p.price_includes_vat !== true ? '+ מע״מ' : ''].filter(Boolean).join(' ');
+  const priceNote = propPriceNote(p);
   // טיוטה בלי מחיר נשמרת עם price = 0 (מציין מקום, ‏create_property בגבריאלה): "חסר מחיר" ולא ₪0, והעלייה לאוויר חסומה במסד
   const priceHtml = propPriceMissingHtml(p)
     || `<span>${shekel(p.price)}</span>` + (priceNote ? `<span class="per">${priceNote}</span>` : '');
@@ -19250,10 +19255,7 @@ function buildPropertyTab(p, agentId){
   const panel = el.querySelector('.prop-tab-panel');
   // הכרטיס נבנה בפתיחה ונזרק בסגירה: עשרה כרטיסים מלאים בזיכרון הם בדיוק
   // המסך שממנו ברחנו, וגם מאזיני הפעולות שבהם נשארים תלויים
-  const fillPanel = ()=>{
-    panel.appendChild(buildPropertyCard(p, agentId));
-    if (typeof prToolsRow === 'function') panel.appendChild(prToolsRow(p, panel));   // "כלים לנכס" (3.13)
-  };
+  const fillPanel = ()=> panel.appendChild(buildPropertyCard(p, agentId));
   if (isOpen) fillPanel();
 
   head.addEventListener('click', ()=>{
@@ -19313,9 +19315,8 @@ function buildPropertyCard(p, agentId){
      רק בדף הנכס. המונה תמיד גלוי; החיצים רק כשהתמונה היא תמונת נושא
      (‏@container, ראו ‎.pc-hero-nav‎) - על בול של 68px הם היו מכסים אותה. */
   /* ‏**ובטלפון, לנכס שבאוויר, התמונה היא הקישור לדף הנכס** (בלשונית חדשה),
-     עם עין בפינה שאומרת שהיא לחיצה - ושם היא מחליפה את אריח "דף נכס", כדי
-     לחסוך שורה ברשת. **במחשב לא:** שם האריח נשאר והתמונה אינה לחיצה (‏CSS,
-     לפי רוחב הכרטיס - ‎.pc-hero-link‎ ו-‎.pc-wide-only‎). רק לנכס פעיל - דף הנכס טוען ‎status=active‎ בלבד, ולכל השאר יציג
+     עם עין בפינה שאומרת שהיא לחיצה. מ-520c כפתור "דף הנכס" (‎.pc-page‎) מחליף אותה
+     והתמונה אינה לחיצה. רק לנכס פעיל - דף הנכס טוען ‎status=active‎ בלבד, ולכל השאר יציג
      "לא נמצא". החיצים והמונה הם אחים של הקישור ולא בתוכו: כפתור בתוך
      ‏<a> אינו HTML תקין, ולחיצה על חץ הייתה פותחת גם את הדף. */
   const pageHref = p.status === 'active' ? '/property?id=' + encodeURIComponent(p.id) : '';
@@ -19367,17 +19368,17 @@ function buildPropertyCard(p, agentId){
   const tags = tagsHtml([
     expired && { text:`⏳ פג תוקף ${tabShortDate(p.listing_expires_at)}`, cls:'tag-warn' },
     (!p.images || !p.images.length) && { text:'📷 ללא תמונות', cls:'tag-warn' },
-    // התיאור השיווקי הוא מה שמופיע בדף הנכס כשאין תיאור מודעה, ולכן
-    // היעדרו הוא חוסר במודעה עצמה — באותו גוון אזהרה של "ללא תמונות".
-    p.status === 'active' && mktState.tag && { text: mktState.tag, cls:'tag-warn' },
     exDays !== null
-      ? { text: exDays === 0 ? '⭐ בלעדיות - היום האחרון' : `⭐ בלעדיות (${plural(exDays, 'נותר יום אחד', 'ימים', 'נותרו ' + exDays)})`,
+      ? { text: exDays === 0 ? '⭐ בלעדיות - היום האחרון' : `⭐ בלעדיות · ${plural(exDays, 'יום אחד', 'ימים')}`,
           cls: exDays <= 14 ? 'tag-warn' : 'tag-key',
           title: `בלעדיות בתוקף עד ${hebDate(propertyExclusivities[p.id])}` }
       : propertyIsExclusive(p) && { text:'⭐ בבלעדיות', cls:'tag-key', title:'סומן "בבלעדיות" בפרטי הנכס' },
     matched.length && { html:`👥 <b>${matched.length}</b> ${matched.length === 1 ? 'לקוח/ה מתאים/ה' : 'לקוחות מתאימים'}`,
       cls:'tag-good pc-matched', button:true,
       title:'לקוחות מהקובץ שלך שהנכס התאים להם - לחיצה מציגה אותם' },
+    // התיאור השיווקי הוא מה שמופיע בדף הנכס כשאין תיאור מודעה, ולכן
+    // היעדרו הוא חוסר במודעה עצמה — באותו גוון אזהרה של "ללא תמונות".
+    p.status === 'active' && mktState.tag && { text: mktState.tag, cls:'tag-warn' },
     shareLevelOf(p) === 'private' && { text:'🔒 פרטי', cls:'tag-info',
       title:'רמת שיתוף: פרטי - רק הלקוחות שלך מותאמים לנכס' },
     // פין משוער (אזור תעשייה, חלקה גדולה) - הסוכן/ת צריך/ה לדעת למה הפין לא
@@ -19406,19 +19407,8 @@ function buildPropertyCard(p, agentId){
     p.verified_at && { text:`✔ נבדק ${tabShortDate(p.verified_at)}`, title:`סומן "אימתתי" ב-${hebDate(p.verified_at)}. לא מוצג באתר` },
   ]);
 
-  /* שלושה בנים ישירים: הכותרת, שורת העובדות (תגיות + בעלים), והפעולות.
-     בטלפון הם נערמים בסדר הזה, וברוחב של מחשב הכותרת והפעולות עומדות זו
-     לצד זו ושורת העובדות פורשת מתחתיהן על רוחב הכרטיס כולו. ההחלטה מתי
-     נשענת על @container ולא על רוחב החלון; ראו ‎.prop-card‎ ב-CSS.
-
-     ‏**למה שורת העובדות פורשת ולא יושבת בעמודת המידע:** שם רוחבה 330px,
-     ושורת הבעלים לבדה צריכה 290px - כלומר תגית אחת לא הייתה נכנסת לצידה.
-     ברוחב מלא שתיהן על שורה אחת, ועדיין נשאר מקום לחמש תגיות.
-
-     ובלוק הסטטוס יושב **בשורת הכותרת**, בקצה שנשאר פנוי בה. קודם היה לו
-     בלוק משלו ברוחב הכרטיס, ואז רצועה שנגללת לרוחב - שתיהן עלו בשורה
-     שלמה על כל נכס שנפתח. השורה הזו כבר קיימת ממילא, והמקום בקצה שלה
-     היה ריק: הסטטוס עולה שם אפס גובה. */
+  /* שתי עמודות (‎.prop-card‎ ב-CSS): הנכס ומה שעושים כל יום, והקבוצות. בלוק
+     הסטטוס יושב **בשורת הכותרת**, בקצה שהיה פנוי בה, ולכן אינו עולה גובה. */
   /* שורת הבעלים, ולמה הטלפון בה הוא קישור ולא טקסט: זה המספר שהסוכן/ת
      מחייג/ת אליו יותר מכל מספר אחר במערכת - "מתי אפשר להראות", "ירדנו
      במחיר?", "יש הצעה". עד כה הוא היה טקסט אפור בתוך שורה, כלומר סימון
@@ -19427,15 +19417,33 @@ function buildPropertyCard(p, agentId){
      ‏bdi על המספר - ספרות בתוך שורה עברית הן רצף LTR שאלגוריתם ה-bidi
      מצרף אליו את מה שסביבו, ומספר שמופיע אחרי נקודה או מקף היה מוצג
      בסדר הפוך. */
-  const ownerHtml = (ownerName || ownerPhone) ? `
+  // ניווט לנכס ב-Waze, בכל סטטוס: מגיעים גם לנכס שעוד לא באוויר. בלי כתובת
+  // ובלי פין מדויק אין כפתור (propertyWazeHref), כדי לא לנווט לנקודה משוערת.
+  const wazeHref = propertyWazeHref(p);
+  // הבלוקים המותנים נבנים בחוץ ולא כתבנית בתוך תבנית: שם הסורק של check_long_dash.py מאבד את המקום
+  const promoKind = isCurrentlyPromoted && p.promoted_until ? `<span class="lead-kind">🌟 מקודם · ${esc(timeLeftLabel(p.promoted_until))}</span>` : (isCurrentlyPromoted ? '<span class="lead-kind">🌟 מקודם</span>' : '');
+  const officeNote = officeView ? `<div class="lead-meta referral-note">👤 נכס של ${esc(propAgentName(p.agent_id) || 'סוכן/ת במשרד')} · מוצג לך כמנהל/ת המשרד</div>` : '';
+  const promoNote = isCurrentlyPromoted && p.promoted_until ? `<div class="lead-meta">הקידום בתוקף עד ${hebDateTime(p.promoted_until)} · אחר כך ניתן לקדם שוב</div>` : '';
+  const ctaHtml = !pageHref ? '' : `<div class="pc-cta">
+        <button type="button" class="pc-send">${cardIconSvg('share')}<span>שליחה ללקוח/ה</span></button>
+        <a class="pc-page" href="${esc(pageHref)}" target="_blank" rel="noopener noreferrer"
+          title="פתיחת עמוד הנכס באתר בלשונית חדשה">${cardIconSvg('link')}<span>דף הנכס</span></a>
+      </div>`;
+  const ownerLbl = ownerName ? `<span class="pc-owner-lbl">בעלים: <b>${esc(ownerName)}</b></span>`
+    : ownerPhone ? '<span class="pc-owner-lbl">בעלים</span>' : '';
+  const ownerHtml = (ownerName || ownerPhone || wazeHref) ? `
     <div class="pc-owner">
-      <span class="pc-owner-lbl">בעלים${ownerName ? ': ' + esc(ownerName) : ''}</span>
+      ${ownerLbl}
       ${ownerPhone ? `<a class="pc-owner-act" href="tel:${esc(ownerPhone)}"
-        title="חיוג לבעל/ת הנכס">${cardIconSvg('phone')}<bdi>${esc(ownerPhone)}</bdi></a>` : ''}
+        title="חיוג לבעל/ת הנכס" aria-label="חיוג לבעל/ת הנכס, ${esc(ownerPhone)}">${cardIconSvg('phone')}<bdi>${esc(ownerPhone)}</bdi><span class="pc-call-lbl">חיוג</span></a>` : ''}
       ${ownerWa ? `<a class="pc-owner-act pc-owner-wa" href="${esc(ownerWa)}"
         target="_blank" rel="noopener noreferrer"
         title="וואטסאפ לבעל/ת הנכס" aria-label="וואטסאפ לבעל/ת הנכס"
         >${cardIconSvg('chat')}<span>וואטסאפ</span></a>` : ''}
+      ${wazeHref ? `<a class="pc-owner-act pc-owner-nav" href="${esc(wazeHref)}"
+        target="_blank" rel="noopener noreferrer"
+        title="ניווט לנכס ב-Waze" aria-label="ניווט לנכס ב-Waze"
+        >${cardIconSvg('nav')}<span>ניווט</span></a>` : ''}
     </div>` : '';
 
   el.innerHTML = `
@@ -19443,7 +19451,7 @@ function buildPropertyCard(p, agentId){
       <div class="pc-hero">
         ${heroHtml}
         <div class="pc-hero-body">
-          ${isCurrentlyPromoted && p.promoted_until ? `<span class="lead-kind">🌟 מקודם · ${esc(timeLeftLabel(p.promoted_until))}</span>` : (isCurrentlyPromoted ? '<span class="lead-kind">🌟 מקודם</span>' : '')}
+          ${promoKind}
           <div class="pc-hero-head">
             <div class="lead-name">${esc(p.title)}</div>
             <div class="pc-ident">
@@ -19456,31 +19464,37 @@ function buildPropertyCard(p, agentId){
       </div>
       <div class="pc-note-slot"></div>
       ${typeof referralNoteHtml === 'function' ? referralNoteHtml(p) : ''}
-      ${officeView ? `<div class="lead-meta referral-note">👤 נכס של ${esc(propAgentName(p.agent_id) || 'סוכן/ת במשרד')} · מוצג לך כמנהל/ת המשרד</div>` : ''}
-      ${isCurrentlyPromoted && p.promoted_until ? `<div class="lead-meta">הקידום בתוקף עד ${hebDateTime(p.promoted_until)} · אחר כך ניתן לקדם שוב</div>` : ''}
-    </div>
-    <div class="pc-facts">
-      ${tags}
-      ${ownerHtml}
-      ${publishDestinationHtml(p, agentId)}
-    </div>
-    <div class="pc-col-side">
-      <div class="pc-sec-head pc-quick-head">פעולות מהירות</div>
-      <div class="pc-grid"></div>
-      <div class="pc-hub" hidden>
-        <div class="pc-sec-head">כלי AI ודאטה</div>
-        <div class="pc-hub-row"></div>
+      ${officeNote}
+      ${promoNote}
+      <div class="pc-facts">
+        ${tags}
+        ${ownerHtml}
       </div>
+      ${ctaHtml}
+      <div class="pc-grid" role="group" aria-label="פעולות מהירות"></div>
     </div>
+    <div class="pc-col-side"><div class="pc-groups"></div></div>
   `;
   bindHeroGallery(el, p.images || []);
-  const destSel = el.querySelector('.pc-dest-select');
-  if (destSel) destSel.addEventListener('change', () => setPublishDestination(p, destSel.value, agentId, destSel));
-  bindMatchedClients(el, matched);
+  // לנכס שבאוויר התגית פותחת את חלון השליחה (הלקוחות שם עם כפתור שליחה); לאחרים - רשימה בכרטיס
+  const openSend = ()=>{
+    if (typeof openPropertySend === 'function') openPropertySend(p, matched);
+    else showToast('חלון השליחה עוד נטען. נסו שוב בעוד רגע.');
+  };
+  el.querySelector('.pc-send')?.addEventListener('click', openSend);
+  bindMatchedClients(el, matched, pageHref ? openSend : null);
 
+  const ohLive = p.status === 'active' && window.OpenHouse && OpenHouse.live(p);
   const actions = el.querySelector('.pc-grid');
-  const hub = el.querySelector('.pc-hub');
-  const hubRow = hub.querySelector('.pc-hub-row');
+  /* חמש קבוצות לפי נושא. כל אחת היא רשימת שורות, והיא נכנסת לכרטיס בסוף
+     (mountPropGroups) רק אם נוסף אליה משהו - לפי סטטוס, מסלול ותפקיד. */
+  const promo = document.createElement('div'), media = document.createElement('div'),
+    collab = document.createElement('div'), owner = document.createElement('div'),
+    data = document.createElement('div');
+
+  promo.innerHTML = publishDestinationHtml(p, agentId);
+  const destSel = promo.querySelector('.pc-dest-select');
+  if (destSel) destSel.addEventListener('change', () => setPublishDestination(p, destSel.value, agentId, destSel));
 
   /* הסטטוס בשורת הכותרת: "האם המודעה באוויר" היא השאלה הראשונה שנשאלת
      על כל נכס, ולכן היא בשורה הראשונה - רק בלי לעלות בשורה משלה.
@@ -19495,32 +19509,25 @@ function buildPropertyCard(p, agentId){
      ‏בעמודת הזהות מותר להיות רק לשבבי `nowrap` קצרים. */
   el.querySelector('.pc-status-slot').replaceWith(buildPropertyStatusPanel(p, agentId, {
     noteSlot: el.querySelector('.pc-note-slot'),
+    hideOwnExclusivity: exDays !== null,
   }));
 
-  /* סדר הפעולות, ולמה שני מקטעים ולא רשימה אחת: ראו את ההערה שמעל
-     ‎.pc-grid‎ ב-CSS. כאן רק החלוקה עצמה -
-       ‎actions‎ = כל מה שעושים לנכס, מהעריכה ועד ההכנסה ליריד,
-       ‎hubRow‎  = כלי ה-AI והדאטה, שנדרשים פעם בכמה נכסים.
-     התוויות ברשת קצרות במכוון: ברוחב עמודה של שליש מסך, כל מילה שנייה
-     יורדת שורה ומגביהה את כל השורה. ההסבר המלא נשאר ב-title. */
-  /* ‏**רוב האריחים בלי גוון.** עשרה אריחים בחמישה גוונים פסטליים יצרו
-     ריצוד, והעין לא ידעה איפה לנחות. הצבע שמור עכשיו למה שהוא באמת אומר
-     משהו: שת"פ שעוד לא נפתח, היריד, הקידום בתשלום וביטול. כל השאר - עריכה,
-     דף נכס, מסירה, החתמה, הקפצה, QR - לבנים עם אייקון כחול; את "חינם" של
-     ההקפצה אומר הבאדג' שלה. ראו ‎.pc-tile‎ ב-CSS. */
+  /* שתי רמות: ‎actions‎ = עד ארבעה אריחים שחוזרים אליהם כל הזמן, וכל השאר
+     שורה בקבוצה שלה, עם הסבר קצר שנראה גם בטלפון (‏desc; ‏title אינו מגיע
+     לשם). פעולה מופיעה **פעם אחת בלבד** בכרטיס. לפני הוספת אריח חמישי: רוב
+     הפעולות שייכות לקבוצה. צבע מלא רק ל"לפרסם" ולהכנסה ליריד. */
   addQuickAction(actions, {
-    label:'עריכה', icon:'pencil', cls:'pc-edit',
+    label:'עריכה', icon:'pencil',
     title:'עריכת פרטי המודעה', onClick:()=> openEditProperty(p),
   });
 
-  /* צילום ישיר: בטלפון פותח את המצלמה, והתמונה עולה לנכס ונכנסת לסוף הגלריה
-     בלי לפתוח את הטופס. רק לנכס של הסוכן/ת עצמו/ה, מאותה סיבה שהעלאה
+  /* הוספת תמונות (מצלמה או גלריה) לסוף הגלריה, בלי לפתוח את הטופס. רק לנכס של הסוכן/ת עצמו/ה, מאותה סיבה שהעלאה
      נכתבת תחת התיקייה שלו/ה. */
   if (!officeView && (!p.agent_id || p.agent_id === agentId)){
     addQuickAction(actions, {
-      label:'צילום', icon:'camera', cls:'pc-capture',
-      title:'צילום תמונה לנכס: במכשיר נייד נפתחת המצלמה, והתמונה נוספת לגלריה',
-      onClick: btn => capturePropertyPhoto(p, btn, agentId),
+      label:'הוספת תמונות', icon:'camera',
+      title:'הוספת תמונות לנכס, מהמצלמה או מהגלריה',
+      onClick: btn => addPropertyPhotos(p, btn, agentId),
     });
   }
 
@@ -19539,57 +19546,154 @@ function buildPropertyCard(p, agentId){
       info && info.offer_price ? 'הצעה: ₪' + Math.round(info.offer_price).toLocaleString('he-IL') : null,
       info && info.buyer_name ? (p.deal_type === 'rent' ? 'שוכר/ת: ' : 'קונה: ') + info.buyer_name : null,
     ].filter(Boolean);
-    addQuickAction(actions, {
+    // בנכס שנשאר באתר זו שורה בקבוצה, ובנכס שירד - אריח
+    const negotiation = {
       label:'פרטי המו״מ', icon:'tag',
       title: (bits.length ? bits.join(' · ') + '. ' : '') + 'מחיר ההצעה ושם הקונה, לעיניך ולעיני מנהל/ת המשרד בלבד',
       onClick: () => askNegotiationDetails(p, false),
-    });
+    };
+    if (p.status === 'active') addGroupAction(owner, { ...negotiation, desc: bits.join(' · ') || 'מחיר ההצעה ושם הקונה' });
+    else addQuickAction(actions, negotiation);
   }
   // נכס במשא ומתן ירד בכוונה ואינו מקבל תזכורות, ולכן אין לו שת״פ והשתקה
   if (p.status === 'unpublished' && !propertyInNegotiation(p) && !propertyHeldForLicense(p) && (!p.agent_id || p.agent_id === agentId)){
-    addQuickAction(actions, {
-      label:'שת״פ', icon:'partners',
+    addGroupAction(collab, {
+      label:'בקשה לשת״פ', icon:'partners', desc:'פנייה למשרדים, בלי מספר הטלפון של הבעלים',
       title:'בקשה לשת״פ. ההפצה למשרדים אחרים יוצאת רק כשהאפשרות דלוקה, אחרי שהנכס באוויר, בלי מספר טלפון, ועד תקרה של משרדים לנכס',
       onClick: btn => requestUnpublishedCollab(p, btn),
     });
-    addQuickAction(actions, {
-      label:'לא עכשיו', icon:'clock',
+    addGroupAction(promo, {
+      label:'לא עכשיו', icon:'clock', desc:'בלי תזכורת על הנכס ל-30 יום',
       title:'לא להזכיר את הנכס הזה 30 יום',
       onClick: btn => snoozeUnpublishedReminder(p, 'snooze', btn, agentId),
     });
-    addQuickAction(actions, {
-      label:'בלי תזכורת', icon:'close',
+    addGroupAction(promo, {
+      label:'בלי תזכורת', icon:'close', desc:'לא להזכיר את הנכס הזה שוב',
       title:'לא להזכיר את הנכס הזה שוב',
       onClick: btn => snoozeUnpublishedReminder(p, 'mute', btn, agentId),
     });
   }
 
-  if (p.status === 'active'){
-    // הדרך לראות את המודעה כמו שהיא נראית ללקוח/ה - אותו עמוד שה-QR מוביל
-    // אליו. בלשונית חדשה כדי שה-CRM יישאר פתוח מאחור, ורק לנכס פעיל: דף
-    // הנכס טוען ‎status=active‎ בלבד ולכל השאר יציג "לא נמצא".
-    // ‏pc-wide-only: בטלפון האריח מוסתר, והתמונה היא הקישור (ראו pageHref).
-    addQuickAction(actions, {
-      label:'דף נכס', icon:'link', cls:'pc-wide-only',
-      title:'פתיחת עמוד הנכס באתר בלשונית חדשה',
-      href:'/property?id=' + encodeURIComponent(p.id), blank:true,
+  // רמת השיתוף - רק מי שמחזיק/ה בנכס (set_share_level בודקת גם במסד)
+  if (!p.agent_id || p.agent_id === agentId) collab.prepend(shareLevelPicker(p, agentId));
+
+  // החתמת בעל/ת הנכס - קודם "איזה הסכם?" (רגיל או בלעדיות), והטופס נפתח עם פרטי הנכס והבעלים
+  if (!officeView) addGroupAction(owner, {
+    label:'החתמה על הסכם', icon:'signature', desc:'תיווך או בלעדיות',
+    title:'הזמנת שירותי תיווך או בלעדיות מבעל/ת הנכס, עם פרטי הנכס שכבר במערכת',
+    onClick:()=> openSignChooser(p),
+  });
+
+  // דוח שבועי לבעל הנכס - היועץ/ת מפיק/ה ושולח/ת בעצמו/ה (assets/crm-owner-report.js).
+  // owner_report_create בודקת במסד שוב: הסוכן/ת של הנכס או מנהל/ת המשרד.
+  // אותו תנאי כמו owner_report_create: הסוכן/ת של הנכס, או מנהל/ת המשרד שלו. לא canReferRow -
+  // היא מרשה גם referred_by, ושם ההפקה נדחית. ורק למודעה שבאוויר.
+  if (p.status === 'active' && (p.agent_id === agentId
+      || (currentAgent.role === 'manager' && p.agency_id && p.agency_id === currentAgent.agency_id))){
+    addGroupAction(owner, {
+      label:'דוח לבעלים', icon:'chart', desc:'מבקרים, צפיות ופניות ב-7 ימים',
+      title:'דוח שבועי לבעל הנכס: מבקרים, צפיות ופניות ב-7 הימים האחרונים, בקישור שאתם שולחים בוואטסאפ או במייל',
+      onClick:()=> openOwnerReport(p),
     });
   }
 
-  // ניווט לנכס ב-Waze, בכל סטטוס: מגיעים גם לנכס שעוד לא באוויר. בלי כתובת
-  // ובלי פין מדויק אין אריח (propertyWazeHref), כדי לא לנווט לנקודה משוערת.
-  const wazeHref = propertyWazeHref(p);
-  if (wazeHref){
-    addQuickAction(actions, {
-      label:'ניווט', icon:'map',
-      title:'ניווט לנכס ב-Waze', href: wazeHref, blank:true,
+  // חוות דעת מבעל/ת הנכס: הנכס של הסוכן/ת עצמו/ה (ההזמנה נבדקת כך גם במסד)
+  if (p.agent_id === agentId && !officeView){
+    addGroupAction(owner, {
+      label:'חוות דעת', icon:'star', desc:'הבעלים כותב/ת בעצמו/ה',
+      title:'בקשת חוות דעת מבעל/ת הנכס: הקישור נשלח מהוואטסאפ שלכם והבעלים כותב/ת בעצמו/ה',
+      onClick: () => requestReviewInvite('owner', p.id, ownerName, ownerRow?.owner_phone),
+    });
+  }
+
+  if (p.status === 'active'){
+    /* פתיחת הנכס לרשת וסגירתה הן הבורר "מי רואה את הנכס" (shareLevelPicker).
+       מה שנשאר כאן הוא מה שהבורר אינו עושה: סנכרון חוזר מול רשימת המשרדים. */
+    if (!officeView && (p.shared_with_partners || shareLevelOf(p) === 'network')) addGroupAction(collab, {
+      label: p.shared_with_partners ? 'עדכון הפצה' : 'הפצה למשרדים', icon:'refresh',
+      desc:'סנכרון מול רשימת משרדי השת״פ שלך',
+      title:'הפצה מחודשת של הנכס למשרדים שברשימת השת״פ',
+      onClick: btn => shareProperty(p, btn, agentId),
+    });
+
+    /* יריד הבתים הפתוחים. מתוך כל הפעולות בכרטיס זו היחידה שמשנה את מה
+       שהקונה ישלם בפועל, והיא גם היחידה שחוזרים אליה מדי כמה שבועות
+       ("הנכס הזה, לשבועיים הקרובים"). לכן היא שורה מלאה בצבע, בקבוצת הקידום
+       שפתוחה כברירת מחדל (תומר, 28.12.2026) - כשהשדות ישבו רק בטופס העריכה
+       איש לא מצא אותם.
+
+       התווית אומרת שלושה דברים שונים לפי מצב הנכס - מחוץ ליריד, בתוכו,
+       או מחכה לתאריך - כי זו השאלה הראשונה שנשאלת במבט על הכרטיס. אין
+       כאן מחיר: ההשתתפות חינם ובלי תלות במסלול. ראו docs/open-house-fair.md */
+    const ohSoon = window.OpenHouse && OpenHouse.upcoming(p);
+    // פוסט מוכן לפרופיל האישי של היועץ/ת (openPropertyPost) - לא הפרסום בדפים של שוק נדל״ן
+    if (!officeView) addGroupAction(promo, {
+      label:'פוסט לרשתות שלי', icon:'share', desc:'נוסח ותמונות מוכנים לפייסבוק ולאינסטגרם',
+      title:'פוסט מוכן עם התמונות, לפרסום מהפרופיל האישי שלך',
+      onClick: () => {
+        if (typeof openPropertyPost === 'function') openPropertyPost(p);
+        else showToast('החלון עוד נטען. נסו שוב בעוד רגע.');
+      },
+    });
+    if (!officeView) addGroupAction(promo, {
+      label: ohLive ? `ביריד · ${OpenHouse.endLabel(p)}`
+           : ohSoon ? `ביריד מ-${OpenHouse.hebDay(OpenHouse.startsAt(p))}`
+           : 'הכנסה ליריד',
+      icon:'tag', tone: ohLive || ohSoon ? 'fair-on' : 'fair',
+      desc: ohLive || ohSoon ? 'שינוי התקופה או הוצאה מהיריד' : 'ללא עמלת תיווך לקונה, לתקופה שתבחרו',
+      title: ohLive || ohSoon
+        ? 'שינוי תקופת ההשתתפות ביריד הבתים הפתוחים, או הוצאה ממנו'
+        : 'הצעת הנכס ללא עמלת תיווך לקונה, לתקופה קצובה - בדף היריד ובסימן משלו על המפה',
+      onClick: () => openOpenHouseModal(p, agentId),
+    });
+
+    if (!officeView) addGroupAction(promo, {
+      label:'הקפצה', icon:'arrowUp', desc:'לראש התוצאות, פעם ב-24 שעות', badge:'חינם', badgeFree:true,
+      title:`העלאת הנכס לראש התוצאות · פעם ב-24 שעות לנכס, עד ${priceOf('bump_daily_cap', 5)} נכסים ביום`,
+      onClick:btn => bumpProperty(p.id, btn, agentId),
+    });
+
+    if (!isCurrentlyPromoted && !officeView){
+      const price = shekel(priceOf('promote_price', 20));
+      const hours = priceOf('promote_duration_hours', 72);
+      addGroupAction(promo, {
+        label:'קידום', icon:'megaphone', badge:price, desc:`${plural(hours, 'שעה אחת', 'שעות')} במקומות המקודמים`,
+        title:`קידום בתשלום - ${price} ל-${plural(hours, 'שעה אחת', 'שעות')} בסלוטים המקודמים`,
+        onClick:btn => promoteProperty(p, btn, agentId),
+      });
+    }
+
+    // רק לבעלים של הנכס: מי שהפנה אותו הלאה אינו מי שמדבר עם הבעלים (בחירה בממשק, לא הגבלת RLS): אימות שהנכס עדיין זמין (ב12). לא משנה את "עודכן לאחרונה".
+    if (p.status === 'active' && !officeView && (!p.agent_id || p.agent_id === agentId)) addGroupAction(owner, {
+      label:'אימתתי', icon:'check', desc:'בדקתי מול הבעלים שהנכס עדיין זמין',
+      title:'סימון שבדקתי מול הבעלים והנכס עדיין זמין. התאריך אינו מוצג באתר',
+      onClick: btn => verifyProperty(p, btn, agentId),
+    });
+    // להדפסה ולהדבקה על השלט הפיזי, ולכן כאן ולא בחלון השליחה (תומר, 28.12.2026)
+    addGroupAction(promo, {
+      label:'מדבקת QR לשלט', icon:'qr', desc:'להדפסה. סריקה מהשלט פותחת את דף הנכס',
+      onClick:btn => openQrSticker(p, btn),
+    });
+    if (p.shared_with_partners && !officeView){
+      addGroupAction(collab, {
+        label:'חשיפה בשת״פ', icon:'eye', desc:'מה השותפים רואים: מלא או בלי מספר בית ותמונות',
+        title:'מה השותפים רואים: מלאה (עם מספר בית ותמונות) או חלקית (בלעדיהם)',
+        onClick:btn => toggleShareExposure(p, btn, agentId),
+      });
+    }
+    // גם בלי שיתוף פעיל: החרגה מראש, וגם החזרה אחרי שההחרגה הסירה את השיתוף האחרון
+    if (!officeView) addGroupAction(collab, {
+      label:'הסתרה ממשרד', icon:'hide', desc:'החרגת משרד מסוים, רק בנכס הזה',
+      title:'להחריג משרד מסוים מהנכס הזה בלבד, בלי לגעת בשאר הנכסים',
+      onClick:btn => openPropertyShareExclusions(p, btn),
     });
   }
 
   // מסירה בהפנייה - מנהל/ת משרד בלבד (assets/crm-office.js)
   if (typeof canReferRow === 'function' && canReferRow('property', p)){
-    addQuickAction(actions, {
-      label: p.referred_by ? 'העברה' : 'מסירה', icon:'partners',
+    addGroupAction(collab, {
+      label: p.referred_by ? 'העברה לסוכן/ת אחר/ת' : 'מסירה לסוכן/ת בצוות', icon:'give',
+      desc: p.referred_by ? 'או החזרה אליך' : 'הנכס נשאר משותף לשניכם',
       title: p.referred_by
         ? 'העברת הנכס לסוכן/ת אחר/ת, או החזרה אליך'
         : 'מסירת הנכס לסוכן/ת מהצוות בהפנייה - הנכס יישאר משותף לך ולסוכן/ת',
@@ -19601,147 +19705,13 @@ function buildPropertyCard(p, agentId){
     });
   }
 
-  // רמת השיתוף - רק מי שמחזיק/ה בנכס (set_share_level בודקת גם במסד)
-  if (!p.agent_id || p.agent_id === agentId){
-    const lvl = SHARE_LEVEL_TEXT[shareLevelOf(p)];
-    addQuickAction(actions, {
-      label:'שיתוף: ' + lvl.short, icon:'globe',
-      title:'רמת השיתוף של הנכס - ' + lvl.label + '. פרטי, שיתוף משרדי או שיתוף רשת',
-      onClick:()=> openShareLevelModal('property', p, p.title, ()=> loadProperties(agentId)),
-    });
-  }
-
-  // החתמת בעל/ת הנכס - קודם "איזה הסכם?" (רגיל או בלעדיות), והטופס נפתח עם פרטי הנכס והבעלים
-  if (!officeView) addQuickAction(actions, {
-    label:'החתמה', icon:'signature',
-    title:'הזמנת שירותי תיווך או בלעדיות מבעל/ת הנכס, עם פרטי הנכס שכבר במערכת',
-    onClick:()=> openSignChooser(p),
-  });
-
-  // דוח שבועי לבעל הנכס - היועץ/ת מפיק/ה ושולח/ת בעצמו/ה (assets/crm-owner-report.js).
-  // owner_report_create בודקת במסד שוב: הסוכן/ת של הנכס או מנהל/ת המשרד.
-  // אותו תנאי כמו owner_report_create: הסוכן/ת של הנכס, או מנהל/ת המשרד שלו. לא canReferRow -
-  // היא מרשה גם referred_by, ושם ההפקה נדחית. ורק למודעה שבאוויר.
-  if (p.status === 'active' && (p.agent_id === agentId
-      || (currentAgent.role === 'manager' && p.agency_id && p.agency_id === currentAgent.agency_id))){
-    addQuickAction(actions, {
-      label:'דוח לבעלים', icon:'chart',
-      title:'דוח שבועי לבעל הנכס: מבקרים, צפיות ופניות ב-7 הימים האחרונים, בקישור שאתם שולחים בוואטסאפ או במייל',
-      onClick:()=> openOwnerReport(p),
-    });
-  }
-
-  // חוות דעת מבעל/ת הנכס: הנכס של הסוכן/ת עצמו/ה (ההזמנה נבדקת כך גם במסד)
-  if (p.agent_id === agentId && !officeView){
-    addQuickAction(actions, {
-      label:'חוות דעת', icon:'star',
-      title:'בקשת חוות דעת מבעל/ת הנכס: הקישור נשלח מהוואטסאפ שלכם והבעלים כותב/ת בעצמו/ה',
-      onClick: () => requestReviewInvite('owner', p.id, ownerName, ownerRow?.owner_phone),
-    });
-  }
-
-  if (p.status === 'active'){
-    /* שת"פ ויריד הבתים הפתוחים היו שני כפתורים רחבים בשורה משלהם מתחת
-       לרשת. שתי שורות שלמות לשתי פעולות, בזמן שהרשת שמעליהן נגמרה
-       באמצע שורה - כלומר גם גובה מיותר וגם שתי שפות לאותו כרטיס. הן
-       אריחים כמו כל השאר, והצבע הוא שממשיך לומר מה הן:
-
-         שת"פ  - ירוק מלא כשהנכס עדיין לא מופץ, לבן כמו שאר האריחים כשהוא
-                 כבר בשת"פ (אז זו הפצה מחודשת, לא פתיחה).
-         יריד  - אדום מלא כשהנכס מחוץ ליריד, אדום רך כשהוא בתוכו (אז זו
-                 כבר תיאור מצב והדרך לשנות אותו, ולא קריאה לפעולה).
-
-       זו בדיוק ההבחנה שהייתה בין ‎btn-share‎ ל-‎btn-ghost‎ ובין
-       ‎btn-openhouse‎ ל-‎btn-openhouse-on‎, והיא עברה כמו שהיא לאריחים. */
-    if (!officeView) addQuickAction(actions, {
-      label: p.shared_with_partners ? 'עדכון הפצה' : 'שת״פ',
-      icon:'partners', tone: p.shared_with_partners ? '' : 'share',
-      title: p.shared_with_partners
-        ? 'הפצה מחודשת של הנכס למשרדים שברשימת השת״פ'
-        : 'פתיחת הנכס לשיתוף פעולה - ההפצה יוצאת מיד למשרדים שברשימה',
-      onClick: btn => shareProperty(p, btn, agentId),
-    });
-
-    /* יריד הבתים הפתוחים. מתוך כל הפעולות בכרטיס זו היחידה שמשנה את מה
-       שהקונה ישלם בפועל, והיא גם היחידה שחוזרים אליה מדי כמה שבועות
-       ("הנכס הזה, לשבועיים הקרובים"). לכן היא אריח מלא בצבע ולא עוד
-       אריח בהיר ברשת - כפתור שמיני ברשת של שתים־עשרה פעולות הוא כפתור
-       שאיש לא מצא, וזה בדיוק מה שקרה כשהשדות ישבו רק בטופס העריכה.
-
-       התווית אומרת שלושה דברים שונים לפי מצב הנכס - מחוץ ליריד, בתוכו,
-       או מחכה לתאריך - כי זו השאלה הראשונה שנשאלת במבט על הכרטיס. אין
-       כאן מחיר: ההשתתפות חינם ובלי תלות במסלול. ראו docs/open-house-fair.md */
-    const ohLive = window.OpenHouse && OpenHouse.live(p);
-    const ohSoon = window.OpenHouse && OpenHouse.upcoming(p);
-    if (!officeView) addQuickAction(actions, {
-      label: ohLive ? `ביריד · ${OpenHouse.endLabel(p)}`
-           : ohSoon ? `ביריד מ-${OpenHouse.hebDay(OpenHouse.startsAt(p))}`
-           : 'הכנסה ליריד',
-      icon:'tag', tone: ohLive || ohSoon ? 'fair-on' : 'fair',
-      title: ohLive || ohSoon
-        ? 'שינוי תקופת ההשתתפות ביריד הבתים הפתוחים, או הוצאה ממנו'
-        : 'הצעת הנכס ללא עמלת תיווך לקונה, לתקופה קצובה - בדף היריד ובסימן משלו על המפה',
-      onClick: () => openOpenHouseModal(p, agentId),
-    });
-
-    if (!officeView) addQuickAction(actions, {
-      label:'הקפצה', icon:'arrowUp', badge:'חינם', badgeFree:true,
-      title:`העלאת הנכס לראש התוצאות · פעם ב-24 שעות לנכס, עד ${priceOf('bump_daily_cap', 5)} נכסים ביום`,
-      onClick:btn => bumpProperty(p.id, btn, agentId),
-    });
-
-    if (!isCurrentlyPromoted && !officeView){
-      const price = shekel(priceOf('promote_price', 20));
-      const hours = priceOf('promote_duration_hours', 72);
-      addQuickAction(actions, {
-        label:'קידום', icon:'megaphone', tone:'gold', badge:price,
-        title:`קידום בתשלום - ${price} ל-${plural(hours, 'שעה אחת', 'שעות')} בסלוטים המקודמים`,
-        onClick:btn => promoteProperty(p, btn, agentId),
-      });
-    }
-
-    // רק לבעלים של הנכס: מי שהפנה אותו הלאה אינו מי שמדבר עם הבעלים (בחירה בממשק, לא הגבלת RLS): אימות שהנכס עדיין זמין (ב12). לא משנה את "עודכן לאחרונה".
-    if (p.status === 'active' && !officeView && (!p.agent_id || p.agent_id === agentId)) addQuickAction(actions, {
-      label:'אימתתי', icon:'check',
-      title:'סימון שבדקתי מול הבעלים והנכס עדיין זמין. התאריך אינו מוצג באתר',
-      onClick: btn => verifyProperty(p, btn, agentId),
-    });
-    // מדבקה להדבקה על השלט בשטח - עמוד הנכס באתר מוצג רק לנכס פעיל,
-    // ולכן גם הכפתור נמצא כאן ולא לצד "עריכה"
-    addQuickAction(actions, {
-      label:'מדבקת QR', icon:'qr',
-      title:'הפקת מדבקת QR להדבקה על השלט',
-      onClick:btn => openQrSticker(p, btn),
-    });
-    // בטלפון הוא עולה למקום של "דף נכס", שני ברשת (‏order ב-CSS); במחשב
-    // הוא נשאר אחרון
-    if (p.shared_with_partners && !officeView){
-      addQuickAction(actions, {
-        label:'חשיפה בשת״פ', icon:'partners',
-        title:'מה השותפים רואים: מלאה (עם מספר בית ותמונות) או חלקית (בלעדיהם)',
-        onClick:btn => toggleShareExposure(p, btn, agentId),
-      });
-      addQuickAction(actions, {
-        label:'ביטול שת״פ', icon:'close', tone:'red', cls:'pc-unshare',
-        title:'הפסקת השיתוף - הנכס יורד מרשימת השת״פ של המשרדים',
-        onClick:btn => unshareProperty(p, btn, agentId),
-      });
-    }
-    // גם בלי שיתוף פעיל: החרגה מראש, וגם החזרה אחרי שההחרגה הסירה את השיתוף האחרון
-    if (!officeView) addQuickAction(actions, {
-      label:'הסתרה ממשרד', icon:'close',
-      title:'להחריג משרד מסוים מהנכס הזה בלבד, בלי לגעת בשאר הנכסים',
-      onClick:btn => openPropertyShareExclusions(p, btn),
-    });
-  }
-
   // הכפתור מוצג רק ל-mid/premium; ה-gating עצמו נאכף ב-cma_report ב-DB.
   //
   // על נכס להשכרה הדוח משווה למחירים מבוקשים במודעות שכירות (rent_cma_core,
   // ‏20280324090000) ולא לעסקאות מכר, ו-renderCmaReport מציגה אותו לפי mode.
   if (cmaTierOk()){
-    addHubAction(hubRow, {
-      label:'דוח CMA', icon:'chart',
+    addGroupAction(data, {
+      label:'דוח CMA', icon:'chart', desc: p.deal_type === 'rent' ? 'השוואה למודעות שכירות דומות' : 'השוואת מחיר לנכסים דומים',
       title: p.deal_type === 'rent'
         ? 'השוואה למחירים המבוקשים במודעות שכירות דומות באתר ובלוחות'
         : 'דוח השוואת מחירים לנכס, מהעסקאות באזור',
@@ -19749,18 +19719,18 @@ function buildPropertyCard(p, agentId){
     });
   }
 
-  if (planning){
-    addHubAction(hubRow, {
-      label:'מידע תכנוני', icon:'map', title:'המידע התכנוני השמור של הנכס',
-      onClick:()=>{
-        renderPlanningResult(planning, p.city);
-        // הכפתור יושב בכרטיס נכס, והמידע התכנוני יושב בלשונית אחרת של
-        // הסרגל התחתון: בלי המעבר ללשונית הגלילה הגיעה לאלמנט שנמצא
-        // ב-display:none, כלומר לשום מקום
-        gotoSection('accPlanning', null, { scrollTo:'#planResultPanel' });
-      },
-    });
-  }
+  /* שני הכלים הם המסכים הקיימים (accDealsLookup, accPlanning), והפונקציות רק ממלאות את
+     הכתובת ומריצות (crm-properties.js). מידע תכנוני עובד בכל עיר: כשיש מידע שמור הוא מוצג,
+     ואחרת הבדיקה רצה לפי הכתובת. */
+  if (p.city) addGroupAction(data, {
+    label:'עסקאות באזור', icon:'coins', desc:'מחירים שנסגרו ליד הנכס',
+    title:'עסקאות שנסגרו באזור, לפי כתובת הנכס', onClick:()=>{ if (typeof prOpenDeals === 'function') prOpenDeals(p); },
+  });
+  if (planning || p.city) addGroupAction(data, {
+    label:'מידע תכנוני', icon:'map', desc:'גוש, חלקה ותוכניות',
+    title: planning ? 'המידע התכנוני השמור של הנכס' : 'בדיקת מידע תכנוני לפי כתובת הנכס',
+    onClick:()=>{ if (typeof prOpenPlanning === 'function') prOpenPlanning(p, planning); },
+  });
 
   // כתיבת נוסח מהנתונים - הצעה בלבד, נשמרת רק באישור בתוך החלון.
   // "רענון" ולא "יצירה" כשכבר יש תיאור: זו אותה פעולה, אבל המילה אומרת
@@ -19768,9 +19738,9 @@ function buildPropertyCard(p, agentId){
   // הכפתור מוצג ל-mid/premium בלבד, בדיוק כמו דוח CMA; ה-gating עצמו נאכף
   // ב-request_property_description ובתור עצמו, ולא כאן.
   if (p.status === 'active' && descriptionTierOk() && !officeView){
-    addHubAction(hubRow, {
+    addGroupAction(media, {
       label: mktState.level === 'missing' ? 'תיאור שיווקי' : 'רענון תיאור',
-      icon:'sparkles', title: mktState.note,
+      icon:'sparkles', desc:'נוסח מנתוני הנכס, לאישורך', title: mktState.note,
       onClick: btn => openMarketingCopy(p, btn, agentId),
     });
   }
@@ -19785,11 +19755,11 @@ function buildPropertyCard(p, agentId){
       const hasVideo = !!p.video_url;
       const isMid = currentAgent.tier === 'mid';
       const vidPrice = priceOf('property_video_price_mid', 25);
-      addHubAction(hubRow, {
+      addGroupAction(media, {
         label: hasVideo ? 'סרטון חדש'
              : isMid ? `סרטון · ${shekel(vidPrice)}`
              : 'הפקת סרטון',
-        icon:'film',
+        icon:'film', desc: hasVideo ? 'יחליף את הסרטון הקיים' : 'סרטון קצר מהתמונות',
         title: hasVideo
           ? 'הפקת סרטון שיווקי חדש מהתמונות - יחליף את הסרטון הקיים'
           : 'הפקת סרטון שיווקי קצר מהתמונות של הנכס',
@@ -19808,9 +19778,9 @@ function buildPropertyCard(p, agentId){
        הכפתור אומר "בנייה" או "עריכה" לפי ‎has_virtual_tour‎, שנכתב בטריגר
        ולכן אפשר לסמוך עליו. */
     if (currentAgent && currentAgent.tier === 'premium'){
-      addHubAction(hubRow, {
+      addGroupAction(media, {
         label: p.has_virtual_tour ? 'עריכת סיור 360°' : 'סיור 360°',
-        icon:'globe',
+        icon:'globe', desc:'סיור וירטואלי מתמונות פנורמה',
         title: p.has_virtual_tour
           ? 'הוספת חללים ונקודות מעבר לסיור הקיים'
           : 'בניית סיור וירטואלי מתמונות 360° - מוצג בתוך דף הנכס',
@@ -19829,8 +19799,8 @@ function buildPropertyCard(p, agentId){
     || (currentAgent.role === 'manager' && p.agency_id && p.agency_id === currentAgent.agency_id);
   if (p.status === 'active' && p.lat && p.lng && areaCanEdit){
     const areaOff = areaEligibleIds && !areaEligibleIds.has(p.id);
-    const areaBtn = addHubAction(hubRow, {
-      label:'סביבה בתלת-ממד', icon:'building',
+    const areaBtn = addGroupAction(media, {
+      label:'סביבה בתלת-ממד', icon:'building', desc: areaOff ? 'לא זמין לנכס הזה. בפנים מוסבר למה' : 'גנים, בתי ספר ותחבורה על המפה',
       title: areaOff
         ? 'לא זמין לנכס הזה: נדרשים מפה בדף הנכס (מסלול בתשלום פעיל, כתובת עם מספר בית) ומיקום מדויק. בעורך יש פירוט'
         : 'הדמיה של השכונה עם חיצים לגנים, בתי ספר, תחבורה ופארקים - מוצגת על המפה בדף הנכס',
@@ -19839,16 +19809,119 @@ function buildPropertyCard(p, agentId){
     if (areaOff) areaBtn.classList.add('is-off');
   }
 
-  // בלוק כלי ה-AI מוצג רק אם נכנס אליו משהו: במסלול החינמי, ועל נכס
-  // שאינו פעיל, כל הכלים שלו מסוננים - וכותרת מעל שורה ריקה היא הבטחה
-  // שלא נשמרת. ‏:empty ב-CSS לא היה עוזר כאן, כי הכותרת עצמה בפנים.
-  hub.hidden = !hubRow.childElementCount;
+  const lvl = shareLevelOf(p);
+  const offices = propertyShareCounts[p.id] || 0;
+  const dest = PUBLISH_DEST_OPTIONS.find(o => o[0] === (p.publish_channels || []).join(','));
+  mountPropGroups(el, [
+    { key:'promo', label: p.status === 'active' ? 'קידום וחשיפה' : 'פרסום', icon:'megaphone', body: promo,
+      state: [isCurrentlyPromoted && 'מקודם', ohLive && 'ביריד', destSel && dest && dest[1]].filter(Boolean).join(' · ') },
+    { key:'collab', label: officeView ? 'העברה בצוות' : 'שת״פ וצוות', icon:'partners', body: collab,
+      state: officeView ? '' : lvl === 'network' ? 'ברשת' + (offices ? ' · ' + plural(offices, 'משרד אחד', 'משרדים') : '')
+        : lvl === 'private' ? 'פרטי' : 'במשרד בלבד' },
+    { key:'media', label:'תיאור, סרטון וסיורים', icon:'film', body: media,
+      state: officeView ? '' : [mktState.level === 'missing' && 'חסר תיאור', p.video_url ? 'יש סרטון' : 'אין סרטון',
+        p.has_virtual_tour && 'יש סיור 360°'].filter(Boolean).join(' · ') },
+    { key:'owner', label:'מול הבעלים', icon:'person', body: owner,
+      state: p.verified_at ? `אימתת ב-${tabShortDate(p.verified_at)}` : '' },
+    { key:'data', label:'נתוני שוק ותכנון', icon:'chart', body: data, state:'' },
+  ]);
 
-  // מספר העמודות נקבע כאן ולא ב-CSS, כי הוא תלוי בכמה פריטים נכנסו בפועל
-  balanceGrid(actions);
-  balanceGrid(hubRow);
   clampCardTags(el.querySelector('.pc-facts > .card-tags'), 1);
   return el;
+}
+
+/* ---------- קבוצות הפעולות בכרטיס ----------
+   אקורדיון של חמישה נושאים, עם המצב כתוב בכותרת. קבוצה ריקה אינה מוצגת.
+
+   הקבוצה הפתוחה נשמרת (localStorage) ומשותפת לכל הנכסים: מי שעובר/ת נכס אחר
+   נכס על אותו נושא לא פותח/ת אותו מחדש, וגם כל פעולה שמציירת את הרשימה מחדש
+   (loadProperties) משאירה אותה פתוחה.
+
+   בכרטיס רחב (860c) כל הקבוצות פתוחות זו לצד זו, והכותרת היא
+   כותרת ולא כפתור. הסף כתוב רק ב-CSS (‏‎--pc-wide‎ בתוך ה-@container), וכאן
+   קוראים אותו. ‏propGroupsWide זוכר את התשובה האחרונה, כדי שרינדור חוזר ייבנה פתוח. */
+const PROP_GROUP_KEY = 'crm_prop_group';
+let propGroupsWide = false;
+// ברירת המחדל היא קבוצת הקידום: שם היריד, וההחלטה היא שהוא גלוי. '' שמור = נסגרה ביד
+let propGroupOpen = 'promo';
+try { propGroupOpen = localStorage.getItem(PROP_GROUP_KEY) ?? 'promo'; } catch (e) {}
+function setPropGroupOpen(key){
+  propGroupOpen = key;
+  try { localStorage.setItem(PROP_GROUP_KEY, key); } catch (e) {}
+}
+
+function mountPropGroups(card, groups){
+  const box = card.querySelector('.pc-groups');
+  const list = groups.filter(g => g.body.childElementCount).map(g => {
+    const id = `pcg-${g.key}-${++pspSeq}`;
+    const state = g.state || [...g.body.querySelectorAll('.pc-row .pc-label')].map(n => n.textContent).join(', ');
+    const el = document.createElement('section');
+    el.className = 'pc-group';
+    el.innerHTML = `<button type="button" class="pc-group-head" aria-controls="${id}">
+        ${cardIconSvg(g.icon)}<span class="pc-group-text"><span class="pc-group-name">${esc(g.label)}</span>
+        <span class="pc-group-state">${esc(state)}</span></span>
+        <svg class="pc-group-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+      </button>`;
+    g.body.id = id;
+    g.body.className = 'pc-group-body';
+    el.appendChild(g.body);
+    box.appendChild(el);
+    return { ...g, el, head: el.firstElementChild };
+  });
+  box.closest('.pc-col-side').hidden = !list.length;
+  let wide = propGroupsWide;
+  const sync = ()=> list.forEach(g => {
+    const open = wide || propGroupOpen === g.key;
+    g.body.hidden = !open;
+    g.el.classList.toggle('is-open', open);
+    g.head.setAttribute('aria-expanded', String(open));
+    g.head.disabled = wide;
+  });
+  list.forEach(g => g.head.addEventListener('click', ()=>{
+    // לפי מה שרואים בכרטיס הזה ולא לפי הערך השמור: שני כרטיסים יכולים להיות פתוחים יחד
+    setPropGroupOpen(g.body.hidden ? g.key : '');
+    sync();
+    // פתיחה סוגרת קבוצה שמעליה, והכותרת שנלחצה עלולה לעלות מחוץ למסך
+    if (propGroupOpen) g.el.scrollIntoView({ behavior: navReduceMotion() ? 'auto' : 'smooth', block:'nearest' });
+  }));
+  sync();
+  if (typeof ResizeObserver === 'undefined') return;
+  const ro = new ResizeObserver(() => {
+    if (!card.isConnected){ ro.disconnect(); return; }
+    const next = getComputedStyle(box).getPropertyValue('--pc-wide').trim() === '1';
+    if (next !== wide){ wide = propGroupsWide = next; sync(); }
+  });
+  ro.observe(card);
+}
+
+/* "מי רואה את הנכס": שלוש הרמות במקום אחד. הוא מחליף את האריחים "שת״פ",
+   "ביטול שת״פ" ו"שיתוף: ..." שעשו את אותם מעברים. כל מעבר נשאל לפני שהוא
+   קורה, והמעברים אל הרשת וממנה עוברים בפונקציות הקיימות של ההפצה. */
+function shareLevelPicker(p, agentId){
+  const box = document.createElement('div');
+  const current = shareLevelOf(p);
+  box.className = 'pc-level';
+  box.innerHTML = `<div class="pc-level-q" id="pcLevel-${++pspSeq}">מי רואה את הנכס?</div>
+    <div class="pc-level-opts" role="group" aria-labelledby="pcLevel-${pspSeq}">${SHARE_LEVELS.map(l =>
+      `<button type="button" data-level="${l}" aria-pressed="${l === current}"${l === 'network' && p.status !== 'active' ? ' disabled title="שיתוף רשת אפשרי רק לנכס פעיל באתר"' : ''}>${esc(SHARE_LEVEL_TEXT[l].short)}</button>`).join('')}</div>
+    <p class="pc-level-note">${esc(SHARE_LEVEL_TEXT[current].property)}</p>`;
+  box.addEventListener('click', e => {
+    const btn = e.target.closest('[data-level]');
+    if (btn && btn.dataset.level !== current) setPropertyShareLevel(p, btn.dataset.level, btn, agentId);
+  });
+  return box;
+}
+
+async function setPropertyShareLevel(p, level, btn, agentId){
+  if (level === 'network'){ await shareProperty(p, btn, agentId); return; }
+  if (level === 'office' && p.shared_with_partners){ await unshareProperty(p, btn, agentId); return; }
+  const t = SHARE_LEVEL_TEXT[level];
+  const drops = p.shared_with_partners ? ' הנכס יוסר מכל משרדי השת״פ.' : '';
+  if (!confirm(`לשנות את "${p.title}" ל"${t.label}"? ${t.property}${drops}`)) return;
+  btn.disabled = true;
+  if (!await saveShareLevel('property', p.id, level)){ btn.disabled = false; return; }
+  await loadProperties(agentId);
 }
 
 /* דפדוף בתמונות הכרטיס. ‏src מוחלף במקום, בלי לטעון מראש את כל התמונות:
@@ -19895,13 +19968,15 @@ function matchedClientsBox(matched){
   return box;
 }
 
-/* תגית "N לקוחות מתאימים" פותחת מתחת לשורת העובדות את רשימת הלקוחות, ומכל
+/* תגית "N לקוחות מתאימים". לנכס שבאוויר היא פותחת את חלון השליחה (onOpen); לכל
+   השאר, שאין להם דף לשלוח, היא פותחת מתחת לשורת העובדות את רשימת הלקוחות, ומכל
    שם - את כרטיס הלקוח/ה בקובץ, ישר על רשימת ההתאמות שלו/ה (כמו התראת
    ההתאמה בפעמון, openNotificationTarget). רשימה ולא מעבר מיידי: "מי הם"
    היא השאלה, ומעבר לקטגוריה אחרת על כל הצצה מאבד את מקום הגלילה כאן. */
-function bindMatchedClients(card, matched){
+function bindMatchedClients(card, matched, onOpen){
   const btn = card.querySelector('.pc-matched');
   if (!btn || !matched.length) return;
+  if (onOpen){ btn.addEventListener('click', onOpen); return; }
   btn.setAttribute('aria-expanded', 'false');
   btn.addEventListener('click', ()=>{
     const open = card.querySelector('.pc-matched-list');
@@ -19993,23 +20068,6 @@ function clampCardTags(wrap, maxRows = 2){
     apply();
   });
   ro.observe(wrap);
-}
-
-/* ---------- שתי שורות, ולא שורה שלישית עם אריח בודד ----------
-   מספר האריחים בכרטיס נכס אינו קבוע: הוא נע בין חמישה לתשעה לפי מסלול,
-   סטטוס, מצב השיתוף והאם הנכס כבר מקודם. ברשת ברוחב קבוע התוצאה הייתה
-   שורה שלישית ובה פריט אחד - "ביטול שת״פ" לבדו מתחת לשתי שורות מלאות,
-   וכך גם "עריכת סיור 360°" בבלוק הכלים.
-
-   ‏`--pc-fit` הוא מספר העמודות שבו הכול נכנס לשתי שורות. הרוחב עדיין
-   מגביל אותו: ה-CSS לוקח `min(--pc-max, --pc-fit)`, ולכן בטלפון נשארות
-   שלוש עמודות גם כשהחישוב כאן מבקש חמש - ושם מה שמונע את המראה הקרוע
-   הוא `justify-content:center`, שמרכז שורה אחרונה חלקית במקום להדביק
-   אותה לקצה. */
-function balanceGrid(grid){
-  const n = grid.childElementCount;
-  if (!n) return;
-  grid.style.setProperty('--pc-fit', String(Math.max(2, Math.ceil(n / 2))));
 }
 
 /* ---------- תיאור שיווקי מהנתונים ----------
@@ -21082,7 +21140,8 @@ function buildPropertyStatusPanel(p, agentId, opts){
   sb.rpc('property_listing_context', { p_property_id: p.id }).then(({ data: ctx, error })=>{
     if (error || !ctx || !el.isConnected) return;
     const info = propertyContextNote(ctx);
-    if (info){
+    // בכרטיס הנכס התגית "בלעדיות · N ימים" כבר אומרת את זה
+    if (info && !(opts?.hideOwnExclusivity && ctx.state === 'exclusive_mine')){
       note.hidden = false;
       note.className = 'psp-note' + (info.warn ? ' psp-warn' : '');
       note.textContent = info.text;
@@ -22530,6 +22589,8 @@ function loadLeaseEnd(p){
   })().catch(()=>{});
 }
 function openEditProperty(p){
+  // הטופס נטען עם הגלריה הישנה, ושמירה שלו הייתה מוחקת את מה שעולה עכשיו
+  if (captureBusy === p.id){ showToast('התמונות של הנכס עדיין עולות. אפשר לערוך בעוד רגע.'); return; }
   editingPropertyId = p.id;
   // בלוק הסטטוס ראשון בטופס — זו הפעולה שמחפשים כשנכנסים ל"עריכה" בלי
   // שיש מה לערוך ("להוריד את זה מהאתר"), והיא לא צריכה גלילה
@@ -24936,6 +24997,19 @@ const CARD_ICONS = {
   /* שתי דרכי הקשר עם בעל/ת הנכס. בועת שיחה ולא הלוגו של וואטסאפ: הלוגו
      הוא צורה מלאה, וכל האייקונים כאן הם קו־מתאר ב-currentColor - העתק
      שלו בקו יוצא מעוות. המילה "וואטסאפ" לצידו אומרת מה זה. */
+  share:    '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4"/><path d="m15.4 6.5-6.8 4"/>',
+  nav:      '<path d="m3 11 18-8-8 18-2-8Z"/>',
+  person:   '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  building: '<path d="M4 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16"/><path d="M14 9h5a1 1 0 0 1 1 1v11"/><path d="M2 21h20"/><path d="M8 8h2M8 12h2M8 16h2"/>',
+  coins:    '<circle cx="12" cy="12" r="9"/><path d="M12 7v10"/><path d="M15 9.5c0-1.2-1.3-2-3-2s-3 .8-3 2 1.3 2 3 2.3 3 1 3 2.2-1.3 2-3 2-3-.8-3-2"/>',
+  refresh:  '<path d="M20 11a8 8 0 0 0-14-4L3 10"/><path d="M3 4v6h6"/><path d="M4 13a8 8 0 0 0 14 4l3-3"/><path d="M21 20v-6h-6"/>',
+  hide:     '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
+  give:     '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>',
+  mail:     '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  image:    '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
+  copy:     '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+  dots:     '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+  facebook: '<path d="M15 3h-2a4 4 0 0 0-4 4v3H6v4h3v7h4v-7h3l1-4h-4V7a1 1 0 0 1 1-1h3Z"/>',
   phone:    '<path d="M6.6 3h3l1.5 4-2 1.4a12 12 0 0 0 6.5 6.5l1.4-2 4 1.5v3a2 2 0 0 1-2.2 2A17 17 0 0 1 4.6 5.2 2 2 0 0 1 6.6 3Z"/>',
   chat:     '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.4-.7L3 21l1.8-5.1A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5Z"/>',
 };
@@ -24945,8 +25019,8 @@ function cardIconSvg(name){
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CARD_ICONS[name] || ''}</svg>`;
 }
 
-/* אריח ברשת "פעולות מהירות" (אייקון מעל תווית) או צ'יפ בבלוק כלי ה-AI —
-   אותו בונה, שתי צורות. ‏tone בוחר את הגוון הרך של האריח, ‏badge מוסיף
+/* אריח ברשת הפעולות המהירות (אייקון מעל תווית) או שורה בקבוצה (אייקון, תווית
+   והסבר קצר ב-desc) - אותו בונה, שתי צורות. ‏tone הוא מילוי של קריאה לפעולה (share, fair, fair-on), ‏badge מוסיף
    תגית פינה ("חינם" / מחיר).
 
    התווית יושבת ב-<span class="pc-label"> ולא ישירות באלמנט, כי לצידה יש
@@ -24955,9 +25029,10 @@ function cardIconSvg(name){
 function buildCardTile(opts, kind){
   const el = document.createElement(opts.href ? 'a' : 'button');
   if (!opts.href) el.type = 'button';
-  el.className = kind + (opts.tone ? ' pc-' + opts.tone : '') + (opts.cls ? ' ' + opts.cls : '');
+  el.className = kind + (opts.tone ? ' pc-' + opts.tone : '');
   el.innerHTML = cardIconSvg(opts.icon)
-    + `<span class="pc-label">${escapeHtml(opts.label)}</span>`
+    + (opts.desc ? `<span class="pc-text"><span class="pc-label">${escapeHtml(opts.label)}</span><span class="pc-desc">${escapeHtml(opts.desc)}</span></span>`
+      : `<span class="pc-label">${escapeHtml(opts.label)}</span>`)
     + (opts.badge ? `<span class="pc-badge${opts.badgeFree ? ' pc-badge-free' : ''}">${escapeHtml(opts.badge)}</span>` : '');
   if (opts.title) el.title = opts.title;
   if (opts.href){
@@ -25025,9 +25100,10 @@ function addQuickAction(grid, opts){
   return el;
 }
 
-function addHubAction(row, opts){
-  const el = buildCardTile(opts, 'pc-chip');
-  row.appendChild(el);
+/* ‏pc-chip נשאר בשם: האפליקציה (mobile/www/native-bridge.js) מזהה לפיו פעולה בתשלום */
+function addGroupAction(body, opts){
+  const el = buildCardTile(opts, 'pc-chip pc-row');
+  body.appendChild(el);
   return el;
 }
 
@@ -26292,12 +26368,12 @@ async function shareProperty(p, btn, agentId){
     : `להפיץ את "${p.title}" ל-${targets} משרדי תיווך? כל סוכן/ת במשרדים האלה יראה את הנכס ואת פרטי הקשר שלך.`;
   if (!confirm(question)) return;
 
-  const original = btn.textContent;
-  btn.disabled = true; btn.textContent = 'מפיץ…';
+  const original = actionLabel(btn);
+  btn.disabled = true; setActionLabel(btn, 'מפיץ…');
   const { data, error } = await sb.rpc('share_property_with_partners', { p_property_id: p.id });
   if (error || data?.error){
     showToast(shareErrorMessages[data?.error] || ('שגיאה בשיתוף' + (error ? ': ' + heErr(error) : '')));
-    btn.disabled = false; btn.textContent = original;
+    btn.disabled = false; setActionLabel(btn, original);
     return;
   }
   showToast(data.newly_shared
@@ -26306,67 +26382,111 @@ async function shareProperty(p, btn, agentId){
   await loadProperties(agentId);
 }
 
-/* ---------- צילום ישיר מכרטיס הנכס ----------
-   קלט קובץ אחד ל-DOM כולו, עם capture=environment: בנייד בורר הקבצים הרגיל
-   אינו פותח מצלמה, וזה מה שהסוכן/ת צריך/ה בדירה. במחשב capture נבלע וזה
-   בורר קבצים רגיל. תמונה אחת לכל לחיצה (capture אינו תומך בכמה), והיא עוברת
-   אותו שיפור אוטומטי כמו בטופס (photoFileToSlot).
+/* ---------- הוספת תמונות מכרטיס הנכס ----------
+   בטלפון שואלים קודם: מצלמה או גלריה. ‏capture=environment פותח מצלמה בלבד (ותמונה
+   אחת), ובלעדיו נפתחת הגלריה עם בחירה מרובה - קלט אחד אינו יכול את שניהם. במחשב
+   נפתח ישר בורר הקבצים. כל תמונה עוברת אותו שיפור אוטומטי כמו בטופס (photoFileToSlot).
    התמונות נקראות מחדש מהמסד לפני הכתיבה ולא מהשורה שבזיכרון: הכרטיס עלול
    להיות ישן, וכתיבה ממנו הייתה מוחקת תמונה שנוספה בינתיים. */
-let captureInput = null;
-let captureBusy = false;
-function capturePropertyPhoto(p, btn, agentId){
-  if (captureBusy){ showToast('התמונה הקודמת עדיין עולה. עוד רגע.'); return; }
+const captureInputs = {};
+let captureBusy = '';   // מזהה הנכס שהתמונות שלו עולות
+function addPropertyPhotos(p, btn, agentId){
+  if (captureBusy){ showToast('התמונות הקודמות עדיין עולות. עוד רגע.'); return; }
   if (editingPropertyId === p.id){
-    showToast('הנכס פתוח בעריכה. הוסיפו את התמונה מתוך הטופס, כדי שלא תידרס בשמירה.');
+    showToast('הנכס פתוח בעריכה. הוסיפו את התמונות מתוך הטופס, כדי שלא יידרסו בשמירה.');
     return;
   }
   if ((p.images || []).length >= MAX_IMAGES){
     showToast(`אפשר עד ${MAX_IMAGES} תמונות לנכס. הסירו תמונה בעריכה כדי להוסיף.`);
     return;
   }
-  if (!captureInput){
-    captureInput = document.createElement('input');
-    captureInput.type = 'file';
-    captureInput.accept = 'image/*';
-    captureInput.setAttribute('capture', 'environment');
-    captureInput.style.display = 'none';
-    document.body.appendChild(captureInput);
+  if (!matchMedia('(pointer:coarse)').matches){ pickPropertyPhotos('gallery', p, btn, agentId); return; }
+  document.getElementById('propPhotoDialog')?.remove();
+  const dlg = document.createElement('dialog');
+  dlg.id = 'propPhotoDialog';
+  dlg.className = 'ps-dialog';
+  dlg.setAttribute('aria-labelledby', 'pphTitle');
+  dlg.innerHTML = `<div class="ps-head"><h2 id="pphTitle" tabindex="-1">הוספת תמונות</h2>
+      <button type="button" class="ps-close" data-src="" aria-label="סגירה">${cardIconSvg('close')}</button></div>
+    <div class="ps-body"><div class="ps-mains">
+      <button type="button" class="ps-main" data-src="camera">${cardIconSvg('camera')}מצלמה</button>
+      <button type="button" class="ps-main" data-src="gallery">${cardIconSvg('image')}גלריה</button></div>
+      <p class="ps-note">התמונות נוספות לסוף הגלריה של הנכס. מהגלריה אפשר לבחור כמה יחד.</p></div>`;
+  document.body.appendChild(dlg);
+  dlg.addEventListener('close', ()=> dlg.remove());
+  dlg.addEventListener('click', e => {
+    const src = e.target === dlg ? '' : e.target.closest('[data-src]')?.dataset.src;
+    if (src === undefined) return;
+    dlg.close();
+    if (src) pickPropertyPhotos(src, p, btn, agentId);
+  });
+  dlg.showModal();
+  dlg.querySelector('#pphTitle').focus();
+}
+
+// ‏click() חייב לרוץ באותה לחיצה, בלי await לפניו
+function pickPropertyPhotos(source, p, btn, agentId){
+  let input = captureInputs[source];
+  if (!input){
+    input = captureInputs[source] = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    if (source === 'camera') input.setAttribute('capture', 'environment');
+    else input.multiple = true;
+    input.style.display = 'none';
+    document.body.appendChild(input);
   }
-  captureInput.onchange = async ()=>{
-    const file = captureInput.files && captureInput.files[0];
-    captureInput.value = '';
-    if (!file) return;
-    captureBusy = true;
+  input.onchange = async ()=>{
+    const files = [...(input.files || [])];
+    input.value = '';
+    if (!files.length) return;
+    captureBusy = p.id;
     const original = actionLabel(btn);
     btn.disabled = true; setActionLabel(btn, 'מעלה…');
     try{
-      await uploadCapturedPhoto(p, file, agentId);
+      await uploadPropertyPhotos(p, files, agentId, i => setActionLabel(btn, files.length > 1 ? `מעלה ${i} מתוך ${files.length}` : 'מעלה…'));
     } catch(err){
-      console.warn('capture upload failed', err);
-      showToast('התמונה לא עלתה: ' + heErr(err));
+      console.warn('photo upload failed', err);
+      showToast('התמונות לא עלו: ' + heErr(err));
+    } finally {
+      captureBusy = '';
       btn.disabled = false; setActionLabel(btn, original);
-    } finally { captureBusy = false; }
+    }
   };
-  captureInput.click();
+  input.click();
 }
 
-async function uploadCapturedPhoto(p, file, agentId){
-  const slot = await photoFileToSlot(file, photoAutoOn() && await photoEditorReady());
-  const { name, url, origDone } = await uploadPhotoSlot(p.id, slot);
+async function uploadPropertyPhotos(p, files, agentId, onProgress){
+  const auto = photoAutoOn() && await photoEditorReady();
   const store = sb.storage.from(IMAGES_BUCKET);
-  const { data: fresh, error: readErr } = await sb.from('properties').select('images').eq('id', p.id).single();
   // אחרי העלאת המקור: מחיקה שרצה לפניה משאירה אותו יתום באחסון
-  const cleanup = ()=> origDone.then(()=> store.remove([name, photoOrigPath(name)])).catch(()=>{});
-  if (readErr){ cleanup(); throw readErr; }
-  const images = Array.isArray(fresh && fresh.images) ? fresh.images : [];
-  if (images.length >= MAX_IMAGES){
-    cleanup();
-    throw new Error(`אפשר עד ${MAX_IMAGES} תמונות לנכס`);
+  const cleanup = list => list.forEach(u => u.origDone.then(()=> store.remove([u.name, photoOrigPath(u.name)])).catch(()=>{}));
+  const room = MAX_IMAGES - (p.images || []).length;
+  const done = [];
+  let lastErr = null, failed = 0, over = 0;
+  // אחת אחרי השנייה: פענוח של כמה תמונות מלאות יחד מפיל דפדפן בטלפון
+  for (const [i, file] of files.entries()){
+    if (done.length >= room){ over = files.length - i; break; }
+    if (onProgress) onProgress(i + 1);
+    try { done.push(await uploadPhotoSlot(p.id, await photoFileToSlot(file, auto))); }
+    catch (err){ lastErr = err; failed++; console.warn('photo skipped', err); }
   }
-  const { error } = await sb.from('properties').update({ images: [...images, url] }).eq('id', p.id);
-  if (error){ cleanup(); throw error; }
-  showToast(`התמונה נוספה לנכס (${images.length + 1} מתוך ${MAX_IMAGES})`);
+  if (!done.length) throw lastErr || new Error('לא נבחרו תמונות');
+  const { data: fresh, error: readErr } = await sb.from('properties').select('images').eq('id', p.id).single();
+  if (readErr){ cleanup(done); throw readErr; }
+  const images = Array.isArray(fresh && fresh.images) ? fresh.images : [];
+  const fit = Math.max(0, MAX_IMAGES - images.length);
+  cleanup(done.slice(fit));
+  const added = done.slice(0, fit);
+  if (!added.length) throw new Error(`אפשר עד ${MAX_IMAGES} תמונות לנכס`);
+  const { error } = await sb.from('properties').update({ images: [...images, ...added.map(u => u.url)] }).eq('id', p.id);
+  if (error){ cleanup(added); throw error; }
+  over += done.length - added.length;
+  showToast([
+    `${added.length === 1 ? 'התמונה נוספה' : added.length + ' תמונות נוספו'} לנכס (${images.length + added.length} מתוך ${MAX_IMAGES})`,
+    failed && `${failed === 1 ? 'תמונה אחת לא עלתה' : failed + ' תמונות לא עלו'}`,
+    over && `${over === 1 ? 'תמונה אחת לא נכנסה' : over + ' תמונות לא נכנסו'}, כי הגלריה מלאה`,
+  ].filter(Boolean).join('. '));
   await loadProperties(agentId);
 }
 
@@ -26538,24 +26658,36 @@ function shareLevelOf(row){
 
 let shareLevelState = null;
 
-function openShareLevelModal(kind, row, label, onDone){
+/* כתיבת הרמה, עם הודעת הצלחה או כישלון. משותפת לחלון של הלקוח/ה ולבורר שבכרטיס
+   הנכס (setPropertyShareLevel). ‏true = נשמר. */
+async function saveShareLevel(kind, id, level){
+  const { data, error } = await sb.rpc('set_share_level', { p_kind: kind, p_ids: [id], p_level: level });
+  const first = (data?.errors || [])[0];
+  if (error || data?.error || first){
+    showToast(SHARE_LEVEL_ERRORS[data?.error || first?.error] || ('שמירת רמת השיתוף נכשלה' + (error ? ': ' + heErr(error) : '')));
+    return false;
+  }
+  showToast('רמת השיתוף עודכנה: ' + SHARE_LEVEL_TEXT[level].label);
+  return true;
+}
+
+// הרמה של לקוח/ה. לנכס יש בורר בתוך הכרטיס (shareLevelPicker)
+function openShareLevelModal(row, label, onDone){
   const modal = document.getElementById('shareLevelModal');
   if (!modal) return;
   const current = shareLevelOf(row);
-  shareLevelState = { kind, row, onDone };
-  document.getElementById('shareLevelTitle').textContent =
-    kind === 'property' ? 'רמת שיתוף לנכס' : 'רמת שיתוף ללקוח/ה';
+  shareLevelState = { row, onDone };
+  document.getElementById('shareLevelTitle').textContent = 'רמת שיתוף ללקוח/ה';
   document.getElementById('shareLevelWhat').textContent = label || '';
   document.getElementById('shareLevelOpts').innerHTML = SHARE_LEVELS.map(lvl => {
     const t = SHARE_LEVEL_TEXT[lvl];
     return `<label class="share-level-opt">
       <input type="radio" name="shareLevel" value="${lvl}"${lvl === current ? ' checked' : ''}>
-      <span><b>${t.icon} ${escapeHtml(t.label)}</b><small>${escapeHtml(t[kind])}</small></span>
+      <span><b>${t.icon} ${escapeHtml(t.label)}</b><small>${escapeHtml(t.client)}</small></span>
     </label>`;
   }).join('');
-  document.getElementById('shareLevelNote').textContent = kind === 'property'
-    ? 'שיתוף רשת מפיץ את הנכס מיד, ובחזרה למשרדי או לפרטי ההפצה מבוטלת.'
-    : 'שם הלקוח/ה, הטלפון והדרישות לא נחשפים באף רמה - רק שיש לך לקוח/ה מתאים/ה, והפרטים שלך ליצירת קשר.';
+  document.getElementById('shareLevelNote').textContent =
+    'שם הלקוח/ה, הטלפון והדרישות לא נחשפים באף רמה - רק שיש לך לקוח/ה מתאים/ה, והפרטים שלך ליצירת קשר.';
   document.getElementById('shareLevelRun').disabled = false;
   modal.style.display = 'flex';
   modal.querySelector('input:checked')?.focus();
@@ -26569,24 +26701,12 @@ function closeShareLevelModal(){
 async function runShareLevel(){
   if (!shareLevelState) return;
   const picked = document.querySelector('#shareLevelOpts input:checked')?.value;
-  const { kind, row, onDone } = shareLevelState;
+  const { row, onDone } = shareLevelState;
   if (!picked || picked === shareLevelOf(row)){ closeShareLevelModal(); return; }
-  if (kind === 'property' && picked === 'network' && shareFeatureReady && sharePartnerCount() === 0){
-    showToast('לא נבחרו משרדי שת״פ - בחרו משרדים בקטגוריית "משרדי שיתוף פעולה"');
-    return;
-  }
   const btn = document.getElementById('shareLevelRun');
   btn.disabled = true;
-  const { data, error } = await sb.rpc('set_share_level', { p_kind: kind, p_ids: [row.id], p_level: picked });
-  const failed = error || data?.error || (data?.errors || [])[0];
-  if (failed){
-    const code = data?.error || (data?.errors || [])[0]?.error;
-    showToast(SHARE_LEVEL_ERRORS[code] || ('שמירת רמת השיתוף נכשלה' + (error ? ': ' + heErr(error) : '')));
-    btn.disabled = false;
-    return;
-  }
+  if (!await saveShareLevel('client', row.id, picked)){ btn.disabled = false; return; }
   closeShareLevelModal();
-  showToast('רמת השיתוף עודכנה: ' + SHARE_LEVEL_TEXT[picked].label);
   if (onDone) await onDone();
 }
 
@@ -26618,7 +26738,7 @@ function renderShareLevelNotice(kind, rows){
     : '';
   const ask = kind === 'client'
     ? 'כל הלקוחות נמצאים עכשיו בשיתוף רשת, כדי שמפרסמים ממשרדים אחרים ישמעו שיש לכם קונה לנכס שלהם. עברו על הלקוחות שלכם: לקוח/ה שרוצה לעבוד רק דרך המשרד - שיתוף משרדי; לקוח/ה רגיש/ה - פרטי. השינוי בעריכת הלקוח/ה, בתגית הרמה בכרטיס, או בבקשה לגבריאלה בוואטסאפ.'
-    : 'נכס שתרצו להשאיר ללקוחות שלכם בלבד - פרטי; נכס שתרצו להפיץ - שיתוף רשת. השינוי באריח "שיתוף" בכרטיס הנכס, או בבקשה לגבריאלה בוואטסאפ.';
+    : 'נכס שתרצו להשאיר ללקוחות שלכם בלבד - פרטי; נכס שתרצו להפיץ - שיתוף רשת. השינוי ב"מי רואה את הנכס" בכרטיס הנכס, תחת "שת״פ וצוות", או בבקשה לגבריאלה בוואטסאפ.';
   el.innerHTML = `<b>חדש: רמות שיתוף, וסיכום התאמות שלוש פעמים ביום</b>
     <ul>
       <li>התראות על התאמות בין נכסים ללקוחות מגיעות מעכשיו כ<b>סיכום שלוש פעמים ביום - ב-8:30, ב-12:07 וב-16:07</b> - במקום התראה על כל התאמה. בשעות ובימים השקטים שלך הסיכום מחכה. ההתאמות עצמן ממשיכות להופיע מיד בכרטיסים וב"התראות התאמה".</li>
@@ -26712,6 +26832,8 @@ function sharedAddressLine(r){
 function waLink(phone){
   const digits = String(phone || '').replace(/\D/g, '');
   if (digits.length < 9) return null;
+  // מספר מחו״ל (‏+1, ‏00‎44) נשאר עם הקידומת שלו
+  if (/^\s*(\+|00)/.test(String(phone))) return 'https://wa.me/' + digits.replace(/^00/, '');
   return 'https://wa.me/' + (digits.startsWith('972') ? digits : '972' + digits.replace(/^0+/, ''));
 }
 
@@ -27706,7 +27828,7 @@ function buildClientCard(c){
   const manage = el.querySelector('.cc-manage');
   const panel = el.querySelector('.match-panel');
   el.querySelector('.share-level-pill')?.addEventListener('click', () =>
-    openShareLevelModal('client', c, c.full_name, () => loadClients()));
+    openShareLevelModal(c, c.full_name, () => loadClients()));
 
   // ההתאמה המובילה - מיד עם פתיחת הכרטיס, מעל הסרגל
   const peek = owner ? null : clientMatchPeek(c, () => el.querySelector('.match-cta'));
@@ -38404,6 +38526,7 @@ function renderCreateSheet(view){
         + '<span class="cs-row-s">' + esc([p.city, p.price ? shekel(p.price) : ''].filter(Boolean).join(' · ')) + '</span>';
       row.addEventListener('click', ()=>{
         closeCreateSheet();
+        propGroupOpen = 'promo';   // "קידום" יושב בקבוצה, והבטחנו שהוא יהיה שם
         gotoSection('accProperties');
         openPropertyFromParam(p.id);
       });

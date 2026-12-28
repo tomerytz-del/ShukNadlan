@@ -44,7 +44,7 @@ check("כשל רשת מוצג", !r.ok && /boom/.test(r.err.textContent), r);
 // ---- המבנה ----
 check("הדיאלוג קיים ב-crm.html עם שדה הסיבה", /id="pshDialog"/.test(html) && /id="pshReason"[^>]*maxlength="200"/.test(html));
 check("הכפתור בכרטיס מחוץ לתצוגת משרד, גם בלי שיתוף פעיל (החרגה מראש והחזרה)",
-  /if \(!officeView\) addQuickAction\(actions, \{\s*label:'הסתרה ממשרד'/.test(crm) && !/if \(p\.shared_with_partners && !officeView\)\{[^}]*?label:'הסתרה ממשרד'/.test(crm));
+  /if \(!officeView\) addGroupAction\(collab, \{\s*label:'הסתרה ממשרד'/.test(crm) && !/if \(p\.shared_with_partners && !officeView\)\{[^}]*?label:'הסתרה ממשרד'/.test(crm));
 check("סיבה לחסימת משרד נשמרת, ונופלת לבלעדיה כשהעמודה חסרה",
   /shareReasonColumn/.test(crm) && /select\('agency_id, reason'\)/.test(crm) && /reason: String\(shareExcludedReasons/.test(crm));
 
