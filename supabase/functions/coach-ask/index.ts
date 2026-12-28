@@ -67,6 +67,8 @@ function streamed(service: SupabaseClient, memberId: string, kind: CoachKind, qu
         return { error: "coach_unavailable" };
       }).then((r) => {
         clearTimeout(timer);
+        // הסטטוס כבר יצא כ-200, ולכן הסיבה נרשמת כאן
+        if ("error" in r) console.warn("coach ask stream error", r.error);
         send(r);
         if (open) controller.close();
       });

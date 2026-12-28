@@ -156,7 +156,7 @@ Deno.serve(async (req: Request) => {
   const facts = new Set<string>();
   const at = new Date(arrivedAt).toISOString();
   const waiting = async () => (await actsP).filter((a) => a.status === "pending" && a.turn === turnNo - 1);
-  let claimed = false, askPublish = false;
+  let claimed = false, askPublish = false, allSaved = false;
   let readyLine: string | null = null;
   /** מה מחכה לאישור, והאם המשפט הזה מאשר אותו. */
   const assent = async () => {
@@ -242,6 +242,7 @@ Deno.serve(async (req: Request) => {
       // @ts-ignore - EdgeRuntime.waitUntil זמין ב-Edge Functions של Supabase
       EdgeRuntime.waitUntil(work.catch(() => {}));
       const results = await work;
+      allSaved = results.every((r) => r.result.ok === true);
       if (results.some((r) => r.tool === "ask_mentor")) limit.allow(6);
       // כאן ולא ב-runAll: גם תור מקביל שקיבל את התוצאה מהמסד צריך לפתוח
       const order = rows[0].mine ? rows : [...rows].sort((a, b) => a.id - b.id);   // הסדר של resultsOf
@@ -521,7 +522,8 @@ Deno.serve(async (req: Request) => {
         outcome = hungUp ? "interrupted" : abort.signal.aborted ? "timeout" : "error";
         if (!hungUp) {
           console.error("live turn failed", String((err as Error)?.message || err).slice(0, 300));
-          say("סליחה, משהו נתקע לי. אפשר לומר את זה שוב?");
+          // נפל בניסוח, אחרי השמירה: "לומר שוב" היה מוביל לשמירה כפולה
+          say(allSaved ? "זה נשמר, אבל נתקעתי באמצע המשפט. אפשר להמשיך." : "סליחה, משהו נתקע לי. אפשר לומר את זה שוב?");
         }
       } finally {
         clearTimeout(timer);
