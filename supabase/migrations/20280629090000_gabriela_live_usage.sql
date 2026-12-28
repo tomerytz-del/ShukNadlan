@@ -23,6 +23,7 @@ security definer
 set search_path = ''
 as $$
 declare
+  v_cap  numeric := (select value from public.pricing_config where key = 'gabriela_live_daily_global_minutes');
   v_from date := (now() at time zone 'Asia/Jerusalem')::date - 13;
 begin
   if not coalesce(public.current_is_platform_admin(), false) then
@@ -47,18 +48,25 @@ begin
         from calls group by day
     ), refused as (
       select (created_at at time zone 'Asia/Jerusalem')::date as day,
-             count(distinct agent_id) filter (where reason = 'live_global_cap') as blocked_all,
+             count(distinct agent_id) filter (where reason = 'live_global_cap' and spent) as blocked_all,
+             count(distinct agent_id) filter (where reason = 'live_global_cap' and not spent) as blocked_busy,
              count(distinct agent_id) filter (where reason = 'live_day_cap') as blocked_own
-        from public.gabriela_live_refusals
-       where created_at >= (v_from::timestamp at time zone 'Asia/Jerusalem')
+        from (
+          -- שיחה פתוחה תופסת מראש את כל הדקות שלה (gabriela_live_quota), ולכן התקרה חוסמת גם כשרוב הדקות פנויות
+          -- וכמה שיחות פתוחות יחד. spent: הדקות שבאמת דוברו עד רגע החסימה מילאו את התקרה
+          select r.agent_id, r.reason, r.created_at, v_cap * 60 - coalesce((
+                   select sum(least(c.secs, extract(epoch from r.created_at - c.started_at))) from calls c
+                    where c.day = (r.created_at at time zone 'Asia/Jerusalem')::date and c.started_at < r.created_at), 0) < 30 as spent
+            from public.gabriela_live_refusals r
+           where r.created_at >= (v_from::timestamp at time zone 'Asia/Jerusalem')) x
        group by 1
     )
     select jsonb_build_object(
-      'cap_minutes', (select value from public.pricing_config where key = 'gabriela_live_daily_global_minutes'),
+      'cap_minutes', v_cap,
       'days', coalesce(jsonb_agg(jsonb_build_object(
         'day', d.day, 'calls', coalesce(b.calls, 0), 'agents', coalesce(b.agents, 0), 'minutes', coalesce(b.minutes, 0),
         'peak', coalesce(p.peak, 0), 'failed', coalesce(b.failed, 0),
-        'blocked_all', coalesce(r.blocked_all, 0), 'blocked_own', coalesce(r.blocked_own, 0)) order by d.day desc), '[]'::jsonb))
+        'blocked_all', coalesce(r.blocked_all, 0), 'blocked_busy', coalesce(r.blocked_busy, 0), 'blocked_own', coalesce(r.blocked_own, 0)) order by d.day desc), '[]'::jsonb))
       from (select day from by_day union select day from refused) d
       left join by_day b using (day) left join peaks p using (day) left join refused r using (day));
 end;

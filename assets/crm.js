@@ -8453,9 +8453,9 @@ function renderCostsReport(){
 function liveUsageBlock(live){
   const cap = Number(live.cap_minutes) || 0;
   const days = live.days || [];
-  const full = days.filter(d => Number(d.blocked_all)).length;
+  const full = days.filter(d => d.blocked_all || d.blocked_busy).length;
   const block = admBlock('שיחות חיות עם גבריאלה, 14 הימים האחרונים',
-    'התקרה היום: ' + admInt(cap) + ' דקות ביום לכל הסוכנים יחד. '
+    'התקרה היום: ' + admInt(cap) + ' דקות ביום לכל הסוכנים יחד. שיחה פתוחה תופסת מראש עד 10 דקות, ולכן יש גם חסימה בגלל עומס רגעי. '
     + (full ? 'סוכנים נחסמו בגללה ' + plural(full, 'ביום אחד', 'ימים', 'ב-' + full) + '.' : 'אף סוכן/ת לא נחסם/ה בגללה.'));
   if (!days.length){
     block.appendChild(admEl('div', 'empty-state', 'לא היו שיחות חיות בתקופה הזו.'));
@@ -8464,14 +8464,14 @@ function liveUsageBlock(live){
   const wrap = admEl('div', 'adm-table-wrap');
   const table = admEl('table', 'adm-table');
   const hr = admEl('tr');
-  ['יום', 'דקות', 'מהתקרה', 'שיחות', 'סוכנים', 'שיא במקביל', 'נחסמו בתקרה הכללית', 'סיימו את הדקות שלהם', 'לא התחברו']
+  ['יום', 'דקות', 'מהתקרה', 'שיחות', 'סוכנים', 'שיא במקביל', 'נחסמו: נגמרו הדקות', 'נחסמו: עומס רגעי', 'סיימו את הדקות שלהם', 'לא התחברו או ביטלו']
     .forEach(h => hr.appendChild(admEl('th', null, h)));
   table.appendChild(admEl('thead')).appendChild(hr);
   const tbody = table.appendChild(admEl('tbody'));
   days.forEach(d => {
     const tr = tbody.appendChild(admEl('tr'));
     tr.appendChild(admEl('td', null, gabDayLabel(d.day)));
-    [d.minutes, cap ? Math.round(d.minutes / cap * 100) + '%' : '', d.calls, d.agents, d.peak, d.blocked_all, d.blocked_own, d.failed]
+    [d.minutes, cap ? Math.round(d.minutes / cap * 100) + '%' : '', d.calls, d.agents, d.peak, d.blocked_all, d.blocked_busy, d.blocked_own, d.failed]
       .forEach(v => tr.appendChild(admEl('td', 'num', v)));
   });
   wrap.appendChild(table);
