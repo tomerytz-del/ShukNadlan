@@ -11,7 +11,7 @@ const GG_KINDS = { missing: 'יכולת חסרה', fault: 'תקלה', wrong: 'ת
 const GG_STATUS = { open: 'פתוחים', planned: 'לתיקון', done: 'טופלו', dismissed: 'לא רלוונטיים' };
 const GG_CHANNELS = { agent: 'סוכנים', public: 'גולשים', csm: 'צוות ההטמעה', live: 'שיחה קולית' };
 let ggData = null;
-let ggStatus = 'open';
+let ggStatus = null;   // null = עוד לא נבחר: פתוחים, וכשאין כאלה - "לתיקון". מסך ריק נראה כמו סריקה שלא מצאה כלום
 let ggSeq = 0;
 let ggScanning = false;
 
@@ -38,13 +38,14 @@ function ggRender(){
   if (!host || !ggData) return;
   const gaps = ggData.gaps || [];
   const count = s => gaps.filter(g => g.status === s).length;
-  accSetCount('accGabGaps', count('open') || '');
+  const shown = ggStatus || (!count('open') && count('planned') ? 'planned' : 'open');
+  accSetCount('accGabGaps', count('open') + count('planned') || '');
   const last = ggData.last;
   const pending = Number(ggData.pending) || 0;
   const failed = ggData.failed || [];
-  const rows = gaps.filter(g => g.status === ggStatus);
+  const rows = gaps.filter(g => g.status === shown);
   host.innerHTML = '<div class="gg-top"><select class="rm-sel" id="ggStatus" aria-label="אילו נושאים להציג">'
-    + Object.keys(GG_STATUS).map(s => '<option value="' + s + '"' + (s === ggStatus ? ' selected' : '') + '>'
+    + Object.keys(GG_STATUS).map(s => '<option value="' + s + '"' + (s === shown ? ' selected' : '') + '>'
         + GG_STATUS[s] + ' (' + count(s) + ')</option>').join('') + '</select>'
     + '<span>' + (last ? 'סריקה אחרונה: ' + esc(ggDay(last.day)) + ', ' + esc(String(last.messages)) + ' הודעות'
         + (Number(last.declined) ? ', ' + esc(String(last.declined)) + ' סירובים מוצדקים' : '') : 'עוד לא הייתה סריקה') + '</span>'
@@ -53,7 +54,7 @@ function ggRender(){
     + '</div>'
     + (failed.length ? '<p class="gg-meta">לא נסרקו בגלל תקלה: ' + esc(failed.map(ggDay).join(', ')) + '</p>' : '')
     + (rows.length ? rows.map(ggItem).join('')
-      : '<div class="empty-state">' + (ggStatus === 'open' && last ? 'אין נושאים פתוחים.' : 'אין כאן נושאים.') + '</div>');
+      : '<div class="empty-state">' + (shown === 'open' && last ? 'אין נושאים פתוחים.' : 'אין כאן נושאים.') + '</div>');
 }
 
 function ggItem(g){

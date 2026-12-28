@@ -35,6 +35,8 @@ const ADMIN_INBOX_KINDS = {
   tier_request:   { label:'שינוי מסלול',    acc:'accSubscriptions' },
   // ההחלטה בשורה עצמה: אישור או דחייה (admin_phone_request_decide)
   phone_request:  { label:'החלפת טלפון',    acc:'accAdminInbox', decide: decidePhoneRequest },
+  // שורה אחת לכל הנושאים (docs/gabriela-gaps.md)
+  gabriela_gap:   { label:'לשפר בגבריאלה',  acc:'accGabGaps' },
   // שורה אחת לכל השמות, וההכרעה בלשונית "שמות שלא זוהו" (accAreaMisses, למטה).
   // עד 22.12.2026 היא ישבה בתוך הדוח החודשי - פעולת כתיבה בדוח לקריאה
   area_miss:      { label:'שמות שלא זוהו',  acc:'accAreaMisses' },
@@ -100,6 +102,11 @@ function inboxRowText(row){
   if (row.kind === 'area_miss'){
     const n = Number(m.count) || 0;
     return { title: n === 1 ? 'שם אחד שלא זוהה' : n + ' שמות שלא זוהו', sub: m.top ? 'המוביל: ' + m.top : '' };
+  }
+  if (row.kind === 'gabriela_gap'){
+    const open = Number(m.open) || 0, planned = Number(m.planned) || 0;
+    return { title: plural(open + planned, 'נושא אחד', 'נושאים'),
+      sub: [open ? plural(open, 'אחד מחכה להחלטה', 'מחכים להחלטה') : '', planned ? planned + ' לתיקון' : ''].filter(Boolean).join(' · ') };
   }
   if (row.kind === 'phone_request'){
     return { title: m.agent || 'סוכן/ת', sub: 'מ-' + (m.from || '(אין)') + ' ל-' + m.to };
