@@ -37,7 +37,14 @@
   let state = null;
   let tab = 'pending';
   const openThreads = new Set();
+  /* סומן "אהבתי" ונשאר במקומו בלשונית "לבחירה" עד שעוברים לשונית: כרטיס שנעלם
+     מתחת לאצבע, והדף שקופץ, השאירו את הלקוח/ה בלי לדעת מה קרה. */
+  const keepInPlace = new Set();
   const app = document.getElementById('app');
+
+  const likedItems = ()=> state.items.filter(i => i.reaction === 'liked');
+  const openItems = ()=> state.items.filter(i => !i.reaction);
+  const isUpcoming = m => m.status !== 'declined' && new Date(m.starts_at) > new Date();
 
   /* ---------- רשת ---------- */
   async function call(action, payload){
@@ -176,8 +183,10 @@
     const brandName = state.agent.agency_name || 'שוק נדל״ן';
     document.title = (state.agent.name ? 'הנכסים ש' + state.agent.name + ' בחר/ה בשבילך' : 'הנכסים שנבחרו בשבילך') + ' | ' + brandName;
     applyBrand(state.agent.colors || {});
+    // מי שחוזר/ת אחרי שעבר/ה על הכול - ישר למה שאהב/ה, ולא למסך ריק
+    if (tab === 'pending' && state.items.length && state.items.every(i => i.reaction === 'liked')) tab = 'liked';
+    renderContactSheet();
     render();
-    renderContactFab();
   }
 
   function showState(title, sub){
@@ -227,23 +236,23 @@
   function contactHtml(cls){
     return contactLinks().map(l => `<a class="${cls}" href="${esc(l.href)}"${l.blank ? ' target="_blank" rel="noopener noreferrer"' : ''}><span aria-hidden="true">${l.icon}</span> ${esc(l.label)}</a>`).join('');
   }
-  function renderContactFab(){
-    const links = contactLinks();
-    if (!links.length) return;
-    const fab = document.createElement('div');
-    fab.className = 'fab';
-    fab.innerHTML = `
-      <div class="fab-sheet" hidden role="dialog" aria-label="יצירת קשר">
-        <div class="fab-head">${state.agent.photo_url ? `<img src="${esc(state.agent.photo_url)}" alt="">` : ''}<b>${esc(state.agent.name || 'הסוכן/ת')}</b></div>
-        <div class="fab-links">${contactHtml('fab-link')}</div>
-      </div>
-      <button type="button" class="fab-btn" aria-expanded="false">💬 דברו עם ${esc((state.agent.name || 'הסוכן/ת').split(' ')[0])}</button>`;
-    document.body.appendChild(fab);
-    const btn = fab.querySelector('.fab-btn');
-    const sheet = fab.querySelector('.fab-sheet');
-    btn.addEventListener('click', ()=>{ sheet.hidden = !sheet.hidden; btn.setAttribute('aria-expanded', String(!sheet.hidden)); });
-    document.addEventListener('click', e => { if (!fab.contains(e.target)){ sheet.hidden = true; btn.setAttribute('aria-expanded', 'false'); } });
+  const firstName = ()=> (state.agent.name || 'הסוכן/ת').split(' ')[0];
+  function renderContactSheet(){
+    const btn = document.getElementById('barChat');
+    const sheet = document.getElementById('chatSheet');
+    btn.hidden = !contactLinks().length;
+    btn.textContent = '💬 דברו עם ' + firstName();
+    sheet.innerHTML = `
+      <div class="fab-head">${state.agent.photo_url ? `<img src="${esc(state.agent.photo_url)}" alt="">` : ''}<b>${esc(state.agent.name || 'הסוכן/ת')}</b></div>
+      <div class="fab-links">${contactHtml('fab-link')}</div>`;
   }
+  function toggleSheet(open){
+    document.getElementById('chatSheet').hidden = !open;
+    document.getElementById('barChat').setAttribute('aria-expanded', String(open));
+  }
+  document.getElementById('barChat').addEventListener('click', ()=> toggleSheet(document.getElementById('chatSheet').hidden));
+  document.addEventListener('click', e => { if (!e.target.closest('#chatSheet, #barChat')) toggleSheet(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') toggleSheet(false); });
 
   /* ---------- שיתוף העמוד ----------
      מי שמחליט/ה יחד (בן/בת זוג, הורים) רואה/ה את אותו עמוד ואת אותן העדפות.
@@ -260,8 +269,8 @@
 
   /* ---------- ציור ---------- */
   function render(){
-    const pending = state.items.filter(i => !i.reaction);
-    const liked = state.items.filter(i => i.reaction === 'liked');
+    const pending = state.items.filter(i => !i.reaction || keepInPlace.has(i.id));
+    const liked = likedItems();
     const a = state.agent;
 
     app.innerHTML = `
@@ -270,28 +279,33 @@
         ${a.agency_name ? `<span>${esc(a.agency_name)}</span>` : ''}
       </header>` : ''}
       <section class="card hero">
-        <div class="hero-top">
-          ${a.photo_url ? `<img class="agent" src="${esc(a.photo_url)}" alt="${esc(a.name)}">` : ''}
+        ${a.photo_url ? `<img class="agent" src="${esc(a.photo_url)}" alt="${esc(a.name)}">` : ''}
+        <div style="min-width:0">
+          <h1 id="heroTitle"></h1>
+          <div class="sub">סמנו ❤️ על מה שאהבתם, ונתאם סיור.</div>
+        </div>
+      </section>
+      ${state.intro ? `<section class="card intro">${esc(state.intro)}</section>` : ''}
+      <nav class="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="pending" aria-selected="${tab === 'pending'}">לבחירה<span class="n" id="nPending"></span></button>
+        <button type="button" role="tab" data-tab="liked" aria-selected="${tab === 'liked'}">❤️ אהבתי<span class="n" id="nLiked"></span></button>
+        <button type="button" role="tab" data-tab="talk" aria-selected="${tab === 'talk'}">💬 הודעות וסיורים</button>
+      </nav>
+      <div id="tabBody"></div>
+      <section class="card about">
+        <div class="about-top">
+          ${a.photo_url ? `<img class="agent" src="${esc(a.photo_url)}" alt="" loading="lazy">` : ''}
           <div style="min-width:0">
             <div class="agent-name">${esc(a.name || '')}</div>
             <div class="agent-sub">${esc(['יועץ נדל״ן', a.license_number && 'רישיון ' + a.license_number, a.agency_name].filter(Boolean).join(' · '))}</div>
           </div>
         </div>
-        <h1>${esc(state.client_name)}, ${a.name ? 'בחרתי' : 'נבחרו'} בשבילך ${state.items.length === 1 ? 'נכס אחד' : esc(state.items.length) + ' נכסים'}</h1>
-        <div class="sub">סמנו מה אהבתם ומה לא - ומהנכסים שאהבתם נתאם סיור.</div>
-        <div class="always">🔖 העמוד הזה שלך וזמין תמיד - נכסים חדשים יתווספו כאן.
-          <button type="button" class="share-btn" data-share-page>📤 שיתוף עם המשפחה</button></div>
-        <label class="wa-pref"><input type="checkbox" data-wa-pref ${state.wa_notify !== false ? 'checked' : ''}>
-          📲 עדכון בוואטסאפ כש${esc((a.name || 'הסוכן/ת').split(' ')[0])} עונה או מאשר/ת סיור</label>
         <div class="contact-grid">${contactHtml('pill-btn')}</div>
+        <p class="always">🔖 העמוד הזה שלך וזמין תמיד - נכסים חדשים יתווספו כאן.</p>
+        <button type="button" class="share-btn" data-share-page>📤 שיתוף עם המשפחה</button>
+        <label class="wa-pref"><input type="checkbox" data-wa-pref ${state.wa_notify !== false ? 'checked' : ''}>
+          <span>📲 עדכון בוואטסאפ כש${esc(firstName())} עונה או מאשר/ת סיור</span></label>
       </section>
-      ${state.intro ? `<section class="card intro">${esc(state.intro)}</section>` : ''}
-      <nav class="tabs" role="tablist">
-        <button type="button" role="tab" data-tab="pending" aria-selected="${tab === 'pending'}">לבחירה<span class="n">${pending.length}</span></button>
-        <button type="button" role="tab" data-tab="liked" aria-selected="${tab === 'liked'}">❤️ אהבתי<span class="n">${liked.length}</span></button>
-        <button type="button" role="tab" data-tab="talk" aria-selected="${tab === 'talk'}">💬 הודעות וסיורים</button>
-      </nav>
-      <div id="tabBody"></div>
       <p class="foot">מיניסייט אישי ופרטי${a.agency_name ? ' מ' + esc(a.agency_name) : ''}<br><small>באמצעות שוק נדל״ן</small></p>
     `;
     app.querySelector('[data-share-page]').addEventListener('click', sharePage);
@@ -306,7 +320,7 @@
         toast(errorText(err.code));
       }
     });
-    app.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', ()=>{ tab = b.dataset.tab; render(); window.scrollTo({ top: 0 }); }));
+    app.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', ()=>{ tab = b.dataset.tab; keepInPlace.clear(); render(); window.scrollTo({ top: 0 }); }));
 
     const body = document.getElementById('tabBody');
     if (tab === 'pending'){
@@ -326,13 +340,26 @@
     } else {
       renderTalk(body);
     }
-    renderBanner(liked);
+    refreshCounts();
+  }
+
+  /* הכותרת, המונים והסרגל התחתון - בלי לצייר מחדש את הכרטיסים, כדי שתגובה לא
+     תזיז את הגלילה ולא תאפס את הגלריה ואת קו ההשוואה. */
+  function refreshCounts(){
+    const n = state.items.length;
+    document.getElementById('heroTitle').textContent =
+      `${state.client_name}, ${state.agent.name ? 'בחרתי' : 'נבחרו'} בשבילך ${n === 1 ? 'נכס אחד' : n + ' נכסים'}`;
+    document.getElementById('nPending').textContent = openItems().length;
+    document.getElementById('nLiked').textContent = likedItems().length;
+    renderBar();
   }
 
   /* ---------- לפני ואחרי ----------
-     הצילום המקורי וההדמיה שלו, בסרגל אמיתי (input range: מקלדת וקורא מסך
-     עובדים בלי קוד). ההדמיה תמיד מסומנת כהדמיה, והנוסח בהשכרה אומר "ריהוט
-     ועיצוב" ולא "שיפוץ": שוכר/ת אינו/ה מקבל/ת קיר חדש. */
+     גוררים את התמונה עצמה, נוגעים בנקודה, או לוחצים "לפני / חצי-חצי / אחרי".
+     מתחת יש input range אמיתי ומוסתר, למקלדת ולקורא מסך. ההדמיה תמיד מסומנת
+     כהדמיה, והנוסח בהשכרה אומר "ריהוט ועיצוב" ולא "שיפוץ": שוכר/ת אינו/ה
+     מקבל/ת קיר חדש. */
+  const chevron = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
   const VIZ_TARGETS = { exterior:'החזית והחצר', living_room:'הסלון', kitchen:'המטבח', bedroom:'חדר השינה', business:'הנכס', interior_main:'החלל' };
   const VIZ_STYLES = { modern_clean:'מודרני נקי', mediterranean_white:'ים תיכוני לבן', warm_scandi:'סקנדינבי חמים', modern_luxury:'יוקרה מודרנית' };
   function vizHtml(it){
@@ -342,42 +369,136 @@
       ? 'הדמיית AI של ריהוט ועיצוב, להמחשה בלבד. הנכס מושכר כפי שהוא.'
       : 'הדמיית AI של שיפוץ ועיצוב, להמחשה בלבד ואינה התחייבות לביצוע.';
     return `<div class="viz" data-viz>
-      <div class="viz-head"><b>לפני ואחרי</b><span>${esc(note)}</span></div>
+      <h3>✨ כך זה יכול להיראות</h3>
       ${list.length > 1 ? `<div class="viz-tabs">${list.map((v, i) => `<button type="button" data-viz-tab="${i}" aria-pressed="${i === 0}">${esc(VIZ_TARGETS[v.target] || 'הדמיה')}</button>`).join('')}</div>` : ''}
       <div class="viz-box" style="--pos:50%">
-        <img class="viz-before" alt="לפני" loading="lazy">
-        <img class="viz-after" alt="הדמיה של ${esc(VIZ_TARGETS[list[0].target] || 'הנכס')}" loading="lazy">
+        <img class="viz-before" alt="לפני" loading="lazy" draggable="false">
+        <img class="viz-after" alt="" loading="lazy" draggable="false">
+        <input type="range" class="viz-range" min="0" max="100" value="50" aria-label="השוואה בין לפני לאחרי">
         <span class="viz-tag viz-tag-b">לפני</span><span class="viz-tag viz-tag-a">אחרי (הדמיה)</span>
-        <div class="viz-line"></div>
+        <div class="viz-line"><span class="viz-knob">${chevron('m8 7-5 5 5 5M16 7l5 5-5 5')}</span></div>
+        <span class="viz-hint" aria-hidden="true">גררו את הקו לצדדים</span>
       </div>
-      <input type="range" class="viz-range" min="0" max="100" value="50" aria-label="השוואה בין לפני לאחרי">
-      <div class="viz-style"></div>
+      <div class="viz-seg" role="group" aria-label="מה להציג">
+        <button type="button" data-viz-to="0">לפני</button><button type="button" data-viz-to="50">חצי-חצי</button><button type="button" data-viz-to="100">אחרי</button>
+      </div>
+      <p class="viz-note">${esc(note)}<span class="viz-style"></span></p>
     </div>`;
   }
+
+  const reducedMotion = ()=> !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let vizNudged = false;   // הרמז זז פעם אחת בדף, בהדמיה הראשונה שנראית
+
   function wireViz(el, it){
     const root = el.querySelector('[data-viz]');
     if (!root) return;
     const list = it.viz;
     const box = root.querySelector('.viz-box');
     const range = root.querySelector('.viz-range');
+    const hint = root.querySelector('.viz-hint');
+    const tagBefore = root.querySelector('.viz-tag-b'), tagAfter = root.querySelector('.viz-tag-a');
+    const segs = [...root.querySelectorAll('[data-viz-to]')];
+    let touched = false;
+
+    // ‏v = כמה אחוזים מה"אחרי" חשופים, משמאל. זה גם מקום הקו, ולכן הוא נשאר מתחת לאצבע
+    const setPos = (v, glide)=>{
+      const pos = Math.max(0, Math.min(100, v));
+      box.classList.toggle('glide', !!glide);
+      box.style.setProperty('--pos', (100 - pos) + '%');
+      range.value = Math.round(pos);
+      range.setAttribute('aria-valuetext', pos <= 0 ? 'לפני' : pos >= 100 ? 'אחרי, הדמיה' : Math.round(pos) + '% הדמיה');
+      tagBefore.hidden = pos >= 100;
+      tagAfter.hidden = pos <= 0;
+      segs.forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.vizTo) === pos)));
+    };
+    const take = ()=>{ touched = true; vizNudged = true; hint.hidden = true; };
+
     const show = i => {
       const v = list[i];
       box.querySelector('.viz-before').src = v.before;
       const after = box.querySelector('.viz-after');
       after.src = v.after;
       after.alt = 'הדמיה של ' + (VIZ_TARGETS[v.target] || 'הנכס');
-      root.querySelector('.viz-style').textContent = VIZ_STYLES[v.style_key] ? 'סגנון: ' + VIZ_STYLES[v.style_key] : '';
+      root.querySelector('.viz-style').textContent = VIZ_STYLES[v.style_key] ? ' סגנון: ' + VIZ_STYLES[v.style_key] + '.' : '';
       root.querySelectorAll('[data-viz-tab]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.vizTab) === i)));
     };
-    // value = כמה מה"אחרי" נחשף משמאל; ב-RTL "לפני" מימין
-    range.addEventListener('input', ()=> box.style.setProperty('--pos', (100 - range.value) + '%'));
+
+    /* הגרירה. במגע לא מזיזים כלום עד שהתנועה ברורה כאופקית (6px, ויותר מהאנכית):
+       תנועה אנכית היא גלילה, הדפדפן לוקח אותה ושולח pointercancel, והקו נשאר
+       במקומו. נגיעה שמתחילה בשפת המסך היא מחוות "חזרה" של הטלפון ולא שלנו.
+       בגרירה הקו נעצר ב-6% מהקצה, כדי שהידית תישאר נתפסת; עד הסוף - בכפתורים. */
+    let drag = null;
+    const posAt = x => { const r = box.getBoundingClientRect(); return (x - r.left) / r.width * 100; };
+    const clamp = v => Math.max(6, Math.min(94, v));
+    box.addEventListener('pointerdown', e => {
+      if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (e.pointerType !== 'mouse' && (e.clientX < 24 || e.clientX > window.innerWidth - 24)) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
+    });
+    box.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (e.pointerType === 'mouse' && !e.buttons){ drag = null; return; }   // הכפתור שוחרר מחוץ לתמונה
+      if (!drag.on){
+        const dx = Math.abs(e.clientX - drag.x);
+        if (dx < 6 || dx <= Math.abs(e.clientY - drag.y)) return;
+        drag.on = true;
+        take();
+        try { box.setPointerCapture(e.pointerId); } catch(_){ /* המצביע כבר שוחרר */ }
+      }
+      setPos(clamp(posAt(e.clientX)));
+    });
+    box.addEventListener('pointerup', e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      // הקשה בלי תנועה: הקו מגיע לנקודה
+      if (!drag.on && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 10){ take(); setPos(clamp(posAt(e.clientX)), true); }
+      drag = null;
+    });
+    box.addEventListener('pointercancel', ()=>{ drag = null; });
+
+    range.addEventListener('input', ()=>{ take(); setPos(Number(range.value)); });
+    segs.forEach(b => b.addEventListener('click', ()=>{ take(); setPos(Number(b.dataset.vizTo), true); }));
     root.querySelectorAll('[data-viz-tab]').forEach(b => b.addEventListener('click', ()=> show(Number(b.dataset.vizTab))));
     show(0);
+    setPos(50);
+
+    // רמז: הקו זז מעט פעם אחת כשההדמיה נכנסת למסך. ב-reduced-motion נשאר רק הטקסט
+    if (!vizNudged && !reducedMotion() && 'IntersectionObserver' in window){
+      const io = new IntersectionObserver(entries => {
+        if (!entries.some(en => en.isIntersecting)) return;
+        io.disconnect();
+        if (vizNudged) return;
+        vizNudged = true;
+        [[500, 66], [950, 36], [1400, 50]].forEach(([ms, v]) => setTimeout(()=>{ if (!touched) setPos(v, true); }, ms));
+      }, { threshold: 0.7 });
+      io.observe(box);
+    }
+  }
+
+  /* ---------- גלריה ----------
+     מונה וחצים על התמונה, לצד ההחלקה: "החליקו לצפייה" מתחת לתמונה לא נקרא. */
+  function wireGallery(el){
+    const g = el.querySelector('.gallery');
+    const count = el.querySelector('.gal-count');
+    const viz = el.querySelector('.gal-viz');
+    if (viz) viz.addEventListener('click', ()=> goTo(el.querySelector('[data-viz]')));
+    if (!count) return;
+    const n = g.children.length;
+    const prev = el.querySelector('.gal-prev'), next = el.querySelector('.gal-next');
+    // ‏scrollLeft שלילי ב-RTL
+    const at = ()=> Math.round(Math.abs(g.scrollLeft) / (g.clientWidth || 1));
+    let last = -1;
+    const draw = ()=>{ const i = at(); if (i === last) return; last = i; count.textContent = (i + 1) + ' / ' + n; prev.disabled = i <= 0; next.disabled = i >= n - 1; };
+    const go = d => g.scrollTo({ left: -(at() + d) * g.clientWidth, behavior: reducedMotion() ? 'auto' : 'smooth' });
+    g.addEventListener('scroll', draw, { passive: true });
+    prev.addEventListener('click', ()=> go(-1));
+    next.addEventListener('click', ()=> go(1));
+    draw();
   }
 
   function propCard(it){
     const el = document.createElement('article');
     el.className = 'card prop';
+    el.dataset.item = it.id;
     const specs = [
       it.size_sqm && `📐 ${it.size_sqm} מ״ר`,
       it.built_size_sqm && it.built_size_sqm !== it.size_sqm && `בנוי ${it.built_size_sqm} מ״ר`,
@@ -394,11 +515,16 @@
     const imgs = it.images || [];
 
     el.innerHTML = `
-      <div class="gallery">${imgs.length
-        ? imgs.map((u, i) => `<img src="${esc(u)}" alt="${esc(shortWhere(it))} - תמונה ${i + 1}" loading="${i ? 'lazy' : 'eager'}">`).join('')
-        : '<div class="noimg">תמונות יישלחו בהמשך</div>'}</div>
-      ${imgs.length > 1 ? `<div class="gal-count">${imgs.length} תמונות - החליקו לצפייה</div>` : ''}
-      ${vizHtml(it)}
+      <div class="gal">
+        <div class="gallery">${imgs.length
+          ? imgs.map((u, i) => `<img src="${esc(u)}" alt="${esc(shortWhere(it))} - תמונה ${i + 1}" loading="${i ? 'lazy' : 'eager'}">`).join('')
+          : '<div class="noimg">תמונות יישלחו בהמשך</div>'}</div>
+        ${imgs.length > 1 ? `
+          <button type="button" class="gal-nav gal-prev" aria-label="התמונה הקודמת">${chevron('m9 5 7 7-7 7')}</button>
+          <button type="button" class="gal-nav gal-next" aria-label="התמונה הבאה">${chevron('m15 5-7 7 7 7')}</button>
+          <span class="gal-count"></span>` : ''}
+        ${(it.viz || []).length ? '<button type="button" class="gal-viz">✨ לפני ואחרי</button>' : ''}
+      </div>
       <div class="prop-body">
         <div class="price">${esc(priceText(it))}</div>
         <div class="what">${esc(whatText(it))}</div>
@@ -408,11 +534,12 @@
         <!-- הפעולה העיקרית של העמוד, מיד מתחת למחיר ולמפרט ולא אחרי התיאור:
              כך רואים אותה בכל כרטיס בלי לגלול. -->
         <div class="react">
-          <button type="button" class="love" aria-pressed="${it.reaction === 'liked'}">${it.reaction === 'liked' ? '✓ נשמר באהבתי' : '❤️ אהבתי'}</button>
+          <button type="button" class="love"></button>
           <button type="button" class="nope">✕ לא בשבילי</button>
         </div>
-        ${it.reaction === 'liked' ? '<button type="button" class="tour-cta" data-tour-one>📅 לתאם סיור בנכס הזה</button>' : ''}
+        <button type="button" class="tour-cta" data-tour-one>📅 לתאם סיור בנכס הזה</button>
         <div class="reasons" hidden></div>
+        ${vizHtml(it)}
         ${it.description ? `<div class="desc">${esc(it.description)}</div><button type="button" class="more" hidden>המשך קריאה</button>` : ''}
         ${feats.length ? `<div class="feats">${feats.map(f => `<span>✓ ${esc(f)}</span>`).join('')}</div>` : ''}
         <button type="button" class="ask">💬 שאלה על הנכס${msgs.length ? ` (${msgs.length})` : ''}</button>
@@ -429,54 +556,62 @@
       });
     }
 
-    el.querySelector('.love').addEventListener('click', ()=> react(it, it.reaction === 'liked' ? null : 'liked'));
+    el.querySelector('.love').addEventListener('click', ()=> react(el, it, it.reaction === 'liked' ? null : 'liked'));
     el.querySelector('.nope').addEventListener('click', ()=> openReasons(el, it));
-    const tourOne = el.querySelector('[data-tour-one]');
-    if (tourOne) tourOne.addEventListener('click', ()=> openTour(it.id));
+    el.querySelector('[data-tour-one]').addEventListener('click', ()=> openTour(it.id));
+    drawReaction(el, it);
     el.querySelector('.ask').addEventListener('click', ()=>{
       const th = el.querySelector('.thread');
       if (th.hidden){ openThreads.add(it.id); th.hidden = false; drawThread(th, it.id); th.querySelector('textarea').focus(); }
       else { openThreads.delete(it.id); th.hidden = true; }
     });
     if (openThreads.has(it.id)) drawThread(el.querySelector('.thread'), it.id);
+    wireGallery(el);
     wireViz(el, it);
     trackView(el, it);
     return el;
   }
 
+  function drawReaction(el, it){
+    const liked = it.reaction === 'liked';
+    const love = el.querySelector('.love');
+    love.textContent = liked ? '✓ אהבתי' : '❤️ אהבתי';
+    love.setAttribute('aria-pressed', String(liked));
+    el.classList.toggle('is-liked', liked);
+    el.querySelector('[data-tour-one]').hidden = !liked;
+    if (liked) el.querySelector('.reasons').hidden = true;
+  }
+
   function openReasons(el, it){
     const box = el.querySelector('.reasons');
     if (!box.hidden){ box.hidden = true; return; }
-    /* שני שלבים: למה, ואז "בטוח/ה?". הרשימה משותפת ללקוח/ה ולסוכן/ת, והסרה
-       בלחיצה אחת הייתה קלה מדי לנכס שאולי רק נראה פחות טוב בתמונה. */
+    /* לוח אחד: הסיבות (רשות), מה יקרה, ו"להסיר". הרשימה משותפת ללקוח/ה ולסוכן/ת,
+       ולכן ההסרה היא תמיד לחיצה שנייה ומפורשת, במקום אחר מ"לא בשבילי". */
     const picked = new Set();
-    const agentName = state.agent.name || 'הסוכן/ת';
-    const stepWhy = ()=>{
-      box.innerHTML = `
-        <p>מה לא התאים? (לא חובה - זה עוזר למצוא את הבא)</p>
-        <div class="chips">${REASONS.map(([k, l]) => `<button type="button" data-r="${k}" aria-pressed="${picked.has(k)}">${esc(l)}</button>`).join('')}</div>
-        <div class="row"><button type="button" class="btn btn-primary" data-next>המשך</button><button type="button" class="btn btn-ghost" data-cancel>חזרה</button></div>`;
-      box.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', ()=>{
-        const on = !picked.has(b.dataset.r);
-        on ? picked.add(b.dataset.r) : picked.delete(b.dataset.r);
-        b.setAttribute('aria-pressed', String(on));
-      }));
-      box.querySelector('[data-cancel]').addEventListener('click', ()=>{ box.hidden = true; });
-      box.querySelector('[data-next]').addEventListener('click', stepSure);
-    };
-    const stepSure = ()=>{
-      box.innerHTML = `
-        <p>בטוח/ה שרוצה להסיר את הנכס מהרשימה המשותפת לך ול${esc(agentName)}?</p>
-        <div style="font-size:.86rem;color:var(--ink-soft)">${esc(agentName)} יראה/תראה מה סימנת, כדי למצוא לך את הנכס הבא.</div>
-        <div class="row"><button type="button" class="btn btn-primary" data-go>כן, להסיר</button><button type="button" class="btn btn-ghost" data-keep>לא, להשאיר</button></div>`;
-      box.querySelector('[data-keep]').addEventListener('click', ()=>{ box.hidden = true; });
-      box.querySelector('[data-go]').addEventListener('click', ()=> react(it, 'disliked', [...picked]));
-    };
+    const agentName = firstName();
+    box.innerHTML = `
+      <p>מה לא התאים? (לא חובה)</p>
+      <div class="chips">${REASONS.map(([k, l]) => `<button type="button" data-r="${k}" aria-pressed="false">${esc(l)}</button>`).join('')}</div>
+      <p class="say">הנכס יירד מהרשימה המשותפת, ו${esc(agentName)} יראה/תראה מה סימנת כדי לדייק את הבא.</p>
+      <div class="row"><button type="button" class="btn btn-primary" data-go>להסיר מהרשימה</button><button type="button" class="btn btn-ghost" data-cancel>להשאיר</button></div>`;
+    box.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', ()=>{
+      const on = !picked.has(b.dataset.r);
+      on ? picked.add(b.dataset.r) : picked.delete(b.dataset.r);
+      b.setAttribute('aria-pressed', String(on));
+    }));
+    box.querySelector('[data-cancel]').addEventListener('click', ()=>{ box.hidden = true; });
+    box.querySelector('[data-go]').addEventListener('click', async e => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      await react(el, it, 'disliked', [...picked]);
+      btn.disabled = false;
+    });
     box.hidden = false;
-    stepWhy();
+    document.getElementById('toast').hidden = true;   // שלא תכסה את הכפתורים של הלוח
+    goTo(box, 'nearest');
   }
 
-  async function react(it, reaction, reasons){
+  async function react(el, it, reaction, reasons){
     const prev = it.reaction;
     try {
       await call('react', { item_id: it.id, reaction, reasons: reasons || [] });
@@ -486,20 +621,33 @@
     }
     if (reaction === 'disliked'){
       // ‏"יורד מהמיניסייט": השרת לא יחזיר אותו בטעינה הבאה, וכאן הוא יוצא מיד
+      const at = state.items.indexOf(it);
       state.items = state.items.filter(x => x.id !== it.id);
-      render();
+      const kept = keepInPlace.delete(it.id);
+      const live = el.isConnected;
+      el.remove();
+      // ציור מלא: הכרטיס האחרון בלשונית (הודעת הסיום), "אהבתי" (המספר בכפתור הסיור
+      // שבראשה), וכרטיס שכבר הוחלף כי עברו לשונית בזמן השליחה
+      if (live && tab === 'pending' && document.querySelector('[data-item]')) refreshCounts(); else render();
       toast('הנכס הוסר מהרשימה', async ()=>{
         try {
           await call('react', { item_id: it.id, reaction: prev || null });
           it.reaction = prev || null;
-          state.items.push(it);
+          state.items.splice(at, 0, it);
+          if (kept) keepInPlace.add(it.id);
           render();
         } catch(_){ toast('לא הצלחנו להחזיר את הנכס'); }
       });
       return;
     }
     it.reaction = reaction;
-    render();
+    if (tab === 'pending' && el.isConnected){
+      if (reaction === 'liked') keepInPlace.add(it.id);
+      drawReaction(el, it);
+      refreshCounts();
+    } else {
+      render();
+    }
     if (reaction === 'liked') toast('נשמר ב"אהבתי" ❤️');
   }
 
@@ -555,7 +703,7 @@
         </div>
         <div style="text-align:left">
           <span class="st st-${esc(m.status)}">${esc(ST[m.status] || m.status)}</span>
-          ${m.status !== 'declined' && new Date(m.starts_at) > new Date() ? `<div><button type="button" class="more" data-cancel-meet="${esc(m.id)}">ביטול</button></div>` : ''}
+          ${isUpcoming(m) ? `<div><button type="button" class="more" data-cancel-meet="${esc(m.id)}">ביטול</button></div>` : ''}
         </div>
       </div>`).join('') : '<p style="color:var(--ink-soft);margin:0">עוד לא נקבע סיור. אחרי שתסמנו נכסים שאהבתם, אפשר לבחור מועד.</p>'}`;
     meets.querySelectorAll('[data-cancel-meet]').forEach(b => b.addEventListener('click', async ()=>{
@@ -574,12 +722,12 @@
     const intent = tourIntent;
     tourIntent = null;
     if (state.items.some(i => i.reaction === 'liked')){
-      const upcoming = meetings.some(m => m.status !== 'declined' && new Date(m.starts_at) > new Date());
+      const upcoming = meetings.some(isUpcoming);
       // לחיצה על "לתאם סיור" פותחת את הטופס גם כשכבר יש סיור ממתין - הלקוח/ה ביקש/ה במפורש
       if (!upcoming || intent){
         const form = tourForm(intent && intent.itemId);
         body.insertBefore(form, meets);
-        if (intent) requestAnimationFrame(()=> goTo(form.querySelector('[data-days-set]'), 'start'));
+        if (intent) requestAnimationFrame(()=> goTo(form.querySelector('[data-days-set]')));
       } else {
         const more = document.createElement('button');
         more.type = 'button';
@@ -589,7 +737,7 @@
         more.addEventListener('click', ()=>{
           const form = tourForm(null);
           more.replaceWith(form);
-          goTo(form.querySelector('[data-days-set]'), 'start');
+          goTo(form.querySelector('[data-days-set]'));
         });
         body.insertBefore(more, meets);
       }
@@ -602,27 +750,40 @@
   function openTour(itemId){
     tourIntent = { itemId: itemId || null };
     tab = 'talk';
+    keepInPlace.clear();
     render();
   }
   function goTo(el, block){
     if (!el) return;
-    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: block || 'start' });
+    el.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: block || 'start' });
+  }
+
+  /* ---------- הסרגל התחתון ---------- */
+  /* הצעד הבא של הלקוח/ה. אהב/ה משהו - לתאם סיור; עוד לא - הנכס הבא
+     שלא סומן. בלשונית ההודעות, או כשכבר יש סיור פתוח ואין מה לבחור - קשר בלבד. */
+  function renderBar(){
+    const next = document.getElementById('barNext');
+    const liked = likedItems().length;
+    const left = openItems().length;
+    const open = (state.meetings || []).some(isUpcoming);
+    next.hidden = false;
+    if (tab !== 'talk' && liked && !open){
+      next.textContent = liked === 1 ? '📅 לתאם סיור' : `📅 לתאם סיור (${liked})`;
+      next.onclick = ()=> openTour(null);
+    } else if (tab === 'pending' && left > 1){
+      next.textContent = 'לנכס הבא ↓';
+      next.onclick = goNextCard;
+    } else next.hidden = true;
+    document.getElementById('bar').hidden = next.hidden && document.getElementById('barChat').hidden;
+  }
+  function goNextCard(){
+    const open = new Set(openItems().map(i => i.id));
+    const cards = [...document.querySelectorAll('[data-item]')].filter(c => open.has(c.dataset.item));
+    // הראשון שמתחת לזה שמוצג עכשיו; אחרי האחרון חוזרים לראשון שלא סומן
+    goTo(cards.find(c => c.getBoundingClientRect().top > 80) || cards[0]);
   }
 
   /* ---------- קביעת סיור ---------- */
-  function renderBanner(liked){
-    const banner = document.getElementById('tourBanner');
-    const open = (state.meetings || []).some(m => m.status !== 'declined' && new Date(m.starts_at) > new Date());
-    const show = !(!liked.length || tab === 'talk' || open);
-    document.body.classList.toggle('has-banner', show);
-    if (!show){ banner.hidden = true; return; }
-    document.getElementById('tourBannerText').textContent =
-      liked.length === 1 ? 'אהבת נכס אחד - רוצה לראות אותו מקרוב?' : `אהבת ${liked.length} נכסים - נתאם סיור באחד מהם או בכולם?`;
-    document.getElementById('tourBannerBtn').onclick = ()=> openTour(null);
-    banner.hidden = false;
-  }
-
   /* ‏Asia/Jerusalem → UTC. הדפדפן של הלקוח/ה לא בהכרח בישראל, והשעה שהוא/היא
      בוחר/ת היא שעה בישראל - כי שם הסיור. */
   function ilToIso(dateStr, hh, mm){
@@ -643,7 +804,7 @@
   }
 
   function tourForm(onlyItemId){
-    const liked = state.items.filter(i => i.reaction === 'liked');
+    const liked = likedItems();
     const sec = document.createElement('section');
     sec.className = 'card tour';
     sec.style.marginBottom = '12px';
@@ -684,7 +845,7 @@
       }).join('');
       daysBox.querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', ()=>{
         day = b.dataset.day; slot = null; drawDays(); drawSlots(); drawSend();
-        goTo(sec.querySelector('[data-slots-set]'), 'start');
+        goTo(sec.querySelector('[data-slots-set]'));
       }));
     }
     // הכפתור אומר מה ייבחר ונשלח, כדי שיהיה ברור שזה הצעד הבא ולא עוד שדה בטופס
@@ -709,7 +870,7 @@
       slotsBox.innerHTML = out.join('');
       slotsBox.querySelectorAll('[data-slot]:not([disabled])').forEach(b => b.addEventListener('click', ()=>{
         slot = b.dataset.slot; drawSlots(); drawSend();
-        goTo(sec.querySelector('[data-send-set]'), 'start');
+        goTo(sec.querySelector('[data-send-set]'));
       }));
       if (!slotsBox.querySelector('[data-slot]:not([disabled])')) slotsBox.innerHTML = '<span style="color:var(--ink-soft);font-size:.88rem">אין שעות פנויות ביום הזה. בחרו יום אחר.</span>';
     }
@@ -720,7 +881,7 @@
     }));
     sendBtn.addEventListener('click', async e => {
       if (!chosen.size) return toast('סמנו לפחות נכס אחד');
-      if (!slot){ goTo(sec.querySelector('[data-days-set]'), 'start'); return toast('בחרו יום ושעה'); }
+      if (!slot){ goTo(sec.querySelector('[data-days-set]')); return toast('בחרו יום ושעה'); }
       e.target.disabled = true;
       try {
         const res = await call('meeting', { item_ids: [...chosen], starts_at: slot, note: sec.querySelector('textarea').value });
